@@ -476,7 +476,7 @@ export function route(handler: (req: RouteRequest) => Promise<unknown>): express
 			return;
 		}
 		const asRequest: RouteRequest = {
-			query: req.query as Record<string, string | undefined>,
+			query: req.query as Record<string, unknown>,
 			body,
 		};
 		handler(asRequest).then((value) => {

@@ -48,6 +48,8 @@ export function tidyPath(p: string): string {
 
 /** Refuses any path that would escape the project root. */
 export function safeJoin(root: string, relPath: string): string {
+	// A path from a request may be anything JSON or a frame holds: only text is one.
+	if (typeof relPath !== "string") throw new UserError("A path is text.");
 	// Noted so the filesystem checks, on disk, that links do not lead out of it.
 	confineTo(path.resolve(root));
 	const abs = path.resolve(root, relPath);

@@ -10,9 +10,12 @@ import { fromBase64 } from "../core/base64.js";
 import type { WallyRealm } from "../core/wally.js";
 import { HttpError } from "./errors.js";
 
-/** A request, reduced to the two things any of these handlers reads. */
+/**
+ * A request, reduced to the two things any of these handlers reads. A query
+ * parameter given twice is a list, so each is read through `text` or `query`.
+ */
 export interface RouteRequest {
-	query?: Record<string, string | undefined>;
+	query?: Record<string, unknown>;
 	body?: unknown;
 }
 
@@ -69,8 +72,9 @@ export function optionalQuery<T extends string>(
 ): T | undefined {
 	const value = req.query?.[name];
 	if (value === undefined || value === "") return undefined;
-	if (!(allowed as readonly string[]).includes(value)) {
-		throw new HttpError(400, `"${name}" is ${allowed.join(" or ")}, not "${value}".`);
+	if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) {
+		const given = typeof value === "string" ? `"${value}"` : "more than one";
+		throw new HttpError(400, `"${name}" is ${allowed.join(" or ")}, not ${given}.`);
 	}
 	return value as T;
 }

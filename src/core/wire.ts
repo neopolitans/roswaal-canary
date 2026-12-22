@@ -214,23 +214,74 @@ export function pack(value: unknown): Packed {
 	return { json: JSON.stringify(top), refs, parts };
 }
 
-/** The binary a ref names, over the part it names. */
-function binaryOf(ref: WireRef, parts: readonly ArrayBuffer[]): Binary {
+/**
+ * The most binaries, and so parts, one value may carry. Far past any answer
+ * or request this build makes; what is sent is refused past it rather than
+ * read.
+ */
+export const MAX_REFS = 1 << 20;
+
+/** A count, an index or a length: a whole number from 0 up, held exactly. */
+const isCount = (n: unknown): n is number =>
+	typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+
+/** A key on the way down to a binary: an object's key, or an array's index. */
+const isKey = (key: unknown): key is string | number => typeof key === "string" || isCount(key);
+
+/**
+ * `refs` as `pack` makes them for `parts` parts, every field checked for what
+ * it is before anything reads it: a `WireError` for any that is not so.
+ */
+function refsOf(refs: unknown, parts: number): WireRef[] {
+	if (!Array.isArray(refs))
+		throw new WireError("What was sent does not say where its binary goes.");
+	if (refs.length > MAX_REFS) throw new WireError("What was sent has too much binary in it.");
+	// Each part holds the bytes of one binary at least.
+	if (parts > refs.length) throw new WireError("What was sent has parts nothing goes in.");
+	const out: WireRef[] = [];
+	for (const ref of refs as unknown[]) {
+		if (!Array.isArray(ref) || ref.length !== 5)
+			throw new WireError("A binary's place in what was sent is not a place.");
+		const [where, kind, part, offset, length] = ref as unknown[];
+		if (!Array.isArray(where) || !(where as unknown[]).every(isKey))
+			throw new WireError("A binary's place in what was sent is not a place.");
+		// The value itself: it is that binary and nothing else.
+		if (where.length === 0 && refs.length !== 1)
+			throw new WireError("A binary's place in what was sent holds something else.");
+		if (typeof kind !== "string")
+			throw new WireError("A binary's kind in what was sent is not a kind.");
+		if (!isCount(offset) || !isCount(length) || !(part === -1 || isCount(part)))
+			throw new WireError("A binary's place in what was sent is not a place.");
+		if (part >= parts) throw new WireError(`No part ${part} was sent.`);
+		// One with no bytes has no part, and nothing in it.
+		if (part === -1 && (offset !== 0 || length !== 0))
+			throw new WireError("A binary with no part has bytes.");
+		out.push([where as (string | number)[], kind, part, offset, length]);
+	}
+	return out;
+}
+
+/** The binary a ref names, over the part it names. `copied` counts the bytes copied out so far. */
+function binaryOf(
+	ref: WireRef,
+	parts: readonly ArrayBuffer[],
+	copied: { bytes: number; most: number },
+): Binary {
 	const [, kind, part, offset, length] = ref;
-	const whole = (n: unknown) => typeof n === "number" && Number.isInteger(n);
-	if (!whole(part) || !whole(offset) || !whole(length) || offset < 0 || length < 0)
-		throw new WireError("A binary's place in what was sent is not a place.");
 	// One with no bytes has no part: an empty buffer of its own.
 	const buffer = part === -1 ? new ArrayBuffer(0) : parts[part];
 	if (!(buffer instanceof ArrayBuffer)) throw new WireError(`No part ${part} was sent.`);
 	if (kind === "ab") {
 		if (offset + length > buffer.byteLength) throw new WireError("A buffer runs past its part.");
-		return offset === 0 && length === buffer.byteLength
-			? buffer
-			: buffer.slice(offset, offset + length);
+		if (offset === 0 && length === buffer.byteLength) return buffer;
+		// A buffer that is less than its part is a copy: never more of them than was sent.
+		copied.bytes += length;
+		if (copied.bytes > copied.most)
+			throw new WireError("What was sent asks for more than it holds.");
+		return buffer.slice(offset, offset + length);
 	}
-	const maker = typeof kind === "string" && Object.hasOwn(VIEWS, kind) ? VIEWS[kind] : undefined;
-	if (!maker) throw new WireError(`No kind of binary is called ${String(kind)}.`);
+	const maker = Object.hasOwn(VIEWS, kind) ? VIEWS[kind] : undefined;
+	if (!maker) throw new WireError(`No kind of binary is called ${kind.slice(0, 40)}.`);
 	try {
 		return new maker(buffer, offset, length);
 	} catch {
@@ -244,19 +295,30 @@ export function unpack(
 	refs: readonly WireRef[],
 	parts: readonly ArrayBuffer[],
 ): unknown {
+	if (json !== undefined && typeof json !== "string")
+		throw new WireError("What was sent cannot be read.");
+	if (!Array.isArray(parts)) throw new WireError("What was sent does not say where its binary is.");
+	return put(json, refsOf(refs, parts.length), parts);
+}
+
+/** `unpack`, for refs checked already. */
+function put(
+	json: string | undefined,
+	refs: readonly WireRef[],
+	parts: readonly ArrayBuffer[],
+): unknown {
 	let value: unknown;
 	try {
 		value = json === undefined ? undefined : JSON.parse(json);
 	} catch {
 		throw new WireError("What was sent cannot be read.");
 	}
-	if (!Array.isArray(refs))
-		throw new WireError("What was sent does not say where its binary goes.");
-	for (const ref of refs as readonly unknown[]) {
-		if (!Array.isArray(ref) || ref.length !== 5 || !Array.isArray(ref[0]))
-			throw new WireError("A binary's place in what was sent is not a place.");
-		const binary = binaryOf(ref as WireRef, parts);
-		const where = (ref as WireRef)[0];
+	let most = 0;
+	for (const part of parts) if (part instanceof ArrayBuffer) most += part.byteLength;
+	const copied = { bytes: 0, most };
+	for (const ref of refs) {
+		const binary = binaryOf(ref, parts, copied);
+		const where = ref[0];
 		if (where.length === 0) {
 			value = binary;
 			continue;
@@ -376,38 +438,55 @@ export function frameLength(pieces: readonly Uint8Array[]): number {
 /**
  * The value a framed body holds. Each part is copied out into a buffer of
  * its own, once, so nothing that is read keeps the whole body alive. A
- * `WireError` for a body that is not this build's frame, or is cut short.
+ * `WireError` for a body that is not this build's frame, is cut short, or has
+ * a head that is not as `frame` writes one: nothing of it is read past that.
  */
 export function unframe(body: Uint8Array): unknown {
-	if (body.byteLength < PREFIX) throw new WireError(MISMATCH);
+	if (!(body instanceof Uint8Array) || body.byteLength < PREFIX) throw new WireError(MISMATCH);
 	const prefix = new DataView(body.buffer, body.byteOffset, PREFIX);
 	if (prefix.getUint32(0, true) !== MAGIC || prefix.getUint32(4, true) !== WIRE_VERSION)
 		throw new WireError(MISMATCH);
 	const headLength = prefix.getUint32(8, true);
 	let at = PREFIX;
 	const take = (length: number) => {
-		if (!Number.isInteger(length) || length < 0 || at + length > body.byteLength)
+		if (!isCount(length) || at + length > body.byteLength)
 			throw new WireError("What was sent is cut short.");
 		const piece = body.subarray(at, at + length);
 		at += length;
 		return piece;
 	};
-	let head: FrameHead;
-	let json: string | undefined;
+	let said: unknown;
 	try {
-		head = JSON.parse(text.decode(take(headLength))) as FrameHead;
-		if (typeof head?.json !== "number" || !Array.isArray(head.parts) || !Array.isArray(head.refs))
-			throw new WireError("What was sent has no head.");
-		json = head.json === -1 ? undefined : text.decode(take(head.json));
+		said = JSON.parse(text.decode(take(headLength)));
 	} catch (err) {
 		if (err instanceof WireError) throw err;
 		throw new WireError("What was sent has a head that cannot be read.");
 	}
-	const parts = head.parts.map((length) => {
-		const piece = take(length);
-		const start = piece.byteOffset;
-		return body.buffer.slice(start, start + piece.byteLength) as ArrayBuffer;
-	});
+	const head = headOf(said);
+	let json: string | undefined;
+	try {
+		json = head.json === -1 ? undefined : text.decode(take(head.json));
+	} catch (err) {
+		if (err instanceof WireError) throw err;
+		throw new WireError("What was sent has JSON that cannot be read.");
+	}
+	const parts = head.parts.map((length) => new Uint8Array(take(length)).buffer);
 	if (at !== body.byteLength) throw new WireError("What was sent is longer than it says.");
-	return unpack(json, head.refs, parts);
+	return put(json, head.refs, parts);
+}
+
+/** A frame's head as `frame` writes it, each field checked for what it is; a `WireError` for any other. */
+function headOf(said: unknown): FrameHead {
+	if (said === null || typeof said !== "object" || Array.isArray(said))
+		throw new WireError("What was sent has no head.");
+	const { json, parts, refs } = said as Record<string, unknown>;
+	if (!(json === -1 || isCount(json)) || !Array.isArray(parts) || !Array.isArray(refs))
+		throw new WireError("What was sent has no head.");
+	if (parts.length > MAX_REFS) throw new WireError("What was sent has too much binary in it.");
+	const lengths: number[] = [];
+	for (const length of parts as unknown[]) {
+		if (!isCount(length)) throw new WireError("What was sent has a part that is not a length.");
+		lengths.push(length);
+	}
+	return { json, parts: lengths, refs: refsOf(refs, lengths.length) };
 }

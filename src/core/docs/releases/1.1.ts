@@ -20,6 +20,7 @@ export const RELEASES_1_1: Release[] = [
 			"A browser too old for Roswaal, such as Safari 14, is told so in words, with what to update, instead of stopping on a script error.",
 			"Automatic starts a computer with four threads or fewer, such as a 2015 MacBook, at Level 6, and goes four levels down at once when frames take over a tenth of a second.",
 			"A CloudEffect's Height moves its CloudLayers too, where they keep their type's own height; with IgnoreTerrainClouds it moved nothing.",
+			"WebGL2 at Levels 1 to 12 no longer draws the eight near sky maps, which nothing there reads, each time the camera goes somewhere new or the place changes.",
 		],
 		affects: ["editor", "docs"],
 	},

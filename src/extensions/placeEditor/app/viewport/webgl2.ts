@@ -6276,7 +6276,13 @@ export class WebGl2View implements ViewRenderer {
 		this.skyDirty = false;
 		this.sunDirty = false;
 		this.nearCentre = centre;
-		if (which.near) this.redrawn.nearMaps++;
+		// With Near sky maps off (Levels 1 to 12) no pixel and no cell reads
+		// the near maps (has(nearSky)): none is drawn or opened, and only the
+		// lighting cells are found again, from the far maps, as WebGpuView's.
+		// Eight maps of the whole place near the camera were drawn at every
+		// re-centre and thrown away.
+		const nearMaps = which.near && featureOn(this.render.features, "nearSkyMaps");
+		if (nearMaps) this.redrawn.nearMaps++;
 		if (which.far) this.redrawn.farMaps++;
 		const box = this.placeBounds();
 		this.skyData = skyBlock(box, this.lighting?.sun ?? [0, 1, 0], false);
@@ -6292,7 +6298,7 @@ export class WebGl2View implements ViewRenderer {
 		gl.depthMask(true);
 		gl.clearDepth(1);
 		for (let k = 0; k < SKY_LAYERS; k++) {
-			const drawn = k < SKY_VIEWS ? which.far : k === SKY_VIEWS ? which.sun : which.near;
+			const drawn = k < SKY_VIEWS ? which.far : k === SKY_VIEWS ? which.sun : nearMaps;
 			if (!drawn) continue;
 			gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, this.skyMaps, 0, k);
 			gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -6301,7 +6307,7 @@ export class WebGl2View implements ViewRenderer {
 			this.mapSolids(viewProj);
 		}
 		gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, null, 0, 0);
-		if (which.near && passesOf(this.render.features).thinParts) this.openNearMaps();
+		if (nearMaps && passesOf(this.render.features).thinParts) this.openNearMaps();
 		gl.enable(gl.CULL_FACE);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		gl.activeTexture(gl.TEXTURE6);
@@ -8036,7 +8042,8 @@ void main() {
 		} else
 			gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 		const culled = gl.isEnabled(gl.CULL_FACE);
-		const face = gl.getParameter(gl.CULL_FACE_MODE) as number;
+		// Put back to BACK, the only face culled anywhere else: asking for it
+		// was a wait on the GPU's process every frame in Chrome.
 		gl.enable(gl.CULL_FACE);
 		gl.cullFace(this.water.isUnder(camera.eye) ? gl.FRONT : gl.BACK);
 		for (const w of this.waterDraws.values()) {
@@ -8044,7 +8051,7 @@ void main() {
 			gl.drawElements(gl.TRIANGLES, w.count, gl.UNSIGNED_INT, 0);
 		}
 		gl.bindVertexArray(null);
-		gl.cullFace(face);
+		gl.cullFace(gl.BACK);
 		if (!culled) gl.disable(gl.CULL_FACE);
 		gl.disable(gl.BLEND);
 		if (shares) gl.depthMask(true);

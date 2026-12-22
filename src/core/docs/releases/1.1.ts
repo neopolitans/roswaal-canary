@@ -21,6 +21,7 @@ export const RELEASES_1_1: Release[] = [
 			"Edit Pivot draws one gizmo at the pivot, not Move's and Rotate's handles and the pivot's own axes at once.",
 			"A finger on a part inside what is picked drags everything picked.",
 			"Terrain's natural materials, such as Grass, Rock and Sand, no longer show their texture repeating in rows, from Quality Level 10 (Level 22 on a touch screen).",
+			"SketchbookEffect costs less GPU time with ShadingStyle Oil: the Oil painting and Thick oil presets' page takes 15 to 25% less on a desktop GPU.",
 		],
 		affects: ["editor", "docs"],
 	},

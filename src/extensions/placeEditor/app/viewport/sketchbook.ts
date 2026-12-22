@@ -2092,6 +2092,7 @@ struct Sketch {
 	// How much of a line is the frame before's, 0 at rest; and for slots
 	// with a ColorTransparency of their own, how much a line takes the colour
 	// under it where that is laid whole (sketchbookSlotsTold).
+	// Then whether each pixel's slot is given (SketchbookExtras.slots).
 	trail: vec4f,
 	// A focus that is a ball: its middle, and 1; all 0 for a band.
 	focal: vec4f,
@@ -2863,7 +2864,9 @@ const PAGE_SLOT = /* wgsl */ `	let tagged = textureLoad(slotIn, min(vec2i(at.xy)
 	var lineAerial = sk.light.z;
 	var lineBoil = sk.boil;
 	var linePalette = vec4f(sk.palette.xyz, sk.focus.w);
-	{
+	// Only where the caller gave slots (Sketch.trail.z): with none every
+	// owner is slot 0, the page's own, and its five reads found nothing.
+	if (sk.trail.z > 0.5) {
 		let most = vec2i(textureDimensions(depthKept)) - 1;
 		let here = vec2i(at.xy);
 		let r = max(1, i32(round(sk.line.x * sk.fade.w * 0.5)));
@@ -3039,7 +3042,7 @@ const PAGE_KEPT = /* wgsl */ `	let left = max(keptHere * edged, alone);
  * page with ShadingStyle Oil on it or on a part.
  */
 export function sketchbookPageWgsl(extended = false, oil = false): string {
-	const plain = pageWgsl(extended);
+	const plain = pageWgsl(extended, oil);
 	if (!extended) return plain;
 	const page = oil ? oilPageWgsl(plain, PAGE_SLOT) : plain;
 	// Everything after the slot is read: see PAGE_OWN. The lines' own part
@@ -3072,7 +3075,23 @@ const PAGE_LINES_TO = "\t// The lines' layer, over the other two.";
 /** A line's strength there: none where its owner's LineStyle is None. */
 const PAGE_LINE_STRENGTH = "let strength = max(found - lineAir * 0.22, 0.0);";
 
-function pageWgsl(extended: boolean): string {
+/** The wash's border's reads: see where the page takes it. */
+const PAGE_BORDER = `abs(luma(textureSampleLevel(washIn, filtered, washUv + vec2f(span.x, 0.0), 0.0).rgb)
+			- luma(textureSampleLevel(washIn, filtered, washUv - vec2f(span.x, 0.0), 0.0).rgb))
+		+ abs(luma(textureSampleLevel(washIn, filtered, washUv + vec2f(0.0, span.y), 0.0).rgb)
+			- luma(textureSampleLevel(washIn, filtered, washUv - vec2f(0.0, span.y), 0.0).rgb))`;
+/** Where the pen lifts: see where the page takes it. */
+const PAGE_LIFTED =
+	"twoNoises(q * 0.05 + 3.3 + sk.boil.yz).x * 0.6 + twoNoises(q * 0.21 + sk.boil.yz).y * 0.4";
+
+/**
+ * `lean`: the page that skips what it will multiply by none (the wash's
+ * border, the pen's lifts and the lines) where a setting says so, at a
+ * branch: oil's, whose preset lays no lines and no pigment, and which those
+ * reads were a quarter of. The other pages read them whatever: on Dawn the
+ * branches cost the default page some 4% (22 Dec 2026), as much as they saved.
+ */
+function pageWgsl(extended: boolean, lean: boolean): string {
 	return /* wgsl */ `${SKETCHBOOK_COMMON}
 ${styleConstants("HATCH", SKETCHBOOK_HATCH_STYLES)}
 ${styleConstants("PEN", SKETCHBOOK_LINE_STYLES)}
@@ -4005,11 +4024,14 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	let given = colour;
 	let lit = luma(washed);
 	// A wash's border: where the blurred frame changes across a few pixels.
+	// Oil's page (lean) reads it only where it is laid by, a wash's pigment
+	// (below) or gouache: elsewhere it is multiplied by none. See pageWgsl.
 	let span = 3.0 * unit / sk.size.xy;
-	let border = abs(luma(textureSampleLevel(washIn, filtered, washUv + vec2f(span.x, 0.0), 0.0).rgb)
-			- luma(textureSampleLevel(washIn, filtered, washUv - vec2f(span.x, 0.0), 0.0).rgb))
-		+ abs(luma(textureSampleLevel(washIn, filtered, washUv + vec2f(0.0, span.y), 0.0).rgb)
-			- luma(textureSampleLevel(washIn, filtered, washUv - vec2f(0.0, span.y), 0.0).rgb));
+${
+	lean
+		? `\tvar border = 0.0;\n\tif (gouache || (sk.wash.z > 0.0 && !(coat || pencil || marker || pastel || oil))) {\n\t\tborder = ${PAGE_BORDER};\n\t}`
+		: `\tlet border = ${PAGE_BORDER};`
+}
 
 	// Tones gathered into a few steps: softly in a wash, hard and whole in a
 	// flat coat, not at all in pencil. A marker's are as hard, each a pen of
@@ -4140,7 +4162,13 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 		colour = heldTo(colour, given);
 	}
 
-	let lifted = twoNoises(q * 0.05 + 3.3 + sk.boil.yz).x * 0.6 + twoNoises(q * 0.21 + sk.boil.yz).y * 0.4;
+	// Where the pen lifts, for the lines and a pencil's strokes: in oil's page
+	// (lean) read only where either is laid.
+${
+	lean
+		? `\tvar lifted = 0.0;\n\tif (pencil || sk.layers.x > 0.0) {\n\t\tlifted = ${PAGE_LIFTED};\n\t}`
+		: `\tlet lifted = ${PAGE_LIFTED};`
+}
 	var paper = sk.paper.rgb * (1.0 + tooth * 0.14) * (0.985 + (slower - 0.5) * 0.03);
 	if (sk.aged.x > 0.0) {
 		paper = agedPaper(paper, q, uv, height);
@@ -4370,6 +4398,9 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 	page = select(mix(uncoloured, page, sk.layers.y), page, sk.layers.y >= 1.0);
 	let unlined = page;
 
+	// The lines. In oil's page (lean) only where any are laid: with none the
+	// page is as it was, their layer below laying none of them over it.
+${lean ? "\tvar ink = 0.0;\n\tvar laid = 0.0;\n\tif (sk.layers.x > 0.0) {" : ""}
 	// The lines: read softened, and off their place by a slow noise so they
 	// waver as a hand does. Lighter where a second noise lifts the pen, and
 	// where the paper is rough.
@@ -4400,13 +4431,13 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 	}
 	let strength = max(found - lineAir * 0.22, 0.0);
 	let pressure = strength * (1.0 - hand * 0.9 * smoothstep(0.45, 0.8, lifted));
-	var ink = smoothstep(0.08, 0.55, pressure - (1.0 - height) * sk.paper.w * 0.22);
+	${lean ? "" : "var "}ink = smoothstep(0.08, 0.55, pressure - (1.0 - height) * sk.paper.w * 0.22);
 	// The ink takes the colour it lies on, darkened, so a thin post keeps its
 	// brown between its two lines.
 	// Under tone sheets there is no colour to take.
 	let under = select(colour * colour * 0.45, lineHere, screentone);
 	var lineColour = mix(lineHere, under, sk.ink.a);
-	var laid = 0.92;
+	${lean ? "" : "var "}laid = 0.92;
 	// How rough the paper is here whatever of its tooth is shown: what graphite, charcoal and a dry brush catch on.
 	let rough = (0.5 - height) * (0.6 + sk.paper.w);
 	if (pen == PEN_PENCIL) {
@@ -4501,6 +4532,7 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		lineColour = mix(lineColour, lineHere, lineOver);
 	}
 	page = mix(page, lineColour, ink * laid * mix(0.6, 1.0, paint) * mix(0.0, 1.0, drawnTo) * (1.0 - lineAir * 0.6));
+${lean ? "\t}" : ""}
 	// The lines' layer, over the other two.
 	page = select(mix(unlined, page, sk.layers.x), page, sk.layers.x >= 1.0);
 	if (past < 1e8) {
@@ -5424,6 +5456,8 @@ export class SketchbookPasses {
 			trail,
 		);
 		if (slotBlock) sketchbookSlotsTold(told, slotBlock, settings, frame.time ?? 0, !!sun);
+		// Each pixel's slot given: where it is not, the page looks for no line's owner.
+		told[134] = slotted ? 1 : 0;
 		d.queue.writeBuffer(this.uniforms, 0, told as Float32Array<ArrayBuffer>);
 		const pass = (
 			name: Parameters<SketchbookStamp>[0],

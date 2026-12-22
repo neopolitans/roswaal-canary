@@ -26,8 +26,9 @@
  * anything, and as the camera moves a stroke is uncovered from its thickest
  * paint out, one here and one there.
  *
- * Four reads of the tile, or eight where a surface turns from one plane to
- * the next, four of the wash for the gradient, and for the stroke found one
+ * Four reads of the tile (two where the way asked for is no more than a
+ * tenth of the way past one of its turns), or twice that where a surface
+ * turns from one plane to the next, four of the wash for the gradient, and for the stroke found one
  * of its relief, one of the depth and one of the colour.
  */
 
@@ -277,17 +278,21 @@ fn strokeOn(p: vec2f, along: vec2f, tile: f32) -> Stroke {
 	let share = smoothstep(0.1, 0.9, fract(round));
 	let octave = log2(max(tile, 1e-6));
 	let size = exp2(floor(octave));
+	// The next turn's strokes are laid over by none of them at a share of 0
+	// (see laidOver), so where the direction is that near this turn they are not read.
 	var on = strokeOf(p, k, size);
-	let other = strokeOf(p, next, size);
-	if (laidOver(other, share, 0.0)) {
-		on = other;
+	var broad = strokeOf(p, k, size * 2.0);
+	if (share > 0.0) {
+		let other = strokeOf(p, next, size);
+		if (laidOver(other, share, 0.0)) {
+			on = other;
+		}
+		let crossing = strokeOf(p, next, size * 2.0);
+		if (laidOver(crossing, share, 0.0)) {
+			broad = crossing;
+		}
 	}
 	let larger = fract(octave);
-	var broad = strokeOf(p, k, size * 2.0);
-	let crossing = strokeOf(p, next, size * 2.0);
-	if (laidOver(crossing, share, 0.0)) {
-		broad = crossing;
-	}
 	if (laidOver(broad, larger, 0.31)) {
 		on = broad;
 	}

@@ -617,15 +617,6 @@ const ALONG: Record<string, [number, number]> = {
 const PITCH = Math.PI / 2 - 0.001;
 const clampPitch = (p: number) => Math.max(-PITCH, Math.min(PITCH, p));
 
-/** Turns `v` round the unit axis `k` by `angle`, Rodrigues' way. */
-function turn(v: number[], k: number[], angle: number): number[] {
-	const c = Math.cos(angle);
-	const s = Math.sin(angle);
-	const d = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
-	const x = [k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]];
-	return [0, 1, 2].map((a) => v[a] * c + x[a] * s + k[a] * d * (1 - c));
-}
-
 export interface ViewportElements {
 	holder: HTMLElement;
 	/**
@@ -2719,26 +2710,15 @@ export class ViewportController {
 		this.cam.target = eye.map((v, a) => v - this.cam.dist * b[a]);
 	}
 
-	/** Round the selection where it is on screen, or round the point looked at when nothing is picked. */
+	/**
+	 * Round the point looked at, whatever is picked. It went round what was
+	 * picked, which swung the view about a part's pivot each time one was
+	 * picked and was disorienting (the author, 22 Dec 2026); Focus brings
+	 * what is picked to the point looked at.
+	 */
 	private orbit(dx: number, dy: number): void {
-		const b = this.selection.length === 0 ? null : this.boxRound(this.selection);
-		const dyaw = -dx * 0.008;
-		const pitch = clampPitch(this.cam.pitch + dy * 0.008);
-		if (!b || b.length < SCENE_STRIDE) {
-			this.cam.yaw += dyaw;
-			this.cam.pitch = pitch;
-			return;
-		}
-		const pivot = [b[9], b[10], b[11]];
-		const eye = this.eye();
-		let v = eye.map((e, a) => e - pivot[a]);
-		v = turn(v, [0, 1, 0], dyaw);
-		this.cam.yaw += dyaw;
-		// Tilting by d turns the camera round its own right by -d.
-		v = turn(v, [Math.cos(this.cam.yaw), 0, -Math.sin(this.cam.yaw)], -(pitch - this.cam.pitch));
-		this.cam.pitch = pitch;
-		const at = this.back();
-		this.cam.target = [0, 1, 2].map((a) => pivot[a] + v[a] - this.cam.dist * at[a]);
+		this.cam.yaw += -dx * 0.008;
+		this.cam.pitch = clampPitch(this.cam.pitch + dy * 0.008);
 	}
 
 	/** Zooms by `factor`, through the point orbited rather than onto it: see `zoomThrough`. */
@@ -6958,7 +6938,7 @@ export class ViewportController {
 	/**
 	 * The mouse: a click picks, as below. A left-drag draws a box and picks each
 	 * part whose centre is inside it, and with Shift adds them to what is
-	 * picked. Alt and a left-drag orbits round what is picked, right-drag looks,
+	 * picked. Alt and a left-drag orbits round the point looked at, right-drag looks,
 	 * and middle-drag, or Shift and a right-drag, pans. Scroll zooms.
 	 *
 	 * Touch and pen: one finger orbits, or pans with Shift held, two fingers

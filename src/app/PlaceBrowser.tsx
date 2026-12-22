@@ -497,6 +497,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	const [filter, setFilter] = useState("");
 	// What is picked: one row or many. The last picked is the one Properties shows.
 	const [selection, setSelection] = useState<RowSelection>(NO_SELECTION);
+	const selectionRef = useRef(selection);
+	selectionRef.current = selection;
 	const selected = primaryOf(selection);
 	const chosen = useMemo(() => new Set(selection.items), [selection.items]);
 	const { onSelect, onOpenPlace, placeOpen } = props;
@@ -839,6 +841,38 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			?.querySelector(`[data-index="${selected}"]`)
 			?.scrollIntoView({ block: "nearest" });
 	}, [selected, filter]);
+
+	// Picked while the tree was hidden (the Project panel at Files, or folded
+	// away): nothing scrolled then, so the picked row is scrolled to as the
+	// tree comes into sight (the author, 22 Dec 2026).
+	const selectedRef = useRef(selected);
+	selectedRef.current = selected;
+	useEffect(() => {
+		const tree = treeRef.current;
+		if (!tree || typeof ResizeObserver === "undefined") return;
+		let seen = tree.offsetHeight > 0;
+		const watch = new ResizeObserver(() => {
+			const now = tree.offsetHeight > 0;
+			if (now && !seen && selectedRef.current !== null)
+				tree
+					.querySelector(`[data-index="${selectedRef.current}"]`)
+					?.scrollIntoView({ block: "nearest" });
+			seen = now;
+		});
+		watch.observe(tree);
+		return () => watch.disconnect();
+	}, [nodes === null]);
+
+	// Opened after something was picked elsewhere: what Properties shows is
+	// picked here too, once the tree has its rows, as a pick in the view would.
+	const loaded = nodes !== null;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: only as the rows first come.
+	useEffect(() => {
+		if (!nodes || inspecting === null || inspecting >= nodes.length) return;
+		if (selectionRef.current.items.length > 0) return;
+		setSelection({ items: [inspecting], anchor: inspecting });
+		showRows([inspecting]);
+	}, [loaded]);
 
 	const rows = useMemo(() => {
 		if (!nodes) return [];

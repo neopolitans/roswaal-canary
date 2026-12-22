@@ -193,7 +193,10 @@ export function placeEditorMovingPage(): DocPage {
 				t: "table",
 				head: ["To", "Do"],
 				rows: [
-					["Orbit round what is picked", "`Alt` + drag, or drag a finger"],
+					[
+						"Orbit round the point looked at",
+						"`Alt` + drag, or drag a finger. `F` brings what is picked there first.",
+					],
 					["Look round", "Right-drag"],
 					["Pan", "Middle-drag, or `Shift` + right-drag"],
 					[

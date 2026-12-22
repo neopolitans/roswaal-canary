@@ -43,7 +43,14 @@ const held: unknown[] = [];
 async function dawn() {
 	try {
 		const { create, globals } = await import("webgpu");
-		const gpu = await dawnGpu(create, held);
+		// Timestamps as the GPU gives them, not rounded to a tenth of a millisecond (see cost).
+		const exact = (flags: string[]) => {
+			const off = flags
+				.filter((f) => f.startsWith("disable-dawn-features="))
+				.map((f) => f.slice("disable-dawn-features=".length));
+			return create([`disable-dawn-features=${["timestamp_quantization", ...off].join(",")}`]);
+		};
+		const gpu = await dawnGpu(exact, held);
 		const adapter = await gpu.requestAdapter();
 		held.push(adapter);
 		return adapter ? { gpu, globals } : null;

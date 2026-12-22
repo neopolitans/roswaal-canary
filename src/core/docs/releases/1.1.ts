@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.20",
+		date: "2026-12-22",
+		headline: "Release candidate 20.",
+		fixed: [
+			"A project started from an example shows the example's picture in the gallery until it has one of its own.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-rc.19",
 		date: "2026-12-22",
 		headline:

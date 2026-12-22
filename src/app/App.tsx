@@ -178,7 +178,7 @@ import { readPreferences, wheelAction } from "./preferences.js";
 import { MarkedLogo, SiteBanner } from "./previewBuild.jsx";
 import { setPreviewGlobalWindOn } from "./previewWindOn.js";
 import { setProjectAliases } from "./projectAliases.js";
-import { graphPicture, keepPicture } from "./projectPictures.js";
+import { forgetPicture, graphPicture, keepPicture, startedFromExample } from "./projectPictures.js";
 import { setProjectFunctions, setProjectTypes } from "./projectTypes.js";
 import { RefactorPanel } from "./RefactorPanel.jsx";
 import { forget, lastProject, remember } from "./recents.js";
@@ -1641,6 +1641,8 @@ export function App() {
 				// to the one this replaced, whose waiting writes are forgotten.
 				if (replaced) saves.drop("");
 				if (replaced || info.root !== leaving) store.closeAll();
+				// Another project at this root: the tile's picture was the one gone's.
+				if (replaced || typeof init === "object") forgetPicture(info.root);
 				api.setProjectRoot(info.root);
 				openRoot.current = info.root;
 				setProject(info);
@@ -1893,6 +1895,9 @@ export function App() {
 				if (!("root" in pick)) throw new Error("The download is not a project.");
 				if (!(await loadProject(pick.root, false, false, true))) return false;
 			}
+			// The example's picture on the project's tile, until it has its own.
+			const started = api.projectRoot();
+			if (started) startedFromExample(started, demo.dir);
 			if (demo.place) store.openSide({ kind: "place", doc: { path: demo.place } });
 			else if (demo.graph) store.open(demo.graph, (await api.readScript(demo.graph)).script);
 			return true;

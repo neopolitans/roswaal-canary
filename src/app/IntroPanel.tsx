@@ -41,7 +41,7 @@ import { ProjectTags, ProjectTile } from "./ProjectTile.jsx";
 import { type EditorOpener, liveEditorOpener, switchMode, whenEditorOpens } from "./pageHost.jsx";
 import { IS_STATIC_HOST, type Page, pageHref } from "./pages.js";
 import { MarkedLogo } from "./previewBuild.jsx";
-import { projectPictures } from "./projectPictures.js";
+import { tilePictures } from "./projectPictures.js";
 import { openedAt, projectName, recentProjects, sinceOpened } from "./recents.js";
 
 /** What each surface calls itself, for the way to it. */
@@ -162,7 +162,7 @@ export function IntroPanel(props: IntroPanelProps) {
 		props;
 
 	const [recent] = useState<string[]>(() => recentProjects());
-	const [pictures] = useState(() => projectPictures());
+	const [pictures] = useState(() => tilePictures(EXAMPLE_PICTURES));
 	// What each recent project is, asked once. Absent until the host answers.
 	const [looks, setLooks] = useState<Record<string, ProjectLook>>({});
 	const canInspect = useHostCan("inspect");

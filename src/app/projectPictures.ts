@@ -10,6 +10,8 @@ import type { Registry } from "../core/nodes/index.js";
 import type { NodeScript } from "../core/schema.js";
 
 const KEY = "roswaal.projectPictures";
+/** The example each project was started from, by its root, for a picture until it has its own. */
+const EXAMPLES_KEY = "roswaal.projectExamples";
 /** The most kept: the recent list's six, and the one open. */
 const MOST = 7;
 /** Longest a picture's data URL may be: what is past it is not worth the storage. */
@@ -41,6 +43,59 @@ export function keepPicture(root: string, picture: string): void {
 		localStorage.setItem(KEY, JSON.stringify({ ...Object.fromEntries(kept), [root]: picture }));
 	} catch {
 		// No room, or no storage: the tile says there is no picture.
+	}
+}
+
+/** The examples projects were started from, by root: folder names in EXAMPLE_PICTURES. */
+export function projectExamples(): Record<string, string> {
+	try {
+		const raw = JSON.parse(localStorage.getItem(EXAMPLES_KEY) ?? "{}") as unknown;
+		if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+		return Object.fromEntries(
+			Object.entries(raw).filter(
+				(entry): entry is [string, string] => typeof entry[1] === "string",
+			),
+		);
+	} catch {
+		return {};
+	}
+}
+
+/**
+ * Each project's tile picture: its own, kept by keepPicture, or else the
+ * picture of the example it was started from, given as `examplePictures`.
+ */
+export function tilePictures(examplePictures: Record<string, string[]>): Record<string, string> {
+	const fromExamples = Object.entries(projectExamples()).flatMap(([root, dir]) => {
+		const picture = examplePictures[dir]?.[0];
+		return picture ? [[root, picture] as const] : [];
+	});
+	return { ...Object.fromEntries(fromExamples), ...projectPictures() };
+}
+
+/** Notes that the project at `root` was started from the example `dir`. */
+export function startedFromExample(root: string, dir: string): void {
+	try {
+		const { [root]: _, ...others } = projectExamples();
+		const kept = Object.entries(others).slice(-(MOST - 1));
+		localStorage.setItem(
+			EXAMPLES_KEY,
+			JSON.stringify({ ...Object.fromEntries(kept), [root]: dir }),
+		);
+	} catch {
+		// No storage: the tile has no picture until one is kept.
+	}
+}
+
+/** Forgets the picture of the project at `root`, and the example it came from: another took its place. */
+export function forgetPicture(root: string): void {
+	try {
+		const { [root]: _, ...pictures } = projectPictures();
+		localStorage.setItem(KEY, JSON.stringify(pictures));
+		const { [root]: __, ...examples } = projectExamples();
+		localStorage.setItem(EXAMPLES_KEY, JSON.stringify(examples));
+	} catch {
+		// No storage: nothing was kept.
 	}
 }
 

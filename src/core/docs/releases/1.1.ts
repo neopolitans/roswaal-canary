@@ -9,23 +9,12 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
-		version: "1.1.0-rc.25",
-		date: "2026-12-22",
-		headline: "Release candidate 25.",
-		added: [
-			"Rendering › Inspect's start log says how each video recording went: the frames drawn, encoded and dropped, and each step's time a frame.",
-		],
-		fixed: [
-			"A video recorded with WebGPU, as in Safari on an iPad, keeps up with the view instead of recording about 3 frames a second.",
-		],
-		affects: ["editor"],
-	},
-	{
 		version: "1.1.0-rc.24",
 		date: "2026-12-22",
 		headline: "Release candidate 24.",
 		added: [
 			"PainterlyEffect: the place painted in brush strokes laid on its surfaces, broad ones first and finer ones where there is detail, after Dragon Valley by Mattydou and Opus 5.6.",
+			"Rendering › Inspect's start log says how each video recording went: the frames drawn, encoded and dropped, and each step's time a frame.",
 		],
 		fixed: [
 			"Copy as JSON writes what Studio's own writes for the same instances: each property a new instance does not hold, a script's Source, an attachment's frames and a decal's Texture.",
@@ -35,6 +24,7 @@ export const RELEASES_1_1: Release[] = [
 			"WebGL2 at Levels 1 to 12 no longer draws the eight near sky maps, which nothing there reads, each time the camera goes somewhere new or the place changes.",
 			"On a computer with four threads or fewer, such as a 2015 MacBook, WebGL2 no longer draws the sky's maps again in the middle of a camera move each time terrain's detail changes or the camera goes somewhere new: they are drawn once it rests, and the sun's shadows one map a frame while it moves.",
 			"Moving the camera costs the page less on every frame: the corner's axes are moved rather than built again, and the list of what is held on the GPU is made only when something reads it.",
+			"A video recorded with WebGPU, as in Safari on an iPad, keeps up with the view instead of recording about 3 frames a second.",
 		],
 		affects: ["editor", "docs"],
 	},

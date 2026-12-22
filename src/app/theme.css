@@ -25203,6 +25203,11 @@ textarea.tb:where(:disabled) {
 	cursor: move;
 }
 
+/* Over a handle, where a press drags it. */
+.vp-canvas.vp-canvas-handle {
+	cursor: grab;
+}
+
 .vp-canvas.vp-canvas-dragging {
 	cursor: grabbing;
 }

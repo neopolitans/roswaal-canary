@@ -76,16 +76,6 @@ import {
 	viewPixel,
 } from "./capture.js";
 import {
-	browserVideoEnv,
-	encoderRecording,
-	planVideo,
-	streamRecording,
-	type VideoAsk,
-	type VideoPlan,
-	type VideoRecording,
-	videoFormats,
-} from "./videoRecord.js";
-import {
 	DepthChoice,
 	keepDepth,
 	keptDepth,
@@ -121,6 +111,25 @@ import {
 import { FRAME_RUN, FrameHistory, frameInterval, gpuTotal } from "./frameGraph.js";
 import { rayHit, rayPick, sceneGlows } from "./geometry.js";
 import { gizmoCell, Lines, lightGizmoLines } from "./gizmos.js";
+import {
+	alongAxis,
+	type HandleFrame,
+	type HandleHit,
+	type HandleShapes,
+	handleAt,
+	handleShapes,
+	MOUSE_REACH,
+	resized,
+	ringAngle,
+	slide,
+	snapAngle,
+	snapStep,
+	stretch,
+	TOUCH_REACH,
+	tidy,
+	turnAbout,
+	unwrapAngle,
+} from "./handleDrag.js";
 import { HandleBuilder } from "./handles.js";
 import { type Heaviest, heaviest, meshCosts } from "./heaviest.js";
 import { loadImages } from "./images.js";
@@ -219,6 +228,16 @@ import {
 import { trickle } from "./trickle.js";
 import { loadUnionModels } from "./unions.js";
 import type { UpscaleMode } from "./upscale.js";
+import {
+	browserVideoEnv,
+	encoderRecording,
+	planVideo,
+	streamRecording,
+	type VideoAsk,
+	type VideoPlan,
+	type VideoRecording,
+	videoFormats,
+} from "./videoRecord.js";
 import {
 	ambientGrid,
 	type Camera,
@@ -414,6 +433,10 @@ export interface ViewportState {
 	space: "object" | "world";
 	/** Enable Place Editing is on: the editing tools are offered. */
 	editable: boolean;
+	/** Box select, for a finger: one finger draws a box rather than orbiting, and a tap adds or takes away. */
+	boxSelect: boolean;
+	/** Scale's handles move both sides at once: Ctrl's, for a finger. */
+	scaleBoth: boolean;
 	/** The Rendering panel's mode and switches: the view's alone, for this session. */
 	render: RenderSettings;
 	/** The quality level drawn at, and whether Automatic chose it. */
@@ -506,11 +529,65 @@ export interface PlaceMove {
 	before: ViewKept;
 }
 
-/** What a press on a part or on the pivot would drag, once it moves far enough. */
+/**
+ * Values written into one instance, worked out from what the place holds
+ * now: a part resized, a pivot moved. App's, which keeps its undo.
+ */
+export interface PlaceEdit {
+	stamp: string;
+	index: number;
+	/** For the undo notice: Resize Wall, Move Wall's pivot. */
+	label: string;
+	/**
+	 * The properties to write, by the name the file stores each under, from
+	 * their values now (a PropertyEdit's `value`, by its `stored`): written
+	 * in this order, and one step to undo.
+	 */
+	writes: (now: ReadonlyMap<string, unknown>) => { property: string; value: unknown }[];
+}
+
+/** What a handle does: Move's and Edit Pivot's arrows, Rotate's rings, Scale's balls. */
+type HandleUse = "move" | "rotate" | "scale" | "pivot";
+
+/** The handles round what is picked, as drawn and as a press meets them. */
+interface HandleSet {
+	use: HandleUse;
+	frame: HandleFrame;
+	shapes: HandleShapes;
+	/** Whether they drag: Scale's are grey and still for anything but one part. */
+	live: boolean;
+}
+
+/** A press on a handle: the handles as they stood, which one, and where. */
+interface HandlePress {
+	use: HandleUse;
+	frame: HandleFrame;
+	hit: HandleHit;
+	/** Where the press was, in client pixels: the drag counts from there. */
+	at: { x: number; y: number };
+	/** Scale's: both sides at once, by Ctrl or the bar's Both sides. */
+	both: boolean;
+}
+
+/** A handle's drag under way. */
+interface HandleDragging extends HandlePress {
+	/** The way it drags: the arrow's, outward, or the ring's axis. */
+	dir: number[];
+	/** The reading at the press, along `dir` or round the ring; null until the ray gives one. */
+	from: number | null;
+	/** A ring's last angle, counted on past half a turn. */
+	last: number;
+	/** Scale's: the side's size at the press, and now. */
+	size: number;
+	sized: number;
+}
+
+/** What a press on a part, on the pivot or on a handle would drag, once it moves far enough. */
 interface Grip {
 	items: number[];
 	grab: number[];
 	byPivot: boolean;
+	handle?: HandlePress;
 }
 
 /** A drag under way: what it started from, and the move it makes now. */
@@ -535,6 +612,10 @@ interface Dragging {
 	 * each move (showDrag), where each move copied every set and row before.
 	 */
 	moving: { scene: MovingScene; words: Map<number, Float32Array> } | null;
+	/** A handle's drag; none for a part dragged by itself or by its pivot's mark. */
+	handle?: HandleDragging;
+	/** How the pivots move, where not by `move`: a resize carries a part's pivot with its middle. */
+	pivotMove?: Rigid;
 }
 
 /** Studs a second at 1×: a walk across M103's tank in about half a second. */
@@ -565,6 +646,10 @@ const AXES: [number[], number[]][] = [
 		[0.3, 0.55, 1],
 	],
 ];
+/** A handle being dragged, as Studio shows one: yellow. */
+const HANDLE_HELD = [1, 0.84, 0.2];
+/** Handles that do not drag: Scale's round anything but one part. */
+const HANDLE_GREY = [0.55, 0.57, 0.6];
 const GIZMO = 104;
 const GIZMO_AXES = [
 	{ name: "X", dir: [1, 0, 0], col: "#ff5c5c", dark: "#8a3434" },
@@ -816,6 +901,8 @@ export class ViewportController {
 		pivotEdit: false,
 		space: "object",
 		editable: false,
+		boxSelect: false,
+		scaleBoth: false,
 		render: DEFAULT_RENDER,
 		quality: { level: TOP_LEVEL, auto: false },
 		antialiasModes: ["off", "fxaa", "smaa", "msaa4", "taa"],
@@ -2119,11 +2206,21 @@ export class ViewportController {
 		// A Locked part stays put, as in Studio: the press draws a box over it instead.
 		if (!hit || this.place.locked?.includes(hit.id)) return null;
 		const target = this.clickTarget(hit.id, reach);
-		const picked = this.selection.includes(target);
+		// A part inside what is picked drags what is picked, as one picked itself does.
+		const picked = this.selection.includes(target) || this.insidePicked(hit.id);
 		if (onlyPicked && !picked) return null;
 		const items = (picked ? this.selection : [target]).filter((i) => this.movable(i));
 		if (items.length === 0) return null;
 		return { items, grab: eye.map((v, a) => v + d[a] * hit.t), byPivot: false };
+	}
+
+	/** Whether `part`, or anything holding it, is picked. */
+	private insidePicked(part: number): boolean {
+		const nodes = this.place?.outline.nodes;
+		if (!nodes || this.selection.length === 0) return false;
+		const picked = new Set(this.selection);
+		for (let p = part; p >= 0; p = nodes[p]?.[2] ?? -1) if (picked.has(p)) return true;
+		return false;
 	}
 
 	/**
@@ -2175,10 +2272,327 @@ export class ViewportController {
 		return out;
 	}
 
+	// -- dragging the handles ----------------------------------------------------------
+
+	/**
+	 * Writes a resize or a pivot moved into the place, answering with the
+	 * place's new stamp, or null when it did not: App's, which keeps its undo.
+	 */
+	private editor: ((edit: PlaceEdit) => Promise<string | null>) | null = null;
+
+	setEditor(editor: ((edit: PlaceEdit) => Promise<string | null>) | null): void {
+		this.editor = editor;
+	}
+
+	/**
+	 * The chosen tool's handles round what is picked, as `drawHandles` draws
+	 * them and a press meets them; null for none. All of it in one box, square
+	 * to that box (a part's own axes, a Model's pivot) or to the world.
+	 *
+	 * - Move: arrows, from the box's faces.
+	 * - Rotate: rings, round the pivot of the one thing picked, else round the
+	 *   middle of the box.
+	 * - Scale: balls, on one part's own axes whatever the space; grey and
+	 *   still for anything else, as only one part resizes.
+	 * - Edit Pivot: Move's arrows alone, at the pivot of the one thing picked.
+	 *   Select's handles there were Move's and Rotate's both, beside the pivot
+	 *   mark's own axes: three gizmos at once (the author, 22 Dec 2026).
+	 */
+	private handleSet(eye?: number[]): HandleSet | null {
+		const { tool, pivotEdit, space } = this.state;
+		const picked = this.selection;
+		if (picked.length === 0 || this.hidden("handles")) return null;
+		const world = space === "world";
+		const from = eye ?? this.camera().eye;
+		const kAt = (c: number[]) => Math.hypot(from[0] - c[0], from[1] - c[1], from[2] - c[2]) * 0.016;
+		const live = picked.some((i) => this.movable(i));
+		if (pivotEdit && picked.length === 1) {
+			const pivot = this.pivotOf(picked[0]);
+			if (!pivot) return null;
+			const frame = {
+				centre: pivot.at,
+				axes: world ? WORLD : pivot.axes,
+				half: [0, 0, 0],
+				k: kAt(pivot.at),
+			};
+			return {
+				use: "pivot",
+				frame,
+				shapes: handleShapes(frame, { arrows: "cone", rings: false }),
+				live,
+			};
+		}
+		if (!showsHandles(tool)) return null;
+		const onePart = picked.length === 1 && this.words.has(picked[0]);
+		const b =
+			tool === "scale" && onePart
+				? this.boxRound(picked)
+				: world
+					? this.worldBox(picked)
+					: this.boxRound(picked);
+		if (b.length < SCENE_STRIDE) return null;
+		const frame: HandleFrame = {
+			centre: [b[9], b[10], b[11]],
+			axes: [0, 1, 2].map((j) => unit([b[j * 3], b[j * 3 + 1], b[j * 3 + 2]], j)),
+			half: [0, 1, 2].map((j) => Math.hypot(b[j * 3], b[j * 3 + 1], b[j * 3 + 2]) / 2),
+			k: 0,
+		};
+		if (tool === "rotate") {
+			// About the pivot of the one thing picked, as Studio turns a part or a Model.
+			const pivot = picked.length === 1 ? this.pivotOf(picked[0]) : null;
+			if (pivot) {
+				frame.centre = pivot.at;
+				if (!world) frame.axes = pivot.axes;
+			}
+		}
+		frame.k = kAt(frame.centre);
+		if (tool === "rotate")
+			return {
+				use: "rotate",
+				frame,
+				shapes: handleShapes(frame, { arrows: null, rings: true }),
+				live,
+			};
+		if (tool === "scale")
+			return {
+				use: "scale",
+				frame,
+				shapes: handleShapes(frame, { arrows: "ball", rings: false }),
+				live: onePart && this.movable(picked[0]),
+			};
+		return {
+			use: "move",
+			frame,
+			shapes: handleShapes(frame, { arrows: "cone", rings: false }),
+			live,
+		};
+	}
+
+	/**
+	 * The handle a press at `x`, `y` (CSS pixels from the canvas's corner)
+	 * would drag, as a grip on everything picked; null with editing off, or
+	 * none there. A finger's reach is 44 pixels across.
+	 */
+	private handleGrip(
+		x: number,
+		y: number,
+		box: DOMRect,
+		finger: boolean,
+		press: { x: number; y: number; both: boolean },
+	): Grip | null {
+		if (!this.state.editable || !this.place?.stamp || !picks(this.state.tool)) return null;
+		if (!this.onPicture(x, y, box)) return null;
+		const set = this.handleSet();
+		if (!set?.live) return null;
+		if (set.use === "scale" || set.use === "pivot" ? !this.editor : !this.mover) return null;
+		const hit = handleAt(
+			this.shot(box),
+			set.frame,
+			set.shapes,
+			x,
+			y,
+			finger ? TOUCH_REACH : MOUSE_REACH,
+		);
+		if (!hit) return null;
+		const items = this.selection.filter((i) => this.movable(i));
+		return {
+			items,
+			grab: set.frame.centre,
+			byPivot: false,
+			handle: {
+				use: set.use,
+				frame: set.frame,
+				hit,
+				at: { x: press.x, y: press.y },
+				both: press.both || this.state.scaleBoth,
+			},
+		};
+	}
+
+	/** The pointer is over a handle, where a press drags it. */
+	private handleHover = false;
+
+	private setHandleHover(on: boolean): void {
+		if (on === this.handleHover) return;
+		this.handleHover = on;
+		this.canvas?.classList.toggle("vp-canvas-handle", on);
+	}
+
+	/** A handle's drag begins: what is picked, as it was, and where the press met the handle. */
+	private beginHandleDrag(grip: Grip, press: HandlePress): void {
+		const place = this.place;
+		const canvas = this.canvas;
+		if (!place || !canvas) return;
+		const { items } = grip;
+		const { frame, hit, use } = press;
+		const axis = frame.axes[hit.axis];
+		const dir = hit.kind === "arrow" ? axis.map((v) => v * hit.sign) : axis;
+		// Edit Pivot moves the pivot alone: nothing else is held.
+		const ids = use === "pivot" ? new Set(items) : this.rowsUnder(items);
+		const words = new Map<number, Float32Array>();
+		const pivots = new Map<number, number[]>();
+		for (const id of ids) {
+			const w = this.words.get(id);
+			if (w && use !== "pivot") words.set(id, w);
+			const p = this.pivots[id];
+			if (p) pivots.set(id, p);
+		}
+		if (use === "pivot" && items.length === 1 && !pivots.has(items[0])) {
+			// A pivot that is its box's middle, held as one so the drag moves it.
+			const pivot = this.pivotOf(items[0]);
+			if (pivot)
+				pivots.set(items[0], [
+					...[0, 1, 2].flatMap((i) => [pivot.axes[0][i], pivot.axes[1][i], pivot.axes[2][i]]),
+					...pivot.at,
+				]);
+		}
+		let size = 0;
+		if (use === "scale") {
+			const w = this.words.get(items[0]);
+			if (!w) return;
+			size = Math.hypot(w[hit.axis * 3], w[hit.axis * 3 + 1], w[hit.axis * 3 + 2]);
+			if (!(size > 0)) return;
+		}
+		const box = { cols: WORLD.map((c) => [...c]), centre: [...frame.centre] };
+		const handle: HandleDragging = { ...press, dir, from: null, last: 0, size, sized: size };
+		this.drag = {
+			items,
+			ids,
+			start: { box, pivot: frame.centre, grab: frame.centre, byPivot: false },
+			turn: IDENTITY,
+			move: STILL,
+			at: press.at,
+			base: { place, words, pivots },
+			moving: null,
+			handle,
+		};
+		this.setHover(null);
+		this.dragLook();
+		// The reading at the press, so the drag counts from where the finger came down.
+		const r = canvas.getBoundingClientRect();
+		handle.from = this.handleReading(handle, press.at.x - r.left, press.at.y - r.top, r);
+		if (handle.from !== null) handle.last = handle.from;
+	}
+
+	/** Where the pointer's ray meets the handle dragged: along its arrow, or the angle round its ring. */
+	private handleReading(
+		h: HandleDragging,
+		x: number,
+		y: number,
+		box: { width: number; height: number },
+	): number | null {
+		const eye = this.eye();
+		const ray = this.rayAt(x, y, box);
+		return h.hit.kind === "ring"
+			? ringAngle(eye, ray, h.frame.centre, h.dir)
+			: alongAxis(eye, ray, h.frame.centre, h.dir);
+	}
+
+	/** A handle's drag follows the pointer, at `x`, `y` in client pixels: the move it makes now, shown. */
+	private handleDragTo(drag: Dragging, x: number, y: number): void {
+		const h = drag.handle;
+		const canvas = this.canvas;
+		if (!h || !canvas) return;
+		const box = canvas.getBoundingClientRect();
+		const now = this.handleReading(h, x - box.left, y - box.top, box);
+		if (now === null) return;
+		if (h.from === null) {
+			h.from = now;
+			h.last = now;
+			return;
+		}
+		const { move, moveOn, rotate, rotateOn } = this.state.snap;
+		const step = moveOn ? move : 0;
+		const { centre } = h.frame;
+		if (h.hit.kind === "ring") {
+			h.last = unwrapAngle(h.last, now);
+			drag.move = turnAbout(centre, h.dir, snapAngle(h.last - h.from, rotateOn ? rotate : 0));
+		} else if (h.use === "move") {
+			drag.move = slide(h.dir, snapStep(now - h.from, step));
+		} else if (h.use === "pivot") {
+			drag.pivotMove = slide(h.dir, snapStep(now - h.from, step));
+		} else {
+			const sized = resized(h.size, now - h.from, step, h.both);
+			h.sized = sized.size;
+			const w = drag.base.words.get(drag.items[0]);
+			const middle = w ? [w[9], w[10], w[11]] : centre;
+			const axis = h.frame.axes[h.hit.axis];
+			const sign = h.hit.kind === "arrow" ? h.hit.sign : 1;
+			drag.move = stretch(middle, axis, sized.size / h.size, sized.shift, sign);
+			drag.pivotMove = slide(h.dir, sized.shift);
+		}
+		this.showDrag();
+	}
+
+	/**
+	 * A handle's drag let go: a move or turn written as a drag's is, one step;
+	 * a resize as the part's Size and CFrame together, one step; a pivot as
+	 * its PivotOffset, or a Model's WorldPivot. Null for a move or a turn,
+	 * which go as a drag's, and where nothing was changed.
+	 */
+	private handleEdit(drag: Dragging, stamp: string): PlaceEdit | null {
+		const h = drag.handle;
+		if (!h || (h.use !== "scale" && h.use !== "pivot")) return null;
+		const index = drag.items[0];
+		const name = drag.base.place.outline.nodes[index]?.[1] ?? "";
+		if (h.use === "scale") {
+			if (h.sized === h.size) return null;
+			const axis = h.hit.axis;
+			const grow = h.sized - h.size;
+			const shift = (drag.pivotMove?.t ?? [0, 0, 0]).map(tidy);
+			return {
+				stamp,
+				index,
+				label: `Resize ${name}`,
+				writes: (now) => {
+					const size = now.get("size");
+					const frame = now.get("CFrame") as { position?: number[] } | undefined;
+					if (!Array.isArray(size) || size.length !== 3 || !frame?.position)
+						throw new Error(`${name} has no Size and CFrame to change.`);
+					return [
+						{
+							property: "size",
+							value: size.map((v: number, a: number) => (a === axis ? tidy(v + grow) : v)),
+						},
+						{
+							property: "CFrame",
+							value: { position: frame.position.map((v, a) => tidy(v + shift[a])) },
+						},
+					];
+				},
+			};
+		}
+		const t = drag.pivotMove?.t;
+		if (!t || t.every((v) => Math.abs(v) < 1e-9)) return null;
+		// A part's offset is in its own axes; a Model's pivot is in the world's.
+		const w = this.words.get(index);
+		const by = w
+			? [0, 1, 2].map((j) => {
+					const a = unit([w[j * 3], w[j * 3 + 1], w[j * 3 + 2]], j);
+					return tidy(a[0] * t[0] + a[1] * t[1] + a[2] * t[2]);
+				})
+			: t.map(tidy);
+		const property = w ? "PivotOffset" : "WorldPivotData";
+		return {
+			stamp,
+			index,
+			label: `Move ${name}'s pivot`,
+			writes: (now) => {
+				const frame = now.get(property) as { position?: number[] } | undefined;
+				if (!frame?.position) throw new Error(`${name} has no pivot of its own to move.`);
+				return [{ property, value: { position: frame.position.map((v, a) => tidy(v + by[a])) } }];
+			},
+		};
+	}
+
 	/** A press moved far enough with a grip: the drag begins, what it holds picked. */
 	private beginDrag(grip: Grip, at: { x: number; y: number }): void {
 		const place = this.place;
 		if (!place) return;
+		if (grip.handle) {
+			this.beginHandleDrag(grip, grip.handle);
+			return;
+		}
 		if (!grip.items.every((i) => this.selection.includes(i))) this.pickHere(grip.items);
 		const { items } = grip;
 		const ids = this.rowsUnder(items);
@@ -2218,6 +2632,10 @@ export class ViewportController {
 		const canvas = this.canvas;
 		if (!drag || !canvas) return;
 		drag.at = { x, y };
+		if (drag.handle) {
+			this.handleDragTo(drag, x, y);
+			return;
+		}
 		const box = canvas.getBoundingClientRect();
 		const eye = this.eye();
 		const d = this.rayAt(x - box.left, y - box.top, box);
@@ -2255,7 +2673,7 @@ export class ViewportController {
 	/** R or T while dragging: a quarter turn more, on the spot. */
 	private turnDrag(key: "R" | "T"): void {
 		const drag = this.drag;
-		if (!drag) return;
+		if (!drag || drag.handle) return;
 		const right = [Math.cos(this.cam.yaw), 0, -Math.sin(this.cam.yaw)];
 		drag.turn = turnedBy(drag.turn, key, right);
 		this.dragTo(drag.at.x, drag.at.y);
@@ -2284,7 +2702,7 @@ export class ViewportController {
 		this.ownPivots();
 		for (const [id, p] of drag.base.pivots) {
 			const copy = [...p];
-			moveRow(copy, m, true);
+			moveRow(copy, drag.pivotMove ?? m, true);
 			this.pivots[id] = copy;
 		}
 		this.boxesMoved();
@@ -2333,6 +2751,12 @@ export class ViewportController {
 		this.pivotHover = false;
 		this.dragLook();
 		const stamp = drag.base.place.stamp;
+		const edit = stamp ? this.handleEdit(drag, stamp) : null;
+		if (drag.handle && (drag.handle.use === "scale" || drag.handle.use === "pivot")) {
+			if (!edit || !this.editor) this.undoDrag(drag);
+			else await this.sendEdit(drag, edit);
+			return;
+		}
 		if (still(drag.move) || !stamp || !this.mover) {
 			this.undoDrag(drag);
 			return;
@@ -2345,10 +2769,11 @@ export class ViewportController {
 		this.refreshSelection();
 		const { r, t } = drag.move;
 		const nodes = drag.base.place.outline.nodes;
+		const verb = drag.handle ? (drag.handle.use === "rotate" ? "Rotate" : "Move") : "Drag";
 		const label =
 			drag.items.length === 1
-				? `Drag ${nodes[drag.items[0]]?.[1] ?? ""}`
-				: `Drag ${drag.items.length} items`;
+				? `${verb} ${nodes[drag.items[0]]?.[1] ?? ""}`
+				: `${verb} ${drag.items.length} items`;
 		let made: string | null = null;
 		try {
 			made = await this.mover({
@@ -2380,6 +2805,33 @@ export class ViewportController {
 			// something was shown ahead since. A drag declined or not sent has no
 			// answer to clear this by: left set, the view went on taking itself
 			// for ahead of the place (the review of 18 Dec 2026).
+			if (this.aheadShown === shown) this.ahead = wasAhead;
+		}
+	}
+
+	/**
+	 * A resize or a pivot let go: shown where it was let go until the place
+	 * answers, as a drag is, and put back where the edit was not made.
+	 */
+	private async sendEdit(drag: Dragging, edit: PlaceEdit): Promise<void> {
+		const editor = this.editor;
+		if (!editor) return;
+		this.sceneQueued = false;
+		if (this.view && this.place) this.view.setScene(this.place);
+		const wasAhead = this.ahead;
+		const shown = this.showAhead();
+		this.refreshSelection();
+		let made: string | null = null;
+		try {
+			made = await editor(edit);
+		} catch {
+			made = null;
+		}
+		const now = this.place;
+		if (!now || now.stamp !== edit.stamp) return;
+		if (made) this.place = { ...now, stamp: made };
+		else if (this.drag === null) {
+			this.undoDrag(drag);
 			if (this.aheadShown === shown) this.ahead = wasAhead;
 		}
 	}
@@ -6200,66 +6652,41 @@ export class ViewportController {
 	}
 
 	/**
-	 * The chosen tool's handles round the selection, all of it in one box, square
-	 * to that box -- a part's own axes, a model's pivot -- in Studio's axis
-	 * colours, the same size on screen near or far. With Edit Pivot on, the
-	 * tool's handles at the pivot of the one thing picked: Select's are Move's
-	 * and Rotate's both.
+	 * The chosen tool's handles round the selection (see `handleSet`), in
+	 * Studio's axis colours, the same size on screen near or far: the one
+	 * being dragged in yellow, and Scale's grey where they do not drag.
 	 */
 	private drawHandles(eye?: number[]): void {
 		if (!this.view) return;
-		const { tool, pivotEdit, space } = this.state;
-		const world = space === "world";
 		const built = new HandleBuilder();
-		const pivot = pivotEdit && this.selection.length === 1 ? this.pivotOf(this.selection[0]) : null;
-		const b =
-			!pivot && this.selection.length > 0 && showsHandles(tool)
-				? world
-					? this.worldBox(this.selection)
-					: this.boxRound(this.selection)
-				: null;
-		const frame = this.hidden("handles")
-			? null
-			: pivot
-				? { c: pivot.at, axes: world ? WORLD : pivot.axes, half: [0, 0, 0] }
-				: b && b.length >= SCENE_STRIDE
-					? {
-							c: [b[9], b[10], b[11]],
-							axes: [0, 1, 2].map((j) => unit([b[j * 3], b[j * 3 + 1], b[j * 3 + 2]], j)),
-							half: [0, 1, 2].map((j) => Math.hypot(b[j * 3], b[j * 3 + 1], b[j * 3 + 2]) / 2),
-						}
-					: null;
-		if (frame) {
-			const { c, axes, half } = frame;
-			const from = eye ?? this.camera().eye;
-			const k = Math.hypot(from[0] - c[0], from[1] - c[1], from[2] - c[2]) * 0.016;
-			// Out at the selection's faces, but never further than this on screen:
-			// a 2048-stud baseplate keeps its handles in view.
-			const out = (a: number) => Math.min(half[a], k * 12);
-			const at = (dir: number[], d: number) => c.map((v, a) => v + dir[a] * d);
-			// On the pivot, the chosen tool's handles alone; Select, which has none, shows
-			// Move's and Rotate's.
-			const both = pivot !== null && tool === "select";
-			const rings = both || tool === "rotate";
-			const arrows = both || tool !== "rotate";
-			axes.forEach((axis, a) => {
-				const col = AXES[a][1];
-				if (rings) {
-					const radius = pivot
-						? k * 8
-						: Math.min(Math.max(Math.hypot(half[0], half[1], half[2]) * 1.05, k * 6), k * 16);
-					built.ring(c, axis, radius, k * 0.36, col);
-				}
-				if (!arrows) return;
-				for (const sign of [1, -1]) {
-					const dir = axis.map((v) => v * sign);
-					const tip = at(dir, out(a) + k * 6.5);
-					built.along("cylinder", at(dir, out(a) + k * 0.8), tip, k * 0.36, col);
-					if (both || tool === "move")
-						built.along("cone", tip, at(dir, out(a) + k * 9), k * 1.6, col);
-					else built.ball(at(dir, out(a) + k * 7.3), k * 2.1, col);
-				}
-			});
+		const set = this.handleSet(eye);
+		if (set) {
+			const { frame, shapes } = set;
+			const { k } = frame;
+			const held = this.drag?.handle?.hit;
+			const colour = (axis: number, kind: "arrow" | "ring", sign: number) =>
+				!set.live
+					? HANDLE_GREY
+					: held &&
+							held.kind === kind &&
+							held.axis === axis &&
+							(held.kind === "ring" || held.sign === sign)
+						? HANDLE_HELD
+						: AXES[axis][1];
+			for (const ring of shapes.rings)
+				built.ring(
+					frame.centre,
+					frame.axes[ring.axis],
+					ring.radius,
+					k * 0.36,
+					colour(ring.axis, "ring", 0),
+				);
+			for (const arrow of shapes.arrows) {
+				const col = colour(arrow.axis, "arrow", arrow.sign);
+				built.along("cylinder", arrow.from, arrow.to, k * 0.36, col);
+				if (shapes.tips === "cone") built.along("cone", arrow.to, arrow.end, k * 1.6, col);
+				else built.ball(arrow.end, k * 2.1, col);
+			}
 		}
 		this.view.setHandles(built.build());
 	}
@@ -6268,8 +6695,8 @@ export class ViewportController {
 	private pivotMark: SVGSVGElement | null = null;
 
 	/**
-	 * The pivot of the one thing picked, as Studio shows it: a dot, with its
-	 * three axes in their colours, over every part in front of it. Where a
+	 * The pivot of the one thing picked, as Studio shows it: a dot, over
+	 * every part in front of it. Where a
 	 * press would drag by it the dot grows in a ring of the selection's blue,
 	 * and a drag by it keeps it so, filled, with a Pivot tag beside it.
 	 */
@@ -6304,22 +6731,8 @@ export class ViewportController {
 			mark.innerHTML = "";
 			return;
 		}
-		const eye = this.eye();
-		const k = Math.hypot(...pivot.at.map((v, a) => v - eye[a])) * 0.016;
-		// Its axes only with Edit Pivot on, as Studio shows them: otherwise the dot alone.
-		const axes = this.state.pivotEdit ? pivot.axes : [];
-		const lines = axes
-			.map((axis, a) => {
-				const end = screenPoint(
-					shot,
-					pivot.at.map((v, i) => v + axis[i] * k * 4),
-				);
-				if (!end) return "";
-				const [x, y] = end.map((v) => v.toFixed(1));
-				const col = GIZMO_AXES[a].col;
-				return `<line x1="${centre[0].toFixed(1)}" y1="${centre[1].toFixed(1)}" x2="${x}" y2="${y}" stroke="${col}" stroke-width="2.5" stroke-linecap="round"/><circle cx="${x}" cy="${y}" r="3" fill="${col}"/>`;
-			})
-			.join("");
+		// The dot alone: with Edit Pivot on, the handles there are its axes. Its
+		// axes drawn here as well were a second gizmo on them (the author, 22 Dec 2026).
 		const [cx, cy] = centre.map((v) => v.toFixed(1));
 		const held = this.drag?.start.byPivot === true;
 		const ringed = held || (this.pivotHover && this.drag === null);
@@ -6331,7 +6744,7 @@ export class ViewportController {
 		const tag = held
 			? `<g class="vp-pivot-tag" transform="translate(${(centre[0] + 15).toFixed(1)} ${(centre[1] - 27).toFixed(1)})"><rect width="38" height="18" rx="4" fill="${PIVOT_BLUE}"/><text x="19" y="12.5" text-anchor="middle">Pivot</text></g>`
 			: "";
-		mark.innerHTML = `${lines}${ring}${dot}${tag}`;
+		mark.innerHTML = `${ring}${dot}${tag}`;
 	}
 
 	/** The handles' axes, object or world: Ctrl+L, and the bar's toggle. */
@@ -6340,6 +6753,24 @@ export class ViewportController {
 		this.set({ space });
 		this.drawHandles();
 		this.redraw();
+	}
+
+	/**
+	 * Box select, for a finger, on or off: the bar's Box. On, one finger draws
+	 * a box that adds what it takes in, and a tap adds or takes away; two
+	 * fingers still pinch and pan. Its box wants a tool: Select, picked up again.
+	 */
+	setBoxSelect(on: boolean): void {
+		this.set(
+			on && this.state.tool === null ? { boxSelect: on, tool: "select" } : { boxSelect: on },
+		);
+		this.drawHandles();
+		this.redraw();
+	}
+
+	/** Scale's handles moving both sides at once, for a finger: Ctrl's, on the bar. */
+	setScaleBoth(on: boolean): void {
+		this.set({ scaleBoth: on });
 	}
 
 	/** Edit Pivot, on or off: the bar's toggle. */
@@ -7110,9 +7541,14 @@ export class ViewportController {
 		};
 		el.addEventListener("pointermove", (e) => {
 			if (e.pointerType !== "mouse" || pointers.size > 0) return;
-			// Over the pivot's mark, a press drags by the pivot: it says so first.
+			// Over a handle, or the pivot's mark, a press drags it: each says so first.
 			const r = el.getBoundingClientRect();
-			this.setPivotHover(this.pivotGrip(e.clientX - r.left, e.clientY - r.top, r) !== null);
+			const x = e.clientX - r.left;
+			const y = e.clientY - r.top;
+			const onHandle =
+				this.handleGrip(x, y, r, false, { x: e.clientX, y: e.clientY, both: false }) !== null;
+			this.setHandleHover(onHandle);
+			this.setPivotHover(!onHandle && this.pivotGrip(x, y, r) !== null);
 			// With no tool nothing is picked, so nothing is outlined as if it would be.
 			if (!picks(this.state.tool)) {
 				aim = null;
@@ -7136,7 +7572,10 @@ export class ViewportController {
 			aim = null;
 			aimed = -1;
 			this.setHover(null);
-			if (!this.drag) this.setPivotHover(false);
+			if (!this.drag) {
+				this.setPivotHover(false);
+				this.setHandleHover(false);
+			}
 		});
 		el.addEventListener("contextmenu", (e) => e.preventDefault());
 		el.addEventListener("pointerdown", (e) => {
@@ -7147,23 +7586,31 @@ export class ViewportController {
 			drags.down(e.pointerId, e.pointerType, e.timeStamp, e.clientX, e.clientY);
 			moved = 0;
 			pressed = false;
-			mode = dragMode(e, this.state.tool);
-			// A part pressed, with editing on, drags rather than drawing a box, whatever
-			// the tool, as in Studio; a finger drags only what is picked, and orbits
-			// over the rest. A second finger lets go of a drag not yet begun.
+			// A second finger pinches and pans, Box or not.
+			mode =
+				pointers.size > 1 && e.pointerType !== "mouse"
+					? "orbit"
+					: dragMode(e, this.state.tool, this.state.boxSelect);
+			// A handle pressed drags it; a part pressed, with editing on, drags rather
+			// than drawing a box, whatever the tool, as in Studio. A finger drags only
+			// what is picked, and orbits (or with Box, draws a box) over the rest. A
+			// second finger lets go of a drag not yet begun.
 			if (pointers.size === 1) {
 				dragging = false;
 				const r = el.getBoundingClientRect();
+				const x = e.clientX - r.left;
+				const y = e.clientY - r.top;
+				const finger = e.pointerType !== "mouse";
 				grip =
-					e.button === 0 && !e.altKey && !e.ctrlKey && !e.metaKey
-						? this.gripAt(
-								e.clientX - r.left,
-								e.clientY - r.top,
-								r,
-								this.reachFor(false, e.shiftKey),
-								e.pointerType !== "mouse",
-							)
+					e.button === 0 && !e.altKey
+						? this.handleGrip(x, y, r, finger, {
+								x: e.clientX,
+								y: e.clientY,
+								both: e.ctrlKey || e.metaKey,
+							})
 						: null;
+				if (!grip && e.button === 0 && !e.altKey && !e.ctrlKey && !e.metaKey)
+					grip = this.gripAt(x, y, r, this.reachFor(false, e.shiftKey), finger);
 			} else if (grip && !dragging) grip = null;
 			if (grip) mode = "none";
 			// Drawn every frame only while the camera can move. A box is drawn over
@@ -7173,9 +7620,14 @@ export class ViewportController {
 				holding.add(e.pointerId);
 				this.hold(true);
 			}
+			// A finger's box adds to what is picked, as Box's taps do.
 			start =
 				mode === "box"
-					? { x: e.clientX, y: e.clientY, adding: e.shiftKey || e.ctrlKey || e.metaKey }
+					? {
+							x: e.clientX,
+							y: e.clientY,
+							adding: e.shiftKey || e.ctrlKey || e.metaKey || e.pointerType !== "mouse",
+						}
 					: null;
 			this.hideMarquee();
 			unpress();
@@ -7185,7 +7637,7 @@ export class ViewportController {
 					press = undefined;
 					if (moved > DRAG || pointers.size !== 1) return;
 					pressed = true;
-					void pickAt(x, y, this.reachFor(true, false));
+					void pickAt(x, y, this.reachFor(true, false), this.state.boxSelect);
 				}, LONG_PRESS);
 			}
 		});
@@ -7246,7 +7698,8 @@ export class ViewportController {
 				e.clientX,
 				e.clientY,
 				this.reachFor(e.altKey, e.shiftKey),
-				e.ctrlKey || e.metaKey,
+				// With Box on, a finger's tap adds or takes away, as Ctrl's click does.
+				e.ctrlKey || e.metaKey || (e.pointerType !== "mouse" && this.state.boxSelect),
 			);
 		});
 		el.addEventListener("pointercancel", (e) => {

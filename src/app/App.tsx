@@ -65,6 +65,7 @@ import {
 	type MapOutcome,
 	type NewProjectChoice,
 	openEventStream,
+	type PlaceWritten,
 	ProjectChangedError,
 	type ProjectInfo,
 	type RequireCycle,
@@ -157,6 +158,7 @@ import {
 	showTab,
 } from "./panels.js";
 import {
+	grouped,
 	EMPTY as NO_PLACE_HISTORY,
 	placeHasKeys,
 	seen,
@@ -1114,6 +1116,59 @@ export function App() {
 				return null;
 			}
 		});
+		// A part resized or a pivot moved by the handles: its properties written
+		// from the values the place holds, as Properties' are, one step to undo.
+		viewport.setEditor(async ({ stamp, index, label, writes }) => {
+			if (!prefs.modifyDataModel || !(await confirmPlaceEdit({}))) return null;
+			try {
+				const made = await queueChange(api.projectRoot() ?? "", {
+					at: stamp,
+					send: async (against) => {
+						const info = await api.placeInstance(against, index);
+						const now = new Map<string, unknown>();
+						for (const p of info.properties)
+							if (p.edit && !p.edit.attribute && !now.has(p.edit.stored))
+								now.set(p.edit.stored, p.edit.value);
+						const asked = writes(now);
+						const answers: PlaceWritten[] = [];
+						let failed: unknown = null;
+						for (const w of asked) {
+							try {
+								answers.push(
+									await api.placeProperty(
+										answers.at(-1)?.stamp ?? against,
+										index,
+										w.property,
+										w.value,
+									),
+								);
+							} catch (err) {
+								failed = err;
+								break;
+							}
+						}
+						const answer = answers.at(-1);
+						if (!answer) throw failed;
+						for (const a of answers) viewerWrote(a.stamp);
+						const step = grouped(
+							answers.map((a) =>
+								a.undo
+									? { kind: "property" as const, index: a.instance.index, ...a.undo, label }
+									: null,
+							),
+							label,
+						);
+						return { stamp: answer.stamp, step };
+					},
+				});
+				onPlaceWritten(made);
+				return made;
+			} catch (err) {
+				if (!(err instanceof PlaceRefusal && err.reason === "behind"))
+					showToast({ title: "Could not change it", detail: refusalText(err), tone: "warn" });
+				return null;
+			}
+		});
 		// An undo or redo of a drag, shown in the view while its request is on its way.
 		type Kept = Parameters<typeof viewport.showKept>[0];
 		setPlacePredictor({
@@ -1122,6 +1177,7 @@ export function App() {
 		});
 		return () => {
 			viewport.setMover(null);
+			viewport.setEditor(null);
 			setPlacePredictor(null);
 		};
 	}, [viewport, prefs.modifyDataModel, confirmPlaceEdit, onPlaceWritten]);

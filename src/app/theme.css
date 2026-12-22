@@ -25663,6 +25663,24 @@ textarea.tb:where(:disabled) {
 	font-size: var(--text-sm);
 }
 
+/* Camera speed: Properties' slider, a finger's width wider in the Snap menu. */
+.vp-speed-slider {
+	display: flex;
+	width: 110px;
+}
+
+.vp-speed-slider .num-field {
+	margin-left: 0;
+}
+
+.vp-snap-pop .vp-speed-slider {
+	width: 150px;
+}
+
+.vp-snap-pop .vp-speed-slider .num-field {
+	height: 30px;
+}
+
 /* Capture: the tile, and its menu over it, held to the bar's right-hand side
    so it stays in the window. See CaptureMenu.tsx. */
 .vp-bar .vp-capture {

@@ -117,6 +117,7 @@ import {
 	shaderErrors,
 	trackedDevice,
 } from "./gpuMemory.js";
+import { linedDevice } from "./pipelineLine.js";
 import { GrassState } from "./grass.js";
 import { HANDLE_KINDS, type Handles, handleMesh } from "./handles.js";
 import {
@@ -6381,6 +6382,8 @@ export class WebGpuView implements ViewRenderer {
 		// The page's device, what this view makes on it counted as its own, to
 		// give back when it goes (see destroy).
 		this.device = trackedDevice(gpu.device, this.memory, this.shaderLog);
+		// An Apple GPU's pipelines compiled one at a time, from wherever asked: see pipelineLine.ts.
+		if (/apple/i.test(this.gpuName)) this.device = linedDevice(this.device, WARM_PAUSE_MS);
 		gpu.device.addEventListener("uncapturederror", this.onGpuError);
 		if (timed) {
 			const n = WebGpuView.STAMPS;

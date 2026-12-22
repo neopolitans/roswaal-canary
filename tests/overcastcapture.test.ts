@@ -39,6 +39,7 @@ const { litFor, onThisDevice } = await from(
 	"extensions/placeEditor/app/viewport/renderFeatures.js",
 );
 const { DEFAULT_RENDER } = await from("extensions/placeEditor/app/viewport/view.js");
+const { linedDevice } = await from("extensions/placeEditor/app/viewport/pipelineLine.js");
 const { readLighting } = await from("extensions/placeEditor/core/lighting.js");
 const { MATERIALS } = await from("extensions/placeEditor/core/materials.js");
 const { buildPlaceScene, SCENE_STRIDE } = await from("extensions/placeEditor/core/scene.js");
@@ -696,7 +697,7 @@ describe.skipIf(!found)("Overcast, IgnoreTerrainClouds and wet surfaces on Dawn"
 			let inFlight = 0;
 			let peak = 0;
 			let lit = 0;
-			v.inner.device = new Proxy(real, {
+			const counted = new Proxy(real, {
 				get(target, key) {
 					if (key === "createRenderPipelineAsync")
 						return (desc: GPURenderPipelineDescriptor) => {
@@ -709,6 +710,8 @@ describe.skipIf(!found)("Overcast, IgnoreTerrainClouds and wet surfaces on Dawn"
 					return Reflect.get(target, key);
 				},
 			});
+			// On an Apple GPU the whole device's builds are in a line too (pipelineLine.ts), as init makes it.
+			v.inner.device = gpu === "apple" ? linedDevice(counted, 1) : counted;
 			// Automatic's Level 10 on an iPad: another set of switches, none of it built yet.
 			const ten = onThisDevice(qualityLevel(10).features);
 			v.view.setQuality(viewQuality(qualityLevel(10), 1));

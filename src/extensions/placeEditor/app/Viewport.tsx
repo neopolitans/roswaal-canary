@@ -32,6 +32,8 @@ import { onPlaceServer, placeQueueAsked, placeQueueBusy } from "../../../app/pla
 import { usePreviewGlobalWind } from "../../../app/previewWindOn.js";
 import { useRoswaalObjects, useSketchbookEffect } from "../../../app/roswaalObjectsOn.jsx";
 import { setSceneTaker } from "../../../app/sceneCarry.js";
+import { SliderField } from "../../../app/SliderField.jsx";
+import type { SliderRange } from "../../../app/sliderRange.js";
 import { InfoButton, matches } from "../../../app/settingsParts.jsx";
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { VERSION } from "../../../cli/version.js";
@@ -166,7 +168,14 @@ import {
 	soakReport,
 	soakWords,
 } from "./viewport/soak.js";
-import { readSpeed, SPEED_MAX, SPEED_MIN, SPEED_STEP, speedText } from "./viewport/speed.js";
+import {
+	clampSpeed,
+	readSpeed,
+	SPEED_MAX,
+	SPEED_MIN,
+	SPEED_STEP,
+	speedText,
+} from "./viewport/speed.js";
 import { startRuns, startText } from "./viewport/startLog.js";
 import type { TerrainState } from "./viewport/terrain.js";
 import {
@@ -486,8 +495,16 @@ function SnapFields({ snap, controller }: { snap: Snap; controller: ViewportCont
 	);
 }
 
-/** How fast the camera flies, typed: what Shift+scroll sets too, which the field follows. */
+/** The Speed slider's usual span: dragged within it, typed past it to SPEED_MAX. */
+const SPEED_RANGE: SliderRange = { min: SPEED_MIN, max: 10, soft: true };
+
+/**
+ * How fast the camera flies: a slider as Properties' numbers are, dragged
+ * sideways, or tapped to type (the author found a typed field hard to use
+ * on a touch screen, 22 Dec 2026). Shift+scroll sets it too, which it follows.
+ */
 function SpeedField({ speed, controller }: { speed: number; controller: ViewportController }) {
+	const [typing, setTyping] = useState(false);
 	const field = useRef<HTMLInputElement>(null);
 	// Not while it is being typed in, which would take the text from under the caret.
 	useEffect(() => {
@@ -497,24 +514,42 @@ function SpeedField({ speed, controller }: { speed: number; controller: Viewport
 	return (
 		<label className="vp-snap vp-speed-field" title={SPEED_TITLE}>
 			<span>Speed</span>
-			<input
-				ref={field}
-				className="vp-step"
-				type="number"
-				inputMode="decimal"
-				min={SPEED_MIN}
-				max={SPEED_MAX}
-				step={SPEED_STEP}
-				defaultValue={speedText(speed)}
-				aria-label="Camera speed"
-				onChange={(e) => {
-					const n = readSpeed(e.target.value);
-					if (n !== null) controller.setSpeed(n);
-				}}
-				onBlur={(e) => {
-					e.target.value = speedText(controller.getState().speed);
-				}}
-			/>
+			{typing ? (
+				<input
+					ref={field}
+					className="vp-step"
+					type="number"
+					inputMode="decimal"
+					min={SPEED_MIN}
+					max={SPEED_MAX}
+					step={SPEED_STEP}
+					defaultValue={speedText(speed)}
+					aria-label="Camera speed"
+					autoFocus
+					onChange={(e) => {
+						const n = readSpeed(e.target.value);
+						if (n !== null) controller.setSpeed(n);
+					}}
+					onKeyDown={(e) => {
+						if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
+						e.stopPropagation();
+					}}
+					onBlur={() => setTyping(false)}
+				/>
+			) : (
+				<span className="vp-speed-slider">
+					<SliderField
+						label="Camera speed"
+						range={SPEED_RANGE}
+						value={speed}
+						text={speedText(speed)}
+						whole={false}
+						begin={async () => true}
+						commit={async (value) => controller.setSpeed(clampSpeed(value))}
+						onType={() => setTyping(true)}
+					/>
+				</span>
+			)}
 			<span>×</span>
 		</label>
 	);

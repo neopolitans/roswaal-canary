@@ -26,6 +26,7 @@ export const RELEASES_1_1: Release[] = [
 			"WaterEffect no longer draws sheets of foam over a lawn or bank beside the water, or out on the water under a cliff that leans over it.",
 			"Anime and Cartoon water's colours have smooth edges: a narrow pit in a lake's floor no longer shows as a dark block.",
 			"Signed out, Studio's default Sky no longer counts as 4 assets needing Sign in with Roblox, which the asset card said again after an edit.",
+			"Signed out, a place with Studio's default Sky draws a sun again: the sun made by Roswaal stands in for the default sun image until it can be downloaded.",
 		],
 		affects: ["editor", "docs"],
 	},

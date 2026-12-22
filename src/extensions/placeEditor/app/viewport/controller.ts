@@ -1202,8 +1202,13 @@ export class ViewportController {
 		features: RenderFeatures = this.state.render.features,
 	): LightingParams {
 		const prefs = readPreferences();
+		// Studio's default sun, not downloaded: the sun made here is drawn instead (sunStoodIn).
+		const given =
+			this.sunStoodIn !== null && lighting.sunImage?.asset === this.sunStoodIn
+				? { ...lighting, sunImage: undefined }
+				: lighting;
 		return litFor(
-			lighting,
+			given,
 			features,
 			prefs.roswaalObjects,
 			prefs.sketchbookEffect,
@@ -1917,6 +1922,13 @@ export class ViewportController {
 
 	/** A Sky's own sun image, kept for the session by its asset id. */
 	private sunImage: { asset: string; image: Promise<ImageBitmap | null> } | null = null;
+	/**
+	 * Studio's default sun image, where it could not be asked for (signed
+	 * out): the lighting is given without it, so the sun made here is drawn.
+	 * Given with it, the view hid the made sun and drew an empty image: no
+	 * sun at all in Cliffside Haven signed out (22 Dec 2026).
+	 */
+	private sunStoodIn: string | null = null;
 
 	/** A Sky's own sun image into the view once Sign in with Roblox has it; until then, none. */
 	private loadSunImage(view: ViewRenderer, lighting: LightingParams): void {
@@ -1934,9 +1946,14 @@ export class ViewportController {
 				got = bitmap;
 			})
 				.then((why) => {
-					// Studio's default sun, signed out: not drawn, as before, but not missed either.
-					if (why && isDefaultSkyImage(asset)) this.tally.standIn(key);
-					else if (why) this.tally.notAsked(key, why);
+					// Studio's default sun, signed out: the made sun drawn in its place, and not missed.
+					if (why && isDefaultSkyImage(asset)) {
+						this.tally.standIn(key);
+						if (this.sunStoodIn !== asset) {
+							this.sunStoodIn = asset;
+							this.relight();
+						}
+					} else if (why) this.tally.notAsked(key, why);
 					return got;
 				})
 				.catch(() => null);
@@ -1949,6 +1966,11 @@ export class ViewportController {
 		void this.sunImage.image.then((image) => {
 			if (image) this.tally.arrive(key);
 			else this.tally.fail(key);
+			// Arrived after a sign-in: its own image drawn, not the made sun.
+			if (image && this.sunStoodIn === asset) {
+				this.sunStoodIn = null;
+				this.relight();
+			}
 			if (!image || this.view !== view) return;
 			this.upload(
 				view,

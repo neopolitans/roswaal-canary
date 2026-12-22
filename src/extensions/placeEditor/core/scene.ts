@@ -71,6 +71,7 @@ import {
 	roswaalObject,
 	STYLE_HOSTS,
 } from "../../../core/rbx/roswaalObjects.js";
+import { type SceneAdornments, sceneAdornments } from "./adornments.js";
 import { type SceneEffects, sceneEffects } from "./effects.js";
 import { type SceneGizmos, sceneGizmos } from "./gizmos.js";
 import { MATERIAL_SHADE, MATERIALS, materialIndex, reflectanceShown } from "./materials.js";
@@ -168,6 +169,8 @@ export interface PlaceScene {
 	gizmos?: SceneGizmos;
 	/** The Highlights in Workspace that are on: see `sceneHighlights`. */
 	highlights?: SceneHighlight[];
+	/** The place's SelectionBoxes, handle adornments and ForceFields that draw, as rows: see `adornments.ts`. */
+	adornments?: SceneAdornments;
 	/**
 	 * Fully transparent parts a Highlight covers, otherwise left out: drawn
 	 * only into the highlights' mask, with Roswaal's "Transparent parts show
@@ -780,6 +783,8 @@ export function buildPlaceScene(
 	if (effects.beams.length > 0 || effects.emitters.length > 0) scene.effects = effects;
 	const gizmos = sceneGizmos(workspace, idOf);
 	if (gizmos.attachments.length > 0 || gizmos.joints.length > 0) scene.gizmos = gizmos;
+	const adornments = sceneAdornments(workspace);
+	if (adornments) scene.adornments = adornments;
 	const camera = sceneCamera(workspace, idOf);
 	if (camera) scene.camera = camera;
 	const ignored = sketchbookIgnored(workspace, idOf).parts;

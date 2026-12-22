@@ -430,6 +430,11 @@ export function placeEditorDrawingPage(): DocPage {
 						"Fire, Smoke and Sparkles",
 						"Moving, with every property; Roswaal's own images and look, not Roblox's",
 					],
+					[
+						"Adornments",
+						"SelectionBox, SelectionSphere, SurfaceSelection, the Box, Cone, Cylinder, Sphere and Line handle adornments, Handles and ArcHandles, flat in their Color3. An adornment needs an Adornee in Workspace. Not drawn yet: ImageHandleAdornment, PyramidHandleAdornment and WireframeHandleAdornment",
+					],
+					["ForceField", "Visible, in a Model: its parts wrapped in Roswaal's ForceField look"],
 				],
 			},
 			{

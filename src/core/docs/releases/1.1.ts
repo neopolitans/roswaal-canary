@@ -11,14 +11,19 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-rc.26",
 		date: "2026-12-22",
-		headline: "Release candidate 26: the 3D view opens where you left it.",
+		headline:
+			"Release candidate 26: the 3D view opens where you left it; SelectionBoxes, handle adornments and ForceFields drawn; and Settings' Editing places page.",
+		added: [
+			"SelectionBox, SelectionSphere, SurfaceSelection and the handle adornments are drawn in the 3D view: Box, Cone, Cylinder, Sphere and LineHandleAdornment, Handles and ArcHandles, with their Adornee, Color3, Transparency, AlwaysOnTop, Shading and ZIndex.",
+			"A ForceField with Visible on wraps its Model's parts in Roswaal's ForceField look.",
+		],
 		changed: [
 			"Settings' Place Editor page is now Editing places, in three groups: The place, Saving and In the 3D view. The Place Editor page under Extensions keeps its switch and the renderer's settings.",
 		],
 		fixed: [
 			"The 3D view opens where you left it, after saving and reopening a place or reloading the page, instead of at the place's starting camera. Kept in this browser for each project and place.",
 		],
-		affects: ["editor"],
+		affects: ["editor", "docs"],
 	},
 	{
 		version: "1.1.0-rc.25",

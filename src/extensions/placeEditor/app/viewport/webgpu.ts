@@ -102,6 +102,13 @@ import {
 	visibleRuns,
 	WEBGL2_RUN_GAP,
 } from "./culling.js";
+import {
+	ADORN_UNIFORM_BYTES,
+	ADORN_WGSL,
+	adornDraws,
+	adornMesh,
+	adornUniform,
+} from "./adornments.js";
 import { EFFECT_SHADER, GpuEffects, HALF_LAYER } from "./effectsGpu.js";
 import {
 	boxEdges,
@@ -4768,6 +4775,35 @@ export class WebGpuView implements ViewRenderer {
 	private ids!: GPURenderPipeline;
 	private over!: GPURenderPipeline;
 	private handle!: GPURenderPipeline;
+	/**
+	 * The place's adornments and ForceFields (adornments.ts): their pipeline,
+	 * built the first time a place has any; a uniform and its group for those
+	 * against the depth and for those over everything; and the draws, those
+	 * against the depth first.
+	 */
+	private adorn: {
+		pipeline: GPURenderPipeline | null;
+		groups: [GPUBindGroup, GPUBindGroup];
+		uniforms: [GPUBuffer, GPUBuffer];
+	} | null = null;
+	private adornList: {
+		vertices: GPUBuffer;
+		indices: GPUBuffer;
+		indexCount: number;
+		instances: GPUBuffer;
+		count: number;
+		top: boolean;
+	}[] = [];
+	/** What adornList was made from. */
+	private adornFrom: PlaceScene["adornments"];
+	/** Whether any of them is tested against the place's depth, which is then kept past the place's pass. */
+	private adornDepth = false;
+	/** Each shape's mesh, made once the place has an adornment of it. */
+	private adornMeshes = new Map<
+		string,
+		{ vertices: GPUBuffer; indices: GPUBuffer; indexCount: number }
+	>();
+	private adornWords = new Float32Array(ADORN_UNIFORM_BYTES / 4);
 	private skyPipeline!: GPURenderPipeline;
 	private lighting!: LightingParams;
 	private handleMeshes: {
@@ -7507,6 +7543,133 @@ export class WebGpuView implements ViewRenderer {
 		this.hlSets = hlSets;
 		this.hlIds = lit;
 		this.setHighlights(scene.highlights);
+		this.setAdornments(scene.adornments);
+	}
+
+	/** The adornments' draws, made again only when the scene's are others. */
+	private setAdornments(adornments: PlaceScene["adornments"]): void {
+		if (adornments === this.adornFrom) return;
+		this.adornFrom = adornments;
+		for (const d of this.adornList) d.instances.destroy();
+		this.adornList = [];
+		for (const draw of adornDraws(adornments)) {
+			let mesh = this.adornMeshes.get(draw.shape);
+			if (!mesh) {
+				const m = adornMesh(draw.shape);
+				mesh = {
+					vertices: this.make(m.vertices, BUFFER.VERTEX),
+					indices: this.make(m.indices, BUFFER.INDEX),
+					indexCount: m.indices.length,
+				};
+				this.adornMeshes.set(draw.shape, mesh);
+			}
+			this.adornList.push({
+				...mesh,
+				instances: this.make(draw.data, BUFFER.VERTEX),
+				count: draw.count,
+				top: draw.top,
+			});
+		}
+		this.adornDepth = this.adornList.some((d) => !d.top);
+		if (this.adornList.length > 0 && !this.adorn) this.askAdorn();
+	}
+
+	/** The adornments' pipeline, built away from the frame, which draws them from when it is. */
+	private askAdorn(): void {
+		const d = this.device;
+		const layout = d.createBindGroupLayout({
+			entries: [{ binding: 0, visibility: STAGE.VERTEX | STAGE.FRAGMENT, buffer: {} }],
+		});
+		const uniform = () =>
+			d.createBuffer({ size: ADORN_UNIFORM_BYTES, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
+		const uniforms: [GPUBuffer, GPUBuffer] = [uniform(), uniform()];
+		const group = (buffer: GPUBuffer) =>
+			d.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer } }] });
+		const adorn: NonNullable<WebGpuView["adorn"]> = {
+			pipeline: null,
+			groups: [group(uniforms[0]), group(uniforms[1])],
+			uniforms,
+		};
+		this.adorn = adorn;
+		const module = d.createShaderModule({ code: ADORN_WGSL });
+		const desc: GPURenderPipelineDescriptor = {
+			layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
+			vertex: {
+				module,
+				entryPoint: "vsAdorn",
+				buffers: [
+					{
+						arrayStride: 24,
+						attributes: [
+							{ shaderLocation: 0, offset: 0, format: "float32x3" },
+							{ shaderLocation: 1, offset: 12, format: "float32x3" },
+						],
+					},
+					{
+						arrayStride: SCENE_STRIDE * 4,
+						stepMode: "instance",
+						attributes: [
+							{ shaderLocation: 2, offset: 0, format: "float32x3" },
+							{ shaderLocation: 3, offset: 12, format: "float32x3" },
+							{ shaderLocation: 4, offset: 24, format: "float32x3" },
+							{ shaderLocation: 5, offset: 36, format: "float32x3" },
+							{ shaderLocation: 6, offset: 48, format: "unorm8x4" },
+							{ shaderLocation: 7, offset: 52, format: "uint32" },
+							{ shaderLocation: 8, offset: 56, format: "uint32" },
+						],
+					},
+				],
+			},
+			fragment: {
+				module,
+				entryPoint: "fsAdorn",
+				targets: [
+					{
+						format: this.format,
+						blend: {
+							color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
+							alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+						},
+					},
+				],
+			},
+			primitive: { topology: "triangle-list", cullMode: "back" },
+			// Tested against the place's depth, never written: see adornments.ts.
+			depthStencil: { format: "depth32float", depthWriteEnabled: false, depthCompare: "greater" },
+			multisample: { count: this.samples },
+		};
+		const from = performance.now();
+		void d.createRenderPipelineAsync(desc).then(
+			(p) => {
+				adorn.pipeline = p;
+				this.noteSlowBuild("adorn", from);
+				this.onRedraw?.();
+			},
+			(err) => this.noteGpuError(`The adorn pipeline did not build: ${String(err)}`),
+		);
+	}
+
+	/** The adornments, in the pass the selection and the handles are drawn in, before them. */
+	private drawAdornments(pass: GPURenderPassEncoder, camera: Camera): void {
+		const adorn = this.adorn;
+		if (!adorn?.pipeline || !this.frameVp || this.adornList.length === 0) return;
+		const w = this.depth?.width ?? this.width;
+		const h = this.depth?.height ?? this.height;
+		for (const top of [false, true])
+			this.device.queue.writeBuffer(
+				adorn.uniforms[top ? 1 : 0],
+				0,
+				adornUniform(this.frameVp, camera.eye, w, h, top, this.adornWords),
+			);
+		pass.setPipeline(adorn.pipeline);
+		for (const d of this.adornList) {
+			pass.setBindGroup(0, adorn.groups[d.top ? 1 : 0]);
+			pass.setVertexBuffer(0, d.vertices);
+			pass.setVertexBuffer(1, d.instances);
+			pass.setIndexBuffer(d.indices, "uint16");
+			pass.drawIndexed(d.indexCount, d.count);
+		}
+		pass.setBindGroup(0, this.bind);
 	}
 
 	/** The highlighted parts' rows and ids `hlBoxes` was made from, for a drag to move its boxes: see moveRows. */
@@ -11636,8 +11799,11 @@ fn at(c: vec2i) -> u32 {
 		const depthPast =
 			hlOn ||
 			halfFx ||
-			(!!glow && (this.handleDraws.length > 0 || (!!this.selection && this.hideBehind))) ||
-			(dofOver && (this.handleDraws.length > 0 || !!this.selection));
+			(!!glow &&
+				(this.handleDraws.length > 0 ||
+					this.adornDepth ||
+					(!!this.selection && this.hideBehind))) ||
+			(dofOver && (this.handleDraws.length > 0 || this.adornDepth || !!this.selection));
 		const depthAfter = depthPast || dof || ssrOn || sketchOn || paintOn;
 		// What the composite's pass loads: cleared where only the depth of field
 		// read it with its test switch on (dofDepthTest), loaded as before without.
@@ -12230,6 +12396,7 @@ fn at(c: vec2i) -> u32 {
 			}
 			pass.setBindGroup(0, this.bind);
 		}
+		if (this.adornList.length > 0) this.drawAdornments(pass, camera);
 		if (this.selection) {
 			pass.setPipeline(this.hideBehind ? this.linesBehind : this.lines);
 			pass.setVertexBuffer(0, this.edges.vertices);

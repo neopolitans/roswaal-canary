@@ -45,6 +45,7 @@
  */
 
 import type { RbxInstance } from "../../../core/rbx/dom.js";
+import { ADORN_CLASSES, type SceneAdornments, sceneAdornments } from "./adornments.js";
 import { beamOf, emitterOf, type SceneBeam, type SceneEmitter } from "./effects.js";
 import { gizmoOf, type SceneAttachment, type SceneJoint } from "./gizmos.js";
 import { LEGACY_EFFECTS, legacyEmitters } from "./legacyEffects.js";
@@ -178,7 +179,9 @@ const IGNORED = 2048;
 const STYLED = 4096;
 /** `terrain`: what the scene says of Workspace's Terrain. */
 const TERRAIN = 8192;
-const ALL = 16383;
+/** `adornments`: the SelectionBoxes, handle adornments and ForceFields that draw. */
+const ADORNMENTS = 16384;
+const ALL = 32767;
 
 /** Which of those each of a patch's fields is made from; none for what only a whole build changes. */
 const FIELD_FROM: Record<SceneField, number> = {
@@ -198,6 +201,7 @@ const FIELD_FROM: Record<SceneField, number> = {
 	effects: EFFECTS,
 	gizmos: GIZMOS,
 	highlights: HIGHLIGHTS,
+	adornments: ADORNMENTS,
 	sketchIgnore: IGNORED,
 	sketchStyles: STYLED,
 	terrain: TERRAIN,
@@ -565,6 +569,16 @@ export class KeptScene {
 	private ghost = new Uint8Array(0);
 	private ghosts = 0;
 
+	/**
+	 * How many adornments and ForceFields are under Workspace, drawn or not:
+	 * with none, nothing is looked for. Each reaches as far as a Highlight
+	 * (an Adornee anywhere, a Model's parts), so with any they are all found
+	 * again at every change, as the highlights are.
+	 */
+	private adornCount = 0;
+	/** The adornments that draw, as the scene has them; none for none. */
+	private adornments: SceneAdornments | undefined;
+
 	/** How many instances carry SketchbookIgnore: with none, and none tagged by a change, nothing is looked for. */
 	private ignoreTagged = 0;
 	/** The parts a SketchbookEffect leaves as they are, as the scene has them; none for none. */
@@ -587,6 +601,7 @@ export class KeptScene {
 		const kept = new KeptScene(workspace, idOf);
 		kept.walk();
 		kept.rehighlight();
+		kept.readorn();
 		kept.reignore();
 		kept.restyle();
 		for (let slot = 0; slot < kept.nodes.length; slot++) kept.work(slot);
@@ -617,6 +632,7 @@ export class KeptScene {
 		const kept = new KeptScene(workspace, idOf);
 		kept.walk();
 		kept.rehighlight();
+		kept.readorn();
 		kept.reignore();
 		kept.restyle();
 		const slotOf = slotsByRef(old.refs);
@@ -738,6 +754,7 @@ export class KeptScene {
 		const ghosts = this.ghosts;
 		for (const slot of this.rehighlight()) again.add(slot);
 		if (!alike(lit, this.highlights) || ghosts > 0 !== this.ghosts > 0) dirt |= HIGHLIGHTS;
+		if (this.readorn()) dirt |= ADORNMENTS;
 		if (this.reignore(set)) dirt |= IGNORED;
 		if (this.restyle(set)) dirt |= STYLED;
 		for (const slot of again) {
@@ -789,6 +806,7 @@ export class KeptScene {
 		const again = this.dependents(changed);
 		this.number();
 		for (const slot of this.rehighlight()) again.add(slot);
+		this.readorn();
 		this.reignore();
 		this.restyle();
 		// Whatever holds an id besides a row's own.
@@ -816,6 +834,7 @@ export class KeptScene {
 			const start = this.nodes.length;
 			for (const child of inst.children) visit(child);
 			if (inst.className === "Highlight") this.highlightCount++;
+			if (ADORN_CLASSES.has(inst.className)) this.adornCount++;
 			first.push(start);
 			this.refs.push(inst.ref);
 			this.nodes.push(inst);
@@ -859,6 +878,17 @@ export class KeptScene {
 		this.ghosts = ghosts;
 		this.highlights = found.length > 0 ? sceneHighlights(found, this.idOf) : undefined;
 		return turned;
+	}
+
+	/**
+	 * The adornments that draw, found again, and whether they are others than
+	 * they were. Nothing is looked for in a place with none.
+	 */
+	private readorn(): boolean {
+		if (this.adornCount === 0 && !this.adornments) return false;
+		const was = this.adornments;
+		this.adornments = this.adornCount > 0 ? sceneAdornments(this.workspace) : undefined;
+		return !alike(was, this.adornments);
 	}
 
 	/**
@@ -1162,6 +1192,7 @@ export class KeptScene {
 			base.gizmos = { attachments: this.attachments, joints: this.joints };
 		if (this.camera) base.camera = this.camera;
 		if (this.terrain) base.terrain = this.terrain;
+		if (this.adornments) base.adornments = this.adornments;
 		if (this.highlights) {
 			base.highlights = this.highlights;
 			if (this.ghosts > 0) base.ghosts = pack(2);

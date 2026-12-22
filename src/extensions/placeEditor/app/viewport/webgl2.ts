@@ -99,6 +99,7 @@ import {
 	visibleRuns,
 	WEBGL2_RUN_GAP,
 } from "./culling.js";
+import { ADORN_GLSL_FRAGMENT, ADORN_GLSL_VERTEX, adornDraws, adornMesh } from "./adornments.js";
 import { GlEffects } from "./effectsGl.js";
 import { boxEdges, featureEdges, meshFor, sceneGlows } from "./geometry.js";
 import { canvasBytes, GpuMemory, trackWebGl2 } from "./gpuMemory.js";
@@ -1955,6 +1956,39 @@ void main() { gl_Position = viewProj * vec4(pos, 1.0); vColour = colour; }`;
 const FS_OVER = `#version 300 es
 precision highp float; in vec3 vColour; out vec4 o;
 void main() { o = vec4(vColour, 1.0); }`;
+// A place's adornments and ForceFields, as WebGpuView's vsAdorn and fsAdorn
+// (adornments.ts): over everything with \`top\`, between the place and the
+// handles' front hundredth.
+const VS_ADORN = `#version 300 es
+layout(location=0) in vec3 pos; layout(location=1) in vec3 nrm;
+layout(location=2) in vec3 c0; layout(location=3) in vec3 c1; layout(location=4) in vec3 c2; layout(location=5) in vec3 p;
+layout(location=6) in vec4 colour; layout(location=8) in uint look;
+uniform mat4 viewProj; uniform vec3 screen; uniform vec3 eye; uniform float top;
+out vec3 vWorld; out vec3 vNormal; out vec4 vColour; flat out uint vLook; out float vDepthW;
+${ADORN_GLSL_VERTEX}
+void main() {
+	adorn();
+#ifdef LOG_DEPTH
+	if (top > 0.5) gl_Position.z = ((gl_Position.z / gl_Position.w + 1.0) * 0.01 - 1.0) * gl_Position.w;
+#else
+	if (top > 0.5) gl_Position.z = gl_Position.w * 0.98 + gl_Position.z * 0.01;
+#endif
+	vDepthW = 1.0 + gl_Position.w;
+}`;
+const FS_ADORN = `#version 300 es
+precision highp float;
+precision highp int;
+in vec3 vWorld; in vec3 vNormal; in vec4 vColour; flat in uint vLook;
+uniform vec3 eye; uniform float top;
+${LOG_DEPTH}
+out vec4 o;
+${ADORN_GLSL_FRAGMENT}
+void main() {
+#ifdef LOG_DEPTH
+	gl_FragDepth = top > 0.5 ? 0.01 + logDepth() * 0.01 : logDepth();
+#endif
+	o = adornColour();
+}`;
 const VS_FULL = `#version 300 es
 out vec2 uv;
 void main() {
@@ -2837,6 +2871,27 @@ export class WebGl2View implements ViewRenderer {
 		indexCount: number;
 		count: number;
 	}[] = [];
+	/** The adornments' draws, those against the depth first: see adornments.ts. */
+	private adornList: {
+		vao: WebGLVertexArrayObject;
+		buffer: WebGLBuffer;
+		indexCount: number;
+		count: number;
+		top: boolean;
+	}[] = [];
+	/** What adornList was made from. */
+	private adornFrom: PlaceScene["adornments"];
+	/** Whether any of them is tested against the place's depth. */
+	private adornDepth = false;
+	/** Those were drawn this frame, into the place's target before its composite. */
+	private adornDepthDrawn = false;
+	/** Their program, once linked: see drawAdornments. */
+	private adornProgram: Program | null = null;
+	/** Each shape's mesh, made once the place has an adornment of it. */
+	private adornMeshes = new Map<
+		string,
+		{ vertices: WebGLBuffer; indices: WebGLBuffer; indexCount: number }
+	>();
 	/** `type` is 16 bits an index for the shapes made here, 32 for a mesh. */
 	private draws: {
 		vao: WebGLVertexArrayObject;
@@ -4864,6 +4919,40 @@ export class WebGl2View implements ViewRenderer {
 		this.hlSets = hlSets;
 		this.hlIds = lit;
 		this.setHighlights(scene.highlights);
+		this.setAdornments(scene.adornments);
+	}
+
+	/** The adornments' draws, made again only when the scene's are others. */
+	private setAdornments(adornments: PlaceScene["adornments"]): void {
+		if (adornments === this.adornFrom) return;
+		this.adornFrom = adornments;
+		const gl = this.gl;
+		for (const d of this.adornList) {
+			gl.deleteVertexArray(d.vao);
+			gl.deleteBuffer(d.buffer);
+		}
+		this.adornList = [];
+		for (const draw of adornDraws(adornments)) {
+			let mesh = this.adornMeshes.get(draw.shape);
+			if (!mesh) {
+				const m = adornMesh(draw.shape);
+				mesh = {
+					vertices: this.buffer(gl.ARRAY_BUFFER, m.vertices),
+					indices: this.buffer(gl.ELEMENT_ARRAY_BUFFER, m.indices),
+					indexCount: m.indices.length,
+				};
+				this.adornMeshes.set(draw.shape, mesh);
+			}
+			const buffer = this.buffer(gl.ARRAY_BUFFER, draw.data);
+			this.adornList.push({
+				vao: this.vao(mesh.vertices, buffer, mesh.indices),
+				buffer,
+				indexCount: mesh.indexCount,
+				count: draw.count,
+				top: draw.top,
+			});
+		}
+		this.adornDepth = this.adornList.some((d) => !d.top);
 	}
 
 	/** The highlighted parts' rows and ids `hlBoxes` was made from, for a drag to move its boxes: see moveRows. */
@@ -7171,6 +7260,17 @@ void main() {
 			this.drawHalfEffects(camera, this.sceneFbo);
 		} else this.drawEffects(camera);
 		clock?.mark("effects");
+		// Adornments tested against the place's depth, into the place's own
+		// target while it holds that depth: past the composite the canvas has
+		// none of it, and drawing the solid parts' depth again for them would
+		// cost every one of their draws a second time. Without a composite,
+		// with the rest of what marks the place.
+		this.adornDepthDrawn = composite && this.adornDepth;
+		if (this.adornDepthDrawn) {
+			gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
+			gl.viewport(0, 0, this.width, this.height);
+			this.drawAdornments(camera, false);
+		}
 		// Highlight instances' mask, against the place's depth before it is let go.
 		if (hlOn) {
 			this.drawHighlightMask(camera, composite ? this.sceneFbo : this.outFbo);
@@ -7632,9 +7732,11 @@ void main() {
 		this.count(all);
 	}
 
-	/** What marks the place, over it: the selection, the handles, the overlay. */
+	/** What marks the place, over it: its adornments, the selection, the handles, the overlay. */
 	private drawMarks(camera: Camera): void {
 		const gl = this.gl;
+		if (this.adornList.length > 0)
+			this.drawAdornments(camera, this.adornDepthDrawn ? true : undefined);
 		if (this.selection) {
 			this.use(this.main, camera, true);
 			// Through everything, as Studio's selection box is, or hidden by what is in front.
@@ -7682,6 +7784,42 @@ void main() {
 			gl.bindVertexArray(null);
 			gl.enable(gl.DEPTH_TEST);
 		}
+	}
+
+	/**
+	 * The place's adornments and ForceFields, as WebGpuView's: against the
+	 * place's depth, never writing it, and then those over everything; `top`
+	 * one or the other alone. Linked the first frame a place has any, and
+	 * drawn from the next.
+	 */
+	private drawAdornments(camera: Camera, top?: boolean): void {
+		const gl = this.gl;
+		this.adornProgram ??= this.linkSoon(VS_ADORN, FS_ADORN);
+		const prog = this.adornProgram;
+		if (!prog) return;
+		this.use(prog, camera, false);
+		const over = this.loc(prog.program, "top");
+		// Tested and culled whatever the pass before left on, and left as it was.
+		const depthWas = gl.isEnabled(gl.DEPTH_TEST);
+		const cullWas = gl.isEnabled(gl.CULL_FACE);
+		gl.enable(gl.DEPTH_TEST);
+		gl.enable(gl.CULL_FACE);
+		gl.depthFunc(this.nearer);
+		gl.depthMask(false);
+		gl.enable(gl.BLEND);
+		gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+		for (const d of this.adornList) {
+			if (top !== undefined && d.top !== top) continue;
+			gl.uniform1f(over, d.top ? 1 : 0);
+			gl.bindVertexArray(d.vao);
+			gl.drawElementsInstanced(gl.TRIANGLES, d.indexCount, gl.UNSIGNED_SHORT, 0, d.count);
+			this.tally.draws++;
+		}
+		gl.bindVertexArray(null);
+		gl.disable(gl.BLEND);
+		gl.depthMask(true);
+		if (!depthWas) gl.disable(gl.DEPTH_TEST);
+		if (!cullWas) gl.disable(gl.CULL_FACE);
 	}
 
 	private looks!: WebGLTexture;

@@ -1088,7 +1088,7 @@ export function App() {
 	// the one before it left; `before` shows its own undo in the view at once.
 	useEffect(() => {
 		if (!viewport) return;
-		viewport.setMover(async ({ stamp, items, by, label, before }) => {
+		viewport.setMover(async ({ stamp, items, picked, by, label, before }) => {
 			if (!prefs.modifyDataModel || !(await confirmPlaceEdit({}))) return null;
 			try {
 				const made = await queueChange(api.projectRoot() ?? "", {
@@ -1106,7 +1106,7 @@ export function App() {
 							stamp: answer.stamp,
 							// With what was dragged, for its undo to pick again (placeReselect.ts).
 							step: answer.undo
-								? { kind: "instance", change: answer.undo, label, moved: [...items] }
+								? { kind: "instance", change: answer.undo, label, moved: [...(picked ?? items)] }
 								: null,
 						};
 					},
@@ -1176,7 +1176,7 @@ export function App() {
 			}
 		});
 		// A model, or several things, scaled whole by Scale's handles: one change, one step.
-		viewport.setScaler(async ({ stamp, items, about, factor, label }) => {
+		viewport.setScaler(async ({ stamp, items, picked, about, factor, label }) => {
 			if (!prefs.modifyDataModel || !(await confirmPlaceEdit({}))) return null;
 			try {
 				const made = await queueChange(api.projectRoot() ?? "", {
@@ -1193,7 +1193,7 @@ export function App() {
 						return {
 							stamp: answer.stamp,
 							step: answer.undo
-								? { kind: "instance", change: answer.undo, label, moved: [...items] }
+								? { kind: "instance", change: answer.undo, label, moved: [...(picked ?? items)] }
 								: null,
 						};
 					},

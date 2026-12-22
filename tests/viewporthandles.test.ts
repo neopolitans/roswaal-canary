@@ -536,7 +536,14 @@ describe("the controller's handles", () => {
 		inside.drag = drag;
 		await inside.endDrag();
 		expect(sent).toEqual([
-			{ stamp: "v", items: [1, 2], about: [-2, 1, 0], factor: 1.5, label: "Scale 2 items" },
+			{
+				stamp: "v",
+				items: [1, 2],
+				picked: [1, 2],
+				about: [-2, 1, 0],
+				factor: 1.5,
+				label: "Scale 2 items",
+			},
 		]);
 	});
 
@@ -635,5 +642,79 @@ describe("the controller's handles", () => {
 		inside.drag = handleDrag(place, [1], "scale", {});
 		await inside.endDrag();
 		expect(editor).not.toHaveBeenCalled();
+	});
+});
+
+describe("a picked Folder's handles", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	/** The controller's place with a Folder, 3, holding both parts, and an empty one, 4. */
+	function withFolders() {
+		const made = controller();
+		const outline = (made.place as { outline: { nodes: unknown[][]; classes: string[] } }).outline;
+		outline.classes.push("Folder");
+		outline.nodes[1][2] = 3;
+		outline.nodes[2][2] = 3;
+		outline.nodes.push([2, "Tiles", 0, 0], [2, "Empty", 0, 0]);
+		const kids = made.inside as unknown as { kids: number[][] };
+		kids.kids = [[3, 4], [], [], [1, 2], []];
+		return made;
+	}
+
+	it("moves the parts and Models in it, as one change named for it", async () => {
+		const { c, inside, place } = withFolders();
+		c.select([3]);
+		inside.state.tool = "move";
+		const set = inside.handleSet([0, 0, -20]);
+		expect(set?.live).toBe(true);
+		// Its handles stand at the middle of its parts' box.
+		near(set?.frame.centre ?? [], [4, 1, 0]);
+		const sent: PlaceMove[] = [];
+		c.setMover(async (move) => {
+			sent.push(move);
+			return "v.1";
+		});
+		inside.drag = {
+			...handleDrag(place, [1, 2], "move", { move: slide([1, 0, 0], 4) }),
+			picked: [3],
+		};
+		await inside.endDrag();
+		expect(sent).toHaveLength(1);
+		expect(sent[0]).toMatchObject({ items: [1, 2], picked: [3], label: "Move Tiles" });
+		expect(sent[0].by.position).toEqual([4, 0, 0]);
+	});
+
+	it("scales its parts together, and turns them about their middle", () => {
+		const { c, inside } = withFolders();
+		c.select([3]);
+		inside.state.tool = "scale";
+		expect(inside.handleSet([0, 0, -20])).toMatchObject({ live: true, group: true });
+		inside.state.tool = "rotate";
+		near(inside.handleSet([0, 0, -20])?.frame.centre ?? [], [4, 1, 0]);
+	});
+
+	it("says an empty one holds nothing to move", () => {
+		const { c, inside } = withFolders();
+		c.select([4]);
+		inside.state.tool = "move";
+		// No parts: no box to stand handles on, but the note says why where handles show.
+		const set = inside.handleSet([0, 0, -20]);
+		expect(set === null || set.live === false).toBe(true);
+		expect((c as unknown as { stillNote(): string }).stillNote()).toBe(
+			"Empty holds no parts or models to move",
+		);
+	});
+
+	it("greys Edit Pivot, saying a Folder has no pivot", () => {
+		const { c, inside } = withFolders();
+		c.select([3]);
+		expect(c.getState().pivotNote).toMatch(/A Folder has no pivot of its own/);
+		inside.state.pivotEdit = true;
+		inside.state.tool = "select";
+		const set = inside.handleSet([0, 0, -20]);
+		expect(set?.live).toBe(false);
+		expect(set?.note).toMatch(/no pivot/);
+		c.select([1]);
+		expect(c.getState().pivotNote).toBeNull();
 	});
 });

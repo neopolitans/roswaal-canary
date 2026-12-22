@@ -440,6 +440,8 @@ export interface ViewportState {
 	snap: Snap;
 	/** Something is picked, for the bar's Clear. */
 	picked: boolean;
+	/** Why Edit Pivot does not apply to the one thing picked (a Folder); null where it does. */
+	pivotNote: string | null;
 	/** Edit Pivot: the handles stand at the pivot of what is picked, square to it. */
 	pivotEdit: boolean;
 	/** The handles' axes: what is picked's own, or the world's. Ctrl+L, as in Studio. */
@@ -539,6 +541,8 @@ export type ViewportPlace = PlaceScene & {
 export interface PlaceMove {
 	stamp: string;
 	items: number[];
+	/** What was picked: a Folder whose parts and Models are `items`. Its undo picks it again. */
+	picked?: number[];
 	by: { position: number[]; rotation: number[] };
 	/** For the undo notice: Drag Crate, Drag 3 items. */
 	label: string;
@@ -567,6 +571,8 @@ export interface PlaceEdit {
 export interface PlaceScale {
 	stamp: string;
 	items: number[];
+	/** What was picked: see PlaceMove's. */
+	picked?: number[];
 	/** The world point everything grows from. */
 	about: number[];
 	factor: number;
@@ -641,6 +647,8 @@ interface Grip {
 /** A drag under way: what it started from, and the move it makes now. */
 interface Dragging {
 	items: number[];
+	/** What was picked as the drag began, which names it and is picked again by its undo: a Folder, whose parts are `items`. */
+	picked?: number[];
 	/** Every row that moves: the items and what is in them. */
 	ids: Set<number>;
 	start: DragStart;
@@ -955,6 +963,7 @@ export class ViewportController {
 		terrain: null,
 		snap: { move: 0.5, moveOn: true, rotate: 5, rotateOn: true, plane: false },
 		picked: false,
+		pivotNote: null,
 		pivotEdit: false,
 		space: "object",
 		editable: false,
@@ -1184,6 +1193,8 @@ export class ViewportController {
 		this.selection = this.selection.filter((i) => i < nodes.length);
 		this.set({
 			picked: this.selection.length > 0,
+			// The place's own outline: adopted before it is the view's.
+			pivotNote: this.pivotNote(place.outline),
 			summary: {
 				parts: this.words.size,
 				meshes: meshPartRows(place.kinds.mesh, place) + meshPartRows(place.translucent.mesh, place),
@@ -1202,6 +1213,8 @@ export class ViewportController {
 		if (sameItems(indices, this.selection)) return;
 		this.selection = [...indices];
 		if (this.state.picked !== indices.length > 0) this.set({ picked: indices.length > 0 });
+		const pivotNote = this.pivotNote();
+		if (pivotNote !== this.state.pivotNote) this.set({ pivotNote });
 		if (this.state.gizmos.picked) this.view?.setOverlay(this.overlayLines());
 		this.refreshSelection();
 	}
@@ -2237,11 +2250,59 @@ export class ViewportController {
 	}
 
 	/** Whether a drag can move this row: a part, or a Model (not Workspace). */
-	private movable(index: number): boolean {
+	private movable(index: number, outline = this.place?.outline): boolean {
 		if (this.words.has(index)) return true;
-		const outline = this.place?.outline;
 		const cls = outline?.classes[outline.nodes[index]?.[0] ?? -1];
 		return isSubclassOf(cls, "Model") && !isSubclassOf(cls, "WorldRoot");
+	}
+
+	/**
+	 * What a transform of `from` moves: each part or Model in it as itself,
+	 * and for a Folder, or any other instance that is neither (a WorldModel,
+	 * say), the parts and Models under it, outermost first, as Studio moves a
+	 * picked Folder's contents. Each once, in the order met.
+	 */
+	private transformItems(from: readonly number[] = this.selection): number[] {
+		const out: number[] = [];
+		const seen = new Set<number>();
+		const take = (i: number) => {
+			if (seen.has(i)) return;
+			seen.add(i);
+			if (this.movable(i)) out.push(i);
+			// Not Workspace or another service: picked, it is not moved whole, as in Studio.
+			else if (!this.isService(i)) for (const k of this.kids[i] ?? []) take(k);
+		};
+		for (const i of from) take(i);
+		return out;
+	}
+
+	/** Whether `index` is Workspace or another service: a root of the place's tree. */
+	private isService(index: number): boolean {
+		const node = this.place?.outline.nodes[index];
+		return index === this.workspace || !node || node[2] < 0;
+	}
+
+	/** Why nothing picked moves, said over the view: a container holding no part or Model, or no such thing picked. */
+	private stillNote(): string {
+		const outline = this.place?.outline;
+		const one = this.selection.length === 1 ? this.selection[0] : -1;
+		const name = outline?.nodes[one]?.[1];
+		if (one >= 0 && name !== undefined && !this.movable(one) && !this.isService(one))
+			return `${name} holds no parts or models to move`;
+		return "Only parts and models move: nothing picked is one or holds one";
+	}
+
+	/**
+	 * Why Edit Pivot does not apply to what is picked: one thing that is not
+	 * a part or a Model has no pivot. Null where it does, or where several
+	 * or nothing is picked.
+	 */
+	private pivotNote(outline = this.place?.outline): string | null {
+		if (this.selection.length !== 1 || this.movable(this.selection[0], outline)) return null;
+		const index = this.selection[0];
+		const cls = outline?.classes[outline.nodes[index]?.[0] ?? -1];
+		if (!cls) return null;
+		return `A ${cls} has no pivot of its own: Edit Pivot works on a part or a model`;
 	}
 
 	/**
@@ -2272,7 +2333,8 @@ export class ViewportController {
 		// A part inside what is picked drags what is picked, as one picked itself does.
 		const picked = this.selection.includes(target) || this.insidePicked(hit.id);
 		if (onlyPicked && !picked) return null;
-		const items = (picked ? this.selection : [target]).filter((i) => this.movable(i));
+		// A picked Folder drags the parts and Models in it.
+		const items = this.transformItems(picked ? this.selection : [target]);
 		if (items.length === 0) return null;
 		return { items, grab: eye.map((v, a) => v + d[a] * hit.t), byPivot: false };
 	}
@@ -2378,12 +2440,14 @@ export class ViewportController {
 		const size = this.gizmoSize();
 		const kAt = (c: number[]) =>
 			Math.hypot(from[0] - c[0], from[1] - c[1], from[2] - c[2]) * 0.016 * size;
-		const live = picked.some((i) => this.movable(i));
-		const note = live ? undefined : "Only parts and models move: nothing picked is one";
+		// A Folder's parts and Models move with it, as several picked do.
+		const live = this.transformItems().length > 0;
+		const note = live ? undefined : this.stillNote();
 		// The pivot of the one thing picked, where its handles stand, turned as it is.
 		const one = picked.length === 1 ? this.pivotOf(picked[0]) : null;
 		if (pivotEdit && picked.length === 1) {
 			if (!one) return null;
+			const none = this.pivotNote();
 			const frame = {
 				centre: one.at,
 				axes: world ? WORLD : one.axes,
@@ -2396,8 +2460,8 @@ export class ViewportController {
 				use: "pivot",
 				frame,
 				shapes: handleShapes(frame, { arrows: rings ? null : "cone", rings }),
-				live,
-				note,
+				live: live && none === null,
+				note: none ?? note,
 			};
 		}
 		if (!showsHandles(tool)) return null;
@@ -2489,7 +2553,7 @@ export class ViewportController {
 			handleReach(finger, this.gizmoSize()),
 		);
 		if (!hit) return null;
-		const items = this.selection.filter((i) => this.movable(i));
+		const items = this.transformItems();
 		return {
 			items,
 			grab: set.frame.centre,
@@ -2596,6 +2660,7 @@ export class ViewportController {
 			base: { place, words, pivots },
 			moving: null,
 			handle,
+			picked: [...this.selection],
 		};
 		this.setHover(null);
 		this.dragLook();
@@ -2790,7 +2855,9 @@ export class ViewportController {
 			this.beginHandleDrag(grip, grip.handle);
 			return;
 		}
-		if (!grip.items.every((i) => this.selection.includes(i))) this.pickHere(grip.items);
+		// Picked already, or inside what is (a picked Folder's parts): picked as it is.
+		if (!grip.items.every((i) => this.selection.includes(i) || this.insidePicked(i)))
+			this.pickHere(grip.items);
 		const { items } = grip;
 		const ids = this.rowsUnder(items);
 		const one = items.length === 1;
@@ -2811,6 +2878,7 @@ export class ViewportController {
 		}
 		this.drag = {
 			items,
+			picked: [...this.selection],
 			ids,
 			start: { box, pivot, grab: grip.grab, byPivot: grip.byPivot },
 			turn: IDENTITY,
@@ -3012,15 +3080,17 @@ export class ViewportController {
 				this.undoDrag(drag);
 				return;
 			}
+			const named = drag.picked ?? drag.items;
 			const scale: PlaceScale = {
 				stamp,
 				items: drag.items,
+				picked: named,
 				about: grown.about.map(tidy),
 				factor: grown.factor,
 				label:
-					drag.items.length === 1
-						? `Scale ${nodes[drag.items[0]]?.[1] ?? ""}`
-						: `Scale ${drag.items.length} items`,
+					named.length === 1
+						? `Scale ${nodes[named[0]]?.[1] ?? ""}`
+						: `Scale ${named.length} items`,
 			};
 			await this.sendEdit(drag, stamp, () => scaler(scale));
 			return;
@@ -3045,15 +3115,17 @@ export class ViewportController {
 		const { r, t } = drag.move;
 		const nodes = drag.base.place.outline.nodes;
 		const verb = drag.handle ? (drag.handle.use === "rotate" ? "Rotate" : "Move") : "Drag";
+		const named = drag.picked ?? drag.items;
 		const label =
-			drag.items.length === 1
-				? `${verb} ${nodes[drag.items[0]]?.[1] ?? ""}`
-				: `${verb} ${drag.items.length} items`;
+			named.length === 1
+				? `${verb} ${nodes[named[0]]?.[1] ?? ""}`
+				: `${verb} ${named.length} items`;
 		let made: string | null = null;
 		try {
 			made = await this.mover({
 				stamp,
 				items: drag.items,
+				picked: named,
 				by: { position: [...t], rotation: [...r] },
 				label,
 				before: {
@@ -8033,12 +8105,16 @@ export class ViewportController {
 			this.hideMarquee();
 			if (grip && pointers.size === 0) {
 				const was = dragging;
+				const onHandle = grip.handle !== undefined;
 				grip = null;
 				dragging = false;
 				if (was) {
 					void this.endDrag();
 					return;
 				}
+				// A tap on a handle leaves what is picked as it is, as a click on one does in
+				// Studio: it picked what was under it, and a picked Folder's handles went.
+				if (onHandle) return;
 			}
 			const from = start;
 			start = null;

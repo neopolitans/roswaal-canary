@@ -25,13 +25,13 @@ import { useCaptureOn } from "../../../app/captureOn.js";
 import { cx } from "../../../app/cx.js";
 import { setEffectsView } from "../../../app/effectsView.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
+import { keyboardInset } from "../../../app/keyboardSettle.js";
 import { Ident, SectionHead, useFold } from "../../../app/PanelParts.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
 import { onPlaceServer, placeQueueAsked, placeQueueBusy } from "../../../app/placeQueue.js";
 import { usePreviewGlobalWind } from "../../../app/previewWindOn.js";
 import { useRoswaalObjects, useSketchbookEffect } from "../../../app/roswaalObjectsOn.jsx";
-import { keyboardInset } from "../../../app/keyboardSettle.js";
 import { SliderField } from "../../../app/SliderField.jsx";
 import { setSceneTaker } from "../../../app/sceneCarry.js";
 import { InfoButton, matches } from "../../../app/settingsParts.jsx";
@@ -874,11 +874,14 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 					icon="vpPivot"
 					label="Pivot"
 					title={
-						state.editable
-							? "Edit Pivot: Move's arrows move the pivot of what is picked, and Rotate's rings turn it"
-							: `Edit Pivot. ${EDITING_OFF}`
+						!state.editable
+							? `Edit Pivot. ${EDITING_OFF}`
+							: state.pivotNote
+								? `Edit Pivot. ${state.pivotNote}`
+								: "Edit Pivot: Move's arrows move the pivot of what is picked, and Rotate's rings turn it"
 					}
-					disabled={!state.editable}
+					// Greyed for a Folder, which has no pivot; still there to turn off if it is on.
+					disabled={!state.editable || (state.pivotNote !== null && !state.pivotEdit)}
 					on={state.pivotEdit}
 					aria-pressed={state.pivotEdit}
 					onClick={() => controller.setPivotEdit(!state.pivotEdit)}

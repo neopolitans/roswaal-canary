@@ -29,6 +29,7 @@ import { type InstanceAction, viewMenu } from "../../../app/instanceMenu.js";
 import { keyboardInset } from "../../../app/keyboardSettle.js";
 import { Menu } from "../../../app/Menu.jsx";
 import { Ident, SectionHead, useFold } from "../../../app/PanelParts.jsx";
+import { CAMERA_KEEP_MS, cameraKeeper } from "../../../app/placeCamera.js";
 import { useMedia } from "../../../app/Popout.jsx";
 import { type InsertAim, requestInsert } from "../../../app/insertObject.js";
 import { copyPlaceJson, requestTreeAction, saveModelFile } from "../../../app/placeActions.js";
@@ -278,6 +279,8 @@ export function Viewport({
 	// The one place a scene from the host reaches the view, asked for or carried.
 	useEffect(() => {
 		const project = () => api.projectRoot() ?? "";
+		// Where the camera was left, per project and place (placeCamera.ts).
+		const camera = cameraKeeper(controller);
 		scenes.show = (next, from) => {
 			const place = { ...next.scene, outline: next.outline, stamp: next.stamp };
 			// A capture's file is named for the place's.
@@ -286,8 +289,16 @@ export function Viewport({
 			// rows it changed replaced, rather than the place loaded again.
 			if (from?.file === next.file) controller.updatePlace(place);
 			else controller.setPlace(place);
+			camera.shown(project(), next.file);
 			setProblem(null);
 		};
+		const keepCamera = () => camera.keep();
+		const keepWhenHidden = () => {
+			if (document.visibilityState === "hidden") camera.keep();
+		};
+		const keeping = setInterval(keepCamera, CAMERA_KEEP_MS);
+		addEventListener("pagehide", keepCamera);
+		document.addEventListener("visibilitychange", keepWhenHidden);
 		// An undo, a redo or a drag is on screen before its answer (placeQueue.ts).
 		// While any waits, each answer's scene is held and not shown: the place
 		// between two of them would move the parts back for a moment.
@@ -307,6 +318,10 @@ export function Viewport({
 		read.current = reader.run;
 		const stop = onPlaceServer(reader.heard);
 		return () => {
+			camera.keep();
+			clearInterval(keeping);
+			removeEventListener("pagehide", keepCamera);
+			document.removeEventListener("visibilitychange", keepWhenHidden);
 			reader.close();
 			read.current = null;
 			stop();

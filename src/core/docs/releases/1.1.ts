@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.26",
+		date: "2026-12-22",
+		headline: "Release candidate 26: the 3D view opens where you left it.",
+		fixed: [
+			"The 3D view opens where you left it, after saving and reopening a place or reloading the page, instead of at the place's starting camera. Kept in this browser for each project and place.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-rc.25",
 		date: "2026-12-22",
 		headline:

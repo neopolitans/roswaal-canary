@@ -165,6 +165,7 @@ import {
 	showTab,
 } from "./panels.js";
 import { hasPlaceActor, requestTreeAction } from "./placeActions.js";
+import { forgetPlaceCameras } from "./placeCamera.js";
 import { deleteKey } from "./placeDelete.js";
 import {
 	grouped,
@@ -1769,8 +1770,12 @@ export function App() {
 				// to the one this replaced, whose waiting writes are forgotten.
 				if (replaced) saves.drop("");
 				if (replaced || info.root !== leaving) store.closeAll();
-				// Another project at this root: the tile's picture was the one gone's.
-				if (replaced || typeof init === "object") forgetPicture(info.root);
+				// Another project at this root: the tile's picture, and where the
+				// 3D view was left, were the one gone's.
+				if (replaced || typeof init === "object") {
+					forgetPicture(info.root);
+					forgetPlaceCameras(info.root);
+				}
 				api.setProjectRoot(info.root);
 				openRoot.current = info.root;
 				setProject(info);

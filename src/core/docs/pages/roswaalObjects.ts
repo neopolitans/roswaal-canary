@@ -31,6 +31,11 @@ import { code } from "./blocks.js";
 export const DOCS_SKETCHBOOK_IGNORE_TAG = "SketchbookIgnore";
 export const DOCS_EFFECTS_FROM_LEVEL = 19;
 /**
+ * The first level a PainterlyEffect lays every stroke at: painterly.ts's
+ * PAINTERLY_FULL_LEVEL. tests/painterlyeffect.test.ts holds them equal.
+ */
+export const DOCS_PAINTERLY_FULL_LEVEL = 23;
+/**
  * The levels a WeatherEffect's surfaces are drawn from, on a computer and on
  * a touch screen: weather.ts's WEATHER_COVER_FROM_LEVEL and
  * WEATHER_COVER_TOUCH_LEVEL. tests/weathereffect.test.ts holds them equal.
@@ -146,7 +151,7 @@ export function roswaalObjectsPage(): DocPage {
 		slug: "roswaal-objects",
 		title: "Roswaal objects",
 		summary:
-			"Effects Roswaal draws that Roblox has no class for: SSREffect, SketchbookEffect, CloudEffect, LensEffect, MistEffect, WeatherEffect and WaterEffect, their materials', parts' and cloud layers' own settings, and every setting of each.",
+			"Effects Roswaal draws that Roblox has no class for: SSREffect, SketchbookEffect, CloudEffect, PainterlyEffect, LensEffect, MistEffect, WeatherEffect and WaterEffect, their materials', parts' and cloud layers' own settings, and every setting of each.",
 		blocks: [
 			{
 				t: "note",
@@ -211,7 +216,7 @@ export function roswaalObjectsPage(): DocPage {
 			{
 				t: "p",
 				text:
-					`SSREffect and SketchbookEffect are drawn by WebGPU, from **Level ${DOCS_EFFECTS_FROM_LEVEL}** of ` +
+					`SSREffect, SketchbookEffect and PainterlyEffect are drawn by WebGPU, from **Level ${DOCS_EFFECTS_FROM_LEVEL}** of ` +
 					"[Quality](place-editor-rendering). CloudEffect is drawn by WebGPU and WebGL2, " +
 					"with or without Terrain's Clouds: its CloudLayers and Overcast need none. MistEffect and WeatherEffect are drawn by both at every level.",
 			},
@@ -456,6 +461,33 @@ export function roswaalObjectsPage(): DocPage {
 				text:
 					"With the CloudEffect's **Shadows**, the densest Cumulus, Stratocumulus or Stratus " +
 					"layer below the Clouds casts shadows too. Higher and thinner layers cast none.",
+			},
+
+			{ t: "h", level: 2, text: "PainterlyEffect" },
+			{ t: "p", text: ROSWAAL_CLASSES.PainterlyEffect.description },
+			...settingsTables("PainterlyEffect"),
+			{
+				t: "p",
+				text:
+					"Each stroke is laid on a surface and stays there as the camera moves. It runs down " +
+					"the surface, upright on a wall, and along an edge of the picture where one is near. " +
+					"As the camera nears, finer strokes come in between, one at a time.",
+			},
+			{
+				t: "ul",
+				items: [
+					"With a SketchbookEffect drawn in the same place, the PainterlyEffect is not drawn: each is the whole picture.",
+					`Fewer strokes are laid below Level ${DOCS_PAINTERLY_FULL_LEVEL}, and two sizes of them below Level 21.`,
+					"On a touch screen fewer still, and the paint is half size on a frame over 1,400 pixels high.",
+					"The selection's lines and the handles are drawn over the paint.",
+				],
+			},
+			{
+				t: "p",
+				text:
+					"It is after *Dragon Valley* by Mattydou and Opus 5.6, whose film lays strokes this " +
+					"way, used with their permission under 0BSD. SketchbookEffect's **Painterly** preset " +
+					"is the same look worked over the finished picture.",
 			},
 
 			{ t: "h", level: 2, text: "LensEffect" },

@@ -489,6 +489,11 @@ export interface PostEffects {
 	 */
 	sketchbook?: SketchbookEffectSettings;
 	/**
+	 * Roswaal's PainterlyEffect, enabled, in Lighting: see `roswaalObjects.ts`.
+	 * The first one found. Not drawn while a SketchbookEffect is.
+	 */
+	painterly?: PainterlyEffectSettings;
+	/**
 	 * A ColorGradingEffect's TonemapperPreset, the first one on: Retro draws
 	 * the place with the pre-2019 curve (colorGrading.ts). None, or Default,
 	 * is the curve the place is always drawn with.
@@ -555,6 +560,50 @@ function ssrSettings(effect: RoswaalObject): SsrSettings {
 		thickness: effect.values.Thickness as number,
 		materials,
 		...(Object.keys(tints).length > 0 ? { tints } : {}),
+	};
+}
+
+/** A PainterlyEffect's brush: see `ROSWAAL_CLASSES.PainterlyEffect`. */
+export type PainterlyBrush = "Bristle" | "Soft" | "Dab";
+
+/** A PainterlyEffect's settings, each within its range: see `ROSWAAL_CLASSES.PainterlyEffect`. */
+export interface PainterlyEffectSettings {
+	intensity: number;
+	/** The broadest strokes' breadth, in pixels of a view 1080 high. */
+	strokeSize: number;
+	strokeSpread: number;
+	layers: number;
+	/** A stroke's length, in its own breadths. */
+	strokeLength: number;
+	overlap: number;
+	brush: PainterlyBrush;
+	/** The painter's light's hues, each part from 0 to 1, and how far it is laid. */
+	shadowTint: [number, number, number];
+	lightTint: [number, number, number];
+	bandTint: [number, number, number];
+	paletteStrength: number;
+	saturation: number;
+	skyStrokes: boolean;
+}
+
+function painterlyEffectSettings(effect: RoswaalObject): PainterlyEffectSettings {
+	const v = effect.values;
+	const colour = (c: unknown) =>
+		(c as number[]).map((part) => part / 255) as [number, number, number];
+	return {
+		intensity: v.Intensity as number,
+		strokeSize: v.StrokeSize as number,
+		strokeSpread: v.StrokeSpread as number,
+		layers: v.Layers as number,
+		strokeLength: v.StrokeLength as number,
+		overlap: v.Overlap as number,
+		brush: v.Brush as PainterlyBrush,
+		shadowTint: colour(v.ShadowTint),
+		lightTint: colour(v.LightTint),
+		bandTint: colour(v.BandTint),
+		paletteStrength: v.PaletteStrength as number,
+		saturation: v.Saturation as number,
+		skyStrokes: v.SkyStrokes === true,
 	};
 }
 
@@ -1035,6 +1084,8 @@ function readOwnEffects(holder: RbxInstance, post: PostEffects): void {
 	const sketchbook = drawn.get("SketchbookEffect");
 	if (ssr) post.ssr ??= ssrSettings(ssr);
 	if (sketchbook) post.sketchbook ??= sketchbookEffectSettings(sketchbook);
+	const painterly = drawn.get("PainterlyEffect");
+	if (painterly) post.painterly ??= painterlyEffectSettings(painterly);
 	const lens = drawn.get("LensEffect");
 	if (lens) post.lens ??= lensEffectSettings(lens);
 }

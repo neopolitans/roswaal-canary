@@ -28,6 +28,7 @@ import { indexSmoothGrid, WATER } from "./terrain.js";
 export type RoswaalEffect =
 	| "SSREffect"
 	| "SketchbookEffect"
+	| "PainterlyEffect"
 	| "CloudEffect"
 	| "LensEffect"
 	| "MistEffect"
@@ -188,7 +189,10 @@ export interface EffectsView {
 	/** The Rendering panel's Mist, which a MistEffect is drawn under; left out, on. */
 	mist?: boolean;
 	/** The first level that draws each effect: a MistEffect is drawn at every level. */
-	fromLevel: Readonly<Record<Exclude<RoswaalEffect, "MistEffect">, number>>;
+	fromLevel: Readonly<Record<Exclude<RoswaalEffect, "MistEffect" | "PainterlyEffect">, number>> & {
+		/** A PainterlyEffect's; left out, a SketchbookEffect's own. */
+		readonly PainterlyEffect?: number;
+	};
 	/** How many of a CloudEffect's CloudLayers it draws at most (`drawnCloudLayers`); left out, no cap known. */
 	cloudLayers?: number;
 }
@@ -210,6 +214,12 @@ export interface EffectHere {
 	within?: string;
 	/** The one of its class drawn in its place, where that is another (`drawnInstead`). */
 	drawnInstead?: readonly string[];
+	/**
+	 * For an effect another is drawn in place of (`yieldsTo`, a PainterlyEffect's
+	 * SketchbookEffect): that one's settings as its service draws it, or null
+	 * where there is none; left out where it is not known.
+	 */
+	over?: { values: Readonly<Record<string, RoswaalValue>> } | null;
 }
 
 export type NotDrawn =
@@ -218,6 +228,8 @@ export type NotDrawn =
 	| { why: "enabled" }
 	| { why: "outside"; within: string }
 	| { why: "second"; first: readonly string[] }
+	/** An effect another is drawn in place of (`yieldsTo`), while that one is drawn. */
+	| { why: "yields"; to: string }
 	| { why: "intensity" }
 	| { why: "renderer"; backend: string | null; from: number }
 	| { why: "level"; level: number; auto: boolean; from: number }
@@ -364,7 +376,7 @@ export function effectNotDrawn(
 	if (effect === "MistEffect") return view.mist === false ? { why: "mistSwitch" } : null;
 	// Drawn wherever Terrain's water is, by either renderer at any level.
 	if (effect === "WaterEffect") return null;
-	const from = view.fromLevel[effect];
+	const from = view.fromLevel[effect] ?? view.fromLevel.SketchbookEffect;
 	// Drawn by either renderer from its level: weather.ts's weatherAtLevel.
 	if (effect === "WeatherEffect")
 		return view.level < from ? { why: "level", level: view.level, auto: view.auto, from } : null;
@@ -374,6 +386,13 @@ export function effectNotDrawn(
 	if (effect === "SSREffect" && !view.skyReflections) return { why: "skyReflections" };
 	// The page is drawn over the post effects' pass, which is left out with all of them off.
 	if (effect === "SketchbookEffect" && !view.postEffects) return { why: "postEffects" };
+	if (effect === "PainterlyEffect") {
+		if (!view.postEffects) return { why: "postEffects" };
+		// One picture is drawn: a SketchbookEffect's page, where one is (webgpu.ts's paintWanted).
+		const to = ROSWAAL_CLASSES[effect].yieldsTo;
+		if (to && isRoswaalEffect(to) && here?.over && !effectNotDrawn(to, switches, view, here.over))
+			return { why: "yields", to };
+	}
 	return null;
 }
 
@@ -523,6 +542,7 @@ export function isRoswaalEffect(className: string): className is RoswaalEffect {
 	return (
 		className === "SSREffect" ||
 		className === "SketchbookEffect" ||
+		className === "PainterlyEffect" ||
 		className === "CloudEffect" ||
 		className === "LensEffect" ||
 		className === "MistEffect" ||
@@ -554,7 +574,8 @@ export interface ObjectWhere {
 	water?: PlaceWater;
 	/**
 	 * For a style, the effect it needs as drawn in that effect's service
-	 * (`drawnEffects`): its settings, or null where none is.
+	 * (`drawnEffects`): its settings, or null where none is. For an effect
+	 * another is drawn in place of (`yieldsTo`), that one, the same way.
 	 */
 	effect?: { values: Readonly<Record<string, RoswaalValue>> } | null;
 }
@@ -578,6 +599,9 @@ export function objectNotDrawn(
 			...(where.drawnInstead ? { drawnInstead: where.drawnInstead } : {}),
 			...(where.clouds !== undefined ? { clouds: where.clouds } : {}),
 			...(where.water !== undefined ? { water: where.water } : {}),
+			...(where.effect !== undefined && ROSWAAL_CLASSES[className].yieldsTo
+				? { over: where.effect }
+				: {}),
 		});
 	const inside = ROSWAAL_CLASSES[className]?.appliesInside;
 	const needs = ROSWAAL_CLASSES[className]?.needsEffect;
@@ -679,6 +703,8 @@ export function notDrawnText(effect: string, reason: NotDrawn | NotUsed): string
 			return `Not drawn: only one ${effect} is drawn, the first in ${reason.first[0]} (${reason.first.join(".")}).`;
 		case "secondMaterial":
 			return `Not used: only the first for ${reason.material} is used (${reason.first.join(".")}).`;
+		case "yields":
+			return `Not drawn: the place's ${reason.to} is drawn in its place.`;
 		case "intensity":
 			return "Not drawn: Intensity is 0.";
 		case "renderer":

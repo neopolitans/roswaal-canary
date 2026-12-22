@@ -72,6 +72,7 @@ describe("what Add Child… lists", () => {
 			"SSREffect",
 			"SketchbookEffect",
 			"CloudEffect",
+			"PainterlyEffect",
 			"LensEffect",
 			"MistEffect",
 			"WeatherEffect",

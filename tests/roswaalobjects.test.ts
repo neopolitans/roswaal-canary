@@ -168,6 +168,7 @@ describe("SSRMaterialProperties, a material's settings in an SSREffect", () => {
 			"SketchbookStyle",
 			"CloudEffect",
 			"CloudLayer",
+			"PainterlyEffect",
 			"LensEffect",
 			"MistEffect",
 			"WeatherEffect",

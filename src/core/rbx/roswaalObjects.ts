@@ -199,6 +199,11 @@ export interface RoswaalClass {
 	 */
 	needsEffect?: string;
 	/**
+	 * The effect drawn in its place where both are: a PainterlyEffect is not
+	 * drawn while a SketchbookEffect is, each being the whole picture.
+	 */
+	yieldsTo?: string;
+	/**
 	 * Its icon: "effect" for a graphical effect, which wears Roswaal's class
 	 * icon (a rounded square with the mark), "material" for a material's
 	 * settings within one (a framed checker with the mark), and "style" for
@@ -1705,6 +1710,148 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				max: 360,
 				unit: "degrees",
 				description: "The way it drifts: 0 towards +X, 90 towards +Z.",
+			},
+		],
+	},
+	// 1.1.0-rc.24, after "Dragon Valley" by Mattydou and Opus 5.6: strokes
+	// laid one by one on the place's surfaces (painterly.ts), where a
+	// SketchbookEffect's Painterly preset works the finished picture over.
+	PainterlyEffect: {
+		name: "PainterlyEffect",
+		offeredUnder: ["Lighting"],
+		appliesWithin: "Lighting",
+		yieldsTo: "SketchbookEffect",
+		icon: "effect",
+		description:
+			"The place painted in brush strokes: each laid on a surface, one colour, broad ones first and finer ones over them where there is detail, under a painter's light. After Dragon Valley by Mattydou and Opus 5.6.",
+		categories: [
+			{ name: "Effect", settings: ["Enabled", "Intensity"] },
+			{
+				name: "Strokes",
+				open: true,
+				settings: [
+					"StrokeSize",
+					"StrokeSpread",
+					"Layers",
+					"StrokeLength",
+					"Overlap",
+					"Brush",
+					"SkyStrokes",
+				],
+			},
+			{
+				name: "Palette",
+				settings: ["PaletteStrength", "ShadowTint", "LightTint", "BandTint", "Saturation"],
+			},
+		],
+		settings: [
+			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is drawn." },
+			{
+				name: "Intensity",
+				kind: "number",
+				default: 1,
+				min: 0,
+				max: 1,
+				description: "How much of the picture is the painting: 0 leaves the place as it is drawn.",
+			},
+			{
+				name: "StrokeSize",
+				kind: "number",
+				default: 32,
+				min: 12,
+				max: 96,
+				unit: "px",
+				description:
+					"How broad the broadest strokes are, in pixels of a view 1080 high. Each finer size is half the one before. A device that draws fewer strokes lays them no finer than it can cover the picture with.",
+			},
+			{
+				name: "StrokeSpread",
+				kind: "number",
+				default: 0.5,
+				min: 0,
+				max: 1,
+				description: "How far strokes of one size differ in size: 0 all alike.",
+			},
+			{
+				name: "Layers",
+				kind: "number",
+				default: 3,
+				min: 1,
+				max: 3,
+				description:
+					"How many sizes of stroke are laid: the broadest everywhere, and each finer one only where the picture has detail.",
+			},
+			{
+				name: "StrokeLength",
+				kind: "number",
+				default: 4,
+				min: 1,
+				max: 6,
+				description: "How long a stroke is, in its own breadths.",
+			},
+			{
+				name: "Overlap",
+				kind: "number",
+				default: 0.5,
+				min: 0,
+				max: 1,
+				description:
+					"How far a stroke runs past the edge of what it paints, onto what is beside or behind it: 0 ends every stroke at the edge.",
+			},
+			{
+				name: "Brush",
+				kind: "enum",
+				items: ["Bristle", "Soft", "Dab"],
+				default: "Bristle",
+				description:
+					"The brush: a flat bristle brush, its strokes ragged at both ends and dry toward the tail; a soft one, feathered; or dabs, short touches set together.",
+			},
+			{
+				name: "SkyStrokes",
+				kind: "bool",
+				default: true,
+				description:
+					"Whether the sky is painted in broad strokes too. Off, it is left smooth under the place's strokes.",
+			},
+			{
+				name: "PaletteStrength",
+				kind: "number",
+				default: 1,
+				min: 0,
+				max: 1,
+				description:
+					"How far the light is painted as a painter has it: shade toward ShadowTint, deepest where it is darkest; light toward LightTint; BandTint where one turns to the other. 0 leaves the place's light as it is.",
+			},
+			{
+				name: "ShadowTint",
+				appliesWhen: [{ setting: "PaletteStrength", above: 0 }],
+				kind: "color",
+				default: [104, 124, 214],
+				description:
+					"The hue shade is painted in. Its brightness is not used: a grey changes nothing, and the stronger the colour the further shade is turned to it.",
+			},
+			{
+				name: "LightTint",
+				appliesWhen: [{ setting: "PaletteStrength", above: 0 }],
+				kind: "color",
+				default: [255, 244, 218],
+				description: "The hue what the sun reaches is painted in, as ShadowTint is for shade.",
+			},
+			{
+				name: "BandTint",
+				appliesWhen: [{ setting: "PaletteStrength", above: 0 }],
+				kind: "color",
+				default: [255, 226, 196],
+				description:
+					"The hue of the narrow band where light turns to shade, as ShadowTint is for shade.",
+			},
+			{
+				name: "Saturation",
+				kind: "number",
+				default: 1.25,
+				min: 0,
+				max: 2,
+				description: "How rich the colours are: 1 the place's own, 0 grey.",
 			},
 		],
 	},

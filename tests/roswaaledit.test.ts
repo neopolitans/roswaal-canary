@@ -308,6 +308,7 @@ describe("a new Roswaal object", () => {
 			"SSREffect",
 			"SketchbookEffect",
 			"CloudEffect",
+			"PainterlyEffect",
 			"LensEffect",
 			"MistEffect",
 			"WeatherEffect",

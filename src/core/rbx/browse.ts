@@ -321,7 +321,9 @@ function neededEffect(
 	inst: RbxInstance,
 	doc: RbxDocument,
 ): PlaceInstanceInfo["drawnEffect"] | undefined {
-	const needs = roswaalObject(inst)?.known?.needsEffect;
+	// Or the one drawn in its place (`yieldsTo`), found the same way.
+	const known = roswaalObject(inst)?.known;
+	const needs = known?.needsEffect ?? known?.yieldsTo;
 	if (!needs || !isRoswaalEffect(needs)) return undefined;
 	const within = ROSWAAL_CLASSES[needs].appliesWithin;
 	const service = doc.roots.find((root) => root.className === within);

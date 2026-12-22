@@ -57,7 +57,7 @@ import {
 	PAINTERLY_BRUSH_SIZE,
 	painterlyBrushes,
 } from "../src/extensions/placeEditor/app/viewport/painterlyBrushes.js";
-import { qualityLevel } from "../src/extensions/placeEditor/app/viewport/quality.js";
+import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
 import { SKETCHBOOK_FROM_LEVEL } from "../src/extensions/placeEditor/app/viewport/sketchbook.js";
 import { costOf, haven, lightingOf, type Stroke, strokesOf } from "./painterlyView.js";
@@ -666,6 +666,26 @@ describe.skipIf(!found)("PainterlyEffect on Dawn", () => {
 		expect(two.some((s) => s.layer === 2)).toBe(false);
 		expect(two.length).toBeLessThan(painterlyCaps(PAINTERLY_FROM_LEVEL, false).strokes);
 		await done(low);
+	});
+
+	it("paints at half size with a tablet's caps on a frame a tablet's size, within them", {
+		timeout: 600_000,
+	}, async () => {
+		const [w, h] = [2048, 1536];
+		for (const level of [PAINTERLY_FROM_LEVEL, PAINTERLY_FULL_LEVEL]) {
+			const caps = painterlyCaps(level, true);
+			const v = await viewOf(w, h, sceneOf(STUDIO), level);
+			v.view.setQuality({ ...viewQuality(qualityLevel(level), 1), painterly: caps });
+			await v.frame(painted(), FRONT);
+			const { paintWidth, paintHeight, paintMany } = v.inner.paintSized.targets;
+			expect([paintWidth, paintHeight]).toEqual([w / 2, h / 2]);
+			expect(paintMany.sampleCount).toBe(caps.samples);
+			const strokes = await strokesOf(v.inner);
+			expect(strokes.length).toBeGreaterThan(2000);
+			expect(strokes.length).toBeLessThan(caps.strokes);
+			expect(strokes.some((s) => s.layer === 2)).toBe(caps.layers === 3);
+			await done(v);
+		}
 	});
 
 	it("lays strokes down a wall and level in the sky, by StrokeSize and StrokeLength", {

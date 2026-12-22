@@ -212,8 +212,8 @@ export function roswaalObjectsPage(): DocPage {
 				t: "p",
 				text:
 					`SSREffect and SketchbookEffect are drawn by WebGPU, from **Level ${DOCS_EFFECTS_FROM_LEVEL}** of ` +
-					"[Quality](place-editor-rendering). CloudEffect works wherever Terrain's Clouds are " +
-					"drawn, by WebGPU or WebGL2. MistEffect and WeatherEffect are drawn by both at every level.",
+					"[Quality](place-editor-rendering). CloudEffect is drawn by WebGPU and WebGL2, " +
+					"with or without Terrain's Clouds: its CloudLayers and Overcast need none. MistEffect and WeatherEffect are drawn by both at every level.",
 			},
 			{
 				t: "note",

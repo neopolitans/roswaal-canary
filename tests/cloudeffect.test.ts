@@ -404,17 +404,9 @@ describe("why a CloudEffect is not drawn", () => {
 		const values = roswaalObject(cloudEffect())!.values;
 		const why = (clouds: "none" | "off" | "clear" | "drawn") =>
 			objectNotDrawn("CloudEffect", values, ON, VIEW, { within: "Lighting", clouds });
-		expect(notDrawnText("CloudEffect", why("none")!)).toBe(
-			"Not drawn: no Clouds under Terrain. Add Clouds to Workspace's Terrain.",
-		);
-		expect(notDrawnText("CloudEffect", why("off")!)).toBe(
-			"Not drawn: Terrain's Clouds are not Enabled.",
-		);
-		expect(notDrawnText("CloudEffect", why("clear")!)).toBe(
-			"Not drawn: the Clouds' Cover is too low to draw any.",
-		);
-		// Drawn by WebGL2 at Level 3: wherever Clouds are.
-		expect(why("drawn")).toBeNull();
+		// Drawn with or without Terrain's Clouds, whatever their Cover (rc.23):
+		// its CloudLayers and Overcast need none of them.
+		for (const clouds of ["none", "off", "clear", "drawn"] as const) expect(why(clouds)).toBeNull();
 	});
 
 	it("says Settings, the object, where it is, then Rendering's Clouds", () => {

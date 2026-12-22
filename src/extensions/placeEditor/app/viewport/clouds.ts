@@ -124,7 +124,9 @@ export function cloudOpacity(of: { transparency?: number } | undefined): number 
  * what a CloudEffect's Transparency leaves, none with its IgnoreTerrainClouds.
  */
 export function cloudBaseOpacity(clouds: CloudsParams): number {
-	return clouds.effect?.ignoreTerrainClouds ? 0 : cloudOpacity(clouds.effect);
+	return clouds.effect?.ignoreTerrainClouds || clouds.noTerrainClouds
+		? 0
+		: cloudOpacity(clouds.effect);
 }
 
 /** Whether Terrain's Clouds' own sheet is drawn: not where a CloudEffect leaves none of it (cloudBaseOpacity). */
@@ -133,15 +135,14 @@ export function cloudBaseShown(clouds: CloudsParams): boolean {
 }
 
 /**
- * Whether a place's Clouds draw at all: on, some cover, and their own sheet
- * or a CloudLayer to draw. With a CloudEffect's IgnoreTerrainClouds, its
- * CloudLayers alone, whatever the Clouds' own Cover.
+ * Whether a place's Clouds draw at all: their own sheet, on with some
+ * cover, or a CloudEffect's CloudLayers, whatever the Clouds' Cover -- and
+ * with no Clouds under Terrain at all (lighting.ts's noTerrainClouds).
  */
 export function cloudsShown(clouds: CloudsParams | undefined): clouds is CloudsParams {
 	if (!clouds) return false;
 	const layers = (clouds.layers?.length ?? 0) > 0;
-	if (clouds.effect?.ignoreTerrainClouds) return layers;
-	return coverShare(clouds.cover) > 0 && (cloudBaseShown(clouds) || layers);
+	return layers || (coverShare(clouds.cover) > 0 && cloudBaseShown(clouds));
 }
 
 /** The Cover a CloudEffect's Overcast 1 raises the clouds' to, and each CloudLayer's: an even grey sheet. */

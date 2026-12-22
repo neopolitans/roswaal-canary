@@ -1558,7 +1558,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				kind: "bool",
 				default: false,
 				description:
-					"Leaves Terrain's Clouds out, and their shadows: only this effect's CloudLayers are drawn. Terrain's Clouds must still be there and Enabled.",
+					"Leaves Terrain's Clouds out, and their shadows: only this effect's CloudLayers are drawn. With no Clouds under Terrain, or none Enabled, that is so anyway.",
 			},
 			{
 				name: "Overcast",

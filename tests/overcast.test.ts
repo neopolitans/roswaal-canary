@@ -213,10 +213,10 @@ describe("Overcast", () => {
 		expect(lit(doc, false).sunColour).toEqual(lit(plain, false).sunColour);
 		const noClouds = { ...level21, clouds: false } as RenderFeatures;
 		expect(lit(doc, true, noClouds).sunColour).toEqual(lit(plain, true, noClouds).sunColour);
-		// Without Terrain's Clouds the effect does nothing, as its docs say.
-		expect(lit(place(null, [own("CloudEffect", { Overcast: double(1) })]).doc).sunColour).toEqual(
-			lit(place(null).doc).sunColour,
-		);
+		// Without Terrain's Clouds it still dims the sun: it needs none of them (rc.23).
+		expect(
+			lit(place(null, [own("CloudEffect", { Overcast: double(1) })]).doc).sunColour[0],
+		).toBeLessThan(lit(place(null).doc).sunColour[0]);
 	});
 
 	it("is drawn where the Clouds' own Cover is too low, as Properties says", () => {
@@ -242,7 +242,8 @@ describe("Overcast", () => {
 				within: "Lighting",
 				clouds: "clear",
 			});
-		expect(why({})?.why).toBe("clouds");
+		// Clouds too clear ask nothing of it now (rc.23), Overcast or not.
+		expect(why({})).toBeNull();
 		expect(why({ Overcast: double(0.4) })).toBeNull();
 		expect(why({ IgnoreTerrainClouds: bool(true) })).toBeNull();
 	});

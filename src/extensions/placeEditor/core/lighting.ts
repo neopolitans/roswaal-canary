@@ -128,6 +128,11 @@ export interface CloudsParams {
 	/** Lighting's CloudEffect, where one is drawn there (readCloudEffect). */
 	effect?: CloudEffectSettings;
 	/**
+	 * No Clouds under Terrain, or none Enabled: only a CloudEffect's layers
+	 * are drawn, with no sheet of Terrain's own, whatever Overcast says.
+	 */
+	noTerrainClouds?: true;
+	/**
 	 * How a SketchbookEffect draws them, where a SketchbookStyle in the
 	 * Clouds or in the CloudEffect says (`cloudStyle`, the Clouds' own
 	 * first): what is left out is the page's. The view's alone (cloudInk.ts).
@@ -1226,8 +1231,10 @@ export function readLighting(doc: RbxDocument): LightingParams {
 	if (sky) notes.push(["Sky", skybox ? "Its images, once downloaded" : "Not all six images named"]);
 	const effects = effectNames(post);
 	if (effects) notes.push(["Post effects", effects]);
-	const read = readClouds(workspace);
-	const cloudEffect = read && lighting ? readCloudEffect(lighting) : undefined;
+	// A CloudEffect draws its layers with or without Terrain's Clouds: a sky
+	// of one's own needed Clouds with Cover showing first (the author, 22 Dec 2026).
+	const cloudEffect = lighting ? readCloudEffect(lighting) : undefined;
+	const read = readClouds(workspace) ?? (cloudEffect ? noTerrainClouds(workspace) : undefined);
 	const sketch = read && readCloudSketch(workspace, lighting);
 	const clouds = read && {
 		...read,
@@ -1336,6 +1343,19 @@ export function readClouds(workspace: RbxInstance | undefined): CloudsParams | u
 		colour: linRgb(prop(clouds, "Color", [1, 1, 1])),
 		wind: [0, 0],
 		globalWind: [Number(wind[0]) || 0, Number(wind[2]) || 0],
+	};
+}
+
+/** Clouds for a CloudEffect's layers alone, where Terrain has none on: no sheet of their own. */
+function noTerrainClouds(workspace: RbxInstance | undefined): CloudsParams {
+	const wind = prop<number[]>(workspace, "GlobalWind", [0, 0, 0]);
+	return {
+		cover: 0,
+		density: 0.7,
+		colour: linRgb([1, 1, 1]),
+		wind: [0, 0],
+		globalWind: [Number(wind[0]) || 0, Number(wind[2]) || 0],
+		noTerrainClouds: true,
 	};
 }
 

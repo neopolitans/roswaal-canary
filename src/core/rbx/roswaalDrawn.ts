@@ -344,15 +344,9 @@ export function effectNotDrawn(
 		// Both are left out at none: ssr.ts's ssrDrawn and sketchbook.ts's sketchbookDrawn.
 		const intensity = effect === "WeatherEffect" ? undefined : here.values.Intensity;
 		if (typeof intensity === "number" && intensity <= 0) return { why: "intensity" };
-		if (effect === "CloudEffect" && here.clouds !== undefined && here.clouds !== "drawn") {
-			// Clouds too clear to draw any are drawn under Overcast, which raises
-			// their Cover; with IgnoreTerrainClouds their Cover asks nothing of it.
-			const clearDrawn =
-				here.clouds === "clear" &&
-				((typeof here.values.Overcast === "number" && here.values.Overcast > 0) ||
-					here.values.IgnoreTerrainClouds === true);
-			if (!clearDrawn) return { why: "clouds", clouds: here.clouds };
-		}
+		// A CloudEffect is drawn with or without Terrain's Clouds, and whatever
+		// their Cover: its CloudLayers and its Overcast need none of them
+		// (lighting.ts's noTerrainClouds; the author, 22 Dec 2026).
 		if (effect === "LensEffect" && !lensDoes(here.values)) return { why: "lensNothing" };
 		if (effect === "WaterEffect" && here.water !== undefined && here.water !== "drawn")
 			return { why: "water", water: here.water };
@@ -512,7 +506,8 @@ export function styleNotUsed(
 	if (here.drawnInstead) return { why: "secondStyle", first: here.drawnInstead };
 	if (host !== undefined && CLOUD_STYLE_HOSTS.includes(host)) {
 		if (here.hostDrawn === false) return { why: "hostNotDrawn", host };
-		if (here.clouds !== undefined && here.clouds !== "drawn")
+		// A style for Terrain's Clouds needs them; a CloudLayer's does not.
+		if (host !== "CloudLayer" && here.clouds !== undefined && here.clouds !== "drawn")
 			return { why: "clouds", clouds: here.clouds };
 		if (here.cloudsOn === false) return { why: "cloudsSwitch" };
 	}

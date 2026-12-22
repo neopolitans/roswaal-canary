@@ -49,7 +49,9 @@ import {
 	cloudSheetBlock,
 	cloudSheetGlsl,
 	cloudStack,
+	cloudBaseOpacity,
 	cloudsDrift,
+	cloudsShown,
 	cloudySky,
 	coverShare,
 } from "../src/extensions/placeEditor/app/viewport/clouds.js";
@@ -303,6 +305,29 @@ describe("a CloudLayer", () => {
 		const still = place({}, null, [into(own("CloudEffect"), own("CloudLayer"))]);
 		expect(cloudsDrift(drawn(still.doc, true))).toBe(false);
 	});
+
+	it("draws without Clouds under Terrain, with them off, and with them clear, and no sheet of Terrain's own then", () => {
+		const effect = () =>
+			into(
+				own("CloudEffect", { Overcast: double(1) }),
+				own("CloudLayer", { CloudType: text("Cumulus") }, "Puffs"),
+			);
+		// No Clouds under Terrain; Clouds turned off; Clouds with no cover.
+		const cases = [
+			place(null, null, [effect()]),
+			place({ Enabled: { type: "Bool", value: false } }, null, [effect()]),
+			place({ Cover: { type: "Float32", value: 0 } }, null, [effect()]),
+		];
+		for (const { doc } of cases) {
+			const clouds = drawn(doc, false);
+			expect(clouds?.layers?.map((l) => l.type)).toEqual(["Cumulus"]);
+			expect(cloudsShown(clouds)).toBe(true);
+		}
+		// Without Clouds, or with them off, Overcast raises no sheet of their own.
+		for (const { doc } of cases.slice(0, 2)) expect(cloudBaseOpacity(drawn(doc, false)!)).toBe(0);
+		// With no CloudEffect and no Clouds, nothing at all, as before.
+		expect(drawn(place(null, null, []).doc, false)).toBeUndefined();
+	});
 });
 
 describe("a CloudLayer drawn", () => {
@@ -490,9 +515,8 @@ describe("why a CloudLayer is not drawn", () => {
 			"Not drawn outside a CloudEffect. Move it directly into one.",
 		);
 		expect(say(why({ Cover: 0.2 }))).toBe("Not drawn: Cover is too low to draw any.");
-		expect(say(why({}, { clouds: "none" }))).toBe(
-			"Not drawn: no Clouds under Terrain. Add Clouds to Workspace's Terrain.",
-		);
+		// No Clouds under Terrain asks nothing of a CloudLayer (rc.23).
+		expect(why({}, { clouds: "none" })).toBeNull();
 		expect(say(why({}, {}, { ...VIEW, clouds: false }))).toBe(
 			"Not drawn: Clouds is off in Rendering.",
 		);

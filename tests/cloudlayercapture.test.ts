@@ -231,6 +231,8 @@ function lightingWith(
 		clear?: boolean;
 		/** A WeatherEffect in Lighting too, its settings. */
 		weather?: Settings;
+		/** No Clouds under Terrain at all. */
+		noClouds?: boolean;
 	} = {},
 ): Lighting {
 	const doc = blankPlace();
@@ -253,14 +255,15 @@ function lightingWith(
 	workspace.children.push(terrain);
 	const props = new Map<string, Prop>([["Cover", float(cover)]]);
 	if (opts.density !== undefined) props.set("Density", float(opts.density));
-	terrain.children.push({
-		className: "Clouds",
-		name: "Clouds",
-		parent: terrain,
-		children: [],
-		props,
-		service: false,
-	});
+	if (!opts.noClouds)
+		terrain.children.push({
+			className: "Clouds",
+			name: "Clouds",
+			parent: terrain,
+			children: [],
+			props,
+			service: false,
+		});
 	if (opts.effect || opts.layers) {
 		const effect = roswaalFolder("CloudEffect", opts.effect ?? {}, lighting);
 		for (const layer of opts.layers ?? []) roswaalFolder("CloudLayer", layer, effect);
@@ -612,6 +615,27 @@ describe.skipIf(!found)("CloudLayers on Dawn", () => {
 		void made;
 		return { view, features, run, inner };
 	}
+
+	it("draws a CloudEffect's layer with no Clouds under Terrain, and with them clear", {
+		timeout: 900_000,
+	}, async () => {
+		const [w, h] = [1280, 720];
+		const v = await viewOf(w, h);
+		const sky = rows(w, h, 0, 0.75);
+		const [bare] = await v.run(lightingWith(0, { noClouds: true }), UP);
+		const layer = { layers: [{ CloudType: "Cumulus", Cover: 0.7 }] };
+		const [alone] = await v.run(lightingWith(0, { ...layer, noClouds: true }), UP);
+		const [clear] = await v.run(lightingWith(0, layer), UP);
+		savePng("no-clouds-layer", alone, w, h);
+		const said = `layer with no Clouds: changed ${changed(bare, alone, sky).toFixed(3)}, share ${cloudShare(alone, sky).toFixed(3)}; over clear Clouds: changed ${changed(bare, clear, sky).toFixed(3)}`;
+		note("no-clouds.txt", [said]);
+		// It was left out before rc.23: nothing changed from the bare sky.
+		expect(changed(bare, alone, sky), said).toBeGreaterThan(0.1);
+		expect(changed(bare, clear, sky), said).toBeGreaterThan(0.1);
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+		await v.view.gone();
+	});
 
 	it("draws each CloudType alone, each its own look", { timeout: 900_000 }, async () => {
 		const lines: string[] = [];

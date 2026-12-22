@@ -161,6 +161,27 @@ function fractionIn(box: HTMLElement, e: { clientX: number; clientY: number }) {
 }
 
 /**
+ * What the picker stands beside: `anchor`'s box, but reaching left to the
+ * panel it is in (the outermost fixed ancestor), so a picker opened beside
+ * a Properties row stands clear of the Properties panel rather than over
+ * its edge (22 Dec 2026).
+ */
+function besideFrom(anchor: HTMLElement): {
+	left: number;
+	right: number;
+	top: number;
+	bottom: number;
+} {
+	const own = anchor.getBoundingClientRect();
+	let host: Element | null = null;
+	for (let at = anchor.parentElement; at && at !== document.body; at = at.parentElement)
+		if (getComputedStyle(at).position === "fixed") host = at;
+	if (!host) return own;
+	const box = host.getBoundingClientRect();
+	return { left: Math.min(own.left, box.left), right: own.right, top: own.top, bottom: own.bottom };
+}
+
+/**
  * Where the panel stands: under what opened it, else above, else beside it
  * to the left or right; always inside the window.
  */
@@ -454,7 +475,7 @@ export function ColourPicker({ value, onCommit, onCancel, label, anchor }: Colou
 		// Its laid-out size: its box is scaled down while it opens.
 		setAt(
 			placeBeside(
-				anchor.getBoundingClientRect(),
+				besideFrom(anchor),
 				{ width: box.offsetWidth, height: box.offsetHeight },
 				{ width: window.innerWidth, height: window.innerHeight },
 			),

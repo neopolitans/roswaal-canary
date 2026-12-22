@@ -15,6 +15,9 @@ export const RELEASES_1_1: Release[] = [
 		added: [
 			"Settings › Place Editor › Ask before deleting, off by default: deleting instances no longer asks first, as a deletion is one step to undo. Instances whose scripts are linked to project files still ask.",
 		],
+		fixed: [
+			"The colour picker keeps inside its own edge on an iPad, and opens clear of the Properties panel beside it.",
+		],
 		affects: ["editor", "docs"],
 	},
 	{

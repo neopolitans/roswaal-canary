@@ -10088,6 +10088,9 @@ select.place-edit-field {
 	--pick-button-height: 26px;
 	--pick-recent: 18px;
 	display: grid;
+	/* One column the width inside its padding: an engine that sized it by its
+	   contents (Safari on an iPad, 22 Dec 2026) ran them over its right edge. */
+	grid-template-columns: minmax(0, 1fr);
 	gap: var(--pick-gap);
 	width: min(var(--pick-width), calc(100vw - 16px));
 	box-sizing: border-box;
@@ -10105,6 +10108,10 @@ select.place-edit-field {
 	.colour-picker {
 		animation: none;
 	}
+}
+
+.colour-picker > * {
+	min-width: 0;
 }
 
 .colour-picker-head {

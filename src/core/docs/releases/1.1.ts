@@ -14,6 +14,8 @@ export const RELEASES_1_1: Release[] = [
 		headline: "Release candidate 25.",
 		added: [
 			"Settings › Place Editor › Ask before deleting, off by default: deleting instances no longer asks first, as a deletion is one step to undo. Instances whose scripts are linked to project files still ask.",
+			"WeatherEffect from Level 22: drips reach 50 studs from the camera, 75 from Level 24, and fall from a lower roof's edge under a higher roof.",
+			"WeatherEffect from Level 22: puddles are larger and deeper, form only on level ground, and mirror the place near them.",
 		],
 		fixed: [
 			"The colour picker keeps inside its own edge on an iPad, and opens clear of the Properties panel beside it.",

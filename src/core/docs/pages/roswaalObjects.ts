@@ -41,6 +41,11 @@ export const DOCS_PAINTERLY_FULL_LEVEL = 23;
  * WEATHER_COVER_TOUCH_LEVEL. tests/weathereffect.test.ts holds them equal.
  */
 export const DOCS_WEATHER_COVER_LEVELS = [10, 13] as const;
+/**
+ * The levels a WeatherEffect's drips reach farther from, and farther still:
+ * weather.ts's WEATHER_MORE_FROM_LEVEL and WEATHER_FARTHEST_LEVEL.
+ */
+export const DOCS_WEATHER_MORE_LEVELS = [22, 24] as const;
 
 /** A number as the page writes it: to the thousandth, as Properties shows one. */
 const number = (n: number) => String(+n.toFixed(3));
@@ -554,6 +559,14 @@ export function roswaalObjectsPage(): DocPage {
 					"ledges near the camera, wherever what is overhead drops 1.5 studs or more. A line " +
 					"of drops hangs along each edge and falls below it, splashing where it lands. " +
 					"**DripAmount**, **Intensity** and **Wetness** each make more of them. Not with snow.",
+			},
+			{
+				t: "p",
+				text:
+					`From **Level ${DOCS_WEATHER_MORE_LEVELS[0]}**, drips reach 50 studs from the camera, 75 from ` +
+					`**Level ${DOCS_WEATHER_MORE_LEVELS[1]}** (40 and 60 on a touch screen), and fall from a lower ` +
+					"roof's edge under a higher roof's eaves. Puddles are larger and deeper, form only on " +
+					"level ground, and mirror the place near them.",
 			},
 			{
 				t: "p",

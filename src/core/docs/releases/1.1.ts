@@ -11,7 +11,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-rc.20",
 		date: "2026-12-22",
-		headline: "Release candidate 20.",
+		headline:
+			"Release candidate 20: No more freezes on an iPad's first start or a new level, a redrawn WaterEffect, Overcast, video at the view's frame rate, and place editing that asks only when it is off.",
 		added: [
 			"WaterEffect: BandDepth, BandSoftness and BandWobble for the water's colours; FoamSoftness, FoamBreakup, FoamLines and FoamSpeed for its foam; Bubbles and BubbleSize; and HighlightStyle (Sparkles, Stars or Streaks) with Highlights.",
 			"Anime water takes Outline, and up to six Bands.",

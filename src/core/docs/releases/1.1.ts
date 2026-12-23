@@ -33,6 +33,7 @@ export const RELEASES_1_1: Release[] = [
 			"On WebGL2 with FXAA, SMAA or TAA, the selection outline no longer disappears with Hidden edges off.",
 			"WeatherEffect from Level 22: drips hang along a top roof's edge as along a lower one's, fall onto the lower roof and drip again from its edge, and no longer fall from a steep roof's tiles farther off.",
 			"On Windows, a capture, a benchmark's results or a settings profile downloads, instead of opening Windows' share sheet, which saved nothing.",
+			"A thumb held hard on a touch stick no longer starts a text selection, its loupe or a zoom in Safari.",
 		],
 		affects: ["editor", "docs"],
 	},

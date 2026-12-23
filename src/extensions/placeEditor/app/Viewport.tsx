@@ -562,7 +562,8 @@ function PickedMenuView({
 
 /**
  * Fades a touch control a while after the last touch in it lets go, and wakes
- * it at the next. The class goes straight on the element, so the viewport does
+ * it at the next; and keeps the browser's own press (a selection, its loupe, a
+ * zoom, a callout) off it. The class goes straight on the element, so the viewport does
  * not draw again for it.
  */
 function useFade<T extends HTMLElement>() {
@@ -576,10 +577,21 @@ function useFade<T extends HTMLElement>() {
 		const ends = ["pointerup", "pointercancel", "lostpointercapture"] as const;
 		el.addEventListener("pointerdown", down, true);
 		for (const end of ends) el.addEventListener(end, up, true);
+		// Safari: a thumb held hard on a stick started a text selection, its
+		// loupe or a zoom (an iPhone, 23 Dec 2026); touch-action and
+		// user-select alone do not stop them. The touch's own default does,
+		// and the pointer events the stick reads still come.
+		const hold = (e: Event) => e.preventDefault();
+		el.addEventListener("touchstart", hold, { passive: false });
+		el.addEventListener("touchmove", hold, { passive: false });
+		el.addEventListener("contextmenu", hold);
 		return () => {
 			f.stop();
 			el.removeEventListener("pointerdown", down, true);
 			for (const end of ends) el.removeEventListener(end, up, true);
+			el.removeEventListener("touchstart", hold);
+			el.removeEventListener("touchmove", hold);
+			el.removeEventListener("contextmenu", hold);
 			el.classList.remove("vp-faded");
 		};
 	}, []);

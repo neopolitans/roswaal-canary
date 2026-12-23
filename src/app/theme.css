@@ -26710,6 +26710,7 @@ textarea.tb:where(:disabled) {
 		touch-action: none;
 		-webkit-user-select: none;
 		user-select: none;
+		-webkit-touch-callout: none;
 	}
 
 	.vp-stick-knob {
@@ -26738,6 +26739,7 @@ textarea.tb:where(:disabled) {
 		touch-action: none;
 		-webkit-user-select: none;
 		user-select: none;
+		-webkit-touch-callout: none;
 	}
 
 	.vp-rise-button:active {

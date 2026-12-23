@@ -36,9 +36,11 @@ import { cx } from "./cx.js";
 import { EXPORT_ANCHOR } from "./ExportMenu.jsx";
 import { FloatingTools, ToolGroup } from "./FloatingTools.jsx";
 import { Icon } from "./icons.jsx";
+import { MarkMenu } from "./MarkMenu.jsx";
 import { MenuButton } from "./Menu.jsx";
 import { ModeStrip } from "./ModeStrip.jsx";
 import type { MenuEntry, MenuSection } from "./menuModel.js";
+import { useNextLayout } from "./nextLayout.js";
 import { useNarrowBar, usePhone } from "./Popout.jsx";
 import { PANEL_EMPTY, PANEL_ICONS, PANEL_TITLES, type PanelId } from "./panels.js";
 import { WindowMark } from "./WindowMark.jsx";
@@ -95,6 +97,8 @@ export interface ProjectBarProps {
 	 * windows that have nothing to anchor it to.
 	 */
 	onOpenIntro: () => void;
+	/** New project…, in the 1.2.0 layout's menu from the mark. */
+	onNewProject: () => void;
 }
 
 /** The project's Live Sync, as Settings › Compiling has it. */
@@ -131,6 +135,10 @@ export function ProjectBar(props: ProjectBarProps) {
 	const phone = usePhone();
 	// Narrower than the whole row: the rarely used half folds into More.
 	const narrow = useNarrowBar();
+	// 1.2.0: the mark's menu has the gallery and the other windows.
+	const next = useNextLayout();
+	// The strip is not on a phone: More has the other windows instead.
+	const modes = phone && !next;
 	const cards = useWorkspaceControls();
 	const panelEntries: MenuEntry[] = props.panels.map((id) => {
 		// Not there until opened: the menu opens it (see onOpenPanel).
@@ -241,14 +249,25 @@ export function ProjectBar(props: ProjectBarProps) {
 	return (
 		<FloatingTools label="Editor">
 			{/* The way back out: the mark opens the introduction panel, which is
-			    where an application's own icon is looked for. Its colour says
-			    which build this is -- see `MarkedLogo`. */}
+			    where an application's own icon is looked for, or in the 1.2.0
+			    layout a menu with it. Its colour says which build this is -- see
+			    `MarkedLogo`. */}
 			<ToolGroup className="mark-group">
-				<WindowMark window="editor" onOpen={props.onOpenIntro} />
+				{next ? (
+					<MarkMenu
+						window="editor"
+						onProjects={props.onOpenIntro}
+						onNewProject={props.onNewProject}
+						onSettings={props.onOpenSettings}
+					/>
+				) : (
+					<WindowMark window="editor" onOpen={props.onOpenIntro} />
+				)}
 			</ToolGroup>
 			{/* Editor, Design and Docs: which window this is, and the way to the
-			    others. Not on a phone, where More has them. */}
-			<ModeStrip current="editor" />
+			    others. Not on a phone, where More has them, nor in the 1.2.0
+			    layout, where the mark's menu does. */}
+			{!next && <ModeStrip current="editor" />}
 
 			{!phone && (
 				<ToolGroup>
@@ -360,9 +379,10 @@ export function ProjectBar(props: ProjectBarProps) {
 								},
 								{
 									entries: [
-										// The mode strip has them, where there is room for it.
-										phone && { label: "Docs", icon: "document", run: props.onOpenDocs },
-										phone && { label: "Node Design", icon: "palette", run: props.onOpenDesigner },
+										// The mode strip has them, where there is room for it, or
+										// the mark's menu.
+										modes && { label: "Docs", icon: "document", run: props.onOpenDocs },
+										modes && { label: "Node Design", icon: "palette", run: props.onOpenDesigner },
 										{ label: "Export…", icon: "export", run: props.onExport },
 										{ label: "Settings", icon: "settings", run: props.onOpenSettings },
 									],

@@ -4730,6 +4730,100 @@ button.tb.doc-error-remove:focus-visible {
 	font-weight: 600;
 }
 
+/* A menu as a sheet, on a small touch screen: from the foot, or the left side
+   of a phone on its side. The scrim takes the press that closes it. */
+.menu-scrim {
+	position: fixed;
+	inset: 0;
+	background: var(--modal-scrim);
+}
+
+.menu.menu--list.menu-sheet {
+	max-width: none;
+	animation: modal-sheet-in 140ms ease-out;
+}
+
+.menu.menu--list.menu-sheet--bottom {
+	inset: auto 0 0;
+	width: auto;
+	max-height: 88vh;
+	padding-bottom: env(safe-area-inset-bottom, 0px);
+	border-width: 1px 0 0;
+	border-radius: var(--modal-radius) var(--modal-radius) 0 0;
+}
+
+.menu.menu--list.menu-sheet--side {
+	inset: 0 auto 0 0;
+	width: calc(280px + env(safe-area-inset-left, 0px));
+	max-height: none;
+	padding-left: env(safe-area-inset-left, 0px);
+	border-width: 0 1px 0 0;
+	border-radius: 0 var(--modal-radius) var(--modal-radius) 0;
+	animation-name: menu-side-in;
+}
+
+.menu-sheet .menu-body {
+	padding: 6px 8px 8px;
+}
+
+.menu-sheet .menu-item {
+	padding-inline: 12px;
+	font-size: 15px;
+}
+
+.menu-sheet .menu-label {
+	padding-inline: 12px;
+}
+
+@keyframes menu-side-in {
+	from {
+		opacity: 0;
+		transform: translateX(-24px);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.menu.menu--list.menu-sheet {
+		animation: none;
+	}
+}
+
+/* The mark's menu (`MarkMenu`): the mark, the name and the version on top. */
+.mark-menu-head {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	padding: 10px 12px;
+	border-bottom: 1px solid var(--border);
+	color: var(--fg);
+}
+
+.menu-sheet .mark-menu-head {
+	padding: 14px 20px 12px;
+}
+
+.mark-menu-name {
+	font-weight: 650;
+}
+
+.mark-menu-version {
+	margin-left: auto;
+	padding-left: 16px;
+	font-size: var(--text-xs);
+	color: var(--fg-faint);
+	font-variant-numeric: tabular-nums;
+}
+
+.menu.mark-menu:not(.menu-sheet) {
+	min-width: 220px;
+}
+
+.menu-tick {
+	display: block;
+	color: var(--accent);
+}
+
 /* A dot at the end of the row: a document with changes not yet saved. */
 .menu-dot {
 	display: block;
@@ -20860,6 +20954,26 @@ select:not(.literal):not([multiple]) {
 	font-variant-numeric: tabular-nums;
 }
 
+/* The 1.2.0 layout's, with a menu: a small chevron says so. */
+.window-mark.mark-button {
+	cursor: pointer;
+}
+
+.window-mark.mark-button[aria-expanded="true"] {
+	background: var(--bg-active);
+}
+
+/* In the gallery's head, its mark where the plain one is. */
+.intro-head .window-mark.mark-button {
+	margin-left: -8px;
+}
+
+.window-mark .mark-chevron {
+	flex: none;
+	margin-inline: -3px -2px;
+	color: var(--fg-faint);
+}
+
 /* The window's glyph, grey, beside the mark: a phone's name for the window. */
 .window-mark .window-glyph {
 	display: none;
@@ -20875,7 +20989,8 @@ select:not(.literal):not([multiple]) {
 	}
 
 	.window-mark .window-name,
-	.window-mark .version {
+	.window-mark .version,
+	.window-mark .window-glyph ~ .mark-chevron {
 		display: none;
 	}
 }

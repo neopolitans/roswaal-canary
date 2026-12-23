@@ -224,6 +224,8 @@ export interface EditorOpener {
 	open: (root: string) => Promise<boolean>;
 	/** An example: a copy at `root`, or its download on the website, where that is null. */
 	example: (demo: DemoProject, root: string | null) => Promise<boolean>;
+	/** Asks for a new project, and makes it. */
+	newProject: () => void;
 }
 
 let editorOpener: EditorOpener | null = null;
@@ -242,6 +244,12 @@ export async function whenEditorOpens(ms = 8000): Promise<EditorOpener | null> {
 	const until = Date.now() + ms;
 	while (!liveEditorOpener() && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
 	return liveEditorOpener();
+}
+
+/** New project, from another window: the editor asks, once it is in front. */
+export async function newProjectInEditor(): Promise<void> {
+	await switchMode("editor");
+	(await whenEditorOpens())?.newProject();
 }
 
 /** Whether the page this is drawn in is the one in front. */

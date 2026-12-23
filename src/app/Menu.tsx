@@ -50,6 +50,9 @@ import {
 } from "./menuModel.js";
 import { type ButtonAnchor, type MenuAnchor, usePlacement } from "./menuPlace.js";
 
+/** The edge a menu's sheet comes from: the foot, or the left side. */
+export type MenuSheet = "bottom" | "side";
+
 interface MenuSurfaceProps {
 	at: MenuAnchor;
 	/** What a screen reader announces: the file, the pin, the card. */
@@ -57,6 +60,11 @@ interface MenuSurfaceProps {
 	className?: string;
 	/** Escape closes it. Off where a field inside keeps Escape for itself. */
 	escape?: boolean;
+	/**
+	 * Drawn as a sheet on the screen's edge rather than at `at`, over a scrim
+	 * that takes the press closing it, so nothing under it is pressed as well.
+	 */
+	sheet?: MenuSheet;
 	onClose: () => void;
 	onKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => void;
 	children: ReactNode;
@@ -68,6 +76,7 @@ export function MenuSurface({
 	label,
 	className,
 	escape = true,
+	sheet,
 	onClose,
 	onKeyDown,
 	children,
@@ -77,7 +86,9 @@ export function MenuSurface({
 	// closes the menu by toggling -- rather than a press elsewhere, which
 	// would close it first and let the button open it again.
 	const opener = "element" in at ? at.element : null;
-	const also = useMemo(() => ({ current: opener }), [opener]);
+	const scrim = useRef<HTMLDivElement>(null);
+	const hung = useMemo(() => ({ current: opener }), [opener]);
+	const also = sheet ? scrim : hung;
 	useDismiss(root, onClose, { escape, also });
 	const place = usePlacement(root, at);
 
@@ -99,17 +110,22 @@ export function MenuSurface({
 	}, [before]);
 
 	return createPortal(
-		<div
-			ref={root}
-			className={cx("menu", className)}
-			role="menu"
-			aria-label={label}
-			tabIndex={-1}
-			style={{ left: place.x, top: place.y, zIndex: LAYER.menu }}
-			onKeyDown={onKeyDown}
-		>
-			{children}
-		</div>,
+		<>
+			{sheet && (
+				<div ref={scrim} className="menu-scrim" style={{ zIndex: LAYER.menu }} onClick={onClose} />
+			)}
+			<div
+				ref={root}
+				className={cx("menu", className, sheet && `menu-sheet menu-sheet--${sheet}`)}
+				role="menu"
+				aria-label={label}
+				tabIndex={-1}
+				style={sheet ? { zIndex: LAYER.menu } : { left: place.x, top: place.y, zIndex: LAYER.menu }}
+				onKeyDown={onKeyDown}
+			>
+				{children}
+			</div>
+		</>,
 		document.body,
 	);
 }
@@ -128,6 +144,8 @@ interface MenuProps {
 	className?: string;
 	/** Focus the first entry on opening: the menu was opened from the keyboard. */
 	focusFirst?: boolean;
+	/** A sheet on the screen's edge, on a small touch screen. */
+	sheet?: MenuSheet;
 	onClose: () => void;
 }
 
@@ -140,6 +158,7 @@ export function Menu({
 	empty,
 	className,
 	focusFirst = false,
+	sheet,
 	onClose,
 }: MenuProps) {
 	const shown = shownSections(sections);
@@ -176,6 +195,7 @@ export function Menu({
 			at={at}
 			label={label}
 			className={cx("menu--list", className)}
+			sheet={sheet}
 			onClose={onClose}
 			onKeyDown={onKeyDown}
 		>

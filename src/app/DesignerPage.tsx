@@ -25,10 +25,11 @@ import { PackView } from "./designer/PackView.jsx";
 import { FloatingTools, ToolGroup } from "./FloatingTools.jsx";
 import { IntroPanel } from "./IntroPanel.jsx";
 import { Icon } from "./icons.jsx";
+import { MarkMenu } from "./MarkMenu.jsx";
 import { MenuButton } from "./Menu.jsx";
 import { ModeStrip } from "./ModeStrip.jsx";
 import { usePhone } from "./Popout.jsx";
-import { switchMode, useOnShown, useShowing } from "./pageHost.jsx";
+import { newProjectInEditor, switchMode, useOnShown, useShowing } from "./pageHost.jsx";
 import { guardLeave, openPage, pageHref, pageTarget } from "./pages.js";
 import { usePreferenceSync } from "./preferenceSync.js";
 import { type Preferences, readPreferences, writePreferences } from "./preferences.js";
@@ -153,9 +154,18 @@ export function DesignerPage() {
 			<div className="window-chrome">
 				<FloatingTools label="Node Design">
 					<ToolGroup className="mark-group">
-						<WindowMark window="designer" onOpen={() => setIntroOpen(true)} />
+						{prefs.nextLayout ? (
+							<MarkMenu
+								window="designer"
+								onProjects={() => setIntroOpen(true)}
+								onNewProject={() => void newProjectInEditor()}
+								onSettings={() => setSettingsOpen(true)}
+							/>
+						) : (
+							<WindowMark window="designer" onOpen={() => setIntroOpen(true)} />
+						)}
 					</ToolGroup>
-					<ModeStrip current="designer" />
+					{!prefs.nextLayout && <ModeStrip current="designer" />}
 					<span className="spacer" />
 					<div className="tool-slot" ref={setActionsSlot} />
 					{/* On a phone the other windows fold into More, as the editor's do: the
@@ -178,7 +188,8 @@ export function DesignerPage() {
 												},
 												run: guardLeave,
 											},
-											{
+											// In the 1.2.0 layout the mark's menu has the other windows.
+											!prefs.nextLayout && {
 												label: "Docs",
 												icon: "document",
 												run: () => void switchMode("docs"),
@@ -187,7 +198,7 @@ export function DesignerPage() {
 									},
 									{
 										entries: [
-											{
+											!prefs.nextLayout && {
 												label: "Editor",
 												icon: "graph",
 												run: () => void switchMode("editor"),
@@ -229,6 +240,7 @@ export function DesignerPage() {
 					surface="designer"
 					onClose={() => setIntroOpen(false)}
 					onSettings={() => setSettingsOpen(true)}
+					markMenu={prefs.nextLayout}
 				/>
 			)}
 

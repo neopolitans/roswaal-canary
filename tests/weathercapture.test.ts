@@ -1733,6 +1733,71 @@ describe.skipIf(!found)("A WeatherEffect on Dawn", () => {
 		},
 	);
 
+	it.skipIf(OTHER_TREE)(
+		"drips at their defaults off Cliffside Haven's roofs seen from the ground, from Level 13 on a touch screen and Level 10 on a computer, EdgeDrips never set",
+		{ timeout: 900_000 },
+		async () => {
+			const [w, h] = [1148, 720];
+			const place = haven();
+			const { weatherAtLevel } = await from("extensions/placeEditor/app/viewport/weather.js");
+			const turned = (eye: number[], x: number, y: number) => {
+				const pitch = (-x * Math.PI) / 180;
+				const yaw = (y * Math.PI) / 180;
+				const c = Math.cos(pitch);
+				const f = [-c * Math.sin(yaw), -Math.sin(pitch), -c * Math.cos(yaw)];
+				return camera(
+					eye,
+					eye.map((e, k) => e + f[k] * 10),
+				);
+			};
+			// Outside, over the lower roof's corner; and off the deck's front, looking up at the eaves.
+			const poses: [string, Camera][] = [
+				["roofs", turned([-55.7, 110.4, 132.1], -17.2, -120.2)],
+				["front", camera([-6, 95, 122], [-14, 97, 150])],
+			];
+			// Rain and some Wetness, the rest at its defaults: EdgeDrips, DripAmount and Intensity never written.
+			const wet = { Precipitation: "Rain", Wetness: 0.5 };
+			const lines: string[] = [];
+			for (const [level, touch] of [
+				[13, true],
+				[21, true],
+				[25, true],
+				[10, false],
+				[21, false],
+				[25, false],
+			] as const) {
+				const v = await viewOf(w, h, level, place.scene);
+				v.view.setTerrain(place.blocks);
+				(v.view as unknown as { weatherQ: unknown }).weatherQ = weatherAtLevel(level, touch);
+				const kind = `Level ${level} ${touch ? "touch screen" : "computer"}`;
+				for (const [name, pose] of poses) {
+					// The first frames the view draws are the defaults': EdgeDrips not changed first.
+					v.hold(3);
+					await v.run(place.lightingOf(wet), pose);
+					const [first] = await v.run(place.lightingOf(wet), pose);
+					const [set] = await v.run(place.lightingOf({ ...wet, EdgeDrips: true }), pose);
+					expect(changed(first, set, rows(w, h, 0, 1)), `${kind} ${name}`).toBe(0);
+					// Drips' pixels at four moments, as few are falling at any one.
+					let n = 0;
+					for (const t of [3, 3.25, 3.5, 3.75]) {
+						v.hold(t);
+						const [on] = await v.run(place.lightingOf(wet), pose);
+						const [off] = await v.run(place.lightingOf({ ...wet, EdgeDrips: false }), pose);
+						if (t === 3)
+							savePng(`defaults-${level}-${touch ? "touch" : "desktop"}-${name}`, on, w, h);
+						n += count(differs(on, off));
+					}
+					lines.push(`${kind} ${name}: drip pixels over four moments ${n}`);
+					expect(n, `${kind} ${name}`).toBeGreaterThan(500);
+				}
+				expect(v.view.gpuErrors()).toEqual([]);
+				v.view.destroy();
+				await v.view.gone();
+			}
+			note("drips-defaults.txt", lines);
+		},
+	);
+
 	it.skipIf(!OUT)(
 		"draws Cliffside Haven in rain at Level 21 and 25: eaves, decks and puddles",
 		{ timeout: 900_000 },

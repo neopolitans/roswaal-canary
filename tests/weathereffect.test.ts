@@ -13,7 +13,7 @@ import {
 	DOCS_WEATHER_COVER_LEVELS,
 	DOCS_WEATHER_MORE_LEVELS,
 } from "../src/core/docs/pages/roswaalObjects.js";
-import { encodeAttributes, encodeTags } from "../src/core/rbx/attributes.js";
+import { attributeEntries, encodeAttributes, encodeTags } from "../src/core/rbx/attributes.js";
 import { blankPlace } from "../src/core/rbx/blankPlace.js";
 import type { Prop, RbxInstance } from "../src/core/rbx/dom.js";
 import {
@@ -46,6 +46,7 @@ import {
 	WEATHER_COVER_BLOCK,
 	WEATHER_COVER_FROM_LEVEL,
 	WEATHER_COVER_TOUCH_LEVEL,
+	WEATHER_DRIP_FINE_TOUCH_LEVEL,
 	WEATHER_FROM_LEVEL,
 	WEATHER_FS_GLSL,
 	WEATHER_VS_GLSL,
@@ -236,6 +237,33 @@ describe("a WeatherEffect", () => {
 		// The first enabled one is drawn.
 		const off = weatherEffect({ Enabled: bool(false), Precipitation: text("Snow") });
 		expect(drawn(place(null, [off, weatherEffect()]), false)?.precipitation).toBe("Rain");
+	});
+
+	it("drips at its defaults, EdgeDrips and DripAmount never set: rain and some Wetness are enough", () => {
+		const effect = weatherEffect({ Wetness: double(0.5) });
+		const stored = attributeEntries(effect.props.get("AttributesSerialize")!.value as Uint8Array)!;
+		expect(stored.map((e) => e.name).sort()).toEqual([ROSWAAL_CLASS_ATTRIBUTE, "Wetness"].sort());
+		expect(roswaalObject(effect)!.values).toMatchObject({
+			Splashes: true,
+			EdgeDrips: true,
+			DripAmount: 0.5,
+		});
+		const w = drawn(place(null, [effect]), false)!;
+		expect(w).toMatchObject({ splashes: true, edgeDrips: true, dripAmount: 0.5, wetness: 0.5 });
+		expect(weatherDripping(w)).toBe(true);
+		expect(weatherSplashes(w)).toBe(true);
+		// Drawn from the first level that draws the surfaces, on either device.
+		for (const [level, touch] of [
+			[WEATHER_COVER_TOUCH_LEVEL, true],
+			[WEATHER_COVER_FROM_LEVEL, false],
+		] as const) {
+			const q = weatherAtLevel(level, touch)!;
+			const line = weatherFallLine(w, q);
+			const roof = roofView(line.fall, line.reach, [0, 5, 0], null, false, line.texels);
+			expect(weatherDrips(w, q, roof, 0), `${level} ${touch}`).not.toBeNull();
+		}
+		// Dry, none.
+		expect(weatherDripping(drawn(place(null, [weatherEffect()]), false))).toBe(false);
 	});
 
 	it("is blown by GlobalWind as a CloudEffect's clouds are: Preview with the preview, Always without, Off never", () => {
@@ -496,13 +524,13 @@ describe("what falls", () => {
 			expect(DRIP_STEP).toBeGreaterThan(1);
 		});
 
-		it("is drawn where the surfaces are, two from a cell of a texel, of four on a touch screen, half its streaks at most", () => {
+		it("is drawn where the surfaces are, two from a cell of a texel, of four on a touch screen (nine below Level 19), half its streaks at most", () => {
 			const at = (level: number, touch = false) => weatherAtLevel(level, touch)!;
 			for (let level = 1; level <= 25; level++)
 				for (const touch of [false, true]) {
 					const one = at(level, touch);
 					expect(one.drips > 0, `${level} ${touch}`).toBe(one.cover);
-					expect(one.dripStride).toBe(touch ? 2 : 1);
+					expect(one.dripStride).toBe(!touch ? 1 : level >= WEATHER_DRIP_FINE_TOUCH_LEVEL ? 2 : 3);
 					// Two drips a cell.
 					if (touch) expect(one.drips * 2).toBeLessThanOrEqual(one.most / 2);
 					else expect(one.drips).toBeLessThanOrEqual(one.most);
@@ -541,6 +569,31 @@ describe("what falls", () => {
 			expect(share({ ...wet, dripAmount: 0.2 })).toBeLessThan(share(wet));
 			expect(share({ ...wet, intensity: 0.2 })).toBeLessThan(share(wet));
 			expect(share({ ...wet, wetness: 0.2 })).toBeLessThan(share(wet));
+		});
+
+		it("drips from Level 13 on a touch screen and Level 10 on a computer, most of the way to its reach, in no more of them", () => {
+			for (const touch of [false, true])
+				for (let level = 1; level <= 25; level++) {
+					const q = weatherAtLevel(level, touch)!;
+					const from = touch ? WEATHER_COVER_TOUCH_LEVEL : WEATHER_COVER_FROM_LEVEL;
+					for (const w of [wet, { ...wet, precipitation: "Sleet" as const }]) {
+						const line = weatherFallLine(w, q);
+						const r = roofView(line.fall, line.reach, view.eye, null, false, line.texels);
+						const d = weatherDrips(w, q, r, 0);
+						const at = `${w.precipitation} Level ${level}${touch ? " touch" : ""}`;
+						expect(!!d, at).toBe(level >= from);
+						if (!d || level >= WEATHER_MORE_FROM_LEVEL) continue;
+						// Most of the way to their share of the falling's reach (DRIP_SHARE, three
+						// quarters), which the map holds: a touch screen's cells of two texels
+						// reached little more than half of it below Level 19.
+						expect(d.radius, at).toBeGreaterThanOrEqual(line.reach * 0.75 * 0.8);
+						expect(d.radius, at).toBeLessThanOrEqual(line.reach);
+						// No more of them than the level's cells of its finest size would be.
+						expect(d.count, at).toBeLessThanOrEqual(Math.floor(Math.sqrt(q.drips)) ** 2 * 2);
+					}
+				}
+			expect(WEATHER_DRIP_FINE_TOUCH_LEVEL).toBeGreaterThan(WEATHER_COVER_TOUCH_LEVEL);
+			expect(WEATHER_DRIP_FINE_TOUCH_LEVEL).toBeLessThan(WEATHER_MORE_FROM_LEVEL);
 		});
 
 		it("reaches farther from Level 22 in coarser rings, and off a lower roof's edge; at Level 21 as it was", () => {

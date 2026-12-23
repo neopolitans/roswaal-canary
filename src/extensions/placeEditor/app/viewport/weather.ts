@@ -101,7 +101,11 @@ export interface WeatherQuality {
 	cover: boolean;
 	/** The most cells of the map of what lies over that drip (weatherDrips), DRIPS_A_CELL each: none without the surfaces. */
 	drips: number;
-	/** Texels of that map a side of a drip's cell: 2 on a touch screen, a quarter as many cells. */
+	/**
+	 * Texels of that map a side of a drip's cell: 1, and on a touch screen 2,
+	 * or 3 below Level 19 (WEATHER_DRIP_FINE_TOUCH_LEVEL), where 2 would
+	 * leave too few cells to reach a roof's edge.
+	 */
 	dripStride: number;
 	/**
 	 * Studs round the eye drips are drawn to past the first window's, in
@@ -121,6 +125,8 @@ export interface WeatherQuality {
 export const WEATHER_MORE_FROM_LEVEL = 22;
 /** The level a second ring of drips is added from, farther still. */
 export const WEATHER_FARTHEST_LEVEL = 24;
+/** The level a touch screen's drips are in cells of two texels from, not three: see weatherAtLevel. */
+export const WEATHER_DRIP_FINE_TOUCH_LEVEL = 19;
 
 /**
  * A WeatherEffect by Quality level: a few thousand streaks near the camera
@@ -136,6 +142,12 @@ export const WEATHER_FARTHEST_LEVEL = 24;
  * off a lower roof's edge under a higher one; and puddles larger and deep,
  * mirroring what is near them. On a touch screen to 40 and 60 studs, its
  * rings as much coarser as its first window.
+ *
+ * A touch screen's drips below Level 19 are in cells of three texels: of
+ * two, the cells it has room for reached 10 studs, fading out from 7,
+ * and no roof's edge seen from the ground dripped; of three, fewer of them
+ * reach DRIP_SHARE of the falling's reach, as a computer's do. From Level
+ * 19 two texels reach 14 studs, and finer drips show more of them.
  */
 export function weatherAtLevel(level: number, touch: boolean): WeatherQuality | null {
 	if (!(level >= WEATHER_FROM_LEVEL)) return null;
@@ -164,7 +176,7 @@ export function weatherAtLevel(level: number, touch: boolean): WeatherQuality | 
 						? at(10_000, 34, false)
 						: at(6_000, 28, false);
 	if (!touch) return q;
-	// Drips on a touch screen: half as many as its streaks at most, each cell four texels.
+	// Drips on a touch screen: half as many as its streaks at most, each cell four texels, nine below Level 19.
 	const most = Math.round(q.most * 0.5);
 	const cover = level >= WEATHER_COVER_TOUCH_LEVEL;
 	return {
@@ -173,7 +185,7 @@ export function weatherAtLevel(level: number, touch: boolean): WeatherQuality | 
 		reach: Math.round(q.reach * 0.8),
 		cover,
 		drips: cover ? Math.round((most * 0.5) / DRIPS_A_CELL) : 0,
-		dripStride: 2,
+		dripStride: level >= WEATHER_DRIP_FINE_TOUCH_LEVEL ? 2 : 3,
 		dripRings: rings(40, 60),
 	};
 }

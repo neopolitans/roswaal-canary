@@ -14,6 +14,7 @@ export const RELEASES_1_1: Release[] = [
 		headline: "Release candidate 28: the 3D view's bar rises with the on-screen keyboard.",
 		fixed: [
 			"The 3D view's bar rises above the on-screen keyboard as it slides up, not only once something is typed (an A12X iPad).",
+			"WeatherEffect: on a touch screen, edge drips reach a roof's edge seen from the ground from Level 13, not only from Level 22.",
 		],
 		affects: ["editor"],
 	},

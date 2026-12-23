@@ -455,7 +455,7 @@ describe("picking several in DataModel", () => {
 
 	it("shows several in Properties together while the last picked is the one shown", () => {
 		const app = source("../src/app/App.tsx");
-		expect(app).toMatch(/setPlacePicked\(indices\);\n\t+viewport\?\.select\(indices\);/);
+		expect(app).toMatch(/setPlacePicked\(indices\);\n\t+viewport\?\.select\(indices, outline\);/);
 		expect(app).toMatch(/placePicked\.length > 1 &&/);
 		expect(app).toMatch(
 			/placePicked\.at\(-1\) === placeInspect\.index \? \(\n\t*<PlaceManyProperties/,

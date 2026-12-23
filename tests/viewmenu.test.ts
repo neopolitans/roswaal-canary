@@ -13,6 +13,8 @@ import type { PlaceInstanceChange } from "../src/app/api.js";
 import {
 	COPY_JSON_ENTRY,
 	DELETE_ENTRY,
+	DUPLICATE_ENTRY,
+	DUPLICATE_IN_PLACE_ENTRY,
 	SAVE_MODEL_ENTRY,
 	viewMenu,
 } from "../src/app/instanceMenu.js";
@@ -88,12 +90,20 @@ describe("what the menu is for", () => {
 		const flat = viewMenu().flat();
 		expect(flat.map((e) => e.label)).toEqual([
 			"Properties",
+			"Duplicate",
+			"Duplicate in place",
 			"Copy as JSON",
 			"Save as model…",
 			"Delete",
 		]);
 		const row = rowMenu(false).flat();
-		for (const shared of [COPY_JSON_ENTRY, SAVE_MODEL_ENTRY, DELETE_ENTRY]) {
+		for (const shared of [
+			DUPLICATE_ENTRY,
+			DUPLICATE_IN_PLACE_ENTRY,
+			COPY_JSON_ENTRY,
+			SAVE_MODEL_ENTRY,
+			DELETE_ENTRY,
+		]) {
 			expect(flat).toContain(shared);
 			expect(row).toContain(shared);
 		}

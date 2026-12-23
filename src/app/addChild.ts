@@ -23,6 +23,8 @@ import type { IconName } from "./icons.jsx";
 import {
 	COPY_JSON_ENTRY,
 	DELETE_ENTRY,
+	DUPLICATE_ENTRY,
+	DUPLICATE_IN_PLACE_ENTRY,
 	type InstanceAction,
 	SAVE_MODEL_ENTRY,
 } from "./instanceMenu.js";
@@ -117,7 +119,7 @@ export function numberedChange(change: PlaceInstanceChange, on: boolean): PlaceI
 export interface RowMenuEntry {
 	label: string;
 	icon: IconName;
-	action: "add" | "insert" | "pin" | "rename" | "duplicate" | InstanceAction;
+	action: "add" | "insert" | "pin" | "rename" | InstanceAction;
 	danger?: boolean;
 	title?: string;
 }
@@ -125,9 +127,9 @@ export interface RowMenuEntry {
 /**
  * A DataModel row's menu, in its sections. Whatever is added, Roswaal's own
  * too, is added through Add Child…, so the menu is the same on every row.
- * `canPin` is whether the panel has windows to pin an instance in. Save as
- * model, Copy as JSON and Delete are the 3D view's menu's entries too
- * (`instanceMenu.ts`).
+ * `canPin` is whether the panel has windows to pin an instance in. The
+ * Duplicates, Save as model, Copy as JSON and Delete are the 3D view's
+ * menu's entries too (`instanceMenu.ts`).
  */
 export function rowMenu(canPin: boolean): RowMenuEntry[][] {
 	const pin: RowMenuEntry[] = canPin
@@ -138,7 +140,8 @@ export function rowMenu(canPin: boolean): RowMenuEntry[][] {
 			{ label: "Add Child…", icon: "plus", action: "add" },
 			...pin,
 			{ label: "Rename", icon: "rename", action: "rename" },
-			{ label: "Duplicate", icon: "duplicate", action: "duplicate" },
+			DUPLICATE_ENTRY,
+			DUPLICATE_IN_PLACE_ENTRY,
 		],
 		[
 			{ label: "Insert model…", icon: "folderOpen", action: "insert" },

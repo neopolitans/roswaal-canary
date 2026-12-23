@@ -100,7 +100,14 @@ import {
 	type KeptDocument,
 	placedAt,
 } from "../core/rbx/instances.js";
-import { isModelFile, placeModel, readModel, writeModel } from "../core/rbx/model.js";
+import {
+	besideBy,
+	inWorkspace,
+	isModelFile,
+	placeModel,
+	readModel,
+	writeModel,
+} from "../core/rbx/model.js";
 import {
 	type LeftRow,
 	leftRows,
@@ -1752,6 +1759,13 @@ export class ApiSession {
 			 * add of a part or a Model with `at` (X Y Z) puts it there, square
 			 * to the world (`placedAt`): Insert Object's spot in front of the camera.
 			 *
+			 * A duplicate's copy is exactly where the original is. With `beside`,
+			 * it stands beside it (`besideBy`): `along` one of the world's axes,
+			 * by as much as the instances `of` measure together, to the next
+			 * whole `step`. The answer's `by` is how far that was, given back as
+			 * `by` with the others copied with it, so they keep their places
+			 * among themselves. Nothing outside Workspace is moved.
+			 *
 			 * And with `undo`, the change to send back to undo it, naming
 			 * instances as the place now does: a delete for what was made, a
 			 * move back in front of the sibling it left, and for a deletion a
@@ -1784,6 +1798,8 @@ export class ApiSession {
 					roswaal?: string;
 					numbered?: boolean;
 					at?: unknown;
+					beside?: { of?: unknown; along?: unknown; step?: unknown };
+					by?: unknown;
 					unlink?: boolean;
 					tree?: unknown;
 					repoint?: unknown;
@@ -1791,7 +1807,6 @@ export class ApiSession {
 					data?: unknown;
 					fileName?: string;
 					items?: unknown;
-					by?: unknown;
 					sets?: unknown;
 					about?: unknown;
 					factor?: unknown;
@@ -1824,6 +1839,8 @@ export class ApiSession {
 				let links: LostLinks = [];
 				// Kinds of property in a model that are not read, so not brought in.
 				let leftOut: string[] = [];
+				// How far a copy is set from its original.
+				let by: number[] | null = null;
 				switch (body.kind) {
 					case "add":
 						if (body.roswaal !== undefined) {
@@ -1852,9 +1869,30 @@ export class ApiSession {
 					case "delete":
 						change = { kind: "delete", target: inst.ref! };
 						break;
-					case "duplicate":
-						change = { kind: "duplicate", target: inst.ref!, ...numbered };
+					case "duplicate": {
+						if (body.beside !== undefined) {
+							const { of, along, step } = body.beside;
+							if (
+								!Array.isArray(of) ||
+								!isVector3(along) ||
+								Math.abs(Math.hypot(...along) - 1) > 1e-6 ||
+								typeof step !== "number" ||
+								!Number.isFinite(step)
+							)
+								throw new HttpError(400, "`beside` takes `of`, a direction `along` and a `step`.");
+							by = besideBy(of.map(at), along, step);
+						} else if (body.by !== undefined) {
+							if (!isVector3(body.by)) throw new HttpError(400, "`by` is X, Y and Z, in studs.");
+							by = body.by;
+						}
+						change = {
+							kind: "duplicate",
+							target: inst.ref!,
+							...numbered,
+							...(by && inWorkspace(inst) ? { by } : {}),
+						};
 						break;
+					}
 					case "restore": {
 						let tree: RbxInstance;
 						let repoint: { holder: InstanceRef; prop: string; target: RbxInstance }[];
@@ -1984,6 +2022,7 @@ export class ApiSession {
 					...(await this.placeAnswer(project, file, now)),
 					...(index === -1 ? {} : { index }),
 					...(undo ? { undo } : {}),
+					...(by ? { by } : {}),
 					...(leftOut.length ? { leftOut } : {}),
 				};
 			},

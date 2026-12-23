@@ -31,7 +31,12 @@ import { keyboardInset } from "../../../app/keyboardSettle.js";
 import { Menu } from "../../../app/Menu.jsx";
 import { Ident, SectionHead, useFold } from "../../../app/PanelParts.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
-import { copyPlaceJson, requestTreeAction, saveModelFile } from "../../../app/placeActions.js";
+import {
+	copyPlaceJson,
+	requestTreeAction,
+	saveModelFile,
+	type TreeRequest,
+} from "../../../app/placeActions.js";
 import { CAMERA_KEEP_MS, cameraKeeper } from "../../../app/placeCamera.js";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
 import { MODEL_FILES, modelsAmong, offerModels } from "../../../app/placeModels.js";
@@ -236,7 +241,7 @@ export function Viewport({
 	/** The version of the place a change last made: read it again. */
 	written?: string | null;
 	/**
-	 * The menu's Delete or Properties, or what it adds, waits for DataModel's
+	 * The menu's Delete, Duplicate or Properties, or what it adds, waits for DataModel's
 	 * tree, which runs them (placeActions.ts, insertObject.ts), and none is
 	 * mounted: mount one.
 	 */
@@ -500,11 +505,13 @@ function PickedMenuView({
 }) {
 	const { stamp, items } = menu;
 	const indexes = [...items];
-	const tree = (action: "delete" | "properties") => {
+	const tree = (action: TreeRequest["action"]) => {
 		if (requestTreeAction({ action, stamp, indexes }) === "waiting") onTreeWanted?.();
 	};
 	const runs: Record<InstanceAction, () => void> = {
 		properties: () => tree("properties"),
+		duplicate: () => tree("duplicate"),
+		duplicateInPlace: () => tree("duplicateInPlace"),
 		copyJson: () => void copyPlaceJson(stamp, indexes),
 		save: () => void saveModelFile(stamp, indexes),
 		delete: () => tree("delete"),

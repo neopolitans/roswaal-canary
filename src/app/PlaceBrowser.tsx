@@ -32,6 +32,7 @@ import {
 	groupProperties,
 	isScriptClass,
 	type PlaceInstanceInfo,
+	type PlaceOutline,
 	type PlaceProperty,
 	propertyCount,
 } from "../core/rbx/browse.js";
@@ -128,6 +129,14 @@ import {
 	takePendingTreeAction,
 } from "./placeActions.js";
 import { deleteInstances, deleteKey, deletePlan, sendInOrder } from "./placeDelete.js";
+import {
+	BESIDE,
+	type Beside,
+	duplicateLabel,
+	duplicateTops,
+	sendCopies,
+} from "./placeDuplicate.js";
+import { followTrees, madeAfterAll, type TreeChangeMade } from "./placeFollow.js";
 import {
 	type Direction,
 	grouped,
@@ -489,7 +498,7 @@ export interface PlaceBrowserProps {
 	 */
 	reveal: { index: number; seq: number; open?: boolean; selection?: readonly number[] } | null;
 	/** The rows picked here changed, however they were picked, the last picked last: for the place's view to follow. */
-	onSelect?: (indices: readonly number[]) => void;
+	onSelect?: (indices: readonly number[], outline?: PlaceOutline) => void;
 	/**
 	 * The DataModel row at the top: the place itself, which opens its view.
 	 * Without it the services are the top rows.
@@ -518,6 +527,8 @@ export interface PlaceBrowserProps {
 	 * not open.
 	 */
 	placeInFront?: (size: readonly number[], aim?: InsertAim) => Promise<number[] | null>;
+	/** Which way beside is for a copy, and the Move snap's step, while the 3D view is open (`placeDuplicate.ts`). */
+	copyBeside?: () => Beside | null;
 }
 
 type Loaded = Extract<PlaceTree, { stamp: string }>;
@@ -560,7 +571,11 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	const [placeShut, setPlaceShut] = useState(false);
 	// Edits not saved: the place's row says so, as its tab does, wherever they were made.
 	const { unsaved } = usePlaceSave();
-	useEffect(() => onSelect?.(selection.items), [selection.items, onSelect]);
+	// With the outline its numbers are of: the 3D view may not have drawn that version yet.
+	useEffect(
+		() => onSelect?.(selection.items, placeRef.current?.outline),
+		[selection.items, onSelect],
+	);
 	const treeRef = useRef<HTMLDivElement>(null);
 	// The version of the file on screen: a new one renumbers everything.
 	const stampRef = useRef<string | null>(null);
@@ -620,9 +635,13 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		choose: (nodes: Loaded["outline"]["nodes"]) => number[] | null;
 	} | null>(null);
 
-	/** A version of the place on screen, keeping what was open where it was written here. */
+	/**
+	 * A version of the place on screen, keeping what was open where it was
+	 * written here. `changes` are those to the tree that made it from the one
+	 * on screen: what is picked follows them, not its name (placeFollow.ts).
+	 */
 	const show = useCallback(
-		(answer: Loaded) => {
+		(answer: Loaded, changes?: readonly TreeChangeMade[]) => {
 			if (
 				stampRef.current !== null &&
 				stampRef.current !== answer.stamp &&
@@ -637,11 +656,9 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			const previous = placeRef.current;
 			let followed: ((index: number) => number | undefined) | null = null;
 			if (previous && stampRef.current !== answer.stamp && writtenStamps.has(answer.stamp)) {
-				const map = renumber(
-					previous.outline.nodes,
-					answer.outline.nodes,
-					renamedAt.get(answer.stamp),
-				);
+				const map =
+					(changes && followTrees(previous.outline.nodes, changes)) ??
+					renumber(previous.outline.nodes, answer.outline.nodes, renamedAt.get(answer.stamp));
 				const each = (set: ReadonlySet<number>) =>
 					new Set([...set].map(map).filter((i): i is number => i !== undefined));
 				setOpen(each);
@@ -1054,11 +1071,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 
 	/** A change to the tree written: the tree follows it, and shows what it made or moved. */
 	const followChange = useCallback(
-		(answer: Loaded & { index?: number }, moved?: { from: string[]; to: string[] }) => {
+		(
+			answer: Loaded & { index?: number },
+			changes: readonly TreeChangeMade[],
+			moved?: { from: string[]; to: string[] },
+		) => {
 			writtenStamps.add(answer.stamp);
 			treeChanges.add(answer.stamp);
 			if (moved) renamedAt.set(answer.stamp, moved);
-			show(answer);
+			show(answer, changes);
 			const made = answer.index;
 			if (made === undefined) return;
 			if (moved) {
@@ -1104,12 +1125,10 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 									kind: "instance",
 									change: answer.undo,
 									label,
-									// Sent as `body` names it, so numbered as the place was before the copy.
-									...(body.kind === "duplicate" ? { copyOf: body.index } : {}),
 								}
 							: null,
 						after: () => {
-							followChange(answer, moved);
+							followChange(answer, [madeBy(body, answer)], moved);
 							onChanged?.(answer.stamp);
 							if (answer.leftOut?.length)
 								showToast({
@@ -1212,10 +1231,12 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						};
 					}
 					if (s.kind === "instances") {
+						const made: TreeChangeMade[] = [];
 						const done = await sendInstances(s, stamp, async (at, part) => {
 							const answer = await api.placeChange(at, part.change);
 							writtenStamps.add(answer.stamp);
 							treeChanges.add(answer.stamp);
+							made.push(madeBy(part.change, answer));
 							return { answer, inverse: answer.undo ? { ...part, change: answer.undo } : null };
 						});
 						const last = done.answers[done.answers.length - 1];
@@ -1223,8 +1244,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							stamp: done.stamp,
 							inverse: done.inverse,
 							after: () => {
-								followChange(last);
-								const instances = done.answers.map((a) => a.index ?? -1);
+								followChange(last, made);
+								const instances = madeAfterAll(made);
 								const picked = pickAfter(done.stamp, (all) =>
 									selectionAfterStep(s, { instances }, all),
 								);
@@ -1243,6 +1264,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						after: () => {
 							followChange(
 								answer,
+								[madeBy(c, answer)],
 								was && nodes && c.kind === "move"
 									? { from: was, to: [...pathTo(nodes, c.parent), was[was.length - 1]] }
 									: undefined,
@@ -1543,6 +1565,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			setRefusal(null);
 			try {
 				await queueTreeChange(historyKey(), read.stamp, async (against) => {
+					const made: TreeChangeMade[] = [];
 					const sent = await sendInOrder(
 						bodies,
 						against,
@@ -1550,6 +1573,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							const answer = await api.placeChange(at, body);
 							writtenStamps.add(answer.stamp);
 							treeChanges.add(answer.stamp);
+							made.push(madeBy(body, answer));
 							return answer;
 						},
 						(body) => changeLabel(body, read.outline.nodes),
@@ -1559,7 +1583,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						stamp: sent.stamp,
 						step: sent.step,
 						after: () => {
-							followChange(sent.last);
+							followChange(sent.last, made);
 							onChanged?.(sent.stamp);
 							if (sent.failed)
 								showToast({
@@ -1608,13 +1632,54 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		[nodes, place, ask, begin, file, change, changeMany, props.askBeforeDelete],
 	);
 
-	/** The instance at `index` duplicated beside itself, once editing is on. */
-	const duplicate = async (index: number, read: Loaded) => {
-		if (await begin())
-			await change(
-				numberedChange({ kind: "duplicate", index }, readPreferences().numberRepeatedNames),
-				read,
+	/**
+	 * The instances at `indexes` duplicated, once editing is on, as one step to
+	 * undo, and the copies picked: beside them, or with `inPlace` exactly where
+	 * they are (placeDuplicate.ts).
+	 */
+	const duplicate = async (indexes: readonly number[], read: Loaded, inPlace: boolean) => {
+		const { nodes, classes } = read.outline;
+		const tops = duplicateTops(nodes, (i) => classes[nodes[i][0]], indexes);
+		if (tops.length === 0 || !(await begin())) return;
+		setRefusal(null);
+		const label = duplicateLabel(tops.map((i) => nodes[i][1]));
+		const beside = inPlace ? null : (props.copyBeside?.() ?? BESIDE);
+		try {
+			await queueTreeChange(historyKey(), read.stamp, async (against) => {
+				const sent = await sendCopies(nodes, tops, beside, against, async (at, body) => {
+					const answer = await api.placeChange(
+						at,
+						numberedChange(body, readPreferences().numberRepeatedNames),
+					);
+					writtenStamps.add(answer.stamp);
+					treeChanges.add(answer.stamp);
+					return answer;
+				});
+				return {
+					stamp: sent.stamp,
+					step: sent.step,
+					after: () => {
+						show(sent.last, sent.changes);
+						pickRows(sent.copies, sent.last);
+						const last = sent.copies.at(-1);
+						if (last !== undefined) onInspect(targetIn(sent.last, last), false);
+						onChanged?.(sent.stamp);
+						if (sent.failed)
+							showToast({
+								title: `Only ${sent.changes.length} of ${tops.length} were duplicated`,
+								detail: refusalText(sent.failed),
+								tone: "warn",
+							});
+					},
+				};
+			});
+		} catch (err) {
+			setRefusal(
+				err instanceof PlaceRefusal && err.reason !== "refused"
+					? `${label} was not made. ${errorMessage(err)}`
+					: refusalText(err),
 			);
+		}
 	};
 
 	// Delete, Duplicate and Properties asked for from the 3D view (placeActions.ts),
@@ -1638,8 +1703,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			void remove(items, held.stamp);
 			return true;
 		}
-		if (request.action === "duplicate") {
-			void duplicate(items[items.length - 1], held);
+		if (request.action === "duplicate" || request.action === "duplicateInPlace") {
+			void duplicate(items, held, request.action === "duplicateInPlace");
 			return true;
 		}
 		// Properties: what is picked stays picked, the last shown, and the panel brought out.
@@ -1982,7 +2047,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							copyJson: () => void copyPlaceJson(place.stamp, many),
 							pin: () => props.onPin?.(targetOf(i)),
 							rename: () => void startRename({ stamp: place.stamp, index: i }),
-							duplicate: () => void duplicate(i, place),
+							duplicate: () => void duplicate(many, place, false),
+							duplicateInPlace: () => void duplicate(many, place, true),
 							delete: () => void remove(many, place.stamp),
 							// Not in a row's menu: a double-click does it.
 							properties: () => reveal(i, true),
@@ -3058,6 +3124,16 @@ function indexAt(
 	}
 	return at === -1 ? null : at;
 }
+
+/** A change to the tree as its answer left the place, for what is picked to follow. */
+const madeBy = (
+	change: PlaceInstanceChange,
+	answer: Loaded & { index?: number },
+): TreeChangeMade => ({
+	change: { kind: change.kind, index: change.index },
+	nodes: answer.outline.nodes,
+	made: answer.index,
+});
 
 /** What a change to the tree is called in the undo notice: Delete Hull, Add Part. */
 function changeLabel(

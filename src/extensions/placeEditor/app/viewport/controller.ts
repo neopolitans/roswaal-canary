@@ -6,6 +6,8 @@
  */
 
 import type { InsertAim } from "../../../../app/insertObject.js";
+import { type Beside, besideAxis } from "../../../../app/placeDuplicate.js";
+import { sameNumbers } from "../../../../app/placeFollow.js";
 import { addTo, sameItems } from "../../../../app/placeSelection.js";
 import { offerRefPick, refPicking } from "../../../../app/refPick.js";
 import { RELEASES } from "../../../../core/docs/releases.js";
@@ -1043,8 +1045,20 @@ export class ViewportController {
 	/** Pivots from the scene: see `PlaceScene.pivots`. */
 	private pivots: Record<number, number[]> = {};
 	private workspace = -1;
-	/** What is picked, by row, the last picked last: the browser's selection too. */
+	/** What is picked, by row, the last picked last: the browser's selection too. Always numbered as `place`. */
 	private selection: readonly number[] = [];
+	/**
+	 * What the browser picked in a version of the place the view has not drawn
+	 * yet, by that version's numbers: nothing is picked here until it has. An
+	 * undo's answer picks at once, and its scene waits for the changes behind
+	 * it, so undone and redone fast the numbers were outlined on the parts
+	 * that had them before (the author, on an M2 iPad, 23 Dec 2026).
+	 */
+	private toPick: { indices: readonly number[]; outline: PlaceOutline } | null = null;
+	/** The nodes `selection` and `hover` are numbered by. */
+	private numbered: PlaceOutline["nodes"] | null = null;
+	/** Counts the numberings drawn: a pick the GPU answers after another came is of a part that may not have its number now. */
+	private numbering = 0;
 	private cam = { target: [0, 0, 0], yaw: 0.8, pitch: 0.42, dist: 60 };
 	private framed = false;
 	private view: ViewRenderer | null = null;
@@ -1242,9 +1256,22 @@ export class ViewportController {
 			if (parent >= 0) this.kids[parent].push(i);
 			else if (classes[cls] === "Workspace") this.workspace = i;
 		});
+		// Numbered anew: what was picked or under the pointer may be another
+		// part's number now, and only the browser knows which it is.
+		const was = this.numbered;
+		this.numbered = nodes;
+		if (was && !sameNumbers(was, nodes)) {
+			this.numbering++;
+			this.hover = null;
+			this.selection = [];
+		}
+		if (this.toPick && sameNumbers(this.toPick.outline.nodes, nodes)) {
+			this.selection = this.toPick.indices;
+			this.toPick = null;
+		}
 		this.selection = this.selection.filter((i) => i < nodes.length);
 		this.set({
-			picked: this.selection.length > 0,
+			picked: this.toPick !== null || this.selection.length > 0,
 			pick: this.pickSaid(place.outline),
 			// The place's own outline: adopted before it is the view's.
 			pivotNote: this.pivotNote(place.outline),
@@ -1261,10 +1288,20 @@ export class ViewportController {
 		});
 	}
 
-	/** What is picked elsewhere -- the tree, or Properties -- to outline, each on its own. Leaves the camera be. */
-	select(indices: readonly number[]): void {
-		if (sameItems(indices, this.selection)) return;
-		this.selection = [...indices];
+	/**
+	 * What is picked elsewhere -- the tree, or Properties -- to outline, each on
+	 * its own. Leaves the camera be. `outline` is the one `indices` are of:
+	 * where the view has not drawn that version, they wait for it (`toPick`).
+	 */
+	select(indices: readonly number[], outline?: PlaceOutline): void {
+		const drawn = this.place?.outline.nodes;
+		const waits =
+			outline && drawn && indices.length > 0 && !sameNumbers(outline.nodes, drawn)
+				? { indices: [...indices], outline }
+				: null;
+		if (!waits && !this.toPick && sameItems(indices, this.selection)) return;
+		this.toPick = waits;
+		this.selection = waits ? [] : [...indices];
 		// The menu was for what was picked.
 		this.closeMenu();
 		this.set({ picked: indices.length > 0, pick: this.pickSaid() });
@@ -1275,12 +1312,15 @@ export class ViewportController {
 	}
 
 	/** What is picked, for the row over the bar; null with nothing picked. */
-	private pickSaid(outline = this.place?.outline): Pick3d | null {
-		const last = this.selection[this.selection.length - 1];
+	private pickSaid(drawn = this.place?.outline): Pick3d | null {
+		// Said at once where it waits to be outlined.
+		const items = this.toPick?.indices ?? this.selection;
+		const outline = this.toPick?.outline ?? drawn;
+		const last = items[items.length - 1];
 		const node = last === undefined ? undefined : outline?.nodes[last];
 		if (!outline || !node) return null;
 		return {
-			count: this.selection.length,
+			count: items.length,
 			name: node[1],
 			className: outline.classes[node[0]] ?? "",
 		};
@@ -1296,13 +1336,15 @@ export class ViewportController {
 
 	/** Picks nothing: the bar's Clear, and Esc. */
 	clear(): void {
-		if (this.selection.length === 0) return;
+		if (this.selection.length === 0 && !this.toPick) return;
 		this.select([]);
 		this.onPick([]);
 	}
 
 	/** What a pick in the view picks, told to the browser. */
 	private pickHere(indices: readonly number[]): void {
+		// The browser is at a version not drawn yet, and would read these by its numbers.
+		if (this.toPick && indices.length > 0) return;
 		this.select(indices);
 		this.onPick(this.selection);
 	}
@@ -3772,6 +3814,12 @@ export class ViewportController {
 				// A place changed meanwhile, or no host: the parts alone.
 			}
 		return insertSpot(eye, forward, nearerHit(part, ground), size, moveOn ? move : 0, reach);
+	}
+
+	/** Which way Duplicate sets a copy, the world's axis nearest the camera's right, and the Move snap's step. */
+	copyBeside(): Beside {
+		const { move, moveOn } = this.state.snap;
+		return { along: besideAxis(this.cam.yaw), step: moveOn ? move : 0 };
 	}
 
 	/** A touch stick, pushed `x` across and `y` down, each -1 to 1: moving, or looking round. */
@@ -8409,9 +8457,13 @@ export class ViewportController {
 		let aiming = 0;
 		// The part the ray last met, -1 for none: a step down moves on after each click.
 		let aimed = -1;
+		// And the numbering it was met in: in another, the number is another part's.
+		let aimedIn = 0;
 		const hoverAimed = () => {
 			this.setHover(
-				aim && aimed >= 0 ? this.clickTarget(aimed, this.reachFor(aim.alt, aim.ctrl)) : null,
+				aim && aimed >= 0 && aimedIn === this.numbering
+					? this.clickTarget(aimed, this.reachFor(aim.alt, aim.ctrl))
+					: null,
 			);
 		};
 		// `toggle` is Ctrl (Cmd on a Mac) or Shift: what the click reaches joins what is
@@ -8428,7 +8480,9 @@ export class ViewportController {
 				return;
 			}
 			if (!this.view || !picks(this.state.tool)) return;
+			const numbering = this.numbering;
 			const id = await idAt(x, y);
+			if (numbering !== this.numbering) return;
 			if (!toggle) this.pickHere(id >= 0 ? [this.clickTarget(id, reach)] : []);
 			else if (id >= 0) {
 				const target = this.clickTarget(id, reach);
@@ -8465,7 +8519,9 @@ export class ViewportController {
 			}
 			// No menu while a reference is picked: a tap is what picks.
 			if (!this.view || !picks(this.state.tool) || refPicking()) return null;
+			const numbering = this.numbering;
 			const id = await idAt(x, y);
+			if (numbering !== this.numbering) return null;
 			this.pickForMenu(id, reach, adding);
 			if (aim) hoverAimed();
 			return id;
@@ -8564,6 +8620,7 @@ export class ViewportController {
 				aimed = this.onPicture(x, y, box)
 					? rayPick(this.place, this.eye(), this.rayAt(x, y, box))
 					: -1;
+				aimedIn = this.numbering;
 				hoverAimed();
 			});
 		});

@@ -66,7 +66,7 @@ export function settingsPage(): DocPage {
 					[
 						"**Workspace**",
 						"This browser",
-						"Writing a graph, the Variables panel, function tabs, the action row, and what opens first",
+						"New Layout, on by default: off is the Legacy Layout. Writing a graph, the Variables panel, function tabs, the action row, and what opens first",
 					],
 					[
 						"**Editing places**",
@@ -450,10 +450,6 @@ export function settingsPage(): DocPage {
 				t: "table",
 				head: ["Setting", "What it does"],
 				rows: [
-					[
-						"1.2.0 layout",
-						"The Build button and each tab's analysis dot, as 1.2.0 will have them. On the canary site only, where it is on by default.",
-					],
 					[
 						"Roswaal objects",
 						"On by default. Roswaal's own effects in a place, such as SSREffect, are shown by their class, added and drawn. Off, each shows as the Folder it is. See [Roswaal objects](roswaal-objects).",

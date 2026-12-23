@@ -87,6 +87,13 @@ export function toolbarsPage(): DocPage {
 			},
 			{ t: "h", level: 2, text: "The editor's top row" },
 			{
+				t: "note",
+				kind: "info",
+				text:
+					"**The editor is drawn here in the Legacy Layout.** The New Layout is on by default; " +
+					"switch between them in **Settings › Workspace**.",
+			},
+			{
 				t: "tabs",
 				label: "Where are you working?",
 				tabs: [

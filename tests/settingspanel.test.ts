@@ -3,12 +3,11 @@
  * search across all of them.
  */
 
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { readFileSync } from "node:fs";
-
 import { declaredSettings, readExtension } from "../src/app/extensionSettings.js";
-import { matches, settingsPages } from "../src/app/SettingsPanel.jsx";
+import { matches, openingPage, settingsPages } from "../src/app/SettingsPanel.jsx";
 import { PLACE_EDITOR } from "../src/extensions/index.js";
 
 const titles = (pages: { title: string }[]) => pages.map((page) => page.title);
@@ -55,6 +54,42 @@ describe("the pages Settings offers", () => {
 			"How Roswaal is made",
 			"Licences",
 		]);
+	});
+});
+
+describe("the page Settings opens on", () => {
+	it("is the one last open, or the first where none was", () => {
+		expect(openingPage("editor", true, undefined, null)).toBe("compiling");
+		expect(openingPage("editor", true, undefined, "themes")).toBe("themes");
+		expect(openingPage("editor", true, undefined, "ext:placeEditor:scene")).toBe(
+			"ext:placeEditor:scene",
+		);
+	});
+
+	it("is the one a link asks for, whatever was last open", () => {
+		expect(openingPage("editor", true, "workspace", "themes")).toBe("workspace");
+		expect(openingPage("docs", false, "docs", "themes")).toBe("docs");
+	});
+
+	it("passes over a page this window does not offer", () => {
+		expect(openingPage("designer", false, undefined, "compiling")).toBe("canvas");
+		expect(openingPage("designer", false, undefined, "ext:placeEditor:scene")).toBe("canvas");
+		expect(openingPage("editor", true, undefined, "ext:placeEditor:gone")).toBe("compiling");
+		expect(openingPage("editor", true, "gone", "nodes")).toBe("nodes");
+	});
+});
+
+describe("the New Layout's setting", () => {
+	const source = readFileSync(
+		new URL("../src/app/SettingsPanel.tsx", import.meta.url),
+		"utf8",
+	).replace(/\r\n/g, "\n");
+
+	it("is on Workspace in every build, where the notice links to, and marks the choice", () => {
+		const page = source.slice(source.indexOf("function WorkspaceSettings(")).split("\n}\n")[0];
+		expect(page).toContain('setting="nextLayout"');
+		expect(page).toContain("onPrefs({ nextLayout: on, layoutChosen: true })");
+		expect(source).not.toContain("IS_CANARY");
 	});
 });
 

@@ -53,9 +53,10 @@ function emphasised(text: string): ReactNode[] {
 
 /**
  * The layer the notices are drawn in. Placed once per window, over everything
- * else in it; it takes no clicks, so the canvas under it stays live.
+ * else in it; it takes no clicks, so the canvas under it stays live. A notice
+ * that waits for an answer is given as a child, and stays above the passing one.
  */
-export function Toasts() {
+export function Toasts({ children }: { children?: ReactNode }) {
 	const [toast, setToast] = useState<{ toast: Toast; seq: number } | null>(null);
 	const [shown, setShown] = useState(false);
 
@@ -85,7 +86,7 @@ export function Toasts() {
 		};
 	}, [toast]);
 
-	if (!toast) return null;
+	if (!toast) return children ? <div className="toast-layer">{children}</div> : null;
 	const { title, detail, icon, tone, onClick } = toast.toast;
 	const open = onClick
 		? () => {
@@ -95,6 +96,7 @@ export function Toasts() {
 		: undefined;
 	return (
 		<div className="toast-layer">
+			{children}
 			<div
 				className={cx("toast", tone, shown && "shown", open && "toast-clickable")}
 				role={open ? "button" : "status"}

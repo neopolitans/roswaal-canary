@@ -48,6 +48,13 @@ export function theInterfacePage(): DocPage {
 			},
 			{ t: "h", level: 2, text: "The editor" },
 			{
+				t: "note",
+				kind: "info",
+				text:
+					"**The editor is drawn here in the Legacy Layout.** The New Layout is on by default; " +
+					"switch between them in **Settings › Workspace**.",
+			},
+			{
 				t: "tabs",
 				label: "What are you using?",
 				tabs: [

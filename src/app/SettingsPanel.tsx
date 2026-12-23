@@ -60,7 +60,6 @@ import { Icon } from "./icons.jsx";
 import { BundledNotices, LicenceDetail } from "./LicenceView.jsx";
 import { LAYER } from "./layers.js";
 import { MenuRowSetting } from "./MenuRowSetting.jsx";
-import { IS_CANARY } from "./pages.js";
 import { nodeColor, pinColor } from "./palette.js";
 import { floatPanel } from "./panels.js";
 import {
@@ -83,6 +82,7 @@ import {
 } from "./preferences.js";
 import { RobloxAccountPage } from "./RobloxAccountPage.jsx";
 import { StepSlider } from "./StepSlider.jsx";
+import { readSettingsPage, rememberSettingsPage } from "./settingsPageKept.js";
 import { Group, matches, Row, Search, Toggle } from "./settingsParts.jsx";
 import { BUILTIN_THEMES } from "./theme.js";
 
@@ -154,7 +154,7 @@ export interface SettingsPanelProps {
 	onConfig?: (patch: Partial<RoswaalConfig>) => void;
 	onPrefs: (patch: Partial<Preferences>) => void;
 	onClose: () => void;
-	/** Which page to open on. The first one offered, otherwise. */
+	/** Which page to open on. The one last open in this browser, otherwise. */
 	initialTab?: PageId;
 	/**
 	 * A setting to open at and mark, by its Row's `setting`: what a Read-only
@@ -174,20 +174,58 @@ export function settingsPages(scope: SettingsScope, hasProject: boolean) {
 	);
 }
 
+/**
+ * The page Settings opens on: the one asked for, or the one last open, or the
+ * first. One this window does not offer -- the project's in Node Design, an
+ * extension's page since renamed -- is passed over.
+ */
+export function openingPage(
+	scope: SettingsScope,
+	hasProject: boolean,
+	asked: string | undefined,
+	last: string | null,
+): TabId {
+	const offered = settingsPages(scope, hasProject);
+	const ids = new Set<string>(offered.map((page) => page.id));
+	for (const manifest of extensionsFor(scope)) {
+		ids.add(`ext:${manifest.id}`);
+		for (const page of manifest.pages) ids.add(`ext:${manifest.id}:${page.id}`);
+	}
+	return ([asked, last].find((id) => id && ids.has(id)) as TabId | undefined) ?? offered[0].id;
+}
+
+const storage = typeof localStorage === "undefined" ? undefined : localStorage;
+
 export function SettingsPanel(props: SettingsPanelProps) {
 	const { config, onConfig } = props;
 	const scope = props.scope ?? "editor";
 	const offered = settingsPages(scope, config !== undefined);
 	const extensions = extensionsFor(scope);
-	const [tab, setTab] = useState<TabId>(
-		offered.some((page) => page.id === props.initialTab) ? props.initialTab! : offered[0].id,
+	const [tab, setTab] = useState<TabId>(() =>
+		openingPage(scope, config !== undefined, props.initialTab, readSettingsPage(storage)),
 	);
 	const [query, setQuery] = useState("");
 	const searching = query.trim() !== "";
 	const panel = useRef<HTMLDivElement>(null);
 
+	// A page asked for or picked, never one fallen back to. The docs' sheet
+	// always opens on its own page, and leaves the editor's alone.
+	const keep = (id: TabId) => {
+		if (scope !== "docs") rememberSettingsPage(storage, id);
+	};
+	const show = (id: TabId) => {
+		setQuery("");
+		setTab(id);
+		keep(id);
+	};
+
 	useEffect(() => {
 		panel.current?.focus();
+		if (tab === props.initialTab) keep(tab);
+		// The list may be longer than the sheet, or run off a phone's side.
+		panel.current
+			?.querySelector('.settings-link[aria-current="page"]')
+			?.scrollIntoView({ block: "nearest", inline: "nearest" });
 		if (!props.mark) return;
 		const row = panel.current?.querySelector<HTMLElement>(`[data-setting="${props.mark}"]`);
 		if (!row) return;
@@ -216,7 +254,11 @@ export function SettingsPanel(props: SettingsPanelProps) {
 			case "packs":
 				return config && onConfig ? <NodePackSettings config={config} onConfig={onConfig} /> : null;
 			case "roblox":
-				return <RobloxAccountPage />;
+				return (
+					<Page id="roblox" note="Sign in with Roblox, for what Roswaal fetches from Roblox.">
+						<RobloxAccountPage />
+					</Page>
+				);
 			case "canvas":
 				return <CanvasSettings {...props} />;
 			case "nodes":
@@ -285,10 +327,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
 											key={manifest.id}
 											manifest={manifest}
 											current={searching ? null : tab}
-											go={(id) => {
-												setQuery("");
-												setTab(id);
-											}}
+											go={show}
 										/>
 									))}
 								</div>
@@ -307,10 +346,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
 											key={page.id}
 											className={cx("settings-link", !searching && tab === page.id && "on")}
 											aria-current={!searching && tab === page.id ? "page" : undefined}
-											onClick={() => {
-												setQuery("");
-												setTab(page.id);
-											}}
+											onClick={() => show(page.id)}
 										>
 											{page.title}
 										</button>
@@ -1043,20 +1079,6 @@ function NodeSettings({ prefs, onPrefs }: SettingsPanelProps) {
 function ExperimentalSettings({ prefs, onPrefs }: SettingsPanelProps) {
 	return (
 		<Page id="experimental" note="New in Roswaal, and still changing. Kept in this browser.">
-			{IS_CANARY && (
-				<Group title="Layout">
-					<Row
-						label="1.2.0 layout"
-						help="The Build button and each tab's analysis dot, as 1.2.0 will have them. Off shows 1.1.0's."
-					>
-						<Toggle
-							on={prefs.nextLayout}
-							onChange={(on) => onPrefs({ nextLayout: on })}
-							label={prefs.nextLayout ? "On" : "Off"}
-						/>
-					</Row>
-				</Group>
-			)}
 			<Group title="Places">
 				<Row
 					label="Roswaal objects"
@@ -1106,7 +1128,21 @@ function ExperimentalSettings({ prefs, onPrefs }: SettingsPanelProps) {
 
 function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 	return (
-		<Page id="workspace" note="Saving, panels, and what opens first. Kept in this browser.">
+		<Page id="workspace" note="The layout, saving, and what opens first. Kept in this browser.">
+			<Group title="Layout">
+				<Row
+					label="New Layout"
+					help="For the graph editor and the place editor. Off shows the Legacy Layout."
+					setting="nextLayout"
+				>
+					<Toggle
+						on={prefs.nextLayout}
+						onChange={(on) => onPrefs({ nextLayout: on, layoutChosen: true })}
+						label={prefs.nextLayout ? "On" : "Off"}
+					/>
+				</Row>
+			</Group>
+
 			<Group title="Saving">
 				<Row label="Write a graph" help="How soon after an edit the graph is saved. It always is.">
 					<select

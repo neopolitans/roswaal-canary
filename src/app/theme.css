@@ -15483,7 +15483,9 @@ a.docs-minor-row .aside {
 	top: calc(var(--chrome-top) + env(safe-area-inset-top, 0px));
 	z-index: 69;
 	display: flex;
-	justify-content: center;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
 	padding: 0 16px;
 	pointer-events: none;
 }
@@ -15572,6 +15574,28 @@ a.docs-minor-row .aside {
 
 .toast.toast-clickable:hover {
 	border-color: var(--border-strong);
+}
+
+/* One with answers: it stays until one is taken. See LayoutNotice.tsx. */
+.toast.layout-notice {
+	padding-right: 7px;
+	pointer-events: auto;
+}
+
+.toast.layout-notice .toast-text span {
+	white-space: normal;
+}
+
+.toast.layout-notice .tb {
+	flex: none;
+	border-radius: 999px;
+}
+
+@media (pointer: coarse) {
+	.toast.layout-notice .tb {
+		min-width: 44px;
+		min-height: 44px;
+	}
 }
 
 .compile-toast {
@@ -16083,8 +16107,21 @@ a.docs-minor-row .aside {
 	flex-direction: column;
 	min-width: 0;
 	min-height: 0;
-	background: color-mix(in srgb, var(--bg-canvas) 14%, var(--bg-panel));
+	--settings-ground: color-mix(in srgb, var(--bg-canvas) 14%, var(--bg-panel));
+	/* The strip along the top that holds the page's title and the close
+	   button. The page scrolls under it, so no row comes beside the button. */
+	--settings-strip: 56px;
+	--settings-close: 30px;
+	--settings-side: 26px;
+	background: var(--settings-ground);
 	container: settings-main / inline-size;
+}
+
+@media (pointer: coarse) {
+	.settings-main {
+		--settings-strip: 68px;
+		--settings-close: 44px;
+	}
 }
 
 /* A page too narrow for a name beside a 260px control -- an iPad Mini's,
@@ -16101,11 +16138,13 @@ a.docs-minor-row .aside {
 	}
 }
 
-.settings-close {
+.settings-main > button.tb.settings-close {
 	position: absolute;
-	top: 14px;
-	right: 14px;
-	z-index: 1;
+	top: calc((var(--settings-strip) - var(--settings-close)) / 2);
+	right: calc((var(--settings-strip) - var(--settings-close)) / 2);
+	z-index: 3;
+	width: var(--settings-close);
+	height: var(--settings-close);
 }
 
 .settings-current,
@@ -16113,15 +16152,26 @@ a.docs-minor-row .aside {
 	flex: 1;
 	min-height: 0;
 	overflow: auto;
-	padding: 20px 26px 32px;
+	padding: 0 var(--settings-side) 32px;
+	scroll-padding-top: var(--settings-strip);
 }
 
+/* No box of its own, so the title stays put for the whole page's length. */
 .settings-page-head {
-	padding-right: 44px;
+	display: contents;
 }
 
 .settings-page-head h2 {
-	margin: 0 0 4px;
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	min-height: var(--settings-strip);
+	margin: 0 calc(var(--settings-side) * -1);
+	padding: 0 var(--settings-strip) 0 var(--settings-side);
+	background: var(--settings-ground);
 	font-size: var(--text-xl);
 }
 
@@ -16171,8 +16221,8 @@ a.docs-minor-row .aside {
 
 /* Searching: every page's matches in turn, and a page or a group with none
    left out. A page found by its name shows whole. */
-.settings-results .settings-section + .settings-section {
-	margin-top: 30px;
+.settings-results .settings-section {
+	margin-bottom: 30px;
 }
 
 .settings-results .settings-group:not(:has(.setting)) {
@@ -16185,6 +16235,8 @@ a.docs-minor-row .aside {
 
 .settings-empty {
 	display: none;
+	margin: 0;
+	padding: 20px var(--settings-strip) 0 0;
 	color: var(--fg-muted);
 }
 
@@ -19994,9 +20046,13 @@ p.licence-meta,
 		white-space: nowrap;
 	}
 
+	.settings-main {
+		--settings-side: 14px;
+	}
+
 	.settings-current,
 	.settings-results {
-		padding: 14px 14px 28px;
+		padding-bottom: 28px;
 	}
 
 	.setting {

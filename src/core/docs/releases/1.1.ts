@@ -14,6 +14,7 @@ export const RELEASES_1_1: Release[] = [
 		headline:
 			"Release candidate 28: several instances changed at once in Properties, picked by a tap in DataModel, and Studio's keys for picking several.",
 		added: [
+			"The New Layout is on by default, in the graph editor and the place editor. Settings › Workspace › New Layout switches back to the Legacy Layout, and a one-time notice says so.",
 			"The 3D view has a new bar in the New Layout: the most used tools in one bar, a row over it for what is picked and the tool's options, and the axes, camera position and speed at the top right.",
 			"Duplicate, Delete and Insert are on the 3D view's bar.",
 			"In the New Layout, the Roswaal mark opens a menu: Projects, New project, the Editor, Node Design and Docs windows, and Settings. It replaces the three buttons beside it, and is a sheet on a phone.",
@@ -22,6 +23,8 @@ export const RELEASES_1_1: Release[] = [
 			"DataModel on a touch screen: Add to selection beside the filter, and each tap adds a row or takes it out.",
 		],
 		changed: [
+			"Settings opens on the page you had open last.",
+			"Settings' close button has a strip of its own beside the page's title, and is larger on a touch screen.",
 			"DataModel picks as Studio does: Ctrl or Cmd adds a row or takes it out, Shift picks a run, and Ctrl + Shift adds the run.",
 			"In the 3D view, Shift + click adds to what is picked or takes out, as Ctrl + click does and as in Studio. Alt + click picks the part.",
 			"In the 3D view, Ctrl + Alt + click, Cmd + Alt on a Mac, adds the part itself or takes it out, also with Settings › Editing places › Alt-click stepping in a Model at a time.",

@@ -30,9 +30,9 @@ const OPENED_KEY = "roswaal.recentOpened";
  */
 const RECENT_LIMIT = 6;
 
-export function recentProjects(): string[] {
+export function recentProjects(storage?: Pick<Storage, "getItem">): string[] {
 	try {
-		const raw = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]") as unknown;
+		const raw = JSON.parse((storage ?? localStorage).getItem(RECENT_KEY) ?? "[]") as unknown;
 		return Array.isArray(raw) ? raw.filter((r): r is string => typeof r === "string") : [];
 	} catch {
 		// A private window, cleared site data, or somebody's extension. An

@@ -171,6 +171,10 @@ export function placeEditorMovingPage(): DocPage {
 						"Add to what is picked, or take out",
 						"`Ctrl` or `Shift` + click, `Cmd` on a Mac, with `Alt` as above",
 					],
+					[
+						"Add the part itself, or take it out",
+						"`Ctrl` + `Alt` + click, `Cmd` + `Alt` on a Mac, whether or not Alt-click steps in",
+					],
 					["Pick every part in a box", "Drag a box: a part is in when its centre is"],
 					["Add a box's parts", "`Shift` or `Ctrl` + drag a box"],
 					[

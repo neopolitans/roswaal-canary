@@ -2451,11 +2451,13 @@ export class ViewportController {
 
 	/**
 	 * How far a click reaches: Alt the part, or one Model further in where
-	 * Settings says so. Shift no longer reaches the part: with Ctrl, it adds
-	 * to what is picked, as in Studio (the author, 23 Dec 2026).
+	 * Settings says so. Ctrl (Cmd on a Mac) with Alt always reaches the part,
+	 * which the click adds or takes out as Ctrl's does: the part in one click
+	 * with stepping on (the author, 23 Dec 2026). Shift no longer reaches the
+	 * part: with Ctrl, it adds to what is picked, as in Studio.
 	 */
-	private reachFor(alt: boolean): Reach {
-		if (alt) return this.options.altClickSteps ? "down" : "part";
+	private reachFor(alt: boolean, ctrl = false): Reach {
+		if (alt) return this.options.altClickSteps && !ctrl ? "down" : "part";
 		return "top";
 	}
 
@@ -8291,7 +8293,8 @@ export class ViewportController {
 	 *
 	 * A press that moves no more than DRAG is a click: the GPU's pick, of the
 	 * highest Model in Workspace there, or with Alt the part. With Settings'
-	 * `altClickSteps`, Alt picks one Model further in instead. Ctrl, Cmd or
+	 * `altClickSteps`, Alt picks one Model further in instead, and Ctrl and Alt
+	 * the part, added or taken out. Ctrl, Cmd or
 	 * Shift adds what it picks to what is picked, or takes it out, as Studio's
 	 * viewport does.
 	 *
@@ -8362,12 +8365,14 @@ export class ViewportController {
 		};
 		// The mouse over the view outlines, faintly, what a click there would pick:
 		// a ray against the parts' own shapes, once a frame while it moves.
-		let aim: { x: number; y: number; alt: boolean } | null = null;
+		let aim: { x: number; y: number; alt: boolean; ctrl: boolean } | null = null;
 		let aiming = 0;
 		// The part the ray last met, -1 for none: a step down moves on after each click.
 		let aimed = -1;
 		const hoverAimed = () => {
-			this.setHover(aim && aimed >= 0 ? this.clickTarget(aimed, this.reachFor(aim.alt)) : null);
+			this.setHover(
+				aim && aimed >= 0 ? this.clickTarget(aimed, this.reachFor(aim.alt, aim.ctrl)) : null,
+			);
 		};
 		// `toggle` is Ctrl (Cmd on a Mac) or Shift: what the click reaches joins what is
 		// picked, or leaves it, rather than replacing it.
@@ -8509,7 +8514,7 @@ export class ViewportController {
 				aimed = -1;
 				return;
 			}
-			aim = { x: e.clientX, y: e.clientY, alt: e.altKey };
+			aim = { x: e.clientX, y: e.clientY, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey };
 			if (aiming) return;
 			aiming = requestAnimationFrame(() => {
 				aiming = 0;
@@ -8671,7 +8676,7 @@ export class ViewportController {
 			// A right-click with no drag: the same menu, after picking as a click would.
 			if (e.button === 2 && pointers.size === 0 && moved <= DRAG && !closing) {
 				const { clientX: x, clientY: y } = e;
-				const reach = this.reachFor(e.altKey);
+				const reach = this.reachFor(e.altKey, e.ctrlKey || e.metaKey);
 				const touch = e.pointerType !== "mouse";
 				void pressAt(x, y, reach, false).then((part) => menuAt(x, y, part, touch));
 				return;
@@ -8680,7 +8685,7 @@ export class ViewportController {
 			void pickAt(
 				e.clientX,
 				e.clientY,
-				this.reachFor(e.altKey),
+				this.reachFor(e.altKey, e.ctrlKey || e.metaKey),
 				// Ctrl, Cmd or Shift adds or takes away, as Studio's viewport does; with
 				// Box on, a finger's tap does too.
 				e.ctrlKey || e.metaKey || e.shiftKey || (e.pointerType !== "mouse" && this.state.boxSelect),

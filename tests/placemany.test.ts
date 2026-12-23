@@ -469,11 +469,16 @@ describe("picking several in the 3D view", () => {
 
 	it("adds or takes out with Ctrl, Cmd or Shift, as Studio's viewport does", () => {
 		expect(view).toMatch(
-			/this\.reachFor\(e\.altKey\),\n(\t+\/\/.*\n)*\t+e\.ctrlKey \|\| e\.metaKey \|\| e\.shiftKey \|\| \(e\.pointerType !== "mouse" && this\.state\.boxSelect\),/,
+			/this\.reachFor\(e\.altKey, e\.ctrlKey \|\| e\.metaKey\),\n(\t+\/\/.*\n)*\t+e\.ctrlKey \|\| e\.metaKey \|\| e\.shiftKey \|\| \(e\.pointerType !== "mouse" && this\.state\.boxSelect\),/,
 		);
-		// Shift no longer reaches the part: Alt does.
-		expect(view).toMatch(/private reachFor\(alt: boolean\): Reach \{/);
+		// Shift no longer reaches the part: Alt does, and Ctrl with Alt even where Alt steps in.
+		expect(view).toMatch(
+			/private reachFor\(alt: boolean, ctrl = false\): Reach \{\n\t\tif \(alt\) return this\.options\.altClickSteps && !ctrl \? "down" : "part";\n\t\treturn "top";/,
+		);
 		expect(view).not.toMatch(/reachFor\([^)]*shift/i);
+		// The click, the right-click's menu and the hover outline all read Ctrl or Cmd with Alt.
+		expect(view.split("this.reachFor(e.altKey, e.ctrlKey || e.metaKey)").length - 1).toBe(2);
+		expect(view).toContain("this.reachFor(aim.alt, aim.ctrl)");
 		// A press with Shift, as with Ctrl, adds or draws a box that adds, rather than dragging the part.
 		expect(view).toMatch(
 			/!e\.altKey && !e\.ctrlKey && !e\.metaKey && !e\.shiftKey\)\n\t+grip = this\.gripAt/,

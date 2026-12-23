@@ -20,6 +20,7 @@ export const RELEASES_1_1: Release[] = [
 		changed: [
 			"DataModel picks as Studio does: Ctrl or Cmd adds a row or takes it out, Shift picks a run, and Ctrl + Shift adds the run.",
 			"In the 3D view, Shift + click adds to what is picked or takes out, as Ctrl + click does and as in Studio. Alt + click picks the part.",
+			"In the 3D view, Ctrl + Alt + click, Cmd + Alt on a Mac, adds the part itself or takes it out, also with Settings › Editing places › Alt-click stepping in a Model at a time.",
 		],
 		affects: ["editor", "docs"],
 	},

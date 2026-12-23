@@ -3833,7 +3833,17 @@ export function App() {
 							<span ref={setSourceStrip} className="source-slot" />
 						) : placeDoc ? (
 							viewer && viewport ? (
-								<viewer.ViewportBar controller={viewport} />
+								prefs.nextLayout ? (
+									<viewer.NextViewportBar
+										controller={viewport}
+										onTreeWanted={() => {
+											if (dataModelPanel) revealPanel("datamodel");
+											else setPlaceSeen(true);
+										}}
+									/>
+								) : (
+									<viewer.ViewportBar controller={viewport} />
+								)
 							) : null
 						) : mapEd && mapEd.layout === "graph" ? (
 							<MapStrip ed={mapEd} />

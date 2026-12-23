@@ -202,7 +202,7 @@ import {
 	type ViewMenu,
 } from "./viewport/viewMenu.js";
 
-const GIZMO = 104;
+export const GIZMO = 104;
 const TOOL_ICON: Record<Tool, IconName> = {
 	select: "vpSelect",
 	move: "vpMove",
@@ -220,7 +220,7 @@ const TOOL_HINT: Record<Tool, string> = {
 /** Said by an editing tool while Enable Place Editing is off. */
 const EDITING_OFF = "Editing is off: turn on Enable Place Editing in Settings › Editing places";
 
-function useViewport(controller: ViewportController) {
+export function useViewport(controller: ViewportController) {
 	return useSyncExternalStore(controller.subscribe, controller.getState);
 }
 
@@ -695,7 +695,16 @@ function RiseButton({
 }
 
 /** The Move and Rotate snaps: on or off, and the step each keeps to. */
-function SnapFields({ snap, controller }: { snap: Snap; controller: ViewportController }) {
+export function SnapFields({
+	snap,
+	controller,
+	plane = true,
+}: {
+	snap: Snap;
+	controller: ViewportController;
+	/** Whether Plane is among them: the New Layout shows it for Move alone. */
+	plane?: boolean;
+}) {
 	const step = (value: string, set: (n: number) => void) => {
 		const n = Number(value);
 		if (Number.isFinite(n) && n > 0) set(n);
@@ -742,18 +751,20 @@ function SnapFields({ snap, controller }: { snap: Snap; controller: ViewportCont
 				/>
 				<span>°</span>
 			</label>
-			<label
-				className="vp-snap"
-				title="Plane: a part dragged by itself slides across the height it was taken at, rather than resting on what is under the pointer"
-			>
-				<input
-					type="checkbox"
-					checked={snap.plane}
-					aria-label="Drag on a plane"
-					onChange={(e) => controller.setSnap({ plane: e.target.checked })}
-				/>
-				<span>Plane</span>
-			</label>
+			{plane && (
+				<label
+					className="vp-snap"
+					title="Plane: a part dragged by itself slides across the height it was taken at, rather than resting on what is under the pointer"
+				>
+					<input
+						type="checkbox"
+						checked={snap.plane}
+						aria-label="Drag on a plane"
+						onChange={(e) => controller.setSnap({ plane: e.target.checked })}
+					/>
+					<span>Plane</span>
+				</label>
+			)}
 		</>
 	);
 }
@@ -766,7 +777,7 @@ const SPEED_RANGE: SliderRange = { min: SPEED_MIN, max: 10, soft: true };
  * sideways, or tapped to type (the author found a typed field hard to use
  * on a touch screen, 22 Dec 2026). Shift+scroll sets it too, which it follows.
  */
-function SpeedField({ speed, controller }: { speed: number; controller: ViewportController }) {
+export function SpeedField({ speed, controller }: { speed: number; controller: ViewportController }) {
 	const [typing, setTyping] = useState(false);
 	const field = useRef<HTMLInputElement>(null);
 	// Not while it is being typed in, which would take the text from under the caret.
@@ -822,7 +833,7 @@ const SPEED_TITLE =
 	"How fast the camera flies, with WASD or the move stick. Shift+scroll changes it too.";
 
 /** One of the bar's tiles: a large icon over its name, after Studio's compact bar. */
-function Tile({
+export function Tile({
 	icon,
 	label,
 	title,
@@ -868,7 +879,7 @@ function Tile({
  * has it: the bar rises above it, so the field being typed in can be seen
  * (the author, on an iPad, 22 Dec 2026). Nought otherwise.
  */
-function useKeyboardOver(box: React.RefObject<HTMLElement | null>): number {
+export function useKeyboardOver(box: React.RefObject<HTMLElement | null>): number {
 	const [over, setOver] = useState(0);
 	useEffect(() => {
 		const visible = window.visualViewport;
@@ -1397,7 +1408,7 @@ export function PlaceSummary({
  * shows, a heatmap's style, and under it the preset chosen and how many
  * switches are changed from it.
  */
-function RenderBadge({ render }: { render: RenderSettings }) {
+export function RenderBadge({ render }: { render: RenderSettings }) {
 	const mode = RENDER_MODES.find(([m]) => m === render.mode)?.[1] ?? "";
 	const heat = heatStyled(render.mode)
 		? RENDER_HEAT.find(([h]) => h === render.heat)?.[1]
@@ -1430,7 +1441,7 @@ function useFailureWhy(): { reason: string; count: number; others: number } | un
 	return top ? { reason: top.reason, count: top.count, others: list.length - 1 } : undefined;
 }
 
-function AssetCard({ assets, boxed }: { assets: AssetProgress | null; boxed: number }) {
+export function AssetCard({ assets, boxed }: { assets: AssetProgress | null; boxed: number }) {
 	const why = useFailureWhy();
 	const [phase, setPhase] = useState<"hidden" | "shown" | "fading">("hidden");
 	/** Whether the card is up: read by the effect, which does not follow it. */

@@ -1,0 +1,489 @@
+/**
+ * The 3D view's bar in the New Layout: one main bar of the most used tools,
+ * one row above it for what is picked and the tool's options, and the View
+ * chip at the top right for the camera's axes, readout and speed.
+ *
+ * Eleven tiles where there is room, named with a mouse and icons alone for a
+ * finger; the six most used and More on a small screen, whose More holds the
+ * rest. The Legacy Layout's bar is `ViewportBar`.
+ */
+
+import { type CSSProperties, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { useCaptureOn } from "../../../app/captureOn.js";
+import { cx } from "../../../app/cx.js";
+import { Icon } from "../../../app/icons.jsx";
+import { requestInsert } from "../../../app/insertObject.js";
+import { Menu } from "../../../app/Menu.jsx";
+import { useMedia } from "../../../app/Popout.jsx";
+import { requestTreeAction } from "../../../app/placeActions.js";
+import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
+import { useWorkspaceControls } from "../../../app/Workspace.jsx";
+import { touchScreen } from "../touch.js";
+import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
+import {
+	AssetCard,
+	GIZMO,
+	RenderBadge,
+	SnapFields,
+	SpeedField,
+	Tile,
+	useKeyboardOver,
+	useViewport,
+} from "./Viewport.jsx";
+import type { ViewportController } from "./viewport/controller.js";
+import {
+	type ActionView,
+	barGroups,
+	moreActions,
+	toolOptions,
+	type ViewActionId,
+	viewAction,
+} from "./viewport/viewActions.js";
+
+/** Too narrow for eleven tiles between two touch sticks: an iPad Mini held upright, and under. */
+const SMALL = "(max-width: 979px)";
+
+type Corner = { x: number; y: number };
+
+/** The page's point over a button's top left, where what it opens stands. */
+const over = (el: Element): Corner => {
+	const box = el.getBoundingClientRect();
+	return { x: box.left, y: box.top };
+};
+
+export function NextViewportBar({
+	controller,
+	onTreeWanted,
+}: {
+	controller: ViewportController;
+	/** An action waits for DataModel's tree, and none is mounted: mount one. */
+	onTreeWanted?: () => void;
+}) {
+	const state = useViewport(controller);
+	const cards = useWorkspaceControls();
+	const small = useMedia(SMALL);
+	// A finger is how it is pointed at: tiles of 44 points, with icons alone.
+	const coarse = useMedia("(hover: none) and (pointer: coarse)");
+	// Any screen that takes a finger, for Box: a laptop's, or an iPad with a trackpad attached.
+	const finger =
+		touchScreen() || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0);
+	const [undoCount, redoCount] = useSyncExternalStore(onPlaceSteps, placeSteps).split("|");
+	const dock = useRef<HTMLDivElement>(null);
+	const keyboard = useKeyboardOver(dock);
+	const [more, setMore] = useState<Corner | null>(null);
+	const [options, setOptions] = useState(false);
+	const [capturing, setCapturing] = useState(false);
+	const captureOffered = useCaptureOn();
+	const optionsWrap = useRef<HTMLSpanElement>(null);
+	useAway(options, optionsWrap, () => setOptions(false));
+
+	const view: ActionView = {
+		tool: state.tool,
+		editable: state.editable,
+		pivotEdit: state.pivotEdit,
+		pivotNote: state.pivotNote,
+		space: state.space,
+		boxSelect: state.boxSelect,
+		scaleBoth: state.scaleBoth,
+		picked: state.pick?.count ?? 0,
+		canUndo: undoCount !== "0",
+		canRedo: redoCount !== "0",
+		statsOverlay: state.statsOverlay,
+		dataModelShown: cards.cardShown("datamodel"),
+		propertiesShown: cards.cardShown("properties"),
+	};
+
+	const run = (id: ViewActionId) => {
+		switch (id) {
+			case "undo":
+			case "redo":
+				return stepPlace(id);
+			case "insert":
+				if (requestInsert(controller.picked()) === "waiting") onTreeWanted?.();
+				return;
+			case "duplicate":
+			case "delete": {
+				const picked = controller.pickedIn();
+				if (
+					picked &&
+					requestTreeAction({ action: id, stamp: picked.stamp, indexes: picked.items }) ===
+						"waiting"
+				)
+					onTreeWanted?.();
+				return;
+			}
+			case "datamodel":
+			case "properties":
+				return cards.toggleCard(id);
+			default:
+				return controller.act(id);
+		}
+	};
+
+	const tile = (id: ViewActionId) => {
+		const shown = viewAction(id, view);
+		const tool = id === "select" || id === "move" || id === "rotate" || id === "scale";
+		return (
+			<Tile
+				key={id}
+				icon={shown.icon}
+				label={shown.label}
+				title={shown.title}
+				on={shown.on}
+				disabled={shown.disabled}
+				onClick={() => run(id)}
+				{...(tool
+					? { role: "radio", "aria-checked": shown.on }
+					: id === "datamodel" || id === "properties"
+						? { "aria-pressed": shown.on }
+						: {})}
+			/>
+		);
+	};
+
+	/** An action in the row: its icon, or its name beside it. */
+	const chip = (id: ViewActionId, named = false) => {
+		const shown = viewAction(id, view);
+		// Global and Object are the two ends of one switch, neither of them "on".
+		const toggles = id === "box" || id === "bothSides" || id === "pivot";
+		return (
+			<button
+				key={id}
+				type="button"
+				className={cx("vp-chip", shown.on && "on")}
+				title={shown.title}
+				aria-label={shown.label}
+				aria-pressed={toggles ? shown.on : undefined}
+				disabled={shown.disabled}
+				onClick={() => run(id)}
+			>
+				<Icon name={shown.icon} size={18} />
+				{named && <span>{shown.label}</span>}
+			</button>
+		);
+	};
+
+	const pick = state.pick;
+	const toolOut = state.tool === "move" || state.tool === "rotate" || state.tool === "scale";
+	const toolRow = (
+		<>
+			<SnapFields snap={state.snap} controller={controller} plane={state.tool === "move"} />
+			{toolOptions(state.tool).map((id) => chip(id, true))}
+		</>
+	);
+	const row = (
+		<>
+			{pick && (
+				<button
+					type="button"
+					className="vp-chip vp-pick"
+					title="What is picked: its menu"
+					aria-haspopup="menu"
+					onClick={(e) => {
+						const at = over(e.currentTarget);
+						controller.menuForPicked(at.x, at.y, coarse);
+					}}
+				>
+					<Icon name="instance" size={18} />
+					<span className="vp-pick-said">
+						<b>{pick.count > 1 ? `${pick.count} picked` : pick.name}</b>
+						<small>{pick.count > 1 ? `Last: ${pick.name}` : pick.className}</small>
+					</span>
+					<Icon name="chevron" size={12} />
+				</button>
+			)}
+			{toolOut &&
+				(small ? (
+					<span className="vp-options" ref={optionsWrap}>
+						<button
+							type="button"
+							className={cx("vp-chip", options && "on")}
+							title="Snapping, and the tool's options"
+							aria-expanded={options}
+							onClick={() => setOptions((was) => !was)}
+						>
+							<Icon name="vpSnap" size={18} />
+							<span>{snapSaid(state.tool === "rotate", state.snap)}</span>
+							<Icon name="chevron" size={12} />
+						</button>
+						{options && <div className="vp-options-pop">{toolRow}</div>}
+					</span>
+				) : (
+					toolRow
+				))}
+			{!toolOut && pick && (
+				<>
+					{chip("duplicate")}
+					{chip("delete")}
+				</>
+			)}
+			{!toolOut && !pick && small && chip("insert", true)}
+			{state.tool === "select" && finger && chip("box", !small)}
+		</>
+	);
+	const rowShown = pick !== null || toolOut || small || (state.tool === "select" && finger);
+
+	return (
+		<>
+			<div
+				className={cx("vp-dock vp-dock--next", coarse && "vp-dock--finger")}
+				ref={dock}
+				style={
+					keyboard > 0 ? ({ "--vp-keyboard": `${keyboard}px` } as CSSProperties) : undefined
+				}
+			>
+				<div className="vp-said">
+					<AssetCard assets={state.assets} boxed={state.summary?.unionBoxes ?? 0} />
+					<RenderBadge render={state.render} />
+					{state.handleNote && (
+						<div className="vp-render-badge vp-handle-note" role="status">
+							{state.handleNote}
+						</div>
+					)}
+				</div>
+				{rowShown && (
+					<div className="vp-row" role="toolbar" aria-label="What is picked, and the tool">
+						{row}
+					</div>
+				)}
+				<div className="side-strip tool-group vp-bar vp-bar--next" role="toolbar" aria-label="Tools">
+					{barGroups(small).map((group) => (
+						<span
+							key={group[0]}
+							className="vp-group"
+							{...(group[0] === "select" ? { role: "radiogroup", "aria-label": "Tool" } : {})}
+						>
+							{group.map(tile)}
+						</span>
+					))}
+					{small && (
+						<span className="vp-group">
+							<Tile
+								icon="more"
+								label="More"
+								title="The tools with no room on the bar"
+								on={more !== null}
+								onClick={() => {
+									const at = dock.current?.querySelector(".vp-bar .vp-group:last-of-type");
+									setMore((was) => (was || !at ? null : over(at)));
+								}}
+							/>
+						</span>
+					)}
+					<CaptureTile
+						controller={controller}
+						offered={captureOffered && !small}
+						open={capturing}
+						setOpen={setCapturing}
+					/>
+				</div>
+			</div>
+			{more && (
+				<Menu
+					at={more}
+					label="More"
+					className={cx(coarse && "vp-context-menu--touch")}
+					onClose={() => setMore(null)}
+					sections={[
+						{
+							entries: moreActions().map((id) => {
+								const { label, icon, title, on, disabled } = viewAction(id, view);
+								return { label, icon, title, disabled, current: on, run: () => run(id) };
+							}),
+						},
+						{
+							entries: [
+								captureOffered &&
+									state.capture === null && {
+										label: "Capture…",
+										icon: "vpCapture",
+										title: "A screenshot or a video of the place",
+										run: () => setCapturing(true),
+									},
+							],
+						},
+					]}
+				/>
+			)}
+			<ViewChip controller={controller} speed={state.speed} finger={coarse} />
+		</>
+	);
+}
+
+/** The snap chip's words: the step the tool out keeps to, or that it is free. */
+function snapSaid(
+	turning: boolean,
+	snap: { move: number; moveOn: boolean; rotate: number; rotateOn: boolean },
+): string {
+	if (turning) return snap.rotateOn ? `Snap ${snap.rotate}°` : "Snap off";
+	return snap.moveOn ? `Snap ${snap.move}` : "Snap off";
+}
+
+/** Closes what is open at a press outside `wrap`. */
+function useAway(open: boolean, wrap: React.RefObject<Element | null>, close: () => void) {
+	const latest = useRef(close);
+	latest.current = close;
+	useEffect(() => {
+		if (!open) return;
+		const away = (e: PointerEvent) => {
+			if (!wrap.current?.contains(e.target as Element)) latest.current();
+		};
+		addEventListener("pointerdown", away);
+		return () => removeEventListener("pointerdown", away);
+	}, [open, wrap]);
+}
+
+/**
+ * Capture's tile, where Settings has it on and there is room; Stop or Cancel
+ * while one is under way. A small screen opens it from More.
+ */
+function CaptureTile({
+	controller,
+	offered,
+	open,
+	setOpen,
+}: {
+	controller: ViewportController;
+	offered: boolean;
+	open: boolean;
+	setOpen: (open: boolean) => void;
+}) {
+	const state = useViewport(controller);
+	const capture = useCapture(controller);
+	const wrap = useRef<HTMLSpanElement>(null);
+	useAway(open, wrap, () => setOpen(false));
+	const recording = state.capture?.kind === "video";
+	const counting = state.capture?.kind === "countdown";
+	const host = recording || counting ? controller.captureHost() : null;
+	if (!offered && !open && !recording && !counting) return null;
+	return (
+		<span className="vp-capture" ref={wrap}>
+			{host &&
+				createPortal(
+					<>
+						<RecordingBadge
+							state={state.capture}
+							said={capture.recordingAs}
+							onStop={() => void capture.stop()}
+						/>
+						<CaptureCountdown at={counting ? capture.counting : null} onCancel={capture.cancel} />
+					</>,
+					host,
+				)}
+			{counting ? (
+				<Tile
+					icon="close"
+					label="Cancel"
+					title="Cancel the countdown: nothing is recorded"
+					on
+					onClick={capture.cancel}
+				/>
+			) : recording ? (
+				<Tile
+					icon="close"
+					label="Stop"
+					title="Stop recording, and save the video"
+					on
+					onClick={() => void capture.stop()}
+				/>
+			) : (
+				<Tile
+					icon="vpCapture"
+					label="Capture"
+					title="A screenshot or a video of the place"
+					on={open}
+					aria-pressed={open}
+					onClick={() => setOpen(!open)}
+				/>
+			)}
+			{open && !recording && !counting && (
+				<CapturePop
+					controller={controller}
+					capture={capture}
+					busy={state.capture !== null || state.profiling !== null}
+					onClose={() => setOpen(false)}
+				/>
+			)}
+		</span>
+	);
+}
+
+/**
+ * The camera's axes, readout and speed, at the view's top right and off the
+ * touch sticks. With a mouse the axes always show, and the button under them
+ * opens the rest; for a finger it is one 44-point button that opens them all.
+ *
+ * The readout stays mounted while it is shut: the controller writes to it.
+ */
+function ViewChip({
+	controller,
+	speed,
+	finger,
+}: {
+	controller: ViewportController;
+	speed: number;
+	finger: boolean;
+}) {
+	const [open, setOpen] = useState(false);
+	const wrap = useRef<HTMLDivElement>(null);
+	const gizmo = useRef<HTMLDivElement>(null);
+	const rotation = useRef<HTMLSpanElement>(null);
+	const position = useRef<HTMLSpanElement>(null);
+	const rate = useRef<HTMLSpanElement>(null);
+	useAway(open, wrap, () => setOpen(false));
+	useEffect(() => {
+		if (!gizmo.current || !rotation.current || !rate.current) return;
+		return controller.mountCorner({
+			gizmo: gizmo.current,
+			rotation: rotation.current,
+			position: position.current ?? undefined,
+			rate: rate.current,
+		});
+	}, [controller]);
+	return (
+		<div className={cx("vp-view", finger && "vp-view--finger", open && "open")} ref={wrap}>
+			{finger && (
+				<button
+					type="button"
+					className={cx("vp-chip vp-view-button", open && "on")}
+					title="View: axes, position and camera speed"
+					aria-label="View"
+					aria-expanded={open}
+					onClick={() => setOpen((was) => !was)}
+				>
+					<Icon name="vpAxes" size={24} />
+				</button>
+			)}
+			<div className="vp-view-card">
+				<div className="vp-gizmo" ref={gizmo}>
+					<svg
+						width={GIZMO}
+						height={GIZMO}
+						viewBox={`${-GIZMO / 2} ${-GIZMO / 2} ${GIZMO} ${GIZMO}`}
+						aria-label="View axes: click an end to look along it, drag to orbit"
+					/>
+				</div>
+				<button
+					type="button"
+					className="vp-view-rate"
+					title="Position and camera speed"
+					aria-expanded={open}
+					tabIndex={finger ? -1 : undefined}
+					onClick={() => !finger && setOpen((was) => !was)}
+				>
+					<span
+						ref={rate}
+						title="Frames a second while the view moves, and what draws it. Nothing is drawn while nothing changes."
+					/>
+					{!finger && <Icon name="chevron" size={10} />}
+				</button>
+				<div className="vp-view-more">
+					<span ref={rotation} title="The camera's rotation, X, Y, Z, in degrees" />
+					<span ref={position} title="Where the camera is, X, Y, Z, in studs" />
+					<SpeedField speed={speed} controller={controller} />
+				</div>
+			</div>
+		</div>
+	);
+}

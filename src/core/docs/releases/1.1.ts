@@ -14,6 +14,8 @@ export const RELEASES_1_1: Release[] = [
 		headline:
 			"Release candidate 28: several instances changed at once in Properties, picked by a tap in DataModel, and Studio's keys for picking several.",
 		added: [
+			"The 3D view has a new bar in the New Layout: the most used tools in one bar, a row over it for what is picked and the tool's options, and the axes, camera position and speed at the top right.",
+			"Duplicate, Delete and Insert are on the 3D view's bar.",
 			"Several instances picked: Properties shows what they share and changes them all at once, as one step to undo. Values that differ show —. A Roswaal object's setting and a property of the same name are one row, so a BloomEffect and a SketchbookEffect are turned off together.",
 			"DataModel on a touch screen: Add to selection beside the filter, and each tap adds a row or takes it out.",
 		],

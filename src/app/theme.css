@@ -26762,6 +26762,239 @@ textarea.tb:where(:disabled) {
 	}
 }
 
+/* The New Layout's bar: one row over one bar, and the View chip at the top
+   right. See NextBar.tsx. */
+.vp-dock--next {
+	align-items: center;
+	gap: 8px;
+	/* Its own width: from `left: 50%` it would have only half the window's. */
+	width: max-content;
+	max-width: calc(100% - var(--edge) * 2);
+	--vp-row: 36px;
+}
+
+.vp-dock--finger {
+	--vp-row: 44px;
+}
+
+.vp-said {
+	align-self: flex-start;
+}
+
+.vp-row {
+	display: flex;
+	justify-content: center;
+	gap: 8px;
+	max-width: 100%;
+	pointer-events: none;
+}
+
+.vp-row > * {
+	pointer-events: auto;
+}
+
+.vp-chip,
+.vp-row > .vp-snap {
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-width: var(--vp-row);
+	height: var(--vp-row);
+	padding: 0 10px;
+	font: inherit;
+	font-size: var(--text-sm);
+	white-space: nowrap;
+	color: var(--fg);
+	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+}
+
+.vp-chip {
+	cursor: pointer;
+}
+
+.vp-chip:hover:not(:disabled) {
+	background: var(--bg-hover);
+}
+
+.vp-chip.on {
+	background: color-mix(in srgb, var(--accent) 20%, var(--bg-panel));
+}
+
+.vp-chip:disabled {
+	color: var(--fg-muted);
+	cursor: default;
+}
+
+.vp-pick {
+	min-width: 0;
+	max-width: 220px;
+}
+
+.vp-pick-said {
+	display: grid;
+	min-width: 0;
+	line-height: 1.2;
+	text-align: start;
+}
+
+.vp-pick-said > * {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.vp-pick-said small {
+	font-size: 11px;
+	color: var(--fg-muted);
+}
+
+.vp-options {
+	position: relative;
+	display: inline-flex;
+}
+
+.vp-options-pop {
+	position: absolute;
+	right: 0;
+	bottom: calc(100% + 8px);
+	z-index: 5;
+	display: grid;
+	gap: 8px;
+	padding: 10px;
+	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+}
+
+.vp-options-pop .vp-chip {
+	justify-content: flex-start;
+	box-shadow: none;
+}
+
+.vp-dock--finger .vp-snap {
+	min-height: 44px;
+	font-size: var(--text-sm);
+}
+
+.vp-dock--finger .vp-snap input[type="checkbox"] {
+	width: 22px;
+	height: 22px;
+}
+
+.vp-dock--finger .vp-step {
+	width: 64px;
+	height: 32px;
+	font-size: 16px;
+}
+
+.vp-dock .side-strip.vp-bar--next {
+	gap: 12px;
+}
+
+.vp-bar--next .vp-tile {
+	min-width: 60px;
+	height: 46px;
+}
+
+/* A finger's tiles: 44 points and icons alone, whatever the window's width. */
+.vp-dock--finger .vp-bar--next .vp-group {
+	gap: 8px;
+}
+
+.vp-dock--finger .vp-bar--next .vp-tile {
+	min-width: 44px;
+	width: 44px;
+	height: 44px;
+	padding: 0;
+}
+
+.vp-dock--finger .vp-bar--next .vp-tile-label {
+	display: none;
+}
+
+@media (max-width: 1499px) {
+	.vp-dock:not(.vp-dock--finger) .vp-bar--next .vp-tile-label {
+		display: inline;
+	}
+}
+
+.vp-view {
+	position: absolute;
+	top: var(--chrome-top);
+	right: calc(var(--edge) * 2 + var(--right-w, 0px) + env(safe-area-inset-right, 0px));
+	z-index: 4;
+	--vp-row: 44px;
+}
+
+.vp-view-card {
+	display: grid;
+	justify-items: center;
+	gap: 4px;
+	padding: 4px;
+	font-size: var(--text-sm);
+	font-variant-numeric: tabular-nums;
+	background: color-mix(in srgb, var(--bg-panel) 88%, transparent);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+}
+
+.vp-view-rate {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-height: 24px;
+	padding: 0 6px;
+	font: inherit;
+	font-size: 11px;
+	color: var(--fg-muted);
+	background: none;
+	border: 0;
+	cursor: pointer;
+}
+
+.vp-view-more {
+	display: none;
+	justify-items: center;
+	gap: 4px;
+	padding: 0 6px 6px;
+}
+
+.vp-view-more > span {
+	white-space: pre;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.vp-view.open .vp-view-more {
+	display: grid;
+}
+
+.vp-view--finger .vp-view-button {
+	width: 44px;
+	padding: 0;
+}
+
+.vp-view--finger .vp-view-card {
+	position: absolute;
+	top: calc(100% + 8px);
+	right: 0;
+	display: none;
+}
+
+.vp-view--finger.open .vp-view-card {
+	display: grid;
+}
+
+.vp-view--finger .vp-speed-field {
+	min-height: 44px;
+}
+
 /* Rendering: the place editor's switches, steps, views and frame stats. */
 .render-switch {
 	display: flex;

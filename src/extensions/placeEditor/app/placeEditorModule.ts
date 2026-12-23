@@ -7,6 +7,7 @@
 
 export { Benchmark } from "./Benchmark.jsx";
 export { GizmoSection } from "./GizmoSection.jsx";
+export { NextViewportBar } from "./NextBar.jsx";
 export {
 	MeshesPanel,
 	PlaceSummary,

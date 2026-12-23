@@ -8,7 +8,7 @@ const view = readFileSync(
 
 describe("the 3D view's bar while the on-screen keyboard rises", () => {
 	const hook = view.slice(
-		view.indexOf("function useKeyboardOver"),
+		view.indexOf("export function useKeyboardOver"),
 		view.indexOf("export function ViewportBar"),
 	);
 

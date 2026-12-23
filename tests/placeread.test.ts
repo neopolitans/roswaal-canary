@@ -269,9 +269,11 @@ describe("Explorer and Properties", () => {
 		expect(text).not.toContain("stamp.current");
 		// A write names its instance by the number read with its version.
 		expect(text).not.toMatch(/api\.place(Property|Attribute|Tag)\([^)]*target\.index/);
-		// Properties' values, and a name typed over in a row of the tree.
-		expect(text.split("queueChange(").length - 1).toBe(2);
+		// Properties' values, a name typed over in a row of the tree, and a value set on
+		// several picked, whose numbers are of the version Properties was given with them.
+		expect(text.split("queueChange(").length - 1).toBe(3);
 		expect(text).toContain("at: from.stamp,");
+		expect(text).toContain("at: target.stamp,");
 		expect(text).toContain("at: read.stamp,");
 		expect(text).toContain('api.placeProperty(against, read.index, "Name", name)');
 		// One change to the tree, and several sent as one (a deletion of many): each at its read version.

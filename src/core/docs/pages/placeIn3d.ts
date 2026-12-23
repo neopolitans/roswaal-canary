@@ -177,6 +177,10 @@ export function placeEditorMovingPage(): DocPage {
 						"Pick in a box on a touch screen",
 						"**Box** in the bar, then drag a finger: it adds what the box takes in, and a tap adds or takes out",
 					],
+					[
+						"Pick things the view does not draw, such as effects in Lighting",
+						"Pick them in DataModel: what is picked there is picked here, and Properties shows what they share",
+					],
 					["Pick nothing", "`Esc`, or **Clear** on a touch screen"],
 					[
 						"Open the menu for what is picked",

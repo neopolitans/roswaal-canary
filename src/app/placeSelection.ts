@@ -24,11 +24,15 @@ export type ClickMode = "only" | "toggle" | "range" | "addRange";
 /**
  * The keys a click is read by. This is the author's mapping, the reverse of
  * Studio's: Ctrl (Cmd on a Mac) picks a run of rows, and Shift adds a row or
- * takes it out. Ctrl and Shift together add the run.
+ * takes it out. Ctrl and Shift together add the run. `adding`, Add to
+ * selection on for a finger (selectAdding.ts), is Shift for a tap.
  */
-export function clickMode(e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): ClickMode {
+export function clickMode(
+	e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean },
+	adding = false,
+): ClickMode {
 	if (e.ctrlKey || e.metaKey) return e.shiftKey ? "addRange" : "range";
-	return e.shiftKey ? "toggle" : "only";
+	return e.shiftKey || adding ? "toggle" : "only";
 }
 
 /** The instance Properties shows: the last one picked. */

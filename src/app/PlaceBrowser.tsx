@@ -206,7 +206,19 @@ import {
 import { holdsRowStill, PROPERTY_DRAG, type PropertyDrag } from "./propertyDrag.js";
 import { RoswaalIcon, useRoswaalObjects, useSketchbookEffect } from "./roswaalObjectsOn.jsx";
 import { type SlideHow, SliderField, sliderHeld } from "./SliderField.jsx";
+import {
+	type ManyWrite,
+	manyFields,
+	manyHeading,
+	MIXED,
+	type SharedRow,
+	setOnEvery,
+	sharedGroups,
+	sharedRows,
+	writeMany,
+} from "./placeMany.js";
 import { carriesOn, joinsBurst, type Press } from "./scrub.js";
+import { selectAdding, useSelectAdding } from "./selectAdding.js";
 import {
 	SERVICE_GROUPS_FIRST,
 	type ServiceChoice,
@@ -538,6 +550,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	selectionRef.current = selection;
 	const selected = primaryOf(selection);
 	const chosen = useMemo(() => new Set(selection.items), [selection.items]);
+	// Add to selection, for a finger: taps add rows, as on the graph (selectAdding.ts).
+	const addingRows = useSelectAdding();
 	const { onSelect, onOpenPlace, placeOpen } = props;
 	// The DataModel row's own fold: the services under it.
 	const [placeShut, setPlaceShut] = useState(false);
@@ -1011,7 +1025,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 
 	/**
 	 * A click on a row, read by `clickMode`: alone, or with Ctrl or Shift to pick
-	 * many. Properties follows the last picked while it is open.
+	 * many, or a tap with Add to selection on. Properties follows the last
+	 * picked while it is open, and shows what they share with several.
 	 */
 	const clickPick = (
 		index: number,
@@ -1019,7 +1034,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	) => {
 		// A reference being picked in Properties takes the row instead.
 		if (offerRefPick([index])) return;
-		const mode = clickMode(e);
+		const mode = clickMode(e, selectAdding.get());
 		const row = rows.find((r) => r.kind === "node" && r.index === index);
 		if (mode === "only") {
 			if (row?.kind === "node" && row.match) reveal(index);
@@ -1672,6 +1687,17 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					spellCheck={false}
 					onChange={(e) => setFilter(e.target.value)}
 				/>
+				{/* Shift for a finger, the graph's own toggle: a tap adds a row or takes it out. */}
+				<button
+					type="button"
+					className={cx("tb icon-only place-add-select", addingRows && "on")}
+					title="Add to selection: a tap adds a row to what is picked, or takes it out, as Shift does"
+					aria-label="Add to selection"
+					aria-pressed={addingRows}
+					onClick={() => selectAdding.set(!addingRows)}
+				>
+					<Icon name="selectAdd" size={15} />
+				</button>
 				<button
 					className="tb icon-only"
 					title={`Read ${file} again`}
@@ -2626,6 +2652,300 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 					/>
 				) : (
 					<p className="place-note">Reading…</p>
+				)}
+			</div>
+		</div>
+	);
+});
+
+/** Sends one of several picked's changes: a property, an attribute, or a Roswaal object's setting. */
+function sendManyWrite(stamp: string, index: number, w: ManyWrite): Promise<PlaceWritten> {
+	if (w.kind === "property") return api.placeProperty(stamp, index, w.property, w.value);
+	return api.placeAttribute(
+		stamp,
+		index,
+		w.set ? { name: w.name, set: w.set, value: w.value } : { name: w.name, value: w.value },
+	);
+}
+
+export interface PlaceManyPropertiesProps
+	extends Pick<
+		PlacePropertiesProps,
+		"onPick" | "onClose" | "editable" | "confirmEdit" | "onWritten" | "onRefused" | "onReadOnly"
+	> {
+	/** The last picked, by the version of the place every one of `items` is numbered in. */
+	target: PlaceTarget;
+	/** Every picked instance, the last picked last: `target.index`. */
+	items: readonly number[];
+}
+
+/**
+ * The Properties panel with several instances picked, as Studio's has it:
+ * the rows they all have (placeMany.ts), "—" where their values differ, and
+ * a value set on every one of them at once, as one step to undo. Name is
+ * not among them, and tags are not.
+ */
+export const PlaceManyProperties = memo(function PlaceManyProperties(
+	props: PlaceManyPropertiesProps,
+) {
+	const { target, items, onPick, onClose, editable, confirmEdit, onWritten, onRefused } = props;
+	const { onReadOnly } = props;
+	const next = useNextLayout();
+	const roswaalOn = useRoswaalObjects();
+	const [infos, setInfos] = useState<PlaceInstanceInfo[] | null>(null);
+	const [problem, setProblem] = useState<string | null>(null);
+	const [busy, setBusy] = useState<string | null>(null);
+	const [refused, setRefused] = useState<{ name: string; message: string } | null>(null);
+	const [shut, setShut] = useState<ReadonlySet<string>>(new Set());
+	const key = items.join(",");
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `key` is `items`, by value.
+	useEffect(() => {
+		let live = true;
+		setProblem(null);
+		Promise.all(items.map((index) => api.placeInstance(target.stamp, index))).then(
+			(answers) => live && setInfos(answers),
+			(err: Error) => live && setProblem(err.message),
+		);
+		return () => {
+			live = false;
+		};
+	}, [target.stamp, key]);
+	// Read for these, not for the ones picked before.
+	const shownInfos =
+		infos && infos.length === items.length && infos.every((info, i) => info.index === items[i])
+			? infos
+			: null;
+	const rows = useMemo(
+		() => (shownInfos ? sharedRows(shownInfos.map((info) => manyFields(info, roswaalOn))) : null),
+		[shownInfos, roswaalOn],
+	);
+	const outline = currentOutline();
+	const classes = items.map((index) => {
+		const mark = outline?.roswaal?.[index];
+		const shown = roswaalShown(mark, roswaalOn);
+		const node = outline?.nodes[index];
+		return shown ?? (node ? outline!.classes[node[0]] : target.className);
+	});
+	const heading = manyHeading(classes);
+	const oneClass = classes.every((c) => c === classes[0]);
+
+	const begin = useCallback(
+		async () => (confirmEdit ? confirmEdit(target) : false),
+		[confirmEdit, target],
+	);
+	/** One value set on every picked: one change in its turn (placeQueue.ts), one step to undo. */
+	const write = useCallback(
+		async (row: SharedRow, writes: ManyWrite[]) => {
+			setBusy(row.name);
+			setRefused(null);
+			const label = `${row.label} of ${heading}`;
+			let failed: unknown = null;
+			try {
+				await queueChange(historyKey(), {
+					at: target.stamp,
+					send: async (against) => {
+						const done = await writeMany(items, writes, against, sendManyWrite, label);
+						failed = done.failed;
+						const answers = done.answers as PlaceWritten[];
+						const last = answers.at(-1);
+						if (!last) throw failed;
+						for (const a of answers) writtenStamps.add(a.stamp);
+						return {
+							stamp: last.stamp,
+							step: done.step,
+							after: () => {
+								if (!failed) setInfos(answers.map((a) => a.instance));
+								onWritten?.(last.stamp);
+							},
+						};
+					},
+				});
+				if (failed) throw failed;
+			} catch (err) {
+				const message = errorMessage(err);
+				setRefused({ name: row.name, message });
+				const refusal = err instanceof PlaceRefusal ? err : null;
+				if (refusal?.reason !== "behind")
+					onRefused?.(`${label} was not changed`, `${message} What was not written is as it was.`);
+			} finally {
+				setBusy(null);
+			}
+		},
+		[heading, items, target.stamp, onWritten, onRefused],
+	);
+
+	return (
+		<div className="place-properties place-many">
+			{next ? (
+				<PanelHead
+					heading={
+						<Heading
+							name={heading}
+							kind="Picked together"
+							color="var(--bg-input)"
+							glyph={<Icon name="selectAdd" size={15} />}
+							readOnly={!editable}
+						/>
+					}
+				/>
+			) : (
+				<PanelHead sub={heading}>
+					<button
+						className="tb icon-only"
+						title="Stop showing these instances"
+						aria-label="Close"
+						onClick={onClose}
+					>
+						<Icon name="close" size={14} />
+					</button>
+				</PanelHead>
+			)}
+			<div className="place-props">
+				{!next && (
+					<div className="place-props-head">
+						<Ident
+							className="place-ident"
+							name={heading}
+							kind="Picked together: what they share, set on every one"
+							color="transparent"
+							glyph={<Icon name="selectAdd" size={20} />}
+						/>
+					</div>
+				)}
+				{!editable && (
+					<p className="place-note place-readonly">
+						{READ_ONLY}
+						{next && onReadOnly && (
+							<>
+								{" "}
+								<button type="button" className="tb" onClick={onReadOnly}>
+									Enable place editing
+								</button>
+							</>
+						)}
+					</p>
+				)}
+				{editable && target.studio && (
+					<p className="place-summary place-studio">
+						Studio has this place open. Its next save puts back the values it has.
+					</p>
+				)}
+				{problem ? (
+					<p className="place-note">{problem}</p>
+				) : !rows ? (
+					<p className="place-note">Reading…</p>
+				) : rows.length === 0 ? (
+					<p className="place-note">They have no properties in common.</p>
+				) : (
+					<div className="place-groups place-instance-groups">
+						{sharedGroups(rows).map(([category, list]) => (
+							<div className="place-group" key={category}>
+								<SectionHead
+									title={category}
+									count={list.length}
+									open={!shut.has(category)}
+									onToggle={() =>
+										setShut((was) => {
+											const next = new Set(was);
+											if (next.has(category)) next.delete(category);
+											else next.add(category);
+											return next;
+										})
+									}
+								/>
+								{!shut.has(category) &&
+									list.map((row, i) => {
+										const p = row.property;
+										// A value shown as several rows: its name once, above its parts.
+										const groupHead = p.group && list[i - 1]?.property.group !== p.group && (
+											<div className="place-prop place-prop-group">
+												<span className="place-prop-name">{p.group}</span>
+											</div>
+										);
+										// A slider only where every one has the same: values that differ are typed.
+										const range = row.mixed
+											? null
+											: row.range
+												? { ...row.range, soft: false }
+												: oneClass
+													? sliderOf(target.className, p)
+													: null;
+										return (
+											<Fragment key={row.name}>
+												{groupHead}
+												<div
+													className={cx(
+														"place-prop",
+														p.sub && "place-prop-sub",
+														editable && p.edit && "place-prop-editable",
+														editable && !p.edit && "place-prop-readonly",
+														editable &&
+															FIELDS_ACROSS.has(p.edit?.kind ?? "") &&
+															"place-prop-fields",
+														editable && range && "place-prop-slider",
+														row.mixed && "place-prop--mixed",
+													)}
+													title={
+														row.mixed
+															? `${row.label}: ${p.type}. The values differ; a value set here is set on every one.`
+															: `${row.label}: ${p.type}.`
+													}
+												>
+													<span className="place-prop-name">{row.label}</span>
+													<span className="place-prop-value">
+														{editable && p.edit ? (
+															<PropEditor
+																key={`${row.name}:${p.value}:${JSON.stringify(p.edit.value)}`}
+																property={{ ...p, name: row.label }}
+																edit={p.edit}
+																mixed={row.mixed}
+																mixedParts={row.mixedParts}
+																busy={busy === row.name}
+																begin={begin}
+																// Asked through `begin` once more: at once while editing is on,
+																// which is the only time a field here can be changed.
+																commit={async (value) => {
+																	await setOnEvery(row, value, {
+																		begin,
+																		write: (writes) => write(row, writes),
+																	});
+																}}
+																range={range}
+															/>
+														) : (
+															<>
+																<span className="place-prop-shown">
+																	{p.color && (
+																		<span
+																			className="place-swatch"
+																			style={{ background: p.color }}
+																		/>
+																	)}
+																	{p.ref !== undefined ? (
+																		<button className="place-ref" onClick={() => onPick(p.ref!)}>
+																			<Icon name="instance" size={12} />
+																			{p.value}
+																		</button>
+																	) : (
+																		<PropValue value={p.value} />
+																	)}
+																</span>
+																{editable && <ReadOnlyMark />}
+															</>
+														)}
+													</span>
+													{refused?.name === row.name && (
+														<span className="place-prop-refused" role="alert">
+															{refused.message}
+														</span>
+													)}
+												</div>
+											</Fragment>
+										);
+									})}
+							</div>
+						))}
+					</div>
 				)}
 			</div>
 		</div>
@@ -3831,12 +4151,18 @@ function FieldsEditor({
 	edit,
 	busy,
 	write,
+	mixedParts,
 }: {
 	property: PlaceProperty;
 	edit: PropertyEdit;
 	busy: boolean;
 	/** Writes the value, asking first; false when it was not asked for. */
 	write: (value: unknown) => Promise<boolean>;
+	/**
+	 * Several picked: the components whose values differ, empty with "—"
+	 * over them. One left so is sent as null, and each keeps its own.
+	 */
+	mixedParts?: boolean[];
 }) {
 	const group = useRef<HTMLDivElement>(null);
 	// The texts last sent: the blur that follows an Enter does not send them again.
@@ -3862,6 +4188,8 @@ function FieldsEditor({
 				texts: (edit.value as number[]).map((n, i) => componentText(n, !!edit.whole?.[i])),
 				whole: (edit.fields ?? []).map((_, i) => !!edit.whole?.[i]),
 			};
+	// Of several picked, a component that differs is empty, "—" over it.
+	if (mixedParts) row.texts = row.texts.map((t, i) => (mixedParts[i] ? "" : t));
 	const label = cf ? (turning ? "Orientation" : "Position") : undefined;
 	const inputs = () => [...(group.current?.querySelectorAll("input") ?? [])];
 	const putBack = () => {
@@ -3874,9 +4202,14 @@ function FieldsEditor({
 		const texts = inputs().map((input) => input.value.trim());
 		const key = texts.join("\n");
 		if (texts.every((t, i) => t === row.texts[i]) || key === sent.current) return;
-		const numbers: number[] = [];
+		const numbers: (number | null)[] = [];
 		for (const [i, t] of texts.entries()) {
 			const name = label ? `${label} ${row.fields[i]}` : row.fields[i];
+			// Left as it was where they differ: each keeps its own (placeMany.ts's `ownValue`).
+			if (mixedParts?.[i] && t === "") {
+				numbers.push(null);
+				continue;
+			}
 			const n = Number(t);
 			if (t === "" || !Number.isFinite(n)) return setWhy(`${name} is a number`);
 			if (row.whole[i] && !Number.isInteger(n)) return setWhy(`${name} is a whole number`);
@@ -3913,6 +4246,7 @@ function FieldsEditor({
 						<input
 							className="tb place-edit-field"
 							defaultValue={row.texts[i]}
+							placeholder={mixedParts?.[i] ? MIXED : undefined}
 							readOnly={busy}
 							inputMode="decimal"
 							spellCheck={false}
@@ -4067,6 +4401,8 @@ function PropEditor({
 	range,
 	owner,
 	ownerName,
+	mixed = false,
+	mixedParts,
 }: {
 	property: PlaceProperty;
 	edit: PropertyEdit;
@@ -4080,6 +4416,10 @@ function PropEditor({
 	/** For a reference: the instance that holds it, by outline index and by name. */
 	owner?: number;
 	ownerName?: string;
+	/** Several picked, whose values differ: "—" in the field, and a tick neither on nor off. */
+	mixed?: boolean;
+	/** For a vector or a part of a CFrame of several picked: which components differ. */
+	mixedParts?: boolean[];
 }) {
 	// A reference's picker is open, or a slider is being typed over.
 	const [editing, setEditing] = useState(false);
@@ -4259,6 +4599,23 @@ function PropEditor({
 		);
 	}
 
+	if (edit.kind === "bool" && mixed) {
+		// Neither on nor off: a press turns every one on, as Studio's tick does.
+		return (
+			<button
+				className="place-bool place-edit place-bool-mixed"
+				disabled={busy}
+				aria-pressed="mixed"
+				aria-label={property.name}
+				title="On for some, off for others: press to turn it on for every one"
+				onClick={() => void write(true)}
+			>
+				<i aria-hidden>–</i>
+				{MIXED}
+			</button>
+		);
+	}
+
 	if (edit.kind === "bool") {
 		const on = edit.value === true;
 		return (
@@ -4275,13 +4632,21 @@ function PropEditor({
 	}
 
 	if (edit.kind === "vector" || edit.kind === "cframe")
-		return <FieldsEditor property={property} edit={edit} busy={busy} write={write} />;
+		return (
+			<FieldsEditor
+				property={property}
+				edit={edit}
+				busy={busy}
+				write={write}
+				mixedParts={mixed ? mixedParts : undefined}
+			/>
+		);
 
 	if (edit.kind === "enum") {
 		return (
 			<select
 				className="tb place-edit-field"
-				value={picked ?? (edit.value as number)}
+				value={picked ?? (mixed ? "" : (edit.value as number))}
 				disabled={busy}
 				aria-label={property.name}
 				onChange={async (e) => {
@@ -4295,6 +4660,11 @@ function PropEditor({
 					}
 				}}
 			>
+				{mixed && (
+					<option value="" disabled>
+						{MIXED}
+					</option>
+				)}
 				{(edit.items ?? []).map((item) => (
 					<option key={item.value} value={item.value}>
 						{item.name}
@@ -4304,7 +4674,7 @@ function PropEditor({
 		);
 	}
 
-	if (range && !editing && (edit.kind === "number" || edit.kind === "int")) {
+	if (range && !editing && !mixed && (edit.kind === "number" || edit.kind === "int")) {
 		return (
 			<SliderField
 				label={property.name}
@@ -4334,7 +4704,7 @@ function PropEditor({
 				<button
 					ref={swatch}
 					type="button"
-					className="place-colour"
+					className={cx("place-colour", mixed && !pickedColour && "place-colour-mixed")}
 					style={
 						{ "--swatch": hexOf(pickedColour ?? (edit.value as number[])) } as React.CSSProperties
 					}
@@ -4354,7 +4724,8 @@ function PropEditor({
 					onCancel={() => setPicking(false)}
 					onCommit={(rgb) => {
 						setPicking(false);
-						if (rgb.join() === (edit.value as number[]).join()) return;
+						// Of several that differ, the one shown is set on every one too.
+						if (!mixed && rgb.join() === (edit.value as number[]).join()) return;
 						setPickedColour(rgb);
 						void write(rgb).finally(() => setPickedColour(null));
 					}}
@@ -4367,6 +4738,7 @@ function PropEditor({
 				range={range}
 				// A slider typed over is the slider again once its field is done.
 				autoFocus={editing}
+				mixed={mixed}
 				write={write}
 				onDone={editing ? () => setEditing(false) : undefined}
 			/>
@@ -4384,6 +4756,7 @@ function TextEditor({
 	busy,
 	range,
 	autoFocus,
+	mixed = false,
 	write,
 	onDone,
 }: {
@@ -4392,6 +4765,8 @@ function TextEditor({
 	busy: boolean;
 	range?: SliderRange | null;
 	autoFocus: boolean;
+	/** Several picked, whose values differ: empty, "—" over it, until something is typed. */
+	mixed?: boolean;
 	write: (value: unknown) => Promise<boolean>;
 	/** For a slider's field: back to the slider. */
 	onDone?: () => void;
@@ -4399,7 +4774,7 @@ function TextEditor({
 	const [why, setWhy] = useState<string | null>(null);
 	// The text last sent: the blur that follows an Enter does not send it again.
 	const sent = useRef<string | null>(null);
-	const initial = fieldText(edit, property.type);
+	const initial = mixed ? "" : fieldText(edit, property.type);
 
 	const finish = async (input: HTMLInputElement) => {
 		const text = input.value;
@@ -4423,7 +4798,7 @@ function TextEditor({
 				autoFocus={autoFocus}
 				defaultValue={initial}
 				readOnly={busy}
-				placeholder={edit.kind === "string" ? "empty" : undefined}
+				placeholder={mixed ? MIXED : edit.kind === "string" ? "empty" : undefined}
 				inputMode={edit.kind === "string" ? "text" : edit.kind === "number" ? "decimal" : "numeric"}
 				spellCheck={false}
 				aria-label={property.name}

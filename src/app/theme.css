@@ -28226,3 +28226,47 @@ button.heading-tile.on {
 .datamodel-empty-actions .tb {
 	justify-content: center;
 }
+
+/* ------------------------------------------------------------ several picked
+
+   DataModel's Add to selection, for a finger: only on a touch screen, where
+   there is no Shift. Properties with several picked: "—" where the values
+   differ, and a tick or a switch that is neither on nor off. */
+.place-browser-head .place-add-select {
+	display: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+	.place-browser-head .place-add-select {
+		display: inline-flex;
+	}
+}
+
+.place-bool.place-bool-mixed > i {
+	background: var(--border-strong);
+	border-color: var(--border-strong);
+	color: var(--fg);
+}
+
+.place-colour.place-colour-mixed {
+	background: repeating-linear-gradient(
+		135deg,
+		var(--border-strong) 0 3px,
+		transparent 3px 6px
+	);
+}
+
+.place-prop--mixed .place-edit-field::placeholder {
+	color: var(--fg-faint);
+	opacity: 1;
+}
+
+@media (hover: none) and (pointer: coarse) {
+	.place-instance-groups .place-bool.place-edit.place-bool-mixed > i {
+		background: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+	}
+
+	.place-instance-groups .place-bool.place-edit.place-bool-mixed > i::after {
+		transform: translateX(9px);
+	}
+}

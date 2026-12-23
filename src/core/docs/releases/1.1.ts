@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.28",
+		date: "2026-12-23",
+		headline:
+			"Release candidate 28: several instances changed at once in Properties, and picked by a tap in DataModel.",
+		added: [
+			"Several instances picked: Properties shows what they share and changes them all at once, as one step to undo. Values that differ show —. A Roswaal object's setting and a property of the same name are one row, so a BloomEffect and a SketchbookEffect are turned off together.",
+			"DataModel on a touch screen: Add to selection beside the filter, and each tap adds a row or takes it out.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.27",
 		date: "2026-12-23",
 		headline:

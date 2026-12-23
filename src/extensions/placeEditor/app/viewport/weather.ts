@@ -40,8 +40,10 @@
  * drips where that roof goes on in from its edge to where the first map
  * shows it, so rain reaches it there, and the first shows a higher roof over
  * its lower side (UNDER_OPEN). Under an edge of the first map, a lower roof
- * as far out as it, or the edge's own underside, is what drips: the drop
- * hangs from that.
+ * as far out as it, or the edge's own underside: each drop falls onto that,
+ * splashes, and hangs and falls again from there, its two falls no more
+ * than DRIP_MOST together. In a coarse cell, a ring's or a touch screen's,
+ * an edge is a step within one texel (DRIP_SHARP), not a steep roof's slope.
  *
  * Wetness and SnowCover are worked out in the lit shaders, in pipelines
  * built for them alone (webgpu.ts's ownShader, webgl2.ts's mainFor), so the
@@ -331,6 +333,8 @@ const DRIP_WIDTH = STREAK_WIDTH * 1.5;
 const DRIP_SPLASH = 0.14;
 /** Seconds a drip hangs at the edge at least, growing, before it lets go: the edge's line of drops. */
 const DRIP_HANG = 0.15;
+/** The share of a two-stage drip's hanging (weatherDrip) at the lower roof it fell onto. */
+const DRIP_GATHER = 0.8;
 /** Drips from each cell at once, each its own turn and place along the edge: two, for the edge to read as a line of them. */
 const DRIPS_A_CELL = 2;
 /** The share of the falling's reach drips are drawn to. */
@@ -563,6 +567,29 @@ export function weatherBlock(
 const SPLASH_SHAPE =
 	"(1.0 - smoothstep(0.1, 0.3, abs(length(uv) - 0.62))) * smoothstep(-0.6, 0.0, uv.y)";
 
+/**
+ * Whether the first map's step from `a` to `b`, `stride` texels on along
+ * `way` from `t`, is an edge, not a steep roof's slope read over a coarse
+ * cell (a ring's, or a touch screen's): it steps DRIP_STEP within one texel,
+ * at either end of the cell or between, the slope at its ends taken off the
+ * middle. Two reads, each once. As WGSL, or GLSL by `gl`; `flag` the bool it
+ * sets. Read only where the cell's step passed, and the cell is coarse.
+ */
+const DRIP_SHARP = (gl: boolean, flag: string, way: string, a: string, b: string) => {
+	const read = (at: string) =>
+		gl ? `texelFetch(roofMap, ${at}, 0).r` : `textureLoad(roofMap, ${at}, 0)`;
+	const v = gl ? "float" : "let";
+	const w = gl ? `ivec2${way}` : `vec2i${way}`;
+	return `if (${flag} && stride > 1) {
+		${v} ${flag}A = ${read(`t + ${w}`)};
+		${v} ${flag}B = ${read(`t + ${w} * (stride - 1)`)};
+		${v} ${flag}0 = (${flag}A - ${a}) * deep;
+		${v} ${flag}1 = (${b} - ${flag}B) * deep;
+		${v} ${flag}M = (${flag}B - ${flag}A) * deep - (${flag}0 + ${flag}1) * 0.5 * ${gl ? "float" : "f32"}(stride - 2);
+		${flag} = max(max(abs(${flag}0), abs(${flag}1)), abs(${flag}M)) > ${DRIP_STEP};
+	}`;
+};
+
 /** Studs a lower roof's top may rise UNDER_IN[0] in from its edge: up a slope. */
 const UNDER_RISE = (0.6 + 0.75 * UNDER_IN[0]).toFixed(2);
 /** Studs off the slope through its edge and that rise the lower roof may be UNDER_IN[1] in: its tiles. */
@@ -610,8 +637,9 @@ const UNDER_OPEN = (gl: boolean) => {
  * studs in from its edge and the first map shows it there, so rain reaches
  * it (UNDER_OPEN): seven more reads, each once, only where the first map
  * has no edge. Where it has one, one read of the map under at its higher
- * side, for a lower roof under that edge, or the edge's underside, that the
- * drop hangs from.
+ * side, for a lower roof under that edge, or the edge's underside, that
+ * each drop lands on and then falls from; and in a coarse cell, two more
+ * of the first map each way to tell a step from a slope (DRIP_SHARP).
  */
 const DRIP_WGSL = /* wgsl */ `// Rain running off an edge: see weather.ts's weatherDrips.
 // The m-th cell of a ring: a square \`side\` cells a side less its \`hole\`,
@@ -662,6 +690,9 @@ fn weatherDrip(k: vec2f, n: u32) -> WOut {
 	let deep = wu.roof[3].x;
 	var byAcross = abs(across - here) * deep > ${DRIP_STEP} && min(here, across) < 1.0;
 	var byAlong = abs(along - here) * deep > ${DRIP_STEP} && min(here, along) < 1.0;
+	// In a coarse cell, a ring's or a touch screen's, a steep roof's slope is no edge.
+	${DRIP_SHARP(false, "byAcross", "(1, 0)", "here", "across")}
+	${DRIP_SHARP(false, "byAlong", "(0, 1)", "here", "along")}
 	let firstEdge = byAcross || byAlong;
 	if (!firstEdge && wu.drip[2].w > 0.5) {
 		// A lower roof's edge under a higher one, in the map under it.
@@ -701,12 +732,42 @@ fn weatherDrip(k: vec2f, n: u32) -> WOut {
 	let first = byAcross && (!byAlong || (s & 1u) == 1u);
 	let there = select(along, across, first);
 	var top = min(here, there);
-	let foot = max(here, there);
+	var foot = max(here, there);
+	// From rest to rain's speed, then at it.
+	let speed = length(wu.fall.xyz);
+	let tc = speed / ${DRIP_GRAVITY};
+	let sc = 0.5 * speed * tc;
+	// Under the higher side, in the map under the first (from Level 22): a lower roof as far out as
+	// this edge, or the edge's own underside. A drip falls onto that, and hangs from it and falls on.
+	var below = foot;
 	if (firstEdge && wu.drip[2].w > 0.5) {
-		// Under the higher side, in the map under the first: a lower roof as far out as this edge, or
-		// the edge's own underside. What runs off the edge drips from that, over where it lands.
-		let below = textureLoad(roofUnder, t + select(vec2i(0, stride), vec2i(stride, 0), first) * i32(there < here), 0);
-		if ((foot - below) * deep > ${DRIP_STEP}) { top = below; }
+		let under = textureLoad(roofUnder, t + select(vec2i(0, stride), vec2i(stride, 0), first) * i32(there < here), 0);
+		if ((foot - under) * deep > ${DRIP_STEP}) { below = under; }
+	}
+	let two = below < foot;
+	let stages = select(1.0, 2.0, two);
+	let fall1 = min((below - top) * deep, ${DRIP_MOST}.0);
+	// Its two falls together no more than one's most.
+	let fall2 = min((foot - below) * deep, max(${DRIP_MOST}.0 - fall1, 0.0));
+	let takes1 = select(tc + (fall1 - sc) / speed, sqrt(2.0 * fall1 / ${DRIP_GRAVITY}), fall1 < sc);
+	let takes2 = select(tc + (fall2 - sc) / speed, sqrt(2.0 * fall2 / ${DRIP_GRAVITY}), fall2 < sc);
+	// One at a time from each, in its own turn, more often the harder it rains: it hangs at the
+	// edge growing, lets go (time 0), falls, and splashes; and where it fell onto a lower roof's
+	// edge, hangs and falls again from there.
+	let turn = max(mix(0.3, 0.9, weatherUnit(own + 2u)) / wu.drip[2].y, takes1 + takes2 + stages * ${(DRIP_SPLASH + DRIP_HANG).toFixed(3)});
+	// What it hangs, of its turn's time to spare: the longer from the lower roof, where it gathers.
+	let spare = turn - takes1 - takes2 - stages * ${DRIP_SPLASH};
+	let hang1 = spare * select(1.0, ${1 - DRIP_GATHER}, two);
+	var hang = hang1;
+	var time = fract(wu.cam.w / turn + weatherUnit(own + 3u)) * turn - hang1;
+	var takes = takes1;
+	if (two && time >= takes1 + ${DRIP_SPLASH}) {
+		hang = spare * ${DRIP_GATHER};
+		time = time - takes1 - ${DRIP_SPLASH} - hang;
+		takes = takes2;
+		top = below;
+	} else {
+		foot = below;
 	}
 	// At the edge, a little out over the lower side, and anywhere along it.
 	let out = f32(stride + 1) * 0.5 + select(-0.6, 0.6, there > here);
@@ -719,16 +780,6 @@ fn weatherDrip(k: vec2f, n: u32) -> WOut {
 	let drop = (foot - top) * deep;
 	let lands = foot < 1.0 && drop < ${DRIP_MOST}.0;
 	let fall = min(drop, ${DRIP_MOST}.0);
-	// From rest to rain's speed, then at it.
-	let speed = length(wu.fall.xyz);
-	let tc = speed / ${DRIP_GRAVITY};
-	let sc = 0.5 * speed * tc;
-	let takes = select(tc + (fall - sc) / speed, sqrt(2.0 * fall / ${DRIP_GRAVITY}), fall < sc);
-	// One at a time from each, in its own turn, more often the harder it rains: it hangs at the
-	// edge growing, lets go (time 0), falls, and splashes.
-	let turn = max(mix(0.3, 0.9, weatherUnit(own + 2u)) / wu.drip[2].y, takes + ${(DRIP_SPLASH + DRIP_HANG).toFixed(3)});
-	let hang = turn - takes - ${DRIP_SPLASH};
-	let time = fract(wu.cam.w / turn + weatherUnit(own + 3u)) * turn - hang;
 	let now = max(time, 0.0);
 	let was = max(time - ${DRIP_STREAK.toFixed(4)}, 0.0);
 	let gone = select(sc + speed * (now - tc), 0.5 * ${DRIP_GRAVITY} * now * now, now < tc);
@@ -831,6 +882,8 @@ void weatherDrip(vec2 k, uint n) {
 	float along = texelFetch(roofMap, t + ivec2(0, stride), 0).r;
 	bool byAcross = abs(across - here) * deep > ${DRIP_STEP} && min(here, across) < 1.0;
 	bool byAlong = abs(along - here) * deep > ${DRIP_STEP} && min(here, along) < 1.0;
+	${DRIP_SHARP(true, "byAcross", "(1, 0)", "here", "across")}
+	${DRIP_SHARP(true, "byAlong", "(0, 1)", "here", "along")}
 	bool firstEdge = byAcross || byAlong;
 	if (!firstEdge && D2.w > 0.5) {
 		float h2 = texelFetch(roofUnder, t, 0).r;
@@ -867,9 +920,32 @@ void weatherDrip(vec2 k, uint n) {
 	float there = first ? across : along;
 	float top = min(here, there);
 	float foot = max(here, there);
+	float speed = length(WU[5].xyz);
+	float tc = speed / ${DRIP_GRAVITY};
+	float sc = 0.5 * speed * tc;
+	float below = foot;
 	if (firstEdge && D2.w > 0.5) {
-		float below = texelFetch(roofUnder, t + (first ? ivec2(stride, 0) : ivec2(0, stride)) * int(there < here), 0).r;
-		if ((foot - below) * deep > ${DRIP_STEP}) top = below;
+		float under = texelFetch(roofUnder, t + (first ? ivec2(stride, 0) : ivec2(0, stride)) * int(there < here), 0).r;
+		if ((foot - under) * deep > ${DRIP_STEP}) below = under;
+	}
+	bool two = below < foot;
+	float stages = two ? 2.0 : 1.0;
+	float fall1 = min((below - top) * deep, ${DRIP_MOST}.0);
+	float fall2 = min((foot - below) * deep, max(${DRIP_MOST}.0 - fall1, 0.0));
+	float takes1 = fall1 < sc ? sqrt(2.0 * fall1 / ${DRIP_GRAVITY}) : tc + (fall1 - sc) / speed;
+	float takes2 = fall2 < sc ? sqrt(2.0 * fall2 / ${DRIP_GRAVITY}) : tc + (fall2 - sc) / speed;
+	float turn = max(mix(0.3, 0.9, weatherUnit(own + 2u)) / D2.y, takes1 + takes2 + stages * ${(DRIP_SPLASH + DRIP_HANG).toFixed(3)});
+	float spare = turn - takes1 - takes2 - stages * ${DRIP_SPLASH};
+	float hang = spare * (two ? ${1 - DRIP_GATHER} : 1.0);
+	float time = fract(WU[4].w / turn + weatherUnit(own + 3u)) * turn - hang;
+	float takes = takes1;
+	if (two && time >= takes1 + ${DRIP_SPLASH}) {
+		hang = spare * ${DRIP_GATHER};
+		time = time - takes1 - ${DRIP_SPLASH} - hang;
+		takes = takes2;
+		top = below;
+	} else {
+		foot = below;
 	}
 	float out_ = float(stride + 1) * 0.5 + (there > here ? 0.6 : -0.6);
 	float by = weatherUnit(own + 1u) * float(stride);
@@ -879,13 +955,6 @@ void weatherDrip(vec2 k, uint n) {
 	float drop = (foot - top) * deep;
 	bool lands = foot < 1.0 && drop < ${DRIP_MOST}.0;
 	float fall = min(drop, ${DRIP_MOST}.0);
-	float speed = length(WU[5].xyz);
-	float tc = speed / ${DRIP_GRAVITY};
-	float sc = 0.5 * speed * tc;
-	float takes = fall < sc ? sqrt(2.0 * fall / ${DRIP_GRAVITY}) : tc + (fall - sc) / speed;
-	float turn = max(mix(0.3, 0.9, weatherUnit(own + 2u)) / D2.y, takes + ${(DRIP_SPLASH + DRIP_HANG).toFixed(3)});
-	float hang = turn - takes - ${DRIP_SPLASH};
-	float time = fract(WU[4].w / turn + weatherUnit(own + 3u)) * turn - hang;
 	float now = max(time, 0.0);
 	float was = max(time - ${DRIP_STREAK.toFixed(4)}, 0.0);
 	float gone = now < tc ? 0.5 * ${DRIP_GRAVITY} * now * now : sc + speed * (now - tc);

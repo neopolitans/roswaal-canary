@@ -12,7 +12,7 @@ export const RELEASES_1_1: Release[] = [
 		version: "1.1.0-rc.27",
 		date: "2026-12-23",
 		headline:
-			"Release candidate 27: adornments show every property and an unset Adornee adorns the parent; references picked in the 3D view; Outline Mode for the selection; a project with a place and no graphs opens on its place; adding to a picked part from its menu; and one row height for every menu.",
+			"Release candidate 27: drips along a top roof's edge again; adornments show every property and an unset Adornee adorns the parent; references picked in the 3D view; Outline Mode for the selection; a project with a place and no graphs opens on its place; adding to a picked part from its menu; and one row height for every menu.",
 		added: [
 			"An adornment with no Adornee is drawn round its parent part, or its parent Model where the class takes one, and Properties shows Adornee as Auto: Parent. In a game it draws nothing until Adornee is set.",
 			"A reference in Properties has a pick button: tap or click an instance in the 3D view or DataModel to set it, or Cancel. Only instances it can take are picked, and a Model's PrimaryPart only among its own parts. × clears it.",
@@ -30,6 +30,7 @@ export const RELEASES_1_1: Release[] = [
 			"SelectionBox, SelectionSphere, SurfaceSelection, the handle adornments, Handles, ArcHandles and ForceField show their whole property list in Properties, Adornee and Visible among them, with Studio's defaults for a new one.",
 			"A SelectionBox or other 3D adornment added in Roswaal no longer gets a 2D GUI's AutoLocalize and SelectionBehavior properties.",
 			"On WebGL2 with FXAA, SMAA or TAA, the selection outline no longer disappears with Hidden edges off.",
+			"WeatherEffect from Level 22: drips hang along a top roof's edge as along a lower one's, fall onto the lower roof and drip again from its edge, and no longer fall from a steep roof's tiles farther off.",
 		],
 		affects: ["editor", "docs"],
 	},

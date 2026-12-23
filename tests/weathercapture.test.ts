@@ -1624,6 +1624,115 @@ describe.skipIf(!found)("A WeatherEffect on Dawn", () => {
 		},
 	);
 
+	it.skipIf(OTHER_TREE)(
+		"from Level 22 drips off Cliffside Haven's top roof's edge as off its lower roof's under it, none off its slopes and no thick column, on a computer and a touch screen",
+		{ timeout: 900_000 },
+		async () => {
+			const [w, h] = [1148, 720];
+			const place = haven();
+			const { weatherAtLevel } = await from("extensions/placeEditor/app/viewport/weather.js");
+			const turned = (eye: number[], x: number, y: number) => {
+				const pitch = (-x * Math.PI) / 180;
+				const yaw = (y * Math.PI) / 180;
+				const c = Math.cos(pitch);
+				const f = [-c * Math.sin(yaw), -Math.sin(pitch), -c * Math.cos(yaw)];
+				return camera(
+					eye,
+					eye.map((e, k) => e + f[k] * 10),
+				);
+			};
+			// From outside, over the lower roof's corner: both roofs' eaves, the same studs out, 12 studs apart.
+			const ROOFS = turned([-55.7, 110.4, 132.1], -17.2, -120.2);
+			const CORNER = turned([-55.7, 111.0, 128.2], -14.3, -123.7);
+			// Each roof's two near edges, x -45.1 and z 134.4, where what drips off them falls: 1.5 to 9.5 studs under each.
+			const along = (c: Camera, y0: number, y1: number) => {
+				const side = boxSeen(c, w, h, [-45.1, y0, 133.9], [19.1, y1, 134.4], 1);
+				return boxSeen(c, w, h, [-45.6, y0, 134.4], [-45.1, y1, 190.6], 1).map(
+					(x, i) => x | side[i],
+				);
+			};
+			// The top roof's slopes, 8 studs and more in from its edges and 8 over them.
+			const slopesOf = (c: Camera) => boxSeen(c, w, h, [-37, 121, 142.5], [11, 140, 182.5], 0);
+			/** The share of a frame's pixels in runs of `px` or more across that the drips changed: a thick column, not a drop. */
+			const thick = (d: Uint8Array, px = 7) => {
+				let n = 0;
+				for (let y = 0; y < h; y++)
+					for (let x = 0, run = 0; x < w; x++) {
+						run = d[y * w + x] ? run + 1 : 0;
+						if (run >= px) n++;
+					}
+				return n / d.length;
+			};
+			const wet = {
+				Wetness: 1,
+				Splashes: true,
+				DripAmount: 1,
+				Precipitation: "Rain",
+				Intensity: 0.8,
+			};
+			const lines: string[] = [];
+			for (const touch of [false, true]) {
+				const v = await viewOf(w, h, 25, place.scene);
+				v.view.setTerrain(place.blocks);
+				v.hold(7);
+				(v.view as unknown as { weatherQ: unknown }).weatherQ = weatherAtLevel(25, touch);
+				const kind = touch ? "touch" : "desktop";
+				/** Drips' pixels from `pose`: the frame with them, without, and what they changed. */
+				const drips = async (pose: Camera) => {
+					const run = async (lit: Lighting) => {
+						await v.run(lit, pose);
+						return (await v.run(lit, pose))[0];
+					};
+					const off = await run(place.lightingOf({ ...wet, EdgeDrips: false }));
+					const on = await run(place.lightingOf({ ...wet, EdgeDrips: true }));
+					return { on, off, d: differs(on, off) };
+				};
+				const shown = (
+					name: string,
+					on: Uint8Array,
+					d: Uint8Array,
+					masks: [Uint8Array, number][],
+				) => {
+					const out = new Uint8Array(on);
+					for (let i = 0; i < d.length; i++) {
+						for (const [m, k] of masks) if (m[i]) out[i * 4 + k] = 255;
+						if (d[i]) out.set([255, 0, 255, 255], i * 4);
+					}
+					savePng(`roofs-${kind}-${name}`, out, w, h);
+				};
+				for (const [name, pose] of [
+					["roofs", ROOFS],
+					["corner", CORNER],
+				] as const) {
+					const top = along(pose, 103.5, 111.5);
+					const lower = along(pose, 91.5, 99.5);
+					const slopes = slopesOf(pose);
+					const { on, off, d } = await drips(pose);
+					shown(name, on, d, [
+						[top, 0],
+						[lower, 2],
+						[slopes, 1],
+					]);
+					const share = (m: Uint8Array) => count(d, m) / count(m);
+					const lum = (m: Uint8Array) => luminance(on, m) - luminance(off, m);
+					lines.push(
+						`Level 25 ${touch ? "touch screen" : "computer"} ${name}: share changed by drips under the top roof's edge ${share(top).toFixed(4)} (luminance +${lum(top).toFixed(4)}), under the lower roof's ${share(lower).toFixed(4)} (+${lum(lower).toFixed(4)}), on the top roof's slopes ${share(slopes).toFixed(5)}; in runs 7 pixels or more across ${thick(d).toFixed(5)}`,
+					);
+					expect(share(lower), `${kind} ${name}`).toBeGreaterThan(0.005);
+					expect(share(top), `${kind} ${name}`).toBeGreaterThan(share(lower) * 0.5);
+					expect(lum(top), `${kind} ${name}`).toBeGreaterThan(lum(lower) * 0.5);
+					// A steep slope read over a ring's coarse cell is no edge: most of those cells are a touch screen's.
+					if (touch) expect(share(slopes), `${kind} ${name}`).toBeLessThan(0.0025);
+					expect(thick(d), `${kind} ${name}`).toBeLessThan(0.0005);
+				}
+				expect(v.view.gpuErrors()).toEqual([]);
+				v.view.destroy();
+				await v.view.gone();
+			}
+			note("roofs.txt", lines);
+		},
+	);
+
 	it.skipIf(!OUT)(
 		"draws Cliffside Haven in rain at Level 21 and 25: eaves, decks and puddles",
 		{ timeout: 900_000 },

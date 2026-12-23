@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { fitOnScreen, hangFrom } from "../src/app/menuPlace.js";
+import { fitOnScreen, hangFrom, seenHeight } from "../src/app/menuPlace.js";
 
 const view = { width: 1728, height: 1117 };
 const menu = { width: 174, height: 120 };
@@ -78,5 +78,33 @@ describe("a menu hanging from its button", () => {
 		expect(hangFrom(foot, menu, view, { side: "above" })).toEqual({ x: 100, y: 936 });
 		const top = { left: 100, top: 12, right: 160, bottom: 44 };
 		expect(hangFrom(top, menu, view, { side: "above" })).toEqual({ x: 100, y: 48 });
+	});
+});
+
+describe("the room for a menu while the on-screen keyboard is up", () => {
+	it("ends at the keyboard, wherever iOS has scrolled what can be seen", () => {
+		expect(seenHeight(1194, { height: 815, offsetTop: 0 })).toBe(815);
+		expect(seenHeight(1194, { height: 700, offsetTop: 100 })).toBe(800);
+	});
+
+	it("is the whole window with no keyboard, or no way to tell", () => {
+		expect(seenHeight(1194, { height: 1194, offsetTop: 0 })).toBe(1194);
+		expect(seenHeight(1194, null)).toBe(1194);
+	});
+
+	it("moves a menu opened low in the window above it", () => {
+		const at = fitOnScreen(
+			{ x: 255, y: 749 },
+			{ width: 360, height: 420 },
+			{ width: 834, height: seenHeight(1194, { height: 815, offsetTop: 0 }) },
+		);
+		expect(at.y + 420).toBeLessThanOrEqual(815);
+		// Opened from a point the keyboard then covers.
+		const under = fitOnScreen(
+			{ x: 255, y: 864 },
+			{ width: 360, height: 420 },
+			{ width: 834, height: 854 },
+		);
+		expect(under.y + 420).toBe(846);
 	});
 });

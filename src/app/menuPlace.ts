@@ -17,6 +17,8 @@
 
 import { type RefObject, useLayoutEffect, useState } from "react";
 
+import { keyboardUp } from "./keyboardSettle.js";
+
 export interface Point {
 	x: number;
 	y: number;
@@ -56,7 +58,8 @@ export function fitOnScreen(at: Point, size: Size, view: Size, margin = MARGIN):
 	const axis = (start: number, extent: number, room: number) => {
 		if (start + extent <= room - margin) return start;
 		// Flipped to the other side of the pointer, as a native menu does.
-		if (start - extent >= margin) return start - extent;
+		// From a point past the edge, under the on-screen keyboard: up to the edge.
+		if (start - extent >= margin) return Math.min(start, room - margin) - extent;
 		// Neither side holds it: as near the pointer as keeps its far edge on
 		// screen, and never past the near one.
 		return Math.max(margin, room - margin - extent);
@@ -89,6 +92,15 @@ function isPoint(anchor: MenuAnchor): anchor is Point {
 	return "x" in anchor;
 }
 
+/** How much of the window can be seen: down to the on-screen keyboard while it is up. */
+export function seenHeight(
+	whole: number,
+	visible?: { height: number; offsetTop: number } | null,
+): number {
+	if (!visible || !keyboardUp(visible.height, whole)) return whole;
+	return Math.min(whole, Math.round(visible.offsetTop + visible.height));
+}
+
 /** Where the menu goes before it has been measured: a first guess that the layout effect corrects. */
 function roughly(anchor: MenuAnchor): Point {
 	if (isPoint(anchor)) return anchor;
@@ -118,21 +130,57 @@ export function usePlacement(ref: RefObject<HTMLElement | null>, anchor: MenuAnc
 		const menu = ref.current;
 		if (!menu) return;
 		const place = () => {
+			const view = {
+				width: innerWidth,
+				height: seenHeight(innerHeight, window.visualViewport),
+			};
+			// Shorter than the room above the keyboard, so its list scrolls instead.
+			if (view.height < innerHeight) menu.style.maxHeight = `${view.height - MARGIN * 2}px`;
+			else menu.style.removeProperty("max-height");
 			const size = { width: menu.offsetWidth, height: menu.offsetHeight };
-			const view = { width: innerWidth, height: innerHeight };
 			const at = isPoint(anchor)
 				? fitOnScreen(anchor, size, view)
 				: hangFrom(anchor.element.getBoundingClientRect(), size, view, anchor);
-			setPlaced({ key, element, at });
+			setPlaced((was) =>
+				was?.key === key && was.element === element && was.at.x === at.x && was.at.y === at.y
+					? was
+					: { key, element, at },
+			);
 		};
 		place();
+		// The keyboard a field in the menu brings up. Some iPads send no resize
+		// while it rises, so it is looked for every frame for a second too.
+		const seen = window.visualViewport;
+		let frame = 0;
+		const rising = () => {
+			cancelAnimationFrame(frame);
+			const until = performance.now() + 1000;
+			const step = () => {
+				place();
+				if (performance.now() < until) frame = requestAnimationFrame(step);
+			};
+			frame = requestAnimationFrame(step);
+		};
+		seen?.addEventListener("resize", place);
+		seen?.addEventListener("scroll", place);
+		menu.addEventListener("focusin", rising);
+		if (menu.contains(document.activeElement)) rising();
+		const letGo = () => {
+			cancelAnimationFrame(frame);
+			seen?.removeEventListener("resize", place);
+			seen?.removeEventListener("scroll", place);
+			menu.removeEventListener("focusin", rising);
+		};
 		// A menu opened at a point is placed again as its list grows or shrinks:
 		// the palette, flipped above a wire dropped low in the window, came to
 		// float well above the drop once a search had narrowed it to one entry.
-		if (!isPoint(anchor) || typeof ResizeObserver === "undefined") return;
+		if (!isPoint(anchor) || typeof ResizeObserver === "undefined") return letGo;
 		const watch = new ResizeObserver(place);
 		watch.observe(menu);
-		return () => watch.disconnect();
+		return () => {
+			watch.disconnect();
+			letGo();
+		};
 	}, [ref, key, element]);
 	return placed?.key === key && placed.element === element ? placed.at : roughly(anchor);
 }

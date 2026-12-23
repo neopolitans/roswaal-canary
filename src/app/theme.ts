@@ -28,7 +28,7 @@ import { type Theme, themeTokens } from "../core/theme.js";
 import { BUILTIN_THEMES } from "../core/themeData.js";
 import { mixable } from "./colourChannels.js";
 import { NODE } from "./layers.js";
-import { applyMenuRow } from "./menuRow.js";
+import { applyMenuRow, applyTreeRow } from "./menuRow.js";
 import type { Preferences } from "./preferences.js";
 
 export { BUILTIN_THEMES };
@@ -132,6 +132,7 @@ export const CHROME_PREFERENCES: readonly (keyof Preferences)[] = [
 	"nodeClassIcons",
 	"pickerClassIcons",
 	"menuRow",
+	"treeRow",
 ];
 
 export function applyChrome(prefs: Preferences): void {
@@ -158,6 +159,7 @@ export function applyChrome(prefs: Preferences): void {
 	document.documentElement.dataset.underpass = prefs.underpassShown ? "on" : "off";
 	// Every menu's row height: see menuRow.ts.
 	applyMenuRow(document.documentElement, prefs.menuRow);
+	applyTreeRow(document.documentElement, prefs.treeRow);
 }
 
 /**

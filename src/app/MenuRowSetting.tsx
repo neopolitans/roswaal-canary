@@ -8,7 +8,9 @@ import {
 	menuRowChosen,
 	menuRowDefault,
 	shownMenuRow,
+	TREE_ROWS,
 	touchScreenNow,
+	treeRowDefault,
 } from "./menuRow.js";
 import type { Preferences } from "./preferences.js";
 import { StepSlider } from "./StepSlider.jsx";
@@ -23,8 +25,9 @@ export function MenuRowSetting({
 }) {
 	const touch = touchScreenNow();
 	const own = menuRowDefault(touch);
+	const ownTree = treeRowDefault(touch);
 	return (
-		<Group title="Menus">
+		<Group title="Menus and lists">
 			<Row
 				setting="menuRow"
 				label="Menu row height"
@@ -39,6 +42,22 @@ export function MenuRowSetting({
 					stops={MENU_ROWS.map((rows) => ({ value: rows, text: `${rows} px` }))}
 					value={shownMenuRow(prefs.menuRow, touch)}
 					onChange={(rows) => onPrefs({ menuRow: menuRowChosen(rows, touch) })}
+				/>
+			</Row>
+			<Row
+				setting="treeRow"
+				label="DataModel row height"
+				help="How tall each instance's row is in DataModel."
+				detail={`24 to 48 pixels. ${ownTree} on this screen until it is set.`}
+				changed={prefs.treeRow !== null}
+				onReset={() => onPrefs({ treeRow: null })}
+				resetTitle={`Reset to ${ownTree} px`}
+			>
+				<StepSlider
+					label="DataModel row height"
+					stops={TREE_ROWS.map((rows) => ({ value: rows, text: `${rows} px` }))}
+					value={prefs.treeRow ?? ownTree}
+					onChange={(rows) => onPrefs({ treeRow: rows === ownTree ? null : rows })}
 				/>
 			</Row>
 		</Group>

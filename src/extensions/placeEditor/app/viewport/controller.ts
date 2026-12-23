@@ -3712,7 +3712,12 @@ export class ViewportController {
 	/** Null puts the tool down: the camera alone, and Edit Pivot off with it. */
 	setTool(tool: Tool | null): void {
 		if (tool !== null && tool !== "select" && !this.state.editable) return;
-		this.set(tool === null ? { tool, pivotEdit: false } : { tool });
+		this.set({
+			tool,
+			...(tool === null ? { pivotEdit: false } : {}),
+			// Box is Select's: another tool out puts it away.
+			...(tool === "select" ? {} : { boxSelect: false }),
+		});
 		if (!picks(tool)) this.setHover(null);
 		this.drawHandles();
 		this.redraw();
@@ -7614,12 +7619,11 @@ export class ViewportController {
 	/**
 	 * Box select, for a finger, on or off: the bar's Box. On, one finger draws
 	 * a box that adds what it takes in, and a tap adds or takes away; two
-	 * fingers still pinch and pan. Its box wants a tool: Select, picked up again.
+	 * fingers still pinch and pan. It is Select's own, so turning it on brings
+	 * Select out.
 	 */
 	setBoxSelect(on: boolean): void {
-		this.set(
-			on && this.state.tool === null ? { boxSelect: on, tool: "select" } : { boxSelect: on },
-		);
+		this.set(on ? { boxSelect: true, tool: "select" } : { boxSelect: false });
 		this.drawHandles();
 		this.redraw();
 	}

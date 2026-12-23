@@ -43,6 +43,31 @@ export function menuRowChosen(rows: number, touch: boolean): number | null {
 	return rows === menuRowDefault(touch) ? null : rows;
 }
 
+// -- DataModel's rows ------------------------------------------------------------
+
+/** DataModel row height's steps, in pixels. Its rows are read as a list, so they may be shorter than a menu's. */
+export const TREE_ROWS: readonly number[] = [24, 28, 32, 36, 40, 44, 48];
+
+/** The row height DataModel has on this screen until the setting is set. */
+export function treeRowDefault(touch: boolean): number {
+	return touch ? 36 : 24;
+}
+
+/** A stored setting: one of `TREE_ROWS`, or null, this screen's own. */
+export function treeRowOf(value: unknown): number | null {
+	return typeof value === "number" && TREE_ROWS.includes(value) ? value : null;
+}
+
+/** Writes DataModel row height onto the page, as `applyMenuRow` does a menu's. */
+export function applyTreeRow(root: PageRoot, pref: number | null): void {
+	if (pref === null) {
+		root.dataset.treeRow = "auto";
+		return;
+	}
+	root.style.setProperty("--tree-row-set", `${pref}px`);
+	root.dataset.treeRow = "set";
+}
+
 /** Whether this screen is a touch screen, by `MENU_TOUCH`. */
 export function touchScreenNow(): boolean {
 	return typeof matchMedia === "function" && matchMedia(MENU_TOUCH).matches;

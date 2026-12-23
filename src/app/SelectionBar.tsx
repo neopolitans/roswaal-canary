@@ -61,7 +61,8 @@ function pickedBox(): DOMRect | null {
 function rightLimit(): number {
 	let limit = window.innerWidth - 8;
 	for (const dock of document.querySelectorAll(
-		".workspace > .dock.right, .workspace .dock.right.drawer-open",
+		// A drawer that is in is still laid out, out of sight: it takes no room.
+		".workspace .dock.right:not(.drawer), .workspace .dock.right.drawer-open",
 	)) {
 		const r = dock.getBoundingClientRect();
 		if (r.width > 0 && r.height > 0) limit = Math.min(limit, r.left - 8);

@@ -32,6 +32,7 @@ import {
 	useViewport,
 } from "./Viewport.jsx";
 import type { ViewportController } from "./viewport/controller.js";
+import type { RenderSettings } from "./viewport/view.js";
 import {
 	type ActionView,
 	barGroups,
@@ -263,7 +264,10 @@ export function NextViewportBar({
 			>
 				<div className="vp-said">
 					<AssetCard assets={state.assets} boxed={state.summary?.unionBoxes ?? 0} />
-					<RenderBadge render={state.render} />
+					{/* How it is drawn is in the View card; over the view, only what is not the picture itself. */}
+					{(state.render.mode !== "lit" || state.render.freezeShadows) && (
+						<RenderBadge render={state.render} />
+					)}
 					{state.handleNote && (
 						<div className="vp-render-badge vp-handle-note" role="status">
 							{state.handleNote}
@@ -339,9 +343,28 @@ export function NextViewportBar({
 					]}
 				/>
 			)}
-			<ViewChip controller={controller} speed={state.speed} finger={coarse} />
+			<ViewChip controller={controller} speed={state.speed} render={state.render} finger={coarse} />
 		</>
 	);
+}
+
+const PINNED_KEY = "roswaal.view.readout";
+
+/** Whether the readout stays on screen while the View card is shut: kept in this browser. */
+function readoutPinned(): boolean {
+	try {
+		return localStorage.getItem(PINNED_KEY) === "on";
+	} catch {
+		return false;
+	}
+}
+
+function pinReadout(on: boolean): void {
+	try {
+		localStorage.setItem(PINNED_KEY, on ? "on" : "off");
+	} catch {
+		// Storage that refuses: it lasts as long as the page.
+	}
 }
 
 /** The snap chip's words: the step the tool out keeps to, or that it is free. */
@@ -464,13 +487,16 @@ function CaptureTile({
 function ViewChip({
 	controller,
 	speed,
+	render,
 	finger,
 }: {
 	controller: ViewportController;
 	speed: number;
+	render: RenderSettings;
 	finger: boolean;
 }) {
 	const [open, setOpen] = useState(false);
+	const [pinned, setPinned] = useState(readoutPinned);
 	const wrap = useRef<HTMLDivElement>(null);
 	const gizmo = useRef<HTMLDivElement>(null);
 	const rotation = useRef<HTMLSpanElement>(null);
@@ -487,7 +513,10 @@ function ViewChip({
 		});
 	}, [controller]);
 	return (
-		<div className={cx("vp-view", finger && "vp-view--finger", open && "open")} ref={wrap}>
+		<div
+			className={cx("vp-view", finger && "vp-view--finger", open && "open", pinned && "pinned")}
+			ref={wrap}
+		>
 			{finger && (
 				<button
 					type="button"
@@ -526,7 +555,21 @@ function ViewChip({
 				<div className="vp-view-more">
 					<span ref={rotation} title="The camera's rotation, X, Y, Z, in degrees" />
 					<span ref={position} title="Where the camera is, X, Y, Z, in studs" />
+					<RenderBadge render={render} />
+				</div>
+				<div className="vp-view-controls">
 					<SpeedField speed={speed} controller={controller} />
+					<label className="vp-snap">
+						<input
+							type="checkbox"
+							checked={pinned}
+							onChange={(e) => {
+								setPinned(e.target.checked);
+								pinReadout(e.target.checked);
+							}}
+						/>
+						<span>Keep readout on screen</span>
+					</label>
 				</div>
 			</div>
 		</div>

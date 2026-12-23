@@ -359,7 +359,7 @@ export function ProjectBar(props: ProjectBarProps) {
 											content: mode,
 											entries: [
 												{
-													label: "Compile project",
+													label: next ? "Build project" : "Compile project",
 													icon: "build",
 													disabled: props.busy !== null,
 													run: props.onCompileProject,
@@ -579,7 +579,7 @@ function BuildGroup({
 			<MenuButton
 				label={null}
 				className="icon-only build-more"
-				title="Compile script, Compile project, Dynamic or Manual, Export"
+				title="Compile script, Build project, Dynamic or Manual, Export"
 				align="end"
 				sections={[
 					{
@@ -592,7 +592,7 @@ function BuildGroup({
 								run: state.onCompileScript,
 							},
 							{
-								label: "Compile project",
+								label: "Build project",
 								icon: "folderCode",
 								hint: touch ? "every graph and map" : undefined,
 								disabled: busy !== null,

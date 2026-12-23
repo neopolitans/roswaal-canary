@@ -9,6 +9,28 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.29",
+		date: "2026-12-23",
+		headline: "Release candidate 29: fixes from trying the New Layout on an M2 iPad.",
+		added: [
+			"The View card says how the view is drawn, and Keep readout on screen shows its figures while you fly.",
+			"Settings › Workspace › DataModel row height, from 24 to 48 pixels.",
+		],
+		changed: [
+			"In the New Layout, a tap on the 3D view puts the Rendering panel away, as it does the others.",
+			"The New Layout's Build menu says Build project.",
+			"Box belongs to Select: choosing another tool turns it off.",
+		],
+		fixed: [
+			"The picked row in DataModel is as tall as the others on a touch screen, so the rows under it stay put.",
+			"The buttons beside DataModel's filter are the same size.",
+			"The buttons over the 3D view's bar are solid while pressed.",
+			"A graph's selection bar sits by what is picked with an iPad held upright.",
+			"The node menu stays above the on-screen keyboard.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-rc.28",
 		date: "2026-12-23",
 		headline:

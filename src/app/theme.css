@@ -4601,6 +4601,22 @@ button.tb.doc-error-remove:focus-visible {
 	--menu-row: var(--menu-row-set);
 }
 
+/* DataModel's rows, all one height, the picked one with its menu button
+   included: Settings › Workspace › DataModel row height (menuRow.ts). */
+:root {
+	--tree-row: 24px;
+}
+
+@media (hover: none) and (pointer: coarse) {
+	:root {
+		--tree-row: 36px;
+	}
+}
+
+:root[data-tree-row="set"] {
+	--tree-row: var(--tree-row-set);
+}
+
 /* Every context menu and dropdown drawn by `Menu.tsx`: one look, one divider.
    As wide as its longest entry, and never wider than the window. The node
    palette keeps the fixed width above, for a list that changes as you type. */
@@ -9690,8 +9706,11 @@ button.tb.primary.danger:hover:not(:disabled) {
 /* Rows scrolled out of sight are not laid out or painted: a big place's
    open folders list hundreds. Each keeps the height it last had. */
 .place-tree > .tree-row {
+	box-sizing: border-box;
+	height: var(--tree-row);
+	padding-block: 0;
 	content-visibility: auto;
-	contain-intrinsic-size: auto 24px;
+	contain-intrinsic-size: auto var(--tree-row);
 }
 
 .place-row .place-twist {
@@ -10694,8 +10713,8 @@ select.place-edit-field {
 
 @media (pointer: coarse) {
 	.tb.icon-only.place-more-button {
-		width: 32px;
-		height: 28px;
+		width: 44px;
+		height: 100%;
 	}
 }
 
@@ -19691,6 +19710,15 @@ p.licence-meta,
 	display: none;
 }
 
+/* In the New Layout a tap on the view puts it away, as it does any other
+   drawer; still with no dimming, so the change can be watched. */
+.next-layout
+	.workspace:has(.dock.drawer.drawer-open > .panel-render:not(.panel-away))
+	.drawer-backdrop {
+	display: block;
+	background: transparent;
+}
+
 /* The bar along the bottom: the two sides' cards at its ends, and what can be
    done to the selection between them. One glass group, as the top clusters are. */
 .drawer-toggles {
@@ -26999,11 +27027,13 @@ textarea.tb:where(:disabled) {
 	cursor: pointer;
 }
 
+/* Over the panel's own colour: --bg-hover alone lets the place through. */
 .vp-chip:hover:not(:disabled) {
-	background: var(--bg-hover);
+	background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-panel);
 }
 
-.vp-chip.on {
+.vp-chip.on,
+.vp-chip.on:hover:not(:disabled) {
 	background: color-mix(in srgb, var(--accent) 20%, var(--bg-panel));
 }
 
@@ -27153,8 +27183,23 @@ textarea.tb:where(:disabled) {
 	user-select: text;
 }
 
-.vp-view.open .vp-view-more {
+.vp-view-controls {
+	display: none;
+	justify-items: center;
+	padding: 0 6px 6px;
+}
+
+.vp-view.open .vp-view-controls,
+.vp-view.open .vp-view-more,
+.vp-view.pinned .vp-view-more {
 	display: grid;
+}
+
+.vp-view-more .vp-render-badge {
+	margin: 0;
+	justify-items: center;
+	color: var(--fg);
+	text-shadow: none;
 }
 
 .vp-view--finger .vp-view-button {
@@ -27169,12 +27214,29 @@ textarea.tb:where(:disabled) {
 	display: none;
 }
 
-.vp-view--finger.open .vp-view-card {
+.vp-view--finger.open .vp-view-card,
+.vp-view--finger.pinned .vp-view-card {
 	display: grid;
 }
 
-.vp-view--finger .vp-speed-field {
+/* Kept on screen while the card is shut: the figures alone, and a touch goes
+   through them to the view. */
+.vp-view--finger.pinned:not(.open) .vp-view-card {
+	width: max-content;
+	pointer-events: none;
+}
+
+.vp-view--finger.pinned:not(.open) .vp-gizmo {
+	display: none;
+}
+
+.vp-view--finger .vp-view-controls .vp-snap {
 	min-height: 44px;
+}
+
+.vp-view--finger .vp-view-controls input[type="checkbox"] {
+	width: 22px;
+	height: 22px;
 }
 
 /* Rendering: the place editor's switches, steps, views and frame stats. */
@@ -28666,9 +28728,24 @@ button.heading-tile.on {
 	display: none;
 }
 
+/* The filter's buttons, both as tall as the filter and as wide as each other. */
+.place-browser-head > .tb.icon-only {
+	flex: none;
+	box-sizing: border-box;
+	width: 30px;
+	height: 30px;
+	padding: 0;
+	justify-content: center;
+}
+
 @media (hover: none) and (pointer: coarse) {
 	.place-browser-head .place-add-select {
 		display: inline-flex;
+	}
+
+	.place-browser-head > .tb.icon-only {
+		width: 44px;
+		height: 44px;
 	}
 }
 

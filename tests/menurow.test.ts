@@ -19,6 +19,9 @@ import {
 	menuRowDefault,
 	menuRowOf,
 	shownMenuRow,
+	TREE_ROWS,
+	treeRowDefault,
+	treeRowOf,
 } from "../src/app/menuRow.js";
 import { DEFAULTS } from "../src/app/preferences.js";
 
@@ -33,6 +36,21 @@ function menuItemRules(): { selector: string; body: string }[] {
 		.map((m) => ({ selector: m[1].replace(/\/\*[\s\S]*?\*\//g, "").trim(), body: m[2] }))
 		.filter((rule) => /\.menu-item\b/.test(rule.selector));
 }
+
+describe("DataModel row height", () => {
+	it("has a step for each screen's own, and keeps only a step from storage", () => {
+		expect(DEFAULTS.treeRow).toBeNull();
+		expect(TREE_ROWS).toContain(treeRowDefault(true));
+		expect(TREE_ROWS).toContain(treeRowDefault(false));
+		expect(treeRowOf(40)).toBe(40);
+		expect(treeRowOf(41)).toBeNull();
+	});
+
+	it("is one height for every row, the picked one's button within it", () => {
+		expect(css).toMatch(/\.place-tree > \.tree-row \{[^}]*\theight: var\(--tree-row\)/);
+		expect(css).toMatch(/\.place-more-button \{\s*width: 44px;\s*height: 100%/);
+	});
+});
 
 describe("the setting", () => {
 	it("is 44 on a touch screen and 28 with a mouse until it is set", () => {

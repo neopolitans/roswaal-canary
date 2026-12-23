@@ -154,7 +154,8 @@ export interface ImportPlaceMessage {
 /** The projects this browser keeps: listed, one opened, or one deleted. */
 export type KeptMessage = { kind: "kept"; id: number } & (
 	| { do: "list" }
-	| { do: "open"; project: string; leave?: boolean }
+	/** `here`: open in another tab, and wanted in this one: asked, and said yes to. */
+	| { do: "open"; project: string; leave?: boolean; here?: boolean }
 	| { do: "delete"; project: string }
 );
 

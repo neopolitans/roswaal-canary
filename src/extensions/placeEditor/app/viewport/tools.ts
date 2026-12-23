@@ -66,10 +66,12 @@ export type WheelScroll =
 	| { kind: "orbit" | "pan"; dx: number; dy: number }
 	| { kind: "speed"; d: number };
 
-/** Settings' Invert orbit: see `wheelScroll`. */
+/** Settings' two trackpad flips: see `wheelScroll`. */
 export interface ScrollWay {
-	/** A trackpad orbits the other way. */
-	invertOrbit?: boolean;
+	/** A trackpad's sideways orbit goes the other way. */
+	flipX?: boolean;
+	/** And its up and down. */
+	flipY?: boolean;
 	/**
 	 * A Mac's trackpad: its sideways orbit is turned round, which is the way
 	 * the author found right on a MacBook, where up and down already were.
@@ -115,7 +117,9 @@ export function zoomThrough(
  * with it changes the speed. A pinch, which browsers send as a scroll with
  * Ctrl held, zooms on any machine, and so does a mouse wheel's notch.
  * Safari's pinch is read from its gesture events instead: see `GesturePinch`.
- * `way.invertOrbit`, Settings' Invert orbit, turns the orbit round.
+ * `way.flipX` and `way.flipY`, Settings' two flips, turn the orbit round, each
+ * way on its own: which is right depends on the machine, its natural
+ * scrolling and the hand.
  */
 export function wheelScroll(
 	e: Pick<
@@ -143,8 +147,9 @@ export function wheelScroll(
 	if (e.altKey) return { kind: "speed", d: dy || dx };
 	// The fingers' way, as a drag: content follows them.
 	if (e.shiftKey) return { kind: "pan", dx: -dx, dy: -dy };
-	const turn = way.invertOrbit ? 0.6 : -0.6;
-	return { kind: "orbit", dx: dx * (way.mac ? -turn : turn), dy: dy * turn };
+	const across = (way.mac ? 0.6 : -0.6) * (way.flipX ? -1 : 1);
+	const up = way.flipY ? 0.6 : -0.6;
+	return { kind: "orbit", dx: dx * across, dy: dy * up };
 }
 
 /**

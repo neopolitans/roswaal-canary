@@ -953,11 +953,24 @@ function CanvasSettings({ prefs, onPrefs }: SettingsPanelProps) {
 						))}
 					</div>
 				</Row>
-				<Row label="Invert orbit" help="Two fingers on a trackpad turn the 3D view the other way.">
+				<Row
+					label="Flip trackpad sideways"
+					help="Two fingers sideways turn the 3D view the other way."
+				>
 					<Toggle
-						on={prefs.invertOrbit}
-						onChange={(on) => onPrefs({ invertOrbit: on })}
-						label={prefs.invertOrbit ? "On" : "Off"}
+						on={prefs.flipOrbitX}
+						onChange={(on) => onPrefs({ flipOrbitX: on })}
+						label={prefs.flipOrbitX ? "On" : "Off"}
+					/>
+				</Row>
+				<Row
+					label="Flip trackpad up and down"
+					help="Two fingers up or down tilt the 3D view the other way."
+				>
+					<Toggle
+						on={prefs.flipOrbitY}
+						onChange={(on) => onPrefs({ flipOrbitY: on })}
+						label={prefs.flipOrbitY ? "On" : "Off"}
 					/>
 				</Row>
 			</Group>

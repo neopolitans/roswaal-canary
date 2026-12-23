@@ -23,7 +23,7 @@
 import { VERSION } from "../cli/version.js";
 import { versionQuestionIn } from "../core/projectVersion.js";
 import { websiteExtensions } from "../extensions/server.js";
-import { errorMessage } from "../server/errors.js";
+import { errorMessage, HttpError } from "../server/errors.js";
 import { createProject } from "../server/newProject.js";
 import {
 	initProject,
@@ -36,9 +36,10 @@ import {
 import { RobloxSignIn } from "../server/roblox/signin.js";
 import { ApiSession, type ErrorBody, errorResponse } from "../server/routes.js";
 import { answerRequest } from "./answer.js";
+import { pruneBackups } from "./backups.js";
 import { DirectoryFs, mountFor } from "./directoryFs.js";
 import { useFilesystem, usingVolume, volume } from "./host.js";
-import { freeName, keptProjects, newKeptId, OLD_ID } from "./kept.js";
+import { freeName, keptProjects, newKeptId, OLD_ID, TAKEN } from "./kept.js";
 import { type Persistence, persistence } from "./persist.js";
 import type {
 	ApiRequestMessage,
@@ -53,6 +54,7 @@ import type {
 import { messageQueue, runsAlongside } from "./queue.js";
 import { browserVault, channelReceiver } from "./robloxSignIn.js";
 import { PLAYGROUND_ROOT, playgroundFiles } from "./seed.js";
+import { alone, ProjectTabs } from "./tabs.js";
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -97,6 +99,33 @@ function opened(project: OpenProject): Reply {
 const kept = keptProjects();
 let keptId = newKeptId();
 let store = keeping(keptId);
+/** The project this tab had is another tab's now: nothing more is saved here. */
+let handedOver = false;
+const tabs = new ProjectTabs(
+	navigator.locks,
+	async (id) => {
+		if (id !== keptId) return;
+		await store.flush();
+		handOver();
+	},
+	(id) => {
+		if (id === keptId) handOver();
+	},
+);
+
+function handOver(): void {
+	store.letGo();
+	if (!usingVolume()) {
+		// A folder on disk is in front: only what is behind it is let go of.
+		keptId = newKeptId();
+		store = keeping(keptId);
+		return;
+	}
+	if (handedOver) return;
+	handedOver = true;
+	post({ kind: "event", event: "kept", data: { taken: true } });
+}
+
 /** What the projects list should say went wrong as the page opened. */
 let bootTrouble: string | null = null;
 
@@ -115,7 +144,11 @@ function keeping(id: string): Persistence {
 			},
 		},
 		VERSION,
-		(why) => post({ kind: "event", event: "kept", data: { failure: why } }),
+		(why) => {
+			// Refused as another tab owns it, not for want of room.
+			if (why === TAKEN) handOver();
+			else post({ kind: "event", event: "kept", data: { failure: why } });
+		},
 	);
 }
 
@@ -161,6 +194,11 @@ const session = new ApiSession({
  */
 let playgroundRoot = PLAYGROUND_ROOT;
 
+/** How long a page waits for the one before it to let go of its project, in ms. */
+const BOOT_WAIT_MS = 2500;
+/** `volume.changes` as the store last heard of them. */
+let keptChanges = 0;
+
 /**
  * Mounted and opened before the first request is answered, not before the first
  * one arrives — the editor starts asking as soon as it renders, and making it
@@ -171,9 +209,17 @@ let playgroundRoot = PLAYGROUND_ROOT;
  * nothing stored and gets the demo. Neither needs to be asked.
  */
 const ready = (async () => {
-	const taken = await kept.adopt().catch(() => null);
+	const moved = await alone(navigator.locks, "roswaal-move", () => kept.adopt()).catch(() => null);
 	// One that could not be moved is used where it is.
-	const last = taken?.failure ? OLD_ID : await kept.current().catch(() => null);
+	if (moved?.failure)
+		bootTrouble = `Your project could not be moved to the new storage: ${moved.failure} It still opens from the old one. Export it to be safe.`;
+	let last = moved?.failure ? OLD_ID : await kept.current().catch(() => null);
+	// Waited for a little: on a reload, the page before this may still be letting go.
+	if (last !== null && !(await tabs.take(last, BOOT_WAIT_MS))) {
+		bootTrouble = "Your last project is open in another tab.";
+		last = null;
+	}
+	if (last !== null) await kept.claim(last).catch(() => undefined);
 	const from = last === null ? null : keeping(last);
 	const stored = (await from?.restore()) ?? null;
 	if (stored && from && last !== null) {
@@ -182,7 +228,10 @@ const ready = (async () => {
 	} else if (from?.failure) {
 		// Left as it is, and still on the list; what opens instead is kept apart from it.
 		bootTrouble = `The last project could not be read: ${from.failure}`;
+		if (last !== null) tabs.release(last);
 	}
+	// What opens in its place is this tab's from the start, though nothing is stored yet.
+	if (keptId !== last || !stored) await tabs.take(keptId);
 	volume.mount(stored ? stored.files : playgroundFiles());
 	if (stored) {
 		// After the files: a directory with nothing in it is not implied by any
@@ -194,6 +243,7 @@ const ready = (async () => {
 	}
 	if (stored?.root) playgroundRoot = stored.root;
 	await session.openAt(playgroundRoot);
+	keptChanges = volume.changes;
 	// Whether Roblox still honours a kept sign-in: lost access deletes it.
 	void roblox.checkAccess();
 })();
@@ -271,6 +321,11 @@ async function dynamicCompile(method: string, path: string, body: unknown): Prom
 async function request(message: ApiRequestMessage): Promise<void> {
 	const { reply, transfer, body, ok } = await answerRequest(async (method, path, req) => {
 		await ready;
+		if (handedOver && usingVolume() && method !== "GET")
+			throw new HttpError(
+				409,
+				"This project is open in another tab now, so nothing is saved here.",
+			);
 		return session.handle(method, path, req);
 	}, message);
 	self.postMessage(reply, transfer);
@@ -281,8 +336,13 @@ async function request(message: ApiRequestMessage): Promise<void> {
 	// Anything that is not a read may have changed the volume, and the
 	// compile above writes too. Debounced, so a burst costs one write. Not a
 	// download, which runs beside the queue and keeps to the browser's storage.
-	if (message.method !== "GET" && usingVolume() && !runsAlongside(message))
+	if (message.method !== "GET" && usingVolume() && !runsAlongside(message)) {
+		if (message.path === "/place/save") await pruneBackups(volume, playgroundRoot);
+		// Many ask something and change nothing: a demo nobody touched is no project to keep.
+		if (volume.changes === keptChanges) return;
+		keptChanges = volume.changes;
 		store.touch(whileOpen());
+	}
 }
 
 /**
@@ -336,6 +396,9 @@ async function mountFolder(message: MountMessage): Promise<Reply> {
 	}
 }
 
+/** Raised for a project another tab has open, which can be taken over. */
+class OpenElsewhere extends Error {}
+
 /** Raised where leaving the project in memory would lose what the browser will not keep. */
 class NotKept extends Error {}
 
@@ -366,8 +429,11 @@ async function openBeside(
 		await volume.rm(playgroundRoot, { recursive: true, force: true });
 		playgroundRoot = await fill();
 		const project = await session.openAt(playgroundRoot);
+		if (before.id !== id) tabs.release(before.id);
 		store = next;
 		keptId = id;
+		handedOver = false;
+		keptChanges = volume.changes;
 		return project;
 	} catch (err) {
 		// Back to what was open, so a project that would not open costs
@@ -378,6 +444,7 @@ async function openBeside(
 		playgroundRoot = before.root;
 		store = before.store;
 		keptId = before.id;
+		tabs.release(id);
 		await session.openAt(playgroundRoot).catch(() => undefined);
 		throw err;
 	}
@@ -397,11 +464,13 @@ async function addProject(
 ): Promise<OpenProject> {
 	await settleKept(leave);
 	const others = await kept.list().catch(() => []);
-	const free = freeName(name, [
-		...others.map((one) => one.name),
-		playgroundRoot.replace(/^\//, ""),
-	]);
+	// Those kept alone: a demo nobody changed gives up its name with its place.
+	const free = freeName(
+		name,
+		others.map((one) => one.name),
+	);
 	const id = newKeptId();
+	await tabs.take(id);
 	const next = keeping(id);
 	const root = `/${free}`;
 	const project = await openBeside(id, next, async () => {
@@ -415,20 +484,29 @@ async function addProject(
 	});
 	next.touch(whileOpen());
 	await next.flush();
+	await kept.claim(id).catch(() => undefined);
 	return project;
 }
 
 /** Opens a project this browser keeps. One that will not read is left as it is. */
-async function openKept(id: string, leave?: boolean): Promise<Reply> {
-	if (id === keptId) {
+async function openKept(id: string, leave?: boolean, here?: boolean): Promise<Reply> {
+	if (id === keptId && !handedOver) {
 		// Already in memory; a folder on disk may be in front of it.
 		useFilesystem(volume);
 		return opened(await session.openAt(playgroundRoot));
 	}
 	await settleKept(leave);
+	if (!(await tabs.take(id))) {
+		if (!here) throw new OpenElsewhere("It is open in another tab.");
+		await tabs.takeOver(id);
+	}
+	await kept.claim(id).catch(() => undefined);
 	const next = keeping(id);
 	const stored = await next.restore();
-	if (!stored) throw new Error(next.failure ?? "It is not kept in this browser any more.");
+	if (!stored) {
+		tabs.release(id);
+		throw new Error(next.failure ?? "It is not kept in this browser any more.");
+	}
 	const project = await openBeside(id, next, async () => {
 		volume.mount(stored.files);
 		volume.mountDirs(stored.dirs);
@@ -443,15 +521,25 @@ async function openKept(id: string, leave?: boolean): Promise<Reply> {
 async function keptAnswer(message: KeptMessage): Promise<Reply> {
 	await ready;
 	try {
-		if (message.do === "open") return await openKept(message.project, message.leave);
+		if (message.do === "open") return await openKept(message.project, message.leave, message.here);
 		if (message.do === "delete") {
 			if (message.project === keptId) throw new Error("It is open. Open another project first.");
-			await kept.remove(message.project);
+			if (!(await tabs.take(message.project))) throw new Error("It is open in another tab.");
+			try {
+				await kept.remove(message.project);
+			} finally {
+				tabs.release(message.project);
+			}
 			// The space it had may be what the open one was waiting for.
 			await store.retry();
 		}
 		await store.flush();
-		const projects = (await kept.list()).map((one) => ({ ...one, open: one.id === keptId }));
+		const elsewhere = await tabs.elsewhere();
+		const projects = (await kept.list()).map((one) => ({
+			...one,
+			open: one.id === keptId && !handedOver,
+			elsewhere: elsewhere.has(one.id),
+		}));
 		return {
 			status: 200,
 			payload: { projects, downloads: await kept.downloads(), trouble: bootTrouble },
@@ -463,6 +551,8 @@ async function keptAnswer(message: KeptMessage): Promise<Reply> {
 
 /** `answer`, with a code for a project the browser would not keep, which the editor asks about. */
 function refusal(err: unknown): Reply {
+	if (err instanceof OpenElsewhere)
+		return { status: 409, payload: { error: err.message, code: "open-elsewhere" } };
 	if (!(err instanceof NotKept)) return answer(err);
 	const payload: ErrorBody = {
 		error: err.message,

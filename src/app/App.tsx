@@ -104,6 +104,7 @@ import { GraphSettings } from "./GraphSettings.jsx";
 import { GraphTabs } from "./GraphTabs.jsx";
 import {
 	installLeaveQuestion,
+	installTakeOverQuestion,
 	NOT_HERE,
 	openKept,
 	readZip,
@@ -2145,7 +2146,20 @@ export function App() {
 					danger: true,
 				})) === true,
 		);
-		return () => installLeaveQuestion(null);
+		installTakeOverQuestion(
+			async () =>
+				(await ask({
+					kind: "confirm",
+					title: "Open it in this tab?",
+					message:
+						"It is open in another tab, which saves nothing more once it is open here. A place changed there and not saved loses those changes.",
+					confirmLabel: "Open it here",
+				})) === true,
+		);
+		return () => {
+			installLeaveQuestion(null);
+			installTakeOverQuestion(null);
+		};
 	}, [ask]);
 
 	/** New project…, which `useProjectActions` makes further down. */
@@ -2261,8 +2275,18 @@ export function App() {
 		// says who and never a token.
 		// The website's: the browser stopped keeping the open project, or keeps it again.
 		stream.addEventListener("kept", (event) => {
-			const { failure } = JSON.parse((event as MessageEvent).data) as { failure: string | null };
-			if (failure === null)
+			const { failure, taken } = JSON.parse((event as MessageEvent).data) as {
+				failure?: string | null;
+				taken?: boolean;
+			};
+			if (taken) {
+				void ask({
+					kind: "confirm",
+					title: "Open in another tab",
+					message: "This project was opened in another tab. Nothing more is saved in this one.",
+					confirmLabel: "Go to my projects",
+				}).then((yes) => yes === true && location.reload());
+			} else if (failure === null)
 				notify("Your project is being kept again", "This browser has stored it.");
 			else
 				notify(

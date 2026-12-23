@@ -384,6 +384,8 @@ export interface KeptEntry {
 	version: string | null;
 	bytes: number;
 	open: boolean;
+	/** Another tab has it open. */
+	elsewhere: boolean;
 }
 export interface KeptShelf {
 	projects: KeptEntry[];
@@ -431,6 +433,17 @@ export function installLeaveQuestion(ask: typeof leaving): void {
 
 export function askToLeave(name: string, why: string): Promise<boolean> {
 	return leaving ? leaving(name, why) : Promise.resolve(false);
+}
+
+/** Asked before a project is taken from another tab that has it open. */
+let taking: (() => Promise<boolean>) | null = null;
+
+export function installTakeOverQuestion(ask: typeof taking): void {
+	taking = ask;
+}
+
+export function askToTakeOver(): Promise<boolean> {
+	return taking ? taking() : Promise.resolve(false);
 }
 
 /** `canOpenDirectory`, for a component that should redraw when it is installed. */

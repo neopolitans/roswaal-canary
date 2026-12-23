@@ -15,7 +15,7 @@
  */
 
 import type { Answered, EventStream, Transport } from "../app/api.js";
-import { askToLeave, type KeptShelf } from "../app/host.js";
+import { askToLeave, askToTakeOver, type KeptShelf } from "../app/host.js";
 import { versionErrorOf } from "../app/projectVersion.js";
 
 import type { Target } from "../core/schema.js";
@@ -178,6 +178,14 @@ export function workerTransport(worker: Worker): WorkerTransport {
 										reject,
 									)
 								: reject(new Error("Nothing was opened.")),
+						reject,
+					);
+				} else if (payload.code === "open-elsewhere" && message.kind === "kept" && !message.here) {
+					void askToTakeOver().then(
+						(yes) =>
+							yes
+								? call({ ...message, here: true }).then(resolve, reject)
+								: reject(new Error("It is still open in the other tab.")),
 						reject,
 					);
 				} else reject(new Error(payload.error ?? "It would not open."));

@@ -229,7 +229,7 @@ describe("a trackpad's orbit in the 3D view", () => {
 			dy: 6 * -0.6,
 		});
 		// Invert orbit turns both round from there.
-		expect(wheelScroll(ev(stroke), 600, true, { mac: true, invertOrbit: true })).toEqual({
+		expect(wheelScroll(ev(stroke), 600, true, { mac: true, flipX: true, flipY: true })).toEqual({
 			kind: "orbit",
 			dx: 4 * -0.6,
 			dy: 6 * 0.6,
@@ -247,8 +247,22 @@ describe("a trackpad's orbit in the 3D view", () => {
 		expect(isMac("CrOS")).toBe(false);
 	});
 
-	it("turns the orbit round with Invert orbit, and nothing else", () => {
-		const way = { invertOrbit: true };
+	it("flips sideways and up and down each on its own, on a Mac and off it", () => {
+		for (const mac of [false, true]) {
+			const plain = wheelScroll(ev(stroke), 600, true, { mac }) as { dx: number; dy: number };
+			expect(wheelScroll(ev(stroke), 600, true, { mac, flipX: true })).toMatchObject({
+				dx: -plain.dx,
+				dy: plain.dy,
+			});
+			expect(wheelScroll(ev(stroke), 600, true, { mac, flipY: true })).toMatchObject({
+				dx: plain.dx,
+				dy: -plain.dy,
+			});
+		}
+	});
+
+	it("turns the orbit round with both flips, and nothing else", () => {
+		const way = { flipX: true, flipY: true };
 		expect(wheelScroll(ev(stroke), 600, true, way)).toEqual({
 			kind: "orbit",
 			dx: 4 * 0.6,
@@ -272,9 +286,9 @@ describe("a trackpad's orbit in the 3D view", () => {
 		);
 	});
 
-	it("keeps Invert orbit off unless turned on, and ignores anything else stored", () => {
-		expect(DEFAULTS.invertOrbit).toBe(false);
-		expect(readPreferences().invertOrbit).toBe(false);
+	it("keeps the flips off unless turned on, and Invert orbit's choice from before for both", () => {
+		const flips = () => [readPreferences().flipOrbitX, readPreferences().flipOrbitY];
+		expect(flips()).toEqual([false, false]);
 		const original = globalThis.localStorage;
 		const stored = (value: unknown) =>
 			Object.defineProperty(globalThis, "localStorage", {
@@ -287,9 +301,11 @@ describe("a trackpad's orbit in the 3D view", () => {
 			});
 		try {
 			stored({ invertOrbit: true });
-			expect(readPreferences().invertOrbit).toBe(true);
-			stored({ invertOrbit: "yes" });
-			expect(readPreferences().invertOrbit).toBe(false);
+			expect(flips()).toEqual([true, true]);
+			stored({ invertOrbit: true, flipOrbitX: false, flipOrbitY: true });
+			expect(flips()).toEqual([false, true]);
+			stored({ invertOrbit: "yes", flipOrbitX: 1 });
+			expect(flips()).toEqual([false, false]);
 		} finally {
 			Object.defineProperty(globalThis, "localStorage", { value: original, configurable: true });
 		}

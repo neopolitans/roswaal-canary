@@ -232,8 +232,8 @@ export function settingsPage(): DocPage {
 						"How strongly the grid draws. **Auto**, the default, is light, and strong when your system asks for more contrast. **Light** is faint, there when you look for it; **Standard** is easier to see on a bright screen; **Strong** is clearly visible, with larger dots, for low vision or a washed-out display. The grid only decorates: nothing about a graph is shown by it alone.",
 					],
 					[
-						"Invert orbit",
-						"Off by default. On, two fingers on a trackpad orbit the 3D view the other way. Shift's pan, the speed and zooming are unchanged.",
+						"Flip trackpad sideways, Flip trackpad up and down",
+						"Off by default. On, two fingers on a trackpad turn the 3D view the other way, sideways or up and down. Shift's pan, the speed and zooming are unchanged.",
 					],
 					[
 						"Long names",

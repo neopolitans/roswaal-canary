@@ -109,6 +109,8 @@ export interface Persistence {
 	retry(): Promise<void>;
 	/** Something changed that the store does not hold yet. */
 	readonly owed: boolean;
+	/** Stops writing for good and leaves what is stored: another tab has the project. */
+	letGo(): void;
 	/** Forgets the stored project and stops writing. For "start again". */
 	forget(): Promise<void>;
 	/** Set when the store refused, so the editor can say persistence is off. */
@@ -260,6 +262,15 @@ export function persistence(
 			timer = null;
 			writing = writing.then(writeNow);
 			await writing;
+		},
+
+		letGo() {
+			stopped = true;
+			forgotten = true;
+			owed = false;
+			if (timer !== null) clearTimeout(timer);
+			timer = null;
+			pending = null;
 		},
 
 		get owed() {

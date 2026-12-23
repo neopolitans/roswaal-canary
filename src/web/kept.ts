@@ -39,6 +39,8 @@ type Root = () => Promise<FileSystemDirectoryHandle>;
 const FOLDER = "projects";
 const ABOUT = "about.json";
 const CURRENT = "current.json";
+/** The tab that has the project open, or had it last. */
+const OWNER = "owner.json";
 const DOCUMENT = "project.json";
 /** The one project kept before there were several, still at the top of the store. */
 export const OLD_ID = "old";
@@ -59,7 +61,14 @@ export function freeName(name: string, taken: Iterable<string>): string {
 
 const nameOf = (root: string) => root.split("/").filter(Boolean).pop() ?? "project";
 
-export function keptProjects(root: Root = () => navigator.storage.getDirectory()) {
+/** What a write to a project another tab has taken since is refused with. */
+export const TAKEN = "The project was opened in another tab.";
+
+export function keptProjects(
+	root: Root = () => navigator.storage.getDirectory(),
+	/** This tab, among those that may have a project open: see `tabs.ts`. */
+	tab = newKeptId(),
+) {
 	const folder = async () => (await root()).getDirectoryHandle(FOLDER, { create: true });
 	const old = () => opfsStore(DOCUMENT, root);
 
@@ -76,13 +85,39 @@ export function keptProjects(root: Root = () => navigator.storage.getDirectory()
 				return (await has(id)) ? at.read() : null;
 			},
 			async write(text) {
+				await checkOwner(id);
 				await at.write(text);
 				const { root: from, version } = headOf(text);
 				const about = { format: 1, root: from, version, savedAt: Date.now() };
 				await writeJson(await (await folder()).getDirectoryHandle(id), ABOUT, about);
 			},
+			async writeBinaries(files) {
+				await checkOwner(id);
+				await at.writeBinaries?.(files);
+			},
 			clear: () => remove(id),
 		};
+	}
+
+	/** The projects this tab has named itself the owner of. */
+	const claimed = new Set<string>();
+
+	/** Names this tab as the one that has the project, once it holds its lock. */
+	async function claim(id: string): Promise<void> {
+		if (id === OLD_ID || !(await has(id))) return;
+		await writeJson(await (await folder()).getDirectoryHandle(id), OWNER, { tab });
+		claimed.add(id);
+	}
+
+	/** Refuses a write to a project this tab owned and another has taken since. */
+	async function checkOwner(id: string): Promise<void> {
+		if (!(await has(id))) return;
+		// Not named yet, as the disk was full: the name there is an earlier visit's.
+		if (!claimed.has(id)) return claim(id);
+		const owner = await readJson(await (await folder()).getDirectoryHandle(id), OWNER);
+		if (typeof owner?.tab !== "string" || owner.tab === tab) return;
+		claimed.delete(id);
+		throw new Error(TAKEN);
 	}
 
 	async function has(id: string): Promise<boolean> {
@@ -171,6 +206,9 @@ export function keptProjects(root: Root = () => navigator.storage.getDirectory()
 			const copied = (await to.readBinaries?.()) ?? {};
 			if ((await to.read()) !== text || !sameBytes(binaries, copied))
 				throw new Error("The copy did not read back the same.");
+			// When it was last worked on is not known: now is only when it was moved.
+			const at = await (await folder()).getDirectoryHandle(id);
+			await writeJson(at, ABOUT, { format: 1, ...headOf(text) });
 			const last = await current();
 			if (last === null || last === OLD_ID) await setCurrent(id);
 			await from.clear();
@@ -186,7 +224,7 @@ export function keptProjects(root: Root = () => navigator.storage.getDirectory()
 		return (await root()).getDirectoryHandle(DOWNLOADS).then(sizeOf, () => 0);
 	}
 
-	return { store, list, remove, current, setCurrent, adopt, downloads };
+	return { store, list, remove, current, setCurrent, adopt, downloads, claim };
 }
 
 /** A document's root and version, as far as it can be read. */

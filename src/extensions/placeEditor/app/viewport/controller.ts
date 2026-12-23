@@ -8745,11 +8745,11 @@ export class ViewportController {
 			pointers.delete(e.pointerId);
 			if (holding.delete(e.pointerId)) this.hold(false);
 		});
-		// What scrolling does: Settings' "Scrolling the graph" and "Invert orbit",
+		// What scrolling does: Settings' "Scrolling the graph" and the two flips,
 		// read again after a pause.
 		let scrollAt = Number.NEGATIVE_INFINITY;
 		let scrollPans = false;
-		let invertOrbit = false;
+		let flips = { flipX: false, flipY: false };
 		const mac = isMac();
 		// Safari's trackpad pinch: see GesturePinch. Each event is cancelled, so
 		// no Ctrl+wheel follows it and the page does not zoom. Fingers on the
@@ -8783,10 +8783,10 @@ export class ViewportController {
 				if (e.timeStamp - scrollAt > 500) {
 					const prefs = readPreferences();
 					scrollPans = wheelAction(prefs.wheel) === "pan";
-					invertOrbit = prefs.invertOrbit;
+					flips = { flipX: prefs.flipOrbitX, flipY: prefs.flipOrbitY };
 				}
 				scrollAt = e.timeStamp;
-				const scroll = wheelScroll(e, el.clientHeight, scrollPans, { invertOrbit, mac });
+				const scroll = wheelScroll(e, el.clientHeight, scrollPans, { ...flips, mac });
 				if (scroll.kind === "speed") {
 					if (scroll.d !== 0)
 						this.setSpeed(this.state.speed * (scroll.d > 0 ? 1 / SPEED_NOTCH : SPEED_NOTCH));

@@ -23,6 +23,8 @@ const CONFIG = config(VERSION);
 
 type Reply = { status: number; payload: Record<string, unknown> };
 type Tab = {
+	/** The tab itself, for `frozen`. */
+	key: object;
 	send: (message: object) => Promise<Reply>;
 	request: (method: string, path: string, body?: object, query?: object) => Promise<Reply>;
 	events: { event: string; data: { failure?: string | null } }[];
@@ -34,13 +36,75 @@ type Tab = {
 
 let root = new FakeDir();
 
-/** A page opened on the site: a new worker, over whatever the disk holds. */
-async function visit(): Promise<Tab> {
+/** The browser's Web Locks, shared by its tabs. A tab that goes lets go of all it holds. */
+const table = new Map<string, { tab: object; lose: () => void }>();
+let waitingLocks: (() => void)[] = [];
+/** Tabs the browser has frozen, which hear of a lock taken from them only once they wake. */
+const frozen = new Map<object, (() => void)[]>();
+function locksOf(tab: object) {
+	type Options = { ifAvailable?: boolean; steal?: boolean; signal?: AbortSignal };
+	const free = (name: string, held: object) => {
+		if (table.get(name) !== held) return;
+		table.delete(name);
+		for (const again of waitingLocks.splice(0)) again();
+	};
+	return {
+		async request(name: string, options: Options, work: (lock: unknown) => unknown) {
+			if (options.steal && table.has(name)) {
+				table.get(name)?.lose();
+				table.delete(name);
+			}
+			while (table.has(name)) {
+				if (options.ifAvailable) return work(null);
+				await new Promise<void>((resolve, reject) => {
+					waitingLocks.push(resolve);
+					options.signal?.addEventListener("abort", () => reject(new Error("AbortError")));
+				});
+			}
+			let lose = () => {};
+			const lost = new Promise<never>((_, reject) => {
+				const tell = () => reject(new Error("AbortError"));
+				lose = () => {
+					const later = frozen.get(tab);
+					if (later) later.push(tell);
+					else tell();
+				};
+			});
+			const held = { tab, lose };
+			table.set(name, held);
+			try {
+				return await Promise.race([Promise.resolve(work({ name })), lost]);
+			} finally {
+				free(name, held);
+			}
+		},
+		query: async () => ({ held: [...table.keys()].map((name) => ({ name })) }),
+	};
+}
+/** Replies by message, over every tab: `postMessage` is looked up as each answers. */
+const waiting = new Map<number, (reply: Reply) => void>();
+let events: Tab["events"] = [];
+let nextId = 1;
+let tabsOpen: object[] = [];
+
+/** A page opened on the site: a new worker, over whatever the disk holds. Any other is shut first, unless `beside`. */
+async function visit({ beside = false } = {}): Promise<Tab> {
+	const tab = {};
+	if (!beside) {
+		tabsOpen = [];
+		table.clear();
+		waitingLocks = [];
+		events = [];
+	}
+	tabsOpen.push(tab);
 	vi.resetModules();
 	// The website's own swap (vite.web.config.ts): the project layer on the volume, not this disk.
 	vi.doMock("../src/server/host.js", () => import("../src/web/host.js"));
-	const waiting = new Map<number, (reply: Reply) => void>();
-	const events: Tab["events"] = [];
+	// Signed out, with nowhere to keep a sign-in.
+	vi.doMock("../src/web/robloxSignIn.js", () => ({
+		browserVault: () => ({ read: async () => null, write: async () => {}, forget: async () => {} }),
+		channelReceiver: () => ({}),
+	}));
 	const scope = {
 		location: { origin: "http://localhost" },
 		postMessage(message: { kind: string; id: number; status: number; packed?: never } & Reply) {
@@ -53,20 +117,18 @@ async function visit(): Promise<Tab> {
 		},
 		onmessage: null as ((e: { data: object }) => void) | null,
 	};
-	// Signed out, with nowhere to keep a sign-in.
-	vi.doMock("../src/web/robloxSignIn.js", () => ({
-		browserVault: () => ({ read: async () => null, write: async () => {}, forget: async () => {} }),
-		channelReceiver: () => ({}),
-	}));
 	vi.stubGlobal("self", scope);
-	vi.stubGlobal("navigator", { storage: { getDirectory: async () => root } });
+	vi.stubGlobal("navigator", {
+		storage: { getDirectory: async () => root },
+		locks: locksOf(tab),
+	});
 	await import("../src/web/worker.js");
-	let next = 1;
+	const hear = scope.onmessage;
 	const send = (message: object) =>
 		new Promise<Reply>((resolve) => {
-			const id = next++;
+			const id = nextId++;
 			waiting.set(id, resolve);
-			scope.onmessage?.({ data: { ...message, id } });
+			hear?.({ data: { ...message, id } });
 		});
 	const request: Tab["request"] = (method, path, body, query = {}) =>
 		send({
@@ -79,6 +141,7 @@ async function visit(): Promise<Tab> {
 	const shelf = async () =>
 		(await send({ kind: "kept", do: "list" })).payload as unknown as KeptShelf;
 	return {
+		key: tab,
 		send,
 		request,
 		events,
@@ -188,6 +251,14 @@ describe("projects kept side by side", () => {
 		expect(freeName("Same", ["same", "same-2"])).toBe("Same-3");
 	});
 
+	it("gives a project the untouched demo's name", async () => {
+		const tab = await visit();
+		expect((await tab.zip("demo", "return 1\n")).payload.root).toBe("/demo");
+		expect(await tab.read()).toBe("return 1\n");
+		const again = await visit();
+		expect(await again.read()).toBe("return 1\n");
+	});
+
 	it("deletes only what is asked, and never the one that is open", async () => {
 		const tab = await visit();
 		await tab.zip("one", "return 1\n");
@@ -211,6 +282,8 @@ describe("the one project kept before there were several", () => {
 		expect(await tab.read()).toBe("return 'old'\n");
 		expect(stored("mine")?.place).toEqual(PLACE);
 		expect([...root.files.keys(), ...root.dirs.keys()]).toEqual(["projects"]);
+		// Moved, not worked on: no date is claimed for it.
+		expect((await tab.shelf()).projects[0].savedAt).toBeNull();
 	});
 
 	it("is lost at no write that fails while it is moved, and is moved at the next visit", async () => {
@@ -219,6 +292,8 @@ describe("the one project kept before there were several", () => {
 			disk.writesLeft = n;
 			const tab = await visit();
 			expect(await tab.read(), `opened with ${n} writes`).toBe("return 'old'\n");
+			const { trouble } = await tab.shelf();
+			if (root.files.has("project.json")) expect(trouble).toContain("could not be moved");
 			disk.writesLeft = Number.POSITIVE_INFINITY;
 			const next = await visit();
 			expect(await next.read(), `after ${n} writes`).toBe("return 'old'\n");
@@ -239,6 +314,115 @@ describe("the one project kept before there were several", () => {
 		const next = await visit();
 		expect(await next.read()).toBe("return 'new'\n");
 		expect((await next.shelf()).projects.map((p) => p.name).sort()).toEqual(["new", "stale"]);
+	});
+});
+
+describe("two tabs", () => {
+	const write = (tab: Tab, text: string) =>
+		tab.request("PUT", "/source", { path: "src/a.luau", text });
+
+	it("do not have one project open at once, and each keeps its own", async () => {
+		const first = await visit();
+		await first.zip("one", "return 1\n");
+		const second = await visit({ beside: true });
+		const shelf = await second.shelf();
+		expect(shelf.trouble).toContain("another tab");
+		expect(shelf.projects.map((p) => [p.name, p.open, p.elsewhere])).toEqual([
+			["one", false, true],
+		]);
+		const refused = await second.open("one");
+		expect([refused.status, refused.payload.code]).toEqual([409, "open-elsewhere"]);
+		const { id } = shelf.projects[0];
+		expect((await second.send({ kind: "kept", do: "delete", project: id })).status).not.toBe(200);
+
+		await second.zip("two", "return 2\n");
+		await write(first, "return 'first'\n");
+		await write(second, "return 'second'\n");
+		await first.shelf();
+		await second.shelf();
+		expect(stored("one")?.files["/one/src/a.luau"]).toBe("return 'first'\n");
+		expect(stored("two")?.files["/two/src/a.luau"]).toBe("return 'second'\n");
+	}, 10_000);
+
+	it("keep no copy of the demo that opens in a project's place", async () => {
+		const first = await visit();
+		await first.zip("one", "return 1\n");
+		const second = await visit({ beside: true });
+		await second.request("POST", "/project/open", { root: "/demo" });
+		expect((await second.shelf()).projects.map((p) => p.name)).toEqual(["one"]);
+		// Changed, it is one.
+		await second.request("PUT", "/source", { path: "src/demo.luau", text: "return 'mine'\n" });
+		expect((await second.shelf()).projects.map((p) => p.name).sort()).toEqual(["demo", "one"]);
+	}, 10_000);
+
+	it("hand a project over with its last change, and the one left saves nothing more", async () => {
+		const first = await visit();
+		await first.zip("one", "return 1\n");
+		const second = await visit({ beside: true });
+		await write(first, "return 'just now'\n");
+		expect((await second.open("one", { here: true })).status).toBe(200);
+		expect(await second.read()).toBe("return 'just now'\n");
+		expect(events.some((e) => (e.data as { taken?: boolean }).taken)).toBe(true);
+		expect((await write(first, "return 'late'\n")).status).toBe(409);
+		await write(second, "return 'here'\n");
+		await second.shelf();
+		expect(stored("one")?.files["/one/src/a.luau"]).toBe("return 'here'\n");
+
+		// And back again.
+		expect((await first.open("one", { here: true })).status).toBe(200);
+		expect(await first.read()).toBe("return 'here'\n");
+		expect((await write(first, "return 'back'\n")).status).toBe(200);
+		await first.shelf();
+		expect(stored("one")?.files["/one/src/a.luau"]).toBe("return 'back'\n");
+	}, 10_000);
+
+	it("keep a frozen one from writing over the project when it wakes", async () => {
+		const first = await visit();
+		await first.zip("one", "return 1\n");
+		// Frozen: it hears nothing and answers nothing.
+		frozen.set(first.key, []);
+		const post = vi.spyOn(BroadcastChannel.prototype, "postMessage").mockImplementation(() => {});
+		const second = await visit({ beside: true });
+		expect((await second.open("one", { here: true })).status).toBe(200);
+		post.mockRestore();
+		await write(second, "return 'new'\n");
+		await second.shelf();
+		// Awake, and not yet told: what it had waiting goes to be written, and is refused.
+		await write(first, "return 'old'\n");
+		await first.shelf();
+		expect(stored("one")?.files["/one/src/a.luau"]).toBe("return 'new'\n");
+		// It stops there, says so, and saves nothing more, told or not.
+		expect(events.some((e) => (e.data as { taken?: boolean }).taken)).toBe(true);
+		expect((await write(first, "return 'older'\n")).status).toBe(409);
+		for (const tell of frozen.get(first.key) ?? []) tell();
+		frozen.clear();
+		await second.shelf();
+		expect(stored("one")?.files["/one/src/a.luau"]).toBe("return 'new'\n");
+	}, 15_000);
+});
+
+describe("a place's backups in the browser", () => {
+	it("are the newest five of each place, and nothing else is touched", async () => {
+		const { pruneBackups } = await import("../src/web/backups.js");
+		const { Volume } = await import("../src/web/volume.js");
+		const names = [
+			...Array.from({ length: 7 }, (_, i) => `place.2026122${i}-101500.rbxl`),
+			"place.20261226-101500-2.rbxl",
+			"other.20261201-101500.rbxl",
+			"notes.txt",
+		];
+		const volume = new Volume(
+			Object.fromEntries(names.map((name) => [`/p/.roswaal/backups/${name}`, PLACE])),
+		);
+		expect((await pruneBackups(volume, "/p")).sort()).toEqual([
+			"place.20261220-101500.rbxl",
+			"place.20261221-101500.rbxl",
+			"place.20261222-101500.rbxl",
+		]);
+		expect((await volume.readdir("/p/.roswaal/backups")).sort()).toEqual(
+			names.filter((name) => !/2026122[012]/.test(name)).sort(),
+		);
+		expect(await pruneBackups(volume, "/none")).toEqual([]);
 	});
 });
 
@@ -325,7 +509,12 @@ describe("a disk that fails", () => {
 		const tab = await visit();
 		await tab.zip("one", "return 1\n");
 		const held = stored("one")!;
-		const before = held.dir.all();
+		// All but which tab has it, which is no part of the project.
+		const files = () => {
+			const { "owner.json": _tab, ...rest } = held.dir.all();
+			return rest;
+		};
+		const before = files();
 		const place = [...held.dir.dirs.values()][0].files.get(encodeURIComponent("/one/place.rbxl"))!;
 		place.unreadable = true;
 		const next = await visit();
@@ -333,7 +522,7 @@ describe("a disk that fails", () => {
 		expect(shelf.trouble).toContain("could not be read");
 		expect(shelf.projects.map((p) => p.name)).toContain("A project that would not read");
 		await next.zip("two", "return 2\n");
-		expect(held.dir.all()).toEqual(before);
+		expect(files()).toEqual(before);
 		place.unreadable = false;
 		expect((await next.open("one")).status).toBe(200);
 		expect(await next.read()).toBe("return 1\n");

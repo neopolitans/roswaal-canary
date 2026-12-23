@@ -705,7 +705,11 @@ export function IntroPanel(props: IntroPanelProps) {
 										key={one.id}
 										name={one.name}
 										note={[
-											one.savedAt === null ? null : sinceOpened(one.savedAt),
+											one.elsewhere
+												? "Open in another tab"
+												: one.savedAt === null
+													? null
+													: sinceOpened(one.savedAt),
 											sizeText(one.bytes),
 										]
 											.filter(Boolean)

@@ -186,8 +186,13 @@ export interface Preferences {
 	 * so the same preferences blob synced between a Mac and a PC is right on both.
 	 */
 	wheel: WheelChoice;
-	/** Two fingers on a trackpad orbit the 3D view the other way, for a hand that wants it. */
-	invertOrbit: boolean;
+	/**
+	 * Two fingers on a trackpad turn the 3D view the other way: sideways, and up
+	 * and down, each on its own. MacBooks disagreed about both (the author, 20
+	 * and 23 Dec 2026), so it is the hand on the trackpad that decides.
+	 */
+	flipOrbitX: boolean;
+	flipOrbitY: boolean;
 	/**
 	 * How the action buttons under the graph are drawn on a phone or a tablet:
 	 * each action's glyph, or its name. Icons keep the row to one line on a
@@ -566,7 +571,8 @@ export const DEFAULTS: Preferences = {
 	menuRow: null,
 	treeRow: null,
 	wheel: "auto",
-	invertOrbit: false,
+	flipOrbitX: false,
+	flipOrbitY: false,
 	actionLabels: "icons",
 	actionRow: "separate",
 	// Truncating is what nodes already did, so the default changes nothing for
@@ -658,6 +664,11 @@ export function previewScaleOf(value: unknown): number {
 	return Math.min(PREVIEW_SCALE.max, Math.max(PREVIEW_SCALE.min, snapped));
 }
 
+/** The first of `values` that is a boolean: what is stored, what was stored before, the default. */
+function boolOf(...values: unknown[]): boolean {
+	return values.find((value): value is boolean => typeof value === "boolean") ?? false;
+}
+
 /**
  * Which layout a stored value means.
  *
@@ -705,6 +716,9 @@ export function readPreferences(): Preferences {
 		// A private window, a cleared profile, or a browser refusing storage.
 	}
 
+	// What an older build wrote, for the settings that took its place.
+	const before = stored as { invertOrbit?: unknown };
+
 	const prefs: Preferences = {
 		theme: typeof stored.theme === "string" ? stored.theme : DEFAULTS.theme,
 		autosaveMs:
@@ -749,8 +763,9 @@ export function readPreferences(): Preferences {
 		wheel: WHEEL_CHOICES.some((c) => c.value === stored.wheel)
 			? (stored.wheel as WheelChoice)
 			: DEFAULTS.wheel,
-		invertOrbit:
-			typeof stored.invertOrbit === "boolean" ? stored.invertOrbit : DEFAULTS.invertOrbit,
+		// `invertOrbit` turned both, until 1.1.0-rc.30.
+		flipOrbitX: boolOf(stored.flipOrbitX, before.invertOrbit, DEFAULTS.flipOrbitX),
+		flipOrbitY: boolOf(stored.flipOrbitY, before.invertOrbit, DEFAULTS.flipOrbitY),
 		wideNodes: typeof stored.wideNodes === "boolean" ? stored.wideNodes : DEFAULTS.wideNodes,
 		nodeClassIcons:
 			typeof stored.nodeClassIcons === "boolean" ? stored.nodeClassIcons : DEFAULTS.nodeClassIcons,

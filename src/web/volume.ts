@@ -67,17 +67,20 @@ export class Volume implements ProjectFs {
 	 * that keeps binaries apart knows when it has to write them again.
 	 */
 	binaryStamp = 0;
+	/** Goes up with every change to what is held; a file written as it was is none. */
+	changes = 0;
 
 	/** Sets a file, noting when bytes came or went. */
 	private put(full: string, contents: string | Uint8Array): void {
 		if (contents instanceof Uint8Array || this.files.get(full) instanceof Uint8Array)
 			this.binaryStamp++;
+		if (this.files.get(full) !== contents) this.changes++;
 		this.files.set(full, contents);
 	}
 
 	private drop(full: string): void {
 		if (this.files.get(full) instanceof Uint8Array) this.binaryStamp++;
-		this.files.delete(full);
+		if (this.files.delete(full)) this.changes++;
 	}
 	/** Every directory that exists, including the ancestors of every file. */
 	private readonly dirs = new Set<string>(["/"]);
@@ -144,6 +147,7 @@ export class Volume implements ProjectFs {
 		let at = resolve(target);
 		while (!this.dirs.has(at)) {
 			this.dirs.add(at);
+			this.changes++;
 			const parent = dirname(at);
 			if (parent === at) break;
 			at = parent;
@@ -262,6 +266,7 @@ export class Volume implements ProjectFs {
 		const { files, dirs } = this.under(full);
 		for (const path of files) this.drop(path);
 		for (const path of dirs) this.dirs.delete(path);
+		this.changes++;
 	}
 
 	async access(target: string): Promise<void> {
@@ -297,6 +302,7 @@ export class Volume implements ProjectFs {
 			this.dirs.delete(path);
 		}
 		this.dirs.delete(source);
+		this.changes++;
 	}
 
 	async copyFile(from: string, to: string): Promise<void> {

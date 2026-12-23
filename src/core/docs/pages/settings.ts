@@ -251,6 +251,10 @@ export function settingsPage(): DocPage {
 						"What a function's tab says. **None** keeps `ƒ hide (Occupancy)`; **Function name** and **Script name** keep one of the two. The tooltip has both.",
 					],
 					[
+						"Menu row height",
+						"How tall each entry is in every menu, the 3D view's, DataModel's and Project's among them. 28 to 56 pixels, in steps of 4. Until it is set, 44 on a touch screen and 28 with a mouse.",
+					],
+					[
 						"Class icons",
 						"Every engine class and Roblox datatype has an icon in the colour of its purpose, in the type picker and the DataModel panel. **Filled**, the default, or **Outline**.",
 					],

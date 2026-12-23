@@ -550,7 +550,7 @@ describe("the menu on empty space", () => {
 		expect(menu).toContain('run: () => insert("Part")');
 		expect(menu).toContain("run: () => onInsertModel(menu.aim)");
 		// The file picker outlives the menu, and hands its files to DataModel's tree with the press's ray.
-		expect(text).toContain("offerModels(files, Date.now(), modelAim.current)");
+		expect(text).toContain("offerModels(files, Date.now(), modelAim.current, modelUnder.current)");
 	});
 
 	it("is run by DataModel's tree: into Workspace, the class at once for Add Part, asking to turn editing on", () => {

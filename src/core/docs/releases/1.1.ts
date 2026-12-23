@@ -11,9 +11,15 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-rc.27",
 		date: "2026-12-23",
-		headline: "Release candidate 27: a project with a place and no graphs opens on its place.",
+		headline:
+			"Release candidate 27: a project with a place and no graphs opens on its place; adding to a picked part from its menu; and one row height for every menu.",
 		added: [
 			"Settings › Workspace › Open a project on: a project with a place and no graphs opens on its place; or always on the place, or always on the graphs.",
+			"The 3D view's menu for what is picked has Add Part, Add… and Insert model…, under Add to and the instance's name. What they add goes in the instance the press was on, where you pressed, and is picked.",
+			"Settings › Workspace › Menu row height: 28 to 56 pixels, in steps of 4, for every menu at once. 44 on a touch screen and 28 with a mouse until it is set.",
+		],
+		changed: [
+			"Every menu has rows of one height: DataModel's and Project's are 44 pixels tall on a touch screen, as the 3D view's are.",
 		],
 		affects: ["editor", "docs"],
 	},

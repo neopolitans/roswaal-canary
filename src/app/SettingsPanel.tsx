@@ -59,6 +59,7 @@ import { isChanged, type SettingValue, useExtension } from "./extensionSettings.
 import { Icon } from "./icons.jsx";
 import { BundledNotices, LicenceDetail } from "./LicenceView.jsx";
 import { LAYER } from "./layers.js";
+import { MenuRowSetting } from "./MenuRowSetting.jsx";
 import { IS_CANARY } from "./pages.js";
 import { nodeColor, pinColor } from "./palette.js";
 import { floatPanel } from "./panels.js";
@@ -1180,6 +1181,8 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 					</div>
 				</Row>
 			</Group>
+
+			<MenuRowSetting prefs={prefs} onPrefs={onPrefs} />
 
 			<Group title="On a phone or a tablet">
 				<Row

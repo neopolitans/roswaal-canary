@@ -39,6 +39,7 @@
 import { RUNTIME_LABEL, RUNTIME_SUMMARY, RUNTIMES, type Runtime } from "../core/nodes/runtimes.js";
 import { IS_CANARY } from "./channel.js";
 import type { WireStyle } from "./geometry.js";
+import { menuRowOf } from "./menuRow.js";
 import { DEFAULT_LAYOUT, type Layout, readLayout } from "./panels.js";
 
 /**
@@ -165,6 +166,11 @@ export interface Preferences {
 	 * `Instance`, as it was before 0.221.0.
 	 */
 	classGroups: ClassGroups;
+	/**
+	 * Menu row height, in pixels: one of `MENU_ROWS` (menuRow.ts), or null for
+	 * the screen's own, 28 with a mouse and 44 on a touch screen.
+	 */
+	menuRow: number | null;
 	/**
 	 * What scrolling over the graph does, with nothing held.
 	 *
@@ -554,6 +560,7 @@ export const DEFAULTS: Preferences = {
 	gridContrast: "auto",
 	classIcons: "filled",
 	classGroups: "purpose",
+	menuRow: null,
 	wheel: "auto",
 	invertOrbit: false,
 	actionLabels: "icons",
@@ -698,6 +705,7 @@ export function readPreferences(): Preferences {
 		classGroups: CLASS_GROUPS.some((c) => c.value === stored.classGroups)
 			? (stored.classGroups as ClassGroups)
 			: DEFAULTS.classGroups,
+		menuRow: menuRowOf(stored.menuRow),
 		actionLabels: ACTION_LABEL_CHOICES.some((c) => c.value === stored.actionLabels)
 			? (stored.actionLabels as ActionLabels)
 			: DEFAULTS.actionLabels,

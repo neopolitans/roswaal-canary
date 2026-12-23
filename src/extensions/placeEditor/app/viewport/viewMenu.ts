@@ -8,10 +8,14 @@
  * picked already, or is in something that is: then what is picked stays
  * picked, as a right-click on a picked row in DataModel keeps the others.
  *
+ * Its Add section adds in the picked instance the press was on, or the last
+ * picked (`menuParent`): what it adds goes where the press was, on that part.
+ *
  * On empty space, Terrain or the sky, the menu adds to Workspace instead
  * (`spaceMenuFor`): what it adds goes where the press was.
  */
 
+import type { IconName } from "../../../../app/icons.jsx";
 import type { InsertAim } from "../../../../app/insertObject.js";
 
 /** The menu open over the view: for what is picked, or for adding to Workspace. */
@@ -48,6 +52,10 @@ export interface PickedMenu {
 	 * that before the menu; it is an entry now where the press kept a pick.
 	 */
 	inner: { index: number; name: string } | null;
+	/** What its Add section adds in: see `menuParent`. */
+	under: { index: number; name: string };
+	/** The ray through the press, as the camera was: what it adds is put on what it meets. */
+	aim?: InsertAim;
 	/** Opened by a finger or a pen, rather than the mouse. */
 	touch: boolean;
 }
@@ -83,18 +91,33 @@ export function menuPick(
 }
 
 /**
- * The menu for what is picked, after a press on `part`: null with nothing
- * picked, which has no menu. `inner` is what Alt and a click would pick at
- * the press, offered where it is not already all that is picked.
+ * What the menu's Add section adds in, with `selection` picked and the press
+ * on `part` (-1, none): the picked instance the part is, or is inside, so the
+ * one the menu was opened on; else the last picked, the one Properties shows.
+ */
+export function menuParent(nodes: Nodes, selection: readonly number[], part: number): number {
+	const picked = new Set(selection);
+	for (let at = part; at >= 0 && at < nodes.length; at = nodes[at][2])
+		if (picked.has(at)) return at;
+	return selection[selection.length - 1];
+}
+
+/**
+ * The menu for what is picked, after a press on `part` (`at.part`, -1 or
+ * left out for none): null with nothing picked, which has no menu. `inner`
+ * is what Alt and a click would pick at the press, offered where it is not
+ * already all that is picked; `aim` the ray through the press.
  */
 export function viewMenuFor(
 	nodes: Nodes,
 	selection: readonly number[],
-	at: { x: number; y: number; stamp: string | undefined; touch: boolean },
+	at: { x: number; y: number; stamp: string | undefined; touch: boolean; part?: number },
 	inner: number,
+	aim?: InsertAim,
 ): PickedMenu | null {
 	if (selection.length === 0 || !at.stamp) return null;
 	const alone = selection.length === 1 && selection[0] === inner;
+	const under = menuParent(nodes, selection, at.part ?? -1);
 	return {
 		kind: "picked",
 		x: at.x,
@@ -106,7 +129,50 @@ export function viewMenuFor(
 				? (nodes[selection[0]]?.[1] ?? "Picked")
 				: `${selection.length} instances`,
 		inner: alone || !nodes[inner] ? null : { index: inner, name: nodes[inner][1] },
+		under: { index: under, name: nodes[under]?.[1] ?? "Picked" },
+		...(aim ? { aim } : {}),
 		touch: at.touch,
+	};
+}
+
+/** What the Add section of the menu for what is picked does. */
+export type AddUnderAction = "part" | "class" | "model";
+
+/** One entry of that section. */
+export interface AddUnderEntry {
+	label: string;
+	icon: IconName;
+	title: string;
+	action: AddUnderAction;
+}
+
+/**
+ * The Add section of the menu for what is picked: the menu on empty space's
+ * entries, with the instance `name` as the parent rather than Workspace.
+ */
+export function addUnderSection(name: string): { label: string; entries: AddUnderEntry[] } {
+	return {
+		label: `Add to ${name}`,
+		entries: [
+			{
+				label: "Add Part",
+				icon: "instance",
+				title: `A Part in ${name}, where you pressed`,
+				action: "part",
+			},
+			{
+				label: "Add…",
+				icon: "plus",
+				title: `Pick a class to add to ${name}, as Add Child… does`,
+				action: "class",
+			},
+			{
+				label: "Insert model…",
+				icon: "folderOpen",
+				title: `A .rbxm or .rbxmx file, in ${name}`,
+				action: "model",
+			},
+		],
 	};
 }
 

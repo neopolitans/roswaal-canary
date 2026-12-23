@@ -5,7 +5,7 @@
  */
 
 import { isModelFile } from "../core/rbx/modelName.js";
-import { INSERT_WAIT, type InsertAim } from "./insertObject.js";
+import { INSERT_WAIT, type InsertAim, type InsertUnder } from "./insertObject.js";
 import { showToast } from "./Toast.jsx";
 
 /** What a file picker offers: iPadOS greys out a type it does not know, so any binary too. */
@@ -50,13 +50,21 @@ export async function modelSpot(
 }
 
 /**
- * Puts models in Workspace, on what `aim` meets where it is given (the 3D
- * view's menu): false where it cannot yet, its place not read.
+ * Puts models in Workspace, or in the instance `under` names (the 3D view's
+ * menu for what is picked), on what `aim` meets where it is given (the 3D
+ * view's menus): false where it cannot yet, its place not read.
  */
-export type ModelTaker = (files: File[], aim?: InsertAim) => boolean;
+export type ModelTaker = (files: File[], aim?: InsertAim, under?: InsertUnder) => boolean;
+
+/** Models waiting for a tree. */
+interface Offer {
+	files: File[];
+	aim?: InsertAim;
+	under?: InsertUnder;
+}
 
 let taker: ModelTaker | null = null;
-let pending: { files: File[]; at: number; aim?: InsertAim } | null = null;
+let pending: (Offer & { at: number }) | null = null;
 
 /** DataModel's tree takes models: set while one is mounted, until the returned function. */
 export function setModelTaker(take: ModelTaker): () => void {
@@ -67,22 +75,32 @@ export function setModelTaker(take: ModelTaker): () => void {
 }
 
 /**
- * Models dropped on the 3D view, or picked from its menu's Insert model…
- * (`aim`): put in now, or kept for a tree the caller brings out.
+ * Models dropped on the 3D view, or picked from its menus' Insert model…
+ * (`aim`, and `under` from the menu for what is picked): put in now, or kept
+ * for a tree the caller brings out.
  */
-export function offerModels(files: File[], now = Date.now(), aim?: InsertAim): "taken" | "waiting" {
-	if (taker?.(files, aim)) {
+export function offerModels(
+	files: File[],
+	now = Date.now(),
+	aim?: InsertAim,
+	under?: InsertUnder,
+): "taken" | "waiting" {
+	if (taker?.(files, aim, under)) {
 		pending = null;
 		return "taken";
 	}
-	pending = { files, at: now, ...(aim ? { aim } : {}) };
+	pending = { files, at: now, ...(aim ? { aim } : {}), ...(under ? { under } : {}) };
 	return "waiting";
 }
 
 /** The models waiting for a tree to read the place, taken once; none past `INSERT_WAIT`. */
-export function takePendingModels(now = Date.now()): { files: File[]; aim?: InsertAim } | null {
+export function takePendingModels(now = Date.now()): Offer | null {
 	const held = pending;
 	pending = null;
 	if (!held || now - held.at > INSERT_WAIT) return null;
-	return { files: held.files, ...(held.aim ? { aim: held.aim } : {}) };
+	return {
+		files: held.files,
+		...(held.aim ? { aim: held.aim } : {}),
+		...(held.under ? { under: held.under } : {}),
+	};
 }

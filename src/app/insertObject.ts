@@ -111,10 +111,30 @@ export interface InsertAim {
 	dir: readonly number[];
 }
 
-/** What else an insert asks, from the 3D view's menu on empty space. */
+/**
+ * The instance the 3D view's menu for what is picked was opened on, which
+ * what it adds goes in: its number, and the place's version that number is of.
+ */
+export interface InsertUnder {
+	index: number;
+	stamp: string;
+}
+
+/**
+ * The instance an add from the 3D view's menu goes in, at the place's version
+ * `stamp` with `count` instances: its number, or "changed" where the place
+ * changed while the menu was open, and the number may be another's.
+ */
+export function parentUnder(under: InsertUnder, stamp: string, count: number): number | "changed" {
+	return under.stamp === stamp && under.index >= 0 && under.index < count ? under.index : "changed";
+}
+
+/** What else an insert asks, from the 3D view's menus. */
 export interface InsertAsk {
-	/** Into Workspace, whatever is picked. */
+	/** Into Workspace, whatever is picked: the menu on empty space. */
 	workspace?: boolean;
+	/** Into this instance, whatever is picked: the menu for what is picked. */
+	under?: InsertUnder;
 	/** On what this ray meets, rather than in front of the camera. */
 	aim?: InsertAim;
 	/** This class at once, rather than the picker: Add Part. */

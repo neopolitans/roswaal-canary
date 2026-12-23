@@ -1282,15 +1282,20 @@ export class ViewportController {
 		if (next) this.pickHere(next);
 	}
 
-	/** The menu over the view at the page's `x`, `y`, for what is picked after a press on `part`. */
+	/**
+	 * The menu over the view at the page's `x`, `y`, for what is picked after a
+	 * press on `part`: what its Add section adds goes on what the ray through
+	 * the press meets.
+	 */
 	private openMenu(x: number, y: number, part: number, touch: boolean): void {
 		if (!this.place) return;
 		const inner = this.clickTarget(part, this.reachFor(true, false));
 		const menu = viewMenuFor(
 			this.place.outline.nodes,
 			this.selection,
-			{ x, y, stamp: this.place.stamp, touch },
+			{ x, y, stamp: this.place.stamp, touch, part },
 			inner,
+			this.aimAt(x, y) ?? undefined,
 		);
 		if (menu) this.set({ menu });
 	}
@@ -1301,16 +1306,20 @@ export class ViewportController {
 	 * through the press meets, as the camera is now.
 	 */
 	private openSpaceMenu(x: number, y: number, touch: boolean): void {
+		const aim = this.aimAt(x, y);
+		if (!this.place || !aim) return;
+		const menu = spaceMenuFor({ x, y, stamp: this.place.stamp, touch }, aim);
+		if (menu) this.set({ menu });
+	}
+
+	/** The ray through the page's `x`, `y`, as the camera is now: null with no canvas. */
+	private aimAt(x: number, y: number): InsertAim | null {
 		const canvas = this.canvas;
-		if (!this.place || !canvas) return;
+		if (!canvas) return null;
 		const box = canvas.getBoundingClientRect();
 		const d = this.rayAt(x - box.left, y - box.top, box);
 		const n = Math.hypot(d[0], d[1], d[2]) || 1;
-		const menu = spaceMenuFor(
-			{ x, y, stamp: this.place.stamp, touch },
-			{ eye: this.eye(), dir: d.map((v) => v / n) },
-		);
-		if (menu) this.set({ menu });
+		return { eye: this.eye(), dir: d.map((v) => v / n) };
 	}
 
 	/** Closes the menu over the view: chosen from, or pressed away from. */

@@ -31,7 +31,7 @@ import { Menu } from "../../../app/Menu.jsx";
 import { Ident, SectionHead, useFold } from "../../../app/PanelParts.jsx";
 import { CAMERA_KEEP_MS, cameraKeeper } from "../../../app/placeCamera.js";
 import { useMedia } from "../../../app/Popout.jsx";
-import { type InsertAim, requestInsert } from "../../../app/insertObject.js";
+import { type InsertAim, type InsertUnder, requestInsert } from "../../../app/insertObject.js";
 import { copyPlaceJson, requestTreeAction, saveModelFile } from "../../../app/placeActions.js";
 import { MODEL_FILES, modelsAmong, offerModels } from "../../../app/placeModels.js";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
@@ -194,7 +194,13 @@ import {
 	type RenderSettings,
 	type RenderStats,
 } from "./viewport/view.js";
-import type { PickedMenu, SpaceMenu, ViewMenu } from "./viewport/viewMenu.js";
+import {
+	type AddUnderAction,
+	addUnderSection,
+	type PickedMenu,
+	type SpaceMenu,
+	type ViewMenu,
+} from "./viewport/viewMenu.js";
 
 const GIZMO = 104;
 const TOOL_ICON: Record<Tool, IconName> = {
@@ -237,9 +243,10 @@ export function Viewport({
 	onTreeWanted?: () => void;
 }) {
 	const holder = useRef<HTMLDivElement>(null);
-	// The menu's Insert model…: the file picker outlives the menu, which closes as it opens.
+	// The menus' Insert model…: the file picker outlives the menu, which closes as it opens.
 	const modelInput = useRef<HTMLInputElement>(null);
 	const modelAim = useRef<InsertAim | undefined>(undefined);
+	const modelUnder = useRef<InsertUnder | undefined>(undefined);
 	const [problem, setProblem] = useState<string | null>(null);
 	const state = useViewport(controller);
 	// Roswaal's own objects drawn or not as the setting changes, not at the place's next lighting.
@@ -351,8 +358,9 @@ export function Viewport({
 					menu={state.menu}
 					controller={controller}
 					onTreeWanted={onTreeWanted}
-					onInsertModel={(aim) => {
+					onInsertModel={(aim, under) => {
 						modelAim.current = aim;
+						modelUnder.current = under;
 						modelInput.current?.click();
 					}}
 				/>
@@ -366,7 +374,10 @@ export function Viewport({
 				onChange={(event) => {
 					const files = modelsAmong(event.target.files);
 					event.target.value = "";
-					if (files.length > 0 && offerModels(files, Date.now(), modelAim.current) === "waiting")
+					if (
+						files.length > 0 &&
+						offerModels(files, Date.now(), modelAim.current, modelUnder.current) === "waiting"
+					)
 						onTreeWanted?.();
 				}}
 			/>
@@ -396,7 +407,7 @@ function ViewContextMenu({
 	menu: ViewMenu;
 	controller: ViewportController;
 	onTreeWanted?: () => void;
-	onInsertModel: (aim: InsertAim) => void;
+	onInsertModel: (aim: InsertAim | undefined, under?: InsertUnder) => void;
 }) {
 	return menu.kind === "space" ? (
 		<AddMenu menu={menu} {...rest} />
@@ -420,7 +431,7 @@ function AddMenu({
 	menu: SpaceMenu;
 	controller: ViewportController;
 	onTreeWanted?: () => void;
-	onInsertModel: (aim: InsertAim) => void;
+	onInsertModel: (aim: InsertAim | undefined, under?: InsertUnder) => void;
 }) {
 	const insert = (className?: string) => {
 		const ask = { workspace: true, aim: menu.aim, ...(className ? { className } : {}) };
@@ -470,15 +481,22 @@ function AddMenu({
  * instance (instanceMenu.ts), and what Alt and a click would pick there,
  * where a press kept what was picked. Copy as JSON writes within the tap
  * that chose it, as Safari asks.
+ *
+ * After Properties, the menu on empty space's Add Part, Add… and Insert
+ * model…, adding in the picked instance the press was on (`menu.under`),
+ * where the press was. DataModel's tree adds them, asking to turn on Enable
+ * Place Editing where it is off, and picks what it made.
  */
 function PickedMenuView({
 	menu,
 	controller,
 	onTreeWanted,
+	onInsertModel,
 }: {
 	menu: PickedMenu;
 	controller: ViewportController;
 	onTreeWanted?: () => void;
+	onInsertModel: (aim: InsertAim | undefined, under?: InsertUnder) => void;
 }) {
 	const { stamp, items } = menu;
 	const indexes = [...items];
@@ -491,8 +509,23 @@ function PickedMenuView({
 		save: () => void saveModelFile(stamp, indexes),
 		delete: () => tree("delete"),
 	};
+	const under = { index: menu.under.index, stamp };
+	const insert = (className?: string) => {
+		const ask = {
+			under,
+			...(menu.aim ? { aim: menu.aim } : {}),
+			...(className ? { className } : {}),
+		};
+		if (requestInsert(null, Date.now(), ask) === "waiting") onTreeWanted?.();
+	};
+	const adds: Record<AddUnderAction, () => void> = {
+		part: () => insert("Part"),
+		class: () => insert(),
+		model: () => onInsertModel(menu.aim, under),
+	};
+	const add = addUnderSection(menu.under.name);
 	const inner = menu.inner;
-	const sections = viewMenu().map((entries, i) => ({
+	const shared = viewMenu().map((entries, i) => ({
 		entries: [
 			...(i === 0 && inner
 				? [
@@ -508,6 +541,14 @@ function PickedMenuView({
 			...entries.map(({ action, ...entry }) => ({ ...entry, run: runs[action] })),
 		],
 	}));
+	const sections = [
+		shared[0],
+		{
+			label: add.label,
+			entries: add.entries.map(({ action, ...entry }) => ({ ...entry, run: adds[action] })),
+		},
+		...shared.slice(1),
+	];
 	return (
 		<Menu
 			at={{ x: menu.x, y: menu.y }}

@@ -99,8 +99,10 @@ import { useEffectsView } from "./effectsView.js";
 import { Icon, type IconName } from "./icons.jsx";
 import {
 	type InsertAim,
+	type InsertUnder,
 	insertParent,
 	type PlaceInserter,
+	parentUnder,
 	setPlaceInserter,
 	spotFor,
 	takePendingInsert,
@@ -1369,18 +1371,23 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	// else the 3D view's pick, else Workspace. A press made before the place
 	// was read here waits for it.
 	// The 3D view's menu on empty space asks for Workspace, aimed where it was
-	// opened, and its Add Part for a Part at once, without the picker.
+	// opened, and its Add Part for a Part at once, without the picker. Its
+	// menu for what is picked asks for the instance it was opened on.
 	const insertNow = useRef<PlaceInserter>(() => false);
 	insertNow.current = (picked, ask) => {
 		const held = place;
 		if (!held) return false;
 		const all = held.outline.nodes;
 		const given = picked !== null && all[picked] ? picked : null;
-		const parent = insertParent(
-			all,
-			(i) => held.outline.classes[all[i][0]],
-			ask?.workspace ? null : (selected ?? given),
-		);
+		const under = ask?.under ? placeUnder(ask.under, held) : undefined;
+		if (under === null) return true;
+		const parent =
+			under ??
+			insertParent(
+				all,
+				(i) => held.outline.classes[all[i][0]],
+				ask?.workspace ? null : (selected ?? given),
+			);
 		if (parent === null) return true;
 		// It asks to turn editing on itself.
 		if (ask?.className) {
@@ -1406,6 +1413,20 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	}, [place]);
 	/** Where the picker open now puts a part or a Model: on what this ray met, or in front of the camera. */
 	const addAim = useRef<InsertAim | undefined>(undefined);
+	/**
+	 * The instance the 3D view's menu was opened on, in `held`: null where the
+	 * place changed while the menu was open, which says so.
+	 */
+	const placeUnder = (under: InsertUnder, held: Loaded): number | null => {
+		const index = parentUnder(under, held.stamp, held.outline.nodes.length);
+		if (index !== "changed") return index;
+		showToast({
+			title: "The place changed",
+			detail: "It was changed while the menu was open. Pick it again.",
+			tone: "warn",
+		});
+		return null;
+	};
 	/** Where a part or a Model of a size goes, `aim` or not: see `placeInFront`. */
 	const inFront = (aim?: InsertAim) => {
 		const spot = props.placeInFront;
@@ -1455,20 +1476,26 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		},
 		[editable, begin, change, props.placeInFront],
 	);
-	/** Dropped on the 3D view, or picked from its menu's Insert model… (`aim`): into Workspace. */
-	const takeModels = useRef<(files: File[], aim?: InsertAim) => boolean>(() => false);
-	takeModels.current = (files, aim) => {
-		if (!nodes) return false;
-		const workspace = insertParent(nodes, classOf, null);
-		if (workspace === null) return false;
-		void insertModels(files, workspace, aim);
+	/**
+	 * Dropped on the 3D view, or picked from its menus' Insert model… (`aim`):
+	 * into Workspace, or into the instance the menu for what is picked was
+	 * opened on (`under`).
+	 */
+	const takeModels = useRef<(files: File[], aim?: InsertAim, under?: InsertUnder) => boolean>(
+		() => false,
+	);
+	takeModels.current = (files, aim, under) => {
+		if (!nodes || !place) return false;
+		const into = under ? placeUnder(under, place) : insertParent(nodes, classOf, null);
+		if (into === null) return Boolean(under);
+		void insertModels(files, into, aim);
 		return true;
 	};
-	useEffect(() => setModelTaker((files, aim) => takeModels.current(files, aim)), []);
+	useEffect(() => setModelTaker((files, aim, under) => takeModels.current(files, aim, under)), []);
 	useEffect(() => {
 		if (!place) return;
 		const waiting = takePendingModels();
-		if (waiting) takeModels.current(waiting.files, waiting.aim);
+		if (waiting) takeModels.current(waiting.files, waiting.aim, waiting.under);
 	}, [place]);
 	/** Where Insert model…'s picker puts what is picked. */
 	const modelInput = useRef<HTMLInputElement>(null);

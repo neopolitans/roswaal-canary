@@ -28,6 +28,7 @@ import { type Theme, themeTokens } from "../core/theme.js";
 import { BUILTIN_THEMES } from "../core/themeData.js";
 import { mixable } from "./colourChannels.js";
 import { NODE } from "./layers.js";
+import { applyMenuRow } from "./menuRow.js";
 import type { Preferences } from "./preferences.js";
 
 export { BUILTIN_THEMES };
@@ -130,6 +131,7 @@ export const CHROME_PREFERENCES: readonly (keyof Preferences)[] = [
 	"classIcons",
 	"nodeClassIcons",
 	"pickerClassIcons",
+	"menuRow",
 ];
 
 export function applyChrome(prefs: Preferences): void {
@@ -154,6 +156,8 @@ export function applyChrome(prefs: Preferences): void {
 	// Wires' dashed stretches across the nodes they pass under, on the canvas
 	// and in the docs' graphs: see "Wires under nodes" in theme.css.
 	document.documentElement.dataset.underpass = prefs.underpassShown ? "on" : "off";
+	// Every menu's row height: see menuRow.ts.
+	applyMenuRow(document.documentElement, prefs.menuRow);
 }
 
 /**

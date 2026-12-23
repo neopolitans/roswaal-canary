@@ -4583,6 +4583,24 @@ button.tb.doc-error-remove:focus-visible {
 
 /* ------------------------------------------------------------- base menu */
 
+/* One row height for every menu drawn by `Menu.tsx`: Settings › Workspace ›
+   Menu row height (menuRow.ts). 28 with a mouse, and 44 on a touch screen, as
+   touch guidelines ask, until it is set; set, theme.ts writes it as
+   --menu-row-set and marks the page data-menu-row="set". */
+:root {
+	--menu-row: 28px;
+}
+
+@media (hover: none) and (pointer: coarse) {
+	:root {
+		--menu-row: 44px;
+	}
+}
+
+:root[data-menu-row="set"] {
+	--menu-row: var(--menu-row-set);
+}
+
 /* Every context menu and dropdown drawn by `Menu.tsx`: one look, one divider.
    As wide as its longest entry, and never wider than the window. The node
    palette keeps the fixed width above, for a list that changes as you type. */
@@ -4626,12 +4644,14 @@ button.tb.doc-error-remove:focus-visible {
 	color: var(--fg-faint);
 }
 
+/* As tall as Menu row height, its words and icon centred. */
 .menu-item {
 	display: flex;
 	align-items: center;
 	gap: 8px;
 	width: 100%;
-	padding: 5px 8px;
+	min-height: var(--menu-row);
+	padding: 2px 8px;
 	border: 0;
 	border-radius: var(--radius-sm);
 	background: none;
@@ -19030,7 +19050,7 @@ p.licence-meta,
 	}
 
 	.menu.intro-menu .menu-item {
-		padding: 11px 12px;
+		padding-inline: 12px;
 		font-size: 15px;
 	}
 
@@ -25486,16 +25506,14 @@ textarea.tb:where(:disabled) {
 	display: none;
 }
 
-/* The 3D view's menu opened by a finger, or on a touch screen: rows of 44
-   points, as touch guidelines ask. */
-.vp-context-menu--touch .menu-item {
-	min-height: 44px;
+/* The 3D view's menu opened by a finger where a mouse is the pointer: rows of
+   44 points, as on a touch screen, until Menu row height is set. */
+.vp-context-menu--touch {
+	--menu-row: 44px;
 }
 
-@media (pointer: coarse) {
-	.vp-context-menu .menu-item {
-		min-height: 44px;
-	}
+:root[data-menu-row="set"] .vp-context-menu--touch {
+	--menu-row: var(--menu-row-set);
 }
 
 /* How far the handle dragged has gone, by the pointer (dragReadout.ts): a

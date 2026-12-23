@@ -218,6 +218,12 @@ export function placeEditorMovingPage(): DocPage {
 						"Shows it in Properties and brings the panel out, as a double-click in DataModel does",
 					],
 					[
+						"Add Part",
+						"Adds a Part in the picked instance the press was on, resting where you pressed, and picks it. With several picked, in the one pressed on",
+					],
+					["Add…", "Opens the class picker for that instance, as **Add Child…** on it does"],
+					["Insert model…", "Puts a `.rbxm` or `.rbxmx` file in that instance, where you pressed"],
+					[
 						"Copy as JSON",
 						"Copies it as Studio's **Copy as JSON** does, to paste into Studio's Explorer. See [Editing a place](editing-a-place)",
 					],
@@ -227,6 +233,12 @@ export function placeEditorMovingPage(): DocPage {
 						"Deletes everything picked, as one step to undo. With **Enable Place Editing** off it asks to turn it on first",
 					],
 				],
+			},
+			{
+				t: "p",
+				text:
+					"The three adds are under **Add to** and the instance's name. Each is one step to " +
+					"undo, and with **Enable Place Editing** off each asks to turn it on first.",
 			},
 			{
 				t: "p",

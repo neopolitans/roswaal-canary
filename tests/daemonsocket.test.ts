@@ -113,7 +113,7 @@ beforeAll(async () => {
 	await writeFile(path.join(web, "index.html"), "<!doctype html><title>Roswaal</title>");
 	port = await freePort();
 	daemon = createDaemon({ token: KEY });
-	await daemon.start({ port, root, staticDir: web });
+	await daemon.start({ port, root, staticDir: web, unasked: true });
 });
 
 afterAll(async () => {

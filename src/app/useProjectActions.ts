@@ -702,7 +702,10 @@ export function useProjectActions(context: ProjectActionsContext) {
 				// What is open is written first: it stays in this browser, as it is then.
 				if (!(await settlePlace())) return;
 				await saves.flushAll();
-				const { pick, skipped } = await preview.open();
+				const read = await preview.open();
+				// Another Roswaal's, and the answer was no.
+				if (!read) return;
+				const { pick, skipped } = read;
 				let root: string;
 				if ("root" in pick) {
 					root = pick.root;

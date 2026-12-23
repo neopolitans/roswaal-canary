@@ -16,6 +16,7 @@
 
 import type { Answered, EventStream, Transport } from "../app/api.js";
 import { askToLeave, type KeptShelf } from "../app/host.js";
+import { versionErrorOf } from "../app/projectVersion.js";
 
 import type { Target } from "../core/schema.js";
 import { fromMessage, messageOf, WIRE_VERSION, type WireMessage } from "../core/wire.js";
@@ -46,6 +47,7 @@ export interface WorkerTransport {
 		handle: FileSystemDirectoryHandle,
 		initialise?: boolean,
 		create?: { target: Target; place: boolean },
+		acceptVersion?: boolean,
 	) => Promise<{ root: string } | { notAProject: string }>;
 	/** The projects this browser keeps. */
 	kept: {
@@ -62,6 +64,7 @@ export interface WorkerTransport {
 		dirs: string[],
 		initialise?: boolean,
 		binaries?: Record<string, Uint8Array>,
+		acceptVersion?: boolean,
 	) => Promise<{ root: string } | { notAProject: string }>;
 	/** A project made from a place, beside those the browser keeps. */
 	importPlace: (
@@ -160,8 +163,10 @@ export function workerTransport(worker: Worker): WorkerTransport {
 			const id = nextId++;
 			pending.set(id, (reply) => {
 				const payload = (reply.payload ?? {}) as Partial<ErrorBody> & { root?: string };
+				const version = versionErrorOf(payload);
 				if (reply.status === 200 && typeof payload.root === "string")
 					resolve({ root: payload.root });
+				else if (version) reject(version);
 				else if (payload.code === "not-a-project") resolve({ notAProject: payload.name ?? "" });
 				else if (payload.code === "not-kept" && !("leave" in message && message.leave)) {
 					// What is open would be lost with it: said, and asked.
@@ -190,7 +195,8 @@ export function workerTransport(worker: Worker): WorkerTransport {
 		handle: FileSystemDirectoryHandle,
 		initialise?: boolean,
 		create?: { target: Target; place: boolean },
-	) => call({ kind: "mount", handle, initialise, ...(create ? { create } : {}) });
+		acceptVersion?: boolean,
+	) => call({ kind: "mount", handle, initialise, acceptVersion, ...(create ? { create } : {}) });
 
 	// A question about the projects kept, answered with the list as it then is.
 	const shelf = (message: WithoutId<KeptMessage>) =>
@@ -227,7 +233,8 @@ export function workerTransport(worker: Worker): WorkerTransport {
 		dirs: string[],
 		initialise?: boolean,
 		binaries?: Record<string, Uint8Array>,
-	) => call({ kind: "import", name, files, binaries, dirs, initialise });
+		acceptVersion?: boolean,
+	) => call({ kind: "import", name, files, binaries, dirs, initialise, acceptVersion });
 
 	// A project made from a place. Always one: it has a config.
 	const importPlace = async (

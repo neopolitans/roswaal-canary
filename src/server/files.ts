@@ -79,8 +79,13 @@ export async function walkFiles(root: string, options: WalkOptions = {}): Promis
  * was a truncated `.nodescript` that no longer opened. This writes beside it
  * and renames over the top, which replaces the file in one step.
  *
- * Windows refuses that rename while another program has the file open, so a
- * refused rename falls back to an ordinary write rather than losing the save.
+ * Bytes -- a place, or its backup -- are on the disk before the rename, or a
+ * power cut just after it could leave the new name on an empty file.
+ *
+ * Windows refuses that rename while another program has the file open. Often
+ * that is a scanner's moment, so it is tried again shortly; then the file is
+ * written straight over, and the temporary stays until that is done. If that
+ * fails too, the temporary is the one whole copy of the save, and is left.
  *
  * The temporary is removed whenever the save does not finish, not only when the
  * rename fails: a write that failed part-way used to leave it, empty, beside
@@ -99,19 +104,34 @@ export async function writeFileAtomically(abs: string, data: string | Uint8Array
 	const temporary = `${abs}.${Math.random().toString(36).slice(2, 10)}.tmp`;
 	try {
 		await write(temporary);
+		if (typeof data !== "string") await fs.sync?.(temporary);
 	} catch (error) {
 		// Already gone, or never made, is what this wants.
 		await fs.rm(temporary, { force: true }).catch(() => undefined);
 		throw error;
 	}
-	try {
-		await fs.rename(temporary, abs);
-	} catch (error) {
-		await fs.rm(temporary, { force: true });
-		const code = (error as { code?: unknown }).code;
-		if (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY") throw error;
-		await write(abs);
+	for (const wait of [40, 120, 300, null]) {
+		try {
+			return await fs.rename(temporary, abs);
+		} catch (error) {
+			const code = (error as { code?: unknown }).code;
+			if (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY") {
+				await fs.rm(temporary, { force: true }).catch(() => undefined);
+				throw error;
+			}
+			if (wait !== null) await new Promise((next) => setTimeout(next, wait));
+		}
 	}
+	try {
+		await write(abs);
+	} catch (error) {
+		// Refused before anything was written over it, the file is as it was.
+		const code = (error as { code?: unknown }).code;
+		if (code === "EPERM" || code === "EACCES" || code === "EBUSY")
+			await fs.rm(temporary, { force: true }).catch(() => undefined);
+		throw error;
+	}
+	await fs.rm(temporary, { force: true }).catch(() => undefined);
 }
 
 /** Whether anything is at `abs`: a file or a folder. */

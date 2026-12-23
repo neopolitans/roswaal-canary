@@ -243,6 +243,15 @@ export const fs: ProjectFs = {
 		await confined(to);
 		return nodeFs.rename(from, to);
 	},
+	sync: async (target) => {
+		await confined(target);
+		const handle = await nodeFs.open(target, "r+");
+		try {
+			await handle.sync();
+		} finally {
+			await handle.close();
+		}
+	},
 	copyFile: async (from, to) => {
 		portable(to);
 		await confined(from);

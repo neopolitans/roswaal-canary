@@ -254,7 +254,8 @@ export interface ZipImport {
 export interface ZipPreview {
 	name: string;
 	files: number;
-	open: () => Promise<ZipImport>;
+	/** Null where another Roswaal saved it, and the answer to opening it was no. */
+	open: () => Promise<ZipImport | null>;
 }
 
 export type ZipImporter = (file: File) => Promise<ZipPreview>;

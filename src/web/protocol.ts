@@ -92,6 +92,8 @@ export interface MountMessage {
 	 * folder is empty: `createProject` writes nothing over somebody's files.
 	 */
 	create?: { target: Target; place: boolean };
+	/** Open it whichever Roswaal saved it: asked, and said yes to. */
+	acceptVersion?: boolean;
 }
 
 /** A project from nothing, beside those the browser keeps. */
@@ -123,6 +125,8 @@ export interface ImportMessage {
 	dirs: string[];
 	/** Set it up as a Roswaal project when it has no `roswaal.json`. */
 	initialise?: boolean;
+	/** Open it whichever Roswaal saved it: asked, and said yes to. */
+	acceptVersion?: boolean;
 	/** Lose what is open where the browser will not keep it: said yes to. */
 	leave?: boolean;
 }

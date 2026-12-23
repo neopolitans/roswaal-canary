@@ -148,7 +148,7 @@ export async function writePlaceFile(
 			backup = `${PLACE_BACKUPS}/${base}.${time}-${n}${ext}`;
 		const abs = safeJoin(project.root, backup);
 		await fs.mkdir(path.dirname(abs), { recursive: true });
-		await fs.writeFile(abs, before);
+		await writeFileAtomically(abs, before);
 	}
 	await writeFileAtomically(safeJoin(project.root, file), after);
 	return backup;

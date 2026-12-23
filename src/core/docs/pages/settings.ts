@@ -187,6 +187,11 @@ export function settingsPage(): DocPage {
 						"set for you",
 						"Which schema the file was written against. `migrate.ts` reads it.",
 					],
+					[
+						"`savedWith`",
+						"set for you",
+						"The newest Roswaal that has saved the project. Another version asks before opening it.",
+					],
 				],
 			},
 

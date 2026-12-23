@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clearsByTime, evictionNote, sizeText } from "../src/app/evictionNote.js";
 import type { KeptShelf } from "../src/app/host.js";
+import { VERSION } from "../src/cli/version.js";
 import { fromMessage, WIRE_VERSION } from "../src/core/wire.js";
 import { freeName } from "../src/web/kept.js";
 import { disk, FakeDir } from "./fakeopfs.js";
@@ -17,7 +18,8 @@ vi.mock("virtual:roswaal-seed", () => ({
 }));
 
 const PLACE = Uint8Array.from({ length: 5000 }, (_, i) => (i * 7) % 256);
-const CONFIG = '{"schemaVersion":1}';
+const config = (savedWith: string) => JSON.stringify({ schemaVersion: 1, savedWith });
+const CONFIG = config(VERSION);
 
 type Reply = { status: number; payload: Record<string, unknown> };
 type Tab = {
@@ -237,6 +239,29 @@ describe("the one project kept before there were several", () => {
 		const next = await visit();
 		expect(await next.read()).toBe("return 'new'\n");
 		expect((await next.shelf()).projects.map((p) => p.name).sort()).toEqual(["new", "stale"]);
+	});
+});
+
+describe("a zip another Roswaal saved", () => {
+	it("is asked about first, and changes nothing until the yes", async () => {
+		const tab = await visit();
+		await tab.zip("one", "return 1\n");
+		const before = root.all();
+		const files = { "roswaal.json": config("99.0.0"), "src/a.luau": "return 'later'\n" };
+		const refused = await tab.zip("later", "", { files });
+		expect([refused.status, refused.payload.code]).toEqual([409, "project-version"]);
+		expect(refused.payload.version).toMatchObject({ kind: "newer", savedWith: "99.0.0" });
+		expect(root.all()).toEqual(before);
+		expect(await tab.read()).toBe("return 1\n");
+
+		expect((await tab.zip("later", "", { files, acceptVersion: true })).status).toBe(200);
+		expect(await tab.read()).toBe("return 'later'\n");
+		// A change made here does not lower the record: what the newer one wrote is still in it.
+		await tab.request("PUT", "/source", { path: "src/a.luau", text: "return 'here'\n" });
+		await tab.open("one");
+		expect(stored("later")?.files["/later/roswaal.json"]).toContain("99.0.0");
+		// Kept, it has been asked about: opening it again asks nothing.
+		expect((await tab.open("later")).status).toBe(200);
 	});
 });
 

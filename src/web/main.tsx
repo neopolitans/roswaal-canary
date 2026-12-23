@@ -33,6 +33,7 @@ import {
 	type ZipPreview,
 } from "../app/host.js";
 import { IS_BACKUP } from "../app/pages.js";
+import { askingVersion, ProjectVersionError } from "../app/projectVersion.js";
 import { unzip } from "../app/unzip.js";
 import { readRbx } from "../core/rbx/index.js";
 import { planImport, surveyPlace } from "../core/rbx/placeImport.js";
@@ -63,8 +64,11 @@ useTransport(transport);
  * turned out not to be a project, or that the developer declined to initialise,
  * is not one they were working in.
  */
-async function openFolder(handle: FileSystemDirectoryHandle): Promise<DirectoryPick> {
-	const opened = await transport.mount(handle);
+async function openFolder(handle: FileSystemDirectoryHandle): Promise<DirectoryPick | null> {
+	const opened = await askingVersion((accepted) =>
+		transport.mount(handle, undefined, undefined, accepted),
+	);
+	if (!opened) return null;
 	if ("root" in opened) {
 		await rememberFolder(handle);
 		return opened;
@@ -100,7 +104,7 @@ async function readProjectZip(file: File): Promise<ZipPreview> {
 	const count = Object.keys(project.files).length;
 	if (count === 0) throw new Error("There is no project in this zip: it has no text files in it.");
 
-	const send = (initialise?: boolean) => {
+	const send = (initialise?: boolean, accepted?: boolean) => {
 		askToPersist();
 		return transport.importProject(
 			project.name,
@@ -108,13 +112,15 @@ async function readProjectZip(file: File): Promise<ZipPreview> {
 			project.dirs,
 			initialise,
 			project.binaries,
+			accepted,
 		);
 	};
 	return {
 		name: project.name,
 		files: count,
 		open: async () => {
-			const opened = await send();
+			const opened = await askingVersion((accepted) => send(undefined, accepted));
+			if (!opened) return null;
 			const pick: DirectoryPick =
 				"root" in opened
 					? opened
@@ -292,8 +298,14 @@ async function start(): Promise<void> {
 	if (carryOn) {
 		// A folder that has since been deleted or moved fails here rather than
 		// leaving the editor half-open on something that is not there.
-		const opened = await openFolder(carryOn).catch(() => null);
-		if (!opened || !("root" in opened)) {
+		// One another Roswaal saved has to be asked about, which waits for the
+		// editor: it stays on the list, to be opened from there.
+		let asks = false;
+		const opened = await openFolder(carryOn).catch((err: unknown) => {
+			asks = err instanceof ProjectVersionError;
+			return null;
+		});
+		if (!asks && (!opened || !("root" in opened))) {
 			const lost = stored.find((one) => one.handle === carryOn);
 			if (lost) await forgetFolder(lost.id);
 		}

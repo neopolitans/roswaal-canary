@@ -198,6 +198,7 @@ import { setPreviewGlobalWindOn } from "./previewWindOn.js";
 import { setProjectAliases } from "./projectAliases.js";
 import { forgetPicture, graphPicture, keepPicture, startedFromExample } from "./projectPictures.js";
 import { setProjectFunctions, setProjectTypes } from "./projectTypes.js";
+import { askingVersion, setVersionAsker, takeRefusedProject } from "./projectVersion.js";
 import { RefactorPanel } from "./RefactorPanel.jsx";
 import { forget, lastProject, remember } from "./recents.js";
 import { setRobloxStatus } from "./robloxAccount.js";
@@ -950,6 +951,11 @@ export function App() {
 	} | null>(null);
 
 	const { dialog, dialogOpen, ask, notify } = useDialogs();
+	// Before anything below opens a project, which may have to ask about it.
+	useEffect(() => {
+		setVersionAsker(ask);
+		return () => setVersionAsker(null);
+	}, [ask]);
 
 	/** The version of the place a change last made, for the browser and the view to read. */
 	const [placeWritten, setPlaceWritten] = useState<string | null>(null);
@@ -1807,9 +1813,18 @@ export function App() {
 				const info =
 					typeof init === "object"
 						? await api.newProject(root, init)
-						: init
-							? await api.initProject(root)
-							: await api.openProject(root);
+						: await askingVersion(
+								(accepted) =>
+									init ? api.initProject(root, accepted) : api.openProject(root, accepted),
+								async (request) => {
+									setBusy(null);
+									const answer = await ask(request);
+									setBusy("Opening project…");
+									return answer;
+								},
+							);
+				// Last saved by another Roswaal, and the answer was no.
+				if (!info) return false;
 				// What is open belongs to the project left, or to none (Home), or
 				// to the one this replaced, whose waiting writes are forgotten.
 				if (replaced) saves.drop("");
@@ -1853,7 +1868,7 @@ export function App() {
 				setBusy(null);
 			}
 		},
-		[settleProject, saves, showFirstView],
+		[ask, settleProject, saves, showFirstView],
 	);
 
 	/**
@@ -1955,6 +1970,10 @@ export function App() {
 		const done = window.setTimeout(() => setArriving(false), 400);
 		return () => window.clearTimeout(done);
 	}, [arriving]);
+	// A question asked at the start is seen: the empty canvas shows no dialog.
+	useEffect(() => {
+		if (dialog) arrive();
+	}, [dialog, arrive]);
 	// However the start went, never longer than this behind an empty canvas.
 	useEffect(() => {
 		const late = window.setTimeout(arrive, 5000);
@@ -1975,8 +1994,16 @@ export function App() {
 			if (OPENED_FOR_PICKER) {
 				history.replaceState(null, "", window.location.pathname + window.location.search);
 			}
+			// One picked in the docs or Node Design, which had no dialog to ask in.
+			const refused = takeRefusedProject();
+			if (refused && (await loadProject(refused))) return;
 			try {
 				const existing = await api.currentProject();
+				// `roswaal serve` was pointed at one that has to be asked about.
+				if (!existing.open && existing.held) {
+					if (existing.held === refused || !(await loadProject(existing.held))) arrive();
+					return;
+				}
 				if (existing.open) {
 					api.setProjectRoot(existing.root);
 					setProject(existing);
@@ -2007,7 +2034,7 @@ export function App() {
 				return;
 			}
 			const last = lastProject();
-			if (!last || !(await loadProject(last))) arrive();
+			if (!last || last === refused || !(await loadProject(last))) arrive();
 		})();
 	}, [loadProject, arrive, showFirstView]);
 
@@ -2076,7 +2103,9 @@ export function App() {
 				const answer = await fetch(`${import.meta.env.BASE_URL}examples/${demo.dir}.zip`);
 				if (!answer.ok) throw new Error("It could not be downloaded. Check your connection.");
 				const file = new File([await answer.blob()], `${demo.dir}.zip`);
-				const { pick } = await (await readZip(file)).open();
+				const read = await (await readZip(file)).open();
+				if (!read) return false;
+				const { pick } = read;
 				if (!("root" in pick)) throw new Error("The download is not a project.");
 				if (!(await loadProject(pick.root, false, false, true))) return false;
 			}
@@ -3425,7 +3454,14 @@ export function App() {
 			/>
 		);
 	}
-	if (!project && !prefs.nextLayout) return <ProjectPicker onOpen={loadProject} busy={busy} />;
+	if (!project && !prefs.nextLayout) {
+		return (
+			<>
+				<ProjectPicker onOpen={loadProject} busy={busy} />
+				{dialog && <Dialog key={dialog.id} {...dialog} />}
+			</>
+		);
+	}
 	if (!project) {
 		return (
 			<>

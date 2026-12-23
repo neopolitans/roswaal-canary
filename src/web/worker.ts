@@ -21,6 +21,7 @@
 /// <reference lib="webworker" />
 
 import { VERSION } from "../cli/version.js";
+import { versionQuestionIn } from "../core/projectVersion.js";
 import { websiteExtensions } from "../extensions/server.js";
 import { errorMessage } from "../server/errors.js";
 import { createProject } from "../server/newProject.js";
@@ -28,6 +29,8 @@ import {
 	initProject,
 	isInitialised,
 	type OpenProject,
+	refuseUnaskedVersion,
+	versionRefusal,
 	writePlaceImport,
 } from "../server/project.js";
 import { RobloxSignIn } from "../server/roblox/signin.js";
@@ -301,6 +304,8 @@ async function mountFolder(message: MountMessage): Promise<Reply> {
 	const mount = mountFor(message.handle);
 	try {
 		useFilesystem(new DirectoryFs(message.handle, mount));
+		// Another Roswaal's project: refused, to be asked about, before anything is written.
+		if (!message.create && !message.acceptVersion) await refuseUnaskedVersion(mount);
 		// A new project, named after the folder: refused there unless it is empty.
 		if (message.create) {
 			await createProject(mount, { name: message.handle.name, ...message.create });
@@ -472,6 +477,9 @@ async function importZip(message: ImportMessage): Promise<Reply> {
 	await ready;
 	const hasConfig = "roswaal.json" in message.files;
 	if (!hasConfig && !message.initialise) return notAProject(message.name);
+	const question = versionQuestionIn(message.files["roswaal.json"], VERSION);
+	if (question && !message.acceptVersion)
+		return answer(versionRefusal(`/${message.name}`, question));
 	try {
 		return opened(
 			await addProject(message.name, message.leave, async (root) => {

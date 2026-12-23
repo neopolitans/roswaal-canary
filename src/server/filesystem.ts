@@ -57,6 +57,8 @@ export interface ProjectFs {
 	): Promise<void>;
 	access(target: string): Promise<void>;
 	rename(from: string, to: string): Promise<void>;
+	/** Waits until what was written to a file is on the disk, where a host can ask that. */
+	sync?(target: string): Promise<void>;
 	copyFile(from: string, to: string): Promise<void>;
 	/**
 	 * True when `writeFile` already leaves a file whole or as it was, never

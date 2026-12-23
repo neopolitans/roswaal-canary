@@ -8,12 +8,21 @@
  * is in the modules beside this one, which `project.ts` gathers.
  */
 
+import { VERSION } from "../cli/version.js";
 import { LIVE_SYNC_PAUSES } from "../core/liveSync.js";
 import { parseLuauData } from "../core/luauData.js";
 import { namingProblem } from "../core/naming.js";
 import { createRegistry, parseNodePack, type Registry } from "../core/nodes/index.js";
+import {
+	recordedVersion,
+	recordSaveIn,
+	type VersionQuestion,
+	versionAfterSave,
+	versionIn,
+	versionQuestionIn,
+} from "../core/projectVersion.js";
 import { defaultConfig, type NodeDef, type RoswaalConfig, SCHEMA_VERSION } from "../core/schema.js";
-import { errorMessage, UserError } from "./errors.js";
+import { errorMessage, HttpError, UserError } from "./errors.js";
 import { exists, writeTextAtomically } from "./files.js";
 import { fs, path } from "./host.js";
 import { safeJoin, staysInside } from "./paths.js";
@@ -88,17 +97,94 @@ export async function readConfig(root: string): Promise<RoswaalConfig> {
 	return parseConfig(parsed);
 }
 
+/** `roswaal.json` as text, or undefined when there is none to read. */
+async function configText(root: string): Promise<string | undefined> {
+	return fs.readFile(path.join(root, CONFIG_FILE), "utf8").catch(() => undefined);
+}
+
+/**
+ * One write of a `roswaal.json` at a time: each reads the file first, and a
+ * record made beside a setting being saved would put the old setting back.
+ */
+let configWrites: Promise<unknown> = Promise.resolve();
+function inTurn<T>(write: () => Promise<T>): Promise<T> {
+	const done = configWrites.then(write);
+	configWrites = done.catch(() => undefined);
+	return done;
+}
+
 /**
  * Writes `roswaal.json`, after checking it is one: a config that would not
  * read back is refused here rather than found by the next `roswaal serve`.
+ *
+ * A save, so `savedWith` goes with it: worked out from the file, whatever
+ * `config` says, as an editor sends back the settings it was given a while ago.
  */
-export async function writeConfig(root: string, config: unknown): Promise<RoswaalConfig> {
-	const checked = parseConfig(config);
-	await writeTextAtomically(
-		path.join(root, CONFIG_FILE),
-		JSON.stringify({ ...checked, schemaVersion: SCHEMA_VERSION }, null, 2) + "\n",
+export async function writeConfig(
+	root: string,
+	config: unknown,
+	build: string = VERSION,
+): Promise<RoswaalConfig> {
+	const { schemaVersion: _schema, savedWith: _given, ...settings } = parseConfig(config);
+	return inTurn(async () => {
+		const written: RoswaalConfig = {
+			schemaVersion: SCHEMA_VERSION,
+			savedWith: versionAfterSave(versionIn(await configText(root)), build),
+			...settings,
+		};
+		await writeTextAtomically(
+			path.join(root, CONFIG_FILE),
+			JSON.stringify(written, null, 2) + "\n",
+		);
+		return written;
+	});
+}
+
+/**
+ * Records in `roswaal.json` that this build saved the project, and answers the
+ * version it now has recorded. For after something else in it was written: the
+ * file is left alone when it already says so, and a folder without one too.
+ */
+export async function recordSave(
+	root: string,
+	build: string = VERSION,
+): Promise<string | undefined> {
+	return inTurn(async () => {
+		const text = await configText(root);
+		const recorded = text === undefined ? null : recordSaveIn(text, build);
+		if (recorded === null) return versionIn(text);
+		await writeTextAtomically(path.join(root, CONFIG_FILE), recorded);
+		return versionIn(recorded);
+	});
+}
+
+/**
+ * The refusal for a project that has to be asked about first: a 409 the editor
+ * acts on by asking, and calling again with the answer. `root` is what the
+ * editor knows the project by.
+ */
+export function versionRefusal(root: string, version: VersionQuestion): HttpError {
+	return new HttpError(
+		409,
+		version.kind === "newer"
+			? `This project was saved with Roswaal ${version.savedWith}, newer than this one (${version.build}).`
+			: `This project was saved with an older Roswaal than this one (${version.build}).`,
+		{ code: "project-version", root, version },
 	);
-	return checked;
+}
+
+/** What to ask before opening the project at `root`, or null. Reads one file, writes nothing. */
+export async function versionQuestionAt(
+	root: string,
+	build: string = VERSION,
+): Promise<VersionQuestion | null> {
+	return versionQuestionIn(await configText(root), build);
+}
+
+/** Throws `versionRefusal` when the project at `root` has to be asked about first. */
+export async function refuseUnaskedVersion(root: string, build: string = VERSION): Promise<void> {
+	const question = await versionQuestionAt(root, build);
+	if (question) throw versionRefusal(root, question);
 }
 
 const TARGETS: readonly string[] = ["roblox", "lune"];
@@ -135,6 +221,8 @@ export function parseConfig(value: unknown): RoswaalConfig {
 	]) {
 		if (given[key] === null) delete given[key];
 	}
+	// Not a setting, so one that is no version is no record rather than an error.
+	if (recordedVersion(given.savedWith) === undefined) delete given.savedWith;
 	const config = { ...defaultConfig(), ...given } as Record<string, unknown>;
 	const wrong = (key: string, kind: string) =>
 		new UserError(`roswaal.json: "${key}" must be ${kind}.`);

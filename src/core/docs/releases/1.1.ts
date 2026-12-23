@@ -16,6 +16,7 @@ export const RELEASES_1_1: Release[] = [
 		added: [
 			"The website keeps your projects side by side in this browser, with the size of each and a Delete. Opening an example, a zip or a new project no longer deletes the one before it.",
 			"The projects list says how long the browser keeps them: Safari can delete them after 7 days of use without opening Roswaal. It also shows the size of downloaded Roblox assets, with Clear.",
+			"A project records the newest Roswaal that has saved it, as `savedWith` in `roswaal.json`. Opening one saved by a newer Roswaal asks first, and a canary or release candidate asks before opening an older release's.",
 			"The View card says how the view is drawn, and Keep readout on screen shows its figures while you fly.",
 			"Settings › Workspace › DataModel row height, from 24 to 48 pixels.",
 		],
@@ -26,6 +27,7 @@ export const RELEASES_1_1: Release[] = [
 		],
 		fixed: [
 			"The website says so when the browser refuses to store a project, and asks before leaving one it could not keep.",
+			"A place's save cut off part-way leaves whole files: backups are written as safely as the place, and a place open in another program keeps the new version beside it until it is written.",
 			"A stored project whose place could not be read is left as it is, where its next change could have deleted the place.",
 			"The picked row in DataModel is as tall as the others on a touch screen, so the rows under it stay put.",
 			"The buttons beside DataModel's filter are the same size.",
@@ -33,7 +35,7 @@ export const RELEASES_1_1: Release[] = [
 			"A graph's selection bar sits by what is picked with an iPad held upright.",
 			"The node menu stays above the on-screen keyboard.",
 		],
-		affects: ["editor"],
+		affects: ["editor", "docs"],
 	},
 	{
 		version: "1.1.0-rc.28",

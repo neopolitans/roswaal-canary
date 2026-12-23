@@ -24,6 +24,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { NEW_PLACE_FILE } from "../core/newProject.js";
+import { versionQuestion } from "../core/projectVersion.js";
 import { readRbx } from "../core/rbx/index.js";
 import { describePlaceReport } from "../core/rbx/placeExport.js";
 import { planImport, surveyPlace } from "../core/rbx/placeImport.js";
@@ -46,6 +47,7 @@ import {
 	type OpenProject,
 	openProject,
 	placeReport,
+	recordSave,
 	removeOutputs,
 	writePlaceImport,
 } from "../server/project.js";
@@ -85,7 +87,15 @@ function resolveRoot(args: Args): string {
 async function projectHere(root: string): Promise<OpenProject | null> {
 	try {
 		const project = await openProject(root);
-		if (project.initialised) return project;
+		if (project.initialised) {
+			const question = versionQuestion(project.config.savedWith, VERSION);
+			// Said, never asked: a compile in CI has nobody to answer.
+			if (question?.kind === "newer") {
+				console.log(yellow(`  This project was saved with Roswaal ${question.savedWith}.`));
+				console.log(dim(`  This is Roswaal ${VERSION}, and some things in it may not be read.`));
+			}
+			return project;
+		}
 		console.log(red(`${root} is not a Roswaal project: it has no roswaal.json`));
 	} catch (err) {
 		console.log(red(`could not open ${root}`));
@@ -246,6 +256,7 @@ async function commandImportRojo(file: string): Promise<number> {
 	try {
 		if (!hadConfig) await initProject(root);
 		const outcome = await importRojoProject(await openProject(root), path.basename(file));
+		await recordSave(root).catch(() => undefined);
 		if (!hadConfig)
 			console.log(`  ${green("config  ")} roswaal.json, so this folder is a Roswaal project`);
 		console.log(`  ${green("map     ")} ${outcome.mapPath}`);
@@ -414,7 +425,8 @@ async function commandServe(args: Args): Promise<number> {
 	const token = newToken();
 	keepToken(tokenFileFor(port), token);
 	const daemon = createDaemon({ token });
-	await daemon.start({ port, root });
+	const editor = hasBundledEditor();
+	await daemon.start({ port, root, unasked: !editor });
 	// Whether Roblox still honours a sign-in from before: if not, it and its
 	// downloads are deleted now, as Roblox's Third Party App Policy asks.
 	daemon.extensions.afterStart();
@@ -425,7 +437,6 @@ async function commandServe(args: Args): Promise<number> {
 	// A packaged build has no editor beside it, and saying "editor <url>" over
 	// a URL that answers 404 is worse than not offering one. The API is still
 	// there, which is what a compile-in-CI install actually wants.
-	const editor = hasBundledEditor();
 	banner([
 		`${bold("roswaal")} ${dim("v" + VERSION)}`,
 		`project   ${path.basename(project.root)}`,
@@ -441,6 +452,9 @@ async function commandServe(args: Args): Promise<number> {
 	]);
 	if (project.packErrors.length > 0) {
 		for (const message of project.packErrors) console.log(yellow(`  node pack: ${message}`));
+	}
+	if (daemon.session.held) {
+		console.log(yellow("  The editor asks about this project's version before it opens it."));
 	}
 	if (args.flags["no-open"] !== true && editor) {
 		// Windows terminals want Ctrl+Click for a link, and neither PowerShell nor

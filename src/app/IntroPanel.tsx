@@ -31,9 +31,16 @@ import { DEMO_PROJECTS, type DemoProject } from "../core/demoProjects.js";
 import { KIND_LABEL, type ProjectFacts, projectKind, projectTags } from "../core/projectKind.js";
 import { api, type ProjectLook } from "./api.js";
 import { cx } from "./cx.js";
+import { evictionNoteHere, sizeText } from "./evictionNote.js";
 import { EXAMPLE_PICTURES } from "./examplePictures.js";
 import { chooseFolder } from "./folderDialog.js";
-import { type RememberedFolder, useHostCan } from "./host.js";
+import {
+	type KeptEntry,
+	type KeptShelf,
+	type RememberedFolder,
+	useHostCan,
+	useKeptHere,
+} from "./host.js";
 import { Icon } from "./icons.jsx";
 import { MarkMenu } from "./MarkMenu.jsx";
 import { MenuButton, MenuSurface } from "./Menu.jsx";
@@ -91,6 +98,8 @@ export interface IntroPanelProps {
 	 * `onOpen` is.
 	 */
 	onExample?: EditorOpener["example"];
+	/** Open one of the projects this browser keeps, on the website. The editor's, as `onOpen` is. */
+	onOpenKept?: EditorOpener["kept"];
 	/**
 	 * Take a project off the recent list.
 	 *
@@ -115,8 +124,6 @@ export interface IntroPanelProps {
 	onOpenFolder?: (folder: RememberedFolder) => Promise<boolean>;
 	/** Back to the picker, where this window has one. */
 	onHome?: () => void;
-	/** Export the open project, before an example takes its place. */
-	onExport?: () => void;
 	/** What the editor offers besides: the Open menu, New, and the rest under More. */
 	open?: MenuSection[];
 	onNew?: () => void;
@@ -177,6 +184,8 @@ export function IntroPanel(props: IntroPanelProps) {
 	const canInspect = useHostCan("inspect");
 	// Demo folder name -> its root here. Empty until the host answers.
 	const [demoRoots, setDemoRoots] = useState<Record<string, string>>({});
+	// The kept project a Delete is being asked about.
+	const [deleting, setDeleting] = useState<KeptEntry | null>(null);
 	// The example whose sheet is open.
 	const [sheet, setSheet] = useState<DemoProject | null>(null);
 	// The example being opened, and why the last attempt did not finish.
@@ -233,12 +242,13 @@ export function IntroPanel(props: IntroPanelProps) {
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key !== "Escape" || busy || filterOpen) return;
-			if (sheet) setSheet(null);
+			if (deleting) setDeleting(null);
+			else if (sheet) setSheet(null);
 			else onClose();
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [onClose, sheet, busy, filterOpen]);
+	}, [onClose, sheet, deleting, busy, filterOpen]);
 
 	// Open a project from whichever window this is.
 	//
@@ -279,11 +289,66 @@ export function IntroPanel(props: IntroPanelProps) {
 			});
 	};
 
+	// The website's own projects, each kept in this browser until it is deleted.
+	const keptHere = useKeptHere();
+	const [shelf, setShelf] = useState<KeptShelf | null>(null);
+	useEffect(() => {
+		if (!keptHere) return;
+		let live = true;
+		keptHere.list().then(
+			(found) => live && setShelf(found),
+			(err: Error) =>
+				live && setTrouble(`The projects kept here could not be listed: ${err.message}`),
+		);
+		return () => {
+			live = false;
+		};
+	}, [keptHere]);
+	const takeKept = async (entry: KeptEntry) => {
+		setBusy(true);
+		setTrouble(null);
+		try {
+			if (props.onOpenKept) {
+				if (await props.onOpenKept(entry.id)) onClose();
+				return;
+			}
+			// From another window: the editor opens it, once it is in front.
+			onClose();
+			await switchMode("editor");
+			await (await whenEditorOpens())?.kept(entry.id);
+		} catch (err) {
+			setTrouble(`${entry.name} was not opened. ${(err as Error).message}`);
+		} finally {
+			setBusy(false);
+		}
+	};
+	const deleteKept = async (entry: KeptEntry) => {
+		setDeleting(null);
+		setTrouble(null);
+		try {
+			if (keptHere) setShelf(await keptHere.remove(entry.id));
+		} catch (err) {
+			setTrouble(`${entry.name} was not deleted. ${(err as Error).message}`);
+		}
+	};
+	const clearDownloads = async () => {
+		setTrouble(null);
+		try {
+			await api.clearDownloads();
+			if (keptHere) setShelf(await keptHere.list());
+		} catch (err) {
+			setTrouble(`The downloads were not cleared. ${(err as Error).message}`);
+		}
+	};
+	// The open one has its own tile, first, with what is known of it.
+	const others = (shelf?.projects ?? []).filter((one) => !one.open);
+	const openEntry = shelf?.projects.find((one) => one.open);
+
 	const listed = recent.filter((root) => !dropped.includes(root));
 	const offered = (folders ?? []).filter((one) => !dropped.includes(one.id));
-	// The browser's own project is on no list: it is the one there is.
+	// On no list of recent projects: the website's, which has its own.
 	const own = current && !listed.includes(current) ? current : null;
-	const mine = (own ? 1 : 0) + listed.length + offered.length;
+	const mine = (own ? 1 : 0) + others.length + listed.length + offered.length;
 
 	// A remembered folder, which may have to ask before it can be read.
 	const takeFolder = (folder: RememberedFolder) => {
@@ -313,13 +378,15 @@ export function IntroPanel(props: IntroPanelProps) {
 	const ownFacts = facts ?? {};
 	const ownShown =
 		own && kept(projectName(own), kindName(projectKind(ownFacts)), projectTags(ownFacts));
+	const othersShown = others.filter((one) => kept(one.name, undefined));
 	const offeredShown = offered.filter((folder) => kept(folder.name, undefined));
 	const listedShown = listed.filter((root) => {
 		const look = lookOf(root);
 		return kept(projectName(root), kindName(projectKind(look)), projectTags(look));
 	});
 	const demosShown = demos.filter((demo) => kept(demo.name, KIND_LABEL[demo.kind], demo.tags));
-	const mineShown = (ownShown ? 1 : 0) + offeredShown.length + listedShown.length;
+	const mineShown =
+		(ownShown ? 1 : 0) + othersShown.length + offeredShown.length + listedShown.length;
 	// Every tag a tile here has, kinds first, for the filter.
 	const tagsHere = [
 		...new Set([
@@ -339,8 +406,8 @@ export function IntroPanel(props: IntroPanelProps) {
 	/**
 	 * Opens an example.
 	 *
-	 * On the website it is downloaded, and takes the place of the project the
-	 * browser holds. An installed Roswaal copies it, never opening the
+	 * On the website it is downloaded, and added to the projects the browser
+	 * keeps. An installed Roswaal copies it, never opening the
 	 * original: those are files that shipped beside the tool, so editing one
 	 * would change what the next person to open it sees. The developer picks
 	 * where the copy goes, because a copy they cannot find again is barely
@@ -625,7 +692,7 @@ export function IntroPanel(props: IntroPanelProps) {
 								{own && ownShown && (
 									<ProjectTile
 										name={projectName(own)}
-										note="Open now"
+										note={openEntry ? `Open now · ${sizeText(openEntry.bytes)}` : "Open now"}
 										picture={pictures[own]}
 										kind={facts && projectKind(facts)}
 										tags={facts && projectTags(facts)}
@@ -633,6 +700,34 @@ export function IntroPanel(props: IntroPanelProps) {
 										onOpen={onClose}
 									/>
 								)}
+								{othersShown.map((one) => (
+									<ProjectTile
+										key={one.id}
+										name={one.name}
+										note={[
+											one.savedAt === null ? null : sinceOpened(one.savedAt),
+											sizeText(one.bytes),
+										]
+											.filter(Boolean)
+											.join(" · ")}
+										picture={pictures[one.root]}
+										disabled={busy}
+										title={`Open ${one.name}`}
+										onOpen={() => void takeKept(one)}
+										action={
+											<button
+												type="button"
+												className="tb icon-only project-forget"
+												title={`Delete ${one.name}…`}
+												aria-label={`Delete ${one.name}…`}
+												disabled={busy}
+												onClick={() => setDeleting(one)}
+											>
+												<Icon name="remove" size={14} />
+											</button>
+										}
+									/>
+								))}
 								{offeredShown.map((folder) => (
 									<ProjectTile
 										key={folder.id}
@@ -696,6 +791,20 @@ export function IntroPanel(props: IntroPanelProps) {
 									);
 								})}
 							</div>
+							{shelf && (
+								<div className="intro-kept">
+									{shelf.trouble && <p className="intro-trouble">{shelf.trouble}</p>}
+									<p>{evictionNoteHere()}</p>
+									{shelf.downloads > 0 && (
+										<p>
+											Downloaded Roblox assets: {sizeText(shelf.downloads)}
+											<button type="button" className="tb" onClick={() => void clearDownloads()}>
+												Clear
+											</button>
+										</p>
+									)}
+								</div>
+							)}
 						</section>
 					)}
 
@@ -726,16 +835,46 @@ export function IntroPanel(props: IntroPanelProps) {
 					)}
 				</div>
 
+				{deleting && (
+					<div
+						className="example-scrim"
+						onPointerDown={(e) => {
+							if (e.target === e.currentTarget) setDeleting(null);
+						}}
+					>
+						<div
+							className="example-sheet"
+							role="alertdialog"
+							aria-label={`Delete ${deleting.name}?`}
+						>
+							<div className="example-text">
+								<h3>Delete {deleting.name}?</h3>
+								<p>
+									It is deleted from this browser, {sizeText(deleting.bytes)}, and cannot be brought
+									back. To keep a copy, open it and export it first.
+								</p>
+								<div className="example-foot">
+									<button type="button" className="tb" autoFocus onClick={() => setDeleting(null)}>
+										Cancel
+									</button>
+									<button
+										type="button"
+										className="tb danger"
+										onClick={() => void deleteKept(deleting)}
+									>
+										Delete
+									</button>
+								</div>
+							</div>
+						</div>
+					</div>
+				)}
 				{sheet && (
 					<ExampleSheet
 						key={sheet.dir}
 						demo={sheet}
-						replaces={
-							IS_STATIC_HOST ? (current ? projectName(current) : "the project there") : null
-						}
 						busy={busy}
 						trouble={trouble}
-						onExport={props.onExport}
 						onOpen={() => void take(sheet)}
 						onClose={() => setSheet(null)}
 					/>
@@ -748,18 +887,15 @@ export function IntroPanel(props: IntroPanelProps) {
 /** An example on its own sheet: its pictures, what it is, and what opening it does. */
 function ExampleSheet(props: {
 	demo: DemoProject;
-	/** The project it takes the place of, on the website. */
-	replaces: string | null;
 	busy: boolean;
 	trouble: string | null;
-	onExport?: () => void;
 	onOpen: () => void;
 	onClose: () => void;
 }) {
-	const { demo, replaces, busy } = props;
+	const { demo, busy } = props;
 	const pictures = EXAMPLE_PICTURES[demo.dir] ?? [];
 	const [shown, setShown] = useState(pictures[0]);
-	const size = replaces !== null && demo.size ? ` ${demo.size} to download.` : "";
+	const size = IS_STATIC_HOST && demo.size ? ` ${demo.size} to download.` : "";
 	return (
 		<div
 			className="example-scrim"
@@ -793,23 +929,16 @@ function ExampleSheet(props: {
 						{size}
 					</p>
 					<ProjectTags tags={[KIND_LABEL[demo.kind], ...demo.tags]} />
-					{replaces !== null && (
-						<p className="example-replaces">
-							This browser holds one project. Opening this replaces <b>{replaces}</b>.
-						</p>
+					{IS_STATIC_HOST && (
+						<p className="example-replaces">It is added to the projects kept in this browser.</p>
 					)}
 					{props.trouble !== null && <p className="intro-trouble">{props.trouble}</p>}
 					<div className="example-foot">
 						<button type="button" className="tb" autoFocus disabled={busy} onClick={props.onClose}>
 							Cancel
 						</button>
-						{replaces !== null && props.onExport && (
-							<button type="button" className="tb" disabled={busy} onClick={props.onExport}>
-								Export {replaces} first…
-							</button>
-						)}
 						<button type="button" className="tb primary" disabled={busy} onClick={props.onOpen}>
-							{busy ? "Opening…" : replaces !== null ? "Open" : "Open a copy…"}
+							{busy ? "Opening…" : IS_STATIC_HOST ? "Open" : "Open a copy…"}
 						</button>
 					</div>
 				</div>

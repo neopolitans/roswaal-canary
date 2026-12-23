@@ -278,7 +278,7 @@ export function gettingStartedPage(): DocPage {
 									{
 										text:
 											"**Examples** are there to look round: click one for what it is, then **Open**. " +
-											"It replaces the project kept in this browser, so export that one first to keep it.",
+											"It is added to the projects kept in this browser. A browser can delete what it keeps, so export what matters.",
 										window: WALK_PROJECTS_WEB,
 										point: "Example",
 									},

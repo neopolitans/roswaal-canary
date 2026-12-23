@@ -15,6 +15,7 @@
  */
 
 import type { Answered, EventStream, Transport } from "../app/api.js";
+import { askToLeave, type KeptShelf } from "../app/host.js";
 
 import type { Target } from "../core/schema.js";
 import { fromMessage, messageOf, WIRE_VERSION, type WireMessage } from "../core/wire.js";
@@ -25,6 +26,7 @@ import type {
 	FromWorker,
 	ImportMessage,
 	ImportPlaceMessage,
+	KeptMessage,
 	MountMessage,
 	NewProjectMessage,
 	ToWorker,
@@ -45,9 +47,15 @@ export interface WorkerTransport {
 		initialise?: boolean,
 		create?: { target: Target; place: boolean },
 	) => Promise<{ root: string } | { notAProject: string }>;
-	/** A project from nothing, replacing the browser's own. */
+	/** The projects this browser keeps. */
+	kept: {
+		list: () => Promise<KeptShelf>;
+		remove: (project: string) => Promise<KeptShelf>;
+		open: (project: string) => Promise<{ root: string }>;
+	};
+	/** A project from nothing, beside those the browser keeps. */
 	newProject: (name: string, target: Target, place: boolean) => Promise<{ root: string }>;
-	/** A project out of a zip, replacing the browser's own. Answers as `mount` does. */
+	/** A project out of a zip, beside those the browser keeps. Answers as `mount` does. */
 	importProject: (
 		name: string,
 		files: Record<string, string>,
@@ -55,7 +63,7 @@ export interface WorkerTransport {
 		initialise?: boolean,
 		binaries?: Record<string, Uint8Array>,
 	) => Promise<{ root: string } | { notAProject: string }>;
-	/** A project made from a place, replacing the browser's own. */
+	/** A project made from a place, beside those the browser keeps. */
 	importPlace: (
 		name: string,
 		files: Record<string, string>,
@@ -155,7 +163,19 @@ export function workerTransport(worker: Worker): WorkerTransport {
 				if (reply.status === 200 && typeof payload.root === "string")
 					resolve({ root: payload.root });
 				else if (payload.code === "not-a-project") resolve({ notAProject: payload.name ?? "" });
-				else reject(new Error(payload.error ?? "It would not open."));
+				else if (payload.code === "not-kept" && !("leave" in message && message.leave)) {
+					// What is open would be lost with it: said, and asked.
+					void askToLeave(payload.name ?? "", payload.error ?? "").then(
+						(yes) =>
+							yes
+								? call({ ...message, leave: true } as WithoutId<ProjectMessage>).then(
+										resolve,
+										reject,
+									)
+								: reject(new Error("Nothing was opened.")),
+						reject,
+					);
+				} else reject(new Error(payload.error ?? "It would not open."));
 			});
 			worker.postMessage({ ...message, id } as ToWorker);
 		});
@@ -172,14 +192,35 @@ export function workerTransport(worker: Worker): WorkerTransport {
 		create?: { target: Target; place: boolean },
 	) => call({ kind: "mount", handle, initialise, ...(create ? { create } : {}) });
 
-	// A project from nothing, replacing the browser's. Always one: it has a config.
+	// A question about the projects kept, answered with the list as it then is.
+	const shelf = (message: WithoutId<KeptMessage>) =>
+		new Promise<KeptShelf>((resolve, reject) => {
+			const id = nextId++;
+			pending.set(id, ({ status, payload }) =>
+				status === 200
+					? resolve(payload as KeptShelf)
+					: reject(new Error((payload as Partial<ErrorBody>)?.error ?? "It could not be read.")),
+			);
+			worker.postMessage({ ...message, id } as ToWorker);
+		});
+	const kept: WorkerTransport["kept"] = {
+		list: () => shelf({ kind: "kept", do: "list" }),
+		remove: (project) => shelf({ kind: "kept", do: "delete", project }),
+		open: async (project) => {
+			const found = await call({ kind: "kept", do: "open", project });
+			if (!("root" in found)) throw new Error("It could not be opened.");
+			return found;
+		},
+	};
+
+	// A project from nothing. Always one: it has a config.
 	const newProject = async (name: string, target: Target, place: boolean) => {
 		const made = await call({ kind: "newProject", name, target, place });
 		if (!("root" in made)) throw new Error("It could not be made.");
 		return made;
 	};
 
-	// A project out of a zip, replacing the browser's. See `importZip.ts`.
+	// A project out of a zip. See `importZip.ts`.
 	const importProject = (
 		name: string,
 		files: Record<string, string>,
@@ -188,7 +229,7 @@ export function workerTransport(worker: Worker): WorkerTransport {
 		binaries?: Record<string, Uint8Array>,
 	) => call({ kind: "import", name, files, binaries, dirs, initialise });
 
-	// A project made from a place, replacing the browser's. Always one: it has a config.
+	// A project made from a place. Always one: it has a config.
 	const importPlace = async (
 		name: string,
 		files: Record<string, string>,
@@ -211,7 +252,7 @@ export function workerTransport(worker: Worker): WorkerTransport {
 	});
 	window.addEventListener("pagehide", flush);
 
-	return { request, events, mount, importProject, importPlace, newProject };
+	return { request, events, mount, importProject, importPlace, newProject, kept };
 }
 
 /**
@@ -233,7 +274,12 @@ export function answered(reply: { status: number; packed?: WireMessage }): Answe
 }
 
 /** The messages that hand the worker a project, answered like a request. */
-type ProjectMessage = MountMessage | ImportMessage | ImportPlaceMessage | NewProjectMessage;
+type ProjectMessage =
+	| MountMessage
+	| ImportMessage
+	| ImportPlaceMessage
+	| NewProjectMessage
+	| (KeptMessage & { do: "open" });
 
 /** A message before `call` gives it an id; distributed, so each kind keeps its own fields. */
 type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;

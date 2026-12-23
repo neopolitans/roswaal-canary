@@ -20,6 +20,7 @@ import { useTransport } from "../app/api.js";
 import { bootEditor } from "../app/boot.jsx";
 import {
 	type DirectoryPick,
+	installKeptProjects,
 	type NewProjectRequest,
 	type PlacePreview,
 	type RememberedFolder,
@@ -99,14 +100,16 @@ async function readProjectZip(file: File): Promise<ZipPreview> {
 	const count = Object.keys(project.files).length;
 	if (count === 0) throw new Error("There is no project in this zip: it has no text files in it.");
 
-	const send = (initialise?: boolean) =>
-		transport.importProject(
+	const send = (initialise?: boolean) => {
+		askToPersist();
+		return transport.importProject(
 			project.name,
 			project.files,
 			project.dirs,
 			initialise,
 			project.binaries,
 		);
+	};
 	return {
 		name: project.name,
 		files: count,
@@ -154,6 +157,7 @@ async function readProjectPlace(file: File): Promise<PlacePreview> {
 				placeFile,
 				name,
 			});
+			askToPersist();
 			const { root } = await transport.importPlace(name, plan.files, placeFile, bytes);
 			return { root, leftInPlace: plan.skipped.length };
 		},
@@ -164,8 +168,20 @@ async function readProjectPlace(file: File): Promise<PlacePreview> {
  * A project from nothing: in place of the browser's, or in an empty folder
  * picked here -- the picker needs this window and the click that asked.
  */
+/**
+ * Asks the browser not to clear what is kept here when the device runs low.
+ * Once, as a project is first added: some browsers show a question for it.
+ */
+let askedToPersist = false;
+function askToPersist(): void {
+	if (askedToPersist) return;
+	askedToPersist = true;
+	void navigator.storage?.persist?.().catch(() => false);
+}
+
 async function makeNewProject(request: NewProjectRequest): Promise<{ root: string } | null> {
 	if (request.where === "browser") {
+		askToPersist();
 		return transport.newProject(projectName(request.name), request.target, request.place);
 	}
 	if (IS_BACKUP || !canOpenDirectory())
@@ -190,6 +206,7 @@ async function start(): Promise<void> {
 	useZipImporter(readProjectZip);
 	usePlaceImporter(readProjectPlace);
 	useProjectMaker(makeNewProject);
+	installKeptProjects(transport.kept);
 	// The backup copy lives on neopolitans.github.io, and browser storage
 	// belongs to the origin, not the path: every other Pages site on that
 	// account could open the folders it remembered, and write to any still

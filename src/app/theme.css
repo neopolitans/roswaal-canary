@@ -19252,11 +19252,23 @@ p.licence-meta,
 }
 
 .example-text .example-replaces {
-	padding: 9px 12px;
-	border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border));
-	border-radius: var(--radius-md);
-	background: color-mix(in srgb, var(--warning) 10%, var(--bg-panel));
-	color: var(--fg);
+	color: var(--fg-muted);
+}
+
+/* Under the website's own projects: how long the browser keeps them, and what
+   the Place Editor has downloaded. */
+.intro-kept {
+	margin-top: 10px;
+	font-size: var(--text-sm);
+	color: var(--fg-muted);
+}
+
+.intro-kept p {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 4px 0;
 }
 
 .example-foot {

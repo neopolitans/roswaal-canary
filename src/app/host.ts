@@ -338,8 +338,8 @@ export function useCanImportPlace(): boolean {
  * A project from nothing, in the browser.
  *
  * Installed by the hosted editor, as the importers are: the worker holds the
- * project, so making one is `src/web`'s. `browser` replaces the project the
- * browser holds; `folder` asks for an empty folder on the computer and makes
+ * project, so making one is `src/web`'s. `browser` adds it to those the
+ * browser keeps; `folder` asks for an empty folder on the computer and makes
  * it there, named after the folder. A daemon has none of this -- it is given a
  * path -- so a build without a maker sends `api.newProject` instead.
  */
@@ -368,6 +368,68 @@ export function canMakeProject(): boolean {
 export async function makeProject(request: NewProjectRequest): Promise<{ root: string } | null> {
 	if (!projectMaker) throw new Error("This copy of Roswaal makes projects at a path.");
 	return projectMaker(request);
+}
+
+/**
+ * The projects the website keeps in this browser, each in a folder of its
+ * own: see `src/web/kept.ts`. Installed by the hosted editor; a daemon's
+ * projects are folders on the disk.
+ */
+export interface KeptEntry {
+	id: string;
+	name: string;
+	root: string;
+	savedAt: number | null;
+	version: string | null;
+	bytes: number;
+	open: boolean;
+}
+export interface KeptShelf {
+	projects: KeptEntry[];
+	/** What the Place Editor has downloaded from Roblox, in bytes. */
+	downloads: number;
+	/** Why the last project did not open with the page, where it did not. */
+	trouble: string | null;
+}
+export interface KeptProjects {
+	list: () => Promise<KeptShelf>;
+	remove: (id: string) => Promise<KeptShelf>;
+	open: (id: string) => Promise<{ root: string }>;
+}
+
+let keptHere: KeptProjects | null = null;
+
+export function installKeptProjects(next: KeptProjects): void {
+	keptHere = next;
+	announce();
+}
+
+/** The projects kept here, or null in a build that keeps none. */
+export function useKeptHere(): KeptProjects | null {
+	return useSyncExternalStore(
+		subscribe,
+		() => keptHere,
+		() => null,
+	);
+}
+
+export async function openKept(id: string): Promise<{ root: string }> {
+	if (!keptHere) throw new Error("This copy of Roswaal keeps no projects in the browser.");
+	return keptHere.open(id);
+}
+
+/**
+ * Asked before a project the browser will not store is left, which loses it.
+ * The editor installs the question; without one the answer is no.
+ */
+let leaving: ((name: string, why: string) => Promise<boolean>) | null = null;
+
+export function installLeaveQuestion(ask: typeof leaving): void {
+	leaving = ask;
+}
+
+export function askToLeave(name: string, why: string): Promise<boolean> {
+	return leaving ? leaving(name, why) : Promise.resolve(false);
 }
 
 /** `canOpenDirectory`, for a component that should redraw when it is installed. */

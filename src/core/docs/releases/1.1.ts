@@ -11,8 +11,11 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-rc.29",
 		date: "2026-12-23",
-		headline: "Release candidate 29: fixes from trying the New Layout on an M2 iPad.",
+		headline:
+			"Release candidate 29: the website keeps every project until you delete it, and fixes from trying the New Layout on an M2 iPad.",
 		added: [
+			"The website keeps your projects side by side in this browser, with the size of each and a Delete. Opening an example, a zip or a new project no longer deletes the one before it.",
+			"The projects list says how long the browser keeps them: Safari can delete them after 7 days of use without opening Roswaal. It also shows the size of downloaded Roblox assets, with Clear.",
 			"The View card says how the view is drawn, and Keep readout on screen shows its figures while you fly.",
 			"Settings › Workspace › DataModel row height, from 24 to 48 pixels.",
 		],
@@ -22,6 +25,8 @@ export const RELEASES_1_1: Release[] = [
 			"Box belongs to Select: choosing another tool turns it off.",
 		],
 		fixed: [
+			"The website says so when the browser refuses to store a project, and asks before leaving one it could not keep.",
+			"A stored project whose place could not be read is left as it is, where its next change could have deleted the place.",
 			"The picked row in DataModel is as tall as the others on a touch screen, so the rows under it stay put.",
 			"The buttons beside DataModel's filter are the same size.",
 			"The buttons over the 3D view's bar are solid while pressed.",

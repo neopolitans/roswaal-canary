@@ -35,12 +35,14 @@ import { ApiSession, type ErrorBody, errorResponse } from "../server/routes.js";
 import { answerRequest } from "./answer.js";
 import { DirectoryFs, mountFor } from "./directoryFs.js";
 import { useFilesystem, usingVolume, volume } from "./host.js";
-import { opfsStore, persistence } from "./persist.js";
+import { freeName, keptProjects, newKeptId, OLD_ID } from "./kept.js";
+import { type Persistence, persistence } from "./persist.js";
 import type {
 	ApiRequestMessage,
 	FromWorker,
 	ImportMessage,
 	ImportPlaceMessage,
+	KeptMessage,
 	MountMessage,
 	NewProjectMessage,
 	ToWorker,
@@ -88,7 +90,31 @@ function opened(project: OpenProject): Reply {
 	};
 }
 
-const store = persistence(opfsStore(), VERSION);
+/** Every project this browser keeps, and the store of the one in memory. */
+const kept = keptProjects();
+let keptId = newKeptId();
+let store = keeping(keptId);
+/** What the projects list should say went wrong as the page opened. */
+let bootTrouble: string | null = null;
+
+/** Where project `id` is written, which becomes the one the next visit opens once it is. */
+function keeping(id: string): Persistence {
+	const at = kept.store(id);
+	let named = false;
+	return persistence(
+		{
+			...at,
+			async write(text) {
+				await at.write(text);
+				if (named || id !== keptId) return;
+				named = true;
+				await kept.setCurrent(id);
+			},
+		},
+		VERSION,
+		(why) => post({ kind: "event", event: "kept", data: { failure: why } }),
+	);
+}
 
 /**
  * Sign in with Roblox in this browser: kept in its own storage for the site,
@@ -120,6 +146,7 @@ const session = new ApiSession({
 		 */
 		reset: async () => {
 			await store.forget();
+			await kept.setCurrent(null);
 		},
 	},
 	compileStep: (step) => post({ kind: "event", event: "compile", data: step }),
@@ -141,7 +168,18 @@ let playgroundRoot = PLAYGROUND_ROOT;
  * nothing stored and gets the demo. Neither needs to be asked.
  */
 const ready = (async () => {
-	const stored = await store.restore();
+	const taken = await kept.adopt().catch(() => null);
+	// One that could not be moved is used where it is.
+	const last = taken?.failure ? OLD_ID : await kept.current().catch(() => null);
+	const from = last === null ? null : keeping(last);
+	const stored = (await from?.restore()) ?? null;
+	if (stored && from && last !== null) {
+		store = from;
+		keptId = last;
+	} else if (from?.failure) {
+		// Left as it is, and still on the list; what opens instead is kept apart from it.
+		bootTrouble = `The last project could not be read: ${from.failure}`;
+	}
 	volume.mount(stored ? stored.files : playgroundFiles());
 	if (stored) {
 		// After the files: a directory with nothing in it is not implied by any
@@ -157,7 +195,16 @@ const ready = (async () => {
 	void roblox.checkAccess();
 })();
 
-/** The volume as it now stands, for the store to write when things settle. */
+/**
+ * For the open project's store to write when things settle: nothing, if
+ * another project has the volume by then, or its files would go in this one's
+ * folder.
+ */
+function whileOpen(id = keptId): () => ReturnType<typeof snapshot> | null {
+	return () => (id === keptId ? snapshot() : null);
+}
+
+/** The volume as it now stands. */
 function snapshot() {
 	return {
 		files: volume.snapshot(playgroundRoot),
@@ -231,7 +278,8 @@ async function request(message: ApiRequestMessage): Promise<void> {
 	// Anything that is not a read may have changed the volume, and the
 	// compile above writes too. Debounced, so a burst costs one write. Not a
 	// download, which runs beside the queue and keeps to the browser's storage.
-	if (message.method !== "GET" && usingVolume() && !runsAlongside(message)) store.touch(snapshot);
+	if (message.method !== "GET" && usingVolume() && !runsAlongside(message))
+		store.touch(whileOpen());
 }
 
 /**
@@ -283,52 +331,150 @@ async function mountFolder(message: MountMessage): Promise<Reply> {
 	}
 }
 
+/** Raised where leaving the project in memory would lose what the browser will not keep. */
+class NotKept extends Error {}
+
 /**
- * Puts a new project where the browser's own was, at `/<name>`, or puts the
- * old one back if anything in `write` fails.
- *
- * Replaced rather than added beside: the browser holds one project, the way
- * the daemon serves one. Mounted at its own name, so the editor, the window
- * title and the next Download all call it what its owner does.
+ * What is in memory, written before another project takes its place there.
+ * Refused where the browser will not keep it, unless `leave` says to lose it.
  */
-async function replaceProject(
-	name: string,
-	write: (root: string) => Promise<void>,
+async function settleKept(leave?: boolean): Promise<void> {
+	await store.flush();
+	await store.retry();
+	if (store.owed && !leave) throw new NotKept(store.failure ?? "The browser refused to store it.");
+}
+
+/**
+ * Opens another project in the volume. The one there is kept, in a folder of
+ * its own, and put back if anything in `fill` fails; `fill` answers with where
+ * the project is.
+ */
+async function openBeside(
+	id: string,
+	next: Persistence,
+	fill: () => Promise<string>,
 ): Promise<OpenProject> {
-	const before = snapshot();
-	const next = `/${name}`;
+	const before = { ...snapshot(), store, id: keptId };
 	try {
-		// From a folder on disk, if one was open: the new project replaces the
-		// browser's, and that is what the editor shows next.
+		// From a folder on disk, if one was open: this is what the editor shows next.
 		useFilesystem(volume);
 		await volume.rm(playgroundRoot, { recursive: true, force: true });
-		await volume.rm(next, { recursive: true, force: true });
-		await write(next);
-		playgroundRoot = next;
-		const project = await session.openAt(next);
-		store.touch(snapshot);
-		await store.flush();
+		playgroundRoot = await fill();
+		const project = await session.openAt(playgroundRoot);
+		store = next;
+		keptId = id;
 		return project;
 	} catch (err) {
-		// Back to what the browser held, so a project that would not open costs
+		// Back to what was open, so a project that would not open costs
 		// nothing. Each step is best done; the error to report is `err`.
-		await volume.rm(next, { recursive: true, force: true }).catch(() => undefined);
+		await volume.rm(playgroundRoot, { recursive: true, force: true }).catch(() => undefined);
 		volume.mount(before.files);
 		volume.mountDirs(before.dirs);
 		playgroundRoot = before.root;
+		store = before.store;
+		keptId = before.id;
 		await session.openAt(playgroundRoot).catch(() => undefined);
 		throw err;
 	}
 }
 
-/** A project from a zip, in place of the one the browser was holding. */
+/**
+ * Adds a new project to those this browser keeps, and opens it.
+ *
+ * Mounted at its own name, so the editor, the window title and the next
+ * Download all call it what its owner does -- with a number after it where
+ * another kept project has that name.
+ */
+async function addProject(
+	name: string,
+	leave: boolean | undefined,
+	write: (root: string) => Promise<void>,
+): Promise<OpenProject> {
+	await settleKept(leave);
+	const others = await kept.list().catch(() => []);
+	const free = freeName(name, [
+		...others.map((one) => one.name),
+		playgroundRoot.replace(/^\//, ""),
+	]);
+	const id = newKeptId();
+	const next = keeping(id);
+	const root = `/${free}`;
+	const project = await openBeside(id, next, async () => {
+		try {
+			await write(root);
+		} catch (err) {
+			await volume.rm(root, { recursive: true, force: true }).catch(() => undefined);
+			throw err;
+		}
+		return root;
+	});
+	next.touch(whileOpen());
+	await next.flush();
+	return project;
+}
+
+/** Opens a project this browser keeps. One that will not read is left as it is. */
+async function openKept(id: string, leave?: boolean): Promise<Reply> {
+	if (id === keptId) {
+		// Already in memory; a folder on disk may be in front of it.
+		useFilesystem(volume);
+		return opened(await session.openAt(playgroundRoot));
+	}
+	await settleKept(leave);
+	const next = keeping(id);
+	const stored = await next.restore();
+	if (!stored) throw new Error(next.failure ?? "It is not kept in this browser any more.");
+	const project = await openBeside(id, next, async () => {
+		volume.mount(stored.files);
+		volume.mountDirs(stored.dirs);
+		next.restoredAt(volume.binaryStamp);
+		return stored.root ?? PLAYGROUND_ROOT;
+	});
+	await kept.setCurrent(id).catch(() => undefined);
+	return opened(project);
+}
+
+/** The projects list's questions: what is kept, one opened, one deleted. */
+async function keptAnswer(message: KeptMessage): Promise<Reply> {
+	await ready;
+	try {
+		if (message.do === "open") return await openKept(message.project, message.leave);
+		if (message.do === "delete") {
+			if (message.project === keptId) throw new Error("It is open. Open another project first.");
+			await kept.remove(message.project);
+			// The space it had may be what the open one was waiting for.
+			await store.retry();
+		}
+		await store.flush();
+		const projects = (await kept.list()).map((one) => ({ ...one, open: one.id === keptId }));
+		return {
+			status: 200,
+			payload: { projects, downloads: await kept.downloads(), trouble: bootTrouble },
+		};
+	} catch (err) {
+		return refusal(err);
+	}
+}
+
+/** `answer`, with a code for a project the browser would not keep, which the editor asks about. */
+function refusal(err: unknown): Reply {
+	if (!(err instanceof NotKept)) return answer(err);
+	const payload: ErrorBody = {
+		error: err.message,
+		code: "not-kept",
+		name: playgroundRoot.replace(/^\//, ""),
+	};
+	return { status: 409, payload };
+}
+
+/** A project from a zip, beside those the browser keeps. */
 async function importZip(message: ImportMessage): Promise<Reply> {
 	await ready;
 	const hasConfig = "roswaal.json" in message.files;
 	if (!hasConfig && !message.initialise) return notAProject(message.name);
 	try {
 		return opened(
-			await replaceProject(message.name, async (root) => {
+			await addProject(message.name, message.leave, async (root) => {
 				volume.mount(
 					Object.fromEntries(
 						Object.entries({ ...message.files, ...message.binaries }).map(([rel, contents]) => [
@@ -342,20 +488,20 @@ async function importZip(message: ImportMessage): Promise<Reply> {
 			}),
 		);
 	} catch (err) {
-		return answer(err);
+		return refusal(err);
 	}
 }
 
 /**
- * A project made from a place, in place of the one the browser holds.
+ * A project made from a place, beside those the browser keeps.
  *
- * The same replacement as a zip, and the same way back if it fails. The
+ * Added as a zip is, and with the same way back if it fails. The
  * place goes in first, as bytes; `writePlaceImport` writes the rest.
  */
 async function importPlace(message: ImportPlaceMessage): Promise<Reply> {
 	await ready;
 	try {
-		const project = await replaceProject(message.name, async (root) => {
+		const project = await addProject(message.name, message.leave, async (root) => {
 			await volume.mkdir(root, { recursive: true });
 			await volume.writeFile(`${root}/${message.placeFile}`, message.place);
 			const map = await writePlaceImport(root, message.files, message.placeFile);
@@ -363,15 +509,15 @@ async function importPlace(message: ImportPlaceMessage): Promise<Reply> {
 		});
 		return { status: 200, payload: { root: project.root } };
 	} catch (err) {
-		return answer(err);
+		return refusal(err);
 	}
 }
 
-/** A project from nothing, in place of the one the browser holds. */
+/** A project from nothing, beside those the browser keeps. */
 async function newProject(message: NewProjectMessage): Promise<Reply> {
 	await ready;
 	try {
-		const project = await replaceProject(message.name, async (root) => {
+		const project = await addProject(message.name, message.leave, async (root) => {
 			await createProject(root, {
 				name: message.name,
 				target: message.target,
@@ -380,7 +526,7 @@ async function newProject(message: NewProjectMessage): Promise<Reply> {
 		});
 		return { status: 200, payload: { root: project.root } };
 	} catch (err) {
-		return answer(err);
+		return refusal(err);
 	}
 }
 
@@ -397,6 +543,8 @@ async function receive(message: ToWorker): Promise<void> {
 			return post({ kind: "response", id: message.id, ...(await importPlace(message)) });
 		case "newProject":
 			return post({ kind: "response", id: message.id, ...(await newProject(message)) });
+		case "kept":
+			return post({ kind: "response", id: message.id, ...(await keptAnswer(message)) });
 		case "flush":
 			return store.flush();
 	}

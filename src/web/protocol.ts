@@ -94,17 +94,19 @@ export interface MountMessage {
 	create?: { target: Target; place: boolean };
 }
 
-/** A project from nothing, replacing the one the browser holds. */
+/** A project from nothing, beside those the browser keeps. */
 export interface NewProjectMessage {
 	kind: "newProject";
 	id: number;
 	name: string;
 	target: Target;
 	place: boolean;
+	/** Lose what is open where the browser will not keep it: said yes to. */
+	leave?: boolean;
 }
 
 /**
- * A project out of a zip, replacing the one the browser holds.
+ * A project out of a zip, beside those the browser keeps.
  *
  * The files and not the archive: unpacking needs nothing a worker lacks, but
  * deciding what counts as the project is easier to test on the main thread's
@@ -121,10 +123,12 @@ export interface ImportMessage {
 	dirs: string[];
 	/** Set it up as a Roswaal project when it has no `roswaal.json`. */
 	initialise?: boolean;
+	/** Lose what is open where the browser will not keep it: said yes to. */
+	leave?: boolean;
 }
 
 /**
- * A project made from a place, replacing the one the browser holds.
+ * A project made from a place, beside those the browser keeps.
  *
  * The plan is made on the main thread, where the place was read and the
  * choices were asked; the worker writes it through the same
@@ -139,7 +143,16 @@ export interface ImportPlaceMessage {
 	/** Where the place goes, below the root. */
 	placeFile: string;
 	place: Uint8Array;
+	/** Lose what is open where the browser will not keep it: said yes to. */
+	leave?: boolean;
 }
+
+/** The projects this browser keeps: listed, one opened, or one deleted. */
+export type KeptMessage = { kind: "kept"; id: number } & (
+	| { do: "list" }
+	| { do: "open"; project: string; leave?: boolean }
+	| { do: "delete"; project: string }
+);
 
 export type ToWorker =
 	| ApiRequestMessage
@@ -147,5 +160,6 @@ export type ToWorker =
 	| MountMessage
 	| ImportMessage
 	| ImportPlaceMessage
-	| NewProjectMessage;
+	| NewProjectMessage
+	| KeptMessage;
 export type FromWorker = ApiResponseMessage | ApiEventMessage;

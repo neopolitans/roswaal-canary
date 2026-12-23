@@ -103,7 +103,9 @@ import { chooseFolder } from "./folderDialog.js";
 import { GraphSettings } from "./GraphSettings.jsx";
 import { GraphTabs } from "./GraphTabs.jsx";
 import {
+	installLeaveQuestion,
 	NOT_HERE,
+	openKept,
 	readZip,
 	useCanImportPlace,
 	useCanImportZip,
@@ -1787,8 +1789,9 @@ export function App() {
 			 * The project at `root` was just replaced by another -- a place, a zip
 			 * or a new project, in the one this browser keeps -- so what is open
 			 * belongs to the one gone, at the same root (the author, 15 Dec 2026).
+			 * "kept": one this browser had already, whose tile picture and camera are its own.
 			 */
-			replaced = false,
+			replaced: boolean | "kept" = false,
 		): Promise<boolean> => {
 			// Another project: what this one holds is written, and its tabs close
 			// once the other has opened. Every way in comes through here -- Open
@@ -1816,7 +1819,7 @@ export function App() {
 				}
 				// Another project at this root: the tile's picture, and where the
 				// 3D view was left, were the one gone's.
-				if (replaced || typeof init === "object") {
+				if (replaced === true || typeof init === "object") {
 					forgetPicture(info.root);
 					forgetPlaceCameras(info.root);
 				}
@@ -2091,6 +2094,31 @@ export function App() {
 		[loadProject, settlePlace, saves],
 	);
 
+	/** Opens one of the projects the website keeps in this browser. */
+	const openKeptProject = useCallback(
+		async (id: string): Promise<boolean> => {
+			if (!(await settlePlace())) return false;
+			await saves.flushAll();
+			const { root } = await openKept(id);
+			return loadProject(root, false, false, "kept");
+		},
+		[loadProject, settlePlace, saves],
+	);
+	// A project the browser will not store is lost when another is opened.
+	useEffect(() => {
+		installLeaveQuestion(
+			async (name, why) =>
+				(await ask({
+					kind: "confirm",
+					title: `Lose ${name}?`,
+					message: `This browser is not keeping it: ${why} Export it first, or delete another project to make room.`,
+					confirmLabel: "Open and lose it",
+					danger: true,
+				})) === true,
+		);
+		return () => installLeaveQuestion(null);
+	}, [ask]);
+
 	/** New project…, which `useProjectActions` makes further down. */
 	const askNewProject = useRef<() => void>(() => {});
 	// The projects panel in Node Design and the docs opens a project through
@@ -2099,10 +2127,11 @@ export function App() {
 		setEditorOpener({
 			open: (root) => switchProject(root, true),
 			example: openExample,
+			kept: openKeptProject,
 			newProject: () => askNewProject.current(),
 		});
 		return () => setEditorOpener(null);
-	}, [switchProject, openExample]);
+	}, [switchProject, openExample, openKeptProject]);
 
 	/**
 	 * Back from Node Design or the docs, which share this tab.
@@ -2201,6 +2230,17 @@ export function App() {
 
 		// Sign in with Roblox started, finished or ended: Roswaal's own, which
 		// says who and never a token.
+		// The website's: the browser stopped keeping the open project, or keeps it again.
+		stream.addEventListener("kept", (event) => {
+			const { failure } = JSON.parse((event as MessageEvent).data) as { failure: string | null };
+			if (failure === null)
+				notify("Your project is being kept again", "This browser has stored it.");
+			else
+				notify(
+					"Your project is not being kept",
+					`This browser refused to store it: ${failure} Export it, or delete another project to make room.`,
+				);
+		});
 		stream.addEventListener("roblox", (event) => {
 			setRobloxStatus(JSON.parse((event as MessageEvent).data));
 		});
@@ -3229,6 +3269,7 @@ export function App() {
 		setExportOpen,
 		followMove,
 	} = useProjectActions({
+		settlePlace,
 		project,
 		ask,
 		notify,
@@ -3629,7 +3670,7 @@ export function App() {
 							graphs: graphsIn(project.tree),
 						}}
 						onExample={openExample}
-						onExport={() => setExportOpen(true)}
+						onOpenKept={openKeptProject}
 						onNew={() => void newProject()}
 						markMenu={prefs.nextLayout}
 						open={[

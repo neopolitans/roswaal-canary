@@ -51,12 +51,14 @@ export interface ProjectActionsContext {
 	ask: Dialogs["ask"];
 	notify: Dialogs["notify"];
 	saves: SaveQueue;
+	/** Asks about edits to the place not saved: false to stay. */
+	settlePlace: () => Promise<boolean>;
 	writeGraph: (path: string, script: NodeScript) => Promise<void>;
 	loadProject: (
 		root: string,
 		init?: boolean | NewProjectChoice,
 		quiet?: boolean,
-		replaced?: boolean,
+		replaced?: boolean | "kept",
 	) => Promise<boolean>;
 	refreshTree: () => Promise<void>;
 	openEntry: (entry: TreeEntry) => Promise<void>;
@@ -110,6 +112,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 		ask,
 		notify,
 		saves,
+		settlePlace,
 		writeGraph,
 		loadProject,
 		refreshTree,
@@ -691,15 +694,13 @@ export function useProjectActions(context: ProjectActionsContext) {
 				const ok = await ask({
 					kind: "confirm",
 					title: `Open ${preview.name}?`,
-					message:
-						`It replaces the project kept in this browser. Export that one first ` +
-						`if you want to keep it.`,
+					message: "It is added to the projects kept in this browser.",
 					confirmLabel: "Open it",
 				});
 				if (ok !== true) return;
 
-				// What is waiting is written first, so nothing is lost if this fails;
-				// the zip then replaces it.
+				// What is open is written first: it stays in this browser, as it is then.
+				if (!(await settlePlace())) return;
 				await saves.flushAll();
 				const { pick, skipped } = await preview.open();
 				let root: string;
@@ -736,7 +737,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 				notify("That zip could not be opened", errorMessage(err));
 			}
 		},
-		[ask, loadProject, notify, importRojo, saves],
+		[ask, loadProject, notify, importRojo, saves, settlePlace],
 	);
 
 	/**
@@ -782,12 +783,13 @@ export function useProjectActions(context: ProjectActionsContext) {
 						(preview.placeOnly > 0
 							? `${preview.scripts} scripts: ${preview.rojo} Rojo can sync, ${preview.placeOnly} only the place can hold. `
 							: `${preview.scripts} scripts, all of which Rojo can sync. `) +
-						`It replaces the project kept in this browser; export that one first to keep it.`,
+						"It is added to the projects kept in this browser.",
 					fields,
 					confirmLabel: "Open it",
 				});
 				if (typeof answer !== "string") return;
 				const chosen = JSON.parse(answer) as FormAnswers;
+				if (!(await settlePlace())) return;
 				await saves.flushAll();
 				const { root, leftInPlace } = await preview.open({
 					name: String(chosen.name || preview.name),
@@ -806,14 +808,14 @@ export function useProjectActions(context: ProjectActionsContext) {
 				notify("That place could not be opened", errorMessage(err));
 			}
 		},
-		[ask, loadProject, notify, saves],
+		[ask, loadProject, notify, saves, settlePlace],
 	);
 
 	/**
 	 * A project from nothing: a Rojo project with a first graph, and a place
 	 * when asked for. What it holds is `core/newProject.ts`'s.
 	 *
-	 * The web build makes it in place of the browser's project, or in an empty
+	 * The web build adds it to those the browser keeps, or makes it in an empty
 	 * folder it asks for; the daemon makes it at a path, which it is given here
 	 * because that is the one thing a browser cannot produce for it.
 	 */
@@ -866,7 +868,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 			message:
 				"Rojo's three folders and a Main graph that prints Hello world, compiled and ready. " +
 				(inBrowser
-					? "In this browser it replaces the project kept here; export that one first to keep it."
+					? "It is added to the projects kept in this browser."
 					: "The folder is made if it is not there, and refused if it has files in it."),
 			fields,
 			confirmLabel: "Make it",
@@ -886,16 +888,17 @@ export function useProjectActions(context: ProjectActionsContext) {
 			const name = String(chosen.name ?? "").trim();
 			const problem = where === "browser" ? projectNameProblem(name) : null;
 			if (problem) throw new Error(problem);
+			if (!(await settlePlace())) return;
 			await saves.flushAll();
 			const made = await makeProject({ name, target, place, where });
 			if (!made) return;
-			// Kept in this browser, it replaces the project there, at the same root.
+			// Kept in this browser, it may take the name of one deleted from it.
 			await loadProject(made.root, false, false, where === "browser");
 			setIntroOpen(false);
 		} catch (err) {
 			notify("The project could not be made", errorMessage(err));
 		}
-	}, [ask, loadProject, notify, setIntroOpen, saves]);
+	}, [ask, loadProject, notify, setIntroOpen, saves, settlePlace]);
 
 	/**
 	 * The folder from last time, reopened.

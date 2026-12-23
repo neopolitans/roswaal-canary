@@ -896,6 +896,8 @@ export const api = {
 	createFolder: (path: string) => post<{ path: string }>("/api/folder/create", { path }),
 	/** Throws away what the host has stored. The caller reloads afterwards. */
 	resetProject: () => post<{ ok: true }>("/api/reset", {}),
+	/** Deletes what the Place Editor downloaded from Roblox: on the website, this browser's. */
+	clearDownloads: () => post<{ ok: boolean }>("/api/roblox/assets/clear", {}),
 	/**
 	 * The whole project, for `zip.ts` to turn into a download. With `modify`,
 	 * its place holds the project's scripts.

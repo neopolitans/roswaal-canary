@@ -224,6 +224,8 @@ export interface EditorOpener {
 	open: (root: string) => Promise<boolean>;
 	/** An example: a copy at `root`, or its download on the website, where that is null. */
 	example: (demo: DemoProject, root: string | null) => Promise<boolean>;
+	/** One of the projects the website keeps in this browser. */
+	kept: (id: string) => Promise<boolean>;
 	/** Asks for a new project, and makes it. */
 	newProject: () => void;
 }

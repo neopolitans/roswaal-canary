@@ -1674,7 +1674,7 @@ const PROJECTS_LOCAL: Extract<LayoutCard, { t: "intro" }> = {
 	],
 };
 
-/** The web app's panel: the one project the browser holds, and the examples. */
+/** The web app's panel: a project the browser keeps, and the examples. */
 const PROJECTS_WEB: Extract<LayoutCard, { t: "intro" }> = {
 	t: "intro",
 	tint: "preview",

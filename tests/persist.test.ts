@@ -230,6 +230,36 @@ describe("when the browser refuses to store anything", () => {
  * folder quietly disappearing between one visit and the next, and the worst
  * kind of bug a playground can have.
  */
+describe("space made after a refusal", () => {
+	it("keeps what was owed at a retry, and says each change of fortune once", async () => {
+		const store = fakeStore();
+		const said: (string | null)[] = [];
+		const keeping = persistence(store, "0.0.0", (why) => said.push(why));
+		store.refuse = "No room.";
+		keeping.touch(() => PROJECT);
+		await keeping.flush();
+		expect([keeping.owed, keeping.failure]).toEqual([true, "No room."]);
+
+		// Changed again while refused: the newest is what a retry writes.
+		keeping.touch(() => ({ files: { "/demo/roswaal.json": "{ }" }, dirs: [] }));
+		await keeping.retry();
+		expect(keeping.owed).toBe(true);
+		store.refuse = null;
+		await keeping.retry();
+		expect([keeping.owed, keeping.failure]).toEqual([false, null]);
+		expect(store.held()).toContain("{ }");
+		expect(said).toEqual(["No room.", "No room.", null]);
+	});
+
+	it("writes nothing once the volume holds another project", async () => {
+		const store = fakeStore();
+		const keeping = persistence(store, "0.0.0");
+		keeping.touch(() => null);
+		await keeping.flush();
+		expect(store.writes).toBe(0);
+	});
+});
+
 describe("a folder with nothing in it", () => {
 	it("survives a reload", async () => {
 		const store = fakeStore();
@@ -318,7 +348,7 @@ describe("a stored place", () => {
 		expect(store.binaryWrites).toBe(1);
 	});
 
-	it("is written on the first edit when the restore could not read it", async () => {
+	it("that will not read keeps the project from opening, and is never written over", async () => {
 		const store = Object.assign(binaryStore({}), {
 			async readBinaries(): Promise<Record<string, Uint8Array>> {
 				throw new Error("refused");
@@ -326,16 +356,11 @@ describe("a stored place", () => {
 		});
 		await store.write(JSON.stringify({ format: 1, version: "0.0.0", files: FILES }));
 		const keeping = persistence(store, "0.0.0");
-		await keeping.restore();
-		keeping.restoredAt(3);
-
-		keeping.touch(() => ({
-			files: { ...FILES, "/demo/place.rbxl": PLACE },
-			dirs: [],
-			binaryStamp: 3,
-		}));
+		// Opened without its place, the first edit would have written the place away.
+		expect(await keeping.restore()).toBeNull();
+		expect(keeping.failure).toContain("refused");
 		await settle();
-		expect(store.binaryWrites).toBe(1);
+		expect(store.binaryWrites).toBe(0);
 	});
 });
 

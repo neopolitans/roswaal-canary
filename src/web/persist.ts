@@ -95,10 +95,20 @@ export interface Persistence {
 	 * which is when a tab is often closed.
 	 */
 	restoredAt(binaryStamp: number): void;
-	/** Notes that the volume changed. Writes settle rather than happening at once. */
-	touch(snapshot: () => RestoredVolume): void;
+	/**
+	 * Notes that the volume changed. Writes settle rather than happening at
+	 * once, so `snapshot` answers null once the volume holds another project.
+	 */
+	touch(snapshot: () => RestoredVolume | null): void;
 	/** Finishes any pending write. */
 	flush(): Promise<void>;
+	/**
+	 * Tries again after a refusal, where something is still owed: space may
+	 * have been made since. `failure` says how it went.
+	 */
+	retry(): Promise<void>;
+	/** Something changed that the store does not hold yet. */
+	readonly owed: boolean;
 	/** Forgets the stored project and stops writing. For "start again". */
 	forget(): Promise<void>;
 	/** Set when the store refused, so the editor can say persistence is off. */
@@ -116,11 +126,19 @@ export interface Persistence {
  */
 const SETTLE_MS = 400;
 
-export function persistence(store: SnapshotStore, version: string): Persistence {
+export function persistence(
+	store: SnapshotStore,
+	version: string,
+	/** Told each time the outcome changes: why nothing is being kept, or null once it is. */
+	onFailure: (why: string | null) => void = () => {},
+): Persistence {
 	let timer: ReturnType<typeof setTimeout> | null = null;
-	let pending: (() => RestoredVolume) | null = null;
+	let pending: (() => RestoredVolume | null) | null = null;
 	let writing: Promise<void> = Promise.resolve();
 	let stopped = false;
+	// Forgotten for good, where `stopped` may be tried again.
+	let forgotten = false;
+	let owed = false;
 	let failure: string | null = null;
 	// The stamp the stored binaries match: set by a restore, and by each write
 	// of them. Undefined until one or the other, when they are written on the
@@ -135,6 +153,7 @@ export function persistence(store: SnapshotStore, version: string): Persistence 
 		if (!take || stopped) return;
 
 		const taken = take();
+		if (!taken) return;
 		const text: Record<string, string> = {};
 		const binaries: Record<string, Uint8Array> = {};
 		for (const [at, contents] of Object.entries(taken.files)) {
@@ -157,6 +176,9 @@ export function persistence(store: SnapshotStore, version: string): Persistence 
 				await store.writeBinaries(binaries);
 				writtenStamp = taken.binaryStamp;
 			}
+			// A change made while this was being written is still owed.
+			owed = pending !== null;
+			if (failure !== null) onFailure(null);
 			failure = null;
 		} catch (err) {
 			// Reported once and then left alone. A quota that is full will be full
@@ -164,21 +186,18 @@ export function persistence(store: SnapshotStore, version: string): Persistence 
 			// project each time is a good way to make a slow tab a stuck one.
 			failure = errorMessage(err) || "The browser refused to store it.";
 			stopped = true;
+			pending ??= take;
+			onFailure(failure);
 		}
 	}
 
-	// The stored binaries, or none -- and then they are written again on the first write.
+	// The stored binaries. Where they will not read, neither does the project:
+	// opened without its place, its first edit would write the place away.
 	async function readBinaries(): Promise<Record<string, Uint8Array>> {
 		if (!store.readBinaries) return {};
-		try {
-			const binaries = await store.readBinaries();
-			binariesRestored = true;
-			return binaries;
-		} catch {
-			// The text still restores; a place that would not read is written
-			// again from the volume rather than trusted.
-			return {};
-		}
+		const binaries = await store.readBinaries();
+		binariesRestored = true;
+		return binaries;
 	}
 
 	return {
@@ -214,8 +233,10 @@ export function persistence(store: SnapshotStore, version: string): Persistence 
 		},
 
 		touch(snapshot) {
-			if (stopped) return;
+			if (forgotten) return;
 			pending = snapshot;
+			owed = true;
+			if (stopped) return;
 			if (timer !== null) clearTimeout(timer);
 			timer = setTimeout(() => {
 				timer = null;
@@ -232,10 +253,25 @@ export function persistence(store: SnapshotStore, version: string): Persistence 
 			await writing;
 		},
 
+		async retry() {
+			if (forgotten || !owed) return;
+			stopped = false;
+			if (timer !== null) clearTimeout(timer);
+			timer = null;
+			writing = writing.then(writeNow);
+			await writing;
+		},
+
+		get owed() {
+			return owed;
+		},
+
 		async forget() {
 			// Stopped first, so a write already settling cannot put the project
 			// back a moment after it was cleared.
 			stopped = true;
+			forgotten = true;
+			owed = false;
 			if (timer !== null) clearTimeout(timer);
 			timer = null;
 			pending = null;

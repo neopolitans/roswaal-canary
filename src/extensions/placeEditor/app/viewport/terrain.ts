@@ -651,7 +651,11 @@ export class TerrainLoader {
 				let shown = performance.now();
 				let meshed = 0;
 				for (const n of missing) {
-					const block = await mesher.waterBlock(n.key);
+					const block = await mesher.waterBlock(n.key).catch((err: unknown) => {
+						// Stopped with its place: another run has taken over, or none.
+						if (run !== this.run) return null;
+						throw err;
+					});
 					if (run !== this.run) return;
 					this.storeWater(n.key, block);
 					meshed++;

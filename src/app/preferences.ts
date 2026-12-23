@@ -108,6 +108,12 @@ export interface Preferences {
 	 */
 	showLastProject: boolean;
 	/**
+	 * What a project opens on when nothing of it is put back: its place in the
+	 * 3D view, or its graphs (`firstView.ts`). Automatic opens the place of a
+	 * project that has no graphs.
+	 */
+	openProjectOn: OpenProjectOn;
+	/**
 	 * How wires are drawn: curved, rigid, or rigid with its corners cut.
 	 *
 	 * Purely how the graph looks — nothing about what it means or what it
@@ -384,6 +390,18 @@ export const WIRE_STYLES: { style: WireStyle; label: string; what: string }[] = 
 	},
 ];
 
+export type OpenProjectOn = "auto" | "place" | "graphs";
+
+export const OPEN_PROJECT_ON_CHOICES: { value: OpenProjectOn; label: string; what: string }[] = [
+	{
+		value: "auto",
+		label: "Automatic",
+		what: "The place if the project has no graphs, otherwise its graphs. The default.",
+	},
+	{ value: "place", label: "The place, when there is one", what: "Its place, in the 3D view." },
+	{ value: "graphs", label: "Its graphs", what: "Its graphs, whether or not it has a place." },
+];
+
 export type GridPattern = "dots" | "lines";
 
 export const GRID_PATTERNS: { value: GridPattern; label: string; what: string }[] = [
@@ -528,6 +546,7 @@ export const DEFAULTS: Preferences = {
 	theme: null,
 	autosaveMs: 600,
 	showLastProject: false,
+	openProjectOn: "auto",
 	wireStyle: "curved",
 	roundedNodes: true,
 	underpassShown: true,
@@ -657,6 +676,9 @@ export function readPreferences(): Preferences {
 			typeof stored.showLastProject === "boolean"
 				? stored.showLastProject
 				: DEFAULTS.showLastProject,
+		openProjectOn: OPEN_PROJECT_ON_CHOICES.some((c) => c.value === stored.openProjectOn)
+			? (stored.openProjectOn as OpenProjectOn)
+			: DEFAULTS.openProjectOn,
 		wireStyle: WIRE_STYLES.some((w) => w.style === stored.wireStyle)
 			? (stored.wireStyle as WireStyle)
 			: DEFAULTS.wireStyle,

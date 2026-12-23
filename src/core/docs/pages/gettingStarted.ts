@@ -198,7 +198,9 @@ export function gettingStartedPage(): DocPage {
 									"For a project you already have, go to it and set it up once: `roswaal init` writes " +
 										"a `roswaal.json` and a `.roswaal/` folder, and nothing else.",
 									"Run `roswaal serve` in the project, and open the editor address it prints. " +
-										"It opens on that project. The address holds the daemon's key, which is new " +
+										"It opens on that project: on its place if it has one and no graphs, and on its " +
+										"graphs otherwise; Settings › Workspace › Open a project on changes this. " +
+										"The address holds the daemon's key, which is new " +
 										"each start, so open it from there rather than typing `127.0.0.1:4471`.",
 								],
 							},

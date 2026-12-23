@@ -86,7 +86,7 @@ import { previewFor } from "./DocsPanel.jsx";
 import { DocsSearch } from "./DocsSearch.jsx";
 import { draftDialog } from "./draftPreview.js";
 import { ExportMenu } from "./ExportMenu.jsx";
-import { keepSession, takeSession } from "./editorSession.js";
+import { keepSession, keptSession, takeSession } from "./editorSession.js";
 import {
 	type Clipping,
 	declareModule,
@@ -98,6 +98,7 @@ import {
 import { useExtension } from "./extensionSettings.js";
 import { FloatingTools, ToolGroup } from "./FloatingTools.jsx";
 import { resolveDroppedFile } from "./fileDrop.js";
+import { firstView } from "./firstView.js";
 import { chooseFolder } from "./folderDialog.js";
 import { GraphSettings } from "./GraphSettings.jsx";
 import { GraphTabs } from "./GraphTabs.jsx";
@@ -1737,6 +1738,28 @@ export function App() {
 	 */
 	const abandoned = useRef(false);
 
+	/**
+	 * The project whose first view was chosen last: chosen once each time a
+	 * project opens, not again when the same one is read again under it.
+	 */
+	const firstViewFor = useRef<string | null>(null);
+	/**
+	 * Settings › Workspace › Open a project on (`firstView.ts`): the place in
+	 * its tab, as the Project panel's Open shows it, when nothing is open and a
+	 * kept session has no tabs to put back. With the Place Editor off, the tab
+	 * says so and offers to turn it on, and DataModel shows the place.
+	 */
+	const showFirstView = useCallback((info: ProjectInfo) => {
+		if (firstViewFor.current === info.root) return;
+		firstViewFor.current = info.root;
+		if (store.getTabs().length > 0) return;
+		if ((keptSession(info.root)?.tabs.length ?? 0) > 0) return;
+		if (!info.place || firstView(readPreferences().openProjectOn, info) !== "place") return;
+		setProjectView("datamodel");
+		setPlaceSeen(true);
+		store.openSide({ kind: "place", doc: { path: info.place } });
+	}, []);
+
 	const loadProject = useCallback(
 		async (
 			root: string,
@@ -1770,6 +1793,9 @@ export function App() {
 				// to the one this replaced, whose waiting writes are forgotten.
 				if (replaced) saves.drop("");
 				if (replaced || info.root !== leaving) store.closeAll();
+				if (replaced || info.root !== leaving || typeof init === "object") {
+					firstViewFor.current = null;
+				}
 				// Another project at this root: the tile's picture, and where the
 				// 3D view was left, were the one gone's.
 				if (replaced || typeof init === "object") {
@@ -1779,6 +1805,7 @@ export function App() {
 				api.setProjectRoot(info.root);
 				openRoot.current = info.root;
 				setProject(info);
+				showFirstView(info);
 				/**
 				 * Only where a root means something next time.
 				 *
@@ -1805,7 +1832,7 @@ export function App() {
 				setBusy(null);
 			}
 		},
-		[settleProject, saves],
+		[settleProject, saves, showFirstView],
 	);
 
 	/**
@@ -1932,6 +1959,10 @@ export function App() {
 				if (existing.open) {
 					api.setProjectRoot(existing.root);
 					setProject(existing);
+					// Not behind the projects gallery, which opens over it at the start.
+					const galleryFirst =
+						OPENED_FOR_PICKER || (IS_STATIC_HOST && !readPreferences().showLastProject);
+					if (!galleryFirst) showFirstView(existing);
 					// Guarded for the reason `loadProject` is: the browser build's
 					// roots are mount points on its own volume, and the playground
 					// always has one open — so every load was putting `/demo` on
@@ -1957,7 +1988,7 @@ export function App() {
 			const last = lastProject();
 			if (!last || !(await loadProject(last))) arrive();
 		})();
-	}, [loadProject, arrive]);
+	}, [loadProject, arrive, showFirstView]);
 
 	/**
 	 * Where the editor was, for the next load of this tab.
@@ -2031,8 +2062,12 @@ export function App() {
 			// The example's picture on the project's tile, until it has its own.
 			const started = api.projectRoot();
 			if (started) startedFromExample(started, demo.dir);
+			// A place the project opened on (Open a project on) stays in front.
+			const onPlace = store.getTabs().some((t) => t.kind === "place" && t.active);
 			if (demo.place) store.openSide({ kind: "place", doc: { path: demo.place } });
-			else if (demo.graph) store.open(demo.graph, (await api.readScript(demo.graph)).script);
+			else if (demo.graph && !onPlace) {
+				store.open(demo.graph, (await api.readScript(demo.graph)).script);
+			}
 			return true;
 		},
 		[loadProject, settlePlace, saves],

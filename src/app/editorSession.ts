@@ -44,6 +44,15 @@ export function takeSession(root: string): EditorSession | null {
 	return parseSession(raw, root);
 }
 
+/** The session kept for this project, left in place for the load that puts it back. */
+export function keptSession(root: string): EditorSession | null {
+	try {
+		return parseSession(sessionStorage.getItem(SESSION_KEY), root);
+	} catch {
+		return null;
+	}
+}
+
 /** A kept session, if the text is one and it is for this project. */
 export function parseSession(raw: string | null, root: string): EditorSession | null {
 	if (!raw) return null;

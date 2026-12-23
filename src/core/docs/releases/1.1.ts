@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.27",
+		date: "2026-12-23",
+		headline: "Release candidate 27: a project with a place and no graphs opens on its place.",
+		added: [
+			"Settings › Workspace › Open a project on: a project with a place and no graphs opens on its place; or always on the place, or always on the graphs.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.26",
 		date: "2026-12-22",
 		headline:

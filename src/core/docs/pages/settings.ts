@@ -411,6 +411,10 @@ export function settingsPage(): DocPage {
 						"Off by default: Roswaal starts at the projects gallery, your projects first. On, it reopens the last one.",
 					],
 					[
+						"Open a project on",
+						"What a project opens on, when no tabs of it are put back. **Automatic**, the default: its place in the 3D view if it has a place and no graphs, otherwise its graphs. **The place, when there is one**: its place whenever it has one. **Its graphs**: its graphs, as before.",
+					],
+					[
 						"Docs font",
 						"The face the docs are read in: **System**, **Serif**, **Wide** or **Monospace**. Code keeps its own.",
 					],

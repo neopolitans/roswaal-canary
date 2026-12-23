@@ -72,6 +72,8 @@ import {
 	FUNCTION_TAB_CHOICES,
 	GRID_CONTRASTS,
 	GRID_PATTERNS,
+	OPEN_PROJECT_ON_CHOICES,
+	type OpenProjectOn,
 	PREVIEW_SCALE,
 	type Preferences,
 	previewScaleOf,
@@ -1262,6 +1264,23 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 						onChange={(on) => onPrefs({ showLastProject: on })}
 						label={prefs.showLastProject ? "The last project" : "The projects gallery"}
 					/>
+				</Row>
+				<Row
+					setting="openProjectOn"
+					label="Open a project on"
+					help={OPEN_PROJECT_ON_CHOICES.find((c) => c.value === prefs.openProjectOn)?.what ?? ""}
+				>
+					<select
+						className="tb"
+						value={prefs.openProjectOn}
+						onChange={(e) => onPrefs({ openProjectOn: e.target.value as OpenProjectOn })}
+					>
+						{OPEN_PROJECT_ON_CHOICES.map((c) => (
+							<option key={c.value} value={c.value}>
+								{c.label}
+							</option>
+						))}
+					</select>
 				</Row>
 			</Group>
 		</Page>

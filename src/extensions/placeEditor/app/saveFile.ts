@@ -1,8 +1,24 @@
 /**
  * A file the Place Editor hands over: a benchmark's results, a settings
- * profile, a capture of the view. To the downloads; on a touch screen, where a download is not
- * offered (iPad, iPhone), the share sheet.
+ * profile, a capture of the view. To the downloads; on an iPhone or iPad,
+ * where a download is not offered, the share sheet.
  */
+
+/**
+ * Whether files go to the share sheet: only on iOS and iPadOS, which offer
+ * no download. A Windows or Android device with a touch screen or a pen
+ * downloads, as Windows' share sheet saves nothing (a Windows PC, 23 Dec
+ * 2026). iPadOS Safari calls itself a Mac, told apart by its touch points.
+ */
+export function sharesFiles(
+	nav: Pick<Navigator, "userAgent" | "maxTouchPoints"> & {
+		platform?: string;
+	},
+): boolean {
+	if (/iPhone|iPad|iPod/.test(nav.userAgent)) return true;
+	const mac = /Macintosh/.test(nav.userAgent) || nav.platform === "MacIntel";
+	return mac && typeof nav.maxTouchPoints === "number" && nav.maxTouchPoints > 1;
+}
 
 export async function saveFile(
 	name: string,
@@ -10,8 +26,7 @@ export async function saveFile(
 	type = "application/json",
 ): Promise<void> {
 	const file = new File([body], name, { type });
-	const touch = typeof navigator.maxTouchPoints === "number" && navigator.maxTouchPoints > 1;
-	if (touch && navigator.canShare?.({ files: [file] })) {
+	if (sharesFiles(navigator) && navigator.canShare?.({ files: [file] })) {
 		try {
 			// The file alone: with a title or text beside it, Save to Files
 			// saves that too, as a text file of its own (an iPad, 26 Nov 2026).

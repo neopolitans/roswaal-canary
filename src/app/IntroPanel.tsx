@@ -35,10 +35,17 @@ import { EXAMPLE_PICTURES } from "./examplePictures.js";
 import { chooseFolder } from "./folderDialog.js";
 import { type RememberedFolder, useHostCan } from "./host.js";
 import { Icon } from "./icons.jsx";
+import { MarkMenu } from "./MarkMenu.jsx";
 import { MenuButton, MenuSurface } from "./Menu.jsx";
 import type { MenuSection } from "./menuModel.js";
 import { ProjectTags, ProjectTile } from "./ProjectTile.jsx";
-import { type EditorOpener, liveEditorOpener, switchMode, whenEditorOpens } from "./pageHost.jsx";
+import {
+	type EditorOpener,
+	liveEditorOpener,
+	newProjectInEditor,
+	switchMode,
+	whenEditorOpens,
+} from "./pageHost.jsx";
 import { IS_STATIC_HOST, type Page, pageHref } from "./pages.js";
 import { MarkedLogo } from "./previewBuild.jsx";
 import { tilePictures } from "./projectPictures.js";
@@ -121,6 +128,8 @@ export interface IntroPanelProps {
 	 * gallery): Done is Back, to this, and More has no This project.
 	 */
 	onBack?: () => void;
+	/** The 1.2.0 layout: the mark has its menu here too. */
+	markMenu?: boolean;
 	/** File inputs those need, which outlast the menu that presses them. */
 	children?: ReactNode;
 	onClose: () => void;
@@ -452,15 +461,37 @@ export function IntroPanel(props: IntroPanelProps) {
 		</div>
 	);
 
+	// New project from another window: the editor asks, so this one closes.
+	const newElsewhere = () => {
+		onClose();
+		void newProjectInEditor();
+	};
+	const wordmark = <span className="intro-name">Roswaal</span>;
+
 	return (
 		<div className="intro-backdrop">
 			<div className="intro-panel" role="dialog" aria-label="Projects">
 				<header className="intro-head">
 					<span className="intro-brand">
-						<span className="logo">
-							<MarkedLogo height={22} title="Roswaal" />
-							<span className="intro-name">Roswaal</span>
-						</span>
+						{props.markMenu ? (
+							<MarkMenu
+								window={surface}
+								height={22}
+								onNewProject={props.onNew ?? newElsewhere}
+								onSettings={() => props.onSettings?.()}
+								// Kept where it is all there is: started at the gallery.
+								onLeave={(to) => {
+									if (to !== surface || !props.onBack) onClose();
+								}}
+							>
+								{wordmark}
+							</MarkMenu>
+						) : (
+							<span className="logo">
+								<MarkedLogo height={22} title="Roswaal" />
+								{wordmark}
+							</span>
+						)}
 						<span className="version">{VERSION}</span>
 					</span>
 					{wide ? find : <span className="intro-gap" />}

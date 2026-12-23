@@ -26,9 +26,10 @@ import { DocsView } from "./DocsPanel.jsx";
 import { ToolGroup } from "./FloatingTools.jsx";
 import { IntroPanel } from "./IntroPanel.jsx";
 import { Icon } from "./icons.jsx";
+import { MarkMenu } from "./MarkMenu.jsx";
 import { ModeStrip } from "./ModeStrip.jsx";
 import { usePhone } from "./Popout.jsx";
-import { switchMode } from "./pageHost.jsx";
+import { newProjectInEditor, switchMode } from "./pageHost.jsx";
 import { pageHref } from "./pages.js";
 import { usePreferenceSync } from "./preferenceSync.js";
 import { type Preferences, readPreferences, writePreferences } from "./preferences.js";
@@ -111,9 +112,18 @@ export function DocsPage() {
 					<ToolGroup className="mark-group">
 						{/* The build's colour, as the editor's mark wears it, and the
 						    window's name -- or on a phone its glyph. See WindowMark. */}
-						<WindowMark window="docs" onOpen={() => setIntroOpen(true)} />
+						{prefs.nextLayout ? (
+							<MarkMenu
+								window="docs"
+								onProjects={() => setIntroOpen(true)}
+								onNewProject={() => void newProjectInEditor()}
+								onSettings={() => setSettingsOpen(true)}
+							/>
+						) : (
+							<WindowMark window="docs" onOpen={() => setIntroOpen(true)} />
+						)}
 					</ToolGroup>
-					<ModeStrip current="docs" />
+					{!prefs.nextLayout && <ModeStrip current="docs" />}
 					{/* Search, beside the mark: the first thing a reader reaches for,
 					    and the same search Ctrl+K opens. */}
 					<ToolGroup className="search-group">
@@ -158,7 +168,7 @@ export function DocsPage() {
 							<Icon name="settings" size={16} />
 						</button>
 						{/* On a phone, where there is no mode strip. */}
-						{phone && (
+						{phone && !prefs.nextLayout && (
 							<button
 								className="tb icon-only"
 								onClick={() => void switchMode("editor")}
@@ -176,6 +186,7 @@ export function DocsPage() {
 						surface="docs"
 						onClose={() => setIntroOpen(false)}
 						onSettings={() => setSettingsOpen(true)}
+						markMenu={prefs.nextLayout}
 					/>
 				)}
 

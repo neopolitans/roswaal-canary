@@ -15,6 +15,7 @@ import { FloatingTools, ToolGroup } from "./FloatingTools.jsx";
 import { chooseFolder } from "./folderDialog.js";
 import { KEY_MISSING, useHostCan, useHostFailure } from "./host.js";
 import { Icon } from "./icons.jsx";
+import { MarkMenu, type MarkMenuActions } from "./MarkMenu.jsx";
 import { ProjectTile } from "./ProjectTile.jsx";
 import { guardLeave, IS_STATIC_HOST, pageHref, pagesShareTab, pageTarget } from "./pages.js";
 import { MarkedLogo } from "./previewBuild.jsx";
@@ -60,10 +61,13 @@ export function RuntimeChip({ target }: { target: Target }) {
 export function ProjectPicker({
 	onOpen,
 	busy,
+	markMenu,
 }: {
 	/** `true` initialises the folder; a choice makes a new project in it. */
 	onOpen: (root: string, how?: boolean | NewProjectChoice) => void;
 	busy: string | null;
+	/** The 1.2.0 layout's menu from the mark, and what it does here. */
+	markMenu?: MarkMenuActions;
 }) {
 	const [root, setRoot] = useState("");
 	// What Create makes, chosen beside the button while it is offered.
@@ -230,15 +234,26 @@ export function ProjectPicker({
 		}
 	};
 
+	const name = (
+		<>
+			<span className="window-name">Roswaal</span>
+			<span className="version">{VERSION}</span>
+		</>
+	);
 	const chrome = (
 		<div className="window-chrome">
 			<FloatingTools label="Roswaal">
 				<ToolGroup className="mark-group">
-					<span className="logo window-mark" title={`Roswaal ${VERSION}`}>
-						<MarkedLogo height={17} />
-						<span className="window-name">Roswaal</span>
-						<span className="version">{VERSION}</span>
-					</span>
+					{markMenu ? (
+						<MarkMenu window="editor" {...markMenu}>
+							{name}
+						</MarkMenu>
+					) : (
+						<span className="logo window-mark" title={`Roswaal ${VERSION}`}>
+							<MarkedLogo height={17} />
+							{name}
+						</span>
+					)}
 				</ToolGroup>
 				<span className="spacer" />
 				<ToolGroup>

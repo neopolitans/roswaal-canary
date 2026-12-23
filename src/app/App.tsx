@@ -81,7 +81,7 @@ import { setCaptureOn } from "./captureOn.js";
 import { type CodeOpenRequest, onCodeEditRequest } from "./codeEditRequests.js";
 import { cx } from "./cx.js";
 import { DataModelEmpty } from "./DataModelEmpty.jsx";
-import type { FormAnswers } from "./Dialog.jsx";
+import { Dialog, type FormAnswers } from "./Dialog.jsx";
 import { previewFor } from "./DocsPanel.jsx";
 import { DocsSearch } from "./DocsSearch.jsx";
 import { draftDialog } from "./draftPreview.js";
@@ -130,6 +130,7 @@ import {
 	MapTreeView,
 	useMapEditor,
 } from "./MapEditor.jsx";
+import { MarkMenu, type MarkMenuActions } from "./MarkMenu.jsx";
 import { ModeStrip } from "./ModeStrip.jsx";
 import { selectedCollectionWire, type WireFrom } from "./menuSearch.js";
 import type { NodeMenuTarget } from "./NodeActionMenu.jsx";
@@ -200,6 +201,7 @@ import { setRobloxStatus } from "./robloxAccount.js";
 import { setRoswaalObjectsOn, setSketchbookEffectOn } from "./roswaalObjectsOn.jsx";
 import { SelectionBar } from "./SelectionBar.jsx";
 import { previewSelection } from "./SelectionPreview.jsx";
+import { SettingsPanel } from "./SettingsPanel.jsx";
 import { type FileProblem, forgetDraft, type LiveResult, SourceView } from "./SourceView.jsx";
 import { type MapProblem, StatusPanel, type StatusPanelProps } from "./StatusPanel.jsx";
 import { SaveQueue } from "./saveQueue.js";
@@ -2086,10 +2088,16 @@ export function App() {
 		[loadProject, settlePlace, saves],
 	);
 
+	/** New project…, which `useProjectActions` makes further down. */
+	const askNewProject = useRef<() => void>(() => {});
 	// The projects panel in Node Design and the docs opens a project through
 	// here while the editor is kept behind them. See `setEditorOpener`.
 	useEffect(() => {
-		setEditorOpener({ open: (root) => switchProject(root, true), example: openExample });
+		setEditorOpener({
+			open: (root) => switchProject(root, true),
+			example: openExample,
+			newProject: () => askNewProject.current(),
+		});
 		return () => setEditorOpener(null);
 	}, [switchProject, openExample]);
 
@@ -3236,6 +3244,7 @@ export function App() {
 	});
 
 	openExport.current = () => setExportOpen(true);
+	askNewProject.current = () => void newProject();
 
 	/** Compile project, as its button runs it. Maps first: a folder that moves takes its
 	    graphs with it, and they then compile where they are going to stay. */
@@ -3358,8 +3367,36 @@ export function App() {
 		});
 		updatePrefs({ dataModelOffered: true });
 	}, [dataModelOn]);
-	if (!ready) return <StartingFrame />;
-	if (!project) return <ProjectPicker onOpen={loadProject} busy={busy} />;
+	/** The mark's menu, in the 1.2.0 layout. */
+	const markActions: MarkMenuActions = {
+		onNewProject: () => void newProject(),
+		onSettings: () => setSettingsOpen(true),
+	};
+	if (!ready) {
+		return (
+			<StartingFrame
+				menu={
+					prefs.nextLayout ? { ...markActions, onProjects: () => setIntroOpen(true) } : undefined
+				}
+			/>
+		);
+	}
+	if (!project && !prefs.nextLayout) return <ProjectPicker onOpen={loadProject} busy={busy} />;
+	if (!project) {
+		return (
+			<>
+				<ProjectPicker onOpen={loadProject} busy={busy} markMenu={markActions} />
+				{settingsOpen && (
+					<SettingsPanel
+						prefs={prefs}
+						onPrefs={updatePrefs}
+						onClose={() => setSettingsOpen(false)}
+					/>
+				)}
+				{dialog && <Dialog key={dialog.id} {...dialog} />}
+			</>
+		);
+	}
 
 	// A graph is what the centre shows: not a node map, a source file or aliases.
 	const graphOpen = !source && !mapDoc && !aliasDoc && editor.script !== null;
@@ -3591,6 +3628,7 @@ export function App() {
 						onExample={openExample}
 						onExport={() => setExportOpen(true)}
 						onNew={() => void newProject()}
+						markMenu={prefs.nextLayout}
 						open={[
 							{
 								entries: [
@@ -3826,6 +3864,7 @@ export function App() {
 							onOpenDesigner={() => void switchMode("designer")}
 							onOpenSettings={() => setSettingsOpen(true)}
 							onOpenIntro={openIntro}
+							onNewProject={() => void newProject()}
 						/>
 					}
 					strip={
@@ -4720,7 +4759,7 @@ export function App() {
  * and the mode strip where the top row puts them, so a crossfade from another
  * mode keeps them still and shows nothing the editor is not about to be.
  */
-function StartingFrame() {
+function StartingFrame({ menu }: { menu?: MarkMenuActions }) {
 	return (
 		<div className="app starting" aria-busy="true">
 			<SiteBanner />
@@ -4729,9 +4768,13 @@ function StartingFrame() {
 				<div className="workspace-chrome">
 					<FloatingTools label="Editor">
 						<ToolGroup className="mark-group">
-							<WindowMark window="editor" onOpen={() => {}} />
+							{menu ? (
+								<MarkMenu window="editor" {...menu} />
+							) : (
+								<WindowMark window="editor" onOpen={() => {}} />
+							)}
 						</ToolGroup>
-						<ModeStrip current="editor" />
+						{!menu && <ModeStrip current="editor" />}
 					</FloatingTools>
 				</div>
 			</div>

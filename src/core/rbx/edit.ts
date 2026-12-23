@@ -244,9 +244,10 @@ export function editFor(
 			return { stored, kind: "enum", value: v as number, enum: type, items };
 		}
 		case "Color3":
-			return type === "Color3"
-				? { stored, kind: "color", value: (v as number[]).map((c) => to255(c * 255)) }
-				: undefined;
+			// A float Color3 past 0 to 1 (a light at 2, 2, 2) is kept as it is: the
+			// picker's 0 to 255 would write it back clamped. Shown, not changed here.
+			if (type !== "Color3" || (v as number[]).some((c) => c < 0 || c > 1)) return undefined;
+			return { stored, kind: "color", value: (v as number[]).map((c) => to255(c * 255)) };
 		case "Color3uint8":
 			return type === "Color3" ? { stored, kind: "color", value: [...(v as number[])] } : undefined;
 		case "BrickColor":

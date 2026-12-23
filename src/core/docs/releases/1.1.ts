@@ -34,6 +34,7 @@ export const RELEASES_1_1: Release[] = [
 			"WeatherEffect from Level 22: drips hang along a top roof's edge as along a lower one's, fall onto the lower roof and drip again from its edge, and no longer fall from a steep roof's tiles farther off.",
 			"On Windows, a capture, a benchmark's results or a settings profile downloads, instead of opening Windows' share sheet, which saved nothing.",
 			"A thumb held hard on a touch stick no longer starts a text selection, its loupe or a zoom in Safari.",
+			"A colour past 0 to 1, such as a light's Color at 2, 2, 2, is shown in Properties and no longer clamped to 1 by the colour picker.",
 		],
 		affects: ["editor", "docs"],
 	},

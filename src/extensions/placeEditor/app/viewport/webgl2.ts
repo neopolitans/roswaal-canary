@@ -2338,6 +2338,31 @@ void main() {
 	o = best == ${MASK_PICKED}u ? picked : hover;
 }`;
 
+/**
+ * The selection's lines with Hidden edges off, where the place was drawn off
+ * screen (addGlow): VS's outline bands, tested by hand against the place's
+ * depth, copied into `placeDepth` before it is let go, rather than against a
+ * depth drawn again into the canvas for them, which cost every one of the
+ * place's draws a second time while something was picked. Nearer or as near
+ * passes, as the depth test did: the log depth FS writes, else the reversed
+ * depth, where nearer is greater.
+ */
+const FS_LINE_HIDDEN = `#version 300 es
+precision highp float; precision highp int;
+in vec3 vColour; in float vAlpha;
+uniform highp sampler2D placeDepth;
+${LOG_DEPTH}
+out vec4 o;
+void main() {
+	float seen = texelFetch(placeDepth, ivec2(gl_FragCoord.xy), 0).r;
+#ifdef LOG_DEPTH
+	if (logDepth() > seen) discard;
+#else
+	if (gl_FragCoord.z < seen) discard;
+#endif
+	o = vec4(vColour, vAlpha);
+}`;
+
 interface Program {
 	program: WebGLProgram;
 	viewProj: WebGLUniformLocation | null;
@@ -3026,6 +3051,19 @@ export class WebGl2View implements ViewRenderer {
 	private silFailed = false;
 	/** This frame's: where the mask was drawn, for the line; null, nothing to line. */
 	private silRect: PixelRect | null = null;
+	/**
+	 * The place's depth, copied from the scene's target before the composite
+	 * lets it go, for the selection's lines with Hidden edges off to be tested
+	 * against (FS_LINE_HIDDEN); its program; and whether this frame copied it.
+	 */
+	private marksDepth: {
+		width: number;
+		height: number;
+		tex: WebGLTexture;
+		fbo: WebGLFramebuffer;
+	} | null = null;
+	private linesHidden: Program | null = null;
+	private marksDepthNow = false;
 	private scene?: PlaceScene;
 	// The glow: what gives light drawn small, blurred, and added over the
 	// finished frame, which is drawn off screen first for it.
@@ -5720,6 +5758,8 @@ export class WebGl2View implements ViewRenderer {
 		[VS, FS_DIST],
 		[VS_FULL, FS_FX_DEPTH],
 		[VS_FULL, FS_FX_UP],
+		[VS_FULL_CELLS, FS_SIL_OVER],
+		[VS, FS_LINE_HIDDEN],
 	];
 	private linked = new Map<string, { program: WebGLProgram; shaders: WebGLShader[] }>();
 
@@ -6272,8 +6312,10 @@ export class WebGl2View implements ViewRenderer {
 	): void {
 		const gl = this.gl;
 		const { width: w, height: h } = this;
-		// The place's depth is not read again (the marks test against the
-		// canvas's own, drawn again for them): not written out. Then its colour
+		// The selection's lines with Hidden edges off are tested against the
+		// place's depth: copied out before it is let go (drawMarks).
+		this.marksDepthNow = !!this.selection && this.hideBehind && this.copyMarksDepth();
+		// The place's depth is not read again: not written out. Then its colour
 		// into the frame's texture, where it is not drawn there already.
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
 		gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
@@ -6313,11 +6355,11 @@ export class WebGl2View implements ViewRenderer {
 			gl.bindTexture(gl.TEXTURE_2D, null);
 		}
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.outFbo);
-		// As the canvas is each frame, which what is drawn over the place is tested against.
-		if (this.outFbo) {
-			gl.clearDepth(1);
-			gl.clear(gl.DEPTH_BUFFER_BIT);
-		}
+		// As the canvas is each frame, which what is drawn over the place is
+		// tested against: the far depth, which is 0 where depth is reversed (1
+		// there hid every line and handle drawn over a frame with antialiasing).
+		gl.clearDepth(this.farDepth);
+		if (this.outFbo) gl.clear(gl.DEPTH_BUFFER_BIT);
 		gl.useProgram(this.compositeProgram.program);
 		const at = (name: string) => gl.getUniformLocation(this.compositeProgram.program, name);
 		gl.uniform4f(at("p"), 0, 0, glowing ? this.shape.gain : 0, heat);
@@ -6339,7 +6381,57 @@ export class WebGl2View implements ViewRenderer {
 		gl.activeTexture(gl.TEXTURE0);
 		gl.enable(gl.DEPTH_TEST);
 		gl.clear(gl.DEPTH_BUFFER_BIT);
-		if (this.selection && this.hideBehind) this.depthOnly(camera, [...this.draws, ...this.glass]);
+		// The place's depth drawn again only where it could not be copied.
+		if (this.selection && this.hideBehind && !this.marksDepthNow)
+			this.depthOnly(camera, [...this.draws, ...this.glass]);
+	}
+
+	/**
+	 * The scene's depth copied into marksDepth, a texture of the same format
+	 * (resolved from its samples, as drawHighlightMask's copy is), and the
+	 * lines' program ready. False where either failed: the depth is then
+	 * drawn again, as before.
+	 */
+	private copyMarksDepth(): boolean {
+		const gl = this.gl;
+		const { width: w, height: h } = this;
+		if (!this.linesHidden) {
+			try {
+				this.linesHidden = this.link(VS, FS_LINE_HIDDEN);
+			} catch (err) {
+				this.noteGpuError(`The selection's hidden lines did not build: ${String(err)}`);
+				return false;
+			}
+		}
+		let t = this.marksDepth;
+		if (!t || t.width !== w || t.height !== h) {
+			if (t) {
+				gl.deleteTexture(t.tex);
+				gl.deleteFramebuffer(t.fbo);
+			}
+			const tex = gl.createTexture()!;
+			gl.activeTexture(gl.TEXTURE0);
+			gl.bindTexture(gl.TEXTURE_2D, tex);
+			gl.texStorage2D(gl.TEXTURE_2D, 1, this.depthFormat(), w, h);
+			integerSampling(gl);
+			gl.bindTexture(gl.TEXTURE_2D, null);
+			const fbo = gl.createFramebuffer()!;
+			gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+			gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, tex, 0);
+			const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+			gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+			t = { width: w, height: h, tex, fbo };
+			this.marksDepth = t;
+			if (status !== gl.FRAMEBUFFER_COMPLETE) {
+				this.noteGpuError(`The selection's depth copy is not complete (${glName(gl, status)})`);
+				return false;
+			}
+		}
+		gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.sceneFbo);
+		gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.fbo);
+		gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		return true;
 	}
 
 	setSelection(boxes: Float32Array): void {
@@ -7330,6 +7422,8 @@ void main() {
 			this.taaWeight = step.weight;
 		}
 		this.outFbo = aaPass !== "none" && this.aaFbo ? this.aaFbo : null;
+		// Copied again by addGlow where this frame draws the place off screen.
+		this.marksDepthNow = false;
 		this.tally = { draws: 0, instances: 0, triangles: 0 };
 		const { mode } = this.render;
 		const show = passesOf(this.render.features);
@@ -7465,7 +7559,12 @@ void main() {
 			this.clipControl !== null ||
 			(this.samples !== 1 && this.samples !== 4) ||
 			// The canvas's own 4x is not the lens's frame's: drawn in the scene's target.
-			(!!this.shownFbo && this.samples === 4);
+			(!!this.shownFbo && this.samples === 4) ||
+			// Outline Silhouette's mask with Hidden edges off copies the place's
+			// depth from the scene's target: drawn into the canvas, it would have to
+			// draw the place's depth again, every one of its draws a second time,
+			// where the composite is one draw.
+			(!!this.silhouette && this.hideBehind && !heat);
 		// Terrain's Clouds: their layer drawn before the place, for its sky to lay over.
 		this.cloudsOver =
 			show.sky && show.clouds && !heat && !wire && this.drawCloudLayer(camera, show.cloudDetail);
@@ -8015,9 +8114,17 @@ void main() {
 		if (this.adornList.length > 0)
 			this.drawAdornments(camera, this.adornDepthDrawn ? true : undefined);
 		if (this.selection) {
-			this.use(this.main, camera, true);
+			// Hidden edges off with the place drawn off screen: tested against its copied depth.
+			const copied = this.hideBehind && this.marksDepthNow && this.linesHidden && this.marksDepth;
+			this.use(copied ? (this.linesHidden as Program) : this.main, camera, true);
+			if (copied) {
+				gl.activeTexture(gl.TEXTURE12);
+				gl.bindTexture(gl.TEXTURE_2D, this.marksDepth!.tex);
+				gl.uniform1i(this.loc((this.linesHidden as Program).program, "placeDepth"), 12);
+				gl.activeTexture(gl.TEXTURE0);
+			}
 			// Through everything, as Studio's selection box is, or hidden by what is in front.
-			if (this.hideBehind) {
+			if (this.hideBehind && !copied) {
 				gl.depthFunc(this.nearerOrEqual);
 				gl.depthMask(false);
 			} else gl.disable(gl.DEPTH_TEST);
@@ -8033,6 +8140,11 @@ void main() {
 				this.selection.count,
 			);
 			gl.bindVertexArray(null);
+			if (copied) {
+				gl.activeTexture(gl.TEXTURE12);
+				gl.bindTexture(gl.TEXTURE_2D, null);
+				gl.activeTexture(gl.TEXTURE0);
+			}
 			gl.disable(gl.BLEND);
 			gl.depthMask(true);
 			gl.depthFunc(this.nearer);

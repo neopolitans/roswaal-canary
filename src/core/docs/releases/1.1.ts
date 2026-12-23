@@ -29,6 +29,7 @@ export const RELEASES_1_1: Release[] = [
 		fixed: [
 			"SelectionBox, SelectionSphere, SurfaceSelection, the handle adornments, Handles, ArcHandles and ForceField show their whole property list in Properties, Adornee and Visible among them, with Studio's defaults for a new one.",
 			"A SelectionBox or other 3D adornment added in Roswaal no longer gets a 2D GUI's AutoLocalize and SelectionBehavior properties.",
+			"On WebGL2 with FXAA, SMAA or TAA, the selection outline no longer disappears with Hidden edges off.",
 		],
 		affects: ["editor", "docs"],
 	},

@@ -20,6 +20,7 @@ import { ErrorBoundary } from "./ErrorBoundary.jsx";
 import { loadCapabilities } from "./host.js";
 import { installKeyboardSettle } from "./keyboardSettle.js";
 import { LegalNotice } from "./LegalNotice.jsx";
+import { settleLayoutNotice } from "./layoutSeen.js";
 import { installLegacyShims } from "./legacyShims.js";
 import { installFavicon } from "./logo.jsx";
 import { PageHost } from "./pageHost.jsx";
@@ -75,6 +76,10 @@ export function bootEditor(): void {
 	// The page put back where it was after the on-screen keyboard has gone.
 	// See `keyboardSettle.ts`.
 	installKeyboardSettle();
+
+	// Who is new to Roswaal, before this visit stores anything. See
+	// `layoutSeen.ts`.
+	settleLayoutNotice(typeof localStorage === "undefined" ? undefined : localStorage);
 
 	// The colour scheme, before anything renders.
 	//

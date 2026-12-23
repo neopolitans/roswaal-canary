@@ -304,29 +304,30 @@ export interface Preferences {
 	 */
 	askBeforeDelete: boolean;
 	/**
-	 * The editor's 1.2.0 layout: the Build button in place of the compile
-	 * group, and each tab's analysis dot. On by default in canary builds,
-	 * where it is being tried, and off everywhere else until 1.2.0 ships it.
+	 * The New Layout, of the graph editor and the place editor: Settings ›
+	 * Workspace. On by default in every build from 1.1.0-rc.28; off is the
+	 * Legacy Layout. What a stored value means is `layoutOf`'s.
 	 */
 	nextLayout: boolean;
 	/**
+	 * `nextLayout` was picked by the user, in Settings. Without it, a stored
+	 * `nextLayout` is only what a build wrote with everything else.
+	 */
+	layoutChosen: boolean;
+	/**
 	 * Roswaal's own objects in a place (`roswaalObjects.ts`): shown as their
-	 * class in the DataModel, added from the editor, and drawn. Canary's
-	 * alone while it is tried, as `nextLayout` is; off everywhere else, where
-	 * such a Folder is shown and kept as the Folder it is.
+	 * class in the DataModel, added from the editor, and drawn. Off, such a
+	 * Folder is shown and kept as the Folder it is.
 	 */
 	roswaalObjects: boolean;
 	/**
-	 * A SketchbookEffect in a place is drawn. Its own switch, canary's alone
-	 * and read as off in every other build whatever is stored, so it stays in
-	 * canary while Roswaal's other objects go on to a release. Nothing of it
-	 * is drawn without `roswaalObjects` as well.
+	 * A SketchbookEffect in a place is drawn. Its own switch; nothing of it is
+	 * drawn without `roswaalObjects` as well.
 	 */
 	sketchbookEffect: boolean;
 	/**
 	 * The 3D view's Capture button: a screenshot or a video of the place
-	 * (`viewport/capture.ts`). Canary's alone while it is tried, as
-	 * `nextLayout` is; off everywhere else, where the bar has no such button.
+	 * (`viewport/capture.ts`). Off, the bar has no such button.
 	 */
 	capture: boolean;
 	/**
@@ -337,7 +338,7 @@ export interface Preferences {
 	 */
 	previewGlobalWind: boolean;
 	/**
-	 * The 1.2.0 layout has opened its DataModel panel once, after Project. It
+	 * The New Layout has opened its DataModel panel once, after Project. It
 	 * starts shut in a stored layout; from then on it is the user's to close.
 	 */
 	dataModelOffered: boolean;
@@ -584,7 +585,8 @@ export const DEFAULTS: Preferences = {
 	fastExport: false,
 	numberRepeatedNames: false,
 	askBeforeDelete: false,
-	nextLayout: IS_CANARY,
+	nextLayout: true,
+	layoutChosen: false,
 	roswaalObjects: true,
 	sketchbookEffect: true,
 	capture: true,
@@ -651,6 +653,34 @@ export function previewScaleOf(value: unknown): number {
 	if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULTS.docsPreviewScale;
 	const snapped = Math.round(value / PREVIEW_SCALE.step) * PREVIEW_SCALE.step;
 	return Math.min(PREVIEW_SCALE.max, Math.max(PREVIEW_SCALE.min, snapped));
+}
+
+/**
+ * Which layout a stored value means.
+ *
+ * The daemon serves stable and canary builds from one address, so a value may
+ * have been written by either. Until 1.1.0-rc.28 only canary builds had the
+ * switch, and a stable build wrote `false` with its other preferences without
+ * anybody having picked it. So:
+ *
+ * - A layout picked in Settings since then is stored with `layoutChosen`, and
+ *   is kept in every build.
+ * - Without it, `false` read by a canary build is a canary user's own choice:
+ *   kept, and marked as chosen so a stable build at the address keeps it too.
+ * - Without it, `false` read by a stable build is ignored: the New Layout.
+ * - `true` and nothing stored are both the New Layout, which is the default.
+ *
+ * A build from before rc.28 at the same address writes `false` and drops
+ * `layoutChosen`, so the Legacy Layout is picked again after going back to one.
+ */
+export function layoutOf(
+	stored: { nextLayout?: unknown; layoutChosen?: unknown },
+	canary: boolean,
+): Pick<Preferences, "nextLayout" | "layoutChosen"> {
+	if (typeof stored.nextLayout !== "boolean")
+		return { nextLayout: DEFAULTS.nextLayout, layoutChosen: false };
+	const chosen = stored.layoutChosen === true || (canary && !stored.nextLayout);
+	return { nextLayout: chosen ? stored.nextLayout : DEFAULTS.nextLayout, layoutChosen: chosen };
 }
 
 /**
@@ -770,12 +800,7 @@ export function readPreferences(): Preferences {
 			typeof stored.askBeforeDelete === "boolean"
 				? stored.askBeforeDelete
 				: DEFAULTS.askBeforeDelete,
-		// Canary's alone: the daemon serves stable and canary from one address, so
-		// a choice stored under canary would otherwise turn the layout on in a
-		// stable build, which has no switch to turn it off.
-		nextLayout:
-			IS_CANARY &&
-			(typeof stored.nextLayout === "boolean" ? stored.nextLayout : DEFAULTS.nextLayout),
+		...layoutOf(stored, IS_CANARY),
 		roswaalObjects:
 			typeof stored.roswaalObjects === "boolean" ? stored.roswaalObjects : DEFAULTS.roswaalObjects,
 		sketchbookEffect:

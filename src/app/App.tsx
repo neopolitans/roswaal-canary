@@ -121,6 +121,7 @@ import {
 	TOUCH_SCREEN,
 } from "./insertObject.js";
 import { isTextEntry } from "./keys.js";
+import { LayoutNotice } from "./LayoutNotice.jsx";
 import { luauFacts, sameFacts } from "./luauFacts.js";
 import { MapCanvas, MapStrip, MapTools } from "./MapCanvas.jsx";
 import {
@@ -4583,7 +4584,16 @@ export function App() {
 					/>
 				)}
 
-				<Toasts />
+				<Toasts>
+					<LayoutNotice
+						prefs={prefs}
+						covered={introOpen || settingsOpen || dialog !== null || benchmark !== null}
+						onOpenSetting={() => {
+							setSettingsAt({ tab: "workspace", mark: "nextLayout" });
+							setSettingsOpen(true);
+						}}
+					/>
+				</Toasts>
 
 				{project?.place &&
 					pins

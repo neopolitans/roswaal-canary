@@ -28,6 +28,7 @@ export const RELEASES_1_1: Release[] = [
 		fixed: [
 			"Deleting several parts no longer picks others with the same name, which the next Delete would have taken.",
 			"Undoing and redoing quickly no longer outlines the wrong part.",
+			"A project imported beside a copy of itself draws its place at once, and so does the first when you go back to it.",
 			"A project you choose not to open no longer says it could not be opened.",
 			"The website says so when the project kept before rc.29 could not be moved, and gives a moved one no date.",
 		],

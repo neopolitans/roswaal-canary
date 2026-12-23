@@ -91,7 +91,7 @@ import { StartLogSection } from "./StartLogSection.jsx";
 import { StatsOverlay } from "./StatsOverlay.jsx";
 import { saveFile } from "./saveFile.js";
 import { placeScene } from "./sceneApi.js";
-import { DrawnScenes } from "./sceneDrawn.js";
+import { type DrawnIn, drawnIn } from "./sceneDrawn.js";
 import { ModeLegends, ViewKeyOverlay, ViewTiles } from "./ViewParts.jsx";
 import {
 	AB_ROUNDS,
@@ -274,9 +274,9 @@ export function Viewport({
 	useEffect(() => () => setEffectsView(controller, null), [controller]);
 	// The scene drawn, as the host sent it, with its file and outline: an edit
 	// sends what changed since, and its answer carries that (`sceneDrawn.ts`).
-	const drawn = useRef<DrawnScenes | null>(null);
-	drawn.current ??= new DrawnScenes();
-	const scenes = drawn.current;
+	const drawn = useRef<DrawnIn<ViewportController> | null>(null);
+	drawn.current = drawnIn(drawn.current, controller);
+	const { scenes } = drawn.current;
 	// What the place was last read for, so a version an edit's answer carried is not asked for again.
 	const readFor = useRef<{ controller: ViewportController; refreshKey: unknown } | null>(null);
 

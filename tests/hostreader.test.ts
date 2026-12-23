@@ -6,11 +6,11 @@
  * 2026).
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PlaceSame, PlaceTree } from "../src/app/api.js";
 import type { PlaceOutline } from "../src/core/rbx/browse.js";
 import { hostReader } from "../src/extensions/placeEditor/app/hostReader.js";
-import { type Drawn, DrawnScenes } from "../src/extensions/placeEditor/app/sceneDrawn.js";
+import { type Drawn, DrawnScenes, drawnIn } from "../src/extensions/placeEditor/app/sceneDrawn.js";
 
 const OUTLINE = { nodes: [], classes: [] } as unknown as PlaceOutline;
 const tree = (stamp: string, file = "a.rbxl"): PlaceTree => ({
@@ -248,6 +248,37 @@ describe("the host's place read into the view", () => {
 		await done();
 		expect(asked).toEqual(["place"]);
 		expect(problems).toEqual(["The project has no place file."]);
+	});
+});
+
+describe("two projects with the same place, byte for byte", () => {
+	it("each draw it in their own view, though its version is the one drawn before", async () => {
+		const given: string[] = [];
+		const open = async (held: ReturnType<typeof drawnIn<string>> | null, view: string) => {
+			const drawn = drawnIn(held, view);
+			drawn.scenes.show = (next) => given.push(`${view} ${next.stamp}`);
+			const reader = hostReader({
+				project: () => view,
+				busy: () => false,
+				asked: () => 0,
+				scenes: drawn.scenes,
+				showHost: () => undefined,
+				placeIfChanged: async (known) => unchanged(known),
+				place: async () => tree("same"),
+				placeScene: async () => ({}) as Drawn["scene"],
+				setProblem: (problem) => given.push(problem),
+			});
+			reader.run("changed", null);
+			await vi.waitFor(() => expect(given.at(-1)).toBe(`${view} same`));
+			reader.close();
+			return drawn;
+		};
+		const first = await open(null, "original");
+		const second = await open(first, "copy");
+		await open(second, "original again");
+		expect(given).toEqual(["original same", "copy same", "original again same"]);
+		// The same view keeps what it drew.
+		expect(drawnIn(second, "copy")).toBe(second);
 	});
 });
 

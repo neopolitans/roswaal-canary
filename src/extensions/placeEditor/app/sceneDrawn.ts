@@ -26,6 +26,23 @@ import { prepareScene } from "./viewport/prepare.js";
 /** A scene the view has drawn: the place's file and version, the scene as the host sent it, and its outline. */
 export type Drawn = SceneSince & { file: string; outline: PlaceOutline };
 
+/** The scenes a view has drawn, and the view they were drawn in. */
+export interface DrawnIn<V> {
+	view: V;
+	scenes: DrawnScenes;
+}
+
+/**
+ * The scenes `view` has drawn: `held` where they are its own, and none yet
+ * for another view. Each project has a view of its own, and two projects may
+ * hold the same place, byte for byte, a copy imported beside its original:
+ * by its version alone the second was taken for drawn, and its view stayed
+ * empty (the author, on an A12X iPad, 23 Dec 2026).
+ */
+export function drawnIn<V>(held: DrawnIn<V> | null, view: V): DrawnIn<V> {
+	return held?.view === view ? held : { view, scenes: new DrawnScenes() };
+}
+
 export class DrawnScenes implements SceneTaker {
 	/** The scene held, the host's latest; null before the first. */
 	current: Drawn | null = null;

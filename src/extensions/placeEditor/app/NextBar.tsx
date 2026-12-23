@@ -55,10 +55,13 @@ const over = (el: Element): Corner => {
 export function NextViewportBar({
 	controller,
 	onTreeWanted,
+	onEditingWanted,
 }: {
 	controller: ViewportController;
 	/** An action waits for DataModel's tree, and none is mounted: mount one. */
 	onTreeWanted?: () => void;
+	/** An editing tool was pressed with editing off: asks to turn it on, and answers whether it is. */
+	onEditingWanted: () => Promise<boolean>;
 }) {
 	const state = useViewport(controller);
 	const cards = useWorkspaceControls();
@@ -121,8 +124,32 @@ export function NextViewportBar({
 		}
 	};
 
-	const tile = (id: ViewActionId) => {
+	// An action pressed with editing off, run once the view hears it is on.
+	const waiting = useRef<ViewActionId | null>(null);
+	const press = (id: ViewActionId, needsEditing: boolean) => {
+		if (!needsEditing) return run(id);
+		waiting.current = id;
+		void onEditingWanted().then((on) => {
+			if (!on) waiting.current = null;
+		});
+	};
+	useEffect(() => {
+		const id = waiting.current;
+		if (!state.editable || !id) return;
+		waiting.current = null;
+		run(id);
+	});
+
+	/** The action as this bar offers it: one that only waits on editing can be pressed, which asks. */
+	const offered = (id: ViewActionId) => {
 		const shown = viewAction(id, view);
+		return shown.needsEditing
+			? { ...shown, disabled: false, title: `${shown.label}. Editing is off: press to turn it on` }
+			: shown;
+	};
+
+	const tile = (id: ViewActionId) => {
+		const shown = offered(id);
 		const tool = id === "select" || id === "move" || id === "rotate" || id === "scale";
 		return (
 			<Tile
@@ -132,7 +159,7 @@ export function NextViewportBar({
 				title={shown.title}
 				on={shown.on}
 				disabled={shown.disabled}
-				onClick={() => run(id)}
+				onClick={() => press(id, shown.needsEditing)}
 				{...(tool
 					? { role: "radio", "aria-checked": shown.on }
 					: id === "datamodel" || id === "properties"
@@ -144,7 +171,7 @@ export function NextViewportBar({
 
 	/** An action in the row: its icon, or its name beside it. */
 	const chip = (id: ViewActionId, named = false) => {
-		const shown = viewAction(id, view);
+		const shown = offered(id);
 		// Global and Object are the two ends of one switch, neither of them "on".
 		const toggles = id === "box" || id === "bothSides" || id === "pivot";
 		return (
@@ -156,7 +183,7 @@ export function NextViewportBar({
 				aria-label={shown.label}
 				aria-pressed={toggles ? shown.on : undefined}
 				disabled={shown.disabled}
-				onClick={() => run(id)}
+				onClick={() => press(id, shown.needsEditing)}
 			>
 				<Icon name={shown.icon} size={18} />
 				{named && <span>{shown.label}</span>}

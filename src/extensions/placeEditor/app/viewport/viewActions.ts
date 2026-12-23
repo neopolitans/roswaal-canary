@@ -62,6 +62,8 @@ export interface ShownAction {
 	title: string;
 	on: boolean;
 	disabled: boolean;
+	/** Greyed only because editing is off: a bar may offer to turn it on instead. */
+	needsEditing: boolean;
 }
 
 /** Said by an editing action while Enable Place Editing is off. */
@@ -83,7 +85,10 @@ const TOOL_ICON: Record<Tool, IconName> = {
 	scale: "vpScale",
 };
 
-type Look = Omit<ShownAction, "id" | "on" | "disabled"> & { on?: boolean; disabled?: boolean };
+type Look = Omit<ShownAction, "id" | "on" | "disabled" | "needsEditing"> & {
+	on?: boolean;
+	disabled?: boolean;
+};
 
 function toolLook(id: Tool, view: ActionView): Look {
 	const [, label, key] = TOOLS.find(([t]) => t === id)!;
@@ -211,10 +216,16 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 
 const isTool = (id: ViewActionId): id is Tool => TOOLS.some(([t]) => t === id);
 
+const lookOf = (id: ViewActionId, view: ActionView): Look =>
+	isTool(id) ? toolLook(id, view) : LOOKS[id](view);
+
 /** The action as a bar draws it, for the view as it is. */
 export function viewAction(id: ViewActionId, view: ActionView): ShownAction {
-	const look = isTool(id) ? toolLook(id, view) : LOOKS[id](view);
-	return { ...look, id, on: look.on ?? false, disabled: look.disabled ?? false };
+	const look = lookOf(id, view);
+	const disabled = look.disabled ?? false;
+	const needsEditing =
+		disabled && !view.editable && !lookOf(id, { ...view, editable: true }).disabled;
+	return { ...look, id, on: look.on ?? false, disabled, needsEditing };
 }
 
 // -- the bar -----------------------------------------------------------------------

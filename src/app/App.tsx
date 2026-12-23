@@ -3875,6 +3875,7 @@ export function App() {
 								prefs.nextLayout ? (
 									<viewer.NextViewportBar
 										controller={viewport}
+										onEditingWanted={() => confirmPlaceEdit({})}
 										onTreeWanted={() => {
 											if (dataModelPanel) revealPanel("datamodel");
 											else setPlaceSeen(true);

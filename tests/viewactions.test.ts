@@ -60,6 +60,16 @@ describe("the 3D view's actions", () => {
 		expect(viewAction("insert", view({ editable: false })).disabled).toBe(false);
 	});
 
+	it("tells an action that only waits on editing from one greyed for its own reason", () => {
+		const off = { editable: false };
+		expect(viewAction("move", view(off)).needsEditing).toBe(true);
+		expect(viewAction("delete", view(off)).needsEditing).toBe(true);
+		expect(viewAction("delete", view({ ...off, picked: 0 })).needsEditing).toBe(false);
+		expect(viewAction("select", view(off)).needsEditing).toBe(false);
+		expect(viewAction("undo", view({ ...off, canUndo: false })).needsEditing).toBe(false);
+		expect(viewAction("move", view()).needsEditing).toBe(false);
+	});
+
 	it("lights the tool in use, and holds Scale back while Edit Pivot is on", () => {
 		expect(viewAction("move", view({ tool: "move" })).on).toBe(true);
 		expect(viewAction("select", view({ tool: "move" })).on).toBe(false);

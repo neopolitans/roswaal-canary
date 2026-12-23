@@ -87,9 +87,10 @@ export interface IntroPanelProps {
 	/** What the open project holds, where this window knows. */
 	facts?: ProjectFacts;
 	/**
-	 * Open a project in this window, answering whether it opened. Only the
-	 * editor can; the other two hand the root to the host and open the editor
-	 * tab instead.
+	 * Open a project in this window, answering whether it opened: false where
+	 * what is open was kept, by an answer or for a reason already said. Rejects
+	 * where the project could not be opened. Only the editor can; the other two
+	 * hand the root to the host and open the editor tab instead.
 	 */
 	onOpen?: (root: string) => Promise<boolean>;
 	/**
@@ -120,7 +121,7 @@ export interface IntroPanelProps {
 	 * asked for again first.
 	 */
 	folders?: RememberedFolder[];
-	/** Open one, asking for permission if it needs it. Answers whether it did. */
+	/** Open one, asking for permission if it needs it. Answers, and rejects, as `onOpen` does. */
 	onOpenFolder?: (folder: RememberedFolder) => Promise<boolean>;
 	/** Back to the picker, where this window has one. */
 	onHome?: () => void;
@@ -173,6 +174,26 @@ function emptyReason(surface: Page): string {
 		: "No projects yet. The editor is where one is opened.";
 }
 
+/**
+ * Opens a tile's project: `opened` once it has, `failed` where it could not
+ * be. Neither where the answer was no: to another Roswaal's project, or to
+ * the browser asking for the folder. The tile then says what it said.
+ */
+export async function openingTile(
+	open: () => Promise<boolean>,
+	opened: () => void,
+	failed: () => void,
+): Promise<void> {
+	let did: boolean;
+	try {
+		did = await open();
+	} catch {
+		failed();
+		return;
+	}
+	if (did) opened();
+}
+
 export function IntroPanel(props: IntroPanelProps) {
 	const { surface, current, facts, onOpen, onForget, folders, onOpenFolder, onHome, onClose } =
 		props;
@@ -191,7 +212,7 @@ export function IntroPanel(props: IntroPanelProps) {
 	// The example being opened, and why the last attempt did not finish.
 	const [busy, setBusy] = useState(false);
 	const [trouble, setTrouble] = useState<string | null>(null);
-	// A recent project that would not open, and so is offered for removal.
+	// A recent project or folder that could not be opened, and so is offered for removal.
 	const [gone, setGone] = useState<string | null>(null);
 	// Roots taken off the list in this panel, so the tile goes at once.
 	const [dropped, setDropped] = useState<string[]>([]);
@@ -258,14 +279,15 @@ export function IntroPanel(props: IntroPanelProps) {
 	const open = (root: string) => {
 		if (onOpen) {
 			setTrouble(null);
-			void onOpen(root).then((opened) => {
-				// Only on success. A project that would not open leaves the
-				// panel where it is, with the entry still on screen to take off
-				// the list — closing would hide the one thing left to do about
-				// it behind opening the panel again.
-				if (opened) onClose();
-				else setGone(root);
-			});
+			// A project that would not open leaves the panel where it is, with
+			// the entry still on screen to take off the list — closing would
+			// hide the one thing left to do about it behind opening the panel
+			// again.
+			void openingTile(
+				() => onOpen(root),
+				onClose,
+				() => setGone(root),
+			);
 			return;
 		}
 		// The editor is open behind this mode: it opens the project itself, so
@@ -354,10 +376,11 @@ export function IntroPanel(props: IntroPanelProps) {
 	const takeFolder = (folder: RememberedFolder) => {
 		if (!onOpenFolder) return;
 		setTrouble(null);
-		void onOpenFolder(folder).then((opened) => {
-			if (opened) onClose();
-			else setGone(folder.id);
-		});
+		void openingTile(
+			() => onOpenFolder(folder),
+			onClose,
+			() => setGone(folder.id),
+		);
 	};
 	const demos = DEMO_PROJECTS.filter((one) => IS_STATIC_HOST || demoRoots[one.dir] !== undefined);
 

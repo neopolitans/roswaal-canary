@@ -1858,11 +1858,13 @@ export function App() {
 				refreshAliases();
 				return true;
 			} catch (err) {
-				// `quiet` is the introduction panel, which stays open and says so on
-				// the card itself, with the cross to take it off the list beside it.
-				// A dialog as well would be the same news twice, over the top of the
-				// one place the reader can act on it.
-				if (!quiet) notify("Something went wrong", errorMessage(err));
+				// `quiet` is the introduction panel, told by the error, where false is
+				// a project left as it was. It stays open and says so on the card
+				// itself, with the cross to take it off the list beside it. A dialog
+				// as well would be the same news twice, over the top of the one place
+				// the reader can act on it.
+				if (quiet) throw err;
+				notify("Something went wrong", errorMessage(err));
 				return false;
 			} finally {
 				setBusy(null);
@@ -2154,7 +2156,8 @@ export function App() {
 	// here while the editor is kept behind them. See `setEditorOpener`.
 	useEffect(() => {
 		setEditorOpener({
-			open: (root) => switchProject(root, true),
+			// The panel that asked has closed: a project that will not open is said here.
+			open: (root) => switchProject(root),
 			example: openExample,
 			kept: openKeptProject,
 			newProject: () => askNewProject.current(),

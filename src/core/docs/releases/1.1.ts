@@ -12,10 +12,14 @@ export const RELEASES_1_1: Release[] = [
 		version: "1.1.0-rc.28",
 		date: "2026-12-23",
 		headline:
-			"Release candidate 28: several instances changed at once in Properties, and picked by a tap in DataModel.",
+			"Release candidate 28: several instances changed at once in Properties, picked by a tap in DataModel, and Studio's keys for picking several.",
 		added: [
 			"Several instances picked: Properties shows what they share and changes them all at once, as one step to undo. Values that differ show —. A Roswaal object's setting and a property of the same name are one row, so a BloomEffect and a SketchbookEffect are turned off together.",
 			"DataModel on a touch screen: Add to selection beside the filter, and each tap adds a row or takes it out.",
+		],
+		changed: [
+			"DataModel picks as Studio does: Ctrl or Cmd adds a row or takes it out, Shift picks a run, and Ctrl + Shift adds the run.",
+			"In the 3D view, Shift + click adds to what is picked or takes out, as Ctrl + click does and as in Studio. Alt + click picks the part.",
 		],
 		affects: ["editor", "docs"],
 	},

@@ -1307,7 +1307,7 @@ export class ViewportController {
 	 */
 	private openMenu(x: number, y: number, part: number, touch: boolean): void {
 		if (!this.place) return;
-		const inner = this.clickTarget(part, this.reachFor(true, false));
+		const inner = this.clickTarget(part, this.reachFor(true));
 		const menu = viewMenuFor(
 			this.place.outline.nodes,
 			this.selection,
@@ -2449,10 +2449,14 @@ export class ViewportController {
 		return [...new Set(out)];
 	}
 
-	/** How far a click reaches with these keys: Alt steps in when Settings says so, Shift the part. */
-	private reachFor(alt: boolean, shift: boolean): Reach {
+	/**
+	 * How far a click reaches: Alt the part, or one Model further in where
+	 * Settings says so. Shift no longer reaches the part: with Ctrl, it adds
+	 * to what is picked, as in Studio (the author, 23 Dec 2026).
+	 */
+	private reachFor(alt: boolean): Reach {
 		if (alt) return this.options.altClickSteps ? "down" : "part";
-		return shift ? "part" : "top";
+		return "top";
 	}
 
 	// -- dragging parts --------------------------------------------------------------
@@ -8286,8 +8290,10 @@ export class ViewportController {
 	 * is picked or in something picked.
 	 *
 	 * A press that moves no more than DRAG is a click: the GPU's pick, of the
-	 * highest Model in Workspace there, or with Alt or Shift the part. With
-	 * Settings' `altClickSteps`, Alt picks one Model further in instead.
+	 * highest Model in Workspace there, or with Alt the part. With Settings'
+	 * `altClickSteps`, Alt picks one Model further in instead. Ctrl, Cmd or
+	 * Shift adds what it picks to what is picked, or takes it out, as Studio's
+	 * viewport does.
 	 *
 	 * With no tool, nothing picks: no click, box, long press or hover outline,
 	 * and a left-drag does nothing. The camera's drags all stay.
@@ -8356,16 +8362,14 @@ export class ViewportController {
 		};
 		// The mouse over the view outlines, faintly, what a click there would pick:
 		// a ray against the parts' own shapes, once a frame while it moves.
-		let aim: { x: number; y: number; alt: boolean; shift: boolean } | null = null;
+		let aim: { x: number; y: number; alt: boolean } | null = null;
 		let aiming = 0;
 		// The part the ray last met, -1 for none: a step down moves on after each click.
 		let aimed = -1;
 		const hoverAimed = () => {
-			this.setHover(
-				aim && aimed >= 0 ? this.clickTarget(aimed, this.reachFor(aim.alt, aim.shift)) : null,
-			);
+			this.setHover(aim && aimed >= 0 ? this.clickTarget(aimed, this.reachFor(aim.alt)) : null);
 		};
-		// `toggle` is Ctrl, Cmd on a Mac: what the click reaches joins what is
+		// `toggle` is Ctrl (Cmd on a Mac) or Shift: what the click reaches joins what is
 		// picked, or leaves it, rather than replacing it.
 		const pickAt = async (x: number, y: number, reach: Reach, toggle = false) => {
 			if (this.state.probe.armed) {
@@ -8505,7 +8509,7 @@ export class ViewportController {
 				aimed = -1;
 				return;
 			}
-			aim = { x: e.clientX, y: e.clientY, alt: e.altKey, shift: e.shiftKey };
+			aim = { x: e.clientX, y: e.clientY, alt: e.altKey };
 			if (aiming) return;
 			aiming = requestAnimationFrame(() => {
 				aiming = 0;
@@ -8563,8 +8567,9 @@ export class ViewportController {
 								both: e.ctrlKey || e.metaKey,
 							})
 						: null;
-				if (!grip && e.button === 0 && !e.altKey && !e.ctrlKey && !e.metaKey)
-					grip = this.gripAt(x, y, r, this.reachFor(false, e.shiftKey), finger);
+				// Ctrl, Cmd or Shift on a part adds it or takes it out, as in Studio: no drag.
+				if (!grip && e.button === 0 && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey)
+					grip = this.gripAt(x, y, r, this.reachFor(false), finger);
 			} else if (grip && !dragging) grip = null;
 			if (grip) mode = "none";
 			// Drawn every frame only while the camera can move. A box is drawn over
@@ -8592,7 +8597,7 @@ export class ViewportController {
 					if (moved > DRAG || pointers.size !== 1) return;
 					pressed = true;
 					// Picked now, as Alt and a click pick, so the finger sees what the menu is for.
-					pressing = pressAt(x, y, this.reachFor(true, false), this.state.boxSelect);
+					pressing = pressAt(x, y, this.reachFor(true), this.state.boxSelect);
 				}, LONG_PRESS);
 			}
 		});
@@ -8666,7 +8671,7 @@ export class ViewportController {
 			// A right-click with no drag: the same menu, after picking as a click would.
 			if (e.button === 2 && pointers.size === 0 && moved <= DRAG && !closing) {
 				const { clientX: x, clientY: y } = e;
-				const reach = this.reachFor(e.altKey, e.shiftKey);
+				const reach = this.reachFor(e.altKey);
 				const touch = e.pointerType !== "mouse";
 				void pressAt(x, y, reach, false).then((part) => menuAt(x, y, part, touch));
 				return;
@@ -8675,9 +8680,10 @@ export class ViewportController {
 			void pickAt(
 				e.clientX,
 				e.clientY,
-				this.reachFor(e.altKey, e.shiftKey),
-				// With Box on, a finger's tap adds or takes away, as Ctrl's click does.
-				e.ctrlKey || e.metaKey || (e.pointerType !== "mouse" && this.state.boxSelect),
+				this.reachFor(e.altKey),
+				// Ctrl, Cmd or Shift adds or takes away, as Studio's viewport does; with
+				// Box on, a finger's tap does too.
+				e.ctrlKey || e.metaKey || e.shiftKey || (e.pointerType !== "mouse" && this.state.boxSelect),
 			);
 		});
 		el.addEventListener("pointercancel", (e) => {

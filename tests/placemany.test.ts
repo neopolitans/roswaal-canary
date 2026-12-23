@@ -1,8 +1,8 @@
 /**
  * Several instances picked: Properties shows what they share, by name and
  * kind of value, mixed where the values differ, and a value set there is set
- * on every one as one step to undo. Picking several in DataModel: Ctrl,
- * Shift and, for a finger, Add to selection.
+ * on every one as one step to undo. Picking several in DataModel and the
+ * 3D view with Studio's keys, and in DataModel, for a finger, Add to selection.
  */
 
 import { readFileSync } from "node:fs";
@@ -415,14 +415,20 @@ describe("picking several in DataModel", () => {
 	/** Effects under Lighting as listed, none of them drawn in the 3D view. */
 	const order = [5, 6, 7, 8];
 
-	it("adds and takes out with Shift, runs with Ctrl or Cmd: the author's mapping", () => {
+	it("adds and takes out with Ctrl or Cmd, runs with Shift, as Studio's Explorer does", () => {
 		let s: RowSelection = clickRow({ items: [], anchor: null }, 5, clickMode(keys()), order);
-		s = clickRow(s, 7, clickMode(keys({ shift: true })), order);
+		s = clickRow(s, 7, clickMode(keys({ ctrl: true })), order);
 		expect(s.items).toEqual([5, 7]);
-		s = clickRow(s, 8, clickMode(keys({ ctrl: true })), order);
+		s = clickRow(s, 7, clickMode(keys({ meta: true })), order);
+		expect(s.items).toEqual([5]);
+		// A run of the visible rows from the anchor, the last row added or taken out.
+		s = clickRow(s, 8, clickMode(keys({ shift: true })), order);
 		expect(s.items).toEqual([7, 8]);
-		s = clickRow({ items: [5], anchor: 5 }, 8, clickMode(keys({ meta: true })), order);
-		expect(s.items).toEqual([5, 6, 7, 8]);
+		s = clickRow({ items: [5], anchor: 5 }, 6, clickMode(keys({ shift: true })), order);
+		expect(s.items).toEqual([5, 6]);
+		// Ctrl and Shift: the run added to what is picked.
+		s = clickRow({ items: [8], anchor: 5 }, 6, clickMode(keys({ ctrl: true, shift: true })), order);
+		expect(s.items).toEqual([8, 5, 6]);
 	});
 
 	it("adds with a tap while Add to selection is on, for a finger", () => {
@@ -454,6 +460,26 @@ describe("picking several in DataModel", () => {
 		expect(app).toMatch(/placePicked\.length > 1 &&/);
 		expect(app).toMatch(
 			/placePicked\.at\(-1\) === placeInspect\.index \? \(\n\t*<PlaceManyProperties/,
+		);
+	});
+});
+
+describe("picking several in the 3D view", () => {
+	const view = source("../src/extensions/placeEditor/app/viewport/controller.ts");
+
+	it("adds or takes out with Ctrl, Cmd or Shift, as Studio's viewport does", () => {
+		expect(view).toMatch(
+			/this\.reachFor\(e\.altKey\),\n(\t+\/\/.*\n)*\t+e\.ctrlKey \|\| e\.metaKey \|\| e\.shiftKey \|\| \(e\.pointerType !== "mouse" && this\.state\.boxSelect\),/,
+		);
+		// Shift no longer reaches the part: Alt does.
+		expect(view).toMatch(/private reachFor\(alt: boolean\): Reach \{/);
+		expect(view).not.toMatch(/reachFor\([^)]*shift/i);
+		// A press with Shift, as with Ctrl, adds or draws a box that adds, rather than dragging the part.
+		expect(view).toMatch(
+			/!e\.altKey && !e\.ctrlKey && !e\.metaKey && !e\.shiftKey\)\n\t+grip = this\.gripAt/,
+		);
+		expect(view).toMatch(
+			/adding: e\.shiftKey \|\| e\.ctrlKey \|\| e\.metaKey \|\| e\.pointerType !== "mouse",/,
 		);
 	});
 });

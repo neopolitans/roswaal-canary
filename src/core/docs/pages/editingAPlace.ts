@@ -70,8 +70,9 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
-					"`Shift` + click adds an instance to what is picked, or takes it out. `Ctrl` + click, " +
-					"`Cmd` on a Mac, picks every row from the last one you picked. On a touch screen, turn " +
+					"As in Studio, `Ctrl` + click, `Cmd` on a Mac, adds an instance to what is picked, or " +
+					"takes it out. `Shift` + click picks every row from the last one you picked, and " +
+					"`Ctrl` + `Shift` + click adds them. On a touch screen, turn " +
 					"on **Add to selection** beside the filter, and each tap adds a row or takes it out. " +
 					"What is picked here is picked in the 3D view too.",
 			},

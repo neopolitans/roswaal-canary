@@ -675,8 +675,7 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 				legacy: "altClickSteps",
 				title: "Alt-click",
 				help: "What Alt-click and a long press pick.",
-				detail:
-					"The part, as in Studio, or one Model further in each time. Shift and a click always picks the part.",
+				detail: "The part, as in Studio, or one Model further in each time, down to the part.",
 				type: "boolean",
 				default: false,
 				on: "Steps in a Model at a time",

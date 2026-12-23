@@ -162,14 +162,14 @@ export function placeEditorMovingPage(): DocPage {
 				head: ["To", "Do"],
 				rows: [
 					["Pick a model", "Click a part: the highest Model in Workspace that holds it"],
-					["Pick the part itself", "`Alt` or `Shift` + click, or hold a finger on it"],
+					["Pick the part itself", "`Alt` + click, or hold a finger on it"],
 					[
 						"Pick one Model further in each time",
 						"`Alt` + click, or hold a finger on it, with **Settings › Editing places › Alt-click** on",
 					],
 					[
 						"Add to what is picked, or take out",
-						"`Ctrl` + click, `Cmd` on a Mac, with `Alt` or `Shift` as above",
+						"`Ctrl` or `Shift` + click, `Cmd` on a Mac, with `Alt` as above",
 					],
 					["Pick every part in a box", "Drag a box: a part is in when its centre is"],
 					["Add a box's parts", "`Shift` or `Ctrl` + drag a box"],

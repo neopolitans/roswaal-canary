@@ -1024,9 +1024,10 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	);
 
 	/**
-	 * A click on a row, read by `clickMode`: alone, or with Ctrl or Shift to pick
-	 * many, or a tap with Add to selection on. Properties follows the last
-	 * picked while it is open, and shows what they share with several.
+	 * A click on a row, read by `clickMode` as Studio's Explorer reads it: alone,
+	 * Ctrl or Cmd to add or take out, Shift for a run, or a tap with Add to
+	 * selection on. Properties follows the last picked while it is open, and
+	 * shows what they share with several.
 	 */
 	const clickPick = (
 		index: number,
@@ -1687,11 +1688,11 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					spellCheck={false}
 					onChange={(e) => setFilter(e.target.value)}
 				/>
-				{/* Shift for a finger, the graph's own toggle: a tap adds a row or takes it out. */}
+				{/* Ctrl for a finger, the graph's own toggle: a tap adds a row or takes it out. */}
 				<button
 					type="button"
 					className={cx("tb icon-only place-add-select", addingRows && "on")}
-					title="Add to selection: a tap adds a row to what is picked, or takes it out, as Shift does"
+					title="Add to selection: a tap adds a row to what is picked, or takes it out, as Ctrl does"
 					aria-label="Add to selection"
 					aria-pressed={addingRows}
 					onClick={() => selectAdding.set(!addingRows)}

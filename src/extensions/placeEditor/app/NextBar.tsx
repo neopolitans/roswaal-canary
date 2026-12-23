@@ -44,6 +44,12 @@ import {
 
 /** Too narrow for eleven tiles between two touch sticks: an iPad Mini held upright, and under. */
 const SMALL = "(max-width: 979px)";
+/**
+ * Too narrow for a tool's options in the row, between the touch sticks and
+ * their Up and Down: an iPad Mini on its side, and a 13-inch iPad held upright.
+ * An 11-inch one on its side has the room.
+ */
+const TIGHT = "(max-width: 1179px) and (hover: none) and (pointer: coarse)";
 
 type Corner = { x: number; y: number };
 
@@ -70,6 +76,7 @@ export function NextViewportBar({
 	const state = useViewport(controller);
 	const cards = useWorkspaceControls();
 	const small = useMedia(SMALL);
+	const tight = useMedia(TIGHT);
 	// A finger is how it is pointed at: tiles of 44 points, with icons alone.
 	const coarse = useMedia("(hover: none) and (pointer: coarse)");
 	// Any screen that takes a finger, for Box: a laptop's, or an iPad with a trackpad attached.
@@ -229,7 +236,7 @@ export function NextViewportBar({
 				</span>
 			)}
 			{toolOut &&
-				(small ? (
+				(small || tight ? (
 					<span className="vp-options" ref={optionsWrap}>
 						<button
 							type="button"

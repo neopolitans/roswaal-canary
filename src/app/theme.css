@@ -27074,14 +27074,28 @@ textarea.tb:where(:disabled) {
 	border-end-start-radius: 0;
 }
 
+/* A tool's options beside it leave a long name this much, clear of the sticks. */
+.vp-dock--finger .vp-pick {
+	max-width: 110px;
+}
+
 /* Between the touch controls of an iPad Mini held upright: its icon gives its room to the words. */
-@media (max-width: 979px) {
+@media (max-width: 1179px) {
 	.vp-dock--finger .vp-pick {
 		max-width: 150px;
 	}
+}
 
+@media (max-width: 979px) {
 	.vp-dock--finger .vp-pick > .icon:first-child {
 		display: none;
+	}
+}
+
+/* Up and Down stand beside the right-hand stick, so the room is left of the middle. */
+@media (min-width: 700px) and (max-width: 979px) {
+	.vp-dock--finger .vp-row {
+		transform: translateX(-30px);
 	}
 }
 

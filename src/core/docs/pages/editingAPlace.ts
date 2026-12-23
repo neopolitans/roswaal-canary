@@ -70,9 +70,11 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
-					"`Shift` + click adds an instance to what is picked, or takes it out. `Ctrl` + click, " +
-					"`Cmd` on a Mac, picks every row from the last one you picked. What is picked here is " +
-					"picked in the 3D view too.",
+					"As in Studio, `Ctrl` + click, `Cmd` on a Mac, adds an instance to what is picked, or " +
+					"takes it out. `Shift` + click picks every row from the last one you picked, and " +
+					"`Ctrl` + `Shift` + click adds them. On a touch screen, turn " +
+					"on **Add to selection** beside the filter, and each tap adds a row or takes it out. " +
+					"What is picked here is picked in the 3D view too.",
 			},
 			{
 				t: "p",
@@ -108,6 +110,15 @@ export function editingAPlacePage(): DocPage {
 				text:
 					"A part's MaterialVariant lists the MaterialVariants in MaterialService, and None. " +
 					"Picking one sets Material to its base material too; one undo puts back both.",
+			},
+			{
+				t: "p",
+				text:
+					"With several picked, Properties shows the properties they all have, of the same type, " +
+					"and a Roswaal object's settings meet properties of the same name: pick a BloomEffect " +
+					"and a SketchbookEffect and **Enabled** turns both off. Where values differ the field " +
+					"shows —. A value set there is set on every one, and one undo puts them all back. Name, " +
+					"tags, references and MaterialVariant are left as they are.",
 			},
 			{
 				t: "p",

@@ -9,7 +9,7 @@
 export interface RowSelection {
 	/** The picked rows, in the order they were picked. */
 	items: readonly number[];
-	/** The row a Ctrl-click runs from: the last row picked on its own or added. */
+	/** The row a Shift-click runs from: the last row picked on its own or added. */
 	anchor: number | null;
 }
 
@@ -22,13 +22,19 @@ export const NO_SELECTION: RowSelection = { items: [], anchor: null };
 export type ClickMode = "only" | "toggle" | "range" | "addRange";
 
 /**
- * The keys a click is read by. This is the author's mapping, the reverse of
- * Studio's: Ctrl (Cmd on a Mac) picks a run of rows, and Shift adds a row or
- * takes it out. Ctrl and Shift together add the run.
+ * The keys a click is read by, as Studio's Explorer reads them: Ctrl (Cmd on
+ * a Mac) adds a row or takes it out, and Shift picks the run of rows from the
+ * anchor. Ctrl and Shift together add the run. `adding`, Add to selection on
+ * for a finger (selectAdding.ts), is Ctrl for a tap. The author's mapping
+ * before was the reverse; Studio's from rc.28 (the author, 23 Dec 2026).
  */
-export function clickMode(e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): ClickMode {
-	if (e.ctrlKey || e.metaKey) return e.shiftKey ? "addRange" : "range";
-	return e.shiftKey ? "toggle" : "only";
+export function clickMode(
+	e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean },
+	adding = false,
+): ClickMode {
+	const add = e.ctrlKey || e.metaKey;
+	if (e.shiftKey) return add ? "addRange" : "range";
+	return add || adding ? "toggle" : "only";
 }
 
 /** The instance Properties shows: the last one picked. */

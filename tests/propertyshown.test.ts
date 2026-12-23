@@ -31,6 +31,7 @@ describe("a value shown before the host answers", () => {
 		// The shown value goes whatever the answer: the host's value, or the old one back.
 		expect(text.indexOf("setShown(null);", refused)).toBeGreaterThan(refused);
 		const app = readFileSync(new URL("../src/app/App.tsx", import.meta.url), "utf8");
-		expect(app.split('notify(title, message, "warning")').length - 1).toBe(3);
+		// Properties, its pinned windows and docked pins, and Properties with several picked.
+		expect(app.split('notify(title, message, "warning")').length - 1).toBe(4);
 	});
 });

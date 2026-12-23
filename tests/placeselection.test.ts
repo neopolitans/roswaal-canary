@@ -24,12 +24,13 @@ const keys = (held: { shift?: boolean; ctrl?: boolean; meta?: boolean } = {}) =>
 const order = [10, 4, 7, 2, 9];
 
 describe("clickMode", () => {
-	it("is the author's mapping: Ctrl for a run, Shift to add or take out", () => {
+	it("is Studio's: Ctrl or Cmd to add or take out, Shift for a run, both to add the run", () => {
 		expect(clickMode(keys())).toBe("only");
-		expect(clickMode(keys({ ctrl: true }))).toBe("range");
-		expect(clickMode(keys({ meta: true }))).toBe("range");
-		expect(clickMode(keys({ shift: true }))).toBe("toggle");
+		expect(clickMode(keys({ ctrl: true }))).toBe("toggle");
+		expect(clickMode(keys({ meta: true }))).toBe("toggle");
+		expect(clickMode(keys({ shift: true }))).toBe("range");
 		expect(clickMode(keys({ ctrl: true, shift: true }))).toBe("addRange");
+		expect(clickMode(keys({ meta: true, shift: true }))).toBe("addRange");
 	});
 });
 
@@ -64,7 +65,7 @@ describe("clickRow", () => {
 		expect(s).toEqual({ items: [7, 4], anchor: 7 });
 	});
 
-	it("replaces what was picked with a run, or adds it with Shift too", () => {
+	it("replaces what was picked with a run, or adds it with Ctrl too", () => {
 		const s: RowSelection = { items: [10, 7], anchor: 7 };
 		expect(clickRow(s, 9, "range", order).items).toEqual([7, 2, 9]);
 		expect(clickRow(s, 9, "addRange", order).items).toEqual([10, 7, 2, 9]);

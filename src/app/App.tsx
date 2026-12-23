@@ -142,6 +142,7 @@ import type { PinMenuTarget } from "./PinMenu.jsx";
 import { DockedPin, type PinnedFrame, PinnedWindow } from "./PinnedWindow.jsx";
 import {
 	PlaceBrowser,
+	PlaceManyProperties,
 	PlaceProperties,
 	type PlaceTarget,
 	rememberPlaceRename,
@@ -509,6 +510,11 @@ export function App() {
 	const [placeSeen, setPlaceSeen] = useState(false);
 	/** The place instance the Properties panel shows; the panel is there only while one is. */
 	const [placeInspect, setPlaceInspect] = useState<PlaceTarget | null>(null);
+	/**
+	 * Every instance picked in DataModel and the 3D view, the last picked last:
+	 * with several, Properties shows what they share (PlaceManyProperties).
+	 */
+	const [placePicked, setPlacePicked] = useState<readonly number[]>([]);
 	/** A reference followed in Properties, for the browser to pick and show. */
 	const [placeReveal, setPlaceReveal] = useState<{
 		index: number;
@@ -590,9 +596,14 @@ export function App() {
 		[viewer, placeEditor.on, project?.root],
 	);
 	const onPlaceSelect = useCallback(
-		(indices: readonly number[]) => viewport?.select(indices),
+		(indices: readonly number[]) => {
+			setPlacePicked(indices);
+			viewport?.select(indices);
+		},
 		[viewport],
 	);
+	// Another project's place numbers its instances differently.
+	useEffect(() => setPlacePicked([]), [project?.root]);
 	// Add Child…'s spot for a new part, in front of the 3D view's camera while
 	// the place's view is open, or on what `aim` meets (the view's menu on empty
 	// space); none otherwise, and it is made where a fresh one is.
@@ -4160,7 +4171,24 @@ export function App() {
 								/>
 							) : undefined,
 						properties: withDockedPins(
-							project.place && placeInspect ? (
+							project.place &&
+								placeInspect &&
+								placePicked.length > 1 &&
+								// The last picked is the one shown: the list is of the same pick.
+								placePicked.at(-1) === placeInspect.index ? (
+								<PlaceManyProperties
+									key={placePicked.join(",")}
+									target={placeInspect}
+									items={placePicked}
+									onPick={onPlacePick}
+									onClose={onPlaceClose}
+									editable={prefs.modifyDataModel}
+									confirmEdit={confirmPlaceEdit}
+									onWritten={onPlaceWritten}
+									onRefused={(title, message) => notify(title, message, "warning")}
+									onReadOnly={openReadOnlySetting}
+								/>
+							) : project.place && placeInspect ? (
 								<PlaceProperties
 									target={placeInspect}
 									onPick={onPlacePick}

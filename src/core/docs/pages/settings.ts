@@ -404,7 +404,7 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"Alt-click",
-						"Off by default: `Alt` + click picks the part, as in Studio. On, each `Alt` + click, or long press, picks one Model further in, down to the part. `Shift` + click still picks the part.",
+						"Off by default: `Alt` + click picks the part, as in Studio. On, each `Alt` + click, or long press, picks one Model further in, down to the part. `Ctrl` + `Alt` + click, `Cmd` + `Alt` on a Mac, adds the part itself either way.",
 					],
 					[
 						"Gizmo size",

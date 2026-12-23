@@ -162,20 +162,28 @@ export function placeEditorMovingPage(): DocPage {
 				head: ["To", "Do"],
 				rows: [
 					["Pick a model", "Click a part: the highest Model in Workspace that holds it"],
-					["Pick the part itself", "`Alt` or `Shift` + click, or hold a finger on it"],
+					["Pick the part itself", "`Alt` + click, or hold a finger on it"],
 					[
 						"Pick one Model further in each time",
 						"`Alt` + click, or hold a finger on it, with **Settings › Editing places › Alt-click** on",
 					],
 					[
 						"Add to what is picked, or take out",
-						"`Ctrl` + click, `Cmd` on a Mac, with `Alt` or `Shift` as above",
+						"`Ctrl` or `Shift` + click, `Cmd` on a Mac, with `Alt` as above",
+					],
+					[
+						"Add the part itself, or take it out",
+						"`Ctrl` + `Alt` + click, `Cmd` + `Alt` on a Mac, whether or not Alt-click steps in",
 					],
 					["Pick every part in a box", "Drag a box: a part is in when its centre is"],
 					["Add a box's parts", "`Shift` or `Ctrl` + drag a box"],
 					[
 						"Pick in a box on a touch screen",
 						"**Box** in the bar, then drag a finger: it adds what the box takes in, and a tap adds or takes out",
+					],
+					[
+						"Pick things the view does not draw, such as effects in Lighting",
+						"Pick them in DataModel: what is picked there is picked here, and Properties shows what they share",
 					],
 					["Pick nothing", "`Esc`, or **Clear** on a touch screen"],
 					[

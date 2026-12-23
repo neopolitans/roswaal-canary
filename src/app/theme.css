@@ -27155,35 +27155,59 @@ textarea.tb:where(:disabled) {
 	--vp-row: 44px;
 }
 
+.vp-view:not(.vp-view--finger) {
+	--vp-row: 36px;
+}
+
+.vp-view .vp-view-button {
+	width: var(--vp-row);
+	padding: 0;
+}
+
+/* Under its button: whole while it is open, and shut only what is kept on
+   screen, with nothing behind it. */
 .vp-view-card {
-	display: grid;
+	position: absolute;
+	top: calc(100% + 8px);
+	right: 0;
+	display: none;
 	justify-items: center;
 	gap: 4px;
+	width: max-content;
 	padding: 4px;
 	font-size: var(--text-sm);
 	font-variant-numeric: tabular-nums;
-	background: color-mix(in srgb, var(--bg-panel) 88%, transparent);
-	border: 1px solid var(--border);
+	border: 1px solid transparent;
 	border-radius: var(--radius-md);
+	pointer-events: none;
+}
+
+.vp-view.open .vp-view-card,
+.vp-view.keep-axes .vp-view-card,
+.vp-view.keep-readout .vp-view-card {
+	display: grid;
+}
+
+.vp-view.open .vp-view-card {
+	background: color-mix(in srgb, var(--bg-panel) 88%, transparent);
+	border-color: var(--border);
 	box-shadow: var(--shadow-raised);
+	pointer-events: auto;
+}
+
+.vp-view:not(.open):not(.keep-axes) .vp-gizmo,
+.vp-view:not(.open):not(.keep-readout) .vp-view-rate,
+.vp-view:not(.open):not(.keep-readout) .vp-view-more {
+	display: none;
 }
 
 .vp-view-rate {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	min-height: 24px;
-	padding: 0 6px;
-	font: inherit;
 	font-size: 11px;
 	color: var(--fg-muted);
-	background: none;
-	border: 0;
-	cursor: pointer;
 }
 
 .vp-view-more {
-	display: none;
+	display: grid;
 	justify-items: center;
 	gap: 4px;
 	padding: 0 6px 6px;
@@ -27191,55 +27215,46 @@ textarea.tb:where(:disabled) {
 
 .vp-view-more > span {
 	white-space: pre;
+}
+
+.vp-view.open .vp-view-more > span {
 	-webkit-user-select: text;
 	user-select: text;
 }
 
 .vp-view-controls {
 	display: none;
-	justify-items: center;
+	justify-items: start;
+	gap: 6px;
 	padding: 0 6px 6px;
 }
 
-.vp-view.open .vp-view-controls,
-.vp-view.open .vp-view-more,
-.vp-view.pinned .vp-view-more {
+.vp-view.open .vp-view-controls {
 	display: grid;
 }
 
 .vp-view-more .vp-render-badge {
 	margin: 0;
 	justify-items: center;
+}
+
+.vp-view.open .vp-render-badge {
 	color: var(--fg);
 	text-shadow: none;
 }
 
-.vp-view--finger .vp-view-button {
-	width: 44px;
-	padding: 0;
-}
-
-.vp-view--finger .vp-view-card {
-	position: absolute;
-	top: calc(100% + 8px);
-	right: 0;
-	display: none;
-}
-
-.vp-view--finger.open .vp-view-card,
-.vp-view--finger.pinned .vp-view-card {
-	display: grid;
-}
-
-/* Kept on screen while the card is shut: the figures alone, and a touch goes
-   through them to the view. */
-.vp-view--finger.pinned:not(.open) .vp-view-card {
-	width: max-content;
-	pointer-events: none;
-}
-
-.vp-view--finger.pinned:not(.open) .vp-gizmo {
-	display: none;
+/* Over the place itself, outlined to read on sky or ground alike. */
+.vp-view:not(.open) .vp-view-rate,
+.vp-view:not(.open) .vp-view-more {
+	font-weight: 600;
+	color: #fff;
+	text-shadow:
+		0 0 2px #000,
+		0 0 2px #000,
+		1px 1px 0 #000,
+		-1px -1px 0 #000,
+		1px -1px 0 #000,
+		-1px 1px 0 #000;
 }
 
 .vp-view--finger .vp-view-controls .vp-snap {

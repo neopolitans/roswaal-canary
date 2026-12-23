@@ -348,23 +348,29 @@ export function NextViewportBar({
 	);
 }
 
-const PINNED_KEY = "roswaal.view.readout";
+/** What stays on screen while the View card is shut: each kept in this browser, off until asked for. */
+const KEEP = {
+	readout: "roswaal.view.readout",
+	axes: "roswaal.view.axes",
+} as const;
 
-/** Whether the readout stays on screen while the View card is shut: kept in this browser. */
-function readoutPinned(): boolean {
-	try {
-		return localStorage.getItem(PINNED_KEY) === "on";
-	} catch {
-		return false;
-	}
-}
-
-function pinReadout(on: boolean): void {
-	try {
-		localStorage.setItem(PINNED_KEY, on ? "on" : "off");
-	} catch {
-		// Storage that refuses: it lasts as long as the page.
-	}
+function useKept(which: keyof typeof KEEP): [boolean, (on: boolean) => void] {
+	const [on, setOn] = useState(() => {
+		try {
+			return localStorage.getItem(KEEP[which]) === "on";
+		} catch {
+			return false;
+		}
+	});
+	const keep = (next: boolean) => {
+		setOn(next);
+		try {
+			localStorage.setItem(KEEP[which], next ? "on" : "off");
+		} catch {
+			// Storage that refuses: it lasts as long as the page.
+		}
+	};
+	return [on, keep];
 }
 
 /** The snap chip's words: the step the tool out keeps to, or that it is free. */
@@ -479,8 +485,9 @@ function CaptureTile({
 
 /**
  * The camera's axes, readout and speed, at the view's top right and off the
- * touch sticks. With a mouse the axes always show, and the button under them
- * opens the rest; for a finger it is one 44-point button that opens them all.
+ * touch sticks: one button that opens them all, with a mouse as for a finger.
+ * The axes and the readout can each stay on screen while it is shut, with
+ * nothing behind them.
  *
  * The readout stays mounted while it is shut: the controller writes to it.
  */
@@ -496,7 +503,8 @@ function ViewChip({
 	finger: boolean;
 }) {
 	const [open, setOpen] = useState(false);
-	const [pinned, setPinned] = useState(readoutPinned);
+	const [readout, keepReadout] = useKept("readout");
+	const [axes, keepAxes] = useKept("axes");
 	const wrap = useRef<HTMLDivElement>(null);
 	const gizmo = useRef<HTMLDivElement>(null);
 	const rotation = useRef<HTMLSpanElement>(null);
@@ -514,21 +522,25 @@ function ViewChip({
 	}, [controller]);
 	return (
 		<div
-			className={cx("vp-view", finger && "vp-view--finger", open && "open", pinned && "pinned")}
+			className={cx(
+				"vp-view",
+				finger && "vp-view--finger",
+				open && "open",
+				readout && "keep-readout",
+				axes && "keep-axes",
+			)}
 			ref={wrap}
 		>
-			{finger && (
-				<button
-					type="button"
-					className={cx("vp-chip vp-view-button", open && "on")}
-					title="View: axes, position and camera speed"
-					aria-label="View"
-					aria-expanded={open}
-					onClick={() => setOpen((was) => !was)}
-				>
-					<Icon name="vpAxes" size={24} />
-				</button>
-			)}
+			<button
+				type="button"
+				className={cx("vp-chip vp-view-button", open && "on")}
+				title="View: axes, position and camera speed"
+				aria-label="View"
+				aria-expanded={open}
+				onClick={() => setOpen((was) => !was)}
+			>
+				<Icon name="vpAxes" size={finger ? 24 : 20} />
+			</button>
 			<div className="vp-view-card">
 				<div className="vp-gizmo" ref={gizmo}>
 					<svg
@@ -538,20 +550,11 @@ function ViewChip({
 						aria-label="View axes: click an end to look along it, drag to orbit"
 					/>
 				</div>
-				<button
-					type="button"
+				<span
 					className="vp-view-rate"
-					title="Position and camera speed"
-					aria-expanded={open}
-					tabIndex={finger ? -1 : undefined}
-					onClick={() => !finger && setOpen((was) => !was)}
-				>
-					<span
-						ref={rate}
-						title="Frames a second while the view moves, and what draws it. Nothing is drawn while nothing changes."
-					/>
-					{!finger && <Icon name="chevron" size={10} />}
-				</button>
+					ref={rate}
+					title="Frames a second while the view moves, and what draws it. Nothing is drawn while nothing changes."
+				/>
 				<div className="vp-view-more">
 					<span ref={rotation} title="The camera's rotation, X, Y, Z, in degrees" />
 					<span ref={position} title="Where the camera is, X, Y, Z, in studs" />
@@ -559,17 +562,17 @@ function ViewChip({
 				</div>
 				<div className="vp-view-controls">
 					<SpeedField speed={speed} controller={controller} />
-					<label className="vp-snap">
-						<input
-							type="checkbox"
-							checked={pinned}
-							onChange={(e) => {
-								setPinned(e.target.checked);
-								pinReadout(e.target.checked);
-							}}
-						/>
-						<span>Keep readout on screen</span>
-					</label>
+					{(
+						[
+							["Keep axes on screen", axes, keepAxes],
+							["Keep readout on screen", readout, keepReadout],
+						] as const
+					).map(([label, on, keep]) => (
+						<label key={label} className="vp-snap">
+							<input type="checkbox" checked={on} onChange={(e) => keep(e.target.checked)} />
+							<span>{label}</span>
+						</label>
+					))}
 				</div>
 			</div>
 		</div>

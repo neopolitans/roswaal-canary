@@ -98,7 +98,7 @@ import {
 import { useExtension } from "./extensionSettings.js";
 import { FloatingTools, ToolGroup } from "./FloatingTools.jsx";
 import { resolveDroppedFile } from "./fileDrop.js";
-import { firstView } from "./firstView.js";
+import { opensPlace } from "./firstView.js";
 import { chooseFolder } from "./folderDialog.js";
 import { GraphSettings } from "./GraphSettings.jsx";
 import { GraphTabs } from "./GraphTabs.jsx";
@@ -1781,12 +1781,11 @@ export function App() {
 	 * kept session has no tabs to put back. With the Place Editor off, the tab
 	 * says so and offers to turn it on, and DataModel shows the place.
 	 */
-	const showFirstView = useCallback((info: ProjectInfo) => {
+	const showFirstView = useCallback((info: ProjectInfo, picked = false) => {
 		if (firstViewFor.current === info.root) return;
 		firstViewFor.current = info.root;
-		if (store.getTabs().length > 0) return;
-		if ((keptSession(info.root)?.tabs.length ?? 0) > 0) return;
-		if (!info.place || firstView(readPreferences().openProjectOn, info) !== "place") return;
+		const tabs = store.getTabs().length > 0 || (keptSession(info.root)?.tabs.length ?? 0) > 0;
+		if (!info.place || !opensPlace(readPreferences().openProjectOn, info, { tabs, picked })) return;
 		setProjectView("datamodel");
 		setPlaceSeen(true);
 		store.openSide({ kind: "place", doc: { path: info.place } });
@@ -3726,6 +3725,9 @@ export function App() {
 						onClose={() => {
 							setIntroOpen(false);
 							setIntroAtStart(false);
+							// Started at the gallery, the project behind it has opened on
+							// nothing yet. Not one just left for another, which has.
+							if (introAtStart && api.projectRoot() === project.root) showFirstView(project, true);
 						}}
 						onSettings={() => {
 							setSettingsAt({ tab: "workspace", mark: "showLastProject" });

@@ -26,6 +26,21 @@ export function hasGraphs(tree: readonly TreeEntry[]): boolean {
 	return false;
 }
 
+/**
+ * Whether opening the project brings its place to the front. Tabs open
+ * already, or about to be put back after a reload, stand as they were --
+ * unless the project was `picked` from the gallery and the setting names the
+ * place: then it is the place that was asked for, and the tabs stay behind it.
+ */
+export function opensPlace(
+	on: OpenProjectOn,
+	project: { place?: string | null; tree: readonly TreeEntry[] },
+	{ tabs, picked }: { tabs: boolean; picked: boolean },
+): boolean {
+	if (firstView(on, project) !== "place") return false;
+	return !tabs || (picked && on === "place");
+}
+
 /** Where a project opens: on its place, or on its graphs as before. */
 export function firstView(
 	on: OpenProjectOn,

@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TreeEntry } from "../src/app/api.js";
 import { keptSession, SESSION_KEY, takeSession } from "../src/app/editorSession.js";
-import { firstView, hasGraphs } from "../src/app/firstView.js";
+import { firstView, hasGraphs, opensPlace } from "../src/app/firstView.js";
 import {
 	DEFAULTS,
 	OPEN_PROJECT_ON_CHOICES,
@@ -95,6 +95,26 @@ describe("firstView", () => {
 	});
 });
 
+describe("whether the place comes to the front", () => {
+	const project = { place: "place.rbxl", tree: [file("graphs/Main.nodescript", "nodescript")] };
+	const at = (on: OpenProjectOn, tabs: boolean, picked: boolean) =>
+		opensPlace(on, project, { tabs, picked });
+
+	it("is the setting's to say with no tabs open, picked from the gallery or not", () => {
+		for (const picked of [true, false])
+			expect(ALL.map((on) => at(on, false, picked))).toEqual(
+				ALL.map((on) => firstView(on, project) === "place"),
+			);
+	});
+
+	it("leaves tabs put back after a reload in front, but for a project picked with the place asked for", () => {
+		expect(at("place", true, false)).toBe(false);
+		expect(at("place", true, true)).toBe(true);
+		expect(at("auto", true, true)).toBe(false);
+		expect(at("graphs", true, true)).toBe(false);
+	});
+});
+
 describe("the preference", () => {
 	afterEach(() => vi.unstubAllGlobals());
 
@@ -148,9 +168,16 @@ describe("App", () => {
 		expect(app).toMatch(/if \(!galleryFirst\) showFirstView\(existing\);/);
 	});
 
+	it("chooses it for the project behind the gallery it started at, once that is picked", () => {
+		expect(app).toMatch(
+			/if \(introAtStart && api\.projectRoot\(\) === project\.root\) showFirstView\(project, true\);/,
+		);
+	});
+
 	it("leaves open tabs and a kept session's tabs in front, and opens the place as Open does", () => {
 		const body = app.slice(app.indexOf("const showFirstView"), app.indexOf("const loadProject"));
-		expect(body).toMatch(/store\.getTabs\(\)\.length > 0\) return;/);
+		expect(body).toMatch(/store\.getTabs\(\)\.length > 0/);
+		expect(body).toMatch(/opensPlace\(.*\{ tabs, picked \}\)\) return;/);
 		expect(body).toMatch(/keptSession\(info\.root\)\?\.tabs\.length/);
 		expect(body).toMatch(/readPreferences\(\)\.openProjectOn/);
 		expect(body).toMatch(

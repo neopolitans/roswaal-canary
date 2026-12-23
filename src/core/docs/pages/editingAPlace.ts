@@ -126,7 +126,8 @@ export function editingAPlacePage(): DocPage {
 							"UDim2s, ranges and rects, a field a component; Faces and Axes, a toggle each; " +
 							"CFrames, as a Position and an Orientation in degrees; and references, picked from " +
 							"a list of the place's instances of the class they take, or tapped in the 3D view " +
-							"or DataModel after the pick button beside them, and cleared with ×. A Model's " +
+							"or DataModel after the pick button beside them, or dragged on from a DataModel row, " +
+							"and cleared with ×. A Model's " +
 							"PrimaryPart is one of its own parts. On properties a script can set. Attributes " +
 							"and tags too, added and removed with the + and × beside them, and names, on " +
 							"anything but a service",

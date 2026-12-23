@@ -16,6 +16,7 @@ export const RELEASES_1_1: Release[] = [
 		added: [
 			"An adornment with no Adornee is drawn round its parent part, or its parent Model where the class takes one, and Properties shows Adornee as Auto: Parent. In a game it draws nothing until Adornee is set.",
 			"A reference in Properties has a pick button: tap or click an instance in the 3D view or DataModel to set it, or Cancel. Only instances it can take are picked, and a Model's PrimaryPart only among its own parts. × clears it.",
+			"A DataModel row dragged onto a reference in Properties sets it, when the reference can take that instance.",
 			"Faces and Axes are changed in Properties, a toggle for each face or axis.",
 			"Settings › Workspace › Open a project on: a project with a place and no graphs opens on its place; or always on the place, or always on the graphs.",
 			"The 3D view's menu for what is picked has Add Part, Add… and Insert model…, under Add to and the instance's name. What they add goes in the instance the press was on, where you pressed, and is picked.",

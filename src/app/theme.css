@@ -9947,6 +9947,19 @@ button.tb.primary.danger:hover:not(:disabled) {
 	min-width: 0;
 }
 
+/* A DataModel row dragged over a reference that can take it; and one it refused. */
+.place-ref-edit.place-ref-over {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+	border-radius: 6px;
+}
+
+.place-ref-edit.place-refused {
+	outline: 2px solid var(--danger, #c23b31);
+	outline-offset: 2px;
+	border-radius: 6px;
+}
+
 /* A part's MaterialVariant: the value across the row, and the list's arrow at its end. */
 .place-variant-edit {
 	width: 100%;

@@ -339,6 +339,9 @@ export function rememberPlaceRename(answer: PlaceWritten, from: readonly string[
 /** What a drag out of the tree carries when it can move the instance: its index. */
 const PLACE_MOVE = "application/x-roswaal-place-move";
 
+/** What every drag out of the tree carries, for a reference in Properties to take: its index. */
+export const PLACE_REF = "application/x-roswaal-place-ref";
+
 /** Terrain in Properties: drawn, but not picked or changed in the 3D view yet. */
 const TERRAIN_NOTE = "Drawn in the 3D view. Terrain can't be picked or edited there yet.";
 
@@ -1767,6 +1770,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							draggable={!typing}
 							onDragStart={(e) => {
 								dragOut(e, { path: pathTo(nodes!, i), className: cls });
+								// Onto a reference in Properties, editable or not: it asks then.
+								e.dataTransfer.setData(PLACE_REF, String(i));
 								if (!editable || targetProblem(cls, parent === -1)) return;
 								// Copy for a graph, move for the tree: the drop picks which.
 								e.dataTransfer.setData(PLACE_MOVE, String(i));
@@ -4096,6 +4101,9 @@ function PropEditor({
 	useEffect(() => () => cancelRefPick(choose), [choose]);
 	// A list's pick, shown while it is written.
 	const [picked, setPicked] = useState<number | null>(null);
+	// A DataModel row is being dragged over this reference, or was refused by it.
+	const [dropOver, setDropOver] = useState(false);
+	const [refused, setRefused] = useState<string | null>(null);
 	// The colour picker is open, from this swatch.
 	const swatch = useRef<HTMLButtonElement>(null);
 	const [picking, setPicking] = useState(false);
@@ -4117,8 +4125,41 @@ function PropEditor({
 	if (edit.kind === "ref") {
 		const set = edit.value !== "";
 		const picking = pickGoing?.choose === choose;
+		// A DataModel row dragged here sets it, when the reference can take it.
+		const carriesRow = (e: React.DragEvent) =>
+			!busy && Array.from(e.dataTransfer.types).includes(PLACE_REF);
 		return (
-			<span className="place-ref-edit">
+			<span
+				className={cx("place-ref-edit", dropOver && "place-ref-over", refused && "place-refused")}
+				title={refused ?? undefined}
+				onDragEnter={(e) => {
+					if (carriesRow(e)) setDropOver(true);
+				}}
+				onDragOver={(e) => {
+					if (!carriesRow(e)) return;
+					e.preventDefault();
+					e.dataTransfer.dropEffect = "copy";
+				}}
+				onDragLeave={(e) => {
+					if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropOver(false);
+				}}
+				onDrop={async (e) => {
+					setDropOver(false);
+					if (!carriesRow(e)) return;
+					e.preventDefault();
+					const index = Number(e.dataTransfer.getData(PLACE_REF));
+					const outline = currentOutline();
+					if (!outline || !Number.isInteger(index) || !outline.nodes[index]) return;
+					const cls = outline.classes[outline.nodes[index][0]] ?? "instance";
+					if (!refAccepts(outline, edit, owner)(index)) {
+						setRefused(`${property.name} cannot take a ${cls}`);
+						setTimeout(() => setRefused(null), 2500);
+						return;
+					}
+					setRefused(null);
+					if (index !== property.ref && (await begin())) void commit(index);
+				}}
+			>
 				<button
 					className="place-edit"
 					disabled={busy}

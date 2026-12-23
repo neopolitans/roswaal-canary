@@ -105,6 +105,7 @@ import {
 	turnedBy,
 	undone,
 } from "./drag.js";
+import { axisLetter, type ReadoutAmount, readoutSpot, readoutWords } from "./dragReadout.js";
 import {
 	DYNAMIC_STEPS,
 	type DynamicSaving,
@@ -141,7 +142,6 @@ import {
 	turnAbout,
 	unwrapAngle,
 } from "./handleDrag.js";
-import { axisLetter, type ReadoutAmount, readoutSpot, readoutWords } from "./dragReadout.js";
 import { HandleBuilder } from "./handles.js";
 import { type Heaviest, heaviest, meshCosts } from "./heaviest.js";
 import { loadImages } from "./images.js";
@@ -238,15 +238,7 @@ import {
 import { ringAngleNear, SWEEP_ALPHA, sweepLayers, wedgePoints } from "./sweep.js";
 import { TerrainLoader, type TerrainState, terrainAtLevel } from "./terrain.js";
 import { layersUsed, loadLayer } from "./textures.js";
-import {
-	type DragMode,
-	dragMode,
-	picks,
-	showsHandles,
-	type Tool,
-	toolAfter,
-} from "./tools.js";
-import { actionForKey, type OwnAction } from "./viewActions.js";
+import { type DragMode, dragMode, picks, showsHandles, type Tool, toolAfter } from "./tools.js";
 import { trickle } from "./trickle.js";
 import { loadUnionModels } from "./unions.js";
 import type { UpscaleMode } from "./upscale.js";
@@ -292,6 +284,7 @@ import {
 	type ViewRenderer,
 	viewFovY,
 } from "./view.js";
+import { actionForKey, type OwnAction } from "./viewActions.js";
 import {
 	menuPick,
 	spaceMenuFor,

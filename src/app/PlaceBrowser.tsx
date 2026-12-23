@@ -145,6 +145,17 @@ import {
 	undoKey,
 } from "./placeHistory.js";
 import {
+	type ManyWrite,
+	MIXED,
+	manyFields,
+	manyHeading,
+	type SharedRow,
+	setOnEvery,
+	sharedGroups,
+	sharedRows,
+	writeMany,
+} from "./placeMany.js";
+import {
 	carriesFiles,
 	MODEL_FILES,
 	modelSpot,
@@ -174,15 +185,6 @@ import {
 	readOnceSettled,
 } from "./placeRead.js";
 import { renamedTo, renameKey, renameProblem } from "./placeRename.js";
-import { RefPickBanner } from "./RefPickBanner.jsx";
-import {
-	aClass,
-	cancelRefPick,
-	offerRefPick,
-	refAccepts,
-	startRefPick,
-	useRefPick,
-} from "./refPick.js";
 import { movedItems, selectionAfterStep } from "./placeReselect.js";
 import { usePlaceSave } from "./placeSave.js";
 import {
@@ -204,19 +206,17 @@ import {
 	presetChoice,
 } from "./presetCustom.js";
 import { holdsRowStill, PROPERTY_DRAG, type PropertyDrag } from "./propertyDrag.js";
+import { RefPickBanner } from "./RefPickBanner.jsx";
+import {
+	aClass,
+	cancelRefPick,
+	offerRefPick,
+	refAccepts,
+	startRefPick,
+	useRefPick,
+} from "./refPick.js";
 import { RoswaalIcon, useRoswaalObjects, useSketchbookEffect } from "./roswaalObjectsOn.jsx";
 import { type SlideHow, SliderField, sliderHeld } from "./SliderField.jsx";
-import {
-	type ManyWrite,
-	manyFields,
-	manyHeading,
-	MIXED,
-	type SharedRow,
-	setOnEvery,
-	sharedGroups,
-	sharedRows,
-	writeMany,
-} from "./placeMany.js";
 import { carriesOn, joinsBurst, type Press } from "./scrub.js";
 import { selectAdding, useSelectAdding } from "./selectAdding.js";
 import {

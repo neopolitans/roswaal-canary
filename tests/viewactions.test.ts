@@ -42,7 +42,15 @@ const press = (key: string, over: Partial<Parameters<typeof actionForKey>[0]> = 
 
 describe("the 3D view's actions", () => {
 	it("greys the editing tools with editing off, and says why", () => {
-		for (const id of ["move", "rotate", "scale", "pivot", "space", "delete", "duplicate"] as const) {
+		for (const id of [
+			"move",
+			"rotate",
+			"scale",
+			"pivot",
+			"space",
+			"delete",
+			"duplicate",
+		] as const) {
 			const shown = viewAction(id, view({ editable: false }));
 			expect(shown.disabled, id).toBe(true);
 			expect(shown.title, id).toContain(EDITING_OFF);

@@ -42,7 +42,7 @@
     "build:pages": "tsx scripts/build-pages.mjs",
     "build:social": "tsx scripts/build-social.mjs",
     "audit:graphs": "tsx scripts/audit-graphs.mts",
-		"gate:dof": "tsx scripts/dofgate.mjs"
+    "gate:dof": "tsx scripts/dofgate.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -60,6 +60,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.7",
+    "@biomejs/wasm-nodejs": "2.6.7",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",

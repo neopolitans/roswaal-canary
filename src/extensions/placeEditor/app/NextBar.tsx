@@ -229,9 +229,7 @@ export function NextViewportBar({
 			<div
 				className={cx("vp-dock vp-dock--next", coarse && "vp-dock--finger")}
 				ref={dock}
-				style={
-					keyboard > 0 ? ({ "--vp-keyboard": `${keyboard}px` } as CSSProperties) : undefined
-				}
+				style={keyboard > 0 ? ({ "--vp-keyboard": `${keyboard}px` } as CSSProperties) : undefined}
 			>
 				<div className="vp-said">
 					<AssetCard assets={state.assets} boxed={state.summary?.unionBoxes ?? 0} />
@@ -247,7 +245,11 @@ export function NextViewportBar({
 						{row}
 					</div>
 				)}
-				<div className="side-strip tool-group vp-bar vp-bar--next" role="toolbar" aria-label="Tools">
+				<div
+					className="side-strip tool-group vp-bar vp-bar--next"
+					role="toolbar"
+					aria-label="Tools"
+				>
 					{barGroups(small).map((group) => (
 						<span
 							key={group[0]}

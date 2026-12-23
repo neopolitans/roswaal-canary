@@ -25,16 +25,16 @@ import { useCaptureOn } from "../../../app/captureOn.js";
 import { cx } from "../../../app/cx.js";
 import { setEffectsView } from "../../../app/effectsView.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
+import { type InsertAim, type InsertUnder, requestInsert } from "../../../app/insertObject.js";
 import { type InstanceAction, viewMenu } from "../../../app/instanceMenu.js";
 import { keyboardInset } from "../../../app/keyboardSettle.js";
 import { Menu } from "../../../app/Menu.jsx";
 import { Ident, SectionHead, useFold } from "../../../app/PanelParts.jsx";
-import { CAMERA_KEEP_MS, cameraKeeper } from "../../../app/placeCamera.js";
 import { useMedia } from "../../../app/Popout.jsx";
-import { type InsertAim, type InsertUnder, requestInsert } from "../../../app/insertObject.js";
 import { copyPlaceJson, requestTreeAction, saveModelFile } from "../../../app/placeActions.js";
-import { MODEL_FILES, modelsAmong, offerModels } from "../../../app/placeModels.js";
+import { CAMERA_KEEP_MS, cameraKeeper } from "../../../app/placeCamera.js";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
+import { MODEL_FILES, modelsAmong, offerModels } from "../../../app/placeModels.js";
 import { onPlaceServer, placeQueueAsked, placeQueueBusy } from "../../../app/placeQueue.js";
 import { usePreviewGlobalWind } from "../../../app/previewWindOn.js";
 import { useRoswaalObjects, useSketchbookEffect } from "../../../app/roswaalObjectsOn.jsx";
@@ -777,7 +777,13 @@ const SPEED_RANGE: SliderRange = { min: SPEED_MIN, max: 10, soft: true };
  * sideways, or tapped to type (the author found a typed field hard to use
  * on a touch screen, 22 Dec 2026). Shift+scroll sets it too, which it follows.
  */
-export function SpeedField({ speed, controller }: { speed: number; controller: ViewportController }) {
+export function SpeedField({
+	speed,
+	controller,
+}: {
+	speed: number;
+	controller: ViewportController;
+}) {
 	const [typing, setTyping] = useState(false);
 	const field = useRef<HTMLInputElement>(null);
 	// Not while it is being typed in, which would take the text from under the caret.

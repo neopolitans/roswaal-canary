@@ -11,15 +11,13 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
-
-import { clickMode, clickRow, type RowSelection } from "../src/app/placeSelection.js";
 import { type PlaceStep, sendGroup } from "../src/app/placeHistory.js";
 import {
 	type ManyAnswer,
 	type ManyWrite,
+	MIXED,
 	manyFields,
 	manyHeading,
-	MIXED,
 	ownValue,
 	setOnEvery,
 	sharedGroups,
@@ -27,6 +25,7 @@ import {
 	writeMany,
 	writesFor,
 } from "../src/app/placeMany.js";
+import { clickMode, clickRow, type RowSelection } from "../src/app/placeSelection.js";
 import type { PlaceInstanceInfo, PlaceProperty } from "../src/core/rbx/browse.js";
 import { ROSWAAL_CLASS_ATTRIBUTE, ROSWAAL_TAG } from "../src/core/rbx/roswaalObjects.js";
 import { ApiSession } from "../src/server/routes.js";

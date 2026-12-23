@@ -151,7 +151,9 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 				label: "Duplicate",
 				icon: "duplicate",
 				title:
-					view.picked > 1 ? "Duplicate. One at a time for now: pick one" : "Duplicate what is picked",
+					view.picked > 1
+						? "Duplicate. One at a time for now: pick one"
+						: "Duplicate what is picked",
 				disabled: view.picked > 1,
 			},
 			view,
@@ -242,10 +244,7 @@ export function toolOptions(tool: Tool | null): ViewActionId[] {
 
 // -- keys ----------------------------------------------------------------------------
 
-type Press = Pick<
-	KeyboardEvent,
-	"key" | "code" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey"
->;
+type Press = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">;
 
 /**
  * The view's own action a key press asks for, or null. Undo, Insert and

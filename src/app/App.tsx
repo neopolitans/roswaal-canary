@@ -462,6 +462,8 @@ export function App() {
 	// Where a Luau tab's tools and main action go in the top bar: see SourceSlots.
 	const [sourceTools, setSourceTools] = useState<HTMLElement | null>(null);
 	const [sourceAction, setSourceAction] = useState<HTMLElement | null>(null);
+	/** Where the 3D view's bar puts Capture, in the top row. */
+	const [captureSlot, setCaptureSlot] = useState<HTMLElement | null>(null);
 	const [sourceStrip, setSourceStrip] = useState<HTMLElement | null>(null);
 	// What the open Luau file's editor marks, for Script analysis' This File, and
 	// how a problem picked there puts the cursor on its line.
@@ -3866,6 +3868,11 @@ export function App() {
 							onOpenSettings={() => setSettingsOpen(true)}
 							onOpenIntro={openIntro}
 							onNewProject={() => void newProject()}
+							placeTools={
+								placeDoc && prefs.nextLayout ? (
+									<span ref={setCaptureSlot} className="source-slot" />
+								) : undefined
+							}
 						/>
 					}
 					strip={
@@ -3877,6 +3884,7 @@ export function App() {
 									<viewer.NextViewportBar
 										controller={viewport}
 										onEditingWanted={() => confirmPlaceEdit({})}
+										captureSlot={captureSlot}
 										onTreeWanted={() => {
 											if (dataModelPanel) revealPanel("datamodel");
 											else setPlaceSeen(true);

@@ -97,6 +97,8 @@ export interface ProjectBarProps {
 	 * windows that have nothing to anchor it to.
 	 */
 	onOpenIntro: () => void;
+	/** Beside Export where the row has room: the place editor's Capture, in the New Layout. */
+	placeTools?: ReactNode;
 	/** New project…, in the 1.2.0 layout's menu from the mark. */
 	onNewProject: () => void;
 }
@@ -439,6 +441,7 @@ export function ProjectBar(props: ProjectBarProps) {
 						>
 							<Icon name="export" size={16} />
 						</button>
+						{props.placeTools}
 						<button
 							className="tb icon-only"
 							title="Settings — the project's, this browser's, and themes"

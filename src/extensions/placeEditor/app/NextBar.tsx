@@ -12,7 +12,7 @@ import { type CSSProperties, useEffect, useRef, useState, useSyncExternalStore }
 import { createPortal } from "react-dom";
 import { useCaptureOn } from "../../../app/captureOn.js";
 import { cx } from "../../../app/cx.js";
-import { Icon } from "../../../app/icons.jsx";
+import { Icon, type IconName } from "../../../app/icons.jsx";
 import { requestInsert } from "../../../app/insertObject.js";
 import { Menu } from "../../../app/Menu.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
@@ -56,12 +56,15 @@ export function NextViewportBar({
 	controller,
 	onTreeWanted,
 	onEditingWanted,
+	captureSlot,
 }: {
 	controller: ViewportController;
 	/** An action waits for DataModel's tree, and none is mounted: mount one. */
 	onTreeWanted?: () => void;
 	/** An editing tool was pressed with editing off: asks to turn it on, and answers whether it is. */
 	onEditingWanted: () => Promise<boolean>;
+	/** Where Capture goes in the top row; without it, it is at the bar's end. */
+	captureSlot?: HTMLElement | null;
 }) {
 	const state = useViewport(controller);
 	const cards = useWorkspaceControls();
@@ -305,6 +308,7 @@ export function NextViewportBar({
 						offered={captureOffered && !small}
 						open={capturing}
 						setOpen={setCapturing}
+						slot={small ? null : captureSlot}
 					/>
 				</div>
 			</div>
@@ -372,11 +376,14 @@ function CaptureTile({
 	offered,
 	open,
 	setOpen,
+	slot,
 }: {
 	controller: ViewportController;
 	offered: boolean;
 	open: boolean;
 	setOpen: (open: boolean) => void;
+	/** The top row's place for it, where the row has one. */
+	slot?: HTMLElement | null;
 }) {
 	const state = useViewport(controller);
 	const capture = useCapture(controller);
@@ -386,8 +393,23 @@ function CaptureTile({
 	const counting = state.capture?.kind === "countdown";
 	const host = recording || counting ? controller.captureHost() : null;
 	if (!offered && !open && !recording && !counting) return null;
-	return (
-		<span className="vp-capture" ref={wrap}>
+	/** One button, drawn as the row it is in draws them. */
+	const button = (icon: IconName, label: string, title: string, on: boolean, run: () => void) =>
+		slot ? (
+			<button
+				type="button"
+				className={cx("tb icon-only", on && "on")}
+				title={title}
+				aria-label={label}
+				onClick={run}
+			>
+				<Icon name={icon} size={16} />
+			</button>
+		) : (
+			<Tile icon={icon} label={label} title={title} on={on} onClick={run} />
+		);
+	const shown = (
+		<span className={cx("vp-capture", slot && "vp-capture--top")} ref={wrap}>
 			{host &&
 				createPortal(
 					<>
@@ -400,32 +422,25 @@ function CaptureTile({
 					</>,
 					host,
 				)}
-			{counting ? (
-				<Tile
-					icon="close"
-					label="Cancel"
-					title="Cancel the countdown: nothing is recorded"
-					on
-					onClick={capture.cancel}
-				/>
-			) : recording ? (
-				<Tile
-					icon="close"
-					label="Stop"
-					title="Stop recording, and save the video"
-					on
-					onClick={() => void capture.stop()}
-				/>
-			) : (
-				<Tile
-					icon="vpCapture"
-					label="Capture"
-					title="A screenshot or a video of the place"
-					on={open}
-					aria-pressed={open}
-					onClick={() => setOpen(!open)}
-				/>
-			)}
+			{counting
+				? button(
+						"close",
+						"Cancel",
+						"Cancel the countdown: nothing is recorded",
+						true,
+						capture.cancel,
+					)
+				: recording
+					? button(
+							"close",
+							"Stop",
+							"Stop recording, and save the video",
+							true,
+							() => void capture.stop(),
+						)
+					: button("vpCapture", "Capture", "A screenshot or a video of the place", open, () =>
+							setOpen(!open),
+						)}
 			{open && !recording && !counting && (
 				<CapturePop
 					controller={controller}
@@ -436,6 +451,7 @@ function CaptureTile({
 			)}
 		</span>
 	);
+	return slot ? createPortal(shown, slot) : shown;
 }
 
 /**

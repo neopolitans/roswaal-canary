@@ -26933,6 +26933,17 @@ textarea.tb:where(:disabled) {
 	}
 }
 
+/* Capture in the top row, in the New Layout: its menu opens downwards. */
+.vp-capture--top {
+	position: relative;
+	display: inline-flex;
+}
+
+.vp-capture--top .vp-capture-pop {
+	top: calc(100% + 12px);
+	bottom: auto;
+}
+
 /* The New Layout's bar: one row over one bar, and the View chip at the top
    right. See NextBar.tsx. */
 .vp-dock--next {

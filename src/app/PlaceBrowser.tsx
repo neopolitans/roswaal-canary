@@ -200,6 +200,7 @@ import {
 	clickMode,
 	clickRow,
 	NO_SELECTION,
+	opensRow,
 	primaryOf,
 	type RowSelection,
 } from "./placeSelection.js";
@@ -1049,6 +1050,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	 * selection on. Properties follows the last picked while it is open, and
 	 * shows what they share with several.
 	 */
+	/** The last two rows pressed, the older first: see `opensRow`. */
+	const pressed = useRef<[number | null, number | null]>([null, null]);
 	const clickPick = (
 		index: number,
 		e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean },
@@ -1928,8 +1931,16 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								if (!chosen.has(i)) pick(i, false);
 								setMenu({ at: { x: e.clientX, y: e.clientY }, stamp: place.stamp, index: i });
 							}}
-							onClick={(e) => clickPick(i, e)}
-							onDoubleClick={() => (row.match ? reveal(i, true) : pick(i, true))}
+							onClick={(e) => {
+								pressed.current = [pressed.current[1], i];
+								clickPick(i, e);
+							}}
+							onDoubleClick={(e) => {
+								const adding = addingRows || e.ctrlKey || e.metaKey || e.shiftKey;
+								if (!opensRow(i, pressed.current, adding)) return;
+								if (row.match) reveal(i, true);
+								else pick(i, true);
+							}}
 						>
 							{kids && !row.match ? (
 								<span

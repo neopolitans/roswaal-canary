@@ -9,6 +9,7 @@ import {
 	clickMode,
 	clickRow,
 	NO_SELECTION,
+	opensRow,
 	primaryOf,
 	type RowSelection,
 	sameItems,
@@ -89,5 +90,21 @@ describe("addTo and sameItems", () => {
 		expect(sameItems([1, 2], [1, 2])).toBe(true);
 		expect(sameItems([1, 2], [2, 1])).toBe(false);
 		expect(sameItems([], [])).toBe(true);
+	});
+});
+
+describe("opensRow", () => {
+	it("opens a row pressed twice", () => {
+		expect(opensRow(4, [4, 4], false)).toBe(true);
+	});
+
+	it("opens nothing for two quick taps on rows next to each other", () => {
+		// The browser's double-click lands on the second of them.
+		expect(opensRow(7, [4, 7], false)).toBe(false);
+		expect(opensRow(7, [null, 7], false)).toBe(false);
+	});
+
+	it("opens nothing while rows are being added to what is picked", () => {
+		expect(opensRow(4, [4, 4], true)).toBe(false);
 	});
 });

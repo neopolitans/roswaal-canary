@@ -70,6 +70,21 @@ export function clickRow(
 	return { items: addTo(selection.items, run), anchor: selection.anchor };
 }
 
+/**
+ * Whether a double-click opens a row, as Properties: both presses on that
+ * row, and neither adding to what is picked. Two quick taps on rows next to
+ * each other are near enough for a browser to call a double-click, which
+ * opened the second and let go of the rest (the author, on an A12X iPad, 23
+ * Dec 2026). `pressed` is the last two rows pressed, the older first.
+ */
+export function opensRow(
+	row: number,
+	pressed: readonly [number | null, number | null],
+	adding: boolean,
+): boolean {
+	return !adding && pressed[0] === row && pressed[1] === row;
+}
+
 /** `items` with `more` after them, each once; one already there moves to the end. */
 export function addTo(items: readonly number[], more: readonly number[]): number[] {
 	const adding = new Set(more);

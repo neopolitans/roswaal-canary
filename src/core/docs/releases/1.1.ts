@@ -29,6 +29,7 @@ export const RELEASES_1_1: Release[] = [
 			"Deleting several parts no longer picks others with the same name, which the next Delete would have taken.",
 			"Undoing and redoing quickly no longer outlines the wrong part.",
 			"A project imported beside a copy of itself draws its place at once, and so does the first when you go back to it.",
+			"Two quick taps on rows next to each other in DataModel no longer open Properties and let go of what was picked.",
 			"The row over the 3D view's bar stays clear of the touch sticks, on a 13-inch iPad held upright and an iPad Mini on its side too.",
 			"A project you choose not to open no longer says it could not be opened.",
 			"The website says so when the project kept before rc.29 could not be moved, and gives a moved one no date.",

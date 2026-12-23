@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.28",
+		date: "2026-12-23",
+		headline: "Release candidate 28: the 3D view's bar rises with the on-screen keyboard.",
+		fixed: [
+			"The 3D view's bar rises above the on-screen keyboard as it slides up, not only once something is typed (an A12X iPad).",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-rc.27",
 		date: "2026-12-23",
 		headline:

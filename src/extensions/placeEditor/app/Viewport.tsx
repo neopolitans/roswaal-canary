@@ -874,22 +874,40 @@ function useKeyboardOver(box: React.RefObject<HTMLElement | null>): number {
 		const visible = window.visualViewport;
 		if (!visible) return;
 		let frame = 0;
+		const read = () => {
+			const here = !!box.current?.contains(document.activeElement);
+			setOver(here ? keyboardInset(visible, window.innerHeight) : 0);
+		};
 		const measure = () => {
 			window.cancelAnimationFrame(frame);
-			frame = window.requestAnimationFrame(() => {
-				const here = !!box.current?.contains(document.activeElement);
-				setOver(here ? keyboardInset(visible, window.innerHeight) : 0);
-			});
+			frame = window.requestAnimationFrame(read);
+		};
+		// The keyboard rising: some iPads (an A12X, 23 Dec 2026) send no resize
+		// while it slides up, only once something is typed, so the bar stayed
+		// under it until then. For a second after a field takes focus, it is
+		// read every frame, and the bar follows the keyboard up.
+		let watch = 0;
+		const rising = (e: FocusEvent) => {
+			measure();
+			if (!box.current?.contains(e.target as Node | null)) return;
+			window.cancelAnimationFrame(watch);
+			const until = performance.now() + 1000;
+			const step = () => {
+				read();
+				if (performance.now() < until) watch = window.requestAnimationFrame(step);
+			};
+			watch = window.requestAnimationFrame(step);
 		};
 		visible.addEventListener("resize", measure);
 		visible.addEventListener("scroll", measure);
-		document.addEventListener("focusin", measure);
+		document.addEventListener("focusin", rising);
 		document.addEventListener("focusout", measure);
 		return () => {
 			window.cancelAnimationFrame(frame);
+			window.cancelAnimationFrame(watch);
 			visible.removeEventListener("resize", measure);
 			visible.removeEventListener("scroll", measure);
-			document.removeEventListener("focusin", measure);
+			document.removeEventListener("focusin", rising);
 			document.removeEventListener("focusout", measure);
 		};
 	}, [box]);

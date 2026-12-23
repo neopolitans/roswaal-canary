@@ -106,7 +106,7 @@ export async function copyPlaceJson(stamp: string, indexes: number[]): Promise<v
 export type PlaceActor = (request: TreeRequest) => boolean;
 
 export interface TreeRequest {
-	action: "delete" | "properties";
+	action: "delete" | "duplicate" | "properties";
 	stamp: string;
 	indexes: number[];
 }

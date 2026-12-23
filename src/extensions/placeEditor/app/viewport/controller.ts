@@ -245,8 +245,8 @@ import {
 	showsHandles,
 	type Tool,
 	toolAfter,
-	toolForKey,
 } from "./tools.js";
+import { actionForKey, type OwnAction } from "./viewActions.js";
 import { trickle } from "./trickle.js";
 import { loadUnionModels } from "./unions.js";
 import type { UpscaleMode } from "./upscale.js";
@@ -472,6 +472,8 @@ export interface ViewportState {
 	snap: Snap;
 	/** Something is picked, for the bar's Clear. */
 	picked: boolean;
+	/** What is picked, for the row over the bar: how many, and the last picked's name and class. */
+	pick: Pick3d | null;
 	/** Why Edit Pivot does not apply to the one thing picked (a Folder); null where it does. */
 	pivotNote: string | null;
 	/** Edit Pivot: the handles stand at the pivot of what is picked, square to it. */
@@ -542,6 +544,13 @@ export interface Snap {
 	rotateOn: boolean;
 	/** Plane: a part dragged by itself slides across the level it was taken at, rather than resting on what is under the pointer. */
 	plane: boolean;
+}
+
+/** What is picked, as the row over the bar says it. */
+export interface Pick3d {
+	count: number;
+	name: string;
+	className: string;
 }
 
 export type Stick = "move" | "look";
@@ -1002,6 +1011,7 @@ export class ViewportController {
 		terrain: null,
 		snap: { move: 0.5, moveOn: true, rotate: 5, rotateOn: true, plane: false },
 		picked: false,
+		pick: null,
 		pivotNote: null,
 		pivotEdit: false,
 		space: "object",
@@ -1242,6 +1252,7 @@ export class ViewportController {
 		this.selection = this.selection.filter((i) => i < nodes.length);
 		this.set({
 			picked: this.selection.length > 0,
+			pick: this.pickSaid(place.outline),
 			// The place's own outline: adopted before it is the view's.
 			pivotNote: this.pivotNote(place.outline),
 			summary: {
@@ -1263,11 +1274,31 @@ export class ViewportController {
 		this.selection = [...indices];
 		// The menu was for what was picked.
 		this.closeMenu();
-		if (this.state.picked !== indices.length > 0) this.set({ picked: indices.length > 0 });
+		this.set({ picked: indices.length > 0, pick: this.pickSaid() });
 		const pivotNote = this.pivotNote();
 		if (pivotNote !== this.state.pivotNote) this.set({ pivotNote });
 		if (this.state.gizmos.picked) this.view?.setOverlay(this.overlayLines());
 		this.refreshSelection();
+	}
+
+	/** What is picked, for the row over the bar; null with nothing picked. */
+	private pickSaid(outline = this.place?.outline): Pick3d | null {
+		const last = this.selection[this.selection.length - 1];
+		const node = last === undefined ? undefined : outline?.nodes[last];
+		if (!outline || !node) return null;
+		return {
+			count: this.selection.length,
+			name: node[1],
+			className: outline.classes[node[0]] ?? "",
+		};
+	}
+
+	/** The menu for what is picked, opened at the page's `x`, `y` by the row's chip rather than a press on a part. */
+	menuForPicked(x: number, y: number, touch: boolean): void {
+		if (!this.place) return;
+		const at = { x, y, stamp: this.place.stamp, touch };
+		const menu = viewMenuFor(this.place.outline.nodes, this.selection, at, -1);
+		if (menu) this.set({ menu });
 	}
 
 	/** Picks nothing: the bar's Clear, and Esc. */
@@ -3659,6 +3690,30 @@ export class ViewportController {
 		// Edit Pivot takes Move and Rotate alone: Scale waits for it to be off.
 		if (chosen === "scale" && this.state.pivotEdit) return;
 		this.setTool(toolAfter(this.state.tool, chosen, this.state.editable));
+	}
+
+	/** An action of the view's own, from its key or a bar's tile: see viewActions.ts. */
+	act(id: OwnAction): void {
+		switch (id) {
+			case "box":
+				return this.setBoxSelect(!this.state.boxSelect);
+			case "bothSides":
+				return this.setScaleBoth(!this.state.scaleBoth);
+			case "clear":
+				return this.clear();
+			case "pivot":
+				return this.setPivotEdit(!this.state.pivotEdit);
+			case "space":
+				return this.setSpace(this.state.space === "world" ? "object" : "world");
+			case "focus":
+				return this.frameSelection();
+			case "fit":
+				return this.fitAll();
+			case "stats":
+				return this.setStatsOverlay(!this.state.statsOverlay);
+			default:
+				return this.chooseTool(id);
+		}
 	}
 
 	/** Null puts the tool down: the camera alone, and Edit Pivot off with it. */
@@ -8217,24 +8272,19 @@ export class ViewportController {
 			) || Boolean(document.querySelector("dialog[open], .dialog-backdrop"));
 		return {
 			down: (e: KeyboardEvent) => {
-				// Ctrl+L, Cmd+L on a Mac, as in Studio: the handles' axes, the object's
-				// or the world's. Taken from the browser, whose own is the address bar.
-				if (
-					(e.ctrlKey || e.metaKey) &&
-					!e.altKey &&
-					!e.shiftKey &&
-					e.code === "KeyL" &&
-					!typing(e)
-				) {
+				if (typing(e)) return;
+				// The view's own keys are the actions' (viewActions.ts).
+				const action = actionForKey(e);
+				if (e.ctrlKey || e.metaKey) {
+					// Ctrl+L is taken from the browser, whose own is the address bar.
+					if (!action) return;
 					e.preventDefault();
-					this.setSpace(this.state.space === "world" ? "object" : "world");
+					this.act(action);
 					return;
 				}
-				if (typing(e) || e.ctrlKey || e.metaKey) return;
-				// Shift+F2, as Studio's render stats: the stats overlay.
-				if (e.key === "F2" && e.shiftKey && !e.altKey) {
+				if (action === "stats") {
 					e.preventDefault();
-					if (!e.repeat) this.setStatsOverlay(!this.state.statsOverlay);
+					if (!e.repeat) this.act(action);
 					return;
 				}
 				// While a part is dragged, as in Studio: R turns it about the up axis, T
@@ -8255,14 +8305,7 @@ export class ViewportController {
 					this.fly();
 					return;
 				}
-				if (e.key === "f" || e.key === "F") this.frameSelection();
-				else if (e.key === "Home") this.fitAll();
-				else if (e.key === "Escape") this.clear();
-				else {
-					// The bar's order. Studio's Ctrl+1 to Ctrl+4 are the browser's, for its own tabs.
-					const pick = toolForKey(e.key);
-					if (pick && !e.altKey) this.chooseTool(pick);
-				}
+				if (action) this.act(action);
 			},
 			up: (e: KeyboardEvent) => this.held.delete(e.code),
 			blur: () => this.held.clear(),

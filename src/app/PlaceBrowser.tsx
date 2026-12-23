@@ -1608,7 +1608,16 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		[nodes, place, ask, begin, file, change, changeMany, props.askBeforeDelete],
 	);
 
-	// Delete and Properties asked for from the 3D view's menu (placeActions.ts),
+	/** The instance at `index` duplicated beside itself, once editing is on. */
+	const duplicate = async (index: number, read: Loaded) => {
+		if (await begin())
+			await change(
+				numberedChange({ kind: "duplicate", index }, readPreferences().numberRepeatedNames),
+				read,
+			);
+	};
+
+	// Delete, Duplicate and Properties asked for from the 3D view (placeActions.ts),
 	// by the numbers of the version it drew. Read at its request, as Insert
 	// Object's is; a request made before the place was read here waits for it.
 	const actNow = useRef<PlaceActor>(() => false);
@@ -1627,6 +1636,10 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		if (items.length === 0) return true;
 		if (request.action === "delete") {
 			void remove(items, held.stamp);
+			return true;
+		}
+		if (request.action === "duplicate") {
+			void duplicate(items[items.length - 1], held);
 			return true;
 		}
 		// Properties: what is picked stays picked, the last shown, and the panel brought out.
@@ -1969,17 +1982,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							copyJson: () => void copyPlaceJson(place.stamp, many),
 							pin: () => props.onPin?.(targetOf(i)),
 							rename: () => void startRename({ stamp: place.stamp, index: i }),
-							duplicate: () =>
-								void (async () => {
-									if (await begin())
-										await change(
-											numberedChange(
-												{ kind: "duplicate", index: i },
-												readPreferences().numberRepeatedNames,
-											),
-											place,
-										);
-								})(),
+							duplicate: () => void duplicate(i, place),
 							delete: () => void remove(many, place.stamp),
 							// Not in a row's menu: a double-click does it.
 							properties: () => reveal(i, true),

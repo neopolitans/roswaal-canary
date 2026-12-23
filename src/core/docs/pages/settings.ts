@@ -71,7 +71,7 @@ export function settingsPage(): DocPage {
 					[
 						"**Editing places**",
 						"This browser",
-						"Changing a place: Enable Place Editing, Number repeated names, Ask before deleting and Fast Export; and, while the Place Editor extension is on, the selection outline, Hidden edges, Alt-click and Gizmo size",
+						"Changing a place: Enable Place Editing, Number repeated names, Ask before deleting and Fast Export; and, while the Place Editor extension is on, the selection outline, Outline Mode, Hidden edges, Alt-click and Gizmo size",
 					],
 					["**Themes**", "This browser", "The colour scheme"],
 					["**Docs**", "This browser", "The docs' font and the size of their pictures"],
@@ -395,8 +395,12 @@ export function settingsPage(): DocPage {
 						"How wide the outline round what is picked is drawn: **Thin**, **Medium** or **Thick**.",
 					],
 					[
+						"Outline Mode",
+						"What the outline is drawn round. **Axis-Aligned Bounds Box**, the default, is a box on the picked thing's own axes: a part's sides, a model's pivot. **World Aligned Bounds Box** is a box square to the world. **Outline Silhouette** follows the picked parts' own shape on the screen, a model's outer edge only, and draws them once more while something is picked.",
+					],
+					[
 						"Hidden edges",
-						"Whether the outline shows through the parts in front of it, as Studio's does, or is hidden by them.",
+						"Off by default: parts in front hide the outline. On, it shows through them, as Studio's does.",
 					],
 					[
 						"Alt-click",

@@ -71,6 +71,7 @@ describe("the Place Editor page", () => {
 	it("has the 3D view's selection and handles, no longer under Graphics", () => {
 		expect(keys(PLACE_EDITOR.placeEditing)).toEqual([
 			"outlineWidth",
+			"outlineMode",
 			"outlineThrough",
 			"altClickSteps",
 			"gizmoSize",

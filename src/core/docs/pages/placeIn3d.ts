@@ -192,9 +192,11 @@ export function placeEditorMovingPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"What is picked is outlined square to itself: a part to its own sides, a model to its " +
-					"pivot, as Studio's selection box is. One thing picked shows its pivot as a white dot, " +
-					"over everything in front of it.",
+					"What is picked is outlined square to itself by default: a part to its own sides, a " +
+					"model to its pivot, as Studio's selection box is. Settings › Editing places › Outline " +
+					"Mode outlines it square to the world instead, or follows its own shape on the screen, " +
+					"a model's outer edge only. Parts in front hide the outline unless Hidden edges is on. " +
+					"One thing picked shows its pivot as a white dot, over everything in front of it.",
 			},
 			{ t: "h", level: 2, text: "The menu" },
 			{

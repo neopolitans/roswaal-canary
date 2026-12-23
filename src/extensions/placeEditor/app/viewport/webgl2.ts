@@ -156,6 +156,13 @@ import {
 	type RowList,
 	sameRows,
 } from "./rowMoves.js";
+import {
+	MASK_PICKED,
+	type Silhouette,
+	SILHOUETTE_TAPS,
+	silhouetteRows,
+	silhouetteTapList,
+} from "./silhouette.js";
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
 import type { TerrainFill } from "./terrainFill.js";
 import { UNTILE_GLSL } from "./terrainUntile.js";
@@ -2298,6 +2305,39 @@ void main() {
 	o = l;
 }`;
 
+/**
+ * Outline Silhouette's line over the finished picture, as WebGpuView's: in
+ * each pixel outside the mask (FS_HL_MASK's, its parts 1 if picked and 2 if
+ * the pointer is over them) where any of it is within `wide` pixels, looked
+ * for along SILHOUETTE_TAPS. See silhouette.ts.
+ */
+const FS_SIL_OVER = `#version 300 es
+precision highp float; precision highp int;
+uniform highp sampler2D mask;
+uniform vec4 picked;
+uniform vec4 hover;
+uniform float wide;
+out vec4 o;
+${HL_BYTE}
+const vec2 TAPS[${SILHOUETTE_TAPS.length}] = vec2[${SILHOUETTE_TAPS.length}](${silhouetteTapList("vec2")});
+uint at(ivec2 c) {
+	ivec2 size = textureSize(mask, 0);
+	if (any(lessThan(c, ivec2(0))) || any(greaterThanEqual(c, size))) return 0u;
+	return hlByte(texelFetch(mask, c, 0).r);
+}
+void main() {
+	ivec2 c = ivec2(gl_FragCoord.xy);
+	if (at(c) != 0u) discard;
+	uint best = 0u;
+	for (int k = 0; k < ${SILHOUETTE_TAPS.length}; k++) {
+		uint s = at(c + ivec2(round(TAPS[k] * wide)));
+		if (s == ${MASK_PICKED}u) { best = s; break; }
+		if (s != 0u) best = s;
+	}
+	if (best == 0u) discard;
+	o = best == ${MASK_PICKED}u ? picked : hover;
+}`;
+
 interface Program {
 	program: WebGLProgram;
 	viewProj: WebGLUniformLocation | null;
@@ -2962,6 +3002,30 @@ export class WebGl2View implements ViewRenderer {
 		rowsFbo: WebGLFramebuffer;
 	} | null = null;
 	private hlPrograms: { mask: Program; rows: WebGLProgram; over: WebGLProgram } | null = null;
+	/** What Outline Silhouette lines; null, none. See silhouette.ts. */
+	private silhouette: Silhouette | null = null;
+	/** Its rows by id (FS_HL_MASK's hlRows), and the draws that hold one: found once a selection and a scene. */
+	private sil: {
+		picked: ReadonlySet<number>;
+		hover: ReadonlySet<number>;
+		rows: WebGLTexture;
+		count: number;
+		draws: unknown;
+		lists: Draw[];
+	} | null = null;
+	/** Its mask and the mask's depth at the view's size, and its programs, made when first drawn. */
+	private silTargets: {
+		width: number;
+		height: number;
+		mask: WebGLTexture;
+		depth: WebGLRenderbuffer;
+		fbo: WebGLFramebuffer;
+	} | null = null;
+	private silPrograms: { mask: Program; over: WebGLProgram } | null = null;
+	/** Its programs did not build: not tried again. */
+	private silFailed = false;
+	/** This frame's: where the mask was drawn, for the line; null, nothing to line. */
+	private silRect: PixelRect | null = null;
 	private scene?: PlaceScene;
 	// The glow: what gives light drawn small, blurred, and added over the
 	// finished frame, which is drawn off screen first for it.
@@ -5308,6 +5372,211 @@ export class WebGl2View implements ViewRenderer {
 		gl.enable(gl.DEPTH_TEST);
 	}
 
+	// -- Outline Silhouette: the picked parts into a mask, then a line round it (silhouette.ts) --
+
+	setSilhouette(silhouette: Silhouette | null): void {
+		this.silhouette = silhouette;
+		const was = this.sil;
+		if (was && silhouette && was.picked === silhouette.picked && was.hover === silhouette.hover)
+			return;
+		const gl = this.gl;
+		if (was) gl.deleteTexture(was.rows);
+		this.sil = null;
+		if (!silhouette) return;
+		// As setHighlights' rows: R16UI, HL_ROW_WIDTH a line.
+		const slots = silhouetteRows(silhouette);
+		const lines = Math.ceil(slots.length / HL_ROW_WIDTH);
+		const rows = new Uint16Array(lines * HL_ROW_WIDTH);
+		rows.set(slots);
+		const tex = gl.createTexture()!;
+		gl.activeTexture(gl.TEXTURE0);
+		gl.bindTexture(gl.TEXTURE_2D, tex);
+		gl.texImage2D(
+			gl.TEXTURE_2D,
+			0,
+			gl.R16UI,
+			HL_ROW_WIDTH,
+			lines,
+			0,
+			gl.RED_INTEGER,
+			gl.UNSIGNED_SHORT,
+			rows,
+		);
+		integerSampling(gl);
+		gl.bindTexture(gl.TEXTURE_2D, null);
+		this.sil = {
+			picked: silhouette.picked,
+			hover: silhouette.hover,
+			rows: tex,
+			count: slots.length,
+			draws: null,
+			lists: [],
+		};
+	}
+
+	/** Outline Silhouette's mask and its depth at the view's size, as highlightTargets'. */
+	private silhouetteTargets(): NonNullable<WebGl2View["silTargets"]> {
+		const gl = this.gl;
+		const was = this.silTargets;
+		if (was && was.width === this.width && was.height === this.height) return was;
+		if (was) {
+			gl.deleteTexture(was.mask);
+			gl.deleteRenderbuffer(was.depth);
+			gl.deleteFramebuffer(was.fbo);
+		}
+		const { width, height } = this;
+		// RGBA8, not R8UI: see HL_BYTE.
+		const mask = gl.createTexture()!;
+		gl.activeTexture(gl.TEXTURE0);
+		gl.bindTexture(gl.TEXTURE_2D, mask);
+		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+		integerSampling(gl);
+		gl.bindTexture(gl.TEXTURE_2D, null);
+		const depth = gl.createRenderbuffer()!;
+		gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+		gl.renderbufferStorage(gl.RENDERBUFFER, this.depthFormat(), width, height);
+		gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+		const fbo = gl.createFramebuffer()!;
+		gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, mask, 0);
+		gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+		const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+		if (status !== gl.FRAMEBUFFER_COMPLETE)
+			this.noteGpuError(`Outline Silhouette's mask is not complete (${glName(gl, status)})`);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		this.silTargets = { width, height, mask, depth, fbo };
+		return this.silTargets;
+	}
+
+	/**
+	 * Outline Silhouette's mask: the parts it lines, tested against the
+	 * place's depth where Hidden edges is off (setOutline's hideBehind), that
+	 * depth copied from `from` or drawn again where that is the canvas, as
+	 * drawHighlightMask's; else whole. Kept to their rectangle on the screen,
+	 * the line's width round it. Leaves no target bound.
+	 */
+	private drawSilhouetteMask(camera: Camera, from: WebGLFramebuffer | null): void {
+		this.silRect = null;
+		const s = this.silhouette;
+		const sil = this.sil;
+		if (!s || !sil || this.silFailed) return;
+		const gl = this.gl;
+		try {
+			this.silPrograms ??= {
+				mask: this.hlPrograms?.mask ?? this.link(VS, FS_HL_MASK),
+				over: this.link(VS_FULL_CELLS, FS_SIL_OVER).program,
+			};
+		} catch (err) {
+			this.silFailed = true;
+			this.noteGpuError(`Outline Silhouette's shaders did not build: ${String(err)}`);
+			return;
+		}
+		const { width: w, height: h } = this;
+		const wide = this.outlineWidth * (w / (this.canvas?.clientWidth || w));
+		const rect = screenRect(s.bounds, this.viewProj(camera), w, h, Math.ceil(wide) + 2);
+		if (!rect) return;
+		// Only the draws that hold one of its parts: found once for a selection and a scene.
+		if (sil.draws !== this.draws) {
+			sil.draws = this.draws;
+			sil.lists = [...this.draws, ...this.glass, ...this.clear].filter(
+				(d) =>
+					!!d.rows &&
+					(rowsIn(d.rows.data, d.rows.count, s.picked) ||
+						rowsIn(d.rows.data, d.rows.count, s.hover)),
+			);
+		}
+		const t = this.silhouetteTargets();
+		const occluded = this.hideBehind;
+		gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
+		gl.viewport(0, 0, w, h);
+		gl.clearBufferfv(gl.COLOR, 0, new Float32Array([0, 0, 0, 0]));
+		if (occluded) {
+			if (from) {
+				gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from);
+				gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.fbo);
+				gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+				gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
+			} else {
+				gl.clearDepth(this.farDepth);
+				gl.depthMask(true);
+				gl.clear(gl.DEPTH_BUFFER_BIT);
+				gl.enable(gl.DEPTH_TEST);
+				gl.depthFunc(this.nearer);
+				gl.drawBuffers([gl.NONE]);
+				this.scissorTo(rect);
+				this.depthOnly(camera, [...this.draws, ...this.glass]);
+				gl.disable(gl.SCISSOR_TEST);
+				gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+			}
+		}
+		const prog = this.silPrograms.mask;
+		this.use(prog, camera, false);
+		gl.activeTexture(gl.TEXTURE0);
+		gl.bindTexture(gl.TEXTURE_2D, sil.rows);
+		gl.uniform1i(this.loc(prog.program, "hlRows"), 0);
+		// Not AlwaysOnTop's pass, no see-through flag: every slot of the rows drawn.
+		gl.uniform4f(this.loc(prog.program, "hlPass"), 0, 0, sil.count, 0);
+		gl.depthMask(false);
+		gl.disable(gl.BLEND);
+		// Every face: a single-sided mesh seen from behind is still its shape.
+		gl.disable(gl.CULL_FACE);
+		if (occluded) {
+			gl.enable(gl.DEPTH_TEST);
+			gl.depthFunc(this.nearerOrEqual);
+		} else gl.disable(gl.DEPTH_TEST);
+		this.scissorTo(rect);
+		for (const d of sil.lists) {
+			gl.bindVertexArray(d.vao);
+			gl.drawElementsInstanced(gl.TRIANGLES, d.indexCount, d.type, 0, d.count);
+			this.tally.draws++;
+		}
+		gl.bindVertexArray(null);
+		gl.bindTexture(gl.TEXTURE_2D, null);
+		gl.disable(gl.SCISSOR_TEST);
+		gl.enable(gl.CULL_FACE);
+		gl.enable(gl.DEPTH_TEST);
+		gl.depthFunc(this.nearer);
+		gl.depthMask(true);
+		// Its depth is not read again.
+		gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		this.silRect = rect;
+	}
+
+	/** Outline Silhouette's line blended over the finished frame, from the mask drawSilhouetteMask drew. */
+	private drawSilhouetteOver(): void {
+		const s = this.silhouette;
+		const t = this.silTargets;
+		const progs = this.silPrograms;
+		const rect = this.silRect;
+		if (!s || !t || !progs || !rect) return;
+		const gl = this.gl;
+		const wide = this.outlineWidth * (this.width / (this.canvas?.clientWidth || this.width));
+		gl.disable(gl.DEPTH_TEST);
+		gl.disable(gl.CULL_FACE);
+		gl.depthMask(false);
+		gl.viewport(0, 0, this.width, this.height);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, this.shownFbo);
+		gl.useProgram(progs.over);
+		gl.activeTexture(gl.TEXTURE0);
+		gl.bindTexture(gl.TEXTURE_2D, t.mask);
+		gl.uniform1i(this.loc(progs.over, "mask"), 0);
+		gl.uniform4f(this.loc(progs.over, "picked"), SELECT[0], SELECT[1], SELECT[2], s.alpha[0]);
+		gl.uniform4f(this.loc(progs.over, "hover"), SELECT[0], SELECT[1], SELECT[2], s.alpha[1]);
+		gl.uniform1f(this.loc(progs.over, "wide"), wide);
+		gl.enable(gl.BLEND);
+		gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+		this.scissorTo(rect);
+		gl.drawArrays(gl.TRIANGLES, 0, 3);
+		this.tally.draws++;
+		gl.disable(gl.SCISSOR_TEST);
+		gl.disable(gl.BLEND);
+		gl.bindTexture(gl.TEXTURE_2D, null);
+		gl.depthMask(true);
+		gl.enable(gl.CULL_FACE);
+		gl.enable(gl.DEPTH_TEST);
+	}
+
 	/** The see-through parts sorted again when the camera has moved. */
 	private sortClear(eye: number[]): void {
 		const was = this.clearEye;
@@ -7271,7 +7540,14 @@ void main() {
 			gl.viewport(0, 0, this.width, this.height);
 			this.drawAdornments(camera, false);
 		}
-		// Highlight instances' mask, against the place's depth before it is let go.
+		// Highlight instances' mask, and Outline Silhouette's, against the place's depth before it is let go.
+		if (this.silhouette) {
+			this.drawSilhouetteMask(camera, composite ? this.sceneFbo : this.outFbo);
+			if (!composite && !hlOn) {
+				gl.bindFramebuffer(gl.FRAMEBUFFER, this.outFbo);
+				gl.viewport(0, 0, this.width, this.height);
+			}
+		}
 		if (hlOn) {
 			this.drawHighlightMask(camera, composite ? this.sceneFbo : this.outFbo);
 			if (!composite) {
@@ -7289,6 +7565,7 @@ void main() {
 		if (this.outFbo && this.outFbo !== this.shownFbo) this.antialiasPasses();
 		// Over the finished frame, as Studio draws them.
 		if (hlOn) this.drawHighlightOver();
+		if (this.silhouette) this.drawSilhouetteOver();
 		if (this.shownFbo) this.lensPass(camera, glowing);
 		clock?.mark("marks");
 		clock?.end();

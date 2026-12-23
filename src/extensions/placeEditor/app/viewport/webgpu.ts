@@ -210,6 +210,13 @@ import {
 	sameRows,
 } from "./rowMoves.js";
 import {
+	MASK_PICKED,
+	type Silhouette,
+	SILHOUETTE_TAPS,
+	silhouetteRows,
+	silhouetteTapList,
+} from "./silhouette.js";
+import {
 	destroySketchbookTargets,
 	SKETCHBOOK_SLOT_STEP,
 	type SketchbookCloudInk,
@@ -371,6 +378,7 @@ import {
 	type RenderStats,
 	reflectionCell,
 	renderDebug,
+	SELECT,
 	SELECT_WIDTH,
 	SKY_BLOCK,
 	SKY_CELL,
@@ -8137,6 +8145,309 @@ fn at(c: vec2i) -> u32 {
 		over.end();
 	}
 
+	// -- Outline Silhouette: the picked parts into a mask, then a line round it (silhouette.ts) --
+
+	/** What Outline Silhouette lines; null, none. */
+	private silhouette: Silhouette | null = null;
+	/** Its rows by id (vsMask's hlRows), their group, and the draws that hold one: found once a selection and a scene. */
+	private sil: {
+		picked: ReadonlySet<number>;
+		hover: ReadonlySet<number>;
+		rows: GPUBuffer;
+		group: GPUBindGroup | null;
+		layout: GPUBindGroupLayout | null;
+		draws: Draw[] | null;
+		lists: Draw[][];
+	} | null = null;
+	/** The mask at the drawn size, and its overlay's group, made when first drawn. */
+	private silMask?: GPUTexture;
+	private silOverGroup: {
+		group: GPUBindGroup;
+		mask: GPUTexture;
+		layout: GPUBindGroupLayout;
+	} | null = null;
+	/** Highlights' block for vsMask, nothing in it asked of; and the line's colours and width. */
+	private silBlocks?: { hl: GPUBuffer; line: GPUBuffer };
+	private silPipes?: {
+		samples: number;
+		occluded: GPURenderPipeline;
+		through: GPURenderPipeline;
+		overlay: GPURenderPipeline;
+		maskLayout: GPUBindGroupLayout;
+		overlayLayout: GPUBindGroupLayout;
+	};
+	/** This frame's: where the mask was drawn, for the line; null, nothing to line. */
+	private silRect: PixelRect | null = null;
+
+	setSilhouette(silhouette: Silhouette | null): void {
+		this.silhouette = silhouette;
+		const was = this.sil;
+		if (was && silhouette && was.picked === silhouette.picked && was.hover === silhouette.hover)
+			return;
+		was?.rows.destroy();
+		this.sil = silhouette
+			? {
+					picked: silhouette.picked,
+					hover: silhouette.hover,
+					rows: this.make(silhouetteRows(silhouette), BUFFER.STORAGE),
+					group: null,
+					layout: null,
+					draws: null,
+					lists: [],
+				}
+			: null;
+	}
+
+	/** The mask's two pipelines, against the place's depth and through it, and the line's, for this view's samples. */
+	private silhouettePipes(): NonNullable<WebGpuView["silPipes"]> | null {
+		if (this.silPipes?.samples === this.samples) return this.silPipes;
+		const samples = this.samples;
+		const key = `Outline Silhouette's pipelines (${samples} samples)`;
+		if (this.building.has(key)) return null;
+		const module = this.partModule;
+		const buffers = this.partBuffers;
+		if (!module || !buffers) return null;
+		const d = this.device;
+		const maskLayout = d.createBindGroupLayout({
+			entries: [
+				{ binding: 2, visibility: STAGE.VERTEX, buffer: { type: "read-only-storage" } },
+				{ binding: 3, visibility: STAGE.VERTEX, buffer: {} },
+			],
+		});
+		// Every face: a single-sided mesh seen from behind is still its shape.
+		const mask = (occluded: boolean) =>
+			d.createRenderPipelineAsync({
+				layout: d.createPipelineLayout({ bindGroupLayouts: [this.layout, maskLayout] }),
+				vertex: { module, entryPoint: "vsMask", buffers, constants: { HL_ON_TOP: 0 } },
+				fragment: { module, entryPoint: "fsMask", targets: [{ format: "r8uint" }] },
+				primitive: { topology: "triangle-list", cullMode: "none" },
+				// Hidden edges off: where the part is the nearest thing drawn, as Highlights' Occluded.
+				...(occluded
+					? {
+							depthStencil: {
+								format: "depth32float" as const,
+								depthWriteEnabled: false,
+								depthCompare: "greater-equal" as const,
+							},
+						}
+					: {}),
+				multisample: { count: samples },
+			});
+		const many = samples > 1;
+		const taps = SILHOUETTE_TAPS.length;
+		const overlayModule = d.createShaderModule({
+			code: /* wgsl */ `
+struct SilU { picked: vec4f, hover: vec4f, info: vec4f };
+@group(0) @binding(0) var mask: ${many ? "texture_multisampled_2d<u32>" : "texture_2d<u32>"};
+@group(0) @binding(1) var<uniform> su: SilU;
+var<private> TAPS: array<vec2f, ${taps}> = array<vec2f, ${taps}>(${silhouetteTapList("vec2f")});
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+	let q = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+	return vec4f(q * 2.0 - 1.0, 0.0, 1.0);
+}
+fn at(c: vec2i) -> u32 {
+	let size = vec2i(textureDimensions(mask));
+	if (any(c < vec2i(0)) || any(c >= size)) { return 0u; }
+	return textureLoad(mask, c, 0).r;
+}
+// Outside the mask, the line where any of it is within su.info.x pixels,
+// looked for along TAPS: round what is picked where that is near, else
+// round what the pointer is over.
+@fragment fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+	let c = vec2i(pos.xy);
+	if (at(c) != 0u) { discard; }
+	var best = 0u;
+	for (var k = 0; k < ${taps}; k++) {
+		let s = at(c + vec2i(round(TAPS[k] * su.info.x)));
+		if (s == ${MASK_PICKED}u) { best = s; break; }
+		if (s != 0u) { best = s; }
+	}
+	if (best == 0u) { discard; }
+	return select(su.hover, su.picked, best == ${MASK_PICKED}u);
+}`,
+		});
+		const overlayLayout = d.createBindGroupLayout({
+			entries: [
+				{
+					binding: 0,
+					visibility: STAGE.FRAGMENT,
+					texture: { sampleType: "uint", multisampled: many },
+				},
+				{ binding: 1, visibility: STAGE.FRAGMENT, buffer: {} },
+			],
+		});
+		const overlay = d.createRenderPipelineAsync({
+			layout: d.createPipelineLayout({ bindGroupLayouts: [overlayLayout] }),
+			vertex: { module: overlayModule, entryPoint: "vs" },
+			fragment: {
+				module: overlayModule,
+				entryPoint: "fs",
+				targets: [
+					{
+						format: this.format,
+						blend: {
+							color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
+							alpha: { srcFactor: "zero", dstFactor: "one" },
+						},
+					},
+				],
+			},
+			primitive: { topology: "triangle-list" },
+		});
+		this.buildLater(
+			key,
+			() => Promise.all([mask(true), mask(false), overlay]),
+			([occluded, through, overlayPipe]) => {
+				if (this.samples !== samples) return;
+				this.silPipes = {
+					samples,
+					occluded,
+					through,
+					overlay: overlayPipe,
+					maskLayout,
+					overlayLayout,
+				};
+				this.silOverGroup = null;
+			},
+		);
+		// Built away from the frame: none drawn until they are.
+		return null;
+	}
+
+	/**
+	 * Outline Silhouette's mask: the parts it lines, tested against the
+	 * place's depth where Hidden edges is off (setOutline's hideBehind), else
+	 * whole. Kept to their rectangle on the screen, the line's width round it.
+	 * `keepDepth`: Highlights read the depth after.
+	 */
+	private drawSilhouetteMask(encoder: GPUCommandEncoder, keepDepth: boolean): void {
+		this.silRect = null;
+		const s = this.silhouette;
+		const sil = this.sil;
+		const occluded = this.hideBehind;
+		if (!s || !sil || !this.frameVp || (occluded && !this.depth)) return;
+		const pipes = this.silhouettePipes();
+		if (!pipes) return;
+		const rect = screenRect(
+			s.bounds,
+			this.frameVp,
+			this.width,
+			this.height,
+			Math.ceil(this.band()) + 2,
+		);
+		if (!rect) return;
+		const d = this.device;
+		let mask = this.silMask;
+		if (
+			!mask ||
+			mask.width !== this.width ||
+			mask.height !== this.height ||
+			mask.sampleCount !== this.samples
+		) {
+			mask?.destroy();
+			mask = d.createTexture({
+				size: [this.width, this.height],
+				format: "r8uint",
+				sampleCount: this.samples,
+				usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
+			});
+			this.silMask = mask;
+		}
+		this.silBlocks ??= {
+			hl: this.make(new Float32Array(32 * 8 + 4), BUFFER.UNIFORM),
+			line: this.make(new Float32Array(12), BUFFER.UNIFORM),
+		};
+		if (!sil.group || sil.layout !== pipes.maskLayout) {
+			sil.layout = pipes.maskLayout;
+			sil.group = d.createBindGroup({
+				layout: pipes.maskLayout,
+				entries: [
+					{ binding: 2, resource: { buffer: sil.rows } },
+					{ binding: 3, resource: { buffer: this.silBlocks.hl } },
+				],
+			});
+		}
+		// Only the draws that hold one of its parts: found once for a selection and a scene.
+		if (sil.draws !== this.draws) {
+			sil.draws = this.draws;
+			sil.lists = [this.draws, this.glass, this.clear].map((list) =>
+				list.filter(
+					(draw) =>
+						!!draw.rows &&
+						(rowsIn(draw.rows.data, draw.rows.count, s.picked) ||
+							rowsIn(draw.rows.data, draw.rows.count, s.hover)),
+				),
+			);
+		}
+		const pass = encoder.beginRenderPass({
+			timestampWrites: this.stamp(null),
+			colorAttachments: [
+				{
+					view: viewOf(mask),
+					clearValue: { r: 0, g: 0, b: 0, a: 0 },
+					loadOp: "clear",
+					storeOp: "store",
+				},
+			],
+			...(occluded
+				? {
+						depthStencilAttachment: {
+							view: viewOf(this.depth!),
+							depthLoadOp: "load" as const,
+							depthStoreOp: keepDepth ? ("store" as const) : ("discard" as const),
+						},
+					}
+				: {}),
+		});
+		pass.setScissorRect(rect.x0, rect.y0, rect.x1 - rect.x0, rect.y1 - rect.y0);
+		pass.setPipeline(occluded ? pipes.occluded : pipes.through);
+		pass.setBindGroup(0, this.bind);
+		pass.setBindGroup(1, sil.group);
+		for (const list of sil.lists) this.solids(pass, list, true);
+		pass.end();
+		this.silRect = rect;
+	}
+
+	/** Outline Silhouette's line over the finished picture in `target`, from the mask drawSilhouetteMask drew. */
+	private drawSilhouetteOver(encoder: GPUCommandEncoder, target: GPUTextureView): void {
+		const s = this.silhouette;
+		const rect = this.silRect;
+		const pipes = this.silPipes;
+		const mask = this.silMask;
+		const blocks = this.silBlocks;
+		if (!s || !rect || !pipes || !mask || !blocks) return;
+		const d = this.device;
+		let group = this.silOverGroup;
+		if (!group || group.mask !== mask || group.layout !== pipes.overlayLayout) {
+			group = {
+				mask,
+				layout: pipes.overlayLayout,
+				group: d.createBindGroup({
+					layout: pipes.overlayLayout,
+					entries: [
+						{ binding: 0, resource: viewOf(mask) },
+						{ binding: 1, resource: { buffer: blocks.line } },
+					],
+				}),
+			};
+			this.silOverGroup = group;
+		}
+		d.queue.writeBuffer(
+			blocks.line,
+			0,
+			new Float32Array([...SELECT, s.alpha[0], ...SELECT, s.alpha[1], this.band(), 0, 0, 0]),
+		);
+		const over = encoder.beginRenderPass({
+			timestampWrites: this.stamp(null),
+			colorAttachments: [{ view: target, loadOp: "load", storeOp: "store" }],
+		});
+		over.setScissorRect(rect.x0, rect.y0, rect.x1 - rect.x0, rect.y1 - rect.y0);
+		over.setPipeline(pipes.overlay);
+		over.setBindGroup(0, group.group);
+		over.draw(3);
+		over.end();
+	}
+
 	/** Terrain's blocks and their draws, by block: see setTerrain. */
 	private terrainDraws = new Map<string, { block: TerrainBlock; draw: Draw }>();
 	/** The terrain's draws, kept across setScene, which leaves them to setTerrain to destroy. */
@@ -11282,6 +11593,9 @@ fn at(c: vec2i) -> u32 {
 		// Highlight instances, over the picture as Studio draws them: not on a heatmap or the wireframe.
 		const hlOn =
 			this.hl !== null && !heat && !wire && featureOn(this.render.features, "highlightObjects");
+		// Outline Silhouette's mask is tested against the place's depth with
+		// Hidden edges off: the depth kept to the end, as for Highlights.
+		const maskDepth = hlOn || (!!this.silhouette && this.hideBehind);
 		// The heatmaps and the wireframe are the place's shapes alone; the sun
 		// maps' tints are left as they are drawn.
 		const tinted = mode === "sunMaps";
@@ -11797,7 +12111,7 @@ fn at(c: vec2i) -> u32 {
 		}
 		if (halfFx) this.redrawn.particlesHalf++;
 		const depthPast =
-			hlOn ||
+			maskDepth ||
 			halfFx ||
 			(!!glow &&
 				(this.handleDraws.length > 0 ||
@@ -12136,7 +12450,7 @@ fn at(c: vec2i) -> u32 {
 					view: viewOf(this.depth!),
 					depthClearValue: 0,
 					depthLoadOp: depthPast ? "load" : "clear",
-					depthStoreOp: hlOn ? "store" : "discard",
+					depthStoreOp: maskDepth ? "store" : "discard",
 				},
 			});
 			if (dofLaid && this.dofOver && this.compositeGroup && this.dofGroup) {
@@ -12212,7 +12526,7 @@ fn at(c: vec2i) -> u32 {
 					view: viewOf(this.depth!),
 					depthClearValue: 0,
 					depthLoadOp: depthLater || sketch || painted ? "load" : "clear",
-					depthStoreOp: hlOn || sketch || painted ? "store" : "discard",
+					depthStoreOp: maskDepth || sketch || painted ? "store" : "discard",
 				},
 			});
 			// A blur not gathered (dofSlightTest) is laid by the composite that reads
@@ -12340,7 +12654,7 @@ fn at(c: vec2i) -> u32 {
 					depthStencilAttachment: {
 						view: viewOf(this.depth!),
 						depthLoadOp: "load",
-						depthStoreOp: hlOn ? "store" : "discard",
+						depthStoreOp: maskDepth ? "store" : "discard",
 					},
 				});
 				sketch.passes.lay(pass);
@@ -12389,7 +12703,7 @@ fn at(c: vec2i) -> u32 {
 					depthStencilAttachment: {
 						view: viewOf(this.depth!),
 						depthLoadOp: "load",
-						depthStoreOp: hlOn ? "store" : "discard",
+						depthStoreOp: maskDepth ? "store" : "discard",
 					},
 				});
 				painted.passes.lay(pass);
@@ -12421,7 +12735,10 @@ fn at(c: vec2i) -> u32 {
 		}
 		pass.end();
 		if (aaOn) this.antialiasPasses(encoder, final);
+		// The silhouette's mask before Highlights' pass lets the depth go; its line over them.
+		if (this.silhouette) this.drawSilhouetteMask(encoder, hlOn);
 		if (hlOn) this.drawHighlights(encoder, final);
+		if (this.silhouette) this.drawSilhouetteOver(encoder, final);
 		let last: Stage = pageLaid
 			? "sketchbook"
 			: paintLaid

@@ -26,6 +26,7 @@ import { REALTIME_AMBIENT, REALTIME_LIGHTS, REALTIME_REFLECTIONS, STUDIO_TOP } f
 import { lookAt, type Mat4, multiply } from "./math.js";
 import type { Probe, StageFrame, StageSink } from "./profile.js";
 import { featureBits, type RenderFeatures, STUDIO_FEATURES } from "./renderFeatures.js";
+import type { Silhouette } from "./silhouette.js";
 import type { SsrQuality } from "./ssr.js";
 import type { TerrainFill } from "./terrainFill.js";
 import type { UpscaleMode } from "./upscale.js";
@@ -127,6 +128,12 @@ export interface ViewRenderer {
 	setSelection(boxes: Float32Array, parts?: ReadonlySet<number>, picked?: Float32Array): void;
 	/** How wide the outline is, in CSS pixels, and whether what is in front of it hides it. */
 	setOutline(width: number, hideBehind: boolean): void;
+	/**
+	 * Outline Silhouette: a line round the picked parts' shape on the screen,
+	 * and a fainter one round the parts the pointer is over, at setOutline's
+	 * width and depth; null, none. See silhouette.ts.
+	 */
+	setSilhouette?(silhouette: Silhouette | null): void;
 	/** Whether see-through Glass hides the see-through parts behind it, as it does in Studio. */
 	setGlassHides(on: boolean): void;
 	/** Coloured lines over everything -- a tool's handles: x, y, z, r, g, b for each end. */

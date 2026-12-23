@@ -28,6 +28,7 @@ import {
 	unionsBuilt,
 	unionsWaiting,
 } from "../../core/unions.js";
+import type { OutlineMode } from "../../settings.js";
 import {
 	autoBuildWanted,
 	markShadersBuilt,
@@ -61,7 +62,7 @@ import {
 import { type AntialiasMode, antialiasInfo, TAA_FRAMES } from "./antialias.js";
 import { type AssetGaps, type AssetProgress, AssetTally, assetsPending } from "./assetProgress.js";
 import type { AutomaticChoices } from "./automaticLines.js";
-import { boxAround } from "./box.js";
+import { boxAround, outlineBox } from "./box.js";
 import { BROWSER_CAP_HINT, BrowserCapWatch, cappedGaps } from "./browserCap.js";
 import {
 	CAPTURE_HIDES,
@@ -221,6 +222,7 @@ import {
 import { DragResampler, type Step } from "./resample.js";
 import { keepRows, sameIds, stepShown, type ViewKept, wayBack } from "./rowsKept.js";
 import { shadersFirst } from "./shadersFirst.js";
+import { boundsOf, type Silhouette } from "./silhouette.js";
 import { sketchbookNotes } from "./sketchbook.js";
 import { SOAK_FRAMES, type SoakResult, type SoakWindow } from "./soak.js";
 import { clampSpeed, SPEED_NOTCH } from "./speed.js";
@@ -310,6 +312,8 @@ export interface ViewportOptions {
 	renderer: "auto" | "webgpu" | "webgl2";
 	/** In CSS pixels. */
 	outlineWidth: number;
+	/** What the outline is drawn round: see OUTLINE_MODES. Unset, Axis-Aligned Bounds Box. */
+	outlineMode?: OutlineMode;
 	/** What is in front of an outline hides it, rather than the outline showing through. */
 	hideBehind: boolean;
 	/** See-through Glass hides the see-through parts behind it, as it does in Studio. */
@@ -420,6 +424,13 @@ const PIVOT_GRIP = 10;
 /** The outline round what is picked, and the fainter one round what the pointer is over. */
 const PICKED_ALPHA = 255;
 const HOVER_ALPHA = 105;
+const EMPTY_IDS: ReadonlySet<number> = new Set();
+
+/** Outline Silhouette's parts for what is picked and what the pointer is over, each kept by its list. */
+interface ControllerSilhouetteKept {
+	picked: { of: readonly number[]; parts: ReadonlySet<number> } | null;
+	hover: { of: readonly number[]; parts: ReadonlySet<number> } | null;
+}
 
 import { isMac, readPreferences, wheelAction } from "../../../../app/preferences.js";
 import { lowMemory, touchScreen } from "../../touch.js";
@@ -1023,6 +1034,8 @@ export class ViewportController {
 	private host: ViewportPlace | null = null;
 	/** Each drawn part's 14 words, by its row in the DataModel browser. */
 	private words = new Map<number, Float32Array>();
+	/** The rows the view draws, by id: what Outline Silhouette can line (a union waiting for its parts is not one). */
+	private drawnIds = new Set<number>();
 	private kids: number[][] = [];
 	/** Pivots from the scene: see `PlaceScene.pivots`. */
 	private pivots: Record<number, number[]> = {};
@@ -1203,15 +1216,19 @@ export class ViewportController {
 	/** What the controller keeps of a place for picking, boxes and the summary. */
 	private adopt(place: ViewportPlace): void {
 		this.words.clear();
+		this.drawnIds = new Set();
+		this.silhouetteKept = { picked: null, hover: null };
 		for (const set of [place.kinds, place.translucent])
 			for (const k of SCENE_KINDS) {
 				const { data, count } = set[k];
 				const u = new Uint32Array(data.buffer, data.byteOffset, data.length);
-				for (let i = 0; i < count; i++)
+				for (let i = 0; i < count; i++) {
 					this.words.set(
 						u[i * SCENE_STRIDE + 13],
 						data.slice(i * SCENE_STRIDE, (i + 1) * SCENE_STRIDE),
 					);
+					this.drawnIds.add(u[i * SCENE_STRIDE + 13]);
+				}
 			}
 		this.pivots = place.pivots ?? {};
 		this.boxesMoved();
@@ -1349,11 +1366,71 @@ export class ViewportController {
 	 * capture keeps, as it is the page's and no mark of the editor's.
 	 */
 	private showSelection(): void {
+		const silhouette = this.outlineMode() === "silhouette";
 		this.view?.setSelection(
 			this.outlines(),
 			this.pickedParts(),
-			this.hidden("selection") ? this.boxesOf(this.selection, PICKED_ALPHA) : undefined,
+			this.hidden("selection") || silhouette
+				? this.boxesOf(this.selection, PICKED_ALPHA)
+				: undefined,
 		);
+		this.view?.setSilhouette?.(silhouette ? this.silhouette() : null);
+	}
+
+	private outlineMode(): OutlineMode {
+		return this.options.outlineMode ?? "axis";
+	}
+
+	/**
+	 * Outline Silhouette's parts: those drawn in what is picked and in what
+	 * the pointer is over, and boxes round them for where on the screen the
+	 * line can be. Null where neither has a drawn part.
+	 */
+	private silhouette(): Silhouette | null {
+		const picked = this.hidden("selection") ? [] : this.selection;
+		const over = this.hovered();
+		const parts = this.silhouetteParts(picked, "picked");
+		const hover = over === null ? EMPTY_IDS : this.silhouetteParts([over], "hover");
+		if (parts.size === 0 && hover.size === 0) return null;
+		const boxes = [
+			...picked.filter((i) => this.drawsParts(i)),
+			...(over !== null && hover.size > 0 ? [over] : []),
+		];
+		return {
+			picked: parts,
+			hover,
+			bounds: boundsOf(this.boxesOf(boxes, PICKED_ALPHA)),
+			alpha: [PICKED_ALPHA / 255, HOVER_ALPHA / 255],
+		};
+	}
+
+	/**
+	 * Every drawn part in these, by its row's id: the same set for the same
+	 * list until the place is another, so a view keeps what it made of it
+	 * through a drag's frames and the pointer's moves.
+	 */
+	private silhouetteParts(
+		indices: readonly number[],
+		slot: keyof ControllerSilhouetteKept,
+	): ReadonlySet<number> {
+		const kept = this.silhouetteKept[slot];
+		if (kept && (kept.of === indices || sameItems(kept.of, indices))) return kept.parts;
+		const parts = new Set<number>();
+		const visit = (i: number) => {
+			if (this.drawnIds.has(i)) parts.add(i);
+			for (const k of this.kids[i] ?? []) visit(k);
+		};
+		for (const index of indices) visit(index);
+		this.silhouetteKept[slot] = { of: indices, parts };
+		return parts;
+	}
+	private silhouetteKept: ControllerSilhouetteKept = { picked: null, hover: null };
+
+	/** Whether there is a drawn part in this instance, or it is one. */
+	private drawsParts(index: number): boolean {
+		if (this.drawnIds.has(index)) return true;
+		for (const k of this.kids[index] ?? []) if (this.drawsParts(k)) return true;
+		return false;
 	}
 
 	/**
@@ -1376,25 +1453,45 @@ export class ViewportController {
 	}
 	private partsKept: { of: readonly number[]; parts: ReadonlySet<number> } | null = null;
 
-	/** Each thing picked, solid, and what the pointer is over, faint, each in the selection's blue. */
+	/**
+	 * Each thing picked, solid, and what the pointer is over, faint, each in
+	 * the selection's blue, as Outline Mode boxes them. Outline Silhouette
+	 * lines their shapes instead (silhouette): a box only for what has no
+	 * drawn part of its own to line.
+	 */
 	private outlines(): Float32Array {
+		const boxed =
+			this.outlineMode() === "silhouette"
+				? (list: readonly number[]) => list.filter((i) => !this.drawsParts(i))
+				: (list: readonly number[]) => list;
 		const picked = this.hidden("selection") ? [] : this.selection;
-		const over =
-			!this.hidden("hover") && this.hover !== null && !this.selection.includes(this.hover)
-				? this.boxesOf([this.hover], HOVER_ALPHA)
-				: new Float32Array(0);
-		const solid = this.boxesOf(picked, PICKED_ALPHA);
-		const out = new Float32Array(solid.length + over.length);
+		const over = this.hovered();
+		const faint =
+			over === null ? new Float32Array(0) : this.boxesOf(boxed([over]), HOVER_ALPHA, true);
+		const solid = this.boxesOf(boxed(picked), PICKED_ALPHA, true);
+		const out = new Float32Array(solid.length + faint.length);
 		out.set(solid);
-		out.set(over, solid.length);
+		out.set(faint, solid.length);
 		return out;
 	}
 
-	/** Each of `indices`' boxes, in the selection's blue at `alpha`. */
-	private boxesOf(indices: readonly number[], alpha: number): Float32Array {
+	/** What the pointer is over, outlined faintly: not when it is picked, or hidden. */
+	private hovered(): number | null {
+		return !this.hidden("hover") && this.hover !== null && !this.selection.includes(this.hover)
+			? this.hover
+			: null;
+	}
+
+	/**
+	 * Each of `indices`' boxes, in the selection's blue at `alpha`. `asShown`:
+	 * square to the world where Outline Mode is World Aligned Bounds Box;
+	 * else each on its own axes (boxFor), as before 1.1.0-rc.27.
+	 */
+	private boxesOf(indices: readonly number[], alpha: number, asShown = false): Float32Array {
+		const world = asShown && this.outlineMode() === "world";
 		const boxes: Float32Array[] = [];
 		for (const index of indices) {
-			const box = this.boxFor(index);
+			const box = world ? outlineBox("world", this.rowsOf([index])) : this.boxFor(index);
 			if (box.length >= SCENE_STRIDE) boxes.push(tintedOutline(box, alpha));
 		}
 		const out = new Float32Array(boxes.length * SCENE_STRIDE);
@@ -1667,6 +1764,7 @@ export class ViewportController {
 			return;
 		}
 		this.view.setOutline(options.outlineWidth, options.hideBehind);
+		if ((was.outlineMode ?? "axis") !== (options.outlineMode ?? "axis")) this.refreshSelection();
 		this.view.setGlassHides(options.glassHides);
 		this.view.setPostEffects(options.postEffects);
 		if (was.renderScale !== options.renderScale) this.dynamic.reset();
@@ -2283,7 +2381,7 @@ export class ViewportController {
 		const kept = this.boxKept;
 		if (kept && kept.of === indices) return kept.box;
 		const pivot = indices.length === 1 ? this.pivots[indices[0]] : undefined;
-		const box = boxAround(this.rowsOf(indices), pivot);
+		const box = outlineBox("axis", this.rowsOf(indices), undefined, pivot);
 		if (indices === this.selection) this.boxKept = { of: indices, box };
 		return box;
 	}

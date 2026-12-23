@@ -737,6 +737,7 @@ export function App() {
 			({
 				renderer: sceneView.renderer,
 				outlineWidth: OUTLINE_WIDTHS[sceneView.outlineWidth],
+				outlineMode: sceneView.outlineMode,
 				hideBehind: !sceneView.outlineThrough,
 				glassHides: sceneView.glassHides,
 				postEffects: sceneView.postEffects,
@@ -792,6 +793,7 @@ export function App() {
 		[
 			sceneView.renderer,
 			sceneView.outlineWidth,
+			sceneView.outlineMode,
 			sceneView.outlineThrough,
 			sceneView.glassHides,
 			sceneView.postEffects,

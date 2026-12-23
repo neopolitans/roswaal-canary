@@ -15,6 +15,19 @@ import { lowMemory } from "./touch.js";
 export const OUTLINE_WIDTHS = { thin: 2, medium: 3.5, thick: 5 } as const;
 export type OutlineWidth = keyof typeof OUTLINE_WIDTHS;
 
+/**
+ * What the selection outline is drawn round: the picked parts' shape on the
+ * screen, a box square to the picked thing's own axes (a part's CFrame, a
+ * Model's pivot), or a box square to the world. The box on its own axes is
+ * what was drawn before 1.1.0-rc.27.
+ */
+export const OUTLINE_MODES = [
+	{ value: "silhouette", label: "Outline Silhouette" },
+	{ value: "axis", label: "Axis-Aligned Bounds Box" },
+	{ value: "world", label: "World Aligned Bounds Box" },
+] as const;
+export type OutlineMode = (typeof OUTLINE_MODES)[number]["value"];
+
 /** What draws the place in 3D, by name. */
 export const VIEWPORT_RENDERERS = [
 	{ value: "auto", label: "Automatic" },
@@ -296,7 +309,9 @@ export interface PlaceEditorSettings {
 	/** Stored as `antialiasing`: 1.1.0-canary.6 saved `antialias` as "4" for everyone. */
 	antialiasing: ViewportAntialias;
 	outlineWidth: OutlineWidth;
-	/** The outline shows through what is in front of it, as Studio's does. */
+	/** What the outline is drawn round: see OUTLINE_MODES. */
+	outlineMode: OutlineMode;
+	/** The outline shows through what is in front of it. Off by default from 1.1.0-rc.27. */
 	outlineThrough: boolean;
 	/** Alt and a click picks one Model further in each time, rather than the part. */
 	altClickSteps: boolean;
@@ -635,13 +650,23 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 				],
 			},
 			{
+				key: "outlineMode",
+				title: "Outline Mode",
+				help: "What the selection outline is drawn round.",
+				detail:
+					"Outline Silhouette follows the picked parts' own shape on the screen, a Model's outer edge only, and draws them once more while something is picked. Axis-Aligned Bounds Box is a box on the picked thing's own axes: a part's, or a Model's pivot. World Aligned Bounds Box is a box square to the world.",
+				type: "choice",
+				default: "axis",
+				choices: OUTLINE_MODES,
+			},
+			{
 				key: "outlineThrough",
 				legacy: "outlineThrough",
 				title: "Hidden edges",
 				help: "The outline shows through parts in front.",
-				detail: "As Studio's does. Off, parts in front hide the outline.",
+				detail: "As Studio's does. Off, the default, parts in front hide the outline.",
 				type: "boolean",
-				default: true,
+				default: false,
 				on: "Shown through parts",
 				off: "Hidden by parts in front",
 			},

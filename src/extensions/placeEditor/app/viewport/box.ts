@@ -46,3 +46,20 @@ export function boxAround(
 	out.set([...column(0), ...column(1), ...column(2), ...centre]);
 	return out;
 }
+
+/**
+ * The box Outline Mode draws round one picked thing. "axis", Axis-Aligned
+ * Bounds Box: a part's own box (`own`, its row), else the box round its
+ * parts square to its pivot (a Model's), else to the world (a Folder has no
+ * frame), as before 1.1.0-rc.27. "world", World Aligned Bounds Box: the box
+ * round its parts square to the world, a single turned part's too.
+ */
+export function outlineBox(
+	mode: "axis" | "world",
+	parts: readonly ArrayLike<number>[],
+	own?: Float32Array,
+	pivot?: readonly number[],
+): Float32Array {
+	if (mode === "world") return boxAround(parts);
+	return own ?? boxAround(parts, pivot);
+}

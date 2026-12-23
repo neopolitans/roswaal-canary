@@ -254,4 +254,78 @@ describe.skipIf(!found)("adornments on Dawn", () => {
 			expect(at(after.bytes, [0, 12, -40])).toEqual(at(before.bytes, [0, 12, -40]));
 			view.destroy();
 		}, 120_000);
+
+	it("draws a SelectionBox with no Adornee round the part it is in", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		// A part in the open at x 8; with a SelectionBox in it, Adornee not set.
+		const scene = (box: boolean) => {
+			const target = part([8, 5, 0], [4, 4, 4], [120, 120, 120]);
+			if (box) {
+				const sel = inst("SelectionBox", {
+					Color3: ["Color3", [1, 0, 1]],
+					LineThickness: ["Float32", 1],
+				});
+				sel.parent = target;
+				target.children.push(sel);
+			}
+			const workspace = inst("Workspace", {}, [
+				part([0, -1, 0], [200, 2, 200], [90, 110, 90]),
+				target,
+			]);
+			let n = 0;
+			const order = new Map<RbxInstance, number>();
+			const walk = (at: RbxInstance) => {
+				order.set(at, n++);
+				for (const c of at.children) walk(c);
+			};
+			walk(workspace);
+			return buildPlaceScene(workspace, (i) => order.get(i));
+		};
+		const bare = scene(false);
+		await view.init(canvas as unknown as HTMLCanvasElement, bare);
+		view.resize(WIDTH, HEIGHT);
+		const q = qualityLevel(21);
+		const features = onThisDevice(q.features);
+		view.setQuality(viewQuality(q, 1));
+		view.setRender({ ...DEFAULT_RENDER, features });
+		view.setLighting(litFor(readLighting(blankPlace()), features));
+		const shown = async (next: PlaceScene) => {
+			view.setScene(next);
+			const building = (view as unknown as { building: Set<string> }).building;
+			const adorn = () => (view as unknown as { adorn: { pipeline: unknown } | null }).adorn;
+			for (
+				let i = 0;
+				i < 4 || ((building.size > 0 || (adorn() && !adorn()?.pipeline)) && i < 200);
+				i++
+			) {
+				view.draw(camera);
+				await view.settled();
+				if (i >= 4) await new Promise((r) => setTimeout(r, 25));
+			}
+			view.draw(camera);
+			await view.settled();
+			const drawn = current();
+			if (!drawn) throw new Error("nothing drawn");
+			return { bytes: await pixels(drawn.device, drawn.texture), format: drawn.format };
+		};
+		const before = await shown(bare);
+		const withBox = scene(true);
+		expect(withBox.adornments?.depth.block?.length).toBeGreaterThan(0);
+		const after = await shown(withBox);
+		expect(view.gpuErrors()).toEqual([]);
+		const red = after.format.startsWith("bgra") ? 2 : 0;
+		const at = (bytes: Uint8Array, p: number[]) => {
+			const [x, y] = onScreen(p);
+			const i = (y * WIDTH + x) * 4;
+			return [bytes[i + red], bytes[i + 1], bytes[i + 2 - red]];
+		};
+		// The bar along the part's top front edge, just outside it, in Color3.
+		expect(at(after.bytes, [8, 7.5, 2.5])).toEqual([255, 0, 255]);
+		expect(at(before.bytes, [8, 7.5, 2.5])).not.toEqual([255, 0, 255]);
+		// The part's front face, inside the bars, as it was.
+		expect(at(after.bytes, [8, 5, 2])).toEqual(at(before.bytes, [8, 5, 2]));
+		view.destroy();
+	}, 120_000);
 });

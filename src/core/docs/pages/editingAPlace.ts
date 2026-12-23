@@ -123,10 +123,13 @@ export function editingAPlacePage(): DocPage {
 				rows: [
 					[
 						"True or false, numbers, text, enums, colours and BrickColors; vectors, sizes, UDims, " +
-							"UDim2s, ranges and rects, a field a component; CFrames, as a Position and an " +
-							"Orientation in degrees; and references, picked from the place's instances of the " +
-							"class they take. On properties a script can set. Attributes and tags too, added " +
-							"and removed with the + and × beside them, and names, on anything but a service",
+							"UDim2s, ranges and rects, a field a component; Faces and Axes, a toggle each; " +
+							"CFrames, as a Position and an Orientation in degrees; and references, picked from " +
+							"a list of the place's instances of the class they take, or tapped in the 3D view " +
+							"or DataModel after the pick button beside them, and cleared with ×. A Model's " +
+							"PrimaryPart is one of its own parts. On properties a script can set. Attributes " +
+							"and tags too, added and removed with the + and × beside them, and names, on " +
+							"anything but a service",
 						"Scripts' source, which is the project's to write",
 					],
 				],

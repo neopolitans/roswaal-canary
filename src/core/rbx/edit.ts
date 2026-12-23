@@ -91,7 +91,8 @@ export type EditKind =
 	| "brickcolor"
 	| "vector"
 	| "cframe"
-	| "ref";
+	| "ref"
+	| "flags";
 
 /** A CFrame as Studio's Properties shows it: where it is, and how it is turned. */
 export interface CFrameEdit {
@@ -119,7 +120,11 @@ export interface PropertyEdit {
 	 * `cframe`.
 	 */
 	value: boolean | number | string | number[] | CFrameEdit;
-	/** For a vector, what each component is called: X, Y, Z; Scale, Offset. */
+	/**
+	 * For a vector, what each component is called: X, Y, Z; Scale, Offset. For
+	 * `flags` (Faces, Axes), what each bit is called, lowest first: its `value`
+	 * is the bits.
+	 */
 	fields?: string[];
 	/** For a vector, which components are whole numbers: a UDim's offset. */
 	whole?: boolean[];
@@ -133,6 +138,11 @@ export interface PropertyEdit {
 	 * `value` is the name of what it points at now, or empty for nothing.
 	 */
 	refClass?: string;
+	/**
+	 * For a reference that must point inside the instance that holds it: a
+	 * Model's PrimaryPart is one of the Model's own parts.
+	 */
+	refWithin?: true;
 	/**
 	 * For a part's MaterialVariant: the MaterialVariants in the place's
 	 * MaterialService, by name, each with its BaseMaterial, which picking it
@@ -243,8 +253,24 @@ export function editFor(
 			return type === "BrickColor" ? { stored, kind: "brickcolor", value: v as number } : undefined;
 		case "Ref": {
 			if (!isInstanceClass(type)) return undefined;
-			return { stored, kind: "ref", value: (v as RbxInstance | null)?.name ?? "", refClass: type };
+			return {
+				stored,
+				kind: "ref",
+				value: (v as RbxInstance | null)?.name ?? "",
+				refClass: type,
+				...(engine.name === "PrimaryPart" ? { refWithin: true as const } : {}),
+			};
 		}
+		case "Faces":
+		case "Axes":
+			return type === prop.type
+				? {
+						stored,
+						kind: "flags",
+						value: v as number,
+						fields: prop.type === "Faces" ? [...FACE_NAMES] : [...AXIS_NAMES],
+					}
+				: undefined;
 		case "OptionalCFrame":
 		case "CFrame": {
 			// An OptionalCFrame with nothing in it -- a model with no pivot of its own -- is left alone.
@@ -271,6 +297,10 @@ export function editFor(
 }
 
 const to255 = (c: number) => Math.max(0, Math.min(255, Math.round(c)));
+
+/** A Faces value's bits, lowest first, as Enum.NormalId numbers them; an Axes value's. */
+const FACE_NAMES = ["Right", "Top", "Back", "Left", "Bottom", "Front"] as const;
+const AXIS_NAMES = ["X", "Y", "Z"] as const;
 
 /** The kinds of vector, by how the file stores them: the engine's name and each component's. */
 const VECTORS: Partial<Record<PropType, { engine: string; fields: string[]; whole?: boolean[] }>> =
@@ -326,6 +356,8 @@ export function storedValue(
 	input: unknown,
 	/** For a reference, the instance an index names: the outline's numbering. */
 	instanceAt?: (index: number) => RbxInstance | undefined,
+	/** The instance that holds it, for a reference that must point inside it (`refWithin`). */
+	owner?: RbxInstance,
 ): unknown {
 	const name = edit.stored;
 	const whole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n);
@@ -403,9 +435,19 @@ export function storedValue(
 				throw new RbxError(
 					`${name} is a ${edit.refClass}, and ${target.name} is a ${target.className}`,
 				);
+			if (edit.refWithin && owner && !isInside(target, owner))
+				throw new RbxError(
+					`${name} is one of ${owner.name}'s own, and ${target.name} is not in it`,
+				);
 			if (target.ref === undefined)
 				throw new RbxError(`"${target.name}" has no identity in the file`);
 			return target;
+		}
+		case "flags": {
+			const bits = (1 << (edit.fields?.length ?? 0)) - 1;
+			if (!whole(input) || input < 0 || input > bits)
+				throw new RbxError(`${name} is any of ${(edit.fields ?? []).join(", ")}`);
+			return input;
 		}
 		case "cframe": {
 			const given = input as Partial<CFrameEdit> | null;
@@ -426,6 +468,12 @@ export function storedValue(
 			} satisfies CFrameValue;
 		}
 	}
+}
+
+/** Whether `inst` is `owner` or inside it. */
+function isInside(inst: RbxInstance, owner: RbxInstance): boolean {
+	for (let at: RbxInstance | null = inst; at; at = at.parent) if (at === owner) return true;
+	return false;
 }
 
 /** Whether two stored values are the same value. */

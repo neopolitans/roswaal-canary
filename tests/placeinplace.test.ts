@@ -165,6 +165,8 @@ function inputFor(edit: PropertyEdit, next: () => number, instances: number): un
 			};
 		case "ref":
 			return next() < 0.3 ? null : whole(instances);
+		case "flags":
+			return whole(1 << edit.fields!.length);
 	}
 }
 

@@ -10,6 +10,7 @@
 
 import { ownTable } from "../ownTable.js";
 import { ENGINE, type EngineProperty, findProperty } from "../robloxEngine.js";
+import { autoAdornee } from "./adornee.js";
 import { attributeEdit, attributeEntries } from "./attributes.js";
 import { defaultsOf } from "./classDefaults.js";
 import {
@@ -255,6 +256,11 @@ export interface PlaceProperty {
 	color?: string;
 	/** For a reference: the index of the instance it points at. */
 	ref?: number;
+	/**
+	 * For an adornment's Adornee not set: the name of the parent Roswaal's 3D
+	 * view adorns in its place (`autoAdornee`). Nothing in the file says so.
+	 */
+	auto?: string;
 	/** How it is changed, for a property the engine lets a script set and of a simple kind. */
 	edit?: PropertyEdit;
 	/**
@@ -786,6 +792,7 @@ export function describeInstance(
 			);
 			continue;
 		}
+		const auto = name === "Adornee" ? autoAdornee(inst) : undefined;
 		properties.push({
 			name,
 			type: prop.type,
@@ -795,6 +802,7 @@ export function describeInstance(
 					: engine?.category || "Other",
 			...formatValue(prop, stored, engine, indexOf),
 			...(edit ? { edit } : {}),
+			...(auto ? { auto: auto.name } : {}),
 		});
 	}
 	const tags = inst.props.get("Tags")?.value;

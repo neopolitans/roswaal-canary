@@ -22,7 +22,8 @@
  *   Model's parts in Roswaal's ForceField look: the ForceField material's.
  *
  * None is drawn without an Adornee in Workspace, nor with Visible off or
- * Transparency 1. AlwaysOnTop, or Shading XRay, XRayShaded or AlwaysOnTop,
+ * Transparency 1. Where Adornee is not set, the parent is adorned where it
+ * can be (`autoAdornee`): Roswaal's own help, as a game draws nothing. AlwaysOnTop, or Shading XRay, XRayShaded or AlwaysOnTop,
  * draws a handle adornment over everything, in ZIndex order. Shading Shaded
  * shades it as the tools' handles are, not by the place's lights.
  *
@@ -30,6 +31,7 @@
  * leaves to itself (Handles, ArcHandles, the sphere's rings) are Roswaal's.
  */
 
+import { autoAdornee } from "../../../core/rbx/adornee.js";
 import type { RbxInstance } from "../../../core/rbx/dom.js";
 import { modelPivot, PARTS, partOwn } from "./scene.js";
 
@@ -215,13 +217,17 @@ export function modelBox(model: RbxInstance): { frame: Frame; size: number[] } |
 	};
 }
 
-/** What an adornment is round: its frame and size, a part's own or a Model's box. */
+/**
+ * What an adornment is round: its frame and size, a part's own or a Model's
+ * box. Its Adornee, or with none set its parent (`autoAdornee`).
+ */
 function adorned(
 	inst: RbxInstance,
 	partsOnly: boolean,
 	inWorkspace: (at: RbxInstance) => boolean,
 ): { frame: Frame; size: number[] } | undefined {
-	const to = inst.props.get("Adornee")?.value as RbxInstance | null | undefined;
+	const to =
+		(inst.props.get("Adornee")?.value as RbxInstance | null | undefined) ?? autoAdornee(inst);
 	if (!to || typeof to !== "object" || !("className" in to) || !inWorkspace(to)) return undefined;
 	if (isPart(to)) {
 		const frame = frameProp(to, "CFrame");

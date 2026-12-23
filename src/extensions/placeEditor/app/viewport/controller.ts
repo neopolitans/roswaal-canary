@@ -7,6 +7,7 @@
 
 import type { InsertAim } from "../../../../app/insertObject.js";
 import { addTo, sameItems } from "../../../../app/placeSelection.js";
+import { offerRefPick, refPicking } from "../../../../app/refPick.js";
 import { RELEASES } from "../../../../core/docs/releases.js";
 import type { PlaceOutline } from "../../../../core/rbx/browse.js";
 import { isDefaultSkyImage } from "../../../../core/rbx/defaultSky.js";
@@ -2337,6 +2338,17 @@ export class ViewportController {
 		return reach === "down"
 			? stepDown(outline, this.workspace, part, this.selection)
 			: outermostModel(outline, this.workspace, part);
+	}
+
+	/**
+	 * What a click on a part offers a reference being picked, best first: what
+	 * the click would pick, the part itself, then each thing it is in.
+	 */
+	private refCandidates(part: number, reach: Reach): number[] {
+		const out = [this.clickTarget(part, reach), part];
+		const nodes = this.place?.outline.nodes;
+		for (let at = nodes?.[part]?.[2] ?? -1; nodes && at >= 0; at = nodes[at][2]) out.push(at);
+		return [...new Set(out)];
 	}
 
 	/** How far a click reaches with these keys: Alt steps in when Settings says so, Shift the part. */
@@ -8262,6 +8274,12 @@ export class ViewportController {
 				this.probeHere(x, y);
 				return;
 			}
+			// Picking a reference in Properties: what is under it is offered to that.
+			if (this.view && refPicking()) {
+				const id = await idAt(x, y);
+				offerRefPick(id >= 0 ? this.refCandidates(id, reach) : []);
+				return;
+			}
 			if (!this.view || !picks(this.state.tool)) return;
 			const id = await idAt(x, y);
 			if (!toggle) this.pickHere(id >= 0 ? [this.clickTarget(id, reach)] : []);
@@ -8298,7 +8316,8 @@ export class ViewportController {
 				this.probeHere(x, y);
 				return null;
 			}
-			if (!this.view || !picks(this.state.tool)) return null;
+			// No menu while a reference is picked: a tap is what picks.
+			if (!this.view || !picks(this.state.tool) || refPicking()) return null;
 			const id = await idAt(x, y);
 			this.pickForMenu(id, reach, adding);
 			if (aim) hoverAimed();

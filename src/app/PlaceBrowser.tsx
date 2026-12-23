@@ -76,7 +76,6 @@ import {
 	presetWrites,
 	type RoswaalPreset,
 } from "../core/rbx/sketchbookPresets.js";
-import { isSubclassOf } from "../core/roblox.js";
 import { readOnlyToScripts } from "../core/robloxEngine.js";
 import {
 	addChange,
@@ -175,6 +174,15 @@ import {
 	readOnceSettled,
 } from "./placeRead.js";
 import { renamedTo, renameKey, renameProblem } from "./placeRename.js";
+import { RefPickBanner } from "./RefPickBanner.jsx";
+import {
+	aClass,
+	cancelRefPick,
+	offerRefPick,
+	refAccepts,
+	startRefPick,
+	useRefPick,
+} from "./refPick.js";
 import { movedItems, selectionAfterStep } from "./placeReselect.js";
 import { usePlaceSave } from "./placeSave.js";
 import {
@@ -520,6 +528,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	// Shown for this visit because something on it was asked for: a pick in the view.
 	const [revealed, setRevealed] = useState<ReadonlySet<number>>(new Set());
 	const [pickingService, setPickingService] = useState(false);
+	// A reference being picked in Properties: rows it cannot take are dimmed.
+	const refPick = useRefPick();
 	useEffect(() => setAdded(readAddedServices(file)), [file]);
 	const [filter, setFilter] = useState("");
 	// What is picked: one row or many. The last picked is the one Properties shows.
@@ -1007,6 +1017,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		index: number,
 		e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean },
 	) => {
+		// A reference being picked in Properties takes the row instead.
+		if (offerRefPick([index])) return;
 		const mode = clickMode(e);
 		const row = rows.find((r) => r.kind === "node" && r.index === index);
 		if (mode === "only") {
@@ -1747,6 +1759,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								chosen.has(i) && "selected",
 								inspecting === i && "open-doc",
 								dropAt === i && "drop-target",
+								refPick && !refPick.accepts(i) && "place-row-unpickable",
 							)}
 							style={depthStyle(row.depth)}
 							title={`${row.match ? pathTo(nodes!, i).join(".") : name} (${roswaal ?? cls}). Double-click for its properties; drag onto a graph for an Instance node${editable ? ", or onto another instance to move it there" : ""}.`}
@@ -2588,6 +2601,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 					<Properties
 						properties={info.properties}
 						onPick={onPick}
+						owner={target.index}
 						path={target.path}
 						className={target.className}
 						roswaal={roswaal}
@@ -2939,6 +2953,7 @@ function sliderOf(className: string, p: PlaceProperty): SliderRange | null {
 function Properties({
 	properties,
 	onPick,
+	owner,
 	path,
 	className,
 	roswaal,
@@ -2948,6 +2963,8 @@ function Properties({
 }: {
 	properties: PlaceProperty[];
 	onPick: (index: number) => void;
+	/** The instance shown, by its outline index: what a reference inside it is checked against. */
+	owner?: number;
 	path: string[];
 	className: string;
 	/** The instance as a Roswaal object, where it is one and they are shown (`roswaalSection`). */
@@ -3101,6 +3118,8 @@ function Properties({
 											commit={(value, how) => edits.commit(p, value, how)}
 											onGo={p.ref !== undefined ? () => onPick(p.ref!) : undefined}
 											range={sliderOf(className, p)}
+											owner={owner}
+											ownerName={path[path.length - 1]}
 										/>
 									) : (
 										<>
@@ -3113,6 +3132,8 @@ function Properties({
 														<Icon name="instance" size={12} />
 														{p.value}
 													</button>
+												) : p.auto ? (
+													<AutoParent parent={p.auto} />
 												) : (
 													<PropValue value={p.value} />
 												)}
@@ -3913,20 +3934,36 @@ function FieldsEditor({
 /** Where a reference's picker says it points at nothing. */
 const NOTHING = "none";
 
+/** What an Adornee not set says of the parent the 3D view adorns instead (`autoAdornee`). */
+const autoTitle = (parent: string) =>
+	`Not set: Roswaal's 3D view adorns the parent, ${parent}. In a game nothing is drawn until Adornee is set.`;
+
+/** An Adornee not set, which Roswaal's 3D view fills in with the parent: nothing in the file. */
+function AutoParent({ parent }: { parent: string }) {
+	return (
+		<span className="place-auto" title={autoTitle(parent)}>
+			Auto: Parent
+		</span>
+	);
+}
+
 /**
  * What a reference may point at: every instance in the place of the class
  * the property takes, by its path, grouped under its service, and nothing.
- * A Model's PrimaryPart offers the place's BaseParts; an ObjectValue's Value
- * offers everything.
+ * A Model's PrimaryPart offers the BaseParts inside the Model; an
+ * ObjectValue's Value offers everything.
  */
 function RefPicker({
 	edit,
 	current,
+	owner,
 	onPick,
 	onClose,
 }: {
 	edit: PropertyEdit;
 	current: number | undefined;
+	/** The instance that holds the reference, by outline index. */
+	owner?: number;
 	onPick: (index: number | null) => void;
 	onClose: () => void;
 }) {
@@ -3935,13 +3972,14 @@ function RefPicker({
 		const paths: string[] = [];
 		const options: string[] = [NOTHING];
 		const rootOf: number[] = [];
-		outline?.nodes.forEach(([cls, name, parent], i) => {
+		const takes = outline ? refAccepts(outline, edit, owner) : () => false;
+		outline?.nodes.forEach(([, name, parent], i) => {
 			paths[i] = parent < 0 ? name : `${paths[parent]}.${name}`;
 			rootOf[i] = parent < 0 ? i : rootOf[parent];
-			if (isSubclassOf(outline.classes[cls], edit.refClass)) options.push(String(i));
+			if (takes(i)) options.push(String(i));
 		});
 		return { paths, rootOf, options };
-	}, [outline, edit.refClass]);
+	}, [outline, edit, owner]);
 	const node = (value: string) => outline?.nodes[Number(value)];
 	return (
 		<ValuePicker
@@ -4027,6 +4065,8 @@ function PropEditor({
 	commit,
 	onGo,
 	range,
+	owner,
+	ownerName,
 }: {
 	property: PlaceProperty;
 	edit: PropertyEdit;
@@ -4037,9 +4077,23 @@ function PropEditor({
 	onGo?: () => void;
 	/** For a number drawn as a slider: the range its field fills across. */
 	range?: SliderRange | null;
+	/** For a reference: the instance that holds it, by outline index and by name. */
+	owner?: number;
+	ownerName?: string;
 }) {
 	// A reference's picker is open, or a slider is being typed over.
 	const [editing, setEditing] = useState(false);
+	// A reference picked in the place (refPick.ts): the pick going on, and this
+	// field's way of setting it, which ends any of its own as it goes.
+	const pickGoing = useRefPick();
+	const commitNow = useRef(commit);
+	commitNow.current = commit;
+	const refNow = useRef(property.ref);
+	refNow.current = property.ref;
+	const choose = useCallback((index: number) => {
+		if (index !== refNow.current) void commitNow.current(index);
+	}, []);
+	useEffect(() => () => cancelRefPick(choose), [choose]);
 	// A list's pick, shown while it is written.
 	const [picked, setPicked] = useState<number | null>(null);
 	// The colour picker is open, from this swatch.
@@ -4061,24 +4115,69 @@ function PropEditor({
 	);
 
 	if (edit.kind === "ref") {
+		const set = edit.value !== "";
+		const picking = pickGoing?.choose === choose;
 		return (
 			<span className="place-ref-edit">
 				<button
 					className="place-edit"
 					disabled={busy}
+					aria-haspopup="dialog"
+					title={
+						!set && property.auto
+							? autoTitle(property.auto)
+							: `Choose ${property.name} from the place's instances`
+					}
 					onClick={async () => {
 						if (await begin()) setEditing(true);
 					}}
 				>
-					{edit.value === "" ? (
-						<span className="place-empty">none</span>
-					) : (
+					{set ? (
 						<>
 							<Icon name="instance" size={12} />
 							{edit.value as string}
 						</>
+					) : property.auto ? (
+						<span className="place-auto">Auto: Parent</span>
+					) : (
+						<span className="place-empty">none</span>
 					)}
 				</button>
+				<button
+					type="button"
+					className={cx("place-ref place-ref-pick", picking && "on")}
+					disabled={busy}
+					aria-pressed={picking}
+					title={`Pick ${property.name} in the 3D view or DataModel`}
+					aria-label={`Pick ${property.name} in the 3D view or DataModel`}
+					onClick={async () => {
+						if (picking) return cancelRefPick(choose);
+						const outline = currentOutline();
+						if (!outline || !(await begin())) return;
+						startRefPick({
+							what: property.name,
+							owner: ownerName ?? "",
+							wants: aClass(edit.refClass),
+							accepts: refAccepts(outline, edit, owner),
+							choose,
+						});
+					}}
+				>
+					<Icon name="locate" size={12} />
+				</button>
+				{set && (
+					<button
+						type="button"
+						className="place-ref place-ref-clear"
+						disabled={busy}
+						title={`Clear ${property.name}`}
+						aria-label={`Clear ${property.name}`}
+						onClick={() => void write(null)}
+					>
+						<Icon name="close" size={11} />
+					</button>
+				)}
+				{picking && pickGoing && <RefPickBanner pick={pickGoing} />}
 				{onGo && (
 					<button
 						className="place-ref place-ref-go"
@@ -4093,6 +4192,7 @@ function PropEditor({
 					<RefPicker
 						edit={edit}
 						current={property.ref}
+						owner={owner}
 						onPick={(index) => {
 							setEditing(false);
 							if (index !== (property.ref ?? null)) void commit(index);
@@ -4130,6 +4230,31 @@ function PropEditor({
 						onClose={() => setEditing(false)}
 					/>
 				)}
+			</span>
+		);
+	}
+
+	// Faces and Axes: a toggle for each face or axis, as Studio's ticks.
+	if (edit.kind === "flags") {
+		const bits = edit.value as number;
+		return (
+			<span className="place-flags">
+				{(edit.fields ?? []).map((name, i) => {
+					const on = ((bits >> i) & 1) === 1;
+					return (
+						<button
+							key={name}
+							type="button"
+							className={cx("place-flag", on && "on")}
+							disabled={busy}
+							aria-pressed={on}
+							aria-label={`${property.name} ${name}`}
+							onClick={() => void write(bits ^ (1 << i))}
+						>
+							{name}
+						</button>
+					);
+				})}
 			</span>
 		);
 	}

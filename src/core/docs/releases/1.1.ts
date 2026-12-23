@@ -12,14 +12,21 @@ export const RELEASES_1_1: Release[] = [
 		version: "1.1.0-rc.27",
 		date: "2026-12-23",
 		headline:
-			"Release candidate 27: a project with a place and no graphs opens on its place; adding to a picked part from its menu; and one row height for every menu.",
+			"Release candidate 27: adornments show every property and an unset Adornee adorns the parent; references picked in the 3D view; a project with a place and no graphs opens on its place; adding to a picked part from its menu; and one row height for every menu.",
 		added: [
+			"An adornment with no Adornee is drawn round its parent part, or its parent Model where the class takes one, and Properties shows Adornee as Auto: Parent. In a game it draws nothing until Adornee is set.",
+			"A reference in Properties has a pick button: tap or click an instance in the 3D view or DataModel to set it, or Cancel. Only instances it can take are picked, and a Model's PrimaryPart only among its own parts. × clears it.",
+			"Faces and Axes are changed in Properties, a toggle for each face or axis.",
 			"Settings › Workspace › Open a project on: a project with a place and no graphs opens on its place; or always on the place, or always on the graphs.",
 			"The 3D view's menu for what is picked has Add Part, Add… and Insert model…, under Add to and the instance's name. What they add goes in the instance the press was on, where you pressed, and is picked.",
 			"Settings › Workspace › Menu row height: 28 to 56 pixels, in steps of 4, for every menu at once. 44 on a touch screen and 28 with a mouse until it is set.",
 		],
 		changed: [
 			"Every menu has rows of one height: DataModel's and Project's are 44 pixels tall on a touch screen, as the 3D view's are.",
+		],
+		fixed: [
+			"SelectionBox, SelectionSphere, SurfaceSelection, the handle adornments, Handles, ArcHandles and ForceField show their whole property list in Properties, Adornee and Visible among them, with Studio's defaults for a new one.",
+			"A SelectionBox or other 3D adornment added in Roswaal no longer gets a 2D GUI's AutoLocalize and SelectionBehavior properties.",
 		],
 		affects: ["editor", "docs"],
 	},

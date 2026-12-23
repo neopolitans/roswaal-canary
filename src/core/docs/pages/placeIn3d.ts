@@ -444,7 +444,7 @@ export function placeEditorDrawingPage(): DocPage {
 					],
 					[
 						"Adornments",
-						"SelectionBox, SelectionSphere, SurfaceSelection, the Box, Cone, Cylinder, Sphere and Line handle adornments, Handles and ArcHandles, flat in their Color3. An adornment needs an Adornee in Workspace. Not drawn yet: ImageHandleAdornment, PyramidHandleAdornment and WireframeHandleAdornment",
+						"SelectionBox, SelectionSphere, SurfaceSelection, the Box, Cone, Cylinder, Sphere and Line handle adornments, Handles and ArcHandles, flat in their Color3, round their Adornee in Workspace. With no Adornee set, Roswaal adorns the parent part (or Model, where the class takes one) and Properties shows **Auto: Parent**. That is Roswaal's own: a game draws nothing until Adornee is set. Not drawn yet: ImageHandleAdornment, PyramidHandleAdornment and WireframeHandleAdornment",
 					],
 					["ForceField", "Visible, in a Model: its parts wrapped in Roswaal's ForceField look"],
 				],

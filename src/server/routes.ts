@@ -3486,7 +3486,7 @@ function edited(inst: RbxInstance, loaded: LoadedPlace, property: string, value:
 	const edit = propertyEdit(inst, property);
 	if (!edit) throw new HttpError(422, `${property} cannot be changed here.`);
 	const prop = inst.props.get(property) ?? unstoredValue(inst, property);
-	return storedValue(edit, prop!, value, (index) => loaded.order[index]);
+	return storedValue(edit, prop!, value, (index) => loaded.order[index], inst);
 }
 
 /** What an attribute or tag change writes whole, and an undo puts back whole: each checked as it is read. */

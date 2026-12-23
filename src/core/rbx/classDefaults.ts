@@ -58,6 +58,9 @@ const physics = (flag: number, ...values: number[]): Prop => ({
 const numbers = (...value: NumberKeypoint[]): Prop => ({ type: "NumberSequence", value });
 const colors = (...value: ColorKeypoint[]): Prop => ({ type: "ColorSequence", value });
 const noContent = (): Prop => ({ type: "Content", value: { source: 0 } });
+/** Faces and Axes: a bit for each, as Enum.NormalId and X, Y, Z number them. */
+const faces = (value: number): Prop => ({ type: "Faces", value });
+const axes = (value: number): Prop => ({ type: "Axes", value });
 
 /** What every listed subclass of a base class starts with. */
 const BASES: Record<string, Record<string, Prop>> = {
@@ -103,13 +106,36 @@ const BASES: Record<string, Record<string, Prop>> = {
 		Enabled: bool(true),
 		Shadows: bool(false),
 	},
-	GuiBase: {
+	// GuiBase2d's, not GuiBase's: a SelectionBox (GuiBase3d) has none of them.
+	GuiBase2d: {
 		AutoLocalize: bool(true),
 		RootLocalizationTable: none(),
 		SelectionBehaviorDown: token(0) /* SelectionBehavior.Escape */,
 		SelectionBehaviorLeft: token(0) /* SelectionBehavior.Escape */,
 		SelectionBehaviorRight: token(0) /* SelectionBehavior.Escape */,
 		SelectionBehaviorUp: token(0) /* SelectionBehavior.Escape */,
+	},
+	GuiBase3d: {
+		Color3: color(13 / 255, 105 / 255, 172 / 255),
+		Transparency: float(0),
+		Visible: bool(true),
+	},
+	// Each of the three declares its own Adornee, of its own class.
+	PVAdornment: {
+		Adornee: none(),
+	},
+	PartAdornment: {
+		Adornee: none(),
+	},
+	InstanceAdornment: {
+		Adornee: none(),
+	},
+	HandleAdornment: {
+		AdornCullingMode: token(0) /* AdornCullingMode.Automatic */,
+		AlwaysOnTop: bool(false),
+		CFrame: cframe([0, 0, 0], [1, 0, 0, 0, 1, 0, 0, 0, 1]),
+		SizeRelativeOffset: vector3(0, 0, 0),
+		ZIndex: int(-1),
 	},
 	BasePart: {
 		AudioCanCollide: bool(true),
@@ -563,6 +589,58 @@ const CLASSES: Record<string, Record<string, Prop>> = {
 		FillTransparency: float(0.5),
 		OutlineColor: color(1, 1, 1),
 		OutlineTransparency: float(0),
+	},
+	// Read from fresh ones in Studio (23 Dec 2026).
+	SelectionBox: {
+		LineThickness: float(0.15),
+		SurfaceColor3: color(13 / 255, 105 / 255, 172 / 255),
+		SurfaceTransparency: float(1),
+	},
+	SelectionSphere: {
+		SurfaceColor3: color(13 / 255, 105 / 255, 172 / 255),
+		SurfaceTransparency: float(1),
+	},
+	SurfaceSelection: {
+		TargetSurface: token(0) /* NormalId.Right */,
+	},
+	BoxHandleAdornment: {
+		DoubleSided: bool(false),
+		Shading: token(0) /* AdornShading.Default */,
+		Size: vector3(1, 1, 1),
+	},
+	ConeHandleAdornment: {
+		DoubleSided: bool(false),
+		Height: float(2),
+		Hollow: bool(false),
+		Radius: float(0.5),
+		Shading: token(0) /* AdornShading.Default */,
+	},
+	CylinderHandleAdornment: {
+		Angle: float(360),
+		DoubleSided: bool(false),
+		Height: float(1),
+		InnerRadius: float(0),
+		Radius: float(1),
+		Shading: token(0) /* AdornShading.Default */,
+	},
+	SphereHandleAdornment: {
+		DoubleSided: bool(false),
+		Radius: float(1),
+		Shading: token(0) /* AdornShading.Default */,
+	},
+	LineHandleAdornment: {
+		Length: float(5),
+		Thickness: float(1),
+	},
+	Handles: {
+		Faces: faces(63) /* every face */,
+		Style: token(0) /* HandlesStyle.Resize */,
+	},
+	ArcHandles: {
+		Axes: axes(7) /* X, Y and Z */,
+	},
+	ForceField: {
+		Visible: bool(true),
 	},
 	Humanoid: {
 		AutoJumpEnabled: bool(true),

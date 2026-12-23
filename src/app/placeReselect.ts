@@ -7,7 +7,8 @@
  * - An instance put back, moved or made again: that instance. Several
  *   deleted at once and put back: each of them.
  * - An instance taken away again: the one it was in, or the one it was a
- *   copy of where the step undoes a duplicate.
+ *   copy of where the step undoes a duplicate. Several copies made at once
+ *   and taken away: each one they were copies of.
  *
  * Only what the place's answer names is picked. Where an answer does not say
  * which instance the step left, or says one the step did not name, nothing
@@ -25,7 +26,8 @@ type Nodes = readonly (readonly [number, string, number, number])[];
 export interface StepAnswer {
 	/**
 	 * `instance.index` of each `POST /place/property` answer, in the order
-	 * sent: one for a property, and a group's last step first.
+	 * sent: one for a property, and a group's last step first. For several
+	 * changes to the tree, where each is once all are made (`madeAfterAll`).
 	 */
 	instances?: readonly number[];
 	/** `index` of a `POST /place/instance` answer: what was made, put back or moved. */
@@ -109,10 +111,13 @@ export function selectionAfterStep(
 		return [...new Set(step.steps.map((each) => each.index))];
 	}
 	if (step.kind === "instances") {
-		// Several put back at once, the lowest first, so a later one moved no
-		// earlier one's number: each answered with where it now is. Several
-		// taken away again pick nothing.
+		// Several put back at once: each by where it is with all of them back.
+		// Several taken away again pick what they were copies of, or nothing.
 		const now = answer.instances;
+		if (step.steps.every((each) => each.change.kind === "delete")) {
+			const from = step.steps.map((each) => each.copyOf);
+			return from.every((index) => within(nodes, index)) ? (from as number[]) : null;
+		}
 		if (!step.steps.every((each) => each.change.kind === "restore")) return null;
 		if (!now || now.length !== step.steps.length || !now.every((i) => within(nodes, i)))
 			return null;

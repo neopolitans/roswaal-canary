@@ -1,0 +1,63 @@
+/**
+ * A project's tile in the projects gallery, pressed: "Could not be opened",
+ * with the offer to take it off the list, is for one that could not be. An
+ * answer of no, to another Roswaal's project or to the browser asking for a
+ * folder, leaves the tile as it was (the author, on an M2 iPad, 23 Dec 2026).
+ */
+
+import { readFileSync } from "node:fs";
+import { describe, expect, it, vi } from "vitest";
+import { openingTile } from "../src/app/IntroPanel.jsx";
+import { askingVersion, ProjectVersionError } from "../src/app/projectVersion.js";
+
+const source = (file: string) =>
+	readFileSync(new URL(file, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+
+const pressed = async (open: () => Promise<boolean>) => {
+	const [opened, failed] = [vi.fn(), vi.fn()];
+	await openingTile(open, opened, failed);
+	return { opened: opened.mock.calls.length, failed: failed.mock.calls.length };
+};
+
+describe("a project's tile", () => {
+	it("closes the gallery once the project is open", async () => {
+		expect(await pressed(async () => true)).toEqual({ opened: 1, failed: 0 });
+	});
+
+	it("says nothing where another Roswaal's project was declined", async () => {
+		const refused = async () => {
+			throw new ProjectVersionError("Refused.", "/game", {
+				kind: "newer",
+				savedWith: "9.0.0",
+				build: "1.1.0",
+			});
+		};
+		const declined = async () => (await askingVersion(refused, async () => false)) !== null;
+		expect(await pressed(declined)).toEqual({ opened: 0, failed: 0 });
+	});
+
+	it("says so where it could not be opened", async () => {
+		expect(await pressed(() => Promise.reject(new Error("Gone.")))).toEqual({
+			opened: 0,
+			failed: 1,
+		});
+	});
+
+	it("is told which by the editor, for a project and for a remembered folder", () => {
+		const app = source("../src/app/App.tsx");
+		const load = app.slice(
+			app.indexOf("const loadProject ="),
+			app.indexOf("const switchProject ="),
+		);
+		expect(load).toContain("if (!info) return false;");
+		expect(load).toContain("if (quiet) throw err;");
+		const actions = source("../src/app/useProjectActions.ts");
+		const reopen = actions.slice(
+			actions.indexOf("const reopenFolder ="),
+			actions.indexOf("const resetProject ="),
+		);
+		expect(reopen).toContain("if (!opened) return false;");
+		expect(reopen).toContain("throw err;");
+		expect(reopen).toContain("return loadProject(opened.root, false, true);");
+	});
+});

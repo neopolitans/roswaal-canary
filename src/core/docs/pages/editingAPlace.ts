@@ -179,8 +179,9 @@ export function editingAPlacePage(): DocPage {
 					],
 					[
 						"Duplicate",
-						"A copy beside it, with new ids. References inside the copy point into the copy",
+						"A copy of it, or of every one picked, as one step to undo. In Workspace it stands beside the original, to the right as the 3D view sees it, kept to the Move snap. It has new ids, and references inside it point into it",
 					],
+					["Duplicate in place", "The same, exactly where the original is"],
 					[
 						"Insert model…",
 						"Puts a `.rbxm` or `.rbxmx` in the instance. Dragging the file onto its row does the same, and onto the 3D view puts it in Workspace. In Workspace it goes in front of the camera, moved by whole studs; anywhere else it stays where the file has it. Several instances at the file's top come in a Folder",

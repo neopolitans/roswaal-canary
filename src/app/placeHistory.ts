@@ -33,7 +33,8 @@ export interface PropertyStep {
  * One step: the request that makes it, and what it changes, for the notice.
  * A group is several property changes made as one -- a MaterialVariant picked
  * with the Material it needs -- in the order made, undone together, last first.
- * `instances` is the same for changes to the tree: several deleted at once.
+ * `instances` is the same for changes to the tree: several deleted or
+ * duplicated at once.
  */
 export type PlaceStep =
 	| PropertyStep

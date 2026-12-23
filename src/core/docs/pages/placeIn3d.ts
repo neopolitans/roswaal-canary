@@ -185,7 +185,7 @@ export function placeEditorMovingPage(): DocPage {
 						"Pick things the view does not draw, such as effects in Lighting",
 						"Pick them in DataModel: what is picked there is picked here, and Properties shows what they share",
 					],
-					["Pick nothing", "`Esc`, or **Clear** on a touch screen"],
+					["Pick nothing", "`Esc`, or the cross beside what is picked, over the bar"],
 					[
 						"Open the menu for what is picked",
 						"Right-click, or hold a finger still and let go. A right-drag still looks round",
@@ -238,6 +238,11 @@ export function placeEditorMovingPage(): DocPage {
 						"Copies it as Studio's **Copy as JSON** does, to paste into Studio's Explorer. See [Editing a place](editing-a-place)",
 					],
 					["Save as model…", "Downloads what is picked as a `.rbxm`"],
+					[
+						"Duplicate",
+						"Copies everything picked beside it, to the right as you see it, and picks the copies. One step to undo",
+					],
+					["Duplicate in place", "The same, exactly where it is"],
 					[
 						"Delete",
 						"Deletes everything picked, as one step to undo. With **Enable Place Editing** off it asks to turn it on first",

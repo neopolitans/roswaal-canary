@@ -63,6 +63,23 @@ export function framesOf(targets: readonly RbxInstance[]): PropertyWrite[] {
 	return out;
 }
 
+/**
+ * Every frame in `trees` that is in the world: each part's CFrame, those
+ * inside another part too, and each Model's WorldPivot. What a ViewportFrame
+ * holds is not: that is a picture's own scene.
+ */
+export function worldFrames(trees: readonly RbxInstance[]): PropertyWrite[] {
+	const out: PropertyWrite[] = [];
+	const visit = (inst: RbxInstance) => {
+		if (inst.className === "ViewportFrame") return;
+		const frame = frameOf(inst);
+		if (frame) out.push(frame);
+		inst.children.forEach(visit);
+	};
+	trees.forEach(visit);
+	return out;
+}
+
 /** `frames` turned and moved by `by`: what a drag writes. */
 export function movedBy(frames: readonly PropertyWrite[], by: CFrameValue): PropertyWrite[] {
 	return frames.map((f) => ({ ...f, value: composeFrame(by, f.value as CFrameValue) }));

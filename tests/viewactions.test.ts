@@ -84,11 +84,15 @@ describe("the 3D view's actions", () => {
 		expect(viewAction("pivot", view({ pivotNote: note, pivotEdit: true })).disabled).toBe(false);
 	});
 
-	it("says how many Delete takes, and duplicates one at a time", () => {
+	it("says how many Delete and Duplicate take", () => {
 		expect(viewAction("delete", view({ picked: 107 })).title).toContain("Delete 107");
 		expect(viewAction("delete", view({ picked: 0 })).disabled).toBe(true);
 		expect(viewAction("duplicate", view({ picked: 1 })).disabled).toBe(false);
-		expect(viewAction("duplicate", view({ picked: 2 })).disabled).toBe(true);
+		expect(viewAction("duplicate", view({ picked: 2 }))).toMatchObject({
+			disabled: false,
+			title: "Duplicate 2, the copies beside them",
+		});
+		expect(viewAction("duplicate", view({ picked: 0 })).disabled).toBe(true);
 	});
 
 	it("puts every tile the small bar leaves out in More", () => {

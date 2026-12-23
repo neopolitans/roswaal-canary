@@ -9,6 +9,31 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.30",
+		date: "2026-12-23",
+		headline:
+			"Release candidate 30: one tab to a project on the website, Duplicate for several, and a deletion that no longer picks others.",
+		added: [
+			"The website opens a project in one tab at a time. A second tab says where it is open and can take it over, and the first then saves nothing more.",
+			"Duplicate puts the copy beside the original, where you can see it. Duplicate in place puts it exactly where the original is. Both are in the 3D view's and DataModel's menus, and take several at once as one step to undo.",
+			"A cross beside what is picked clears the selection.",
+			"Settings › Canvas › Flip trackpad sideways and Flip trackpad up and down, each on its own, in place of Invert orbit.",
+			"Keep axes on screen, in the View card: the axes alone, with nothing behind them.",
+		],
+		changed: [
+			"With a mouse too, the 3D view's axes are behind their button.",
+			"The website keeps the newest five backups of each place.",
+			"The website keeps a project once something in it changes, and not the demo it opens with.",
+		],
+		fixed: [
+			"Deleting several parts no longer picks others with the same name, which the next Delete would have taken.",
+			"Undoing and redoing quickly no longer outlines the wrong part.",
+			"A project you choose not to open no longer says it could not be opened.",
+			"The website says so when the project kept before rc.29 could not be moved, and gives a moved one no date.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.29",
 		date: "2026-12-23",
 		headline:

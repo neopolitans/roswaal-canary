@@ -129,7 +129,7 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 	clear: (view) => ({
 		label: "Clear",
 		icon: "close",
-		title: "Pick nothing (Esc)",
+		title: "Clear the selection (Esc)",
 		disabled: view.picked === 0,
 	}),
 	undo: (view) => ({
@@ -157,9 +157,8 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 				icon: "duplicate",
 				title:
 					view.picked > 1
-						? "Duplicate. One at a time for now: pick one"
-						: "Duplicate what is picked",
-				disabled: view.picked > 1,
+						? `Duplicate ${view.picked}, the copies beside them`
+						: "Duplicate what is picked, the copy beside it",
 			},
 			view,
 		),

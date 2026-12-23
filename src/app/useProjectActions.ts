@@ -913,22 +913,24 @@ export function useProjectActions(context: ProjectActionsContext) {
 	/**
 	 * Opens a folder the browser remembers, asking for permission if it must.
 	 *
-	 * Answers whether it opened, the same as `switchProject` does and for the
-	 * same reason: the introduction panel offers these as cards and stays open
-	 * to say so when one does not.
+	 * Answers whether it opened, and throws where it could not be, the same as
+	 * `switchProject` does and for the same reason: the introduction panel
+	 * offers these as cards and stays open to say so when one does not.
 	 */
 	const reopenFolder = useCallback(
 		async (folder: RememberedFolder): Promise<boolean> => {
+			let opened: Awaited<ReturnType<RememberedFolder["open"]>>;
 			try {
-				const opened = await folder.open();
-				// Refusing the permission prompt is an answer, not a failure.
-				if (!opened) return false;
-				if ("root" in opened) return loadProject(opened.root, false, true);
-				return false;
+				opened = await folder.open();
 			} catch (err) {
 				notify(`${folder.name} could not be reopened`, errorMessage(err));
-				return false;
+				throw err;
 			}
+			// Refusing the permission prompt is an answer, not a failure.
+			if (!opened) return false;
+			// It was a project when it was remembered, and is not now.
+			if (!("root" in opened)) throw new Error(`${folder.name} is not a Roswaal project.`);
+			return loadProject(opened.root, false, true);
 		},
 		[loadProject, notify],
 	);

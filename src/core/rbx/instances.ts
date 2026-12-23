@@ -47,12 +47,28 @@ import {
 } from "./chunks.js";
 import { baseDefaults, classDefaults } from "./classDefaults.js";
 import { sameAsWritten, sameBytes } from "./compare.js";
-import { type Prop, type RbxDocument, RbxError, type RbxInstance, walk } from "./dom.js";
+import {
+	type CFrameValue,
+	type Prop,
+	type RbxDocument,
+	RbxError,
+	type RbxInstance,
+	walk,
+} from "./dom.js";
 import { keepReadBack, nameProblem, withSharedXml } from "./edit.js";
+import { worldFrames } from "./frames.js";
 import { readRbx } from "./index.js";
 import { applyChange, type CheckedChange, checkChange } from "./instanceCheck.js";
 import { classProblem, nextFreeName, parentProblem, targetProblem } from "./instanceRules.js";
-import { Bytes, blank, type Column, classChunks, SharedStrings, xmlProperty } from "./serialize.js";
+import {
+	Bytes,
+	blank,
+	type Column,
+	classChunks,
+	float32Text,
+	SharedStrings,
+	xmlProperty,
+} from "./serialize.js";
 import { parseXml, type XmlElement } from "./xml.js";
 
 /** An instance as the file names it: its referent. */
@@ -93,7 +109,8 @@ export type InstanceChange<T = InstanceRef> =
 	  }
 	| { kind: "delete"; target: T }
 	| { kind: "move"; target: T; parent: T; before?: T }
-	| { kind: "duplicate"; target: T; numbered?: boolean }
+	/** `by` (X Y Z, studs) sets the copy that far from the original: its parts and its Models' pivots. */
+	| { kind: "duplicate"; target: T; numbered?: boolean; by?: readonly number[] }
 	| {
 			kind: "restore";
 			parent: T;
@@ -495,6 +512,19 @@ function apply(
 				});
 			}
 			siblings.splice(siblings.indexOf(target) + 1, 0, root);
+			const { by } = change;
+			if (by)
+				for (const { inst, stored, value } of worldFrames([root])) {
+					const frame = value as CFrameValue;
+					// As the file keeps it, 32 bits a number.
+					const position = frame.position.map((v, a) =>
+						Math.fround(v + by[a]),
+					) as CFrameValue["position"];
+					inst.props.set(stored, {
+						type: inst.props.get(stored)!.type,
+						value: { ...frame, position },
+					});
+				}
 			// A reference inside the copied tree points into the copy.
 			for (const inst of applied.added)
 				for (const [name, prop] of inst.props) {
@@ -1202,6 +1232,16 @@ function writeXml(source: string, change: InstanceChange<RbxInstance>, applied: 
 							to: el.end,
 							text: text.decode(copy.props.get(prop)!.value as Uint8Array),
 						});
+					else if (change.by && (prop === "CFrame" || prop === "WorldPivotData")) {
+						// Set beside its original: the X, Y and Z of where it is now.
+						const at = (copy.props.get(prop)?.value as CFrameValue | null)?.position;
+						const frame = prop === "CFrame" ? el : el.children.find((c) => c.name === "CFrame");
+						["X", "Y", "Z"].forEach((axis, a) => {
+							const part = frame?.children.find((c) => c.name === axis);
+							if (part && at)
+								edits.push({ from: part.start, to: part.end, text: float32Text(at[a]) });
+						});
+					}
 				}
 				for (const child of el.children) visit(child, copy);
 			};

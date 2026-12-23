@@ -206,23 +206,27 @@ export function NextViewportBar({
 	const row = (
 		<>
 			{pick && (
-				<button
-					type="button"
-					className="vp-chip vp-pick"
-					title="What is picked: its menu"
-					aria-haspopup="menu"
-					onClick={(e) => {
-						const at = over(e.currentTarget);
-						controller.menuForPicked(at.x, at.y, coarse);
-					}}
-				>
-					<Icon name="instance" size={18} />
-					<span className="vp-pick-said">
-						<b>{pick.count > 1 ? `${pick.count} picked` : pick.name}</b>
-						<small>{pick.count > 1 ? `Last: ${pick.name}` : pick.className}</small>
-					</span>
-					<Icon name="chevron" size={12} />
-				</button>
+				<span className="vp-picked">
+					<button
+						type="button"
+						className="vp-chip vp-pick"
+						title="What is picked: its menu"
+						aria-haspopup="menu"
+						onClick={(e) => {
+							const at = over(e.currentTarget);
+							controller.menuForPicked(at.x, at.y, coarse);
+						}}
+					>
+						<Icon name="instance" size={18} />
+						<span className="vp-pick-said">
+							<b>{pick.count > 1 ? `${pick.count} picked` : pick.name}</b>
+							<small>{pick.count > 1 ? `Last: ${pick.name}` : pick.className}</small>
+						</span>
+						<Icon name="chevron" size={12} />
+					</button>
+					{/* A finger has no Esc, and with Box on its tap on empty space leaves what is picked. */}
+					{chip("clear")}
+				</span>
 			)}
 			{toolOut &&
 				(small ? (

@@ -31,7 +31,7 @@ import { refusalMessage, styleFor } from "../core/naming.js";
 import type { InstanceLocation } from "../core/nodemap.js";
 import { FUNCTION_NODES } from "../core/nodes/flow.js";
 import { BUILTIN_NODES, createRegistry, type Registry } from "../core/nodes/index.js";
-import type { PlaceInstanceInfo } from "../core/rbx/browse.js";
+import type { PlaceInstanceInfo, PlaceOutline } from "../core/rbx/browse.js";
 import {
 	type GraphNode,
 	indentUnit,
@@ -605,9 +605,9 @@ export function App() {
 		[viewer, placeEditor.on, project?.root],
 	);
 	const onPlaceSelect = useCallback(
-		(indices: readonly number[]) => {
+		(indices: readonly number[], outline?: PlaceOutline) => {
 			setPlacePicked(indices);
-			viewport?.select(indices);
+			viewport?.select(indices, outline);
 		},
 		[viewport],
 	);
@@ -620,6 +620,11 @@ export function App() {
 	const placeInFront = useCallback(
 		async (size: readonly number[], aim?: InsertAim) =>
 			placeViewOpen && viewport ? viewport.insertSpot(size, aim) : null,
+		[viewport, placeViewOpen],
+	);
+	// And which way Duplicate sets a copy: as the view's camera sees it.
+	const copyBeside = useCallback(
+		() => (placeViewOpen && viewport ? viewport.copyBeside() : null),
 		[viewport, placeViewOpen],
 	);
 	// Insert Object, as Studio's Ctrl+I (Cmd+I on a Mac): heard here rather
@@ -1859,11 +1864,13 @@ export function App() {
 				refreshAliases();
 				return true;
 			} catch (err) {
-				// `quiet` is the introduction panel, which stays open and says so on
-				// the card itself, with the cross to take it off the list beside it.
-				// A dialog as well would be the same news twice, over the top of the
-				// one place the reader can act on it.
-				if (!quiet) notify("Something went wrong", errorMessage(err));
+				// `quiet` is the introduction panel, told by the error, where false is
+				// a project left as it was. It stays open and says so on the card
+				// itself, with the cross to take it off the list beside it. A dialog
+				// as well would be the same news twice, over the top of the one place
+				// the reader can act on it.
+				if (quiet) throw err;
+				notify("Something went wrong", errorMessage(err));
 				return false;
 			} finally {
 				setBusy(null);
@@ -2168,7 +2175,8 @@ export function App() {
 	// here while the editor is kept behind them. See `setEditorOpener`.
 	useEffect(() => {
 		setEditorOpener({
-			open: (root) => switchProject(root, true),
+			// The panel that asked has closed: a project that will not open is said here.
+			open: (root) => switchProject(root),
 			example: openExample,
 			kept: openKeptProject,
 			newProject: () => askNewProject.current(),
@@ -4079,6 +4087,7 @@ export function App() {
 											ask={ask}
 											onChanged={setPlaceWritten}
 											placeInFront={placeInFront}
+											copyBeside={copyBeside}
 											onPin={(target) => pinProperties(target)}
 										/>
 									</div>
@@ -4131,6 +4140,7 @@ export function App() {
 											ask={ask}
 											onChanged={setPlaceWritten}
 											placeInFront={placeInFront}
+											copyBeside={copyBeside}
 											onPin={prefs.nextLayout ? (target) => pinProperties(target) : undefined}
 										/>
 									</div>

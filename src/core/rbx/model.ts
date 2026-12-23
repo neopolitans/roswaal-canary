@@ -15,6 +15,7 @@ import {
 	type RbxInstance,
 	walk,
 } from "./dom.js";
+import { worldFrames } from "./frames.js";
 import { readRbx } from "./index.js";
 import { convertPlace, writeBinaryPlace } from "./serialize.js";
 
@@ -85,9 +86,14 @@ export function writeModel(picked: readonly RbxInstance[]): Uint8Array {
 
 /** The box round every part in `tree`, square to the world, or null with none. */
 export function modelBox(tree: RbxInstance): { centre: number[]; size: number[] } | null {
+	return boxRound(walk([tree]));
+}
+
+/** The box round those of `parts` that are parts. */
+function boxRound(parts: Iterable<RbxInstance>): { centre: number[]; size: number[] } | null {
 	const low = [Infinity, Infinity, Infinity];
 	const high = [-Infinity, -Infinity, -Infinity];
-	for (const inst of walk([tree])) {
+	for (const inst of parts) {
 		const frame = inst.props.get("CFrame")?.value as CFrameValue | undefined;
 		const size = (inst.props.get("size") ?? inst.props.get("Size"))?.value;
 		if (!frame?.rotation || !Array.isArray(size) || size.length !== 3) continue;
@@ -103,6 +109,34 @@ export function modelBox(tree: RbxInstance): { centre: number[]; size: number[] 
 		centre: low.map((v, a) => (v + high[a]) / 2),
 		size: low.map((v, a) => high[a] - v),
 	};
+}
+
+/** Whether `inst` is in Workspace, where what has a place in the world is. */
+export function inWorkspace(inst: RbxInstance): boolean {
+	let top = inst;
+	while (top.parent) top = top.parent;
+	return top !== inst && top.className === "Workspace";
+}
+
+/**
+ * How far a copy of `picked` is set from them to stand beside them: along
+ * `along` (X Y Z, unit length, one of the world's axes) by as much as they
+ * measure that way together, so the copy touches them and is not in them. With `step`, the
+ * Move snap's, to the next whole step, so it keeps to the grid they are on.
+ * Null where none of them has a part in Workspace: there is no beside.
+ */
+export function besideBy(
+	picked: readonly RbxInstance[],
+	along: readonly number[],
+	step: number,
+): number[] | null {
+	const frames = worldFrames(picked.filter(inWorkspace));
+	const box = boxRound(frames.map((f) => f.inst));
+	if (!box) return null;
+	const wide = along.reduce((sum, v, a) => sum + Math.abs(v) * box.size[a], 0);
+	// A hair over a whole step, by the file's 32-bit numbers, is that step.
+	const far = step > 0 ? Math.max(1, Math.ceil(wide / step - 1e-3)) * step : wide;
+	return along.map((v) => v * far || 0);
 }
 
 /**

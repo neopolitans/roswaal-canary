@@ -324,7 +324,18 @@ export type PlaceInstanceChange =
 	| { kind: "add"; index: number; roswaal: string; numbered?: boolean }
 	| { kind: "delete"; index: number; unlink?: boolean }
 	| { kind: "move"; index: number; parent: number; before?: number }
-	| { kind: "duplicate"; index: number; numbered?: boolean }
+	| {
+			/**
+			 * A copy exactly where the original is; `beside` it, by what the
+			 * instances `of` measure along a world axis, to a whole `step` (0,
+			 * none); or `by` as far as such an answer gave.
+			 */
+			kind: "duplicate";
+			index: number;
+			numbered?: boolean;
+			beside?: { of: number[]; along: number[]; step: number };
+			by?: number[];
+	  }
 	| {
 			kind: "restore";
 			index: number;
@@ -775,6 +786,8 @@ export const api = {
 			Extract<PlaceTree, { stamp: string }> & {
 				index?: number;
 				undo?: PlaceInstanceChange;
+				/** How far a copy asked for `beside` was set, for those copied with it. */
+				by?: number[];
 				/** Kinds of property in a model that are not read, so not in the place. */
 				leftOut?: string[];
 			}

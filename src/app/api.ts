@@ -3,12 +3,14 @@
 import type { DocComment } from "../core/luau/docComment.js";
 import type { TableMember } from "../core/luau/infer.js";
 import type { InstanceOutline } from "../core/luau/instances.js";
+import type { VersionQuestion } from "../core/projectVersion.js";
 import type { PlaceInstanceInfo, PlaceOutline } from "../core/rbx/browse.js";
 import type { LeftRow, PlaceReport } from "../core/rbx/placeExport.js";
 import type { RawItem, RawProp } from "../core/rbx/rawValue.js";
 import { frame, handOver, type Packed, pack, unframe, WIRE_TYPE, WireError } from "../core/wire.js";
 import { notePlaceRequest, placeRequestLabel, placeRequestsHeard } from "./editTimings.js";
 import { readPreferences } from "./preferences.js";
+import { noteRefusedProject, ProjectVersionError, versionErrorOf } from "./projectVersion.js";
 
 /** What adding a package did. See `src/server/wally.ts`. */
 export interface WallyOutcome {
@@ -521,7 +523,14 @@ async function sendRequest<T>(url: string, init?: ApiInit): Promise<T> {
 		},
 	);
 	if (!response.ok) {
-		const body = payload as { error?: string; code?: string; root?: string };
+		const body = payload as {
+			error?: string;
+			code?: string;
+			root?: string;
+			version?: VersionQuestion;
+		};
+		const refused = versionErrorOf(body);
+		if (refused) throw refused;
 		if (body.code === "project-changed") {
 			throw new ProjectChangedError(body.error ?? "The project changed.", body.root ?? "");
 		}
@@ -592,7 +601,11 @@ export const api = {
 		post<{ root: string }>("/api/demos/duplicate", { dir, into }),
 
 	/** What the daemon already has open, if `roswaal serve` opened one. */
-	currentProject: () => request<{ open: false } | ({ open: true } & ProjectInfo)>("/api/project"),
+	currentProject: () =>
+		request<
+			/** `held`: the one it was started on, which has to be asked about before it opens. */
+			{ open: false; held?: string } | ({ open: true } & ProjectInfo)
+		>("/api/project"),
 	/** What is at a path, before committing to opening it. */
 	inspectProject: (root: string) =>
 		request<ProjectLook>(`/api/project/inspect?root=${encodeURIComponent(root)}`),
@@ -606,8 +619,18 @@ export const api = {
 	 */
 	browseForProject: (startIn?: string) =>
 		post<{ path: string | null }>("/api/project/browse", { startIn }),
-	openProject: (root: string) => post<ProjectInfo>("/api/project/open", { root }),
-	initProject: (root: string) => post<ProjectInfo>("/api/project/init", { root }),
+	/**
+	 * Opens a project, or throws a `ProjectVersionError` when another Roswaal's
+	 * has to be asked about first: `askingVersion` asks, and calls this again
+	 * with `acceptVersion`.
+	 */
+	openProject: (root: string, acceptVersion = false) =>
+		post<ProjectInfo>("/api/project/open", { root, acceptVersion }).catch((err: unknown) => {
+			if (err instanceof ProjectVersionError) noteRefusedProject(root);
+			throw err;
+		}),
+	initProject: (root: string, acceptVersion = false) =>
+		post<ProjectInfo>("/api/project/init", { root, acceptVersion }),
 	/** A project from nothing, in a folder that is empty or not there yet. */
 	newProject: (root: string, choice: NewProjectChoice) =>
 		post<ProjectInfo>("/api/project/new", { root, ...choice }),

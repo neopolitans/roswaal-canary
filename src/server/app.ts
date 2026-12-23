@@ -38,7 +38,7 @@ import { chooseDirectory, NoPickerError } from "./browse.js";
 import { githubZipball } from "./download.js";
 import { errorResponse, HttpError } from "./errors.js";
 import { broadcast, broadcastCompile, broadcastProject, streamEvents } from "./events.js";
-import { collectScripts, findPlaceFile, isInitialised, readConfig } from "./project.js";
+import { collectScripts, findPlaceFile, isInitialised, readConfig, recordSave } from "./project.js";
 import { openInEditor, revealInFileManager } from "./reveal.js";
 import { ApiSession, type HostCapabilities, type RouteRequest } from "./routes.js";
 import { isToken, newToken, tokenOf } from "./token.js";
@@ -51,8 +51,14 @@ const SHUTDOWN_DELAY_MS = 150;
 
 export interface DaemonOptions {
 	port?: number;
-	/** Project to open before listening. Optional; the editor can open one too. */
+	/**
+	 * Project to open before listening. Optional; the editor can open one too.
+	 * One last saved by a Roswaal this build has to ask about is held instead,
+	 * for the editor to ask and open: see `ApiSession.openOrHold`.
+	 */
 	root?: string;
+	/** Opens `root` without that question: a copy with no editor has nobody to ask. */
+	unasked?: boolean;
 	/** Directory holding the built editor, served at "/" when it exists. */
 	staticDir?: string;
 	/**
@@ -319,7 +325,10 @@ export function createDaemon(
 		extensions,
 		async start(options = {}) {
 			trusted = trustedOrigins(options.port ?? DEFAULT_PORT, options.trustOrigins);
-			if (options.root) await session.openAt(options.root);
+			if (options.root) {
+				if (options.unasked) await session.openAt(options.root);
+				else await session.openOrHold(options.root);
+			}
 			mountEditor(editor, options.staticDir);
 			server = await listen(app, options);
 		},
@@ -712,6 +721,8 @@ async function duplicateDemo(dir: string, into: string): Promise<string> {
 	// directory too, which is where the graphs are -- a copy without it
 	// would be the generated Luau and nothing to regenerate it from.
 	await fs.promises.cp(from, root, { recursive: true });
+	// The copy is this Roswaal's, so opening it asks nothing.
+	await recordSave(root);
 	return root;
 }
 

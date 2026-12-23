@@ -11,8 +11,10 @@ import { fileURLToPath } from "node:url";
 
 import { zip } from "../../src/app/zip.ts";
 import { DEMO_PROJECTS } from "../../src/core/demoProjects.ts";
+import { recordSaveIn } from "../../src/core/projectVersion.ts";
 
 const EXAMPLES = fileURLToPath(new URL("../../examples", import.meta.url));
+const VERSION_FILE = fileURLToPath(new URL("../../version.json", import.meta.url));
 
 const TILES = "CliffsideTiles.rbxm";
 
@@ -27,6 +29,11 @@ export async function exampleZip(dir) {
 			await readFile(path),
 		);
 	}
+	// This build's own, so opening one asks nothing about its version.
+	const settings = `${dir}/roswaal.json`;
+	const { version } = JSON.parse(await readFile(VERSION_FILE, "utf8"));
+	const recorded = recordSaveIn(new TextDecoder().decode(files[settings]), version);
+	if (recorded !== null) files[settings] = new TextEncoder().encode(recorded);
 	// One date, so the same files are the same zip whenever it is built.
 	const blob = zip(files, new Date(2026, 0, 1));
 	return new Uint8Array(await blob.arrayBuffer());

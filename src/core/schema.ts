@@ -718,6 +718,11 @@ export function emptyScript(name: string, id: string): NodeScript {
 
 export interface RoswaalConfig {
 	schemaVersion: number;
+	/**
+	 * The newest Roswaal that has saved the project, for another to ask before
+	 * it opens it. Written with a save, never set by hand: `projectVersion.ts`.
+	 */
+	savedWith?: string;
 	target: Target;
 	/** Where .nodescript files live, relative to the project root. */
 	sourceDir: string;

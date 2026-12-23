@@ -11,6 +11,7 @@
 
 import { errorMessage } from "../core/errorMessage.js";
 import { LuauParseError } from "../core/luauData.js";
+import type { VersionQuestion } from "../core/projectVersion.js";
 import { RbxError } from "../core/rbx/dom.js";
 import { ZipError } from "../core/unzip.js";
 import { WireError } from "../core/wire.js";
@@ -28,8 +29,10 @@ export class UserError extends Error {
 export interface ErrorDetails {
 	/** A stable name for the problem, for a client that does something about it. */
 	code?: string;
-	/** `project-changed`: the project the daemon is serving now. */
+	/** `project-changed`: the project the daemon is serving now. `project-version`: the one asked about. */
 	root?: string;
+	/** `project-version`: what to ask before opening it. */
+	version?: VersionQuestion;
 	/** `not-a-project`: the folder or archive that was not one. */
 	name?: string;
 	/** `linked-scripts`: files a deletion would unlink from their scripts. */

@@ -38,6 +38,10 @@ export {
 	openProject,
 	parseConfig,
 	readConfig,
+	recordSave,
+	refuseUnaskedVersion,
+	versionQuestionAt,
+	versionRefusal,
 	writeConfig,
 } from "./config.js";
 export {

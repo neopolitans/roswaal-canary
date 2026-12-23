@@ -35,6 +35,7 @@ import {
 	parkedOutput,
 	SERVED_OUTPUT,
 } from "../core/nodemap.js";
+import { type VersionQuestion, versionAfterSave } from "../core/projectVersion.js";
 import {
 	type AttributeEntry,
 	attributeEntries,
@@ -186,6 +187,7 @@ import {
 	readPlaceBytes,
 	readScript,
 	readText,
+	recordSave,
 	relink,
 	removeOutputs,
 	renameEntry,
@@ -197,6 +199,8 @@ import {
 	staleGraphs,
 	unlinkUnder,
 	unsyncedGraphs,
+	versionQuestionAt,
+	versionRefusal,
 	writeConfig,
 	writeLuaurcFile,
 	writeMap,
@@ -315,6 +319,11 @@ export interface SessionHooks {
 	 */
 	demos?(): Promise<Record<string, string>>;
 	/**
+	 * TESTS ONLY: the version this build says it is, for what is asked before
+	 * a project opens and what a save records. The tool's own when absent.
+	 */
+	version?: string;
+	/**
 	 * TESTS ONLY (see `CHECKS_EVERY_EDIT`):
 	 * whether each place edit kept in the document is held to a reading of the
 	 * bytes written. A canary build's does unless told not to; a test says.
@@ -334,6 +343,50 @@ export interface SessionHooks {
  */
 const CHECKS_EVERY_EDIT = false;
 
+/**
+ * The routes that save something of the project's own -- its graphs, maps,
+ * packs, files, settings or place -- after which `roswaal.json` records this
+ * build (`savedWith`).
+ *
+ * Not compiling, whose output any Roswaal can write again: a project compiled
+ * in CI, or by an open editor, must not have its settings changed by it. Nor
+ * an edit to the place, which writes nothing until `POST /place/save`. That
+ * and `POST /wally/add` record it themselves, as they do not always write.
+ */
+export const SAVES_PROJECT: ReadonlySet<string> = new Set([
+	"PUT /project/config",
+	"POST /place/copy",
+	"POST /place/use",
+	"POST /place/new",
+	"POST /place/import",
+	"POST /place/extract",
+	"PUT /luaurc",
+	"POST /wally/zip",
+	"POST /wally/remove",
+	"POST /wally/github",
+	"POST /rojo/import",
+	"PUT /script",
+	"POST /script/create",
+	"POST /script/child",
+	"POST /script/import",
+	"POST /script/recover",
+	"POST /script/move",
+	"POST /script/delete",
+	"PUT /map",
+	"POST /map/serve",
+	"POST /map/create",
+	"POST /folder/create",
+	"POST /entry/rename",
+	"PUT /source",
+	"POST /packs/create",
+	"POST /packs/duplicate",
+	"POST /packs/delete",
+	"POST /packs/import",
+	"PUT /packs/node",
+	"POST /packs/requires",
+	"POST /packs/node/delete",
+]);
+
 /** How many versions' outlines are held for an asker to be told its own still stands. */
 const OUTLINES_HELD = 4;
 const CHECK_AFTER_MS = 1500;
@@ -344,6 +397,11 @@ const CHECK_AFTER_MS = 1500;
  */
 export class ApiSession {
 	current: OpenProject | null = null;
+	/**
+	 * A project the host was started on and has not opened: it has to be asked
+	 * about first, and there was nobody to ask yet. See `openOrHold`.
+	 */
+	held: { root: string; version: VersionQuestion } | null = null;
 
 	/**
 	 * The place last read, kept while its bytes stay the same: the DataModel
@@ -469,6 +527,7 @@ export class ApiSession {
 	private async open(root: string, switched: boolean): Promise<OpenProject> {
 		const was = this.current?.root;
 		this.current = await openProject(root);
+		this.held = null;
 		this.drafts.clear();
 		// Another project's place is not this one's: let go of it now, not when a place is read next.
 		if (was !== root) this.place = null;
@@ -497,6 +556,53 @@ export class ApiSession {
 	 */
 	async openAt(root: string): Promise<OpenProject> {
 		return this.open(root, true);
+	}
+
+	/**
+	 * `openAt`, for a host with an editor to ask in: a project that has to be
+	 * asked about first is held, not opened, and the first editor to ask what
+	 * is open (`GET /project`) is told of it and asks.
+	 */
+	async openOrHold(root: string): Promise<OpenProject | null> {
+		const version = await versionQuestionAt(path.resolve(root), this.version);
+		if (!version) return this.openAt(root);
+		this.held = { root: path.resolve(root), version };
+		return null;
+	}
+
+	/** The version this is, as far as projects are concerned. */
+	private get version(): string {
+		return this.hooks.version ?? VERSION;
+	}
+
+	/**
+	 * Refuses a project that has to be asked about first, unless the answer was
+	 * yes. The one open already has been, until its record changes: another tab
+	 * following the daemon, or the website's page after its worker opened it.
+	 */
+	private async checkVersion(root: string, accepted: unknown): Promise<void> {
+		if (accepted === true) return;
+		const resolved = path.resolve(root);
+		const version = await versionQuestionAt(resolved, this.version);
+		if (!version) return;
+		const open = this.current;
+		if (open?.root === resolved && open.config.savedWith === version.savedWith) return;
+		throw versionRefusal(resolved, version);
+	}
+
+	/**
+	 * After a save: `roswaal.json` says this build made one. The file is read
+	 * only when the record would change, and a record that cannot be written
+	 * does not fail the save it follows.
+	 */
+	private async noteSave(project: OpenProject): Promise<void> {
+		const { savedWith } = project.config;
+		if (versionAfterSave(savedWith, this.version) === savedWith) return;
+		const recorded = await recordSave(project.root, this.version).catch(() => undefined);
+		if (recorded === undefined) return;
+		project.config.savedWith = recorded;
+		// Opened again meanwhile, by a pack that changed.
+		if (this.current?.root === project.root) this.current.config.savedWith = recorded;
 	}
 
 	private async described(project: OpenProject) {
@@ -1162,15 +1268,23 @@ export class ApiSession {
 			 * developer is already standing in.
 			 */
 			"GET /project": async () => {
-				if (!this.current) return { open: false as const };
+				if (!this.current)
+					return { open: false as const, ...(this.held ? { held: this.held.root } : {}) };
 				return { open: true as const, ...(await this.described(this.current)) };
 			},
 
 			"GET /project/inspect": async (req) =>
 				this.ability("inspect")(path.resolve(query(req, "root"))),
 
+			/**
+			 * Opens a project. One saved by a newer Roswaal, or by an older one
+			 * where this is a prerelease, is a 409 with code `project-version`
+			 * and what to ask, until asked for again with `acceptVersion`.
+			 */
 			"POST /project/open": async (req) => {
-				const root = need(fields<{ root: string }>(req).root, "root", "Provide a project root.");
+				const body = fields<{ root: string; acceptVersion: boolean }>(req);
+				const root = need(body.root, "root", "Provide a project root.");
+				await this.checkVersion(root, body.acceptVersion);
 				return this.described(await this.open(root, true));
 			},
 
@@ -1189,7 +1303,9 @@ export class ApiSession {
 			},
 
 			"POST /project/init": async (req) => {
-				const root = need(fields<{ root: string }>(req).root, "root", "Provide a project root.");
+				const body = fields<{ root: string; acceptVersion: boolean }>(req);
+				const root = need(body.root, "root", "Provide a project root.");
+				await this.checkVersion(root, body.acceptVersion);
 				await initProject(root);
 				return this.described(await this.open(root, true));
 			},
@@ -1217,7 +1333,7 @@ export class ApiSession {
 			"PUT /project/config": async (req) => {
 				const project = this.project();
 				// Checked before it is written, and written before the reload reads it.
-				await writeConfig(project.root, req.body);
+				await writeConfig(project.root, req.body, this.version);
 				return { config: (await this.reload()).config };
 			},
 
@@ -1401,7 +1517,7 @@ export class ApiSession {
 						throw new HttpError(409, `${dest} is there already.`);
 					await fs.rename(safeJoin(project.root, target), safeJoin(project.root, dest));
 				}
-				await writeConfig(project.root, { ...project.config, place: dest });
+				await writeConfig(project.root, { ...project.config, place: dest }, this.version);
 				this.place = null;
 				await this.reload();
 				return { file: dest };
@@ -2068,6 +2184,7 @@ export class ApiSession {
 					}
 					this.placeWrites.set(key, saved);
 					this.savedAs.set(saving, saved);
+					await this.noteSave(project);
 				}
 				const now = await this.loadPlace(project, file);
 				return { ...(await this.placeAnswer(project, file, now)), ...(backup ? { backup } : {}) };
@@ -2321,6 +2438,7 @@ export class ApiSession {
 					choose: choose === true,
 				});
 				await syncPackages(this.project()).catch(() => []);
+				if (!added.choose) await this.noteSave(this.project());
 				return added;
 			},
 
@@ -3076,12 +3194,13 @@ export class ApiSession {
 				const { root, path: relPath } = fields<{ root: string; path: string }>(req);
 				const to = await scanProjectPacks(need(root, "root"));
 				const toConfig = await readConfig(to.root);
-				return {
-					pack: await copyPackBetween(this.project(), need(relPath, "path"), {
-						root: to.root,
-						config: toConfig,
-					}),
-				};
+				const pack = await copyPackBetween(this.project(), need(relPath, "path"), {
+					root: to.root,
+					config: toConfig,
+				});
+				// The other project is the one saved.
+				await recordSave(to.root, this.version).catch(() => undefined);
+				return { pack };
 			},
 
 			/**
@@ -3306,7 +3425,12 @@ export class ApiSession {
 		const handler = Object.hasOwn(this.routes, key) ? this.routes[key] : undefined;
 		if (typeof handler !== "function")
 			throw new HttpError(404, `No such route: ${method} ${routePath}`);
-		return handler(req);
+		if (!SAVES_PROJECT.has(key)) return handler(req);
+		// Named before it runs: another may be open by the time it answers.
+		const project = this.current;
+		const answer = await handler(req);
+		if (project) await this.noteSave(project);
+		return answer;
 	}
 }
 

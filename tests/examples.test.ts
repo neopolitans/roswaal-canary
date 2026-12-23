@@ -12,9 +12,11 @@ import { exampleZip } from "../scripts/lib/exampleZips.mjs";
 import { EXAMPLE_PICTURES } from "../src/app/examplePictures.js";
 import { graphPicture, keepPicture, projectPictures } from "../src/app/projectPictures.js";
 import { unzip } from "../src/app/unzip.js";
+import { VERSION } from "../src/cli/version.js";
 import { DEMO_PROJECTS } from "../src/core/demoProjects.js";
 import { BUILTIN_NODES, createRegistry } from "../src/core/nodes/index.js";
 import { projectKind, projectTags } from "../src/core/projectKind.js";
+import { versionQuestionIn } from "../src/core/projectVersion.js";
 import { readRbx, walk } from "../src/core/rbx/index.js";
 import { modelBox } from "../src/core/rbx/model.js";
 import type { NodeScript } from "../src/core/schema.js";
@@ -42,6 +44,8 @@ describe.each(DEMO_PROJECTS)("the $name example", (demo) => {
 			await unzip(bytes.slice().buffer as ArrayBuffer, keepEntry),
 		);
 		expect(project).toMatchObject({ name: demo.dir, isProject: true, skipped: [] });
+		// This build's own, so nothing is asked about its version.
+		expect(versionQuestionIn(project.files["roswaal.json"], VERSION)).toBeNull();
 		if (demo.graph) expect(project.files[demo.graph]).toBeDefined();
 		if (demo.place) expect(project.binaries[demo.place]?.length).toBeGreaterThan(0);
 		// What the sheet says is the download's size, to the nearest megabyte or so.

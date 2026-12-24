@@ -17,6 +17,7 @@ export const RELEASES_1_1: Release[] = [
 			"Undoing or redoing a property shows in the 3D view as you press.",
 			"Several undos pressed quickly are made together, and the place is written once.",
 			"Changes to a place take less time, most of all to one property.",
+			"The 3D view's readout names the quality level by its number alone.",
 		],
 	},
 	{

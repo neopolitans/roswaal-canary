@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 import {
 	AutoQuality,
 	DOWN_AFTER,
+	FAR_AFTER,
+	FAR_STEP,
 	levelPreset,
 	presetLevel,
 	QUALITY_LEVELS,
@@ -14,14 +16,14 @@ import {
 	startLevel,
 	UP_AFTER,
 	viewQuality,
-	FAR_AFTER,
-	FAR_STEP,
 	WEAK_START,
 	weakComputer,
 } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import {
 	changedFrom,
 	type FeatureKey,
+	presetById,
+	presetLine,
 	STUDIO_FEATURES,
 } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
 import {
@@ -329,5 +331,20 @@ describe("the glow sized to the screen", () => {
 		expect(viewQuality(qualityLevel(21), 1.5).glowCoarse).toBe(true);
 		expect(viewQuality(qualityLevel(21), 2).glowCoarse).toBe(true);
 		expect(viewQuality(qualityLevel(5)).glowCoarse).toBe(false);
+	});
+});
+
+describe("the preset said in a line", () => {
+	const line = (id: string, short: boolean, off: string[] = []) => {
+		const { features } = presetById(id);
+		const changed = Object.fromEntries(off.map((key) => [key, !features[key as "sun"]]));
+		return presetLine({ preset: id, features: { ...features, ...changed } }, short);
+	};
+	it("is a level's number alone over the view, and its whole name in the panel", () => {
+		expect(line("level-22", true)).toBe("Level 22");
+		expect(line("level-22", false)).toMatch(/^Level 22 · Realtime reflections/);
+		expect(line("level-7", true)).toBe("Level 7");
+		expect(line("level-22", true, ["sun"])).toBe("Custom (from Level 22) · 1 changed");
+		expect(line("debug-sun", true)).toBe("Sun and its shadows");
 	});
 });

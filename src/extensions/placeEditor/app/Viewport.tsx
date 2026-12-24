@@ -174,6 +174,7 @@ import {
 	FEATURE_GROUPS,
 	featureOn,
 	presetById,
+	presetLine,
 	QUALITY_PRESETS,
 	RENDER_STEPS,
 	type RenderFeatures,
@@ -1475,7 +1476,7 @@ export function RenderBadge({ render }: { render: RenderSettings }) {
 	return (
 		<div className="vp-render-badge" title="How the view is drawn: the Rendering panel">
 			<span>{heat ? `${mode} · ${heat}` : mode}</span>
-			{!plain && <span className="vp-render-badge-off">{presetLine(render)}</span>}
+			{!plain && <span className="vp-render-badge-off">{presetLine(render, true)}</span>}
 			{render.freezeShadows && <span className="vp-render-badge-frozen">Shadows frozen</span>}
 		</div>
 	);
@@ -4105,16 +4106,3 @@ function ProbeSection({ controller }: { controller: ViewportController }) {
 const FEATURE_LABEL = new Map(
 	FEATURE_GROUPS.flatMap((group) => group.features).map((info) => [info.key, info.label] as const),
 );
-
-/**
- * The preset chosen, and how many switches are changed from it: "Level 10",
- * "Custom (from Level 15) · 2 changed".
- */
-function presetLine(render: RenderSettings): string {
-	const base = presetById(render.preset);
-	const changed = changedFrom(render.features, base.features).length;
-	if (changed === 0) return base.label;
-	const level = presetLevel(base.id);
-	const from = level === null ? base.label : `Custom (from Level ${level})`;
-	return `${from} · ${changed} changed`;
-}

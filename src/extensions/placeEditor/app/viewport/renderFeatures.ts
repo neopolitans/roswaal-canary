@@ -808,6 +808,23 @@ export function presetById(id: string): RenderPreset {
 }
 
 /**
+ * The preset chosen, and how many switches are changed from it: "Level 10",
+ * "Custom (from Level 15) · 2 changed". `short`: a level by its number alone,
+ * over the view, where what Level 22 adds ran half across it.
+ */
+export function presetLine(
+	render: { preset: string; features: RenderFeatures },
+	short = false,
+): string {
+	const base = presetById(render.preset);
+	const changed = changedFrom(render.features, base.features).length;
+	const level = base.id.startsWith("level-") ? Number(base.id.slice(6)) : null;
+	if (changed === 0) return short && level !== null ? `Level ${level}` : base.label;
+	const from = level === null ? base.label : `Custom (from Level ${level})`;
+	return `${from} · ${changed} changed`;
+}
+
+/**
  * The bits the place's shaders read, in the Rendering panel's vec4's y (see
  * view.ts's renderDebug): which parts of a surface's look and light are on.
  * Under 2^24, so a float carries them exactly.

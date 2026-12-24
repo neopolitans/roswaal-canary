@@ -161,6 +161,8 @@ export function aboveBy(picked: readonly RbxInstance[], step: number): number[] 
 	while (workspace.parent) workspace = workspace.parent;
 	const mine = new Set(own);
 	const there = worldFrames([workspace]).flatMap(({ inst }) => {
+		// Its box is the whole map's, not its ground's.
+		if (inst.className === "Terrain") return [];
 		// What cannot be seen is in nobody's way, but for what is copied.
 		const clear = inst.props.get("Transparency")?.value;
 		return !mine.has(inst) && typeof clear === "number" && clear >= 1 ? [] : reach(inst);

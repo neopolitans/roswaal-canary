@@ -18,6 +18,7 @@ import { blankPlaceXml } from "../src/core/rbx/blankPlace.js";
 import { outlinePlace } from "../src/core/rbx/browse.js";
 import type { CFrameValue, RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
+import { aboveBy } from "../src/core/rbx/model.js";
 import { encodeRaw } from "../src/core/rbx/rawValue.js";
 import { writeBinaryPlace } from "../src/core/rbx/serialize.js";
 import { ApiSession } from "../src/server/routes.js";
@@ -280,6 +281,21 @@ for (const file of ["place.rbxl", "place.rbxlx"] as const) {
 			const { copies } = await duplicate(["Rock"], ABOVE);
 			const { order } = outlinePlace(readRbx(await bytes()));
 			expect(spot(order[copies[0]])).toEqual([20, 6, 0]);
+		});
+
+		it("is not stopped by Terrain, whose box is the whole map's", async () => {
+			const { bytes, set } = await open(file);
+			// Too near over Rock for a copy between, as above.
+			await set("Body", "CFrame", { position: [20, 6.7, 0] });
+			const { order } = outlinePlace(readRbx(await bytes()));
+			const rock = order.find((i) => i.name === "Rock")!;
+			const terrain = order.find((i) => i.name === "Wheel")!;
+			terrain.className = "Terrain";
+			const position = [0, 0, 0];
+			const rotation = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+			terrain.props.set("CFrame", { type: "CFrame", value: { position, rotation } } as never);
+			terrain.props.set("size", { type: "Vector3", value: [2044, 252, 2044] } as never);
+			expect(aboveBy([rock], 1.5)).toEqual([0, 3, 0]);
 		});
 
 		it("keeps where it goes as the file does, in 32 bits", async () => {

@@ -135,7 +135,7 @@ import {
 	MapTreeView,
 	useMapEditor,
 } from "./MapEditor.jsx";
-import { MarkMenu, type MarkMenuActions } from "./MarkMenu.jsx";
+import { MarkMenu, type MarkMenuActions, SIDE_SHEET } from "./MarkMenu.jsx";
 import { ModeStrip } from "./ModeStrip.jsx";
 import { selectedCollectionWire, type WireFrom } from "./menuSearch.js";
 import { NewBuildBanner } from "./NewBuildBanner.jsx";
@@ -160,7 +160,7 @@ import {
 	viewerWrote,
 } from "./PlaceBrowser.jsx";
 import { PlaceEditorOff } from "./PlaceEditorOff.jsx";
-import { usePhone } from "./Popout.jsx";
+import { useMedia, usePhone } from "./Popout.jsx";
 import { ProjectPicker } from "./ProjectPicker.jsx";
 import { ProjectTree } from "./ProjectTree.jsx";
 import { setEditorOpener, setPageReady, switchMode, useOnShown, useShowing } from "./pageHost.jsx";
@@ -216,7 +216,13 @@ import { SaveQueue } from "./saveQueue.js";
 import { isStaleBuild, STALE_BUILD_MESSAGE } from "./staleBuild.js";
 import { sideKey, store, tabKey, useDocuments, useEditor, useOutline } from "./store.js";
 import { showToast, Toasts } from "./Toast.jsx";
-import { DocumentAction, DocumentBar, graphMenuEntries, ProjectBar } from "./Toolbar.jsx";
+import {
+	DocumentAction,
+	DocumentBar,
+	graphMenuEntries,
+	ProjectBar,
+	type ProjectBarProps,
+} from "./Toolbar.jsx";
 import { liveSelection, TouchBar } from "./TouchBar.jsx";
 import { healthOf, healthOfScript, type TabHealth } from "./tabHealth.js";
 import { findTreeEntry, graphsIn } from "./treeEntry.js";
@@ -573,6 +579,7 @@ export function App() {
 	const sceneView = placeEditor.values as unknown as PlaceEditorSettings;
 	const [viewer, setViewer] = useState<PlaceEditorModule | null>(null);
 	const wantsViewer = placeEditor.on && placeDoc !== null;
+	const onItsSide = useMedia(SIDE_SHEET);
 	useEffect(() => {
 		if (!wantsViewer || viewer) return;
 		let live = true;
@@ -3754,9 +3761,38 @@ export function App() {
 		/>
 	);
 
+	/** What the top row and the 3D view's rails both have: see `railsUp`. */
+	const barPanels: Pick<ProjectBarProps, "panels" | "onOpenPanel"> = {
+		panels: panelChoices,
+		onOpenPanel: {
+			...(graphOpen && editor.script ? { refactor: toggleRefactor } : {}),
+			...(editor.path ? { code: () => askPanel("code") } : {}),
+			...(project?.place ? { properties: () => askPanel("properties") } : {}),
+		},
+	};
+	/** The 3D view's bar's and rails' way to editing, and to DataModel's tree. */
+	const viewTiles = (controller: NonNullable<typeof viewport>) => ({
+		controller,
+		onEditingWanted: () => confirmPlaceEdit({}),
+		onTreeWanted: () => {
+			if (dataModelPanel) revealPanel("datamodel");
+			else setPlaceSeen(true);
+		},
+	});
+	/** A phone held sideways with the place in front: the view's rails stand in for the top row. */
+	const railsUp =
+		onItsSide && prefs.nextLayout && placeDoc !== null && viewer !== null && viewport !== null;
+
 	return (
 		<NextLayout.Provider value={prefs.nextLayout}>
-			<div className={cx("app", arriving && "arriving", prefs.nextLayout && "next-layout")}>
+			<div
+				className={cx(
+					"app",
+					arriving && "arriving",
+					prefs.nextLayout && "next-layout",
+					railsUp && "rails-up",
+				)}
+			>
 				{/* Above everything, including the toolbar: a build that may be
 			    halfway through an idea says so before you start working in it. */}
 				<SiteBanner />
@@ -3898,12 +3934,7 @@ export function App() {
 							config={project.config}
 							busy={busy}
 							place={placeDoc !== null}
-							panels={panelChoices}
-							onOpenPanel={{
-								...(graphOpen && editor.script ? { refactor: toggleRefactor } : {}),
-								...(editor.path ? { code: () => askPanel("code") } : {}),
-								...(project?.place ? { properties: () => askPanel("properties") } : {}),
-							}}
+							{...barPanels}
 							panelButtons={prefs.barPanelButtons}
 							document={
 								<>
@@ -4046,21 +4077,31 @@ export function App() {
 							}
 						/>
 					}
+					noChrome={railsUp}
 					strip={
 						source ? (
 							<span ref={setSourceStrip} className="source-slot" />
 						) : placeDoc ? (
 							viewer && viewport ? (
-								prefs.nextLayout ? (
-									<viewer.NextViewportBar
-										controller={viewport}
-										onEditingWanted={() => confirmPlaceEdit({})}
-										captureSlot={captureSlot}
-										onTreeWanted={() => {
-											if (dataModelPanel) revealPanel("datamodel");
-											else setPlaceSeen(true);
+								railsUp ? (
+									<viewer.SideRails
+										{...viewTiles(viewport)}
+										app={{
+											mark: <MarkMenu window="editor" {...markActions} onProjects={openIntro} />,
+											documents: shownDocuments,
+											functionTabs: prefs.functionTabs,
+											onActivate: (key) => store.activate(key),
+											onClose: (key) => void closeTabs([key]),
+											canSave: placeSave.unsaved && !placeSaving,
+											onSave: () => void savePlace(),
+											...barPanels,
+											onExport: () => setExportOpen(true),
+											onRefresh: () => void refreshTree(),
+											onSettings: () => setSettingsOpen(true),
 										}}
 									/>
+								) : prefs.nextLayout ? (
+									<viewer.NextViewportBar {...viewTiles(viewport)} captureSlot={captureSlot} />
 								) : (
 									<viewer.ViewportBar controller={viewport} />
 								)

@@ -4778,6 +4778,17 @@ button.tb.doc-error-remove:focus-visible {
 	animation-name: menu-side-in;
 }
 
+/* From the right, for a button on that side. */
+.menu.menu--list.menu-sheet--end {
+	inset: 0 0 0 auto;
+	width: calc(280px + env(safe-area-inset-right, 0px));
+	max-height: none;
+	padding-right: env(safe-area-inset-right, 0px);
+	border-width: 0 0 0 1px;
+	border-radius: var(--modal-radius) 0 0 var(--modal-radius);
+	animation-name: menu-end-in;
+}
+
 .menu-sheet .menu-body {
 	padding: 6px 8px 8px;
 }
@@ -4795,6 +4806,13 @@ button.tb.doc-error-remove:focus-visible {
 	from {
 		opacity: 0;
 		transform: translateX(-24px);
+	}
+}
+
+@keyframes menu-end-in {
+	from {
+		opacity: 0;
+		transform: translateX(24px);
 	}
 }
 
@@ -27622,6 +27640,311 @@ textarea.tb:where(:disabled) {
 	.next-layout .vp-touch {
 		left: 20px;
 		right: 20px;
+	}
+}
+
+/* A phone held sideways: two rails, a row between their feet, and sticks where
+   the thumbs land. See SideRails.tsx, and sideways.ts, which keeps the rails'
+   and the row's sizes for the zones. #root's sides are clear of the notch
+   already; its foot is not clear of the home indicator. */
+.vp-sideways {
+	position: absolute;
+	inset: 0 0 env(safe-area-inset-bottom, 0px);
+	z-index: 4;
+	pointer-events: none;
+	--vp-row: 44px;
+	--vp-beside: 74px;
+}
+
+/* The top row is away, with what else would stand on the rails. */
+.app.rails-up {
+	--chrome-top: 6px;
+}
+
+.rails-up .vp-touch,
+.rails-up .drawer-toggles {
+	display: none;
+}
+
+.rails-up .toast-layer {
+	padding-inline: 74px;
+}
+
+/* Over the view, not above it: the rails need the screen's whole height. */
+.rails-up > .canary-banner {
+	position: absolute;
+	top: 6px;
+	left: 74px;
+	right: 74px;
+	z-index: 6;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+}
+
+.rails-up .vp-stats {
+	left: var(--vp-beside, 74px);
+	max-width: calc(100% - 148px);
+}
+
+/* The rail itself takes the touches between its tiles, and all of them while
+   it is asleep, so none falls through to the view. */
+.vp-rail {
+	position: absolute;
+	top: 6px;
+	bottom: 6px;
+	z-index: 2;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	box-sizing: border-box;
+	width: 52px;
+	padding: 3px;
+	overflow: visible;
+	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+	pointer-events: auto;
+	touch-action: none;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+}
+
+.vp-rail--left {
+	left: 6px;
+}
+
+.vp-rail--right {
+	right: 6px;
+}
+
+.vp-rail--foot {
+	top: auto;
+}
+
+.vp-rail--head {
+	bottom: auto;
+}
+
+.vp-rail--asleep > * {
+	pointer-events: none;
+}
+
+.vp-rail > .spacer {
+	flex: 1;
+}
+
+.vp-rail .vp-tile,
+.vp-rail .mark-button.window-mark,
+.vp-rail .vp-view .vp-view-button {
+	flex: none;
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	min-width: 44px;
+	height: 44px;
+	margin: 0;
+	padding: 0;
+	background: transparent;
+	border: 0;
+	border-radius: var(--radius-sm);
+	box-shadow: none;
+}
+
+.vp-rail .vp-tile.on,
+.vp-rail .vp-view .vp-view-button.on {
+	background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.vp-rail .vp-tile-label,
+.vp-rail .mark-button .window-glyph,
+.vp-rail .mark-button .mark-chevron {
+	display: none;
+}
+
+.vp-rail .vp-tile--save {
+	color: var(--accent);
+}
+
+/* How many tabs are open, in a tab's outline. */
+.vp-tab-count {
+	display: grid;
+	place-items: center;
+	box-sizing: border-box;
+	min-width: 22px;
+	height: 22px;
+	padding: 0 4px;
+	font-size: 12px;
+	font-weight: 700;
+	line-height: 1;
+	border: 2px solid currentColor;
+	border-radius: 6px;
+}
+
+/* The View card stands beside its rail, its controls beside its axes. */
+.vp-rail .vp-view {
+	position: static;
+	flex: none;
+}
+
+.vp-rail .vp-view-card {
+	top: 0;
+	right: calc(100% + 8px);
+	box-sizing: border-box;
+	max-height: 100%;
+	overflow-y: auto;
+}
+
+.vp-rail .vp-view.open .vp-view-card {
+	grid-template-columns: auto auto;
+	align-items: center;
+	column-gap: 12px;
+}
+
+.vp-rail .vp-view.open .vp-gizmo,
+.vp-rail .vp-view.open .vp-view-rate,
+.vp-rail .vp-view.open .vp-view-more {
+	grid-column: 1;
+}
+
+.vp-rail .vp-view.open .vp-view-controls {
+	grid-column: 2;
+	grid-row: 1 / span 3;
+}
+
+/* What is loading, and how the view is drawn: at the head, between the zones. */
+.vp-sideways > .vp-said {
+	position: absolute;
+	top: 6px;
+	left: 50%;
+	transform: translateX(-50%);
+	max-width: calc(100% - 148px);
+}
+
+.vp-sideways .vp-dock--next {
+	bottom: calc(6px + var(--vp-keyboard, 0px));
+	max-width: calc(100% - 148px);
+}
+
+/* Two columns of options, for a screen this short; over the keyboard, where
+   the row was, and scrolled to the field being typed in. */
+.vp-sideways .vp-options-pop {
+	right: auto;
+	left: 50%;
+	transform: translateX(-50%);
+	grid-template-rows: repeat(3, auto);
+	grid-auto-flow: column;
+	column-gap: 16px;
+	width: max-content;
+	max-height: calc(100vh - 80px - var(--vp-keyboard, 0px));
+	overflow-y: auto;
+}
+
+/* Where a thumb may start a stick, just seen. */
+.vp-zone {
+	position: absolute;
+	box-sizing: border-box;
+	border: 1px solid rgb(255 255 255 / 0.5);
+	border-radius: 20px;
+	background: radial-gradient(26px at 50% 70%, rgb(255 255 255 / 0.3) 92%, transparent 96%);
+	opacity: 0.35;
+	transition: opacity 200ms ease;
+}
+
+.vp-zone.away {
+	opacity: 0;
+}
+
+/* The ring where the thumb landed: under the rails, and in no finger's way. */
+.vp-stick.vp-stick--floating {
+	position: absolute;
+	width: 104px;
+	height: 104px;
+	transform: translate(-50%, -50%);
+	pointer-events: none;
+	visibility: hidden;
+}
+
+.vp-stick.vp-stick--floating.held {
+	visibility: visible;
+}
+
+/* Beside the look stick's zone, on its left; awake while either stick is held. */
+.vp-rise.vp-rise--beside {
+	position: absolute;
+	bottom: 66px;
+	pointer-events: auto;
+}
+
+.vp-rise.vp-rise--beside[data-awake] {
+	opacity: 1;
+}
+
+.vp-rise.vp-rise--beside[hidden] {
+	display: none;
+}
+
+.vp-rise--beside .vp-rise-button {
+	box-sizing: border-box;
+	width: 44px;
+	height: 44px;
+	padding: 0;
+}
+
+/* Capture's choices, from the side More is on. */
+.vp-sideways .vp-capture-pop {
+	position: absolute;
+	inset: 0 auto 0 0;
+	z-index: 5;
+	align-content: start;
+	width: 340px;
+	max-width: 86vw;
+	overflow-y: auto;
+	border-width: 0 1px 0 0;
+	border-radius: 0 var(--radius-md) var(--radius-md) 0;
+	pointer-events: auto;
+}
+
+.vp-sideways .vp-capture-pop button {
+	min-width: 44px;
+	min-height: 44px;
+}
+
+/* The drawers, over their side's rail and as tall as the screen. */
+.app.rails-up .workspace.compact .dock.drawer.left,
+.app.rails-up .workspace.compact .dock.drawer.right {
+	inset: 0 0 0 auto;
+	width: min(340px, 86vw);
+	max-height: none;
+	padding-bottom: env(safe-area-inset-bottom, 0px);
+	border-width: 0 0 0 1px;
+	border-radius: var(--modal-radius) 0 0 var(--modal-radius);
+}
+
+.app.rails-up .workspace.compact .dock.drawer.left {
+	inset: 0 auto 0 0;
+	border-width: 0 1px 0 0;
+	border-radius: 0 var(--modal-radius) var(--modal-radius) 0;
+}
+
+.app.rails-up .workspace.compact .dock.drawer.left:not(.drawer-open) {
+	transform: translateX(-24px);
+}
+
+.app.rails-up .workspace.compact .dock.drawer.right:not(.drawer-open) {
+	transform: translateX(24px);
+}
+
+.app.rails-up .workspace.compact .dock.drawer.right > .panel {
+	flex: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.vp-zone {
+		transition: none;
 	}
 }
 

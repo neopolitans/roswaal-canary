@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
 	applied,
 	EMPTY,
+	historyOf,
 	LIMIT,
 	onPlaceSteps,
 	type PlaceStep,
@@ -150,11 +151,21 @@ describe("the bar's Undo and Redo", () => {
 		stepPlace("undo");
 	});
 
+	it("counts the steps of the project that is open now, not of the one when the view came up", () => {
+		let open = "";
+		setPlaceStepper({ project: () => open, step: () => undefined });
+		open = "opened-after";
+		const step = { kind: "property", index: 1, property: "Name", raw: null, label: "x" } as never;
+		setHistory("opened-after", recorded(historyOf("opened-after"), step, "s1"));
+		expect(placeSteps()).toBe("1|0");
+		setPlaceStepper(null);
+	});
+
 	it("follow the history, and step it through its holder", () => {
 		const heard: string[] = [];
 		const stop = onPlaceSteps(() => heard.push(placeSteps()));
 		const asked: string[] = [];
-		setPlaceStepper({ project: "bar-test", step: (which) => asked.push(which) });
+		setPlaceStepper({ project: () => "bar-test", step: (which) => asked.push(which) });
 		setHistory("bar-test", recorded(EMPTY, step("Colour"), "v2"));
 		expect(placeSteps()).toBe("1|0");
 		stepPlace("undo");

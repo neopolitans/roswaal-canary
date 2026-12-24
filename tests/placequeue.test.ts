@@ -209,7 +209,7 @@ describe("the place's queue of changes", () => {
 		const key = project();
 		const place = host("v", { hold: true });
 		made(key, "v", [edit("a"), edit("b"), edit("c"), edit("d"), edit("e")]);
-		setPlaceStepper({ project: key, step: () => undefined });
+		setPlaceStepper({ project: () => key, step: () => undefined });
 		const { heard, kinds, stop } = events(key);
 		for (let i = 0; i < 5; i++) expect(queueStep(key, "undo", place.how)).toBe(true);
 		// Counted as taken before any is answered: Redo is there to press, and there is no sixth.
@@ -334,7 +334,7 @@ describe("the place's queue of changes", () => {
 		const { shown } = view();
 		const kept = ["a", "b", "c", "d", "e"].map((label) => move(label));
 		made(key, "v", kept);
-		setPlaceStepper({ project: key, step: () => undefined });
+		setPlaceStepper({ project: () => key, step: () => undefined });
 		const { kinds, heard, stop } = events(key);
 		for (let i = 0; i < 5; i++) queueStep(key, "undo", place.how);
 		expect(placeSteps()).toBe("0|5");
@@ -502,7 +502,7 @@ describe("the place's queue of changes", () => {
 		const place = host("v", { hold: true });
 		const { shown } = view();
 		made(key, "v", [move("earlier")]);
-		setPlaceStepper({ project: key, step: () => undefined });
+		setPlaceStepper({ project: () => key, step: () => undefined });
 		queueStep(key, "undo", place.how);
 		// A drag let go while that undo is on its way: against the version its answer gives.
 		const against: string[] = [];
@@ -782,7 +782,7 @@ describe("the place's queue of changes", () => {
 		});
 		await place.release();
 		await drag;
-		setPlaceStepper({ project: key, step: () => undefined });
+		setPlaceStepper({ project: () => key, step: () => undefined });
 		const { kinds, stop } = events(key);
 		// The drag undone, and a value set before that undo is answered: the
 		// panel names the version on screen, v.1, which the place has left.
@@ -851,7 +851,7 @@ describe("the place's queue of changes", () => {
 	it("keeps a run of key presses on one property as one step, each sent in its turn", async () => {
 		const key = project();
 		const place = host("v", { hold: true });
-		setPlaceStepper({ project: key, step: () => undefined });
+		setPlaceStepper({ project: () => key, step: () => undefined });
 		const first = edit("Size, as it was before the run");
 		const press = (n: number, joins: boolean) =>
 			queueChange(key, {
@@ -882,7 +882,7 @@ describe("the place's queue of changes", () => {
 	it("counts a run of key presses as the one step it is, waiting or answered, so no undo is taken for nothing", async () => {
 		const key = project();
 		const place = host("v", { hold: true });
-		setPlaceStepper({ project: key, step: () => undefined });
+		setPlaceStepper({ project: () => key, step: () => undefined });
 		made(key, "v", [edit("colour")]);
 		const first = edit("Size, as it was before the run");
 		let n = 0;
@@ -924,7 +924,7 @@ describe("the place's queue of changes", () => {
 	it("counts a press that carries on a run already answered, and one that starts another", async () => {
 		const key = project();
 		const place = host("v");
-		setPlaceStepper({ project: key, step: () => undefined });
+		setPlaceStepper({ project: () => key, step: () => undefined });
 		// As Properties asks: a press joins the one before it on its own field.
 		let lastField = "";
 		const press = (label: string, carries: boolean, field = "3:Size") => {
@@ -968,7 +968,7 @@ describe("the place's queue of changes", () => {
 	it("says a step was dropped where its turn found nothing to take, with what went behind it", async () => {
 		const key = project();
 		const place = host("v", { hold: true });
-		setPlaceStepper({ project: key, step: () => undefined });
+		setPlaceStepper({ project: () => key, step: () => undefined });
 		made(key, "v", [edit("colour")]);
 		const first = edit("run");
 		// Presses the asker did not name as a run: counted each, as before.
@@ -1088,7 +1088,7 @@ describe("the place's queue of changes", () => {
 	it("sends a change to the tree in its turn behind a value on its way, and says what it would not send behind it", async () => {
 		const key = project();
 		const place = host("v", { hold: true });
-		setPlaceStepper({ project: key, step: () => undefined });
+		setPlaceStepper({ project: () => key, step: () => undefined });
 		// A value set in Properties, on its way; then a part deleted in Explorer,
 		// which names its row by the tree on screen, v. Dropped before; sent now.
 		const set = queueChange(key, {
@@ -1142,7 +1142,7 @@ describe("the place's queue of changes", () => {
 		const key = project();
 		const place = host("v", { hold: true, refuse: (label) => label === "Transparency" });
 		made(key, "v", [edit("colour")]);
-		setPlaceStepper({ project: key, step: () => undefined });
+		setPlaceStepper({ project: () => key, step: () => undefined });
 		const set = queueChange(key, {
 			at: "v",
 			send: async (stamp) => ({

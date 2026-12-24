@@ -79,7 +79,11 @@ export const BOTTOM_SHEET =
 	"(orientation: portrait) and (max-width: 699px), " +
 	"(orientation: portrait) and (max-width: 767px) and (pointer: coarse)";
 
-/** A phone on its side, too short for the list: a sheet from the side. */
+/**
+ * A phone on its side, too short for the list: a sheet from the side. The 3D
+ * view has its rails there (SideRails.tsx), whichever side of `usePhone`'s 700
+ * pixels it is.
+ */
 export const SIDE_SHEET = "(orientation: landscape) and (max-height: 500px) and (pointer: coarse)";
 
 interface MarkMenuProps extends MarkMenuActions {

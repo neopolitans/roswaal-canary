@@ -28,7 +28,9 @@ import { Icon, type IconName } from "../../../app/icons.jsx";
 import { type InsertAim, type InsertUnder, requestInsert } from "../../../app/insertObject.js";
 import { type InstanceAction, viewMenu } from "../../../app/instanceMenu.js";
 import { keyboardInset } from "../../../app/keyboardSettle.js";
-import { Menu } from "../../../app/Menu.jsx";
+import { SIDE_SHEET } from "../../../app/MarkMenu.jsx";
+import { Menu, type MenuSheet } from "../../../app/Menu.jsx";
+import { useNextLayout } from "../../../app/nextLayout.js";
 import { Ident, SectionHead, useFold } from "../../../app/PanelParts.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
 import {
@@ -417,10 +419,13 @@ function ViewContextMenu({
 	onTreeWanted?: () => void;
 	onInsertModel: (aim: InsertAim | undefined, under?: InsertUnder) => void;
 }) {
+	// On a phone held sideways, over the rails from the side.
+	const sideways = useMedia(SIDE_SHEET);
+	const sheet = useNextLayout() && sideways ? "side" : undefined;
 	return menu.kind === "space" ? (
-		<AddMenu menu={menu} {...rest} />
+		<AddMenu menu={menu} sheet={sheet} {...rest} />
 	) : (
-		<PickedMenuView menu={menu} {...rest} />
+		<PickedMenuView menu={menu} sheet={sheet} {...rest} />
 	);
 }
 
@@ -432,11 +437,13 @@ function ViewContextMenu({
  */
 function AddMenu({
 	menu,
+	sheet,
 	controller,
 	onTreeWanted,
 	onInsertModel,
 }: {
 	menu: SpaceMenu;
+	sheet?: MenuSheet;
 	controller: ViewportController;
 	onTreeWanted?: () => void;
 	onInsertModel: (aim: InsertAim | undefined, under?: InsertUnder) => void;
@@ -450,6 +457,7 @@ function AddMenu({
 			at={{ x: menu.x, y: menu.y }}
 			label={menu.label}
 			className={cx("vp-context-menu", menu.touch && "vp-context-menu--touch")}
+			sheet={sheet}
 			onClose={() => controller.closeMenu()}
 			sections={[
 				{
@@ -497,11 +505,13 @@ function AddMenu({
  */
 function PickedMenuView({
 	menu,
+	sheet,
 	controller,
 	onTreeWanted,
 	onInsertModel,
 }: {
 	menu: PickedMenu;
+	sheet?: MenuSheet;
 	controller: ViewportController;
 	onTreeWanted?: () => void;
 	onInsertModel: (aim: InsertAim | undefined, under?: InsertUnder) => void;
@@ -564,6 +574,7 @@ function PickedMenuView({
 			at={{ x: menu.x, y: menu.y }}
 			label={menu.label}
 			className={cx("vp-context-menu", menu.touch && "vp-context-menu--touch")}
+			sheet={sheet}
 			onClose={() => controller.closeMenu()}
 			sections={sections}
 		/>
@@ -576,7 +587,7 @@ function PickedMenuView({
  * zoom, a callout) off it. The class goes straight on the element, so the viewport does
  * not draw again for it.
  */
-function useFade<T extends HTMLElement>() {
+export function useFade<T extends HTMLElement>() {
 	const area = useRef<T>(null);
 	useEffect(() => {
 		const el = area.current;
@@ -675,7 +686,7 @@ function TouchStick({
 }
 
 /** Up or down, for as long as it is held: Q and E, for a touch screen. */
-function RiseButton({
+export function RiseButton({
 	rise,
 	label,
 	controller,
@@ -862,6 +873,7 @@ export function Tile({
 	on,
 	disabled,
 	caret,
+	className,
 	onClick,
 	...rest
 }: {
@@ -873,13 +885,16 @@ export function Tile({
 	caret?: boolean;
 	onClick?: () => void;
 	role?: string;
+	className?: string;
 	"aria-checked"?: boolean;
 	"aria-pressed"?: boolean;
+	"aria-haspopup"?: "menu";
+	"aria-expanded"?: boolean;
 }) {
 	return (
 		<button
 			type="button"
-			className={cx("vp-tile", on && "on")}
+			className={cx("vp-tile", on && "on", className)}
 			title={title}
 			aria-label={label}
 			disabled={disabled}

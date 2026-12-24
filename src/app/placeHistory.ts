@@ -298,9 +298,10 @@ export function setHistory(project: string, h: PlaceHistory): void {
 /**
  * The place's undo and redo for a button, where a touch screen has no Ctrl+Z
  * (the author, on an iPad, 15 Dec 2026): Explorer's DataModel view, which
- * holds the history's requests, gives its step here while it is open.
+ * holds the history's requests, gives its step here while it is open. The
+ * project is asked for each time: the view may be up before its project is.
  */
-let stepper: { project: string; step: (which: Direction) => void } | null = null;
+let stepper: { project: () => string; step: (which: Direction) => void } | null = null;
 const listeners = new Set<() => void>();
 
 export function setPlaceStepper(given: typeof stepper): void {
@@ -332,8 +333,9 @@ export function stepsChanged(): void {
 /** How many steps each way there are: "undo|redo", for a button to follow. */
 export function placeSteps(): string {
 	if (!stepper) return "0|0";
-	const h = historyOf(stepper.project);
-	const [undo, redo] = stepsAhead?.(stepper.project) ?? [h.undo.length, h.redo.length];
+	const project = stepper.project();
+	const h = historyOf(project);
+	const [undo, redo] = stepsAhead?.(project) ?? [h.undo.length, h.redo.length];
 	return `${undo}|${redo}`;
 }
 

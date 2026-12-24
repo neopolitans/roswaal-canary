@@ -157,6 +157,8 @@ export interface WorkspaceProps {
 	 * taking clicks only on the clusters themselves.
 	 */
 	chrome?: ReactNode;
+	/** The clusters are away: the 3D view's rails have what they held. */
+	noChrome?: boolean;
 	/** The side strip, down the left edge, when the centre is a canvas. */
 	strip?: ReactNode;
 	/**
@@ -230,6 +232,7 @@ export function Workspace({
 	noTabletBar,
 	showDrawer,
 	chrome,
+	noChrome = false,
 	strip,
 	fullFoot = false,
 	collapsed,
@@ -609,7 +612,7 @@ export function Workspace({
 						))}
 					</div>
 
-					{chrome && <div className="workspace-chrome">{chrome}</div>}
+					{chrome && !noChrome && <div className="workspace-chrome">{chrome}</div>}
 
 					{/* The preview, drawn over everything and hit by nothing. It has to be
 				    `pointer-events: none` or `elementFromPoint` would answer "the

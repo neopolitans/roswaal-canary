@@ -50,8 +50,8 @@ import {
 } from "./menuModel.js";
 import { type ButtonAnchor, type MenuAnchor, usePlacement } from "./menuPlace.js";
 
-/** The edge a menu's sheet comes from: the foot, or the left side. */
-export type MenuSheet = "bottom" | "side";
+/** The edge a menu's sheet comes from: the foot, the left side, or the right. */
+export type MenuSheet = "bottom" | "side" | "end";
 
 interface MenuSurfaceProps {
 	at: MenuAnchor;

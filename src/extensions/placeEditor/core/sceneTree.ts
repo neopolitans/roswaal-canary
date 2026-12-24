@@ -17,7 +17,6 @@
  * guess is a longer patch and never another scene.
  */
 
-import type { SceneMesh, SketchStyles } from "./scene.js";
 import {
 	MESH_SLOT,
 	NO_SHADOW,
@@ -25,6 +24,8 @@ import {
 	SCENE_KINDS,
 	SCENE_STRIDE,
 	type SceneKind,
+	type SceneMesh,
+	type SketchStyles,
 } from "./scene.js";
 import { SCENE_FIELDS, type SceneField, type ScenePatch, sameGhosts } from "./sceneDiff.js";
 import { renumberedUnion } from "./unions.js";
@@ -380,35 +381,52 @@ function setsBy(sets: RowSets, by: (rows: Rows, kind: SceneKind) => Rows): RowSe
 	return out;
 }
 
-/** Marks in `changed` each instance whose rows in `now` are not those of `was`, in the same order. */
-function markChanged(was: Rows, now: Rows, changed: Uint8Array): void {
+/**
+ * Marks in `changed` each instance whose rows in `now` are not those of `was`
+ * numbered by `ids` and `slots`, in the same order. `first` is one place for
+ * each id now, all -1, and is left so.
+ */
+function markChanged(
+	was: Rows,
+	ids: { to: IdTo; same: boolean },
+	slots: Int32Array | undefined,
+	now: Rows,
+	changed: Uint8Array,
+	first: Int32Array,
+): void {
 	const a = words(was);
 	const b = words(now);
 	// Each instance's rows of `was`, first to last: a union has several.
-	const first = new Int32Array(changed.length).fill(-1);
 	const next = new Int32Array(was.count);
 	for (let row = was.count - 1; row >= 0; row--) {
-		const id = a[row * SCENE_STRIDE + ID];
+		const id = ids.to(a[row * SCENE_STRIDE + ID]);
+		if (id < 0) continue;
 		next[row] = first[id];
 		first[id] = row;
 	}
 	for (let row = 0; row < now.count; row++) {
 		const at = row * SCENE_STRIDE;
 		const id = b[at + ID];
-		if (changed[id]) continue;
 		const old = first[id];
 		if (old < 0) {
 			changed[id] = 1;
 			continue;
 		}
 		first[id] = next[old];
-		for (let w = 0; w < SCENE_STRIDE; w++)
-			if (a[old * SCENE_STRIDE + w] !== b[at + w]) {
-				changed[id] = 1;
-				break;
-			}
+		if (changed[id]) continue;
+		const from = old * SCENE_STRIDE;
+		const look = a[from + LOOK];
+		let same = (slots ? lookBy(look, slots) : look) === b[at + LOOK];
+		for (let w = 0; same && w < ID; w++) same = a[from + w] === b[at + w];
+		if (!same) changed[id] = 1;
 	}
-	for (let id = 0; id < first.length; id++) if (first[id] >= 0) changed[id] = 1;
+	// Any left had more rows than it has.
+	for (let row = 0; row < was.count; row++) {
+		const id = ids.to(a[row * SCENE_STRIDE + ID]);
+		if (id < 0 || first[id] < 0) continue;
+		changed[id] = 1;
+		first[id] = -1;
+	}
 }
 
 /** The rows of `rows` whose instance is marked in `changed`. */
@@ -486,9 +504,10 @@ export function treePatch(
 
 	const slots = meshSlots(was, change, fields);
 	const changed = new Uint8Array(nowRefs.length);
+	const first = new Int32Array(nowRefs.length).fill(-1);
 	for (const set of ["kinds", "translucent"] as const)
 		for (const kind of SCENE_KINDS)
-			markChanged(rowsBy(was[set][kind], ids, slots), now[set][kind], changed);
+			markChanged(was[set][kind], ids, slots, now[set][kind], changed, first);
 	const ghosts = was.ghosts && setsBy(was.ghosts, (rows) => rowsBy(rows, ids, slots));
 	const list: number[] = [];
 	changed.forEach((mark, id) => {

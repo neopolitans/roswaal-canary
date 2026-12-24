@@ -5,10 +5,18 @@
  *
  * Eleven tiles where there is room, named with a mouse and icons alone for a
  * finger; the six most used and More on a small screen, whose More holds the
- * rest. The Legacy Layout's bar is `ViewportBar`.
+ * rest. A phone held sideways has the same tiles and chips on two rails:
+ * SideRails.tsx. The Legacy Layout's bar is `ViewportBar`.
  */
 
-import { type CSSProperties, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+	type CSSProperties,
+	type ReactNode,
+	useEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import { useCaptureOn } from "../../../app/captureOn.js";
 import { cx } from "../../../app/cx.js";
@@ -31,7 +39,7 @@ import {
 	useKeyboardOver,
 	useViewport,
 } from "./Viewport.jsx";
-import type { ViewportController } from "./viewport/controller.js";
+import type { ViewportController, ViewportState } from "./viewport/controller.js";
 import type { RenderSettings } from "./viewport/view.js";
 import {
 	type ActionView,
@@ -51,46 +59,27 @@ const SMALL = "(max-width: 979px)";
  */
 const TIGHT = "(max-width: 1179px) and (hover: none) and (pointer: coarse)";
 
-type Corner = { x: number; y: number };
+export type Corner = { x: number; y: number };
 
 /** The page's point over a button's top left, where what it opens stands. */
-const over = (el: Element): Corner => {
+export const over = (el: Element): Corner => {
 	const box = el.getBoundingClientRect();
 	return { x: box.left, y: box.top };
 };
 
-export function NextViewportBar({
-	controller,
-	onTreeWanted,
-	onEditingWanted,
-	captureSlot,
-}: {
+export interface ViewTilesProps {
 	controller: ViewportController;
 	/** An action waits for DataModel's tree, and none is mounted: mount one. */
 	onTreeWanted?: () => void;
 	/** An editing tool was pressed with editing off: asks to turn it on, and answers whether it is. */
 	onEditingWanted: () => Promise<boolean>;
-	/** Where Capture goes in the top row; without it, it is at the bar's end. */
-	captureSlot?: HTMLElement | null;
-}) {
+}
+
+/** The view's actions as tiles and chips, and what presses them: the bar's and the rails'. */
+export function useViewTiles({ controller, onTreeWanted, onEditingWanted }: ViewTilesProps) {
 	const state = useViewport(controller);
 	const cards = useWorkspaceControls();
-	const small = useMedia(SMALL);
-	const tight = useMedia(TIGHT);
-	// A finger is how it is pointed at: tiles of 44 points, with icons alone.
-	const coarse = useMedia("(hover: none) and (pointer: coarse)");
-	// Any screen that takes a finger, for Box: a laptop's, or an iPad with a trackpad attached.
-	const finger =
-		touchScreen() || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0);
 	const [undoCount, redoCount] = useSyncExternalStore(onPlaceSteps, placeSteps).split("|");
-	const dock = useRef<HTMLDivElement>(null);
-	const keyboard = useKeyboardOver(dock);
-	const [more, setMore] = useState<Corner | null>(null);
-	const [options, setOptions] = useState(false);
-	const [capturing, setCapturing] = useState(false);
-	const captureOffered = useCaptureOn();
-	const optionsWrap = useRef<HTMLSpanElement>(null);
-	useAway(options, optionsWrap, () => setOptions(false));
 
 	const view: ActionView = {
 		tool: state.tool,
@@ -204,56 +193,100 @@ export function NextViewportBar({
 
 	const pick = state.pick;
 	const toolOut = state.tool === "move" || state.tool === "rotate" || state.tool === "scale";
+	/** What is picked, with its menu, and the cross that clears it. */
+	const picked = (finger: boolean) =>
+		pick && (
+			<span className="vp-picked">
+				<button
+					type="button"
+					className="vp-chip vp-pick"
+					title="What is picked: its menu"
+					aria-haspopup="menu"
+					onClick={(e) => {
+						const at = over(e.currentTarget);
+						controller.menuForPicked(at.x, at.y, finger);
+					}}
+				>
+					<Icon name="instance" size={18} />
+					<span className="vp-pick-said">
+						<b>{pick.count > 1 ? `${pick.count} picked` : pick.name}</b>
+						<small>{pick.count > 1 ? `Last: ${pick.name}` : pick.className}</small>
+					</span>
+					<Icon name="chevron" size={12} />
+				</button>
+				{/* A finger has no Esc, and with Box on its tap on empty space leaves what is picked. */}
+				{chip("clear")}
+			</span>
+		);
+	/** The options of the tool that is out. */
 	const toolRow = (
 		<>
 			<SnapFields snap={state.snap} controller={controller} plane={state.tool === "move"} />
 			{toolOptions(state.tool).map((id) => chip(id, true))}
 		</>
 	);
+	return { state, view, cards, run, tile, chip, toolOut, picked, toolRow };
+}
+
+/** The options of the tool that is out behind one chip, which says its snap. */
+export function SnapChip({
+	state,
+	onOpen,
+	children,
+}: {
+	state: Pick<ViewportState, "tool" | "snap">;
+	onOpen?: (open: boolean) => void;
+	children: ReactNode;
+}) {
+	const [open, setOpen] = useState(false);
+	const wrap = useRef<HTMLSpanElement>(null);
+	useAway(open, wrap, () => setOpen(false));
+	useTold(open, onOpen);
+	return (
+		<span className="vp-options" ref={wrap}>
+			<button
+				type="button"
+				className={cx("vp-chip", open && "on")}
+				title="Snapping, and the tool's options"
+				aria-expanded={open}
+				onClick={() => setOpen((was) => !was)}
+			>
+				<Icon name="vpSnap" size={18} />
+				<span>{snapSaid(state.tool === "rotate", state.snap)}</span>
+				<Icon name="chevron" size={12} />
+			</button>
+			{open && <div className="vp-options-pop">{children}</div>}
+		</span>
+	);
+}
+
+export function NextViewportBar({
+	captureSlot,
+	...props
+}: ViewTilesProps & {
+	/** Where Capture goes in the top row; without it, it is at the bar's end. */
+	captureSlot?: HTMLElement | null;
+}) {
+	const { controller } = props;
+	const small = useMedia(SMALL);
+	const tight = useMedia(TIGHT);
+	// A finger is how it is pointed at: tiles of 44 points, with icons alone.
+	const coarse = useMedia("(hover: none) and (pointer: coarse)");
+	// Any screen that takes a finger, for Box: a laptop's, or an iPad with a trackpad attached.
+	const finger =
+		touchScreen() || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0);
+	const { state, view, run, tile, chip, toolOut, picked, toolRow } = useViewTiles(props);
+	const dock = useRef<HTMLDivElement>(null);
+	const keyboard = useKeyboardOver(dock);
+	const [more, setMore] = useState<Corner | null>(null);
+	const [capturing, setCapturing] = useState(false);
+	const captureOffered = useCaptureOn();
+
+	const pick = state.pick;
 	const row = (
 		<>
-			{pick && (
-				<span className="vp-picked">
-					<button
-						type="button"
-						className="vp-chip vp-pick"
-						title="What is picked: its menu"
-						aria-haspopup="menu"
-						onClick={(e) => {
-							const at = over(e.currentTarget);
-							controller.menuForPicked(at.x, at.y, coarse);
-						}}
-					>
-						<Icon name="instance" size={18} />
-						<span className="vp-pick-said">
-							<b>{pick.count > 1 ? `${pick.count} picked` : pick.name}</b>
-							<small>{pick.count > 1 ? `Last: ${pick.name}` : pick.className}</small>
-						</span>
-						<Icon name="chevron" size={12} />
-					</button>
-					{/* A finger has no Esc, and with Box on its tap on empty space leaves what is picked. */}
-					{chip("clear")}
-				</span>
-			)}
-			{toolOut &&
-				(small || tight ? (
-					<span className="vp-options" ref={optionsWrap}>
-						<button
-							type="button"
-							className={cx("vp-chip", options && "on")}
-							title="Snapping, and the tool's options"
-							aria-expanded={options}
-							onClick={() => setOptions((was) => !was)}
-						>
-							<Icon name="vpSnap" size={18} />
-							<span>{snapSaid(state.tool === "rotate", state.snap)}</span>
-							<Icon name="chevron" size={12} />
-						</button>
-						{options && <div className="vp-options-pop">{toolRow}</div>}
-					</span>
-				) : (
-					toolRow
-				))}
+			{picked(coarse)}
+			{toolOut && (small || tight ? <SnapChip state={state}>{toolRow}</SnapChip> : toolRow)}
 			{!toolOut && pick && (
 				<>
 					{chip("duplicate")}
@@ -413,19 +446,33 @@ function useAway(open: boolean, wrap: React.RefObject<Element | null>, close: ()
 	}, [open, wrap]);
 }
 
+/** Tells `heard` when what is open opens and shuts, and that it is shut as it goes. */
+function useTold(open: boolean, heard?: (open: boolean) => void) {
+	const latest = useRef(heard);
+	latest.current = heard;
+	useEffect(() => {
+		if (!open) return;
+		latest.current?.(true);
+		return () => latest.current?.(false);
+	}, [open]);
+}
+
 /**
  * Capture's tile, where Settings has it on and there is room; Stop or Cancel
  * while one is under way. A small screen opens it from More.
  */
-function CaptureTile({
+export function CaptureTile({
 	controller,
 	offered,
+	bare = false,
 	open,
 	setOpen,
 	slot,
 }: {
 	controller: ViewportController;
 	offered: boolean;
+	/** What it opens and no button, for the rails: More opens it there, and the badge stops it. */
+	bare?: boolean;
 	open: boolean;
 	setOpen: (open: boolean) => void;
 	/** The top row's place for it, where the row has one. */
@@ -468,25 +515,27 @@ function CaptureTile({
 					</>,
 					host,
 				)}
-			{counting
-				? button(
-						"close",
-						"Cancel",
-						"Cancel the countdown: nothing is recorded",
-						true,
-						capture.cancel,
-					)
-				: recording
+			{bare
+				? null
+				: counting
 					? button(
 							"close",
-							"Stop",
-							"Stop recording, and save the video",
+							"Cancel",
+							"Cancel the countdown: nothing is recorded",
 							true,
-							() => void capture.stop(),
+							capture.cancel,
 						)
-					: button("vpCapture", "Capture", "A screenshot or a video of the place", open, () =>
-							setOpen(!open),
-						)}
+					: recording
+						? button(
+								"close",
+								"Stop",
+								"Stop recording, and save the video",
+								true,
+								() => void capture.stop(),
+							)
+						: button("vpCapture", "Capture", "A screenshot or a video of the place", open, () =>
+								setOpen(!open),
+							)}
 			{open && !recording && !counting && (
 				<CapturePop
 					controller={controller}
@@ -508,16 +557,18 @@ function CaptureTile({
  *
  * The readout stays mounted while it is shut: the controller writes to it.
  */
-function ViewChip({
+export function ViewChip({
 	controller,
 	speed,
 	render,
 	finger,
+	onOpen,
 }: {
 	controller: ViewportController;
 	speed: number;
 	render: RenderSettings;
 	finger: boolean;
+	onOpen?: (open: boolean) => void;
 }) {
 	const [open, setOpen] = useState(false);
 	const [readout, keepReadout] = useKept("readout");
@@ -530,6 +581,7 @@ function ViewChip({
 	const position = useRef<HTMLSpanElement>(null);
 	const rate = useRef<HTMLSpanElement>(null);
 	useAway(open, wrap, () => setOpen(false));
+	useTold(open, onOpen);
 	useEffect(() => {
 		if (!gizmo.current || !rotation.current || !rate.current) return;
 		return controller.mountCorner({

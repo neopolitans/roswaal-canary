@@ -8,6 +8,7 @@
 export { Benchmark } from "./Benchmark.jsx";
 export { GizmoSection } from "./GizmoSection.jsx";
 export { NextViewportBar } from "./NextBar.jsx";
+export { type RailApp, SideRails } from "./SideRails.jsx";
 export {
 	MeshesPanel,
 	PlaceSummary,

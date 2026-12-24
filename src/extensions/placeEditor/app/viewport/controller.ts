@@ -224,6 +224,7 @@ import {
 import { DragResampler, type Step } from "./resample.js";
 import { keepRows, sameIds, stepShown, type ViewKept, wayBack } from "./rowsKept.js";
 import { shadersFirst } from "./shadersFirst.js";
+import { FloatingSticks, type StickPad } from "./sideways.js";
 import { boundsOf, type Silhouette } from "./silhouette.js";
 import { sketchbookNotes } from "./sketchbook.js";
 import { SOAK_FRAMES, type SoakResult, type SoakWindow } from "./soak.js";
@@ -1092,6 +1093,12 @@ export class ViewportController {
 	/** The touch sticks, each -1 to 1 across and down, and the up and down buttons. */
 	private sticks: Record<Stick, [number, number]> = { move: [0, 0], look: [0, 0] };
 	private rise = 0;
+	/** Where a phone held sideways lets a touch start a stick; null where the sticks are drawn in their places. */
+	private pad: StickPad | null = null;
+	private readonly thumbs = new FloatingSticks(
+		(stick, x, y) => this.setStick(stick, x, y),
+		(stick, thumb) => this.pad?.show(stick, thumb),
+	);
 	private flying = false;
 	private turning = 0;
 	/**
@@ -3848,7 +3855,23 @@ export class ViewportController {
 	/** The up and down buttons beside the sticks: 1 up, -1 down, 0 neither. */
 	setRise(rise: number): void {
 		this.rise = rise;
-		if (rise !== 0) this.fly();
+		if (rise === 0) return;
+		this.thumbs.fly();
+		this.fly();
+	}
+
+	/**
+	 * Lets touches on the view itself start the sticks, where `pad` says: see
+	 * sideways.ts. Answers with the function that stops it, letting any go.
+	 */
+	floatSticks(pad: StickPad): () => void {
+		this.thumbs.clear();
+		this.pad = pad;
+		return () => {
+			if (this.pad !== pad) return;
+			this.thumbs.clear();
+			this.pad = null;
+		};
 	}
 
 	private moving(): boolean {
@@ -4027,6 +4050,7 @@ export class ViewportController {
 			}
 			resize.disconnect();
 			this.held.clear();
+			this.thumbs.clear();
 			this.sticks = { move: [0, 0], look: [0, 0] };
 			this.rise = 0;
 			this.hideMarquee();
@@ -8403,6 +8427,11 @@ export class ViewportController {
 	 *
 	 * With no tool, nothing picks: no click, box, long press or hover outline,
 	 * and a left-drag does nothing. The camera's drags all stay.
+	 *
+	 * On a phone held sideways a touch may also be a stick's (floatSticks). A
+	 * handle or a picked part under it is dragged first, and Box draws its box;
+	 * let go where it landed it is a tap, or after a while a long press; and
+	 * with a second finger it is a pinch. Only then is it the stick's.
 	 */
 	private attach(el: HTMLCanvasElement): void {
 		const pointers = new Map<number, { x: number; y: number }>();
@@ -8649,7 +8678,30 @@ export class ViewportController {
 			}
 		});
 		el.addEventListener("contextmenu", (e) => e.preventDefault());
+		this.attachSticks(el, {
+			free: () => pointers.size === 0,
+			pick: (x, y) => void pickAt(x, y, this.reachFor(false)),
+			menu: (x, y) =>
+				void pressAt(x, y, this.reachFor(true), false).then((part) => menuAt(x, y, part, true)),
+			under: async (x, y) => {
+				if (!this.view || !picks(this.state.tool) || this.state.probe.armed || refPicking())
+					return null;
+				const numbering = this.numbering;
+				const id = await idAt(x, y);
+				return id >= 0 && numbering === this.numbering
+					? this.clickTarget(id, this.reachFor(true))
+					: null;
+			},
+			// A stick's touch the view takes after all: the first finger of a pinch.
+			take: (id, type, t, x, y) => {
+				pointers.set(id, { x, y });
+				drags.down(id, type, t, x, y);
+				holding.add(id);
+				this.hold(true);
+			},
+		});
 		el.addEventListener("pointerdown", (e) => {
+			if (this.thumbs.has(e.pointerId)) return;
 			// The gesture so far, finished as it was: a finger joining an orbit turns it into a pinch.
 			flush();
 			el.setPointerCapture(e.pointerId);
@@ -8804,6 +8856,7 @@ export class ViewportController {
 			);
 		});
 		el.addEventListener("pointercancel", (e) => {
+			if (!pointers.has(e.pointerId)) return;
 			// The moves before it stand, as they did when each moved the camera itself.
 			flush();
 			drags.up(e.pointerId);
@@ -8868,6 +8921,104 @@ export class ViewportController {
 				else if (scroll.kind === "pan") this.pan(scroll.dx, scroll.dy);
 				else this.orbit(scroll.dx, scroll.dy);
 				this.redraw();
+			},
+			{ passive: false },
+		);
+	}
+
+	/**
+	 * The floating sticks' touches, heard before the view's own: see `attach`.
+	 * A touch that is a stick's is in `thumbs`, and in none of the view's.
+	 */
+	private attachSticks(
+		el: HTMLCanvasElement,
+		view: {
+			/** No finger is on the view itself. */
+			free: () => boolean;
+			pick: (x: number, y: number) => void;
+			menu: (x: number, y: number) => void;
+			/** What a long press at `x`, `y` would pick. */
+			under: (x: number, y: number) => Promise<number | null>;
+			take: (id: number, type: string, t: number, x: number, y: number) => void;
+		},
+	): void {
+		const { thumbs } = this;
+		thumbs.clear();
+		const waits = new Map<number, ReturnType<typeof setTimeout>>();
+		/** The touches the menu closed at: not taps on the view. */
+		const closed = new Set<number>();
+		const settle = (id: number) => {
+			clearTimeout(waits.get(id));
+			if (waits.delete(id)) this.setHover(null);
+			return closed.delete(id);
+		};
+		/** Whether the press takes hold of a handle, or of what is picked. */
+		const grips = (e: PointerEvent) => {
+			const r = el.getBoundingClientRect();
+			const [x, y] = [e.clientX - r.left, e.clientY - r.top];
+			const press = { x: e.clientX, y: e.clientY, both: false };
+			return (
+				this.handleGrip(x, y, r, true, press) !== null ||
+				this.gripAt(x, y, r, this.reachFor(false), true) !== null
+			);
+		};
+		el.addEventListener("pointerdown", (e) => {
+			if (!this.pad || e.pointerType === "mouse") return;
+			const stick = this.pad.at(e.clientX, e.clientY);
+			if (view.free()) {
+				const first = thumbs.joined(stick, e.timeStamp);
+				if (first) {
+					settle(first.id);
+					view.take(first.id, e.pointerType, first.since, first.at.x, first.at.y);
+					return;
+				}
+			}
+			// Box's own chip is there with Select alone: with another tool the sticks stay.
+			const boxes = this.state.boxSelect && this.state.tool === "select";
+			if (!stick || !view.free() || boxes || grips(e)) return;
+			if (!thumbs.down(e.pointerId, stick, e.clientX, e.clientY, e.timeStamp)) return;
+			el.setPointerCapture(e.pointerId);
+			// The touch's own default goes (below), and with it a field's giving up the keyboard.
+			const field = document.activeElement;
+			if (field instanceof HTMLElement && field.matches("input, textarea")) field.blur();
+			if (performance.now() - this.menuShut < 100) closed.add(e.pointerId);
+			const { pointerId: id, clientX: x, clientY: y } = e;
+			// Held still: outlined, not picked, so a thumb that only rested before it
+			// flew has changed nothing. Let go there, it picks and opens the menu.
+			const held = setTimeout(() => {
+				void view.under(x, y).then((target) => {
+					if (waits.get(id) === held) this.setHover(target);
+				});
+			}, LONG_PRESS);
+			waits.set(id, held);
+		});
+		el.addEventListener("pointermove", (e) => {
+			if (thumbs.move(e.pointerId, e.clientX, e.clientY)?.flying) settle(e.pointerId);
+		});
+		el.addEventListener("pointerup", (e) => {
+			const thumb = thumbs.up(e.pointerId);
+			if (!thumb) return;
+			const shut = settle(thumb.id);
+			if (thumb.flying || shut) return;
+			if (e.timeStamp - thumb.since < LONG_PRESS) view.pick(e.clientX, e.clientY);
+			else view.menu(e.clientX, e.clientY);
+		});
+		el.addEventListener("pointercancel", (e) => {
+			if (thumbs.up(e.pointerId)) settle(e.pointerId);
+		});
+		// Safari's own press (a selection, its loupe, a zoom), kept off as useFade
+		// keeps it off the sticks drawn in their places: through the touch's default.
+		// No click follows such a touch, so the menu has none to let by.
+		const hold = (e: TouchEvent) => {
+			const { pad } = this;
+			if (pad && [...e.changedTouches].some((t) => pad.at(t.clientX, t.clientY) !== null))
+				e.preventDefault();
+		};
+		el.addEventListener("touchstart", hold, { passive: false });
+		el.addEventListener(
+			"touchmove",
+			(e) => {
+				if (thumbs.size > 0) e.preventDefault();
 			},
 			{ passive: false },
 		);

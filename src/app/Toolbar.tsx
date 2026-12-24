@@ -44,7 +44,7 @@ import { useNextLayout } from "./nextLayout.js";
 import { useNarrowBar, usePhone } from "./Popout.jsx";
 import { PANEL_EMPTY, PANEL_ICONS, PANEL_TITLES, type PanelId } from "./panels.js";
 import { WindowMark } from "./WindowMark.jsx";
-import { useCompact, useWorkspaceControls } from "./Workspace.jsx";
+import { useCompact, useWorkspaceControls, type WorkspaceControlsValue } from "./Workspace.jsx";
 
 export interface ProjectBarProps {
 	config: RoswaalConfig;
@@ -133,18 +133,17 @@ export function liveSyncSections(toggle: LiveSyncToggle | undefined): MenuSectio
 	];
 }
 
-export function ProjectBar(props: ProjectBarProps) {
-	const phone = usePhone();
-	// Narrower than the whole row: the rarely used half folds into More.
-	const narrow = useNarrowBar();
-	// 1.2.0: the mark's menu has the gallery and the other windows.
-	const next = useNextLayout();
-	// The strip is not on a phone: More has the other windows instead.
-	const modes = phone && !next;
-	const cards = useWorkspaceControls();
-	const panelEntries: MenuEntry[] = props.panels.map((id) => {
+export type OpenPanels = ProjectBarProps["onOpenPanel"];
+
+/** Each panel for what is open, to show or hide: the Panels menu's, and More's on a phone. */
+export function panelMenuEntries(
+	panels: PanelId[],
+	onOpenPanel: OpenPanels,
+	cards: WorkspaceControlsValue,
+): MenuEntry[] {
+	return panels.map((id) => {
 		// Not there until opened: the menu opens it (see onOpenPanel).
-		const open = props.onOpenPanel?.[id];
+		const open = onOpenPanel?.[id];
 		if (open && !cards.available(id))
 			return { label: PANEL_TITLES[id], icon: PANEL_ICONS[id], checked: false, run: open };
 		return {
@@ -156,6 +155,18 @@ export function ProjectBar(props: ProjectBarProps) {
 			run: () => cards.toggleCard(id),
 		};
 	});
+}
+
+export function ProjectBar(props: ProjectBarProps) {
+	const phone = usePhone();
+	// Narrower than the whole row: the rarely used half folds into More.
+	const narrow = useNarrowBar();
+	// 1.2.0: the mark's menu has the gallery and the other windows.
+	const next = useNextLayout();
+	// The strip is not on a phone: More has the other windows instead.
+	const modes = phone && !next;
+	const cards = useWorkspaceControls();
+	const panelEntries = panelMenuEntries(props.panels, props.onOpenPanel, cards);
 	const scripting = !props.place;
 	const rightTitle = props.panels.includes("mapItem")
 		? "Instance and This map — the picked row's fields, and the map's own"

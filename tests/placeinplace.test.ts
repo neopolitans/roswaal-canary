@@ -820,16 +820,17 @@ describe("edits leaving the session, for the file or a download", () => {
 		// The change's own reading of the place: the save runs whole there, and
 		// then the change goes on, with the edits it read now in the file.
 		const loads = session as unknown as {
-			loadPlace(project: unknown, file: string): Promise<LoadedPlace>;
+			placeBytes(project: unknown, file: string): Promise<unknown>;
 		};
-		const real = loads.loadPlace.bind(session);
+		const real = loads.placeBytes.bind(session);
 		let saved: Promise<unknown> | null = null;
-		const spy = vi.spyOn(loads, "loadPlace").mockImplementation(async (project, file) => {
+		const spy = vi.spyOn(loads, "placeBytes").mockImplementation(async (project, file) => {
+			const read = await real(project, file);
 			if (!saved) {
 				saved = post("/place/save", {});
 				await saved;
 			}
-			return real(project, file);
+			return read;
 		});
 		await post("/place/property", {
 			stamp: first.stamp,

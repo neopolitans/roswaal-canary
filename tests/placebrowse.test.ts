@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
 	assetIdOf,
 	describeInstance,
+	fingerprint,
 	groupProperties,
 	outlinePlace,
 	readAttributes,
@@ -475,5 +476,22 @@ describe("A mesh in Properties", () => {
 		expect(assetIdOf("http://www.roblox.com/asset/?id=1234")).toBe("1234");
 		expect(assetIdOf("rbxasset://textures/face.png")).toBeUndefined();
 		expect(assetIdOf("")).toBeUndefined();
+	});
+});
+
+describe("a place's fingerprint", () => {
+	it("is of its bytes alone, wherever they lie in memory", () => {
+		const bytes = Uint8Array.from({ length: 4099 }, (_, i) => (i * 131) % 256);
+		// As every version before gave it: stamps are kept across them.
+		expect(fingerprint(bytes)).toBe("35v-nm8amu-ib2e04");
+		for (const at of [1, 2, 3, 4]) {
+			const held = new Uint8Array(bytes.length + at);
+			held.set(bytes, at);
+			expect(fingerprint(held.subarray(at))).toBe(fingerprint(bytes));
+		}
+		const other = bytes.slice();
+		other[4098] ^= 1;
+		expect(fingerprint(other)).not.toBe(fingerprint(bytes));
+		expect(fingerprint(new Uint8Array())).toBe("0-ztntfp-9zloz");
 	});
 });

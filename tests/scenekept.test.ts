@@ -908,6 +908,7 @@ describe("the scene an edit's answer carries", () => {
 			project: () => session.current as OpenProject,
 			current: () => session.current,
 			loadPlace: async () => place,
+			placeAt: (_project, stamp) => (stamp === place.stamp ? place : null),
 		};
 		const asked: string[] = [];
 		const core = Object.fromEntries(
@@ -939,9 +940,11 @@ describe("the scene an edit's answer carries", () => {
 		expect(asked).toEqual(PLACE_EDITS.flatMap((route) => [route, route]));
 
 		// A change refused is refused as it was, and nothing is asked of the scene.
-		const loads = vi.fn(async () => place);
+		const loads = vi.fn((_project: OpenProject, stamp: string) =>
+			stamp === place.stamp ? place : null,
+		);
 		const refusing = placeEditorRoutes(
-			{ ...ctx, loadPlace: loads },
+			{ ...ctx, placeAt: loads },
 			{},
 			{
 				"POST /place/property": async () => {
@@ -966,7 +969,7 @@ describe("the scene an edit's answer carries", () => {
 		const failing = placeEditorRoutes(
 			{
 				...ctx,
-				loadPlace: async () => {
+				placeAt: () => {
 					throw new Error("unreadable");
 				},
 			},

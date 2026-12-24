@@ -221,6 +221,17 @@ export function withRoswaalMark(
 	return Object.keys(roswaal).length > 0 ? { ...rest, roswaal } : rest;
 }
 
+const LITTLE_ENDIAN = new Uint8Array(Uint32Array.of(1).buffer)[0] === 1;
+
+/** The first `words` of `bytes`, little-endian: read where they lie where they can be. */
+function wordsOf(bytes: Uint8Array, words: number): Uint32Array {
+	if (LITTLE_ENDIAN && bytes.byteOffset % 4 === 0)
+		return new Uint32Array(bytes.buffer, bytes.byteOffset, words);
+	if (LITTLE_ENDIAN) return new Uint32Array(bytes.slice(0, words * 4).buffer);
+	const view = new DataView(bytes.buffer, bytes.byteOffset, words * 4);
+	return Uint32Array.from({ length: words }, (_, i) => view.getUint32(i * 4, true));
+}
+
 /**
  * A cheap identity for a place's bytes, so the host parses a file once per
  * version of it. Every byte counts: a place re-saved at the same length is
@@ -230,9 +241,9 @@ export function fingerprint(bytes: Uint8Array): string {
 	let h1 = 0x811c9dc5;
 	let h2 = 0x01000193;
 	const words = Math.floor(bytes.length / 4);
-	const view = new DataView(bytes.buffer, bytes.byteOffset, words * 4);
+	const at = wordsOf(bytes, words);
 	for (let i = 0; i < words; i++) {
-		const w = view.getUint32(i * 4, true);
+		const w = at[i];
 		h1 = Math.imul(h1 ^ w, 0x01000193);
 		h2 = Math.imul(h2 + w, 0x5bd1e995) ^ (h2 >>> 13);
 	}

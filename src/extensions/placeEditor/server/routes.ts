@@ -159,10 +159,9 @@ function carrying(ctx: ExtensionContext, scenes: PlaceScenes, edit: RouteHandler
 		if (typeof stamp !== "string" || stamp === since) return answer;
 		try {
 			const project = ctx.project();
-			const file = await findPlaceFile(project.root, project.config);
-			if (!file) return answer;
-			const loaded = await ctx.loadPlace(project, file);
-			if (loaded.stamp !== stamp) return answer;
+			// The place this change left, or none where another has changed it since.
+			const loaded = ctx.placeAt?.(project, stamp);
+			if (!loaded) return answer;
 			const { answer: scene, patched } = sceneAnswer(scenes, loaded, since);
 			return {
 				...answer,

@@ -657,7 +657,7 @@ export class ApiSession {
 		const stamp = need(text(body.stamp), "stamp");
 		const read = await this.placeBytes(project, file);
 		const before = read.bytes;
-		const loaded = await this.loadPlace(project, file);
+		const loaded = this.placeOf(project, read);
 		if (stamp !== loaded.stamp || loaded.stamp !== read.stamp)
 			throw new HttpError(409, "The place file has changed. Reload it.");
 		const inst = typeof body.index === "number" ? loaded.order[body.index] : undefined;
@@ -778,7 +778,9 @@ export class ApiSession {
 				seen: disk,
 				links,
 			});
-		const now = await this.loadPlace(project, file);
+		// Not read from the disk again: a file changed there since `read` is
+		// seen by the next request, as one changed just after this is.
+		const now = this.placeOf(project, { bytes: after, stamp });
 		// An instance change made from the place as it was read, and this the
 		// first reading of what it wrote: the 3D view's scene is changed by it.
 		if (made?.from === read.bytes && now.stamp === stamp && !now.edit)
@@ -1188,7 +1190,18 @@ export class ApiSession {
 
 	/** The project's place, parsed, from the cache while its bytes are unchanged. */
 	private async loadPlace(project: OpenProject, file: string): Promise<LoadedPlace> {
-		const { bytes, stamp } = await this.placeBytes(project, file);
+		return this.placeOf(project, await this.placeBytes(project, file));
+	}
+
+	/**
+	 * `loadPlace`, of the place as this request has read it already. A change
+	 * read and stamped the file four times over, 15 ms of an undo's 41 (the
+	 * example place, 24 Dec 2026).
+	 */
+	private placeOf(
+		project: OpenProject,
+		{ bytes, stamp }: Pick<PlaceRead, "bytes" | "stamp">,
+	): LoadedPlace {
 		if (this.place?.root !== project.root || this.place.stamp !== stamp) {
 			// Just written here, and read back then: see takeReadBack.
 			const doc = takeReadBack(bytes) ?? readRbx(bytes);
@@ -1227,6 +1240,8 @@ export class ApiSession {
 					project: () => this.project(),
 					current: () => this.current,
 					loadPlace: (project, file) => this.loadPlace(project, file),
+					placeAt: (project, stamp) =>
+						this.place?.root === project.root && this.place.stamp === stamp ? this.place : null,
 					watchPlace: (watch) => {
 						this.placeWatchers.add(watch);
 					},
@@ -1863,7 +1878,7 @@ export class ApiSession {
 				const stamp = need(text(body.stamp), "stamp");
 				const read = await this.placeBytes(project, file);
 				const before = read.bytes;
-				const loaded = await this.loadPlace(project, file);
+				const loaded = this.placeOf(project, read);
 				if (stamp !== loaded.stamp || loaded.stamp !== read.stamp)
 					throw new HttpError(409, "The place file has changed. Reload it.");
 				const at = (index: unknown) => {

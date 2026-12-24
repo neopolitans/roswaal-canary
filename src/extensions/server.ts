@@ -20,6 +20,8 @@ export interface ExtensionContext {
 	current(): OpenProject | null;
 	/** The project's place, parsed, from the session's cache while its bytes are unchanged. */
 	loadPlace(project: OpenProject, file: string): Promise<LoadedPlace>;
+	/** The session's place while it is the one at `stamp`, nothing read: for a change just made. */
+	placeAt?(project: OpenProject, stamp: string): LoadedPlace | null;
 	/**
 	 * Calls `watch` each time the session's place is replaced or let go (null:
 	 * let go, for a moment while an edit is made, or for good with its project

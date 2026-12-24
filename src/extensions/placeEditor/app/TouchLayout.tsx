@@ -35,6 +35,7 @@ import {
 	touchLayout,
 } from "../touchLayout.js";
 import { ghostBoxes, TouchGhosts } from "./TouchGhosts.jsx";
+import { useViewport } from "./Viewport.jsx";
 import type { ViewportController } from "./viewport/controller.js";
 import { railsKept, riseArea, riseBox } from "./viewport/sideways.js";
 import {
@@ -177,8 +178,34 @@ function Placed({
 		return () => watch.disconnect();
 	}, [touch]);
 
+	// Tiling's numbers and buttons take more room than the bar: a control moved
+	// near it stands clear of them until they go.
+	const tiling = useViewport(controller).tiling !== null && !arranging;
+	const [dock, setDock] = useState<Box[]>([]);
+	useLayoutEffect(() => {
+		const view = touch.current?.parentElement;
+		if (!tiling || !view) return;
+		const parts = [...view.ownerDocument.querySelectorAll(".tiled > .vp-row, .tiled > .vp-bar")];
+		const look = () => {
+			const at = view.getBoundingClientRect();
+			setDock(
+				parts.map((part) => {
+					const box = part.getBoundingClientRect();
+					return { x: box.left - at.left, y: box.top - at.top, w: box.width, h: box.height };
+				}),
+			);
+		};
+		look();
+		const watch = new ResizeObserver(look);
+		for (const part of [view, ...parts]) watch.observe(part);
+		return () => {
+			watch.disconnect();
+			setDock([]);
+		};
+	}, [touch, tiling]);
+
 	const kept = now && shown[now.shape];
-	const boxes = now && kept ? arranged(kept, now.sizes, now.area, now.kept) : null;
+	const boxes = now && kept ? arranged(kept, now.sizes, now.area, [...now.kept, ...dock]) : null;
 	useLayoutEffect(() => {
 		if (touch.current) place(touch.current, boxes);
 	});

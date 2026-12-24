@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.32",
+		date: "2026-12-24",
+		headline: "Release candidate 32: a memory bar, and speed to try.",
+		added: [
+			"**Memory bar**: Settings › Graphics and the Rendering panel show the memory in use, about how much the 3D view uses, and the total. On the website, the 3D view's part, and a rough total where the browser gives one.",
+		],
+		fixed: ["A search in Settings that finds nothing says so."],
+	},
+	{
 		version: "1.1.0-rc.31",
 		date: "2026-12-24",
 		headline: "Release candidate 31: tiled duplicates, groups, phone layouts, and Settings in fewer words.",

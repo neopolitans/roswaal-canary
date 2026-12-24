@@ -1,6 +1,6 @@
 /**
  * The instances of one version of the place found in the next, after a
- * change that added or took out one tree of them.
+ * change that added or took out one tree of them, or put several elsewhere.
  *
  * DataModel followed what was picked by name and order among its siblings
  * (`renumber`). That holds through a rename, but with three of five parts
@@ -10,7 +10,7 @@
  * itself says which instances went, so those are followed by it instead.
  */
 
-import type { PlaceInstanceChange } from "./api.js";
+import type { PlaceArranged, PlaceInstanceChange } from "./api.js";
 
 /** An outline's nodes: a class, a name, the parent's index and flags. */
 type Nodes = readonly (readonly [number, string, number, number])[];
@@ -59,19 +59,66 @@ export function followTree(
 	return (i) => (!inside(i) ? undefined : i < made ? i : i + size);
 }
 
+/**
+ * Where each instance of `before` is in `after`, a group or an ungroup made
+ * between them, or the undo of one: what was put elsewhere is where the
+ * answer says, with everything in it, and the rest are in the order they
+ * were. Null where the two do not differ by that.
+ */
+export function followArranged(before: Nodes, after: Nodes, how: PlaceArranged): Follow | null {
+	const { made, removed, moved } = how;
+	const GONE = -2;
+	const now = new Int32Array(before.length).fill(-1);
+	const taken = new Uint8Array(after.length);
+	for (let k = 0; k < moved.from.length; k++) {
+		const [from, to] = [moved.from[k], moved.to[k]];
+		if (!before[from] || !after[to]) return null;
+		const size = treeSize(before, from);
+		if (treeSize(after, to) !== size) return null;
+		for (let i = 0; i < size; i++) {
+			now[from + i] = to + i;
+			taken[to + i] = 1;
+		}
+	}
+	for (const top of removed) {
+		if (!before[top]) return null;
+		for (let i = top + treeSize(before, top) - 1; i >= top; i--) if (now[i] === -1) now[i] = GONE;
+	}
+	for (const top of made) {
+		if (!after[top]) return null;
+		taken.fill(1, top, top + treeSize(after, top));
+	}
+	let to = 0;
+	for (let i = 0; i < before.length; i++) {
+		if (now[i] === GONE) continue;
+		if (now[i] === -1) {
+			while (to < after.length && taken[to]) to++;
+			now[i] = to++;
+		}
+		if (after[now[i]]?.[1] !== before[i][1]) return null;
+	}
+	while (to < after.length && taken[to]) to++;
+	if (to < after.length) return null;
+	return (i) => (now[i] === undefined || now[i] === GONE ? undefined : now[i]);
+}
+
 /** Changes made one after another, each with the place's nodes after it and where what it made is. */
 export interface TreeChangeMade {
 	change: Pick<PlaceInstanceChange, "kind" | "index">;
 	nodes: Nodes;
 	made: number | undefined;
+	/** What a group, an ungroup or the undo of one answered. */
+	arranged?: PlaceArranged;
 }
 
 /** `followTree` through every one of `changes`, from `before` to the last's nodes; null where any cannot say. */
 export function followTrees(before: Nodes, changes: readonly TreeChangeMade[]): Follow | null {
 	const each: Follow[] = [];
 	let from = before;
-	for (const { change, nodes, made } of changes) {
-		const next = followTree(from, change, nodes, made);
+	for (const { change, nodes, made, arranged } of changes) {
+		const next = arranged
+			? followArranged(from, nodes, arranged)
+			: followTree(from, change, nodes, made);
 		if (!next) return null;
 		each.push(next);
 		from = nodes;

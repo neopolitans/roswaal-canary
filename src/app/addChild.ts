@@ -105,12 +105,12 @@ export function addChange(
 }
 
 /**
- * `change` as it is sent with Number repeated names `on`: an add or a
- * duplicate asks the host to number what it makes where a sibling has its
+ * `change` as it is sent with Number repeated names `on`: an add, a
+ * duplicate or a group asks the host to number what it makes where a sibling has its
  * name. Any other change, and every one with the setting off, as it is.
  */
 export function numberedChange(change: PlaceInstanceChange, on: boolean): PlaceInstanceChange {
-	return on && (change.kind === "add" || change.kind === "duplicate")
+	return on && (change.kind === "add" || change.kind === "duplicate" || change.kind === "group")
 		? { ...change, numbered: true }
 		: change;
 }

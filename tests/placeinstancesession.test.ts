@@ -222,7 +222,7 @@ describe("the document a session keeps through instance changes", () => {
 				now = await inStep();
 			};
 
-			for (let i = 0; i < 70; i++) {
+			for (let i = 0; i < 90; i++) {
 				const roll = next();
 				let answer: Tree | undefined;
 				if (undone.length && next() < 0.4) {
@@ -238,9 +238,17 @@ describe("the document a session keeps through instance changes", () => {
 						name: `New${i}`,
 					});
 				else if (roll < 0.4) answer = await change("delete", { kind: "delete", index: any(loose) });
-				else if (roll < 0.55)
+				else if (roll < 0.46)
 					answer = await change("duplicate", { kind: "duplicate", index: any(loose) });
-				else if (roll < 0.62)
+				else if (roll < 0.53) {
+					const items = Array.from({ length: 1 + whole(3) }, () => any(loose));
+					const className = next() < 0.5 ? "Model" : "Folder";
+					answer = await change("group", { kind: "group", index: items[0], items, className });
+				} else if (roll < 0.59) {
+					const index = any((i) => ["Model", "Folder"].includes(classOf(i)));
+					if (index !== undefined)
+						answer = await change("ungroup", { kind: "ungroup", index, items: [index] });
+				} else if (roll < 0.64)
 					answer = await change("move", {
 						kind: "move",
 						index: any(loose),
@@ -263,7 +271,17 @@ describe("the document a session keeps through instance changes", () => {
 				}
 			}
 			while (done.length) await change("undo", done.pop() as Record<string, unknown>);
-			for (const kind of ["add", "delete", "duplicate", "move", "undo", "redo", "property"])
+			for (const kind of [
+				"add",
+				"delete",
+				"duplicate",
+				"move",
+				"group",
+				"ungroup",
+				"undo",
+				"redo",
+				"property",
+			])
 				expect(made[kind] ?? 0, kind).toBeGreaterThan(0);
 
 			// Saved: the edits are read whole and held to the document, and are the file.

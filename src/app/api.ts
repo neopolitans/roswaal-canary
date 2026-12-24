@@ -344,6 +344,30 @@ export type PlaceInstanceChange =
 			repoint?: { holder: number; prop: string; target: number }[];
 			links?: { file: string; instances: { path: string[]; id?: string }[] }[];
 	  }
+	/** `items` put in one new Model or Folder, last in the nearest instance they are all in. */
+	| {
+			kind: "group";
+			index: number;
+			items: number[];
+			className: "Model" | "Folder";
+			numbered?: boolean;
+	  }
+	/** Each Model or Folder of `items` taken out, and what was in it put in what it was in. */
+	| { kind: "ungroup"; index: number; items: number[] }
+	| {
+			/**
+			 * What undoes either, as the host gave it: trees made, instances taken
+			 * out, and where each goes: an item, its parent, and what it goes in
+			 * front of; one made as -1 less its place in `makes`.
+			 */
+			kind: "arrange";
+			index: number;
+			makes: RawItem[][];
+			puts: number[][];
+			removes: number[];
+			repoint?: { holder: number; prop: string; make: number; target: number }[];
+			links?: { file: string; instances: { path: string[]; id?: string }[] }[];
+	  }
 	/** What a model file holds, put in the instance at `index`. Its bytes are given up as it is sent. */
 	| { kind: "model"; index: number; fileName: string; data: Uint8Array; at?: number[] }
 	| {
@@ -373,6 +397,13 @@ export type PlaceInstanceChange =
 			index: number;
 			sets: (PlaceFrame & { index: number; property: "CFrame" | "WorldPivotData" })[];
 	  };
+
+/** Where a group, an ungroup or the undo of one put things: `removed` and `from` as numbered before it. */
+export interface PlaceArranged {
+	made: number[];
+	removed: number[];
+	moved: { from: number[]; to: number[] };
+}
 
 /** A CFrame: a position, and a row-major rotation. */
 export interface PlaceFrame {
@@ -783,14 +814,15 @@ export const api = {
 	 */
 	placeChange: (stamp: string, made: PlaceInstanceChange) =>
 		change<
-			Extract<PlaceTree, { stamp: string }> & {
-				index?: number;
-				undo?: PlaceInstanceChange;
-				/** How far a copy asked for `above` was set, for those copied with it. */
-				by?: number[];
-				/** Kinds of property in a model that are not read, so not in the place. */
-				leftOut?: string[];
-			}
+			Extract<PlaceTree, { stamp: string }> &
+				Partial<PlaceArranged> & {
+					index?: number;
+					undo?: PlaceInstanceChange;
+					/** How far a copy asked for `above` was set, for those copied with it. */
+					by?: number[];
+					/** Kinds of property in a model that are not read, so not in the place. */
+					leftOut?: string[];
+				}
 		>("/api/place/instance", { stamp, ...made }).then(noted),
 	/** The instances at `indexes` and everything in them, as a `.rbxm`'s bytes. */
 	placeModel: (stamp: string, indexes: number[]) =>

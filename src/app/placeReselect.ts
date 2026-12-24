@@ -9,6 +9,8 @@
  * - An instance taken away again: the one it was in, or the one it was a
  *   copy of where the step undoes a duplicate. Several copies made at once
  *   and taken away: each one they were copies of.
+ * - A group or an ungroup taken back or made again: what was picked just
+ *   before it, or just after.
  *
  * Only what the place's answer names is picked. Where an answer does not say
  * which instance the step left, or says one the step did not name, nothing
@@ -124,6 +126,10 @@ export function selectionAfterStep(
 		return [...now];
 	}
 	const change = step.change;
+	if (step.picks) {
+		const { to } = step.picks;
+		return to.length && to.every((index) => within(nodes, index)) ? [...to] : null;
+	}
 	if (
 		change.kind === "transform" ||
 		change.kind === "frames" ||

@@ -88,7 +88,13 @@ import {
 	roswaalChoice,
 	rowMenu,
 } from "./addChild.js";
-import { api, type PlaceInstanceChange, type PlaceTree, type PlaceWritten } from "./api.js";
+import {
+	api,
+	type PlaceArranged,
+	type PlaceInstanceChange,
+	type PlaceTree,
+	type PlaceWritten,
+} from "./api.js";
 import { PanelHead, usePanelMenu } from "./Cards.jsx";
 import { ClassIcon as EngineIcon } from "./ClassIcon.jsx";
 import { ColourPicker } from "./ColourPicker.jsx";
@@ -131,10 +137,12 @@ import {
 import { deleteInstances, deleteKey, deletePlan, sendInOrder } from "./placeDelete.js";
 import { ABOVE, type Above, duplicateLabel, duplicateTops, sendCopies } from "./placeDuplicate.js";
 import { followTrees, madeAfterAll, type TreeChangeMade } from "./placeFollow.js";
+import { groupLabel } from "./placeGroup.js";
 import {
 	type Direction,
 	grouped,
 	historyOf,
+	inverseOf,
 	onPlaceSteps,
 	type PlaceStep,
 	placeHasKeys,
@@ -1234,7 +1242,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							writtenStamps.add(answer.stamp);
 							treeChanges.add(answer.stamp);
 							made.push(madeBy(part.change, answer));
-							return { answer, inverse: answer.undo ? { ...part, change: answer.undo } : null };
+							return { answer, inverse: answer.undo ? inverseOf(part, answer.undo) : null };
 						});
 						const last = done.answers[done.answers.length - 1];
 						return {
@@ -1257,7 +1265,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					const answer = await api.placeChange(stamp, c);
 					return {
 						stamp: answer.stamp,
-						inverse: answer.undo ? { ...s, change: answer.undo } : null,
+						inverse: answer.undo ? inverseOf(s, answer.undo) : null,
 						after: () => {
 							followChange(
 								answer,
@@ -3133,12 +3141,16 @@ function indexAt(
 /** A change to the tree as its answer left the place, for what is picked to follow. */
 const madeBy = (
 	change: PlaceInstanceChange,
-	answer: Loaded & { index?: number },
-): TreeChangeMade => ({
-	change: { kind: change.kind, index: change.index },
-	nodes: answer.outline.nodes,
-	made: answer.index,
-});
+	answer: Loaded & { index?: number } & Partial<PlaceArranged>,
+): TreeChangeMade => {
+	const { made, removed, moved } = answer;
+	return {
+		change: { kind: change.kind, index: change.index },
+		nodes: answer.outline.nodes,
+		made: answer.index,
+		...(made && removed && moved ? { arranged: { made, removed, moved } } : {}),
+	};
+};
 
 /** What a change to the tree is called in the undo notice: Delete Hull, Add Part. */
 function changeLabel(
@@ -3155,7 +3167,14 @@ function changeLabel(
 			return `Move ${name}`;
 		case "duplicate":
 			return `Duplicate ${name}`;
+		case "group":
+		case "ungroup":
+			return groupLabel(
+				body,
+				body.items.map((i) => nodes[i][1]),
+			);
 		case "restore":
+		case "arrange":
 			return "Put back";
 		case "model":
 			return `Insert ${body.fileName}`;

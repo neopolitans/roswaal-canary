@@ -92,6 +92,7 @@ import {
 	readRbx,
 	walk,
 } from "../core/rbx/index.js";
+import type { Made } from "../core/rbx/instanceArrange.js";
 import { changeInstances, takeInstanceNote } from "../core/rbx/instanceNote.js";
 import {
 	changeProblem,
@@ -128,6 +129,7 @@ import { roswaalHolder } from "../core/rbx/roswaalObjects.js";
 import { convertPlace, leftOutOf, placeFormatOf, writeBinaryPlace } from "../core/rbx/serialize.js";
 import { studioJson } from "../core/rbx/studioJson.js";
 import { legacyBinaryUniqueId } from "../core/rbx/uniqueId.js";
+import { isSubclassOf } from "../core/roblox.js";
 import { emptyScript, type NodeDef, type NodeScript, type Target } from "../core/schema.js";
 import { servicesUsed } from "../core/servicesUsed.js";
 import { splitDraft, syncbackDraft } from "../core/syncback.js";
@@ -179,12 +181,14 @@ import {
 	listPacks,
 	locateFile,
 	moveEntry,
+	moveInLinks,
 	nestScript,
 	type OpenProject,
 	openProject,
 	packUsage,
 	placeEntries,
 	placeReport,
+	putLinks,
 	putLinksBack,
 	readConfig,
 	readLinksText,
@@ -1784,6 +1788,17 @@ export class ApiSession {
 			 * does: each part's CFrame and each Model's WorldPivot. Its undo, and
 			 * a `frames`'s, is a `frames` putting each back exactly: `sets` of
 			 * an index, a property and a position and rotation.
+			 *
+			 * A `group` puts `items` in one new `className`, a Model or a Folder,
+			 * last in the nearest instance they are all in; one inside another goes
+			 * along with it. An `ungroup` takes each Model or Folder of `items` out,
+			 * and puts what was in it in what it was in. Each is made whole or not
+			 * at all, and undone by an `arrange` (`instanceArrange.ts`): `makes`,
+			 * trees as a restore's; `puts`, each an item, its parent and what it
+			 * goes in front of, one made as -1 less its place in `makes`; and
+			 * `removes`. They answer with `made` too, where each instance made is;
+			 * `removed`, where each taken out was; and `moved`, where each put
+			 * elsewhere was (`from`) and is (`to`).
 			 */
 			"POST /place/instance": async (req) => {
 				const body = fields<{
@@ -1809,6 +1824,9 @@ export class ApiSession {
 					sets?: unknown;
 					about?: unknown;
 					factor?: unknown;
+					makes?: unknown;
+					puts?: unknown;
+					removes?: unknown;
 				}>(req);
 				const project = this.project();
 				this.reportDrift(project);
@@ -1913,6 +1931,32 @@ export class ApiSession {
 						change = { kind: "restore", parent: inst.ref!, tree, repoint, ...sibling };
 						break;
 					}
+					case "group":
+					case "ungroup": {
+						if (!Array.isArray(body.items))
+							throw new HttpError(
+								400,
+								`A${body.kind === "group" ? "" : "n"} ${body.kind} takes \`items\`.`,
+							);
+						const targets = body.items.map((index) => at(index).ref!);
+						if (body.kind === "ungroup") change = { kind: "ungroup", targets };
+						else {
+							const className = text(body.className);
+							if (className !== "Model" && className !== "Folder")
+								throw new HttpError(400, "A group's `className` is Model or Folder.");
+							change = { kind: "group", targets, className, ...numbered };
+						}
+						break;
+					}
+					case "arrange":
+						try {
+							change = arrangeFrom(body, (index) => at(index).ref!);
+							links = restoredLinks(body.links);
+						} catch (err) {
+							if (err instanceof HttpError) throw err;
+							throw new HttpError(400, `That is not a change to put back: ${errorMessage(err)}.`);
+						}
+						break;
 					case "model": {
 						const name = path.basename(need(text(body.fileName), "fileName")).trim();
 						if (!isModelFile(name))
@@ -1933,7 +1977,7 @@ export class ApiSession {
 					default:
 						throw new HttpError(
 							400,
-							"`kind` is add, delete, move, duplicate, restore, model, transform or frames.",
+							"`kind` is add, delete, move, duplicate, group, ungroup, arrange, restore, model, transform or frames.",
 						);
 				}
 
@@ -1969,9 +2013,16 @@ export class ApiSession {
 					}
 				}
 
+				// Where each instance was, for a change that puts several elsewhere:
+				// their paths are read from the outline, which it does not touch.
+				const arranges =
+					change.kind === "group" || change.kind === "ungroup" || change.kind === "arrange";
+				const wasAt = new Map(arranges ? loaded.order.map((other, i) => [other.ref, i]) : []);
+
 				let after: Uint8Array;
 				let focus: InstanceRef | undefined;
 				let undone: InstanceChange<RbxInstance>;
+				let moved: { was: InstanceRef; inst: RbxInstance }[] = [];
 				// The document kept is changed where it stands, where the place was
 				// read again for every change. Let go first: from its first touch
 				// until the edits and their stamp are set, it is the reading of
@@ -1984,16 +2035,19 @@ export class ApiSession {
 						bytes: after,
 						ref: focus,
 						undo: undone,
+						moved = [],
 					} = changeInstances(before, change, held ? kept : undefined));
 				} catch (err) {
 					// Refused before it was touched: still the reading of the place.
 					if (held && !kept.changed && this.place === null) this.place = loaded;
 					if (err instanceof RbxError) throw new HttpError(422, errorMessage(err));
 					// A tree put back holds what its writer cannot take: refused, not a crash.
-					if (change.kind === "restore")
+					if (change.kind === "restore" || change.kind === "arrange")
 						throw new HttpError(422, `That could not be put back: ${errorMessage(err)}.`);
 					throw err;
 				}
+				// Said before anything waits, as the document may change again after.
+				const scripts = arranges ? scriptIdsOf(moved.map(({ inst }) => inst)) : null;
 				const now = await this.stage(project, file, read, after);
 				// TESTS ONLY: see `CHECKS_EVERY_EDIT`.
 				// The document kept through the change is held to the place written.
@@ -2004,6 +2058,34 @@ export class ApiSession {
 				if (change.kind === "move") await renameInLinks(project, from, to);
 				const indexOf = new Map(now.order.map((other, i) => [other.ref, i]));
 				const index = focus === undefined ? -1 : (indexOf.get(focus) ?? -1);
+				let arranged: { made: number[]; removed: number[]; moved: object } | undefined;
+				if (scripts && undone.kind === "arrange") {
+					const from = moved.map(({ was }) => wasAt.get(was)!);
+					const to = moved.map(({ inst }) => indexOf.get(inst.ref)!);
+					arranged = {
+						made: undone.removes.map((inst) => indexOf.get(inst.ref)!),
+						removed: undone.makes.map((inst) => wasAt.get(inst.ref)!),
+						moved: { from, to },
+					};
+					const were = await moveInLinks(
+						project,
+						scripts.moved.flatMap((ids, i) =>
+							ids
+								? [
+										{
+											from: outlinePath(loaded.outline, from[i]),
+											to: outlinePath(now.outline, to[i]),
+											ids,
+										},
+									]
+								: [],
+						),
+						scripts.staying(now.doc),
+					);
+					// An undo's, exactly as they were.
+					if (links.length) await putLinks(project, links);
+					links = were;
+				}
 				// Undoing a restore deletes what the developer deleted once already, links and all.
 				const undo = undoBody(
 					undone,
@@ -2014,6 +2096,7 @@ export class ApiSession {
 				return {
 					...(await this.placeAnswer(project, file, now)),
 					...(index === -1 ? {} : { index }),
+					...(arranged ?? {}),
 					...(undo ? { undo } : {}),
 					...(by ? { by } : {}),
 					...(leftOut.length ? { leftOut } : {}),
@@ -3617,9 +3700,119 @@ function undoBody(
 				...(links.length ? { links } : {}),
 			};
 		}
+		case "arrange": {
+			let known = true;
+			const one = (inst: RbxInstance | Made): number => {
+				if ("made" in inst) return -1 - inst.made;
+				const index = indexOf(inst);
+				if (index === undefined) known = false;
+				return index ?? 0;
+			};
+			const puts = undo.puts.map(({ item, parent, before }) => [
+				one(item),
+				one(parent),
+				...(before ? ["child" in before ? -1 - before.child : one(before)] : []),
+			]);
+			const removes = undo.removes.map(one);
+			const makes = undo.makes.map((tree) => [...walk([tree])]);
+			const repoint = (undo.repoint ?? []).map(({ holder, prop, target }) => {
+				const make = makes.findIndex((members) => members.includes(target));
+				return { holder: one(holder), prop, make, target: makes[make].indexOf(target) };
+			});
+			if (!known) return undefined;
+			return {
+				kind: "arrange",
+				// An instance of the place it is against, as every change names one.
+				index: puts.flat().find((n) => n >= 0) ?? 0,
+				makes: undo.makes.map((tree) => encodeTree(tree, indexOf)),
+				puts,
+				removes,
+				...(repoint.length ? { repoint } : {}),
+				...(links.length ? { links } : {}),
+			};
+		}
 		default:
 			return undefined;
 	}
+}
+
+/** An `arrange` as `undoBody` gave one, its instances by their referents; throws for anything else. */
+function arrangeFrom(
+	body: { makes?: unknown; puts?: unknown; removes?: unknown; repoint?: unknown },
+	refOf: (index: unknown) => InstanceRef,
+): Extract<InstanceChange, { kind: "arrange" }> {
+	const { makes: trees, puts, removes, repoint } = body;
+	if (!Array.isArray(trees) || !Array.isArray(puts) || !Array.isArray(removes))
+		throw new Error("what is made, put and taken out");
+	const makes = trees.map((tree) => decodeTree(tree, (index) => ({ outside: refOf(index) })));
+	const one = (index: unknown): InstanceRef | Made =>
+		typeof index === "number" && index < 0 ? { made: -1 - index } : refOf(index);
+	return {
+		kind: "arrange",
+		makes,
+		puts: puts.map((put) => {
+			if (!Array.isArray(put) || put.length < 2 || put.length > 3)
+				throw new Error("where one goes");
+			const [item, parent, before] = put as unknown[];
+			return {
+				item: one(item),
+				parent: one(parent),
+				...(before === undefined
+					? {}
+					: {
+							before:
+								typeof before === "number" && before < 0 ? { child: -1 - before } : refOf(before),
+						}),
+			};
+		}),
+		removes: removes.map(refOf),
+		repoint: (Array.isArray(repoint) ? repoint : []).map((r) => {
+			const { holder, prop, make, target } = (r ?? {}) as Record<string, unknown>;
+			const tree = typeof make === "number" ? makes[make] : undefined;
+			const found = tree && typeof target === "number" ? [...walk([tree])][target] : undefined;
+			if (typeof prop !== "string" || !found) throw new Error("a reference to put back");
+			return { holder: refOf(holder), prop, target: found };
+		}),
+	};
+}
+
+/**
+ * The UniqueIds of the scripts in each of `insts`, in either form a link has
+ * one in (null for one with no script in it), and of a place's others.
+ */
+function scriptIdsOf(insts: readonly RbxInstance[]) {
+	const all = new Set<string>();
+	const idsIn = (inst: RbxInstance, into: Set<string>) => {
+		const id = inst.props.get("UniqueId")?.value;
+		if (typeof id === "string") into.add(id).add(legacyBinaryUniqueId(id));
+	};
+	const isScript = (inst: RbxInstance) => isSubclassOf(inst.className, "LuaSourceContainer");
+	const moved = insts.map((top) => {
+		let ids: Set<string> | null = null;
+		for (const inst of walk([top])) {
+			if (!isScript(inst)) continue;
+			ids ??= new Set();
+			idsIn(inst, ids);
+		}
+		for (const id of ids ?? []) all.add(id);
+		return ids;
+	});
+	return {
+		moved,
+		staying: (doc: RbxDocument) => {
+			const ids = new Set<string>();
+			for (const inst of doc.instances) if (isScript(inst)) idsIn(inst, ids);
+			for (const id of all) ids.delete(id);
+			return ids;
+		},
+	};
+}
+
+/** The names from the top of the place down to the instance at `index`. */
+function outlinePath({ nodes }: PlaceOutline, index: number): string[] {
+	const names: string[] = [];
+	for (let at = index; at !== -1; at = nodes[at][2]) names.push(nodes[at][1]);
+	return names.reverse();
 }
 
 /** A new value from Properties, in the form the file stores it. */

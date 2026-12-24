@@ -248,6 +248,90 @@ export async function renameInLinks(
 	return moved;
 }
 
+/** Scripts put elsewhere in the place at once: the instance each is, or is in, by its path before and after. */
+export interface LinkMove {
+	from: readonly string[];
+	to: readonly string[];
+	/** The UniqueIds of the scripts in it. */
+	ids: ReadonlySet<string>;
+}
+
+/**
+ * `renameInLinks` for several instances put elsewhere at once. A link with a
+ * UniqueId follows the script that has it, so of siblings that share a name
+ * only the one that moved takes its link along: `staying` has the ids of the
+ * scripts that did not. Any other link goes by its path. Answers with the
+ * links as they were of each file one changed for, which `putLinks` puts back.
+ */
+export async function moveInLinks(
+	project: OpenProject,
+	moves: readonly LinkMove[],
+	staying: ReadonlySet<string>,
+): Promise<Pick<PlaceLink, "file" | "instances">[]> {
+	if (moves.length === 0) return [];
+	const file = safeJoin(project.root, LINKS_FILE);
+	const raw = await fs.readFile(file, "utf8").catch(() => null);
+	if (raw === null) return [];
+	const links = JSON.parse(raw) as PlaceLinks;
+	const byId = new Map<string, LinkMove>();
+	const byPath = new Map<string, LinkMove>();
+	for (const move of moves) {
+		for (const id of move.ids) byId.set(id, move);
+		const key = JSON.stringify(move.from);
+		if (!byPath.has(key)) byPath.set(key, move);
+	}
+	const under = (p: readonly string[], move: LinkMove | undefined) =>
+		move && move.from.every((n, i) => p[i] === n) ? move : undefined;
+	const moveOf = ({ path: at, id }: PlaceLink["instances"][number]): LinkMove | undefined => {
+		if (id !== undefined && staying.has(id)) return undefined;
+		const own = id === undefined ? undefined : under(at, byId.get(id));
+		if (own) return own;
+		for (let n = at.length; n > 0; n--) {
+			const move = byPath.get(JSON.stringify(at.slice(0, n)));
+			if (move) return move;
+		}
+		return undefined;
+	};
+	const were: Pick<PlaceLink, "file" | "instances">[] = [];
+	for (const link of links.scripts) {
+		const now = link.instances.map((target) => {
+			const move = moveOf(target);
+			return move
+				? { ...target, path: [...move.to, ...target.path.slice(move.from.length)] }
+				: target;
+		});
+		if (now.every((target, i) => target === link.instances[i])) continue;
+		were.push({ file: link.file, instances: link.instances });
+		link.instances = now;
+	}
+	if (were.length) await writeFileAtomically(file, `${JSON.stringify(links, null, "\t")}\n`);
+	return were;
+}
+
+/**
+ * `.roswaal/place.json` with the links of each file as `moveInLinks` said they
+ * were, once an undo has put the instances back: where the file is still
+ * listed, and linked as many times.
+ */
+export async function putLinks(
+	project: OpenProject,
+	given: readonly Pick<PlaceLink, "file" | "instances">[],
+): Promise<void> {
+	const file = safeJoin(project.root, LINKS_FILE);
+	const raw = await fs.readFile(file, "utf8").catch(() => null);
+	if (raw === null) return;
+	const links = JSON.parse(raw) as PlaceLinks;
+	let changed = false;
+	for (const { file: owner, instances } of given) {
+		const link = links.scripts.find((l) => l.file === owner);
+		if (link?.instances.length !== instances.length) continue;
+		if (JSON.stringify(link.instances) === JSON.stringify(instances)) continue;
+		link.instances = instances;
+		changed = true;
+	}
+	if (changed) await writeFileAtomically(file, `${JSON.stringify(links, null, "\t")}\n`);
+}
+
 /**
  * `.roswaal/place.json` after linked files were renamed in the project and
  * their script in the place with them (`POST /entry/rename` with `place`):

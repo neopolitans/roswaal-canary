@@ -1,5 +1,5 @@
 /**
- * Adding, deleting, moving and duplicating instances in a place.
+ * Adding, deleting, moving, duplicating and grouping instances in a place.
  *
  * A binary place keeps each property of a class in one column, a value for
  * every instance of it, so a class that gains or loses an instance is written
@@ -58,6 +58,20 @@ import {
 import { keepReadBack, nameProblem, withSharedXml } from "./edit.js";
 import { worldFrames } from "./frames.js";
 import { readRbx } from "./index.js";
+import {
+	type Arrange,
+	type Arranged,
+	arrange,
+	arrangeProblem,
+	type GroupClass,
+	groupArrange,
+	groupProblem,
+	type Made as MadeAt,
+	sharedParent,
+	topsOf,
+	ungroupArrange,
+	ungroupProblem,
+} from "./instanceArrange.js";
 import { applyChange, type CheckedChange, checkChange } from "./instanceCheck.js";
 import { classProblem, nextFreeName, parentProblem, targetProblem } from "./instanceRules.js";
 import {
@@ -125,7 +139,16 @@ export type InstanceChange<T = InstanceRef> =
 			fresh?: boolean;
 			/** References elsewhere the deletion cleared: each holder's property, at what in `tree`. */
 			repoint?: { holder: T; prop: string; target: RbxInstance }[];
-	  };
+	  }
+	/**
+	 * `targets` put in one new `className`, in the nearest instance they are all
+	 * in; one inside another goes along with it. `numbered` as for an add.
+	 */
+	| { kind: "group"; targets: readonly T[]; className: GroupClass; numbered?: boolean }
+	/** Each Model or Folder of `targets` taken out, and what was in it put in what it was in. */
+	| { kind: "ungroup"; targets: readonly T[] }
+	/** Several moved, made and taken out as one: what undoes a group or an ungroup. */
+	| Arrange<T>;
 
 /**
  * An instance outside a restored tree that a value in it points at, by its
@@ -181,6 +204,9 @@ export function changeProblem(change: InstanceChange<RbxInstance>): string | und
 		}
 		return parentProblem(change.tree.className, change.parent.className);
 	}
+	if (change.kind === "group") return groupProblem(change.targets, change.className);
+	if (change.kind === "ungroup") return ungroupProblem(change.targets);
+	if (change.kind === "arrange") return arrangeProblem(change);
 	const { target } = change;
 	const problem = targetProblem(target.className, !target.parent || target.service);
 	if (problem || change.kind !== "move") return problem;
@@ -352,6 +378,10 @@ interface Applied {
 	focus: RbxInstance | undefined;
 	/** Instances put in front of a sibling, rather than after the rest, and that sibling. */
 	placed?: { moving: RbxInstance[]; before: RbxInstance };
+	/** Instances the place had that are put in another now. */
+	moved: Set<RbxInstance>;
+	/** For a group, an ungroup or an arrange: where each instance went, and what undoes it. */
+	arranged?: Arranged;
 	/** Where a deleted or moved instance was: its parent, and the child after it. */
 	was?: { parent: RbxInstance; next: RbxInstance | undefined };
 }
@@ -373,6 +403,74 @@ function attach(inst: RbxInstance, parent: RbxInstance, before: RbxInstance | un
 	else parent.children.splice(at, 0, inst);
 }
 
+/** What pointed at an instance `applied` removed points at nothing, as Studio does. */
+function clearRefs(
+	doc: RbxDocument,
+	applied: Applied,
+	refers: (className: string) => boolean,
+): void {
+	for (const inst of doc.instances) {
+		if (!refers(inst.className)) continue;
+		for (const [name, prop] of inst.props)
+			if (prop.type === "Ref" && applied.removed.has(prop.value as RbxInstance)) {
+				inst.props.set(name, { type: "Ref", value: null });
+				applied.cleared.add(inst);
+				applied.clearedRefs.push({
+					holder: inst,
+					prop: name,
+					target: prop.value as RbxInstance,
+				});
+			}
+	}
+}
+
+/**
+ * Trees taken from the place, or a file, made `doc`'s again, each instance
+ * noted as added. Peers in a binary place share one column for each property:
+ * an instance back takes the columns its class has now, as a new one does.
+ */
+function readmit(doc: RbxDocument, trees: readonly RbxInstance[], ids: Ids, applied: Applied) {
+	const peers = new Map<string, RbxInstance>();
+	for (const inst of doc.instances) if (!peers.has(inst.className)) peers.set(inst.className, inst);
+	for (const inst of walk(trees)) {
+		inst.service = false;
+		inst.ref = ids.ref();
+		const peer = doc.format === "binary" ? peers.get(inst.className) : undefined;
+		if (peer) {
+			for (const [key, prop] of peer.props)
+				if (!inst.props.has(key)) inst.props.set(key, { type: prop.type, value: blank(prop.type) });
+			for (const key of [...inst.props.keys()]) if (!peer.props.has(key)) inst.props.delete(key);
+		}
+		applied.added.push(inst);
+	}
+}
+
+/** `change` made on the document, its `makes` among `applied.added` already: see `instanceArrange.ts`. */
+function applyArrange(
+	doc: RbxDocument,
+	change: Arrange<RbxInstance>,
+	applied: Applied,
+	refers: (className: string) => boolean,
+): void {
+	const problem = arrangeProblem(change);
+	if (problem) throw new RbxError(problem);
+	const arranged = arrange(change);
+	applied.arranged = arranged;
+	const made = new Set(change.makes);
+	for (const { inst } of arranged.puts) if (!made.has(inst)) applied.moved.add(inst);
+	if (change.removes.length) {
+		for (const inst of walk(change.removes)) applied.removed.add(inst);
+		doc.instances = doc.instances.filter((inst) => !applied.removed.has(inst));
+		clearRefs(doc, applied, refers);
+		if (applied.clearedRefs.length) arranged.undo.repoint = applied.clearedRefs;
+	}
+	for (const { holder, prop, target } of change.repoint ?? []) {
+		holder.props.set(prop, { type: "Ref", value: target });
+		applied.cleared.add(holder);
+	}
+	applied.focus = change.makes[0];
+}
+
 /**
  * Makes `change` on `doc`. `refers` says whether an instance of a class may
  * hold a reference, where the file's index knows: on a large place nearly
@@ -391,6 +489,7 @@ function apply(
 		cleared: new Set(),
 		clearedRefs: [],
 		copies: new Map(),
+		moved: new Set(),
 		focus: undefined,
 	};
 	switch (change.kind) {
@@ -426,20 +525,7 @@ function apply(
 			for (const inst of walk([change.target])) applied.removed.add(inst);
 			applied.was = detach(change.target);
 			doc.instances = doc.instances.filter((inst) => !applied.removed.has(inst));
-			// As Studio does: what pointed at a deleted instance points at nothing.
-			for (const inst of doc.instances) {
-				if (!refers(inst.className)) continue;
-				for (const [name, prop] of inst.props)
-					if (prop.type === "Ref" && applied.removed.has(prop.value as RbxInstance)) {
-						inst.props.set(name, { type: "Ref", value: null });
-						applied.cleared.add(inst);
-						applied.clearedRefs.push({
-							holder: inst,
-							prop: name,
-							target: prop.value as RbxInstance,
-						});
-					}
-			}
+			clearRefs(doc, applied, refers);
 			break;
 		}
 		case "move": {
@@ -447,6 +533,7 @@ function apply(
 			applied.was = detach(target);
 			attach(target, parent, before);
 			if (before) applied.placed = { moving: [target], before };
+			applied.moved.add(target);
 			applied.focus = target;
 			break;
 		}
@@ -454,24 +541,7 @@ function apply(
 			const { tree, parent, before } = change;
 			if (change.fresh) freshen(doc, tree, ids);
 			attach(tree, parent, before);
-			// Peers in a binary place share one column for each property: the
-			// instance back takes the columns its class has now, as a new one does.
-			const peers = new Map<string, RbxInstance>();
-			for (const inst of doc.instances)
-				if (!peers.has(inst.className)) peers.set(inst.className, inst);
-			for (const inst of walk([tree])) {
-				inst.service = false;
-				inst.ref = ids.ref();
-				const peer = doc.format === "binary" ? peers.get(inst.className) : undefined;
-				if (peer) {
-					for (const [key, prop] of peer.props)
-						if (!inst.props.has(key))
-							inst.props.set(key, { type: prop.type, value: blank(prop.type) });
-					for (const key of [...inst.props.keys()])
-						if (!peer.props.has(key)) inst.props.delete(key);
-				}
-				applied.added.push(inst);
-			}
+			readmit(doc, [tree], ids, applied);
 			for (const { holder, prop, target } of change.repoint ?? []) {
 				holder.props.set(prop, { type: "Ref", value: target });
 				applied.cleared.add(holder);
@@ -535,8 +605,32 @@ function apply(
 			applied.focus = root;
 			break;
 		}
+		case "group": {
+			const { targets, className } = change;
+			const parent = sharedParent(topsOf(targets))!;
+			const name = change.numbered ? freeNameIn(parent, className) : className;
+			const group: RbxInstance = {
+				className,
+				name,
+				parent: null,
+				children: [],
+				props: newProps(doc, className, name, ids),
+				service: false,
+				ref: ids.ref(),
+			};
+			applied.added.push(group);
+			applyArrange(doc, groupArrange(targets, group), applied, refers);
+			break;
+		}
+		case "ungroup":
+			applyArrange(doc, ungroupArrange(change.targets), applied, refers);
+			break;
+		case "arrange":
+			readmit(doc, change.makes, ids, applied);
+			applyArrange(doc, change, applied, refers);
+			break;
 	}
-	doc.instances.push(...applied.added);
+	for (const inst of applied.added) doc.instances.push(inst);
 	return applied;
 }
 
@@ -563,6 +657,8 @@ interface Made {
 	bytes: Uint8Array;
 	ref: InstanceRef | undefined;
 	undo: InstanceChange<RbxInstance>;
+	/** For a group, an ungroup or an arrange: each instance it put elsewhere, and its referent before. */
+	moved?: { was: InstanceRef; inst: RbxInstance }[];
 }
 
 /** `doc`'s layout, when `doc` is the reading of these bytes. */
@@ -595,16 +691,27 @@ export function changeInstances(
 		// A tree put back is fitted to the document it goes into. Each of its
 		// instances is given a map of its own for that, and has the one it came
 		// with again if the change is to be made a second time.
-		const tree =
-			change.kind === "restore"
-				? [...walk([change.tree])].map((inst) => [inst, inst.props] as const)
-				: [];
-		for (const [inst, props] of tree) inst.props = new Map(props);
+		const tree = [...walk(broughtBy(change))].map(
+			(inst) => [inst, inst.props, inst.children] as const,
+		);
+		for (const [inst, props, children] of tree) {
+			inst.props = new Map(props);
+			inst.children = [...children];
+		}
 		const made = changeDocument(bytes, change, kept.doc, { layout, kept });
 		if (made) return made;
-		for (const [inst, props] of tree) inst.props = props;
+		for (const [inst, props, children] of tree) {
+			inst.props = props;
+			inst.children = children;
+		}
 	}
 	return changeDocument(bytes, change, readRbx(bytes)) as Made;
+}
+
+/** The trees a change brings to the place from outside it. */
+function broughtBy(change: InstanceChange): readonly RbxInstance[] {
+	if (change.kind === "restore") return [change.tree];
+	return change.kind === "arrange" ? change.makes : [];
 }
 
 /**
@@ -629,6 +736,20 @@ function changeDocument(
 		return inst;
 	};
 	const maybe = (ref: InstanceRef | undefined) => (ref === undefined ? undefined : find(ref));
+	// What a tree brought points at outside itself, found in this reading of the file.
+	for (const inst of walk(broughtBy(change)))
+		for (const [name, prop] of inst.props) {
+			if (prop.type === "Ref" && isOutside(prop.value))
+				inst.props.set(name, { type: "Ref", value: find(prop.value.outside) });
+			const content = prop.value as { object?: unknown } | null;
+			if (prop.type === "Content" && content && isOutside(content.object))
+				inst.props.set(name, {
+					type: "Content",
+					value: { ...content, object: find(content.object.outside) },
+				});
+		}
+	const pointed = (repoint: { holder: InstanceRef; prop: string; target: RbxInstance }[] = []) =>
+		repoint.map((r) => ({ ...r, holder: find(r.holder) }));
 	let resolved: InstanceChange<RbxInstance>;
 	switch (change.kind) {
 		case "add":
@@ -643,25 +764,33 @@ function changeDocument(
 			};
 			break;
 		case "restore":
-			// What the tree points at outside itself, found in this reading of the file.
-			for (const inst of walk([change.tree]))
-				for (const [name, prop] of inst.props) {
-					if (prop.type === "Ref" && isOutside(prop.value))
-						inst.props.set(name, { type: "Ref", value: find(prop.value.outside) });
-					const content = prop.value as { object?: unknown } | null;
-					if (prop.type === "Content" && content && isOutside(content.object))
-						inst.props.set(name, {
-							type: "Content",
-							value: { ...content, object: find(content.object.outside) },
-						});
-				}
 			resolved = {
 				...change,
 				parent: find(change.parent),
 				before: maybe(change.before),
-				repoint: (change.repoint ?? []).map((r) => ({ ...r, holder: find(r.holder) })),
+				repoint: pointed(change.repoint),
 			};
 			break;
+		case "group":
+		case "ungroup":
+			resolved = { ...change, targets: change.targets.map(find) };
+			break;
+		case "arrange": {
+			const one = (item: InstanceRef | MadeAt) => (typeof item === "object" ? item : find(item));
+			resolved = {
+				...change,
+				puts: change.puts.map(({ item, parent, before }) => ({
+					item: one(item),
+					parent: one(parent),
+					...(before === undefined
+						? {}
+						: { before: typeof before === "object" ? before : find(before) }),
+				})),
+				removes: change.removes.map(find),
+				repoint: pointed(change.repoint),
+			};
+			break;
+		}
 		default:
 			resolved = { ...change, target: find(change.target) };
 	}
@@ -671,31 +800,32 @@ function changeDocument(
 	const before = [...doc.instances];
 	let applied: Applied;
 	let out: Uint8Array;
+	let moved: Made["moved"];
+	const make = (refers?: (className: string) => boolean): Applied => {
+		const made = apply(doc, resolved, idsFor(doc), refers);
+		// Now, as writing the place may give an instance another referent.
+		if (made.arranged) moved = [...made.moved].map((inst) => ({ was: inst.ref!, inst }));
+		return made;
+	};
 	if (own && layout) {
 		// From here the document kept is the reading of neither place, until
 		// the place written has been checked and the document made its reading.
 		own.kept.changed = true;
 		const columns = new Map<string, Column[]>();
 		try {
-			applied = apply(doc, resolved, idsFor(doc), refersBy(layout));
+			applied = make(refersBy(layout));
 			out = writeBinary(bytes, before, doc, applied, layout, columns);
 		} catch {
 			// Whatever it was, a new reading of the place meets it too, or does not.
 			return undefined;
 		}
-		const checked = checkChange(
-			bytes,
-			out,
-			doc,
-			layout,
-			resolved.kind === "move" ? resolved.target : undefined,
-		);
+		const checked = checkChange(bytes, out, doc, layout, applied.moved);
 		if (!checked) return undefined;
 		applyChange(checked);
 		keepColumns(checked, columns);
 		keepReadBack(out, doc);
 	} else {
-		applied = apply(doc, resolved, idsFor(doc));
+		applied = make();
 		out =
 			doc.format === "binary"
 				? writeBinary(bytes, before, doc, applied)
@@ -705,7 +835,8 @@ function changeDocument(
 	}
 	// Read after writing: a binary place's referents may have moved to close a gap.
 	let undo: InstanceChange<RbxInstance>;
-	if (resolved.kind === "delete") {
+	if (applied.arranged) undo = applied.arranged.undo;
+	else if (resolved.kind === "delete") {
 		const { parent, next } = applied.was!;
 		undo = {
 			kind: "restore",
@@ -718,7 +849,7 @@ function changeDocument(
 		const { parent, next } = applied.was!;
 		undo = { kind: "move", target: resolved.target, parent, ...(next ? { before: next } : {}) };
 	} else undo = { kind: "delete", target: applied.focus! };
-	return { bytes: out, ref: applied.focus?.ref, undo };
+	return { bytes: out, ref: applied.focus?.ref, undo, ...(moved ? { moved } : {}) };
 }
 
 function joined(parts: readonly Uint8Array[]): Uint8Array {
@@ -885,7 +1016,9 @@ function writeBinary(
 		}
 	}
 	const rewritten = [...touched].filter((name) => members.has(name));
-	for (const name of rewritten) {
+	// One taken out by an ungroup is put back by its undo, from what was read of it.
+	const held = applied.arranged ? [...applied.removed].map((inst) => inst.className) : [];
+	for (const name of new Set([...rewritten, ...held])) {
 		const prop = unread.get(name);
 		if (prop)
 			throw new RbxError(
@@ -1010,8 +1143,9 @@ function parents(data: Uint8Array, live: Map<number, RbxInstance>, applied: Appl
 		const inst = live.get(child);
 		if (inst && !added.has(inst)) pairs.push(inst);
 	}
-	pairs.push(...applied.added);
-	if (applied.placed) {
+	for (const inst of applied.added) pairs.push(inst);
+	if (applied.arranged) pairs = arrangedPairs(pairs, applied.arranged);
+	else if (applied.placed) {
 		const moving = new Set(applied.placed.moving);
 		pairs = pairs.filter((inst) => !moving.has(inst));
 		const at = pairs.indexOf(applied.placed.before);
@@ -1023,6 +1157,26 @@ function parents(data: Uint8Array, live: Map<number, RbxInstance>, applied: Appl
 	w.referents(pairs.map((inst) => inst.ref as number));
 	w.referents(pairs.map((inst) => (inst.parent ? (inst.parent.ref as number) : -1)));
 	return sealChunk("PRNT", w.done());
+}
+
+/** `pairs` with each instance put in front of the sibling it goes before, or after everything. */
+function arrangedPairs(pairs: readonly RbxInstance[], { puts }: Arranged): RbxInstance[] {
+	const moving = new Set(puts.map((put) => put.inst));
+	const ahead = new Map<RbxInstance, RbxInstance[]>();
+	const last: RbxInstance[] = [];
+	for (const { inst, before } of puts) {
+		const list = before ? ahead.get(before) : last;
+		if (list) list.push(inst);
+		else ahead.set(before!, [inst]);
+	}
+	const out: RbxInstance[] = [];
+	for (const inst of pairs) {
+		if (moving.has(inst)) continue;
+		for (const one of ahead.get(inst) ?? []) out.push(one);
+		out.push(inst);
+	}
+	for (const inst of last) out.push(inst);
+	return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -1110,7 +1264,176 @@ function spliced(source: string, edits: { from: number; to: number; text: string
 	return out;
 }
 
+/**
+ * An instance as an Item of its own, what is in it as `child` writes each: the
+ * same way, or as the file has it.
+ */
+function xmlItem(
+	inst: RbxInstance,
+	indent: string,
+	nl: string,
+	shared: SharedStrings,
+	child: (inst: RbxInstance, indent: string) => string = (one, at) => xmlItem(one, at, nl, shared),
+): string {
+	const referent = (i: RbxInstance) => (typeof i.ref === "string" ? i.ref : undefined);
+	const tab = nl ? "\t" : "";
+	const props = [...inst.props]
+		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+		.map(([name, prop]) => xmlProperty(inst.className, name, prop, referent, shared));
+	return [
+		`<Item class="${inst.className}" referent="${inst.ref}">`,
+		`${indent}${tab}<Properties>`,
+		...props.map((p) => `${indent}${tab}${tab}${p}`),
+		`${indent}${tab}</Properties>`,
+		...inst.children.map((one) => `${indent}${tab}${child(one, indent + tab)}`),
+		`${indent}</Item>`,
+	].join(nl);
+}
+
+interface Splice {
+	from: number;
+	to: number;
+	text: string;
+}
+
+/** `spliced` in one pass, for several thousand edits of a large file: none over another. */
+function splicedOnce(source: string, edits: readonly Splice[]): string {
+	const parts: string[] = [];
+	let at = 0;
+	for (const e of [...edits].sort((a, b) => a.from - b.from || a.to - b.to)) {
+		parts.push(source.slice(at, e.from), e.text);
+		at = e.to;
+	}
+	parts.push(source.slice(at));
+	return parts.join("");
+}
+
+/**
+ * The XML place with its instances put where `arranged` put them, in one
+ * reading of its text. An Item moved is the text it was, the layout's lines
+ * indented to where it is now; no line inside a value is touched.
+ */
+function arrangeXml(source: string, applied: Applied, arranged: Arranged): string {
+	const items = itemsByRef(parseXml(source));
+	const elementOf = (inst: RbxInstance) => {
+		const el = items.get(String(inst.ref));
+		if (!el) throw new RbxError(`${inst.name} has no referent in the file`);
+		return el;
+	};
+	const propsOf = (el: XmlElement) =>
+		el.children.find((c) => c.name === "Properties")?.children ?? [];
+	const nl = source.includes("\r\n") ? "\r\n" : "\n";
+	const { puts, undo } = arranged;
+	const added = new Set(applied.added);
+
+	// The references this change sets: to one taken out, and back to one put back.
+	const refs: Splice[] = [];
+	for (const holder of applied.cleared)
+		for (const el of propsOf(elementOf(holder))) {
+			const prop = holder.props.get(el.attrs.name);
+			if (el.name !== "Ref" || prop?.type !== "Ref") continue;
+			const to = prop.value as RbxInstance | null;
+			const now = to ? String(to.ref) : "null";
+			if (el.text.trim() !== now) refs.push({ from: el.start, to: el.end, text: now });
+		}
+	refs.sort((a, b) => a.from - b.from);
+
+	/** Where the text of each value in `el` is, in order: a line break in one is not the layout's. */
+	const valuesIn = (el: XmlElement, out: [number, number][]) => {
+		if (el.children.length === 0) out.push([el.start, el.end]);
+		for (const child of el.children) valuesIn(child, out);
+	};
+	/** A moved Item's text, laid out at `indent`, with any reference in it that this change sets. */
+	const textOf = (inst: RbxInstance, indent: string): string => {
+		const el = elementOf(inst);
+		const span = itemSpan(source, el);
+		const edits: Splice[] = [];
+		if (span.indent && span.indent !== indent) {
+			const values: [number, number][] = [];
+			valuesIn(el, values);
+			const line = `\n${span.indent}`;
+			let k = 0;
+			for (
+				let at = source.indexOf(line, span.from);
+				at !== -1 && at < span.to;
+				at = source.indexOf(line, at + 1)
+			) {
+				while (k < values.length && values[k][1] <= at) k++;
+				if (k < values.length && values[k][0] <= at) continue;
+				edits.push({ from: at + 1, to: at + line.length, text: indent });
+			}
+		}
+		for (const edit of refs) if (edit.from >= span.from && edit.to <= span.to) edits.push(edit);
+		const text = source.slice(span.from, span.to);
+		if (edits.length === 0) return text;
+		return splicedOnce(
+			text,
+			edits.map((e) => ({ from: e.from - span.from, to: e.to - span.from, text: e.text })),
+		);
+	};
+
+	const shared = new SharedStrings();
+	const itemOf = (inst: RbxInstance, indent: string, lines: string): string =>
+		added.has(inst)
+			? xmlItem(inst, indent, lines, shared, (child, at) => itemOf(child, at, lines))
+			: textOf(inst, indent);
+
+	// One taken out is written again by the undo, from what was read of it.
+	for (const inst of applied.removed)
+		for (const el of propsOf(elementOf(inst)))
+			if (el.attrs.name !== undefined && !inst.props.has(el.attrs.name))
+				throw new RbxError(
+					`${inst.className}.${el.attrs.name} is stored in a way Roswaal does not read yet, so the place was left as it was`,
+				);
+
+	// Everything that leaves its parent is cut out; what is in one taken out goes with it.
+	const cuts: Splice[] = [];
+	for (const { item, parent } of undo.puts) {
+		if ("made" in parent) continue;
+		const span = itemSpan(source, elementOf("made" in item ? undo.makes[item.made] : item));
+		const [from, to] = wholeLine(source, span.from, span.to, span.indent);
+		cuts.push({ from, to, text: "" });
+	}
+	cuts.sort((a, b) => a.from - b.from);
+
+	// What goes to one place goes there together, in order.
+	const ahead = new Map<RbxInstance, RbxInstance[]>();
+	const last = new Map<RbxInstance, RbxInstance[]>();
+	for (const { inst, parent, before } of puts) {
+		if (added.has(parent)) continue;
+		const spot = before ? ahead : last;
+		const here = spot.get(before ?? parent);
+		if (here) here.push(inst);
+		else spot.set(before ?? parent, [inst]);
+	}
+	const edits = [...cuts];
+	const putIn = (by: RbxInstance, here: readonly RbxInstance[], inFront: boolean) => {
+		const el = elementOf(by);
+		const { from, indent } = itemSpan(source, el);
+		const at = inFront ? from : el.end;
+		const laidOut = source.slice(at - indent.length - 1, at) === `\n${indent}`;
+		const each = (inst: RbxInstance) => {
+			if (!laidOut) return itemOf(inst, "", "");
+			const text = inFront ? itemOf(inst, indent, nl) : `\t${itemOf(inst, `${indent}\t`, nl)}`;
+			return `${text}${nl}${indent}`;
+		};
+		edits.push({ from: at, to: at, text: here.map(each).join("") });
+	};
+	for (const [before, here] of ahead) putIn(before, here, true);
+	for (const [parent, here] of last) putIn(parent, here, false);
+	// A reference in an Item that moved was set in the text it moved with.
+	let k = 0;
+	for (const edit of refs) {
+		while (k < cuts.length && cuts[k].to <= edit.from) k++;
+		if (!(k < cuts.length && cuts[k].from <= edit.from)) edits.push(edit);
+	}
+	let out = splicedOnce(source, edits);
+	for (const v of shared.values) out = withSharedXml(out, v.key, v.bytes);
+	return out;
+}
+
 function writeXml(source: string, change: InstanceChange<RbxInstance>, applied: Applied): string {
+	if (applied.arranged) return arrangeXml(source, applied, applied.arranged);
 	const items = itemsByRef(parseXml(source));
 	const elementOf = (inst: RbxInstance) => {
 		const el = items.get(String(inst.ref));
@@ -1119,6 +1442,11 @@ function writeXml(source: string, change: InstanceChange<RbxInstance>, applied: 
 	};
 
 	switch (change.kind) {
+		case "group":
+		case "ungroup":
+		case "arrange":
+			// Always `arranged`, above.
+			throw new RbxError("The change was not made");
 		case "add": {
 			const inst = applied.focus!;
 			const shared = new SharedStrings();
@@ -1163,23 +1491,8 @@ function writeXml(source: string, change: InstanceChange<RbxInstance>, applied: 
 		}
 		case "restore": {
 			const shared = new SharedStrings();
-			const referent = (i: RbxInstance) => (typeof i.ref === "string" ? i.ref : undefined);
-			const itemOf = (inst: RbxInstance, indent: string, nl: string): string => {
-				const tab = nl ? "\t" : "";
-				const props = [...inst.props]
-					.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-					.map(([name, prop]) => xmlProperty(inst.className, name, prop, referent, shared));
-				return [
-					`<Item class="${inst.className}" referent="${inst.ref}">`,
-					`${indent}${tab}<Properties>`,
-					...props.map((p) => `${indent}${tab}${tab}${p}`),
-					`${indent}${tab}</Properties>`,
-					...inst.children.map((child) => `${indent}${tab}${itemOf(child, indent + tab, nl)}`),
-					`${indent}</Item>`,
-				].join(nl);
-			};
 			let out = placeChild(source, change.parent, change.before, (indent, nl) =>
-				itemOf(change.tree, indent, nl),
+				xmlItem(change.tree, indent, nl, shared),
 			);
 			// What pointed into the tree before it was deleted points at it again.
 			if (change.repoint?.length) {

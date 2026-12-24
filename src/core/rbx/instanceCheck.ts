@@ -289,7 +289,7 @@ function orderOf(columns: WrittenClass["columns"]): string[] {
  * `layout` was the layout of, the reading of `before`, with an instance
  * change made to it since -- instances added, taken out and given other
  * referents, references to what was taken cleared or to what was added set,
- * `moved` put under another parent, and nothing else. Answers what
+ * each of `moved` put under another parent, and nothing else. Answers what
  * `applyChange` needs; undefined where it cannot say so, for any reason at all.
  */
 export function checkChange(
@@ -297,7 +297,7 @@ export function checkChange(
 	out: Uint8Array,
 	doc: RbxDocument,
 	layout: BinaryLayout,
-	moved?: RbxInstance,
+	moved: ReadonlySet<RbxInstance> = new Set(),
 ): CheckedChange | undefined {
 	try {
 		return judged(before, out, doc, layout, moved);
@@ -312,7 +312,7 @@ function judged(
 	out: Uint8Array,
 	doc: RbxDocument,
 	layout: BinaryLayout,
-	moved: RbxInstance | undefined,
+	moved: ReadonlySet<RbxInstance>,
 ): CheckedChange | undefined {
 	if (doc.format !== "binary" || !sameBytes(layout.source, before)) return undefined;
 	const was = readChunks(before);
@@ -647,7 +647,7 @@ function judged(
 					roots.push(child);
 				} else (children[parentRefs[i]] ??= []).push(child);
 			}
-			// An instance the place had is where the file before had it, unless it is the one moved.
+			// An instance the place had is where the file before had it, unless it was moved.
 			const oldAt = layout.chunks.findIndex((entry) => entry.name === "PRNT");
 			if (oldAt === -1 || layout.chunks.filter((entry) => entry.name === "PRNT").length !== 1)
 				return undefined;
@@ -663,7 +663,7 @@ function judged(
 				if (!child) return undefined;
 				if (!stays(child)) continue;
 				stayed++;
-				if (child !== moved && child.parent !== (layout.byRef.get(oldParents[i]) ?? null))
+				if (!moved.has(child) && child.parent !== (layout.byRef.get(oldParents[i]) ?? null))
 					return undefined;
 			}
 			if (stayed + [...classes.values()].reduce((n, cls) => n + cls.added.length, 0) !== total)

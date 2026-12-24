@@ -600,6 +600,12 @@ const SCENES: [string, () => Uint8Array, ((doc: RbxDocument) => InstanceChange)[
 			(doc) => ({ kind: "move", target: refOf(doc, "Loose"), parent: refOf(doc, "Stuff") }),
 			// The last of its class.
 			(doc) => ({ kind: "delete", target: refOf(doc, "Spawn") }),
+			(doc) => ({
+				kind: "group",
+				targets: [refOf(doc, "Loose"), refOf(doc, "Car")],
+				className: "Folder",
+			}),
+			(doc) => ({ kind: "ungroup", targets: [refOf(doc, "Car")] }),
 		],
 	],
 	[
@@ -644,13 +650,21 @@ function made(
 	const doc = readRbx(bytes);
 	let before = bytes;
 	let layout = layoutOf(doc) as BinaryLayout;
-	let moved: RbxInstance | undefined;
+	let moved = new Set<RbxInstance>();
 	for (const change of changes.slice(0, count)) {
 		before = bytes;
 		layout = layoutOf(doc) as BinaryLayout;
 		const asked = change(doc);
-		// The instance a move takes elsewhere: the one whose parent the check lets differ.
-		moved = asked.kind === "move" ? doc.instances.find((i) => i.ref === asked.target) : undefined;
+		// The instances a move or a group takes elsewhere: those whose parent the check lets differ.
+		const elsewhere: unknown[] =
+			asked.kind === "move" ? [asked.target] : asked.kind === "group" ? [...asked.targets] : [];
+		moved = new Set(
+			doc.instances.filter(
+				(i) =>
+					elsewhere.includes(i.ref) ||
+					(asked.kind === "ungroup" && asked.targets.includes(i.parent?.ref as number)),
+			),
+		);
 		bytes = changeInstances(bytes, asked, { doc }).bytes;
 		// Checked where it changed, and so the document kept: not read back whole.
 		expect(takeReadBack(bytes)).toBe(doc);

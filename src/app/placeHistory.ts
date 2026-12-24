@@ -59,6 +59,18 @@ export interface InstanceStep {
 	 * pivot stored, so they do not say a Model was what was picked.
 	 */
 	moved?: readonly number[];
+	/**
+	 * On a group's or an ungroup's step, what sending it picks (`to`), and
+	 * what sending the step that undoes it does (`from`): each by the place's
+	 * numbers then, which are the same every time it is undone or made again.
+	 */
+	picks?: { to: readonly number[]; from: readonly number[] };
+}
+
+/** `step`, sent, as the step that undoes it: `change` is what its answer gave. */
+export function inverseOf(step: InstanceStep, change: PlaceInstanceChange): InstanceStep {
+	const { picks } = step;
+	return { ...step, change, ...(picks ? { picks: { to: picks.from, from: picks.to } } : {}) };
 }
 
 export interface PlaceHistory {
@@ -368,7 +380,7 @@ export async function undoSteps(
 		const next = taken(history, "undo");
 		if (!next || !history.stamp || !ours.has(next.step) || next.step.kind !== "instance") break;
 		const answer = await send(history.stamp, next.step.change);
-		const inverse: PlaceStep | null = answer.undo ? { ...next.step, change: answer.undo } : null;
+		const inverse: PlaceStep | null = answer.undo ? inverseOf(next.step, answer.undo) : null;
 		setHistory(project, applied(next.rest, "undo", inverse, answer.stamp));
 		stamp = answer.stamp;
 		undone++;

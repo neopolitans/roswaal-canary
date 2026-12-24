@@ -38,6 +38,9 @@ interface Kept {
 	scene: KeptScene;
 }
 
+/** Changes that put instances the place had in others: a share of the scene is by what is around it. */
+const MOVES: ReadonlySet<string> = new Set(["move", "group", "ungroup", "arrange"]);
+
 /** How many scenes are held for a viewer to ask what changed since. */
 const HELD = 4;
 
@@ -163,7 +166,7 @@ export class PlaceScenes {
 	 *
 	 * - the place was not made from that one by a change in this session, as
 	 *   one read again from its file, or with its edits discarded;
-	 * - an instance was moved, or more than one change of instances was made;
+	 * - an instance was moved, grouped or ungrouped, or more than one change of instances was made;
 	 * - more changes were made since the scene was asked for than are noted,
 	 *   or more than one of them read the place back whole;
 	 * - a place read back whole is not the same instances in the same places.
@@ -177,7 +180,7 @@ export class PlaceScenes {
 		const edit = loaded.edit;
 		if (!edit || was.root !== loaded.root) return undefined;
 		if ("instances" in edit) {
-			if (edit.from !== was.stamp || edit.instances === "move") return undefined;
+			if (edit.from !== was.stamp || MOVES.has(edit.instances)) return undefined;
 			return KeptScene.after(was.scene, workspace, idOf, edit.removed);
 		}
 		// Every change since the scene was asked for, taken together: each

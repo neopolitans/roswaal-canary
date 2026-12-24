@@ -22,6 +22,9 @@ export const RELEASES_1_1: Release[] = [
 			"Changes to a place take less time, most of all to one property.",
 			"The 3D view's readout names the quality level by its number alone.",
 		],
+		fixed: [
+			"A pivot can no longer be moved with Select out: Select turns Pivot off. Settings › Editing places › Keep Pivot on after Select has it carry on with Move or Rotate.",
+		],
 	},
 	{
 		version: "1.1.0-rc.32",

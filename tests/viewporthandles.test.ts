@@ -452,12 +452,44 @@ describe("the controller's handles", () => {
 	it("draws one gizmo with Edit Pivot: Move's arrows at the pivot, no rings", () => {
 		const { inside } = controller();
 		inside.selection = [1];
-		inside.state.tool = "select";
+		inside.state.tool = "move";
 		inside.state.pivotEdit = true;
 		const set = inside.handleSet([0, 0, -20]);
 		expect(set?.use).toBe("pivot");
 		expect(set?.shapes.arrows).toHaveLength(6);
 		expect(set?.shapes.rings).toHaveLength(0);
+	});
+
+	it("never moves a pivot with Select out, which turns Edit Pivot off or has it wait", () => {
+		const { c, inside } = controller();
+		const options = (c as unknown as { options: { keepPivotEdit?: boolean } }).options;
+		inside.selection = [1];
+		const use = () => inside.handleSet([0, 0, -20])?.use;
+		// Turned on with neither Move nor Rotate out: Move, which has its arrows.
+		for (const tool of [null, "select", "scale"] as const) {
+			c.setTool(tool);
+			c.setPivotEdit(true);
+			expect(inside.state.tool).toBe("move");
+			expect(use()).toBe("pivot");
+		}
+		c.setTool("rotate");
+		expect(use()).toBe("pivot");
+		c.setTool("select");
+		expect(inside.state.pivotEdit).toBe(false);
+		expect(use()).toBeUndefined();
+		c.setTool("move");
+		expect(use()).toBe("move");
+
+		options.keepPivotEdit = true;
+		c.setPivotEdit(true);
+		c.setTool("select");
+		expect(inside.state.pivotEdit).toBe(true);
+		expect(use()).toBeUndefined();
+		c.setTool("rotate");
+		expect(use()).toBe("pivot");
+		// The tool put down turns it off either way.
+		c.setTool(null);
+		expect(inside.state.pivotEdit).toBe(false);
 	});
 
 	it("lets Scale drag one part along its side, and several parts together", () => {
@@ -710,7 +742,7 @@ describe("a picked Folder's handles", () => {
 		c.select([3]);
 		expect(c.getState().pivotNote).toMatch(/A Folder has no pivot of its own/);
 		inside.state.pivotEdit = true;
-		inside.state.tool = "select";
+		inside.state.tool = "move";
 		const set = inside.handleSet([0, 0, -20]);
 		expect(set?.live).toBe(false);
 		expect(set?.note).toMatch(/no pivot/);

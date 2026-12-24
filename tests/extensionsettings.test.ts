@@ -62,6 +62,7 @@ describe("an extension's settings", () => {
 			altClickSteps: false,
 			fitTerrain: true,
 			gizmoSize: "1.0",
+			keepPivotEdit: false,
 			glassHides: true,
 			postEffects: true,
 		});

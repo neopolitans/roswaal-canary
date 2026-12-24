@@ -345,6 +345,8 @@ export interface ViewportOptions {
 	altClickSteps: boolean;
 	/** Fit all frames the Terrain with the parts. Unset, it does. */
 	fitTerrain?: boolean;
+	/** Edit Pivot stays on while Select is out, for the next Move or Rotate. */
+	keepPivotEdit?: boolean;
 	/** Settings' Gizmo size: the handles drawn this many times their size, 0.1 to 10. Unset, 1. */
 	gizmoSize?: number;
 	/**
@@ -2802,7 +2804,8 @@ export class ViewportController {
 	 *   middle of the box.
 	 * - Scale: balls, on one part's own axes whatever the space; grey and
 	 *   still for anything else, as only one part resizes.
-	 * - Edit Pivot: Move's arrows alone, at the pivot of the one thing picked.
+	 * - Edit Pivot: Move's arrows or Rotate's rings, at the pivot of the one
+	 *   thing picked. None with Select out, which moves nothing.
 	 *   Select's handles there were Move's and Rotate's both, beside the pivot
 	 *   mark's own axes: three gizmos at once (the author, 22 Dec 2026).
 	 */
@@ -2821,7 +2824,7 @@ export class ViewportController {
 		const note = live ? undefined : this.stillNote();
 		// The pivot of the one thing picked, where its handles stand, turned as it is.
 		const one = picked.length === 1 ? this.pivotOf(picked[0]) : null;
-		if (pivotEdit && picked.length === 1) {
+		if (pivotEdit && showsHandles(tool) && picked.length === 1) {
 			if (!one) return null;
 			const none = this.pivotNote();
 			const frame = {
@@ -2830,7 +2833,7 @@ export class ViewportController {
 				half: [0, 0, 0],
 				k: kAt(one.at),
 			};
-			// Rotate's rings turn the pivot; any other tool's arrows move it.
+			// Rotate's rings turn the pivot; Move's arrows move it.
 			const rings = tool === "rotate";
 			return {
 				use: "pivot",
@@ -4031,12 +4034,16 @@ export class ViewportController {
 		}
 	}
 
-	/** Null puts the tool down: the camera alone, and Edit Pivot off with it. */
+	/**
+	 * Null puts the tool down: the camera alone, and Edit Pivot off with it.
+	 * Select turns it off too, or with `keepPivotEdit` only hides its handles.
+	 */
 	setTool(tool: Tool | null): void {
 		if (tool !== null && tool !== "select" && !this.state.editable) return;
+		const pivotOff = tool === null || (tool === "select" && !this.options.keepPivotEdit);
 		this.set({
 			tool,
-			...(tool === null ? { pivotEdit: false } : {}),
+			...(pivotOff ? { pivotEdit: false } : {}),
 			// Box is Select's: another tool out puts it away.
 			...(tool === "select" ? {} : { boxSelect: false }),
 		});
@@ -8015,11 +8022,11 @@ export class ViewportController {
 	/** Edit Pivot, on or off: the bar's toggle. */
 	setPivotEdit(on: boolean): void {
 		if (on && !this.state.editable) return;
-		// Its handles want Move's or Rotate's: Select picked up again for none, Move for Scale.
-		const tool = this.state.tool;
+		// Its handles are Move's or Rotate's: Move, with neither out.
+		const { tool } = this.state;
 		this.set(
-			on && (tool === null || tool === "scale")
-				? { pivotEdit: on, tool: tool === null ? "select" : "move" }
+			on && tool !== "move" && tool !== "rotate"
+				? { pivotEdit: on, tool: "move", boxSelect: false }
 				: { pivotEdit: on },
 		);
 		this.drawHandles();

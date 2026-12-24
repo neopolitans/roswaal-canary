@@ -386,6 +386,10 @@ export function settingsPage(): DocPage {
 						"0.1× to 10×, and 1× by default, for Move, Rotate, Scale and Pivot. Larger handles are easier to grab.",
 					],
 					[
+						"Keep Pivot on after Select",
+						"Off by default: choosing Select turns **Pivot** off. On, it carries on when you go back to Move or Rotate. Select never moves a pivot.",
+					],
+					[
 						"Touch controls",
 						"On a touch screen, **Arrange…** moves the sticks and buttons to suit your thumbs. Upright and sideways are kept apart.",
 					],

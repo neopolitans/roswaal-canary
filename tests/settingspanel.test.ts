@@ -111,6 +111,7 @@ describe("the Place Editor page", () => {
 			"altClickSteps",
 			"fitTerrain",
 			"gizmoSize",
+			"keepPivotEdit",
 		]);
 		const graphics = PLACE_EDITOR.pages.find((p) => p.id === "scene");
 		for (const key of keys(PLACE_EDITOR.placeEditing))

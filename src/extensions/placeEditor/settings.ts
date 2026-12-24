@@ -318,6 +318,8 @@ export interface PlaceEditorSettings {
 	altClickSteps: boolean;
 	/** Fit all frames the Terrain with the parts. */
 	fitTerrain: boolean;
+	/** Edit Pivot carries on after Select, rather than being turned off by it. */
+	keepPivotEdit: boolean;
 	/** How large the handles are drawn, 0.1 to 10 times: see GIZMO_SIZES. */
 	gizmoSize: string;
 	/** See-through Glass hides the see-through parts behind it, as Studio's does. */
@@ -701,6 +703,15 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 				slider: true,
 				default: "1.0",
 				choices: GIZMO_SIZES.map((value) => ({ value, label: `${Number(value)}×` })),
+			},
+			{
+				key: "keepPivotEdit",
+				title: "Keep Pivot on after Select",
+				help: "On, Pivot carries on when you go back to Move or Rotate. Off, Select turns it off.",
+				type: "boolean",
+				default: false,
+				on: "On",
+				off: "Off",
 			},
 		],
 	},

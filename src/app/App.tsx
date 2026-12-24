@@ -810,6 +810,7 @@ export function App() {
 						: Number(sceneView.frameRate),
 				altClickSteps: sceneView.altClickSteps,
 				gizmoSize: gizmoScale(sceneView.gizmoSize),
+				keepPivotEdit: sceneView.keepPivotEdit === true,
 				fitTerrain: sceneView.fitTerrain !== false,
 				renderScale:
 					sceneView.renderScale === undefined || sceneView.renderScale === "native"
@@ -863,6 +864,7 @@ export function App() {
 			sceneView.altClickSteps,
 			sceneView.gizmoSize,
 			sceneView.fitTerrain,
+			sceneView.keepPivotEdit,
 			sceneView.renderScale,
 			sceneView.upscale,
 			sceneView.antialiasing,

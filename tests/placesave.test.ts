@@ -369,7 +369,7 @@ describe("the scene after an edit", () => {
 		expect(after.transparent).toBe(full.transparent);
 	});
 
-	it("is the whole scene when the outline changed under it", async () => {
+	it("is the part added, and where each id went, when the outline changed under it", async () => {
 		const { session, tree, at, post } = await open();
 		await session.handle("GET", "/place/scene", { query: { stamp: tree.stamp } });
 		const added = (await post("/place/instance", {
@@ -381,9 +381,10 @@ describe("the scene after an edit", () => {
 		})) as Tree;
 		const wire = (await session.handle("GET", "/place/scene", {
 			query: { stamp: added.stamp, since: tree.stamp },
-		})) as Record<string, unknown>;
-		expect(wire.patch).toBeUndefined();
-		expect(wire.centre).toBeDefined();
+		})) as Record<string, unknown> & { changed: number[] };
+		expect(wire.patch).toBe(true);
+		expect(wire.tree).toBeDefined();
+		expect(wire.changed).toEqual([at(added, "Aaa")]);
 	});
 
 	it("diffs to nothing between equal scenes, and a moved row alone otherwise", () => {

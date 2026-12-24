@@ -21,9 +21,11 @@ export const RELEASES_1_1: Release[] = [
 			"Undoing or redoing a property shows in the 3D view as you press.",
 			"Several undos pressed quickly are made together, and the place is written once.",
 			"Changes to a place take less time, most of all to one property.",
+			"Duplicating, grouping, tiling, deleting and moving, and undoing them, send the 3D view only what changed.",
 			"The 3D view's readout names the quality level by its number alone.",
 		],
 		fixed: [
+			"A place's last light, image or effect goes from the 3D view as soon as it is turned off.",
 			"Undo and Redo work with DataModel closed. Delete, Duplicate, Group and Insert no longer open it.",
 			"A pivot can no longer be moved with Select out: Select turns Pivot off. Settings › Editing places › Keep Pivot on after Select has it carry on with Move or Rotate.",
 		],

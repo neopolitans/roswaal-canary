@@ -8,6 +8,7 @@ import { apiRequest } from "../../../app/api.js";
 import type { LightingParams } from "../core/lighting.js";
 import { type PlaceScene, SCENE_KINDS } from "../core/scene.js";
 import { applyScenePatch, type ScenePatch } from "../core/sceneDiff.js";
+import { applyTreePatch, type TreeChange } from "../core/sceneTree.js";
 import type { TerrainData } from "../core/terrainScene.js";
 
 /** A scene as the viewer has it: with the place's lighting. */
@@ -37,6 +38,8 @@ export type SceneAnswer = Omit<PlaceScene, "kinds" | "translucent" | "ghosts"> &
 	patch?: true;
 	changed?: number[];
 	fields?: ScenePatch["fields"];
+	/** With `patch`, where the outline is another than the viewer's scene has. */
+	tree?: TreeChange;
 };
 
 /**
@@ -80,6 +83,11 @@ export function sceneOf(
 			translucent: decode(wire.translucent),
 			...(wire.ghosts === undefined ? {} : { ghosts: wire.ghosts ? decode(wire.ghosts) : null }),
 		};
+		if (wire.tree)
+			return {
+				...applyTreePatch(since.scene, { ...patch, tree: wire.tree }),
+				lighting: wire.lighting,
+			};
 		const scene = { ...applyScenePatch(since.scene, patch), lighting: wire.lighting };
 		patches.set(scene, patch);
 		return scene;
@@ -94,8 +102,7 @@ export function sceneOf(
 	// Lights as the viewer's scene has them keep its list, as a patch that
 	// does not name them does: the grid made for that list is theirs
 	// (`prepare.ts`), and need not be worked out again before the scene is
-	// drawn. A part added or deleted sends the scene whole, its lights as
-	// they were.
+	// drawn. A change sent whole most often leaves the lights as they were.
 	const lights = since?.scene.lights;
 	if (lights && whole.lights && sameNumbers(lights, whole.lights)) whole.lights = lights;
 	return whole;

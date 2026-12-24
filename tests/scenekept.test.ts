@@ -39,6 +39,7 @@ import {
 	type ScenePatch,
 } from "../src/extensions/placeEditor/core/sceneDiff.js";
 import { KeptScene } from "../src/extensions/placeEditor/core/sceneKeep.js";
+import { applyTreePatch, type TreeChange } from "../src/extensions/placeEditor/core/sceneTree.js";
 import { PLACE_EDITS, placeEditorRoutes } from "../src/extensions/placeEditor/server/routes.js";
 import { PlaceScenes } from "../src/extensions/placeEditor/server/scenes.js";
 import type { ExtensionContext } from "../src/extensions/server.js";
@@ -90,6 +91,7 @@ type WireScene = Record<string, unknown> & {
 	patch?: true;
 	changed?: number[];
 	fields?: Record<string, unknown>;
+	tree?: TreeChange;
 	kinds: WireRows;
 	translucent?: WireRows;
 	ghosts?: WireRows | null;
@@ -107,15 +109,17 @@ function decodedRows(from: WireRows | undefined): PlaceScene["kinds"] {
 
 /** What a viewer holds after an answer, as sceneApi.ts makes it: a patch applied, or the scene whole. */
 function asViewer(got: WireScene, was: PlaceScene | null): PlaceScene {
-	const { lighting: _l, patch: _p, changed: _c, fields: _f, ghosts, ...rest } = got;
-	if (got.patch && was)
-		return applyScenePatch(was, {
+	const { lighting: _l, patch: _p, changed: _c, fields: _f, tree, ghosts, ...rest } = got;
+	if (got.patch && was) {
+		const patch: ScenePatch = {
 			changed: got.changed ?? [],
 			fields: (got.fields ?? {}) as ScenePatch["fields"],
 			kinds: decodedRows(got.kinds),
 			translucent: decodedRows(got.translucent),
 			...(ghosts === undefined ? {} : { ghosts: ghosts ? decodedRows(ghosts) : null }),
-		});
+		};
+		return tree ? applyTreePatch(was, { ...patch, tree }) : applyScenePatch(was, patch);
+	}
 	return {
 		...(rest as unknown as PlaceScene),
 		kinds: decodedRows(got.kinds),
@@ -232,10 +236,9 @@ async function open(
 				wire({
 					patch: true,
 					changed: patch.changed,
-					fields:
-						"highlights" in patch.fields
-							? { ...patch.fields, highlights: patch.fields.highlights ?? null }
-							: patch.fields,
+					fields: Object.fromEntries(
+						Object.entries(patch.fields).map(([key, value]) => [key, value ?? null]),
+					),
 					kinds: encoded(patch.kinds),
 					translucent: encoded(patch.translucent),
 					...(patch.ghosts === undefined
@@ -244,7 +247,7 @@ async function open(
 					lighting,
 				}),
 			);
-		} else
+		} else if (!(got as WireScene).tree)
 			expect(wire(got), where).toEqual(
 				wire({
 					...whole,
@@ -254,6 +257,7 @@ async function open(
 					lighting,
 				}),
 			);
+		// Under another outline the changes are held to nothing but what they make.
 		// What the viewer then holds, made from what it was sent, is the place's
 		// scene built whole: highlights and the ghosts under them too.
 		held = asViewer(wire(made?.carried ? made.carried.scene : got) as WireScene, held);
@@ -871,11 +875,11 @@ describe("the scene an edit's answer carries", () => {
 		expect(since).not.toBe(asked.stamp);
 	});
 
-	it("is the scene whole, with the outline, after a rename and for a version not held", async () => {
+	it("has the outline after a rename, and is the scene whole for a version not held", async () => {
 		const { session, set, post, named, loaded, view } = await open(rich(), {}, true);
 		await view();
 		const renamed = (await set("Hull", "Name", "Keel")) as Answer;
-		expect((renamed.carried?.scene as { patch?: boolean }).patch).toBeUndefined();
+		expect((renamed.carried?.scene as WireScene).tree).toBeDefined();
 		expect(wire(renamed.carried?.outline)).toEqual(wire(loaded().outline));
 		await view("renamed", renamed);
 		// A change to the tree answers with the outline itself: not carried twice.
@@ -980,7 +984,7 @@ describe("the scene an edit's answer carries", () => {
 	});
 });
 
-describe("the scene is built whole", () => {
+describe("the scene is changed, not built whole", () => {
 	it("after an instance is moved into another", async () => {
 		const counts = counted();
 		const { post, view, named } = await open(rich());
@@ -993,8 +997,8 @@ describe("the scene is built whole", () => {
 		});
 		expect(made).toBeDefined();
 		await view();
-		expect(counts.stepped()).toBe(0);
-		expect(counts.whole).toHaveBeenCalledTimes(1);
+		expect(counts.after).toHaveBeenCalledTimes(1);
+		expect(counts.whole).not.toHaveBeenCalled();
 		// And the change after it is to the scene kept then.
 		await post("/place/property", {
 			index: named("Plank"),
@@ -1004,7 +1008,9 @@ describe("the scene is built whole", () => {
 		await view();
 		expect(counts.edited).toHaveBeenCalledTimes(1);
 	});
+});
 
+describe("the scene is built whole", () => {
 	it("after two writes that read the place back whole, with no scene asked for between", async () => {
 		const counts = counted();
 		const { post, view, named } = await open(rich());

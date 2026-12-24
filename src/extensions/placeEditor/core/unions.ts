@@ -1043,6 +1043,13 @@ export function unionOwn(inst: RbxInstance, id: number | undefined): UnionOwn | 
 	return own ? { use, inline: own } : { use };
 }
 
+/** `use` for a union whose row is now `id`: one that holds its own ChildData names it by its row. */
+export function renumberedUnion(use: SceneUnion, id: number): SceneUnion {
+	if (use.id === id) return use;
+	const own = use.asset === `${INLINE}${use.id}`;
+	return { ...use, id, ...(own ? { asset: `${INLINE}${id}` } : {}) };
+}
+
 /** `scene` with the place's unions added, each as `unionOwn` gave it, in the place's order. */
 export function unionsInto(scene: PlaceScene, owns: readonly UnionOwn[]): PlaceScene {
 	const uses: SceneUnion[] = [];

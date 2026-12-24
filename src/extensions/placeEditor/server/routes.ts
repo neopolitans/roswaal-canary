@@ -84,10 +84,10 @@ export const PLACE_EDITS = [
 /**
  * What `GET /place/scene` answers for `loaded`, to a viewer holding the
  * scene of the version `since` names. `patched` says whether it is that
- * scene's changes, which only the same outline's are.
+ * scene's changes under the same outline, so the viewer needs no other.
  */
 function sceneAnswer(scenes: PlaceScenes, loaded: LoadedPlace, since: string) {
-	const { scene, patch } = scenes.answer(loaded, since);
+	const { scene, patch, tree } = scenes.answer(loaded, since);
 	// Each kind's rows as they stand: sent as binary (`src/core/wire.ts`), and
 	// still the scene's own here, which is kept for the next change.
 	const encode = (from: PlaceScene["kinds"]) => {
@@ -101,24 +101,28 @@ function sceneAnswer(scenes: PlaceScenes, loaded: LoadedPlace, since: string) {
 			answer: {
 				patch: true,
 				changed: patch.changed,
-				// Highlights gone are null: JSON would drop an undefined, and the viewer keep the old.
-				// The adornments, the parts a SketchbookEffect leaves alone, and the parts' own styles, the same.
-				fields: {
-					...patch.fields,
-					...("highlights" in patch.fields ? { highlights: patch.fields.highlights ?? null } : {}),
-					...("adornments" in patch.fields ? { adornments: patch.fields.adornments ?? null } : {}),
-					...("sketchIgnore" in patch.fields
-						? { sketchIgnore: patch.fields.sketchIgnore ?? null }
-						: {}),
-					...("sketchStyles" in patch.fields
-						? { sketchStyles: patch.fields.sketchStyles ?? null }
-						: {}),
-				},
+				// One gone is null: JSON would drop an undefined, and the viewer keep the old.
+				fields: Object.fromEntries(
+					Object.entries(patch.fields).map(([key, value]) => [key, value ?? null]),
+				),
 				kinds: encode(patch.kinds),
 				translucent: encode(patch.translucent),
 				...(patch.ghosts === undefined
 					? {}
 					: { ghosts: patch.ghosts ? encode(patch.ghosts) : null }),
+				lighting: readLighting(loaded.doc),
+			},
+		};
+	}
+	if (tree) {
+		return {
+			patched: false,
+			answer: {
+				patch: true,
+				...tree,
+				kinds: encode(tree.kinds),
+				translucent: encode(tree.translucent),
+				...(tree.ghosts ? { ghosts: encode(tree.ghosts) } : {}),
 				lighting: readLighting(loaded.doc),
 			},
 		};
@@ -143,8 +147,8 @@ function sceneAnswer(scenes: PlaceScenes, loaded: LoadedPlace, since: string) {
  * `GET /place/scene`, and the answer's `carried.scene` is what that route
  * would answer just then, so the view need not ask.
  *
- * `carried.outline` is the place's outline, where the scene is sent whole
- * (the outline changed: a rename) and the answer does not hold it already.
+ * `carried.outline` is the place's outline, where that may have changed (a
+ * rename) and the answer does not hold it already.
  *
  * Never a reason for the change to fail: it is made by then. A scene that
  * cannot be answered, or a place changed again meanwhile, is left for the
@@ -214,10 +218,12 @@ export function placeEditorRoutes(
 		 * changed since `stamp`, as for an instance.
 		 *
 		 * `since` names the version the viewer has. When this session built
-		 * that one's scene lately and the outline is the same, the answer
-		 * is a `patch`: the rows of the instances that changed, in `kinds`
-		 * and `translucent`, every id whose rows go in `changed`, and the
-		 * scene's other parts only where they differ. See `sceneDiff.ts`.
+		 * that one's scene lately, the answer is a `patch`: the rows of the
+		 * instances that changed, in `kinds` and `translucent`, every id
+		 * whose rows go in `changed`, and the scene's other parts only where
+		 * they differ. See `sceneDiff.ts`. Where the outline is another, it
+		 * says in `tree` where each id went (`sceneTree.ts`); the scene is
+		 * sent whole where that is not much more to send.
 		 *
 		 * After an edit made here the scene is not built again: the one
 		 * before is changed where the place was. See `scenes.ts`. And the

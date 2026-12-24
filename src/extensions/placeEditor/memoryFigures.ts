@@ -15,6 +15,7 @@
 import type { PageSystem, SystemMemory } from "../../app/api.js";
 
 const GB = 1024 ** 3;
+const MB = 1024 ** 2;
 
 /** The share of the memory in use past which the bar says so in words. */
 export const NEARLY_FULL = 0.9;
@@ -44,16 +45,18 @@ export function gbText(bytes: number): string {
 	return `${Number((bytes / GB).toFixed(1))} GB`;
 }
 
-/** The view's estimate: "about 0.4 GB". */
+/** The view's estimate: "about 330 MB", and in GB from one up. To 10 MB, as it is an estimate. */
 export function viewText(bytes: number | null): string {
 	if (bytes === null) return "closed";
-	return bytes < 0.05 * GB ? "under 0.1 GB" : `about ${gbText(bytes)}`;
+	const mb = Math.round(bytes / MB / 10) * 10;
+	if (mb < 10) return "under 10 MB";
+	return mb < 1000 ? `about ${mb} MB` : `about ${gbText(bytes)}`;
 }
 
 /** A browser's rough total. From 8 up it may be the most the browser says, whatever there is. */
 export function roughText(gb: number | null): string {
 	if (gb === null) return "not known";
-	return gb === 8 || gb >= 32 ? `about ${gb} GB or more` : `about ${gb} GB`;
+	return gb === 8 || gb >= 32 ? `${gb} GB or more` : `about ${gb} GB`;
 }
 
 const within = (n: number) => Math.min(1, Math.max(0, n));

@@ -166,7 +166,7 @@ export function privacyPage(): DocPage {
 				t: "ul",
 				items: [
 					"**Only your computer, and only your account, can use it.** The daemon listens on 127.0.0.1, so nothing else on your network can connect to it, and it answers only requests that carry its key.",
-					"**Only your project, and its key.** It reads and writes the project folder you choose, and any file you name to the command, such as a place you export. Each time it starts it writes a new key to `.roswaal` in your home folder, readable only by your account. The editor you open from it keeps that key in the tab's session storage, which the browser clears when the tab is closed. If you sign in with Roblox, the sign-in is kept beside the key, as below. Nothing else of yours is touched.",
+					"**Only your project, and its key.** It reads and writes the project folder you choose, and any file you name to the command, such as a place you export. Each time it starts it writes a new key to `.roswaal` in your home folder, readable only by your account. The editor you open from it keeps that key in the tab's session storage, which the browser clears when the tab is closed. If you sign in with Roblox, the sign-in is kept beside the key, as below. For the memory bar, it reads how much memory your computer has and how much is in use; that stays on your computer. Nothing else of yours is touched.",
 					"**Online only when you ask.** It installs a package from the [Wally](https://wally.run) registry, or fetches a repository from GitHub, when you tell it to. If you sign in with Roblox, it also reaches Roblox's APIs, as below. It makes no other requests.",
 					"**Those services' own policies** cover those requests; they are listed below.",
 				],

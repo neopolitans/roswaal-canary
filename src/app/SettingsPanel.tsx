@@ -1782,7 +1782,12 @@ function Licences() {
  * a reader is owed it. The same two sentences are under the attributions list
  * in the docs and in the README.
  */
+/** Found by the names it holds, as a setting is by its own words. */
+const MADE_WORDS = "How Roswaal is made maintainer Claude Anthropic AI";
+
 function Made() {
+	const { query, page } = useContext(Search);
+	if (query && !page && !matches(query, MADE_WORDS)) return null;
 	return (
 		<Page id="made" note="Who makes Roswaal, and with what.">
 			<Group title="How Roswaal is made">

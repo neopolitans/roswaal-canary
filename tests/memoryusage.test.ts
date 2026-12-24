@@ -40,17 +40,19 @@ describe("the memory bar's words", () => {
 	});
 
 	it("says the view's part as an estimate, and when no view is open", () => {
-		expect(viewText(0.42 * GB)).toBe("about 0.4 GB");
-		expect(viewText(0.01 * GB)).toBe("under 0.1 GB");
-		expect(viewText(0)).toBe("under 0.1 GB");
+		expect(viewText(0.42 * GB)).toBe("about 430 MB");
+		expect(viewText(0.01 * GB)).toBe("about 10 MB");
+		expect(viewText(1.26 * GB)).toBe("about 1.3 GB");
+		expect(viewText(0.99 * GB)).toBe("about 1 GB");
+		expect(viewText(0)).toBe("under 10 MB");
 		expect(viewText(null)).toBe("closed");
 	});
 
 	it("says a browser's total as rough, and as a floor where the browser may stop counting", () => {
 		expect(roughText(4)).toBe("about 4 GB");
-		expect(roughText(8)).toBe("about 8 GB or more");
+		expect(roughText(8)).toBe("8 GB or more");
 		expect(roughText(16)).toBe("about 16 GB");
-		expect(roughText(32)).toBe("about 32 GB or more");
+		expect(roughText(32)).toBe("32 GB or more");
 		expect(roughText(null)).toBe("not known");
 	});
 
@@ -66,7 +68,7 @@ describe("the memory bar's figures", () => {
 
 	it("shows the use, the view as a part of it, and the total", () => {
 		const given = { system, view: 0.8 * GB, rough: 8 };
-		expect(said(given)).toEqual(["In use 16 GB", "Roswaal's 3D view about 0.8 GB", "Total 32 GB"]);
+		expect(said(given)).toEqual(["In use 16 GB", "Roswaal's 3D view about 820 MB", "Total 32 GB"]);
 		expect(facts(given).bar).toEqual({ used: 0.5, view: 0.8 / 32 });
 		expect(facts(given).state).toBe("50% in use");
 		expect(facts(given).spoken).toBe("16 GB of 32 GB in use");
@@ -96,8 +98,8 @@ describe("the memory bar's figures", () => {
 	it("draws no bar where the use is not known", () => {
 		expect(facts({ rough: 8, view: 0.4 * GB }).bar).toBeNull();
 		expect(said({ rough: 8, view: 0.4 * GB })).toEqual([
-			"Roswaal's 3D view about 0.4 GB",
-			"Total about 8 GB or more",
+			"Roswaal's 3D view about 410 MB",
+			"Total 8 GB or more",
 		]);
 		expect(said({})).toEqual(["Roswaal's 3D view closed", "Total not known"]);
 		// A Mac's total, exact, without its use.

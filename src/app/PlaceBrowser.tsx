@@ -129,13 +129,7 @@ import {
 	takePendingTreeAction,
 } from "./placeActions.js";
 import { deleteInstances, deleteKey, deletePlan, sendInOrder } from "./placeDelete.js";
-import {
-	BESIDE,
-	type Beside,
-	duplicateLabel,
-	duplicateTops,
-	sendCopies,
-} from "./placeDuplicate.js";
+import { ABOVE, type Above, duplicateLabel, duplicateTops, sendCopies } from "./placeDuplicate.js";
 import { followTrees, madeAfterAll, type TreeChangeMade } from "./placeFollow.js";
 import {
 	type Direction,
@@ -528,8 +522,8 @@ export interface PlaceBrowserProps {
 	 * not open.
 	 */
 	placeInFront?: (size: readonly number[], aim?: InsertAim) => Promise<number[] | null>;
-	/** Which way beside is for a copy, and the Move snap's step, while the 3D view is open (`placeDuplicate.ts`). */
-	copyBeside?: () => Beside | null;
+	/** What a copy above keeps to, the Move snap's step, while the 3D view is open (`placeDuplicate.ts`). */
+	copyAbove?: () => Above | null;
 }
 
 type Loaded = Extract<PlaceTree, { stamp: string }>;
@@ -1637,7 +1631,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 
 	/**
 	 * The instances at `indexes` duplicated, once editing is on, as one step to
-	 * undo, and the copies picked: beside them, or with `inPlace` exactly where
+	 * undo, and the copies picked: above them, or with `inPlace` exactly where
 	 * they are (placeDuplicate.ts).
 	 */
 	const duplicate = async (indexes: readonly number[], read: Loaded, inPlace: boolean) => {
@@ -1646,10 +1640,10 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		if (tops.length === 0 || !(await begin())) return;
 		setRefusal(null);
 		const label = duplicateLabel(tops.map((i) => nodes[i][1]));
-		const beside = inPlace ? null : (props.copyBeside?.() ?? BESIDE);
+		const above = inPlace ? null : (props.copyAbove?.() ?? ABOVE);
 		try {
 			await queueTreeChange(historyKey(), read.stamp, async (against) => {
-				const sent = await sendCopies(nodes, tops, beside, against, async (at, body) => {
+				const sent = await sendCopies(nodes, tops, above, against, async (at, body) => {
 					const answer = await api.placeChange(
 						at,
 						numberedChange(body, readPreferences().numberRepeatedNames),

@@ -240,7 +240,7 @@ export function placeEditorMovingPage(): DocPage {
 					["Save as model…", "Downloads what is picked as a `.rbxm`"],
 					[
 						"Duplicate",
-						"Copies everything picked beside it, to the right as you see it, and picks the copies. One step to undo",
+						"Copies everything picked to the nearest clear space above it, and picks the copies. One step to undo",
 					],
 					["Duplicate in place", "The same, exactly where it is"],
 					[

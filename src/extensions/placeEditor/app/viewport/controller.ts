@@ -6,7 +6,7 @@
  */
 
 import type { InsertAim } from "../../../../app/insertObject.js";
-import { type Beside, besideAxis } from "../../../../app/placeDuplicate.js";
+import type { Above } from "../../../../app/placeDuplicate.js";
 import { sameNumbers } from "../../../../app/placeFollow.js";
 import { addTo, sameItems } from "../../../../app/placeSelection.js";
 import { offerRefPick, refPicking } from "../../../../app/refPick.js";
@@ -3816,10 +3816,10 @@ export class ViewportController {
 		return insertSpot(eye, forward, nearerHit(part, ground), size, moveOn ? move : 0, reach);
 	}
 
-	/** Which way Duplicate sets a copy, the world's axis nearest the camera's right, and the Move snap's step. */
-	copyBeside(): Beside {
+	/** What Duplicate's copy above keeps to: the Move snap's step. */
+	copyAbove(): Above {
 		const { move, moveOn } = this.state.snap;
-		return { along: besideAxis(this.cam.yaw), step: moveOn ? move : 0 };
+		return { step: moveOn ? move : 0 };
 	}
 
 	/** A touch stick, pushed `x` across and `y` down, each -1 to 1: moving, or looking round. */

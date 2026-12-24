@@ -10,13 +10,7 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 import type { PlaceInstanceChange } from "../src/app/api.js";
-import {
-	BESIDE,
-	type Beside,
-	besideAxis,
-	duplicateTops,
-	sendCopies,
-} from "../src/app/placeDuplicate.js";
+import { ABOVE, type Above, duplicateTops, sendCopies } from "../src/app/placeDuplicate.js";
 import { madeAfterAll, type TreeChangeMade } from "../src/app/placeFollow.js";
 import { type InstanceStep, type PlaceStep, sendInstances } from "../src/app/placeHistory.js";
 import { selectionAfterStep } from "../src/app/placeReselect.js";
@@ -151,10 +145,10 @@ async function open(file: "place.rbxl" | "place.rbxlx") {
 	const send = async (stamp: string, body: PlaceInstanceChange) =>
 		(await post("/place/instance", { stamp, ...body })) as Tree;
 	/** The instances named copied, as DataModel's tree does it. */
-	const duplicate = async (names: string[], beside: Beside | null) => {
+	const duplicate = async (names: string[], above: Above | null) => {
 		const { nodes, classes } = tree.outline;
 		const tops = duplicateTops(nodes, (i) => classes[nodes[i][0]], names.map(at));
-		const sent = await sendCopies(nodes, tops, beside, tree.stamp, send);
+		const sent = await sendCopies(nodes, tops, above, tree.stamp, send);
 		tree = { ...tree, stamp: sent.stamp, outline: sent.last.outline };
 		return { ...sent, tops, called: tops.map((i) => nodes[i][1]) };
 	};
@@ -186,12 +180,12 @@ async function open(file: "place.rbxl" | "place.rbxlx") {
 
 for (const file of ["place.rbxl", "place.rbxlx"] as const) {
 	describe(`duplicating in ${file}`, () => {
-		const cases: [string, string[], Beside | null, number][] = [
-			["one Part, beside it", ["Rock"], BESIDE, 1],
+		const cases: [string, string[], Above | null, number][] = [
+			["one Part, above it", ["Rock"], ABOVE, 1],
 			["one Model, in place", ["Car"], null, 5],
-			["one Model, beside it", ["Car"], BESIDE, 5],
-			["several", ["Rock", "Car", "Kit"], BESIDE, 9],
-			["one inside another that is picked too", ["Wheel", "Car", "Body"], BESIDE, 5],
+			["one Model, above it", ["Car"], ABOVE, 5],
+			["several", ["Rock", "Car", "Kit"], ABOVE, 9],
+			["one inside another that is picked too", ["Wheel", "Car", "Body"], ABOVE, 5],
 			["several in place", ["Rock", "Car"], null, 6],
 		];
 		for (const [what, names, beside, count] of cases)
@@ -226,7 +220,7 @@ for (const file of ["place.rbxl", "place.rbxlx"] as const) {
 
 		it("points a reference inside the copy into it, and leaves one out of it", async () => {
 			const { bytes, duplicate } = await open(file);
-			const { copies } = await duplicate(["Car"], BESIDE);
+			const { copies } = await duplicate(["Car"], ABOVE);
 			const { order } = outlinePlace(readRbx(await bytes()));
 			const copy = order[copies[0]];
 			const held = (name: string) => {
@@ -243,41 +237,63 @@ for (const file of ["place.rbxl", "place.rbxlx"] as const) {
 			expect(aim.parent).not.toBe(copy);
 		});
 
-		it("stands the copy beside the original, whole, by the width of it all", async () => {
+		it("stacks the copy on the original where the space over it is free, whole", async () => {
 			const { bytes, duplicate } = await open(file);
-			// Car from 7 to 13, and Rock from 18 to 22: 15 wide together.
-			const { copies, last } = await duplicate(["Car", "Rock"], BESIDE);
+			// As one: as far up as Car's Wheel takes to be on top of its Body.
+			const { copies, last } = await duplicate(["Car", "Rock"], ABOVE);
 			expect(last.stamp).toBeTruthy();
 			const { order } = outlinePlace(readRbx(await bytes()));
 			const [car, rock] = copies.map((i) => order[i]);
-			expect(spot(car)).toEqual([25, 0, 0]);
+			expect(spot(rock)).toEqual([20, 9.5, 0]);
+			expect(spot(car)).toEqual([10, 4.5, 0]);
 			expect(car.children.filter((c) => c.className === "Part").map(spot)).toEqual([
-				[25, 5, 0],
-				[25, 2, 0],
+				[10, 9.5, 0],
+				[10, 6.5, 0],
 			]);
-			expect(spot(rock)).toEqual([35, 5, 0]);
 		});
 
-		it("goes the way asked, to the next whole step of the snap", async () => {
-			const { bytes, duplicate } = await open(file);
-			// 2 deep, on a snap of 1.5: to 3, towards -Z.
-			const { copies } = await duplicate(["Rock"], { along: [0, 0, -1], step: 1.5 });
+		it("goes up past what is in the way, to a whole step of the snap, and carries on from there", async () => {
+			const { bytes, duplicate, set } = await open(file);
+			// Body stood over Rock from 6.2 to 7.2, too near for a copy between: over it instead.
+			await set("Body", "CFrame", { position: [20, 6.7, 0] });
+			const first = await duplicate(["Rock"], { step: 1.5 });
+			const at = async (i: number) => spot(outlinePlace(readRbx(await bytes())).order[i]);
+			expect(await at(first.copies[0])).toEqual([20, 8, 0]);
+		});
+
+		it("is stopped by nothing beside it, touching, or that cannot be seen", async () => {
+			const { bytes, duplicate, set } = await open(file);
+			// Side by side with Rock at its top's height, and a clear one over it.
+			await set("Body", "CFrame", { position: [25, 6, 0] });
+			await set("Wheel", "CFrame", { position: [20, 6, 0] });
+			await set("Wheel", "Transparency", 1);
+			const { copies } = await duplicate(["Rock"], ABOVE);
 			const { order } = outlinePlace(readRbx(await bytes()));
-			expect(spot(order[copies[0]])).toEqual([20, 5, -3]);
+			expect(spot(order[copies[0]])).toEqual([20, 6, 0]);
+		});
+
+		it("goes straight on top where the nearest clear space is out of sight", async () => {
+			const { bytes, duplicate, set } = await open(file);
+			// A tall wall standing in Rock's way.
+			await set("Body", "size", [1, 40, 1]);
+			await set("Body", "CFrame", { position: [20, 26, 0] });
+			const { copies } = await duplicate(["Rock"], ABOVE);
+			const { order } = outlinePlace(readRbx(await bytes()));
+			expect(spot(order[copies[0]])).toEqual([20, 6, 0]);
 		});
 
 		it("keeps where it goes as the file does, in 32 bits", async () => {
 			const { bytes, duplicate, set } = await open(file);
-			await set("Rock", "size", [4.1, 1, 2]);
-			const { copies } = await duplicate(["Rock"], BESIDE);
+			await set("Rock", "size", [4, 1.1, 2]);
+			const { copies } = await duplicate(["Rock"], ABOVE);
 			const { order } = outlinePlace(readRbx(await bytes()));
-			expect(Math.fround(spot(order[copies[0]])[0])).toBe(Math.fround(20 + Math.fround(4.1)));
+			expect(spot(order[copies[0]])[1]).toBeCloseTo(6.1, 5);
 		});
 
 		it("leaves the copy where it is in place, and outside Workspace", async () => {
 			const { bytes, duplicate } = await open(file);
 			const inPlace = await duplicate(["Rock"], null);
-			const kit = await duplicate(["Kit"], BESIDE);
+			const kit = await duplicate(["Kit"], ABOVE);
 			const { order } = outlinePlace(readRbx(await bytes()));
 			expect(order.filter((i) => i.name === "Rock").map(spot)).toEqual([
 				[20, 5, 0],
@@ -292,15 +308,3 @@ for (const file of ["place.rbxl", "place.rbxlx"] as const) {
 		});
 	});
 }
-
-describe("which way beside is", () => {
-	it("is the world's axis nearest the camera's right", () => {
-		// Looking along -Z, +X is on the right; turned round, -X.
-		expect(besideAxis(0)).toEqual([1, 0, 0]);
-		expect(besideAxis(Math.PI)).toEqual([-1, 0, 0]);
-		expect(besideAxis(Math.PI / 2)).toEqual([0, 0, -1]);
-		expect(besideAxis(-Math.PI / 2 + 0.3)).toEqual([0, 0, 1]);
-		// From a corner, +X and -Z are as near it: the one that comes towards the camera.
-		expect(besideAxis(Math.PI / 4)).toEqual([1, 0, 0]);
-	});
-});

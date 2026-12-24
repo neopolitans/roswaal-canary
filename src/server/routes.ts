@@ -101,7 +101,7 @@ import {
 	placedAt,
 } from "../core/rbx/instances.js";
 import {
-	besideBy,
+	aboveBy,
 	inWorkspace,
 	isModelFile,
 	placeModel,
@@ -1759,12 +1759,11 @@ export class ApiSession {
 			 * add of a part or a Model with `at` (X Y Z) puts it there, square
 			 * to the world (`placedAt`): Insert Object's spot in front of the camera.
 			 *
-			 * A duplicate's copy is exactly where the original is. With `beside`,
-			 * it stands beside it (`besideBy`): `along` one of the world's axes,
-			 * by as much as the instances `of` measure together, to the next
-			 * whole `step`. The answer's `by` is how far that was, given back as
-			 * `by` with the others copied with it, so they keep their places
-			 * among themselves. Nothing outside Workspace is moved.
+			 * A duplicate's copy is exactly where the original is. With `above`,
+			 * it goes straight up to the nearest clear space (`aboveBy`) over the
+			 * instances `of`, to a whole `step`. The answer's `by` is how far that
+			 * was, given back as `by` with the others copied with it, so they keep
+			 * their places among themselves. Nothing outside Workspace is moved.
 			 *
 			 * And with `undo`, the change to send back to undo it, naming
 			 * instances as the place now does: a delete for what was made, a
@@ -1798,7 +1797,7 @@ export class ApiSession {
 					roswaal?: string;
 					numbered?: boolean;
 					at?: unknown;
-					beside?: { of?: unknown; along?: unknown; step?: unknown };
+					above?: { of?: unknown; step?: unknown };
 					by?: unknown;
 					unlink?: boolean;
 					tree?: unknown;
@@ -1870,17 +1869,11 @@ export class ApiSession {
 						change = { kind: "delete", target: inst.ref! };
 						break;
 					case "duplicate": {
-						if (body.beside !== undefined) {
-							const { of, along, step } = body.beside;
-							if (
-								!Array.isArray(of) ||
-								!isVector3(along) ||
-								Math.abs(Math.hypot(...along) - 1) > 1e-6 ||
-								typeof step !== "number" ||
-								!Number.isFinite(step)
-							)
-								throw new HttpError(400, "`beside` takes `of`, a direction `along` and a `step`.");
-							by = besideBy(of.map(at), along, step);
+						if (body.above !== undefined) {
+							const { of, step } = body.above;
+							if (!Array.isArray(of) || typeof step !== "number" || !Number.isFinite(step))
+								throw new HttpError(400, "`above` takes `of` and a `step`.");
+							by = aboveBy(of.map(at), step);
 						} else if (body.by !== undefined) {
 							if (!isVector3(body.by)) throw new HttpError(400, "`by` is X, Y and Z, in studs.");
 							by = body.by;

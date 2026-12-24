@@ -179,7 +179,7 @@ export function editingAPlacePage(): DocPage {
 					],
 					[
 						"Duplicate",
-						"A copy of it, or of every one picked, as one step to undo. In Workspace it stands beside the original, to the right as the 3D view sees it, kept to the Move snap. It has new ids, and references inside it point into it",
+						"A copy of it, or of every one picked, as one step to undo. In Workspace it goes to the nearest clear space straight above the original, within 10 studs, or else on top of it, kept to the Move snap. It has new ids, and references inside it point into it",
 					],
 					["Duplicate in place", "The same, exactly where the original is"],
 					[

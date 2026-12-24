@@ -2,17 +2,15 @@
  * Duplicating picked instances, from DataModel's row menu, the 3D view's or
  * its bar: what is copied, and the changes sent as one step to undo.
  *
- * A copy left exactly where the original is
- * looks as if nothing happened (the author, on an M2 iPad, 23 Dec 2026). So
- * there are two. Duplicate in place does that. Duplicate stands the copy
- * beside the original: to the right as the 3D view's camera sees it, along
- * whichever of the world's X and Z is nearest that, by as much as what is
- * picked measures that way, so it touches the original and is not in it.
- * With the Move snap on, to the next whole step. Several go as one, keeping
- * their places among themselves. The copies end up picked, so a second
- * press carries on from them, in a row. Whether something is in the way is
- * not looked at. What is outside Workspace, or holds no part, has no beside,
- * and is duplicated as it is.
+ * A copy left exactly where the original is looks as if nothing happened (the
+ * author, on an M2 iPad, 23 Dec 2026). So there are two. Duplicate in place
+ * does that. Duplicate lifts the copy to the nearest clear space straight
+ * above, on top of the original where that is free, as most editors do (the
+ * author, 24 Dec); it went to one side before. The Move snap keeps it to
+ * whole steps. Several go as one, keeping their places among themselves. The
+ * copies end up picked, so a second press carries on from them, in a stack.
+ * What is outside Workspace, or holds no part, has no above, and is
+ * duplicated as it is.
  */
 
 import { targetProblem } from "../core/rbx/instanceRules.js";
@@ -23,26 +21,13 @@ import { groupedInstances, type InstanceStep, type PlaceStep } from "./placeHist
 /** An outline's nodes: a class, a name, the parent's index and flags. */
 type Nodes = readonly (readonly [number, string, number, number])[];
 
-/** Which way beside is, one of the world's axes, and the Move snap's step: 0, none. */
-export interface Beside {
-	along: number[];
+/** What a copy above keeps to: the Move snap's step, or 0 for none. */
+export interface Above {
 	step: number;
 }
 
-/** Beside with no 3D view to say: along X. */
-export const BESIDE: Beside = { along: [1, 0, 0], step: 0 };
-
-/**
- * The world's X or Z, either way, nearest the camera's right: `yaw` is the
- * camera's, in radians. A little towards the camera, so that of two as near,
- * as in the view a place opens with, the copy is in front of the original
- * rather than behind it.
- */
-export function besideAxis(yaw: number): number[] {
-	const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
-	const [x, z] = [cos + sin / 4, cos / 4 - sin];
-	return Math.abs(x) >= Math.abs(z) ? [Math.sign(x), 0, 0] : [0, 0, Math.sign(z)];
-}
+/** Above with no 3D view to say what it snaps to. */
+export const ABOVE: Above = { step: 0 };
 
 /**
  * What duplicating `indexes` copies: each that is not inside another of
@@ -93,14 +78,14 @@ export interface CopiesSent<A> {
 /**
  * The instances at `tops` copied one after another, each against the version
  * the one before left and by the number it has there, and the one step that
- * undoes them all. The first answer says how far beside is, and the others
+ * undoes them all. The first answer says how far up that is, and the others
  * go as far. One refused part-way stops them: what was made stays, with its
  * step, and `failed` says why; refused at the first, it throws.
  */
 export async function sendCopies<A extends CopyAnswer>(
 	nodes: Nodes,
 	tops: readonly number[],
-	beside: Beside | null,
+	above: Above | null,
 	against: string,
 	send: (stamp: string, body: PlaceInstanceChange) => Promise<A>,
 ): Promise<CopiesSent<A>> {
@@ -117,7 +102,7 @@ export async function sendCopies<A extends CopyAnswer>(
 			const body: PlaceInstanceChange = {
 				kind: "duplicate",
 				index,
-				...(beside && !last ? { beside: { of: [...tops], ...beside } } : {}),
+				...(above && !last ? { above: { of: [...tops], ...above } } : {}),
 				...(by ? { by } : {}),
 			};
 			const answer: A = await send(last?.stamp ?? against, body);

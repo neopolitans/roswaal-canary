@@ -31,12 +31,12 @@ export const PROPERTIES_ENTRY: InstanceActionEntry = {
 	action: "properties",
 	title: "Show it in Properties",
 };
-/** A copy beside the original, where it can be seen: see `placeDuplicate.ts`. */
+/** A copy above the original, where it can be seen: see `placeDuplicate.ts`. */
 export const DUPLICATE_ENTRY: InstanceActionEntry = {
 	label: "Duplicate",
 	icon: "duplicate",
 	action: "duplicate",
-	title: "A copy beside it",
+	title: "A copy above it",
 };
 /** Studio's Duplicate: the copy is where the original is. */
 export const DUPLICATE_IN_PLACE_ENTRY: InstanceActionEntry = {

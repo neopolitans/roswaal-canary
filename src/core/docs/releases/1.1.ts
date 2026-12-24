@@ -17,6 +17,9 @@ export const RELEASES_1_1: Release[] = [
 			"A project open in another tab says so across its picture in the gallery.",
 			"A banner says when the website was updated while a page was open, with Refresh, which saves first.",
 		],
+		changed: [
+			"Duplicate puts the copy in the nearest clear space straight above the original, and not to one side of it.",
+		],
 		fixed: [
 			"How many are picked is said in full beside the cross, on a full-size iPad too.",
 			"With Show last project on startup on, a second tab opens on the gallery when another has the last project, and not on an empty one.",

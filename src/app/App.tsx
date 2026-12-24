@@ -625,9 +625,9 @@ export function App() {
 			placeViewOpen && viewport ? viewport.insertSpot(size, aim) : null,
 		[viewport, placeViewOpen],
 	);
-	// And which way Duplicate sets a copy: as the view's camera sees it.
-	const copyBeside = useCallback(
-		() => (placeViewOpen && viewport ? viewport.copyBeside() : null),
+	// And what Duplicate's copy above keeps to: the view's Move snap.
+	const copyAbove = useCallback(
+		() => (placeViewOpen && viewport ? viewport.copyAbove() : null),
 		[viewport, placeViewOpen],
 	);
 	// Insert Object, as Studio's Ctrl+I (Cmd+I on a Mac): heard here rather
@@ -4149,7 +4149,7 @@ export function App() {
 											ask={ask}
 											onChanged={setPlaceWritten}
 											placeInFront={placeInFront}
-											copyBeside={copyBeside}
+											copyAbove={copyAbove}
 											onPin={(target) => pinProperties(target)}
 										/>
 									</div>
@@ -4202,7 +4202,7 @@ export function App() {
 											ask={ask}
 											onChanged={setPlaceWritten}
 											placeInFront={placeInFront}
-											copyBeside={copyBeside}
+											copyAbove={copyAbove}
 											onPin={prefs.nextLayout ? (target) => pinProperties(target) : undefined}
 										/>
 									</div>

@@ -90,7 +90,7 @@ describe("the 3D view's actions", () => {
 		expect(viewAction("duplicate", view({ picked: 1 })).disabled).toBe(false);
 		expect(viewAction("duplicate", view({ picked: 2 }))).toMatchObject({
 			disabled: false,
-			title: "Duplicate 2, the copies beside them",
+			title: "Duplicate 2, the copies above them",
 		});
 		expect(viewAction("duplicate", view({ picked: 0 })).disabled).toBe(true);
 	});

@@ -118,25 +118,74 @@ export function inWorkspace(inst: RbxInstance): boolean {
 	return top !== inst && top.className === "Workspace";
 }
 
+/** Parts nearer than this, in studs, are side by side and not in each other's way. */
+const TOUCH = 0.01;
 /**
- * How far a copy of `picked` is set from them to stand beside them: along
- * `along` (X Y Z, unit length, one of the world's axes) by as much as they
- * measure that way together, so the copy touches them and is not in them. With `step`, the
- * Move snap's, to the next whole step, so it keeps to the grid they are on.
- * Null where none of them has a part in Workspace: there is no beside.
+ * Clear space further than this over the top of what is copied, in studs, is
+ * no help: the copy is out of sight. In a finished house the nearest was
+ * above its roof, 24 studs up for half its parts.
  */
-export function besideBy(
-	picked: readonly RbxInstance[],
-	along: readonly number[],
-	step: number,
-): number[] | null {
-	const frames = worldFrames(picked.filter(inWorkspace));
-	const box = boxRound(frames.map((f) => f.inst));
-	if (!box) return null;
-	const wide = along.reduce((sum, v, a) => sum + Math.abs(v) * box.size[a], 0);
+const FAR_UP = 10;
+/** Past this many parts copied, the one box round them all stands for them. */
+const EACH = 200;
+
+/**
+ * How far straight up a copy of `picked` goes to be in the nearest clear
+ * space above them, as [0, up, 0]: past the originals, and past any part of
+ * the place one of the copies would otherwise be in. Each is taken as the box
+ * round it square to the world, so a sloping one is given a little more than
+ * it needs. With `step`, the Move snap's, to a whole step. Straight on top of
+ * them where the nearest clear space is far off. Null where none of them has
+ * a part in Workspace: there is no above.
+ */
+export function aboveBy(picked: readonly RbxInstance[], step: number): number[] | null {
+	const placed = picked.filter(inWorkspace);
+	const reach = (inst: RbxInstance) => {
+		const box = boxRound([inst]);
+		return box
+			? {
+					low: box.centre.map((v, a) => v - box.size[a] / 2),
+					high: box.centre.map((v, a) => v + box.size[a] / 2),
+				}
+			: [];
+	};
+	const own = worldFrames(placed).map((f) => f.inst);
+	const whole = boxRound(own);
+	if (!whole) return null;
+	const all = {
+		low: whole.centre.map((v, a) => v - whole.size[a] / 2),
+		high: whole.centre.map((v, a) => v + whole.size[a] / 2),
+	};
+	const moving = own.length > EACH ? [all] : own.flatMap(reach);
+	let workspace = placed[0];
+	while (workspace.parent) workspace = workspace.parent;
+	const mine = new Set(own);
+	const there = worldFrames([workspace]).flatMap(({ inst }) => {
+		// What cannot be seen is in nobody's way, but for what is copied.
+		const clear = inst.props.get("Transparency")?.value;
+		return !mine.has(inst) && typeof clear === "number" && clear >= 1 ? [] : reach(inst);
+	});
+	/** How far up is refused, from and to: one of the copies would be in one of the parts there. */
+	const refused: [number, number][] = [];
+	for (const p of moving)
+		for (const q of there) {
+			const to = q.high[1] - p.low[1];
+			if (to <= TOUCH) continue;
+			const apart = [0, 2].some(
+				(a) => p.high[a] <= q.low[a] + TOUCH || q.high[a] <= p.low[a] + TOUCH,
+			);
+			if (!apart) refused.push([q.low[1] - p.high[1] + TOUCH, to]);
+		}
+	refused.sort((a, b) => a[0] - b[0]);
 	// A hair over a whole step, by the file's 32-bit numbers, is that step.
-	const far = step > 0 ? Math.max(1, Math.ceil(wide / step - 1e-3)) * step : wide;
-	return along.map((v) => v * far || 0);
+	const kept = (up: number) => (step > 0 ? Math.max(1, Math.ceil(up / step - 1e-3)) * step : up);
+	const top = kept(all.high[1] - all.low[1]);
+	let up = 0;
+	for (const [from, to] of refused) {
+		if (up <= from) break;
+		if (up < to - TOUCH) up = kept(to);
+	}
+	return [0, up === 0 || up > top + FAR_UP ? top : up, 0];
 }
 
 /**

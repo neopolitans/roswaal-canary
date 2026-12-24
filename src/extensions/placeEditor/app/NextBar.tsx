@@ -269,7 +269,11 @@ export function NextViewportBar({
 	return (
 		<>
 			<div
-				className={cx("vp-dock vp-dock--next", coarse && "vp-dock--finger")}
+				className={cx(
+					"vp-dock vp-dock--next",
+					coarse && "vp-dock--finger",
+					toolOut && "vp-dock--tool",
+				)}
 				ref={dock}
 				style={keyboard > 0 ? ({ "--vp-keyboard": `${keyboard}px` } as CSSProperties) : undefined}
 			>

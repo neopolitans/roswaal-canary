@@ -27111,18 +27111,28 @@ textarea.tb:where(:disabled) {
 }
 
 /* A tool's options beside it leave a long name this much, clear of the sticks. */
-.vp-dock--finger .vp-pick {
+.vp-dock--finger.vp-dock--tool .vp-pick {
 	max-width: 110px;
+}
+
+/* The words have its icon's room then: "6 picked", whole. */
+.vp-dock--finger.vp-dock--tool .vp-pick > .icon:first-child {
+	display: none;
 }
 
 /* Between the touch controls of an iPad Mini held upright: its icon gives its room to the words. */
 @media (max-width: 1179px) {
-	.vp-dock--finger .vp-pick {
+	.vp-dock--finger.vp-dock--tool .vp-pick {
 		max-width: 150px;
 	}
 }
 
 @media (max-width: 979px) {
+	.vp-dock--finger .vp-pick,
+	.vp-dock--finger.vp-dock--tool .vp-pick {
+		max-width: 150px;
+	}
+
 	.vp-dock--finger .vp-pick > .icon:first-child {
 		display: none;
 	}
@@ -27340,6 +27350,39 @@ textarea.tb:where(:disabled) {
 .vp-view--finger .vp-view-controls input[type="checkbox"] {
 	width: 22px;
 	height: 22px;
+}
+
+/* A phone held upright: the seven tiles along the foot, the row over them, and
+   the sticks over both. The two buttons for the side panels give way, as More
+   holds DataModel and Properties, and the top row's menu all the panels. */
+@media (max-width: 699px) {
+	.vp-dock .side-strip.vp-bar.vp-bar--next {
+		display: flex;
+	}
+
+	.next-layout .workspace:has(.vp-dock--next) .drawer-toggles {
+		display: none;
+	}
+
+	.next-layout .vp-touch {
+		bottom: calc(var(--edge) + env(safe-area-inset-bottom, 0px) + 118px);
+	}
+}
+
+/* Narrower than most: the tiles keep their 44 pixels and give up the gaps. */
+@media (max-width: 389px) {
+	.vp-dock--next {
+		max-width: calc(100% - 8px);
+	}
+
+	.vp-dock--finger .vp-bar--next .vp-group {
+		gap: 2px;
+	}
+
+	.next-layout .vp-touch {
+		left: 20px;
+		right: 20px;
+	}
 }
 
 /* Rendering: the place editor's switches, steps, views and frame stats. */

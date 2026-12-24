@@ -74,6 +74,25 @@ npm test           # the compiler, the emitter, and the editor's pure parts
 npm run build:docs # the documentation as a static site, into dist-docs/
 ```
 
+## Is there a Studio plugin?
+
+Roswaal won't be porting the full editor at this time. The technical debt that
+would bring, to a project still working on its own tooling, is massive, and a
+strain on the limited resources I have, even with Claude working beside me.
+
+We can bring over the Place Editor's UX design as a plugin, as many plugins have
+done over the years, as a start.
+
+If you've asked for a plugin hoping for a port of the full editor suite, what
+would it fix for you?
+
+- Not having to set up Rojo? (A pain point I've felt many times over myself.)
+- Having everything in one application?
+- Jumping between scripts and graphs?
+
+[Open an issue](https://github.com/neopolitans/Roswaal/issues/new/choose) and
+tell me which.
+
 ## Reporting a problem
 
 [Open an issue](https://github.com/neopolitans/Roswaal/issues/new/choose) on

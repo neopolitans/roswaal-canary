@@ -26,8 +26,15 @@ export function gettingStartedPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"Roswaal is not a Studio plugin. It writes `.luau` files next to your graphs, and [Rojo](https://rojo.space) syncs those into your place like any other source file. That " +
+					"Roswaal is not a Studio plugin: it is an editor of its own, in its own window. It writes `.luau` files next to your graphs, and [Rojo](https://rojo.space) syncs those into your place like any other source file. That " +
 					"means the generated code is a file you can read, diff and commit.",
+			},
+			{
+				t: "note",
+				kind: "info",
+				text:
+					"**Asked for a plugin?** The full editor won't be ported at this time. The Place Editor's design may come over as one, as a start. " +
+					"[Tell us what a plugin would fix for you](https://github.com/neopolitans/Roswaal/issues/new/choose): setting up Rojo, having everything in one application, or jumping between scripts and graphs.",
 			},
 			{ t: "h", level: 2, text: "Open a project" },
 			{

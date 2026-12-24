@@ -45,6 +45,13 @@ import { type TerrainBlock, terrainRow } from "../../core/terrainScene.js";
 import { WATER_VERTEX, type WaterBlock, type WaterLook } from "../../core/terrainWater.js";
 import { shaderHash } from "../../shaderEvent.js";
 import {
+	ADORN_UNIFORM_BYTES,
+	ADORN_WGSL,
+	adornDraws,
+	adornMesh,
+	adornUniform,
+} from "./adornments.js";
+import {
 	AA_WGSL,
 	type AntialiasMode,
 	antialiasFor,
@@ -102,13 +109,6 @@ import {
 	visibleRuns,
 	WEBGL2_RUN_GAP,
 } from "./culling.js";
-import {
-	ADORN_UNIFORM_BYTES,
-	ADORN_WGSL,
-	adornDraws,
-	adornMesh,
-	adornUniform,
-} from "./adornments.js";
 import { EFFECT_SHADER, GpuEffects, HALF_LAYER } from "./effectsGpu.js";
 import {
 	boxEdges,
@@ -176,6 +176,7 @@ import {
 	painterlyTargets,
 	painterlyTargetsFit,
 } from "./painterly.js";
+import { paintMoving, paintSteps } from "./paintTime.js";
 import { ParticleAuto } from "./particleAuto.js";
 import { linedDevice } from "./pipelineLine.js";
 import { lightGridFor } from "./prepare.js";
@@ -211,8 +212,8 @@ import {
 } from "./rowMoves.js";
 import {
 	MASK_PICKED,
-	type Silhouette,
 	SILHOUETTE_TAPS,
+	type Silhouette,
 	silhouetteRows,
 	silhouetteTapList,
 } from "./silhouette.js";
@@ -271,6 +272,7 @@ import {
 import { UNTILE_WGSL } from "./terrainUntile.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
 import { MOVING_DECAY, UPSCALE_WGSL, type UpscaleMode } from "./upscale.js";
+import type { Nv12Reader } from "./videoRead.js";
 import {
 	autoLightGrid,
 	backToFront,
@@ -435,7 +437,6 @@ import {
 	type ViewRenderer,
 	wholeSkyBlock,
 } from "./view.js";
-import type { Nv12Reader } from "./videoRead.js";
 import { FOG_AT, WATER_UNIFORM, WATER_WGSL, WAVE_SIZE, WaterState, waveLevels } from "./water.js";
 import { WaterStyleGpu } from "./waterStyleGpu.js";
 import {
@@ -10426,7 +10427,12 @@ fn at(c: vec2i) -> u32 {
 	 * read (the composite's, drawn into it and not the screen) and the steps'
 	 * own targets. Kept aside with the size's other targets (sizedNow).
 	 */
-	private paintSized: { frame: GPUTexture; targets: PainterlyTargets } | null = null;
+	private paintSized: {
+		frame: GPUTexture;
+		targets: PainterlyTargets;
+		/** When they were last painted, by paintClock: their strokes are kept by the time since. */
+		at: number | null;
+	} | null = null;
 	/** The sun's maps as one view of them all, for the texture it is of. */
 	private paintSun: { of: GPUTexture; view: GPUTextureView } | null = null;
 
@@ -10502,6 +10508,7 @@ fn at(c: vec2i) -> u32 {
 				label: memoryLabel("frame", "the frame a PainterlyEffect reads"),
 			}),
 			targets: painterlyTargets(this.device, this.width, this.height, caps),
+			at: null,
 		};
 		return this.paintSized;
 	}
@@ -10582,11 +10589,15 @@ fn at(c: vec2i) -> u32 {
 	} | null = null;
 	/**
 	 * How far a SketchbookEffect's hand is steadied for the camera moving,
-	 * from 0 to 1 (SketchbookFrame.moving): up over three frames of a move,
-	 * and down over twenty at rest, each of which asks for the next. Counted
-	 * in frames, so the same frames drawn again are the same pictures.
+	 * from 0 to 1 (SketchbookFrame.moving): up over a 20th of a second of a
+	 * move, and down over a third of one at rest (paintMoving), each frame of
+	 * which asks for the next.
 	 */
 	private sketchMoving = 0;
+	/** When the last page was drawn, by paintClock: the lines kept from it are weighed by the time since. */
+	private sketchAt: number | null = null;
+	/** The clock what is kept from frame to frame is timed by, in ms: a test's own where it sets one. */
+	private paintClock = () => performance.now();
 	/** The selection's boxes as they were given, for where a SketchbookEffect's focus lines run to. */
 	private selectionBoxes: Float32Array | null = null;
 	/** The clock a SketchbookEffect's boil steps by, in ms: a test's own where it sets one. */
@@ -10819,6 +10830,7 @@ fn at(c: vec2i) -> u32 {
 		this.building.delete("the clouds' outlines");
 		this.sketchStyleStats = null;
 		this.sketchMoving = 0;
+		this.sketchAt = null;
 		clearTimeout(this.sketchTimer);
 		this.sketchTimer = undefined;
 	}
@@ -12560,9 +12572,10 @@ fn at(c: vec2i) -> u32 {
 					drawnBy.selection !== "None" || fromPicked
 						? this.drawKept(encoder, sketch, sketch.sized)
 						: null;
-				this.sketchMoving = cameraMoved
-					? Math.min(1, this.sketchMoving + 1 / 3)
-					: Math.max(0, this.sketchMoving - 1 / 20);
+				const drawnAt = this.paintClock();
+				const steps = paintSteps(drawnAt, this.sketchAt);
+				this.sketchAt = drawnAt;
+				this.sketchMoving = paintMoving(this.sketchMoving, cameraMoved, steps);
 				if (!cameraMoved && this.sketchMoving > 0) this.onRedraw?.();
 				const pageBy = sketchbookSettings(drawnBy);
 				// Each part's slot, where it has a look of its own or is left alone,
@@ -12622,6 +12635,7 @@ fn at(c: vec2i) -> u32 {
 						width: this.width,
 						height: this.height,
 						moving: this.sketchMoving,
+						steps,
 						sky: this.skyAbove,
 						focus:
 							drawnBy.focusLines > 0
@@ -12670,7 +12684,8 @@ fn at(c: vec2i) -> u32 {
 				const maps = this.sunMaps;
 				if (maps && this.paintSun?.of !== maps)
 					this.paintSun = { of: maps, view: maps.createView({ dimension: "2d-array" }) };
-				painted.passes.prepare(
+				const paintedAt = this.paintClock();
+				const laidPaint = painted.passes.prepare(
 					encoder,
 					{
 						colour: viewOf(painted.sized.frame),
@@ -12687,10 +12702,12 @@ fn at(c: vec2i) -> u32 {
 						sun: this.lighting.sun,
 						width: this.width,
 						height: this.height,
+						steps: paintSteps(paintedAt, painted.sized.at),
 					},
 					painted.sized.targets,
 					() => this.stamp("post"),
 				);
+				if (laidPaint) painted.sized.at = paintedAt;
 				pass = encoder.beginRenderPass({
 					timestampWrites: this.stamp("post"),
 					colorAttachments: [

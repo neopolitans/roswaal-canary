@@ -54,6 +54,7 @@ import {
 	PAINTERLY_BRUSH_SIZE,
 	painterlyBrushes,
 } from "./painterlyBrushes.js";
+import { paintCarry } from "./paintTime.js";
 import {
 	SKETCHBOOK_FROM_LEVEL,
 	SKETCHBOOK_SUN_BLOCK,
@@ -218,10 +219,16 @@ export interface PainterlyFrame {
 	/** The frame's size in pixels, which is the colour's and the depth's too. */
 	width: number;
 	height: number;
+	/**
+	 * How many 60ths of a second have gone by since these targets were last
+	 * painted (paintTime.ts's paintSteps): what a stroke keeps of itself is
+	 * weighed by it. Without, one.
+	 */
+	steps?: number;
 }
 
 /** The floats the shaders are told. */
-export const PAINTERLY_FLOATS = 80;
+export const PAINTERLY_FLOATS = 84;
 
 /** A 4x4 inverse in doubles, by elimination; the same matrix back where there is none. */
 function inverse(m: ArrayLike<number>): Float64Array {
@@ -306,6 +313,9 @@ export function painterlyUniforms(
 	out.set([SPACING, caps.samples, frame.height / 1080, budget.finest], 68);
 	// Along the view: what the middle of the screen looks down.
 	out.set([...near.map((v, a) => (v - frame.eye[a]) / along(near)), 0], 72);
+	const carry = paintCarry(frame.steps);
+	out[78] = carry.first;
+	out.set([carry.recolour, carry.settle, carry.rises, carry.falls], 80);
 	return out;
 }
 
@@ -351,7 +361,13 @@ struct Paint {
 	more: vec4f,
 	// Along the view, from the eye.
 	ahead: vec4f,
+	// This frame's half of the strokes and how many places a half's table
+	// has; and how far a new stroke has come in its first frame.
 	spare: vec4f,
+	// What a stroke laid again takes of this frame's reading: of its colour,
+	// and of its place, lie and size; and how far one comes in, and goes.
+	// Each for the time since the frame before (paintTime.ts).
+	keeps: vec4f,
 }
 
 // A stroke. at: its anchor in the place (the sky's, a direction), and its
@@ -803,20 +819,13 @@ fn texelOf(clip: vec4f) -> vec2f {
 // little: its colour, its lie, its size and its anchor a part of the way
 // to what this frame reads, how far it has come in a step toward what
 // this frame says. A new one comes in from a little; one not laid again
-// stays while its anchor is in view, going a step a frame (\`carry\`). So a
+// stays while its anchor is in view, going a step a frame by the time it took (\`carry\`). So a
 // stroke on a small bright thing or a thin one, read a texel this way or
 // that, comes and goes softly and holds its colour and its lie.
 @group(0) @binding(8) var<storage, read_write> ids: array<u32>;
 @group(0) @binding(9) var<storage, read_write> table: array<atomic<u32>>;
 
 const NONE = 0xFFFFFFFFu;
-// How much of this frame's reading a stroke laid again takes, of its colour and of its lie and size.
-const RECOLOUR = 0.35;
-const RETURN = 0.4;
-// How far a stroke comes in, and goes, a frame; and how far a new one has come at first.
-const RISES = 0.25;
-const FALLS = 0.2;
-const FIRST = 0.15;
 
 // This frame's half, and the most strokes a half holds.
 fn laidNow() -> u32 {
@@ -1136,21 +1145,21 @@ fn scatter(@builtin(global_invocation_id) thread: vec3u) {
 	let order = (f32(${PAINTERLY_LAYERS} - 1 - found) + select(0.0, f32(${PAINTERLY_LAYERS}), sky) + fract(own.x * 97.3 + own.y * 31.1 + f32(depthOn & 255u) * 0.618)) / ${PAINTERLY_LAYERS * 2}.0;
 	// The quad: a mark fills this much of its cell of the brushes' texture.
 	var quad = vec2f(long * ${(0.5 / MARK_LONG).toFixed(4)}, broad * ${(0.5 / MARK_BROAD).toFixed(4)});
-	var shown = min(come, FIRST);
+	var shown = min(come, pt.spare.z);
 	let before = recall(1u - laidNow(), number);
 	if (before != NONE) {
 		let was = strokes[(1u - laidNow()) * rows() + before];
 		// Where it was, a part of the way to where it is read now, unless it has
 		// gone further than a few texels: a part moved, not a surface read again.
 		if (!sky && length(was.at.xyz - spot) < spread * 4.0 / small) {
-			spot = mix(was.at.xyz, spot, RETURN);
+			spot = mix(was.at.xyz, spot, pt.keeps.y);
 		}
-		colour = mix(was.colour.rgb, colour, RECOLOUR);
+		colour = mix(was.colour.rgb, colour, pt.keeps.x);
 		let lay = select(-was.lie.xy, was.lie.xy, dot(was.lie.xy, lie) >= 0.0);
-		let turned = mix(lay, lie, RETURN);
+		let turned = mix(lay, lie, pt.keeps.y);
 		lie = select(lie, normalize(turned), dot(turned, turned) > 1e-6);
-		quad = mix(was.lie.zw, quad, RETURN);
-		shown = clamp(come, was.colour.a - FALLS, was.colour.a + RISES);
+		quad = mix(was.lie.zw, quad, pt.keeps.y);
+		shown = clamp(come, was.colour.a - pt.keeps.w, was.colour.a + pt.keeps.z);
 	}
 	keep(Stroke(vec4f(spot, mark + min(third, 0.999)), vec4f(normal, order), vec4f(colour, shown), vec4f(lie, quad)), number, rankOf(length(pt.eye.xyz - select(spot, pt.eye.xyz + spot * 1e6, sky)), into));
 }
@@ -1189,7 +1198,7 @@ fn carry(@builtin(global_invocation_id) thread: vec3u) {
 		return;
 	}
 	let was = strokes[row];
-	let shown = was.colour.a - FALLS;
+	let shown = was.colour.a - pt.keeps.w;
 	if (shown <= 0.0) {
 		return;
 	}

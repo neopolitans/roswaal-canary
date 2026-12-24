@@ -181,6 +181,12 @@ describe("a PainterlyEffect's settings", () => {
 		// The sun's maps are given, and every one of the finest strokes is laid.
 		expect(told[39]).toBe(1);
 		expect(told[71]).toBe(1);
+		// What strokes keep from frame to frame: a 60th's shares, unless told of more time.
+		expect([told[78], ...told.slice(80, 84)]).toEqual(
+			[0.15, 0.35, 0.4, 0.25, 0.2].map(Math.fround),
+		);
+		const later = painterlyUniforms(PAINTERLY_DEFAULTS, { ...frame, steps: 60 }, DESKTOP, targets);
+		expect([...later.slice(81, 84), later[78]]).toEqual([1, 1, 1, 1]);
 		const half = painterlyUniforms(
 			{ ...PAINTERLY_DEFAULTS, brush: "Dab", skyStrokes: false, layers: 1 },
 			{ ...frame, width: 1280, height: 720 },

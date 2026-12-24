@@ -68,6 +68,7 @@ import type {
 } from "../../core/lighting.js";
 import { MATERIALS } from "../../core/materials.js";
 import { SCENE_STRIDE } from "../../core/scene.js";
+import { paintKept } from "./paintTime.js";
 import {
 	oilPageWgsl,
 	SKETCHBOOK_STROKES_SIZE,
@@ -871,6 +872,12 @@ export interface SketchbookFrame {
 	 */
 	moving?: number;
 	/**
+	 * How many 60ths of a second have gone by since the page before
+	 * (paintTime.ts's paintSteps): what the lines kept from it are weighed by.
+	 * Without, one.
+	 */
+	steps?: number;
+	/**
 	 * The sky's colour, linear: a Sky's images' mean, or the made sky's own
 	 * colours'. What SkyStyle Wash makes its tone of; without, white.
 	 */
@@ -956,7 +963,8 @@ export const SKETCHBOOK_FLOATS = 164;
 
 /**
  * How much of a line is the frame before's while the camera moves at full
- * speed (SketchbookFrame.moving): about the last five frames' lines, each
+ * speed (SketchbookFrame.moving), for a frame a 60th of a second after it
+ * (SketchbookFrame.steps): about the last twelfth of a second's lines, each
  * read where its surface was then.
  */
 export const SKETCHBOOK_TRAIL = 0.8;
@@ -5495,7 +5503,7 @@ export class SketchbookPasses {
 				usage: DRAWN_AND_READ,
 			});
 			[t.edges, t.edgesBefore] = [t.edgesBefore, t.edges];
-			trail = { viewProjection: before, weight: SKETCHBOOK_TRAIL * moving };
+			trail = { viewProjection: before, weight: paintKept(SKETCHBOOK_TRAIL, frame.steps) * moving };
 		}
 		t.drawn = { at: this.pages++, viewProjection: Float32Array.from(frame.viewProjection) };
 		if (wide && slotBlock)

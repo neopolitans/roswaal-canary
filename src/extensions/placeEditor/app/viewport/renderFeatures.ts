@@ -49,6 +49,7 @@ export interface RenderFeatures {
 	strokesTightTest: boolean;
 	oilSmallTest: boolean;
 	oilHalfTest: boolean;
+	paintRestTest: boolean;
 	hdr32Test: boolean;
 	particlesGpuTest: boolean;
 	gridOnceTest: boolean;
@@ -193,6 +194,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Oil: half-size paint (test)",
 				0,
 				"On a tablet, a SketchbookEffect in oil may draw much faster, its strokes a little softer, after a moment to get ready. For pages with no lines and no part with a style of its own. Turns itself off if the GPU has trouble. Off at every level. WebGPU.",
+				undefined,
+				false,
+				true,
+			),
+			f(
+				"paintRestTest",
+				"Rest painted views (test)",
+				0,
+				"With the camera still, a SketchbookEffect or PainterlyEffect is drawn about 12 times a second, so a tablet stays cooler. Water, clouds and particles move in steps. Moving is as smooth as ever. Turns itself off if the GPU has trouble. Off at every level. WebGPU.",
 				undefined,
 				false,
 				true,

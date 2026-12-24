@@ -10,6 +10,8 @@ import {
 	FrameCap,
 	GpuQueue,
 	MOST_QUEUED,
+	PAINT_REST_RATE,
+	paintRests,
 	SteadyVsync,
 } from "../src/extensions/placeEditor/app/viewport/pacing.js";
 
@@ -245,5 +247,27 @@ describe("the GPU's queue", () => {
 		await failed.catch(() => {});
 		await Promise.resolve();
 		expect(q.waiting(view)).toBe(0);
+	});
+});
+
+describe("a painted view at rest", () => {
+	it("is drawn about twelve times a second, on any display", () => {
+		for (const hz of [60, 90, 120]) {
+			let [last, frames] = [0, 0];
+			for (let i = 1; i <= hz; i++) {
+				const now = (i * 1000) / hz;
+				if (paintRests(now, last)) continue;
+				last = now;
+				frames++;
+			}
+			expect(frames, `${hz} Hz`).toBeGreaterThanOrEqual(PAINT_REST_RATE - 1);
+			expect(frames, `${hz} Hz`).toBeLessThanOrEqual(PAINT_REST_RATE + 1);
+		}
+	});
+
+	it("does not wait after a pause, nor for a clock that went back", () => {
+		expect(paintRests(5000, 0)).toBe(false);
+		expect(paintRests(0, Number.NEGATIVE_INFINITY)).toBe(false);
+		expect(paintRests(1000, 2000)).toBe(false);
 	});
 });

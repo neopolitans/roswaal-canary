@@ -76,6 +76,7 @@ describe("the Rendering panel's switches", () => {
 			"strokesTightTest",
 			"oilSmallTest",
 			"oilHalfTest",
+			"paintRestTest",
 			"sunThroughThin",
 			"skyThroughWalls",
 			"occlusionCulling",

@@ -12846,6 +12846,8 @@ fn at(c: vec2i) -> u32 {
 			clock.end();
 		}
 		this.watchDofTests();
+		this.paintedLast = pageLaid || paintLaid;
+		if (this.restsPainted()) this.paintTestNow.push("paintRestTest");
 		this.watchPaintTests();
 		read?.();
 		if (readBack) this.readFar();
@@ -13303,6 +13305,13 @@ fn at(c: vec2i) -> u32 {
 		this.drawEffects(fx, camera, true);
 		fx.end();
 		return true;
+	}
+
+	/** Whether the last frame drawn was a page's or a painting's. */
+	private paintedLast = false;
+
+	restsPainted(): boolean {
+		return this.paintedLast && paintTestOn(this.render.features, "paintRestTest");
 	}
 
 	animates(): boolean {

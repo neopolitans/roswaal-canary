@@ -355,6 +355,11 @@ export interface ViewRenderer {
 	 * particles alive or coming, or a beam's texture scrolling, in the last frame drawn.
 	 */
 	animates(): boolean;
+	/**
+	 * Whether a frame asked for by `animates` alone may wait, a painted look
+	 * being what the last one drew and its test switch on: see paintRests.
+	 */
+	restsPainted?(): boolean;
 	/** Gives the GPU back: a browser keeps only so many contexts. */
 	destroy(): void;
 	/** After destroy: settles once the GPU has let go of it (WebGPU's device lost). */

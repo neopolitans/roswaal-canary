@@ -17,6 +17,7 @@ export const PAINT_TESTS = {
 	strokesTightTest: "Tight strokes",
 	oilSmallTest: "Oil: small shader",
 	oilHalfTest: "Oil: half-size paint",
+	paintRestTest: "Rest painted views",
 } as const satisfies Partial<Record<keyof RenderFeatures, string>>;
 
 export type PaintTest = keyof typeof PAINT_TESTS;

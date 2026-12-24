@@ -367,6 +367,37 @@ describe.skipIf(!found)("the painted looks' test switches on Dawn", () => {
 		await v.view.gone();
 	});
 
+	it("change nothing of a part with a look of its own, nor a place with no effect", {
+		timeout: 600_000,
+	}, async () => {
+		const parts = STUDIO.map((part, k) =>
+			k === 2 ? { ...part, style: { ShadingStyle: "Pencil" } } : part,
+		);
+		const v = await viewOf(1920, 1440, sceneOf(parts), 21);
+		v.inner.paintClock = () => 1000;
+		v.view.setQuality({
+			...viewQuality(qualityLevel(21), 1),
+			painterly: painterlyCaps(21, true),
+		});
+		const turn = (on: PaintTest[]) =>
+			v.view.setRender({ ...DEFAULT_RENDER, features: { ...v.features, ...withOnly(on) } });
+		for (const effects of [[["SketchbookEffect", preset("Oil painting")]], []] as [
+			string,
+			Settings,
+		][][]) {
+			turn([]);
+			const was = await v.frame(lightingOf(effects), FRONT);
+			turn(TESTS);
+			const now = await v.frame(lightingOf(effects), FRONT);
+			expect(Buffer.compare(was, now)).toBe(0);
+			expect(v.view.restsPainted()).toBe(effects.length > 0);
+			expect(v.inner.paintTestNow).toEqual(effects.length > 0 ? ["paintRestTest"] : []);
+		}
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+		await v.view.gone();
+	});
+
 	it("are off once the GPU is late with two frames running", { timeout: 600_000 }, async () => {
 		const v = await start(640, 360);
 		v.turn("strokesTightTest");
@@ -392,5 +423,23 @@ describe.skipIf(!found)("the painted looks' test switches on Dawn", () => {
 		await v.view.settled();
 		v.view.destroy();
 		await v.view.gone();
+	});
+
+	it("are off once the GPU is lost, in the next view too", { timeout: 600_000 }, async () => {
+		const v = await start(640, 360);
+		v.turn("strokesTightTest");
+		const painted = lightingOf([["PainterlyEffect", {}]]);
+		await v.frame(painted, FRONT);
+		const device = v.inner.pageDevice as GPUDevice;
+		device.destroy();
+		await device.lost;
+		await new Promise((r) => setTimeout(r, 0));
+		const next = await start(640, 360);
+		expect(next.inner.pageDevice).not.toBe(device);
+		next.turn("strokesTightTest");
+		await next.frame(painted, FRONT);
+		expect(next.inner.paintTestNow).toEqual([]);
+		next.view.destroy();
+		await next.view.gone();
 	});
 });

@@ -11,7 +11,7 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-rc.31",
 		date: "2026-12-24",
-		headline: "Release candidate 31: the website says when it was updated.",
+		headline: "Release candidate 31: tiled duplicates, groups, phone layouts, and Settings in fewer words.",
 		added: [
 			"A phone held upright has the 3D view's bar: the four tools, Undo, Redo and More.",
 			"**Tiled duplicates**: repeat what is picked as a line, a grid, stairs or a ring. Drag the arrows or type the numbers, and see the copies before you make them. They go in a Folder with the original, in one step to undo.",

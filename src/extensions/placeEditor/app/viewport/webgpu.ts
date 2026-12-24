@@ -1916,6 +1916,14 @@ const passKey = (kind: PassKind, bits: number) =>
  * one-lookup far sky, which every set's own pipelines take (skyVisibilityMapsAt).
  */
 const everySwitch = (kind: PassKind) => kind === "coarse";
+/** The water's pipelines, from above (back faces left out) and from under (front faces), for so many samples. */
+interface WaterPipes {
+	samples: number;
+	/** Built without the debugging views: see LIT_BARE. */
+	bare: boolean;
+	above: GPURenderPipeline;
+	under: GPURenderPipeline;
+}
 /** The glow source's pipelines a frame draws with: see WebGpuView.glowPipesFor. */
 interface GlowPipes {
 	solid: GPURenderPipeline;
@@ -5371,6 +5379,10 @@ export class WebGpuView implements ViewRenderer {
 		if (!this.litBuilt.get(bits)) waits.push(this.litPending.get(bits));
 		if (this.terrainOwn.size > 0 && !this.terrainPairFor(bits))
 			waits.push(this.terrainPending.get(this.terrainKey(bits)));
+		if (this.waterDraws.size > 0 && featureOn(asked.features, "waterSwitchesTest")) {
+			const water = this.waterOwnFor(this.waterBits(bits));
+			if (!water.pipes) waits.push(water.done);
+		}
 		if (waits.length === 0) return false;
 		this.renderAsked = asked;
 		this.viewsPending = Promise.all(waits).then(() => {
@@ -5941,6 +5953,8 @@ export class WebGpuView implements ViewRenderer {
 		if (this.waterDraws.size > 0) {
 			this.waterPipesNow();
 			waits.push(this.waterPending ?? Promise.resolve());
+			if (featureOn(this.render.features, "waterSwitchesTest"))
+				waits.push(this.waterOwnFor(this.waterBits(bits)).done);
 		}
 		// Terrain's own, where the place has terrain (terrainPairFor).
 		if (this.terrainOwn.size > 0) {
@@ -8744,14 +8758,15 @@ fn at(c: vec2i) -> u32 {
 	/** Each water block's buffers, by block. */
 	private waterDraws = new Map<string, WaterDraw>();
 	/** The water's pipelines, from above (back faces left out) and from under (front faces), for these samples. */
-	private waterPipes: {
-		samples: number;
-		above: GPURenderPipeline;
-		under: GPURenderPipeline;
-	} | null = null;
+	private waterPipes: WaterPipes | null = null;
 	private waterPending: Promise<unknown> | null = null;
 	/** How they are made, for these samples: see drawWaterShare. */
 	private waterDesc: ((cull: GPUCullMode) => GPURenderPipelineDescriptor) | null = null;
+	private waterDescSamples = 0;
+	/** And those built for one set of switches (waterSwitchesTest), by samples and switches: see waterOwnFor. */
+	private waterOwn = new Map<string, { pipes: WaterPipes | null; done: Promise<unknown> }>();
+	/** The last of them built, drawn while another set's compile. */
+	private waterOwnLast: WaterPipes | null = null;
 	private waterGroup: { group: GPUBindGroup; uniform: GPUBuffer } | null = null;
 
 	setWater(blocks: readonly WaterBlock[]): void {
@@ -9014,10 +9029,91 @@ fn at(c: vec2i) -> u32 {
 	 * module of their own: the place's shader and the water's (water.ts),
 	 * so no part's pipeline carries the water's code. Null while compiling.
 	 */
-	private waterPipesNow(): typeof this.waterPipes {
+	private waterPipesNow(): WaterPipes | null {
 		const samples = this.samples;
-		if (this.waterPipes?.samples === samples) return this.waterPipes;
-		if (this.waterPending) return null;
+		const every = this.waterPipes?.samples === samples ? this.waterPipes : null;
+		const own = this.waterOwnLast;
+		const shows = own && (!own.bare || drawnBare(this.render.mode));
+		const last = own?.samples === samples && shows ? own : null;
+		// Its test switch (waterSwitchesTest): built for the switches, those for
+		// every one drawing meanwhile where they are built.
+		if (featureOn(this.render.features, "waterSwitchesTest"))
+			return this.waterOwnFor(this.waterBits(this.litBits())).pipes ?? every ?? last;
+		if (every) return every;
+		if (this.waterPending) return last;
+		const desc = this.waterMade();
+		this.waterPending = this.waterBuilds(desc, false).then(
+			(pipes) => {
+				this.waterPending = null;
+				// The samples changed while they were built: built again for these.
+				this.waterPipes = pipes;
+				this.onRedraw?.();
+			},
+			(err) => {
+				this.buildsFailed++;
+				this.noteGpuError(`The water's pipelines did not build: ${String(err)}`);
+			},
+		);
+		return last;
+	}
+
+	/** The switches of a lit key that the water's shader reads, no light object lighting it. */
+	private waterBits(bits: number): number {
+		const read = bits & ~(DARK_BITS | LIT_GRID | LIT_GRID_ONCE);
+		return withPast(read, isBare(bits) ? LIT_BARE : 0);
+	}
+
+	/**
+	 * The water's pipelines built for one set of switches (FEATURES a
+	 * constant, as litFor's), null while compiling. Built for every switch, a
+	 * pixel of water carried 13 lookups of the sun's shadow for the 5 its
+	 * switches need, and over a quarter more code (24 Dec 2026).
+	 */
+	private waterOwnFor(bits: number): { pipes: WaterPipes | null; done: Promise<unknown> } {
+		const key = `${this.samples} ${bits}`;
+		const kept = this.waterOwn.get(key);
+		if (kept) return kept;
+		const made: { pipes: WaterPipes | null; done: Promise<unknown> } = {
+			pipes: null,
+			done: Promise.resolve(),
+		};
+		this.waterOwn.set(key, made);
+		const plain = this.waterMade();
+		const desc = (cull: GPUCullMode) => {
+			const from = plain(cull);
+			return { ...from, fragment: { ...from.fragment!, constants: litConstants(bits) } };
+		};
+		made.done = this.waterBuilds(desc, isBare(bits)).then(
+			(pipes) => {
+				made.pipes = pipes;
+				this.waterOwnLast = pipes;
+				this.onRedraw?.();
+			},
+			(err) => {
+				this.buildsFailed++;
+				this.noteGpuError(`The water's pipelines for ${bits} did not build: ${String(err)}`);
+			},
+		);
+		return made;
+	}
+
+	/** The two pipelines `desc` describes, built. */
+	private async waterBuilds(
+		desc: (cull: GPUCullMode) => GPURenderPipelineDescriptor,
+		bare: boolean,
+	): Promise<WaterPipes> {
+		const samples = this.samples;
+		const [above, under] = await Promise.all([
+			this.device.createRenderPipelineAsync(desc("back")),
+			this.device.createRenderPipelineAsync(desc("front")),
+		]);
+		return { samples, bare, above, under };
+	}
+
+	/** Its module, and what its shader reads, made once for these samples; how a pipeline is described from them. */
+	private waterMade(): (cull: GPUCullMode) => GPURenderPipelineDescriptor {
+		const samples = this.samples;
+		if (this.waterDesc && this.waterDescSamples === samples) return this.waterDesc;
 		const d = this.device;
 		const module = d.createShaderModule({
 			code: (this.halfOn ? HALF.on : HALF.off) + SHADER + WATER_WGSL,
@@ -9104,22 +9200,8 @@ fn at(c: vec2i) -> u32 {
 			multisample: { count: samples },
 		});
 		this.waterDesc = desc;
-		this.waterPending = Promise.all([
-			d.createRenderPipelineAsync(desc("back")),
-			d.createRenderPipelineAsync(desc("front")),
-		]).then(
-			([above, under]) => {
-				this.waterPending = null;
-				// The samples changed while they were built: built again for these.
-				this.waterPipes = { samples, above, under };
-				this.onRedraw?.();
-			},
-			(err) => {
-				this.buildsFailed++;
-				this.noteGpuError(`The water's pipelines did not build: ${String(err)}`);
-			},
-		);
-		return null;
+		this.waterDescSamples = samples;
+		return desc;
 	}
 
 	/** The water into `pass`, over the solid parts and under the see-through ones. */

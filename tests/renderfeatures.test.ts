@@ -76,6 +76,7 @@ describe("the Rendering panel's switches", () => {
 			"terrainGridTest",
 			"bareShadersTest",
 			"restWaterTest",
+			"waterSwitchesTest",
 			"sunThroughThin",
 			"skyThroughWalls",
 			"occlusionCulling",

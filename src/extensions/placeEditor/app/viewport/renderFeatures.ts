@@ -54,6 +54,7 @@ export interface RenderFeatures {
 	terrainGridTest: boolean;
 	bareShadersTest: boolean;
 	restWaterTest: boolean;
+	waterSwitchesTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -194,6 +195,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Rest under moving water (test)",
 				0,
 				"On trial: with the camera still and nothing moving but water, the place is kept as drawn, and only the water, what is seen through and particles are drawn over it. Keeps two more pictures the view's size in memory. Not with MSAA or TAA, or while clouds or grass move. Off at every level. WebGPU.",
+				undefined,
+				false,
+				true,
+			),
+			f(
+				"waterSwitchesTest",
+				"Water built for its switches (test)",
+				0,
+				"On trial: the water's shader is built for the switches that are on, as the parts' is, and leaves out the rest. Shadow edges on water are worked out as on parts. Off at every level. WebGPU.",
 				undefined,
 				false,
 				true,

@@ -43,7 +43,9 @@ import { canOpenDirectory } from "./directoryFs.js";
 import { keepEntry, projectFromZip, projectName } from "./importZip.js";
 import {
 	askPermissionFor,
+	carriesOnInFolder,
 	forgetFolder,
+	nowIn,
 	permissionFor,
 	rememberedFolders,
 	rememberFolder,
@@ -69,6 +71,19 @@ watchBuild();
 const transport = workerTransport(worker);
 useTransport(transport);
 
+/** A folder is open: remembered, and what a refresh carries on in. */
+async function tookFolder(handle: FileSystemDirectoryHandle): Promise<void> {
+	nowIn("folder");
+	await rememberFolder(handle);
+}
+
+/** `opening`, and once it has opened a project of the browser's, a refresh carries on in that. */
+async function inBrowser<T extends object>(opening: Promise<T>): Promise<T> {
+	const opened = await opening;
+	if ("root" in opened) nowIn("browser");
+	return opened;
+}
+
 /**
  * Hands a folder to the worker, and remembers it once it is really open.
  *
@@ -82,7 +97,7 @@ async function openFolder(handle: FileSystemDirectoryHandle): Promise<DirectoryP
 	);
 	if (!opened) return null;
 	if ("root" in opened) {
-		await rememberFolder(handle);
+		await tookFolder(handle);
 		return opened;
 	}
 	return {
@@ -90,7 +105,7 @@ async function openFolder(handle: FileSystemDirectoryHandle): Promise<DirectoryP
 		initialise: async () => {
 			const made = await transport.mount(handle, true);
 			if (!("root" in made)) throw new Error("It could not be set up.");
-			await rememberFolder(handle);
+			await tookFolder(handle);
 			return made;
 		},
 	};
@@ -118,13 +133,15 @@ async function readProjectZip(file: File): Promise<ZipPreview> {
 
 	const send = (initialise?: boolean, accepted?: boolean) => {
 		askToPersist();
-		return transport.importProject(
-			project.name,
-			project.files,
-			project.dirs,
-			initialise,
-			project.binaries,
-			accepted,
+		return inBrowser(
+			transport.importProject(
+				project.name,
+				project.files,
+				project.dirs,
+				initialise,
+				project.binaries,
+				accepted,
+			),
 		);
 	};
 	return {
@@ -176,7 +193,7 @@ async function readProjectPlace(file: File): Promise<PlacePreview> {
 				name,
 			});
 			askToPersist();
-			const { root } = await transport.importPlace(name, plan.files, placeFile, bytes);
+			const { root } = await inBrowser(transport.importPlace(name, plan.files, placeFile, bytes));
 			return { root, leftInPlace: plan.skipped.length };
 		},
 	};
@@ -200,7 +217,9 @@ function askToPersist(): void {
 async function makeNewProject(request: NewProjectRequest): Promise<{ root: string } | null> {
 	if (request.where === "browser") {
 		askToPersist();
-		return transport.newProject(projectName(request.name), request.target, request.place);
+		return inBrowser(
+			transport.newProject(projectName(request.name), request.target, request.place),
+		);
 	}
 	if (IS_BACKUP || !canOpenDirectory())
 		throw new Error("This copy of Roswaal does not open folders.");
@@ -216,7 +235,7 @@ async function makeNewProject(request: NewProjectRequest): Promise<{ root: strin
 		place: request.place,
 	});
 	if (!("root" in made)) throw new Error("It could not be made.");
-	await rememberFolder(handle);
+	await tookFolder(handle);
 	return made;
 }
 
@@ -224,7 +243,10 @@ async function start(): Promise<void> {
 	useZipImporter(readProjectZip);
 	usePlaceImporter(readProjectPlace);
 	useProjectMaker(makeNewProject);
-	installKeptProjects(transport.kept);
+	installKeptProjects({
+		...transport.kept,
+		open: (id) => inBrowser(transport.kept.open(id)),
+	});
 	// The backup copy lives on neopolitans.github.io, and browser storage
 	// belongs to the origin, not the path: every other Pages site on that
 	// account could open the folders it remembered, and write to any still
@@ -275,7 +297,7 @@ async function start(): Promise<void> {
 
 	/** Every folder still worth offering, with what it would take to open it. */
 	const offer: RememberedFolder[] = [];
-	/** The newest one whose permission outlived the session, if any. */
+	/** The newest one whose permission outlived the session, if any and if it was what was open. */
 	let carryOn: FileSystemDirectoryHandle | null = null;
 
 	for (const one of stored) {
@@ -286,7 +308,7 @@ async function start(): Promise<void> {
 			await forgetFolder(one.id);
 			continue;
 		}
-		if (permission === "granted" && carryOn === null) carryOn = one.handle;
+		if (permission === "granted" && carryOn === null && carriesOnInFolder()) carryOn = one.handle;
 
 		offer.push({
 			id: one.id,

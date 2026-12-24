@@ -175,6 +175,38 @@ export async function rememberFolder(handle: FileSystemDirectoryHandle): Promise
 	}
 }
 
+/** Which was opened last: a folder on the disk, or a project this browser keeps. */
+export type LastIn = "folder" | "browser";
+const LAST_IN = "roswaal.lastIn";
+
+/** Said as either opens. This tab's own answer counts before any other's. */
+export function nowIn(where: LastIn): void {
+	for (const store of ["sessionStorage", "localStorage"] as const) {
+		try {
+			globalThis[store].setItem(LAST_IN, where);
+		} catch {
+			// Refused, a refresh opens the folder, as it did before this was kept.
+		}
+	}
+}
+
+/**
+ * Whether a refresh carries on in the remembered folder: not once a project
+ * of the browser's was opened after it. Its edits would go to the disk from
+ * somebody who had left it.
+ */
+export function carriesOnInFolder(): boolean {
+	for (const store of ["sessionStorage", "localStorage"] as const) {
+		try {
+			const last = globalThis[store].getItem(LAST_IN);
+			if (last !== null) return last !== "browser";
+		} catch {
+			// The next may answer.
+		}
+	}
+	return true;
+}
+
 /** Forgets one folder, or all of them when nothing is named. */
 export async function forgetFolder(id?: string): Promise<void> {
 	// Forgetting is a convenience: a store that refuses only leaves the folder

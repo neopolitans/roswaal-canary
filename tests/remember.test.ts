@@ -18,9 +18,15 @@
  * hand-rolled stub of that API would mostly test the stub.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { foldersFrom, PERMISSION_WAIT_MS, permissionFor } from "../src/web/remember.js";
+import {
+	carriesOnInFolder,
+	foldersFrom,
+	nowIn,
+	PERMISSION_WAIT_MS,
+	permissionFor,
+} from "../src/web/remember.js";
 
 /** A stand-in for a directory handle: the two members this module reads. */
 function handleFor(name: string): FileSystemDirectoryHandle {
@@ -93,6 +99,53 @@ describe("what the store's contents mean", () => {
 
 	it("has nothing to say about an empty store", () => {
 		expect(foldersFrom([], [])).toEqual([]);
+	});
+});
+
+describe("what a refresh carries on in", () => {
+	const storage = () => {
+		const held = new Map<string, string>();
+		return {
+			getItem: (key: string) => held.get(key) ?? null,
+			setItem: (key: string, value: string) => void held.set(key, value),
+		};
+	};
+	afterEach(() => vi.unstubAllGlobals());
+
+	it("is the folder, until a project of the browser's is opened after it", () => {
+		vi.stubGlobal("sessionStorage", storage());
+		vi.stubGlobal("localStorage", storage());
+		// Nothing noted yet: a folder from a build before this.
+		expect(carriesOnInFolder()).toBe(true);
+		nowIn("browser");
+		expect(carriesOnInFolder()).toBe(false);
+		nowIn("folder");
+		expect(carriesOnInFolder()).toBe(true);
+	});
+
+	it("is this tab's own, whatever another has opened since", () => {
+		const shared = storage();
+		const here = storage();
+		vi.stubGlobal("localStorage", shared);
+		vi.stubGlobal("sessionStorage", here);
+		nowIn("browser");
+		vi.stubGlobal("sessionStorage", storage());
+		nowIn("folder");
+		vi.stubGlobal("sessionStorage", here);
+		expect(carriesOnInFolder()).toBe(false);
+		// A new tab has only what they share.
+		vi.stubGlobal("sessionStorage", storage());
+		expect(carriesOnInFolder()).toBe(true);
+	});
+
+	it("is the folder where the browser keeps no notes", () => {
+		const refuse = () => {
+			throw new Error("SecurityError");
+		};
+		vi.stubGlobal("sessionStorage", { getItem: refuse, setItem: refuse });
+		vi.stubGlobal("localStorage", { getItem: refuse, setItem: refuse });
+		nowIn("browser");
+		expect(carriesOnInFolder()).toBe(true);
 	});
 });
 

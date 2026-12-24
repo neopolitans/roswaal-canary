@@ -35,6 +35,8 @@ describe("the Graphics and Place Editor pages' texts", () => {
 			"postEffects",
 			"outlineWidth",
 			"outlineThrough",
+			"fitTerrain",
+			"keepPivotEdit",
 		]);
 	});
 });

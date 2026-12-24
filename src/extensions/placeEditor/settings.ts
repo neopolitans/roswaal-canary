@@ -707,7 +707,7 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 			{
 				key: "keepPivotEdit",
 				title: "Keep Pivot on after Select",
-				help: "On, Pivot carries on when you go back to Move or Rotate. Off, Select turns it off.",
+				help: "Pivot carries on when you go back to Move or Rotate.",
 				type: "boolean",
 				default: false,
 				on: "On",

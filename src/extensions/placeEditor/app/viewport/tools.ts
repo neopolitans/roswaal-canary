@@ -39,8 +39,9 @@ export function picks(tool: Tool | null): boolean {
 export type DragMode = "orbit" | "look" | "pan" | "box" | "none";
 
 /**
- * What a press drags. A mouse's left-drag draws a box, or orbits with Alt;
- * with no tool it does nothing but Alt's orbit. Right-drag looks, middle-drag
+ * What a press drags. A mouse's left-drag draws a box, or orbits with Alt,
+ * and pans with Alt and Shift, for a trackpad whose two-finger press Windows
+ * often takes for a left one; with no tool it does nothing but Alt's. Right-drag looks, middle-drag
  * or Shift and a right-drag pans, and a finger orbits, or pans with Shift.
  * With `boxSelect` (the bar's Box, for a finger) a finger draws a box
  * instead, where a tool picks.
@@ -56,7 +57,7 @@ export function dragMode(
 		if (press.shiftKey) return "pan";
 		return boxSelect && picks(tool) ? "box" : "orbit";
 	}
-	if (press.altKey) return "orbit";
+	if (press.altKey) return press.shiftKey ? "pan" : "orbit";
 	return picks(tool) ? "box" : "none";
 }
 

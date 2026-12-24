@@ -72,6 +72,7 @@ describe("viewport tools", () => {
 		expect(dragMode(mouse(0), null)).toBe("none");
 		for (const tool of ["select", null] as const) {
 			expect(dragMode(mouse(0, { alt: true }), tool)).toBe("orbit");
+			expect(dragMode(mouse(0, { alt: true, shift: true }), tool)).toBe("pan");
 			expect(dragMode(mouse(2), tool)).toBe("look");
 			expect(dragMode(mouse(2, { shift: true }), tool)).toBe("pan");
 			expect(dragMode(mouse(1), tool)).toBe("pan");

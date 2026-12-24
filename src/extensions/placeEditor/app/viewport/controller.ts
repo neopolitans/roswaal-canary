@@ -8407,7 +8407,7 @@ export class ViewportController {
 	/**
 	 * The mouse: a click picks, as below. A left-drag draws a box and picks each
 	 * part whose centre is inside it, and with Shift adds them to what is
-	 * picked. Alt and a left-drag orbits round the point looked at, right-drag looks,
+	 * picked. Alt and a left-drag orbits round the point looked at (with Shift, pans), right-drag looks,
 	 * and middle-drag, or Shift and a right-drag, pans. Scroll zooms.
 	 *
 	 * Touch and pen: one finger orbits, or pans with Shift held, two fingers

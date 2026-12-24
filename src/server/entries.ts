@@ -89,8 +89,8 @@ export async function assertNoNameClash(project: OpenProject, relPath: string): 
 	const name = path.posix.basename(graph ? other : rel);
 	throw new UserError(
 		graph
-			? `A folder called ${name} is already here, so a graph called ${name} would make two instances of that name in Studio. To give a graph children, right-click it and choose New graph.`
-			: `A graph called ${name} is already here, so a folder called ${name} would make two instances of that name in Studio. To give the graph children, right-click it and choose New graph.`,
+			? `A folder called ${name} is already here, so a graph called ${name} would make two instances of that name. To give a graph children, right-click it and choose New graph.`
+			: `A graph called ${name} is already here, so a folder called ${name} would make two instances of that name. To give the graph children, right-click it and choose New graph.`,
 	);
 }
 

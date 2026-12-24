@@ -90,9 +90,7 @@ export function contributingPage(): DocPage {
 			{
 				t: "note",
 				kind: "good",
-				text:
-					"**Lune comes first.** Lune bugfixes and features are prioritized where feasible; " +
-					"Roblox Studio ones are still considered.",
+				text: "**Lune comes first.** Lune bugfixes and features are prioritized where feasible; Roblox ones are still considered.",
 			},
 			{
 				t: "ul",

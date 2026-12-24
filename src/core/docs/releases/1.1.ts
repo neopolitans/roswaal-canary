@@ -16,6 +16,8 @@ export const RELEASES_1_1: Release[] = [
 			"**Memory bar**: Settings › Graphics and the Rendering panel show the memory in use, about how much the 3D view uses, and the total. On the website, the 3D view's part, and a rough total where the browser gives one.",
 		],
 		changed: [
+			"Quality's Levels 22 to 25 are headed Roswaal Exclusive, and Level 21 is Standard.",
+			"The app and docs say more plainly what each thing does, in their own words.",
 			"New in the Rendering panel's Tests, all off: Tight strokes, Oil: small shader, Oil: half-size paint and Rest painted views. They aim to make painted looks faster and cooler on tablets. WebGPU.",
 			"Five more in Tests, all off: Terrain lights from the grid, Shaders without debug views, Rest under moving water, Water built for its switches, and Skip glow with no Neon in view (WebGL2).",
 			"Automatic picks the depth path for a still camera more accurately. Each device measures again once.",
@@ -54,7 +56,7 @@ export const RELEASES_1_1: Release[] = [
 			"Duplicate puts the copy in the nearest clear space straight above the original, and not to one side of it.",
 		],
 		fixed: [
-			"Branch, While Loop and the Inspector no longer call `if local` and `while local` a Studio beta.",
+			"Branch, While Loop and the Inspector no longer call `if local` and `while local` a beta.",
 			"A change made right after picking hundreds of instances no longer waits for Properties.",
 			"Undo is no longer greyed out after an edit when a project's place is opened again.",
 			"How many are picked is said in full beside the cross, on a full-size iPad too.",

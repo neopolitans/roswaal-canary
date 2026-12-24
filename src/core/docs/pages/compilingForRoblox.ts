@@ -13,7 +13,7 @@ export function compilingForRobloxPage(): DocPage {
 		slug: "compiling-for-roblox",
 		narrow: true,
 		title: "Compiling for Roblox",
-		summary: "How a graph becomes a Luau file that Rojo syncs into Studio.",
+		summary: "How a graph becomes a Luau file that Rojo syncs into your place.",
 		blocks: [
 			{
 				t: "p",
@@ -25,10 +25,7 @@ export function compilingForRobloxPage(): DocPage {
 			},
 			{
 				t: "p",
-				text:
-					"A graph is a `.nodescript` under `.roswaal/scripts`. Compiling it writes a `.luau` " +
-					"file to the same place under `src`, and [Rojo](https://rojo.space) syncs that into " +
-					"Studio. Roswaal never talks to Studio itself.",
+				text: "A graph is a `.nodescript` under `.roswaal/scripts`. Compiling it writes a `.luau` file to the same place under `src`, and [Rojo](https://rojo.space) syncs that into your place. Roswaal never talks to Studio itself.",
 			},
 			{
 				t: "p",
@@ -47,7 +44,7 @@ export function compilingForRobloxPage(): DocPage {
 			},
 			{
 				t: "table",
-				head: ["Kind", "File", "In Studio"],
+				head: ["Kind", "File", "In the place"],
 				rows: [
 					["Script", "`Greeter.server.luau`", "A `Script`, running on the server"],
 					[
@@ -135,9 +132,7 @@ export function compilingForRobloxPage(): DocPage {
 
 			{
 				t: "p",
-				text:
-					"Where each file lands in Studio is set by a node map, on " +
-					"[Rojo projects and node maps](rojo-projects).",
+				text: "Where each file lands in the place is set by a node map, on [Rojo projects and node maps](rojo-projects).",
 			},
 		],
 	};

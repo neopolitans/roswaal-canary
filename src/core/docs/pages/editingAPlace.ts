@@ -24,7 +24,7 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
-					"A project can keep its place, the `.rbxl` or `.rbxlx` Studio opens. This page is " +
+					"A project can keep its place, a `.rbxl` or `.rbxlx` file. This page is " +
 					"bringing one in, browsing and changing its instances, and writing your scripts into " +
 					"it. Drawing it in 3D is on [The Place Editor](place-in-3d); Rojo projects are on " +
 					"[Rojo projects and node maps](rojo-projects).",
@@ -60,8 +60,7 @@ export function editingAPlacePage(): DocPage {
 				t: "p",
 				text:
 					"When the project has a place, the Project panel switches between **Files** and " +
-					"**DataModel**. DataModel lists the place's instances as Studio's Explorer does: its " +
-					"usual services first and children by name. It lists the services that hold something " +
+					"**DataModel**. DataModel lists the place's instances: its usual services first, and children by name. It lists the services that hold something " +
 					"and those the project's Luau reaches. **Add Service to Explorer** opens the rest, " +
 					"grouped and searchable, and the one picked is listed from then on. Filter by name, " +
 					"or by a class name typed in full.",
@@ -70,8 +69,7 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
-					"As in Studio, `Ctrl` + click, `Cmd` on a Mac, adds an instance to what is picked, or " +
-					"takes it out. `Shift` + click picks every row from the last one you picked, and " +
+					"`Ctrl` + click, `Cmd` on a Mac, adds an instance to what is picked, or takes it out. `Shift` + click picks every row from the last one you picked, and " +
 					"`Ctrl` + `Shift` + click adds them. On a touch screen, turn " +
 					"on **Add to selection** beside the filter, and each tap adds a row or takes it out. " +
 					"What is picked here is picked in the 3D view too.",
@@ -79,8 +77,7 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
-					"Double-click or double-tap an instance to open the **Properties** panel on the right: " +
-					"its properties, tags and attributes under Studio's headings. While it is open it follows " +
+					"Double-click or double-tap an instance to open the **Properties** panel on the right: its properties, tags and attributes, in groups. While it is open it follows " +
 					"what you pick, and a reference goes to what it names. For a script a project file " +
 					"writes, **Open** opens that file, and its graph when one generates it. An asset id " +
 					"links to its page on the Creator Store. The pin in its header keeps what it shows in a " +
@@ -126,7 +123,7 @@ export function editingAPlacePage(): DocPage {
 					"Changes show at once and reach the place file when you save: `Ctrl` + `S`, or **Save** " +
 					"in the bar. Until then the place's tab has a dot, and closing it or leaving the page " +
 					"asks first. A save keeps a copy of the file as it was in `.roswaal/backups`, unless " +
-					"Roswaal saved it last. If Studio saves the file meanwhile, you pick which to keep.",
+					"Roswaal saved it last. If another app saves the file meanwhile, you pick which to keep.",
 			},
 			{
 				t: "table",
@@ -149,7 +146,7 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "note",
 				kind: "warn",
-				text: "**Close the place in Studio first.** Studio's next save puts back the values it has.",
+				text: "**Close the place in Roblox Studio first.** Its next save puts back the old values.",
 			},
 
 			{ t: "h", level: 2, text: "Adding, moving and deleting instances" },
@@ -167,7 +164,7 @@ export function editingAPlacePage(): DocPage {
 				rows: [
 					[
 						"Add Child…",
-						"Pick a class. The new instance is named after it and starts with Studio's defaults for a fresh one. With the place's 3D view open, a part or a Model goes in front of the camera",
+						"Pick a class. The new instance is named after it and starts with that class's defaults. With the place's 3D view open, a part or a Model goes in front of the camera",
 					],
 					[
 						"`Ctrl` + `I`, `Cmd` + `I` on a Mac",
@@ -204,7 +201,7 @@ export function editingAPlacePage(): DocPage {
 					],
 					[
 						"Copy as JSON",
-						"Copies the instance, or every one picked, as Studio's **Copy as JSON** does: paste it into Studio's Explorer. Children, references, fonts, BrickColors and mesh data are left out, as Studio leaves them, and a notice names them. Works with editing off",
+						"Copies the instance, or every one picked, as JSON, to paste into Roblox Studio's Explorer. Children, references, fonts, BrickColors and mesh data are left out, and a notice names them. Works with editing off",
 					],
 					[
 						"Delete",
@@ -222,9 +219,7 @@ export function editingAPlacePage(): DocPage {
 			},
 			{
 				t: "p",
-				text:
-					"Services stay where they are, and a class Studio only puts in one kind of parent, such " +
-					"as a **WrapLayer** in a MeshPart, is only offered there.",
+				text: "Services stay where they are, and a class that only goes in one kind of parent, such as a **WrapLayer** in a MeshPart, is only offered there.",
 			},
 			{
 				t: "p",
@@ -240,8 +235,7 @@ export function editingAPlacePage(): DocPage {
 				text:
 					"On by default, and turned off under **Settings → Experimental → Roswaal objects**. A " +
 					"Roswaal object is an effect Roblox has no class for, such as **SSREffect** or " +
-					"**SketchbookEffect**. In the place file it is a Folder tagged `RoswaalInstance`, so " +
-					"Studio opens and saves it as a Folder. Add one with **Add Child…** on Lighting, under " +
+					"**SketchbookEffect**. In the place file it is a Folder tagged `RoswaalInstance`, so the place opens anywhere, and it is kept as a Folder. Add one with **Add Child…** on Lighting, under " +
 					"Lighting and sky, and a **SketchbookStyle** on a part, a Model or clouds. " +
 					"[Roswaal objects](roswaal-objects) has each, its settings, and how a script reads one.",
 			},

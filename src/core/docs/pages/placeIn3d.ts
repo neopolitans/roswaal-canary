@@ -30,9 +30,7 @@ export function placeIn3dPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"Open the place from **Files**, or with its row at the top of **DataModel**. Workspace " +
-					"opens in its own tab, lit by the place's Lighting and Atmosphere, with Studio's saved " +
-					"camera drawn in yellow. While it is in front, only DataModel and Properties show, and " +
+					"Open the place from **Files**, or with its row at the top of **DataModel**. Workspace opens in its own tab, lit by the place's Lighting and Atmosphere, with the place's saved camera drawn in yellow. While it is in front, only DataModel and Properties show, and " +
 					"Properties describes the place until you pick something.",
 			},
 			{ t: "h", level: 2, text: "In this section" },
@@ -234,7 +232,7 @@ export function placeEditorMovingPage(): DocPage {
 					["Insert model…", "Puts a `.rbxm` or `.rbxmx` file in that instance, where you pressed"],
 					[
 						"Copy as JSON",
-						"Copies it as Studio's **Copy as JSON** does, to paste into Studio's Explorer. See [Editing a place](editing-a-place)",
+						"Copies it as JSON, to paste into Roblox Studio's Explorer. See [Editing a place](editing-a-place)",
 					],
 					["Save as model…", "Downloads what is picked as a `.rbxm`"],
 					[
@@ -487,13 +485,13 @@ export function placeEditorDrawingPage(): DocPage {
 					["The sun and sky", "The sun casts shadows; Ambient lights where the sky cannot reach"],
 					[
 						"Clouds",
-						"Terrain's Clouds: Cover, Density and Color, lit by the sun. Still, as in Studio; **Settings › Experimental › Preview GlobalWind** drifts them with GlobalWind. A [CloudEffect](roswaal-objects) adds more, and its CloudLayers more layers of other types, each as see-through as its Transparency. Below Level 10, drawn smaller and lit more simply",
+						"Terrain's Clouds: Cover, Density and Color, lit by the sun. Still, unless **Settings › Experimental › Preview GlobalWind** is on, which drifts them with GlobalWind. A [CloudEffect](roswaal-objects) adds more, and its CloudLayers more layers of other types, each as see-through as its Transparency. Below Level 10, drawn smaller and lit more simply",
 					],
 					["ColorCorrection and Blur", "Drawn; **Settings › Graphics** can turn them off"],
 					["ColorGrading", "TonemapperPreset Retro: the brighter, flatter look from before 2019"],
 					[
 						"Beams and ParticleEmitters",
-						"Moving as they do in Studio; a particle whose image is not downloaded is a soft dot",
+						"Moving; a particle whose image is not downloaded is a soft dot",
 					],
 					[
 						"Fire, Smoke and Sparkles",
@@ -593,9 +591,7 @@ export function placeEditorRenderingPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"Settings' **Quality**, and Picture's **Quality**, draws at one of Studio's 21 levels, or at " +
-					"one of four past them. How far each draws parts, and where glow and sharp shadows begin, " +
-					"were measured in Studio. Levels 22 to 25 draw as 21 and each adds one of Roswaal's own; " +
+					"Settings' **Quality**, and Picture's **Quality**, draws at one of 25 levels. Each sets how far parts are drawn, and which effects are on. Levels 22 to 25 draw as 21 and each adds one of Roswaal's own; " +
 					"Automatic never picks them.",
 			},
 			{
@@ -608,11 +604,11 @@ export function placeEditorRenderingPage(): DocPage {
 					["13–16", "Parts to 2,200–6,000 studs, SMAA, shadows reaching further"],
 					[
 						"17–21",
-						"Every part, soft edges, the sky in reflections, blur; sun shadows end about 600 studs from the camera, as Studio's do; 150% at 18 and the screen's native resolution from 19; 21 is As Studio. No level turns on MSAA: Settings' Antialiasing does",
+						"Every part, soft edges, the sky in reflections, blur; sun shadows end about 600 studs from the camera; 21 draws everything but Roswaal's extras. No level turns on MSAA: Settings' Antialiasing does",
 					],
 					[
 						"22",
-						"Realtime reflections: the place round the camera in reflections as well as the sky, which Studio does not draw, exact on every screen. Far shadows: the sun's shadows go on past where Studio's end. Material grain: Roswaal's own fine noise and patterns, which Studio draws at no level. CrackedLava glow: a halo round its cracks, which Studio does not draw",
+						"Realtime reflections: the place round the camera in reflections as well as the sky, exact on every screen. Far shadows: the sun's shadows go on into the distance. Material grain: Roswaal's own fine noise and patterns. CrackedLava glow: a halo round its cracks",
 					],
 					["23", "Realtime light objects: every pixel lit by each light, in any LightingStyle"],
 					["24", "Realtime ambient lighting: Realtime on every screen"],
@@ -637,9 +633,7 @@ export function placeEditorRenderingPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"Picture's **Quality** sets the switches as Settings' Quality does: **Level 21** is " +
-					"everything, as Studio draws it, and each level down takes away what costs most; " +
-					"**Beyond Studio** holds Levels 22 to 25. A switch changed by hand shows **Custom (from " +
+					"Picture's **Quality** sets the switches as Settings' Quality does: **Level 21** is everything but the **Roswaal Exclusive** Levels, 22 to 25, and each level down takes away what costs most. A switch changed by hand shows **Custom (from " +
 					"Level N)**. **Show** chooses what is shown, and stays as the level changes: **Final " +
 					"output**; **For your place**, the wireframe, overdraw, triangle density and the " +
 					"heatmaps, the place as the switches leave it, so the wireframe shows what culling left; " +
@@ -709,7 +703,7 @@ export function placeEditorRenderingPage(): DocPage {
 				rows: [
 					[
 						"**Gizmos**",
-						"Draws Attachments, welds and constraints over the view, and those of what is picked. Studio's camera shows where Studio's camera was when the place was saved",
+						"Draws Attachments, welds and constraints over the view, and those of what is picked. Saved camera shows where the camera was when the place was saved",
 					],
 					[
 						"**Performance**",
@@ -728,11 +722,7 @@ export function placeEditorRenderingPage(): DocPage {
 			{ t: "h", level: 2, text: "Roswaal fixes" },
 			{
 				t: "p",
-				text:
-					"These change the picture from Studio's on purpose, and start off. **Thin walls block " +
-					"sky** keeps closed rooms dark whatever their walls' thickness; Studio lets the sky " +
-					"through walls thinner than 4 studs. **Textured grass** draws Terrain's grass blades " +
-					"in the Grass material's texture; Studio draws them in flat colour.",
+				text: "These change how your place looks, and start off. **Thin walls block sky** keeps closed rooms dark whatever their walls' thickness; off, sky light comes through walls thinner than 4 studs. **Textured grass** draws Terrain's grass blades in the Grass material's texture; off, they are one flat colour.",
 			},
 			{
 				t: "p",

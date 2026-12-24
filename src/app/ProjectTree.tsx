@@ -646,7 +646,7 @@ export const ProjectTree = memo(function ProjectTree({
 							title={
 								realm.landing
 									? `${realm.folder}/, which Wally installs ${realm.label.toLowerCase()} packages into, lands in ${realm.landing}.`
-									: `${realm.folder}/: no node map syncs it, so Studio never sees these packages.`
+									: `${realm.folder}/: no node map syncs it, so these packages never reach your place.`
 							}
 							onClick={() => toggle(entry.path)}
 						>
@@ -1313,7 +1313,7 @@ const SECTIONS: readonly Section[] = [
 	{
 		id: "maps",
 		label: "Node maps",
-		hint: "Where your files land in Studio. Each map writes a Rojo project file.",
+		hint: "Where your files land in your place. Each map writes a Rojo project file.",
 	},
 	{
 		id: "packages",
@@ -1637,9 +1637,9 @@ function folderClass(entry: TreeEntry, isGraph: boolean): string {
 }
 
 const FOLDER_TITLE: Record<NonNullable<TreeEntry["role"]>, string> = {
-	service: "a service or container in Studio",
-	synced: "a Folder in Studio, synced by a node map",
-	script: "a script in Studio, with the rest of the folder as its children",
+	service: "a service or container in the place",
+	synced: "a Folder in the place, synced by a node map",
+	script: "a script in the place, with the rest of the folder as its children",
 	place: "only in the place; exporting with Add scripts writes it back",
 	packages: "Wally's packages, installed by wally install; Roswaal never writes here",
 };

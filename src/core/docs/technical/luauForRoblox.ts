@@ -163,8 +163,7 @@ export function luauForRobloxPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"Rojo decides what a file becomes in Studio from its name, so the class and run " +
-					"context are written into the name. A module returns what its **Module Exports** " +
+					"Rojo decides what a file becomes in the place from its name, so the class and run context are written into the name. A module returns what its **Module Exports** " +
 					"node is given. Where each file goes in the place is the node map's (§9.5), which " +
 					"becomes a Rojo project file.",
 			},

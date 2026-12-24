@@ -39,7 +39,7 @@ const BEYOND: Record<number, string> = {
 
 /** A level's name: Level 21's with As Studio, those past it with what they add. */
 export function levelLabel(level: number): string {
-	if (level === STUDIO_TOP) return `Level ${level} · As Studio`;
+	if (level === STUDIO_TOP) return `Level ${level} · Standard`;
 	const adds = BEYOND[level];
 	return adds ? `Level ${level} · ${adds}` : `Level ${level}`;
 }

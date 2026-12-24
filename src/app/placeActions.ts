@@ -89,10 +89,10 @@ export async function copyPlaceJson(stamp: string, indexes: number[]): Promise<v
 			leftOut.length
 				? {
 						title: what,
-						detail: `Left out, as Studio's JSON does not carry them: ${leftOut.join(", ")}.`,
+						detail: `Left out, as JSON does not carry them: ${leftOut.join(", ")}.`,
 						tone: "warn",
 					}
-				: { title: what, detail: "Paste it into Studio's Explorer.", icon: "copy" },
+				: { title: what, detail: "Paste it into Roblox Studio's Explorer.", icon: "copy" },
 		);
 	} catch (err) {
 		showToast({ title: "Nothing was copied", detail: errorMessage(err), tone: "warn" });

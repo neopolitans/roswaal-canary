@@ -138,7 +138,7 @@ function gameMap(name: string, makeId: () => string): NodeMap {
 }
 
 /** What git should leave alone: Studio's lock files and Rojo's sourcemap. */
-const GITIGNORE = `# Roblox Studio lock files
+const GITIGNORE = `# Lock files beside an open place
 /*.rbxlx.lock
 /*.rbxl.lock
 

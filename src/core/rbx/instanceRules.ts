@@ -44,7 +44,7 @@ export function classProblem(className: string): string | undefined {
 	const tags = known.tags ?? [];
 	if (tags.includes("Service")) return `${className} is a service, and a place has one`;
 	if (tags.includes("NotCreatable") || NOT_IN_PLACES.has(className))
-		return `Studio does not make a ${className} in a place`;
+		return `A ${className} cannot be added to a place`;
 	return undefined;
 }
 
@@ -70,7 +70,7 @@ export function parentProblem(className: string, parentClass: string): string | 
 export function targetProblem(className: string, topLevel: boolean): string | undefined {
 	if (topLevel) return "A service stays where it is";
 	if (!ENGINE.classes[className]) return `Roswaal does not know the class ${className} yet`;
-	if (classProblem(className)) return `Studio keeps a ${className} where it is`;
+	if (classProblem(className)) return `A ${className} stays where it is`;
 	return undefined;
 }
 
@@ -86,7 +86,7 @@ export function groupedProblem(
 ): string | undefined {
 	const problem = targetProblem(className, topLevel);
 	if (problem) return problem;
-	if (className === "Camera") return "Studio keeps a Camera where it is";
+	if (className === "Camera") return "A Camera stays where it is";
 	if (isSubclassOf(className, "Attachment") && isSubclassOf(parentClass, "BasePart"))
 		return `${/^[AEIOU]/.test(className) ? "An" : "A"} ${className} stays in its part`;
 	return undefined;

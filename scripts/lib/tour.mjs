@@ -1354,7 +1354,7 @@ export const SLIDES = [
 			["0.151.0", "from the locals in scope"],
 		],
 		doc: "docs/project-panel.html",
-		body: "The Project panel's DataModel tab lists your place as Studio's Explorer does. Drag an instance into Code Block: on a blank line it becomes a whole local, anywhere else the path alone, starting from a local that already holds part of the way.",
+		body: "The Project panel's DataModel tab lists your place's instances. Drag an instance into Code Block: on a blank line it becomes a whole local, anywhere else the path alone, starting from a local that already holds part of the way.",
 		keys: "Drag a row, or <kbd>Enter</kbd> on it and then on where it goes",
 		tryThis:
 			"Drag Config onto the blank line: it starts from <code>Shared</code>. Then try Shared itself, or Door into <code>print()</code>.",

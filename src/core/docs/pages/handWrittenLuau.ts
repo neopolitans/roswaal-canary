@@ -217,8 +217,7 @@ export function handWrittenLuauPage({ registry }: PageContext): DocPage {
 				kind: "info",
 				text:
 					"Code in these nodes is **parsed** before the file is written: a syntax mistake stops " +
-					"the build and points at its line. Names and types are not checked — that is still " +
-					"Luau's job, in Studio.",
+					"the build and points at its line. Names and types are not checked. Your script editor does that.",
 			},
 		],
 	};

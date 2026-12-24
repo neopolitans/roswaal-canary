@@ -6,7 +6,7 @@ directory except this file and `.gitignore`.
 
 ```sh
 roswaal serve      # editor at http://127.0.0.1:4471
-rojo serve         # sync the generated Luau into Studio
+rojo serve         # sync the generated Luau into your place
 ```
 
 Or compile once without the editor:

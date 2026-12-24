@@ -21,13 +21,12 @@ export function gettingStartedPage(): DocPage {
 	return {
 		slug: "getting-started",
 		title: "Getting started",
-		summary: "From an empty folder to a script running in Studio.",
+		summary: "From an empty folder to a script running in your place.",
 		blocks: [
 			{
 				t: "p",
 				text:
-					"Roswaal is not a Studio plugin. It writes `.luau` files next to your graphs, and " +
-					"[Rojo](https://rojo.space) syncs those into Studio like any other source file. That " +
+					"Roswaal is not a Studio plugin. It writes `.luau` files next to your graphs, and [Rojo](https://rojo.space) syncs those into your place like any other source file. That " +
 					"means the generated code is a file you can read, diff and commit.",
 			},
 			{ t: "h", level: 2, text: "Open a project" },
@@ -410,13 +409,12 @@ export function gettingStartedPage(): DocPage {
 					"**A generated file you edited by hand is not overwritten.** Recompile with force " +
 					"when you mean to replace it.",
 			},
-			{ t: "h", level: 2, text: "Getting it into Studio" },
+			{ t: "h", level: 2, text: "Getting it into your place" },
 			{
 				t: "p",
 				text:
 					"A **node map** describes where your files land in the DataModel, and compiles to a " +
-					"Rojo project file. Make one, point a folder at `src`, then run `rojo serve` and " +
-					"connect from the Studio plugin.",
+					"Rojo project file. Make one, point a folder at `src`, then run `rojo serve` and connect from Rojo's plugin in Roblox Studio.",
 			},
 			{
 				t: "p",

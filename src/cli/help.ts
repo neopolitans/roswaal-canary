@@ -31,7 +31,7 @@ function toolHelp(): string[] {
 		...CLI_OPTIONS.map(optionLine),
 		"",
 		dim("  Graphs live in .roswaal/scripts and compile to the outDir in roswaal.json."),
-		dim("  Rojo syncs the result; Roswaal never talks to Studio itself."),
+		dim("  Rojo syncs the result into your place."),
 	];
 }
 

@@ -46,7 +46,7 @@ export const PURPOSES = {
 	people: { label: "Players, teams and chat", dark: "#ff6b8b", light: "#be1844", glyph: "person" },
 	cloud: { label: "Data, network and platform", dark: "#7f95ff", light: "#3343c4", glyph: "cloud" },
 	studio: {
-		label: "Studio, plugins and the engine",
+		label: "Plugins and the engine",
 		dark: "#9aa2af",
 		light: "#5c636e",
 		glyph: "build",

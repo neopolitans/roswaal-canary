@@ -167,9 +167,7 @@ export function roswaalObjectsPage(): DocPage {
 			},
 			{
 				t: "p",
-				text:
-					"A Roswaal object is an effect Roblox has no class for. Only Roswaal's 3D view draws " +
-					"it: in Studio and in a game it does nothing.",
+				text: "A Roswaal object is an effect Roblox has no class for. Only Roswaal's 3D view draws it: in a game it does nothing.",
 			},
 
 			{ t: "h", level: 2, text: "What one is" },
@@ -178,8 +176,7 @@ export function roswaalObjectsPage(): DocPage {
 				text:
 					`In the place file a Roswaal object is a Folder tagged \`${ROSWAAL_TAG}\`, with a ` +
 					`\`${ROSWAAL_CLASS_ATTRIBUTE}\` attribute naming what it is and each setting as an ` +
-					"attribute beside it. Studio opens, saves and publishes it as a Folder, with Roswaal's " +
-					"icon in its Explorer, and its settings show under **Attributes**.",
+					"attribute beside it. Roblox Studio opens, saves and publishes it as a Folder, with Roswaal's icon in its Explorer, and its settings show under **Attributes**.",
 			},
 			{
 				t: "p",
@@ -388,7 +385,7 @@ export function roswaalObjectsPage(): DocPage {
 				t: "p",
 				text:
 					`An instance tagged \`${DOCS_SKETCHBOOK_IGNORE_TAG}\`, and everything in it, is drawn as ` +
-					"the place draws it, not as the page. Add the tag under **Tags** in Properties, or in Studio. " +
+					"the place draws it, not as the page. Add the tag under **Tags** in Properties. " +
 					"**Keep** set to `Keep` does the same for a whole material on a SketchbookMaterialProperties, " +
 					"and for a part or a Model on a SketchbookStyle. **Selection** set to `Ignore` does it for " +
 					"whatever is selected. Past **EdgeFade** they fade to paper with the rest of the page.",
@@ -412,8 +409,7 @@ export function roswaalObjectsPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"GlobalWind moves clouds only in a running experience, so Studio's editor and Roswaal " +
-					"show them still. **Settings › Experimental › Preview GlobalWind** moves them in the 3D " +
+					"GlobalWind moves clouds only in a running experience, so Roswaal shows them still. **Settings › Experimental › Preview GlobalWind** moves them in the 3D " +
 					"view as a running experience would. **Wind** `Off` keeps this effect's clouds still " +
 					"with the preview on, and `Always` moves them with it off.",
 			},

@@ -94,7 +94,7 @@ describe("places waiting in .roswaal/places", () => {
 		await post("/place/copy");
 		await fs.writeFile(path.join(root, "place.rbxl.lock"), "");
 		await expect(post("/place/use", { path: ".roswaal/places/place copy.rbxl" })).rejects.toThrow(
-			/open in Studio/,
+			/open in another app/,
 		);
 		expect(await there("place.rbxl")).toBe(true);
 	});

@@ -5,7 +5,7 @@ Visual scripting for Roblox Luau and Lune Luau. Graphs live on disk as
 source file.
 
 ```
-.roswaal/scripts/*.nodescript  →  roswaal  →  src/*.luau  →  rojo  →  Studio
+.roswaal/scripts/*.nodescript  →  roswaal  →  src/*.luau  →  rojo  →  your place
 ```
 
 **[Try it in your browser](https://roswaal.app/)** — no

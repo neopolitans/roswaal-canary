@@ -96,7 +96,7 @@ function leftOutLine(to: Format, kinds: readonly [string, number][]): string {
 		more > 0 ? `${listed.join(", ")} and ${more} more kind${s(more)}` : listed.join(", ");
 	return (
 		`Left out of the .${to}: ${total} propert${total === 1 ? "y" : "ies"} Roswaal cannot write yet ` +
-		`(${what}). Studio gives them its defaults.`
+		`(${what}). They go back to their defaults.`
 	);
 }
 
@@ -382,7 +382,7 @@ export function ExportMenu({
 									<span className="export-menu-note">
 										{shape === "zip"
 											? `A zip: graphs, Luau and the Rojo project${place ? `, with ${place.file.replace(/\.rbxlx?$/i, extension)} in its root` : ""}.`
-											: `${place?.file.replace(/\.rbxlx?$/i, extension)} alone, to open in Studio.`}
+											: `${place?.file.replace(/\.rbxlx?$/i, extension)} alone.`}
 									</span>
 								</span>
 							</div>
@@ -509,8 +509,8 @@ export function ExportMenu({
 											</span>
 											<span className="export-menu-note">
 												{chosen === "rbxl"
-													? "Binary, as Studio saves."
-													: "XML: Studio's older format, readable in a diff."}
+													? "Smaller, and quicker to open."
+													: "The older format, as text you can compare."}
 											</span>
 											{loses.length > 0 && (
 												<span className="export-menu-problem">{leftOutLine(chosen, loses)}</span>

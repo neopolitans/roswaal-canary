@@ -2871,7 +2871,7 @@ export const LIBRARY_NODES: NodeDef[] = [
 			"BrickColor.palette($in.index)",
 			[num("index", "Index", 1)],
 			"BrickColor",
-			"By position in the Studio palette.",
+			"By position in the BrickColor palette.",
 		),
 		pure(
 			"brickcolor.random",

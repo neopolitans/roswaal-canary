@@ -132,12 +132,12 @@ export function rojoProjectsPage(): DocPage {
 		narrow: true,
 		title: "Rojo projects and node maps",
 		summary:
-			"Bringing in a Rojo project or starting one, and the node maps that say where your files land in Studio.",
+			"Bringing in a Rojo project or starting one, and the node maps that say where your files land in your place.",
 		blocks: [
 			{
 				t: "p",
 				text:
-					"A Rojo project's `default.project.json` says where each folder lands in Studio. In " +
+					"A Rojo project's `default.project.json` says where each folder lands in the place. In " +
 					"Roswaal a node map writes it. This page is how a project comes in, how to start one, " +
 					"and how a map is built. Compiling is on [Compiling for Roblox](compiling-for-roblox), " +
 					"and the place on [Editing a place](editing-a-place).",
@@ -189,12 +189,8 @@ export function rojoProjectsPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"`roswaal new`, **Create** on the start page and **New project…** in the editor make a " +
-					"project with `place.rbxl` unless you say not to: the place Studio starts a new " +
-					"experience with. A 2048-stud `Baseplate` with its top at height 0, a 12-stud " +
-					"`SpawnLocation` standing on it at the centre, and Studio's sky, light and chat. " +
-					"Roswaal writes it itself rather than copying Studio's Baseplate template, and Studio " +
-					"makes the Camera and the Terrain when the file is opened. `roswaal export` writes the " +
+					"`roswaal new`, **Create** on the start page and **New project…** in the editor make a project with `place.rbxl` unless you say not to: a new place, ready to build in. It has a 2048-stud `Baseplate` with its top at height 0, a 12-stud `SpawnLocation` standing on it at the centre, and a new place's usual sky, light and chat. " +
+					"Roswaal writes it itself rather than copying Roblox Studio's Baseplate template. The Camera and the Terrain are made when the file is first opened there. `roswaal export` writes the " +
 					"project's scripts into it, with the folders they need. In the installed editor, " +
 					"**Choose…** beside New project's folder opens the system's folder dialog.",
 			},
@@ -377,7 +373,7 @@ export function rojoProjectsPage(): DocPage {
 						"Optional",
 						"A missing folder passes through instead of failing, as Rojo's optional path",
 					],
-					["Ignore unknown", "Rojo leaves alone anything in Studio that it did not put there"],
+					["Ignore unknown", "Rojo leaves alone anything in the place that it did not put there"],
 					[
 						"Ignore paths",
 						"Files under the path that Rojo should skip. Start one with `/` to write it from the project root",

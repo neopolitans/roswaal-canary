@@ -39,7 +39,7 @@ export function projectPanelPage(): DocPage {
 					],
 					[
 						"**Node maps**",
-						"Where your files land in Studio. A map's row shows the project file it writes, green when written as the map has it, and **Serving** on the one `rojo serve` reads; **Serve** on another swaps it in. Unfold a map for what it syncs; a row opens the map there. **clash** marks two maps writing one file, and neither writes it. **New map** makes one at the top",
+						"Where your files land in your place. A map's row shows the project file it writes, green when written as the map has it, and **Serving** on the one `rojo serve` reads; **Serve** on another swaps it in. Unfold a map for what it syncs; a row opens the map there. **clash** marks two maps writing one file, and neither writes it. **New map** makes one at the top",
 					],
 					[
 						"**Packages**",
@@ -47,7 +47,7 @@ export function projectPanelPage(): DocPage {
 					],
 					[
 						"**Place**",
-						"The place in use, marked in use, and the others waiting in `.roswaal/places`. **Open** shows the place in use in the Place Editor; **Use** swaps another one in, and is refused while Studio has either open. **Add** keeps a copy of the place, a place file or a baseplate there. A Roblox project with no place has **Add Place** here",
+						"The place in use, marked in use, and the others waiting in `.roswaal/places`. **Open** shows the place in use in the Place Editor; **Use** swaps another one in, and is refused while either is open in another app. **Add** keeps a copy of the place, a place file or a baseplate there. A Roblox project with no place has **Add Place** here",
 					],
 					[
 						"**Output**",
@@ -71,10 +71,7 @@ export function projectPanelPage(): DocPage {
 				t: "table",
 				head: ["Icon", "Means"],
 				rows: [
-					[
-						"A service's or container's own icon",
-						"A folder named for it, as Studio's Explorer shows it",
-					],
+					["A service's or container's own icon", "A folder with the service's name and icon"],
 					["A node map in the corner", "A folder a node map syncs; hover it for the map"],
 					["A faint folder saying empty", "A folder with nothing in it yet"],
 					[
@@ -85,7 +82,7 @@ export function projectPanelPage(): DocPage {
 					["A grey filled folder", "A Folder a node map syncs, under Output"],
 					[
 						"A blue filled folder",
-						"A script in Studio, with the rest of the folder as its children",
+						"A script in the place, with the rest of the folder as its children",
 					],
 					["A red filled folder", "`place/`: scripts only the place can hold"],
 					["A purple filled folder", "`Packages/`: Wally's packages"],
@@ -168,17 +165,13 @@ export function projectPanelPage(): DocPage {
 			{
 				t: "note",
 				kind: "info",
-				text:
-					"A graph and a folder of the same name side by side would be two instances Studio " +
-					"calls by one name, so Roswaal refuses to make or move one beside the other.",
+				text: "A graph and a folder of the same name side by side would be two instances with one name, so Roswaal refuses to make or move one beside the other.",
 			},
 
 			{ t: "h", level: 2, text: "Opening everything inside" },
 			{
 				t: "p",
-				text:
-					"`Shift` + click a folder, or an instance's arrow in DataModel, to open or close it " +
-					"with everything inside it, as in Studio's Explorer.",
+				text: "`Shift` + click a folder, or an instance's arrow in DataModel, to open or close it with everything inside it.",
 			},
 
 			{ t: "h", level: 2, text: "Dragging from the tree" },
@@ -194,7 +187,7 @@ export function projectPanelPage(): DocPage {
 				t: "p",
 				text:
 					"With a place, **Files** and **DataModel** sit at the right of the panel's heading. " +
-					"DataModel lists the place as Studio's Explorer does. Double-click an instance for " +
+					"DataModel lists the place's instances. Double-click an instance for " +
 					"**Properties**, on the right under the Inspector; on a tablet or a phone, double tap " +
 					"and it slides out. [Editing a place](editing-a-place) has the rest.",
 			},

@@ -58,7 +58,7 @@ export function writingAProfilePage(): DocPage {
 					],
 					[
 						"**The file it writes** (§10.6).",
-						"A `.luau` file per graph, named for what it becomes in Studio.",
+						"A `.luau` file per graph, named for what it becomes in the place.",
 					],
 					[
 						"**How its source code gives pins types** (§6.4).",

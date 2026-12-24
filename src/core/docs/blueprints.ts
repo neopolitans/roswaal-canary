@@ -41,8 +41,7 @@ export const BLUEPRINT_MAP: MappingSection[] = [
 		title: "The shape of a project",
 		blurb:
 			"The biggest adjustment is not the nodes. A Blueprint is an asset inside the engine; " +
-			"a Roswaal graph is a file on disk that compiles to a Luau file next to it. Rojo syncs " +
-			"that into Studio. Nothing about Roswaal runs inside the engine, and the generated code " +
+			"a Roswaal graph is a file on disk that compiles to a Luau file next to it. Rojo syncs that into your place. Nothing about Roswaal runs inside the engine, and the generated code " +
 			"is meant to be read.",
 		entries: [
 			{
@@ -399,8 +398,7 @@ export const BLUEPRINT_MAP: MappingSection[] = [
 				roswaal: "Attributes",
 				nodes: ["instance.getAttribute", "instance.setAttribute"],
 				note:
-					"Per-instance values set in Studio and read at runtime, which is the closest thing " +
-					"to an exposed Blueprint variable. Get Attribute returns nil when unset, and that " +
+					"Values set on each instance and read at runtime, which is the closest thing to an exposed Blueprint variable. Get Attribute returns nil when unset, and that " +
 					"is how you test for one.",
 			},
 			{

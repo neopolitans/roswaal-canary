@@ -70,7 +70,7 @@ body { background: var(--bg-canvas); color: var(--fg); font-family: "Segoe UI", 
     <div class="name"><h1>Roswaal</h1>${canary ? `<span class="chip">Canary</span>` : ""}</div>
     <p class="sub">Visual scripting for Luau, reimagined.</p>
   </div>
-  <p class="flow">.nodescript → .luau → Rojo → Studio</p>
+  <p class="flow">.nodescript → .luau → Rojo → your place</p>
 </div>
 </body>
 </html>

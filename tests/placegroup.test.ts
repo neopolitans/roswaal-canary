@@ -340,7 +340,7 @@ for (const format of ["binary", "xml"] as const) {
 					roswaal.change({ kind: "ungroup", targets: [roswaal.ref(one)] }, kept);
 				const part = "Workspace/Hull/B";
 				expect(group(part, "Workspace")).toThrow("A service stays where it is");
-				expect(group(part, "Workspace/View")).toThrow("Studio keeps a Camera where it is");
+				expect(group(part, "Workspace/View")).toThrow("A Camera stays where it is");
 				expect(group("Workspace/Hull/A/Pin")).toThrow("An Attachment stays in its part");
 				expect(group("Workspace/Hull/A/Joint")).toThrow("A Bone stays in its part");
 				expect(group(part, "Lighting/SSREffect")).toThrow("in different services");

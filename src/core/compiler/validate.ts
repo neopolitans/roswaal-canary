@@ -310,7 +310,7 @@ export function validate(script: NodeScript, registry: Registry): Diagnostic[] {
 				`Instance.new cannot make a ${name}: ` +
 				(isService(name)
 					? `it is a service. Get it with Get Service instead.`
-					: `it is a class others derive from, not one Studio can insert.`) +
+					: `it is a class others derive from, not one a script can make.`) +
 				(instead.length > 0 ? ` Make a ${instead.join(", a ")} instead.` : ""),
 			node: node.id,
 			pin: "className",

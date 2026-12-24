@@ -2594,7 +2594,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 		const answer = await ask({
 			kind: "form",
 			title: "Add an attribute",
-			message: `Added to ${target.name} in the place file, with Studio's default value.`,
+			message: `Added to ${target.name} in the place file, with its default value.`,
 			fields: [
 				{ id: "name", kind: "text", label: "Name", value: "" },
 				{
@@ -2697,7 +2697,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 	const roswaal = roswaalOn && shownInfo ? roswaalSection(shownInfo) : null;
 	// A Roswaal object is described as what it is, where Roblox's line is the Folder's.
 	const summary = shownAs
-		? `${ROSWAAL_CLASSES[shownAs].description} Roswaal's own: Studio sees a Folder.`
+		? `${ROSWAAL_CLASSES[shownAs].description} Roswaal's own: other apps and games see a Folder.`
 		: shownInfo?.summary;
 	const classGlyphOf = (size: number) =>
 		shownAs ? (
@@ -2841,7 +2841,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 				)}
 				{editable && target.studio && (
 					<p className="place-summary place-studio">
-						Studio has this place open. Its next save puts back the values it has.
+						Roblox Studio has this place open. Its next save puts back the old values.
 					</p>
 				)}
 				{problem ? (
@@ -3054,7 +3054,7 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 				)}
 				{editable && target.studio && (
 					<p className="place-summary place-studio">
-						Studio has this place open. Its next save puts back the values it has.
+						Roblox Studio has this place open. Its next save puts back the old values.
 					</p>
 				)}
 				{problem ? (
@@ -4290,7 +4290,7 @@ export function RoswaalSettings({
 						type="button"
 						className="tb"
 						disabled={edits.busy !== null}
-						title="Write each setting as an attribute, at the value shown, for Studio and scripts"
+						title="Write each setting as an attribute, at the value shown, for scripts to read"
 						onClick={async () => {
 							if (await edits.begin()) await edits.setRoswaal(unstored.setting, unstored.value);
 						}}

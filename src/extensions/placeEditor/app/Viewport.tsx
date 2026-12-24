@@ -1577,10 +1577,9 @@ const SCENE_WORDS = new Map(
 
 /** What Quality is here, as Settings' Quality. */
 const QUALITY_WORDS = {
-	help: "Studio's 21 levels, four past them, or Automatic.",
+	help: "Level 1 to 25, or Automatic.",
 	detail:
-		"A quality level sets the switches as Settings' Quality does. Levels 1 to 21 draw as " +
-		"Studio does; Beyond Studio's 22 to 25 each add one of Roswaal's own. Automatic moves " +
+		"A quality level sets the switches as Settings' Quality does. Levels 1 to 21 draw more as they go up. 22 to 25 each add one of Roswaal's own effects. Automatic moves " +
 		"with how fast frames are drawn, never past 21.",
 };
 
@@ -3577,7 +3576,7 @@ export function RenderPanel({
 													tight,
 												)}
 											</option>
-											<optgroup label="Beyond Studio">
+											<optgroup label="Roswaal Exclusive">
 												{QUALITY_PRESETS.filter((p) => (presetLevel(p.id) ?? 0) > STUDIO_TOP).map(
 													(p) => (
 														<option key={p.id} value={`quality:${presetLevel(p.id)}`}>
@@ -3586,7 +3585,7 @@ export function RenderPanel({
 													),
 												)}
 											</optgroup>
-											<optgroup label="As Studio">
+											<optgroup label="Standard">
 												{QUALITY_PRESETS.filter((p) => (presetLevel(p.id) ?? 0) <= STUDIO_TOP).map(
 													(p) => (
 														<option key={p.id} value={`quality:${presetLevel(p.id)}`}>

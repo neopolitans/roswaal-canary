@@ -1154,8 +1154,8 @@ export function App() {
 					"copy of the file as it was goes in .roswaal/backups first.",
 				points: [
 					target.studio
-						? "Studio has this place open. Its next save puts back the values it has, so close it first."
-						: "If Studio has this place open, its next save puts back the values it has.",
+						? "Roblox Studio has this place open. Its next save puts back the old values, so close it first."
+						: "If Roblox Studio has this place open, its next save puts back the old values.",
 					"Settings › Editing places › Enable Place Editing turns it off again.",
 				],
 				confirmLabel: "Enable Place Editing",

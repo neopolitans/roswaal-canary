@@ -101,7 +101,7 @@ export function wallyPackagesPage(): DocPage {
 						point: "Packages",
 					},
 					{
-						text: "Type the package as `scope/name`. Pick a **Realm** if it is not for both sides; under it, the window says where the realm lands in Studio.",
+						text: "Type the package as `scope/name`. Pick a **Realm** if it is not for both sides; under it, the window says where the realm lands in your place.",
 						picture: [ADD_PACKAGE],
 						point: "Package",
 					},

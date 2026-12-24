@@ -55,7 +55,7 @@ export const GIZMO_SWITCHES: readonly (readonly [keyof GizmoSettings, string])[]
 	["constraints", "Constraints"],
 	["welds", "Welds"],
 	["picked", "With the selection"],
-	["studioCamera", "Studio's camera"],
+	["studioCamera", "Saved camera"],
 ];
 
 /** How far from the camera a gizmo may be and still be drawn, in studs. */

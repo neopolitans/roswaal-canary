@@ -102,8 +102,8 @@ describe("Studio's rules", () => {
 	it("makes what Studio makes, and nothing else", () => {
 		expect(classProblem("Part")).toBeUndefined();
 		expect(classProblem("Lighting")).toMatch(/service/);
-		expect(classProblem("Player")).toMatch(/does not make/);
-		expect(classProblem("Terrain")).toMatch(/does not make/);
+		expect(classProblem("Player")).toMatch(/cannot be added to a place/);
+		expect(classProblem("Terrain")).toMatch(/cannot be added to a place/);
 		expect(classProblem("NoSuchClass")).toMatch(/does not know/);
 		const addable = addableClasses();
 		expect(addable).toEqual(
@@ -124,7 +124,7 @@ describe("Studio's rules", () => {
 
 	it("leaves services, and what Studio keeps, where they are", () => {
 		expect(targetProblem("Workspace", true)).toMatch(/service/);
-		expect(targetProblem("Terrain", false)).toMatch(/keeps/);
+		expect(targetProblem("Terrain", false)).toMatch(/stays where it is/);
 		expect(targetProblem("Part", false)).toBeUndefined();
 	});
 });

@@ -1531,7 +1531,7 @@ export class ApiSession {
 				const inUse = await findPlaceFile(project.root, project.config);
 				for (const one of [inUse, target]) {
 					if (one && (await exists(safeJoin(project.root, `${one}.lock`))))
-						throw new HttpError(409, `${one} is open in Studio. Close it there first.`);
+						throw new HttpError(409, `${one} is open in another app. Close it there first.`);
 				}
 				if (inUse && this.unsaved.has(path.join(project.root, inUse)))
 					throw new HttpError(409, `${inUse} has edits not saved. Save or discard them first.`);

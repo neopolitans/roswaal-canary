@@ -103,15 +103,12 @@ export function placeFileObjectsPage(): DocPage {
 					`The tag \`${ROSWAAL_TAG}\`. This is what marks it as Roswaal's.`,
 					`A string attribute \`${ROSWAAL_CLASS_ATTRIBUTE}\` naming its class, such as \`SSREffect\`.`,
 					"One attribute per setting, named as the setting is: `Intensity`, `MaxDistance`.",
-					`\`ExplorerIconContent\` set to its class's image, or Roswaal's mark (\`${ROSWAAL_ICON}\`), so Studio's Explorer shows it as Roswaal's.`,
+					`\`ExplorerIconContent\` set to its class's image, or Roswaal's mark (\`${ROSWAAL_ICON}\`), so Roblox Studio's Explorer shows it as Roswaal's.`,
 				],
 			},
 			{
 				t: "p",
-				text:
-					"A Folder without the tag is a Folder, whatever its attributes say. A new object is " +
-					"written with every setting, at its default, so Studio's Attributes and a script's " +
-					"`GetAttribute` see all of them from the start.",
+				text: "A Folder without the tag is a Folder, whatever its attributes say. A new object is written with every setting, at its default, so an Attributes panel and a script's `GetAttribute` see all of them from the start.",
 			},
 			{
 				t: "table",
@@ -123,13 +120,13 @@ export function placeFileObjectsPage(): DocPage {
 				]),
 			},
 
-			{ t: "h", level: 2, text: "A Folder, so Studio and games need nothing new" },
+			{ t: "h", level: 2, text: "A Folder, so nothing else needs to change" },
 			{
 				t: "ul",
 				items: [
-					"Studio opens, saves and publishes a Folder as it is. No plugin is needed, and nothing is lost on a round trip.",
-					"A Folder does nothing by itself, so in Studio and in a game a Roswaal object has no effect. Only Roswaal's 3D view draws it.",
-					"Tags and attributes are things Studio already shows and edits, and scripts can already read.",
+					"Roblox Studio opens, saves and publishes a Folder as it is. No plugin is needed, and nothing is lost on a round trip.",
+					"A Folder does nothing by itself, so a Roswaal object has no effect outside Roswaal. Only Roswaal's 3D view draws it.",
+					"Tags and attributes can already be seen and edited anywhere, and scripts can already read them.",
 					"No Roswaal class shares a name with a Roblox class, so the two are never confused.",
 				],
 			},
@@ -138,7 +135,7 @@ export function placeFileObjectsPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"A place may come from an older Roswaal, a newer one, or a hand edit in Studio. So " +
+					"A place may come from an older Roswaal, a newer one, or a hand edit. So " +
 					"each setting is read on its own, and anything it cannot use falls back to the default:",
 			},
 			{

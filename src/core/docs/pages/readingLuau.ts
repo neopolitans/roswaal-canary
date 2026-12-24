@@ -90,9 +90,7 @@ export function readingLuauPage(): DocPage {
 			},
 			{
 				t: "p",
-				text:
-					"In Code Block, `script` is the file the graph compiles to, so `script.Parent` means " +
-					"what it will in Studio.",
+				text: "In Code Block, `script` is the file the graph compiles to, so `script.Parent` means what it will in your place.",
 			},
 
 			{ t: "h", level: 2, text: "The place's instances" },

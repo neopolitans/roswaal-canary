@@ -118,17 +118,14 @@ export function robloxDemosPage({ registry }: PageContext): DocPage {
 		{ t: "h", level: 2, text: "Running it" },
 		{
 			t: "p",
-			text:
-				"Compile the project, then point Rojo at it and connect from Studio. Roswaal " +
-				"writes the `.luau` files and the project file; everything after that is Rojo's, " +
-				"and Roswaal never talks to Studio itself.",
+			text: "Compile the project, then point Rojo at it and connect from its plugin in Roblox Studio. Roswaal writes the `.luau` files and the project file; everything after that is Rojo's.",
 		},
 		{
 			t: "code",
 			lang: "sh",
 			text: code`
 				roswaal compile   # writes src/ and default.project.json
-				rojo serve        # then connect from Studio
+				rojo serve        # then connect from Rojo's plugin
 				`,
 		},
 		{

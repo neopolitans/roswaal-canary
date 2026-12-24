@@ -2941,7 +2941,7 @@ export const PROJECT_PANEL_HEAD: ToolbarSpec = {
 							on: 0,
 							name: "Files | DataModel",
 							where: "With a place",
-							what: "The project's files, or the place's instances as Studio's Explorer lists them.",
+							what: "The project's files, or the place's instances.",
 						},
 					],
 				},
@@ -3008,7 +3008,7 @@ export const PROJECT_TREE_WALLY: ToolbarSpec = {
 					synced: true,
 					badge: "ReplicatedStorage › Packages",
 					name: "A realm",
-					what: "Shared, Server or Dev: the folder Wally installs that realm into, and where a map lands it in Studio.",
+					what: "Shared, Server or Dev: the folder Wally installs that realm into, and where a map lands it in the place.",
 				},
 				{
 					t: "treeRow",
@@ -3293,7 +3293,7 @@ export const ADD_PACKAGE: ToolbarSpec = {
 					options: ["Shared", "Server", "Dev"],
 					on: 0,
 					name: "Realm",
-					what: "Which table of wally.toml the line goes in and which folder it installs into. Under it, where that folder lands in Studio.",
+					what: "Which table of wally.toml the line goes in and which folder it installs into. Under it, where that folder lands in the place.",
 				},
 			],
 		},
@@ -3426,7 +3426,7 @@ function placeRow(
 export const DATAMODEL_BROWSER: ToolbarSpec = {
 	id: "datamodel-browser",
 	title: "The DataModel browser",
-	summary: "The Project panel with DataModel chosen: the place, as Studio's Explorer lists it.",
+	summary: "The Project panel with DataModel chosen: the place's instances.",
 	chrome: "place",
 	groups: [
 		{
@@ -3677,7 +3677,7 @@ export const EXPORT_PANEL: ToolbarSpec = {
 					value: "",
 					options: [".rbxl", ".rbxlx (older)"],
 					on: 0,
-					note: "Binary, as Studio saves.",
+					note: "Smaller, and quicker to open.",
 					name: ".rbxl | .rbxlx (older)",
 					what: "The place's file type. The older `.rbxlx` leaves out a few properties, and lists them here.",
 				},

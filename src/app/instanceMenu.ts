@@ -87,7 +87,7 @@ export const COPY_JSON_ENTRY: InstanceActionEntry = {
 	label: "Copy as JSON",
 	icon: "copy",
 	action: "copyJson",
-	title: "Copy it as Studio's Copy as JSON does, to paste into Studio",
+	title: "Copy it as JSON, to paste into another place",
 };
 /** The picked instances as a .rbxm, downloaded. */
 export const SAVE_MODEL_ENTRY: InstanceActionEntry = {

@@ -5400,8 +5400,9 @@ export class WebGpuView implements ViewRenderer {
 		if (waits.length === 0) return false;
 		this.renderAsked = asked;
 		this.viewsPending = Promise.all(waits).then(() => {
-			if (this.renderAsked !== asked || this.destroyed) return;
+			if (this.renderAsked !== asked) return;
 			this.renderAsked = null;
+			if (this.destroyed) return;
 			this.applyRender(asked);
 			this.onRedraw?.();
 		});

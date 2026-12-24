@@ -44,7 +44,7 @@ describe("negative-impact choices", () => {
 			.flatMap((g) => g.settings)
 			.find((d) => d.key === NEGATIVE_IMPACT_KEY);
 		expect(decl).toMatchObject({
-			title: "Show Negative-Impact Settings",
+			title: "Show slower choices",
 			type: "boolean",
 			default: false,
 		});

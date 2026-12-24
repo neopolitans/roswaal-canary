@@ -1572,7 +1572,7 @@ const MARK_TITLE = {
 	stale: "Its graph is gone, so nothing writes it now. Remove it from its menu.",
 	"hand-written": "Written by hand, not by a graph. Import as graph turns it into one.",
 	imported: "Written by hand, with a graph imported from it.",
-	place: "A script only the place holds, which Modify RBXL writes.",
+	place: "A script only the place holds. Exporting with Add scripts writes it.",
 } as const;
 
 /** The node map's mark in an icon's corner, for a folder a map syncs. */
@@ -1640,7 +1640,7 @@ const FOLDER_TITLE: Record<NonNullable<TreeEntry["role"]>, string> = {
 	service: "a service or container in Studio",
 	synced: "a Folder in Studio, synced by a node map",
 	script: "a script in Studio, with the rest of the folder as its children",
-	place: "only in the place; Modify RBXL writes it back",
+	place: "only in the place; exporting with Add scripts writes it back",
 	packages: "Wally's packages, installed by wally install; Roswaal never writes here",
 };
 

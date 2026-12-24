@@ -1439,7 +1439,7 @@ export const EDITOR_BAR: ToolbarSpec = {
 					what:
 						"The left and right columns, then every panel: choose one to show or hide it, " +
 						"and bring back one you closed. A panel with nothing to show yet is greyed out. " +
-						"**Column buttons** in [Settings](settings) put the columns' own buttons in the bar.",
+						"**Panel buttons** in [Settings](settings) puts Project and Inspector in the bar.",
 				},
 				{
 					t: "icon",
@@ -1508,7 +1508,7 @@ export const EDITOR_BAR: ToolbarSpec = {
 					icon: "export",
 					name: "Export",
 					what:
-						"The project as a zip, or its place alone, as `.rbxl` or Legacy `.rbxlx`. " +
+						"The project as a zip, or its place alone, as `.rbxl` or `.rbxlx`. " +
 						"`Ctrl` + `Shift` + `E` opens it too. See [Editing a place](editing-a-place).",
 				},
 				{
@@ -3652,11 +3652,11 @@ export const EXPORT_PANEL: ToolbarSpec = {
 					label: "Before",
 					control: "segmented",
 					value: "",
-					options: ["Compile first", "Export as it is"],
+					options: ["Build first", "Export as it is"],
 					on: 0,
-					note: "Lobby changed since it was compiled; compiled first.",
-					name: "Compile first | Export as it is",
-					what: "Offered when a graph has changed since it was compiled, which in Manual mode would otherwise export its old Luau.",
+					note: "Lobby changed since it was built; built first.",
+					name: "Build first | Export as it is",
+					what: "Offered when a graph has changed since it was built. Without it, the old Luau is exported.",
 				},
 				{ t: "formSection", text: "Place file · place.rbxl" },
 				{
@@ -3664,22 +3664,22 @@ export const EXPORT_PANEL: ToolbarSpec = {
 					label: "Scripts",
 					control: "segmented",
 					value: "",
-					options: ["Modify RBXL", "Don't Modify RBXL"],
+					options: ["Add scripts", "Leave as it is"],
 					on: 0,
 					note: "Writes 12 scripts and adds 1.",
-					name: "Modify RBXL | Don't Modify RBXL",
-					what: "Modify writes the project's scripts into the copy of the place, and says how many; Don't sends the place as it was.",
+					name: "Add scripts | Leave as it is",
+					what: "Add scripts puts the project's scripts into the exported place, and says how many. Leave as it is sends the place as it was.",
 				},
 				{
 					t: "formRow",
 					label: "Save as",
 					control: "segmented",
 					value: "",
-					options: [".rbxl", ".rbxlx Legacy"],
+					options: [".rbxl", ".rbxlx (older)"],
 					on: 0,
 					note: "Binary, as Studio saves.",
-					name: ".rbxl | .rbxlx Legacy",
-					what: "The place's format. Legacy `.rbxlx` names any kinds of property Roswaal cannot write yet, which it leaves out.",
+					name: ".rbxl | .rbxlx (older)",
+					what: "The place's file type. The older `.rbxlx` leaves out a few properties, and lists them here.",
 				},
 				{ t: "formSection", text: "Next time" },
 				{

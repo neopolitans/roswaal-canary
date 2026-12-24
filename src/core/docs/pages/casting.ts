@@ -69,8 +69,8 @@ function castingBlocks(registry: Registry): Block[] {
 			text:
 				"**Shows**, in the Inspector, swaps the `::` for the node's name where that reads " +
 				"better — `::` is Luau's own and is the one symbol here nobody arrives already " +
-				"knowing. It is stored on the node, because it sets the pill's width; **New cast " +
-				"nodes** in Settings decides what a cast you drop today starts as.",
+				"knowing. It is stored on the node. **Settings → Nodes → Cast** sets what a new " +
+				"Cast shows.",
 		},
 		{
 			t: "p",
@@ -196,7 +196,7 @@ function castingBlocks(registry: Registry): Block[] {
 			kind: "info",
 			text:
 				"The match must be **exact**: the branch's classes and the cast's must be the same " +
-				"set, or the cast is written. **Settings → Compiling → Casts proved by a subclass** also " +
+				"set, or the cast is written. **Settings → Compiling → Skip unnecessary casts** also " +
 				'leaves one out when the branch proved a derived class — `IsA("Part")` for a ' +
 				"cast to `BasePart`.",
 		},

@@ -28,12 +28,12 @@ describe("Outline Mode's setting", () => {
 		const keys = PLACE_EDITING.flatMap((g) => g.settings).map((d) => d.key);
 		expect(keys.indexOf("outlineMode")).toBe(keys.indexOf("outlineWidth") + 1);
 		const mode = decl("outlineMode");
-		expect(mode?.title).toBe("Outline Mode");
+		expect(mode?.title).toBe("Outline shape");
 		expect(mode?.type).toBe("choice");
 		expect(mode?.type === "choice" && mode.choices.map((c) => c.label)).toEqual([
-			"Outline Silhouette",
-			"Axis-Aligned Bounds Box",
-			"World Aligned Bounds Box",
+			"Shape",
+			"Box",
+			"World box",
 		]);
 		expect(OUTLINE_MODES.map((m) => m.value)).toEqual(["silhouette", "axis", "world"]);
 	});

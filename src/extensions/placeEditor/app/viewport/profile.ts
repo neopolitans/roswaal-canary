@@ -54,7 +54,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
 	skyMaps: "Sky maps",
 	skyOpen: "Thin parts opened",
 	shadows: "Sun shadows",
-	lightGrid: "Light object grid",
+	lightGrid: "Light grid",
 	reflections: "Reflection cube",
 	skyCells: "Lighting cells",
 	lamps: "Half-size lights",
@@ -103,13 +103,13 @@ export const STAGE_HINTS: Record<Stage, string> = {
 		"The sun's and the sky's maps: drawn when the place, the sun or the camera's area changes.",
 	shadows: "The sun's shadow cascades, and a share of the near sky maps as the camera moves on.",
 	lightGrid:
-		"The light object grid's cells filled: the slices the camera newly reaches, or a whole grid when it goes up or down.",
+		"The light grid's cells filled: the slices the camera newly reaches, or a whole grid when it goes up or down.",
 	reflections: "Faces of the reflection cube drawn: a new one as the camera reaches a new cell.",
 	skyCells: "The lighting cells around the camera, found again from the near sky maps.",
 	skyOpen:
 		"The near sky maps with what is thinner than a window strut taken out, over the part of each map that is read: half a map a step as the camera moves on.",
 	lamps:
-		"Light objects, and the sky's light below Full, worked out at half or a quarter size: every part in view drawn again. Only with Light object grid Off.",
+		"Light objects, and the sky's light below Full, worked out at half or a quarter size: every part in view drawn again. Only with Light grid Off.",
 	glowSources:
 		"Neon and CrackedLava drawn for their glow, inside the glow's rectangle. With the place's depth copied for it on the lean depth path; on the full one, the solid parts' depth drawn first with it, which the place's pass takes up.",
 	glowBlur:

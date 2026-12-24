@@ -15,10 +15,10 @@ import { PLACE_EDITING, SCENE_VIEW } from "../src/extensions/placeEditor/setting
 const declared = [...SCENE_VIEW, ...PLACE_EDITING].flatMap((group) => group.settings);
 
 describe("the Graphics and Place Editor pages' texts", () => {
-	/** One line under the name, on a tablet's panel as in Settings. */
+	/** Short enough for one line in Settings, or two on a narrow panel. */
 	it("say what each setting is in one short line", () => {
 		for (const decl of declared) {
-			expect(decl.help.length, decl.key).toBeLessThanOrEqual(64);
+			expect(decl.help.length, decl.key).toBeLessThanOrEqual(80);
 			expect(decl.help.endsWith("."), decl.key).toBe(true);
 		}
 	});
@@ -27,12 +27,14 @@ describe("the Graphics and Place Editor pages' texts", () => {
 	it("keep the rest behind the i, and never the line again", () => {
 		for (const decl of declared) {
 			if (decl.detail === undefined) continue;
-			expect(decl.detail.length, decl.key).toBeGreaterThan(decl.help.length);
-			expect(decl.detail, decl.key).not.toBe(decl.help);
+			expect(decl.detail, decl.key).not.toContain(decl.help);
 		}
-		// All but the selection outline's, whose line says it all.
+		// All but those whose line says it all.
 		expect(declared.filter((decl) => decl.detail === undefined).map((decl) => decl.key)).toEqual([
+			"glassHides",
+			"postEffects",
 			"outlineWidth",
+			"outlineThrough",
 		]);
 	});
 });

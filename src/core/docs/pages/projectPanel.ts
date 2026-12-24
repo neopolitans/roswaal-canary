@@ -35,7 +35,7 @@ export function projectPanelPage(): DocPage {
 				rows: [
 					[
 						"**Graphs**",
-						"Your graphs, from the services down. The folder they live in is a setting, Settings › Compiling › Graphs live in, so it is not a row. **New graph** makes one at the top",
+						"Your graphs, from the services down. The folder they live in is a setting, Settings › Compiling › Graphs folder, so it is not a row. **New graph** makes one at the top",
 					],
 					[
 						"**Node maps**",
@@ -162,8 +162,8 @@ export function projectPanelPage(): DocPage {
 				t: "p",
 				text:
 					"Deleting a graph deletes the Luau Roswaal wrote for it. A script whose last child " +
-					"goes stays in its folder, unless **Settings › Compiling › When the last child goes** " +
-					"moves it back out.",
+					"goes stays in its folder, unless **Settings › Compiling › Tidy empty script folders** " +
+					"is on.",
 			},
 			{
 				t: "note",

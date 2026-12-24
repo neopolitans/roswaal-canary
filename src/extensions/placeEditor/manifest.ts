@@ -30,7 +30,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		{ title: "Graphics and Benchmark", what: "Their pages in Settings.", kind: "Settings" },
 		{
 			title: "Selection and handles",
-			what: "On Settings' Place Editor page, beside Enable Place Editing.",
+			what: "On Settings' Editing places page.",
 			kind: "Settings",
 		},
 	],

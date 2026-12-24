@@ -280,8 +280,13 @@ function cpuBound(s: BenchmarkStationResult): boolean {
 	);
 }
 
-/** The Graphics settings a run records, by their names in Settings: see BenchmarkResult.settings. */
-const RECORDED: [key: string, name: string][] = [
+/**
+ * The Graphics settings a run records: see BenchmarkResult.settings. These
+ * names are what saved result and profile files hold, and runs are compared by
+ * them, so they stay as they are when Settings renames a setting (as
+ * 1.1.0-rc.31 did).
+ */
+export const RECORDED: readonly (readonly [key: string, name: string])[] = [
 	["quality", "Quality"],
 	["renderScale", "Render scale"],
 	["frameRate", "Frame rate"],
@@ -304,6 +309,26 @@ const RECORDED: [key: string, name: string][] = [
 	["textureCompression", "Texture compression"],
 	["depthPath", "Depth path (test)"],
 ];
+
+/** The Graphics settings a profile's Device rows show, by key; the report and the file have them all. */
+export const PROFILE_SETTINGS = [
+	"frameRate",
+	"renderScale",
+	"lightGrid",
+	"lampResolution",
+	"ambientLighting",
+	"skyReach",
+	"skyResolution",
+] as const;
+
+/** What a run recorded for a setting, by its key; undefined where the file has none. */
+export function recordedSetting(
+	settings: Readonly<Record<string, string>> | undefined,
+	key: string,
+): string | undefined {
+	const name = RECORDED.find(([k]) => k === key)?.[1];
+	return name === undefined ? undefined : settings?.[name];
+}
 
 /** Graphics' settings as a run found them, by name, each value as Settings words it near enough. */
 export function benchmarkSettings(options: object): Record<string, string> {

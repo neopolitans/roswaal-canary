@@ -8202,7 +8202,7 @@ fn at(c: vec2i) -> u32 {
 	private silhouettePipes(): NonNullable<WebGpuView["silPipes"]> | null {
 		if (this.silPipes?.samples === this.samples) return this.silPipes;
 		const samples = this.samples;
-		const key = `Outline Silhouette's pipelines (${samples} samples)`;
+		const key = `The Shape outline's pipelines (${samples} samples)`;
 		if (this.building.has(key)) return null;
 		const module = this.partModule;
 		const buffers = this.partBuffers;

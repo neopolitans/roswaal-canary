@@ -130,7 +130,7 @@ export function automaticLines(
 			label: "This device",
 			value: "Lighter choices",
 			detail:
-				"4 GB of memory or less: where they are Automatic, Ambient lighting and Light object grid are Grid and 4 studs, surface reflections come from the grid, antialiasing is FXAA for SMAA, textures are filtered without anisotropy, sun maps are at most 1024 and drawn one a frame while moving, sky and sun maps hold 16 bits, near sky light waits for the camera to rest, and Dynamic goes to 40%. Any of them set by hand stays as set.",
+				"4 GB of memory or less: where they are Automatic, Ambient lighting and Light grid are Grid and 4 studs, surface reflections come from the grid, antialiasing is FXAA for SMAA, textures are filtered without anisotropy, sun maps are at most 1024 and drawn one a frame while moving, sky and sun maps hold 16 bits, near sky light waits for the camera to rest, and Dynamic goes to 40%. Any of them set by hand stays as set.",
 		});
 	return lines;
 }

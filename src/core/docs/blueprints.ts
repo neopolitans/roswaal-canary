@@ -134,7 +134,7 @@ export const BLUEPRINT_MAP: MappingSection[] = [
 					"before it surprises you: Roswaal **writes a comment's header into the generated " +
 					"Luau**, above the code of the nodes it encloses. Unreal keeps a comment entirely " +
 					"in the editor and so does every other visual scripting tool, so this is the " +
-					"habit to unlearn — or to keep, with **Settings → Compiling → Comment headers** " +
+					"habit to unlearn — or to keep, with **Settings → Compiling → Comments in the Luau** " +
 					"turned off. It is on by default because a generated file here is committed and " +
 					"read beside hand-written Luau, and explaining the same block twice is the " +
 					"alternative.",

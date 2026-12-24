@@ -62,7 +62,7 @@ const s = (n: number) => (n === 1 ? "" : "s");
 /** A place's format, by its file name. Mirrors `placeFormatOf` in core/rbx/serialize.ts. */
 const formatOf = (file: string): Format => (/\.rbxlx$/i.test(file) ? "rbxlx" : "rbxl");
 
-/** What Modify RBXL would do, in one line, from the report the dry run gave. */
+/** What Add scripts would do, in one line, from the report the dry run gave. */
 function summary(file: string, report: PlaceReport): string {
 	const parts: string[] = [];
 	if (report.scripts) parts.push(`writes ${report.scripts} script${s(report.scripts)}`);
@@ -413,13 +413,13 @@ export function ExportMenu({
 									{stale.length ? (
 										<>
 											<span className="segmented" role="group" aria-label="Before exporting">
-												{choice(true, compileFirst, setCompileFirst, "Compile first")}
+												{choice(true, compileFirst, setCompileFirst, "Build first")}
 												{choice(false, compileFirst, setCompileFirst, "Export as it is")}
 											</span>
 											<span className="export-menu-note">
 												{compileFirst
-													? `${names(stale)} changed since ${stale.length === 1 ? "it was" : "they were"} compiled; compiled first.`
-													: `${names(stale)} export${stale.length === 1 ? "s" : ""} the Luau last compiled.`}
+													? `${names(stale)} changed since ${stale.length === 1 ? "it was" : "they were"} built; built first.`
+													: `${names(stale)} export${stale.length === 1 ? "s" : ""} the Luau last built.`}
 											</span>
 										</>
 									) : (
@@ -437,8 +437,8 @@ export function ExportMenu({
 										<span className="export-menu-label">Scripts</span>
 										<span className="export-menu-control">
 											<span className="segmented" role="group" aria-label="Scripts">
-												{choice(true, modify, setModify, "Modify RBXL")}
-												{choice(false, modify, setModify, "Don't Modify RBXL")}
+												{choice(true, modify, setModify, "Add scripts")}
+												{choice(false, modify, setModify, "Leave as it is")}
 											</span>
 											<span className="export-menu-note">
 												{modify ? summary(place.file, report) : "The place's scripts as they were."}
@@ -503,7 +503,7 @@ export function ExportMenu({
 													chosen,
 													setFormat,
 													<>
-														.rbxlx <span className="export-menu-legacy">Legacy</span>
+														.rbxlx <span className="export-menu-legacy">(older)</span>
 													</>,
 												)}
 											</span>

@@ -5495,7 +5495,7 @@ export class WebGl2View implements ViewRenderer {
 		gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
 		const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
 		if (status !== gl.FRAMEBUFFER_COMPLETE)
-			this.noteGpuError(`Outline Silhouette's mask is not complete (${glName(gl, status)})`);
+			this.noteGpuError(`The Shape outline's mask is not complete (${glName(gl, status)})`);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		this.silTargets = { width, height, mask, depth, fbo };
 		return this.silTargets;
@@ -5521,7 +5521,7 @@ export class WebGl2View implements ViewRenderer {
 			};
 		} catch (err) {
 			this.silFailed = true;
-			this.noteGpuError(`Outline Silhouette's shaders did not build: ${String(err)}`);
+			this.noteGpuError(`The Shape outline's shaders did not build: ${String(err)}`);
 			return;
 		}
 		const { width: w, height: h } = this;

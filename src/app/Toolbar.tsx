@@ -352,7 +352,7 @@ export function ProjectBar(props: ProjectBarProps) {
 						{!phone && (
 							<button
 								className="tb icon-only"
-								title="Export — the project as a zip, or its place as .rbxl or Legacy .rbxlx (Ctrl+Shift+E)"
+								title="Export — the project as a zip, or its place as .rbxl or .rbxlx (Ctrl+Shift+E)"
 								aria-label="Export"
 								{...{ [EXPORT_ANCHOR]: "" }}
 								onClick={props.onExport}
@@ -445,7 +445,7 @@ export function ProjectBar(props: ProjectBarProps) {
 						)}
 						<button
 							className="tb icon-only"
-							title="Export — the project as a zip, or its place as .rbxl or Legacy .rbxlx (Ctrl+Shift+E)"
+							title="Export — the project as a zip, or its place as .rbxl or .rbxlx (Ctrl+Shift+E)"
 							aria-label="Export"
 							{...{ [EXPORT_ANCHOR]: "" }}
 							onClick={props.onExport}

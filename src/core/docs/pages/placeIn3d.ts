@@ -165,7 +165,7 @@ export function placeEditorMovingPage(): DocPage {
 					["Pick the part itself", "`Alt` + click, or hold a finger on it"],
 					[
 						"Pick one Model further in each time",
-						"`Alt` + click, or hold a finger on it, with **Settings › Editing places › Alt-click** on",
+						"`Alt` + click, or hold a finger on it, with **Settings › Editing places › Alt-click steps into Models** on",
 					],
 					[
 						"Add to what is picked, or take out",
@@ -173,7 +173,7 @@ export function placeEditorMovingPage(): DocPage {
 					],
 					[
 						"Add the part itself, or take it out",
-						"`Ctrl` + `Alt` + click, `Cmd` + `Alt` on a Mac, whether or not Alt-click steps in",
+						"`Ctrl` + `Alt` + click, `Cmd` + `Option` on a Mac, whether or not Alt-click steps into Models",
 					],
 					["Pick every part in a box", "Drag a box: a part is in when its centre is"],
 					["Add a box's parts", "`Shift` or `Ctrl` + drag a box"],
@@ -200,10 +200,9 @@ export function placeEditorMovingPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"What is picked is outlined square to itself by default: a part to its own sides, a " +
-					"model to its pivot, as Studio's selection box is. Settings › Editing places › Outline " +
-					"Mode outlines it square to the world instead, or follows its own shape on the screen, " +
-					"a model's outer edge only. Parts in front hide the outline unless Hidden edges is on. " +
+					"What is picked is outlined by a box that turns with it. **Settings › Editing places › " +
+					"Outline shape** keeps the box square to the world, or traces the edge of what is " +
+					"picked. Parts in front hide the outline unless **See outline through parts** is on. " +
 					"One thing picked shows its pivot as a white dot, over everything in front of it.",
 			},
 			{ t: "h", level: 2, text: "The menu" },
@@ -333,7 +332,7 @@ export function placeEditorMovingPage(): DocPage {
 					],
 					[
 						"Move the touch controls",
-						"**Settings › Editing places › Touch controls › Arrange…**: drag the sticks, and Up and Down, then Save. Upright and sideways are saved apart. On a phone held sideways, Up and Down alone move",
+						"**Settings › Editing places › Touch controls › Arrange…**: move the sticks and buttons, then Save. Upright and sideways are saved apart. On a phone held sideways, Up and Down alone move",
 					],
 					["Frame what is picked, or everything", "`F`, or `Home`"],
 					["Look along an axis", "Click its end on the axes, bottom right"],
@@ -343,8 +342,8 @@ export function placeEditorMovingPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"With **Settings › Canvas › Scrolling the graph** on Automatic or Pan, two fingers move " +
-					"the camera, on a Windows laptop too. A mouse wheel's notch still zooms. **Settings › Canvas › Flip trackpad sideways** and **Flip trackpad up and down** each turn it the other way.",
+					"With **Settings › Canvas › Scrolling** on Automatic or Pan, two fingers move " +
+					"the camera, on a Windows laptop too. A mouse wheel's notch still zooms. **Settings › Canvas › Flip horizontal camera controls** and **Flip vertical camera controls** each turn it the other way.",
 			},
 			{
 				t: "table",
@@ -436,7 +435,7 @@ export function placeEditorEditingPage(): DocPage {
 					"takes a handle from 22 pixels away. Handles that cannot drag are grey, and the " +
 					"view says why. A picked Folder moves, turns and scales the parts and models in it " +
 					"together, about their middle; it has no pivot to edit. **Settings › Editing places › " +
-					"Gizmo size** draws them larger or smaller. A Locked part stays put. While a " +
+					"Handle size** draws them larger or smaller. A Locked part stays put. While a " +
 					"handle is dragged, how far it has gone shows by the pointer, above a finger: " +
 					"`+12 X` studs, `+45° Z`, a part's change of size, or `×1.50` for a model scaled whole.",
 			},
@@ -472,8 +471,8 @@ export function placeEditorDrawingPage(): DocPage {
 					["Neon", "Glowing; the place's Bloom sets how much"],
 					[
 						"Glass",
-						"See-through Glass hides the see-through parts behind it, as Studio's does. " +
-							"**Settings › Graphics** can let them show",
+						"Glass hides see-through parts behind it. **Settings › Graphics › Glass hides " +
+							"see-through parts** can let them show",
 					],
 					[
 						"Decals, Textures, meshes and the sky",
@@ -516,8 +515,8 @@ export function placeEditorDrawingPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"It draws with WebGPU, or WebGL2 where the browser has no WebGPU. **Settings › Scene " +
-					"view** chooses.",
+					"It draws with WebGPU, or WebGL2 where the browser has no WebGPU. **Settings › " +
+					"Graphics › Renderer** chooses.",
 			},
 			{ t: "h", level: 2, text: "Devices" },
 			{
@@ -713,7 +712,7 @@ export function placeEditorRenderingPage(): DocPage {
 					],
 					[
 						"**Performance**",
-						"Frustum culling: parts out of view are not drawn. Occlusion culling, off at every level, leaves out meshes behind solid parts while the camera is still: turn it on where a place hides many detailed meshes behind walls. Far light grid: the light object grid's coarser layers, out to about 1,024 studs; off, it ends about 256 studs away.",
+						"Frustum culling: parts out of view are not drawn. Occlusion culling, off at every level, leaves out meshes behind solid parts while the camera is still: turn it on where a place hides many detailed meshes behind walls. Far light grid: the light grid's coarser layers, out to about 1,024 studs; off, it ends about 256 studs away.",
 					],
 					[
 						"**Light ranges**",

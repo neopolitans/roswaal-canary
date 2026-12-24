@@ -80,7 +80,7 @@ Roswaal won't be porting the full editor at this time. The technical debt that
 would bring, to a project still working on its own tooling, is massive, and a
 strain on the limited resources I have, even with Claude working beside me.
 
-We can bring over the Place Editor's UX design as a plugin, as many plugins have
+We're trying out the Place Editor's UX design as a plugin, as many plugins have
 done over the years, as a start.
 
 If you've asked for a plugin hoping for a port of the full editor suite, what

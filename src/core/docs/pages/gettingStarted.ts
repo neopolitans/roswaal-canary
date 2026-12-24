@@ -33,7 +33,7 @@ export function gettingStartedPage(): DocPage {
 				t: "note",
 				kind: "info",
 				text:
-					"**Asked for a plugin?** The full editor won't be ported at this time. The Place Editor's design may come over as one, as a start. " +
+					"**Asked for a plugin?** The full editor won't be ported at this time. We're trying out the Place Editor's design as one, as a start. " +
 					"[Tell us what a plugin would fix for you](https://github.com/neopolitans/Roswaal/issues/new/choose): setting up Rojo, having everything in one application, or jumping between scripts and graphs.",
 			},
 			{ t: "h", level: 2, text: "Open a project" },

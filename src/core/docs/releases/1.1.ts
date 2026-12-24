@@ -15,12 +15,20 @@ export const RELEASES_1_1: Release[] = [
 		added: [
 			"**Memory bar**: Settings › Graphics and the Rendering panel show the memory in use, about how much the 3D view uses, and the total. On the website, the 3D view's part, and a rough total where the browser gives one.",
 		],
-		fixed: ["A search in Settings that finds nothing says so."],
+		changed: [
+			"New in the Rendering panel's Tests, all off: Tight strokes, Oil: small shader, Oil: half-size paint and Rest painted views. They aim to make painted looks faster and cooler on tablets. WebGPU.",
+		],
+		fixed: [
+			"Sketch lines no longer leave ghosts behind them when the view runs slowly.",
+			"PainterlyEffect's strokes settle as quickly at a low frame rate as at a high one.",
+			"A search in Settings that finds nothing says so.",
+		],
 	},
 	{
 		version: "1.1.0-rc.31",
 		date: "2026-12-24",
-		headline: "Release candidate 31: tiled duplicates, groups, phone layouts, and Settings in fewer words.",
+		headline:
+			"Release candidate 31: tiled duplicates, groups, phone layouts, and Settings in fewer words.",
 		added: [
 			"A phone held upright has the 3D view's bar: the four tools, Undo, Redo and More.",
 			"**Tiled duplicates**: repeat what is picked as a line, a grid, stairs or a ring. Drag the arrows or type the numbers, and see the copies before you make them. They go in a Folder with the original, in one step to undo.",

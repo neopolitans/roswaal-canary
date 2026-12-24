@@ -378,6 +378,10 @@ export function settingsPage(): DocPage {
 						"Off by default: Alt-click or a long press selects the part. On, each one goes one Model deeper. `Ctrl` + `Alt` + click (`Cmd` + `Option` on a Mac) always adds the part.",
 					],
 					[
+						"Fit all includes Terrain",
+						"On by default: **Fit all** (`Home`) frames the Terrain and its water with your parts. Off, your parts alone.",
+					],
+					[
 						"Handle size",
 						"0.1× to 10×, and 1× by default, for Move, Rotate, Scale and Pivot. Larger handles are easier to grab.",
 					],

@@ -316,6 +316,8 @@ export interface PlaceEditorSettings {
 	outlineThrough: boolean;
 	/** Alt and a click picks one Model further in each time, rather than the part. */
 	altClickSteps: boolean;
+	/** Fit all frames the Terrain with the parts. */
+	fitTerrain: boolean;
 	/** How large the handles are drawn, 0.1 to 10 times: see GIZMO_SIZES. */
 	gizmoSize: string;
 	/** See-through Glass hides the see-through parts behind it, as Studio's does. */
@@ -464,8 +466,7 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 				key: "skyReach",
 				title: "Sky shade distance",
 				help: "How far away roofs and rooms are shaded.",
-				detail:
-					"Shorter is faster. Automatic is 512 studs, and Unlimited from Level 24.",
+				detail: "Shorter is faster. Automatic is 512 studs, and Unlimited from Level 24.",
 				type: "choice",
 				default: "auto",
 				choices: VIEWPORT_SKY_REACHES,
@@ -669,6 +670,20 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 				detail: "Ctrl+Alt-click (Cmd+Option on a Mac) always adds the part.",
 				type: "boolean",
 				default: false,
+				on: "On",
+				off: "Off",
+			},
+		],
+	},
+	{
+		title: "Camera",
+		settings: [
+			{
+				key: "fitTerrain",
+				title: "Fit all includes Terrain",
+				help: "Off, it frames your parts alone.",
+				type: "boolean",
+				default: true,
 				on: "On",
 				off: "Off",
 			},

@@ -109,6 +109,7 @@ describe("the Place Editor page", () => {
 			"outlineMode",
 			"outlineThrough",
 			"altClickSteps",
+			"fitTerrain",
 			"gizmoSize",
 		]);
 		const graphics = PLACE_EDITOR.pages.find((p) => p.id === "scene");

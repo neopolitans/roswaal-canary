@@ -12,7 +12,10 @@ export const RELEASES_1_1: Release[] = [
 		version: "1.1.0-rc.33",
 		date: "2026-12-24",
 		headline: "Release candidate 33: faster undo, and a key for Duplicate.",
-		added: ["`Ctrl` + `D` duplicates what is picked in the place: `Cmd` + `D` on a Mac."],
+		added: [
+			"`Ctrl` + `D` duplicates what is picked in the place: `Cmd` + `D` on a Mac.",
+			"**Fit all** frames the Terrain too. Settings › Editing places › Fit all includes Terrain turns that off.",
+		],
 		changed: [
 			"Undoing or redoing a property shows in the 3D view as you press.",
 			"Several undos pressed quickly are made together, and the place is written once.",

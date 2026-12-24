@@ -810,6 +810,7 @@ export function App() {
 						: Number(sceneView.frameRate),
 				altClickSteps: sceneView.altClickSteps,
 				gizmoSize: gizmoScale(sceneView.gizmoSize),
+				fitTerrain: sceneView.fitTerrain !== false,
 				renderScale:
 					sceneView.renderScale === undefined || sceneView.renderScale === "native"
 						? "native"
@@ -861,6 +862,7 @@ export function App() {
 			sceneView.frameRate,
 			sceneView.altClickSteps,
 			sceneView.gizmoSize,
+			sceneView.fitTerrain,
 			sceneView.renderScale,
 			sceneView.upscale,
 			sceneView.antialiasing,

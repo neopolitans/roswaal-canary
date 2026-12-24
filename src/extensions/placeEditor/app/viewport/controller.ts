@@ -125,6 +125,7 @@ import {
 	LOW_MEMORY_STEPS,
 	savingsCome,
 } from "./dynamicScale.js";
+import { boxesTogether, fitDistance } from "./fitBox.js";
 import { FRAME_RUN, FrameHistory, frameInterval, gpuTotal } from "./frameGraph.js";
 import { rayHit, rayPick, sceneGlows } from "./geometry.js";
 import { gizmoCell, Lines, lightGizmoLines } from "./gizmos.js";
@@ -342,6 +343,8 @@ export interface ViewportOptions {
 	frameRate: number | "vsync" | "unlimited" | "steady";
 	/** Alt and a click, or a long press, picks one Model further in each time, rather than the part. */
 	altClickSteps: boolean;
+	/** Fit all frames the Terrain with the parts. Unset, it does. */
+	fitTerrain?: boolean;
 	/** Settings' Gizmo size: the handles drawn this many times their size, 0.1 to 10. Unset, 1. */
 	gizmoSize?: number;
 	/**
@@ -3975,8 +3978,19 @@ export class ViewportController {
 	/** Frames the whole place (Home). */
 	fitAll(): void {
 		if (!this.place) return;
-		this.cam.target = [...this.place.centre];
-		this.cam.dist = this.place.radius * 1.6;
+		const { centre, radius } = this.place;
+		this.cam.target = [...centre];
+		this.cam.dist = radius * 1.6;
+		const ground = this.options.fitTerrain === false ? null : this.terrain.bounds();
+		if (ground) {
+			const parts = { low: centre.map((v) => v - radius), high: centre.map((v) => v + radius) };
+			// No parts: the ground alone.
+			const box = this.words.size > 0 ? boxesTogether(ground, parts) : ground;
+			this.cam.target = box.low.map((v, a) => (v + box.high[a]) / 2);
+			const { clientWidth = 0, clientHeight = 0 } = this.canvas ?? {};
+			const aspect = clientHeight > 0 ? clientWidth / clientHeight : 1;
+			this.cam.dist = fitDistance(box, this.cam, Math.tan(this.fovY() / 2), aspect);
+		}
 		this.redraw();
 	}
 

@@ -23,6 +23,7 @@ import {
 	type NodeInfo,
 	nodeDistance,
 	nodeKey,
+	nodeStuds,
 	REACH_MOST,
 	sameGround,
 } from "../../core/terrainLod.js";
@@ -43,6 +44,7 @@ import {
 	WaterMesher,
 } from "../../core/terrainWater.js";
 import { lowMemory, touchScreen } from "../../touch.js";
+import { type Box, boxesTogether } from "./fitBox.js";
 import { type ChunkFill, TerrainFill } from "./terrainFill.js";
 import type { TerrainAnswer, TerrainJob } from "./terrainWorker.js";
 
@@ -559,6 +561,18 @@ export class TerrainLoader {
 	/** The nodes drawn now, by level: for the tests and the numbers. */
 	shownKeys(): string[] {
 		return [...this.shown];
+	}
+
+	/** The box round every block with ground or water in it; null before the terrain is read, or with none. */
+	bounds(): Box | null {
+		let box: Box | null = null;
+		for (const levels of [this.levels, this.water.levels])
+			for (const { level, at } of levels[0]?.values() ?? []) {
+				const side = nodeStuds(level);
+				const own = { low: at.map((v) => v * side), high: at.map((v) => (v + 1) * side) };
+				box = box ? boxesTogether(box, own) : own;
+			}
+		return box;
 	}
 
 	private async start(run: number, stamp: string, eye: readonly number[]): Promise<void> {

@@ -62,6 +62,17 @@ function loader(budget: number) {
 const summary = { key: "k", kind: "voxels" as const, bytes: 1 };
 
 describe("the terrain loader", () => {
+	it("knows how far it reaches once read, and nothing of a place with none", async () => {
+		const t = loader(1e9);
+		expect(t.l.bounds()).toBeNull();
+		t.l.show(summary, "s1", [0, 0, 0]);
+		await t.settle();
+		const { low, high } = t.l.bounds()!;
+		for (let a = 0; a < 3; a++) expect(high[a] - low[a]).toBeGreaterThan(0);
+		t.l.show(undefined, "s2", [0, 0, 0]);
+		expect(t.l.bounds()).toBeNull();
+	});
+
 	it("draws everything within a large budget, and asks once while the key stands", async () => {
 		const t = loader(1e9);
 		t.l.show(summary, "s1", [0, 0, 0]);

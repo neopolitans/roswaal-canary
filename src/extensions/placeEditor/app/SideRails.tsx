@@ -27,6 +27,7 @@ import type { FunctionTabs } from "../../../app/preferences.js";
 import type { OpenDocument } from "../../../app/store.js";
 import { type OpenPanels, panelMenuEntries } from "../../../app/Toolbar.jsx";
 import { CaptureTile, SnapChip, useViewTiles, ViewChip, type ViewTilesProps } from "./NextBar.jsx";
+import { useRailRise } from "./TouchLayout.jsx";
 import {
 	AssetCard,
 	RenderBadge,
@@ -43,7 +44,6 @@ import {
 	type RailOwn,
 	railMore,
 	rails,
-	riseLeft,
 	stickAt,
 	stickZones,
 } from "./viewport/sideways.js";
@@ -434,6 +434,7 @@ function FloatingStickPad({
 	);
 
 	const zones = stickZones(size.width, size.height);
+	const { box, mode } = useRailRise(size.width, size.height);
 	const rise = useFade<HTMLSpanElement>();
 	return (
 		<>
@@ -461,7 +462,7 @@ function FloatingStickPad({
 			<span
 				className="vp-rise vp-rise--beside"
 				ref={rise}
-				style={{ left: riseLeft(size.width, size.height) }}
+				style={{ left: box.x, top: box.y }}
 				hidden={covered}
 				// Not a class: useFade writes those on the element itself.
 				data-awake={held.move || held.look || undefined}
@@ -469,6 +470,7 @@ function FloatingStickPad({
 				<RiseButton rise={1} label="Up" controller={controller} />
 				<RiseButton rise={-1} label="Down" controller={controller} />
 			</span>
+			{mode}
 		</>
 	);
 }

@@ -38,16 +38,32 @@ describe("the arrangement kept", () => {
 		const heard = vi.fn();
 		layout.onTouchLayout(heard);
 		layout.setArranging(true);
-		layout.saveArrangements({ upright: ARRANGEMENT });
-		expect(layout.touchLayout()).toMatchObject({ arranging: false });
-		expect(heard).toHaveBeenCalledTimes(2);
+		layout.draftArrangement({ upright: ARRANGEMENT });
+		layout.draftArrangement({ rails: SPOT });
+		expect(layout.touchLayout().saved).toEqual({});
+		layout.saveArrangements();
+		expect(layout.touchLayout().draft).toBeNull();
+		expect(heard).toHaveBeenCalledTimes(4);
 		const again = await opened(kept.get(KEY) ?? null);
-		expect(again.layout.touchLayout().saved).toEqual({ upright: ARRANGEMENT });
+		expect(again.layout.touchLayout().saved).toEqual({ upright: ARRANGEMENT, rails: SPOT });
+	});
+
+	it("is what was saved before, on Cancel", async () => {
+		const { kept, layout } = await opened(JSON.stringify({ upright: ARRANGEMENT }));
+		layout.setArranging(true);
+		layout.draftArrangement({ upright: undefined });
+		layout.setArranging(false);
+		expect(layout.touchLayout()).toMatchObject({ saved: { upright: ARRANGEMENT }, draft: null });
+		layout.draftArrangement({ upright: undefined });
+		layout.saveArrangements();
+		expect(JSON.parse(kept.get(KEY) ?? "null")).toEqual({ upright: ARRANGEMENT });
 	});
 
 	it("stores nothing once both ways up are the default again", async () => {
 		const { kept, layout } = await opened(JSON.stringify({ upright: ARRANGEMENT }));
-		layout.saveArrangements({ upright: undefined });
+		layout.setArranging(true);
+		layout.draftArrangement({ upright: undefined });
+		layout.saveArrangements();
 		expect(kept.has(KEY)).toBe(false);
 	});
 
@@ -55,7 +71,9 @@ describe("the arrangement kept", () => {
 		expect((await opened("{oops")).layout.touchLayout().saved).toEqual({});
 		const { layout } = await opened(null, true);
 		expect(layout.touchLayout().saved).toEqual({});
-		layout.saveArrangements({ sideways: ARRANGEMENT });
+		layout.setArranging(true);
+		layout.draftArrangement({ sideways: ARRANGEMENT });
+		layout.saveArrangements();
 		expect(layout.touchLayout().saved).toEqual({ sideways: ARRANGEMENT });
 	});
 });

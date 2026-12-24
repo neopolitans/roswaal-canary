@@ -293,7 +293,7 @@ export function placeEditorMovingPage(): DocPage {
 					],
 					[
 						"Move the touch controls",
-						"**Settings › Editing places › Touch controls › Arrange…**: drag the sticks, and Up and Down, then Save. Upright and sideways are saved apart",
+						"**Settings › Editing places › Touch controls › Arrange…**: drag the sticks, and Up and Down, then Save. Upright and sideways are saved apart. On a phone held sideways, Up and Down alone move",
 					],
 					["Frame what is picked, or everything", "`F`, or `Home`"],
 					["Look along an axis", "Click its end on the axes, bottom right"],

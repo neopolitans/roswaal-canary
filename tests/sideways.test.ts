@@ -13,6 +13,9 @@ import {
 	RISE,
 	railMore,
 	rails,
+	railsKept,
+	riseArea,
+	riseBox,
 	riseLeft,
 	STICK_GIVE,
 	STICK_REACH,
@@ -20,6 +23,7 @@ import {
 	stickPush,
 	stickZones,
 } from "../src/extensions/placeEditor/app/viewport/sideways.js";
+import { isClear } from "../src/extensions/placeEditor/app/viewport/touchPlace.js";
 import { barGroups } from "../src/extensions/placeEditor/app/viewport/viewActions.js";
 
 const read = (path: string) =>
@@ -207,5 +211,18 @@ describe("the rails as theme.css draws them", () => {
 		const body = controller.slice(at, controller.indexOf("private attachGizmo("));
 		expect(body).toContain('addEventListener("touchstart", hold, { passive: false })');
 		expect(body).toContain('"touchmove"');
+	});
+});
+
+describe("Up and Down put elsewhere", () => {
+	it("start clear, and anywhere they may go is off the rails and the row", () => {
+		for (const [w, h] of SIZES) {
+			const area = riseArea(w, h);
+			const kept = railsKept(w, h);
+			const start = riseBox(w, h);
+			expect(start.x).toBe(riseLeft(w, h));
+			expect(isClear(start, area, kept)).toBe(true);
+			expect(isClear(area, area, kept)).toBe(true);
+		}
 	});
 });

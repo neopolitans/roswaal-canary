@@ -27070,6 +27070,7 @@ textarea.tb:where(:disabled) {
 	position: absolute;
 	inset: 0;
 	outline: none;
+	pointer-events: auto;
 	-webkit-user-select: none;
 	user-select: none;
 	-webkit-touch-callout: none;
@@ -27167,11 +27168,12 @@ textarea.tb:where(:disabled) {
 /* While they are arranged, the live bar gives the mode's buttons its place, a
    panel left open over the view waits, and the controls under their outlines
    neither fade nor fly. */
-.workspace[data-arranging] :is(.vp-dock:not(.vp-arrange-dock), .dock.drawer, .drawer-backdrop) {
+.workspace[data-arranging]
+	:is(.vp-dock:not(.vp-arrange-dock), .vp-rail, .dock.drawer, .drawer-backdrop) {
 	visibility: hidden;
 }
 
-.workspace[data-arranging] :is(.vp-view, .vp-touch *) {
+.workspace[data-arranging] :is(.vp-view, .vp-touch *, .vp-rise--beside, .vp-rise--beside *) {
 	pointer-events: none;
 }
 
@@ -27829,6 +27831,21 @@ textarea.tb:where(:disabled) {
 	max-width: calc(100% - 148px);
 }
 
+/* The arranging mode's buttons in one line along the foot: the rails are away. */
+.vp-sideways .vp-arrange-dock {
+	flex-direction: row;
+	align-items: flex-end;
+	max-width: calc(100% - 12px);
+}
+
+.vp-sideways .vp-arrange-bar {
+	padding: 0;
+}
+
+.vp-sideways .vp-arrange-bar button.tb {
+	min-height: 42px;
+}
+
 /* Two columns of options, for a screen this short; over the keyboard, where
    the row was, and scrolled to the field being typed in. */
 .vp-sideways .vp-options-pop {
@@ -27875,7 +27892,6 @@ textarea.tb:where(:disabled) {
 /* Beside the look stick's zone, on its left; awake while either stick is held. */
 .vp-rise.vp-rise--beside {
 	position: absolute;
-	bottom: 66px;
 	pointer-events: auto;
 }
 

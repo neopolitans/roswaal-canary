@@ -34,7 +34,10 @@ export type Arrangement = Record<TouchControl, Anchor>;
 
 /** One arrangement held upright and one sideways; without one, the default. */
 export type ScreenShape = "upright" | "sideways";
-export type Arrangements = Partial<Record<ScreenShape, Arrangement>>;
+export type Arrangements = Partial<Record<ScreenShape, Arrangement>> & {
+	/** Up and Down on a phone held sideways, whose sticks are where the thumbs land (sideways.ts). */
+	rails?: Anchor;
+};
 
 /** Between a control being moved and what it may not cover. */
 export const CLEAR = 8;
@@ -201,5 +204,7 @@ export function readArrangements(text: string | null): Arrangements {
 		const read = { move: anchorIn(move), look: anchorIn(look), rise: anchorIn(rise) };
 		if (read.move && read.look && read.rise) out[shape] = read as Arrangement;
 	}
+	const rails = anchorIn((stored as Record<string, unknown>).rails);
+	if (rails) out.rails = rails;
 	return out;
 }

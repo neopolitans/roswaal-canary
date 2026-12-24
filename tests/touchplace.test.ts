@@ -172,7 +172,7 @@ describe("the arranging mode", () => {
 
 	it("puts the sticks to sleep, and leaves the default's rules alone", () => {
 		expect(css).toContain(
-			".workspace[data-arranging] :is(.vp-view, .vp-touch *) {\n\tpointer-events: none;",
+			".workspace[data-arranging] :is(.vp-view, .vp-touch *, .vp-rise--beside, .vp-rise--beside *) {\n\tpointer-events: none;",
 		);
 		expect(css).toContain("left: calc(40px + env(safe-area-inset-left, 0px));");
 	});

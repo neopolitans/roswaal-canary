@@ -11,6 +11,7 @@
 
 import type { Stick } from "./controller.js";
 import type { Tool } from "./tools.js";
+import type { Box } from "./touchPlace.js";
 import { barGroups, type ViewActionId } from "./viewActions.js";
 
 // -- the rails -----------------------------------------------------------------------
@@ -102,6 +103,28 @@ export function stickAt(x: number, y: number, width: number, height: number): St
  */
 export function riseLeft(width: number, height: number): number {
 	return stickZones(width, height).look.left - MARGIN - RISE;
+}
+
+/** Up and Down as one box, with the 10 pixels between them: there unless the user put them elsewhere. */
+export function riseBox(width: number, height: number): Box {
+	const h = RISE * 2 + 10;
+	return { x: riseLeft(width, height), y: height - ROW - MARGIN - h, w: RISE, h };
+}
+
+/**
+ * Where the user may put Up and Down: between the rails and over the row. Over
+ * a stick's zone too, which starts from all the rest of it.
+ */
+export function riseArea(width: number, height: number): Box {
+	const x = RAIL + EDGE;
+	return { x, y: EDGE, w: width - x * 2, h: height - ROW - MARGIN - EDGE };
+}
+
+/** What it keeps them off, for the arranging mode to shade: the two rails, and the row. */
+export function railsKept(width: number, height: number): Box[] {
+	const rail = { y: 6, w: RAIL - 6, h: height - 12 };
+	const row = { x: RAIL + EDGE, y: height - ROW, w: width - (RAIL + EDGE) * 2, h: ROW - 6 };
+	return [{ ...rail, x: 6 }, { ...rail, x: width - RAIL }, row];
 }
 
 // -- the sticks held -------------------------------------------------------------------

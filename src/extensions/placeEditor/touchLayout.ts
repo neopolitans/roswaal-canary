@@ -10,10 +10,10 @@ const KEY = "roswaal.view.touch";
 
 export interface TouchLayoutState {
 	saved: Arrangements;
-	/** The view is in its arranging mode. */
-	arranging: boolean;
-	/** The 3D view's touch controls: on screen, put away by the view, or no view open. */
-	controls: "shown" | "away" | "none";
+	/** What the arranging mode has come to, not saved yet; null out of the mode. */
+	draft: Arrangements | null;
+	/** A 3D view is open, with touch controls to arrange. */
+	open: boolean;
 }
 
 let state: TouchLayoutState | null = null;
@@ -32,7 +32,7 @@ export function touchLayout(): TouchLayoutState {
 		} catch {
 			// Storage that refuses: the default.
 		}
-		state = { saved: readArrangements(text), arranging: false, controls: "none" };
+		state = { saved: readArrangements(text), draft: null, open: false };
 	}
 	return state;
 }
@@ -42,21 +42,32 @@ export function onTouchLayout(hear: () => void): () => void {
 	return () => heard.delete(hear);
 }
 
-/** Keeps `saved` and leaves the arranging mode. With neither shape arranged, nothing is stored. */
-export function saveArrangements(saved: Arrangements): void {
-	set({ saved, arranging: false });
+/** Keeps the draft and leaves the arranging mode. With all at the default, nothing is stored. */
+export function saveArrangements(): void {
+	const { draft: saved } = touchLayout();
+	if (!saved) return;
+	set({ saved, draft: null });
 	try {
-		if (saved.upright || saved.sideways) localStorage.setItem(KEY, JSON.stringify(saved));
+		if (saved.upright || saved.sideways || saved.rails)
+			localStorage.setItem(KEY, JSON.stringify(saved));
 		else localStorage.removeItem(KEY);
 	} catch {
 		// Storage that refuses: it lasts as long as the page.
 	}
 }
 
-export function setArranging(arranging: boolean): void {
-	if (touchLayout().arranging !== arranging) set({ arranging });
+/** Into the arranging mode, from what is saved; or out of it, with nothing kept. */
+export function setArranging(on: boolean): void {
+	const { saved, draft } = touchLayout();
+	if ((draft !== null) !== on) set({ draft: on ? saved : null });
 }
 
-export function setTouchControls(controls: TouchLayoutState["controls"]): void {
-	if (touchLayout().controls !== controls) set({ controls });
+/** Changes the draft, while there is one. */
+export function draftArrangement(patch: Arrangements): void {
+	const { draft } = touchLayout();
+	if (draft) set({ draft: { ...draft, ...patch } });
+}
+
+export function setTouchOpen(open: boolean): void {
+	if (touchLayout().open !== open) set({ open });
 }

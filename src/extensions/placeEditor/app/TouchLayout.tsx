@@ -5,11 +5,14 @@
  * are dragged, or picked and moved a step at a time by the arrows.
  *
  * Until one is saved this draws nothing and theme.css alone places them. A
- * saved one goes on the same elements (Viewport.tsx's), as left and top.
+ * saved one goes on the same elements (Viewport.tsx's), as left and top. On a
+ * phone held sideways the sticks are where the thumbs land, and Up and Down
+ * alone are arranged: `useRailRise`, for SideRails.tsx.
  */
 
 import {
 	type KeyboardEvent,
+	type ReactNode,
 	type PointerEvent as ReactPointerEvent,
 	type RefObject,
 	useCallback,
@@ -24,14 +27,16 @@ import { Icon } from "../../../app/icons.jsx";
 import { useNextLayout } from "../../../app/nextLayout.js";
 import { useMedia } from "../../../app/Popout.jsx";
 import {
+	draftArrangement,
 	onTouchLayout,
 	saveArrangements,
 	setArranging,
-	setTouchControls,
+	setTouchOpen,
 	touchLayout,
 } from "../touchLayout.js";
 import { ghostBoxes, TouchGhosts } from "./TouchGhosts.jsx";
 import type { ViewportController } from "./viewport/controller.js";
+import { railsKept, riseArea, riseBox } from "./viewport/sideways.js";
 import {
 	type Arrangements,
 	anchorOf,
@@ -39,6 +44,7 @@ import {
 	arranged,
 	type Box,
 	type Boxes,
+	boxAt,
 	nearestClear,
 	nudged,
 	type ScreenShape,
@@ -118,56 +124,42 @@ export function TouchLayout({
 	touch: RefObject<HTMLDivElement | null>;
 	controller: ViewportController;
 }) {
-	const { saved, arranging } = useSyncExternalStore(onTouchLayout, touchLayout);
+	const { saved, draft } = useSyncExternalStore(onTouchLayout, touchLayout);
+	const shown = draft ?? saved;
 	const next = useNextLayout();
 	const finger = useMedia("(hover: none) and (pointer: coarse)");
 	const offered = next && finger;
-	const custom = saved.upright !== undefined || saved.sideways !== undefined;
+	const custom = shown.upright !== undefined || shown.sideways !== undefined;
 
 	// What Settings asks: whether there are touch controls to arrange.
 	useEffect(() => {
-		const el = touch.current;
-		if (!offered || !el) return;
-		const look = () => setTouchControls(el.getClientRects().length > 0 ? "shown" : "away");
-		look();
-		const watch = new ResizeObserver(look);
-		watch.observe(el);
+		if (!offered) return;
+		setTouchOpen(true);
 		return () => {
-			watch.disconnect();
-			setTouchControls("none");
+			setTouchOpen(false);
 			setArranging(false);
 		};
-	}, [offered, touch]);
+	}, [offered]);
 
-	if (!offered || !(custom || arranging)) return null;
-	return (
-		<Placed
-			// The mode starts from what is saved, each time.
-			key={arranging ? "arranging" : "saved"}
-			touch={touch}
-			controller={controller}
-			saved={saved}
-			arranging={arranging}
-		/>
-	);
+	if (!offered || !(custom || draft)) return null;
+	return <Placed touch={touch} controller={controller} shown={shown} arranging={draft !== null} />;
 }
 
 /** Places the controls, and measures what they have to keep clear of; the arranging mode over them. */
 function Placed({
 	touch,
 	controller,
-	saved,
+	shown,
 	arranging,
 }: {
 	touch: RefObject<HTMLDivElement | null>;
 	controller: ViewportController;
-	saved: Arrangements;
+	shown: Arrangements;
 	arranging: boolean;
 }) {
 	const area = useRef<HTMLDivElement>(null);
 	const ghosts = useRef<HTMLDivElement>(null);
 	const [now, setNow] = useState<Measured | null>(null);
-	const [draft, setDraft] = useState(saved);
 
 	useLayoutEffect(() => {
 		const [el, within, away] = [touch.current, area.current, ghosts.current];
@@ -185,7 +177,7 @@ function Placed({
 		return () => watch.disconnect();
 	}, [touch]);
 
-	const kept = now && draft[now.shape];
+	const kept = now && shown[now.shape];
 	const boxes = now && kept ? arranged(kept, now.sizes, now.area, now.kept) : null;
 	useLayoutEffect(() => {
 		if (touch.current) place(touch.current, boxes);
@@ -203,18 +195,36 @@ function Placed({
 			<TouchGhosts controller={controller} box={ghosts} />
 			{arranging && now && (
 				<Arrange
-					now={now}
+					area={now.area}
+					kept={now.kept}
 					boxes={boxes ?? now.defaults}
 					custom={kept !== undefined}
-					onMove={(moved) =>
-						setDraft((was) => ({ ...was, [now.shape]: anchorsOf(moved, now.area) }))
-					}
-					onReset={() => setDraft((was) => ({ ...was, [now.shape]: undefined }))}
-					onSave={() => saveArrangements(draft)}
+					onMove={(moved) => draftArrangement({ [now.shape]: anchorsOf(moved, now.area) })}
+					onReset={() => draftArrangement({ [now.shape]: undefined })}
 				/>
 			)}
 		</>
 	);
+}
+
+/** Up and Down on a phone held sideways, in a view `width` by `height`: where they stand, and their arranging mode. */
+export function useRailRise(width: number, height: number): { box: Box; mode: ReactNode } {
+	const { saved, draft } = useSyncExternalStore(onTouchLayout, touchLayout);
+	const anchor = (draft ?? saved).rails;
+	const start = riseBox(width, height);
+	const area = riseArea(width, height);
+	const box = (anchor && nearestClear(boxAt(anchor, start, area), area, [])) || start;
+	const mode = draft && width > 0 && (
+		<Arrange
+			area={area}
+			kept={railsKept(width, height)}
+			boxes={{ rise: box }}
+			custom={anchor !== undefined}
+			onMove={({ rise }) => rise && draftArrangement({ rails: anchorOf(rise, area) })}
+			onReset={() => draftArrangement({ rails: undefined })}
+		/>
+	);
+	return { box, mode };
 }
 
 /** The arrows: a chevron points down as it is drawn. */
@@ -234,21 +244,23 @@ const REPEAT_EVERY = 50;
  * clear of shaded, and its own buttons where the bar and row are, the one
  * place no control can be put.
  */
-function Arrange({
-	now,
+function Arrange<B extends Partial<Boxes>>({
+	area,
+	kept,
 	boxes,
 	custom,
 	onMove,
 	onReset,
-	onSave,
 }: {
-	now: Measured;
-	boxes: Boxes;
+	area: Box;
+	/** What no control goes on. */
+	kept: Box[];
+	/** Every control there is to arrange. */
+	boxes: B;
 	/** This way up is not the default's. */
 	custom: boolean;
-	onMove: (boxes: Boxes) => void;
+	onMove: (boxes: B) => void;
 	onReset: () => void;
-	onSave: () => void;
 }) {
 	const root = useRef<HTMLDivElement>(null);
 	const [picked, setPicked] = useState<TouchControl | null>(null);
@@ -267,14 +279,16 @@ function Arrange({
 	}, []);
 
 	const move = (id: TouchControl, to: (box: Box, taken: Box[]) => Box | null) => {
-		const others = TOUCH_CONTROLS.filter((other) => other !== id).map((o) => latest.current[o]);
-		const box = to(latest.current[id], [...now.kept, ...others]);
+		const from = latest.current[id];
+		if (!from) return;
+		const others = TOUCH_CONTROLS.flatMap((o) => (o !== id && latest.current[o]) || []);
+		const box = to(from, [...kept, ...others]);
 		if (!box) return;
 		latest.current = { ...latest.current, [id]: box };
 		onMove(latest.current);
 	};
 	const step = (dx: number, dy: number) => {
-		if (picked) move(picked, (box, taken) => nudged(box, dx, dy, now.area, taken));
+		if (picked) move(picked, (box, taken) => nudged(box, dx, dy, area, taken));
 	};
 	const steps = useRef(step);
 	steps.current = step;
@@ -284,13 +298,14 @@ function Arrange({
 		e.currentTarget.focus({ preventScroll: true });
 		setPicked(id);
 		const box = latest.current[id];
+		if (!box) return;
 		drags.current.set(e.pointerId, { id, dx: box.x - e.clientX, dy: box.y - e.clientY });
 	};
 	const drag = (e: ReactPointerEvent) => {
 		const held = drags.current.get(e.pointerId);
 		if (!held) return;
 		const at = { x: e.clientX + held.dx, y: e.clientY + held.dy };
-		move(held.id, (box, taken) => nearestClear({ ...box, ...at }, now.area, taken));
+		move(held.id, (box, taken) => nearestClear({ ...box, ...at }, area, taken));
 	};
 	const up = (e: ReactPointerEvent) => drags.current.delete(e.pointerId);
 
@@ -304,7 +319,9 @@ function Arrange({
 		e.preventDefault();
 	};
 
-	const at = picked && anchorOf(boxes[picked], now.area);
+	const spot = picked && boxes[picked];
+	const at = spot && anchorOf(spot, area);
+	const ids = TOUCH_CONTROLS.filter((id) => boxes[id]);
 	return (
 		<div
 			className="vp-arrange"
@@ -315,10 +332,10 @@ function Arrange({
 			onKeyDown={keys}
 		>
 			<Quiet className="vp-arrange-back" />
-			{now.kept.map((box) => (
+			{kept.map((box) => (
 				<span key={`${box.x} ${box.y}`} className="vp-arrange-kept" style={styleOf(box)} />
 			))}
-			{TOUCH_CONTROLS.map((id) => (
+			{ids.map((id) => (
 				<Quiet key={id} className="vp-arrange-spot" style={styleOf(boxes[id])}>
 					<button
 						type="button"
@@ -369,7 +386,7 @@ function Arrange({
 					<button type="button" className="tb" disabled={!custom} onClick={onReset}>
 						Reset to default
 					</button>
-					<button type="button" className="tb primary" onClick={onSave}>
+					<button type="button" className="tb primary" onClick={saveArrangements}>
 						Save
 					</button>
 				</div>
@@ -378,7 +395,7 @@ function Arrange({
 	);
 }
 
-const styleOf = (box: Box) => ({ left: box.x, top: box.y, width: box.w, height: box.h });
+const styleOf = (box?: Box) => box && { left: box.x, top: box.y, width: box.w, height: box.h };
 
 /**
  * A box the browser's own press is kept off: Safari's selection, its loupe, a

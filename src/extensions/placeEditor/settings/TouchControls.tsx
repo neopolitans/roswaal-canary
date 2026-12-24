@@ -15,7 +15,7 @@ export function TouchControlsRow({ onClose }: { onClose: () => void }) {
 		<Row
 			label="Touch controls"
 			setting="touchControls"
-			help={`Drag the sticks, and Up and Down, to where your thumbs rest. Upright and sideways are saved apart.${open ? "" : " Open a place to arrange them."}`}
+			help={`Move the sticks and buttons to suit your thumbs.${open ? "" : " Open a place to arrange them."}`}
 		>
 			<button
 				type="button"

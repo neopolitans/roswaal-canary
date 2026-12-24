@@ -12,9 +12,8 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	name: "Place Editor",
 	version: "0.170.0",
 	maturity: "preview",
-	description: "Draws your place in 3D, in a tab of its own.",
-	offNote:
-		"Off, it is not loaded, which saves memory in the browser. Its settings are kept for when it is back on.",
+	description: "Shows and edits your place in 3D.",
+	offNote: "Off saves memory. Its settings are kept.",
 	defaultOn: true,
 	legacyOn: "placeViewer",
 	adds: [
@@ -43,7 +42,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 			// "scene": the page's id from when it was Scene view (until 1.1.0-canary.119), kept for links to it.
 			id: "scene",
 			title: "Graphics",
-			note: "How a place is drawn in 3D. Part of the Place Editor, kept in this browser.",
+			note: "How your place is drawn.",
 			groups: SCENE_VIEW,
 			component: () =>
 				import("./settings/SceneViewSections.jsx").then((m) => ({ default: m.SceneViewSections })),
@@ -51,7 +50,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		{
 			id: "benchmark",
 			title: "Benchmark",
-			note: "How fast this device draws Roswaal's own test scenes. Part of the Place Editor.",
+			note: "Test how fast this device draws.",
 			component: () =>
 				import("./settings/BenchmarkSection.jsx").then((m) => ({ default: m.BenchmarkSection })),
 		},

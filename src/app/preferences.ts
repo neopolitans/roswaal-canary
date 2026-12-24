@@ -391,16 +391,16 @@ export const AUTOSAVE_CHOICES = [
 ];
 
 export const WIRE_STYLES: { style: WireStyle; label: string; what: string }[] = [
-	{ style: "curved", label: "Curved", what: "Smooth curves. The default." },
+	{ style: "curved", label: "Curved", what: "Smooth curves." },
 	{
 		style: "rigid",
 		label: "Rigid",
-		what: "Right angles only.",
+		what: "Right angles.",
 	},
 	{
 		style: "angular",
 		label: "Angular",
-		what: "Right angles, with corners cut at 45°.",
+		what: "Right angles with cut corners.",
 	},
 ];
 
@@ -410,10 +410,10 @@ export const OPEN_PROJECT_ON_CHOICES: { value: OpenProjectOn; label: string; wha
 	{
 		value: "auto",
 		label: "Automatic",
-		what: "The place if the project has no graphs, otherwise its graphs. The default.",
+		what: "Its graphs, or its place if it has none.",
 	},
-	{ value: "place", label: "The place, when there is one", what: "Its place, in the 3D view." },
-	{ value: "graphs", label: "Its graphs", what: "Its graphs, whether or not it has a place." },
+	{ value: "place", label: "Place Editor", what: "Its place, if it has one." },
+	{ value: "graphs", label: "Graph Editor", what: "Always its graphs." },
 ];
 
 export type GridPattern = "dots" | "lines";
@@ -422,20 +422,20 @@ export const GRID_PATTERNS: { value: GridPattern; label: string; what: string }[
 	{
 		value: "dots",
 		label: "Dots",
-		what: "A dot at every snap point. The default.",
+		what: "A dot at every snap point.",
 	},
 	{
 		value: "lines",
 		label: "Lines",
-		what: "Ruled lines, every fifth heavier.",
+		what: "Lines, with every fifth one heavier.",
 	},
 ];
 
 export type ClassIconStyle = "filled" | "outline";
 
 export const CLASS_ICON_STYLES: { value: ClassIconStyle; label: string; what: string }[] = [
-	{ value: "filled", label: "Filled", what: "Solid icons. The default." },
-	{ value: "outline", label: "Outline", what: "Icons drawn as outlines." },
+	{ value: "filled", label: "Filled", what: "Solid icons." },
+	{ value: "outline", label: "Outline", what: "Outlined icons." },
 ];
 
 export type ClassGroups = "purpose" | "family";
@@ -444,12 +444,12 @@ export const CLASS_GROUPS: { value: ClassGroups; label: string; what: string }[]
 	{
 		value: "purpose",
 		label: "By purpose",
-		what: "Sound with sound, interface with interface. The default.",
+		what: "Sounds together, interface together.",
 	},
 	{
 		value: "family",
 		label: "By family",
-		what: "Under the class each derives from, just below Instance.",
+		what: "By the class each one comes from.",
 	},
 ];
 
@@ -459,9 +459,9 @@ export const GRID_CONTRASTS: { value: GridContrast; label: string; what: string 
 	{
 		value: "auto",
 		label: "Auto",
-		what: "Light, or Strong if your system asks for more contrast. The default.",
+		what: "Light, or Strong if your system asks for more contrast.",
 	},
-	{ value: "light", label: "Light", what: "Faint: there when you look for it." },
+	{ value: "light", label: "Light", what: "Faint." },
 	{
 		value: "standard",
 		label: "Standard",
@@ -470,22 +470,22 @@ export const GRID_CONTRASTS: { value: GridContrast; label: string; what: string 
 	{
 		value: "strong",
 		label: "Strong",
-		what: "Larger, darker dots, for low vision.",
+		what: "Easiest to see.",
 	},
 ];
 
 export type ActionLabels = "icons" | "text";
 
 export const ACTION_LABEL_CHOICES: { value: ActionLabels; label: string; what: string }[] = [
-	{ value: "icons", label: "Icons", what: "Pictures. Long-press for names." },
-	{ value: "text", label: "Text", what: "Names." },
+	{ value: "icons", label: "Icons", what: "Hold one to see its name." },
+	{ value: "text", label: "Text", what: "Names instead of icons." },
 ];
 
 export type ActionRowStyle = "separate" | "unified";
 
 export const ACTION_ROW_CHOICES: { value: ActionRowStyle; label: string; what: string }[] = [
 	{ value: "separate", label: "Separate", what: "Each button on its own." },
-	{ value: "unified", label: "Unified", what: "One bar for every button." },
+	{ value: "unified", label: "Unified", what: "All in one bar." },
 ];
 
 export type WheelChoice = "auto" | "zoom" | "pan";
@@ -494,14 +494,14 @@ export const WHEEL_CHOICES: { value: WheelChoice; label: string; what: string }[
 	{
 		value: "auto",
 		label: "Automatic",
-		what: "Pans on a Mac, iPad or Chromebook, zooms elsewhere. In the 3D view, a trackpad always orbits.",
+		what: "Pans on a Mac, iPad or Chromebook. Zooms elsewhere.",
 	},
 	{
 		value: "pan",
 		label: "Pan",
-		what: "Scrolling pans, and orbits the 3D view. Pinch, or hold Ctrl or ⌘, to zoom.",
+		what: "Pinch, or hold Ctrl or ⌘, to zoom.",
 	},
-	{ value: "zoom", label: "Zoom", what: "Scrolling zooms. Scroll sideways to pan." },
+	{ value: "zoom", label: "Zoom", what: "Scroll sideways to pan." },
 ];
 
 /**
@@ -547,9 +547,9 @@ export type DocsFont = "system" | "serif" | "wide" | "mono";
  * The stacks themselves live in `theme.css`, keyed by `data-docs-font`.
  */
 export const DOCS_FONTS: { font: DocsFont; label: string; what: string }[] = [
-	{ font: "system", label: "System", what: "Your system's font. The default." },
-	{ font: "serif", label: "Serif", what: "Georgia or similar, for long reading." },
-	{ font: "wide", label: "Wide", what: "Verdana or similar, wide and roomy." },
+	{ font: "system", label: "System", what: "Your device's font." },
+	{ font: "serif", label: "Serif", what: "For long reading." },
+	{ font: "wide", label: "Wide", what: "Wide and roomy." },
 	{ font: "mono", label: "Mono", what: "The code font." },
 ];
 

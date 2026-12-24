@@ -255,7 +255,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
 				return config && onConfig ? <NodePackSettings config={config} onConfig={onConfig} /> : null;
 			case "roblox":
 				return (
-					<Page id="roblox" note="Sign in with Roblox, for what Roswaal fetches from Roblox.">
+					<Page id="roblox" note="Sign in to load images and meshes from Roblox.">
 						<RobloxAccountPage />
 					</Page>
 				);
@@ -448,7 +448,7 @@ function CompilingSettings({
 	return (
 		<Page id="compiling" note={PROJECT_NOTE}>
 			<Group title="Files">
-				<Row label="Target" help="The Luau new graphs compile for. Lune is experimental.">
+				<Row label="Builds for" help="Where your Luau runs. New graphs start with this.">
 					<select
 						className="tb"
 						value={config.target}
@@ -459,23 +459,17 @@ function CompilingSettings({
 					</select>
 				</Row>
 
-				<Row
-					label="Graphs live in"
-					help="Where graphs and node maps are read from, in the project."
-				>
+				<Row label="Graphs folder" help="Holds the project's graphs and node maps.">
 					<TextSetting value={config.sourceDir} onCommit={(v) => onConfig({ sourceDir: v })} />
 				</Row>
 
-				<Row
-					label="Compiled Luau goes to"
-					help="Where generated .luau is written: the folder Rojo syncs."
-				>
+				<Row label="Luau folder" help="Where built Luau is saved. Rojo syncs this folder.">
 					<TextSetting value={config.outDir} onCommit={(v) => onConfig({ outDir: v })} />
 				</Row>
 			</Group>
 
 			<Group title="Compiling">
-				<Row label="Compile" help="Dynamic compiles on every edit. Manual waits for you.">
+				<Row label="Build" help="Dynamic builds as you edit. Manual waits for you to press Build.">
 					<div className="segmented">
 						<button
 							className={config.compileMode === "manual" ? "on" : ""}
@@ -492,36 +486,33 @@ function CompilingSettings({
 					</div>
 				</Row>
 
-				<Row
-					label="Format generated files"
-					help="Runs stylua when it is installed. Without it, files are left as written."
-				>
+				<Row label="Format with stylua" help="Formats built Luau, if stylua is installed.">
 					<Toggle
 						on={config.format}
 						onChange={(on) => onConfig({ format: on })}
-						label={config.format ? "With stylua, when available" : "Leave as emitted"}
+						label={config.format ? "On" : "Off"}
 					/>
 				</Row>
 
 				<Row
-					label="Comment headers"
-					help="Writes each comment's header into the Luau, above its nodes."
+					label="Comments in the Luau"
+					help="Writes comment box titles above the code they cover."
 				>
 					<Toggle
 						on={config.comments}
 						onChange={(on) => onConfig({ comments: on })}
-						label={config.comments ? "Written into the file" : "Kept on the canvas"}
+						label={config.comments ? "On" : "Off"}
 					/>
 				</Row>
 
 				<Row
-					label="Casts proved by a subclass"
-					help="Skips a cast an Is A already proved, like Is A Part for BasePart."
+					label="Skip unnecessary casts"
+					help="After an Is A check, leaves out casts it already covers."
 				>
 					<Toggle
 						on={config.castsByHierarchy === true}
 						onChange={(on) => onConfig({ castsByHierarchy: on })}
-						label={config.castsByHierarchy ? "Left out" : "Written"}
+						label={config.castsByHierarchy ? "On" : "Off"}
 					/>
 				</Row>
 			</Group>
@@ -529,8 +520,8 @@ function CompilingSettings({
 			<Group title="Live Sync">
 				<Row
 					label="Live Sync"
-					help="Applies a graph's Luau, typed in the code editor, to the graph as you pause."
-					detail="Off, a graph's Luau typed into is a draft until Apply to graph. On, each pause in typing applies it to the graph, one step of the graph's undo, once the Luau reads as Luau. The file is written when you leave the editor."
+					help="Updates the graph as you type in its Luau."
+					detail="Off, your typing is a draft until you press Apply to graph. On, it applies each time you pause, as one step to undo."
 				>
 					<Toggle
 						on={config.liveSync === true}
@@ -540,30 +531,24 @@ function CompilingSettings({
 				</Row>
 				{config.liveSync && (
 					<div className="settings-warn" role="note">
-						Changes the graph as you type, with no preview. Undo from the graph.
+						The graph changes with no preview. Undo from the graph.
 					</div>
 				)}
-				<Row
-					label="Pause before applying"
-					help="How long typing stops before Live Sync applies it."
-				>
+				<Row label="Wait before applying" help="How long you stop typing for.">
 					<StepSlider
-						label="Pause before applying"
+						label="Wait before applying"
 						disabled={!config.liveSync}
 						stops={LIVE_SYNC_PAUSES.map((ms) => ({ value: ms, text: `${ms / 1000} s` }))}
 						value={liveSyncPause(config)}
 						onChange={(ms) => onConfig({ liveSyncPauseMs: ms })}
 					/>
 				</Row>
-				<Row
-					label="Large edits"
-					help="An edit that takes 10 or more nodes out, rebuilds the graph, or re-imports the whole file and loses comment boxes, groups, variables or functions: shown in Apply's preview, or applied too."
-				>
+				<Row label="Large edits" help="Edits that remove 10 or more nodes or rebuild the graph.">
 					<Toggle
 						on={config.liveSyncLarge === true}
 						disabled={!config.liveSync}
 						onChange={(on) => onConfig({ liveSyncLarge: on })}
-						label={config.liveSyncLarge ? "Applied too" : "Shown in a preview"}
+						label={config.liveSyncLarge ? "Apply them too" : "Ask first"}
 					/>
 				</Row>
 			</Group>
@@ -571,10 +556,7 @@ function CompilingSettings({
 			<NamingSettings config={config} onConfig={onConfig} />
 
 			<Group title="Indentation">
-				<Row
-					label="Indent with"
-					help="One level of indentation in the Luau. stylua follows it too."
-				>
+				<Row label="Indent with" help="Used in built Luau, and by stylua.">
 					<div className="segmented">
 						<button
 							className={config.indentStyle !== "space" ? "on" : ""}
@@ -592,7 +574,7 @@ function CompilingSettings({
 				</Row>
 
 				{config.indentStyle === "space" && (
-					<Row label="Spaces per level" help="How wide one level is.">
+					<Row label="Spaces per level" help="Spaces in each level.">
 						<select
 							className="tb"
 							value={String(config.indentWidth)}
@@ -626,13 +608,13 @@ function CompilingSettings({
 
 			<Group title="Scripts with children">
 				<Row
-					label="When the last child goes"
-					help="Moves the script's graph back out of its folder: Config/init.nodescript becomes Config.nodescript. Off, it stays a script with no children, which Rojo reads the same."
+					label="Tidy empty script folders"
+					help="When a script loses its last child, its folder goes too. It works the same either way."
 				>
 					<Toggle
 						on={config.flattenEmptyScripts === true}
 						onChange={(on) => onConfig({ flattenEmptyScripts: on })}
-						label={config.flattenEmptyScripts ? "Moved back out" : "Left in its folder"}
+						label={config.flattenEmptyScripts ? "On" : "Off"}
 					/>
 				</Row>
 			</Group>
@@ -663,16 +645,16 @@ const NAMING_ROWS: readonly {
 	label: string;
 	help: string;
 }[] = [
-	{ key: "constants", label: "Constants", help: "Constants declared for the whole file." },
+	{ key: "constants", label: "Constants", help: "Constants for the whole script." },
 	{
 		key: "services",
 		label: "Services",
-		help: 'The local a service is fetched into: local Players = game:GetService("Players").',
+		help: "The variable each service is kept in.",
 	},
-	{ key: "modules", label: "Module requires", help: "The local a required module is bound to." },
-	{ key: "variables", label: "Variables", help: "Script variables, and locals in a flow." },
-	{ key: "functions", label: "Functions", help: "A function's own name." },
-	{ key: "parameters", label: "Parameters", help: "A function's parameters." },
+	{ key: "modules", label: "Modules", help: "The variable each required module is kept in." },
+	{ key: "variables", label: "Variables", help: "Script variables and locals." },
+	{ key: "functions", label: "Functions", help: "Function names." },
+	{ key: "parameters", label: "Parameters", help: "Function parameters." },
 	{ key: "loopVariables", label: "Loop variables", help: "A loop's counter, key and value." },
 ];
 
@@ -696,8 +678,7 @@ function NamingSettings({
 	return (
 		<Group title="Naming conventions">
 			<p className="settings-note">
-				Names take these as you enter them. Names already in a graph, and imported graphs, stay as
-				they are.
+				Applied to names as you type them. Existing names don't change.
 			</p>
 			{NAMING_ROWS.map((row) => {
 				const follows = row.key === "parameters" || row.key === "loopVariables";
@@ -726,14 +707,11 @@ function NamingSettings({
 					</Row>
 				);
 			})}
-			<Row
-				label="Const locals in a flow"
-				help="A const Declare Local, or a const bound value: named as a constant or as a variable."
-			>
+			<Row label="Const locals" help="Name them like constants or like variables.">
 				<Toggle
 					on={naming.flowConstants === true}
 					onChange={(on) => set({ flowConstants: on ? true : undefined })}
-					label={naming.flowConstants ? "As constants" : "As variables"}
+					label={naming.flowConstants ? "Like constants" : "Like variables"}
 				/>
 			</Row>
 		</Group>
@@ -770,38 +748,32 @@ function ExportingSettings({
 	);
 	return (
 		<Group title="Exporting">
-			<Row
-				label="Export"
-				help="What the Export menu starts with: the project as a zip, or its place alone."
-			>
+			<Row label="Export starts as" help="What the Export menu offers first.">
 				<div className="segmented">
 					{pick("zip", kept.shape ?? "zip", "Project (.zip)", { shape: "zip" })}
 					{pick("place", kept.shape ?? "zip", "Place only", { shape: "place" })}
 				</div>
 			</Row>
-			<Row label="Before exporting" help="Compile the graphs whose Luau is out of date first.">
+			<Row label="Before exporting" help="Build any graphs that are out of date.">
 				<div className="segmented">
-					{pick(true, kept.compileFirst ?? true, "Compile first", { compileFirst: true })}
+					{pick(true, kept.compileFirst ?? true, "Build first", { compileFirst: true })}
 					{pick(false, kept.compileFirst ?? true, "Export as it is", { compileFirst: false })}
 				</div>
 			</Row>
-			<Row
-				label="Scripts"
-				help="Write the project's scripts into the exported place, or leave it as it was."
-			>
+			<Row label="Scripts in the place" help="Put your project's scripts into the exported place.">
 				<div className="segmented">
-					{pick(true, kept.modify ?? true, "Modify RBXL", { modify: true })}
-					{pick(false, kept.modify ?? true, "Don't Modify RBXL", { modify: false })}
+					{pick(true, kept.modify ?? true, "Add scripts", { modify: true })}
+					{pick(false, kept.modify ?? true, "Leave as it is", { modify: false })}
 				</div>
 			</Row>
 			<Row
-				label="Save the place as"
-				help="Legacy .rbxlx leaves out the kinds of property Roswaal cannot write yet; the menu names them."
+				label="Place file type"
+				help=".rbxlx leaves out a few properties. The Export menu lists them."
 			>
 				<div className="segmented">
-					{pick(undefined, kept.format, "As it is", { format: undefined })}
+					{pick(undefined, kept.format, "Same as now", { format: undefined })}
 					{pick("rbxl", kept.format, ".rbxl", { format: "rbxl" })}
-					{pick("rbxlx", kept.format, "Legacy .rbxlx", { format: "rbxlx" })}
+					{pick("rbxlx", kept.format, ".rbxlx (older)", { format: "rbxlx" })}
 				</div>
 			</Row>
 		</Group>
@@ -816,14 +788,11 @@ function NodePackSettings({
 	onConfig: (patch: Partial<RoswaalConfig>) => void;
 }) {
 	return (
-		<Page
-			id="packs"
-			note="Folders scanned for .nodedef.json. Their nodes join the palette and the docs."
-		>
+		<Page id="packs" note="Adds nodes from folders in your project.">
 			<Group title="Scanned directories">
 				<Row
-					label="Pack directories"
-					help="From the project root. Removing one leaves the pack untouched."
+					label="Folders"
+					help="Paths start at the project's folder. Removing one deletes nothing."
 				>
 					<PathList paths={config.nodePaths} onChange={(nodePaths) => onConfig({ nodePaths })} />
 				</Row>
@@ -838,7 +807,7 @@ function NodePackSettings({
 
 function CanvasSettings({ prefs, onPrefs }: SettingsPanelProps) {
 	return (
-		<Page id="canvas" note="How graphs look and move. Kept in this browser.">
+		<Page id="canvas" note="How graphs look and move.">
 			<Group title="The grid">
 				<Row
 					label="Grid"
@@ -878,7 +847,10 @@ function CanvasSettings({ prefs, onPrefs }: SettingsPanelProps) {
 			</Group>
 
 			<Group title="Wires and nodes">
-				<Row label="Wires" help={WIRE_STYLES.find((w) => w.style === prefs.wireStyle)?.what ?? ""}>
+				<Row
+					label="Wire shape"
+					help={WIRE_STYLES.find((w) => w.style === prefs.wireStyle)?.what ?? ""}
+				>
 					<div className="segmented">
 						{WIRE_STYLES.map((w) => (
 							<button
@@ -896,9 +868,7 @@ function CanvasSettings({ prefs, onPrefs }: SettingsPanelProps) {
 				<Row
 					label="Wires under nodes"
 					help={
-						prefs.underpassShown
-							? "A wire passing under a node is drawn faint and dashed across it."
-							: "A wire passing under a node is hidden there, and still kept clear of its pins."
+						prefs.underpassShown ? "Shown faint and dashed." : "Hidden where a node covers them."
 					}
 				>
 					<div className="segmented">
@@ -917,7 +887,7 @@ function CanvasSettings({ prefs, onPrefs }: SettingsPanelProps) {
 					</div>
 				</Row>
 
-				<Row label="Node corners" help="Getters and reroute knots keep their shapes either way.">
+				<Row label="Node corners" help="Getters and reroutes keep their own shape.">
 					<div className="segmented">
 						<button
 							className={prefs.roundedNodes ? "on" : ""}
@@ -937,7 +907,7 @@ function CanvasSettings({ prefs, onPrefs }: SettingsPanelProps) {
 
 			<Group title="Moving around">
 				<Row
-					label="Scrolling the graph"
+					label="Scrolling"
 					help={WHEEL_CHOICES.find((c) => c.value === prefs.wheel)?.what ?? ""}
 				>
 					<div className="segmented">
@@ -954,8 +924,8 @@ function CanvasSettings({ prefs, onPrefs }: SettingsPanelProps) {
 					</div>
 				</Row>
 				<Row
-					label="Flip trackpad sideways"
-					help="Two fingers sideways turn the 3D view the other way."
+					label="Flip horizontal camera controls"
+					help="Swiping sideways turns the camera the other way."
 				>
 					<Toggle
 						on={prefs.flipOrbitX}
@@ -964,8 +934,8 @@ function CanvasSettings({ prefs, onPrefs }: SettingsPanelProps) {
 					/>
 				</Row>
 				<Row
-					label="Flip trackpad up and down"
-					help="Two fingers up or down tilt the 3D view the other way."
+					label="Flip vertical camera controls"
+					help="Swiping up or down tilts the camera the other way."
 				>
 					<Toggle
 						on={prefs.flipOrbitY}
@@ -980,18 +950,15 @@ function CanvasSettings({ prefs, onPrefs }: SettingsPanelProps) {
 
 function NodeSettings({ prefs, onPrefs }: SettingsPanelProps) {
 	return (
-		<Page id="nodes" note="How nodes look, and what a new one starts as. Kept in this browser.">
+		<Page id="nodes" note="How nodes look, and how new ones start.">
 			<Group title="Names">
-				<Row
-					label="Long names"
-					help="Cut short with the full name on hover, or widen the node to fit."
-				>
+				<Row label="Long names" help="Shorten them, or widen the node to fit.">
 					<div className="segmented">
 						<button
 							className={!prefs.wideNodes ? "on" : ""}
 							onClick={() => onPrefs({ wideNodes: false })}
 						>
-							Truncate
+							Shorten
 						</button>
 						<button
 							className={prefs.wideNodes ? "on" : ""}
@@ -1004,17 +971,14 @@ function NodeSettings({ prefs, onPrefs }: SettingsPanelProps) {
 			</Group>
 
 			<Group title="Class icons">
-				<Row
-					label="On nodes"
-					help="Get Service, New Instance and the Finds show the class they name."
-				>
+				<Row label="On nodes" help="On nodes that name a class, such as Get Service.">
 					<Toggle
 						on={prefs.nodeClassIcons}
 						onChange={(on) => onPrefs({ nodeClassIcons: on })}
 						label={prefs.nodeClassIcons ? "Shown" : "Hidden"}
 					/>
 				</Row>
-				<Row label="In class pickers" help="A class picker shows its class's icon before the name.">
+				<Row label="In class pickers" help="Beside each class's name.">
 					<Toggle
 						on={prefs.pickerClassIcons}
 						onChange={(on) => onPrefs({ pickerClassIcons: on })}
@@ -1024,36 +988,30 @@ function NodeSettings({ prefs, onPrefs }: SettingsPanelProps) {
 			</Group>
 
 			<Group title="New nodes">
-				<Row
-					label="New logic nodes"
-					help="What a new And, Or, Not or comparison starts as. Each node keeps its own."
-				>
+				<Row label="Logic" help="Brackets on a new And, Or, Not or comparison.">
 					<div className="segmented">
 						<button
 							className={!prefs.logicParens ? "on" : ""}
 							onClick={() => onPrefs({ logicParens: false })}
 						>
-							Bare
+							None
 						</button>
 						<button
 							className={prefs.logicParens ? "on" : ""}
 							onClick={() => onPrefs({ logicParens: true })}
 						>
-							Bracketed
+							Brackets
 						</button>
 					</div>
 				</Row>
 
-				<Row
-					label="New cast nodes"
-					help="Whether a new Cast shows :: or its name. Each node keeps its own."
-				>
+				<Row label="Cast" help="What a new Cast shows.">
 					<div className="segmented">
 						<button
 							className={!prefs.castNames ? "on" : ""}
 							onClick={() => onPrefs({ castNames: false })}
 						>
-							Symbol
+							::
 						</button>
 						<button
 							className={prefs.castNames ? "on" : ""}
@@ -1064,22 +1022,19 @@ function NodeSettings({ prefs, onPrefs }: SettingsPanelProps) {
 					</div>
 				</Row>
 
-				<Row
-					label="New concatenate nodes"
-					help="Whether a new Concatenate uses .. or an interpolated string. Each node keeps its own."
-				>
+				<Row label="Concatenate" help="How a new Concatenate joins text.">
 					<div className="segmented">
 						<button
 							className={!prefs.concatInterpolate ? "on" : ""}
 							onClick={() => onPrefs({ concatInterpolate: false })}
 						>
-							Join
+							With ..
 						</button>
 						<button
 							className={prefs.concatInterpolate ? "on" : ""}
 							onClick={() => onPrefs({ concatInterpolate: true })}
 						>
-							Interpolate
+							{"As `{text}`"}
 						</button>
 					</div>
 				</Row>
@@ -1091,11 +1046,11 @@ function NodeSettings({ prefs, onPrefs }: SettingsPanelProps) {
 /** What is still being tried: a switch leaves for its own page once it is settled. */
 function ExperimentalSettings({ prefs, onPrefs }: SettingsPanelProps) {
 	return (
-		<Page id="experimental" note="New in Roswaal, and still changing. Kept in this browser.">
+		<Page id="experimental" note="New, and still changing.">
 			<Group title="Places">
 				<Row
 					label="Roswaal objects"
-					help="Roswaal's own effects in a place, such as SSREffect: shown by their class, added and drawn. Off shows the Folder each is."
+					help="Roswaal's own effects, such as SSREffect. Off, they show as Folders."
 				>
 					<Toggle
 						on={prefs.roswaalObjects}
@@ -1105,7 +1060,7 @@ function ExperimentalSettings({ prefs, onPrefs }: SettingsPanelProps) {
 				</Row>
 				<Row
 					label="Sketchbook effect"
-					help="A SketchbookEffect in a place is drawn in the 3D view. Needs Roswaal objects on."
+					help="Draws a place's SketchbookEffect. Needs Roswaal objects."
 				>
 					<Toggle
 						on={prefs.sketchbookEffect && prefs.roswaalObjects}
@@ -1114,20 +1069,14 @@ function ExperimentalSettings({ prefs, onPrefs }: SettingsPanelProps) {
 						disabled={!prefs.roswaalObjects}
 					/>
 				</Row>
-				<Row
-					label="Capture"
-					help="A Capture button in the 3D view's bar: a screenshot or a video of the place, without the editor's marks."
-				>
+				<Row label="Capture" help="Take pictures and videos of your place.">
 					<Toggle
 						on={prefs.capture}
 						onChange={(on) => onPrefs({ capture: on })}
 						label={prefs.capture ? "On" : "Off"}
 					/>
 				</Row>
-				<Row
-					label="Preview GlobalWind"
-					help="Clouds drift and grass sways with Workspace.GlobalWind, as in a running experience."
-				>
+				<Row label="Preview GlobalWind" help="Moves clouds and grass with Workspace.GlobalWind.">
 					<Toggle
 						on={prefs.previewGlobalWind}
 						onChange={(on) => onPrefs({ previewGlobalWind: on })}
@@ -1141,13 +1090,9 @@ function ExperimentalSettings({ prefs, onPrefs }: SettingsPanelProps) {
 
 function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 	return (
-		<Page id="workspace" note="The layout, saving, and what opens first. Kept in this browser.">
+		<Page id="workspace" note="The layout, saving, and what opens first.">
 			<Group title="Layout">
-				<Row
-					label="New Layout"
-					help="For the graph editor and the place editor. Off shows the Legacy Layout."
-					setting="nextLayout"
-				>
+				<Row label="New Layout" help="Off brings back the Legacy Layout." setting="nextLayout">
 					<Toggle
 						on={prefs.nextLayout}
 						onChange={(on) => onPrefs({ nextLayout: on, layoutChosen: true })}
@@ -1157,7 +1102,7 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 			</Group>
 
 			<Group title="Saving">
-				<Row label="Write a graph" help="How soon after an edit the graph is saved. It always is.">
+				<Row label="Save graphs" help="How soon after an edit.">
 					<select
 						className="tb"
 						value={prefs.autosaveMs}
@@ -1173,10 +1118,7 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 			</Group>
 
 			<Group title="Panels and tabs">
-				<Row
-					label="Variables"
-					help="Docked beside the graph, or in a window you can move and resize."
-				>
+				<Row label="Variables panel" help="Beside the graph, or in its own window.">
 					<div className="segmented">
 						<button
 							className={!prefs.layout.panels.variables.floating ? "on" : ""}
@@ -1201,10 +1143,7 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 					</div>
 				</Row>
 
-				<Row
-					label="Column buttons"
-					help="Project and Inspector buttons in the top bar. The Panels menu has both either way."
-				>
+				<Row label="Panel buttons" help="Project and Inspector in the top bar.">
 					<Toggle
 						on={prefs.barPanelButtons}
 						onChange={(on) => onPrefs({ barPanelButtons: on })}
@@ -1212,10 +1151,7 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 					/>
 				</Row>
 
-				<Row
-					label="Shorten function tabs"
-					help="Tabs read ƒ hide (Occupancy). The tooltip keeps both names."
-				>
+				<Row label="Shorten function tabs" help="Show only one of the two names on a tab.">
 					<div className="segmented">
 						{FUNCTION_TAB_CHOICES.map((choice) => (
 							<button
@@ -1288,7 +1224,7 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 				</Row>
 
 				<Row
-					label="Group classes"
+					label="Sort classes"
 					help={CLASS_GROUPS.find((c) => c.value === prefs.classGroups)?.what ?? ""}
 				>
 					<div className="segmented">
@@ -1308,18 +1244,18 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 			<Group title="Starting">
 				<Row
 					setting="showLastProject"
-					label="Show last project on startup"
-					help="Off, Roswaal starts at the projects gallery. On, it reopens the last project."
+					label="Start with the last project"
+					help="Off, Roswaal starts at your projects."
 				>
 					<Toggle
 						on={prefs.showLastProject}
 						onChange={(on) => onPrefs({ showLastProject: on })}
-						label={prefs.showLastProject ? "The last project" : "The projects gallery"}
+						label={prefs.showLastProject ? "On" : "Off"}
 					/>
 				</Row>
 				<Row
 					setting="openProjectOn"
-					label="Open a project on"
+					label="Open projects in"
 					help={OPEN_PROJECT_ON_CHOICES.find((c) => c.value === prefs.openProjectOn)?.what ?? ""}
 				>
 					<select
@@ -1352,56 +1288,49 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
  */
 function PlaceEditorSettings({ prefs, onPrefs, onClose }: SettingsPanelProps) {
 	return (
-		<Page
-			id="placeEditor"
-			note="Changing a place, in DataModel, Properties and the 3D view. Kept in this browser."
-		>
+		<Page id="placeEditor" note="How your place can be changed and saved.">
 			<Group title="The place">
 				<Row
 					label="Enable Place Editing"
 					setting="modifyDataModel"
-					help="Change values in Properties, and add, move and delete instances in DataModel and the 3D view. Each change is written into the place file, after a backup. Off, a change you try asks to turn it on."
+					help="Add, move, change and delete things in your place. Roswaal backs it up first."
 				>
 					<Toggle
 						on={prefs.modifyDataModel}
 						onChange={(on) => onPrefs({ modifyDataModel: on })}
-						label={prefs.modifyDataModel ? "Properties can be changed" : "Properties are read-only"}
+						label={prefs.modifyDataModel ? "On" : "Off"}
 					/>
 				</Row>
-				<Row
-					label="Number repeated names"
-					setting="numberRepeatedNames"
-					help="An instance added or duplicated whose name a sibling has gets a number at the end: Part, Part2, Part3."
-				>
+				<Row label="Number repeated names" setting="numberRepeatedNames" help="Part, Part2, Part3.">
 					<Toggle
 						on={prefs.numberRepeatedNames}
 						onChange={(on) => onPrefs({ numberRepeatedNames: on })}
-						label={prefs.numberRepeatedNames ? "Numbered" : "Names left the same"}
+						label={prefs.numberRepeatedNames ? "On" : "Off"}
 					/>
 				</Row>
 				<Row
 					label="Ask before deleting"
 					setting="askBeforeDelete"
-					help="Deleting instances asks first. Off, they go at once, as one step to undo. Instances whose scripts are linked to project files always ask."
+					help="Off, Undo still brings them back. Scripts linked to your project always ask."
 				>
 					<Toggle
 						on={prefs.askBeforeDelete}
 						onChange={(on) => onPrefs({ askBeforeDelete: on })}
-						label={prefs.askBeforeDelete ? "Asks first" : "Deletes at once"}
+						label={prefs.askBeforeDelete ? "On" : "Off"}
 					/>
 				</Row>
 			</Group>
 
 			<Group title="Saving">
 				<Row
-					label="Fast Export"
+					label="Faster saving"
 					setting="fastExport"
-					help="Save and Export check only that the place file is whole, not that it matches the place shown. Faster on large places, but a fault in Roswaal could reach your file unnoticed. Each edit is still checked as it is made."
+					help="Skips the final check that the file matches what you see. Quicker on large places, but a mistake by Roswaal could go unnoticed."
 				>
 					<Toggle
 						on={prefs.fastExport}
 						onChange={(on) => onPrefs({ fastExport: on })}
-						label={prefs.fastExport ? "Check that the file is whole" : "Check the whole place"}
+						label={prefs.fastExport ? "On" : "Off"}
 					/>
 				</Row>
 			</Group>
@@ -1476,11 +1405,10 @@ function ExtensionEditing({
 const LUAU_SYNTAX = [
 	{
 		key: "conditionalBindings",
-		title: "If local and while local",
-		description:
-			"Bind writes if local, elseif local and while local. Off, it writes plain Luau: the value in a local, then the test.",
-		on: "Writes if local",
-		off: "Writes plain Luau",
+		title: "Use if local and while local",
+		description: "Newer, shorter Luau for Bind. Off writes the older form.",
+		on: "On",
+		off: "Off",
 	},
 ] as const satisfies readonly {
 	key: keyof RoswaalConfig;
@@ -1493,7 +1421,7 @@ const LUAU_SYNTAX = [
 function DocsSettings({ prefs, onPrefs }: SettingsPanelProps) {
 	const percent = Math.round(prefs.docsPreviewScale * 100);
 	return (
-		<Page id="docs" note="How the docs read. Kept in this browser.">
+		<Page id="docs" note="How the docs look.">
 			<Group title="Reading">
 				<Row label="Font" help={DOCS_FONTS.find((f) => f.font === prefs.docsFont)?.what ?? ""}>
 					<div className="segmented">
@@ -1510,14 +1438,11 @@ function DocsSettings({ prefs, onPrefs }: SettingsPanelProps) {
 					</div>
 				</Row>
 
-				<Row
-					label="Preview size"
-					help="How large pictures are drawn. Drag a big one to look around."
-				>
+				<Row label="Picture size" help="Drag a large picture to look around it.">
 					<div className="settings-range">
 						<input
 							type="range"
-							aria-label="Preview size"
+							aria-label="Picture size"
 							min={PREVIEW_SCALE.min * 100}
 							max={PREVIEW_SCALE.max * 100}
 							step={PREVIEW_SCALE.step * 100}
@@ -1582,14 +1507,7 @@ function ThemeSettings({ prefs, onPrefs }: SettingsPanelProps) {
 	useEffect(() => letGo, [letGo]);
 
 	return (
-		<Page
-			id="themes"
-			note={
-				<>
-					One JSON file each, in <code>themes/</code>.
-				</>
-			}
-		>
+		<Page id="themes" note={"Colours for the whole of Roswaal."}>
 			<div className="theme-grid">
 				<button
 					className={cx("theme-card", prefs.theme === null && "on")}
@@ -2260,7 +2178,7 @@ function PackageSyncRow({
 	return (
 		<Row
 			label={realm.label}
-			help={`Keeps ${realm.folder}/ synced in the served map, by itself, as packages are added. Off, it is mapped by hand.`}
+			help={"Adds new packages to the place by itself. Off, you map them by hand."}
 		>
 			<span className="package-sync-field">
 				<select

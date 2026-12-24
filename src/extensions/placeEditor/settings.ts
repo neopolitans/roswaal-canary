@@ -23,9 +23,9 @@ export type OutlineWidth = keyof typeof OUTLINE_WIDTHS;
  * what was drawn before 1.1.0-rc.27.
  */
 export const OUTLINE_MODES = [
-	{ value: "silhouette", label: "Outline Silhouette" },
-	{ value: "axis", label: "Axis-Aligned Bounds Box" },
-	{ value: "world", label: "World Aligned Bounds Box" },
+	{ value: "silhouette", label: "Shape" },
+	{ value: "axis", label: "Box" },
+	{ value: "world", label: "World box" },
 ] as const;
 export type OutlineMode = (typeof OUTLINE_MODES)[number]["value"];
 
@@ -341,22 +341,20 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 		settings: [
 			{
 				key: "showNegativeImpact",
-				title: "Show Negative-Impact Settings",
-				help: "Shows choices that slowed the devices they were tested on.",
-				detail:
-					"Some choices made frames slower on the devices Roswaal was tested on. They are hidden unless this is on, so they can still be tried where they may help. Each shown is marked, with what it did. A choice already made stays shown.",
+				title: "Show slower choices",
+				help: "Choices that ran slower on devices we tested.",
+				detail: "Each one says what it did. Yours may differ.",
 				type: "boolean",
 				default: false,
-				on: "Shown",
-				off: "Hidden",
+				on: "On",
+				off: "Off",
 			},
 			{
 				key: "renderer",
 				legacy: "viewportRenderer",
 				title: "Renderer",
-				help: "WebGPU where the browser has it, WebGL2 where it does not.",
-				detail:
-					"Automatic draws with WebGPU where the browser has it, and WebGL2 where it does not. WebGPU falls back to WebGL2 on a device that has none. Upscaling and the sky's light at fewer pixels are WebGPU's.",
+				help: "Automatic uses WebGPU if your browser has it, or WebGL2.",
+				detail: "WebGPU is faster and draws more effects.",
 				type: "choice",
 				default: "auto",
 				choices: VIEWPORT_RENDERERS,
@@ -364,9 +362,9 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 			{
 				key: "quality",
 				title: "Quality",
-				help: "How much of Studio's picture is drawn, Level 1 to 21.",
+				help: "Higher looks better and runs slower.",
 				detail:
-					"As Studio's quality levels: each sets how far parts are drawn, the sun's shadows, which effects are on, and the render scale and antialiasing where those are Automatic. Automatic starts from the device and moves a level down or up with how fast frames are drawn. Level 21 draws everything, as Studio does.",
+					"Sets distance, shadows and effects together. Automatic follows how fast your device draws. Levels 22 to 25 add extra detail.",
 				type: "choice",
 				default: "auto",
 				choices: VIEWPORT_QUALITIES,
@@ -374,10 +372,10 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 			{
 				key: "frameRate",
 				legacy: "viewportFrameRate",
-				title: "Frame rate",
-				help: "The most frames a second while the view moves.",
+				title: "Frame rate limit",
+				help: "The most frames drawn each second.",
 				detail:
-					"VSync matches the display. Steady is VSync at half or a third of the display's rate while frames cannot keep up, smooth where VSync stutters. 24 to 240 cap it; on a 60 Hz display, 24 alternates two and three refreshes; on a 120 Hz one, 40 is every third. Unlimited draws as fast as it can, which a variable-refresh display can follow. The view is drawn only when something changes.",
+					"VSync matches your screen. Steady drops to an even slower rate if your device can't keep up. Unlimited has no limit, and uses the most power.",
 				type: "choice",
 				default: "vsync",
 				choices: VIEWPORT_FRAME_RATES,
@@ -385,9 +383,9 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 			{
 				key: "renderScale",
 				title: "Render scale",
-				help: "Pixels drawn, as a share of the screen's.",
+				help: "Lower is faster and softer.",
 				detail:
-					"Native, the default, is every pixel your screen has: the number beside it is what that comes to here, 200% on a Retina screen and 100% on an ordinary one; display scaling and browser zoom count too. The quality level leaves it as set. Dynamic draws fewer while frames do not fit and more once they do, from Native down to half of it, or to 40% of it across on a computer with 4 GB of memory or less and on a Windows laptop on Arm, where it is the default. Fewer is faster where filling pixels is the cost, as on a tablet or a Chromebook.",
+					"Native uses every pixel your screen has. Dynamic lowers it when your device can't keep up, and raises it again when it can.",
 				type: "choice",
 				// Dynamic where the GPU shares 4 GB or less: a Chromebook's HD 400
 				// took 28 ms on an empty place at 100%, and Native there is 125%.
@@ -406,9 +404,8 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 			{
 				key: "upscale",
 				title: "Upscaling",
-				help: "Brings a lower render scale up to the screen's detail.",
-				detail:
-					"Where the render scale draws fewer pixels than the screen has, the view brings them up itself rather than the browser stretching them. When still: once the view stops, frames a fraction of a pixel apart are gathered to about Native's detail, at the render scale's cost; moving, it is stretched. Always: moving frames are sharpened too. WebGPU.",
+				help: "Sharpens the picture when Render scale is below Native.",
+				detail: "When still sharpens it once you stop moving. Needs WebGPU.",
 				type: "choice",
 				default: "off",
 				choices: VIEWPORT_UPSCALES,
@@ -416,41 +413,39 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 			{
 				key: "motionResolution",
 				title: "Lower resolution while moving",
-				help: "Fewer pixels during fast camera moves.",
-				detail:
-					"While the camera turns or zooms fast, the place is drawn at 70% of the render scale across and brought up to the screen, then at full again once it slows. Saves GPU time and heat where the frame's cost is in its pixels, as on tablets. Profiles and benchmarks draw at full, except their moving rows while this is on. WebGPU.",
+				help: "Softer in fast moves, sharp again once you slow down.",
+				detail: "Keeps tablets cooler. Needs WebGPU.",
 				type: "boolean",
 				default: false,
-				on: "Fewer pixels while the camera moves fast",
-				off: "Full resolution while moving",
+				on: "On",
+				off: "Off",
 			},
 			{
 				key: "dynamicOptimization",
 				title: "Dynamic optimization",
-				help: "Takes savings while frames do not fit.",
+				help: "Trims small details when your device can't keep up.",
 				detail:
-					"Whatever the quality level, the view takes savings while frames do not fit the display, the least visible first: light objects at half the pixels, the sky's light at half, bloom at half and then a quarter, light objects at a quarter. It gives them back once frames fit with room. With Render scale Dynamic, the savings go first. WebGPU.",
+					"Lights, sky light and bloom soften first, and come back when there is room. Needs WebGPU.",
 				type: "boolean",
 				default: false,
-				on: "Takes savings while frames do not fit",
-				off: "Draws as the quality level says",
+				on: "On",
+				off: "Off",
 			},
 			{
 				key: "lampResolution",
-				title: "Light objects resolution",
-				help: "Pixels the lights are worked out at.",
-				detail:
-					"The light of PointLights, SpotLights and SurfaceLights. Full, the default, Half or Quarter; fewer pixels pay where many lights reach the same pixels. Dynamic optimization takes it to half, then a quarter, while frames do not fit. Above 100% render scale, Half works it out at no fewer pixels than the screen has points, so surfaces stay sharp. Only with Light object grid Off: the grid is read at every pixel whatever this is set to. WebGPU and WebGL2.",
+				title: "Light detail",
+				help: "For PointLights, SpotLights and SurfaceLights.",
+				detail: "Lower helps where many lights overlap. Only used when Light grid is Off.",
 				type: "choice",
 				default: "full",
 				choices: VIEWPORT_LAMP_RESOLUTIONS,
 			},
 			{
 				key: "lightGrid",
-				title: "Light object grid",
-				help: "Light objects worked out once in cells round the camera.",
+				title: "Light grid",
+				help: "Works lights out in blocks of studs. Faster with many lights.",
 				detail:
-					"Rather than each pixel working out each light again every frame, the light is worked out into three grids round the camera, of cells 8, 16 or 32 studs as set and twice and four times that, again only when the lights change or the camera moves on. Each pixel blends the cells round it and turns the light to its own face, so edges stay sharp; the light's fall softens to the cells' size. It costs the same however many lights there are. Automatic follows the place's LightingStyle: Soft, 4-stud cells, flat as Studio draws it; Realistic, every pixel works out its own. On a touch screen, Automatic is 4-stud cells for either, which a tablet keeps up with at Native with Ambient lighting on Grid. Off, every pixel's own (Light objects resolution). WebGPU, and WebGL2 where it draws to float textures.",
+					"Smaller cells are sharper. Off is sharpest, and slowest. Automatic follows the place's LightingStyle, and uses 4 studs on a touch screen.",
 				type: "choice",
 				default: "auto",
 				choices: VIEWPORT_LIGHT_GRIDS,
@@ -458,39 +453,37 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 			{
 				key: "ambientLighting",
 				title: "Ambient lighting",
-				help: "Where the sky's light reaches, from cells or every pixel.",
+				help: "How soft shade from the sky is worked out.",
 				detail:
-					"How much of the sky each surface sees: OutdoorAmbient and the sky's light reach what the sky does, and rooms closed from it get Ambient alone. Grid reads it from the lighting cells, 4 studs a side round the camera, as Studio holds its own, then from cells 8 studs across and 4 high out to 512 studs, and past those four of the sky's maps a tap each: far fewer reads a pixel, the saving largest on a tablet at Native. Realtime works it out at every pixel from eight of the sky's maps, sharper past the cells. Automatic is Grid on a touch screen and Realtime elsewhere.",
+					"Grid is much faster. Realtime is sharper far away. Automatic is Grid on a touch screen.",
 				type: "choice",
 				default: "auto",
 				choices: VIEWPORT_AMBIENT_LIGHTING,
 			},
 			{
 				key: "skyReach",
-				title: "Sky light reach",
-				help: "How far from the camera the sky's shade is worked out.",
+				title: "Sky shade distance",
+				help: "How far away roofs and rooms are shaded.",
 				detail:
-					"Within this many studs of the camera each surface looks up how much of the sky it sees; past it, open sky, eased in over a quarter more. Outdoors it looks the same, as in Studio, whose sky shade shows under roofs and in rooms; on a tablet it saves most of Ambient lighting's cost. Automatic is 192 studs on a touch screen and Unlimited elsewhere, and Unlimited from quality Level 24.",
+					"Shorter is faster. Automatic is 192 studs on a touch screen, and Unlimited elsewhere.",
 				type: "choice",
 				default: "auto",
 				choices: VIEWPORT_SKY_REACHES,
 			},
 			{
 				key: "skyResolution",
-				title: "Sky light resolution",
-				help: "Pixels the sky's light and shadow are worked out at.",
-				detail:
-					"How much of the sky each surface sees, which Ambient lighting works out from the sky's maps at every pixel: a tablet's costliest work at a high render scale. Half or Quarter works it out at fewer pixels, in the same pass as Light objects resolution's, and reads it back where each pixel's distance agrees. WebGPU.",
+				title: "Sky shade detail",
+				help: "Lower is faster and softer.",
+				detail: "Helps most on tablets. Needs WebGPU.",
 				type: "choice",
 				default: "full",
 				choices: VIEWPORT_SKY_RESOLUTIONS,
 			},
 			{
 				key: "sunShadowResolution",
-				title: "Sun shadow resolution",
-				help: "Pixels the sun's shadow is worked out at.",
-				detail:
-					"Full, the default, looks the sun's shadow up at every pixel, as Studio draws it. Half works it out at a quarter of the pixels, in the same pass as Light objects and Sky light resolution's, and reads it back where each pixel's distance and facing agree: a shadow's edge a little softer. WebGPU.",
+				title: "Sun shadow detail",
+				help: "Half makes shadow edges a little softer.",
+				detail: "Full is sharpest. Needs WebGPU.",
 				type: "choice",
 				default: "full",
 				choices: VIEWPORT_SUN_RESOLUTIONS,
@@ -498,29 +491,27 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 			{
 				key: "skyMapPrecision",
 				title: "Shadow map precision",
-				help: "How finely the sun's and sky's shadow maps hold depth.",
+				help: "Half uses half the memory for shadows.",
 				detail:
-					"The sun's shadow maps, and those Ambient lighting reads to find how much of the sky each surface sees; the skybox and its images are not these. Full holds each texel's depth in 32 bits; Half in 16, half their memory (about 105 MB to 52 for the sky's, 48 MB to 24 for the sun's), with shadows that may shift a little in a very large place. Automatic, the default, is Half on a touch screen or a device with 4 GB of memory or less, whose memory is shorter, and Full elsewhere. Changing it starts the view again.",
+					"Saves about 75 MB. Shadows may shift slightly in very large places. Automatic is Half on a touch screen or with 4 GB of memory or less. Changing it restarts the view.",
 				type: "choice",
 				default: "auto",
 				choices: VIEWPORT_SKY_PRECISIONS,
 			},
 			{
 				key: "bloomResolution",
-				title: "Bloom resolution",
-				help: "Pixels Neon's glow and bloom are worked out at.",
-				detail:
-					"Neon's glow and the place's BloomEffect. Automatic is the quality level's: a quarter of the pixels where the view has more pixels than the screen has points. Quarter is a little softer. Full and Half draw alike: the parts that glow are drawn at the view's own pixels, to test them against what hides them.",
+				title: "Bloom detail",
+				help: "For Neon's glow and BloomEffect.",
+				detail: "Quarter is a little softer, and fastest. Automatic follows Quality.",
 				type: "choice",
 				default: "auto",
 				choices: VIEWPORT_BLOOM_RESOLUTIONS,
 			},
 			{
 				key: "shadowMapSize",
-				title: "Shadow map size",
-				help: "Texels a side of the maps the sun's shadows are drawn into.",
-				detail:
-					"Bigger is sharper, and costs time and memory: each of the three maps takes 64 MB at 4,096. Automatic is the quality level's: 512 to Level 9, 1,024 to 12, then 2,048.",
+				title: "Sun shadow sharpness",
+				help: "Larger is sharper, and uses more memory.",
+				detail: "4,096 uses about 192 MB. Automatic follows Quality.",
 				type: "choice",
 				default: "auto",
 				choices: VIEWPORT_SHADOW_MAPS,
@@ -528,39 +519,38 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 			{
 				key: "stillFrames",
 				title: "Particle animation rate",
-				help: "How often moving effects are drawn with the camera still.",
+				help: "How smoothly effects move while the camera is still.",
 				detail:
-					"Particles and beams, drawn every display frame (Full), or one in two, three or four. Each of those frames draws the whole place, so fewer let a tablet rest between them and stay cool; moving the camera draws at full rate at once. Automatic is Half on a touch screen and Full on a computer.",
+					"Lower keeps tablets cooler. Automatic is Half on a touch screen, and Full on a computer.",
 				type: "choice",
 				default: "auto",
 				choices: VIEWPORT_STILL_FRAMES,
 			},
 			{
 				key: "particleResolution",
-				title: "Particle resolution",
-				help: "Pixels particles and beams are drawn at.",
-				detail:
-					"Half draws them at half the pixels across and down, a quarter as many, into a layer laid over the place, smoothed: smoke and sparks that cover much of the view cost far less, and their edges against the parts in front soften a little. Automatic draws them at half size only while they cover much of the screen. On WebGL2, not with MSAA, nor where the place has no Neon glow, bloom or post effects.",
+				title: "Particle detail",
+				help: "For particles and beams.",
+				detail: "Half is faster when smoke or sparks fill the screen. Automatic uses it only then.",
 				type: "choice",
 				default: "full",
 				choices: VIEWPORT_PARTICLE_RESOLUTIONS,
 			},
 			{
 				key: "reflectionUpdates",
-				title: "Surface reflection accuracy",
+				title: "Reflection accuracy",
 				help: "How closely reflections follow the camera.",
 				detail:
-					"Exact draws the place round the camera again each 8 studs it moves: a cost while it moves. A grid draws one the first time the camera enters each cell of 32, 64 or 128 studs, keeps the last eight and reads the one for where the camera is: nothing to redraw once drawn, less exact. Automatic follows on a computer and keeps a 64-stud grid on a touch screen.",
+					"Exact updates as you move, and costs the most. A larger grid updates less often. Automatic is Exact on a computer, and 64 studs on a touch screen.",
 				type: "choice",
 				default: "auto",
 				choices: VIEWPORT_REFLECTION_UPDATES,
 			},
 			{
 				key: "textureResolution",
-				title: "Texture resolution",
-				help: "Detail the material textures are read at.",
+				title: "Texture detail",
+				help: "For materials, Decals and Textures.",
 				detail:
-					"Full reads each material's texture at its own size, 512 pixels a side, or 256 on a touch screen; Half and Quarter read its smaller copies, which a GPU short of memory bandwidth reads faster. On WebGPU, Decals and Textures too. What is kept is the same either way.",
+					"Lower can be faster on weaker devices. It doesn't save memory. On WebGL2, materials only.",
 				type: "choice",
 				default: "full",
 				choices: VIEWPORT_TEXTURE_RESOLUTIONS,
@@ -568,9 +558,9 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 			{
 				key: "textureCompression",
 				title: "Texture compression",
-				help: "How Decals and Textures are kept on the GPU.",
+				help: "Uses less memory for Decals and Textures.",
 				detail:
-					"Automatic, the default, compresses Decals and Textures to ASTC on GPUs that read it, as Apple's do: a quarter of the memory, the same to the eye. Images whose sides are not multiples of 4 are kept as they are, as are all of them on other GPUs. Off keeps every image uncompressed. Changing it starts the view again. WebGPU.",
+					"A quarter of the memory on devices that support it, such as Apple's. Needs WebGPU. Changing it restarts the view.",
 				type: "choice",
 				default: "auto",
 				choices: VIEWPORT_TEXTURE_COMPRESSIONS,
@@ -578,9 +568,8 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 			{
 				key: "depthPath",
 				title: "Depth path (test)",
-				help: "How the parts' depth is drawn: measured, or set.",
-				detail:
-					"Full draws the parts' depth first and shades each pixel once; Lean shades and depth-tests them in one draw, which can suit a tablet's GPU. Automatic, the default, times both on this device, for moving and still frames apart, and keeps the faster. Full or Lean is for comparing the two in a profile. WebGPU.",
+				help: "For testing. Leave on Automatic.",
+				detail: "Automatic times both ways on your device and keeps the faster. Needs WebGPU.",
 				type: "choice",
 				default: "auto",
 				choices: VIEWPORT_DEPTH_PATHS,
@@ -588,9 +577,9 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 			{
 				key: "antialiasing",
 				title: "Antialiasing",
-				help: "Smooths parts' edges.",
+				help: "Smooths jagged edges.",
 				detail:
-					"FXAA and SMAA are a pass over the finished frame, cheap on a tablet. MSAA draws 2, 4 or 8 samples a pixel, as the renderer allows, and makes the view again when chosen. Still-frame TAA averages 16 frames a fraction of a pixel apart once the view is still. Automatic is the quality level's: off below Level 10, FXAA to 12, then SMAA.",
+					"FXAA is fastest and softest, SMAA is sharper, and MSAA costs the most. Still-frame TAA smooths only once you stop moving. Automatic follows Quality.",
 				type: "choice",
 				default: "auto",
 				choices: VIEWPORT_ANTIALIAS,
@@ -603,13 +592,12 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 			{
 				key: "glassHides",
 				legacy: "glassHides",
-				title: "Glass",
-				help: "Glass hides see-through parts behind it.",
-				detail: "As Studio's does; places are often built around it. Off, they show through.",
+				title: "Glass hides see-through parts",
+				help: "Off, they show through it.",
 				type: "boolean",
 				default: true,
-				on: "Hides see-through parts behind it",
-				off: "Shows them through it",
+				on: "On",
+				off: "Off",
 			},
 		],
 	},
@@ -620,12 +608,11 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 				key: "postEffects",
 				legacy: "postEffects",
 				title: "Post effects",
-				help: "The place's ColorCorrection and Blur.",
-				detail: "Under Lighting or its Camera. Off shows the place as it is underneath.",
+				help: "The place's own ColorCorrection and Blur.",
 				type: "boolean",
 				default: true,
-				on: "Drawn",
-				off: "Not drawn",
+				on: "On",
+				off: "Off",
 			},
 		],
 	},
@@ -644,8 +631,8 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 			{
 				key: "outlineWidth",
 				legacy: "outlineWidth",
-				title: "Selection outline",
-				help: "Width of the outline round what is picked.",
+				title: "Outline width",
+				help: "Around what is selected.",
 				type: "choice",
 				default: "medium",
 				choices: [
@@ -656,10 +643,10 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 			},
 			{
 				key: "outlineMode",
-				title: "Outline Mode",
-				help: "What the selection outline is drawn round.",
+				title: "Outline shape",
+				help: "What the outline follows.",
 				detail:
-					"Outline Silhouette follows the picked parts' own shape on the screen, a Model's outer edge only, and draws them once more while something is picked. Axis-Aligned Bounds Box is a box on the picked thing's own axes: a part's, or a Model's pivot. World Aligned Bounds Box is a box square to the world.",
+					"Shape traces the edge of what is selected. Box turns with it. World box stays square to the world.",
 				type: "choice",
 				default: "axis",
 				choices: OUTLINE_MODES,
@@ -667,25 +654,23 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 			{
 				key: "outlineThrough",
 				legacy: "outlineThrough",
-				title: "Hidden edges",
-				help: "The outline shows through parts in front.",
-				detail: "As Studio's does. Off, the default, parts in front hide the outline.",
+				title: "See outline through parts",
+				help: "Shows it behind other parts.",
 				type: "boolean",
 				default: false,
-				on: "Shown through parts",
-				off: "Hidden by parts in front",
+				on: "On",
+				off: "Off",
 			},
 			{
 				key: "altClickSteps",
 				legacy: "altClickSteps",
-				title: "Alt-click",
-				help: "What Alt-click and a long press pick.",
-				detail:
-					"The part, as in Studio, or one Model further in each time, down to the part. Ctrl+Alt-click (Cmd+Alt on a Mac) always adds the part itself.",
+				title: "Alt-click steps into Models",
+				help: "Each Alt-click or long press goes one Model deeper. Off, it selects the part.",
+				detail: "Ctrl+Alt-click (Cmd+Option on a Mac) always adds the part.",
 				type: "boolean",
 				default: false,
-				on: "Steps in a Model at a time",
-				off: "Picks the part",
+				on: "On",
+				off: "Off",
 			},
 		],
 	},
@@ -694,10 +679,9 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 		settings: [
 			{
 				key: "gizmoSize",
-				title: "Gizmo size",
-				help: "How large the Move, Rotate, Scale and Pivot handles are drawn.",
-				detail:
-					"0.1 to 10 times. A press takes a handle from further away as they grow; a finger never from less than 44 pixels across.",
+				title: "Handle size",
+				help: "For Move, Rotate, Scale and Pivot.",
+				detail: "Larger handles are easier to grab.",
 				type: "choice",
 				slider: true,
 				default: "1.0",

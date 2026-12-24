@@ -275,6 +275,56 @@ describe("projects kept side by side", () => {
 	});
 });
 
+describe("a folder on the disk, opened over a kept project", () => {
+	/** A project of its own on the disk, as the folder picker hands it over. */
+	async function folder(): Promise<FakeDir> {
+		const dir = new FakeDir("graph");
+		const text = (value: string) => new TextEncoder().encode(value) as never;
+		(await dir.getFileHandle("roswaal.json", { create: true })).data = text(CONFIG);
+		const src = await dir.getDirectoryHandle("src", { create: true });
+		(await src.getFileHandle("a.luau", { create: true })).data = text("return 'disk'\n");
+		return dir;
+	}
+	async function mounted() {
+		const tab = await visit();
+		await tab.zip("haven", "return 1\n");
+		const before = root.dirs.get("projects")?.all();
+		const handle = await folder();
+		expect((await tab.send({ kind: "mount", handle })).status).toBe(200);
+		expect(await tab.read()).toBe("return 'disk'\n");
+		return { tab, before, handle };
+	}
+
+	it("leaves that project as it was, listed by its own name and not as the one open", async () => {
+		const { tab, before } = await mounted();
+		const shelf = await tab.shelf();
+		expect(shelf.projects.map((p) => [p.name, p.open, p.elsewhere])).toEqual([
+			["haven", false, false],
+		]);
+		expect(shelf.folder).toBe(true);
+		await tab.request("PUT", "/source", { path: "src/a.luau", text: "return 'saved'\n" });
+		await tab.send({ kind: "kept", do: "list" });
+		expect(root.dirs.get("projects")?.all()).toEqual(before);
+
+		expect((await tab.open("haven")).payload.root).toBe("/haven");
+		expect(await tab.read()).toBe("return 1\n");
+		const after = await tab.shelf();
+		expect([after.folder, after.projects[0].open]).toEqual([false, true]);
+	});
+
+	it("lets that project be deleted, and nothing writes it back", async () => {
+		const { tab, handle } = await mounted();
+		const id = (await tab.shelf()).projects[0].id;
+		expect((await tab.send({ kind: "kept", do: "delete", project: id })).status).toBe(200);
+		await tab.request("PUT", "/source", { path: "src/a.luau", text: "return 'saved'\n" });
+		expect((await tab.shelf()).projects).toEqual([]);
+		expect(await tab.read()).toBe("return 'saved'\n");
+		expect(handle.all()["src/a.luau"]).toBe("return 'saved'\n");
+		expect((await tab.zip("next", "return 2\n")).status).toBe(200);
+		expect((await tab.shelf()).projects.map((p) => p.name)).toEqual(["next"]);
+	});
+});
+
 describe("the one project kept before there were several", () => {
 	it("is moved whole, opened, and gone from where it was", async () => {
 		await oldSite();

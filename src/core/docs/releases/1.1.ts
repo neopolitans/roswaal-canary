@@ -27,6 +27,7 @@ export const RELEASES_1_1: Release[] = [
 		fixed: [
 			"Sketch lines no longer leave ghosts behind them when the view runs slowly.",
 			"PainterlyEffect's strokes settle as quickly at a low frame rate as at a high one.",
+			"With a folder open on the website, the browser's last project is listed under its own name. It had been shown as the folder, as if it were gone. No project was lost.",
 			"Duplicate finds the nearest clear space above in a place with Terrain.",
 			"Terrain gets wet, snowy or shaded by clouds as soon as you turn them on.",
 			"A search in Settings that finds nothing says so.",

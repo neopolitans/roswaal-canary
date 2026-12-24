@@ -523,8 +523,14 @@ async function keptAnswer(message: KeptMessage): Promise<Reply> {
 	try {
 		if (message.do === "open") return await openKept(message.project, message.leave, message.here);
 		if (message.do === "delete") {
-			if (message.project === keptId) throw new Error("It is open. Open another project first.");
+			if (message.project === keptId && usingVolume())
+				throw new Error("It is open. Open another project first.");
 			if (!(await tabs.take(message.project))) throw new Error("It is open in another tab.");
+			// Behind a folder on disk: written, and then let go of, so nothing writes it back.
+			if (message.project === keptId) {
+				await store.flush();
+				handOver();
+			}
 			try {
 				await kept.remove(message.project);
 			} finally {
@@ -537,12 +543,18 @@ async function keptAnswer(message: KeptMessage): Promise<Reply> {
 		const elsewhere = await tabs.elsewhere();
 		const projects = (await kept.list()).map((one) => ({
 			...one,
-			open: one.id === keptId && !handedOver,
+			// Not where a folder on disk is in front of it: that is what is open.
+			open: one.id === keptId && !handedOver && usingVolume(),
 			elsewhere: elsewhere.has(one.id),
 		}));
 		return {
 			status: 200,
-			payload: { projects, downloads: await kept.downloads(), trouble: bootTrouble },
+			payload: {
+				projects,
+				folder: !usingVolume(),
+				downloads: await kept.downloads(),
+				trouble: bootTrouble,
+			},
 		};
 	} catch (err) {
 		return refusal(err);

@@ -390,6 +390,8 @@ export interface KeptEntry {
 }
 export interface KeptShelf {
 	projects: KeptEntry[];
+	/** What is open is a folder on the disk, and none of these. */
+	folder: boolean;
 	/** What the Place Editor has downloaded from Roblox, in bytes. */
 	downloads: number;
 	/** Why the last project did not open with the page, where it did not. */

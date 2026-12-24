@@ -315,6 +315,8 @@ export function IntroPanel(props: IntroPanelProps) {
 	// The website's own projects, each kept in this browser until it is deleted.
 	const keptHere = useKeptHere();
 	const [shelf, setShelf] = useState<KeptShelf | null>(null);
+	// Read again when another project opens: the gallery stays up while one does.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `current` is why it reads again.
 	useEffect(() => {
 		if (!keptHere) return;
 		let live = true;
@@ -334,7 +336,7 @@ export function IntroPanel(props: IntroPanelProps) {
 			live = false;
 			document.removeEventListener("visibilitychange", back);
 		};
-	}, [keptHere]);
+	}, [keptHere, current]);
 	const takeKept = async (entry: KeptEntry) => {
 		setBusy(true);
 		setTrouble(null);
@@ -725,7 +727,13 @@ export function IntroPanel(props: IntroPanelProps) {
 								{own && ownShown && (
 									<ProjectTile
 										name={projectName(own)}
-										note={openEntry ? `Open now · ${sizeText(openEntry.bytes)}` : "Open now"}
+										note={
+											openEntry
+												? `Open now · ${sizeText(openEntry.bytes)}`
+												: shelf?.folder
+													? "Open now · A folder on your machine"
+													: "Open now"
+										}
 										picture={pictures[own]}
 										kind={facts && projectKind(facts)}
 										tags={facts && projectTags(facts)}

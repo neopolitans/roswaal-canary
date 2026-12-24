@@ -47,6 +47,7 @@ export interface RenderFeatures {
 	dofSlightTest: boolean;
 	dofOverTest: boolean;
 	strokesTightTest: boolean;
+	oilSmallTest: boolean;
 	hdr32Test: boolean;
 	particlesGpuTest: boolean;
 	gridOnceTest: boolean;
@@ -173,6 +174,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Tight strokes (test)",
 				0,
 				"A PainterlyEffect may draw faster, and look the same. Turns itself off if the GPU has trouble. Off at every level. WebGPU.",
+				undefined,
+				false,
+				true,
+			),
+			f(
+				"oilSmallTest",
+				"Oil: small shader (test)",
+				0,
+				"A SketchbookEffect in oil may draw faster, and look the same, after a moment to get ready. For pages with no lines and no part with a style of its own. Turns itself off if the GPU has trouble. Off at every level. WebGPU.",
 				undefined,
 				false,
 				true,

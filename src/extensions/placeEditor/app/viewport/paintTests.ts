@@ -15,6 +15,7 @@ import { featureOn, type RenderFeatures } from "./renderFeatures.js";
 /** The switches, each by the name the panel gives it. */
 export const PAINT_TESTS = {
 	strokesTightTest: "Tight strokes",
+	oilSmallTest: "Oil: small shader",
 } as const satisfies Partial<Record<keyof RenderFeatures, string>>;
 
 export type PaintTest = keyof typeof PAINT_TESTS;

@@ -12661,6 +12661,8 @@ fn at(c: vec2i) -> u32 {
 				clearTimeout(this.sketchTimer);
 				this.sketchTimer =
 					wait === null ? undefined : setTimeout(() => this.onRedraw?.(), wait + 1);
+				const trial = this.render.features;
+				sketch.passes.trial = { small: paintTestOn(trial, "oilSmallTest") };
 				sketch.passes.prepare(
 					encoder,
 					{
@@ -12702,6 +12704,7 @@ fn at(c: vec2i) -> u32 {
 							}
 						: null,
 				);
+				if (sketch.passes.drew.small) this.paintTestNow.push("oilSmallTest");
 				pass = encoder.beginRenderPass({
 					timestampWrites: this.stamp("post"),
 					colorAttachments: [

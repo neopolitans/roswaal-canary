@@ -7,6 +7,7 @@
  */
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { SKETCHBOOK_PRESETS } from "../src/core/rbx/sketchbookPresets.js";
 import { painterlyPaintWgsl } from "../src/extensions/placeEditor/app/viewport/painterly.js";
 import {
 	PAINTERLY_BRUSH_CELL,
@@ -28,9 +29,26 @@ import {
 	type RenderFeatures,
 	STUDIO_FEATURES,
 } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
+import {
+	SKETCHBOOK_DEFAULTS,
+	SKETCHBOOK_EDGE_STYLES,
+	type SketchbookSettings,
+	sketchbookOilCut,
+	sketchbookPageWgsl,
+	sketchbookSmallPageWgsl,
+	sketchbookUniforms,
+} from "../src/extensions/placeEditor/app/viewport/sketchbook.js";
 import { DEFAULT_RENDER } from "../src/extensions/placeEditor/app/viewport/view.js";
 import { lightingOf } from "./painterlyView.js";
-import { asBrowser, camera, found, sceneOf, type TestPart, viewOf } from "./sketchView.js";
+import {
+	asBrowser,
+	camera,
+	found,
+	type Settings,
+	sceneOf,
+	type TestPart,
+	viewOf,
+} from "./sketchView.js";
 
 const TESTS = Object.keys(PAINT_TESTS) as PaintTest[];
 const withOn = (...on: PaintTest[]): RenderFeatures => ({
@@ -85,6 +103,82 @@ describe("Tight strokes", () => {
 		// Off, the shader has none of it.
 		expect(painterlyPaintWgsl(4)).not.toContain("MARKS");
 		expect(painterlyPaintWgsl(4, boxes)).toContain("MARKS");
+	});
+});
+
+/** An oil page's settings, and what a page is told of them. */
+const OIL: SketchbookSettings = {
+	...SKETCHBOOK_DEFAULTS,
+	shadingStyle: "Oil",
+	outlinesTransparency: 1,
+	hatchStyle: "None",
+};
+const told = (more: Partial<SketchbookSettings> = {}) =>
+	sketchbookUniforms(
+		{ ...OIL, ...more },
+		{
+			viewProjection: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -0.5, -1, 0, 0, 1, 0]),
+			eye: [0, 0, 0],
+			sun: [0.3, 0.8, 0.2],
+			width: 1280,
+			height: 720,
+		},
+	);
+
+describe("Oil: small shader", () => {
+	it("is for oil with nothing on the page the cut leaves out", () => {
+		expect(sketchbookOilCut(told())).not.toBeNull();
+		// Hatching of none is none, whatever its style.
+		expect(sketchbookOilCut(told({ hatchStyle: "Crosshatch", hatching: 0 }))).not.toBeNull();
+		const others: Partial<SketchbookSettings>[] = [
+			{ shadingStyle: "Wash" },
+			{ outlinesTransparency: 0 },
+			{ outlinesTransparency: 0.9 },
+			{ hatchStyle: "Crosshatch" },
+			{ colorTransparency: 0.2 },
+			{ distanceFade: 100 },
+			{ focusDistance: 40 },
+			{ skyStyle: "Paper" },
+			{ skyStyle: "Wash" },
+			{ transitionStyle: "Soft" },
+			{ boil: 0.5 },
+			{ age: 0.4 },
+			{ fold: true },
+			{ palette: "Sepia" },
+			{ spotBlacks: 0.3 },
+			{ focusLines: 0.2 },
+			{ lineInk: "Contrast" },
+		];
+		for (const more of others)
+			expect(sketchbookOilCut(told(more)), JSON.stringify(more)).toBeNull();
+	});
+
+	it("is the same shader however a slider is moved, and another by a choice", () => {
+		const key = (more: Partial<SketchbookSettings> = {}) => sketchbookOilCut(told(more))?.key;
+		for (const more of [
+			{ strokeSize: 60 },
+			{ impasto: 0.9 },
+			{ wash: 0.2 },
+			{ intensity: 0.5 },
+			{ strokeFlow: 0.3 },
+			{ paperTexture: 1 },
+		])
+			expect(key(more), JSON.stringify(more)).toBe(key());
+		const keys = SKETCHBOOK_EDGE_STYLES.map((edgeStyle) => key({ edgeStyle }));
+		expect(new Set(keys).size).toBe(SKETCHBOOK_EDGE_STYLES.length);
+		expect(key({ edgeFade: 0, edgeStyle: "Torn" })).toBe(key({ edgeFade: 0 }));
+	});
+
+	it("leaves no comparison asking what the cut says", () => {
+		const cut = sketchbookOilCut(told());
+		if (!cut) throw new Error("no cut");
+		const page = sketchbookPageWgsl(true, true);
+		const small = sketchbookSmallPageWgsl(cut);
+		for (const name of ["linesLaid", "sk.palette.w", "sk.aged.x", "sk.trail.z", "sk.fade.x"]) {
+			if (name !== "sk.palette.w") expect(page, name).toContain(`${name} > `);
+			expect(small, name).not.toContain(`${name} > `);
+		}
+		expect(small).not.toMatch(/let tagged = textureLoad/);
 	});
 });
 
@@ -143,6 +237,43 @@ describe.skipIf(!found)("the painted looks' test switches on Dawn", () => {
 		expect(v.view.gpuErrors().at(-1)).toContain("Tight strokes");
 		await v.frame(painted, FRONT);
 		expect(v.inner.paintTestNow).toEqual([]);
+		v.view.destroy();
+		await v.view.gone();
+	});
+
+	it("Oil: small shader draws the page it was, to the bit", { timeout: 900_000 }, async () => {
+		const v = await start(960, 720);
+		const preset = (name: string) =>
+			(SKETCHBOOK_PRESETS.find((p) => p.name === name)?.values ?? {}) as Settings;
+		const oil = preset("Oil painting");
+		const looks: [string, typeof oil][] = [
+			["Oil painting", oil],
+			["Thick oil", preset("Thick oil")],
+			["Painterly", preset("Painterly")],
+			...["Ragged", "Torn", "Watercolour", "Hatched"].map((EdgeStyle): [string, typeof oil] => [
+				EdgeStyle,
+				{ ...oil, EdgeStyle, EdgeFade: 0.5 },
+			]),
+			["Margins", { ...oil, EdgeFadeShape: "Margins", EdgeFade: 0.4, PaperType: "Toned" }],
+			["Half laid", { ...preset("Painterly"), Intensity: 0.5, StrokeTaper: 0 }],
+		];
+		for (const [name, look] of looks) {
+			const lighting = lightingOf([["SketchbookEffect", look]]);
+			v.turn();
+			// The bleed and droplet textures are made a few frames after they are asked for.
+			await v.frame(lighting, FRONT);
+			await Promise.all([v.inner.sketch.passes.bleeding, v.inner.sketch.passes.wetting]);
+			const was = await v.frame(lighting, FRONT);
+			expect(v.inner.sketch.passes.drew.small, name).toBe(false);
+			v.turn("oilSmallTest");
+			const now = await v.frame(lighting, FRONT);
+			expect(v.inner.sketch.passes.drew.small, name).toBe(true);
+			expect(apart(was, now, 2), name).toEqual({ mean: 0, far: 0 });
+		}
+		// A page with lines is drawn as it was.
+		await v.frame(lightingOf([["SketchbookEffect", preset("Watercolour")]]), FRONT);
+		expect(v.inner.paintTestNow).toEqual([]);
+		expect(v.view.gpuErrors()).toEqual([]);
 		v.view.destroy();
 		await v.view.gone();
 	});

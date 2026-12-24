@@ -438,6 +438,7 @@ interface ControllerSilhouetteKept {
 	hover: { of: readonly number[]; parts: ReadonlySet<number> } | null;
 }
 
+import { ungroups } from "../../../../app/placeGroup.js";
 import { isMac, readPreferences, wheelAction } from "../../../../app/preferences.js";
 import { lowMemory, touchScreen } from "../../touch.js";
 import { cloudLayerCap } from "./clouds.js";
@@ -1352,6 +1353,11 @@ export class ViewportController {
 		const at = { x, y, stamp: this.place.stamp, touch };
 		const menu = viewMenuFor(this.place.outline.nodes, this.selection, at, -1);
 		if (menu) this.set({ menu });
+	}
+
+	/** Whether the menu for `items` offers Ungroup. */
+	ungroups(items: readonly number[]): boolean {
+		return this.place !== null && ungroups(this.place.outline, items);
 	}
 
 	/** Picks nothing: the bar's Clear, and Esc. */

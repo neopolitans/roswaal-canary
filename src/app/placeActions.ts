@@ -3,8 +3,8 @@
  * menu or the 3D view's: the menus share these entries and these actions.
  *
  * Copy as JSON and Save as model need only the place's version and the
- * instances' numbers, so either menu runs them itself. Delete, Duplicate and
- * Properties are the tree's: it asks before a deletion, sends a change through
+ * instances' numbers, so either menu runs them itself. Delete, Duplicate, the
+ * Groups and Properties are the tree's: it asks before a deletion, sends a change through
  * the queue as one step to undo, and opens Properties. The tree registers them
  * here while it is mounted (`setPlaceActor`). The 3D view's request waits for
  * a tree to mount and read the place, as Insert Object does
@@ -14,6 +14,7 @@
 import { errorMessage } from "../core/errorMessage.js";
 import { api } from "./api.js";
 import { INSERT_WAIT } from "./insertObject.js";
+import type { GroupAction } from "./placeGroup.js";
 import { showToast } from "./Toast.jsx";
 import { download } from "./zip.js";
 
@@ -106,7 +107,7 @@ export async function copyPlaceJson(stamp: string, indexes: number[]): Promise<v
 export type PlaceActor = (request: TreeRequest) => boolean;
 
 export interface TreeRequest {
-	action: "delete" | "duplicate" | "duplicateInPlace" | "properties";
+	action: "delete" | "duplicate" | "duplicateInPlace" | GroupAction | "properties";
 	stamp: string;
 	indexes: number[];
 }

@@ -244,6 +244,11 @@ export function placeEditorMovingPage(): DocPage {
 					],
 					["Duplicate in place", "The same, exactly where it is"],
 					[
+						"Group, Group as Folder",
+						"Puts everything picked in a new Model or Folder, and picks it. See [Editing a place](editing-a-place)",
+					],
+					["Ungroup", "For Models and Folders: takes what is in each out, and picks it"],
+					[
 						"Delete",
 						"Deletes everything picked, as one step to undo. With **Enable Place Editing** off it asks to turn it on first",
 					],

@@ -74,6 +74,24 @@ export function targetProblem(className: string, topLevel: boolean): string | un
 	return undefined;
 }
 
+/**
+ * Why an instance of `className`, directly in a `parentClass`, cannot be put
+ * in a new group, or undefined if it can: what cannot be moved, a Camera, and
+ * an Attachment in a part, whose place is measured from that part.
+ */
+export function groupedProblem(
+	className: string,
+	topLevel: boolean,
+	parentClass: string,
+): string | undefined {
+	const problem = targetProblem(className, topLevel);
+	if (problem) return problem;
+	if (className === "Camera") return "Studio keeps a Camera where it is";
+	if (isSubclassOf(className, "Attachment") && isSubclassOf(parentClass, "BasePart"))
+		return `${/^[AEIOU]/.test(className) ? "An" : "A"} ${className} stays in its part`;
+	return undefined;
+}
+
 /** The longest name Studio gives an instance. */
 export const LONGEST_NAME = 100;
 

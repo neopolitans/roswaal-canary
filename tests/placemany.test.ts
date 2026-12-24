@@ -19,6 +19,7 @@ import {
 	manyFields,
 	manyHeading,
 	ownValue,
+	readInTurn,
 	setOnEvery,
 	sharedGroups,
 	sharedRows,
@@ -485,5 +486,24 @@ describe("picking several in the 3D view", () => {
 		expect(view).toMatch(
 			/adding: e\.shiftKey \|\| e\.ctrlKey \|\| e\.metaKey \|\| e\.pointerType !== "mouse",/,
 		);
+	});
+});
+
+describe("many instances read for Properties", () => {
+	it("are read a few at a time in their order, and no further once nobody waits", async () => {
+		const items = Array.from({ length: 100 }, (_, i) => i);
+		let [now, most, asked] = [0, 0, 0];
+		const read = async (i: number) => {
+			asked++;
+			most = Math.max(most, ++now);
+			await Promise.resolve();
+			now--;
+			return i * 2;
+		};
+		expect(await readInTurn(items, read, () => true)).toEqual(items.map((i) => i * 2));
+		expect(most).toBeLessThan(items.length / 2);
+		asked = 0;
+		expect(await readInTurn(items, read, () => asked === 0)).toBeNull();
+		expect(asked).toBe(most);
 	});
 });

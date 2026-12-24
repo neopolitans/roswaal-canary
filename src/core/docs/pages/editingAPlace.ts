@@ -157,7 +157,7 @@ export function editingAPlacePage(): DocPage {
 				t: "p",
 				text:
 					"With the same setting on, an instance's menu in DataModel adds a child, renames it, " +
-					"duplicates it, deletes it, copies it as JSON, or takes a model in or out of it. Right-click it, or pick it and press its **⋯**. Drag an instance onto " +
+					"duplicates it, groups it, deletes it, copies it as JSON, or takes a model in or out of it. Right-click it, or pick it and press its **⋯**. Drag an instance onto " +
 					"another to move it there. The 3D view has the same menu for what is picked: see " +
 					"[Moving and picking](place-editor-moving).",
 			},
@@ -182,6 +182,18 @@ export function editingAPlacePage(): DocPage {
 						"A copy of it, or of every one picked, as one step to undo. In Workspace it goes to the nearest clear space straight above the original, within 10 studs, or else on top of it, kept to the Move snap. It has new ids, and references inside it point into it",
 					],
 					["Duplicate in place", "The same, exactly where the original is"],
+					[
+						"Group",
+						"Everything picked goes in one new Model, in the nearest instance they are all in. Nothing moves in the world, and links to scripts in it follow. One step to undo. `Ctrl` + `G`, `Cmd` + `G` on a Mac",
+					],
+					[
+						"Group as Folder",
+						"The same, in a Folder. `Ctrl` + `Alt` + `G`, `Cmd` + `Option` + `G` on a Mac",
+					],
+					[
+						"Ungroup",
+						"For Models and Folders: what is in each comes out, and it is removed. What pointed at it points at nothing. `Ctrl` + `U`, `Cmd` + `U` on a Mac",
+					],
 					[
 						"Insert model…",
 						"Puts a `.rbxm` or `.rbxmx` in the instance. Dragging the file onto its row does the same, and onto the 3D view puts it in Workspace. In Workspace it goes in front of the camera, moved by whole studs; anywhere else it stays where the file has it. Several instances at the file's top come in a Folder",

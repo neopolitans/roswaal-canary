@@ -14,9 +14,8 @@
  * in the world's space, and none is written.
  */
 
-import { isSubclassOf } from "../roblox.js";
 import { RbxError, type RbxInstance } from "./dom.js";
-import { parentProblem, targetProblem } from "./instanceRules.js";
+import { groupedProblem, parentProblem, targetProblem } from "./instanceRules.js";
 import { isRoswaalObject } from "./roswaalObjects.js";
 
 /** The classes a group is made as. */
@@ -126,16 +125,9 @@ export function groupProblem(
 	const tops = topsOf(targets);
 	for (const inst of tops) {
 		const problem =
-			fixed(inst) ??
-			(inst.className === "Camera" ? "Studio keeps a Camera where it is" : undefined) ??
+			groupedProblem(inst.className, !inst.parent || inst.service, inst.parent?.className ?? "") ??
 			parentProblem(inst.className, className);
 		if (problem) return problem;
-		// Where it is, is measured from the part it is directly in.
-		if (
-			isSubclassOf(inst.className, "Attachment") &&
-			isSubclassOf(inst.parent!.className, "BasePart")
-		)
-			return `${inst.name} is an Attachment, and stays in its part`;
 	}
 	if (!sharedParent(tops)) return "These are in different services";
 	return undefined;

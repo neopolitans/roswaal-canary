@@ -193,8 +193,8 @@ describe("what picking adds", () => {
 });
 
 describe("a row's menu", () => {
-	const labels = (canPin: boolean) =>
-		rowMenu(canPin)
+	const labels = (canPin: boolean, ungroups = false) =>
+		rowMenu(canPin, ungroups)
 			.flat()
 			.map((entry) => entry.label);
 
@@ -205,6 +205,8 @@ describe("a row's menu", () => {
 			"Rename",
 			"Duplicate",
 			"Duplicate in place",
+			"Group",
+			"Group as Folder",
 			"Insert model…",
 			"Save as model…",
 			"Copy as JSON",
@@ -215,6 +217,8 @@ describe("a row's menu", () => {
 			"Rename",
 			"Duplicate",
 			"Duplicate in place",
+			"Group",
+			"Group as Folder",
 			"Insert model…",
 			"Save as model…",
 			"Copy as JSON",
@@ -224,9 +228,18 @@ describe("a row's menu", () => {
 			expect(labels(true).some((label) => label.includes(known.name))).toBe(false);
 	});
 
+	it("has Ungroup where everything picked is a Model or a Folder", () => {
+		const all = labels(false, true);
+		expect(all.slice(all.indexOf("Group"), all.indexOf("Ungroup") + 1)).toEqual([
+			"Group",
+			"Group as Folder",
+			"Ungroup",
+		]);
+	});
+
 	it("has Rename between Add Child… and Duplicate, for a screen with no F2", () => {
 		for (const canPin of [true, false]) {
-			const [first] = rowMenu(canPin);
+			const [first] = rowMenu(canPin, false);
 			const at = first.findIndex((entry) => entry.action === "rename");
 			expect(first[at]).toEqual({ label: "Rename", icon: "rename", action: "rename" });
 			expect(first.findIndex((entry) => entry.action === "add")).toBeLessThan(at);
@@ -235,7 +248,7 @@ describe("a row's menu", () => {
 	});
 
 	it("keeps Delete apart, and marked", () => {
-		expect(rowMenu(true).at(-1)).toEqual([
+		expect(rowMenu(true, false).at(-1)).toEqual([
 			{ label: "Delete", icon: "remove", action: "delete", danger: true },
 		]);
 	});

@@ -10,6 +10,9 @@ export type InstanceAction =
 	| "properties"
 	| "duplicate"
 	| "duplicateInPlace"
+	| "group"
+	| "groupFolder"
+	| "ungroup"
 	| "copyJson"
 	| "save"
 	| "delete";
@@ -45,6 +48,32 @@ export const DUPLICATE_IN_PLACE_ENTRY: InstanceActionEntry = {
 	action: "duplicateInPlace",
 	title: "A copy exactly where it is",
 };
+/** What is picked put in one new Model: see `placeGroup.ts`. */
+export const GROUP_ENTRY: InstanceActionEntry = {
+	label: "Group",
+	icon: "vpGroup",
+	action: "group",
+	title: "Put what is picked in a new Model (Ctrl+G)",
+};
+export const GROUP_FOLDER_ENTRY: InstanceActionEntry = {
+	label: "Group as Folder",
+	icon: "newFolder",
+	action: "groupFolder",
+	title: "Put what is picked in a new Folder (Ctrl+Alt+G)",
+};
+/** Offered where everything picked is a Model or a Folder. */
+export const UNGROUP_ENTRY: InstanceActionEntry = {
+	label: "Ungroup",
+	icon: "vpUngroup",
+	action: "ungroup",
+	title: "Take what is in it out, and remove it (Ctrl+U)",
+};
+/** Group, Group as Folder and, where it `ungroups`, Ungroup. */
+export const groupEntries = (ungroups: boolean): InstanceActionEntry[] => [
+	GROUP_ENTRY,
+	GROUP_FOLDER_ENTRY,
+	...(ungroups ? [UNGROUP_ENTRY] : []),
+];
 /** Studio's Copy as JSON, which a paste in Studio takes. */
 export const COPY_JSON_ENTRY: InstanceActionEntry = {
 	label: "Copy as JSON",
@@ -66,11 +95,15 @@ export const DELETE_ENTRY: InstanceActionEntry = {
 	danger: true,
 };
 
-/** The 3D view's menu, in its sections: DataModel's row menu has the same entries among its own. */
-export function viewMenu(): InstanceActionEntry[][] {
+/**
+ * The 3D view's menu, in its sections: DataModel's row menu has the same
+ * entries among its own. `ungroups`: everything picked is a Model or a Folder.
+ */
+export function viewMenu(ungroups: boolean): InstanceActionEntry[][] {
 	return [
 		[PROPERTIES_ENTRY],
 		[DUPLICATE_ENTRY, DUPLICATE_IN_PLACE_ENTRY],
+		groupEntries(ungroups),
 		[COPY_JSON_ENTRY, SAVE_MODEL_ENTRY],
 		[DELETE_ENTRY],
 	];

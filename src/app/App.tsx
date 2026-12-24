@@ -177,6 +177,7 @@ import {
 import { hasPlaceActor, requestTreeAction } from "./placeActions.js";
 import { forgetPlaceCameras } from "./placeCamera.js";
 import { deleteKey } from "./placeDelete.js";
+import { groupKey } from "./placeGroup.js";
 import {
 	grouped,
 	EMPTY as NO_PLACE_HISTORY,
@@ -697,6 +698,28 @@ export function App() {
 			e.preventDefault();
 			const request = { action: "delete" as const, stamp: picked.stamp, indexes: picked.items };
 			if (requestTreeAction(request) === "done") return;
+			if (dataModelPanelNow) revealPanel("datamodel");
+			else setPlaceSeen(true);
+		};
+		addEventListener("keydown", onKey);
+		return () => removeEventListener("keydown", onKey);
+	}, [hasPlace, viewport, dataModelPanelNow, revealPanel, showingEditor]);
+	// Group, Group as Folder and Ungroup, the same way.
+	useEffect(() => {
+		if (!hasPlace || !viewport) return;
+		const onKey = (e: KeyboardEvent) => {
+			if (hasPlaceActor()) return;
+			const picked = viewport.pickedIn();
+			const action = groupKey(e, {
+				keys: showingEditor() && placeHasKeys(e.target),
+				typing: isTextEntry(e.target),
+				dialog: document.querySelector('[role="dialog"]') !== null,
+				picked: picked !== null,
+			});
+			if (!picked || !action) return;
+			e.preventDefault();
+			if (requestTreeAction({ action, stamp: picked.stamp, indexes: picked.items }) === "done")
+				return;
 			if (dataModelPanelNow) revealPanel("datamodel");
 			else setPlaceSeen(true);
 		};

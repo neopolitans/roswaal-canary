@@ -525,6 +525,9 @@ function PickedMenuView({
 		properties: () => tree("properties"),
 		duplicate: () => tree("duplicate"),
 		duplicateInPlace: () => tree("duplicateInPlace"),
+		group: () => tree("group"),
+		groupFolder: () => tree("groupFolder"),
+		ungroup: () => tree("ungroup"),
 		copyJson: () => void copyPlaceJson(stamp, indexes),
 		save: () => void saveModelFile(stamp, indexes),
 		delete: () => tree("delete"),
@@ -545,7 +548,7 @@ function PickedMenuView({
 	};
 	const add = addUnderSection(menu.under.name);
 	const inner = menu.inner;
-	const shared = viewMenu().map((entries, i) => ({
+	const shared = viewMenu(controller.ungroups(items)).map((entries, i) => ({
 		entries: [
 			...(i === 0 && inner
 				? [

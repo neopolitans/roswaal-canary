@@ -385,3 +385,25 @@ export async function setOnEvery(
 	await how.write(writes);
 	return true;
 }
+
+/** How many instances are asked for at once. */
+const AT_ONCE = 24;
+
+/**
+ * Each of `items` read, a few at a time, in their order; null once `wanted`
+ * says nobody waits for them. A thousand asked for together kept the host
+ * from a change asked for next -- the group of what was just picked -- until
+ * it had read them all.
+ */
+export async function readInTurn<T>(
+	items: readonly number[],
+	read: (item: number) => Promise<T>,
+	wanted: () => boolean,
+): Promise<T[] | null> {
+	const out: T[] = [];
+	for (let i = 0; i < items.length; i += AT_ONCE) {
+		if (!wanted()) return null;
+		out.push(...(await Promise.all(items.slice(i, i + AT_ONCE).map(read))));
+	}
+	return wanted() ? out : null;
+}

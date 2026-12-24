@@ -25,6 +25,7 @@ import {
 	DELETE_ENTRY,
 	DUPLICATE_ENTRY,
 	DUPLICATE_IN_PLACE_ENTRY,
+	groupEntries,
 	type InstanceAction,
 	SAVE_MODEL_ENTRY,
 } from "./instanceMenu.js";
@@ -127,11 +128,12 @@ export interface RowMenuEntry {
 /**
  * A DataModel row's menu, in its sections. Whatever is added, Roswaal's own
  * too, is added through Add Child…, so the menu is the same on every row.
- * `canPin` is whether the panel has windows to pin an instance in. The
- * Duplicates, Save as model, Copy as JSON and Delete are the 3D view's
+ * `canPin` is whether the panel has windows to pin an instance in, and
+ * `ungroups` whether everything picked is a Model or a Folder. The
+ * Duplicates, the Groups, Save as model, Copy as JSON and Delete are the 3D view's
  * menu's entries too (`instanceMenu.ts`).
  */
-export function rowMenu(canPin: boolean): RowMenuEntry[][] {
+export function rowMenu(canPin: boolean, ungroups: boolean): RowMenuEntry[][] {
 	const pin: RowMenuEntry[] = canPin
 		? [{ label: "Pin in a window", icon: "pin", action: "pin" }]
 		: [];
@@ -143,6 +145,7 @@ export function rowMenu(canPin: boolean): RowMenuEntry[][] {
 			DUPLICATE_ENTRY,
 			DUPLICATE_IN_PLACE_ENTRY,
 		],
+		groupEntries(ungroups),
 		[
 			{ label: "Insert model…", icon: "folderOpen", action: "insert" },
 			SAVE_MODEL_ENTRY,

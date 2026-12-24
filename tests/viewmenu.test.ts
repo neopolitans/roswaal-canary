@@ -15,7 +15,10 @@ import {
 	DELETE_ENTRY,
 	DUPLICATE_ENTRY,
 	DUPLICATE_IN_PLACE_ENTRY,
+	GROUP_ENTRY,
+	GROUP_FOLDER_ENTRY,
 	SAVE_MODEL_ENTRY,
+	UNGROUP_ENTRY,
 	viewMenu,
 } from "../src/app/instanceMenu.js";
 import {
@@ -87,19 +90,25 @@ describe("what the menu is for", () => {
 	});
 
 	it("has DataModel's entries, the same ones", () => {
-		const flat = viewMenu().flat();
+		const flat = viewMenu(true).flat();
 		expect(flat.map((e) => e.label)).toEqual([
 			"Properties",
 			"Duplicate",
 			"Duplicate in place",
+			"Group",
+			"Group as Folder",
+			"Ungroup",
 			"Copy as JSON",
 			"Save as model…",
 			"Delete",
 		]);
-		const row = rowMenu(false).flat();
+		const row = rowMenu(false, true).flat();
 		for (const shared of [
 			DUPLICATE_ENTRY,
 			DUPLICATE_IN_PLACE_ENTRY,
+			GROUP_ENTRY,
+			GROUP_FOLDER_ENTRY,
+			UNGROUP_ENTRY,
 			COPY_JSON_ENTRY,
 			SAVE_MODEL_ENTRY,
 			DELETE_ENTRY,
@@ -107,6 +116,7 @@ describe("what the menu is for", () => {
 			expect(flat).toContain(shared);
 			expect(row).toContain(shared);
 		}
+		expect(viewMenu(false).flat()).not.toContain(UNGROUP_ENTRY);
 	});
 });
 

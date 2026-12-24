@@ -37,7 +37,7 @@ import {
 	propertyCount,
 } from "../core/rbx/browse.js";
 import type { CFrameEdit, PropertyEdit } from "../core/rbx/edit.js";
-import { parentProblem, targetProblem } from "../core/rbx/instanceRules.js";
+import { groupedProblem, parentProblem, targetProblem } from "../core/rbx/instanceRules.js";
 import { notDrawnText, objectNotDrawn } from "../core/rbx/roswaalDrawn.js";
 import {
 	appliesInHolder,
@@ -137,7 +137,15 @@ import {
 import { deleteInstances, deleteKey, deletePlan, sendInOrder } from "./placeDelete.js";
 import { ABOVE, type Above, duplicateLabel, duplicateTops, sendCopies } from "./placeDuplicate.js";
 import { followTrees, madeAfterAll, type TreeChangeMade } from "./placeFollow.js";
-import { groupLabel } from "./placeGroup.js";
+import {
+	type GroupAction,
+	groupChange,
+	groupKey,
+	groupLabel,
+	groupStep,
+	pickedAfter,
+	ungroups,
+} from "./placeGroup.js";
 import {
 	type Direction,
 	grouped,
@@ -160,6 +168,7 @@ import {
 	MIXED,
 	manyFields,
 	manyHeading,
+	readInTurn,
 	type SharedRow,
 	setOnEvery,
 	sharedGroups,
@@ -1687,7 +1696,55 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		}
 	};
 
-	// Delete, Duplicate and Properties asked for from the 3D view (placeActions.ts),
+	/**
+	 * What is picked put in a new Model or Folder, or let out of the ones
+	 * picked, once editing is on: one change and one step to undo
+	 * (placeGroup.ts). `fromView`: DataModel may be shut, so a refusal is
+	 * said over the page too.
+	 */
+	const group = async (
+		action: GroupAction,
+		indexes: readonly number[],
+		read: Loaded,
+		fromView = false,
+	) => {
+		if (indexes.length === 0 || !(await begin())) return;
+		setRefusal(null);
+		const body = groupChange(action, indexes);
+		const label = changeLabel(body, read.outline.nodes);
+		try {
+			await queueTreeChange(historyKey(), read.stamp, async (against) => {
+				const answer = await api.placeChange(
+					against,
+					numberedChange(body, readPreferences().numberRepeatedNames),
+				);
+				writtenStamps.add(answer.stamp);
+				treeChanges.add(answer.stamp);
+				return {
+					stamp: answer.stamp,
+					step: groupStep(answer.undo, indexes, answer, label),
+					after: () => {
+						show(answer, [madeBy(body, answer)]);
+						const picked = pickedAfter(answer);
+						pickRows(picked, answer);
+						const last = picked.at(-1);
+						if (last !== undefined) onInspect(targetIn(answer, last), false);
+						onChanged?.(answer.stamp);
+					},
+				};
+			});
+		} catch (err) {
+			const detail =
+				err instanceof PlaceRefusal && err.reason !== "refused"
+					? errorMessage(err)
+					: refusalText(err);
+			const title = action === "ungroup" ? "Nothing was ungrouped" : "Nothing was grouped";
+			setRefusal(`${title}. ${detail}`);
+			if (fromView) showToast({ title, detail, tone: "warn" });
+		}
+	};
+
+	// Delete, Duplicate, the Groups and Properties asked for from the 3D view (placeActions.ts),
 	// by the numbers of the version it drew. Read at its request, as Insert
 	// Object's is; a request made before the place was read here waits for it.
 	const actNow = useRef<PlaceActor>(() => false);
@@ -1710,6 +1767,10 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		}
 		if (request.action === "duplicate" || request.action === "duplicateInPlace") {
 			void duplicate(items, held, request.action === "duplicateInPlace");
+			return true;
+		}
+		if (request.action !== "properties") {
+			void group(request.action, items, held, true);
 			return true;
 		}
 		// Properties: what is picked stays picked, the last shown, and the panel brought out.
@@ -1744,6 +1805,26 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	};
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => deleteNow.current(e);
+		addEventListener("keydown", onKey);
+		return () => removeEventListener("keydown", onKey);
+	}, []);
+
+	// Group, Group as Folder and Ungroup, by Studio's keys: see `groupKey`.
+	const groupNow = useRef<(e: KeyboardEvent) => void>(() => undefined);
+	groupNow.current = (e) => {
+		const held = place;
+		const action = groupKey(e, {
+			keys: showingPage() && (inTree.current || placeHasKeys(e.target)),
+			typing: isTextEntry(e.target),
+			dialog: document.querySelector('[role="dialog"]') !== null,
+			picked: selection.items.length > 0,
+		});
+		if (!held || !action) return;
+		e.preventDefault();
+		if (!e.repeat) void group(action, selection.items, held, true);
+	};
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent) => groupNow.current(e);
 		addEventListener("keydown", onKey);
 		return () => removeEventListener("keydown", onKey);
 	}, []);
@@ -1986,7 +2067,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								<button
 									type="button"
 									className="tb icon-only place-more-button"
-									title="Add a child, insert or save a model, copy as JSON, rename, duplicate, delete"
+									title="Add a child, insert or save a model, copy as JSON, rename, duplicate, group, delete"
 									aria-label={`More for ${name}`}
 									onClick={(e) => {
 										e.stopPropagation();
@@ -2062,30 +2143,41 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							rename: () => void startRename({ stamp: place.stamp, index: i }),
 							duplicate: () => void duplicate(many, place, false),
 							duplicateInPlace: () => void duplicate(many, place, true),
+							group: () => void group("group", many, place),
+							groupFolder: () => void group("groupFolder", many, place),
+							ungroup: () => void group("ungroup", many, place),
 							delete: () => void remove(many, place.stamp),
 							// Not in a row's menu: a double-click does it.
 							properties: () => reveal(i, true),
 						};
-						return rowMenu(props.onPin !== undefined).map((entries) => ({
-							entries: entries.map(({ action, ...entry }) => ({
-								...entry,
-								// Pinning, saving and copying change nothing, so they are there with editing off.
-								...(action === "pin" || action === "copyJson"
-									? {}
-									: action === "save"
-										? fixed
-											? { disabled: true, title: "A service is not a model" }
-											: {}
-										: off(
-												action === "add" || action === "insert"
-													? undefined
-													: action === "rename"
-														? renameProblem(nodes![i][2] === -1)
-														: fixed,
-											)),
-								run: runs[action],
-							})),
-						}));
+						return rowMenu(props.onPin !== undefined, ungroups(place.outline, many)).map(
+							(entries) => ({
+								entries: entries.map(({ action, ...entry }) => ({
+									...entry,
+									// Pinning, saving and copying change nothing, so they are there with editing off.
+									...(action === "pin" || action === "copyJson"
+										? {}
+										: action === "save"
+											? fixed
+												? { disabled: true, title: "A service is not a model" }
+												: {}
+											: off(
+													action === "add" || action === "insert"
+														? undefined
+														: action === "rename"
+															? renameProblem(nodes![i][2] === -1)
+															: action === "group" || action === "groupFolder"
+																? groupedProblem(
+																		cls,
+																		nodes![i][2] === -1,
+																		classOf(nodes![i][2] === -1 ? i : nodes![i][2]),
+																	)
+																: fixed,
+												)),
+									run: runs[action],
+								})),
+							}),
+						);
 					})()}
 				/>
 			)}
@@ -2790,8 +2882,12 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 	useEffect(() => {
 		let live = true;
 		setProblem(null);
-		Promise.all(items.map((index) => api.placeInstance(target.stamp, index))).then(
-			(answers) => live && setInfos(answers),
+		readInTurn(
+			items,
+			(index) => api.placeInstance(target.stamp, index),
+			() => live,
+		).then(
+			(answers) => live && answers && setInfos(answers),
 			(err: Error) => live && setProblem(err.message),
 		);
 		return () => {

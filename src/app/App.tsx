@@ -105,6 +105,7 @@ import { GraphTabs } from "./GraphTabs.jsx";
 import {
 	installLeaveQuestion,
 	installTakeOverQuestion,
+	keptTrouble,
 	NOT_HERE,
 	openKept,
 	readZip,
@@ -2025,7 +2026,14 @@ export function App() {
 					// Not behind the projects gallery, which opens over it at the start.
 					const galleryFirst =
 						OPENED_FOR_PICKER || (IS_STATIC_HOST && !readPreferences().showLastProject);
-					if (!galleryFirst) showFirstView(existing);
+					if (!galleryFirst) {
+						// The last project did not open with the page, as with it open in
+						// another tab: the gallery says so, rather than the demo in its place.
+						if (IS_STATIC_HOST && (await keptTrouble()) !== null) {
+							setIntroAtStart(true);
+							setIntroOpen(true);
+						} else showFirstView(existing);
+					}
 					// Guarded for the reason `loadProject` is: the browser build's
 					// roots are mount points on its own volume, and the playground
 					// always has one open — so every load was putting `/demo` on

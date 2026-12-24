@@ -13,9 +13,11 @@ export const RELEASES_1_1: Release[] = [
 		date: "2026-12-24",
 		headline: "Release candidate 31: the website says when it was updated.",
 		added: [
+			"A project open in another tab says so across its picture in the gallery.",
 			"A banner says when the website was updated while a page was open, with Refresh, which saves first.",
 		],
 		fixed: [
+			"With Show last project on startup on, a second tab opens on the gallery when another has the last project, and not on an empty one.",
 			"An old copy of the website kept by the browser opens on the projects gallery, and not on the start page of an installed Roswaal.",
 		],
 		affects: ["editor"],

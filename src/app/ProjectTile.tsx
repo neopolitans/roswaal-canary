@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 
 import { KIND_LABEL, type ProjectKind } from "../core/projectKind.js";
 import { cx } from "./cx.js";
+import { Icon } from "./icons.jsx";
 
 export interface ProjectTileProps {
 	name: string;
@@ -20,6 +21,8 @@ export interface ProjectTileProps {
 	tags?: string[];
 	/** The one open now. */
 	current?: boolean;
+	/** Another tab has it open, said across its picture. */
+	elsewhere?: boolean;
 	/** It could not be opened, or is not where it was. */
 	gone?: boolean;
 	disabled?: boolean;
@@ -47,6 +50,12 @@ export function ProjectTile(props: ProjectTileProps) {
 				>
 					{!picture && (props.noPicture ?? "No picture yet")}
 					{kind && <span className={cx("project-kind", kind)}>{KIND_LABEL[kind]}</span>}
+					{props.elsewhere && (
+						<span className="project-elsewhere">
+							<Icon name="external" size={14} />
+							Open in another tab
+						</span>
+					)}
 				</span>
 				<span className="project-tile-name">{name}</span>
 				{note && <span className="project-tile-note">{note}</span>}

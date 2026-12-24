@@ -165,7 +165,7 @@ describe("App", () => {
 
 	it("chooses the first view each time a project opens, and at startup unless the gallery is first", () => {
 		expect(app).toMatch(/setProject\(info\);\s*showFirstView\(info\);/);
-		expect(app).toMatch(/if \(!galleryFirst\) showFirstView\(existing\);/);
+		expect(app).toMatch(/if \(!galleryFirst\) \{[\s\S]{0,420}\} else showFirstView\(existing\);/);
 	});
 
 	it("chooses it for the project behind the gallery it started at, once that is picked", () => {

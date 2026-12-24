@@ -318,13 +318,21 @@ export function IntroPanel(props: IntroPanelProps) {
 	useEffect(() => {
 		if (!keptHere) return;
 		let live = true;
-		keptHere.list().then(
-			(found) => live && setShelf(found),
-			(err: Error) =>
-				live && setTrouble(`The projects kept here could not be listed: ${err.message}`),
-		);
+		const read = () =>
+			keptHere.list().then(
+				(found) => live && setShelf(found),
+				(err: Error) =>
+					live && setTrouble(`The projects kept here could not be listed: ${err.message}`),
+			);
+		void read();
+		// Another tab may have opened or let go of one since.
+		const back = () => {
+			if (document.visibilityState === "visible") void read();
+		};
+		document.addEventListener("visibilitychange", back);
 		return () => {
 			live = false;
+			document.removeEventListener("visibilitychange", back);
 		};
 	}, [keptHere]);
 	const takeKept = async (entry: KeptEntry) => {
@@ -730,30 +738,34 @@ export function IntroPanel(props: IntroPanelProps) {
 										key={one.id}
 										name={one.name}
 										note={[
-											one.elsewhere
-												? "Open in another tab"
-												: one.savedAt === null
-													? null
-													: sinceOpened(one.savedAt),
+											one.savedAt === null ? null : sinceOpened(one.savedAt),
 											sizeText(one.bytes),
 										]
 											.filter(Boolean)
 											.join(" · ")}
 										picture={pictures[one.root]}
 										disabled={busy}
-										title={`Open ${one.name}`}
+										elsewhere={one.elsewhere}
+										title={
+											one.elsewhere
+												? `${one.name} is open in another tab. Open it here instead…`
+												: `Open ${one.name}`
+										}
 										onOpen={() => void takeKept(one)}
+										// Not deleted from under the tab that has it.
 										action={
-											<button
-												type="button"
-												className="tb icon-only project-forget"
-												title={`Delete ${one.name}…`}
-												aria-label={`Delete ${one.name}…`}
-												disabled={busy}
-												onClick={() => setDeleting(one)}
-											>
-												<Icon name="remove" size={14} />
-											</button>
+											!one.elsewhere && (
+												<button
+													type="button"
+													className="tb icon-only project-forget"
+													title={`Delete ${one.name}…`}
+													aria-label={`Delete ${one.name}…`}
+													disabled={busy}
+													onClick={() => setDeleting(one)}
+												>
+													<Icon name="remove" size={14} />
+												</button>
+											)
 										}
 									/>
 								))}

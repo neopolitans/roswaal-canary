@@ -416,6 +416,14 @@ export function useKeptHere(): KeptProjects | null {
 	);
 }
 
+/**
+ * Why the website's last project did not open with the page -- another tab has
+ * it, or it would not read -- or null where it did.
+ */
+export async function keptTrouble(): Promise<string | null> {
+	return keptHere ? ((await keptHere.list().catch(() => null))?.trouble ?? null) : null;
+}
+
 export async function openKept(id: string): Promise<{ root: string }> {
 	if (!keptHere) throw new Error("This copy of Roswaal keeps no projects in the browser.");
 	return keptHere.open(id);

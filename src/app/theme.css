@@ -19133,6 +19133,22 @@ p.licence-meta,
 	color: #a6e0b4;
 }
 
+/* Along the foot of the picture, on any picture and in any theme. */
+.project-elsewhere {
+	position: absolute;
+	inset: auto 0 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	padding: 6px 8px;
+	border-radius: 0 0 calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px);
+	background: #1f5f9e;
+	font-size: var(--text-md);
+	font-weight: 600;
+	color: #fff;
+}
+
 .project-kind.place {
 	color: #9ed0ff;
 }

@@ -260,6 +260,8 @@ describe.skipIf(!found)("the painted looks' test switches on Dawn", () => {
 	}, async () => {
 		const v = await start();
 		const painted = lightingOf([["PainterlyEffect", {}]]);
+		// The first is still settling, by as much as its pipelines were late.
+		await v.frame(painted, FRONT);
 		const whole = await v.frame(painted, FRONT);
 		expect(v.inner.paintTestNow).toEqual([]);
 		v.turn("strokesTightTest");

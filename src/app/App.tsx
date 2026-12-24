@@ -137,9 +137,11 @@ import {
 import { MarkMenu, type MarkMenuActions } from "./MarkMenu.jsx";
 import { ModeStrip } from "./ModeStrip.jsx";
 import { selectedCollectionWire, type WireFrom } from "./menuSearch.js";
+import { NewBuildBanner } from "./NewBuildBanner.jsx";
 import type { NodeMenuTarget } from "./NodeActionMenu.jsx";
 import type { MenuAnchor } from "./NodeMenu.jsx";
 import { NodePicker } from "./NodePicker.jsx";
+import { beforeRefresh, checkBuild, refreshPage, usePageState } from "./newBuild.js";
 import { NextLayout } from "./nextLayout.js";
 import { functionNameOf } from "./nodeConfig.js";
 import { Overlays } from "./Overlays.jsx";
@@ -733,6 +735,7 @@ export function App() {
 	 */
 	const registryRef = useRef<Registry | null>(null);
 	const openIntro = useCallback(() => {
+		if (IS_STATIC_HOST) void checkBuild();
 		const root = api.projectRoot();
 		const { script, graph } = store.getSnapshot();
 		const placeShown = document.querySelector<HTMLElement>("canvas.vp-canvas")?.offsetParent;
@@ -1981,6 +1984,11 @@ export function App() {
 	useEffect(() => {
 		if (dialog) arrive();
 	}, [dialog, arrive]);
+	// The website's storage did not load: nothing more to wait for.
+	const pageState = usePageState();
+	useEffect(() => {
+		if (pageState.broken) arrive();
+	}, [pageState.broken, arrive]);
 	// However the start went, never longer than this behind an empty canvas.
 	useEffect(() => {
 		const late = window.setTimeout(arrive, 5000);
@@ -2167,6 +2175,12 @@ export function App() {
 			installTakeOverQuestion(null);
 		};
 	}, [ask]);
+
+	// A refresh for a newer build: what is open is saved first, or it waits.
+	useEffect(() => {
+		beforeRefresh(settleProject);
+		return () => beforeRefresh(null);
+	}, [settleProject]);
 
 	/** New project…, which `useProjectActions` makes further down. */
 	const askNewProject = useRef<() => void>(() => {});
@@ -3485,6 +3499,42 @@ export function App() {
 			/>
 		);
 	}
+	// The website always has a project, but for a page whose storage did not
+	// load: the gallery then, and whatever is pressed in it refreshes. The start
+	// page below is an installed Roswaal's, with folders to open.
+	if (!project && IS_STATIC_HOST) {
+		const refresh = async () => {
+			await refreshPage();
+			return false;
+		};
+		return (
+			<>
+				{pageState.broken || pageState.updated ? (
+					<IntroPanel
+						surface="editor"
+						onExample={refresh}
+						onOpenKept={refresh}
+						onNew={() => void refresh()}
+						onSettings={() => setSettingsOpen(true)}
+						onBack={() => void openHome()}
+						onClose={() => {}}
+					/>
+				) : (
+					<StartingFrame
+						menu={prefs.nextLayout ? { ...markActions, onProjects: undefined } : undefined}
+					/>
+				)}
+				{settingsOpen && (
+					<SettingsPanel
+						prefs={prefs}
+						onPrefs={updatePrefs}
+						onClose={() => setSettingsOpen(false)}
+					/>
+				)}
+				{dialog && <Dialog key={dialog.id} {...dialog} />}
+			</>
+		);
+	}
 	if (!project && !prefs.nextLayout) {
 		return (
 			<>
@@ -3702,6 +3752,8 @@ export function App() {
 				{/* Above everything, including the toolbar: a build that may be
 			    halfway through an idea says so before you start working in it. */}
 				<SiteBanner />
+				{/* The gallery has its own, over this. */}
+				{!introOpen && <NewBuildBanner />}
 				{/* One list, at the root, because a `<datalist>` has to be in the
 			    document for every field that names it — and the fields that do
 			    are in two panels and on the canvas. */}

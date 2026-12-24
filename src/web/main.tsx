@@ -32,6 +32,7 @@ import {
 	useZipImporter,
 	type ZipPreview,
 } from "../app/host.js";
+import { pageBroken, watchBuild } from "../app/newBuild.js";
 import { IS_BACKUP } from "../app/pages.js";
 import { askingVersion, ProjectVersionError } from "../app/projectVersion.js";
 import { unzip } from "../app/unzip.js";
@@ -53,6 +54,17 @@ const worker = new Worker(new URL("./worker.js", import.meta.url), {
 	type: "module",
 	name: "roswaal-project",
 });
+
+// A worker that never loaded says nothing but this: an old page kept by the
+// browser, whose worker the site no longer has. One that ran and failed is another matter.
+let workerSpoke = false;
+worker.addEventListener("message", () => {
+	workerSpoke = true;
+});
+worker.addEventListener("error", (event) => {
+	if (!workerSpoke && !event.message) pageBroken();
+});
+watchBuild();
 
 const transport = workerTransport(worker);
 useTransport(transport);

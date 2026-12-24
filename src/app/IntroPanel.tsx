@@ -45,6 +45,7 @@ import { Icon } from "./icons.jsx";
 import { MarkMenu } from "./MarkMenu.jsx";
 import { MenuButton, MenuSurface } from "./Menu.jsx";
 import type { MenuSection } from "./menuModel.js";
+import { NewBuildBanner } from "./NewBuildBanner.jsx";
 import { ProjectTags, ProjectTile } from "./ProjectTile.jsx";
 import {
 	type EditorOpener,
@@ -561,6 +562,7 @@ export function IntroPanel(props: IntroPanelProps) {
 	return (
 		<div className="intro-backdrop">
 			<div className="intro-panel" role="dialog" aria-label="Projects">
+				<NewBuildBanner />
 				<header className="intro-head">
 					<span className="intro-brand">
 						{props.markMenu ? (

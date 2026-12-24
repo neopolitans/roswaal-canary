@@ -12243,6 +12243,26 @@ button.tb.icon-only.on {
 
 /* The copy at the site's old address: news rather than a warning, so the
    accent rather than the warning colour. */
+/* The website was updated: its one button at the end, a finger tall on touch. */
+.new-build-banner {
+	flex: none;
+	flex-wrap: nowrap;
+	justify-content: center;
+	background: color-mix(in srgb, var(--accent) 14%, var(--bg-panel));
+	border-bottom-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.new-build-banner .tb.primary {
+	flex: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+	.new-build-banner .tb.primary {
+		min-height: 44px;
+		padding-inline: 16px;
+	}
+}
+
 .canary-banner.canary-banner-backup {
 	background: color-mix(in srgb, var(--accent) 12%, var(--bg-panel));
 	border-bottom-color: color-mix(in srgb, var(--accent) 45%, transparent);

@@ -115,6 +115,27 @@ function previewTags(): Plugin {
 	};
 }
 
+/**
+ * `build.json`: the names of this build's scripts, for a page kept by a
+ * browser across a deploy to find that it is an old one. See `newBuild.ts`.
+ */
+function buildName(): Plugin {
+	return {
+		name: "roswaal-build-name",
+		generateBundle(_options, bundle) {
+			// All of them: a page names its shared parts, and its own entry only sometimes.
+			const scripts = Object.keys(bundle)
+				.filter((file) => file.endsWith(".js"))
+				.sort();
+			this.emitFile({
+				type: "asset",
+				fileName: "build.json",
+				source: `${JSON.stringify({ scripts })}\n`,
+			});
+		},
+	};
+}
+
 const legacyWarn = (m: string) => console.warn(`[legacy css] ${m}`);
 
 export default defineConfig({
@@ -150,6 +171,7 @@ export default defineConfig({
 		previewTags(),
 		themeShellPlugin(),
 		noticesPlugin(),
+		buildName(),
 	],
 	// Module workers, so the worker can import the route table rather than being
 	// handed a bundled copy of it.

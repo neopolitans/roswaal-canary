@@ -20,7 +20,8 @@
 
 import type { CarriedScene, SceneTaker } from "../../../app/sceneCarry.js";
 import type { PlaceOutline } from "../../../core/rbx/browse.js";
-import { type SceneAnswer, type SceneSince, sceneOf } from "./sceneApi.js";
+import { patchOf, type SceneAnswer, type SceneSince, sceneOf } from "./sceneApi.js";
+import { SceneSteps } from "./sceneSteps.js";
 import { prepareScene } from "./viewport/prepare.js";
 
 /** A scene the view has drawn: the place's file and version, the scene as the host sent it, and its outline. */
@@ -50,9 +51,15 @@ export class DrawnScenes implements SceneTaker {
 	private shown: Drawn | null = null;
 	/**
 	 * Gives a scene to the view: `from` is the one it was given before, null
-	 * for none. Set by the view, which knows its controller.
+	 * for none. `asShown`: the changes between are those `steps` had, so a
+	 * view that showed them ahead has it on screen. Set by the view, which
+	 * knows its controller.
 	 */
-	show: (next: Drawn, from: Drawn | null) => void = () => undefined;
+	show: (next: Drawn, from: Drawn | null, asShown: boolean) => void = () => undefined;
+	/** What turned each scene held into the next: shows an undo before its answer. */
+	readonly steps = new SceneSteps();
+	/** Whether every scene held since the last shown was as `steps` had it. */
+	private asShown = true;
 	/**
 	 * Whether changes wait their turn, so a scene taken is held and not yet
 	 * given to the view. Set by the view, which knows the place's queue.
@@ -86,6 +93,9 @@ export class DrawnScenes implements SceneTaker {
 		await this.prepare(next.scene);
 		if (this.current !== from || wanted?.() === false) return false;
 		this.current = next;
+		const patch = patchOf(next.scene);
+		const known = from?.file === next.file && patch ? this.steps.note(from, next, patch) : false;
+		this.asShown &&= known;
 		if (!this.waits()) this.showCurrent();
 		return true;
 	}
@@ -96,7 +106,9 @@ export class DrawnScenes implements SceneTaker {
 		if (!next || this.shown === next) return false;
 		const from = this.shown;
 		this.shown = next;
-		this.show(next, from);
+		const asShown = this.asShown;
+		this.asShown = true;
+		this.show(next, from, asShown);
 		return true;
 	}
 

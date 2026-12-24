@@ -40,6 +40,7 @@ import {
 	taken,
 	undoSteps,
 } from "./placeHistory.js";
+import { joinVersions, newVersion, type StepVersions } from "./placeVersions.js";
 
 /** Whether a step moves parts and Models whole: a drag, or one put back. */
 export function isMove(step: PlaceStep): boolean {
@@ -69,7 +70,13 @@ export interface Predictor {
 	 * `sure`: everything asked before it is on screen too, so what the view
 	 * holds now is the picture to come back to.
 	 */
-	show(kept: unknown, sure: boolean): unknown | null;
+	show(kept: unknown, sure: boolean, versions?: StepVersions): unknown | null;
+	/**
+	 * Puts any other step on screen by what the view kept of the scenes on
+	 * either side of it, where what is on screen is the place it is taken at.
+	 * Whether it did.
+	 */
+	step?(versions: StepVersions): boolean;
 	/** What shows the way back from a step that was not shown. */
 	back(kept: unknown): unknown;
 }
@@ -80,6 +87,12 @@ let predictor: Predictor | null = null;
 export function setPlacePredictor(given: Predictor | null): void {
 	predictor = given;
 }
+
+/**
+ * The places on either side of each step. Known of a step made here; the
+ * same however often it is undone and made again.
+ */
+const versionsBy = new WeakMap<PlaceStep, StepVersions>();
 
 /** What the view kept beside each step. Not part of the step: a history's size is its steps'. */
 const keptBy = new WeakMap<PlaceStep, unknown>();
@@ -210,6 +223,8 @@ interface Slot {
 	/** See `renumbers`: what undoes a step is of its kind, so this holds for the answer to come. */
 	renumbers: boolean;
 	kept?: unknown;
+	/** The place the step is taken at, and the one it leaves. */
+	versions?: StepVersions;
 }
 
 type Job =
@@ -275,6 +290,7 @@ function ahead(project: string): Record<Direction, Slot[]> {
 		move: isMove(step),
 		renumbers: renumbers(step),
 		kept: keptBy.get(step),
+		versions: versionsBy.get(step),
 	});
 	const now = { undo: h.undo.map(slot), redo: h.redo.map(slot) };
 	for (const job of queues.get(project)?.jobs ?? []) {
@@ -287,6 +303,23 @@ function ahead(project: string): Record<Direction, Slot[]> {
 		}
 	}
 	return now;
+}
+
+/** The place once every request waiting is answered as asked; undefined where that is not known. */
+function versionAhead(project: string): string | undefined {
+	const last = queues.get(project)?.jobs.at(-1);
+	if (!last) return historyOf(project).stamp ?? undefined;
+	return last.makes.versions?.at;
+}
+
+/** Puts a slot's step on screen: a move by what the view kept beside it, any other by its versions. */
+function shownNow(slot: Slot, sure: boolean): { back?: unknown } | null {
+	if (!predictor) return null;
+	if (slot.move && slot.kept !== undefined) {
+		const back = predictor.show(slot.kept, sure, slot.versions);
+		return back === null ? null : { back };
+	}
+	return slot.versions && predictor.step?.(slot.versions) ? {} : null;
 }
 
 setStepsAhead((project) => {
@@ -438,7 +471,7 @@ function cancelled(q: Queue, which: Direction): boolean {
 	if (last.shown) {
 		const from = performance.now();
 		const sure = q.jobs.slice(0, -1).every((job) => job.shown);
-		if (last.makes.kept === undefined || !predictor?.show(last.makes.kept, sure)) return false;
+		if (!shownNow(last.makes, sure)) return false;
 		notePlaceShown(which, performance.now() - from);
 	}
 	q.jobs.pop();
@@ -456,20 +489,23 @@ export function queueStep(project: string, which: Direction, how: StepHow): bool
 	if (cancelled(q, which)) return true;
 	const takes = ahead(project)[which].at(-1);
 	if (!takes) return false;
-	const makes: Slot = { step: undefined, move: takes.move, renumbers: takes.renumbers };
-	let shown = false;
-	if (takes.move && takes.kept !== undefined && predictor) {
-		const waiting = q.jobs.filter((job) => !job.shown);
-		const from = performance.now();
-		const back = waiting.some((job) => job.makes.renumbers)
-			? null
-			: predictor.show(takes.kept, waiting.length === 0);
-		if (back !== null) {
-			shown = true;
-			makes.kept = back;
-			notePlaceShown(which, performance.now() - from);
-		} else makes.kept = predictor.back(takes.kept);
-	}
+	const makes: Slot = {
+		step: undefined,
+		move: takes.move,
+		renumbers: takes.renumbers,
+		...(takes.versions ? { versions: { at: takes.versions.to, to: takes.versions.at } } : {}),
+	};
+	const waiting = q.jobs.filter((job) => !job.shown);
+	const from = performance.now();
+	const now = waiting.some((job) => job.makes.renumbers)
+		? null
+		: shownNow(takes, waiting.length === 0);
+	const shown = now !== null;
+	if (shown) {
+		if (now.back !== undefined) makes.kept = now.back;
+		notePlaceShown(which, performance.now() - from);
+	} else if (takes.move && takes.kept !== undefined && predictor)
+		makes.kept = predictor.back(takes.kept);
 	q.jobs.push({ kind: "step", which, takes, makes, shown, how });
 	q.asked++;
 	stepsChanged();
@@ -500,11 +536,13 @@ export function queueChange(project: string, how: ChangeHow): Promise<string> {
 		(last
 			? last.kind === "change" && last.how.run?.key === key
 			: q.ran?.key === key && q.ran.step === historyOf(project).undo.at(-1));
+	const to = versionAhead(project) ?? how.at;
 	return new Promise((settle, fail) => {
 		q.jobs.push({
 			kind: "change",
 			joins,
 			makes: {
+				versions: { at: newVersion(), to },
 				step: undefined,
 				move: drag,
 				renumbers: how.renumbers === true,
@@ -552,8 +590,19 @@ async function pump(project: string): Promise<void> {
 				chained = sent.stamp;
 				if (sent.step && job.makes.kept !== undefined) keptBy.set(sent.step, job.makes.kept);
 				q.jobs.shift();
+				const made = job.makes.versions;
+				if (made) joinVersions(made.at, sent.stamp);
+				// A run's step still goes back to before its first press.
+				const under = sent.joins ? historyOf(project).undo.at(-1) : undefined;
+				const first = under && versionsBy.get(under);
 				const record = sent.joins ? continued : recorded;
 				setHistory(project, record(historyOf(project), sent.step, sent.stamp));
+				const top = sent.step && historyOf(project).undo.at(-1);
+				if (top && made) {
+					if (top !== under) versionsBy.set(top, made);
+					else if (first) versionsBy.set(top, { at: made.at, to: first.to });
+					else versionsBy.delete(top);
+				}
 				// The step that undoes it now: its own, or the one it carried on.
 				job.makes.step = sent.step && (historyOf(project).undo.at(-1) ?? null);
 				q.ran =
@@ -576,6 +625,9 @@ async function pump(project: string): Promise<void> {
 				chained = sent.stamp;
 				job.makes.step = sent.inverse;
 				if (sent.inverse && job.makes.kept !== undefined) keptBy.set(sent.inverse, job.makes.kept);
+				const left = job.makes.versions;
+				if (left) joinVersions(left.at, sent.stamp);
+				if (left && sent.inverse) versionsBy.set(sent.inverse, left);
 				q.jobs.shift();
 				setHistory(project, applied(next.rest, job.which, sent.inverse, sent.stamp));
 				after = () => {

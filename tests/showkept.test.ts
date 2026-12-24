@@ -270,7 +270,7 @@ describe("the host's place put back", () => {
 		const update = vi.spyOn(c, "updatePlace");
 		c.showHost();
 		expect(update).toHaveBeenCalledTimes(1);
-		expect(update).toHaveBeenCalledWith(place);
+		expect(update).toHaveBeenCalledWith(place, true);
 		expect(c.isAhead()).toBe(false);
 		expect(inside.place).toBe(place);
 		expect(setScene).toHaveBeenCalledWith(place);

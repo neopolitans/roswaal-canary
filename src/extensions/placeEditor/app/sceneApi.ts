@@ -10,6 +10,15 @@ import { type PlaceScene, SCENE_KINDS } from "../core/scene.js";
 import { applyScenePatch, type ScenePatch } from "../core/sceneDiff.js";
 import type { TerrainData } from "../core/terrainScene.js";
 
+/** A scene as the viewer has it: with the place's lighting. */
+export type ViewerScene = PlaceScene & { lighting: LightingParams };
+
+const patches = new WeakMap<ViewerScene, ScenePatch>();
+/** What made `scene` of the one before it, where the host sent only that. */
+export function patchOf(scene: ViewerScene): ScenePatch | undefined {
+	return patches.get(scene);
+}
+
 /** The place's scene as the viewer was last sent it, which `placeScene` can be sent the changes to. */
 export interface SceneSince {
 	stamp: string;
@@ -71,7 +80,9 @@ export function sceneOf(
 			translucent: decode(wire.translucent),
 			...(wire.ghosts === undefined ? {} : { ghosts: wire.ghosts ? decode(wire.ghosts) : null }),
 		};
-		return { ...applyScenePatch(since.scene, patch), lighting: wire.lighting };
+		const scene = { ...applyScenePatch(since.scene, patch), lighting: wire.lighting };
+		patches.set(scene, patch);
+		return scene;
 	}
 	const { ghosts, ...rest } = wire;
 	const whole = {

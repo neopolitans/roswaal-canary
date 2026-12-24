@@ -153,6 +153,42 @@ export function diffScene(before: PlaceScene, after: PlaceScene): ScenePatch {
 	};
 }
 
+/** What takes a scene `patch` was applied to back to `before`, the scene it was applied to. */
+export function patchBack(before: PlaceScene, patch: ScenePatch): ScenePatch {
+	const changed = new Set(patch.changed);
+	const fields: Record<string, unknown> = {};
+	// Null where it had none, as the host says it: see `applyScenePatch`.
+	for (const key of Object.keys(patch.fields) as SceneField[]) fields[key] = before[key] ?? null;
+	return {
+		changed: patch.changed,
+		kinds: rowsOf(before, "kinds", changed),
+		translucent: rowsOf(before, "translucent", changed),
+		fields,
+		...(patch.ghosts === undefined ? {} : { ghosts: before.ghosts ?? null }),
+	};
+}
+
+/** Whether two patches leave a scene the same: the same instances changed, to the same rows and parts. */
+export function samePatch(a: ScenePatch, b: ScenePatch): boolean {
+	if (a.changed.length !== b.changed.length) return false;
+	const ids = new Set(a.changed);
+	if (!b.changed.every((id) => ids.has(id))) return false;
+	const [x, y] = [a, b].map((p) => ({ kinds: p.kinds, translucent: p.translucent }) as PlaceScene);
+	const [was, now] = [rowsById(x), rowsById(y)];
+	if (was.size !== now.size) return false;
+	for (const [id, rows] of was) {
+		const other = now.get(id);
+		if (!other || !sameRows(x, rows, y, other)) return false;
+	}
+	if ((a.ghosts === undefined) !== (b.ghosts === undefined)) return false;
+	if (!sameGhosts(a.ghosts ?? undefined, b.ghosts ?? undefined)) return false;
+	return SCENE_FIELDS.every(
+		(key) =>
+			key in a.fields === key in b.fields &&
+			JSON.stringify(a.fields[key] ?? null) === JSON.stringify(b.fields[key] ?? null),
+	);
+}
+
 /**
  * `scene` with `patch` applied: each changed instance's rows taken out and
  * its new ones added. A kind nothing changed in keeps its rows as they were,

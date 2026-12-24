@@ -1310,7 +1310,8 @@ export function App() {
 		// An undo or redo of a drag, shown in the view while its request is on its way.
 		type Kept = Parameters<typeof viewport.showKept>[0];
 		setPlacePredictor({
-			show: (kept, sure) => viewport.showKept(kept as Kept, sure),
+			show: (kept, sure, versions) => viewport.showKept(kept as Kept, sure, versions),
+			step: (versions) => viewport.showStep(versions),
 			back: (kept) => viewport.keptBack(kept as Kept),
 		});
 		return () => {

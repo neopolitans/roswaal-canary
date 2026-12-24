@@ -15,6 +15,7 @@ import type { Above } from "../../../../app/placeDuplicate.js";
 import { sameNumbers } from "../../../../app/placeFollow.js";
 import { addTo, sameItems } from "../../../../app/placeSelection.js";
 import { setTileStarter, type TileAsked, takeTileAsked } from "../../../../app/placeTile.js";
+import { type StepVersions, sameVersion } from "../../../../app/placeVersions.js";
 import { offerRefPick, refPicking } from "../../../../app/refPick.js";
 import { showToast } from "../../../../app/Toast.jsx";
 import { RELEASES } from "../../../../core/docs/releases.js";
@@ -58,6 +59,7 @@ import {
 } from "../benchmark/result.js";
 import type { Station, StationVariant } from "../benchmark/stations.js";
 import { placeTerrain, placeTerrainHit } from "../sceneApi.js";
+import type { SceneSteps } from "../sceneSteps.js";
 import {
 	AB_FRAMES,
 	AB_ROUNDS,
@@ -1178,6 +1180,8 @@ export class ViewportController {
 		this.drag = null;
 		this.endTile();
 		this.ahead = false;
+		this.aheadOf = null;
+		this.placeGiven = place;
 		// Another place: Automatic's depth path as this device's, or measured for it.
 		this.depthAfresh();
 		// The start log: another place into the view there is, or the view's own start.
@@ -1216,21 +1220,50 @@ export class ViewportController {
 	 * pick and what has been downloaded stay, the view's rows are replaced
 	 * once, and the meshes are given again only when the place names others.
 	 * A drag under way carries on from it.
+	 *
+	 * `asShown`: it is what the steps shown ahead of it said it would be
+	 * (`showStep`). It is on screen then, and is not drawn again.
 	 */
-	updatePlace(place: ViewportPlace): void {
-		const was = this.host;
-		const view = this.view;
-		if (!view || !was) {
+	updatePlace(place: ViewportPlace, asShown = false): void {
+		const { view, host } = this;
+		if (!view || !host) {
 			this.setPlace(place);
 			return;
 		}
+		const ahead = this.aheadOf;
+		this.host = place;
+		if (
+			asShown &&
+			this.ahead &&
+			ahead?.whole &&
+			this.place &&
+			place.stamp !== undefined &&
+			sameVersion(ahead.at, place.stamp) &&
+			!this.drag &&
+			!this.state.tiling
+		) {
+			carrySkyMean((this.placeGiven ?? host).lighting, place.lighting);
+			this.ahead = false;
+			this.aheadOf = null;
+			this.placeGiven = place;
+			this.place = { ...this.place, stamp: place.stamp, outline: place.outline };
+			this.tileWaiting();
+			return;
+		}
+		this.drawPlace(view, place);
+	}
+
+	/** `place`, the host's or a step ahead of it, in the view where the last one given was. */
+	private drawPlace(view: ViewRenderer, place: ViewportPlace): void {
+		const was = this.placeGiven ?? this.host ?? place;
 		const drag = this.drag;
 		// Made, or changed under it: the place as it now is.
 		if (this.state.tiling && !this.state.tiling.getState().making)
 			showToast({ title: "The place changed", detail: "Nothing was tiled.", tone: "warn" });
 		this.endTile();
-		this.host = place;
 		this.ahead = false;
+		this.aheadOf = null;
+		this.placeGiven = place;
 		this.adopt(place);
 		this.showTerrain(place);
 		// Its unions in the one scene given, where every one has been read
@@ -3675,9 +3708,51 @@ export class ViewportController {
 	private ahead = false;
 	/** Counts what has been shown ahead, to know whether anything was since. */
 	private aheadShown = 0;
+	/**
+	 * What the view shows ahead of the host's place, as the host will give it,
+	 * and its version (`placeVersions.ts`); null where that is not known.
+	 * `whole`: drawn as the host's is, with nothing left for it to finish.
+	 */
+	private aheadOf: { place: ViewportPlace; at: string; whole: boolean } | null = null;
+	/** The place last drawn whole: the host's, or a step ahead of it. */
+	private placeGiven: ViewportPlace | null = null;
+	/** The changes between the scenes held: what shows a step ahead (`showStep`). Set by the view's owner. */
+	sceneSteps: SceneSteps | null = null;
+
+	/** The scene on screen as the host gives it, where that is the place at `at`. */
+	private shownAt(at: string): ViewportPlace | null {
+		if (this.ahead)
+			return this.aheadOf && sameVersion(this.aheadOf.at, at) ? this.aheadOf.place : null;
+		return this.host?.stamp !== undefined && sameVersion(this.host.stamp, at) ? this.host : null;
+	}
+
+	/**
+	 * A step shown at once by what changed when the change it undoes, or
+	 * makes again, was drawn: any change the host sent as such, a colour or a
+	 * light as much as a move. False, with nothing changed, where the scene
+	 * on screen is not the one the step is taken at, or that is not kept.
+	 */
+	showStep(versions: StepVersions): boolean {
+		const { view, sceneSteps } = this;
+		const from = this.shownAt(versions.at);
+		if (!view || !from || !sceneSteps || this.drag || this.state.tiling) return false;
+		const place = sceneSteps.shown(from, versions);
+		if (!place) return false;
+		// Unions still to be read are the host's place's to finish. Read, but
+		// not all built, they would show as their boxes until it came.
+		const waiting = this.unionsNow(place) === place ? unionsWaiting(place) : [];
+		if (waiting.some((asset) => this.unionModels.has(asset))) return false;
+		const whole = waiting.length === 0 && (!this.ahead || this.aheadOf?.whole === true);
+		this.drawPlace(view, place);
+		this.showAhead();
+		this.aheadOf = { place, at: versions.to, whole };
+		return true;
+	}
+
 	/** Marks the view as ahead of the host's place, and answers which showing this is. */
 	private showAhead(): number {
 		this.ahead = true;
+		this.aheadOf = null;
 		return ++this.aheadShown;
 	}
 	/** The ids last shown by showKept: the same set again for the same ids, as moveRows follows a move by its set. */
@@ -3710,10 +3785,13 @@ export class ViewportController {
 	 * may not be what the place had. Null, with nothing changed, when there is
 	 * no view to show it in or a drag is under way.
 	 */
-	showKept(kept: ViewKept, sure = true): ViewKept | null {
+	showKept(kept: ViewKept, sure = true, versions?: StepVersions): ViewKept | null {
 		const place = this.place;
 		const view = this.view;
 		if (!place || !view || this.drag) return null;
+		// The host's scene after it, for the step after this to be shown from.
+		const from = versions && this.shownAt(versions.at);
+		const host = from && this.sceneSteps?.shown(from, versions);
 		const ids = this.keptIds && sameIds(this.keptIds, kept.ids) ? this.keptIds : kept.ids;
 		this.keptIds = ids;
 		const words = new Map<number, Float32Array>();
@@ -3749,6 +3827,7 @@ export class ViewportController {
 		}
 		this.boxesMoved();
 		this.showAhead();
+		if (host && versions) this.aheadOf = { place: host, at: versions.to, whole: false };
 		// Just the rows where the view can; the scene whole, its rows only, where not.
 		if (!view.moveRows?.(this.place, ids)) view.setScene(this.place, true);
 		this.refreshSelection();
@@ -3766,7 +3845,7 @@ export class ViewportController {
 	 * and its undo), so no scene is sent, and what was shown gives way.
 	 */
 	showHost(): void {
-		if (this.ahead && this.host && this.view) this.updatePlace(this.host);
+		if (this.ahead && this.host && this.view) this.updatePlace(this.host, true);
 	}
 
 	// -- the camera ----------------------------------------------------------------

@@ -307,13 +307,14 @@ export function Viewport({
 		const project = () => api.projectRoot() ?? "";
 		// Where the camera was left, per project and place (placeCamera.ts).
 		const camera = cameraKeeper(controller);
-		scenes.show = (next, from) => {
+		controller.sceneSteps = scenes.steps;
+		scenes.show = (next, from, asShown) => {
 			const place = { ...next.scene, outline: next.outline, stamp: next.stamp };
 			// A capture's file is named for the place's.
 			controller.placeFile = next.file;
 			// An edit, or the file saved elsewhere: drawn where it stands, the
 			// rows it changed replaced, rather than the place loaded again.
-			if (from?.file === next.file) controller.updatePlace(place);
+			if (from?.file === next.file) controller.updatePlace(place, asShown);
 			else controller.setPlace(place);
 			camera.shown(project(), next.file);
 			setProblem(null);

@@ -176,6 +176,13 @@ import {
 	painterlyTargets,
 	painterlyTargetsFit,
 } from "./painterly.js";
+import {
+	dropPaintTests,
+	PAINT_TEST_LATE,
+	type PaintTest,
+	paintTestOn,
+	paintTestsDrew,
+} from "./paintTests.js";
 import { paintMoving, paintSteps } from "./paintTime.js";
 import { ParticleAuto } from "./particleAuto.js";
 import { linedDevice } from "./pipelineLine.js";
@@ -1166,6 +1173,8 @@ function gpuForPage(): Promise<PageGpu> {
 		);
 		void device.lost.then(() => {
 			if (pageGpu === asked) pageGpu = null;
+			// What the next view is told, as this one's may be what lost it.
+			dropPaintTests("the GPU was lost");
 		});
 		return { device, name, timed, half, astc, rg11b10 };
 	})();
@@ -5044,6 +5053,42 @@ export class WebGpuView implements ViewRenderer {
 			if (++this.dofTestLateFrames < 2) return;
 			this.dropDofTests(used, `the GPU took more than ${this.dofTestLate} ms over two frames`);
 		}, this.dofTestLate);
+	}
+
+	/** The painted looks' test switches this frame drew with: see paintTests.ts. */
+	private readonly paintTestNow: PaintTest[] = [];
+	/** Frames in a row the GPU was late with that drew with one. */
+	private paintTestLateFrames = 0;
+	/** How long it may take over one: a test's own where it sets one. */
+	paintTestLate = PAINT_TEST_LATE;
+
+	/** The painted looks' tests that have drawn, off until the page is reloaded, said among the GPU's errors. */
+	private dropPaintTests(why: string): void {
+		const said = dropPaintTests(why);
+		if (!said) return;
+		this.noteGpuError(said);
+		this.onRedraw?.();
+	}
+
+	/**
+	 * The guard on a frame drawn with one of the painted looks' tests, once it
+	 * is sent: the GPU late with two of them running, and all that have drawn
+	 * are off. As watchDofTests, the timer does not wait for the frame.
+	 */
+	private watchPaintTests(): void {
+		if (this.paintTestNow.length === 0) return;
+		paintTestsDrew(this.paintTestNow);
+		let done = false;
+		const settle = () => {
+			done = true;
+		};
+		this.device.queue.onSubmittedWorkDone().then(settle, settle);
+		setTimeout(() => {
+			if (this.destroyed || (typeof document !== "undefined" && document.hidden)) return;
+			this.paintTestLateFrames = done ? 0 : this.paintTestLateFrames + 1;
+			if (this.paintTestLateFrames < 2) return;
+			this.dropPaintTests(`the GPU took more than ${this.paintTestLate} ms over two frames`);
+		}, this.paintTestLate);
 	}
 	private glowHeldVp = new Float32Array(16);
 	private glowHeldLean = false;
@@ -11649,6 +11694,7 @@ fn at(c: vec2i) -> u32 {
 		// them, for their guard (watchDofTests).
 		const dofTests = this.dofTests();
 		this.dofTestNow = 0;
+		this.paintTestNow.length = 0;
 		// With its test switch on (dofOverTest), a DepthOfFieldEffect reads the
 		// place drawn straight into the canvas (dofOver, below): the canvas is
 		// made readable while a place has one, and configured as before once it
@@ -12685,6 +12731,7 @@ fn at(c: vec2i) -> u32 {
 				if (maps && this.paintSun?.of !== maps)
 					this.paintSun = { of: maps, view: maps.createView({ dimension: "2d-array" }) };
 				const paintedAt = this.paintClock();
+				painted.passes.tight = paintTestOn(this.render.features, "strokesTightTest");
 				const laidPaint = painted.passes.prepare(
 					encoder,
 					{
@@ -12708,6 +12755,7 @@ fn at(c: vec2i) -> u32 {
 					() => this.stamp("post"),
 				);
 				if (laidPaint) painted.sized.at = paintedAt;
+				if (painted.passes.drewTight) this.paintTestNow.push("strokesTightTest");
 				pass = encoder.beginRenderPass({
 					timestampWrites: this.stamp("post"),
 					colorAttachments: [
@@ -12788,6 +12836,7 @@ fn at(c: vec2i) -> u32 {
 			clock.end();
 		}
 		this.watchDofTests();
+		this.watchPaintTests();
 		read?.();
 		if (readBack) this.readFar();
 		this.lastTally = this.tally;
@@ -20068,6 +20117,8 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		// one refused: those drawn with so far are off for the session.
 		if (this.dofTestSeen)
 			this.dropDofTests(this.dofTestSeen, "the GPU refused a frame while one was drawing");
+		// And the painted looks', the same.
+		this.dropPaintTests("the GPU refused a frame while one was drawing");
 	};
 
 	/** Settles once the GPU has done what was asked before destroy, its frees too. */

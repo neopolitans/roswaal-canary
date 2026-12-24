@@ -46,6 +46,7 @@ export interface RenderFeatures {
 	dofDepthTest: boolean;
 	dofSlightTest: boolean;
 	dofOverTest: boolean;
+	strokesTightTest: boolean;
 	hdr32Test: boolean;
 	particlesGpuTest: boolean;
 	gridOnceTest: boolean;
@@ -163,6 +164,16 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"On trial: while the camera moves the place is drawn straight into the canvas, which is made readable for it, and the depth of field blended over it. Turns itself off for the session if the canvas cannot be read, a frame is refused or takes too long. Off at every level. WebGPU.",
 				"depthOfField",
+				false,
+				true,
+			),
+			// The painted looks' speed-ups, each on its own: see paintTests.ts.
+			f(
+				"strokesTightTest",
+				"Tight strokes (test)",
+				0,
+				"A PainterlyEffect may draw faster, and look the same. Turns itself off if the GPU has trouble. Off at every level. WebGPU.",
+				undefined,
 				false,
 				true,
 			),

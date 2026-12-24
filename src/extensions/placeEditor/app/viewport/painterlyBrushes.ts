@@ -236,3 +236,32 @@ export async function painterlyBrushes(atOnce = false): Promise<Uint8Array[]> {
 	}
 	return levels;
 }
+
+/** The least of a mark's cover a stroke is ever laid by, with room: painterly.ts lays from 0.42 less a soft edge. */
+const LAID_FROM = 0.35;
+
+/**
+ * The box each mark's paint lies in within its cell, from 0 to 1 each way:
+ * its left, top, right and bottom, a mark after another, from the brushes'
+ * texture at its full size (`painterlyBrushes`). A mark fills under half of
+ * its cell on average, and a stroke's quad past this box draws nothing.
+ */
+export function painterlyMarkBoxes(top: Uint8Array): number[][] {
+	const [n, cell] = [PAINTERLY_BRUSH_SIZE, PAINTERLY_BRUSH_CELL];
+	return Array.from({ length: PAINTERLY_BRUSH_CELLS ** 2 }, (_, k) => {
+		const [x0, y0] = [
+			(k % PAINTERLY_BRUSH_CELLS) * cell,
+			Math.floor(k / PAINTERLY_BRUSH_CELLS) * cell,
+		];
+		const box = [cell, cell, 0, 0];
+		for (let y = 0; y < cell; y++)
+			for (let x = 0; x < cell; x++) {
+				if (top[((y0 + y) * n + x0 + x) * 4] < LAID_FROM * 255) continue;
+				box[0] = Math.min(box[0], x);
+				box[1] = Math.min(box[1], y);
+				box[2] = Math.max(box[2], x + 1);
+				box[3] = Math.max(box[3], y + 1);
+			}
+		return box.map((v) => v / cell);
+	});
+}

@@ -1670,6 +1670,46 @@ export class ApiSession {
 			},
 
 			/**
+			 * Several undos, or several redos, as one change: `steps`, each a
+			 * property's `raw` as `POST /place/property` takes it, or the
+			 * `sets` of a `frames` or `values` as `POST /place/instance` does,
+			 * in the order they are to be made. The place is written once, with
+			 * what they leave, and all are made or none.
+			 *
+			 * Answers with the new stamp and `undos`, what undoes each, in the
+			 * same order, each meeting the place as the step after it left it.
+			 * A 422 with code `singly` where one must be made on its own (a
+			 * Name, a property the place does not store, a shared string):
+			 * nothing is changed, and each is to be sent as itself.
+			 */
+			"POST /place/steps": async (req) => {
+				const body = fields<{ stamp: string; steps: unknown }>(req);
+				const project = this.project();
+				this.reportDrift(project);
+				const file = await findPlaceFile(project.root, project.config);
+				if (!file) throw new HttpError(404, "The project has no place file.");
+				const stamp = need(text(body.stamp), "stamp");
+				const read = await this.placeBytes(project, file);
+				const loaded = this.placeOf(project, read);
+				if (stamp !== loaded.stamp || loaded.stamp !== read.stamp)
+					throw new HttpError(409, "The place file has changed. Reload it.");
+				if (!Array.isArray(body.steps) || body.steps.length === 0)
+					throw new HttpError(400, "Pass the `steps`.");
+				const made = stepsTogether(loaded, body.steps);
+				let after: Uint8Array;
+				try {
+					after = writeProperties(read.bytes, loaded.doc, made.writes);
+				} catch (err) {
+					if (err instanceof RbxError) throw new HttpError(422, errorMessage(err));
+					throw err;
+				}
+				const now = await this.stage(project, file, read, after, {
+					instances: [...new Set(made.writes.map((w) => w.inst))],
+				});
+				return { stamp: now.stamp, undos: made.undos, ...this.saveState(project, file) };
+			},
+
+			/**
 			 * Changes, adds or removes one attribute, as an unsaved edit:
 			 * `value` for a new value, `add` with a type to add one, `remove`.
 			 * `set` with a type and `value` leaves it of that type holding that
@@ -3926,6 +3966,81 @@ function restored(inst: RbxInstance, loaded: LoadedPlace, property: string, raw:
 		throw new HttpError(400, `That is not a value ${property} can hold.`);
 	}
 	return value;
+}
+
+/** One of several steps, as `POST /place/steps` takes it and answers it. */
+type TogetherStep =
+	| { index: number; property: string; raw: RawProp }
+	| { kind: "frames"; index: number; sets: object[] }
+	| { kind: "values"; index: number; sets: object[] };
+
+/**
+ * What `steps` write, taken one after another: the last value of each
+ * property they change, and what undoes each step. Only instances' own
+ * values change, so every index names the same instance throughout.
+ */
+function stepsTogether(
+	loaded: LoadedPlace,
+	steps: readonly unknown[],
+): { writes: PropertyWrite[]; undos: TogetherStep[] } {
+	const now = new Map<RbxInstance, Map<string, unknown>>();
+	const singly = (why: string) => new HttpError(422, why, { code: "singly" });
+	const at = (index: unknown) => {
+		const inst = typeof index === "number" ? loaded.order[index] : undefined;
+		if (inst?.ref === undefined) throw new HttpError(404, `No instance ${index} in the place.`);
+		return inst;
+	};
+	const valueOf = (inst: RbxInstance, property: string) => {
+		const held = now.get(inst);
+		return held?.has(property) ? held.get(property) : inst.props.get(property)?.value;
+	};
+	const write = (inst: RbxInstance, property: string, value: unknown) => {
+		const held = now.get(inst) ?? new Map<string, unknown>();
+		now.set(inst, held.set(property, value));
+	};
+	const undos = steps.map((given): TogetherStep => {
+		const step = (given ?? {}) as Record<string, unknown>;
+		if (step.kind === undefined) {
+			const property = need(text(step.property), "property");
+			const inst = at(step.index);
+			const type = inst.props.get(property)?.type;
+			if (property === "Name" || type === undefined || type === "SharedString")
+				throw singly(`${property} is changed on its own.`);
+			const value = restored(inst, loaded, property, step.raw as RawProp);
+			const was = encodeRaw(valueOf(inst, property), (other) => loaded.index.get(other) ?? null);
+			write(inst, property, value);
+			return { index: step.index as number, property, raw: { type, value: was } };
+		}
+		const { kind } = step;
+		if ((kind !== "frames" && kind !== "values") || !Array.isArray(step.sets) || !step.sets.length)
+			throw singly("That is changed on its own.");
+		const sets = step.sets.map((given) => {
+			const set = (given ?? {}) as Record<string, unknown>;
+			const { index, property } = set;
+			const inst = at(index);
+			const was = typeof property === "string" ? valueOf(inst, property) : undefined;
+			const value =
+				kind === "frames" ? { position: set.position, rotation: set.rotation } : set.value;
+			const fits =
+				typeof property === "string" &&
+				(kind === "frames"
+					? property === "CFrame" || property === "WorldPivotData"
+					: VALUE_PROPERTIES.has(property)) &&
+				(isFrame(was) ? isFrame(value) : kind === "values" && isVector3(was) && isVector3(value));
+			if (!fits)
+				throw new HttpError(409, `${inst.name}.${property} is not as it was. Reload the place.`);
+			write(inst, property, value);
+			const copied = isFrame(was)
+				? { position: [...was.position], rotation: [...was.rotation] }
+				: [...(was as number[])];
+			return { index, property, ...(kind === "frames" ? copied : { value: copied }) };
+		});
+		return { kind, index: sets[0].index as number, sets };
+	});
+	const writes: PropertyWrite[] = [];
+	for (const [inst, held] of now)
+		for (const [stored, value] of held) writes.push({ inst, stored, value });
+	return { writes, undos };
 }
 
 /** Kept out of the handlers so the id source is one line to find and to change. */

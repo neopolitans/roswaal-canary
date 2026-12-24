@@ -74,6 +74,7 @@ const MOST_HIT_STUDS = 256;
  */
 export const PLACE_EDITS = [
 	"POST /place/property",
+	"POST /place/steps",
 	"POST /place/attribute",
 	"POST /place/tag",
 	"POST /place/instance",

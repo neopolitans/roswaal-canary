@@ -365,6 +365,7 @@ const LEAVES_PROJECT = [
 	"POST /place/remove-left",
 	"POST /place/revert",
 	"POST /place/save",
+	"POST /place/steps",
 	"POST /place/tag",
 	"POST /project/browse",
 	"POST /project/init",

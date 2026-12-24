@@ -431,6 +431,11 @@ export interface PlaceFrame {
 }
 
 /** What a property, attribute or tag change answers: the instance now, and what puts it back. */
+/** One of several steps sent together: a property put back, or a drag's or a scale's values. */
+export type PlaceStepSent =
+	| { kind?: undefined; index: number; property: string; raw: RawProp }
+	| Extract<PlaceInstanceChange, { kind: "frames" | "values" }>;
+
 export interface PlaceWritten {
 	stamp: string;
 	instance: PlaceInstanceInfo;
@@ -882,6 +887,18 @@ export const api = {
 	/** Puts back a value a change's `undo` gave, exactly as the file held it. */
 	placeRestoreProperty: (stamp: string, index: number, property: string, raw: RawProp) =>
 		change<PlaceWritten>("/api/place/property", { stamp, index, property, raw }).then(noted),
+	/**
+	 * Several undos or redos made as one change, all or none: `undos` is what
+	 * undoes each. Null where one of them must be sent alone.
+	 */
+	placeSteps: (stamp: string, steps: readonly PlaceStepSent[]) =>
+		change<{ stamp: string; undos: PlaceStepSent[]; unsaved?: boolean; diskChanged?: boolean }>(
+			"/api/place/steps",
+			{ stamp, steps },
+		).then(noted, (err: Error & { code?: string }) => {
+			if (err.code === "singly") return null;
+			throw err;
+		}),
 	/**
 	 * Changes, adds or removes one attribute in the place: `value`, `add` with
 	 * a type, or `remove`. `set` with a type and `value` leaves it of that type

@@ -6,7 +6,7 @@
  * and what stands once nothing waits is the place's scene built whole.
  */
 
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -79,7 +79,7 @@ function picture(scene: PlaceScene) {
 }
 
 /** The editor on `bytes`: its session, the scenes held, a controller with a view that draws nothing, and the queue. */
-async function editor(bytes: Uint8Array) {
+async function editor(bytes: Uint8Array, together = false) {
 	vi.stubGlobal("requestAnimationFrame", () => 0);
 	vi.stubGlobal("document", {
 		hidden: false,
@@ -214,6 +214,8 @@ async function editor(bytes: Uint8Array) {
 			},
 		});
 	const failed: unknown[] = [];
+	/** How many steps each sending together had. */
+	const runs: number[] = [];
 	/** Undoes or redoes; answers whether the view showed it at once. */
 	const press = (which: "undo" | "redo"): boolean => {
 		const before = setScene.mock.calls.length;
@@ -232,6 +234,33 @@ async function editor(bytes: Uint8Array) {
 					inverse: { ...step, change: answer.undo } as unknown as PlaceStep,
 				};
 			},
+			...(together
+				? {
+						sendAll: async (at: string, steps: readonly PlaceStep[]) => {
+							runs.push(steps.length);
+							const answer = (await post("/place/steps", at, {
+								steps: steps.map((s) =>
+									s.kind === "property"
+										? { index: s.index, property: s.property, raw: s.raw }
+										: (s as { change: unknown }).change,
+								),
+							}).catch((err: { code?: string; details?: { code?: string } }) => {
+								if (JSON.stringify(err).includes("singly")) return null;
+								throw err;
+							})) as (Made & { undos: Record<string, unknown>[] }) | null;
+							if (!answer) return null;
+							return {
+								stamp: answer.stamp,
+								inverses: steps.map(
+									(s, i) =>
+										(s.kind === "property"
+											? { ...s, ...answer.undos[i] }
+											: { ...s, change: answer.undos[i] }) as PlaceStep,
+								),
+							};
+						},
+					}
+				: {}),
 			failed: (err) => failed.push(err),
 		});
 		return setScene.mock.calls.length > before;
@@ -248,10 +277,31 @@ async function editor(bytes: Uint8Array) {
 	const at = (name: string) =>
 		(scenes.current?.outline as PlaceOutline).nodes.findIndex((n) => n[1] === name);
 	const can = (which: "undo" | "redo") => stepWaits(project, which);
-	return { set, change, press, settled, shown, built, at, can, setScene, landed, inside, scenes };
+	return {
+		set,
+		change,
+		press,
+		settled,
+		shown,
+		built,
+		at,
+		can,
+		setScene,
+		landed,
+		inside,
+		scenes,
+		runs,
+		bytes: () => bytesOf(session),
+	};
 }
 
 const rich = () => writeBinaryPlace(richPlace());
+
+/** The place as the session holds it, unsaved edits and all. */
+async function bytesOf(session: ApiSession): Promise<string> {
+	await session.handle("POST", "/place/save", {});
+	return (await readFile(path.join(root, "place.rbxl"))).toString("base64");
+}
 
 /** A place with no unions, whose shapes a view has to be given after its scene. */
 function plain(): Uint8Array {
@@ -294,8 +344,8 @@ describe("an undo of a property, before its answer", () => {
 		expect(e.shown()).toEqual(await e.built());
 	});
 
-	it("shows several pressed at once, one after another", async () => {
-		const e = await editor(rich());
+	it.each([false, true])("shows several pressed at once (sent together: %s)", async (together) => {
+		const e = await editor(rich(), together);
 		const [a, b] = partsOf(e.scenes.current?.outline as PlaceOutline);
 		const seen = [e.shown()];
 		for (const [part, property, value] of [
@@ -320,6 +370,8 @@ describe("an undo of a property, before its answer", () => {
 		}
 		await e.settled();
 		expect(e.shown()).toEqual(await e.built());
+		// The first alone, and the three behind it as one, each way.
+		expect(e.runs).toEqual(together ? [3, 3] : []);
 	});
 
 	it("waits for its answer where the view was never given the scene before it", async () => {
@@ -338,57 +390,66 @@ describe("an undo of a property, before its answer", () => {
 
 describe("random changes, undos and redos", () => {
 	it.each([1, 2, 3, 4, 5, 6])(
-		"leave the view with the place's scene (%i)",
+		"leave the view with the place's scene, and the same file sent together or not (%i)",
 		async (seed) => {
-			let n = seed * 7919;
-			const random = () => {
-				n = (Math.imul(n, 1103515245) + 12345) & 0x7fffffff;
-				return n / 0x7fffffff;
-			};
-			const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)];
-			const e = await editor(rich());
-			let early = 0;
-			let steps = 0;
-			for (let i = 0; i < 60; i++) {
-				const outline = e.scenes.current?.outline as PlaceOutline;
-				const parts = partsOf(outline);
-				const roll = random();
-				if (roll < 0.35) {
-					const [property, value] = pick([
-						["Transparency", () => pick([0, 0.3, 0.9, 1])],
-						["Color3uint8", () => [1, 2, 3].map(() => Math.floor(random() * 256))],
-						["size", () => [1, 2, 3].map(() => 1 + Math.floor(random() * 9))],
-						["Reflectance", () => random()],
-					] as const);
-					await e.set(pick(parts), property, value());
-					await e.settled();
-				} else if (roll < 0.45) {
-					await e.change({
-						kind: "transform",
-						items: [pick(parts)],
-						by: { position: [1, 0.3, -2], rotation: [0, 0, 1, 0, 1, 0, -1, 0, 0] },
-					});
-					await e.settled();
-				} else if (roll < 0.52) {
-					await e.change({ kind: "duplicate", index: pick(parts) }, true);
-					await e.settled();
-				} else {
-					// Several at once, both ways, the later ones behind answers still to come.
-					for (let k = Math.ceil(random() * 5); k > 0; k--) {
-						const which = random() < 0.65 ? "undo" : "redo";
-						if (!e.can(which)) continue;
-						steps++;
-						if (e.press(which)) early++;
-					}
-					await e.settled();
-				}
-				expect(e.shown(), `seed ${seed}, after ${i}`).toEqual(await e.built());
-			}
-			expect(steps).toBeGreaterThan(20);
-			expect(early).toBeGreaterThan(steps / 3);
+			const one = await run(seed, false);
+			for (const each of close.splice(0)) each();
+			await rm(root, { recursive: true, force: true });
+			const all = await run(seed, true);
+			expect(all.bytes).toBe(one.bytes);
 		},
 		60_000,
 	);
+
+	async function run(seed: number, together: boolean) {
+		let n = seed * 7919;
+		const random = () => {
+			n = (Math.imul(n, 1103515245) + 12345) & 0x7fffffff;
+			return n / 0x7fffffff;
+		};
+		const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)];
+		const e = await editor(rich(), together);
+		let early = 0;
+		let steps = 0;
+		for (let i = 0; i < 60; i++) {
+			const outline = e.scenes.current?.outline as PlaceOutline;
+			const parts = partsOf(outline);
+			const roll = random();
+			if (roll < 0.35) {
+				const [property, value] = pick([
+					["Transparency", () => pick([0, 0.3, 0.9, 1])],
+					["Color3uint8", () => [1, 2, 3].map(() => Math.floor(random() * 256))],
+					["size", () => [1, 2, 3].map(() => 1 + Math.floor(random() * 9))],
+					["Reflectance", () => random()],
+				] as const);
+				await e.set(pick(parts), property, value());
+				await e.settled();
+			} else if (roll < 0.45) {
+				await e.change({
+					kind: "transform",
+					items: [pick(parts)],
+					by: { position: [1, 0.3, -2], rotation: [0, 0, 1, 0, 1, 0, -1, 0, 0] },
+				});
+				await e.settled();
+			} else if (roll < 0.52) {
+				await e.change({ kind: "duplicate", index: pick(parts) }, true);
+				await e.settled();
+			} else {
+				// Several at once, both ways, the later ones behind answers still to come.
+				for (let k = Math.ceil(random() * 5); k > 0; k--) {
+					const which = random() < 0.65 ? "undo" : "redo";
+					if (!e.can(which)) continue;
+					steps++;
+					if (e.press(which)) early++;
+				}
+				await e.settled();
+			}
+			expect(e.shown(), `seed ${seed}, after ${i}`).toEqual(await e.built());
+		}
+		expect(steps).toBeGreaterThan(20);
+		expect(early).toBeGreaterThan(steps / 3);
+		return { bytes: await e.bytes(), runs: e.runs };
+	}
 });
 
 describe("versions of the place", () => {

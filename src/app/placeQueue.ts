@@ -97,6 +97,17 @@ const versionsBy = new WeakMap<PlaceStep, StepVersions>();
 /** What the view kept beside each step. Not part of the step: a history's size is its steps'. */
 const keptBy = new WeakMap<PlaceStep, unknown>();
 
+/** The most steps sent as one change. */
+const TOGETHER = 100;
+
+/** Whether a step can be sent with others: it puts back values alone, whatever they are of. */
+export function sentTogether(step: PlaceStep): boolean {
+	if (step.kind === "property") return step.property !== "Name";
+	return (
+		step.kind === "instance" && (step.change.kind === "frames" || step.change.kind === "values")
+	);
+}
+
 /** What a step's request answers: the place's version, and the step that undoes it. */
 export interface StepSent {
 	stamp: string;
@@ -110,6 +121,16 @@ export interface StepHow {
 	stamp: () => string | null;
 	/** Sends `step` against `stamp`. */
 	send: (stamp: string, step: PlaceStep) => Promise<StepSent>;
+	/**
+	 * Sends several against `stamp` as one change: undos, or redos, waiting
+	 * together, in the order they were asked for. All are made or none.
+	 * `inverses` is what undoes each. Null where one of them must be sent
+	 * alone, and nothing was changed.
+	 */
+	sendAll?: (
+		stamp: string,
+		steps: readonly PlaceStep[],
+	) => Promise<{ stamp: string; inverses: (PlaceStep | null)[]; after?: () => void } | null>;
 	/**
 	 * The step is in the 3D view ahead of its answer, a move shown from what
 	 * the view kept: said as it is asked for, so what follows a step on screen
@@ -248,6 +269,8 @@ interface Queue {
 	/** In the order asked; the first is the one on its way. */
 	jobs: Job[];
 	running: boolean;
+	/** How many of `jobs`, from the first, are on their way: more than one where steps are sent together. */
+	sending: number;
 	/**
 	 * The versions the place has been at while changes have been on their
 	 * way, back to the last answer that may have numbered the instances anew:
@@ -274,7 +297,16 @@ const queues = new Map<string, Queue>();
 function queueOf(project: string): Queue {
 	let q = queues.get(project);
 	if (!q) {
-		q = { jobs: [], running: false, same: new Set(), last: null, asked: 0, idle: [], ran: null };
+		q = {
+			jobs: [],
+			running: false,
+			sending: 1,
+			same: new Set(),
+			last: null,
+			asked: 0,
+			idle: [],
+			ran: null,
+		};
 		queues.set(project, q);
 	}
 	return q;
@@ -466,8 +498,8 @@ function lostBehind(behind: readonly Job[]): string | null {
  */
 function cancelled(q: Queue, which: Direction): boolean {
 	const last = q.jobs.at(-1);
-	// The first is on its way: its answer is to come, whatever is asked now.
-	if (q.jobs.length < 2 || last?.kind !== "step" || last.which === which) return false;
+	// What is on its way has its answer to come, whatever is asked now.
+	if (q.jobs.length <= q.sending || last?.kind !== "step" || last.which === which) return false;
 	if (last.shown) {
 		const from = performance.now();
 		const sure = q.jobs.slice(0, -1).every((job) => job.shown);
@@ -569,14 +601,48 @@ function answeredAt(q: Queue, stamp: string, renumbered: boolean): void {
 	q.last = stamp;
 }
 
+/**
+ * The steps at the front of the queue to send as one: those one way, each
+ * the next the history holds, that put back values alone. One is none.
+ */
+function runOf(project: string, q: Queue): PlaceStep[] {
+	const first = q.jobs[0];
+	if (first.kind !== "step" || !first.how.sendAll) return [];
+	const run: PlaceStep[] = [];
+	let history = historyOf(project);
+	for (const job of q.jobs) {
+		if (job.kind !== "step" || job.which !== first.which || run.length >= TOGETHER) break;
+		const next = taken(history, job.which);
+		if (!next || (job.takes.step !== undefined && next.step !== job.takes.step)) break;
+		if (!sentTogether(next.step)) break;
+		run.push(next.step);
+		history = next.rest;
+	}
+	return run.length > 1 ? run : [];
+}
+
+/** One step answered: on the other stack, with what the view kept of it and the places either side. */
+function stepMade(project: string, q: Queue, inverse: PlaceStep | null, stamp: string): void {
+	const job = q.jobs.shift();
+	const next = job?.kind === "step" ? taken(historyOf(project), job.which) : null;
+	if (job?.kind !== "step" || !next) return;
+	job.makes.step = inverse;
+	if (inverse && job.makes.kept !== undefined) keptBy.set(inverse, job.makes.kept);
+	if (inverse && job.makes.versions) versionsBy.set(inverse, job.makes.versions);
+	setHistory(project, applied(next.rest, job.which, inverse, stamp));
+}
+
 async function pump(project: string): Promise<void> {
 	const q = queueOf(project);
 	if (q.running) return;
 	q.running = true;
 	/** The version the last answer gave, for the request behind it. */
 	let chained: string | null = null;
+	/** How many at the front are to be sent alone, one of them refused to go with others. */
+	let alone = 0;
 	while (q.jobs.length > 0) {
 		const job = q.jobs[0];
+		q.sending = 1;
 		let after: () => void;
 		let refused: { ahead: boolean } | null = null;
 		try {
@@ -616,23 +682,35 @@ async function pump(project: string): Promise<void> {
 				const next = taken(history, job.which);
 				if (!next || (job.takes.step !== undefined && next.step !== job.takes.step))
 					throw new Outdated();
-				const stamp = chained ?? history.stamp ?? job.how.stamp();
+				const stamp: string | null = chained ?? history.stamp ?? job.how.stamp();
 				if (!stamp) throw new Error("The place is not open.");
 				if (chained === null && stamp !== q.last) q.same = new Set([stamp]);
 				q.ran = null;
-				const sent = await job.how.send(stamp, next.step);
+				const run = alone > 0 ? [] : runOf(project, q);
+				q.sending = Math.max(1, run.length);
+				const all: Awaited<ReturnType<NonNullable<StepHow["sendAll"]>>> | undefined =
+					run.length > 0 ? await job.how.sendAll?.(stamp, run) : null;
+				if (run.length > 0 && !all) {
+					alone = run.length;
+					q.sending = 1;
+				}
+				if (alone > 0) alone--;
+				const one: StepSent | null = all ? null : await job.how.send(stamp, next.step);
+				const steps = all ? run : [next.step];
+				const inverses = all?.inverses ?? [one?.inverse ?? null];
+				const sent = (all ?? one) as { stamp: string; after?: () => void };
 				answeredAt(q, sent.stamp, job.makes.renumbers);
 				chained = sent.stamp;
-				job.makes.step = sent.inverse;
-				if (sent.inverse && job.makes.kept !== undefined) keptBy.set(sent.inverse, job.makes.kept);
-				const left = job.makes.versions;
+				// The place as the last of them leaves it: those between were never written.
+				const left = q.jobs[steps.length - 1].makes.versions;
 				if (left) joinVersions(left.at, sent.stamp);
-				if (left && sent.inverse) versionsBy.set(sent.inverse, left);
-				q.jobs.shift();
-				setHistory(project, applied(next.rest, job.which, sent.inverse, sent.stamp));
+				steps.forEach((_, i) => {
+					stepMade(project, q, inverses[i] ?? null, sent.stamp);
+				});
 				after = () => {
 					sent.after?.();
-					job.how.done?.(next.step);
+					// Said once, of the last: the place is as that one leaves it.
+					job.how.done?.(steps[steps.length - 1]);
 				};
 			}
 		} catch (err) {

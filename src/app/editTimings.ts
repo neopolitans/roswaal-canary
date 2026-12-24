@@ -48,6 +48,8 @@ function requestLabel(method: string, url: string, body: unknown, answer: unknow
 		sets?: unknown[];
 	};
 	switch (route) {
+		case "/api/place/steps":
+			return `${(b as { steps?: unknown[] }).steps?.length ?? 0} steps together`;
 		case "/api/place/property":
 			return `edit ${b.property ?? "property"}`;
 		case "/api/place/instance": {

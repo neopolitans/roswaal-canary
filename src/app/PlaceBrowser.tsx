@@ -92,6 +92,7 @@ import {
 	api,
 	type PlaceArranged,
 	type PlaceInstanceChange,
+	type PlaceStepSent,
 	type PlaceTree,
 	type PlaceWritten,
 } from "./api.js";
@@ -150,6 +151,7 @@ import {
 	type Direction,
 	grouped,
 	historyOf,
+	type InstanceStep,
 	inverseOf,
 	onPlaceSteps,
 	type PlaceStep,
@@ -1192,6 +1194,42 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					if (!items) return;
 					pickRows(items, now);
 					pickedAhead = true;
+				},
+				sendAll: async (stamp, steps) => {
+					const answer = await api.placeSteps(
+						stamp,
+						steps.map((s) =>
+							s.kind === "property"
+								? { index: s.index, property: s.property, raw: s.raw }
+								: ((s as InstanceStep).change as Exclude<PlaceStepSent, { kind?: undefined }>),
+						),
+					);
+					if (!answer) return null;
+					const last = steps[steps.length - 1];
+					const undo = answer.undos[steps.length - 1];
+					return {
+						stamp: answer.stamp,
+						inverses: steps.map((s, i) => {
+							const undo = answer.undos[i];
+							if (undo.kind === undefined)
+								return { ...(s as Extract<PlaceStep, { kind: "property" }>), ...undo };
+							return inverseOf(s as InstanceStep, undo);
+						}),
+						after: () => {
+							writtenStamps.add(answer.stamp);
+							treeChanges.add(answer.stamp);
+							pickAfter(answer.stamp, (all) =>
+								selectionAfterStep(
+									last,
+									last.kind === "property"
+										? { instances: [last.index] }
+										: { undo: undo as InstanceStep["change"] },
+									all,
+								),
+							);
+							onChanged?.(answer.stamp);
+						},
+					};
 				},
 				send: async (stamp, s) => {
 					const now = placeRef.current;

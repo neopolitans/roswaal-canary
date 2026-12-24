@@ -15,6 +15,7 @@ export const RELEASES_1_1: Release[] = [
 		added: ["`Ctrl` + `D` duplicates what is picked in the place: `Cmd` + `D` on a Mac."],
 		changed: [
 			"Undoing or redoing a property shows in the 3D view as you press.",
+			"Several undos pressed quickly are made together, and the place is written once.",
 			"Changes to a place take less time, most of all to one property.",
 		],
 	},

@@ -1350,7 +1350,7 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
  * until then, declared by the Place Editor extension and kept under its
  * keys). The 3D view's are there while the extension is on.
  */
-function PlaceEditorSettings({ prefs, onPrefs }: SettingsPanelProps) {
+function PlaceEditorSettings({ prefs, onPrefs, onClose }: SettingsPanelProps) {
 	return (
 		<Page
 			id="placeEditor"
@@ -1407,7 +1407,7 @@ function PlaceEditorSettings({ prefs, onPrefs }: SettingsPanelProps) {
 			</Group>
 
 			{EXTENSIONS.filter((manifest) => manifest.placeEditing).map((manifest) => (
-				<ExtensionEditing key={manifest.id} manifest={manifest} />
+				<ExtensionEditing key={manifest.id} manifest={manifest} onClose={onClose} />
 			))}
 		</Page>
 	);
@@ -1417,8 +1417,18 @@ function PlaceEditorSettings({ prefs, onPrefs }: SettingsPanelProps) {
  * An extension's settings for editing a place (`placeEditing`), under one
  * heading, In the 3D view; while it is off, its switch, so they can be had back.
  */
-function ExtensionEditing({ manifest }: { manifest: ExtensionManifest }) {
+function ExtensionEditing({
+	manifest,
+	onClose,
+}: {
+	manifest: ExtensionManifest;
+	onClose: () => void;
+}) {
 	const extension = useExtension(manifest);
+	const Rows = useMemo(
+		() => (manifest.placeEditingRows ? lazy(manifest.placeEditingRows) : null),
+		[manifest],
+	);
 	if (!extension.on)
 		return (
 			<Group title="In the 3D view">
@@ -1442,6 +1452,13 @@ function ExtensionEditing({ manifest }: { manifest: ExtensionManifest }) {
 						onReset={() => extension.reset(decl.key)}
 					/>
 				)),
+			)}
+			{Rows && (
+				<ErrorBoundary what={manifest.name}>
+					<Suspense fallback={null}>
+						<Rows onClose={onClose} />
+					</Suspense>
+				</ErrorBoundary>
 			)}
 		</Group>
 	);

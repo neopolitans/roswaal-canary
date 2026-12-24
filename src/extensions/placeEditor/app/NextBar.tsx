@@ -43,13 +43,13 @@ import {
 } from "./viewport/viewActions.js";
 
 /** Too narrow for eleven tiles between two touch sticks: an iPad Mini held upright, and under. */
-const SMALL = "(max-width: 979px)";
+export const SMALL = "(max-width: 979px)";
 /**
  * Too narrow for a tool's options in the row, between the touch sticks and
  * their Up and Down: an iPad Mini on its side, and a 13-inch iPad held upright.
  * An 11-inch one on its side has the room.
  */
-const TIGHT = "(max-width: 1179px) and (hover: none) and (pointer: coarse)";
+export const TIGHT = "(max-width: 1179px) and (hover: none) and (pointer: coarse)";
 
 type Corner = { x: number; y: number };
 

@@ -160,6 +160,11 @@ export interface ExtensionManifest<Module = unknown> {
 	 * extension's. Stored with the rest of its settings.
 	 */
 	placeEditing?: readonly SettingGroup[];
+	/**
+	 * Rows of its own after those, for what is not a setting: loaded with the
+	 * page. `onClose` closes Settings, for a row that goes on in the editor.
+	 */
+	placeEditingRows?: () => Promise<{ default: ComponentType<{ onClose: () => void }> }>;
 	/** Its releases, newest first. */
 	releases: readonly ExtensionRelease[];
 	/** What it does with the daemon's events, by event name. */

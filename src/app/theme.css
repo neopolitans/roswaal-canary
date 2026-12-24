@@ -27009,6 +27009,159 @@ textarea.tb:where(:disabled) {
 	}
 }
 
+/* The touch controls where the user put them, and the mode that puts them
+   there. See TouchLayout.tsx, which gives each its left and top. */
+.next-layout .vp-touch.vp-touch--placed {
+	display: block;
+	inset: 0;
+}
+
+.vp-touch--placed .vp-touch-right {
+	display: contents;
+}
+
+.vp-touch--placed .vp-stick,
+.vp-touch--placed .vp-rise {
+	position: absolute;
+	box-sizing: border-box;
+}
+
+/* Where one may stand: measured, never seen. The foot is the bar's own. */
+.vp-touch-area {
+	position: absolute;
+	top: var(--chrome-top);
+	right: calc(var(--right-w, 0px) + var(--edge) + env(safe-area-inset-right, 0px));
+	bottom: calc(var(--edge) + env(safe-area-inset-bottom, 0px));
+	left: calc(var(--left-w, 0px) + var(--edge) + env(safe-area-inset-left, 0px));
+	visibility: hidden;
+	pointer-events: none;
+}
+
+.vp-touch-ghosts,
+.vp-touch-ghosts * {
+	visibility: hidden;
+	pointer-events: none !important;
+}
+
+/* Settings' button for the mode, there on a touch screen alone. */
+.vp-arrange-open {
+	min-height: 44px;
+}
+
+.vp-arrange {
+	position: absolute;
+	inset: 0;
+	outline: none;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+}
+
+.vp-arrange-back {
+	position: absolute;
+	inset: 0;
+	background: rgb(0 0 0 / 0.3);
+	touch-action: none;
+}
+
+/* The bar, the row and the View button: no control goes on them. */
+.vp-arrange-kept {
+	position: absolute;
+	box-sizing: border-box;
+	border-radius: var(--radius-md);
+	background: repeating-linear-gradient(
+		45deg,
+		rgb(0 0 0 / 0.35) 0 6px,
+		rgb(255 255 255 / 0.12) 6px 12px
+	);
+	pointer-events: none;
+}
+
+.vp-arrange-spot {
+	position: absolute;
+	touch-action: none;
+}
+
+.vp-arrange-control {
+	position: absolute;
+	inset: -5px;
+	padding: 0;
+	background: transparent;
+	border: 2px dashed #fff;
+	border-radius: 32px;
+	box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+	font: 600 13px/1 system-ui, sans-serif;
+	color: #111;
+	cursor: grab;
+	touch-action: none;
+}
+
+.vp-arrange-control.round {
+	border-radius: 50%;
+}
+
+.vp-arrange-control.on {
+	border: 3px solid var(--accent);
+	outline: 2px solid #fff;
+	outline-offset: 0;
+}
+
+/* One width, so the arrows stay under the finger as the numbers change. */
+.vp-arrange-said {
+	flex: none;
+	width: 116px;
+	padding: 0 6px;
+	cursor: default;
+}
+
+.vp-arrange-steps,
+.vp-arrange-bar {
+	flex-wrap: nowrap;
+	pointer-events: auto;
+}
+
+.vp-arrange-steps {
+	box-sizing: border-box;
+	height: 44px;
+	padding: 0;
+	gap: 0;
+}
+
+.vp-arrange-steps button.tb.icon-only {
+	width: 44px;
+	height: 42px;
+	touch-action: none;
+}
+
+.vp-arrange-bar {
+	padding: 4px;
+	gap: 6px;
+}
+
+.vp-arrange-bar button.tb {
+	min-width: 64px;
+	min-height: 44px;
+	padding: 0 14px;
+	white-space: nowrap;
+	touch-action: manipulation;
+}
+
+/* While they are arranged, the live bar gives the mode's buttons its place, a
+   panel left open over the view waits, and the controls under their outlines
+   neither fade nor fly. */
+.workspace[data-arranging] :is(.vp-dock:not(.vp-arrange-dock), .dock.drawer, .drawer-backdrop) {
+	visibility: hidden;
+}
+
+.workspace[data-arranging] :is(.vp-view, .vp-touch *) {
+	pointer-events: none;
+}
+
+.workspace[data-arranging] :is(.vp-stick, .vp-rise).vp-faded {
+	opacity: 1;
+	transition: none;
+}
+
 /* Capture in the top row, in the New Layout: its menu opens downwards. */
 .vp-capture--top {
 	position: relative;

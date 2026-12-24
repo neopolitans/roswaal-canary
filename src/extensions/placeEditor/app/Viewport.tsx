@@ -92,6 +92,7 @@ import { StatsOverlay } from "./StatsOverlay.jsx";
 import { saveFile } from "./saveFile.js";
 import { placeScene } from "./sceneApi.js";
 import { type DrawnIn, drawnIn } from "./sceneDrawn.js";
+import { TouchLayout } from "./TouchLayout.jsx";
 import { ModeLegends, ViewKeyOverlay, ViewTiles } from "./ViewParts.jsx";
 import {
 	AB_ROUNDS,
@@ -352,6 +353,7 @@ export function Viewport({
 	}, [controller, refreshKey, written]);
 
 	const rise = useFade<HTMLSpanElement>();
+	const touch = useRef<HTMLDivElement>(null);
 	const shown = problem ?? state.error;
 	return (
 		<div className="viewport">
@@ -387,7 +389,7 @@ export function Viewport({
 				}}
 			/>
 			<ViewKeyOverlay controller={controller} />
-			<div className="vp-touch">
+			<div className="vp-touch" ref={touch}>
 				<TouchStick stick="move" label="Move" controller={controller} />
 				<span className="vp-touch-right">
 					<span className="vp-rise" ref={rise}>
@@ -397,6 +399,7 @@ export function Viewport({
 					<TouchStick stick="look" label="Look round" controller={controller} />
 				</span>
 			</div>
+			<TouchLayout touch={touch} controller={controller} />
 		</div>
 	);
 }

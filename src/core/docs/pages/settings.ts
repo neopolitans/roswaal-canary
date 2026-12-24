@@ -71,7 +71,7 @@ export function settingsPage(): DocPage {
 					[
 						"**Editing places**",
 						"This browser",
-						"Changing a place: Enable Place Editing, Number repeated names, Ask before deleting and Fast Export; and, while the Place Editor extension is on, the selection outline, Outline Mode, Hidden edges, Alt-click and Gizmo size",
+						"Changing a place: Enable Place Editing, Number repeated names, Ask before deleting and Fast Export; and, while the Place Editor extension is on, the selection outline, Outline Mode, Hidden edges, Alt-click, Gizmo size and, on a touch screen, Touch controls",
 					],
 					["**Themes**", "This browser", "The colour scheme"],
 					["**Docs**", "This browser", "The docs' font and the size of their pictures"],

@@ -291,6 +291,10 @@ export function placeEditorMovingPage(): DocPage {
 						"Fly on a touch screen",
 						"The left stick moves and the right one looks round; the buttons beside it go up and down",
 					],
+					[
+						"Move the touch controls",
+						"**Settings › Editing places › Touch controls › Arrange…**: drag the sticks, and Up and Down, then Save. Upright and sideways are saved apart",
+					],
 					["Frame what is picked, or everything", "`F`, or `Home`"],
 					["Look along an axis", "Click its end on the axes, bottom right"],
 				],

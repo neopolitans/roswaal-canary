@@ -226,3 +226,88 @@ fn fold(n: vec3f) -> vec2f {
 }
 `;
 }
+
+/**
+ * The edge styles a page at half its size keeps the look of (EdgeStyle's
+ * places: none, Ragged, Brushed, Soft and Dry): each is as wide at any size.
+ * The rest have marks a pixel or two across.
+ */
+const HALF_EDGES = [-1, 0, 2, 3, 6];
+
+/** Whether a page may be painted at half the frame's size: none of the frame shows through it, and its edge keeps its look. */
+export function oilHalves(cut: OilCut): boolean {
+	return cut.whole && HALF_EDGES.includes(cut.edge);
+}
+
+/**
+ * Oil's page at half the frame's size each way, for one page's settings. The
+ * relief is read as fine as at the whole size, near enough, and fades with
+ * distance as it does there: told by its own pixels it lost its ridges. The
+ * frame is read between its pixels, a page's pixel being four of them.
+ */
+export function oilHalfWgsl(page: string, cut: OilCut): string {
+	let text = oilCutWgsl(page, cut);
+	text = swap(text, "max(log2(texels) + 1.0, 0.0)", "max(log2(texels) + 0.25, 0.0)");
+	text = swap(
+		text,
+		"1.0 - smoothstep(4.0, 14.0, texels)",
+		"1.0 - smoothstep(4.0, 14.0, texels * 0.5)",
+	);
+	return swap(
+		text,
+		"let frame = textureLoad(colourIn, pixel, 0).rgb;",
+		"let frame = textureSampleLevel(colourIn, filtered, uv, 0.0).rgb;",
+	);
+}
+
+/**
+ * The half-size paint's stair steps smoothed along the edges they climb, at
+ * its own size: one pass after Timothy Lottes' FXAA, five reads where nothing
+ * is near and nine at an edge.
+ */
+export function oilSoftWgsl(common: string): string {
+	return /* wgsl */ `${common}
+@group(0) @binding(1) var paintIn: texture_2d<f32>;
+@group(0) @binding(2) var filtered: sampler;
+
+fn paintAt(uv: vec2f) -> vec3f {
+	return textureSampleLevel(paintIn, filtered, uv, 0.0).rgb;
+}
+
+@fragment fn fsSoft(@builtin(position) at: vec4f) -> @location(0) vec4f {
+	let px = 1.0 / vec2f(textureDimensions(paintIn));
+	let uv = at.xy * px;
+	let own = paintAt(uv);
+	let m = luma(own);
+	let nw = luma(paintAt(uv + vec2f(-0.5, -0.5) * px));
+	// A touch more, so an even patch has a way to be smoothed along.
+	let ne = luma(paintAt(uv + vec2f(0.5, -0.5) * px)) + 1.0 / 384.0;
+	let sw = luma(paintAt(uv + vec2f(-0.5, 0.5) * px));
+	let se = luma(paintAt(uv + vec2f(0.5, 0.5) * px));
+	let hi = max(max(nw, ne), max(sw, se));
+	let lo = min(min(nw, ne), min(sw, se));
+	if (max(hi, m) - min(lo, m) < max(0.03, hi * 0.08)) {
+		return vec4f(own, 1.0);
+	}
+	let along = normalize(vec2f((sw + se) - (nw + ne), (nw + sw) - (ne + se)) + vec2f(1e-6, 0.0));
+	let least = min(abs(along.x), abs(along.y)) * 4.0;
+	let far = clamp(along / max(least, 1e-4), vec2f(-2.0), vec2f(2.0)) * px;
+	let near = (paintAt(uv + along * 0.5 * px) + paintAt(uv - along * 0.5 * px)) * 0.5;
+	let wide = near * 0.5 + (paintAt(uv + far) + paintAt(uv - far)) * 0.25;
+	let tone = luma(wide);
+	return vec4f(select(wide, near, tone < min(lo, m) || tone > max(hi, m)), 1.0);
+}
+`;
+}
+
+/** The half-size paint brought up to the frame's, in the view's own pass: one read a pixel, and nothing blended. */
+export function oilLayWgsl(common: string): string {
+	return /* wgsl */ `${common}
+@group(0) @binding(1) var paintIn: texture_2d<f32>;
+@group(0) @binding(2) var filtered: sampler;
+
+@fragment fn fsLay(@builtin(position) at: vec4f) -> @location(0) vec4f {
+	return vec4f(textureSampleLevel(paintIn, filtered, at.xy / sk.size.xy, 0.0).rgb, 1.0);
+}
+`;
+}

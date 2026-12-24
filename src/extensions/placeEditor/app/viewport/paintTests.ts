@@ -16,6 +16,7 @@ import { featureOn, type RenderFeatures } from "./renderFeatures.js";
 export const PAINT_TESTS = {
 	strokesTightTest: "Tight strokes",
 	oilSmallTest: "Oil: small shader",
+	oilHalfTest: "Oil: half-size paint",
 } as const satisfies Partial<Record<keyof RenderFeatures, string>>;
 
 export type PaintTest = keyof typeof PAINT_TESTS;

@@ -169,6 +169,7 @@ import {
 } from "./occupancy.js";
 import {
 	destroyPainterlyTargets,
+	PAINTERLY_TALL,
 	type PainterlyBuilt,
 	PainterlyPasses,
 	type PainterlyTargets,
@@ -12662,7 +12663,12 @@ fn at(c: vec2i) -> u32 {
 				this.sketchTimer =
 					wait === null ? undefined : setTimeout(() => this.onRedraw?.(), wait + 1);
 				const trial = this.render.features;
-				sketch.passes.trial = { small: paintTestOn(trial, "oilSmallTest") };
+				// Half size where a PainterlyEffect's paint is: a tall touch screen's own pixels.
+				const tablet = (this.quality.painterly?.scale ?? 1) < 1 && this.height > PAINTERLY_TALL;
+				sketch.passes.trial = {
+					small: paintTestOn(trial, "oilSmallTest"),
+					half: tablet && paintTestOn(trial, "oilHalfTest"),
+				};
 				sketch.passes.prepare(
 					encoder,
 					{
@@ -12705,6 +12711,7 @@ fn at(c: vec2i) -> u32 {
 						: null,
 				);
 				if (sketch.passes.drew.small) this.paintTestNow.push("oilSmallTest");
+				if (sketch.passes.drew.half) this.paintTestNow.push("oilHalfTest");
 				pass = encoder.beginRenderPass({
 					timestampWrites: this.stamp("post"),
 					colorAttachments: [

@@ -48,6 +48,7 @@ export interface RenderFeatures {
 	dofOverTest: boolean;
 	strokesTightTest: boolean;
 	oilSmallTest: boolean;
+	oilHalfTest: boolean;
 	hdr32Test: boolean;
 	particlesGpuTest: boolean;
 	gridOnceTest: boolean;
@@ -183,6 +184,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Oil: small shader (test)",
 				0,
 				"A SketchbookEffect in oil may draw faster, and look the same, after a moment to get ready. For pages with no lines and no part with a style of its own. Turns itself off if the GPU has trouble. Off at every level. WebGPU.",
+				undefined,
+				false,
+				true,
+			),
+			f(
+				"oilHalfTest",
+				"Oil: half-size paint (test)",
+				0,
+				"On a tablet, a SketchbookEffect in oil may draw much faster, its strokes a little softer, after a moment to get ready. For pages with no lines and no part with a style of its own. Turns itself off if the GPU has trouble. Off at every level. WebGPU.",
 				undefined,
 				false,
 				true,

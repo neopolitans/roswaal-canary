@@ -8,7 +8,10 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { SKETCHBOOK_PRESETS } from "../src/core/rbx/sketchbookPresets.js";
-import { painterlyPaintWgsl } from "../src/extensions/placeEditor/app/viewport/painterly.js";
+import {
+	painterlyCaps,
+	painterlyPaintWgsl,
+} from "../src/extensions/placeEditor/app/viewport/painterly.js";
 import {
 	PAINTERLY_BRUSH_CELL,
 	PAINTERLY_BRUSH_CELLS,
@@ -24,6 +27,7 @@ import {
 	paintTestOn,
 	paintTestsDrew,
 } from "../src/extensions/placeEditor/app/viewport/paintTests.js";
+import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import {
 	FEATURES,
 	type RenderFeatures,
@@ -32,12 +36,15 @@ import {
 import {
 	SKETCHBOOK_DEFAULTS,
 	SKETCHBOOK_EDGE_STYLES,
+	SKETCHBOOK_LAY_WGSL,
 	type SketchbookSettings,
+	sketchbookHalfPageWgsl,
 	sketchbookOilCut,
 	sketchbookPageWgsl,
 	sketchbookSmallPageWgsl,
 	sketchbookUniforms,
 } from "../src/extensions/placeEditor/app/viewport/sketchbook.js";
+import { oilHalves } from "../src/extensions/placeEditor/app/viewport/sketchSmall.js";
 import { DEFAULT_RENDER } from "../src/extensions/placeEditor/app/viewport/view.js";
 import { lightingOf } from "./painterlyView.js";
 import {
@@ -182,6 +189,34 @@ describe("Oil: small shader", () => {
 	});
 });
 
+describe("Oil: half-size paint", () => {
+	it("is for a page none of the frame shows through, with an edge as wide at any size", () => {
+		const halves = (more: Partial<SketchbookSettings> = {}) => {
+			const cut = sketchbookOilCut(told(more));
+			return !!cut && oilHalves(cut);
+		};
+		expect(halves()).toBe(true);
+		expect(halves({ edgeStyle: "Brushed" })).toBe(true);
+		expect(halves({ edgeStyle: "Torn", edgeFade: 0 })).toBe(true);
+		for (const more of [
+			{ intensity: 0.5 },
+			{ edgeStyle: "Torn" },
+			{ edgeStyle: "Watercolour" },
+			{ edgeStyle: "Stipple" },
+			{ outlinesTransparency: 0 },
+		] as Partial<SketchbookSettings>[])
+			expect(halves(more), JSON.stringify(more)).toBe(false);
+	});
+
+	it("reads the frame between its pixels, and lays nothing by blending", () => {
+		const cut = sketchbookOilCut(told());
+		if (!cut) throw new Error("no cut");
+		expect(sketchbookHalfPageWgsl(cut)).not.toContain("textureLoad(colourIn");
+		// Brought up in one read, of the paint alone.
+		expect(SKETCHBOOK_LAY_WGSL.match(/textureSampleLevel\(/g)).toHaveLength(1);
+	});
+});
+
 /** A wall square to the camera, and a pale block before it, on grass. */
 const STUDIO: TestPart[] = [
 	{ size: [400, 2, 400], at: [0, -1, 0], colour: [124, 156, 84] },
@@ -215,6 +250,8 @@ describe.skipIf(!found)("the painted looks' test switches on Dawn", () => {
 			v.view.setRender({ ...DEFAULT_RENDER, features: { ...v.features, ...withOnly(on) } });
 		return { ...v, turn };
 	};
+	const preset = (name: string) =>
+		(SKETCHBOOK_PRESETS.find((p) => p.name === name)?.values ?? {}) as Settings;
 	const withOnly = (on: PaintTest[]) =>
 		Object.fromEntries(TESTS.map((key) => [key, on.includes(key)]));
 
@@ -243,8 +280,6 @@ describe.skipIf(!found)("the painted looks' test switches on Dawn", () => {
 
 	it("Oil: small shader draws the page it was, to the bit", { timeout: 900_000 }, async () => {
 		const v = await start(960, 720);
-		const preset = (name: string) =>
-			(SKETCHBOOK_PRESETS.find((p) => p.name === name)?.values ?? {}) as Settings;
 		const oil = preset("Oil painting");
 		const looks: [string, typeof oil][] = [
 			["Oil painting", oil],
@@ -273,6 +308,60 @@ describe.skipIf(!found)("the painted looks' test switches on Dawn", () => {
 		// A page with lines is drawn as it was.
 		await v.frame(lightingOf([["SketchbookEffect", preset("Watercolour")]]), FRONT);
 		expect(v.inner.paintTestNow).toEqual([]);
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+		await v.view.gone();
+	});
+
+	it("Oil: half-size paint keeps the picture's tones and gives its targets back", {
+		timeout: 900_000,
+	}, async () => {
+		const [w, h] = [1920, 1440];
+		const v = await start(w, h);
+		const oil = lightingOf([["SketchbookEffect", { ...preset("Oil painting") }]]);
+		// A computer's: the page is painted whole, whatever the switch.
+		v.turn("oilHalfTest");
+		const whole = await v.frame(oil, FRONT);
+		expect(v.inner.sketch.passes.drew).toEqual({ small: false, half: false });
+		// A tablet's.
+		const tablet = { ...viewQuality(qualityLevel(21), 1), painterly: painterlyCaps(21, true) };
+		v.view.setQuality(tablet);
+		const half = await v.frame(oil, FRONT);
+		expect(v.inner.sketch.passes.drew).toEqual({ small: false, half: true });
+		expect(v.inner.paintTestNow).toEqual(["oilHalfTest"]);
+		const { targets } = v.inner.sketchSized;
+		expect([targets.half.width, targets.half.height]).toEqual([w / 2, h / 2]);
+		expect([targets.edges.width, targets.across.width]).toEqual([1, 1]);
+		const by = apart(whole, half);
+		expect(by.mean).toBeGreaterThan(0.5);
+		expect(by.mean).toBeLessThan(9);
+		const mean = (rgba: Uint8Array) => rgba.reduce((sum, c) => sum + c, 0) / rgba.length;
+		expect(Math.abs(mean(half) - mean(whole))).toBeLessThan(0.6);
+		// Pages it does not suit are drawn as they were, and each other as it was after.
+		for (const look of [{ ...preset("Oil painting"), EdgeStyle: "Torn" }, preset("Watercolour")]) {
+			await v.frame(lightingOf([["SketchbookEffect", look]]), FRONT);
+			expect(v.inner.sketch.passes.drew.half).toBe(false);
+			expect(targets.edges.width).toBe(w);
+		}
+		expect(apart(await v.frame(oil, FRONT), half, 2)).toEqual({ mean: 0, far: 0 });
+		v.turn();
+		expect(apart(await v.frame(oil, FRONT), whole, 2)).toEqual({ mean: 0, far: 0 });
+		expect(targets.half).toBeNull();
+		// Another size, and back.
+		v.turn("oilHalfTest");
+		const resize = (width: number, height: number) => {
+			Object.assign(v.inner.canvas, { width, height });
+			// The stand-in canvas makes its texture again once configured.
+			v.inner.context.configure({ device: v.inner.pageDevice, format: v.inner.format });
+			v.view.resize(width, height);
+		};
+		resize(1600, 1500);
+		await v.frame(oil, FRONT);
+		expect(v.inner.sketchSized.targets.half.width).toBe(800);
+		// No taller than a computer's view: painted whole.
+		resize(1600, 900);
+		await v.frame(oil, FRONT);
+		expect(v.inner.sketch.passes.drew.half).toBe(false);
 		expect(v.view.gpuErrors()).toEqual([]);
 		v.view.destroy();
 		await v.view.gone();

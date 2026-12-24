@@ -16,6 +16,7 @@ export const RELEASES_1_1: Release[] = [
 			"**Memory bar**: Settings › Graphics and the Rendering panel show the memory in use, about how much the 3D view uses, and the total. On the website, the 3D view's part, and a rough total where the browser gives one.",
 		],
 		changed: [
+			"Undo and Redo pressed back and forth quickly keep up: a pair that cancels out is not written to the place.",
 			"Quality's Levels 22 to 25 are headed Roswaal Exclusive, and Level 21 is Standard.",
 			"The app and docs say more plainly what each thing does, in their own words.",
 			"New in the Rendering panel's Tests, all off: Tight strokes, Oil: small shader, Oil: half-size paint and Rest painted views. They aim to make painted looks faster and cooler on tablets. WebGPU.",

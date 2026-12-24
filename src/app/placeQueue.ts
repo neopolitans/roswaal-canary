@@ -425,11 +425,35 @@ function lostBehind(behind: readonly Job[]): string | null {
 }
 
 /**
+ * A press that takes back the one before it, still waiting its turn: an undo
+ * and a redo of one step leave the place as it was, so neither is sent (the
+ * author, 24 Dec 2026). Pressed back and forth, only the first, on its way
+ * already, and whatever is left at the end reach the place. A move shown
+ * ahead is shown back; where it cannot be, both are sent as asked.
+ */
+function cancelled(q: Queue, which: Direction): boolean {
+	const last = q.jobs.at(-1);
+	// The first is on its way: its answer is to come, whatever is asked now.
+	if (q.jobs.length < 2 || last?.kind !== "step" || last.which === which) return false;
+	if (last.shown) {
+		const from = performance.now();
+		const sure = q.jobs.slice(0, -1).every((job) => job.shown);
+		if (last.makes.kept === undefined || !predictor?.show(last.makes.kept, sure)) return false;
+		notePlaceShown(which, performance.now() - from);
+	}
+	q.jobs.pop();
+	q.asked++;
+	stepsChanged();
+	return true;
+}
+
+/**
  * Takes the step on top of `which` stack: shown at once where it is a move
  * the view kept, and sent in its turn. False with no step to take.
  */
 export function queueStep(project: string, which: Direction, how: StepHow): boolean {
 	const q = queueOf(project);
+	if (cancelled(q, which)) return true;
 	const takes = ahead(project)[which].at(-1);
 	if (!takes) return false;
 	const makes: Slot = { step: undefined, move: takes.move, renumbers: takes.renumbers };

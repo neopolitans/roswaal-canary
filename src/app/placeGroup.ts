@@ -83,17 +83,17 @@ export interface GroupWhere {
 
 /**
  * The action a key press asks for: Studio's own keys, Ctrl+G, Ctrl+Alt+G for
- * a Folder and Ctrl+U, or Cmd on a Mac. By the key's place on the keyboard
- * for the Folder's, as Alt has a Mac type another letter. A browser gives
- * Ctrl+G and Ctrl+U to a page that takes them.
+ * a Folder, Ctrl+U and Ctrl+D, or Cmd on a Mac. By the key's place on the
+ * keyboard for the Folder's, as Alt has a Mac type another letter. A browser
+ * gives Ctrl+G, Ctrl+U and Ctrl+D to a page that takes them.
  */
-export function groupKey(
+export function pickedKey(
 	e: Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">,
 	where: GroupWhere,
-): GroupAction | null {
+): GroupAction | "duplicate" | null {
 	if (!(e.ctrlKey || e.metaKey) || e.shiftKey) return null;
 	if (!where.keys || !where.picked || where.typing || where.dialog) return null;
 	if (e.altKey) return e.code === "KeyG" ? "groupFolder" : null;
 	const key = e.key.toLowerCase();
-	return key === "g" ? "group" : key === "u" ? "ungroup" : null;
+	return key === "g" ? "group" : key === "u" ? "ungroup" : key === "d" ? "duplicate" : null;
 }

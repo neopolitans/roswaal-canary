@@ -140,10 +140,10 @@ import { followTrees, madeAfterAll, type TreeChangeMade } from "./placeFollow.js
 import {
 	type GroupAction,
 	groupChange,
-	groupKey,
 	groupLabel,
 	groupStep,
 	pickedAfter,
+	pickedKey,
 	ungroups,
 } from "./placeGroup.js";
 import {
@@ -1847,11 +1847,11 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		return () => removeEventListener("keydown", onKey);
 	}, []);
 
-	// Group, Group as Folder and Ungroup, by Studio's keys: see `groupKey`.
+	// Duplicate, Group, Group as Folder and Ungroup, by Studio's keys: see `pickedKey`.
 	const groupNow = useRef<(e: KeyboardEvent) => void>(() => undefined);
 	groupNow.current = (e) => {
 		const held = place;
-		const action = groupKey(e, {
+		const action = pickedKey(e, {
 			keys: showingPage() && (inTree.current || placeHasKeys(e.target)),
 			typing: isTextEntry(e.target),
 			dialog: document.querySelector('[role="dialog"]') !== null,
@@ -1859,7 +1859,9 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		});
 		if (!held || !action) return;
 		e.preventDefault();
-		if (!e.repeat) void group(action, selection.items, held, true);
+		if (e.repeat) return;
+		if (action === "duplicate") void duplicate(selection.items, held, false);
+		else void group(action, selection.items, held, true);
 	};
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => groupNow.current(e);

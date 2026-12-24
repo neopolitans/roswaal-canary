@@ -158,8 +158,8 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 				icon: "duplicate",
 				title:
 					view.picked > 1
-						? `Duplicate ${view.picked}, the copies above them`
-						: "Duplicate what is picked, the copy above it",
+						? `Duplicate ${view.picked}, the copies above them (Ctrl+D)`
+						: "Duplicate what is picked, the copy above it (Ctrl+D)",
 			},
 			view,
 		),

@@ -177,7 +177,7 @@ import {
 import { hasPlaceActor, requestTreeAction } from "./placeActions.js";
 import { forgetPlaceCameras } from "./placeCamera.js";
 import { deleteKey } from "./placeDelete.js";
-import { groupKey } from "./placeGroup.js";
+import { pickedKey } from "./placeGroup.js";
 import {
 	grouped,
 	EMPTY as NO_PLACE_HISTORY,
@@ -704,13 +704,13 @@ export function App() {
 		addEventListener("keydown", onKey);
 		return () => removeEventListener("keydown", onKey);
 	}, [hasPlace, viewport, dataModelPanelNow, revealPanel, showingEditor]);
-	// Group, Group as Folder and Ungroup, the same way.
+	// Duplicate, Group, Group as Folder and Ungroup, the same way.
 	useEffect(() => {
 		if (!hasPlace || !viewport) return;
 		const onKey = (e: KeyboardEvent) => {
 			if (hasPlaceActor()) return;
 			const picked = viewport.pickedIn();
-			const action = groupKey(e, {
+			const action = pickedKey(e, {
 				keys: showingEditor() && placeHasKeys(e.target),
 				typing: isTextEntry(e.target),
 				dialog: document.querySelector('[role="dialog"]') !== null,
@@ -718,6 +718,7 @@ export function App() {
 			});
 			if (!picked || !action) return;
 			e.preventDefault();
+			if (e.repeat) return;
 			if (requestTreeAction({ action, stamp: picked.stamp, indexes: picked.items }) === "done")
 				return;
 			if (dataModelPanelNow) revealPanel("datamodel");

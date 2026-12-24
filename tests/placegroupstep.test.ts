@@ -16,10 +16,10 @@ import type { PlaceArranged, PlaceInstanceChange } from "../src/app/api.js";
 import { followArranged, followTrees } from "../src/app/placeFollow.js";
 import {
 	groupChange,
-	groupKey,
 	groupLabel,
 	groupStep,
 	pickedAfter,
+	pickedKey,
 	ungroups,
 } from "../src/app/placeGroup.js";
 import { type InstanceStep, inverseOf } from "../src/app/placeHistory.js";
@@ -207,19 +207,22 @@ describe("a group in the editor", () => {
 			altKey: false,
 			...more,
 		});
-		expect(groupKey(press("g"), where)).toBe("group");
-		expect(groupKey(press("G"), where)).toBe("group");
-		expect(groupKey(press("u"), where)).toBe("ungroup");
-		expect(groupKey(press("g", { altKey: true }), where)).toBe("groupFolder");
+		expect(pickedKey(press("g"), where)).toBe("group");
+		expect(pickedKey(press("G"), where)).toBe("group");
+		expect(pickedKey(press("u"), where)).toBe("ungroup");
+		expect(pickedKey(press("d"), where)).toBe("duplicate");
+		// D alone flies the camera, with Shift held or not.
+		expect(pickedKey(press("d", { ctrlKey: false, shiftKey: true }), where)).toBeNull();
+		expect(pickedKey(press("g", { altKey: true }), where)).toBe("groupFolder");
 		const mac = { ctrlKey: false, metaKey: true };
-		expect(groupKey(press("g", mac), where)).toBe("group");
-		expect(groupKey({ ...press("g", { ...mac, altKey: true }), key: "©" }, where)).toBe(
+		expect(pickedKey(press("g", mac), where)).toBe("group");
+		expect(pickedKey({ ...press("g", { ...mac, altKey: true }), key: "©" }, where)).toBe(
 			"groupFolder",
 		);
-		expect(groupKey(press("g", { ctrlKey: false }), where)).toBeNull();
-		expect(groupKey(press("g", { shiftKey: true }), where)).toBeNull();
-		expect(groupKey(press("u", { altKey: true }), where)).toBeNull();
+		expect(pickedKey(press("g", { ctrlKey: false }), where)).toBeNull();
+		expect(pickedKey(press("g", { shiftKey: true }), where)).toBeNull();
+		expect(pickedKey(press("u", { altKey: true }), where)).toBeNull();
 		for (const off of [{ keys: false }, { typing: true }, { dialog: true }, { picked: false }])
-			expect(groupKey(press("g"), { ...where, ...off })).toBeNull();
+			expect(pickedKey(press("g"), { ...where, ...off })).toBeNull();
 	});
 });

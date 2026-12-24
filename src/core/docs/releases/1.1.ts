@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.33",
+		date: "2026-12-24",
+		headline: "Release candidate 33: faster undo, and a key for Duplicate.",
+		added: ["`Ctrl` + `D` duplicates what is picked in the place: `Cmd` + `D` on a Mac."],
+		changed: [
+			"Undoing or redoing a property shows in the 3D view as you press.",
+			"Changes to a place take less time, most of all to one property.",
+		],
+	},
+	{
 		version: "1.1.0-rc.32",
 		date: "2026-12-24",
 		headline: "Release candidate 32: a memory bar, and speed to try.",

@@ -40,8 +40,8 @@
  *   its instances are other objects. Each is the one at the same place in
  *   the walk, held to its class and its referent; the shares are as they were.
  * - `KeptScene.after`: another reading of the place, after an instance was
- *   added, deleted or duplicated. A part found again by its referent keeps
- *   its share; everything else is worked out.
+ *   added, deleted or duplicated, or instances were moved in the tree. A part
+ *   found again keeps its share; everything else is worked out.
  */
 
 import type { RbxInstance } from "../../../core/rbx/dom.js";
@@ -622,12 +622,18 @@ export class KeptScene {
 	 * else inside it than it had is worked out again, as is one a highlight
 	 * covers now and did not, or did and does not, and everything that is not
 	 * a part, or names another instance, or holds an image, whose row is in it.
+	 *
+	 * `moved`: instances were moved in the tree too, or several taken out of
+	 * it. A referent is then not enough to know a part by, as any of those
+	 * taken out may have given theirs to another, so a part is the part `old`
+	 * has only where it is the very same instance.
 	 */
 	static after(
 		old: KeptScene,
 		workspace: RbxInstance | undefined,
 		idOf: IdOf,
 		removed?: Ref,
+		moved = false,
 	): KeptScene {
 		const kept = new KeptScene(workspace, idOf);
 		kept.walk();
@@ -636,6 +642,7 @@ export class KeptScene {
 		kept.reignore();
 		kept.restyle();
 		const slotOf = slotsByRef(old.refs);
+		const same = moved ? old.slots() : undefined;
 		const gone = slotOf(removed);
 		const goneFrom = gone === undefined ? -1 : old.first[gone];
 		const goneTo = gone === undefined ? -1 : gone;
@@ -644,7 +651,7 @@ export class KeptScene {
 		const taken = new Uint8Array(old.nodes.length);
 		for (let slot = 0; slot < kept.nodes.length; slot++) {
 			const inst = kept.nodes[slot];
-			let from = slotOf(inst.ref);
+			let from = same ? same.get(inst) : slotOf(inst.ref);
 			if (from !== undefined && from >= goneFrom && from <= goneTo) from = undefined;
 			if (from !== undefined) {
 				if (old.nodes[from].className !== inst.className || taken[from])
@@ -662,17 +669,17 @@ export class KeptScene {
 				continue;
 			}
 			// What is directly inside it, last first, is what was, in the same order.
-			let same = true;
+			let within = true;
 			let a = slot - 1;
 			let b = from - 1;
 			const aEnd = kept.first[slot];
 			const bEnd = old.first[from];
-			while (same && a >= aEnd && b >= bEnd) {
-				if (was[a] !== b) same = false;
+			while (within && a >= aEnd && b >= bEnd) {
+				if (was[a] !== b) within = false;
 				a = kept.first[a] - 1;
 				b = old.first[b] - 1;
 			}
-			if (!same || a >= aEnd || b >= bEnd) {
+			if (!within || a >= aEnd || b >= bEnd) {
 				kept.work(slot);
 				continue;
 			}

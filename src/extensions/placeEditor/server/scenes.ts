@@ -18,6 +18,7 @@ import type { ExtensionContext } from "../../server.js";
 import { buildPlaceScene, type PlaceScene } from "../core/scene.js";
 import { diffScene, type ScenePatch } from "../core/sceneDiff.js";
 import { KeptScene, sceneDifference } from "../core/sceneKeep.js";
+import { type TreePatch, treePatch } from "../core/sceneTree.js";
 import { withUnions } from "../core/unions.js";
 
 type IdOf = (inst: RbxInstance) => number | undefined;
@@ -38,15 +39,26 @@ interface Kept {
 	scene: KeptScene;
 }
 
-/** Changes that put instances the place had in others: a share of the scene is by what is around it. */
+/** Changes that put instances the place had in others, or take several out: see `KeptScene.after`. */
 const MOVES: ReadonlySet<string> = new Set(["move", "group", "ungroup", "arrange"]);
 
 /** How many scenes are held for a viewer to ask what changed since. */
 const HELD = 4;
 
+type Refs = RbxInstance["ref"][];
+
 export class PlaceScenes {
 	/** Scenes built lately, by project and stamp, for `since`. */
-	private readonly held = new Map<string, { scene: PlaceScene; outline: PlaceOutline }>();
+	private readonly held = new Map<
+		string,
+		{ scene: PlaceScene; outline: PlaceOutline; refs: Refs }
+	>();
+	/**
+	 * The referents of a place's instances in its outline's order, as they
+	 * were when its scene was first asked for: a later change of instances is
+	 * made on the same document, and may give them others.
+	 */
+	private readonly refs = new WeakMap<RbxInstance[], Refs>();
 	/** Each parsed place's scene, built the first time it is asked for. */
 	private readonly built = new WeakMap<LoadedPlace, PlaceScene>();
 	private kept: Kept | null = null;
@@ -99,10 +111,14 @@ export class PlaceScenes {
 
 	/**
 	 * The scene of `loaded`, and with `since` naming a version whose scene is
-	 * still held and whose outline is this one's, what turns that scene into
-	 * it: see `sceneDiff.ts`.
+	 * still held, what turns that scene into it: see `sceneDiff.ts`, and for a
+	 * version whose outline is another (`tree`), `sceneTree.ts`. Neither
+	 * where that would not be much smaller than the scene.
 	 */
-	answer(loaded: LoadedPlace, since: string): { scene: PlaceScene; patch?: ScenePatch } {
+	answer(
+		loaded: LoadedPlace,
+		since: string,
+	): { scene: PlaceScene; patch?: ScenePatch; tree?: TreePatch } {
 		let scene = this.built.get(loaded);
 		if (!scene) {
 			scene = this.sceneOf(loaded);
@@ -111,13 +127,22 @@ export class PlaceScenes {
 		const key = (stamp: string) => `${loaded.root}\0${stamp}`;
 		const was = this.held.get(key(since));
 		this.held.delete(key(loaded.stamp));
-		this.held.set(key(loaded.stamp), { scene, outline: loaded.outline });
+		let refs = this.refs.get(loaded.order);
+		if (!refs) {
+			refs = loaded.order.map((inst) => inst.ref);
+			this.refs.set(loaded.order, refs);
+		}
+		this.held.set(key(loaded.stamp), { scene, outline: loaded.outline, refs });
 		// The last few, for the viewer to ask what changed since.
 		for (const old of this.held.keys()) {
 			if (this.held.size <= HELD) break;
 			this.held.delete(old);
 		}
-		if (!was || !sameOutline(was.outline, loaded.outline)) return { scene };
+		if (!was) return { scene };
+		if (!sameOutline(was.outline, loaded.outline)) {
+			const tree = treePatch(was.scene, was.refs, scene, refs);
+			return { scene, ...(tree ? { tree } : {}) };
+		}
 		// What the kept scene worked out, where it is since that very scene.
 		const step = this.steps.get(scene);
 		return {
@@ -166,7 +191,7 @@ export class PlaceScenes {
 	 *
 	 * - the place was not made from that one by a change in this session, as
 	 *   one read again from its file, or with its edits discarded;
-	 * - an instance was moved, grouped or ungrouped, or more than one change of instances was made;
+	 * - more than one change of instances was made;
 	 * - more changes were made since the scene was asked for than are noted,
 	 *   or more than one of them read the place back whole;
 	 * - a place read back whole is not the same instances in the same places.
@@ -180,8 +205,9 @@ export class PlaceScenes {
 		const edit = loaded.edit;
 		if (!edit || was.root !== loaded.root) return undefined;
 		if ("instances" in edit) {
-			if (edit.from !== was.stamp || MOVES.has(edit.instances)) return undefined;
-			return KeptScene.after(was.scene, workspace, idOf, edit.removed);
+			if (edit.from !== was.stamp) return undefined;
+			const moved = MOVES.has(edit.instances);
+			return KeptScene.after(was.scene, workspace, idOf, edit.removed, moved);
 		}
 		// Every change since the scene was asked for, taken together: each
 		// instance's share is worked out from the document as it now is.

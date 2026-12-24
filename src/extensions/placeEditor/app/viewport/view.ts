@@ -1493,9 +1493,20 @@ export function fingerprint(...lists: (ArrayLike<number> | undefined)[]): number
 	return h >>> 0;
 }
 
-/** A fingerprint of what a place's solid parts are and where: see fingerprint. */
+/**
+ * A fingerprint of what a place's solid parts are and where: see fingerprint.
+ * Not their ids: a group or a rename numbers parts anew and moves none.
+ */
 export function sceneFingerprint(scene: PlaceScene): number {
-	return fingerprint(...SCENE_KINDS.map((k) => scene.kinds[k].data));
+	let h = 0x811c9dc5;
+	for (const kind of SCENE_KINDS) {
+		const { data } = scene.kinds[kind];
+		const words = new Uint32Array(data.buffer, data.byteOffset, data.length);
+		for (let i = 0; i < words.length; i++)
+			if (i % SCENE_STRIDE !== 13) h = Math.imul(h ^ words[i], 0x01000193);
+		h = Math.imul(h ^ words.length, 0x01000193);
+	}
+	return h >>> 0;
 }
 
 /** A cell's hash, as the shaders work it out: see LIGHT_CELL. */

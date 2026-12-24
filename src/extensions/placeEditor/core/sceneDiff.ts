@@ -192,13 +192,9 @@ export function applyScenePatch(scene: PlaceScene, patch: ScenePatch): PlaceScen
 		if (patch.ghosts) out.ghosts = patch.ghosts;
 		else delete out.ghosts;
 	}
-	// Highlights a patch says are gone (none now; null on the wire) leave the scene without them.
-	if ("highlights" in patch.fields && !patch.fields.highlights) delete out.highlights;
-	// And the adornments, as they go.
-	if ("adornments" in patch.fields && !patch.fields.adornments) delete out.adornments;
-	// And the parts a SketchbookEffect leaves alone, as they go.
-	if ("sketchIgnore" in patch.fields && !patch.fields.sketchIgnore) delete out.sketchIgnore;
-	// And the parts' own styles.
-	if ("sketchStyles" in patch.fields && !patch.fields.sketchStyles) delete out.sketchStyles;
+	// What a patch says is gone (none now; null on the wire) leaves the scene without it.
+	for (const key of SCENE_FIELDS)
+		if (key in patch.fields && (patch.fields[key] ?? null) === null)
+			delete (out as Partial<PlaceScene>)[key];
 	return out;
 }

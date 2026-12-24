@@ -322,4 +322,36 @@ describe.skipIf(!found)("the frame speed switches in Cliffside Haven", () => {
 		expect(await drawnIn(true)).toBe(0);
 		v.view.destroy();
 	}, 600_000);
+
+	it("draw the ground by pipelines of its own under rain turned on once it is drawn", async () => {
+		const v = await open();
+		v.setRender([]);
+		await v.frame(HOUSE);
+		const keys = () => {
+			const built = [...(v.inner.terrainPairs as Map<number, unknown>)].filter(([, pair]) => pair);
+			return built.map(([key]) => weathered(key));
+		};
+		expect(keys()).toEqual([false]);
+		const lit = v.inner.lighting;
+		const rain = {
+			precipitation: "Rain",
+			intensity: 1,
+			colour: [1, 1, 1],
+			wind: "Preview",
+			slant: [0, 0],
+			wetness: 1,
+			snowCover: 0,
+			splashes: false,
+			edgeDrips: false,
+			dripAmount: 0,
+			globalWind: [0, 0],
+		};
+		v.view.setLighting({ ...lit, weather: rain } as unknown as Parameters<
+			typeof v.view.setLighting
+		>[0]);
+		await v.frameAs(HOUSE);
+		expect(keys()).toEqual([false, true]);
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+	}, 600_000);
 });

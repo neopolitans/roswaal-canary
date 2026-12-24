@@ -16761,22 +16761,31 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 
 	/**
 	 * Terrain's pipelines' key: the switches' bits as a u32, and past them
-	 * whether the level varies its textures (UNTILE) and LIT_BARE.
+	 * whether the level varies its textures (UNTILE), and all a lit key has
+	 * there. Without a WeatherEffect's and the clouds' shadows' bits, which it
+	 * left out until 1.1.0-rc.32, ground drawn before one was turned on stayed
+	 * dry, and unshaded, until the place was opened again.
 	 */
 	private terrainKey(features: number): number {
 		const untile = this.quality.terrainUntile === true ? 2 ** 32 : 0;
-		return (features >>> 0) + untile + (isBare(features) ? LIT_BARE : 0);
+		return (features >>> 0) + untile + pastBits(features);
 	}
 
 	/**
 	 * terrainPairFor's, or while they compile the same switches' with the
-	 * debugging views or without, as litMeanwhile: the parts' pipelines, drawn
-	 * for want of either, map terrain's textures another way.
+	 * debugging views or without, as litMeanwhile, or without the weather and
+	 * the clouds' shadows: the parts' pipelines, drawn for want of any, map
+	 * terrain's textures another way.
 	 */
 	private terrainPairNow(features: number): SolidPair | null {
 		const own = this.terrainPairFor(features);
-		if (own || !drawnBare(this.render.mode)) return own;
-		return this.terrainPairs.get(this.terrainKey(asBare(features, !isBare(features)))) ?? null;
+		if (own) return own;
+		const kept = (bits: number) => this.terrainPairs.get(this.terrainKey(bits));
+		const plain = plainBits(features);
+		const bare = drawnBare(this.render.mode)
+			? (kept(asBare(features, !isBare(features))) ?? kept(asBare(plain, true)))
+			: null;
+		return bare ?? kept(plain) ?? null;
 	}
 
 	/**

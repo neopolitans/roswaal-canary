@@ -52,6 +52,7 @@ export interface RenderFeatures {
 	gridOnlyTest: boolean;
 	gridNarrowTest: boolean;
 	terrainGridTest: boolean;
+	bareShadersTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -174,6 +175,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Terrain lights from the grid (test)",
 				0,
 				"On trial: terrain takes its light objects' light from the light grid alone, as parts do, and ground no light reaches is drawn with no light objects' code. Past the grid's reach, about 1,024 studs each way, terrain gets none. Off at every level. WebGPU, with Light grid on.",
+				undefined,
+				false,
+				true,
+			),
+			f(
+				"bareShadersTest",
+				"Shaders without debug views (test)",
+				0,
+				"On trial: the shaders for parts, terrain and images leave out this panel's heatmaps and tints, about a third of their code. While one of those views is on, the shaders that have them draw. The same picture. Off at every level. WebGPU.",
 				undefined,
 				false,
 				true,

@@ -35,6 +35,16 @@ export function effectsShown(mode: RenderMode): boolean {
 	return mode !== "wireframe" && mode !== "lights" && mode !== "density";
 }
 
+/**
+ * Whether a mode's picture needs nothing of the views in the lit shaders
+ * (their VIEWS): the final output, the wireframe, which has a shader of its
+ * own, and the two that only the composite draws. Every other counts or tints
+ * the place's own pixels.
+ */
+export function drawnBare(mode: RenderMode): boolean {
+	return mode === "lit" || mode === "wireframe" || mode === "glowArea" || mode === "glow";
+}
+
 /** What a pixel of a beam or particle adds in a view of shares: one surface, or its estimated work. */
 export function effectShare(mode: RenderMode): number {
 	return mode === "overdraw" ? 1 / OVERDRAW_FULL : EFFECT_COST / COST_FULL;

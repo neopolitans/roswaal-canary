@@ -147,6 +147,9 @@ describe("the place's shader", () => {
 	 * plain one (PLAIN_BIT) skips the texture, grain and pattern (1.1.0-rc.23,
 	 * 22 Dec 2026): behind the TERRAIN override and those bits, so a part and
 	 * the ground draw as before.
+	 * The debugging views behind the VIEWS override (1.1.0-rc.32, 24 Dec 2026),
+	 * true in every pipeline but those bareShadersTest builds: every view and
+	 * every frame as before to the byte.
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -155,12 +158,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			105665,
-			"c8877672f7df7d1987cf2d8e5b597947d99702ebaf9d6f9c426f5459bb118656",
+			105976,
+			"2ba9ed752271fd9113667ec5a4c8954460430fff4ff02fe80c94c5f0abca9b8a",
 		]);
 		expect(hash(true)).toEqual([
-			105681,
-			"1ea74f70f5c8e1490477e7ba4961314c67869cc757ade724a4343a2c8d549317",
+			105992,
+			"b2fd97503971c19cabb13e1fa0a3421f98f1877ffae61a133ed8497dd2ba0760",
 		]);
 	});
 });

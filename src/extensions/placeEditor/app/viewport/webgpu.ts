@@ -195,7 +195,7 @@ import {
 	passesOf,
 	type RenderFeatures,
 } from "./renderFeatures.js";
-import { HEAT_WGSL, OVERDRAW_WGSL, VIEWS_WGSL } from "./renderViews.js";
+import { drawnBare, HEAT_WGSL, OVERDRAW_WGSL, VIEWS_WGSL } from "./renderViews.js";
 import {
 	type BoxMove,
 	type GlowMove,
@@ -1939,7 +1939,12 @@ const COVER_LAYER = SKY_LAYERS + SKY_VIEWS;
 export const LIT_CLOUD_SHADE = 2 ** 33;
 /** A lit set's key with a WeatherEffect's surfaces, wet or under snow: past the shadows'. */
 export const LIT_WEATHER = 2 ** 34;
-/** What of a lit key is past a u32's bits: the clouds' shadows and the weather. */
+/**
+ * A lit set's key built without the Rendering panel's debugging views (VIEWS
+ * false), with their test switch on: past the weather's.
+ */
+export const LIT_BARE = 2 ** 35;
+/** What of a lit key is past a u32's bits: the clouds' shadows, the weather and LIT_BARE. */
 const pastBits = (bits: number) => (bits >= 2 ** 32 ? Math.floor(bits / 2 ** 32) * 2 ** 32 : 0);
 /**
  * Switches with what is past them (`past`). LIT_GRID_ONCE is a u32's top bit,
@@ -1954,6 +1959,22 @@ export const cloudShaded = (bits: number) =>
 /** Whether a lit key is built with a WeatherEffect's surfaces. */
 export const weathered = (bits: number) =>
 	((pastBits(bits) / 2 ** 32) & (LIT_WEATHER / 2 ** 32)) !== 0;
+/** Whether a lit key is built without the debugging views. */
+export const isBare = (bits: number) => ((pastBits(bits) / 2 ** 32) & (LIT_BARE / 2 ** 32)) !== 0;
+/** A lit key with the debugging views left out, or with them. */
+export const asBare = (bits: number, bare: boolean) =>
+	isBare(bits) === bare
+		? bits
+		: withPast(plainBits(bits), pastBits(bits) + (bare ? LIT_BARE : -LIT_BARE));
+/**
+ * What a lit key fixes when its pipeline compiles: the switches, as a u32 (a
+ * bit at 2^31 would make them negative here), and whether the debugging views
+ * are in it.
+ */
+const litConstants = (bits: number) => ({
+	FEATURES: bits >>> 0,
+	...(isBare(bits) ? { VIEWS: 0 } : {}),
+});
 /** `to`, bits worked out from the key `from`, with its shadows and weather kept. */
 const keepShade = (from: number, to: number) => withPast(to, pastBits(from));
 /** A lit key's for what is drawn from the light grid alone: see gridOnlyFor. */
@@ -2476,6 +2497,10 @@ override TERRAIN: bool = false;
 // And at the levels that vary its textures (ViewQuality.terrainUntile): see
 // terrainUntile.ts. False, terrainLook's lookups are the plain ones.
 override UNTILE: bool = false;
+// The Rendering panel's heatmaps and tints (debug.x past 4.5, debug.w past
+// 2.5). False only in the pipelines built without them (LIT_BARE), which draw
+// no view that needs them.
+override VIEWS: bool = true;
 fn has(bit: u32) -> bool {
 	if (FEATURES == 0xffffffffu) { return (u32(u.debug.y) & bit) != 0u; }
 	return (FEATURES & bit) != 0u;
@@ -3991,7 +4016,7 @@ fn surface(i: VOut) -> vec4f {
 			// The Reflections view (debug.w 5, a uniform) notes what each read
 			// gave in reflSeen: the metal's share of the colour by its luminance,
 			// then the mirror's by how much of the colour it replaces.
-			let noted = u.debug.w > 4.5 && u.debug.w < 5.5;
+			let noted = VIEWS && u.debug.w > 4.5 && u.debug.w < 5.5;
 			if (a.z > 0.5) {
 				let metal = envSees(i.world, r, vis, ${PROBE_ROUGH.toFixed(1)}) * albedo * a.x * metalShare * ${METAL_SEEN.toFixed(2)} * u.page.w;
 				c = c + metal;
@@ -4206,7 +4231,7 @@ fn glowSeen(i: VOut) -> vec4f {
 ${VIEWS_WGSL}
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
 	// The heatmaps: a share in red, added up and coloured by the composite.
-	if (u.debug.x > 4.5) { return vec4f(heat(i), 0.0, 0.0, 1.0); }
+	if (VIEWS && u.debug.x > 4.5) { return vec4f(heat(i), 0.0, 0.0, 1.0); }
 	let s = surface(i);
 	let shade = u.mats[(i.look & 255u) * 3u + 1u].y;
 	let neon = shade > 0.5 && shade < 1.5;
@@ -4237,10 +4262,10 @@ ${VIEWS_WGSL}
 	}
 	// Sky light path, Reflections and Atmosphere haze: tinted by what this
 	// pixel's way here noted (viewTint); Glow area leaves it as it is.
-	if (u.debug.w > 3.5) { return vec4f(viewTint(shown), alpha); }
+	if (VIEWS && u.debug.w > 3.5) { return vec4f(viewTint(shown), alpha); }
 	// The Shadow maps view: the near sky maps' box edge, found only for it. Its
 	// test reads a uniform, so the derivative is taken in uniform control flow.
-	if (u.debug.w > 2.5) {
+	if (VIEWS && u.debug.w > 2.5) {
 		let edge = nearEdge(i.world);
 		let wide = fwidth(edge);
 		return vec4f(sunMapTint(shown, i.world, edge, wide), alpha);
@@ -4415,13 +4440,17 @@ fn imageLit(i: IOut, t: vec4f) -> vec4f {
 }
 @fragment fn fsImage(i: IOut) -> @location(0) vec4f {
 	let t = textureSampleBias(image, imageSampler, i.uv, u.lod.x);
-	let edge = nearEdge(i.world);
-	let wide = fwidth(edge);
+	var edge = 0.0;
+	var wide = 0.0;
+	if (VIEWS) {
+		edge = nearEdge(i.world);
+		wide = fwidth(edge);
+	}
 	let lit = imageLit(i, t);
 	// The views after Shadow maps tint an image as its part (viewTint): its
 	// sky light path and haze; it reads no reflection, so Reflections leaves it.
-	if (u.debug.w > 3.5) { return vec4f(viewTint(display(lit.rgb)), lit.a); }
-	if (u.debug.w > 2.5) { return vec4f(sunMapTint(display(lit.rgb), i.world, edge, wide), lit.a); }
+	if (VIEWS && u.debug.w > 3.5) { return vec4f(viewTint(display(lit.rgb)), lit.a); }
+	if (VIEWS && u.debug.w > 2.5) { return vec4f(sunMapTint(display(lit.rgb), i.world, edge, wide), lit.a); }
 	return vec4f(display(lit.rgb), lit.a);
 }
 // The cube keeps linear light, as fsRefl gives it.
@@ -5298,7 +5327,50 @@ export class WebGpuView implements ViewRenderer {
 	private heatAdded?: GPURenderPipeline;
 	private wire?: GPURenderPipeline;
 
-	setRender(render: RenderSettings): void {
+	/**
+	 * What setRender was asked for while its view waits for shaders that have
+	 * it, and that wait (see viewsWait); null with none.
+	 */
+	private renderAsked: RenderSettings | null = null;
+	private viewsPending: Promise<void> | null = null;
+
+	setRender(asked: RenderSettings): void {
+		this.renderAsked = null;
+		this.viewsPending = null;
+		// Its switches now; its view once it can be drawn.
+		const render = this.viewsWait(asked) ? { ...asked, mode: this.render.mode } : asked;
+		this.applyRender(render);
+	}
+
+	/**
+	 * Whether a debugging view asked for has to wait: the picture is drawn by
+	 * shaders built without the views (bareShadersTest), and those with them
+	 * are still to be built. The view shown goes on meanwhile, whole, and the
+	 * one asked for is taken up once every shader it draws with is there (or
+	 * could not be built): a heatmap drawn by shaders that count nothing would
+	 * colour the picture itself.
+	 */
+	private viewsWait(asked: RenderSettings): boolean {
+		if (!this.device || drawnBare(asked.mode) || !drawnBare(this.render.mode)) return false;
+		if (!featureOn(this.render.features, "bareShadersTest")) return false;
+		const bits = asBare(this.litBits(asked.features), false);
+		this.litFor(bits);
+		const waits: (Promise<unknown> | undefined)[] = [];
+		if (!this.litBuilt.get(bits)) waits.push(this.litPending.get(bits));
+		if (this.terrainOwn.size > 0 && !this.terrainPairFor(bits))
+			waits.push(this.terrainPending.get(this.terrainKey(bits)));
+		if (waits.length === 0) return false;
+		this.renderAsked = asked;
+		this.viewsPending = Promise.all(waits).then(() => {
+			if (this.renderAsked !== asked || this.destroyed) return;
+			this.renderAsked = null;
+			this.applyRender(asked);
+			this.onRedraw?.();
+		});
+		return true;
+	}
+
+	private applyRender(render: RenderSettings): void {
 		this.glowHeld = false;
 		this.placeHeld = false;
 		// Thin parts' switch changes what the near sky maps hold: draw them again.
@@ -5832,6 +5904,9 @@ export class WebGpuView implements ViewRenderer {
 	private litPending = new Map<number, Promise<void>>();
 
 	pipelinesReady(): Promise<void> {
+		// A view waiting for its shaders is drawn first: they are the ones asked about.
+		if (this.renderAsked && this.viewsPending)
+			return this.viewsPending.then(() => this.pipelinesReady());
 		const bits = this.litBits();
 		this.litFor(bits);
 		const waits: Promise<unknown>[] = [this.litPending.get(bits) ?? Promise.resolve()];
@@ -5984,7 +6059,10 @@ export class WebGpuView implements ViewRenderer {
 		// A CloudEffect's shadows: past the bits, see LIT_CLOUD_SHADE.
 		const shade = this.cloudShadeWanted(features) ? LIT_CLOUD_SHADE : 0;
 		// A WeatherEffect's surfaces: past those, see LIT_WEATHER.
-		return withPast(out, shade + (this.weatherCoverWanted() ? LIT_WEATHER : 0));
+		const past = shade + (this.weatherCoverWanted() ? LIT_WEATHER : 0);
+		// And without the debugging views, while none that needs them is drawn.
+		const bare = featureOn(features, "bareShadersTest") && drawnBare(this.render.mode);
+		return withPast(out, past + (bare ? LIT_BARE : 0));
 	}
 
 	private lit(kind: LitKind, desc: GPURenderPipelineDescriptor): GPURenderPipelineDescriptor {
@@ -6019,14 +6097,13 @@ export class WebGpuView implements ViewRenderer {
 						const fragment = desc.fragment!;
 						const built = {
 							...desc,
-							// As a u32: a bit at 2^31 would make the bits negative here.
 							fragment: {
 								...fragment,
 								module:
 									desc === this.litDescs[kind]
 										? this.litModule(fragment.module, bits)
 										: fragment.module,
-								constants: { ...fragment.constants, FEATURES: bits >>> 0 },
+								constants: { ...fragment.constants, ...litConstants(bits) },
 							},
 						};
 						return this.traceShaders
@@ -6048,6 +6125,7 @@ export class WebGpuView implements ViewRenderer {
 					});
 					this.litBuilt.set(bits, set);
 					this.litLast = set;
+					if (!isBare(bits)) this.litLastViews = set;
 					// The passes for the same switches next, after the set the
 					// first frame waits for rather than beside it.
 					if (bits === this.litBits())
@@ -6066,7 +6144,7 @@ export class WebGpuView implements ViewRenderer {
 			);
 			this.litPending.set(bits, pending);
 		}
-		return this.litMeanwhile();
+		return this.litMeanwhile(bits);
 	}
 
 	/**
@@ -6091,11 +6169,16 @@ export class WebGpuView implements ViewRenderer {
 	}
 
 	/**
-	 * What draws while the set for the switches compiles: the catch-all set
-	 * where built; without it, the set last built (the switches before a
-	 * change, for a moment); before any, none, and the frame is left empty.
+	 * What draws while the set for the switches compiles: the same switches'
+	 * set with the debugging views or without (LIT_BARE), whose picture is the
+	 * same; the catch-all set where built; without it, the set last built (the
+	 * switches before a change, for a moment); before any, none, and the frame
+	 * is left empty. A debugging view is never drawn by a set without them.
 	 */
-	private litMeanwhile(): Record<LitKind, GPURenderPipeline> | null {
+	private litMeanwhile(bits: number): Record<LitKind, GPURenderPipeline> | null {
+		const bare = drawnBare(this.render.mode);
+		const twin = bare ? this.litBuilt.get(asBare(bits, !isBare(bits))) : null;
+		if (twin) return twin;
 		if (
 			this.solid &&
 			this.solidWrite &&
@@ -6112,10 +6195,11 @@ export class WebGpuView implements ViewRenderer {
 				lamps: this.lampsPipe,
 				image: this.imagePipeline,
 			};
-		return this.litLast;
+		return bare ? this.litLast : this.litLastViews;
 	}
-	/** The lit set last built for some switches: see litMeanwhile. */
+	/** The lit set last built for some switches, and the last with the debugging views: see litMeanwhile. */
 	private litLast: Record<LitKind, GPURenderPipeline> | null = null;
+	private litLastViews: Record<LitKind, GPURenderPipeline> | null = null;
 
 	/**
 	 * How the pipelines for a lit key are built (litFor, solidPairFor,
@@ -8876,8 +8960,9 @@ fn at(c: vec2i) -> u32 {
 	/** Terrain's own pipeline, tested against the depth and written into none: see drawPagedGrass. */
 	private grassPipeFor(features: number): GPURenderPipeline | null {
 		const key = this.terrainKey(features);
+		const untile = this.quality.terrainUntile === true;
 		const built = this.grassPipes.get(key);
-		const desc = built ? null : this.terrainDesc("solidWrite", features, key >= 2 ** 32);
+		const desc = built ? null : this.terrainDesc("solidWrite", features, untile);
 		if (built || !desc?.depthStencil) return built ?? null;
 		const depthStencil = { ...desc.depthStencil, depthWriteEnabled: false };
 		this.buildLater(
@@ -12343,7 +12428,7 @@ fn at(c: vec2i) -> u32 {
 				};
 				// Terrain with its own texture lookups once they are built (see
 				// terrainPairFor); with the parts' until then.
-				const terrainPipes = this.terrainOwn.size > 0 ? this.terrainPairFor(litBits) : null;
+				const terrainPipes = this.terrainOwn.size > 0 ? this.terrainPairNow(litBits) : null;
 				const parts = terrainPipes ? this.steadyParts() : this.steady;
 				if (this.runsGrid.size === 0 && this.runsDark.size === 0) {
 					this.setLit(pass, pick(this.gridOnlyAll || this.gridOnlyForced ? grid : null));
@@ -16467,11 +16552,10 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				const fragment = desc.fragment!;
 				return this.device.createRenderPipelineAsync({
 					...desc,
-					// As a u32: see litFor.
 					fragment: {
 						...fragment,
 						module: desc === plain ? this.litModule(fragment.module, features) : fragment.module,
-						constants: { ...fragment.constants, FEATURES: features >>> 0 },
+						constants: { ...fragment.constants, ...litConstants(features) },
 					},
 				});
 			});
@@ -16496,9 +16580,24 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private terrainPairs = new Map<number, SolidPair | null>();
 	private terrainPending = new Map<number, Promise<unknown>>();
 
-	/** Terrain's pipelines' key: the switches' bits as a u32, and past them whether the level varies its textures (UNTILE). */
+	/**
+	 * Terrain's pipelines' key: the switches' bits as a u32, and past them
+	 * whether the level varies its textures (UNTILE) and LIT_BARE.
+	 */
 	private terrainKey(features: number): number {
-		return (features >>> 0) + (this.quality.terrainUntile === true ? 2 ** 32 : 0);
+		const untile = this.quality.terrainUntile === true ? 2 ** 32 : 0;
+		return (features >>> 0) + untile + (isBare(features) ? LIT_BARE : 0);
+	}
+
+	/**
+	 * terrainPairFor's, or while they compile the same switches' with the
+	 * debugging views or without, as litMeanwhile: the parts' pipelines, drawn
+	 * for want of either, map terrain's textures another way.
+	 */
+	private terrainPairNow(features: number): SolidPair | null {
+		const own = this.terrainPairFor(features);
+		if (own || !drawnBare(this.render.mode)) return own;
+		return this.terrainPairs.get(this.terrainKey(asBare(features, !isBare(features)))) ?? null;
 	}
 
 	/**
@@ -16509,7 +16608,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	 */
 	private terrainPairFor(features: number): SolidPair | null {
 		const key = this.terrainKey(features);
-		const untile = key >= 2 ** 32;
+		const untile = this.quality.terrainUntile === true;
 		const built = this.terrainPairs.get(key);
 		if (built !== undefined) return built;
 		this.terrainPairs.set(key, null);
@@ -16560,7 +16659,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				module: desc === plain ? this.litModule(fragment.module, features) : fragment.module,
 				constants: {
 					...fragment.constants,
-					FEATURES: features >>> 0,
+					...litConstants(features),
 					TERRAIN: 1,
 					UNTILE: untile ? 1 : 0,
 				},

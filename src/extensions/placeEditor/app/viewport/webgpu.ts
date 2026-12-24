@@ -4877,6 +4877,8 @@ export class WebGpuView implements ViewRenderer {
 	private glowing = false;
 	/** The place held before its effects: see heldPlace. */
 	private placeHeld = false;
+	/** Whether it was kept before its water, which then goes over it anew each frame: see restWater in draw. */
+	private placeDry = false;
 	private placeVp = new Float32Array(16);
 	private placeLean = false;
 	private placeWork = -1;
@@ -4944,6 +4946,7 @@ export class WebGpuView implements ViewRenderer {
 		depthAfter: boolean,
 		lean: boolean,
 		work: number,
+		dry: boolean,
 	): GPURenderPassEncoder {
 		pass.end();
 		const kept = this.placeTextures();
@@ -4951,10 +4954,19 @@ export class WebGpuView implements ViewRenderer {
 		encoder.copyTextureToTexture({ texture: this.frame! }, { texture: kept.colour }, size);
 		encoder.copyTextureToTexture({ texture: this.depth! }, { texture: kept.depth }, size);
 		this.placeHeld = true;
+		this.placeDry = dry;
 		this.placeVp.set(this.frameVp!);
 		this.placeLean = lean;
 		this.placeWork = work;
 		return this.placeGoesOn(encoder, depthAfter);
+	}
+
+	/** The held place's textures given back: made again when a place is next kept. */
+	private dropPlace(): void {
+		this.placeHeld = false;
+		this.placeKept?.colour.destroy();
+		this.placeKept?.depth.destroy();
+		this.placeKept = null;
 	}
 
 	/** The held place, copied back into the frame and its depth, for the effects to be drawn over. */
@@ -5371,6 +5383,8 @@ export class WebGpuView implements ViewRenderer {
 	}
 
 	private applyRender(render: RenderSettings): void {
+		const rests = (r: RenderSettings) => featureOn(r.features, "restWaterTest");
+		if (rests(this.render) && !rests(render)) this.dropPlace();
 		this.glowHeld = false;
 		this.placeHeld = false;
 		// Thin parts' switch changes what the near sky maps hold: draw them again.
@@ -8763,6 +8777,7 @@ fn at(c: vec2i) -> u32 {
 			had.part?.edges?.buffer.destroy();
 		}
 		this.waterDraws = next;
+		this.placeHeld = false;
 		this.water.setBlocks(blocks);
 		if (blocks.length > 0) this.waterPipesNow();
 		this.onRedraw?.();
@@ -8841,6 +8856,7 @@ fn at(c: vec2i) -> u32 {
 	}
 
 	setWaterLook(look: WaterLook | null): void {
+		this.placeHeld = false;
 		this.water.look = look;
 		this.onRedraw?.();
 	}
@@ -12094,11 +12110,47 @@ fn at(c: vec2i) -> u32 {
 			(!glowing || !!this.glowAdd);
 		const fastMove =
 			glowing && moveBase && (!dof || dofOver) && !!this.glowAdd && !!this.compositeGroup;
+		// The place the same from this view as in the last still frame, but for
+		// what is drawn over it (heldPlace): no clouds drifting, no grass
+		// swaying, no rain ringing wet surfaces.
+		const placeStill =
+			!cloudsDrift(this.lighting?.clouds) &&
+			!this.grass.swaying() &&
+			!(this.weatherCoverWanted() && weatherSplashes(this.lighting?.weather));
+		// A test switch (restWaterTest): at rest over moving water, the place is
+		// held as it was before its water, and the water and what is seen through
+		// are drawn over it each frame, the waves changing nothing under them.
+		// Without it a place with water in it was drawn whole for every frame at
+		// rest, in view or not, about three quarters of the GPU's work
+		// (24 Dec 2026). Not with an SSREffect, whose reflections show the waves,
+		// nor TAA, whose frames are each drawn from a little aside.
+		const restWater =
+			(still || this.holdGlowAlways) &&
+			featureOn(this.render.features, "restWaterTest") &&
+			this.water.moving() &&
+			placeStill &&
+			this.samples === 1 &&
+			asLit &&
+			!heat &&
+			!wire &&
+			!tinted &&
+			!this.probe &&
+			!ssrOn &&
+			!up &&
+			aaPass !== "taa";
 		// The place is drawn into its own texture first when anything is added
 		// to it after: Neon's glow, or a post effect, or a depth of field not
-		// blended over it; or a heatmap's colours.
+		// blended over it; or a heatmap's colours; or for it to be held, as the
+		// canvas cannot be copied to.
 		const glow =
-			(glowing && !fastMove) || post || (dof && !dofOver) || heat || ssrOn || sketchOn || paintOn
+			(glowing && !fastMove) ||
+			post ||
+			(dof && !dofOver) ||
+			heat ||
+			ssrOn ||
+			sketchOn ||
+			paintOn ||
+			restWater
 				? this.compositeGroup
 				: undefined;
 		const q = this.device.queue;
@@ -12295,7 +12347,9 @@ fn at(c: vec2i) -> u32 {
 			!wire &&
 			!tinted &&
 			!this.probe &&
-			!aaOn &&
+			// A pass over the frame reads the composite, not the place: allowed
+			// for the switch, and otherwise left as it was measured.
+			(!aaOn || restWater) &&
 			!up &&
 			!!this.frame &&
 			!!this.depth &&
@@ -12303,14 +12357,10 @@ fn at(c: vec2i) -> u32 {
 			// Its reflections are a frame behind what they reflect: held only
 			// once two frames from this view have been kept, so they are this view's.
 			(!ssrOn || this.ssrSeenStill >= 2) &&
-			// Clouds drifting in the wind are the place changing.
-			!cloudsDrift(this.lighting?.clouds) &&
-			// Moving waves are drawn again each frame, the place under them with them.
-			!this.water.moving() &&
-			// Swaying grass too.
-			!this.grass.swaying() &&
-			// Rain ringing wet surfaces.
-			!(this.weatherCoverWanted() && weatherSplashes(this.lighting?.weather));
+			placeStill &&
+			// Moving waves are drawn again each frame, the place under them with
+			// them, unless it is held without them.
+			(restWater || !this.water.moving());
 		const work = this.placeWorkNow();
 		const resting = still || this.holdGlowAlways;
 		const placeHeld =
@@ -12318,11 +12368,19 @@ fn at(c: vec2i) -> u32 {
 			resting &&
 			this.placeHeld &&
 			!this.genericFrame &&
+			this.placeDry === restWater &&
 			this.placeLean === lean &&
 			this.placeWork === work &&
 			sameMatrix(this.frameVp!, this.placeVp) &&
 			(!sourced || held);
-		const capture = holdable && resting && !placeHeld && !this.genericFrame;
+		// Nor kept under moving water while parts are still hidden by another
+		// view's depth (occlusionStale), as it would go on being shown so.
+		const capture =
+			holdable &&
+			resting &&
+			!placeHeld &&
+			!this.genericFrame &&
+			!(restWater && this.occlusionStale);
 		if (!placeHeld && !capture) this.placeHeld = false;
 		// Terrain's Clouds: their layer drawn before the place's pass, for its sky to lay over.
 		const cloudOver =
@@ -12333,6 +12391,7 @@ fn at(c: vec2i) -> u32 {
 		let pass: GPURenderPassEncoder;
 		if (placeHeld) {
 			pass = this.heldPlace(encoder, depthAfter || mistNow);
+			if (restWater) this.drawCovers(pass, camera.eye, lit, heat);
 			if (mistSplit)
 				pass = this.mistOver(
 					encoder,
@@ -12470,39 +12529,19 @@ fn at(c: vec2i) -> u32 {
 					this.drawImages(pass, "seeThrough", camera.eye, lit.image);
 					this.litDone(pass);
 				}
-				// Terrain's water, before what is seen through: a part over it blends over it.
-				if (!heat) this.drawWater(pass, camera.eye);
-				else if (mode === "cost") this.drawWaterShare(pass, camera.eye);
-				if (show.seeThrough && heat) {
-					// Each see-through layer adds its own share, Glass's included:
-					// once its pipeline is built (deferPipeline).
-					if (this.heatAdded) {
-						pass.setPipeline(this.heatAdded);
-						this.solids(pass, this.glass);
-						this.solids(pass, this.clear);
-						this.count(this.glass);
-						this.count(this.clear);
-					}
-				} else if (show.seeThrough) {
-					if (this.glass.length > 0) {
-						pass.setPipeline(this.glassDepth);
-						this.solids(pass, this.glass);
-						this.setLit(pass, lit.glassBlended);
-						this.solids(pass, this.glass);
-						this.litDone(pass);
-						this.count(this.glass);
-					}
-					if (this.clear.length > 0) {
-						this.sortClear(camera.eye);
-						this.setLit(pass, lit.blended);
-						this.solids(pass, this.clear);
-						this.litDone(pass);
-						this.count(this.clear);
-					}
-				}
-				// The place as it is now, before its effects, kept for the still
-				// frames after: see heldPlace.
-				if (capture) pass = this.keepPlace(encoder, pass, depthAfter || mistNow, lean, work);
+				// The place as it is now, kept for the still frames after: before
+				// its water where that goes over it anew each time (restWater), else
+				// with all but its effects. See heldPlace.
+				const keep = () => {
+					// Its depth on past the pass for what reads it then, the glow's
+					// source among it where that is drawn after (drawGlow).
+					const glowAfter = sourced && !held && !glowSplit && !glowFirst;
+					const depthOn = depthAfter || mistNow || glowAfter;
+					pass = this.keepPlace(encoder, pass, depthOn, lean, work, restWater);
+				};
+				if (capture && restWater) keep();
+				this.drawCovers(pass, camera.eye, lit, heat);
+				if (capture && !restWater) keep();
 				// A MistEffect over the place and what is seen through, before its effects.
 				if (mistSplit)
 					pass = this.mistOver(
@@ -12875,6 +12914,48 @@ fn at(c: vec2i) -> u32 {
 			culling: this.cpuCulling,
 			...(this.effects && this.cpuEffects > 0 ? { fx: this.effects.steps() } : {}),
 		};
+	}
+
+	/**
+	 * What lies over the solid parts and their images: terrain's water, then
+	 * what is seen through, so a part over the water blends over it. In a
+	 * heatmap, each layer's own share.
+	 */
+	private drawCovers(
+		pass: GPURenderPassEncoder,
+		eye: number[],
+		lit: Record<LitKind, GPURenderPipeline>,
+		heat: boolean,
+	): void {
+		if (!heat) this.drawWater(pass, eye);
+		else if (this.render.mode === "cost") this.drawWaterShare(pass, eye);
+		if (!passesOf(this.render.features).seeThrough) return;
+		if (heat) {
+			// Each see-through layer adds its own share, Glass's included:
+			// once its pipeline is built (deferPipeline).
+			if (!this.heatAdded) return;
+			pass.setPipeline(this.heatAdded);
+			this.solids(pass, this.glass);
+			this.solids(pass, this.clear);
+			this.count(this.glass);
+			this.count(this.clear);
+			return;
+		}
+		if (this.glass.length > 0) {
+			pass.setPipeline(this.glassDepth);
+			this.solids(pass, this.glass);
+			this.setLit(pass, lit.glassBlended);
+			this.solids(pass, this.glass);
+			this.litDone(pass);
+			this.count(this.glass);
+		}
+		if (this.clear.length > 0) {
+			this.sortClear(eye);
+			this.setLit(pass, lit.blended);
+			this.solids(pass, this.clear);
+			this.litDone(pass);
+			this.count(this.clear);
+		}
 	}
 
 	settled(): Promise<void> {

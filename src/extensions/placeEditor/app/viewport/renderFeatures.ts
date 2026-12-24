@@ -53,6 +53,7 @@ export interface RenderFeatures {
 	gridNarrowTest: boolean;
 	terrainGridTest: boolean;
 	bareShadersTest: boolean;
+	restWaterTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -184,6 +185,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Shaders without debug views (test)",
 				0,
 				"On trial: the shaders for parts, terrain and images leave out this panel's heatmaps and tints, about a third of their code. While one of those views is on, the shaders that have them draw. The same picture. Off at every level. WebGPU.",
+				undefined,
+				false,
+				true,
+			),
+			f(
+				"restWaterTest",
+				"Rest under moving water (test)",
+				0,
+				"On trial: with the camera still and nothing moving but water, the place is kept as drawn, and only the water, what is seen through and particles are drawn over it. Keeps two more pictures the view's size in memory. Not with MSAA or TAA, or while clouds or grass move. Off at every level. WebGPU.",
 				undefined,
 				false,
 				true,

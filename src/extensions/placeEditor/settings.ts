@@ -6,10 +6,11 @@
  * extension; `legacy` names it, so the first read carries it over.
  */
 
+import { windowsOnArm } from "../../app/windowsOnArm.js";
 import type { SettingGroup } from "../manifest.js";
 import type { AntialiasMode } from "./app/viewport/antialias.js";
 import { levelLabel, ROSWAAL_TOP } from "./app/viewport/levels.js";
-import { lowMemory, windowsOnArm } from "./touch.js";
+import { lowMemory } from "./touch.js";
 
 /** The place's selection outline, by name, in CSS pixels. */
 export const OUTLINE_WIDTHS = { thin: 2, medium: 3.5, thick: 5 } as const;

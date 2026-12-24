@@ -448,7 +448,8 @@ interface ControllerSilhouetteKept {
 
 import { ungroups } from "../../../../app/placeGroup.js";
 import { isMac, readPreferences, wheelAction } from "../../../../app/preferences.js";
-import { lowMemory, touchScreen, windowsOnArm } from "../../touch.js";
+import { windowsOnArm } from "../../../../app/windowsOnArm.js";
+import { lowMemory, touchScreen } from "../../touch.js";
 import { cloudLayerCap } from "./clouds.js";
 import { WebGl2View } from "./webgl2.js";
 import { shaderFingerprint, WebGpuView } from "./webgpu.js";

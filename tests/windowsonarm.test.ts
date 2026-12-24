@@ -21,7 +21,7 @@ describe("a Windows laptop on Arm", () => {
 		});
 	});
 	afterEach(() => vi.unstubAllGlobals());
-	const touch = () => import("../src/extensions/placeEditor/touch.js");
+	const touch = () => import("../src/app/windowsOnArm.js");
 
 	it("is known once the browser says, and from the start on the next visit", async () => {
 		const { learnWindowsOnArm, windowsOnArm } = await touch();

@@ -12,8 +12,6 @@ import { StrictMode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
-import { learnWindowsOnArm } from "../extensions/placeEditor/touch.js";
-
 import { App } from "./App.jsx";
 import { DesignerPage } from "./DesignerPage.jsx";
 import { DocsPage } from "./DocsPage.jsx";
@@ -31,6 +29,7 @@ import { installPageZoomGuard } from "./pageZoom.js";
 import { readPreferences } from "./preferences.js";
 import { applyChrome, applyTheme, findTheme } from "./theme.js";
 import { installTouchGestures } from "./touch.js";
+import { learnWindowsOnArm } from "./windowsOnArm.js";
 import "./theme.css";
 import "./tiled.css";
 
@@ -66,7 +65,7 @@ export function bootEditor(): void {
 	// then vanishes is worse than one that arrives a moment late.
 	void loadCapabilities();
 
-	// Nor is what processor this is, which one default asks. See `touch.ts` in the place editor.
+	// Nor is what processor this is, which one default asks. See `windowsOnArm.ts`.
 	void learnWindowsOnArm().then((learnt) => learnt && rereadExtensions());
 
 	// Long press and double tap, for the right-click and double-click every

@@ -378,7 +378,13 @@ describe.skipIf(!found)("SketchbookEffect on what is far off, on Dawn", () => {
 		view.setQuality(viewQuality(q, 1));
 		view.setRender({ ...DEFAULT_RENDER, features });
 		view.setScene(scene);
-		const inner = view as unknown as Inner;
+		const inner = view as unknown as Inner & { paintClock: () => number };
+		// Frames a 60th of a second apart, whatever Dawn takes: a line kept is weighed by the time.
+		let clock = 0;
+		inner.paintClock = () => {
+			clock += 1000 / Number(process.env.SKETCHBOOK_RATE ?? 60);
+			return clock;
+		};
 		const frame = async (from: Camera, still = false) => {
 			view.draw(from, still);
 			await view.settled();

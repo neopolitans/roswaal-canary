@@ -45,7 +45,7 @@ export interface CompileOptions {
 	comments?: boolean;
 	/** Drop a cast a branch proved by class hierarchy. See the project config. */
 	castsByHierarchy?: boolean;
-	/** Write `if local` and `while local`, a Studio beta. See the project config. */
+	/** Write `if local` and `while local`. See the project config. */
 	conditionalBindings?: boolean;
 	/** The Services naming style, for a service's local the graph does not name. See `naming`. */
 	serviceStyle?: NameStyle;

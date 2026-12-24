@@ -99,8 +99,8 @@ function emitBranch(
 		return;
 	}
 	// Bind: Luau's conditional binding, `if local admin = admins[id] then`
-	// (RFC #238; Studio's If Local/Const Bindings beta), when the project
-	// writes the beta's syntax. The name is in scope in the True arm alone, as
+	// (RFC #238), when the project
+	// writes that syntax. The name is in scope in the True arm alone, as
 	// Luau scopes it, and is the Branch's own: the next Branch may bind the
 	// same name. On another Branch's False pin it is `elseif local`.
 	//
@@ -855,10 +855,9 @@ function whileLoop(e: Emitter, r: ResolvedNode, scope: Scope): string | undefine
 	e.indent--;
 	const bound = boundValueOf(r.node.config);
 	if (bound) {
-		// Bind: `while local item = queue[1] do` (RFC #238; Studio's If
-		// Local/Const Bindings beta): each pass binds the condition afresh,
+		// Bind: `while local item = queue[1] do` (RFC #238): each pass binds the condition afresh,
 		// stops when it is nil or false, and hands it to the body.
-		// Written as plain Luau unless the project writes the beta's syntax.
+		// Written as plain Luau unless the project writes that syntax.
 		const name = e.declareName(bound.name ?? "value", "value", id);
 		const keyword = bound.constant ? "const" : "local";
 		if (e.options.conditionalBindings && captured.lines.length === 0) {

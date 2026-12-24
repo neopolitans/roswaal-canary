@@ -31,6 +31,7 @@ export const RELEASES_1_1: Release[] = [
 			"Duplicate puts the copy in the nearest clear space straight above the original, and not to one side of it.",
 		],
 		fixed: [
+			"Branch, While Loop and the Inspector no longer call `if local` and `while local` a Studio beta.",
 			"A change made right after picking hundreds of instances no longer waits for Properties.",
 			"Undo is no longer greyed out after an edit when a project's place is opened again.",
 			"How many are picked is said in full beside the cross, on a full-size iPad too.",

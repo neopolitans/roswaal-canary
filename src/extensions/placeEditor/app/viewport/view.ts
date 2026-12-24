@@ -251,9 +251,14 @@ export interface ViewRenderer {
 	 * The depth path, where the renderer has two: the parts' depth drawn
 	 * first, or (lean) shaded and depth-tested in one draw, for a tile-based
 	 * GPU. Automatic by the GPU; see WebGpuView.depthPath. `still`: the path
-	 * for frames whose eye has not moved, `path`'s unless given.
+	 * for frames whose eye has not moved, `path`'s unless given. `measuring`:
+	 * the two take turns on still frames, to be timed against each other.
 	 */
-	setDepthPath?(path: "auto" | "full" | "lean", still?: "auto" | "full" | "lean"): void;
+	setDepthPath?(
+		path: "auto" | "full" | "lean",
+		still?: "auto" | "full" | "lean",
+		opts?: { measuring?: boolean },
+	): void;
 	/**
 	 * The place and the glow's source held on every frame that allows them,
 	 * still or not: the Profiler's "Held as at rest" row (WebGPU; see

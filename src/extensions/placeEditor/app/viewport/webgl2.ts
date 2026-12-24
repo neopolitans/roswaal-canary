@@ -101,7 +101,16 @@ import {
 	WEBGL2_RUN_GAP,
 } from "./culling.js";
 import { GlEffects } from "./effectsGl.js";
-import { boxEdges, featureEdges, meshFor, sceneGlows } from "./geometry.js";
+import {
+	boxEdges,
+	featureEdges,
+	glowBoxes,
+	glowPlaces,
+	glowSpheres,
+	meshFor,
+	sceneGlows,
+} from "./geometry.js";
+import { glowSpan } from "./glowRect.js";
 import { canvasBytes, GpuMemory, trackWebGl2 } from "./gpuMemory.js";
 import { GrassState } from "./grass.js";
 import { HANDLE_KINDS, type Handles, handleMesh } from "./handles.js";
@@ -148,9 +157,11 @@ import {
 } from "./renderViews.js";
 import {
 	type BoxMove,
+	type GlowMove,
 	type ListMove,
 	listMove,
 	moveBoxes,
+	moveGlow,
 	moveList,
 	partGroups,
 	type RowList,
@@ -3110,6 +3121,11 @@ export class WebGl2View implements ViewRenderer {
 	private glowChunks = new WeakSet<Chunk>();
 	/** This frame draws what glows with the place: see glowSolids. */
 	private glowNow = false;
+	/** Where the glowing parts are, see-through ones too, moved with a drag's rows: see glowInView. */
+	private glowAt: Record<"spheres" | "boxes", { neon: Float32Array; lava: Float32Array }> = {
+		spheres: { neon: new Float32Array(0), lava: new Float32Array(0) },
+		boxes: { neon: new Float32Array(0), lava: new Float32Array(0) },
+	};
 	/** This frame's test for a box being drawn (cull's): the glow's source keeps to it. */
 	private seenNow: ((min: readonly number[], max: readonly number[]) => boolean) | null = null;
 	private postOn = true;
@@ -4934,6 +4950,7 @@ export class WebGl2View implements ViewRenderer {
 		this.clearEye = null;
 		this.moved = null;
 		this.glowing = sceneGlows(scene);
+		this.glowAt = { spheres: glowSpheres(scene), boxes: glowBoxes(scene) };
 		this.sceneBuffers = [];
 		this.hlDraws = [];
 		this.glowDraws = [];
@@ -5086,6 +5103,7 @@ export class WebGl2View implements ViewRenderer {
 		lists: { move: ListMove; buffer: WebGLBuffer }[];
 		clear: { move: ListMove; draw: WebGl2View["clear"][number] }[];
 		boxes: BoxMove;
+		glow: GlowMove;
 	} | null = null;
 	/** How many times moveRows has moved rows: an occlusion image read back from before the last is not used. */
 	private rowMoves = 0;
@@ -5117,7 +5135,7 @@ export class WebGl2View implements ViewRenderer {
 				const move = draw.rows ? listMove(draw.rows, ids) : null;
 				if (move) clear.push({ move, draw });
 			}
-			moved = { ids, lists, clear, boxes };
+			moved = { ids, lists, clear, boxes, glow: glowPlaces(was, ids) };
 			this.moved = moved;
 		}
 		this.scene = scene;
@@ -5144,6 +5162,7 @@ export class WebGl2View implements ViewRenderer {
 			draw.resort = true;
 		}
 		moveBoxes(moved.boxes, this.hlBoxes, scene);
+		moveGlow(moved.glow, this.glowAt.spheres, this.glowAt.boxes, scene);
 		return true;
 	}
 
@@ -6278,6 +6297,17 @@ export class WebGl2View implements ViewRenderer {
 		gl.enable(gl.DEPTH_TEST);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
 		gl.viewport(0, 0, this.width, this.height);
+	}
+
+	/**
+	 * Whether any part that glows is on the screen, by its box as WebGpuView's
+	 * glowSpan finds it. However far: WebGL2 fades no far Neon's glow out.
+	 */
+	private glowInView(camera: Camera): boolean {
+		const { width: w, height: h } = this;
+		const lava = this.render.features.lavaHalo;
+		const far = Number.POSITIVE_INFINITY;
+		return !!glowSpan(this.glowAt.boxes, lava, this.viewProj(camera), w, h, camera.eye, far, 0);
 	}
 
 	/** No glow's source: none glows over a debugging view. Leaves the place's target bound. */
@@ -7462,7 +7492,14 @@ void main() {
 			this.hl !== null && !heat && !wire && featureOn(this.render.features, "highlightObjects");
 		const postOn = this.postOn && show.post && !heat && !wire && !tinted;
 		// A BloomEffect is Neon's glow's strength and spread alone, as WebGpuView's (glowShape).
-		const glowing = this.glowing && show.glow && !heat && !wire && !tinted;
+		const glowOn = this.glowing && show.glow && !heat && !wire && !tinted;
+		// With its test switch (glowInViewTest), none of the glow's passes where
+		// nothing that glows is on the screen: its source and its blurred copies
+		// would hold nothing, and each broke the place's own pass to be drawn.
+		// How the place is drawn (composite) goes by glowOn still, so the
+		// picture's own path does not turn with the camera.
+		const glowing =
+			glowOn && (!featureOn(this.render.features, "glowInViewTest") || this.glowInView(camera));
 		// A LensEffect: everything drawn into its frame in the canvas's place,
 		// and laid into the canvas last (lensPass), as WebGpuView's.
 		this.shownFbo = this.lensFrameFor(postOn, mode);
@@ -7577,7 +7614,7 @@ void main() {
 			!this.probe;
 		// MSAA other than the canvas's own 4x is drawn in the scene's target.
 		const composite =
-			glowing ||
+			glowOn ||
 			post ||
 			mistOn ||
 			heat ||

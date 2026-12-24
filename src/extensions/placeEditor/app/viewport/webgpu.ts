@@ -204,7 +204,7 @@ import {
 	passesOf,
 	type RenderFeatures,
 } from "./renderFeatures.js";
-import { HEAT_WGSL, OVERDRAW_WGSL, VIEWS_WGSL } from "./renderViews.js";
+import { drawnBare, HEAT_WGSL, OVERDRAW_WGSL, VIEWS_WGSL } from "./renderViews.js";
 import {
 	type BoxMove,
 	type GlowMove,
@@ -1927,6 +1927,14 @@ const passKey = (kind: PassKind, bits: number) =>
  * one-lookup far sky, which every set's own pipelines take (skyVisibilityMapsAt).
  */
 const everySwitch = (kind: PassKind) => kind === "coarse";
+/** The water's pipelines, from above (back faces left out) and from under (front faces), for so many samples. */
+interface WaterPipes {
+	samples: number;
+	/** Built without the debugging views: see LIT_BARE. */
+	bare: boolean;
+	above: GPURenderPipeline;
+	under: GPURenderPipeline;
+}
 /** The glow source's pipelines a frame draws with: see WebGpuView.glowPipesFor. */
 interface GlowPipes {
 	solid: GPURenderPipeline;
@@ -1950,7 +1958,12 @@ const COVER_LAYER = SKY_LAYERS + SKY_VIEWS;
 export const LIT_CLOUD_SHADE = 2 ** 33;
 /** A lit set's key with a WeatherEffect's surfaces, wet or under snow: past the shadows'. */
 export const LIT_WEATHER = 2 ** 34;
-/** What of a lit key is past a u32's bits: the clouds' shadows and the weather. */
+/**
+ * A lit set's key built without the Rendering panel's debugging views (VIEWS
+ * false), with their test switch on: past the weather's.
+ */
+export const LIT_BARE = 2 ** 35;
+/** What of a lit key is past a u32's bits: the clouds' shadows, the weather and LIT_BARE. */
 const pastBits = (bits: number) => (bits >= 2 ** 32 ? Math.floor(bits / 2 ** 32) * 2 ** 32 : 0);
 /**
  * Switches with what is past them (`past`). LIT_GRID_ONCE is a u32's top bit,
@@ -1965,8 +1978,28 @@ export const cloudShaded = (bits: number) =>
 /** Whether a lit key is built with a WeatherEffect's surfaces. */
 export const weathered = (bits: number) =>
 	((pastBits(bits) / 2 ** 32) & (LIT_WEATHER / 2 ** 32)) !== 0;
+/** Whether a lit key is built without the debugging views. */
+export const isBare = (bits: number) => ((pastBits(bits) / 2 ** 32) & (LIT_BARE / 2 ** 32)) !== 0;
+/** A lit key with the debugging views left out, or with them. */
+export const asBare = (bits: number, bare: boolean) =>
+	isBare(bits) === bare
+		? bits
+		: withPast(plainBits(bits), pastBits(bits) + (bare ? LIT_BARE : -LIT_BARE));
+/**
+ * What a lit key fixes when its pipeline compiles: the switches, as a u32 (a
+ * bit at 2^31 would make them negative here), and whether the debugging views
+ * are in it.
+ */
+const litConstants = (bits: number) => ({
+	FEATURES: bits >>> 0,
+	...(isBare(bits) ? { VIEWS: 0 } : {}),
+});
 /** `to`, bits worked out from the key `from`, with its shadows and weather kept. */
 const keepShade = (from: number, to: number) => withPast(to, pastBits(from));
+/** A lit key's for what is drawn from the light grid alone: see gridOnlyFor. */
+const gridOnlyBits = (bits: number) => keepShade(bits, bits | LIT_GRID_ONLY);
+/** A lit key's for what no light reaches: see darkFor. */
+const darkBits = (bits: number) => keepShade(bits, bits & ~DARK_BITS);
 /** A key's switches without the shadows or the weather: what the other passes are built for. */
 const plainBits = (bits: number) => (pastBits(bits) ? bits | 0 : bits);
 /**
@@ -2483,6 +2516,10 @@ override TERRAIN: bool = false;
 // And at the levels that vary its textures (ViewQuality.terrainUntile): see
 // terrainUntile.ts. False, terrainLook's lookups are the plain ones.
 override UNTILE: bool = false;
+// The Rendering panel's heatmaps and tints (debug.x past 4.5, debug.w past
+// 2.5). False only in the pipelines built without them (LIT_BARE), which draw
+// no view that needs them.
+override VIEWS: bool = true;
 fn has(bit: u32) -> bool {
 	if (FEATURES == 0xffffffffu) { return (u32(u.debug.y) & bit) != 0u; }
 	return (FEATURES & bit) != 0u;
@@ -3998,7 +4035,7 @@ fn surface(i: VOut) -> vec4f {
 			// The Reflections view (debug.w 5, a uniform) notes what each read
 			// gave in reflSeen: the metal's share of the colour by its luminance,
 			// then the mirror's by how much of the colour it replaces.
-			let noted = u.debug.w > 4.5 && u.debug.w < 5.5;
+			let noted = VIEWS && u.debug.w > 4.5 && u.debug.w < 5.5;
 			if (a.z > 0.5) {
 				let metal = envSees(i.world, r, vis, ${PROBE_ROUGH.toFixed(1)}) * albedo * a.x * metalShare * ${METAL_SEEN.toFixed(2)} * u.page.w;
 				c = c + metal;
@@ -4213,7 +4250,7 @@ fn glowSeen(i: VOut) -> vec4f {
 ${VIEWS_WGSL}
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
 	// The heatmaps: a share in red, added up and coloured by the composite.
-	if (u.debug.x > 4.5) { return vec4f(heat(i), 0.0, 0.0, 1.0); }
+	if (VIEWS && u.debug.x > 4.5) { return vec4f(heat(i), 0.0, 0.0, 1.0); }
 	let s = surface(i);
 	let shade = u.mats[(i.look & 255u) * 3u + 1u].y;
 	let neon = shade > 0.5 && shade < 1.5;
@@ -4244,10 +4281,10 @@ ${VIEWS_WGSL}
 	}
 	// Sky light path, Reflections and Atmosphere haze: tinted by what this
 	// pixel's way here noted (viewTint); Glow area leaves it as it is.
-	if (u.debug.w > 3.5) { return vec4f(viewTint(shown), alpha); }
+	if (VIEWS && u.debug.w > 3.5) { return vec4f(viewTint(shown), alpha); }
 	// The Shadow maps view: the near sky maps' box edge, found only for it. Its
 	// test reads a uniform, so the derivative is taken in uniform control flow.
-	if (u.debug.w > 2.5) {
+	if (VIEWS && u.debug.w > 2.5) {
 		let edge = nearEdge(i.world);
 		let wide = fwidth(edge);
 		return vec4f(sunMapTint(shown, i.world, edge, wide), alpha);
@@ -4422,13 +4459,17 @@ fn imageLit(i: IOut, t: vec4f) -> vec4f {
 }
 @fragment fn fsImage(i: IOut) -> @location(0) vec4f {
 	let t = textureSampleBias(image, imageSampler, i.uv, u.lod.x);
-	let edge = nearEdge(i.world);
-	let wide = fwidth(edge);
+	var edge = 0.0;
+	var wide = 0.0;
+	if (VIEWS) {
+		edge = nearEdge(i.world);
+		wide = fwidth(edge);
+	}
 	let lit = imageLit(i, t);
 	// The views after Shadow maps tint an image as its part (viewTint): its
 	// sky light path and haze; it reads no reflection, so Reflections leaves it.
-	if (u.debug.w > 3.5) { return vec4f(viewTint(display(lit.rgb)), lit.a); }
-	if (u.debug.w > 2.5) { return vec4f(sunMapTint(display(lit.rgb), i.world, edge, wide), lit.a); }
+	if (VIEWS && u.debug.w > 3.5) { return vec4f(viewTint(display(lit.rgb)), lit.a); }
+	if (VIEWS && u.debug.w > 2.5) { return vec4f(sunMapTint(display(lit.rgb), i.world, edge, wide), lit.a); }
 	return vec4f(display(lit.rgb), lit.a);
 }
 // The cube keeps linear light, as fsRefl gives it.
@@ -4769,13 +4810,21 @@ export class WebGpuView implements ViewRenderer {
 	 * 2.7 ms faster in another (24 Nov). A profile times both.
 	 */
 	private depthPath: "auto" | "full" | "lean" = "auto";
-	setDepthPath(path: "auto" | "full" | "lean", still: "auto" | "full" | "lean" = path): void {
+	setDepthPath(
+		path: "auto" | "full" | "lean",
+		still: "auto" | "full" | "lean" = path,
+		{ measuring = false }: { measuring?: boolean } = {},
+	): void {
 		// Given every frame (the controller's applyDepthPaths): the glow's held
 		// source let go only when a path changes, or it was never held at rest.
+		// Not while the two take turns to be timed: let go at each turn, the
+		// source was drawn again in 39 of 40 timed frames, by lean in a pass that
+		// splits the place's, where a frame at rest draws none (24 Dec 2026).
 		if (path !== this.depthPath || still !== this.stillDepthPath) {
-			this.glowHeld = false;
+			if (!measuring) this.glowHeld = false;
 			this.placeHeld = false;
 		}
+		this.depthMeasured = measuring;
 		this.depthPath = path;
 		this.stillDepthPath = still;
 	}
@@ -4786,6 +4835,12 @@ export class WebGpuView implements ViewRenderer {
 	 * moving frames Automatic measures had chosen full.
 	 */
 	private stillDepthPath: "auto" | "full" | "lean" = "auto";
+	/**
+	 * The paths take turns on still frames to be timed (setDepthPath): the
+	 * glow's source is held whichever drew it, and the place is not kept, as a
+	 * place held at rest is drawn by neither.
+	 */
+	private depthMeasured = false;
 	leanDepth(): boolean {
 		return (this.eyeMoving ? this.depthPath : this.stillDepthPath) === "lean";
 	}
@@ -4855,6 +4910,8 @@ export class WebGpuView implements ViewRenderer {
 	private glowing = false;
 	/** The place held before its effects: see heldPlace. */
 	private placeHeld = false;
+	/** Whether it was kept before its water, which then goes over it anew each frame: see restWater in draw. */
+	private placeDry = false;
 	private placeVp = new Float32Array(16);
 	private placeLean = false;
 	private placeWork = -1;
@@ -4922,6 +4979,7 @@ export class WebGpuView implements ViewRenderer {
 		depthAfter: boolean,
 		lean: boolean,
 		work: number,
+		dry: boolean,
 	): GPURenderPassEncoder {
 		pass.end();
 		const kept = this.placeTextures();
@@ -4929,10 +4987,19 @@ export class WebGpuView implements ViewRenderer {
 		encoder.copyTextureToTexture({ texture: this.frame! }, { texture: kept.colour }, size);
 		encoder.copyTextureToTexture({ texture: this.depth! }, { texture: kept.depth }, size);
 		this.placeHeld = true;
+		this.placeDry = dry;
 		this.placeVp.set(this.frameVp!);
 		this.placeLean = lean;
 		this.placeWork = work;
 		return this.placeGoesOn(encoder, depthAfter);
+	}
+
+	/** The held place's textures given back: made again when a place is next kept. */
+	private dropPlace(): void {
+		this.placeHeld = false;
+		this.placeKept?.colour.destroy();
+		this.placeKept?.depth.destroy();
+		this.placeKept = null;
 	}
 
 	/** The held place, copied back into the frame and its depth, for the effects to be drawn over. */
@@ -5341,7 +5408,57 @@ export class WebGpuView implements ViewRenderer {
 	private heatAdded?: GPURenderPipeline;
 	private wire?: GPURenderPipeline;
 
-	setRender(render: RenderSettings): void {
+	/**
+	 * What setRender was asked for while its view waits for shaders that have
+	 * it, and that wait (see viewsWait); null with none.
+	 */
+	private renderAsked: RenderSettings | null = null;
+	private viewsPending: Promise<void> | null = null;
+
+	setRender(asked: RenderSettings): void {
+		this.renderAsked = null;
+		this.viewsPending = null;
+		// Its switches now; its view once it can be drawn.
+		const render = this.viewsWait(asked) ? { ...asked, mode: this.render.mode } : asked;
+		this.applyRender(render);
+	}
+
+	/**
+	 * Whether a debugging view asked for has to wait: the picture is drawn by
+	 * shaders built without the views (bareShadersTest), and those with them
+	 * are still to be built. The view shown goes on meanwhile, whole, and the
+	 * one asked for is taken up once every shader it draws with is there (or
+	 * could not be built): a heatmap drawn by shaders that count nothing would
+	 * colour the picture itself.
+	 */
+	private viewsWait(asked: RenderSettings): boolean {
+		if (!this.device || drawnBare(asked.mode) || !drawnBare(this.render.mode)) return false;
+		if (!featureOn(this.render.features, "bareShadersTest")) return false;
+		const bits = asBare(this.litBits(asked.features), false);
+		this.litFor(bits);
+		const waits: (Promise<unknown> | undefined)[] = [];
+		if (!this.litBuilt.get(bits)) waits.push(this.litPending.get(bits));
+		if (this.terrainOwn.size > 0 && !this.terrainPairFor(bits))
+			waits.push(this.terrainPending.get(this.terrainKey(bits)));
+		if (this.waterDraws.size > 0 && featureOn(asked.features, "waterSwitchesTest")) {
+			const water = this.waterOwnFor(this.waterBits(bits));
+			if (!water.pipes) waits.push(water.done);
+		}
+		if (waits.length === 0) return false;
+		this.renderAsked = asked;
+		this.viewsPending = Promise.all(waits).then(() => {
+			if (this.renderAsked !== asked) return;
+			this.renderAsked = null;
+			if (this.destroyed) return;
+			this.applyRender(asked);
+			this.onRedraw?.();
+		});
+		return true;
+	}
+
+	private applyRender(render: RenderSettings): void {
+		const rests = (r: RenderSettings) => featureOn(r.features, "restWaterTest");
+		if (rests(this.render) && !rests(render)) this.dropPlace();
 		this.glowHeld = false;
 		this.placeHeld = false;
 		// Thin parts' switch changes what the near sky maps hold: draw them again.
@@ -5875,6 +5992,9 @@ export class WebGpuView implements ViewRenderer {
 	private litPending = new Map<number, Promise<void>>();
 
 	pipelinesReady(): Promise<void> {
+		// A view waiting for its shaders is drawn first: they are the ones asked about.
+		if (this.renderAsked && this.viewsPending)
+			return this.viewsPending.then(() => this.pipelinesReady());
 		const bits = this.litBits();
 		this.litFor(bits);
 		const waits: Promise<unknown>[] = [this.litPending.get(bits) ?? Promise.resolve()];
@@ -5885,21 +6005,31 @@ export class WebGpuView implements ViewRenderer {
 		// pixel, until they are built (a light kind turned off, Dec 2026).
 		if (this.gridCell !== null && this.hasLights) {
 			this.gridOnlyFor(bits);
-			waits.push(this.solidPending.get(bits | LIT_GRID_ONLY) ?? Promise.resolve());
+			waits.push(this.solidPending.get(gridOnlyBits(bits)) ?? Promise.resolve());
 		}
 		if ((bits & DARK_BITS) !== 0) {
 			this.darkFor(bits);
-			waits.push(this.solidPending.get(bits & ~DARK_BITS) ?? Promise.resolve());
+			waits.push(this.solidPending.get(darkBits(bits)) ?? Promise.resolve());
 		}
 		// The water's, where there is water.
 		if (this.waterDraws.size > 0) {
 			this.waterPipesNow();
 			waits.push(this.waterPending ?? Promise.resolve());
+			if (featureOn(this.render.features, "waterSwitchesTest"))
+				waits.push(this.waterOwnFor(this.waterBits(bits)).done);
 		}
 		// Terrain's own, where the place has terrain (terrainPairFor).
 		if (this.terrainOwn.size > 0) {
-			this.terrainPairFor(bits);
-			waits.push(this.terrainPending.get(this.terrainKey(bits)) ?? Promise.resolve());
+			const wait = (b: number) => {
+				this.terrainPairFor(b);
+				waits.push(this.terrainPending.get(this.terrainKey(b)) ?? Promise.resolve());
+			};
+			wait(bits);
+			// And those its test switch draws it by (drawTerrain).
+			if (featureOn(this.render.features, "terrainGridTest")) {
+				if (this.gridCell !== null && this.hasLights) wait(gridOnlyBits(bits));
+				if ((bits & DARK_BITS) !== 0) wait(darkBits(bits));
+			}
 		}
 		// The passes built for the switches too (passFor), those the switches
 		// and the place draw, and the cube's halving where it waits for its
@@ -6019,7 +6149,10 @@ export class WebGpuView implements ViewRenderer {
 		// A CloudEffect's shadows: past the bits, see LIT_CLOUD_SHADE.
 		const shade = this.cloudShadeWanted(features) ? LIT_CLOUD_SHADE : 0;
 		// A WeatherEffect's surfaces: past those, see LIT_WEATHER.
-		return withPast(out, shade + (this.weatherCoverWanted() ? LIT_WEATHER : 0));
+		const past = shade + (this.weatherCoverWanted() ? LIT_WEATHER : 0);
+		// And without the debugging views, while none that needs them is drawn.
+		const bare = featureOn(features, "bareShadersTest") && drawnBare(this.render.mode);
+		return withPast(out, past + (bare ? LIT_BARE : 0));
 	}
 
 	private lit(kind: LitKind, desc: GPURenderPipelineDescriptor): GPURenderPipelineDescriptor {
@@ -6054,14 +6187,13 @@ export class WebGpuView implements ViewRenderer {
 						const fragment = desc.fragment!;
 						const built = {
 							...desc,
-							// As a u32: a bit at 2^31 would make the bits negative here.
 							fragment: {
 								...fragment,
 								module:
 									desc === this.litDescs[kind]
 										? this.litModule(fragment.module, bits)
 										: fragment.module,
-								constants: { ...fragment.constants, FEATURES: bits >>> 0 },
+								constants: { ...fragment.constants, ...litConstants(bits) },
 							},
 						};
 						return this.traceShaders
@@ -6083,6 +6215,7 @@ export class WebGpuView implements ViewRenderer {
 					});
 					this.litBuilt.set(bits, set);
 					this.litLast = set;
+					if (!isBare(bits)) this.litLastViews = set;
 					// The passes for the same switches next, after the set the
 					// first frame waits for rather than beside it.
 					if (bits === this.litBits())
@@ -6101,7 +6234,7 @@ export class WebGpuView implements ViewRenderer {
 			);
 			this.litPending.set(bits, pending);
 		}
-		return this.litMeanwhile();
+		return this.litMeanwhile(bits);
 	}
 
 	/**
@@ -6126,11 +6259,16 @@ export class WebGpuView implements ViewRenderer {
 	}
 
 	/**
-	 * What draws while the set for the switches compiles: the catch-all set
-	 * where built; without it, the set last built (the switches before a
-	 * change, for a moment); before any, none, and the frame is left empty.
+	 * What draws while the set for the switches compiles: the same switches'
+	 * set with the debugging views or without (LIT_BARE), whose picture is the
+	 * same; the catch-all set where built; without it, the set last built (the
+	 * switches before a change, for a moment); before any, none, and the frame
+	 * is left empty. A debugging view is never drawn by a set without them.
 	 */
-	private litMeanwhile(): Record<LitKind, GPURenderPipeline> | null {
+	private litMeanwhile(bits: number): Record<LitKind, GPURenderPipeline> | null {
+		const bare = drawnBare(this.render.mode);
+		const twin = bare ? this.litBuilt.get(asBare(bits, !isBare(bits))) : null;
+		if (twin) return twin;
 		if (
 			this.solid &&
 			this.solidWrite &&
@@ -6147,10 +6285,11 @@ export class WebGpuView implements ViewRenderer {
 				lamps: this.lampsPipe,
 				image: this.imagePipeline,
 			};
-		return this.litLast;
+		return bare ? this.litLast : this.litLastViews;
 	}
-	/** The lit set last built for some switches: see litMeanwhile. */
+	/** The lit set last built for some switches, and the last with the debugging views: see litMeanwhile. */
 	private litLast: Record<LitKind, GPURenderPipeline> | null = null;
+	private litLastViews: Record<LitKind, GPURenderPipeline> | null = null;
 
 	/**
 	 * How the pipelines for a lit key are built (litFor, solidPairFor,
@@ -8681,14 +8820,15 @@ fn at(c: vec2i) -> u32 {
 	/** Each water block's buffers, by block. */
 	private waterDraws = new Map<string, WaterDraw>();
 	/** The water's pipelines, from above (back faces left out) and from under (front faces), for these samples. */
-	private waterPipes: {
-		samples: number;
-		above: GPURenderPipeline;
-		under: GPURenderPipeline;
-	} | null = null;
+	private waterPipes: WaterPipes | null = null;
 	private waterPending: Promise<unknown> | null = null;
 	/** How they are made, for these samples: see drawWaterShare. */
 	private waterDesc: ((cull: GPUCullMode) => GPURenderPipelineDescriptor) | null = null;
+	private waterDescSamples = 0;
+	/** And those built for one set of switches (waterSwitchesTest), by samples and switches: see waterOwnFor. */
+	private waterOwn = new Map<string, { pipes: WaterPipes | null; done: Promise<unknown> }>();
+	/** The last of them built, drawn while another set's compile. */
+	private waterOwnLast: WaterPipes | null = null;
 	private waterGroup: { group: GPUBindGroup; uniform: GPUBuffer } | null = null;
 
 	setWater(blocks: readonly WaterBlock[]): void {
@@ -8714,6 +8854,7 @@ fn at(c: vec2i) -> u32 {
 			had.part?.edges?.buffer.destroy();
 		}
 		this.waterDraws = next;
+		this.placeHeld = false;
 		this.water.setBlocks(blocks);
 		if (blocks.length > 0) this.waterPipesNow();
 		this.onRedraw?.();
@@ -8792,6 +8933,7 @@ fn at(c: vec2i) -> u32 {
 	}
 
 	setWaterLook(look: WaterLook | null): void {
+		this.placeHeld = false;
 		this.water.look = look;
 		this.onRedraw?.();
 	}
@@ -8911,8 +9053,9 @@ fn at(c: vec2i) -> u32 {
 	/** Terrain's own pipeline, tested against the depth and written into none: see drawPagedGrass. */
 	private grassPipeFor(features: number): GPURenderPipeline | null {
 		const key = this.terrainKey(features);
+		const untile = this.quality.terrainUntile === true;
 		const built = this.grassPipes.get(key);
-		const desc = built ? null : this.terrainDesc("solidWrite", features, key >= 2 ** 32);
+		const desc = built ? null : this.terrainDesc("solidWrite", features, untile);
 		if (built || !desc?.depthStencil) return built ?? null;
 		const depthStencil = { ...desc.depthStencil, depthWriteEnabled: false };
 		this.buildLater(
@@ -8948,10 +9091,91 @@ fn at(c: vec2i) -> u32 {
 	 * module of their own: the place's shader and the water's (water.ts),
 	 * so no part's pipeline carries the water's code. Null while compiling.
 	 */
-	private waterPipesNow(): typeof this.waterPipes {
+	private waterPipesNow(): WaterPipes | null {
 		const samples = this.samples;
-		if (this.waterPipes?.samples === samples) return this.waterPipes;
-		if (this.waterPending) return null;
+		const every = this.waterPipes?.samples === samples ? this.waterPipes : null;
+		const own = this.waterOwnLast;
+		const shows = own && (!own.bare || drawnBare(this.render.mode));
+		const last = own?.samples === samples && shows ? own : null;
+		// Its test switch (waterSwitchesTest): built for the switches, those for
+		// every one drawing meanwhile where they are built.
+		if (featureOn(this.render.features, "waterSwitchesTest"))
+			return this.waterOwnFor(this.waterBits(this.litBits())).pipes ?? every ?? last;
+		if (every) return every;
+		if (this.waterPending) return last;
+		const desc = this.waterMade();
+		this.waterPending = this.waterBuilds(desc, false).then(
+			(pipes) => {
+				this.waterPending = null;
+				// The samples changed while they were built: built again for these.
+				this.waterPipes = pipes;
+				this.onRedraw?.();
+			},
+			(err) => {
+				this.buildsFailed++;
+				this.noteGpuError(`The water's pipelines did not build: ${String(err)}`);
+			},
+		);
+		return last;
+	}
+
+	/** The switches of a lit key that the water's shader reads, no light object lighting it. */
+	private waterBits(bits: number): number {
+		const read = bits & ~(DARK_BITS | LIT_GRID | LIT_GRID_ONCE);
+		return withPast(read, isBare(bits) ? LIT_BARE : 0);
+	}
+
+	/**
+	 * The water's pipelines built for one set of switches (FEATURES a
+	 * constant, as litFor's), null while compiling. Built for every switch, a
+	 * pixel of water carried 13 lookups of the sun's shadow for the 5 its
+	 * switches need, and over a quarter more code (24 Dec 2026).
+	 */
+	private waterOwnFor(bits: number): { pipes: WaterPipes | null; done: Promise<unknown> } {
+		const key = `${this.samples} ${bits}`;
+		const kept = this.waterOwn.get(key);
+		if (kept) return kept;
+		const made: { pipes: WaterPipes | null; done: Promise<unknown> } = {
+			pipes: null,
+			done: Promise.resolve(),
+		};
+		this.waterOwn.set(key, made);
+		const plain = this.waterMade();
+		const desc = (cull: GPUCullMode) => {
+			const from = plain(cull);
+			return { ...from, fragment: { ...from.fragment!, constants: litConstants(bits) } };
+		};
+		made.done = this.waterBuilds(desc, isBare(bits)).then(
+			(pipes) => {
+				made.pipes = pipes;
+				this.waterOwnLast = pipes;
+				this.onRedraw?.();
+			},
+			(err) => {
+				this.buildsFailed++;
+				this.noteGpuError(`The water's pipelines for ${bits} did not build: ${String(err)}`);
+			},
+		);
+		return made;
+	}
+
+	/** The two pipelines `desc` describes, built. */
+	private async waterBuilds(
+		desc: (cull: GPUCullMode) => GPURenderPipelineDescriptor,
+		bare: boolean,
+	): Promise<WaterPipes> {
+		const samples = this.samples;
+		const [above, under] = await Promise.all([
+			this.device.createRenderPipelineAsync(desc("back")),
+			this.device.createRenderPipelineAsync(desc("front")),
+		]);
+		return { samples, bare, above, under };
+	}
+
+	/** Its module, and what its shader reads, made once for these samples; how a pipeline is described from them. */
+	private waterMade(): (cull: GPUCullMode) => GPURenderPipelineDescriptor {
+		const samples = this.samples;
+		if (this.waterDesc && this.waterDescSamples === samples) return this.waterDesc;
 		const d = this.device;
 		const module = d.createShaderModule({
 			code: (this.halfOn ? HALF.on : HALF.off) + SHADER + WATER_WGSL,
@@ -9038,22 +9262,8 @@ fn at(c: vec2i) -> u32 {
 			multisample: { count: samples },
 		});
 		this.waterDesc = desc;
-		this.waterPending = Promise.all([
-			d.createRenderPipelineAsync(desc("back")),
-			d.createRenderPipelineAsync(desc("front")),
-		]).then(
-			([above, under]) => {
-				this.waterPending = null;
-				// The samples changed while they were built: built again for these.
-				this.waterPipes = { samples, above, under };
-				this.onRedraw?.();
-			},
-			(err) => {
-				this.buildsFailed++;
-				this.noteGpuError(`The water's pipelines did not build: ${String(err)}`);
-			},
-		);
-		return null;
+		this.waterDescSamples = samples;
+		return desc;
 	}
 
 	/** The water into `pass`, over the solid parts and under the see-through ones. */
@@ -11974,7 +12184,7 @@ fn at(c: vec2i) -> u32 {
 			sourced &&
 			(still || this.holdGlowAlways) &&
 			this.glowHeld &&
-			this.glowHeldLean === lean &&
+			(this.glowHeldLean === lean || this.depthMeasured) &&
 			!!this.frameVp &&
 			sameMatrix(this.frameVp, this.glowHeldVp) &&
 			// Drawn in another rectangle: the held source and the blurred glow
@@ -12056,11 +12266,47 @@ fn at(c: vec2i) -> u32 {
 			(!glowing || !!this.glowAdd);
 		const fastMove =
 			glowing && moveBase && (!dof || dofOver) && !!this.glowAdd && !!this.compositeGroup;
+		// The place the same from this view as in the last still frame, but for
+		// what is drawn over it (heldPlace): no clouds drifting, no grass
+		// swaying, no rain ringing wet surfaces.
+		const placeStill =
+			!cloudsDrift(this.lighting?.clouds) &&
+			!this.grass.swaying() &&
+			!(this.weatherCoverWanted() && weatherSplashes(this.lighting?.weather));
+		// A test switch (restWaterTest): at rest over moving water, the place is
+		// held as it was before its water, and the water and what is seen through
+		// are drawn over it each frame, the waves changing nothing under them.
+		// Without it a place with water in it was drawn whole for every frame at
+		// rest, in view or not, about three quarters of the GPU's work
+		// (24 Dec 2026). Not with an SSREffect, whose reflections show the waves,
+		// nor TAA, whose frames are each drawn from a little aside.
+		const restWater =
+			(still || this.holdGlowAlways) &&
+			featureOn(this.render.features, "restWaterTest") &&
+			this.water.moving() &&
+			placeStill &&
+			this.samples === 1 &&
+			asLit &&
+			!heat &&
+			!wire &&
+			!tinted &&
+			!this.probe &&
+			!ssrOn &&
+			!up &&
+			aaPass !== "taa";
 		// The place is drawn into its own texture first when anything is added
 		// to it after: Neon's glow, or a post effect, or a depth of field not
-		// blended over it; or a heatmap's colours.
+		// blended over it; or a heatmap's colours; or for it to be held, as the
+		// canvas cannot be copied to.
 		const glow =
-			(glowing && !fastMove) || post || (dof && !dofOver) || heat || ssrOn || sketchOn || paintOn
+			(glowing && !fastMove) ||
+			post ||
+			(dof && !dofOver) ||
+			heat ||
+			ssrOn ||
+			sketchOn ||
+			paintOn ||
+			restWater
 				? this.compositeGroup
 				: undefined;
 		const q = this.device.queue;
@@ -12257,7 +12503,9 @@ fn at(c: vec2i) -> u32 {
 			!wire &&
 			!tinted &&
 			!this.probe &&
-			!aaOn &&
+			// A pass over the frame reads the composite, not the place: allowed
+			// for the switch, and otherwise left as it was measured.
+			(!aaOn || restWater) &&
 			!up &&
 			!!this.frame &&
 			!!this.depth &&
@@ -12265,14 +12513,10 @@ fn at(c: vec2i) -> u32 {
 			// Its reflections are a frame behind what they reflect: held only
 			// once two frames from this view have been kept, so they are this view's.
 			(!ssrOn || this.ssrSeenStill >= 2) &&
-			// Clouds drifting in the wind are the place changing.
-			!cloudsDrift(this.lighting?.clouds) &&
-			// Moving waves are drawn again each frame, the place under them with them.
-			!this.water.moving() &&
-			// Swaying grass too.
-			!this.grass.swaying() &&
-			// Rain ringing wet surfaces.
-			!(this.weatherCoverWanted() && weatherSplashes(this.lighting?.weather));
+			placeStill &&
+			// Moving waves are drawn again each frame, the place under them with
+			// them, unless it is held without them.
+			(restWater || !this.water.moving());
 		const work = this.placeWorkNow();
 		const resting = still || this.holdGlowAlways;
 		const placeHeld =
@@ -12280,11 +12524,20 @@ fn at(c: vec2i) -> u32 {
 			resting &&
 			this.placeHeld &&
 			!this.genericFrame &&
+			this.placeDry === restWater &&
 			this.placeLean === lean &&
 			this.placeWork === work &&
 			sameMatrix(this.frameVp!, this.placeVp) &&
 			(!sourced || held);
-		const capture = holdable && resting && !placeHeld && !this.genericFrame;
+		// Nor kept under moving water while parts are still hidden by another
+		// view's depth (occlusionStale), as it would go on being shown so.
+		const capture =
+			holdable &&
+			resting &&
+			!placeHeld &&
+			!this.genericFrame &&
+			!this.depthMeasured &&
+			!(restWater && this.occlusionStale);
 		if (!placeHeld && !capture) this.placeHeld = false;
 		// Terrain's Clouds: their layer drawn before the place's pass, for its sky to lay over.
 		const cloudOver =
@@ -12295,6 +12548,7 @@ fn at(c: vec2i) -> u32 {
 		let pass: GPURenderPassEncoder;
 		if (placeHeld) {
 			pass = this.heldPlace(encoder, depthAfter || mistNow);
+			if (restWater) this.drawCovers(pass, camera.eye, lit, heat);
 			if (mistSplit)
 				pass = this.mistOver(
 					encoder,
@@ -12390,7 +12644,7 @@ fn at(c: vec2i) -> u32 {
 				};
 				// Terrain with its own texture lookups once they are built (see
 				// terrainPairFor); with the parts' until then.
-				const terrainPipes = this.terrainOwn.size > 0 ? this.terrainPairFor(litBits) : null;
+				const terrainPipes = this.terrainOwn.size > 0 ? this.terrainPairNow(litBits) : null;
 				const parts = terrainPipes ? this.steadyParts() : this.steady;
 				if (this.runsGrid.size === 0 && this.runsDark.size === 0) {
 					this.setLit(pass, pick(this.gridOnlyAll || this.gridOnlyForced ? grid : null));
@@ -12404,10 +12658,7 @@ fn at(c: vec2i) -> u32 {
 					this.setLit(pass, pick(null));
 					this.solids(pass, parts, false, this.runsRest);
 				}
-				if (terrainPipes) {
-					this.setLit(pass, pick(terrainPipes));
-					this.solids(pass, [...this.terrainOwn]);
-				}
+				if (terrainPipes) this.drawTerrain(pass, litBits, terrainPipes, lean);
 				if (pagedGrass.length > 0) this.drawPagedGrass(pass, litBits);
 				this.litGroup(pass, lit.solid);
 				this.drawFades(pass, lit.solid, false);
@@ -12435,39 +12686,19 @@ fn at(c: vec2i) -> u32 {
 					this.drawImages(pass, "seeThrough", camera.eye, lit.image);
 					this.litDone(pass);
 				}
-				// Terrain's water, before what is seen through: a part over it blends over it.
-				if (!heat) this.drawWater(pass, camera.eye);
-				else if (mode === "cost") this.drawWaterShare(pass, camera.eye);
-				if (show.seeThrough && heat) {
-					// Each see-through layer adds its own share, Glass's included:
-					// once its pipeline is built (deferPipeline).
-					if (this.heatAdded) {
-						pass.setPipeline(this.heatAdded);
-						this.solids(pass, this.glass);
-						this.solids(pass, this.clear);
-						this.count(this.glass);
-						this.count(this.clear);
-					}
-				} else if (show.seeThrough) {
-					if (this.glass.length > 0) {
-						pass.setPipeline(this.glassDepth);
-						this.solids(pass, this.glass);
-						this.setLit(pass, lit.glassBlended);
-						this.solids(pass, this.glass);
-						this.litDone(pass);
-						this.count(this.glass);
-					}
-					if (this.clear.length > 0) {
-						this.sortClear(camera.eye);
-						this.setLit(pass, lit.blended);
-						this.solids(pass, this.clear);
-						this.litDone(pass);
-						this.count(this.clear);
-					}
-				}
-				// The place as it is now, before its effects, kept for the still
-				// frames after: see heldPlace.
-				if (capture) pass = this.keepPlace(encoder, pass, depthAfter || mistNow, lean, work);
+				// The place as it is now, kept for the still frames after: before
+				// its water where that goes over it anew each time (restWater), else
+				// with all but its effects. See heldPlace.
+				const keep = () => {
+					// Its depth on past the pass for what reads it then, the glow's
+					// source among it where that is drawn after (drawGlow).
+					const glowAfter = sourced && !held && !glowSplit && !glowFirst;
+					const depthOn = depthAfter || mistNow || glowAfter;
+					pass = this.keepPlace(encoder, pass, depthOn, lean, work, restWater);
+				};
+				if (capture && restWater) keep();
+				this.drawCovers(pass, camera.eye, lit, heat);
+				if (capture && !restWater) keep();
 				// A MistEffect over the place and what is seen through, before its effects.
 				if (mistSplit)
 					pass = this.mistOver(
@@ -12859,6 +13090,48 @@ fn at(c: vec2i) -> u32 {
 			culling: this.cpuCulling,
 			...(this.effects && this.cpuEffects > 0 ? { fx: this.effects.steps() } : {}),
 		};
+	}
+
+	/**
+	 * What lies over the solid parts and their images: terrain's water, then
+	 * what is seen through, so a part over the water blends over it. In a
+	 * heatmap, each layer's own share.
+	 */
+	private drawCovers(
+		pass: GPURenderPassEncoder,
+		eye: number[],
+		lit: Record<LitKind, GPURenderPipeline>,
+		heat: boolean,
+	): void {
+		if (!heat) this.drawWater(pass, eye);
+		else if (this.render.mode === "cost") this.drawWaterShare(pass, eye);
+		if (!passesOf(this.render.features).seeThrough) return;
+		if (heat) {
+			// Each see-through layer adds its own share, Glass's included:
+			// once its pipeline is built (deferPipeline).
+			if (!this.heatAdded) return;
+			pass.setPipeline(this.heatAdded);
+			this.solids(pass, this.glass);
+			this.solids(pass, this.clear);
+			this.count(this.glass);
+			this.count(this.clear);
+			return;
+		}
+		if (this.glass.length > 0) {
+			pass.setPipeline(this.glassDepth);
+			this.solids(pass, this.glass);
+			this.setLit(pass, lit.glassBlended);
+			this.solids(pass, this.glass);
+			this.litDone(pass);
+			this.count(this.glass);
+		}
+		if (this.clear.length > 0) {
+			this.sortClear(eye);
+			this.setLit(pass, lit.blended);
+			this.solids(pass, this.clear);
+			this.litDone(pass);
+			this.count(this.clear);
+		}
 	}
 
 	settled(): Promise<void> {
@@ -16543,11 +16816,10 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				const fragment = desc.fragment!;
 				return this.device.createRenderPipelineAsync({
 					...desc,
-					// As a u32: see litFor.
 					fragment: {
 						...fragment,
 						module: desc === plain ? this.litModule(fragment.module, features) : fragment.module,
-						constants: { ...fragment.constants, FEATURES: features >>> 0 },
+						constants: { ...fragment.constants, ...litConstants(features) },
 					},
 				});
 			});
@@ -16572,9 +16844,33 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private terrainPairs = new Map<number, SolidPair | null>();
 	private terrainPending = new Map<number, Promise<unknown>>();
 
-	/** Terrain's pipelines' key: the switches' bits as a u32, and past them whether the level varies its textures (UNTILE). */
+	/**
+	 * Terrain's pipelines' key: the switches' bits as a u32, and past them
+	 * whether the level varies its textures (UNTILE), and all a lit key has
+	 * there. Without a WeatherEffect's and the clouds' shadows' bits, which it
+	 * left out until 1.1.0-rc.32, ground drawn before one was turned on stayed
+	 * dry, and unshaded, until the place was opened again.
+	 */
 	private terrainKey(features: number): number {
-		return (features >>> 0) + (this.quality.terrainUntile === true ? 2 ** 32 : 0);
+		const untile = this.quality.terrainUntile === true ? 2 ** 32 : 0;
+		return (features >>> 0) + untile + pastBits(features);
+	}
+
+	/**
+	 * terrainPairFor's, or while they compile the same switches' with the
+	 * debugging views or without, as litMeanwhile, or without the weather and
+	 * the clouds' shadows: the parts' pipelines, drawn for want of any, map
+	 * terrain's textures another way.
+	 */
+	private terrainPairNow(features: number): SolidPair | null {
+		const own = this.terrainPairFor(features);
+		if (own) return own;
+		const kept = (bits: number) => this.terrainPairs.get(this.terrainKey(bits));
+		const plain = plainBits(features);
+		const bare = drawnBare(this.render.mode)
+			? (kept(asBare(features, !isBare(features))) ?? kept(asBare(plain, true)))
+			: null;
+		return bare ?? kept(plain) ?? null;
 	}
 
 	/**
@@ -16585,7 +16881,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	 */
 	private terrainPairFor(features: number): SolidPair | null {
 		const key = this.terrainKey(features);
-		const untile = key >= 2 ** 32;
+		const untile = this.quality.terrainUntile === true;
 		const built = this.terrainPairs.get(key);
 		if (built !== undefined) return built;
 		this.terrainPairs.set(key, null);
@@ -16636,12 +16932,70 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				module: desc === plain ? this.litModule(fragment.module, features) : fragment.module,
 				constants: {
 					...fragment.constants,
-					FEATURES: features >>> 0,
+					...litConstants(features),
 					TERRAIN: 1,
 					UNTILE: untile ? 1 : 0,
 				},
 			},
 		};
+	}
+
+	/**
+	 * Terrain's blocks and its grass, by terrain's own pipelines (`own`). With
+	 * its test switch (terrainGridTest), split as cull split the parts: what is
+	 * inside the light grid drawn grid-only, what no light reaches with no
+	 * light objects' code, and the rest as before; each by `own` until its
+	 * pipelines are built. A block is one draw of one chunk, so the split adds
+	 * no draws. Cliffside Haven's ground covers 58 to 96% of a view and no
+	 * light reaches 56 of its 82 blocks, yet every pixel of it was drawn by a
+	 * program holding the loop over the light objects (24 Dec 2026).
+	 */
+	private drawTerrain(
+		pass: GPURenderPassEncoder,
+		features: number,
+		own: SolidPair,
+		lean: boolean,
+	): void {
+		const pick = (p: SolidPair | null) => {
+			const use = p ?? own;
+			return lean ? use.solidWrite : use.solid;
+		};
+		const ground = [...this.terrainOwn];
+		const split = featureOn(this.render.features, "terrainGridTest");
+		if (!split) {
+			this.setLit(pass, pick(own));
+			this.solids(pass, ground);
+			return;
+		}
+		const grid = this.gridOnlyBox ? this.terrainGridFor(features) : null;
+		if (this.runsGrid.size === 0 && this.runsDark.size === 0) {
+			this.setLit(pass, pick(this.gridOnlyAll || this.gridOnlyForced ? grid : null));
+			this.solids(pass, ground);
+			return;
+		}
+		// A group with none of the ground in view is passed over, its pipeline not set.
+		const drawn = (by: Map<object, number[]>) => ground.filter((d) => (by.get(d)?.length ?? 0) > 0);
+		const inGrid = drawn(this.runsGrid);
+		if (inGrid.length > 0) {
+			this.setLit(pass, pick(grid));
+			this.solids(pass, inGrid, false, this.runsGrid);
+		}
+		const dark = drawn(this.runsDark);
+		if (dark.length > 0) {
+			this.setLit(pass, pick(this.terrainPairFor(darkBits(features))));
+			this.solids(pass, dark, false, this.runsDark);
+		}
+		// The rest, and a draw in no group, whole.
+		const rest = ground.filter((d) => this.runsRest.get(d)?.length !== 0);
+		if (rest.length > 0) {
+			this.setLit(pass, pick(own));
+			this.solids(pass, rest, false, this.runsRest);
+		}
+	}
+
+	/** Terrain's pipelines for these switches, grid-only, as gridOnlyFor; null with no grid or while compiling. */
+	private terrainGridFor(bits: number): SolidPair | null {
+		return (bits & LIT_GRID) === 0 ? null : this.terrainPairFor(gridOnlyBits(bits));
 	}
 
 	/** The camera's draws without terrain's, kept for the list they were taken from. */
@@ -16673,14 +17027,12 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 
 	/** The solid parts' pipelines for these switches, grid-only (LIT_GRID_ONLY); null with no grid or while compiling. */
 	private gridOnlyFor(bits: number): SolidPair | null {
-		return (bits & LIT_GRID) === 0
-			? null
-			: this.solidPairFor(keepShade(bits, bits | LIT_GRID_ONLY));
+		return (bits & LIT_GRID) === 0 ? null : this.solidPairFor(gridOnlyBits(bits));
 	}
 
 	/** The solid parts' pipelines for these switches less every light object's code; null while compiling. */
 	private darkFor(bits: number): SolidPair | null {
-		return this.solidPairFor(keepShade(bits, bits & ~DARK_BITS));
+		return this.solidPairFor(darkBits(bits));
 	}
 
 	/** Where each light can light (lightBounds), before the grid's spread. */

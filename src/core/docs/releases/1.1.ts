@@ -17,10 +17,14 @@ export const RELEASES_1_1: Release[] = [
 		],
 		changed: [
 			"New in the Rendering panel's Tests, all off: Tight strokes, Oil: small shader, Oil: half-size paint and Rest painted views. They aim to make painted looks faster and cooler on tablets. WebGPU.",
+			"Five more in Tests, all off: Terrain lights from the grid, Shaders without debug views, Rest under moving water, Water built for its switches, and Skip glow with no Neon in view (WebGL2).",
+			"Automatic picks the depth path for a still camera more accurately. Each device measures again once.",
+			"The Rendering panel's steps and debugging presets no longer turn Tests on.",
 		],
 		fixed: [
 			"Sketch lines no longer leave ghosts behind them when the view runs slowly.",
 			"PainterlyEffect's strokes settle as quickly at a low frame rate as at a high one.",
+			"Terrain gets wet, snowy or shaded by clouds as soon as you turn them on.",
 			"A search in Settings that finds nothing says so.",
 		],
 	},

@@ -77,6 +77,11 @@ describe("the Rendering panel's switches", () => {
 			"oilSmallTest",
 			"oilHalfTest",
 			"paintRestTest",
+			"terrainGridTest",
+			"bareShadersTest",
+			"restWaterTest",
+			"waterSwitchesTest",
+			"glowInViewTest",
 			"sunThroughThin",
 			"skyThroughWalls",
 			"occlusionCulling",
@@ -87,6 +92,11 @@ describe("the Rendering panel's switches", () => {
 		expect(FEATURES.filter((i) => i.label.endsWith("(test)")).length).toBe(
 			FEATURE_GROUPS[0].features.length,
 		);
+		// On trial: turned on by hand alone, by no step or preset.
+		for (const i of FEATURE_GROUPS[0].features) {
+			for (let n = 0; n <= RENDER_STEPS.length; n++) expect(upToStep(n)[i.key]).toBe(false);
+			for (const p of RENDER_PRESETS) expect(p.features[i.key]).toBe(false);
+		}
 		expect(FEATURES.some((i) => i.fix)).toBe(true);
 		expect(new Set(FEATURES.map((i) => i.key)).size).toBe(FEATURES.length);
 		for (let s = 1; s <= RENDER_STEPS.length; s++)

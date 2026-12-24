@@ -126,8 +126,19 @@ function handOver(): void {
 	post({ kind: "event", event: "kept", data: { taken: true } });
 }
 
-/** What the projects list should say went wrong as the page opened. */
-let bootTrouble: string | null = null;
+/**
+ * What the projects list should say went wrong as the page opened, and of
+ * which project: said while it is so, and not for as long as the page is.
+ */
+let bootTrouble: { id: string; text: string; elsewhere?: boolean } | null = null;
+
+/** `bootTrouble`, while its project is still kept, and still in another tab where that is it. */
+function troubleNow(projects: { id: string }[], elsewhere: Set<string>): string | null {
+	const { id, text, elsewhere: tab } = bootTrouble ?? {};
+	if (id === undefined || !projects.some((one) => one.id === id) || (tab && !elsewhere.has(id)))
+		bootTrouble = null;
+	return bootTrouble && (text ?? null);
+}
 
 /** Where project `id` is written, which becomes the one the next visit opens once it is. */
 function keeping(id: string): Persistence {
@@ -212,11 +223,14 @@ const ready = (async () => {
 	const moved = await alone(navigator.locks, "roswaal-move", () => kept.adopt()).catch(() => null);
 	// One that could not be moved is used where it is.
 	if (moved?.failure)
-		bootTrouble = `Your project could not be moved to the new storage: ${moved.failure} It still opens from the old one. Export it to be safe.`;
+		bootTrouble = {
+			id: OLD_ID,
+			text: `Your project could not be moved to the new storage: ${moved.failure} It still opens from the old one. Export it to be safe.`,
+		};
 	let last = moved?.failure ? OLD_ID : await kept.current().catch(() => null);
 	// Waited for a little: on a reload, the page before this may still be letting go.
 	if (last !== null && !(await tabs.take(last, BOOT_WAIT_MS))) {
-		bootTrouble = "Your last project is open in another tab.";
+		bootTrouble = { id: last, text: "Your last project is open in another tab.", elsewhere: true };
 		last = null;
 	}
 	if (last !== null) await kept.claim(last).catch(() => undefined);
@@ -227,8 +241,10 @@ const ready = (async () => {
 		keptId = last;
 	} else if (from?.failure) {
 		// Left as it is, and still on the list; what opens instead is kept apart from it.
-		bootTrouble = `The last project could not be read: ${from.failure}`;
-		if (last !== null) tabs.release(last);
+		if (last !== null) {
+			bootTrouble = { id: last, text: `The last project could not be read: ${from.failure}` };
+			tabs.release(last);
+		}
 	}
 	// What opens in its place is this tab's from the start, though nothing is stored yet.
 	if (keptId !== last || !stored) await tabs.take(keptId);
@@ -434,6 +450,8 @@ async function openBeside(
 		keptId = id;
 		handedOver = false;
 		keptChanges = volume.changes;
+		// Another was wanted instead, so where the last one is no longer matters.
+		if (bootTrouble?.elsewhere) bootTrouble = null;
 		return project;
 	} catch (err) {
 		// Back to what was open, so a project that would not open costs
@@ -553,7 +571,7 @@ async function keptAnswer(message: KeptMessage): Promise<Reply> {
 				projects,
 				folder: !usingVolume(),
 				downloads: await kept.downloads(),
-				trouble: bootTrouble,
+				trouble: troubleNow(projects, elsewhere),
 			},
 		};
 	} catch (err) {

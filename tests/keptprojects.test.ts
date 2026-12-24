@@ -394,6 +394,26 @@ describe("two tabs", () => {
 		expect(stored("two")?.files["/two/src/a.luau"]).toBe("return 'second'\n");
 	}, 10_000);
 
+	it("say the last project is in another only while it is", async () => {
+		const first = await visit();
+		await first.zip("one", "return 1\n");
+		const second = await visit({ beside: true });
+		const third = await visit({ beside: true });
+		expect((await second.shelf()).trouble).toContain("another tab");
+		expect((await third.shelf()).trouble).toContain("another tab");
+		// Said no more once this tab opens something else.
+		await third.zip("two", "return 2\n");
+		expect((await third.shelf()).trouble).toBeNull();
+		expect((await second.shelf()).trouble).toContain("another tab");
+		// Nor once the other tab is shut: the browser lets go of its locks.
+		for (const [name, held] of table) if (held.tab === first.key) table.delete(name);
+		const shelf = await second.shelf();
+		expect(shelf.trouble).toBeNull();
+		expect(shelf.projects.find((p) => p.name === "one")?.elsewhere).toBe(false);
+		expect((await second.open("one")).payload.root).toBe("/one");
+		expect((await second.shelf()).trouble).toBeNull();
+	}, 15_000);
+
 	it("keep no copy of the demo that opens in a project's place", async () => {
 		const first = await visit();
 		await first.zip("one", "return 1\n");

@@ -6282,7 +6282,11 @@ export class ViewportController {
 							: null
 					: null;
 			const depthPath = measuring ? measuring.next() : null;
-			if (depthPath) this.view.setDepthPath?.(depthPath, depthPath);
+			// Still frames with the glow's source held between turns, as it is at rest.
+			if (depthPath)
+				this.view.setDepthPath?.(depthPath, depthPath, {
+					measuring: measuring === this.stillDepth,
+				});
 			else this.applyDepthPaths();
 			this.videoWants(now);
 			this.drawOnce(now, true);

@@ -4799,13 +4799,21 @@ export class WebGpuView implements ViewRenderer {
 	 * 2.7 ms faster in another (24 Nov). A profile times both.
 	 */
 	private depthPath: "auto" | "full" | "lean" = "auto";
-	setDepthPath(path: "auto" | "full" | "lean", still: "auto" | "full" | "lean" = path): void {
+	setDepthPath(
+		path: "auto" | "full" | "lean",
+		still: "auto" | "full" | "lean" = path,
+		{ measuring = false }: { measuring?: boolean } = {},
+	): void {
 		// Given every frame (the controller's applyDepthPaths): the glow's held
 		// source let go only when a path changes, or it was never held at rest.
+		// Not while the two take turns to be timed: let go at each turn, the
+		// source was drawn again in 39 of 40 timed frames, by lean in a pass that
+		// splits the place's, where a frame at rest draws none (24 Dec 2026).
 		if (path !== this.depthPath || still !== this.stillDepthPath) {
-			this.glowHeld = false;
+			if (!measuring) this.glowHeld = false;
 			this.placeHeld = false;
 		}
+		this.depthMeasured = measuring;
 		this.depthPath = path;
 		this.stillDepthPath = still;
 	}
@@ -4816,6 +4824,12 @@ export class WebGpuView implements ViewRenderer {
 	 * moving frames Automatic measures had chosen full.
 	 */
 	private stillDepthPath: "auto" | "full" | "lean" = "auto";
+	/**
+	 * The paths take turns on still frames to be timed (setDepthPath): the
+	 * glow's source is held whichever drew it, and the place is not kept, as a
+	 * place held at rest is drawn by neither.
+	 */
+	private depthMeasured = false;
 	leanDepth(): boolean {
 		return (this.eyeMoving ? this.depthPath : this.stillDepthPath) === "lean";
 	}
@@ -12110,7 +12124,7 @@ fn at(c: vec2i) -> u32 {
 			sourced &&
 			(still || this.holdGlowAlways) &&
 			this.glowHeld &&
-			this.glowHeldLean === lean &&
+			(this.glowHeldLean === lean || this.depthMeasured) &&
 			!!this.frameVp &&
 			sameMatrix(this.frameVp, this.glowHeldVp) &&
 			// Drawn in another rectangle: the held source and the blurred glow
@@ -12462,6 +12476,7 @@ fn at(c: vec2i) -> u32 {
 			resting &&
 			!placeHeld &&
 			!this.genericFrame &&
+			!this.depthMeasured &&
 			!(restWater && this.occlusionStale);
 		if (!placeHeld && !capture) this.placeHeld = false;
 		// Terrain's Clouds: their layer drawn before the place's pass, for its sky to lay over.

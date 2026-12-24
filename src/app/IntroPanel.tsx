@@ -731,7 +731,7 @@ export function IntroPanel(props: IntroPanelProps) {
 											openEntry
 												? `Open now · ${sizeText(openEntry.bytes)}`
 												: shelf?.folder
-													? "Open now · A folder on your machine"
+													? "Open now · A folder"
 													: "Open now"
 										}
 										picture={pictures[own]}

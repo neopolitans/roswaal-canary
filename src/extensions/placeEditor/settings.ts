@@ -465,7 +465,7 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 				title: "Sky shade distance",
 				help: "How far away roofs and rooms are shaded.",
 				detail:
-					"Shorter is faster. Automatic is 192 studs on a touch screen, and Unlimited elsewhere.",
+					"Shorter is faster. Automatic is 512 studs, and Unlimited from Level 24.",
 				type: "choice",
 				default: "auto",
 				choices: VIEWPORT_SKY_REACHES,

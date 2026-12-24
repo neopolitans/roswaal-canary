@@ -25,6 +25,7 @@ export const RELEASES_1_1: Release[] = [
 			"A banner says when the website was updated while a page was open, with Refresh, which saves first.",
 		],
 		changed: [
+			"Settings says what each setting gives you, in fewer words, and some have clearer names.",
 			"On WebGL2 in Chrome and Edge on Windows, each pixel of the 3D view takes less work to draw.",
 			"On a Windows laptop with a Snapdragon processor, Render scale is Dynamic by default.",
 			"On WebGL2, Dynamic render scale holds the display's frame rate, and no longer goes back and forth between two sizes.",
@@ -36,7 +37,7 @@ export const RELEASES_1_1: Release[] = [
 			"A change made right after picking hundreds of instances no longer waits for Properties.",
 			"Undo is no longer greyed out after an edit when a project's place is opened again.",
 			"How many are picked is said in full beside the cross, on a full-size iPad too.",
-			"With Show last project on startup on, a second tab opens on the gallery when another has the last project, and not on an empty one.",
+			"With Start with the last project on, a second tab opens on the gallery when another has the last project, and not on an empty one.",
 			"An old copy of the website kept by the browser opens on the projects gallery, and not on the start page of an installed Roswaal.",
 		],
 		affects: ["editor"],

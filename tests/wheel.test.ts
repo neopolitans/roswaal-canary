@@ -22,6 +22,7 @@ import {
 import {
 	GesturePinch,
 	MIN_DIST,
+	TrackpadSense,
 	wheelScroll,
 	zoomThrough,
 } from "../src/extensions/placeEditor/app/viewport/tools.js";
@@ -338,5 +339,74 @@ describe("a trackpad's orbit in the 3D view", () => {
 		expect(zoomThrough(0.5, 2)).toEqual({ dist: 1, advance: 0 });
 		// No factor to speak of moves nothing.
 		expect(zoomThrough(10, Number.NaN)).toEqual({ dist: 10, advance: 0 });
+	});
+});
+
+describe("a trackpad told from a mouse, where the browser does not say", () => {
+	/** Scrolls 16 ms apart, `at` apart from the last run, as `wheelDelta` pairs. */
+	const run = (sense: TrackpadSense, at: number, list: [number, number][], ctrlKey = false) =>
+		list.map(([x, y], i) =>
+			sense.read({
+				deltaX: -x / 1.2,
+				deltaY: -y / 1.2,
+				deltaMode: 0,
+				ctrlKey,
+				timeStamp: at + i * 16,
+				wheelDeltaX: x,
+				wheelDeltaY: y,
+			}),
+		);
+
+	it("takes a wheel's notches for a mouse, fast or slow, and a finer wheel's parts", () => {
+		const sense = new TrackpadSense();
+		expect(
+			run(sense, 0, [
+				[0, 120],
+				[0, 240],
+				[0, -120],
+			]),
+		).toEqual([false, false, false]);
+		expect(
+			run(sense, 1000, [
+				[0, 15],
+				[0, 30],
+				[0, 60],
+			]),
+		).toEqual([false, false, false]);
+	});
+
+	it("knows fingers from the first event that no wheel sends, and through the run", () => {
+		const sense = new TrackpadSense();
+		expect(
+			run(sense, 0, [
+				[0, 4],
+				[0, 60],
+				[0, 120],
+				[2, 31],
+			]),
+		).toEqual([true, true, true, true]);
+		// The next swipe's first event could be a fine wheel's: it is as the last was.
+		expect(run(sense, 1000, [[0, 15]])).toEqual([true]);
+	});
+
+	it("goes back to a mouse at a run that begins on a notch, and at lines", () => {
+		const sense = new TrackpadSense();
+		run(sense, 0, [[0, 4]]);
+		expect(run(sense, 1000, [[0, -120]])).toEqual([false]);
+		run(sense, 2000, [[3, 4]]);
+		expect(
+			sense.read({ deltaX: 0, deltaY: 3, deltaMode: 1, ctrlKey: false, timeStamp: 3000 }),
+		).toBe(false);
+	});
+
+	it("learns nothing from a pinch", () => {
+		expect(run(new TrackpadSense(), 0, [[0, 7]], true)).toEqual([false]);
+	});
+
+	it("orbits, and with Shift pans, even where a swipe's step is a round hundred", () => {
+		const way = { fingers: true };
+		expect(wheelScroll(ev({ deltaY: 100 }), 600, true, way).kind).toBe("orbit");
+		expect(wheelScroll(ev({ deltaY: 7, shiftKey: true }), 600, true, way).kind).toBe("pan");
+		expect(wheelScroll(ev({ deltaY: 7, ctrlKey: true }), 600, true, way).kind).toBe("zoom");
 	});
 });

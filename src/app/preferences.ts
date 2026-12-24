@@ -494,7 +494,7 @@ export const WHEEL_CHOICES: { value: WheelChoice; label: string; what: string }[
 	{
 		value: "auto",
 		label: "Automatic",
-		what: "Pans on a Mac, iPad or Chromebook, zooms elsewhere.",
+		what: "Pans on a Mac, iPad or Chromebook, zooms elsewhere. In the 3D view, a trackpad always orbits.",
 	},
 	{
 		value: "pan",

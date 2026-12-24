@@ -17,7 +17,7 @@ export const RELEASES_1_1: Release[] = [
 			"A phone held sideways has the 3D view's tools down its two sides, and touch sticks appear where your thumbs land.",
 			"Hide, on a phone held sideways, leaves Move, Rotate, Scale and Undo, for more of the view.",
 			"On a touch screen, the sticks and Up and Down can be moved to where your thumbs rest: Settings › Editing places › Touch controls. Upright and sideways are saved apart.",
-			"Alt, Shift and a drag pans the 3D view, for a trackpad.",
+			"On a Windows laptop's trackpad, two fingers turn the 3D view's camera, with Shift pan it, and a pinch zooms. Alt, Shift and a drag pans too.",
 			"Up and Down can follow the camera's own up, with E and Q: Vertical or Camera, in the card behind the axes button.",
 			"A project open in another tab says so across its picture in the gallery.",
 			"A banner says when the website was updated while a page was open, with Refresh, which saves first.",

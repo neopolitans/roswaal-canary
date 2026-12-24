@@ -249,6 +249,7 @@ import {
 	type RiseBy,
 	showsHandles,
 	type Tool,
+	TrackpadSense,
 	toolAfter,
 } from "./tools.js";
 import { trickle } from "./trickle.js";
@@ -8874,6 +8875,9 @@ export class ViewportController {
 		// read again after a pause.
 		let scrollAt = Number.NEGATIVE_INFINITY;
 		let scrollPans = false;
+		// Automatic, on a machine whose wheel zooms: a trackpad's fingers still orbit.
+		let senses = false;
+		const trackpad = new TrackpadSense();
 		let flips = { flipX: false, flipY: false };
 		const mac = isMac();
 		// Safari's trackpad pinch: see GesturePinch. Each event is cancelled, so
@@ -8908,10 +8912,16 @@ export class ViewportController {
 				if (e.timeStamp - scrollAt > 500) {
 					const prefs = readPreferences();
 					scrollPans = wheelAction(prefs.wheel) === "pan";
+					senses = prefs.wheel === "auto" && !scrollPans;
 					flips = { flipX: prefs.flipOrbitX, flipY: prefs.flipOrbitY };
 				}
 				scrollAt = e.timeStamp;
-				const scroll = wheelScroll(e, el.clientHeight, scrollPans, { ...flips, mac });
+				const fingers = trackpad.read(e) && senses;
+				const scroll = wheelScroll(e, el.clientHeight, scrollPans || fingers, {
+					...flips,
+					mac,
+					fingers,
+				});
 				if (scroll.kind === "speed") {
 					if (scroll.d !== 0)
 						this.setSpeed(this.state.speed * (scroll.d > 0 ? 1 / SPEED_NOTCH : SPEED_NOTCH));

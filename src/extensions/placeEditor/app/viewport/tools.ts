@@ -78,6 +78,8 @@ export interface ScrollWay {
 	 * the author found right on a MacBook, where up and down already were.
 	 */
 	mac?: boolean;
+	/** Known to be a trackpad's fingers (`TrackpadSense`): never a mouse wheel's notch. */
+	fingers?: boolean;
 }
 
 /**
@@ -129,6 +131,8 @@ export function zoomThrough(
  * with it changes the speed. A pinch, which browsers send as a scroll with
  * Ctrl held, zooms on any machine, and so does a mouse wheel's notch.
  * Safari's pinch is read from its gesture events instead: see `GesturePinch`.
+ * On other machines Automatic orbits once the scrolling is known to be a
+ * trackpad's: see `TrackpadSense`.
  * `way.flipX` and `way.flipY`, Settings' two flips, turn the orbit round, each
  * way on its own: which is right depends on the machine, its natural
  * scrolling and the hand.
@@ -146,7 +150,9 @@ export function wheelScroll(
 	const dx = e.deltaX * unit;
 	const dy = e.deltaY * unit;
 	// A notch: whole lines, or a whole 100 or 120 pixels straight down.
-	const notch = e.deltaMode !== 0 || (dx === 0 && dy !== 0 && (dy % 100 === 0 || dy % 120 === 0));
+	const notch =
+		!way.fingers &&
+		(e.deltaMode !== 0 || (dx === 0 && dy !== 0 && (dy % 100 === 0 || dy % 120 === 0)));
 	if (e.ctrlKey || e.metaKey) {
 		// A pinch arrives as small steps and follows the fingers; a notch is one step.
 		return { kind: "zoom", factor: notch ? Math.exp(Math.sign(dy) * 0.12) : Math.exp(dy * 0.01) };
@@ -163,6 +169,42 @@ export function wheelScroll(
 	const up = way.flipY ? 0.6 : -0.6;
 	return { kind: "orbit", dx: dx * across, dy: dy * up };
 }
+
+/**
+ * Whether scrolling comes from a trackpad, on a machine that could have either
+ * (a Windows laptop), where the browser does not say.
+ *
+ * A mouse wheel turns in notches of 120 in `wheelDelta`, whatever the display's
+ * scaling, and a finer one in even parts of it: 15, 30, 60. Fingers send any
+ * number, and often both ways at once. One such event tells, and holds for the
+ * run it is in; a run that begins on a whole notch is a mouse's. A run that
+ * could be either is taken as the last one was.
+ */
+export class TrackpadSense {
+	private fingers = false;
+	private last = Number.NEGATIVE_INFINITY;
+
+	read(
+		e: Pick<WheelEvent, "deltaX" | "deltaY" | "deltaMode" | "ctrlKey" | "timeStamp"> & {
+			wheelDeltaX?: number;
+			wheelDeltaY?: number;
+		},
+	): boolean {
+		const begins = e.timeStamp - this.last > RUN;
+		this.last = e.timeStamp;
+		// A pinch comes with Ctrl from a trackpad, and Ctrl and a wheel is a mouse's: neither tells.
+		if (e.ctrlKey) return this.fingers;
+		const x = Math.abs(e.wheelDeltaX ?? e.deltaX);
+		const y = Math.abs(e.wheelDeltaY ?? e.deltaY);
+		if (e.deltaMode !== 0) this.fingers = false;
+		else if ((x !== 0 && y !== 0) || x % 15 !== 0 || y % 15 !== 0) this.fingers = true;
+		else if (begins && x + y !== 0 && x % 120 === 0 && y % 120 === 0) this.fingers = false;
+		return this.fingers;
+	}
+}
+
+/** Scrolls closer together than this, in milliseconds, are one run. */
+const RUN = 200;
 
 /**
  * A trackpad pinch in Safari on a Mac, read from its gesture events.

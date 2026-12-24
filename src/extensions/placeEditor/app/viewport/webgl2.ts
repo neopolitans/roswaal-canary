@@ -43,6 +43,7 @@ import {
 } from "../../core/terrainGrass.js";
 import { type TerrainBlock, terrainRow } from "../../core/terrainScene.js";
 import { WATER_VERTEX, type WaterBlock, type WaterLook } from "../../core/terrainWater.js";
+import { ADORN_GLSL_FRAGMENT, ADORN_GLSL_VERTEX, adornDraws, adornMesh } from "./adornments.js";
 import {
 	AA_GLSL,
 	AA_VS,
@@ -99,7 +100,6 @@ import {
 	visibleRuns,
 	WEBGL2_RUN_GAP,
 } from "./culling.js";
-import { ADORN_GLSL_FRAGMENT, ADORN_GLSL_VERTEX, adornDraws, adornMesh } from "./adornments.js";
 import { GlEffects } from "./effectsGl.js";
 import { boxEdges, featureEdges, meshFor, sceneGlows } from "./geometry.js";
 import { canvasBytes, GpuMemory, trackWebGl2 } from "./gpuMemory.js";
@@ -158,8 +158,8 @@ import {
 } from "./rowMoves.js";
 import {
 	MASK_PICKED,
-	type Silhouette,
 	SILHOUETTE_TAPS,
+	type Silhouette,
 	silhouetteRows,
 	silhouetteTapList,
 } from "./silhouette.js";
@@ -585,6 +585,16 @@ vec3 lavaLight(float m) { return mix(LAVA, LAVA_HOT, m * m) * m; }
 // A surface in its material, as WebGpuView's \`surface\` draws it.
 // The place's depth from each sky direction, and the sun's last, as WebGpuView's skySees.
 const SKY_VIS = `
+// A shadow map's one level, read as it is. On Direct3D 11 (LEVEL_TAPS: see
+// source) texture() is a gradient read, and ANGLE runs both ways of every
+// branch round one: each pixel worked out the heatmaps' lights, the sun's
+// shadow on faces turned from it and the far and near sky maps both, and threw
+// them away. Gradients of nothing read the same texels, and branch.
+#ifdef LEVEL_TAPS
+#define shadowTap(map, at) textureGrad(map, at, vec2(0.0), vec2(0.0))
+#else
+#define shadowTap(map, at) texture(map, at)
+#endif
 uniform highp sampler2DArrayShadow skyMaps;
 uniform mat4 skyViews[${SKY_LAYERS}];
 uniform vec4 skyInfo;
@@ -603,13 +613,13 @@ float skySeesIn(int k, vec3 p, vec4 info) {
 	vec2 o = vec2(cos(a), sin(a)) * spread;
 	vec2 h = vec2(-o.y, o.x) * 0.5;
 	float depth = q.z - info.y * 0.25;
-	float seen = 0.25 * (texture(skyMaps, vec4(q.xy + o, float(k), depth)) + texture(skyMaps, vec4(q.xy - o, float(k), depth)) + texture(skyMaps, vec4(q.xy + h, float(k), depth)) + texture(skyMaps, vec4(q.xy - h, float(k), depth)));
+	float seen = 0.25 * (shadowTap(skyMaps, vec4(q.xy + o, float(k), depth)) + shadowTap(skyMaps, vec4(q.xy - o, float(k), depth)) + shadowTap(skyMaps, vec4(q.xy + h, float(k), depth)) + shadowTap(skyMaps, vec4(q.xy - h, float(k), depth)));
 	// Only parts within SKY_REACH above the camera, as WebGpuView's skySeesIn.
 	if (k == ${SKY_VIEWS}) return seen;
 	float rise = (k == 0 || k == ${SKY_NEAR_LAYER}) ? 1.0 : 0.70711;
 	float along = (L[6].y + ${SKY_REACH}.0 - p.y) / rise;
 	if (along <= 0.0) return 1.0;
-	float within = texture(skyMaps, vec4(q.xy, float(k), q.z - along * info.y * 0.5));
+	float within = shadowTap(skyMaps, vec4(q.xy, float(k), q.z - along * info.y * 0.5));
 	return clamp(seen + 1.0 - within, 0.0, 1.0);
 }
 // As skySeesIn with one tap, not four: Ambient lighting's Grid past the cells.
@@ -617,12 +627,12 @@ float skySeesOne(int k, vec3 p, vec4 info) {
 	vec4 c = skyViews[k] * vec4(p, 1.0);
 	vec3 q = c.xyz * 0.5 + 0.5;
 	if (any(lessThan(q.xy, vec2(0.0))) || any(greaterThan(q, vec3(1.0)))) return 1.0;
-	float seen = texture(skyMaps, vec4(q.xy, float(k), q.z - info.y * 0.25));
+	float seen = shadowTap(skyMaps, vec4(q.xy, float(k), q.z - info.y * 0.25));
 	if (k == ${SKY_VIEWS}) return seen;
 	float rise = (k == 0 || k == ${SKY_NEAR_LAYER}) ? 1.0 : 0.70711;
 	float along = (L[6].y + ${SKY_REACH}.0 - p.y) / rise;
 	if (along <= 0.0) return 1.0;
-	float within = texture(skyMaps, vec4(q.xy, float(k), q.z - along * info.y * 0.5));
+	float within = shadowTap(skyMaps, vec4(q.xy, float(k), q.z - along * info.y * 0.5));
 	return clamp(seen + 1.0 - within, 0.0, 1.0);
 }
 // The place's lights, as WebGpuView's partLights: five texels a light, a row
@@ -872,9 +882,9 @@ float cascadeSees(int k, vec3 p, vec3 n) {
 	float r = max((soft ? cascSoft.z : cascFar.w) / texel, 1.5) / float(textureSize(sunMaps, 0).x);
 	// As WebGpuView's: four taps, and the other four only at a shadow's soft edge.
 	float seen = 0.0;
-	for (int j = 0; j < 4; j++) seen += texture(sunMaps, vec4(q.xy + POISSON[j] * r, float(k), q.z - 0.00005));
+	for (int j = 0; j < 4; j++) seen += shadowTap(sunMaps, vec4(q.xy + POISSON[j] * r, float(k), q.z - 0.00005));
 	if (seen < 0.001 || seen > 3.999) return seen / 4.0;
-	for (int j = 4; j < 8; j++) seen += texture(sunMaps, vec4(q.xy + POISSON[j] * r, float(k), q.z - 0.00005));
+	for (int j = 4; j < 8; j++) seen += shadowTap(sunMaps, vec4(q.xy + POISSON[j] * r, float(k), q.z - 0.00005));
 	return seen / 8.0;
 }
 float sunSeesAt(vec3 p, vec3 n, float d);
@@ -2657,6 +2667,8 @@ export class WebGl2View implements ViewRenderer {
 	 * depth first and lit only where nearest. Null elsewhere: log depth.
 	 */
 	private clipControl: ClipControl | null = null;
+	/** The browser draws WebGL through Direct3D 11, as ANGLE says in the renderer's name. */
+	private direct3d11 = false;
 	/** The depth test that keeps the nearer surface, and the one that keeps an equal one too. */
 	private nearer = 0x0201;
 	private nearerOrEqual = 0x0203;
@@ -4346,6 +4358,9 @@ export class WebGl2View implements ViewRenderer {
 		});
 		if (!gl) throw new Error("no WebGL2");
 		this.gl = gl;
+		const named = gl.getExtension("WEBGL_debug_renderer_info");
+		this.direct3d11 =
+			named !== null && /Direct3D11/.test(String(gl.getParameter(named.UNMASKED_RENDERER_WEBGL)));
 		// A triangle's flat values from its first corner, as Metal takes them.
 		// WebGL's own is the last, and Safari's Metal then rewrites the indices
 		// of each draw from a program with flat values into buffers of its own.
@@ -5794,11 +5809,21 @@ export class WebGl2View implements ViewRenderer {
 			: "logarithmic, written by each pixel (no EXT_clip_control)";
 	}
 
-	/** A shader's source with LOG_DEPTH defined where depth is not reversed. */
+	/**
+	 * A shader's source with LOG_DEPTH defined where depth is not reversed, and
+	 * LEVEL_TAPS where the browser draws through Direct3D 11 (Chrome and Edge on
+	 * Windows): see shadowTap. Elsewhere texture() stays, untested otherwise.
+	 */
 	private source(src: string): string {
-		return this.clipControl
-			? src
-			: src.replace("#version 300 es\n", "#version 300 es\n#define LOG_DEPTH\n");
+		const defines = [
+			...(this.clipControl ? [] : ["LOG_DEPTH"]),
+			...(this.direct3d11 ? ["LEVEL_TAPS"] : []),
+		];
+		if (defines.length === 0) return src;
+		return src.replace(
+			"#version 300 es\n",
+			`#version 300 es\n${defines.map((name) => `#define ${name}\n`).join("")}`,
+		);
 	}
 
 	/** `progress` hears the share linked as it polls, or 0 where they link one by one in init. */

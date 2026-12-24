@@ -25,8 +25,16 @@ export const LOW_MEMORY_STEPS = [1, 0.875, 0.75, 0.625, 0.5, 0.4] as const;
 const SAMPLES = 20;
 /** The least time between two changes, in ms. */
 const SETTLE_MS = 500;
+/** Frames this soon after a change are still the last size's, or the change's own hitch: not counted. */
+const STALE_MS = 80;
 /** The frame taken as typical: the one three quarters of the way up, slow ones counted. */
 const TYPICAL = 0.75;
+/**
+ * Without the GPU's times, further up: over once 3 frames in 20 are missed.
+ * At three quarters, one missed in four still passed, which on a 60 Hz screen
+ * is a steady 48 (a Windows laptop on Arm, 24 Dec 2026).
+ */
+const TYPICAL_UNTIMED = 0.85;
 /** Over budget when the typical frame takes more than this share of it, by the GPU's own times. */
 const OVER = 0.92;
 /** Without the GPU's times, the time between frames: missed when over this share of the budget. */
@@ -35,6 +43,13 @@ const MISSED = 1.5;
 const UNDER = 0.8;
 /** Without the GPU's times: how long without a missed frame before a step up is tried, in ms. */
 const TRY_UP_MS = 3000;
+/**
+ * And the longest, once steps up have failed: each that had to be taken back
+ * doubles the wait, or the picture went sharp and soft again every few seconds.
+ */
+const TRY_UP_MOST_MS = 60_000;
+/** A step up taken back within this long failed, in ms. */
+const FAILED_MS = 5000;
 
 /**
  * What Dynamic's render scale and Dynamic optimization both read of moving
@@ -56,11 +71,12 @@ export class FrameWindow {
 	 */
 	note(now: number, ms: number, budget: number, timed: boolean): number | null {
 		if (!timed && ms > budget * MISSED) this.lastMiss = now;
+		if (now - this.changed < STALE_MS) return null;
 		this.work.push(ms);
 		if (this.work.length < SAMPLES || now - this.changed < SETTLE_MS) return null;
 		const sorted = [...this.work].sort((a, b) => a - b);
 		this.work = [];
-		return sorted[Math.floor(sorted.length * TYPICAL)];
+		return sorted[Math.floor(sorted.length * (timed ? TYPICAL : TYPICAL_UNTIMED))];
 	}
 
 	/** Whether a typical frame is over its budget. */
@@ -71,6 +87,7 @@ export class FrameWindow {
 	/** A change was made: the next waits for it to settle. */
 	moved(now: number): void {
 		this.changed = now;
+		this.work = [];
 	}
 
 	/** Started again: the window and the last change. The last missed frame stands. */
@@ -86,6 +103,9 @@ export class DynamicScale {
 	/** The step drawn now: 0 the screen's own pixels. */
 	step = 0;
 	private frames = new FrameWindow();
+	/** How long without a missed frame before the next step up is tried. */
+	private wait = TRY_UP_MS;
+	private raised = Number.NEGATIVE_INFINITY;
 
 	/** The share of the screen's own pixels across drawn now. */
 	share(): number {
@@ -110,6 +130,8 @@ export class DynamicScale {
 		if (frames.over(typical, budget, timed) && this.step < steps.length - 1) {
 			this.step++;
 			frames.moved(now);
+			if (now - this.raised < FAILED_MS) this.wait = Math.min(this.wait * 2, TRY_UP_MOST_MS);
+			this.raised = Number.NEGATIVE_INFINITY;
 			return true;
 		}
 		if (this.step === 0) return false;
@@ -117,16 +139,19 @@ export class DynamicScale {
 		const ratio = (steps[this.step - 1] / steps[this.step]) ** 2;
 		const fits = timed
 			? typical * ratio < budget * UNDER
-			: now - frames.lastMiss > TRY_UP_MS && now - frames.changed > TRY_UP_MS;
+			: now - frames.lastMiss > this.wait && now - frames.changed > this.wait;
 		if (!fits) return false;
 		this.step--;
 		frames.moved(now);
+		if (!timed) this.raised = now;
 		return true;
 	}
 
 	/** Back to the screen's own pixels: Dynamic turned off, or the view made again. */
 	reset(): void {
 		this.step = 0;
+		this.wait = TRY_UP_MS;
+		this.raised = Number.NEGATIVE_INFINITY;
 		this.frames.reset();
 	}
 }

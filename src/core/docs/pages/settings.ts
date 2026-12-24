@@ -317,7 +317,7 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"Render scale",
-						"How many pixels the place is drawn at, across and down, as a share of the page's own, whatever the quality level: **Dynamic**, fewer pixels while frames do not fit the display and more once they fit, from Native down to half of it (40% on a computer with 4 GB of memory or less), a still view gathered back up to Native on WebGPU; **Native**, the default, every pixel the screen has, with what that comes to on your screen beside it (200% on a Retina screen, 100% on an ordinary one; browser zoom counts too); or **150%**, **100%**, **75%** or **50%**. A share past the screen's own pixels draws Native, and says so. Fewer is faster where filling pixels is the cost, as it is on a tablet.",
+						"How many pixels the place is drawn at, across and down, as a share of the page's own, whatever the quality level: **Dynamic**, fewer pixels while frames do not fit the display and more once they fit, from Native down to half of it (40% on a computer with 4 GB of memory or less and on a Windows laptop on Arm, where it is the default), a still view gathered back up to Native on WebGPU; **Native**, the default, every pixel the screen has, with what that comes to on your screen beside it (200% on a Retina screen, 100% on an ordinary one; browser zoom counts too); or **150%**, **100%**, **75%** or **50%**. A share past the screen's own pixels draws Native, and says so. Fewer is faster where filling pixels is the cost, as it is on a tablet.",
 					],
 					[
 						"Shaders",

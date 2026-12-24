@@ -83,6 +83,39 @@ describe("Dynamic render scale", () => {
 		expect(scale.step).toBe(0);
 	});
 
+	/** Frames as a 60 Hz screen shows them, missed (33 ms) wherever `missed` says for the step drawn. */
+	const shown = (
+		scale: DynamicScale,
+		seconds: number,
+		missed: (step: number, i: number) => boolean,
+	) => {
+		let t = 0;
+		let changes = 0;
+		for (let i = 0; t < seconds * 1000; i++) {
+			const ms = missed(scale.step, i) ? BUDGET * 2 : BUDGET;
+			t += ms;
+			if (scale.frame(t, ms, BUDGET, false)) changes++;
+		}
+		return changes;
+	};
+
+	it("without the GPU's times, does not settle for one frame missed in five", () => {
+		const scale = new DynamicScale();
+		shown(scale, 10, (step, i) => step < 2 && i % 5 === 0);
+		expect(scale.step).toBe(2);
+		// One stray in twenty is let by.
+		const steady = new DynamicScale();
+		shown(steady, 10, (_, i) => i % 20 === 0);
+		expect(steady.step).toBe(0);
+	});
+
+	it("waits longer after each step up that had to be taken back", () => {
+		const changes = shown(new DynamicScale(), 120, (step) => step < 1);
+		// Down once, then up and down again after 3, 6, 12, 24 and 48 seconds.
+		expect(changes).toBeGreaterThan(5);
+		expect(changes).toBeLessThanOrEqual(11);
+	});
+
 	it("says when it is at either end, where the quality level may act", () => {
 		const scale = new DynamicScale();
 		expect(scale.atEnd()).toBe(true);

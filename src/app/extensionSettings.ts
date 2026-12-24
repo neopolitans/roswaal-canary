@@ -115,6 +115,12 @@ export function writeExtension(
 const cache = new Map<string, ExtensionState>();
 const listeners = new Set<() => void>();
 
+/** Every extension's settings read again: a default has changed, the device better known. */
+export function rereadExtensions(): void {
+	cache.clear();
+	for (const listener of listeners) listener();
+}
+
 function current(manifest: ExtensionManifest): ExtensionState {
 	let state = cache.get(manifest.id);
 	if (!state) {
@@ -129,11 +135,24 @@ function current(manifest: ExtensionManifest): ExtensionState {
  * Writes what was carried over from `Preferences` into the extension's own
  * key, the first time there is none. `Preferences` no longer holds those
  * fields, so the next save of it drops them: this is their one chance to move.
+ * Only those: a default written down would stand for a choice when the default
+ * changes, as it may once the device is known (`rereadExtensions`).
  */
 function keepCarriedOver(manifest: ExtensionManifest, state: ExtensionState): void {
 	try {
 		if (localStorage.getItem(keyOf(manifest.id)) === null)
-			localStorage.setItem(keyOf(manifest.id), JSON.stringify(state));
+			localStorage.setItem(
+				keyOf(manifest.id),
+				JSON.stringify({
+					on: state.on,
+					values: Object.fromEntries(
+						Object.keys(stored(manifest, localStorage).values).map((key) => [
+							key,
+							state.values[key],
+						]),
+					),
+				}),
+			);
 	} catch {
 		// Blocked storage keeps nothing anyway.
 	}

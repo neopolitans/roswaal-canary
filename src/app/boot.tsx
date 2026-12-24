@@ -12,11 +12,14 @@ import { StrictMode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
+import { learnWindowsOnArm } from "../extensions/placeEditor/touch.js";
+
 import { App } from "./App.jsx";
 import { DesignerPage } from "./DesignerPage.jsx";
 import { DocsPage } from "./DocsPage.jsx";
 import { installDragTuck } from "./dragTuck.js";
 import { ErrorBoundary } from "./ErrorBoundary.jsx";
+import { rereadExtensions } from "./extensionSettings.js";
 import { loadCapabilities } from "./host.js";
 import { installKeyboardSettle } from "./keyboardSettle.js";
 import { LegalNotice } from "./LegalNotice.jsx";
@@ -62,6 +65,9 @@ export function bootEditor(): void {
 	// redraws them, which is the right way round -- a control that appears and
 	// then vanishes is worse than one that arrives a moment late.
 	void loadCapabilities();
+
+	// Nor is what processor this is, which one default asks. See `touch.ts` in the place editor.
+	void learnWindowsOnArm().then((learnt) => learnt && rereadExtensions());
 
 	// Long press and double tap, for the right-click and double-click every
 	// panel is built around. See `touch.ts`.

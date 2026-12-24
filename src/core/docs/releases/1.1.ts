@@ -25,6 +25,8 @@ export const RELEASES_1_1: Release[] = [
 			"A banner says when the website was updated while a page was open, with Refresh, which saves first.",
 		],
 		changed: [
+			"On a Windows laptop with a Snapdragon processor, Render scale is Dynamic by default.",
+			"On WebGL2, Dynamic render scale holds the display's frame rate, and no longer goes back and forth between two sizes.",
 			"On an iPad held upright, the row over the 3D view's bar is in the middle, as the bar is.",
 			"Duplicate puts the copy in the nearest clear space straight above the original, and not to one side of it.",
 		],

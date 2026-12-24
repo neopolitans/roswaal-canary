@@ -448,7 +448,7 @@ interface ControllerSilhouetteKept {
 
 import { ungroups } from "../../../../app/placeGroup.js";
 import { isMac, readPreferences, wheelAction } from "../../../../app/preferences.js";
-import { lowMemory, touchScreen } from "../../touch.js";
+import { lowMemory, touchScreen, windowsOnArm } from "../../touch.js";
 import { cloudLayerCap } from "./clouds.js";
 import { WebGl2View } from "./webgl2.js";
 import { shaderFingerprint, WebGpuView } from "./webgpu.js";
@@ -1134,7 +1134,7 @@ export class ViewportController {
 		// And fewer CloudLayers drawn on a touch screen or with little memory.
 		WebGpuView.cloudLayers = WebGl2View.cloudLayers = cloudLayerCap(touchScreen() || lowMemory());
 		// And Dynamic's render scale one step further down: see LOW_MEMORY_STEPS.
-		DynamicScale.steps = lowMemory() ? LOW_MEMORY_STEPS : DYNAMIC_STEPS;
+		DynamicScale.steps = lowMemory() || windowsOnArm() ? LOW_MEMORY_STEPS : DYNAMIC_STEPS;
 		// Textures filtered without anisotropy: a tap fewer on every part's pixel.
 		TEXTURE_FILTER.anisotropy = lighterDefaults() ? 1 : 4;
 		// Effects stop drawing while the tab is hidden: see `redraw`.

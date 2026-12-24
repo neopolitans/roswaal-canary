@@ -108,7 +108,14 @@ export async function copyPlaceJson(stamp: string, indexes: number[]): Promise<v
 export type PlaceActor = (request: TreeRequest) => boolean;
 
 export interface TreeRequest {
-	action: "delete" | "duplicate" | "duplicateInPlace" | "tile" | GroupAction | "properties";
+	action:
+		| "delete"
+		| "rename"
+		| "duplicate"
+		| "duplicateInPlace"
+		| "tile"
+		| GroupAction
+		| "properties";
 	stamp: string;
 	indexes: number[];
 	/** What a tiling makes, and hears whether it was made: see `placeTile.ts`. */

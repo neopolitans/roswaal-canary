@@ -27357,6 +27357,38 @@ textarea.tb:where(:disabled) {
 	display: inline-flex;
 }
 
+/* A name typed over the view, where the panels leave it clear. */
+.vp-rename {
+	position: absolute;
+	top: 84px;
+	left: 50%;
+	z-index: 6;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: min(320px, calc(100% - 32px));
+	padding: 8px 10px;
+	transform: translateX(-50%);
+	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+	box-sizing: border-box;
+}
+
+.vp-rename .place-rename {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+@media (hover: none) and (pointer: coarse) {
+	/* Safari zooms the page to a field of smaller text. */
+	.vp-rename .place-rename {
+		min-height: 44px;
+		font-size: 16px;
+	}
+}
+
 .vp-options-pop {
 	position: absolute;
 	right: 0;

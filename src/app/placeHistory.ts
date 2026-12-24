@@ -316,9 +316,15 @@ export function setHistory(project: string, h: PlaceHistory): void {
 let stepper: { project: () => string; step: (which: Direction) => void } | null = null;
 const listeners = new Set<() => void>();
 
-export function setPlaceStepper(given: typeof stepper): void {
+/** Set until the returned function, which leaves another's set since. */
+export function setPlaceStepper(given: typeof stepper): () => void {
 	stepper = given;
 	for (const heard of listeners) heard();
+	return () => {
+		if (stepper !== given) return;
+		stepper = null;
+		for (const heard of listeners) heard();
+	};
 }
 
 /** Undoes or redoes the place's last change, as Ctrl+Z would. */

@@ -14,6 +14,7 @@ export const RELEASES_1_1: Release[] = [
 		headline: "Release candidate 33: faster undo, and a key for Duplicate.",
 		added: [
 			"`Ctrl` + `D` duplicates what is picked in the place: `Cmd` + `D` on a Mac.",
+			"`F2` renames what is picked from the 3D view too, and so does **Rename** in its menu. With DataModel closed, the name is typed in a box over the view.",
 			"**Fit all** frames the Terrain too. Settings › Editing places › Fit all includes Terrain turns that off.",
 		],
 		changed: [
@@ -23,6 +24,7 @@ export const RELEASES_1_1: Release[] = [
 			"The 3D view's readout names the quality level by its number alone.",
 		],
 		fixed: [
+			"Undo and Redo work with DataModel closed. Delete, Duplicate, Group and Insert no longer open it.",
 			"A pivot can no longer be moved with Select out: Select turns Pivot off. Settings › Editing places › Keep Pivot on after Select has it carry on with Move or Rotate.",
 		],
 	},

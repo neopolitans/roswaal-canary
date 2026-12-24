@@ -492,6 +492,23 @@ describe("the controller's handles", () => {
 		expect(inside.state.pivotEdit).toBe(false);
 	});
 
+	it("knows what to rename by its path, and picks it again where its new name put it", () => {
+		const { c, place } = controller();
+		expect(c.pickedLast()).toBeNull();
+		c.select([1]);
+		expect(c.pickedLast()).toEqual({ stamp: "v", index: 1, path: ["Workspace", "Wall"] });
+		c.pickAt("v", 2);
+		expect(c.pickedLast()?.path).toEqual(["Workspace", "Tile"]);
+		// Not drawn yet: once that version is, though its instances are numbered anew.
+		c.pickAt("w", 1);
+		expect(c.pickedLast()?.index).toBe(2);
+		const nodes = [place.outline.nodes[0], [1, "Tile", 0, 0], [1, "Wall 2", 0, 0]];
+		const lighting = { notes: [], post: { notDrawn: [] } };
+		const renamed = { ...place, stamp: "w", lighting, outline: { ...place.outline, nodes } };
+		(c as unknown as { adopt(p: unknown): void }).adopt(renamed);
+		expect(c.pickedIn()?.items).toEqual([1]);
+	});
+
 	it("lets Scale drag one part along its side, and several parts together", () => {
 		const { inside } = controller();
 		inside.state.tool = "scale";

@@ -92,6 +92,7 @@ import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./Capt
 import { FileButton } from "./FileButton.jsx";
 import { GizmoSection } from "./GizmoSection.jsx";
 import { hostReader, type Reading } from "./hostReader.js";
+import { RenameOver } from "./RenameOver.jsx";
 import { StartLogSection } from "./StartLogSection.jsx";
 import { StatsOverlay } from "./StatsOverlay.jsx";
 import { saveFile } from "./saveFile.js";
@@ -375,6 +376,7 @@ export function Viewport({
 			<div className="vp-holder" ref={holder} />
 			{shown && <p className="vp-problem">{shown}</p>}
 			{state.statsOverlay && <StatsOverlay controller={controller} />}
+			<RenameOver controller={controller} />
 			{state.menu && (
 				<ViewContextMenu
 					menu={state.menu}
@@ -536,6 +538,7 @@ function PickedMenuView({
 	};
 	const runs: Record<InstanceAction, () => void> = {
 		properties: () => tree("properties"),
+		rename: () => controller.onRename?.(),
 		duplicate: () => tree("duplicate"),
 		duplicateInPlace: () => tree("duplicateInPlace"),
 		tile: () => controller.startTile(indexes),
@@ -562,7 +565,7 @@ function PickedMenuView({
 	};
 	const add = addUnderSection(menu.under.name);
 	const inner = menu.inner;
-	const shared = viewMenu(controller.ungroups(items)).map((entries, i) => ({
+	const shared = viewMenu(controller.ungroups(items), items.length === 1).map((entries, i) => ({
 		entries: [
 			...(i === 0 && inner
 				? [

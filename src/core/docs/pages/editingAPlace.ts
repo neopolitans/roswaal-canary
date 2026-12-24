@@ -172,7 +172,7 @@ export function editingAPlacePage(): DocPage {
 					],
 					[
 						"Rename",
-						"Type over its name in the row, as `F2` does for the instance picked. `Enter` or clicking away writes it, `Esc` leaves it. A service keeps its name",
+						"`F2`, from DataModel or the 3D view: type over its name in the row, or in a box over the 3D view where DataModel is not on screen. `Enter` or clicking away writes it, `Esc` leaves it. A service keeps its name",
 					],
 					[
 						"Duplicate",

@@ -27,6 +27,7 @@ import {
 	DUPLICATE_IN_PLACE_ENTRY,
 	groupEntries,
 	type InstanceAction,
+	RENAME_ENTRY,
 	SAVE_MODEL_ENTRY,
 	TILE_ENTRY,
 } from "./instanceMenu.js";
@@ -142,7 +143,7 @@ export function rowMenu(canPin: boolean, ungroups: boolean): RowMenuEntry[][] {
 		[
 			{ label: "Add Child…", icon: "plus", action: "add" },
 			...pin,
-			{ label: "Rename", icon: "rename", action: "rename" },
+			RENAME_ENTRY,
 			DUPLICATE_ENTRY,
 			DUPLICATE_IN_PLACE_ENTRY,
 			TILE_ENTRY,

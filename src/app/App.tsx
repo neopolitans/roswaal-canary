@@ -150,6 +150,7 @@ import type { PinMenuTarget } from "./PinMenu.jsx";
 import { DockedPin, type PinnedFrame, PinnedWindow } from "./PinnedWindow.jsx";
 import {
 	PlaceBrowser,
+	PlaceBrowserBehind,
 	PlaceManyProperties,
 	PlaceProperties,
 	type PlaceTarget,
@@ -158,6 +159,7 @@ import {
 	targetAtPath,
 	undoRemoval,
 	viewerWrote,
+	writeName,
 } from "./PlaceBrowser.jsx";
 import { PlaceEditorOff } from "./PlaceEditorOff.jsx";
 import { useMedia, usePhone } from "./Popout.jsx";
@@ -196,6 +198,7 @@ import {
 	refusalText,
 	setPlacePredictor,
 } from "./placeQueue.js";
+import { setPlaceRenamer } from "./placeRename.js";
 import { placeSaveState, saveKey, usePlaceSave } from "./placeSave.js";
 import { isMac, readPreferences, wheelAction } from "./preferences.js";
 import { MarkedLogo, SiteBanner } from "./previewBuild.jsx";
@@ -1187,6 +1190,28 @@ export function App() {
 		// DataModel opened later does not take it (PlaceBrowser's reveal).
 		setPlaceReveal(null);
 	}, []);
+
+	// A name typed over the 3D view, with DataModel's rows not on screen.
+	useEffect(
+		() =>
+			setPlaceRenamer({
+				begin: () => confirmPlaceEdit({}),
+				write: async (read, from, name) => {
+					let made: { stamp: string; index: number } | null = null;
+					try {
+						await writeName(read, from, name, ({ stamp, instance }) => {
+							made = { stamp, index: instance.index };
+							onPlaceWritten(stamp);
+						});
+					} catch (err) {
+						const title = `${from[from.length - 1]} was not renamed`;
+						showToast({ title, detail: refusalText(err), tone: "warn" });
+					}
+					return made;
+				},
+			}),
+		[confirmPlaceEdit, onPlaceWritten],
+	);
 
 	// A drag in the place editor, written into the place as Properties' changes
 	// are: the first asks, and Ctrl+Z takes it back. Sent in its turn behind
@@ -3642,6 +3667,25 @@ export function App() {
 	// 1.2.0: DataModel is a panel of its own, after Project, wherever a place
 	// could be: a Roblox project, with a place or without.
 	const dataModelPanel = prefs.nextLayout && project.config.target === "roblox";
+	const browser = {
+		file: project.place ?? "",
+		refreshKey: project.tree,
+		onInspect: onPlaceInspect,
+		inspecting: placeInspect?.index ?? null,
+		reveal: placeReveal,
+		onSelect: onPlaceSelect,
+		onOpenPlace,
+		placeOpen: placeDoc !== null,
+		written: placeWritten,
+		editable: prefs.modifyDataModel,
+		askBeforeDelete: prefs.askBeforeDelete,
+		confirmEdit: confirmTreeEdit,
+		ask,
+		onChanged: setPlaceWritten,
+		placeInFront,
+		copyAbove,
+		onPin: prefs.nextLayout ? (target: PlaceTarget) => pinProperties(target) : undefined,
+	};
 	const panelChoices = dataModelPanel
 		? offered.flatMap((id): PanelId[] => (id === "tree" ? ["tree", "datamodel"] : [id]))
 		: offered;
@@ -3952,6 +3996,7 @@ export function App() {
 					</IntroPanel>
 				)}
 
+				{project.place && placeDoc && viewport && <PlaceBrowserBehind {...browser} />}
 				<Workspace
 					layout={shownLayout}
 					collapsed={statusOpen ? undefined : STATUS_FOLDED}
@@ -4203,25 +4248,7 @@ export function App() {
 								<PanelHead sub={project.place ?? undefined} />
 								{project.place ? (
 									<div className="project-view">
-										<PlaceBrowser
-											file={project.place}
-											refreshKey={project.tree}
-											onInspect={onPlaceInspect}
-											inspecting={placeInspect?.index ?? null}
-											reveal={placeReveal}
-											onSelect={onPlaceSelect}
-											onOpenPlace={onOpenPlace}
-											placeOpen={placeDoc !== null}
-											written={placeWritten}
-											editable={prefs.modifyDataModel}
-											askBeforeDelete={prefs.askBeforeDelete}
-											confirmEdit={confirmTreeEdit}
-											ask={ask}
-											onChanged={setPlaceWritten}
-											placeInFront={placeInFront}
-											copyAbove={copyAbove}
-											onPin={(target) => pinProperties(target)}
-										/>
+										<PlaceBrowser {...browser} />
 									</div>
 								) : (
 									<DataModelEmpty onAdd={addPlaceHow} />
@@ -4256,25 +4283,7 @@ export function App() {
 								</PanelHead>
 								{project.place && placeSeen && !dataModelPanel && (
 									<div className="project-view" hidden={projectView !== "datamodel"}>
-										<PlaceBrowser
-											file={project.place}
-											refreshKey={project.tree}
-											onInspect={onPlaceInspect}
-											inspecting={placeInspect?.index ?? null}
-											reveal={placeReveal}
-											onSelect={onPlaceSelect}
-											onOpenPlace={onOpenPlace}
-											placeOpen={placeDoc !== null}
-											written={placeWritten}
-											editable={prefs.modifyDataModel}
-											askBeforeDelete={prefs.askBeforeDelete}
-											confirmEdit={confirmTreeEdit}
-											ask={ask}
-											onChanged={setPlaceWritten}
-											placeInFront={placeInFront}
-											copyAbove={copyAbove}
-											onPin={prefs.nextLayout ? (target) => pinProperties(target) : undefined}
-										/>
+										<PlaceBrowser {...browser} />
 									</div>
 								)}
 								<div

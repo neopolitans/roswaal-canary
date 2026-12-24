@@ -17,6 +17,7 @@ import {
 	DUPLICATE_IN_PLACE_ENTRY,
 	GROUP_ENTRY,
 	GROUP_FOLDER_ENTRY,
+	RENAME_ENTRY,
 	SAVE_MODEL_ENTRY,
 	UNGROUP_ENTRY,
 	viewMenu,
@@ -93,6 +94,7 @@ describe("what the menu is for", () => {
 		const flat = viewMenu(true).flat();
 		expect(flat.map((e) => e.label)).toEqual([
 			"Properties",
+			"Rename",
 			"Duplicate",
 			"Duplicate in place",
 			"Tiled duplicates…",
@@ -104,7 +106,9 @@ describe("what the menu is for", () => {
 			"Delete",
 		]);
 		const row = rowMenu(false, true).flat();
+		expect(viewMenu(true, false).flat()).not.toContain(RENAME_ENTRY);
 		for (const shared of [
+			RENAME_ENTRY,
 			DUPLICATE_ENTRY,
 			DUPLICATE_IN_PLACE_ENTRY,
 			GROUP_ENTRY,

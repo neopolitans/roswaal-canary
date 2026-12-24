@@ -8,6 +8,7 @@ import type { IconName } from "./icons.jsx";
 /** An action the two menus share. */
 export type InstanceAction =
 	| "properties"
+	| "rename"
 	| "duplicate"
 	| "duplicateInPlace"
 	| "tile"
@@ -34,6 +35,13 @@ export const PROPERTIES_ENTRY: InstanceActionEntry = {
 	icon: "vpProperties",
 	action: "properties",
 	title: "Show it in Properties",
+};
+/** Its Name, typed over in its row or over the 3D view: see `placeRename.ts`. */
+export const RENAME_ENTRY: InstanceActionEntry = {
+	label: "Rename",
+	icon: "rename",
+	action: "rename",
+	title: "Type a new name (F2)",
 };
 /** A copy above the original, where it can be seen: see `placeDuplicate.ts`. */
 export const DUPLICATE_ENTRY: InstanceActionEntry = {
@@ -106,10 +114,11 @@ export const DELETE_ENTRY: InstanceActionEntry = {
 /**
  * The 3D view's menu, in its sections: DataModel's row menu has the same
  * entries among its own. `ungroups`: everything picked is a Model or a Folder.
+ * `one`: one thing is picked, to rename.
  */
-export function viewMenu(ungroups: boolean): InstanceActionEntry[][] {
+export function viewMenu(ungroups: boolean, one = true): InstanceActionEntry[][] {
 	return [
-		[PROPERTIES_ENTRY],
+		one ? [PROPERTIES_ENTRY, RENAME_ENTRY] : [PROPERTIES_ENTRY],
 		[DUPLICATE_ENTRY, DUPLICATE_IN_PLACE_ENTRY, TILE_ENTRY],
 		groupEntries(ungroups),
 		[COPY_JSON_ENTRY, SAVE_MODEL_ENTRY],

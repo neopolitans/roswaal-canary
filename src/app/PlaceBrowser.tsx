@@ -206,7 +206,7 @@ import {
 	Reading,
 	readOnceSettled,
 } from "./placeRead.js";
-import { renamedTo, renameKey, renameProblem } from "./placeRename.js";
+import { renamedTo, renameKey, renameProblem, setTreeShown, treeShown } from "./placeRename.js";
 import { movedItems, selectionAfterStep } from "./placeReselect.js";
 import { usePlaceSave } from "./placeSave.js";
 import {
@@ -231,6 +231,7 @@ import {
 } from "./presetCustom.js";
 import { holdsRowStill, PROPERTY_DRAG, type PropertyDrag } from "./propertyDrag.js";
 import { RefPickBanner } from "./RefPickBanner.jsx";
+import { RenameField } from "./RenameField.jsx";
 import {
 	aClass,
 	cancelRefPick,
@@ -348,6 +349,41 @@ export function undoRemoval(
 		writtenStamps.add(answer.stamp);
 		treeChanges.add(answer.stamp);
 		return answer;
+	});
+}
+
+/**
+ * Writes the Name of the instance `read` names, `from` its path then: one
+ * step to undo, which the tree follows the instance by. `after` is told once
+ * the history has it. Rejects as `queueChange` does.
+ */
+export async function writeName(
+	read: PlaceRead,
+	from: readonly string[],
+	name: string,
+	after: (answer: PlaceWritten) => void,
+): Promise<void> {
+	await queueChange(historyKey(), {
+		at: read.stamp,
+		renumbers: true,
+		send: async (against) => {
+			const answer = await api.placeProperty(against, read.index, "Name", name);
+			writtenStamps.add(answer.stamp);
+			treeChanges.add(answer.stamp);
+			renamedAt.set(answer.stamp, { from: [...from], to: answer.instance.path });
+			return {
+				stamp: answer.stamp,
+				step: answer.undo
+					? {
+							kind: "property",
+							index: answer.instance.index,
+							...answer.undo,
+							label: `${from[from.length - 1]}.Name`,
+						}
+					: null,
+				after: () => after(answer),
+			};
+		},
 	});
 }
 
@@ -544,6 +580,44 @@ export interface PlaceBrowserProps {
 	placeInFront?: (size: readonly number[], aim?: InsertAim) => Promise<number[] | null>;
 	/** What a copy above keeps to, the Move snap's step, while the 3D view is open (`placeDuplicate.ts`). */
 	copyAbove?: () => Above | null;
+	/** No one sees it: it runs what the 3D view asks of the tree (`PlaceBrowserBehind`). */
+	behind?: boolean;
+}
+
+/** How many of the trees mounted are in a panel. */
+let inPanels = 0;
+const panelsHeard = new Set<() => void>();
+function panelTree(by: 1 | -1): void {
+	inPanels += by;
+	for (const heard of panelsHeard) heard();
+}
+/** How long a panel's tree has to mount before one is run behind: two would each read the place. */
+const BEHIND_AFTER_MS = 400;
+
+/**
+ * DataModel's tree with its panel closed. Undo, Delete, Duplicate, the
+ * Groups and Rename are run by the tree, so with none mounted the 3D view
+ * had no Undo at all (24 Dec 2026).
+ */
+export function PlaceBrowserBehind(props: PlaceBrowserProps) {
+	const panel = useSyncExternalStore(
+		(heard) => {
+			panelsHeard.add(heard);
+			return () => panelsHeard.delete(heard);
+		},
+		() => inPanels > 0,
+	);
+	const [alone, setAlone] = useState(false);
+	useEffect(() => {
+		if (panel) return setAlone(false);
+		const timer = setTimeout(() => setAlone(true), BEHIND_AFTER_MS);
+		return () => clearTimeout(timer);
+	}, [panel]);
+	return panel || !alone ? null : (
+		<div hidden>
+			<PlaceBrowser {...props} behind />
+		</div>
+	);
 }
 
 type Loaded = Extract<PlaceTree, { stamp: string }>;
@@ -592,6 +666,12 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		[selection.items, onSelect],
 	);
 	const treeRef = useRef<HTMLDivElement>(null);
+	const { behind } = props;
+	useEffect(() => {
+		if (behind) return;
+		panelTree(1);
+		return () => panelTree(-1);
+	}, [behind]);
 	// The version of the file on screen: a new one renumbers everything.
 	const stampRef = useRef<string | null>(null);
 	// And the outline it had, to renumber what is open by.
@@ -1375,8 +1455,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 
 	// And from the viewport bar's Undo and Redo, where a touch screen has no keys.
 	useEffect(() => {
-		setPlaceStepper({ project: historyKey, step });
-		return () => setPlaceStepper(null);
+		return setPlaceStepper({ project: historyKey, step });
 	}, [step]);
 
 	/** Whether a change may begin: with editing off, it asks to turn it on. */
@@ -1394,32 +1473,10 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	const rename = useCallback(
 		async (read: PlaceRead, from: readonly string[], name: string) => {
 			setRefusal(null);
-			const was = from[from.length - 1];
 			try {
-				await queueChange(historyKey(), {
-					at: read.stamp,
-					renumbers: true,
-					send: async (against) => {
-						const answer = await api.placeProperty(against, read.index, "Name", name);
-						writtenStamps.add(answer.stamp);
-						treeChanges.add(answer.stamp);
-						renamedAt.set(answer.stamp, { from: [...from], to: answer.instance.path });
-						return {
-							stamp: answer.stamp,
-							step: answer.undo
-								? {
-										kind: "property",
-										index: answer.instance.index,
-										...answer.undo,
-										label: `${was}.Name`,
-									}
-								: null,
-							after: () => onChanged?.(answer.stamp),
-						};
-					},
-				});
+				await writeName(read, from, name, (answer) => onChanged?.(answer.stamp));
 			} catch (err) {
-				setRefusal(`${was} was not renamed. ${refusalText(err)}`);
+				setRefusal(`${from[from.length - 1]} was not renamed. ${refusalText(err)}`);
 			}
 		},
 		[onChanged],
@@ -1448,7 +1505,27 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		};
 	}, []);
 
+	// Whether these rows can be seen, for a rename asked for in the 3D view.
+	useEffect(
+		() =>
+			setTreeShown(() => {
+				const box = treeRef.current?.getBoundingClientRect();
+				return (
+					box !== undefined &&
+					box.width > 0 &&
+					box.height > 0 &&
+					box.right > 0 &&
+					box.bottom > 0 &&
+					box.left < innerWidth &&
+					box.top < innerHeight
+				);
+			}),
+		[],
+	);
+
 	// F2 renames the row picked, as Studio's Explorer does: see `renameKey`.
+	// From the 3D view too, while the rows are on screen; else it is renamed
+	// over the view (RenameOver.tsx).
 	// The row and its version are the ones drawn together, never the version
 	// last answered, which the row picked may not have been renumbered to yet.
 	useEffect(() => {
@@ -1459,18 +1536,19 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					? { topLevel: held.outline.nodes[selected][2] === -1 }
 					: null;
 			const where = {
-				inTree: inTree.current && showingPage(),
+				inTree: showingPage() && (inTree.current || (treeShown() && placeHasKeys(e.target))),
 				typing: isTextEntry(e.target),
 				dialog: document.querySelector('[role="dialog"]') !== null,
 				row,
 			};
 			if (!held || selected === null || !renameKey(e, where)) return;
 			e.preventDefault();
+			showRows([selected]);
 			void startRename({ stamp: held.stamp, index: selected });
 		};
 		addEventListener("keydown", onKey);
 		return () => removeEventListener("keydown", onKey);
-	}, [place, selected, showingPage, startRename]);
+	}, [place, selected, showingPage, startRename, showRows]);
 
 	// Insert Object, as Studio's Ctrl+I (Cmd+I on a Mac): the editor hears the
 	// key (insertObject.ts) and this opens Add Child… under the row picked,
@@ -1835,6 +1913,14 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		}
 		if (request.action === "delete") {
 			void remove(items, held.stamp);
+			return true;
+		}
+		if (request.action === "rename") {
+			const last = items[items.length - 1];
+			if (renameProblem(held.outline.nodes[last][2] === -1)) return true;
+			setSelection({ items, anchor: last });
+			showRows([last]);
+			void startRename({ stamp: held.stamp, index: last });
 			return true;
 		}
 		if (request.action === "tile") {
@@ -2294,42 +2380,6 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		</div>
 	);
 });
-
-/**
- * A row's name, typed over in place. Enter or leaving it gives `onDone` what
- * was typed; Escape gives it null, and the name stays.
- */
-function RenameField({ name, onDone }: { name: string; onDone: (typed: string | null) => void }) {
-	// Enter and Escape take the field away, and its blur follows: the first is the answer.
-	const done = useRef(false);
-	const finish = (typed: string | null) => {
-		if (done.current) return;
-		done.current = true;
-		onDone(typed);
-	};
-	// The row's own clicks pick it, open Properties and its menu: not from its field.
-	const own = (e: { stopPropagation: () => void }) => e.stopPropagation();
-	return (
-		<input
-			className="tb place-rename"
-			autoFocus
-			defaultValue={name}
-			spellCheck={false}
-			aria-label={`Rename ${name}`}
-			onFocus={(e) => e.currentTarget.select()}
-			onClick={own}
-			onDoubleClick={own}
-			onContextMenu={own}
-			onKeyDown={(e) => {
-				if (e.key !== "Enter" && e.key !== "Escape") return;
-				// Neither is anything else's while a name is typed.
-				e.stopPropagation();
-				finish(e.key === "Enter" ? e.currentTarget.value : null);
-			}}
-			onBlur={(e) => finish(e.currentTarget.value)}
-		/>
-	);
-}
 
 export interface PlacePropertiesProps {
 	target: PlaceTarget;

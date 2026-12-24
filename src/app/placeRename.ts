@@ -17,9 +17,50 @@ export function renameProblem(topLevel: boolean): string | undefined {
 	return topLevel ? "A service keeps its name" : undefined;
 }
 
+let shown: (() => boolean) | null = null;
+
+/** DataModel's tree says whether its rows are on screen: until the returned function. */
+export function setTreeShown(ask: () => boolean): () => void {
+	shown = ask;
+	return () => {
+		if (shown === ask) shown = null;
+	};
+}
+
+/** Whether DataModel's rows are on screen, to rename one where it is. */
+export function treeShown(): boolean {
+	return shown?.() ?? false;
+}
+
+/** Renames an instance picked in the 3D view, with no row of it on screen. */
+export interface PlaceRenamer {
+	/** Whether the place may be changed: asks where editing is off. */
+	begin(): Promise<boolean>;
+	/** Writes `name`; answers where the instance is then, or null where it was refused, which is said. */
+	write(
+		read: { stamp: string; index: number },
+		from: readonly string[],
+		name: string,
+	): Promise<{ stamp: string; index: number } | null>;
+}
+
+let renamer: PlaceRenamer | null = null;
+
+/** The editor's, set while a place is open; the returned function takes it away. */
+export function setPlaceRenamer(given: PlaceRenamer): () => void {
+	renamer = given;
+	return () => {
+		if (renamer === given) renamer = null;
+	};
+}
+
+export function placeRenamer(): PlaceRenamer | null {
+	return renamer;
+}
+
 /** Where a key was pressed, for whether it renames. */
 export interface RenameWhere {
-	/** The last click or focus went to DataModel's rows. */
+	/** The last click or focus went to DataModel's rows, or to the 3D view. */
 	inTree: boolean;
 	/** In a field that takes typing, or a dialog: see `isTextEntry`. */
 	typing: boolean;

@@ -1349,6 +1349,10 @@ export class ViewportController {
 			this.selection = this.toPick.indices;
 			this.toPick = null;
 		}
+		if (this.pickLater && place.stamp === this.pickLater.stamp) {
+			this.selection = [this.pickLater.index];
+			this.pickLater = null;
+		}
 		this.selection = this.selection.filter((i) => i < nodes.length);
 		this.set({
 			picked: this.toPick !== null || this.selection.length > 0,
@@ -4069,6 +4073,26 @@ export class ViewportController {
 	picked(): number | null {
 		return this.selection.at(-1) ?? null;
 	}
+
+	/** Rename, from the menu for what is picked: set by RenameOver.tsx while it is mounted. */
+	onRename: (() => void) | null = null;
+
+	/** The last picked, by its number and its path in the place: to rename. */
+	pickedLast(): { stamp?: string; index: number; path: string[] } | null {
+		const index = this.picked();
+		const { outline, stamp } = this.place ?? {};
+		if (index === null || !outline?.nodes[index]) return null;
+		const path: string[] = [];
+		for (let i = index; i !== -1; i = outline.nodes[i][2]) path.unshift(outline.nodes[i][1]);
+		return { stamp, index, path };
+	}
+
+	/** Picks `index` as the place at `stamp` numbers it: now, or once that version is drawn. */
+	pickAt(stamp: string, index: number): void {
+		if (this.place?.stamp === stamp) this.select([index]);
+		else this.pickLater = { stamp, index };
+	}
+	private pickLater: { stamp: string; index: number } | null = null;
 
 	/** Everything picked, numbered as the place drawn, whose version it is: null with nothing picked. */
 	pickedIn(): { stamp: string; items: number[] } | null {

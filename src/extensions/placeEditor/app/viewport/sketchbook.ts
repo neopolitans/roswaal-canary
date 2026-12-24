@@ -68,12 +68,23 @@ import type {
 } from "../../core/lighting.js";
 import { MATERIALS } from "../../core/materials.js";
 import { SCENE_STRIDE } from "../../core/scene.js";
+import { paintKept } from "./paintTime.js";
 import {
 	oilPageWgsl,
 	SKETCHBOOK_STROKES_SIZE,
 	type SketchbookStrokeTile,
 	sketchbookStrokeTile,
 } from "./sketchOil.js";
+import {
+	type OilCut,
+	oilCut,
+	oilCutWgsl,
+	oilHalfWgsl,
+	oilHalves,
+	oilLayWgsl,
+	oilSoftWgsl,
+	oilSurfaceWgsl,
+} from "./sketchSmall.js";
 import { GLOW_NARROW, GLOW_WIDE } from "./view.js";
 
 /**
@@ -871,6 +882,12 @@ export interface SketchbookFrame {
 	 */
 	moving?: number;
 	/**
+	 * How many 60ths of a second have gone by since the page before
+	 * (paintTime.ts's paintSteps): what the lines kept from it are weighed by.
+	 * Without, one.
+	 */
+	steps?: number;
+	/**
 	 * The sky's colour, linear: a Sky's images' mean, or the made sky's own
 	 * colours'. What SkyStyle Wash makes its tone of; without, white.
 	 */
@@ -956,7 +973,8 @@ export const SKETCHBOOK_FLOATS = 164;
 
 /**
  * How much of a line is the frame before's while the camera moves at full
- * speed (SketchbookFrame.moving): about the last five frames' lines, each
+ * speed (SketchbookFrame.moving), for a frame a 60th of a second after it
+ * (SketchbookFrame.steps): about the last twelfth of a second's lines, each
  * read where its surface was then.
  */
 export const SKETCHBOOK_TRAIL = 0.8;
@@ -4769,6 +4787,29 @@ export interface SketchbookTargets {
 	edgesBefore?: GPUTexture | null;
 	/** When these were last drawn into (`SketchbookPasses`' count of its pages), and with what view. */
 	drawn?: { at: number; viewProjection: Float32Array } | null;
+	/** What a page painted at half this size is drawn into, made the first time one is. */
+	half?: SketchbookHalfTargets | null;
+	/** While pages are painted at half the size, the whole size's own above are a pixel each. */
+	shrunk?: boolean;
+}
+
+/** The steps' targets of a page of oil at half the frame's size, its wash at a quarter: see oilHalfWgsl. */
+export interface SketchbookHalfTargets {
+	width: number;
+	height: number;
+	edges: GPUTexture;
+	depth: GPUTexture;
+	across: GPUTexture;
+	down: GPUTexture;
+	paint: GPUTexture;
+	soft: GPUTexture;
+}
+
+function halfTargets(device: GPUDevice, width: number, height: number): SketchbookHalfTargets {
+	const [w, h] = [Math.ceil(width / 2), Math.ceil(height / 2)];
+	const { edges, depth, across, down } = sketchbookTargets(device, w, h);
+	const paint = () => device.createTexture({ size: [w, h], format: TARGET, usage: DRAWN_AND_READ });
+	return { width: w, height: h, edges, depth, across, down, paint: paint(), soft: paint() };
 }
 
 export function sketchbookTargets(
@@ -4799,6 +4840,12 @@ export function destroySketchbookTargets(t: SketchbookTargets | null | undefined
 		? [t.edges, t.depth, t.kept, t.across, t.down, t.edgesBefore, ...(t.spread ?? [])]
 		: [])
 		texture?.destroy();
+	destroyHalfTargets(t?.half);
+}
+
+function destroyHalfTargets(h: SketchbookHalfTargets | null | undefined): void {
+	for (const texture of h ? [h.edges, h.depth, h.across, h.down, h.paint, h.soft] : [])
+		texture.destroy();
 }
 
 /** The steps' pipelines, and the layout of the page's group. */
@@ -4816,6 +4863,16 @@ interface SketchbookPipelines {
 
 type Within = { samples: number; depth: GPUTextureFormat };
 
+/** Under the selection and the handles, in their pass. */
+const underMarks = (within: Within) => ({
+	depthStencil: {
+		format: within.depth,
+		depthWriteEnabled: false,
+		depthCompare: "always" as const,
+	},
+	multisample: { count: within.samples },
+});
+
 /**
  * The page's pipeline as described, and its group's layout: said, not left
  * to be worked out, since the depth beside the edges is 32-bit floats,
@@ -4827,43 +4884,53 @@ function pageDescribed(
 	within: Within | undefined,
 	extended: boolean,
 	oil = false,
+	/** The shader, where it is not the page's own, and the layout it shares with another. */
+	code?: string,
+	shared?: GPUBindGroupLayout,
 ): { layout: GPUBindGroupLayout; pipeline: GPURenderPipelineDescriptor } {
 	const texture = (binding: number, sampleType: GPUTextureSampleType = "float") => ({
 		binding,
 		visibility: FRAGMENT,
 		texture: { sampleType },
 	});
-	const layout = device.createBindGroupLayout({
-		entries: [
-			{ binding: 0, visibility: FRAGMENT, buffer: {} },
-			texture(1),
-			{ binding: 2, visibility: FRAGMENT, sampler: {} },
-			texture(3),
-			texture(4),
-			texture(5, "unfilterable-float"),
-			texture(6),
-			texture(7),
-			{ binding: 8, visibility: FRAGMENT, sampler: {} },
-			texture(9),
-			// Where a wash wicks into wet paper: see sketchbookBleed.
-			texture(14),
-			...(extended
-				? [texture(10), { binding: 11, visibility: FRAGMENT, buffer: {} }, texture(12), texture(13)]
-				: []),
-			// Oil's strokes: see sketchOil.ts.
-			...(oil ? [texture(19), texture(20)] : []),
-			// The sun's shadow maps, for a page hatched by light: see SketchbookSunMaps.
-			{
-				binding: 16,
-				visibility: FRAGMENT,
-				texture: { sampleType: "depth" as const, viewDimension: "2d-array" as const },
-			},
-			{ binding: 17, visibility: FRAGMENT, sampler: { type: "comparison" as const } },
-			{ binding: 18, visibility: FRAGMENT, buffer: {} },
-		],
-	});
+	const layout =
+		shared ??
+		device.createBindGroupLayout({
+			entries: [
+				{ binding: 0, visibility: FRAGMENT, buffer: {} },
+				texture(1),
+				{ binding: 2, visibility: FRAGMENT, sampler: {} },
+				texture(3),
+				texture(4),
+				texture(5, "unfilterable-float"),
+				texture(6),
+				texture(7),
+				{ binding: 8, visibility: FRAGMENT, sampler: {} },
+				texture(9),
+				// Where a wash wicks into wet paper: see sketchbookBleed.
+				texture(14),
+				...(extended
+					? [
+							texture(10),
+							{ binding: 11, visibility: FRAGMENT, buffer: {} },
+							texture(12),
+							texture(13),
+						]
+					: []),
+				// Oil's strokes: see sketchOil.ts.
+				...(oil ? [texture(19), texture(20)] : []),
+				// The sun's shadow maps, for a page hatched by light: see SketchbookSunMaps.
+				{
+					binding: 16,
+					visibility: FRAGMENT,
+					texture: { sampleType: "depth" as const, viewDimension: "2d-array" as const },
+				},
+				{ binding: 17, visibility: FRAGMENT, sampler: { type: "comparison" as const } },
+				{ binding: 18, visibility: FRAGMENT, buffer: {} },
+			],
+		});
 	const module = device.createShaderModule({
-		code: extended ? sketchbookPageWgsl(true, oil) : SKETCHBOOK_PAGE_WGSL,
+		code: code ?? (extended ? sketchbookPageWgsl(true, oil) : SKETCHBOOK_PAGE_WGSL),
 	});
 	return {
 		layout,
@@ -4871,17 +4938,7 @@ function pageDescribed(
 			layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
 			vertex: { module, entryPoint: "vsSketch" },
 			fragment: { module, entryPoint: "fsPage", targets: [{ format }] },
-			...(within
-				? {
-						// Under the selection and the handles, in their pass.
-						depthStencil: {
-							format: within.depth,
-							depthWriteEnabled: false,
-							depthCompare: "always" as const,
-						},
-						multisample: { count: within.samples },
-					}
-				: {}),
+			...(within ? underMarks(within) : {}),
 		},
 	};
 }
@@ -4941,6 +4998,37 @@ const DRAWN_AND_READ = 0x10 | 0x04;
 /** GPUShaderStage's FRAGMENT. */
 const FRAGMENT = 0x2;
 
+/** How a page of oil is cut from its shader, or null for one that is not: see oilCut. */
+export function sketchbookOilCut(told: ArrayLike<number>): OilCut | null {
+	return oilCut(told, {
+		hatchNone: SKETCHBOOK_HATCH_STYLES.indexOf("None"),
+		oil: SKETCHBOOK_SHADING_STYLES.indexOf("Oil"),
+		spread: SKETCHBOOK_EDGE_FADE_SHAPES.indexOf("Selection"),
+	});
+}
+
+/** Oil's page for one page's settings alone. */
+export function sketchbookSmallPageWgsl(cut: OilCut): string {
+	return oilCutWgsl(sketchbookPageWgsl(true, true), cut);
+}
+
+/** The same at half the frame's size: see oilHalfWgsl. */
+export function sketchbookHalfPageWgsl(cut: OilCut): string {
+	return oilHalfWgsl(sketchbookPageWgsl(true, true), cut);
+}
+
+/** What such a page is smoothed by, and brought up by: see oilSoftWgsl and oilLayWgsl. */
+export const SKETCHBOOK_SOFT_WGSL = oilSoftWgsl(SKETCHBOOK_COMMON);
+export const SKETCHBOOK_LAY_WGSL = oilLayWgsl(SKETCHBOOK_COMMON);
+
+/** The normal and depth such a page reads, found without its lines: see oilSurfaceWgsl. */
+export function sketchbookSurfaceWgsl(samples = 1, step: 1 | 2 = 1): string {
+	return oilSurfaceWgsl(SKETCHBOOK_COMMON, depthIn(samples), step);
+}
+
+/** The most small pages kept: each is one combination of a page's choices. */
+const MOST_SMALL = 8;
+
 /** What `SketchbookPasses.build` makes away from the frame, and the extended page once made: see `reusable`. */
 export interface SketchbookBuilt {
 	pipelines: SketchbookPipelines;
@@ -4950,6 +5038,19 @@ export interface SketchbookBuilt {
 	detailed?: GPURenderPipeline;
 	/** The page that lays oil, once one has been asked for. */
 	oiled?: { pipeline: GPURenderPipeline; layout: GPUBindGroupLayout };
+	/** Oil's pages in shaders of their own, once asked for: see `trial`. */
+	small?: SmallPages;
+}
+
+/** Oil's small pages by their cuts' keys, and the passes round them, each made once. */
+interface SmallPages {
+	pages: Map<string, GPURenderPipeline>;
+	/** Finds only what they read; and for a page at half size. */
+	surface?: GPURenderPipeline;
+	halfSurface?: GPURenderPipeline;
+	/** A half-size page smoothed, and brought up. */
+	soft?: GPURenderPipeline;
+	lay?: GPURenderPipeline;
 }
 
 /**
@@ -5027,7 +5128,142 @@ export class SketchbookPasses {
 			...(wide ? { wide } : {}),
 			...(detailed ? { detailed } : {}),
 			...(this.oiled ? { oiled: this.oiled } : {}),
+			small: this.small,
 		};
+	}
+
+	/** The test switches a page is drawn with: "Oil: small shader" and "Oil: half-size paint". */
+	trial = { small: false, half: false };
+	/** Which of them the last page was drawn with. */
+	drew = { small: false, half: false };
+	/** What a half-size page's steps are told. */
+	private halfUniforms: GPUBuffer | null = null;
+	private readonly small: SmallPages;
+	/** The small pages being made, or that could not be, by their keys: each asked for once. */
+	private readonly smallAsked = new Map<string, Promise<void>>();
+
+	/** A pipeline made away from the frame, once whatever asks for it: `ready` is given it, and the page is drawn again. */
+	private smallLater(
+		key: string,
+		described: () => GPURenderPipelineDescriptor,
+		ready: (made: GPURenderPipeline) => void,
+	): void {
+		if (this.smallAsked.has(key)) return;
+		this.smallAsked.set(
+			key,
+			this.device.createRenderPipelineAsync(described()).then(
+				(made) => {
+					ready(made);
+					if (!this.gone) this.onMade?.();
+				},
+				() => undefined,
+			),
+		);
+	}
+
+	/** A small page by its cut, at the frame's size or half of it; null while it is made. */
+	private smallPage(cut: OilCut, half: boolean): GPURenderPipeline | null {
+		const { pages } = this.small;
+		const key = half ? `half ${cut.key}` : cut.key;
+		const page = pages.get(key);
+		if (page) return page;
+		this.smallLater(
+			key,
+			() => {
+				const code = half ? sketchbookHalfPageWgsl(cut) : sketchbookSmallPageWgsl(cut);
+				const { format, within } = this.made;
+				// At half size into a target of its own, under nothing.
+				const to = half ? TARGET : format;
+				return pageDescribed(
+					this.device,
+					to,
+					half ? undefined : within,
+					true,
+					true,
+					code,
+					this.oiled?.layout,
+				).pipeline;
+			},
+			(made) => {
+				if (pages.size >= MOST_SMALL) {
+					const oldest = pages.keys().next().value as string;
+					pages.delete(oldest);
+					this.smallAsked.delete(oldest);
+				}
+				pages.set(key, made);
+			},
+		);
+		return null;
+	}
+
+	/** One of the passes round the small pages; null while it is made. */
+	private smallStep(name: Exclude<keyof SmallPages, "pages">): GPURenderPipeline | null {
+		const { small, device: d } = this;
+		const made = small[name];
+		if (made) return made;
+		this.smallLater(
+			name,
+			() => {
+				const surface = name === "surface" || name === "halfSurface";
+				const code = surface
+					? sketchbookSurfaceWgsl(this.samples, name === "surface" ? 1 : 2)
+					: name === "soft"
+						? SKETCHBOOK_SOFT_WGSL
+						: SKETCHBOOK_LAY_WGSL;
+				const module = d.createShaderModule({ code });
+				const { format, within } = this.made;
+				const to: GPUTextureFormat[] = surface
+					? [TARGET, "r32float"]
+					: [name === "lay" ? format : TARGET];
+				return {
+					layout: "auto",
+					vertex: { module, entryPoint: "vsSketch" },
+					fragment: {
+						module,
+						entryPoint: surface ? "fsSurface" : name === "soft" ? "fsSoft" : "fsLay",
+						targets: to.map((f) => ({ format: f })),
+					},
+					...(name === "lay" && within ? underMarks(within) : {}),
+				};
+			},
+			(pipeline) => {
+				small[name] = pipeline;
+			},
+		);
+		return null;
+	}
+
+	/** A page's small shader and its surface pass; null while either is made, when the page is drawn as any other. */
+	private smallFor(cut: OilCut): { page: GPURenderPipeline; surface: GPURenderPipeline } | null {
+		const [page, surface] = [this.smallPage(cut, false), this.smallStep("surface")];
+		return page && surface ? { page, surface } : null;
+	}
+
+	/** The same for a page at half size, and the two passes after it. */
+	private halfFor(cut: OilCut) {
+		const page = this.smallPage(cut, true);
+		const [surface, soft, lay] = [
+			this.smallStep("halfSurface"),
+			this.smallStep("soft"),
+			this.smallStep("lay"),
+		];
+		return page && surface && soft && lay ? { page, surface, soft, lay } : null;
+	}
+
+	/** The whole size's targets as they are, or a pixel each while none is drawn into. */
+	private wholeTargets(t: SketchbookTargets, wanted: boolean): void {
+		if (!!t.shrunk === !wanted) return;
+		const made = sketchbookTargets(this.device, wanted ? t.width : 1, wanted ? t.height : 1);
+		for (const was of [t.edges, t.depth, t.across, t.down, t.edgesBefore]) was?.destroy();
+		Object.assign(t, {
+			edges: made.edges,
+			depth: made.depth,
+			across: made.across,
+			down: made.down,
+			edgesBefore: null,
+			drawn: null,
+			shrunk: !wanted,
+		});
 	}
 	/** The edges by the slots (`sketchbookEdgesWgsl`), made when a look first has a LineDetail of its own; and being made. */
 	private detailed: GPURenderPipeline | null = null;
@@ -5120,6 +5356,7 @@ export class SketchbookPasses {
 		this.samples = samples;
 		this.detailed = built?.detailed ?? null;
 		this.oiled = built?.oiled ?? null;
+		this.small = built?.small ?? { pages: new Map() };
 		if (built?.wide)
 			this.wide = {
 				...built.wide,
@@ -5263,7 +5500,7 @@ export class SketchbookPasses {
 
 	/** Whatever of the passes is being made away from the frame, made: the extended page, the edges by the slots, and oil. */
 	async settled(): Promise<void> {
-		await Promise.all([this.widening, this.detailing, this.oiling]);
+		await Promise.all([this.widening, this.detailing, this.oiling, ...this.smallAsked.values()]);
 	}
 
 	/** A paper's texels as a texture, kept for every page on that type of paper. */
@@ -5482,31 +5719,45 @@ export class SketchbookPasses {
 		const slotBlock = wide ? block : null;
 		// The sun's maps only for a page that reads them: any other is given the blank.
 		const sun = readsSun(settings, slotBlock) ? (from.sun ?? null) : null;
+		if (wide && slotBlock)
+			d.queue.writeBuffer(wide.slots, 0, slotBlock as Float32Array<ArrayBuffer>);
+		const told = sketchbookUniforms(settings, frame, keeping, spreading, wide ? glow : null, !!sun);
+		if (slotBlock) sketchbookSlotsTold(told, slotBlock, settings, frame.time ?? 0, !!sun);
+		// Each pixel's slot given: where it is not, the page looks for no line's owner.
+		told[134] = slotted ? 1 : 0;
+		// Oil alone, with nothing of a part's or a cloud's own: a shader of the
+		// page's own where one is asked for and made, at half the size or the whole.
+		const { trial } = this;
+		const plain = oil && !slotted && !extras?.clouds && !extras?.lines;
+		const cut = plain && (trial.small || trial.half) ? sketchbookOilCut(told) : null;
+		const half = cut && trial.half && oilHalves(cut) ? this.halfFor(cut) : null;
+		const small = cut && trial.small && !half ? this.smallFor(cut) : null;
+		this.drew = { small: !!small, half: !!half };
+		this.wholeTargets(t, !half);
+		if (!trial.half && t.half) {
+			destroyHalfTargets(t.half);
+			t.half = null;
+		}
 		// The frame before's lines, while the camera moves and these targets
 		// drew it: its edges kept aside, and this frame's drawn into the other.
-		// At rest none is read, and a line is this frame's alone.
+		// At rest none is read, and a line is this frame's alone. A small page
+		// lays none, so none is kept.
 		const moving = Math.min(1, Math.max(0, frame.moving ?? 0));
 		const before = t.drawn?.at === this.pages - 1 ? t.drawn.viewProjection : null;
 		let trail: { viewProjection: Float32Array; weight: number } | null = null;
-		if (moving > 0 && before) {
+		const lineless = !!small || !!half;
+		if (moving > 0 && before && !lineless) {
 			t.edgesBefore ??= d.createTexture({
 				size: [Math.max(1, t.width), Math.max(1, t.height)],
 				format: TARGET,
 				usage: DRAWN_AND_READ,
 			});
 			[t.edges, t.edgesBefore] = [t.edgesBefore, t.edges];
-			trail = { viewProjection: before, weight: SKETCHBOOK_TRAIL * moving };
+			trail = { viewProjection: before, weight: paintKept(SKETCHBOOK_TRAIL, frame.steps) * moving };
 		}
-		t.drawn = { at: this.pages++, viewProjection: Float32Array.from(frame.viewProjection) };
-		if (wide && slotBlock)
-			d.queue.writeBuffer(wide.slots, 0, slotBlock as Float32Array<ArrayBuffer>);
-		const told = sketchbookTrail(
-			sketchbookUniforms(settings, frame, keeping, spreading, wide ? glow : null, !!sun),
-			trail,
-		);
-		if (slotBlock) sketchbookSlotsTold(told, slotBlock, settings, frame.time ?? 0, !!sun);
-		// Each pixel's slot given: where it is not, the page looks for no line's owner.
-		told[134] = slotted ? 1 : 0;
+		const at = this.pages++;
+		t.drawn = lineless ? null : { at, viewProjection: Float32Array.from(frame.viewProjection) };
+		sketchbookTrail(told, trail);
 		d.queue.writeBuffer(this.uniforms, 0, told as Float32Array<ArrayBuffer>);
 		const pass = (
 			name: Parameters<SketchbookStamp>[0],
@@ -5514,6 +5765,8 @@ export class SketchbookPasses {
 			to: GPUTextureView[],
 			entries: GPUBindGroupEntry[],
 			boxes?: SketchbookSelection,
+			/** What it is told, where not the page's own; null for one told nothing. */
+			by: GPUBuffer | null = this.uniforms,
 		) => {
 			const drawn = encoder.beginRenderPass({
 				colorAttachments: to.map((view) => ({
@@ -5529,7 +5782,7 @@ export class SketchbookPasses {
 				0,
 				d.createBindGroup({
 					layout: pipeline.getBindGroupLayout(0),
-					entries: [{ binding: 0, resource: { buffer: this.uniforms } }, ...entries],
+					entries: [...(by ? [{ binding: 0, resource: { buffer: by } }] : []), ...entries],
 				}),
 			);
 			if (boxes) {
@@ -5540,31 +5793,126 @@ export class SketchbookPasses {
 		};
 		const depth = { binding: 1, resource: from.depth };
 		const filtered = { binding: 3, resource: this.sampler };
+		/** The page's group, with what differs between a page at the whole size and one at half. */
+		const groupOf = (
+			layout: GPUBindGroupLayout,
+			of: { by: GPUBuffer; edges: GPUTextureView; wash: GPUTextureView; depth: GPUTextureView },
+			kept?: GPUTextureView | null,
+			spread?: GPUTextureView | null,
+		) =>
+			d.createBindGroup({
+				layout,
+				entries: [
+					{ binding: 0, resource: { buffer: of.by } },
+					{ binding: 1, resource: from.colour },
+					{ binding: 2, resource: this.sampler },
+					{ binding: 3, resource: of.edges },
+					{ binding: 4, resource: of.wash },
+					{ binding: 5, resource: of.depth },
+					{ binding: 6, resource: kept ?? this.blank.createView() },
+					{ binding: 7, resource: this.paperOf(settings.paperType).createView() },
+					{ binding: 8, resource: this.tiled },
+					{ binding: 9, resource: spread ?? this.blank.createView() },
+					{ binding: 14, resource: this.bleedOf(settings.edgeStyle).createView() },
+					{
+						binding: 16,
+						resource: sun?.maps ?? this.noSun.maps.createView({ dimension: "2d-array" }),
+					},
+					{ binding: 17, resource: sun?.compare ?? this.noSun.compare },
+					{ binding: 18, resource: { buffer: sun?.block ?? this.noSun.block } },
+					...(wide
+						? [
+								{ binding: 10, resource: slotted ?? this.blank.createView() },
+								{ binding: 11, resource: { buffer: wide.slots } },
+								{ binding: 12, resource: glow?.narrow ?? this.blank.createView() },
+								{ binding: 13, resource: glow?.wide ?? this.blank.createView() },
+							]
+						: []),
+					...(oil
+						? [
+								{ binding: 19, resource: oil.tile.whose.createView() },
+								{ binding: 20, resource: oil.tile.relief.createView() },
+							]
+						: []),
+				],
+			});
+		if (half && oil) {
+			// Painted at half the frame's size, its wash at a quarter, smoothed,
+			// and brought up by `lay`: the frame's own size is read once a pixel.
+			t.half ??= halfTargets(d, t.width, t.height);
+			const h = t.half;
+			this.halfUniforms ??= d.createBuffer({
+				size: SKETCHBOOK_FLOATS * 4,
+				// UNIFORM and COPY_DST.
+				usage: 0x40 | 0x08,
+			});
+			const by = this.halfUniforms;
+			const sized = { ...frame, width: h.width, height: h.height };
+			const toldHalf = sketchbookUniforms(settings, sized, 0, false, null, !!sun);
+			d.queue.writeBuffer(by, 0, toldHalf as Float32Array<ArrayBuffer>);
+			const views = {
+				edges: h.edges.createView(),
+				depth: h.depth.createView(),
+				across: h.across.createView(),
+				wash: h.down.createView(),
+				paint: h.paint.createView(),
+				soft: h.soft.createView(),
+			};
+			pass("edges", half.surface, [views.edges, views.depth], [depth]);
+			const [frameIn, acrossIn] = [from.colour, views.across].map((resource) => [
+				depth,
+				{ binding: 2, resource },
+				filtered,
+			]);
+			pass("washAcross", this.washAcross, [views.across], frameIn, undefined, by);
+			pass("washDown", this.washDown, [views.wash], acrossIn, undefined, by);
+			const drawn = encoder.beginRenderPass({
+				colorAttachments: [{ view: views.paint, loadOp: "clear", storeOp: "store" }],
+				timestampWrites: stamp?.("page"),
+			});
+			drawn.setPipeline(half.page);
+			drawn.setBindGroup(0, groupOf(oil.page.layout, { by, ...views }));
+			drawn.draw(3);
+			drawn.end();
+			const sampled = (view: GPUTextureView) => [
+				{ binding: 1, resource: view },
+				{ binding: 2, resource: this.sampler },
+			];
+			pass("page", half.soft, [views.soft], sampled(views.paint), undefined, null);
+			this.pageNow = half.lay;
+			this.pageGroup = d.createBindGroup({
+				layout: half.lay.getBindGroupLayout(0),
+				entries: [{ binding: 0, resource: { buffer: this.uniforms } }, ...sampled(views.soft)],
+			});
+			return;
+		}
 		// Found by the slots where a look has a LineDetail of its own. Only a
 		// part has one, so the slots' target is drawn by here; the clouds', which
 		// it is given after the edges, have none.
 		const bySlot =
 			wide && slotted && slotBlock && slotBlock[ANY_DETAILED] > 0.5 ? this.edgesBySlot() : null;
-		pass(
-			"edges",
-			bySlot ?? this.edges,
-			[t.edges.createView(), t.depth.createView()],
-			[
-				depth,
-				{ binding: 2, resource: from.colour },
-				{
-					binding: 3,
-					resource: trail && t.edgesBefore ? t.edgesBefore.createView() : this.blank.createView(),
-				},
-				{ binding: 4, resource: this.sampler },
-				...(bySlot && wide && slotted
-					? [
-							{ binding: 5, resource: slotted },
-							{ binding: 6, resource: { buffer: wide.slots } },
-						]
-					: []),
-			],
-		);
+		if (small) pass("edges", small.surface, [t.edges.createView(), t.depth.createView()], [depth]);
+		else
+			pass(
+				"edges",
+				bySlot ?? this.edges,
+				[t.edges.createView(), t.depth.createView()],
+				[
+					depth,
+					{ binding: 2, resource: from.colour },
+					{
+						binding: 3,
+						resource: trail && t.edgesBefore ? t.edgesBefore.createView() : this.blank.createView(),
+					},
+					{ binding: 4, resource: this.sampler },
+					...(bySlot && wide && slotted
+						? [
+								{ binding: 5, resource: slotted },
+								{ binding: 6, resource: { buffer: wide.slots } },
+							]
+						: []),
+				],
+			);
 		extras?.clouds?.(encoder, { edges: t.edges, depth: t.depth });
 		// The lines shaped along their edges, where the caller draws any: the
 		// page reads them in the edges' place, which stay as found for the
@@ -5599,44 +5947,19 @@ export class SketchbookPasses {
 				[depth, { binding: 2, resource: t.across.createView() }, filtered],
 			);
 		}
-		this.pageNow = oil?.page.pipeline ?? wide?.pipeline ?? this.page;
-		this.pageGroup = d.createBindGroup({
-			layout: oil?.page.layout ?? wide?.layout ?? this.pageLayout,
-			entries: [
-				{ binding: 0, resource: { buffer: this.uniforms } },
-				{ binding: 1, resource: from.colour },
-				{ binding: 2, resource: this.sampler },
-				{ binding: 3, resource: shaped ?? t.edges.createView() },
+		this.pageNow = small?.page ?? oil?.page.pipeline ?? wide?.pipeline ?? this.page;
+		this.pageGroup = groupOf(
+			oil?.page.layout ?? wide?.layout ?? this.pageLayout,
+			{
+				by: this.uniforms,
+				edges: shaped ?? t.edges.createView(),
 				// With no wash drawn the frame stands in: every wash it reads is the frame's own colour.
-				{ binding: 4, resource: washes ? t.down.createView() : from.colour },
-				{ binding: 5, resource: t.depth.createView() },
-				{ binding: 6, resource: (keeping > 0 || spread) && kept ? kept : this.blank.createView() },
-				{ binding: 7, resource: this.paperOf(settings.paperType).createView() },
-				{ binding: 8, resource: this.tiled },
-				{ binding: 9, resource: spread ?? this.blank.createView() },
-				{ binding: 14, resource: this.bleedOf(settings.edgeStyle).createView() },
-				{
-					binding: 16,
-					resource: sun?.maps ?? this.noSun.maps.createView({ dimension: "2d-array" }),
-				},
-				{ binding: 17, resource: sun?.compare ?? this.noSun.compare },
-				{ binding: 18, resource: { buffer: sun?.block ?? this.noSun.block } },
-				...(wide
-					? [
-							{ binding: 10, resource: slotted ?? this.blank.createView() },
-							{ binding: 11, resource: { buffer: wide.slots } },
-							{ binding: 12, resource: glow?.narrow ?? this.blank.createView() },
-							{ binding: 13, resource: glow?.wide ?? this.blank.createView() },
-						]
-					: []),
-				...(oil
-					? [
-							{ binding: 19, resource: oil.tile.whose.createView() },
-							{ binding: 20, resource: oil.tile.relief.createView() },
-						]
-					: []),
-			],
-		});
+				wash: washes ? t.down.createView() : from.colour,
+				depth: t.depth.createView(),
+			},
+			keeping > 0 || spread ? kept : null,
+			spread,
+		);
 	}
 
 	/** The page, over the whole of a pass begun: what `prepare` made ready. */
@@ -5676,6 +5999,7 @@ export class SketchbookPasses {
 	destroy(): void {
 		this.destroyTargets();
 		this.uniforms.destroy();
+		this.halfUniforms?.destroy();
 		this.gone = true;
 		for (const paper of this.papers.values()) paper.destroy();
 		this.papers.clear();

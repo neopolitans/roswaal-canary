@@ -172,7 +172,7 @@ import {
 } from "./marquee.js";
 import { loadMeshes } from "./meshes.js";
 import { MOTION_HOLD_MS, MOTION_SCALE, MotionDrop } from "./motionScale.js";
-import { FrameCap, GpuQueue, RefreshMeter, SteadyVsync } from "./pacing.js";
+import { FrameCap, GpuQueue, paintRests, RefreshMeter, SteadyVsync } from "./pacing.js";
 import { painterlyNotes } from "./painterly.js";
 import { type ProbeResult, probeAt } from "./probe.js";
 import {
@@ -6222,6 +6222,19 @@ export class ViewportController {
 			// And the 30 Hz hold is read from them too: Unlimited's are not the display's.
 			if (rate === "unlimited") this.pace.reset();
 			else this.pace.offered(now);
+			// A painted view at rest waits, unless anything but its own water, cloud
+			// or particles asks meanwhile: the display's next frame sees stillNext
+			// gone. Asked of the display whatever the rate, as Unlimited would spin.
+			const resting =
+				this.stillNext && !catching && !this.recorder && this.view.restsPainted?.() === true;
+			if (resting && paintRests(now, this.drawnAt)) {
+				this.restHeld = true;
+				requestAnimationFrame(draw);
+				return;
+			}
+			// Held on purpose: wanted from now, so its gap is no slow frame's (autoStep).
+			if (this.restHeld) this.wantedAt = now;
+			this.restHeld = false;
 			if (
 				(typeof rate === "number" && !this.cap.allows(now, rate)) ||
 				(rate === "steady" && !this.steady.allows(now))
@@ -6247,7 +6260,10 @@ export class ViewportController {
 			// is measured from the frames drawn: halving them doubled it.
 			const still = this.stillNext;
 			// A video takes every frame: its particles move at its own rate.
-			const skip = still && !this.recorder ? stillSkip(this.options.stillFrames, touchScreen()) : 0;
+			const skip =
+				still && !this.recorder && !resting
+					? stillSkip(this.options.stillFrames, touchScreen())
+					: 0;
 			if (this.stillSkipped < skip) {
 				this.stillSkipped++;
 				this.nextFrame(draw);
@@ -6257,7 +6273,7 @@ export class ViewportController {
 			this.pending = false;
 			const started = performance.now();
 			// A still frame drawn after some went by: its gap is not the refresh's measure.
-			const gap = this.refresh.drawn(now, skip === 0);
+			const gap = this.refresh.drawn(now, skip === 0 && !resting);
 			// Moving: drawn one after another, for the camera or the place, not a still frame.
 			const moving = !still && gap < this.refresh.period() * 4;
 			// WebGPU says when the GPU is done with the frame: how much room is left.
@@ -6287,7 +6303,7 @@ export class ViewportController {
 			this.videoWants(now);
 			this.drawOnce(now, true);
 			this.videoFrame(now);
-			if (rate === "steady") this.steady.drawn(now, timed);
+			if (rate === "steady" && !resting) this.steady.drawn(now, timed);
 			const dynamic =
 				!lowered &&
 				(this.options.renderScale === "dynamic" || this.options.dynamicOptimization === true);
@@ -7295,6 +7311,8 @@ export class ViewportController {
 	private history = new FrameHistory();
 	/** When the frame being waited for was asked for, and when the last was drawn. */
 	private wantedAt = 0;
+	/** The frame asked for has been held for a painted view at rest: see paintRests. */
+	private restHeld = false;
 	private drawnAt = Number.NEGATIVE_INFINITY;
 
 	/** A frame drawn, into the graph: a few numbers into a ring, nothing drawn. */

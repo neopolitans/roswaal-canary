@@ -53,7 +53,9 @@ import {
 	PAINTERLY_BRUSH_LEVELS,
 	PAINTERLY_BRUSH_SIZE,
 	painterlyBrushes,
+	painterlyMarkBoxes,
 } from "./painterlyBrushes.js";
+import { paintCarry } from "./paintTime.js";
 import {
 	SKETCHBOOK_FROM_LEVEL,
 	SKETCHBOOK_SUN_BLOCK,
@@ -218,10 +220,16 @@ export interface PainterlyFrame {
 	/** The frame's size in pixels, which is the colour's and the depth's too. */
 	width: number;
 	height: number;
+	/**
+	 * How many 60ths of a second have gone by since these targets were last
+	 * painted (paintTime.ts's paintSteps): what a stroke keeps of itself is
+	 * weighed by it. Without, one.
+	 */
+	steps?: number;
 }
 
 /** The floats the shaders are told. */
-export const PAINTERLY_FLOATS = 80;
+export const PAINTERLY_FLOATS = 84;
 
 /** A 4x4 inverse in doubles, by elimination; the same matrix back where there is none. */
 function inverse(m: ArrayLike<number>): Float64Array {
@@ -306,6 +314,9 @@ export function painterlyUniforms(
 	out.set([SPACING, caps.samples, frame.height / 1080, budget.finest], 68);
 	// Along the view: what the middle of the screen looks down.
 	out.set([...near.map((v, a) => (v - frame.eye[a]) / along(near)), 0], 72);
+	const carry = paintCarry(frame.steps);
+	out[78] = carry.first;
+	out.set([carry.recolour, carry.settle, carry.rises, carry.falls], 80);
 	return out;
 }
 
@@ -351,7 +362,13 @@ struct Paint {
 	more: vec4f,
 	// Along the view, from the eye.
 	ahead: vec4f,
+	// This frame's half of the strokes and how many places a half's table
+	// has; and how far a new stroke has come in its first frame.
 	spare: vec4f,
+	// What a stroke laid again takes of this frame's reading: of its colour,
+	// and of its place, lie and size; and how far one comes in, and goes.
+	// Each for the time since the frame before (paintTime.ts).
+	keeps: vec4f,
 }
 
 // A stroke. at: its anchor in the place (the sky's, a direction), and its
@@ -803,20 +820,13 @@ fn texelOf(clip: vec4f) -> vec2f {
 // little: its colour, its lie, its size and its anchor a part of the way
 // to what this frame reads, how far it has come in a step toward what
 // this frame says. A new one comes in from a little; one not laid again
-// stays while its anchor is in view, going a step a frame (\`carry\`). So a
+// stays while its anchor is in view, going a step a frame by the time it took (\`carry\`). So a
 // stroke on a small bright thing or a thin one, read a texel this way or
 // that, comes and goes softly and holds its colour and its lie.
 @group(0) @binding(8) var<storage, read_write> ids: array<u32>;
 @group(0) @binding(9) var<storage, read_write> table: array<atomic<u32>>;
 
 const NONE = 0xFFFFFFFFu;
-// How much of this frame's reading a stroke laid again takes, of its colour and of its lie and size.
-const RECOLOUR = 0.35;
-const RETURN = 0.4;
-// How far a stroke comes in, and goes, a frame; and how far a new one has come at first.
-const RISES = 0.25;
-const FALLS = 0.2;
-const FIRST = 0.15;
 
 // This frame's half, and the most strokes a half holds.
 fn laidNow() -> u32 {
@@ -1136,21 +1146,21 @@ fn scatter(@builtin(global_invocation_id) thread: vec3u) {
 	let order = (f32(${PAINTERLY_LAYERS} - 1 - found) + select(0.0, f32(${PAINTERLY_LAYERS}), sky) + fract(own.x * 97.3 + own.y * 31.1 + f32(depthOn & 255u) * 0.618)) / ${PAINTERLY_LAYERS * 2}.0;
 	// The quad: a mark fills this much of its cell of the brushes' texture.
 	var quad = vec2f(long * ${(0.5 / MARK_LONG).toFixed(4)}, broad * ${(0.5 / MARK_BROAD).toFixed(4)});
-	var shown = min(come, FIRST);
+	var shown = min(come, pt.spare.z);
 	let before = recall(1u - laidNow(), number);
 	if (before != NONE) {
 		let was = strokes[(1u - laidNow()) * rows() + before];
 		// Where it was, a part of the way to where it is read now, unless it has
 		// gone further than a few texels: a part moved, not a surface read again.
 		if (!sky && length(was.at.xyz - spot) < spread * 4.0 / small) {
-			spot = mix(was.at.xyz, spot, RETURN);
+			spot = mix(was.at.xyz, spot, pt.keeps.y);
 		}
-		colour = mix(was.colour.rgb, colour, RECOLOUR);
+		colour = mix(was.colour.rgb, colour, pt.keeps.x);
 		let lay = select(-was.lie.xy, was.lie.xy, dot(was.lie.xy, lie) >= 0.0);
-		let turned = mix(lay, lie, RETURN);
+		let turned = mix(lay, lie, pt.keeps.y);
 		lie = select(lie, normalize(turned), dot(turned, turned) > 1e-6);
-		quad = mix(was.lie.zw, quad, RETURN);
-		shown = clamp(come, was.colour.a - FALLS, was.colour.a + RISES);
+		quad = mix(was.lie.zw, quad, pt.keeps.y);
+		shown = clamp(come, was.colour.a - pt.keeps.w, was.colour.a + pt.keeps.z);
 	}
 	keep(Stroke(vec4f(spot, mark + min(third, 0.999)), vec4f(normal, order), vec4f(colour, shown), vec4f(lie, quad)), number, rankOf(length(pt.eye.xyz - select(spot, pt.eye.xyz + spot * 1e6, sky)), into));
 }
@@ -1189,7 +1199,7 @@ fn carry(@builtin(global_invocation_id) thread: vec3u) {
 		return;
 	}
 	let was = strokes[row];
-	let shown = was.colour.a - FALLS;
+	let shown = was.colour.a - pt.keeps.w;
 	if (shown <= 0.0) {
 		return;
 	}
@@ -1228,12 +1238,33 @@ fn settle() {
 }
 `;
 
+/** A stroke's corner from its middle, in halves of its quad: the whole cell of its mark. */
+const WHOLE_QUAD = `	let k = vec2f(f32(corner & 1u), f32(corner >> 1u)) * 2.0 - 1.0;
+	// It comes in a little smaller than it will be.
+	let grown = mix(0.7, 1.0, colour.a);
+`;
+/**
+ * The same, of the box its mark's paint lies in (MARKS): turned over where
+ * the mark is, and a pixel and a half of the paint more each way, as far as
+ * a smaller size of the brushes' texture spreads a mark's edge.
+ */
+const TIGHT_QUAD = `	// It comes in a little smaller than it will be.
+	let grown = mix(0.7, 1.0, colour.a);
+	var box = MARKS[min(u32(at.w), ${PAINTERLY_BRUSH_CELLS ** 2 - 1}u)];
+	if (fract(fract(at.w) * 31.0) > 0.5) {
+		box = vec4f(box.x, 1.0 - box.w, box.z, 1.0 - box.y);
+	}
+	let edge = vec2f(1.5) / max(lie.zw * 2.0 * grown * (pt.geom.z / pt.size.x), vec2f(1e-3));
+	let k = mix(max(box.xy - edge, vec2f(0.0)), min(box.zw + edge, vec2f(1.0)), vec2f(f32(corner & 1u), f32(corner >> 1u))) * 2.0 - 1.0;
+`;
+
 /**
  * Step 4, the paint: the ground (fsGround, the geometry's colour), and
  * the strokes over it. `samples`: the paint's own, a stroke's edge its
- * share of them.
+ * share of them. `boxes`: each mark's own (painterlyMarkBoxes), for quads no
+ * larger than the marks on them; without, each quad is its mark's whole cell.
  */
-export function painterlyPaintWgsl(samples: number): string {
+export function painterlyPaintWgsl(samples: number, boxes?: readonly number[][]): string {
 	return /* wgsl */ `${PAINTERLY_COMMON}
 @group(0) @binding(0) var<uniform> pt: Paint;
 @group(0) @binding(1) var depthIn: texture_2d<f32>;
@@ -1263,7 +1294,14 @@ struct Laid {
 	// One over the distance of the stroke's surface along the view, here.
 	@location(3) near: f32,
 }
-
+${
+	boxes
+		? `
+// Where each mark's paint lies in its cell: left, top, right and bottom.
+const MARKS = array<vec4f, ${boxes.length}>(${boxes.map((box) => `vec4f(${box.map((v) => v.toFixed(5)).join(", ")})`).join(", ")});
+`
+		: ""
+}
 @vertex fn vsStroke(
 	@builtin(vertex_index) corner: u32,
 	@location(0) at: vec4f,
@@ -1273,10 +1311,7 @@ struct Laid {
 ) -> Laid {
 	let sky = dot(plane.xyz, plane.xyz) < 0.25;
 	let clip = pt.viewProj * vec4f(at.xyz, select(1.0, 0.0, sky));
-	let k = vec2f(f32(corner & 1u), f32(corner >> 1u)) * 2.0 - 1.0;
-	// It comes in a little smaller than it will be.
-	let grown = mix(0.7, 1.0, colour.a);
-	let across = vec2f(-lie.y, lie.x);
+${boxes ? TIGHT_QUAD : WHOLE_QUAD}	let across = vec2f(-lie.y, lie.x);
 	let off = (lie.xy * k.x * lie.z + across * k.y * lie.w) * grown;
 	let middle = clip.xy / clip.w;
 	let ndc = middle + off / pt.size.xy * vec2f(2.0, -2.0);
@@ -1530,6 +1565,8 @@ export interface PainterlyBuilt {
 	settle: GPUComputePipeline;
 	ground: Map<number, GPURenderPipeline>;
 	strokes: Map<number, GPURenderPipeline>;
+	/** The strokes' on fitted quads, once asked for: see `tight`. */
+	tight?: Map<number, GPURenderPipeline>;
 	lay: GPURenderPipeline;
 	layouts: PainterlyLayouts;
 	brushes: Uint8Array[];
@@ -1619,8 +1656,13 @@ const STROKE_BUFFERS: GPUVertexBufferLayout[] = [
 ];
 
 /** The paint's two pipelines as described, for a count of its samples. */
-function paintDescribed(device: GPUDevice, layouts: PainterlyLayouts, samples: number) {
-	const module = device.createShaderModule({ code: painterlyPaintWgsl(samples) });
+function paintDescribed(
+	device: GPUDevice,
+	layouts: PainterlyLayouts,
+	samples: number,
+	boxes?: readonly number[][],
+) {
+	const module = device.createShaderModule({ code: painterlyPaintWgsl(samples, boxes) });
 	const layout = device.createPipelineLayout({ bindGroupLayouts: [layouts.paint] });
 	const ground: GPURenderPipelineDescriptor = {
 		layout,
@@ -1850,7 +1892,44 @@ export class PainterlyPasses {
 
 	/** Everything asked for and still being built. */
 	settled(): Promise<void> {
-		return Promise.all(this.painting.values()).then(() => undefined);
+		return Promise.all([...this.painting.values(), ...this.tightening.values()]).then(
+			() => undefined,
+		);
+	}
+
+	/** Strokes drawn on quads fitted to their marks, once their pipeline is built: a test switch's. */
+	tight = false;
+	/** Whether the last frame's were. */
+	drewTight = false;
+	/** Their pipelines being built, by their count of samples. */
+	private readonly tightening = new Map<number, Promise<void>>();
+
+	/** The strokes' pipeline for a count of samples: on fitted quads where asked and built, else on whole ones. */
+	private strokesFor(samples: number): GPURenderPipeline {
+		const whole = this.built.strokes.get(samples) as GPURenderPipeline;
+		if (!this.tight) return whole;
+		this.built.tight ??= new Map();
+		const { tight } = this.built;
+		const fitted = tight.get(samples);
+		if (fitted) {
+			this.drewTight = true;
+			return fitted;
+		}
+		if (!this.tightening.has(samples)) {
+			const boxes = painterlyMarkBoxes(this.built.brushes[0]);
+			const d = paintDescribed(this.device, this.built.layouts, samples, boxes);
+			this.tightening.set(
+				samples,
+				this.device.createRenderPipelineAsync(d.strokes).then(
+					(made) => {
+						tight.set(samples, made);
+						if (!this.gone) this.onMade?.();
+					},
+					() => undefined,
+				),
+			);
+		}
+		return whole;
 	}
 
 	private groupsFor(targets: PainterlyTargets, given: PainterlyGiven) {
@@ -1950,6 +2029,7 @@ export class PainterlyPasses {
 		targets: PainterlyTargets,
 		stamp?: PainterlyStamp,
 	): boolean {
+		this.drewTight = false;
 		const ready = this.paintReady(targets.caps.samples);
 		const told = painterlyUniforms(settings, frame, targets.caps, targets, !!given.sun);
 		// This frame's half, the other's strokes read: see `carry` in the scatter.
@@ -2011,6 +2091,7 @@ export class PainterlyPasses {
 		scatter.dispatchWorkgroups(1);
 		scatter.end();
 
+		const strokes = this.strokesFor(targets.caps.samples);
 		const many = targets.paintMany;
 		const paint = encoder.beginRenderPass({
 			timestampWrites: stamp?.("paint"),
@@ -2034,7 +2115,7 @@ export class PainterlyPasses {
 		paint.setBindGroup(0, g.paint);
 		paint.setPipeline(b.ground.get(targets.caps.samples) as GPURenderPipeline);
 		paint.draw(3);
-		paint.setPipeline(b.strokes.get(targets.caps.samples) as GPURenderPipeline);
+		paint.setPipeline(strokes);
 		paint.setVertexBuffer(
 			0,
 			targets.strokes,

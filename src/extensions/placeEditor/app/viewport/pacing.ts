@@ -38,6 +38,19 @@ export class FrameCap {
 	}
 }
 
+/** The frames a second a painted view at rest is drawn at: water and cloud then move as a hand-painted film's do. */
+export const PAINT_REST_RATE = 12;
+
+/**
+ * Whether a painted view at rest waits at `now` for its next frame, the last
+ * drawn at `last`: a frame a twelfth of a second after it, or as near as the
+ * display comes.
+ */
+export function paintRests(now: number, last: number): boolean {
+	const gone = now - last;
+	return gone >= 0 && gone < 1000 / PAINT_REST_RATE - 4;
+}
+
 /** The display's refresh, from the gaps between frames drawn one after another. */
 export class RefreshMeter {
 	private gaps: number[] = [];

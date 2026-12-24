@@ -46,6 +46,10 @@ export interface RenderFeatures {
 	dofDepthTest: boolean;
 	dofSlightTest: boolean;
 	dofOverTest: boolean;
+	strokesTightTest: boolean;
+	oilSmallTest: boolean;
+	oilHalfTest: boolean;
+	paintRestTest: boolean;
 	hdr32Test: boolean;
 	particlesGpuTest: boolean;
 	gridOnceTest: boolean;
@@ -163,6 +167,43 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"On trial: while the camera moves the place is drawn straight into the canvas, which is made readable for it, and the depth of field blended over it. Turns itself off for the session if the canvas cannot be read, a frame is refused or takes too long. Off at every level. WebGPU.",
 				"depthOfField",
+				false,
+				true,
+			),
+			// The painted looks' speed-ups, each on its own: see paintTests.ts.
+			f(
+				"strokesTightTest",
+				"Tight strokes (test)",
+				0,
+				"A PainterlyEffect may draw faster, and look the same. Turns itself off if the GPU has trouble. Off at every level. WebGPU.",
+				undefined,
+				false,
+				true,
+			),
+			f(
+				"oilSmallTest",
+				"Oil: small shader (test)",
+				0,
+				"A SketchbookEffect in oil may draw faster, and look the same, after a moment to get ready. For pages with no lines and no part with a style of its own. Turns itself off if the GPU has trouble. Off at every level. WebGPU.",
+				undefined,
+				false,
+				true,
+			),
+			f(
+				"oilHalfTest",
+				"Oil: half-size paint (test)",
+				0,
+				"On a tablet, a SketchbookEffect in oil may draw much faster, its strokes a little softer, after a moment to get ready. For pages with no lines and no part with a style of its own. Turns itself off if the GPU has trouble. Off at every level. WebGPU.",
+				undefined,
+				false,
+				true,
+			),
+			f(
+				"paintRestTest",
+				"Rest painted views (test)",
+				0,
+				"With the camera still, a SketchbookEffect or PainterlyEffect is drawn about 12 times a second, so a tablet stays cooler. Water, clouds and particles move in steps. Moving is as smooth as ever. Turns itself off if the GPU has trouble. Off at every level. WebGPU.",
+				undefined,
 				false,
 				true,
 			),

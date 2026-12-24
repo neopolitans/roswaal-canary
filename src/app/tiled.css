@@ -1,0 +1,251 @@
+/* Tiling in the 3D view: its numbers and buttons in the bar's place. See
+   TileDock.tsx. The row, the chips and the bar are theme.css's. */
+.tiled-said {
+	position: absolute;
+	top: calc(var(--chrome-top) + env(safe-area-inset-top, 0px));
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 4;
+	box-sizing: border-box;
+	display: grid;
+	gap: 2px;
+	width: max-content;
+	/* Clear of the View chip, and the same on the other side. */
+	max-width: calc(100% - 132px);
+	padding: 7px 12px;
+	font-size: var(--text-sm);
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+	color: var(--fg);
+	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+	pointer-events: none;
+}
+
+.tiled-warning {
+	color: color-mix(in srgb, var(--warning) 60%, var(--fg));
+}
+
+.tiled-seg {
+	display: inline-flex;
+	overflow: hidden;
+	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+}
+
+.tiled-seg > button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 7px;
+	min-width: var(--vp-row);
+	/* Its border is the group's, so the whole is as tall as a chip. */
+	height: calc(var(--vp-row) - 2px);
+	padding: 0 11px;
+	font: inherit;
+	font-size: var(--text-sm);
+	white-space: nowrap;
+	color: var(--fg);
+	background: transparent;
+	border: 0;
+	cursor: pointer;
+}
+
+.vp-dock--finger .tiled-seg {
+	overflow: visible;
+}
+
+.vp-dock--finger .tiled-seg > button {
+	height: 44px;
+	margin-block: -1px;
+}
+
+.tiled-seg > button:hover:not(:disabled),
+.tiled-step:hover:not(:disabled) {
+	background: var(--bg-hover);
+}
+
+.tiled-seg > button.on,
+.tiled-seg > button.on:hover:not(:disabled),
+.tiled-bend.on,
+.tiled-bend.on:hover:not(:disabled) {
+	background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.tiled-seg > button:focus-visible {
+	outline-offset: -2px;
+}
+
+.tiled-seg > button:disabled,
+.tiled-step:disabled {
+	opacity: 0.38;
+	cursor: default;
+}
+
+.tiled .tiled-seg .tiled-seg,
+.tiled .vp-bar .tiled-seg {
+	box-shadow: none;
+	border: 0;
+	background: var(--bg-input);
+}
+
+.tiled .vp-bar .tiled-seg > button {
+	height: 46px;
+	margin: 0;
+}
+
+.tiled-make,
+.vp-rail .vp-tile.tiled-make,
+.tiled-make:hover:not(:disabled) {
+	font-weight: 650;
+	color: var(--bg-panel);
+	background: var(--accent);
+	border-color: var(--accent);
+}
+
+.vp-rail .vp-tile.tiled-make {
+	display: inline-flex;
+	flex-direction: column;
+	gap: 1px;
+	font-size: 12px;
+	line-height: 1;
+}
+
+.tiled-field {
+	display: inline-flex;
+	overflow: hidden;
+	background: var(--bg-input);
+	border-radius: var(--radius-sm);
+}
+
+.tiled-step {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 34px;
+	height: 46px;
+	padding: 0;
+	color: var(--fg);
+	background: transparent;
+	border: 0;
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+	touch-action: manipulation;
+}
+
+.tiled-cell {
+	display: grid;
+	align-content: center;
+	justify-items: center;
+	box-sizing: border-box;
+	width: 72px;
+	min-width: 0;
+	height: 46px;
+	border-radius: var(--radius-sm);
+	cursor: text;
+}
+
+.tiled-cell > span {
+	font-size: 12px;
+	line-height: 15px;
+	white-space: nowrap;
+	color: var(--fg-muted);
+}
+
+.tiled-cell > input {
+	box-sizing: border-box;
+	width: 100%;
+	height: 22px;
+	padding: 0;
+	font: inherit;
+	/* 16 pixels, or Safari zooms the page to type in it. */
+	font-size: 16px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+	color: var(--fg);
+	background: transparent;
+	border: 0;
+	border-radius: 3px;
+	outline-offset: -2px;
+}
+
+.tiled-cell.on {
+	background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.vp-dock--finger .tiled-step {
+	width: 44px;
+}
+
+.vp-dock--finger .tiled-step,
+.vp-dock--finger .tiled-cell,
+.tiled.vp-dock--finger .vp-bar .tiled-seg > button {
+	height: 44px;
+}
+
+.tiled .side-strip.vp-bar--next {
+	gap: 8px;
+}
+
+@media (max-width: 979px) {
+	.tiled-cell {
+		width: 60px;
+	}
+}
+
+/* An iPad Mini on its side: between the sticks, with a count of three figures. */
+@media (max-width: 1179px) {
+	.vp-dock--finger .tiled-word {
+		display: none;
+	}
+}
+
+/* An iPad Mini held upright: between the left stick and Up and Down. */
+@media (min-width: 700px) and (max-width: 799px) {
+	.vp-dock--finger.tiled .vp-row {
+		gap: 4px;
+	}
+
+	.vp-dock--finger.tiled .tiled-make > .icon {
+		display: none;
+	}
+}
+
+/* A phone, either way up: one minus and one plus, and the numbers between. */
+@media (max-width: 699px) {
+	.tiled .side-strip.vp-bar--next {
+		gap: 2px;
+	}
+
+	.tiled-cell {
+		flex: 1;
+	}
+
+	.tiled .vp-row {
+		gap: 6px;
+	}
+}
+
+.vp-sideways .tiled .side-strip.vp-bar--next {
+	gap: 2px;
+	padding-block: 0;
+}
+
+.vp-sideways .tiled-cell {
+	width: 64px;
+}
+
+.vp-sideways .tiled-said {
+	top: 6px;
+	max-width: calc(100% - 148px);
+}
+
+/* The Legacy Layout's bar, which keeps the view's axes, while tiling is there. */
+.vp-dock--away {
+	visibility: hidden;
+}

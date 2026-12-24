@@ -14,6 +14,8 @@ export const RELEASES_1_1: Release[] = [
 		headline: "Release candidate 31: the website says when it was updated.",
 		added: [
 			"A phone held upright has the 3D view's bar: the four tools, Undo, Redo and More.",
+			"**Tiled duplicates**: repeat what is picked as a line, a grid, stairs or a ring. Drag the arrows or type the numbers, and see the copies before you make them. They go in a Folder with the original, in one step to undo.",
+			"**Group**, **Group as Folder** and **Ungroup**, in the 3D view's menu and DataModel's, or with Ctrl+G, Ctrl+Alt+G and Ctrl+U (Cmd on a Mac). One step to undo.",
 			"A phone held sideways has the 3D view's tools down its two sides, and touch sticks appear where your thumbs land.",
 			"Hide, on a phone held sideways, leaves Move, Rotate, Scale and Undo, for more of the view.",
 			"On a touch screen, the sticks and Up and Down can be moved to where your thumbs rest: Settings › Editing places › Touch controls. Upright and sideways are saved apart.",
@@ -27,6 +29,7 @@ export const RELEASES_1_1: Release[] = [
 			"Duplicate puts the copy in the nearest clear space straight above the original, and not to one side of it.",
 		],
 		fixed: [
+			"A change made right after picking hundreds of instances no longer waits for Properties.",
 			"Undo is no longer greyed out after an edit when a project's place is opened again.",
 			"How many are picked is said in full beside the cross, on a full-size iPad too.",
 			"With Show last project on startup on, a second tab opens on the gallery when another has the last project, and not on an empty one.",

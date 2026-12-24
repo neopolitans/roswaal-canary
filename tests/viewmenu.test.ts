@@ -95,6 +95,7 @@ describe("what the menu is for", () => {
 			"Properties",
 			"Duplicate",
 			"Duplicate in place",
+			"Tiled duplicates…",
 			"Group",
 			"Group as Folder",
 			"Ungroup",

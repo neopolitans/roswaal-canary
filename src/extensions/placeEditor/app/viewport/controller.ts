@@ -5,11 +5,18 @@
  * `Viewport` component lends it a canvas while the tab is in front.
  */
 
-import type { InsertAim } from "../../../../app/insertObject.js";
+import { INSERT_WAIT, type InsertAim } from "../../../../app/insertObject.js";
+import {
+	dropTreeAction,
+	requestTreeAction,
+	type TreeRequest,
+} from "../../../../app/placeActions.js";
 import type { Above } from "../../../../app/placeDuplicate.js";
 import { sameNumbers } from "../../../../app/placeFollow.js";
 import { addTo, sameItems } from "../../../../app/placeSelection.js";
+import { setTileStarter, type TileAsked, takeTileAsked } from "../../../../app/placeTile.js";
 import { offerRefPick, refPicking } from "../../../../app/refPick.js";
+import { showToast } from "../../../../app/Toast.jsx";
 import { RELEASES } from "../../../../core/docs/releases.js";
 import type { PlaceOutline } from "../../../../core/rbx/browse.js";
 import { isDefaultSkyImage } from "../../../../core/rbx/defaultSky.js";
@@ -241,6 +248,7 @@ import {
 import { ringAngleNear, SWEEP_ALPHA, sweepLayers, wedgePoints } from "./sweep.js";
 import { TerrainLoader, type TerrainState, terrainAtLevel } from "./terrain.js";
 import { layersUsed, loadLayer } from "./textures.js";
+import { listenTile, type TileHandle, type TileHost, TileSession, tilePiece } from "./tiling.js";
 import {
 	cameraUp,
 	type DragMode,
@@ -541,6 +549,8 @@ export interface ViewportState {
 	 * to Workspace: a long press let go, or a right-click. See viewMenu.ts.
 	 */
 	menu: ViewMenu | null;
+	/** What is picked being tiled, whose numbers take the bar's place: see tiling.ts. */
+	tiling: TileSession | null;
 }
 
 /** What the probe found, with the part's name and class as the tree shows them. */
@@ -699,6 +709,8 @@ interface Grip {
 	grab: number[];
 	byPivot: boolean;
 	handle?: HandlePress;
+	/** One of tiling's handles, and where it was pressed. */
+	tile?: { id: TileHandle; x: number; y: number };
 }
 
 /** A drag under way: what it started from, and the move it makes now. */
@@ -1047,6 +1059,7 @@ export class ViewportController {
 		statsOverlay: overlayKept(),
 		capture: null,
 		menu: null,
+		tiling: null,
 	};
 	private listeners = new Set<() => void>();
 	private place: ViewportPlace | null = null;
@@ -1162,6 +1175,7 @@ export class ViewportController {
 			this.images.set(asset, Promise.resolve(image));
 		// A drag under way was of the place as it was: what is read now stands.
 		this.drag = null;
+		this.endTile();
 		this.ahead = false;
 		// Another place: Automatic's depth path as this device's, or measured for it.
 		this.depthAfresh();
@@ -1193,6 +1207,7 @@ export class ViewportController {
 			this.framed = true;
 			this.startView(place);
 		}
+		this.tileWaiting();
 	}
 
 	/**
@@ -1209,6 +1224,10 @@ export class ViewportController {
 			return;
 		}
 		const drag = this.drag;
+		// Made, or changed under it: the place as it now is.
+		if (this.state.tiling && !this.state.tiling.getState().making)
+			showToast({ title: "The place changed", detail: "Nothing was tiled.", tone: "warn" });
+		this.endTile();
 		this.host = place;
 		this.ahead = false;
 		this.adopt(place);
@@ -1249,6 +1268,7 @@ export class ViewportController {
 			this.showDrag();
 		}
 		this.refreshSelection();
+		this.tileWaiting();
 	}
 
 	/** What the controller keeps of a place for picking, boxes and the summary. */
@@ -1321,6 +1341,7 @@ export class ViewportController {
 				? { indices: [...indices], outline }
 				: null;
 		if (!waits && !this.toPick && sameItems(indices, this.selection)) return;
+		this.cancelTile();
 		this.toPick = waits;
 		this.selection = waits ? [] : [...indices];
 		// The menu was for what was picked.
@@ -2376,6 +2397,7 @@ export class ViewportController {
 			if (drawn === place) return;
 			this.place = drawn;
 			view.setScene(drawn);
+			this.state.tiling?.placeDrawn();
 			this.loadLooks(view, drawn);
 			this.loadMeshes(view, drawn);
 			this.redraw();
@@ -2848,6 +2870,12 @@ export class ViewportController {
 		finger: boolean,
 		press: { x: number; y: number; both: boolean },
 	): Grip | null {
+		if (this.state.tiling) {
+			const id = this.onPicture(x, y, box)
+				? this.state.tiling.at(x, y, handleReach(finger, this.gizmoSize()))
+				: null;
+			return id && { items: [], grab: [], byPivot: false, tile: { id, x: press.x, y: press.y } };
+		}
 		if (!this.state.editable || !this.place?.stamp || !picks(this.state.tool)) return null;
 		if (!this.onPicture(x, y, box)) return null;
 		const set = this.handleSet();
@@ -3171,6 +3199,11 @@ export class ViewportController {
 	private beginDrag(grip: Grip, at: { x: number; y: number }): void {
 		const place = this.place;
 		if (!place) return;
+		if (grip.tile) {
+			this.state.tiling?.begin(grip.tile.id, grip.tile.x, grip.tile.y);
+			this.state.tiling?.dragTo(at.x, at.y);
+			return;
+		}
 		if (grip.handle) {
 			this.beginHandleDrag(grip, grip.handle);
 			return;
@@ -3373,6 +3406,7 @@ export class ViewportController {
 
 	/** Esc while dragging: back where it was. */
 	private cancelDrag(): boolean {
+		if (this.state.tiling) return this.state.tiling.drop();
 		const drag = this.drag;
 		if (!drag) return false;
 		this.drag = null;
@@ -3386,6 +3420,7 @@ export class ViewportController {
 
 	/** The drag let go: its move made in the place, or everything back where it was. */
 	private async endDrag(): Promise<void> {
+		this.state.tiling?.release();
 		const drag = this.drag;
 		if (!drag) return;
 		this.drag = null;
@@ -3505,6 +3540,128 @@ export class ViewportController {
 			this.undoDrag(drag);
 			if (this.aheadShown === shown) this.ahead = wasAhead;
 		}
+	}
+
+	// -- tiling what is picked: see tiling.ts --------------------------------------------
+
+	/** Puts the tool back, and stops hearing the keys, once tiling is over. */
+	private tileOver: (() => void) | null = null;
+
+	/**
+	 * Tiles `items`, or what is picked: their numbers over the view in the
+	 * bar's place, and no tool out meanwhile, so a press off the handles only
+	 * moves the camera. Says why where they cannot be.
+	 */
+	startTile(items: readonly number[] = this.selection): void {
+		const place = this.place;
+		if (!place?.stamp || !this.view || this.state.tiling) return;
+		const found = tilePiece(place, items, (rows) => this.rowsUnder(rows));
+		const problem =
+			typeof found === "string"
+				? found
+				: this.boxRound(found.items).length < SCENE_STRIDE
+					? "Nothing in it can be seen, so it has no size to tile by."
+					: null;
+		if (problem !== null || typeof found === "string") {
+			showToast({ title: "That cannot be tiled", detail: problem ?? "", tone: "warn" });
+			return;
+		}
+		if (!sameItems(items, this.selection)) this.pickHere(items);
+		this.closeMenu();
+		this.setHover(null);
+		const { tool, boxSelect } = this.state;
+		const host: TileHost = {
+			view: () => this.view,
+			scene: () => this.place,
+			box: (rows, world) => (world ? this.worldBox(rows) : this.boxRound(rows)),
+			world: () => this.state.space === "world",
+			snap: () => {
+				const { move, moveOn, rotate, rotateOn } = this.state.snap;
+				return { move: moveOn ? move : 0, rotate: rotateOn ? rotate : 0 };
+			},
+			shot: () => (this.canvas ? this.shot(this.canvas.getBoundingClientRect()) : null),
+			clear: (x, y) => {
+				const box = this.canvas?.getBoundingClientRect();
+				return !!box && document.elementFromPoint(box.left + x, box.top + y) === this.canvas;
+			},
+			eye: () => this.eye(),
+			ray: (x, y) => {
+				const box = this.canvas?.getBoundingClientRect();
+				return box ? this.rayAt(x - box.left, y - box.top, box) : [0, 0, -1];
+			},
+			gizmoSize: () => this.gizmoSize(),
+			meshTriangles: (slot) => {
+				const use = this.place?.meshes?.[slot];
+				const mesh = use && (use.made ?? this.meshesRead.get(use.asset));
+				return mesh ? mesh.indices.length / 3 : 12;
+			},
+			redraw: () => {
+				this.drawHandles();
+				this.redraw();
+			},
+			make: (moves) =>
+				new Promise((done) => {
+					const stamp = this.place?.stamp;
+					const { items, name } = found;
+					if (!stamp) return done(false);
+					const request: TreeRequest = {
+						action: "tile",
+						stamp,
+						indexes: items,
+						tile: { items, name, moves },
+						done,
+					};
+					if (requestTreeAction(request) === "done") return;
+					this.treeWanted?.();
+					// No tree came for it: the numbers are there to try again.
+					setTimeout(() => dropTreeAction(request) && done(false), INSERT_WAIT);
+				}),
+			cancelled: () => this.cancelTile(),
+		};
+		const session = new TileSession(found, host);
+		const deaf = listenTile(session);
+		this.tileOver = () => {
+			deaf();
+			this.set({ tool, boxSelect });
+		};
+		this.set({ tiling: session, tool: null, boxSelect: false });
+		this.drawPivot();
+		this.drawHandles();
+		this.redraw();
+	}
+
+	/** DataModel's tree, which makes the change, is mounted where it is not: the Viewport's. */
+	treeWanted: (() => void) | null = null;
+
+	/** Tiling is over, the view about to be given the place again. */
+	private endTile(): void {
+		const session = this.state.tiling;
+		if (!session) return;
+		session.end();
+		this.set({ tiling: null });
+		this.tileOver?.();
+		this.tileOver = null;
+	}
+
+	/** Tiling put away: the ghosts gone, the place as it was. */
+	private cancelTile(): void {
+		if (!this.state.tiling || this.state.tiling.getState().making) return;
+		this.endTile();
+		if (this.view && this.place) this.view.setScene(this.place);
+		this.refreshSelection();
+	}
+
+	/** Rows asked for from DataModel's tree: tiled now, where they are numbered as the place drawn. */
+	private tileAsked = (asked: TileAsked): boolean => {
+		if (!this.view || this.place?.stamp !== asked.stamp) return false;
+		this.startTile(asked.items);
+		return true;
+	};
+
+	/** And those asked for before the view had drawn their version of the place. */
+	private tileWaiting(): void {
+		const asked = this.view && takeTileAsked(this.place?.stamp);
+		if (asked) this.startTile(asked.items);
 	}
 
 	// -- steps shown before the place answers ----------------------------------------
@@ -3755,6 +3912,9 @@ export class ViewportController {
 
 	/** An action of the view's own, from its key or a bar's tile: see viewActions.ts. */
 	act(id: OwnAction): void {
+		// Tiling, the camera's keys and the axes' alone; Esc is heard in listenTile.
+		if (this.state.tiling && id !== "space" && id !== "focus" && id !== "fit" && id !== "stats")
+			return;
 		switch (id) {
 			case "box":
 				return this.setBoxSelect(!this.state.boxSelect);
@@ -4046,9 +4206,12 @@ export class ViewportController {
 		}
 		const resize = new ResizeObserver(() => this.fit());
 		resize.observe(els.holder);
+		const deaf = listen ? setTileStarter(this.tileAsked) : undefined;
 		void this.start();
 		return () => {
+			deaf?.();
 			if (this.mounted !== run) return;
+			this.endTile();
 			this.mounted = 0;
 			if (listen) {
 				removeEventListener("keydown", keys.down);
@@ -4250,6 +4413,7 @@ export class ViewportController {
 		if (summary && lit.post.ssr)
 			this.set({ summary: { ...summary, notes: this.lightingNotes(lit, view.backend) } });
 		if (this.place !== place) view.setScene(this.place ?? place);
+		this.state.tiling?.placeDrawn();
 		this.tally.begin();
 		// The view's shaders first, then the place's assets: compiled while 122
 		// assets decoded, an A12X iPad froze at 72 of them on a start after an
@@ -4278,6 +4442,7 @@ export class ViewportController {
 		this.refreshSelection();
 		this.fit();
 		this.shadersAfterStart(view);
+		this.tileWaiting();
 	}
 
 	/**
@@ -7509,6 +7674,7 @@ export class ViewportController {
 				else built.ball(arrow.end, k * 2.1, col);
 			}
 		}
+		if (!this.hidden("handles")) this.state.tiling?.draw(built, eye ?? this.eye());
 		this.view.setHandles(built.build());
 	}
 
@@ -7659,7 +7825,9 @@ export class ViewportController {
 		const canvas = this.canvas;
 		const holder = canvas?.parentElement;
 		const pivot =
-			this.selection.length === 1 && !this.hidden("pivot") ? this.pivotOf(this.selection[0]) : null;
+			this.selection.length === 1 && !this.hidden("pivot") && !this.state.tiling
+				? this.pivotOf(this.selection[0])
+				: null;
 		if (!canvas || !holder || !pivot) {
 			this.pivotMark?.remove();
 			this.pivotMark = null;
@@ -7706,6 +7874,7 @@ export class ViewportController {
 	setSpace(space: "object" | "world"): void {
 		if (!this.state.editable) return;
 		this.set({ space });
+		this.state.tiling?.spaceChanged();
 		this.drawHandles();
 		this.redraw();
 	}
@@ -8794,6 +8963,7 @@ export class ViewportController {
 				}
 				// Esc may have put it back already: then the press does nothing more.
 				if (dragging && this.drag) this.dragTo(e.clientX, e.clientY);
+				else if (dragging) this.state.tiling?.dragTo(e.clientX, e.clientY);
 				return;
 			}
 			if (mode === "box") {
@@ -8816,7 +8986,8 @@ export class ViewportController {
 			this.hideMarquee();
 			if (grip && pointers.size === 0) {
 				const was = dragging;
-				const onHandle = grip.handle !== undefined;
+				const onHandle = grip.handle !== undefined || grip.tile !== undefined;
+				if (!was && grip.tile) this.state.tiling?.tap(grip.tile.id);
 				grip = null;
 				dragging = false;
 				if (was) {

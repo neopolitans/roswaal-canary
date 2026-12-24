@@ -1799,6 +1799,11 @@ export class ApiSession {
 			 * `removes`. They answer with `made` too, where each instance made is;
 			 * `removed`, where each taken out was; and `moved`, where each put
 			 * elsewhere was (`from`) and is (`to`).
+			 *
+			 * A `tile` puts `items` in a new Folder `name` where the first of them
+			 * is, with a copy of them all at each of `places`, a CFrame the world
+			 * is turned and moved by: tiled duplicates (`instanceTile.ts`). The
+			 * originals are not moved. One change, answered and undone as a group's.
 			 */
 			"POST /place/instance": async (req) => {
 				const body = fields<{
@@ -1824,6 +1829,7 @@ export class ApiSession {
 					sets?: unknown;
 					about?: unknown;
 					factor?: unknown;
+					places?: unknown;
 					makes?: unknown;
 					puts?: unknown;
 					removes?: unknown;
@@ -1948,6 +1954,18 @@ export class ApiSession {
 						}
 						break;
 					}
+					case "tile":
+						if (!Array.isArray(body.items) || !Array.isArray(body.places))
+							throw new HttpError(400, "A tile takes `items` and `places`.");
+						if (!body.places.every(isFrame))
+							throw new HttpError(400, "Each of `places` is a CFrame.");
+						change = {
+							kind: "tile",
+							targets: body.items.map((index) => at(index).ref!),
+							name: need(text(body.name), "name"),
+							places: body.places,
+						};
+						break;
 					case "arrange":
 						try {
 							change = arrangeFrom(body, (index) => at(index).ref!);
@@ -1977,7 +1995,7 @@ export class ApiSession {
 					default:
 						throw new HttpError(
 							400,
-							"`kind` is add, delete, move, duplicate, group, ungroup, arrange, restore, model, transform or frames.",
+							"`kind` is add, delete, move, duplicate, group, ungroup, tile, arrange, restore, model, transform or frames.",
 						);
 				}
 
@@ -2016,7 +2034,10 @@ export class ApiSession {
 				// Where each instance was, for a change that puts several elsewhere:
 				// their paths are read from the outline, which it does not touch.
 				const arranges =
-					change.kind === "group" || change.kind === "ungroup" || change.kind === "arrange";
+					change.kind === "group" ||
+					change.kind === "ungroup" ||
+					change.kind === "tile" ||
+					change.kind === "arrange";
 				const wasAt = new Map(arranges ? loaded.order.map((other, i) => [other.ref, i]) : []);
 
 				let after: Uint8Array;

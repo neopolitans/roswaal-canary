@@ -244,6 +244,10 @@ export function placeEditorMovingPage(): DocPage {
 					],
 					["Duplicate in place", "The same, exactly where it is"],
 					[
+						"Tiled duplicates…",
+						"Copies in a line, a grid, stairs or a ring. See **Tiled duplicates** below",
+					],
+					[
 						"Group, Group as Folder",
 						"Puts everything picked in a new Model or Folder, and picks it. See [Editing a place](editing-a-place)",
 					],
@@ -275,6 +279,37 @@ export function placeEditorMovingPage(): DocPage {
 					["Add…", "Opens the class picker, as **Add Child…** on Workspace does"],
 					["Insert model…", "Puts a `.rbxm` or `.rbxmx` file in Workspace"],
 				],
+			},
+			{ t: "h", level: 2, text: "Tiled duplicates" },
+			{
+				t: "p",
+				text:
+					"**Tiled duplicates…** in the menu, or **Tile** over the bar, shows the copies in " +
+					"blue before they are made. Drag an arrow for more of them and the ball for the gap, " +
+					"or press a number to type it. **Make**, or `Enter`, makes them; **Cancel**, or " +
+					"`Esc`, changes nothing.",
+			},
+			{
+				t: "table",
+				head: ["Control", "What it does"],
+				rows: [
+					["Line", "Along X, Y or Z: press another arrow to change which"],
+					["Grid", "Two ways at once, with one gap"],
+					["Stairs", "Along and up: **Rise** is how far up each time"],
+					["Ring", "A line bent all the way round, closed at any count"],
+					["Gap", "The space between two. 0 is touching, and below 0 they overlap"],
+					["Turn, On the spot", "Each copy turns where it stands"],
+					["Turn, Bend", "Each copy starts where the last ends, so the line curves"],
+					["Object, Global", "Along the piece's own axes, or the world's"],
+					["Snap", "The gap and rise by the Move snap, a turn by the Rotate snap, a bend by 5°"],
+				],
+			},
+			{
+				t: "p",
+				text:
+					"The original goes into a new Folder with its copies and does not move in the world. " +
+					"It is one step to undo. Several picked are tiled as one block. A tiling is 500 " +
+					"at most with the original, and makes 2,000 instances at most.",
 			},
 			{ t: "h", level: 2, text: "The camera" },
 			{

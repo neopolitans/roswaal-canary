@@ -19,6 +19,7 @@ export type ViewActionId =
 	| "redo"
 	| "insert"
 	| "duplicate"
+	| "tile"
 	| "delete"
 	| "pivot"
 	| "space"
@@ -31,7 +32,7 @@ export type ViewActionId =
 /** The view's own actions, which its controller runs; the others are the tree's, or the cards'. */
 export type OwnAction = Exclude<
 	ViewActionId,
-	"undo" | "redo" | "insert" | "duplicate" | "delete" | "datamodel" | "properties"
+	"undo" | "redo" | "insert" | "duplicate" | "tile" | "delete" | "datamodel" | "properties"
 >;
 
 /** What an action's state depends on: the view's, the place's history, and the cards out. */
@@ -159,6 +160,15 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 					view.picked > 1
 						? `Duplicate ${view.picked}, the copies above them`
 						: "Duplicate what is picked, the copy above it",
+			},
+			view,
+		),
+	tile: (view) =>
+		forPicked(
+			{
+				label: "Tile",
+				icon: "tile",
+				title: "Tile what is picked: a line, a grid, stairs or a ring",
 			},
 			view,
 		),

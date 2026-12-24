@@ -29,6 +29,7 @@ import { readPreferences } from "./preferences.js";
 import { applyChrome, applyTheme, findTheme } from "./theme.js";
 import { installTouchGestures } from "./touch.js";
 import "./theme.css";
+import "./tiled.css";
 
 export function bootEditor(): void {
 	// A browser below the floor keeps the words browserFloor.ts put up.

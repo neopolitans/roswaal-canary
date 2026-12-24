@@ -29,6 +29,7 @@ import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.j
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { touchScreen } from "../touch.js";
 import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
+import { TileDock } from "./TileDock.jsx";
 import {
 	AssetCard,
 	GIZMO,
@@ -116,6 +117,8 @@ export function useViewTiles({ controller, onTreeWanted, onEditingWanted }: View
 					onTreeWanted?.();
 				return;
 			}
+			case "tile":
+				return controller.startTile();
 			case "datamodel":
 			case "properties":
 				return cards.toggleCard(id);
@@ -290,6 +293,7 @@ export function NextViewportBar({
 			{!toolOut && pick && (
 				<>
 					{chip("duplicate")}
+					{!small && chip("tile", true)}
 					{chip("delete")}
 				</>
 			)}
@@ -298,6 +302,20 @@ export function NextViewportBar({
 		</>
 	);
 	const rowShown = pick !== null || toolOut || small || (state.tool === "select" && finger);
+
+	// Tiling's numbers have the bar's place until it is made or cancelled.
+	if (state.tiling)
+		return (
+			<>
+				<TileDock controller={controller} session={state.tiling} />
+				<ViewChip
+					controller={controller}
+					speed={state.speed}
+					render={state.render}
+					finger={coarse}
+				/>
+			</>
+		);
 
 	return (
 		<>

@@ -28,6 +28,7 @@ import {
 	groupEntries,
 	type InstanceAction,
 	SAVE_MODEL_ENTRY,
+	TILE_ENTRY,
 } from "./instanceMenu.js";
 import { serviceGroup } from "./servicePicker.js";
 import { classDetail } from "./ValuePicker.jsx";
@@ -144,6 +145,7 @@ export function rowMenu(canPin: boolean, ungroups: boolean): RowMenuEntry[][] {
 			{ label: "Rename", icon: "rename", action: "rename" },
 			DUPLICATE_ENTRY,
 			DUPLICATE_IN_PLACE_ENTRY,
+			TILE_ENTRY,
 		],
 		groupEntries(ungroups),
 		[

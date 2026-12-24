@@ -15,6 +15,7 @@ import { errorMessage } from "../core/errorMessage.js";
 import { api } from "./api.js";
 import { INSERT_WAIT } from "./insertObject.js";
 import type { GroupAction } from "./placeGroup.js";
+import type { TileMade } from "./placeTile.js";
 import { showToast } from "./Toast.jsx";
 import { download } from "./zip.js";
 
@@ -107,9 +108,12 @@ export async function copyPlaceJson(stamp: string, indexes: number[]): Promise<v
 export type PlaceActor = (request: TreeRequest) => boolean;
 
 export interface TreeRequest {
-	action: "delete" | "duplicate" | "duplicateInPlace" | GroupAction | "properties";
+	action: "delete" | "duplicate" | "duplicateInPlace" | "tile" | GroupAction | "properties";
 	stamp: string;
 	indexes: number[];
+	/** What a tiling makes, and hears whether it was made: see `placeTile.ts`. */
+	tile?: TileMade;
+	done?: (made: boolean) => void;
 }
 
 let actor: PlaceActor | null = null;
@@ -133,15 +137,25 @@ export function requestTreeAction(request: TreeRequest, now = Date.now()): "done
 		pending = null;
 		return "done";
 	}
+	pending?.request.done?.(false);
 	pending = { request, at: now };
 	return "waiting";
+}
+
+/** Lets go of `request` where it still waits; answers whether it did. */
+export function dropTreeAction(request: TreeRequest): boolean {
+	if (pending?.request !== request) return false;
+	pending = null;
+	return true;
 }
 
 /** The request waiting for a tree to read the place, taken once; none past `INSERT_WAIT`. */
 export function takePendingTreeAction(now = Date.now()): TreeRequest | null {
 	const was = pending;
 	pending = null;
-	return was && now - was.at <= INSERT_WAIT ? was.request : null;
+	if (was && now - was.at <= INSERT_WAIT) return was.request;
+	was?.request.done?.(false);
+	return null;
 }
 
 /** Whether a tree is mounted to run Delete and Properties: then it hears the Delete key itself. */

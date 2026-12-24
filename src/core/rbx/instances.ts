@@ -1,5 +1,5 @@
 /**
- * Adding, deleting, moving, duplicating and grouping instances in a place.
+ * Adding, deleting, moving, duplicating, grouping and tiling instances in a place.
  *
  * A binary place keeps each property of a class in one column, a value for
  * every instance of it, so a class that gains or loses an instance is written
@@ -74,6 +74,7 @@ import {
 } from "./instanceArrange.js";
 import { applyChange, type CheckedChange, checkChange } from "./instanceCheck.js";
 import { classProblem, nextFreeName, parentProblem, targetProblem } from "./instanceRules.js";
+import { tileArrange, tileProblem } from "./instanceTile.js";
 import {
 	Bytes,
 	blank,
@@ -147,6 +148,11 @@ export type InstanceChange<T = InstanceRef> =
 	| { kind: "group"; targets: readonly T[]; className: GroupClass; numbered?: boolean }
 	/** Each Model or Folder of `targets` taken out, and what was in it put in what it was in. */
 	| { kind: "ungroup"; targets: readonly T[] }
+	/**
+	 * `targets` put in a new Folder `name` with a copy of them at each of
+	 * `places`, a move of the world each: tiled duplicates (`instanceTile.ts`).
+	 */
+	| { kind: "tile"; targets: readonly T[]; name: string; places: readonly CFrameValue[] }
 	/** Several moved, made and taken out as one: what undoes a group or an ungroup. */
 	| Arrange<T>;
 
@@ -206,6 +212,8 @@ export function changeProblem(change: InstanceChange<RbxInstance>): string | und
 	}
 	if (change.kind === "group") return groupProblem(change.targets, change.className);
 	if (change.kind === "ungroup") return ungroupProblem(change.targets);
+	if (change.kind === "tile")
+		return nameProblem(change.name) ?? tileProblem(change.targets, change.places);
 	if (change.kind === "arrange") return arrangeProblem(change);
 	const { target } = change;
 	const problem = targetProblem(target.className, !target.parent || target.service);
@@ -625,6 +633,27 @@ function apply(
 		case "ungroup":
 			applyArrange(doc, ungroupArrange(change.targets), applied, refers);
 			break;
+		case "tile": {
+			const made = (className: string, name: string, props: Map<string, Prop>): RbxInstance => ({
+				className,
+				name,
+				parent: null,
+				children: [],
+				props,
+				service: false,
+				ref: ids.ref(),
+			});
+			const folder = made("Folder", change.name, newProps(doc, "Folder", change.name, ids));
+			const tiled = tileArrange(change.targets, folder, change.places, (from, parent) => {
+				const props = new Map(from.props);
+				renew(props, ids);
+				return { ...made(from.className, from.name, props), parent };
+			});
+			applied.added.push(folder);
+			for (const inst of tiled.copies) applied.added.push(inst);
+			applyArrange(doc, tiled.change, applied, refers);
+			break;
+		}
 		case "arrange":
 			readmit(doc, change.makes, ids, applied);
 			applyArrange(doc, change, applied, refers);
@@ -773,6 +802,7 @@ function changeDocument(
 			break;
 		case "group":
 		case "ungroup":
+		case "tile":
 			resolved = { ...change, targets: change.targets.map(find) };
 			break;
 		case "arrange": {
@@ -1444,6 +1474,7 @@ function writeXml(source: string, change: InstanceChange<RbxInstance>, applied: 
 	switch (change.kind) {
 		case "group":
 		case "ungroup":
+		case "tile":
 		case "arrange":
 			// Always `arranged`, above.
 			throw new RbxError("The change was not made");

@@ -10,6 +10,7 @@ export type InstanceAction =
 	| "properties"
 	| "duplicate"
 	| "duplicateInPlace"
+	| "tile"
 	| "group"
 	| "groupFolder"
 	| "ungroup"
@@ -47,6 +48,13 @@ export const DUPLICATE_IN_PLACE_ENTRY: InstanceActionEntry = {
 	icon: "duplicate",
 	action: "duplicateInPlace",
 	title: "A copy exactly where it is",
+};
+/** Copies as a line, a grid, stairs or a ring, tried in the 3D view first: see `placeTile.ts`. */
+export const TILE_ENTRY: InstanceActionEntry = {
+	label: "Tiled duplicates…",
+	icon: "tile",
+	action: "tile",
+	title: "Copies in a line, a grid, stairs or a ring",
 };
 /** What is picked put in one new Model: see `placeGroup.ts`. */
 export const GROUP_ENTRY: InstanceActionEntry = {
@@ -102,7 +110,7 @@ export const DELETE_ENTRY: InstanceActionEntry = {
 export function viewMenu(ungroups: boolean): InstanceActionEntry[][] {
 	return [
 		[PROPERTIES_ENTRY],
-		[DUPLICATE_ENTRY, DUPLICATE_IN_PLACE_ENTRY],
+		[DUPLICATE_ENTRY, DUPLICATE_IN_PLACE_ENTRY, TILE_ENTRY],
 		groupEntries(ungroups),
 		[COPY_JSON_ENTRY, SAVE_MODEL_ENTRY],
 		[DELETE_ENTRY],

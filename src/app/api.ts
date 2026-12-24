@@ -344,6 +344,17 @@ export type PlaceInstanceChange =
 			repoint?: { holder: number; prop: string; target: number }[];
 			links?: { file: string; instances: { path: string[]; id?: string }[] }[];
 	  }
+	| {
+			/**
+			 * `items` into a new Folder `name` where the first is, not moved in the
+			 * world, with a copy of them at each of `places`: a move of the world.
+			 */
+			kind: "tile";
+			index: number;
+			items: number[];
+			name: string;
+			places: PlaceFrame[];
+	  }
 	/** `items` put in one new Model or Folder, last in the nearest instance they are all in. */
 	| {
 			kind: "group";

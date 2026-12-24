@@ -120,7 +120,7 @@ export type HandleHit =
 	| { kind: "ring"; axis: number };
 
 /** How far `p` is from the segment `a` to `b`, all on screen. */
-function toSegment(p: V, a: V, b: V): number {
+export function toSegment(p: V, a: V, b: V): number {
 	const dx = b[0] - a[0];
 	const dy = b[1] - a[1];
 	const l2 = dx * dx + dy * dy;

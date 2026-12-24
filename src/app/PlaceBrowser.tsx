@@ -215,6 +215,7 @@ import {
 	primaryOf,
 	type RowSelection,
 } from "./placeSelection.js";
+import { requestTile, type TileMade, tileChange, tileLabel } from "./placeTile.js";
 import { isMac, readPreferences } from "./preferences.js";
 import {
 	CUSTOM_CHOICE,
@@ -1697,6 +1698,35 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	};
 
 	/**
+	 * A tiling made, once editing is on, as one change and one step to undo:
+	 * the Folder it is in is picked (placeTile.ts). Answers whether it was.
+	 */
+	const tile = async (made: TileMade, read: Loaded): Promise<boolean> => {
+		if (!(await begin())) return false;
+		setRefusal(null);
+		const label = tileLabel(made.name);
+		const body = tileChange(made);
+		try {
+			await queueTreeChange(historyKey(), read.stamp, async (against) => {
+				const answer = await api.placeChange(against, body);
+				return {
+					stamp: answer.stamp,
+					step: groupStep(answer.undo, made.items, answer, label),
+					after: () => {
+						followChange(answer, [madeBy(body, answer)]);
+						onChanged?.(answer.stamp);
+					},
+				};
+			});
+			return true;
+		} catch (err) {
+			// Said over the view, which is where it was asked for.
+			showToast({ title: "Nothing was tiled", detail: refusalText(err), tone: "warn" });
+			return false;
+		}
+	};
+
+	/**
 	 * What is picked put in a new Model or Folder, or let out of the ones
 	 * picked, once editing is on: one change and one step to undo
 	 * (placeGroup.ts). `fromView`: DataModel may be shut, so a refusal is
@@ -1757,12 +1787,20 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				detail: "It was changed while the menu was open. Pick it again.",
 				tone: "warn",
 			});
+			request.done?.(false);
 			return true;
 		}
 		const items = request.indexes.filter((i) => held.outline.nodes[i] !== undefined);
-		if (items.length === 0) return true;
+		if (items.length === 0) {
+			request.done?.(false);
+			return true;
+		}
 		if (request.action === "delete") {
 			void remove(items, held.stamp);
+			return true;
+		}
+		if (request.action === "tile") {
+			if (request.tile) void tile(request.tile, held).then((made) => request.done?.(made));
 			return true;
 		}
 		if (request.action === "duplicate" || request.action === "duplicateInPlace") {
@@ -2146,6 +2184,11 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							group: () => void group("group", many, place),
 							groupFolder: () => void group("groupFolder", many, place),
 							ungroup: () => void group("ungroup", many, place),
+							// In the 3D view, opened for it where it is not.
+							tile: () => {
+								if (requestTile({ stamp: place.stamp, items: many }) === "waiting")
+									props.onOpenPlace?.();
+							},
 							delete: () => void remove(many, place.stamp),
 							// Not in a row's menu: a double-click does it.
 							properties: () => reveal(i, true),
@@ -3263,6 +3306,8 @@ function changeLabel(
 			return `Move ${name}`;
 		case "duplicate":
 			return `Duplicate ${name}`;
+		case "tile":
+			return `Tile ${name}`;
 		case "group":
 		case "ungroup":
 			return groupLabel(

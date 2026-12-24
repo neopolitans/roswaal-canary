@@ -94,6 +94,7 @@ import { StatsOverlay } from "./StatsOverlay.jsx";
 import { saveFile } from "./saveFile.js";
 import { placeScene } from "./sceneApi.js";
 import { type DrawnIn, drawnIn } from "./sceneDrawn.js";
+import { TileDock } from "./TileDock.jsx";
 import { TouchLayout } from "./TouchLayout.jsx";
 import { ModeLegends, ViewKeyOverlay, ViewTiles } from "./ViewParts.jsx";
 import {
@@ -287,6 +288,9 @@ export function Viewport({
 		if (!holder.current) return;
 		return controller.mount({ holder: holder.current });
 	}, [controller]);
+	useEffect(() => {
+		controller.treeWanted = onTreeWanted ?? null;
+	}, [controller, onTreeWanted]);
 
 	/** Reads the host's place into the view: see `hostReader`. */
 	const read = useRef<((how: Reading, stamp: string | null) => void) | null>(null);
@@ -525,6 +529,7 @@ function PickedMenuView({
 		properties: () => tree("properties"),
 		duplicate: () => tree("duplicate"),
 		duplicateInPlace: () => tree("duplicateInPlace"),
+		tile: () => controller.startTile(indexes),
 		group: () => tree("group"),
 		groupFolder: () => tree("groupFolder"),
 		ungroup: () => tree("ungroup"),
@@ -1026,12 +1031,17 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 		// readout standing on its right-hand end: none of them moves when a card
 		// opens or shuts. Above the on-screen keyboard while one of its fields has it.
 		<div
-			className="vp-dock"
+			className={cx("vp-dock", state.tiling && "vp-dock--away")}
 			ref={dock}
 			style={
 				keyboard > 0 ? ({ "--vp-keyboard": `${keyboard}px` } as React.CSSProperties) : undefined
 			}
 		>
+			{state.tiling &&
+				createPortal(
+					<TileDock controller={controller} session={state.tiling} />,
+					controller.captureHost() ?? document.body,
+				)}
 			{captureHost &&
 				createPortal(
 					<>

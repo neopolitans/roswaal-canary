@@ -276,9 +276,9 @@ describe("Explorer and Properties", () => {
 		expect(text).toContain("at: target.stamp,");
 		expect(text).toContain("at: read.stamp,");
 		expect(text).toContain('api.placeProperty(against, read.index, "Name", name)');
-		// One change to the tree, several sent as one (a deletion of many), copies, and a group: each at its read version.
-		expect(text.split("queueTreeChange(").length - 1).toBe(4);
-		expect(text.split("queueTreeChange(historyKey(), read.stamp,").length - 1).toBe(4);
+		// One change to the tree, several sent as one (a deletion of many), copies, a tiling and a group: each at its read version.
+		expect(text.split("queueTreeChange(").length - 1).toBe(5);
+		expect(text.split("queueTreeChange(historyKey(), read.stamp,").length - 1).toBe(5);
 	});
 
 	it("make up for each reading put off while a change was on its way", () => {

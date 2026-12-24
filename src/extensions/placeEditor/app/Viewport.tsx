@@ -53,6 +53,7 @@ import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { VERSION } from "../../../cli/version.js";
 import { shownChoices } from "../../manifest.js";
 import { startBenchmark } from "../benchmarkEvent.js";
+import { MemoryUsage } from "../MemoryUsage.jsx";
 import {
 	antialiasSetting,
 	PLACE_EDITING,
@@ -81,6 +82,7 @@ import {
 	VIEWPORT_UPSCALES,
 } from "../settings.js";
 import { touchScreen } from "../touch.js";
+import { offerViewMemory } from "../viewMemory.js";
 import { AutomaticSection, automaticText } from "./AutomaticSection.jsx";
 import { shortAuto, useTight } from "./autoFit.js";
 import { BrowserCapHint } from "./BrowserCapHint.jsx";
@@ -289,6 +291,10 @@ export function Viewport({
 		if (!holder.current) return;
 		return controller.mount({ holder: holder.current });
 	}, [controller]);
+	useEffect(
+		() => offerViewMemory(() => controller.renderStats()?.memory?.total ?? null),
+		[controller],
+	);
 	useEffect(() => {
 		controller.treeWanted = onTreeWanted ?? null;
 	}, [controller, onTreeWanted]);
@@ -3854,6 +3860,9 @@ export function RenderPanel({
 						</>
 					)}
 				</div>
+			</div>
+			<div className="render-memory">
+				<MemoryUsage />
 			</div>
 			<div className="render-foot">
 				<span>{presetLine(render)}</span>

@@ -301,6 +301,17 @@ export interface HostCapabilities {
 	 * hosted editor cannot fetch one and does not offer to.
 	 */
 	githubDownload?(owner: string, repo: string, ref: string): Promise<Uint8Array>;
+	/** This computer's memory, for a page on it: see `systemMemory.ts`. The daemon's alone. */
+	memory?(page: PageSystem): SystemMemory | null;
+}
+
+/** The kind of system a page is on, by Node's names: those the daemon runs on. */
+export type PageSystem = "win32" | "darwin" | "linux";
+
+/** A computer's memory, in bytes. `used` is null where the system does not say. */
+export interface SystemMemory {
+	total: number;
+	used: number | null;
 }
 
 export interface SessionHooks {
@@ -1271,6 +1282,17 @@ export class ApiSession {
 				version: VERSION,
 				capabilities: this.abilities(),
 			}),
+
+			/**
+			 * How much memory the computer has and how much is in use, for the
+			 * memory bar. `on` is the page's kind of system: null for one that is
+			 * not the daemon's, whose memory this is not.
+			 */
+			"GET /system/memory": async (req) => {
+				const on = optionalQuery(req, "on", ["win32", "darwin", "linux"]);
+				if (!on) throw new HttpError(400, 'Say what the page is on: pass "on".');
+				return { memory: this.ability("memory")(on) };
+			},
 
 			/**
 			 * The project the host already has open. `roswaal serve` opens one

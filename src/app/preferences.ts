@@ -524,7 +524,8 @@ export function isMac(platform = currentPlatform()): boolean {
 	return /Mac/i.test(platform) && !/iPhone|iPad|iPod/i.test(platform);
 }
 
-function currentPlatform(): string {
+/** What the browser says it runs on: "Windows", "macOS", or an older name such as "Win32". */
+export function currentPlatform(): string {
 	if (typeof navigator === "undefined") return "";
 	const data = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData;
 	if (/\bCrOS\b/.test(navigator.userAgent)) return "CrOS";

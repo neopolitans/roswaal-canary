@@ -29,6 +29,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { inspectFolder } from "../src/server/app.js";
 import { ApiSession, type HostCapabilities } from "../src/server/routes.js";
+import { systemMemory } from "../src/server/systemMemory.js";
 
 const DEMO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "examples", "demo");
 
@@ -43,6 +44,7 @@ const refuse =
 const capabilities: HostCapabilities = {
 	// Reads a folder and says what is there; the one ability a GET uses.
 	inspect: inspectFolder,
+	memory: (page) => systemMemory(page),
 	browse: refuse("browse"),
 	reset: refuse("reset"),
 	reveal: refuse("reveal"),
@@ -62,6 +64,7 @@ const SAMPLES: [
 	(answers: Answers, dirs: { root: string; other: string }) => Record<string, string>,
 ][] = [
 	["GET /health", () => ({})],
+	["GET /system/memory", () => ({ on: "win32" })],
 	["GET /roblox", () => ({})],
 	["GET /roblox/assets", () => ({})],
 	["GET /roblox/asset", () => ({ id: "1" })],

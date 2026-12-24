@@ -44,6 +44,7 @@ export type Capability =
 	| "edit"
 	| "reset"
 	| "githubDownload"
+	| "memory"
 	| "roblox";
 
 /**

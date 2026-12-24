@@ -40,7 +40,8 @@ import { errorResponse, HttpError } from "./errors.js";
 import { broadcast, broadcastCompile, broadcastProject, streamEvents } from "./events.js";
 import { collectScripts, findPlaceFile, isInitialised, readConfig, recordSave } from "./project.js";
 import { openInEditor, revealInFileManager } from "./reveal.js";
-import { ApiSession, type HostCapabilities, type RouteRequest } from "./routes.js";
+import { ApiSession, type HostCapabilities, type PageSystem, type RouteRequest } from "./routes.js";
+import { startedOverSsh, systemMemory } from "./systemMemory.js";
 import { isToken, newToken, tokenOf } from "./token.js";
 import { DynamicCompiler } from "./watcher.js";
 
@@ -603,6 +604,8 @@ function hostCapabilities(): HostCapabilities {
 		},
 		reveal: revealInFileManager,
 		edit: openInEditor,
+		// Not over SSH: the page is then on another computer than this memory.
+		...(startedOverSsh() ? {} : { memory: (page: PageSystem) => systemMemory(page) }),
 	};
 }
 

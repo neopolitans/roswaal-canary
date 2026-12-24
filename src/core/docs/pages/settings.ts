@@ -393,6 +393,10 @@ export function settingsPage(): DocPage {
 				text: "Lower choices are faster. Start with **Quality** and **Render scale**. The [Rendering panel](place-editor-rendering) has most of these too.",
 			},
 			{
+				t: "p",
+				text: "The **Memory** bar at the foot of the page shows the memory in use, about how much the 3D view uses, and the total. In a browser without Roswaal running on your computer, it shows the 3D view's part, and a rough total where the browser gives one.",
+			},
+			{
 				t: "table",
 				head: ["Setting", "What it does"],
 				rows: [

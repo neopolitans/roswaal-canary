@@ -553,7 +553,8 @@ export function placeEditorRenderingPage(): DocPage {
 					"the Graphics settings, **Switches** a switch for each part of the picture, and " +
 					"**Inspect** the tools for looking into a frame. On a touch screen held upright it comes " +
 					"up from the bottom: drag or tap its grab for **Peek**, which shows the switches changed " +
-					"last, **Half** or **Full**.",
+					"last, **Half** or **Full**. **Memory**, at the panel's foot, is the same bar as in " +
+					"[Settings](settings).",
 			},
 			{
 				t: "p",

@@ -57,6 +57,14 @@ export interface Flattened {
 	to: string;
 }
 
+/** The kind of system the page is on, and a computer's memory in bytes: see the daemon's copy in `src/server/routes.ts`. */
+export type PageSystem = "win32" | "darwin" | "linux";
+export interface SystemMemory {
+	total: number;
+	/** Null where the system does not say. */
+	used: number | null;
+}
+
 /** What a node map's row says: see the daemon's copy in `src/server/tree.ts`. */
 export interface MapFacts {
 	output?: string;
@@ -636,6 +644,10 @@ export const api = {
 			/** The daemon asked for its key and this tab did not have it. */
 			locked?: boolean;
 		}>("/api/health"),
+
+	/** The computer's memory, where the page can be on it: see `useHostCan("memory")`. */
+	systemMemory: (on: PageSystem) =>
+		request<{ memory: SystemMemory | null }>(`/api/system/memory?on=${on}`),
 
 	/**
 	 * The demo projects this host has, keyed by the folder name in

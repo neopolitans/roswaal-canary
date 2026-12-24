@@ -28556,6 +28556,154 @@ textarea.tb:where(:disabled) {
 	white-space: nowrap;
 }
 
+/* The memory bar: above the Rendering panel's foot, and at the foot of
+   Settings' Graphics page. A slim bar as GPU memory's is (.place-memory-bar),
+   the free part its track; each part is named with its amount under it. */
+.memory-usage {
+	--mem-view: #257de0;
+	--mem-used: #7d8592;
+	--mem-full: #b45309;
+	display: grid;
+	gap: 4px;
+	font-size: var(--text-sm);
+	line-height: 1.4;
+	color: var(--fg-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-color-scheme: dark) {
+	.memory-usage {
+		--mem-view: #338ced;
+		--mem-used: #8b93a1;
+		--mem-full: #d8a83a;
+	}
+}
+
+.memory-usage-head {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.memory-usage-head strong {
+	font-weight: 600;
+	color: var(--fg);
+}
+
+.memory-usage-full {
+	font-weight: 600;
+	color: var(--fg);
+}
+
+.memory-usage-bar {
+	display: flex;
+	gap: 2px;
+	height: 8px;
+	border-radius: 4px;
+	overflow: hidden;
+	background: var(--bg-active);
+}
+
+.memory-usage-part {
+	flex: none;
+}
+
+/* A small view still shows on a computer with a lot of memory. */
+.memory-usage-part[data-part="view"] {
+	min-width: 3px;
+}
+
+.memory-usage [data-part="view"] {
+	background: var(--mem-view);
+}
+
+.memory-usage [data-part="used"] {
+	background: var(--mem-used);
+}
+
+.memory-usage [data-part="used"][data-full] {
+	background: var(--mem-full);
+}
+
+.memory-usage-parts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 14px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.memory-usage-parts li {
+	white-space: nowrap;
+}
+
+.memory-usage-parts b {
+	font-weight: 600;
+	color: var(--fg);
+}
+
+.memory-usage-key {
+	display: inline-block;
+	box-sizing: border-box;
+	width: 8px;
+	height: 8px;
+	margin-right: 5px;
+	border-radius: 50%;
+}
+
+.memory-usage-key[data-part="total"] {
+	border: 1.5px solid var(--fg-muted);
+}
+
+.memory-usage-note {
+	margin: 0;
+}
+
+.render-memory {
+	flex: none;
+	padding: 6px 12px;
+	border-top: 1px solid var(--border);
+}
+
+/* A touch screen's drawer scrolls whole: the bar keeps to its foot. */
+.dock.drawer .render-memory {
+	position: sticky;
+	bottom: 0;
+	z-index: 2;
+	background: var(--bg-panel);
+}
+
+/* The page's own padding, which sticking stops short of, is taken back. */
+.settings-memory.setting {
+	display: block;
+	position: sticky;
+	bottom: -32px;
+	z-index: 1;
+	margin: 22px calc(var(--settings-side) * -1) -32px;
+	padding: 10px var(--settings-side) 12px;
+	border-top: 1px solid var(--border);
+	background: var(--settings-ground);
+}
+
+/* Among a search's results it is one of them, and stays put. */
+.settings-results .settings-memory.setting {
+	position: static;
+	margin: 22px 0 0;
+	padding: 10px 4px;
+}
+
+/* A phone sideways: the figures alone, as the settings need the height. */
+@media (max-height: 480px) {
+	.settings-memory.setting {
+		padding-block: 6px;
+	}
+
+	.settings-memory .memory-usage-note {
+		display: none;
+	}
+}
+
 /* The preset and how many switches are changed from it, with Reset. */
 .render-foot {
 	flex: none;

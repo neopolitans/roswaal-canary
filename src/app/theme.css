@@ -27091,9 +27091,16 @@ textarea.tb:where(:disabled) {
 }
 
 /* What is picked, and the button that clears it, as one. */
+/* One shadow round the pair: the cross's own fell on the words beside it. */
 .vp-picked {
 	display: inline-flex;
 	min-width: 0;
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+}
+
+.vp-picked > .vp-chip {
+	box-shadow: none;
 }
 
 .vp-pick {
@@ -27138,10 +27145,20 @@ textarea.tb:where(:disabled) {
 	}
 }
 
-/* Up and Down stand beside the right-hand stick, so the room is left of the middle. */
-@media (min-width: 700px) and (max-width: 979px) {
+/* An iPad Mini held upright: the row in the middle, as the bar is, between the
+   left stick and Up and Down. What is picked is said in less room for it. */
+@media (min-width: 700px) and (max-width: 799px) {
 	.vp-dock--finger .vp-row {
-		transform: translateX(-30px);
+		gap: 6px;
+	}
+
+	.vp-dock--finger .vp-pick,
+	.vp-dock--finger.vp-dock--tool .vp-pick {
+		max-width: 96px;
+	}
+
+	.vp-dock--finger .vp-pick > .icon:last-child {
+		display: none;
 	}
 }
 
@@ -27308,9 +27325,79 @@ textarea.tb:where(:disabled) {
 	user-select: text;
 }
 
+/* A setting in the card: its name over it, and the setting as wide as the card. */
+.vp-view-set,
+.vp-view-controls .vp-speed-field {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 4px 6px;
+	width: 100%;
+	min-height: 0;
+}
+
+.vp-view-set > span,
+.vp-view-controls .vp-speed-field > span:first-child {
+	grid-column: 1 / -1;
+	color: var(--fg-muted);
+}
+
+.vp-view-set > .vp-two {
+	grid-column: 1 / -1;
+}
+
+.vp-view-controls .vp-speed-slider {
+	width: 100%;
+}
+
+.vp-view-controls .vp-speed-slider .num-field {
+	flex: 1;
+	width: 100%;
+}
+
+.vp-view-controls .vp-speed-field .vp-step {
+	width: 100%;
+}
+
+.vp-two {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 2px;
+	padding: 2px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--bg-input);
+}
+
+.vp-two button {
+	min-width: 88px;
+	height: 28px;
+	padding: 0 8px;
+	font: inherit;
+	color: var(--fg);
+	background: transparent;
+	border: 0;
+	border-radius: calc(var(--radius-md) - 2px);
+	cursor: pointer;
+}
+
+.vp-two button[aria-pressed="true"] {
+	font-weight: 600;
+	background: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.vp-view-controls .vp-speed-slider .num-field {
+	height: 28px;
+}
+
+.vp-view--finger .vp-two button,
+.vp-view--finger .vp-view-controls .vp-speed-slider .num-field {
+	height: 44px;
+}
+
 .vp-view-controls {
 	display: none;
-	justify-items: start;
+	justify-items: stretch;
 	gap: 6px;
 	padding: 0 6px 6px;
 }

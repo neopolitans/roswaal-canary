@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+	cameraUp,
 	dragMode,
 	picks,
 	showsHandles,
@@ -87,5 +88,26 @@ describe("viewport tools", () => {
 		// A mouse keeps its own: Box is for a finger.
 		expect(dragMode(mouse(0, { alt: true }), "select", true)).toBe("orbit");
 		expect(dragMode(mouse(2), "select", true)).toBe("look");
+	});
+});
+
+describe("the camera's own up", () => {
+	const near = (a: readonly number[], b: readonly number[]) =>
+		a.forEach((v, i) => expect(v).toBeCloseTo(b[i], 6));
+
+	it("is the world's while it looks level, whichever way it faces", () => {
+		for (const yaw of [0, 1, -2.5]) near(cameraUp(yaw, 0), [0, 1, 0]);
+	});
+
+	it("leans the way it looks as it tips, and is all along the ground straight down", () => {
+		// Facing -Z at yaw 0; a pitch above 0 looks down.
+		near(cameraUp(0, Math.PI / 4), [0, Math.SQRT1_2, -Math.SQRT1_2]);
+		near(cameraUp(0, Math.PI / 2), [0, 0, -1]);
+		near(cameraUp(0, -Math.PI / 4), [0, Math.SQRT1_2, Math.SQRT1_2]);
+	});
+
+	it("is a stud long at any pitch, so Up is as fast either way", () => {
+		for (const pitch of [-1.2, 0, 0.7, 1.5])
+			expect(Math.hypot(...cameraUp(0.8, pitch))).toBeCloseTo(1, 9);
 	});
 });

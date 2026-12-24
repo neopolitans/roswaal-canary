@@ -682,6 +682,8 @@ function RiseButton({
 	controller: ViewportController;
 }) {
 	const stop = () => controller.setRise(0);
+	// In a frame while they follow the camera, so the two are told apart.
+	const camera = useViewport(controller).riseBy === "camera";
 	return (
 		<button
 			type="button"
@@ -696,7 +698,11 @@ function RiseButton({
 			onPointerCancel={stop}
 			onContextMenu={(e) => e.preventDefault()}
 		>
-			<Icon name="chevron" size={18} rotate={rise > 0 ? 180 : 0} />
+			{camera ? (
+				<Icon name="vpRiseCamera" size={28} rotate={rise > 0 ? 0 : 180} />
+			) : (
+				<Icon name="chevron" size={18} rotate={rise > 0 ? 180 : 0} />
+			)}
 		</button>
 	);
 }

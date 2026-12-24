@@ -79,6 +79,17 @@ export interface ScrollWay {
 	mac?: boolean;
 }
 
+/**
+ * Which way Up and Down go, and E and Q: `vertical`, the world's up, whatever
+ * the camera looks at, or `camera`, its own (the author, 24 Dec 2026).
+ */
+export type RiseBy = "vertical" | "camera";
+
+/** The camera's own up, in the world: level it is the world's, and looking straight down it is ahead. */
+export function cameraUp(yaw: number, pitch: number): [number, number, number] {
+	return [-Math.sin(pitch) * Math.sin(yaw), Math.cos(pitch), -Math.sin(pitch) * Math.cos(yaw)];
+}
+
 /** The camera's least distance from the point it orbits: see `zoomThrough`. */
 export const MIN_DIST = 2;
 

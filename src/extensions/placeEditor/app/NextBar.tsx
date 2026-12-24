@@ -367,6 +367,8 @@ export function NextViewportBar({
 const KEEP = {
 	readout: "roswaal.view.readout",
 	axes: "roswaal.view.axes",
+	/** Up and Down along the camera's own up, and not the world's. */
+	rise: "roswaal.view.rise",
 } as const;
 
 function useKept(which: keyof typeof KEEP): [boolean, (on: boolean) => void] {
@@ -520,6 +522,8 @@ function ViewChip({
 	const [open, setOpen] = useState(false);
 	const [readout, keepReadout] = useKept("readout");
 	const [axes, keepAxes] = useKept("axes");
+	const [byCamera, keepByCamera] = useKept("rise");
+	useEffect(() => controller.setRiseBy(byCamera ? "camera" : "vertical"), [controller, byCamera]);
 	const wrap = useRef<HTMLDivElement>(null);
 	const gizmo = useRef<HTMLDivElement>(null);
 	const rotation = useRef<HTMLSpanElement>(null);
@@ -573,10 +577,36 @@ function ViewChip({
 				<div className="vp-view-more">
 					<span ref={rotation} title="The camera's rotation, X, Y, Z, in degrees" />
 					<span ref={position} title="Where the camera is, X, Y, Z, in studs" />
+					{byCamera && <span>Up: Camera</span>}
 					<RenderBadge render={render} />
 				</div>
 				<div className="vp-view-controls">
 					<SpeedField speed={speed} controller={controller} />
+					<div
+						className="vp-view-set"
+						role="group"
+						aria-label="Up and Down"
+						title="Straight up and down, or along the camera's own up"
+					>
+						<span>{finger ? "Up and Down" : "Up and Down (E, Q)"}</span>
+						<div className="vp-two">
+							{(
+								[
+									["Vertical", false],
+									["Camera", true],
+								] as const
+							).map(([label, camera]) => (
+								<button
+									key={label}
+									type="button"
+									aria-pressed={byCamera === camera}
+									onClick={() => keepByCamera(camera)}
+								>
+									{label}
+								</button>
+							))}
+						</div>
+					</div>
 					{(
 						[
 							["Keep axes on screen", axes, keepAxes],

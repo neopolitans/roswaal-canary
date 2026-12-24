@@ -225,6 +225,9 @@ export const ICONS = {
 		"M480-120A360 360 0 1 1 480-840A360 360 0 1 1 480-120M120-480H840M480-840C360-720 360-240 480-120M480-840C600-720 600-240 480-120",
 	/** The view's axes: three lines out from one point. */
 	vpAxes: "M480-480V-840M480-480L800-300M480-480L160-300",
+	/** Up or Down along the camera's own up: a chevron in a view's frame. */
+	vpRiseCamera:
+		"M340-400L480-540L620-400M130-650V-830H310M650-830H830V-650M830-310V-130H650M310-130H130V-310",
 	/** Edit Pivot: the pivot's ring, with its three axes going out from it. */
 	vpPivot:
 		"M400-480A80 80 0 1 0 560-480A80 80 0 1 0 400-480M480-560V-840M560-480H840M424-424L240-240",
@@ -327,4 +330,5 @@ export const STROKED: Partial<Record<string, number>> = {
 	vpCapture: 64,
 	vpGlobe: 64,
 	vpAxes: 64,
+	vpRiseCamera: 76,
 };

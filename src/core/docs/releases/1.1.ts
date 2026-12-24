@@ -14,10 +14,12 @@ export const RELEASES_1_1: Release[] = [
 		headline: "Release candidate 31: the website says when it was updated.",
 		added: [
 			"A phone held upright has the 3D view's bar: the four tools, Undo, Redo and More.",
+			"Up and Down can follow the camera's own up, with E and Q: Vertical or Camera, in the card behind the axes button.",
 			"A project open in another tab says so across its picture in the gallery.",
 			"A banner says when the website was updated while a page was open, with Refresh, which saves first.",
 		],
 		changed: [
+			"On an iPad held upright, the row over the 3D view's bar is in the middle, as the bar is.",
 			"Duplicate puts the copy in the nearest clear space straight above the original, and not to one side of it.",
 		],
 		fixed: [

@@ -240,7 +240,16 @@ import {
 import { ringAngleNear, SWEEP_ALPHA, sweepLayers, wedgePoints } from "./sweep.js";
 import { TerrainLoader, type TerrainState, terrainAtLevel } from "./terrain.js";
 import { layersUsed, loadLayer } from "./textures.js";
-import { type DragMode, dragMode, picks, showsHandles, type Tool, toolAfter } from "./tools.js";
+import {
+	cameraUp,
+	type DragMode,
+	dragMode,
+	picks,
+	type RiseBy,
+	showsHandles,
+	type Tool,
+	toolAfter,
+} from "./tools.js";
 import { trickle } from "./trickle.js";
 import { loadUnionModels } from "./unions.js";
 import type { UpscaleMode } from "./upscale.js";
@@ -442,6 +451,8 @@ export interface ViewportState {
 	/** Null with Select put down: the camera alone. */
 	tool: Tool | null;
 	speed: number;
+	/** Which way Up and Down, E and Q go. */
+	riseBy: RiseBy;
 	backend: "WebGPU" | "WebGL2" | null;
 	/** WebGPU was asked for and was not there. */
 	fellBack: boolean;
@@ -999,6 +1010,7 @@ export class ViewportController {
 	private state: ViewportState = {
 		tool: "select",
 		speed: 1,
+		riseBy: "vertical",
 		backend: null,
 		fellBack: false,
 		error: null,
@@ -3765,6 +3777,11 @@ export class ViewportController {
 		this.redraw();
 	}
 
+	/** Which way Up and Down, E and Q go. */
+	setRiseBy(riseBy: RiseBy): void {
+		if (riseBy !== this.state.riseBy) this.set({ riseBy });
+	}
+
 	setSpeed(speed: number): void {
 		this.set({ speed: clampSpeed(speed) });
 	}
@@ -3878,11 +3895,7 @@ export class ViewportController {
 		const { yaw, pitch, dist } = this.cam;
 		const s = (dist * 0.0016 * 1.6) / Math.min(2, devicePixelRatio || 1);
 		const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
-		const up = [
-			-Math.sin(pitch) * Math.sin(yaw),
-			Math.cos(pitch),
-			-Math.sin(pitch) * Math.cos(yaw),
-		];
+		const up = cameraUp(yaw, pitch);
 		for (let a = 0; a < 3; a++) this.cam.target[a] += (-right[a] * dx + up[a] * dy) * s;
 	}
 
@@ -3969,9 +3982,11 @@ export class ViewportController {
 			if (lx !== 0 || ly !== 0) this.look(lx * LOOK_RATE * dt, ly * LOOK_RATE * dt);
 			const b = this.back();
 			const right = [Math.cos(this.cam.yaw), 0, -Math.sin(this.cam.yaw)];
+			const up =
+				this.state.riseBy === "camera" ? cameraUp(this.cam.yaw, this.cam.pitch) : [0, 1, 0];
 			const move = [0, 0, 0];
 			const push = (x: number, y: number, z: number) => {
-				for (let a = 0; a < 3; a++) move[a] += right[a] * x - b[a] * z + (a === 1 ? y : 0);
+				for (let a = 0; a < 3; a++) move[a] += right[a] * x - b[a] * z + up[a] * y;
 			};
 			for (const code of this.held) push(...(MOVES[code] as [number, number, number]));
 			// Pushed up is forward.

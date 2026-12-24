@@ -1319,7 +1319,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 
 	// And from the viewport bar's Undo and Redo, where a touch screen has no keys.
 	useEffect(() => {
-		setPlaceStepper({ project: historyKey(), step });
+		setPlaceStepper({ project: historyKey, step });
 		return () => setPlaceStepper(null);
 	}, [step]);
 

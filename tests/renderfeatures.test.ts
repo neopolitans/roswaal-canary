@@ -77,6 +77,7 @@ describe("the Rendering panel's switches", () => {
 			"bareShadersTest",
 			"restWaterTest",
 			"waterSwitchesTest",
+			"glowInViewTest",
 			"sunThroughThin",
 			"skyThroughWalls",
 			"occlusionCulling",

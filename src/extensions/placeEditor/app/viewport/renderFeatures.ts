@@ -55,6 +55,7 @@ export interface RenderFeatures {
 	bareShadersTest: boolean;
 	restWaterTest: boolean;
 	waterSwitchesTest: boolean;
+	glowInViewTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -204,6 +205,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Water built for its switches (test)",
 				0,
 				"On trial: the water's shader is built for the switches that are on, as the parts' is, and leaves out the rest. Shadow edges on water are worked out as on parts. Off at every level. WebGPU.",
+				undefined,
+				false,
+				true,
+			),
+			f(
+				"glowInViewTest",
+				"Skip glow with no Neon in view (test)",
+				0,
+				"On trial: with no Neon on the screen, see-through Neon counted, and no glowing CrackedLava, the glow is not drawn, blurred or laid. The same picture. Off at every level. WebGL2: WebGPU does so already.",
 				undefined,
 				false,
 				true,

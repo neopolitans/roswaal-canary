@@ -51,6 +51,7 @@ export interface RenderFeatures {
 	gridOnceTest: boolean;
 	gridOnlyTest: boolean;
 	gridNarrowTest: boolean;
+	terrainGridTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -163,6 +164,17 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"On trial: while the camera moves the place is drawn straight into the canvas, which is made readable for it, and the depth of field blended over it. Turns itself off for the session if the canvas cannot be read, a frame is refused or takes too long. Off at every level. WebGPU.",
 				"depthOfField",
+				false,
+				true,
+			),
+			// What a frame of a place with terrain, water and little Neon costs
+			// (24 Dec 2026), each on its own.
+			f(
+				"terrainGridTest",
+				"Terrain lights from the grid (test)",
+				0,
+				"On trial: terrain takes its light objects' light from the light grid alone, as parts do, and ground no light reaches is drawn with no light objects' code. Past the grid's reach, about 1,024 studs each way, terrain gets none. Off at every level. WebGPU, with Light grid on.",
+				undefined,
 				false,
 				true,
 			),
@@ -571,11 +583,22 @@ function beyondStudio(i: FeatureInfo): boolean {
 	return (LEVEL_ADDS[i.key] ?? 1) > STUDIO_TOP;
 }
 
-/** Everything up to step `n` on, everything after it off; what only levels past Studio's add, off. */
+/**
+ * Everything up to step `n` on, everything after it off; what only levels past
+ * Studio's add, off; and the Tests, which are turned on by hand alone.
+ */
 export function upToStep(n: number): RenderFeatures {
 	return Object.fromEntries(
-		FEATURES.map((i) => [i.key, beyondStudio(i) ? false : i.step === 0 ? !i.fix : i.step <= n]),
+		FEATURES.map((i) => [
+			i.key,
+			beyondStudio(i) || onTrial(i) ? false : i.step === 0 ? !i.fix : i.step <= n,
+		]),
 	) as unknown as RenderFeatures;
+}
+
+/** Whether a switch is one of the Tests: a way of drawing on trial, no step's or preset's to turn on. */
+function onTrial(i: FeatureInfo): boolean {
+	return i.label.endsWith("(test)");
 }
 
 /** The switches set apart from `base`, by key. */
@@ -614,12 +637,12 @@ const only = (keys: FeatureKey[]): RenderFeatures =>
 	Object.fromEntries(
 		FEATURES.map((i) => [
 			i.key,
-			i.step === 0 ? !i.fix : BASE.includes(i.key) || keys.includes(i.key),
+			i.step === 0 ? !i.fix && !onTrial(i) : BASE.includes(i.key) || keys.includes(i.key),
 		]),
 	) as unknown as RenderFeatures;
 const without = (keys: FeatureKey[]): RenderFeatures =>
 	Object.fromEntries(
-		FEATURES.map((i) => [i.key, !i.fix && !keys.includes(i.key)]),
+		FEATURES.map((i) => [i.key, !i.fix && !onTrial(i) && !keys.includes(i.key)]),
 	) as unknown as RenderFeatures;
 
 /** The switches at a quality level, 1 to 25: Roswaal's fixes from Level 25 (FIXES_LEVEL). */

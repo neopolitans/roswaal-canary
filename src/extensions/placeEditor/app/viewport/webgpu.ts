@@ -45,6 +45,13 @@ import { type TerrainBlock, terrainRow } from "../../core/terrainScene.js";
 import { WATER_VERTEX, type WaterBlock, type WaterLook } from "../../core/terrainWater.js";
 import { shaderHash } from "../../shaderEvent.js";
 import {
+	ADORN_UNIFORM_BYTES,
+	ADORN_WGSL,
+	adornDraws,
+	adornMesh,
+	adornUniform,
+} from "./adornments.js";
+import {
 	AA_WGSL,
 	type AntialiasMode,
 	antialiasFor,
@@ -102,13 +109,6 @@ import {
 	visibleRuns,
 	WEBGL2_RUN_GAP,
 } from "./culling.js";
-import {
-	ADORN_UNIFORM_BYTES,
-	ADORN_WGSL,
-	adornDraws,
-	adornMesh,
-	adornUniform,
-} from "./adornments.js";
 import { EFFECT_SHADER, GpuEffects, HALF_LAYER } from "./effectsGpu.js";
 import {
 	boxEdges,
@@ -211,8 +211,8 @@ import {
 } from "./rowMoves.js";
 import {
 	MASK_PICKED,
-	type Silhouette,
 	SILHOUETTE_TAPS,
+	type Silhouette,
 	silhouetteRows,
 	silhouetteTapList,
 } from "./silhouette.js";
@@ -271,6 +271,7 @@ import {
 import { UNTILE_WGSL } from "./terrainUntile.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
 import { MOVING_DECAY, UPSCALE_WGSL, type UpscaleMode } from "./upscale.js";
+import type { Nv12Reader } from "./videoRead.js";
 import {
 	autoLightGrid,
 	backToFront,
@@ -435,7 +436,6 @@ import {
 	type ViewRenderer,
 	wholeSkyBlock,
 } from "./view.js";
-import type { Nv12Reader } from "./videoRead.js";
 import { FOG_AT, WATER_UNIFORM, WATER_WGSL, WAVE_SIZE, WaterState, waveLevels } from "./water.js";
 import { WaterStyleGpu } from "./waterStyleGpu.js";
 import {
@@ -1956,6 +1956,10 @@ export const weathered = (bits: number) =>
 	((pastBits(bits) / 2 ** 32) & (LIT_WEATHER / 2 ** 32)) !== 0;
 /** `to`, bits worked out from the key `from`, with its shadows and weather kept. */
 const keepShade = (from: number, to: number) => withPast(to, pastBits(from));
+/** A lit key's for what is drawn from the light grid alone: see gridOnlyFor. */
+const gridOnlyBits = (bits: number) => keepShade(bits, bits | LIT_GRID_ONLY);
+/** A lit key's for what no light reaches: see darkFor. */
+const darkBits = (bits: number) => keepShade(bits, bits & ~DARK_BITS);
 /** A key's switches without the shadows or the weather: what the other passes are built for. */
 const plainBits = (bits: number) => (pastBits(bits) ? bits | 0 : bits);
 /**
@@ -5838,11 +5842,11 @@ export class WebGpuView implements ViewRenderer {
 		// pixel, until they are built (a light kind turned off, Dec 2026).
 		if (this.gridCell !== null && this.hasLights) {
 			this.gridOnlyFor(bits);
-			waits.push(this.solidPending.get(bits | LIT_GRID_ONLY) ?? Promise.resolve());
+			waits.push(this.solidPending.get(gridOnlyBits(bits)) ?? Promise.resolve());
 		}
 		if ((bits & DARK_BITS) !== 0) {
 			this.darkFor(bits);
-			waits.push(this.solidPending.get(bits & ~DARK_BITS) ?? Promise.resolve());
+			waits.push(this.solidPending.get(darkBits(bits)) ?? Promise.resolve());
 		}
 		// The water's, where there is water.
 		if (this.waterDraws.size > 0) {
@@ -5851,8 +5855,16 @@ export class WebGpuView implements ViewRenderer {
 		}
 		// Terrain's own, where the place has terrain (terrainPairFor).
 		if (this.terrainOwn.size > 0) {
-			this.terrainPairFor(bits);
-			waits.push(this.terrainPending.get(this.terrainKey(bits)) ?? Promise.resolve());
+			const wait = (b: number) => {
+				this.terrainPairFor(b);
+				waits.push(this.terrainPending.get(this.terrainKey(b)) ?? Promise.resolve());
+			};
+			wait(bits);
+			// And those its test switch draws it by (drawTerrain).
+			if (featureOn(this.render.features, "terrainGridTest")) {
+				if (this.gridCell !== null && this.hasLights) wait(gridOnlyBits(bits));
+				if ((bits & DARK_BITS) !== 0) wait(darkBits(bits));
+			}
 		}
 		// The passes built for the switches too (passFor), those the switches
 		// and the place draw, and the cube's halving where it waits for its
@@ -12345,10 +12357,7 @@ fn at(c: vec2i) -> u32 {
 					this.setLit(pass, pick(null));
 					this.solids(pass, parts, false, this.runsRest);
 				}
-				if (terrainPipes) {
-					this.setLit(pass, pick(terrainPipes));
-					this.solids(pass, [...this.terrainOwn]);
-				}
+				if (terrainPipes) this.drawTerrain(pass, litBits, terrainPipes, lean);
 				if (pagedGrass.length > 0) this.drawPagedGrass(pass, litBits);
 				this.litGroup(pass, lit.solid);
 				this.drawFades(pass, lit.solid, false);
@@ -16559,6 +16568,64 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		};
 	}
 
+	/**
+	 * Terrain's blocks and its grass, by terrain's own pipelines (`own`). With
+	 * its test switch (terrainGridTest), split as cull split the parts: what is
+	 * inside the light grid drawn grid-only, what no light reaches with no
+	 * light objects' code, and the rest as before; each by `own` until its
+	 * pipelines are built. A block is one draw of one chunk, so the split adds
+	 * no draws. Cliffside Haven's ground covers 58 to 96% of a view and no
+	 * light reaches 56 of its 82 blocks, yet every pixel of it was drawn by a
+	 * program holding the loop over the light objects (24 Dec 2026).
+	 */
+	private drawTerrain(
+		pass: GPURenderPassEncoder,
+		features: number,
+		own: SolidPair,
+		lean: boolean,
+	): void {
+		const pick = (p: SolidPair | null) => {
+			const use = p ?? own;
+			return lean ? use.solidWrite : use.solid;
+		};
+		const ground = [...this.terrainOwn];
+		const split = featureOn(this.render.features, "terrainGridTest");
+		if (!split) {
+			this.setLit(pass, pick(own));
+			this.solids(pass, ground);
+			return;
+		}
+		const grid = this.gridOnlyBox ? this.terrainGridFor(features) : null;
+		if (this.runsGrid.size === 0 && this.runsDark.size === 0) {
+			this.setLit(pass, pick(this.gridOnlyAll || this.gridOnlyForced ? grid : null));
+			this.solids(pass, ground);
+			return;
+		}
+		// A group with none of the ground in view is passed over, its pipeline not set.
+		const drawn = (by: Map<object, number[]>) => ground.filter((d) => (by.get(d)?.length ?? 0) > 0);
+		const inGrid = drawn(this.runsGrid);
+		if (inGrid.length > 0) {
+			this.setLit(pass, pick(grid));
+			this.solids(pass, inGrid, false, this.runsGrid);
+		}
+		const dark = drawn(this.runsDark);
+		if (dark.length > 0) {
+			this.setLit(pass, pick(this.terrainPairFor(darkBits(features))));
+			this.solids(pass, dark, false, this.runsDark);
+		}
+		// The rest, and a draw in no group, whole.
+		const rest = ground.filter((d) => this.runsRest.get(d)?.length !== 0);
+		if (rest.length > 0) {
+			this.setLit(pass, pick(own));
+			this.solids(pass, rest, false, this.runsRest);
+		}
+	}
+
+	/** Terrain's pipelines for these switches, grid-only, as gridOnlyFor; null with no grid or while compiling. */
+	private terrainGridFor(bits: number): SolidPair | null {
+		return (bits & LIT_GRID) === 0 ? null : this.terrainPairFor(gridOnlyBits(bits));
+	}
+
 	/** The camera's draws without terrain's, kept for the list they were taken from. */
 	private partsOf: { from: Draw[]; parts: Draw[] } | null = null;
 	private steadyParts(): Draw[] {
@@ -16588,14 +16655,12 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 
 	/** The solid parts' pipelines for these switches, grid-only (LIT_GRID_ONLY); null with no grid or while compiling. */
 	private gridOnlyFor(bits: number): SolidPair | null {
-		return (bits & LIT_GRID) === 0
-			? null
-			: this.solidPairFor(keepShade(bits, bits | LIT_GRID_ONLY));
+		return (bits & LIT_GRID) === 0 ? null : this.solidPairFor(gridOnlyBits(bits));
 	}
 
 	/** The solid parts' pipelines for these switches less every light object's code; null while compiling. */
 	private darkFor(bits: number): SolidPair | null {
-		return this.solidPairFor(keepShade(bits, bits & ~DARK_BITS));
+		return this.solidPairFor(darkBits(bits));
 	}
 
 	/** Where each light can light (lightBounds), before the grid's spread. */

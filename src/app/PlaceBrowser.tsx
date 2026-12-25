@@ -103,6 +103,13 @@ import type { Rgb } from "./colourMath.js";
 import { cx } from "./cx.js";
 import { ExplorerIcon } from "./ExplorerIcon.jsx";
 import { useEffectsView } from "./effectsView.js";
+import {
+	type HierarchyAction,
+	hierarchyPick,
+	hierarchyProblem,
+	isHierarchyAction,
+	rowsAbove,
+} from "./hierarchySelect.js";
 import { Icon, type IconName } from "./icons.jsx";
 import {
 	type InsertAim,
@@ -114,6 +121,7 @@ import {
 	spotFor,
 	takePendingInsert,
 } from "./insertObject.js";
+import { asMenuEntries } from "./instanceMenu.js";
 import { isTextEntry } from "./keys.js";
 import { Menu } from "./Menu.jsx";
 import type { MenuAnchor } from "./menuPlace.js";
@@ -170,6 +178,7 @@ import {
 	MIXED,
 	manyFields,
 	manyHeading,
+	nothingShared,
 	readInTurn,
 	type SharedRow,
 	setOnEvery,
@@ -289,6 +298,9 @@ function writeAddedServices(file: string, services: ReadonlySet<string>): void {
 
 /** Children listed before a "Show all" row, so a folder of parts opens at once. */
 const CHILD_LIMIT = 200;
+
+/** Past this many picked at once, the rows above the first alone are opened: see `openAbove`. */
+const MANY_ROWS = 200;
 
 /** Matches listed for a filter; past this the filter wants narrowing. */
 const MATCH_LIMIT = 300;
@@ -695,6 +707,29 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	const placeOpenRef = useRef(placeOpen);
 	placeOpenRef.current = placeOpen;
 
+	/** The row to scroll to once it is drawn: the first of many picked. A new object each time asked. */
+	const [firstRow, setFirstRow] = useState<{ index: number } | null>(null);
+	/**
+	 * Opens what is above these rows, so that they can be seen. Past
+	 * MANY_ROWS of them only what is above the first, which is scrolled to:
+	 * each row opened is drawn, and thousands at once stopped the page.
+	 */
+	const openAbove = useCallback(
+		(items: readonly number[], all: Loaded["outline"]["nodes"], firstOnly = false) => {
+			const first = firstOnly || items.length > MANY_ROWS;
+			const { open, whole } = first
+				? rowsAbove(all, items.slice(0, 1), CHILD_LIMIT)
+				: rowsAbove(all, items);
+			setOpen((prev) => new Set([...prev, ...open]));
+			// Past the first children of a big folder too, or it stays unseen.
+			setShowAll((prev) => new Set([...prev, ...whole]));
+			const services = (first ? items.slice(0, 1) : items).filter((i) => all[i][2] === -1);
+			if (services.length) setRevealed((prev) => new Set([...prev, ...services]));
+			if (first) setFirstRow({ index: items[0] });
+		},
+		[],
+	);
+
 	/**
 	 * Picks rows of `inPlace` as a click on them would, for an undo or a redo
 	 * that changed them: shown in the tree with what is above them open, in
@@ -707,17 +742,11 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			const last = items[items.length - 1];
 			if (last === undefined) return;
 			setSelection({ items: [...items], anchor: last });
-			const above = new Set<number>();
-			for (const index of items)
-				for (let p = all[index][2]; p !== -1 && !above.has(p); p = all[p][2]) above.add(p);
-			setOpen((prev) => new Set([...prev, ...above]));
-			setShowAll((prev) => new Set([...prev, ...above]));
-			const services = items.filter((i) => all[i][2] === -1);
-			if (services.length) setRevealed((prev) => new Set([...prev, ...services]));
+			openAbove(items, all);
 			if (inspectingRef.current !== null || placeOpenRef.current)
 				onInspect(targetIn(inPlace, last), false);
 		},
-		[onInspect],
+		[onInspect, openAbove],
 	);
 
 	/**
@@ -931,17 +960,9 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	// Opens every folder above these instances, so they can be seen.
 	const showRows = useCallback(
 		(indices: readonly number[]) => {
-			if (!nodes) return;
-			const above = new Set<number>();
-			for (const index of indices)
-				for (let p = nodes[index][2]; p !== -1 && !above.has(p); p = nodes[p][2]) above.add(p);
-			// Past the first children of a big folder too, or it stays unseen.
-			setOpen((prev) => new Set([...prev, ...above]));
-			setShowAll((prev) => new Set([...prev, ...above]));
-			const services = indices.filter((i) => nodes[i][2] === -1);
-			if (services.length) setRevealed((prev) => new Set([...prev, ...services]));
+			if (nodes) openAbove(indices, nodes);
 		},
-		[nodes],
+		[nodes, openAbove],
 	);
 
 	// Picks an instance and opens every folder above it, so it can be seen.
@@ -1013,6 +1034,13 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			?.querySelector(`[data-index="${selected}"]`)
 			?.scrollIntoView({ block: "nearest" });
 	}, [selected, filter]);
+	// Of many, the first instead: after the one above, which looks for the last.
+	useEffect(() => {
+		if (!firstRow) return;
+		treeRef.current
+			?.querySelector(`[data-index="${firstRow.index}"]`)
+			?.scrollIntoView({ block: "nearest" });
+	}, [firstRow]);
 
 	// Picked while the tree was hidden (the Project panel at Files, or folded
 	// away): nothing scrolled then, so the picked row is scrolled to as the
@@ -1843,6 +1871,20 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	};
 
 	/**
+	 * What is in, or above, `items` picked in their place, from Hierarchy in
+	 * either menu (hierarchySelect.ts). Nothing is changed, so nothing is
+	 * asked, and there is no step to undo.
+	 */
+	const selectFrom = (action: HierarchyAction, items: readonly number[], read: Loaded) => {
+		const found = hierarchyPick(read.outline.nodes, items, action);
+		const last = found.at(-1);
+		if (last === undefined) return;
+		setSelection({ items: found, anchor: last });
+		openAbove(found, read.outline.nodes, true);
+		if (showing) onInspect(targetIn(read, last), false);
+	};
+
+	/**
 	 * What is picked put in a new Model or Folder, or let out of the ones
 	 * picked, once editing is on: one change and one step to undo
 	 * (placeGroup.ts). `fromView`: DataModel may be shut, so a refusal is
@@ -1929,6 +1971,10 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		}
 		if (request.action === "duplicate" || request.action === "duplicateInPlace") {
 			void duplicate(items, held, request.action === "duplicateInPlace");
+			return true;
+		}
+		if (isHierarchyAction(request.action)) {
+			selectFrom(request.action, items, held);
 			return true;
 		}
 		if (request.action !== "properties") {
@@ -2318,34 +2364,38 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							delete: () => void remove(many, place.stamp),
 							// Not in a row's menu: a double-click does it.
 							properties: () => reveal(i, true),
+							selectChildren: () => selectFrom("selectChildren", many, place),
+							selectDescendants: () => selectFrom("selectDescendants", many, place),
+							selectParent: () => selectFrom("selectParent", many, place),
+							selectAncestors: () => selectFrom("selectAncestors", many, place),
 						};
+						const entryOf = (action: RowMenuEntry["action"]) => ({
+							// Pinning, picking, saving and copying change nothing, so they are there with editing off.
+							...(action === "pin" || action === "copyJson"
+								? {}
+								: isHierarchyAction(action)
+									? off(hierarchyProblem(nodes!, many, action))
+									: action === "save"
+										? fixed
+											? { disabled: true, title: "A service is not a model" }
+											: {}
+										: off(
+												action === "add" || action === "insert"
+													? undefined
+													: action === "rename"
+														? renameProblem(nodes![i][2] === -1)
+														: action === "group" || action === "groupFolder"
+															? groupedProblem(
+																	cls,
+																	nodes![i][2] === -1,
+																	classOf(nodes![i][2] === -1 ? i : nodes![i][2]),
+																)
+															: fixed,
+											)),
+							run: runs[action],
+						});
 						return rowMenu(props.onPin !== undefined, ungroups(place.outline, many)).map(
-							(entries) => ({
-								entries: entries.map(({ action, ...entry }) => ({
-									...entry,
-									// Pinning, saving and copying change nothing, so they are there with editing off.
-									...(action === "pin" || action === "copyJson"
-										? {}
-										: action === "save"
-											? fixed
-												? { disabled: true, title: "A service is not a model" }
-												: {}
-											: off(
-													action === "add" || action === "insert"
-														? undefined
-														: action === "rename"
-															? renameProblem(nodes![i][2] === -1)
-															: action === "group" || action === "groupFolder"
-																? groupedProblem(
-																		cls,
-																		nodes![i][2] === -1,
-																		classOf(nodes![i][2] === -1 ? i : nodes![i][2]),
-																	)
-																: fixed,
-												)),
-									run: runs[action],
-								})),
-							}),
+							(entries) => ({ entries: asMenuEntries(entries, entryOf) }),
 						);
 					})()}
 				/>
@@ -3017,8 +3067,9 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 		setProblem(null);
 		readInTurn(
 			items,
-			(index) => api.placeInstance(target.stamp, index),
+			(some) => api.placeInstances(target.stamp, some),
 			() => live,
+			nothingShared(roswaalOn),
 		).then(
 			(answers) => live && answers && setInfos(answers),
 			(err: Error) => live && setProblem(err.message),
@@ -3026,15 +3077,20 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 		return () => {
 			live = false;
 		};
-	}, [target.stamp, key]);
+	}, [target.stamp, key, roswaalOn]);
 	// Read for these, not for the ones picked before.
 	const shownInfos =
-		infos && infos.length === items.length && infos.every((info, i) => info.index === items[i])
-			? infos
-			: null;
+		infos?.length && infos.every((info, i) => info.index === items[i]) ? infos : null;
+	// Fewer than are picked: those read had no row in common, so nor have they all (nothingShared).
+	const short = shownInfos !== null && shownInfos.length < items.length;
 	const rows = useMemo(
-		() => (shownInfos ? sharedRows(shownInfos.map((info) => manyFields(info, roswaalOn))) : null),
-		[shownInfos, roswaalOn],
+		() =>
+			shownInfos
+				? short
+					? []
+					: sharedRows(shownInfos.map((info) => manyFields(info, roswaalOn)))
+				: null,
+		[shownInfos, short, roswaalOn],
 	);
 	const outline = currentOutline();
 	const classes = items.map((index) => {

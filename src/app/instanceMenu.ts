@@ -3,7 +3,9 @@
  * is picked in the place. What each does is `placeActions.ts`.
  */
 
+import type { HierarchyAction } from "./hierarchySelect.js";
 import type { IconName } from "./icons.jsx";
+import type { MenuEntry } from "./menuModel.js";
 
 /** An action the two menus share. */
 export type InstanceAction =
@@ -17,7 +19,8 @@ export type InstanceAction =
 	| "ungroup"
 	| "copyJson"
 	| "save"
-	| "delete";
+	| "delete"
+	| HierarchyAction;
 
 /** One shared entry: what it reads as, and which action it runs. */
 export interface InstanceActionEntry {
@@ -28,6 +31,36 @@ export interface InstanceActionEntry {
 	/** The 3D view's tooltip. */
 	title?: string;
 }
+
+/** Entries kept together under one, which opens them beside it: drawn without icons of their own. */
+export interface InstanceSubmenu {
+	label: string;
+	icon: IconName;
+	submenu: Omit<InstanceActionEntry, "icon">[];
+}
+
+/**
+ * `entries` as the menu draws them, a submenu's too: `of` says what an
+ * action runs, and why it cannot be chosen where it cannot.
+ */
+export function asMenuEntries<A extends string>(
+	entries: readonly (SharedEntry<A | InstanceAction> | InstanceSubmenu)[],
+	of: (action: A | InstanceAction) => Pick<MenuEntry, "run" | "disabled" | "title">,
+): MenuEntry[] {
+	const one = ({ action, ...entry }: SharedEntry<A | InstanceAction>): MenuEntry => ({
+		...entry,
+		...of(action),
+	});
+	return entries.map((entry) =>
+		"submenu" in entry ? { ...entry, submenu: [{ entries: entry.submenu.map(one) }] } : one(entry),
+	);
+}
+
+/** An entry of either menu, for an action of its own or a shared one. */
+type SharedEntry<A> = Omit<InstanceActionEntry, "icon" | "action"> & {
+	icon?: IconName;
+	action: A;
+};
 
 /** Shows the instance in Properties and brings the panel out, as a double-click does. */
 export const PROPERTIES_ENTRY: InstanceActionEntry = {
@@ -84,6 +117,25 @@ export const UNGROUP_ENTRY: InstanceActionEntry = {
 	action: "ungroup",
 	title: "Take what is in it out, and remove it (Ctrl+U)",
 };
+/** Picks what is in, or above, what is picked, in its place: see `hierarchySelect.ts`. */
+export const HIERARCHY_ENTRY: InstanceSubmenu = {
+	label: "Hierarchy",
+	icon: "vpExplorer",
+	submenu: [
+		{ label: "Select Children", action: "selectChildren", title: "Everything directly inside" },
+		{
+			label: "Select All Descendants",
+			action: "selectDescendants",
+			title: "Everything inside, at any depth",
+		},
+		{ label: "Select Parent", action: "selectParent", title: "What it is in" },
+		{
+			label: "Select All Ancestors",
+			action: "selectAncestors",
+			title: "Everything it is in, up to the service",
+		},
+	],
+};
 /** Group, Group as Folder and, where it `ungroups`, Ungroup. */
 export const groupEntries = (ungroups: boolean): InstanceActionEntry[] => [
 	GROUP_ENTRY,
@@ -116,11 +168,14 @@ export const DELETE_ENTRY: InstanceActionEntry = {
  * entries among its own. `ungroups`: everything picked is a Model or a Folder.
  * `one`: one thing is picked, to rename.
  */
-export function viewMenu(ungroups: boolean, one = true): InstanceActionEntry[][] {
+export function viewMenu(
+	ungroups: boolean,
+	one = true,
+): (InstanceActionEntry | InstanceSubmenu)[][] {
 	return [
 		one ? [PROPERTIES_ENTRY, RENAME_ENTRY] : [PROPERTIES_ENTRY],
 		[DUPLICATE_ENTRY, DUPLICATE_IN_PLACE_ENTRY, TILE_ENTRY],
-		groupEntries(ungroups),
+		[HIERARCHY_ENTRY, ...groupEntries(ungroups)],
 		[COPY_JSON_ENTRY, SAVE_MODEL_ENTRY],
 		[DELETE_ENTRY],
 	];

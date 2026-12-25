@@ -387,23 +387,45 @@ export async function setOnEvery(
 }
 
 /** How many instances are asked for at once. */
-const AT_ONCE = 24;
+const AT_ONCE = 100;
 
 /**
- * Each of `items` read, a few at a time, in their order; null once `wanted`
- * says nobody waits for them. A thousand asked for together kept the host
- * from a change asked for next -- the group of what was just picked -- until
- * it had read them all.
+ * `items` read, some at a time, in their order; null once `wanted` says
+ * nobody waits for them. A thousand asked for together kept the host from a
+ * change asked for next -- the group of what was just picked -- until it had
+ * read them all. `enough`, asked with each lot read, stops there where what
+ * is read already answers: what is answered is then short of `items`.
  */
 export async function readInTurn<T>(
 	items: readonly number[],
-	read: (item: number) => Promise<T>,
+	read: (items: readonly number[]) => Promise<readonly T[]>,
 	wanted: () => boolean,
+	enough: (lot: readonly T[]) => boolean = () => false,
 ): Promise<T[] | null> {
 	const out: T[] = [];
 	for (let i = 0; i < items.length; i += AT_ONCE) {
 		if (!wanted()) return null;
-		out.push(...(await Promise.all(items.slice(i, i + AT_ONCE).map(read))));
+		const lot = await read(items.slice(i, i + AT_ONCE));
+		for (const one of lot) out.push(one);
+		if (enough(lot)) break;
 	}
 	return wanted() ? out : null;
+}
+
+/**
+ * Asked with each lot of picked instances read, whether all read so far have
+ * no row in common: then the rest have none in common with them either, and
+ * need no reading. Of everything in a place, that is so within the first lot.
+ */
+export function nothingShared(roswaalOn: boolean): (lot: readonly PlaceInstanceInfo[]) => boolean {
+	let shared: Map<string, string> | null = null;
+	return (lot) => {
+		for (const info of lot) {
+			const own = new Map(manyFields(info, roswaalOn).map((f) => [f.name, f.key]));
+			if (!shared) shared = own;
+			else for (const [name, key] of shared) if (own.get(name) !== key) shared.delete(name);
+			if (shared.size === 0) return true;
+		}
+		return false;
+	};
 }

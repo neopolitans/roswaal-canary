@@ -206,6 +206,7 @@ describe("a row's menu", () => {
 			"Duplicate",
 			"Duplicate in place",
 			"Tiled duplicates…",
+			"Hierarchy",
 			"Group",
 			"Group as Folder",
 			"Insert model…",
@@ -219,6 +220,7 @@ describe("a row's menu", () => {
 			"Duplicate",
 			"Duplicate in place",
 			"Tiled duplicates…",
+			"Hierarchy",
 			"Group",
 			"Group as Folder",
 			"Insert model…",
@@ -241,9 +243,16 @@ describe("a row's menu", () => {
 
 	it("has Rename between Add Child… and Duplicate, for a screen with no F2", () => {
 		for (const canPin of [true, false]) {
-			const [first] = rowMenu(canPin, false);
+			const first = rowMenu(canPin, false)[0].flatMap((entry) =>
+				"action" in entry ? [entry] : [],
+			);
 			const at = first.findIndex((entry) => entry.action === "rename");
-			expect(first[at]).toEqual({ label: "Rename", icon: "rename", action: "rename", title: "Type a new name (F2)" });
+			expect(first[at]).toEqual({
+				label: "Rename",
+				icon: "rename",
+				action: "rename",
+				title: "Type a new name (F2)",
+			});
 			expect(first.findIndex((entry) => entry.action === "add")).toBeLessThan(at);
 			expect(first[at + 1].action).toBe("duplicate");
 		}

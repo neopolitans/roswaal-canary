@@ -245,6 +245,10 @@ export function placeEditorMovingPage(): DocPage {
 						"Copies in a line, a grid, stairs or a ring. See **Tiled duplicates** below",
 					],
 					[
+						"Hierarchy",
+						"Picks something else in place of what is picked: **Select Children**, **Select All Descendants**, **Select Parent** or **Select All Ancestors**. See [Editing a place](editing-a-place)",
+					],
+					[
 						"Group, Group as Folder",
 						"Puts everything picked in a new Model or Folder, and picks it. See [Editing a place](editing-a-place)",
 					],

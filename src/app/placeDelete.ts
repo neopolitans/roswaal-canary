@@ -4,9 +4,9 @@
  * Apart from the tree that runs it, so each part is tested without a page.
  */
 
-import { targetProblem } from "../core/rbx/instanceRules.js";
 import type { PlaceInstanceChange } from "./api.js";
 import type { DialogRequest, DialogResult } from "./Dialog.jsx";
+import { duplicateTops } from "./placeDuplicate.js";
 import { groupedInstances, type InstanceStep, type PlaceStep } from "./placeHistory.js";
 
 /** An outline's nodes: a class, a name, the parent's index and flags. */
@@ -26,8 +26,8 @@ export interface DeletePlan {
 }
 
 /**
- * What deleting `indexes` takes: each that is not inside another of them, and
- * not a service, which stays. Sent highest number first, so each deletion
+ * What deleting `indexes` takes, which is what duplicating them copies: each
+ * that is not inside another that goes, and not a service, which stays. Sent highest number first, so each deletion
  * leaves the numbers of those still to go as they were: the outline numbers
  * an instance before everything inside it and after everything before it.
  * Null where nothing can go.
@@ -38,14 +38,7 @@ export function deletePlan(
 	scripts: Readonly<Record<number, string>>,
 	indexes: readonly number[],
 ): DeletePlan | null {
-	const asked = new Set(indexes.filter((i) => nodes[i] !== undefined));
-	const within = (i: number) => {
-		for (let p = nodes[i][2]; p !== -1; p = nodes[p][2]) if (asked.has(p)) return true;
-		return false;
-	};
-	const tops = [...asked]
-		.filter((i) => !within(i) && !targetProblem(classOf(i), nodes[i][2] === -1))
-		.sort((a, b) => b - a);
+	const tops = duplicateTops(nodes, classOf, indexes).reverse();
 	if (tops.length === 0) return null;
 	const children = new Map<number, number[]>();
 	nodes.forEach((n, i) => {

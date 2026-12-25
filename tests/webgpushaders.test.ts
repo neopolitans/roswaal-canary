@@ -3861,7 +3861,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	 * that and the new set's picture; once through, the picture is the new
 	 * set's alone, to the byte, as a view without eases (canary.276's swap)
 	 * draws it. At a Grid level (Level 16, as a tablet's): the near cells back
-	 * home in M103 from 400 studs off, where the coarse cells were read before
+	 * home in the hall from 400 studs off, where the coarse cells were read before
 	 * the swap; the coarse cells in the hall after its roof is taken off, the
 	 * camera 40 studs up so the roof (150) is within Sky light's reach of it:
 	 * from 12 up the roof lay past it, and shaded the hall only through the
@@ -3874,13 +3874,12 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			);
 			const home: Camera =
 				kind === "near"
-					? { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 }
+					? { eye: [-262, 12, -30], at: [300, 20, 30], near: 0.5, far: 5000 }
 					: { eye: [-262, 40, -30], at: [300, 50, 30], near: 0.5, far: 5000 };
-			const away: Camera = { ...home, eye: [460, 50, 60], at: [400, 0, 0] };
+			const away: Camera = { ...home, eye: [-662, 12, -30], at: [300, 20, 30] };
 			const counter = kind === "near" ? "skyCells" : "coarseCells";
 			const run = async (eases: boolean) => {
-				const { scene, lighting } =
-					kind === "near" ? m103() : await hallScene().then((h) => ({ ...h, scene: h.hall }));
+				const { hall: scene, lighting } = await hallScene();
 				const v = await settledView(
 					scene,
 					lighting,
@@ -3946,7 +3945,8 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 					expect(ease.running).toBe(false);
 					for (let i = 0; i < 62; i++) await draw(home);
 				}
-				for (let i = 0; i < 30; i++) await draw(home);
+				// Until all else is still too: at 30 the hall was a level off in places.
+				for (let i = 0; i < 160; i++) await draw(home);
 				out.end = await shot();
 				expect(inner.genericFrame).toBe(false);
 				expect(view.gpuErrors()).toEqual([]);

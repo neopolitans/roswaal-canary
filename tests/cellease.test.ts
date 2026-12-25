@@ -150,6 +150,9 @@ describe("the place's shader", () => {
 	 * The debugging views behind the VIEWS override (1.1.0-rc.32, 24 Dec 2026),
 	 * true in every pipeline but those bareShadersTest builds: every view and
 	 * every frame as before to the byte.
+	 * A new place's Sky lights a face by the way it turns (skyTilt, ambient.w:
+	 * 0 under any other), and the ways to the sky count as SKY_COUNTS says, held
+	 * to 1 (1.1.0-rc.33, 25 Dec 2026): what the sky lights is brighter by walls.
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -158,12 +161,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			105976,
-			"2ba9ed752271fd9113667ec5a4c8954460430fff4ff02fe80c94c5f0abca9b8a",
+			106467,
+			"31c3f62ad5b808cd236e6b0936a0f59882aab552750dbda17d25b996e633f0a7",
 		]);
 		expect(hash(true)).toEqual([
-			105992,
-			"b2fd97503971c19cabb13e1fa0a3421f98f1877ffae61a133ed8497dd2ba0760",
+			106483,
+			"12a4d64a16ffb983d5108c44bbb37535380fa4e17db188bf0a432a3e8d517249",
 		]);
 	});
 });

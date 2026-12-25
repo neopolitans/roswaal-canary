@@ -269,6 +269,7 @@ import {
 	SKY_COARSE_EDGE,
 	SKY_COARSE_SIZE,
 	SKY_COARSE_SLICES,
+	SKY_COUNTS,
 	SKY_GAIN,
 	SKY_LAYERS,
 	SKY_LEAK,
@@ -779,7 +780,7 @@ float testedSmooth(vec3 p) {
 float skyVisibilityMapsAt(vec3 p, vec3 n, bool cheap) {
 	if (skyInfo.w < 0.5 || !has(${FEATURE_BIT.skyShadows})) return 1.0;
 	int step = cheap ? 2 : 1;
-	float ways = cheap ? 4.0 : 8.0;
+	float around = cheap ? ${((SKY_COUNTS.round * 7) / 3).toFixed(4)} : ${SKY_COUNTS.round};
 	// The near maps near the camera, as WebGpuView's skyVisibility.
 	float edge = 2.0;
 	if (skyNear.w > 0.5 && has(${FEATURE_BIT.nearSky})) {
@@ -790,14 +791,14 @@ float skyVisibilityMapsAt(vec3 p, vec3 n, bool cheap) {
 	if (edge < 1.0) {
 		vec3 qn = p + n * skyNear.x * 1.5;
 		for (int k = 0; k < 8; k += step)
-			near += cheap ? skySeesOne(${SKY_NEAR_LAYER} + k, qn, skyNear) : skySeesIn(${SKY_NEAR_LAYER} + k, qn, skyNear);
-		near /= ways;
+			near += (k == 0 ? ${SKY_COUNTS.up} : around) * (cheap ? skySeesOne(${SKY_NEAR_LAYER} + k, qn, skyNear) : skySeesIn(${SKY_NEAR_LAYER} + k, qn, skyNear));
+		near = min(near, 1.0);
 		if (edge < 0.75) return near;
 	}
 	vec3 q = p + n * skyInfo.x * 1.5;
 	float seen = 0.0;
-	for (int k = 0; k < 8; k += step) seen += cheap ? skySeesOne(k, q, skyInfo) : skySees(k, q);
-	seen /= ways;
+	for (int k = 0; k < 8; k += step) seen += (k == 0 ? ${SKY_COUNTS.up} : around) * (cheap ? skySeesOne(k, q, skyInfo) : skySees(k, q));
+	seen = min(seen, 1.0);
 	if (edge >= 1.0) return seen;
 	return mix(near, seen, smoothstep(0.75, 1.0, edge));
 }

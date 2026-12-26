@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POINT } from "../src/core/sketches/line.js";
-import type { SketchLine } from "../src/core/sketches/sketch.js";
+import type { SketchLine, SketchPage } from "../src/core/sketches/sketch.js";
 import { readSketch, sketchMark, writeSketch } from "../src/core/sketches/sketchFile.js";
 import type { HandEvent } from "../src/extensions/placeEditor/app/shapes/hands.js";
 import { type BookKeeping, SketchBook } from "../src/extensions/placeEditor/app/sketches/book.js";
@@ -51,6 +51,70 @@ function seen(): DeepShot {
 		height: 800,
 	});
 }
+
+describe("a page that goes before its sketch is written", () => {
+	const drawnOver = (text: string | null) => {
+		const near = { text: null as string | null };
+		const keeping: BookKeeping = {
+			read: async () => text,
+			// It never comes to that.
+			write: () => new Promise(() => undefined),
+		};
+		return {
+			near,
+			book: () =>
+				new SketchBook(keeping, {
+					get: async () => near.text,
+					put: (now) => {
+						near.text = now;
+					},
+				}),
+		};
+	};
+	const page = (name: string): SketchPage => ({
+		id: 900,
+		name,
+		hidden: false,
+		paper: { at: [0, 0, 0], right: [1, 0, 0], up: [0, 1, 0], size: [4, 4], solid: 0 },
+		layers: [],
+	});
+	const ready = async (book: SketchBook) => {
+		await vi.waitFor(() => expect(book.ready).toBe(true));
+		return book;
+	};
+	it("leaves it for the next, with each step and before any writing is asked for", async () => {
+		const there = drawnOver(null);
+		const one = await ready(there.book());
+		one.sketch = { pages: [page("Mine")] };
+		one.commit();
+		expect(there.near.text).not.toBeNull();
+		const two = await ready(there.book());
+		expect(two.sketch.pages.map(({ name }) => name)).toEqual(["Mine"]);
+		expect(two.canUndo).toBe(false);
+		two.sketch = { pages: [page("Mine"), page("More")] };
+		two.commit();
+		expect((await ready(there.book())).sketch.pages).toHaveLength(2);
+	});
+	it("leaves nothing over a file that is another since, or once it is written", async () => {
+		const there = drawnOver(null);
+		const one = await ready(there.book());
+		one.sketch = { pages: [page("Mine")] };
+		one.commit();
+		const near = { ...there.near };
+		const { kept, book: first } = file(null);
+		await ready(first);
+		first.sketch = { pages: [page("Another's")] };
+		first.commit();
+		await first.keep();
+		const later = new SketchBook(
+			{ read: async () => kept.text, write: async () => "" },
+			{ get: async () => near.text, put: (text) => (near.text = text) },
+		);
+		await ready(later);
+		expect(later.sketch.pages.map(({ name }) => name)).toEqual(["Another's"]);
+		expect(near.text).toBeNull();
+	});
+});
 
 function open(text: string | null = null, on: DrawnOn = "paper") {
 	const { kept, book } = file(text);

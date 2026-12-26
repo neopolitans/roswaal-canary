@@ -112,7 +112,7 @@ import { placeScene } from "./sceneApi.js";
 import { type DrawnIn, drawnIn } from "./sceneDrawn.js";
 import { KeyMark } from "./shapes/alone.jsx";
 import { shapeGestures } from "./shapes/gestures.js";
-import { hasSculpture } from "./shapes/sculpture.js";
+import { hasSculpture } from "./shapes/keeping.js";
 import { sketchGestures } from "./sketches/gestures.js";
 import { TileDock } from "./TileDock.jsx";
 import { TouchLayout } from "./TouchLayout.jsx";

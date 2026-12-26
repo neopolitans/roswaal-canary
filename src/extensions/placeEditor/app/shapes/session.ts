@@ -132,6 +132,8 @@ import { WetStroke } from "./wet.js";
 
 /** What Make sends. */
 export interface ShapesMade {
+	/** What the step that puts them in the place is known by. */
+	id?: string;
 	shapes: FlowShape[];
 	counts: number[];
 	collide: boolean;
@@ -230,6 +232,8 @@ export interface ShapesState {
 	reach: number;
 	/** Every point of a line is out, and not only those that matter. */
 	every: boolean;
+	/** How many points of a line have been put down by taps, while there may be more. */
+	points: number;
 	looping: boolean;
 	/** Every drag turns the view. */
 	looking: boolean;
@@ -460,6 +464,7 @@ export class ShapesSession {
 			softly: s.softly,
 			reach: s.reach,
 			every: s.every,
+			points: this.chain?.pts.length ?? 0,
 			looping: this.looping,
 			looking: this.hands.look,
 			keys: this.keys,
@@ -2418,6 +2423,22 @@ export class ShapesSession {
 		else return false;
 		return true;
 	}
+	/** The page may be going: a line in hand is all there as far as it is, and a step. */
+	keepNow(): void {
+		const { drawing } = this;
+		if (drawing && !this.making && !this.rub) {
+			drawing.end();
+			this.finish();
+			this.hands.cancel();
+		}
+		this.sculpture.commit();
+	}
+	/** Others were put beside what is here, by keeping.ts. */
+	joined(): void {
+		this.relink();
+		this.changed();
+	}
+
 	/** Esc: one step out each time. It never leaves with work that is not in the place. */
 	stepOut(): void {
 		if (this.letGo() || this.making) return;
@@ -2473,6 +2494,7 @@ export class ShapesSession {
 		this.making = true;
 		this.tell();
 		const real = sculpture.realOf(shapes);
+		const id = `shapes-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 		const done = await this.host
 			.make({
 				shapes: made,
@@ -2481,10 +2503,12 @@ export class ShapesSession {
 				...(sculpture.carry ? {} : { carry: false }),
 				...(real ? { real } : {}),
 				...(replaces.length > 0 ? { replaces } : {}),
+				id,
 			})
 			.catch(() => false);
 		if (done) {
-			this.sculpture.empty();
+			// Kept until the place is saved: see keeping.ts.
+			this.sculpture.empty(id);
 			// The parts are in the view before the shapes go from it.
 			if (!this.replaced && !this.over)
 				await Promise.race([

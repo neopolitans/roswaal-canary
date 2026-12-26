@@ -183,14 +183,14 @@ function pathSheets(f: PathShape): Sheet[] {
 			down: strand.points,
 			shares: strand.shares,
 			of: f.pts.length,
-			rowsMeet: strand.loop && s.shape !== "bead",
+			rowsMeet: strand.loop && !s.tips && s.shape !== "bead",
 			cell,
 			end: first,
 			perRow: 1,
 		};
 		const long = Math.max(...strand.length);
 		const tip = Math.sin(Math.min(1.4, Math.max(...strand.tip.map(Math.abs))));
-		if (s.shape === "plate")
+		if (!s.tips && s.shape === "plate")
 			return [
 				{
 					...own,

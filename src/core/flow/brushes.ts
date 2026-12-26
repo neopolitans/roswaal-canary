@@ -8,7 +8,12 @@ import {
 	PATH_STYLE,
 	type PathStyle,
 	type Taper,
+	type Tip,
+	type TipPart,
+	type Tips,
+	type Vec,
 } from "./recipe.js";
+import { tipWidth } from "./tips.js";
 
 /** Tapers `long` of the line at its start and `far` at its end, as fine as `shape` and `tail` say. */
 const thin = (long: number, shape: number, far = long, tail = shape): Taper =>
@@ -660,6 +665,117 @@ const ORNAMENT = [
 	}),
 ];
 
+const block = (p: Vec, s: Vec, c: string): TipPart => ({ p, s, c });
+const PLANK: Tip = {
+	name: "Plank",
+	size: [0.8, 3, 0.2],
+	parts: [
+		block([0, -0.2, 0], [0.8, 2.6, 0.2], "#a07a4f"),
+		block([0, 1.2, 0], [0.56, 0.2, 0.2], "#a07a4f"),
+		block([0, 1.4, 0], [0.28, 0.2, 0.2], "#a07a4f"),
+	],
+};
+const POST: Tip = {
+	name: "Post",
+	size: [0.6, 3.6, 0.6],
+	parts: [
+		block([0, -0.1, 0], [0.46, 3.4, 0.46], "#7c5c3a"),
+		block([0, 1.7, 0], [0.6, 0.2, 0.6], "#64492d"),
+	],
+};
+const lantern = (name: string, light: string): Tip => ({
+	name,
+	size: [1, 1.9, 1],
+	parts: [
+		block([0, 0.85, 0], [0.1, 0.2, 0.1], "#3a2c20"),
+		block([0, 0.68, 0], [0.8, 0.14, 0.8], "#3a2c20"),
+		{ g: 3, p: [0, 0.05, 0], s: [1, 1, 1], c: light },
+		block([0, -0.55, 0], [0.6, 0.12, 0.6], "#3a2c20"),
+		block([0, -0.8, 0], [0.08, 0.3, 0.08], "#e8c15a"),
+	],
+});
+const TILE: Tip = {
+	name: "Tile",
+	size: [1.6, 0.35, 2],
+	parts: [
+		block([0, -0.085, 0], [1.6, 0.18, 2], "#b5562f"),
+		{
+			g: 2,
+			p: [0, 0.025, 0],
+			r: [
+				[0, 0, 1],
+				[0, 1, 0],
+				[-1, 0, 0],
+			],
+			s: [2, 0.3, 0.3],
+			c: "#9c4524",
+		},
+	],
+};
+const leaf = (name: string, light: string, dark: string, often?: number): Tip => ({
+	name,
+	size: [0.84, 0.08, 1.4],
+	parts: [
+		{
+			p: [0, 0, 0],
+			r: [
+				[0.8, 0, 0.6],
+				[0, 1, 0],
+				[-0.6, 0, 0.8],
+			],
+			s: [0.6, 0.07, 0.6],
+			c: light,
+		},
+		block([0, 0.005, -0.35], [0.3, 0.07, 0.7], light),
+		block([0, 0, 0.5], [0.08, 0.06, 0.4], dark),
+	],
+	...(often ? { often } : {}),
+});
+/** Copies of `tips`, as wide as they are made. */
+const copied = (name: string, tips: Tips, s: Partial<PathStyle> = {}, making?: Making): Brush => {
+	const wide = tipWidth(tips);
+	return brush(name, { w0: wide, w1: wide, w2: wide, tip: 0, tips, ...s }, making);
+};
+const STEADY_SIZE: Making = { pen: {} };
+
+const BUILDING = [
+	copied(
+		"Plank Fence",
+		{ list: [POST, PLANK, PLANK, PLANK, PLANK, PLANK], gap: 0.1, turn: 90, upright: true },
+		{ strays: { size: 0.04, colour: 0.2 } },
+		STEADY_SIZE,
+	),
+	copied(
+		"Lanterns",
+		{
+			list: [lantern("Red Lantern", "#f0632e"), lantern("Gold Lantern", "#f2b233")],
+			gap: 1.2,
+			at: "head",
+			upright: true,
+		},
+		{ lie: "over", off: 4 },
+		STEADY_SIZE,
+	),
+	copied(
+		"Tile Row",
+		{ list: [TILE], gap: 0.02, turn: 90 },
+		{ strays: { turn: 2, colour: 0.2 } },
+		STEADY_SIZE,
+	),
+	copied(
+		"Loose Leaves",
+		{
+			list: [
+				leaf("Green Leaf", "#4f8a43", "#3c6b33"),
+				leaf("Red Leaf", "#b5532c", "#7c3418", 0.25),
+			],
+			order: "chance",
+			gap: -0.5,
+		},
+		{ tip: 14, strays: { size: 0.3, turn: 70, place: 0.8, colour: 0.4 } },
+	),
+];
+
 export const OWN_BRUSHES: readonly BrushSet[] = [
 	{ name: "Cloth", brushes: CLOTH },
 	{ name: "Hair", brushes: HAIR },
@@ -668,4 +784,5 @@ export const OWN_BRUSHES: readonly BrushSet[] = [
 	{ name: "Leaves", brushes: LEAVES },
 	{ name: "Stone", brushes: STONE },
 	{ name: "Ornament", brushes: ORNAMENT },
+	{ name: "Building", brushes: BUILDING },
 ];

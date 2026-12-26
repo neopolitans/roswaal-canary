@@ -28,8 +28,9 @@ import {
 	WHOLE,
 } from "./cut.js";
 import { BALL, BLOCK, CYLINDER, LINING, type PieceWriter, WEDGE } from "./pieces.js";
-import { type CurveStop, type PathShape, WIND } from "./recipe.js";
+import { type CurveStop, type PathShape, type Tips, type Vec, WIND } from "./recipe.js";
 import { Pace, restMore, shortened, Tapers } from "./taper.js";
+import { copyOf, holdTip, type TipCopy, tipWidth, writeCopy } from "./tips.js";
 
 /** A bend round pieces may turn by reaching into each other: past this a ball fills the corner. */
 const ELBOW = 50 * RAD;
@@ -481,7 +482,7 @@ function readings(f: PathShape, loop: boolean) {
 	const thicks = own("thick", 1);
 	const longs = own("piece", 1);
 	const hues = own("hue", (i) => i / f.pts.length);
-	const bows = s.shape === "plate" && (s.strands ?? 1) < 2 ? own("bow", 0) : undefined;
+	const bows = !s.tips && s.shape === "plate" && (s.strands ?? 1) < 2 ? own("bow", 0) : undefined;
 	const mine = bows ?? press ?? leans ?? rolls ?? tips ?? thicks ?? longs ?? hues;
 	const { size = 0, colour: stain = 0, turn: about = 0 } = s.strays ?? {};
 	const rolled = s.shape === "rope" ? about : 0;
@@ -584,7 +585,7 @@ function readings(f: PathShape, loop: boolean) {
 		},
 		/** How far the ribbon's edges come down from its middle, of its width; none where it is flat all along. */
 		bow:
-			bows || (s.shape === "plate" && s.bow)
+			bows || (!s.tips && s.shape === "plate" && s.bow)
 				? (g: number) => (s.bow ?? 0) + (bows ? ease(bows, pointAt(g)) : 0)
 				: undefined,
 		/** How far the first line is turned about itself `g` along it, and how far it is tipped, chance left out: degrees. */
@@ -619,7 +620,7 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 	const m = carryFrame(f, loop);
 	const read = readings(f, loop);
 	const locks = Math.max(1, Math.round(s.locks));
-	const strands = clamp(Math.round(s.strands ?? 1), 1, 6);
+	const strands = s.tips ? 1 : clamp(Math.round(s.strands ?? 1), 1, 6);
 	const wind = s.wind ?? WIND;
 	const laid = laidStrands(strands);
 	const step = Math.max(0.12, s.piece * (1 - s.overlap));
@@ -647,7 +648,9 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 			// Each strand has chances of its own; one alone keeps those it had before there were strands.
 			const set = (k * (strands + 1) + r) * 4096;
 			strand.set = set;
-			if (s.shape === "bead") layBeads(own, m, read, part, short, set);
+			strand.strips = 1;
+			if (s.tips) layTips(f, s.tips, own, m, read, short);
+			else if (s.shape === "bead") layBeads(own, m, read, part, short, set);
 			else {
 				let count = clamp(
 					Math.round((own.length / step) * (read.uneven ? pace.more : 1)),
@@ -660,7 +663,6 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 				if (loop) count = Math.max(4, 2 * Math.round(count / 2));
 				const lean = locks > 1 ? (luck(k, 1) - 0.5) * 30 : 0;
 				layPieces(own, m, read, part, short, count, strands > 1 ? set : k * count, lean);
-				strand.strips = 1;
 				if (s.shape === "plate") {
 					edgesOf(strand);
 					if (read.bow && strands < 2) bendAcross(strand, read.bow);
@@ -870,6 +872,152 @@ function layBeads(
 	}
 }
 
+/** Copies of tips a lock has at most. */
+const TIPS_MOST = 2000;
+/** The copies of the strand laid last. */
+let copies: TipCopy[] = [];
+
+/**
+ * Copies of `tips` along `line`, as many as come nearest to filling each
+ * stretch between two corners, and the gaps between them, or they themselves,
+ * then made to fill it. Each is held along the chord from its start to its
+ * end, so that a long one does not stick out of a bend at both.
+ */
+function layTips(f: PathShape, tips: Tips, line: Line, m: number, read: Readings, short: number) {
+	const { list, order, fit, gap = 0, at: held, upright } = tips;
+	const { set } = strand;
+	const { size = 0, turn: about = 0, place = 0 } = f.s.strays ?? {};
+	const all = list.reduce((sum, { often = 1 }) => sum + often, 0);
+	const L = line.length;
+	const w1 = f.s.w1;
+	/** Which one is the `i`th, as it is held, and how many times its size. */
+	const nth = (i: number, at: number) => {
+		let k = i % list.length;
+		if (order === "chance" && all > 0) {
+			let left = luck(set + i, 47) * all;
+			for (k = 0; k < list.length - 1 && left >= (list[k].often ?? 1); k++)
+				left -= list[k].often ?? 1;
+		}
+		const held = holdTip(list[k], tips);
+		const wide = read.width(at, at * short, luck(set + i, 33), LEAST_BEAD);
+		// Several tips are each as much larger as the line is wider: not all made as wide as each other.
+		const first = tipWidth(tips);
+		const by = Math.max(0.02, (wide / first) * (1 + (luck(set + i, 41) * 2 - 1) * size));
+		return { k, by, long: Math.max(0.02, held.box[2] * by) };
+	};
+	copies = [];
+	const upwards: Vec = [0, 1, 2].map((q) => f.r?.[q][1] ?? (q === 1 ? 1 : 0)) as Vec;
+	const ends = [0, ...line.corners, 1];
+	for (let part = 1; part < ends.length && copies.length < TIPS_MOST; part++) {
+		const [from, to] = [ends[part - 1], ends[part]];
+		const room = (to - from) * L;
+		const first = copies.length;
+		const row: ReturnType<typeof nth>[] = [];
+		let filled = 0;
+		let was = 0;
+		while (first + row.length < TIPS_MOST) {
+			const at = (x: number) => from + Math.min(room, x) / L;
+			// As large as the line has it at its own middle.
+			let one = nth(first + row.length, at(filled));
+			one = nth(first + row.length, at(filled + one.long / 2));
+			row.push(one);
+			was = filled;
+			filled += Math.max(0.02, one.long * (1 + gap));
+			if (filled >= room) break;
+		}
+		if (row.length > 1 && room - was < filled - room) {
+			row.pop();
+			filled = was;
+		}
+		const grow = room / filled;
+		let start = from;
+		for (const { k, by, long } of row) {
+			const i = copies.length;
+			const span = (Math.max(0.02, long * (1 + gap)) * grow) / L;
+			const middle = start + span / 2;
+			start += span;
+			const half =
+				fit === "stretch" ? (span * (long / Math.max(0.02, long * (1 + gap)))) / 2 : long / 2 / L;
+			// Round a loop it runs on past the seam; at an end it stops, and is held by what there is.
+			const inside = (s: number) =>
+				strand.loop && line.corners.length === 0 ? s : clamp(s, from, to);
+			line.at(inside(middle - half), W, 0);
+			line.at(inside(middle + half), W, 3);
+			const p: Vec = [(W[0] + W[3]) / 2, (W[1] + W[4]) / 2, (W[2] + W[5]) / 2];
+			for (let q = 0; q < 3; q++) W[q] = W[3 + q] - W[q];
+			const chord = unit(W, 0);
+			if (chord < 1e-6) wayAt(line, middle, 0.01, W, 0);
+			faceAt(m, clamp(middle, 0, 1) * short, W, 3);
+			if (upright) for (let q = 0; q < 3; q++) W[3 + q] = upwards[q];
+			if (upright && square(W, 0, W, 3) < 1e-3) {
+				// The line goes straight up there: it looks the way the line faces.
+				faceAt(m, clamp(middle, 0, 1) * short, W, 0);
+				square(W, 0, W, 3);
+			} else if (!upright) square(W, 3, W, 0);
+			strand.room(i + 1);
+			strand.at[i] = middle;
+			strand.width[i] = w1;
+			copies.push({ tip: k, o: p, r: [p, p, p], scale: [by, long, chord], shade: 1, at: middle });
+			strand.along.set(W.subarray(0, 3), i * 3);
+			strand.out.set(W.subarray(3, 6), i * 3);
+		}
+	}
+	const n = copies.length;
+	strand.count = n;
+	if (spins.length <= n) {
+		spins = new Float64Array(Math.ceil(n * 1.5) + 1);
+		steps = new Float64Array(spins.length);
+	}
+	// Its tip, its turn about the line and its thickness as any piece has them; its width is its own.
+	read.pieces(strand, short, 1, set, 0);
+	const { along, across, out, joints, length, width, thick } = strand;
+	for (let i = 0; i < n; i++) {
+		const v = i * 3;
+		const copy = copies[i];
+		const [by, long, chord] = copy.scale;
+		if (spins[i] !== 0) spin(out, v, along, v, spins[i]);
+		cross(along, v, out, v, across, v);
+		unit(across, v);
+		if (strand.tip[i]) {
+			spin(along, v, across, v, -strand.tip[i]);
+			spin(out, v, across, v, -strand.tip[i]);
+		}
+		const tip = holdTip(list[copy.tip], tips, about ? (luck(set + i, 42) * 2 - 1) * about : 0);
+		width[i] = tip.box[0] * by;
+		if (place) {
+			const side = (luck(set + i, 43) * 2 - 1) * width[i] * place;
+			for (let q = 0; q < 3; q++) copy.o[q] += across[v + q] * side;
+		}
+		thick[i] = tip.box[1] * by;
+		length[i] = long;
+		joints.set(copy.o, v);
+		const axes = [across, out, along].map((A) => [A[v], A[v + 1], A[v + 2]]);
+		Object.assign(
+			copy,
+			copyOf(
+				tip,
+				held,
+				copy.o,
+				axes as [number[], number[], number[]],
+				by,
+				fit === "stretch" ? chord / long : 1,
+			),
+		);
+	}
+}
+
+/** Where each copy of a path's tips is, in the path's own space, in the order its pieces are written. None for a path with none. */
+export function tipCopies(f: PathShape): TipCopy[] {
+	const all: TipCopy[] = [];
+	if (f.s.tips)
+		layStrands(f, (s) => {
+			all.push(
+				...copies.map((copy, i) => ({ ...copy, shade: s.shades[i], at: copy.at * s.short })),
+			);
+		});
+	return all;
+}
+
 /** The plates of a strand, `PLATE_WORDS` each, and whether each is one or is cut from the ribbon instead. */
 let plates = new Float64Array(0);
 let cuts = new Uint8Array(0);
@@ -955,6 +1103,15 @@ export function pathPieces(f: PathShape, out: PieceWriter): void {
 				for (let q = 0; q < 3; q++) ink[q] = Math.min(1, hue[q] * k);
 			};
 		const dye = dyeOf(s);
+		const { tips } = f.s;
+		if (tips) {
+			copies.forEach((copy, i) => {
+				out.cell = first + i;
+				writeCopy(tips.list[copy.tip], { ...copy, shade: s.shades[i] }, out);
+			});
+			first += s.count;
+			return;
+		}
 		if (shape === "plate") {
 			const n = s.strips;
 			if (n < 2) ribbon(s, out, first, 1, overlap, close, dye);
@@ -1271,7 +1428,7 @@ export function pathStrands(f: PathShape): LaidStrand[] {
 	const all: LaidStrand[] = [];
 	const three = (A: Float64Array, at: number) => [A[at], A[at + 1], A[at + 2]];
 	const list = <T>(n: number, of: (i: number) => T) => Array.from({ length: n }, (_, i) => of(i));
-	const beads = f.s.shape === "bead";
+	const beads = !!f.s.tips || f.s.shape === "bead";
 	layStrands(f, (s) => {
 		const joints = beads ? s.count : s.count + 1;
 		const words = (A: Float64Array) => [...A.subarray(0, s.count)];
@@ -1291,7 +1448,7 @@ export function pathStrands(f: PathShape): LaidStrand[] {
 				return base.through * spans;
 			}),
 			edges:
-				f.s.shape === "plate"
+				!f.s.tips && f.s.shape === "plate"
 					? list(joints, (i) => [three(s.edges, edge(i, 0)), three(s.edges, edge(i, 3))])
 					: [],
 			...(s.strips > 1

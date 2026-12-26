@@ -20,9 +20,17 @@
 import { clamp, RAD } from "./along.js";
 import { enters, faced } from "./meet.js";
 import { type FlowPiece, PIECE_STRIDE, PieceWriter } from "./pieces.js";
-import { OFF, type PathPoint, type PathShape, type PathStyle, type Vec } from "./recipe.js";
+import {
+	OFF,
+	type PathPoint,
+	type PathShape,
+	type PathStyle,
+	type Tips,
+	type Vec,
+} from "./recipe.js";
 import { shapePieces } from "./shape.js";
 import { restOf, Tapers } from "./taper.js";
+import { holdTip } from "./tips.js";
 import { into, outOf, shapeAxes } from "./transform.js";
 
 /** What lies beneath, in the world: the first thing a ray meets within `far` studs, and which way that faces. */
@@ -175,18 +183,32 @@ export const grounds =
 // Sizes
 // ---------------------------------------------------------------------------
 
-const isRound = (s: PathStyle) => s.shape === "round" || s.shape === "bead";
+const isRound = (s: PathStyle) => !s.tips && (s.shape === "round" || s.shape === "bead");
 
 const mostOf = (own: readonly number[], stops: readonly { v: number; e?: number }[] | undefined) =>
 	stops ? Math.max(...stops.map(({ v, e }) => v + (e ?? 0))) : Math.max(...own);
+
+/** How long the longest of its tips is along the line, as large as it is along the middle. */
+const tipLong = ({ tips, w1 }: PathStyle): number =>
+	Math.max(
+		0.12,
+		...(tips?.list ?? []).map((tip) => {
+			const { box } = holdTip(tip, tips as Tips);
+			return (box[2] * w1) / box[0];
+		}),
+	);
 
 /** What of a style says how a line lies: in studs, and as they are at their most. */
 function sizesOf(s: PathStyle) {
 	const wide = mostOf([s.w0, s.w1, s.w2], s.curves?.width);
 	const thick = mostOf([s.thick, s.thick0 ?? 0, s.thick2 ?? 0], s.curves?.thick);
-	const each = s.shape === "bead" ? wide : Math.max(0.12, s.piece * (1 - s.overlap));
+	const each = s.tips
+		? tipLong(s)
+		: s.shape === "bead"
+			? wide
+			: Math.max(0.12, s.piece * (1 - s.overlap));
 	// Pieces reach past their joints by as much as they overlap.
-	const whole = s.shape === "bead" || s.shape === "round" ? each : each / (1 - s.overlap);
+	const whole = s.tips || s.shape === "bead" || s.shape === "round" ? each : each / (1 - s.overlap);
 	const step = clamp(Math.min(each, wide) / 3, 0.12, 0.6);
 	// A round line folds into itself in an arc tighter than it is wide.
 	const least = isRound(s) || (s.strands ?? 1) > 1 ? wide * 1.4 : 0;
@@ -293,6 +315,7 @@ export class Draper {
 		this.size = sizesOf(style);
 		this.tapers = style.taper ? new Tapers(style) : null;
 		this.bends =
+			!style.tips &&
 			style.shape === "plate" &&
 			(style.strands ?? 1) < 2 &&
 			style.locks < 2 &&
@@ -735,7 +758,8 @@ export class Draper {
 
 	/** Notes how much too low each step is, by the pieces `points` really make. False where none cuts in. */
 	private lift(points: PathPoint[]): boolean {
-		if (points.length < 2) return false;
+		// A tip may be any shape: it stands where the ground was felt to be.
+		if (points.length < 2 || this.style.tips) return false;
 		const { steps } = this;
 		const { step, whole, thick } = this.size;
 		const r = Math.ceil(whole / 2 / step) + 1;

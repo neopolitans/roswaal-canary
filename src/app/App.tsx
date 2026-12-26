@@ -750,7 +750,7 @@ export function App() {
 			const where = {
 				inSurface: insertHere.current && showingEditor(),
 				typing: isTextEntry(e.target),
-				dialog: document.querySelector('[role="dialog"]') !== null,
+				dialog: document.querySelector('[role$="dialog"]') !== null,
 				touch: typeof matchMedia === "function" && matchMedia(TOUCH_SCREEN).matches,
 			};
 			if (!insertKey(e, where)) return;
@@ -778,7 +778,7 @@ export function App() {
 			const where = {
 				keys: showingEditor() && placeHasKeys(e.target),
 				typing: isTextEntry(e.target),
-				dialog: document.querySelector('[role="dialog"]') !== null,
+				dialog: document.querySelector('[role$="dialog"]') !== null,
 				picked: picked !== null,
 			};
 			if (!picked || !deleteKey(e, where, isMac())) return;
@@ -800,7 +800,7 @@ export function App() {
 			const action = pickedKey(e, {
 				keys: showingEditor() && placeHasKeys(e.target),
 				typing: isTextEntry(e.target),
-				dialog: document.querySelector('[role="dialog"]') !== null,
+				dialog: document.querySelector('[role$="dialog"]') !== null,
 				picked: picked !== null,
 			});
 			if (!picked || !action) return;

@@ -9794,7 +9794,7 @@ export class ViewportController {
 		let menuOpen = false;
 		return {
 			first: () => {
-				menuOpen = document.querySelector('[role="menu"], [role="dialog"]') !== null;
+				menuOpen = document.querySelector('[role="menu"], [role$="dialog"]') !== null;
 			},
 			down: (e: KeyboardEvent) => {
 				if (typing(e)) return;

@@ -186,7 +186,7 @@ export function tilePiece(
 export function listenTile(session: TileSession): () => void {
 	const down = (e: KeyboardEvent) => {
 		const target = e.target instanceof Element ? e.target : null;
-		if (document.querySelector('[role="dialog"], [role="menu"], dialog[open]')) return;
+		if (document.querySelector('[role$="dialog"], [role="menu"], dialog[open]')) return;
 		const ours = target?.closest(".tiled") != null;
 		const typing = target?.closest("input, textarea, select, [contenteditable]") != null;
 		if (typing && !ours) return;

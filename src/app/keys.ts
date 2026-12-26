@@ -13,7 +13,7 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 	if (target.isContentEditable) return true;
 	if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")
 		return true;
-	return target.closest('[role="dialog"]') !== null;
+	return target.closest('[role$="dialog"]') !== null;
 }
 
 /** Inputs that take no typing: Ctrl+Z on one is an undo of the place, not of the field. */
@@ -36,7 +36,7 @@ export function isTextEntry(target: EventTarget | null): boolean {
 	if (!(target instanceof HTMLElement)) return false;
 	if (target.isContentEditable || target.tagName === "TEXTAREA") return true;
 	if (target instanceof HTMLInputElement && !UNTYPED.has(target.type)) return true;
-	return target.closest('[role="dialog"]') !== null;
+	return target.closest('[role$="dialog"]') !== null;
 }
 
 /** The keys a key event needs, so a test can make one without a DOM. */

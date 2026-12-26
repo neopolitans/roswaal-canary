@@ -34,6 +34,8 @@ const pressed = (from: number, to: number, more: PenAnswers["press"] = {}): PenA
 });
 
 interface Making {
+	/** Where it is not its name: one called something else before keeps the id it is saved by. */
+	id?: string;
 	pen?: PenAnswers;
 	steady?: Brush["steady"];
 	note?: string;
@@ -50,7 +52,7 @@ function styleFor(own: Partial<PathStyle>): PathStyle {
 
 function brush(name: string, s: Partial<PathStyle>, making: Making = {}): Brush {
 	return {
-		id: name.toLowerCase().replace(/ /g, "-"),
+		id: making.id ?? name.toLowerCase().replace(/ /g, "-"),
 		name,
 		...(making.note ? { note: making.note } : {}),
 		s: styleFor(s),
@@ -343,36 +345,44 @@ const WATER = [
 		strays: { size: 0.3, turn: 16, place: 0.12, colour: 0.4 },
 		colours: dyed("#ffffff", "#a9dbe6", "#4aa3c2", "#e6f7fa"),
 	}),
-	brush("Waterfall", {
-		piece: 2.2,
-		overlap: 0.3,
-		w0: 0.9,
-		w1: 0.8,
-		w2: 0.25,
-		taper: thin(0.1, 0.8, 0.35, 0.3),
-		thick: 0.18,
-		thick2: 0.08,
-		tip: 2,
-		locks: 6,
-		spread: 1.9,
-		curl: 0.05,
-		strays: { colour: 0.3 },
-		colours: dyed("#2f7da3", "#77c3d8", "#e8f8fb"),
-	}),
-	brush("Ripples", {
-		shape: "round",
-		piece: 1.1,
-		w0: 0.05,
-		w1: 0.24,
-		w2: 0.05,
-		taper: thin(0.4, 0.2),
-		locks: 4,
-		spread: 1.6,
-		curl: 0,
-		tip: 0,
-		c1: "#d8f1f5",
-		c2: "#8fcfdd",
-	}),
+	brush(
+		"Running Water",
+		{
+			piece: 2.2,
+			overlap: 0.3,
+			w0: 0.9,
+			w1: 0.8,
+			w2: 0.25,
+			taper: thin(0.1, 0.8, 0.35, 0.3),
+			thick: 0.18,
+			thick2: 0.08,
+			tip: 2,
+			locks: 6,
+			spread: 1.9,
+			curl: 0.05,
+			strays: { colour: 0.3 },
+			colours: dyed("#2f7da3", "#77c3d8", "#e8f8fb"),
+		},
+		{ id: "waterfall" },
+	),
+	brush(
+		"Ripple Lines",
+		{
+			shape: "round",
+			piece: 1.1,
+			w0: 0.05,
+			w1: 0.24,
+			w2: 0.05,
+			taper: thin(0.4, 0.2),
+			locks: 4,
+			spread: 1.6,
+			curl: 0,
+			tip: 0,
+			c1: "#d8f1f5",
+			c2: "#8fcfdd",
+		},
+		{ id: "ripples" },
+	),
 	brush("Foam", {
 		shape: "bead",
 		w0: 0.25,

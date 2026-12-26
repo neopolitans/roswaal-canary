@@ -41,6 +41,11 @@ describe("the brushes there are to start with", () => {
 			expect(pieces.length).toBeLessThan(330);
 		},
 	);
+	it("keep the ids they are saved by where their names were changed", () => {
+		const name = (id: string) => all.find((b) => b.id === id)?.name;
+		expect(name("waterfall")).toBe("Running Water");
+		expect(name("ripples")).toBe("Ripple Lines");
+	});
 	it("are the same from a file, and nothing in them was put right", () => {
 		for (const set of OWN_BRUSHES) {
 			const read = readBrushes(writeBrushes(set));

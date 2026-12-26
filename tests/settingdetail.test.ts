@@ -36,6 +36,8 @@ describe("the Graphics and Place Editor pages' texts", () => {
 			"outlineWidth",
 			"outlineThrough",
 			"fitTerrain",
+			"gizmoColours",
+			"gizmoCustom",
 			"keepPivotEdit",
 		]);
 	});

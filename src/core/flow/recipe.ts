@@ -441,6 +441,13 @@ export interface SwellShape extends Placed {
 export type WaterShape = WaveShape | FallShape | RipplesShape | SwellShape;
 export type FlowShape = PathShape | RingsShape | BlocksShape | WaterShape;
 
+/** What each kind is called: in the place, "Path 1", and in what an undo says. */
+export const SHAPE_NAMES: Readonly<Record<FlowShape["type"], string>> = {
+	path: "Path",
+	rings: "Rings",
+	blocks: "Blocks",
+};
+
 /** A path as one starts, and a stack of rings. */
 export const PATH_STYLE: PathStyle = {
 	piece: 1.5,

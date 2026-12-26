@@ -286,10 +286,15 @@ import { layersUsed, loadLayer } from "./textures.js";
 import { listenTile, type TileHandle, type TileHost, TileSession, tilePiece } from "./tiling.js";
 import {
 	cameraUp,
+	clickAdds,
+	clickReach,
 	type DragMode,
 	dragMode,
+	FLY_KEYS,
 	picks,
+	type Reach,
 	type RiseBy,
+	type ScrollRead,
 	showsHandles,
 	type Tool,
 	TrackpadSense,
@@ -445,12 +450,6 @@ export interface ViewportOptions {
 	/** Settings' Quality: a level, 1 to 21, or Automatic. Unset, Level 21. */
 	quality?: number | "auto";
 }
-
-/**
- * What a click on a part reaches: the highest Model in Workspace that holds
- * it, one step further in than what is picked, or the part itself.
- */
-type Reach = "top" | "down" | "part";
 
 /** How far a press moves, in CSS pixels, before it is a drag rather than a click. */
 /**
@@ -841,14 +840,6 @@ function joined(a: Float32Array, b: Float32Array): Float32Array {
 	return out;
 }
 
-const MOVES: Record<string, number[]> = {
-	KeyW: [0, 0, 1],
-	KeyS: [0, 0, -1],
-	KeyA: [-1, 0, 0],
-	KeyD: [1, 0, 0],
-	KeyE: [0, 1, 0],
-	KeyQ: [0, -1, 0],
-};
 /** Handles that do not drag: Scale's round anything but one part. */
 const HANDLE_GREY = [0.55, 0.57, 0.6];
 const GIZMO = 104;
@@ -2830,9 +2821,20 @@ export class ViewportController {
 	 * part: with Ctrl, it adds to what is picked, as in Studio.
 	 */
 	private reachFor(alt: boolean, ctrl = false): Reach {
-		if (alt) return this.options.altClickSteps && !ctrl ? "down" : "part";
-		return "top";
+		return clickReach(alt, ctrl, this.options.altClickSteps);
 	}
+
+	/** What Show keys asks of the view, besides its state: see viewGestures.ts. */
+	keysNow(): {
+		dragging: "part" | "handle" | null;
+		altSteps: boolean;
+		scrolled: ScrollRead | null;
+	} {
+		const { drag, scrolled } = this;
+		const dragging = drag ? (drag.handle ? "handle" : "part") : null;
+		return { dragging, altSteps: this.options.altClickSteps, scrolled };
+	}
+	private scrolled: ScrollRead | null = null;
 
 	// -- dragging parts --------------------------------------------------------------
 
@@ -5014,7 +5016,7 @@ export class ViewportController {
 			const push = (x: number, y: number, z: number) => {
 				for (let a = 0; a < 3; a++) move[a] += right[a] * x - b[a] * z + up[a] * y;
 			};
-			for (const code of this.held) push(...(MOVES[code] as [number, number, number]));
+			for (const code of this.held) push(...FLY_KEYS[code]);
 			// Pushed up is forward.
 			const [mx, my] = this.sticks.move;
 			push(mx, this.rise, -my);
@@ -9471,7 +9473,7 @@ export class ViewportController {
 						return;
 					}
 				}
-				if (MOVES[e.code] && !e.altKey) {
+				if (FLY_KEYS[e.code] && !e.altKey) {
 					this.held.add(e.code);
 					this.fly();
 					return;
@@ -9965,7 +9967,7 @@ export class ViewportController {
 				this.reachFor(e.altKey, e.ctrlKey || e.metaKey),
 				// Ctrl, Cmd or Shift adds or takes away, as Studio's viewport does; with
 				// Box on, a finger's tap does too.
-				e.ctrlKey || e.metaKey || e.shiftKey || (e.pointerType !== "mouse" && this.state.boxSelect),
+				clickAdds(e, this.state.boxSelect),
 			);
 		});
 		el.addEventListener("pointercancel", (e) => {
@@ -10030,11 +10032,11 @@ export class ViewportController {
 				}
 				scrollAt = e.timeStamp;
 				const fingers = trackpad.read(e) && senses;
-				const scroll = wheelScroll(e, el.clientHeight, scrollPans || fingers, {
-					...flips,
-					mac,
-					fingers,
-				});
+				const way = { ...flips, mac, fingers };
+				const pans = scrollPans || fingers;
+				const { deltaX, deltaY, deltaMode } = e;
+				this.scrolled = { e: { deltaX, deltaY, deltaMode }, pans, way };
+				const scroll = wheelScroll(e, el.clientHeight, pans, way);
 				if (scroll.kind === "speed") {
 					if (scroll.d !== 0)
 						this.setSpeed(this.state.speed * (scroll.d > 0 ? 1 / SPEED_NOTCH : SPEED_NOTCH));

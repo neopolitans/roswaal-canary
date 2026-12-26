@@ -7,9 +7,10 @@
  * look is the one place that does not know. The canvas has no menu bar, so an
  * undocumented gesture is an unreachable one.
  *
- * So this reads the key handler and asserts the page covers what it binds. It
- * is a source scan, which is not how the rest of the suite works, and it earns
- * that by testing the only thing that can go wrong here: drift.
+ * So this presses every key at the map the handler asks, and asserts the page
+ * covers what it binds. The touch bar is a source scan, which is not how the
+ * rest of the suite works, and earns that by testing the only thing that can
+ * go wrong there: drift.
  */
 
 import { readFileSync } from "node:fs";
@@ -17,6 +18,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { graphKey } from "../src/app/graphPresses.js";
 import {
 	type Block,
 	blockStrings,
@@ -31,25 +33,15 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const site = buildSite(createRegistry(), new Set(BUILTIN_NODES.map((d) => d.id)));
 const page = findPage(site, "controls");
 
-/** The body of the editor's global keydown handler (`useGraphCommands.ts`), and nothing else. */
-function keyHandler(): string {
-	const source = readFileSync(path.join(ROOT, "src/app/useGraphCommands.ts"), "utf8");
-	const from = source.indexOf("const onKey = (e: KeyboardEvent)");
-	const to = source.indexOf('window.addEventListener("keydown", onKey)');
-	expect(from, "the key handler moved").toBeGreaterThan(-1);
-	expect(to).toBeGreaterThan(from);
-	return source.slice(from, to);
-}
-
-/** Every key the handler tests for, as it would be written on the page. */
+/** Every key the graph's key map answers, as it would be written on the page: `graphPresses.ts`, which the handler asks. */
 function boundKeys(): string[] {
-	const body = keyHandler();
-	const keys = new Set<string>();
-	for (const m of body.matchAll(/e\.key\.toLowerCase\(\) === "(\w+)"/g)) {
-		keys.add(m[1].toUpperCase());
-	}
-	for (const m of body.matchAll(/e\.key === "(\w+)"/g)) keys.add(m[1]);
-	return [...keys];
+	const letters = [..."abcdefghijklmnopqrstuvwxyz", "Delete", "Backspace", "Enter", "Home"];
+	const held = [false, true].flatMap((ctrlKey) =>
+		[false, true].map((shiftKey) => ({ ctrlKey, shiftKey, altKey: false, metaKey: false })),
+	);
+	return letters
+		.filter((key) => held.some((mods) => graphKey({ key, ...mods }) !== null))
+		.map((key) => (key.length === 1 ? key.toUpperCase() : key));
 }
 
 /**
@@ -115,8 +107,11 @@ describe("the Controls page", () => {
 		expect(sent.filter((key) => !bound.includes(key))).toEqual([]);
 	});
 
-	/** A scan that matches nothing would pass the test above without proving it. */
-	it("found the handler it is checking against", () => {
+	/** And the handler does ask it, rather than reading keys of its own. */
+	it("is checked against the map the handler asks", () => {
+		const handler = readFileSync(path.join(ROOT, "src/app/useGraphCommands.ts"), "utf8");
+		expect(handler).toContain("graphKey(e)");
+		expect(handler).not.toMatch(/e\.key\b/);
 		const keys = boundKeys();
 		expect(keys.length).toBeGreaterThan(8);
 		expect(keys).toContain("Delete");

@@ -300,6 +300,11 @@ export function settingsPage(): DocPage {
 				rows: [
 					["New Layout", "On by default. Off brings back the Legacy Layout."],
 					[
+						"Show keys",
+						"The keys and gestures that work now, over the graph or the place. **While held**, the default, shows them as you hold a key. **Always** shows them all the time. `?` turns it on and off. See [Controls](controls).",
+					],
+					["Corner", "Which side Show keys is on: **Left**, the default, or **Right**."],
+					[
 						"Save graphs",
 						"How soon after an edit: **Immediately**, **After a moment**, the default, or after two or five seconds.",
 					],

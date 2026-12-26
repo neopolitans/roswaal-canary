@@ -125,6 +125,7 @@ const strand = new Strand();
 const base = new Line();
 const locked = new Line();
 const wound = new Line();
+const moved = new Line();
 /** The points a line is drawn through, and the frame carried along the first: which way it faces, and goes. */
 let through = new Float64Array(0);
 let facing = new Float64Array(0);
@@ -527,6 +528,7 @@ function readings(f: PathShape, loop: boolean) {
 		/** That what follows is asked of a lock `length` studs long. */
 		over: (length: number) => tapers?.over(length),
 		lies: (s.lie ?? "free") !== "free",
+		wander: s.strays?.wander ?? 0,
 		tapered: !!tapers && !loop,
 		/** Whether its pieces are not all as long, and how long one is `at` along, of its usual length. */
 		uneven: (!!tapers && !loop) || !!longs,
@@ -617,7 +619,7 @@ function readings(f: PathShape, loop: boolean) {
 type Readings = ReturnType<typeof readings>;
 
 /** Draws `base` through the points of `f`; whether that is long enough to lay anything along. */
-function layBase({ pts }: PathShape, loop: boolean): boolean {
+function layBase({ pts, r, s }: PathShape, loop: boolean): boolean {
 	if (pts.length < 2) return false;
 	if (through.length < Math.max(31, pts.length) * 3)
 		through = new Float64Array(Math.max(31, pts.length) * 3);
@@ -625,7 +627,40 @@ function layBase({ pts }: PathShape, loop: boolean): boolean {
 		through.set(q.p, i * 3);
 	});
 	base.smooth(through, pts.length, (i) => !!pts[i].sharp, loop);
+	if (s.sag)
+		base.sag(
+			upOf({ r }).map((v) => -v),
+			s.sag,
+		);
 	return base.length >= 0.2;
+}
+
+/** Which way is up in the world, in the space of `f`. */
+const upOf = ({ r }: Pick<PathShape, "r">): Vec =>
+	[0, 1, 2].map((q) => r?.[q][1] ?? (q === 1 ? 1 : 0)) as Vec;
+
+/** `line` moved `across` it and `out` of what it lies on, or up where `up` says which way that is. */
+function moveLine(
+	line: Line,
+	m: number,
+	[across, out]: readonly [number, number],
+	up?: readonly number[],
+): Line {
+	const n = Math.max(48, Math.min(600, Math.round(line.length * 4)));
+	const points = moved.room(n, strand.loop);
+	for (let i = 0; i <= n; i++) {
+		const at = i / n;
+		frameAt(m, at);
+		if (up) {
+			for (let q = 0; q < 3; q++) W[q] = up[q];
+			cross(W, 3, W, 0, W, 6);
+			unit(W, 6);
+		}
+		for (let q = 0; q < 3; q++) points[i * 3 + q] = W[9 + q] + W[6 + q] * across + W[q] * out;
+	}
+	moved.measure();
+	moved.corners = [...line.corners];
+	return moved;
 }
 
 /** Lays each strand of `f` in `strand` in turn, and calls `each` when it is there. */
@@ -643,26 +678,49 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 	const wind = s.wind ?? WIND;
 	const laid = laidStrands(strands);
 	const step = Math.max(0.12, s.piece * (1 - s.overlap));
+	// One strand may wind round the line too, or to and fro along it.
+	const coil = strands === 1 && !s.tips ? (s.coil ?? 0) : 0;
 	strand.loop = loop;
 	const { taper } = s;
 	strand.soft = [taper?.start, taper?.end ?? taper?.start].map(
 		(end) => !loop && !!end && end.shape <= SOFT,
 	);
 	for (let k = 0; k < locks; k++) {
-		const short = locks > 1 && !loop ? lockLuck(seed, k, locks).short : 1;
-		const line = locks > 1 ? layLock(f, m, k, locks, short, loop, read) : base;
+		const short = locks > 1 && !loop ? lockLuck(seed, k, s).short : 1;
+		const line =
+			locks > 1
+				? layLock(f, m, k, short, loop, read)
+				: s.shift
+					? moveLine(base, m, s.shift, s.upright && upOf(f))
+					: base;
 		const turns =
-			strands > 1 ? (loop ? Math.round((wind * line.length) / 10) : (wind * line.length) / 10) : 0;
+			strands > 1 || coil
+				? loop
+					? Math.round((wind * line.length) / 10)
+					: (wind * line.length) / 10
+				: 0;
 		read.over(line.length);
 		if (read.uneven) pace.set((at) => read.long(at, short));
 		strand.lock = k;
 		strand.short = short;
 		for (let r = 0; r < strands + (laid.heart ? 1 : 0); r++) {
 			const heart = r === strands;
-			const winds = strands > 1 && !heart;
+			const winds = (strands > 1 && !heart) || coil > 0;
 			strand.index = r;
 			strand.heart = heart;
-			const own = winds ? windLine(line, m, read, laid.out, turns, r / strands, short, step) : line;
+			const own = winds
+				? windLine(
+						line,
+						m,
+						read,
+						coil || laid.out,
+						turns,
+						coil && locks > 1 ? luck(k, 5) : r / strands,
+						short,
+						step,
+						coil > 0 && !!s.level,
+					)
+				: line;
 			const part = heart ? laid.heart : laid.thick;
 			// Each strand has chances of its own; one alone keeps those it had before there were strands.
 			const set = (k * (strands + 1) + r) * 4096;
@@ -708,14 +766,14 @@ function layLock(
 	f: PathShape,
 	m: number,
 	k: number,
-	locks: number,
 	short: number,
 	loop: boolean,
 	read: Readings,
 ): Line {
 	const laid = read.parted?.[k];
 	if (laid) return layParted(laid, m);
-	const { u, j } = lockLuck(seed, k, locks);
+	const { u, j } = lockLuck(seed, k, f.s);
+	const [aside, over] = f.s.shift ?? [0, 0];
 	const points = Math.max(8, Math.min(30, Math.round(base.length / 1.2)));
 	const count = loop ? points : points + 1;
 	for (let i = 0; i < count; i++) {
@@ -724,8 +782,13 @@ function layLock(
 		faceAt(m, at, W, 0);
 		wayAt(base, at, 0.01, W, 3);
 		cross(W, 3, W, 0, W, 6);
-		const side = lockSide(f.s, k, u, j, s);
-		const out = lockOut(f.s, j, s, loop ? 0 : i / points, read.high);
+		if (f.s.upright) {
+			W.set(upOf(f));
+			cross(W, 3, W, 0, W, 6);
+			unit(W, 6);
+		}
+		const side = lockSide(f.s, k, u, j, s) + aside;
+		const out = lockOut(f.s, j, s, loop ? 0 : i / points, read.high) + over;
 		base.at(at, W, 9);
 		for (let q = 0; q < 3; q++) through[i * 3 + q] = W[9 + q] + W[6 + q] * side + W[q] * out;
 	}
@@ -805,6 +868,7 @@ function windLine(
 	start: number,
 	short: number,
 	step: number,
+	level = false,
 ): Line {
 	const n = Math.min(
 		4000,
@@ -819,7 +883,7 @@ function windLine(
 		cross(W, 0, W, 3, W, 6);
 		const a = (turns * s + start) * 2 * Math.PI;
 		const far = read.width(s, s * short, 0.5) * out;
-		const c = Math.cos(a) * far;
+		const c = level ? 0 : Math.cos(a) * far;
 		const d = Math.sin(a) * far;
 		line.at(s, W, 9);
 		const up = read.rest?.(s, s * short) ?? 0;
@@ -841,6 +905,24 @@ function settle(
 	const up = read.rest?.(at, at * short) ?? 0;
 	faceAt(m, at * short, W, 0);
 	for (let q = 0; q < 3; q++) joints[o + q] += W[q] * up;
+}
+
+/** Moves each joint but the first and the last to one side, as its chance has it. */
+function wander(count: number, m: number, read: Readings, short: number, set: number): void {
+	const { joints } = strand;
+	const loose = Float64Array.from(joints.subarray(0, (count + 1) * 3));
+	for (let i = strand.loop ? 0 : 1; i < count; i++) {
+		const v = i * 3;
+		const before = i > 0 ? v - 3 : (count - 1) * 3;
+		for (let q = 0; q < 3; q++) W[q] = loose[v + 3 + q] - loose[before + q];
+		faceAt(m, steps[i] * short, W, 3);
+		cross(W, 0, W, 3, W, 6);
+		unit(W, 6);
+		const far =
+			(luck(set + i, 48) * 2 - 1) * read.wander * read.width(steps[i], steps[i] * short, 0.5);
+		for (let q = 0; q < 3; q++) joints[v + q] += W[6 + q] * far;
+	}
+	if (strand.loop) joints.copyWithin(count * 3, 0, 3);
 }
 
 /** Joints at even steps along `line`, one on each of its corners, and what is between each two. */
@@ -872,6 +954,7 @@ function layPieces(
 	line.walk(steps, count, joints);
 	if (read.rest && line !== wound)
 		for (let i = 0; i <= count; i++) settle(joints, i * 3, m, read, steps[i], short);
+	if (read.wander) wander(count, m, read, short, set);
 	for (let i = 0; i < count; i++) {
 		const v = i * 3;
 		for (let q = 0; q < 3; q++) along[v + q] = joints[v + 3 + q] - joints[v + q];
@@ -991,7 +1074,7 @@ function layTips(f: PathShape, tips: Tips, line: Line, m: number, read: Readings
 		return { k, by, long: Math.max(0.02, held.box[2] * by) };
 	};
 	copies = [];
-	const upwards: Vec = [0, 1, 2].map((q) => f.r?.[q][1] ?? (q === 1 ? 1 : 0)) as Vec;
+	const upwards = upOf(f);
 	const ends = [0, ...line.corners, 1];
 	for (let part = 1; part < ends.length && copies.length < TIPS_MOST; part++) {
 		const [from, to] = [ends[part - 1], ends[part]];
@@ -1033,6 +1116,8 @@ function layTips(f: PathShape, tips: Tips, line: Line, m: number, read: Readings
 			const chord = unit(W, 0);
 			if (chord < 1e-6) wayAt(line, middle, 0.01, W, 0);
 			faceAt(m, clamp(middle, 0, 1) * short, W, 3);
+			const up = read.rest?.(clamp(middle, 0, 1), clamp(middle, 0, 1) * short) ?? 0;
+			for (let q = 0; q < 3; q++) p[q] += W[3 + q] * up;
 			if (upright) for (let q = 0; q < 3; q++) W[3 + q] = upwards[q];
 			if (upright && square(W, 0, W, 3) < 1e-3) {
 				// The line goes straight up there: it looks the way the line faces.
@@ -1163,10 +1248,36 @@ function stray(s: Strand, i: number): void {
 	}
 }
 
+/** The path that each style laid along with another makes: on the same line, as far off what that lies on as its own pieces need. */
+export function alsoOf(f: PathShape): PathShape[] {
+	const { also = [], lie = "free" } = f.s;
+	return also.map((s) => {
+		const { parted: _, ...rest } = f;
+		// What is held by its middle or its head is strung on the line; all else lies where that does.
+		const strung = s.tips && s.tips.at && s.tips.at !== "foot";
+		const up = lie === "free" || strung ? 0 : restOf(s) - restOf(f.s);
+		const [across, out] = s.shift ?? [0, 0];
+		const sag = s.sag ?? f.s.sag;
+		return {
+			...rest,
+			s: {
+				...s,
+				lie: strung ? "free" : lie,
+				...(sag ? { sag } : {}),
+				...(across || out + up ? { shift: [across, out + up] } : {}),
+			},
+		};
+	});
+}
+
 /** The pieces of a path, added to `out` in its own space. */
 export function pathPieces(f: PathShape, out: PieceWriter): void {
-	/** The first of a strand's pieces, of all there are. */
-	let first = 0;
+	const first = onePath(f, out, 0);
+	alsoOf(f).reduce((from, one) => onePath(one, out, from), first);
+}
+
+/** The pieces of one style along a path, the first of them numbered `first`; the number after the last. */
+function onePath(f: PathShape, out: PieceWriter, first: number): number {
 	const { shape, close } = f.s;
 	clear = !!f.s.transparency;
 	const overlap = clear ? 0 : f.s.overlap;
@@ -1222,6 +1333,7 @@ export function pathPieces(f: PathShape, out: PieceWriter): void {
 		}
 		first += s.count;
 	});
+	return first;
 }
 /** Which of `SHADES` a piece is: as it is, darker, as every second one that lies flat is, or behind either. */
 type Shade = 0 | 1 | 2 | 3;

@@ -13,6 +13,7 @@ import {
 	type CurveStop,
 	type FlowShape,
 	type Outline,
+	type Parted,
 	type PathShape,
 	type Placed,
 	type RingsShape,
@@ -105,6 +106,17 @@ function scaled<C extends object>(curves: C | undefined, keys: readonly (keyof C
 	return { curves: next };
 }
 
+/** Strands with how far across, out and along they are, and how they are turned, each times one of `by`, on a line `long` times as long. */
+const partedAs = (
+	{ of, long: was, strands }: Parted,
+	by: readonly number[],
+	long: number,
+): Parted => ({
+	of,
+	long: was * long,
+	strands: strands.map((all) => all.map((v, i) => (i % 5 ? v * by[(i % 5) - 1] || 0 : v))),
+});
+
 /** Tapers `by` times as long, where they are in studs. */
 function taperSized({ start, end }: Taper, by: number): Taper {
 	const sized = (one: TaperEnd): TaperEnd => (one.studs ? { ...one, long: one.long * by } : one);
@@ -128,12 +140,10 @@ export function sizeShape<F extends FlowShape>(f: F, by: V, about: V): F {
 		const next: PathShape = {
 			...shape,
 			...piv,
+			...(shape.parted && same ? { parted: partedAs(shape.parted, [u, u, u, 1], u) } : {}),
 			pts: shape.pts.map((q) => ({
 				...q,
 				p: at(q.p),
-				...(q.beside && same
-					? { beside: [q.beside[0] / u, q.beside[1] * u, q.beside[2] * u] as Vec }
-					: {}),
 			})),
 			s: same
 				? {
@@ -275,9 +285,9 @@ export function flipShape<F extends FlowShape>(f: F, about: V): F {
 				...q,
 				p: [m(q.p[0]), q.p[1], q.p[2]],
 				...(q.n ? { n: [-q.n[0] || 0, q.n[1], q.n[2]] } : {}),
-				...(q.beside ? { beside: [q.beside[0], q.beside[2], q.beside[1]] as Vec } : {}),
 				...(q.roll ? { roll: -q.roll } : {}),
 			})),
+			...(shape.parted ? { parted: partedAs(shape.parted, [-1, 1, 1, -1], 1) } : {}),
 			face: [-face[0] || 0, face[1], face[2]],
 			s: {
 				...s,

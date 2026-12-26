@@ -27,6 +27,15 @@ import {
 	type Tips,
 } from "./recipe.js";
 import { tipWidth } from "./tips.js";
+import {
+	readWaterStyle,
+	WATER_CURVES,
+	WATER_KINDS,
+	WATER_STYLES,
+	type WaterBrush,
+	type WaterKind,
+	waterFields,
+} from "./waterBrush.js";
 
 /** Raised only when an older Roswaal could not read a newer one's. */
 export const BRUSH_VERSION = 1;
@@ -45,9 +54,13 @@ export interface BrushSet {
 	name?: string;
 	note?: string;
 	by?: string;
-	brushes: Brush[];
+	brushes: AnyBrush[];
+	/** Brushes of a kind this Roswaal does not know, as they were in the file: written back after the others. */
+	others?: Record<string, unknown>[];
 	extra?: Record<string, unknown>;
 }
+/** A brush that draws a line of pieces, or one that makes water. */
+export type AnyBrush = Brush | WaterBrush;
 
 type Loose = Record<string, unknown>;
 const isObject = (v: unknown): v is Loose =>
@@ -118,6 +131,7 @@ const ANSWER_RANGES: Record<PenChange, readonly [number, number]> = {
 
 /** Every place in a file this Roswaal reads; what is elsewhere is kept as it is. */
 const KNOWN = new Set([
+	"makes",
 	"id",
 	"name",
 	"note",
@@ -135,12 +149,14 @@ const KNOWN = new Set([
 	"steadiness.after",
 ]);
 /** The ways to them: objects this Roswaal reads into. */
-const WITHIN = new Set(
-	[...KNOWN].flatMap((path) => {
-		const parts = path.split(".");
-		return parts.slice(1).map((_, i) => parts.slice(0, i + 1).join("."));
-	}),
-);
+const waysTo = (known: ReadonlySet<string>) =>
+	new Set(
+		[...known].flatMap((path) => {
+			const parts = path.split(".");
+			return parts.slice(1).map((_, i) => parts.slice(0, i + 1).join("."));
+		}),
+	);
+const WITHIN = waysTo(KNOWN);
 
 const at = (from: Loose, path: string): unknown => {
 	let v: unknown = from;
@@ -264,13 +280,10 @@ function tipsOut({ list, at, ...rest }: Tips): Loose {
 
 const three = (v: number) => Math.round(v * 1000) / 1000;
 
-/** Reads one brush, saying into `notes` what was put right. */
-function brushIn(v: unknown, notes: string[]): Brush | null {
-	if (!isObject(v)) return null;
+/** What every brush has, whatever it makes, and how to read the rest of it, saying into `notes` what was put right. */
+function commonIn(v: Loose, notes: string[]) {
 	const name =
-		typeof v.name === "string" && plainText(v.name, BRUSH_LIMITS.name)
-			? plainText(v.name, BRUSH_LIMITS.name)
-			: NEW_BRUSH.name;
+		(typeof v.name === "string" && plainText(v.name, BRUSH_LIMITS.name)) || NEW_BRUSH.name;
 	const wrong = (what: string) => notes.push(`${name}: ${what}`);
 	const text = (key: "note" | "by", most: number) => {
 		const said = v[key];
@@ -292,27 +305,132 @@ function brushIn(v: unknown, notes: string[]): Brush | null {
 		}
 		return three(Math.min(most, Math.max(least, said)));
 	};
+	const id = typeof v.id === "string" && ID.test(v.id) ? v.id : idFrom(name);
+	return {
+		wrong,
+		number,
+		head: { id, name, ...text("note", BRUSH_LIMITS.note), ...text("by", BRUSH_LIMITS.name) },
+		steady: {
+			live: number("steadiness.drawing", [0, 1], NEW_BRUSH.steady.live),
+			end: number("steadiness.after", [0, 1], NEW_BRUSH.steady.end),
+		},
+	};
+}
 
+/** Puts fields together one at a time, so that a wrong one costs only itself. */
+function styleOf(why: (one: Loose) => string | undefined, wrong: (what: string) => void) {
 	const style: Loose = {};
 	const set = (key: string, value: unknown, path: string) => {
 		if (value === undefined) return;
-		// One field at a time, so that a wrong one costs only itself.
-		if (readStyle({ [key]: value }).style) style[key] = value;
-		else wrong(`${path} is left out: ${readStyle({ [key]: value }).problem}`);
+		const problem = why({ [key]: value });
+		if (problem === undefined) style[key] = value;
+		else wrong(`${path} is left out: ${problem}`);
 	};
-	for (const [file, key] of LOOK) set(key, at(v, file), file);
+	return { style, set };
+}
+type SetField = ReturnType<typeof styleOf>["set"];
+
+/** Reads the colours along something, or along a line. */
+function coloursIn(v: Loose, set: SetField, wrong: (what: string) => void): void {
 	const along = at(v, "colours.along");
-	if (Array.isArray(along)) {
-		const stops = along.map((one, i) =>
-			isObject(one)
-				? { t: one.at, c: one.colour }
-				: { t: along.length > 1 ? i / (along.length - 1) : 0, c: one },
-		);
-		if (stops.length === 2 && stops[0].t === 0 && stops[1].t === 1) {
-			set("c1", stops[0].c, "colours.along");
-			set("c2", stops[1].c, "colours.along");
-		} else set("colours", stops, "colours.along");
-	} else if (along !== undefined) wrong("colours.along is not a list");
+	if (along === undefined) return;
+	if (!Array.isArray(along)) {
+		wrong("colours.along is not a list");
+		return;
+	}
+	const stops = along.map((one, i) =>
+		isObject(one)
+			? { t: one.at, c: one.colour }
+			: { t: along.length > 1 ? i / (along.length - 1) : 0, c: one },
+	);
+	if (stops.length === 2 && stops[0].t === 0 && stops[1].t === 1) {
+		set("c1", stops[0].c, "colours.along");
+		set("c2", stops[1].c, "colours.along");
+	} else set("colours", stops, "colours.along");
+}
+const coloursOut = (s: Pick<PathStyle, "c1" | "c2" | "colours">) =>
+	s.colours ? s.colours.map(({ t, c }) => ({ at: t, colour: c })) : [s.c1, s.c2];
+
+/** Reads the curves of `names`, those there are and are curves. */
+function curvesIn(
+	v: Loose,
+	names: readonly (readonly [string, string])[],
+	good: (one: Loose) => boolean,
+	wrong: (what: string) => void,
+): Loose | undefined {
+	const curves: Loose = {};
+	for (const [file, key] of names) {
+		const said = at(v, `curves.${file}`);
+		if (said === undefined) continue;
+		const stops = curveIn(said);
+		if (stops && good({ curves: { [key]: stops } })) curves[key] = stops;
+		else wrong(`curves.${file} is not a curve`);
+	}
+	return Object.keys(curves).length ? curves : undefined;
+}
+
+/** Where in a file a brush of `kind` has what this Roswaal reads. */
+const waterKnown = (kind: WaterKind) =>
+	new Set([
+		"id",
+		"name",
+		"note",
+		"by",
+		"makes",
+		"colours.along",
+		"colours.foam",
+		...waterFields(kind).map(([file]) => `${kind}.${file}`),
+		...WATER_CURVES[kind].map(([file]) => `curves.${file}`),
+		"steadiness.drawing",
+		"steadiness.after",
+	]);
+
+/** Reads a brush that makes water of `kind`. */
+function waterIn(v: Loose, kind: WaterKind, notes: string[]): WaterBrush {
+	const { head, steady, wrong } = commonIn(v, notes);
+	const why = (one: Loose) => readWaterStyle(kind, one).problem;
+	const { style, set } = styleOf(why, wrong);
+	for (const [file, key] of waterFields(kind))
+		set(key, at(v, `${kind}.${file}`), `${kind}.${file}`);
+	coloursIn(v, set, wrong);
+	set("foam", at(v, "colours.foam"), "colours.foam");
+	const curves = curvesIn(v, WATER_CURVES[kind], (one) => !why(one), wrong);
+	if (curves) style.curves = curves;
+	const known = waterKnown(kind);
+	const extra = unknownIn(v, known, waysTo(known));
+	return {
+		...head,
+		kind,
+		s: readWaterStyle(kind, style).style ?? WATER_STYLES[kind],
+		pen: {},
+		penEnds: false,
+		steady,
+		...(extra ? { extra } : {}),
+	} as WaterBrush;
+}
+
+function waterOut({ id, name, note, by, kind, s, steady, extra }: WaterBrush): Loose {
+	const out: Loose = { id, name };
+	put(out, "note", note);
+	put(out, "by", by);
+	out.makes = kind;
+	const fields = s as unknown as Loose & { curves?: Record<string, CurveStop[] | undefined> };
+	for (const [file, key] of waterFields(kind)) put(out, `${kind}.${file}`, fields[key]);
+	out.colours = { along: coloursOut(s), foam: s.foam };
+	for (const [file, key] of WATER_CURVES[kind]) {
+		const stops = fields.curves?.[key];
+		if (stops) put(out, `curves.${file}`, curveOut(stops));
+	}
+	out.steadiness = { drawing: steady.live, after: steady.end };
+	return merged(out, extra);
+}
+
+/** Reads a brush that draws a line, saying into `notes` what was put right. */
+function lineIn(v: Loose, notes: string[]): Brush {
+	const { head, steady, wrong, number } = commonIn(v, notes);
+	const { style, set } = styleOf((one) => readStyle(one).problem, wrong);
+	for (const [file, key] of LOOK) set(key, at(v, file), file);
+	coloursIn(v, set, wrong);
 	const end = (path: string) => {
 		const one = at(v, path);
 		return isObject(one)
@@ -325,13 +443,8 @@ function brushIn(v: unknown, notes: string[]): Brush | null {
 	};
 	const start = end("taper.start");
 	if (start) set("taper", { start, end: end("taper.end") }, "taper");
-	const curves: Loose = {};
-	for (const [file, key] of CURVES) {
-		const stops = curveIn(at(v, `curves.${file}`));
-		if (stops && readStyle({ curves: { [key]: stops } }).style) curves[key] = stops;
-		else if (at(v, `curves.${file}`) !== undefined) wrong(`curves.${file} is not a curve`);
-	}
-	if (Object.keys(curves).length) style.curves = curves;
+	const curves = curvesIn(v, CURVES, (one) => !!readStyle(one).style, wrong);
+	if (curves) style.curves = curves;
 	const tips = at(v, "tips");
 	if (isObject(tips)) set("tips", tipsIn(tips), "tips");
 	else if (tips !== undefined) wrong("tips is not a list of tips");
@@ -373,17 +486,11 @@ function brushIn(v: unknown, notes: string[]): Brush | null {
 	const penEnds = at(v, "taper.pen");
 	const extra = unknownIn(v, KNOWN, WITHIN);
 	return {
-		id: typeof v.id === "string" && ID.test(v.id) ? v.id : idFrom(name),
-		name,
-		...text("note", BRUSH_LIMITS.note),
-		...text("by", BRUSH_LIMITS.name),
+		...head,
 		s,
 		pen: at(v, "pen") === undefined ? NEW_BRUSH.pen : pen,
 		penEnds: penEnds !== false,
-		steady: {
-			live: number("steadiness.drawing", [0, 1], NEW_BRUSH.steady.live),
-			end: number("steadiness.after", [0, 1], NEW_BRUSH.steady.end),
-		},
+		steady,
 		...(model === undefined ? {} : { model: model as string }),
 		...(extra ? { extra } : {}),
 	};
@@ -412,16 +519,12 @@ function curveIn(v: unknown): { t: unknown; v: unknown; e?: unknown }[] | undefi
 const curveOut = (stops: readonly CurveStop[]) =>
 	stops.map(({ t, v, e }) => ({ at: t, value: v, ...(e ? { spread: e } : {}) }));
 
-function brushOut({ id, name, note, by, s, pen, penEnds, steady, model, extra }: Brush): Loose {
+function lineOut({ id, name, note, by, s, pen, penEnds, steady, model, extra }: Brush): Loose {
 	const out: Loose = { id, name };
 	put(out, "note", note);
 	put(out, "by", by);
 	for (const [file, key] of LOOK) put(out, file, s[key]);
-	put(
-		out,
-		"colours.along",
-		s.colours ? s.colours.map(({ t, c }) => ({ at: t, colour: c })) : [s.c1, s.c2],
-	);
+	put(out, "colours.along", coloursOut(s));
 	if (s.tips) put(out, "tips", tipsOut(s.tips));
 	const { start, end } = s.taper ?? {};
 	for (const [path, one] of [
@@ -452,6 +555,8 @@ function brushOut({ id, name, note, by, s, pen, penEnds, steady, model, extra }:
 	return merged(out, extra);
 }
 
+const brushOut = (brush: AnyBrush): Loose => (brush.kind ? waterOut(brush) : lineOut(brush));
+
 const SET_KNOWN = new Set(["roswaal", "version", "name", "note", "by", "brushes"]);
 
 /** The brushes of a file, and in words what was put right; or why it is not one. */
@@ -478,20 +583,33 @@ export function readBrushes(
 			problem: `A file holds up to ${BRUSH_LIMITS.brushes} brushes, and this has ${brushes.length}`,
 		};
 	const notes: string[] = [];
-	const read: Brush[] = [];
+	const read: AnyBrush[] = [];
+	const others: Loose[] = [];
 	const ids = new Set<string>();
 	for (const one of brushes) {
-		const brush = brushIn(one, notes);
-		if (!brush) {
+		if (!isObject(one)) {
 			notes.push("One of them is not a brush and is left out");
 			continue;
 		}
+		const { makes = "line" } = one;
+		if (makes !== "line" && !WATER_KINDS.includes(makes as WaterKind)) {
+			others.push(one);
+			const { name } = commonIn(one, []).head;
+			notes.push(`${name}: it makes something this Roswaal does not know, and is kept in the file`);
+			continue;
+		}
+		const brush = makes === "line" ? lineIn(one, notes) : waterIn(one, makes as WaterKind, notes);
 		const { id } = brush;
 		for (let n = 2; ids.has(brush.id); n++) brush.id = `${id}-${n}`;
 		ids.add(brush.id);
 		read.push(brush);
 	}
-	if (!read.length) return { problem: "The file has no brushes in it" };
+	if (!read.length)
+		return {
+			problem: others.length
+				? "Its brushes make things this Roswaal does not know"
+				: "The file has no brushes in it",
+		};
 	const own = (key: "name" | "note" | "by", most: number) => {
 		const said = from[key];
 		const plain = typeof said === "string" ? plainText(said, most) : "";
@@ -504,6 +622,7 @@ export function readBrushes(
 			...own("note", BRUSH_LIMITS.note),
 			...own("by", BRUSH_LIMITS.name),
 			brushes: read,
+			...(others.length ? { others } : {}),
 			...(extra ? { extra } : {}),
 		},
 		notes,
@@ -511,7 +630,7 @@ export function readBrushes(
 }
 
 /** `set` as a file. */
-export function writeBrushes({ name, note, by, brushes, extra }: BrushSet): string {
+export function writeBrushes({ name, note, by, brushes, others = [], extra }: BrushSet): string {
 	const file = merged(
 		{
 			roswaal: "brushes",
@@ -519,7 +638,7 @@ export function writeBrushes({ name, note, by, brushes, extra }: BrushSet): stri
 			...(name ? { name } : {}),
 			...(note ? { note } : {}),
 			...(by ? { by } : {}),
-			brushes: brushes.map(brushOut),
+			brushes: [...brushes.map(brushOut), ...others],
 		},
 		extra,
 	);

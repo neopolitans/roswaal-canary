@@ -727,7 +727,7 @@ export class Planes {
 	 * rail, an edge, the foot of a wall. Its places lie on one straight line
 	 * from `p`, whatever else the hand went over on its way. Null for none.
 	 */
-	private runsFrom(p: Vec, raw: readonly PagePoint[]): Vec | null {
+	private runsFrom({ p, n }: Touch, raw: readonly PagePoint[]): Vec | null {
 		const hits: { p: Vec; at: readonly [number, number]; away: number }[] = [];
 		const [x, y] = this.view.page(p);
 		let last: PagePoint | null = null;
@@ -774,11 +774,20 @@ export class Planes {
 			}
 			if (on.size * RUN.apart >= away * RUN.share) [best, most] = [unit(mean), away];
 		}
-		return best;
+		if (!best || !n) return best;
+		// The ground, or a wall, that the rest of it is drawn over as well runs every way, and so none.
+		const way = best;
+		const rest = hits.filter((one) => {
+			const off = sub(one.p, p);
+			return apart(off, scaled(way, dot(off, way))) > wide;
+		});
+		const level = rest.filter((one) => Math.abs(dot(sub(one.p, p), n)) < wide);
+		return level.length > rest.length * 0.5 ? null : best;
 	}
 	/** The flats through `p` that such a way lies on, the one seen the most squarely first; none where it runs no way. */
-	private alongside(p: Vec, raw: readonly PagePoint[]): Plane[] {
-		const d = this.runsFrom(p, raw);
+	private alongside(start: Touch, raw: readonly PagePoint[]): Plane[] {
+		const { p } = start;
+		const d = this.runsFrom(start, raw);
 		if (!d) return [];
 		const { back } = this.view;
 		const facing = unit(add(back, d, -dot(back, d)));
@@ -789,20 +798,25 @@ export class Planes {
 	}
 
 	/** The flat of a line begun on what is seen under the hand, which is through that place whatever comes after. */
-	private upon({ p, n }: Touch, raw: readonly PagePoint[], way: Way): Plane {
+	private upon(start: Touch, raw: readonly PagePoint[], way: Way): Plane {
+		const { p, n } = start;
 		// All of it on that one side, or round it: there.
 		const first = this.first(raw, way);
 		if (first.skin || (first.held && this.on(first, p))) return first;
 		// Along a rail, say, and off it: the flat has all of that in it.
-		const [along] = this.alongside(p, raw);
+		const [along] = this.alongside(start, raw);
 		if (along) return { ...along, held: true };
 		const out = n ?? this.view.back;
 		const own = out[1] > 0.9 && !way.straight ? this.before(p) : this.at(p, out);
 		const plane = { ...this.through(own, p, way, true), held: true };
 		if (out[1] < 0.9) return plane;
 		// Begun on the ground and drawn on below that, on the page: it stands where it is lowest.
-		const foot = this.foot(raw);
-		return foot && Math.abs(foot.p[1] - p[1]) < this.near * 2 ? this.over(plane, raw) : plane;
+		return this.isGround(start, raw) ? this.over(plane, raw) : plane;
+	}
+	/** Whether it is begun on the ground that all of it is seen before. */
+	private isGround({ p, n }: Touch, raw: readonly PagePoint[]): boolean {
+		const foot = n && n[1] > 0.9 && this.foot(raw);
+		return !!foot && Math.abs(foot.p[1] - p[1]) < this.near * 2;
 	}
 
 	/** What a closed line goes round: what is seen in the middle of it, where that is near and no ground. */
@@ -1036,7 +1050,7 @@ export class Planes {
 		if (upon && (!plane || !this.on(plane, upon.p))) {
 			plane = this.upon(upon, raw, way);
 			same = false;
-		} else if (!plane && start?.built && this.alongside(start.p, raw).length > 0) {
+		} else if (!plane && start?.built && this.alongside(start, raw).length > 0) {
 			plane = this.upon(start, raw, way);
 		} else if (!plane && start) {
 			plane = this.through(this.at(start.p, start.n ?? this.view.back), start.p, way, true);
@@ -1158,9 +1172,9 @@ export class Planes {
 		const own = laid.plane;
 		if (own.chosen || own.wall) return [{ plane: own, said: 0 }];
 		const { start } = laid;
-		// Along a rail, say: it is on that whichever flat it is.
-		const along = start?.built ? this.alongside(start.p, raw) : [];
-		if (along.length > 0) return along.map((plane, i) => ({ plane, said: i * SAID.other }));
+		// Along a rail, say: the flats that all of that is on come first, where it is a shape on one of
+		// them. Drawn square to the eye instead it is that, and what it was begun on it goes through.
+		const along = start?.built ? this.alongside(start, raw) : [];
 		const { back, dist } = this.view;
 		const ground = this.foot(raw)?.p ?? null;
 		const [xs, ys] = [raw.map(({ x }) => x), raw.map(({ y }) => y)];
@@ -1172,12 +1186,16 @@ export class Planes {
 			middle ??
 			this.hit(raw[raw.length >> 1])?.p ??
 			own.o;
+		const free = !start || this.isGround(start, raw);
 		const out: { plane: Plane; said: number }[] = own.skin
 			? []
-			: [{ plane: own, said: isLevel(own.n) && !laid.same ? SAID.ground : 0 }];
+			: [
+					{ plane: own, said: isLevel(own.n) && !laid.same && !along.length ? SAID.ground : 0 },
+					...along.slice(1).map((plane) => ({ plane, said: SAID.other })),
+				];
 		const add = (o: Vec, n: Vec, said: number, stands = true) => {
 			// None of it is under the ground it is over.
-			const plane = stands && !start ? this.over(this.at(o, n), raw) : this.at(o, n);
+			const plane = stands && free ? this.over(this.at(o, n), raw) : this.at(o, n);
 			if (this.faces(plane.n, plane.o) < 0.26) return;
 			if (
 				out.some(

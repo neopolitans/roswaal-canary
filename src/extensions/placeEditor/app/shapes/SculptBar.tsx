@@ -5,13 +5,14 @@
  */
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { keyFor as actionKey, hint, withKey } from "../../../../app/actions/keys.js";
+import { keyFor as actionKey, hint, keysFor, withKey } from "../../../../app/actions/keys.js";
 import { VIEW } from "../../../../app/actions/place.js";
 import { SCULPT } from "../../../../app/actions/sculpt.js";
 import { rgbOfHexText } from "../../../../app/colourMath.js";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { Menu } from "../../../../app/Menu.jsx";
+import type { MenuEntry } from "../../../../app/menuModel.js";
 import { gradientCss } from "../../../../app/sequenceMath.js";
 import type { ColourStop } from "../../../../core/flow/recipe.js";
 import { type Corner, over, SnapChip } from "../BarChips.jsx";
@@ -28,6 +29,7 @@ import { keepDye, useLastDyes } from "./lastDyes.js";
 import { useModeForm, useSides } from "./modeForm.js";
 import {
 	Bare,
+	Choice,
 	ColourChips,
 	FlatChip,
 	HandChip,
@@ -40,6 +42,7 @@ import {
 	Sides,
 	SideTile,
 	ViewMore,
+	type Way,
 } from "./modeParts.jsx";
 import { levelOf } from "./picking.js";
 import { RUBBERS } from "./rubHand.js";
@@ -187,6 +190,8 @@ function sizesOf(session: ShapesSession, state: ShapesState): readonly [SizeOf, 
 export function SculptRow({ session, controller }: Of & { controller: ViewportController }) {
 	const state = useSession(session);
 	const { tool, looping, tidy, round } = state;
+	const { phone, rails } = useModeForm();
+	const compact = phone || rails;
 	// With a bar at each side the row is there for the choices of a moment alone.
 	if (useSides(state.penSeen)) {
 		if (tool !== "draw") return null;
@@ -202,7 +207,7 @@ export function SculptRow({ session, controller }: Of & { controller: ViewportCo
 			) : (
 				<DrawRow session={session} state={state} looping={looping} />
 			)}
-			<PlacesTile />
+			{!compact && <PlacesTile />}
 			<Done session={session} state={state} />
 		</>
 	);
@@ -210,6 +215,7 @@ export function SculptRow({ session, controller }: Of & { controller: ViewportCo
 
 function DrawRow({ session, state, looping }: Of & { state: ShapesState; looping: boolean }) {
 	const { open, making, tidy, round } = state;
+	const { phone } = useModeForm();
 	const [width, thickness] = sizesOf(session, state);
 	const hand = (
 		<HandChip
@@ -225,7 +231,7 @@ function DrawRow({ session, state, looping }: Of & { state: ShapesState; looping
 	if (tidy)
 		return (
 			<>
-				{hand}
+				{!phone && hand}
 				<TidyChips session={session} tidy={tidy} />
 			</>
 		);
@@ -235,10 +241,12 @@ function DrawRow({ session, state, looping }: Of & { state: ShapesState; looping
 			{round && !looping ? (
 				<RoundChips session={session} round={round} />
 			) : (
-				<>
-					<SizeNumber {...width} keys="[ ]" />
-					<SizeNumber {...thickness} keys="{ }" />
-				</>
+				!phone && (
+					<>
+						<SizeNumber {...width} keys={keysFor(SCULPT.narrower, SCULPT.wider)} />
+						<SizeNumber {...thickness} keys={keysFor(SCULPT.thinner, SCULPT.thicker)} />
+					</>
+				)
 			)}
 			<Dyes session={session} state={state} />
 			<LandsChip session={session} state={state} />
@@ -247,35 +255,29 @@ function DrawRow({ session, state, looping }: Of & { state: ShapesState; looping
 }
 
 /** For a moment after a line went over a post or a beam: how it goes by that. */
-function RoundChips({ session, round }: Of & { round: NonNullable<ShapesState["round"]> }) {
-	return (
-		<Joined label="How it goes by that">
-			{ROUND.map(([way, label, title]) => (
-				<RowChip
-					key={way}
-					label={label}
-					title={title}
-					on={round === way}
-					onClick={() => session.goRound(way)}
-				/>
-			))}
-		</Joined>
-	);
-}
+const RoundChips = ({ session, round }: Of & { round: NonNullable<ShapesState["round"]> }) => (
+	<Choice
+		label="How it goes by that"
+		ways={ROUND.map(([way, label, title]) => ({
+			label,
+			title,
+			on: round === way,
+			run: () => session.goRound(way),
+		}))}
+	/>
+);
 
 /** For a moment after a line was made clean: what else it may be. */
 function TidyChips({ session, tidy }: Of & { tidy: NonNullable<ShapesState["tidy"]> }) {
-	const even = (
-		<RowChip
-			label="Perfect"
-			title={withKey("Make it even", "Shift while it is held")}
-			onClick={() => session.tidyTo(null)}
-		/>
-	);
+	const even: Way = {
+		label: "Perfect",
+		title: withKey("Make it even", "Shift while it is held"),
+		run: () => session.tidyTo(null),
+	};
 	if (tidy.edit)
 		return (
 			<>
-				{even}
+				<RowChip label={even.label} title={even.title} onClick={even.run} />
 				<RowChip
 					icon="check"
 					label="That's it"
@@ -284,36 +286,33 @@ function TidyChips({ session, tidy }: Of & { tidy: NonNullable<ShapesState["tidy
 				/>
 			</>
 		);
+	const rings: Way = {
+		label: "Make rings",
+		title: "Its outline as a stack of rings",
+		run: () => session.tidyRings(),
+	};
 	return (
-		<>
-			<Joined label="What it is">
-				<RowChip label={tidy.name} title="What the line was made" on onClick={() => undefined} />
-				{tidy.also.map((other) => (
-					<RowChip
-						key={other}
-						label={other}
-						title="Make it that"
-						on={false}
-						onClick={() => session.tidyTo(other)}
-					/>
-				))}
-				<RowChip
-					label="As drawn"
-					title="The line as you drew it"
-					on={false}
-					onClick={() => session.tidyUndo()}
-				/>
-			</Joined>
-			{even}
-			<RowChip label="Edit points" title="Drag its points" onClick={() => session.tidyEdit(true)} />
-			{tidy.closed && (
-				<RowChip
-					label="Make rings"
-					title="Its outline as a stack of rings"
-					onClick={() => session.tidyRings()}
-				/>
-			)}
-		</>
+		<Choice
+			label="What it is"
+			ways={[
+				{ label: tidy.name, title: "What the line was made", on: true, run: () => undefined },
+				...tidy.also.map((other) => ({
+					label: other,
+					title: "Make it that",
+					on: false,
+					run: () => session.tidyTo(other),
+				})),
+				{
+					label: "As drawn",
+					title: "The line as you drew it",
+					on: false,
+					run: () => session.tidyUndo(),
+				},
+				even,
+				{ label: "Edit points", title: "Drag its points", run: () => session.tidyEdit(true) },
+				...(tidy.closed ? [rings] : []),
+			]}
+		/>
 	);
 }
 
@@ -362,25 +361,26 @@ function Dyes({ session, state }: Of & { state: ShapesState }) {
 }
 
 const LANDS: readonly [Follow, string, string, IconName][] = [
-	["auto", "Follows", "A line begun on something lies on it", "tileSpot"],
-	["on", "Lies on", "A line lies on whatever is under it", "tile"],
-	["off", "In the air", "A line faces you, and lies on nothing", "instance"],
+	["auto", "Follows", "A line begun on something lies on it", "landsFollow"],
+	["on", "Lies on", "A line lies on whatever is under it", "landsOn"],
+	["off", "In the air", "A line faces you, and lies on nothing", "landsAir"],
 ];
 
 /** What the next line lies on: what is there, nothing, or the grid. */
 function LandsChip({ session, state, side }: Of & { state: ShapesState; side?: boolean }) {
 	const [at, setAt] = useState<Corner | null>(null);
 	const { follow, brush, grid, making } = state;
+	const { phone, rails } = useModeForm();
 	const line = isLine(brush);
 	// A brush for the air lies on nothing unless it is told to.
 	const hangs = follow === "auto" && line && isForAir(brush);
 	const [, says, does, icon] = LANDS.find(([id]) => id === follow) ?? LANDS[0];
 	if (!line && !grid) return null;
-	const Chip = side ? SideTile : RowChip;
+	const Chip = side ? SideTile : phone || rails ? RowGlyph : RowChip;
 	return (
 		<>
 			<Chip
-				icon={grid ? "tileGrid" : icon}
+				icon={grid ? "landsGrid" : icon}
 				label={grid ? "On the grid" : hangs ? "Hangs" : says}
 				title={
 					grid
@@ -414,7 +414,7 @@ function LandsChip({ session, state, side }: Of & { state: ShapesState; side?: b
 								{
 									label: "On the grid",
 									title: "A flat you can turn and move",
-									icon: "tileGrid" as const,
+									icon: "landsGrid" as const,
 									hint: keyFor("grid"),
 									current: grid !== null,
 									run: () => session.grid.set(true),
@@ -427,6 +427,9 @@ function LandsChip({ session, state, side }: Of & { state: ShapesState; side?: b
 		</>
 	);
 }
+
+/** A chip of the row with its icon alone, where there is little room. */
+const RowGlyph = (props: Parameters<typeof RowChip>[0]) => <RowChip {...props} named={false} />;
 
 /** How large the rubber is. */
 const rubberOf = (session: ShapesSession, { rubber, making }: ShapesState): SizeOf => ({
@@ -441,6 +444,7 @@ const rubberOf = (session: ShapesSession, { rubber, making }: ShapesState): Size
 
 function RubRow({ session, state }: Of & { state: ShapesState }) {
 	const { whole } = state.rubber;
+	const { phone } = useModeForm();
 	return (
 		<>
 			<Joined label="What goes">
@@ -457,7 +461,9 @@ function RubRow({ session, state }: Of & { state: ShapesState }) {
 					onClick={() => session.setRubber({ whole: true })}
 				/>
 			</Joined>
-			<SizeNumber {...rubberOf(session, state)} keys="[ ]" />
+			{!phone && (
+				<SizeNumber {...rubberOf(session, state)} keys={keysFor(SCULPT.narrower, SCULPT.wider)} />
+			)}
 		</>
 	);
 }
@@ -469,6 +475,8 @@ function EditRow({
 }: Of & { state: ShapesState; controller: ViewportController }) {
 	const { shapes, pick, pickCount, mode, making, at, several, softly } = state;
 	const { snap, space } = useViewport(controller);
+	const { phone, rails } = useModeForm();
+	const compact = phone || rails;
 	const [card, putCard] = useCardPlace();
 	const beside = useBeside(state);
 	const shown = beside ? card.open : state.open === "picked";
@@ -492,12 +500,14 @@ function EditRow({
 								: session.setOpen(shown ? null : "picked")
 						}
 					>
-						<span className="vp-hand-face">
-							<BrushFace session={session} state={state} />
-						</span>
+						{!compact && (
+							<span className="vp-hand-face">
+								<BrushFace session={session} state={state} />
+							</span>
+						)}
 						<span className="vp-pick-said">
 							<b>{nameOfShape(f)}</b>
-							<small>{count}</small>
+							{!compact && <small>{count}</small>}
 						</span>
 						<Icon name="chevron" size={12} />
 					</button>
@@ -513,21 +523,19 @@ function EditRow({
 					</button>
 				</span>
 			)}
-			<Joined label="How">
-				{MODES.map(([id, label, icon, title]) => (
-					<RowChip
-						key={id}
-						icon={icon}
-						label={label}
-						title={`${label}: ${title}`}
-						keys={keyFor(id)}
-						named={false}
-						on={mode === id}
-						disabled={making}
-						onClick={() => session.mode(id)}
-					/>
-				))}
-			</Joined>
+			<Choice
+				label="How"
+				named={compact}
+				disabled={making}
+				ways={MODES.map(([id, label, icon, title]) => ({
+					icon,
+					label,
+					title: `${label}: ${title}`,
+					keys: keyFor(id),
+					on: mode === id,
+					run: () => session.mode(id),
+				}))}
+			/>
 			{mode === "pivot" && f && (
 				<Joined label="The pivot">
 					<RowChip
@@ -568,7 +576,7 @@ function EditRow({
 					onClick={() => session.picks({ softly: !softly })}
 				/>
 			</SnapChip>
-			{f && (
+			{f && !compact && (
 				<>
 					<RowChip
 						icon="duplicate"
@@ -598,6 +606,7 @@ const useBeside = ({ penSeen }: ShapesState): boolean => !useModeForm().finger &
 /** There only while something is not in the place yet. */
 function Done({ session, state, side }: Of & { state: ShapesState; side?: boolean }) {
 	const { waits, making, shapes } = state;
+	const { phone, rails } = useModeForm();
 	if (!waits && !making) return null;
 	const what = shapes.length === 1 ? "the shape" : `the ${shapes.length} shapes`;
 	const title = hint(`Put ${what} in the place, and go back to Build`, SCULPT.make);
@@ -616,13 +625,14 @@ function Done({ session, state, side }: Of & { state: ShapesState; side?: boolea
 		<button
 			type="button"
 			className="vp-chip vp-done"
+			aria-label={making ? "Making…" : "Done"}
 			title={title}
 			disabled={making}
 			onClick={() => void session.make()}
 		>
 			<Icon name="check" size={18} />
-			<span>{making ? "Making…" : "Done"}</span>
-			<KeyMark keys="↵" />
+			{!phone && !rails && <span>{making ? "Making…" : "Done"}</span>}
+			<KeyMark keys={keyFor("make")} />
 		</button>
 	);
 }
@@ -706,23 +716,24 @@ export function SculptOver({ session, controller }: Of & { controller: ViewportC
 	const state = useSession(session);
 	const { open, tool, shapes, pick, making, asking, bare, grid } = state;
 	const [card, putCard] = useCardPlace();
-	const { finger } = useModeForm();
+	const { finger, phone, rails } = useModeForm();
 	const sides = useSides(state.penSeen);
 	const beside = useBeside(state);
 	useBrushFiles(session);
 	useDyesKept(session, state);
 	useEffect(() => {
-		// The panel is in nobody's way here, and stays while a hand draws.
-		session.roomy = true;
+		// Where the panel is in nobody's way, it stays while a hand draws.
+		session.roomy = !phone && !rails;
 		return () => {
 			session.roomy = false;
 		};
-	}, [session]);
+	}, [session, phone, rails]);
 	if (bare) return <Bare onShow={() => session.setBare(false)} />;
 	const f = shapes[pick];
 	return (
 		<div className={cx("shapes-mode shapes-mode--desk", finger && "shapes-mode--finger")}>
 			{sides && <SculptSides session={session} state={state} controller={controller} />}
+			{phone && !open && tool !== "edit" && <Sides label="Sizes" sizes={tallOf(session, state)} />}
 			{open === "picked" ? (
 				f && (
 					<ModePanel
@@ -813,6 +824,26 @@ function PickedMore({ session, state }: Of & { state: ShapesState }) {
 	);
 }
 
+/** Those of what is in hand, to stand at a side. */
+function tallOf(session: ShapesSession, state: ShapesState): TallSize[] {
+	if (state.tool === "rub") return [{ ...rubberOf(session, state), icon: "sizeWidth" }];
+	const [width, thickness] = sizesOf(session, state);
+	return [
+		{ ...width, icon: "sizeWidth" as const },
+		{ ...thickness, icon: "sizeThick" as const },
+	].filter(({ value }) => value !== null);
+}
+
+/** What More has of Sculpt's, where the bar has no room for it. */
+export const sculptMore = (session: ShapesSession): MenuEntry[] => [
+	{
+		label: "Rings",
+		title: "For a skirt, a vase or a dome",
+		icon: "shapesRings",
+		run: () => session.addRings(),
+	},
+];
+
 /** For a pen or a finger: the sizes at one side, and at the other what is in hand, with Done at its foot. */
 function SculptSides({
 	session,
@@ -822,22 +853,11 @@ function SculptSides({
 	const { tool, open, making, shapes, pick, mode, rubber } = state;
 	const { face, last, styled } = useDyes(session);
 	const f = shapes[pick];
-	const [width, thickness] = sizesOf(session, state);
-	const sizes: TallSize[] = [
-		{ ...width, icon: "sizeWidth" as const },
-		{ ...thickness, icon: "sizeThick" as const },
-	].filter(({ value }) => value !== null);
 	const brushing = open === "brushes" || open === "studio" || open === "pen";
 	return (
 		<Sides
 			label={tool === "edit" ? "What is picked" : "What is in hand"}
-			sizes={
-				tool === "rub"
-					? [{ ...rubberOf(session, state), icon: "sizeWidth" }]
-					: tool === "draw" || f
-						? sizes
-						: []
-			}
+			sizes={tool === "edit" && !f ? [] : tallOf(session, state)}
 		>
 			{tool === "draw" && (
 				<>
@@ -869,8 +889,8 @@ function SculptSides({
 			{tool === "rub" &&
 				(
 					[
-						[false, "cut", "Part of it", "What it is on goes. Twice on a line takes all of it"],
-						[true, "remove", "All of it", "All of anything it touches goes"],
+						[false, "rubPart", "Part of it", "What it is on goes. Twice on a line takes all of it"],
+						[true, "rubAll", "All of it", "All of anything it touches goes"],
 					] as const
 				).map(([whole, icon, label, title]) => (
 					<SideTile
@@ -921,7 +941,8 @@ function SculptSides({
 				</>
 			)}
 			<Done session={session} state={state} side />
-			<PlacesTile side />
+			{/* Edit's are many, and it is a press away in Draw. */}
+			{tool !== "edit" && <PlacesTile side />}
 		</Sides>
 	);
 }

@@ -22,7 +22,7 @@ export function KeyMark({ keys }: { keys: string }) {
 	if (!useKeyboardHere() || !keys) return null;
 	return (
 		<kbd className="shapes-key" aria-hidden="true">
-			{keys}
+			{keys.replace("Enter", "↵")}
 		</kbd>
 	);
 }

@@ -125,7 +125,7 @@ describe("a hint", () => {
 
 	it("asks for its key, which is there where a keyboard is, and has none written by hand", () => {
 		const by =
-			/[a-z] \((?:Ctrl|Alt|Shift|F\d|Del|Home|[A-Z\d/])(?:\+\w+)*\)["`.]|(?:hint|keys)[:=] ?"(?:Ctrl\+|Alt\+|Shift\+|Del"|F\d"|[A-Z]")/;
+			/[a-z] \((?:Ctrl|Alt|Shift|F\d|Del|Home|[A-Z\d/])(?:\+\w+)*\)["`.]|(?:hint|keys)[:=] ?"(?:Ctrl\+|Alt\+|Shift\+|Del"|F\d"|[A-Z]"|[[{] )/;
 		const found: string[] = [];
 		for (const root of ["src/app", "src/extensions"])
 			for (const file of readdirSync(root, { recursive: true, encoding: "utf8" })) {

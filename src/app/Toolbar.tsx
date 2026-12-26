@@ -351,6 +351,8 @@ export function ProjectBar(props: ProjectBarProps) {
 
 			{props.document}
 
+			{(phone || narrow) && props.placeModes}
+
 			<span className="spacer" />
 
 			{!phone && !narrow && props.placeModes}

@@ -118,6 +118,10 @@ export function keyFor(action: Action): Key | undefined {
 	return action.tip && keys.includes(action.tip) ? action.tip : keys[0];
 }
 
+/** The keys of several that go together, "[ ]", to be written small beside what they change. */
+export const keysFor = (...some: readonly Action[]): string =>
+	some.flatMap((action) => keyFor(action) ?? []).join(" ");
+
 /** `words` with a key after them, where there is a keyboard. */
 export const withKey = (words: string, key: Key | undefined): string =>
 	key && keyboardHere() ? `${words} (${key})` : words;

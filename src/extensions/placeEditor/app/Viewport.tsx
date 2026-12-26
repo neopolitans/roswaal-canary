@@ -102,6 +102,7 @@ import { FileButton } from "./FileButton.jsx";
 import { GizmoSection } from "./GizmoSection.jsx";
 import { hostReader, type Reading } from "./hostReader.js";
 import { IsolateBar, type ModelActions } from "./IsolateBar.jsx";
+import { NextViewportBar } from "./NextBar.jsx";
 import { RenameOver } from "./RenameOver.jsx";
 import { StartLogSection } from "./StartLogSection.jsx";
 import { StatsOverlay } from "./StatsOverlay.jsx";
@@ -110,10 +111,8 @@ import { placeScene } from "./sceneApi.js";
 import { type DrawnIn, drawnIn } from "./sceneDrawn.js";
 import { KeyMark } from "./shapes/alone.jsx";
 import { shapeGestures } from "./shapes/gestures.js";
-import { ShapesMode } from "./shapes/ShapesMode.jsx";
 import { hasSculpture } from "./shapes/sculpture.js";
 import { sketchGestures } from "./sketches/gestures.js";
-import { SketchesMode } from "./sketches/SketchesMode.jsx";
 import { TileDock } from "./TileDock.jsx";
 import { TouchLayout } from "./TouchLayout.jsx";
 import { ModeLegends, ViewKeyOverlay, ViewTiles } from "./ViewParts.jsx";
@@ -1157,14 +1156,10 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 					<TileDock controller={controller} session={state.tiling} />,
 					controller.captureHost() ?? document.body,
 				)}
-			{state.shaping &&
+			{/* Sculpt and Sketch are the New Layout's, whichever this is. */}
+			{(state.shaping || state.sketching) &&
 				createPortal(
-					<ShapesMode controller={controller} session={state.shaping} />,
-					controller.captureHost() ?? document.body,
-				)}
-			{state.sketching &&
-				createPortal(
-					<SketchesMode session={state.sketching} />,
+					<NextViewportBar controller={controller} onEditingWanted={async () => state.editable} />,
 					controller.captureHost() ?? document.body,
 				)}
 			{captureHost &&

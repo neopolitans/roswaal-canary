@@ -1792,8 +1792,9 @@
 	pointer-events: none;
 }
 
+/* Down to the sticks: nine glyphs on the shortest tablet. */
 .shapes-mode--finger .vp-side {
-	bottom: 226px;
+	bottom: 204px;
 	align-items: flex-start;
 }
 
@@ -1818,6 +1819,7 @@
 	--reach: 10px;
 	position: relative;
 	display: grid;
+	grid-template-rows: minmax(0, 1fr);
 	max-height: 100%;
 	margin: 0 calc(var(--reach) * -1);
 	pointer-events: none;
@@ -2131,4 +2133,73 @@
 .segmented.drawing-ways > button {
 	padding: 3px 7px;
 	white-space: nowrap;
+}
+
+/* A phone held upright: panels are sheets over the row, in the sticks' place. */
+@media (max-width: 699px) {
+	.mode-panel.shapes-drawer,
+	.shapes-mode--finger .mode-panel.shapes-drawer {
+		top: auto;
+		right: 8px;
+		bottom: calc(var(--edge) + env(safe-area-inset-bottom, 0px) + 118px);
+		left: 8px;
+		width: auto;
+		max-height: min(46%, 400px);
+	}
+
+	.shapes-mode--finger .vp-side {
+		bottom: 262px;
+	}
+
+	.shapes-mode--finger .vp-tall-track {
+		height: clamp(60px, calc((100vh - 560px) / 2), 150px);
+	}
+
+	.vp-flat {
+		--vp-row: 44px;
+	}
+}
+
+:root[data-mode-sheet] .vp-touch,
+:root[data-mode-sheet] :is(.vp-zone, .vp-rise--beside) {
+	display: none;
+}
+
+/* A phone on its side: a sheet beside the rail, and the row's numbers by their fields alone. */
+.vp-sideways .shapes-mode--desk {
+	z-index: auto;
+}
+
+.vp-sideways .mode-panel.shapes-drawer {
+	top: 6px;
+	right: 66px;
+	bottom: 58px;
+	left: auto;
+	width: 320px;
+	max-height: none;
+}
+
+.vp-sideways .mode-panel.mode-panel--left {
+	right: auto;
+	left: 66px;
+}
+
+.vp-sideways .vp-flat {
+	top: 6px;
+	right: 66px;
+	--vp-row: 44px;
+}
+
+.vp-sideways .vp-row .vp-num .vp-num-name {
+	display: none;
+}
+
+.vp-sideways .vp-row .vp-chip.vp-num {
+	padding: 0 5px;
+}
+
+.vp-sideways .vp-row .vp-num :is(.num-field, .vp-num-typed) {
+	width: 84px;
+	padding: 0 4px;
+	font-size: 13px;
 }

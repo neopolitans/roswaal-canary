@@ -258,6 +258,15 @@ export const ICONS = {
 	sizeWidth: "M120-462v-36L840-680v400Z",
 	sizeThick: "M160-740h640v40H160Zm0 140h640v90H160Zm0 190h640v150H160Z",
 	sizeStrong: "M480-840a360 360 0 1 0 0 720 360 360 0 0 0 0-720Zm0 80v560a280 280 0 0 1 0-560Z",
+	// What a line lies on, seen from the side: a thing it leaves at its edge, all that is under it, nothing; and a flat.
+	landsFollow: "M90-160H500V-390H90M90-550H470C660-550 740-600 870-790",
+	landsOn: "M90-390H480V-160H870M90-550H560Q640-550 640-470V-400Q640-320 720-320H870",
+	landsAir: "M110-430C240-760 390-720 480-540S700-330 850-690M170-150H270M430-150H530M690-150H790",
+	landsGrid: "M70-190L270-640H890L690-190ZM170-415H790M277-190L477-640M483-190L683-640",
+	// The rubber over a piece of a line, and over all of it.
+	rubPart: "M400-300L250-450L560-770L740-590L450-300ZM400-610L580-430M80-140H300M660-140H880",
+	rubAll:
+		"M400-300L250-450L560-770L740-590L450-300ZM400-610L580-430M90-140H130M270-140H310M460-140H500M650-140H690M830-140H870",
 	shapesBrush:
 		"M830-840L460-420L540-340L840-820ZM440-400C340-400 330-300 290-240C250-190 190-180 150-180C230-110 360-110 430-170C480-220 520-280 520-320Z",
 	shapesLoop:
@@ -394,6 +403,12 @@ export const STROKED: Partial<Record<string, number>> = {
 	layerLocked: 60,
 	layerOpen: 60,
 	shapesBrush: 60,
+	landsFollow: 60,
+	landsOn: 60,
+	landsAir: 60,
+	landsGrid: 60,
+	rubPart: 60,
+	rubAll: 60,
 	shapesLoop: 60,
 	shapesRings: 56,
 	tile: 56,

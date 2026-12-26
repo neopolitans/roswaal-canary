@@ -42,7 +42,7 @@ describe("the rails", () => {
 	it("keep every tile of the wide bar on a rail, in More, or among More's panels", () => {
 		const { left, right } = rails(false);
 		const held = [...left.head, ...left.foot, ...right.head, ...right.foot, ...railMore()];
-		for (const id of barGroups(false).flat())
+		for (const id of barGroups(false, true).flat())
 			expect(held.includes(id) || id === "datamodel" || id === "properties", id).toBe(true);
 		expect(new Set(held).size).toBe(held.length);
 	});

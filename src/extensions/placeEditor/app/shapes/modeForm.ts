@@ -11,8 +11,12 @@ import { createContext, useContext, useSyncExternalStore } from "react";
 export interface ModeForm {
 	/** A finger points: 44 points for everything. */
 	finger: boolean;
-	/** Too narrow for a bar at each side: a phone. */
+	/** A phone held upright: one row over the bar, the sizes at an edge, and panels as sheets. */
 	phone: boolean;
+	/** A phone on its side: the tools on two rails, and the rest in a row along the foot. */
+	rails: boolean;
+	/** The bar has room for seven tiles, and More for the rest: a phone, and a tablet held upright. */
+	small: boolean;
 	/** So wide that bars at its sides are out of a hand's way: see `WIDE`. */
 	wide: boolean;
 }
@@ -24,7 +28,13 @@ export interface ModeForm {
  */
 export const WIDE = 2000;
 
-export const ModeFormOf = createContext<ModeForm>({ finger: false, phone: false, wide: false });
+export const ModeFormOf = createContext<ModeForm>({
+	finger: false,
+	phone: false,
+	rails: false,
+	small: false,
+	wide: false,
+});
 export const useModeForm = (): ModeForm => useContext(ModeFormOf);
 
 /** A choice of two or three kept in this browser, and heard by whoever shows it. */
@@ -84,8 +94,8 @@ export const HANDS: readonly (readonly [Hand, string])[] = [
  */
 export const hasSides = (
 	at: ToolsAt,
-	{ finger, phone, wide }: ModeForm,
+	{ finger, phone, rails, wide }: ModeForm,
 	penSeen: boolean,
-): boolean => !phone && (at === "auto" ? (finger || penSeen) && !wide : at === "sides");
+): boolean => !phone && !rails && (at === "auto" ? (finger || penSeen) && !wide : at === "sides");
 export const useSides = (penSeen: boolean): boolean =>
 	hasSides(useToolsAt()[0], useModeForm(), penSeen);

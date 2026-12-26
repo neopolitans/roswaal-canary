@@ -294,9 +294,9 @@ export function barGroups(small: boolean, tabs = false): ViewActionId[][] {
 }
 
 /** What More holds on a small screen: the wide bar's tiles that the small one leaves out. */
-export function moreActions(): ViewActionId[] {
+export function moreActions(tabs = false): ViewActionId[] {
 	const small = barGroups(true).flat();
-	return barGroups(false)
+	return barGroups(false, tabs)
 		.flat()
 		.filter((id) => !small.includes(id));
 }

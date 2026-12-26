@@ -1,0 +1,358 @@
+/**
+ * Whose each pointer over the view is while shapes are worked on: a line, a
+ * grip, the camera's, or a palm's.
+ *
+ * It hears every pointer before the view does (`session.ts`). What it answers
+ * true for is its own, and the view and its touch sticks never see it; the
+ * rest are theirs as ever, so two fingers pinch, a stick flies and a right
+ * drag looks as they always do.
+ *
+ * A pen draws, and once one has been seen fingers move the view alone, unless
+ * they are set to draw too. The pen comes first: a palm down before it lets go
+ * of the view, which goes back to where it was, and one that lands while the
+ * pen is down or just after it lifts is nobody's. Without a pen one finger
+ * draws; a second makes the two a pinch and the line is dropped, until the
+ * line is well under way, when a finger more changes nothing. A touch the
+ * device takes away (a palm it knew, a swipe between apps) never was; a pen's
+ * line taken away is kept.
+ *
+ * No page is needed to test it: an event is what `HandEvent` asks of one.
+ */
+
+import type { SculptTool } from "./sculpture.js";
+
+export type HandEvent = Pick<
+	PointerEvent,
+	| "type"
+	| "pointerId"
+	| "pointerType"
+	| "clientX"
+	| "clientY"
+	| "button"
+	| "buttons"
+	| "ctrlKey"
+	| "metaKey"
+	| "shiftKey"
+	| "altKey"
+	| "pressure"
+	| "tiltX"
+	| "tiltY"
+	| "timeStamp"
+> & { altitudeAngle?: number; getCoalescedEvents?: () => HandEvent[] };
+
+/** What the hands do, and what they ask of the view. Places are in CSS pixels of the page. */
+export interface HandsHost {
+	tool(): SculptTool;
+	/** The next tap ties a loop. */
+	looping(): boolean;
+	/** Fingers draw though a pen has been seen. */
+	fingersDraw(): boolean;
+	/** Takes hold of the grip at the press, where there is one. */
+	take(e: HandEvent): boolean;
+	/** The grip held follows the hand, once it has moved enough to mean it. `first`: the first such move. */
+	drag(e: HandEvent, first: boolean): void;
+	/** A line begins; false where one cannot. */
+	begin(e: HandEvent): boolean;
+	/** The line goes on through `samples`. */
+	draw(samples: readonly HandEvent[]): void;
+	/** The line or the grip let go, and kept. `moved`: it was more than a tap. */
+	release(e: HandEvent, moved: boolean): void;
+	/** The line or the grip let go of, and all as it was. */
+	drop(): void;
+	tap(x: number, y: number): void;
+	/** A pen held over the view, or null once it is not. */
+	hover(at: { x: number; y: number } | null): void;
+	penSeen(): void;
+	capture(id: number): void;
+	turn(dx: number, dy: number): void;
+	pan(dx: number, dy: number): void;
+	zoom(factor: number): void;
+	/** Where the camera is: called to put it back. */
+	pose(): () => void;
+	/** The view lets go of every pointer it has. */
+	letGo(): void;
+	/** A touch of this one's is the view's from here on: the first finger of a pinch. */
+	give(id: number, type: string, at: { t: number; x: number; y: number }): void;
+	/** The touch is on one of the view's sticks. */
+	onStick(id: number): boolean;
+}
+
+/** How far a press goes before it is a drag, in pixels. */
+const SLOP: Record<string, number> = { touch: 7, pen: 5 };
+const MOUSE_SLOP = 3;
+/** How long after a pen's last word a touch is taken for the hand that holds it, in milliseconds. */
+const PALM = 350;
+/** A camera moved by a palm for less than this goes back as the pen lands. */
+const PALM_MOVED = 500;
+/** A line this far and this old is not dropped for a second finger. */
+const UNDER_WAY = { far: 40, ms: 350 };
+
+interface Pointer {
+	x: number;
+	y: number;
+	kind: string;
+	/** The view's, and not this one's. */
+	view: boolean;
+	/** A pen held over the view that turns it: it is not down. */
+	air: boolean;
+}
+
+interface Press {
+	id: number;
+	x: number;
+	y: number;
+	since: number;
+	way: number;
+	/** Past its slop: a drag, and no tap. */
+	far: boolean;
+	slop: number;
+	/** What it does as it moves. */
+	does: "line" | "grip" | "turn" | "view";
+	/** Let go where it was, it picks. */
+	taps: boolean;
+}
+
+export class Hands {
+	private readonly pointers = new Map<number, Pointer>();
+	private press: Press | null = null;
+	private penAt = Number.NEGATIVE_INFINITY;
+	/** A pen has been seen: from then on a finger is not taken to be one that draws. */
+	pen = false;
+	/** Space is held: the view turns. */
+	private space = false;
+	/** Since when the view has had fingers, and the camera before them. */
+	private viewed: { since: number; back: () => void } | null = null;
+
+	constructor(
+		private readonly host: HandsHost,
+		private readonly now: () => number = () => performance.now(),
+	) {}
+
+	/** A line is being drawn, or a grip held. */
+	get busy(): boolean {
+		return this.press?.does === "line" || this.press?.does === "grip";
+	}
+
+	holdSpace(on: boolean): void {
+		this.space = on;
+		if (on) this.host.hover(null);
+	}
+
+	/** Whatever is in hand is let go of, and put back as it was. */
+	cancel(): boolean {
+		const { busy } = this;
+		if (busy) this.host.drop();
+		if (this.press && this.press.does !== "view") this.press = null;
+		return busy;
+	}
+
+	private sawPen(): void {
+		if (this.pen) return;
+		this.pen = true;
+		this.host.penSeen();
+	}
+
+	down(e: HandEvent): boolean {
+		const { host, pointers } = this;
+		const pen = e.pointerType === "pen";
+		const touch = e.pointerType === "touch";
+		const now = this.now();
+		if (pen) {
+			this.penAt = now;
+			for (const [id, p] of pointers) {
+				// A second pen, while one is down.
+				if (p.kind === "pen" && !p.air) return true;
+				if (p.air) pointers.delete(id);
+			}
+			host.hover(null);
+			// The pen comes first: a palm already down is let go.
+			if (this.viewed && now - this.viewed.since < PALM_MOVED) this.viewed.back();
+			this.cancel();
+			this.press = null;
+			for (const [id, p] of pointers)
+				if (!p.view || !host.onStick(id) || (this.viewed && now - this.viewed.since < PALM_MOVED))
+					pointers.delete(id);
+			this.viewed = null;
+			host.letGo();
+			this.sawPen();
+		} else if (touch) {
+			// The hand that holds the pen.
+			if (now - this.penAt < PALM || this.some((p) => p.kind !== "touch")) return true;
+		} else if (pointers.size > 0) return true;
+
+		const others = [...pointers].filter(([id]) => !host.onStick(id));
+		const me: Pointer = {
+			x: e.clientX,
+			y: e.clientY,
+			kind: e.pointerType,
+			view: false,
+			air: false,
+		};
+		if (others.length > 0) {
+			const { press } = this;
+			if (this.busy && press) {
+				if (press.way > UNDER_WAY.far && now - press.since > UNDER_WAY.ms) return true;
+				host.drop();
+			}
+			this.press = null;
+			this.watch();
+			for (const [id, p] of others) {
+				if (p.view) continue;
+				p.view = true;
+				host.give(id, p.kind, { t: e.timeStamp, x: p.x, y: p.y });
+			}
+			pointers.set(e.pointerId, { ...me, view: true });
+			return false;
+		}
+
+		const tool = host.tool();
+		const side =
+			e.button === 1 ||
+			e.button === 2 ||
+			(e.buttons & 2) > 0 ||
+			this.space ||
+			((e.ctrlKey || e.metaKey) && !touch);
+		const looks =
+			tool === "look" ||
+			side ||
+			e.altKey ||
+			(tool === "draw" && (host.looping() || (touch && this.pen && !host.fingersDraw())));
+		const press: Press = {
+			id: e.pointerId,
+			x: e.clientX,
+			y: e.clientY,
+			since: now,
+			way: 0,
+			far: false,
+			slop: SLOP[e.pointerType] ?? MOUSE_SLOP,
+			does: "turn",
+			taps: tool !== "look" && !side && !e.altKey,
+		};
+		this.press = press;
+		pointers.set(e.pointerId, me);
+		if (!looks) {
+			if (tool === "draw") {
+				if (host.begin(e)) press.does = "line";
+			} else if (host.take(e)) press.does = "grip";
+		}
+		// The camera's: a finger's drag and a mouse's other buttons are the view's own.
+		const viewHas = touch || (!pen && !this.space && (e.button !== 0 || e.altKey));
+		if (press.does === "turn" && viewHas) {
+			press.does = "view";
+			me.view = true;
+			this.watch();
+			return false;
+		}
+		host.capture(e.pointerId);
+		return true;
+	}
+
+	move(e: HandEvent): boolean {
+		const { host, pointers } = this;
+		let me = pointers.get(e.pointerId);
+		if (e.pointerType === "pen" && (!me || me.air)) {
+			const turns = (e.buttons & 2) > 0 || this.space;
+			if (!turns || (!me && pointers.size > 0)) {
+				if (me) {
+					pointers.delete(e.pointerId);
+					this.press = null;
+				}
+				this.sawPen();
+				host.hover({ x: e.clientX, y: e.clientY });
+				return true;
+			}
+			// Held over the view with its button down, or Space: it turns the view.
+			if (!me) {
+				host.hover(null);
+				me = { x: e.clientX, y: e.clientY, kind: "pen", view: false, air: true };
+				pointers.set(e.pointerId, me);
+				this.press = {
+					id: e.pointerId,
+					x: e.clientX,
+					y: e.clientY,
+					since: this.now(),
+					way: 0,
+					far: true,
+					slop: 0,
+					does: "turn",
+					taps: false,
+				};
+			}
+		}
+		if (!me) return false;
+		if (me.kind === "pen") this.penAt = this.now();
+		const dx = e.clientX - me.x;
+		const dy = e.clientY - me.y;
+		me.x = e.clientX;
+		me.y = e.clientY;
+		const { press } = this;
+		if (!press || press.id !== e.pointerId) return !me.view;
+		press.way = Math.max(press.way, Math.hypot(me.x - press.x, me.y - press.y));
+		const first = !press.far && press.way >= press.slop;
+		if (first) press.far = true;
+		switch (press.does) {
+			case "view":
+				return false;
+			case "line": {
+				const some = e.getCoalescedEvents?.() ?? [];
+				host.draw(some.length > 0 ? some : [e]);
+				return true;
+			}
+			case "grip":
+				if (press.far) host.drag(e, first);
+				return true;
+			default:
+				if (!press.far) return true;
+				if (e.ctrlKey || e.metaKey) host.zoom(Math.exp(dy * 0.006));
+				else if (e.shiftKey || e.buttons === 4) host.pan(dx, dy);
+				else host.turn(dx, dy);
+				return true;
+		}
+	}
+
+	/** A pointer lifted, was taken away, or lost: `pointerup`, `pointercancel` or `lostpointercapture`. */
+	up(e: HandEvent): boolean {
+		const { host, pointers } = this;
+		const me = pointers.get(e.pointerId);
+		if (!me || me.air) return false;
+		const { type } = e;
+		// The view's own touch loses its capture as the view is done with it.
+		if (type === "lostpointercapture" && me.view) return false;
+		pointers.delete(e.pointerId);
+		if (me.kind === "pen") this.penAt = this.now();
+		if (!this.some((p) => p.view)) this.viewed = null;
+		const { press } = this;
+		if (!press || press.id !== e.pointerId) return !me.view;
+		this.press = null;
+		const gone = type !== "pointerup";
+		if (press.does === "line" || press.does === "grip") {
+			// As if it never happened: the device took a finger away. A pen's line is kept.
+			if (gone && me.kind === "touch") {
+				host.drop();
+				return true;
+			}
+			host.release(e, press.far);
+		}
+		if (!gone && !press.far && press.taps) host.tap(e.clientX, e.clientY);
+		return !me.view;
+	}
+
+	/** The pointer has gone off the view. */
+	leave(e: HandEvent): void {
+		if (this.pointers.get(e.pointerId)?.air) {
+			this.pointers.delete(e.pointerId);
+			this.press = null;
+		}
+		this.host.hover(null);
+	}
+
+	private some(is: (p: Pointer) => boolean): boolean {
+		for (const p of this.pointers.values()) if (is(p)) return true;
+		return false;
+	}
+
+	/** The view has a finger from now, if it had none. */
+	private watch(): void {
+		this.viewed ??= { since: this.now(), back: this.host.pose() };
+	}
+}

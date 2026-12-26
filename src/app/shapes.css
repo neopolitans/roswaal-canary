@@ -1,0 +1,323 @@
+/* Shapes in the 3D view: the panel of the one picked, and what the dock has
+   that the bar does not. See extensions/placeEditor/app/shapes. The row, the
+   chips and the bar are theme.css's, what is said at the top tiled.css's. */
+.shapes-panel {
+	position: absolute;
+	top: calc(var(--chrome-top) + 48px + env(safe-area-inset-top, 0px));
+	right: calc(var(--edge) * 2 + var(--right-w, 0px) + env(safe-area-inset-right, 0px));
+	z-index: 4;
+	box-sizing: border-box;
+	display: grid;
+	gap: 8px;
+	align-content: start;
+	width: 272px;
+	max-height: calc(100% - var(--chrome-top) - 48px - 150px);
+	padding: 12px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	font-size: var(--text-sm);
+	color: var(--fg);
+	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+	touch-action: pan-y;
+	--shapes-row: 26px;
+}
+
+.shapes-panel > header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 26px;
+}
+
+.shapes-panel > header > b {
+	font-size: var(--text-md);
+}
+
+.shapes-panel > header > small {
+	font-size: inherit;
+	font-variant-numeric: tabular-nums;
+	color: var(--fg-muted);
+}
+
+.shapes-panel > header > .tb {
+	margin-left: auto;
+}
+
+.shapes-panel p {
+	margin: 0;
+	color: var(--fg-muted);
+}
+
+.shapes-kinds {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 6px;
+}
+
+.shapes-kinds > button {
+	display: grid;
+	place-items: center;
+	gap: 2px;
+	min-width: 0;
+	min-height: 46px;
+	padding: 5px 2px;
+	font: inherit;
+	color: var(--fg);
+	background: var(--bg-input);
+	border: 1px solid transparent;
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+}
+
+.shapes-kinds--few > button {
+	min-height: 34px;
+}
+
+.shapes-kinds > button:hover {
+	background: var(--bg-hover);
+}
+
+.shapes-kinds > button.on {
+	background: color-mix(in srgb, var(--accent) 20%, transparent);
+	border-color: var(--accent);
+}
+
+.shapes-panel svg {
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.5;
+	stroke-linejoin: round;
+	stroke-linecap: round;
+}
+
+.shapes-panel .icon svg,
+.shapes-panel svg.icon {
+	fill: revert-layer;
+	stroke: revert-layer;
+}
+
+.shapes-name {
+	flex: 1;
+	min-width: 0;
+}
+
+.shapes-editor {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.shapes-open {
+	flex: none;
+	width: 128px;
+	height: 28px;
+	padding: 3px;
+	background: var(--bg-input);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+}
+
+.shapes-strip,
+.shapes-mini {
+	display: block;
+	width: 100%;
+	height: 100%;
+	border-radius: 3px;
+}
+
+.shapes-mini polyline {
+	fill: none;
+	stroke: var(--accent);
+	stroke-width: 2;
+	vector-effect: non-scaling-stroke;
+}
+
+.shapes-tick {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: var(--shapes-row);
+	cursor: pointer;
+}
+
+.shapes-tick > input {
+	width: 16px;
+	height: 16px;
+	margin: 0;
+	accent-color: var(--accent);
+}
+
+.shapes-tick--all {
+	padding-top: 6px;
+	border-top: 1px solid var(--border);
+}
+
+.shapes-curved {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.shapes-curved > .shapes-number {
+	flex: 1;
+}
+
+.shapes-wave {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 30px;
+	height: 28px;
+	padding: 0;
+	color: var(--fg-muted);
+	background: none;
+	border: 1px solid transparent;
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+}
+
+.shapes-wave:hover {
+	background: var(--bg-hover);
+}
+
+.shapes-wave.on {
+	color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.shapes-number {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 2px 8px;
+	min-width: 0;
+}
+
+.shapes-number > small {
+	font-size: inherit;
+	color: var(--fg-muted);
+}
+
+.shapes-typed {
+	box-sizing: border-box;
+	flex: none;
+	width: 62px;
+	height: 24px;
+	padding: 0 6px;
+	font: inherit;
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+	color: var(--fg);
+	background: var(--bg-input);
+	border: 1px solid transparent;
+	border-radius: var(--radius-xs);
+}
+
+.shapes-number > input[type="range"] {
+	flex: 1 0 100%;
+	width: 100%;
+	height: 18px;
+	margin: 0;
+	accent-color: var(--accent);
+	touch-action: pan-y;
+}
+
+.shapes-make {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	height: 46px;
+	padding: 0 16px;
+	font: inherit;
+	font-weight: 650;
+	border: 1px solid var(--accent);
+	border-radius: var(--radius-md);
+	cursor: pointer;
+}
+
+.shapes-make:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+.shapes-said b {
+	font-variant-numeric: tabular-nums;
+}
+
+/* A finger's: 44 points to press, and 16 pixels to type in, or Safari zooms the page. */
+.shapes-panel--finger {
+	--shapes-row: 44px;
+}
+
+.shapes-panel--finger .shapes-kinds > button {
+	min-height: 48px;
+}
+
+.shapes-panel--finger .shapes-open,
+.shapes-panel--finger .shapes-wave {
+	height: 44px;
+}
+
+.shapes-panel--finger .shapes-wave {
+	width: 44px;
+}
+
+.shapes-panel--finger .shapes-typed {
+	width: 72px;
+	height: 34px;
+	font-size: 16px;
+}
+
+.shapes-panel--finger .shapes-number > input[type="range"] {
+	height: 40px;
+	margin: -4px 0;
+}
+
+.shapes-panel--finger .shapes-tick > input {
+	width: 22px;
+	height: 22px;
+}
+
+.shapes-panel--finger > header > .tb {
+	min-width: 44px;
+	min-height: 44px;
+}
+
+.vp-dock--finger .shapes-make {
+	height: 44px;
+	padding: 0 13px;
+}
+
+/* A small screen's: over the dock, across the view, no higher than leaves the shape in sight. */
+.shapes-panel.shapes-panel--sheet {
+	top: auto;
+	right: calc(var(--right-w, 0px) + var(--edge) + env(safe-area-inset-right, 0px));
+	bottom: calc(var(--edge) + 118px + env(safe-area-inset-bottom, 0px));
+	left: calc(var(--left-w, 0px) + var(--edge) + env(safe-area-inset-left, 0px));
+	width: auto;
+	max-width: 420px;
+	max-height: 42%;
+	margin-inline: auto;
+}
+
+/* The bar over what is isolated has the top: what is said goes under it, as tiling's does. */
+@media (max-width: 699px) {
+	.shapes .vp-row {
+		gap: 6px;
+	}
+
+	.shapes .side-strip.vp-bar--next {
+		gap: 4px;
+	}
+
+	.shapes .shapes-make > .icon {
+		display: none;
+	}
+}

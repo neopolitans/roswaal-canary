@@ -198,7 +198,12 @@ export interface ListMove {
 	own: { chunk: Chunk; at: number }[];
 	/** The rows to upload again after a move: a first row and a count, by turns. */
 	runs: number[];
+	/** Those of a change to some rows alone (`Touched`), kept to be written again. */
+	some: number[];
 }
+
+/** The scene's rows a change was to, by kind: from a first one to before an end. */
+export type Touched = Partial<Record<SceneKind, [first: number, end: number]>>;
 
 /**
  * The rows of `list` whose id is in `ids`, to move; null with none. A list in
@@ -238,15 +243,20 @@ export function listMove(
 		row: Uint32Array.from(at, (i) => (from.rows ? from.rows[i] : i)),
 		own,
 		runs,
+		some: [],
 	};
 }
 
 /**
  * The move's rows written into its list from `scene`, where each now is:
  * their axes and middles, the rest of a row being as it was. Their chunks'
- * boxes follow them.
+ * boxes follow them. Answers the runs to upload.
+ *
+ * With `touched`, just those rows, and whole: the shapes being drawn
+ * (`shapes/liveRows.ts`) change size and colour as they go.
  */
-export function moveList(move: ListMove, scene: PlaceScene): void {
+export function moveList(move: ListMove, scene: PlaceScene, touched?: Touched): readonly number[] {
+	if (touched) return writeSome(move, scene, touched);
 	const { list, at, row, own } = move;
 	const to = list.data;
 	const source = scene[list.from.set][list.from.kind].data;
@@ -256,7 +266,47 @@ export function moveList(move: ListMove, scene: PlaceScene): void {
 		for (let a = 0; a < MOVED_FLOATS; a++) to[o + a] = source[s + a];
 	}
 	for (const { chunk } of own) boxChunk(chunk, to);
+	return move.runs;
 }
+
+function writeSome(move: ListMove, scene: PlaceScene, touched: Touched): readonly number[] {
+	const { list, at, row, own, some } = move;
+	some.length = 0;
+	const range = list.from.set === "kinds" ? touched[list.from.kind] : undefined;
+	if (!range) return some;
+	const [first, end] = range;
+	const source = scene.kinds[list.from.kind].data;
+	const from = new Uint32Array(source.buffer, source.byteOffset, source.length);
+	const to = new Uint32Array(list.data.buffer, list.data.byteOffset, list.data.length);
+	let c = 0;
+	let boxed = -1;
+	for (let k = 0; k < at.length; k++) {
+		const r = row[k];
+		if (r < first || r >= end) continue;
+		const i = at[k];
+		const o = i * SCENE_STRIDE;
+		const s = r * SCENE_STRIDE;
+		// As words: a colour that reads as a NaN float would be changed on the way.
+		for (let a = 0; a < SCENE_STRIDE; a++) to[o + a] = from[s + a];
+		const n = some.length;
+		if (n > 0 && i - (some[n - 2] + some[n - 1]) <= MOVE_GAP) some[n - 1] = i + 1 - some[n - 2];
+		else some.push(i, 1);
+		// The chunks are in the order of the rows, so the one a row is in is found going on.
+		while (c < own.length && i >= own[c].chunk.first + own[c].chunk.count) c++;
+		if (c < own.length && boxed !== c) {
+			boxed = c;
+			changed.push(own[c].chunk);
+		}
+	}
+	for (const chunk of changed) {
+		boxChunk(chunk, list.data);
+		// Its largest part is another now: never left out as too small.
+		chunk.size = undefined;
+	}
+	changed.length = 0;
+	return some;
+}
+const changed: Chunk[] = [];
 
 /** Whether `scene` has `was`'s rows, each where it was: every set as long, and all else the same thing. */
 export function sameRows(was: PlaceScene, scene: PlaceScene): boolean {

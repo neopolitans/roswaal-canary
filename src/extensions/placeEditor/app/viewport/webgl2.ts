@@ -169,6 +169,7 @@ import {
 	partGroups,
 	type RowList,
 	sameRows,
+	type Touched,
 } from "./rowMoves.js";
 import {
 	MASK_PICKED,
@@ -5131,7 +5132,7 @@ export class WebGl2View implements ViewRenderer {
 	/** How many times moveRows has moved rows: an occlusion image read back from before the last is not used. */
 	private rowMoves = 0;
 
-	moveRows(scene: PlaceScene, ids: ReadonlySet<number>): boolean {
+	moveRows(scene: PlaceScene, ids: ReadonlySet<number>, touched?: Touched): boolean {
 		const was = this.scene;
 		if (!was || !sameRows(was, scene)) return false;
 		let moved = this.moved;
@@ -5168,20 +5169,20 @@ export class WebGl2View implements ViewRenderer {
 		this.depthImage = null;
 		const gl = this.gl;
 		for (const { move, buffer } of moved.lists) {
-			moveList(move, scene);
+			const runs = moveList(move, scene, touched);
 			gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-			for (let i = 0; i < move.runs.length; i += 2)
+			for (let i = 0; i < runs.length; i += 2)
 				gl.bufferSubData(
 					gl.ARRAY_BUFFER,
-					move.runs[i] * SCENE_STRIDE * 4,
+					runs[i] * SCENE_STRIDE * 4,
 					move.list.data,
-					move.runs[i] * SCENE_STRIDE,
-					move.runs[i + 1] * SCENE_STRIDE,
+					runs[i] * SCENE_STRIDE,
+					runs[i + 1] * SCENE_STRIDE,
 				);
 		}
 		// The see-through parts are sorted for the view from their rows: sorted again (sortClear).
 		for (const { move, draw } of moved.clear) {
-			moveList(move, scene);
+			moveList(move, scene, touched);
 			draw.resort = true;
 		}
 		moveBoxes(moved.boxes, this.hlBoxes, scene);

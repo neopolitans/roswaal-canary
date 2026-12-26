@@ -1,0 +1,365 @@
+/** Whose each pointer is while shapes are drawn: `shapes/hands.ts`. */
+
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+	type HandEvent,
+	Hands,
+	type HandsHost,
+} from "../src/extensions/placeEditor/app/shapes/hands.js";
+import type { SculptTool } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
+
+let now = 0;
+let log: string[] = [];
+let tool: SculptTool = "draw";
+let looping = false;
+let fingers = false;
+let grip = false;
+let sticks: Set<number>;
+let hands: Hands;
+
+const host: HandsHost = {
+	tool: () => tool,
+	looping: () => looping,
+	fingersDraw: () => fingers,
+	take: () => {
+		if (grip) log.push("take");
+		return grip;
+	},
+	drag: (_, first) => log.push(first ? "drag first" : "drag"),
+	begin: () => {
+		log.push("begin");
+		return true;
+	},
+	draw: (samples) => log.push(`draw ${samples.length}`),
+	release: (e, moved) => log.push(`release ${e.type} ${moved}`),
+	drop: () => log.push("drop"),
+	tap: (x, y) => log.push(`tap ${x},${y}`),
+	hover: (at) => log.push(at ? `hover ${at.x},${at.y}` : "hover off"),
+	penSeen: () => log.push("pen seen"),
+	capture: () => undefined,
+	turn: (dx, dy) => log.push(`turn ${dx},${dy}`),
+	pan: (dx, dy) => log.push(`pan ${dx},${dy}`),
+	zoom: () => log.push("zoom"),
+	pose: () => () => log.push("camera back"),
+	letGo: () => log.push("view lets go"),
+	give: (id, _, at) => log.push(`give ${id} at ${at.x},${at.y}`),
+	onStick: (id) => sticks.has(id),
+};
+
+const event = (
+	type: string,
+	id: number,
+	kind: string,
+	x: number,
+	y: number,
+	more = {},
+): HandEvent => ({
+	type,
+	pointerId: id,
+	pointerType: kind,
+	clientX: x,
+	clientY: y,
+	button: type === "pointermove" ? -1 : 0,
+	buttons: type === "pointerup" ? 0 : 1,
+	ctrlKey: false,
+	metaKey: false,
+	shiftKey: false,
+	altKey: false,
+	pressure: 0.5,
+	tiltX: 0,
+	tiltY: 0,
+	timeStamp: now,
+	...more,
+});
+const down = (id: number, kind: string, x = 0, y = 0, more = {}) =>
+	hands.down(event("pointerdown", id, kind, x, y, more));
+const move = (id: number, kind: string, x: number, y: number, more = {}) =>
+	hands.move(event("pointermove", id, kind, x, y, more));
+const up = (id: number, kind: string, x = 0, y = 0, type = "pointerup") =>
+	hands.up(event(type, id, kind, x, y));
+/** What was done since the last look. */
+const did = () => {
+	const was = log;
+	log = [];
+	return was;
+};
+
+beforeEach(() => {
+	now = 10_000;
+	log = [];
+	tool = "draw";
+	looping = false;
+	fingers = false;
+	grip = false;
+	sticks = new Set();
+	hands = new Hands(host, () => now);
+});
+
+describe("a mouse", () => {
+	it("draws with its left button, and hears each sample the browser took", () => {
+		expect(down(1, "mouse")).toBe(true);
+		const some = [event("pointermove", 1, "mouse", 4, 0), event("pointermove", 1, "mouse", 9, 0)];
+		expect(move(1, "mouse", 9, 0, { getCoalescedEvents: () => some })).toBe(true);
+		up(1, "mouse", 9, 0);
+		expect(did()).toEqual(["begin", "draw 2", "release pointerup true"]);
+	});
+
+	it("leaves its other buttons, and Alt, to the view", () => {
+		expect(down(1, "mouse", 0, 0, { button: 2, buttons: 2 })).toBe(false);
+		expect(move(1, "mouse", 40, 0, { buttons: 2 })).toBe(false);
+		expect(up(1, "mouse", 40)).toBe(false);
+		expect(down(1, "mouse", 0, 0, { button: 1, buttons: 4 })).toBe(false);
+		up(1, "mouse");
+		expect(down(1, "mouse", 0, 0, { altKey: true })).toBe(false);
+		up(1, "mouse");
+		expect(did()).toEqual([]);
+	});
+
+	it("turns the view with Space held, moves it with Shift, and draws nothing", () => {
+		hands.holdSpace(true);
+		did();
+		expect(down(1, "mouse")).toBe(true);
+		move(1, "mouse", 10, 0);
+		move(1, "mouse", 14, 1, { shiftKey: true });
+		up(1, "mouse", 14, 1);
+		expect(did()).toEqual(["turn 10,0", "pan 4,1"]);
+	});
+
+	it("turns the view with Look, and with Shape where there is no grip", () => {
+		tool = "look";
+		down(1, "mouse");
+		move(1, "mouse", 10, 0);
+		up(1, "mouse", 10);
+		tool = "shape";
+		down(1, "mouse");
+		move(1, "mouse", 10, 0);
+		up(1, "mouse", 10);
+		expect(did()).toEqual(["turn 10,0", "turn 10,0"]);
+	});
+
+	it("picks at a tap, in any tool but Look", () => {
+		down(1, "mouse", 5, 5);
+		move(1, "mouse", 6, 5);
+		up(1, "mouse", 6, 5);
+		expect(did()).toEqual(["begin", "draw 1", "release pointerup false", "tap 6,5"]);
+		tool = "look";
+		down(1, "mouse", 5, 5);
+		up(1, "mouse", 5, 5);
+		expect(did()).toEqual([]);
+	});
+
+	it("moves a grip only once it means it", () => {
+		tool = "arrange";
+		grip = true;
+		down(1, "mouse");
+		move(1, "mouse", 2, 0);
+		expect(did()).toEqual(["take"]);
+		move(1, "mouse", 4, 0);
+		move(1, "mouse", 5, 0);
+		up(1, "mouse", 5);
+		expect(did()).toEqual(["drag first", "drag", "release pointerup true"]);
+	});
+});
+
+describe("fingers, with no pen", () => {
+	it("one draws", () => {
+		expect(down(1, "touch")).toBe(true);
+		move(1, "touch", 20, 0);
+		up(1, "touch", 20);
+		expect(did()).toEqual(["begin", "draw 1", "release pointerup true"]);
+	});
+
+	it("a second drops the line, and both are the view's", () => {
+		down(1, "touch");
+		move(1, "touch", 12, 3);
+		now += 100;
+		expect(down(2, "touch", 100, 0)).toBe(false);
+		expect(did()).toEqual(["begin", "draw 1", "drop", "give 1 at 12,3"]);
+		expect(move(1, "touch", 20, 3)).toBe(false);
+		expect(move(2, "touch", 120, 0)).toBe(false);
+		expect(up(2, "touch", 120)).toBe(false);
+		expect(up(1, "touch", 20, 3)).toBe(false);
+		expect(did()).toEqual([]);
+	});
+
+	it("a finger more changes nothing once a line is well under way", () => {
+		down(1, "touch");
+		move(1, "touch", 60, 0);
+		now += 400;
+		expect(down(2, "touch", 100, 0)).toBe(true);
+		expect(move(2, "touch", 140, 0)).toBe(false);
+		move(1, "touch", 80, 0);
+		up(2, "touch", 140);
+		up(1, "touch", 80);
+		expect(did()).toEqual(["begin", "draw 1", "draw 1", "release pointerup true"]);
+	});
+
+	it("a touch taken away never was", () => {
+		down(1, "touch");
+		move(1, "touch", 60, 0);
+		up(1, "touch", 60, 0, "pointercancel");
+		expect(did()).toEqual(["begin", "draw 1", "drop"]);
+	});
+
+	it("draws while a thumb is on a stick, and leaves the stick alone", () => {
+		tool = "look";
+		expect(down(1, "touch")).toBe(false);
+		sticks.add(1);
+		tool = "draw";
+		expect(down(2, "touch", 200, 0)).toBe(true);
+		move(2, "touch", 240, 0);
+		expect(move(1, "touch", 30, 0)).toBe(false);
+		up(2, "touch", 240);
+		expect(did()).toEqual(["begin", "draw 1", "release pointerup true"]);
+	});
+
+	it("turns the view in Look, as the view does it", () => {
+		tool = "look";
+		expect(down(1, "touch")).toBe(false);
+		expect(move(1, "touch", 30, 0)).toBe(false);
+		expect(up(1, "touch", 30)).toBe(false);
+		expect(did()).toEqual([]);
+	});
+
+	it("taps to tie a loop, and a drag then is the view's", () => {
+		looping = true;
+		expect(down(1, "touch", 5, 5)).toBe(false);
+		up(1, "touch", 5, 5);
+		expect(did()).toEqual(["tap 5,5"]);
+		down(1, "touch", 5, 5);
+		move(1, "touch", 50, 5);
+		up(1, "touch", 50, 5);
+		expect(did()).toEqual([]);
+	});
+});
+
+describe("a pen", () => {
+	const penLine = () => {
+		down(9, "pen");
+		move(9, "pen", 30, 0);
+	};
+
+	it("draws, and fingers after it are the view's", () => {
+		penLine();
+		up(9, "pen", 30);
+		expect(did()).toEqual([
+			"hover off",
+			"view lets go",
+			"pen seen",
+			"begin",
+			"draw 1",
+			"release pointerup true",
+		]);
+		now += 1000;
+		expect(down(1, "touch")).toBe(false);
+		expect(move(1, "touch", 40, 0)).toBe(false);
+		up(1, "touch", 40);
+		expect(did()).toEqual([]);
+	});
+
+	it("fingers draw beside it where they are set to", () => {
+		penLine();
+		up(9, "pen", 30);
+		now += 1000;
+		did();
+		fingers = true;
+		expect(down(1, "touch")).toBe(true);
+		expect(did()).toEqual(["begin"]);
+	});
+
+	it("a palm that lands while it draws, or just after, is nobody's", () => {
+		penLine();
+		did();
+		expect(down(1, "touch", 200, 200)).toBe(true);
+		expect(move(1, "touch", 230, 200)).toBe(false);
+		move(9, "pen", 60, 0);
+		up(9, "pen", 60);
+		expect(did()).toEqual(["draw 1", "release pointerup true"]);
+		now += 200;
+		expect(down(2, "touch", 200, 200)).toBe(true);
+		now += 400;
+		expect(down(3, "touch", 200, 200)).toBe(false);
+	});
+
+	it("a palm down before it lets go, and the camera goes back", () => {
+		hands.pen = true;
+		down(1, "touch");
+		move(1, "touch", 15, 0);
+		now += 120;
+		down(9, "pen");
+		expect(did()).toEqual(["hover off", "camera back", "view lets go", "begin"]);
+		// Nothing the palm does now is heard, and the line goes on.
+		up(1, "touch", 15);
+		move(9, "pen", 20, 0);
+		expect(did()).toEqual(["draw 1"]);
+	});
+
+	it("a camera moved for longer stays where it was brought", () => {
+		hands.pen = true;
+		down(1, "touch");
+		now += 900;
+		down(9, "pen");
+		expect(did()).toEqual(["hover off", "view lets go", "begin"]);
+	});
+
+	it("a finger's line goes as the pen lands", () => {
+		down(1, "touch");
+		move(1, "touch", 30, 0);
+		did();
+		down(9, "pen");
+		expect(did()).toEqual(["hover off", "drop", "view lets go", "pen seen", "begin"]);
+	});
+
+	it("keeps its line though it is taken away", () => {
+		penLine();
+		did();
+		up(9, "pen", 30, 0, "pointercancel");
+		expect(did()).toEqual(["release pointercancel true"]);
+		up(9, "pen", 30, 0, "lostpointercapture");
+		expect(did()).toEqual([]);
+	});
+
+	it("held over the view, shows where it would draw", () => {
+		expect(move(9, "pen", 7, 8, { buttons: 0 })).toBe(true);
+		expect(did()).toEqual(["pen seen", "hover 7,8"]);
+		hands.leave(event("pointerleave", 9, "pen", 7, 8));
+		expect(did()).toEqual(["hover off"]);
+	});
+
+	it("turns the view from over it with its button held, and stops as that is let go", () => {
+		move(9, "pen", 0, 0, { buttons: 0 });
+		did();
+		move(9, "pen", 1, 0, { buttons: 2 });
+		move(9, "pen", 11, 0, { buttons: 2 });
+		expect(did()).toEqual(["hover off", "turn 0,0", "turn 10,0"]);
+		move(9, "pen", 12, 0, { buttons: 0 });
+		expect(did()).toEqual(["hover 12,0"]);
+	});
+
+	it("touching with its button held turns the view, and draws nothing", () => {
+		hands.pen = true;
+		down(9, "pen", 0, 0, { button: 2, buttons: 2 });
+		move(9, "pen", 20, 0, { buttons: 2 });
+		up(9, "pen", 20);
+		expect(did()).toEqual(["hover off", "view lets go", "turn 20,0"]);
+	});
+
+	it("a second pen is nobody's while one is down", () => {
+		penLine();
+		did();
+		expect(down(8, "pen", 100, 100)).toBe(true);
+		move(9, "pen", 60, 0);
+		expect(did()).toEqual(["draw 1"]);
+	});
+});
+
+it("lets go of a line, and the pointer that drew it does nothing more", () => {
+	down(1, "mouse");
+	move(1, "mouse", 30, 0);
+	did();
+	expect(hands.cancel()).toBe(true);
+	move(1, "mouse", 60, 0);
+	up(1, "mouse", 60);
+	expect(did()).toEqual(["drop"]);
+	expect(hands.cancel()).toBe(false);
+});

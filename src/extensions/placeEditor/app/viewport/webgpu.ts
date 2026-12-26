@@ -220,6 +220,7 @@ import {
 	partGroups,
 	type RowList,
 	sameRows,
+	type Touched,
 } from "./rowMoves.js";
 import {
 	MASK_PICKED,
@@ -7937,7 +7938,7 @@ export class WebGpuView implements ViewRenderer {
 	/** How many times moveRows has moved rows: an occlusion image read back from before the last is not used. */
 	private rowMoves = 0;
 
-	moveRows(scene: PlaceScene, ids: ReadonlySet<number>): boolean {
+	moveRows(scene: PlaceScene, ids: ReadonlySet<number>, touched?: Touched): boolean {
 		const was = this.scene;
 		if (!this.device || !was || !sameRows(was, scene)) return false;
 		let moved = this.moved;
@@ -7977,15 +7978,15 @@ export class WebGpuView implements ViewRenderer {
 		this.depthImage = null;
 		const queue = this.device.queue;
 		for (const { move, draw } of moved.lists) {
-			moveList(move, scene);
+			const runs = moveList(move, scene, touched);
 			const { data, chunks } = move.list;
-			for (let i = 0; i < move.runs.length; i += 2)
+			for (let i = 0; i < runs.length; i += 2)
 				queue.writeBuffer(
 					draw.instances,
-					move.runs[i] * SCENE_STRIDE * 4,
+					runs[i] * SCENE_STRIDE * 4,
 					data,
-					move.runs[i] * SCENE_STRIDE,
-					move.runs[i + 1] * SCENE_STRIDE,
+					runs[i] * SCENE_STRIDE,
+					runs[i + 1] * SCENE_STRIDE,
 				);
 			if (!chunks) continue;
 			// The moved rows' chunks' boxes have moved: their kept copies are made
@@ -7996,7 +7997,7 @@ export class WebGpuView implements ViewRenderer {
 		}
 		// The see-through parts are sorted for the view from their rows: sorted again (sortClear).
 		for (const { move, draw } of moved.clear) {
-			moveList(move, scene);
+			moveList(move, scene, touched);
 			draw.resort = true;
 		}
 		moveBoxes(moved.boxes, this.hlBoxes, scene);

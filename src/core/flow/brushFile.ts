@@ -59,6 +59,7 @@ const LOOK: readonly (readonly [file: string, key: keyof PathStyle])[] = [
 	["pieces.overlap", "overlap"],
 	["pieces.tilt", "tip"],
 	["pieces.gapsClosed", "close"],
+	["pieces.bend", "bow"],
 	["width.start", "w0"],
 	["width.middle", "w1"],
 	["width.end", "w2"],

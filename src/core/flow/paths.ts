@@ -85,6 +85,16 @@ class Strand {
 	/** How far along the colours it is, and times how light. */
 	tones = new Float64Array(0);
 	shades = new Float64Array(0);
+	/**
+	 * How many strips a ribbon that bends across is laid in, side by side, and
+	 * the lines those have in common, `strips` + 1 at each joint. A piece where
+	 * it hardly bends is `flat`: one, as wide as all of them.
+	 */
+	strips = 1;
+	bends = new Float64Array(0);
+	flat = new Uint8Array(0);
+	/** For a strip: how far along its ribbon it starts. */
+	from = 0;
 
 	room(count: number): void {
 		if (this.at.length > count) return;
@@ -325,7 +335,127 @@ function edgesOf(s: Strand): void {
 	}
 }
 
-type Own = "w" | "t" | "roll" | "lean" | "thick" | "piece" | "hue";
+type Own = "w" | "t" | "roll" | "lean" | "thick" | "piece" | "hue" | "bow";
+
+/** The most strips a ribbon is laid in. What is left of the bend within each is a ninth of it. */
+const STRIPS = 3;
+
+/** How far the ribbon's corners at piece `i` are out of true with a flat one there. */
+function warpOf(s: Strand, i: number): number {
+	const v = i * 3;
+	let most = 0;
+	for (const j of [i, i + 1])
+		for (const side of [0, 3] as const) {
+			let off = 0;
+			for (let q = 0; q < 3; q++) {
+				const middle = (s.joints[v + q] + s.joints[v + 3 + q]) / 2;
+				off += (s.edges[edge(j, side) + q] - middle) * s.out[v + q];
+			}
+			most = Math.max(most, Math.abs(off));
+		}
+	return most;
+}
+
+/**
+ * Lays out the strips of a ribbon whose edges come down from its middle by
+ * `bow` of its width: as few as hide that they are flat. One that turns too
+ * much for a flat piece as wide as it is may not for narrower ones.
+ */
+function bendAcross(s: Strand, bow: (g: number) => number): void {
+	const { count, edges, joints, out, thick } = s;
+	const drops = new Float64Array(count + 1);
+	/** How far they come down before a piece is worth more than one. */
+	const least = (i: number) => thick[i] * 0.35 + 0.02;
+	let more = 1;
+	for (let j = 0; j <= count; j++) {
+		let w = 0;
+		for (let q = 0; q < 3; q++) w += (edges[edge(j, 3) + q] - edges[edge(j, 0) + q]) ** 2;
+		drops[j] = bow(steps[j] * s.short) * Math.sqrt(w);
+		more = Math.max(more, Math.sqrt(Math.abs(drops[j]) / least(Math.min(j, count - 1))));
+	}
+	const warps = Float64Array.from({ length: count }, (_, i) => warpOf(s, i) / (thick[i] * FLAT));
+	for (const warp of warps) more = Math.max(more, warp);
+	if (more <= 1) return;
+	const n = Math.min(STRIPS, Math.max(2, Math.ceil(more)));
+	s.strips = n;
+	const words = (count + 1) * (n + 1) * 3;
+	if (s.bends.length < words) s.bends = new Float64Array(Math.ceil(words * 1.5));
+	if (s.flat.length < count) s.flat = new Uint8Array(Math.ceil(count * 1.5));
+	for (let i = 0; i < count; i++)
+		s.flat[i] =
+			Math.max(Math.abs(drops[i]), Math.abs(drops[i + 1])) < least(i) && warps[i] <= 1 ? 1 : 0;
+	for (let j = 0; j <= count; j++) {
+		// Down is half way between how the pieces either side of the joint face.
+		const a = Math.max(0, s.piece(j - 1));
+		const b = Math.max(0, s.piece(j) < 0 ? a : s.piece(j));
+		for (let q = 0; q < 3; q++) W[q] = out[a * 3 + q] + out[b * 3 + q];
+		unit(W, 0);
+		for (let k = 0; k <= n; k++) {
+			const u = (2 * k) / n - 1;
+			const down = drops[j] * u * u;
+			const to = (j * (n + 1) + k) * 3;
+			// The ribbon's middle is its joint, which is not always half way between its edges.
+			const side = edge(j, u < 0 ? 0 : 3);
+			for (let q = 0; q < 3; q++) {
+				const m = joints[j * 3 + q];
+				s.bends[to + q] = m + (edges[side + q] - m) * Math.abs(u) - W[q] * down;
+			}
+		}
+	}
+}
+
+const slip = new Strand();
+/** Strip `k` of ribbon `s` in `slip`, from its piece `a` to before `b`. */
+function layStrip(s: Strand, k: number, a: number, b: number): Strand {
+	const n = s.strips;
+	slip.room(b - a);
+	slip.count = b - a;
+	slip.loop = s.loop && b - a === s.count;
+	slip.lock = s.lock;
+	slip.index = s.index;
+	slip.from = a;
+	slip.set = s.set + a + k * 977;
+	const { bends } = s;
+	for (let j = 0; j <= slip.count; j++) {
+		const at = ((j + a) * (n + 1) + k) * 3;
+		for (let q = 0; q < 3; q++) {
+			slip.edges[edge(j, 0) + q] = bends[at + q];
+			slip.edges[edge(j, 3) + q] = bends[at + 3 + q];
+			slip.joints[j * 3 + q] = (bends[at + q] + bends[at + 3 + q]) / 2;
+		}
+	}
+	const { joints, edges, along, across, out } = slip;
+	for (let i = 0; i < slip.count; i++) {
+		const v = i * 3;
+		for (let q = 0; q < 3; q++) {
+			along[v + q] = joints[v + 3 + q] - joints[v + q];
+			across[v + q] =
+				edges[edge(i, 3) + q] -
+				edges[edge(i, 0) + q] +
+				edges[edge(i + 1, 3) + q] -
+				edges[edge(i + 1, 0) + q];
+		}
+		const l = unit(along, v);
+		square(across, v, along, v);
+		cross(across, v, along, v, out, v);
+		let wide = 0;
+		for (const j of [i, i + 1]) {
+			let w = 0;
+			for (let q = 0; q < 3; q++)
+				w += (edges[edge(j, 3) + q] - edges[edge(j, 0) + q]) * across[v + q];
+			wide = Math.max(wide, w);
+		}
+		slip.length[i] = l < 1e-4 || !(s.length[i + a] > 0) ? 0 : l;
+		slip.thick[i] = s.thick[i + a];
+		// A little wider, so that two at an angle still meet on the outside of it.
+		slip.width[i] = Math.max(wide, s.width[i + a] / n) + slip.thick[i] * 0.3;
+		slip.tip[i] = s.tip[i + a];
+		slip.at[i] = s.at[i + a];
+		slip.tones[i] = s.tones[i + a];
+		slip.shades[i] = s.shades[i + a];
+	}
+	return slip;
+}
 
 /** What a path's style comes to at `s` along it: curves where it has them, else its numbers. */
 function readings(f: PathShape, loop: boolean) {
@@ -351,7 +481,8 @@ function readings(f: PathShape, loop: boolean) {
 	const thicks = own("thick", 1);
 	const longs = own("piece", 1);
 	const hues = own("hue", (i) => i / f.pts.length);
-	const mine = press ?? leans ?? rolls ?? tips ?? thicks ?? longs ?? hues;
+	const bows = s.shape === "plate" && (s.strands ?? 1) < 2 ? own("bow", 0) : undefined;
+	const mine = bows ?? press ?? leans ?? rolls ?? tips ?? thicks ?? longs ?? hues;
 	const { size = 0, colour: stain = 0, turn: about = 0 } = s.strays ?? {};
 	const rolled = s.shape === "rope" ? about : 0;
 	const last = loop ? s.w0 : s.w2;
@@ -451,6 +582,11 @@ function readings(f: PathShape, loop: boolean) {
 				to.shades[i] = stain ? 1 + (luck(z, 46) - 0.5) * stain * 0.9 : 1;
 			}
 		},
+		/** How far the ribbon's edges come down from its middle, of its width; none where it is flat all along. */
+		bow:
+			bows || (s.shape === "plate" && s.bow)
+				? (g: number) => (s.bow ?? 0) + (bows ? ease(bows, pointAt(g)) : 0)
+				: undefined,
 		/** How far the first line is turned about itself `g` along it, and how far it is tipped, chance left out: degrees. */
 		turned: (g: number) => turn(g, 0.5) + mend * g + (rolls ? ease(rolls, pointAt(g)) : 0),
 		tipped: (g: number) =>
@@ -524,7 +660,11 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 				if (loop) count = Math.max(4, 2 * Math.round(count / 2));
 				const lean = locks > 1 ? (luck(k, 1) - 0.5) * 30 : 0;
 				layPieces(own, m, read, part, short, count, strands > 1 ? set : k * count, lean);
-				if (s.shape === "plate") edgesOf(strand);
+				strand.strips = 1;
+				if (s.shape === "plate") {
+					edgesOf(strand);
+					if (read.bow && strands < 2) bendAcross(strand, read.bow);
+				}
 			}
 			// Colours that go across: from the first lock to the last, or from strand to strand of the only one.
 			const [nth, all] = locks > 1 ? [k, locks] : [heart ? strands / 2 : r, strands];
@@ -754,7 +894,7 @@ function put(p: number, A: Float64Array, a: number, by = 1): void {
 const HAIR = 0.012;
 function middle(s: Strand, i: number, flat: boolean): void {
 	const v = i * 3;
-	const up = flat && i % 2 ? HAIR : 0;
+	const up = flat && (i + s.from) % 2 ? HAIR : 0;
 	for (let q = 0; q < 3; q++)
 		P[q] = (s.joints[v + q] + s.joints[v + 3 + q]) / 2 + s.out[v + q] * up;
 }
@@ -807,14 +947,28 @@ export function pathPieces(f: PathShape, out: PieceWriter): void {
 			return;
 		}
 		const by = s.heart ? 0.8 : [1, 0.95, 0.88][s.index % 3];
-		const dye = (i: number, shade: Shade) => {
-			colour(s.tones, i, hue);
-			const k = SHADES[shade] * by * s.shades[i];
-			for (let q = 0; q < 3; q++) ink[q] = Math.min(1, hue[q] * k);
-		};
+		const dyeOf =
+			({ tones, shades }: Strand): Dye =>
+			(i, shade) => {
+				colour(tones, i, hue);
+				const k = SHADES[shade] * by * shades[i];
+				for (let q = 0; q < 3; q++) ink[q] = Math.min(1, hue[q] * k);
+			};
+		const dye = dyeOf(s);
 		if (shape === "plate") {
-			ribbon(s, out, first, overlap, close, dye);
-			first += s.count;
+			const n = s.strips;
+			if (n < 2) ribbon(s, out, first, 1, overlap, close, dye);
+			// Stretches that bend in strips, those that hardly do as they are.
+			for (let a = 0, b = 0; n > 1 && a < s.count; a = b) {
+				for (b = a + 1; b < s.count && s.flat[b] === s.flat[a]; ) b++;
+				if (s.flat[a]) ribbon(s, out, first + (n >> 1), n, overlap, close, dye, a, b);
+				else
+					for (let k = 0; k < n; k++) {
+						const strip = layStrip(s, k, a, b);
+						ribbon(strip, out, first + a * n + k, n, overlap, close, dyeOf(strip));
+					}
+			}
+			first += s.count * n;
 			return;
 		}
 		for (let i = 0; i < s.count; i++) {
@@ -832,7 +986,7 @@ type Shade = 0 | 1 | 2 | 3;
 const SHADES = [1, 0.88, 0.93, 0.88 * 0.93];
 type Dye = (i: number, shade: Shade) => void;
 
-const shadeOf = (s: Strand, i: number): 0 | 1 => ((i + s.lock) % 2 ? 0 : 1);
+const shadeOf = (s: Strand, i: number): 0 | 1 => ((i + s.from + s.lock) % 2 ? 0 : 1);
 
 function bead(s: Strand, i: number, out: PieceWriter, dye: Dye): void {
 	put(0, s.joints, i * 3);
@@ -989,14 +1143,17 @@ function layPlate(s: Strand, i: number, overlap: number, close: boolean): void {
 	plates.set(P, i * PLATE_WORDS);
 }
 
-/** The plates of a strand, and what is cut to the ribbon where they leave some of it showing. */
+/** The plates of a strand from `from` to before `to`, `every` cells apart, and what is cut to the ribbon where they leave some of it showing. */
 function ribbon(
 	s: Strand,
 	out: PieceWriter,
 	first: number,
+	every: number,
 	overlap: number,
 	close: boolean,
 	dye: Dye,
+	from = 0,
+	to = s.count,
 ): void {
 	const n = s.count;
 	if (cuts.length < n) {
@@ -1017,8 +1174,8 @@ function ribbon(
 	}
 	for (let i = 0; i < n; i++) if (s.length[i] > 0) layPlate(s, i, overlap, close);
 	for (let i = 0; i < n; i++) {
-		if (!(s.length[i] > 0)) continue;
-		out.cell = first + i;
+		if (i < from || i >= to || !(s.length[i] > 0)) continue;
+		out.cell = first + i * every;
 		dye(i, shadeOf(s, i));
 		if (close) cornersAt(s, i);
 		if (cuts[i]) {
@@ -1096,6 +1253,10 @@ export interface LaidStrand {
 	shares: number[];
 	/** The two edges of the ribbon at each joint; none for any but plates. */
 	edges: [number[], number[]][];
+	/** The lines a ribbon that bends across is laid between, at each joint from one edge to the other; none for one that does not. */
+	bends?: number[][][];
+	/** Which of its pieces are one for all of its width even so. */
+	flat?: boolean[];
 	/** Each piece's way along, across and out, its width, its thickness and its tip; a length of 0 is no piece. */
 	along: number[][];
 	across: number[][];
@@ -1133,6 +1294,14 @@ export function pathStrands(f: PathShape): LaidStrand[] {
 				f.s.shape === "plate"
 					? list(joints, (i) => [three(s.edges, edge(i, 0)), three(s.edges, edge(i, 3))])
 					: [],
+			...(s.strips > 1
+				? {
+						bends: list(joints, (i) =>
+							list(s.strips + 1, (k) => three(s.bends, (i * (s.strips + 1) + k) * 3)),
+						),
+						flat: list(s.count, (i) => s.flat[i] === 1),
+					}
+				: {}),
 			along: ways(s.along),
 			across: ways(s.across),
 			out: ways(s.out),

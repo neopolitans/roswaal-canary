@@ -171,7 +171,9 @@ function pathSheets(f: PathShape): Sheet[] {
 	const { s } = f;
 	return pathStrands(f).flatMap((strand): Sheet[] => {
 		const cell = first;
-		first += strand.along.length;
+		const { bends } = strand;
+		const cols = bends ? bends[0].length - 1 : 1;
+		first += strand.along.length * cols;
 		if (strand.heart) return [];
 		const rows = strand.joints.length - 1;
 		if (rows < 1) return [];
@@ -192,8 +194,9 @@ function pathSheets(f: PathShape): Sheet[] {
 			return [
 				{
 					...own,
-					cols: 1,
-					points: filled(rows, 1, (i, j) => strand.edges[i][j]),
+					cols,
+					perRow: cols,
+					points: filled(rows, cols, (i, j) => (bends ?? strand.edges)[i][j]),
 					colsMeet: false,
 					outside: 1,
 					bothSides: true,

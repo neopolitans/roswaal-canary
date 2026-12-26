@@ -9,7 +9,7 @@ const MOST = 200;
 const pictures = new Map<string, ImageData>();
 
 function pictureFor(brush: AnyBrush, width: number, height: number): ImageData {
-	const key = `${width}x${height}${JSON.stringify([brush.kind, brush.s, brush.pen])}`;
+	const key = `${width}x${height}${JSON.stringify([brush.kind, brush.kind && brush.tags, brush.s, brush.pen])}`;
 	const had = pictures.get(key);
 	if (had) return had;
 	const made = new ImageData(brushPicture(brush, width, height), width, height);

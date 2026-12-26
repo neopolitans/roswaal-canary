@@ -1057,9 +1057,10 @@ export class ShapesSession {
 		// A press let go where it was is a tap, which comes next.
 		if (this.spot) return this.spotSet();
 		if (!d) return moved ? this.editing.release(e.shiftKey) : undefined;
-		// Rings on water, a fall and a patch of sea are put where they are pressed.
+		// Rings on water, a fall and a patch of sea are put where they are pressed, but for on a shape, which is picked.
 		const { kind } = this.brushes.brush;
-		this.placed = !moved && kind !== undefined && kind !== "wave" && e.type === "pointerup";
+		const puts = !moved && kind !== undefined && kind !== "wave" && e.type === "pointerup";
+		this.placed = puts && !this.pickable(e.clientX, e.clientY);
 		if (!moved && !this.placed) return this.drop();
 		// Where it lifted, with the last sample's pressure.
 		if (e.type === "pointerup") d.hear(e, true);

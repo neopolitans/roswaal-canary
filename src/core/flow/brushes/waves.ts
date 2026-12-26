@@ -1,7 +1,7 @@
 /** Brushes that make water itself, waves, falls, ripples and swell: `waterBrush.ts` says what each is. */
 
 import type { BrushSet } from "../brushFile.js";
-import { WATER_STYLES, type WaterBrush, type WaterKind } from "../waterBrush.js";
+import { WAKE, WATER_STYLES, type WaterBrush, type WaterKind } from "../waterBrush.js";
 
 type StyleOf<K extends WaterKind> = (typeof WATER_STYLES)[K];
 
@@ -153,7 +153,7 @@ export const OWN_WATER: Omit<BrushSet, "brushes"> & { brushes: WaterBrush[] } = 
 			"ripples",
 			"wake",
 			"Wake",
-			"boat ship ripples",
+			`${WAKE} boat ship ripples`,
 			{ first: 3.2, gap: 4.5, width: 0.75, thick: 0.14 },
 			"Draw the way the boat went",
 		),

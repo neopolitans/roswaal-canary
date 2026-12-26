@@ -70,9 +70,15 @@ export function readWaterStyle<K extends WaterKind>(
 	return shape ? { style: (shape as WaterShape).s as WaterStyles[K] } : { problem };
 }
 
+/** A brush of ripples with this among its words is for the way a boat went, and is shown so. */
+export const WAKE = "wake";
+
 /** Water made with `brush`, to show it by. */
-export function waterShape({ kind, s }: WaterBrush): FlowShape | undefined {
-	return readRecipe(waterSample(kind, s)).shape;
+export function waterShape({ kind, s, tags }: WaterBrush): FlowShape | undefined {
+	const sample = waterSample(kind, s) as object;
+	const way = [-14, -5, 5, 14].map((x, i) => ({ p: [x, 0, [3, -1, -1, 2][i]] }));
+	return readRecipe(kind === "ripples" && tags?.includes(WAKE) ? { ...sample, pts: way } : sample)
+		.shape;
 }
 
 /** What each field of a style is called in a file. */

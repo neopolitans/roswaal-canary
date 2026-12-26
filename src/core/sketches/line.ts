@@ -29,25 +29,10 @@ const strengthOf = (press: number, lean: number): number =>
 /** The most joints between two points. */
 const FINE = 24;
 
-/**
- * The joints of a line `w` wide through `q`: a smooth curve through its
- * points, cut as fine as its bends and its width ask, so that it stays round
- * from close by. A sharp corner stays one. No joints for no points.
- */
-export function jointsOf(q: ArrayLike<number>, w: number): Float32Array {
-	const n = Math.floor(q.length / POINT);
-	if (n === 0) return new Float32Array(0);
-	if (n === 1) {
-		// A dot: two joints that all but meet.
-		const r = halfOf(w, Math.max(q[3], 0.25), q[4]);
-		const s = strengthOf(Math.max(q[3], 0.3), q[4]);
-		const near = [q[0], q[1], q[2], r, s, q[4], 0];
-		return new Float32Array([...near, q[0] + r * 0.02, q[1], q[2], r, s, q[4], r * 0.02]);
-	}
-	// Each gap, the way of the curve at each point, and how its press changes there.
+/** Each gap between the `n` points of `q`, two or more, and the way of the smooth curve at each. */
+function waysOf(q: ArrayLike<number>, n: number): { gap: Float64Array; way: Float64Array } {
 	const gap = new Float64Array(n);
 	const way = new Float64Array(n * 3);
-	const more = new Float64Array(n);
 	for (let i = 0; i < n - 1; i++) {
 		const a = i * POINT;
 		const b = a + POINT;
@@ -67,6 +52,38 @@ export function jointsOf(q: ArrayLike<number>, w: number): Float32Array {
 			const kept = between((turn + 1) / 1.2, 0, 1) ** 0.7;
 			for (let k = 0; k < 3; k++) way[i * 3 + k] *= kept;
 		}
+	}
+	const end = (n - 1) * POINT;
+	for (let k = 0; k < 3; k++) {
+		const a = (q[POINT + k] - q[k]) / gap[0];
+		const b = (q[end + k] - q[end - POINT + k]) / gap[n - 2];
+		way[k] = n > 2 ? 1.5 * a - 0.5 * way[3 + k] : a;
+		way[(n - 1) * 3 + k] = n > 2 ? 1.5 * b - 0.5 * way[(n - 2) * 3 + k] : b;
+	}
+	return { gap, way };
+}
+
+/**
+ * The joints of a line `w` wide through `q`: a smooth curve through its
+ * points, cut as fine as its bends and its width ask, so that it stays round
+ * from close by. A sharp corner stays one. No joints for no points.
+ */
+export function jointsOf(q: ArrayLike<number>, w: number): Float32Array {
+	const n = Math.floor(q.length / POINT);
+	if (n === 0) return new Float32Array(0);
+	if (n === 1) {
+		// A dot: two joints that all but meet.
+		const r = halfOf(w, Math.max(q[3], 0.25), q[4]);
+		const s = strengthOf(Math.max(q[3], 0.3), q[4]);
+		const near = [q[0], q[1], q[2], r, s, q[4], 0];
+		return new Float32Array([...near, q[0] + r * 0.02, q[1], q[2], r, s, q[4], r * 0.02]);
+	}
+	const { gap, way } = waysOf(q, n);
+	// How its press changes at each point.
+	const more = new Float64Array(n);
+	for (let i = 1; i < n - 1; i++) {
+		const at = i * POINT;
+		const [a, b] = [gap[i - 1], gap[i]];
 		// The press runs smoothly too, and never past the presses either side of it.
 		const u = (q[at + 3] - q[at - POINT + 3]) / a;
 		const v = (q[at + POINT + 3] - q[at + 3]) / b;
@@ -78,12 +95,6 @@ export function jointsOf(q: ArrayLike<number>, w: number): Float32Array {
 	const end = (n - 1) * POINT;
 	more[0] = (q[POINT + 3] - q[3]) / gap[0];
 	more[n - 1] = (q[end + 3] - q[end - POINT + 3]) / gap[n - 2];
-	for (let k = 0; k < 3; k++) {
-		const a = (q[POINT + k] - q[k]) / gap[0];
-		const b = (q[end + k] - q[end - POINT + k]) / gap[n - 2];
-		way[k] = n > 2 ? 1.5 * a - 0.5 * way[3 + k] : a;
-		way[(n - 1) * 3 + k] = n > 2 ? 1.5 * b - 0.5 * way[(n - 2) * 3 + k] : b;
-	}
 
 	let out = new Float32Array(n * 3 * JOINT);
 	let at = 0;
@@ -210,6 +221,46 @@ export function steadied(raw: readonly HandPoint[], reach: number): Float64Array
 	return out.slice(0, kept * POINT);
 }
 
+/** The points of `q` that are kept. */
+function chosen(q: Float64Array, keep: Uint8Array): Float64Array {
+	const out: number[] = [];
+	for (let i = 0; i < keep.length; i++)
+		if (keep[i]) for (let k = 0; k < POINT; k++) out.push(q[i * POINT + k]);
+	return new Float64Array(out);
+}
+
+/** How far the curve may swing out from the straight between two points, in `off`s: a bend's own does, by about one. */
+const SWINGS = 2.5;
+
+/**
+ * Of the points left out, those the curve needs: it runs through what is kept,
+ * and with a corner's neighbours gone it would swing wide round the corner.
+ */
+function held(q: Float64Array, keep: Uint8Array, off: number): void {
+	for (let again = true; again; ) {
+		again = false;
+		const kept: number[] = [];
+		for (let i = 0; i < keep.length; i++) if (keep[i]) kept.push(i);
+		const { gap, way } = waysOf(chosen(q, keep), kept.length);
+		for (let i = 0; i < kept.length - 1; i++) {
+			const [from, to] = [kept[i], kept[i + 1]];
+			if (to - from < 2) continue;
+			// How far the curve's way at each end is from the straight one.
+			const aside = (end: number) => {
+				const [x, y, z] = [0, 1, 2].map(
+					(k) => way[end * 3 + k] - (q[to * POINT + k] - q[from * POINT + k]) / gap[i],
+				);
+				return far(x, y, z);
+			};
+			const [a, b] = [aside(i), aside(i + 1)];
+			// The most a cubic strays by its way at one end is 4/27 of the gap.
+			if ((Math.max(a, b) * gap[i] * 4) / 27 <= off * SWINGS) continue;
+			keep[a > b ? from + 1 : to - 1] = 1;
+			again = true;
+		}
+	}
+}
+
 /** `q` without the points that add nothing: none is further than `off` studs, or a hair of pressure, from what is left. */
 export function thinned(q: Float64Array, off: number): Float64Array {
 	const n = q.length / POINT;
@@ -244,10 +295,8 @@ export function thinned(q: Float64Array, off: number): Float64Array {
 		keep[at] = 1;
 		runs.push([from, at], [at, to]);
 	}
-	const out: number[] = [];
-	for (let i = 0; i < n; i++)
-		if (keep[i]) for (let k = 0; k < POINT; k++) out.push(q[i * POINT + k]);
-	return new Float64Array(out);
+	held(q, keep, off);
+	return chosen(q, keep);
 }
 
 /**

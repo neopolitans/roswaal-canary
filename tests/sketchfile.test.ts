@@ -126,6 +126,75 @@ describe("a line's points", () => {
 		expect(Math.max(...middle) - Math.min(...middle)).toBeLessThan(0.1);
 	});
 
+	it("keep a shape's corners when they are thinned", () => {
+		// A side of each, as far apart as a clean shape is traced and as a hand's own line is.
+		const shapes: Record<string, [number, number][]> = {
+			rectangle: [
+				[0, 0],
+				[300, 0],
+				[300, 200],
+				[0, 200],
+				[0, 0],
+			],
+			wide: [
+				[0, 0],
+				[250, 90],
+				[500, 0],
+				[250, -90],
+				[0, 0],
+			],
+			triangle: [
+				[0, 0],
+				[90, 240],
+				[180, 0],
+				[0, 0],
+			],
+			house: [
+				[0, 0],
+				[0, 150],
+				[100, 220],
+				[200, 150],
+				[200, 0],
+			],
+			step: [
+				[0, 0],
+				[400, 0],
+				[400, 6],
+				[800, 6],
+			],
+		};
+		for (const [name, turns] of Object.entries(shapes))
+			for (const apart of [1.3, 8]) {
+				const dense = turns.flatMap(([x, y], i) => {
+					if (i === 0) return [[x, y]];
+					const [a, b] = turns[i - 1];
+					const n = Math.ceil(Math.hypot(x - a, y - b) / apart);
+					return Array.from({ length: n }, (_, k) => [
+						a + ((x - a) * (k + 1)) / n,
+						b + ((y - b) * (k + 1)) / n,
+					]);
+				});
+				const q = new Float64Array(dense.flatMap(([x, y]) => [x, y, 0, 0.6, 0]));
+				const few = thinned(q, 0.18);
+				expect(few.length, name).toBeLessThan(q.length);
+				expect(few.length / POINT, name).toBeLessThan(turns.length * 4);
+				const joints = jointsOf(few, 1);
+				let most = 0;
+				for (let i = 0; i < joints.length; i += JOINT) {
+					const off = turns.slice(1).map(([x, y], k) => {
+						const [a, b] = turns[k];
+						const [u, v] = [x - a, y - b];
+						const s = ((joints[i] - a) * u + (joints[i + 1] - b) * v) / (u * u + v * v);
+						const t = Math.min(1, Math.max(0, s));
+						return Math.hypot(joints[i] - a - u * t, joints[i + 1] - b - v * t);
+					});
+					most = Math.max(most, Math.min(...off));
+				}
+				// A right angle swung out by a tenth of its side.
+				expect(most, `${name} ${apart}`).toBeLessThan(apart * 0.2);
+			}
+	});
+
 	it("are thinned to what the line needs", () => {
 		const straight = steadied(
 			hand(200, (i) => [i * 3, 0]),

@@ -25,6 +25,7 @@ import {
 } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
 import {
 	previewed,
+	SHAPES_MOST,
 	standingIn,
 	widened,
 } from "../src/extensions/placeEditor/app/shapes/session.js";
@@ -379,6 +380,13 @@ describe("the settings", () => {
 
 	it("show fewer strands of what is far too many pieces, and all of what is not", () => {
 		expect(previewed(LINE)).toBe(LINE);
+		// As many as can be made, in as many strands as there are: all of it.
+		const hair = straight(80, { locks: 16, piece: 0.6 });
+		const whole = new PieceWriter();
+		writeShape(hair, whole);
+		expect(whole.count).toBeGreaterThan(1500);
+		expect(whole.count).toBeLessThan(SHAPES_MOST);
+		expect(previewed(hair)).toBe(hair);
 		const shown = previewed(straight(300, { locks: 16, strands: 6, shape: "round" }));
 		expect(shown.type === "path" && shown.s.locks * (shown.s.strands ?? 1)).toBeLessThan(96);
 	});

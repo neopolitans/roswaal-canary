@@ -1056,8 +1056,12 @@ export function widened(s: PathStyle, by: number): PathStyle {
 	};
 }
 
-/** Pieces past which a shape is shown with fewer strands: a hand must not wait for it. */
-const SHOWN_MOST = 8000;
+/**
+ * Pieces along its strands past which a shape is shown with fewer of them: a
+ * hand must not wait for it. Three times what can be made, so that whatever
+ * can be is shown whole.
+ */
+const SHOWN_MOST = 12_000;
 
 /** `f` as it is shown while it is far too many pieces to be made: fewer strands of it. */
 export function previewed(f: FlowShape): FlowShape {
@@ -1067,20 +1071,14 @@ export function previewed(f: FlowShape): FlowShape {
 	let strands = s.strands ?? 1;
 	if (locks * strands < 2) return f;
 	let long = 0;
-	for (let i = 1; i < pts.length; i++) long += 1.5 * Math.hypot(...sub(pts[i].p, pts[i - 1].p));
+	for (let i = 1; i < pts.length; i++) long += Math.hypot(...sub(pts[i].p, pts[i - 1].p));
+	const bead = s.shape === "bead";
 	const about = () => {
-		const step = s.shape === "bead" ? Math.min(s.w0, s.w1) : s.piece * (1 - s.overlap);
-		const each = Math.min(
-			s.shape === "bead" ? 4000 : 260,
-			long / Math.max(0.06, step * (strands > 1 && s.shape === "bead" ? 0.5 : 1)),
-		);
-		const wound = strands > 1 ? 1.2 * Math.abs(s.wind ?? 2) * long : 0;
-		return (
-			(s.shape === "plate" ? 2.5 : 1) *
-			locks *
-			(strands > 1 ? strands + 1 : 1) *
-			Math.max(each, Math.min(2000, wound))
-		);
+		const step = bead ? Math.min(s.w0, s.w1) : s.piece * (1 - s.overlap);
+		const each = Math.min(bead ? 4000 : 260, long / Math.max(0.03, step));
+		if (strands < 2) return locks * each;
+		const wound = 1.2 * Math.abs(s.wind ?? 2) * long;
+		return locks * (strands + 1) * Math.max(each, Math.min(2000, wound));
 	};
 	while (about() > SHOWN_MOST && (locks > 1 || strands > 1)) {
 		if (locks > 1) locks--;

@@ -13,8 +13,8 @@
  *   than Workspace, which the place's scene does not hold.
  * - `onlyRows`, from the place's scene the view has: its rows of those
  *   instances and no others. The same rows, at once, whatever step the view is
- *   showing. What a scene does not name an instance for (its lights, and what
- *   it adorns) it cannot tell apart, and takes from a `modelScene`.
+ *   showing. What a scene does not name an instance for (what it adorns) it
+ *   cannot tell apart, and takes from a `modelScene`.
  */
 
 import type { PlaceOutline } from "../../../core/rbx/browse.js";
@@ -22,6 +22,7 @@ import type { Prop, RbxInstance } from "../../../core/rbx/dom.js";
 import type { LightingParams } from "./lighting.js";
 import {
 	buildPlaceScene,
+	LIGHT_STRIDE,
 	type PlaceScene,
 	SCENE_KINDS,
 	SCENE_STRIDE,
@@ -65,19 +66,18 @@ export function rowsWithin(nodes: Nodes, roots: readonly number[]): Set<number> 
  * alone. `highlights` and `beams` name their parts and their own row, and not
  * the Highlight, or an Attachment outside.
  */
-export type ModelExtras = Pick<PlaceScene, "lights" | "adornments" | "highlights">;
+export type ModelExtras = Pick<PlaceScene, "adornments" | "highlights">;
 
 /** Whether only a `modelScene` has all of what `scene` shows of `ids`: see `onlyRows`. */
 export function needsModelScene(scene: PlaceScene, ids: ReadonlySet<number>): boolean {
 	return (
-		!!scene.lights?.length ||
 		!!scene.adornments ||
 		!!scene.highlights?.length ||
 		!!scene.effects?.beams.some((beam) => ids.has(beam.id))
 	);
 }
 
-/** `scene` with the rows of `ids` and no others: no Terrain, no camera, and of lights only `extras`'. */
+/** `scene` with the rows of `ids` and no others: no Terrain, no camera, and of lights those of its parts. */
 export function onlyRows(
 	scene: PlaceScene,
 	ids: ReadonlySet<number>,
@@ -114,6 +114,14 @@ export function onlyRows(
 	const images = some(scene.images, (image) => has(image.part));
 	const locked = some(scene.locked, has);
 	const unions = some(scene.unions, (use) => has(use.id));
+	const lights: number[] = [];
+	const lightParts: number[] = [];
+	for (const [i, part] of (scene.lightParts ?? []).entries()) {
+		if (!has(part)) continue;
+		lightParts.push(part);
+		for (let v = i * LIGHT_STRIDE; v < (i + 1) * LIGHT_STRIDE; v++)
+			lights.push(scene.lights?.[v] ?? 0);
+	}
 	const beams = scene.effects?.beams.filter((beam) => has(beam.id)) ?? [];
 	const emitters = scene.effects?.emitters.filter((one) => has(one.id)) ?? [];
 	const attachments = scene.gizmos?.attachments.filter((one) => has(one.id)) ?? [];
@@ -139,7 +147,7 @@ export function onlyRows(
 			: {}),
 		...(beams.length + emitters.length > 0 ? { effects: { beams, emitters } } : {}),
 		...(attachments.length + joints.length > 0 ? { gizmos: { attachments, joints } } : {}),
-		...(extras.lights?.length ? { lights: extras.lights } : {}),
+		...(lightParts.length > 0 ? { lights, lightParts } : {}),
 		...(extras.adornments ? { adornments: extras.adornments } : {}),
 		...(extras.highlights?.length
 			? {

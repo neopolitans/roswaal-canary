@@ -86,16 +86,22 @@ async function editor() {
 	const session = new ApiSession({ checkPlaceEdits: false });
 	await session.openAt(root);
 	const asked: string[] = [];
+	let out = 0;
 	useTransport({
 		request: async (url, init) => {
 			const at = new URL(url, "http://x");
 			const method = init.method ?? "GET";
 			asked.push(`${method} ${at.pathname}`);
-			const answer = await session.handle(method, at.pathname.replace("/api", ""), {
-				query: Object.fromEntries(at.searchParams),
-				...(typeof init.body === "string" ? { body: JSON.parse(init.body) } : {}),
-			});
-			return { ok: true, status: 200, statusText: "", payload: async () => answer } as never;
+			out++;
+			try {
+				const answer = await session.handle(method, at.pathname.replace("/api", ""), {
+					query: Object.fromEntries(at.searchParams),
+					...(typeof init.body === "string" ? { body: JSON.parse(init.body) } : {}),
+				});
+				return { ok: true, status: 200, statusText: "", payload: async () => answer } as never;
+			} finally {
+				out--;
+			}
 		},
 		events: () => ({ addEventListener: () => undefined, close: () => undefined }),
 	});
@@ -135,7 +141,11 @@ async function editor() {
 		return { ...scene, stamp: tree.stamp, outline: tree.outline };
 	};
 	controller.setPlace(await read());
-	const settle = () => new Promise((r) => setTimeout(r, 30));
+	/** Once every request is answered and its answer taken, however long the host was about it. */
+	const settle = async () => {
+		for (let quiet = 0; quiet < 3; quiet = out > 0 ? 0 : quiet + 1)
+			await new Promise((r) => setTimeout(r, 1));
+	};
 	const at = (name: string) => inside.place.outline.nodes.findIndex((n) => n[1] === name);
 	const drawn = () => setScene.mock.lastCall?.[0] as PlaceScene;
 	const change = async (body: object) => {
@@ -179,8 +189,13 @@ describe("into it and out again", () => {
 
 		const rig = e.at("Rig");
 		e.controller.select([rig]);
+		const given = e.setScene.mock.calls.length;
 		e.controller.isolate();
+		// Its lights with it from the first, before the host has been heard from.
+		expect(e.drawn().lights?.length).toBeGreaterThan(0);
 		await e.settle();
+		for (const [scene] of e.setScene.mock.calls.slice(given))
+			expect(scene.lights).toBe(e.drawn().lights);
 		const shown = parts(e.drawn());
 		expect(shown).toEqual(["Glass", "Hull", "Wheel"].map(e.at).sort((a, b) => a - b));
 		expect(shown.length).toBeLessThan(whole.length);
@@ -194,8 +209,6 @@ describe("into it and out again", () => {
 		expect(e.controller.cameraPose()).not.toEqual(pose);
 		// The place's own camera is where it was, for what keeps it.
 		expect(e.controller.wholeCamera.cameraPose()).toEqual(pose);
-		// Its lights with it, which only the host's scene of it says.
-		expect(e.drawn().lights?.length).toBeGreaterThan(0);
 
 		e.controller.showWhole();
 		expect(parts(e.drawn())).toEqual(whole);
@@ -309,6 +322,8 @@ describe("the place changed meanwhile", () => {
 		const wheel = e.at("Wheel");
 		e.controller.isolate([e.at("Rig")]);
 		await e.settle();
+		const { lights } = e.drawn();
+		expect(lights?.length).toBeGreaterThan(0);
 		const { next } = await e.change({
 			kind: "transform",
 			index: wheel,
@@ -319,6 +334,8 @@ describe("the place changed meanwhile", () => {
 		await e.settle();
 		const { data } = e.drawn().kinds.cylinder;
 		expect(data[10]).toBe(9);
+		// The very list of lights, as none of them moved: its grid is not made again.
+		expect(e.drawn().lights).toBe(lights);
 		expect(parts(e.drawn()).length).toBe(3);
 		e.controller.showWhole();
 		expect(e.drawn().kinds.cylinder.data[10]).toBe(9);

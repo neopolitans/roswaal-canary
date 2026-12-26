@@ -54,6 +54,7 @@ import {
 	highlightGhosts,
 	isSketchbookStyle,
 	lightOf,
+	lightPart,
 	MESH_SLOT,
 	PARTS,
 	type PartRow,
@@ -194,6 +195,7 @@ const FIELD_FROM: Record<SceneField, number> = {
 	images: IMAGES,
 	meshes: 0,
 	lights: LIGHTS,
+	lightParts: LIGHTS,
 	unions: 0,
 	unionsDrawn: 0,
 	unionCuts: 0,
@@ -547,6 +549,8 @@ export class KeptScene {
 	private locked: number[] = [];
 	private images: SceneImage[] = [];
 	private lights: number[] = [];
+	/** The part each is in, by its id. */
+	private lightParts: number[] = [];
 	private beams: SceneBeam[] = [];
 	private emitters: SceneEmitter[] = [];
 	private attachments: SceneAttachment[] = [];
@@ -1134,7 +1138,10 @@ export class KeptScene {
 		if (dirt & PIVOTS) this.pivots = {};
 		if (dirt & LOCKED) this.locked = [];
 		if (dirt & IMAGES) this.images = [];
-		if (dirt & LIGHTS) this.lights = [];
+		if (dirt & LIGHTS) {
+			this.lights = [];
+			this.lightParts = [];
+		}
 		if (dirt & EFFECTS) {
 			this.beams = [];
 			this.emitters = [];
@@ -1156,7 +1163,11 @@ export class KeptScene {
 			if (dirt & LOCKED && extra.locked) this.locked.push(id);
 			if (dirt & COUNT && extra.transparent) this.transparent++;
 			if (dirt & IMAGES && extra.images) for (const image of extra.images) this.images.push(image);
-			if (dirt & LIGHTS && extra.light) for (const value of extra.light) this.lights.push(value);
+			if (dirt & LIGHTS && extra.light) {
+				for (const value of extra.light) this.lights.push(value);
+				const part = lightPart(this.nodes[slot]);
+				this.lightParts.push((part && this.idOf(part)) ?? -1);
+			}
 			if (dirt & EFFECTS) {
 				if (extra.beam) this.beams.push(extra.beam);
 				if (extra.emitter) this.emitters.push(extra.emitter);
@@ -1192,7 +1203,10 @@ export class KeptScene {
 			...(this.meshes.length > 0 ? { meshes: this.meshes } : {}),
 			...(this.locked.length > 0 ? { locked: this.locked } : {}),
 		};
-		if (this.lights.length > 0) base.lights = this.lights;
+		if (this.lights.length > 0) {
+			base.lights = this.lights;
+			base.lightParts = this.lightParts;
+		}
 		if (this.beams.length > 0 || this.emitters.length > 0)
 			base.effects = { beams: this.beams, emitters: this.emitters };
 		if (this.attachments.length > 0 || this.joints.length > 0)

@@ -28,6 +28,7 @@ import {
 } from "../../core/isolate.js";
 import type { LightingParams } from "../../core/lighting.js";
 import type { PlaceScene } from "../../core/scene.js";
+import { sameNumbers } from "../sceneApi.js";
 import { type GridLook, gridOrigin, strongEvery } from "./alignGrid.js";
 import { type Box, fitDistance } from "./fitBox.js";
 
@@ -120,6 +121,8 @@ export class Isolation {
 	readonly bare: boolean;
 	/** What only a scene of them alone says: see `needsModelScene`. */
 	extras: ModelExtras = {};
+	/** The lights last shown. */
+	private lights: number[] | undefined;
 	/** The last numbering followed for certain, and the roots by it. */
 	private sure: { nodes: Nodes; roots: number[] };
 	private nodes: Nodes;
@@ -191,7 +194,12 @@ export class Isolation {
 
 	/** The part of `scene`, the place's, that is shown. */
 	of(scene: PlaceScene): PlaceScene {
-		return onlyRows(scene, this.ids, this.extras);
+		const shown = onlyRows(scene, this.ids, this.extras);
+		// The list it had where its lights are as they were: the grid made for them is that list's.
+		if (this.lights && shown.lights && sameNumbers(this.lights, shown.lights))
+			shown.lights = this.lights;
+		this.lights = shown.lights;
+		return shown;
 	}
 
 	/** Whether the host is to be asked for the scene of them alone as well. */

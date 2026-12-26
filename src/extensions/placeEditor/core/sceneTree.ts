@@ -40,6 +40,7 @@ const LISTS = {
 	images: 1,
 	meshes: 1,
 	lights: 20,
+	lightParts: 1,
 	unions: 1,
 	unionsDrawn: 1,
 	unionCuts: 1,
@@ -173,6 +174,8 @@ const NUMBERED: {
 	images: (images, to) => itemsBy(images, "part", to),
 	meshes: same,
 	lights: same,
+	// Beside `lights`, one for one: a part gone is -1, as its light is still listed.
+	lightParts: (parts, to) => parts.map(to),
 	unions: (unions, to) =>
 		unions.filter((use) => to(use.id) >= 0).map((use) => renumberedUnion(use, to(use.id))),
 	unionsDrawn: idsBy,

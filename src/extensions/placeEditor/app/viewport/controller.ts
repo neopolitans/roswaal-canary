@@ -4245,7 +4245,6 @@ export class ViewportController {
 			(scene) => {
 				if (this.isolation !== isolation || this.host?.stamp !== stamp) return;
 				const extras = {
-					lights: scene.lights,
 					adornments: scene.adornments,
 					highlights: scene.highlights,
 				};

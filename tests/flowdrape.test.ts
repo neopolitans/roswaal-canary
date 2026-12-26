@@ -1,0 +1,346 @@
+/**
+ * A line lying on what is under it (src/core/flow/drape.ts): how much of its
+ * pieces' undersides the ground comes through, before and after, and that it
+ * lies on it rather than over it.
+ */
+
+import { describe, expect, it } from "vitest";
+import {
+	cutsInto,
+	type DrawnPoint,
+	drape,
+	drapePath,
+	draper,
+	type Ground,
+	groundOf,
+	grounds,
+} from "../src/core/flow/drape.js";
+import {
+	type FlowShape,
+	PATH_STYLE,
+	type PathPoint,
+	type PathShape,
+	type PathStyle,
+	type RingsShape,
+	readRecipe,
+	type Vec,
+} from "../src/core/flow/recipe.js";
+import { shapePieces } from "../src/core/flow/shape.js";
+import { moveShape, spinShape } from "../src/core/flow/transform.js";
+import { add, dot, length, mix, someRings, sub, tidy, unit, type V } from "./flowshapes.js";
+
+const UP: Vec = [0, 1, 0];
+const block = (p: Vec, s: Vec): FlowShape => ({ type: "blocks", blocks: [{ p, s, c: "#808080" }] });
+const floor = block([0, -0.5, 0], [80, 1, 80]);
+const style: PathStyle = { ...PATH_STYLE, w0: 1.4, w1: 1.4, w2: 1.4, lie: "on" };
+const lineOf = (points: V[], s: Partial<PathStyle> = {}): PathShape =>
+	tidy({
+		type: "path",
+		pts: points.map(([x, y, z]) => ({ p: [x, y, z] as Vec })),
+		face: UP,
+		s: { ...PATH_STYLE, ...s },
+	});
+const ground = (...shapes: FlowShape[]): Ground => groundOf(shapes.flatMap((f) => shapePieces(f)));
+
+/** What a pen gives: rays from `eye` through places between `through`, to where they meet the ground or there in the air. */
+function pen(on: Ground, eye: Vec, through: V[], each = 60): DrawnPoint[] {
+	const out: DrawnPoint[] = [];
+	for (let i = 0; i + 1 < through.length; i++)
+		for (let k = 0; k <= (i + 2 === through.length ? each : each - 1); k++) {
+			const at = mix(through[i], through[i + 1], k / each) as Vec;
+			const hit = on(eye, unit(sub(at, eye)) as Vec, 300);
+			out.push(hit ? { p: hit.p, n: hit.n } : { p: at });
+		}
+	return out;
+}
+
+/** A pen drawn over surfaces from one place to the next, each with the way it faces. */
+const along = (places: [V, Vec][]): DrawnPoint[] =>
+	places.slice(0, -1).flatMap(([a, n], i) => {
+		const b = places[i + 1][0];
+		const m = Math.ceil(length(sub(b, a)) / 0.25);
+		return Array.from({ length: m }, (_, k) => ({ p: mix(a, b, k / m) as Vec, n }));
+	});
+
+const skirt = tidy({
+	...someRings(1),
+	rings: [
+		{ y: 9, rx: 1.6, rz: 1.6, x: 0, z: 0 },
+		{ y: 5, rx: 3, rz: 3, x: 0, z: 0 },
+		{ y: 0, rx: 6, rz: 6, x: 0, z: 0 },
+	],
+	s: {
+		...someRings(1).s,
+		sides: 9,
+		rows: 8,
+		fold: 0.16,
+		turn: 20,
+		tip: 3,
+		thick: 0.3,
+		overlap: 0.1,
+	},
+} satisfies RingsShape);
+const RIBBON: V[] = [
+	[-1, 0.15, -10],
+	[1, 0.15, -3],
+	[-1, 0.15, 4],
+	[2, 0.15, 10],
+];
+const ribbon = lineOf(RIBBON, { w0: 2, w1: 2, w2: 2 });
+const LOG: V[] = [
+	[0, 1.5, -8],
+	[0, 1.5, 8],
+];
+const log = lineOf(LOG, { shape: "round", w0: 3, w1: 3, w2: 3, piece: 3 });
+const box = block([0, 1.5, 0], [5, 3, 6]);
+const above: Vec = [0, 40, 1];
+const across: V[] = [
+	[-8, 0, -1],
+	[8, 0, 1.5],
+];
+const straight: V[] = [
+	[-8, 0, 0],
+	[8, 0, 0],
+];
+const UP_AND_OVER: [V, Vec][] = [
+	[[-9, 0, 1], UP],
+	[
+		[-2.5, 0, 1],
+		[-1, 0, 0],
+	],
+	[[-2.5, 3, 1], UP],
+	[
+		[2.5, 3, -1],
+		[1, 0, 0],
+	],
+	[[2.5, 0, -1], UP],
+	[[9, 0, -1], UP],
+];
+const TO_THE_WALL: V[] = [
+	[-6, 0, 6],
+	[-1, 0, -1],
+	[1, 5, -2.5],
+	[3, 7, -2.5],
+];
+const ROUND_THE_SKIRT: V[] = [
+	[-8, 2, 5],
+	[0, 3.5, 5],
+	[8, 2, 4],
+];
+const OVER_ITSELF: V[] = [
+	[-7, 0, -3],
+	[5, 0, -2],
+	[6, 0, 3],
+	[0, 0, 4],
+	[-1, 0, -7],
+	[-2, 0, -8],
+];
+const drawnOver = (on: Ground, eye: Vec, through: V[]): [Ground, DrawnPoint[]] => [
+	on,
+	pen(on, eye, through),
+];
+const overRibbon = () => drawnOver(ground(floor, ribbon), above, across);
+/** Each a ground, and a line drawn over it. */
+const SCENES: Record<string, () => [Ground, DrawnPoint[]]> = {
+	"a narrow ribbon": overRibbon,
+	"a box, from above it": () => drawnOver(ground(floor, box), above, across),
+	"a box, up it and down": () => [ground(floor, box), along(UP_AND_OVER)],
+	"the floor and up a wall": () =>
+		drawnOver(ground(floor, block([0, 4, -3], [12, 8, 1])), [3, 14, 24], TO_THE_WALL),
+	"a cylinder": () => drawnOver(ground(floor, log), [-3, 22, 14], across),
+	"the folds of a skirt": () => drawnOver(ground(floor, skirt), [2, 9, 26], ROUND_THE_SKIRT),
+	"an edge, the air, and on again": () =>
+		drawnOver(
+			ground(block([-6, -0.5, 0], [10, 1, 30]), block([9, -0.5, 0], [8, 1, 30])),
+			above,
+			across,
+		),
+	itself: () => drawnOver(ground(floor), above, OVER_ITSELF),
+};
+
+const drawn = (pts: PathPoint[], s: PathStyle = style): PathShape => ({
+	type: "path",
+	pts,
+	face: UP,
+	s,
+});
+const lying = (f: PathShape) => shapePieces(f).filter((q) => q.g !== 1 && !q.lining);
+/** The share of its pieces' undersides that ground comes through by more than a hair, and the deepest that is. */
+function cut(pts: PathPoint[], on: Ground, s = style): { share: number; deepest: number } {
+	const all = lying(drawn(pts, s)).flatMap((q) => cutsInto(q, on));
+	return { share: all.filter((v) => v > 0.03).length / all.length, deepest: Math.max(...all) };
+}
+/** How far over the ground the middles of its undersides are, in order of that; those over nothing left out. */
+const gaps = (pts: PathPoint[], on: Ground, s = style): number[] =>
+	lying(drawn(pts, s))
+		.flatMap((q) => {
+			const thick = q.g === 2 || q.g === 3 ? q.s[1] : q.s[2];
+			const out = q.g === 2 || q.g === 3 ? q.y : q.z;
+			const at = add(q.p, out, 0.01 - thick / 2) as Vec;
+			const hit = on(at, out.map((v) => -v) as Vec, 6);
+			return hit ? [length(sub(hit.p, at))] : [];
+		})
+		.sort((a, b) => a - b);
+/** As it would be with no thought of the ground: some of the pen's points, and no more. */
+const plain = (points: DrawnPoint[]) =>
+	points.filter((_, i) => i % 8 === 0 || i === points.length - 1).map(({ p }) => ({ p }));
+/** How far the furthest of `these` is from the nearest piece of a line. */
+const strays = (these: V[], line: PathShape) => {
+	const all = shapePieces(line);
+	return Math.max(...these.map((p) => Math.min(...all.map((q) => length(sub(q.p, p))))));
+};
+
+describe.each(Object.keys(SCENES))("a line drawn over %s", (name) => {
+	const [on, points] = SCENES[name]();
+	const line = drape(points, on, style);
+
+	it("lies on it, and does not cut into it", () => {
+		expect(cut(plain(points), on).share).toBeGreaterThan(0.4);
+		const now = cut(line, on);
+		// Under a fiftieth of all their undersides, and that by less than half a piece's thickness.
+		expect(now.share).toBeLessThan(0.02);
+		expect(now.deepest).toBeLessThan(0.1);
+	});
+	it("is down on it, but where it goes up to something and comes down again", () => {
+		const all = gaps(line, on);
+		// Tipped pieces stand on one end, so that their middles are a little over it.
+		expect(all[all.length >> 1]).toBeLessThan(0.25);
+	});
+	it("is nearly as it will be while it is drawn, and has no more points than it needs", () => {
+		const live = draper(on, style);
+		for (let n = 1; n <= points.length; n += 3) live.lay(points.slice(0, n));
+		const last = live.lay(points);
+		expect(cut(last, on).share).toBeLessThan(0.06);
+		const done = live.done();
+		expect(cut(done, on).share).toBeLessThan(0.02);
+		expect(
+			strays(
+				last.map((q) => q.p),
+				drawn(done),
+			),
+		).toBeLessThan(1.2);
+		expect(line.length).toBeLessThan(52);
+	});
+	it("faces out of it, and can be read back", () => {
+		for (const { n } of line) expect(length(n as Vec)).toBeCloseTo(1, 6);
+		expect(readRecipe(drawn(line)).problem).toBeUndefined();
+	});
+});
+
+describe("a line laid on the ground", () => {
+	const flat = ground(floor);
+
+	it("leans along a slope, to the side as well as along", () => {
+		const on = ground(spinShape(floor, [1, 0, 0.4], 25, [0, 0, 0]));
+		const out = on([0, 20, 0], [0, -1, 0], 40)?.n as Vec;
+		const line = drape(pen(on, above, across), on, style);
+		for (const { n } of line) expect(dot(n as Vec, out)).toBeGreaterThan(0.999);
+		expect(cut(line, on).deepest).toBeLessThan(0.02);
+	});
+	it("keeps a wide piece's corners clear where one side of it is higher", () => {
+		const on = ground(floor, block([0, 0.4, 2], [40, 0.8, 2]));
+		const wide: PathStyle = { ...style, w0: 4, w1: 4, w2: 4 };
+		const line = drape(pen(on, above, straight), on, wide);
+		expect(cut(line, on, wide).deepest).toBeLessThan(0.05);
+		// On the step to one side and the floor to the other.
+		const middle = line[line.length >> 1];
+		expect(Math.abs((middle.n as Vec)[2])).toBeGreaterThan(0.1);
+	});
+	it("bridges a gap narrower than its pieces, and goes down into a wide one", () => {
+		const lowest = (w: number) => {
+			const [a, b] = [-10 - w / 2, 10 + w / 2];
+			const on = ground(block([a, 0.5, 0], [20, 1, 20]), block([b, 0.5, 0], [20, 1, 20]), floor);
+			return Math.min(...drape(pen(on, above, straight), on, style).map((q) => q.p[1]));
+		};
+		expect(lowest(0.5)).toBeGreaterThan(0.9);
+		expect(lowest(9)).toBeLessThan(0.4);
+	});
+	it("goes on in the air as it was drawn, without a corner where it leaves the ground", () => {
+		const on = ground(block([-6, -0.5, 0], [10, 1, 30]));
+		const line = drape(pen(on, above, straight), on, style);
+		expect(line[line.length - 1].p[0]).toBeCloseTo(8, 1);
+		const plates = lying(drawn(line));
+		for (let i = 1; i < plates.length; i++)
+			expect(dot(plates[i].y, plates[i - 1].y)).toBeGreaterThan(0.93);
+	});
+	it("keeps its distance where it is told to go over", () => {
+		const [on, points] = overRibbon();
+		const all = gaps(drape(points, on, { ...style, lie: "over", off: 1.5 }), on);
+		expect(all[0]).toBeGreaterThan(1.4);
+		expect(all[all.length >> 1]).toBeLessThan(1.7);
+	});
+	it.each(["round", "bead", "scale", "rope"] as const)("lies as well in %s pieces", (shape) => {
+		const [on, points] = overRibbon();
+		const s: PathStyle = { ...style, shape, tip: 0 };
+		const line = drape(points, on, s);
+		expect(cut(line, on, s).deepest).toBeLessThan(0.12);
+		expect(gaps(line, on, s)[0]).toBeLessThan(0.15);
+	});
+	it("carries every number its points had, straight from one to the next", () => {
+		const points: DrawnPoint[] = [
+			{ p: [-6, 0, 0], n: UP, w: 0.5, t: 0.1, thick: 2, roll: 10, hue: 0 },
+			{ p: [0, 0, 0], n: UP, w: 1.5, t: 0.3, thick: 1, roll: 30, hue: 0.4, piece: 2 },
+			{ p: [6, 0, 0], n: UP, w: 0.5, thick: 1, hue: 1 },
+		];
+		for (const q of drape(points, flat, style)) {
+			const x = q.p[0];
+			const at = (a: number, b: number, c: number) =>
+				x < 0 ? a + ((b - a) * (x + 6)) / 6 : b + ((c - b) * x) / 6;
+			expect(q.w).toBeCloseTo(at(0.5, 1.5, 0.5), 1);
+			expect(Math.abs((q.roll ?? 0) - at(10, 30, 0))).toBeLessThan(1);
+			expect(q.hue).toBeCloseTo(at(0, 0.4, 1), 1);
+			expect(q.piece ?? 1).toBeCloseTo(at(1, 2, 1), 1);
+		}
+	});
+	it("keeps its corners", () => {
+		const points: DrawnPoint[] = [
+			{ p: [-6, 0, 0], n: UP },
+			{ p: [0, 0, 0], n: UP, sharp: true },
+			{ p: [0, 0, 6], n: UP },
+		];
+		const corner = drape(points, flat, style).filter((q) => q.sharp);
+		expect(corner).toHaveLength(1);
+		expect(Math.hypot(corner[0].p[0], corner[0].p[2])).toBeLessThan(1e-6);
+	});
+	it("starts anew where the pen's points are others than they were", () => {
+		const live = draper(flat, style);
+		const points = pen(flat, above, across);
+		live.lay(points);
+		const other = points.map((q) => ({ ...q, p: add(q.p, [0, 0, 3]) as Vec }));
+		expect(live.lay(other)).toEqual(draper(flat, style).lay(other));
+	});
+	it("is as it was laid once more on the same ground, and lies on another", () => {
+		const go = <F extends FlowShape>(f: F): F =>
+			moveShape(spinShape(f, UP, 40, [0, 0, 0]), [3, 0, 2]);
+		const [under, points] = overRibbon();
+		const path = tidy(go(drawn(drape(points, under, style))));
+		const on = ground(go(floor), go(ribbon));
+		const again = drapePath(path, on);
+		expect(
+			strays(
+				shapePieces(again).map((q) => q.p),
+				path,
+			),
+		).toBeLessThan(0.75);
+		const both = grounds(on, ground(go(block([0, 0.6, 0], [3, 1.2, 30]))));
+		const higher = drapePath(path, both);
+		const all = lying(higher).flatMap((q) => cutsInto(q, both));
+		expect(all.filter((v) => v > 0.03).length / all.length).toBeLessThan(0.02);
+		expect(drapePath({ ...path, s: { ...path.s, lie: "free" } }, on).pts).toEqual(path.pts);
+	});
+	it("comes round to where it began, closed", () => {
+		const [on] = overRibbon();
+		const round = Array.from({ length: 40 }, (_, i): DrawnPoint => {
+			const a = (i / 40) * 2 * Math.PI;
+			const hit = on([Math.sin(a) * 4, 20, Math.cos(a) * 4], [0, -1, 0], 40);
+			return { p: hit?.p as Vec, n: hit?.n as Vec };
+		});
+		const plates = lying({ ...drawn(drape(round, on, style, true)), closed: true });
+		const all = plates.flatMap((q) => cutsInto(q, on));
+		expect(all.filter((v) => v > 0.03).length / all.length).toBeLessThan(0.02);
+		plates.forEach((q, i) => {
+			expect(length(sub(q.p, plates[(i + 1) % plates.length].p))).toBeLessThan(1.9);
+			expect(Math.abs(Math.hypot(q.p[0], q.p[2]) - 4)).toBeLessThan(0.5);
+		});
+	});
+});

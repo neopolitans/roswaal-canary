@@ -138,6 +138,9 @@ export interface Strays {
 export const PATH_PIECES = ["plate", "rope", "scale", "round", "bead", "fin"] as const;
 export type PathPieceKind = (typeof PATH_PIECES)[number];
 
+export const LINE_LIES = ["on", "over", "free"] as const;
+export type LineLies = (typeof LINE_LIES)[number];
+
 export interface PathStyle {
 	/** A piece's length in studs, and how much of it the next covers. */
 	piece: number;
@@ -167,6 +170,9 @@ export interface PathStyle {
 	shape: PathPieceKind;
 	/** Gaps between plates are closed. */
 	close: boolean;
+	/** How it goes over what is under it: lying on that, `off` studs clear of it, or as it was drawn. That where left out. */
+	lie?: LineLies;
+	off?: number;
 	c1: string;
 	c2: string;
 	/** In place of c1 and c2. */
@@ -607,6 +613,7 @@ function pathOf(from: Loose): PathShape {
 		v === undefined ? numbers.thick : number(v, PATH_RANGES.thick, "An end's thickness");
 	const thick0 = thickAt(s.thick0);
 	const thick2 = linked ? thick0 : thickAt(s.thick2);
+	const lie = s.lie === undefined ? "free" : oneOf(s.lie, LINE_LIES, "How it lies");
 	const face = from.face === undefined ? ([0, 0, 1] as Vec) : vec(from.face, AXIS, "The facing");
 	const pts = list(from.pts, FLOW_COUNTS.points, "Points");
 	return {
@@ -647,6 +654,10 @@ function pathOf(from: Loose): PathShape {
 			...(thick2 === numbers.thick ? {} : { thick2 }),
 			...(strands === 1 ? {} : { strands }),
 			...(wind === WIND ? {} : { wind }),
+			...(lie === "free" ? {} : { lie }),
+			...(s.off === undefined
+				? {}
+				: { off: number(s.off, [0, 200, STUDS], "How far off it lies") }),
 			wavy: flag(s.wavy, PATH_STYLE.wavy, "Wavy"),
 			shape:
 				s.shape === undefined ? PATH_STYLE.shape : oneOf(s.shape, PATH_PIECES, "The kind of piece"),

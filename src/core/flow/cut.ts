@@ -13,6 +13,18 @@
 
 import { type PieceWriter, WEDGE } from "./pieces.js";
 
+/** `array`, or a larger one: what was in it is not kept. */
+export const roomy = (
+	array: Float64Array<ArrayBuffer>,
+	words: number,
+): Float64Array<ArrayBuffer> =>
+	array.length >= words ? array : new Float64Array(Math.ceil(words * 1.5));
+
+/** How thick a skin that is seen through may be: thicker, and the edges of its pieces show. */
+export const CLEAR = 0.15;
+export const skinThick = (s: { transparency?: number }, thick: number): number =>
+	s.transparency ? Math.min(thick, CLEAR) : thick;
+
 /** Anything narrower than this, in studs, is not made. */
 export const LEAST = 0.004;
 /** How far a piece may stand out where that saves another: a quarter of its thickness, a tenth of a stud at most. */
@@ -232,6 +244,101 @@ export function trapezoid(
 		out.add(R, 0, ink, kind);
 	}
 	return true;
+}
+
+const FX = new Float64Array(4);
+const FY = new Float64Array(4);
+
+/**
+ * Four corners in order as a flat shape with its two sides from `a` to `b`
+ * and from `d` to `c`, written at the start of `F`. How many of its ends
+ * slant, or -1 where it is not one: not flat enough, or those sides not along
+ * each other.
+ */
+function flatten(P: Float64Array, a: number, b: number, c: number, d: number): number {
+	FC[0] = a;
+	FC[1] = b;
+	FC[2] = c;
+	FC[3] = d;
+	const F = FLATTENED;
+	let across = 0;
+	let up = 0;
+	let along = 0;
+	for (let q = 0; q < 3; q++) {
+		F[q] = (P[a + q] + P[b + q] + P[c + q] + P[d + q]) / 4;
+		F[3 + q] = P[b + q] - P[a + q] + (P[c + q] - P[d + q]);
+		F[6 + q] = P[d + q] - P[a + q] + (P[c + q] - P[b + q]);
+		across += F[3 + q] ** 2;
+	}
+	across = Math.sqrt(across);
+	if (across < 1e-4) return -1;
+	for (let q = 0; q < 3; q++) {
+		F[3 + q] /= across;
+		along += F[6 + q] * F[3 + q];
+	}
+	for (let q = 0; q < 3; q++) {
+		F[6 + q] -= F[3 + q] * along;
+		up += F[6 + q] ** 2;
+	}
+	up = Math.sqrt(up);
+	if (up < 1e-4) return -1;
+	for (let q = 0; q < 3; q++) F[6 + q] /= up;
+	const zx = F[4] * F[8] - F[5] * F[7];
+	const zy = F[5] * F[6] - F[3] * F[8];
+	const zz = F[3] * F[7] - F[4] * F[6];
+	const thick = ink[THICK];
+	for (let k = 0; k < 4; k++) {
+		const x = P[FC[k]] - F[0];
+		const y = P[FC[k] + 1] - F[1];
+		const z = P[FC[k] + 2] - F[2];
+		if (Math.abs(x * zx + y * zy + z * zz) > thick * FLAT) return -1;
+		FX[k] = x * F[3] + y * F[4] + z * F[5];
+		FY[k] = x * F[6] + y * F[7] + z * F[8];
+	}
+	const little = slack(thick);
+	if (Math.abs(FY[0] - FY[1]) > little || Math.abs(FY[2] - FY[3]) > little) return -1;
+	if (FY[3] - FY[0] < LEAST || FY[2] - FY[1] < LEAST) return -1;
+	const low = Math.min(FY[0], FY[1]);
+	const high = Math.max(FY[2], FY[3]);
+	const left = (FX[3] - FX[0]) / (FY[3] - FY[0]);
+	const right = (FX[2] - FX[1]) / (FY[2] - FY[1]);
+	for (let q = 0; q < 3; q++) F[q] += (F[6 + q] * (low + high)) / 2;
+	F[9] = high - low;
+	F[10] = FX[0] + (low - FY[0]) * left;
+	F[11] = FX[1] + (low - FY[1]) * right;
+	F[12] = FX[3] + (high - FY[3]) * left;
+	F[13] = FX[2] + (high - FY[2]) * right;
+	if (Math.min(F[11], F[13]) - Math.max(F[10], F[12]) < -1e-6) return -1;
+	return Number(Math.abs(F[10] - F[12]) > little) + Number(Math.abs(F[11] - F[13]) > little);
+}
+const FC = new Int32Array(4);
+const FLATTENED = new Float64Array(FLAT_WORDS);
+
+/**
+ * A facet of a skin, its four corners in order: met exactly in as few pieces
+ * as it can be, one where it is square, two or three where two of its sides
+ * are along each other, else two triangles.
+ */
+export function facet(
+	out: PieceWriter,
+	P: Float64Array,
+	a: number,
+	b: number,
+	c: number,
+	d: number,
+	kind: number,
+): void {
+	const one = flatten(P, a, b, c, d);
+	if (one !== 0) {
+		const other = flatten(P, b, c, d, a);
+		if (other < 0 || (one > 0 && one <= other)) {
+			if (one < 0 || flatten(P, a, b, c, d) < 0) {
+				twoTriangles(out, P, a, b, c, d, kind);
+				return;
+			}
+		}
+	}
+	trapezoid(out, FLATTENED, 0, kind, WHOLE);
 }
 
 /** Turns the wedge in `R` to one end of a trapezoid: standing on its lower side, or its upper, and facing in. */

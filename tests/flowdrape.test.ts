@@ -227,6 +227,64 @@ describe.each(Object.keys(SCENES))("a line drawn over %s", (name) => {
 	});
 });
 
+describe("a line that fits what it lies on", () => {
+	const flat = ground(floor);
+
+	it("bends a wide ribbon across to lie round a post, in as few pieces as do it, and a flat floor's not at all", () => {
+		const post = ground(
+			lineOf(
+				[
+					[0, 0, -20],
+					[0, 0, 20],
+				],
+				{ shape: "round", piece: 42, w0: 3, w1: 3, w2: 3 },
+			),
+		);
+		// Along the post, so that its width goes round it.
+		const s: PathStyle = { ...style, w0: 2.6, w1: 2.6, w2: 2.6, tip: 0, thick: 0.16 };
+		const points = along([
+			[[0, 1.5, -8], UP],
+			[[0, 1.5, 8], UP],
+		]);
+		const line = drape(points, post, s);
+		const middle = line[line.length >> 1];
+		expect(middle.bow).toBeGreaterThan(0.1);
+		expect(cut(line, post, s).deepest).toBeLessThan(0.08);
+		// Its edges come down to the post, which a flat one's would be over by half a stud.
+		const over = shapePieces(drawn(line, s)).map((q) => {
+			const from = add(q.p, q.z, -q.s[2] / 2) as Vec;
+			const hit = post(from, q.z.map((v) => -v) as Vec, 5);
+			return hit ? length(sub(hit.p, from)) : 5;
+		});
+		expect(Math.max(...over)).toBeLessThan(0.2);
+		expect(over.length).toBeLessThan((16 / (s.piece * (1 - s.overlap))) * 3 + 4);
+		for (const q of drape(
+			points.map((one) => ({ ...one, p: [one.p[0], 0, one.p[2]] as Vec })),
+			flat,
+			s,
+		))
+			expect(q.bow).toBeUndefined();
+	});
+	it("does not take what is right behind it for something to climb, coming down off a ledge", () => {
+		const on = ground(floor, block([0, 0.35, 0], [4, 0.7, 18]));
+		const points = pen(
+			on,
+			[0, 60, 0.1],
+			[
+				[-9, 0, 0],
+				[9, 0, 1],
+			],
+			200,
+		);
+		for (const shape of ["round", "plate"] as const) {
+			const s: PathStyle = { ...style, shape, piece: 0.9, w0: 0.45, w1: 0.45, w2: 0.45 };
+			const after = drape(points, on, s).filter((q) => q.p[0] > 2);
+			for (let i = 1; i < after.length; i++)
+				expect(after[i].p[1]).toBeLessThan(after[i - 1].p[1] + 0.03);
+		}
+	});
+});
+
 describe("a line laid on the ground", () => {
 	const flat = ground(floor);
 

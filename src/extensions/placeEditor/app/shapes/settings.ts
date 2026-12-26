@@ -17,12 +17,14 @@ import {
 	RINGS_CURVES,
 	RINGS_RANGES,
 	type RingsShape,
+	SHAPE_NAMES,
 } from "../../../../core/flow/recipe.js";
 import type { ColorKeypoint, NumberKeypoint } from "../../../../core/rbx/dom.js";
 import { stopsOf } from "./sculpture.js";
 
-/** A shape with a style to set. */
-export type Styled = Exclude<FlowShape, { type: "blocks" }>;
+/** A shape with a style to set here. Water has none yet. */
+export type Styled = PathShape | RingsShape;
+export const isStyled = (f: FlowShape): f is Styled => f.type === "path" || f.type === "rings";
 export type Unit = "studs" | "%" | "°" | "";
 
 export interface NumberRow {
@@ -258,7 +260,7 @@ export const LOOKS: Record<Styled["type"], Look> = { path: PATH, rings: RINGS };
 
 /** What a shape is called: a closed path is a loop. */
 export function nameOfShape(f: FlowShape): string {
-	if (f.type === "blocks") return "Blocks";
+	if (!isStyled(f)) return SHAPE_NAMES[f.type];
 	return f.type === "path" && f.closed ? "Loop" : LOOKS[f.type].name;
 }
 

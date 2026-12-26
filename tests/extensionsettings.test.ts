@@ -16,6 +16,7 @@ import {
 import { PREFERENCES_KEY } from "../src/app/preferences.js";
 import { parseVersion } from "../src/core/version.js";
 import { EXTENSIONS, PLACE_EDITOR } from "../src/extensions/index.js";
+import { GIZMO_CUSTOM_DEFAULT } from "../src/extensions/placeEditor/gizmoColours.js";
 
 function memory(entries: Record<string, unknown> = {}) {
 	const kept = new Map(Object.entries(entries).map(([k, v]) => [k, JSON.stringify(v)]));
@@ -62,6 +63,8 @@ describe("an extension's settings", () => {
 			altClickSteps: false,
 			fitTerrain: true,
 			gizmoSize: "1.0",
+			gizmoColours: "standard",
+			gizmoCustom: GIZMO_CUSTOM_DEFAULT,
 			keepPivotEdit: false,
 			glassHides: true,
 			postEffects: true,

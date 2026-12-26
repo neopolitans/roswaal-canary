@@ -386,6 +386,14 @@ export function settingsPage(): DocPage {
 						"0.1× to 10×, and 1× by default, for Move, Rotate, Scale and Pivot. Larger handles are easier to grab.",
 					],
 					[
+						"Gizmo colours",
+						"**Standard**, the default, **Red-green colour blind**, **Blue-yellow colour blind**, **High contrast** or **Custom**, for handles, outlines, axes and other marks over a place.",
+					],
+					[
+						"Each colour",
+						"The colours in use. Press one to change it: that makes a **Custom** set.",
+					],
+					[
 						"Keep Pivot on after Select",
 						"Off by default: choosing Select turns **Pivot** off. On, it carries on when you go back to Move or Rotate. Select never moves a pivot.",
 					],

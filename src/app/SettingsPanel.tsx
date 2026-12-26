@@ -53,6 +53,7 @@ import {
 	type SettingDecl,
 	shownChoices,
 } from "../extensions/index.js";
+import { ColourSwatches } from "./ColourSwatches.jsx";
 import { cx } from "./cx.js";
 import { ErrorBoundary } from "./ErrorBoundary.jsx";
 import { isChanged, type SettingValue, useExtension } from "./extensionSettings.js";
@@ -1377,7 +1378,8 @@ function ExtensionEditing({
 						key={decl.key}
 						decl={decl}
 						value={extension.values[decl.key]}
-						onChange={(value) => extension.set(decl.key, value)}
+						values={extension.values}
+						onChange={(value, key = decl.key) => extension.set(key, value)}
 						onReset={() => extension.reset(decl.key)}
 					/>
 				)),
@@ -2028,7 +2030,8 @@ function ExtensionSubPage({
 							decl={decl}
 							showNegative={extension.values[NEGATIVE_IMPACT_KEY] === true}
 							value={extension.values[decl.key]}
-							onChange={(value) => extension.set(decl.key, value)}
+							values={extension.values}
+							onChange={(value, key = decl.key) => extension.set(key, value)}
 							onReset={() => extension.reset(decl.key)}
 						/>
 					))}
@@ -2072,17 +2075,33 @@ function ExtensionResults({ manifest, query }: { manifest: ExtensionManifest; qu
 function DeclaredSetting({
 	decl,
 	value,
+	values,
 	showNegative = false,
 	onChange,
 	onReset,
 }: {
 	decl: SettingDecl;
 	value: SettingValue;
+	/** Every setting of the extension's, for one that goes by another. */
+	values: Readonly<Record<string, SettingValue>>;
 	/** Choices marked as slowing tested devices shown: see NEGATIVE_IMPACT_KEY. */
 	showNegative?: boolean;
-	onChange: (value: SettingValue) => void;
+	/** This setting's, or `key`'s. */
+	onChange: (value: SettingValue, key?: string) => void;
 	onReset: () => void;
 }) {
+	if (decl.type === "colours")
+		return (
+			<Row label={decl.title} help={decl.help} detail={decl.detail}>
+				<ColourSwatches
+					swatches={decl.swatches(values)}
+					onPick={(index, rgb) => {
+						for (const [key, next] of Object.entries(decl.picked(values, index, rgb)))
+							onChange(next, key);
+					}}
+				/>
+			</Row>
+		);
 	// What a choice comes to here, where the extension works that out as Settings draws.
 	const shown = decl.type === "choice" ? (decl.labels?.() ?? {}) : {};
 	const labelOf = (choice: { value: string; label: string }) => shown[choice.value] ?? choice.label;
@@ -2113,14 +2132,14 @@ function DeclaredSetting({
 				<Toggle
 					on={value === true}
 					label={value === true ? decl.on : decl.off}
-					onChange={onChange}
+					onChange={(on) => onChange(on)}
 				/>
 			) : decl.slider ? (
 				<StepSlider
 					label={decl.title}
 					stops={choices.map((choice) => ({ value: choice.value, text: labelOf(choice) }))}
 					value={String(value)}
-					onChange={onChange}
+					onChange={(next) => onChange(next)}
 				/>
 			) : choices.length <= 4 ? (
 				<div className="segmented">

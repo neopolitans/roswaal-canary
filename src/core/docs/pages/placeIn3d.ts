@@ -200,7 +200,8 @@ export function placeEditorMovingPage(): DocPage {
 				text:
 					"What is picked is outlined by a box that turns with it. **Settings › Editing places › " +
 					"Outline shape** keeps the box square to the world, or traces the edge of what is " +
-					"picked. Parts in front hide the outline unless **See outline through parts** is on. " +
+					"picked. Parts in front hide the outline unless **See outline through parts** is on, " +
+					"which shows it fainter there. " +
 					"One thing picked shows its pivot as a white dot, over everything in front of it.",
 			},
 			{ t: "h", level: 2, text: "The menu" },
@@ -286,8 +287,8 @@ export function placeEditorMovingPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"**Tiled duplicates…** in the menu, or **Tile** over the bar, shows the copies in " +
-					"blue before they are made. Drag an arrow for more of them and the ball for the gap, " +
+					"**Tiled duplicates…** in the menu, or **Tile** over the bar, shows the copies, tinted " +
+					"and outlined, before they are made. Drag an arrow for more of them and the ball for the gap, " +
 					"or press a number to type it. **Make**, or `Enter`, makes them; **Cancel**, or " +
 					"`Esc`, changes nothing.",
 			},
@@ -485,6 +486,31 @@ export function placeEditorEditingPage(): DocPage {
 					"Handle size** draws them larger or smaller. A Locked part stays put. While a " +
 					"handle is dragged, how far it has gone shows by the pointer, above a finger: " +
 					"`+12 X` studs, `+45° Z`, a part's change of size, or `×1.50` for a model scaled whole.",
+			},
+			{
+				t: "p",
+				text:
+					"The handle under the pointer is drawn thicker, and the one held turns white while the " +
+					"others thin out. A handle behind a part shows fainter through it.",
+			},
+			{ t: "h", level: 2, text: "Gizmo colours" },
+			{
+				t: "p",
+				text:
+					"**Gizmo colours** sets the colours of handles, outlines, axes, Attachments and copies " +
+					"not made yet. It is in **Settings › Editing places**, and in the Rendering panel under " +
+					"**Gizmos**. Changes show at once.",
+			},
+			{
+				t: "table",
+				head: ["Choice", "Its colours"],
+				rows: [
+					["Standard", "Red X, green Y, blue Z"],
+					["Red-green colour blind", "Told apart with deuteranopia and protanopia"],
+					["Blue-yellow colour blind", "Told apart with tritanopia"],
+					["High contrast", "Bright colours with a thicker dark edge"],
+					["Custom", "Your own: press any colour to change it"],
+				],
 			},
 			{ t: "h", level: 2, text: "Snaps" },
 			{
@@ -752,7 +778,7 @@ export function placeEditorRenderingPage(): DocPage {
 				rows: [
 					[
 						"**Gizmos**",
-						"Draws Attachments, welds and constraints over the view, and those of what is picked. Saved camera shows where the camera was when the place was saved",
+						"Draws Attachments, welds and constraints over the view, and those of what is picked. Saved camera shows where the camera was when the place was saved. Behind parts, all but the saved camera show fainter. **Colours** sets the gizmos' colours",
 					],
 					[
 						"**Performance**",

@@ -374,7 +374,7 @@ describe("tiled while it is isolated", () => {
 		expect(rows.count).toBeGreaterThanOrEqual(copies);
 		expect(e.drawn().kinds.block.count).toBe(0);
 		// Twelve lines a copy but the original, and a shade each.
-		expect(e.setGrid.mock.lastCall?.[0]?.marks.length).toBe((copies + (copies - 1) * 12) * 12);
+		expect(e.setGrid.mock.lastCall?.[0]?.marks.length).toBe(copies * 12);
 		e.controller.act("isolate");
 		expect(e.controller.getState().tiling).toBe(tiling);
 		expect(e.drawn().kinds.block.count).toBeGreaterThan(0);

@@ -1,6 +1,6 @@
 /**
  * The Rendering panel's Light ranges: each light near the camera drawn as
- * wire lines over the view, in its own colour dimmed, so what reaches where
+ * wire lines over the view, in its own hue, so what reaches where
  * shows. A PointLight is its range's sphere as three circles; a SpotLight its
  * cone out to its range; a SurfaceLight its face and how far and wide it reaches.
  */
@@ -15,9 +15,6 @@ export const GIZMO_MOST = 40;
 export const GIZMO_STEP = 8;
 /** Segments to a full circle. */
 const SEGMENTS = 32;
-/** A light's colour, brightest channel to this: dimmer than the handles. */
-const DIM = 0.7;
-
 type V = readonly number[];
 
 const add = (a: V, b: V, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -39,10 +36,10 @@ export function across(d: V): [number[], number[]] {
 	return [a, cross(n, a)];
 }
 
-/** A light's colour for its lines: its hue at a fixed brightness, white for one with none. */
+/** A light's colour for its lines: its hue as bright as it goes, white for one with none. */
 export function gizmoColour(colour: V): number[] {
 	const m = Math.max(colour[0], colour[1], colour[2]);
-	return m > 0 ? colour.slice(0, 3).map((c) => (c / m) * DIM) : [DIM, DIM, DIM];
+	return m > 0 ? colour.slice(0, 3).map((c) => c / m) : [1, 1, 1];
 }
 
 /**
@@ -77,9 +74,9 @@ export class Lines {
 		this.out.push(a[0], a[1], a[2], this.col[0], this.col[1], this.col[2]);
 		this.out.push(b[0], b[1], b[2], this.col[0], this.col[1], this.col[2]);
 	}
-	/** An arc about `c` of radius `r`, in the plane of unit `a` and `b`, from angle `from` to `to`. */
-	arc(c: V, a: V, b: V, r: number, from = 0, to = 2 * Math.PI): void {
-		const steps = Math.max(2, Math.ceil((SEGMENTS * Math.abs(to - from)) / (2 * Math.PI)));
+	/** An arc about `c` of radius `r`, in the plane of unit `a` and `b`, from angle `from` to `to`, `segments` to a full circle. */
+	arc(c: V, a: V, b: V, r: number, from = 0, to = 2 * Math.PI, segments = SEGMENTS): void {
+		const steps = Math.max(2, Math.ceil((segments * Math.abs(to - from)) / (2 * Math.PI)));
 		let last = add(add(c, a, r * Math.cos(from)), b, r * Math.sin(from));
 		for (let s = 1; s <= steps; s++) {
 			const t = from + ((to - from) * s) / steps;

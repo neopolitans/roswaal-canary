@@ -25,6 +25,7 @@ import {
 	somePath,
 	someRings,
 	sub,
+	tapered,
 	through,
 	tidy,
 	unit,
@@ -264,6 +265,10 @@ describe("a ribbon shows nothing through it", () => {
 	it("with points rolled, leant, widened and thickened each their own way", () => {
 		all((seed) => posed(seed % 2 ? somePath(seed) : zigzag(seed), seed));
 		all((seed) => posed(someLoop(seed), seed));
+	});
+	it("thinning towards its ends, its pieces longer and shorter, and straying", () => {
+		all((seed) => tapered(seed % 2 ? somePath(seed) : zigzag(seed), seed));
+		all((seed) => tapered(varied(seed % 3 ? somePath(seed) : someLoop(seed), seed), seed));
 	});
 	it("of strands", () => all((seed) => somePath(seed, { strands: 2 + (seed % 3), locks: 1 })));
 });

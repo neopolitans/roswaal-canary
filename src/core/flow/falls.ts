@@ -37,14 +37,22 @@ function wayOf(f: FallShape): Vec {
 const between = (s: FallStyle, j: number, strands: number): number =>
 	j <= 0 || j >= strands ? j / strands : (j + (chance(j, 71) - 0.5) * 0.5 * s.vary) / strands;
 
-/** How far apart the two strands at that edge are `h` of the way down, of a strand's width: they part once, and meet again before they land. */
+/**
+ * How far apart the two strands at that edge are `h` of the way down, of a
+ * strand's width. Most run on together; some part low down and meet again,
+ * and a few of those once more before they land.
+ */
 function apart(s: FallStyle, j: number, strands: number, h: number): number {
-	if (j <= 0 || j >= strands) return 0;
-	const from = 0.1 + 0.3 * chance(j, 72);
-	const to = Math.min(0.94, from + 0.4 + 0.45 * chance(j, 73));
-	const x = (h - from) / (to - from);
-	if (x <= 0 || x >= 1) return 0;
-	return s.part * (0.5 + 0.7 * chance(j, 74)) * Math.sin(Math.PI * x) ** 1.4;
+	if (j <= 0 || j >= strands || chance(j, 72) > 0.2 + 0.5 * s.part) return 0;
+	const lens = (from: number, to: number, wide: number) => {
+		const x = (h - from) / (to - from);
+		return x <= 0 || x >= 1 ? 0 : wide * Math.sin(Math.PI * x) ** 1.4;
+	};
+	const from = 0.32 + 0.22 * chance(j, 73);
+	const to = from + 0.24 + 0.14 * chance(j, 74);
+	const wide = s.part * (0.4 + 0.5 * chance(j, 70));
+	const again = chance(j, 69) < 0.4 ? lens(to + 0.04, Math.min(0.9, to + 0.24), wide * 0.6) : 0;
+	return lens(from, Math.min(to, 0.88), wide) + again;
 }
 
 /** How far that edge has gone to one side there, of a strand's width: the two that meet at it together. */
@@ -139,7 +147,8 @@ export function fallPieces(f: FallShape, out: PieceWriter): void {
 		for (let j = 0; j < strands; j++) {
 			// Each strand is lighter or darker all the way down, and turns to foam sooner or later than the next, a little at a time.
 			const begins = s.foamAt + (chance(j, 78) - 0.5) * 0.3 * s.vary;
-			const streak = chance(j, 77) * 0.35 * s.vary;
+			const band = Math.floor(i / 3 + chance(j, 68) * 3);
+			const streak = chance(j * 40 + band, 77) * 0.3 * s.vary;
 			const turned =
 				s.foamAt < 1
 					? clamp((h - begins) / 0.22 + (chance(j * 40 + i, 80) - 0.5) * 0.5 * s.vary, 0, 1)

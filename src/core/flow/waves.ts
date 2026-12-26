@@ -9,8 +9,8 @@
  */
 
 import { chance, clamp, colourAt, hex, Line, met, RAD, stepsOn, valueAt } from "./along.js";
-import { facet, ink, roomy, skinThick, THICK } from "./cut.js";
-import { facingAt, oneClaw, oneDrop, at as Q, unitAt } from "./foam.js";
+import { facet, ink, partsAC, roomy, skinThick, THICK, triangle } from "./cut.js";
+import { facingAt, oneClaw, oneDrop, at as Q, swing, unitAt } from "./foam.js";
 import { BLOCK, type PieceWriter } from "./pieces.js";
 import type { CurveStop, WaveShape } from "./recipe.js";
 
@@ -54,6 +54,8 @@ interface Cut {
 	lip: number;
 	/** How much further than that the very edge of its lip comes over: no two are alike. */
 	uneven: number;
+	/** How early its lip thins out. In a clear wave, late: two sides close together would be seen as two. */
+	thins: number;
 }
 
 /**
@@ -130,7 +132,7 @@ type V2 = readonly [ahead: number, high: number];
  * over nought. `rows` lengths up the back and round the lip, as many down.
  */
 function outline(rows: number, cut: Cut): void {
-	const { high: H, base, lean, hollow, lip } = cut;
+	const { high: H, base, lean, hollow, lip, thins } = cut;
 	const back = Math.max(2, Math.round(rows * 0.4));
 	const over = rows - back;
 	const last = rows * 2;
@@ -153,7 +155,7 @@ function outline(rows: number, cut: Cut): void {
 	// Round the lip, and under it the same way, nearer its middle by how thick it is there.
 	const under = (k: number, px: number, py: number) => {
 		const w = (k - back) / over;
-		const thick = Math.min(lip, turn.far(w) * 0.7) * (1 - w) ** 0.6;
+		const thick = Math.min(lip, turn.far(w) * 0.7) * (1 - w) ** thins;
 		ahead[last - k] = px + Math.sin(turn.way(w)) * thick;
 		high[last - k] = py - Math.cos(turn.way(w)) * thick;
 	};
@@ -184,6 +186,11 @@ const W = new Float64Array(12);
 function reading(stops: readonly CurveStop[] | undefined, closed: boolean) {
 	return stops && closed ? met(stops) : stops;
 }
+
+/** Of its full height, where a wave is low. */
+const LOW = 0.36;
+/** Whether station `i` is low enough to be drawn in half the pieces. Not with an odd number of rows: its lip's edge would be passed over. */
+const isLow = (i: number, rows: number): boolean => rows % 2 === 0 && grown[i] < LOW;
 
 /** The net of a wave, good until the next is asked for. */
 export function waveNet(f: WaveShape): WaveNet {
@@ -308,8 +315,15 @@ export function waveNet(f: WaveShape): WaveNet {
 			curl: forms[n * 3 + j],
 			hollow: forms[n * 4 + j],
 			lip: forms[n * 5 + j],
+			thins: s.transparency ? 0.6 : 1.1,
 			uneven: (chance(j, 48) - 0.5) * 0.4 * s.vary,
 		});
+		// Where it is low every second point is on the way from the one before it to the one after: half as many pieces do there.
+		if (isLow(i, rows))
+			for (let q = 1; q < across; q += 2) {
+				ahead[q] = (ahead[q - 1] + ahead[q + 1]) / 2;
+				high[q] = (high[q - 1] + high[q + 1]) / 2;
+			}
 		for (let q = 0; q < across; q++) {
 			const p = (i * across + q) * 3;
 			points[p] = at[o] + at[o + 6] * ahead[q];
@@ -329,6 +343,35 @@ export function waveNet(f: WaveShape): WaveNet {
 const hue = new Float64Array(3);
 const row = new Float64Array(1);
 
+/** How far the last of four corners is out of the plane of the others. */
+function warpOf(a: number, b: number, c: number, d: number): number {
+	const [ux, uy, uz] = [0, 1, 2].map((q) => points[b + q] - points[a + q]);
+	const [vx, vy, vz] = [0, 1, 2].map((q) => points[c + q] - points[a + q]);
+	const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+	const l = Math.hypot(n[0], n[1], n[2]);
+	if (l < 1e-9) return 0;
+	return (
+		Math.abs([0, 1, 2].reduce((sum, q) => sum + (points[d + q] - points[a + q]) * n[q], 0)) / l
+	);
+}
+
+/** Four corners, the first two up the back, in two halves: that at the foot in the one colour, that at the lip in the other. */
+function torn(
+	out: PieceWriter,
+	[a, b, c, d]: readonly number[],
+	foot: () => void,
+	lip: () => void,
+): void {
+	const first = partsAC(points, a, b, c, d);
+	foot();
+	if (first) triangle(out, points, a, c, d, BLOCK);
+	else triangle(out, points, a, b, d, BLOCK);
+	lip();
+	if (first) triangle(out, points, a, b, c, BLOCK);
+	else triangle(out, points, b, c, d, BLOCK);
+}
+
+/** The pieces of a wave, added to `out` in its own space. */
 export function wavePieces(f: WaveShape, out: PieceWriter): void {
 	const { s } = f;
 	const net = waveNet(f);
@@ -337,29 +380,48 @@ export function wavePieces(f: WaveShape, out: PieceWriter): void {
 	const rows = (across - 1) / 2;
 	const colour = colourAt(s);
 	const foam = hex(s.foam);
-	const dye = (level: number, i: number, shade: number) => {
+	const dye = (level: number, foamy: boolean, shade: number) => {
 		row[0] = clamp(level, 0, 1);
 		colour(row, 0, hue);
-		const foamy = level > s.foamAt + (chance(i, 47) - 0.5) * 0.16 * s.vary;
 		for (let q = 0; q < 3; q++) ink[q] = (foamy ? foam[q] : hue[q]) * shade;
 	};
-	ink[THICK] = skinThick(s, s.thick);
-	for (let i = 0; i + 1 < stations; i++)
+	const thick = skinThick(s, s.thick);
+	ink[THICK] = thick;
+	for (let i = 0; i + 1 < stations; i++) {
+		// Foam reaches further back in some places than in others, and less far under the lip.
+		const back = s.foamAt - 0.24 * s.vary * chance(i, 47) ** 1.5;
+		const under = s.foamAt + 0.05;
+		const low = isLow(i, rows) && isLow(i + 1, rows);
 		for (let q = 0; q + 1 < across; q++) {
-			const front = q >= rows;
-			const level = (front ? across - 1.5 - q : q + 0.5) / rows;
-			dye(level, i * across + q, front ? 0.94 : i % 2 ? 1 : 0.97);
 			const a = (i * across + q) * 3;
-			const d = ((i + 1) * across + q) * 3;
+			const d = a + across * 3;
+			const wide = low && q % 2 === 0 && warpOf(a, a + 6, d + 6, d) < thick * 0.6 ? 2 : 1;
+			const front = q >= rows;
+			const middle = q + wide / 2;
+			const level = (front ? across - 1 - middle : middle) / rows;
+			const begins = s.foamAt < 1 ? (front ? under : back) : 2;
+			const shade = front ? 0.94 : i % 2 ? 1 : 0.97;
 			out.cell = i * (across - 1) + q;
-			facet(out, points, a, a + 3, d + 3, d, BLOCK);
+			dye(level, level > begins, shade);
+			const [b, c] = [a + wide * 3, d + wide * 3];
+			// Its edge is ragged: where it begins, half of a piece is foam and half the water's colour.
+			if (!front && level > begins && level - wide / rows <= begins)
+				torn(
+					out,
+					[a, b, c, d],
+					() => dye(level, false, shade),
+					() => dye(level, true, shade),
+				);
+			else facet(out, points, a, b, c, d, BLOCK);
+			q += wide - 1;
 		}
+	}
 	out.cell = -1;
 	if (!net.closed)
 		for (const i of [0, stations - 1])
 			for (let q = 0; q < rows; q++) {
 				const p = i * across * 3;
-				dye((q + 0.5) / rows, i + q, 0.9);
+				dye((q + 0.5) / rows, (q + 0.5) / rows > s.foamAt, 0.9);
 				facet(
 					out,
 					points,
@@ -401,38 +463,45 @@ function crestAt(net: WaveNet, t: number, up: number): number {
 	return grown[i] + (grown[i + 1] - grown[i]) * k;
 }
 
-/** Claws of foam: along the lip each goes on from it, narrower, and hooks over to a point, a small one between each two; and more stand up off the foam behind. */
+/** `n` places along the lip, crowding where the wave is highest and none where it is low: `t` of each, in order. */
+function alongLip(stations: number, n: number, vary: number): number[] {
+	const far = [0];
+	for (let i = 0; i + 1 < stations; i++)
+		far.push(far[i] + Math.max(0, (grown[i] + grown[i + 1]) / 2 - 0.12) ** 2);
+	const all = far[stations - 1];
+	if (all < 1e-9) return [];
+	return Array.from({ length: n }, (_, k) => {
+		const want = ((k + 0.5 + (chance(k, 52) - 0.5) * 0.9 * vary) / n) * all;
+		let i = 0;
+		while (i < stations - 2 && far[i + 1] < want) i++;
+		return (i + clamp((want - far[i]) / (far[i + 1] - far[i] || 1), 0, 1)) / (stations - 1);
+	});
+}
+
+/** Claws of foam along the lip: long slim ones that hook down and in, no two alike, most of them with a smaller one leaving them; and teeth between. */
 function claws(f: WaveShape, net: WaveNet, out: PieceWriter): void {
 	const { s } = f;
-	const n = Math.round(s.claws);
 	const foam = hex(s.foam);
 	const rows = (net.across - 1) / 2;
-	const pitch = line.length / Math.max(1, n);
 	const down = s.breaks === "left" ? 1 : -1;
-	const begins = clamp(Math.round(s.foamAt * rows), 1, rows - 1);
-	for (let k = 0; k < n * 3; k++) {
-		const kind = k % 3;
+	const n = Math.round(s.claws);
+	alongLip(net.stations, n * 2, s.vary).forEach((t, k) => {
+		const g = crestAt(net, t, rows);
+		const tooth = k % 2 === 1;
 		const v = chance(k, 51);
-		const t = (Math.floor(k / 3) + 0.3 + kind * 0.33 + (chance(k, 52) - 0.5) * 0.6 * s.vary) / n;
-		const g = crestAt(net, t, kind === 2 ? begins + (k % 2 && begins + 1 < rows ? 1 : 0) : rows);
-		if (g < 0.2) continue;
-		const small = kind > 0;
-		const len = s.claw * g * [1, 0.5, 0.55][kind] * (1 - 0.6 * s.vary * v);
-		const wide = Math.min(pitch * (small ? 0.5 : 0.7), len * (small ? 0.5 : 0.42));
-		ink[THICK] = Math.max(0.08, Math.min(s.lip * 0.5 * g, wide * 0.55));
+		const len = s.claw * g * (tooth ? 0.34 : 1) * (1 + s.vary * (v * 1.1 - 0.6));
+		const wide = len * (tooth ? 0.4 : 0.13) + 0.03 * s.claw * g;
+		ink[THICK] = Math.max(0.06, wide * (tooth ? 0.4 : 0.6));
 		const light = 1 - 0.05 * (k % 4);
 		for (let q = 0; q < 3; q++) ink[q] = foam[q] * light;
-		const hook = s.hook * RAD * (0.7 + 0.6 * chance(k, 54)) * down;
-		oneClaw(
-			out,
-			len,
-			wide,
-			kind === 2 ? -down * 0.5 : 0,
-			hook,
-			chance(k, 53) < 0.5 ? 1 : -1,
-			small,
-		);
-	}
+		// To one side a little, as fingers are.
+		swing((chance(k, 59) - 0.5) * 1.1 * s.vary);
+		const hook = s.hook * RAD * (0.65 + 0.75 * chance(k, 54)) * down;
+		const side = chance(k, 53) < 0.5 ? 1 : -1;
+		const branch = tooth || chance(k, 60) > 0.75 ? 0 : side * -(0.5 + 0.5 * chance(k, 50));
+		// Out from the lip first, so that it is seen, and then over.
+		oneClaw(out, len, wide, -down * (0.25 + 0.5 * chance(k, 61)), hook, side, tooth, branch);
+	});
 	for (let k = 0; k < Math.round(s.drops); k++) {
 		const g = crestAt(net, (k + chance(k, 55)) / s.drops, rows);
 		if (g < 0.3) continue;

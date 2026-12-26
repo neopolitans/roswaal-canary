@@ -115,6 +115,8 @@ const CLOTH = [
 		taper: thin(0.18, 0.5),
 		thick: 0.12,
 		tip: 2,
+		lie: "over",
+		off: 0.4,
 		curves: { twist: swaying(26, 15) },
 		c1: "#fff4f0",
 		c2: "#f0c4c8",

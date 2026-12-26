@@ -26,7 +26,7 @@
  * handed in, as they are for a toolbar.
  */
 
-import { DEMO_PROJECTS } from "../demoProjects.js";
+import { DEMANDING, DEMO_PROJECTS } from "../demoProjects.js";
 import { EMPTY_SERVICES, EMPTY_VARIABLES, emptyModules } from "../panelHints.js";
 import { KIND_LABEL, type ProjectKind } from "../projectKind.js";
 import type { Target } from "../schema.js";
@@ -497,13 +497,19 @@ function markAt(height: number, art: ToolbarArt, tint?: string): string {
 
 /** A project's tile, as `ProjectTile` draws it. The picture's place is empty: the docs carry none. */
 function projectTileHtml(
-	tile: { name: string; note?: string; kind: ProjectKind; tags: string[] },
+	tile: { name: string; note?: string; kind: ProjectKind; tags: string[]; demanding?: string },
 	on: boolean,
 	attributes = "",
 ): string {
+	const warning =
+		tile.demanding === undefined
+			? ""
+			: `<span class="demanding-chip"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">` +
+				`<path d="${DEMANDING.sign}" fill="currentColor" fill-rule="evenodd"/></svg>` +
+				`<span aria-hidden="true">${DEMANDING.label}</span><span class="visually-hidden">${DEMANDING.spoken}</span></span>`;
 	return (
 		`<div class="project-tile${on ? " on" : ""}"${attributes}><button type="button" class="project-tile-open"${INERT}>` +
-		`<span class="project-tile-picture"><span class="project-kind ${tile.kind}">${KIND_LABEL[tile.kind]}</span></span>` +
+		`<span class="project-tile-picture"><span class="project-kind ${tile.kind}">${KIND_LABEL[tile.kind]}</span>${warning}</span>` +
 		`<span class="project-tile-name">${escapeXml(tile.name)}</span>` +
 		(tile.note ? `<span class="project-tile-note">${escapeXml(tile.note)}</span>` : "") +
 		`<span class="project-tags">${tile.tags.map((tag) => `<span>${escapeXml(tag)}</span>`).join("")}</span></button></div>`

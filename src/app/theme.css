@@ -19704,6 +19704,34 @@ p.licence-meta,
 	color: #a6e0b4;
 }
 
+/* An example that asks for strong hardware. On the picture, across from its
+   kind, and the same in every theme: solid, round-ended and with a sign, where
+   a kind and a tag are square and have none. */
+.demanding-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 2px 9px 2px 7px;
+	border: 1px solid #2b1a00;
+	border-radius: 12px;
+	background: #ffc53d;
+	font-size: var(--text-md);
+	font-weight: 700;
+	line-height: 1.35;
+	color: #2b1a00;
+}
+
+.demanding-chip svg {
+	flex: none;
+}
+
+.project-tile-picture .demanding-chip {
+	position: absolute;
+	top: 7px;
+	left: 7px;
+	max-width: calc(100% - 14px);
+}
+
 /* Along the foot of the picture, on any picture and in any theme. */
 .project-elsewhere {
 	position: absolute;
@@ -19799,6 +19827,8 @@ p.licence-meta,
 
 .example-scrim {
 	position: absolute;
+	/* Over a phone's bar of buttons, which would cover a tall sheet's own. */
+	z-index: 3;
 	inset: 0;
 	display: grid;
 	place-items: center;
@@ -19856,6 +19886,21 @@ p.licence-meta,
 .example-text .project-tags {
 	height: auto;
 	margin: 0 0 12px;
+}
+
+.example-demanding {
+	display: grid;
+	justify-items: start;
+	gap: 8px;
+	margin: 0 0 12px;
+	padding: 10px 12px;
+	border: 1px solid var(--warning);
+	border-radius: var(--radius-md);
+}
+
+.example-text .example-demanding p {
+	margin: 0;
+	color: var(--fg);
 }
 
 .example-text .example-replaces {

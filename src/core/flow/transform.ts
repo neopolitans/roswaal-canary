@@ -216,6 +216,7 @@ export function flipShape<F extends FlowShape>(f: F, about: V): F {
 				...s,
 				...scaled(s.curves, ["twist"], -1),
 				twist: -s.twist || 0,
+				...(s.tips?.turn ? { tips: { ...s.tips, turn: -s.tips.turn } } : {}),
 				...(s.strands && s.strands > 1 ? { wind: -(s.wind ?? 2) } : {}),
 			},
 		} as F;

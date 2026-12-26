@@ -231,12 +231,13 @@ export const rowOf = (id: string, { title, help, detail, words }: SettingWords) 
 
 /** One of a few, side by side; the line says what the one chosen does. */
 export function choice<T extends string>(
-	ways: readonly ({ label: string; what: string } & ({ value: T } | { style: T }))[],
+	ways: readonly ({ label: string; what: string } & ({ value: T } | { style: T } | { font: T }))[],
 	now: T,
 	set: (to: T) => void,
 	hinted = true,
 ): Control {
-	const idOf = (way: { value: T } | { style: T }) => ("value" in way ? way.value : way.style);
+	const idOf = (way: { value: T } | { style: T } | { font: T }) =>
+		"value" in way ? way.value : "font" in way ? way.font : way.style;
 	return {
 		help: ways.find((way) => idOf(way) === now)?.what ?? "",
 		control: (

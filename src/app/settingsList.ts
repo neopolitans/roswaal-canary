@@ -697,6 +697,30 @@ export const THEMES = {
 	],
 } as const satisfies ListedPage;
 
+export const DOCS_PAGE = {
+	id: "docs",
+	note: "How the docs look.",
+	groups: [
+		{
+			title: "Reading",
+			settings: {
+				docsFont: {
+					title: "Font",
+					help: "What the docs are written in.",
+					asked: "Font of the docs",
+					words: ["serif", "mono", "typeface", "reading", "text"],
+				},
+				docsPreviewScale: {
+					title: "Picture size",
+					help: "Drag a large picture to look around it.",
+					asked: "Picture size in the docs",
+					words: ["larger", "zoom", "graphs", "scale"],
+				},
+			},
+		},
+	],
+} as const satisfies ListedPage;
+
 /** The editor's own pages that are drawn from here, in Settings' order. */
 export const LISTED: readonly ListedPage[] = [
 	COMPILING,
@@ -706,6 +730,7 @@ export const LISTED: readonly ListedPage[] = [
 	WORKSPACE,
 	EDITING,
 	THEMES,
+	DOCS_PAGE,
 ];
 
 /** The setting that `id` comes under, for while it is not drawn itself. */

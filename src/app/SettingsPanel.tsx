@@ -94,6 +94,7 @@ import {
 	besideOf,
 	CANVAS,
 	COMPILING,
+	DOCS_PAGE,
 	EDITING,
 	extensionsFor,
 	type Keeper,
@@ -909,32 +910,23 @@ const PICTURE_SIZES = Array.from(
 
 function DocsSettings({ prefs, onPrefs }: SettingsPanelProps) {
 	return (
-		<Page id="docs" note="How the docs look.">
-			<Group title="Reading">
-				<Row label="Font" help={DOCS_FONTS.find((f) => f.font === prefs.docsFont)?.what ?? ""}>
-					<div className="segmented">
-						{DOCS_FONTS.map((f) => (
-							<button
-								key={f.font}
-								className={prefs.docsFont === f.font ? "on" : ""}
-								title={f.what}
-								onClick={() => onPrefs({ docsFont: f.font })}
-							>
-								{f.label}
-							</button>
-						))}
-					</div>
-				</Row>
-
-				<Row label="Picture size" help="Drag a large picture to look around it.">
-					<StepSlider<number>
-						label="Picture size"
-						stops={PICTURE_SIZES}
-						value={prefs.docsPreviewScale}
-						onChange={(docsPreviewScale) => onPrefs({ docsPreviewScale })}
-					/>
-				</Row>
-			</Group>
+		<Page id={DOCS_PAGE.id} note={DOCS_PAGE.note}>
+			<ListedGroups
+				page={DOCS_PAGE}
+				controls={{
+					docsFont: choice(DOCS_FONTS, prefs.docsFont, (docsFont) => onPrefs({ docsFont })),
+					docsPreviewScale: {
+						control: (
+							<StepSlider<number>
+								label="Picture size"
+								stops={PICTURE_SIZES}
+								value={prefs.docsPreviewScale}
+								onChange={(docsPreviewScale) => onPrefs({ docsPreviewScale })}
+							/>
+						),
+					},
+				}}
+			/>
 		</Page>
 	);
 }

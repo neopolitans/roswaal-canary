@@ -15,6 +15,8 @@
  * A brush that is for the air goes from what it begins on to what it ends on,
  * post to post, on an upright plane through the two.
  *
+ * Where a grid is shown it is the floor: see `floor.ts`.
+ *
  * Kept still at its end, it is the clean shape it was meant to be: see
  * `clean.ts`.
  *
@@ -35,6 +37,7 @@ import {
 } from "../../../../core/flow/recipe.js";
 import { Rest } from "../../../../core/flow/tidy/rest.js";
 import { Clean, type Place } from "./clean.js";
+import { FLOOR, floorGround, floorHit, onFloor, stood, takesFloor } from "./floor.js";
 import type { HandEvent } from "./hands.js";
 import {
 	add,
@@ -102,9 +105,8 @@ export interface LineHost {
 const SAMPLE = 5;
 /** How far Terrain is looked for, studs. */
 const GROUND_REACH = 4000;
-/** Down this steeply with nothing under the pen, a line lies flat; and on Isolate's grid from less. */
+/** Down this steeply with nothing under the pen, a line lies flat. */
 const STEEP = 1.1;
-const STEEP_GRID = 0.6;
 /** A step this deep is followed whatever it is: a stair's, or from a rail to the floor behind it. In studs, and as a share of how far off it is. */
 const STEP = { studs: 2, share: 0.12 };
 /** How much further a face is taken to go than it did, and the steepest one is taken to be. */
@@ -152,6 +154,8 @@ export class Drawing {
 	/** The way the surface it began on faces, or the camera's; and how far off that is, studs. */
 	private face: Vec = [0, 0, 1];
 	private reach: number;
+	/** How high the floor it was begun on is; null for one that lies on none. */
+	private floor: number | null = null;
 	private rest = { x: 0, y: 0, since: 0 };
 	private laid: Draper | null = null;
 	private readonly raw: Place[] = [];
@@ -264,6 +268,7 @@ export class Drawing {
 			style: { ...style, lie } as PathStyle,
 			places: hanging?.points ?? raw,
 			on,
+			floor: this.floor,
 			sheet: hanging?.face ?? this.sheet,
 			reach,
 			eye,
@@ -282,9 +287,10 @@ export class Drawing {
 			},
 			over: (rays: readonly Vec[], at: Ground) => this.walked(rays, at, eye, back),
 			ground: () => {
-				ground ??= grounds(host.beneath(raw[0].p, reach), this.earth);
+				ground ??= this.felt(raw[0].p);
 				return ground;
 			},
+			stands: (f: PathShape) => this.stands(f),
 			near: (laid: readonly PathPoint[], from: readonly PathPoint[]) =>
 				nearTo(laid, from, strayOf(style), eye),
 			learn: (rays: readonly Vec[]) => this.learn(rays, eye),
@@ -313,6 +319,7 @@ export class Drawing {
 				false,
 				() => 0,
 			);
+			hand.floor = this.floor;
 			const step = Math.sign(to - first) || 1;
 			for (let i = first; i !== to + step; i += step) {
 				told[0] = i;
@@ -400,6 +407,15 @@ export class Drawing {
 		const n = rays.length;
 		const last = rays[n - 1];
 		const depth = (p: V3) => -dot(sub(p, eye), back);
+		const grid = this.host.grid();
+		if (grid !== null && !this.at && !met && takesFloor(this.drawn.brush, this.follow))
+			if (floorHit(eye, last, grid, this.reach)) this.floor = grid;
+		const { floor, reach: dist } = this;
+		const floored = (dir: V3, on: Hit | null) =>
+			floor === null
+				? on
+				: onFloor({ eye, dir, y: floor, dist }, on, this.at, this.follow === "on");
+		met = floored(last, met);
 		this.under = met && add(add(eye, last, met.t), unit(met.normal), TIED);
 		if (!this.at && this.hangs && this.under) {
 			this.at = this.hung = this.under;
@@ -416,7 +432,10 @@ export class Drawing {
 			this.reach = Math.max(0.05, Math.abs(depth(this.at)));
 		}
 		const was = this.at;
-		const goes = this.on && met && this.reaches(was, this.onto(eye, last, met), met, back, told);
+		const goes =
+			this.on &&
+			met &&
+			(floor !== null || this.reaches(was, this.onto(eye, last, met), met, back, told));
 		const hit = goes ? met : null;
 		if (this.on) this.air = hit === null;
 		const end = hit ? this.onto(eye, last, hit) : onPlane(eye, last, was, this.sheet);
@@ -426,7 +445,9 @@ export class Drawing {
 		for (let i = 0; i < n; i++) {
 			let at: Vec | null = end;
 			// As far off as between the last place and this one, on something; on its sheet in the air.
-			if (i < n - 1)
+			const level = hit?.id === FLOOR && i < n - 1 ? floored(rays[i], null) : null;
+			if (level) at = this.onto(eye, rays[i], level);
+			else if (i < n - 1)
 				at = hit
 					? add(eye, rays[i], (a + ((b - a) * (i + 1)) / n) / -dot(rays[i], back))
 					: onPlane(eye, rays[i], was, this.sheet);
@@ -502,7 +523,7 @@ export class Drawing {
 			return on;
 		};
 		const grid = this.host.grid();
-		if (grid !== null && pitch > STEEP_GRID) {
+		if (grid !== null && pitch > STEEP) {
 			const on = flat([0, grid + this.off, 0]);
 			if (on) return on;
 		}
@@ -595,7 +616,7 @@ export class Drawing {
 		const hanging = this.hanging(raw, eye, back);
 		const lie = !on ? undefined : s.lie === "over" ? "over" : "on";
 		const lay = (points: LinePoints<readonly PathPoint[]>) => {
-			this.laid ??= draper(grounds(this.host.beneath(raw[0].p, reach), this.earth), { ...s, lie });
+			this.laid ??= draper(this.felt(raw[0].p), { ...s, lie });
 			if (done) {
 				const laid = this.laid.done(points);
 				return kept(laid, nearTo(laid, points, strayOf(s), eye));
@@ -606,7 +627,7 @@ export class Drawing {
 			const laid = this.laid.lay(Object.assign(bare, { seed: points.seed }));
 			return kept(laid, wordsOn(nearTo(laid, bare, strayOf(s), eye), points));
 		};
-		return styleOf(
+		const path = styleOf(
 			{ ...brush, s: { ...brush.s, lie } },
 			{
 				points: hanging?.points ?? (on ? levelled(raw, eye, back, widest(s) * 2) : raw),
@@ -617,6 +638,19 @@ export class Drawing {
 			},
 			{ live: !done, width, thick, ...(on ? { lay } : {}) },
 		);
+		return path && this.stands(path);
+	}
+
+	/** What is near `at`, Terrain as the hand has met it, and the floor it is on, to be felt for. */
+	private felt(at: Vec): Ground {
+		const near = [this.host.beneath(at, this.reach), this.earth];
+		return grounds(...near, ...(this.floor === null ? [] : [floorGround(this.floor)]));
+	}
+
+	/** `f` with none of it under the floor, unless it is to be drawn in the air whatever is there. */
+	private stands(f: PathShape): PathShape {
+		const grid = this.host.grid();
+		return grid === null || this.follow === "off" ? f : stood(f, grid);
 	}
 }
 

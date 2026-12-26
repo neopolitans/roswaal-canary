@@ -1,167 +1,37 @@
 /** A line kept still at its end, made the clean shape it was meant to be: `shapes/clean.ts`, `drawing.ts` and `session.ts`. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { groundOf } from "../src/core/flow/drape.js";
 import type { PathShape, Vec } from "../src/core/flow/recipe.js";
 import { shapePieces } from "../src/core/flow/shape.js";
 import { BrushHand } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
-import {
-	Drawing,
-	type Hit,
-	type LineHost,
-} from "../src/extensions/placeEditor/app/shapes/drawing.js";
-import type { HandEvent } from "../src/extensions/placeEditor/app/shapes/hands.js";
+import { Drawing } from "../src/extensions/placeEditor/app/shapes/drawing.js";
 import { Sculpture } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
 import {
 	type ShapesHost,
 	ShapesSession,
 } from "../src/extensions/placeEditor/app/shapes/session.js";
-import {
-	add,
-	cross,
-	dot,
-	length,
-	PEN,
-	sub,
-	unit,
-	type V3,
-} from "../src/extensions/placeEditor/app/shapes/strokes.js";
+import { length, PEN, sub } from "../src/extensions/placeEditor/app/shapes/strokes.js";
 import {
 	instanceData,
 	type PlaceScene,
 	SCENE_KINDS,
 } from "../src/extensions/placeEditor/core/scene.js";
-
-type Box = { p: Vec; s: Vec };
-const piece = ({ p, s }: Box) => ({
-	p,
-	s,
-	x: [1, 0, 0] as Vec,
-	y: [0, 1, 0] as Vec,
-	z: [0, 0, 1] as Vec,
-	g: 0 as const,
-});
-const brushes = new BrushHand(null);
-const brush = (id: string) => {
-	const found = brushes.sets.flatMap((set) => set.brushes).find((one) => one.id === id);
-	if (!found || "kind" in found) throw new Error(`no ${id}`);
-	return found;
-};
-
-/** A camera at `eye` that looks at `at`, 1000 by 800. */
-function camera(eye: Vec, at: Vec) {
-	const back = unit(sub(eye, at));
-	const x = unit(cross([0, 1, 0], back));
-	const y = cross(back, x);
-	const f = 800;
-	return {
-		eye,
-		back,
-		dist: length(sub(eye, at)),
-		target: at,
-		pitch: Math.asin(back[1]),
-		ray: (u: number, v: number): Vec =>
-			add(add(sub([0, 0, 0], back), x, (u - 500) / f), y, -(v - 400) / f),
-		page: (p: V3): [number, number] => {
-			const d = sub(p, eye);
-			const deep = -dot(d, back);
-			return [500 + (f * dot(d, x)) / deep, 400 - (f * dot(d, y)) / deep];
-		},
-	};
-}
-type Camera = ReturnType<typeof camera>;
-
-function hostOf(boxes: readonly Box[], see: Camera): LineHost {
-	const ground = groundOf(boxes.map(piece));
-	return {
-		look: () => see,
-		ray: see.ray,
-		ground: (eye, dir): Hit | null => {
-			const hit = ground([...eye] as Vec, unit(dir), 1000);
-			return hit && { t: length(sub(hit.p, eye)) / length(dir), normal: hit.n, id: 1 };
-		},
-		terrain: () => null,
-		beneath: () => ground,
-		grid: () => null,
-		through: () => null,
-		screen: (p) => see.page(p),
-		redraw: () => undefined,
-		ended: () => undefined,
-	};
-}
-
-let clock = 0;
-const event = (x: number, y: number, more: Partial<HandEvent> = {}): HandEvent =>
-	({
-		type: "pointermove",
-		pointerId: 1,
-		pointerType: "mouse",
-		clientX: x,
-		clientY: y,
-		button: 0,
-		buttons: 1,
-		pressure: 0.5,
-		tiltX: 0,
-		tiltY: 0,
-		shiftKey: false,
-		ctrlKey: false,
-		metaKey: false,
-		altKey: false,
-		timeStamp: clock,
-		...more,
-	}) as HandEvent;
-
-/** A line through `points` of the page, and then kept still. */
-function held(
-	host: LineHost,
-	points: readonly (readonly [number, number])[],
-	{ id = "silk", more = {} as Partial<HandEvent>, pen = PEN } = {},
-): Drawing {
-	const line = new Drawing(
-		host,
-		{ brush: brush(id), width: 1, thick: 1 },
-		() => pen,
-		"auto",
-		more.pointerType === "pen",
-		() => clock,
-	);
-	for (const [x, y] of points) {
-		clock += 12;
-		line.hear(event(x, y, more));
-		line.feed();
-	}
-	for (let i = 0; i < 120 && !line.clean; i++) {
-		clock += 16;
-		line.rested();
-	}
-	return line;
-}
-/** A hand's circle round `x`, `y`, a little uneven. */
-const round = (x: number, y: number, r: number, high = 1) =>
-	Array.from({ length: 70 }, (_, i): [number, number] => {
-		const a = (i / 69) * 6.3 - 1;
-		const own = r + Math.sin(i * 0.4) * r * 0.03;
-		return [x + own * Math.cos(a), y + own * high * Math.sin(a)];
-	});
-const made = (line: Drawing, done = true): PathShape => {
-	const path = line.clean?.path(done);
-	if (!path) throw new Error("nothing clean");
-	return path;
-};
-/** The middle of its box: its points are not evenly far apart. */
-const middle = (path: PathShape): Vec =>
-	[0, 1, 2].map((q) => {
-		const all = path.pts.map(({ p }) => p[q]);
-		return (Math.min(...all) + Math.max(...all)) / 2;
-	}) as Vec;
-/** The nearest and the furthest point from the middle, against each other. */
-const uneven = (path: PathShape) => {
-	const far = path.pts.map(({ p }) => length(sub(p, middle(path))));
-	return Math.max(...far) / Math.min(...far);
-};
+import {
+	type Box,
+	brush,
+	camera,
+	clock,
+	event,
+	held,
+	hostOf,
+	made,
+	middle,
+	round,
+	uneven,
+} from "./shapeshand.js";
 
 beforeEach(() => {
-	clock = 1000;
+	clock.now = 1000;
 });
 
 const FRONT = camera([0, 0, 40], [0, 0, 0]);
@@ -231,7 +101,7 @@ describe("a line kept still", () => {
 		expect(clean.name).toBe("Ellipse");
 		const was = middle(made(line));
 		const [x, y] = round(500, 400, 100, 0.7)[69];
-		clock += 400;
+		clock.now += 400;
 		line.hear(event(x, y));
 		// Twice as far from the middle.
 		line.hear(event(500 + (x - 500) * 2, 400 + (y - 400) * 2));
@@ -248,7 +118,7 @@ describe("a line kept still", () => {
 		const line = held(hostOf([], FRONT), round(500, 400, 100).slice(0, 40));
 		expect(line.clean).not.toBeNull();
 		const { clientX, clientY } = line.last;
-		clock += 60;
+		clock.now += 60;
 		line.hear(event(clientX + 12, clientY + 12));
 		line.feed();
 		expect(line.clean).toBeNull();
@@ -268,15 +138,15 @@ describe("a line kept still", () => {
 			() => PEN,
 			"auto",
 			true,
-			() => clock,
+			() => clock.now,
 		);
 		for (const [x, y] of round(500, 400, 150)) {
-			clock += 12;
+			clock.now += 12;
 			line.hear(event(x, y, { pointerType: "pen", pressure: 0.3 + (i++ % 20) * 0.02 }));
 			line.feed();
 		}
 		for (let k = 0; k < 60 && !line.clean; k++) {
-			clock += 16;
+			clock.now += 16;
 			line.rested();
 		}
 		const said = made(line).pts.map((q) => q.pen?.[0]);
@@ -352,14 +222,14 @@ describe("in a session", () => {
 	const wait = async (ms: number) => {
 		for (let t = 0; t < ms; t += 16) {
 			vi.advanceTimersByTime(16);
-			clock = performance.now();
+			clock.now = performance.now();
 			session.frame();
 			// What it tells, it tells after the frame.
 			await Promise.resolve();
 		}
 	};
 	const draw = async (points: readonly [number, number][], still = 700) => {
-		clock = performance.now();
+		clock.now = performance.now();
 		session.hands.down(event(...points[0], { type: "pointerdown" }));
 		for (const [x, y] of points.slice(1)) {
 			await wait(16);
@@ -422,7 +292,7 @@ describe("in a session", () => {
 	it("is even while another finger is down beside it", async () => {
 		const points = round(500, 400, 100, 0.8);
 		const touch = { pointerType: "touch" };
-		clock = performance.now();
+		clock.now = performance.now();
 		session.hands.down(event(...points[0], { type: "pointerdown", ...touch }));
 		for (const [x, y] of points.slice(1)) {
 			await wait(16);

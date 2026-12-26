@@ -11,7 +11,7 @@
  */
 
 import { type Brush, restyled, sizedStyle } from "../../../../core/flow/brush.js";
-import { drapePath, type Ground, groundOf } from "../../../../core/flow/drape.js";
+import { drapePath, type Ground, groundOf, grounds } from "../../../../core/flow/drape.js";
 import { type FlowPiece, PieceWriter } from "../../../../core/flow/pieces.js";
 import type { FlowShape, PathShape, PathStyle, Vec } from "../../../../core/flow/recipe.js";
 import { writeShape } from "../../../../core/flow/shape.js";
@@ -47,6 +47,7 @@ import {
 	strayOf,
 } from "./drawing.js";
 import { Editing, stepsFor } from "./editing.js";
+import { floorGround, stood } from "./floor.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "./hands.js";
 import { LiveRows, rowOfShape, shapeOfRow } from "./liveRows.js";
 import {
@@ -259,6 +260,8 @@ const TIDY_LASTS = 6000;
 /** How long after its last move the clean shape is laid on what is there, and how often a pen kept still is looked at. */
 const TIDY_LAID = 110;
 const PEEK = 50;
+/** A line no further off the grid than this, studs, lies on it. */
+const ON_FLOOR = 2;
 /** How near a point of it a press is, in pixels. */
 const SPOT = { mouse: 20, finger: 30 };
 
@@ -800,7 +803,7 @@ export class ShapesSession {
 		if (at < 0 || !rings) return;
 		this.tidied = null;
 		this.act((s) => {
-			s.put(tidyShape(rings), at);
+			s.put(tidyShape(this.stands(rings)), at);
 			s.choose(at);
 			s.tool = "edit";
 		});
@@ -1143,14 +1146,16 @@ export class ShapesSession {
 			1 / pts.length,
 		);
 		sculpture.commit();
-		sculpture.add({
-			type: "path",
-			pts,
-			closed: true,
-			face: unit(sub(pts[0].p, middle)),
-			brush: this.brushes.brush.name,
-			s: style,
-		});
+		sculpture.add(
+			this.stands({
+				type: "path",
+				pts,
+				closed: true,
+				face: unit(sub(pts[0].p, middle)),
+				brush: this.brushes.brush.name,
+				s: style,
+			}),
+		);
 		sculpture.commit();
 		this.looping = false;
 		this.changed();
@@ -1239,7 +1244,11 @@ export class ShapesSession {
 		if (this.dirty) this.build();
 		const at = f.pts[f.pts.length >> 1].p;
 		const reach = Math.max(...f.pts.map(({ p }) => Math.hypot(...sub(p, at))));
-		const laid = drapePath(f, this.beneath(outOf(f, at), reach, i));
+		const beneath = this.beneath(outOf(f, at), reach, i);
+		const grid = this.host.grid();
+		const low = Math.min(...f.pts.map(({ p }) => outOf(f, p)[1]));
+		const floor = grid !== null && low - grid < ON_FLOOR ? [floorGround(grid)] : [];
+		const laid = drapePath(f, grounds(beneath, ...floor));
 		const { pts, parted } = laid;
 		const near = nearTo(
 			pts,
@@ -1248,9 +1257,18 @@ export class ShapesSession {
 			into(f, this.host.look().eye),
 		);
 		sculpture.put(
-			{ ...laid, pts: near, ...(parted ? { parted: { ...parted, of: near.length } } : {}) },
+			this.stands({
+				...laid,
+				pts: near,
+				...(parted ? { parted: { ...parted, of: near.length } } : {}),
+			}),
 			i,
 		);
+	}
+	/** `f` with none of it under the grid, where one is shown. */
+	private stands<F extends FlowShape>(f: F): F {
+		const grid = this.host.grid();
+		return grid === null || this.follow === "off" ? f : stood(f, grid);
 	}
 	/** The change under way taken back. */
 	revert(): void {

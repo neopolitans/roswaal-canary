@@ -66,6 +66,8 @@ export interface Stroke {
 	/** It lies on what is under it, by the rules of the hand's own line; and else the way the sheet it is on faces. */
 	on: boolean;
 	sheet: Vec;
+	/** How high the floor it is on is; null for one that is on none. */
+	floor: number | null;
 	/** How far off it is, studs, and the camera it was drawn from. */
 	reach: number;
 	eye: V3;
@@ -82,6 +84,8 @@ export interface Stroke {
 	over(rays: readonly Vec[], ground: Ground): Place[];
 	/** What is near, to be felt for many times over. */
 	ground(): Ground;
+	/** It with none of it under the floor. */
+	stands(f: PathShape): PathShape;
 	/** `laid` with none of it far from `drawn`. */
 	near(laid: readonly PathPoint[], drawn: readonly PathPoint[]): PathPoint[];
 	/** Terrain asked where `rays` meet it: `ground` knows of it from then on. Null in a place with none. */
@@ -112,7 +116,7 @@ interface Flat {
 }
 
 function flatOf(stroke: Stroke): Flat | null {
-	const { places, on, sheet, eye, back } = stroke;
+	const { places, on, sheet, floor, eye, back } = stroke;
 	const own = places.filter((q) => !q.leap);
 	const mean = (of: (q: Place) => V3): Vec =>
 		scaled(
@@ -120,10 +124,11 @@ function flatOf(stroke: Stroke): Flat | null {
 			1 / own.length,
 		);
 	const o = mean((q) => q.p);
-	let n: Vec = on ? unit(back) : sheet;
+	if (floor !== null) o[1] = floor;
+	let n: Vec = floor !== null ? [0, 1, 0] : on ? unit(back) : sheet;
 	// Square to the way the camera looks, what is round on the page is round there, wherever on the page it is.
 	let facing = dot(n, unit(back)) > 0.9999;
-	if (on && own.every((q) => q.n)) {
+	if (on && floor === null && own.every((q) => q.n)) {
 		const face = mean((q) => q.n as Vec);
 		const way = unit(face);
 		const wide = Math.max(...own.map((q) => length(sub(q.p, o))));
@@ -192,7 +197,8 @@ export class Clean {
 		if (!flat) return null;
 		const { eye } = stroke;
 		const points = stroke.places.flatMap((q): Spot[] => {
-			const p = flat.facing || q.leap ? onPlane(eye, sub(q.p, eye), flat.o, flat.n) : q.p;
+			const seen = flat.facing || q.leap || stroke.floor !== null;
+			const p = seen ? onPlane(eye, sub(q.p, eye), flat.o, flat.n) : q.p;
 			return p ? [flat.to(p)] : [];
 		});
 		const found = tidyShape(points, { px: flat.px });
@@ -311,7 +317,7 @@ export class Clean {
 			pts = pts.map((q) => (q.n ? { ...q, p: add(q.p, q.n, off) } : q));
 		}
 		if (pts.length < (shut ? 3 : 2)) return null;
-		return {
+		return stroke.stands({
 			type: "path",
 			pts,
 			...(shut ? { closed: true } : {}),
@@ -320,7 +326,7 @@ export class Clean {
 			seed,
 			brush: brush.name,
 			s: met ? s : { ...s, lie: undefined },
-		};
+		});
 	}
 
 	/** What is there asked for where the shape is now, as far as it has to be: null for at once. */

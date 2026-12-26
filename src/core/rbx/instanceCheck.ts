@@ -276,6 +276,29 @@ export interface CheckedChange {
 	to: BinaryLayout;
 }
 
+/** What a change did beside adding instances and taking them out: see `checkChange`. */
+export interface Changed {
+	moved?: ReadonlySet<RbxInstance>;
+	instead?: ReadonlyMap<RbxInstance, RbxInstance>;
+	edited?: ReadonlyMap<RbxInstance, ReadonlySet<string>>;
+}
+
+/** `cls` for one column, those of its instances with a value set in it read as the new ones are. */
+function withSet(cls: WrittenClass, set: readonly number[]): Pick<WrittenClass, "runs" | "added"> {
+	if (set.length === 0) return cls;
+	const apart = new Set(set);
+	const runs: Run[] = [];
+	for (const run of cls.runs) {
+		let from = 0;
+		for (let i = 0; i <= run.count; i++) {
+			if (i < run.count && !apart.has(run.to + i)) continue;
+			if (i > from) runs.push({ to: run.to + from, from: run.from + from, count: i - from });
+			from = i + 1;
+		}
+	}
+	return { runs, added: [...cls.added, ...set] };
+}
+
 /** A column's properties in the order the reader gives an instance them: references last. */
 function orderOf(columns: WrittenClass["columns"]): string[] {
 	const held = columns.filter((c) => c.held);
@@ -290,7 +313,7 @@ function orderOf(columns: WrittenClass["columns"]): string[] {
  * change made to it since -- instances added, taken out and given other
  * referents, references to what was taken cleared or to what was added set,
  * those to each of `instead` taken now to what it gave way to, each of `moved`
- * put under another parent, and nothing else. Answers what
+ * put under another parent, the properties `edited` set, and nothing else. Answers what
  * `applyChange` needs; undefined where it cannot say so, for any reason at all.
  */
 export function checkChange(
@@ -298,11 +321,10 @@ export function checkChange(
 	out: Uint8Array,
 	doc: RbxDocument,
 	layout: BinaryLayout,
-	moved: ReadonlySet<RbxInstance> = new Set(),
-	instead: ReadonlyMap<RbxInstance, RbxInstance> = new Map(),
+	how: Changed = {},
 ): CheckedChange | undefined {
 	try {
-		return judged(before, out, doc, layout, moved, instead);
+		return judged(before, out, doc, layout, how);
 	} catch {
 		// A chunk that cannot be read, or a value that is not what its type holds.
 		return undefined;
@@ -314,8 +336,7 @@ function judged(
 	out: Uint8Array,
 	doc: RbxDocument,
 	layout: BinaryLayout,
-	moved: ReadonlySet<RbxInstance>,
-	instead: ReadonlyMap<RbxInstance, RbxInstance>,
+	{ moved = new Set(), instead = new Map(), edited = new Map() }: Changed,
 ): CheckedChange | undefined {
 	if (doc.format !== "binary" || !sameBytes(layout.source, before)) return undefined;
 	const was = readChunks(before);
@@ -402,6 +423,16 @@ function judged(
 	};
 	let undecoded = 0;
 	let parented: { roots: RbxInstance[]; children: RbxInstance[][] } | undefined;
+
+	/** The properties set of each class, to ask no other column of its instances. */
+	const sets = new Map<string, Set<string>>();
+	for (const [{ className }, props] of edited)
+		for (const prop of props) sets.set(className, (sets.get(className) ?? new Set()).add(prop));
+	/** Where in `cls` those with a value set in the column `prop` are. */
+	const editedIn = (cls: WrittenClass, prop: string): number[] =>
+		sets.get(cls.cls.name)?.has(prop)
+			? cls.cls.instances.flatMap((inst, slot) => (edited.get(inst)?.has(prop) ? [slot] : []))
+			: [];
 
 	for (let at = 0; at < now.length; at++) {
 		const chunk = now[at];
@@ -506,7 +537,8 @@ function judged(
 					cls?.sameMembers &&
 					cls.before?.id === entry.classId &&
 					entry.type !== REF &&
-					!cls.seen.has(entry.prop)
+					!cls.seen.has(entry.prop) &&
+					!editedIn(cls, entry.prop).length
 				) {
 					const held = cls.cls.instances[0]?.props.has(entry.prop) ?? false;
 					if (!held) undecoded++;
@@ -527,7 +559,7 @@ function judged(
 			if (!cls || cls.seen.has(stored)) return undefined;
 			const list = cls.cls.instances;
 			const count = list.length;
-			const { added } = cls;
+			const { runs, added } = withSet(cls, editedIn(cls, stored));
 
 			let read: unknown[] | undefined;
 			if (type !== REF && cls.before) {
@@ -548,7 +580,7 @@ function judged(
 									cls.before.cls.instances.length,
 									data,
 									count,
-									cls.runs,
+									runs,
 									added,
 								)
 							: undefined;
@@ -563,7 +595,9 @@ function judged(
 						read = decoded[1];
 						for (let i = 0; i < added.length; i++) {
 							const prop = list[added[i]].props.get(stored);
-							if (prop?.type !== kind || !sameAsWritten(prop.value, read[i])) return undefined;
+							// A value set is the document's already, and is to be the file's to the last bit.
+							const same = i < cls.added.length ? sameAsWritten : exactly;
+							if (prop?.type !== kind || !same(prop.value, read[i])) return undefined;
 						}
 					}
 				}

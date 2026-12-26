@@ -283,9 +283,14 @@ async function replace(run: Run): Promise<void> {
 	flows.forEach((flow, i) => {
 		if (!flow || "problem" in flow) return;
 		gone.add(old[i]);
-		for (const inst of walk(flow.pieces)) gone.add(inst);
+		for (const piece of flow.pieces) {
+			gone.add(piece);
+			for (const inst of walk(piece.children)) moved.add(inst);
+		}
 		for (const inst of walk(flow.own)) moved.add(inst);
 	});
+	const carry = r() < 0.8;
+	if (!carry) Object.assign(body, { carry });
 	const now = await run.edit("replace", "/place/instance", body, (after, now) => {
 		const { order } = outlinePlace(after);
 		const models = (now.shapes ?? []).map((row) => order[row]);
@@ -305,6 +310,11 @@ async function replace(run: Run): Promise<void> {
 			gone,
 			made,
 			moved: run.doc.instances.some((i) => i.props.has("UniqueId")) ? moved : new Set(),
+			// What is on it goes with its surface, keeping its size, or stays where it is.
+			edited: (inst, prop) =>
+				moved.has(inst) &&
+				(prop === "CFrame" || prop === "WorldPivotData") &&
+				(carry || inst.className === "Attachment"),
 			instead: new Map(old.map((m, i) => [m, models[i]])),
 		};
 	});
@@ -361,7 +371,10 @@ const OTHERS: ((run: Run) => Promise<unknown>)[] = [
 		const into = run.r() < 0.4 ? piece : home;
 		if (!into) return;
 		const className = into === home ? "Part" : "PointLight";
-		const body = { kind: "add", index: run.row(into), className, name: "Lamp" };
+		const there = (piece?.props.get("CFrame")?.value as { position: number[] } | undefined)
+			?.position;
+		const at = there?.map((v) => v + run.r() * 2);
+		const body = { kind: "add", index: run.row(into), className, name: "Lamp", at };
 		await run.edit("add", "/place/instance", body, (after, now) => ({
 			made: inside(outlinePlace(after).order[now.index as number]),
 		}));

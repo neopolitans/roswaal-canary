@@ -20,6 +20,7 @@ export interface Answer {
 	made?: number[];
 	removed?: number[];
 	shapes?: number[];
+	carried?: { moved: number; lost: number[] };
 	undo: PlaceInstanceChange;
 }
 

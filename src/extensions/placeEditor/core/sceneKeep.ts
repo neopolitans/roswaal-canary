@@ -626,7 +626,8 @@ export class KeptScene {
 	 * `moved`: instances were moved in the tree too, or several taken out of
 	 * it. A referent is then not enough to know a part by, as any of those
 	 * taken out may have given theirs to another, so a part is the part `old`
-	 * has only where it is the very same instance.
+	 * has only where it is the very same instance. `edited` are those that
+	 * have another value than they had, and are worked out again.
 	 */
 	static after(
 		old: KeptScene,
@@ -634,6 +635,7 @@ export class KeptScene {
 		idOf: IdOf,
 		removed?: Ref,
 		moved = false,
+		edited: ReadonlySet<RbxInstance> = new Set(),
 	): KeptScene {
 		const kept = new KeptScene(workspace, idOf);
 		kept.walk();
@@ -661,6 +663,7 @@ export class KeptScene {
 			was[slot] = from ?? -1;
 			if (
 				from === undefined ||
+				edited.has(inst) ||
 				!old.plain[from] ||
 				old.extra[from]?.images ||
 				old.ghost[from] !== kept.ghost[slot]

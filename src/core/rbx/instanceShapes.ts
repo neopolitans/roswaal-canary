@@ -4,16 +4,18 @@
  * `restore` with `fresh`. Those that take the place of others are one
  * `Arrange`: each new Model goes where the old one was among its siblings,
  * under its name, holding what a person had put in it and set on it, and what
- * pointed at the old one points at it. Only the old one's pieces go.
+ * pointed at the old one points at it. What was put on it goes with the
+ * surface it is on (`instanceCarry.ts`). Only the old one's pieces go.
  *
  * Which of a Model's parts are its pieces is `readFlow`'s to say.
  */
 
 import { type FlowShape, readRecipe, SHAPE_NAMES } from "../flow/recipe.js";
 import { attributeEntries, encodeAttributes } from "./attributes.js";
-import { type CFrameValue, type Prop, RbxError, type RbxInstance, walk } from "./dom.js";
+import { type CFrameValue, type Prop, RbxError, type RbxInstance } from "./dom.js";
 import { composeFrame } from "./frames.js";
 import type { Made, Put } from "./instanceArrange.js";
+import { type CarriedAlong, carriedAlong } from "./instanceCarry.js";
 import {
 	FLOW_ATTRIBUTE,
 	type FlowMade,
@@ -35,14 +37,21 @@ export interface ShapesAsked {
 	collide: boolean;
 	/** The Models the shapes take the place of, each the one of its number: more of either is allowed. */
 	replaces: readonly RbxInstance[];
+	/** Whether what is on them moves with their surface: else it stays where it is in the world. */
+	carry: boolean;
+	/** Every instance of the place. */
+	all: readonly RbxInstance[];
 }
 
 export interface ShapesMade {
 	change: InstanceChange;
 	/** Each shape's Model, in the order of the shapes: where it is once the change is made. */
 	models: RbxInstance[];
-	/** What of the place goes, with everything in it: the pieces of the Models replaced. */
+	/** What of the place goes with everything in it: the pieces of Models no shape takes the place of. */
 	pieces: RbxInstance[];
+	/** What was moved with a surface, and what is no longer on the spot it was, which is gone. */
+	moved: RbxInstance[];
+	lost: RbxInstance[];
 }
 
 /** What a new Model has of its own, and what Studio works out from the parts it had. */
@@ -53,9 +62,13 @@ const NOT_KEPT =
 const PLAIN = new RegExp(`^(${Object.values(SHAPE_NAMES).join("|")}) \\d+$`);
 
 /** What `old` was given by hand, on `model`: its tags, attributes and settings, and its pivot as it was moved. */
-function keepOn(model: RbxInstance, old: RbxInstance, was: FlowMade): void {
-	const kept = new Set(walk(was.own));
-	const gone = new Set([old, ...walk(was.pieces)]);
+function keepOn(
+	model: RbxInstance,
+	old: RbxInstance,
+	was: FlowMade,
+	instead: ReadonlyMap<RbxInstance, RbxInstance>,
+): void {
+	const gone = new Set([old, ...was.pieces]);
 	for (const [name, prop] of old.props) {
 		if (NOT_KEPT.test(name)) continue;
 		if (name === "AttributesSerialize") {
@@ -65,7 +78,7 @@ function keepOn(model: RbxInstance, old: RbxInstance, was: FlowMade): void {
 			model.props.set(name, { type: prop.type, value: encodeAttributes([...others, ...own]) });
 		} else if (prop.type === "Ref") {
 			const to = prop.value as RbxInstance | null;
-			const value = !to || (gone.has(to) && !kept.has(to)) ? null : { outside: to.ref };
+			const value = !to ? null : gone.has(to) ? (instead.get(to) ?? null) : { outside: to.ref };
 			model.props.set(name, { type: "Ref", value });
 		} else model.props.set(name, prop);
 	}
@@ -89,7 +102,7 @@ const rounded = ({ position, rotation }: CFrameValue): CFrameValue => ({
  */
 export function shapesChange(
 	parent: RbxInstance,
-	{ shapes: asked, counts, collide, replaces }: ShapesAsked,
+	{ shapes: asked, counts, collide, replaces, carry, all }: ShapesAsked,
 ): ShapesMade {
 	if (asked.length === 0) throw new RbxError("There is nothing to make");
 	const shapes = asked.map((one): FlowShape => {
@@ -110,6 +123,8 @@ export function shapesChange(
 			change: { kind: "restore", fresh: true, parent: parent.ref as InstanceRef, tree },
 			models,
 			pieces: [],
+			moved: [],
+			lost: [],
 		};
 	}
 
@@ -142,7 +157,14 @@ export function shapesChange(
 		const own = SHAPE_NAMES[shapes[i].type];
 		model.name = old && (!plain || plain === own) ? old.name : flowName(shapes[i], names);
 		names.add(model.name);
-		if (old) keepOn(model, old, were[i]);
+	});
+	const along = models.slice(0, replaces.length).map((model, made): CarriedAlong => {
+		const { shape: before, pieces, own } = were[made];
+		const remade = { before, after: shapes[made], pieces, own, model, made };
+		const on = carriedAlong(remade, all, carry);
+		const instead = new Map(on.instead.map(({ was, at }) => [was, model.children[(at ?? 1) - 1]]));
+		keepOn(model, replaces[made], were[made], instead);
+		return on;
 	});
 
 	/** Each where the old one was: before the next of its siblings that stays. */
@@ -177,14 +199,13 @@ export function shapesChange(
 			});
 	});
 	puts.sort((a, b) => a.at - b.at);
-	const inside = were.slice(0, models.length).flatMap(({ own }, made) =>
-		own.map(
-			(inst): Put<InstanceRef> => ({
-				item: inst.ref as InstanceRef,
-				parent: { made } satisfies Made,
-			}),
-		),
-	);
+	const inside = along.flatMap(({ into }, made): Put<InstanceRef>[] => [
+		...were[made].own.map((inst) => ({
+			item: inst.ref as InstanceRef,
+			parent: { made } satisfies Made,
+		})),
+		...into.map(({ item, parent }) => ({ item: item.ref as InstanceRef, parent })),
+	]);
 	return {
 		change: {
 			kind: "arrange",
@@ -192,11 +213,17 @@ export function shapesChange(
 			makes: models,
 			puts: [...puts.map(({ at: _, ...put }) => put), ...inside],
 			removes: replaces.map((old) => old.ref as InstanceRef),
-			inPlaceOf: replaces
-				.slice(0, models.length)
-				.map((old, made) => ({ was: old.ref as InstanceRef, made })),
+			inPlaceOf: [
+				...replaces.slice(0, models.length).map((old, made) => ({ was: old, made })),
+				...along.flatMap((on) => on.instead),
+			].map((one) => ({ ...one, was: one.was.ref as InstanceRef })),
+			sets: along.flatMap((on) =>
+				on.sets.map((one) => ({ ...one, inst: one.inst.ref as InstanceRef })),
+			),
 		},
 		models,
-		pieces: were.flatMap(({ pieces }) => pieces),
+		pieces: were.slice(models.length).flatMap(({ pieces }) => pieces),
+		moved: along.flatMap((on) => on.moved),
+		lost: along.flatMap((on) => on.lost),
 	};
 }

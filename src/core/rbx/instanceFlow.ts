@@ -30,7 +30,7 @@ import { type FlowShape, readRecipe, SHAPE_NAMES, type Vec, writeRecipe } from "
 import { writeShape } from "../flow/shape.js";
 import { outOf, shapeAxes, shapeFoot, sizeShape } from "../flow/transform.js";
 import { encodeAttributes } from "./attributes.js";
-import { type CFrameValue, type Prop, RbxError, type RbxInstance, walk } from "./dom.js";
+import { type CFrameValue, type Prop, RbxError, type RbxInstance } from "./dom.js";
 import { FLOW_ATTRIBUTE, recipeOf } from "./flowMark.js";
 import { composeFrame } from "./frames.js";
 import { nextFreeName } from "./instanceRules.js";
@@ -363,8 +363,8 @@ export interface FlowMade {
 	shape: FlowShape;
 	/**
 	 * Whether making it again loses nothing done by hand: the Model is as it was
-	 * made, or was moved, turned or scaled as a whole. What was put in it since
-	 * is kept by a remake, and does not count.
+	 * made, or was moved, turned or scaled as a whole. What was put in it since,
+	 * or in one of its pieces, is kept by a remake, and does not count.
 	 */
 	same: boolean;
 	/** What was changed by hand since, each as a person would say it. */
@@ -708,8 +708,6 @@ export function readFlow(model: RbxInstance): FlowMade | { problem: string } | n
 	const turned = off > 0 && off === pieces.length;
 	if (off && !turned)
 		changes.push(`${plural(off, "piece")} with CanCollide ${made ? "off" : "on"}`);
-	const within = pieces.reduce((n, part) => n + [...walk(part.children)].length, 0);
-	if (within) changes.push(`${plural(within, "other thing")} inside its pieces`);
 
 	const r = [0, 1, 2].map((i) => axisOf(frame, i)) as [Vec, Vec, Vec];
 	const o = three(

@@ -16,8 +16,12 @@ export const RELEASES_1_1: Release[] = [
 			"`Ctrl` + `D` duplicates what is picked in the place: `Cmd` + `D` on a Mac.",
 			"`F2` renames what is picked from the 3D view too, and so does **Rename** in its menu. With DataModel closed, the name is typed in a box over the view.",
 			"**Fit all** frames the Terrain too. Settings › Editing places › Fit all includes Terrain turns that off.",
+			"**Gizmo colours**: presets for red-green and blue-yellow colour blindness, High contrast, or your own. In Settings › Editing places, and under Gizmos in the Rendering panel.",
 		],
 		changed: [
+			"Handles, outlines, light ranges and other gizmos are solid, with a dark edge, and show clearly on any background. Behind parts, they show fainter.",
+			"The handle under the pointer is drawn thicker. The one held turns white, and the others thin out.",
+			"Tiled Duplicates outlines each copy before it is made.",
 			"Undoing or redoing a property shows in the 3D view as you press.",
 			"Several undos pressed quickly are made together, and the place is written once.",
 			"Changes to a place take less time, most of all to one property.",

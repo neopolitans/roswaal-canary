@@ -12,7 +12,6 @@
 
 import { type PlaceOutline, sameOutline } from "../../../core/rbx/browse.js";
 import type { RbxDocument, RbxInstance } from "../../../core/rbx/index.js";
-import { findPlaceFile } from "../../../server/project.js";
 import type { LoadedPlace } from "../../../server/routes.js";
 import type { ExtensionContext } from "../../server.js";
 import { buildPlaceScene, type PlaceScene } from "../core/scene.js";
@@ -262,10 +261,9 @@ export class PlaceScenes {
 	private async check(loaded: LoadedPlace): Promise<void> {
 		const project = this.ctx.current();
 		if (this.kept?.stamp !== loaded.stamp || project?.root !== loaded.root) return;
-		const file = await findPlaceFile(project.root, project.config);
 		// Still the place the session has: an edit since has changed the
 		// document, and the scene asked for after it is checked in its turn.
-		if (!file || (await this.ctx.loadPlace(project, file)) !== loaded) return;
+		if ((await this.ctx.loadPlace(project, loaded.file)) !== loaded) return;
 		if (this.kept?.stamp !== loaded.stamp) return;
 		const workspace = loaded.doc.roots.find((r) => r.className === "Workspace");
 		const idOf: IdOf = (inst) => loaded.index.get(inst);

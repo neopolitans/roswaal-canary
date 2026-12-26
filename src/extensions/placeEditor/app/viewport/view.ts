@@ -18,6 +18,7 @@ import {
 	type SceneMesh,
 } from "../../core/scene.js";
 import type { TerrainBlock } from "../../core/terrainScene.js";
+import { type GizmoRgb, STANDARD_GIZMOS } from "../../gizmoColours.js";
 import type { GridLook } from "./alignGrid.js";
 import type { AntialiasMode } from "./antialias.js";
 import type { MemoryUse } from "./gpuMemory.js";
@@ -27,6 +28,7 @@ import { REALTIME_AMBIENT, REALTIME_LIGHTS, REALTIME_REFLECTIONS, STUDIO_TOP } f
 import { lookAt, type Mat4, multiply } from "./math.js";
 import type { Probe, StageFrame, StageSink } from "./profile.js";
 import { featureBits, type RenderFeatures, STUDIO_FEATURES } from "./renderFeatures.js";
+import type { Touched } from "./rowMoves.js";
 import type { Silhouette } from "./silhouette.js";
 import type { SsrQuality } from "./ssr.js";
 import type { TerrainFill } from "./terrainFill.js";
@@ -127,8 +129,12 @@ export interface ViewRenderer {
 	 * a SketchbookEffect's focus lines run to; `boxes` by default.
 	 */
 	setSelection(boxes: Float32Array, parts?: ReadonlySet<number>, picked?: Float32Array): void;
-	/** How wide the outline is, in CSS pixels, and whether what is in front of it hides it. */
-	setOutline(width: number, hideBehind: boolean): void;
+	/**
+	 * How wide the outline is, in CSS pixels, and whether what is in front of it
+	 * hides it or leaves it faint; and the dark edge round it and every other
+	 * mark, times its usual width (GizmoPalette's).
+	 */
+	setOutline(width: number, hideBehind: boolean, edge?: number): void;
 	/**
 	 * Outline Silhouette: a line round the picked parts' shape on the screen,
 	 * and a fainter one round the parts the pointer is over, at setOutline's
@@ -137,9 +143,13 @@ export interface ViewRenderer {
 	setSilhouette?(silhouette: Silhouette | null): void;
 	/** Whether see-through Glass hides the see-through parts behind it, as it does in Studio. */
 	setGlassHides(on: boolean): void;
-	/** Coloured lines over everything -- a tool's handles: x, y, z, r, g, b for each end. */
-	setOverlay(lines: Float32Array): void;
-	/** The tool's handles, as solid shapes drawn in front of everything. */
+	/**
+	 * Coloured lines over the place: x, y, z, r, g, b for each end. Faint behind
+	 * what is in front of them, but for the first `over` floats, which are drawn
+	 * whole whatever is.
+	 */
+	setOverlay(lines: Float32Array, over?: number): void;
+	/** The tool's handles, as solid shapes over the place, faint behind what is in front of them. */
 	setHandles(handles: Handles): void;
 	/** The alignment grid under what Isolate shows; null, none, and nothing is built or drawn for one. */
 	setGrid?(grid: GridLook | null): void;
@@ -159,8 +169,10 @@ export interface ViewRenderer {
 	 * `setScene`'s `moving`, the sky's maps and the lighting cells wait.
 	 * False when it cannot (the scene is another, or a list could not be
 	 * followed): the caller then gives the scene whole, with `setScene`.
+	 *
+	 * `touched`: just those of the rows, whole, their size and colour too.
 	 */
-	moveRows?(scene: PlaceScene, ids: ReadonlySet<number>): boolean;
+	moveRows?(scene: PlaceScene, ids: ReadonlySet<number>, touched?: Touched): boolean;
 	/**
 	 * The scene's Beams and ParticleEmitters with other gradients and curves,
 	 * as one is dragged in Properties: nothing else of the scene is given
@@ -3395,9 +3407,6 @@ export function viewFovY(
 		tan = half(camera.maxAxisFieldOfView) / Math.max(1, aspect);
 	return 2 * Math.atan(tan);
 }
-/** How much of a handle shows while it is not held: the place shows through it. */
-export const HANDLE_ALPHA = 0.6;
-
 /**
  * A shape's see-through instances, farthest from `eye` first, into `out`:
  * blended, the far ones have to be drawn before the near ones in front of them.
@@ -3776,13 +3785,14 @@ export function postActive(post: PostEffects | undefined, on: boolean): boolean 
 /** How wide the outline round what is picked is drawn, in CSS pixels. */
 export const SELECT_WIDTH = 2.5;
 
-/** Studio's selection blue, as the outline round what is picked. */
-export const SELECT: [number, number, number] = [0.05, 0.6, 1];
-
-/** A part's row, to outline it in the selection's blue at this alpha, from 0 to 255. */
-export function tintedOutline(box: Float32Array, alpha: number): Float32Array {
+/** A part's row, to outline it in `colour` at this alpha, from 0 to 255. */
+export function tintedOutline(
+	box: Float32Array,
+	alpha: number,
+	colour: GizmoRgb = STANDARD_GIZMOS.selection,
+): Float32Array {
 	const tinted = box.slice(0, SCENE_STRIDE);
-	const [r, g, b] = SELECT.map((v) => Math.round(v * 255));
+	const [r, g, b] = colour.map((v) => Math.round(v * 255));
 	new Uint32Array(tinted.buffer, tinted.byteOffset, tinted.length)[12] =
 		r | (g << 8) | (b << 16) | (alpha << 24);
 	return tinted;

@@ -44,6 +44,9 @@ export class PieceWriter {
 	data: Float32Array;
 	/** What each is: `BLOCK` to `BALL`, and `LINING`. */
 	kinds: Uint8Array;
+	/** Which part of its shape's surface each was made for, and that part now: -1 for what belongs to none. */
+	cells: Int32Array;
+	cell = -1;
 	/** Pieces written, and pieces there were: more, where there were over `most`. */
 	count = 0;
 	wanted = 0;
@@ -57,12 +60,14 @@ export class PieceWriter {
 	) {
 		this.data = new Float32Array(room * PIECE_STRIDE);
 		this.kinds = new Uint8Array(room);
+		this.cells = new Int32Array(room);
 	}
 
 	/** Nothing written, the room kept. */
 	clear(): void {
 		this.count = 0;
 		this.wanted = 0;
+		this.cell = -1;
 	}
 
 	/** Where the pieces that follow are: in `shape`'s own space. */
@@ -113,6 +118,7 @@ export class PieceWriter {
 			d[to + PIECE_SIZE + i] = from[at + 12 + i];
 			d[to + PIECE_COLOUR + i] = ink[i];
 		}
+		this.cells[this.count] = this.cell;
 		this.kinds[this.count++] = kind;
 	}
 
@@ -142,5 +148,8 @@ export class PieceWriter {
 		const kinds = new Uint8Array(room);
 		kinds.set(this.kinds);
 		this.kinds = kinds;
+		const cells = new Int32Array(room);
+		cells.set(this.cells);
+		this.cells = cells;
 	}
 }

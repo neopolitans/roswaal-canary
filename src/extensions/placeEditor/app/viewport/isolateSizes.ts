@@ -1,7 +1,9 @@
 /** An isolated piece's sizes, drawn over the view beside its edges: `isolate.ts` says where. */
 
 import { type Piece, studsSaid } from "../../core/isolate.js";
+import { gizmoCss } from "../../gizmoColours.js";
 import { axisCss } from "./axisColours.js";
+import { GIZMO_EDGE, GIZMO_EDGE_ALPHA, GIZMO_EDGE_COLOUR, GIZMO_LINE } from "./gizmoDraw.js";
 import { sizeMarks } from "./isolate.js";
 import { screenPoint, type ViewShot } from "./marquee.js";
 
@@ -42,8 +44,11 @@ export function drawSizes(
 		.map(({ axis, from, to, label: [x, y] }) => {
 			const said = studsSaid(piece.size[axis]);
 			const wide = said.length * FIGURE + PAD;
+			const ends = `x1="${n(from[0])}" y1="${n(from[1])}" x2="${n(to[0])}" y2="${n(to[1])}"`;
+			// As the gizmos' lines are drawn: a dark edge, then the axis's colour.
 			return (
-				`<line x1="${n(from[0])}" y1="${n(from[1])}" x2="${n(to[0])}" y2="${n(to[1])}" stroke="${axisCss(axis)}"/>` +
+				`<line ${ends} stroke="${gizmoCss(GIZMO_EDGE_COLOUR)}" stroke-opacity="${GIZMO_EDGE_ALPHA}" stroke-width="${GIZMO_LINE + 2 * GIZMO_EDGE}"/>` +
+				`<line ${ends} stroke="${axisCss(axis)}" stroke-width="${GIZMO_LINE}"/>` +
 				`<rect x="${n(x - wide / 2)}" y="${n(y - 10)}" width="${n(wide)}" height="20" rx="5"/>` +
 				`<text x="${n(x)}" y="${n(y + 4.5)}">${said}</text>`
 			);

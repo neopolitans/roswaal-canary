@@ -22,11 +22,14 @@ const valueAt=(L,t,chance)=>{const[a,b,k]=gap(L,t),e=(a.e||0)+((b.e||0)-(a.e||0)
 // `loop`: it runs on from the last point into the first, and t 1 is t 0.
 function curve(P,t,sharp,loop){const m=P.length,n=loop?m:m-1,x=loop?(t-Math.floor(t))*n:clamp(t,0,1)*n,i=Math.min(Math.floor(x),n-1),k=x-i,j=loop?(i+1)%m:i+1,b=P[i],c=P[j],a=sharp?.[i]?b:loop?P[(i+m-1)%m]:i>0?P[i-1]:P[0],d=sharp?.[j]?c:loop?P[(i+2)%m]:i<n-1?P[i+2]:c;
  return b.map((_,q)=>.5*(2*b[q]+(c[q]-a[q])*k+(2*a[q]-5*b[q]+4*c[q]-d[q])*k*k+(3*b[q]-a[q]-3*c[q]+d[q])*k*k*k))}
+// `n` steps from 0 to 1, even but that each of `marks` is one of them, so that a corner has a piece's end on it.
+function stepsOn(marks,n){n=Math.max(n,marks.length+1);const out=[0];let from=0,was=0;[...marks,1].forEach((mark,j)=>{const at=j===marks.length?n:clamp(Math.round(mark*n),from+1,n-(marks.length-j));for(let i=from+1;i<=at;i++)out.push(was+(mark-was)*(i-from)/(at-from));from=at;was=mark});return out}
 // Points met by distance along them; `t` is how far through them that is.
 function measured(p,loop){const N=p.length-1,T=[0];for(let i=1;i<=N;i++)T.push(T[i-1]+len(sub(p[i],p[i-1])));
- const L=T[N];return{L,at:s=>{const d=(loop?s-Math.floor(s):clamp(s,0,1))*L;let a=1,b=N;while(a<b){const m=(a+b)>>1;if(T[m]<d)a=m+1;else b=m}const k=(d-T[a-1])/((T[a]-T[a-1])||1);return{p:mix(p[a-1],p[a],k),t:(a-1+k)/N}}}}
+ const L=T[N];return{L,T,corners:[],at:s=>{const d=(loop?s-Math.floor(s):clamp(s,0,1))*L;let a=1,b=N;while(a<b){const m=(a+b)>>1;if(T[m]<d)a=m+1;else b=m}const k=(d-T[a-1])/((T[a]-T[a-1])||1);return{p:mix(p[a-1],p[a],k),t:(a-1+k)/N}}}}
 // The same line by distance along it.
-function even(P,sharp,loop){const N=Math.max(24,P.length*12);return measured(Array.from({length:N+1},(_,i)=>curve(P,i/N,sharp,loop)),loop)}
+function even(P,sharp,loop){const spans=loop?P.length:P.length-1,on=P.map((_,i)=>i).filter(i=>i&&i<spans&&sharp?.[i]),M=Math.max(24,P.length*12),N=on.length?spans*Math.ceil(M/spans):M;
+ const e=measured(Array.from({length:N+1},(_,i)=>curve(P,i/N,sharp,loop)),loop);e.corners=on.map(i=>e.T[i*N/spans]/(e.L||1));return e}
 
 // ---- cutting: every piece here is flat, `t` thick about its own plane, and may stand out by a quarter of that,
 // where it saves one.
@@ -98,8 +101,10 @@ function strands(f){
  if(f.pts.length<2)return all;
  const ends=L=>loop?[...L,L[0]]:L,sharp=f.pts.map(q=>!!q.sharp),base=even(f.pts.map(q=>q.p),sharp,loop),press=ends(f.pts.map(q=>q.w??1)),leans=ends(f.pts.map(q=>q.t??0));
  if(base.L<.2)return all;
+ // where along the line is among its points: at one of them, what that has is had whole
+ const spot=g=>g>=1?1:base.at(g).t;
  if(loop)for(const k of['width','tip','thick'])if(V[k])V[k]=met(V[k]);
- const wide=loop?[o.w0,o.w1,o.w1*.92+o.w0*.08,o.w0]:[o.w0,o.w1,o.w1*.92+o.w2*.08,o.w2],W=(s,g,luck)=>Math.max(.06,(V.width?valueAt(V.width,s,luck):ease(wide,s))*ease(press,g));
+ const wide=loop?[o.w0,o.w1,o.w1*.92+o.w0*.08,o.w0]:[o.w0,o.w1,o.w1*.92+o.w2*.08,o.w2],W=(s,g,luck)=>Math.max(.06,(V.width?valueAt(V.width,s,luck):ease(wide,s))*ease(press,spot(g)));
  // round a loop the twist comes to whole turns, a quarter for a square rope, so that its end is as its start
  const wind=(s,luck)=>V.twist?valueAt(V.twist,s,luck):o.twist*(o.wavy?Math.sin(s*9)*.35:s),whole=shape==='rope'?90:360,over=loop?wind(1,.5)-wind(0,.5):0,mend=loop?Math.round(over/whole)*whole-over:0;
  // a frame carried along the line, so nothing spins that was not asked to; what a loop is left with is spread along it
@@ -123,7 +128,7 @@ function strands(f){
     line=measured(P,loop)}
    const L=line.L,z0=k*(R+1)+r,J=[],S=[];let cnt=clamp(Math.round(L/step),2,260);
    if(R>1&&!heart)cnt=Math.max(cnt,Math.min(2000,Math.ceil(12*Math.abs(turns))));
-   if(loop)cnt=Math.max(4,2*Math.round(cnt/2));
+   cnt=Math.max(cnt,line.corners.length+1);if(loop)cnt=Math.max(4,2*Math.round(cnt/2));const at0=stepsOn(line.corners,cnt);
    if(shape==='bead'){
     // each as wide as the line says there, and touching the next: as many as come nearest to filling it, then all of
     // them made a little larger or smaller to fill it exactly
@@ -132,12 +137,12 @@ function strands(f){
     let at=0;for(let i=0;i<q;i++){if(i)at+=(D[i-1]+D[i])/2*g;const s=at/L;S.push({s,w:D[i]*g,T:way(line,s),N:frameAt(s*short),p:line.at(s).p})}
     for(const b of S){b.N=unit(sub(b.N,mul(b.T,dot(b.N,b.T))));b.X=unit(cross(b.T,b.N))}
     all.push({k,r,heart,loop,J,S,E:[]});continue}
-   for(let i=0;i<=cnt;i++)J.push(line.at(loop&&i===cnt?0:i/cnt).p);
+   for(let i=0;i<=cnt;i++)J.push(line.at(loop&&i===cnt?0:at0[i]).p);
    for(let i=0;i<cnt;i++){
-    const s=(i+.5)/cnt,g=s*short,z=R>1?z0*4096+i:k*cnt+i,D=sub(J[i+1],J[i]),l=len(D);if(l<1e-4){S.push(null);continue}
+    const s=(at0[i]+at0[i+1])/2,g=s*short,z=R>1?z0*4096+i:k*cnt+i,D=sub(J[i+1],J[i]),l=len(D);if(l<1e-4){S.push(null);continue}
     const T=mul(D,1/l);let N=frameAt(g);N=unit(sub(N,mul(T,dot(N,T))));
     N=turn(N,T,(wind(s,rnd(z,31))+mend*s+(K>1?j*30:0))*rad);
-    S.push({s,l,T,N,X:unit(cross(T,N)),tip:((V.tip?valueAt(V.tip,s,rnd(z,32)):o.tip)+ease(leans,g)*35)*rad,
+    S.push({s,l,T,N,X:unit(cross(T,N)),tip:((V.tip?valueAt(V.tip,s,rnd(z,32)):o.tip)+ease(leans,spot(g))*35)*rad,
      w:W(s,g,rnd(z,33))*part,th:V.thick?Math.max(.05,valueAt(V.thick,s,rnd(z,34))):o.thick})}
    // Across a joint the edge runs half way between the two pieces' own. It reaches out to where their sides would cross
    // on the outside of a bend, though never far, and on the inside stops before the edge would turn back on itself.
@@ -194,9 +199,9 @@ function pathPieces(f){
 // `down`: how far down the stack each row is, 0 to 1. Chance belongs to the points, so what they bound still meets.
 function net(f){
  const o=f.s,V=o.curves||{},R=[...f.rings].sort((a,b)=>b.y-a.y),most=Math.max(...R.map(r=>{if(plain(r.o))return 1;const P=pointsOf(r.o);return Math.round(startOf(P,r.o.front)*P.length*2)%2?P.length*2:P.length})),want=Math.max(3,Math.round(o.sides)*2),n=most>1?most*Math.max(1,Math.round(want/most)):want,even2=n%2?n+1:n;
- const N=most>1?n:even2,rows=Math.max(1,Math.round(o.rows)),S=R.map(r=>ringShape(r.o)),top=R[0].y,H=(top-R[R.length-1].y)||1,bend=R.map(r=>!!r.sharp),G=[],down=[];
+ const N=most>1?n:even2,on=R.map((r,i)=>i/(R.length-1)).filter((_,i)=>i&&i<R.length-1&&R[i].sharp),rows=Math.max(Math.round(o.rows),on.length+1),at=stepsOn(on,rows),S=R.map(r=>ringShape(r.o)),top=R[0].y,H=(top-R[R.length-1].y)||1,bend=R.map(r=>!!r.sharp),G=[],down=[];
  const mids=R.map(r=>[r.x,r.y,r.z]);
- for(let i=0;i<=rows;i++){const t=i/rows,row=[],c=curve(mids,t,bend),h=clamp((top-c[1])/H,0,1),tw=(V.twist?valueAt(V.twist,h,rnd(i,21)):o.turn*h*h)*rad,ct=Math.cos(tw),st=Math.sin(tw);down.push(h);
+ for(let i=0;i<=rows;i++){const t=at[i],row=[],c=curve(mids,t,bend),h=clamp((top-c[1])/H,0,1),tw=(V.twist?valueAt(V.twist,h,rnd(i,21)):o.turn*h*h)*rad,ct=Math.cos(tw),st=Math.sin(tw);down.push(h);
   for(let k=0;k<N;k++){const Q=R.map((r,q)=>{const[x,z]=S[q](k/N);return[x*r.rx,z*r.rz]}),v=curve(Q,t,bend),z=i*N+k,
     m=(1-(k%2)*(V.fold?clamp(valueAt(V.fold,h,rnd(z,22)),0,.95):o.fold*(.3+.7*h)))*(V.width?Math.max(0,valueAt(V.width,h,rnd(z,23))):1);row.push([c[0]+(v[0]*ct+v[1]*st)*m,c[1],c[2]+(v[1]*ct-v[0]*st)*m])}
   G.push(row)}

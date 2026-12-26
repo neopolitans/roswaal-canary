@@ -19,6 +19,7 @@ import {
 	holds,
 	length,
 	mix,
+	posed,
 	random,
 	someLoop,
 	somePath,
@@ -175,6 +176,40 @@ describe("cloth between rings shows nothing through it", () => {
 			look(varied(someRings(seed, { skin: seed % 3 ? "plates" : "fitted" }), seed), seed, found);
 		closed(found);
 	});
+	it("nor with rings turned and tilted out of level", () => {
+		const found = nothing();
+		for (let seed = 0; seed < MANY; seed++)
+			look(posed(someRings(seed, { skin: seed % 3 ? "plates" : "fitted" }), seed), seed, found);
+		closed(found);
+	});
+	it("whose rings do not cut through each other, however far one is tilted", () => {
+		const ring = (y: number, tilt?: [number, number]) => ({
+			y,
+			rx: 3,
+			rz: 3,
+			x: 0,
+			z: 0,
+			...(tilt ? { tilt } : {}),
+		});
+		const { s } = someRings(0, { turn: 0, fold: 0, rows: 12, sides: 10 });
+		for (const tilt of [10, 25, 50, 80]) {
+			const f = tidy({
+				type: "rings",
+				rings: [ring(6), ring(4.5, [tilt, tilt / 2]), ring(3), ring(0)],
+				s,
+			});
+			const { points, n, rows } = ringNet(f);
+			// Down every column of its cloth it only goes down.
+			for (let k = 0; k < n; k++)
+				for (let i = 0; i < rows; i++)
+					expect(points[((i + 1) * n + k) * 3 + 1]).toBeLessThan(points[(i * n + k) * 3 + 1]);
+			// The middle one is on row four; its height goes from side to side as far as it is let.
+			const heights = Array.from({ length: n }, (_, k) => points[(4 * n + k) * 3 + 1]);
+			const lean = Math.asin((Math.max(...heights) - Math.min(...heights)) / 6) * (180 / Math.PI);
+			if (tilt === 10) expect(lean).toBeCloseTo(Math.hypot(10, 5), 0);
+			else expect(lean).toBeGreaterThan(10);
+		}
+	});
 	it("nor drawn to a point, or flat", () => {
 		const found = nothing();
 		const ring = (y: number, rx: number) => ({ y, rx, rz: rx, x: 0, z: 0 });
@@ -225,6 +260,10 @@ describe("a ribbon shows nothing through it", () => {
 	it("with curves, their spreads included", () => {
 		all((seed) => varied(seed % 2 ? somePath(seed) : zigzag(seed), seed));
 		all((seed) => varied(someLoop(seed), seed));
+	});
+	it("with points rolled, leant, widened and thickened each their own way", () => {
+		all((seed) => posed(seed % 2 ? somePath(seed) : zigzag(seed), seed));
+		all((seed) => posed(someLoop(seed), seed));
 	});
 	it("of strands", () => all((seed) => somePath(seed, { strands: 2 + (seed % 3), locks: 1 })));
 });

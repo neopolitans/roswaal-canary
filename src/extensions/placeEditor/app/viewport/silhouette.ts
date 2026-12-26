@@ -13,6 +13,7 @@
  */
 
 import { SCENE_STRIDE } from "../../core/scene.js";
+import type { GizmoRgb } from "../../gizmoColours.js";
 import { BOX_FLOATS } from "./highlightRect.js";
 
 /** What Outline Silhouette lines, as the controller tells a view. */
@@ -23,7 +24,9 @@ export interface Silhouette {
 	hover: ReadonlySet<number>;
 	/** Boxes round each, BOX_FLOATS apiece, for the rectangle the passes keep to. */
 	bounds: Float32Array;
-	/** The line's alpha round what is picked and round what the pointer is over, 0 to 1. */
+	/** The line's colour, 0 to 1. */
+	colour: GizmoRgb;
+	/** Its alpha round what is picked and round what the pointer is over, 0 to 1. */
 	alpha: readonly [number, number];
 }
 
@@ -65,6 +68,9 @@ export const SILHOUETTE_TAPS: readonly (readonly [number, number])[] = [
 		return [at * Math.cos(a), at * Math.sin(a)] as const;
 	}),
 );
+
+/** The outer ring's ways, first in the list: looked along again, a little further out, for the line's dark edge. */
+export const SILHOUETTE_RING = 16;
 
 /** The taps as a shader's list, each made by `vec` (`vec2f`, `vec2`). */
 export function silhouetteTapList(vec: string): string {

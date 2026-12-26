@@ -10,6 +10,14 @@ import { windowsOnArm } from "../../app/windowsOnArm.js";
 import type { SettingGroup } from "../manifest.js";
 import type { AntialiasMode } from "./app/viewport/antialias.js";
 import { levelLabel, ROSWAAL_TOP } from "./app/viewport/levels.js";
+import {
+	GIZMO_CUSTOM_DEFAULT,
+	GIZMO_PRESETS,
+	type GizmoPreset,
+	gizmoCustomValid,
+	gizmoRecoloured,
+	gizmoSwatches,
+} from "./gizmoColours.js";
 import { lowMemory } from "./touch.js";
 
 /** The place's selection outline, by name, in CSS pixels. */
@@ -322,6 +330,10 @@ export interface PlaceEditorSettings {
 	keepPivotEdit: boolean;
 	/** How large the handles are drawn, 0.1 to 10 times: see GIZMO_SIZES. */
 	gizmoSize: string;
+	/** The colours of the handles, outlines and other marks: a preset, or Custom. See gizmoColours.ts. */
+	gizmoColours: GizmoPreset;
+	/** Custom's colours, as gizmoCustomValid reads them. */
+	gizmoCustom: string;
 	/** See-through Glass hides the see-through parts behind it, as Studio's does. */
 	glassHides: boolean;
 	/** The place's own post effects are drawn. */
@@ -703,6 +715,24 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 				slider: true,
 				default: "1.0",
 				choices: GIZMO_SIZES.map((value) => ({ value, label: `${Number(value)}×` })),
+			},
+			{
+				key: "gizmoColours",
+				title: "Gizmo colours",
+				help: "For handles, outlines, axes and other marks over a place.",
+				type: "choice",
+				default: "standard",
+				choices: GIZMO_PRESETS,
+			},
+			{
+				key: "gizmoCustom",
+				title: "Each colour",
+				help: "Press one to change it. That makes a Custom set.",
+				type: "colours",
+				default: GIZMO_CUSTOM_DEFAULT,
+				valid: gizmoCustomValid,
+				swatches: gizmoSwatches,
+				picked: gizmoRecoloured,
 			},
 			{
 				key: "keepPivotEdit",

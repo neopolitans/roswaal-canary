@@ -17,6 +17,7 @@ import type { Above } from "../../../../app/placeDuplicate.js";
 import { onFollowed, sameNumbers } from "../../../../app/placeFollow.js";
 import { type IsolateAsked, setIsolator, takeIsolateAsked } from "../../../../app/placeIsolate.js";
 import { addTo, sameItems } from "../../../../app/placeSelection.js";
+import { makeShapes } from "../../../../app/placeShapes.js";
 import { setTileStarter, type TileAsked, takeTileAsked } from "../../../../app/placeTile.js";
 import { type StepVersions, sameVersion } from "../../../../app/placeVersions.js";
 import { offerRefPick, refPicking } from "../../../../app/refPick.js";
@@ -50,6 +51,14 @@ import {
 	unionsBuilt,
 	unionsWaiting,
 } from "../../core/unions.js";
+import {
+	type GizmoPalette,
+	gizmoCss,
+	gizmoInk,
+	paletteAxes,
+	STANDARD_GIZMOS,
+	showGizmoColours,
+} from "../../gizmoColours.js";
 import type { OutlineMode } from "../../settings.js";
 import {
 	autoBuildWanted,
@@ -72,6 +81,9 @@ import {
 import type { Station, StationVariant } from "../benchmark/stations.js";
 import { placeSceneOnly, placeTerrain, placeTerrainHit } from "../sceneApi.js";
 import type { SceneSteps } from "../sceneSteps.js";
+import { listenHands, listenShapeKeys } from "../shapes/listen.js";
+import { hasSculpture, sculptureOf } from "../shapes/sculpture.js";
+import { type ShapesHost, ShapesSession } from "../shapes/session.js";
 import {
 	AB_FRAMES,
 	AB_ROUNDS,
@@ -365,6 +377,8 @@ export interface ViewportOptions {
 	keepPivotEdit?: boolean;
 	/** Settings' Gizmo size: the handles drawn this many times their size, 0.1 to 10. Unset, 1. */
 	gizmoSize?: number;
+	/** Settings' Gizmo colours, and the width of their dark edge. Unset, Standard. */
+	gizmoColours?: GizmoPalette;
 	/**
 	 * The share of the page's own pixels across and down the place is drawn
 	 * at (CSS pixels: a Retina screen has twice as many each way); "native",
@@ -453,14 +467,16 @@ const DRAG = 6;
 /** How far a drag looks for Terrain under the pointer, in studs. */
 const GROUND_REACH = 4000;
 
-/** The selection's blue, which the pivot's mark is ringed in where a press would drag by it. */
-const PIVOT_BLUE = "#0d99ff";
 /** How near the pivot's mark a press takes hold of the pivot rather than the part, in CSS pixels. */
 const PIVOT_GRIP = 10;
 
-/** The outline round what is picked, and the fainter one round what the pointer is over. */
+/**
+ * The outline round what is picked, the thinner one round what the pointer is
+ * over, and Tiled Duplicates' round each copy not made yet.
+ */
 const PICKED_ALPHA = 255;
-const HOVER_ALPHA = 105;
+const HOVER_ALPHA = 190;
+const COPY_ALPHA = 215;
 const EMPTY_IDS: ReadonlySet<number> = new Set();
 
 /** Outline Silhouette's parts for what is picked and what the pointer is over, each kept by its list. */
@@ -575,6 +591,8 @@ export interface ViewportState {
 	menu: ViewMenu | null;
 	/** What is picked being tiled, whose numbers take the bar's place: see tiling.ts. */
 	tiling: TileSession | null;
+	/** Shapes being drawn, whose dock takes the bar's place: see shapes/session.ts. */
+	shaping: ShapesSession | null;
 	/** What is shown alone, for the bar over it; null with the whole place shown. See isolate.ts. */
 	isolated: IsolatedState | null;
 }
@@ -683,6 +701,15 @@ export interface PlaceScale {
 	/** For the undo notice: Scale Tile, Scale 3 items. */
 	label: string;
 }
+
+/** Whether two are one handle; none is no handle. */
+const sameHandle = (a: HandleHit | undefined, b: HandleHit | undefined): boolean =>
+	a === b ||
+	(!!a &&
+		!!b &&
+		a.kind === b.kind &&
+		a.axis === b.axis &&
+		(a.kind === "ring" || b.kind === "ring" || a.sign === b.sign));
 
 /** What a handle does: Move's and Edit Pivot's arrows, Rotate's rings, Scale's balls. */
 type HandleUse = "move" | "rotate" | "scale" | "pivot";
@@ -814,29 +841,13 @@ const MOVES: Record<string, number[]> = {
 	KeyE: [0, 1, 0],
 	KeyQ: [0, -1, 0],
 };
-const AXES: [number[], number[]][] = [
-	[
-		[1, 0, 0],
-		[1, 0.32, 0.32],
-	],
-	[
-		[0, 1, 0],
-		[0.35, 0.9, 0.35],
-	],
-	[
-		[0, 0, 1],
-		[0.3, 0.55, 1],
-	],
-];
-/** A handle being dragged, as Studio shows one: yellow. */
-const HANDLE_HELD = [1, 0.84, 0.2];
 /** Handles that do not drag: Scale's round anything but one part. */
 const HANDLE_GREY = [0.55, 0.57, 0.6];
 const GIZMO = 104;
 const GIZMO_AXES = [
-	{ name: "X", dir: [1, 0, 0], col: "#ff5c5c", dark: "#8a3434" },
-	{ name: "Y", dir: [0, 1, 0], col: "#6fdc5a", dark: "#3f7a35" },
-	{ name: "Z", dir: [0, 0, 1], col: "#5a8dff", dark: "#34508f" },
+	{ name: "X", dir: [1, 0, 0], col: "var(--gizmo-x)", dark: "var(--gizmo-x-dark)" },
+	{ name: "Y", dir: [0, 1, 0], col: "var(--gizmo-y)", dark: "var(--gizmo-y-dark)" },
+	{ name: "Z", dir: [0, 0, 1], col: "var(--gizmo-z)", dark: "var(--gizmo-z-dark)" },
 ];
 /** What waits on `asap`, and the one channel it is told by. */
 const waiting: ((now: number) => void)[] = [];
@@ -1123,6 +1134,7 @@ export class ViewportController {
 		capture: null,
 		menu: null,
 		tiling: null,
+		shaping: null,
 		isolated: null,
 	};
 	private listeners = new Set<() => void>();
@@ -1185,6 +1197,13 @@ export class ViewportController {
 	 * the camera is still catching up with a pointer. See resample.ts.
 	 */
 	private cameraStep: ((now: number) => boolean) | null = null;
+	/** Whose the pointers are, for what hears them before the view does (shapes/hands.ts), set by `attach`. */
+	private viewHands: {
+		/** A touch that was another's is the view's. */
+		take: (id: number, type: string, t: number, x: number, y: number) => void;
+		/** Every pointer the view has is let go of. */
+		letGo: () => void;
+	} | null = null;
 
 	/** `onPick` hears each pick made in the view: everything picked, the last picked last. */
 	constructor(private readonly onPick: (indices: readonly number[]) => void) {
@@ -1243,6 +1262,8 @@ export class ViewportController {
 		// A drag under way was of the place as it was: what is read now stands.
 		this.drag = null;
 		this.endTile();
+		// Another place has shapes of its own.
+		this.endShapes(true);
 		this.ahead = false;
 		this.aheadOf = null;
 		this.placeGiven = place;
@@ -1267,7 +1288,7 @@ export class ViewportController {
 			this.loadSunImage(this.view, place.lighting);
 			this.loadMeshes(this.view, place);
 			this.loadUnions(this.view, place);
-			this.view.setOverlay(this.overlayLines());
+			this.showOverlay();
 			this.refreshSelection();
 			logStep("Scene given to the view");
 			this.firstFrameLog = true;
@@ -1305,7 +1326,8 @@ export class ViewportController {
 			place.stamp !== undefined &&
 			sameVersion(ahead.at, place.stamp) &&
 			!this.drag &&
-			!this.state.tiling
+			!this.state.tiling &&
+			!this.state.shaping
 		) {
 			carrySkyMean((this.placeGiven ?? host).lighting, place.lighting);
 			this.ahead = false;
@@ -1377,7 +1399,7 @@ export class ViewportController {
 		if (JSON.stringify(place.meshes ?? []) !== JSON.stringify(was.meshes ?? []))
 			this.loadMeshes(view, drawn);
 		this.loadUnions(view, place, drawn !== place);
-		view.setOverlay(this.overlayLines());
+		this.showOverlay(view);
 		if (drag) {
 			// From the place as it now is: what the drag holds, where it now stands.
 			const words = new Map<number, Float32Array>();
@@ -1394,6 +1416,7 @@ export class ViewportController {
 		this.isolatedDrawn();
 		this.refreshSelection();
 		if (again) this.state.tiling?.placeDrawn();
+		this.state.shaping?.placeDrawn();
 		this.tileWaiting();
 	}
 
@@ -1481,7 +1504,7 @@ export class ViewportController {
 		const pivotNote = this.pivotNote();
 		if (pivotNote !== this.state.pivotNote) this.set({ pivotNote });
 		if (this.isolation) this.tellIsolated();
-		if (this.state.gizmos.picked) this.view?.setOverlay(this.overlayLines());
+		if (this.state.gizmos.picked) this.showOverlay();
 		this.refreshSelection();
 	}
 
@@ -1653,6 +1676,7 @@ export class ViewportController {
 			picked: parts,
 			hover,
 			bounds: boundsOf(joined(boxes, under)),
+			colour: this.palette.selection,
 			alpha: [PICKED_ALPHA / 255, HOVER_ALPHA / 255],
 		};
 	}
@@ -1723,7 +1747,20 @@ export class ViewportController {
 			over === null ? new Float32Array(0) : this.boxesOf(boxed([over]), HOVER_ALPHA, true);
 		const lined = () => this.boxesOf(boxed(picked), PICKED_ALPHA, true);
 		const solid = picked === this.selection ? this.pickedBoxes(this.outlineMode(), lined) : lined();
-		return joined(solid, faint);
+		return joined(joined(solid, faint), this.copyOutlines());
+	}
+
+	/** Tiled Duplicates' copies, a box round each. */
+	private copyOutlines(): Float32Array {
+		const rows = this.hidden("selection") ? null : this.state.tiling?.copyBoxes();
+		if (!rows) return new Float32Array();
+		const out = new Float32Array(rows.length);
+		for (let i = 0; i < rows.length; i += SCENE_STRIDE)
+			out.set(
+				tintedOutline(rows.subarray(i, i + SCENE_STRIDE), COPY_ALPHA, this.palette.selection),
+				i,
+			);
+		return out;
 	}
 
 	/**
@@ -1757,7 +1794,7 @@ export class ViewportController {
 		const boxes: Float32Array[] = [];
 		for (const index of indices) {
 			const box = world ? outlineBox("world", this.rowsOf([index])) : this.boxFor(index);
-			if (box.length >= SCENE_STRIDE) boxes.push(tintedOutline(box, alpha));
+			if (box.length >= SCENE_STRIDE) boxes.push(tintedOutline(box, alpha, this.palette.selection));
 		}
 		const out = new Float32Array(boxes.length * SCENE_STRIDE);
 		boxes.forEach((b, i) => {
@@ -1797,7 +1834,7 @@ export class ViewportController {
 			this.view?.setLighting(this.lit(this.place.lighting, render.features));
 		this.view?.setRender(this.withSavings(render));
 		this.applyLampMode();
-		if (render.lightRanges !== was.lightRanges) this.view?.setOverlay(this.overlayLines());
+		if (render.lightRanges !== was.lightRanges) this.showOverlay();
 		this.abNoteChanges();
 		this.redraw();
 	}
@@ -1888,7 +1925,7 @@ export class ViewportController {
 
 	setGizmos(gizmos: GizmoSettings): void {
 		this.set({ gizmos });
-		this.view?.setOverlay(this.overlayLines());
+		this.showOverlay();
 		this.redraw();
 	}
 
@@ -1986,10 +2023,28 @@ export class ViewportController {
 		};
 	}
 
+	/** Settings' Gizmo colours: every mark over the place is drawn in these. */
+	private get palette(): GizmoPalette {
+		return this.options.gizmoColours ?? STANDARD_GIZMOS;
+	}
+
+	/** The marks drawn again in the colours now set; the corner's axes and the readout follow by the page's style. */
+	private recolour(): void {
+		showGizmoColours(this.palette);
+		// Boxes kept are in the colour they were made in.
+		this.boxesKept.clear();
+		this.view?.setOutline(this.options.outlineWidth, this.options.hideBehind, this.palette.edge);
+		this.state.tiling?.recoloured();
+		this.showOverlay();
+		this.drawPivot();
+		this.refreshSelection();
+	}
+
 	setOptions(options: ViewportOptions): void {
 		const was = this.options;
 		this.options = options;
 		this.abNoteChanges();
+		if (options.gizmoColours !== was.gizmoColours) this.recolour();
 		// Gizmo size, live: the handles drawn again at it.
 		if ((was.gizmoSize ?? 1) !== (options.gizmoSize ?? 1)) {
 			this.drawHandles();
@@ -2028,7 +2083,7 @@ export class ViewportController {
 			void this.restartView();
 			return;
 		}
-		this.view.setOutline(options.outlineWidth, options.hideBehind);
+		this.view.setOutline(options.outlineWidth, options.hideBehind, this.palette.edge);
 		if ((was.outlineMode ?? "axis") !== (options.outlineMode ?? "axis")) this.refreshSelection();
 		this.view.setGlassHides(options.glassHides);
 		this.view.setPostEffects(options.postEffects);
@@ -2553,6 +2608,7 @@ export class ViewportController {
 			this.place = drawn;
 			view.setScene(drawn);
 			this.state.tiling?.placeDrawn();
+			this.state.shaping?.placeDrawn();
 			this.loadLooks(view, drawn);
 			this.loadMeshes(view, drawn);
 			this.isolatedDrawn(false);
@@ -3106,13 +3162,18 @@ export class ViewportController {
 		return typeof size === "number" && size > 0 ? size : 1;
 	}
 
-	/** The pointer is over a handle, where a press drags it. */
-	private handleHover = false;
+	/** The handle under the pointer or pressed, which a drag would take: drawn thicker. */
+	private handleHover: { hit?: HandleHit; tile?: TileHandle } | null = null;
 
-	private setHandleHover(on: boolean): void {
-		if (on === this.handleHover) return;
-		this.handleHover = on;
-		this.canvas?.classList.toggle("vp-canvas-handle", on);
+	private setHandleHover(grip: Grip | null): void {
+		const hit = grip?.handle?.hit;
+		const tile = grip?.tile?.id;
+		const was = this.handleHover;
+		if (tile === was?.tile && sameHandle(hit, was?.hit)) return;
+		this.handleHover = hit || tile ? { hit, tile } : null;
+		this.canvas?.classList.toggle("vp-canvas-handle", this.handleHover !== null);
+		this.drawHandles();
+		this.redraw();
 	}
 
 	/** A handle's drag begins: what is picked, as it was, and where the press met the handle. */
@@ -3777,10 +3838,10 @@ export class ViewportController {
 				const mesh = use && (use.made ?? this.meshesRead.get(use.asset));
 				return mesh ? mesh.indices.length / 3 : 12;
 			},
+			colours: () => this.palette,
 			redraw: () => {
 				this.giveGrid();
-				this.drawHandles();
-				this.redraw();
+				this.refreshSelection();
 			},
 			make: (moves) =>
 				new Promise((done) => {
@@ -3811,6 +3872,126 @@ export class ViewportController {
 		this.drawPivot();
 		this.drawHandles();
 		this.redraw();
+	}
+
+	// -- shapes drawn before they are made: see shapes/session.ts --------------------------------
+
+	/** Puts the tool back, and stops hearing the hands and the keys, once the shapes are put away. */
+	private shapesOver: (() => void) | null = null;
+	/** They were out as the view went, and are again when there is one. */
+	private shapesOut = false;
+	/** The project the place's file is in: with `placeFile`, whose shapes they are. */
+	placeProject = "";
+
+	/** Whether this place has shapes not made yet. */
+	hasShapes(): boolean {
+		return hasSculpture(this.shapesOf());
+	}
+	private shapesOf(): string {
+		return `${this.placeProject}|${this.placeFile}`;
+	}
+
+	/** Shapes to draw, and those of this place not made yet, over the view: their dock has the bar's place. */
+	startShapes(): void {
+		const { canvas } = this;
+		if (!this.view || !canvas || !this.place || this.state.tiling || this.state.shaping) return;
+		if (this.state.profiling) return;
+		this.shapesOut = false;
+		this.closeMenu();
+		this.setHover(null);
+		const { tool, boxSelect } = this.state;
+		const at = () => canvas.getBoundingClientRect();
+		const host: ShapesHost = {
+			canvas: () => this.canvas,
+			view: () => this.view,
+			scene: () => this.place,
+			look: () => ({
+				eye: this.eye(),
+				back: this.back(),
+				target: this.cam.target,
+				dist: this.cam.dist,
+				pitch: this.cam.pitch,
+			}),
+			ray: (x, y) => {
+				const box = at();
+				return this.rayAt(x - box.left, y - box.top, box);
+			},
+			shot: () => this.shot(at()),
+			snap: () => {
+				const { move, moveOn, rotate, rotateOn } = this.state.snap;
+				return { move: moveOn ? move : 0, rotate: rotateOn ? rotate : 0 };
+			},
+			steps: () => this.state.snap,
+			world: () => this.state.space === "world",
+			pointing: (on) => canvas.classList.toggle("vp-canvas-handle", on),
+			gizmoSize: () => this.gizmoSize() * this.lens(),
+			grid: () => (this.isolation && this.gridChoice.on ? (this.gridAt?.[1] ?? null) : null),
+			ground: (eye, dir, most) => {
+				const { terrain, stamp } = this.place ?? {};
+				if (terrain?.kind !== "voxels" || !stamp || this.isolation) return null;
+				return placeTerrainHit(stamp, eye, dir, most);
+			},
+			around: (id) => this.rowsUnder([this.clickTarget(id, "top")]),
+			redraw: () => this.redraw(),
+			capture: (id) => canvas.setPointerCapture(id),
+			turn: (dx, dy) => {
+				this.orbit(dx, dy);
+				this.redraw();
+			},
+			pan: (dx, dy) => {
+				this.pan(dx, dy);
+				this.redraw();
+			},
+			zoom: (factor) => {
+				this.zoom(factor);
+				this.redraw();
+			},
+			pose: () => {
+				const was = { ...this.cam, target: [...this.cam.target] };
+				return () => {
+					this.cam = was;
+					this.redraw();
+				};
+			},
+			letGo: () => this.viewHands?.letGo(),
+			give: (id, type, { t, x, y }) => this.viewHands?.take(id, type, t, x, y),
+			onStick: (id) => this.thumbs.has(id),
+			make: async (made) => {
+				const { stamp } = this.place ?? {};
+				return !!stamp && makeShapes(stamp, made, () => this.treeWanted?.());
+			},
+			settled: () => this.isolation && this.giveGrid(),
+			over: (drawn) => {
+				this.endShapes();
+				// Nothing of the place was shown, and what was is put away.
+				if (this.isolation?.bare && this.isolation.roots.length === 0) this.showWhole();
+				else if (!drawn && this.view && this.place) this.view.setScene(this.place);
+				this.refreshSelection();
+			},
+		};
+		const session = new ShapesSession(sculptureOf(this.shapesOf()), host);
+		const deaf = [listenHands(session, canvas), listenShapeKeys(session)];
+		this.shapesOver = () => {
+			for (const stop of deaf) stop();
+			// Select, where no tool was out: what is made is picked, and to be worked on.
+			this.set({ tool: tool ?? "select", boxSelect });
+		};
+		this.set({ shaping: session, tool: null, boxSelect: false });
+		this.drawPivot();
+		this.drawHandles();
+		this.redraw();
+	}
+
+	/** Their session is over, the view about to be given the place again. `stays`: out again with the next view. */
+	private endShapes(stays = false): void {
+		const session = this.state.shaping;
+		if (!session) return;
+		session.end();
+		this.shapesOut = stays;
+		this.set({ shaping: null });
+		this.shapesOver?.();
+		this.shapesOver = null;
+		if (!stays) this.drawHandles();
 	}
 
 	/** DataModel's tree, which makes the change, is mounted where it is not: the Viewport's. */
@@ -3873,9 +4054,12 @@ export class ViewportController {
 		const stamp = place?.stamp;
 		if (!place || !stamp || this.state.profiling) return;
 		this.closeMenu();
-		if (items.length === 0) return;
+		const { shaping } = this.state;
+		if (items.length === 0 && !shaping) return;
 		const { nodes } = place.outline;
 		const next = new Isolation(nodes, items);
+		// The shapes being drawn, by themselves.
+		if (next.bare) return this.showIsolated(next, null);
 		const refuse = (detail: string) =>
 			showToast({ title: "That cannot be isolated", detail, tone: "warn" });
 		if (next.roots.length === 0) return refuse("A service is not a model.");
@@ -4043,8 +4227,18 @@ export class ViewportController {
 	/** The box round what is isolated, with what is being tiled of it. */
 	private isolatedBox(): Box | null {
 		const box = this.place && sceneBox(this.place);
-		const { tiling } = this.state;
+		const { tiling, shaping } = this.state;
+		if (shaping) {
+			const shapes = shaping.box();
+			return box && shapes ? boxesTogether(box, shapes) : (box ?? shapes ?? this.emptyBox());
+		}
 		return box && tiling ? boxesTogether(box, cellsBox(tiling.cells())) : box;
+	}
+
+	/** Eight studs a side round what the camera looks at: the room to begin a shape in, with nothing in sight. */
+	private emptyBox(): Box {
+		const { target } = this.cam;
+		return { low: target.map((v) => v - 4), high: target.map((v) => v + 4) };
 	}
 
 	/** The camera round what is isolated: from a little above as it opens, and as it is turned after that. */
@@ -4076,7 +4270,9 @@ export class ViewportController {
 	private giveGrid(): void {
 		const { view, isolation } = this;
 		if (!view?.setGrid) return;
-		const own = isolation && !this.hidden("overlay") && this.place ? sceneBox(this.place) : null;
+		const drawn = isolation && !this.hidden("overlay") && this.place;
+		// With nothing of the place in it, under the shapes: where they were as it was given first.
+		const own = drawn ? (sceneBox(this.place as ViewportPlace) ?? this.isolatedBox()) : null;
 		const box = own && this.isolatedBox();
 		if (!own || !box) return view.setGrid(null);
 		const step = this.gridStep();
@@ -4096,7 +4292,10 @@ export class ViewportController {
 	private isolatedPiece(): Piece | null {
 		if (this.pieceKept === undefined) {
 			const rows = this.isolatedRows()?.items ?? [];
-			this.pieceKept = pieceOf(rows.length === 1 ? this.boxFor(rows[0]) : this.worldBox(rows));
+			this.pieceKept =
+				rows.length === 0
+					? null
+					: pieceOf(rows.length === 1 ? this.boxFor(rows[0]) : this.worldBox(rows));
 		}
 		return this.pieceKept;
 	}
@@ -4463,7 +4662,8 @@ export class ViewportController {
 	act(id: OwnAction): void {
 		// Tiling, the camera's keys, the axes' and Isolate's alone; Esc is heard in listenTile.
 		const meanwhile: OwnAction[] = ["space", "focus", "fit", "isolate", "stats"];
-		if (this.state.tiling && !meanwhile.includes(id)) return;
+		if ((this.state.tiling || this.state.shaping) && !meanwhile.includes(id) && id !== "shapes")
+			return;
 		switch (id) {
 			case "box":
 				return this.setBoxSelect(!this.state.boxSelect);
@@ -4483,6 +4683,8 @@ export class ViewportController {
 				return this.isolation ? this.showWhole() : this.isolate();
 			case "stats":
 				return this.setStatsOverlay(!this.state.statsOverlay);
+			case "shapes":
+				return this.state.shaping ? this.state.shaping.close() : this.startShapes();
 			default:
 				return this.chooseTool(id);
 		}
@@ -4800,6 +5002,7 @@ export class ViewportController {
 			for (const stop of deaf) stop();
 			if (this.mounted !== run) return;
 			this.endTile();
+			this.endShapes(true);
 			this.mounted = 0;
 			if (listen) {
 				removeEventListener("keydown", keys.first, true);
@@ -4834,6 +5037,7 @@ export class ViewportController {
 	/** Lends the axes and the readout, from the bar. Answers with the function that takes them back. */
 	mountCorner(corner: CornerElements): () => void {
 		this.corner = corner;
+		showGizmoColours(this.palette);
 		this.attachGizmo(corner.gizmo);
 		const rate = setInterval(() => this.showRate(), 250);
 		this.showRotation();
@@ -4968,8 +5172,8 @@ export class ViewportController {
 			return;
 		}
 		view.setLighting(this.lit((this.place ?? place).lighting));
-		view.setOverlay(this.overlayLines());
-		view.setOutline(this.options.outlineWidth, this.options.hideBehind);
+		this.showOverlay(view);
+		view.setOutline(this.options.outlineWidth, this.options.hideBehind, this.palette.edge);
 		view.setGlassHides(this.options.glassHides);
 		view.setPostEffects(this.options.postEffects);
 		view.setQuality(this.viewQualityFor(this.level(), this.pixelRatio()));
@@ -5007,6 +5211,7 @@ export class ViewportController {
 			this.set({ summary: { ...summary, notes: this.lightingNotes(lit, view.backend) } });
 		if (this.place !== place) view.setScene(this.place ?? place);
 		this.state.tiling?.placeDrawn();
+		if (this.shapesOut) this.startShapes();
 		this.tally.begin();
 		// The view's shaders first, then the place's assets: compiled while 122
 		// assets decoded, an A12X iPad froze at 72 of them on a start after an
@@ -6567,7 +6772,7 @@ export class ViewportController {
 	/** The pixel probe armed, so a tap on the view probes; or put away, with what it found. */
 	armProbe(on: boolean): void {
 		this.set({ probe: { armed: on, result: on ? this.state.probe.result : null } });
-		this.view?.setOverlay(this.overlayLines());
+		this.showOverlay();
 		this.redraw();
 	}
 
@@ -6586,7 +6791,7 @@ export class ViewportController {
 		);
 		const result = found ? { ...found, ...this.rowName(found.row) } : null;
 		this.set({ probe: { armed: true, result } });
-		this.view?.setOverlay(this.overlayLines());
+		this.showOverlay();
 		this.redraw();
 	}
 
@@ -6594,7 +6799,7 @@ export class ViewportController {
 	private probeLines(): number[] {
 		const found = this.state.probe.result;
 		if (!found) return [];
-		const lines = new Lines([1, 0.35, 0.95]);
+		const lines = new Lines(this.palette.probe);
 		const n = found.normal;
 		const a = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
 		const u = [a[1] * n[2] - a[2] * n[1], a[2] * n[0] - a[0] * n[2], a[0] * n[1] - a[1] * n[0]];
@@ -7009,9 +7214,10 @@ export class ViewportController {
 		}
 		const camera = this.camera();
 		const overlays = performance.now();
-		const { tool, pivotEdit, tiling } = this.state;
+		const { tool, pivotEdit, tiling, shaping } = this.state;
+		shaping?.frame();
 		// Tiling's too, which kept the size they had as the camera came nearer.
-		if (tiling || ((showsHandles(tool) || pivotEdit) && this.selection.length > 0))
+		if (tiling || shaping || ((showsHandles(tool) || pivotEdit) && this.selection.length > 0))
 			this.drawHandles(camera.eye);
 		this.followGizmos(camera.eye);
 		this.overlayMs += performance.now() - overlays;
@@ -8245,7 +8451,10 @@ export class ViewportController {
 						? { r: "9", fill: axis.col }
 						: { r: "7", fill: axis.dark, stroke: axis.col, "stroke-width": "1.5" },
 				);
-				const text = make("text", { "text-anchor": "middle" });
+				const text = make("text", {
+					"text-anchor": "middle",
+					...(sign > 0 ? { style: `fill: var(--gizmo-${axis.name.toLowerCase()}-ink)` } : {}),
+				});
 				text.textContent = sign > 0 ? axis.name : `−${axis.name}`;
 				g.append(circle, text);
 				ends.set(id, { g, circle, text });
@@ -8257,8 +8466,9 @@ export class ViewportController {
 
 	/**
 	 * The chosen tool's handles round the selection (see `handleSet`), in
-	 * Studio's axis colours, the same size on screen near or far: the one
-	 * being dragged in yellow, and Scale's grey where they do not drag.
+	 * their axes' colours, the same size on screen near or far: the one under
+	 * the pointer thicker, one held that and in a colour of its own, with the
+	 * rest thinner beside it; and Scale's grey where they do not drag.
 	 */
 	private drawHandles(eye?: number[]): void {
 		if (!this.view) return;
@@ -8270,32 +8480,34 @@ export class ViewportController {
 			const { frame, shapes } = set;
 			const { k } = frame;
 			const held = this.drag?.handle?.hit;
-			const colour = (axis: number, kind: "arrow" | "ring", sign: number) =>
-				!set.live
-					? HANDLE_GREY
-					: held &&
-							held.kind === kind &&
-							held.axis === axis &&
-							(held.kind === "ring" || held.sign === sign)
-						? HANDLE_HELD
-						: AXES[axis][1];
+			const axes = paletteAxes(this.palette);
+			/** Its state set for the shapes that follow, and its colour. */
+			const colour = (hit: HandleHit): number[] => {
+				const mine = sameHandle(hit, held ?? this.handleHover?.hit);
+				built.state = !set.live ? "rest" : mine ? "hot" : held ? "aside" : "rest";
+				if (!set.live) return HANDLE_GREY;
+				return [...(held && mine ? this.palette.held : axes[hit.axis])];
+			};
 			for (const ring of shapes.rings)
 				built.ring(
 					frame.centre,
 					frame.axes[ring.axis],
 					ring.radius,
 					k * 0.36,
-					colour(ring.axis, "ring", 0),
+					colour({ kind: "ring", axis: ring.axis }),
 				);
 			for (const arrow of shapes.arrows) {
-				const col = colour(arrow.axis, "arrow", arrow.sign);
+				const col = colour({ kind: "arrow", axis: arrow.axis, sign: arrow.sign });
 				built.along("cylinder", arrow.from, arrow.to, k * 0.36, col);
 				if (shapes.tips === "cone") built.along("cone", arrow.to, arrow.end, k * 1.6, col);
 				else built.ball(arrow.end, k * 2.1, col);
 			}
 		}
-		if (!this.hidden("handles")) this.state.tiling?.draw(built, eye ?? this.eye());
-		this.view.setHandles(built.build());
+		if (!this.hidden("handles")) {
+			this.state.tiling?.draw(built, eye ?? this.eye(), this.handleHover?.tile);
+			this.state.shaping?.draw3d(built);
+		}
+		this.view.setHandles(built.build(eye ?? this.eye()));
 	}
 
 	/** The turn's wedge over the view while a ring is dragged: see sweep.ts. */
@@ -8315,7 +8527,7 @@ export class ViewportController {
 			return null;
 		const { layers } = sweepLayers(h.sweepFrom ?? h.from, h.shown ?? 0);
 		if (layers.length === 0) return null;
-		const colour = AXES[h.hit.axis][1];
+		const colour = [...paletteAxes(this.palette)[h.hit.axis]];
 		const shot = this.shot(box);
 		const out: number[][][] = [];
 		for (const layer of layers) {
@@ -8357,7 +8569,7 @@ export class ViewportController {
 		this.sweepMark.innerHTML = sweep.layers
 			.map((points) => {
 				const d = `M${points.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L")}Z`;
-				return `<path d="${d}" fill="${fill}" fill-opacity="${SWEEP_ALPHA}"/>`;
+				return `<path d="${d}" fill="${fill}" fill-opacity="${SWEEP_ALPHA}" stroke="${fill}" stroke-opacity="0.9" stroke-width="1.5"/>`;
 			})
 			.join("");
 	}
@@ -8445,7 +8657,10 @@ export class ViewportController {
 		const canvas = this.canvas;
 		const holder = canvas?.parentElement;
 		const pivot =
-			this.selection.length === 1 && !this.hidden("pivot") && !this.state.tiling
+			this.selection.length === 1 &&
+			!this.hidden("pivot") &&
+			!this.state.tiling &&
+			!this.state.shaping
 				? this.pivotOf(this.selection[0])
 				: null;
 		if (!canvas || !holder || !pivot) {
@@ -8477,15 +8692,17 @@ export class ViewportController {
 		// The dot alone: with Edit Pivot on, the handles there are its axes. Its
 		// axes drawn here as well were a second gizmo on them (the author, 22 Dec 2026).
 		const [cx, cy] = centre.map((v) => v.toFixed(1));
+		const colour = gizmoCss(this.palette.selection);
+		const ink = gizmoInk(this.palette.selection);
 		const held = this.drag?.start.byPivot === true;
 		const ringed = held || (this.pivotHover && this.drag === null);
 		mark.classList.toggle("vp-pivot-held", held);
 		const ring = ringed
-			? `<circle cx="${cx}" cy="${cy}" r="11" fill="${PIVOT_BLUE}" fill-opacity="0.18" stroke="${PIVOT_BLUE}" stroke-width="2"/>`
+			? `<circle cx="${cx}" cy="${cy}" r="11" fill="none" stroke="#14171c" stroke-opacity="0.7" stroke-width="4.5"/><circle cx="${cx}" cy="${cy}" r="11" fill="${colour}" fill-opacity="0.18" stroke="${colour}" stroke-width="2"/>`
 			: "";
-		const dot = `<circle cx="${cx}" cy="${cy}" r="${ringed ? 6.5 : 5}" fill="${held ? PIVOT_BLUE : "#fff"}" stroke="${held ? "#fff" : "#14171c"}" stroke-width="1.5"/>`;
+		const dot = `<circle cx="${cx}" cy="${cy}" r="${ringed ? 6.5 : 5}" fill="${held ? colour : "#fff"}" stroke="${held ? "#fff" : "#14171c"}" stroke-width="1.5"/>`;
 		const tag = held
-			? `<g class="vp-pivot-tag" transform="translate(${(centre[0] + 15).toFixed(1)} ${(centre[1] - 27).toFixed(1)})"><rect width="38" height="18" rx="4" fill="${PIVOT_BLUE}"/><text x="19" y="12.5" text-anchor="middle">Pivot</text></g>`
+			? `<g class="vp-pivot-tag" transform="translate(${(centre[0] + 15).toFixed(1)} ${(centre[1] - 27).toFixed(1)})"><rect width="38" height="18" rx="4" fill="${colour}"/><text x="19" y="12.5" text-anchor="middle" fill="${ink}">Pivot</text></g>`
 			: "";
 		mark.innerHTML = `${ring}${dot}${tag}`;
 	}
@@ -8535,9 +8752,9 @@ export class ViewportController {
 	 * studs deep, with a small triangle on its top edge for which way is up.
 	 * Not for one the view starts on, which would open inside its own marker.
 	 */
-	private frustumLines(): Float32Array {
+	private frustumLines(): number[] {
 		const studio = this.place?.camera;
-		if (!studio || studio.startOrbit || !this.state.gizmos.studioCamera) return new Float32Array();
+		if (!studio || studio.startOrbit || !this.state.gizmos.studioCamera) return [];
 		const fov = studio.fieldOfView * (Math.PI / 180);
 		const r = studio.rotation;
 		const right = [r[0], r[3], r[6]];
@@ -8550,7 +8767,7 @@ export class ViewportController {
 		const at = (sx: number, sy: number) =>
 			[0, 1, 2].map((a) => p[a] + look[a] * D + right[a] * sx + up[a] * sy);
 		const corners = [at(-w, -h), at(w, -h), at(w, h), at(-w, h)];
-		const col = [1, 0.84, 0.38];
+		const col = this.palette.camera;
 		const out: number[] = [];
 		const line = (a: number[], b: number[]) => out.push(...a, ...col, ...b, ...col);
 		for (const c of corners) line(p, c);
@@ -8559,7 +8776,7 @@ export class ViewportController {
 		line(at(-w * 0.35, h * 1.06), tip);
 		line(tip, at(w * 0.35, h * 1.06));
 		line(at(w * 0.35, h * 1.06), at(-w * 0.35, h * 1.06));
-		return new Float32Array(out);
+		return out;
 	}
 
 	/** Where the light ranges and gizmos were last found from, or null with them off. */
@@ -8583,55 +8800,60 @@ export class ViewportController {
 	}
 
 	/**
-	 * The overlay: Studio's camera, and with Light ranges on the lights near
-	 * `eye`, and the gizmos that are on (see `visualGizmos.ts`).
+	 * The overlay: the probe's mark and Studio's camera, which show whatever is
+	 * in front of them; and with Light ranges on the lights near `eye`, and the
+	 * gizmos that are on (see `visualGizmos.ts`), faint behind what is.
 	 */
-	private overlayLines(eye: number[] = this.eye()): Float32Array {
+	private showOverlay(view = this.view, eye: number[] = this.eye()): void {
+		if (!view) return;
 		if (this.hidden("overlay")) {
 			// Found again when shown: followGizmos has nothing to follow meanwhile.
 			this.gizmoAt = this.overlayFollows() ? gizmoCell(eye) : null;
-			return new Float32Array();
+			view.setOverlay(new Float32Array());
+			return;
 		}
-		const probe = this.probeLines();
-		const lines = this.overlayWithout(eye);
-		if (probe.length === 0) return lines;
-		const out = new Float32Array(lines.length + probe.length);
-		out.set(lines);
-		out.set(probe, lines.length);
-		return out;
+		const over = [...this.probeLines(), ...this.frustumLines()];
+		const near = this.nearLines(eye);
+		const out = new Float32Array(over.length + near.length);
+		out.set(over);
+		out.set(near, over.length);
+		view.setOverlay(out, over.length);
 	}
 
-	/** The overlay's lines but the probe's mark: the frustum, light ranges and gizmos. */
-	private overlayWithout(eye: number[]): Float32Array {
-		const frustum = this.frustumLines();
+	/** The light ranges and gizmos near `eye`. */
+	private nearLines(eye: number[]): Float32Array {
 		if (!this.overlayFollows()) {
 			this.gizmoAt = null;
-			return frustum;
+			return new Float32Array();
 		}
 		this.gizmoAt = gizmoCell(eye);
+		// Near and sized as from where it stands with no flat view: see `lens`.
+		const { target } = this.cam;
+		const near = eye.map((v, a) => target[a] + (v - target[a]) * this.lens());
 		const lights = this.state.render.lightRanges
-			? lightGizmoLines(this.place?.lights, eye)
+			? lightGizmoLines(this.place?.lights, near)
 			: new Float32Array();
 		const gizmos = gizmosOn(this.state.gizmos, this.selection.length > 0)
 			? visualGizmoLines(
 					this.place?.gizmos,
 					this.state.gizmos,
-					eye,
+					near,
 					this.state.gizmos.picked ? this.pickedRows() : undefined,
+					undefined,
+					this.palette,
 				)
 			: new Float32Array();
-		if (lights.length === 0 && gizmos.length === 0) return frustum;
-		const out = new Float32Array(frustum.length + lights.length + gizmos.length);
-		out.set(frustum);
-		out.set(lights, frustum.length);
-		out.set(gizmos, frustum.length + lights.length);
+		if (lights.length === 0) return gizmos;
+		const out = new Float32Array(lights.length + gizmos.length);
+		out.set(lights);
+		out.set(gizmos, lights.length);
 		return out;
 	}
 
 	/** The light ranges and gizmos found again once the camera has moved a step: see `GIZMO_STEP`. */
 	private followGizmos(eye: number[]): void {
 		if (!this.view || !this.overlayFollows() || this.gizmoAt === gizmoCell(eye)) return;
-		this.view.setOverlay(this.overlayLines(eye));
+		this.showOverlay(this.view, eye);
 	}
 
 	// -- capture: see capture.ts ---------------------------------------------------
@@ -8660,7 +8882,7 @@ export class ViewportController {
 		if (on) this.hideMarquee();
 		this.showSelection();
 		this.drawHandles();
-		this.view?.setOverlay(this.overlayLines());
+		this.showOverlay();
 		this.drawPivot();
 		this.giveGrid();
 		if (this.sizesMark) this.drawSizes();
@@ -9459,10 +9681,9 @@ export class ViewportController {
 			const r = el.getBoundingClientRect();
 			const x = e.clientX - r.left;
 			const y = e.clientY - r.top;
-			const onHandle =
-				this.handleGrip(x, y, r, false, { x: e.clientX, y: e.clientY, both: false }) !== null;
-			this.setHandleHover(onHandle);
-			this.setPivotHover(!onHandle && this.pivotGrip(x, y, r) !== null);
+			const on = this.handleGrip(x, y, r, false, { x: e.clientX, y: e.clientY, both: false });
+			this.setHandleHover(on);
+			this.setPivotHover(!on && this.pivotGrip(x, y, r) !== null);
 			// With no tool nothing is picked, so nothing is outlined as if it would be.
 			if (!picks(this.state.tool)) {
 				aim = null;
@@ -9489,10 +9710,33 @@ export class ViewportController {
 			this.setHover(null);
 			if (!this.drag) {
 				this.setPivotHover(false);
-				this.setHandleHover(false);
+				this.setHandleHover(null);
 			}
 		});
 		el.addEventListener("contextmenu", (e) => e.preventDefault());
+		// A touch the view takes after all: a stick's, or a line's, that is the first finger of a pinch.
+		const take = (id: number, type: string, t: number, x: number, y: number) => {
+			pointers.set(id, { x, y });
+			drags.down(id, type, t, x, y);
+			holding.add(id);
+			this.hold(true);
+		};
+		this.viewHands = {
+			take,
+			letGo: () => {
+				unpress();
+				drags.skip();
+				for (const id of pointers.keys()) {
+					drags.up(id);
+					if (holding.delete(id)) this.hold(false);
+				}
+				pointers.clear();
+				this.thumbs.clear();
+				grip = null;
+				dragging = false;
+				start = null;
+			},
+		};
 		this.attachSticks(el, {
 			free: () => pointers.size === 0,
 			pick: (x, y) => void pickAt(x, y, this.reachFor(false)),
@@ -9507,13 +9751,7 @@ export class ViewportController {
 					? this.clickTarget(id, this.reachFor(true))
 					: null;
 			},
-			// A stick's touch the view takes after all: the first finger of a pinch.
-			take: (id, type, t, x, y) => {
-				pointers.set(id, { x, y });
-				drags.down(id, type, t, x, y);
-				holding.add(id);
-				this.hold(true);
-			},
+			take,
 		});
 		el.addEventListener("pointerdown", (e) => {
 			if (this.thumbs.has(e.pointerId)) return;
@@ -9551,6 +9789,8 @@ export class ViewportController {
 								both: e.ctrlKey || e.metaKey,
 							})
 						: null;
+				// A finger has no hover: the handle it took says so from the press.
+				if (finger) this.setHandleHover(grip);
 				// Ctrl, Cmd or Shift on a part adds it or takes it out, as in Studio: no drag.
 				if (!grip && e.button === 0 && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey)
 					grip = this.gripAt(x, y, r, this.reachFor(false), finger);
@@ -9623,6 +9863,7 @@ export class ViewportController {
 			if (holding.delete(e.pointerId)) this.hold(false);
 			unpress();
 			this.hideMarquee();
+			if (e.pointerType !== "mouse") this.setHandleHover(null);
 			if (grip && pointers.size === 0) {
 				const was = dragging;
 				const onHandle = grip.handle !== undefined || grip.tile !== undefined;
@@ -9682,6 +9923,7 @@ export class ViewportController {
 			this.hideMarquee();
 			start = null;
 			if (dragging) this.cancelDrag();
+			this.setHandleHover(null);
 			grip = null;
 			dragging = false;
 			pointers.delete(e.pointerId);

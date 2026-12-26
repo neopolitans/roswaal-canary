@@ -1,5 +1,5 @@
 /**
- * The alignment grid under an isolated piece, and the lines marked on it:
+ * The alignment grid under an isolated piece, and the shade marked on it:
  * what both renderers are given, and the shaders they draw it by.
  *
  * The ground is a plane at the piece's foot, its lines worked out for each
@@ -36,7 +36,7 @@ export interface GridLook {
 	box: Box;
 	/** The planes are drawn; off, the marks alone. */
 	on: boolean;
-	/** Lines and patches over it, `MARK_FLOATS` each: see `Marks`. */
+	/** Patches on it, `MARK_FLOATS` each: see `Marks`. */
 	marks: Float32Array;
 }
 
@@ -103,29 +103,19 @@ export function flatness(forward: readonly number[]): number {
 
 // -- marks -----------------------------------------------------------------------------
 
-/** Floats a mark: from, width, to, kind, colour and alpha. */
+/** Floats a mark: from, width, to, one to spare, colour and alpha. */
 export const MARK_FLOATS = 12;
 
-/** Lines and patches over the grid, from the origin they are drawn with. */
+/** Patches on the grid, from the origin they are drawn with. */
 export class Marks {
 	private readonly out: number[] = [];
 	constructor(private readonly origin: readonly number[]) {}
 
-	private push(a: readonly number[], b: readonly number[], w: number, kind: number, c: number[]) {
-		const o = this.origin;
-		this.out.push(a[0] - o[0], a[1] - o[1], a[2] - o[2], w);
-		this.out.push(b[0] - o[0], b[1] - o[1], b[2] - o[2], kind, ...c);
-	}
-
-	/** A line `wide` CSS pixels across, a touch nearer than it stands, so it lies on the faces it runs along. */
-	line(a: readonly number[], b: readonly number[], wide: number, rgba: number[]): this {
-		this.push(a, b, wide, 0, rgba);
-		return this;
-	}
-
 	/** A flat patch on the ground from `a` to `b`, `wide` studs across. */
 	patch(a: readonly number[], b: readonly number[], wide: number, rgba: number[]): this {
-		this.push(a, b, wide, 1, rgba);
+		const o = this.origin;
+		this.out.push(a[0] - o[0], a[1] - o[1], a[2] - o[2], wide);
+		this.out.push(b[0] - o[0], b[1] - o[1], b[2] - o[2], 0, ...rgba);
 		return this;
 	}
 
@@ -140,12 +130,7 @@ export interface Cell {
 	halves: readonly (readonly number[])[];
 }
 
-const CELL_LINE = [0.725, 0.863, 0.988];
 const SHADE = [0, 0, 0, 0.2];
-const at = (c: Cell, s: readonly number[]) =>
-	[0, 1, 2].map(
-		(i) => c.centre[i] + c.halves[0][i] * s[0] + c.halves[1][i] * s[1] + c.halves[2][i] * s[2],
-	);
 
 /** The box round `cells`, square to the world. */
 export function cellsBox(cells: readonly Cell[]): Box {
@@ -161,9 +146,9 @@ export function cellsBox(cells: readonly Cell[]): Box {
 }
 
 /**
- * The cells a tiling fills: each copy's box in light lines, and the ground
- * under it shaded, so how far up a copy is shows. `ground` is the grid's
- * height.
+ * The cells a tiling fills: the ground under each copy's box shaded, so how
+ * far up it is shows. The boxes' lines are the outlines each copy has in and
+ * out of Isolate (TileSession.copyBoxes). `ground` is the grid's height.
  */
 export function markCells(marks: Marks, cells: readonly Cell[], ground: number): void {
 	for (const cell of cells) {
@@ -174,20 +159,6 @@ export function markCells(marks: Marks, cells: readonly Cell[], ground: number):
 		const down = (k: number) => [cell.centre[0] + u[0] * k, ground, cell.centre[2] + u[2] * k];
 		marks.patch(down(-1), down(1), 2 * Math.hypot(v[0], v[2]), SHADE);
 	}
-	for (const [i, cell] of cells.entries())
-		for (let a = 0; a < 3; a++)
-			for (const p of [-1, 1])
-				for (const q of [-1, 1]) {
-					const end = (k: number) => {
-						const s = [0, 0, 0];
-						s[a] = k;
-						s[(a + 1) % 3] = p;
-						s[(a + 2) % 3] = q;
-						return at(cell, s);
-					};
-					// The original's own lines are the selection's.
-					if (i > 0) marks.line(end(-1), end(1), 1, [...CELL_LINE, 0.5]);
-				}
 }
 
 // -- what a frame draws ------------------------------------------------------------------
@@ -240,9 +211,8 @@ export function gridPlanes(
 	return share >= 1 ? [wall] : [plane(1, 0, 1 - share), wall];
 }
 
-/** How much further off a plane is drawn than it stands, and a line nearer, along the way it is seen. */
+/** How much further off a plane is drawn than it stands, along the way it is seen. */
 const AWAY = "1.0006";
-const NEARER = "0.9985";
 
 /**
  * The WebGPU shader. `gridAt` finds which spacing the lines are at this far
@@ -319,23 +289,9 @@ struct MOut { @builtin(position) clip: vec4f, @location(0) colour: vec4f };
 	let b = m.b.xyz + gu.origin.xyz;
 	var o: MOut;
 	o.colour = m.colour;
-	if (m.b.w > 0.5) {
-		let along = b - a;
-		let across = normalize(vec3f(-along.z, 0.0, along.x) + vec3f(1e-9, 0.0, 0.0));
-		o.clip = seenAt(mix(a, b, end) + across * side * m.a.w * 0.5, ${AWAY});
-		return o;
-	}
-	var ca = seenAt(a, ${NEARER});
-	var cb = seenAt(b, ${NEARER});
-	let e = 0.001;
-	if (ca.w < e && cb.w < e) { o.clip = vec4f(2.0, 2.0, 2.0, 1.0); return o; }
-	if (ca.w < e) { ca = mix(ca, cb, (e - ca.w) / (cb.w - ca.w)); }
-	if (cb.w < e) { cb = mix(cb, ca, (e - cb.w) / (ca.w - cb.w)); }
-	let dir = normalize((cb.xy / cb.w - ca.xy / ca.w) * gu.screen.xy + vec2f(1e-6, 0.0));
-	var clip = select(ca, cb, end > 0.5);
-	let wide = vec2f(-dir.y, dir.x) * side * m.a.w * gu.eye.w / gu.screen.xy;
-	clip = vec4f(clip.xy + wide * clip.w, clip.zw);
-	o.clip = clip;
+	let along = b - a;
+	let across = normalize(vec3f(-along.z, 0.0, along.x) + vec3f(1e-9, 0.0, 0.0));
+	o.clip = seenAt(mix(a, b, end) + across * side * m.a.w * 0.5, ${AWAY});
 	return o;
 }
 @fragment fn fsMark(i: MOut) -> @location(0) vec4f { return i.colour; }
@@ -423,21 +379,9 @@ vec4 placed() {
 	float side = float((gl_VertexID >> 1) & 1) * 2.0 - 1.0;
 	vec3 wa = a.xyz + gOrigin.xyz;
 	vec3 wb = b.xyz + gOrigin.xyz;
-	if (b.w > 0.5) {
-		vec3 along = wb - wa;
-		vec3 across = normalize(vec3(-along.z, 0.0, along.x) + vec3(1e-9, 0.0, 0.0));
-		return seenAt(mix(wa, wb, end) + across * side * a.w * 0.5, ${AWAY});
-	}
-	vec4 ca = seenAt(wa, ${NEARER});
-	vec4 cb = seenAt(wb, ${NEARER});
-	float e = 0.001;
-	if (ca.w < e && cb.w < e) return vec4(2.0, 2.0, 2.0, 1.0);
-	if (ca.w < e) ca = mix(ca, cb, (e - ca.w) / (cb.w - ca.w));
-	if (cb.w < e) cb = mix(cb, ca, (e - cb.w) / (ca.w - cb.w));
-	vec2 dir = normalize((cb.xy / cb.w - ca.xy / ca.w) * gScreen.xy + vec2(1e-6, 0.0));
-	vec4 clip = end > 0.5 ? cb : ca;
-	clip.xy += vec2(-dir.y, dir.x) * side * a.w * gEye.w / gScreen.xy * clip.w;
-	return clip;
+	vec3 along = wb - wa;
+	vec3 across = normalize(vec3(-along.z, 0.0, along.x) + vec3(1e-9, 0.0, 0.0));
+	return seenAt(mix(wa, wb, end) + across * side * a.w * 0.5, ${AWAY});
 }
 void main() {
 	vColour = colour;

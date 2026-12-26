@@ -6,8 +6,6 @@
 
 import { describe, expect, it } from "vitest";
 import {
-	ATTACHMENT_COLOUR,
-	AXIS_COLOUR,
 	attachmentLines,
 	DEFAULT_GIZMOS,
 	type GizmoSettings,
@@ -16,12 +14,12 @@ import {
 	jointLines,
 	MOST_JOINTS,
 	ropePoints,
-	SECONDARY_COLOUR,
 	VISUAL_REACH,
 	visualGizmoLines,
 } from "../src/extensions/placeEditor/app/viewport/visualGizmos.js";
 import type { EffectFrame } from "../src/extensions/placeEditor/core/effects.js";
 import type { SceneGizmos, SceneJoint } from "../src/extensions/placeEditor/core/gizmos.js";
+import { STANDARD_GIZMOS } from "../src/extensions/placeEditor/gizmoColours.js";
 
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 const at = (position: number[], rotation = IDENTITY): EffectFrame => ({ position, rotation });
@@ -68,10 +66,10 @@ describe("an Attachment's lines", () => {
 		const out: number[] = [];
 		attachmentLines(at([5, 0, 0]), 1, out);
 		const got = lines(out);
-		const ball = got.filter((l) => near(l.col, ATTACHMENT_COLOUR));
-		const axis = got.filter((l) => near(l.col, AXIS_COLOUR));
-		const second = got.filter((l) => near(l.col, SECONDARY_COLOUR));
-		expect(ball.length).toBe(96);
+		const ball = got.filter((l) => near(l.col, [...STANDARD_GIZMOS.attachment]));
+		const axis = got.filter((l) => near(l.col, [...STANDARD_GIZMOS.first]));
+		const second = got.filter((l) => near(l.col, [...STANDARD_GIZMOS.second]));
+		expect(ball.length).toBe(48);
 		// Each arrow a shaft and a two-line head; the Axis along X, the SecondaryAxis along Y.
 		expect(axis).toHaveLength(3);
 		expect(second).toHaveLength(3);
@@ -130,7 +128,7 @@ describe("a joint's lines", () => {
 	it("dim one that is off", () => {
 		const out: number[] = [];
 		jointLines(joint({ kind: "rod", enabled: false }), 1, out);
-		expect(lines(out)[0].col[0]).toBeCloseTo(0.45);
+		expect(lines(out)[0].col[0]).toBeCloseTo(0.6);
 	});
 
 	it("show a hinge's limits as an arc only with them on", () => {
@@ -157,7 +155,7 @@ describe("which gizmos are drawn", () => {
 	const count = (settings: GizmoSettings, picked?: Set<number>) =>
 		lines(visualGizmoLines(gizmos, settings, [0, 0, 0], picked)).length;
 	const attachmentCount = (out: Float32Array) =>
-		lines(out).filter((l) => near(l.col, AXIS_COLOUR)).length / 3;
+		lines(out).filter((l) => near(l.col, [...STANDARD_GIZMOS.first])).length / 3;
 
 	it("are none with every switch off and nothing picked", () => {
 		expect(gizmosOn(DEFAULT_GIZMOS, false)).toBe(false);

@@ -1,11 +1,11 @@
 /**
  * The tools' handles as solid shapes: shafts, cone tips, sphere ends, and rings
  * made of short cylinders so a ring's thickness does not grow with its size.
- * Each is an instance in the scene's 14-word layout, so the renderers draw them
- * with the pipeline the parts use, in front of everything.
+ * Each is an instance in the scene's 14-word layout, drawn over the place as
+ * gizmoDraw.ts says.
  */
 
-import { instanceData } from "../../core/scene.js";
+import { instanceData, SCENE_STRIDE } from "../../core/scene.js";
 import { type Mesh, meshFor } from "./geometry.js";
 
 export const HANDLE_KINDS = ["cylinder", "cone", "ball"] as const;
@@ -14,6 +14,26 @@ export type Handles = Record<HandleKind, Float32Array>;
 
 export function handleMesh(kind: HandleKind): Mesh {
 	return meshFor(kind);
+}
+
+/**
+ * The shape a handle's dark edge is drawn from: the handle's own, with the way
+ * each vertex grows in its normal's slot, so that no two faces come apart as
+ * they would along their own. A shaft grows round itself and not at its flat
+ * ends (none, 0 0 0): a ring is short shafts, and each showed where it met
+ * the next.
+ */
+export function handleEdgeMesh(kind: HandleKind): Mesh {
+	const { vertices, indices } = handleMesh(kind);
+	const out = vertices.slice();
+	for (let i = 0; i < out.length && kind !== "ball"; i += 6) {
+		const [, y, z] = out.subarray(i, i + 3);
+		const r = Math.hypot(y, z);
+		const point = kind === "cone" && r < 1e-6 && out[i] > 0;
+		const end = kind === "cylinder" && Math.abs(out[i + 3]) > 0.5;
+		out.set(end || r < 1e-6 ? [point ? 1 : 0, 0, 0] : [0, y / r, z / r], i + 3);
+	}
+	return { vertices: out, indices };
 }
 
 const NO_ID = 0xfffffffe;
@@ -40,7 +60,16 @@ function perpendicular(d: number[]): [number[], number[]] {
 	return [u, cross(n, u)];
 }
 
+/** How a handle stands out from the others: under the pointer or held, and beside one held. */
+export type HandleState = "rest" | "hot" | "aside";
+/** Each state's thickness, times a handle's own. Never by colour alone. */
+export const HANDLE_THICK: Record<HandleState, number> = { rest: 1, hot: 1.45, aside: 0.6 };
+/** An instance's alpha: a hot one's says so, and its dark edge is drawn wider (gizmoDraw.ts). */
+const HOT = 200;
+
 export class HandleBuilder {
+	/** The next shapes' state. */
+	state: HandleState = "rest";
 	private lists: Record<HandleKind, number[]> = { cylinder: [], cone: [], ball: [] };
 
 	private push(
@@ -55,18 +84,21 @@ export class HandleBuilder {
 			Math.round(rgb[0] * 255) |
 			(Math.round(rgb[1] * 255) << 8) |
 			(Math.round(rgb[2] * 255) << 16) |
-			(255 << 24);
+			((this.state === "hot" ? HOT : 255) << 24);
 		this.lists[kind].push(...c0, ...c1, ...c2, ...p, colour, NO_ID, 0);
 	}
 
 	/** A shape stretched from `from` to `to`, `thick` across. */
-	along(kind: HandleKind, from: number[], to: number[], thick: number, rgb: number[]): void {
+	along(kind: HandleKind, from: number[], to: number[], wide: number, rgb: number[]): void {
+		const thick = wide * HANDLE_THICK[this.state];
 		const d = sub(to, from);
 		const [u, v] = perpendicular(d);
 		this.push(kind, d, scale(u, thick), scale(v, thick), scale(add(from, to), 0.5), rgb);
 	}
 
-	ball(at: number[], diameter: number, rgb: number[]): void {
+	ball(at: number[], wide: number, rgb: number[]): void {
+		// A ball's size is what is seen of it: less smaller than a shaft's when another is held.
+		const diameter = wide * (this.state === "aside" ? 0.8 : this.state === "hot" ? 1.3 : 1);
 		this.push("ball", [diameter, 0, 0], [0, diameter, 0], [0, 0, diameter], at, rgb);
 	}
 
@@ -75,10 +107,11 @@ export class HandleBuilder {
 		centre: number[],
 		axis: number[],
 		radius: number,
-		thick: number,
+		wide: number,
 		rgb: number[],
 		pieces = 72,
 	): void {
+		const thick = wide * HANDLE_THICK[this.state];
 		const [u, v] = perpendicular(axis);
 		const at = (i: number) => {
 			const t = (i / pieces) * Math.PI * 2;
@@ -96,11 +129,20 @@ export class HandleBuilder {
 		}
 	}
 
-	build(): Handles {
+	/** Nearest `eye` first, so a nearer handle's faint draw hides a further one's: see gizmoDraw.ts. */
+	build(eye: readonly number[] = [0, 0, 0]): Handles {
+		const sorted = (list: number[]) => {
+			const rows: { far: number; row: number[] }[] = [];
+			for (let i = 0; i < list.length; i += SCENE_STRIDE) {
+				const row = list.slice(i, i + SCENE_STRIDE);
+				rows.push({ far: len([row[9] - eye[0], row[10] - eye[1], row[11] - eye[2]]), row });
+			}
+			return instanceData(rows.sort((a, b) => a.far - b.far).flatMap(({ row }) => row));
+		};
 		return {
-			cylinder: instanceData(this.lists.cylinder),
-			cone: instanceData(this.lists.cone),
-			ball: instanceData(this.lists.ball),
+			cylinder: sorted(this.lists.cylinder),
+			cone: sorted(this.lists.cone),
+			ball: sorted(this.lists.ball),
 		};
 	}
 }

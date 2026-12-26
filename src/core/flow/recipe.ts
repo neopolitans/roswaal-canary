@@ -52,15 +52,58 @@ export interface Placed {
 	o?: Vec;
 	r?: [Vec, Vec, Vec];
 	piv?: Vec;
+	/** What a path drawn on it names it by, where they are made together. */
+	id?: string;
+}
+
+/**
+ * A spot on the surface of a shape, by where on what it is made from it is
+ * rather than by where in the world, so that it is the same spot when that is
+ * changed. `surface.ts` makes and reads them; to all else they are closed.
+ */
+export interface SurfaceAddress {
+	on: FlowShape["type"];
+	/** Which part of it: a lock and a strand of that, or a block and a side of that. */
+	part?: [number, number];
+	/**
+	 * How far along or down, in the points or rings it is drawn from: 2.5 is
+	 * half way from the third to the fourth. Not by length, which would have a
+	 * change at one end of a line move what is at the other.
+	 */
+	v: number;
+	/** How many of those there were, and how far along it was of the whole: for when there are more of them, or fewer. */
+	of: number;
+	h: number;
+	/** How far across or round, 0 to 1, and which side: 1 the outside. */
+	u: number;
+	side: 1 | -1;
+}
+
+/** Where something is, and its X, Y and Z axes there. */
+export interface Frame {
+	o: Vec;
+	r: [Vec, Vec, Vec];
+}
+
+/** What a path lies on: a shape's `id`, and for each of its points a spot there and how it stood off that. */
+export interface LiesOn {
+	shape: string;
+	at: { address: SurfaceAddress; off: Frame }[];
 }
 
 export interface PathPoint {
 	p: Vec;
+	/** The way its pieces face here. */
+	n?: Vec;
 	/** The line turns a corner here. */
 	sharp?: boolean;
-	/** A pencil's pressure, times the width, and its lean, 0 to 1. */
+	/** Times the width here, as a pencil was pressed or it was pulled wider, and how far that leaned, 0 to 1. */
 	w?: number;
 	t?: number;
+	/** Its own turn about the line, and its own tip, in degrees more than the style's; and times the thickness. */
+	roll?: number;
+	lean?: number;
+	thick?: number;
 }
 
 export const PATH_PIECES = ["plate", "rope", "scale", "round", "bead", "fin"] as const;
@@ -102,8 +145,9 @@ export interface PathShape extends Placed {
 	pts: PathPoint[];
 	/** Its end runs on into its start. For three points or more. */
 	closed?: boolean;
-	/** The way its pieces face as it starts. */
+	/** The way its pieces face as it starts, where its points do not say. */
 	face: Vec;
+	on?: LiesOn;
 	s: PathStyle;
 }
 
@@ -145,6 +189,9 @@ export interface Ring {
 	rz: number;
 	x: number;
 	z: number;
+	/** Degrees it is turned about its own middle, the cloth with it, and tilted out of level: about X and about Z at once. */
+	turn?: number;
+	tilt?: [number, number];
 	/** The cloth creases here. */
 	sharp?: boolean;
 	o?: Outline;
@@ -241,6 +288,10 @@ const DEGREES = 0.01;
 const PLACE: Range = [-100_000, 100_000, STUDS];
 const AXIS: Range = [-1, 1, 1e-7];
 const T: Range = [0, 1, SHARE];
+
+/** Degrees round, and degrees out of true. */
+const SPIN: Range = [-3600, 3600, DEGREES];
+const LEAN: Range = [-80, 80, DEGREES];
 
 /** How many of each thing a recipe holds. */
 export const FLOW_COUNTS = {
@@ -348,6 +399,60 @@ const oneOf = <K extends string>(v: unknown, kinds: readonly K[], what: string):
 const flag = (v: unknown, otherwise: boolean, what: string): boolean =>
 	v === undefined ? otherwise : typeof v === "boolean" ? v : refuse(`${what} is not yes or no`);
 
+const ID = /^[A-Za-z0-9_-]{1,40}$/;
+const idOf = (v: unknown, what: string): string =>
+	typeof v === "string" && ID.test(v) ? v : refuse(`${what} is not a name`);
+
+const FINE = 1e-6;
+
+/** A spot on a shape, or a refusal. Its numbers are kept finer than any other, as what stands on it is put back by them. */
+function addressIn(v: unknown): SurfaceAddress {
+	const from = object(v, "A spot");
+	const part = from.part;
+	const whole: Range = [0, 100_000, 1];
+	return {
+		on: oneOf(from.on, SHAPE_TYPES, "A spot's shape"),
+		...(Array.isArray(part)
+			? {
+					part: [number(part[0], whole, "A spot"), number(part[1], whole, "A spot")] as [
+						number,
+						number,
+					],
+				}
+			: {}),
+		v: number(from.v, [0, 1000, FINE], "A spot"),
+		of: number(from.of, [0, 1000, 1], "A spot"),
+		h: number(from.h, [0, 1, FINE], "A spot"),
+		u: number(from.u, [0, 1, FINE], "A spot"),
+		side: from.side === -1 ? -1 : 1,
+	};
+}
+
+/** `v` read as an address, or null where it is not one. */
+export function readAddress(v: unknown): SurfaceAddress | null {
+	try {
+		return addressIn(v);
+	} catch (e) {
+		if (e instanceof Refused) return null;
+		throw e;
+	}
+}
+
+function liesOn(v: unknown, points: number): LiesOn {
+	const from = object(v, "What it lies on");
+	return {
+		shape: idOf(from.shape, "What it lies on"),
+		at: list(from.at, [points, points], "The spots it lies on").map((one) => {
+			const spot = object(one, "A spot");
+			const off = object(spot.off, "A spot");
+			return {
+				address: addressIn(spot.address),
+				off: { o: vec(off.o, [PLACE[0], PLACE[1], 1e-4], "A spot"), r: axesOf(off.r) },
+			};
+		}),
+	};
+}
+
 /** Whether stops run from 0 to 1 in order. */
 function inOrder<S extends { t: number }>(stops: S[], what: string): S[] {
 	if (stops[0].t !== 0 || stops[stops.length - 1].t !== 1)
@@ -422,21 +527,32 @@ function pathOf(from: Loose): PathShape {
 	const strands = s.strands === undefined ? 1 : number(s.strands, ROPE_RANGES.strands, "strands");
 	const wind = s.wind === undefined ? WIND : number(s.wind, ROPE_RANGES.wind, "wind");
 	const face = from.face === undefined ? ([0, 0, 1] as Vec) : vec(from.face, AXIS, "The facing");
+	const pts = list(from.pts, FLOW_COUNTS.points, "Points");
 	return {
 		type: "path",
-		pts: list(from.pts, FLOW_COUNTS.points, "Points").map((one) => {
+		pts: pts.map((one) => {
 			const q = object(one, "A point");
+			const n = q.n === undefined ? undefined : vec(q.n, AXIS, "A point's facing");
 			const w = q.w === undefined ? 1 : number(q.w, [0.01, 10, STUDS], "A point's width");
 			const t = q.t === undefined ? 0 : number(q.t, [-1, 1, STUDS], "A point's lean");
+			const roll = q.roll === undefined ? 0 : number(q.roll, SPIN, "A point's roll");
+			const lean = q.lean === undefined ? 0 : number(q.lean, LEAN, "A point's lean");
+			const thick =
+				q.thick === undefined ? 1 : number(q.thick, [0.05, 20, STUDS], "A point's thickness");
 			return {
 				p: vec(q.p, PLACE, "A point"),
+				...(n?.some((x) => Math.abs(x) > 1e-3) ? { n } : {}),
 				...(flag(q.sharp, false, "A corner") ? { sharp: true } : {}),
 				...(w === 1 ? {} : { w }),
 				...(t === 0 ? {} : { t }),
+				...(roll ? { roll } : {}),
+				...(lean ? { lean } : {}),
+				...(thick === 1 ? {} : { thick }),
 			};
 		}),
 		...(flag(from.closed, false, "Closed") ? { closed: true } : {}),
 		face: face.every((v) => Math.abs(v) < 1e-3) ? [0, 0, 1] : face,
+		...(from.on === undefined ? {} : { on: liesOn(from.on, pts.length) }),
 		s: {
 			...numbersOf(s, PATH_RANGES, PATH_STYLE),
 			...(strands === 1 ? {} : { strands }),
@@ -483,6 +599,11 @@ function outlineOf(v: unknown): Outline {
 	return out;
 }
 
+function tiltOf(v: unknown): [number, number] {
+	if (!Array.isArray(v) || v.length !== 2) return refuse("A ring's tilt is not two numbers");
+	return [number(v[0], LEAN, "A ring's tilt"), number(v[1], LEAN, "A ring's tilt")];
+}
+
 function ringsOf(from: Loose): RingsShape {
 	const s = object(from.s ?? {}, "The style");
 	const curves = s.curves === undefined ? undefined : curvesOf(s.curves, RINGS_CURVES);
@@ -492,12 +613,16 @@ function ringsOf(from: Loose): RingsShape {
 		rings: list(from.rings, FLOW_COUNTS.rings, "Rings").map((one) => {
 			const g = object(one, "A ring");
 			const o = g.o === undefined || g.o === null ? undefined : outlineOf(g.o);
+			const turn = g.turn === undefined ? 0 : number(g.turn, SPIN, "A ring's turn");
+			const tilt = g.tilt === undefined ? undefined : tiltOf(g.tilt);
 			return {
 				y: number(g.y, PLACE, "A ring's height"),
 				rx: number(g.rx, size, "A ring's width"),
 				rz: number(g.rz, size, "A ring's depth"),
 				x: g.x === undefined ? 0 : number(g.x, PLACE, "A ring's middle"),
 				z: g.z === undefined ? 0 : number(g.z, PLACE, "A ring's middle"),
+				...(turn ? { turn } : {}),
+				...(tilt?.some((v) => v !== 0) ? { tilt } : {}),
 				...(flag(g.sharp, false, "A crease") ? { sharp: true } : {}),
 				...(o && !(o.kind === "round" && !o.rot) ? { o } : {}),
 			};
@@ -545,6 +670,9 @@ function axesOf(v: unknown): [Vec, Vec, Vec] {
 	return [x, y, z];
 }
 
+/** Every kind of shape there is. */
+export const SHAPE_TYPES = ["path", "rings", "blocks"] as const;
+
 const isStill = (r: readonly Vec[]) =>
 	r.every((axis, i) => axis.every((v, j) => v === (i === j ? 1 : 0)));
 
@@ -571,7 +699,7 @@ export function readRecipe(
 			if (held.v > RECIPE_VERSION)
 				return { problem: "The recipe was made by a newer Roswaal than this one" };
 		}
-		const type = oneOf(held.type, ["path", "rings", "blocks"] as const, "The shape");
+		const type = oneOf(held.type, SHAPE_TYPES, "The shape");
 		const shape: FlowShape =
 			type === "path" ? pathOf(held) : type === "rings" ? ringsOf(held) : blocksOf(held);
 		const o = held.o === undefined ? undefined : vec(held.o, PLACE, "Its place");
@@ -580,6 +708,7 @@ export function readRecipe(
 		if (o?.some((v) => v !== 0)) shape.o = o;
 		if (r && !isStill(r)) shape.r = r;
 		if (piv) shape.piv = piv;
+		if (held.id !== undefined) shape.id = idOf(held.id, "Its name");
 		return { shape };
 	} catch (e) {
 		if (e instanceof Refused) return { problem: e.message };

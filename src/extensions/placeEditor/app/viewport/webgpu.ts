@@ -114,7 +114,6 @@ import {
 } from "./culling.js";
 import { EFFECT_SHADER, GpuEffects, HALF_LAYER } from "./effectsGpu.js";
 import {
-	boxEdges,
 	featureEdges,
 	GLOW_BOX,
 	glowBoxes,
@@ -124,6 +123,8 @@ import {
 	sceneGlows,
 	sceneGrainy,
 } from "./geometry.js";
+import { GIZMO_EDGE_ALPHA, GIZMO_EDGE_COLOUR, type GizmoFrame, gizmoEdge } from "./gizmoDraw.js";
+import { GizmosGpu } from "./gizmosGpu.js";
 import { type GlowSpan, glowReach, glowSpan, rectIn, rectShare, sameRect } from "./glowRect.js";
 import {
 	canvasBytes,
@@ -134,7 +135,7 @@ import {
 	trackedDevice,
 } from "./gpuMemory.js";
 import { GrassState } from "./grass.js";
-import { HANDLE_KINDS, type Handles, handleMesh } from "./handles.js";
+import type { Handles } from "./handles.js";
 import {
 	type BoxRows,
 	highlightBoxes,
@@ -220,9 +221,11 @@ import {
 	partGroups,
 	type RowList,
 	sameRows,
+	type Touched,
 } from "./rowMoves.js";
 import {
 	MASK_PICKED,
+	SILHOUETTE_RING,
 	SILHOUETTE_TAPS,
 	type Silhouette,
 	silhouetteRows,
@@ -331,7 +334,6 @@ import {
 	glowShape,
 	glowSpread,
 	gradeBlock,
-	HANDLE_ALPHA,
 	halfPassStep,
 	hasSoftCascade,
 	IMAGE_VERTEX,
@@ -392,7 +394,6 @@ import {
 	type RenderStats,
 	reflectionCell,
 	renderDebug,
-	SELECT,
 	SELECT_WIDTH,
 	SKY_BLOCK,
 	SKY_CELL,
@@ -4352,62 +4353,6 @@ fn skyLight(dir: vec3f) -> vec3f {
 	let seen = pow(display(sky(dir)), vec3f(2.2));
 	return vec4f(pow(min(seen + sunImageLight(dir), vec3f(1.0)), vec3f(1.0 / 2.2)), 1.0);
 }
-// A handle: in the tool's colour, shaded but not lit by the place, with its
-// depth squeezed into the front hundredth of the range -- by 1, as depth here
-// is reversed -- so it is in front of the place and still in front of or
-// behind the other handles as it should be.
-@vertex fn vsHandle(v: VIn) -> VOut {
-	var o = shade(v);
-	o.clip.z = o.clip.w - (o.clip.w - o.clip.z) * 0.01;
-	return o;
-}
-@fragment fn fsHandle(i: VOut) -> @location(0) vec4f {
-	let n = normalize(i.normal);
-	let shadeK = 0.72 + 0.38 * max(dot(n, normalize(vec3f(0.4, 1.0, 0.25))), 0.0);
-	return vec4f(pow(i.colour * shadeK, vec3f(1.0 / 2.2)), u.sun.w);
-}
-// An edge of an outline, as a band \`screen.z\` pixels wide, square to it on
-// screen and half its width past each corner so the corners meet. It is on
-// the box's own edge, drawn a touch towards the camera so the faces it runs
-// along do not hide it; an edge that passes behind the camera is cut where it
-// does, or it would bend across the view.
-@vertex fn vsLine(v: VIn, @builtin(vertex_index) vid: u32) -> VOut {
-	let m = mat3x3f(v.c0, v.c1, v.c2);
-	var wa = m * v.pos + v.p;
-	var wb = m * v.nrm + v.p;
-	wa = wa + (u.camPos.xyz - wa) * 0.004;
-	wb = wb + (u.camPos.xyz - wb) * 0.004;
-	var a = u.viewProj * vec4f(wa, 1.0);
-	var b = u.viewProj * vec4f(wb, 1.0);
-	let e = 0.001;
-	let behind = a.w < e && b.w < e;
-	if (a.w < e) { a = mix(a, b, (e - a.w) / (b.w - a.w)); }
-	if (b.w < e) { b = mix(b, a, (e - b.w) / (a.w - b.w)); }
-	let end = (vid & 2u) == 2u;
-	let side = select(-1.0, 1.0, (vid & 1u) == 1u);
-	let dir = normalize((b.xy / b.w - a.xy / a.w) * u.screen.xy + vec2f(1e-6, 0.0));
-	let off = (vec2f(-dir.y, dir.x) * side + dir * select(-1.0, 1.0, end)) * u.screen.z / u.screen.xy;
-	var o: VOut;
-	o.clip = select(a, b, end);
-	o.clip = vec4f(o.clip.xy + off * o.clip.w, o.clip.zw);
-	if (behind) { o.clip = vec4f(2.0, 2.0, 2.0, 1.0); }
-	o.world = select(wa, wb, end);
-	o.colour = v.colour.rgb;
-	o.alpha = v.colour.a;
-	o.normal = vec3f(0.0, 1.0, 0.0);
-	o.id = v.id;
-	return o;
-}
-struct LIn { @location(0) pos: vec3f, @location(1) colour: vec3f };
-struct LOut { @builtin(position) clip: vec4f, @location(0) colour: vec3f };
-@vertex fn vsOver(v: LIn) -> LOut {
-	var o: LOut;
-	o.clip = u.viewProj * vec4f(v.pos, 1.0);
-	o.colour = v.colour;
-	return o;
-}
-@fragment fn fsOver(i: LOut) -> @location(0) vec4f { return vec4f(i.colour, 1.0); }
-@fragment fn fsLine(i: VOut) -> @location(0) vec4f { return vec4f(i.colour, i.alpha); }
 @fragment fn fsId(i: VOut) -> @location(0) u32 { return i.id + 1u; }
 // A Decal's or Texture's image on its face: lit as a matte face is, by the
 // sun and the sky's fill, through the same air, in its Color3 and Transparency.
@@ -4852,10 +4797,7 @@ export class WebGpuView implements ViewRenderer {
 		return (this.eyeMoving ? this.depthPath : this.stillDepthPath) === "lean";
 	}
 	private solidDepth!: GPURenderPipeline;
-	private lines!: GPURenderPipeline;
 	private ids!: GPURenderPipeline;
-	private over!: GPURenderPipeline;
-	private handle!: GPURenderPipeline;
 	/**
 	 * The place's adornments and ForceFields (adornments.ts): their pipeline,
 	 * built the first time a place has any; a uniform and its group for those
@@ -4887,14 +4829,8 @@ export class WebGpuView implements ViewRenderer {
 	private adornWords = new Float32Array(ADORN_UNIFORM_BYTES / 4);
 	private skyPipeline!: GPURenderPipeline;
 	private lighting!: LightingParams;
-	private handleMeshes: {
-		kind: (typeof HANDLE_KINDS)[number];
-		vertices: GPUBuffer;
-		indices: GPUBuffer;
-		indexCount: number;
-	}[] = [];
-	private handleDraws: { mesh: number; buffer: GPUBuffer; count: number }[] = [];
-	private overlay: { buffer: GPUBuffer; count: number } | null = null;
+	/** What is drawn over the place to work with it: see gizmoDraw.ts. */
+	private marks!: GizmosGpu;
 	private uniform!: GPUBuffer;
 	private bind!: GPUBindGroup;
 	private draws: Draw[] = [];
@@ -5968,8 +5904,6 @@ export class WebGpuView implements ViewRenderer {
 		/** The four's format: see glowFormat. */
 		format: GPUTextureFormat;
 	};
-	private edges!: { vertices: GPUBuffer; indices: GPUBuffer; indexCount: number };
-	private selection: { buffer: GPUBuffer; count: number } | null = null;
 	private msaa?: GPUTexture;
 	private depth?: GPUTexture;
 	private pickTarget?: GPUTexture;
@@ -5980,12 +5914,14 @@ export class WebGpuView implements ViewRenderer {
 
 	private canvas: HTMLCanvasElement | null = null;
 
-	private linesBehind!: GPURenderPipeline;
 	private outlineWidth = SELECT_WIDTH;
+	/** The dark edge round it and the other marks, times GIZMO_EDGE. */
+	private outlineEdge = 1;
 	private hideBehind = false;
 
-	setOutline(width: number, hideBehind: boolean): void {
+	setOutline(width: number, hideBehind: boolean, edge = 1): void {
 		this.outlineWidth = width;
+		this.outlineEdge = edge;
 		this.hideBehind = hideBehind;
 	}
 
@@ -5997,9 +5933,25 @@ export class WebGpuView implements ViewRenderer {
 		if (this.scene) this.setScene(this.scene);
 	}
 
-	/** The outline's width in the canvas's own pixels. */
+	/** What the marks over the place are drawn by this frame. */
+	private marksFrame(viewProj: Float32Array, camera: Camera): GizmoFrame {
+		return {
+			viewProj,
+			eye: camera.eye,
+			width: this.width,
+			height: this.height,
+			ratio: this.width / (this.canvas?.clientWidth || this.width),
+			outline: this.outlineWidth,
+			edge: this.outlineEdge,
+		};
+	}
+
+	/** The outline's width in the canvas's own pixels, and its dark edge's. */
 	private band(): number {
 		return this.outlineWidth * (this.width / (this.canvas?.clientWidth || this.width));
+	}
+	private rim(): number {
+		return gizmoEdge(this.outlineEdge, this.band() / this.outlineWidth);
 	}
 
 	/**
@@ -7148,31 +7100,8 @@ export class WebGpuView implements ViewRenderer {
 				multisample: { count: this.samples },
 			}),
 		);
-		// Over everything, as Studio's selection box is.
-		// Through everything, as Studio's selection box is, or hidden by what is in front.
-		const line = (set: (p: GPURenderPipeline) => void, depthCompare: GPUCompareFunction) =>
-			this.pipeline(set, {
-				layout: pipelineLayout,
-				vertex: { module, entryPoint: "vsLine", buffers },
-				fragment: {
-					module,
-					entryPoint: "fsLine",
-					targets: [
-						{
-							format: this.format,
-							blend: {
-								color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
-								alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
-							},
-						},
-					],
-				},
-				primitive: { topology: "triangle-list" },
-				depthStencil: { format: "depth32float", depthWriteEnabled: false, depthCompare },
-				multisample: { count: this.samples },
-			});
-		line((p) => (this.lines = p), "always");
-		line((p) => (this.linesBehind = p), "greater-equal");
+		this.marks ??= new GizmosGpu(d);
+		this.marks.pipelines(this.format, this.samples, (set, desc) => this.pipeline(set, desc));
 		this.partModule = module;
 		this.partBuffers = buffers;
 		this.pipeline((p) => (this.ids = p), {
@@ -7181,46 +7110,6 @@ export class WebGpuView implements ViewRenderer {
 			fragment: { module, entryPoint: "fsId", targets: [{ format: "r32uint" }] },
 			primitive: { topology: "triangle-list", cullMode: "back" },
 			depthStencil: depth,
-		});
-		this.pipeline((p) => (this.over = p), {
-			layout: pipelineLayout,
-			vertex: {
-				module,
-				entryPoint: "vsOver",
-				buffers: [
-					{
-						arrayStride: 24,
-						attributes: [
-							{ shaderLocation: 0, offset: 0, format: "float32x3" },
-							{ shaderLocation: 1, offset: 12, format: "float32x3" },
-						],
-					},
-				],
-			},
-			fragment: { module, entryPoint: "fsOver", targets: [{ format: this.format }] },
-			primitive: { topology: "line-list" },
-			depthStencil: { format: "depth32float", depthWriteEnabled: false, depthCompare: "always" },
-			multisample: { count: this.samples },
-		});
-		this.pipeline((p) => (this.handle = p), {
-			layout: pipelineLayout,
-			vertex: { module, entryPoint: "vsHandle", buffers },
-			fragment: {
-				module,
-				entryPoint: "fsHandle",
-				targets: [
-					{
-						format: this.format,
-						blend: {
-							color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
-							alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
-						},
-					},
-				],
-			},
-			primitive: { topology: "triangle-list", cullMode: "back" },
-			depthStencil: depth,
-			multisample: { count: this.samples },
 		});
 		this.pipeline((p) => (this.skyPipeline = p), {
 			layout: pipelineLayout,
@@ -7507,22 +7396,7 @@ export class WebGpuView implements ViewRenderer {
 		this.setSky(null);
 
 		this.setScene(scene);
-		const e = boxEdges();
-		this.edges = {
-			vertices: this.make(e.vertices, BUFFER.VERTEX),
-			indices: this.make(e.indices, BUFFER.INDEX),
-			indexCount: e.indices.length,
-		};
 		this.pickRead = d.createBuffer({ size: 256, usage: BUFFER.COPY_DST | BUFFER.MAP_READ });
-		for (const kind of HANDLE_KINDS) {
-			const m = handleMesh(kind);
-			this.handleMeshes.push({
-				kind,
-				vertices: this.make(m.vertices, BUFFER.VERTEX),
-				indices: this.make(m.indices, BUFFER.INDEX),
-				indexCount: m.indices.length,
-			});
-		}
 		this.resize(canvas.width, canvas.height);
 		await this.compiled(progress);
 		// hdr32Test set before the start: its pipelines asked for now.
@@ -7548,25 +7422,7 @@ export class WebGpuView implements ViewRenderer {
 	}
 
 	setHandles(handles: Handles): void {
-		// Each mesh's buffer kept and written into, grown when too small: made
-		// and destroyed again every frame the handles showed (page review).
-		this.handleDraws.length = 0;
-		this.handleMeshes.forEach((m, mesh) => {
-			const data = handles[m.kind];
-			const count = data.length / SCENE_STRIDE;
-			if (count === 0) return;
-			let buffer = this.handleBuffers[mesh];
-			if (!buffer || buffer.size < data.byteLength) {
-				buffer?.destroy();
-				buffer = this.device.createBuffer({
-					size: Math.ceil((data.byteLength * 2) / 256) * 256,
-					usage: BUFFER.VERTEX | BUFFER.COPY_DST,
-				});
-				this.handleBuffers[mesh] = buffer;
-			}
-			this.device.queue.writeBuffer(buffer, 0, data);
-			this.handleDraws.push({ mesh, buffer, count });
-		});
+		this.marks.setHandles(handles);
 	}
 
 	/** Isolate's grid, and what draws it, made the first time one is given: see alignGrid.ts. */
@@ -7593,9 +7449,6 @@ export class WebGpuView implements ViewRenderer {
 		this.gridGpu.draw(pass, this.grid, this.frameVp, camera, target);
 		pass.setBindGroup(0, this.bind);
 	}
-
-	/** The handles' buffers, by mesh: see setHandles. */
-	private handleBuffers: (GPUBuffer | undefined)[] = [];
 
 	retuneEffects(effects: PlaceScene["effects"]): boolean {
 		return this.effects?.retuneEffects(effects) ?? false;
@@ -7937,7 +7790,7 @@ export class WebGpuView implements ViewRenderer {
 	/** How many times moveRows has moved rows: an occlusion image read back from before the last is not used. */
 	private rowMoves = 0;
 
-	moveRows(scene: PlaceScene, ids: ReadonlySet<number>): boolean {
+	moveRows(scene: PlaceScene, ids: ReadonlySet<number>, touched?: Touched): boolean {
 		const was = this.scene;
 		if (!this.device || !was || !sameRows(was, scene)) return false;
 		let moved = this.moved;
@@ -7977,15 +7830,15 @@ export class WebGpuView implements ViewRenderer {
 		this.depthImage = null;
 		const queue = this.device.queue;
 		for (const { move, draw } of moved.lists) {
-			moveList(move, scene);
+			const runs = moveList(move, scene, touched);
 			const { data, chunks } = move.list;
-			for (let i = 0; i < move.runs.length; i += 2)
+			for (let i = 0; i < runs.length; i += 2)
 				queue.writeBuffer(
 					draw.instances,
-					move.runs[i] * SCENE_STRIDE * 4,
+					runs[i] * SCENE_STRIDE * 4,
 					data,
-					move.runs[i] * SCENE_STRIDE,
-					move.runs[i + 1] * SCENE_STRIDE,
+					runs[i] * SCENE_STRIDE,
+					runs[i + 1] * SCENE_STRIDE,
 				);
 			if (!chunks) continue;
 			// The moved rows' chunks' boxes have moved: their kept copies are made
@@ -7996,7 +7849,7 @@ export class WebGpuView implements ViewRenderer {
 		}
 		// The see-through parts are sorted for the view from their rows: sorted again (sortClear).
 		for (const { move, draw } of moved.clear) {
-			moveList(move, scene);
+			moveList(move, scene, touched);
 			draw.resort = true;
 		}
 		moveBoxes(moved.boxes, this.hlBoxes, scene);
@@ -8499,8 +8352,17 @@ fn at(c: vec2i) -> u32 {
 		if (s == ${MASK_PICKED}u) { best = s; break; }
 		if (s != 0u) { best = s; }
 	}
+	// Just past the line: its dark edge.
+	let rim = best == 0u;
+	if (rim) {
+		for (var k = 0; k < ${SILHOUETTE_RING}; k++) {
+			let s = at(c + vec2i(round(TAPS[k] * (su.info.x + su.info.y))));
+			if (s != 0u) { best = s; break; }
+		}
+	}
 	if (best == 0u) { discard; }
-	return select(su.hover, su.picked, best == ${MASK_PICKED}u);
+	let line = select(su.hover, su.picked, best == ${MASK_PICKED}u);
+	return select(line, vec4f(${GIZMO_EDGE_COLOUR.join(", ")}, line.a * ${GIZMO_EDGE_ALPHA}), rim);
 }`,
 		});
 		const overlayLayout = d.createBindGroupLayout({
@@ -8570,7 +8432,7 @@ fn at(c: vec2i) -> u32 {
 			this.frameVp,
 			this.width,
 			this.height,
-			Math.ceil(this.band()) + 2,
+			Math.ceil(this.band() + this.rim()) + 2,
 		);
 		if (!rect) return;
 		const d = this.device;
@@ -8672,7 +8534,16 @@ fn at(c: vec2i) -> u32 {
 		d.queue.writeBuffer(
 			blocks.line,
 			0,
-			new Float32Array([...SELECT, s.alpha[0], ...SELECT, s.alpha[1], this.band(), 0, 0, 0]),
+			new Float32Array([
+				...s.colour,
+				s.alpha[0],
+				...s.colour,
+				s.alpha[1],
+				this.band(),
+				this.rim(),
+				0,
+				0,
+			]),
 		);
 		const over = encoder.beginRenderPass({
 			timestampWrites: this.stamp(null),
@@ -9564,10 +9435,8 @@ fn at(c: vec2i) -> u32 {
 		}
 	}
 
-	setOverlay(lines: Float32Array): void {
-		this.overlay?.buffer.destroy();
-		const count = lines.length / 6;
-		this.overlay = count > 0 ? { buffer: this.make(lines, BUFFER.VERTEX), count } : null;
+	setOverlay(lines: Float32Array, over = 0): void {
+		this.marks.setLines(lines, over);
 	}
 
 	// Writes are in whole words, and an index list can end halfway through one.
@@ -10710,9 +10579,7 @@ fn at(c: vec2i) -> u32 {
 	}
 
 	setSelection(boxes: Float32Array, parts?: ReadonlySet<number>, picked = boxes): void {
-		this.selection?.buffer.destroy();
-		const count = boxes.length / SCENE_STRIDE;
-		this.selection = count > 0 ? { buffer: this.make(boxes, BUFFER.VERTEX), count } : null;
+		this.marks.setBoxes(boxes);
 		this.selectionBoxes = picked.length >= SCENE_STRIDE ? picked : null;
 		this.pickedIds = parts && parts.size > 0 ? parts : null;
 	}
@@ -11684,7 +11551,7 @@ fn at(c: vec2i) -> u32 {
 		const u = new Float32Array(UNIFORM_MATERIALS / 4);
 		u.set(vp, 0);
 		u.set(invert(vp), 16);
-		const block = lightingBlock(this.lighting, camera.eye, HANDLE_ALPHA);
+		const block = lightingBlock(this.lighting, camera.eye, 1);
 		// Under the water: its fog round the camera (water.ts's underFog).
 		this.water.underFog(block, FOG_AT, this.lighting, camera.eye);
 		u.set(block, 32);
@@ -12469,13 +12336,8 @@ fn at(c: vec2i) -> u32 {
 		const depthPast =
 			maskDepth ||
 			halfFx ||
-			(!!glow &&
-				(this.handleDraws.length > 0 ||
-					this.adornDepth ||
-					!!this.grid ||
-					(!!this.selection && this.hideBehind))) ||
-			(dofOver &&
-				(this.handleDraws.length > 0 || this.adornDepth || !!this.grid || !!this.selection));
+			(!!glow && (this.adornDepth || !!this.grid || this.marks.testsDepth)) ||
+			(dofOver && (this.adornDepth || !!this.grid || this.marks.testsDepth));
 		const depthAfter = depthPast || dof || ssrOn || sketchOn || paintOn;
 		// What the composite's pass loads: cleared where only the depth of field
 		// read it with its test switch on (dofDepthTest), loaded as before without.
@@ -13071,28 +12933,8 @@ fn at(c: vec2i) -> u32 {
 		}
 		if (this.grid) this.drawGrid(pass, camera);
 		if (this.adornList.length > 0) this.drawAdornments(pass, camera);
-		if (this.selection) {
-			pass.setPipeline(this.hideBehind ? this.linesBehind : this.lines);
-			pass.setVertexBuffer(0, this.edges.vertices);
-			pass.setVertexBuffer(1, this.selection.buffer);
-			pass.setIndexBuffer(this.edges.indices, "uint16");
-			pass.drawIndexed(this.edges.indexCount, this.selection.count);
-		}
-		if (this.handleDraws.length > 0) {
-			pass.setPipeline(this.handle);
-			for (const h of this.handleDraws) {
-				const m = this.handleMeshes[h.mesh];
-				pass.setVertexBuffer(0, m.vertices);
-				pass.setVertexBuffer(1, h.buffer);
-				pass.setIndexBuffer(m.indices, "uint16");
-				pass.drawIndexed(m.indexCount, h.count);
-			}
-		}
-		if (this.overlay) {
-			pass.setPipeline(this.over);
-			pass.setVertexBuffer(0, this.overlay.buffer);
-			pass.draw(this.overlay.count);
-		}
+		if (this.frameVp)
+			this.marks.draw(pass, this.marksFrame(this.frameVp, camera), !this.hideBehind);
 		pass.end();
 		if (aaOn) this.antialiasPasses(encoder, final);
 		// The silhouette's mask before Highlights' pass lets the depth go; its line over them.

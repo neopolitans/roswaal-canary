@@ -32,6 +32,7 @@ import { isHierarchyAction } from "../../../app/hierarchySelect.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
 import { type InsertAim, type InsertUnder, requestInsert } from "../../../app/insertObject.js";
 import { asMenuEntries, type InstanceAction, viewMenu } from "../../../app/instanceMenu.js";
+import { ifKeyed } from "../../../app/keyboardHere.js";
 import { keyboardInset } from "../../../app/keyboardSettle.js";
 import { SIDE_SHEET } from "../../../app/MarkMenu.jsx";
 import { Menu, type MenuSheet } from "../../../app/Menu.jsx";
@@ -664,7 +665,7 @@ function PickedMenuView({
 							key: "inner",
 							label: `Select ${inner.name}`,
 							icon: "vpSelect" as const,
-							title: "Pick it, as Alt and a click do",
+							title: `Pick it${ifKeyed(", as Alt and a click do")}`,
 							run: () => controller.pickInner(),
 						},
 					]
@@ -1251,7 +1252,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 					<Tile
 						icon="vpBothSides"
 						label="Both sides"
-						title="Scale moves both sides at once, as Ctrl does"
+						title={`Scale moves both sides at once${ifKeyed(", as Ctrl does")}`}
 						on={state.scaleBoth}
 						aria-pressed={state.scaleBoth}
 						onClick={() => controller.setScaleBoth(!state.scaleBoth)}

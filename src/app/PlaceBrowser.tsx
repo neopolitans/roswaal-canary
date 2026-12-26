@@ -127,7 +127,7 @@ import {
 	takePendingInsert,
 } from "./insertObject.js";
 import { asMenuEntries } from "./instanceMenu.js";
-import { keyboardHere } from "./keyboardHere.js";
+import { ifKeyed, keyboardHere } from "./keyboardHere.js";
 import { isTextEntry } from "./keys.js";
 import { Menu } from "./Menu.jsx";
 import type { MenuAnchor } from "./menuPlace.js";
@@ -4108,7 +4108,7 @@ function Properties({
 								title={
 									category !== "Attributes" && readOnlyToScripts(className, p.member ?? p.name)
 										? `${p.member ?? p.name}: ${p.type}. Drag onto a graph for a Get Member. Read-only: a script can read it, not set it.`
-										: `${p.member ?? p.name}: ${p.type}. Drag onto a graph for a Get Member; hold Ctrl as you drop to set it.`
+										: `${p.member ?? p.name}: ${p.type}. Drag onto a graph for a Get Member${ifKeyed("; hold Ctrl as you drop to set it")}.`
 								}
 								draggable
 								onPointerDown={holdStill}

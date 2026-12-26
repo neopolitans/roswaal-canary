@@ -40,6 +40,9 @@ const heard = new Set<() => void>();
 /** Whether keys are shown now. */
 export const keyboardHere = (): boolean => pressed || !touchScreenNow();
 
+/** Words about a key, where there is one to press: "" where there is not. */
+export const ifKeyed = (words: string): string => (keyboardHere() ? words : "");
+
 function show(): void {
 	document.documentElement.dataset.keyboard = keyboardHere() ? "here" : "none";
 	for (const one of heard) one();

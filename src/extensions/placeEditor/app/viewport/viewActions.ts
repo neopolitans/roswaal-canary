@@ -10,6 +10,7 @@
 import { heard, hint, keyFor, withKey } from "../../../../app/actions/keys.js";
 import { PLACE, VIEW } from "../../../../app/actions/place.js";
 import type { IconName } from "../../../../app/icons.jsx";
+import { ifKeyed } from "../../../../app/keyboardHere.js";
 import type { KeyPress } from "../../../../app/keys.js";
 import { TOOLS, type Tool } from "./tools.js";
 
@@ -136,7 +137,7 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 	bothSides: (view) => ({
 		label: "Both sides",
 		icon: "vpBothSides",
-		title: "Scale moves both sides at once, as Ctrl does",
+		title: `Scale moves both sides at once${ifKeyed(", as Ctrl does")}`,
 		on: view.scaleBoth,
 	}),
 	clear: (view) => ({

@@ -1902,10 +1902,10 @@ function AddPicker({
 				{shown.length === 0 && <div className="empty">Nothing by that name.</div>}
 			</div>
 			<div className="node-picker-foot">
-				<span>
+				<span className="node-picker-foot-keys">
 					<kbd>Enter</kbd> place
 				</span>
-				<span>
+				<span className="node-picker-foot-keys">
 					<kbd>Esc</kbd> cancel
 				</span>
 				<span>Drop a wire on a node to move it here</span>

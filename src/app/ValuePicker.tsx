@@ -45,6 +45,7 @@ import { cx } from "./cx.js";
 import { DeprecatedTag } from "./DeprecatedTag.jsx";
 import { InlineText } from "./InlineText.jsx";
 import { Icon, type IconName } from "./icons.jsx";
+import { ifKeyed } from "./keyboardHere.js";
 import { acceptsSuggestion } from "./keys.js";
 import { LAYER } from "./layers.js";
 import { SectionHead } from "./PanelParts.jsx";
@@ -533,7 +534,7 @@ export function ValuePicker(props: ValuePickerProps) {
 							{nothing ? "" : `${order.length} of ${options.length}`}
 						</span>
 					)}
-					<span className="value-keys">Enter picks · Esc closes</span>
+					<span className="value-keys">{ifKeyed("Enter picks · Esc closes")}</span>
 				</div>
 			</div>
 		</div>,

@@ -1140,6 +1140,7 @@ function ExperimentalSettings({ prefs, onPrefs }: SettingsPanelProps) {
 }
 
 function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
+	const keyed = useKeyboardHere();
 	return (
 		<Page id="workspace" note="The layout, the keys shown, saving, and what opens first.">
 			<Group title="Layout">
@@ -1152,41 +1153,43 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 				</Row>
 			</Group>
 
-			<Group title="Show keys">
-				<Row
-					label="Show keys"
-					help={SHOW_KEYS_CHOICES.find((c) => c.value === prefs.showKeys)?.what ?? ""}
-					setting="showKeys"
-				>
-					<div className="segmented">
-						{SHOW_KEYS_CHOICES.map((c) => (
-							<button
-								key={c.value}
-								className={prefs.showKeys === c.value ? "on" : ""}
-								title={c.what}
-								onClick={() => onPrefs({ showKeys: c.value })}
-							>
-								{c.label}
-							</button>
-						))}
-					</div>
-				</Row>
-				{prefs.showKeys !== "off" && (
-					<Row label="Corner" help="Where the keys are shown.">
+			{keyed && (
+				<Group title="Show keys">
+					<Row
+						label="Show keys"
+						help={SHOW_KEYS_CHOICES.find((c) => c.value === prefs.showKeys)?.what ?? ""}
+						setting="showKeys"
+					>
 						<div className="segmented">
-							{(["left", "right"] as const).map((side) => (
+							{SHOW_KEYS_CHOICES.map((c) => (
 								<button
-									key={side}
-									className={prefs.showKeysSide === side ? "on" : ""}
-									onClick={() => onPrefs({ showKeysSide: side })}
+									key={c.value}
+									className={prefs.showKeys === c.value ? "on" : ""}
+									title={c.what}
+									onClick={() => onPrefs({ showKeys: c.value })}
 								>
-									{side === "left" ? "Left" : "Right"}
+									{c.label}
 								</button>
 							))}
 						</div>
 					</Row>
-				)}
-			</Group>
+					{prefs.showKeys !== "off" && (
+						<Row label="Corner" help="Where the keys are shown.">
+							<div className="segmented">
+								{(["left", "right"] as const).map((side) => (
+									<button
+										key={side}
+										className={prefs.showKeysSide === side ? "on" : ""}
+										onClick={() => onPrefs({ showKeysSide: side })}
+									>
+										{side === "left" ? "Left" : "Right"}
+									</button>
+								))}
+							</div>
+						</Row>
+					)}
+				</Group>
+			)}
 
 			<Group title="Saving">
 				<Row label="Save graphs" help="How soon after an edit.">

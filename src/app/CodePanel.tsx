@@ -46,6 +46,7 @@ import { PanelHead } from "./Cards.jsx";
 import { cx } from "./cx.js";
 import { Icon } from "./icons.jsx";
 import { instanceDrop } from "./instanceDrop.js";
+import { ifKeyed } from "./keyboardHere.js";
 import {
 	graphInstanceLocals,
 	graphLocalTypes,
@@ -404,7 +405,7 @@ export function CodePanel(props: CodePanelProps) {
 					aria-pressed={full}
 					title={
 						full
-							? "Back to the foot (Ctrl+Shift+Enter, or Esc)"
+							? withKey("Back to the foot", "Ctrl+Shift+Enter, or Esc")
 							: withKey(
 									"Full view: the code over the graph, the side panels kept",
 									"Ctrl+Shift+Enter",
@@ -712,7 +713,7 @@ function CodeField({ shown, tab, script, registry, graphPath, locked, onApply }:
 					problems.length === 0 && cautions.length > 0 && "warn",
 				)}
 			>
-				<span className="code-note">Applied as you type · Ctrl+Z undoes it</span>
+				<span className="code-note">Applied as you type{ifKeyed(" · Ctrl+Z undoes it")}</span>
 				<span style={{ flex: 1 }} />
 				{problems.length === 0 && cautions.length > 0 ? (
 					<span className="code-verdict">
@@ -898,7 +899,9 @@ function DocField({ shown, tab, script, registry, graphPath, locked, onApply }: 
 		<div className="code-field" hidden={!shown}>
 			<div className="code-body" ref={host} />
 			<div className={cx("code-status", problems.length > 0 && "warn")}>
-				<span className="code-note">Read into the comment as you type · Ctrl+Z undoes it</span>
+				<span className="code-note">
+					Read into the comment as you type{ifKeyed(" · Ctrl+Z undoes it")}
+				</span>
 				<span style={{ flex: 1 }} />
 				{problems.length > 0 ? (
 					<span className="code-verdict">

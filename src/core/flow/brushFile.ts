@@ -74,6 +74,8 @@ const LOOK: readonly (readonly [file: string, key: keyof PathStyle])[] = [
 	["strands.curl", "curl"],
 	["colours.across", "across"],
 	["chance", "strays"],
+	["surface.lies", "lie"],
+	["surface.off", "off"],
 ];
 /** What a curve is called in a file, and in a recipe. */
 const CURVES = [

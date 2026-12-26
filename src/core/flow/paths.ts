@@ -27,7 +27,7 @@ import {
 } from "./cut.js";
 import { BALL, BLOCK, CYLINDER, LINING, type PieceWriter, WEDGE } from "./pieces.js";
 import { type CurveStop, type PathShape, WIND } from "./recipe.js";
-import { Pace, shortened, Tapers } from "./taper.js";
+import { Pace, restMore, shortened, Tapers } from "./taper.js";
 
 /** A bend round pieces may turn by reaching into each other: past this a ball fills the corner. */
 const ELBOW = 50 * RAD;
@@ -400,6 +400,18 @@ function readings(f: PathShape, loop: boolean) {
 		/** `at` along the strand, `g` along the whole line: a lock may stop short of its end. */
 		width: (at: number, g: number, by: number, least?: number) =>
 			Math.max(0.06, widthAt(at, by, least) * (press ? ease(press, pointAt(g)) : 1)),
+		/** How far out from its line it is `at` along, so as to lie on what is under it however thin or thick it is there. */
+		rest:
+			s.lie === "on" || s.lie === "over"
+				? (at: number, g: number) => {
+						const p = pointAt(g);
+						return restMore(
+							s,
+							Math.max(0.06, widthAt(at, 0.5) * (press ? ease(press, p) : 1)),
+							thickAt(at, 0.5) * (thicks ? ease(thicks, p) : 1),
+						);
+					}
+				: undefined,
 		/**
 		 * Every piece of `to` at once, `at` known: its width, its tip and its
 		 * thickness, and in `spins` how far it is turned about the line.
@@ -579,10 +591,25 @@ function windLine(
 		const c = Math.cos(a) * far;
 		const d = Math.sin(a) * far;
 		line.at(s, W, 9);
-		for (let q = 0; q < 3; q++) points[i * 3 + q] = W[9 + q] + W[3 + q] * c + W[6 + q] * d;
+		const up = read.rest?.(s, s * short) ?? 0;
+		for (let q = 0; q < 3; q++) points[i * 3 + q] = W[9 + q] + W[3 + q] * (c + up) + W[6 + q] * d;
 	}
 	wound.measure();
 	return wound;
+}
+
+/** Moves the joint at `o`, `at` along its line, to where its piece lies on what is under it. */
+function settle(
+	joints: Float64Array,
+	o: number,
+	m: number,
+	read: Readings,
+	at: number,
+	short: number,
+): void {
+	const up = read.rest?.(at, at * short) ?? 0;
+	faceAt(m, at * short, W, 0);
+	for (let q = 0; q < 3; q++) joints[o + q] += W[q] * up;
 }
 
 /** Joints at even steps along `line`, one on each of its corners, and what is between each two. */
@@ -612,6 +639,8 @@ function layPieces(
 	} else stepsOn(line.corners, count, steps);
 	const { joints, along, across, out, at, length } = strand;
 	line.walk(steps, count, joints);
+	if (read.rest && line !== wound)
+		for (let i = 0; i <= count; i++) settle(joints, i * 3, m, read, steps[i], short);
 	for (let i = 0; i < count; i++) {
 		const v = i * 3;
 		for (let q = 0; q < 3; q++) along[v + q] = joints[v + 3 + q] - joints[v + q];
@@ -688,6 +717,7 @@ function layBeads(
 		at[i] = s;
 		length[i] = width[i];
 		line.at(s, joints, v);
+		if (read.rest && line !== wound) settle(joints, v, m, read, s, short);
 		wayAt(line, s, 0.01, along, v);
 		faceAt(m, s * short, out, v);
 		square(out, v, along, v);

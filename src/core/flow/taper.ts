@@ -29,6 +29,18 @@ export function taperAt(u: number, shape: number): number {
 	return (1 - (1 - u) ** bow) ** (1 / root);
 }
 
+/** Whether pieces are as high as they are thick, not as they are wide; and whether they stand on their line. */
+const isFlat = (s: PathStyle): boolean =>
+	(s.strands ?? 1) < 2 && (s.shape === "plate" || s.shape === "scale");
+const stands = (s: PathStyle): boolean => (s.strands ?? 1) < 2 && s.shape === "fin";
+
+/** How far over what it lies on a line runs, for its pieces to lie on that along its middle. */
+export const restOf = (s: PathStyle): number => (stands(s) ? 0 : (isFlat(s) ? s.thick : s.w1) / 2);
+
+/** How much further than that where it is `width` wide and `thick` thick: down onto it, where that is less. */
+export const restMore = (s: PathStyle, width: number, thick: number): number =>
+	stands(s) ? 0 : (isFlat(s) ? thick : width) / 2 - restOf(s);
+
 /** How much of a line `length` studs long each of its tapers takes. Two that would run into each other meet instead. */
 export function taperShares({ start, end = start }: Taper, length: number): [number, number] {
 	const share = ({ long, studs }: TaperEnd) => clamp(studs ? long / length : long, 0, 1);

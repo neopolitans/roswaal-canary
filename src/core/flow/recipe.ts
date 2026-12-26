@@ -140,6 +140,9 @@ export interface Strays {
 export const PATH_PIECES = ["plate", "rope", "scale", "round", "bead", "fin"] as const;
 export type PathPieceKind = (typeof PATH_PIECES)[number];
 
+export const LINE_LIES = ["free", "on", "over"] as const;
+export type LineLie = (typeof LINE_LIES)[number];
+
 export interface PathStyle {
 	/** A piece's length in studs, and how much of it the next covers. */
 	piece: number;
@@ -176,6 +179,9 @@ export interface PathStyle {
 	/** The colours go from one strand or lock to the next, not along the line. */
 	across?: true;
 	strays?: Strays;
+	/** How it meets what is under it: lying on it, keeping `off` studs over it, or in the air. "free" where left out. */
+	lie?: LineLie;
+	off?: number;
 	curves?: PathCurves;
 }
 
@@ -309,6 +315,9 @@ export const RINGS_STYLE: RingsStyle = {
 	c1: "#ece7db",
 	c2: "#2f6f88",
 };
+
+/** Studs a line that keeps over things is off them, where a recipe does not say. */
+export const OFF = 1;
 
 /** Turns in ten studs of strands laid round each other, where a recipe does not say. */
 export const WIND = 2;
@@ -601,6 +610,8 @@ function styleIn(v: unknown): PathStyle {
 	const wind = s.wind === undefined ? WIND : number(s.wind, ROPE_RANGES.wind, "wind");
 	const taper = s.taper === undefined ? undefined : taperOf(s.taper);
 	const strays = s.strays === undefined ? undefined : straysOf(s.strays);
+	const lie = s.lie === undefined ? "free" : oneOf(s.lie, LINE_LIES, "How it lies");
+	const off = s.off === undefined ? OFF : number(s.off, [0, 100, STUDS], "How far off it is");
 	const linked = !!taper && !taper.end;
 	const numbers = numbersOf(s, PATH_RANGES, PATH_STYLE);
 	if (linked) numbers.w2 = numbers.w0;
@@ -622,6 +633,8 @@ function styleIn(v: unknown): PathStyle {
 		...dyes(s, PATH_STYLE),
 		...(flag(s.across, false, "Colours across") ? { across: true as const } : {}),
 		...(strays ? { strays } : {}),
+		...(lie === "free" ? {} : { lie }),
+		...(off === OFF ? {} : { off }),
 		...(curves ? { curves } : {}),
 	};
 }

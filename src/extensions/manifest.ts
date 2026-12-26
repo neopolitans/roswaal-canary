@@ -100,8 +100,19 @@ export type SettingDecl = {
 				index: number,
 				rgb: readonly number[],
 			) => Readonly<Record<string, string>>;
+			/**
+			 * Settings' own way to change them, the page's whole width: a chunk of
+			 * its own, loaded when the page is opened. A row of swatches without.
+			 */
+			editor?: () => Promise<{ default: ComponentType<ColourSetProps> }>;
 	  }
 );
+
+/** What a `colours` setting's own editor is given: every setting of the extension's, and a way to write some. */
+export interface ColourSetProps {
+	values: Readonly<Record<string, string | boolean>>;
+	onSet: (values: Readonly<Record<string, string>>) => void;
+}
 
 /** One colour of several, by name: red, green and blue from 0 to 255. */
 export interface ColourSwatch {

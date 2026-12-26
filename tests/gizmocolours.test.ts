@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { alikeTo, ciede2000, labAs, SIGHTS, type Sight } from "../src/app/colourSight.js";
 import { validValue } from "../src/app/extensionSettings.js";
 import { PLACE_EDITOR } from "../src/extensions/index.js";
 import {
@@ -17,107 +18,30 @@ import {
 	GIZMO_APART,
 	GIZMO_CUSTOM_DEFAULT,
 	GIZMO_EDGES,
+	GIZMO_PAIRS,
 	GIZMO_PARTS,
 	GIZMO_PRESETS,
-	type GizmoPart,
 	type GizmoPreset,
 	type GizmoRgb,
 	gizmoCustomValid,
 	gizmoEdgeOf,
 	gizmoInk,
+	gizmoMadeFrom,
 	gizmoPalette,
 	gizmoRecoloured,
+	gizmoReset,
 	gizmoSwatches,
 	STANDARD_GIZMOS,
 } from "../src/extensions/placeEditor/gizmoColours.js";
 import { applyProfile } from "../src/extensions/placeEditor/settingsProfile.js";
 
-type Sight = "normal" | "deuteranopia" | "protanopia" | "tritanopia";
-
-/** Machado, Oliveira and Fernandes (2009) at full severity, on linear sRGB. */
-const SIMULATED: Record<Exclude<Sight, "normal">, number[][]> = {
-	deuteranopia: [
-		[0.367322, 0.860646, -0.227968],
-		[0.280085, 0.672501, 0.047413],
-		[-0.01182, 0.04294, 0.968881],
-	],
-	protanopia: [
-		[0.152286, 1.052583, -0.204868],
-		[0.114503, 0.786281, 0.099216],
-		[-0.003882, -0.048116, 1.051998],
-	],
-	tritanopia: [
-		[1.255528, -0.076749, -0.178779],
-		[-0.078411, 0.930809, 0.147602],
-		[0.004733, 0.691367, 0.3039],
-	],
-};
-
+const lab = (c: GizmoRgb, sight: Sight) =>
+	labAs(
+		c.map((v) => v * 255),
+		sight,
+	);
 const linear = (c: readonly number[]) =>
 	c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-
-/** A colour in CIELAB (D65) as `sight` sees it. */
-function lab(c: GizmoRgb, sight: Sight): number[] {
-	const l = linear(c);
-	const [r, g, b] =
-		sight === "normal"
-			? l
-			: SIMULATED[sight].map((row) =>
-					Math.min(1, Math.max(0, row[0] * l[0] + row[1] * l[1] + row[2] * l[2])),
-				);
-	const [x, y, z] = [
-		(0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047,
-		0.2126729 * r + 0.7151522 * g + 0.072175 * b,
-		(0.0193339 * r + 0.119192 * g + 0.9503041 * b) / 1.08883,
-	].map((t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116));
-	return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
-}
-
-/** CIEDE2000, as Sharma, Wu and Dalal (2005) write it. */
-function ciede2000([l1, a1, b1]: number[], [l2, a2, b2]: number[]): number {
-	const rad = Math.PI / 180;
-	const c = (Math.hypot(a1, b1) + Math.hypot(a2, b2)) / 2;
-	const g = 0.5 * (1 - Math.sqrt(c ** 7 / (c ** 7 + 25 ** 7)));
-	const [p1, p2] = [a1 * (1 + g), a2 * (1 + g)];
-	const [c1, c2] = [Math.hypot(p1, b1), Math.hypot(p2, b2)];
-	const hue = (y: number, x: number) =>
-		x === 0 && y === 0 ? 0 : (Math.atan2(y, x) / rad + 360) % 360;
-	const [h1, h2] = [hue(b1, p1), hue(b2, p2)];
-	const grey = c1 * c2 === 0;
-	let turn = grey ? 0 : h2 - h1;
-	if (turn > 180) turn -= 360;
-	if (turn < -180) turn += 360;
-	const dh = 2 * Math.sqrt(c1 * c2) * Math.sin((turn / 2) * rad);
-	const l = (l1 + l2) / 2;
-	const cm = (c1 + c2) / 2;
-	const sum = h1 + h2;
-	const h = grey
-		? sum
-		: Math.abs(h1 - h2) <= 180
-			? sum / 2
-			: sum < 360
-				? (sum + 360) / 2
-				: (sum - 360) / 2;
-	const t =
-		1 -
-		0.17 * Math.cos((h - 30) * rad) +
-		0.24 * Math.cos(2 * h * rad) +
-		0.32 * Math.cos((3 * h + 6) * rad) -
-		0.2 * Math.cos((4 * h - 63) * rad);
-	const sl = 1 + (0.015 * (l - 50) ** 2) / Math.sqrt(20 + (l - 50) ** 2);
-	const sc = 1 + 0.045 * cm;
-	const sh = 1 + 0.015 * cm * t;
-	const turned =
-		-Math.sin(60 * Math.exp(-(((h - 275) / 25) ** 2)) * rad) *
-		2 *
-		Math.sqrt(cm ** 7 / (cm ** 7 + 25 ** 7));
-	return Math.sqrt(
-		((l2 - l1) / sl) ** 2 +
-			((c2 - c1) / sc) ** 2 +
-			(dh / sh) ** 2 +
-			turned * ((c2 - c1) / sc) * (dh / sh),
-	);
-}
 
 /** WCAG's contrast of two colours, 1 to 21. */
 function contrast(a: GizmoRgb, b: GizmoRgb): number {
@@ -129,14 +53,7 @@ function contrast(a: GizmoRgb, b: GizmoRgb): number {
 	return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
 
-/** Handles drawn side by side, and the outline they stand on; and an Attachment's own three with it. */
-const TOGETHER: GizmoPart[][] = [
-	["x", "y", "z", "held", "selection", "first", "second"],
-	["attachment", "first", "second", "selection"],
-];
-const pairs = TOGETHER.flatMap((parts) =>
-	parts.flatMap((a, i) => parts.slice(i + 1).map((b) => [a, b] as const)),
-);
+const pairs = GIZMO_PAIRS.map(([a, b]) => [GIZMO_PARTS[a][0], GIZMO_PARTS[b][0]] as const);
 
 /** The two closest of a preset's pairs, as `sight` sees them. */
 function closest(preset: GizmoPreset, sight: Sight): { apart: number; pair: string } {
@@ -148,6 +65,55 @@ function closest(preset: GizmoPreset, sight: Sight): { apart: number; pair: stri
 		}))
 		.reduce((m, x) => (x.apart < m.apart ? x : m));
 }
+
+describe("two hard to tell apart", () => {
+	const alike = (gizmoColours: string, sight: Sight) =>
+		alikeTo(
+			gizmoSwatches({ gizmoColours }).map(({ rgb }) => rgb),
+			GIZMO_PAIRS,
+			sight,
+		).map(([a, b]) => `${GIZMO_PARTS[a][0]} ${GIZMO_PARTS[b][0]}`);
+
+	it("are none in a preset, to the sight it is for", () => {
+		expect(alike("redGreen", "deuteranopia")).toEqual([]);
+		expect(alike("redGreen", "protanopia")).toEqual([]);
+		expect(alike("blueYellow", "tritanopia")).toEqual([]);
+		expect(alike("contrast", "normal")).toEqual([]);
+	});
+
+	it("are found in Standard for each colour blindness, the nearest first", () => {
+		expect(alike("standard", "deuteranopia")).toContain("x y");
+		for (const [sight] of SIGHTS) expect(alike("standard", sight)[0]).toBe("z selection");
+	});
+
+	it("are asked of every two once", () => {
+		const said = GIZMO_PAIRS.map((pair) => pair.join());
+		expect(new Set(said).size).toBe(said.length);
+		expect(GIZMO_PAIRS.every(([a, b]) => a < b)).toBe(true);
+	});
+});
+
+describe("a set changed", () => {
+	const one = gizmoRecoloured({ gizmoColours: "redGreen" }, 2, [1, 2, 3]);
+
+	it("says what it was made from, and which of it is changed", () => {
+		expect(gizmoMadeFrom({ gizmoColours: "standard" })).toEqual({
+			preset: "standard",
+			changed: GIZMO_PARTS.map(() => false),
+		});
+		const from = gizmoMadeFrom(one);
+		expect(from.preset).toBe("redGreen");
+		expect(from.changed.map(Number).join("")).toBe("0010000000");
+	});
+
+	it("is that set again once its last changed colour is put back", () => {
+		const two = gizmoRecoloured(one, 0, [9, 9, 9]);
+		const back = gizmoReset(two, 2);
+		expect(back.gizmoColours).toBe("custom");
+		expect(gizmoMadeFrom(back).changed.map(Number).join("")).toBe("1000000000");
+		expect(gizmoReset(back, 0).gizmoColours).toBe("redGreen");
+	});
+});
 
 describe("the gizmos' colours", () => {
 	it("are measured as the published examples of CIEDE2000 are", () => {

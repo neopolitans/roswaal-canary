@@ -197,6 +197,57 @@ const channels = (hex: string): [number, number, number] => [
 	Number.parseInt(hex.slice(4, 6), 16),
 ];
 
+/** The preset whose colours these are, exactly; undefined for a set of its own. */
+const presetOf = (all: readonly string[]): GizmoPreset | undefined =>
+	(Object.keys(HEX) as (keyof typeof HEX)[]).find((preset) => HEX[preset].join() === all.join());
+
+/**
+ * What a set was made from: the preset it is, or the one it shares the most
+ * colours with, and which of its colours are not that one's.
+ */
+export function gizmoMadeFrom(settings: GizmoColourSettings): {
+	preset: Exclude<GizmoPreset, "custom">;
+	changed: readonly boolean[];
+} {
+	const all = hexes(settings);
+	const presets = Object.keys(HEX) as (keyof typeof HEX)[];
+	const own = settings.gizmoColours as keyof typeof HEX;
+	const changedFrom = (preset: keyof typeof HEX) => all.map((c, i) => c !== HEX[preset][i]);
+	const count = (changed: readonly boolean[]) => changed.filter(Boolean).length;
+	const preset = presets.includes(own)
+		? own
+		: presets.reduce((best, one) =>
+				count(changedFrom(one)) < count(changedFrom(best)) ? one : best,
+			);
+	return { preset, changed: changedFrom(preset) };
+}
+
+/** One colour back as the preset it was made from has it. */
+export function gizmoReset(
+	settings: GizmoColourSettings,
+	index: number,
+): { gizmoColours: string; gizmoCustom: string } {
+	return gizmoRecoloured(settings, index, channels(HEX[gizmoMadeFrom(settings).preset][index]));
+}
+
+/** Handles drawn side by side, and the outline they stand on; and an Attachment's own three with it. */
+const TOGETHER: readonly (readonly GizmoPart[])[] = [
+	["x", "y", "z", "held", "selection", "first", "second"],
+	["attachment", "first", "second", "selection"],
+];
+/** Every two that are seen together and must be told apart, by their place in GIZMO_PARTS. */
+export const GIZMO_PAIRS: readonly (readonly [number, number])[] = [
+	...new Map(
+		TOGETHER.flatMap((parts) => {
+			const at = parts.map((part) => GIZMO_PARTS.findIndex(([one]) => one === part));
+			at.sort((a, b) => a - b);
+			return at.flatMap((a, i) =>
+				at.slice(i + 1).map((b) => [`${a} ${b}`, [a, b] as const] as const),
+			);
+		}),
+	).values(),
+];
+
 /** Each part's name and colour as set, 0 to 255: what Settings shows as swatches. */
 export function gizmoSwatches(
 	settings: GizmoColourSettings,
@@ -205,7 +256,7 @@ export function gizmoSwatches(
 	return GIZMO_PARTS.map(([, label], i) => ({ label, rgb: channels(all[i]) }));
 }
 
-/** One colour changed: Custom from here on, the rest as they were shown. */
+/** One colour changed: Custom from here on, the rest as they were shown; or a preset again, where they are one. */
 export function gizmoRecoloured(
 	settings: GizmoColourSettings,
 	index: number,
@@ -216,7 +267,7 @@ export function gizmoRecoloured(
 		.slice(0, 3)
 		.map((c) => Math.round(c).toString(16).padStart(2, "0"))
 		.join("");
-	return { gizmoColours: "custom", gizmoCustom: all.join() };
+	return { gizmoColours: presetOf(all) ?? "custom", gizmoCustom: all.join() };
 }
 
 /** The palette in use. */

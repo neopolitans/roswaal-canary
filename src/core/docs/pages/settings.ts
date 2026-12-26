@@ -396,7 +396,7 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"Each colour",
-						"The colours in use. Press one to change it: that makes a **Custom** set.",
+						"The colours in use, beside a picture of what they colour. Press one to change it: that makes a **Custom** set, and each can be reset. **See it with** shows them as a colour-blind eye does. Two that are hard to tell apart are marked.",
 					],
 					[
 						"Gizmo edges",

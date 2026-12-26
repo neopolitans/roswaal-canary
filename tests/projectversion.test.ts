@@ -390,6 +390,4 @@ const LEAVES_PROJECT = [
 	"POST /script/syncback",
 	"POST /script/unfold",
 	"POST /wally/add",
-	// A file of its own, which says itself which version it is.
-	"PUT /place/sketches",
 ];

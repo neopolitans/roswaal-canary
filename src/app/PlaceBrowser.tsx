@@ -241,9 +241,11 @@ import {
 	useRefPick,
 } from "./refPick.js";
 import { RoswaalIcon, useRoswaalObjects, useSketchbookEffect } from "./roswaalObjectsOn.jsx";
+import { isSequence, SequenceField, SequencePreview } from "./SequenceField.jsx";
 import { type SlideHow, SliderField, sliderHeld } from "./SliderField.jsx";
 import { carriesOn, joinsBurst, type Press } from "./scrub.js";
 import { selectAdding, useSelectAdding } from "./selectAdding.js";
+import type { Key } from "./sequenceMath.js";
 import {
 	SERVICE_GROUPS_FIRST,
 	type ServiceChoice,
@@ -3213,7 +3215,12 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 													<span className="place-prop-value">
 														{editable && p.edit ? (
 															<PropEditor
-																key={`${row.name}:${p.value}:${JSON.stringify(p.edit.value)}`}
+																// A sequence keeps its editor open through what it changes.
+																key={
+																	isSequence(p.edit)
+																		? `${key}:${row.name}`
+																		: `${row.name}:${p.value}:${JSON.stringify(p.edit.value)}`
+																}
 																property={{ ...p, name: row.label }}
 																edit={p.edit}
 																mixed={row.mixed}
@@ -3229,11 +3236,12 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 																	});
 																}}
 																range={range}
+																items={items}
 															/>
 														) : (
 															<>
 																<span className="place-prop-shown">
-																	{p.color && (
+																	{p.color && !isSequence(p.edit) && (
 																		<span
 																			className="place-swatch"
 																			style={{ background: p.color }}
@@ -3245,7 +3253,7 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 																			{p.value}
 																		</button>
 																	) : (
-																		<PropValue value={p.value} />
+																		<PropShown property={p} />
 																	)}
 																</span>
 																{editable && <ReadOnlyMark />}
@@ -3480,6 +3488,17 @@ function PropValue({ value }: { value: string }) {
 	return <>{value}</>;
 }
 
+/** A value not changed now: a gradient or a curve as its picture, any other as text. */
+function PropShown({ property }: { property: PlaceProperty }) {
+	const { edit, name, value } = property;
+	if (!edit || !isSequence(edit) || value === MIXED) return <PropValue value={value} />;
+	return (
+		<span role="img" aria-label={value} title={value}>
+			<SequencePreview kind={edit.kind} name={name} keys={edit.value as unknown as Key[]} />
+		</span>
+	);
+}
+
 /**
  * Beside a value Properties cannot change while it changes the rest: a lock,
  * named for a screen reader, with the value muted beside it.
@@ -3584,6 +3603,9 @@ interface Edits {
  * as many numbers for a colour or a vector.
  */
 export function sameShape(value: unknown, was: unknown): boolean {
+	// Keypoints, of which there may be more or fewer than there were.
+	if (Array.isArray(was) && Array.isArray(was[0]))
+		return Array.isArray(value) && value.length > 0 && value.every((v) => sameShape(v, was[0]));
 	if (Array.isArray(was))
 		return (
 			Array.isArray(value) &&
@@ -3764,9 +3786,12 @@ function Properties({
 										<PropEditor
 											// A slider keeps its field, and the keys, through a run of changes.
 											key={
-												sliderOf(className, p)
-													? p.name
-													: `${p.name}:${p.value}:${edits.shown?.name === p.name ? JSON.stringify(edits.shown.value) : ""}`
+												isSequence(p.edit)
+													? // Its editor stays open through what it changes, on this instance.
+														`${owner}:${p.name}`
+													: sliderOf(className, p)
+														? p.name
+														: `${p.name}:${p.value}:${edits.shown?.name === p.name ? JSON.stringify(edits.shown.value) : ""}`
 											}
 											property={p}
 											edit={
@@ -3779,13 +3804,14 @@ function Properties({
 											commit={(value, how) => edits.commit(p, value, how)}
 											onGo={p.ref !== undefined ? () => onPick(p.ref!) : undefined}
 											range={sliderOf(className, p)}
+											items={owner === undefined ? undefined : [owner]}
 											owner={owner}
 											ownerName={path[path.length - 1]}
 										/>
 									) : (
 										<>
 											<span className="place-prop-shown">
-												{p.color && (
+												{p.color && !isSequence(p.edit) && (
 													<span className="place-swatch" style={{ background: p.color }} />
 												)}
 												{p.ref !== undefined ? (
@@ -3796,7 +3822,7 @@ function Properties({
 												) : p.auto ? (
 													<AutoParent parent={p.auto} />
 												) : (
-													<PropValue value={p.value} />
+													<PropShown property={p} />
 												)}
 											</span>
 											{edits && <ReadOnlyMark />}
@@ -4740,6 +4766,7 @@ function PropEditor({
 	commit,
 	onGo,
 	range,
+	items,
 	owner,
 	ownerName,
 	mixed = false,
@@ -4754,6 +4781,8 @@ function PropEditor({
 	onGo?: () => void;
 	/** For a number drawn as a slider: the range its field fills across. */
 	range?: SliderRange | null;
+	/** For a gradient or a curve: the instances the 3D view shows it on as it is dragged. */
+	items?: readonly number[];
 	/** For a reference: the instance that holds it, by outline index and by name. */
 	owner?: number;
 	ownerName?: string;
@@ -5007,6 +5036,19 @@ function PropEditor({
 			</button>
 		);
 	}
+
+	if (isSequence(edit))
+		return (
+			<SequenceField
+				name={property.name}
+				edit={edit}
+				text={property.value}
+				ids={items}
+				mixed={mixed}
+				begin={begin}
+				commit={(keys, how) => commit(keys, how === "keys" ? "keys" : undefined)}
+			/>
+		);
 
 	if (edit.kind === "vector" || edit.kind === "cframe")
 		return (

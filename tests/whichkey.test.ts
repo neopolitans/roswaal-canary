@@ -166,6 +166,8 @@ describe.each(EVERY)("shortcuts on %s", (_, on) => {
 			expect([graphKey(press(letter)), mapKey(press(letter))]).toEqual([does, does]);
 		expect(graphKey(press("p"))).toBe("preview");
 		expect(mapKey(press("z", "ctrl"))).toBe("undo");
+		expect(mapKey(press("z", "ctrl", "shift"))).toBe("redo");
+		expect(mapKey(press("y", "ctrl"))).toBe("redo");
 		expect(mapKey(press("a", "ctrl"))).toBe("selectAll");
 	});
 

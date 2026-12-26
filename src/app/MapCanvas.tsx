@@ -82,6 +82,7 @@ import type { MenuSection } from "./menuModel.js";
 import type { MenuAnchor } from "./menuPlace.js";
 import { COMMENT_COLORS, COMMENT_DEFAULT_COLOR } from "./palette.js";
 import { trackPointer } from "./pointer.js";
+import type { ActionLabels, ActionRowStyle } from "./preferences.js";
 import { Toggle } from "./settingsParts.jsx";
 import type { Ask, Gesture } from "./showkeys/gestures.js";
 import { mapGestures } from "./showkeys/graphGestures.js";
@@ -431,6 +432,7 @@ export function MapCanvas({
 				keys: !ask.typing && document.activeElement === box.current,
 				selected: selected.size,
 				undoes: ed.canUndo,
+				redoes: ed.canRedo,
 				wheel,
 			},
 			ask,
@@ -1104,6 +1106,9 @@ export function MapCanvas({
 		} else if (asked === "undo" && ed.canUndo) {
 			e.preventDefault();
 			ed.undo();
+		} else if (asked === "redo" && ed.canRedo) {
+			e.preventDefault();
+			ed.redo();
 		} else if (asked === "selectAll") {
 			e.preventDefault();
 			select([...nodes.map(({ node }) => node.id), ...comments.map((c) => c.id)]);
@@ -2209,7 +2214,7 @@ function PlacePick({
 // Around the canvas
 // ---------------------------------------------------------------------------
 
-/** Zoom, undo and fit, where the graph has its strip. */
+/** Zoom, undo, redo and fit, where the graph has its strip. */
 export function MapStrip({ ed }: { ed: MapEditing }) {
 	const view = useMapView(ed.path);
 	const percent = Math.round(view.zoom * 100);
@@ -2261,6 +2266,16 @@ export function MapStrip({ ed }: { ed: MapEditing }) {
 			>
 				<Icon name="undo" size={16} />
 			</button>
+			<button
+				type="button"
+				className="tb icon-only"
+				title="Redo (Ctrl+Y)"
+				aria-label="Redo"
+				disabled={!ed.canRedo}
+				onClick={ed.redo}
+			>
+				<Icon name="redo" size={16} />
+			</button>
 			<span className="strip-rule" />
 			<button
 				type="button"
@@ -2271,6 +2286,37 @@ export function MapStrip({ ed }: { ed: MapEditing }) {
 			>
 				<Icon name="fit" size={16} />
 			</button>
+		</div>
+	);
+}
+
+/** Undo and redo along the bottom of a phone, where there is no strip, as on a graph. */
+export function MapTouchBar({
+	ed,
+	labels,
+	style,
+}: {
+	ed: MapEditing;
+	labels: ActionLabels;
+	style: ActionRowStyle;
+}) {
+	const icons = labels === "icons";
+	const action = (name: string, icon: "undo" | "redo", can: boolean, run: () => void) => (
+		<button
+			type="button"
+			className={cx("tb", icons && "icon-only")}
+			title={name}
+			aria-label={name}
+			disabled={!can}
+			onClick={run}
+		>
+			{icons ? <Icon name={icon} size={24} /> : name}
+		</button>
+	);
+	return (
+		<div className={cx("touch-bar-group", style === "unified" && "unified")}>
+			{action("Undo", "undo", ed.canUndo, ed.undo)}
+			{action("Redo", "redo", ed.canRedo, ed.redo)}
 		</div>
 	);
 }

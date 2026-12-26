@@ -74,6 +74,7 @@ import { PanelHead } from "./Cards.jsx";
 import { cx } from "./cx.js";
 import { ExplorerIcon } from "./ExplorerIcon.jsx";
 import { FolderPicker } from "./FolderPicker.jsx";
+import { mapKey } from "./graphPresses.js";
 import { Icon } from "./icons.jsx";
 import { Menu, MenuSurface } from "./Menu.jsx";
 import {
@@ -85,13 +86,12 @@ import {
 	graphFolderOf,
 	outputFolderOf,
 } from "./mapDisk.js";
+import { changed, NO_HISTORY, step } from "./mapHistory.js";
 import type { MenuSection } from "./menuModel.js";
 import type { MenuAnchor } from "./menuPlace.js";
 import { Toggle } from "./settingsParts.jsx";
 import { showEntry } from "./showEntry.js";
 import { newId } from "./store.js";
-
-const HISTORY_LIMIT = 50;
 
 /** A row of a map dragged within the tree. */
 const MAP_DRAG = "application/x-roswaal-map";
@@ -165,6 +165,8 @@ export interface MapEditing extends MapEditorInput {
 	odd: ReadonlyMap<string, RuleException>;
 	canUndo: boolean;
 	undo: () => void;
+	canRedo: boolean;
+	redo: () => void;
 	commit: (next: NodeMap) => void;
 	updateNode: (id: string, patch: Partial<MapNode>) => void;
 	rename: (id: string, name: string) => void;
@@ -307,7 +309,7 @@ export function useMapEditor(input: MapEditorInput | null): MapEditing | null {
 	const [opened, setOpened] = useState<string | null>(path);
 	const [pick, setPick] = useState<MapPick>(rootPick);
 	const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
-	const [history, setHistory] = useState<NodeMap[]>([]);
+	const [history, setHistory] = useState(NO_HISTORY);
 	const [view, setView] = useState<"dm" | "src">("dm");
 	const [layout, setLayoutState] = useState<"list" | "graph">(readLayoutChoice);
 	// Another map opened: start it afresh, rather than with this one's picks.
@@ -317,7 +319,7 @@ export function useMapEditor(input: MapEditorInput | null): MapEditing | null {
 		pendingPick = null;
 		setPick(asked && findMapNode(map.root, asked) ? { kind: "node", id: asked } : rootPick);
 		setCollapsed(new Set());
-		setHistory([]);
+		setHistory(NO_HISTORY);
 	}
 
 	// Asked for while this map is open: picked now.
@@ -443,15 +445,15 @@ export function useMapEditor(input: MapEditorInput | null): MapEditing | null {
 	const { onChange } = input;
 
 	const commit = (next: NodeMap) => {
-		setHistory((h) => [...h.slice(-HISTORY_LIMIT), map]);
+		setHistory((h) => changed(h, map));
 		onChange(next);
 	};
 
-	const undo = () => {
-		const previous = history[history.length - 1];
-		if (!previous) return;
-		setHistory(history.slice(0, -1));
-		onChange(previous);
+	const go = (way: "undo" | "redo") => {
+		const to = step(history, map, way);
+		if (!to) return;
+		setHistory(to.history);
+		onChange(to.map);
 	};
 
 	const updateNode = (id: string, patch: Partial<MapNode>) =>
@@ -685,7 +687,7 @@ export function useMapEditor(input: MapEditorInput | null): MapEditing | null {
 		const next = { ...map, root };
 		const move = filesystem ? undefined : diskMove(id, parent);
 		if (move && input.onMoveFolder) {
-			setHistory([]);
+			setHistory(NO_HISTORY);
 			void input.onMoveFolder(next, move.from, move.toDir);
 			return;
 		}
@@ -774,8 +776,10 @@ export function useMapEditor(input: MapEditorInput | null): MapEditing | null {
 		lines,
 		exceptions,
 		odd,
-		canUndo: history.length > 0,
-		undo,
+		canUndo: history.past.length > 0,
+		undo: () => go("undo"),
+		canRedo: history.undone.length > 0,
+		redo: () => go("redo"),
 		commit,
 		updateNode,
 		rename,
@@ -881,9 +885,12 @@ export function MapTreeView({ ed }: { ed: MapEditing }) {
 			e.preventDefault();
 			const shut = collapsed.has(row.key);
 			if ((e.key === "ArrowLeft") !== shut) ed.toggle(row.key);
-		} else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && ed.canUndo) {
+		} else {
+			const asked = mapKey(e);
+			if (asked === "undo" && ed.canUndo) ed.undo();
+			else if (asked === "redo" && ed.canRedo) ed.redo();
+			else return;
 			e.preventDefault();
-			ed.undo();
 		}
 	}
 
@@ -1091,12 +1098,22 @@ export function MapTreeView({ ed }: { ed: MapEditing }) {
 					<button
 						type="button"
 						className="tb icon-only"
-						title="Undo"
+						title="Undo (Ctrl+Z)"
 						aria-label="Undo"
 						disabled={!ed.canUndo}
 						onClick={ed.undo}
 					>
 						<Icon name="undo" size={14} />
+					</button>
+					<button
+						type="button"
+						className="tb icon-only"
+						title="Redo (Ctrl+Y)"
+						aria-label="Redo"
+						disabled={!ed.canRedo}
+						onClick={ed.redo}
+					>
+						<Icon name="redo" size={14} />
 					</button>
 				</header>
 

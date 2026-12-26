@@ -401,7 +401,7 @@ export function mapParts(figure: MapFigure): MapPart[] {
 			layout,
 			{
 				part: "actions",
-				name: "Directory, File, Undo",
+				name: "Directory, File, Undo, Redo",
 				what: "Build the tree. A file takes no children.",
 			},
 			name,
@@ -424,7 +424,7 @@ export function mapParts(figure: MapFigure): MapPart[] {
 		},
 		{
 			part: "actions",
-			name: "Service, Folder, Undo",
+			name: "Service, Folder, Undo, Redo",
 			what: "Add a service, or a folder in the picked row. Its path comes from the reading rule.",
 		},
 		{
@@ -696,7 +696,7 @@ export function mapPanelHtml(figure: MapFigure, picked?: string, art?: ToolbarAr
 		`<header class="map-head" data-grip="tree"><span class="map-title"><b>${escapeXml(figure.name)}</b>` +
 		`<span class="map-sub">node map</span></span><span class="sp"></span><span data-part="layout">${segmented(["List", "Graph"], "List")}</span>${view}` +
 		`<span class="map-docs-actions" data-part="actions">${actions}` +
-		`<button class="tb icon-only" disabled>${uiIconHtml("undo", 14, art)}</button></span></header>` +
+		`<button class="tb icon-only" disabled>${uiIconHtml("undo", 14, art)}</button><button class="tb icon-only" disabled>${uiIconHtml("redo", 14, art)}</button></span></header>` +
 		`<div class="map-rows">${rows}</div>${rule}</section>`;
 
 	const fields = lune

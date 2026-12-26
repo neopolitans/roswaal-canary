@@ -130,7 +130,7 @@ import {
 import { isTextEntry } from "./keys.js";
 import { LayoutNotice } from "./LayoutNotice.jsx";
 import { luauFacts, sameFacts } from "./luauFacts.js";
-import { MapCanvas, MapStrip, MapTools } from "./MapCanvas.jsx";
+import { MapCanvas, MapStrip, MapTools, MapTouchBar } from "./MapCanvas.jsx";
 import {
 	MapFilePanel,
 	MapInstancePanel,
@@ -4577,6 +4577,8 @@ export function App() {
 								labels={prefs.actionLabels}
 								style={prefs.actionRow}
 							/>
+						) : phone && mapEd?.layout === "graph" ? (
+							<MapTouchBar ed={mapEd} labels={prefs.actionLabels} style={prefs.actionRow} />
 						) : undefined
 					}
 					onResize={onDockResize}

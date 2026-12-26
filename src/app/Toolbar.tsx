@@ -99,6 +99,8 @@ export interface ProjectBarProps {
 	onOpenIntro: () => void;
 	/** Beside Export where the row has room: the place editor's Capture, in the New Layout. */
 	placeTools?: ReactNode;
+	/** In the middle of the row where it has room: the place editor's modes, in the New Layout. */
+	placeModes?: ReactNode;
 	/** New project…, in the 1.2.0 layout's menu from the mark. */
 	onNewProject: () => void;
 }
@@ -327,6 +329,8 @@ export function ProjectBar(props: ProjectBarProps) {
 			{props.document}
 
 			<span className="spacer" />
+
+			{!phone && !narrow && props.placeModes}
 
 			{phone || narrow ? (
 				<>

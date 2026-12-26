@@ -248,9 +248,12 @@ export class Sculpture {
 	step(which: "undo" | "redo"): boolean {
 		this.commit();
 		const [from, to] = which === "undo" ? [this.back, this.on] : [this.on, this.back];
+		const { placed } = this;
 		const kept = from.pop();
 		if (!kept) return false;
 		to.push(this.last);
+		// Not made again but by Make.
+		if (placed) this.on = [];
 		this.hold(kept);
 		this.choose(kept.pick);
 		this.pickParts(partsIn(this.picked, kept.at));
@@ -264,6 +267,12 @@ export class Sculpture {
 		this.hold({ ...this.last, shapes: [], from: [], opened: [] });
 		this.choose(-1);
 		this.commit();
+		this.emptied = this.shapes;
+	}
+	private emptied: readonly FlowShape[] | null = null;
+	/** The last step put them in the place: to undo it, they are taken from there. */
+	get placed(): boolean {
+		return this.last.shapes === this.emptied;
 	}
 
 	/** Begins with `shapes`, and no steps. */

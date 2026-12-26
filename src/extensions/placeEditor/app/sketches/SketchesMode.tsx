@@ -58,7 +58,7 @@ function hintOf(state: SketchState, finger: boolean): string {
 }
 
 /** The tools, each with its key's name in the table and its icon. */
-const TOOLS: readonly (readonly [SketchTool, IconName, string, string])[] = [
+export const TOOLS: readonly (readonly [SketchTool, IconName, string, string])[] = [
 	["pencil", "shapesDraw", "Pencil", "Draw"],
 	["ink", "sketchInk", "Ink", "A smooth line, thin to thick"],
 	["highlight", "sketchHighlight", "Highlight", "Mark what is there"],
@@ -66,7 +66,7 @@ const TOOLS: readonly (readonly [SketchTool, IconName, string, string])[] = [
 	["rub", "shapesRub", "Rub out", "Take away what is on this layer"],
 ];
 
-const SHEETS: Record<Exclude<SketchOpen, "colour" | null>, string> = {
+export const SHEETS: Record<Exclude<SketchOpen, "colour" | null>, string> = {
 	papers: "Papers",
 	layers: "Layers",
 	pen: "Pen",
@@ -437,7 +437,7 @@ function ToolRow({
 	);
 }
 
-function Papers({ session, state }: { session: SketchSession; state: SketchState }) {
+export function Papers({ session, state }: { session: SketchSession; state: SketchState }) {
 	const papers = state.pages.filter(({ paper }) => paper);
 	return (
 		<div className="sketch-papers">
@@ -492,14 +492,16 @@ function Papers({ session, state }: { session: SketchSession; state: SketchState
 }
 
 /** The pencil's colour, in the picker beside its button; its own twelve are its swatches. */
-function PencilColour({
+export function PencilColour({
 	session,
 	colour,
 	anchor,
+	form = "compact",
 }: {
 	session: SketchSession;
 	colour: string;
 	anchor: HTMLElement | null;
+	form?: "full" | "compact";
 }) {
 	const [was] = useState(colour);
 	const close = (to: string) => {
@@ -512,7 +514,7 @@ function PencilColour({
 			value={rgbOfHexText(was) ?? [35, 40, 47]}
 			label="Pencil"
 			anchor={anchor}
-			form="compact"
+			form={form}
 			swatches={PENCIL_SWATCHES}
 			onChange={(rgb) => session.setPencil({ colour: hexOfRgb(rgb) })}
 			onCancel={() => close(was)}

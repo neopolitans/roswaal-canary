@@ -16,6 +16,7 @@ import {
 	useMemo,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import { compile, type Diagnostic } from "../core/compiler/index.js";
 import { offTargetNames, offTargetNodes } from "../core/compiler/validate.js";
@@ -317,6 +318,8 @@ function refreshAliases(): void {
 /** Script analysis with its own chevron down: a window of it is only its bar. */
 /** How far right of its node a cast picked from a pin's Cast To lands, in studs of the canvas. */
 const CAST_TO_STEP = 280;
+/** Where there is no view to hear. */
+const NEVER = () => () => undefined;
 
 const STATUS_FOLDED: ReadonlySet<PanelId> = new Set<PanelId>(["analysis"]);
 
@@ -529,6 +532,7 @@ export function App() {
 	const [sourceAction, setSourceAction] = useState<HTMLElement | null>(null);
 	/** Where the 3D view's bar puts Capture, in the top row. */
 	const [captureSlot, setCaptureSlot] = useState<HTMLElement | null>(null);
+	const [modesSlot, setModesSlot] = useState<HTMLElement | null>(null);
 	const [sourceStrip, setSourceStrip] = useState<HTMLElement | null>(null);
 	// What the open Luau file's editor marks, for Script analysis' This File, and
 	// how a problem picked there puts the cursor on its line.
@@ -1112,6 +1116,11 @@ export function App() {
 	);
 	/** Whether what is in front has edits not saved, and whether its file changed under them. */
 	const placeSave = usePlaceSave(frontModel);
+	/** Shapes in Sculpt that a Save puts in the place first. */
+	const shapesWait = useSyncExternalStore(
+		viewport?.subscribe ?? NEVER,
+		() => viewport?.getState().shapesWait ?? false,
+	);
 	const placeUnsaved = usePlaceSave().unsaved;
 	const modelsUnsaved = useUnsavedModels();
 	const [placeSaving, setPlaceSaving] = useState(false);
@@ -1183,6 +1192,7 @@ export function App() {
 				model === null ? api.placeSave(how.overwrite) : writeModelFile(model, how);
 			setPlaceSaving(true);
 			try {
+				if (model === frontModel && viewport && !(await viewport.putShapes())) return false;
 				await placeSettled(placeKey(model), () =>
 					showToast({
 						title: `Waiting for the ${model === null ? "place" : "model"}'s changes`,
@@ -1234,7 +1244,7 @@ export function App() {
 				setPlaceSaving(false);
 			}
 		},
-		[project?.place, ask, notify, revertPlace, writeModelFile],
+		[project?.place, frontModel, viewport, ask, notify, revertPlace, writeModelFile],
 	);
 
 	/**
@@ -4416,7 +4426,7 @@ export function App() {
 									<DocumentAction
 										kind={frontModel === null ? "place" : "model"}
 										busy={placeSaving ? "save" : null}
-										hasPath={placeSave.unsaved}
+										hasPath={placeSave.unsaved || shapesWait}
 										onCompile={() => void savePlace(frontModel)}
 									/>
 								) : mapDoc ? (
@@ -4474,6 +4484,11 @@ export function App() {
 									<span ref={setCaptureSlot} className="source-slot" />
 								) : undefined
 							}
+							placeModes={
+								placeDoc && prefs.nextLayout ? (
+									<span ref={setModesSlot} className="source-slot" />
+								) : undefined
+							}
 						/>
 					}
 					noChrome={railsUp}
@@ -4500,7 +4515,11 @@ export function App() {
 										}}
 									/>
 								) : prefs.nextLayout ? (
-									<viewer.NextViewportBar {...viewTiles(viewport)} captureSlot={captureSlot} />
+									<viewer.NextViewportBar
+										{...viewTiles(viewport)}
+										captureSlot={captureSlot}
+										modesSlot={modesSlot}
+									/>
 								) : (
 									<viewer.ViewportBar controller={viewport} />
 								)

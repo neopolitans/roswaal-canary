@@ -115,7 +115,7 @@ function KeysRow({ always, side, watchRef }: KeysRowProps) {
 
 	useEffect(() => {
 		const watch = listen({
-			always: () => alwaysNow.current,
+			always: () => alwaysNow.current || (mainSurface()?.stays?.() ?? false),
 			show: setView,
 			moved: setMoved,
 			row,

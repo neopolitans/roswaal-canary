@@ -1,0 +1,712 @@
+/**
+ * Sculpt in the place editor's own chrome: what the bar, the row above it, the
+ * panel and the View card have of it. `NextBar.tsx` puts each in its place.
+ * What each does is the session's (`session.ts`).
+ */
+
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { rgbOfHexText } from "../../../../app/colourMath.js";
+import { cx } from "../../../../app/cx.js";
+import { Icon, type IconName } from "../../../../app/icons.jsx";
+import { Menu } from "../../../../app/Menu.jsx";
+import { gradientCss } from "../../../../app/sequenceMath.js";
+import type { ColourStop } from "../../../../core/flow/recipe.js";
+import { type Corner, over, SnapChip } from "../BarChips.jsx";
+import { SnapFields, Tile, useViewport } from "../Viewport.jsx";
+import type { ViewportController } from "../viewport/controller.js";
+import { KeyMark } from "./alone.jsx";
+import { BrushLibrary } from "./BrushLibrary.jsx";
+import { BrushStudio } from "./BrushStudio.jsx";
+import { isLine } from "./brushHand.js";
+import { type Follow, isForAir } from "./drawing.js";
+import { keyFor, type ShapeKey } from "./gestures.js";
+import { keepDye, useLastDyes } from "./lastDyes.js";
+import {
+	Bare,
+	ColourChips,
+	FlatChip,
+	HandChip,
+	Joined,
+	ModePanel,
+	RowChip,
+	ViewMore,
+} from "./modeParts.jsx";
+import { levelOf } from "./picking.js";
+import { RUBBERS } from "./rubHand.js";
+import { ShapesCard, useCardPlace } from "./ShapesCard.jsx";
+import {
+	BrushFace,
+	brushName,
+	Changed,
+	Colours,
+	MODES,
+	ROUND,
+	useBrushFiles,
+} from "./ShapesMode.jsx";
+import { PenSettings, ShapesPanel } from "./ShapesPanel.jsx";
+import { SizeNumber, type SizeOf } from "./SizeNumber.jsx";
+import { SHAPES_MOST, type ShapesSession, type ShapesState } from "./session.js";
+import { colourKeys, colourStops, nameOfShape, withColours } from "./settings.js";
+import { ACROSS, THICKS, WIDTHS } from "./sizes.js";
+import { isWater } from "./water.js";
+
+interface Of {
+	session: ShapesSession;
+}
+const useSession = (session: ShapesSession): ShapesState =>
+	useSyncExternalStore(session.subscribe, session.getState);
+
+/** The bar's first group: what a drag in the view does. */
+export function SculptTools({ session }: Of) {
+	const { tool, looping, making } = useSession(session);
+	const tile = (
+		key: ShapeKey,
+		icon: IconName,
+		label: string,
+		title: string,
+		on: boolean,
+		run: () => void,
+	) => (
+		<Tile
+			icon={icon}
+			label={label}
+			title={`${title} (${keyFor(key)})`}
+			keys={keyFor(key)}
+			on={on}
+			role="radio"
+			aria-checked={on}
+			disabled={making}
+			onClick={run}
+		/>
+	);
+	const draws = tool === "draw";
+	return (
+		<>
+			{tile("draw", "shapesDraw", "Draw", "Draw lines", draws && !looping, () =>
+				session.tool("draw"),
+			)}
+			{tile("pick", "vpSelect", "Edit", "Pick, move, rotate and scale", tool === "edit", () =>
+				session.tool("edit"),
+			)}
+			{tile("rub", "shapesRub", "Rub out", "Take away parts of a line", tool === "rub", () =>
+				session.tool("rub"),
+			)}
+			{tile("loop", "shapesLoop", "Loop", "Tie a loop round what is tapped", looping, () =>
+				session.loop(!looping),
+			)}
+		</>
+	);
+}
+
+/** Undo and Redo, of what is sculpted. */
+export function ModeSteps({
+	canUndo,
+	canRedo,
+	step,
+}: {
+	canUndo: boolean;
+	canRedo: boolean;
+	step: (which: "undo" | "redo") => void;
+}) {
+	return (
+		<>
+			<Tile
+				icon="undo"
+				label="Undo"
+				title="Undo (Ctrl+Z)"
+				disabled={!canUndo}
+				onClick={() => step("undo")}
+			/>
+			<Tile
+				icon="redo"
+				label="Redo"
+				title="Redo (Ctrl+Y)"
+				disabled={!canRedo}
+				onClick={() => step("redo")}
+			/>
+		</>
+	);
+}
+export function SculptSteps({ session }: Of) {
+	const { canUndo, canRedo, making } = useSession(session);
+	return (
+		<ModeSteps
+			canUndo={canUndo && !making}
+			canRedo={canRedo && !making}
+			step={(which) => session.step(which)}
+		/>
+	);
+}
+
+export function SculptPut({ session }: Of) {
+	const { making } = useSession(session);
+	return (
+		<Tile
+			icon="shapesRings"
+			label="Rings"
+			title="Put in rings, for a skirt, a vase or a dome"
+			disabled={making}
+			onClick={() => session.addRings()}
+		/>
+	);
+}
+
+/** How wide, and how thick, what is in hand is. */
+function sizesOf(session: ShapesSession, state: ShapesState): readonly [SizeOf, SizeOf] {
+	const { wide, thick, making, shapes, pick } = state;
+	const of = { unit: "studs", disabled: making, onEnd: () => session.sizeSet() };
+	return [
+		{
+			...of,
+			label: "Width",
+			value: wide,
+			range: shapes[pick]?.type === "rings" ? ACROSS : WIDTHS,
+			onChange: (v) => session.setWide(v),
+		},
+		{
+			...of,
+			label: "Thickness",
+			value: thick,
+			range: THICKS,
+			onChange: (v) => session.setThick(v),
+		},
+	];
+}
+
+/** The one row above the bar: what is in hand or what is picked, what can be set of it, and Done while work waits. */
+export function SculptRow({ session, controller }: Of & { controller: ViewportController }) {
+	const state = useSession(session);
+	const { tool, looping } = state;
+	return (
+		<>
+			{tool === "edit" ? (
+				<EditRow session={session} state={state} controller={controller} />
+			) : tool === "rub" ? (
+				<RubRow session={session} state={state} />
+			) : (
+				<DrawRow session={session} state={state} looping={looping} />
+			)}
+			<Done session={session} state={state} />
+		</>
+	);
+}
+
+function DrawRow({ session, state, looping }: Of & { state: ShapesState; looping: boolean }) {
+	const { open, making, tidy, round } = state;
+	const [width, thickness] = sizesOf(session, state);
+	const hand = (
+		<HandChip
+			name={brushName(state)}
+			face={<BrushFace session={session} state={state} />}
+			size={width}
+			open={open === "brushes" || open === "studio" || open === "pen"}
+			disabled={making}
+			onOpen={() => session.setOpen(open && open !== "colour" ? null : "brushes")}
+		/>
+	);
+	// What the last line may be instead stands in for the sizes, for the moment there is.
+	if (tidy)
+		return (
+			<>
+				{hand}
+				<TidyChips session={session} tidy={tidy} />
+			</>
+		);
+	return (
+		<>
+			{hand}
+			{round && !looping ? (
+				<Joined label="How it goes by that">
+					{ROUND.map(([way, label, title]) => (
+						<RowChip
+							key={way}
+							label={label}
+							title={title}
+							on={round === way}
+							onClick={() => session.goRound(way)}
+						/>
+					))}
+				</Joined>
+			) : (
+				<>
+					<SizeNumber {...width} keys="[ ]" />
+					<SizeNumber {...thickness} keys="{ }" />
+				</>
+			)}
+			<Dyes session={session} state={state} />
+			<LandsChip session={session} state={state} />
+		</>
+	);
+}
+
+/** For a moment after a line was made clean: what else it may be. */
+function TidyChips({ session, tidy }: Of & { tidy: NonNullable<ShapesState["tidy"]> }) {
+	const even = (
+		<RowChip
+			label="Perfect"
+			title="Make it even (Shift while it is held)"
+			onClick={() => session.tidyTo(null)}
+		/>
+	);
+	if (tidy.edit)
+		return (
+			<>
+				{even}
+				<RowChip
+					icon="check"
+					label="That's it"
+					title="Leave the points as they are"
+					onClick={() => session.tidyEdit(false)}
+				/>
+			</>
+		);
+	return (
+		<>
+			<Joined label="What it is">
+				<RowChip label={tidy.name} title="What the line was made" on onClick={() => undefined} />
+				{tidy.also.map((other) => (
+					<RowChip
+						key={other}
+						label={other}
+						title="Make it that"
+						on={false}
+						onClick={() => session.tidyTo(other)}
+					/>
+				))}
+				<RowChip
+					label="As drawn"
+					title="The line as you drew it"
+					on={false}
+					onClick={() => session.tidyUndo()}
+				/>
+			</Joined>
+			{even}
+			<RowChip label="Edit points" title="Drag its points" onClick={() => session.tidyEdit(true)} />
+			{tidy.closed && (
+				<RowChip
+					label="Make rings"
+					title="Its outline as a stack of rings"
+					onClick={() => session.tidyRings()}
+				/>
+			)}
+		</>
+	);
+}
+
+/** The most of the last colours shown. */
+const DYES = 3;
+const keysOf = (stops: readonly ColourStop[]) =>
+	stops.map(({ t, c }): [number, number, number, number, number] => {
+		const [r, g, b] = (rgbOfHexText(c) ?? [0, 0, 0]).map((v) => v / 255);
+		return [t, r, g, b, 0];
+	});
+
+function Dyes({ session, state }: Of & { state: ShapesState }) {
+	const styled = session.styled();
+	const last = useLastDyes();
+	const now = styled ? JSON.stringify(colourStops(colourKeys(styled))) : "";
+	return (
+		<ColourChips
+			face={styled ? gradientCss(colourKeys(styled)) : undefined}
+			last={last
+				.filter((stops) => JSON.stringify(stops) !== now)
+				.slice(0, DYES)
+				.map((stops) => ({
+					key: stops.map(({ c }) => c).join(" to "),
+					paint: gradientCss(keysOf(stops)),
+					take: () => {
+						session.restyle((was) => withColours(was, [...stops]));
+						session.settle();
+					},
+				}))}
+			open={state.open === "colour"}
+			disabled={!styled || state.making}
+			onOpen={() => session.openNext("colour")}
+		/>
+	);
+}
+
+const LANDS: readonly [Follow, string, string, IconName][] = [
+	["auto", "Follows", "A line begun on something lies on it", "tileSpot"],
+	["on", "Lies on", "A line lies on whatever is under it", "tile"],
+	["off", "In the air", "A line faces you, and lies on nothing", "instance"],
+];
+
+/** What the next line lies on: what is there, nothing, or the grid. */
+function LandsChip({ session, state }: Of & { state: ShapesState }) {
+	const [at, setAt] = useState<Corner | null>(null);
+	const { follow, brush, grid, making } = state;
+	const line = isLine(brush);
+	// A brush for the air lies on nothing unless it is told to.
+	const hangs = follow === "auto" && line && isForAir(brush);
+	const [, says, does, icon] = LANDS.find(([id]) => id === follow) ?? LANDS[0];
+	if (!line && !grid) return null;
+	return (
+		<>
+			<RowChip
+				icon={grid ? "tileGrid" : icon}
+				label={grid ? "On the grid" : hangs ? "Hangs" : says}
+				title={
+					grid
+						? "Lines lie on the grid"
+						: hangs
+							? "From what it begins on to what it ends on"
+							: does
+				}
+				more
+				disabled={making}
+				onClick={(e) => setAt(over(e.currentTarget))}
+			/>
+			{at && (
+				<Menu
+					at={at}
+					label="What lines lie on"
+					onClose={() => setAt(null)}
+					sections={[
+						{
+							entries: [
+								...LANDS.map(([id, label, title, icon]) => ({
+									label: id === "auto" && line && isForAir(brush) ? "Hangs" : label,
+									title,
+									icon,
+									current: !grid && follow === id,
+									run: () => {
+										session.grid.set(false);
+										session.setFollow(id);
+									},
+								})),
+								{
+									label: "On the grid",
+									title: "A flat you can turn and move",
+									icon: "tileGrid" as const,
+									hint: keyFor("grid"),
+									current: grid !== null,
+									run: () => session.grid.set(true),
+								},
+							],
+						},
+					]}
+				/>
+			)}
+		</>
+	);
+}
+
+function RubRow({ session, state }: Of & { state: ShapesState }) {
+	const { whole, size } = state.rubber;
+	return (
+		<>
+			<Joined label="What goes">
+				<RowChip
+					label="Part of it"
+					title="What it is on goes. Twice on a line takes all of it"
+					on={!whole}
+					onClick={() => session.setRubber({ whole: false })}
+				/>
+				<RowChip
+					label="All of it"
+					title="All of anything it touches goes"
+					on={whole}
+					onClick={() => session.setRubber({ whole: true })}
+				/>
+			</Joined>
+			<SizeNumber
+				label="Rubber"
+				value={size}
+				range={RUBBERS}
+				unit="pixels"
+				keys="[ ]"
+				disabled={state.making}
+				onChange={(v) => session.setRubber({ size: v })}
+				onEnd={() => undefined}
+			/>
+		</>
+	);
+}
+
+function EditRow({
+	session,
+	state,
+	controller,
+}: Of & { state: ShapesState; controller: ViewportController }) {
+	const { shapes, pick, pickCount, mode, making, at, several, softly } = state;
+	const { snap, space } = useViewport(controller);
+	const [card, putCard] = useCardPlace();
+	const f = shapes[pick];
+	const whole = levelOf(at) === "shape";
+	const world = space === "world";
+	const count = `${pickCount.toLocaleString("en-GB")} ${pickCount === 1 ? "piece" : "pieces"}`;
+	return (
+		<>
+			{f && (
+				<span className="vp-picked">
+					<button
+						type="button"
+						className={cx("vp-chip vp-pick", card.open && "on")}
+						title="What is picked: its numbers, and what can be done with it"
+						aria-expanded={card.open}
+						disabled={making}
+						onClick={() => putCard({ ...card, open: !card.open })}
+					>
+						<span className="vp-hand-face">
+							<BrushFace session={session} state={state} />
+						</span>
+						<span className="vp-pick-said">
+							<b>{nameOfShape(f)}</b>
+							<small>{count}</small>
+						</span>
+						<Icon name="chevron" size={12} />
+					</button>
+					<button
+						type="button"
+						className="vp-chip"
+						title="Clear the selection (Esc)"
+						aria-label="Clear"
+						disabled={making}
+						onClick={() => session.act((s) => s.choose(-1))}
+					>
+						<Icon name="close" size={18} />
+					</button>
+				</span>
+			)}
+			<Joined label="How">
+				{MODES.map(([id, label, icon, title]) => (
+					<RowChip
+						key={id}
+						icon={icon}
+						label={label}
+						title={`${label}: ${title}`}
+						keys={keyFor(id)}
+						named={false}
+						on={mode === id}
+						disabled={making}
+						onClick={() => session.mode(id)}
+					/>
+				))}
+			</Joined>
+			{mode === "pivot" && f && (
+				<Joined label="The pivot">
+					<RowChip
+						label="Middle"
+						title="The pivot in the middle"
+						onClick={() => session.setPivot("middle")}
+					/>
+					{whole && (
+						<RowChip
+							label="Foot"
+							title="The pivot under it"
+							onClick={() => session.setPivot("foot")}
+						/>
+					)}
+				</Joined>
+			)}
+			<SnapChip state={{ tool: mode === "turn" ? "rotate" : "move", snap }}>
+				<SnapFields snap={snap} controller={controller} plane={false} />
+				<RowChip
+					icon={world ? "vpGlobe" : "instance"}
+					label={world ? "Global" : "Object"}
+					title={`${world ? "The world's" : "Its own"} axes`}
+					keys="Ctrl+L"
+					onClick={() => controller.setSpace(world ? "object" : "world")}
+				/>
+				<RowChip
+					icon="selectAdd"
+					label="Several"
+					title="Each tap adds, and a drag draws round several (Shift)"
+					on={several}
+					onClick={() => session.picks({ several: !several })}
+				/>
+				<RowChip
+					icon="sketchWash"
+					label="Soft"
+					title="What is near a picked point follows: drag the circle for how near"
+					on={softly}
+					onClick={() => session.picks({ softly: !softly })}
+				/>
+			</SnapChip>
+			{f && (
+				<>
+					<RowChip
+						icon="duplicate"
+						label="Duplicate"
+						title="Duplicate (Ctrl+D)"
+						named={false}
+						disabled={making}
+						onClick={() => session.duplicate()}
+					/>
+					<RowChip
+						icon="remove"
+						label="Delete"
+						title="Delete (Del)"
+						named={false}
+						disabled={making}
+						onClick={() => session.remove()}
+					/>
+				</>
+			)}
+		</>
+	);
+}
+
+/** There only while something is not in the place yet. */
+function Done({ session, state }: Of & { state: ShapesState }) {
+	const { waits, making, count, shapes } = state;
+	if (!waits && !making) return null;
+	const full = count > SHAPES_MOST;
+	const what = shapes.length === 1 ? "the shape" : `the ${shapes.length} shapes`;
+	return (
+		<button
+			type="button"
+			className="vp-chip vp-done"
+			title={
+				full
+					? `That is ${count.toLocaleString("en-GB")} pieces. ${SHAPES_MOST.toLocaleString("en-GB")} is the most`
+					: `Put ${what} in the place, and go back to Build (Enter)`
+			}
+			disabled={making || full}
+			onClick={() => void session.make()}
+		>
+			<Icon name="check" size={18} />
+			<span>{making ? "Making…" : "Done"}</span>
+			<KeyMark keys="↵" />
+		</button>
+	);
+}
+
+/** Over the bar: what was just said, and how many pieces are too many. */
+export function SculptSaid({ session }: Of) {
+	const { said, count } = useSession(session);
+	const over = count > SHAPES_MOST;
+	if (!said && !over) return null;
+	return (
+		<div className="vp-mode-said" role="status">
+			{said ??
+				`${count.toLocaleString("en-GB")} pieces. ${SHAPES_MOST.toLocaleString("en-GB")} is the most.`}
+		</div>
+	);
+}
+
+/** What the View card has more of in Sculpt. */
+export function SculptView({ session, controller }: Of & { controller: ViewportController }) {
+	const { looking } = useSession(session);
+	const { isolated } = useViewport(controller);
+	return (
+		<ViewMore
+			of={[
+				{
+					label: "Only the shapes",
+					keys: "/",
+					on: isolated !== null && !isolated.file,
+					run: () => controller.act("isolate"),
+				},
+				{
+					label: "Any drag turns the view",
+					keys: "V",
+					on: looking,
+					run: () => session.look(!looking),
+				},
+				{ label: "Hide the tools", keys: "H", run: () => session.setBare(true) },
+			]}
+		/>
+	);
+}
+
+const TABS = [
+	["brushes", "Library"],
+	["studio", "Stroke"],
+	["pen", "Pen"],
+] as const;
+
+/** What stands over the view: the panel, the card beside what is picked, the grid's chip, and what is asked. */
+export function SculptOver({ session }: Of) {
+	const state = useSession(session);
+	const { open, tool, shapes, pick, making, asking, bare, grid } = state;
+	const [card, putCard] = useCardPlace();
+	useBrushFiles(session);
+	useDyesKept(session, state);
+	useEffect(() => {
+		// The panel is in nobody's way here, and stays while a hand draws.
+		session.roomy = true;
+		return () => {
+			session.roomy = false;
+		};
+	}, [session]);
+	if (bare) return <Bare onShow={() => session.setBare(false)} />;
+	const f = shapes[pick];
+	return (
+		<div className="shapes-mode shapes-mode--desk">
+			{open === "colour" ? (
+				<ModePanel title="Colour" sub="Along the line" onClose={() => session.setOpen(null)}>
+					<Colours session={session} state={state} />
+				</ModePanel>
+			) : (
+				open && (
+					<ModePanel
+						title="Brush"
+						sub={brushName(state)}
+						tabs={TABS}
+						tab={open}
+						onTab={(tab) => session.setOpen(tab)}
+						onClose={() => session.setOpen(null)}
+					>
+						{open === "brushes" && (
+							<BrushLibrary session={session} onStudio={() => session.setOpen("studio")} />
+						)}
+						{open === "studio" &&
+							(f && !isWater(f) && f.type !== "path" ? (
+								<ShapesPanel session={session} state={state} />
+							) : (
+								<BrushStudio session={session} state={state} />
+							))}
+						{open === "pen" && <PenSettings session={session} state={state} />}
+					</ModePanel>
+				)
+			)}
+			{grid && (
+				<FlatChip
+					name={grid.name}
+					far={grid.far}
+					put={grid.put}
+					square={grid.square}
+					onNext={() => session.turnGrid()}
+					onFar={(far) => session.grid.setFar(far)}
+					onFree={() => session.grid.free()}
+					onSquare={() => session.squareGrid()}
+					onAway={() => session.grid.set(false)}
+				/>
+			)}
+			{card.open && tool === "edit" && f && !making && (
+				<ShapesCard session={session} state={state} card={card} fixed={false} onCard={putCard}>
+					{sizesOf(session, state).map(
+						(size) => size.value !== null && <SizeNumber key={size.label} {...size} keys="" />,
+					)}
+					<div className="shapes-acts">
+						<button type="button" className="tb" onClick={() => session.setOpen("brushes")}>
+							Brush
+						</button>
+						<button
+							type="button"
+							className="tb"
+							disabled={!session.styled()}
+							onClick={() => session.setOpen("colour")}
+						>
+							Colour
+						</button>
+					</div>
+				</ShapesCard>
+			)}
+			{asking && <Changed asking={asking} answer={session.answer} />}
+		</div>
+	);
+}
+
+/** What was drawn in is among the last colours, once a line is there in it. */
+function useDyesKept(session: ShapesSession, { shapes }: ShapesState): void {
+	const had = useRef(shapes.length);
+	useEffect(() => {
+		const more = shapes.length > had.current;
+		had.current = shapes.length;
+		const styled = more ? session.styled() : null;
+		if (styled) keepDye(colourStops(colourKeys(styled)));
+	}, [session, shapes]);
+}

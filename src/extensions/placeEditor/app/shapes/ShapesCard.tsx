@@ -7,14 +7,18 @@
 import {
 	type KeyboardEvent,
 	type PointerEvent,
+	type ReactNode,
 	useEffect,
 	useLayoutEffect,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import { cx } from "../../../../app/cx.js";
+import { Icon } from "../../../../app/icons.jsx";
 import type { OutlineKind, RingsShape } from "../../../../core/flow/recipe.js";
 import { gizmoCss, shownGizmos } from "../../gizmoColours.js";
+import { PHONE } from "./alone.jsx";
 import {
 	DOTS_MOST,
 	dotsInside,
@@ -49,7 +53,7 @@ export interface CardPlace {
 	x: number;
 	y: number;
 }
-export function keptCard(open: boolean): CardPlace {
+function keptCard(open: boolean): CardPlace {
 	try {
 		const from = JSON.parse(localStorage.getItem(KEY) ?? "null");
 		if (from)
@@ -64,7 +68,25 @@ export function keptCard(open: boolean): CardPlace {
 	}
 	return { open, beside: true, x: 0, y: 0 };
 }
-export function keepCard(card: CardPlace): void {
+let place: CardPlace | null = null;
+const listeners = new Set<() => void>();
+/** Open to begin with, but on a phone, where it takes half of it. */
+const placeNow = (): CardPlace => {
+	place ??= keptCard(!matchMedia(PHONE).matches);
+	return place;
+};
+const subscribe = (heard: () => void) => {
+	listeners.add(heard);
+	return () => listeners.delete(heard);
+};
+/** Where the card is and whether it is open, for whoever shows it or opens it. */
+export const useCardPlace = (): [CardPlace, (card: CardPlace) => void] => [
+	useSyncExternalStore(subscribe, placeNow, placeNow),
+	putCard,
+];
+function putCard(card: CardPlace): void {
+	place = card;
+	for (const heard of listeners) heard();
 	try {
 		localStorage.setItem(KEY, JSON.stringify(card));
 	} catch {
@@ -82,9 +104,12 @@ export function ShapesCard({
 	card,
 	fixed,
 	onCard,
+	children,
 }: {
 	session: ShapesSession;
 	state: ShapesState;
+	/** What else is to be set of it, under its numbers. */
+	children?: ReactNode;
 	card: CardPlace;
 	/** A phone: it is at the foot, and is not moved. */
 	fixed: boolean;
@@ -94,6 +119,8 @@ export function ShapesCard({
 	const f = shapes[pick];
 	const box = useRef<HTMLElement>(null);
 	const held = useRef<{ id: number; x: number; y: number } | null>(null);
+	/** In the editor's own chrome: only what puts work in the place is called Done there. */
+	const desk = session.roomy;
 	useBeside(session, box, card, fixed, `${pick}/${JSON.stringify(at)}/${f?.type}/${state.open}`);
 	if (!f) return null;
 	const ring = f.type === "rings" && at.parts.length > 0 ? at.parts[0] : -1;
@@ -132,7 +159,8 @@ export function ShapesCard({
 				{!fixed && (
 					<button
 						type="button"
-						className={cx("tb", card.beside && "on")}
+						className={cx("tb", desk && "icon-only", card.beside && "on")}
+						aria-label="Beside"
 						aria-pressed={card.beside}
 						title="Keep this beside what is picked"
 						onClick={() => {
@@ -140,11 +168,17 @@ export function ShapesCard({
 							onCard({ ...card, beside: !card.beside, x: left, y: top });
 						}}
 					>
-						Beside
+						{desk ? <Icon name="pin" size={16} /> : "Beside"}
 					</button>
 				)}
-				<button type="button" className="tb" onClick={() => onCard({ ...card, open: false })}>
-					Done
+				<button
+					type="button"
+					className={cx("tb", desk && "icon-only")}
+					title={desk ? "Close. What is picked, in the row, opens it again" : undefined}
+					aria-label={desk ? "Close" : undefined}
+					onClick={() => onCard({ ...card, open: false })}
+				>
+					{desk ? <Icon name="close" size={16} /> : "Done"}
 				</button>
 			</header>
 			<div className="shapes-numbers">
@@ -152,6 +186,7 @@ export function ShapesCard({
 					<NumberBox key={number.label} number={number} session={session} />
 				))}
 			</div>
+			{children}
 			{state.shapes.length > 1 && (
 				<label className="shapes-tick" title="What lies on this shape goes along as it is changed">
 					<input
@@ -216,11 +251,29 @@ interface Room {
 	/** The tools, with what they have open under them; and the sliders. */
 	hand: Rect | null;
 	side: Rect | null;
+	/** In the editor's own chrome: under the top row, above the bar's, and between the panels at the sides. */
+	within?: { top: number; foot: number; panels: readonly Rect[] };
 }
 
 function roomOf(el: HTMLElement): Room {
 	const mode = el.closest(".shapes-mode");
 	const of = (name: string) => mode?.querySelector(name)?.getBoundingClientRect() ?? null;
+	if (mode?.matches(".shapes-mode--desk")) {
+		const all = (names: string) =>
+			[...document.querySelectorAll(names)].map((one) => one.getBoundingClientRect());
+		const [row] = all(".vp-dock--next .vp-row");
+		const [top] = all(".workspace-chrome .floating-tools");
+		const panels = all(".mode-panel, .workspace > .dock .card").filter(({ height }) => height > 0);
+		return {
+			hand: null,
+			side: null,
+			within: {
+				top: (top?.bottom ?? 0) + GAP,
+				foot: (row?.top ?? innerHeight) - GAP,
+				panels,
+			},
+		};
+	}
 	return { hand: of(".shapes-hand"), side: of(".shapes-side") };
 }
 
@@ -231,12 +284,12 @@ const TALL = 200;
 export function besideOf(
 	picked: Box,
 	{ width, height }: { width: number; height: number },
-	{ hand, side }: Room,
+	{ hand, side, within }: Room,
 	page: readonly [number, number] = [innerWidth, innerHeight],
 ): [number, number] {
 	const [l, t, r, b] = picked;
 	const tall = hand !== null && hand.height > TALL;
-	const walls = [side, tall ? hand : null].filter((one) => one !== null);
+	const walls = [side, tall ? hand : null, ...(within?.panels ?? [])].filter((one) => one !== null);
 	const isLeft = (one: Rect) => one.left + one.right < page[0];
 	const from = Math.max(EDGE, ...walls.filter(isLeft).map((one) => one.right + GAP));
 	const to = Math.min(
@@ -247,8 +300,9 @@ export function besideOf(
 	if (r + GAP + width <= to) x = r + GAP;
 	else if (l - GAP - width >= from) x = l - GAP - width;
 	const under = hand && !tall && x < hand.right && x + width > hand.left;
-	const top = under ? hand.bottom + GAP : EDGE;
-	return [x, between((t + b - height) / 2, top, Math.max(top, page[1] - height - EDGE))];
+	const top = under ? hand.bottom + GAP : (within?.top ?? EDGE);
+	const foot = within?.foot ?? page[1] - EDGE;
+	return [x, between((t + b - height) / 2, top, Math.max(top, foot - height))];
 }
 
 /** How much an arrow key changes a number by, and five times as much with Shift. */

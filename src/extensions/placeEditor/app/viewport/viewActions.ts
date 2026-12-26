@@ -178,11 +178,11 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 			view,
 		),
 	shapes: (view) => ({
-		label: "Shapes",
+		label: "Sculpt",
 		icon: "shapes",
 		title: view.shapesKept
-			? "Shapes: go on with those not made yet (5)"
-			: "Shapes: draw paths, ropes and rings out of parts (5)",
+			? "Sculpt: go on with the shapes that are not in the place yet (5)"
+			: "Sculpt: draw paths, ropes and rings out of parts (5)",
 	}),
 	sketches: () => ({
 		label: "Sketch",
@@ -261,15 +261,19 @@ export function viewAction(id: ViewActionId, view: ActionView): ShownAction {
 
 // -- the bar -----------------------------------------------------------------------
 
-/** The main bar's tiles, in groups: thirteen where there is room, and the most used where there is not. */
-export function barGroups(small: boolean): ViewActionId[][] {
+/**
+ * The main bar's tiles, in groups: thirteen where there is room, and the most
+ * used where there is not. `tabs`: the modes are tabs in the top row, and have
+ * no tiles here.
+ */
+export function barGroups(small: boolean, tabs = false): ViewActionId[][] {
 	const tools: ViewActionId[] = TOOLS.map(([id]) => id);
 	return small
 		? [tools, ["undo", "redo"]]
 		: [
 				tools,
 				["undo", "redo"],
-				["insert", "shapes", "sketches"],
+				tabs ? ["insert"] : ["insert", "shapes", "sketches"],
 				["focus", "fit"],
 				["datamodel", "properties"],
 			];

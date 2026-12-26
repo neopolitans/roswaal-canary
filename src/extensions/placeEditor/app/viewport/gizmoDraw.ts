@@ -69,10 +69,16 @@ export const gizmoEdge = (edge: number, ratio: number): number =>
 /** Floats in the marks' uniform block: a matrix and three vec4s. */
 export const GIZMO_BLOCK = 28;
 
+/** The scale up of a view 70° high, which a line's pull towards the camera is for: see `gizmoBlock`. */
+const USUAL_SCALE = 1 / Math.tan((35 * Math.PI) / 180);
+
 /**
  * The block: viewProj; the eye, and the edge's width; the canvas's width and
  * height, and half the outline's and half a line's width; all in canvas
- * pixels, a line and an edge never under one.
+ * pixels, a line and an edge never under one. Then how much of a line's pull
+ * towards the camera is taken: less where the view is narrower, as it stands
+ * further off (Isolate's flat view, 16 times), and a share of that distance
+ * would bring a line through the piece it is behind.
  */
 export function gizmoBlock(f: GizmoFrame, out = new Float32Array(GIZMO_BLOCK)): Float32Array {
 	out.set(f.viewProj);
@@ -81,6 +87,8 @@ export function gizmoBlock(f: GizmoFrame, out = new Float32Array(GIZMO_BLOCK)): 
 		[f.width, f.height, (f.outline * f.ratio) / 2, Math.max(1, GIZMO_LINE * f.ratio) / 2],
 		20,
 	);
+	// The matrix's second row is the view's way up times its scale.
+	out[24] = Math.min(1, USUAL_SCALE / Math.hypot(f.viewProj[1], f.viewProj[5], f.viewProj[9]));
 	return out;
 }
 
@@ -92,7 +100,7 @@ const floats = (c: readonly number[]) => c.map((v) => v.toFixed(3)).join(", ");
  * front of the depth; SHOWN, how much of it shows.
  */
 export const GIZMO_WGSL = /* wgsl */ `
-struct Marks { viewProj: mat4x4f, eye: vec4f, px: vec4f };
+struct Marks { viewProj: mat4x4f, eye: vec4f, px: vec4f, pull: vec4f };
 @group(0) @binding(0) var<uniform> g: Marks;
 override EDGE = false;
 override FRONT = false;
@@ -138,7 +146,8 @@ fn safeUnit(v: vec3f) -> vec3f { return v / max(length(v), 1e-20); }
 // towards the camera so the faces it runs along do not hide it; one that
 // passes behind the camera is cut where it does, or it would bend across the view.
 struct Ends { a: vec4f, b: vec4f, dir: vec2f, behind: bool };
-fn ends(at: vec3f, to: vec3f, towards: f32) -> Ends {
+fn ends(at: vec3f, to: vec3f, share: f32) -> Ends {
+	let towards = share * g.pull.x;
 	var a = g.viewProj * vec4f(at + (g.eye.xyz - at) * towards, 1.0);
 	var b = g.viewProj * vec4f(to + (g.eye.xyz - to) * towards, 1.0);
 	let e = 0.001;
@@ -203,17 +212,18 @@ struct LOut { @builtin(position) clip: vec4f, @location(0) colour: vec3f, @locat
 /**
  * WebGL2's, the same. Where the place was drawn off screen, its depth is a
  * texture (`place`), and `byHand` says to test against it here: 1, only
- * what is in front of the place; -1, only what is behind; 0, the depth test's
- * own work. LOG_DEPTH as in webgl2.ts: depth by the logarithm of distance,
+ * what is in front of the place; 2, all of it, what is behind at `faint`; 0,
+ * the depth test's own work. LOG_DEPTH as in webgl2.ts: depth by the logarithm of distance,
  * nearest 0, where the browser cannot reverse it.
  */
 const GLSL_MARKS = `
-uniform mat4 viewProj; uniform vec4 eye; uniform vec4 px; uniform float shown;
+uniform mat4 viewProj; uniform vec4 eye; uniform vec4 px; uniform float pull; uniform float shown;
 uniform bool edge; uniform bool front;
 `;
 const GLSL_ENDS = `
 vec4 endA; vec4 endB; vec2 dir; bool behind;
-void ends(vec3 at, vec3 to, float towards) {
+void ends(vec3 at, vec3 to, float share) {
+	float towards = share * pull;
 	endA = viewProj * vec4(at + (eye.xyz - at) * towards, 1.0);
 	endB = viewProj * vec4(to + (eye.xyz - to) * towards, 1.0);
 	float e = 0.001;
@@ -224,18 +234,21 @@ void ends(vec3 at, vec3 to, float towards) {
 }
 `;
 const GLSL_TEST = `
-uniform highp sampler2D place; uniform int byHand; uniform bool front;
+uniform highp sampler2D place; uniform int byHand; uniform float faint; uniform bool front;
 #ifdef LOG_DEPTH
 in float vDepthW; uniform float logFar;
 #endif
-void tested() {
+float tested() {
+	bool hidden = false;
 #ifdef LOG_DEPTH
 	float own = log2(max(vDepthW, 1e-6)) * logFar;
 	gl_FragDepth = front ? own * 0.1 : own;
-	if (byHand != 0 && (own > texelFetch(place, ivec2(gl_FragCoord.xy), 0).r) == (byHand > 0)) discard;
+	if (byHand != 0) hidden = own > texelFetch(place, ivec2(gl_FragCoord.xy), 0).r;
 #else
-	if (byHand != 0 && (gl_FragCoord.z < texelFetch(place, ivec2(gl_FragCoord.xy), 0).r) == (byHand > 0)) discard;
+	if (byHand != 0) hidden = gl_FragCoord.z < texelFetch(place, ivec2(gl_FragCoord.xy), 0).r;
 #endif
+	if (hidden && byHand == 1) discard;
+	return hidden ? faint : 1.0;
 }
 `;
 const GLSL_HEAD = "#version 300 es\nprecision highp float;\nprecision highp int;\n";
@@ -295,9 +308,9 @@ in vec4 vColour; in vec3 vAcross;
 ${GLSL_TEST}
 out vec4 o;
 void main() {
-	tested();
+	float share = tested();
 	vec2 a = vAcross.xy / vAcross.z;
-	o = vec4(vColour.rgb, vColour.a * clamp(a.y + 0.5 - abs(a.x), 0.0, 1.0));
+	o = vec4(vColour.rgb, vColour.a * share * clamp(a.y + 0.5 - abs(a.x), 0.0, 1.0));
 }`;
 
 export const GIZMO_VS_LINE = `${GLSL_HEAD}
@@ -320,11 +333,11 @@ in vec3 vColour; in vec2 vAcross; uniform vec4 eye; uniform vec4 px; uniform flo
 ${GLSL_TEST}
 out vec4 o;
 void main() {
-	tested();
+	float share = tested();
 	float far = abs(vAcross.x / vAcross.y);
 	float core = clamp(px.w + 0.5 - far, 0.0, 1.0);
 	float rim = clamp(px.w + eye.w + 0.5 - far, 0.0, 1.0) * ${GIZMO_EDGE_ALPHA};
-	o = vec4(mix(vec3(${floats(GIZMO_EDGE_COLOUR)}), vColour, core), max(core, rim) * shown);
+	o = vec4(mix(vec3(${floats(GIZMO_EDGE_COLOUR)}), vColour, core), max(core, rim) * shown * share);
 }`;
 
 /** The programs, for the view to have linked before they are wanted. */

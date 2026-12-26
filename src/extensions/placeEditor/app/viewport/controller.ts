@@ -8659,14 +8659,17 @@ export class ViewportController {
 			return new Float32Array();
 		}
 		this.gizmoAt = gizmoCell(eye);
+		// Near and sized as from where it stands with no flat view: see `lens`.
+		const { target } = this.cam;
+		const near = eye.map((v, a) => target[a] + (v - target[a]) * this.lens());
 		const lights = this.state.render.lightRanges
-			? lightGizmoLines(this.place?.lights, eye)
+			? lightGizmoLines(this.place?.lights, near)
 			: new Float32Array();
 		const gizmos = gizmosOn(this.state.gizmos, this.selection.length > 0)
 			? visualGizmoLines(
 					this.place?.gizmos,
 					this.state.gizmos,
-					eye,
+					near,
 					this.state.gizmos.picked ? this.pickedRows() : undefined,
 					undefined,
 					this.palette,

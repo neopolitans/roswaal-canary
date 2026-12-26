@@ -35,6 +35,8 @@ export interface GizmoHost {
 	further: number;
 }
 
+type Side = -1 | 0 | 1 | 2;
+
 interface Prog {
 	program: WebGLProgram;
 	at: Record<string, WebGLUniformLocation | null>;
@@ -51,11 +53,13 @@ const UNIFORMS = [
 	"viewProj",
 	"eye",
 	"px",
+	"pull",
 	"shown",
 	"edge",
 	"front",
 	"place",
 	"byHand",
+	"faint",
 	"logFar",
 ] as const;
 
@@ -137,15 +141,17 @@ export class GizmosGl {
 			gl.uniformMatrix4fv(at.viewProj, false, block.subarray(0, 16));
 			gl.uniform4fv(at.eye, block.subarray(16, 20));
 			gl.uniform4fv(at.px, block.subarray(20, 24));
+			gl.uniform1f(at.pull, block[24]);
 			gl.uniform1i(at.place, UNIT);
+			gl.uniform1f(at.faint, GIZMO_BEHIND);
 			gl.uniform1f(at.logFar, logFar);
 		}
 		gl.enable(gl.DEPTH_TEST);
 		gl.enable(gl.BLEND);
 		gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-		/** The next draws: `side` 1, in front of the place; -1, behind it; 0, either. */
-		const set = (prog: Prog, shown: number, side: 1 | -1 | 0, edge = false, front = false) => {
+		/** The next draws: `side` 1, in front of the place; -1, behind it; 2, both by hand; 0, whatever it is. */
+		const set = (prog: Prog, shown: number, side: Side, edge = false, front = false) => {
 			gl.useProgram(prog.program);
 			gl.uniform1f(prog.at.shown, shown);
 			gl.uniform1i(prog.at.edge, Number(edge));
@@ -156,10 +162,12 @@ export class GizmosGl {
 			else gl.depthFunc(side < 0 && !place ? this.host.further : this.host.nearerOrEqual);
 		};
 
+		// What is behind the place and what is in front of it: one draw where it is told by hand, else two.
+		const both: readonly Side[] = place ? [2] : [-1, 1];
 		gl.disable(gl.CULL_FACE);
 		gl.depthMask(false);
 		if (this.boxes.count > 0)
-			for (const side of through ? ([-1, 1] as const) : ([1] as const))
+			for (const side of through ? both : ([1] as const))
 				for (const edge of [true, false]) {
 					const shown = (side < 0 ? GIZMO_BEHIND : 1) * (edge ? GIZMO_EDGE_ALPHA : 1);
 					set(progs.box, shown, side, edge);
@@ -167,10 +175,9 @@ export class GizmosGl {
 				}
 		if (this.lines.count > 0)
 			for (const [side, from, to] of [
-				[-1, this.over, this.lines.count],
-				[1, this.over, this.lines.count],
-				[0, 0, this.over],
-			] as const) {
+				...both.map((side) => [side, this.over, this.lines.count] as const),
+				[0, 0, this.over] as const,
+			]) {
 				if (to <= from) continue;
 				set(progs.line, side < 0 ? GIZMO_BEHIND : 1, side);
 				this.lineEnds(from);

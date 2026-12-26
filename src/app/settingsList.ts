@@ -287,6 +287,7 @@ export const COMPILING = {
 				target: {
 					title: "Builds for",
 					help: "Where your Luau runs. New graphs start with this.",
+					asked: "What graphs are built for",
 					words: ["roblox", "lune", "target", "runtime"],
 				},
 				sourceDir: {
@@ -411,6 +412,7 @@ export const COMPILING = {
 				indentStyle: {
 					title: "Indent with",
 					help: "Used in built Luau, and by stylua.",
+					asked: "Indent with tabs or spaces",
 					words: ["tab", "tabs", "spaces", "indentation"],
 				},
 				indentWidth: {
@@ -470,11 +472,13 @@ export const COMPILING = {
 				exportShape: {
 					title: "Export starts as",
 					help: "What the Export menu offers first.",
+					asked: "What Export starts as",
 					words: ["zip", "place", "project"],
 				},
 				exportCompile: {
 					title: "Before exporting",
 					help: "Build any graphs that are out of date.",
+					asked: "Build before exporting",
 					words: ["compile first", "export as it is"],
 				},
 				exportScripts: {
@@ -637,6 +641,7 @@ export const WORKSPACE = {
 				openProjectOn: {
 					title: "Open projects in",
 					help: "Whether a project opens at its graphs or its place.",
+					asked: "Open projects in graphs or place",
 					words: ["startup", "place editor", "graphs"],
 				},
 			},

@@ -30086,8 +30086,7 @@ button.heading-tile.on {
 }
 
 /* 1.2.0: the setting a Read-only button opened Settings at. */
-.setting.setting-marked,
-.theme-grid.setting-marked {
+.setting.setting-marked {
 	outline: 2px solid var(--accent);
 	outline-offset: 4px;
 	border-radius: 8px;

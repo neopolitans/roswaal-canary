@@ -72,6 +72,7 @@ const view: ViewWhere = {
 	boxSelect: false,
 	editable: true,
 	scaleBoth: false,
+	pivot: null,
 	dragging: null,
 	tiling: false,
 	isolated: false,
@@ -235,6 +236,8 @@ describe("the 3D view's keys, put to the view", () => {
 		Move: ["move"],
 		Rotate: ["rotate"],
 		Scale: ["scale"],
+		"Edit Pivot": ["pivot"],
+		"Put Edit Pivot down": ["pivot"],
 		"Object or world axes": ["space"],
 		Stats: ["stats"],
 		"Turn it": ["turn R"],
@@ -258,8 +261,8 @@ describe("the 3D view's keys, put to the view", () => {
 	it("each does what it says", () => {
 		const wheres: ViewWhere[] = [
 			view,
-			{ ...view, ...picked, tool: "scale" },
-			{ ...view, ...picked, isolated: true },
+			{ ...view, ...picked, tool: "scale", pivot: "off" },
+			{ ...view, ...picked, isolated: true, pivot: "on" },
 			{ ...view, dragging: "part" },
 			{ ...view, dragging: "handle" },
 		];

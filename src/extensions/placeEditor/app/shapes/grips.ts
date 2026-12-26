@@ -117,6 +117,7 @@ export function gripAt(
 	[x, y]: readonly [number, number],
 	reach: number,
 ): Grip | null {
+	if (mode === "pick") return null;
 	const frame = gripFrame(target, mode, view);
 	const hit = handleAt(view.shot, frame, shapesOf(target, frame, mode), x, y, reach);
 	if (!hasMiddle(target, mode)) return hit;

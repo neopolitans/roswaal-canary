@@ -4735,6 +4735,15 @@ export class ViewportController {
 
 	/** Frames the selection (F); Studio's camera by what its frustum covers. */
 	frameSelection(): void {
+		const { shaping } = this.state;
+		if (shaping) {
+			const near = shaping.near();
+			if (!near) return;
+			this.cam.target = near.middle;
+			this.cam.dist = Math.max(1, near.radius * 2.4);
+			this.redraw();
+			return;
+		}
 		if (this.selection.length === 0) return;
 		const studio = this.place?.camera;
 		if (studio && this.selection.length === 1 && this.selection[0] === studio.id) {
@@ -4812,6 +4821,8 @@ export class ViewportController {
 			case "clear":
 				return this.clear();
 			case "pivot":
+				// Its button is greyed where it does not apply: the key does nothing there.
+				if (!this.state.pivotEdit && this.pivotNote() !== null) return;
 				return this.setPivotEdit(!this.state.pivotEdit);
 			case "space":
 				return this.setSpace(this.state.space === "world" ? "object" : "world");
@@ -9545,7 +9556,7 @@ export class ViewportController {
 					this.act(action);
 					return;
 				}
-				if (action === "stats") {
+				if (action === "stats" || action === "pivot") {
 					e.preventDefault();
 					if (!e.repeat) this.act(action);
 					return;

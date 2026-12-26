@@ -16,6 +16,7 @@ export const RELEASES_1_1: Release[] = [
 		added: [
 			"**Gradients and curves** can be edited in Properties: the Color, Size, Transparency and more of ParticleEmitters, Beams, Trails and UIGradients. Drag stops and points, and the 3D view follows for particles and beams.",
 			"`Ctrl` + `D` duplicates what is picked in the place: `Cmd` + `D` on a Mac.",
+			"`P` turns **Pivot** on and off in the 3D view.",
 			"`F2` renames what is picked from the 3D view too, and so does **Rename** in its menu. With DataModel closed, the name is typed in a box over the view.",
 			"**Fit all** frames the Terrain too. Settings › Editing places › Fit all includes Terrain turns that off.",
 			"**Gizmo colours**: presets for red-green and blue-yellow colour blindness, High contrast, or your own. In Settings › Editing places, and under Gizmos in the Rendering panel.",

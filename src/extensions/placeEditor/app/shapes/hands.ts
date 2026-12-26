@@ -72,7 +72,7 @@ export interface HandsHost {
 	drop(): void;
 	/** So many fingers tapped the view together. */
 	fingers(count: number): void;
-	/** A press let go where it was; `more`: with Shift, which adds. */
+	/** A press let go where it was; `more`: with Shift or Ctrl, which adds. */
 	tap(x: number, y: number, more: boolean): void;
 	/** A pen or a mouse over the view with nothing pressed, or null once it is not. */
 	hover(at: Hover | null): void;
@@ -139,6 +139,8 @@ export class Hands {
 	pen = false;
 	/** Space is held: the view turns. */
 	private space = false;
+	/** Every drag turns the view, and nothing is picked. */
+	look = false;
 	/** The fingers down now, or just up: how many at most, since when, and how far one has gone. */
 	private together: { most: number; since: number; far: number } | null = null;
 	/** Since when the view has had fingers, and the camera before them. */
@@ -243,11 +245,12 @@ export class Hands {
 			e.button === 2 ||
 			(e.buttons & 2) > 0 ||
 			this.space ||
+			this.look ||
 			((e.ctrlKey || e.metaKey) && !touch) ||
 			// Shift moves the view while drawing; with something to pick, it adds.
 			(e.shiftKey && !touch && tool !== "edit");
-		// Alt is the camera's in Draw; in Edit it draws a line round several.
-		const alt = e.altKey && tool !== "edit";
+		// The camera's, as it is in the place.
+		const alt = e.altKey;
 		const looks =
 			side ||
 			alt ||
@@ -261,7 +264,8 @@ export class Hands {
 			far: false,
 			slop: SLOP[e.pointerType] ?? MOUSE_SLOP,
 			does: "turn",
-			taps: !side && !alt,
+			// A click with Ctrl adds, as in the place: only a drag of it zooms.
+			taps: !alt && (!side || (e.button === 0 && !this.space && !this.look && tool === "edit")),
 		};
 		this.press = press;
 		pointers.set(e.pointerId, me);
@@ -384,7 +388,8 @@ export class Hands {
 			}
 			host.release(e, press.far);
 		}
-		if (!gone && !press.far && press.taps) host.tap(e.clientX, e.clientY, e.shiftKey);
+		if (!gone && !press.far && press.taps)
+			host.tap(e.clientX, e.clientY, e.shiftKey || e.ctrlKey || e.metaKey);
 		return !me.view;
 	}
 

@@ -199,7 +199,7 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 			? `Edit Pivot. ${EDITING_OFF}`
 			: view.pivotNote
 				? `Edit Pivot. ${view.pivotNote}`
-				: "Edit Pivot: Move's arrows move the pivot of what is picked, and Rotate's rings turn it",
+				: "Edit Pivot (P): Move's arrows move the pivot of what is picked, and Rotate's rings turn it",
 		on: view.pivotEdit,
 		// Greyed for a Folder, which has no pivot; still there to turn off if it is on.
 		disabled: !view.editable || (view.pivotNote !== null && !view.pivotEdit),
@@ -303,6 +303,7 @@ export function actionForKey(e: Press): OwnAction | null {
 	// Either slash, a keypad's too.
 	if (e.key === "/") return "isolate";
 	if (e.key === "5" && !e.altKey && !e.shiftKey) return "shapes";
+	if ((e.key === "p" || e.key === "P") && !e.altKey && !e.shiftKey) return "pivot";
 	if (e.key === "Escape") return "clear";
 	// The bar's order. Studio's Ctrl+1 to Ctrl+4 are the browser's, for its own tabs.
 	return e.altKey ? null : (toolForKey(e.key) ?? null);

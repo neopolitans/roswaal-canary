@@ -9,18 +9,31 @@
  * something comes up to it, or where the hand rests over the far thing. How
  * it follows can be chosen too: always, or never.
  *
+ * What the pen said is the brush's to answer, and so is how much a shaky hand
+ * is steadied: `core/flow/brush.ts`, which has the steadied line laid.
+ *
+ * A brush that is for the air goes from what it begins on to what it ends on,
+ * post to post, on an upright plane through the two.
+ *
  * One ray is asked a frame, for the newest place; those before it lie between
  * the last one's and its. Terrain is the host's, and answers a moment later:
  * the line waits for it.
  */
 
-import { type Draper, drape, draper, type Ground } from "../../../../core/flow/drape.js";
 import {
-	FLOW_COUNTS,
+	type Brush,
+	type LinePoints,
+	type PenPoint,
+	sizedStyle,
+	styleOf,
+} from "../../../../core/flow/brush.js";
+import { type Draper, draper, type Ground, grounds } from "../../../../core/flow/drape.js";
+import {
 	OFF,
 	type PathPoint,
 	type PathShape,
 	type PathStyle,
+	SEEDS,
 	type Vec,
 } from "../../../../core/flow/recipe.js";
 import type { HandEvent } from "./hands.js";
@@ -29,16 +42,15 @@ import {
 	between,
 	closes,
 	dot,
-	joinEnds,
 	lean,
 	length,
 	lieOff,
 	onPlane,
 	type PenChoice,
-	pathOf,
-	Stroke,
+	pressureShaped,
 	scaled,
 	sub,
+	unhooked,
 	unit,
 	type V3,
 	widest,
@@ -87,8 +99,8 @@ export interface LineHost {
 	ended(): void;
 }
 
-/** Numbers a queued sample has: its place on the page, its pressure and its lean. */
-const SAMPLE = 4;
+/** Numbers a queued sample has: its place on the page, its pressure, its lean and when. */
+const SAMPLE = 5;
 /** How far Terrain is looked for, studs. */
 const GROUND_REACH = 4000;
 /** Down this steeply with nothing under the pen, a line lies flat; and on Isolate's grid from less. */
@@ -108,10 +120,28 @@ const REST = { ms: 350, px: 6 };
 export const pressureOf = (e: HandEvent): number =>
 	e.pointerType === "pen" && Number.isFinite(e.pressure) ? e.pressure : 0;
 
+/** A place of the hand: in the world, on the page, and what the pen said there. */
+interface Place extends PenPoint {
+	x: number;
+	y: number;
+	/** On something else, far off, that the hand chose to go to. */
+	leap?: boolean;
+}
+
+/** The brush a line is drawn with, and how many times its own size. */
+export interface Drawn {
+	brush: Brush;
+	width: number;
+	thick: number;
+}
+
 export class Drawing {
-	readonly stroke: Stroke;
 	/** It is over, and is a path once Terrain has answered. */
 	ended = false;
+	/** Samples a pen gave. */
+	heard = 0;
+	private low = 2;
+	private high = -1;
 	private queue = new Float64Array(SAMPLE * 64);
 	private queued = 0;
 	private asking = false;
@@ -121,26 +151,40 @@ export class Drawing {
 	private air = false;
 	/** Where it is, how the face there looked, and the sheet it is drawn on in the air. */
 	private at: Vec | null = null;
+	/** The brush is for the air: where on something its line began, and where the hand is on something now. */
+	private readonly hangs: boolean;
+	private hung: Vec | null = null;
+	private under: Vec | null = null;
+	private seed: number | null = null;
 	private faced: V3 = [0, 0, 1];
 	private sheet: Vec = [0, 0, 1];
+	/** The way the surface it began on faces, or the camera's; and how far off that is, studs. */
+	private face: Vec = [0, 0, 1];
+	private reach: number;
 	private rest = { x: 0, y: 0, since: 0 };
 	private laid: Draper | null = null;
-	/** Every place of the hand that lies on something, or is in the air: what `drape` takes. */
-	private readonly raw: PathPoint[] = [];
-	/** Which of them are on something else, far off, that the hand chose to go to. */
-	private readonly leaps = new Set<number>();
+	private readonly raw: Place[] = [];
+	/** The brush at the size it is drawn, and how far off what it lies on its middle is. */
+	private readonly style: PathStyle;
 	private readonly off: number;
 
 	constructor(
 		private readonly host: LineHost,
-		private readonly style: PathStyle,
+		private readonly drawn: Drawn,
 		private readonly pen: () => PenChoice,
 		private readonly follow: Follow,
-		isPen: boolean,
+		private readonly isPen: boolean,
 		private readonly now: () => number = () => performance.now(),
 	) {
-		this.stroke = new Stroke(isPen, host.look().dist);
-		this.off = lieOff(style);
+		this.reach = host.look().dist;
+		this.style = sizedStyle(drawn.brush.s, drawn.width, drawn.thick);
+		this.off = lieOff(this.style);
+		this.hangs = follow === "auto" && isForAir(drawn.brush);
+	}
+
+	/** A pen whose pressure never moves from 0 or a half is not telling it. */
+	get deaf(): boolean {
+		return this.isPen && this.low === this.high && (this.high === 0 || this.high === 0.5);
 	}
 
 	/** Terrain has been asked, and has not answered. */
@@ -156,11 +200,16 @@ export class Drawing {
 			more.set(this.queue);
 			this.queue = more;
 		}
-		if (!lifted) this.stroke.hear(pressureOf(e));
+		if (!lifted && this.isPen) {
+			this.low = Math.min(this.low, pressureOf(e));
+			this.high = Math.max(this.high, pressureOf(e));
+			this.heard++;
+		}
 		this.queue[o] = e.clientX;
 		this.queue[o + 1] = e.clientY;
 		this.queue[o + 2] = lifted ? -1 : pressureOf(e);
 		this.queue[o + 3] = lean(e, this.pen());
+		this.queue[o + 4] = e.timeStamp;
 		this.queued++;
 	}
 
@@ -181,7 +230,7 @@ export class Drawing {
 		const met = this.follow === "off" ? null : host.ground(from, dir);
 		const long = length(dir);
 		const asked =
-			this.follow === "off" || (this.at && !this.on)
+			this.follow === "off" || (this.at && !this.on && !this.hung)
 				? null
 				: host.terrain(from, unit(dir), met ? met.t * long : GROUND_REACH);
 		if (!asked) {
@@ -209,17 +258,23 @@ export class Drawing {
 		back: V3,
 		met: Hit | null,
 	): void {
-		const { stroke } = this;
 		const n = rays.length;
 		const last = rays[n - 1];
 		const depth = (p: V3) => -dot(sub(p, eye), back);
+		this.under = met && add(add(eye, last, met.t), unit(met.normal), TIED);
+		if (!this.at && this.hangs && this.under) {
+			this.at = this.hung = this.under;
+			this.sheet = upright(back);
+			this.face = this.sheet;
+			this.reach = Math.max(0.05, Math.abs(depth(this.at)));
+		}
 		if (!this.at) {
-			this.on = met !== null;
+			this.on = met !== null && !this.hangs;
 			this.sheet = [back[0], back[1], back[2]];
-			stroke.face = unit(met ? met.normal : back);
-			this.faced = stroke.face;
+			this.face = unit(met ? met.normal : back);
+			this.faced = this.face;
 			this.at = met ? this.onto(eye, last, met) : this.sheetAt(eye, rays[0]);
-			stroke.reach = Math.max(0.05, Math.abs(depth(this.at)));
+			this.reach = Math.max(0.05, Math.abs(depth(this.at)));
 		}
 		const was = this.at;
 		const goes = this.on && met && this.reaches(was, this.onto(eye, last, met), met, back, told);
@@ -229,7 +284,6 @@ export class Drawing {
 		if (!end) return;
 		const b = depth(end);
 		const a = goes === "leaps" ? b : depth(was);
-		if (goes === "leaps") this.leaps.add(this.raw.length);
 		for (let i = 0; i < n; i++) {
 			let at: Vec | null = end;
 			// As far off as between the last place and this one, on something; on its sheet in the air.
@@ -237,24 +291,35 @@ export class Drawing {
 				at = hit
 					? add(eye, rays[i], (a + ((b - a) * (i + 1)) / n) / -dot(rays[i], back))
 					: onPlane(eye, rays[i], was, this.sheet);
-			if (at) this.keep(at, told, i, hit);
+			if (at) this.keep(at, told, i, hit, goes === "leaps" && i === 0);
 		}
 		this.at = end;
 		if (hit) this.faced = hit.normal;
 	}
 
-	private keep(at: Vec, told: Float64Array, i: number, hit: Hit | null): void {
-		const { stroke } = this;
-		const o = i * SAMPLE;
-		const lifted = told[o + 2] < 0;
-		const apart = lifted ? 0.0005 : stroke.reach * 0.004;
-		const { count } = stroke;
-		stroke.add(at, told[o + 2], told[o + 3], apart, lifted, hit);
-		if (!this.on || stroke.count === count) return;
-		const { w, t } = stroke.pressed(count, this.pen());
+	private keep(at: Vec, told: Float64Array, i: number, hit: Hit | null, leap: boolean): void {
+		const { raw } = this;
+		const [x, y, pressure, leant, ms] = told.subarray(i * SAMPLE, (i + 1) * SAMPLE);
+		const lifted = pressure < 0;
+		const last = raw[raw.length - 1];
 		// As the hand had it: on the face itself, not off it by the line's own thickness.
-		const p = hit ? add(at, hit.normal, -this.off) : at;
-		this.raw.push({ p, w, t, ...(hit ? { n: unit(hit.normal) } : {}) });
+		const p = this.on && hit ? add(at, hit.normal, -this.off) : at;
+		if (last && length(sub(p, last.p)) <= (lifted ? 0.0005 : this.reach * 0.004)) return;
+		// Terrain is not among what a line can feel for: it is kept as it is met.
+		if (this.on && hit?.id === TERRAIN) this.meet(p, unit(hit.normal));
+		const pen = this.pen();
+		const firm = pressureShaped(pressure, pen);
+		raw.push({
+			p,
+			x,
+			y,
+			ms,
+			...(this.on && hit ? { n: unit(hit.normal) } : {}),
+			// Where it lifts a pen says nothing more of itself.
+			...(this.isPen && pen.press ? { press: lifted ? last?.press : firm } : {}),
+			...(this.isPen && pen.tilt ? { tilt: lifted ? last?.tilt : leant } : {}),
+			...(leap ? { leap } : {}),
+		});
 	}
 
 	/**
@@ -263,7 +328,7 @@ export class Drawing {
 	 * "leaps": it does, though it is as far as that.
 	 */
 	private reaches(was: V3, to: V3, met: Hit, back: V3, told: Float64Array): boolean | "leaps" {
-		const { reach } = this.stroke;
+		const { reach } = this;
 		const [x, y] = [told[told.length - SAMPLE], told[told.length - SAMPLE + 1]];
 		const { rest } = this;
 		if (Math.hypot(x - rest.x, y - rest.y) > REST.px) this.rest = { x, y, since: this.now() };
@@ -311,29 +376,173 @@ export class Drawing {
 		);
 	}
 
+	/** Terrain as the hand has met it: flat round each place that was on it. */
+	private readonly earth: Ground = (from, way, far) => {
+		const { met } = this;
+		if (met.size === 0) return null;
+		const { wide } = this;
+		let best: ReturnType<Ground> = null;
+		let least = far;
+		this.cubes(from, add(from, way, far), 0, (key) => {
+			for (const { p, n } of met.get(key) ?? []) {
+				const down = dot(way, n);
+				if (down > -0.05) continue;
+				const t = dot(sub(p, from), n) / down;
+				if (t < 0 || t > least) continue;
+				const at = add(from, way, t);
+				if (length(sub(at, p)) > wide) continue;
+				least = t;
+				best = { p: at, n };
+			}
+		});
+		return best;
+	};
+	/** Those places, in every cube that one speaks for some of. */
+	private readonly met = new Map<number, { p: Vec; n: Vec }[]>();
+	/** How far round it such a place speaks for, studs: as it is when the first is met. */
+	private get wide(): number {
+		this.round ??= Math.max(widest(this.style), this.reach * 0.04);
+		return this.round;
+	}
+	private round: number | null = null;
+	private meet(p: Vec, n: Vec): void {
+		this.cubes(p, p, this.wide, (key) => {
+			const there = this.met.get(key);
+			if (there) there.push({ p, n });
+			else this.met.set(key, [{ p, n }]);
+		});
+	}
+	/** Every cube, twice as wide as a place speaks for, of the box from `a` to `b` and `more` round it. */
+	private cubes(a: V3, b: V3, more: number, to: (key: number) => void): void {
+		const each = this.wide * 2;
+		const low = [0, 1, 2].map((q) => Math.floor((Math.min(a[q], b[q]) - more) / each));
+		const high = [0, 1, 2].map((q) => Math.floor((Math.max(a[q], b[q]) + more) / each));
+		// Two cubes may have one name: that costs a look and no more.
+		for (let i = low[0]; i <= high[0]; i++)
+			for (let j = low[1]; j <= high[1]; j++)
+				for (let k = low[2]; k <= high[2]; k++)
+					to(Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791));
+	}
+
+	/** A line for the air that began on something, on the upright plane through there and what is under the hand now. */
+	private hanging(raw: readonly Place[], eye: V3, back: V3) {
+		const { hung, under } = this;
+		if (!hung) return null;
+		const depth = (p: V3) => -dot(sub(p, eye), back);
+		// What is far behind, or right in front of the camera, is not what it is hung on.
+		const far = under ? depth(under) / depth(hung) : 0;
+		const way = under && far > HANGS[0] && far < HANGS[1] ? sub(under, hung) : null;
+		const across = way && unit([way[2], 0, -way[0]]);
+		// Seen edge on, a plane is no sheet to draw on.
+		const faces = across ? dot(across, back) : 0;
+		const plane = across && Math.abs(faces) > EDGE_ON ? scaled(across, Math.sign(faces)) : null;
+		const face: Vec = plane ?? upright(back);
+		const points = raw.flatMap((q, i): Place[] => {
+			if (i === 0) return [{ ...q, p: hung }];
+			if (i === raw.length - 1 && plane && under) return [{ ...q, p: under }];
+			const p = onPlane(eye, this.host.ray(q.x, q.y), hung, face);
+			return p ? [{ ...q, p }] : [];
+		});
+		return { points, face };
+	}
+
 	/** The path it makes so far; null while it is too short to be one. `done`: at its best, now that it is over. */
 	path(done = false): PathShape | null {
-		const { stroke, host, style } = this;
-		const free = pathOf(stroke, { ...style, lie: undefined }, this.pen(), host.screen);
-		if (!free || !this.on || this.raw.length < 2) return free;
-		const s: PathStyle = { ...style, lie: style.lie === "over" ? "over" : "on" };
-		const first = this.raw[0].p;
-		this.laid ??= draper(host.beneath(first, stroke.reach), s);
+		const { style: s, on, reach, face } = this;
+		const { brush, width, thick } = this.drawn;
 		const { eye, back } = this.host.look();
-		const raw = levelled(this.raw, eye, back, widest(s) * 2, this.leaps);
-		let pts: PathPoint[];
-		let closed = !!free.closed;
-		if (done && closed) pts = drape(joinEnds(raw), host.beneath(first, stroke.reach), s, true);
-		else pts = done ? this.laid.done(raw) : this.laid.lay(raw);
-		if (pts.length < 2) return free;
-		if (closed && !done) {
-			closed = pts.length > 4 && closes(pts, host.screen);
-			if (closed) pts = joinEnds(pts);
-		}
-		pts = thinned(nearTo(pts, raw, strayOf(s), eye));
-		return { type: "path", pts, face: free.face, s, ...(closed ? { closed: true } : {}) };
+		const raw = unhooked(this.raw);
+		if (raw.length < 2) return null;
+		this.seed ??= seedAt(raw[0].p);
+		const hanging = this.hanging(raw, eye, back);
+		const lie = !on ? undefined : s.lie === "over" ? "over" : "on";
+		const lay = (points: LinePoints<readonly PathPoint[]>) => {
+			this.laid ??= draper(grounds(this.host.beneath(raw[0].p, reach), this.earth), { ...s, lie });
+			if (done) {
+				const laid = this.laid.done(points);
+				return kept(laid, nearTo(laid, points, strayOf(s), eye));
+			}
+			// Where it goes does not change as it is drawn on, but how a pen's words are spread
+			// along it does: it is laid without them, so that only its end is laid anew.
+			const bare = points.map(({ p, n }) => (n ? { p, n } : { p }));
+			const laid = this.laid.lay(Object.assign(bare, { seed: points.seed }));
+			return kept(laid, wordsOn(nearTo(laid, bare, strayOf(s), eye), points));
+		};
+		return styleOf(
+			{ ...brush, s: { ...brush.s, lie } },
+			{
+				points: hanging?.points ?? (on ? levelled(raw, eye, back, widest(s) * 2) : raw),
+				reach,
+				face: hanging?.face ?? face,
+				seed: this.seed,
+				...(closes(raw) ? { closed: true } : {}),
+			},
+			{ live: !done, width, thick, ...(on ? { lay } : {}) },
+		);
 	}
 }
+
+/** What a point has besides its place, in numbers that go evenly from one to the next, and what it is without. */
+const SAID = { w: 1, thick: 1, piece: 1, roll: 0, lean: 0, hue: 0.5 } as const;
+type Said = keyof typeof SAID;
+
+/** `pts` with what the points of `from`, the same line, say of its width and the rest: by how far along each is. */
+function wordsOn(pts: PathPoint[], from: readonly PathPoint[]): PathPoint[] {
+	const said = (Object.keys(SAID) as Said[]).filter((key) => from.some((q) => key in q));
+	if (said.length === 0) return pts;
+	let i = 1;
+	return pts.map((q) => {
+		const far = (k: number) => {
+			const [a, b] = [from[k - 1].p, from[k].p];
+			const way = sub(b, a);
+			const t = between(dot(sub(q.p, a), way) / (dot(way, way) || 1), 0, 1);
+			return { t, d: length(sub(q.p, add(a, way, t))) };
+		};
+		let best = far(i);
+		// A little way on from the last: the line may cross itself.
+		for (let k = i + 1; k < Math.min(from.length, i + 4); k++) {
+			const next = far(k);
+			if (next.d < best.d) [best, i] = [next, k];
+		}
+		const [a, b] = [from[i - 1], from[i]];
+		const words: Partial<Record<Said, number>> = {};
+		for (const key of said) {
+			const was = a[key] ?? SAID[key];
+			words[key] = was + ((b[key] ?? SAID[key]) - was) * best.t;
+		}
+		return { ...q, ...words };
+	});
+}
+
+/** `pts` in place of `was`, a line that has been laid: the strands of it that part go by how many points it has. */
+export function kept(
+	was: LinePoints<readonly PathPoint[]>,
+	pts: PathPoint[],
+): LinePoints<PathPoint[]> {
+	const { parted } = was;
+	return parted ? Object.assign(pts, { parted: { ...parted, of: pts.length } }) : pts;
+}
+
+/** How far off what it is hung on a line's end is, studs. */
+const TIED = 0.05;
+/** How many times as far off as where it began a line may end on something. */
+const HANGS = [0.4, 2.2] as const;
+
+/** Whether a brush is for the air: its lines hang from what they begin and end on, and lie on nothing. */
+export const isForAir = ({ s }: Pick<Brush, "s">): boolean => !s.lie || s.lie === "free";
+
+/** The way an upright sheet faces, for a camera so far `back` from it. */
+function upright(back: V3): Vec {
+	// From straight above there is no such way that is seen.
+	if (Math.hypot(back[0], back[2]) < EDGE_ON) return unit(back);
+	return unit([back[0], 0, back[2]]);
+}
+
+/** Which of the ways its chances may fall a line has: by where it began, so that they stay as it is drawn. */
+const seedAt = (p: V3): number => {
+	const v = Math.sin(p[0] * 12.9898 + p[1] * 78.233 + p[2] * 37.719) * 43758.5453;
+	return Math.floor((v - Math.floor(v)) * SEEDS) % SEEDS;
+};
 
 /** How far what is under a line may move it from where it was drawn, in studs. */
 export const strayOf = (s: PathStyle): number =>
@@ -341,23 +550,21 @@ export const strayOf = (s: PathStyle): number =>
 
 /** How much further off a line goes for each stud across the view, in the air. */
 const FALL = 0.8;
-const NONE: ReadonlySet<number> = new Set();
 
 /**
  * `raw` as a line can lie: never further off than the hand saw, and coming
  * nearer and going further off no more steeply than the faces it is on, or
- * than `FALL`. `leaps` are those it may be anywhere from the last at. Drawn over rails, a stair or an edge the hand's places leap
+ * than `FALL`, but for one that leaps. Drawn over rails, a stair or an edge the hand's places leap
  * from what is in front to what is behind it, and a line through them would
  * point at the camera. Those moved are in the air. Faces that differ within
  * `wide` of each other are met half way.
  */
-export function levelled(
-	raw: readonly PathPoint[],
+export function levelled<Q extends { p: Vec; n?: Vec; leap?: boolean }>(
+	raw: readonly Q[],
 	eye: V3,
 	back: V3,
 	wide: number,
-	leaps: ReadonlySet<number> = NONE,
-): PathPoint[] {
+): Q[] {
 	const n = raw.length;
 	const off = raw.map(({ p }) => Math.max(1e-3, -dot(sub(p, eye), back)));
 	const steep = raw.map(({ n: face }) => {
@@ -370,7 +577,7 @@ export function levelled(
 	const near = [...off];
 	const reach = (i: number, j: number, step: number) => {
 		const most = across[step] * near[j] * Math.max(FALL, Math.min(steep[i], steep[j]) * 1.15);
-		if (!leaps.has(step) && near[i] > near[j] + most) near[i] = near[j] + most;
+		if (!raw[step].leap && near[i] > near[j] + most) near[i] = near[j] + most;
 	};
 	for (let i = 1; i < n; i++) reach(i, i - 1, i);
 	for (let i = n - 2; i >= 0; i--) reach(i, i + 1, i + 1);
@@ -445,11 +652,4 @@ export function nearTo(
 			out[j] = { ...out[j], p: add(scaled(out[j].p, 0.5), mid, 0.5) };
 		}
 	return out;
-}
-
-/** No more points than a recipe takes: evenly fewer, its ends and its corners kept. */
-export function thinned(pts: PathPoint[], most: number = FLOW_COUNTS.points[1]): PathPoint[] {
-	if (pts.length <= most) return pts;
-	const every = (pts.length - 1) / (most - 1);
-	return Array.from({ length: most }, (_, i) => pts[Math.round(i * every)]);
 }

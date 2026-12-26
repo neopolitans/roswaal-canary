@@ -26,6 +26,7 @@ import type {
 	RingsShape,
 	Vec,
 } from "../../../../core/flow/recipe.js";
+import { shapePieces } from "../../../../core/flow/shape.js";
 import { into, moveShape, outOf, shapeAxes, shapePivot } from "../../../../core/flow/transform.js";
 import { add, between, dot, length, scaled, sub, unit, type V3 } from "./strokes.js";
 
@@ -218,6 +219,9 @@ interface Drawn {
 	rings: (DrawnRing | undefined)[];
 	places?: Vec[];
 	line?: Vec[];
+	/** The same with no hanging between its ends. */
+	taut?: Vec[];
+	lines?: readonly (readonly Vec[])[];
 }
 const drawn = new WeakMap<FlowShape, Drawn>();
 const drawnOf = (f: FlowShape): Drawn => {
@@ -261,26 +265,98 @@ export function partPlaces(f: FlowShape): readonly Vec[] {
 	return has.places;
 }
 
+/**
+ * The lines that say where `f` is, each a run of places in the world: the
+ * line through it, its rings, or the box round what it is made of.
+ */
+export function linesOf(f: FlowShape): readonly (readonly Vec[])[] {
+	const has = drawnOf(f);
+	if (has.lines) return has.lines;
+	const round = (ring: readonly Vec[]) => [...ring, ring[0]];
+	if (isLined(f) && f.pts.length > 1) has.lines = [lineThrough(f)];
+	else if (f.type === "rings") has.lines = f.rings.map((_, i) => round(drawnRing(f, i).line));
+	else {
+		const [low, high] = [
+			[1e9, 1e9, 1e9],
+			[-1e9, -1e9, -1e9],
+		];
+		for (const { p, x, y, z, s } of shapePieces(f))
+			for (let q = 0; q < 3; q++) {
+				const r = (Math.abs(x[q]) * s[0] + Math.abs(y[q]) * s[1] + Math.abs(z[q]) * s[2]) / 2;
+				low[q] = Math.min(low[q], p[q] - r);
+				high[q] = Math.max(high[q], p[q] + r);
+			}
+		const at = (i: number, y: number): Vec => [
+			i === 0 || i === 3 ? low[0] : high[0],
+			y,
+			i < 2 ? low[2] : high[2],
+		];
+		const four = [0, 1, 2, 3];
+		has.lines =
+			low[0] > high[0]
+				? []
+				: [
+						round(four.map((i) => at(i, low[1]))),
+						round(four.map((i) => at(i, high[1]))),
+						...four.map((i) => [at(i, low[1]), at(i, high[1])]),
+					];
+	}
+	return has.lines;
+}
+
 /** Places of a line drawn between two of its points. */
 export const LINE_STEPS = 16;
 
 /** The smooth line through a path's points as it is drawn: `LINE_STEPS` from each to the next. */
 export function lineThrough(f: Lined): readonly Vec[] {
 	const has = drawnOf(f);
-	if (has.line) return has.line;
+	has.line ??= hung(f, tautLine(f));
+	return has.line;
+}
+
+/** `line` hanging down between its ends and its corners, as `Line.sag` (`core/flow/along.ts`) has it. */
+function hung(f: Lined, line: readonly Vec[]): Vec[] {
+	const sag = f.type === "path" ? (f.s.sag ?? 0) : 0;
+	const out = line.map((p): Vec => [...p]);
+	if (f.type !== "path" || !sag) return out;
+	const last = line.length - 1;
+	const inner = f.pts.flatMap(({ sharp }, i) => {
+		const at = i * LINE_STEPS;
+		return sharp && at > 0 && at < last ? [at] : [];
+	});
+	const marks = [0, ...inner, last];
+	for (let k = 1; k < marks.length; k++) {
+		const [a, b] = [marks[k - 1], marks[k]];
+		const far = [0];
+		for (let i = a + 1; i <= b; i++)
+			far.push(far[far.length - 1] + length(sub(line[i], line[i - 1])));
+		const long = far[far.length - 1] || 1;
+		const deep = Math.max(length(sub(line[b], line[a])), isClosed(f) ? long / 2 : 0) * sag;
+		for (let i = a; i <= b; i++) {
+			const t = far[i - a] / long;
+			out[i][1] -= 4 * t * (1 - t) * deep;
+		}
+	}
+	return out;
+}
+
+/** The line itself, before it hangs: what a point put on it is on. */
+function tautLine(f: Lined): readonly Vec[] {
+	const has = drawnOf(f);
+	if (has.taut) return has.taut;
 	const places = partPlaces(f);
 	const loop = isClosed(f);
 	const count = places.length;
 	const spans = loop ? count : count - 1;
 	const bend = new Bend();
 	const sharp = (i: number) => "sharp" in f.pts[i] && !!f.pts[i].sharp;
-	has.line = Array.from({ length: spans * LINE_STEPS + 1 }, (_, i) => {
+	has.taut = Array.from({ length: spans * LINE_STEPS + 1 }, (_, i) => {
 		const { a, b, c, d, wa, wb, wc, wd } = bend.at(count, i / (spans * LINE_STEPS), sharp, loop);
 		return [0, 1, 2].map(
 			(q) => places[a][q] * wa + places[b][q] * wb + places[c][q] * wc + places[d][q] * wd,
 		) as Vec;
 	});
-	return has.line;
+	return has.taut;
 }
 
 // -- where the handles stand -------------------------------------------------------------
@@ -459,7 +535,7 @@ export function pointAdded(f: Lined, at: number): { shape: FlowShape; part: numb
 	const k = at / LINE_STEPS - i;
 	const [a, b] = [f.pts[i], f.pts[(i + 1) % n]];
 	const point: PathPoint = {
-		p: into(f, lineThrough(f)[at]),
+		p: into(f, tautLine(f)[at]),
 		...mixed(a, b, "w", 1, k),
 		...mixed(a, b, "t", 0, k),
 		...mixed(a, b, "roll", 0, k),
@@ -579,7 +655,9 @@ export function numbersOf(f: FlowShape, at: Parts): PickedNumber[] {
 				label,
 				unit: unit_,
 				value,
-				set: (v) => withParts(f, at.parts, { point: (one) => ({ ...one, ...to(v) }) }),
+				// Set by hand, it no longer goes by what the pen said there.
+				set: (v) =>
+					withParts(f, at.parts, { point: ({ pen: _, ...one }) => ({ ...one, ...to(v) }) }),
 			});
 		put("Width", "%", (q.w ?? 1) * 100, (v) => ({ w: between(v / 100, 0.01, 10) }));
 		put("Thickness", "%", (q.thick ?? 1) * 100, (v) => ({ thick: between(v / 100, 0.05, 20) }));

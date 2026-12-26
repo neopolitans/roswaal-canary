@@ -15,8 +15,6 @@
 import { met } from "../../../../core/flow/along.js";
 import {
 	type FlowShape,
-	PATH_STYLE,
-	type PathStyle,
 	RINGS_STYLE,
 	type RingsShape,
 	readRecipe,
@@ -27,7 +25,8 @@ import { outwards, type Parts, partsIn, WHOLE } from "./picking.js";
 import { between } from "./strokes.js";
 
 export type SculptTool = "draw" | "edit" | "rub";
-export type ArrangeMode = "move" | "turn" | "size" | "pivot";
+/** What the handles do; "pick" has none, and its marks still move. */
+export type ArrangeMode = "pick" | "move" | "turn" | "size" | "pivot";
 
 /**
  * A shape made before and taken up again: the Model it was made into, by its
@@ -62,8 +61,6 @@ export class Sculpture {
 	opened: readonly Origin[] = [];
 	/** The shape picked, or -1. */
 	pick = -1;
-	/** What the next path looks like while no path is picked. */
-	style: PathStyle = { ...PATH_STYLE };
 	tool: SculptTool = "draw";
 	mode: ArrangeMode = "move";
 	/** What of the shape is picked, and where its handles were put: in the shape's own space, null at its middle. */
@@ -89,12 +86,6 @@ export class Sculpture {
 
 	get picked(): FlowShape | undefined {
 		return this.shapes[this.pick];
-	}
-
-	/** What a line drawn now looks like: as the path picked. */
-	get styleNow(): PathStyle {
-		const f = this.picked;
-		return f?.type === "path" ? f.s : this.style;
 	}
 
 	get canUndo(): boolean {
@@ -206,8 +197,6 @@ export class Sculpture {
 	/** What has changed since the last step, as a step. Answers whether anything had. */
 	commit(): boolean {
 		const { last } = this;
-		const f = this.picked;
-		if (f?.type === "path") this.style = f.s;
 		this.last = this.now();
 		if (last.shapes === this.shapes) return false;
 		this.back.push(last);
@@ -264,18 +253,15 @@ export class Sculpture {
 		this.last = this.now();
 		this.back = [];
 		this.on = [];
-		const f = this.picked;
-		if (f?.type === "path") this.style = f.s;
 	}
 
 	/** As text, for the browser's storage. */
 	written(): string {
-		const { shapes, pick, style, collide, opened } = this;
+		const { shapes, pick, collide, opened } = this;
 		return JSON.stringify({
 			v: 1,
 			shapes,
 			pick,
-			style,
 			collide,
 			...(opened.length > 0
 				? {
@@ -311,13 +297,6 @@ export class Sculpture {
 			return [shape];
 		});
 		this.collide = from.collide !== false;
-		// A style is read as the style of the shortest path there is.
-		const styled = readRecipe({
-			type: "path",
-			pts: [{ p: [0, 0, 0] }, { p: [1, 0, 0] }],
-			s: from.style ?? {},
-		}).shape;
-		if (styled?.type === "path") this.style = styled.s;
 		this.open(shapes, typeof from.pick === "number" ? from.pick : 0, origins, opened);
 		return given.length - shapes.length;
 	}

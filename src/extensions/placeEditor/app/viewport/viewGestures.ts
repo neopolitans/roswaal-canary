@@ -37,6 +37,8 @@ export interface ViewWhere extends PlaceWhere {
 	editable: boolean;
 	/** Scale's handles move both sides already. */
 	scaleBoth: boolean;
+	/** Edit Pivot is on, or could be turned on for what is picked; null where it cannot. */
+	pivot: "on" | "off" | null;
 	dragging: "part" | "handle" | null;
 	/** What is picked is being tiled; `making` once Make is pressed. */
 	tiling: boolean;
@@ -57,6 +59,11 @@ export function viewWhere(controller: ViewportController): ViewWhere {
 		boxSelect: state.boxSelect,
 		editable: state.editable,
 		scaleBoth: state.scaleBoth,
+		pivot: state.pivotEdit
+			? "on"
+			: state.editable && items.length > 0 && state.pivotNote === null
+				? "off"
+				: null,
 		tiling: state.tiling !== null,
 		isolated: state.isolated !== null,
 		clickTaken: state.probe.armed || refPicking() !== null,
@@ -140,6 +147,14 @@ function viewKeys(where: ViewWhere, ask: Ask): { near: Gesture[]; quiet: Gesture
 							...key([], { key: "3" }, "rotate", "Rotate"),
 							...key([], { key: "4" }, "scale", "Scale"),
 						]
+					: []),
+				...(where.pivot
+					? key(
+							[],
+							{ key: "P" },
+							"pivot",
+							where.pivot === "on" ? "Put Edit Pivot down" : "Edit Pivot",
+						)
 					: []),
 			];
 	const quiet = [

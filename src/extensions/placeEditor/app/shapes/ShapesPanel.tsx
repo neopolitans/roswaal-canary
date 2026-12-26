@@ -13,6 +13,7 @@ import { Icon } from "../../../../app/icons.jsx";
 import { SequencePopover } from "../../../../app/SequencePopover.jsx";
 import { fittedRange, gradientCss } from "../../../../app/sequenceMath.js";
 import type { ColorKeypoint, NumberKeypoint } from "../../../../core/rbx/dom.js";
+import { SettingRow } from "./SettingRow.jsx";
 import type { ShapesSession, ShapesState } from "./session.js";
 import {
 	colourKeys,
@@ -25,7 +26,6 @@ import {
 	type NumberRow,
 	nameOfShape,
 	type Styled,
-	said,
 	withColours,
 	withCurve,
 } from "./settings.js";
@@ -62,7 +62,7 @@ export function ShapesPanel({
 			{f ? (
 				<Settings session={session} f={f} state={state} />
 			) : (
-				<p>Use Arrange to move, rotate or scale these.</p>
+				<p>There is nothing to set of these.</p>
 			)}
 		</section>
 	);
@@ -163,21 +163,27 @@ function Settings({
 						number
 					);
 				})}
-			{state.penSeen && <PenSettings session={session} state={state} />}
-			<label className="shapes-tick shapes-tick--all">
-				<input
-					type="checkbox"
-					checked={state.collide}
-					onChange={(e) => session.collide(e.target.checked)}
-				/>
-				<span>Collisions</span>
-			</label>
+			<Collisions session={session} state={state} />
 		</>
 	);
 }
 
+/** Whether what is made is walked on, or through. */
+export function Collisions({ session, state }: { session: ShapesSession; state: ShapesState }) {
+	return (
+		<label className="shapes-tick shapes-tick--all">
+			<input
+				type="checkbox"
+				checked={state.collide}
+				onChange={(e) => session.collide(e.target.checked)}
+			/>
+			<span>Collisions</span>
+		</label>
+	);
+}
+
 /** What of a pen is used, once one has been seen. */
-function PenSettings({ session, state }: { session: ShapesSession; state: ShapesState }) {
+export function PenSettings({ session, state }: { session: ShapesSession; state: ShapesState }) {
 	const { pen, fingersDraw } = state;
 	const tick = (label: string, on: boolean, set: (on: boolean) => void) => (
 		<label className="shapes-tick">
@@ -209,7 +215,7 @@ function PenSettings({ session, state }: { session: ShapesSession; state: Shapes
 }
 
 /** A number, and a button that draws it as a curve along the shape instead. */
-function CurveRow({
+export function CurveRow({
 	session,
 	f,
 	curve,
@@ -337,50 +343,14 @@ function NumberSetting({
 	change: (patch: object) => void;
 	session: ShapesSession;
 }) {
-	const { key, label, unit } = row;
+	const { key, label, min, max, step, unit } = row;
 	const value = (f.s as unknown as Record<string, number | undefined>)[key] ?? LEFT_OUT[key] ?? 0;
-	const [typed, setTyped] = useState<string | null>(null);
-	const by = unit === "%" ? 100 : 1;
-	const take = () => {
-		const n = Number.parseFloat((typed ?? "").replace(",", "."));
-		setTyped(null);
-		if (!Number.isFinite(n)) return;
-		const [least, most] = LOOKS[f.type].ranges[key];
-		change({ [key]: Math.min(most, Math.max(least, n / by)) });
-		session.settle();
-	};
 	return (
-		<div className="shapes-number">
-			<span className="shapes-name">{label}</span>
-			<input
-				className="shapes-typed"
-				inputMode="decimal"
-				autoComplete="off"
-				aria-label={label}
-				value={typed ?? said(value, unit)}
-				onFocus={(e) => {
-					const field = e.currentTarget;
-					setTyped(String(Math.round(value * by * 1000) / 1000));
-					requestAnimationFrame(() => field.select());
-				}}
-				onChange={(e) => setTyped(e.target.value)}
-				onBlur={take}
-				onKeyDown={(e) => {
-					if (e.key === "Enter") e.currentTarget.blur();
-				}}
-			/>
-			<input
-				type="range"
-				aria-label={`${label}, slider`}
-				min={row.min}
-				max={row.max}
-				step={row.step}
-				value={value}
-				onChange={(e) => change({ [key]: Number(e.target.value) })}
-				onPointerUp={() => session.settle()}
-				onPointerCancel={() => session.settle()}
-				onKeyUp={() => session.settle()}
-			/>
-		</div>
+		<SettingRow
+			{...{ label, min, max, step, unit, value }}
+			limits={LOOKS[f.type].ranges[key]}
+			onChange={(v) => change({ [key]: v })}
+			onEnd={() => session.settle()}
+		/>
 	);
 }

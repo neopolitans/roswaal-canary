@@ -469,7 +469,7 @@ export function placeEditorEditingPage(): DocPage {
 					],
 					[
 						"Move or turn the pivot",
-						"**Pivot** in the bar, then Move's arrows or Rotate's rings: a part's PivotOffset, or a model's pivot. Scale waits until Pivot is off, and Select turns it off",
+						"`P`, or **Pivot** in the bar, then Move's arrows or Rotate's rings: a part's PivotOffset, or a model's pivot. Scale waits until Pivot is off, and Select turns it off",
 					],
 					[
 						"Switch Gizmos between Global and Local axes",

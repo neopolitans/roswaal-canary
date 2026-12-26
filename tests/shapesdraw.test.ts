@@ -11,8 +11,11 @@ import {
 } from "../src/core/flow/recipe.js";
 import { writeShape } from "../src/core/flow/shape.js";
 import { shapeAxes, shapePivot } from "../src/core/flow/transform.js";
+import { BrushHand } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
 import {
 	GESTURES,
+	keyFor,
+	type ShapeKey,
 	shapeGestures,
 	shapeKey,
 } from "../src/extensions/placeEditor/app/shapes/gestures.js";
@@ -35,7 +38,6 @@ import {
 	type ShapesHost,
 	ShapesSession,
 	standingIn,
-	widened,
 } from "../src/extensions/placeEditor/app/shapes/session.js";
 import {
 	colourKeys,
@@ -47,13 +49,13 @@ import {
 	withCurve,
 } from "../src/extensions/placeEditor/app/shapes/settings.js";
 import {
+	closes,
 	lean,
 	lieOff,
 	onPlane,
 	PEN,
 	type PenEvent,
-	pathOf,
-	Stroke,
+	unhooked,
 } from "../src/extensions/placeEditor/app/shapes/strokes.js";
 import { rayHit } from "../src/extensions/placeEditor/app/viewport/geometry.js";
 import { screenPoint, type ViewShot } from "../src/extensions/placeEditor/app/viewport/marquee.js";
@@ -62,6 +64,8 @@ import {
 	moveList,
 	partGroups,
 } from "../src/extensions/placeEditor/app/viewport/rowMoves.js";
+import { FLY_KEYS } from "../src/extensions/placeEditor/app/viewport/tools.js";
+import { actionForKey } from "../src/extensions/placeEditor/app/viewport/viewActions.js";
 import {
 	instanceData,
 	type PlaceScene,
@@ -107,77 +111,23 @@ function place(blocks: number): PlaceScene {
 	};
 }
 
-const drawn = (pressures: readonly number[], pen = true): Stroke => {
-	const s = new Stroke(pen, 40);
-	pressures.forEach((w, i) => {
-		s.hear(w);
-		s.add([i, 0, 0], w, 0, 0.1);
-	});
-	return s;
-};
-const pointsOf = (s: Stroke, pen = PEN) => s.points(pen) ?? [];
-const flat = (p: readonly number[]): [number, number] => [p[0] * 10, p[1] * 10];
-
 describe("a line", () => {
-	it("is evened out into a point every few studs, its ends where they were", () => {
-		const pts = pointsOf(drawn(Array(25).fill(0.7)));
-		expect(pts).toHaveLength(11);
-		expect(pts[0].p).toEqual([0, 0, 0]);
-		expect(pts[10].p[0]).toBeCloseTo(24);
+	it("closes where it ends on its own start, and not where it only bends or is short", () => {
+		const round = (part: number, r: number) =>
+			Array.from({ length: 60 }, (_, i) => {
+				const a = (i / 59) * 2 * Math.PI * part;
+				return { x: Math.cos(a) * r, y: Math.sin(a) * r };
+			});
+		expect(closes(round(1, 80))).toBe(true);
+		expect(closes(round(0.5, 80))).toBe(false);
+		expect(closes(round(1, 20))).toBe(false);
 	});
 
-	it("is wider where a pen is pressed harder, unless that is off", () => {
-		const s = drawn(Array.from({ length: 25 }, (_, i) => i / 24));
-		const pressed = pointsOf(s);
-		expect(pressed[0].w).toBeLessThan(0.5);
-		expect(pressed[10].w).toBeGreaterThan(1.6);
-		expect(pointsOf(s, { ...PEN, press: false }).every((q) => q.w === 1)).toBe(true);
-	});
-
-	it.each([0, 0.5])("is even from a pen that says %s all the time, which tells nothing", (w) => {
-		const s = drawn(Array(25).fill(w));
-		expect(s.deaf).toBe(true);
-		expect(pointsOf(s).every((q) => q.w === 1)).toBe(true);
-	});
-
-	it("is even from a mouse and a finger", () => {
-		const s = drawn(Array(25).fill(0.5), false);
-		expect(s.deaf).toBe(false);
-		expect(pointsOf(s).every((q) => q.w === 1)).toBe(true);
-	});
-
-	it("keeps the last pressure where a pen lifts and says none", () => {
-		const s = drawn(Array(25).fill(0.8));
-		s.add([25, 0, 0], -1, 0, 0.0005, true);
-		expect(pointsOf(s).at(-1)?.w).toBeCloseTo(0.3 + 1.5 * 0.8);
-	});
-
-	it("keeps what each sample lies on", () => {
-		const s = new Stroke(false, 40);
-		s.add([0, 0, 0], 0, 0, 0, false, { normal: [0, 1, 0], id: 7 });
-		s.add([1, 0, 0], 0, 0, 0);
-		expect(s.sample(0)).toEqual({ at: [0, 0, 0], under: { normal: [0, 1, 0], id: 7 } });
-		expect(s.sample(1)).toEqual({ at: [1, 0, 0], under: null });
-	});
-
-	it("is none while it is too short to be one", () => {
-		const s = new Stroke(false, 40);
-		s.add([0, 0, 0], 0, 0, 0);
-		s.add([0.2, 0, 0], 0, 0, 0);
-		expect(s.points(PEN)).toBeNull();
-		expect(pathOf(s, PATH_STYLE, PEN, flat)).toBeNull();
-	});
-
-	it("closes where it ends on its own start, and not where it only bends", () => {
-		const round = new Stroke(false, 40);
-		const bend = new Stroke(false, 40);
-		for (let i = 0; i <= 60; i++) {
-			const a = (i / 60) * 2 * Math.PI;
-			round.add([Math.cos(a) * 8, Math.sin(a) * 8, 0], 0, 0, 0);
-			bend.add([Math.cos(a / 2) * 8, Math.sin(a / 2) * 8, 0], 0, 0, 0);
-		}
-		expect(pathOf(round, PATH_STYLE, PEN, flat)?.closed).toBe(true);
-		expect(pathOf(bend, PATH_STYLE, PEN, flat)?.closed).toBeUndefined();
+	it("leaves out where the hand dwells and hooks at either end", () => {
+		const at = (x: number, y = 0) => ({ x, y });
+		const raw = [at(0), at(1), at(2, 2), at(20), at(60), at(95), at(98, 4), at(100)];
+		expect(unhooked(raw)).toEqual([at(0), at(20), at(60), at(100)]);
+		expect(unhooked([at(0), at(1)])).toHaveLength(2);
 	});
 
 	it("reads a pen's lean from either way of saying it, and none from one that says neither", () => {
@@ -218,7 +168,7 @@ describe("a sculpture", () => {
 		s.add(firstRings([0, 0, 0], 1));
 		s.commit();
 		expect(s.pick).toBe(1);
-		s.put({ ...LINE, s: widened(LINE.s, 2) }, 0);
+		s.put({ ...LINE, s: { ...LINE.s, w1: 3 } }, 0);
 		s.revert();
 		expect(s.shapes[0]).toMatchObject({ s: { w1: PATH_STYLE.w1 } });
 		expect(s.step("undo")).toBe(true);
@@ -258,15 +208,6 @@ describe("a sculpture", () => {
 		expect(back.read(JSON.stringify(broken))).toBe(1);
 		expect(back.shapes).toHaveLength(1);
 		expect(new Sculpture().read("{")).toBe(0);
-	});
-
-	it("draws the next line as the last path picked", () => {
-		const s = new Sculpture();
-		s.add(straight(5, { w1: 3 }));
-		s.commit();
-		s.remove();
-		s.commit();
-		expect(s.styleNow.w1).toBe(3);
 	});
 });
 
@@ -336,7 +277,7 @@ describe("the rows of the shapes", () => {
 			settled: () => undefined,
 		} as unknown as ShapesHost;
 		const sculpture = new Sculpture();
-		const session = new ShapesSession(sculpture, host);
+		const session = new ShapesSession(sculpture, host, new BrushHand(null));
 		const shown = () => {
 			session.frame();
 			return seen.rows;
@@ -402,7 +343,7 @@ describe("the rows of the shapes", () => {
 					answer = done;
 				}),
 		} as unknown as ShapesHost;
-		const session = new ShapesSession(new Sculpture(), host);
+		const session = new ShapesSession(new Sculpture(), host, new BrushHand(null));
 		const { sculpture } = session;
 		const own = () => sculpture.shapes.reduce((sum, f) => sum + pieces(f).count, 0);
 		/** `change` asks for a frame, and that one has what it left. */
@@ -421,7 +362,7 @@ describe("the rows of the shapes", () => {
 		seenAfter(() => session.step("redo"));
 		seenAfter(() => session.setWide(4));
 		seenAfter(() => session.sizeSet());
-		seenAfter(() => session.brush({ id: "beads", s: { ...PATH_STYLE, shape: "bead" } }));
+		seenAfter(() => session.takeBrush("braid"));
 		seenAfter(() => session.duplicate());
 		seenAfter(() => session.mirror());
 		seenAfter(() => session.remove());
@@ -441,7 +382,7 @@ describe("the rows of the shapes", () => {
 		expect(seen.rows).toBe(own());
 		// Put away with its tab, and another session of the same sculpture begun.
 		session.end();
-		const back = new ShapesSession(sculpture, host);
+		const back = new ShapesSession(sculpture, host, new BrushHand(null));
 		seen.rows = 0;
 		back.frame();
 		expect(seen.rows).toBe(own());
@@ -449,6 +390,38 @@ describe("the rows of the shapes", () => {
 		back.frame();
 		expect(seen.rows).toBe(0);
 		back.end();
+	});
+
+	it("say what an undo and a redo did", () => {
+		const host = {
+			scene: () => null,
+			view: () => null,
+			canvas: () => null,
+			stamp: () => "",
+			redraw: () => undefined,
+			look: () => ({ eye: [0, 0, 60], back: [0, 0, 1], target: [0, 0, 0], dist: 60, pitch: 0 }),
+		} as unknown as ShapesHost;
+		const session = new ShapesSession(new Sculpture(), host, new BrushHand(null));
+		const said = (which: "undo" | "redo") => {
+			session.step(which);
+			return session.getState().said;
+		};
+		session.act((s) => s.add(LINE));
+		session.act((s) => s.add(firstRings([0, 0, 0], 1)));
+		session.act((s) => s.put({ ...firstRings([1, 0, 0], 1) }));
+		session.act((s) => {
+			s.remove();
+			s.remove();
+		});
+		expect(said("undo")).toBe("2 shapes back");
+		expect(said("undo")).toBe("Change undone");
+		expect(said("undo")).toBe("Rings undone");
+		expect(said("undo")).toBe("Line undone");
+		expect(said("redo")).toBe("Line back");
+		expect(said("redo")).toBe("Rings back");
+		expect(said("redo")).toBe("Change made again");
+		expect(said("redo")).toBe("2 shapes taken away again");
+		session.end();
 	});
 
 	it("say how many had no room", () => {
@@ -637,13 +610,18 @@ describe("the handles", () => {
 it("hears each of its keys once, and no other", () => {
 	const press = (key: string, more = {}) =>
 		shapeKey({ key, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...more });
-	expect(["1", "2", "3", "4", "l", "[", " ", "Escape", "Delete"].map((key) => press(key))).toEqual([
-		"draw",
+	const some = ["1", "2", "3", "4", "p", "5", "x", "l", "[", "}", " ", "Escape", "Delete"];
+	expect(some.map((key) => press(key))).toEqual([
+		"pick",
 		"move",
 		"turn",
 		"size",
+		"pivot",
+		"draw",
+		"rub",
 		"loop",
 		"narrower",
+		"thicker",
 		"hold",
 		"back",
 		"delete",
@@ -659,8 +637,8 @@ it("hears each of its keys once, and no other", () => {
 it("hears its numbers by their place, where a keyboard types another sign there", () => {
 	const none = { ctrlKey: false, metaKey: false, shiftKey: false, altKey: false };
 	const heard = ["1", "2", "3", "4"].map((n) => shapeKey({ ...none, key: "&", code: `Digit${n}` }));
-	expect(heard).toEqual(["draw", "move", "turn", "size"]);
-	expect(shapeKey({ ...none, key: "1", code: "Digit1" })).toBe("draw");
+	expect(heard).toEqual(["pick", "move", "turn", "size"]);
+	expect(shapeKey({ ...none, key: "1", code: "Digit1" })).toBe("pick");
 });
 
 it("gives Show keys what the tool in hand does, once each", () => {
@@ -672,4 +650,20 @@ it("gives Show keys what the tool in hand does, once each", () => {
 	const edit = shapeGestures("edit", { ...ask, mac: true });
 	expect(edit.find(({ say }) => say === "Undo")?.mods).toEqual(["meta"]);
 	expect(edit.some(({ say }) => say === "Loop")).toBe(false);
+});
+
+it("has the place's own keys for the same tools, and leaves the camera's alone", () => {
+	const none = { ctrlKey: false, metaKey: false, shiftKey: false, altKey: false };
+	const inPlace = (key: string, code = "") => actionForKey({ ...none, key, code });
+	const same = { pick: "select", move: "move", turn: "rotate", size: "scale", pivot: "pivot" };
+	for (const [here, there] of Object.entries(same))
+		expect(inPlace(keyFor(here as ShapeKey)), here).toBe(there);
+	expect(inPlace(keyFor("draw"))).toBe("shapes");
+	const flies = [...Object.keys(FLY_KEYS), "KeyR", "KeyT"].map((code) => code.slice(3));
+	for (const letter of [...flies, "F", "Home", "/"])
+		expect(shapeKey({ ...none, key: letter }), letter).toBeNull();
+	// What the place hears a key as, Shapes leaves to it or does the same with.
+	for (const { keys, key } of GESTURES)
+		if (key && keys.length === 1 && inPlace(keys[0]) && !(key in same))
+			expect(["draw", "back"]).toContain(key);
 });

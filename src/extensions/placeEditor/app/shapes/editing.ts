@@ -25,6 +25,7 @@ import {
 	drawnRing,
 	holdMark,
 	isLined,
+	linesOf,
 	outwards,
 	pointAdded,
 	type Target,
@@ -43,8 +44,9 @@ const LINE_REACH = { mouse: 9, finger: 18 };
 const HANDLE_FIRST = 4;
 /** Two taps on the line this close together, in milliseconds, put a point there. */
 const TWICE = 400;
-/** How long what an undo was of shows, in milliseconds. */
-const FLASH = 320;
+/** How long what an undo was of shows, in milliseconds, and the most shapes that do. */
+const FLASH = 420;
+const FLASHED = 12;
 
 export class Editing {
 	private readonly marks = new Marks();
@@ -135,7 +137,7 @@ export class Editing {
 			this.changed();
 			return true;
 		}
-		if (!sculpture.picked || !(more || e.altKey)) return false;
+		if (!sculpture.picked || !more) return false;
 		this.round = [[x, y]];
 		return true;
 	}
@@ -180,7 +182,12 @@ export class Editing {
 		const target = this.target();
 		const view = this.view();
 		if (!shape || !target || !view || !this.hot) return;
-		const taken = { shape, target, mode, reach: softly ? reach : 0 };
+		const taken = {
+			shape,
+			target,
+			mode: mode === "pick" ? ("move" as const) : mode,
+			reach: softly ? reach : 0,
+		};
 		this.held = new GripDrag(this.hot, taken, view, { x, y, ray });
 	}
 
@@ -249,11 +256,11 @@ export class Editing {
 		return true;
 	}
 
-	/** Lines of `shapes` over the view for a moment: what an undo or a redo was of. */
-	flash(shapes: readonly FlowShape[]): void {
-		this.flashed = { shapes, since: performance.now() };
+	/** A light where `shapes` are for a moment, or where they were: what an undo or a redo was of. */
+	flash(shapes: readonly FlowShape[], gone: boolean): void {
+		this.flashed = { shapes: shapes.slice(0, FLASHED), gone, since: performance.now() };
 	}
-	private flashed: { shapes: readonly FlowShape[]; since: number } | null = null;
+	private flashed: { shapes: readonly FlowShape[]; gone: boolean; since: number } | null = null;
 
 	/**
 	 * The marks over the view, for the camera as it is; none unless `shown`.
@@ -282,7 +289,7 @@ export class Editing {
 				picked: lines.picked,
 				over: lines.over === picked && shown ? undefined : lines.over,
 			},
-			flash: flashed && left > 0 ? { shapes: flashed.shapes, left } : null,
+			flash: flashed && left > 0 ? { ...flashed, left } : null,
 			back: host.look().back,
 		});
 	}
@@ -292,7 +299,14 @@ export class Editing {
 		const target = this.target();
 		const view = target && this.view();
 		// A mark dragged goes by itself: the handles would hide where to.
-		if (!target || !view || this.round || (this.held && this.hot && markOf(this.hot))) return;
+		if (
+			!target ||
+			!view ||
+			this.sculpture.mode === "pick" ||
+			this.round ||
+			(this.held && this.hot && markOf(this.hot))
+		)
+			return;
 		drawGrips(built, target, this.sculpture.mode, view, {
 			hot: this.hot,
 			held: this.held !== null,
@@ -317,7 +331,8 @@ export class Editing {
 			box[2] = Math.max(box[2], s[0] + 24);
 			box[3] = Math.max(box[3], s[1] + 24);
 		};
-		if (f.type === "rings")
+		if (at.parts.length === 0) for (const line of linesOf(f)) for (const p of line) round(p);
+		else if (f.type === "rings")
 			for (const i of at.parts) for (const p of drawnRing(f, i).spots) round(p);
 		return box;
 	}

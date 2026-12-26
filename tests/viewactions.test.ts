@@ -122,6 +122,7 @@ describe("the 3D view's keys", () => {
 			["4", "scale"],
 			["F", "focus"],
 			["Home", "fit"],
+			["P", "pivot"],
 		] as const) {
 			expect(actionForKey(press(key))).toBe(id);
 			expect(viewAction(id, view()).title).toContain(`(${key})`);
@@ -129,6 +130,8 @@ describe("the 3D view's keys", () => {
 		expect(actionForKey(press("Escape"))).toBe("clear");
 		expect(actionForKey(press("F2", { shiftKey: true }))).toBe("stats");
 		expect(actionForKey(press("f"))).toBe("focus");
+		expect(actionForKey(press("p"))).toBe("pivot");
+		expect(actionForKey(press("p", { ctrlKey: true }))).toBeNull();
 	});
 
 	it("takes Ctrl+L or Cmd+L, and no other key with either", () => {

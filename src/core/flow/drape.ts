@@ -452,10 +452,13 @@ export class Draper {
 		while (same < Math.min(raw.length, points.length) && alike(raw[same], points[same])) same++;
 		if (same === raw.length) return;
 		const mark = this.marks[same - 1];
-		if (!mark || mark.steps <= this.settled) {
+		// Back past what it has been lying on itself with: all of it anew.
+		if (!mark || mark.steps <= this.laid) {
 			this.clear();
 			return;
 		}
+		// What was settled by steps that are others now is worked out again.
+		if (mark.steps <= this.settled) this.settled = Math.max(this.laid, mark.steps - this.behind);
 		this.steps.length = mark.steps;
 		this.over = mark.over;
 		raw.length = same;

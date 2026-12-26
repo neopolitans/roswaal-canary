@@ -1,27 +1,30 @@
 /**
  * The two sliders at the edge by the hand that does not draw: how wide the
  * line is and how thick, each drawn at its size in the view while it moves;
- * and Undo and Redo under them.
+ * under them Undo and Redo, and View, for a pen with no key by it.
  */
 
 import { type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
 import { cx } from "../../../../app/cx.js";
 import { Icon } from "../../../../app/icons.jsx";
+import { KeyMark } from "./ShapesMode.jsx";
 import type { ShapesSession, ShapesState } from "./session.js";
 import { between } from "./strokes.js";
 
 /** The least and the most each goes to, in studs: as far apart above the middle as under it, in steps of a hand. */
 const WIDTHS: readonly [number, number] = [0.05, 20];
+const ACROSS: readonly [number, number] = [0.1, 100];
 const THICKS: readonly [number, number] = [0.05, 5];
 
 export function SideSliders({ session, state }: { session: ShapesSession; state: ShapesState }) {
-	const { wide, thick, making } = state;
+	const { wide, thick, making, looking, shapes, pick } = state;
+	const rings = shapes[pick]?.type === "rings";
 	return (
 		<div className="shapes-side" role="group" aria-label="The line's size, and undo">
 			<SizeSlider
 				label="Width"
 				value={wide}
-				range={WIDTHS}
+				range={rings ? ACROSS : WIDTHS}
 				disabled={making}
 				onChange={(v) => session.setWide(v)}
 				onEnd={() => session.sizeSet()}
@@ -52,6 +55,18 @@ export function SideSliders({ session, state }: { session: ShapesSession; state:
 					<Icon name={which} size={24} />
 				</button>
 			))}
+			<button
+				type="button"
+				className={cx("shapes-step", looking && "on")}
+				title="Every drag turns the view, until pressed again (V)"
+				aria-label="View"
+				aria-pressed={looking}
+				disabled={making}
+				onClick={() => session.look(!looking)}
+			>
+				<Icon name="instance" size={24} />
+				<KeyMark of="look" />
+			</button>
 		</div>
 	);
 }

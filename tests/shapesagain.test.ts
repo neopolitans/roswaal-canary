@@ -2,6 +2,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 import { PATH_STYLE, type PathShape, type Vec } from "../src/core/flow/recipe.js";
+import { BrushHand } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
 import { Sculpture } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
 import {
 	type ShapeBack,
@@ -80,7 +81,7 @@ beforeEach(() => {
 	made = [];
 	over = 0;
 	sculpture = new Sculpture();
-	session = new ShapesSession(sculpture, host);
+	session = new ShapesSession(sculpture, host, new BrushHand(null));
 });
 
 describe("a shape taken up again", () => {
@@ -174,7 +175,7 @@ describe("a shape taken up again", () => {
 		const kept = sculpture.written();
 		sculpture = new Sculpture();
 		expect(sculpture.read(kept)).toBe(0);
-		session = new ShapesSession(sculpture, host);
+		session = new ShapesSession(sculpture, host, new BrushHand(null));
 		await settled();
 		expect(without).toEqual([95]);
 		await session.make();

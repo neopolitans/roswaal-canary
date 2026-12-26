@@ -73,10 +73,13 @@ const WIDER = 1.08;
  */
 export function listenShapeKeys(session: ShapesSession): () => void {
 	const run: Record<ShapeKey, (again: boolean) => void> = {
+		pick: () => session.mode("pick"),
 		draw: () => session.tool("draw"),
 		move: () => session.mode("move"),
 		turn: () => session.mode("turn"),
 		size: () => session.mode("size"),
+		pivot: () => session.mode("pivot"),
+		look: (again) => !again && session.look(!session.getState().looking),
 		rub: () => session.tool("rub"),
 		brush: (again) => !again && session.openNext("brushes"),
 		colour: (again) => !again && session.openNext("colour"),
@@ -84,6 +87,8 @@ export function listenShapeKeys(session: ShapesSession): () => void {
 		loop: (again) => !again && session.loop(!session.getState().looping),
 		narrower: () => session.wider(1 / WIDER),
 		wider: () => session.wider(WIDER),
+		thinner: () => session.wider(1, 1 / WIDER),
+		thicker: () => session.wider(1, WIDER),
 		undo: () => session.step("undo"),
 		redo: () => session.step("redo"),
 		duplicate: (again) => !again && session.duplicate(),
@@ -93,6 +98,7 @@ export function listenShapeKeys(session: ShapesSession): () => void {
 		hold: () => session.hands.holdSpace(true),
 	};
 	const down = (e: KeyboardEvent) => {
+		session.keysOut();
 		const target = e.target instanceof Element ? e.target : null;
 		if (document.querySelector('[role="dialog"], [role="menu"], dialog[open]')) return;
 		const field = target?.closest("input, textarea, select, [contenteditable]");
@@ -102,8 +108,10 @@ export function listenShapeKeys(session: ShapesSession): () => void {
 		const key = shapeKey(e);
 		const presses = target?.matches("button:focus-visible") || field;
 		if ((key === "hold" || key === "make") && presses) return;
-		// Group, Ungroup and Insert would change the place under the shapes.
-		const waits = (e.ctrlKey || e.metaKey) && ["g", "u", "i"].includes(e.key.toLowerCase());
+		// Group, Ungroup, Insert and Rename would change the place under the shapes.
+		const waits =
+			((e.ctrlKey || e.metaKey) && ["g", "u", "i"].includes(e.key.toLowerCase())) ||
+			(e.key === "F2" && !e.shiftKey);
 		if (!key && !waits) return;
 		if (key) run[key](e.repeat);
 		e.preventDefault();
@@ -111,7 +119,7 @@ export function listenShapeKeys(session: ShapesSession): () => void {
 	};
 	const up = (e: KeyboardEvent) => {
 		if (e.key === " ") session.hands.holdSpace(false);
-		if (e.key === "[" || e.key === "]") session.settle();
+		if ("[]{}".includes(e.key)) session.settle();
 	};
 	const lost = () => session.hands.holdSpace(false);
 	addEventListener("keydown", down, true);

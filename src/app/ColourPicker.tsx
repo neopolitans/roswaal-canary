@@ -24,7 +24,7 @@
  * every phone, has them on the Values page: nothing is left out of it, only
  * put one press further away.
  *
- * It opens beside what it belongs to (`placeBeside`), as a sheet where there
+ * It opens beside what it belongs to (`placeFrom`), as a sheet where there
  * is no beside, or, with `inline`, where it is written.
  *
  * Its look is colourPicker.css's alone, by `cp-` classes.
@@ -74,15 +74,7 @@ import {
 	PALETTE,
 	spokenColour,
 } from "./colourNames.js";
-import {
-	type Box,
-	besideFrom,
-	heldIn,
-	MARGIN,
-	placeBeside,
-	SMALL,
-	useSeen,
-} from "./colourPlace.js";
+import { type Box, heightFor, heldIn, MARGIN, placeFrom, SMALL, useSeen } from "./colourPlace.js";
 import {
 	keepRecentColour,
 	PEN_WAYS,
@@ -884,7 +876,7 @@ export function ColourPicker(props: ColourPickerProps) {
 				});
 				return;
 			}
-			const to = placeBeside(besideFrom(anchor), size, seen);
+			const to = placeFrom(anchor, size, seen);
 			if (to) setAt(to);
 			else setCrowded(true);
 		};
@@ -973,7 +965,7 @@ export function ColourPicker(props: ColourPickerProps) {
 				hidden={dropping}
 				style={
 					{
-						"--cp-room": `${seen.height - MARGIN * 2}px`,
+						"--cp-room": `${heightFor(sheet ? null : anchor, seen)}px`,
 						...place,
 					} as CSSProperties
 				}

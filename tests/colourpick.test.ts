@@ -23,7 +23,7 @@ import {
 } from "../src/app/ColourPicker.jsx";
 import type { Rgb } from "../src/app/colourMath.js";
 import { namedColour } from "../src/app/colourNames.js";
-import { placeBeside } from "../src/app/colourPlace.js";
+import { placeBeside, placeOverRow } from "../src/app/colourPlace.js";
 import { typedValue } from "../src/app/colourText.js";
 import { COLOUR_NODES } from "../src/app/InspectorSections.jsx";
 import { ColourEdit } from "../src/app/PickColour.jsx";
@@ -339,5 +339,36 @@ describe("a colour picked in a graph", () => {
 				expect(Math.abs(c - [255, 128, 0][i])).toBeLessThan(0.1);
 			});
 		}
+	});
+});
+
+describe("the picker opened from the row at the foot", () => {
+	const box = (left: number, right: number, top: number, bottom: number) => ({
+		left,
+		right,
+		top,
+		bottom,
+	});
+	const row = box(300, 1100, 800, 844);
+	const chip = box(700, 760, 800, 844);
+	const picker = { width: 288, height: 500 };
+	const over = (drawn: ReturnType<typeof box> | null, room: [number, number] = [0, 1400]) =>
+		placeOverRow({ row, chip, drawn, room }, picker)!;
+	it("stands over the row, over what was pressed", () => {
+		expect(over(null)).toEqual({ left: 730 - 144, top: 800 - 8 - 500 });
+		// What is drawn is higher up than it reaches.
+		expect(over(box(600, 800, 50, 200)).left).toBe(586);
+	});
+	it("goes beside what is drawn, to the nearer side with the room", () => {
+		expect(over(box(700, 900, 400, 500)).left).toBe(700 - 16 - 288);
+		expect(over(box(250, 640, 400, 500)).left).toBe(656);
+		// The panels at the sides are not covered.
+		expect(over(box(700, 900, 400, 500), [420, 1400]).left).toBe(916);
+	});
+	it("is at the side with more room where nowhere is clear, and a sheet where nothing is over the row", () => {
+		expect(over(box(150, 1200, 400, 500)).left).toBe(1400 - 8 - 288);
+		expect(
+			placeOverRow({ row, chip, drawn: null, room: [0, 1400] }, { width: 288, height: 795 }),
+		).toBeNull();
 	});
 });

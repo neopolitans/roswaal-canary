@@ -24,6 +24,7 @@ import { BrushLibrary } from "./BrushLibrary.jsx";
 import { BrushStudio } from "./BrushStudio.jsx";
 import { isLine } from "./brushHand.js";
 import { type Follow, isForAir } from "./drawing.js";
+import { useDrawnBox } from "./drawnBox.js";
 import { keyFor } from "./gestures.js";
 import { keepDye, useLastDyes } from "./lastDyes.js";
 import { useHand, useModeForm, useSides, useTwoRows } from "./modeForm.js";
@@ -796,6 +797,10 @@ export function SculptOver({ session, controller }: Of & { controller: ViewportC
 		if (!box) return hand === "right" ? "left" : "right";
 		return box[0] + box[2] < innerWidth ? "right" : "left";
 	}, [session, showsPicked, hand]);
+	useDrawnBox(() => {
+		const box = session.pickedBox();
+		return box && { left: box[0], top: box[1], right: box[2], bottom: box[3] };
+	});
 	useBrushFiles(session);
 	useDyesKept(session, state);
 	useEffect(() => {

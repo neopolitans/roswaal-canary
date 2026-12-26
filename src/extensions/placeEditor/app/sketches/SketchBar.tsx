@@ -14,6 +14,7 @@ import { Menu } from "../../../../app/Menu.jsx";
 import type { MenuEntry } from "../../../../app/menuModel.js";
 import { type Corner, over } from "../BarChips.jsx";
 import { useSaidAtHand, useSessionSaid } from "../shapes/AtHand.jsx";
+import { useDrawnBox } from "../shapes/drawnBox.js";
 import { useModeForm, useSides, useTwoRows } from "../shapes/modeForm.js";
 import {
 	Bare,
@@ -451,6 +452,7 @@ export function SketchOver({ session }: Of) {
 	const { open, bare, on, flat, square } = state;
 	const { finger, phone, rails } = useModeForm();
 	const sides = useSides(state.penSeen);
+	useDrawnBox();
 	useEffect(() => {
 		session.roomy = !phone && !rails;
 		return () => {

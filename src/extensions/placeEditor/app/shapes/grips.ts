@@ -6,7 +6,8 @@
  * out from how the shape was when the handle was taken, so nothing adds up.
  */
 
-import { movePicked, scalePicked, turnPicked } from "../../../../core/flow/picked.js";
+import { sharesOf } from "../../../../core/flow/handles.js";
+import { movePicked, movePoints, scalePicked, turnPicked } from "../../../../core/flow/picked.js";
 import type { FlowShape, Vec } from "../../../../core/flow/recipe.js";
 import { shapeFoot } from "../../../../core/flow/shape.js";
 import {
@@ -36,7 +37,17 @@ import {
 } from "../viewport/handleDrag.js";
 import type { HandleBuilder } from "../viewport/handles.js";
 import { screenPoint, type ViewShot } from "../viewport/marquee.js";
-import { drawnRing, isLined, type Mark, partPlaces, type Target } from "./picking.js";
+import {
+	drawnRing,
+	isLined,
+	lineThrough,
+	lowsOf,
+	type Mark,
+	partPlaces,
+	sagsBy,
+	seenPlaces,
+	type Target,
+} from "./picking.js";
 import type { ArrangeMode } from "./sculpture.js";
 import { add, between, dot, length, onPlane, scaled, sub, unit, type V3 } from "./strokes.js";
 
@@ -50,7 +61,9 @@ export type Grip =
 	/** How far off what is not picked follows. */
 	| { kind: "reach" }
 	/** The line itself, at a place of `lineThrough`: pulled, it has a point there. */
-	| { kind: "line"; at: number };
+	| { kind: "line"; at: number }
+	/** A line that hangs, at such a place of it: pulled up or down it hangs less, or more. */
+	| { kind: "sag"; at: number };
 
 /** The view as the handles are placed and pressed in it. */
 export interface GripView {
@@ -75,6 +88,7 @@ const MIDDLE = 2.6;
 /** A part's handles, times a shape's. */
 const PART = 0.72;
 const NONE = [0, 0, 0];
+const DOWN: Vec = [0, -1, 0];
 
 /** Where the handles of `target` stand. */
 export function gripFrame(target: Target, mode: ArrangeMode, view: GripView): HandleFrame {
@@ -187,6 +201,8 @@ export interface Taken {
 	mode: ArrangeMode;
 	/** What is within it follows, in studs; 0 for none. */
 	reach: number;
+	/** The points of a line that stay where they are but for those picked: the others go along. */
+	keys?: readonly number[];
 }
 
 /** What the hand is at while it drags. */
@@ -230,14 +246,21 @@ export class GripDrag {
 		const { eye, back } = view;
 		const turns = grip.kind === "ring";
 		this.dir =
-			grip.kind === "arrow"
-				? scaled(frame.axes[grip.axis], grip.sign)
-				: turns
-					? frame.axes[grip.axis]
-					: back;
+			grip.kind === "sag"
+				? DOWN
+				: grip.kind === "arrow"
+					? scaled(frame.axes[grip.axis], grip.sign)
+					: turns
+						? frame.axes[grip.axis]
+						: back;
 		this.facing = turns ? ringFacing(eye, frame.centre, this.dir) : 1;
 		this.onScreen = Math.abs(this.facing) < EDGE_ON;
-		this.origin = grip.kind === "mark" ? markPlace(shape, grip.mark) : frame.centre;
+		this.origin =
+			grip.kind === "mark"
+				? markPlace(shape, grip.mark)
+				: grip.kind === "sag" && isLined(shape)
+					? lineThrough(shape)[grip.at]
+					: frame.centre;
 		const flat = target.flat && Math.abs(dot(back, target.axes[1])) > FACES;
 		this.sheet = flat ? target.axes[1] : back;
 		this.start = onPlane(eye, at.ray, this.origin, this.sheet);
@@ -248,6 +271,7 @@ export class GripDrag {
 	private read({ x, y, ray }: HandAt): number | null {
 		const { eye, shot } = this.view;
 		const { centre } = this.frame;
+		if (this.grip.kind === "sag") return alongAxis(eye, ray, [...this.origin], this.dir);
 		if (this.grip.kind === "arrow") return alongAxis(eye, ray, centre, this.dir);
 		if (this.grip.kind !== "ring") return null;
 		if (!this.onScreen) return ringAngle(eye, ray, centre, this.dir);
@@ -270,6 +294,8 @@ export class GripDrag {
 				return this.reached(to);
 			case "line":
 				return null;
+			case "sag":
+				return this.sagged(to, step.move, grip.at);
 			case "middle":
 				if (mode === "size") {
 					const by = sized(Math.exp((to.x - this.at.x + (this.at.y - to.y)) * 0.006), step.move);
@@ -279,6 +305,22 @@ export class GripDrag {
 			default:
 				return this.across(to, step.move);
 		}
+	}
+
+	/** A line that hangs, pulled lower or higher where it was taken hold of. */
+	private sagged(to: HandAt, step: number, at: number): Dragged | null {
+		const { shape } = this.was;
+		const now = this.read(to);
+		if (now === null || shape.type !== "path") return null;
+		this.from ??= now;
+		const deep = sagsBy(shape, at);
+		if (deep < 1e-3) return null;
+		const was = shape.s.sag ?? 0;
+		const sag = between(was + snapStep(now - this.from, step) / deep, 0, 1);
+		return {
+			shape: { ...shape, s: { ...shape.s, sag } },
+			said: `Hangs ${studs(sag * Math.max(...lowsOf(shape).map((low) => low.deep)))} studs`,
+		};
 	}
 
 	private turnedTo(to: HandAt, step: number): Dragged | null {
@@ -330,10 +372,16 @@ export class GripDrag {
 	}
 
 	private movedBy(by: Vec): Dragged {
-		const { shape, target, mode, reach } = this.was;
+		const { shape, target, mode, reach, keys } = this.was;
 		if (mode === "pivot" && this.grip.kind !== "mark") return this.pivotAt(add(target.at, by));
+		const { picked } = target;
+		const goAlong = keys && !reach && picked?.of === "points" && shape.type === "path";
 		return {
-			shape: target.picked ? movePicked(shape, target.picked, by, reach) : moveShape(shape, by),
+			shape: goAlong
+				? movePoints(shape, sharesOf(shape, picked.at, keys), by)
+				: picked
+					? movePicked(shape, picked, by, reach)
+					: moveShape(shape, by),
 			said: `Moved ${target.axes.map((axis) => studs(dot(by, axis))).join(", ")}`,
 		};
 	}
@@ -439,7 +487,7 @@ const sized = (by: number, snaps: number) =>
 export function markPlace(f: FlowShape, mark: Mark): V3 {
 	if (mark.k === "dot") return f.type === "rings" ? drawnRing(f, mark.i).spots[mark.j] : [0, 0, 0];
 	if (mark.k === "ring" && f.type === "rings") return drawnRing(f, mark.i).middle;
-	return partPlaces(f)[mark.i];
+	return seenPlaces(f)[mark.i];
 }
 
 /** Where a ring's edge is taken hold of: on the side towards the eye, and a little off it where the ring has its points out. */

@@ -1133,7 +1133,7 @@ function upright(back: V3): Vec {
 }
 
 /** Which of the ways its chances may fall a line has: by where it began, so that they stay as it is drawn. */
-const seedAt = (p: V3): number => {
+export const seedAt = (p: V3): number => {
 	const v = Math.sin(p[0] * 12.9898 + p[1] * 78.233 + p[2] * 37.719) * 43758.5453;
 	return Math.floor((v - Math.floor(v)) * SEEDS) % SEEDS;
 };

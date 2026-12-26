@@ -225,6 +225,7 @@ import {
 	usePlaceSave,
 	useUnsavedModels,
 } from "./placeSave.js";
+import { shapesWaitIn } from "./placeShapes.js";
 import { isMac, readPreferences, wheelAction } from "./preferences.js";
 import { MarkedLogo, SiteBanner } from "./previewBuild.jsx";
 import { setPreviewGlobalWindOn } from "./previewWindOn.js";
@@ -3601,6 +3602,16 @@ export function App() {
 					if (!(await settleFile(doc.kind === "model" ? doc.path : null))) return;
 			if (keys.length === 1 && keep === undefined) store.closeDocument(keys[0]);
 			else store.closeDocuments(keys, keep);
+			const left = documents.find(
+				(doc) => doc.kind === "place" && keys.includes(doc.key) && shapesWaitIn(doc.path),
+			);
+			if (left?.kind === "place")
+				showToast({
+					title: "Your shapes are waiting",
+					detail: `They are not in ${left.path.split("/").pop()} yet. Press to open it.`,
+					icon: "shapes",
+					onClick: () => store.openSide({ kind: "place", doc: { path: left.path } }),
+				});
 		},
 		[documents, settleFile],
 	);

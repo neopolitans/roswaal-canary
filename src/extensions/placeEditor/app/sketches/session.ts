@@ -1313,6 +1313,7 @@ export class SketchSession {
 		else if (this.hands.look) this.look(false);
 		else if (this.open) this.setOpen(null);
 		else if (this.square) this.lookSquare();
+		else if (this.tool === "rub") this.take(this.kind);
 		else return false;
 		return true;
 	}

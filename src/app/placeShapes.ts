@@ -120,6 +120,14 @@ export const readShapes = async (
 export const readTips = (stamp: string, tips: readonly (readonly number[])[]) =>
 	api.placeTips(stamp, tips);
 
+let waiting: ((file: string) => boolean) | null = null;
+/** Who knows whether shapes drawn in a place are not in it yet: the 3D view's own. */
+export const setShapesWaiting = (asked: (file: string) => boolean): void => {
+	waiting = asked;
+};
+/** Whether shapes drawn in the place `file` of the project that is open are not in it yet. */
+export const shapesWaitIn = (file: string): boolean => waiting?.(file) ?? false;
+
 /** Forgets the shape the Model at `index` was made from: its parts stay, and it is a Model like any other. */
 export const forgetShape = (stamp: string, index: number, wanted?: () => void): Promise<boolean> =>
 	asked({ action: "forgetShape", stamp, indexes: [index] }, wanted);

@@ -500,3 +500,46 @@ describe("what hangs", () => {
 		for (const f of shapes) for (const { y } of hangsIn(f)) expect(y).toBeCloseTo(9, 2);
 	});
 });
+
+describe("Escape in Shapes", () => {
+	const words = (on: Rubbing) => {
+		(on.session as unknown as { tell(): void }).tell();
+		return on.session.getState().said;
+	};
+	const leaves = (on: Rubbing) => {
+		let left = 0;
+		(on.session as unknown as { host: { over(): void } }).host.over = () => {
+			left++;
+		};
+		return () => left;
+	};
+
+	it("puts down one thing at a time, and never leaves with work that is not in the place", () => {
+		const on = open([strokeOf(LINES[0].s)]);
+		const left = leaves(on);
+		on.sculpture.choose(0);
+		on.session.tool("edit");
+		on.session.setOpen("pen");
+		on.session.stepOut();
+		expect(on.session.getState().open).toBeNull();
+		on.session.stepOut();
+		expect(on.sculpture.pick).toBe(-1);
+		on.session.stepOut();
+		expect(on.sculpture.tool).toBe("draw");
+		for (let i = 0; i < 3; i++) on.session.stepOut();
+		expect(left()).toBe(0);
+		expect(words(on)).toBe("Your shapes are not in the place yet. Done puts them there.");
+		expect(on.sculpture.shapes).toHaveLength(1);
+		// With its own button it is left, and they are kept.
+		on.session.close();
+		expect(left()).toBe(1);
+		expect(on.sculpture.waits).toBe(true);
+	});
+	it("leaves where nothing waits", () => {
+		const on = open([]);
+		const left = leaves(on);
+		on.session.tool("draw");
+		on.session.stepOut();
+		expect(left()).toBe(1);
+	});
+});

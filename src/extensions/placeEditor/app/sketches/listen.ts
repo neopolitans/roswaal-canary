@@ -35,7 +35,7 @@ export function listenSketchKeys(session: SketchSession): () => void {
 		undo: () => session.step("undo"),
 		redo: () => session.step("redo"),
 		done: once(() => session.close()),
-		back: () => session.letGo() || session.close(),
+		back: (again) => !again && (session.letGo() || session.close()),
 		hold: () => session.hands.holdSpace(true),
 	});
 }

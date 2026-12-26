@@ -88,7 +88,7 @@ export function listenShapeKeys(session: ShapesSession): () => void {
 		duplicate: (again) => !again && session.duplicate(),
 		delete: () => session.remove(),
 		make: (again) => !again && void session.make(),
-		back: () => session.letGo() || session.close(),
+		back: (again) => !again && session.stepOut(),
 		hold: () => session.hands.holdSpace(true),
 	});
 }

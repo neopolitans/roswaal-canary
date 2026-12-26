@@ -48,6 +48,7 @@ import { modelOf, placeKey } from "../../../app/placeFile.js";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
 import { MODEL_FILES, modelsAmong, offerModels } from "../../../app/placeModels.js";
 import { onPlaceServer, placeQueueAsked, placeQueueBusy } from "../../../app/placeQueue.js";
+import { setShapesWaiting } from "../../../app/placeShapes.js";
 import { usePreviewGlobalWind } from "../../../app/previewWindOn.js";
 import { useRoswaalObjects, useSketchbookEffect } from "../../../app/roswaalObjectsOn.jsx";
 import { SliderField } from "../../../app/SliderField.jsx";
@@ -107,6 +108,7 @@ import { placeScene } from "./sceneApi.js";
 import { type DrawnIn, drawnIn } from "./sceneDrawn.js";
 import { shapeGestures } from "./shapes/gestures.js";
 import { ShapesMode } from "./shapes/ShapesMode.jsx";
+import { hasSculpture } from "./shapes/sculpture.js";
 import { sketchGestures } from "./sketches/gestures.js";
 import { SketchesMode } from "./sketches/SketchesMode.jsx";
 import { TileDock } from "./TileDock.jsx";
@@ -346,6 +348,11 @@ export function Viewport({
 	useEffect(() => {
 		controller.treeWanted = onTreeWanted ?? null;
 	}, [controller, onTreeWanted]);
+
+	useEffect(
+		() => setShapesWaiting((file) => hasSculpture(`${api.projectRoot() ?? ""}|${file}`)),
+		[],
+	);
 
 	/** Reads the host's place into the view: see `hostReader`. */
 	const read = useRef<((how: Reading, stamp: string | null) => void) | null>(null);

@@ -2017,9 +2017,21 @@ export class ShapesSession {
 		if (this.looping) this.loop(false);
 		else if (this.hands.look) this.look(false);
 		else if (this.open) this.setOpen(null);
+		else if (this.tidied?.edit) this.tidyEdit(false);
 		else if (this.sculpture.tool === "edit" && this.editing.out()) this.changed();
+		else if (this.sculpture.pick >= 0) {
+			this.sculpture.choose(-1);
+			this.changed();
+		} else if (this.sculpture.tool !== "draw") this.tool("draw");
 		else return false;
 		return true;
+	}
+	/** Esc: one step out each time. It never leaves with work that is not in the place. */
+	stepOut(): void {
+		if (this.letGo() || this.making) return;
+		if (this.sculpture.waits)
+			this.say("Your shapes are not in the place yet. Done puts them there.");
+		else this.close();
 	}
 
 	close(): void {

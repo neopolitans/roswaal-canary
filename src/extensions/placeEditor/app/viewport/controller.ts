@@ -1301,8 +1301,16 @@ export class ViewportController {
 		this.drag = null;
 		this.endTile();
 		// Another place has shapes of its own, and sketches.
-		this.endShapes(true);
+		const same = this.shapesIn.file === this.placeFile;
+		const left = !same && this.state.shaping && hasSculpture(this.shapesIn.key);
+		this.endShapes(same);
 		this.endSketch(true);
+		if (left)
+			showToast({
+				title: "Your shapes are waiting",
+				detail: `They are kept with ${this.shapesIn.file.split("/").pop()}.`,
+				icon: "shapes",
+			});
 		this.ahead = false;
 		this.aheadOf = null;
 		this.placeGiven = place;
@@ -3999,6 +4007,8 @@ export class ViewportController {
 	private shapesOver: (() => void) | null = null;
 	/** They were out as the view went, and are again when there is one. */
 	private shapesOut = false;
+	/** The place those that are out are of. */
+	private shapesIn = { file: "", key: "" };
 	/** The project the place's file is in: with `placeFile`, whose shapes they are. */
 	placeProject = "";
 
@@ -4047,6 +4057,18 @@ export class ViewportController {
 				this.viewHands?.take(id, type, t, x, y),
 			onStick: (id: number) => this.thumbs.has(id),
 		};
+	}
+
+	/** Puts Shapes away for another tool; false, and it says so, with work in it that is not in the place. */
+	private leavesShapes(): boolean {
+		const { shaping } = this.state;
+		if (!shaping) return true;
+		if (hasSculpture(this.shapesIn.key)) {
+			shaping.say("Your shapes are not in the place yet. Done first, then Sketch.");
+			return false;
+		}
+		shaping.close();
+		return this.state.shaping === null;
 	}
 
 	/** `begin` at once where the place may be changed; else once that is agreed to: before hours are drawn, and not after them. */
@@ -4126,6 +4148,13 @@ export class ViewportController {
 			settled: () => this.alone && this.giveGrid(),
 			over: (drawn) => {
 				this.endShapes();
+				if (this.hasShapes())
+					showToast({
+						title: "Your shapes are waiting",
+						detail: "They are not in the place yet. Press to open them.",
+						icon: "shapes",
+						onClick: () => !this.away && this.act("shapes"),
+					});
 				// Nothing of the place was shown, and what was is put away.
 				if (this.isolation?.bare && this.isolation.roots.length === 0) this.showWhole();
 				else if (!drawn && this.view && this.place) this.view.setScene(this.place);
@@ -4149,6 +4178,7 @@ export class ViewportController {
 			// Select, where no tool was out: what is made is picked, and to be worked on.
 			this.set({ tool: tool ?? "select", boxSelect });
 		};
+		this.shapesIn = { file: this.placeFile, key: this.shapesOf() };
 		this.set({ shaping: session, tool: null, boxSelect: false });
 		this.drawPivot();
 		this.refreshSelection();
@@ -5123,8 +5153,8 @@ export class ViewportController {
 	act(id: OwnAction): void {
 		// Tiling, the camera's keys, the axes' and Isolate's alone; Esc is heard in listenTile.
 		const meanwhile: OwnAction[] = ["space", "focus", "fit", "isolate", "stats"];
-		const own = this.state.sketching ? "sketches" : "shapes";
-		if ((this.state.tiling || this.away) && !meanwhile.includes(id) && id !== own) return;
+		const modes = this.state.tiling ? [] : ["shapes", "sketches"];
+		if ((this.state.tiling || this.away) && ![...meanwhile, ...modes].includes(id)) return;
 		switch (id) {
 			case "box":
 				return this.setBoxSelect(!this.state.boxSelect);
@@ -5147,10 +5177,13 @@ export class ViewportController {
 			case "stats":
 				return this.setStatsOverlay(!this.state.statsOverlay);
 			case "shapes":
+				// What is sketched is kept as it is drawn.
+				this.state.sketching?.close();
 				return this.state.shaping
 					? this.state.shaping.close()
 					: this.agreed(() => this.startShapes());
 			case "sketches":
+				if (!this.leavesShapes()) return;
 				return this.state.sketching ? this.state.sketching.close() : this.startSketch();
 			default:
 				return this.chooseTool(id);

@@ -1,0 +1,168 @@
+/**
+ * Sketches: lines drawn in a place's own space, to say what words and parts
+ * are too slow for. They are kept with the project (`sketchFile.ts`) and are
+ * never part of the place: not in its file, and never in a game.
+ *
+ * Nothing in one is changed once it is made. A change makes a sketch that
+ * shares all it did not touch, so a step to undo is no more than the one
+ * before it, kept.
+ */
+
+import type { Vec } from "../flow/recipe.js";
+import { jointsOf, POINT } from "./line.js";
+
+/** What draws a line. */
+export type LineKind = "pencil";
+export const LINE_KINDS: readonly LineKind[] = ["pencil"];
+
+export interface SketchLine {
+	kind: LineKind;
+	/** "#rrggbb". */
+	colour: string;
+	/** Studs across, at a middling press. */
+	wide: number;
+	/** How much of it shows, 0 to 1. */
+	strong: number;
+	/** Its points, `POINT` numbers each: see `line.ts`. */
+	points: Float64Array;
+}
+
+export interface SketchLayer {
+	name: string;
+	/** How much of it shows, 0 to 1. */
+	strong: number;
+	hidden: boolean;
+	lines: readonly SketchLine[];
+}
+
+/** A flat sheet standing in the place. */
+export interface Paper {
+	/** Its middle, and its ways: to the right on it, and up it. */
+	at: Vec;
+	right: Vec;
+	up: Vec;
+	/** Studs across and up. */
+	size: readonly [number, number];
+	/** How solid it is, 0 to 1. */
+	solid: number;
+}
+
+/** One paper with what is drawn on it; or, with no paper, the lines that lie in the place itself. */
+export interface SketchPage {
+	/** Its own while the page is open, and not kept. */
+	id: number;
+	name: string;
+	hidden: boolean;
+	paper: Paper | null;
+	layers: readonly SketchLayer[];
+}
+
+export interface Sketch {
+	pages: readonly SketchPage[];
+}
+
+export const EMPTY_SKETCH: Sketch = { pages: [] };
+
+/** The most there may be of each: past it a line is not added, and a file is not read. */
+export const SKETCH_MOST = { pages: 64, layers: 64, lines: 20_000, points: 8000 };
+
+let ids = 0;
+export const pageId = (): number => ++ids;
+
+export const newLayer = (lines: readonly SketchLine[] = []): SketchLayer => ({
+	name: "Lines",
+	strong: 1,
+	hidden: false,
+	lines,
+});
+
+/** The way out of a paper, to whoever reads it. */
+export const outOf = ({ right: r, up: u }: Paper): Vec => [
+	r[1] * u[2] - r[2] * u[1],
+	r[2] * u[0] - r[0] * u[2],
+	r[0] * u[1] - r[1] * u[0],
+];
+
+/** Where a place on a paper is in the world. */
+export const onPaper = ({ at, right, up }: Paper, x: number, y: number): Vec => [
+	at[0] + right[0] * x + up[0] * y,
+	at[1] + right[1] * x + up[1] * y,
+	at[2] + right[2] * x + up[2] * y,
+];
+
+export const lineCount = (sketch: Sketch): number =>
+	sketch.pages.reduce((n, { layers }) => n + layers.reduce((m, l) => m + l.lines.length, 0), 0);
+
+export const withPage = (sketch: Sketch, page: SketchPage): Sketch => ({
+	pages: [...sketch.pages, page],
+});
+export const withoutPage = (sketch: Sketch, id: number): Sketch => ({
+	pages: sketch.pages.filter((page) => page.id !== id),
+});
+export const changedPage = (
+	sketch: Sketch,
+	id: number,
+	change: (page: SketchPage) => SketchPage,
+): Sketch => ({ pages: sketch.pages.map((page) => (page.id === id ? change(page) : page)) });
+
+/** The last layer's lines of page `id` made other ones. */
+export const withLines = (
+	sketch: Sketch,
+	id: number,
+	change: (lines: readonly SketchLine[]) => readonly SketchLine[],
+): Sketch =>
+	changedPage(sketch, id, (page) => ({
+		...page,
+		layers: page.layers.map((layer, i) =>
+			i === page.layers.length - 1 ? { ...layer, lines: change(layer.lines) } : layer,
+		),
+	}));
+
+/** The lines of `a` that are not in `b`, each with the page it is on. */
+export function linesGone(a: Sketch, b: Sketch): { page: SketchPage; line: SketchLine }[] {
+	const still = new Set<SketchLine>();
+	for (const { layers } of b.pages)
+		for (const { lines } of layers) for (const line of lines) still.add(line);
+	return a.pages.flatMap((page) =>
+		page.layers.flatMap(({ lines }) =>
+			lines.filter((line) => !still.has(line)).map((line) => ({ page, line })),
+		),
+	);
+}
+
+/** How fine a line's places are kept, studs: far finer than it is wide. */
+export const stepOf = (wide: number): number => Number((wide / 50).toPrecision(2));
+/** And its first place; and its press and lean, as shares of 1. */
+export const FIRST_STEP = 1e4;
+export const PRESS_STEP = 100;
+
+/**
+ * The line as it is kept: its points on the grid the file has, so that what is
+ * drawn now is what is drawn when it is read again.
+ */
+export function keptLine(line: SketchLine): SketchLine {
+	const wide = Number(line.wide.toPrecision(4));
+	const step = stepOf(wide);
+	const { points: from } = line;
+	const points = new Float64Array(from.length);
+	const first = [0, 1, 2].map((k) => Math.round(from[k] * FIRST_STEP) / FIRST_STEP);
+	for (let i = 0; i < from.length; i++) {
+		const k = i % POINT;
+		points[i] =
+			k < 3
+				? first[k] + Math.round((from[i] - first[k]) / step) * step
+				: Math.round(Math.min(1, Math.max(0, from[i])) * PRESS_STEP) / PRESS_STEP;
+	}
+	return { ...line, wide, strong: Number(line.strong.toFixed(2)), points };
+}
+
+const joints = new WeakMap<SketchLine, Float32Array>();
+/** The joints it is drawn by, worked out once. */
+export function lineJoints(line: SketchLine): Float32Array {
+	let made = joints.get(line);
+	if (!made) {
+		made = jointsOf(line.points, line.wide);
+		joints.set(line, made);
+	}
+	return made;
+}

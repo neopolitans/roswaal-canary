@@ -75,6 +75,7 @@ const SAMPLES: [
 	["GET /place", () => ({})],
 	["GET /place/instance", (a) => ({ stamp: stampOf(a), index: "0" })],
 	["GET /place/scene", (a) => ({ stamp: stampOf(a) })],
+	["GET /place/sketches", () => ({ file: "place.rbxl" })],
 	["GET /place/terrain", (a) => ({ stamp: stampOf(a) })],
 	[
 		"GET /place/terrain/hit",

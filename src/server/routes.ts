@@ -244,6 +244,7 @@ import {
 	moveMetaFile,
 	outputsOf,
 } from "./reshape.js";
+import { followSketches } from "./sketches.js";
 import { addFromWally, installGithub, installZip, packageUses, removePackage } from "./wally.js";
 
 export { type ErrorBody, errorResponse, HttpError, UserError } from "./errors.js";
@@ -1832,6 +1833,7 @@ export class ApiSession {
 				const abs = safeJoin(project.root, file);
 				await fs.mkdir(path.dirname(abs), { recursive: true });
 				await fs.copyFile(safeJoin(project.root, inUse), abs);
+				await followSketches(project.root, inUse, file, "copy");
 				return { file };
 			},
 
@@ -1864,12 +1866,14 @@ export class ApiSession {
 					const waiting = await freePlaceName(project.root, path.posix.basename(inUse));
 					await fs.mkdir(path.dirname(safeJoin(project.root, waiting)), { recursive: true });
 					await fs.rename(safeJoin(project.root, inUse), safeJoin(project.root, waiting));
+					await followSketches(project.root, inUse, waiting);
 				}
 				// One beside the place in use stays where it is.
 				if (dest !== target) {
 					if (await exists(safeJoin(project.root, dest)))
 						throw new HttpError(409, `${dest} is there already.`);
 					await fs.rename(safeJoin(project.root, target), safeJoin(project.root, dest));
+					await followSketches(project.root, target, dest);
 				}
 				await writeConfig(project.root, { ...project.config, place: dest }, this.version);
 				if (inUse) this.holdPlace(project, inUse, null);

@@ -7,12 +7,24 @@ import type { OpenProject } from "./config.js";
 import { walkFiles } from "./files.js";
 import { fs } from "./host.js";
 import { PLACE_BACKUPS } from "./place.js";
+import { SKETCHES_END } from "./sketches.js";
 
 /**
  * The extensions a Roswaal project is made of: the graphs, the maps, the
- * packs, the config, the generated Luau and the Rojo project beside it.
+ * packs, the config, the generated Luau, the Rojo project beside it, and the
+ * sketches of its places.
  */
-const EXPORTABLE = [".nodescript", ".nodemap", ".luau", ".lua", ".json", ".toml", ".md", ".txt"];
+const EXPORTABLE = [
+	".nodescript",
+	".nodemap",
+	".luau",
+	".lua",
+	".json",
+	".toml",
+	".md",
+	".txt",
+	SKETCHES_END,
+];
 
 /**
  * Every text file in the project, for handing the whole thing over at once.

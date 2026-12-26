@@ -9,11 +9,13 @@
  */
 
 import { isModelFile, stampFile } from "../../../core/rbx/modelName.js";
+import { readSketch, sketchMark } from "../../../core/sketches/sketchFile.js";
 import { handOver } from "../../../core/wire.js";
 import { HttpError, UserError } from "../../../server/errors.js";
 import { fields, query, type RouteRequest, text } from "../../../server/request.js";
 import type { RobloxAccount } from "../../../server/roblox/signin.js";
 import type { LoadedPlace } from "../../../server/routes.js";
+import { readSketches, sketchesOf, writeSketches } from "../../../server/sketches.js";
 import type { ExtensionContext } from "../../server.js";
 import { isolateLight, modelScene } from "../core/isolate.js";
 import { type LightingParams, readLighting } from "../core/lighting.js";
@@ -64,6 +66,9 @@ function vector3Of(v: string | undefined): number[] | undefined {
 	const n = (v ?? "").split(",").map(Number);
 	return n.length === 3 && n.every(Number.isFinite) ? n : undefined;
 }
+
+/** The most letters of a sketch file: a few hundred thousand points. */
+const MOST_SKETCH = 24_000_000;
 
 /** The farthest `GET /place/terrain/hit` walks, in studs: a hit is wanted near the camera. */
 const MOST_HIT_STUDS = 256;
@@ -307,6 +312,42 @@ export function placeEditorRoutes(
 					materials: data.materials && handOver(data.materials),
 				},
 			};
+		},
+
+		/**
+		 * What is sketched in the place or model `file` (`src/core/sketches/`),
+		 * as its own file has it, which is never the place's; null for none.
+		 */
+		"GET /place/sketches": async (req) => ({
+			text: await readSketches(ctx.project().root, query(req, "file")),
+		}),
+
+		/**
+		 * Keeps `text` as that, or with null has it gone. `was` is what the
+		 * sender last read or wrote: a 409 where another window has written
+		 * something else since, and nothing is written.
+		 */
+		"PUT /place/sketches": async (req) => {
+			const { root } = ctx.project();
+			const {
+				file = "",
+				text: next,
+				was,
+			} = fields<{ file: string; text: unknown; was: unknown }>(req);
+			const kept = sketchesOf(String(file));
+			if (!kept) throw new HttpError(400, "`file` is the place or model it is sketched in.");
+			if (next !== null && (typeof next !== "string" || next.length > MOST_SKETCH))
+				throw new HttpError(400, "`text` is a sketch file, or null.");
+			if (next !== null) {
+				const read = readSketch(next);
+				if ("problem" in read)
+					throw new HttpError(422, `The sketch cannot be kept: ${read.problem}.`);
+			}
+			const now = await readSketches(root, String(file));
+			if (typeof was !== "string" || was !== sketchMark(now))
+				throw new HttpError(409, "The sketches were changed in another window.");
+			await writeSketches(root, kept, next);
+			return { mark: sketchMark(next) };
 		},
 
 		/**

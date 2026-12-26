@@ -2682,7 +2682,13 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 	// A Roswaal object of a class known here is headed by that class; the
 	// instance dragged out, and Roblox's page for it, are the Folder's.
 	const shownAs = roswaalShown(target.roswaal, roswaalOn);
-	const shownClass = shownAs ?? (target.shape ? SHAPE_CLASS : target.className);
+	const [info, setInfo] = useState<PlaceInstanceInfo | null>(null);
+	// By what was read of it last: it may have been kept as parts since it was picked.
+	const lastRead = info && info.index === target.index ? info : null;
+	const isShaped = lastRead
+		? lastRead.properties.some((p) => p.category === "Attributes" && p.name === FORGET.name)
+		: target.shape === true;
+	const shownClass = shownAs ?? (isShaped ? SHAPE_CLASS : target.className);
 	const ofModel = modelOf(stampFile(target.stamp)) !== null;
 	const inFile = ofModel ? "model file" : "place file";
 	const [about, setAbout] = useState(false);
@@ -2716,7 +2722,6 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 				]
 			: null,
 	);
-	const [info, setInfo] = useState<PlaceInstanceInfo | null>(null);
 	const [problem, setProblem] = useState<string | null>(null);
 	/** The property being written, and the last change refused, by property name. */
 	const [busy, setBusy] = useState<string | null>(null);
@@ -3042,12 +3047,12 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 	}, [target.stamp, parentIndex]);
 
 	const graph = target.file ? graphFor(target.file) : undefined;
-	const shownInfo = info && info.index === target.index ? info : null;
+	const shownInfo = lastRead;
 	const roswaal = roswaalOn && shownInfo ? roswaalSection(shownInfo) : null;
 	// A Roswaal object is described as what it is, where Roblox's line is the Folder's.
 	const summary = shownAs
 		? `${ROSWAAL_CLASSES[shownAs].description} Roswaal's own: other apps and games see a Folder.`
-		: target.shape
+		: isShaped
 			? "Made in Shapes, and edited there again. Other apps and games see a Model."
 			: shownInfo?.summary;
 	const classGlyphOf = (size: number) =>
@@ -3182,18 +3187,18 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 				{!next && summary && <p className="place-summary">{withCode(summary)}</p>}
 				{!next && !editable && <p className="place-note place-readonly">{READ_ONLY}</p>}
 				{!next && target.className === "Terrain" && <p className="place-note">{TERRAIN_NOTE}</p>}
-				{target.shape && (
+				{isShaped && (
 					<div className="place-owner">
 						<EditShapes stamp={target.stamp} items={[target.index]} onOpenPlace={onOpenPlace} />
 						{editable && shownInfo?.attributes && (
 							<button
 								type="button"
 								className="tb"
-								title="Keep the parts as they are, as a Model"
+								title="Its parts stay as they are, in a plain Model: no shape to edit any more"
 								disabled={busy !== null}
 								onClick={() => void removeAttribute(FORGET.name)}
 							>
-								Forget shape
+								Keep as parts
 							</button>
 						)}
 					</div>

@@ -1225,6 +1225,17 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 						onClick={() => controller.setScaleBoth(!state.scaleBoth)}
 					/>
 				)}
+				<Tile
+					icon="shapes"
+					label="Shapes"
+					title={
+						controller.hasShapes()
+							? "Shapes: go on with those not made yet (5)"
+							: "Shapes: draw paths, ropes and rings out of parts (5)"
+					}
+					className={cx(controller.hasShapes() && "shapes-kept")}
+					onClick={() => controller.act("shapes")}
+				/>
 				{/* Esc's job, where a touch screen has no keys. */}
 				<span className="vp-clear">
 					<Tile

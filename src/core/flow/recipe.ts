@@ -97,9 +97,13 @@ export interface PathPoint {
 	n?: Vec;
 	/** The line turns a corner here. */
 	sharp?: boolean;
-	/** A pencil's pressure, times the width, and its lean, 0 to 1. */
+	/** Times the width here, as a pencil was pressed or it was pulled wider, and how far that leaned, 0 to 1. */
 	w?: number;
 	t?: number;
+	/** Its own turn about the line, and its own tip, in degrees more than the style's; and times the thickness. */
+	roll?: number;
+	lean?: number;
+	thick?: number;
 }
 
 export const PATH_PIECES = ["plate", "rope", "scale", "round", "bead", "fin"] as const;
@@ -185,6 +189,9 @@ export interface Ring {
 	rz: number;
 	x: number;
 	z: number;
+	/** Degrees it is turned about its own middle, the cloth with it, and tilted out of level: about X and about Z at once. */
+	turn?: number;
+	tilt?: [number, number];
 	/** The cloth creases here. */
 	sharp?: boolean;
 	o?: Outline;
@@ -274,6 +281,10 @@ const DEGREES = 0.01;
 const PLACE: Range = [-100_000, 100_000, STUDS];
 const AXIS: Range = [-1, 1, 1e-7];
 const T: Range = [0, 1, SHARE];
+
+/** Degrees round, and degrees out of true. */
+const SPIN: Range = [-3600, 3600, DEGREES];
+const LEAN: Range = [-80, 80, DEGREES];
 
 /** How many of each thing a recipe holds. */
 export const FLOW_COUNTS = {
@@ -517,12 +528,19 @@ function pathOf(from: Loose): PathShape {
 			const n = q.n === undefined ? undefined : vec(q.n, AXIS, "A point's facing");
 			const w = q.w === undefined ? 1 : number(q.w, [0.01, 10, STUDS], "A point's width");
 			const t = q.t === undefined ? 0 : number(q.t, [-1, 1, STUDS], "A point's lean");
+			const roll = q.roll === undefined ? 0 : number(q.roll, SPIN, "A point's roll");
+			const lean = q.lean === undefined ? 0 : number(q.lean, LEAN, "A point's lean");
+			const thick =
+				q.thick === undefined ? 1 : number(q.thick, [0.05, 20, STUDS], "A point's thickness");
 			return {
 				p: vec(q.p, PLACE, "A point"),
 				...(n?.some((x) => Math.abs(x) > 1e-3) ? { n } : {}),
 				...(flag(q.sharp, false, "A corner") ? { sharp: true } : {}),
 				...(w === 1 ? {} : { w }),
 				...(t === 0 ? {} : { t }),
+				...(roll ? { roll } : {}),
+				...(lean ? { lean } : {}),
+				...(thick === 1 ? {} : { thick }),
 			};
 		}),
 		...(flag(from.closed, false, "Closed") ? { closed: true } : {}),
@@ -574,6 +592,11 @@ function outlineOf(v: unknown): Outline {
 	return out;
 }
 
+function tiltOf(v: unknown): [number, number] {
+	if (!Array.isArray(v) || v.length !== 2) return refuse("A ring's tilt is not two numbers");
+	return [number(v[0], LEAN, "A ring's tilt"), number(v[1], LEAN, "A ring's tilt")];
+}
+
 function ringsOf(from: Loose): RingsShape {
 	const s = object(from.s ?? {}, "The style");
 	const curves = s.curves === undefined ? undefined : curvesOf(s.curves, RINGS_CURVES);
@@ -583,12 +606,16 @@ function ringsOf(from: Loose): RingsShape {
 		rings: list(from.rings, FLOW_COUNTS.rings, "Rings").map((one) => {
 			const g = object(one, "A ring");
 			const o = g.o === undefined || g.o === null ? undefined : outlineOf(g.o);
+			const turn = g.turn === undefined ? 0 : number(g.turn, SPIN, "A ring's turn");
+			const tilt = g.tilt === undefined ? undefined : tiltOf(g.tilt);
 			return {
 				y: number(g.y, PLACE, "A ring's height"),
 				rx: number(g.rx, size, "A ring's width"),
 				rz: number(g.rz, size, "A ring's depth"),
 				x: g.x === undefined ? 0 : number(g.x, PLACE, "A ring's middle"),
 				z: g.z === undefined ? 0 : number(g.z, PLACE, "A ring's middle"),
+				...(turn ? { turn } : {}),
+				...(tilt?.some((v) => v !== 0) ? { tilt } : {}),
 				...(flag(g.sharp, false, "A crease") ? { sharp: true } : {}),
 				...(o && !(o.kind === "round" && !o.rot) ? { o } : {}),
 			};

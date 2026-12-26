@@ -201,6 +201,31 @@ export function someLoop(seed: number, style: Partial<PathStyle> = {}): PathShap
 	return shapeOf(r, pts, style, true);
 }
 
+/** The same shape with its rings turned and tilted each its own way, or its points rolled, leant, widened and thickened. */
+export function posed<F extends PathShape | RingsShape>(f: F, seed: number, most = 35): F {
+	const r = random(seed + 63);
+	const either = (v: number) => (r() * 2 - 1) * v;
+	if (f.type === "rings")
+		return tidy({
+			...f,
+			rings: f.rings.map((ring) => ({
+				...ring,
+				...(r() < 0.6 ? { turn: either(60) } : {}),
+				...(r() < 0.7 ? { tilt: [either(most), either(most)] as [number, number] } : {}),
+			})),
+		});
+	return tidy({
+		...f,
+		pts: f.pts.map((q) => ({
+			...q,
+			...(r() < 0.5 ? { roll: either(90) } : {}),
+			...(r() < 0.5 ? { lean: either(25) } : {}),
+			...(r() < 0.5 ? { w: 0.4 + r() * 1.6 } : {}),
+			...(r() < 0.5 ? { thick: 0.4 + r() * 1.6 } : {}),
+		})),
+	});
+}
+
 /** The same shape with curves and colours of many stops, their spreads too. */
 export function varied<F extends PathShape | RingsShape>(f: F, seed: number): F {
 	const r = random(seed + 31);

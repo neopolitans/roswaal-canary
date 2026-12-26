@@ -105,6 +105,7 @@ describe("what the menu is for", () => {
 			"Group as Folder",
 			"Ungroup",
 			"Isolate",
+			"Edit as RBXM",
 			"Save as RBXM…",
 			"Copy as JSON",
 			"Delete",
@@ -572,11 +573,12 @@ describe("the menu on empty space", () => {
 			text.indexOf("function PickedMenuView("),
 		);
 		expect([...menu.matchAll(/label: "([^"]+)"/g)].map((m) => m[1])).toEqual([
-			"Add to Workspace",
 			"Add Part",
 			"Add…",
 			"Insert model…",
 		]);
+		// And says so, or names the model file it adds to where that is open by itself.
+		expect(menu).toContain("label: menu.label");
 		expect(menu).toContain("{ workspace: true, aim: menu.aim");
 		expect(menu).toContain('run: () => insert("Part")');
 		expect(menu).toContain("run: () => onInsertModel(menu.aim)");

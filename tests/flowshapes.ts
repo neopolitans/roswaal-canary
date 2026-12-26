@@ -8,15 +8,29 @@ import type { FlowPiece } from "../src/core/flow/pieces.js";
 import {
 	type ColourStop,
 	type CurveStop,
+	FALL_STYLE,
+	type FallShape,
+	type FallStyle,
 	type FlowShape,
 	OUTLINE_KINDS,
 	type Outline,
 	type PathPoint,
 	type PathShape,
 	type PathStyle,
+	RIPPLES_STYLE,
 	type RingsShape,
 	type RingsStyle,
+	type RipplesShape,
+	type RipplesStyle,
 	readRecipe,
+	SWELL_STYLE,
+	type SwellShape,
+	type SwellStyle,
+	type Vec,
+	WAVE_STYLE,
+	type WaterPoint,
+	type WaveShape,
+	type WaveStyle,
 } from "../src/core/flow/recipe.js";
 
 export type V = readonly number[];
@@ -275,6 +289,112 @@ export function tapered(f: PathShape, seed: number): PathShape {
 		},
 	});
 }
+
+const stopsOf = (r: () => number, low: number, high: number, n = 4): CurveStop[] =>
+	Array.from({ length: n }, (_, i) => ({ t: i / (n - 1), v: low + r() * (high - low) }));
+
+/** A wave along a wandering line, or round one: any height, lean and curl, some of them changing along it. */
+export function someWave(seed: number, style: Partial<WaveStyle> = {}): WaveShape {
+	const r = random(seed + 2024);
+	const closed = r() < 0.25;
+	const n = closed ? 5 : 2 + Math.floor(r() * 5);
+	let a = r() * 6;
+	let p = [0, 0, 0];
+	const pts = Array.from({ length: n }, (_, i): WaterPoint => {
+		if (closed) {
+			const b = (i / n) * 2 * Math.PI;
+			return { p: [Math.sin(b) * (18 + r() * 6), 0, Math.cos(b) * (18 + r() * 6)] };
+		}
+		const point: WaterPoint = { p: [p[0], p[1], p[2]], sharp: r() < 0.15 };
+		a += (r() - 0.5) * 1.2;
+		const l = 6 + r() * 9;
+		p = add(p, [Math.sin(a) * l, 0, Math.cos(a) * l]);
+		return point;
+	});
+	const high = 2 + r() * 12;
+	return tidy({
+		type: "wave",
+		pts,
+		...(closed ? { closed } : {}),
+		s: {
+			...WAVE_STYLE,
+			high,
+			base: high * (0.7 + r() * 0.8),
+			lean: 0.2 + r() * 0.8,
+			curl: r() * 270,
+			hollow: r(),
+			lip: high * (0.04 + r() * 0.12),
+			breaks: r() < 0.5 ? "left" : "right",
+			ends: r() < 0.3 ? 0 : 0.1 + r() * 0.4,
+			piece: 1.2 + r() * 2,
+			rows: 4 + Math.floor(r() * 9),
+			thick: 0.15 + r() * 0.3,
+			vary: r(),
+			...(r() < 0.4 ? { curves: { high: stopsOf(r, 0, high), curl: stopsOf(r, 0, 270) } } : {}),
+			...style,
+		},
+	});
+}
+
+/** Water going over an edge, or from a point. */
+export function someFall(seed: number, style: Partial<FallStyle> = {}): FallShape {
+	const r = random(seed + 4048);
+	const drop = 4 + r() * 30;
+	const wide = 2 + r() * 20;
+	const from = r() < 0.4;
+	return tidy({
+		type: "fall",
+		pts: from
+			? [{ p: [0, drop, 0] }]
+			: [-1, 0, 1].map((x) => ({ p: [(x * wide) / 2, drop + r() * 0.4, r()] as Vec })),
+		way: [r() - 0.5, 0, 1],
+		s: {
+			...FALL_STYLE,
+			width: 0.6 + r() * 5,
+			drop,
+			speed: r() * 4,
+			spread: 0.5 + r() * 1.5,
+			strands: 1 + Math.floor(r() * (from ? 4 : 12)),
+			part: r(),
+			vary: r(),
+			fold: r() * 0.6,
+			run: r() < 0.3 ? 0 : r() * 3,
+			rows: 5 + Math.floor(r() * 12),
+			thick: 0.12 + r() * 0.3,
+			...(r() < 0.3 ? { curves: { width: stopsOf(r, 0.3, 2) } } : {}),
+			...style,
+		},
+	});
+}
+
+/** A patch of swell within any outline. */
+export function someSwell(seed: number, style: Partial<SwellStyle> = {}): SwellShape {
+	const r = random(seed + 8096);
+	return tidy({
+		type: "swell",
+		rx: 6 + r() * 14,
+		rz: 6 + r() * 14,
+		...(r() < 0.7 ? { edge: outline(r) } : {}),
+		s: {
+			...SWELL_STYLE,
+			high: r() * 4,
+			long: 4 + r() * 12,
+			way: r() * 360,
+			sharp: r(),
+			vary: r(),
+			piece: 1 + r() * 2,
+			...style,
+		},
+	});
+}
+
+/** The wake of a boat that has come round a bend. */
+export const someWake = (style: Partial<RipplesStyle> = {}): RipplesShape =>
+	tidy({
+		type: "ripples",
+		pts: [{ p: [-26, 0, 6] }, { p: [-12, 0, -1] }, { p: [2, 0, -2] }, { p: [16, 0, 2] }],
+		s: { ...RIPPLES_STYLE, first: 3.2, gap: 4.5, ...style },
+	});
 
 /** Whether `p` is inside a piece, with `near` allowed for rounding. */
 export function holds(q: FlowPiece, p: V, near: number): boolean {

@@ -14,6 +14,7 @@ import { type MouseEvent, type ReactNode, useLayoutEffect, useRef, useState } fr
 
 import { VERSION } from "../cli/version.js";
 import { Icon } from "./icons.jsx";
+import { TOUCH_SCREEN } from "./insertObject.js";
 import { Menu } from "./Menu.jsx";
 import { isPlainClick, MODE_GLYPH } from "./ModeStrip.jsx";
 import type { MenuSection } from "./menuModel.js";
@@ -21,6 +22,7 @@ import { useMedia } from "./Popout.jsx";
 import { MODES, switchMode } from "./pageHost.jsx";
 import { type Page, pageHref } from "./pages.js";
 import { MarkedLogo, markTooltip } from "./previewBuild.jsx";
+import { showsAlways, toggleShowKeys } from "./showkeys/toggle.js";
 
 /** What each window is called in the menu. */
 export const WINDOW_NAME: Record<Page, string> = {
@@ -34,6 +36,8 @@ export interface MarkMenuActions {
 	onProjects?: () => void;
 	onNewProject: () => void;
 	onSettings: () => void;
+	/** Show keys, on or off. Absent where there is no work to show them over, or no keys. */
+	keys?: { shown: boolean; toggle: () => void };
 	/** Before a window is gone to, the one in front included: the gallery closes. */
 	onLeave?: (to: Page) => void;
 }
@@ -70,7 +74,25 @@ export function markSections(current: Page, actions: MarkMenuActions): MenuSecti
 				},
 			})),
 		},
-		{ entries: [{ label: "Settings", icon: "settings", run: actions.onSettings }] },
+		{
+			entries: [
+				...(actions.keys
+					? [
+							{
+								label: "Show keys",
+								icon: "keyboard" as const,
+								title: "What you can press now, over the work (?)",
+								checked: actions.keys.shown,
+								hint: actions.keys.shown ? (
+									<Icon name="check" size={16} className="menu-tick" />
+								) : undefined,
+								run: actions.keys.toggle,
+							},
+						]
+					: []),
+				{ label: "Settings", icon: "settings", run: actions.onSettings },
+			],
+		},
 	];
 }
 
@@ -99,6 +121,8 @@ export function MarkMenu({ window: current, children, height = 17, ...actions }:
 	const [open, setOpen] = useState<{ byKey: boolean } | null>(null);
 	const bottom = useMedia(BOTTOM_SHEET);
 	const side = useMedia(SIDE_SHEET);
+	const touch = useMedia(TOUCH_SCREEN);
+	const hasKeys = !touch && current !== "docs" && actions.onProjects !== undefined;
 
 	// Ahead of the menu's own listener, which is added after this one and
 	// closes it: Escape is the menu's alone, or the gallery behind it would
@@ -153,7 +177,10 @@ export function MarkMenu({ window: current, children, height = 17, ...actions }:
 					className="mark-menu"
 					sheet={bottom ? "bottom" : side ? "side" : undefined}
 					focusFirst={open.byKey}
-					sections={markSections(current, actions)}
+					sections={markSections(current, {
+						...actions,
+						...(hasKeys ? { keys: { shown: showsAlways(), toggle: toggleShowKeys } } : {}),
+					})}
 					head={
 						<div className="mark-menu-head">
 							<MarkedLogo height={20} />

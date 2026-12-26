@@ -78,6 +78,7 @@ import {
 	PREVIEW_SCALE,
 	type Preferences,
 	previewScaleOf,
+	SHOW_KEYS_CHOICES,
 	WHEEL_CHOICES,
 	WIRE_STYLES,
 } from "./preferences.js";
@@ -1091,7 +1092,7 @@ function ExperimentalSettings({ prefs, onPrefs }: SettingsPanelProps) {
 
 function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 	return (
-		<Page id="workspace" note="The layout, saving, and what opens first.">
+		<Page id="workspace" note="The layout, the keys shown, saving, and what opens first.">
 			<Group title="Layout">
 				<Row label="New Layout" help="Off brings back the Legacy Layout." setting="nextLayout">
 					<Toggle
@@ -1100,6 +1101,42 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 						label={prefs.nextLayout ? "On" : "Off"}
 					/>
 				</Row>
+			</Group>
+
+			<Group title="Show keys">
+				<Row
+					label="Show keys"
+					help={SHOW_KEYS_CHOICES.find((c) => c.value === prefs.showKeys)?.what ?? ""}
+					setting="showKeys"
+				>
+					<div className="segmented">
+						{SHOW_KEYS_CHOICES.map((c) => (
+							<button
+								key={c.value}
+								className={prefs.showKeys === c.value ? "on" : ""}
+								title={c.what}
+								onClick={() => onPrefs({ showKeys: c.value })}
+							>
+								{c.label}
+							</button>
+						))}
+					</div>
+				</Row>
+				{prefs.showKeys !== "off" && (
+					<Row label="Corner" help="Where the keys are shown.">
+						<div className="segmented">
+							{(["left", "right"] as const).map((side) => (
+								<button
+									key={side}
+									className={prefs.showKeysSide === side ? "on" : ""}
+									onClick={() => onPrefs({ showKeysSide: side })}
+								>
+									{side === "left" ? "Left" : "Right"}
+								</button>
+							))}
+						</div>
+					</Row>
+				)}
 			</Group>
 
 			<Group title="Saving">

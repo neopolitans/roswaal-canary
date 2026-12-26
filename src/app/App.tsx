@@ -124,6 +124,7 @@ import {
 	insertKey,
 	requestInsert,
 	TOUCH_SCREEN,
+	takePendingInsert,
 } from "./insertObject.js";
 import { isTextEntry } from "./keys.js";
 import { LayoutNotice } from "./LayoutNotice.jsx";
@@ -177,12 +178,21 @@ import {
 	reopenPanel,
 	showTab,
 } from "./panels.js";
-import { hasPlaceActor, requestTreeAction } from "./placeActions.js";
+import {
+	hasPlaceActor,
+	openModelFiles,
+	requestTreeAction,
+	setModelOpener,
+	takePendingTreeAction,
+} from "./placeActions.js";
 import { forgetPlaceCameras } from "./placeCamera.js";
 import { deleteKey } from "./placeDelete.js";
+import { isModelFile, isVersionOf, placeKey, placeKeyAt } from "./placeFile.js";
+import { forgetFollowed } from "./placeFollow.js";
 import { pickedKey } from "./placeGroup.js";
 import {
 	grouped,
+	historyOf,
 	EMPTY as NO_PLACE_HISTORY,
 	placeHasKeys,
 	seen,
@@ -190,7 +200,13 @@ import {
 	setPlaceInFront,
 	watchPlaceFocus,
 } from "./placeHistory.js";
-import { carriesFiles, modelsAmong, offerModels } from "./placeModels.js";
+import {
+	carriesFiles,
+	MODEL_FILES,
+	modelsAmong,
+	offerModels,
+	takePendingModels,
+} from "./placeModels.js";
 import { placeClassAt, readInstances, readOutline, rememberOutline } from "./placeOutline.js";
 import {
 	PlaceRefusal,
@@ -200,7 +216,15 @@ import {
 	setPlacePredictor,
 } from "./placeQueue.js";
 import { setPlaceRenamer } from "./placeRename.js";
-import { placeSaveState, saveKey, usePlaceSave } from "./placeSave.js";
+import {
+	modelFactsOf,
+	placeSaveState,
+	saveKey,
+	unsavedModels,
+	useModelFacts,
+	usePlaceSave,
+	useUnsavedModels,
+} from "./placeSave.js";
 import { isMac, readPreferences, wheelAction } from "./preferences.js";
 import { MarkedLogo, SiteBanner } from "./previewBuild.jsx";
 import { setPreviewGlobalWindOn } from "./previewWindOn.js";
@@ -210,6 +234,7 @@ import { setProjectFunctions, setProjectTypes } from "./projectTypes.js";
 import { askingVersion, setVersionAsker, takeRefusedProject } from "./projectVersion.js";
 import { RefactorPanel } from "./RefactorPanel.jsx";
 import { forget, lastProject, remember } from "./recents.js";
+import { cancelRefPick } from "./refPick.js";
 import { setRobloxStatus } from "./robloxAccount.js";
 import { setRoswaalObjectsOn, setSketchbookEffectOn } from "./roswaalObjectsOn.jsx";
 import { SelectionBar } from "./SelectionBar.jsx";
@@ -239,6 +264,7 @@ import { dataModelField, useProjectActions } from "./useProjectActions.js";
 import { SpecifierHints, VariablesPanel } from "./VariablesPanel.jsx";
 import { WindowMark } from "./WindowMark.jsx";
 import { useCompact, Workspace } from "./Workspace.jsx";
+import { download } from "./zip.js";
 
 /** Node packs, from the Project panel's foot. A module-level function, so ProjectTree's memo holds. */
 const openNodePacks = () => void switchMode("designer");
@@ -291,6 +317,16 @@ function refreshAliases(): void {
 const CAST_TO_STEP = 280;
 
 const STATUS_FOLDED: ReadonlySet<PanelId> = new Set<PanelId>(["analysis"]);
+
+/** A pick in the 3D view, or a reference followed, for DataModel's tree to show: `of` the model file it is in, or null for the place. */
+interface PlaceRevealed {
+	of: string | null;
+	index: number;
+	seq: number;
+	open?: boolean;
+	selection?: readonly number[];
+}
+const NOTHING_PICKED: { of: string | null; items: readonly number[] } = { of: null, items: [] };
 
 const OPENED_FOR_PICKER = typeof window !== "undefined" && window.location.hash === "#picker";
 
@@ -415,7 +451,16 @@ export function App() {
 		if (sourcePath) void refreshLuauTab(sourcePath);
 	}, [sourcePath]);
 	const mapDoc = editor.side?.kind === "map" ? editor.side.doc : null;
-	const placeDoc = editor.side?.kind === "place" ? editor.side.doc : null;
+	// The place in front, or a model file: it is edited as the place is, by the
+	// same panels and the same 3D view (`placeFile.ts`).
+	const placeDoc =
+		editor.side?.kind === "place" || editor.side?.kind === "model" ? editor.side.doc : null;
+	/** The model file in front, or null: the panels are the project's place's. */
+	const frontModel = editor.side?.kind === "model" ? editor.side.doc.path : null;
+	const frontModelRef = useRef(frontModel);
+	frontModelRef.current = frontModel;
+	/** Whether a version is of what is in front: what is said of another file is not shown on this one. */
+	const inFrontNow = useCallback((stamp: string) => isVersionOf(stamp, frontModelRef.current), []);
 	// Ctrl+Z undoes the place while its tab is in front, or Explorer or Properties was last clicked.
 	useEffect(() => setPlaceInFront(placeDoc !== null), [placeDoc]);
 	useEffect(() => watchPlaceFocus(), []);
@@ -532,19 +577,28 @@ export function App() {
 	const [projectView, setProjectView] = useState<"files" | "datamodel">("files");
 	const [placeSeen, setPlaceSeen] = useState(false);
 	/** The place instance the Properties panel shows; the panel is there only while one is. */
-	const [placeInspect, setPlaceInspect] = useState<PlaceTarget | null>(null);
+	const [inspected, setPlaceInspect] = useState<PlaceTarget | null>(null);
+	const placeInspect = inspected && isVersionOf(inspected.stamp, frontModel) ? inspected : null;
 	/**
 	 * Every instance picked in DataModel and the 3D view, the last picked last:
 	 * with several, Properties shows what they share (PlaceManyProperties).
 	 */
-	const [placePicked, setPlacePicked] = useState<readonly number[]>([]);
-	/** A reference followed in Properties, for the browser to pick and show. */
-	const [placeReveal, setPlaceReveal] = useState<{
-		index: number;
-		seq: number;
-		open?: boolean;
-		selection?: readonly number[];
-	} | null>(null);
+	const [picked, setPicked] = useState<{ of: string | null; items: readonly number[] }>(
+		NOTHING_PICKED,
+	);
+	const placePicked = picked.of === frontModel ? picked.items : NOTHING_PICKED.items;
+	const setPlacePicked = useCallback(
+		(items: readonly number[]) => setPicked({ of: frontModelRef.current, items }),
+		[],
+	);
+	/** A reference followed in Properties, for the browser to pick and show: in the file it was of. */
+	const [revealed, setRevealed] = useState<PlaceRevealed | null>(null);
+	const placeReveal = revealed?.of === frontModel ? revealed : null;
+	const setPlaceReveal = useCallback(
+		(next: (prev: PlaceRevealed | null) => Omit<PlaceRevealed, "of">) =>
+			setRevealed((prev) => ({ ...next(prev), of: frontModelRef.current })),
+		[],
+	);
 	/** Slides a drawer out on a phone or a tablet: Properties, when it is asked for. */
 	const [showDrawer, setShowDrawer] = useState<{ panel: PanelId; seq: number } | null>(null);
 
@@ -555,16 +609,21 @@ export function App() {
 	 */
 	const onPlaceInspect = useCallback(
 		(target: PlaceTarget | null, open: boolean) => {
+			// Said by a tree of another file, answered after this one came to the front.
+			if (target && !inFrontNow(target.stamp)) return;
 			setPlaceInspect(target);
 			if (!target || !open) return;
 			setShowDrawer((prev) => ({ panel: "properties", seq: (prev?.seq ?? 0) + 1 }));
 			revealPanel("properties");
 		},
-		[revealPanel],
+		[revealPanel, inFrontNow],
 	);
-	const onPlacePick = useCallback((index: number) => {
-		setPlaceReveal((prev) => ({ index, seq: (prev?.seq ?? 0) + 1 }));
-	}, []);
+	const onPlacePick = useCallback(
+		(index: number) => {
+			setPlaceReveal((prev) => ({ index, seq: (prev?.seq ?? 0) + 1 }));
+		},
+		[setPlaceReveal],
+	);
 	const onPlaceClose = useCallback(() => setPlaceInspect(null), []);
 	// Another project's place numbers its instances differently.
 	useEffect(() => setPlaceInspect(null), [project?.root]);
@@ -624,10 +683,10 @@ export function App() {
 			setPlacePicked(indices);
 			viewport?.select(indices, outline);
 		},
-		[viewport],
+		[viewport, setPlacePicked],
 	);
 	// Another project's place numbers its instances differently.
-	useEffect(() => setPlacePicked([]), [project?.root]);
+	useEffect(() => setPlacePicked([]), [project?.root, setPlacePicked]);
 	// Add Child…'s spot for a new part, in front of the 3D view's camera while
 	// the place's view is open, or on what `aim` meets (the view's menu on empty
 	// space); none otherwise, and it is made where a fresh one is.
@@ -662,7 +721,26 @@ export function App() {
 			removeEventListener("focusin", note, true);
 		};
 	}, []);
-	const hasPlace = Boolean(project?.place);
+	/** The file the place's panels are of: the model file in front, else the project's place. */
+	const frontFile = frontModel ?? project?.place ?? null;
+	const hasPlace = frontFile !== null;
+	// Another file in front: what was asked of the last one, and waits for its
+	// tree, is let go, and so is a reference being picked in it.
+	const lastFront = useRef(frontFile);
+	/** Models on their way to the place from a file by itself, until the place is in front. */
+	const toPlace = useRef<File[]>([]);
+	useEffect(() => {
+		if (lastFront.current === frontFile) return;
+		lastFront.current = frontFile;
+		takePendingInsert();
+		takePendingModels();
+		takePendingTreeAction();
+		cancelRefPick();
+		forgetFollowed();
+		setPlaceInspect(null);
+		const files = toPlace.current.splice(0);
+		if (frontModel === null && files.length > 0) offerModels(files);
+	}, [frontFile, frontModel]);
 	const dataModelPanelNow = prefs.nextLayout && project?.config.target === "roblox";
 	const showingEditor = useShowing();
 	useEffect(() => {
@@ -769,6 +847,7 @@ export function App() {
 	// The same function while the place is: a new one each render undid the
 	// DataModel tree's memo, and every row was drawn again with the shell.
 	const placeFile = project?.place ?? null;
+	const onOpenModel = useCallback(() => undefined, []);
 	/**
 	 * The projects panel, with a picture of what is in front kept first, for
 	 * this project's tile: the place as it is drawn, or the graph.
@@ -1018,127 +1097,202 @@ export function App() {
 	}, [ask]);
 
 	/** The version of the place a change last made, for the browser and the view to read. */
-	const [placeWritten, setPlaceWritten] = useState<string | null>(null);
-	/** Whether the place has edits not saved, and whether its file changed under them. */
-	const placeSave = usePlaceSave();
+	const [written, setWritten] = useState<string | null>(null);
+	const placeWritten = written && isVersionOf(written, frontModel) ? written : null;
+	const setPlaceWritten = useCallback(
+		(stamp: string) => {
+			if (inFrontNow(stamp)) setWritten(stamp);
+		},
+		[inFrontNow],
+	);
+	/** Whether what is in front has edits not saved, and whether its file changed under them. */
+	const placeSave = usePlaceSave(frontModel);
+	const placeUnsaved = usePlaceSave().unsaved;
+	const modelsUnsaved = useUnsavedModels();
 	const [placeSaving, setPlaceSaving] = useState(false);
 
 	/**
-	 * The place's edits let go: the file's version again, with nothing to undo.
-	 * After any still on their way, which would otherwise be made to the
-	 * file's version.
+	 * The place's edits let go, or the model file `model`'s: the file's version
+	 * again, with nothing to undo. After any still on their way, which would
+	 * otherwise be made to the file's version.
 	 */
-	const revertPlace = useCallback(async () => {
-		await placeSettled(api.projectRoot() ?? "");
-		const answer = await api.placeRevert();
-		setPlaceHistory(api.projectRoot() ?? "", seen(NO_PLACE_HISTORY, answer.stamp));
-		setPlaceWritten(answer.stamp);
-	}, []);
+	const revertPlace = useCallback(
+		async (model: string | null = null) => {
+			const key = placeKey(model);
+			await placeSettled(key);
+			const answer = await api.placeRevert(model);
+			setPlaceHistory(key, seen(NO_PLACE_HISTORY, answer.stamp));
+			setPlaceWritten(answer.stamp);
+		},
+		[setPlaceWritten],
+	);
 
 	/**
-	 * Writes the place's edits into its file. When Studio saved the file since
-	 * they began, asks which to keep. Resolves to whether nothing is left
-	 * unsaved: saved, or let go for the file's version.
+	 * A model file's edits written, with `how`: at the version on screen, which
+	 * the host refuses where it has another. A copy takes the edits with it:
+	 * the file is as it was, and its tab shows the copy.
+	 */
+	const writeModelFile = useCallback(
+		async (model: string, how: { overwrite?: boolean; copy?: boolean }) => {
+			const key = placeKey(model);
+			const stamp =
+				historyOf(key).stamp ?? ((await api.place(model)) as { stamp?: string }).stamp ?? "";
+			const answer = await api.modelSave(stamp, how);
+			if (answer.copy === undefined) return answer;
+			await revertPlace(model);
+			const { tree, place } = await api.tree();
+			setProject((p) => (p ? { ...p, tree, place } : p));
+			const front = store.getTabs().find((t) => t.active);
+			store.openSide({ kind: "model", doc: { path: answer.copy } });
+			store.closePath(model);
+			// Saved from another tab, which stays in front.
+			if (front && front.path !== model) store.activate(front.key);
+			return answer;
+		},
+		[revertPlace],
+	);
+
+	/**
+	 * Writes the place's edits into its file, or the model file `model`'s into
+	 * that. When Studio saved the file since they began, asks which to keep; a
+	 * model holding what is not read is saved as a copy. Resolves to whether
+	 * nothing is left unsaved: saved, or let go for the file's version.
 	 *
 	 * Changes still on their way are on screen already, so they are saved too:
 	 * this waits for them (`placeSettled`), and says so.
 	 */
-	const savePlace = useCallback(async (): Promise<boolean> => {
-		const file = project?.place;
-		if (!file) return true;
-		const saved = (backup?: string) =>
-			showToast({
-				title: `Saved **${file.split("/").pop()}**`,
-				detail: backup ? `Backup: ${backup}` : undefined,
-				icon: "save",
-				tone: "ok",
-			});
-		setPlaceSaving(true);
-		try {
-			await placeSettled(api.projectRoot() ?? "", () =>
+	const savePlace = useCallback(
+		async (model: string | null = null): Promise<boolean> => {
+			const file = model ?? project?.place;
+			if (!file) return true;
+			const name = file.split("/").pop();
+			const what = model === null ? "The place" : `${name}`;
+			const saved = ({ backup, copy }: { backup?: string; copy?: string }) =>
 				showToast({
-					title: "Waiting for the place's changes",
-					detail: "Saved once they are made.",
+					title: `Saved **${(copy ?? file).split("/").pop()}**`,
+					detail: backup ? `Backup: ${backup}` : undefined,
 					icon: "save",
-				}),
-			);
-			if (!placeSaveState().unsaved) return true;
-			saved((await api.placeSave()).backup);
-			return true;
-		} catch (err) {
-			if ((err as { code?: string }).code !== "place-changed-on-disk") {
-				notify("The place was not saved", errorMessage(err));
-				return false;
-			}
-			const choice = await ask({
-				kind: "choice",
-				title: "The place changed on disk",
-				message: "It was saved outside Roswaal since your edits began.",
-				items: [file],
-				choices: [
-					{ value: "disk", label: "Use the file" },
-					{ value: "mine", label: "Save mine over it", primary: true },
-				],
-			});
+					tone: "ok",
+				});
+			const write = (how: { overwrite?: boolean; copy?: boolean } = {}) =>
+				model === null ? api.placeSave(how.overwrite) : writeModelFile(model, how);
+			setPlaceSaving(true);
 			try {
-				if (choice === "mine") saved((await api.placeSave(true)).backup);
-				else if (choice === "disk") await revertPlace();
-				else return false;
+				await placeSettled(placeKey(model), () =>
+					showToast({
+						title: `Waiting for the ${model === null ? "place" : "model"}'s changes`,
+						detail: "Saved once they are made.",
+						icon: "save",
+					}),
+				);
+				if (!placeSaveState(model).unsaved) return true;
+				const facts = model === null ? undefined : modelFactsOf(model);
+				if (facts?.copyOnly) {
+					const yes = await ask({
+						kind: "confirm",
+						title: "Save a copy?",
+						message: `${name} holds properties Roswaal can't read. It stays as it is, and your changes go in a copy.`,
+						items: [...facts.unread],
+						confirmLabel: "Save a Copy",
+					});
+					if (yes !== true) return false;
+					saved(await write({ copy: true }));
+					return true;
+				}
+				saved(await write());
 				return true;
-			} catch (again) {
-				notify("The place was not saved", errorMessage(again));
-				return false;
+			} catch (err) {
+				if ((err as { code?: string }).code !== "place-changed-on-disk") {
+					notify(`${what} was not saved`, errorMessage(err));
+					return false;
+				}
+				const choice = await ask({
+					kind: "choice",
+					title: `${what} changed on disk`,
+					message: "It was saved outside Roswaal since your edits began.",
+					items: [file],
+					choices: [
+						{ value: "disk", label: "Use the file" },
+						{ value: "mine", label: "Save mine over it", primary: true },
+					],
+				});
+				try {
+					if (choice === "mine") saved(await write({ overwrite: true }));
+					else if (choice === "disk") await revertPlace(model);
+					else return false;
+					return true;
+				} catch (again) {
+					notify(`${what} was not saved`, errorMessage(again));
+					return false;
+				}
+			} finally {
+				setPlaceSaving(false);
 			}
-		} finally {
-			setPlaceSaving(false);
-		}
-	}, [project?.place, ask, notify, revertPlace]);
+		},
+		[project?.place, ask, notify, revertPlace, writeModelFile],
+	);
 
 	/**
-	 * Before the place's edits would be left behind -- its tab closed, another
+	 * Before a file's edits would be left behind -- its tab closed, another
 	 * place or project opened -- asks whether to save them. Resolves to
 	 * whether to go on.
 	 */
-	const settlePlace = useCallback(async (): Promise<boolean> => {
-		const file = project?.place;
-		if (!file) return true;
-		// A change still on its way is not marked unsaved until it is answered.
-		await placeSettled(api.projectRoot() ?? "");
-		if (!placeSaveState().unsaved) return true;
-		const choice = await ask({
-			kind: "choice",
-			title: `Save changes to ${file.split("/").pop()}?`,
-			message: "Your changes to the place are not saved.",
-			choices: [
-				{ value: "discard", label: "Don't Save" },
-				{ value: "save", label: "Save", primary: true },
-			],
-		});
-		if (choice === "save") return savePlace();
-		if (choice !== "discard") return false;
-		try {
-			await revertPlace();
-			return true;
-		} catch (err) {
-			notify("The changes were not let go", errorMessage(err));
-			return false;
-		}
-	}, [project?.place, ask, notify, savePlace, revertPlace]);
+	const settleFile = useCallback(
+		async (model: string | null): Promise<boolean> => {
+			const file = model ?? project?.place;
+			if (!file) return true;
+			// A change still on its way is not marked unsaved until it is answered.
+			await placeSettled(placeKey(model));
+			if (!placeSaveState(model).unsaved) return true;
+			const choice = await ask({
+				kind: "choice",
+				title: `Save changes to ${file.split("/").pop()}?`,
+				message:
+					model === null
+						? "Your changes to the place are not saved."
+						: "Your changes to the model file are not saved.",
+				choices: [
+					{ value: "discard", label: "Don't Save" },
+					{ value: "save", label: "Save", primary: true },
+				],
+			});
+			if (choice === "save") return savePlace(model);
+			if (choice !== "discard") return false;
+			try {
+				await revertPlace(model);
+				return true;
+			} catch (err) {
+				notify("The changes were not let go", errorMessage(err));
+				return false;
+			}
+		},
+		[project?.place, ask, notify, savePlace, revertPlace],
+	);
 
-	// The file changed on disk under edits not saved: which is kept is asked, once.
-	const askedDiskChange = useRef(false);
+	/** `settleFile`, of the place and every model file open by itself: before the project is left. */
+	const settlePlace = useCallback(async (): Promise<boolean> => {
+		if (!(await settleFile(null))) return false;
+		for (const side of store.getSides())
+			if (side.kind === "model" && !(await settleFile(side.doc.path))) return false;
+		return true;
+	}, [settleFile]);
+
+	// The file in front changed on disk under edits not saved: which is kept is asked, once.
+	const askedDiskChange = useRef(new Set<string>());
 	useEffect(() => {
+		const model = frontModel;
+		const asked = askedDiskChange.current;
 		if (!placeSave.diskChanged) {
-			askedDiskChange.current = false;
+			asked.delete(model ?? "");
 			return;
 		}
-		const file = project?.place;
-		if (askedDiskChange.current || !file) return;
-		askedDiskChange.current = true;
+		const file = model ?? project?.place;
+		if (asked.has(model ?? "") || !file) return;
+		asked.add(model ?? "");
 		void (async () => {
 			const choice = await ask({
 				kind: "choice",
-				title: "The place changed on disk",
+				title: `${model === null ? "The place" : file.split("/").pop()} changed on disk`,
 				message: "It was saved outside Roswaal while you had changes that are not saved.",
 				items: [file],
 				choices: [
@@ -1147,13 +1301,16 @@ export function App() {
 				],
 			});
 			try {
-				if (choice === "disk") await revertPlace();
-				else if (choice === "mine") await api.placeKeep();
+				if (choice === "disk") await revertPlace(model);
+				else if (choice === "mine") await api.placeKeep(model);
 			} catch (err) {
-				notify("The place could not be read", errorMessage(err));
+				notify(
+					`${model === null ? "The place" : file.split("/").pop()} could not be read`,
+					errorMessage(err),
+				);
 			}
 		})();
-	}, [placeSave.diskChanged, project?.place, ask, notify, revertPlace]);
+	}, [placeSave.diskChanged, frontModel, project?.place, ask, notify, revertPlace]);
 
 	/**
 	 * Whether a change to the place may begin. With Enable Place Editing on it
@@ -1163,7 +1320,7 @@ export function App() {
 	 */
 	const confirmPlaceEdit = useCallback(
 		async (target: { studio?: boolean }) => {
-			const file = project?.place;
+			const file = frontModelRef.current ?? project?.place;
 			if (!file) return false;
 			if (prefs.modifyDataModel) return true;
 			const yes = await ask({
@@ -1173,9 +1330,13 @@ export function App() {
 					`Changes to ${file} show at once and reach the file when you save (Ctrl+S). A ` +
 					"copy of the file as it was goes in .roswaal/backups first.",
 				points: [
-					target.studio
-						? "Roblox Studio has this place open. Its next save puts back the old values, so close it first."
-						: "If Roblox Studio has this place open, its next save puts back the old values.",
+					...(isModelFile(file)
+						? []
+						: [
+								target.studio
+									? "Roblox Studio has this place open. Its next save puts back the old values, so close it first."
+									: "If Roblox Studio has this place open, its next save puts back the old values.",
+							]),
 					"Settings › Editing places › Enable Place Editing turns it off again.",
 				],
 				confirmLabel: "Enable Place Editing",
@@ -1190,18 +1351,27 @@ export function App() {
 		(studio: boolean) => confirmPlaceEdit({ studio }),
 		[confirmPlaceEdit],
 	);
-	const onPlaceWritten = useCallback((stamp: string, now?: PlaceInstanceInfo) => {
-		// Renamed, it sorts elsewhere: the panel follows it to its new place.
-		setPlaceInspect((shown) =>
-			shown
-				? { ...shown, stamp, ...(now ? { index: now.index, name: now.name, path: now.path } : {}) }
-				: shown,
-		);
-		setPlaceWritten(stamp);
-		// A pick from before the change may name another instance now: a
-		// DataModel opened later does not take it (PlaceBrowser's reveal).
-		setPlaceReveal(null);
-	}, []);
+	const onPlaceWritten = useCallback(
+		(stamp: string, now?: PlaceInstanceInfo) => {
+			// A change to another file than the one in front, answered since: that one's history has it.
+			if (!inFrontNow(stamp)) return;
+			// Renamed, it sorts elsewhere: the panel follows it to its new place.
+			setPlaceInspect((shown) =>
+				shown && inFrontNow(shown.stamp)
+					? {
+							...shown,
+							stamp,
+							...(now ? { index: now.index, name: now.name, path: now.path } : {}),
+						}
+					: shown,
+			);
+			setPlaceWritten(stamp);
+			// A pick from before the change may name another instance now: a
+			// DataModel opened later does not take it (PlaceBrowser's reveal).
+			setRevealed(null);
+		},
+		[inFrontNow, setPlaceWritten],
+	);
 
 	// A name typed over the 3D view, with DataModel's rows not on screen.
 	useEffect(
@@ -1234,7 +1404,7 @@ export function App() {
 		viewport.setMover(async ({ stamp, items, picked, by, label, before }) => {
 			if (!prefs.modifyDataModel || !(await confirmPlaceEdit({}))) return null;
 			try {
-				const made = await queueChange(api.projectRoot() ?? "", {
+				const made = await queueChange(placeKeyAt(stamp), {
 					kept: before,
 					at: stamp,
 					send: async (against) => {
@@ -1270,7 +1440,7 @@ export function App() {
 		viewport.setEditor(async ({ stamp, index, label, writes }) => {
 			if (!prefs.modifyDataModel || !(await confirmPlaceEdit({}))) return null;
 			try {
-				const made = await queueChange(api.projectRoot() ?? "", {
+				const made = await queueChange(placeKeyAt(stamp), {
 					at: stamp,
 					send: async (against) => {
 						const info = await api.placeInstance(against, index);
@@ -1322,7 +1492,7 @@ export function App() {
 		viewport.setScaler(async ({ stamp, items, picked, about, factor, label }) => {
 			if (!prefs.modifyDataModel || !(await confirmPlaceEdit({}))) return null;
 			try {
-				const made = await queueChange(api.projectRoot() ?? "", {
+				const made = await queueChange(placeKeyAt(stamp), {
 					at: stamp,
 					send: async (against) => {
 						const answer = await api.placeChange(against, {
@@ -1436,17 +1606,21 @@ export function App() {
 	useEffect(() => setPins([]), [project?.root]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the place's version is what moves them.
 	useEffect(() => {
-		if (pins.length === 0) return;
+		if (!pins.some((pin) => isVersionOf(pin.target.stamp, frontModel))) return;
 		let live = true;
-		api.place().then(
+		api.place(frontModel).then(
 			(answer) => {
 				if (!live) return;
 				// The docked panel too: a rename in a window can sort what it shows elsewhere.
 				setPlaceInspect((shown) =>
-					shown ? (targetAtPath(answer, shown.path, shown.className) ?? shown) : shown,
+					shown && isVersionOf(shown.stamp, frontModel)
+						? (targetAtPath(answer, shown.path, shown.className) ?? shown)
+						: shown,
 				);
 				setPins((was) =>
 					was.flatMap((pin) => {
+						// Another file's stays as it is until that is in front.
+						if (!isVersionOf(pin.target.stamp, frontModel)) return [pin];
 						const now = targetAtPath(answer, pin.target.path, pin.target.className);
 						// Gone from the place, deleted or moved out from under it: its window goes too.
 						return now ? [{ ...pin, target: now }] : [];
@@ -1458,13 +1632,15 @@ export function App() {
 		return () => {
 			live = false;
 		};
-	}, [placeWritten, project?.tree]);
+	}, [placeWritten, project?.tree, frontModel]);
+	/** The pins of the file in front: another's come back with it. */
+	const shownPins = pins.filter((pin) => isVersionOf(pin.target.stamp, frontModel));
 	/**
 	 * The Properties panel's contents with the docked pins under them, each
 	 * folding on its own; the panel alone, as before, while none is docked.
 	 */
 	const withDockedPins = (shown: ReactNode): ReactNode => {
-		const docked = project?.place ? pins.filter((pin) => pin.docked) : [];
+		const docked = frontFile ? shownPins.filter((pin) => pin.docked) : [];
 		if (docked.length === 0) return shown;
 		return (
 			<div className="properties-stack">
@@ -1491,24 +1667,28 @@ export function App() {
 	};
 
 	/** A change written from a pinned window: that window follows its instance, renamed or not. */
-	const pinWritten = useCallback((id: number, stamp: string, now?: PlaceInstanceInfo) => {
-		setPins((was) =>
-			was.map((pin) =>
-				pin.id === id
-					? {
-							...pin,
-							target: {
-								...pin.target,
-								stamp,
-								...(now ? { index: now.index, name: now.name, path: now.path } : {}),
-							},
-						}
-					: pin,
-			),
-		);
-		setPlaceInspect((shown) => (shown ? { ...shown, stamp } : shown));
-		setPlaceWritten(stamp);
-	}, []);
+	const pinWritten = useCallback(
+		(id: number, stamp: string, now?: PlaceInstanceInfo) => {
+			setPins((was) =>
+				was.map((pin) =>
+					pin.id === id
+						? {
+								...pin,
+								target: {
+									...pin.target,
+									stamp,
+									...(now ? { index: now.index, name: now.name, path: now.path } : {}),
+								},
+							}
+						: pin,
+				),
+			);
+			if (!inFrontNow(stamp)) return;
+			setPlaceInspect((shown) => (shown && inFrontNow(shown.stamp) ? { ...shown, stamp } : shown));
+			setPlaceWritten(stamp);
+		},
+		[inFrontNow, setPlaceWritten],
+	);
 
 	/**
 	 * The notice for files StyLua left as emitted. Written, so it is a warning
@@ -2559,6 +2739,92 @@ export function App() {
 		}
 	}, [project]);
 
+	/** A model file in a tab by itself, in the Place Editor, its instances in DataModel. */
+	const showModel = useCallback((path: string) => {
+		setProjectView("datamodel");
+		setPlaceSeen(true);
+		store.openSide({ kind: "model", doc: { path } });
+	}, []);
+
+	/** Model files from this device, or made of what is picked: each kept in the project, and opened. */
+	const openModels = useCallback(
+		async (files: readonly { name: string; data: Uint8Array }[]) => {
+			for (const { name, data } of files) {
+				try {
+					const { file } = await api.addModelFile(name, data);
+					await refreshTree();
+					showModel(file);
+				} catch (err) {
+					notify(`${name} was not opened`, errorMessage(err));
+				}
+			}
+		},
+		[notify, refreshTree, showModel],
+	);
+	useEffect(() => setModelOpener((files) => void openModels(files)), [openModels]);
+	const modelInput = useRef<HTMLInputElement>(null);
+	// A model file dropped anywhere but on the 3D view or a row of DataModel's,
+	// which put it in what they show: opened by itself.
+	useEffect(() => {
+		const taken = (e: DragEvent) =>
+			e.defaultPrevented ||
+			!carriesFiles(e.dataTransfer) ||
+			(e.target instanceof Element && e.target.closest(".viewport") !== null);
+		const over = (e: DragEvent) => {
+			if (taken(e)) return;
+			e.preventDefault();
+			if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+		};
+		const drop = (e: DragEvent) => {
+			if (taken(e)) return;
+			const files = [...(e.dataTransfer?.files ?? [])].filter((file) => isModelFile(file.name));
+			if (files.length === 0) return;
+			e.preventDefault();
+			void openModelFiles(files);
+		};
+		addEventListener("dragover", over);
+		addEventListener("drop", drop);
+		return () => {
+			removeEventListener("dragover", over);
+			removeEventListener("drop", drop);
+		};
+	}, []);
+	const modelFacts = useModelFacts(frontModel);
+	const placeThere = project?.place;
+	const modelActions = useMemo(() => {
+		if (frontModel === null) return undefined;
+		const bytes = async (what: string, then: (made: { name: string; data: BlobPart }) => void) => {
+			try {
+				const key = placeKey(frontModel);
+				await placeSettled(key);
+				const { stamp } = historyOf(key);
+				if (stamp) then(await api.modelBytes(stamp));
+			} catch (err) {
+				notify(what, errorMessage(err));
+			}
+		};
+		return {
+			unread: modelFacts?.unread ?? [],
+			copyOnly: modelFacts?.copyOnly ?? false,
+			download: () =>
+				void bytes("The model was not downloaded", ({ name, data }) =>
+					download(new Blob([data]), name),
+				),
+			...(placeThere
+				? {
+						insert: () =>
+							void bytes("The model was not put in the place", ({ name, data }) => {
+								// Given to the place's tree once that is the one there is.
+								toPlace.current = [new File([data], name)];
+								setPlaceSeen(true);
+								setProjectView("datamodel");
+								store.openSide({ kind: "place", doc: { path: placeThere } });
+							}),
+					}
+				: {}),
+		};
+	}, [frontModel, modelFacts, placeThere, notify]);
+
 	const openEntry = useCallback(async (entry: TreeEntry): Promise<void> => {
 		// A package listed under wally.toml opens the module a require of it reaches.
 		if (entry.kind === "package") {
@@ -2570,7 +2836,8 @@ export function App() {
 				});
 			return;
 		}
-		if (entry.kind === "wally" || entry.kind === "model") return;
+		if (entry.kind === "wally") return;
+		if (entry.kind === "model") return showModel(entry.path);
 		// The project's place opens in DataModel; another one can become it.
 		if (entry.kind === "place") {
 			const { place, setConfig: saveConfig, settle } = placeContext.current;
@@ -3293,23 +3560,27 @@ export function App() {
 		},
 		[project, refreshTree, notify, onProjectChanged],
 	);
-	placeContext.current = { place: project?.place, setConfig, settle: settlePlace };
+	placeContext.current = {
+		place: project?.place,
+		setConfig,
+		settle: () => settleFile(null),
+	};
 
 	// Ctrl+S, or Cmd, saves the place while it has the keys: see `placeHasKeys`.
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
-			if (!saveKey(e) || !showing() || !project?.place || !placeHasKeys(e.target)) return;
+			if (!saveKey(e) || !showing() || !frontFile || !placeHasKeys(e.target)) return;
 			e.preventDefault();
-			if (!dialogOpen.current) void savePlace();
+			if (!dialogOpen.current) void savePlace(frontModel);
 		};
 		addEventListener("keydown", onKey);
 		return () => removeEventListener("keydown", onKey);
-	}, [showing, project?.place, dialogOpen, savePlace]);
+	}, [showing, frontFile, frontModel, dialogOpen, savePlace]);
 
 	// Leaving the page with the place's changes not saved: the browser asks.
 	useEffect(() => {
 		const leaving = (e: BeforeUnloadEvent) => {
-			if (!placeSaveState().unsaved) return;
+			if (!placeSaveState().unsaved && unsavedModels().length === 0) return;
 			e.preventDefault();
 			e.returnValue = "";
 		};
@@ -3320,20 +3591,26 @@ export function App() {
 	/** Tabs closed from their row: the place's asks first when its changes are not saved. */
 	const closeTabs = useCallback(
 		async (keys: string[], keep?: string) => {
-			const place = documents.some((d) => d.kind === "place" && keys.includes(d.key));
-			if (place && !(await settlePlace())) return;
+			for (const doc of documents)
+				if (keys.includes(doc.key) && (doc.kind === "place" || doc.kind === "model"))
+					if (!(await settleFile(doc.kind === "model" ? doc.path : null))) return;
 			if (keys.length === 1 && keep === undefined) store.closeDocument(keys[0]);
 			else store.closeDocuments(keys, keep);
 		},
-		[documents, settlePlace],
+		[documents, settleFile],
 	);
 	/** The tabs as the row shows them: the place's dotted while its changes are not saved. */
 	const shownDocuments = useMemo(
 		() =>
-			placeSave.unsaved
-				? documents.map((d) => (d.kind === "place" ? { ...d, dirty: true } : d))
+			placeUnsaved || modelsUnsaved.length > 0
+				? documents.map((d) =>
+						(d.kind === "place" && placeUnsaved) ||
+						(d.kind === "model" && modelsUnsaved.includes(d.path))
+							? { ...d, dirty: true }
+							: d,
+					)
 				: documents,
-		[documents, placeSave.unsaved],
+		[documents, placeUnsaved, modelsUnsaved],
 	);
 
 	/** Graphs whose generated Luau is open as a draft in the code editor. */
@@ -3674,19 +3951,19 @@ export function App() {
 					: source || aliasDoc
 						? "document"
 						: "none",
-		Boolean(project.place),
+		frontFile !== null,
 	);
 	// 1.2.0: DataModel is a panel of its own, after Project, wherever a place
 	// could be: a Roblox project, with a place or without.
 	const dataModelPanel = prefs.nextLayout && project.config.target === "roblox";
 	const browser = {
-		file: project.place ?? "",
+		file: frontFile ?? "",
 		refreshKey: project.tree,
 		onInspect: onPlaceInspect,
 		inspecting: placeInspect?.index ?? null,
 		reveal: placeReveal,
 		onSelect: onPlaceSelect,
-		onOpenPlace,
+		onOpenPlace: frontModel === null ? onOpenPlace : onOpenModel,
 		placeOpen: placeDoc !== null,
 		written: placeWritten,
 		editable: prefs.modifyDataModel,
@@ -3702,8 +3979,9 @@ export function App() {
 		? offered.flatMap((id): PanelId[] => (id === "tree" ? ["tree", "datamodel"] : [id]))
 		: offered;
 	/** Add Place's three ways, as the Project panel's Place section offers them. */
-	const addPlaceHow = (how: "import" | "new" | "copy") => {
+	const addPlaceHow = (how: "import" | "new" | "copy" | "model") => {
 		if (how === "copy") void copyPlace();
+		else if (how === "model") modelInput.current?.click();
 		else if (how === "new") void addPlace();
 		else addPlaceInput.current?.click();
 	};
@@ -3852,7 +4130,7 @@ export function App() {
 		onOpenPanel: {
 			...(graphOpen && editor.script ? { refactor: toggleRefactor } : {}),
 			...(editor.path ? { code: () => askPanel("code") } : {}),
-			...(project?.place ? { properties: () => askPanel("properties") } : {}),
+			...(frontFile ? { properties: () => askPanel("properties") } : {}),
 		},
 	};
 	/** The 3D view's bar's and rails' way to editing, and to DataModel's tree. */
@@ -3947,6 +4225,11 @@ export function App() {
 										icon: "folderOpen",
 										run: () => placeInput.current?.click(),
 									},
+									{
+										label: "Open model file…",
+										icon: "instance",
+										run: () => modelInput.current?.click(),
+									},
 								],
 							},
 						]}
@@ -4008,7 +4291,21 @@ export function App() {
 					</IntroPanel>
 				)}
 
-				{project.place && placeDoc && viewport && <PlaceBrowserBehind {...browser} />}
+				<input
+					ref={modelInput}
+					type="file"
+					accept={MODEL_FILES}
+					multiple
+					hidden
+					onChange={(event) => {
+						const files = modelsAmong(event.target.files);
+						event.target.value = "";
+						if (files.length === 0) return;
+						setIntroOpen(false);
+						void openModelFiles(files);
+					}}
+				/>
+				{frontFile && placeDoc && viewport && <PlaceBrowserBehind key={frontFile} {...browser} />}
 				<Workspace
 					layout={shownLayout}
 					collapsed={statusOpen ? undefined : STATUS_FOLDED}
@@ -4101,10 +4398,10 @@ export function App() {
 									<span ref={setSourceAction} className="source-slot" />
 								) : placeDoc ? (
 									<DocumentAction
-										kind="place"
+										kind={frontModel === null ? "place" : "model"}
 										busy={placeSaving ? "save" : null}
 										hasPath={placeSave.unsaved}
-										onCompile={() => void savePlace()}
+										onCompile={() => void savePlace(frontModel)}
 									/>
 								) : mapDoc ? (
 									<DocumentAction
@@ -4179,7 +4476,7 @@ export function App() {
 											onActivate: (key) => store.activate(key),
 											onClose: (key) => void closeTabs([key]),
 											canSave: placeSave.unsaved && !placeSaving,
-											onSave: () => void savePlace(),
+											onSave: () => void savePlace(frontModel),
 											...barPanels,
 											onExport: () => setExportOpen(true),
 											onRefresh: () => void refreshTree(),
@@ -4257,10 +4554,10 @@ export function App() {
 					contents={{
 						datamodel: dataModelPanel ? (
 							<>
-								<PanelHead sub={project.place ?? undefined} />
-								{project.place ? (
+								<PanelHead sub={frontFile ?? undefined} />
+								{frontFile ? (
 									<div className="project-view">
-										<PlaceBrowser {...browser} />
+										<PlaceBrowser key={frontFile} {...browser} />
 									</div>
 								) : (
 									<DataModelEmpty onAdd={addPlaceHow} />
@@ -4272,7 +4569,7 @@ export function App() {
 								{/* The project's name beside the card's title, the switch at the
 							    header's end, so the tree keeps its height on a phone. */}
 								<PanelHead sub={project.root.split(/[\\/]/).pop()}>
-									{project.place && !dataModelPanel && (
+									{frontFile && !dataModelPanel && (
 										<span className="segmented project-views">
 											<button
 												className={projectView === "files" ? "on" : ""}
@@ -4282,7 +4579,7 @@ export function App() {
 											</button>
 											<button
 												className={projectView === "datamodel" ? "on" : ""}
-												title={`The instances in ${project.place}`}
+												title={`The instances in ${frontFile}`}
 												onClick={() => {
 													setProjectView("datamodel");
 													setPlaceSeen(true);
@@ -4293,14 +4590,14 @@ export function App() {
 										</span>
 									)}
 								</PanelHead>
-								{project.place && placeSeen && !dataModelPanel && (
+								{frontFile && placeSeen && !dataModelPanel && (
 									<div className="project-view" hidden={projectView !== "datamodel"}>
-										<PlaceBrowser {...browser} />
+										<PlaceBrowser key={frontFile} {...browser} />
 									</div>
 								)}
 								<div
 									className="project-view"
-									hidden={!dataModelPanel && Boolean(project.place) && projectView === "datamodel"}
+									hidden={!dataModelPanel && frontFile !== null && projectView === "datamodel"}
 								>
 									<ProjectTree
 										tree={project.tree}
@@ -4494,7 +4791,7 @@ export function App() {
 								/>
 							) : undefined,
 						properties: withDockedPins(
-							project.place &&
+							frontFile &&
 								placeInspect &&
 								placePicked.length > 1 &&
 								// The last picked is the one shown: the list is of the same pick.
@@ -4511,8 +4808,9 @@ export function App() {
 									onRefused={(title, message) => notify(title, message, "warning")}
 									onReadOnly={openReadOnlySetting}
 								/>
-							) : project.place && placeInspect ? (
+							) : frontFile && placeInspect ? (
 								<PlaceProperties
+									key={frontFile}
 									target={placeInspect}
 									onPick={onPlacePick}
 									onOpenFile={onPlaceOpenFile}
@@ -4526,9 +4824,9 @@ export function App() {
 									onPin={() => pinProperties()}
 									onReadOnly={openReadOnlySetting}
 								/>
-							) : project.place && placeDoc && viewer && viewport ? (
-								<viewer.PlaceSummary controller={viewport} file={project.place} />
-							) : project.place && askedPanels.has("properties") ? (
+							) : frontFile && placeDoc && viewer && viewport ? (
+								<viewer.PlaceSummary controller={viewport} file={frontFile} />
+							) : frontFile && askedPanels.has("properties") ? (
 								// Opened from the Panels menu with nothing picked: how to fill it.
 								<div className="inspector-body">
 									<p className="about-text">
@@ -4633,6 +4931,8 @@ export function App() {
 									viewer && viewport ? (
 										<viewer.Viewport
 											controller={viewport}
+											file={placeDoc.path}
+											modelActions={modelActions}
 											refreshKey={project.tree}
 											written={placeWritten}
 											// The view's Delete and Properties are the tree's
@@ -4899,7 +5199,7 @@ export function App() {
 							if (stamp) onPlaceWritten(stamp);
 							return undone;
 						}}
-						onSavePlace={savePlace}
+						onSavePlace={() => savePlace(null)}
 						config={project.config}
 						onConfig={setConfig}
 						onCompileProject={compileProject}
@@ -4917,8 +5217,8 @@ export function App() {
 					/>
 				</Toasts>
 
-				{project?.place &&
-					pins
+				{frontFile &&
+					shownPins
 						.filter((pin) => !pin.docked)
 						.map((pin) => (
 							<PinnedWindow

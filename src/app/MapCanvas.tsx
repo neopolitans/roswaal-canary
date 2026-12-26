@@ -66,6 +66,7 @@ import { ToolGroup } from "./FloatingTools.jsx";
 import { FolderPicker } from "./FolderPicker.jsx";
 import { GridLayer } from "./GridLayer.jsx";
 import { type WireStyle, wireBounds, wirePath } from "./geometry.js";
+import { addsToMap, mapDrag, mapKey, wheelZooms } from "./graphPresses.js";
 import { Icon, type IconName } from "./icons.jsx";
 import {
 	filesText,
@@ -82,6 +83,9 @@ import type { MenuAnchor } from "./menuPlace.js";
 import { COMMENT_COLORS, COMMENT_DEFAULT_COLOR } from "./palette.js";
 import { trackPointer } from "./pointer.js";
 import { Toggle } from "./settingsParts.jsx";
+import type { Ask, Gesture } from "./showkeys/gestures.js";
+import { mapGestures } from "./showkeys/graphGestures.js";
+import { offerKeySurface } from "./showkeys/surfaces.js";
 import { newId } from "./store.js";
 
 // ---------------------------------------------------------------------------
@@ -419,6 +423,28 @@ export function MapCanvas({
 	const wheelMode = useRef(wheel);
 	wheelMode.current = wheel;
 
+	// What Show keys says of the map, asked only while it shows something.
+	const keysSaid = useRef<(ask: Ask) => Gesture[]>(() => []);
+	keysSaid.current = (ask) =>
+		mapGestures(
+			{
+				keys: !ask.typing && document.activeElement === box.current,
+				selected: selected.size,
+				undoes: ed.canUndo,
+				wheel,
+			},
+			ask,
+		);
+	useEffect(
+		() =>
+			offerKeySurface({
+				element: () => box.current,
+				main: true,
+				gestures: (ask) => keysSaid.current(ask),
+			}),
+		[],
+	);
+
 	const placed = useMemo(() => mapPositions(map), [map]);
 	const nodes = useMemo(() => flatten(map.root), [map]);
 	const comments = map.comments ?? [];
@@ -557,7 +583,7 @@ export function MapCanvas({
 			const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? r.height : 1;
 			const dx = e.deltaX * unit;
 			const dy = e.deltaY * unit;
-			const zooming = e.ctrlKey || e.metaKey || (wheelMode.current === "zoom" && dx === 0);
+			const zooming = wheelZooms(e, wheelMode.current, dx);
 			if (!zooming) {
 				const v = viewOf(path);
 				setMapView(path, { ...v, x: v.x - dx, y: v.y - dy });
@@ -762,12 +788,12 @@ export function MapCanvas({
 		if (target.closest(".node, .comment, button, input, textarea")) return;
 		box.current?.focus({ preventScroll: true });
 		const finger = e.pointerType !== "mouse";
-		if (!finger && e.button !== 0 && e.button !== 1) return;
+		const drag = mapDrag(e);
+		if (!drag) return;
 		const sx = e.clientX;
 		const sy = e.clientY;
-		const additive = e.shiftKey || e.ctrlKey || e.metaKey;
-		if (!finger && e.button === 0 && !e.altKey) {
-			startMarquee(e, toWorld(sx, sy), additive);
+		if (drag !== "pan") {
+			startMarquee(e, toWorld(sx, sy), drag === "addBox");
 			return;
 		}
 		const start = viewOf(path);
@@ -904,7 +930,7 @@ export function MapCanvas({
 		if (target.closest("button, input, textarea")) return;
 		e.stopPropagation();
 		box.current?.focus({ preventScroll: true });
-		if (e.shiftKey || e.ctrlKey || e.metaKey) {
+		if (addsToMap(e)) {
 			select([node.id], "toggle");
 			return;
 		}
@@ -1030,7 +1056,7 @@ export function MapCanvas({
 		if (target.closest("input, textarea, button")) return;
 		e.stopPropagation();
 		box.current?.focus({ preventScroll: true });
-		if (e.shiftKey || e.ctrlKey || e.metaKey) {
+		if (addsToMap(e)) {
 			select([c.id], "toggle");
 			return;
 		}
@@ -1071,18 +1097,17 @@ export function MapCanvas({
 
 	function onKey(e: KeyboardEvent<HTMLDivElement>) {
 		if (e.target !== e.currentTarget) return;
-		const mod = e.ctrlKey || e.metaKey;
-		const key = e.key.toLowerCase();
-		if (e.key === "Delete" || e.key === "Backspace") {
+		const asked = mapKey(e);
+		if (asked === "delete") {
 			e.preventDefault();
 			void removeSelected();
-		} else if (mod && key === "z" && ed.canUndo) {
+		} else if (asked === "undo" && ed.canUndo) {
 			e.preventDefault();
 			ed.undo();
-		} else if (mod && key === "a") {
+		} else if (asked === "selectAll") {
 			e.preventDefault();
 			select([...nodes.map(({ node }) => node.id), ...comments.map((c) => c.id)]);
-		} else if (key === "a" && !mod && !e.altKey) {
+		} else if (asked === "align") {
 			// Two or more, because one node is already aligned with itself.
 			const ids = [...selected].filter((id) => findMapNode(map.root, id));
 			if (ids.length < 2) return;
@@ -1097,10 +1122,10 @@ export function MapCanvas({
 				};
 			};
 			ed.commit({ ...map, root: visit(map.root) });
-		} else if (mod && e.shiftKey && key === "l") {
+		} else if (asked === "realign") {
 			e.preventDefault();
 			realign();
-		} else if (key === "c" && !mod && !e.altKey) {
+		} else if (asked === "comment") {
 			e.preventDefault();
 			// Around the selection, as on a graph; with none, in the middle of
 			// what no card covers.

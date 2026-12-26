@@ -23,6 +23,8 @@ import {
 	lining,
 	PLATE_WORDS,
 	RIGHT,
+	roomy,
+	skinThick,
 	slack,
 	THICK,
 	trapezoid,
@@ -55,10 +57,6 @@ const net: Net = {
 };
 let laid = new Float64Array(0);
 const bend = new Bend();
-
-/** `array`, or a larger one: what was in it is not kept. */
-const roomy = (array: Float64Array<ArrayBuffer>, words: number): Float64Array<ArrayBuffer> =>
-	array.length >= words ? array : new Float64Array(Math.ceil(words * 1.5));
 
 /** How near the cloth between two rings may come to turning back on itself, of how far apart they are. */
 const TURNS_BACK = 0.15;
@@ -378,7 +376,8 @@ function lay(f: RingsShape, z: number): void {
 		flats[at + 13] = x[2] + (high - y[2]) * right;
 		has[z] |= TRAPEZOID;
 	}
-	if (skin === "fitted") return;
+	// Seen through, no piece may lie behind another.
+	if (skin === "fitted" || f.s.transparency) return;
 	const foot = farApart(Q, a, b);
 	const head = farApart(Q, d, c);
 	const w = Math.max(foot, head);
@@ -510,7 +509,10 @@ export function ringPieces(f: RingsShape, out: PieceWriter): void {
 		for (let k = 0; k < n; k++) {
 			const z = i * n + k;
 			corners(net, i, k);
-			thicks[z] = curves.thick ? Math.max(0.05, valueAt(curves.thick, h, chance(z, 25))) : s.thick;
+			thicks[z] = skinThick(
+				s,
+				curves.thick ? Math.max(0.05, valueAt(curves.thick, h, chance(z, 25))) : s.thick,
+			);
 			tips[z] = (curves.tip ? valueAt(curves.tip, h, chance(z, 24)) : s.tip) * RAD;
 			lay(f, z);
 		}

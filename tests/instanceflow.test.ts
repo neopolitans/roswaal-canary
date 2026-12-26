@@ -28,7 +28,17 @@ import {
 import { changeInstances, type InstanceChange } from "../src/core/rbx/instances.js";
 import { readModel, writeModel } from "../src/core/rbx/model.js";
 import { encodeRaw } from "../src/core/rbx/rawValue.js";
-import { someLoop, somePath, someRings, tidy, varied } from "./flowshapes.js";
+import {
+	someFall,
+	someLoop,
+	somePath,
+	someRings,
+	someSwell,
+	someWake,
+	someWave,
+	tidy,
+	varied,
+} from "./flowshapes.js";
 
 const utf8 = new TextEncoder();
 
@@ -142,6 +152,10 @@ const SHAPES: [string, FlowShape][] = [
 	["a rope tied round, of three strands", placed(someLoop(7, { shape: "round", strands: 3 }))],
 	["beads", someLoop(2, { shape: "bead", locks: 1 })],
 	["fins", placed(somePath(3, { shape: "fin" }))],
+	["a wave, seen through", placed(someWave(4, { transparency: 0.35 }))],
+	["a fall and where it lands", placed(someFall(5))],
+	["a wake", placed(someWake())],
+	["a patch of swell", placed(someSwell(6))],
 	[
 		"blocks",
 		tidy({
@@ -201,7 +215,7 @@ describe.each(["binary", "xml"] as const)("a shape made in a %s place", (format)
 			matches(model, f);
 			expect(read(model)).toMatchObject({ same: true, remakes: true });
 		}
-	});
+	}, 30_000);
 
 	it("puts several in one Folder, each a Model with a recipe of its own", () => {
 		const tree = flowTree([SHAPES[0][1], SHAPES[2][1], SHAPES[4][1]], ["Shapes 1"]);

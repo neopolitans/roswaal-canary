@@ -129,6 +129,10 @@ export interface Drawn {
 	thick: number;
 }
 
+/** A cube by its place among them. Two may have one name: that costs a look and no more. */
+const named = (i: number, j: number, k: number) =>
+	Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791);
+
 export class Drawing extends Held {
 	private low = 2;
 	private high = -1;
@@ -541,20 +545,41 @@ export class Drawing extends Held {
 		const { wide } = this;
 		let best: ReturnType<Ground> = null;
 		let least = far;
-		this.cubes(from, add(from, way, far), 0, (key) => {
-			for (const { p, n } of met.get(key) ?? []) {
-				const down = dot(way, n);
-				if (down > -0.05) continue;
-				const t = dot(sub(p, from), n) / down;
-				if (t < 0 || t > least) continue;
-				const at = add(from, way, t);
-				if (length(sub(at, p)) > wide) continue;
-				least = t;
-				best = { p: at, n };
-			}
-		});
+		const ask = ({ p, n }: { p: Vec; n: Vec }) => {
+			const down = dot(way, n);
+			if (down > -0.05) return;
+			const t = dot(sub(p, from), n) / down;
+			if (t < 0 || t > least) return;
+			const at = add(from, way, t);
+			if (length(sub(at, p)) > wide) return;
+			least = t;
+			best = { p: at, n };
+		};
+		// Only the cubes the ray goes through: the box round a long one that slants has millions.
+		const each = wide * 2;
+		const cube = from.map((v) => Math.floor(v / each));
+		const step = way.map(Math.sign);
+		const next = way.map((w, q) =>
+			w ? ((cube[q] + (w > 0 ? 1 : 0)) * each - from[q]) / w : Number.POSITIVE_INFINITY,
+		);
+		const on = way.map((w) => (w ? each / Math.abs(w) : Number.POSITIVE_INFINITY));
+		const { places } = this;
+		// A thin line's are so small that all the places are fewer.
+		if ((far / each) * 2 > places.length) {
+			for (const place of places) ask(place);
+			return best;
+		}
+		for (let t = 0; t <= least; ) {
+			for (const place of met.get(named(cube[0], cube[1], cube[2])) ?? []) ask(place);
+			const q = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : next[1] < next[2] ? 1 : 2;
+			t = next[q];
+			cube[q] += step[q];
+			next[q] += on[q];
+		}
 		return best;
 	};
+	/** Each place on Terrain once, as it was met. */
+	private readonly places: { p: Vec; n: Vec }[] = [];
 	/** Those places, in every cube that one speaks for some of. */
 	private readonly met = new Map<number, { p: Vec; n: Vec }[]>();
 	/** How far round it such a place speaks for, studs: as it is when the first is met. */
@@ -564,22 +589,20 @@ export class Drawing extends Held {
 	}
 	private round: number | null = null;
 	private meet(p: Vec, n: Vec): void {
-		this.cubes(p, p, this.wide, (key) => {
-			const there = this.met.get(key);
-			if (there) there.push({ p, n });
-			else this.met.set(key, [{ p, n }]);
-		});
-	}
-	/** Every cube, twice as wide as a place speaks for, of the box from `a` to `b` and `more` round it. */
-	private cubes(a: V3, b: V3, more: number, to: (key: number) => void): void {
-		const each = this.wide * 2;
-		const low = [0, 1, 2].map((q) => Math.floor((Math.min(a[q], b[q]) - more) / each));
-		const high = [0, 1, 2].map((q) => Math.floor((Math.max(a[q], b[q]) + more) / each));
-		// Two cubes may have one name: that costs a look and no more.
+		const { wide, met } = this;
+		const place = { p, n };
+		this.places.push(place);
+		// Every cube, twice as wide as a place speaks for, that this one reaches into.
+		const low = p.map((v) => Math.floor((v - wide) / (wide * 2)));
+		const high = p.map((v) => Math.floor((v + wide) / (wide * 2)));
 		for (let i = low[0]; i <= high[0]; i++)
 			for (let j = low[1]; j <= high[1]; j++)
-				for (let k = low[2]; k <= high[2]; k++)
-					to(Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791));
+				for (let k = low[2]; k <= high[2]; k++) {
+					const key = named(i, j, k);
+					const there = met.get(key);
+					if (there) there.push(place);
+					else met.set(key, [place]);
+				}
 	}
 
 	/** A line for the air as it goes among what is there, by what was behind the hand at each place. */

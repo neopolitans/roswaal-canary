@@ -266,7 +266,7 @@ export class Sculpture {
 		opened: readonly Origin[] = [],
 	): void {
 		this.hold({ ...this.last, shapes, from, opened });
-		this.choose(shapes.length > 0 ? between(pick, 0, shapes.length - 1) : -1);
+		this.choose(shapes.length > 0 ? between(pick, -1, shapes.length - 1) : -1);
 		this.last = this.now();
 		this.back = [];
 		this.on = [];

@@ -489,7 +489,7 @@
 
 /* A phone has no room to hold anything still. */
 .shapes-mode--phone .shapes-studio {
-	overflow-y: auto;
+	overflow: hidden auto;
 	overscroll-behavior: contain;
 }
 
@@ -1119,6 +1119,11 @@
 .shapes-still > .tb {
 	width: var(--shapes-row);
 	height: var(--shapes-row);
+}
+
+.shapes-mode--finger .shapes-still > .tb {
+	width: 44px;
+	height: 44px;
 }
 
 .shapes-tick > input[type="color"] {

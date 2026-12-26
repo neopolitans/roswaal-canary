@@ -84,6 +84,7 @@ const KIND_ICON: Record<TabKind, IconName> = {
 	luau: "luauScript",
 	luaurc: "settings",
 	place: "build",
+	model: "instance",
 };
 
 /**

@@ -5,7 +5,11 @@
  * `Viewport` component lends it a canvas while the tab is in front.
  */
 
-import { type HierarchyAction, hierarchyProblem } from "../../../../app/hierarchySelect.js";
+import {
+	type HierarchyAction,
+	hierarchyPick,
+	hierarchyProblem,
+} from "../../../../app/hierarchySelect.js";
 import { INSERT_WAIT, type InsertAim } from "../../../../app/insertObject.js";
 import {
 	dropTreeAction,
@@ -573,7 +577,7 @@ export interface ViewportState {
 	menu: ViewMenu | null;
 	/** What is picked being tiled, whose numbers take the bar's place: see tiling.ts. */
 	tiling: TileSession | null;
-	/** What is shown alone, for the bar over it; null with the whole place shown. See isolate.ts. */
+	/** What is shown alone, for the bar over it, a model file by itself too; null with the whole place shown. See isolate.ts. */
 	isolated: IsolatedState | null;
 }
 
@@ -583,6 +587,8 @@ export interface IsolatedState {
 	name: string;
 	/** Its size: 12 × 4 × 1 studs. */
 	size: string;
+	/** It is a model file open by itself, all of it: there is no place to go back to. */
+	file: boolean;
 	/** Something is picked, and none of it is shown. */
 	away: boolean;
 	grid: GridChoice;
@@ -791,6 +797,8 @@ interface Dragging {
 
 /** Studs a second at 1×: a walk across M103's tank in about half a second. */
 const BASE_SPEED = 24;
+/** What a model file with no part in it is framed and gridded as: room for the first. */
+const EMPTY_MODEL: Box = { low: [-8, 0, -8], high: [8, 1, 8] };
 /** How long a touch holds still before it picks as Alt and a click do. */
 const LONG_PRESS = 500;
 /** How fast the look stick turns the camera at its rim, in the right-drag's pixels a second. */
@@ -1237,6 +1245,10 @@ export class ViewportController {
 			this.images.set(asset, Promise.resolve(image));
 		// Another place's file has nothing isolated; the same one, its tab come back to, still has.
 		if (this.isolation && this.isolatedIn !== this.placeFile) this.endIsolation();
+		this.modelFile = whole.outline.model === true;
+		// Its bar and its grid went with the last file: this one's are given below.
+		this.gridAt = null;
+		if (this.state.isolated && !this.isolation) this.set({ isolated: null });
 		const place = this.seen(whole);
 		// A drag under way was of the place as it was: what is read now stands.
 		this.drag = null;
@@ -1270,10 +1282,13 @@ export class ViewportController {
 			logStep("Scene given to the view");
 			this.firstFrameLog = true;
 		} else void this.start();
-		if (!this.framed) {
+		// A model file each time it comes to the front; where its camera was left, it is put after.
+		if (this.modelFile) this.frameIsolated(false);
+		else if (!this.framed) {
 			this.framed = true;
 			this.startView(place);
 		}
+		this.giveGrid();
 		this.isolatedDrawn();
 		this.tileWaiting();
 	}
@@ -1461,7 +1476,7 @@ export class ViewportController {
 		this.set({ picked: indices.length > 0, pick: this.pickSaid() });
 		const pivotNote = this.pivotNote();
 		if (pivotNote !== this.state.pivotNote) this.set({ pivotNote });
-		if (this.isolation) this.tellIsolated();
+		if (this.alone) this.tellIsolated();
 		if (this.state.gizmos.picked) this.view?.setOverlay(this.overlayLines());
 		this.refreshSelection();
 	}
@@ -1496,7 +1511,12 @@ export class ViewportController {
 
 	/** Why one of Hierarchy's entries has nothing to pick for `items`; undefined where it has. */
 	hierarchyProblem(items: readonly number[], action: HierarchyAction): string | undefined {
-		return hierarchyProblem(this.place?.outline.nodes ?? [], items, action);
+		const { nodes = [], model } = this.place?.outline ?? {};
+		const problem = hierarchyProblem(nodes, items, action);
+		// A model file's own row is not an instance to pick.
+		if (problem || !model || hierarchyPick(nodes, items, action).some((row) => row !== 0))
+			return problem;
+		return "It is at the top of the file";
 	}
 
 	/** Picks nothing: the bar's Clear, and Esc. */
@@ -1557,7 +1577,8 @@ export class ViewportController {
 	private openSpaceMenu(x: number, y: number, touch: boolean): void {
 		const aim = this.aimAt(x, y);
 		if (!this.place || !aim) return;
-		const menu = spaceMenuFor({ x, y, stamp: this.place.stamp, touch }, aim);
+		const into = this.modelFile ? this.fileName() : "Workspace";
+		const menu = spaceMenuFor({ x, y, stamp: this.place.stamp, touch }, aim, into);
 		if (menu) this.set({ menu });
 	}
 
@@ -2283,7 +2304,7 @@ export class ViewportController {
 				if (faces) this.tally.arrive(k);
 				else this.tally.fail(k);
 			}
-			if (!faces || this.view !== view || this.isolation) return;
+			if (!faces || this.view !== view || this.alone) return;
 			if (this.gave(view, "sky", faces)) {
 				for (const k of keys) this.tally.give(k);
 				this.skyHaze(view, lighting, faces);
@@ -2301,7 +2322,7 @@ export class ViewportController {
 				"sky",
 				faces,
 				() => {
-					if (ready.filter(Boolean).length === faces.length && !this.isolation) {
+					if (ready.filter(Boolean).length === faces.length && !this.alone) {
 						view.setSky(ready);
 						this.skyHaze(view, lighting, faces);
 					}
@@ -2592,7 +2613,7 @@ export class ViewportController {
 				this.sunStoodIn = null;
 				this.relight();
 			}
-			if (!image || this.view !== view || this.isolation) return;
+			if (!image || this.view !== view || this.alone) return;
 			this.upload(
 				view,
 				"sun",
@@ -3835,6 +3856,15 @@ export class ViewportController {
 
 	/** What is shown alone; null with the whole place shown. */
 	private isolation: Isolation | null = null;
+	/** What the view has is a model file by itself, in the same light and on the same grid (`modelPlace.ts`). */
+	private modelFile = false;
+	/** Whether there is a grid under what is shown, and no place round it. */
+	private get alone(): boolean {
+		return this.modelFile || this.isolation !== null;
+	}
+	private fileName(): string {
+		return this.placeFile.split("/").pop() ?? "";
+	}
 	/** The place's file it is in, and where the camera was before. */
 	private isolatedIn = "";
 	private wholePose: CameraPose | null = null;
@@ -3953,7 +3983,10 @@ export class ViewportController {
 		if (isolation.follow(whole.outline.nodes) === "gone") {
 			const pose = this.wholePose;
 			this.endIsolation();
-			showToast({ title: "The whole place again", detail: "What was isolated is gone." });
+			showToast({
+				title: this.modelFile ? "The whole model again" : "The whole place again",
+				detail: "What was isolated is gone.",
+			});
 			if (pose) this.goToPose(pose);
 			// Given to the view once this scene is.
 			queueMicrotask(() => this.terrain.reshow());
@@ -3986,9 +4019,10 @@ export class ViewportController {
 	/** The view was given what is isolated: its bar, its grid, and what only the host can say of it. */
 	private isolatedDrawn(ask = true): void {
 		const { isolation, host } = this;
-		if (!isolation) return;
+		if (!this.alone) return;
 		this.tellIsolated();
 		this.giveGrid();
+		if (!isolation) return;
 		if (!ask || !host?.stamp || !isolation.asks(host, workspaceOf(host))) return;
 		const { stamp } = host;
 		if (this.onlyScene?.stamp === stamp) return;
@@ -4021,9 +4055,14 @@ export class ViewportController {
 		if (isolation.follow(place.outline.nodes) !== "same") this.drawAgain();
 	}
 
+	/** The box round what is drawn; some room for the first part, in a model file with nothing in it to see. */
+	private shownBox(): Box | null {
+		return (this.place && sceneBox(this.place)) ?? (this.modelFile ? EMPTY_MODEL : null);
+	}
+
 	/** The box round what is isolated, with what is being tiled of it. */
 	private isolatedBox(): Box | null {
-		const box = this.place && sceneBox(this.place);
+		const box = this.shownBox();
 		const { tiling } = this.state;
 		return box && tiling ? boxesTogether(box, cellsBox(tiling.cells())) : box;
 	}
@@ -4055,9 +4094,9 @@ export class ViewportController {
 
 	/** The grid into the view, under what is isolated, with each copy's cell while it is tiled; or none. */
 	private giveGrid(): void {
-		const { view, isolation } = this;
+		const { view } = this;
 		if (!view?.setGrid) return;
-		const own = isolation && !this.hidden("overlay") && this.place ? sceneBox(this.place) : null;
+		const own = this.alone && !this.hidden("overlay") ? this.shownBox() : null;
 		const box = own && this.isolatedBox();
 		if (!own || !box) return view.setGrid(null);
 		const step = this.gridStep();
@@ -4076,7 +4115,8 @@ export class ViewportController {
 	/** What is isolated as one box: the one instance's own, or square to the world round several. */
 	private isolatedPiece(): Piece | null {
 		if (this.pieceKept === undefined) {
-			const rows = this.isolatedRows()?.items ?? [];
+			const all = this.modelFile && !this.isolation;
+			const rows = all ? (this.kids[this.workspace] ?? []) : (this.isolatedRows()?.items ?? []);
 			this.pieceKept = pieceOf(rows.length === 1 ? this.boxFor(rows[0]) : this.worldBox(rows));
 		}
 		return this.pieceKept;
@@ -4084,17 +4124,20 @@ export class ViewportController {
 	private pieceKept: Piece | null | undefined;
 
 	private tellIsolated(): void {
-		if (!this.isolation) return;
+		if (!this.alone) return;
 		const nodes = this.place?.outline.nodes;
-		const { ids } = this.isolation;
+		const ids = this.isolation?.ids;
 		const picked = this.toPick ? [] : this.selection;
 		// A Folder round what is shown is no less here than what is in it.
 		const here = (row: number) =>
-			ids.has(row) || this.isolation?.roots.some((root) => nodes && isUnder(nodes, root, row));
+			!ids ||
+			ids.has(row) ||
+			this.isolation?.roots.some((root) => nodes && isUnder(nodes, root, row));
 		const piece = this.isolatedPiece();
 		const isolated: IsolatedState = {
-			name: this.isolation.name(),
+			name: this.isolation?.name() ?? this.fileName(),
 			size: piece ? sizeSaid(piece.size) : "",
+			file: this.isolation === null,
 			away: picked.length > 0 && !picked.some(here),
 			grid: this.gridChoice,
 			step: this.gridStep(),
@@ -4107,7 +4150,7 @@ export class ViewportController {
 
 	private drawSizes(): void {
 		if (!this.canvas) return;
-		const shows = this.isolation && !this.state.tiling && !this.hidden("overlay");
+		const shows = this.alone && !this.state.tiling && !this.hidden("overlay");
 		const piece = shows ? this.isolatedPiece() : null;
 		this.sizesMark = drawSizes(this.sizesMark, this.canvas, piece, (box) => this.shot(box));
 	}
@@ -4294,7 +4337,7 @@ export class ViewportController {
 
 	/** Isolated, how much narrower the view's angle is for looking straight along an axis: see `flatness`. */
 	private lens(): number {
-		return this.isolation ? flatness(this.back()) : 1;
+		return this.alone ? flatness(this.back()) : 1;
 	}
 
 	/**
@@ -4335,7 +4378,7 @@ export class ViewportController {
 			eye: this.eye(),
 			at: this.cam.target,
 			// Nearer for a small piece by itself.
-			near: Math.min(2, Math.max(this.isolation ? 0.005 : 0.1, this.cam.dist * 0.01)),
+			near: Math.min(2, Math.max(this.alone ? 0.005 : 0.1, this.cam.dist * 0.01)),
 			far: Math.max(40000, this.cam.dist * 200),
 			fovY: this.fovY(),
 		};
@@ -4352,7 +4395,7 @@ export class ViewportController {
 				? c.clientWidth / c.clientHeight
 				: 16 / 9;
 		const fovY = viewFovY(this.place?.camera, aspect);
-		return this.isolation ? 2 * Math.atan(Math.tan(fovY / 2) * this.lens()) : fovY;
+		return this.alone ? 2 * Math.atan(Math.tan(fovY / 2) * this.lens()) : fovY;
 	}
 
 	/** How the camera sees the view now, for what a box drawn on it holds. */
@@ -4387,7 +4430,7 @@ export class ViewportController {
 			return;
 		}
 		const b = this.boxRound(this.selection);
-		if (b.length < SCENE_STRIDE) return this.isolation ? this.fitAll() : undefined;
+		if (b.length < SCENE_STRIDE) return this.alone ? this.fitAll() : undefined;
 		this.cam.target = [b[9], b[10], b[11]];
 		const r =
 			Math.hypot(
@@ -4395,7 +4438,7 @@ export class ViewportController {
 				Math.hypot(b[3], b[4], b[5]),
 				Math.hypot(b[6], b[7], b[8]),
 			) / 2;
-		this.cam.dist = Math.max(this.isolation ? 0.05 : 8, r * 2.4);
+		this.cam.dist = Math.max(this.alone ? 0.05 : 8, r * 2.4);
 		this.redraw();
 	}
 
@@ -4413,7 +4456,7 @@ export class ViewportController {
 	/** Frames the whole place (Home). */
 	fitAll(): void {
 		if (!this.place) return;
-		if (this.isolation) return this.frameIsolated(true);
+		if (this.alone) return this.frameIsolated(true);
 		const { centre, radius } = this.place;
 		this.cam.target = [...centre];
 		this.cam.dist = radius * 1.6;
@@ -4499,7 +4542,7 @@ export class ViewportController {
 	setSnap(patch: Partial<Snap>): void {
 		this.set({ snap: { ...this.state.snap, ...patch } });
 		// The grid keeps to the Move snap's step.
-		if (this.isolation && patch.move !== undefined) this.isolatedDrawn(false);
+		if (this.alone && patch.move !== undefined) this.isolatedDrawn(false);
 	}
 
 	/** What is picked in the view, the last picked: Insert Object's parent before DataModel has read the place. */
@@ -4633,7 +4676,7 @@ export class ViewportController {
 
 	/** Zooms by `factor`, through the point orbited rather than onto it: see `zoomThrough`. */
 	private zoom(factor: number): void {
-		const { dist, advance } = this.isolation
+		const { dist, advance } = this.alone
 			? zoomThrough(this.cam.dist, factor, 0.05)
 			: zoomThrough(this.cam.dist, factor);
 		if (advance > 0) {
@@ -7003,7 +7046,7 @@ export class ViewportController {
 		this.stillNext = false;
 		const pivot = performance.now();
 		this.drawPivot();
-		if (this.isolation || this.sizesMark) this.drawSizes();
+		if (this.alone || this.sizesMark) this.drawSizes();
 		this.overlayMs += performance.now() - pivot;
 		this.frames.push(now);
 		this.drawnCount++;
@@ -8662,7 +8705,7 @@ export class ViewportController {
 		const { view, canvas } = this;
 		if (!view || !canvas?.width || this.state.capture || this.state.profiling) return null;
 		// The project's tile is of the place.
-		if (this.isolation) return null;
+		if (this.alone) return null;
 		// Read at once: the canvas holds a frame only until the page's turn ends.
 		this.drawOnce(performance.now());
 		const scale = Math.min(canvas.width / width, canvas.height / height);

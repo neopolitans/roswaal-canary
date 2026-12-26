@@ -265,6 +265,11 @@ export function noteFollowed(one: FollowedOn): void {
 	for (const heard of hearers) heard();
 }
 
+/** Another file's rows are to be followed from here on: what was noted of the last one's is let go. */
+export function forgetFollowed(): void {
+	noted = [];
+}
+
 /** Tells `heard` of each word noted from now on, until the returned function. */
 export function onFollowed(heard: () => void): () => void {
 	hearers.add(heard);

@@ -282,7 +282,10 @@ describe("Explorer and Properties", () => {
 	});
 
 	it("make up for each reading put off while a change was on its way", () => {
-		const load = text.slice(text.indexOf("const load = useCallback("), text.indexOf("}, [show]);"));
+		const load = text.slice(
+			text.indexOf("const load = useCallback("),
+			text.indexOf("}, [show, model, historyKey]);"),
+		);
 		// Both ways out of a reading that is not shown.
 		expect(load.split("return;").length - 1).toBe(3);
 		expect(load.split("skipped.current?.();\n\t\t\t\treturn;").length - 1).toBe(1);

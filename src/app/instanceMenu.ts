@@ -20,6 +20,7 @@ export type InstanceAction =
 	| "copyJson"
 	| "isolate"
 	| "save"
+	| "editModel"
 	| "delete"
 	| HierarchyAction;
 
@@ -164,6 +165,13 @@ export const SAVE_MODEL_ENTRY: InstanceActionEntry = {
 	action: "save",
 	title: "Save it, and everything in it, as a model file (.rbxm)",
 };
+/** A copy of what is picked as a model file in the project, opened by itself: see `placeActions.ts`. */
+export const EDIT_MODEL_ENTRY: InstanceActionEntry = {
+	label: "Edit as RBXM",
+	icon: "instance",
+	action: "editModel",
+	title: "Open a copy as a model file of its own",
+};
 export const DELETE_ENTRY: InstanceActionEntry = {
 	label: "Delete",
 	icon: "remove",
@@ -184,7 +192,7 @@ export function viewMenu(
 		one ? [PROPERTIES_ENTRY, RENAME_ENTRY] : [PROPERTIES_ENTRY],
 		[DUPLICATE_ENTRY, DUPLICATE_IN_PLACE_ENTRY, TILE_ENTRY],
 		[HIERARCHY_ENTRY, ...groupEntries(ungroups)],
-		[ISOLATE_ENTRY, SAVE_MODEL_ENTRY, COPY_JSON_ENTRY],
+		[ISOLATE_ENTRY, EDIT_MODEL_ENTRY, SAVE_MODEL_ENTRY, COPY_JSON_ENTRY],
 		[DELETE_ENTRY],
 	];
 }

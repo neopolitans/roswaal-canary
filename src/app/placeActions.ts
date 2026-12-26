@@ -22,11 +22,58 @@ import { download } from "./zip.js";
 
 // -- run by either menu ------------------------------------------------------------
 
+/** A model file's name for what is called `name`. */
+const modelFileName = (name: string) =>
+	`${name.replace(/[^\w .()-]+/g, "-").trim() || "Model"}.rbxm`;
+
+/** A model file's name and its bytes, to be opened by itself. */
+export interface ModelBytes {
+	name: string;
+	data: Uint8Array;
+}
+
+let opener: ((files: readonly ModelBytes[]) => void) | null = null;
+
+/** The editor opens model files: set until the returned function. Each is kept in the project, and has a tab. */
+export function setModelOpener(open: typeof opener): () => void {
+	opener = open;
+	return () => {
+		if (opener === open) opener = null;
+	};
+}
+
+/** Model files dropped, or picked, opened each by itself. */
+export async function openModelFiles(files: readonly File[]): Promise<void> {
+	const read = await Promise.all(
+		files.map(async (file) => ({
+			name: file.name,
+			data: new Uint8Array(await file.arrayBuffer()),
+		})),
+	);
+	opener?.(read);
+}
+
+/** The rows at `indexes` copied to a model file of the project's, and that opened by itself. */
+export async function editAsModel(stamp: string, indexes: number[]): Promise<void> {
+	try {
+		const made = await api.placeModel(stamp, indexes);
+		if (made.leftOut.length)
+			showToast({
+				title: "Some properties were left out",
+				detail: `Roswaal does not read these kinds: ${made.leftOut.join(", ")}.`,
+				tone: "warn",
+			});
+		opener?.([{ name: modelFileName(made.name), data: made.data }]);
+	} catch (err) {
+		showToast({ title: "The model was not opened", detail: errorMessage(err), tone: "warn" });
+	}
+}
+
 /** The rows at `indexes` as a model file, downloaded. */
 export async function saveModelFile(stamp: string, indexes: number[]): Promise<void> {
 	try {
 		const made = await api.placeModel(stamp, indexes);
-		const file = `${made.name.replace(/[^\w .()-]+/g, "-").trim() || "Model"}.rbxm`;
+		const file = modelFileName(made.name);
 		download(new Blob([made.data]), file);
 		if (made.leftOut.length)
 			showToast({

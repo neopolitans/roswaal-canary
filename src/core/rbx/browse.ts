@@ -81,6 +81,11 @@ export interface PlaceOutline {
 	roswaal?: Record<number, string>;
 	/** Workspace's own Camera (dom.ts's `defaultCamera`), left out where it has none. */
 	camera?: number;
+	/**
+	 * It is a model file's, opened as a place (`modelPlace.ts`): the one row at
+	 * the top is the file, and what the file has at its top is in it.
+	 */
+	model?: true;
 }
 
 /** A service the Explorer keeps out of sight: empty and not one of its usual list. */
@@ -158,7 +163,7 @@ function leading(parent: RbxInstance, child: RbxInstance): number {
 export function sameOutline(a: PlaceOutline, b: PlaceOutline): boolean {
 	if (a === b) return true;
 	if (a.nodes.length !== b.nodes.length || a.classes.length !== b.classes.length) return false;
-	if (a.camera !== b.camera) return false;
+	if (a.camera !== b.camera || a.model !== b.model) return false;
 	if (a.classes.some((c, i) => c !== b.classes[i])) return false;
 	const [marked, others] = [Object.entries(a.roswaal ?? {}), b.roswaal ?? {}];
 	if (marked.length !== Object.keys(others).length) return false;

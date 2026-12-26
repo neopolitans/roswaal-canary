@@ -1053,7 +1053,7 @@ export class ApiSession {
 		if (was?.root !== project.root || was.doc !== written.doc || was.stamp !== read.stamp) return;
 		const applied = applyChecked(written);
 		if (!applied) return;
-		const remade = applied.renamed ? outlinePlace(was.doc) : was;
+		const remade = applied.renamed ? outlineOf(file, was.doc) : was;
 		const { order } = remade;
 		const index = applied.renamed ? new Map(order.map((inst, i) => [inst, i])) : was.index;
 		let { outline } = remade;
@@ -1449,7 +1449,7 @@ export class ApiSession {
 		if (held?.stamp !== stamp) {
 			// Just written here, and read back then: see takeReadBack.
 			const doc = takeReadBack(bytes) ?? readRbx(bytes);
-			const { outline, order } = outlinePlace(doc);
+			const { outline, order } = outlineOf(file, doc);
 			const index = new Map(order.map((inst, i) => [inst, i]));
 			held = { root: project.root, file, stamp, doc, outline, order, index };
 			this.holdPlace(project, file, held);
@@ -3996,6 +3996,12 @@ export class ApiSession {
 
 /** A place's version, as every change to it names one: the file it is of, and its bytes. */
 const placeStamp = (file: string, bytes: Uint8Array): string => `${file}:${fingerprint(bytes)}`;
+
+/** `outlinePlace`, of `file`: a model file's says it is one. */
+function outlineOf(file: string, doc: RbxDocument): ReturnType<typeof outlinePlace> {
+	const made = outlinePlace(doc);
+	return isModelFile(file) ? { ...made, outline: { ...made.outline, model: true } } : made;
+}
 
 /** A model file opened as a place, at the version `stamp`: see `modelPlace.ts`. */
 interface OpenedModel {

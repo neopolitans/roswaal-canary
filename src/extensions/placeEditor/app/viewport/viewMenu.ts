@@ -179,10 +179,12 @@ export function addUnderSection(name: string): { label: string; entries: AddUnde
 /**
  * The menu for adding to Workspace, after a press on nothing at `at`: the
  * ray through it, `aim`, says where what it adds goes. Null with no place.
+ * `into`: what it adds to, Workspace or a model file by itself.
  */
 export function spaceMenuFor(
 	at: { x: number; y: number; stamp: string | undefined; touch: boolean },
 	aim: InsertAim,
+	into = "Workspace",
 ): SpaceMenu | null {
 	if (!at.stamp) return null;
 	return {
@@ -191,7 +193,7 @@ export function spaceMenuFor(
 		y: at.y,
 		stamp: at.stamp,
 		aim,
-		label: "Add to Workspace",
+		label: `Add to ${into}`,
 		touch: at.touch,
 	};
 }

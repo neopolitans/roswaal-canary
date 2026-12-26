@@ -820,6 +820,7 @@ select optgroup {
 	color: var(--ok);
 }
 
+.tab-kind.tab-kind-model,
 .tab-kind.tab-kind-place {
 	color: var(--danger);
 }

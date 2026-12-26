@@ -36,11 +36,13 @@ import { Ident, SectionHead, useFold } from "../../../app/PanelParts.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
 import {
 	copyPlaceJson,
+	editAsModel,
 	requestTreeAction,
 	saveModelFile,
 	type TreeRequest,
 } from "../../../app/placeActions.js";
 import { CAMERA_KEEP_MS, cameraKeeper } from "../../../app/placeCamera.js";
+import { modelOf, placeKey } from "../../../app/placeFile.js";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
 import { MODEL_FILES, modelsAmong, offerModels } from "../../../app/placeModels.js";
 import { onPlaceServer, placeQueueAsked, placeQueueBusy } from "../../../app/placeQueue.js";
@@ -93,7 +95,7 @@ import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./Capt
 import { FileButton } from "./FileButton.jsx";
 import { GizmoSection } from "./GizmoSection.jsx";
 import { hostReader, type Reading } from "./hostReader.js";
-import { IsolateBar } from "./IsolateBar.jsx";
+import { IsolateBar, type ModelActions } from "./IsolateBar.jsx";
 import { RenameOver } from "./RenameOver.jsx";
 import { StartLogSection } from "./StartLogSection.jsx";
 import { StatsOverlay } from "./StatsOverlay.jsx";
@@ -242,11 +244,15 @@ export function useViewport(controller: ViewportController) {
 
 export function Viewport({
 	controller,
+	file,
 	refreshKey,
 	written,
 	onTreeWanted,
+	modelActions,
 }: {
 	controller: ViewportController;
+	/** The file shown: the project's place, or a model file open by itself. */
+	file: string;
 	/** Changes whenever the project tree is read again, which is when to look again. */
 	refreshKey: unknown;
 	/** The version of the place a change last made: read it again. */
@@ -257,6 +263,8 @@ export function Viewport({
 	 * mounted: mount one.
 	 */
 	onTreeWanted?: () => void;
+	/** What the bar over a model file offers. */
+	modelActions?: ModelActions;
 }) {
 	const holder = useRef<HTMLDivElement>(null);
 	// The menus' Insert model…: the file picker outlives the menu, which closes as it opens.
@@ -264,6 +272,9 @@ export function Viewport({
 	const modelAim = useRef<InsertAim | undefined>(undefined);
 	const modelUnder = useRef<InsertUnder | undefined>(undefined);
 	const [problem, setProblem] = useState<string | null>(null);
+	// The file the view has drawn since it was mounted. Until that is the one
+	// in front, what is in the view is another's, and is covered.
+	const [drawnFile, setDrawnFile] = useState<string | null>(null);
 	const state = useViewport(controller);
 	// Roswaal's own objects drawn or not as the setting changes, not at the place's next lighting.
 	const roswaalObjects = useRoswaalObjects();
@@ -289,7 +300,11 @@ export function Viewport({
 	drawn.current = drawnIn(drawn.current, controller);
 	const { scenes } = drawn.current;
 	// What the place was last read for, so a version an edit's answer carried is not asked for again.
-	const readFor = useRef<{ controller: ViewportController; refreshKey: unknown } | null>(null);
+	const readFor = useRef<{
+		controller: ViewportController;
+		file: string;
+		refreshKey: unknown;
+	} | null>(null);
 
 	useEffect(() => {
 		if (!holder.current) return;
@@ -308,7 +323,11 @@ export function Viewport({
 
 	// The one place a scene from the host reaches the view, asked for or carried.
 	useEffect(() => {
-		const project = () => api.projectRoot() ?? "";
+		const root = () => api.projectRoot() ?? "";
+		const model = modelOf(file);
+		/** What the file's queue goes by: another's changes are nothing to this view. */
+		const project = () => placeKey(file);
+		setProblem(null);
 		// Where the camera was left, per project and place (placeCamera.ts).
 		const camera = cameraKeeper(controller.wholeCamera);
 		controller.sceneSteps = scenes.steps;
@@ -320,7 +339,8 @@ export function Viewport({
 			// rows it changed replaced, rather than the place loaded again.
 			if (from?.file === next.file) controller.updatePlace(place, asShown);
 			else controller.setPlace(place);
-			camera.shown(project(), next.file);
+			camera.shown(root(), next.file);
+			setDrawnFile(next.file);
 			setProblem(null);
 		};
 		const keepCamera = () => camera.keep();
@@ -341,8 +361,8 @@ export function Viewport({
 			asked: () => placeQueueAsked(project()),
 			scenes,
 			showHost: () => controller.showHost(),
-			placeIfChanged: (known, outline) => api.placeIfChanged(known, outline),
-			place: () => api.place(),
+			placeIfChanged: (known, outline) => api.placeIfChanged(known, outline, model),
+			place: () => api.place(model),
 			placeScene,
 			setProblem,
 		});
@@ -358,28 +378,36 @@ export function Viewport({
 			stop();
 			closeTaker();
 		};
-	}, [controller, scenes]);
+	}, [controller, scenes, file]);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey and written are when to read the place again.
 	useEffect(() => {
 		// Told only of a change made here (`written`), not that the project was
 		// read again: the version that change made is then the place's.
 		const edited =
-			readFor.current?.controller === controller && readFor.current.refreshKey === refreshKey;
-		readFor.current = { controller, refreshKey };
+			readFor.current?.controller === controller &&
+			readFor.current.file === file &&
+			readFor.current.refreshKey === refreshKey;
+		readFor.current = { controller, file, refreshKey };
 		read.current?.("changed", edited && written ? written : null);
-	}, [controller, refreshKey, written]);
+	}, [controller, file, refreshKey, written]);
 
 	const rise = useFade<HTMLSpanElement>();
 	const touch = useRef<HTMLDivElement>(null);
 	const shown = problem ?? state.error;
+	const covered = drawnFile !== file && (drawnFile !== null || modelOf(file) !== null);
 	return (
 		<div className="viewport">
 			<div className="vp-holder" ref={holder} />
-			{shown && <p className="vp-problem">{shown}</p>}
+			{shown && !covered && <p className="vp-problem">{shown}</p>}
 			{state.statsOverlay && <StatsOverlay controller={controller} />}
 			<RenameOver controller={controller} />
-			<IsolateBar controller={controller} />
+			{covered && (
+				<div className="vp-cover" role="status">
+					<p>{problem ?? `Reading ${file.split("/").pop()}…`}</p>
+				</div>
+			)}
+			{!covered && <IsolateBar controller={controller} modelActions={modelActions} />}
 			{state.menu && (
 				<ViewContextMenu
 					menu={state.menu}
@@ -479,7 +507,7 @@ function AddMenu({
 			onClose={() => controller.closeMenu()}
 			sections={[
 				{
-					label: "Add to Workspace",
+					label: menu.label,
 					entries: [
 						{
 							label: "Add Part",
@@ -490,7 +518,7 @@ function AddMenu({
 						{
 							label: "Add…",
 							icon: "plus",
-							title: "Pick a class to add to Workspace, where you pressed",
+							title: "Pick a class to add, where you pressed",
 							run: () => insert(),
 						},
 					],
@@ -551,6 +579,7 @@ function PickedMenuView({
 		copyJson: () => void copyPlaceJson(stamp, indexes),
 		isolate: () => controller.isolate(indexes),
 		save: () => void saveModelFile(stamp, indexes),
+		editModel: () => void editAsModel(stamp, indexes),
 		delete: () => tree("delete"),
 		selectChildren: () => tree("selectChildren"),
 		selectDescendants: () => tree("selectDescendants"),
@@ -1427,6 +1456,7 @@ export function PlaceSummary({
 	file: string;
 }) {
 	const { summary, terrain, isolated } = useViewport(controller);
+	const model = modelOf(file) !== null;
 	const name = file.split("/").pop() ?? file;
 	const terrainLine = isolated ? null : terrainText(terrain);
 	return (
@@ -1434,10 +1464,17 @@ export function PlaceSummary({
 			<PanelHead sub={name} />
 			<div className="place-props">
 				<div className="place-props-head">
-					<Ident name={name} kind="DataModel" color="var(--danger)" icon="build" />
+					<Ident
+						name={name}
+						kind={model ? "Model file" : "DataModel"}
+						color="var(--danger)"
+						icon={model ? "instance" : "build"}
+					/>
 				</div>
 				<p className="place-summary">
-					The place in 3D. Pick an instance in it, or in DataModel, for its properties.
+					{model
+						? "A model file by itself. Pick an instance in it for its properties."
+						: "The place in 3D. Pick an instance in it, or in DataModel, for its properties."}
 				</p>
 				{summary && (
 					<div className="place-groups">

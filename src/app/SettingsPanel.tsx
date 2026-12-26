@@ -105,6 +105,7 @@ import {
 	type SettingsScope,
 	settingsPages,
 	type TabId,
+	THEMES,
 	WORKSPACE,
 } from "./settingsList.js";
 import { readSettingsPage, rememberSettingsPage } from "./settingsPageKept.js";
@@ -986,8 +987,8 @@ function ThemeSettings({ prefs, onPrefs }: SettingsPanelProps) {
 	useEffect(() => letGo, [letGo]);
 
 	return (
-		<Page id="themes" note={"Colours for the whole of Roswaal."}>
-			<div className="theme-grid">
+		<Page id={THEMES.id} note={THEMES.note}>
+			<div className="theme-grid" data-setting="theme">
 				<button
 					className={cx("theme-card", prefs.theme === null && "on")}
 					onClick={() => onPrefs({ theme: null })}
@@ -1086,38 +1087,21 @@ function ThemeSettings({ prefs, onPrefs }: SettingsPanelProps) {
 /** The colour picker's wheel and how a Pencil drags it: the picker's own menu has both too. */
 function ColourPickerSettings() {
 	const { prefs } = useColourPrefs();
-	const choice = <T extends string>(
-		label: string,
-		all: readonly (readonly [T, string])[],
-		value: T,
-		set: (to: T) => void,
-	) => (
-		<select
-			className="tb"
-			aria-label={label}
-			value={value}
-			onChange={(e) => set(e.target.value as T)}
-		>
-			{all.map(([one, words]) => (
-				<option key={one} value={one}>
-					{words}
-				</option>
-			))}
-		</select>
-	);
+	const named = <T extends string>(all: readonly (readonly [T, string])[]) =>
+		all.map(([value, label]) => ({ value, label }));
 	return (
-		<Group title="Colour picker">
-			<Row label="Colour wheel" setting="colourWheel" help="Also in the picker, at its top right.">
-				{choice("Colour wheel", WHEELS, prefs.wheel, (wheel) => setColourPrefs({ wheel }))}
-			</Row>
-			<Row
-				label="Pencil"
-				setting="colourPencil"
-				help="Light is fine: press lightly to move slowly."
-			>
-				{choice("Pencil", PEN_WAYS, prefs.pen, (pen) => setColourPrefs({ pen }))}
-			</Row>
-		</Group>
+		<ListedGroups
+			page={THEMES}
+			controls={{
+				colourWheel: oneOf(
+					named(WHEELS),
+					prefs.wheel,
+					(wheel) => setColourPrefs({ wheel }),
+					"Colour wheel",
+				),
+				colourPencil: oneOf(named(PEN_WAYS), prefs.pen, (pen) => setColourPrefs({ pen }), "Pencil"),
+			}}
+		/>
 	);
 }
 

@@ -128,6 +128,8 @@ export interface ListedPage {
 		note?: string;
 		settings: Readonly<Record<string, SettingWords>>;
 	}[];
+	/** What it draws in a way of its own, marked with its id as a row is. */
+	drawn?: Readonly<Record<string, SettingWords>>;
 }
 
 /** The ids of a page's settings: what draws the page needs a control for each. */
@@ -665,8 +667,46 @@ export const EDITING = {
 	],
 } as const satisfies ListedPage;
 
+export const THEMES = {
+	id: "themes",
+	note: "Colours for the whole of Roswaal.",
+	drawn: {
+		theme: {
+			title: "Theme",
+			help: "The colours of the whole of Roswaal.",
+			words: ["dark", "light", "colour scheme", "color scheme", "night", "dark mode", "system"],
+		},
+	},
+	groups: [
+		{
+			title: "Colour picker",
+			settings: {
+				colourWheel: {
+					title: "Colour wheel",
+					help: "Also in the picker, at its top right.",
+					words: ["color wheel", "picker", "square", "triangle"],
+				},
+				colourPencil: {
+					title: "Pencil",
+					help: "Light is fine: press lightly to move slowly.",
+					asked: "Pencil in the colour picker",
+					words: ["pressure", "pen", "stylus", "color"],
+				},
+			},
+		},
+	],
+} as const satisfies ListedPage;
+
 /** The editor's own pages that are drawn from here, in Settings' order. */
-export const LISTED: readonly ListedPage[] = [COMPILING, PACKS, CANVAS, NODES, WORKSPACE, EDITING];
+export const LISTED: readonly ListedPage[] = [
+	COMPILING,
+	PACKS,
+	CANVAS,
+	NODES,
+	WORKSPACE,
+	EDITING,
+	THEMES,
+];
 
 /** The setting that `id` comes under, for while it is not drawn itself. */
 export const besideOf = (id: string): string | undefined =>
@@ -700,9 +740,10 @@ export function settingsIn(
 ): ListedSetting[] {
 	const extensions = extensionsFor(scope).filter(on);
 	const own = settingsPages(scope, hasProject).flatMap((page) => [
-		...LISTED.filter((one) => one.id === page.id).flatMap((one) =>
-			one.groups.flatMap((group) => listed(page.id, group.settings)),
-		),
+		...LISTED.filter((one) => one.id === page.id).flatMap((one) => [
+			...listed(page.id, one.drawn ?? {}),
+			...one.groups.flatMap((group) => listed(page.id, group.settings)),
+		]),
 		...(page.id === "placeEditor"
 			? extensions.flatMap((manifest) => [
 					...(manifest.placeEditing ?? []).flatMap(({ settings }) =>

@@ -86,7 +86,10 @@ describe("the list of settings", () => {
 			const at = panel.indexOf(`<Page id={${name}.id}`);
 			expect(at, page.id).toBeGreaterThan(0);
 			const drawn = panel.slice(at, panel.indexOf("</Page>", at));
-			expect(drawn).toContain(`page={${name}}`);
+			// Themes' two rows are a part of the page by themselves.
+			expect(panel).toContain(`page={${name}}`);
+			for (const id of Object.keys(page.drawn ?? {}))
+				expect(drawn).toContain(`data-setting="${id}"`);
 			expect(drawn).not.toContain("<Row");
 		}
 	});

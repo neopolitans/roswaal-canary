@@ -497,7 +497,14 @@ function markAt(height: number, art: ToolbarArt, tint?: string): string {
 
 /** A project's tile, as `ProjectTile` draws it. The picture's place is empty: the docs carry none. */
 function projectTileHtml(
-	tile: { name: string; note?: string; kind: ProjectKind; tags: string[]; demanding?: string },
+	tile: {
+		name: string;
+		note?: string;
+		kind: ProjectKind;
+		tags: string[];
+		demanding?: string;
+		detail?: string;
+	},
 	on: boolean,
 	attributes = "",
 ): string {
@@ -507,9 +514,11 @@ function projectTileHtml(
 			: `<span class="demanding-chip"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">` +
 				`<path d="${DEMANDING.sign}" fill="currentColor" fill-rule="evenodd"/></svg>` +
 				`<span aria-hidden="true">${DEMANDING.label}</span><span class="visually-hidden">${DEMANDING.spoken}</span></span>`;
+	const detail =
+		tile.detail === undefined ? "" : `<span class="detail-chip">${escapeXml(tile.detail)}</span>`;
 	return (
 		`<div class="project-tile${on ? " on" : ""}"${attributes}><button type="button" class="project-tile-open"${INERT}>` +
-		`<span class="project-tile-picture"><span class="project-kind ${tile.kind}">${KIND_LABEL[tile.kind]}</span>${warning}</span>` +
+		`<span class="project-tile-picture"><span class="project-kind ${tile.kind}">${KIND_LABEL[tile.kind]}</span>${warning}${detail}</span>` +
 		`<span class="project-tile-name">${escapeXml(tile.name)}</span>` +
 		(tile.note ? `<span class="project-tile-note">${escapeXml(tile.note)}</span>` : "") +
 		`<span class="project-tags">${tile.tags.map((tag) => `<span>${escapeXml(tag)}</span>`).join("")}</span></button></div>`

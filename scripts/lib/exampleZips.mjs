@@ -51,7 +51,7 @@ export function exampleZipsPlugin() {
 			});
 		},
 		async generateBundle() {
-			// The tile set Cliffside Haven is built from, to insert in a place.
+			// The tile set Quiet Temple is built from, to insert in a place.
 			this.emitFile({
 				type: "asset",
 				fileName: `examples/${TILES}`,

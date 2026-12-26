@@ -19437,6 +19437,29 @@ p.licence-meta,
 	max-width: calc(100% - 14px);
 }
 
+/* How much a technical demo draws: beside its kind, and as quiet. */
+.detail-chip {
+	padding: 2px 7px;
+	border-radius: var(--radius-sm);
+	background: rgba(13, 16, 20, 0.86);
+	font-size: var(--text-md);
+	font-weight: 600;
+	color: #dfe4ec;
+}
+
+.project-tile-picture .detail-chip {
+	position: absolute;
+	right: 7px;
+	bottom: 7px;
+}
+
+.example-text .detail-chip {
+	display: inline-block;
+	margin: 2px 0 10px;
+	background: var(--bg-input);
+	color: var(--fg);
+}
+
 /* Along the foot of the picture, on any picture and in any theme. */
 .project-elsewhere {
 	position: absolute;

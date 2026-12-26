@@ -30,6 +30,7 @@ export const RELEASES_1_1: Release[] = [
 			"**Show keys**: hold a key and a row in the corner shows what it does with the mouse or pen there. `?` shows them all the time. Settings › Workspace › Show keys.",
 		],
 		changed: [
+			"The example Cliffside Haven is now **Quiet Temple**, and its stilts reach down into the lake. A project you made from it stays as it is.",
 			"Handles, outlines, light ranges and other gizmos are solid, with a dark edge, and show clearly on any background. Behind parts, they show fainter.",
 			"The handle under the pointer is drawn thicker. The one held turns white, and the others thin out.",
 			"Tiled Duplicates outlines each copy before it is made.",

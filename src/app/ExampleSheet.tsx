@@ -10,7 +10,7 @@ import type { DemoProject } from "../core/demoProjects.js";
 import { KIND_LABEL } from "../core/projectKind.js";
 import { cx } from "./cx.js";
 import { EXAMPLE_PICTURES } from "./examplePictures.js";
-import { DemandingChip, ProjectTags } from "./ProjectTile.jsx";
+import { DemandingChip, DetailChip, ProjectTags } from "./ProjectTile.jsx";
 import { IS_STATIC_HOST } from "./pages.js";
 
 /** Any screen that takes a finger, a tablet with a keyboard and a mouse included. */
@@ -87,6 +87,7 @@ export function ExampleSheet(props: ExampleSheetProps) {
 					)}
 					<div className="example-text">
 						<h3>{demo.name}</h3>
+						{demo.detail !== undefined && <DetailChip detail={demo.detail} />}
 						<p>
 							{demo.what}
 							{size}

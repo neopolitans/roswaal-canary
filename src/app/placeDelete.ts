@@ -4,8 +4,11 @@
  * Apart from the tree that runs it, so each part is tested without a page.
  */
 
+import { asks } from "./actions/keys.js";
+import { PLACE } from "./actions/place.js";
 import type { PlaceInstanceChange } from "./api.js";
 import type { DialogRequest, DialogResult } from "./Dialog.jsx";
+import type { KeyPress } from "./keys.js";
 import { duplicateTops } from "./placeDuplicate.js";
 import { groupedInstances, type InstanceStep, type PlaceStep } from "./placeHistory.js";
 
@@ -185,12 +188,7 @@ export interface DeleteWhere {
  * Backspace, which its Delete key sends, as Studio takes either. Never while
  * typing, under a dialog, or with a modifier, which is something else's.
  */
-export function deleteKey(
-	e: { key: string; shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean },
-	where: DeleteWhere,
-	mac: boolean,
-): boolean {
-	if (e.key !== "Delete" && !(mac && e.key === "Backspace")) return false;
-	if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return false;
+export function deleteKey(e: KeyPress, where: DeleteWhere, mac: boolean): boolean {
+	if (!asks(e, PLACE.delete, mac)) return false;
 	return where.keys && where.picked && !where.typing && !where.dialog;
 }

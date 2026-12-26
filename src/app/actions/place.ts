@@ -17,7 +17,11 @@ export const PLACE = actions("place", {
 	delete: { name: "Delete", keys: ["Del"], mac: ["Backspace", "Del"] },
 });
 
-/** The 3D view's own. What flies, and turns a part being dragged, is held and not asked. */
+/**
+ * The 3D view's own, by Studio's keys where it has them: Ctrl+1 to Ctrl+4 are
+ * the browser's, for its tabs. What flies, and turns a part being dragged, is
+ * held and not asked for.
+ */
 export const VIEW = actions("place", {
 	select: { name: "Select", keys: ["1"] },
 	move: { name: "Move", keys: ["2"] },

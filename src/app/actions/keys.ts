@@ -45,7 +45,7 @@ function isKey(e: KeyPress, written: Key, loose: readonly Held[]): boolean {
 	if (code ? e.code !== code : typed !== key) return false;
 	const down = { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey };
 	// Some keyboards need Shift to type a sign or a number: there it says nothing more.
-	const typing = typed.length === 1 && !/\p{L}/u.test(typed);
+	const typing = !code && typed.length === 1 && !/\p{L}/u.test(typed);
 	return HELD.every((one) =>
 		held.includes(one)
 			? down[one]

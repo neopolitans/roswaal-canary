@@ -100,6 +100,12 @@ describe("a press", () => {
 	});
 });
 
+it("reads Ctrl+Alt+G by its place, and not with Shift as well", () => {
+	const folder = press("Ctrl+Alt+G", { key: "©" });
+	expect(asks(folder, PLACE.groupFolder)).toBe(true);
+	expect(asks({ ...folder, key: "˝", shiftKey: true }, PLACE.groupFolder)).toBe(false);
+});
+
 describe("a hint", () => {
 	it("ends with the key", () => {
 		expect(hint("Undo", GRAPH.undo)).toBe("Undo (Ctrl+Z)");

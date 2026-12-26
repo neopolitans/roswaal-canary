@@ -55,6 +55,8 @@ export interface Gesture<Key extends string = ShapeKey, Tool extends string = Sc
 	tool?: Tool;
 	/** What the page hears it as, for a key by itself. */
 	key?: Key;
+	/** Said while nothing is held, where the others' keys are on their buttons. */
+	rest?: true;
 }
 
 /**
@@ -88,9 +90,10 @@ export const GESTURES: readonly Gesture[] = [
 	{ keys: ["Del"], does: "Delete", key: "delete" },
 	{ keys: ["Enter"], does: "Make", key: "make" },
 	{ keys: ["Esc"], does: "Back", key: "back" },
-	{ keys: ["Space"], beside: "drag", does: "Turn the view", key: "hold" },
+	{ keys: ["Space"], beside: "drag", does: "Turn the view", key: "hold", rest: true },
 	{ keys: ["Space", "Shift"], beside: "drag", does: "Move the view" },
-	{ keys: ["Shift"], beside: "drag", does: "Move the view", tool: "draw" },
+	{ keys: ["Shift"], beside: "drag", does: "Move the view", tool: "draw", rest: true },
+	{ keys: ["Hold still"], does: "Make it clean", tool: "draw", rest: true },
 	{ keys: ["Shift"], beside: "let go", does: "Perfect shape, once it is clean", tool: "draw" },
 	{ keys: ["Ctrl"], beside: "drag", does: "Zoom" },
 	{ keys: ["Alt"], beside: "drag", does: "Turn the view" },
@@ -98,7 +101,7 @@ export const GESTURES: readonly Gesture[] = [
 	{ keys: [], beside: "pen button", does: "Turn the view" },
 	{ keys: ["Shift"], beside: "pen button", does: "Move the view" },
 	{ keys: ["Ctrl"], beside: "pen button", does: "Zoom" },
-	{ keys: ["Shift"], beside: "tap", does: "Add to what is picked", tool: "edit" },
+	{ keys: ["Shift"], beside: "tap", does: "Add to what is picked", tool: "edit", rest: true },
 	{ keys: ["Shift"], beside: "drag", does: "Draw round several, or snap", tool: "edit" },
 	{ keys: ["W", "A", "S", "D"], each: true, does: "Fly" },
 	{ keys: ["Q", "E"], each: true, does: "Down and up" },
@@ -162,9 +165,10 @@ const FIRST: Record<SculptTool, readonly ShapeKey[]> = {
 /**
  * The table as Show keys reads it, with `tool` in hand: what is dragged and
  * tapped first, then the tool's own keys, and the rest once something is held.
+ * `marked`: the keys are on their buttons, and only what has none is said first.
  */
-export const shapeGestures = (tool: SculptTool, ask: Ask): Shown[] =>
-	shownOf(GESTURES, tool, FIRST[tool], ask);
+export const shapeGestures = (tool: SculptTool, ask: Ask, marked = false): Shown[] =>
+	shownOf(GESTURES, tool, FIRST[tool], ask, marked);
 
 /** A mode's `table` as Show keys reads it; `first`: its keys that say how `tool` is used. */
 export function shownOf<K extends string, T extends string>(
@@ -172,6 +176,7 @@ export function shownOf<K extends string, T extends string>(
 	tool: T,
 	first: readonly K[],
 	ask: Ask,
+	marked = false,
 ): Shown[] {
 	const drag: Record<NonNullable<Gesture["beside"]>, Act | null> = {
 		drag: ask.hand === "touch" ? null : "drag",
@@ -181,7 +186,7 @@ export function shownOf<K extends string, T extends string>(
 		"pen button": ask.hand === "touch" ? null : "rightDrag",
 	};
 	const out: Shown[] = [];
-	for (const { keys, each, beside, does, tool: of, key } of table) {
+	for (const { keys, each, beside, does, tool: of, key, rest } of table) {
 		if (of && of !== tool) continue;
 		const mods: Mod[] = [];
 		const caps: Cap[] = [];
@@ -200,7 +205,8 @@ export function shownOf<K extends string, T extends string>(
 		const own = key !== undefined && first.includes(key);
 		// What needs a letter held as well is no first thing to know.
 		const known = beside && beside !== "scroll";
-		out.push({ mods, caps, say: does, ...(known || own ? {} : { quiet: true }) });
+		const loud = marked ? rest : known || own;
+		out.push({ mods, caps, say: does, ...(loud ? {} : { quiet: true }) });
 	}
 	const rank = (g: Shown) => (g.quiet ? 2 : g.mods.length > 0 ? 1 : 0);
 	return out.sort((a, b) => rank(a) - rank(b));

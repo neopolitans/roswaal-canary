@@ -1332,3 +1332,398 @@
 	background: none;
 	border: 0;
 }
+
+/* A mode in the place editor's own chrome (NextBar.tsx, SculptBar.tsx): what
+   the bar and its row have of it, and the panel at the right. */
+.vp-tile,
+.vp-chip {
+	position: relative;
+}
+
+.vp-dock--next .shapes-key,
+.shapes-mode--desk .shapes-key {
+	display: block;
+}
+
+.vp-chip > .shapes-key {
+	top: 2px;
+	right: 4px;
+	font-size: 9px;
+	line-height: 10px;
+}
+
+.vp-joined {
+	display: inline-flex;
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+}
+
+.vp-joined > .vp-chip {
+	margin-left: -1px;
+	border-radius: 0;
+	box-shadow: none;
+}
+
+.vp-joined > .vp-chip:first-child {
+	margin-left: 0;
+	border-radius: var(--radius-md) 0 0 var(--radius-md);
+}
+
+.vp-joined > .vp-chip:last-child {
+	border-radius: 0 var(--radius-md) var(--radius-md) 0;
+}
+
+.vp-joined > .vp-chip:only-child {
+	border-radius: var(--radius-md);
+}
+
+/* What is in hand: a line of it, its name and its size. */
+.vp-hand {
+	position: relative;
+	display: inline-flex;
+	min-width: 0;
+}
+
+.vp-hand > .vp-pick {
+	border-radius: var(--radius-md);
+	cursor: ew-resize;
+	touch-action: none;
+}
+
+.vp-hand-face {
+	flex: none;
+	display: grid;
+	place-items: center;
+}
+
+.vp-hand-face > canvas {
+	width: 46px;
+	height: 18px;
+}
+
+/* A number in the row, which is its own slider: SizeNumber.tsx. */
+.vp-chip.vp-num {
+	padding: 0 6px 0 10px;
+	color: var(--fg-muted);
+	cursor: default;
+}
+
+.vp-chip.vp-num:hover {
+	background: var(--bg-panel);
+}
+
+.vp-num .num-field {
+	flex: none;
+	width: 124px;
+	height: 24px;
+	margin: 0;
+	font-size: var(--text-md);
+	font-variant-numeric: tabular-nums;
+	color: var(--fg);
+	cursor: ew-resize;
+	touch-action: none;
+}
+
+.vp-num.none .num-field {
+	color: var(--fg-muted);
+	cursor: default;
+}
+
+.vp-num .vp-num-typed {
+	box-sizing: border-box;
+	width: 124px;
+	height: 24px;
+	min-height: 0;
+	padding: 0 8px;
+	text-align: center;
+	cursor: text;
+}
+
+/* What it is now, over it while it moves. */
+.vp-size-said {
+	position: absolute;
+	bottom: calc(100% + 10px);
+	left: 50%;
+	z-index: 6;
+	display: grid;
+	padding: 5px 12px 7px;
+	line-height: 1.25;
+	white-space: nowrap;
+	color: var(--fg);
+	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-popover);
+	transform: translateX(-50%);
+	pointer-events: none;
+}
+
+.vp-size-said > small {
+	font-size: var(--text-sm);
+	color: var(--fg-muted);
+}
+
+.vp-size-said > b {
+	font-size: var(--text-2xl);
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.vp-chip.vp-dyes {
+	gap: 4px;
+	padding: 0 8px 0 4px;
+	cursor: default;
+}
+
+.vp-chip.vp-dyes:hover {
+	background: var(--bg-panel);
+}
+
+.vp-dye,
+.vp-dye-last {
+	position: relative;
+	display: grid;
+	place-items: center;
+	padding: 0;
+	background: none;
+	border: 0;
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+}
+
+.vp-dye {
+	grid-template-columns: auto 10px;
+	padding: 2px;
+}
+
+.vp-dye > i {
+	width: 44px;
+	height: 24px;
+	box-sizing: border-box;
+	border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent);
+	border-radius: var(--radius-sm);
+}
+
+.vp-dye.on > i,
+.vp-dye:hover:not(:disabled) > i {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+
+.vp-dye > .shapes-key {
+	position: static;
+	align-self: start;
+	font-size: 9px;
+}
+
+.vp-dye-last {
+	width: 26px;
+	height: 28px;
+}
+
+.vp-dye-last > i {
+	width: 20px;
+	height: 20px;
+	box-sizing: border-box;
+	border: 1px solid color-mix(in srgb, var(--fg) 30%, transparent);
+	border-radius: 50%;
+}
+
+.vp-dye-last:hover:not(:disabled) > i {
+	outline: 2px solid var(--fg-muted);
+	outline-offset: 1px;
+}
+
+/* There while work waits: the row's one filled button. */
+.vp-chip.vp-done,
+.vp-chip.vp-done:hover:not(:disabled) {
+	padding-right: 18px;
+	font-weight: 600;
+	color: #fff;
+	background: var(--accent);
+	border-color: var(--accent);
+}
+
+.vp-chip.vp-done:hover:not(:disabled) {
+	filter: brightness(1.08);
+}
+
+.vp-chip.vp-done:disabled {
+	opacity: 0.6;
+}
+
+.vp-done > .shapes-key {
+	color: inherit;
+}
+
+:root[data-look="four-colours"] .vp-chip.vp-done {
+	color: var(--four-black);
+	background: var(--four-orange);
+	border-color: var(--four-black);
+}
+
+.vp-mode-said {
+	padding: 6px 12px;
+	font-size: var(--text-sm);
+	font-weight: 600;
+	color: var(--fg);
+	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+	pointer-events: none;
+}
+
+/* Over the view and under the bar, whose popovers open over it. */
+.shapes-mode--desk {
+	z-index: 4;
+}
+
+.mode-panel.shapes-drawer {
+	position: absolute;
+	top: var(--chrome-top);
+	/* Beside Properties where that is open. */
+	right: calc(
+		var(--edge) + var(--right-w, 0px) + min(var(--edge), var(--right-w, 0px)) +
+			env(safe-area-inset-right, 0px)
+	);
+	width: 300px;
+	max-height: calc(100% - var(--chrome-top) - 128px);
+	padding: 0 0 10px;
+	overflow: hidden;
+	pointer-events: auto;
+}
+
+.mode-panel > :not(.card-head) {
+	margin: 0 10px;
+}
+
+.mode-panel > .card-head {
+	cursor: default;
+}
+
+.shapes-mode .mode-panel .card-head > .tb.icon-only {
+	min-height: 0;
+	padding: 0;
+	color: var(--fg-muted);
+	background: transparent;
+}
+
+.segmented.mode-tabs {
+	flex: none;
+	display: flex;
+	gap: 2px;
+	padding: 2px;
+	border: 0;
+	border-radius: var(--radius-sm);
+	background: color-mix(in srgb, var(--bg-canvas) 70%, var(--bg-panel));
+}
+
+.segmented.mode-tabs > button {
+	flex: 1;
+	min-width: 0;
+	min-height: 28px;
+	justify-content: center;
+	color: var(--fg-muted);
+	background: none;
+	border: 0;
+	border-radius: calc(var(--radius-sm) - 2px);
+}
+
+.segmented.mode-tabs > button.on {
+	font-weight: 600;
+	color: var(--fg);
+	background: var(--bg-input);
+}
+
+/* Beside the View chip; both make way for the panel. */
+.vp-flat {
+	position: absolute;
+	top: var(--chrome-top);
+	right: calc(
+		var(--edge) * 2 + 44px + var(--right-w, 0px) + var(--panel-now, 0px) +
+			min(var(--edge), var(--right-w, 0px), var(--panel-now, 0px))
+	);
+	--vp-row: 36px;
+	pointer-events: auto;
+}
+
+.vp-flat > .vp-options-pop {
+	top: calc(100% + 8px);
+	bottom: auto;
+	width: max-content;
+}
+
+.vp-flat-acts {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 6px;
+}
+
+.vp-flat .shapes-far {
+	padding: 0;
+	border: 0;
+	box-shadow: none;
+}
+
+.vp-flat .shapes-far > input {
+	flex: 1;
+}
+
+.vp-view-mode {
+	display: grid;
+	width: 100%;
+	padding-top: 4px;
+	border-top: 1px solid var(--border);
+}
+
+.vp-view:not(.open) .vp-view-mode {
+	display: none;
+}
+
+.vp-view-mode .menu-item.on {
+	color: var(--accent);
+}
+
+:root[data-shapes] :is(.vp-dock--next, .vp-view),
+:root[data-shapes] :is(.vp-dock--next, .vp-view) * {
+	visibility: hidden !important;
+	pointer-events: none !important;
+}
+
+@media (max-width: 1499px) {
+	:root[data-view-mode] .workspace > .dock {
+		max-height: calc(100% - var(--chrome-top) - 122px);
+	}
+}
+
+@media (max-width: 1279px) {
+	.vp-num .num-field,
+	.vp-num .vp-num-typed {
+		width: 92px;
+	}
+
+	.vp-dye-last {
+		display: none;
+	}
+}
+
+/* The sizes on the card: their names in a column, the numbers beside them. */
+.shapes-card > .vp-num {
+	--vp-row: 32px;
+	justify-content: space-between;
+	padding: 0 4px 0 10px;
+	box-shadow: none;
+}
+
+.shapes-card > .vp-num :is(.num-field, .vp-num-typed) {
+	width: 180px;
+}
+
+/* A line of the pencil in hand, on paper. */
+.vp-sample {
+	display: block;
+	fill: none;
+	background: #ece9e0;
+	border-radius: 4px;
+}

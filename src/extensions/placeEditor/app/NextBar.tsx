@@ -15,6 +15,7 @@ import {
 	type CSSProperties,
 	type ReactNode,
 	useEffect,
+	useLayoutEffect,
 	useRef,
 	useState,
 	useSyncExternalStore,
@@ -30,8 +31,18 @@ import { requestTreeAction } from "../../../app/placeActions.js";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { touchScreen } from "../touch.js";
+import { type Corner, over, SnapChip, useAway, useTold } from "./BarChips.jsx";
 import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
 import { ModeTabs } from "./ModeTabs.jsx";
+import {
+	SculptOver,
+	SculptPut,
+	SculptRow,
+	SculptSaid,
+	SculptSteps,
+	SculptTools,
+	SculptView,
+} from "./shapes/SculptBar.jsx";
 import { ShapesMode } from "./shapes/ShapesMode.jsx";
 import { SketchesMode } from "./sketches/SketchesMode.jsx";
 import { TileDock } from "./TileDock.jsx";
@@ -65,14 +76,6 @@ export const SMALL = "(max-width: 979px)";
  * An 11-inch one on its side has the room.
  */
 export const TIGHT = "(max-width: 1179px) and (hover: none) and (pointer: coarse)";
-
-export type Corner = { x: number; y: number };
-
-/** The page's point over a button's top left, where what it opens stands. */
-export const over = (el: Element): Corner => {
-	const box = el.getBoundingClientRect();
-	return { x: box.left, y: box.top };
-};
 
 export interface ViewTilesProps {
 	controller: ViewportController;
@@ -239,36 +242,32 @@ export function useViewTiles({ controller, onTreeWanted, onEditingWanted }: View
 	return { state, view, cards, run, tile, chip, toolOut, picked, toolRow };
 }
 
-/** The options of the tool that is out behind one chip, which says its snap. */
-export function SnapChip({
-	state,
-	onOpen,
-	children,
-}: {
-	state: Pick<ViewportState, "tool" | "snap">;
-	onOpen?: (open: boolean) => void;
-	children: ReactNode;
-}) {
-	const [open, setOpen] = useState(false);
-	const wrap = useRef<HTMLSpanElement>(null);
-	useAway(open, wrap, () => setOpen(false));
-	useTold(open, onOpen);
-	return (
-		<span className="vp-options" ref={wrap}>
-			<button
-				type="button"
-				className={cx("vp-chip", open && "on")}
-				title="Snapping, and the tool's options"
-				aria-expanded={open}
-				onClick={() => setOpen((was) => !was)}
-			>
-				<Icon name="vpSnap" size={18} />
-				<span>{snapSaid(state.tool === "rotate", state.snap)}</span>
-				<Icon name="chevron" size={12} />
-			</button>
-			{open && <div className="vp-options-pop">{children}</div>}
-		</span>
-	);
+/** What a mode has in the place of Build's: the bar's first three groups, the row, and what is over the view. */
+interface ModeChrome {
+	groups: readonly ReactNode[];
+	row: ReactNode;
+	said: ReactNode;
+	view: ReactNode;
+	over: ReactNode;
+}
+
+/** The chrome of the mode a view is in; null in Build. */
+function modeChrome(
+	{ shaping }: Pick<ViewportState, "shaping">,
+	controller: ViewportController,
+): ModeChrome | null {
+	if (!shaping) return null;
+	return {
+		groups: [
+			<SculptTools key="tools" session={shaping} />,
+			<SculptSteps key="steps" session={shaping} />,
+			<SculptPut key="put" session={shaping} />,
+		],
+		row: <SculptRow session={shaping} controller={controller} />,
+		said: <SculptSaid session={shaping} />,
+		view: <SculptView session={shaping} controller={controller} />,
+		over: <SculptOver session={shaping} />,
+	};
 }
 
 export function NextViewportBar({
@@ -295,8 +294,20 @@ export function NextViewportBar({
 	const [more, setMore] = useState<Corner | null>(null);
 	const [capturing, setCapturing] = useState(false);
 	const captureOffered = useCaptureOn();
+	// A mouse has the modes in the editor's own chrome; a finger and a small screen, by themselves.
+	const desk = !small && !coarse;
+	const mode = desk ? modeChrome(state, controller) : null;
+	const away = mode !== null;
+	useLayoutEffect(() => {
+		controller.saysKeys(away);
+		// The row is as wide as a small window: the panels at the sides stop above it (shapes.css).
+		document.documentElement.toggleAttribute("data-view-mode", away);
+		return () => {
+			document.documentElement.removeAttribute("data-view-mode");
+		};
+	}, [controller, away]);
 	const tabs =
-		modesSlot && !small && !coarse
+		modesSlot && desk
 			? createPortal(
 					<ModeTabs
 						mode={modeOf(state)}
@@ -342,12 +353,13 @@ export function NextViewportBar({
 		);
 
 	// Shapes have the screen until they are made or put away.
-	if (state.shaping) return <ShapesMode controller={controller} session={state.shaping} />;
+	if (state.shaping && !mode) return <ShapesMode controller={controller} session={state.shaping} />;
 	if (state.sketching) return <SketchesMode session={state.sketching} />;
 
 	return (
 		<>
 			{tabs}
+			{mode?.over}
 			<div
 				className={cx(
 					"vp-dock vp-dock--next",
@@ -369,23 +381,30 @@ export function NextViewportBar({
 						</div>
 					)}
 				</div>
-				{rowShown && (
-					<div className="vp-row" role="toolbar" aria-label="What is picked, and the tool">
-						{row}
+				{mode?.said}
+				{mode ? (
+					<div className="vp-row" role="toolbar" aria-label="What is in hand">
+						{mode.row}
 					</div>
+				) : (
+					rowShown && (
+						<div className="vp-row" role="toolbar" aria-label="What is picked, and the tool">
+							{row}
+						</div>
+					)
 				)}
 				<div
 					className="side-strip tool-group vp-bar vp-bar--next"
 					role="toolbar"
 					aria-label="Tools"
 				>
-					{barGroups(small, tabs !== null).map((group) => (
+					{barGroups(small, tabs !== null).map((group, i) => (
 						<span
 							key={group[0]}
 							className="vp-group"
 							{...(group[0] === "select" ? { role: "radiogroup", "aria-label": "Tool" } : {})}
 						>
-							{group.map(tile)}
+							{mode?.groups[i] ?? group.map(tile)}
 						</span>
 					))}
 					{small && (
@@ -438,7 +457,13 @@ export function NextViewportBar({
 					]}
 				/>
 			)}
-			<ViewChip controller={controller} speed={state.speed} render={state.render} finger={coarse} />
+			<ViewChip
+				controller={controller}
+				speed={state.speed}
+				render={state.render}
+				finger={coarse}
+				more={mode?.view}
+			/>
 		</>
 	);
 }
@@ -468,40 +493,6 @@ function useKept(which: keyof typeof KEEP): [boolean, (on: boolean) => void] {
 		}
 	};
 	return [on, keep];
-}
-
-/** The snap chip's words: the step the tool out keeps to, or that it is free. */
-function snapSaid(
-	turning: boolean,
-	snap: { move: number; moveOn: boolean; rotate: number; rotateOn: boolean },
-): string {
-	if (turning) return snap.rotateOn ? `Snap ${snap.rotate}°` : "Snap off";
-	return snap.moveOn ? `Snap ${snap.move}` : "Snap off";
-}
-
-/** Closes what is open at a press outside `wrap`. */
-function useAway(open: boolean, wrap: React.RefObject<Element | null>, close: () => void) {
-	const latest = useRef(close);
-	latest.current = close;
-	useEffect(() => {
-		if (!open) return;
-		const away = (e: PointerEvent) => {
-			if (!wrap.current?.contains(e.target as Element)) latest.current();
-		};
-		addEventListener("pointerdown", away);
-		return () => removeEventListener("pointerdown", away);
-	}, [open, wrap]);
-}
-
-/** Tells `heard` when what is open opens and shuts, and that it is shut as it goes. */
-function useTold(open: boolean, heard?: (open: boolean) => void) {
-	const latest = useRef(heard);
-	latest.current = heard;
-	useEffect(() => {
-		if (!open) return;
-		latest.current?.(true);
-		return () => latest.current?.(false);
-	}, [open]);
 }
 
 /**
@@ -609,12 +600,15 @@ export function ViewChip({
 	speed,
 	render,
 	finger,
+	more,
 	onOpen,
 }: {
 	controller: ViewportController;
 	speed: number;
 	render: RenderSettings;
 	finger: boolean;
+	/** What the mode it is in has of the view. */
+	more?: ReactNode;
 	onOpen?: (open: boolean) => void;
 }) {
 	const [open, setOpen] = useState(false);
@@ -718,6 +712,7 @@ export function ViewChip({
 						</label>
 					))}
 				</div>
+				{more}
 			</div>
 		</div>
 	);

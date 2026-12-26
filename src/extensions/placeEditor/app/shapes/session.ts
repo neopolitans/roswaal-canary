@@ -791,7 +791,7 @@ export class ShapesSession {
 	private begin(e: HandEvent): boolean {
 		if (this.making) return false;
 		// Out of the way while the hand is at work.
-		if (this.open) this.setOpen(null);
+		if (this.open && !this.roomy) this.setOpen(null);
 		if (this.sculpture.tool === "rub") return this.rubFrom(e);
 		if (this.drawing?.ended) this.finish();
 		if (this.takeSpot(e)) return true;
@@ -1747,7 +1747,9 @@ export class ShapesSession {
 		this.hands.look = false;
 		this.sculpture.tool = tool;
 		if (tool === "edit") this.pickLast();
-		this.open = null;
+		// The row is then the brush's, and not the last shape's.
+		else if (this.roomy) this.sculpture.choose(-1);
+		if (!this.roomy) this.open = null;
 		this.looping = false;
 		this.editing.over(null);
 		this.changed();
@@ -1766,7 +1768,7 @@ export class ShapesSession {
 		this.hands.look = false;
 		this.sculpture.tool = "edit";
 		this.pickLast();
-		this.open = null;
+		if (!this.roomy) this.open = null;
 		this.sculpture.mode = mode;
 		this.looping = false;
 		this.editing.over(null);
@@ -1925,6 +1927,8 @@ export class ShapesSession {
 		this.tell();
 	}
 	private open: Open = null;
+	/** What is open is beside what is drawn, and stays while a hand is at work. */
+	roomy = false;
 
 	/** Whether the next line lies on what is under it. */
 	setFollow(follow: Follow): void {

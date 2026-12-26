@@ -37,7 +37,8 @@ export function listenHands(hands: Hands, canvas: HTMLElement, keep: () => void)
 		// The press's own default goes, and with it a field's giving up the keyboard.
 		e.preventDefault();
 		const field = document.activeElement;
-		if (field instanceof HTMLElement && field.matches("input, textarea")) field.blur();
+		if (field instanceof HTMLElement && field.matches(`input, textarea, :is(${CARDS}) *`))
+			field.blur();
 	};
 	const left = (e: PointerEvent) => hands.leave(e as unknown as HandEvent);
 	// A finger or a pen held down: Safari selects or zooms unless the touch itself is refused.
@@ -130,6 +131,11 @@ export class WheelSteps {
 	}
 }
 
+/** The cards round the view: Explorer, Properties and the rest. */
+const CARDS = ".dock, .drawer, .float-layer, .foot-dock";
+/** What is done to a thing picked: after a press in a card, to what is picked there. */
+const ACTS = ["undo", "redo", "duplicate", "delete"];
+
 /**
  * The keys of a mode, each what `keyOf` says it is and doing what `run` does.
  * The camera's go on to the view, and those that would change the place wait.
@@ -140,6 +146,11 @@ export function listenKeys<K extends string>(
 	keyOf: (e: KeyboardEvent) => K | null,
 	run: Record<K, (again: boolean) => void>,
 ): () => void {
+	/** The last press was in one of the cards, and what is picked there is what is meant. */
+	let aside = false;
+	const pressed = (e: Event) => {
+		aside = e.target instanceof Element && e.target.closest(CARDS) !== null;
+	};
 	const down = (e: KeyboardEvent) => {
 		session.keysOut();
 		if (e.key === "Shift" && session.evened(true)) return;
@@ -152,6 +163,7 @@ export function listenKeys<K extends string>(
 		const key = keyOf(e);
 		const presses = target?.matches("button:focus-visible") || field;
 		if (key && ["hold", "make", "done"].includes(key) && presses) return;
+		if (key && ACTS.includes(key) && aside) return;
 		// Group, Ungroup, Insert and Rename would change the place under the shapes.
 		const waits =
 			((e.ctrlKey || e.metaKey) && ["g", "u", "i"].includes(e.key.toLowerCase())) ||
@@ -181,11 +193,13 @@ export function listenKeys<K extends string>(
 	};
 	addEventListener("keydown", down, true);
 	addEventListener("keyup", up, true);
+	addEventListener("pointerdown", pressed, true);
 	addEventListener("blur", lost);
 	addEventListener("wheel", wheel, { capture: true, passive: false });
 	return () => {
 		removeEventListener("keydown", down, true);
 		removeEventListener("keyup", up, true);
+		removeEventListener("pointerdown", pressed, true);
 		removeEventListener("blur", lost);
 		removeEventListener("wheel", wheel, true);
 	};

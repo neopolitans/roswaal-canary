@@ -106,6 +106,7 @@ import { StatsOverlay } from "./StatsOverlay.jsx";
 import { saveFile } from "./saveFile.js";
 import { placeScene } from "./sceneApi.js";
 import { type DrawnIn, drawnIn } from "./sceneDrawn.js";
+import { KeyMark } from "./shapes/alone.jsx";
 import { shapeGestures } from "./shapes/gestures.js";
 import { ShapesMode } from "./shapes/ShapesMode.jsx";
 import { hasSculpture } from "./shapes/sculpture.js";
@@ -332,10 +333,14 @@ export function Viewport({
 				main: true,
 				subscribe: controller.subscribe,
 				doing: () => controller.keysNow().dragging !== null,
+				stays: () => {
+					const { shaping, sketching } = controller.getState();
+					return controller.keysSaid && !(shaping ?? sketching)?.getState().bare;
+				},
 				gestures: (ask) => {
 					const { shaping, sketching } = controller.getState();
-					if (shaping) return shapeGestures(shaping.getState().tool, ask);
-					if (sketching) return sketchGestures(ask);
+					if (shaping) return shapeGestures(shaping.getState().tool, ask, controller.keysSaid);
+					if (sketching) return sketchGestures(ask, controller.keysSaid);
 					return viewGestures(viewWhere(controller), ask);
 				},
 			}),
@@ -979,6 +984,7 @@ export function Tile({
 	disabled,
 	caret,
 	className,
+	keys,
 	onClick,
 	...rest
 }: {
@@ -988,6 +994,8 @@ export function Tile({
 	on?: boolean;
 	disabled?: boolean;
 	caret?: boolean;
+	/** The key that does it, small in its corner. */
+	keys?: string;
 	onClick?: () => void;
 	role?: string;
 	className?: string;
@@ -1002,6 +1010,7 @@ export function Tile({
 			className={cx("vp-tile", on && "on", className)}
 			title={title}
 			aria-label={label}
+			aria-keyshortcuts={keys}
 			disabled={disabled}
 			onClick={onClick}
 			{...rest}
@@ -1011,6 +1020,7 @@ export function Tile({
 				{caret && <Icon name="chevron" size={9} className="vp-caret" />}
 			</span>
 			<span className="vp-tile-label">{label}</span>
+			{keys && <KeyMark keys={keys} />}
 		</button>
 	);
 }

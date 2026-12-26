@@ -51,9 +51,10 @@ export const SKETCH_GESTURES: readonly Gesture<SketchKey, "draw">[] = [
 	{ keys: ["Ctrl", "Y"], does: "Redo", key: "redo" },
 	{ keys: ["Enter"], does: "Done", key: "done" },
 	{ keys: ["Esc"], does: "Back", key: "back" },
-	{ keys: ["Space"], beside: "drag", does: "Turn the view", key: "hold" },
+	{ keys: ["Space"], beside: "drag", does: "Turn the view", key: "hold", rest: true },
 	{ keys: ["Space", "Shift"], beside: "drag", does: "Move the view" },
-	{ keys: ["Shift"], beside: "drag", does: "Move the view" },
+	{ keys: ["Shift"], beside: "drag", does: "Move the view", rest: true },
+	{ keys: ["Hold still"], does: "Make it clean", rest: true },
 	{ keys: ["Shift"], beside: "let go", does: "Perfect shape, once it is clean" },
 	{ keys: ["Ctrl"], beside: "drag", does: "Zoom" },
 	{ keys: ["Alt"], beside: "drag", does: "Turn the view" },
@@ -68,5 +69,5 @@ export const SKETCH_GESTURES: readonly Gesture<SketchKey, "draw">[] = [
 
 export const sketchKeyFor = (key: SketchKey): string => keyOf(SKETCH_GESTURES, key);
 export const sketchKey = (e: KeyboardEvent): SketchKey | null => pressedIn(SKETCH_GESTURES, e);
-export const sketchGestures = (ask: Ask): Shown[] =>
-	shownOf(SKETCH_GESTURES, "draw", ["undo", "rub", "on", "flat", "square", "hidden"], ask);
+export const sketchGestures = (ask: Ask, marked = false): Shown[] =>
+	shownOf(SKETCH_GESTURES, "draw", ["undo", "rub", "on", "flat", "square", "hidden"], ask, marked);

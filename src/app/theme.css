@@ -27810,7 +27810,11 @@ textarea.tb:where(:disabled) {
 .vp-view {
 	position: absolute;
 	top: var(--chrome-top);
-	right: calc(var(--edge) * 2 + var(--right-w, 0px) + env(safe-area-inset-right, 0px));
+	/* --panel-now: how wide a mode's panel at the right is, while one is open. */
+	right: calc(
+		var(--edge) * 2 + var(--right-w, 0px) + var(--panel-now, 0px) +
+			min(var(--edge), var(--right-w, 0px), var(--panel-now, 0px)) + env(safe-area-inset-right, 0px)
+	);
 	z-index: 4;
 	--vp-row: 44px;
 }

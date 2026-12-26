@@ -4082,6 +4082,15 @@ export class ViewportController {
 		if (mode === "sketch") this.startSketch();
 	}
 
+	/** The keys of the mode it is in are said while a hand rests, and not only as one is held: see ShowKeys.tsx. */
+	saysKeys(on: boolean): void {
+		if (on === this.keysSaid) return;
+		this.keysSaid = on;
+		// Those who say them hear of it as of any change here.
+		for (const heard of this.listeners) heard();
+	}
+	keysSaid = false;
+
 	/** What is sculpted put in the place, and Sculpt still out, for a Save: false where it could not be. */
 	async putShapes(): Promise<boolean> {
 		const { shaping } = this.state;

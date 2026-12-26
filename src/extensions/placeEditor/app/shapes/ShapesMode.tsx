@@ -11,14 +11,7 @@
  * (shapes.css), so it is all as it was when the mode is left.
  */
 
-import {
-	type ReactNode,
-	useEffect,
-	useLayoutEffect,
-	useRef,
-	useState,
-	useSyncExternalStore,
-} from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { cx } from "../../../../app/cx.js";
 import { GradientEditor } from "../../../../app/GradientEditor.jsx";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
@@ -38,7 +31,7 @@ import { type Follow, isForAir } from "./drawing.js";
 import { GridFar } from "./GridFar.jsx";
 import { keyFor, type ShapeKey } from "./gestures.js";
 import { levelOf } from "./picking.js";
-import { type CardPlace, keepCard, keptCard, ShapesCard } from "./ShapesCard.jsx";
+import { type CardPlace, ShapesCard, useCardPlace } from "./ShapesCard.jsx";
 import { PenSettings, ShapesPanel } from "./ShapesPanel.jsx";
 import { SideSliders } from "./SideSliders.jsx";
 import type { ArrangeMode } from "./sculpture.js";
@@ -52,7 +45,7 @@ import {
 import { colourKeys, colourStops, nameOfShape, withColours } from "./settings.js";
 import { isWater } from "./water.js";
 
-const MODES: readonly [ArrangeMode & ShapeKey, string, IconName, string][] = [
+export const MODES: readonly [ArrangeMode & ShapeKey, string, IconName, string][] = [
 	["pick", "Select", "vpSelect", "Pick shapes, rings and points"],
 	["move", "Move", "vpMove", "Drag an arrow, or the middle"],
 	["turn", "Rotate", "vpRotate", "Drag a ring"],
@@ -125,11 +118,7 @@ export function ShapesMode({
 	const phone = useMedia(PHONE);
 	const finger = useMedia(FINGER);
 	const [hand, swap] = useHand();
-	const [card, setCard] = useState(() => keptCard(!matchMedia(PHONE).matches));
-	const putCard = (next: CardPlace) => {
-		setCard(next);
-		keepCard(next);
-	};
+	const [card, putCard] = useCardPlace();
 	useAlone();
 	useBrushFiles(session);
 	const { tool, making, shapes, pick, bare, open, looking } = state;
@@ -350,7 +339,7 @@ export function ShapesMode({
 	);
 }
 
-const ROUND: readonly (readonly [Way, string, string])[] = [
+export const ROUND: readonly (readonly [Way, string, string])[] = [
 	["over", "Over", "In front of it, as you drew it"],
 	["behind", "Behind", "Along the back of it"],
 	["once", "Round once", "Once about it, and on"],
@@ -366,12 +355,12 @@ const SHEETS: Record<NonNullable<Open>, { title: string; next?: NonNullable<Open
 };
 
 /** What the brush's button is called: the brush, or the kind of shape that is picked. */
-function brushName({ shapes, pick, brush }: ShapesState): string {
+export function brushName({ shapes, pick, brush }: ShapesState): string {
 	const f = shapes[pick];
 	return f ? nameOfShape(f) : brush.name;
 }
 
-function BrushFace({ session, state }: { session: ShapesSession; state: ShapesState }) {
+export function BrushFace({ session, state }: { session: ShapesSession; state: ShapesState }) {
 	const f = state.shapes[state.pick];
 	if (f && f.type !== "path" && !isWater(f)) return <Icon name="shapesRings" size={24} />;
 	const { brush } = session.brushes;
@@ -394,7 +383,7 @@ function ColourFace({ session }: { session: ShapesSession }) {
 }
 
 /** The colours by themselves, of what is picked or the brush. */
-function Colours({ session, state }: { session: ShapesSession; state: ShapesState }) {
+export function Colours({ session, state }: { session: ShapesSession; state: ShapesState }) {
 	const styled = session.styled();
 	if (!styled) return <p>This has no colours to set.</p>;
 	return (
@@ -417,7 +406,7 @@ function Colours({ session, state }: { session: ShapesSession; state: ShapesStat
 const BRUSHES_IN = /^\s*\{[\s\S]*"brushes"/;
 
 /** Brushes come as files dropped on the page, or as text pasted anywhere but in a field. */
-function useBrushFiles(session: ShapesSession): void {
+export function useBrushFiles(session: ShapesSession): void {
 	useEffect(() => {
 		const ours = (e: DragEvent) =>
 			[...(e.dataTransfer?.files ?? [])].filter(({ name }) => /\.(json|txt)$/i.test(name));
@@ -451,7 +440,7 @@ function useBrushFiles(session: ShapesSession): void {
 }
 
 /** One made before was changed by hand since: what making it again would lose, and what else can be done. */
-function Changed({
+export function Changed({
 	asking: { name, changes },
 	answer,
 }: {

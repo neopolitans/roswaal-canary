@@ -5,7 +5,7 @@ import { useNextLayout } from "../../../app/nextLayout.js";
 import { useMedia } from "../../../app/Popout.jsx";
 import { Row } from "../../../app/settingsParts.jsx";
 import { onTouchLayout, setArranging, touchLayout } from "../touchLayout.js";
-import { DRAWING } from "./drawingWords.js";
+import { DRAWING } from "./ownWords.js";
 
 export function TouchControlsRow({ onClose }: { onClose: () => void }) {
 	const { open } = useSyncExternalStore(onTouchLayout, touchLayout);

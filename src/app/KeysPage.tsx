@@ -25,7 +25,8 @@ import { Icon } from "./icons.jsx";
 import { isMac } from "./preferences.js";
 import { LAYOUTS, type LayoutId, layoutFound } from "./printed.js";
 import { useRowScreen } from "./rowNow.js";
-import { Group, matches, Row, Search, Toggle } from "./settingsParts.jsx";
+import { KEYS_PAGE, matches } from "./settingsList.js";
+import { Group, Row, rowOf, Search, Toggle } from "./settingsParts.jsx";
 import { download } from "./zip.js";
 import "./keysPage.css";
 
@@ -57,9 +58,12 @@ const keysNow = (action: Action) => keysOf(action, isMac());
 const takenBy = (of: Action, key: Key): Action[] =>
 	ACTIONS.filter((one) => one !== of && meets(one, of) && keysNow(one).includes(key));
 
-export function KeysPage({ from }: { from?: Where }) {
+export function KeysPage({ from, mark }: { from?: Where; mark?: string }) {
 	const { query, page } = useContext(Search);
-	const [tab, setTab] = useState<"actions" | "hands">("actions");
+	const [tab, setTab] = useState<"actions" | "hands">(
+		// What Settings is opened at here is all under Hands.
+		mark && mark in KEYS_PAGE.drawn ? "hands" : "actions",
+	);
 	const [said, setSaid] = useState("");
 	useBound();
 	// Found by the search of Settings by its name, or by what is on it.
@@ -520,10 +524,7 @@ function Hands({ onSay }: { onSay: (text: string) => void }) {
 	return (
 		<>
 			<Group title="Hands">
-				<Row
-					label="Keys for"
-					help="Left or Right puts every key under that hand. Those you changed stay."
-				>
+				<Row {...rowOf("keysHands", KEYS_PAGE.drawn.keysHands)}>
 					<Choice
 						of={[
 							["both", "Both"],
@@ -537,7 +538,7 @@ function Hands({ onSay }: { onSay: (text: string) => void }) {
 						}}
 					/>
 				</Row>
-				<Row label="One at a time" help="Press Shift and let go, then the key.">
+				<Row {...rowOf("keysOneAtATime", KEYS_PAGE.drawn.keysOneAtATime)}>
 					<Toggle
 						on={oneAtATime}
 						label={oneAtATime ? "On" : "Off"}
@@ -546,7 +547,7 @@ function Hands({ onSay }: { onSay: (text: string) => void }) {
 				</Row>
 			</Group>
 			<Group title="Keyboard">
-				<Row label="Layout" help="Keys are shown as yours has them printed.">
+				<Row {...rowOf("keysLayout", KEYS_PAGE.drawn.keysLayout)}>
 					<select
 						className="tb"
 						aria-label="Layout"
@@ -564,8 +565,8 @@ function Hands({ onSay }: { onSay: (text: string) => void }) {
 			</Group>
 			<Group title="Your keys">
 				<Row
+					{...rowOf("keysFile", KEYS_PAGE.drawn.keysFile)}
 					label={changed === 0 ? "None changed" : `${changed} changed`}
-					help="As a file, to keep or to share."
 				>
 					<div className="keys-files">
 						<button

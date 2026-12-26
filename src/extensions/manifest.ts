@@ -55,8 +55,10 @@ export interface SettingWords {
 	words?: readonly string[];
 	/** What the search calls it, where its title needs the heading it is under. */
 	asked?: string;
-	/** What it is there with alone: a switch among `Preferences`, as `nextLayout`, or a `touch` screen. */
+	/** What it is there with alone: a switch among `Preferences`, as `nextLayout`, a `touch` screen, or a `keyboard`. */
 	needs?: readonly string[];
+	/** The setting it comes under, for while it is not there itself. */
+	beside?: string;
 }
 
 /**
@@ -151,6 +153,8 @@ export interface ExtensionPage {
 	 * and apart from the extension's, so opening Settings never downloads it.
 	 */
 	component?: () => Promise<{ default: ComponentType }>;
+	/** The settings `component` draws, by the id each is marked by. */
+	own?: Readonly<Record<string, SettingWords>>;
 }
 
 /** Something an extension puts in the editor, for its page to list. */

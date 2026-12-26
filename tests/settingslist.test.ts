@@ -13,6 +13,7 @@ import { ACTIONS } from "../src/app/actions/list.js";
 import type { Offer } from "../src/app/actions/offers.js";
 import { windowOffers } from "../src/app/actions/windowOffers.js";
 import { DEFAULTS } from "../src/app/preferences.js";
+import * as list from "../src/app/settingsList.js";
 import { LISTED, type SettingsAt, settingsIn } from "../src/app/settingsList.js";
 import { type Control, ListedGroups } from "../src/app/settingsParts.jsx";
 import { EXTENSIONS, PLACE_EDITOR } from "../src/extensions/index.js";
@@ -35,7 +36,8 @@ describe("the list of settings", () => {
 		for (const one of ALL) {
 			expect(one.title, one.id).not.toBe("");
 			expect(one.help, one.id).toMatch(/\.$/);
-			expect(one.words?.length ?? 0, one.id).toBeGreaterThan(0);
+			// A page has its name alone.
+			if (one.id) expect(one.words?.length ?? 0, one.id).toBeGreaterThan(0);
 		}
 		// Two of one name in the search would be told apart by nothing.
 		const names = ALL.map(({ asked, title }) => asked ?? title);
@@ -57,6 +59,8 @@ describe("the list of settings", () => {
 	it("leaves out what a window has not", () => {
 		const none = settingsIn("editor", { ...everything, on: () => false });
 		expect(none.some(({ id }) => id === "quality" || id === "gizmoSize")).toBe(false);
+		// But its switch, so it can be had back.
+		expect(none.some(({ id }) => id === "placeEditor")).toBe(true);
 		const legacy = settingsIn("editor", {
 			...everything,
 			prefs: { ...DEFAULTS, nextLayout: false },
@@ -81,20 +85,36 @@ describe("the list of settings", () => {
 			expect([...html.matchAll(/data-setting="(\w+)"/g)].map((m) => m[1])).toEqual(
 				Object.keys(controls),
 			);
-			const name = page.id.toUpperCase();
+			const name = Object.entries(list).find(([, one]) => one === page)![0];
+			if (page.groups.length === 0) {
+				// Drawn by a file of its own.
+				const file = source(`app/${page.id === "keys" ? "KeysPage" : "RobloxAccountPage"}.tsx`);
+				expect(file).not.toMatch(/<Row\s+label=/);
+				for (const id of Object.keys(page.drawn ?? {})) expect(file).toContain(`"${id}"`);
+				continue;
+			}
 			const at = panel.indexOf(`<Page id={${name}.id}`);
 			expect(at, page.id).toBeGreaterThan(0);
 			const drawn = panel.slice(at, panel.indexOf("</Page>", at));
-			expect(drawn).toContain(`page={${name}}`);
+			// Themes' two rows are a part of the page by themselves.
+			expect(panel).toContain(`page={${name}}`);
+			for (const id of Object.keys(page.drawn ?? {}))
+				expect(drawn).toContain(`data-setting="${id}"`);
 			expect(drawn).not.toContain("<Row");
 		}
 	});
 
 	it("is what an extension's own rows are drawn from", () => {
-		for (const { placeEditingOwn } of EXTENSIONS)
-			for (const { title } of Object.values(placeEditingOwn ?? {}))
-				for (const file of ["DrawingTools.tsx", "TouchControls.tsx"])
-					expect(source(`extensions/placeEditor/settings/${file}`)).not.toContain(`"${title}"`);
+		const drawn = ["DrawingTools", "TouchControls", "BenchmarkSection", "ShaderSection"]
+			.concat("DownloadedAssets", "MemorySection")
+			.map((file) => source(`extensions/placeEditor/settings/${file}.tsx`))
+			.join("\n");
+		expect(drawn).not.toMatch(/<Row\s+label="/);
+		for (const { placeEditingOwn, pages } of EXTENSIONS)
+			for (const id of [placeEditingOwn, ...pages.map(({ own }) => own)].flatMap((own) =>
+				Object.keys(own ?? {}),
+			))
+				expect(drawn, id).toMatch(new RegExp(`["(]${id}"`));
 	});
 });
 
@@ -110,6 +130,16 @@ describe("a setting in the search", () => {
 		["render scale", "renderScale"],
 		["grid contrast", "gridContrast"],
 		["quality 5", "quality"],
+		["dark theme", "theme"],
+		["row height 40", "menuRow"],
+		["autosave", "autosaveMs"],
+		["stylua", "format"],
+		["spaces", "indentStyle"],
+		["azerty", "keysLayout"],
+		["sign in", "robloxAccount"],
+		["screenshot", "capture"],
+		["roswaal benchmark", "benchmarkRun"],
+		["camelCase", "constants"],
 	])("“%s” is %s", (text, id) => {
 		expect(found(text)[0]).toBe(id);
 	});
@@ -139,6 +169,58 @@ describe("a setting in the search", () => {
 		expect(rows.settings[0].id).toBe("wireStyle");
 	});
 
+	it("is not shown for a word it only touches in passing, and nor is an action", () => {
+		// "row" is in "throw" and "arrow": a wrong answer by itself is taken for the answer.
+		const none = { actions: [], settings: [] };
+		for (const text of [
+			"zoom speed",
+			"camera speed",
+			"nested folders",
+			"mirror",
+			"language",
+			"zzzz",
+		])
+			expect(findAll(ACTIONS, offers, ALL, text, 7), text).toEqual(none);
+		expect(findAll(ACTIONS, offers, [], "row height", 7).actions).toEqual([]);
+	});
+
+	// What a person really types, and what comes first.
+	it.each([
+		["row height", "Row height"],
+		["dark theme", "Theme"],
+		["font size", "Row height"],
+		["autosave", "Save graphs"],
+		["bigger buttons", "Row height"],
+		["colour blind", "Gizmo colours"],
+		["snap", "Move Snap"],
+		["grid size", "Move Snap"],
+		["undo", "Undo"],
+		["night mode", "Theme"],
+		["quality", "Rendering"],
+		["fps", "Stats Overlay"],
+		["keyboard", "Keys"],
+		["reset", "Keep, share or reset your keys"],
+		["sign in", "Roblox account"],
+		["change the theme", "Theme"],
+	])("“%s” is %s first of all", (text, name) => {
+		const { actions, settings } = findAll(ACTIONS, offers, ALL, text, 7);
+		expect(actions[0]?.name ?? settings[0].asked ?? settings[0].title).toBe(name);
+	});
+
+	it("is found from the first letters of its name on", () => {
+		for (const one of ALL.filter(({ id }) => id)) {
+			const words = (one.asked ?? one.title).split(" ");
+			const typed = (words.find((word) => word.length > 4) ?? words[0]).slice(0, 5);
+			const all = findSettings(ALL, typed).map(({ setting }) => setting.id);
+			expect(all, typed).toContain(one.id);
+		}
+	});
+
+	it("may be a whole page", () => {
+		expect(findSettings(ALL, "licences")[0].setting).toMatchObject({ id: "", tab: "licences" });
+		expect(findSettings(ALL, "graphics")[0].setting.tab).toBe("ext:placeEditor:scene");
+	});
+
 	it("opens Settings at its page, marked", () => {
 		const opened: (SettingsAt | undefined)[] = [];
 		const settings = windowOffers("editor", {
@@ -151,12 +233,12 @@ describe("a setting in the search", () => {
 		expect(settings.among?.()).toBe(ALL);
 		settings.run({ setting: ALL.find(({ id }) => id === "wireStyle") });
 		settings.run({ setting: ALL.find(({ id }) => id === "quality") });
-		settings.run({ text: "theme" });
+		settings.run({ text: "zoom" });
 		settings.run({});
 		expect(opened).toEqual([
 			{ tab: "canvas", mark: "wireStyle" },
 			{ tab: "ext:placeEditor:scene", mark: "quality" },
-			{ look: "theme" },
+			{ look: "zoom" },
 			undefined,
 		]);
 	});

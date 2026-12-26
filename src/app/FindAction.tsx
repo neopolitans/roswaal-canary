@@ -22,12 +22,15 @@ import { LAYER } from "./layers.js";
 import { rowsIn } from "./menuRow.js";
 import { isMac } from "./preferences.js";
 import { useRow, useRowScreen } from "./rowNow.js";
+import { says } from "./settingsList.js";
 import "./findAction.css";
 
 /** Rows there are at most: more would be a list to read through. */
 const MOST = 7;
 const LATELY = 5;
 
+/** What looks a thing up in the docs. */
+const LOOK = "docs.find";
 /** What opens Settings, and has the settings there are. */
 const SETTINGS = "any.settings";
 
@@ -111,13 +114,18 @@ function Finder() {
 				: { actions: lately(ACTIONS, offers, recentActions(), most), settings: [] },
 		[typed, text, offers, among, most],
 	);
-	const looks = typed
-		? (["docs.find", SETTINGS] as const).filter(
-				(id) => offers.get(id)?.why === undefined && offers.has(id),
-			)
-		: [];
-	/** With nothing by that name: where else to look. */
-	const elsewhere = rows.length + settings.length === 0 ? looks : [];
+	/** With nothing by that name: where else to look, Settings only where it has something to show. */
+	const elsewhere =
+		typed && rows.length + settings.length === 0
+			? (
+					[
+						["Settings", "settings", among.some((one) => says(one, text)) ? opens : undefined],
+						["the docs", "document", offers.get(LOOK)],
+					] as const
+				).flatMap(([where, icon, by]) =>
+					by && by.why === undefined ? [{ where, icon, run: by.run }] : [],
+				)
+			: [];
 	const count = rows.length + settings.length + elsewhere.length;
 	const can = [...rows.map((found) => found.can), ...settings.map(() => true)];
 	const at = to ?? Math.max(0, can.indexOf(true));
@@ -141,15 +149,15 @@ function Finder() {
 		const found = rows[i];
 		if (!found) {
 			const setting = settings[i - rows.length];
-			const id = elsewhere[i - rows.length];
 			if (setting) {
 				shut();
 				opens?.run({ setting });
 				return;
 			}
-			if (!id) return;
+			const look = elsewhere[i];
+			if (!look) return;
 			shut();
-			offers.get(id)?.run({ text: text.trim() });
+			look.run({ text: text.trim() });
 			return;
 		}
 		if (!found.can) return;
@@ -299,27 +307,24 @@ function Finder() {
 							</li>
 						);
 					})}
-					{elsewhere.map((id, k) => {
-						const i = rows.length + k;
-						return (
-							<li
-								key={id}
-								id={`find-${i}`}
-								role="option"
-								aria-selected={i === at}
-								className={cx("find-row", i === at && "on")}
-								onPointerMove={() => i !== at && setAt(i)}
-								onClick={() => choose(i)}
-							>
-								<Icon name={id === "docs.find" ? "document" : "settings"} size={16} />
-								<span className="find-name">
-									<b>
-										Look for “{text.trim()}” in {id === "docs.find" ? "the docs" : "Settings"}
-									</b>
-								</span>
-							</li>
-						);
-					})}
+					{elsewhere.map(({ where, icon }, i) => (
+						<li
+							key={where}
+							id={`find-${i}`}
+							role="option"
+							aria-selected={i === at}
+							className={cx("find-row", i === at && "on")}
+							onPointerMove={() => i !== at && setAt(i)}
+							onClick={() => choose(i)}
+						>
+							<Icon name={icon} size={16} />
+							<span className="find-name">
+								<b>
+									Look for “{text.trim()}” in {where}
+								</b>
+							</span>
+						</li>
+					))}
 				</ul>
 				{typed && count === 0 && <p className="find-none">No action is called that.</p>}
 				<span className="visually-hidden" role="status">

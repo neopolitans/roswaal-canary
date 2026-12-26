@@ -15,7 +15,7 @@ export const APP = actions("any", {
 	keys: {
 		name: "Keys",
 		icon: "keyboard",
-		words: ["shortcuts", "change a key", "keybindings", "hotkeys"],
+		words: ["shortcuts", "keyboard", "change a key", "keybindings", "hotkeys"],
 		keys: [],
 	},
 	showKeys: {

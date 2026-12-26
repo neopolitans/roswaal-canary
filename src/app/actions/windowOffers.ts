@@ -31,7 +31,11 @@ export function windowOffers(
 				among: does.settings,
 				run: ({ text, setting }) =>
 					does.onSettings(
-						setting ? { tab: setting.tab, mark: setting.id } : text ? { look: text } : undefined,
+						setting
+							? { tab: setting.tab, mark: setting.id || undefined }
+							: text
+								? { look: text }
+								: undefined,
 					),
 			},
 			keys: keyboardHere() ? { run: does.onKeys } : undefined,

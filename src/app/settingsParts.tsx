@@ -6,27 +6,18 @@
  * editor's, and read the same while searching.
  */
 
-import { createContext, type ReactNode, useContext, useId, useState } from "react";
+import { createContext, Fragment, type ReactNode, useContext, useId, useState } from "react";
 
+import type { SettingWords } from "../extensions/index.js";
 import { Icon } from "./icons.jsx";
 import { useKeyboardHere, wordsHere } from "./keyboardHere.js";
-import type { IdsOf, ListedPage } from "./settingsList.js";
+import { type IdsOf, type ListedPage, matches } from "./settingsList.js";
 
 /**
  * What the search box holds, and whether the page being drawn matched it by
  * name -- in which case all of it shows, rows and all.
  */
 export const Search = createContext<{ query: string; page: boolean }>({ query: "", page: false });
-
-/** Whether every word typed is somewhere in the text, ignoring case. */
-export function matches(query: string, ...texts: string[]): boolean {
-	const text = texts.join(" ").toLowerCase();
-	return query
-		.toLowerCase()
-		.split(/\s+/)
-		.filter(Boolean)
-		.every((word) => text.includes(word));
-}
 
 /** Rows that belong together, under a small heading, in one box. */
 export function Group({ title, children }: { title: string; children: ReactNode }) {
@@ -178,6 +169,13 @@ export function Toggle({
 export interface Control {
 	control: ReactNode;
 	help?: string;
+	detail?: string;
+	/** It is not as it comes, and this puts it back. */
+	changed?: boolean;
+	onReset?: () => void;
+	resetTitle?: string;
+	/** What stands under its row. */
+	after?: ReactNode;
 }
 
 /** A page's groups as `settingsList.ts` has them, each setting with its control: none can be left out. */
@@ -186,34 +184,50 @@ export function ListedGroups<P extends ListedPage>({
 	controls,
 }: {
 	page: P;
-	controls: Readonly<Record<IdsOf<P>, Control>>;
+	/** Null for one that is not there now. */
+	controls: Readonly<Record<IdsOf<P>, Control | null>>;
 }) {
-	const by: Readonly<Record<string, Control>> = controls;
-	return page.groups.map((group) => (
-		<Group key={group.title} title={group.title}>
-			{Object.entries(group.settings).map(([id, { title, help, detail, words }]) => (
-				<Row
-					key={id}
-					setting={id}
-					label={title}
-					help={by[id]?.help ?? help}
-					detail={detail}
-					words={words}
-				>
-					{by[id]?.control}
-				</Row>
-			))}
-		</Group>
-	));
+	const by: Readonly<Record<string, Control | null>> = controls;
+	return page.groups.map((group) => {
+		const rows = Object.entries(group.settings).filter(([id]) => by[id]);
+		if (rows.length === 0) return null;
+		return (
+			<Group key={group.title} title={group.title}>
+				{group.note && <p className="settings-note">{group.note}</p>}
+				{rows.map(([id, words]) => {
+					const { control, after, help = words.help, detail = words.detail, ...now } = by[id]!;
+					return (
+						<Fragment key={id}>
+							<Row {...rowOf(id, words)} {...now} help={help} detail={detail}>
+								{control}
+							</Row>
+							{after}
+						</Fragment>
+					);
+				})}
+			</Group>
+		);
+	});
 }
+
+/** A row's words as the list has them, for one drawn by itself. */
+export const rowOf = (id: string, { title, help, detail, words }: SettingWords) => ({
+	setting: id,
+	label: title,
+	help,
+	detail,
+	words,
+});
 
 /** One of a few, side by side; the line says what the one chosen does. */
 export function choice<T extends string>(
-	ways: readonly ({ label: string; what: string } & ({ value: T } | { style: T }))[],
+	ways: readonly ({ label: string; what: string } & ({ value: T } | { style: T } | { font: T }))[],
 	now: T,
 	set: (to: T) => void,
+	hinted = true,
 ): Control {
-	const idOf = (way: { value: T } | { style: T }) => ("value" in way ? way.value : way.style);
+	const idOf = (way: { value: T } | { style: T } | { font: T }) =>
+		"value" in way ? way.value : "font" in way ? way.font : way.style;
 	return {
 		help: ways.find((way) => idOf(way) === now)?.what ?? "",
 		control: (
@@ -222,7 +236,7 @@ export function choice<T extends string>(
 					<button
 						key={idOf(way)}
 						className={now === idOf(way) ? "on" : ""}
-						title={way.what}
+						title={hinted ? way.what : undefined}
 						onClick={() => set(idOf(way))}
 					>
 						{way.label}
@@ -233,24 +247,59 @@ export function choice<T extends string>(
 	};
 }
 
+/** One of many, in a list that opens. */
+export function oneOf<T extends string | number>(
+	ways: readonly { value: T; label: string }[],
+	now: T,
+	set: (to: T) => void,
+	label?: string,
+): Control {
+	return {
+		control: (
+			<select
+				className="tb"
+				aria-label={label}
+				value={now}
+				onChange={(e) => {
+					const way = ways.find(({ value }) => String(value) === e.target.value);
+					if (way) set(way.value);
+				}}
+			>
+				{ways.map(({ value, label }) => (
+					<option key={value} value={value}>
+						{label}
+					</option>
+				))}
+			</select>
+		),
+	};
+}
+
+/** Several side by side that are each more than a value: which is on, and what each does. */
+export const segments = (
+	ways: readonly (readonly [label: string, on: boolean, set: () => void])[],
+): Control => ({
+	control: (
+		<div className="segmented">
+			{ways.map(([label, on, set]) => (
+				<button key={label} className={on ? "on" : ""} onClick={set}>
+					{label}
+				</button>
+			))}
+		</div>
+	),
+});
+
 /** One of two, side by side: `first` is whether it is the first. */
 export function either(
 	labels: readonly [string, string],
 	first: boolean,
 	set: (first: boolean) => void,
 ): Control {
-	return {
-		control: (
-			<div className="segmented">
-				<button className={first ? "on" : ""} onClick={() => set(true)}>
-					{labels[0]}
-				</button>
-				<button className={!first ? "on" : ""} onClick={() => set(false)}>
-					{labels[1]}
-				</button>
-			</div>
-		),
-	};
+	return segments([
+		[labels[0], first, () => set(true)],
+		[labels[1], !first, () => set(false)],
+	]);
 }
 
 /** What a switch says when on, and when off. */
@@ -260,4 +309,7 @@ export const onOff = (
 	on: boolean,
 	set: (on: boolean) => void,
 	[yes, no]: readonly [string, string] = ["On", "Off"],
-): Control => ({ control: <Toggle on={on} onChange={set} label={on ? yes : no} /> });
+	disabled?: boolean,
+): Control => ({
+	control: <Toggle on={on} onChange={set} label={on ? yes : no} disabled={disabled} />,
+});

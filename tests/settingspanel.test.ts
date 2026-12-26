@@ -7,8 +7,14 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { declaredSettings, readExtension } from "../src/app/extensionSettings.js";
-import { openingPage, settingsPages } from "../src/app/settingsList.js";
-import { matches } from "../src/app/settingsParts.jsx";
+import {
+	EDITING,
+	type ListedPage,
+	matches,
+	openingPage,
+	settingsPages,
+	WORKSPACE,
+} from "../src/app/settingsList.js";
 import { PLACE_EDITOR } from "../src/extensions/index.js";
 
 const titles = (pages: { title: string }[]) => pages.map((page) => page.title);
@@ -90,8 +96,9 @@ describe("the New Layout's setting", () => {
 
 	it("is on Workspace in every build, where the notice links to, and marks the choice", () => {
 		const page = source.slice(source.indexOf("function WorkspaceSettings(")).split("\n}\n")[0];
-		expect(page).toContain('setting="nextLayout"');
-		expect(page).toContain("onPrefs({ nextLayout: on, layoutChosen: true })");
+		expect(page).toContain("page={WORKSPACE}");
+		expect(Object.keys(WORKSPACE.groups[0].settings)).toEqual(["nextLayout"]);
+		expect(page).toContain("onPrefs({ nextLayout, layoutChosen: true })");
 		expect(source).not.toContain("IS_CANARY");
 	});
 });
@@ -135,10 +142,11 @@ describe("the Place Editor page", () => {
 	});
 
 	it("has Enable Place Editing and DataModel's switches, which Workspace no longer has", () => {
-		const editing = page("PlaceEditorSettings");
+		const idsOf = (of: ListedPage) => of.groups.flatMap(({ settings }) => Object.keys(settings));
+		expect(page("PlaceEditorSettings")).toContain("page={EDITING}");
 		for (const setting of ["modifyDataModel", "numberRepeatedNames", "fastExport"]) {
-			expect(editing).toContain(`setting="${setting}"`);
-			expect(page("WorkspaceSettings")).not.toContain(`setting="${setting}"`);
+			expect(idsOf(EDITING)).toContain(setting);
+			expect(idsOf(WORKSPACE)).not.toContain(setting);
 		}
 	});
 });

@@ -67,7 +67,7 @@ import { KeysPage } from "./KeysPage.jsx";
 import { useKeyboardHere } from "./keyboardHere.js";
 import { BundledNotices, LicenceDetail } from "./LicenceView.jsx";
 import { LAYER } from "./layers.js";
-import { MenuRowSetting } from "./MenuRowSetting.jsx";
+import { useMenuRows } from "./MenuRowSetting.jsx";
 import { nodeColor, pinColor } from "./palette.js";
 import { floatPanel } from "./panels.js";
 import {
@@ -104,6 +104,7 @@ import {
 	type SettingsScope,
 	settingsPages,
 	type TabId,
+	WORKSPACE,
 } from "./settingsList.js";
 import { readSettingsPage, rememberSettingsPage } from "./settingsPageKept.js";
 import {
@@ -727,225 +728,79 @@ function ExperimentalSettings({ prefs, onPrefs }: SettingsPanelProps) {
 function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 	const keyed = useKeyboardHere();
 	return (
-		<Page id="workspace" note="The layout, the keys shown, saving, and what opens first.">
-			<Group title="Layout">
-				<Row label="New Layout" help="Off brings back the Legacy Layout." setting="nextLayout">
-					<Toggle
-						on={prefs.nextLayout}
-						onChange={(on) => onPrefs({ nextLayout: on, layoutChosen: true })}
-						label={prefs.nextLayout ? "On" : "Off"}
-					/>
-				</Row>
-			</Group>
-
-			{keyed && (
-				<Group title="Show Keys">
-					<Row
-						label="Show Keys"
-						help={SHOW_KEYS_CHOICES.find((c) => c.value === prefs.showKeys)?.what ?? ""}
-						setting="showKeys"
-					>
-						<div className="segmented">
-							{SHOW_KEYS_CHOICES.map((c) => (
-								<button
-									key={c.value}
-									className={prefs.showKeys === c.value ? "on" : ""}
-									title={c.what}
-									onClick={() => onPrefs({ showKeys: c.value })}
-								>
-									{c.label}
-								</button>
-							))}
-						</div>
-					</Row>
-					{prefs.showKeys !== "off" && (
-						<Row label="Corner" help="Where the keys are shown.">
-							<div className="segmented">
-								{(["left", "right"] as const).map((side) => (
-									<button
-										key={side}
-										className={prefs.showKeysSide === side ? "on" : ""}
-										onClick={() => onPrefs({ showKeysSide: side })}
-									>
-										{side === "left" ? "Left" : "Right"}
-									</button>
-								))}
-							</div>
-						</Row>
-					)}
-				</Group>
-			)}
-
-			<Group title="Saving">
-				<Row label="Save graphs" help="How soon after an edit.">
-					<select
-						className="tb"
-						value={prefs.autosaveMs}
-						onChange={(e) => onPrefs({ autosaveMs: Number(e.target.value) })}
-					>
-						{AUTOSAVE_CHOICES.map((c) => (
-							<option key={c.ms} value={c.ms}>
-								{c.label}
-							</option>
-						))}
-					</select>
-				</Row>
-			</Group>
-
-			<Group title="Panels and tabs">
-				<Row label="Variables panel" help="Beside the graph, or in its own window.">
-					<div className="segmented">
-						<button
-							className={!prefs.layout.panels.variables.floating ? "on" : ""}
-							onClick={() =>
-								onPrefs({
-									layout: floatPanel(prefs.layout, "variables", false),
-								})
-							}
-						>
-							Docked
-						</button>
-						<button
-							className={prefs.layout.panels.variables.floating ? "on" : ""}
-							onClick={() =>
-								onPrefs({
-									layout: floatPanel(prefs.layout, "variables", true),
-								})
-							}
-						>
-							Window
-						</button>
-					</div>
-				</Row>
-
-				<Row label="Panel buttons" help="Project and Inspector in the top bar.">
-					<Toggle
-						on={prefs.barPanelButtons}
-						onChange={(on) => onPrefs({ barPanelButtons: on })}
-						label={prefs.barPanelButtons ? "Shown" : "Hidden"}
-					/>
-				</Row>
-
-				<Row label="Shorten function tabs" help="Show only one of the two names on a tab.">
-					<div className="segmented">
-						{FUNCTION_TAB_CHOICES.map((choice) => (
-							<button
-								key={choice.value}
-								className={prefs.functionTabs === choice.value ? "on" : ""}
-								title={choice.what}
-								onClick={() => onPrefs({ functionTabs: choice.value })}
-							>
-								{choice.label}
-							</button>
-						))}
-					</div>
-				</Row>
-			</Group>
-
-			<MenuRowSetting prefs={prefs} onPrefs={onPrefs} />
-
-			<Group title="On a phone or a tablet">
-				<Row
-					label="Action buttons"
-					help={ACTION_LABEL_CHOICES.find((c) => c.value === prefs.actionLabels)?.what ?? ""}
-				>
-					<div className="segmented">
-						{ACTION_LABEL_CHOICES.map((c) => (
-							<button
-								key={c.value}
-								className={prefs.actionLabels === c.value ? "on" : ""}
-								onClick={() => onPrefs({ actionLabels: c.value })}
-							>
-								{c.label}
-							</button>
-						))}
-					</div>
-				</Row>
-
-				<Row
-					label="Action row"
-					help={ACTION_ROW_CHOICES.find((c) => c.value === prefs.actionRow)?.what ?? ""}
-				>
-					<div className="segmented">
-						{ACTION_ROW_CHOICES.map((c) => (
-							<button
-								key={c.value}
-								className={prefs.actionRow === c.value ? "on" : ""}
-								onClick={() => onPrefs({ actionRow: c.value })}
-							>
-								{c.label}
-							</button>
-						))}
-					</div>
-				</Row>
-			</Group>
-
-			<Group title="Classes">
-				<Row
-					label="Class icons"
-					help={CLASS_ICON_STYLES.find((c) => c.value === prefs.classIcons)?.what ?? ""}
-				>
-					<div className="segmented">
-						{CLASS_ICON_STYLES.map((c) => (
-							<button
-								key={c.value}
-								className={prefs.classIcons === c.value ? "on" : ""}
-								onClick={() => onPrefs({ classIcons: c.value })}
-							>
-								{c.label}
-							</button>
-						))}
-					</div>
-				</Row>
-
-				<Row
-					label="Sort classes"
-					help={CLASS_GROUPS.find((c) => c.value === prefs.classGroups)?.what ?? ""}
-				>
-					<div className="segmented">
-						{CLASS_GROUPS.map((c) => (
-							<button
-								key={c.value}
-								className={prefs.classGroups === c.value ? "on" : ""}
-								onClick={() => onPrefs({ classGroups: c.value })}
-							>
-								{c.label}
-							</button>
-						))}
-					</div>
-				</Row>
-			</Group>
-
-			<Group title="Starting">
-				<Row
-					setting="showLastProject"
-					label="Start with the last project"
-					help="Off, Roswaal starts at your projects."
-				>
-					<Toggle
-						on={prefs.showLastProject}
-						onChange={(on) => onPrefs({ showLastProject: on })}
-						label={prefs.showLastProject ? "On" : "Off"}
-					/>
-				</Row>
-				<Row
-					setting="openProjectOn"
-					label="Open projects in"
-					help={OPEN_PROJECT_ON_CHOICES.find((c) => c.value === prefs.openProjectOn)?.what ?? ""}
-				>
-					<select
-						className="tb"
-						value={prefs.openProjectOn}
-						onChange={(e) => onPrefs({ openProjectOn: e.target.value as OpenProjectOn })}
-					>
-						{OPEN_PROJECT_ON_CHOICES.map((c) => (
-							<option key={c.value} value={c.value}>
-								{c.label}
-							</option>
-						))}
-					</select>
-				</Row>
-			</Group>
+		<Page id={WORKSPACE.id} note={WORKSPACE.note}>
+			<ListedGroups
+				page={WORKSPACE}
+				controls={{
+					nextLayout: onOff(prefs.nextLayout, (nextLayout) =>
+						onPrefs({ nextLayout, layoutChosen: true }),
+					),
+					showKeys: keyed
+						? choice(SHOW_KEYS_CHOICES, prefs.showKeys, (showKeys) => onPrefs({ showKeys }))
+						: null,
+					showKeysSide:
+						keyed && prefs.showKeys !== "off"
+							? either(["Left", "Right"], prefs.showKeysSide === "left", (left) =>
+									onPrefs({ showKeysSide: left ? "left" : "right" }),
+								)
+							: null,
+					autosaveMs: oneOf(
+						AUTOSAVE_CHOICES.map(({ ms, label }) => ({ value: ms, label })),
+						prefs.autosaveMs,
+						(autosaveMs) => onPrefs({ autosaveMs }),
+					),
+					variablesFloat: either(
+						["Docked", "Window"],
+						!prefs.layout.panels.variables.floating,
+						(docked) => onPrefs({ layout: floatPanel(prefs.layout, "variables", !docked) }),
+					),
+					barPanelButtons: onOff(
+						prefs.barPanelButtons,
+						(barPanelButtons) => onPrefs({ barPanelButtons }),
+						SHOWN,
+					),
+					functionTabs: {
+						...choice(FUNCTION_TAB_CHOICES, prefs.functionTabs, (functionTabs) =>
+							onPrefs({ functionTabs }),
+						),
+						help: undefined,
+					},
+					...useMenuRows({ prefs, onPrefs }),
+					actionLabels: choice(
+						ACTION_LABEL_CHOICES,
+						prefs.actionLabels,
+						(actionLabels) => onPrefs({ actionLabels }),
+						false,
+					),
+					actionRow: choice(
+						ACTION_ROW_CHOICES,
+						prefs.actionRow,
+						(actionRow) => onPrefs({ actionRow }),
+						false,
+					),
+					classIcons: choice(
+						CLASS_ICON_STYLES,
+						prefs.classIcons,
+						(classIcons) => onPrefs({ classIcons }),
+						false,
+					),
+					classGroups: choice(
+						CLASS_GROUPS,
+						prefs.classGroups,
+						(classGroups) => onPrefs({ classGroups }),
+						false,
+					),
+					showLastProject: onOff(prefs.showLastProject, (showLastProject) =>
+						onPrefs({ showLastProject }),
+					),
+					openProjectOn: {
+						...oneOf<OpenProjectOn>(OPEN_PROJECT_ON_CHOICES, prefs.openProjectOn, (openProjectOn) =>
+							onPrefs({ openProjectOn }),
+						),
+						help: OPEN_PROJECT_ON_CHOICES.find((c) => c.value === prefs.openProjectOn)?.what,
+					},
+				}}
+			/>
 		</Page>
 	);
 }

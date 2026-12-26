@@ -205,10 +205,10 @@ export function ListedGroups<P extends ListedPage>({
 			<Group key={group.title} title={group.title}>
 				{group.note && <p className="settings-note">{group.note}</p>}
 				{rows.map(([id, words]) => {
-					const { control, after, ...now } = by[id]!;
+					const { control, after, help = words.help, detail = words.detail, ...now } = by[id]!;
 					return (
 						<Fragment key={id}>
-							<Row {...rowOf(id, words)} {...now}>
+							<Row {...rowOf(id, words)} {...now} help={help} detail={detail}>
 								{control}
 							</Row>
 							{after}

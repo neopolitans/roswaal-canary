@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { declaredSettings, readExtension } from "../src/app/extensionSettings.js";
-import { openingPage, settingsPages } from "../src/app/settingsList.js";
+import { openingPage, settingsPages, WORKSPACE } from "../src/app/settingsList.js";
 import { matches } from "../src/app/settingsParts.jsx";
 import { PLACE_EDITOR } from "../src/extensions/index.js";
 
@@ -90,8 +90,9 @@ describe("the New Layout's setting", () => {
 
 	it("is on Workspace in every build, where the notice links to, and marks the choice", () => {
 		const page = source.slice(source.indexOf("function WorkspaceSettings(")).split("\n}\n")[0];
-		expect(page).toContain('setting="nextLayout"');
-		expect(page).toContain("onPrefs({ nextLayout: on, layoutChosen: true })");
+		expect(page).toContain("page={WORKSPACE}");
+		expect(Object.keys(WORKSPACE.groups[0].settings)).toEqual(["nextLayout"]);
+		expect(page).toContain("onPrefs({ nextLayout, layoutChosen: true })");
 		expect(source).not.toContain("IS_CANARY");
 	});
 });

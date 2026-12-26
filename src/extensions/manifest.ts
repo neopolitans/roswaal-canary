@@ -55,7 +55,7 @@ export interface SettingWords {
 	words?: readonly string[];
 	/** What the search calls it, where its title needs the heading it is under. */
 	asked?: string;
-	/** What it is there with alone: a switch among `Preferences`, as `nextLayout`, or a `touch` screen. */
+	/** What it is there with alone: a switch among `Preferences`, as `nextLayout`, a `touch` screen, or a `keyboard`. */
 	needs?: readonly string[];
 	/** The setting it comes under, for while it is not there itself. */
 	beside?: string;

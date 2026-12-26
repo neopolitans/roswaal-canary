@@ -500,8 +500,136 @@ export const PACKS = {
 	],
 } as const satisfies ListedPage;
 
+export const WORKSPACE = {
+	id: "workspace",
+	note: "The layout, the keys shown, saving, and what opens first.",
+	groups: [
+		{
+			title: "Layout",
+			settings: {
+				nextLayout: {
+					title: "New Layout",
+					help: "Off brings back the Legacy Layout.",
+					words: ["old layout", "legacy", "interface"],
+				},
+			},
+		},
+		{
+			title: "Show Keys",
+			settings: {
+				showKeys: {
+					title: "Show Keys",
+					help: "Whether the keys you can press are shown over your work.",
+					words: ["shortcuts", "hints", "while held", "always"],
+					needs: ["keyboard"],
+				},
+				showKeysSide: {
+					title: "Corner",
+					help: "Where the keys are shown.",
+					asked: "Corner for Show Keys",
+					words: ["left", "right", "shortcuts"],
+					needs: ["keyboard"],
+					beside: "showKeys",
+				},
+			},
+		},
+		{
+			title: "Saving",
+			settings: {
+				autosaveMs: {
+					title: "Save graphs",
+					help: "How soon after an edit.",
+					words: ["autosave", "automatic", "delay"],
+				},
+			},
+		},
+		{
+			title: "Panels and tabs",
+			settings: {
+				variablesFloat: {
+					title: "Variables panel",
+					help: "Beside the graph, or in its own window.",
+					words: ["docked", "floating", "window"],
+				},
+				barPanelButtons: {
+					title: "Panel buttons",
+					help: "Project and Inspector in the top bar.",
+					words: ["hide", "show", "toolbar"],
+				},
+				functionTabs: {
+					title: "Shorten function tabs",
+					help: "Show only one of the two names on a tab.",
+					words: ["tab name", "long tabs"],
+				},
+			},
+		},
+		{
+			title: "Menus and lists",
+			settings: {
+				menuRow: {
+					title: "Row height",
+					help: "In menus and lists of actions.",
+					detail:
+						"20 to 64 pixels. Until you set it, a mouse has 20 to 40 by the size of the window, a pen 44 or 48, and a finger 44 to 56. Larger text in your browser or device makes rows taller.",
+					words: ["menu size", "bigger menus", "compact", "taller", "touch target"],
+				},
+				treeRow: {
+					title: "DataModel row height",
+					help: "How tall each instance's row is in DataModel.",
+					words: ["tree", "explorer", "compact", "taller"],
+				},
+			},
+		},
+		{
+			title: "On a phone or a tablet",
+			settings: {
+				actionLabels: {
+					title: "Action buttons",
+					help: "Icons alone, or with their names.",
+					words: ["text", "labels", "phone", "tablet"],
+				},
+				actionRow: {
+					title: "Action row",
+					help: "Where the row of action buttons is.",
+					words: ["buttons", "phone", "tablet", "bar"],
+				},
+			},
+		},
+		{
+			title: "Classes",
+			settings: {
+				classIcons: {
+					title: "Class icons",
+					help: "Filled or outlined.",
+					words: ["solid", "outline", "glyphs", "pictures"],
+				},
+				classGroups: {
+					title: "Sort classes",
+					help: "How lists of classes are grouped.",
+					words: ["order", "group", "family", "purpose"],
+				},
+			},
+		},
+		{
+			title: "Starting",
+			settings: {
+				showLastProject: {
+					title: "Start with the last project",
+					help: "Off, Roswaal starts at your projects.",
+					words: ["startup", "open", "reopen", "recent"],
+				},
+				openProjectOn: {
+					title: "Open projects in",
+					help: "Whether a project opens at its graphs or its place.",
+					words: ["startup", "place editor", "graphs"],
+				},
+			},
+		},
+	],
+} as const satisfies ListedPage;
+
 /** The editor's own pages that are drawn from here, in Settings' order. */
-export const LISTED: readonly ListedPage[] = [COMPILING, PACKS, CANVAS, NODES];
+export const LISTED: readonly ListedPage[] = [COMPILING, PACKS, CANVAS, NODES, WORKSPACE];
 
 /** The setting that `id` comes under, for while it is not drawn itself. */
 export const besideOf = (id: string): string | undefined =>
@@ -559,7 +687,13 @@ export function settingsIn(
 		),
 	);
 	return [...own, ...theirs].filter(({ needs = [] }) =>
-		needs.every((need) => (need === "touch" ? touch : prefs[need as keyof Preferences] === true)),
+		needs.every((need) =>
+			need === "touch"
+				? touch
+				: need === "keyboard"
+					? keyboardHere()
+					: prefs[need as keyof Preferences] === true,
+		),
 	);
 }
 

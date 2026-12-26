@@ -265,7 +265,7 @@ export class SketchSession {
 				host.turn(dx, dy);
 			},
 			pan: (dx, dy) => host.pan(dx, dy),
-			zoom: (factor) => host.zoom(factor),
+			zoom: (...by) => host.zoom(...by),
 			pose: () => host.pose(),
 			letGo: () => host.letGo(),
 			give: (id, type, at) => host.give(id, type, at),

@@ -270,6 +270,11 @@ export function controlsPage(): DocPage {
 					["Pinch, or `Ctrl` + scroll", "Zoom, towards the pointer"],
 					["Scroll sideways", "Pan"],
 					["Middle-drag, or `Alt` + drag", "Pan"],
+					["`Space` + drag, or drag a pen with its side button held", "Pan"],
+					[
+						"`Space` + `Ctrl` + drag, or `Ctrl` with a pen's side button",
+						"Zoom towards where the drag began: up or right is nearer. `Alt` does the same",
+					],
 					["Drag on empty space", "Marquee select"],
 					["`Shift` or `Ctrl` + drag on empty space", "Marquee adds to the selection"],
 					["Click empty space", "Clear the selection"],
@@ -469,7 +474,10 @@ export function controlsPage(): DocPage {
 					],
 					["Drag", "Move it, and the nodes that were inside it when you grabbed it"],
 					["`Ctrl` + `C`", "Copy it, and the nodes it is drawn around"],
-					["Select it", "Its colour, in the Inspector: eight swatches, or **Another** for any colour"],
+					[
+						"Select it",
+						"Its colour, in the Inspector: eight swatches, or **Another** for any colour",
+					],
 					[
 						"Double-click",
 						"Edit the text. Enter adds a line; Esc, Ctrl+Enter or a click away saves",

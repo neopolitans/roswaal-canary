@@ -101,6 +101,7 @@ import {
 	snapsMove,
 	wheelZooms,
 } from "./graphPresses.js";
+import { attachHeldView } from "./heldView.js";
 import { InstanceBrowser } from "./InstanceBrowser.jsx";
 import { Icon } from "./icons.jsx";
 import { GRID, LAYER, NODE, ZOOM } from "./layers.js";
@@ -714,11 +715,28 @@ export function Canvas({
 			pinch = null;
 		};
 
+		// A pen or a mouse with Space held, or a pen's button: with Ctrl or Alt it zooms.
+		const slide = (dx: number, dy: number) => {
+			const current = store.getView();
+			store.setView({ ...current, x: current.x + dx, y: current.y + dy });
+		};
+		const unheld = attachHeldView(element, {
+			on: () => true,
+			button: "held",
+			turn: slide,
+			move: slide,
+			zoom: (factor, x, y) => {
+				const box = element.getBoundingClientRect();
+				zoomAbout(x - box.left, y - box.top, 1 / factor);
+			},
+		});
+
 		element.addEventListener("wheel", onWheel, { passive: false });
 		element.addEventListener("gesturestart", onGestureStart);
 		element.addEventListener("gesturechange", onGestureChange);
 		element.addEventListener("gestureend", onGestureEnd);
 		return () => {
+			unheld();
 			element.removeEventListener("wheel", onWheel);
 			element.removeEventListener("gesturestart", onGestureStart);
 			element.removeEventListener("gesturechange", onGestureChange);

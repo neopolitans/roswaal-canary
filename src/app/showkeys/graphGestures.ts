@@ -21,7 +21,16 @@ import {
 	snapsMove,
 	wheelZooms,
 } from "../graphPresses.js";
-import { type Ask, byMods, commandMod, flagsOf, type Gesture, type Mod } from "./gestures.js";
+import { heldMove } from "../heldView.js";
+import {
+	type Ask,
+	byMods,
+	commandMod,
+	flagsOf,
+	type Gesture,
+	heldGestures,
+	type Mod,
+} from "./gestures.js";
 
 /** What a graph canvas is, as its gestures are asked for. */
 export interface GraphWhere {
@@ -63,7 +72,29 @@ function canvasDrags(ask: Ask, drag: (p: CanvasPress) => SurfaceDrag): Gesture[]
 	const left = byMods(ask.mac, [{ act: "drag" }], say(0));
 	// Moving the view is what is hardest to find: ahead of the boxes.
 	const pans = left.filter((g) => g.say === DRAGS.pan);
-	return [...middle, ...pans, ...left.filter((g) => g.say !== DRAGS.pan)];
+	const does = { turn: DRAGS.pan, move: DRAGS.pan, zoom: "Zoom" };
+	const held = heldGestures(ask, does);
+	// A pen's button is held as Space is.
+	const button =
+		ask.hand === "pen"
+			? byMods(ask.mac, [{ act: "rightDrag" }], (f) => does[heldMove(f)]).map((g) => ({
+					...g,
+					quiet: true,
+				}))
+			: [];
+	const boxes = left.filter((g) => g.say !== DRAGS.pan);
+	return ask.hand === "pen"
+		? [...held, ...pans, ...button, ...boxes]
+		: [...middle, ...pans, ...held, ...boxes];
+}
+
+/** What moves the view, one way for each, and the rest after everything else. */
+function movesFirst(drags: readonly Gesture[]): [first: Gesture[], rest: Gesture[]] {
+	const first = drags.filter(
+		(g, i) => !g.quiet && g.say !== DRAGS.box && drags.findIndex((d) => d.say === g.say) === i,
+	);
+	const moves = first.filter((g) => g.say !== DRAGS.addBox);
+	return [moves, drags.filter((g) => !moves.includes(g))];
 }
 
 const KEYS: Record<GraphKey, { say: string; key: string; shift?: boolean; ctrl?: boolean }> = {
@@ -165,9 +196,9 @@ export function graphGestures(where: GraphWhere, ask: Ask): Gesture[] {
 				...click("a pin", (f) => (clearsPin(f) ? "Remove its wires" : null)),
 			];
 	const quietly = (g: Gesture): Gesture => ({ ...g, quiet: true });
-	const [move, ...boxes] = drags;
+	const [moves, boxes] = movesFirst(drags);
 	return [
-		...(move ? [move] : []),
+		...moves,
 		...edits.filter((g) => g.mods.length === 0),
 		...keysOf(ask, graphKey, graphKeyWorks(where), where.selected).filter((g) => !g.quiet),
 		...adds,
@@ -218,9 +249,9 @@ export function mapGestures(where: MapWhere, ask: Ask): Gesture[] {
 	const keys = keysOf(ask, mapKey, works, where.selected).map((g) =>
 		g.say === KEYS.realign.say ? { ...g, say: "Realign the map" } : g,
 	);
-	const [move, ...boxes] = canvasDrags(ask, mapDrag);
+	const [moves, boxes] = movesFirst(canvasDrags(ask, mapDrag));
 	return [
-		...(move ? [move] : []),
+		...moves,
 		...(ask.hand === "touch"
 			? []
 			: [{ mods: [], caps: [{ act: "rightClick" as const }], say: "Add here" }]),

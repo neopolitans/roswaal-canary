@@ -24,6 +24,7 @@
  * No page is needed to test it: an event is what `HandEvent` asks of one.
  */
 
+import { type HeldMove, heldMove, heldZoom } from "../../../../app/heldView.js";
 import type { SculptTool } from "./sculpture.js";
 
 export type HandEvent = Pick<
@@ -82,7 +83,8 @@ export interface HandsHost {
 	capture(id: number): void;
 	turn(dx: number, dy: number): void;
 	pan(dx: number, dy: number): void;
-	zoom(factor: number): void;
+	/** So many times as far off, towards what was at `x`, `y` as this zoom began: `begins` with each. */
+	zoom(factor: number, x: number, y: number, begins: boolean): void;
 	/** Where the camera is: called to put it back. */
 	pose(): () => void;
 	/** The view lets go of every pointer it has. */
@@ -129,6 +131,11 @@ interface Press {
 	slop: number;
 	/** What it does as it moves. */
 	does: "line" | "grip" | "turn" | "view";
+	/** Turning the view, with other keys it moves it or zooms: which was last, and where it was as that began. */
+	by: HeldMove | null;
+	at: { x: number; y: number };
+	/** Space, the pen's button or the View button is what turns it: Alt zooms then. */
+	held: boolean;
 	/** Let go where it was, it picks. */
 	taps: boolean;
 }
@@ -158,6 +165,11 @@ export class Hands {
 	/** A line is being drawn, or a grip held. */
 	get busy(): boolean {
 		return this.press?.does === "line" || this.press?.does === "grip";
+	}
+
+	/** Space is held. */
+	get holds(): boolean {
+		return this.space;
 	}
 
 	holdSpace(on: boolean): void {
@@ -272,6 +284,9 @@ export class Hands {
 			far: false,
 			slop: SLOP[e.pointerType] ?? MOUSE_SLOP,
 			does: "turn",
+			by: null,
+			at: { x: e.clientX, y: e.clientY },
+			held: this.space || this.look || (e.buttons & 2) > 0,
 			// A click with Ctrl adds, as in the place: only a drag of it zooms.
 			taps: !alt && (!side || (e.button === 0 && !this.space && !this.look && tool === "edit")),
 		};
@@ -322,6 +337,9 @@ export class Hands {
 					far: true,
 					slop: 0,
 					does: "turn",
+					by: null,
+					at: { x: e.clientX, y: e.clientY },
+					held: true,
 					taps: false,
 				};
 			}
@@ -365,11 +383,25 @@ export class Hands {
 				return true;
 			default:
 				if (!press.far) return true;
-				if (e.ctrlKey || e.metaKey) host.zoom(Math.exp(dy * 0.006));
-				else if (e.shiftKey || e.buttons === 4) host.pan(dx, dy);
-				else host.turn(dx, dy);
+				this.moveView(press, e, dx, dy);
 				return true;
 		}
+	}
+
+	/** The keys are read as it goes on: another held is another thing done, from where the pointer is. */
+	private moveView(press: Press, e: HandEvent, dx: number, dy: number): void {
+		const { host } = this;
+		const { shiftKey, ctrlKey, metaKey } = e;
+		const by =
+			e.buttons === 4
+				? "move"
+				: heldMove({ shiftKey, ctrlKey, metaKey, altKey: e.altKey && press.held });
+		const begins = by !== press.by;
+		if (begins && press.by) press.at = { x: e.clientX - dx, y: e.clientY - dy };
+		press.by = by;
+		if (by === "zoom") host.zoom(heldZoom(dx, dy), press.at.x, press.at.y, begins);
+		else if (by === "move") host.pan(dx, dy);
+		else host.turn(dx, dy);
 	}
 
 	/** A pointer lifted, was taken away, or lost: `pointerup`, `pointercancel` or `lostpointercapture`. */

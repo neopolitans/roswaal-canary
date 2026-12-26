@@ -78,10 +78,10 @@ function hintOf(state: ShapesState, finger: boolean): string {
 		if (penSeen && !fingersDraw)
 			return finger
 				? "The pen draws. One finger turns the view, two move it."
-				: "Pen button turns the view, with Shift moves it.";
+				: "Pen button turns the view, with Shift moves it, with Ctrl zooms.";
 		return finger
 			? "One finger draws. Two move the view, a tap of two undoes."
-			: "Space turns the view, Shift moves it.";
+			: "Space turns the view, Shift moves it, Ctrl zooms.";
 	}
 	const f = shapes[pick];
 	if (!f) return shapes.length ? "Tap a shape." : "Draw a line or add rings first.";

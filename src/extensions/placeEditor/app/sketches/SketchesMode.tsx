@@ -47,13 +47,13 @@ function hintOf(state: SketchState, finger: boolean): string {
 			where +
 			(finger
 				? "One finger turns the view, two move it."
-				: "Pen button turns the view, with Shift moves it.")
+				: "Pen button turns the view, with Shift moves it, with Ctrl zooms.")
 		);
 	return (
 		where +
 		(finger
 			? "Two fingers move the view, a tap of two undoes."
-			: "Space turns the view, Shift moves it.")
+			: "Space turns the view, Shift moves it, Ctrl zooms.")
 	);
 }
 

@@ -12,6 +12,7 @@ import {
 	commandMod,
 	flagsOf,
 	type Gesture,
+	heldGestures,
 	type Mod,
 } from "../../../../app/showkeys/gestures.js";
 import { type PlaceWhere, placeKeys, placeNow } from "../../../../app/showkeys/placeGestures.js";
@@ -80,6 +81,7 @@ const DRAGS: Record<DragMode, string | null> = {
 	orbit: "Orbit",
 	look: "Look around",
 	pan: "Move the view",
+	zoom: "Zoom",
 	box: "Select in a box",
 	none: null,
 };
@@ -214,7 +216,13 @@ export function viewGestures(where: ViewWhere, ask: Ask): Gesture[] {
 	const looks = second.filter((g) => g.say === DRAGS.look);
 	const orbits = main.filter((g) => g.say === DRAGS.orbit);
 	const boxes = main.filter((g) => g.say !== DRAGS.orbit && g.say !== DRAGS.pan);
-	const camera = hand === "mouse" ? [...looks, ...move, ...orbits] : [...move, ...orbits, ...looks];
+	const zooms = second.filter((g) => g.say === DRAGS.zoom).map((g) => ({ ...g, quiet: true }));
+	const held = heldGestures(ask, { turn: "Orbit", move: "Move the view", zoom: "Zoom" });
+	const camera = [
+		...(hand === "mouse" ? [...looks, ...move, ...orbits] : [...move, ...orbits, ...looks]),
+		...held,
+		...zooms,
+	];
 	const own = typing ? { near: [], quiet: [] } : viewKeys(where, ask);
 
 	const both: Gesture[] =

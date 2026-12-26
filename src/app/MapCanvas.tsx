@@ -67,6 +67,7 @@ import { FolderPicker } from "./FolderPicker.jsx";
 import { GridLayer } from "./GridLayer.jsx";
 import { type WireStyle, wireBounds, wirePath } from "./geometry.js";
 import { addsToMap, mapDrag, mapKey, wheelZooms } from "./graphPresses.js";
+import { attachHeldView } from "./heldView.js";
 import { Icon, type IconName } from "./icons.jsx";
 import {
 	filesText,
@@ -615,11 +616,26 @@ export function MapCanvas({
 			event.preventDefault();
 			pinch = null;
 		};
+		const slide = (dx: number, dy: number) => {
+			const v = viewOf(path);
+			setMapView(path, { ...v, x: v.x + dx, y: v.y + dy });
+		};
+		const unheld = attachHeldView(el, {
+			on: () => true,
+			button: "held",
+			turn: slide,
+			move: slide,
+			zoom: (factor, x, y) => {
+				const r = el.getBoundingClientRect();
+				zoomAbout(x - r.left, y - r.top, 1 / factor);
+			},
+		});
 		el.addEventListener("wheel", onWheel, { passive: false });
 		el.addEventListener("gesturestart", onGestureStart);
 		el.addEventListener("gesturechange", onGestureChange);
 		el.addEventListener("gestureend", onGestureEnd);
 		return () => {
+			unheld();
 			el.removeEventListener("wheel", onWheel);
 			el.removeEventListener("gesturestart", onGestureStart);
 			el.removeEventListener("gesturechange", onGestureChange);

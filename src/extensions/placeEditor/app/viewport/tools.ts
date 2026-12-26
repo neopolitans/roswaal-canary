@@ -4,6 +4,8 @@
  * no tool the view only moves the camera.
  */
 
+import { heldMove } from "../../../../app/heldView.js";
+
 export const TOOLS = [
 	["select", "Select", "1"],
 	["move", "Move", "2"],
@@ -36,23 +38,36 @@ export function picks(tool: Tool | null): boolean {
 	return tool !== null;
 }
 
-export type DragMode = "orbit" | "look" | "pan" | "box" | "none";
+export type DragMode = "orbit" | "look" | "pan" | "zoom" | "box" | "none";
 
 /**
  * What a press drags. A mouse's left-drag draws a box, or orbits with Alt,
  * and pans with Alt and Shift, for a trackpad whose two-finger press Windows
- * often takes for a left one; with no tool it does nothing but Alt's. Right-drag looks, middle-drag
- * or Shift and a right-drag pans, and a finger orbits, or pans with Shift.
+ * often takes for a left one; with no tool it does nothing but Alt's. Right-drag looks, as
+ * does a drag with a pen's button held; middle-drag or Shift and a right-drag pans; Ctrl or Alt and a right-drag
+ * zooms, for a hand with no wheel; and a finger orbits, or pans with Shift.
  * With `boxSelect` (the bar's Box, for a finger) a finger draws a box
  * instead, where a tool picks.
  */
 export function dragMode(
-	press: { button: number; pointerType: string; shiftKey: boolean; altKey: boolean },
+	press: {
+		button: number;
+		pointerType: string;
+		shiftKey: boolean;
+		altKey: boolean;
+		ctrlKey?: boolean;
+		metaKey?: boolean;
+	},
 	tool: Tool | null,
 	boxSelect = false,
 ): DragMode {
 	if (press.button === 1) return "pan";
-	if (press.button === 2) return press.shiftKey ? "pan" : "look";
+	if (press.button === 2) {
+		const { ctrlKey = false, metaKey = false, shiftKey, altKey } = press;
+		const does = heldMove({ ctrlKey, metaKey, shiftKey, altKey });
+		if (does !== "turn") return does === "move" ? "pan" : "zoom";
+		return "look";
+	}
 	if (press.pointerType !== "mouse") {
 		if (press.shiftKey) return "pan";
 		return boxSelect && picks(tool) ? "box" : "orbit";
@@ -157,6 +172,31 @@ export function zoomThrough(
 	}
 	const near = Math.min(dist, min);
 	return { dist: near, advance: near - want };
+}
+
+/**
+ * A zoom by `factor` from `eye` towards the place `to`, which keeps its place
+ * in the picture: the camera goes along the way to it, as `zoomThrough` has it,
+ * and looks the way it did. Answers what it is towards after that, which goes
+ * ahead of a camera that reaches it, and what the camera is round and how far
+ * from. `back`: the way from what is looked at to the camera, at length 1.
+ */
+export function zoomTowards(
+	{ eye, back, dist }: { eye: readonly number[]; back: readonly number[]; dist: number },
+	to: readonly number[],
+	factor: number,
+	min = MIN_DIST,
+): { to: number[]; target: number[]; dist: number } {
+	const way = to.map((v, a) => v - eye[a]);
+	const far = Math.max(1e-6, Math.hypot(...way));
+	const next = zoomThrough(far, factor, min);
+	const along = (by: number) => to.map((v, a) => v + (way[a] / far) * by);
+	const round = zoomThrough(dist, factor, min).dist;
+	return {
+		to: along(next.advance),
+		target: along(next.advance - next.dist).map((v, a) => v - back[a] * round),
+		dist: round,
+	};
 }
 
 /**

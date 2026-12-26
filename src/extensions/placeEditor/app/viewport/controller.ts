@@ -231,7 +231,7 @@ import { loadMeshes } from "./meshes.js";
 import { MOTION_HOLD_MS, MOTION_SCALE, MotionDrop } from "./motionScale.js";
 import { FrameCap, GpuQueue, paintRests, RefreshMeter, SteadyVsync } from "./pacing.js";
 import { painterlyNotes } from "./painterly.js";
-import type { PencilLook } from "./pencil.js";
+import { isDrawn, type PencilLook } from "./pencil.js";
 import { type ProbeResult, probeAt } from "./probe.js";
 import {
 	type CameraPose,
@@ -4216,7 +4216,7 @@ export class ViewportController {
 		if (!view?.setPencil) return;
 		let look = this.sketchLook;
 		if (!look && this.book) {
-			const pages = this.book.pages().filter(({ paper, rows }) => paper || rows.count > 0);
+			const pages = this.book.pages().filter((page) => page.paper || isDrawn(page));
 			if (pages.length > 0) look = { pages, live: null, keeps: false };
 		}
 		if (this.hidden("overlay")) look = null;

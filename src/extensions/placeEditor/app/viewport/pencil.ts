@@ -13,6 +13,11 @@
  * in the paper's own flat, else on the screen. An edge is then as sharp from
  * an inch away as from across the street, at any slant.
  *
+ * Pencil darkens where it goes over itself. What is seen through, a
+ * highlighter, a wash and thin ink, is even there: each such line is drawn a
+ * few times over, its strongest parts first, and each place of the screen
+ * keeps the first of a line it is given, by an order kept beside the picture.
+ *
  * While a hand draws, the picture as it was is kept with all the rest of the
  * sketch on it (`PencilLook.keeps`), and only the line in hand is drawn anew
  * over it: that costs the same in any place, with three lines or three
@@ -30,14 +35,20 @@ import {
 } from "../../../../core/sketches/sketch.js";
 import { type Mat4, multiply } from "./math.js";
 
-/** Words a joint's row takes: the joint, its line's colour and kind, and what is beside it with how strong the line is. */
-export const ROW = JOINT + 2;
+/** Words a joint's row takes: the joint, its line's colour and kind, what is beside it with how strong the line is, and its order. */
+export const ROW = JOINT + 3;
 /** What of a joint's neighbours are of its own line: the one before, the next, the one after that. */
 const BEFORE = 1;
 const AFTER = 2;
 const NEXT = 4;
 
 type Dye = Pick<SketchLine, "kind" | "colour" | "strong">;
+
+/** How many times over a line is drawn for it to be even where it crosses itself: once for one that may darken there. */
+const timesOf = ({ kind, strong }: Dye): number =>
+	kind === "wash" ? 8 : kind === "highlight" || (kind === "ink" && strong < 0.995) ? 2 : 1;
+/** The most there may be in order in one picture. */
+const ORDERS = 4_194_304;
 
 /**
  * The joints of lines as a renderer takes them, one blank row before them and
@@ -56,8 +67,16 @@ export class LineRows {
 	readonly low = [0, 0, 0];
 	readonly high = [0, 0, 0];
 	private lines: readonly SketchLine[] = [];
-	/** Where each of them starts, in joints, and where the next would. */
+	/** Where each of them starts, in joints, and where the next would; and in order. */
 	private starts = [0];
+	private orders = [0];
+	/** How many of them are drawn more than once over, up to each. */
+	private evens = [0];
+	/** How many places there are in its order, and whether any of it has a use for that. */
+	order = 0;
+	get even(): boolean {
+		return this.evens[this.evens.length - 1] > 0;
+	}
 
 	/** All there is to send: a row more at the head, two at the foot. */
 	get rows(): Float32Array {
@@ -71,11 +90,14 @@ export class LineRows {
 		while (same < lines.length && same < this.lines.length && lines[same] === this.lines[same])
 			same++;
 		const start = this.starts[same];
-		this.starts.length = same + 1;
+		this.starts.length = this.orders.length = this.evens.length = same + 1;
 		this.count = start;
+		this.order = this.orders[same];
 		for (let i = same; i < lines.length; i++) {
 			this.put(lineJoints(lines[i]), lines[i]);
 			this.starts.push(this.count);
+			this.orders.push(this.order);
+			this.evens.push(this.evens[i] + (timesOf(lines[i]) > 1 ? 1 : 0));
 		}
 		this.lines = lines;
 		this.end(start);
@@ -85,7 +107,9 @@ export class LineRows {
 	only(runs: readonly Float32Array[], line: Dye): void {
 		this.lines = [];
 		this.starts = [0];
-		this.count = 0;
+		this.orders = [0];
+		this.evens = [timesOf(line) - 1];
+		this.count = this.order = 0;
 		for (const joints of runs) this.put(joints, line);
 		this.end(0);
 	}
@@ -97,7 +121,18 @@ export class LineRows {
 		this.measure();
 	}
 
-	private put(joints: Float32Array, { kind, colour, strong }: Dye): void {
+	private put(joints: Float32Array, dye: Dye): void {
+		const times = timesOf(dye);
+		for (let k = 0; k < times; k++) this.putOnce(joints, dye, k, times);
+		if (times > 1) this.order++;
+	}
+
+	private putOnce(
+		joints: Float32Array,
+		{ kind, colour, strong }: Dye,
+		nth: number,
+		times: number,
+	): void {
 		const n = joints.length / JOINT;
 		// One that ends where it begins goes on into itself there, by a row more at each end.
 		const end = joints.length - JOINT;
@@ -126,7 +161,9 @@ export class LineRows {
 			const own = i >= 0 && i < n - 1;
 			bytes[b + 4] = own ? (i > first ? BEFORE : 0) | (i + 2 <= last ? AFTER : 0) | NEXT : 0;
 			bytes[b + 5] = Math.round(strong * 255);
-			bytes[b + 6] = bytes[b + 7] = 0;
+			bytes[b + 6] = nth;
+			bytes[b + 7] = times;
+			data[at + JOINT + 2] = times > 1 ? this.order : this.order++;
 		}
 		this.count += all;
 	}
@@ -149,14 +186,20 @@ export interface PencilPage {
 	/** Lines are drawn in the air of it just now. */
 	air?: boolean;
 	paper: (Paper & { picked: boolean }) | null;
-	rows: LineRows;
+	/** Its layers that show, from the lowest up, each with how much of it does. */
+	layers: readonly { rows: LineRows; strong: number }[];
 }
+/** Whether there is any line on it. */
+export const isDrawn = ({ layers }: PencilPage): boolean =>
+	layers.some(({ rows }) => rows.count > 0);
 
 export interface PencilLook {
 	/** Those that are shown. */
 	pages: readonly PencilPage[];
-	/** The line in hand, and the page it is on; with no rows, none. */
-	live: { page: PencilPage; rows: LineRows } | null;
+	/** The line in hand, the page it is on, and how much of its layer shows; with no rows, none. */
+	live: { page: PencilPage; rows: LineRows; strong: number } | null;
+	/** How far the place steps back behind it, 0 to 1. */
+	fade?: number;
 	/** The picture is kept under the line in hand: while a hand may draw. */
 	keeps: boolean;
 }
@@ -192,8 +235,51 @@ export interface PencilPart {
 /** The line in hand, over all the rest. */
 export const inHand = ({ live }: PencilLook): PencilPart[] =>
 	live && live.rows.count > 0
-		? [{ page: { ...live.page, rows: live.rows }, cuts: [], bare: true }]
+		? [
+				{
+					page: { ...live.page, layers: [{ rows: live.rows, strong: live.strong }] },
+					cuts: [],
+					bare: true,
+				},
+			]
 		: [];
+
+/** One thing to be drawn of a sketch: the veil over the place, a paper, or the lines of a layer. */
+export interface PencilStep {
+	draws: "veil" | "sheet" | "lines";
+	part: PencilPart;
+	rows: LineRows | null;
+	strong: number;
+	/** How many places in the order come before its own. */
+	base: number;
+}
+
+const NO_PART: PencilPart = { page: { paper: null, layers: [] }, cuts: [] };
+/** `parts` as the steps they are drawn in, after a veil of `fade`. */
+export function stepsOf(parts: readonly PencilPart[], fade = 0): PencilStep[] {
+	const out: PencilStep[] = [];
+	if (fade > 0) out.push({ draws: "veil", part: NO_PART, rows: null, strong: fade, base: 0 });
+	let base = 0;
+	for (const part of parts) {
+		if (part.page.paper && !part.bare)
+			out.push({ draws: "sheet", part, rows: null, strong: 1, base: 0 });
+		for (const { rows, strong } of part.page.layers) {
+			if (rows.count === 0 || strong <= 0) continue;
+			out.push({ draws: "lines", part, rows, strong, base });
+			base += rows.order;
+		}
+	}
+	return out;
+}
+/** Whether any of them goes by the order beside the picture. */
+export const isOrdered = (steps: readonly PencilStep[]): boolean =>
+	steps.some(({ rows }) => rows?.even);
+/** Every list of rows `look` has. */
+export const rowsIn = ({ pages, live }: PencilLook): Set<LineRows> =>
+	new Set([
+		...pages.flatMap(({ layers }) => layers.map(({ rows }) => rows)),
+		...(live ? [live.rows] : []),
+	]);
 
 const dot3 = (a: readonly number[], b: readonly number[]): number =>
 	a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -220,11 +306,14 @@ const outside = ({ low, high }: LineRows, cuts: PencilPart["cuts"]): boolean =>
  */
 export function inOrder(pages: readonly PencilPage[], eye: readonly number[]): PencilPart[] {
 	const out: PencilPart[] = [];
-	const loose = pages.filter(({ paper, rows }) => !paper && rows.count > 0);
+	const loose = pages.filter((page) => !page.paper && isDrawn(page));
 	const go = (papers: readonly PencilPage[], cuts: readonly (readonly number[])[]) => {
 		const [first, ...rest] = papers;
 		if (!first?.paper) {
-			for (const page of loose) if (!outside(page.rows, cuts)) out.push({ page, cuts });
+			for (const page of loose) {
+				const layers = page.layers.filter(({ rows }) => !outside(rows, cuts));
+				if (layers.length > 0) out.push({ page: { ...page, layers }, cuts });
+			}
 			return;
 		}
 		const n = outOf(first.paper);
@@ -253,8 +342,8 @@ export function inOrder(pages: readonly PencilPage[], eye: readonly number[]): P
 
 // -- a part's block --------------------------------------------------------------------
 
-/** Floats of a part's block: two matrices, four vectors, and the cuts. 256 bytes, what a block's place is a whole number of. */
-export const PENCIL_BLOCK = 64;
+/** Floats of a step's block: two matrices, four vectors, the cuts, and what the step itself is told. 512 bytes: a block's place is a whole number of 256. */
+export const PENCIL_BLOCK = 128;
 /** How much shows, behind what is in front of it, of a line in the place, and of one on the paper drawn on. */
 const FAINT = 0.2;
 const FAINT_OWN = 0.35;
@@ -263,10 +352,12 @@ const FAINT_AIR = 0.55;
 
 /** Its block, into `out` at `at`. */
 export function pencilBlock(
-	{ page, cuts }: PencilPart,
+	{ part: { page, cuts }, strong, base }: PencilStep,
 	frame: PencilFrame,
 	out: Float32Array,
 	at: number,
+	/** There is an order kept beside the picture. */
+	ordered: boolean,
 ): void {
 	const { paper, air } = page;
 	const { viewProj: vp, eye } = frame;
@@ -296,6 +387,7 @@ export function pencilBlock(
 	const edge = paper?.picked ? [2 * frame.ratio, -spare] : [frame.ratio, spare];
 	out.set([wide / 2, high / 2, ...edge], at + 44);
 	for (let i = 0; i < CUTS; i++) out.set(cuts[i] ?? [0, 0, 0, -1], at + 48 + i * 4);
+	out.set([base, strong, ordered ? 1 : 0, 0], at + 64);
 }
 
 // -- shaders -----------------------------------------------------------------------------
@@ -304,6 +396,8 @@ export function pencilBlock(
 const PAPER = [0.965, 0.955, 0.93];
 const EDGE = [0.1, 0.11, 0.13, 0.3];
 const PICKED = [0.42, 0.69, 0.93, 0.95];
+/** What the place fades to: tracing paper. */
+const VEIL = [0.93, 0.92, 0.895];
 const list = (v: readonly number[]) => v.map((x) => x.toFixed(4)).join(", ");
 
 /**
@@ -315,6 +409,8 @@ const list = (v: readonly number[]) => v.map((x) => x.toFixed(4)).join(", ");
 export const pencilWgsl = (samples: number) => /* wgsl */ `
 struct Part {
 	vp: mat4x4f, world: mat4x4f, eye: vec4f, px: vec4f, look: vec4f, half: vec4f, cuts: array<vec4f, ${CUTS}>,
+	// What comes before it in the order, how much of its layer shows, and whether there is an order at all.
+	more: vec4f, rest: array<vec4f, 15>,
 };
 @group(0) @binding(0) var<uniform> P: Part;
 @group(0) @binding(1) var place: ${samples > 1 ? "texture_depth_multisampled_2d" : "texture_depth_2d"};
@@ -338,7 +434,7 @@ fn nearer(world: vec3f) -> vec3f {
 
 struct Row {
 	@location(0) before: vec3f,
-	@location(1) a: vec4f, @location(2) a2: vec3f, @location(6) dye: vec4u, @location(7) flags: vec4u,
+	@location(1) a: vec4f, @location(2) a2: vec3f, @location(6) dye: vec4u, @location(7) flags: vec4u, @location(8) order: f32,
 	@location(3) b: vec4f, @location(4) b2: vec3f,
 	@location(5) after: vec3f,
 };
@@ -348,6 +444,8 @@ struct Line {
 	@location(3) @interpolate(flat) A: vec4f, @location(4) @interpolate(flat) B: vec4f,
 	@location(5) @interpolate(flat) J: vec4f, @location(6) @interpolate(flat) I: vec3f,
 	@location(7) @interpolate(flat) L: vec4f, @location(8) @interpolate(flat) C: vec4f,
+	// Its kind, which of how many times over this is, and its order.
+	@location(9) @interpolate(flat) M: vec4f,
 };
 fn way(v: vec2f) -> vec2f { let l = length(v); return select(vec2f(0.0), v / max(l, 1e-20), l > 1e-9); }
 // Where two pieces of a line meet: the line that parts them, and whether it also parts the inside of the bend.
@@ -389,13 +487,17 @@ fn joint(e: vec2f, d: vec2f, le: f32, l: f32, r: f32) -> vec3f {
 	if ((f & ${AFTER}u) != 0u) { jb = joint(d, way(c - b), l, length(c - b), rb); }
 	o.J = vec4f(ja.xy, jb.xy);
 	o.I = vec3f(ja.z, jb.z, scale);
-	let wide = max(ra, rb) + 2.0 * max(fa, fb);
+	// The strong middle of a soft line needs no more than the middle.
+	let nth = f32(r.flags.z); let times = f32(r.flags.w);
+	let within = select(1.0, min(1.0, 0.27 + 0.75 * (0.5 - sin(asin(1.0 - 2.0 * min(1.0, (nth + 1.0) / times)) / 3.0))), times > 2.5);
+	let wide = max(ra, rb) * within + 2.0 * max(fa, fb);
 	let q = mix(a - d * (ra + 2.0 * fa), b + d * (rb + 2.0 * fb), u.x) + vec2f(-d.y, d.x) * wide * u.y;
 	o.q = q;
 	o.A = vec4f(a, ra, r.a2.x);
 	o.B = vec4f(b, rb, r.b2.x);
 	o.L = vec4f(r.a2.y, r.b2.y, r.a2.z, r.b2.z);
 	o.C = vec4f(vec3f(r.dye.rgb) / 255.0, f32(r.flags.y) / 255.0);
+	o.M = vec4f(f32(r.dye.a), nth, times, r.order);
 	if (loose) {
 		let e = clamp(select(0.0, dot(q - a, d) / max(l, 1e-6), l > 1e-6), -1.0, 2.0);
 		let da = P.vp * vec4f(nearer(r.a.xyz), 1.0);
@@ -445,7 +547,17 @@ fn grain(p: vec2f, ft: f32) -> f32 {
 	let s = exp2(-f);
 	return mix(tooth(p * s), tooth(p * s * 0.5), l - f);
 }
-@fragment fn fsLine(v: Line) -> @location(0) vec4f {
+// Soft blots, as large as the line has them from near and from far.
+fn blot(p: vec2f, z: f32) -> f32 {
+	let l = log2(max(z, 1e-6));
+	let f = floor(l);
+	let s = exp2(-f);
+	return mix(noise(p * s), noise(p * s * 0.5 + 7.3), l - f);
+}
+struct Kept { @location(0) colour: vec4f, @builtin(frag_depth) order: f32 };
+@fragment fn fsLine(v: Line) -> @location(0) vec4f { return ink(v); }
+@fragment fn fsOrdered(v: Line) -> Kept { return Kept(ink(v), 1.0 - (P.more.x + v.M.w + 1.0) / ${ORDERS}.0); }
+fn ink(v: Line) -> vec4f {
 	let gx = dpdx(v.q);
 	let gy = dpdy(v.q);
 	let deep = v.deep.x / v.deep.y;
@@ -469,19 +581,35 @@ fn grain(p: vec2f, ft: f32) -> f32 {
 	let cover = clamp(0.5 + (rr - d) / ft, 0.0, 1.0);
 	let strong = mix(v.A.w, v.B.w, t);
 	let loose = P.eye.w > 0.5;
+	let kind = v.M.x;
+	let u = d / rr;
+	// A line over itself counts once, by the strongest of it: the strong parts are drawn first and keep the place.
+	let much = select(cover, cover * (1.0 - smoothstep(0.25, 1.0, u)), kind > 2.5);
+	if (v.M.z > 1.5) {
+		if (P.more.z < 0.5) { if (v.M.y < v.M.z - 1.5) { discard; } }
+		else if (v.M.z > 2.5) {
+			let j = fract(52.9829189 * fract(dot(floor(v.clip.xy), vec2f(0.06711056, 0.00583715))));
+			if (v.M.y < v.M.z - 1.5 && much <= 1.0 - (v.M.y + 1.0 - j) / v.M.z) { discard; }
+		} else if (v.M.y < 0.5 && much < 0.985) { discard; }
+	}
 	let side = select(-d, d, dot(g, vec2f(-ab.y, ab.x)) > 0.0);
 	let at = select(v.q, vec2f(mix(v.L.z, v.L.w, t), side / v.I.z), loose);
 	let foot = select(max(length(gx), length(gy)), 1.0 / v.I.z, loose);
 	// A pencil: the paper's tooth in it once it is wide enough to be seen, more of it the lighter it is pressed.
 	let lean = mix(v.L.x, v.L.y, t);
-	let u = d / rr;
 	let k = smoothstep(1.0, 3.4, rr / ft);
 	let bare = mix(0.5, smoothstep(0.2, 0.8, grain(at, foot)), k * (0.92 - 0.34 * lean));
 	let p = strong * (1.0 - 0.4 * u * u * k);
 	let soft = clamp(0.5 + (rr * 0.86 - d) / max(ft * 1.6, rr * 0.3), 0.0, 1.0);
 	var a = mix(cover, soft, k) * clamp((p * 1.36 + 0.1 - bare) / mix(0.62, 0.46, p), 0.0, 1.0)
 		* (0.42 + 0.6 * p) * mix(1.0, 0.6, lean);
-	a *= v.C.w * fine;
+	let across = r / v.I.z;
+	if (kind > 2.5) {
+		let blots = blot(at, max(across * 1.1, foot * 3.0)) * 0.6 + blot(at + 3.7, max(across * 0.45, foot * 3.0)) * 0.4;
+		a = much * strong * (0.36 + 0.2 * (blots - 0.5));
+	} else if (kind > 1.5) { a = cover * (0.74 + 0.05 * blot(at, max(across * 0.7, foot * 4.0))); }
+	else if (kind > 0.5) { a = cover; }
+	a *= v.C.w * fine * P.more.y;
 	if (!loose) {
 		let e = (P.half.xy - abs(v.q)) / max(vec2f(length(vec2f(gx.x, gy.x)), length(vec2f(gx.y, gy.y))), vec2f(1e-9));
 		a *= clamp(0.5 + min(e.x, e.y), 0.0, 1.0);
@@ -490,6 +618,11 @@ fn grain(p: vec2f, ft: f32) -> f32 {
 	if (a <= 0.0025) { discard; }
 	return vec4f(v.C.rgb * a, a);
 }
+
+@vertex fn vsVeil(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+	return vec4f(f32((i << 1u) & 2u) * 2.0 - 1.0, f32(i & 2u) * 2.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn fsVeil() -> @location(0) vec4f { return vec4f(vec3f(${list(VEIL)}), 1.0) * P.more.y; }
 
 struct Sheet {
 	@builtin(position) clip: vec4f, @location(0) q: vec2f, @location(1) deep: vec2f, @location(2) world: vec3f,
@@ -552,6 +685,7 @@ uniform vec4 part[${PENCIL_BLOCK / 4}];
 #define pPx part[9]
 #define pLook part[10]
 #define pHalf part[11]
+#define pMore part[16]
 `;
 const GLSL_VERTEX = `
 vec3 nearer(vec3 world) {
@@ -595,11 +729,11 @@ precision highp float;
 precision highp int;
 layout(location=0) in vec3 before; layout(location=1) in vec4 a_; layout(location=2) in vec3 a2;
 layout(location=3) in vec4 b_; layout(location=4) in vec3 b2; layout(location=5) in vec3 after;
-layout(location=6) in vec4 dye; layout(location=7) in vec4 flags;
+layout(location=6) in vec4 dye; layout(location=7) in vec4 flags; layout(location=8) in float order;
 ${GLSL_BLOCK}
 ${GLSL_VERTEX}
 out vec2 q; out vec3 deep; out vec3 world;
-flat out vec4 A, B, J, L, C; flat out vec3 I;
+flat out vec4 A, B, J, L, C, M; flat out vec3 I;
 vec2 way(vec2 v) { float l = length(v); return l > 1e-9 ? v / l : vec2(0.0); }
 vec3 joint(vec2 e, vec2 d, float le, float l, float r) {
 	float c = dot(e, d);
@@ -610,7 +744,7 @@ vec3 joint(vec2 e, vec2 d, float le, float l, float r) {
 void main() {
 	gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 	q = vec2(0.0); deep = vec3(1.0); world = vec3(0.0);
-	A = B = J = L = C = vec4(0.0); I = vec3(0.0);
+	A = B = J = L = C = M = vec4(0.0); I = vec3(0.0);
 	vec2 u = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1) * 2.0 - 1.0);
 	int f = int(flags.x + 0.5);
 	if ((f & ${NEXT}) == 0) return;
@@ -637,12 +771,15 @@ void main() {
 	vec3 jb = (f & ${AFTER}) != 0 ? joint(d, way(c - b), l, length(c - b), rb) : vec3(0.0);
 	J = vec4(ja.xy, jb.xy);
 	I = vec3(ja.z, jb.z, scale);
-	float wide = max(ra, rb) + 2.0 * max(fa, fb);
+	float nth = flags.z, times = flags.w;
+	float inner = times > 2.5 ? min(1.0, 0.27 + 0.75 * (0.5 - sin(asin(1.0 - 2.0 * min(1.0, (nth + 1.0) / times)) / 3.0))) : 1.0;
+	float wide = max(ra, rb) * inner + 2.0 * max(fa, fb);
 	q = mix(a - d * (ra + 2.0 * fa), b + d * (rb + 2.0 * fb), u.x) + vec2(-d.y, d.x) * wide * u.y;
 	A = vec4(a, ra, a2.x);
 	B = vec4(b, rb, b2.x);
 	L = vec4(a2.y, b2.y, a2.z, b2.z);
 	C = vec4(dye.rgb / 255.0, flags.y / 255.0);
+	M = vec4(dye.a, nth, times, order);
 	if (loose) {
 		float e = clamp(l > 1e-6 ? dot(q - a, d) / l : 0.0, -1.0, 2.0);
 		vec4 da = vp * vec4(nearer(a_.xyz), 1.0), db = vp * vec4(nearer(b_.xyz), 1.0);
@@ -661,7 +798,7 @@ export const LINE_FS_GLSL = `#version 300 es
 precision highp float;
 precision highp int;
 in vec2 q; in vec3 deep; in vec3 world;
-flat in vec4 A, B, J, L, C; flat in vec3 I;
+flat in vec4 A, B, J, L, C, M; flat in vec3 I;
 out vec4 o;
 ${GLSL_BLOCK}
 ${GLSL_FRAGMENT}
@@ -688,6 +825,10 @@ float grain(vec2 p, float ft) {
 	float l = log2(max(ft, 1e-6) * 2.7), f = floor(l), s = exp2(-f);
 	return mix(tooth(p * s), tooth(p * s * 0.5), l - f);
 }
+float blot(vec2 p, float z) {
+	float l = log2(max(z, 1e-6)), f = floor(l), s = exp2(-f);
+	return mix(noise(p * s), noise(p * s * 0.5 + 7.3), l - f);
+}
 void main() {
 	vec2 gx = dFdx(q), gy = dFdy(q);
 	float far = depthAt(deep), change = fwidth(far);
@@ -704,16 +845,30 @@ void main() {
 	float rr = max(r, 0.55 * ft), fine = clamp(r / rr, 0.12, 1.0);
 	float cover = clamp(0.5 + (rr - d) / ft, 0.0, 1.0), strong = mix(A.w, B.w, t);
 	bool loose = pEye.w > 0.5;
+	float kind = M.x, u = d / rr, much = kind > 2.5 ? cover * (1.0 - smoothstep(0.25, 1.0, u)) : cover;
+	if (M.z > 1.5) {
+		if (pMore.z < 0.5) { if (M.y < M.z - 1.5) discard; }
+		else if (M.z > 2.5) {
+			float j = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+			if (M.y < M.z - 1.5 && much <= 1.0 - (M.y + 1.0 - j) / M.z) discard;
+		} else if (M.y < 0.5 && much < 0.985) discard;
+	}
 	float side = dot(g, vec2(-ab.y, ab.x)) > 0.0 ? d : -d;
 	vec2 at = loose ? vec2(mix(L.z, L.w, t), side / I.z) : q;
 	float foot = loose ? 1.0 / I.z : max(length(gx), length(gy));
-	float lean = mix(L.x, L.y, t), u = d / rr, k = smoothstep(1.0, 3.4, rr / ft);
+	float lean = mix(L.x, L.y, t), k = smoothstep(1.0, 3.4, rr / ft);
 	float bare = mix(0.5, smoothstep(0.2, 0.8, grain(at, foot)), k * (0.92 - 0.34 * lean));
 	float p = strong * (1.0 - 0.4 * u * u * k);
 	float soft = clamp(0.5 + (rr * 0.86 - d) / max(ft * 1.6, rr * 0.3), 0.0, 1.0);
 	float a = mix(cover, soft, k) * clamp((p * 1.36 + 0.1 - bare) / mix(0.62, 0.46, p), 0.0, 1.0)
 		* (0.42 + 0.6 * p) * mix(1.0, 0.6, lean);
-	a *= C.w * fine;
+	float across = r / I.z;
+	if (kind > 2.5) {
+		float blots = blot(at, max(across * 1.1, foot * 3.0)) * 0.6 + blot(at + 3.7, max(across * 0.45, foot * 3.0)) * 0.4;
+		a = much * strong * (0.36 + 0.2 * (blots - 0.5));
+	} else if (kind > 1.5) a = cover * (0.74 + 0.05 * blot(at, max(across * 0.7, foot * 4.0)));
+	else if (kind > 0.5) a = cover;
+	a *= C.w * fine * pMore.y;
 	if (!loose) {
 		vec2 e = (pHalf.xy - abs(q)) / max(vec2(length(vec2(gx.x, gy.x)), length(vec2(gx.y, gy.y))), vec2(1e-9));
 		a *= clamp(0.5 + min(e.x, e.y), 0.0, 1.0);
@@ -721,7 +876,14 @@ void main() {
 	a *= mix(pLook.y, 1.0, shows(far, change));
 	if (a <= 0.0025) discard;
 	o = vec4(C.rgb * a, a);
+	gl_FragDepth = 1.0 - (pMore.x + M.w + 1.0) / ${ORDERS}.0;
 }`;
+/** The veil over the place: vsVeil and fsVeil, its vertex shader the kept picture's. */
+export const VEIL_FS_GLSL = `#version 300 es
+precision highp float;
+${GLSL_BLOCK}
+out vec4 o;
+void main() { o = vec4(vec3(${list(VEIL)}), 1.0) * pMore.y; }`;
 
 /** A paper's shaders: vsSheet and fsSheet. */
 export const SHEET_VS_GLSL = `#version 300 es

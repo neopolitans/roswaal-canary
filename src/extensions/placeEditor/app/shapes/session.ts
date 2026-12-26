@@ -69,13 +69,14 @@ import {
 	withoutPicked,
 } from "./picking.js";
 import {
-	FINGER_RUBS,
-	keepRubber,
 	keptRubber,
 	madeParts,
-	RUBBERS,
 	Rub,
 	type Rubber,
+	rubberRound,
+	rubberSet,
+	rubberStep,
+	TWICE,
 } from "./rubHand.js";
 import {
 	type ArrangeMode,
@@ -281,9 +282,6 @@ const likely = (clean: Clean, name: string): string[] =>
 		.filter((one) => one.name !== name && one.score < 0.2)
 		.slice(0, 3)
 		.map((one) => one.name);
-
-/** Two taps of the rubber so soon after each other, in milliseconds, and so near, in pixels, are one that takes all of a line. */
-const TWICE = { ms: 400, far: 14 };
 
 /** The next line, before it is one: what the panel shows its style of. */
 const NEXT_LINE: Omit<PathShape, "s"> = {
@@ -1007,9 +1005,7 @@ export class ShapesSession {
 	private tapped: { at: number; x: number; y: number; left: readonly FlowShape[] } | null = null;
 
 	setRubber(patch: Partial<Rubber>): void {
-		const { size, whole } = { ...this.rubber, ...patch };
-		this.rubber = { size: between(Math.round(size), ...RUBBERS), whole };
-		keepRubber(this.rubber);
+		this.rubber = rubberSet(this.rubber, patch);
 		this.tell();
 	}
 
@@ -1073,19 +1069,10 @@ export class ShapesSession {
 		if (!rub || !shot) return;
 		const places = rubAt ? [rubAt.x, rubAt.y] : [];
 		for (const e of samples) places.push(...this.onCanvas(e));
-		const r = this.rubberRound(samples[samples.length - 1]);
+		const r = rubberRound(this.rubber, samples[samples.length - 1], this.pen.press);
 		rub.go(shot, places, r);
 		this.rubAt = { x: places[places.length - 2], y: places[places.length - 1], r };
 	}
-	/** Half of how far across it is: no smaller than a finger hides, and a little more for a pen pressed hard. */
-	private rubberRound(e: Pick<HandEvent, "pointerType" | "pressure">): number {
-		const { size } = this.rubber;
-		if (e.pointerType === "touch") return Math.max(FINGER_RUBS, size) / 2;
-		const more =
-			e.pointerType === "pen" && this.pen.press ? Math.max(0, e.pressure - 0.5) * 0.6 : 0;
-		return (size / 2) * (1 + more);
-	}
-
 	/** The hand that rubs is up: all it took is one step, and each Model one more. */
 	private rubDone(rub: Rub, moved: boolean): void {
 		const { sculpture, rubAt } = this;
@@ -1706,9 +1693,7 @@ export class ShapesSession {
 		if (this.hands.busy || this.making) return;
 		if (this.sculpture.tool === "rub") {
 			if (thicker !== 1) return;
-			const { size } = this.rubber;
-			// At least a pixel: a small one would stay as it is.
-			this.setRubber({ size: size + (by > 1 ? 1 : -1) * Math.max(1, Math.abs(size * (by - 1))) });
+			this.setRubber({ size: rubberStep(this.rubber, by) });
 			if (this.rubAt) this.rubAt = { ...this.rubAt, r: this.rubber.size / 2 };
 			return this.say(`Size ${this.rubber.size}`, 1500);
 		}

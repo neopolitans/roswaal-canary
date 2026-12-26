@@ -106,9 +106,12 @@ const CLEAR = 0.02;
 const LEAP = { studs: 0.8, share: 0.02, led: 0.15 };
 /** Places closer together than this, in pixels, are one. */
 const SAME = 0.35;
-/** How far the hand's line is evened out over, in pixels, and how far its ends are drawn out where no pen is heard. */
+/** How far the hand's line is evened out over, in pixels, and how far its ends are drawn out thin where no pen is heard, and how thin: not a highlighter's or a wash's. */
 const STEADY = 7;
-const EASED = 20;
+const EASED: Partial<Record<LineKind, readonly [reach: number, least: number]>> = {
+	pencil: [20, 0.35],
+	ink: [44, 0.03],
+};
 /** Points left out are no further than this from the line, in pixels. */
 const OFF = 0.18;
 /** A hand as quick as this, in pixels a millisecond, is on its way past what is there. */
@@ -368,6 +371,7 @@ export class SketchStroke {
 	/** The hand's points, steadied: a run for each thing it is on. */
 	private runs(): Float64Array[] {
 		const { pen, isPen } = this;
+		const ends = EASED[this.pencil.kind];
 		const raw = this.air ? this.laid : this.raw;
 		const heard = isPen && pen.press && !this.quiet;
 		for (const q of raw)
@@ -381,7 +385,9 @@ export class SketchStroke {
 		return runs
 			.filter((run) => run.length > 1 || runs.length === 1)
 			.map((run) => steadied(run, STEADY))
-			.map((q) => (heard || (isPen && !pen.press) ? q : eased(q, EASED * this.px)));
+			.map((q) =>
+				heard || !ends || (isPen && !pen.press) ? q : eased(q, ends[0] * this.px, ends[1]),
+			);
 	}
 
 	private lineOf(points: Float64Array): SketchLine {
@@ -407,7 +413,7 @@ export class SketchStroke {
 		const wide = size * this.px;
 		const runs = this.clean ? [this.traced(this.now as CleanShape)] : this.runs();
 		rows.only(
-			runs.map((q) => jointsOf(q, wide)),
+			runs.map((q) => jointsOf(q, wide, kind)),
 			{ kind, colour, strong },
 		);
 		return true;

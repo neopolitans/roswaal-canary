@@ -240,6 +240,8 @@ export class Planes {
 	plane: Plane | null = null;
 	private view!: PlaceView;
 	private lines: readonly SketchLine[] = [];
+	/** The one drawn last. */
+	private last: SketchLine | undefined;
 	private known: Known = { groups: new Map() };
 	/** The flat the last line went off, by nothing but the way it was drawn. */
 	private left: Plane | null = null;
@@ -249,7 +251,8 @@ export class Planes {
 	>();
 
 	/** What it is asked of from here on: the camera, and the lines that lie in the place. */
-	look(view: PlaceView, lines: readonly SketchLine[]): void {
+	look(view: PlaceView, lines: readonly SketchLine[], last = lines[lines.length - 1]): void {
+		this.last = last;
 		if (this.view === view && this.lines === lines) return;
 		this.view = view;
 		this.lines = lines;
@@ -660,7 +663,7 @@ export class Planes {
 	 */
 	private gable(line: AirLine, start: Touch | null, way: Way) {
 		const { left } = this;
-		const last = this.lines[this.lines.length - 1];
+		const { last } = this;
 		if (!left || !last || !start || left.from !== this.view) return null;
 		if (!way.straight || way.length <= ENDS || !this.on(left, start.p)) return null;
 		const end = this.end(line, left);

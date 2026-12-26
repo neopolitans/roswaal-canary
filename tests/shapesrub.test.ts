@@ -6,6 +6,7 @@ import { FORM, PIECE_MIDDLE, PIECE_STRIDE, PieceWriter } from "../src/core/flow/
 import { type FlowShape, type PathShape, readRecipe, type Vec } from "../src/core/flow/recipe.js";
 import { shapePieces, writeShape } from "../src/core/flow/shape.js";
 import { BrushHand } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
+import { rubberRound } from "../src/extensions/placeEditor/app/shapes/rubHand.js";
 import { RubSpot } from "../src/extensions/placeEditor/app/shapes/rubSpot.js";
 import { firstRings, Sculpture } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
 import {
@@ -323,11 +324,11 @@ describe("rubbing out", () => {
 		expect(on.session.getState().rubber.size).toBe(13);
 		on.session.setRubber({ size: 12 });
 		const round = (more: object) =>
-			(on.session as unknown as { rubberRound(e: object): number }).rubberRound({
-				pointerType: "mouse",
-				pressure: 0.5,
-				...more,
-			});
+			rubberRound(
+				on.session.getState().rubber,
+				{ pointerType: "mouse", pressure: 0.5, ...more },
+				true,
+			);
 		expect(round({})).toBe(6);
 		expect(round({ pointerType: "touch" })).toBe(10);
 		expect(round({ pointerType: "pen", pressure: 1 })).toBeCloseTo(7.8);

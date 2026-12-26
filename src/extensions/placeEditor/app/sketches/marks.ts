@@ -17,6 +17,9 @@ export interface SketchMarked {
 	} | null;
 	/** Under a pen or a mouse with nothing pressed: where, and how large what it draws is, in pixels. */
 	hover: { x: number; y: number; wide: number } | null;
+	/** The rubber, and the lines that go once it is lifted. */
+	rub: { x: number; y: number; r: number } | null;
+	lit: readonly (readonly V3[])[];
 	still: { x: number; y: number; full: number; wide: boolean } | null;
 	flash: { lines: readonly (readonly V3[])[]; gone: boolean; left: number } | null;
 }
@@ -30,8 +33,9 @@ const LEAST = 3;
 
 export class SketchMarks extends Overlay {
 	draw(view: HTMLElement | null, shot: ViewShot | null, what: SketchMarked): void {
-		const { guide, hover, still, flash } = what;
-		if (!view || !shot || !(guide || hover || still || flash)) return this.clear();
+		const { guide, hover, still, flash, rub, lit } = what;
+		if (!view || !shot || !(guide || hover || still || flash || rub || lit.length))
+			return this.clear();
 		const pen = this.over(view, shot);
 		if (!pen) return;
 		if (guide) this.drawGuide(pen, shot, guide);
@@ -47,6 +51,8 @@ export class SketchMarks extends Overlay {
 			pen.stroke();
 		}
 		if (still) this.drawStill(pen, still);
+		if (lit.length > 0) this.drawGlow(pen, { lines: lit, gone: true, left: 1 });
+		if (rub) this.drawRubber(pen, rub);
 	}
 
 	/** The flat has no edge: only what is round the hand of it is drawn. */

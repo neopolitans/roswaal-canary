@@ -116,6 +116,25 @@ export class Overlay {
 		pen.stroke();
 	}
 
+	/** The rubber: light in the middle of a dark ring, to be seen on any ground. */
+	protected drawRubber(
+		pen: CanvasRenderingContext2D,
+		{ x, y, r }: { x: number; y: number; r: number },
+	): void {
+		pen.beginPath();
+		pen.arc(x, y, r, 0, Math.PI * 2);
+		pen.fillStyle = "rgb(255 255 255 / 0.12)";
+		pen.fill();
+		for (const [wide, dye] of [
+			[4, DARK],
+			[1.6, "#fff"],
+		] as const) {
+			pen.lineWidth = wide;
+			pen.strokeStyle = dye;
+			pen.stroke();
+		}
+	}
+
 	/** Where what an undo was of is, or with `gone` was: a soft light along it that goes out as `left` goes from 1 to 0. */
 	protected drawGlow(
 		pen: CanvasRenderingContext2D,

@@ -154,6 +154,7 @@ import {
 	type PencilLook,
 	SHEET_FS_GLSL,
 	SHEET_VS_GLSL,
+	VEIL_FS_GLSL,
 } from "./pencil.js";
 import { PencilGl, type PencilPrograms } from "./pencilGl.js";
 import { lightGridFor } from "./prepare.js";
@@ -5728,12 +5729,14 @@ export class WebGl2View implements ViewRenderer {
 		const p = this.pencilLinked;
 		p.lines ??= this.linkSoon(LINE_VS_GLSL, LINE_FS_GLSL);
 		p.sheets ??= this.linkSoon(SHEET_VS_GLSL, SHEET_FS_GLSL);
+		p.veil ??= this.linkSoon(KEPT_VS_GLSL, VEIL_FS_GLSL);
 		p.under ??= this.linkSoon(KEPT_VS_GLSL, KEPT_FS_GLSL);
 		p.deep ??= this.linkSoon(KEPT_VS_GLSL, DEEP_FS_GLSL);
-		if (!p.lines || !p.sheets || !p.under || !p.deep) return null;
+		if (!p.lines || !p.sheets || !p.veil || !p.under || !p.deep) return null;
 		return {
 			lines: p.lines.program,
 			sheets: p.sheets.program,
+			veil: p.veil.program,
 			under: p.under.program,
 			deep: p.deep.program,
 		};

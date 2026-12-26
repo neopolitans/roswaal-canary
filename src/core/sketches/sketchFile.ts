@@ -21,7 +21,8 @@
  * y and z in `step`s, p the press and l the lean in hundredths. Each says how
  * much it differs from the same number of the point before; the first point's
  * places from `at`, its press and lean from 0. `hidden` and a layer's
- * `strong` are left out where they are false and 1.
+ * `locked` and `strong` are left out where they are false and 1. A line's
+ * `kind` is "pencil", "ink", "highlight" or "wash".
  *
  * A line drawn in the place's own space has three more: `out`, the way out of
  * the flat it lies on, `eye`, where it was drawn from, and `group`, a whole
@@ -90,11 +91,12 @@ const rounded = (v: readonly number[], to: number) => v.map((x) => Math.round(x 
 
 /** The file of `sketch`. */
 export function writeSketch(sketch: Sketch): string {
-	const layer = ({ name, strong, hidden, lines }: SketchLayer) => {
+	const layer = ({ name, strong, hidden, locked, lines }: SketchLayer) => {
 		const head = JSON.stringify({
 			name,
 			...(strong === 1 ? {} : { strong }),
 			...(hidden ? { hidden } : {}),
+			...(locked ? { locked } : {}),
 		});
 		return `${head.slice(0, -1)},"lines":[\n${lines.map(lineText).join(",\n")}\n]}`;
 	};
@@ -239,9 +241,11 @@ export function readSketch(text: string): { sketch: Sketch } | { problem: string
 				const lines = listOf(layer.lines ?? [], left, "lines").map(readLine);
 				left -= lines.length;
 				return {
+					id: pageId(),
 					name: nameOf(layer.name) || "Lines",
 					strong: numberOf(layer.strong ?? 1, 0, 1, "a layer's `strong`"),
 					hidden: layer.hidden === true,
+					locked: layer.locked === true,
 					lines,
 				};
 			});

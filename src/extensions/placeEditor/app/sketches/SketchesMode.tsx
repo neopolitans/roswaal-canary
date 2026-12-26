@@ -12,18 +12,14 @@ import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { useMedia } from "../../../../app/Popout.jsx";
 import { FINGER, KeyMark, PHONE, useAlone, useHand } from "../shapes/alone.jsx";
+import { RUBBERS } from "../shapes/rubHand.js";
 import { PenSettings } from "../shapes/ShapesPanel.jsx";
 import { SizeSlider } from "../shapes/SideSliders.jsx";
 import { type SketchKey, sketchKeyFor } from "./gestures.js";
+import { Layers } from "./Layers.jsx";
 import { PAPER_WAYS } from "./papers.js";
-import {
-	COLOURS,
-	SIZES,
-	type SketchOpen,
-	type SketchSession,
-	type SketchState,
-	STRENGTHS,
-} from "./session.js";
+import { COLOURS, type SketchOpen, type SketchSession, type SketchState } from "./session.js";
+import { SIZES, type SketchTool, STRENGTHS } from "./tools.js";
 
 /** What the hand can do now, in a line. */
 function hintOf(state: SketchState, finger: boolean): string {
@@ -32,6 +28,10 @@ function hintOf(state: SketchState, finger: boolean): string {
 	if (looking)
 		return finger ? "Drag to turn the view. Two fingers move it." : "Drag to turn the view.";
 	if (hidden) return "The sketches are hidden. Draw to show them.";
+	if (state.tool === "rub")
+		return state.rubber.whole
+			? "Touch a line to take it away."
+			: "Rub over a line. Tap it twice to take all of it.";
 	if (state.teach) return "Keep still at the end of a line to make it clean.";
 	if (on === "paper" && !pages.some(({ paper, hidden: away }) => paper && !away))
 		return "Draw, and a paper is put in front of you.";
@@ -55,8 +55,18 @@ function hintOf(state: SketchState, finger: boolean): string {
 	);
 }
 
+/** The tools, each with its key's name in the table and its icon. */
+const TOOLS: readonly (readonly [SketchTool, IconName, string, string])[] = [
+	["pencil", "shapesDraw", "Pencil", "Draw"],
+	["ink", "sketchInk", "Ink", "A smooth line, thin to thick"],
+	["highlight", "sketchHighlight", "Highlight", "Mark what is there"],
+	["wash", "sketchWash", "Wash", "A soft, wide shade"],
+	["rub", "shapesRub", "Rub out", "Take away what is on this layer"],
+];
+
 const SHEETS: Record<NonNullable<SketchOpen>, string> = {
 	papers: "Papers",
+	layers: "Layers",
 	colour: "Colours",
 	pen: "Pen",
 };
@@ -133,22 +143,22 @@ export function SketchesMode({ session }: { session: SketchSession }) {
 
 			<div className={cx("shapes-hand", open && "shapes-hand--open")}>
 				<div className="shapes-tools" role="toolbar" aria-label="Tools">
-					<Tool
-						keys="pencil"
-						label="Pencil"
-						title="Draw"
-						on={!looking && !state.placing}
-						run={() => {
-							session.look(false);
-							session.placePaper(false);
-						}}
-					>
-						<Icon name="shapesDraw" size={24} />
-					</Tool>
+					{TOOLS.map(([tool, icon, label, title]) => (
+						<Tool
+							key={tool}
+							keys={tool}
+							label={label}
+							title={title}
+							on={state.tool === tool && !looking && !state.placing}
+							run={() => session.take(tool)}
+						>
+							<Icon name={icon} size={24} />
+						</Tool>
+					))}
 					<Tool
 						keys="colour"
 						label="Colour"
-						title="The pencil's colour"
+						title="What it draws in"
 						on={open === "colour"}
 						run={drawer("colour")}
 					>
@@ -160,6 +170,7 @@ export function SketchesMode({ session }: { session: SketchSession }) {
 					state={state}
 					onPapers={drawer("papers")}
 					onPen={drawer("pen")}
+					onLayers={drawer("layers")}
 				/>
 				{open && (
 					<section className="shapes-drawer" aria-label={SHEETS[open]}>
@@ -170,6 +181,7 @@ export function SketchesMode({ session }: { session: SketchSession }) {
 							</button>
 						</header>
 						{open === "papers" && <Papers session={session} state={state} />}
+						{open === "layers" && <Layers session={session} state={state} />}
 						{open === "colour" && <Colours session={session} colour={pencil.colour} />}
 						{open === "pen" && (
 							<PenSettings
@@ -183,26 +195,40 @@ export function SketchesMode({ session }: { session: SketchSession }) {
 				)}
 			</div>
 
-			<div className="shapes-side" role="group" aria-label="The pencil's size, and undo">
-				<SizeSlider
-					label="Size"
-					value={pencil.size}
-					range={SIZES}
-					unit=" pixels"
-					disabled={false}
-					onChange={(size) => session.setPencil({ size })}
-					onEnd={() => session.settle()}
-				/>
-				<SizeSlider
-					label="Strength"
-					value={pencil.strong}
-					range={STRENGTHS}
-					shown={(v) => `${Math.round(v * 100)}%`}
-					unit=""
-					disabled={false}
-					onChange={(strong) => session.setPencil({ strong })}
-					onEnd={() => session.settle()}
-				/>
+			<div className="shapes-side" role="group" aria-label="The size in hand, and undo">
+				{state.tool === "rub" ? (
+					<SizeSlider
+						label="Size"
+						value={state.rubber.size}
+						range={RUBBERS}
+						unit=" pixels"
+						disabled={false}
+						onChange={(size) => session.setRubber({ size })}
+						onEnd={() => undefined}
+					/>
+				) : (
+					<>
+						<SizeSlider
+							label="Size"
+							value={pencil.size}
+							range={SIZES}
+							unit=" pixels"
+							disabled={false}
+							onChange={(size) => session.setPencil({ size })}
+							onEnd={() => session.settle()}
+						/>
+						<SizeSlider
+							label="Strength"
+							value={pencil.strong}
+							range={STRENGTHS}
+							shown={(v) => `${Math.round(v * 100)}%`}
+							unit=""
+							disabled={false}
+							onChange={(strong) => session.setPencil({ strong })}
+							onEnd={() => session.settle()}
+						/>
+					</>
+				)}
 				{(
 					[
 						["undo", "Undo", "Undo (Ctrl+Z, or two fingers)", state.canUndo],
@@ -283,11 +309,13 @@ function ToolRow({
 	state,
 	onPapers,
 	onPen,
+	onLayers,
 }: {
 	session: SketchSession;
 	state: SketchState;
 	onPapers: () => void;
 	onPen: () => void;
+	onLayers: () => void;
 }) {
 	const chip = (
 		label: string,
@@ -326,10 +354,29 @@ function ToolRow({
 				{chip("Surface", "Draw on what is here (G)", () => session.drawOn("surface"), {
 					on: on === "surface",
 				})}
+				{chip("Layers", "Its layers, and how far the scene fades", onLayers, {
+					on: open === "layers",
+				})}
 				{chip("Pen", "What of the pen is used, and how long to keep still", onPen, {
 					on: open === "pen",
 				})}
 			</div>
+			{state.tool === "rub" && (
+				<div className="shapes-row" role="toolbar" aria-label="Rubbing out">
+					{chip(
+						"Stroke",
+						"What it is on goes. Twice on a line takes all of it",
+						() => session.setRubber({ whole: false }),
+						{ on: !state.rubber.whole },
+					)}
+					{chip(
+						"Whole",
+						"All of any line it touches goes",
+						() => session.setRubber({ whole: true }),
+						{ on: state.rubber.whole },
+					)}
+				</div>
+			)}
 			{tidy && (
 				<div className="shapes-row" role="toolbar" aria-label="The shape">
 					{chip(tidy.name, "What the line was made", () => undefined, { on: true })}
@@ -338,7 +385,7 @@ function ToolRow({
 					{chip("As drawn", "The line as you drew it", () => session.tidyUndo())}
 				</div>
 			)}
-			{!tidy && on === "air" && flat && (
+			{!tidy && on === "air" && flat && state.tool !== "rub" && (
 				<div className="shapes-row" role="toolbar" aria-label="The plane">
 					{chip(flat.name, "The next plane to draw on", () => session.turnFlat(), {
 						on: flat.chosen,

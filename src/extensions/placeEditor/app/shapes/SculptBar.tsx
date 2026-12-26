@@ -28,11 +28,12 @@ import {
 	ColourChips,
 	FlatChip,
 	HandChip,
-	HandSettings,
 	Joined,
 	ModePanel,
+	PlacesTile,
 	RowChip,
 	SideDyes,
+	SideLine,
 	Sides,
 	SideTile,
 	ViewMore,
@@ -50,7 +51,7 @@ import {
 	useBrushFiles,
 } from "./ShapesMode.jsx";
 import { PenSettings, ShapesPanel } from "./ShapesPanel.jsx";
-import { SizeNumber, type SizeOf } from "./SizeNumber.jsx";
+import { SizeNumber, type SizeOf, type TallSize } from "./SizeNumber.jsx";
 import type { ShapesSession, ShapesState } from "./session.js";
 import { colourKeys, colourStops, nameOfShape, withColours } from "./settings.js";
 import { ACROSS, THICKS, WIDTHS } from "./sizes.js";
@@ -198,6 +199,7 @@ export function SculptRow({ session, controller }: Of & { controller: ViewportCo
 			) : (
 				<DrawRow session={session} state={state} looping={looping} />
 			)}
+			<PlacesTile />
 			<Done session={session} state={state} />
 		</>
 	);
@@ -464,6 +466,8 @@ function EditRow({
 	const { shapes, pick, pickCount, mode, making, at, several, softly } = state;
 	const { snap, space } = useViewport(controller);
 	const [card, putCard] = useCardPlace();
+	const beside = useBeside(state);
+	const shown = beside ? card.open : state.open === "picked";
 	const f = shapes[pick];
 	const whole = levelOf(at) === "shape";
 	const world = space === "world";
@@ -474,11 +478,15 @@ function EditRow({
 				<span className="vp-picked">
 					<button
 						type="button"
-						className={cx("vp-chip vp-pick", card.open && "on")}
+						className={cx("vp-chip vp-pick", shown && "on")}
 						title="What is picked: its numbers, and what can be done with it"
-						aria-expanded={card.open}
+						aria-expanded={shown}
 						disabled={making}
-						onClick={() => putCard({ ...card, open: !card.open })}
+						onClick={() =>
+							beside
+								? putCard({ ...card, open: !card.open })
+								: session.setOpen(shown ? null : "picked")
+						}
 					>
 						<span className="vp-hand-face">
 							<BrushFace session={session} state={state} />
@@ -580,6 +588,9 @@ function EditRow({
 	);
 }
 
+/** Whether what is picked has its card beside it: for a mouse. A pen or a finger has it off the hand. */
+const useBeside = ({ penSeen }: ShapesState): boolean => !useModeForm().finger && !penSeen;
+
 /** There only while something is not in the place yet. */
 function Done({ session, state, side }: Of & { state: ShapesState; side?: boolean }) {
 	const { waits, making, shapes } = state;
@@ -611,9 +622,6 @@ function Done({ session, state, side }: Of & { state: ShapesState; side?: boolea
 		</button>
 	);
 }
-
-/** Done has been told of, in this page: it is not said of every line. */
-let doneTold = false;
 
 /**
  * What the buttons show, said at the hand as it changes, by a key or by a
@@ -651,11 +659,6 @@ export function SculptTold({ session, controller }: Of & { controller: ViewportC
 		snap.moveOn || snap.rotateOn ? "Snap on" : "Snap off",
 	);
 	useSaidAtHand(making, (on) => (on ? "Putting it in the place…" : null));
-	useSaidAtHand(state.waits, (waits) => {
-		if (!waits || doneTold) return null;
-		doneTold = true;
-		return "Not in the place yet. Done puts it there";
-	});
 	return null;
 }
 const paintOf = (session: ShapesSession): string | undefined => {
@@ -701,6 +704,7 @@ export function SculptOver({ session, controller }: Of & { controller: ViewportC
 	const [card, putCard] = useCardPlace();
 	const { finger } = useModeForm();
 	const sides = useSides(state.penSeen);
+	const beside = useBeside(state);
 	useBrushFiles(session);
 	useDyesKept(session, state);
 	useEffect(() => {
@@ -753,12 +757,7 @@ export function SculptOver({ session, controller }: Of & { controller: ViewportC
 							) : (
 								<BrushStudio session={session} state={state} />
 							))}
-						{open === "pen" && (
-							<>
-								<PenSettings session={session} state={state} />
-								<HandSettings />
-							</>
-						)}
+						{open === "pen" && <PenSettings session={session} state={state} />}
 					</ModePanel>
 				)
 			)}
@@ -775,7 +774,7 @@ export function SculptOver({ session, controller }: Of & { controller: ViewportC
 					onAway={() => session.grid.set(false)}
 				/>
 			)}
-			{!sides && card.open && tool === "edit" && f && !making && (
+			{beside && card.open && tool === "edit" && f && !making && (
 				<ShapesCard session={session} state={state} card={card} fixed={false} onCard={putCard}>
 					<PickedMore session={session} state={state} />
 				</ShapesCard>
@@ -819,12 +818,21 @@ function SculptSides({
 	const { face, last, styled } = useDyes(session);
 	const f = shapes[pick];
 	const [width, thickness] = sizesOf(session, state);
-	const sizes = [width, { ...thickness, short: "Thick" }].filter(({ value }) => value !== null);
+	const sizes: TallSize[] = [
+		{ ...width, icon: "sizeWidth" as const },
+		{ ...thickness, icon: "sizeThick" as const },
+	].filter(({ value }) => value !== null);
 	const brushing = open === "brushes" || open === "studio" || open === "pen";
 	return (
 		<Sides
 			label={tool === "edit" ? "What is picked" : "What is in hand"}
-			sizes={tool === "rub" ? [rubberOf(session, state)] : tool === "draw" || f ? sizes : []}
+			sizes={
+				tool === "rub"
+					? [{ ...rubberOf(session, state), icon: "sizeWidth" }]
+					: tool === "draw" || f
+						? sizes
+						: []
+			}
 		>
 			{tool === "draw" && (
 				<>
@@ -849,18 +857,14 @@ function SculptSides({
 						onClick={() => session.openNext("colour")}
 					/>
 					<SideDyes last={last} />
+					<SideLine />
 					<LandsChip session={session} state={state} side />
 				</>
 			)}
 			{tool === "rub" &&
 				(
 					[
-						[
-							false,
-							"shapesRub",
-							"Part of it",
-							"What it is on goes. Twice on a line takes all of it",
-						],
+						[false, "cut", "Part of it", "What it is on goes. Twice on a line takes all of it"],
 						[true, "remove", "All of it", "All of anything it touches goes"],
 					] as const
 				).map(([whole, icon, label, title]) => (
@@ -887,6 +891,7 @@ function SculptSides({
 							onClick={() => session.mode(id)}
 						/>
 					))}
+					<SideLine />
 					<SideSnap session={session} state={state} controller={controller} />
 					{f && (
 						<>
@@ -911,6 +916,7 @@ function SculptSides({
 				</>
 			)}
 			<Done session={session} state={state} side />
+			<PlacesTile side />
 		</Sides>
 	);
 }

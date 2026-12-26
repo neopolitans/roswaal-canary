@@ -12,6 +12,7 @@ import {
 	useState,
 } from "react";
 import { cx } from "../../../../app/cx.js";
+import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { SizeDrag, sizeTyped } from "./sizeDrag.js";
 import { shareOf, sizeAt } from "./sizes.js";
 
@@ -172,26 +173,33 @@ export function SizeNumber({ keys, ...size }: SizeOf & { keys: string }) {
 	);
 }
 
-/** The same, standing at the edge of the view: a thin track in a strip as wide as a thumb. */
-export function SizeTall(size: SizeOf & { short?: string }) {
-	const { label, short, value, percent } = size;
+export interface TallSize extends SizeOf {
+	/** What it is, as a glyph over its track. */
+	icon: IconName;
+}
+
+/** The same, standing at the edge of the view: a slim track under its glyph. What takes the hand is wider than it. */
+export function SizeTall(size: TallSize) {
+	const { icon, label, value, percent } = size;
 	const { field, type, slider, none } = useSizeTyped(size);
 	const { on, bubble, held } = useSizeDrag(size, 190, type, true);
 	return (
 		<div className={cx("vp-tall", held && "held", none && "none")}>
 			<div
 				className="vp-tall-slide"
+				data-name={label}
 				title={`${label}: drag, further away for finer, or press to type`}
 				{...slider}
 				aria-orientation="vertical"
 				{...on}
 			>
-				<span className="vp-tall-name">{short ?? label}</span>
+				<Icon name={icon} size={18} />
 				<span className="vp-tall-track">
 					<i />
+					<b />
 				</span>
 				<span className="vp-tall-said">
-					{value === null ? "–" : percent ? `${Math.round(value * 100)}%` : value}
+					{value === null ? "–" : percent ? Math.round(value * 100) : value}
 				</span>
 			</div>
 			{field && (

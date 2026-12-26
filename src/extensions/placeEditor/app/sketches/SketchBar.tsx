@@ -17,11 +17,12 @@ import {
 	ColourChips,
 	FlatChip,
 	HandChip,
-	HandSettings,
 	Joined,
 	ModePanel,
+	PlacesTile,
 	RowChip,
 	SideDyes,
+	SideLine,
 	Sides,
 	SideTile,
 	ViewMore,
@@ -214,6 +215,7 @@ export function SketchRow({ session }: Of) {
 				<SizeNumber {...size} keys="[ ]" />
 				{where}
 				{layers}
+				<PlacesTile />
 			</>
 		);
 	const hand = (
@@ -277,6 +279,7 @@ export function SketchRow({ session }: Of) {
 				/>
 			)}
 			{layers}
+			<PlacesTile />
 		</>
 	);
 }
@@ -415,15 +418,12 @@ export function SketchOver({ session }: Of) {
 					{open === "papers" && <Papers session={session} state={state} />}
 					{open === "layers" && <Layers session={session} state={state} />}
 					{open === "pen" && (
-						<>
-							<PenSettings
-								session={session}
-								state={state}
-								press="Press for darker"
-								tilt="Tilt to shade"
-							/>
-							<HandSettings />
-						</>
+						<PenSettings
+							session={session}
+							state={state}
+							press="Press for darker"
+							tilt="Tilt to shade"
+						/>
 					)}
 				</ModePanel>
 			)}
@@ -458,16 +458,17 @@ function SketchSides({ session, state }: Of & { state: SketchState }) {
 	const last = useDyes(session, pencil);
 	const drawer = (which: "pen" | "layers") => () => session.setOpen(open === which ? null : which);
 	return (
-		<Sides label="What is in hand" sizes={sizesOf(session, state)}>
+		<Sides
+			label="What is in hand"
+			sizes={sizesOf(session, state).map((size) => ({
+				...size,
+				icon: size.percent ? "sizeStrong" : "sizeWidth",
+			}))}
+		>
 			{tool === "rub" ? (
 				(
 					[
-						[
-							false,
-							"shapesRub",
-							"Part of it",
-							"What it is on goes. Twice on a line takes all of it",
-						],
+						[false, "cut", "Part of it", "What it is on goes. Twice on a line takes all of it"],
 						[true, "remove", "All of it", "All of any line it touches goes"],
 					] as const
 				).map(([whole, icon, label, title]) => (
@@ -498,6 +499,7 @@ function SketchSides({ session, state }: Of & { state: SketchState }) {
 					)}
 				</>
 			)}
+			<SideLine />
 			<WhereChip session={session} on={on} side />
 			{on === "note" && tool !== "rub" && (
 				<SideTile
@@ -518,6 +520,7 @@ function SketchSides({ session, state }: Of & { state: SketchState }) {
 					onClick={() => session.lookSquare()}
 				/>
 			)}
+			<SideLine />
 			<SideTile
 				icon="layers"
 				label="Layers"
@@ -529,11 +532,12 @@ function SketchSides({ session, state }: Of & { state: SketchState }) {
 			<SideTile
 				icon="sketchInk"
 				label="Pen"
-				title="What of the pen is used, and where these stand"
+				title="What of the pen is used"
 				more
 				on={open === "pen"}
 				onClick={drawer("pen")}
 			/>
+			<PlacesTile side />
 		</Sides>
 	);
 }

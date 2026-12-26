@@ -48,7 +48,7 @@ describe("the keys said at rest", () => {
 		expect(loud(sketchGestures(ask, true)).sort()).toEqual([...view].sort());
 		expect(loud(shapeGestures("edit", ask, true))).toContain("Add to what is picked");
 		// The others are there to be shown once pressed.
-		expect(shapeGestures("draw", ask, true).map(({ say }) => say)).toContain("Rub out");
+		expect(shapeGestures("draw", ask, true).map(({ say }) => say)).toContain("Rub Out");
 	});
 });
 

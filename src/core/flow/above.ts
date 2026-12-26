@@ -575,7 +575,9 @@ function tied(path: PathShape, ground: Ground, hang: Hang, places: Places) {
 	).length;
 	const touches = met.filter((one) => one).length;
 	const stretches = Math.min(FLOW_COUNTS.ties[1], Math.round(whole / (TIES * 1.25)));
-	if (stretches > 1 && roofed >= (last - 1) * ALONG.share && touches >= ALONG.touches) {
+	// Not where somebody put corners in it: it hangs from one to the next of those.
+	const own = pts.some(({ sharp }, i) => sharp && inner(i));
+	if (!own && stretches > 1 && roofed >= (last - 1) * ALONG.share && touches >= ALONG.touches) {
 		// Along a roof or a wall: evenly, on a cord where the nearest wood is a little higher.
 		const gripAt = (e: Vec): Grip | null => {
 			const top = above(ground, e, NIGH, touch);

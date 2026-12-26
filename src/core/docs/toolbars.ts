@@ -1567,7 +1567,7 @@ export const GRAPH_BAR: ToolbarSpec = {
 				{
 					t: "icon",
 					icon: "search",
-					name: "Add node",
+					name: "Add Node",
 					what:
 						"Opens the node menu at the centre of the view. Right-clicking the canvas " +
 						"does the same, where you clicked.",
@@ -1583,7 +1583,7 @@ export const GRAPH_BAR: ToolbarSpec = {
 				{
 					t: "icon",
 					icon: "terminal",
-					name: "Preview",
+					name: "Preview Luau",
 					what:
 						"The Luau this graph produced, picked out of the generated file — `P` does " +
 						"the same. With nodes selected it shows just what they compiled to.",
@@ -2533,9 +2533,9 @@ export const MORE_MENU_PHONE: ToolbarSpec = {
 			items: [
 				{
 					t: "button",
-					text: "Add node",
+					text: "Add Node",
 					icon: "search",
-					...as(GRAPH_BAR, "Add node", HOLD_TO_ADD),
+					...as(GRAPH_BAR, "Add Node", HOLD_TO_ADD),
 				},
 				{
 					t: "button",
@@ -2553,7 +2553,7 @@ export const MORE_MENU_PHONE: ToolbarSpec = {
 					name: "Refactor",
 					what: "Opens the Refactor panel: Realign, Split into rows, and how Gets are shared.",
 				},
-				{ t: "button", text: "Preview", icon: "terminal", ...as(GRAPH_BAR, "Preview") },
+				{ t: "button", text: "Preview Luau", icon: "terminal", ...as(GRAPH_BAR, "Preview Luau") },
 			],
 		},
 		{
@@ -2654,9 +2654,9 @@ export const GRAPH_BAR_TABLET: ToolbarSpec = {
 		},
 		{
 			items: [
-				{ t: "icon", icon: "search", ...as(GRAPH_BAR, "Add node", HOLD_TO_ADD) },
+				{ t: "icon", icon: "search", ...as(GRAPH_BAR, "Add Node", HOLD_TO_ADD) },
 				{ t: "icon", icon: "layout", ...as(GRAPH_BAR, "Refactor") },
-				{ t: "icon", icon: "terminal", ...as(GRAPH_BAR, "Preview") },
+				{ t: "icon", icon: "terminal", ...as(GRAPH_BAR, "Preview Luau") },
 			],
 		},
 	],
@@ -2668,7 +2668,7 @@ export const GRAPH_BAR_PHONE: ToolbarSpec = {
 	device: "phone",
 	title: "The open graph, on a phone",
 	summary:
-		"Its tab, and the list of the others. **Add node**, **Realign** and **Preview** are " +
+		"Its tab, and the list of the others. **Add Node**, **Realign** and **Preview Luau** are " +
 		"in **More**.",
 	chrome: "float",
 	groups: [
@@ -2985,8 +2985,8 @@ export const PROJECT_TREE_WALLY: ToolbarSpec = {
 					t: "treeSection",
 					text: "Node maps",
 					count: 1,
-					add: "New map",
-					name: "New map",
+					add: "New node map",
+					name: "New node map",
 					what: "On the Node maps heading: a new node map at the top of the graphs.",
 				},
 				{ t: "treeRow", label: "Game", depth: 0, icon: "map", tone: "nodemap" },

@@ -24,7 +24,13 @@
  * No page is needed to test it: an event is what `HandEvent` asks of one.
  */
 
-import { type HeldMove, heldMove, heldZoom } from "../../../../app/heldView.js";
+import {
+	AIR_SLOP,
+	type HeldMove,
+	heldMove,
+	heldZoom,
+	viewMoved,
+} from "../../../../app/heldView.js";
 import type { SculptTool } from "./sculpture.js";
 
 export type HandEvent = Pick<
@@ -334,8 +340,9 @@ export class Hands {
 					y: e.clientY,
 					since: this.now(),
 					way: 0,
-					far: true,
-					slop: 0,
+					// With Shift as well, a hand that is not quite still is not moving it: see AIR_SLOP.
+					far: !e.shiftKey,
+					slop: e.shiftKey ? AIR_SLOP : 0,
 					does: "turn",
 					by: null,
 					at: { x: e.clientX, y: e.clientY },
@@ -399,6 +406,7 @@ export class Hands {
 		const begins = by !== press.by;
 		if (begins && press.by) press.at = { x: e.clientX - dx, y: e.clientY - dy };
 		press.by = by;
+		viewMoved();
 		if (by === "zoom") host.zoom(heldZoom(dx, dy), press.at.x, press.at.y, begins);
 		else if (by === "move") host.pan(dx, dy);
 		else host.turn(dx, dy);

@@ -5,17 +5,23 @@ import { describe, expect, it } from "vitest";
 import { type Action, actions, type Key } from "../src/app/actions/action.js";
 import { DESIGN, DOCS, GRAPH, MAP } from "../src/app/actions/graph.js";
 import { asks, heard, hint, keysOf, readKey } from "../src/app/actions/keys.js";
+import { ACTIONS } from "../src/app/actions/list.js";
+import { APP } from "../src/app/actions/more.js";
 import { PLACE, VIEW } from "../src/app/actions/place.js";
+import { SCULPT, SKETCH } from "../src/app/actions/sculpt.js";
 import type { KeyPress } from "../src/app/keys.js";
 
+const ANY = Object.values(APP);
 /** Those heard together, by where they are. */
 const PLACES: Record<string, readonly Action[]> = {
-	graph: Object.values(GRAPH),
-	map: Object.values(MAP),
-	place: [...Object.values(PLACE), ...Object.values(VIEW)],
-	design: [...Object.values(DESIGN), DOCS.find],
+	graph: [...Object.values(GRAPH), ...ANY],
+	map: [...Object.values(MAP), ...ANY],
+	place: [...Object.values(PLACE), ...Object.values(VIEW), ...ANY],
+	sculpt: [...Object.values(SCULPT), ...ANY],
+	sketch: [...Object.values(SKETCH), ...ANY],
+	design: [...Object.values(DESIGN), DOCS.find, ...ANY],
 };
-const ALL = [...new Set(Object.values(PLACES).flat())];
+const ALL = ACTIONS;
 
 /** The press of a key as it is written, with more held. */
 function press(written: Key, more: Partial<KeyPress> = {}): KeyPress {
@@ -41,7 +47,6 @@ describe("the list", () => {
 		expect(new Set(ALL.map((a) => a.id)).size).toBe(ALL.length);
 		for (const one of ALL) {
 			expect(one.name).not.toBe("");
-			expect(one.keys.length, one.id).toBeGreaterThan(0);
 			if (one.tip) expect(one.keys, one.id).toContain(one.tip);
 		}
 	});
@@ -51,7 +56,11 @@ describe("the list", () => {
 			for (const mac of [false, true])
 				for (const written of new Set(here.flatMap((a) => keysOf(a, mac))))
 					for (const held of HELD) {
-						const ids = here.filter((a) => asks(press(written, held), a, mac)).map((a) => a.id);
+						const of = (some: readonly Action[]) =>
+							some.filter((a) => asks(press(written, held), a, mac)).map((a) => a.id);
+						// One that has just that key comes before one that lets more be held with its own.
+						const own = of(here.map((a) => ({ ...a, loose: [] })));
+						const ids = own.length > 0 ? own : of(here);
 						expect(ids.length, `${where}: ${written}, ${ids.join(" and ")}`).toBeLessThan(2);
 					}
 	});
@@ -80,10 +89,10 @@ describe("a key as it is written", () => {
 
 describe("a press", () => {
 	const table = actions("graph", {
-		plain: { name: "Plain", keys: ["K"] },
-		easy: { name: "Easy", keys: ["J"], loose: ["shift"] },
-		sign: { name: "Sign", keys: ["/"] },
-		number: { name: "Number", keys: ["1"] },
+		plain: { name: "Plain", icon: "plus", keys: ["K"] },
+		easy: { name: "Easy", icon: "plus", keys: ["J"], loose: ["shift"] },
+		sign: { name: "Sign", icon: "plus", keys: ["/"] },
+		number: { name: "Number", icon: "plus", keys: ["1"] },
 	});
 
 	it("is an action's only with what its key says held", () => {
@@ -114,26 +123,14 @@ describe("a hint", () => {
 		expect(hint("Nothing", { ...GRAPH.undo, keys: [] })).toBe("Nothing");
 	});
 
-	/** Not moved to the list yet: the bars and modes being rebuilt, and the code editor's own keys. */
-	const WAITING = [
-		"app/Toolbar.tsx",
-		"app/SourceView.tsx",
-		"app/CodePanel.tsx",
-		"placeEditor/app/shapes/",
-		"placeEditor/app/sketches/",
-		"placeEditor/app/StatsOverlay.tsx",
-		"placeEditor/app/TileDock.tsx",
-		"placeEditor/app/Viewport.tsx",
-		"placeEditor/app/viewport/viewActions.ts",
-	];
-	it("asks the list for its key, and has none written by hand", () => {
+	it("asks for its key, which is there where a keyboard is, and has none written by hand", () => {
 		const by =
-			/[a-z] \((?:Ctrl|Alt|Shift|F\d|Del|Home|[A-Z\d/])(?:\+\w+)*\)["`.]|(?:hint|keys)[:=] ?"(?:Ctrl\+|Alt\+|Shift\+|Del"|F\d"|[A-Z]")/;
+			/[a-z] \((?:Ctrl|Alt|Shift|F\d|Del|Home|[A-Z\d/])(?:\+\w+)*\)["`.]|(?:hint|keys)[:=] ?"(?:Ctrl\+|Alt\+|Shift\+|Del"|F\d"|[A-Z]"|[[{] )/;
 		const found: string[] = [];
 		for (const root of ["src/app", "src/extensions"])
 			for (const file of readdirSync(root, { recursive: true, encoding: "utf8" })) {
 				const path = `${root}/${file.replaceAll("\\", "/")}`;
-				if (!/\.tsx?$/.test(path) || WAITING.some((one) => path.includes(one))) continue;
+				if (!/\.tsx?$/.test(path)) continue;
 				readFileSync(path, "utf8")
 					.split("\n")
 					.forEach((line, i) => {

@@ -30,8 +30,12 @@
  */
 
 import type { ReactNode } from "react";
-
 import type { RoswaalConfig } from "../core/schema.js";
+import { GRAPH } from "./actions/graph.js";
+import { hint, keyFor } from "./actions/keys.js";
+import { PANELS } from "./actions/more.js";
+import { type Offer, offersOf } from "./actions/offers.js";
+import { useOffers } from "./actions/useOffers.js";
 import { cx } from "./cx.js";
 import { EXPORT_ANCHOR } from "./ExportMenu.jsx";
 import { FloatingTools, ToolGroup } from "./FloatingTools.jsx";
@@ -159,7 +163,26 @@ export function panelMenuEntries(
 	});
 }
 
+/** Each panel, for the search for an action, as the Panels menu has it. */
+export function usePanelOffers(panels: PanelId[], onOpenPanel: OpenPanels): void {
+	const cards = useWorkspaceControls();
+	useOffers(() => {
+		const rows: Partial<Record<PanelId, Offer>> = {};
+		for (const id of panels) {
+			const open = onOpenPanel?.[id];
+			const there = cards.available(id);
+			rows[id] = {
+				why: there || open ? undefined : PANEL_EMPTY[id].replace(/\.$/, ""),
+				on: there && cards.cardShown(id),
+				run: () => (open && !there ? open() : cards.toggleCard(id)),
+			};
+		}
+		return offersOf(PANELS, rows);
+	});
+}
+
 export function ProjectBar(props: ProjectBarProps) {
+	usePanelOffers(props.panels, props.onOpenPanel);
 	const phone = usePhone();
 	// Narrower than the whole row: the rarely used half folds into More.
 	const narrow = useNarrowBar();
@@ -358,7 +381,10 @@ export function ProjectBar(props: ProjectBarProps) {
 						{!phone && (
 							<button
 								className="tb icon-only"
-								title="Export — the project as a zip, or its place as .rbxl or .rbxlx (Ctrl+Shift+E)"
+								title={hint(
+									"Export — the project as a zip, or its place as .rbxl or .rbxlx",
+									GRAPH.export,
+								)}
 								aria-label="Export"
 								{...{ [EXPORT_ANCHOR]: "" }}
 								onClick={props.onExport}
@@ -376,7 +402,7 @@ export function ProjectBar(props: ProjectBarProps) {
 											content: mode,
 											entries: [
 												{
-													label: next ? "Build project" : "Compile project",
+													label: "Compile project",
 													icon: "build",
 													disabled: props.busy !== null,
 													run: props.onCompileProject,
@@ -451,7 +477,10 @@ export function ProjectBar(props: ProjectBarProps) {
 						)}
 						<button
 							className="tb icon-only"
-							title="Export — the project as a zip, or its place as .rbxl or .rbxlx (Ctrl+Shift+E)"
+							title={hint(
+								"Export — the project as a zip, or its place as .rbxl or .rbxlx",
+								GRAPH.export,
+							)}
 							aria-label="Export"
 							{...{ [EXPORT_ANCHOR]: "" }}
 							onClick={props.onExport}
@@ -554,7 +583,7 @@ function BuildGroup({
 				<button
 					type="button"
 					className="tb primary with-icon"
-					title="Compile script — this graph has changes not compiled yet (Ctrl+S)"
+					title={hint("Compile script — this graph has changes not compiled yet", GRAPH.compile)}
 					disabled={!state.canCompile || busy !== null}
 					onClick={state.onCompileScript}
 				>
@@ -570,8 +599,8 @@ function BuildGroup({
 					className="tb with-icon build-state"
 					title={
 						manual
-							? "Manual — nothing new to compile. Compile it again anyway (Ctrl+S)"
-							: "Dynamic — compiled on every edit. Compile it now anyway (Ctrl+S)"
+							? hint("Manual — nothing new to compile. Compile it again anyway", GRAPH.compile)
+							: hint("Dynamic — compiled on every edit. Compile it now anyway", GRAPH.compile)
 					}
 					disabled={!state.canCompile || busy !== null}
 					onClick={state.onCompileScript}
@@ -596,7 +625,7 @@ function BuildGroup({
 			<MenuButton
 				label={null}
 				className="icon-only build-more"
-				title="Compile script, Build project, Dynamic or Manual, Export"
+				title="Compile script, Compile project, Dynamic or Manual, Export"
 				align="end"
 				sections={[
 					{
@@ -604,12 +633,12 @@ function BuildGroup({
 							state.graph && {
 								label: "Compile script",
 								icon: "codeBlocks",
-								hint: touch ? "this graph" : "Ctrl+S",
+								hint: touch ? "this graph" : keyFor(GRAPH.compile),
 								disabled: !state.canCompile || busy !== null,
 								run: state.onCompileScript,
 							},
 							{
-								label: "Build project",
+								label: "Compile project",
 								icon: "folderCode",
 								hint: touch ? "every graph and map" : undefined,
 								disabled: busy !== null,
@@ -642,7 +671,7 @@ function BuildGroup({
 							{
 								label: "Export…",
 								icon: "export",
-								hint: touch ? undefined : "Ctrl+Shift+E",
+								hint: touch ? undefined : keyFor(GRAPH.export),
 								run: onExport,
 							},
 						],
@@ -697,10 +726,10 @@ export function graphMenuEntries(
 	>,
 ): MenuEntry[] {
 	return [
-		{ label: "Add node", icon: "search", disabled: props.locked, run: props.onAddNode },
+		{ label: "Add Node", icon: "search", disabled: props.locked, run: props.onAddNode },
 		{ label: "Realign", icon: "layout", disabled: props.locked, run: props.onRealign },
 		{ label: "Refactor", icon: "straighten", checked: props.refactorOpen, run: props.onRefactor },
-		{ label: "Preview", icon: "terminal", run: props.onPreview },
+		{ label: "Preview Luau", icon: "terminal", run: props.onPreview },
 	];
 }
 
@@ -709,10 +738,10 @@ export function DocumentBar(props: DocumentBarProps) {
 	const phone = usePhone();
 	const previewTitle =
 		props.selected > 0
-			? "Preview — the Luau these nodes produced, in the generated file (P)"
+			? hint("Preview Luau — what these nodes produced, in the generated file", GRAPH.preview)
 			: props.inFunction
-				? "Preview — this function's Luau (P)"
-				: "Preview — the whole script's Luau (P)";
+				? hint("Preview Luau — this function's", GRAPH.preview)
+				: hint("Preview Luau — the whole script's", GRAPH.preview);
 
 	if (phone) return null;
 
@@ -721,15 +750,15 @@ export function DocumentBar(props: DocumentBarProps) {
 			<button
 				className="tb icon-only"
 				disabled={props.locked}
-				title="Add node — at the centre of the view. Right-clicking the canvas does the same, where you click."
-				aria-label="Add a node"
+				title="Add Node — at the centre of the view. Right-clicking the canvas does the same, where you click."
+				aria-label="Add Node"
 				onClick={props.onAddNode}
 			>
 				<Icon name="search" size={16} />
 			</button>
 			<button
 				className={cx("tb icon-only", props.refactorOpen && "on")}
-				title="Refactor — Realign (Ctrl+Shift+L), Split into rows, and Gets shared or one per reader"
+				title={`Refactor — ${hint("Realign", GRAPH.realign)}, Split into rows, and Gets shared or one per reader`}
 				aria-label="Refactor"
 				aria-pressed={props.refactorOpen}
 				onClick={props.onRefactor}
@@ -741,9 +770,7 @@ export function DocumentBar(props: DocumentBarProps) {
 			<button
 				className="tb icon-only"
 				title={previewTitle}
-				aria-label={
-					props.selected > 0 ? "Preview the selection's Luau" : "Preview the script's Luau"
-				}
+				aria-label="Preview Luau"
 				onClick={props.onPreview}
 			>
 				<Icon name="terminal" size={16} />
@@ -777,11 +804,11 @@ export function DocumentAction({
 			title={
 				saves
 					? hasPath
-						? `Save the ${kind}'s changes into its file (Ctrl+S)`
+						? hint(`Save the ${kind}'s changes into its file`, GRAPH.compile)
 						: "No changes to save"
 					: kind === "map"
-						? "Write project file — the Rojo project this map describes (Ctrl+S)"
-						: "Compile script — just this document (Ctrl+S)"
+						? hint("Write project file — the Rojo project this map describes", GRAPH.compile)
+						: hint("Compile script — just this document", GRAPH.compile)
 			}
 			disabled={!hasPath || busy !== null}
 			onClick={onCompile}

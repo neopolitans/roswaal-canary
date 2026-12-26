@@ -70,7 +70,7 @@ export function placeKeys(where: PlaceWhere, ask: Ask): Gesture[] {
 	add(PLACE.save, (e) => where.saves && saveKey(e));
 	add(PLACE.insert, (e) => insertKey(e, { ...there, inSurface: true, touch: where.touch }));
 	add(PLACE.ungroup, (e) => where.ungroups && pickedKey(e, there) === "ungroup");
-	add(PLACE.redo, (e) => where.redoes && undoKey(e) === "redo", PLACE.redo.keys);
+	add(PLACE.redo, (e) => where.redoes && undoKey(e) === "redo", keysOf(PLACE.redo));
 	add(PLACE.groupFolder, (e) => pickedKey(e, there) === "groupFolder");
 	add(PLACE.rename, (e) => renameKey(e, { ...there, inTree: true, row }));
 	add(PLACE.delete, (e) => deleteKey(e, there, ask.mac));

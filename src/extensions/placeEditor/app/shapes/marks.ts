@@ -15,10 +15,13 @@ import { DARK, Overlay, type SheetSeen } from "./overlay.js";
 import {
 	drawnRing,
 	isLined,
+	type Low,
 	linesOf,
 	lineThrough,
+	lowsOf,
 	type Parts,
-	partPlaces,
+	seenPlaces,
+	shownPoints,
 	type Target,
 } from "./picking.js";
 import { unit, type V3 } from "./strokes.js";
@@ -30,6 +33,8 @@ export interface Marked {
 	target: Target | null;
 	/** What is within it follows, in studs; 0 for none. */
 	reach: number;
+	/** Each point of a line is marked, and not only those that matter. */
+	every: boolean;
 	hot: Grip | null;
 	/** One of the marks is being dragged: the others stand back. */
 	held: boolean;
@@ -57,6 +62,8 @@ const PLACE = 2;
 /** Points of a line nearer on the screen than this, in pixels, are not all marked. */
 const APART = 15;
 const MOST = 640;
+/** A line that hangs has no mark to pull it by where it is no longer than so many pixels from what holds it to what holds it. */
+const LEAST_SPAN = 60;
 
 export class Marks extends Overlay {
 	/** Where each grip was drawn, and which it is. */
@@ -126,6 +133,17 @@ export class Marks extends Overlay {
 			if (far < reach && (!best || far <= best.far)) best = { grip: this.grips[i], far };
 		}
 		return best;
+	}
+
+	/** How far the line through the points is from a point of the view, in pixels. */
+	lineOff(x: number, y: number): number {
+		const { line } = this;
+		let near = Number.POSITIVE_INFINITY;
+		for (let i = 0; i < line.n; i++) {
+			const far = Math.hypot(line.x[i] - x, line.y[i] - y);
+			if (far < near) near = far;
+		}
+		return near;
 	}
 
 	/** The place of `lineThrough` within `reach` of a point of the view, its two ends left out; -1 for none. */
@@ -209,7 +227,7 @@ export class Marks extends Overlay {
 		pen: CanvasRenderingContext2D,
 		f: FlowShape,
 		target: Target,
-		{ at, reach, hot, held, back }: Marked,
+		{ at, reach, every, hot, held, back }: Marked,
 	): void {
 		const palette = shownGizmos();
 		const own = gizmoCss(palette.first);
@@ -219,23 +237,37 @@ export class Marks extends Overlay {
 			this.run(pen, lineThrough(f), own, 2.2, false, true);
 			const last = f.pts.length - 1;
 			let [lx, ly] = [Number.NaN, Number.NaN];
-			partPlaces(f).forEach((p, i) => {
+			const places = seenPlaces(f);
+			for (const i of shownPoints(f, every, at.parts)) {
+				const p = places[i];
 				const grip: Grip = { kind: "mark", mark: { k: "point", i } };
 				const on = at.parts.includes(i);
 				// Too near the last one to be told from it, or pressed: there from nearer.
-				if (!this.put(p)) return;
+				if (!this.put(p)) continue;
 				const [x, y] = this.spot;
-				if (!on && i > 0 && i < last && Math.hypot(x - lx, y - ly) < APART) return;
+				if (!on && i > 0 && i < last && Math.hypot(x - lx, y - ly) < APART) continue;
 				[lx, ly] = [x, y];
 				const q = f.pts[i];
 				this.mark(pen, p, grip, {
 					colour: own,
-					size: on ? 8 : 6,
+					size: on ? 9 : 7.5,
 					square: "sharp" in q && !!q.sharp,
 					on,
 					hot: is(grip),
 				});
-			});
+			}
+			for (const low of lowsOf(f)) {
+				if (this.pixelsOf(low) < LEAST_SPAN) continue;
+				const grip: Grip = { kind: "sag", at: low.at };
+				this.drawPull(pen, low.p, wide);
+				this.mark(pen, low.p, grip, {
+					colour: wide,
+					size: 7.5,
+					square: false,
+					on: false,
+					hot: is(grip),
+				});
+			}
 		}
 		if (f.type === "rings")
 			f.rings.forEach((ring, i) => {
@@ -287,6 +319,23 @@ export class Marks extends Overlay {
 			});
 		if (reach > 0 && target.level !== "shape" && !(held && hot?.kind === "mark"))
 			this.drawReach(pen, target.at, reach, is({ kind: "reach" }));
+	}
+
+	/** How long the stretch a line hangs over is on the screen. */
+	private pixelsOf({ p, deep }: Low): number {
+		return deep / (this.pixels(p, 1) || 1);
+	}
+	/** Two small arrows over and under a mark: it is pulled up or down. */
+	private drawPull(pen: CanvasRenderingContext2D, p: V3, colour: string): void {
+		if (!this.put(p)) return;
+		const [x, y] = this.spot;
+		pen.beginPath();
+		for (const way of [-1, 1]) {
+			pen.moveTo(x - 5, y + way * 13);
+			pen.lineTo(x, y + way * 18);
+			pen.lineTo(x + 5, y + way * 13);
+		}
+		this.stroke(pen, colour, 2.2);
 	}
 
 	/** How many studs `n` pixels are where `p` is. */

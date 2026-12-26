@@ -25,6 +25,7 @@ import { cx } from "./cx.js";
 import type { DialogRequest, DialogResult, FormAnswers } from "./Dialog.jsx";
 import { removeLeftChosen, removeLeftRequest } from "./exportRemove.js";
 import { useHostCan } from "./host.js";
+import { ifKeyed } from "./keyboardHere.js";
 import { LAYER } from "./layers.js";
 import { ModalHead, ModalKeys } from "./ModalParts.jsx";
 import type { PlaceStep } from "./placeHistory.js";
@@ -243,7 +244,7 @@ export function ExportMenu({
 			setRemoval(
 				undone > 0
 					? { ...removal, undone: true }
-					: { problem: "The place changed since. Undo there with Ctrl+Z." },
+					: { problem: `The place changed since. Undo there${ifKeyed(" with Ctrl+Z")}.` },
 			);
 			setDry(await api.exportProject(true));
 		} catch (err) {

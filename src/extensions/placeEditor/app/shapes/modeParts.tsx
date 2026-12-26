@@ -5,6 +5,9 @@
  */
 
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import type { Action } from "../../../../app/actions/action.js";
+import { hint, keyFor, withKey } from "../../../../app/actions/keys.js";
+import { SCULPT } from "../../../../app/actions/sculpt.js";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { Menu } from "../../../../app/Menu.jsx";
@@ -397,8 +400,11 @@ export function ColourChips({
 	open,
 	disabled,
 	anchor,
+	action,
 	onOpen,
 }: {
+	/** The mode's own, for its key. */
+	action: Action;
 	/** As CSS paints it. */
 	face: string | undefined;
 	last: readonly { key: string; paint: string; take: () => void }[];
@@ -415,7 +421,7 @@ export function ColourChips({
 				ref={anchor}
 				type="button"
 				className={cx("vp-dye", open && "on")}
-				title="Colour (C)"
+				title={hint("Colour", action)}
 				aria-label="Colour"
 				aria-haspopup="dialog"
 				aria-expanded={open}
@@ -423,7 +429,7 @@ export function ColourChips({
 				onClick={onOpen}
 			>
 				<i style={{ background: face }} />
-				<KeyMark keys="C" />
+				<KeyMark keys={keyFor(action) ?? ""} />
 			</button>
 			{(two ? [] : last).map(({ key, paint, take }) => (
 				<button
@@ -493,7 +499,7 @@ export function ModePanel<T extends string>({
 				<button
 					type="button"
 					className="tb icon-only"
-					title="Close (Esc)"
+					title={withKey("Close", "Esc")}
 					aria-label="Close"
 					onClick={onClose}
 				>
@@ -526,6 +532,7 @@ export function FlatChip({
 	name,
 	far,
 	put,
+	actions,
 	square,
 	onNext,
 	onFar,
@@ -539,6 +546,8 @@ export function FlatChip({
 	/** It was chosen, and is not where a line would be by itself. */
 	put: boolean;
 	square: boolean;
+	/** The mode's own, for their keys. */
+	actions: { next: Action; square: Action; away: Action };
 	onNext: () => void;
 	onFar: (far: number) => void;
 	onFree: () => void;
@@ -556,7 +565,7 @@ export function FlatChip({
 			<button
 				type="button"
 				className={cx("vp-chip", open && "on")}
-				title="Where a line will lie: its plane, and how far off it is. Hold G and scroll to move it"
+				title={`Where a line will lie: its plane, and how far off it is${keyFor(actions.away) ? `. Hold ${keyFor(actions.away)} and scroll to move it` : ""}`}
 				aria-expanded={open}
 				onClick={() => setOpen(!open)}
 			>
@@ -571,11 +580,16 @@ export function FlatChip({
 				<div className="vp-options-pop">
 					<GridFar far={far} onFar={onFar} />
 					<div className="vp-flat-acts">
-						<RowChip label="Next plane" title="The next way it faces" keys="P" onClick={onNext} />
+						<RowChip
+							label="Next plane"
+							title="The next way it faces"
+							keys={keyFor(actions.next)}
+							onClick={onNext}
+						/>
 						<RowChip
 							label={square ? "Back" : "Square on"}
 							title={square ? "Where you were" : "Look square at it"}
-							keys="O"
+							keys={keyFor(actions.square)}
 							on={square}
 							onClick={onSquare}
 						/>
@@ -591,7 +605,7 @@ export function FlatChip({
 							<RowChip
 								label="Put away"
 								title="Lines lie on what is here again"
-								keys="G"
+								keys={keyFor(actions.away)}
 								onClick={onAway}
 							/>
 						)}
@@ -635,7 +649,7 @@ export function Bare({ onShow }: { onShow: () => void }) {
 			<button
 				type="button"
 				className="shapes-show vp-chip"
-				title="Show the tools (H)"
+				title={hint("Show the tools", SCULPT.bare)}
 				aria-label="Show the tools"
 				onClick={onShow}
 			>

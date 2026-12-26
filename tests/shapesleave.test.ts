@@ -68,12 +68,12 @@ describe("leaving Sculpt", () => {
 		expect(made).toBe(0);
 	});
 
-	it("stays where the place could not be written, with all of it", async () => {
+	it("keeps all of it where the place could not be written, and is left all the same", async () => {
 		answers = false;
 		session.act((s) => s.add(line(0)));
-		expect(await session.leave()).toBe(false);
+		expect(await session.leave()).toBe(true);
 		expect(sculpture.shapes).toHaveLength(1);
-		expect(session.getState().waits).toBe(true);
+		expect(sculpture.waits).toBe(true);
 	});
 
 	const again = () => {

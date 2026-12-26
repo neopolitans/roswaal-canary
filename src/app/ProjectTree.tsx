@@ -803,7 +803,7 @@ export const ProjectTree = memo(function ProjectTree({
 								)}
 								{id === "maps" && sourceDir !== "" && !menuNews && (
 									<AddButton
-										label="New map"
+										label="New node map"
 										title="A new node map at the graphs' own root"
 										onClick={() => onNewMap(sourceDir)}
 									/>

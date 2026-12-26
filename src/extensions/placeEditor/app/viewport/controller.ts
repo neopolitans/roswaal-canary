@@ -5,6 +5,8 @@
  * `Viewport` component lends it a canvas while the tab is in front.
  */
 
+import { heard } from "../../../../app/actions/keys.js";
+import { flyCode, HOLD } from "../../../../app/actions/place.js";
 import type { ColourSource } from "../../../../app/colourSource.js";
 import type { ColourPreview, EffectPreview } from "../../../../app/effectPreview.js";
 import { attachHeldView, heldZoom } from "../../../../app/heldView.js";
@@ -1118,6 +1120,9 @@ const TURN = Math.PI * 2;
 /** Frames waited for what is seen to be read back, while what reads it is built. */
 const DEEP_TRIES = 90;
 const sameCamera = ({ eye, at }: Camera): string => [...eye, ...at].join();
+
+/** The places whose shapes, drawn and not in them yet, were said to be there since the page was opened. */
+const keptSaid = new Set<string>();
 
 export class ViewportController {
 	/** The place's Terrain, meshed off the page and handed to the view: see terrain.ts. */
@@ -3124,6 +3129,15 @@ export class ViewportController {
 		this.editor = editor;
 	}
 
+	/** Sets a property of the last instance picked, from what it is now: one step to undo. */
+	async setProperty(property: string, to: (was: unknown) => unknown): Promise<void> {
+		const { stamp, index, path } = this.pickedLast() ?? {};
+		if (!stamp || index === undefined || !path) return;
+		const label = `Change ${path[path.length - 1]}'s ${property}`;
+		const writes: PlaceEdit["writes"] = (now) => [{ property, value: to(now.get(property)) }];
+		await this.editor?.({ stamp, index, label, writes });
+	}
+
 	/** Writes a model's scale into the place: App's, as `editor`. */
 	private scaler: ((scale: PlaceScale) => Promise<string | null>) | null = null;
 
@@ -4028,6 +4042,17 @@ export class ViewportController {
 	hasShapes(): boolean {
 		return hasSculpture(this.shapesOf());
 	}
+	/** Those are said to be there: as they are left, and once as the place is opened with some from before. */
+	private sayKept(title: string): void {
+		if (!this.hasShapes()) return;
+		keptSaid.add(this.shapesOf());
+		showToast({
+			title,
+			detail: "They are not in the place yet. Press to go on with them.",
+			icon: "shapes",
+			onClick: () => !this.away && !this.state.shaping && this.act("shapes"),
+		});
+	}
 	private shapesOf(): string {
 		return `${this.placeProject}|${this.placeFile}`;
 	}
@@ -4212,13 +4237,7 @@ export class ViewportController {
 			over: (drawn) => {
 				this.endShapes();
 				this.sayMade();
-				if (this.hasShapes())
-					showToast({
-						title: "Your shapes are waiting",
-						detail: "They are not in the place yet. Press to open them.",
-						icon: "shapes",
-						onClick: () => !this.away && this.act("shapes"),
-					});
+				this.sayKept("Your shapes are kept");
 				// Nothing of the place was shown, and what was is put away.
 				if (this.isolation?.bare && this.isolation.roots.length === 0) this.showWhole();
 				else if (!drawn && this.view && this.place) this.view.setScene(this.place);
@@ -5838,7 +5857,8 @@ export class ViewportController {
 		this.showSketch(view);
 		if (this.sketchOut) this.startSketch();
 		if (this.shapesOut) this.startShapes();
-		else this.state.shaping?.placeDrawn();
+		else if (this.state.shaping) this.state.shaping.placeDrawn();
+		else if (!keptSaid.has(this.shapesOf())) this.sayKept("Shapes from last time are here");
 		this.tally.begin();
 		// The view's shaders first, then the place's assets: compiled while 122
 		// assets decoded, an A12X iPad froze at 72 of them on a start after an
@@ -10037,9 +10057,10 @@ export class ViewportController {
 				// While a part is dragged, as in Studio: R turns it about the up axis, T
 				// tilts it, a quarter each press; Esc puts it back.
 				if (this.drag && !e.altKey) {
-					if (e.code === "KeyR" || e.code === "KeyT") {
+					const way = heard(e, { quarter: HOLD.quarter, tilt: HOLD.tilt });
+					if (way) {
 						e.preventDefault();
-						if (!e.repeat) this.turnDrag(e.code === "KeyR" ? "R" : "T");
+						if (!e.repeat) this.turnDrag(way === "quarter" ? "R" : "T");
 						return;
 					}
 					if (e.key === "Escape") {
@@ -10047,14 +10068,18 @@ export class ViewportController {
 						return;
 					}
 				}
-				if (FLY_KEYS[e.code] && !e.altKey) {
-					this.held.add(e.code);
+				const flies = flyCode(e.code);
+				if (flies && !e.altKey) {
+					this.held.add(flies);
 					this.fly();
 					return;
 				}
 				if (action) this.act(action);
 			},
-			up: (e: KeyboardEvent) => this.held.delete(e.code),
+			up: (e: KeyboardEvent) => {
+				const flies = flyCode(e.code);
+				if (flies) this.held.delete(flies);
+			},
 			blur: () => this.held.clear(),
 		};
 	}

@@ -8,6 +8,7 @@
  */
 
 import { Bend } from "../../../../core/flow/along.js";
+import { keyPoints } from "../../../../core/flow/handles.js";
 import { outlineAt } from "../../../../core/flow/outline.js";
 import {
 	frameOf,
@@ -139,12 +140,20 @@ export function tapInside(
 	at: Parts,
 	spot: V3,
 	screen: Screen,
-	{ x, y, more }: { x: number; y: number; more: boolean },
+	{ x, y, more, every = true }: { x: number; y: number; more: boolean; every?: boolean },
 ): Parts {
 	if (partCount(f) === 0) return at;
 	if (isLined(f)) {
-		const [i] = nearestOf(partPlaces(f), screen, x, y);
-		if (i < 0) return at;
+		const shown = shownPoints(f, every, at.parts);
+		const places = seenPlaces(f);
+		const [k] = nearestOf(
+			shown.map((i) => places[i]),
+			screen,
+			x,
+			y,
+		);
+		if (k < 0) return at;
+		const i = shown[k];
 		return { parts: more ? flipped(at.parts, i) : [i], dots: [] };
 	}
 	if (f.type !== "rings") return at;
@@ -195,7 +204,7 @@ export function tapRound(
 		const dots = within(drawnRing(f, at.parts[0]).spots);
 		if (dots.length > 0) return { parts: at.parts, dots: more ? joined(at.dots, dots) : dots };
 	}
-	const parts = within(partPlaces(f));
+	const parts = within(seenPlaces(f));
 	return parts.length > 0 ? { parts: more ? joined(at.parts, parts) : parts, dots: [] } : at;
 }
 
@@ -222,6 +231,9 @@ interface Drawn {
 	/** The same with no hanging between its ends. */
 	taut?: Vec[];
 	lines?: readonly (readonly Vec[])[];
+	seen?: readonly Vec[];
+	keys?: readonly number[];
+	lows?: readonly Low[];
 }
 const drawn = new WeakMap<FlowShape, Drawn>();
 const drawnOf = (f: FlowShape): Drawn => {
@@ -263,6 +275,69 @@ export function partPlaces(f: FlowShape): readonly Vec[] {
 			? f.rings.map((ring) => outOf(f, [ring.x, ring.y, ring.z]))
 			: [];
 	return has.places;
+}
+
+/** The same as they are seen: a point of a line that hangs is on the line as it hangs, and not where the hand drew it over that. */
+export function seenPlaces(f: FlowShape): readonly Vec[] {
+	if (f.type !== "path" || !f.s.sag || f.pts.length < 2) return partPlaces(f);
+	const has = drawnOf(f);
+	if (!has.seen) {
+		const line = lineThrough(f);
+		has.seen = f.pts.map((_, i) => line[i * LINE_STEPS]);
+	}
+	return has.seen;
+}
+
+/** The points of a line it is changed by: `handles.ts`'s, or `every` one of them; and those picked. */
+export function shownPoints(
+	f: Lined,
+	every: boolean,
+	picked: readonly number[],
+): readonly number[] {
+	const has = drawnOf(f);
+	const all = f.type !== "path" || every;
+	const keys = all ? f.pts.map((_, i) => i) : (has.keys ??= keyPoints(f));
+	const more = picked.filter((i) => i < f.pts.length && !keys.includes(i));
+	return more.length > 0 ? [...keys, ...more].sort((a, b) => a - b) : keys;
+}
+
+/** Where a stretch of a line that hangs is lowest between what holds it: at the place `at` of `lineThrough`. */
+export interface Low {
+	at: number;
+	p: Vec;
+	/** How far down it goes there for all the sag there is, studs. */
+	deep: number;
+}
+export function lowsOf(f: FlowShape): readonly Low[] {
+	if (f.type !== "path" || f.s.sag === undefined || f.pts.length < 2) return [];
+	const has = drawnOf(f);
+	has.lows ??= stretches(f, tautLine(f)).map(([a, b]) => {
+		const at = Math.round((a + b) / 2);
+		return { at, p: lineThrough(f)[at], deep: sagsBy(f, at) };
+	});
+	return has.lows;
+}
+
+/** From where to where each stretch of `line` hangs: between its ends and its corners. */
+function stretches(f: Lined, line: readonly Vec[]): [number, number][] {
+	const last = line.length - 1;
+	const inner = f.pts.flatMap((q, i) => {
+		const at = i * LINE_STEPS;
+		return "sharp" in q && q.sharp && at > 0 && at < last ? [at] : [];
+	});
+	const marks = [0, ...inner, last];
+	return marks.slice(1).map((b, k) => [marks[k], b]);
+}
+/** How far down a line that hangs goes at the place `at` of it, studs, where its sag is 1. */
+export function sagsBy(f: Lined, at: number): number {
+	const line = tautLine(f);
+	const [a, b] = stretches(f, line).find(([, to]) => at <= to) ?? [0, line.length - 1];
+	const far = [0];
+	for (let i = a + 1; i <= b; i++)
+		far.push(far[far.length - 1] + length(sub(line[i], line[i - 1])));
+	const whole = far[far.length - 1] || 1;
+	const t = far[Math.min(b, Math.max(a, Math.round(at))) - a] / whole;
+	return 4 * t * (1 - t) * Math.max(length(sub(line[b], line[a])), isClosed(f) ? whole / 2 : 0);
 }
 
 /**
@@ -320,14 +395,7 @@ function hung(f: Lined, line: readonly Vec[]): Vec[] {
 	const sag = f.type === "path" ? (f.s.sag ?? 0) : 0;
 	const out = line.map((p): Vec => [...p]);
 	if (f.type !== "path" || !sag) return out;
-	const last = line.length - 1;
-	const inner = f.pts.flatMap(({ sharp }, i) => {
-		const at = i * LINE_STEPS;
-		return sharp && at > 0 && at < last ? [at] : [];
-	});
-	const marks = [0, ...inner, last];
-	for (let k = 1; k < marks.length; k++) {
-		const [a, b] = [marks[k - 1], marks[k]];
+	for (const [a, b] of stretches(f, line)) {
 		const far = [0];
 		for (let i = a + 1; i <= b; i++)
 			far.push(far[far.length - 1] + length(sub(line[i], line[i - 1])));
@@ -342,7 +410,7 @@ function hung(f: Lined, line: readonly Vec[]): Vec[] {
 }
 
 /** The line itself, before it hangs: what a point put on it is on. */
-function tautLine(f: Lined): readonly Vec[] {
+export function tautLine(f: Lined): readonly Vec[] {
 	const has = drawnOf(f);
 	if (has.taut) return has.taut;
 	const places = partPlaces(f);
@@ -409,6 +477,12 @@ export function targetOf(f: FlowShape, at: Parts, spot: V3 | null = null): Targe
 			flat: true,
 		};
 	const line = picked.of === "points";
+	if (line && !spot) {
+		// On the line as it is seen, where that hangs.
+		const [seen, own] = [seenPlaces(f), partPlaces(f)];
+		for (const i of picked.at)
+			if (seen[i]) base.at = add(base.at, sub(seen[i], own[i]), 1 / picked.at.length);
+	}
 	return {
 		...base,
 		level: "part",

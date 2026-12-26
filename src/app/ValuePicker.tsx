@@ -36,15 +36,16 @@
 
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-
 import { classIconOf, purposeLabel } from "../core/classIcons.js";
 import { classGlyph, isScriptClass } from "../core/rbx/browse.js";
 import { classChain, classGroup, isInstanceClass } from "../core/roblox.js";
+import { withKey } from "./actions/keys.js";
 import { ClassIcon, iconFor } from "./ClassIcon.jsx";
 import { cx } from "./cx.js";
 import { DeprecatedTag } from "./DeprecatedTag.jsx";
 import { InlineText } from "./InlineText.jsx";
 import { Icon, type IconName } from "./icons.jsx";
+import { ifKeyed } from "./keyboardHere.js";
 import { acceptsSuggestion } from "./keys.js";
 import { LAYER } from "./layers.js";
 import { SectionHead } from "./PanelParts.jsx";
@@ -460,7 +461,7 @@ export function ValuePicker(props: ValuePickerProps) {
 					</span>
 					<button
 						className="tb icon-only dialog-close"
-						title="Close (Esc)"
+						title={withKey("Close", "Esc")}
 						aria-label="Close"
 						onClick={props.onClose}
 					>
@@ -533,7 +534,7 @@ export function ValuePicker(props: ValuePickerProps) {
 							{nothing ? "" : `${order.length} of ${options.length}`}
 						</span>
 					)}
-					<span className="value-keys">Enter picks · Esc closes</span>
+					<span className="value-keys">{ifKeyed("Enter picks · Esc closes")}</span>
 				</div>
 			</div>
 		</div>,

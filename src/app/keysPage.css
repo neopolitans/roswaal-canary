@@ -1,0 +1,246 @@
+/* Settings › Keys (KeysPage.tsx). Rows are Row height's, thin and all alike. */
+.segmented.keys-tabs {
+	display: flex;
+	width: 100%;
+	max-width: none;
+	margin-bottom: 14px;
+}
+
+.segmented.keys-tabs button {
+	flex: 1;
+	min-height: clamp(30px, var(--menu-row), 44px);
+	white-space: nowrap;
+}
+
+.keys-find {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 10px;
+}
+
+.keys-find > .settings-search {
+	flex: 1 1 180px;
+	margin: 0;
+}
+
+.keys-find > .tb {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	width: auto;
+}
+
+.keys-find > .tb.on {
+	color: var(--fg);
+	border-color: var(--accent);
+}
+
+.keys-by {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 0 10px;
+}
+
+.settings-box.keys-list {
+	padding: 4px;
+	font-size: var(--row-text);
+}
+
+.keys-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: calc(var(--menu-row) + 4px);
+	box-sizing: border-box;
+	padding: 0 4px 0 10px;
+	border-radius: var(--radius-sm);
+}
+
+.keys-row:hover {
+	background: var(--bg-active);
+}
+
+.keys-row > .icon {
+	flex: none;
+	width: var(--row-icon);
+	height: var(--row-icon);
+	color: var(--fg-muted);
+}
+
+.keys-name {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+}
+
+.keys-name > b {
+	overflow: hidden;
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.keys-name > small {
+	flex: none;
+	color: var(--fg-muted);
+	font-size: calc(var(--row-text) - 1px);
+}
+
+.keys-key,
+.keys-held {
+	display: inline-flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 3px;
+	min-width: 56px;
+	min-height: var(--menu-row);
+	padding: 0 6px;
+}
+
+.keys-key {
+	border: 0;
+	border-radius: var(--radius-sm);
+	background: none;
+	color: var(--fg-muted);
+	font: inherit;
+	cursor: pointer;
+}
+
+.keys-key:hover > .caps > kbd {
+	color: var(--fg);
+	border-color: var(--accent);
+}
+
+.keys-reset.tb {
+	width: var(--menu-row);
+	height: var(--menu-row);
+	border-color: transparent;
+	background: none;
+}
+
+.keys-more {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	width: 100%;
+	min-height: var(--menu-row);
+	border: 0;
+	border-top: 1px solid var(--border);
+	background: none;
+	color: var(--fg-muted);
+	font: inherit;
+	cursor: pointer;
+}
+
+.keys-more:hover {
+	color: var(--fg);
+}
+
+.keys-change {
+	display: grid;
+	gap: 8px;
+	padding: 4px 10px 10px;
+}
+
+.keys-press {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-height: calc(var(--menu-row) + 16px);
+	border: 1px dashed var(--border-strong);
+	border-radius: var(--radius-md);
+	background: var(--bg-input);
+	color: var(--fg);
+	font: inherit;
+}
+
+.keys-press:focus {
+	border-color: var(--accent);
+	outline: 0;
+	box-shadow: 0 0 0 1px var(--accent);
+}
+
+.keys-choose {
+	display: flex;
+	gap: 8px;
+}
+
+.keys-choose > select {
+	flex: 1;
+}
+
+.keys-clash {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+	min-height: calc(var(--menu-row) + 16px);
+}
+
+.keys-clash > .icon {
+	flex: none;
+	color: var(--warning);
+}
+
+.keys-acts {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.keys-acts > .tb {
+	width: auto;
+	min-height: var(--menu-row);
+}
+
+.keys-gap {
+	flex: 1;
+}
+
+.keys-quiet.tb {
+	border-color: transparent;
+	background: none;
+	color: var(--fg-muted);
+}
+
+.keys-files {
+	display: flex;
+	gap: 8px;
+}
+
+.keys-files > .tb {
+	flex: 1;
+	width: auto;
+}
+
+.keys-status {
+	min-height: 1.5em;
+	margin: 10px 2px 0;
+	color: var(--fg-muted);
+}
+
+/* Pressed and let go, and waiting for its key (`oneAtATime.ts`). */
+.waiting {
+	position: fixed;
+	z-index: 940;
+	left: 50%;
+	top: calc(var(--chrome-top) + 8px);
+	transform: translateX(-50%);
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 12px;
+	border: 1px solid var(--accent);
+	border-radius: var(--radius-md);
+	background: var(--bg-panel);
+	color: var(--fg);
+	pointer-events: none;
+}

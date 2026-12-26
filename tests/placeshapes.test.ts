@@ -16,7 +16,7 @@ import { blankPlaceBytes, blankPlaceXml } from "../src/core/rbx/blankPlace.js";
 import { SHAPE } from "../src/core/rbx/browse.js";
 import type { RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
-import { FLOW_ATTRIBUTE, FLOW_MOST } from "../src/core/rbx/instanceFlow.js";
+import { FLOW_ATTRIBUTE } from "../src/core/rbx/instanceFlow.js";
 import { changeInstances } from "../src/core/rbx/instances.js";
 import { someLoop, somePath, someRings, tidy } from "./flowshapes.js";
 import { buildPlace, service } from "./rbxfixture.js";
@@ -263,10 +263,7 @@ describe.each(["binary", "xml"] as const)("shapes in a %s place", (format) => {
 			pts: Array.from({ length: 90 }, (_, i) => ({ p: [i * 40, 0, (i % 2) * 20] as never })),
 			s: { ...PATH.s, piece: 0.2, locks: 8 },
 		});
-		await refused(making(at, [long], { counts: [1] }), /4,000 are made at once/, 422);
-		const many = Array.from({ length: 200 }, () => RINGS);
-		expect(shapePieces(RINGS).length * 200).toBeGreaterThan(FLOW_MOST);
-		await refused(making(at, many, { counts: [] }), /4,000 are made at once/, 422);
+		await refused(making(at, [long], { counts: [1] }), /one shape has 4,000 at most/, 422);
 		await refused({ ...wrong, replaces: [at] }, /not a shape/, 422);
 		await refused({ ...wrong, replaces: [one, one] }, /twice/, 422);
 		await refused({ ...wrong, replaces: [1e6] }, /No instance/, 404);

@@ -1,6 +1,7 @@
 /** What a mode that has the whole screen to itself is made of, Shapes and Sketches alike. */
 
 import { useLayoutEffect } from "react";
+import { useKeyboardHere } from "../../../../app/keyboardHere.js";
 
 export const PHONE = "(max-width: 699px), (max-height: 499px)";
 export const FINGER = "(hover: none) and (pointer: coarse)";
@@ -16,11 +17,12 @@ export function useAlone(): void {
 	}, []);
 }
 
-/** The key of a button, small in its corner: shown while a mouse, a pen or a keyboard is in use. */
+/** The key of a button, small in its corner: shown where there is a keyboard. */
 export function KeyMark({ keys }: { keys: string }) {
+	if (!useKeyboardHere() || !keys) return null;
 	return (
 		<kbd className="shapes-key" aria-hidden="true">
-			{keys}
+			{keys.replace("Enter", "↵")}
 		</kbd>
 	);
 }

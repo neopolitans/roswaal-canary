@@ -13,12 +13,17 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App.jsx";
+import { keepBound } from "./actions/bound.js";
+import { watchWaiting } from "./actions/oneAtATime.js";
 import { DesignerPage } from "./DesignerPage.jsx";
 import { DocsPage } from "./DocsPage.jsx";
 import { installDragTuck } from "./dragTuck.js";
 import { ErrorBoundary } from "./ErrorBoundary.jsx";
 import { rereadExtensions } from "./extensionSettings.js";
+import { FindAction } from "./FindAction.jsx";
 import { loadCapabilities } from "./host.js";
+import { WaitingKeys } from "./KeysPage.jsx";
+import { watchKeyboard } from "./keyboardHere.js";
 import { installKeyboardSettle } from "./keyboardSettle.js";
 import { LegalNotice } from "./LegalNotice.jsx";
 import { settleLayoutNotice } from "./layoutSeen.js";
@@ -27,6 +32,7 @@ import { installFavicon } from "./logo.jsx";
 import { PageHost } from "./pageHost.jsx";
 import { installPageZoomGuard } from "./pageZoom.js";
 import { readPreferences } from "./preferences.js";
+import { watchLayout } from "./printed.js";
 import { ShowKeys } from "./showkeys/ShowKeys.jsx";
 import { applyChrome, applyTheme, findTheme } from "./theme.js";
 import { installTouchGestures } from "./touch.js";
@@ -88,6 +94,12 @@ export function bootEditor(): void {
 	// See `keyboardSettle.ts`.
 	installKeyboardSettle();
 
+	// Keys are shown where there is a keyboard. See `keyboardHere.ts`.
+	keepBound();
+	watchKeyboard();
+	watchWaiting();
+	watchLayout();
+
 	// Who is new to Roswaal, before this visit stores anything. See
 	// `layoutSeen.ts`.
 	settleLayoutNotice(typeof localStorage === "undefined" ? undefined : localStorage);
@@ -127,6 +139,8 @@ export function bootEditor(): void {
 					)}
 				/>
 				<ShowKeys />
+				<FindAction />
+				<WaitingKeys />
 			</StrictMode>,
 		),
 	);

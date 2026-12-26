@@ -257,10 +257,10 @@ describe("the check itself", () => {
 
 	it("reads a menu's entries, which are data rather than elements, in order", () => {
 		expect(drawnFrom([GRAPH_MENU])).toEqual([
-			{ glyphs: ["search"], labels: ["Add node"] },
+			{ glyphs: ["search"], labels: ["Add Node"] },
 			{ glyphs: ["layout"], labels: ["Realign"] },
 			{ glyphs: ["straighten"], labels: ["Refactor"] },
-			{ glyphs: ["terminal"], labels: ["Preview"] },
+			{ glyphs: ["terminal"], labels: ["Preview Luau"] },
 		]);
 	});
 	const one = (items: ToolbarSpec["groups"][number]["items"]): ToolbarSpec => ({
@@ -290,7 +290,9 @@ describe("the check itself", () => {
 	it("reads a title written as a constant", () => {
 		const graph = drawnFrom([DOCUMENT_BAR]);
 		expect(
-			graph.some((c) => c.labels.some((l) => names(l, "Preview")) && c.glyphs.includes("terminal")),
+			graph.some(
+				(c) => c.labels.some((l) => names(l, "Preview Luau")) && c.glyphs.includes("terminal"),
+			),
 		).toBe(true);
 	});
 

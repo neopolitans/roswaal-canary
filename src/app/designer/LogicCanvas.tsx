@@ -391,8 +391,8 @@ export function LogicCanvas({
 					<ToolGroup>
 						<button
 							className="tb icon-only"
-							title="Add node — in the middle of the view. Right-clicking the canvas does the same, where you click."
-							aria-label="Add a node"
+							title="Add Node — in the middle of the view. Right-clicking the canvas does the same, where you click."
+							aria-label="Add Node"
 							onClick={menuAtCentre}
 						>
 							<Icon name="search" size={16} />
@@ -400,7 +400,7 @@ export function LogicCanvas({
 						<button
 							className="tb icon-only"
 							title={`${hint("Realign — lay the logic out along its flow", GRAPH.realign)}. With several nodes selected, only those move. ${keyFor(GRAPH.align)} aligns the selection.`}
-							aria-label="Realign the logic"
+							aria-label={GRAPH.realign.name}
 							onClick={realign}
 						>
 							<Icon name="layout" size={16} />

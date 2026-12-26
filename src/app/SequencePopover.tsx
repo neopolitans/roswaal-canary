@@ -20,6 +20,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { withKey } from "./actions/keys.js";
 import { cx } from "./cx.js";
 import { Icon } from "./icons.jsx";
 import { keyboardInset } from "./keyboardSettle.js";
@@ -196,7 +197,7 @@ export function SequencePopover({
 				<button
 					type="button"
 					className="tb icon-only"
-					title="Close (Esc)"
+					title={withKey("Close", "Esc")}
 					aria-label="Close"
 					onClick={onClose}
 				>

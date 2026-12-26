@@ -5,6 +5,11 @@
  * button) is here to be shown; `hands.ts` hears those.
  */
 
+import type { Action } from "../../../../app/actions/action.js";
+import { capsOf, heard, keysOf } from "../../../../app/actions/keys.js";
+import { HOLD, VIEW } from "../../../../app/actions/place.js";
+import { SCULPT, type SculptAction } from "../../../../app/actions/sculpt.js";
+import { keyboardHere } from "../../../../app/keyboardHere.js";
 import type { KeyPress } from "../../../../app/keys.js";
 import {
 	type Act,
@@ -14,7 +19,6 @@ import {
 	type Mod,
 	type Gesture as Shown,
 } from "../../../../app/showkeys/gestures.js";
-import { whichKey } from "../../../../app/whichKey.js";
 import type { SculptTool } from "./sculpture.js";
 
 export type ShapeKey =
@@ -61,41 +65,65 @@ export interface Gesture<Key extends string = ShapeKey, Tool extends string = Sc
 	rest?: true;
 }
 
+/** An action of the list as a gesture, with the key it is on now. */
+export const own = <K extends string, T extends string>(
+	action: Action,
+	key: K,
+	more: { tool?: T } = {},
+): Gesture<K, T> => ({
+	get keys() {
+		return capsOf(keysOf(action)[0]);
+	},
+	does: action.say ?? action.name,
+	key,
+	...more,
+});
+
 /**
  * The number keys and P are the place's own, for the same tools; and no
  * letter here is one that flies the camera or turns a part there. What has no
  * `key` is another's to hear: the camera's, and the view's as in the place.
  */
 export const GESTURES: readonly Gesture[] = [
-	{ keys: ["1"], does: "Select", key: "pick" },
-	{ keys: ["2"], does: "Move", key: "move" },
-	{ keys: ["3"], does: "Rotate", key: "turn" },
-	{ keys: ["4"], does: "Scale", key: "size" },
-	{ keys: ["P"], does: "Pivot, or the grid another way", key: "pivot" },
-	{ keys: ["5"], does: "Draw", key: "draw" },
-	{ keys: ["X"], does: "Rub out", key: "rub" },
-	{ keys: ["V"], does: "Turn the view with any drag", key: "look" },
-	{ keys: ["B"], does: "Brushes", key: "brush" },
-	{ keys: ["C"], does: "Colours", key: "colour" },
-	{ keys: ["L"], does: "Loop", key: "loop", tool: "draw" },
-	{ keys: ["G"], does: "Grid", key: "grid", tool: "draw" },
-	{ keys: ["G"], beside: "scroll", does: "Move the grid", tool: "draw" },
-	{ keys: ["O"], does: "Look square at the grid", key: "square", tool: "draw" },
-	{ keys: ["H"], does: "Hide the tools", key: "bare" },
-	{ keys: ["["], does: "Narrower", key: "narrower" },
-	{ keys: ["]"], does: "Wider", key: "wider" },
-	{ keys: ["{"], does: "Thinner", key: "thinner" },
-	{ keys: ["}"], does: "Thicker", key: "thicker" },
-	{ keys: ["Ctrl", "Z"], does: "Undo", key: "undo" },
-	{ keys: ["Ctrl", "Y"], does: "Redo", key: "redo" },
-	{ keys: ["Ctrl", "D"], does: "Duplicate", key: "duplicate" },
-	{ keys: ["Del"], does: "Delete", key: "delete" },
-	{ keys: ["Enter"], does: "Make", key: "make" },
-	{ keys: ["Esc"], does: "Back", key: "back" },
+	own(SCULPT.pick, "pick"),
+	own(SCULPT.move, "move"),
+	own(SCULPT.turn, "turn"),
+	own(SCULPT.size, "size"),
+	own(SCULPT.pivot, "pivot"),
+	own(SCULPT.draw, "draw"),
+	own(SCULPT.rub, "rub"),
+	own(SCULPT.look, "look"),
+	own(SCULPT.brush, "brush"),
+	own(SCULPT.colour, "colour"),
+	own(SCULPT.loop, "loop", { tool: "draw" }),
+	own(SCULPT.grid, "grid", { tool: "draw" }),
+	{
+		get keys() {
+			return capsOf(keysOf(SCULPT.grid)[0]);
+		},
+		beside: "scroll",
+		tool: "draw",
+		does: "Move the grid",
+	},
+	own(SCULPT.square, "square", { tool: "draw" }),
+	own(SCULPT.bare, "bare"),
+	own(SCULPT.narrower, "narrower"),
+	own(SCULPT.wider, "wider"),
+	own(SCULPT.thinner, "thinner"),
+	own(SCULPT.thicker, "thicker"),
+	own(SCULPT.undo, "undo"),
+	own(SCULPT.redo, "redo"),
+	own(SCULPT.duplicate, "duplicate"),
+	own(SCULPT.delete, "delete"),
+	own(SCULPT.make, "make"),
+	own(SCULPT.back, "back"),
 	{ keys: ["Space"], beside: "drag", does: "Turn the view", key: "hold", rest: true },
 	{ keys: ["Space", "Shift"], beside: "drag", does: "Move the view" },
 	{ keys: ["Shift"], beside: "drag", does: "Move the view", tool: "draw", rest: true },
 	{ keys: ["Hold still"], does: "Make it clean", tool: "draw", rest: true },
+	{ keys: [], beside: "tap", does: "Set points", tool: "draw", rest: true },
+	{ keys: [], beside: "drag", does: "Draw it anew, on the line", tool: "edit", rest: true },
+	{ keys: ["Hold still"], beside: "drag", does: "Pull it", tool: "edit", rest: true },
 	{ keys: ["Shift"], beside: "let go", does: "Perfect shape, once it is clean", tool: "draw" },
 	{ keys: ["Ctrl"], beside: "drag", does: "Zoom", rest: true },
 	{ keys: ["Space", "Ctrl"], beside: "drag", does: "Zoom" },
@@ -108,49 +136,56 @@ export const GESTURES: readonly Gesture[] = [
 	{ keys: ["Alt"], beside: "pen button", does: "Zoom" },
 	{ keys: ["Shift"], beside: "tap", does: "Add to what is picked", tool: "edit", rest: true },
 	{ keys: ["Shift"], beside: "drag", does: "Draw round several, or snap", tool: "edit" },
-	{ keys: ["W", "A", "S", "D"], each: true, does: "Fly" },
-	{ keys: ["Q", "E"], each: true, does: "Down and up" },
-	{ keys: ["F"], does: "Bring it near" },
-	{ keys: ["Home"], does: "Show everything" },
-	{ keys: ["/"], does: "Show the shapes alone" },
-	{ keys: ["Ctrl", "L"], does: "Object or world axes", tool: "edit" },
+	{
+		get keys() {
+			return keysOf(HOLD.fly);
+		},
+		each: true,
+		does: "Fly",
+	},
+	{
+		get keys() {
+			return keysOf(HOLD.rise);
+		},
+		each: true,
+		does: "Down and up",
+	},
+	{
+		get keys() {
+			return capsOf(keysOf(VIEW.focus).at(-1));
+		},
+		does: "Bring it near",
+	},
+	{
+		get keys() {
+			return capsOf(keysOf(VIEW.fit)[0]);
+		},
+		does: "Show everything",
+	},
+	{
+		get keys() {
+			return capsOf(keysOf(VIEW.isolate)[0]);
+		},
+		does: "Show the shapes alone",
+	},
+	{
+		get keys() {
+			return capsOf(keysOf(VIEW.space).at(-1));
+		},
+		tool: "edit",
+		does: "Object or world axes",
+	},
 ];
 
-/** The key that does `key` in `table`, to be written small on its button. */
+/** The key that does `key` in `table`, to be written small on its button: none where there is no keyboard. */
 export const keyOf = <K extends string>(
 	table: readonly Pick<Gesture<K>, "keys" | "key">[],
 	key: K,
-): string => table.find((one) => one.key === key)?.keys.join("+") ?? "";
+): string => (keyboardHere() && table.find((one) => one.key === key)?.keys.join("+")) || "";
 export const keyFor = (key: ShapeKey): string => keyOf(GESTURES, key);
 
-const NAMES: Record<string, string> = {
-	" ": "Space",
-	Escape: "Esc",
-	Delete: "Del",
-	Backspace: "Del",
-};
-
 /** Which of them a key pressed is; null for none. */
-export const shapeKey = (e: KeyPress): ShapeKey | null => pressedIn(GESTURES, e);
-
-/** Which one of `table` a key pressed is. */
-export function pressedIn<K extends string>(
-	table: readonly Pick<Gesture<K>, "keys" | "key">[],
-	e: KeyPress,
-): K | null {
-	if (e.altKey) return null;
-	const typed = whichKey(e);
-	const name = NAMES[typed] ?? (typed.length === 1 ? typed.toUpperCase() : typed);
-	const mod = e.ctrlKey || e.metaKey;
-	// Redo by its other keys.
-	const again = mod && e.shiftKey && name === "Z" && table.find(({ key }) => key === "redo");
-	if (again) return again.key ?? null;
-	for (const { keys, key } of table) {
-		if (!key) continue;
-		if (mod === (keys[0] === "Ctrl") && keys[keys.length - 1] === name) return key;
-	}
-	return null;
-}
+export const shapeKey = (e: KeyPress): SculptAction | null => heard(e, SCULPT);
 
 const HELD: Record<string, "cmd" | Mod> = { Ctrl: "cmd", Shift: "shift", Alt: "alt" };
 /** A key as Show keys writes it (`KeyboardEvent.key`). */
@@ -188,6 +223,8 @@ export function shownOf<K extends string, T extends string>(
 	const out: Shown[] = [];
 	for (const { keys, each, beside, does, tool: of, key, rest } of table) {
 		if (of && of !== tool) continue;
+		// An action with no key now, and nothing it is done with.
+		if (keys.length === 0 && !beside) continue;
 		const mods: Mod[] = [];
 		const caps: Cap[] = [];
 		for (const name of keys) {

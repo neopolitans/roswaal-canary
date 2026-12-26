@@ -22,6 +22,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
+import { useOffers } from "../../../app/actions/useOffers.js";
 import { useCaptureOn } from "../../../app/captureOn.js";
 import { cx } from "../../../app/cx.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
@@ -36,6 +37,7 @@ import { touchScreen } from "../touch.js";
 import { type Corner, over, SnapChip, useAway, useTold } from "./BarChips.jsx";
 import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
 import { ModeTabs } from "./ModeTabs.jsx";
+import { placeOffers } from "./placeOffers.js";
 import { AtHand } from "./shapes/AtHand.jsx";
 import { PHONE } from "./shapes/alone.jsx";
 import { ModeFormOf, ROOMY, ROOMY_FOR_A_FINGER, WIDE } from "./shapes/modeForm.js";
@@ -167,6 +169,8 @@ export function useViewTiles({ controller, onTreeWanted, onEditingWanted }: View
 		run(id);
 	});
 
+	useOffers(() => placeOffers({ controller, view, press, onTreeWanted, onEditingWanted }));
+
 	/** The action as this bar offers it: one that only waits on editing can be pressed, which asks. */
 	const offered = (id: ViewActionId) => {
 		const shown = viewAction(id, view);
@@ -183,6 +187,7 @@ export function useViewTiles({ controller, onTreeWanted, onEditingWanted }: View
 				key={id}
 				icon={shown.icon}
 				label={shown.label}
+				short={shown.short}
 				title={shown.title}
 				on={shown.on}
 				disabled={shown.disabled}

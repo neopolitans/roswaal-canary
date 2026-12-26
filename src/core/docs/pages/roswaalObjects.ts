@@ -197,7 +197,7 @@ export function roswaalObjectsPage(): DocPage {
 			{ t: "h", level: 2, text: "Adding one" },
 			{
 				t: "table",
-				head: ["Class", "Add Child… offers it on", "It is drawn"],
+				head: ["Class", "Add Instance… offers it on", "It is drawn"],
 				rows: Object.values(ROSWAAL_CLASSES).map((known) => [
 					`**${known.name}**`,
 					known.offeredUnder.join(known.offeredUnder.length > 2 ? ", " : " or "),
@@ -211,7 +211,7 @@ export function roswaalObjectsPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"An effect is under **Lighting and sky** in **Add Child…**. Once made it moves " +
+					"An effect is under **Lighting and sky** in **Add Instance…**. Once made it moves " +
 					"anywhere, as a Folder does: outside the places above it is kept and shown, and does " +
 					"nothing. With two of one effect, the first is drawn.",
 			},
@@ -334,7 +334,7 @@ export function roswaalObjectsPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"Add one with **Add Child…** on a part or a Model in Workspace, or on Terrain's Clouds, a " +
+					"Add one with **Add Instance…** on a part or a Model in Workspace, or on Terrain's Clouds, a " +
 					"CloudEffect or a CloudLayer. In a Model it holds for every part inside, at any depth. A setting left at `Inherit`, or with its **Override** " +
 					"switch off, is passed on. With two in one instance, the first is used.",
 			},
@@ -449,7 +449,7 @@ export function roswaalObjectsPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"Add one with **Add Child…** on a CloudEffect. Each is a layer of the sky beside the " +
+					"Add one with **Add Instance…** on a CloudEffect. Each is a layer of the sky beside the " +
 					"Clouds, which stay some 20,000 studs up: lower layers cover higher ones. Cover 0.25 or " +
 					"less draws none, as for the Clouds; a sheet fills more of the sky than heaps at the same Cover.",
 			},

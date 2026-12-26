@@ -291,7 +291,7 @@ export function SliderField({
 				title={
 					past
 						? `${label}: ${words}, past the usual ${range.min} to ${range.max}`
-						: `${label}: ${said?.(range.min) ?? range.min} to ${said?.(range.max) ?? range.max}. Drag, or click to type.${keys ? ` (${keys})` : ""}`
+						: `${label}: ${said?.(range.min) ?? range.min} to ${said?.(range.max) ?? range.max}. Drag, or click to type${keys ? ` (${keys})` : "."}`
 				}
 				onDragStart={(e) => e.preventDefault()}
 				onContextMenu={(e) => {

@@ -280,7 +280,7 @@ export function NodeMenu({
 		// Escape is the search field's own, which also steps out of a category.
 		<MenuSurface
 			at={anchor.screen}
-			label="Add a node"
+			label="Add Node"
 			className="menu--palette"
 			escape={false}
 			onClose={onClose}

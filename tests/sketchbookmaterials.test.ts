@@ -288,7 +288,7 @@ describe("SketchbookMaterialProperties, the class", () => {
 			);
 	});
 
-	it("is listed by Add Child… under a SketchbookEffect, and nowhere else", () => {
+	it("is listed by Add Instance… under a SketchbookEffect, and nowhere else", () => {
 		const name = "SketchbookMaterialProperties";
 		expect(addChoices("Folder", true, "SketchbookEffect")).toContain(name);
 		for (const [parent, shownAs] of [

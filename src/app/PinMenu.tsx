@@ -18,6 +18,7 @@ import { pinTypeText } from "../core/nodes/variables.js";
 import type { NodeScript, PinDef } from "../core/schema.js";
 import { cx } from "./cx.js";
 import { canPromoteToVariable, pinLinkCount, splitModesFor } from "./edits.js";
+import { ifKeyed } from "./keyboardHere.js";
 import { Menu } from "./Menu.jsx";
 import type { MenuEntry } from "./menuModel.js";
 import { pinColor } from "./palette.js";
@@ -97,7 +98,7 @@ export function PinMenu({
 	if (links > 0) {
 		wires.push({
 			label: links === 1 ? "Break Link" : `Break ${links} Links`,
-			hint: "Shift-click",
+			hint: ifKeyed("Shift-click") || undefined,
 			run: onBreakLinks,
 		});
 	}

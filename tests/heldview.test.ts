@@ -1,12 +1,15 @@
 /** A view moved with Space or a pen's button held: `heldView.ts`, and where a zoom in 3D goes. */
 
 import { beforeEach, describe, expect, it } from "vitest";
+import { SpaceTap } from "../src/app/actions/open.js";
 import {
+	AIR_SLOP,
 	type HeldEvent,
 	type HeldHost,
 	HeldPointer,
 	heldMove,
 	heldZoom,
+	viewMoves,
 } from "../src/app/heldView.js";
 import {
 	dragMode,
@@ -196,5 +199,84 @@ describe("a zoom towards a place", () => {
 		}
 		expect(now.eye[2]).toBeLessThan(aside[2]);
 		expect(now.dist).toBe(MIN_DIST);
+	});
+});
+
+describe("Shift and Space let go of", () => {
+	const SHIFT = { shiftKey: true };
+	/** The keys go down with the pen or the mouse over the view, and `meanwhile` comes before they are let go. */
+	const opens = (meanwhile: (tap: SpaceTap) => void): boolean => {
+		const tap = new SpaceTap(viewMoves);
+		held.space = true;
+		tap.begin();
+		meanwhile(tap);
+		held.space = false;
+		held.leave();
+		return tap.end();
+	};
+
+	it("open the search, with nothing done meanwhile", () => {
+		expect(opens(() => {})).toBe(true);
+	});
+
+	it("open it with a pen held over the view that is not quite still, which stays where it is", () => {
+		const still = opens(() => {
+			for (const [x, y] of [
+				[100, 100],
+				[102, 101],
+				[99, 103],
+				[101, 98],
+			])
+				expect(held.move(at(x, y, { ...HOVER, ...SHIFT }))).toBe(true);
+		});
+		expect(did()).toEqual([]);
+		expect(still).toBe(true);
+	});
+
+	it("do not once a pen in the air has moved the view, from where it was going by then", () => {
+		const moved = opens(() => {
+			held.move(at(100, 100, { ...HOVER, ...SHIFT }));
+			held.move(at(100 + AIR_SLOP, 100, { ...HOVER, ...SHIFT }));
+			held.move(at(130, 100, { ...HOVER, ...SHIFT }));
+			// Back where it began: it was a move all the same.
+			held.move(at(100, 100, { ...HOVER, ...SHIFT }));
+		});
+		expect(did()).toEqual([`move ${AIR_SLOP},0`, `move ${30 - AIR_SLOP},0`, "move -30,0"]);
+		expect(moved).toBe(false);
+	});
+
+	it.each(["pen", "mouse"])("do not after a drag with a %s, however short", (pointerType) => {
+		const moved = opens(() => {
+			held.down(at(50, 50, { pointerType, ...SHIFT }));
+			held.move(at(51, 50, { pointerType, ...SHIFT }));
+			held.up({ pointerId: 1 });
+		});
+		expect(did()).toEqual(["move 1,0"]);
+		expect(moved).toBe(false);
+	});
+
+	it("do not after a turn or a zoom that took over from them", () => {
+		const turned = opens(() => {
+			held.down(at(50, 50, { pointerType: "mouse", ...SHIFT }));
+			held.move(at(60, 50, { pointerType: "mouse" }));
+			held.up({ pointerId: 1 });
+		});
+		const zoomed = opens(() => {
+			held.move(at(50, 50, { ...HOVER, ...SHIFT }));
+			held.move(at(50, 80, { ...HOVER, ...SHIFT, ctrlKey: true }));
+		});
+		expect(did()).toEqual(["turn 10,0", "zoom out 50,50 begins"]);
+		expect([turned, zoomed]).toEqual([false, false]);
+	});
+
+	it("do not after another key, a press or a scroll, which spoil it", () => {
+		expect(opens((tap) => tap.spoil())).toBe(false);
+	});
+
+	it("leave Space alone in the air as it was: it turns the view at once", () => {
+		held.space = true;
+		held.move(at(10, 10, HOVER));
+		held.move(at(11, 10, HOVER));
+		expect(did()).toEqual(["turn 1,0"]);
 	});
 });

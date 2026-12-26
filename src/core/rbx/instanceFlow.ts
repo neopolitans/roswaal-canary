@@ -13,6 +13,7 @@
  * (`instances.ts`), so nothing here writes a file.
  */
 
+import { SHAPE_MOST } from "../flow/most.js";
 import {
 	BALL,
 	BLOCK,
@@ -47,8 +48,8 @@ import { dressed, isPart, type RealTips, realPieces, tipsOf } from "./instanceTi
 
 export { FLOW_ATTRIBUTE, isFlowModel } from "./flowMark.js";
 
-/** Pieces made at once, at most. */
-export const FLOW_MOST = 4000;
+/** Pieces one Model is made of, at most: a page sends none with more (`withinMost`). */
+export const FLOW_MOST = SHAPE_MOST;
 
 const utf8 = new TextEncoder();
 const fromUtf8 = new TextDecoder();
@@ -88,9 +89,9 @@ const TEXT_MOST = 2_000_000;
 export const RECIPE_MOST = 50_000;
 
 const count = (n: number) => n.toLocaleString("en-GB");
-/** What more pieces than are made at once is refused with. */
-const tooMany = (n?: number): string =>
-	`That is ${n === undefined ? `more than ${count(FLOW_MOST)}` : count(n)} pieces: ${count(FLOW_MOST)} are made at once, at most`;
+/** What one with more is refused with. */
+const tooMany = (n: number): string =>
+	`That is ${count(n)} pieces: one shape has ${count(FLOW_MOST)} at most`;
 
 /** The parts of a Model as they were made. Every sum is in the Model's own space. */
 interface Print {
@@ -209,7 +210,7 @@ function samePrint(a: Print, b: Print, far: number): boolean {
 	);
 }
 
-/** `f`'s pieces, or a refusal where there are none or more than are made at once. */
+/** `f`'s pieces, or a refusal where there are none, or more than one shape has. */
 function piecesOf(f: FlowShape): PieceWriter {
 	const out = new PieceWriter(512, FLOW_MOST);
 	writeShape(f, out);
@@ -388,7 +389,7 @@ export function flowTree(
 	return folder;
 }
 
-/** A Model of each of `shapes`, each named apart from the others and from `siblings`; refused past `FLOW_MOST` in all. */
+/** A Model of each of `shapes`, each named apart from the others and from `siblings`. */
 export function flowModels(
 	shapes: readonly FlowShape[],
 	siblings: Iterable<string>,
@@ -398,13 +399,9 @@ export function flowModels(
 	unknown: readonly (object | undefined)[] = [],
 ): RbxInstance[] {
 	const taken = new Set(siblings);
-	let all = 0;
 	return shapes.map((f, i) => {
 		const model = flowModel(f, flowName(f, taken), collide, real, unknown[i]);
 		taken.add(model.name);
-		all += model.children.length;
-		// Now, rather than once every one of them has been made.
-		if (all > FLOW_MOST) throw new RbxError(tooMany());
 		return model;
 	});
 }

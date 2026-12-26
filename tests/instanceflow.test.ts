@@ -423,17 +423,18 @@ describe("a Model with a recipe", () => {
 			expect(readFlow(model)).toEqual({ problem: expect.stringMatching(why) });
 		}
 	});
-	it("is not made of nothing, nor of more pieces than are made at once", () => {
+	it("is not made of nothing, nor of more pieces than one shape has: how many shapes there are is not counted", () => {
 		const point = { p: [1, 1, 1] as [number, number, number] };
 		expect(() => flowModel(tidy({ ...somePath(1), pts: [point, point] }), "Path 1")).toThrow(
 			/no pieces/,
 		);
 		const many = someRings(3, { sides: 48, rows: 60, turn: 170 });
-		expect(() => flowModel(many, "Rings 1")).toThrow(/4,000 are made at once/);
+		expect(() => flowModel(many, "Rings 1")).toThrow(/one shape has 4,000 at most/);
 		const half = someRings(3, { sides: 24, rows: 24, skin: "loose", close: false });
 		const n = shapePieces(half).length;
 		expect(n).toBeLessThan(FLOW_MOST);
-		expect(() => flowTree(Array(Math.ceil(FLOW_MOST / n) + 1).fill(half), [])).toThrow(/at once/);
+		const several = Math.ceil(FLOW_MOST / n) + 1;
+		expect(flowTree(Array(several).fill(half), []).children).toHaveLength(several);
 		expect(flowName(half, ["Rings 1", "Rings 2"])).toBe("Rings 3");
 	});
 	it("keeps its recipe short", () => {

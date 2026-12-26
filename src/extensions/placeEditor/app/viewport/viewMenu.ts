@@ -161,9 +161,9 @@ export function addUnderSection(name: string): { label: string; entries: AddUnde
 				action: "part",
 			},
 			{
-				label: "Add…",
+				label: "Add Instance…",
 				icon: "plus",
-				title: `Pick a class to add to ${name}, as Add Child… does`,
+				title: `Pick a class to add to ${name}`,
 				action: "class",
 			},
 			{

@@ -44,7 +44,7 @@ describe("the keys said at rest", () => {
 
 	it("are those with no button of their own, where the buttons say theirs", () => {
 		const view = ["Turn the view", "Make it clean", "Move the view", "Zoom"];
-		expect(loud(shapeGestures("draw", ask, true)).sort()).toEqual([...view].sort());
+		expect(loud(shapeGestures("draw", ask, true)).sort()).toEqual([...view, "Set points"].sort());
 		expect(loud(sketchGestures(ask, true)).sort()).toEqual([...view].sort());
 		expect(loud(shapeGestures("edit", ask, true))).toContain("Add to what is picked");
 		// The others are there to be shown once pressed.

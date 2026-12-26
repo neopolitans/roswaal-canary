@@ -1,0 +1,121 @@
+/** What Sculpt and Sketch are asked by keys. What both have is on the same key. */
+
+import { type Action, actions } from "./action.js";
+
+const SHARED = {
+	rub: { name: "Rub out", icon: "shapesRub", words: ["erase", "rubber", "delete"], keys: ["X"] },
+	look: {
+		name: "Turn the view with any drag",
+		icon: "vpGlobe",
+		words: ["View", "orbit"],
+		keys: ["V"],
+	},
+	colour: { name: "Colours", icon: "palette", words: ["color", "paint"], keys: ["C"] },
+	bare: {
+		name: "Hide the tools",
+		icon: "eyeOff",
+		words: ["clean view", "hide the interface"],
+		keys: ["H"],
+	},
+	undo: { name: "Undo", icon: "undo", words: ["back", "take back"], keys: ["Ctrl+Z"] },
+	redo: { name: "Redo", icon: "redo", words: ["again"], keys: ["Ctrl+Y", "Ctrl+Shift+Z"] },
+	back: { name: "Back", icon: "back", words: ["leave", "cancel"], keys: ["Esc"] },
+} as const;
+
+/** Shift is often held in both, to move the view: a letter with it is the same. */
+const easy = <K extends string>(
+	rows: Readonly<Record<K, Omit<Action, "id" | "where">>>,
+): Record<K, Omit<Action, "id" | "where">> => {
+	const out = {} as Record<K, Omit<Action, "id" | "where">>;
+	for (const key of Object.keys(rows) as K[]) out[key] = { loose: ["shift"], ...rows[key] };
+	return out;
+};
+
+export const SCULPT = actions(
+	"sculpt",
+	easy({
+		pick: { name: "Select", icon: "vpSelect", words: ["pick"], keys: ["1"] },
+		move: { name: "Move", icon: "vpMove", words: ["drag"], keys: ["2"] },
+		turn: { name: "Rotate", icon: "vpRotate", words: ["turn", "spin"], keys: ["3"] },
+		size: { name: "Scale", icon: "vpScale", words: ["resize", "size"], keys: ["4"] },
+		pivot: {
+			name: "Pivot, or the grid another way",
+			icon: "vpPivot",
+			words: ["pivot", "next plane"],
+			keys: ["P"],
+		},
+		draw: { name: "Draw", icon: "shapesDraw", words: ["line", "path", "rope"], keys: ["5"] },
+		rub: SHARED.rub,
+		look: SHARED.look,
+		brush: { name: "Brushes", icon: "shapesBrush", words: ["brush", "studio"], keys: ["B"] },
+		colour: SHARED.colour,
+		loop: { name: "Loop", icon: "shapesLoop", words: ["closed", "join the ends"], keys: ["L"] },
+		grid: { name: "Grid", icon: "tileGrid", words: ["plane", "flat"], keys: ["G"] },
+		square: {
+			name: "Look square at the grid",
+			icon: "vpAxes",
+			words: ["front", "straight on"],
+			keys: ["O"],
+		},
+		bare: SHARED.bare,
+		narrower: { name: "Narrower", icon: "minus", words: ["thinner", "smaller"], keys: ["["] },
+		wider: { name: "Wider", icon: "plus", words: ["bigger", "broader"], keys: ["]"] },
+		thinner: { name: "Thinner", icon: "minus", words: ["flatter"], keys: ["{"] },
+		thicker: { name: "Thicker", icon: "plus", words: ["fatter", "deeper"], keys: ["}"] },
+		undo: SHARED.undo,
+		redo: SHARED.redo,
+		duplicate: { name: "Duplicate", icon: "duplicate", words: ["copy", "clone"], keys: ["Ctrl+D"] },
+		delete: { name: "Delete", icon: "remove", words: ["remove"], keys: ["Del", "Backspace"] },
+		make: {
+			name: "Done",
+			icon: "check",
+			words: ["Make", "finish", "put in the place"],
+			say: "Make",
+			keys: ["Enter"],
+		},
+		back: SHARED.back,
+	}),
+);
+export type SculptAction = keyof typeof SCULPT;
+
+export const SKETCH = actions(
+	"sketch",
+	easy({
+		pencil: { name: "Pencil", icon: "sketch", words: ["draw"], keys: ["6"] },
+		ink: { name: "Ink", icon: "sketchInk", words: ["pen"], keys: ["7"] },
+		highlight: { name: "Highlight", icon: "sketchHighlight", words: ["marker"], keys: ["8"] },
+		wash: { name: "Wash", icon: "sketchWash", words: ["watercolour", "paint"], keys: ["9"] },
+		rub: SHARED.rub,
+		on: {
+			name: "3D, paper or surface",
+			icon: "layers",
+			words: ["draw on", "paper", "air"],
+			keys: ["G"],
+		},
+		flat: { name: "Next plane, in 3D", icon: "tileGrid", words: ["plane"], keys: ["P"] },
+		square: {
+			name: "Look square at it",
+			icon: "vpAxes",
+			words: ["front", "straight on"],
+			keys: ["O"],
+		},
+		hidden: {
+			name: "Hide the sketches",
+			icon: "eyeOff",
+			words: ["show the sketches"],
+			keys: ["I"],
+		},
+		look: SHARED.look,
+		colour: SHARED.colour,
+		bare: SHARED.bare,
+		smaller: { name: "Smaller", icon: "minus", words: ["thinner"], keys: ["["] },
+		larger: { name: "Larger", icon: "plus", words: ["bigger"], keys: ["]"] },
+		lighter: { name: "Lighter", icon: "minus", words: ["fainter"], keys: ["{"] },
+		stronger: { name: "Stronger", icon: "plus", words: ["darker"], keys: ["}"] },
+		undo: SHARED.undo,
+		redo: SHARED.redo,
+		done: { name: "Done", icon: "check", words: ["finish", "leave"], keys: ["Enter"] },
+		back: SHARED.back,
+	}),
+);
+export type SketchAction = keyof typeof SKETCH;

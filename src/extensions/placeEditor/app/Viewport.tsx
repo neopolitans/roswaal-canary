@@ -19,6 +19,8 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
+import { hint } from "../../../app/actions/keys.js";
+import { PLACE, VIEW } from "../../../app/actions/place.js";
 import { api } from "../../../app/api.js";
 import { PanelHead } from "../../../app/Cards.jsx";
 import { useCaptureOn } from "../../../app/captureOn.js";
@@ -30,6 +32,7 @@ import { isHierarchyAction } from "../../../app/hierarchySelect.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
 import { type InsertAim, type InsertUnder, requestInsert } from "../../../app/insertObject.js";
 import { asMenuEntries, type InstanceAction, viewMenu } from "../../../app/instanceMenu.js";
+import { ifKeyed } from "../../../app/keyboardHere.js";
 import { keyboardInset } from "../../../app/keyboardSettle.js";
 import { SIDE_SHEET } from "../../../app/MarkMenu.jsx";
 import { Menu, type MenuSheet } from "../../../app/Menu.jsx";
@@ -557,7 +560,7 @@ function AddMenu({
 							run: () => insert("Part"),
 						},
 						{
-							label: "Add…",
+							label: "Add Instance…",
 							icon: "plus",
 							title: "Pick a class to add, where you pressed",
 							run: () => insert(),
@@ -585,7 +588,7 @@ function AddMenu({
  * where a press kept what was picked. Copy as JSON writes within the tap
  * that chose it, as Safari asks.
  *
- * After Properties, the menu on empty space's Add Part, Add… and Insert
+ * After Properties, the menu on empty space's Add Part, Add Instance… and Insert
  * model…, adding in the picked instance the press was on (`menu.under`),
  * where the press was. DataModel's tree adds them, asking to turn on Enable
  * Place Editing where it is off, and picks what it made.
@@ -662,7 +665,7 @@ function PickedMenuView({
 							key: "inner",
 							label: `Select ${inner.name}`,
 							icon: "vpSelect" as const,
-							title: "Pick it, as Alt and a click do",
+							title: `Pick it${ifKeyed(", as Alt and a click do")}`,
 							run: () => controller.pickInner(),
 						},
 					]
@@ -978,6 +981,7 @@ const SPEED_TITLE =
 export function Tile({
 	icon,
 	label,
+	short,
 	title,
 	on,
 	disabled,
@@ -989,6 +993,8 @@ export function Tile({
 }: {
 	icon: IconName;
 	label: string;
+	/** What it says under its glyph, where its name is too long for that. */
+	short?: string;
 	title: string;
 	on?: boolean;
 	disabled?: boolean;
@@ -1018,7 +1024,7 @@ export function Tile({
 				<Icon name={icon} size={22} />
 				{caret && <Icon name="chevron" size={9} className="vp-caret" />}
 			</span>
-			<span className="vp-tile-label">{label}</span>
+			<span className="vp-tile-label">{short ?? label}</span>
 			{keys && <KeyMark keys={keys} />}
 		</button>
 	);
@@ -1209,18 +1215,18 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 			</div>
 			<div className="side-strip tool-group vp-bar" role="toolbar" aria-label="Viewport">
 				<span className="vp-group" role="radiogroup" aria-label="Tool">
-					{TOOLS.map(([id, label, key]) => (
+					{TOOLS.map(([id, label]) => (
 						<Tile
 							key={id}
 							icon={TOOL_ICON[id]}
 							label={label}
 							title={
 								id === "select"
-									? `${label} (${key}); again for the camera alone`
+									? `${hint(label, VIEW[id])}; again for the camera alone`
 									: state.editable
 										? id === "scale" && state.pivotEdit
 											? `${label}. Not while Edit Pivot is on: Move's arrows and Rotate's rings move and turn the pivot`
-											: `${label} (${key}): ${TOOL_HINT[id]}`
+											: `${hint(label, VIEW[id])}: ${TOOL_HINT[id]}`
 										: `${label}. ${EDITING_OFF}`
 							}
 							role="radio"
@@ -1246,7 +1252,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 					<Tile
 						icon="vpBothSides"
 						label="Both sides"
-						title="Scale moves both sides at once, as Ctrl does"
+						title={`Scale moves both sides at once${ifKeyed(", as Ctrl does")}`}
 						on={state.scaleBoth}
 						aria-pressed={state.scaleBoth}
 						onClick={() => controller.setScaleBoth(!state.scaleBoth)}
@@ -1257,8 +1263,8 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 					label="Sculpt"
 					title={
 						controller.hasShapes()
-							? "Sculpt: go on with the shapes that are not in the place yet (5)"
-							: "Sculpt: draw paths, ropes and rings out of parts (5)"
+							? hint("Sculpt: go on with the shapes that are not in the place yet", VIEW.shapes)
+							: hint("Sculpt: draw paths, ropes and rings out of parts", VIEW.shapes)
 					}
 					className={cx(controller.hasShapes() && "shapes-kept")}
 					onClick={() => controller.act("shapes")}
@@ -1266,15 +1272,18 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				<Tile
 					icon="sketch"
 					label="Sketch"
-					title="Sketch: draw on papers and on what is here. It is never part of the place (6)"
+					title={hint(
+						"Sketch: draw on papers and on what is here. It is never part of the place",
+						VIEW.sketches,
+					)}
 					onClick={() => controller.act("sketches")}
 				/>
 				{/* Esc's job, where a touch screen has no keys. */}
 				<span className="vp-clear">
 					<Tile
 						icon="close"
-						label="Clear"
-						title="Pick nothing (Esc)"
+						label="Clear Selection"
+						title={hint("Clear the selection", VIEW.clear)}
 						disabled={!state.picked}
 						onClick={() => controller.clear()}
 					/>
@@ -1283,14 +1292,14 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				<Tile
 					icon="undo"
 					label="Undo"
-					title="Undo the last change to the place (Ctrl+Z)"
+					title={hint("Undo the last change to the place", PLACE.undo)}
 					disabled={!canUndo}
 					onClick={() => stepPlace("undo")}
 				/>
 				<Tile
 					icon="redo"
 					label="Redo"
-					title="Redo it (Ctrl+Y)"
+					title={hint("Redo it", PLACE.redo)}
 					disabled={!canRedo}
 					onClick={() => stepPlace("redo")}
 				/>
@@ -1326,7 +1335,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				{/* Beside the steps a drag keeps to: how the handles stand, not a tool of their own. */}
 				<Tile
 					icon="vpPivot"
-					label="Pivot"
+					label="Edit Pivot"
 					title={
 						!state.editable
 							? `Edit Pivot. ${EDITING_OFF}`
@@ -1345,7 +1354,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 					label={state.space === "world" ? "Global" : "Object"}
 					title={
 						state.editable
-							? "The handles' axes: the object's own, or the world's (Ctrl+L)"
+							? hint("The handles' axes: the object's own, or the world's", VIEW.space)
 							: `The handles' axes. ${EDITING_OFF}`
 					}
 					disabled={!state.editable}
@@ -1357,13 +1366,13 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				<Tile
 					icon="locate"
 					label="Focus"
-					title="Frame the selection (F)"
+					title={hint("Frame the selection", VIEW.focus)}
 					onClick={() => controller.frameSelection()}
 				/>
 				<Tile
 					icon="fit"
 					label="Fit all"
-					title="Frame the whole place (Home)"
+					title={hint("Frame the whole place", VIEW.fit)}
 					onClick={() => controller.fitAll()}
 				/>
 				<span className="vp-rule" />

@@ -18,11 +18,15 @@ import { nodeBounds } from "../core/nodeBox.js";
 import type { Registry } from "../core/nodes/index.js";
 import { execOuter } from "../core/pinLayout.js";
 import type { NodeScript } from "../core/schema.js";
+import { askFor } from "./actions/ask.js";
 import { GRAPH } from "./actions/graph.js";
 import { hint } from "./actions/keys.js";
-
+import { GRAPH_MORE } from "./actions/more.js";
+import { offersOf } from "./actions/offers.js";
+import { useOffers } from "./actions/useOffers.js";
 import { fitFree, fitView, graphExtent, type Rect, startView } from "./geometry.js";
 import { Icon } from "./icons.jsx";
+import { keyboardHere } from "./keyboardHere.js";
 import { NODE, ZOOM } from "./layers.js";
 import { readPreferences } from "./preferences.js";
 import { selectAdding, useSelectAdding } from "./selectAdding.js";
@@ -30,9 +34,7 @@ import { store, useView } from "./store.js";
 import { showToast } from "./Toast.jsx";
 
 /** Undo or redo through the keyboard's own commands. */
-function press(key: "z" | "y") {
-	window.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true }));
-}
+const press = (way: "undo" | "redo") => askFor(GRAPH[way], window);
 
 /**
  * Two fingers tapped on the graph undo, and three redo, as they do in
@@ -65,10 +67,10 @@ function useTapToUndo(graph: GraphId) {
 			if (!down.delete(e.pointerId) || down.size > 0) return;
 			if (moved || performance.now() - started > 300 || most < 2) return;
 			if (most === 2) {
-				press("z");
+				press("undo");
 				showToast({ title: "Undo", detail: "Two-finger tap", icon: "undo" });
 			} else {
-				press("y");
+				press("redo");
 				showToast({ title: "Redo", detail: "Three-finger tap", icon: "redo" });
 			}
 		};
@@ -206,7 +208,7 @@ export function CanvasStrip({
 	/** Nodes drawn at the wide width, a preference: the bounds follow it. */
 	wide: boolean;
 	/**
-	 * The 1.2.0 layout: the graph's own tools (Add node, Refactor, Preview)
+	 * The 1.2.0 layout: the graph's own tools (Add Node, Refactor, Preview Luau)
 	 * at the head of the strip, so one bar is the graph's on every device.
 	 * Absent leaves them in the top row.
 	 */
@@ -218,6 +220,7 @@ export function CanvasStrip({
 	// zoom re-renders those two and not the strip's buttons and icons.
 	useTapToUndo(graph);
 
+	useOffers(() => offersOf(GRAPH_MORE, { fit: { run: () => fit() } }));
 	const fit = () => {
 		const box = canvasBox();
 		const shown = viewOf(script, graph);
@@ -257,7 +260,7 @@ export function CanvasStrip({
 				title={`${hint("Undo", GRAPH.undo)}. On a touch screen, tap with two fingers.`}
 				aria-label="Undo"
 				disabled={!store.canUndo()}
-				onClick={() => press("z")}
+				onClick={() => press("undo")}
 			>
 				<Icon name="undo" size={16} />
 			</button>
@@ -266,7 +269,7 @@ export function CanvasStrip({
 				title={`${hint("Redo", GRAPH.redo)}. On a touch screen, tap with three fingers.`}
 				aria-label="Redo"
 				disabled={!store.canRedo()}
-				onClick={() => press("y")}
+				onClick={() => press("redo")}
 			>
 				<Icon name="redo" size={16} />
 			</button>
@@ -321,7 +324,7 @@ function AddToSelection() {
 	return (
 		<button
 			className={on ? "tb icon-only on" : "tb icon-only"}
-			title="Add to selection: taps and a marquee add to what is picked, as Shift does"
+			title={`Add to selection: taps and a marquee add to what is picked${keyboardHere() ? ", as Shift does" : ""}`}
 			aria-label="Add to selection"
 			aria-pressed={on}
 			onClick={() => selectAdding.set(!on)}

@@ -1840,14 +1840,12 @@ button.tb.icon-only.panel-float {
 	display: none;
 }
 
-@media (hover: none) and (pointer: coarse) {
-	.node-picker-foot-keys {
-		display: none;
-	}
+:root[data-keyboard="none"] .node-picker-foot-keys {
+	display: none;
+}
 
-	.node-picker-foot-touch {
-		display: flex;
-	}
+:root[data-keyboard="none"] .node-picker-foot-touch {
+	display: flex;
 }
 
 .node-picker-spawn {
@@ -4584,12 +4582,13 @@ button.tb.doc-error-remove:focus-visible {
 
 /* ------------------------------------------------------------- base menu */
 
-/* One row height for every menu drawn by `Menu.tsx`: Settings › Workspace ›
-   Menu row height (menuRow.ts). 28 with a mouse, and 44 on a touch screen, as
-   touch guidelines ask, until it is set; set, theme.ts writes it as
-   --menu-row-set and marks the page data-menu-row="set". */
+/* One height for every row that is pressed, in menus, the search for an action
+   and Keys: 20 to 64, by what points and the room there is (menuRow.ts).
+   rowNow.ts writes it as --menu-row-set and marks the page
+   data-menu-row="set"; these are for a page it is not on. */
 :root {
 	--menu-row: 28px;
+	--row-text-size: 1;
 }
 
 @media (hover: none) and (pointer: coarse) {
@@ -4661,19 +4660,34 @@ button.tb.doc-error-remove:focus-visible {
 	color: var(--fg-faint);
 }
 
-/* As tall as Menu row height, its words and icon centred. */
+/* What is in such a row grows with it, a quarter as fast, and is never smaller
+   than the person's text size asks: 13 in a row of 28, 15 in one of 44. */
+.menu.menu--list,
+.row-sized {
+	--row-text: max(
+		calc(12px + (var(--menu-row) - 20px) * 0.125),
+		calc(12.5px * var(--row-text-size))
+	);
+	--row-icon: max(
+		calc(13.5px + (var(--menu-row) - 20px) * 0.19),
+		calc(14px * var(--row-text-size))
+	);
+}
+
+/* As tall as Row height, its words and icon centred. */
 .menu-item {
 	display: flex;
 	align-items: center;
 	gap: 8px;
 	width: 100%;
 	min-height: var(--menu-row);
-	padding: 2px 8px;
+	padding: 1px 8px;
 	border: 0;
 	border-radius: var(--radius-sm);
 	background: none;
 	color: inherit;
 	font: inherit;
+	font-size: var(--row-text);
 	text-align: left;
 	text-decoration: none;
 	white-space: nowrap;
@@ -4702,20 +4716,22 @@ button.tb.doc-error-remove:focus-visible {
 
 .menu-icon {
 	flex: none;
+	width: var(--row-icon);
+	height: var(--row-icon);
 	color: var(--fg-muted);
 }
 
 .menu-icon-space {
 	flex: none;
-	width: 15px;
+	width: var(--row-icon);
 }
 
-/* Centred in the icon's 15px, so a swatch's words line up with an icon's. */
+/* Centred in the icon's width, so a swatch's words line up with an icon's. */
 .menu-swatch {
 	flex: none;
 	width: 8px;
 	height: 8px;
-	margin-inline: 3.5px;
+	margin-inline: calc((var(--row-icon) - 8px) / 2);
 	border-radius: var(--radius-xs);
 }
 
@@ -4729,7 +4745,7 @@ button.tb.doc-error-remove:focus-visible {
 .menu-hint {
 	margin-left: auto;
 	padding-left: 16px;
-	font-size: var(--text-xs);
+	font-size: calc(var(--row-text) - 2.5px);
 	color: var(--fg-faint);
 }
 
@@ -4813,7 +4829,6 @@ button.tb.doc-error-remove:focus-visible {
 
 .menu-sheet .menu-item {
 	padding-inline: 12px;
-	font-size: 15px;
 }
 
 .menu-sheet .menu-label {
@@ -20676,11 +20691,9 @@ p.licence-meta,
 	}
 }
 
-/* Arrow keys, Enter and Escape, on a screen with no keys. */
-@media (hover: none) and (pointer: coarse) {
-	.docs-palette-foot {
-		display: none;
-	}
+/* Arrow keys, Enter and Escape, where there is no keyboard: `keyboardHere.ts`. */
+:root[data-keyboard="none"] :is(.docs-palette-foot, .refactor .refactor-act kbd) {
+	display: none;
 }
 
 /* iOS zooms the page in on any field under 16px when it takes focus, and the
@@ -25370,11 +25383,9 @@ textarea.tb:where(:disabled) {
 	white-space: nowrap;
 }
 
-/* A touch screen has no Enter or Esc to name. */
-@media (hover: none) and (pointer: coarse) {
-	.dialog-keys {
-		visibility: hidden;
-	}
+/* Without a keyboard there is no Enter or Esc to name. */
+:root[data-keyboard="none"] .dialog-keys {
+	visibility: hidden;
 }
 
 @media (max-width: 699px) {
@@ -26346,14 +26357,9 @@ textarea.tb:where(:disabled) {
 	display: none;
 }
 
-/* The 3D view's menu opened by a finger where a mouse is the pointer: rows of
-   44 points, as on a touch screen, until Menu row height is set. */
+/* The 3D view's menus opened by a finger: never under 44, whatever pointed last. */
 .vp-context-menu--touch {
-	--menu-row: 44px;
-}
-
-:root[data-menu-row="set"] .vp-context-menu--touch {
-	--menu-row: var(--menu-row-set);
+	--menu-row: max(44px, var(--menu-row-set, 44px));
 }
 
 /* How far the handle dragged has gone, by the pointer (dragReadout.ts): a

@@ -1,7 +1,7 @@
 /** The keys while a place is sketched in, by `gestures.ts`. */
 
+import { SKETCH } from "../../../../app/actions/sculpt.js";
 import { listenKeys } from "../shapes/listen.js";
-import { sketchKey } from "./gestures.js";
 import type { SketchSession } from "./session.js";
 
 /** A key's share of a size each time it is heard. */
@@ -13,7 +13,7 @@ export function listenSketchKeys(session: SketchSession): () => void {
 	const once = (run: () => void) => (again: boolean) => {
 		if (!again) run();
 	};
-	return listenKeys(session, sketchKey, {
+	return listenKeys(session, SKETCH, {
 		pencil: once(() => session.take("pencil")),
 		ink: once(() => session.take("ink")),
 		highlight: once(() => session.take("highlight")),

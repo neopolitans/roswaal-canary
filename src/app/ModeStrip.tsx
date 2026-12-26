@@ -13,8 +13,8 @@
  */
 
 import { type MouseEvent, useLayoutEffect, useRef, useState } from "react";
-
 import { Icon, type IconName } from "./icons.jsx";
+import { ifKeyed } from "./keyboardHere.js";
 import { Menu } from "./Menu.jsx";
 import { usePhone } from "./Popout.jsx";
 import { loadSlide, MODES, SLIDE_MS, switchMode } from "./pageHost.jsx";
@@ -96,7 +96,7 @@ export function ModeStrip({ current }: { current: Page }) {
 						href={pageHref(page)}
 						aria-current={page === current ? "page" : undefined}
 						aria-label={`${MODE_NAME[page]} Mode`}
-						title={`${MODE_NAME[page]} Mode — ${MODE_HINT[page]}. Ctrl-click for a new tab.`}
+						title={`${MODE_NAME[page]} Mode — ${MODE_HINT[page]}.${ifKeyed(" Ctrl-click for a new tab.")}`}
 						onClick={go(page)}
 						onContextMenu={(e) => {
 							e.preventDefault();

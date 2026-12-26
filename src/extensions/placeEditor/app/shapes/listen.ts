@@ -3,9 +3,13 @@
  * and its keys, before anyone's. Nothing is heard but while one is out.
  */
 
+import type { Actions } from "../../../../app/actions/action.js";
+import { askedOf } from "../../../../app/actions/ask.js";
+import { heard } from "../../../../app/actions/keys.js";
+import { type Offer, offer, offersOf } from "../../../../app/actions/offers.js";
+import { SCULPT } from "../../../../app/actions/sculpt.js";
 import { isKeyed, isSpace, listenSpace } from "../../../../app/heldView.js";
 import { whichKey } from "../../../../app/whichKey.js";
-import { shapeKey } from "./gestures.js";
 import type { HandEvent, Hands } from "./hands.js";
 import type { ShapesSession } from "./session.js";
 
@@ -69,7 +73,7 @@ const WIDER = 1.08;
 
 /** The keys of Shapes, by `gestures.ts`. Until the returned function. */
 export function listenShapeKeys(session: ShapesSession): () => void {
-	return listenKeys(session, shapeKey, {
+	return listenKeys(session, SCULPT, {
 		pick: () => session.mode("pick"),
 		draw: () => session.tool("draw"),
 		move: () => session.mode("move"),
@@ -92,7 +96,7 @@ export function listenShapeKeys(session: ShapesSession): () => void {
 		redo: () => session.step("redo"),
 		duplicate: (again) => !again && session.duplicate(),
 		delete: () => session.remove(),
-		make: (again) => !again && void session.make(),
+		make: (again) => !again && session.enter(),
 		back: (again) => !again && session.stepOut(),
 	});
 }
@@ -136,21 +140,39 @@ export class WheelSteps {
 const CARDS = ".dock, .drawer, .float-layer, .foot-dock";
 /** What is done to a thing picked: after a press in a card, to what is picked there. */
 const ACTS = ["undo", "redo", "duplicate", "delete"];
+/** What is held, for a scroll to move the grid; and what goes on while it is, and is one change. */
+const HOLDS = ["grid", "on"];
+const SIZES = [
+	"narrower",
+	"wider",
+	"thinner",
+	"thicker",
+	"smaller",
+	"larger",
+	"lighter",
+	"stronger",
+];
 
 /**
- * The keys of a mode, each what `keyOf` says it is and doing what `run` does.
+ * The keys of a mode, each an action of `table`, and doing what `run` does.
  * The camera's go on to the view, and those that would change the place wait.
  * Until the returned function.
  */
 export function listenKeys<K extends string>(
 	session: Keyed,
-	keyOf: (e: KeyboardEvent) => K | null,
+	table: Actions<K>,
 	run: Record<Exclude<K, "hold">, (again: boolean) => void>,
 ): () => void {
 	/** The last press was in one of the cards, and what is picked there is what is meant. */
 	let aside = false;
 	const pressed = (e: Event) => {
 		aside = e.target instanceof Element && e.target.closest(CARDS) !== null;
+	};
+	/** What each key that is down does, by its place: it is let go by that, whatever is typed there. */
+	const held = new Map<string, K>();
+	const done = (key: K) => {
+		if (HOLDS.includes(key)) session.grid.hold(false);
+		if (SIZES.includes(key)) session.settle();
 	};
 	const down = (e: KeyboardEvent) => {
 		session.keysOut();
@@ -163,7 +185,7 @@ export function listenKeys<K extends string>(
 		// A slider and a tick take no letters: only their own keys are left to them.
 		const typed = field && !field.matches("input[type=range], input[type=checkbox]");
 		if (typed) return;
-		const key = keyOf(e);
+		const key = heard(e, table);
 		const presses = isKeyed(target) || field;
 		if (key && ["make", "done"].includes(key) && presses) return;
 		if (key && ACTS.includes(key) && aside) return;
@@ -172,20 +194,40 @@ export function listenKeys<K extends string>(
 			((e.ctrlKey || e.metaKey) && ["g", "u", "i"].includes(whichKey(e))) ||
 			(e.key === "F2" && !e.shiftKey);
 		if (!key && !waits) return;
-		if (key) run[key as Exclude<K, "hold">]?.(e.repeat);
+		if (key) {
+			run[key as Exclude<K, "hold">]?.(e.repeat);
+			// Asked for by a button or the search, there is no key to let go.
+			if (askedOf(e) === undefined) held.set(e.code, key);
+			else done(key);
+		}
 		e.preventDefault();
 		e.stopImmediatePropagation();
 	};
 	const up = (e: KeyboardEvent) => {
 		if (e.key === "Shift") session.evened(false);
-		if (whichKey(e) === "g") session.grid.hold(false);
-		if ("[]{}".includes(whichKey(e))) session.settle();
+		const was = held.get(e.code);
+		held.delete(e.code);
+		if (was) done(was);
 	};
-	const lost = () => session.grid.hold(false);
+	const lost = () => {
+		held.clear();
+		session.grid.hold(false);
+	};
 	const spaced = listenSpace(
 		() => true,
 		(on) => session.hands.holdSpace(on),
 	);
+	const unoffer = offer(() => {
+		const rows: Partial<Record<K, Offer>> = {};
+		for (const key of Object.keys(run) as Exclude<K, "hold">[])
+			rows[key] = {
+				run: () => {
+					run[key](false);
+					done(key);
+				},
+			};
+		return offersOf(table, rows);
+	});
 	const steps = new WheelSteps();
 	const wheel = (e: WheelEvent) => {
 		if (!session.grid.holds) return;
@@ -201,6 +243,7 @@ export function listenKeys<K extends string>(
 	addEventListener("wheel", wheel, { capture: true, passive: false });
 	return () => {
 		spaced();
+		unoffer();
 		removeEventListener("keydown", down, true);
 		removeEventListener("keyup", up, true);
 		removeEventListener("pointerdown", pressed, true);

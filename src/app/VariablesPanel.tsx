@@ -84,6 +84,7 @@ import {
 	variableUsageCount,
 } from "./edits.js";
 import { Icon } from "./icons.jsx";
+import { ifKeyed } from "./keyboardHere.js";
 import { MenuButton } from "./Menu.jsx";
 import { configText } from "./nodeConfig.js";
 import { pinColor } from "./palette.js";
@@ -1359,7 +1360,7 @@ function TypeRow({
 			<div
 				className="variable-head"
 				draggable
-				title={`${title ? `${title}. ` : ""}Drag onto the canvas for a local of this type, or a Cast with Ctrl.`}
+				title={`${title ? `${title}. ` : ""}Drag onto the canvas for a local of this type${ifKeyed(", or a Cast with Ctrl")}.`}
 				onDragStart={onDragStart}
 				onClick={onClick}
 			>
@@ -1738,7 +1739,7 @@ function LocalRow({
 			<div
 				className="variable-head"
 				draggable
-				title="Drag onto the canvas for a Get Local. Click to select its Declare Local; double-click or Ctrl+click to go to it."
+				title={`Drag onto the canvas for a Get Local. Click to select its Declare Local; double-click${ifKeyed(" or Ctrl+click")} to go to it.`}
 				onDragStart={onDragStart}
 				onClick={(e) => (e.ctrlKey || e.metaKey ? onGoTo() : store.reveal(node.id))}
 				onDoubleClick={onGoTo}
@@ -1788,7 +1789,7 @@ function NamedResultRow({
 			<div
 				className="variable-head"
 				draggable
-				title="A step's named result. Drag onto the canvas for a Get Local. Click to select the step; double-click or Ctrl+click to go to it."
+				title={`A step's named result. Drag onto the canvas for a Get Local. Click to select the step; double-click${ifKeyed(" or Ctrl+click")} to go to it.`}
 				onDragStart={onDragStart}
 				onClick={(e) => (e.ctrlKey || e.metaKey ? onGoTo() : store.reveal(node.id))}
 				onDoubleClick={onGoTo}

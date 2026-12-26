@@ -4,6 +4,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { VIEW } from "../src/app/actions/place.js";
 import {
 	cameraUp,
 	dragMode,
@@ -23,7 +24,7 @@ const touch = (keys: { shift?: boolean } = {}) => ({ ...mouse(0, keys), pointerT
 
 describe("viewport tools", () => {
 	it("keeps the bar's order and Studio's keys", () => {
-		expect(TOOLS.map(([id, , key]) => [id, key])).toEqual([
+		expect(TOOLS.map(([id]) => [id, VIEW[id].keys[0]])).toEqual([
 			["select", "1"],
 			["move", "2"],
 			["rotate", "3"],

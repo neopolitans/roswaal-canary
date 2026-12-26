@@ -104,6 +104,8 @@ interface Placed extends HandPoint, PagePoint {
 const CLEAR = 0.02;
 /** How much nearer or further the next place may be and be of the same thing, studs or a share of how far off it is, where neither face leads to the other. */
 const LEAP = { studs: 0.8, share: 0.02, led: 0.15 };
+/** A hand on a surface goes on over a gap in it, or past its edge, by so many pixels. */
+const GAP = 4;
 /** Places closer together than this, in pixels, are one. */
 const SAME = 0.35;
 /** How far the hand's line is evened out over, in pixels, and how far its ends are drawn out thin where no pen is heard, and how thin: not a highlighter's or a wash's. */
@@ -356,6 +358,27 @@ export class SketchStroke {
 
 	/** On what is seen there; and off its edge, on in the air as far off as it was. */
 	private onSeen(
+		deep: DeepShot,
+		x: number,
+		y: number,
+		was: Placed | undefined,
+	): Pick<Placed, "p" | "n" | "leaps"> | null {
+		const there = this.seenAt(deep, x, y, was);
+		if (!was || !(there === null || there.leaps)) return there;
+		// Seen through a gap no wider than this: it goes on over that, as far off as beside it.
+		const { eye, ray, back } = this.view;
+		let best: ReturnType<SketchStroke["seenAt"]> = null;
+		for (let i = 0; i < 8; i++) {
+			const a = (i / 8) * Math.PI * 2;
+			const by = this.seenAt(deep, x + Math.cos(a) * GAP, y + Math.sin(a) * GAP, was);
+			if (!by?.n || by.leaps) continue;
+			const far = -dot(sub(by.p, eye), back);
+			const p = add(eye, ray(x, y), far);
+			if (!best || length(sub(p, was.p)) < length(sub(best.p, was.p))) best = { ...by, p };
+		}
+		return best ?? there;
+	}
+	private seenAt(
 		deep: DeepShot,
 		x: number,
 		y: number,

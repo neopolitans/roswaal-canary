@@ -4735,6 +4735,15 @@ export class ViewportController {
 
 	/** Frames the selection (F); Studio's camera by what its frustum covers. */
 	frameSelection(): void {
+		const { shaping } = this.state;
+		if (shaping) {
+			const near = shaping.near();
+			if (!near) return;
+			this.cam.target = near.middle;
+			this.cam.dist = Math.max(1, near.radius * 2.4);
+			this.redraw();
+			return;
+		}
 		if (this.selection.length === 0) return;
 		const studio = this.place?.camera;
 		if (studio && this.selection.length === 1 && this.selection[0] === studio.id) {

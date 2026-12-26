@@ -149,8 +149,14 @@ function hand(brush: Brush, stroke: Stroke, live: boolean) {
 	}
 	const whole = far[far.length - 1];
 	if (kept.length < 2 || whole < clamp(near * LEAST, 0.002, 0.6)) return null;
-	const count = clamp(Math.round(whole / (near * FINE)), 8, LOOKS_MOST) + 1;
-	const step = whole / (count - 1);
+	// While it is drawn the places are the same distance apart however long it gets, and
+	// only its last ones differ from the time before: what lays it need not begin again.
+	const fine = near * FINE;
+	const grows = live && whole / fine >= 8 && whole / fine < LOOKS_MOST;
+	const count = grows
+		? Math.ceil(whole / fine) + 1
+		: clamp(Math.round(whole / fine), 8, LOOKS_MOST) + 1;
+	const step = grows ? fine : whole / (count - 1);
 	const list = new Float64Array(count * WORDS);
 	const faced = kept.some((q) => q.n);
 	// A pen whose pressure never moves from 0 or a half is not telling it.
@@ -172,7 +178,7 @@ function hand(brush: Brush, stroke: Stroke, live: boolean) {
 	let a = words(kept[0]);
 	let b = words(kept[1]);
 	for (let i = 0; i < count; i++) {
-		const d = i * step;
+		const d = Math.min(i * step, whole);
 		while (j < kept.length - 1 && far[j] < d) {
 			j++;
 			a = b;
@@ -207,7 +213,7 @@ function hand(brush: Brush, stroke: Stroke, live: boolean) {
 			for (let q = 0; q < 3; q++) off += ((list[o + q] - was[o + q]) * was[o + 3 + q]) / l;
 			for (let q = 0; q < 3; q++) list[o + q] -= (off * was[o + 3 + q]) / l;
 		}
-	return { list, count, whole, says, faced };
+	return { list, count, step, whole, says, faced };
 }
 
 /** What an answer comes to at `x`, what the pen said; half way where it did not say. */
@@ -276,6 +282,19 @@ export function sizedStyle(s: PathStyle, width = 1, thick = 1): PathStyle {
 	};
 }
 
+/** How far along a line each of its points is: evenly, and while it is drawn at places that stay as it grows. */
+function placesAlong(whole: number, gap: number, live: boolean): number[] {
+	const most = clamp(Math.round(whole / gap), 3, POINTS_MOST);
+	if (!live || whole / gap < 3)
+		return Array.from({ length: most + 1 }, (_, i) => (i / most) * whole);
+	// Twice as far apart each time there would be too many.
+	const each = gap * 2 ** Math.max(0, Math.ceil(Math.log2(whole / gap / POINTS_MOST)));
+	const out: number[] = [];
+	for (let d = 0; d < whole - each * 0.4; d += each) out.push(d);
+	out.push(whole);
+	return out;
+}
+
 /** Which chances a stroke has: from where it began, so that they stay as it is drawn on. */
 function seedOf({ points: [first] }: Stroke): number {
 	const [x, y, z] = first.p.map((v) => Math.round(v * 1000) % 100_003);
@@ -287,22 +306,23 @@ export function styleOf(brush: Brush, stroke: Stroke, drawing: Drawing = {}): Pa
 	const { live = false, lay, width, thick } = drawing;
 	const drawn = hand(brush, stroke, live);
 	if (!drawn) return null;
-	const { list, count, whole, says, faced } = drawn;
+	const { list, count, step, whole, says, faced } = drawn;
 	const s = sizedStyle(brush.s, width, thick);
 	// Where a taper is over, along the line: what the pen says there holds to the end.
 	const [from, to] =
 		brush.penEnds || !s.taper || stroke.closed ? [0, 0] : taperShares(s.taper, whole);
 	const gap = GAP * Math.min(1, stroke.reach / NEAR);
-	const most = clamp(Math.round(whole / gap), 3, POINTS_MOST);
-	const at = (x: number, w: number) => {
-		const i = Math.min(count - 2, Math.floor(x));
+	const places = placesAlong(whole, gap, live);
+	/** What the word `w` is `d` studs along. */
+	const at = (d: number, w: number) => {
+		const i = Math.min(count - 2, Math.floor(d / step));
+		const long = Math.min(step, whole - i * step);
 		const a = list[i * WORDS + w];
-		return a + (list[(i + 1) * WORDS + w] - a) * (x - i);
+		const k = long > 0 ? Math.min(1, (d - i * step) / long) : 0;
+		return a + (list[(i + 1) * WORDS + w] - a) * k;
 	};
-	const pts = Array.from({ length: most + 1 }, (_, i): PathPoint => {
-		const t = i / most;
-		const x = t * (count - 1);
-		const held = clamp(t, from, 1 - to) * (count - 1);
+	const pts = places.map((x): PathPoint => {
+		const held = clamp(x, from * whole, (1 - to) * whole);
 		const pen = PEN_SAYS.map((key, k) =>
 			says[key] ? Math.round(clamp(at(held, 6 + k), 0, 1) * 100) / 100 : -1,
 		) as Vec;

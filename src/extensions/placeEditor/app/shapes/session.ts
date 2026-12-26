@@ -47,7 +47,15 @@ import {
 import { Editing, stepsFor } from "./editing.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "./hands.js";
 import { LiveRows, rowOfShape, shapeOfRow } from "./liveRows.js";
-import { areSharp, makeSharp, type Parts, partsIn, ringAdded, withoutPicked } from "./picking.js";
+import {
+	areSharp,
+	linesOf,
+	makeSharp,
+	type Parts,
+	partsIn,
+	ringAdded,
+	withoutPicked,
+} from "./picking.js";
 import { rubbed } from "./rub.js";
 import {
 	type ArrangeMode,
@@ -485,6 +493,16 @@ export class ShapesSession {
 	/** The box round every piece; null with none. */
 	box(): { low: number[]; high: number[] } | null {
 		return this.rows && this.rows.count > 0 ? sceneBox(this.rows.own) : null;
+	}
+
+	/** Where the shape picked is and how large, or all of them with none picked: what the camera is brought near. */
+	near(): { middle: Vec; radius: number } | null {
+		const { picked, shapes } = this.sculpture;
+		const places = (picked ? [picked] : shapes).flatMap((f) => linesOf(f).flat());
+		if (places.length === 0) return null;
+		const low = [0, 1, 2].map((q) => Math.min(...places.map((p) => p[q])));
+		const high = [0, 1, 2].map((q) => Math.max(...places.map((p) => p[q])));
+		return { middle: scaled(add(low, high), 0.5), radius: Math.hypot(...sub(high, low)) / 2 };
 	}
 
 	private pieces(shape: FlowShape, to: PieceWriter): void {
@@ -1218,6 +1236,11 @@ export class ShapesSession {
 		if (!box || !canvas) return null;
 		const [x, y] = [canvas.left, canvas.top];
 		return [box[0] + x, box[1] + y, box[2] + x, box[3] + y];
+	}
+
+	/** The way from what is looked at to the camera. */
+	back(): Vec {
+		return unit(this.host.look().back);
 	}
 
 	/** Whether a drag snaps now: Shift the other way than the snaps are. */

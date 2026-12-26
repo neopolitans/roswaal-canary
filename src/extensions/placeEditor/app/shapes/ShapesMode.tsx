@@ -283,7 +283,7 @@ export function ShapesMode({
 				)}
 			</div>
 
-			<div className="shapes-hand">
+			<div className={cx("shapes-hand", open && "shapes-hand--open")}>
 				<div className="shapes-tools" role="toolbar" aria-label="Tools">
 					{toolButton("draw", icon("shapesDraw"), "Draw", "Draw lines", is("draw"), use("draw"))}
 					{toolButton(

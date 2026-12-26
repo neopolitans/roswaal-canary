@@ -11,7 +11,7 @@ import { GradientEditor } from "../../../../app/GradientEditor.jsx";
 import { copyWhenReady } from "../../../../app/placeActions.js";
 import { type Brush, type PenPoint, styleOf } from "../../../../core/flow/brush.js";
 import { brushPicture, pictureOf } from "../../../../core/flow/brushPicture.js";
-import { OFF, type PathShape, type PathStyle } from "../../../../core/flow/recipe.js";
+import { OFF, type PathShape, type PathStyle, type Vec } from "../../../../core/flow/recipe.js";
 import { restOf } from "../../../../core/flow/taper.js";
 import type { ColorKeypoint } from "../../../../core/rbx/dom.js";
 import { saveFile } from "../saveFile.js";
@@ -180,7 +180,7 @@ export function BrushStudio({ session, state }: { session: ShapesSession; state:
 	return (
 		<div className="shapes-panel shapes-studio">
 			<BrushName session={session} line={line} brush={brush} />
-			<Strip state={state} line={line} />
+			<Strip state={state} line={line} back={session.back()} />
 			<div className="shapes-groups" role="tablist" aria-label="Settings">
 				{GROUPS.map((name) => (
 					<button
@@ -315,7 +315,17 @@ const TRIES = 3;
 const FINE = 1.5;
 
 /** The brush as it draws, and a place to try it. */
-function Strip({ state, line }: { state: ShapesState; line: PathShape | null }) {
+function Strip({
+	state,
+	line,
+	back,
+}: {
+	state: ShapesState;
+	line: PathShape | null;
+	/** The way to the camera, which a line is shown from. */
+	back: Vec;
+}) {
+	const [bx, by, bz] = back;
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const [tries, setTries] = useState<readonly PenPoint[][]>([]);
 	const held = useRef<number | null>(null);
@@ -350,14 +360,14 @@ function Strip({ state, line }: { state: ShapesState; line: PathShape | null }) 
 				per: PER * FINE,
 			};
 			const dots = line
-				? pictureOf([line], w, h, { margin: 10 })
+				? pictureOf([line], w, h, { margin: 10, to: [bx, by, bz] })
 				: tried
 					? pictureOf(lines(), w, h, view)
 					: brushPicture(brush, w, h);
 			to.putImageData(new ImageData(dots, w, h), 0, 0);
 		});
 		return () => cancelAnimationFrame(frame);
-	}, [brush, size, line, tries, tried]);
+	}, [brush, size, line, tries, tried, bx, by, bz]);
 	const at = (e: PointerEvent): PenPoint => {
 		const box = canvas.current?.getBoundingClientRect() ?? new DOMRect();
 		const x = (e.clientX - box.left - box.width / 2) / PER;

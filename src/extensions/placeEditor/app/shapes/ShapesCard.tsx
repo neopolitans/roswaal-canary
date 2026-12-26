@@ -94,7 +94,7 @@ export function ShapesCard({
 	const f = shapes[pick];
 	const box = useRef<HTMLElement>(null);
 	const held = useRef<{ id: number; x: number; y: number } | null>(null);
-	useBeside(session, box, card, fixed, `${pick}/${JSON.stringify(at)}/${f?.type}`);
+	useBeside(session, box, card, fixed, `${pick}/${JSON.stringify(at)}/${f?.type}/${state.open}`);
 	if (!f) return null;
 	const ring = f.type === "rings" && at.parts.length > 0 ? at.parts[0] : -1;
 	const move = (e: PointerEvent) => {
@@ -152,7 +152,7 @@ export function ShapesCard({
 					<NumberBox key={number.label} number={number} session={session} />
 				))}
 			</div>
-			<Acts session={session} state={state} />
+			{at.dots.length === 0 && <Acts session={session} state={state} />}
 			{ring >= 0 && f.type === "rings" && (
 				<RingOutline session={session} state={state} f={f} ring={ring} />
 			)}
@@ -168,7 +168,7 @@ function useBeside(
 	fixed: boolean,
 	what: string,
 ): void {
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `what` is when it is another thing's, and is put beside that.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `what` is when it is another thing's, or there is something else in the way, and is put anew.
 	useLayoutEffect(() => {
 		const el = box.current;
 		if (!el) return;

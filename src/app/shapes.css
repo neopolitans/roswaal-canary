@@ -862,6 +862,15 @@
 	max-width: calc(100% - 24px);
 }
 
+/* What is open has the room of the row over it. */
+.shapes-mode--phone .shapes-hand {
+	max-height: calc(100% - var(--in-top) - 12px);
+}
+
+.shapes-mode--phone .shapes-hand--open .shapes-row {
+	display: none;
+}
+
 .shapes-mode--phone .shapes-drawer {
 	width: min(340px, calc(100vw - 12px));
 }
@@ -874,6 +883,7 @@
 	/* Too narrow for the way out and the tools in one row. */
 	.shapes-mode--phone .shapes-hand {
 		top: calc(var(--in-top) + 50px);
+		max-height: calc(100% - var(--in-top) - 62px);
 	}
 }
 

@@ -7,6 +7,7 @@ import {
 	Drawing,
 	type Hit,
 	type LineHost,
+	TERRAIN,
 } from "../src/extensions/placeEditor/app/shapes/drawing.js";
 import type { HandEvent } from "../src/extensions/placeEditor/app/shapes/hands.js";
 import {
@@ -27,7 +28,7 @@ import { firstRings } from "../src/extensions/placeEditor/app/shapes/sculpture.j
 import { PEN } from "../src/extensions/placeEditor/app/shapes/strokes.js";
 
 /** A view straight along -Z from 100 studs off: how near what is at `x` comes is `wall(x)`, or nothing is there. */
-function view(wall: (x: number) => number | null) {
+function view(wall: (x: number) => number | null, terrain = false) {
 	let now = 0;
 	const host: LineHost = {
 		look: () => ({ eye: [0, 0, 100], back: [0, 0, 1], target: [0, 0, 0], dist: 100, pitch: 0 }),
@@ -38,13 +39,14 @@ function view(wall: (x: number) => number | null) {
 				const z = wall(eye[0] + dir[0] * t);
 				// Its front, and not a side of it come to from behind.
 				if (z !== null && eye[2] - t <= z && eye[2] - t > z - 2)
-					return { t, normal: [0, 0, 1], id: 1 } as Hit;
+					return { t, normal: [0, 0, 1], id: terrain ? TERRAIN : 1 } as Hit;
 			}
 			return null;
 		},
 		terrain: () => null,
 		beneath: () => (from, way, far) => {
-			const z = wall(from[0]);
+			// Terrain is not among what is felt for.
+			const z = terrain ? null : wall(from[0]);
 			const t = z === null || way[2] >= 0 ? -1 : (z - from[2]) / way[2];
 			return t >= 0 && t <= far ? { p: [from[0], from[1], z as number], n: [0, 0, 1] } : null;
 		},
@@ -118,6 +120,13 @@ describe("a line drawn over something", () => {
 		const steps = near.slice(1).map((z, i) => Math.abs(z - near[i]));
 		expect(Math.min(...near)).toBeGreaterThan(4);
 		expect(Math.max(...steps)).toBeLessThan(2.5);
+	});
+
+	it("lies on Terrain as the hand met it, and does not cut through a hill of it", () => {
+		const hill = (x: number) => 12 * Math.cos(x / 12);
+		const { path } = view(hill, true)("auto");
+		for (const { p } of path.pts) expect(p[2]).toBeGreaterThan(hill(p[0]) - 0.1);
+		expect(path.pts.at(-1)?.p[2]).toBeLessThan(-5);
 	});
 
 	it("does not leap up to something far in front of it", () => {

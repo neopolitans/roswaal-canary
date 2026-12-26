@@ -24,7 +24,7 @@ import {
 	sizedStyle,
 	styleOf,
 } from "../../../../core/flow/brush.js";
-import { type Draper, draper, type Ground } from "../../../../core/flow/drape.js";
+import { type Draper, draper, type Ground, grounds } from "../../../../core/flow/drape.js";
 import {
 	OFF,
 	type PathPoint,
@@ -288,6 +288,8 @@ export class Drawing {
 		// As the hand had it: on the face itself, not off it by the line's own thickness.
 		const p = this.on && hit ? add(at, hit.normal, -this.off) : at;
 		if (last && length(sub(p, last.p)) <= (lifted ? 0.0005 : this.reach * 0.004)) return;
+		// Terrain is not among what a line can feel for: it is kept as it is met.
+		if (this.on && hit?.id === TERRAIN) this.meet(p, unit(hit.normal));
 		const pen = this.pen();
 		const firm = pressureShaped(pressure, pen);
 		raw.push({
@@ -357,6 +359,54 @@ export class Drawing {
 		);
 	}
 
+	/** Terrain as the hand has met it: flat round each place that was on it. */
+	private readonly earth: Ground = (from, way, far) => {
+		const { met } = this;
+		if (met.size === 0) return null;
+		const { wide } = this;
+		let best: ReturnType<Ground> = null;
+		let least = far;
+		this.cubes(from, add(from, way, far), 0, (key) => {
+			for (const { p, n } of met.get(key) ?? []) {
+				const down = dot(way, n);
+				if (down > -0.05) continue;
+				const t = dot(sub(p, from), n) / down;
+				if (t < 0 || t > least) continue;
+				const at = add(from, way, t);
+				if (length(sub(at, p)) > wide) continue;
+				least = t;
+				best = { p: at, n };
+			}
+		});
+		return best;
+	};
+	/** Those places, in every cube that one speaks for some of. */
+	private readonly met = new Map<number, { p: Vec; n: Vec }[]>();
+	/** How far round it such a place speaks for, studs: as it is when the first is met. */
+	private get wide(): number {
+		this.round ??= Math.max(widest(this.style), this.reach * 0.04);
+		return this.round;
+	}
+	private round: number | null = null;
+	private meet(p: Vec, n: Vec): void {
+		this.cubes(p, p, this.wide, (key) => {
+			const there = this.met.get(key);
+			if (there) there.push({ p, n });
+			else this.met.set(key, [{ p, n }]);
+		});
+	}
+	/** Every cube, twice as wide as a place speaks for, of the box from `a` to `b` and `more` round it. */
+	private cubes(a: V3, b: V3, more: number, to: (key: number) => void): void {
+		const each = this.wide * 2;
+		const low = [0, 1, 2].map((q) => Math.floor((Math.min(a[q], b[q]) - more) / each));
+		const high = [0, 1, 2].map((q) => Math.floor((Math.max(a[q], b[q]) + more) / each));
+		// Two cubes may have one name: that costs a look and no more.
+		for (let i = low[0]; i <= high[0]; i++)
+			for (let j = low[1]; j <= high[1]; j++)
+				for (let k = low[2]; k <= high[2]; k++)
+					to(Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791));
+	}
+
 	/** The path it makes so far; null while it is too short to be one. `done`: at its best, now that it is over. */
 	path(done = false): PathShape | null {
 		const { style: s, on, reach, face } = this;
@@ -366,9 +416,16 @@ export class Drawing {
 		if (raw.length < 2) return null;
 		const lie = !on ? undefined : s.lie === "over" ? "over" : "on";
 		const lay = (points: LinePoints<readonly PathPoint[]>) => {
-			this.laid ??= draper(this.host.beneath(raw[0].p, reach), { ...s, lie });
-			const laid = done ? this.laid.done(points) : this.laid.lay(points);
-			return kept(laid, nearTo(laid, points, strayOf(s), eye));
+			this.laid ??= draper(grounds(this.host.beneath(raw[0].p, reach), this.earth), { ...s, lie });
+			if (done) {
+				const laid = this.laid.done(points);
+				return kept(laid, nearTo(laid, points, strayOf(s), eye));
+			}
+			// Where it goes does not change as it is drawn on, but how a pen's words are spread
+			// along it does: it is laid without them, so that only its end is laid anew.
+			const bare = points.map(({ p, n }) => (n ? { p, n } : { p }));
+			const laid = this.laid.lay(Object.assign(bare, { seed: points.seed }));
+			return kept(laid, wordsOn(nearTo(laid, bare, strayOf(s), eye), points));
 		};
 		return styleOf(
 			{ ...brush, s: { ...brush.s, lie } },
@@ -381,6 +438,38 @@ export class Drawing {
 			{ live: !done, width, thick, ...(on ? { lay } : {}) },
 		);
 	}
+}
+
+/** What a point has besides its place, in numbers that go evenly from one to the next, and what it is without. */
+const SAID = { w: 1, thick: 1, piece: 1, roll: 0, lean: 0, hue: 0.5 } as const;
+type Said = keyof typeof SAID;
+
+/** `pts` with what the points of `from`, the same line, say of its width and the rest: by how far along each is. */
+function wordsOn(pts: PathPoint[], from: readonly PathPoint[]): PathPoint[] {
+	const said = (Object.keys(SAID) as Said[]).filter((key) => from.some((q) => key in q));
+	if (said.length === 0) return pts;
+	let i = 1;
+	return pts.map((q) => {
+		const far = (k: number) => {
+			const [a, b] = [from[k - 1].p, from[k].p];
+			const way = sub(b, a);
+			const t = between(dot(sub(q.p, a), way) / (dot(way, way) || 1), 0, 1);
+			return { t, d: length(sub(q.p, add(a, way, t))) };
+		};
+		let best = far(i);
+		// A little way on from the last: the line may cross itself.
+		for (let k = i + 1; k < Math.min(from.length, i + 4); k++) {
+			const next = far(k);
+			if (next.d < best.d) [best, i] = [next, k];
+		}
+		const [a, b] = [from[i - 1], from[i]];
+		const words: Partial<Record<Said, number>> = {};
+		for (const key of said) {
+			const was = a[key] ?? SAID[key];
+			words[key] = was + ((b[key] ?? SAID[key]) - was) * best.t;
+		}
+		return { ...q, ...words };
+	});
 }
 
 /** `pts` in place of `was`, a line that has been laid: the strands of it that part go by how many points it has. */

@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { groundOf } from "../src/core/flow/drape.js";
 import { fallNet, fallsTo } from "../src/core/flow/falls.js";
+import { PieceWriter } from "../src/core/flow/pieces.js";
 import {
 	type FallShape,
 	type FlowShape,
@@ -18,7 +19,7 @@ import {
 	type WaveShape,
 	writeRecipe,
 } from "../src/core/flow/recipe.js";
-import { shapePieces } from "../src/core/flow/shape.js";
+import { shapePieces, writeShape } from "../src/core/flow/shape.js";
 import { carry, surfaceOf } from "../src/core/flow/surface.js";
 import {
 	flipShape,
@@ -180,6 +181,28 @@ describe("a wave", () => {
 		expect(count({ claws: 0, lines: 3, drops: 0 })).toBeGreaterThan(bare + 30);
 		expect(count({ claws: 0, lines: 0, drops: 9 })).toBeGreaterThan(bare + 4);
 	});
+	it("is drawn in fewer pieces where it is low", () => {
+		const none = { claws: 0, lines: 0, drops: 0, foamAt: 1, vary: 0, rows: 10 };
+		const f = wave({ ...none, ends: 0.5 });
+		const { stations, across } = waveNet(f);
+		const out = new PieceWriter();
+		writeShape(f, out);
+		/** How many parts of its surface have a piece to themselves, from station `i` to the next. */
+		const row = (i: number) =>
+			new Set(out.cells.subarray(0, out.count).filter((c) => Math.floor(c / (across - 1)) === i))
+				.size;
+		expect(row(stations >> 1)).toBe(across - 1);
+		expect(row(1)).toBeLessThan(across - 1);
+	});
+	it("has more claws where it is high than towards its ends", () => {
+		const count = (f: WaveShape) => shapePieces(f).map((q) => Math.abs(q.p[0]));
+		const plain = { lines: 0, drops: 0, ends: 0.5, claw: 1 };
+		const [all, bare] = [count(wave({ ...plain, claws: 30 })), count(wave({ ...plain, claws: 0 }))];
+		const within = (xs: number[], a: number, b: number) => xs.filter((x) => x >= a && x < b).length;
+		const claws = (a: number, b: number) => within(all, a, b) - within(bare, a, b);
+		expect(claws(0, 5)).toBeGreaterThan(claws(5, 10));
+		expect(claws(5, 10)).toBeGreaterThan(claws(10, 99));
+	});
 });
 
 describe("a fall", () => {
@@ -203,6 +226,25 @@ describe("a fall", () => {
 			const fallen = 20 - points[o + 1];
 			expect(points[o + 2]).toBeCloseTo(Math.sqrt(2 * fallen), 0);
 		}
+	});
+	it("runs together at its edge and where it lands, and parts in a few places between, low down", () => {
+		const { points, rows, strands, down } = fallNet({
+			...fall,
+			s: { ...fall.s, width: 20, strands: 14, part: 0.6 },
+		});
+		let gaps = 0;
+		for (let i = 0; i <= rows; i++)
+			for (let j = 1; j < strands; j++) {
+				const [a, b] = [i * strands * 3 + j * 3 - 1, i * strands * 3 + j * 3].map((k) =>
+					points.slice(k * 3, k * 3 + 3),
+				);
+				if (length(sub([...a], [...b])) < 1e-6) continue;
+				gaps++;
+				expect(down[i]).toBeGreaterThan(0.3);
+				expect(down[i]).toBeLessThan(0.95);
+			}
+		expect(gaps).toBeGreaterThan(0);
+		expect(gaps).toBeLessThan((rows * strands) / 4);
 	});
 	it("lands on the first thing below it, past the edge it left", () => {
 		const cliff = block([0, 9.95, -5], [20, 19.9, 10]);

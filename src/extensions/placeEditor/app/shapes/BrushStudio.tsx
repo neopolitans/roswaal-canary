@@ -44,6 +44,9 @@ import {
 	PIECES,
 	STYLE_ROWS,
 	type StyleRow,
+	TIP_FITS,
+	TIP_ORDERS,
+	TIP_ROWS,
 	withLayer,
 } from "./studio.js";
 import { WaterStudio } from "./WaterStudio.jsx";
@@ -81,6 +84,7 @@ function LineStudio({ session, state }: StudioOf) {
 	/** The line that is set, one of several laid together, as if it were all there is. */
 	const f = { ...whole, s: layers[at] };
 	const { s } = f;
+	const { tips } = s;
 	const own: Styling = {
 		restyle: (to) =>
 			session.restyle((was) => {
@@ -180,6 +184,29 @@ function LineStudio({ session, state }: StudioOf) {
 						onChange={(off) => change((was) => ({ ...was, off }))}
 						onEnd={end}
 					/>
+				)}
+				{tips && (
+					<>
+						{numbers(TIP_ROWS)}
+						<Choice
+							label="How long each is"
+							all={TIP_FITS}
+							now={tips.fit ?? "whole"}
+							onPick={(fit) => now((was) => ({ ...was, tips: { ...tips, fit } }))}
+						/>
+						{tips.list.length > 1 && (
+							<Choice
+								label="Which comes next"
+								all={TIP_ORDERS}
+								now={tips.order ?? "turn"}
+								onPick={(order) => now((was) => ({ ...was, tips: { ...tips, order } }))}
+							/>
+						)}
+						{tick("Keeps upright", !!tips.upright, (on) => {
+							const { upright: _, ...rest } = tips;
+							now((was) => ({ ...was, tips: on ? { ...rest, upright: true } : rest }));
+						})}
+					</>
 				)}
 				{tick("Close gaps", s.close, (close) => now((was) => ({ ...was, close })))}
 				{numbers(STYLE_ROWS.Pieces)}

@@ -21,6 +21,7 @@ import { classGroup, isInstanceClass } from "../core/roblox.js";
 import type { PlaceInstanceChange } from "./api.js";
 import type { IconName } from "./icons.jsx";
 import {
+	BRUSH_TIP_ENTRY,
 	COPY_JSON_ENTRY,
 	DELETE_ENTRY,
 	DUPLICATE_ENTRY,
@@ -150,14 +151,15 @@ export const FILE_ROW_MENU: readonly RowMenuEntry[] = [
  * too, is added through Add Child…, so the menu is the same on every row.
  * `canPin` is whether the panel has windows to pin an instance in, and
  * `ungroups` whether everything picked is a Model or a Folder, and `shape`
- * whether all of it was made in Shapes. The
- * Duplicates, Hierarchy, the Groups, Isolate, Edit as RBXM, Save as RBXM, Copy as JSON and Delete
+ * whether all of it was made in Shapes, and `tip` whether it is all parts and
+ * Models. The Duplicates, Hierarchy, the Groups, Isolate, Edit as RBXM, Save as RBXM, Copy as JSON and Delete
  * are the 3D view's menu's entries too (`instanceMenu.ts`).
  */
 export function rowMenu(
 	canPin: boolean,
 	ungroups: boolean,
 	shape = false,
+	tip = false,
 ): (RowMenuEntry | InstanceSubmenu)[][] {
 	const pin: RowMenuEntry[] = canPin
 		? [{ label: "Pin in a window", icon: "pin", action: "pin" }]
@@ -173,7 +175,14 @@ export function rowMenu(
 			TILE_ENTRY,
 		],
 		[HIERARCHY_ENTRY, ...groupEntries(ungroups)],
-		[INSERT_ENTRY, ISOLATE_ENTRY, EDIT_MODEL_ENTRY, SAVE_MODEL_ENTRY, COPY_JSON_ENTRY],
+		[
+			INSERT_ENTRY,
+			ISOLATE_ENTRY,
+			...(tip ? [BRUSH_TIP_ENTRY] : []),
+			EDIT_MODEL_ENTRY,
+			SAVE_MODEL_ENTRY,
+			COPY_JSON_ENTRY,
+		],
 		[DELETE_ENTRY],
 	];
 }

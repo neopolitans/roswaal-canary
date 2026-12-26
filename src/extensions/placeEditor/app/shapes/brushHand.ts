@@ -244,9 +244,14 @@ export class BrushHand {
 	}
 
 	/** Kept as another, and taken: the one in hand at the size it is drawn, or one of the look of a shape. Answers its name. */
-	saveNew(of?: Pick<AnyBrush, "kind" | "s">): string {
+	saveNew(
+		of?: Pick<AnyBrush, "kind" | "s"> & Partial<Pick<AnyBrush, "pen">>,
+		called = "My Brush",
+	): string {
 		const { brush } = this;
-		const name = this.freeName(of ? "My Brush" : brush.name);
+		const name = this.freeName(
+			of ? plainText(called, BRUSH_LIMITS.name) || "My Brush" : brush.name,
+		);
 		const { pen, steady } = brush;
 		const from = of ? ({ ...NEW_BRUSH, pen, steady, ...of } as AnyBrush) : this.sized;
 		if (!of) this.edits.delete(brush.id);

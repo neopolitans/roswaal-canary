@@ -242,6 +242,7 @@ import { requestShapeEdit } from "./placeShapeAsk.js";
 import {
 	FORGET,
 	isShape,
+	isTip,
 	SHAPE_CLASS,
 	type ShapesMake,
 	shapesChange,
@@ -2515,6 +2516,10 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								if (requestShapeEdit({ stamp: place.stamp, items: many }) === "waiting")
 									props.onOpenPlace?.();
 							},
+							brushTip: () => {
+								if (requestShapeEdit({ stamp: place.stamp, items: many, as: "tip" }) === "waiting")
+									props.onOpenPlace?.();
+							},
 							pin: () => props.onPin?.(targetOf(i)),
 							rename: () => void startRename({ stamp: place.stamp, index: i }),
 							duplicate: () => void duplicate(many, place, false),
@@ -2579,6 +2584,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							props.onPin !== undefined,
 							ungroups(place.outline, many),
 							many.every((row) => isShape(place.outline, row)),
+							many.every((row) => isTip(classOf(row))),
 						).map((entries) => ({ entries: asMenuEntries(entries, entryOf) }));
 					})()}
 				/>

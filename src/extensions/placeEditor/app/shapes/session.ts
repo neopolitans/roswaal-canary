@@ -94,6 +94,7 @@ import {
 	type V3,
 	widest,
 } from "./strokes.js";
+import { styleOfTips, type TipPiece, type TipThing } from "./tipFrom.js";
 import { isWater, waterSize, waterSized } from "./water.js";
 import { WetStroke } from "./wet.js";
 
@@ -1516,6 +1517,20 @@ export class ShapesSession {
 		this.tell();
 	}
 
+	/** A brush that lays `things` along its lines, one after another, kept among a person's own and in hand. */
+	useAsTip(things: readonly TipThing[]): void {
+		const s = styleOfTips(things);
+		if (typeof s === "string") return this.say(`${s}.`);
+		const name = things.length === 1 ? things[0].name : `${things[0].name} and others`;
+		this.sculpture.choose(-1);
+		this.tool("draw");
+		const kept = this.brushed((all) => all.saveNew({ s, pen: {} }, name));
+		const boxes = things.reduce((sum, { pieces }) => sum + pieces.filter((q) => q.box).length, 0);
+		const are = boxes === 1 ? "is drawn as its box" : "are drawn as their boxes";
+		const rest = boxes > 0 ? ` ${boxes} of its parts ${are}.` : "";
+		if (kept) this.say(`${kept} is in hand, and kept under Mine.${rest}`, 9000);
+	}
+
 	/** Every tool put away, or brought back. */
 	setBare(on: boolean): void {
 		this.bare = on;
@@ -1873,15 +1888,28 @@ export const standingNear = (scene: PlaceScene | null, at: V3, near: number): St
 		return far - Math.hypot(...data.subarray(o, o + 9)) / 2 < near;
 	});
 
+/** The same with their colours, as a brush lays them; those of no plain form are their boxes. */
+export const tipPieces = (scene: PlaceScene | null, ids: ReadonlySet<number>): TipPiece[] =>
+	standing(
+		scene,
+		(_, o, words) => ids.has(words[o + 13]),
+		(one, kind, colour): TipPiece => ({
+			...one,
+			c: `#${[colour, colour >>> 8, colour >>> 16].map((v) => (v & 255).toString(16).padStart(2, "0")).join("")}`,
+			...(kind === "block" || FORMS[kind] !== undefined ? {} : { box: true }),
+		}),
+	);
+
 /** The parts of `scene` whose rows are in `ids`, as a loop is tied round them. */
 export const standingIn = (scene: PlaceScene | null, ids: ReadonlySet<number>): Standing[] =>
 	standing(scene, (_, o, words) => ids.has(words[o + 13]));
 
-function standing(
+function standing<T extends Standing = Standing>(
 	scene: PlaceScene | null,
 	is: (data: Float32Array, o: number, words: Uint32Array) => boolean,
-): Standing[] {
-	const out: Standing[] = [];
+	as: (one: Standing, kind: (typeof SCENE_KINDS)[number], colour: number) => T = (one) => one as T,
+): T[] {
+	const out: T[] = [];
 	if (!scene) return out;
 	for (const set of [scene.kinds, scene.translucent])
 		for (const kind of SCENE_KINDS) {
@@ -1897,14 +1925,15 @@ function standing(
 				];
 				const long = [0, 1, 2].map((a) => Math.hypot(...axis(a)) || 1e-6);
 				const [x, y, z] = [0, 1, 2].map((a) => scaled(axis(a), 1 / long[a]));
-				out.push({
+				const one: Standing = {
 					p: [data[o + 9], data[o + 10], data[o + 11]],
 					x,
 					y,
 					z,
 					s: [long[0], long[1], long[2]],
 					g: FORMS[kind] ?? 0,
-				});
+				};
+				out.push(as(one, kind, words[o + 12]));
 			}
 		}
 	return out;

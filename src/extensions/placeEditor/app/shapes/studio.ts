@@ -178,6 +178,32 @@ export const STYLE_ROWS: Record<Group, readonly StyleRow[]> = {
 	],
 };
 
+/** How a brush lays the parts it has instead of pieces. */
+const tipped = (
+	label: string,
+	key: "turn" | "gap",
+	limits: [number, number],
+	of: Span,
+): StyleRow => ({
+	label,
+	...of,
+	limits,
+	read: (s) => s.tips?.[key] ?? 0,
+	put: (s, v) => (s.tips ? { ...s, tips: { ...s.tips, [key]: v } } : s),
+});
+export const TIP_ROWS: readonly StyleRow[] = [
+	tipped("Turned", "turn", [-360, 360], span(-180, 180, 15, "°")),
+	tipped("Gap", "gap", [-0.9, 50], span(-0.8, 4, 0.05, "%")),
+];
+export const TIP_FITS = [
+	["whole", "As it is"],
+	["stretch", "Stretched to fit"],
+] as const;
+export const TIP_ORDERS = [
+	["turn", "In turn"],
+	["chance", "By chance"],
+] as const;
+
 /** What a pen changes of a line, from the least it says to the most; `none`, where it changes nothing. */
 function answer(
 	label: string,

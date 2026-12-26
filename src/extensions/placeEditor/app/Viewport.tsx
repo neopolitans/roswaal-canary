@@ -604,6 +604,7 @@ function PickedMenuView({
 		save: () => void saveModelFile(stamp, indexes),
 		editModel: () => void editAsModel(stamp, indexes),
 		editShape: () => controller.editShapes({ stamp, items }),
+		brushTip: () => controller.editShapes({ stamp, items, as: "tip" }),
 		delete: () => tree("delete"),
 		selectChildren: () => tree("selectChildren"),
 		selectDescendants: () => tree("selectDescendants"),
@@ -634,6 +635,7 @@ function PickedMenuView({
 		controller.ungroups(items),
 		items.length === 1,
 		controller.areShapes(items),
+		controller.areTips(items),
 	).map((entries, i) => ({
 		entries: [
 			...(i === 0 && inner

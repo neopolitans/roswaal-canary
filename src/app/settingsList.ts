@@ -759,10 +759,56 @@ export const EXPERIMENTAL = {
 	],
 } as const satisfies ListedPage;
 
+export const ROBLOX = {
+	id: "roblox",
+	note: "Sign in to load images and meshes from Roblox.",
+	groups: [],
+	drawn: {
+		robloxAccount: {
+			title: "Roblox account",
+			help: "Sign in to load images and meshes from Roblox.",
+			words: ["sign in", "sign out", "log in", "login", "user"],
+		},
+	},
+} as const satisfies ListedPage;
+
+export const KEYS_PAGE = {
+	id: "keys",
+	groups: [],
+	drawn: {
+		keysHands: {
+			title: "Keys for",
+			help: "Left or Right puts every key under that hand. Those you changed stay.",
+			asked: "Keys for one hand",
+			words: ["left handed", "right handed", "one handed", "shortcuts"],
+		},
+		keysOneAtATime: {
+			title: "One at a time",
+			help: "Press Shift and let go, then the key.",
+			asked: "Press keys one at a time",
+			words: ["sticky keys", "modifier", "accessibility"],
+		},
+		keysLayout: {
+			title: "Layout",
+			help: "Keys are shown as yours has them printed.",
+			asked: "Keyboard layout",
+			words: ["azerty", "qwertz", "qwerty", "dvorak", "language"],
+		},
+		keysFile: {
+			title: "Your keys",
+			help: "As a file, to keep or to share.",
+			asked: "Keep or share your keys",
+			words: ["export", "import", "save", "reset", "shortcuts"],
+		},
+	},
+} as const satisfies ListedPage;
+
 /** The editor's own pages that are drawn from here, in Settings' order. */
 export const LISTED: readonly ListedPage[] = [
 	COMPILING,
 	PACKS,
+	ROBLOX,
+	KEYS_PAGE,
 	CANVAS,
 	NODES,
 	WORKSPACE,

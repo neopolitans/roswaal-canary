@@ -104,6 +104,7 @@ import {
 	PACKS,
 	PAGES,
 	type PageId,
+	ROBLOX,
 	type SettingsScope,
 	settingsPages,
 	type TabId,
@@ -223,7 +224,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
 				return config && onConfig ? <NodePackSettings config={config} onConfig={onConfig} /> : null;
 			case "roblox":
 				return (
-					<Page id="roblox" note="Sign in to load images and meshes from Roblox.">
+					<Page id={ROBLOX.id} note={ROBLOX.note}>
 						<RobloxAccountPage />
 					</Page>
 				);

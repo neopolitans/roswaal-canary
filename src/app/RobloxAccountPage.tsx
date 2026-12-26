@@ -45,6 +45,7 @@ export function RobloxAccountPage() {
 		return (
 			<Group title="Sign in with Roblox">
 				<Row
+					setting="robloxAccount"
 					label="Not offered here"
 					help={
 						"This copy of Roswaal could not reach Sign in with Roblox. Meshes and images are drawn as stand-ins." +
@@ -70,6 +71,7 @@ export function RobloxAccountPage() {
 		<Group title="Sign in with Roblox">
 			{status.signedIn ? (
 				<Row
+					setting="robloxAccount"
 					label={`Signed in as Roblox user ${status.userId ?? ""}`}
 					help="Signing out ends the sign-in on Roblox and deletes everything downloaded with it."
 				>
@@ -156,6 +158,7 @@ export function RobloxAccountPage() {
 				</div>
 			) : (
 				<Row
+					setting="robloxAccount"
 					label={status.signingIn ? "Waiting for Roblox" : "Not signed in"}
 					help={
 						status.signingIn

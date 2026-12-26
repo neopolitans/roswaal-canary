@@ -85,6 +85,13 @@ describe("the list of settings", () => {
 				Object.keys(controls),
 			);
 			const name = Object.entries(list).find(([, one]) => one === page)![0];
+			if (page.groups.length === 0) {
+				// Drawn by a file of its own.
+				const file = source(`app/${page.id === "keys" ? "KeysPage" : "RobloxAccountPage"}.tsx`);
+				expect(file).not.toMatch(/<Row\s+label=/);
+				for (const id of Object.keys(page.drawn ?? {})) expect(file).toContain(`"${id}"`);
+				continue;
+			}
 			const at = panel.indexOf(`<Page id={${name}.id}`);
 			expect(at, page.id).toBeGreaterThan(0);
 			const drawn = panel.slice(at, panel.indexOf("</Page>", at));

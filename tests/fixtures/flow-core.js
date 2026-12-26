@@ -164,7 +164,7 @@ function pathPieces(f){
    const Y=turn(T,X,-q.tip),Z=turn(N,X,-q.tip),c=dye((i+k)%2?1:.88),mid=add(middle,mul(N,.012*(i%2)));
    // standing on the line, its tall end behind
    if(shape==='fin'){P.push({p:add(middle,mul(Z,w/2)),x:X,y:Z,z:mul(Y,-1),s:[th,w,l*(close?1.02:1)],c,g:1});return}
-   if(shape==='rope'){const e=m=>{const t=Math.tan(Math.max(bend(q,m),.01)/2);return m?w*.71*Math.min(t,1/t):0};P.push({p:mid,x:X,y:Y,z:Z,s:[w,Math.max(l/(1-o.overlap),close?l+2*Math.max(e(next(i-1)),e(next(i+1))):0),w],c,g:0});return}
+   if(shape==='rope'){const e=m=>{const t=Math.tan(Math.max(bend(q,m)/2,.01));return m?w*.71*Math.min(t,1/t):0};P.push({p:mid,x:X,y:Y,z:Z,s:[w,Math.max(l/(1-o.overlap),close?l+2*Math.max(e(next(i-1)),e(next(i+1))):0),w],c,g:0});return}
    if(shape==='scale'){const a=turn(X,Z,45*rad),b=turn(Y,Z,45*rad),d=Math.max(w*.76,close?l*1.02:0);P.push({p:mid,x:a,y:b,z:Z,s:[d,d,th],c,g:0});return}
    let a0=0,a1=0;
    if(close){const C=[...E[i],...E[i+1]].map(p=>sub(p,mid));

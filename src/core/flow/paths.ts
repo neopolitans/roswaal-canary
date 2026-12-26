@@ -680,7 +680,9 @@ function single(
 		P[13] = d;
 		P[14] = s.thick[i];
 	} else {
-		const more = close ? Math.max(corner(s, i, i - 1, w * 0.71), corner(s, i, i + 1, w * 0.71)) : 0;
+		const more = close
+			? Math.max(asFar(halfBend(s, i, i - 1)), asFar(halfBend(s, i, i + 1))) * w * 0.71
+			: 0;
 		P[12] = w;
 		P[13] = Math.max(l / (1 - overlap), close ? l + 2 * more : 0);
 		P[14] = w;
@@ -688,13 +690,17 @@ function single(
 	out.add(P, 0, ink, BLOCK);
 }
 
-/** How far a piece `half` across may reach past its joint with piece `i`'s neighbour `j` and not come out on the far side of it. */
-function corner(s: Strand, i: number, j: number, half: number): number {
+/** The tangent of half the bend into piece `j`: how far past the joint two outsides cross, of half the width. 0 with no such piece. */
+function halfBend(s: Strand, i: number, j: number): number {
 	const next = s.piece(j);
-	if (next < 0) return 0;
-	const t = Math.tan(Math.max(bend(s, i, next), 0.01) / 2);
-	return half * Math.min(t, 1 / t);
+	return next < 0 ? 0 : Math.tan(Math.max(bend(s, i, next) / 2, 0.01));
 }
+
+/** That as a piece may reach: no further than where its inside corner would come out past the next one's outside. */
+const asFar = (t: number): number => (t > 1 ? 1 / t : t);
+
+/** The most a plate may, of its width: half of it round any bend up to a right angle, and less past that. */
+const mostPast = (t: number): number => (t > 1 ? 0.5 / t : t > 0 ? 0.5 : 0);
 
 /** The corners of the ribbon at piece `i` in `Q`, in order round it. */
 const [a, b, c, d] = [0, 3, 6, 9];
@@ -723,18 +729,11 @@ function layPlate(s: Strand, i: number, overlap: number, close: boolean): void {
 		for (let q = 0; q < 12; q += 3)
 			if (Math.abs(dot(Q, q, s.out, v) - level) > s.thick[i] * FLAT) cuts[i] = 1;
 		if (cuts[i]) return;
-		// On a bend the outside edge is longer than the line: a piece reaches far enough to meet the next there, but
-		// not so far that its inside corner comes out past the next one's outside.
-		const reach = (j: number, over: number) => {
-			const next = s.piece(j);
-			if (next < 0 || over <= 0) return 0;
-			const h = Math.max(bend(s, i, next) / 2, 0.01);
-			return Math.min(over, (w / 2) * Math.min(1, 1 / Math.tan(h)));
-		};
+		// On a bend the outside edge is longer than the line: a piece reaches far enough to meet the next there.
 		const back = Math.max(from - dot(Q, a, s.along, v), from - dot(Q, b, s.along, v));
 		const on = Math.max(dot(Q, c, s.along, v) - from, dot(Q, d, s.along, v) - from);
-		a0 = reach(i - 1, back - l / 2);
-		a1 = reach(i + 1, on - l / 2);
+		if (back > l / 2) a0 = Math.min(back - l / 2, mostPast(halfBend(s, i, i - 1)) * w);
+		if (on > l / 2) a1 = Math.min(on - l / 2, mostPast(halfBend(s, i, i + 1)) * w);
 	}
 	tipped(s, i);
 	for (let q = 0; q < 3; q++) P[q] += (s.along[v + q] * (a1 - a0)) / 2;

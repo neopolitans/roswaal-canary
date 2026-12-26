@@ -1811,16 +1811,22 @@
 	);
 }
 
-.vp-side-bar {
-	box-sizing: border-box;
+/* As the tablet's bar along the foot stands on its end: glyphs alone. What
+   takes a press is more than what is seen of it, by --reach at each side: out
+   to the edge of the screen, and a little inwards. */
+.vp-side-box {
+	--reach: 10px;
+	position: relative;
 	display: grid;
-	justify-items: center;
-	gap: 4px;
-	width: 74px;
 	max-height: 100%;
-	padding: 5px;
-	overflow: auto;
-	scrollbar-width: none;
+	margin: 0 calc(var(--reach) * -1);
+	pointer-events: none;
+}
+
+.vp-side-box::before {
+	content: "";
+	position: absolute;
+	inset: 0 var(--reach);
 	background: var(--bg-panel);
 	border: 1px solid var(--border);
 	border-radius: var(--radius-md);
@@ -1828,84 +1834,92 @@
 	pointer-events: auto;
 }
 
-/* The bubble of a size stands out of it. */
-.vp-side-bar:has(.vp-tall) {
+.vp-side-bar {
+	position: relative;
+	box-sizing: border-box;
+	display: grid;
+	justify-items: center;
+	width: calc(52px + var(--reach) * 2);
+	min-height: 0;
+	padding: 4px 0;
+	overflow: hidden auto;
+	scrollbar-width: none;
+	pointer-events: none;
+}
+
+.vp-side-bar > * {
+	pointer-events: auto;
+}
+
+/* The number that goes with a hand stands out of it. */
+.vp-side--sizes .vp-side-bar {
+	width: calc(38px + var(--reach) * 2);
+	padding: 8px 0;
 	overflow: visible;
 }
 
-.shapes-mode .vp-side-tile {
+.shapes-mode .vp-side-tile,
+.vp-side-dyes > button {
 	position: relative;
 	display: grid;
 	place-items: center;
-	align-content: center;
-	gap: 4px;
-	width: 62px;
-	height: 56px;
-	padding: 0 2px;
-	font-size: 11px;
-	line-height: 13px;
-	background: none;
-	border: 0;
-	border-radius: var(--radius-sm);
-}
-
-.vp-side-tile > span {
-	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.vp-side-tile > canvas {
-	width: 54px;
-	height: 22px;
-}
-
-@media (hover: hover) {
-	.shapes-mode .vp-side-tile:hover:not(:disabled) {
-		background: color-mix(in srgb, var(--fg) 12%, var(--bg-panel));
-	}
-}
-
-.shapes-mode .vp-side-tile.on {
-	background: color-mix(in srgb, var(--accent) 24%, var(--bg-panel));
-}
-
-.shapes-mode .vp-side-tile.vp-side-done {
-	margin-top: 6px;
-	font-weight: 600;
-	color: #fff;
-	background: var(--accent);
-}
-
-.vp-side-paint {
 	width: 44px;
-	height: 24px;
-	box-sizing: border-box;
-	border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent);
-	border-radius: var(--radius-sm);
-}
-
-.vp-side-dyes {
-	display: grid;
-}
-
-.vp-side-dyes > button {
-	display: grid;
-	place-items: center;
-	width: 62px;
 	height: 44px;
 	padding: 0;
 	background: none;
 	border: 0;
+	border-radius: var(--radius-sm);
+}
+
+.vp-side-tile::before,
+.vp-side-dyes > button::before,
+.vp-side-more::before,
+.vp-tall-slide::before {
+	content: "";
+	position: absolute;
+	inset: 0 calc(var(--reach) * -1 - 4px);
+}
+
+.vp-side-tile > canvas {
+	width: 36px;
+	height: 14px;
+}
+
+@media (hover: hover) {
+	.shapes-mode .vp-side-tile:hover:not(:disabled) {
+		background: var(--bg-hover);
+	}
+}
+
+.shapes-mode .vp-side-tile.on {
+	background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+/* Done is as quiet as the rest, in blue; and in sight where the bar is longer than its room. */
+.shapes-mode .vp-side-tile.vp-side-done {
+	position: sticky;
+	bottom: 0;
+	z-index: 1;
+	color: var(--accent);
+	background: var(--bg-panel);
+}
+
+.vp-side-paint,
+.vp-side-dyes i {
+	box-sizing: border-box;
+	width: 24px;
+	height: 24px;
+	border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent);
+	border-radius: 50%;
 }
 
 .vp-side-dyes i {
-	width: 30px;
-	height: 30px;
-	box-sizing: border-box;
-	border: 1px solid color-mix(in srgb, var(--fg) 30%, transparent);
-	border-radius: 50%;
+	width: 16px;
+	height: 16px;
+}
+
+.vp-side-dyes {
+	display: grid;
 }
 
 .vp-side-dyes > button:hover i {
@@ -1913,24 +1927,46 @@
 	outline-offset: 1px;
 }
 
-/* A size that stands: its name, a thin track in a strip a thumb wide, and what it is. */
+.vp-side-line {
+	width: 26px;
+	height: 1px;
+	margin: 3px 0;
+	background: var(--border);
+}
+
+/* Where the tools stand: seldom wanted, and slimmer than the rest. */
+.shapes-mode .vp-side-more {
+	position: relative;
+	display: grid;
+	place-items: center;
+	width: 44px;
+	height: 32px;
+	padding: 0;
+	color: var(--fg-muted);
+	background: none;
+	border: 0;
+	border-radius: var(--radius-sm);
+}
+
+/* A size that stands: its glyph, a slim track, and its number. */
 .vp-tall {
 	position: relative;
-	width: 62px;
+	width: 38px;
 }
 
 .vp-tall + .vp-tall {
-	margin-top: 4px;
-	padding-top: 6px;
+	margin-top: 6px;
+	padding-top: 8px;
 	border-top: 1px solid var(--border);
 }
 
 .vp-tall-slide {
+	position: relative;
 	display: grid;
 	justify-items: center;
-	gap: 6px;
-	padding: 4px 0;
-	font-size: 12px;
+	gap: 9px;
+	padding: 2px 0;
+	color: var(--fg-muted);
 	border-radius: var(--radius-sm);
 	cursor: ns-resize;
 	touch-action: none;
@@ -1940,22 +1976,16 @@
 	outline: 2px solid var(--accent);
 }
 
-.vp-tall-name {
-	color: var(--fg-muted);
-}
-
 .vp-tall-track {
 	position: relative;
-	width: 14px;
-	height: clamp(80px, calc((100vh - 430px) / 2), 190px);
-	overflow: hidden;
-	background: var(--bg-input);
-	border: 1px solid var(--border);
-	border-radius: 7px;
+	width: 4px;
+	height: clamp(80px, calc((100vh - 430px) / 2), 180px);
+	background: color-mix(in srgb, var(--fg) 18%, transparent);
+	border-radius: 2px;
 }
 
 .shapes-mode--finger .vp-tall-track {
-	height: clamp(70px, calc((100vh - 500px) / 2), 170px);
+	height: clamp(70px, calc((100vh - 480px) / 2), 170px);
 }
 
 .vp-tall-track > i {
@@ -1965,30 +1995,49 @@
 	left: 0;
 	height: calc(var(--num-f) * 100%);
 	background: var(--accent);
+	border-radius: 2px;
+}
+
+.vp-tall-track > b {
+	position: absolute;
+	bottom: calc(var(--num-f) * 100%);
+	left: 50%;
+	width: 14px;
+	height: 14px;
+	background: var(--accent);
+	border: 2px solid var(--bg-panel);
+	border-radius: 50%;
+	box-shadow: 0 0 0 1px var(--accent);
+	box-sizing: border-box;
+	transform: translate(-50%, 50%);
 }
 
 .vp-tall-said {
-	font-size: var(--text-md);
-	font-weight: 600;
+	font-size: 11px;
+	line-height: 12px;
 	font-variant-numeric: tabular-nums;
+}
+
+.vp-tall.held .vp-tall-slide {
+	color: var(--fg);
 }
 
 .vp-tall .vp-size-said,
 .vp-tall-typed.vp-num {
 	bottom: auto;
 	top: 50%;
-	left: calc(100% + 16px);
+	left: calc(100% + 22px);
 	transform: translateY(-50%);
 }
 
 .vp-tall-typed.vp-num {
 	position: absolute;
 	z-index: 6;
-	height: 44px;
+	--vp-row: 36px;
 }
 
 .vp-side--right :is(.vp-tall .vp-size-said, .vp-tall-typed.vp-num) {
-	right: calc(100% + 16px);
+	right: calc(100% + 22px);
 	left: auto;
 }
 
@@ -2020,37 +2069,72 @@
 
 .mode-body > .vp-num {
 	justify-content: space-between;
-	--vp-row: 44px;
+	--vp-row: 32px;
 	box-shadow: none;
+}
+
+.shapes-mode--finger .mode-body > .vp-num {
+	--vp-row: 44px;
 }
 
 .mode-body > .vp-num :is(.num-field, .vp-num-typed) {
 	width: 190px;
 }
 
-.mode-setting {
-	display: grid;
-	gap: 4px;
-}
-
 .vp-row:empty {
 	display: none;
-}
-
-/* Done stays in sight where the bar is longer than its room. */
-.shapes-mode .vp-side-tile.vp-side-done {
-	position: sticky;
-	bottom: 0;
-	z-index: 1;
-	box-shadow: 0 0 0 5px var(--bg-panel);
-}
-
-.shapes-mode--finger .vp-side-tile {
-	height: clamp(46px, calc((100vh - 352px) / 9 - 4px), 58px);
 }
 
 /* A finger has no keys to be told of. */
 .vp-dock--finger .shapes-key,
 .shapes-mode--finger.shapes-mode--desk .shapes-key {
 	display: none;
+}
+
+/* The row for a pen is the mouse's to look at. What takes a press is 44. */
+.vp-row--pen .vp-chip:not(.vp-num, .vp-dyes)::before,
+.vp-row--pen .vp-num .num-field::before,
+.vp-row--pen :is(.vp-dye, .vp-dye-last)::before {
+	content: "";
+	position: absolute;
+	inset: -4px;
+}
+
+.vp-row--pen .vp-num .num-field {
+	overflow: visible;
+}
+
+.vp-row--pen .vp-num .num-field::before,
+.vp-row--pen :is(.vp-dye, .vp-dye-last)::before {
+	inset: -10px 0;
+}
+
+.vp-row--pen .vp-joined > .vp-chip {
+	min-width: 44px;
+}
+
+.vp-row--pen .vp-joined > .vp-chip::before {
+	inset: -4px 0;
+}
+
+.vp-row--pen .vp-dye-last {
+	width: 36px;
+}
+
+/* What a finger presses in a panel is 44, seen as slim as elsewhere. */
+.shapes-mode--finger .segmented.mode-tabs > button {
+	position: relative;
+	min-height: 34px;
+}
+
+.shapes-mode--finger .segmented.mode-tabs > button::before {
+	content: "";
+	position: absolute;
+	inset: -5px 0;
+}
+
+/* Settings' two for Sculpt and Sketch: each name on one line. */
+.segmented.drawing-ways > button {
+	padding: 3px 7px;
+	white-space: nowrap;
 }

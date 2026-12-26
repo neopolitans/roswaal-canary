@@ -118,8 +118,14 @@ export const FOUND_BY: Readonly<Record<string, readonly [tags: string, note?: st
 	"post-and-rail": ["farm field horse old wood"],
 	"bamboo-fence": ["garden japanese canes tied"],
 	balustrade: ["railing bridge temple red balcony"],
-	stairs: ["steps stone slope hill temple", "Draw up the slope."],
-	"wooden-stairs": ["steps ladder treads slope", "Draw up the slope."],
+	stairs: [
+		"steps stone slope hill temple",
+		"It climbs by itself, and onto a ledge it is drawn up to.",
+	],
+	"wooden-stairs": [
+		"steps ladder treads slope",
+		"It climbs by itself, and onto a ledge it is drawn up to.",
+	],
 	"pier-planks": ["dock jetty harbour boards bridge posts"],
 	rails: ["train track tram sleepers"],
 	pipes: ["industrial metal factory plumbing"],
@@ -153,3 +159,15 @@ export const FOUND_BY: Readonly<Record<string, readonly [tags: string, note?: st
 	"ink-dots": ["splatter drops black scattered"],
 	chalk: ["drawing board white dusty line"],
 };
+
+/** Those that lie on the floor where they are begun on it, by set. */
+export const ON_THE_GROUND: ReadonlySet<string> = new Set(
+	[
+		"stream rapids ripples foam",
+		"fern tall-grass bamboo reeds moss hedge fallen-leaves loose-leaves maple-leaves petals",
+		"roots mushrooms shells snow-drift crystal sand-ripples",
+		"block-course rubble paving stepping-stones cobbles dry-stone-wall kerb gravel-path cracks bricks",
+		"plank-fence picket-fence post-and-rail bamboo-fence balustrade stairs wooden-stairs",
+		"pier-planks rails scaffolding lamp-posts",
+	].flatMap((ids) => ids.split(" ")),
+);

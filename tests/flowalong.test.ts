@@ -180,3 +180,104 @@ describe("what is laid along with a line", () => {
 		expect(readRecipe(five).problem).toMatch(/1 to 4/);
 	});
 });
+
+describe("steps", () => {
+	/** Steps 1 long, with a tread on top and a block that reaches down. */
+	const step: Tips = {
+		list: [
+			{
+				name: "Step",
+				size: [3, 0.6, 1],
+				parts: [
+					{ p: [0, 0.2, 0], s: [3, 0.2, 1], c: "#a0a0a0" },
+					{ p: [0, -0.1, 0], s: [2.8, 0.4, 1], c: "#808080", down: true },
+				],
+			},
+		],
+		at: "middle",
+		upright: true,
+	};
+	const stairs = (rise: number, pts: Vec[], more: Partial<PathStyle> = {}) =>
+		line(
+			{ w0: 3, w1: 3, w2: 3, tips: { ...step, ...(rise ? { rise } : {}) }, ...more },
+			{ pts: pts.map((p) => ({ p })) },
+		);
+	const flat: Vec[] = [0, 5, 10].map((x) => [x, 0, 0]);
+	const heights = (f: PathShape) => tipCopies(f).map(({ o }) => o[1]);
+
+	it("each stand as far above the last, the first on the ground", () => {
+		const up = heights(stairs(0.6, flat));
+		expect(up[0]).toBeCloseTo(0, 1);
+		for (let i = 1; i < up.length; i++) expect(up[i] - up[i - 1]).toBeCloseTo(0.6, 1);
+	});
+	it("lie flat without a rise", () => {
+		for (const y of heights(stairs(0, flat))) expect(y).toBeCloseTo(0, 6);
+	});
+	it("have what reaches down closed to the ground, and no more pieces for it", () => {
+		const pieces = shapePieces(stairs(0.6, flat));
+		expect(pieces).toHaveLength(tipCopies(stairs(0.6, flat)).length * 2);
+		for (const { p, s } of pieces.filter((_, i) => i % 2)) {
+			expect(p[1] - s[1] / 2).toBeLessThan(-0.29);
+			expect(p[1] - s[1] / 2).toBeGreaterThan(-0.35);
+		}
+	});
+	it("climb from the lower end, whichever way the line was drawn", () => {
+		const up = heights(
+			stairs(0.6, [
+				[0, 2, 0],
+				[5, 1, 0],
+				[10, 0, 0],
+			]),
+		);
+		expect(up[0]).toBeGreaterThan(up[up.length - 1] + 5);
+		// Half a step up the line itself, which is what it stands on.
+		expect(up[up.length - 1]).toBeLessThan(0.15);
+	});
+	it("come out on a ledge, and before its wall", () => {
+		const wall: Vec[] = [
+			[0, 0, 0],
+			[4, 0, 0],
+			[8, 0, 0],
+			[8.01, 1.5, 0],
+			[8.02, 3, 0],
+			[10, 3, 0],
+		];
+		const f = stairs(0.6, wall);
+		for (const at of [2, 3, 4]) f.pts[at].sharp = true;
+		const all = tipCopies(f);
+		expect(Math.max(...all.map(({ o }) => o[1]))).toBeCloseTo(3, 1);
+		expect(all[all.length - 1].o[1]).toBeCloseTo(3, 1);
+		for (let i = 1; i < all.length; i++) expect(all[i].o[1] - all[i - 1].o[1]).toBeLessThan(0.9);
+	});
+	it("leave a slope as steep as they are as it is", () => {
+		const slope: Vec[] = [
+			[0, 0, 0],
+			[5, 5, 0],
+			[10, 10, 0],
+		];
+		const up = heights(stairs(0.6, slope));
+		heights(stairs(0, slope)).forEach((y, i) => {
+			expect(up[i]).toBeCloseTo(y, 1);
+		});
+	});
+	it("take what is laid along with them up too, and are sized with it", () => {
+		const f = stairs(0.6, flat, { also: [{ ...PATH_STYLE, shape: "rope", tip: 0 }] });
+		const [beam] = alsoOf(f);
+		const up = heights(f);
+		expect(Math.max(...joints(beam).map((p) => p[1]))).toBeCloseTo(up[up.length - 1] + 0.3, 0);
+		expect(readRecipe(writeRecipe(f)).shape).toEqual(f);
+		const big = tidy(sizeShape(f, [2, 2, 2], [0, 0, 0]));
+		expect(big.s.tips?.rise).toBe(1.2);
+		expect(tipCopies(big)).toHaveLength(up.length);
+	});
+	it("do not climb round a loop", () => {
+		const f = stairs(0.6, [
+			[0, 0, 0],
+			[9, 0, 0],
+			[9, 0, 9],
+			[0, 0, 9],
+		]);
+		f.closed = true;
+		for (const y of heights(f)) expect(y).toBeCloseTo(0, 6);
+	});
+});

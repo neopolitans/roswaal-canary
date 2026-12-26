@@ -37,6 +37,7 @@ export function declaredSettings(manifest: ExtensionManifest): SettingDecl[] {
 /** A stored value if the setting offers it, otherwise its default. */
 export function validValue(decl: SettingDecl, value: unknown): SettingValue {
 	if (decl.type === "boolean") return typeof value === "boolean" ? value : decl.default;
+	if (decl.type === "colours") return decl.valid(value) ? value : decl.default;
 	return typeof value === "string" && decl.choices.some((c) => c.value === value)
 		? value
 		: decl.default;

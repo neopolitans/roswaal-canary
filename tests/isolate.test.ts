@@ -297,7 +297,7 @@ describe("the grid", () => {
 		expect(flatness([1, -1, 1])).toBe(1);
 	});
 
-	it("marks each copy's cell: its box but for the original's, and its shade", () => {
+	it("shades the ground under each copy, the original's too", () => {
 		const cell = (x: number) => ({
 			centre: [x, 2, 0],
 			halves: [
@@ -308,7 +308,7 @@ describe("the grid", () => {
 		});
 		const marks = new Marks([0, 0, 0]);
 		markCells(marks, [cell(0), cell(2), cell(4)], 0);
-		expect(marks.build().length).toBe((3 + 2 * 12) * MARK_FLOATS);
+		expect(marks.build().length).toBe(3 * MARK_FLOATS);
 	});
 });
 

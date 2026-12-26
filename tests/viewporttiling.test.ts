@@ -5,6 +5,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { requestTile, setTileStarter, takeTileAsked, tileChange } from "../src/app/placeTile.js";
+import { HANDLE_THICK, HandleBuilder } from "../src/extensions/placeEditor/app/viewport/handles.js";
 import {
 	GhostScene,
 	ghostPiece,
@@ -12,6 +13,7 @@ import {
 } from "../src/extensions/placeEditor/app/viewport/tileGhosts.js";
 import {
 	blockOf,
+	type TileHandle,
 	type TileHost,
 	TileSession,
 	tilePiece,
@@ -22,6 +24,7 @@ import {
 	SCENE_KINDS,
 	SCENE_STRIDE,
 } from "../src/extensions/placeEditor/core/scene.js";
+import { STANDARD_GIZMOS } from "../src/extensions/placeEditor/gizmoColours.js";
 
 const row = (id: number, size: number[], at: number[], colour = 0xff0000ff, look = 5) => [
 	size[0],
@@ -177,6 +180,7 @@ describe("a session", () => {
 			// A page whose pixels are studs, looked at straight on.
 			ray: (x, y) => [x / 100, y / 100, -1],
 			gizmoSize: () => 1,
+			colours: () => STANDARD_GIZMOS,
 			meshTriangles: () => 0,
 			redraw: () => undefined,
 			make: (moves) =>
@@ -232,6 +236,41 @@ describe("a session", () => {
 		session.release();
 		expect(session.getState().recipe.gap).toBe(1.5);
 		expect(session.drop()).toBe(false);
+	});
+
+	it("outlines each copy where it would be, and none once it is over", () => {
+		const { session } = start();
+		session.set("n", 3);
+		const boxes = session.copyBoxes();
+		expect(boxes.length).toBe(2 * SCENE_STRIDE);
+		expect(boxes[SCENE_STRIDE + 9] - boxes[9]).toBeCloseTo(8);
+		session.end();
+		expect(session.copyBoxes().length).toBe(0);
+	});
+
+	it("draws the handle under the pointer or held thicker, and the others thinner beside one held", () => {
+		const { session, host } = start();
+		const thick = (hover?: TileHandle) => {
+			const built = new HandleBuilder();
+			session.draw(built, host.eye(), hover);
+			// The Count arrow's shaft, along X, and the others'.
+			const { cylinder } = built.build(host.eye());
+			const rows = Array.from({ length: cylinder.length / SCENE_STRIDE }, (_, i) =>
+				cylinder.subarray(i * SCENE_STRIDE, (i + 1) * SCENE_STRIDE),
+			);
+			const across = (r: Float32Array) => Math.hypot(r[3], r[4], r[5]);
+			const count = rows.filter((r) => Math.abs(r[0]) > 1e-3).map(across);
+			const rest = rows.filter((r) => Math.abs(r[0]) <= 1e-3).map(across);
+			return [Math.max(...count), Math.min(...rest)];
+		};
+		const [count, rest] = thick();
+		const [hovered, beside] = thick("n");
+		expect(hovered / count).toBeCloseTo(HANDLE_THICK.hot);
+		expect(beside).toBeCloseTo(rest);
+		session.begin("n", 36, 0);
+		const [held, aside] = thick();
+		expect(held / count).toBeCloseTo(HANDLE_THICK.hot);
+		expect(aside / rest).toBeCloseTo(HANDLE_THICK.aside);
 	});
 
 	it("sends once however often Make is pressed, takes no change meanwhile, and is there again if refused", async () => {

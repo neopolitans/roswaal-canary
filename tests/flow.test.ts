@@ -5,6 +5,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { pathStrands } from "../src/core/flow/paths.js";
 import { BLOCK, type FlowPiece, PIECE_STRIDE, PieceWriter } from "../src/core/flow/pieces.js";
 import {
 	type FlowShape,
@@ -17,6 +18,7 @@ import {
 	readRecipe,
 	writeRecipe,
 } from "../src/core/flow/recipe.js";
+import { ringNet } from "../src/core/flow/rings.js";
 import { shapePieces, writeShape } from "../src/core/flow/shape.js";
 import { loopRound } from "../src/core/flow/tie.js";
 import {
@@ -102,14 +104,37 @@ describe("the geometry, against the script it came from", () => {
 		} satisfies FlowShape);
 		expect(apart(shapePieces(f), Flow.pieces(f), "blocks")).toBeLessThan(1e-5);
 	});
-	it("leaves a shape with open gaps as it was at first, before curves, loops and strands", () => {
+	it("leaves a smooth shape with open gaps as it was at first, before curves, loops and strands", () => {
+		// Without corners: pieces did not end on those then.
+		const smooth = <F extends FlowShape>(f: F): F => {
+			for (const one of f.type === "path" ? f.pts : f.type === "rings" ? f.rings : [])
+				one.sharp = undefined;
+			return f;
+		};
 		let most = 0;
-		for (const [seed, f] of each((s) => someRings(s, { skin: "loose", close: false })))
+		for (const [seed, f] of each((s) => smooth(someRings(s, { skin: "loose", close: false }))))
 			most = Math.max(most, apart(shapePieces(f), First.pieces(f), `rings ${seed}`));
 		for (const shape of ["plate", "rope", "scale"] as const)
-			for (const [seed, f] of each((s) => somePath(s, { shape, close: false })))
+			for (const [seed, f] of each((s) => smooth(somePath(s, { shape, close: false }))))
 				most = Math.max(most, apart(shapePieces(f), First.pieces(f), `path ${seed}`));
 		expect(most).toBeLessThan(1e-5);
+	});
+	it("ends a piece on every corner of a line, and a row on every crease", () => {
+		for (const make of [zigzag, someLoop]) {
+			for (let seed = 0; seed < SOME; seed++) {
+				const f = make(seed, { locks: 1 });
+				const [{ joints }] = pathStrands(f);
+				for (const q of f.pts.filter((one) => one.sharp))
+					expect(Math.min(...joints.map((p) => length(sub(p, q.p))))).toBeLessThan(1e-6);
+			}
+		}
+		for (let seed = 0; seed < SOME; seed++) {
+			const f = someRings(seed);
+			const { points, n, rows } = ringNet(f);
+			const levels = Array.from({ length: rows + 1 }, (_, i) => points[i * n * 3 + 1]);
+			for (const { y } of f.rings.filter((ring) => ring.sharp))
+				expect(Math.min(...levels.map((v) => Math.abs(v - y)))).toBeLessThan(1e-6);
+		}
 	});
 	it("takes two colours and the same two as stops alike, and flat curves as the numbers they hold", () => {
 		for (const [seed, f] of each(someRings, 20)) {

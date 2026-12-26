@@ -153,6 +153,8 @@ describe("the place's shader", () => {
 	 * A new place's Sky lights a face by the way it turns (skyTilt, ambient.w:
 	 * 0 under any other), and the ways to the sky count as SKY_COUNTS says, held
 	 * to 1 (1.1.0-rc.33, 25 Dec 2026): what the sky lights is brighter by walls.
+	 * The handles' and lines' entry points are gizmoDraw.ts's own, out of this
+	 * text (1.1.0-rc.33, 26 Dec 2026); nothing a part is drawn by changed.
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -161,12 +163,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			106467,
-			"31c3f62ad5b808cd236e6b0936a0f59882aab552750dbda17d25b996e633f0a7",
+			104007,
+			"3e132f3b19f815e3035853ced4ed87f55b2aecf4eb5e0b39aaa1708c54f71986",
 		]);
 		expect(hash(true)).toEqual([
-			106483,
-			"12a4d64a16ffb983d5108c44bbb37535380fa4e17db188bf0a432a3e8d517249",
+			104023,
+			"a3b74f75524eb314202513edbbd65b30acbf92b97fad61603b5a0e02c5e566a8",
 		]);
 	});
 });

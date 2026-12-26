@@ -692,7 +692,10 @@ export function readFlow(model: RbxInstance): FlowMade | { problem: string } | n
 	const having = (prop: string, was: unknown) =>
 		pieces.filter((part) => {
 			const value = part.props.get(prop)?.value;
-			return value !== undefined && value !== was;
+			if (value === undefined || value === was) return false;
+			// An XML place writes a number short of its last digit.
+			const near = typeof value === "number" && typeof was === "number";
+			return !(near && Math.abs(value - was) < 1e-6);
 		}).length;
 	for (const [prop, was, words] of [
 		...KEPT,

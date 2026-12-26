@@ -1,0 +1,162 @@
+/**
+ * Brushes that make water: waves, falls, ripples and swell. Each is a shape of
+ * its own and not a line of pieces, so what such a brush holds is that shape's
+ * style, and a stroke says where it goes.
+ */
+
+import {
+	FALL_STYLE,
+	type FallStyle,
+	type FlowShape,
+	RIPPLES_STYLE,
+	type RipplesStyle,
+	readRecipe,
+	SWELL_STYLE,
+	type SwellStyle,
+	WAVE_STYLE,
+	type WaterShape,
+	type WaveStyle,
+} from "./recipe.js";
+
+export const WATER_KINDS = ["wave", "fall", "ripples", "swell"] as const;
+export type WaterKind = (typeof WATER_KINDS)[number];
+
+interface WaterStyles {
+	wave: WaveStyle;
+	fall: FallStyle;
+	ripples: RipplesStyle;
+	swell: SwellStyle;
+}
+/** How each kind of water starts. */
+export const WATER_STYLES: Readonly<WaterStyles> = {
+	wave: WAVE_STYLE,
+	fall: FALL_STYLE,
+	ripples: RIPPLES_STYLE,
+	swell: SWELL_STYLE,
+};
+
+interface WaterBrushOf<K extends WaterKind> {
+	id: string;
+	name: string;
+	note?: string;
+	by?: string;
+	kind: K;
+	s: WaterStyles[K];
+	/** What a pen changes of it: nothing yet. Here so that both sorts of brush can be asked alike. */
+	pen: Record<string, never>;
+	penEnds: boolean;
+	steady: { live: number; end: number };
+	extra?: Record<string, unknown>;
+}
+export type WaterBrush = { [K in WaterKind]: WaterBrushOf<K> }[WaterKind];
+
+/** Water of `kind` with `s`, about as large as it is: to show a brush by, and to read a style with. */
+export function waterSample(kind: WaterKind, s: object): unknown {
+	const at = (x: number, y: number, z: number) => ({ p: [x, y, z] });
+	if (kind === "wave")
+		return { type: kind, pts: [at(-16, 0, 5), at(-6, 0, 0), at(6, 0, -1), at(16, 0, 4)], s };
+	if (kind === "fall") return { type: kind, pts: [at(0, 20, 0)], way: [0, 0, 1], s };
+	if (kind === "ripples") return { type: kind, pts: [at(0, 0, 0)], s };
+	return { type: kind, rx: 18, rz: 10, s };
+}
+
+/** `v` as a style of that kind of water, each number in its limits, or why it is not one. */
+export function readWaterStyle<K extends WaterKind>(
+	kind: K,
+	v: object,
+): { style: WaterStyles[K]; problem?: undefined } | { style?: undefined; problem: string } {
+	const { shape, problem } = readRecipe(waterSample(kind, v));
+	return shape ? { style: (shape as WaterShape).s as WaterStyles[K] } : { problem };
+}
+
+/** Water made with `brush`, to show it by. */
+export function waterShape({ kind, s }: WaterBrush): FlowShape | undefined {
+	return readRecipe(waterSample(kind, s)).shape;
+}
+
+/** What each field of a style is called in a file. */
+const LOOKS = [
+	["thickness", "thick"],
+	["clear", "transparency"],
+] as const;
+const FIELDS: { readonly [K in WaterKind]: readonly (readonly [string, keyof WaterStyles[K]])[] } =
+	{
+		wave: [
+			["height", "high"],
+			["depth", "base"],
+			["lean", "lean"],
+			["curl", "curl"],
+			["hollow", "hollow"],
+			["lip", "lip"],
+			["breaks", "breaks"],
+			["ends", "ends"],
+			["pieceLength", "piece"],
+			["rows", "rows"],
+			["foamFrom", "foamAt"],
+			["claws", "claws"],
+			["clawLength", "claw"],
+			["clawHook", "hook"],
+			["lines", "lines"],
+			["drops", "drops"],
+			["vary", "vary"],
+		],
+		fall: [
+			["width", "width"],
+			["drop", "drop"],
+			["speed", "speed"],
+			["spread", "spread"],
+			["strands", "strands"],
+			["parting", "part"],
+			["folds", "fold"],
+			["beforeTheEdge", "run"],
+			["rows", "rows"],
+			["foamFrom", "foamAt"],
+			["splash", "splash"],
+			["splashHeight", "leap"],
+			["ripples", "ripples"],
+			["vary", "vary"],
+		],
+		ripples: [
+			["rings", "rings"],
+			["firstRing", "first"],
+			["apart", "gap"],
+			["width", "width"],
+			["thinner", "thin"],
+			["broken", "broken"],
+			["wakeOpens", "open"],
+			["pieceLength", "piece"],
+			["vary", "vary"],
+		],
+		swell: [
+			["height", "high"],
+			["crestToCrest", "long"],
+			["way", "way"],
+			["sharp", "sharp"],
+			["pieceLength", "piece"],
+			["foamFrom", "foamAt"],
+			["vary", "vary"],
+		],
+	};
+/** Every field of `kind` by its name in a file and in a recipe, bar its colours and its curves. */
+export const waterFields = (kind: WaterKind): readonly (readonly [string, string])[] => [
+	...FIELDS[kind],
+	...LOOKS,
+];
+
+/** The curves of `kind`, by their names in a file and in a recipe. */
+export const WATER_CURVES: Readonly<Record<WaterKind, readonly (readonly [string, string])[]>> = {
+	wave: [
+		["height", "high"],
+		["depth", "base"],
+		["lean", "lean"],
+		["curl", "curl"],
+		["hollow", "hollow"],
+		["lip", "lip"],
+	],
+	fall: [
+		["width", "width"],
+		["thickness", "thick"],
+	],
+	ripples: [],
+	swell: [],
+};

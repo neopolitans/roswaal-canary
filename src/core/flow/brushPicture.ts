@@ -1,10 +1,12 @@
 /** A brush as a small picture: one line drawn with it, thin to thick to thin, on nothing. */
 
-import { type Brush, type Stroke, styleOf } from "./brush.js";
+import { type Stroke, styleOf } from "./brush.js";
+import type { AnyBrush } from "./brushFile.js";
 import { drawPieces, type PictureView } from "./picture.js";
 import { PieceWriter } from "./pieces.js";
 import { type FlowShape, readRecipe, type Vec } from "./recipe.js";
 import { writeShape } from "./shape.js";
+import { waterShape } from "./waterBrush.js";
 
 const PLACES = 90;
 /** The line every brush is shown with, `long` studs from end to end. */
@@ -41,11 +43,15 @@ export function pictureOf(
 
 /** `brush` as a picture. The same one gives the same dots. */
 export function brushPicture(
-	brush: Brush,
+	brush: AnyBrush,
 	width: number,
 	height: number,
 	view: PictureView = {},
 ): Uint8ClampedArray<ArrayBuffer> {
+	if (brush.kind) {
+		const water = waterShape(brush);
+		return pictureOf(water ? [water] : [], width, height, view);
+	}
 	const { s } = brush;
 	const wide = Math.max(s.w0, s.w1, s.w2, ...(s.curves?.width ?? []).map((q) => q.v));
 	// Copies are as long as they are: some of each are to be seen.

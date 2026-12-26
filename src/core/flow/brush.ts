@@ -43,6 +43,8 @@ export interface Brush {
 	/** Short, and its own among those it is kept with. */
 	id: string;
 	name: string;
+	/** Only a brush that makes water has one: `waterBrush.ts`. */
+	kind?: undefined;
 	note?: string;
 	by?: string;
 	s: PathStyle;

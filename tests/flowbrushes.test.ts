@@ -1,7 +1,7 @@
 /** Roswaal's own brushes, and the small pictures of them. */
 
 import { describe, expect, it } from "vitest";
-import { type Stroke, styleOf } from "../src/core/flow/brush.js";
+import { type Brush, type Stroke, styleOf } from "../src/core/flow/brush.js";
 import { OWN_BRUSHES } from "../src/core/flow/brushes.js";
 import { readBrushes, writeBrushes } from "../src/core/flow/brushFile.js";
 import { brushPicture } from "../src/core/flow/brushPicture.js";
@@ -50,7 +50,7 @@ describe("the brushes there are to start with", () => {
 			read.set.brushes.forEach((b, i) => {
 				const own = set.brushes[i];
 				expect(b).toEqual({ ...own, s: b.s });
-				const [x, y] = [b, own].map((one) => tidy(styleOf(one, stroke) as PathShape));
+				const [x, y] = [b as Brush, own].map((one) => tidy(styleOf(one, stroke) as PathShape));
 				expect(x).toEqual(y);
 			});
 		}

@@ -237,6 +237,7 @@ export interface MapWhere {
 	keys: boolean;
 	selected: number;
 	undoes: boolean;
+	redoes: boolean;
 	wheel: "zoom" | "pan";
 }
 
@@ -245,7 +246,10 @@ export function mapGestures(where: MapWhere, ask: Ask): Gesture[] {
 	if (ask.dropping) return [];
 	const needs: Partial<Record<GraphKey, number>> = { align: 2, delete: 1 };
 	const works = (key: GraphKey) =>
-		where.keys && where.selected >= (needs[key] ?? 0) && (key !== "undo" || where.undoes);
+		where.keys &&
+		where.selected >= (needs[key] ?? 0) &&
+		(key !== "undo" || where.undoes) &&
+		(key !== "redo" || where.redoes);
 	const keys = keysOf(ask, mapKey, works, where.selected).map((g) =>
 		g.say === KEYS.realign.say ? { ...g, say: "Realign the map" } : g,
 	);

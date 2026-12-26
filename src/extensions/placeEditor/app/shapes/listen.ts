@@ -4,6 +4,7 @@
  */
 
 import { isKeyed, isSpace, listenSpace } from "../../../../app/heldView.js";
+import { whichKey } from "../../../../app/whichKey.js";
 import { shapeKey } from "./gestures.js";
 import type { HandEvent, Hands } from "./hands.js";
 import type { ShapesSession } from "./session.js";
@@ -168,7 +169,7 @@ export function listenKeys<K extends string>(
 		if (key && ACTS.includes(key) && aside) return;
 		// Group, Ungroup, Insert and Rename would change the place under the shapes.
 		const waits =
-			((e.ctrlKey || e.metaKey) && ["g", "u", "i"].includes(e.key.toLowerCase())) ||
+			((e.ctrlKey || e.metaKey) && ["g", "u", "i"].includes(whichKey(e))) ||
 			(e.key === "F2" && !e.shiftKey);
 		if (!key && !waits) return;
 		if (key) run[key as Exclude<K, "hold">]?.(e.repeat);
@@ -177,8 +178,8 @@ export function listenKeys<K extends string>(
 	};
 	const up = (e: KeyboardEvent) => {
 		if (e.key === "Shift") session.evened(false);
-		if (e.key.toLowerCase() === "g") session.grid.hold(false);
-		if ("[]{}".includes(e.key)) session.settle();
+		if (whichKey(e) === "g") session.grid.hold(false);
+		if ("[]{}".includes(whichKey(e))) session.settle();
 	};
 	const lost = () => session.grid.hold(false);
 	const spaced = listenSpace(

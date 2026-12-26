@@ -5,6 +5,7 @@
  * button) is here to be shown; `hands.ts` hears those.
  */
 
+import type { KeyPress } from "../../../../app/keys.js";
 import {
 	type Act,
 	type Ask,
@@ -13,6 +14,7 @@ import {
 	type Mod,
 	type Gesture as Shown,
 } from "../../../../app/showkeys/gestures.js";
+import { whichKey } from "../../../../app/whichKey.js";
 import type { SculptTool } from "./sculpture.js";
 
 export type ShapeKey =
@@ -121,10 +123,6 @@ export const keyOf = <K extends string>(
 ): string => table.find((one) => one.key === key)?.keys.join("+") ?? "";
 export const keyFor = (key: ShapeKey): string => keyOf(GESTURES, key);
 
-type Pressed = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey"> & {
-	code?: string;
-};
-
 const NAMES: Record<string, string> = {
 	" ": "Space",
 	Escape: "Esc",
@@ -133,17 +131,16 @@ const NAMES: Record<string, string> = {
 };
 
 /** Which of them a key pressed is; null for none. */
-export const shapeKey = (e: Pressed): ShapeKey | null => pressedIn(GESTURES, e);
+export const shapeKey = (e: KeyPress): ShapeKey | null => pressedIn(GESTURES, e);
 
 /** Which one of `table` a key pressed is. */
 export function pressedIn<K extends string>(
 	table: readonly Pick<Gesture<K>, "keys" | "key">[],
-	e: Pressed,
+	e: KeyPress,
 ): K | null {
 	if (e.altKey) return null;
-	// A number by its place: on some keyboards what is typed there is another sign.
-	const digit = !e.shiftKey && /^(?:Digit|Numpad)(\d)$/.exec(e.code ?? "")?.[1];
-	const name = digit || (NAMES[e.key] ?? (e.key.length === 1 ? e.key.toUpperCase() : e.key));
+	const typed = whichKey(e);
+	const name = NAMES[typed] ?? (typed.length === 1 ? typed.toUpperCase() : typed);
 	const mod = e.ctrlKey || e.metaKey;
 	// Redo by its other keys.
 	const again = mod && e.shiftKey && name === "Z" && table.find(({ key }) => key === "redo");

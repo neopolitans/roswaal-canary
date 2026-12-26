@@ -339,7 +339,7 @@ describe("what a graph and a node map say", () => {
 			"meta+click a node: Add to the selection",
 		);
 		expect(addsToMap(flagsOf(["meta"]))).toBe(true);
-		const map = { keys: true, selected: 0, undoes: false, wheel: "zoom" as const };
+		const map = { keys: true, selected: 0, undoes: false, redoes: false, wheel: "zoom" as const };
 		expect(mapGestures(map, mac).map(line)).toContain("meta+click a card: Add to the selection");
 	});
 
@@ -382,7 +382,8 @@ describe("what a graph and a node map say", () => {
 		expect(k("a")).toBe("align");
 		expect(k("a", "ctrl")).toBe("selectAll");
 		expect(k("Backspace")).toBe("delete");
-		expect(mapKey({ key: "Z", ...flagsOf(["ctrl", "shift"]) })).toBe("undo");
+		expect(mapKey({ key: "Z", ...flagsOf(["ctrl", "shift"]) })).toBe("redo");
+		expect(mapKey({ key: "y", ...flagsOf(["ctrl"]) })).toBe("redo");
 		expect(mapKey({ key: "a", ...flagsOf(["alt"]) })).toBeNull();
 	});
 });

@@ -53,6 +53,7 @@ import { pinColor } from "../palette.js";
 import type { Preferences } from "../preferences.js";
 import { TypePicker } from "../TypePicker.jsx";
 import { useDialogs } from "../useDialogs.js";
+import { whichKey } from "../whichKey.js";
 import {
 	addPin,
 	type Draft,
@@ -451,7 +452,7 @@ export function NodeEditor({
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			if (!showing()) return;
-			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+			if ((e.ctrlKey || e.metaKey) && whichKey(e) === "s") {
 				e.preventDefault();
 				void save();
 			}

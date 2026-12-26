@@ -8,6 +8,7 @@
  */
 
 import type { KeyPress } from "./keys.js";
+import { whichKey } from "./whichKey.js";
 
 /** The modifiers a pointer or wheel event carries. */
 export type Modifiers = Pick<KeyPress, "shiftKey" | "ctrlKey" | "altKey" | "metaKey">;
@@ -103,7 +104,7 @@ export type GraphKey =
 
 /** The graph's key map: the editor's canvas, and Node Design's for the part it takes. */
 export function graphKey(e: KeyPress): GraphKey | null {
-	const key = e.key.toLowerCase();
+	const key = whichKey(e);
 	if (e.key === "Delete" || e.key === "Backspace") return "delete";
 	if (e.ctrlKey || e.metaKey) {
 		if (key === "z") return e.shiftKey ? "redo" : "undo";
@@ -128,12 +129,13 @@ const WITH_CTRL: Readonly<Record<string, GraphKey>> = {
 
 const ALONE: Readonly<Record<string, GraphKey>> = { a: "align", c: "comment", p: "preview" };
 
-/** What a key asks of a node map, which has fewer: Shift does not turn its undo round. */
+/** What a key asks of a node map, which has fewer. */
 export function mapKey(e: KeyPress): GraphKey | null {
-	const key = e.key.toLowerCase();
+	const key = whichKey(e);
 	if (e.key === "Delete" || e.key === "Backspace") return "delete";
 	if (e.ctrlKey || e.metaKey) {
-		if (key === "z") return "undo";
+		if (key === "z") return e.shiftKey ? "redo" : "undo";
+		if (key === "y") return "redo";
 		if (key === "a") return "selectAll";
 		return e.shiftKey && key === "l" ? "realign" : null;
 	}

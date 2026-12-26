@@ -1,3 +1,5 @@
+import type { WhichKey } from "./whichKey.js";
+
 /**
  * Where a keyboard shortcut must not fire.
  *
@@ -40,8 +42,7 @@ export function isTextEntry(target: EventTarget | null): boolean {
 }
 
 /** The keys a key event needs, so a test can make one without a DOM. */
-export interface KeyPress {
-	key: string;
+export interface KeyPress extends WhichKey {
 	shiftKey: boolean;
 	ctrlKey: boolean;
 	altKey: boolean;

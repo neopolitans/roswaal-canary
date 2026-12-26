@@ -9,6 +9,7 @@
  */
 
 import { type HeldMove, heldMove } from "../heldView.js";
+import { type WhichKey, whichKey } from "../whichKey.js";
 
 export type Mod = "ctrl" | "meta" | "alt" | "shift";
 
@@ -86,8 +87,11 @@ export function flagsOf(mods: readonly Mod[]): {
 
 const BUTTON: Partial<Record<Act, number>> = { drag: 1, rightDrag: 2, middleDrag: 4 };
 
-/** A `KeyboardEvent.key` as a cap's `key` is written. */
-export const typedAs = (key: string): string => (key.length === 1 ? key.toUpperCase() : key);
+/** A key pressed, as a cap's `key` is written. */
+export const typedAs = (e: WhichKey): string => {
+	const key = whichKey(e);
+	return key.length === 1 ? key.toUpperCase() : key;
+};
 
 /** Whether a cap is down now. */
 export function capDown(cap: Cap, holding: Holding): boolean {
@@ -156,7 +160,7 @@ export function gestureOfKey(
 	press: { key: string; code: string },
 	mods: readonly Mod[],
 ): Gesture | undefined {
-	const key = typedAs(press.key);
+	const key = typedAs(press);
 	return gestures.find(
 		(g) =>
 			g.mods.length === mods.length &&

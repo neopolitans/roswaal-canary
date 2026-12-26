@@ -17,7 +17,16 @@ import {
 	type PenChange,
 	type PenSays,
 } from "./brush.js";
-import { type CurveStop, PATH_STYLE, type PathStyle, readStyle } from "./recipe.js";
+import {
+	type CurveStop,
+	PATH_STYLE,
+	type PathStyle,
+	readStyle,
+	type Tip,
+	type TipPart,
+	type Tips,
+} from "./recipe.js";
+import { tipWidth } from "./tips.js";
 
 /** Raised only when an older Roswaal could not read a newer one's. */
 export const BRUSH_VERSION = 1;
@@ -27,6 +36,8 @@ export const BRUSH_LIMITS = {
 	brushes: 500,
 	name: 80,
 	note: 1000,
+	/** Letters of a model file inside, about three bytes to four. */
+	model: 5_600_000,
 } as const;
 
 export interface BrushSet {
@@ -112,6 +123,8 @@ const KNOWN = new Set([
 	"by",
 	...LOOK.map(([file]) => file),
 	"colours.along",
+	"tips",
+	"model",
 	"taper.start",
 	"taper.end",
 	"taper.pen",
@@ -193,6 +206,61 @@ export const idFrom = (name: string): string =>
 		.slice(0, 48)
 		.replace(/-+$/, "") || "brush";
 
+/** What a part of a tip is called in a file, by its number in a recipe. */
+const FORMS = ["block", "wedge", "cylinder", "ball"];
+/** A file's tips as a recipe has them, unread. */
+function tipsIn(v: Loose): Loose {
+	const parts = (one: unknown) =>
+		isObject(one)
+			? {
+					g: one.form === undefined ? 0 : FORMS.indexOf(String(one.form)),
+					p: one.place,
+					r: one.axes,
+					s: one.size,
+					c: one.colour,
+					box: one.onlyItsBox,
+				}
+			: one;
+	return {
+		list: Array.isArray(v.list)
+			? v.list.map((one) =>
+					isObject(one)
+						? {
+								name: one.name,
+								size: one.size,
+								often: one.often,
+								parts: Array.isArray(one.parts) ? one.parts.map(parts) : undefined,
+							}
+						: one,
+				)
+			: undefined,
+		order: v.order,
+		fit: v.fit,
+		gap: v.gap,
+		up: v.up,
+		turn: v.turn,
+		at: v.heldBy,
+		upright: v.upright,
+	};
+}
+function tipsOut({ list, at, ...rest }: Tips): Loose {
+	const part = ({ g = 0, p, r, s, c, box }: TipPart) => ({
+		form: FORMS[g],
+		place: p,
+		...(r ? { axes: r } : {}),
+		size: s,
+		colour: c,
+		...(box ? { onlyItsBox: true } : {}),
+	});
+	const tip = ({ name, size, often, parts }: Tip) => ({
+		name,
+		size,
+		...(often === undefined ? {} : { often }),
+		parts: parts.map(part),
+	});
+	return { ...rest, ...(at ? { heldBy: at } : {}), list: list.map(tip) };
+}
+
 const three = (v: number) => Math.round(v * 1000) / 1000;
 
 /** Reads one brush, saying into `notes` what was put right. */
@@ -263,7 +331,19 @@ function brushIn(v: unknown, notes: string[]): Brush | null {
 		else if (at(v, `curves.${file}`) !== undefined) wrong(`curves.${file} is not a curve`);
 	}
 	if (Object.keys(curves).length) style.curves = curves;
-	const s = readStyle(style).style ?? PATH_STYLE;
+	const tips = at(v, "tips");
+	if (isObject(tips)) set("tips", tipsIn(tips), "tips");
+	else if (tips !== undefined) wrong("tips is not a list of tips");
+	const s = { ...(readStyle(style).style ?? PATH_STYLE) };
+	// Copies are the size they were made, where the file does not say how wide.
+	if (s.tips)
+		for (const key of ["w0", "w1", "w2"] as const)
+			if (style[key] === undefined) s[key] = tipWidth(s.tips);
+	let model = at(v, "model");
+	if (model !== undefined && !isModel(model)) {
+		wrong("the model in it cannot be read, or is too large");
+		model = undefined;
+	}
 
 	const pen: PenAnswers = {};
 	for (const says of PEN_SAYS)
@@ -303,9 +383,17 @@ function brushIn(v: unknown, notes: string[]): Brush | null {
 			live: number("steadiness.drawing", [0, 1], NEW_BRUSH.steady.live),
 			end: number("steadiness.after", [0, 1], NEW_BRUSH.steady.end),
 		},
+		...(model === undefined ? {} : { model: model as string }),
 		...(extra ? { extra } : {}),
 	};
 }
+
+/** Whether it is base64 no longer than it may be. What it holds is looked at by whoever opens it. */
+const isModel = (v: unknown): boolean =>
+	typeof v === "string" &&
+	v.length > 0 &&
+	v.length <= BRUSH_LIMITS.model &&
+	/^[A-Za-z0-9+/]+={0,2}$/.test(v);
 
 /** A curve of a file as a recipe has them; `at`, `value` and `spread` in one for `t`, `v` and `e` in the other. */
 function curveIn(v: unknown): { t: unknown; v: unknown; e?: unknown }[] | undefined {
@@ -323,7 +411,7 @@ function curveIn(v: unknown): { t: unknown; v: unknown; e?: unknown }[] | undefi
 const curveOut = (stops: readonly CurveStop[]) =>
 	stops.map(({ t, v, e }) => ({ at: t, value: v, ...(e ? { spread: e } : {}) }));
 
-function brushOut({ id, name, note, by, s, pen, penEnds, steady, extra }: Brush): Loose {
+function brushOut({ id, name, note, by, s, pen, penEnds, steady, model, extra }: Brush): Loose {
 	const out: Loose = { id, name };
 	put(out, "note", note);
 	put(out, "by", by);
@@ -333,6 +421,7 @@ function brushOut({ id, name, note, by, s, pen, penEnds, steady, extra }: Brush)
 		"colours.along",
 		s.colours ? s.colours.map(({ t, c }) => ({ at: t, colour: c })) : [s.c1, s.c2],
 	);
+	if (s.tips) put(out, "tips", tipsOut(s.tips));
 	const { start, end } = s.taper ?? {};
 	for (const [path, one] of [
 		["taper.start", start],
@@ -358,6 +447,7 @@ function brushOut({ id, name, note, by, s, pen, penEnds, steady, extra }: Brush)
 			});
 		}
 	out.steadiness = { drawing: steady.live, after: steady.end };
+	put(out, "model", model);
 	return merged(out, extra);
 }
 

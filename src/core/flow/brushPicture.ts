@@ -48,7 +48,9 @@ export function brushPicture(
 ): Uint8ClampedArray<ArrayBuffer> {
 	const { s } = brush;
 	const wide = Math.max(s.w0, s.w1, s.w2, ...(s.curves?.width ?? []).map((q) => q.v));
-	const long = Math.min(LONG[1], Math.max(LONG[0], wide * 10));
+	// Copies are as long as they are: some of each are to be seen.
+	const each = s.tips ? Math.max(...s.tips.list.map(({ size }) => Math.max(...size))) * 6 : 0;
+	const long = Math.min(LONG[1], Math.max(LONG[0], wide * 10, each));
 	const line = styleOf(brush, sampleStroke(long));
 	const { shape } = readRecipe(line);
 	return pictureOf(shape ? [shape] : [], width, height, { to: [0.12, 1, 0.8], ...view });

@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { type Brush, type Stroke, styleOf } from "../src/core/flow/brush.js";
+import { ON_THE_GROUND } from "../src/core/flow/brushes/tags.js";
 import { OWN_BRUSHES } from "../src/core/flow/brushes.js";
 import { readBrushes, writeBrushes } from "../src/core/flow/brushFile.js";
 import { brushPicture } from "../src/core/flow/brushPicture.js";
@@ -44,6 +45,12 @@ describe("the brushes there are to start with", () => {
 	it("each have words they are found by, and are in no more sets than can be looked through", () => {
 		for (const b of all) expect(b.tags?.length, b.name).toBeGreaterThan(2);
 		expect(OWN_BRUSHES.length).toBeLessThanOrEqual(16);
+	});
+	it("lie on the floor where they are of the ground, and not where they hang or are worn", () => {
+		const ids = new Set(all.filter((b) => b.ground).map((b) => b.id));
+		expect(ids).toEqual(ON_THE_GROUND);
+		for (const id of ["cobbles", "stairs", "petals"]) expect(ids).toContain(id);
+		for (const id of ["bunting", "silk", "clouds"]) expect(ids).not.toContain(id);
 	});
 	it("keep the ids they are saved by where their names were changed", () => {
 		const name = (id: string) => all.find((b) => b.id === id)?.name;

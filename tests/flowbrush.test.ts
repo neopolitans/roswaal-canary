@@ -311,6 +311,22 @@ describe("brushes that make water", () => {
 });
 
 describe("a brush of several lines in a file", () => {
+	it("keeps whether it is of the ground, and how its steps rise and reach down", () => {
+		const part = { form: "block", place: [0, 0, 0], size: [3, 1, 1], colour: "#808080" };
+		const list = [{ name: "Step", size: [3, 1, 1], parts: [{ ...part, reachesDown: true }] }];
+		const text = file([
+			{ name: "Steps", ground: true, tips: { list, rise: 0.5 } },
+			{ name: "Told Not To", ground: false },
+			{ name: "Wrong", ground: "yes" },
+		]);
+		const read = readBrushes(text);
+		const [steps, not, wrong] = read.set?.brushes as Brush[];
+		expect([steps.ground, not.ground, wrong.ground]).toEqual([true, false, undefined]);
+		expect(steps.s.tips).toMatchObject({ rise: 0.5, list: [{ parts: [{ down: true }] }] });
+		expect(sizedStyle(steps.s, 2).tips?.rise).toBe(1);
+		const again = readBrushes(writeBrushes(read.set as never)).set?.brushes;
+		expect(again).toEqual(read.set?.brushes);
+	});
 	it("keeps what is not known of a line laid along with it, and the words it is found by", () => {
 		const one = {
 			name: "Fence",
@@ -322,6 +338,7 @@ describe("a brush of several lines in a file", () => {
 		const b = read.set?.brushes[0] as Brush;
 		expect(b.tags).toEqual(["garden", "wood", "x".repeat(24)]);
 		expect(b.s.also?.map((s) => s.shape)).toEqual(["bead", "plate"]);
+		expect(b.ground).toBeUndefined();
 		const again = JSON.parse(writeBrushes(read.set as never)).brushes[0].also;
 		expect(again[0].pieces).toMatchObject({ kind: "bead", polish: 1 });
 		expect(again[1].shine).toBe(true);

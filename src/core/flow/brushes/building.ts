@@ -238,16 +238,16 @@ export const BUILDING = [
 			list: [
 				tip(
 					"Step",
-					[4, 1.2, 1.1],
+					[4, 0.6, 1.1],
 					[
-						block([0, 0.45, -0.04], [4, 0.3, 1.18], "#a8a297"),
-						block([0, -0.15, 0.1], [3.7, 0.9, 0.9], "#8f897e"),
+						block([0, 0.19, 0.02], [4, 0.22, 1.16], "#a8a297"),
+						{ ...block([0, -0.11, 0], [3.7, 0.38, 1.1], "#8f897e"), down: true },
 					],
 				),
 			],
 			upright: true,
 			at: "middle",
-			gap: -0.04,
+			rise: 0.6,
 		},
 		{ strays: { colour: 0.08 } },
 		STILL,
@@ -255,10 +255,10 @@ export const BUILDING = [
 	copied(
 		"Wooden Stairs",
 		{
-			list: [tip("Tread", [3, 0.3, 0.9], [block([0, 0, 0], [3, 0.2, 0.9], CEDAR)])],
+			list: [tip("Tread", [3, 0.6, 1], [block([0, 0.21, 0], [3, 0.18, 1], CEDAR)])],
 			upright: true,
 			at: "middle",
-			gap: 0.12,
+			rise: 0.6,
 		},
 		{
 			strays: { colour: 0.12 },
@@ -273,7 +273,7 @@ export const BUILDING = [
 					locks: 2,
 					spread: 2.9,
 					abreast: true,
-					shift: [0, -0.1],
+					shift: [0, 0.08],
 					upright: true,
 					c1: "#6d4a30",
 					c2: "#6d4a30",

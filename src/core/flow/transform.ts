@@ -141,6 +141,7 @@ function styleSized(s: PathStyle, u: number): PathStyle {
 		curl: s.curl * u,
 		...((s.strands ?? 1) > 1 || s.coil ? { wind: (s.wind ?? 2) / u } : {}),
 		...(s.shift ? { shift: [s.shift[0] * u, s.shift[1] * u] } : {}),
+		...(s.tips?.rise ? { tips: { ...s.tips, rise: s.tips.rise * u } } : {}),
 		...(s.also ? { also: s.also.map((one) => styleSized(one, u)) } : {}),
 	};
 }

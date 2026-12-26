@@ -141,6 +141,9 @@ export class Bend {
 	}
 }
 
+/** As steep as this is a wall, and not a slope to go up. */
+const SHEER = 2.5;
+
 /** A line by distance along it: straight between many points, close enough together to be smooth. */
 export class Line {
 	length = 0;
@@ -173,6 +176,79 @@ export class Line {
 		}
 		this.measure();
 		this.corners = marks.slice(1, -1).map((i) => far[i] / (this.length || 1));
+	}
+
+	/**
+	 * Lifts it the way `up` so that it climbs as steps `rise` high and `pitch`
+	 * long do, from its lower end; how much, at even steps through its points.
+	 *
+	 * Where it climbs as fast by itself it stays. Before something as steep as a
+	 * wall it climbs early enough to come out at the top, twice as steeply if it
+	 * must, and there it ends: those are stairs to a ledge.
+	 */
+	climb(up: readonly number[], rise: number, pitch: number): number[] {
+		this.finer(Math.min(20, Math.ceil(this.length / 0.25 / this.n)));
+		const { points, n } = this;
+		const slope = rise / Math.sqrt(Math.max(pitch, rise * 1.05) ** 2 - rise ** 2);
+		const high = Array.from({ length: n + 1 }, (_, i) =>
+			up.reduce((sum, v, q) => sum + v * points[i * 3 + q], 0),
+		);
+		const from = high[n] < high[0] - rise ? n : 0;
+		const nth = (k: number) => Math.abs(from - k);
+		// How far it is to each from the lower end, seen from above.
+		const far = [0];
+		let sheer = 0;
+		for (let k = 1; k <= n; k++) {
+			const [a, b] = [nth(k - 1), nth(k)];
+			const more = high[b] - high[a];
+			let long = -more * more;
+			for (let q = 0; q < 3; q++) long += (points[b * 3 + q] - points[a * 3 + q]) ** 2;
+			const on = Math.sqrt(Math.max(0, long));
+			far.push(far[k - 1] + on);
+			if (more > on * SHEER) sheer += more;
+		}
+		const top = Math.max(...high);
+		const most = sheer > rise && top - high[nth(n)] < rise ? top : Infinity;
+		let steep = slope * 2;
+		if (sheer > rise)
+			for (let k = 1; k <= n; k++)
+				steep = Math.max(steep, (high[nth(k)] - high[nth(0)]) / (far[k] || Infinity));
+		steep = Math.min(steep, SHEER);
+		const least = high.map((_, k) => high[nth(k)]);
+		if (sheer > rise)
+			for (let k = n - 1; k >= 0; k--)
+				least[k] = Math.max(least[k], least[k + 1] - (far[k + 1] - far[k]) * steep);
+		// The first step is on the ground: it climbs from the middle of that on.
+		const flat = pitch / 2;
+		const lifts = new Array<number>(n + 1);
+		for (let k = 0, last = -Infinity; k <= n; k++) {
+			const on = k ? Math.max(0, far[k] - Math.max(flat, far[k - 1])) : 0;
+			last = Math.max(least[k], Math.min(most, last + on * slope));
+			lifts[nth(k)] = last - high[nth(k)];
+		}
+		lifts.forEach((by, i) => {
+			for (let q = 0; q < 3; q++) points[i * 3 + q] += up[q] * by;
+		});
+		const marks = this.corners.map((share) => this.indexOf(share));
+		this.measure();
+		this.corners = marks.map((i) => this.far[i] / (this.length || 1));
+		return lifts;
+	}
+
+	/** Has `times` as many points, on the line it was. */
+	private finer(times: number): void {
+		if (!(times > 1)) return;
+		const { n, loop, corners } = this;
+		const was = this.points.slice(0, (n + 1) * 3);
+		const points = this.room(n * times, loop);
+		for (let i = 0; i <= n * times; i++) {
+			const a = Math.min(n - 1, Math.floor(i / times));
+			const k = i / times - a;
+			for (let q = 0; q < 3; q++)
+				points[i * 3 + q] = was[a * 3 + q] + (was[a * 3 + 3 + q] - was[a * 3 + q]) * k;
+		}
+		this.measure();
+		this.corners = corners;
 	}
 
 	/** Which of its points is `share` of the way along it. */

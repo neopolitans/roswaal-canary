@@ -467,7 +467,7 @@ function EditRow({
 	state,
 	controller,
 }: Of & { state: ShapesState; controller: ViewportController }) {
-	const { shapes, pick, pickCount, mode, making, at, several, softly } = state;
+	const { shapes, pick, pickCount, mode, making, at, several, softly, every } = state;
 	const { snap, space } = useViewport(controller);
 	const { phone, rails } = useModeForm();
 	const compact = phone || rails;
@@ -554,6 +554,12 @@ function EditRow({
 					title={`${world ? "The world's" : "Its own"} axes`}
 					keys="Ctrl+L"
 					onClick={() => controller.setSpace(world ? "object" : "world")}
+				/>
+				<RowChip
+					label="All points"
+					title="Every point of the line, and not only its ends, its bends and its corners"
+					on={every}
+					onClick={() => session.picks({ every: !every })}
 				/>
 				<RowChip
 					icon="selectAdd"

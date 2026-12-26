@@ -5,6 +5,10 @@
  * of it. Whichever that is, the line looks the same from where one stands: a
  * change of mind about it costs the hand nothing.
  *
+ * What a line is begun on it goes through, there and nowhere else: a part, the
+ * ground, a line that is kept. Only where nothing is under the hand, or no
+ * more than what is far behind all one looks at, is it begun in the air.
+ *
  * Three rules make lines a thing one can walk round: a straight line drawn
  * along one of the ways of what is there runs that way; one from a line to
  * another joins the two; and after the view is turned, the side one looks at
@@ -38,6 +42,8 @@ export interface PlaceView {
 	back: Vec;
 	/** How far off what one looks at is, studs. */
 	readonly dist: number;
+	/** How far off the camera's own middle is, where that is further. */
+	readonly target?: number;
 	/** Studs a pixel is across, one stud into the view. */
 	pixel: number;
 	left: number;
@@ -90,7 +96,8 @@ export interface Touch {
 	/** An end, or a corner; else anywhere along it. */
 	end: boolean;
 	line: SketchLine | null;
-	built: "corner" | "middle" | "side" | "edge" | null;
+	/** "on": anywhere on what is seen under the hand. */
+	built: "corner" | "middle" | "side" | "edge" | "on" | null;
 }
 
 export interface PagePoint {
@@ -262,6 +269,10 @@ function turnsOf(raw: readonly PagePoint[], far: number): number {
 	}
 	return turns;
 }
+/** What is so many times as far off as what one looks at is behind all of it, and nothing a line is begun on. */
+const BEHIND = 2.3;
+/** What a hand goes along runs on by so many pixels at least, and so much of how far the hand went; so much of the way there is on it, within so many studs, and so much of its length; it is asked so many pixels apart, and may be so many off a straight line on the page. */
+const RUN = { least: 44, of: 0.3, share: 0.72, studs: 0.6, off: 0.05, apart: 6, aside: 4 };
 /** So much of a line has to have a place on its flat. */
 const MOST_OF = 0.9;
 
@@ -510,6 +521,37 @@ export class Planes {
 
 	// -- which flat --------------------------------------------------------------------------------
 
+	/** What is seen where a line begins, as what it is begun on; null where that is nothing, or far behind what one looks at. */
+	private seenAt(q: PagePoint): Touch | null {
+		const { dist, target = 0 } = this.view;
+		const h = this.hit(q);
+		if (!h || h.far > Math.max(dist * BEHIND, target)) return null;
+		const p = add(h.p, h.n, 0.02);
+		return { p, n: h.n, at: this.view.page(p), score: 0, end: false, line: null, built: "on" };
+	}
+	/**
+	 * What a line begins on at `q`, of the `touch` found near it there. What is
+	 * right under the hand comes before one that is behind that; and before
+	 * the air on `own`, the flat in hand, but where that is nearer or the same.
+	 */
+	private beginsOn(q: PagePoint, touch: Touch | null, own: Plane | null): Touch | null {
+		if (own?.chosen) return touch;
+		const seen = this.seenAt(q);
+		if (!seen) return touch;
+		const far = (p: V3) => apart(p, this.view.eye);
+		const at = far(seen.p);
+		if (touch) {
+			// An edge of the thing itself is on that side of it, or not much behind.
+			const behind =
+				!touch.line &&
+				far(touch.p) > at + Math.max(this.near * 6, at * 0.04) &&
+				Math.abs(dot(sub(touch.p, seen.p), seen.n ?? this.view.back)) > this.near * 2;
+			return behind ? seen : touch;
+		}
+		const there = own && own.from === this.view ? this.under(own, q.x, q.y) : null;
+		return there && far(there) < at + this.near * 3 ? null : seen;
+	}
+
 	private hit(q: PagePoint): Hit | null {
 		if (q.hit === undefined) {
 			const spot = this.view.seen(q.x, q.y);
@@ -580,7 +622,7 @@ export class Planes {
 		if (!way.straight || way.chord < this.view.height * 0.2) return null;
 		const [a, b] = [raw[0], raw[raw.length - 1]];
 		const h = this.hit(a.y > b.y ? a : b);
-		if (!h || h.n[1] < 0.9 || h.far > this.view.dist * 2.3) return null;
+		if (!h || h.n[1] < 0.9 || h.far > this.view.dist * BEHIND) return null;
 		return this.askew(way.dir, h.p, UP) < 16 ? h.p : null;
 	}
 
@@ -669,13 +711,98 @@ export class Planes {
 				: hits[0] && hits[0].far < dist * 1.4 && hits[0].n[1] < 0.9
 					? hits[0].p
 					: ahead;
-		// In the air: upright, square to the world where one looks nearly along it, else to the
-		// camera; and level from high above.
-		if (Math.abs(back[1]) > Math.sin(1.05)) return this.at(middle, UP);
+		return this.over(this.before(middle), raw);
+	}
+	/** One in the air: upright, square to the world where one looks nearly along it, else to the camera; and level from high above. */
+	private before(p: Vec): Plane {
+		const { back } = this.view;
+		if (Math.abs(back[1]) > Math.sin(1.05)) return this.at(p, UP);
 		const to = level(back) ?? [0, 0, 1];
 		const axis = nearAxis(to);
-		const out = dot(to, axis) > 0.8 ? axis : to;
-		return this.over(this.at(middle, out), raw);
+		return this.at(p, dot(to, axis) > 0.8 ? axis : to);
+	}
+
+	/**
+	 * Which way what a line is begun on runs, where the hand goes along it: a
+	 * rail, an edge, the foot of a wall. Its places lie on one straight line
+	 * from `p`, whatever else the hand went over on its way. Null for none.
+	 */
+	private runsFrom(p: Vec, raw: readonly PagePoint[]): Vec | null {
+		const hits: { p: Vec; at: readonly [number, number]; away: number }[] = [];
+		const [x, y] = this.view.page(p);
+		let last: PagePoint | null = null;
+		for (const q of raw) {
+			if (last && Math.hypot(q.x - last.x, q.y - last.y) < RUN.apart) continue;
+			last = q;
+			const h = this.hit(q);
+			const at = [q.x - x, q.y - y] as const;
+			if (h) hits.push({ p: h.p, at, away: Math.hypot(...at) });
+		}
+		const wide = Math.max(RUN.studs, this.near * 2);
+		let best: Vec | null = null;
+		// Of a curve only a little is as straight as that.
+		let most = Math.max(RUN.least, ...hits.map(({ away }) => away * RUN.of));
+		for (const { p: to, at, away } of hits) {
+			if (away <= most) continue;
+			const way = sub(to, p);
+			const far = long(way);
+			const d = scaled(way, 1 / (far || 1));
+			const near = Math.min(wide, Math.max(0.12, far * RUN.off));
+			// How much of the way there on the page has something on that line, and the middle of all that.
+			const on = new Set<number>();
+			let mean: Vec = [0, 0, 0];
+			let was: number | null = null;
+			for (const one of hits) {
+				const off = sub(one.p, p);
+				const t = dot(off, d);
+				// As straight on the page: a curve laid on the ground is as good as straight there.
+				const aside = Math.abs(one.at[0] * at[1] - one.at[1] * at[0]) / away;
+				const there =
+					one.away <= away &&
+					aside < Math.max(RUN.aside, away * RUN.off * 0.8) &&
+					t > -near &&
+					t < far + near;
+				if (!there || apart(off, scaled(d, t)) >= near) {
+					was = null;
+					continue;
+				}
+				// A quick hand's places are far apart: from one on it to the next it was on it too.
+				const now = Math.floor(one.away / RUN.apart);
+				for (let k = Math.min(was ?? now, now); k <= Math.max(was ?? now, now); k++) on.add(k);
+				was = now;
+				mean = add(mean, off);
+			}
+			if (on.size * RUN.apart >= away * RUN.share) [best, most] = [unit(mean), away];
+		}
+		return best;
+	}
+	/** The flats through `p` that such a way lies on, the one seen the most squarely first; none where it runs no way. */
+	private alongside(p: Vec, raw: readonly PagePoint[]): Plane[] {
+		const d = this.runsFrom(p, raw);
+		if (!d) return [];
+		const { back } = this.view;
+		const facing = unit(add(back, d, -dot(back, d)));
+		// Upright, and level but for how the way itself goes up; one that goes straight up is on neither.
+		const [side, flat] = [cross(d, UP), add(UP, d, -d[1])];
+		const ways = long(side) > 0.25 ? [unit(side), unit(flat)] : [nearAxis(facing), facing];
+		return ways.map((n) => this.at(p, n)).sort((a, b) => this.faces(b.n, p) - this.faces(a.n, p));
+	}
+
+	/** The flat of a line begun on what is seen under the hand, which is through that place whatever comes after. */
+	private upon({ p, n }: Touch, raw: readonly PagePoint[], way: Way): Plane {
+		// All of it on that one side, or round it: there.
+		const first = this.first(raw, way);
+		if (first.skin || (first.held && this.on(first, p))) return first;
+		// Along a rail, say, and off it: the flat has all of that in it.
+		const [along] = this.alongside(p, raw);
+		if (along) return { ...along, held: true };
+		const out = n ?? this.view.back;
+		const own = out[1] > 0.9 && !way.straight ? this.before(p) : this.at(p, out);
+		const plane = { ...this.through(own, p, way, true), held: true };
+		if (out[1] < 0.9) return plane;
+		// Begun on the ground and drawn on below that, on the page: it stands where it is lowest.
+		const foot = this.foot(raw);
+		return foot && Math.abs(foot.p[1] - p[1]) < this.near * 2 ? this.over(plane, raw) : plane;
 	}
 
 	/** What a closed line goes round: what is seen in the middle of it, where that is near and no ground. */
@@ -690,7 +817,7 @@ export class Planes {
 			[0.5, 0.62],
 		]) {
 			const h = this.hit({ x: a + (c - a) * u, y: b + (d - b) * v });
-			if (h && h.n[1] < 0.9 && h.far < this.view.dist * 2.3 && (!best || h.far < best.far))
+			if (h && h.n[1] < 0.9 && h.far < this.view.dist * BEHIND && (!best || h.far < best.far))
 				best = h;
 		}
 		return best?.p ?? null;
@@ -700,7 +827,7 @@ export class Planes {
 	private foot(raw: readonly PagePoint[]): { p: Vec; low: PagePoint } | null {
 		const low = raw.reduce((a, q) => (q.y > a.y ? q : a), raw[0]);
 		const h = this.hit(low);
-		return h && h.n[1] > 0.9 && h.far < this.view.dist * 2.3 ? { p: h.p, low } : null;
+		return h && h.n[1] > 0.9 && h.far < this.view.dist * BEHIND ? { p: h.p, low } : null;
 	}
 	/** `plane` with none of `raw` under the ground it is seen before: else it stands there. */
 	private over(plane: Plane, raw: readonly PagePoint[]): Plane {
@@ -865,7 +992,8 @@ export class Planes {
 		const from = raw[0];
 		const by = this.plane?.chosen ? null : this.by(line, boxOf(raw));
 		const own = by ? by.plane : this.plane;
-		if (line.start === undefined) line.start = this.touch(from.x, from.y, line.reach, own);
+		if (line.start === undefined)
+			line.start = this.beginsOn(from, this.touch(from.x, from.y, line.reach, own), own);
 		let start = line.start;
 		if (start?.line && !start.end && way.length > ENDS && !way.straight) start = null;
 		// Small and round, beside what was drawn just now: a letter, and no curve from there.
@@ -883,7 +1011,8 @@ export class Planes {
 			return { ...laid, plane, same: true, end: end && this.on(plane, end.p) ? end : null };
 		}
 
-		const gable = this.gable(line, start, way);
+		const upon = start?.built === "on" ? start : null;
+		const gable = upon ? null : this.gable(line, start, way);
 		if (gable) return { ...laid, ...gable, same: true };
 		const looked = !!own && own.from !== this.view;
 		let plane: Plane | null = null;
@@ -904,7 +1033,12 @@ export class Planes {
 				plane = this.faces(own.n, own.o) < 0.16 && at ? this.through(own, at, STILL, true) : own;
 			}
 		}
-		if (!plane && start) {
+		if (upon && (!plane || !this.on(plane, upon.p))) {
+			plane = this.upon(upon, raw, way);
+			same = false;
+		} else if (!plane && start?.built && this.alongside(start.p, raw).length > 0) {
+			plane = this.upon(start, raw, way);
+		} else if (!plane && start) {
 			plane = this.through(this.at(start.p, start.n ?? this.view.back), start.p, way, true);
 			plane = { ...plane, held: true, group: start.line?.lies?.group ?? 0 };
 			same = !start.built;
@@ -1024,6 +1158,9 @@ export class Planes {
 		const own = laid.plane;
 		if (own.chosen || own.wall) return [{ plane: own, said: 0 }];
 		const { start } = laid;
+		// Along a rail, say: it is on that whichever flat it is.
+		const along = start?.built ? this.alongside(start.p, raw) : [];
+		if (along.length > 0) return along.map((plane, i) => ({ plane, said: i * SAID.other }));
 		const { back, dist } = this.view;
 		const ground = this.foot(raw)?.p ?? null;
 		const [xs, ys] = [raw.map(({ x }) => x), raw.map(({ y }) => y)];
@@ -1061,7 +1198,7 @@ export class Planes {
 		const flat =
 			!!ground &&
 			hits.every(
-				(h) => h && h.n[1] > 0.9 && Math.abs(h.p[1] - ground[1]) < 0.3 && h.far < dist * 2.3,
+				(h) => h && h.n[1] > 0.9 && Math.abs(h.p[1] - ground[1]) < 0.3 && h.far < dist * BEHIND,
 			);
 		if (flat && ground) add([ground[0], ground[1] + 0.02, ground[2]], UP, SAID.ground, false);
 		else add(through, UP, SAID.level, false);
@@ -1258,12 +1395,26 @@ export class Planes {
 			this.plane = { ...this.plane, chosen: false, used: false, ways: undefined, way: undefined };
 	}
 
-	/** The flat a pen held here would draw on, and what it would begin on: for the guide. */
+	/** The flat a pen held here would draw on, and what it would begin on, or that it is in the air: for the guide. */
 	guess(
 		x: number,
 		y: number,
 		reach: number,
 		now?: number,
+	): { plane: Plane | null; start: Touch | null; air?: boolean } {
+		const found = this.flatAt(x, y, reach, now);
+		const { plane, start } = found;
+		if (!plane || start) return found;
+		// Neither on something nor on a flat that runs along what is seen there.
+		const [p, h] = [this.under(plane, x, y), this.hit({ x, y })];
+		const { eye } = this.view;
+		return { ...found, air: !p || !h || Math.abs(apart(p, eye) - h.far) > this.near * 3 };
+	}
+	private flatAt(
+		x: number,
+		y: number,
+		reach: number,
+		now: number | undefined,
 	): { plane: Plane | null; start: Touch | null } {
 		const written = this.goesOnAt(x, y, now);
 		// Nothing is touched there, and no flat is to be shown.
@@ -1271,8 +1422,9 @@ export class Planes {
 		const by = this.plane?.chosen ? null : this.by({ raw: [], reach, at: now }, [x, y, x, y]);
 		const { view } = this;
 		const plane = by?.plane ?? this.plane;
-		let start = this.touch(x, y, reach, plane);
+		let start = this.beginsOn({ x, y }, this.touch(x, y, reach, plane), plane);
 		if (this.behind(start, x, y)) start = null;
+		if (start?.built === "on") return { plane: this.upon(start, [{ x, y }], STILL), start };
 		if (start) {
 			const { p, n } = start;
 			const on = plane && this.on(plane, p);
@@ -1287,9 +1439,6 @@ export class Planes {
 			if (x > box[0] - m && y > box[1] - m && x < box[2] + m && y < box[3] + m)
 				return { plane, start };
 		}
-		const h = this.hit({ x, y });
-		if (h && h.far < view.dist * 2.3)
-			return { plane: h.n[1] > 0.9 ? this.standing(h.p) : this.at(h.p, h.n), start };
 		return { plane: this.standing(add(view.eye, view.back, -view.dist)), start };
 	}
 

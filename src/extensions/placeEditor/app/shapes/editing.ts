@@ -27,8 +27,10 @@ import {
 	holdMark,
 	isLined,
 	linesOf,
+	lowsOf,
 	outwards,
 	pointAdded,
+	shownPoints,
 	type Target,
 	tapInside,
 	tapMark,
@@ -39,8 +41,17 @@ import type { Sculpture } from "./sculpture.js";
 import type { ShapesHost } from "./session.js";
 import type { V3 } from "./strokes.js";
 
-/** How near the line itself a press is on it, in pixels: a mouse's, and a finger's. */
-const LINE_REACH = { mouse: 9, finger: 18 };
+/** What the hand has: how near a thing a press has to be differs by it. */
+export type Pointed = "mouse" | "pen" | "touch";
+export const pointedBy = (e: Pick<HandEvent, "pointerType">): Pointed =>
+	e.pointerType === "pen" || e.pointerType === "touch" ? e.pointerType : "mouse";
+/** How near a mark, and how near the line itself, a press is on it, in pixels: the nearest of them is. */
+const MARKS = { mouse: 14, pen: 18, touch: 26 };
+const LINES = { mouse: 10, pen: 14, touch: 22 };
+/** A tap no further beside all of that than so many times as far was meant for one of them: nothing is let go of. */
+const MISSED = 2;
+/** The line kept hold of for so long, in milliseconds, is pulled; a hand that goes at once draws it anew. */
+const HELD = 260;
 /** How much nearer than a mark a handle counts as, as it stands among them. */
 const HANDLE_FIRST = 4;
 /** Two taps on the line this close together, in milliseconds, put a point there. */
@@ -73,6 +84,10 @@ export class Editing {
 	private pressed: Grip | null = null;
 	private round: [number, number][] | null = null;
 	private lineTap = Number.NEGATIVE_INFINITY;
+	/** Since when the line itself is pressed, in milliseconds, and what says that it is pulled from now on. */
+	private since = 0;
+	private holding: ReturnType<typeof setTimeout> | undefined;
+	private by: Pointed = "mouse";
 
 	constructor(
 		private readonly sculpture: Sculpture,
@@ -100,13 +115,14 @@ export class Editing {
 	};
 
 	/** The grip at a point of the canvas: the nearest of the handles, the marks and the line. */
-	private under(x: number, y: number, finger: boolean): Grip | null {
+	private under(x: number, y: number, by: Pointed): Grip | null {
 		const { mode, picked } = this.sculpture;
 		const target = this.target();
 		const view = target && this.view();
 		if (!picked || !target || !view) return null;
-		const reach = handleReach(finger, this.host.gizmoSize());
-		const mark = this.marks.at(x, y, reach + 2);
+		const own = handleReach(by === "touch", this.host.gizmoSize());
+		const reach = by === "pen" ? Math.max(own, LINES.pen) : own;
+		const mark = this.marks.at(x, y, Math.max(reach, MARKS[by]));
 		// A handle that is as near as a mark is what is pressed: no further off than the mark is, and a little more.
 		const near = mark ? Math.min(reach, mark.far + HANDLE_FIRST) : reach;
 		const handle = gripAt(target, mode, view, [x, y], near);
@@ -114,15 +130,13 @@ export class Editing {
 		if (handle && !(handle.kind === "middle" && mark?.grip.kind === "mark" && mode === "move"))
 			return handle;
 		if (mark) return mark.grip;
-		const at = isLined(picked)
-			? this.marks.lineAt(x, y, finger ? LINE_REACH.finger : LINE_REACH.mouse)
-			: -1;
+		const at = isLined(picked) ? this.marks.lineAt(x, y, LINES[by]) : -1;
 		return at >= 0 ? { kind: "line", at } : null;
 	}
 
 	/** The pointer is over `x`, `y` of the canvas, or null for off it. Answers whether that changed anything. */
-	over(at: { x: number; y: number; finger: boolean } | null): boolean {
-		const hot = at ? this.under(at.x, at.y, at.finger) : null;
+	over(at: { x: number; y: number; by: Pointed } | null): boolean {
+		const hot = at ? this.under(at.x, at.y, at.by) : null;
 		if (sameGrip(hot, this.hot)) return false;
 		this.hot = hot;
 		return true;
@@ -141,7 +155,16 @@ export class Editing {
 	take(x: number, y: number, e: HandEvent): boolean {
 		const { sculpture } = this;
 		const more = sculpture.several || e.shiftKey;
-		const grip = this.under(x, y, e.pointerType !== "mouse");
+		this.by = pointedBy(e);
+		const grip = this.under(x, y, this.by);
+		clearTimeout(this.holding);
+		if (grip?.kind === "line") {
+			this.since = performance.now();
+			this.holding = setTimeout(() => {
+				if (this.pressed?.kind === "line")
+					this.changed(this.pulls ? "Pull it lower or higher" : "Pull it");
+			}, HELD);
+		}
 		if (grip) {
 			sculpture.commit();
 			this.hot = grip;
@@ -156,6 +179,21 @@ export class Editing {
 		if (!sculpture.picked || !more) return false;
 		this.round = [[x, y]];
 		return true;
+	}
+
+	/** The line picked hangs: pulled, it hangs lower or higher. */
+	private get pulls(): boolean {
+		const { picked } = this.sculpture;
+		return !!picked && lowsOf(picked).length > 0;
+	}
+
+	/** The hand goes at once from where it pressed the line itself, which is to be drawn over from there: the place of `lineThrough` that is. Null for a drag of anything else. */
+	drawsOver(): number | null {
+		const { pressed } = this;
+		if (pressed?.kind !== "line" || this.sculpture.picked?.type !== "path") return null;
+		if (performance.now() - this.since >= HELD) return null;
+		this.drop();
+		return pressed.at;
 	}
 
 	/** The hand has moved to `x`, `y` with what it holds; `first`: only now enough to mean it. */
@@ -183,7 +221,8 @@ export class Editing {
 		const f = sculpture.picked;
 		this.pressed = null;
 		if (!grip || !f) return;
-		if (grip.kind === "line") {
+		if (grip.kind === "line" && this.pulls) this.hot = { kind: "sag", at: grip.at };
+		else if (grip.kind === "line") {
 			// Pulled: a point there, and that is what is held.
 			if (!isLined(f)) return;
 			const { shape, part } = pointAdded(f, grip.at);
@@ -194,7 +233,7 @@ export class Editing {
 			const mark = markOf(grip);
 			if (mark) sculpture.pickParts(dragMark(sculpture.at, mark, more));
 		}
-		const { picked: shape, mode, softly, reach } = sculpture;
+		const { picked: shape, mode, softly, reach, every } = sculpture;
 		const target = this.target();
 		const view = this.view();
 		if (!shape || !target || !view || !this.hot) return;
@@ -203,6 +242,7 @@ export class Editing {
 			target,
 			mode: mode === "pick" ? ("move" as const) : mode,
 			reach: softly ? reach : 0,
+			...(isLined(shape) && !every ? { keys: shownPoints(shape, false, []) } : {}),
 		};
 		this.held = new GripDrag(this.hot, taken, view, { x, y, ray });
 	}
@@ -210,6 +250,7 @@ export class Editing {
 	/** Let go, after a drag: what it did is a step. */
 	release(more: boolean): void {
 		const { sculpture, round } = this;
+		clearTimeout(this.holding);
 		this.round = null;
 		if (round && sculpture.picked)
 			sculpture.pickParts(
@@ -224,6 +265,7 @@ export class Editing {
 
 	/** Let go of with nothing done: the session has taken the sculpture back. */
 	drop(): void {
+		clearTimeout(this.holding);
 		this.held = null;
 		this.pressed = null;
 		this.hot = null;
@@ -237,6 +279,7 @@ export class Editing {
 	 */
 	tap(x: number, y: number, more: boolean, hit: { shape: number; at: V3 } | null): void {
 		const { sculpture, pressed } = this;
+		clearTimeout(this.holding);
 		const round = this.round !== null;
 		this.pressed = null;
 		this.round = null;
@@ -255,13 +298,33 @@ export class Editing {
 			}
 		} else if (pressed) return;
 		if (!hit) {
-			// Beside it: a step out. Not where several are being added to.
-			if (!all && !round) sculpture.pickOut();
+			// Beside it: a step out. Not where several are being added to, nor for one that just missed.
+			if (!all && !round && !this.justMissed(x, y)) sculpture.pickOut();
 			return;
 		}
 		if (hit.shape !== sculpture.pick) return sculpture.choose(hit.shape);
 		if (f)
-			sculpture.pickParts(tapInside(f, sculpture.at, hit.at, this.screen, { x, y, more: all }));
+			sculpture.pickParts(
+				tapInside(f, sculpture.at, hit.at, this.screen, {
+					x,
+					y,
+					more: all,
+					every: sculpture.every,
+				}),
+			);
+	}
+
+	/** Whether a tap at `x`, `y` is so near a mark, a handle or the line that it was meant for one of them. */
+	justMissed(x: number, y: number): boolean {
+		const { by } = this;
+		if (!this.sculpture.picked) return false;
+		if (this.marks.at(x, y, MARKS[by] * MISSED)) return true;
+		if (this.marks.lineOff(x, y) < LINES[by] * MISSED) return true;
+		const target = this.target();
+		const view = target && this.view();
+		if (!target || !view) return false;
+		const reach = handleReach(by === "touch", this.host.gizmoSize());
+		return gripAt(target, this.sculpture.mode, view, [x, y], reach * MISSED) !== null;
 	}
 
 	/** Esc: one step out, where there is one. */
@@ -286,7 +349,7 @@ export class Editing {
 	 */
 	draw(shown: boolean, lines: LinesShown = {}): void {
 		const { sculpture, host } = this;
-		const { picked, at, softly, reach } = sculpture;
+		const { picked, at, softly, reach, every } = sculpture;
 		const target = shown ? this.target() : null;
 		const { flashed } = this;
 		const left = flashed ? 1 - (performance.now() - flashed.since) / FLASH : 0;
@@ -301,6 +364,7 @@ export class Editing {
 			at,
 			target,
 			reach: softly ? reach : 0,
+			every,
 			hot: this.hot,
 			held: this.held !== null,
 			round: this.round,
@@ -328,7 +392,7 @@ export class Editing {
 			!view ||
 			this.sculpture.mode === "pick" ||
 			this.round ||
-			(this.held && this.hot && markOf(this.hot))
+			(this.held && this.hot && (markOf(this.hot) || this.hot.kind === "sag"))
 		)
 			return;
 		drawGrips(built, target, this.sculpture.mode, view, {
@@ -355,7 +419,9 @@ export class Editing {
 			box[2] = Math.max(box[2], s[0] + 24);
 			box[3] = Math.max(box[3], s[1] + 24);
 		};
-		if (at.parts.length === 0) for (const line of linesOf(f)) for (const p of line) round(p);
+		// All of a line, and its marks: what is beside it stands over none of them.
+		if (at.parts.length === 0 || isLined(f))
+			for (const line of linesOf(f)) for (const p of line) round(p);
 		else if (f.type === "rings")
 			for (const i of at.parts) for (const p of drawnRing(f, i).spots) round(p);
 		return box;

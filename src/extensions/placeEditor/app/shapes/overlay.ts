@@ -6,7 +6,7 @@
 
 import { gizmoCss, shownGizmos } from "../../gizmoColours.js";
 import type { ViewShot } from "../viewport/marquee.js";
-import { add, dot, sub, type V3 } from "./strokes.js";
+import { add, cross, dot, sub, unit, type V3 } from "./strokes.js";
 
 export const DARK = "rgb(11 13 17 / 0.72)";
 /** The light where something went, and where something came. */
@@ -25,13 +25,20 @@ export interface SheetSeen {
 	plane: { o: V3; x: V3; y: V3; skin?: boolean };
 	/** How much of it shows, 0 to 1. */
 	light: number;
-	/** What a line there begins and ends on. */
-	touched: readonly { p: V3; built: "corner" | "middle" | "side" | "edge" | null }[];
+	/** What a line there begins and ends on; `n`: the way out of it. */
+	touched: readonly {
+		p: V3;
+		built: "corner" | "middle" | "side" | "edge" | "on" | null;
+		n?: V3 | null;
+	}[];
 	/** How far apart its lines are where a snap has a say, studs. */
 	cell?: number;
-	/** How far off it is, studs, to be written beside the hand. */
+	/** How far off it is, studs, to be written beside the hand; and that a line begun there is on nothing. */
 	far?: number | null;
+	air?: boolean;
 }
+/** How far round the hand the ring on what a line begins on goes, in pixels. */
+const ON = 11;
 /** How far round the hand its flat is drawn, how far apart its lines are at least, both in pixels, and the studs that may be. */
 const ROUND = 170;
 const CELL = 26;
@@ -188,11 +195,37 @@ export class Overlay {
 		pen.globalAlpha = 1;
 	}
 
+	/** A ring that lies on what is under the hand, with a dot in it: a line begins there. */
+	private drawOn(pen: CanvasRenderingContext2D, shot: ViewShot, p: V3, n: V3): void {
+		const across = Math.abs(n[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+		const x = unit(cross(across, n));
+		const y = cross(n, x);
+		const r = (dot(sub(p, shot.eye), shot.forward) * shot.tan * 2 * ON) / shot.height;
+		const ring = Array.from({ length: 25 }, (_, i) => {
+			const a = (i / 12) * Math.PI;
+			return add(add(p, x, Math.cos(a) * r), y, Math.sin(a) * r);
+		});
+		this.trace(pen, ring);
+		for (const [wide, dye] of [
+			[5, DARK],
+			[2.2, "#fff"],
+		] as const) {
+			pen.lineWidth = wide;
+			pen.strokeStyle = dye;
+			pen.stroke();
+		}
+		this.put(p);
+		pen.beginPath();
+		pen.arc(this.spot[0], this.spot[1], 2.6, 0, Math.PI * 2);
+		pen.fillStyle = "#2f8fe0";
+		pen.fill();
+	}
+
 	/** The flat has no edge: only what is round the hand of it is drawn. */
 	protected drawSheet(
 		pen: CanvasRenderingContext2D,
 		shot: ViewShot,
-		{ x, y, at, plane, light, touched, cell, far: off }: SheetSeen,
+		{ x, y, at, plane, light, touched, cell, far: off, air }: SheetSeen,
 	): void {
 		const { o, x: right, y: up } = plane;
 		const deep = at ? dot(sub(at, shot.eye), shot.forward) : 0;
@@ -238,8 +271,12 @@ export class Overlay {
 			pen.strokeStyle = fading("112 186 244", 0.95);
 			pen.stroke();
 		}
-		for (const { p, built } of touched) {
+		for (const { p, built, n } of touched) {
 			if (!this.put(p)) continue;
+			if (built === "on" && n) {
+				this.drawOn(pen, shot, p, n);
+				continue;
+			}
 			pen.beginPath();
 			pen.arc(this.spot[0], this.spot[1], built === "edge" ? 4 : built ? 6 : 7, 0, Math.PI * 2);
 			if (built) {
@@ -259,7 +296,7 @@ export class Overlay {
 		pen.lineWidth = 3.5;
 		pen.strokeStyle = DARK;
 		pen.fillStyle = "#fff";
-		const said = studsSaid(off);
+		const said = air ? `In the air, ${studsSaid(off)} off` : studsSaid(off);
 		pen.strokeText(said, x + BESIDE[0], y + BESIDE[1]);
 		pen.fillText(said, x + BESIDE[0], y + BESIDE[1]);
 	}

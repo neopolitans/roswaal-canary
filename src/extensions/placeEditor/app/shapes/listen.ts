@@ -92,7 +92,7 @@ export function listenShapeKeys(session: ShapesSession): () => void {
 		redo: () => session.step("redo"),
 		duplicate: (again) => !again && session.duplicate(),
 		delete: () => session.remove(),
-		make: (again) => !again && void session.make(),
+		make: (again) => !again && session.enter(),
 		back: (again) => !again && session.stepOut(),
 	});
 }

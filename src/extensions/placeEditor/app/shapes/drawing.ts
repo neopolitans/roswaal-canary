@@ -4,10 +4,13 @@
  *
  * It begins on what is under the hand, and lies on that and on whatever it
  * crosses (`core/flow/drape.ts`); with nothing there it is drawn on a sheet
- * that faces the camera. Off an edge it goes on in the air as far off as it
- * was, and does not drop to what is far behind: it lies down again where
- * something comes up to it, or where the hand rests over the far thing. How
- * it follows can be chosen too: always, or never.
+ * that faces the camera. How it follows can be chosen too: always, or never.
+ *
+ * Off an edge it goes on in the air, as far off as it was, and stays there
+ * until what is under the hand is no further off than the line itself. Nothing
+ * further back takes it, be that a mountain or the next row of posts. What it
+ * is on is felt for a little way round the tip (`feel.ts`): a gap that the tip
+ * passes over is no edge.
  *
  * What the pen said is the brush's to answer, and so is how much a shaky hand
  * is steadied: `core/flow/brush.ts`, which has the steadied line laid.
@@ -51,6 +54,7 @@ import {
 } from "../../../../core/flow/wind.js";
 import { type Aired, aired, clearOf, hangsDown, type Seen, standOff } from "./air.js";
 import { Clean, type Place } from "./clean.js";
+import { beginsOn, ROUND, SPOTS, spotsRound, stepAt, under } from "./feel.js";
 import { beginsOnFloor, FLOOR, floorGround, onFloor, stood, takesFloor } from "./floor.js";
 import type { HandEvent } from "./hands.js";
 import { Held } from "./held.js";
@@ -103,6 +107,8 @@ export interface LineHost {
 	ground(eye: V3, dir: V3): Hit | null;
 	/** What it meets of Terrain within `most` lengths of the unit `dir`; null in a place with none. */
 	terrain(eye: V3, dir: V3, most: number): Promise<Pick<Hit, "t" | "normal"> | null> | null;
+	/** What each of `dirs`, which are close together, meets first; left out, one ray alone is gone by. */
+	feel?(eye: V3, dirs: readonly V3[]): (Hit | null)[];
 	/** The ground near `at`, to be felt for many times over. */
 	beneath(at: V3, reach: number): Ground;
 	/** How high Isolate's grid is; null without one. */
@@ -137,16 +143,18 @@ const SAMPLE = 5;
 const GROUND_REACH = 4000;
 /** Down this steeply with nothing under the pen, a line lies flat. */
 const STEEP = 1.1;
-/** A step this deep is followed whatever it is: a stair's, or from a rail to the floor behind it. In studs, and as a share of how far off it is. */
-const STEP = { studs: 2, share: 0.12 };
+/** Out in the air, what is no further behind the line than this is come to again: likewise. */
+const LANDS = { studs: 1, share: 0.012 };
+/** So much of what is round the tip has to be as far off, for a line to end on what is behind it: on the next post, no more than so many times as far off, and on what is behind that. */
+const PLAIN = { next: 0.45, behind: 0.8 };
+const NEXT = 1.25;
+/** One face leads to another that is no further off its flat than this, studs, and a share of how far the hand went. */
+const LED = { studs: 0.3, share: 0.5 };
 /** How much further a face is taken to go than it did, and the steepest one is taken to be. */
 const SLOPE = 1.6;
 const EDGE_ON = 0.12;
 /** Something nearer than the line by more than this share of how far off it is, is passed behind. */
 const NEARER = 0.15;
-/** The hand at rest over something far: this long, in milliseconds, within so many pixels. */
-const REST = { ms: 350, px: 6 };
-
 /** What a mouse and a finger say of pressure is nothing: only a pen's is its own. */
 export const pressureOf = (e: HandEvent): number =>
 	e.pointerType === "pen" && Number.isFinite(e.pressure) ? e.pressure : 0;
@@ -289,9 +297,10 @@ export class Drawing extends Held {
 	/** The way the surface it began on faces, or the camera's; and how far off that is, studs. */
 	private face: Vec = [0, 0, 1];
 	private reach: number;
+	/** For the air: how far off what it last went along is. */
+	private held = 0;
 	/** How high the floor it was begun on is; null for one that lies on none. */
 	private floor: number | null = null;
-	private rest = { x: 0, y: 0, since: 0 };
 	private laid: Draper | null = null;
 	private readonly raw: Place[] = [];
 	/** The brush at the size it is drawn, and how far off what it lies on its middle is. */
@@ -305,6 +314,8 @@ export class Drawing extends Held {
 		private readonly follow: Follow,
 		private readonly isPen: boolean,
 		now: () => number = () => performance.now(),
+		/** It is felt for as far round as a finger is wide. */
+		private readonly finger = false,
 	) {
 		super(pen, now, true);
 		this.reach = host.look().dist;
@@ -318,9 +329,23 @@ export class Drawing extends Held {
 		return this.isPen && this.low === this.high && (this.high === 0 || this.high === 0.5);
 	}
 
+	/** It has all the pieces one shape has: the hand goes on, and it does not. */
+	full = false;
+	/** The last of it taken away again, a little at a time, and nothing more heard. False once there is no more to take. */
+	shorter(): boolean {
+		this.full = true;
+		this.queued = 0;
+		const { raw } = this;
+		if (raw.length < 4) return false;
+		raw.length = Math.floor(raw.length * 0.96);
+		this.at = raw[raw.length - 1].p;
+		this.laid = null;
+		return true;
+	}
+
 	/** One more place of the hand. `lifted`: where it let go, whose pressure is none. */
 	hear(e: HandEvent, lifted = false): void {
-		if (!this.goesOn(e, lifted)) return;
+		if (this.full || !this.goesOn(e, lifted)) return;
 		const o = this.queued * SAMPLE;
 		if (o + SAMPLE > this.queue.length) {
 			const more = new Float64Array(this.queue.length * 2);
@@ -527,7 +552,7 @@ export class Drawing extends Held {
 		return (way) => this.roundIt(found, way);
 	}
 	override get resting(): boolean {
-		return super.resting && !this.wound;
+		return super.resting && !this.wound && !this.full;
 	}
 
 	/** The flat the hand is on now: that of the face it follows, or its own in the air. Null before it is on any. */
@@ -655,13 +680,15 @@ export class Drawing extends Held {
 			const by = host.ground(from, mid);
 			if (by && !this.passed.has(by.id)) this.passed.set(by.id, add(from, mid, by.t));
 		}
+		const [x, y] = told.subarray((n - 1) * SAMPLE);
+		const near = free ? [] : this.beside(from, x, y);
 		const long = length(dir);
 		const asked =
 			free || (this.at && !this.on && !this.hangs)
 				? null
 				: host.terrain(from, unit(dir), met ? met.t * long : GROUND_REACH);
 		if (!asked) {
-			this.place(told, rays, from, facing, met);
+			this.place(told, rays, from, facing, this.onWhat(met, near, from, dir, facing));
 			return true;
 		}
 		this.asking = true;
@@ -670,11 +697,55 @@ export class Drawing extends Held {
 			.then((hit) => {
 				this.asking = false;
 				const best = hit ? { t: hit.t / long, normal: hit.normal, id: TERRAIN } : met;
-				this.place(told, rays, from, facing, best);
+				this.place(told, rays, from, facing, this.onWhat(best, near, from, dir, facing));
 				if (this.ended && this.queued === 0) host.ended();
 				else host.redraw();
 			});
 		return false;
+	}
+
+	/** What is met a little way round the tip, each with the way there. */
+	private beside(eye: V3, x: number, y: number): { hit: Hit; dir: V3 }[] {
+		const { host } = this;
+		if (!host.feel) return [];
+		const dirs = spotsRound(x, y, this.finger ? ROUND.finger : ROUND.pen).map(([u, v]) =>
+			host.ray(u, v),
+		);
+		return host.feel(eye, dirs).flatMap((hit, i) => (hit ? [{ hit, dir: dirs[i] }] : []));
+	}
+	/**
+	 * What the hand is on: what is right under it, but for where that is behind
+	 * something it is beside. A line begins on the nearest there; and one that
+	 * is on something, or is to end on something, goes by what is as far off as
+	 * it is. In the air only what is right under the tip has a say.
+	 */
+	private onWhat(
+		met: Hit | null,
+		near: readonly { hit: Hit; dir: V3 }[],
+		eye: V3,
+		dir: V3,
+		back: V3,
+	): Hit | null {
+		if (near.length === 0 || this.follow === "on") return met;
+		const own = met?.t ?? Number.POSITIVE_INFINITY;
+		const deep = (t: number) => t * -dot(dir, back);
+		const all = near.map(({ hit, dir: way }) => under(hit, way, dir));
+		if (!this.at) return beginsOn(met, all, deep);
+		if (this.air || !(this.on || this.hangs)) return met;
+		const was = this.hangs ? this.held : -dot(sub(this.at, eye), back);
+		const off = (one: Hit) => Math.abs(deep(one.t) - was);
+		const goesOn = (one: Hit) => {
+			this.held = deep(one.t);
+			return one;
+		};
+		if (met && off(met) <= stepAt(was)) return goesOn(met);
+		const best = all.reduce((a, b) => (off(b) < off(a) ? b : a));
+		if (off(best) <= stepAt(was)) return goesOn(best);
+		if (!this.hangs || !met || deep(own) < was) return met;
+		// Seen through what is before it, and hardly there: nothing to hang a line on.
+		const same = all.filter((one) => Math.abs(deep(one.t) - deep(own)) < stepAt(deep(own))).length;
+		const most = deep(own) < was * NEXT ? PLAIN.next : PLAIN.behind;
+		return same >= SPOTS * most ? met : null;
 	}
 
 	/** Each of the samples in `told` where it is in the world. */
@@ -688,6 +759,7 @@ export class Drawing extends Held {
 		const n = rays.length;
 		const last = rays[n - 1];
 		const depth = (p: V3) => -dot(sub(p, eye), back);
+		const tiedAt = (p: V3 | null) => p && depth(p);
 		if (!this.at) {
 			const { brush } = this.drawn;
 			const { style, follow, host } = this;
@@ -701,6 +773,7 @@ export class Drawing extends Held {
 			this.faced = face;
 			this.at = first.at;
 			this.reach = Math.max(0.05, Math.abs(depth(this.at)));
+			this.held = tiedAt(first.tied) ?? this.reach;
 		}
 		if (met && met.id < FLOOR && !this.passed.has(met.id))
 			this.passed.set(met.id, add(eye, last, met.t));
@@ -712,9 +785,7 @@ export class Drawing extends Held {
 		met = floored(last, met);
 		const was = this.at;
 		const goes =
-			this.on &&
-			met &&
-			(floor !== null || this.reaches(was, this.onto(eye, last, met), met, back, told));
+			this.on && met && (floor !== null || this.reaches(was, this.onto(eye, last, met), met, back));
 		const hit = goes ? met : null;
 		if (this.on) this.air = hit === null;
 		const end = hit ? this.onto(eye, last, hit) : onPlane(eye, last, was, this.sheet);
@@ -776,30 +847,33 @@ export class Drawing extends Held {
 
 	/**
 	 * Whether the line goes on to `to`, on what `met` is, from where it was:
-	 * not where that is far behind an edge it has come to, or far in front.
-	 * "leaps": it does, though it is as far as that.
+	 * not where that is behind an edge it has come to, or far in front. In the
+	 * air it is only on something again that is no further off than the line.
+	 * "leaps": it does, though it is as far as that, as it is told to lie on all.
 	 */
-	private reaches(was: V3, to: V3, met: Hit, back: V3, told: Float64Array): boolean | "leaps" {
+	private reaches(was: V3, to: V3, met: Hit, back: V3): boolean | "leaps" {
 		const { reach } = this;
-		const [x, y] = [told[told.length - SAMPLE], told[told.length - SAMPLE + 1]];
-		const { rest } = this;
-		if (Math.hypot(x - rest.x, y - rest.y) > REST.px) this.rest = { x, y, since: this.now() };
+		const always = this.follow === "on" && "leaps";
 		const move = sub(to, was);
 		// Above nothing, further from the camera.
 		const further = -dot(move, back);
 		const across = length(add(move, back, further));
+		if (further <= -reach * NEARER - across * SLOPE) return always;
+		if (this.air) return further <= Math.max(LANDS.studs, reach * LANDS.share) || always;
+		// A stair's step, or from a post to the brace on it: followed whatever it is.
+		const step = stepAt(reach);
+		// As it comes, without a word of its faces: what is a slope or a curve is met a little at a time.
+		if (further <= step + across * SLOPE) return true;
 		/** How much deeper a face goes for each stud across it. */
 		const slope = (n: V3) => {
 			const c = Math.max(EDGE_ON, Math.abs(dot(unit(n), back)));
 			return Math.sqrt(1 - Math.min(1, c * c)) / c;
 		};
-		const step = Math.max(STEP.studs, reach * STEP.share);
-		const goes = this.air ? 1 : Math.max(1, slope(met.normal), slope(this.faced));
-		const behind = further > step + across * goes * SLOPE;
-		if (!behind && further > -reach * NEARER - across * SLOPE) return true;
-		// The hand is at rest over it: that is where the line is to go.
-		const chosen = this.follow === "on" || (behind && this.now() - this.rest.since > REST.ms);
-		return chosen && "leaps";
+		const led = [met.normal, this.faced].some(
+			(n) => Math.abs(dot(move, unit(n))) < LED.studs + across * LED.share,
+		);
+		const goes = Math.max(1, slope(met.normal), slope(this.faced));
+		return (led && further <= step + across * goes * SLOPE) || always;
 	}
 
 	private onto(eye: V3, dir: V3, hit: Hit): Vec {
@@ -1059,7 +1133,7 @@ function upright(back: V3): Vec {
 }
 
 /** Which of the ways its chances may fall a line has: by where it began, so that they stay as it is drawn. */
-const seedAt = (p: V3): number => {
+export const seedAt = (p: V3): number => {
 	const v = Math.sin(p[0] * 12.9898 + p[1] * 78.233 + p[2] * 37.719) * 43758.5453;
 	return Math.floor((v - Math.floor(v)) * SEEDS) % SEEDS;
 };

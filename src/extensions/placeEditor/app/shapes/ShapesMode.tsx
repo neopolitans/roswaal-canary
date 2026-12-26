@@ -36,13 +36,7 @@ import { type CardPlace, ShapesCard, useCardPlace } from "./ShapesCard.jsx";
 import { PenSettings, ShapesPanel } from "./ShapesPanel.jsx";
 import { SideSliders } from "./SideSliders.jsx";
 import type { ArrangeMode } from "./sculpture.js";
-import {
-	type Asking,
-	type Open,
-	SHAPES_MOST,
-	type ShapesSession,
-	type ShapesState,
-} from "./session.js";
+import type { Asking, Open, ShapesSession, ShapesState } from "./session.js";
 import { colourKeys, colourStops, nameOfShape, withColours } from "./settings.js";
 import { isWater } from "./water.js";
 
@@ -127,7 +121,6 @@ export function ShapesMode({
 	const f = shapes[pick];
 	// A model file by itself is on a grid, and none of it is hidden.
 	const only = isolated !== null && !isolated.file;
-	const over = state.count > SHAPES_MOST;
 	const keyed = !finger || state.penSeen || state.keys;
 
 	if (bare)
@@ -189,14 +182,8 @@ export function ShapesMode({
 				<button
 					type="button"
 					className="shapes-done"
-					title={
-						over
-							? `${SHAPES_MOST.toLocaleString("en-GB")} pieces is the most`
-							: state.some
-								? "Make them parts of the place (Enter)"
-								: "Back to the place"
-					}
-					disabled={making || over}
+					title={state.some ? "Make them parts of the place (Enter)" : "Back to the place"}
+					disabled={making}
 					onClick={() => (state.some ? void session.make() : session.close())}
 				>
 					<Icon name="check" size={20} />
@@ -242,9 +229,12 @@ export function ShapesMode({
 					<Icon name="vpBothSides" size={20} />
 				</button>
 				{state.count > 0 && (
-					<span className={cx("shapes-count", over && "over")} role="status">
-						{state.count.toLocaleString("en-GB")}
-						{over && ` of ${SHAPES_MOST.toLocaleString("en-GB")}`} pieces
+					<span
+						className={cx("shapes-count", state.much && "over")}
+						title={state.much ? "A lot for this device: it may be slow" : undefined}
+						role="status"
+					>
+						{state.count.toLocaleString("en-GB")} pieces
 					</span>
 				)}
 			</div>

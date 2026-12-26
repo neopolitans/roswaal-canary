@@ -15,7 +15,7 @@ import { isSubclassOf } from "../core/roblox.js";
 import { api, type PlaceArranged, type PlaceInstanceChange, type ShapeRead } from "./api.js";
 import { INSERT_WAIT } from "./insertObject.js";
 import { dropTreeAction, requestTreeAction, type TreeRequest } from "./placeActions.js";
-import type { InstanceStep } from "./placeHistory.js";
+import { groupedInstances, type InstanceStep, type PlaceStep } from "./placeHistory.js";
 
 /** What Make sends: shapes where they are in the world, and the pieces the view shows of each. */
 export interface ShapesMake {
@@ -49,6 +49,38 @@ const workspaceOf = ({ classes, nodes }: PlaceOutline): number =>
 	nodes.findIndex(([cls, , parent]) => parent === -1 && classes[cls] === "Workspace");
 
 type ShapesChange = Extract<PlaceInstanceChange, { kind: "shapes" }>;
+
+/** The pieces of new shapes sent at once: a second or two's work, whatever there is of it. */
+const AT_ONCE = 40_000;
+
+/**
+ * `made` as so many changes, one after another: what takes the place of others
+ * is in the first, and new ones go in as many as it takes.
+ */
+export function shapesParts(made: ShapesMake, most = AT_ONCE): ShapesMake[] {
+	const { shapes, counts, replaces, ...how } = made;
+	const old = replaces?.length ?? 0;
+	// Where that is may be numbered anew by the first of them.
+	if (old && made.parent !== undefined) return [made];
+	const parts: { shapes: FlowShape[]; counts: number[] }[] = [{ shapes: [], counts: [] }];
+	let all = 0;
+	shapes.forEach((f, i) => {
+		let part = parts[parts.length - 1];
+		all += counts[i];
+		if (i >= old && part.shapes.length > 0 && all > most) {
+			part = { shapes: [], counts: [] };
+			parts.push(part);
+			all = counts[i];
+		}
+		part.shapes.push(f);
+		part.counts.push(counts[i]);
+	});
+	return parts.map((part, i) => ({ ...how, ...part, ...(i === 0 && old ? { replaces } : {}) }));
+}
+
+/** `rows` of the place as they are once `added` more rows went in at `from`. */
+export const pushedOn = (rows: readonly number[], from: number, added: number): number[] =>
+	rows.map((row) => (row >= from ? row + added : row));
 
 /** That as `POST /place/instance` takes it. */
 export function shapesChange(made: ShapesMake, outline: PlaceOutline): ShapesChange {
@@ -85,6 +117,56 @@ export function shapesStep(
 		label,
 		picks: { to: replaces?.length ? [...replaces] : [index], from: [...(answer.shapes ?? [])] },
 	};
+}
+
+type ShapesAnswer = Awaited<ReturnType<typeof api.placeChange>>;
+
+/**
+ * `made` sent in its parts, each to the place the one before left, as one step
+ * to undo. Where one is refused, those before it are taken out again, and the
+ * place is as it was. `heard` has each answer as it comes, `picked` the rows
+ * of all that was made as they are after the last.
+ */
+export async function sendShapes(
+	made: ShapesMake,
+	{ stamp, outline }: { stamp: string; outline: PlaceOutline },
+	heard: (body: PlaceInstanceChange, answer: ShapesAnswer) => void,
+): Promise<{ answer: ShapesAnswer; step: PlaceStep | null; picked: number[]; lost: number[] }> {
+	const label = shapesLabel(made);
+	const steps: (InstanceStep | null)[] = [];
+	const parts = shapesParts(made);
+	let [at, now] = [stamp, outline];
+	let picked: number[] = [];
+	let lost: number[] = [];
+	let answer: ShapesAnswer | null = null;
+	const send = async (body: PlaceInstanceChange) => {
+		const one = await api.placeChange(at, body);
+		at = one.stamp;
+		heard(body, one);
+		return one;
+	};
+	for (const part of parts) {
+		const body = shapesChange(part, now);
+		try {
+			answer = await send(body);
+		} catch (err) {
+			for (const step of steps.reverse()) if (step) await send(step.change);
+			throw err;
+		}
+		const shapes = answer.shapes ?? [];
+		const { nodes } = answer.outline;
+		if (steps.length > 0 && shapes.length > 0) {
+			// After everything else in Workspace, in a Folder of their own where they are several.
+			const top = shapes.length > 1 ? nodes[shapes[0]][2] : shapes[0];
+			const more = nodes.length - now.nodes.length;
+			[picked, lost] = [pushedOn(picked, top, more), pushedOn(lost, top, more)];
+		}
+		picked = [...picked, ...shapes];
+		lost = [...lost, ...(answer.carried?.lost ?? [])];
+		steps.push(shapesStep(answer, body, label));
+		now = answer.outline;
+	}
+	return { answer: answer as ShapesAnswer, step: groupedInstances(steps, label), picked, lost };
 }
 
 /** Asks the tree for `request`: resolves to whether it was made. `wanted` brings a tree out where there is none. */

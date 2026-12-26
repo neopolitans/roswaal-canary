@@ -113,7 +113,7 @@ const WRONG: [string, (text: string) => string | Uint8Array, RegExp][] = [
 			h.pts = Array.from({ length: 256 }, (_, i) => ({ p: [i * 90, 0, (i % 2) * 90] }));
 			Object.assign(h.s, { piece: 0.05, locks: 16, strands: 6, wind: 20 });
 		}),
-		/4,000 are made at once/,
+		/one shape has 4,000 at most/,
 	],
 ];
 

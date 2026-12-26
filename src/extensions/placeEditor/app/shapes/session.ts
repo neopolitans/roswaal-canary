@@ -771,7 +771,7 @@ export class ShapesSession {
 		const lay = () => {
 			const drawn = this.drawing?.clean === clean;
 			if (this.over || !(drawn || (this.spot && this.tidied?.clean === clean))) return;
-			if (drawn) this.cleanLaid = true;
+			if (drawn) this.cleanLaid = !clean.slow;
 			else this.putTidied(true);
 			this.changed();
 		};

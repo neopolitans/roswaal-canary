@@ -275,8 +275,23 @@ export class Clean {
 		};
 	})();
 
+	/** The last that was laid, and of what: letting go of one that is laid already is at once. */
+	private laid: { shape: CleanShape; even: boolean; f: FlowShape | null } | null = null;
+	/** It takes long to lay, as strands that part do: not until the hand lets go. */
+	get slow(): boolean {
+		return this.stroke.style.locks > 1;
+	}
+
 	/** It as the brush makes it. Not `done`, it is only cast on what is there, which is quick. */
 	path(done: boolean): FlowShape | null {
+		const { shape, even, laid } = this;
+		if (!done) return this.made(false);
+		if (laid?.shape === shape && laid.even === even) return laid.f;
+		const f = this.made(true);
+		this.laid = { shape, even, f };
+		return f;
+	}
+	private made(done: boolean): FlowShape | null {
 		const { stroke, flat } = this;
 		const { style: s, brush, on, seed, reach } = stroke;
 		const shape = this.now;
@@ -334,9 +349,11 @@ export class Clean {
 	learn(): Promise<void> | null {
 		const { stroke, flat } = this;
 		if (!stroke.on) return null;
-		return stroke.learn(
+		const asked = stroke.learn(
 			traceClean(this.now, flat.px * 8).map(({ p }) => sub(flat.at(p), stroke.eye)),
 		);
+		// There may be more to lie on than there was.
+		return asked && asked.then(() => void (this.laid = null));
 	}
 
 	/** Where each of `run` is on what is there, as the hand's own line would be; null where that is nowhere. */

@@ -17,7 +17,7 @@ import { barGroups, type ViewActionId } from "./viewActions.js";
 // -- the rails -----------------------------------------------------------------------
 
 /** What a rail holds that is not one of the view's actions. */
-export type RailOwn = "mark" | "more" | "hide" | "show" | "tabs" | "save" | "view";
+export type RailOwn = "mark" | "more" | "hide" | "show" | "modes" | "save" | "view";
 export type RailItem = RailOwn | ViewActionId;
 
 /** A rail's two ends: at the head of the screen, and at the foot, under the thumb. */
@@ -37,7 +37,7 @@ export function rails(hidden: boolean): Record<"left" | "right", Rail> {
 		};
 	return {
 		left: { head: ["mark", "more"], foot: TOOLS_AT_FOOT },
-		right: { head: ["hide", "tabs", "save", "view"], foot: ["undo", "redo"] },
+		right: { head: ["hide", "modes", "save", "view"], foot: ["undo", "redo"] },
 	};
 }
 
@@ -48,7 +48,7 @@ export function rails(hidden: boolean): Record<"left" | "right", Rail> {
 export function railMore(): ViewActionId[] {
 	const { left, right } = rails(false);
 	const there: RailItem[] = [...left.head, ...left.foot, ...right.head, ...right.foot];
-	return barGroups(false)
+	return barGroups(false, true)
 		.flat()
 		.filter((id) => !there.includes(id) && id !== "datamodel" && id !== "properties");
 }

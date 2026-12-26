@@ -1,12 +1,13 @@
 /** Thin wrapper over the daemon's HTTP API. */
 
+import type { FlowShape } from "../core/flow/recipe.js";
 import type { DocComment } from "../core/luau/docComment.js";
 import type { TableMember } from "../core/luau/infer.js";
 import type { InstanceOutline } from "../core/luau/instances.js";
 import type { VersionQuestion } from "../core/projectVersion.js";
 import type { PlaceInstanceInfo, PlaceOutline } from "../core/rbx/browse.js";
 import type { LeftRow, PlaceReport } from "../core/rbx/placeExport.js";
-import type { RawItem, RawProp } from "../core/rbx/rawValue.js";
+import type { RawItem, RawPacked, RawProp } from "../core/rbx/rawValue.js";
 import { frame, handOver, type Packed, pack, unframe, WIRE_TYPE, WireError } from "../core/wire.js";
 import { notePlaceRequest, placeRequestLabel, placeRequestsHeard } from "./editTimings.js";
 import { readPreferences } from "./preferences.js";
@@ -351,7 +352,7 @@ export type PlaceInstanceChange =
 			kind: "restore";
 			index: number;
 			before?: number;
-			tree: RawItem[];
+			tree: (RawItem | RawPacked)[];
 			repoint?: { holder: number; prop: string; target: number }[];
 			links?: { file: string; instances: { path: string[]; id?: string }[] }[];
 	  }
@@ -365,6 +366,20 @@ export type PlaceInstanceChange =
 			items: number[];
 			name: string;
 			places: PlaceFrame[];
+	  }
+	| {
+			/**
+			 * Shapes made into Models of parts, where each is in the world: last in
+			 * the instance at `index`, several in one Folder. `counts` is the pieces
+			 * shown of each. With `replaces`, each in place of the shape of its number.
+			 */
+			kind: "shapes";
+			index: number;
+			shapes: FlowShape[];
+			counts: number[];
+			/** Left out, they collide. */
+			collide?: boolean;
+			replaces?: number[];
 	  }
 	/** `items` put in one new Model or Folder, last in the nearest instance they are all in. */
 	| {
@@ -384,7 +399,7 @@ export type PlaceInstanceChange =
 			 */
 			kind: "arrange";
 			index: number;
-			makes: RawItem[][];
+			makes: (RawItem | RawPacked)[][];
 			puts: number[][];
 			removes: number[];
 			repoint?: { holder: number; prop: string; make: number; target: number }[];
@@ -426,6 +441,21 @@ export interface PlaceArranged {
 	removed: number[];
 	moved: { from: number[]; to: number[] };
 }
+
+/** What `POST /place/shapes` reads of one Model: null for one that keeps no shape. */
+export type ShapeRead =
+	| {
+			index: number;
+			/** Where the Model now is in the world. */
+			shape: FlowShape;
+			/** Making it again loses nothing done by hand since; else `changes` says what, in words. */
+			same: boolean;
+			changes: string[];
+			collide: boolean;
+			problem?: undefined;
+	  }
+	/** Its recipe cannot be read, and why. */
+	| { index: number; problem: string };
 
 /** A CFrame: a position, and a row-major rotation. */
 export interface PlaceFrame {
@@ -895,6 +925,8 @@ export const api = {
 				Partial<PlaceArranged> & {
 					index?: number;
 					undo?: PlaceInstanceChange;
+					/** For shapes made: each one's Model, in their order. */
+					shapes?: number[];
 					/** How far a copy asked for `above` was set, for those copied with it. */
 					by?: number[];
 					/** Kinds of property in a model that are not read, so not in the place. */
@@ -907,6 +939,9 @@ export const api = {
 			stamp,
 			indexes,
 		}),
+	/** The shapes the Models at `indexes` were made from, each as it now stands. */
+	placeShapes: (stamp: string, indexes: readonly number[]) =>
+		post<{ shapes: (ShapeRead | null)[] }>("/api/place/shapes", { stamp, indexes }),
 	/** The instances at `indexes` as Studio's Copy as JSON writes them, and what it left out. */
 	placeJson: (stamp: string, indexes: number[]) =>
 		post<{ text: string; leftOut: string[] }>("/api/place/json", { stamp, indexes }),

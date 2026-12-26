@@ -3,7 +3,7 @@
  * after the place's own, so either renderer draws them as the parts they are
  * with the pipeline, the culling and the row writes a drag uses.
  *
- * They are solid, in the selection's blue over the part's own colour, and all
+ * They are solid, in the selection's colour over the part's own, and all
  * SmoothPlastic: nothing to sort for the view, and no Neon to glow. The rows
  * have room for more copies than are shown, the spare ones of no size, so a
  * handle dragged writes rows where they are, and the scene is given whole
@@ -14,6 +14,7 @@
  */
 
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE, type SceneKind } from "../../core/scene.js";
+import { type GizmoRgb, STANDARD_GIZMOS } from "../../gizmoColours.js";
 import { type Rigid, rowMoved } from "./drag.js";
 import { meshFor } from "./geometry.js";
 
@@ -21,9 +22,11 @@ import { meshFor } from "./geometry.js";
 const NO_ID = 0xfffffffe;
 /** SmoothPlastic's row in `MATERIALS`. */
 const SMOOTH = 1;
-/** The ghosts' blue, 0 to 255, and how much of it is over a part's own colour. */
-const BLUE = [104, 164, 224];
+/** How much of the selection's colour is over a part's own, and how much of that is a light grey. */
 const OVER = 0.62;
+const GREY = 0.4;
+/** The ghosts' colour, 0 to 255, from the selection's: softer than its outline. */
+const tint = (selection: GizmoRgb) => selection.map((c) => (c * (1 - GREY) + 0.85 * GREY) * 255);
 /** The least copies there is room for. */
 const ROOM = 16;
 
@@ -37,7 +40,8 @@ export const GHOST_TRIANGLES = 500_000;
 /** One copy's rows of one kind: the scene words of each, as the ghosts are painted. */
 type Piece = { kind: SceneKind; data: Float32Array; count: number }[];
 
-function painted(rows: Float32Array): Float32Array {
+function painted(rows: Float32Array, selection: GizmoRgb): Float32Array {
+	const over = tint(selection);
 	const out = rows.slice();
 	const words = new Uint32Array(out.buffer);
 	for (let i = 0; i < words.length; i += SCENE_STRIDE) {
@@ -45,7 +49,7 @@ function painted(rows: Float32Array): Float32Array {
 		let colour = 0xff000000;
 		for (let c = 0; c < 3; c++) {
 			const own = (was >>> (c * 8)) & 255;
-			colour |= Math.round(own + (BLUE[c] - own) * OVER) << (c * 8);
+			colour |= Math.round(own + (over[c] - own) * OVER) << (c * 8);
 		}
 		words[i + 12] = colour >>> 0;
 		words[i + 13] = NO_ID;
@@ -55,7 +59,11 @@ function painted(rows: Float32Array): Float32Array {
 }
 
 /** The rows of `scene` whose id is in `ids`, as one copy of them is drawn. */
-export function ghostPiece(scene: PlaceScene, ids: ReadonlySet<number>): Piece {
+export function ghostPiece(
+	scene: PlaceScene,
+	ids: ReadonlySet<number>,
+	selection: GizmoRgb = STANDARD_GIZMOS.selection,
+): Piece {
 	const out: Piece = [];
 	for (const kind of SCENE_KINDS) {
 		const found: Float32Array[] = [];
@@ -71,7 +79,7 @@ export function ghostPiece(scene: PlaceScene, ids: ReadonlySet<number>): Piece {
 		found.forEach((row, i) => {
 			data.set(row, i * SCENE_STRIDE);
 		});
-		out.push({ kind, data: painted(data), count: found.length });
+		out.push({ kind, data: painted(data, selection), count: found.length });
 	}
 	return out;
 }
@@ -92,12 +100,15 @@ export function pieceTriangles(piece: Piece, meshTriangles: (slot: number) => nu
 }
 
 /** One copy as a box: `box`, a scene row. */
-export function boxPiece(box: Float32Array): Piece {
+export function boxPiece(
+	box: Float32Array,
+	selection: GizmoRgb = STANDARD_GIZMOS.selection,
+): Piece {
 	const row = box.slice(0, SCENE_STRIDE);
 	const words = new Uint32Array(row.buffer);
 	words[12] = 0xffffffff;
 	words[14] = 0;
-	return [{ kind: "block", data: painted(row), count: 1 }];
+	return [{ kind: "block", data: painted(row, selection), count: 1 }];
 }
 
 /** The scene with room for `room` ghosts of `piece`: see the head of this file. */

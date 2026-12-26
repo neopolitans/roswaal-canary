@@ -19,7 +19,9 @@ import { writeXmlPlace } from "../src/core/rbx/serialize.js";
 import { isolateLight } from "../src/extensions/placeEditor/core/isolate.js";
 import { HttpError } from "../src/server/errors.js";
 import { ApiSession } from "../src/server/routes.js";
+import { somePath, tidy } from "./flowshapes.js";
 import { seeded } from "./placeedits.js";
+import { making } from "./shapeplaces.js";
 
 const text = new TextDecoder();
 const file = (...at: string[]) =>
@@ -462,6 +464,33 @@ describe("saving a model file", () => {
 			await expect(at.read(name)).rejects.toThrow(why);
 		// The place beside them opens as ever.
 		expect((await at.read()).file).toBe("place.rbxl");
+	});
+});
+
+describe("a shape in a model file", () => {
+	it("is made, read back and saved in that file, and not in the place", async () => {
+		const at = await project({ "place.rbxl": PLACE, "a.rbxm": TILES, "b.rbxmx": PROBE_XML });
+		const path = tidy(somePath(4));
+		for (const name of ["a.rbxm", "b.rbxmx"]) {
+			const before = await at.read(name);
+			const made = await at.post<Tree & { shapes: number[] }>("/place/instance", {
+				...making(0, [path]),
+				stamp: before.stamp,
+			});
+			expect(made.file).toBe(name);
+			const read = () =>
+				at.post<{ shapes: unknown[] }>("/place/shapes", {
+					stamp: made.stamp,
+					indexes: made.shapes,
+				});
+			expect((await read()).shapes).toMatchObject([{ shape: path, same: true }]);
+			await at.post("/place/save", { file: name, stamp: made.stamp });
+			const roots = readRbx(await at.onDisk(name)).roots.map((inst) => inst.name);
+			expect(roots.at(-1)).toBe("Path 1");
+			expect((await read()).shapes).toMatchObject([{ shape: path, same: true }]);
+		}
+		expect((await at.read()).unsaved).toBeUndefined();
+		expect(await at.onDisk("place.rbxl")).toEqual(PLACE);
 	});
 });
 

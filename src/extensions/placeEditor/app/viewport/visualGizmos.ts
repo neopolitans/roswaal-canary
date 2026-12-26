@@ -7,7 +7,8 @@
  * nearest to the camera, found again as `gizmos.ts`'s light ranges are.
  *
  * - An Attachment is a small ball, three circles, with its Axis (its X) as a
- *   yellow arrow and its SecondaryAxis (its Y) as an orange one.
+ *   yellow arrow and its SecondaryAxis (its Y) as an orange one, or as
+ *   Settings' Gizmo colours have them.
  * - A WeldConstraint is a line between its parts' middles, a cross on each.
  * - A Weld or Motor6D is a cross where C0 puts the joint, lines to each part.
  * - A RopeConstraint hangs from Attachment0 to Attachment1, sagging by the
@@ -19,12 +20,12 @@
  * - Any other constraint is a line between its Attachments.
  *
  * Sizes grow with the distance from the camera, so a gizmo far off stays
- * readable. The colours follow Studio's look and are to be fitted to its
- * screen captures.
+ * readable.
  */
 
 import type { EffectFrame } from "../../core/effects.js";
 import type { SceneGizmos, SceneJoint } from "../../core/gizmos.js";
+import { type GizmoPalette, STANDARD_GIZMOS } from "../../gizmoColours.js";
 import { across, Lines } from "./gizmos.js";
 
 /** Which gizmos are drawn: the view's alone, for the session. */
@@ -66,14 +67,13 @@ export const MOST_JOINTS = 300;
 
 /** The distance at which a gizmo is drawn its base size; nearer is smaller, further larger. */
 const BASE_DISTANCE = 40;
-const ATTACHMENT_RADIUS = 0.3;
+const ATTACHMENT_RADIUS = 0.4;
 const AXIS_LENGTH = 1.5;
+/** Lines to a small ball's circle: a few pixels across, and there may be hundreds. */
+const BALL_SEGMENTS = 16;
 
-export const ATTACHMENT_COLOUR = [0.3, 0.88, 0.38];
-export const AXIS_COLOUR = [1, 0.86, 0.2];
-export const SECONDARY_COLOUR = [1, 0.52, 0.16];
 /** A disabled joint's colour, times this. */
-const DISABLED = 0.45;
+const DISABLED = 0.6;
 
 type V = readonly number[];
 
@@ -119,21 +119,29 @@ function ball(lines: Lines, p: V, f: EffectFrame, r: number): void {
 	const x = xAxis(f);
 	const y = yAxis(f);
 	const z = [f.rotation[2], f.rotation[5], f.rotation[8]];
-	lines.arc(p, x, y, r);
-	lines.arc(p, y, z, r);
-	lines.arc(p, x, z, r);
+	for (const [a, b] of [
+		[x, y],
+		[y, z],
+		[x, z],
+	])
+		lines.arc(p, a, b, r, 0, 2 * Math.PI, BALL_SEGMENTS);
 }
 
 /** One Attachment's lines: see the file's head. */
-export function attachmentLines(frame: EffectFrame, s: number, out: number[]): void {
+export function attachmentLines(
+	frame: EffectFrame,
+	s: number,
+	out: number[],
+	colours: GizmoPalette = STANDARD_GIZMOS,
+): void {
 	const p = frame.position;
 	const x = xAxis(frame);
 	const y = yAxis(frame);
-	const lines = new Lines(ATTACHMENT_COLOUR, out);
+	const lines = new Lines(colours.attachment, out);
 	ball(lines, p, frame, ATTACHMENT_RADIUS * s);
-	lines.col = AXIS_COLOUR;
+	lines.col = colours.first;
 	arrow(lines, add(p, x, ATTACHMENT_RADIUS * s), x, y, AXIS_LENGTH * s);
-	lines.col = SECONDARY_COLOUR;
+	lines.col = colours.second;
 	arrow(lines, add(p, y, ATTACHMENT_RADIUS * s), y, x, AXIS_LENGTH * s * 0.8);
 }
 
@@ -275,6 +283,7 @@ export function visualGizmoLines(
 	eye: V,
 	picked: ReadonlySet<number> = new Set(),
 	reach = VISUAL_REACH,
+	colours: GizmoPalette = STANDARD_GIZMOS,
 ): Float32Array {
 	if (!gizmos) return new Float32Array();
 	const withPick = settings.picked && picked.size > 0;
@@ -308,6 +317,6 @@ export function visualGizmoLines(
 	}
 	attachments.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
 	for (const [, d, a] of attachments.slice(0, MOST_ATTACHMENTS))
-		attachmentLines(a.frame, gizmoScale(d), out);
+		attachmentLines(a.frame, gizmoScale(d), out, colours);
 	return new Float32Array(out);
 }

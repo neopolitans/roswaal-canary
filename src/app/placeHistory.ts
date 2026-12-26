@@ -397,7 +397,7 @@ export async function undoSteps(
 // -- which history has the keys --------------------------------------------------
 
 /** Where a click gives the place's history the keys. */
-const PLACE_SURFACES = ".place-browser, .place-properties, .viewport, .vp-dock";
+const PLACE_SURFACES = ".place-browser, .place-properties, .viewport, .vp-dock, .seq-card";
 
 let placeInFront = false;
 let lastInPlace = false;

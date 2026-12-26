@@ -16,6 +16,7 @@ import { api } from "./api.js";
 import type { HierarchyAction } from "./hierarchySelect.js";
 import { INSERT_WAIT } from "./insertObject.js";
 import type { GroupAction } from "./placeGroup.js";
+import type { ShapesMake } from "./placeShapes.js";
 import type { TileMade } from "./placeTile.js";
 import { showToast } from "./Toast.jsx";
 import { download } from "./zip.js";
@@ -162,6 +163,8 @@ export interface TreeRequest {
 		| "duplicate"
 		| "duplicateInPlace"
 		| "tile"
+		| "shapes"
+		| "forgetShape"
 		| GroupAction
 		| HierarchyAction
 		| "properties";
@@ -169,6 +172,8 @@ export interface TreeRequest {
 	indexes: number[];
 	/** What a tiling makes, and hears whether it was made: see `placeTile.ts`. */
 	tile?: TileMade;
+	/** And shapes drawn: see `placeShapes.ts`. `indexes` are those they replace, or none. */
+	shapes?: ShapesMake;
 	done?: (made: boolean) => void;
 }
 

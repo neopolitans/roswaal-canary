@@ -20,6 +20,7 @@ export type ViewActionId =
 	| "insert"
 	| "duplicate"
 	| "tile"
+	| "shapes"
 	| "delete"
 	| "pivot"
 	| "space"
@@ -45,6 +46,8 @@ export interface ActionView {
 	pivotNote: string | null;
 	space: "object" | "world";
 	boxSelect: boolean;
+	/** Shapes drawn and not made yet. */
+	shapesKept?: boolean;
 	scaleBoth: boolean;
 	/** How many are picked. */
 	picked: number;
@@ -173,6 +176,13 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 			},
 			view,
 		),
+	shapes: (view) => ({
+		label: "Shapes",
+		icon: "shapes",
+		title: view.shapesKept
+			? "Shapes: go on with those not made yet (5)"
+			: "Shapes: draw paths, ropes and rings out of parts (5)",
+	}),
 	delete: (view) =>
 		forPicked(
 			{
@@ -245,12 +255,18 @@ export function viewAction(id: ViewActionId, view: ActionView): ShownAction {
 
 // -- the bar -----------------------------------------------------------------------
 
-/** The main bar's tiles, in groups: eleven where there is room, and the most used where there is not. */
+/** The main bar's tiles, in groups: twelve where there is room, and the most used where there is not. */
 export function barGroups(small: boolean): ViewActionId[][] {
 	const tools: ViewActionId[] = TOOLS.map(([id]) => id);
 	return small
 		? [tools, ["undo", "redo"]]
-		: [tools, ["undo", "redo"], ["insert"], ["focus", "fit"], ["datamodel", "properties"]];
+		: [
+				tools,
+				["undo", "redo"],
+				["insert", "shapes"],
+				["focus", "fit"],
+				["datamodel", "properties"],
+			];
 }
 
 /** What More holds on a small screen: the wide bar's tiles that the small one leaves out. */
@@ -286,6 +302,7 @@ export function actionForKey(e: Press): OwnAction | null {
 	if (e.key === "Home") return "fit";
 	// Either slash, a keypad's too.
 	if (e.key === "/") return "isolate";
+	if (e.key === "5" && !e.altKey && !e.shiftKey) return "shapes";
 	if (e.key === "Escape") return "clear";
 	// The bar's order. Studio's Ctrl+1 to Ctrl+4 are the browser's, for its own tabs.
 	return e.altKey ? null : (toolForKey(e.key) ?? null);

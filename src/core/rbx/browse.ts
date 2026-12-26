@@ -32,6 +32,7 @@ import {
 	type PropertyEdit,
 	unstoredValue,
 } from "./edit.js";
+import { isFlowModel } from "./flowMark.js";
 import {
 	drawnCloudLayers,
 	drawnEffects,
@@ -90,6 +91,8 @@ export interface PlaceOutline {
 
 /** A service the Explorer keeps out of sight: empty and not one of its usual list. */
 export const TUCKED = 1;
+/** A Model that keeps the recipe of the shape it is (`instanceFlow.ts`). 2 and 4 are `luau/instances.ts`'s. */
+export const SHAPE = 8;
 
 /** The services Studio's Explorer shows, in its order. */
 const EXPLORER_SERVICES = [
@@ -190,6 +193,7 @@ export function outlinePlace(doc: RbxDocument): { outline: PlaceOutline; order: 
 		}
 		const index = nodes.push([cls, inst.name, parent, flags]) - 1;
 		order.push(inst);
+		if (isFlowModel(inst)) nodes[index][3] |= SHAPE;
 		const own = roswaalMark(inst);
 		if (own !== undefined) roswaal[index] = own;
 		const children = [...inst.children].sort(
@@ -240,6 +244,23 @@ export function withRoswaalMark(
 	if (mark === undefined) delete roswaal[index];
 	else roswaal[index] = mark;
 	return Object.keys(roswaal).length > 0 ? { ...rest, roswaal } : rest;
+}
+
+/**
+ * `outline` with the instance at `index`, `inst`, marked as a shape or not as
+ * it now is: the same outline where it was marked so already.
+ */
+export function withShapeMark(
+	outline: PlaceOutline,
+	index: number,
+	inst: RbxInstance,
+): PlaceOutline {
+	const [cls, name, parent, flags] = outline.nodes[index];
+	const now = isFlowModel(inst) ? flags | SHAPE : flags & ~SHAPE;
+	if (now === flags) return outline;
+	const nodes = [...outline.nodes];
+	nodes[index] = [cls, name, parent, now];
+	return { ...outline, nodes };
 }
 
 const LITTLE_ENDIAN = new Uint8Array(Uint32Array.of(1).buffer)[0] === 1;
@@ -780,6 +801,12 @@ export function materialVariants(doc: RbxDocument): MaterialVariantChoice[] {
 	return [...out.values()].sort((a, b) => byName.compare(a.name, b.name));
 }
 
+/** A sequence's edit with what a new instance of the class has, where that is known: Reset's. */
+function withInitial(edit: PropertyEdit, className: string, stored: string): PropertyEdit {
+	const initial = defaultsOf(className).get(stored)?.value as number[][] | undefined;
+	return initial ? { ...edit, initial: initial.map((key) => [...key]) } : edit;
+}
+
 /**
  * Everything the browser shows about one instance. Given the place, a part's
  * MaterialVariant lists the variants it may use (see `materialVariants`).
@@ -801,7 +828,9 @@ export function describeInstance(
 		const edit =
 			plain && stored === "MaterialVariantSerialized" && plain.kind === "string"
 				? { ...plain, variants: doc ? materialVariants(doc) : [] }
-				: plain;
+				: plain?.kind === "gradient" || plain?.kind === "curve"
+					? withInitial(plain, inst.className, stored)
+					: plain;
 		const frame = prop.value as { position: number[]; rotation: number[] } | null;
 		if ((prop.type === "CFrame" || prop.type === "OptionalCFrame") && frame) {
 			// A CFrame as Studio shows one: its Position and its Orientation, each a

@@ -52,19 +52,96 @@ export interface Placed {
 	o?: Vec;
 	r?: [Vec, Vec, Vec];
 	piv?: Vec;
+	/** What a path drawn on it names it by, where they are made together. */
+	id?: string;
+}
+
+/**
+ * A spot on the surface of a shape, by where on what it is made from it is
+ * rather than by where in the world, so that it is the same spot when that is
+ * changed. `surface.ts` makes and reads them; to all else they are closed.
+ */
+export interface SurfaceAddress {
+	on: FlowShape["type"];
+	/** Which part of it: a lock and a strand of that, or a block and a side of that. */
+	part?: [number, number];
+	/**
+	 * How far along or down, in the points or rings it is drawn from: 2.5 is
+	 * half way from the third to the fourth. Not by length, which would have a
+	 * change at one end of a line move what is at the other.
+	 */
+	v: number;
+	/** How many of those there were, and how far along it was of the whole: for when there are more of them, or fewer. */
+	of: number;
+	h: number;
+	/** How far across or round, 0 to 1, and which side: 1 the outside. */
+	u: number;
+	side: 1 | -1;
+}
+
+/** Where something is, and its X, Y and Z axes there. */
+export interface Frame {
+	o: Vec;
+	r: [Vec, Vec, Vec];
+}
+
+/** What a path lies on: a shape's `id`, and for each of its points a spot there and how it stood off that. */
+export interface LiesOn {
+	shape: string;
+	at: { address: SurfaceAddress; off: Frame }[];
 }
 
 export interface PathPoint {
 	p: Vec;
+	/** The way its pieces face here. */
+	n?: Vec;
 	/** The line turns a corner here. */
 	sharp?: boolean;
-	/** A pencil's pressure, times the width, and its lean, 0 to 1. */
+	/** Times the width here, as a pencil was pressed or it was pulled wider, and how far that leaned, 0 to 1. */
 	w?: number;
 	t?: number;
+	/** Its own turn about the line, and its own tip, in degrees more than the style's; and times the thickness. */
+	roll?: number;
+	lean?: number;
+	thick?: number;
+	/** Times a piece's length here, so how close they lie; and how far along the colours it is, in place of along the line. */
+	piece?: number;
+	hue?: number;
+	/** What the pen said here, 0 to 1 each, or -1 for what it did not: its pressure, its tilt and its speed. For another brush to go by. */
+	pen?: Vec;
+}
+
+/** How a line comes to one of its ends. */
+export interface TaperEnd {
+	/** How far in from the end it goes: of the line's length, or in studs. */
+	long: number;
+	studs?: true;
+	/** 0 fine, a half round, 1 blunt. */
+	shape: number;
+}
+/** Both of them; the end as the start where it has none of its own, its width and thickness too. */
+export interface Taper {
+	start: TaperEnd;
+	end?: TaperEnd;
+}
+
+/** How far each piece strays from what the style says; none where left out. */
+export interface Strays {
+	/** Up to this much larger or smaller, of its size. */
+	size?: number;
+	/** Up to so many degrees round, lying as it does; a square rope's about the line. */
+	turn?: number;
+	/** Up to this much to either side, of its width. */
+	place?: number;
+	/** 0 for the colour it has, 1 for one far lighter or darker and from elsewhere along the colours. */
+	colour?: number;
 }
 
 export const PATH_PIECES = ["plate", "rope", "scale", "round", "bead", "fin"] as const;
 export type PathPieceKind = (typeof PATH_PIECES)[number];
+
+export const LINE_LIES = ["free", "on", "over"] as const;
+export type LineLie = (typeof LINE_LIES)[number];
 
 export interface PathStyle {
 	/** A piece's length in studs, and how much of it the next covers. */
@@ -74,6 +151,11 @@ export interface PathStyle {
 	w0: number;
 	w1: number;
 	w2: number;
+	/** How it goes from the middle to each end. In thirds where left out. */
+	taper?: Taper;
+	/** The thickness at the start and at the end; `thick` where left out. */
+	thick0?: number;
+	thick2?: number;
 	/** Degrees from start to end; `wavy`, to and fro instead. */
 	twist: number;
 	wavy: boolean;
@@ -94,6 +176,12 @@ export interface PathStyle {
 	c2: string;
 	/** In place of c1 and c2. */
 	colours?: ColourStop[];
+	/** The colours go from one strand or lock to the next, not along the line. */
+	across?: true;
+	strays?: Strays;
+	/** How it meets what is under it: lying on it, keeping `off` studs over it, or in the air. "free" where left out. */
+	lie?: LineLie;
+	off?: number;
 	curves?: PathCurves;
 }
 
@@ -102,8 +190,11 @@ export interface PathShape extends Placed {
 	pts: PathPoint[];
 	/** Its end runs on into its start. For three points or more. */
 	closed?: boolean;
-	/** The way its pieces face as it starts. */
+	/** The way its pieces face as it starts, where its points do not say. */
 	face: Vec;
+	/** Which of the many ways its chances may fall it has. 0 where left out. */
+	seed?: number;
+	on?: LiesOn;
 	s: PathStyle;
 }
 
@@ -145,6 +236,9 @@ export interface Ring {
 	rz: number;
 	x: number;
 	z: number;
+	/** Degrees it is turned about its own middle, the cloth with it, and tilted out of level: about X and about Z at once. */
+	turn?: number;
+	tilt?: [number, number];
 	/** The cloth creases here. */
 	sharp?: boolean;
 	o?: Outline;
@@ -189,6 +283,13 @@ export interface BlocksShape extends Placed {
 
 export type FlowShape = PathShape | RingsShape | BlocksShape;
 
+/** What each kind is called: in the place, "Path 1", and in what an undo says. */
+export const SHAPE_NAMES: Readonly<Record<FlowShape["type"], string>> = {
+	path: "Path",
+	rings: "Rings",
+	blocks: "Blocks",
+};
+
 /** A path as one starts, and a stack of rings. */
 export const PATH_STYLE: PathStyle = {
 	piece: 1.5,
@@ -222,6 +323,9 @@ export const RINGS_STYLE: RingsStyle = {
 	c2: "#2f6f88",
 };
 
+/** Studs a line that keeps over things is off them, where a recipe does not say. */
+export const OFF = 1;
+
 /** Turns in ten studs of strands laid round each other, where a recipe does not say. */
 export const WIND = 2;
 
@@ -234,6 +338,10 @@ const DEGREES = 0.01;
 const PLACE: Range = [-100_000, 100_000, STUDS];
 const AXIS: Range = [-1, 1, 1e-7];
 const T: Range = [0, 1, SHARE];
+
+/** Degrees round, and degrees out of true. */
+const SPIN: Range = [-3600, 3600, DEGREES];
+const LEAN: Range = [-80, 80, DEGREES];
 
 /** How many of each thing a recipe holds. */
 export const FLOW_COUNTS = {
@@ -289,6 +397,16 @@ export const RINGS_CURVES = {
 	fold: [0, 0.5, SHARE],
 } as const satisfies Record<keyof RingsCurves, Range>;
 
+/** The most each may stray. */
+export const STRAY_RANGES = {
+	size: [0, 0.9, SHARE],
+	turn: [0, 180, DEGREES],
+	place: [0, 3, SHARE],
+	colour: [0, 1, SHARE],
+} as const satisfies Record<keyof Strays, Range>;
+/** One more than the highest seed. */
+export const SEEDS = 10_000;
+
 const OUTLINE_RANGES = {
 	rot: [-360, 360, DEGREES],
 	corner: [0, 0.95, SHARE],
@@ -340,6 +458,60 @@ const oneOf = <K extends string>(v: unknown, kinds: readonly K[], what: string):
 
 const flag = (v: unknown, otherwise: boolean, what: string): boolean =>
 	v === undefined ? otherwise : typeof v === "boolean" ? v : refuse(`${what} is not yes or no`);
+
+const ID = /^[A-Za-z0-9_-]{1,40}$/;
+const idOf = (v: unknown, what: string): string =>
+	typeof v === "string" && ID.test(v) ? v : refuse(`${what} is not a name`);
+
+const FINE = 1e-6;
+
+/** A spot on a shape, or a refusal. Its numbers are kept finer than any other, as what stands on it is put back by them. */
+function addressIn(v: unknown): SurfaceAddress {
+	const from = object(v, "A spot");
+	const part = from.part;
+	const whole: Range = [0, 100_000, 1];
+	return {
+		on: oneOf(from.on, SHAPE_TYPES, "A spot's shape"),
+		...(Array.isArray(part)
+			? {
+					part: [number(part[0], whole, "A spot"), number(part[1], whole, "A spot")] as [
+						number,
+						number,
+					],
+				}
+			: {}),
+		v: number(from.v, [0, 1000, FINE], "A spot"),
+		of: number(from.of, [0, 1000, 1], "A spot"),
+		h: number(from.h, [0, 1, FINE], "A spot"),
+		u: number(from.u, [0, 1, FINE], "A spot"),
+		side: from.side === -1 ? -1 : 1,
+	};
+}
+
+/** `v` read as an address, or null where it is not one. */
+export function readAddress(v: unknown): SurfaceAddress | null {
+	try {
+		return addressIn(v);
+	} catch (e) {
+		if (e instanceof Refused) return null;
+		throw e;
+	}
+}
+
+function liesOn(v: unknown, points: number): LiesOn {
+	const from = object(v, "What it lies on");
+	return {
+		shape: idOf(from.shape, "What it lies on"),
+		at: list(from.at, [points, points], "The spots it lies on").map((one) => {
+			const spot = object(one, "A spot");
+			const off = object(spot.off, "A spot");
+			return {
+				address: addressIn(spot.address),
+				off: { o: vec(off.o, [PLACE[0], PLACE[1], 1e-4], "A spot"), r: axesOf(off.r) },
+			};
+		}),
+	};
+}
 
 /** Whether stops run from 0 to 1 in order. */
 function inOrder<S extends { t: number }>(stops: S[], what: string): S[] {
@@ -409,38 +581,121 @@ function dyes(s: Loose, start: { c1: string; c2: string }) {
 	};
 }
 
-function pathOf(from: Loose): PathShape {
-	const s = object(from.s ?? {}, "The style");
+function taperEndOf(v: unknown): TaperEnd {
+	const from = object(v, "A taper");
+	const studs = flag(from.studs, false, "A taper in studs");
+	return {
+		long: number(from.long, studs ? [0, 1000, STUDS] : T, "A taper's length"),
+		...(studs ? { studs: true as const } : {}),
+		shape: from.shape === undefined ? 0.5 : number(from.shape, T, "A taper's shape"),
+	};
+}
+
+function taperOf(v: unknown): Taper {
+	const from = object(v, "The tapers");
+	return {
+		start: taperEndOf(from.start),
+		...(from.end === undefined ? {} : { end: taperEndOf(from.end) }),
+	};
+}
+
+function straysOf(v: unknown): Strays | undefined {
+	const from = object(v, "Chance");
+	const out: Strays = {};
+	for (const key of Object.keys(STRAY_RANGES) as (keyof Strays)[]) {
+		const most =
+			from[key] === undefined ? 0 : number(from[key], STRAY_RANGES[key], `Chance in ${key}`);
+		if (most) out[key] = most;
+	}
+	return Object.keys(out).length ? out : undefined;
+}
+
+function styleIn(v: unknown): PathStyle {
+	const s = object(v, "The style");
 	const curves = s.curves === undefined ? undefined : curvesOf(s.curves, PATH_CURVES);
 	const strands = s.strands === undefined ? 1 : number(s.strands, ROPE_RANGES.strands, "strands");
 	const wind = s.wind === undefined ? WIND : number(s.wind, ROPE_RANGES.wind, "wind");
+	const taper = s.taper === undefined ? undefined : taperOf(s.taper);
+	const strays = s.strays === undefined ? undefined : straysOf(s.strays);
+	const lie = s.lie === undefined ? "free" : oneOf(s.lie, LINE_LIES, "How it lies");
+	const off = s.off === undefined ? OFF : number(s.off, [0, 100, STUDS], "How far off it is");
+	const linked = !!taper && !taper.end;
+	const numbers = numbersOf(s, PATH_RANGES, PATH_STYLE);
+	if (linked) numbers.w2 = numbers.w0;
+	const thickAt = (v: unknown) =>
+		v === undefined ? numbers.thick : number(v, PATH_RANGES.thick, "An end's thickness");
+	const thick0 = thickAt(s.thick0);
+	const thick2 = linked ? thick0 : thickAt(s.thick2);
+	return {
+		...numbers,
+		...(taper ? { taper } : {}),
+		...(thick0 === numbers.thick ? {} : { thick0 }),
+		...(thick2 === numbers.thick ? {} : { thick2 }),
+		...(strands === 1 ? {} : { strands }),
+		...(wind === WIND ? {} : { wind }),
+		wavy: flag(s.wavy, PATH_STYLE.wavy, "Wavy"),
+		shape:
+			s.shape === undefined ? PATH_STYLE.shape : oneOf(s.shape, PATH_PIECES, "The kind of piece"),
+		close: flag(s.close, true, "Close gaps"),
+		...dyes(s, PATH_STYLE),
+		...(flag(s.across, false, "Colours across") ? { across: true as const } : {}),
+		...(strays ? { strays } : {}),
+		...(lie === "free" ? {} : { lie }),
+		...(off === OFF ? {} : { off }),
+		...(curves ? { curves } : {}),
+	};
+}
+
+/** `v` as a path's style, or why it is not one. */
+export function readStyle(
+	v: unknown,
+): { style: PathStyle; problem?: undefined } | { style?: undefined; problem: string } {
+	try {
+		return { style: styleIn(v) };
+	} catch (e) {
+		if (e instanceof Refused) return { problem: e.message };
+		throw e;
+	}
+}
+
+function pathOf(from: Loose): PathShape {
+	const seed = from.seed === undefined ? 0 : number(from.seed, [0, SEEDS - 1, 1], "The seed");
 	const face = from.face === undefined ? ([0, 0, 1] as Vec) : vec(from.face, AXIS, "The facing");
+	const pts = list(from.pts, FLOW_COUNTS.points, "Points");
 	return {
 		type: "path",
-		pts: list(from.pts, FLOW_COUNTS.points, "Points").map((one) => {
+		pts: pts.map((one) => {
 			const q = object(one, "A point");
+			const n = q.n === undefined ? undefined : vec(q.n, AXIS, "A point's facing");
 			const w = q.w === undefined ? 1 : number(q.w, [0.01, 10, STUDS], "A point's width");
 			const t = q.t === undefined ? 0 : number(q.t, [-1, 1, STUDS], "A point's lean");
+			const roll = q.roll === undefined ? 0 : number(q.roll, SPIN, "A point's roll");
+			const lean = q.lean === undefined ? 0 : number(q.lean, LEAN, "A point's lean");
+			const thick =
+				q.thick === undefined ? 1 : number(q.thick, [0.05, 20, STUDS], "A point's thickness");
+			const piece =
+				q.piece === undefined ? 1 : number(q.piece, [0.25, 4, STUDS], "A point's pieces");
+			const pen = q.pen === undefined ? undefined : vec(q.pen, [-1, 1, 0.01], "A point's pen");
+			const hue = q.hue === undefined ? undefined : number(q.hue, T, "A point's colour");
 			return {
 				p: vec(q.p, PLACE, "A point"),
+				...(n?.some((x) => Math.abs(x) > 1e-3) ? { n } : {}),
 				...(flag(q.sharp, false, "A corner") ? { sharp: true } : {}),
 				...(w === 1 ? {} : { w }),
 				...(t === 0 ? {} : { t }),
+				...(roll ? { roll } : {}),
+				...(lean ? { lean } : {}),
+				...(thick === 1 ? {} : { thick }),
+				...(piece === 1 ? {} : { piece }),
+				...(hue === undefined ? {} : { hue }),
+				...(pen ? { pen } : {}),
 			};
 		}),
 		...(flag(from.closed, false, "Closed") ? { closed: true } : {}),
 		face: face.every((v) => Math.abs(v) < 1e-3) ? [0, 0, 1] : face,
-		s: {
-			...numbersOf(s, PATH_RANGES, PATH_STYLE),
-			...(strands === 1 ? {} : { strands }),
-			...(wind === WIND ? {} : { wind }),
-			wavy: flag(s.wavy, PATH_STYLE.wavy, "Wavy"),
-			shape:
-				s.shape === undefined ? PATH_STYLE.shape : oneOf(s.shape, PATH_PIECES, "The kind of piece"),
-			close: flag(s.close, true, "Close gaps"),
-			...dyes(s, PATH_STYLE),
-			...(curves ? { curves } : {}),
-		},
+		...(seed ? { seed } : {}),
+		...(from.on === undefined ? {} : { on: liesOn(from.on, pts.length) }),
+		s: styleIn(from.s ?? {}),
 	};
 }
 
@@ -476,6 +731,11 @@ function outlineOf(v: unknown): Outline {
 	return out;
 }
 
+function tiltOf(v: unknown): [number, number] {
+	if (!Array.isArray(v) || v.length !== 2) return refuse("A ring's tilt is not two numbers");
+	return [number(v[0], LEAN, "A ring's tilt"), number(v[1], LEAN, "A ring's tilt")];
+}
+
 function ringsOf(from: Loose): RingsShape {
 	const s = object(from.s ?? {}, "The style");
 	const curves = s.curves === undefined ? undefined : curvesOf(s.curves, RINGS_CURVES);
@@ -485,12 +745,16 @@ function ringsOf(from: Loose): RingsShape {
 		rings: list(from.rings, FLOW_COUNTS.rings, "Rings").map((one) => {
 			const g = object(one, "A ring");
 			const o = g.o === undefined || g.o === null ? undefined : outlineOf(g.o);
+			const turn = g.turn === undefined ? 0 : number(g.turn, SPIN, "A ring's turn");
+			const tilt = g.tilt === undefined ? undefined : tiltOf(g.tilt);
 			return {
 				y: number(g.y, PLACE, "A ring's height"),
 				rx: number(g.rx, size, "A ring's width"),
 				rz: number(g.rz, size, "A ring's depth"),
 				x: g.x === undefined ? 0 : number(g.x, PLACE, "A ring's middle"),
 				z: g.z === undefined ? 0 : number(g.z, PLACE, "A ring's middle"),
+				...(turn ? { turn } : {}),
+				...(tilt?.some((v) => v !== 0) ? { tilt } : {}),
 				...(flag(g.sharp, false, "A crease") ? { sharp: true } : {}),
 				...(o && !(o.kind === "round" && !o.rot) ? { o } : {}),
 			};
@@ -538,6 +802,9 @@ function axesOf(v: unknown): [Vec, Vec, Vec] {
 	return [x, y, z];
 }
 
+/** Every kind of shape there is. */
+export const SHAPE_TYPES = ["path", "rings", "blocks"] as const;
+
 const isStill = (r: readonly Vec[]) =>
 	r.every((axis, i) => axis.every((v, j) => v === (i === j ? 1 : 0)));
 
@@ -564,7 +831,7 @@ export function readRecipe(
 			if (held.v > RECIPE_VERSION)
 				return { problem: "The recipe was made by a newer Roswaal than this one" };
 		}
-		const type = oneOf(held.type, ["path", "rings", "blocks"] as const, "The shape");
+		const type = oneOf(held.type, SHAPE_TYPES, "The shape");
 		const shape: FlowShape =
 			type === "path" ? pathOf(held) : type === "rings" ? ringsOf(held) : blocksOf(held);
 		const o = held.o === undefined ? undefined : vec(held.o, PLACE, "Its place");
@@ -573,6 +840,7 @@ export function readRecipe(
 		if (o?.some((v) => v !== 0)) shape.o = o;
 		if (r && !isStill(r)) shape.r = r;
 		if (piv) shape.piv = piv;
+		if (held.id !== undefined) shape.id = idOf(held.id, "Its name");
 		return { shape };
 	} catch (e) {
 		if (e instanceof Refused) return { problem: e.message };

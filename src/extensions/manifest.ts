@@ -44,7 +44,8 @@ export function shownChoices<C extends SettingChoice>(
 /**
  * A setting an extension declares rather than draws. Settings draws it with
  * its own controls: a switch for a boolean; for a choice, buttons side by side
- * when there are four or fewer, and a dropdown when there are more.
+ * when there are four or fewer, and a dropdown when there are more; swatches
+ * for colours.
  */
 export type SettingDecl = {
 	/** Its name in the extension's store: `outlineWidth`. */
@@ -82,7 +83,31 @@ export type SettingDecl = {
 			/** Drawn as a slider across the choices, in their order: for a scale of many steps. */
 			slider?: boolean;
 	  }
+	| {
+			/**
+			 * Several colours kept as one value, each a swatch that opens the
+			 * colour picker. What they show and what picking one writes are the
+			 * extension's, as they can go by its other settings: a preset's
+			 * colours until one is changed.
+			 */
+			type: "colours";
+			default: string;
+			valid: (value: unknown) => value is string;
+			swatches: (values: Readonly<Record<string, string | boolean>>) => readonly ColourSwatch[];
+			/** The settings to write once swatch `index` is picked `rgb`. */
+			picked: (
+				values: Readonly<Record<string, string | boolean>>,
+				index: number,
+				rgb: readonly number[],
+			) => Readonly<Record<string, string>>;
+	  }
 );
+
+/** One colour of several, by name: red, green and blue from 0 to 255. */
+export interface ColourSwatch {
+	label: string;
+	rgb: readonly [number, number, number];
+}
 
 /** Settings that belong together, under a small heading. */
 export interface SettingGroup {

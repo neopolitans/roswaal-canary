@@ -129,9 +129,9 @@ describe("lightLines", () => {
 	it("colours the lines in the light's hue, dimmed", () => {
 		const out = lightLines(light(LIGHT_POINT, [0, 0, 0], 4, { colour: [4, 2, 0] }));
 		expect([out[3], out[4], out[5]]).toEqual(gizmoColour([4, 2, 0]));
-		expect(gizmoColour([4, 2, 0])[0]).toBeLessThan(1);
+		expect(gizmoColour([4, 2, 0])[0]).toBe(1);
 		expect(gizmoColour([4, 2, 0])[1]).toBeCloseTo(gizmoColour([4, 2, 0])[0] / 2);
-		expect(gizmoColour([0, 0, 0])).toEqual([0.7, 0.7, 0.7]);
+		expect(gizmoColour([0, 0, 0])).toEqual([1, 1, 1]);
 	});
 });
 

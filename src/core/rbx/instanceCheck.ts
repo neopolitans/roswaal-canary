@@ -289,7 +289,8 @@ function orderOf(columns: WrittenClass["columns"]): string[] {
  * `layout` was the layout of, the reading of `before`, with an instance
  * change made to it since -- instances added, taken out and given other
  * referents, references to what was taken cleared or to what was added set,
- * each of `moved` put under another parent, and nothing else. Answers what
+ * those to each of `instead` taken now to what it gave way to, each of `moved`
+ * put under another parent, and nothing else. Answers what
  * `applyChange` needs; undefined where it cannot say so, for any reason at all.
  */
 export function checkChange(
@@ -298,9 +299,10 @@ export function checkChange(
 	doc: RbxDocument,
 	layout: BinaryLayout,
 	moved: ReadonlySet<RbxInstance> = new Set(),
+	instead: ReadonlyMap<RbxInstance, RbxInstance> = new Map(),
 ): CheckedChange | undefined {
 	try {
-		return judged(before, out, doc, layout, moved);
+		return judged(before, out, doc, layout, moved, instead);
 	} catch {
 		// A chunk that cannot be read, or a value that is not what its type holds.
 		return undefined;
@@ -313,6 +315,7 @@ function judged(
 	doc: RbxDocument,
 	layout: BinaryLayout,
 	moved: ReadonlySet<RbxInstance>,
+	instead: ReadonlyMap<RbxInstance, RbxInstance>,
 ): CheckedChange | undefined {
 	if (doc.format !== "binary" || !sameBytes(layout.source, before)) return undefined;
 	const was = readChunks(before);
@@ -599,11 +602,14 @@ function judged(
 						if (target !== (prop.value ?? null)) return undefined;
 						if (from < 0) read.push(target);
 						else {
-							// What it pointed at before, if that is still here; nothing, if
-							// that was taken out; and only a new instance where it pointed
-							// at nothing.
+							// What it pointed at before, if that is still here; what that gave
+							// way to or nothing, if it was taken out; and only a new instance
+							// where it pointed at nothing.
 							const was = layout.byRef.get((held as number[])[from]) ?? null;
-							if (was && stays(was) ? target !== was : target && (was || hadBefore(target)))
+							const now = was && !stays(was) ? instead.get(was) : undefined;
+							if (now) {
+								if (target !== now || hadBefore(now)) return undefined;
+							} else if (was && stays(was) ? target !== was : target && (was || hadBefore(target)))
 								return undefined;
 						}
 					} else if (from < 0) {

@@ -17,6 +17,8 @@ import {
 	type Placed,
 	type RingsShape,
 	readRecipe,
+	type Taper,
+	type TaperEnd,
 	type Vec,
 } from "./recipe.js";
 import { writeShape } from "./shape.js";
@@ -35,7 +37,7 @@ const unit = (a: V): Vec => {
 	return [a[0] / l, a[1] / l, a[2] / l];
 };
 /** `v` turned about the unit `k` by `angle`, right-handed. */
-function turned(v: V, k: V, angle: number): Vec {
+export function turned(v: V, k: V, angle: number): Vec {
 	const c = Math.cos(angle);
 	const s = Math.sin(angle);
 	const d = dot(k, v) * (1 - c);
@@ -102,6 +104,12 @@ function scaled<C extends object>(curves: C | undefined, keys: readonly (keyof C
 	return { curves: next };
 }
 
+/** Tapers `by` times as long, where they are in studs. */
+function taperSized({ start, end }: Taper, by: number): Taper {
+	const sized = (one: TaperEnd): TaperEnd => (one.studs ? { ...one, long: one.long * by } : one);
+	return { start: sized(start), ...(end ? { end: sized(end) } : {}) };
+}
+
 /**
  * `f` sized by `by` along its own three axes about `about`. Its pieces keep
  * their size, more or fewer of them, unless it is sized the same every way:
@@ -129,6 +137,9 @@ export function sizeShape<F extends FlowShape>(f: F, by: V, about: V): F {
 						w1: s.w1 * u,
 						w2: s.w2 * u,
 						thick: s.thick * u,
+						...(s.thick0 ? { thick0: s.thick0 * u } : {}),
+						...(s.thick2 ? { thick2: s.thick2 * u } : {}),
+						...(s.taper ? { taper: taperSized(s.taper, u) } : {}),
 						spread: s.spread * u,
 						curl: s.curl * u,
 						...(s.strands && s.strands > 1 ? { wind: (s.wind ?? 2) / u } : {}),
@@ -144,7 +155,17 @@ export function sizeShape<F extends FlowShape>(f: F, by: V, about: V): F {
 			...piv,
 			rings: shape.rings.map((ring) => {
 				const [x, y, z] = at([ring.x, ring.y, ring.z]);
-				return { ...ring, x, y, z, rx: ring.rx * by[0], rz: ring.rz * by[2] };
+				// A ring turned about has its own ways across, and is sized by how far each of those is.
+				const c = Math.cos((ring.turn ?? 0) * RAD);
+				const d = Math.sin((ring.turn ?? 0) * RAD);
+				return {
+					...ring,
+					x,
+					y,
+					z,
+					rx: ring.rx * Math.hypot(c * by[0], d * by[2]),
+					rz: ring.rz * Math.hypot(d * by[0], c * by[2]),
+				};
 			}),
 			s: same ? { ...s, ...scaled(s.curves, ["thick"], u), thick: s.thick * u } : s,
 		};
@@ -184,7 +205,12 @@ export function flipShape<F extends FlowShape>(f: F, about: V): F {
 		return {
 			...shape,
 			...piv,
-			pts: shape.pts.map((q) => ({ ...q, p: [m(q.p[0]), q.p[1], q.p[2]] })),
+			pts: shape.pts.map((q) => ({
+				...q,
+				p: [m(q.p[0]), q.p[1], q.p[2]],
+				...(q.n ? { n: [-q.n[0] || 0, q.n[1], q.n[2]] } : {}),
+				...(q.roll ? { roll: -q.roll } : {}),
+			})),
 			face: [-face[0] || 0, face[1], face[2]],
 			s: {
 				...s,
@@ -202,6 +228,8 @@ export function flipShape<F extends FlowShape>(f: F, about: V): F {
 			rings: shape.rings.map((ring) => ({
 				...ring,
 				x: m(ring.x),
+				...(ring.turn ? { turn: -ring.turn } : {}),
+				...(ring.tilt ? { tilt: [ring.tilt[0], -ring.tilt[1] || 0] as [number, number] } : {}),
 				...(ring.o ? { o: mirrored(ring.o) } : {}),
 			})),
 			s: { ...s, ...scaled(s.curves, ["twist"], -1), turn: -s.turn || 0 },

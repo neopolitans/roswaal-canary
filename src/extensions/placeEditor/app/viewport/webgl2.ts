@@ -105,7 +105,6 @@ import {
 } from "./culling.js";
 import { GlEffects } from "./effectsGl.js";
 import {
-	boxEdges,
 	featureEdges,
 	glowBoxes,
 	glowPlaces,
@@ -113,10 +112,12 @@ import {
 	meshFor,
 	sceneGlows,
 } from "./geometry.js";
+import { GIZMO_EDGE_ALPHA, GIZMO_EDGE_COLOUR, GIZMO_PROGRAMS, gizmoEdge } from "./gizmoDraw.js";
+import { GizmosGl } from "./gizmosGl.js";
 import { glowSpan } from "./glowRect.js";
 import { canvasBytes, GpuMemory, trackWebGl2 } from "./gpuMemory.js";
 import { GrassState } from "./grass.js";
-import { HANDLE_KINDS, type Handles, handleMesh } from "./handles.js";
+import type { Handles } from "./handles.js";
 import {
 	type BoxRows,
 	highlightBoxes,
@@ -169,9 +170,11 @@ import {
 	partGroups,
 	type RowList,
 	sameRows,
+	type Touched,
 } from "./rowMoves.js";
 import {
 	MASK_PICKED,
+	SILHOUETTE_RING,
 	SILHOUETTE_TAPS,
 	type Silhouette,
 	silhouetteRows,
@@ -213,7 +216,6 @@ import {
 	glowShape,
 	glowSpread,
 	gradeBlock,
-	HANDLE_ALPHA,
 	halfPassStep,
 	hasSoftCascade,
 	IMAGE_VERTEX,
@@ -263,7 +265,6 @@ import {
 	type RenderStats,
 	reflectionCell,
 	renderDebug,
-	SELECT,
 	SELECT_WIDTH,
 	SKY_BLOCK,
 	SKY_CELL,
@@ -1233,7 +1234,7 @@ const VS = `#version 300 es
 layout(location=0) in vec3 pos; layout(location=1) in vec3 nrm;
 layout(location=2) in vec3 c0; layout(location=3) in vec3 c1; layout(location=4) in vec3 c2; layout(location=5) in vec3 p;
 layout(location=6) in vec4 colour; layout(location=7) in uint id; layout(location=8) in uint look;
-uniform mat4 viewProj; uniform float outline; uniform float handle; uniform vec3 screen; uniform vec3 eye;
+uniform mat4 viewProj; uniform vec3 eye;
 // Triangle density: the draw's triangles, or 0 in every other view; see drawDensity.
 uniform float tris;
 out vec3 vColour; out vec3 vWorld; out vec3 vNormal; flat out uint vId; out float vAlpha; flat out uint vLook; out vec3 vLocal; out vec3 vLNormal;
@@ -1312,29 +1313,7 @@ void main() {
 #endif
 	vWorld = m * pos + origin;
 	gl_Position = viewProj * vec4(vWorld, 1.0);
-	// An outline's edge as a band, as WebGpuView's vsLine draws it.
 	vColour = pow(colour.rgb, vec3(2.2));
-	if (outline > 0.5) {
-		vec3 wa = m * pos + p;
-		vec3 wb = m * nrm + p;
-		wa += (eye - wa) * 0.004;
-		wb += (eye - wb) * 0.004;
-		vec4 a = viewProj * vec4(wa, 1.0);
-		vec4 b = viewProj * vec4(wb, 1.0);
-		float e = 0.001;
-		bool behind = a.w < e && b.w < e;
-		if (a.w < e) a = mix(a, b, (e - a.w) / (b.w - a.w));
-		if (b.w < e) b = mix(b, a, (e - b.w) / (a.w - b.w));
-		bool end = (gl_VertexID & 2) == 2;
-		float side = (gl_VertexID & 1) == 1 ? 1.0 : -1.0;
-		vec2 dir = normalize((b.xy / b.w - a.xy / a.w) * screen.xy + vec2(1e-6, 0.0));
-		vec2 off = (vec2(-dir.y, dir.x) * side + dir * (end ? 1.0 : -1.0)) * screen.z / screen.xy;
-		gl_Position = end ? b : a;
-		gl_Position.xy += off * gl_Position.w;
-		if (behind) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-		// The outline's own colour, as it is to be seen.
-		vColour = colour.rgb;
-	}
 	// Triangle density's share, in the colour's red, as WebGpuView's vsDensity.
 	if (tris > 0.5) vColour = vec3(densityShare(tris, s), 0.0, 0.0);
 	vId = id;
@@ -1372,13 +1351,6 @@ void main() {
 		if (corner == 3u && (blend.y & ${BLADE_BIT}u) != 0u) vNormal = normalize(m * (tn / max(s * s, vec3(1e-6))));
 #endif
 	}
-	// A handle's depth squeezed into the front hundredth, as in WebGpuView:
-	// by 1 where depth is reversed.
-#ifdef LOG_DEPTH
-	if (handle > 0.5) gl_Position.z = ((gl_Position.z / gl_Position.w + 1.0) * 0.01 - 1.0) * gl_Position.w;
-#else
-	if (handle > 0.5) gl_Position.z = gl_Position.w - (gl_Position.w - gl_Position.z) * 0.01;
-#endif
 	vDepthW = 1.0 + gl_Position.w;
 }`;
 // Depth by the logarithm of distance, written by every pass that draws the
@@ -1725,7 +1697,6 @@ in vec3 vColour; in vec3 vWorld; in vec3 vNormal; flat in uint vId; in float vAl
 #ifdef TERRAIN
 flat in uvec2 vBlend;
 #endif
-uniform float outline; uniform vec3 select; uniform float handle; uniform float alpha;
 ${COMMON}
 ${SKY_VIS}
 ${GRID_READ}
@@ -1782,16 +1753,14 @@ float heat(vec3 n) {
 }
 void main() {
 #ifdef LOG_DEPTH
-	gl_FragDepth = handle > 0.5 ? logDepth() * 0.01 : logDepth();
+	gl_FragDepth = logDepth();
 #endif
 	vec3 n = normalize(vNormal);
 	// Smooth shading off: each triangle's own face, as WebGpuView's surface.
 	vec3 faceN = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-	if (!has(${FEATURE_BIT.smooth}) && handle < 0.5 && outline < 0.5) n = dot(faceN, n) >= 0.0 ? faceN : -faceN;
-	if (outline > 0.5) o = vec4(vColour, vAlpha);
-	else if (handle < 0.5 && R.w > 1.5 && R.w < 2.5) o = densityOut(n);
-	else if (handle < 0.5 && R.x > 4.5) o = vec4(heat(n), 0.0, 0.0, 1.0);
-	else if (handle > 0.5) o = vec4(pow(vColour * (0.72 + 0.38 * max(dot(n, normalize(vec3(0.4, 1.0, 0.25))), 0.0)), vec3(1.0 / 2.2)), alpha);
+	if (!has(${FEATURE_BIT.smooth})) n = dot(faceN, n) >= 0.0 ? faceN : -faceN;
+	if (R.w > 1.5 && R.w < 2.5) o = densityOut(n);
+	else if (R.x > 4.5) o = vec4(heat(n), 0.0, 0.0, 1.0);
 	else {
 		vec4 s = surface(vColour, n, vWorld, vAlpha, vLook, vLocal, vLNormal);
 		// Neon past the display curve, each channel capped, as WebGpuView's fs draws it.
@@ -1982,13 +1951,6 @@ function skyCloudsGlsl(): string {
 }`,
 	);
 }
-const VS_OVER = `#version 300 es
-layout(location=0) in vec3 pos; layout(location=1) in vec3 colour;
-uniform mat4 viewProj; out vec3 vColour;
-void main() { gl_Position = viewProj * vec4(pos, 1.0); vColour = colour; }`;
-const FS_OVER = `#version 300 es
-precision highp float; in vec3 vColour; out vec4 o;
-void main() { o = vec4(vColour, 1.0); }`;
 // A place's adornments and ForceFields, as WebGpuView's vsAdorn and fsAdorn
 // (adornments.ts): over everything with \`top\`, between the place and the
 // handles' front hundredth.
@@ -2342,7 +2304,7 @@ precision highp float; precision highp int;
 uniform highp sampler2D mask;
 uniform vec4 picked;
 uniform vec4 hover;
-uniform float wide;
+uniform float wide; uniform float edge;
 out vec4 o;
 ${HL_BYTE}
 const vec2 TAPS[${SILHOUETTE_TAPS.length}] = vec2[${SILHOUETTE_TAPS.length}](${silhouetteTapList("vec2")});
@@ -2360,43 +2322,21 @@ void main() {
 		if (s == ${MASK_PICKED}u) { best = s; break; }
 		if (s != 0u) best = s;
 	}
+	// Just past the line: its dark edge.
+	bool rim = best == 0u;
+	if (rim) for (int k = 0; k < ${SILHOUETTE_RING}; k++) {
+		uint s = at(c + ivec2(round(TAPS[k] * (wide + edge))));
+		if (s != 0u) { best = s; break; }
+	}
 	if (best == 0u) discard;
 	o = best == ${MASK_PICKED}u ? picked : hover;
-}`;
-
-/**
- * The selection's lines with Hidden edges off, where the place was drawn off
- * screen (addGlow): VS's outline bands, tested by hand against the place's
- * depth, copied into `placeDepth` before it is let go, rather than against a
- * depth drawn again into the canvas for them, which cost every one of the
- * place's draws a second time while something was picked. Nearer or as near
- * passes, as the depth test did: the log depth FS writes, else the reversed
- * depth, where nearer is greater.
- */
-const FS_LINE_HIDDEN = `#version 300 es
-precision highp float; precision highp int;
-in vec3 vColour; in float vAlpha;
-uniform highp sampler2D placeDepth;
-${LOG_DEPTH}
-out vec4 o;
-void main() {
-	float seen = texelFetch(placeDepth, ivec2(gl_FragCoord.xy), 0).r;
-#ifdef LOG_DEPTH
-	if (logDepth() > seen) discard;
-#else
-	if (gl_FragCoord.z < seen) discard;
-#endif
-	o = vec4(vColour, vAlpha);
+	if (rim) o = vec4(${GIZMO_EDGE_COLOUR.join(", ")}, o.a * ${GIZMO_EDGE_ALPHA});
 }`;
 
 interface Program {
 	program: WebGLProgram;
 	viewProj: WebGLUniformLocation | null;
 	sun: WebGLUniformLocation | null;
-	outline: WebGLUniformLocation | null;
-	select: WebGLUniformLocation | null;
-	handle: WebGLUniformLocation | null;
-	alpha: WebGLUniformLocation | null;
 	block: WebGLUniformLocation | null;
 	invViewProj: WebGLUniformLocation | null;
 	screen: WebGLUniformLocation | null;
@@ -2860,8 +2800,8 @@ export class WebGl2View implements ViewRenderer {
 			this.imageVao && passesOf(this.render.features).images
 				? imageOrder(this.imageList, "solid", fill.at, (asset) => this.imageTextures.has(asset))
 				: [];
-		if (images.length > 0) this.use(this.imageProgram, camera, false);
-		this.use(this.reflProgram, camera, false);
+		if (images.length > 0) this.use(this.imageProgram, camera);
+		this.use(this.reflProgram, camera);
 		this.usualDepth(true);
 		gl.depthFunc(gl.LESS);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.reflFbo);
@@ -2946,24 +2886,11 @@ export class WebGl2View implements ViewRenderer {
 		this.reflFill = null;
 	}
 	private ids!: Program;
-	private over!: Program;
 	private skyProgram!: Program;
 	private lighting!: LightingParams;
-	private overlay: { vao: WebGLVertexArrayObject; buffer: WebGLBuffer; count: number } | null =
-		null;
+	/** What is drawn over the place to work with it: see gizmoDraw.ts. */
+	private marks!: GizmosGl;
 	private sceneBuffers: WebGLBuffer[] = [];
-	private handleMeshes: {
-		kind: (typeof HANDLE_KINDS)[number];
-		vertices: WebGLBuffer;
-		indices: WebGLBuffer;
-		indexCount: number;
-	}[] = [];
-	private handleDraws: {
-		vao: WebGLVertexArrayObject;
-		buffer: WebGLBuffer;
-		indexCount: number;
-		count: number;
-	}[] = [];
 	/** The adornments' draws, those against the depth first: see adornments.ts. */
 	private adornList: {
 		vao: WebGLVertexArrayObject;
@@ -3081,8 +3008,8 @@ export class WebGl2View implements ViewRenderer {
 	private silRect: PixelRect | null = null;
 	/**
 	 * The place's depth, copied from the scene's target before the composite
-	 * lets it go, for the selection's lines with Hidden edges off to be tested
-	 * against (FS_LINE_HIDDEN); its program; and whether this frame copied it.
+	 * lets it go, for what is drawn over it to be tested against (gizmosGl.ts);
+	 * and whether this frame copied it.
 	 */
 	private marksDepth: {
 		width: number;
@@ -3090,7 +3017,6 @@ export class WebGl2View implements ViewRenderer {
 		tex: WebGLTexture;
 		fbo: WebGLFramebuffer;
 	} | null = null;
-	private linesHidden: Program | null = null;
 	private marksDepthNow = false;
 	private scene?: PlaceScene;
 	// The glow: what gives light drawn small, blurred, and added over the
@@ -3729,7 +3655,7 @@ export class WebGl2View implements ViewRenderer {
 		gl.activeTexture(gl.TEXTURE13);
 		gl.bindTexture(gl.TEXTURE_3D, this.cellTex[this.cellsRead]);
 		gl.activeTexture(gl.TEXTURE0);
-		this.use(this.cellProg, camera, false);
+		this.use(this.cellProg, camera);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.cellFbo);
 		gl.disable(gl.DEPTH_TEST);
 		gl.disable(gl.BLEND);
@@ -3936,7 +3862,7 @@ export class WebGl2View implements ViewRenderer {
 			gl.activeTexture(gl.TEXTURE0);
 		}
 		const target = this.coarseTexs[1 - this.coarseRead];
-		this.use(this.coarseProg, camera, false);
+		this.use(this.coarseProg, camera);
 		gl.uniform4f(
 			this.loc(this.coarseProg.program, "skyCoarseFill"),
 			fill.origin[0],
@@ -4131,7 +4057,7 @@ export class WebGl2View implements ViewRenderer {
 		gl.depthFunc(this.nearer);
 		gl.depthMask(true);
 		gl.disable(gl.BLEND);
-		this.use(f.dist, camera, false);
+		this.use(f.dist, camera);
 		gl.uniform3fv(gl.getUniformLocation(f.dist.program, "eye"), camera.eye);
 		this.solids();
 		// Each cell the farthest over its pixels.
@@ -4322,7 +4248,7 @@ export class WebGl2View implements ViewRenderer {
 	): void {
 		const gl = this.gl;
 		this.wireProgram ??= this.link(VS, FS_WIRE);
-		this.use(this.wireProgram, camera, false);
+		this.use(this.wireProgram, camera);
 		gl.disable(gl.DEPTH_TEST);
 		gl.enable(gl.BLEND);
 		gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -4351,9 +4277,6 @@ export class WebGl2View implements ViewRenderer {
 	private glowTex: WebGLTexture[] = [];
 	private glowFbo: WebGLFramebuffer[] = [];
 	private glowSize: [number, number] = [0, 0];
-	private edgeMesh!: { vertices: WebGLBuffer; indices: WebGLBuffer; count: number };
-	private selection: { vao: WebGLVertexArrayObject; buffer: WebGLBuffer; count: number } | null =
-		null;
 	private pickFbo!: WebGLFramebuffer;
 	private pickColour!: WebGLRenderbuffer;
 	private pickDepth!: WebGLRenderbuffer;
@@ -4362,10 +4285,13 @@ export class WebGl2View implements ViewRenderer {
 
 	private canvas: HTMLCanvasElement | null = null;
 	private outlineWidth = SELECT_WIDTH;
+	/** The dark edge round it and the other marks, times GIZMO_EDGE. */
+	private outlineEdge = 1;
 	private hideBehind = false;
 
-	setOutline(width: number, hideBehind: boolean): void {
+	setOutline(width: number, hideBehind: boolean, edge = 1): void {
 		this.outlineWidth = width;
+		this.outlineEdge = edge;
 		this.hideBehind = hideBehind;
 	}
 
@@ -4457,7 +4383,6 @@ export class WebGl2View implements ViewRenderer {
 		gl.useProgram(this.main.program);
 		this.makeLooks(1);
 		this.ids = this.link(VS, FS_ID);
-		this.over = this.link(VS_OVER, FS_OVER);
 		this.skyProgram = this.link(VS_SKY, FS_SKY);
 		gl.useProgram(this.skyProgram.program);
 		gl.uniform1i(gl.getUniformLocation(this.skyProgram.program, "skyImages"), 4);
@@ -4502,21 +4427,11 @@ export class WebGl2View implements ViewRenderer {
 		this.glowTex = Array.from({ length: 5 }, () => gl.createTexture()!);
 		this.glowFbo = Array.from({ length: 5 }, () => gl.createFramebuffer()!);
 		this.setScene(scene);
-		for (const kind of HANDLE_KINDS) {
-			const m = handleMesh(kind);
-			this.handleMeshes.push({
-				kind,
-				vertices: this.buffer(gl.ARRAY_BUFFER, m.vertices),
-				indices: this.buffer(gl.ELEMENT_ARRAY_BUFFER, m.indices),
-				indexCount: m.indices.length,
-			});
-		}
-		const e = boxEdges();
-		this.edgeMesh = {
-			vertices: this.buffer(gl.ARRAY_BUFFER, e.vertices),
-			indices: this.buffer(gl.ELEMENT_ARRAY_BUFFER, e.indices),
-			count: e.indices.length,
-		};
+		this.marks = new GizmosGl(gl, {
+			link: (vs, fs) => this.link(vs, fs).program,
+			nearerOrEqual: this.nearerOrEqual,
+			further: this.clipControl ? gl.LESS : gl.GREATER,
+		});
 		this.pickFbo = gl.createFramebuffer()!;
 		this.pickColour = gl.createRenderbuffer()!;
 		this.pickDepth = gl.createRenderbuffer()!;
@@ -4873,7 +4788,7 @@ export class WebGl2View implements ViewRenderer {
 			};
 		}
 		const u = this.gridFill!;
-		this.use(this.gridProg, camera, false);
+		this.use(this.gridProg, camera);
 		// The lights' units: use sets them only beside the sky's maps, which this does not read.
 		const sky = this.skyAt(this.gridProg.program);
 		gl.uniform1i(sky.lightData, 7);
@@ -4933,6 +4848,10 @@ export class WebGl2View implements ViewRenderer {
 			this.sunKey = sun;
 			this.sunDirty = true;
 		}
+	}
+
+	retuneEffects(effects: PlaceScene["effects"]): boolean {
+		return this.effects?.retuneEffects(effects) ?? false;
 	}
 
 	setScene(scene: PlaceScene, moving = false): void {
@@ -5127,7 +5046,7 @@ export class WebGl2View implements ViewRenderer {
 	/** How many times moveRows has moved rows: an occlusion image read back from before the last is not used. */
 	private rowMoves = 0;
 
-	moveRows(scene: PlaceScene, ids: ReadonlySet<number>): boolean {
+	moveRows(scene: PlaceScene, ids: ReadonlySet<number>, touched?: Touched): boolean {
 		const was = this.scene;
 		if (!was || !sameRows(was, scene)) return false;
 		let moved = this.moved;
@@ -5164,20 +5083,20 @@ export class WebGl2View implements ViewRenderer {
 		this.depthImage = null;
 		const gl = this.gl;
 		for (const { move, buffer } of moved.lists) {
-			moveList(move, scene);
+			const runs = moveList(move, scene, touched);
 			gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-			for (let i = 0; i < move.runs.length; i += 2)
+			for (let i = 0; i < runs.length; i += 2)
 				gl.bufferSubData(
 					gl.ARRAY_BUFFER,
-					move.runs[i] * SCENE_STRIDE * 4,
+					runs[i] * SCENE_STRIDE * 4,
 					move.list.data,
-					move.runs[i] * SCENE_STRIDE,
-					move.runs[i + 1] * SCENE_STRIDE,
+					runs[i] * SCENE_STRIDE,
+					runs[i + 1] * SCENE_STRIDE,
 				);
 		}
 		// The see-through parts are sorted for the view from their rows: sorted again (sortClear).
 		for (const { move, draw } of moved.clear) {
-			moveList(move, scene);
+			moveList(move, scene, touched);
 			draw.resort = true;
 		}
 		moveBoxes(moved.boxes, this.hlBoxes, scene);
@@ -5357,7 +5276,7 @@ export class WebGl2View implements ViewRenderer {
 			}
 		}
 		const seeThrough = featureOn(this.render.features, "seeThroughHighlights");
-		this.use(prog, camera, false);
+		this.use(prog, camera);
 		gl.activeTexture(gl.TEXTURE0);
 		gl.bindTexture(gl.TEXTURE_2D, hl.rows);
 		gl.uniform1i(this.loc(prog.program, "hlRows"), 0);
@@ -5563,8 +5482,10 @@ export class WebGl2View implements ViewRenderer {
 			return;
 		}
 		const { width: w, height: h } = this;
-		const wide = this.outlineWidth * (w / (this.canvas?.clientWidth || w));
-		const rect = screenRect(s.bounds, this.viewProj(camera), w, h, Math.ceil(wide) + 2);
+		const ratio = w / (this.canvas?.clientWidth || w);
+		const wide = this.outlineWidth * ratio;
+		const edge = gizmoEdge(this.outlineEdge, ratio);
+		const rect = screenRect(s.bounds, this.viewProj(camera), w, h, Math.ceil(wide + edge) + 2);
 		if (!rect) return;
 		// Only the draws that hold one of its parts: found once for a selection and a scene.
 		if (sil.draws !== this.draws) {
@@ -5601,7 +5522,7 @@ export class WebGl2View implements ViewRenderer {
 			}
 		}
 		const prog = this.silPrograms.mask;
-		this.use(prog, camera, false);
+		this.use(prog, camera);
 		gl.activeTexture(gl.TEXTURE0);
 		gl.bindTexture(gl.TEXTURE_2D, sil.rows);
 		gl.uniform1i(this.loc(prog.program, "hlRows"), 0);
@@ -5642,7 +5563,8 @@ export class WebGl2View implements ViewRenderer {
 		const rect = this.silRect;
 		if (!s || !t || !progs || !rect) return;
 		const gl = this.gl;
-		const wide = this.outlineWidth * (this.width / (this.canvas?.clientWidth || this.width));
+		const ratio = this.width / (this.canvas?.clientWidth || this.width);
+		const wide = this.outlineWidth * ratio;
 		gl.disable(gl.DEPTH_TEST);
 		gl.disable(gl.CULL_FACE);
 		gl.depthMask(false);
@@ -5652,9 +5574,10 @@ export class WebGl2View implements ViewRenderer {
 		gl.activeTexture(gl.TEXTURE0);
 		gl.bindTexture(gl.TEXTURE_2D, t.mask);
 		gl.uniform1i(this.loc(progs.over, "mask"), 0);
-		gl.uniform4f(this.loc(progs.over, "picked"), SELECT[0], SELECT[1], SELECT[2], s.alpha[0]);
-		gl.uniform4f(this.loc(progs.over, "hover"), SELECT[0], SELECT[1], SELECT[2], s.alpha[1]);
+		gl.uniform4f(this.loc(progs.over, "picked"), s.colour[0], s.colour[1], s.colour[2], s.alpha[0]);
+		gl.uniform4f(this.loc(progs.over, "hover"), s.colour[0], s.colour[1], s.colour[2], s.alpha[1]);
 		gl.uniform1f(this.loc(progs.over, "wide"), wide);
+		gl.uniform1f(this.loc(progs.over, "edge"), gizmoEdge(this.outlineEdge, ratio));
 		gl.enable(gl.BLEND);
 		gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
 		this.scissorTo(rect);
@@ -5686,24 +5609,7 @@ export class WebGl2View implements ViewRenderer {
 	}
 
 	setHandles(handles: Handles): void {
-		const gl = this.gl;
-		for (const h of this.handleDraws) {
-			gl.deleteVertexArray(h.vao);
-			gl.deleteBuffer(h.buffer);
-		}
-		this.handleDraws = [];
-		for (const m of this.handleMeshes) {
-			const data = handles[m.kind];
-			const count = data.length / SCENE_STRIDE;
-			if (count === 0) continue;
-			const buffer = this.buffer(gl.ARRAY_BUFFER, data);
-			this.handleDraws.push({
-				vao: this.vao(m.vertices, buffer, m.indices),
-				buffer,
-				indexCount: m.indexCount,
-				count,
-			});
-		}
+		this.marks.setHandles(handles);
 	}
 
 	/** Isolate's grid, and what draws it, made the first time one is given: see alignGrid.ts. */
@@ -5736,26 +5642,8 @@ export class WebGl2View implements ViewRenderer {
 		);
 	}
 
-	setOverlay(lines: Float32Array): void {
-		const gl = this.gl;
-		if (this.overlay) {
-			gl.deleteVertexArray(this.overlay.vao);
-			gl.deleteBuffer(this.overlay.buffer);
-		}
-		const count = lines.length / 6;
-		if (count === 0) {
-			this.overlay = null;
-			return;
-		}
-		const vao = gl.createVertexArray()!;
-		gl.bindVertexArray(vao);
-		const buffer = this.buffer(gl.ARRAY_BUFFER, lines);
-		gl.enableVertexAttribArray(0);
-		gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
-		gl.enableVertexAttribArray(1);
-		gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
-		gl.bindVertexArray(null);
-		this.overlay = { vao, buffer, count };
+	setOverlay(lines: Float32Array, over = 0): void {
+		this.marks.setLines(lines, over);
 	}
 
 	private buffer(target: number, data: ArrayBufferView): WebGLBuffer {
@@ -5810,7 +5698,6 @@ export class WebGl2View implements ViewRenderer {
 	private static readonly PROGRAMS: readonly (readonly [string, string])[] = [
 		[VS, FS],
 		[VS, FS_ID],
-		[VS_OVER, FS_OVER],
 		[VS_SKY, FS_SKY],
 		[VS_IMAGE, FS_IMAGE],
 		[VS_GLOW, FS_GLOW],
@@ -5818,6 +5705,7 @@ export class WebGl2View implements ViewRenderer {
 		[VS_FULL, FS_DOWN],
 		[VS_FULL, FS_COMPOSITE],
 		[VS_DEPTH, FS_DEPTH],
+		...GIZMO_PROGRAMS,
 	];
 	/**
 	 * Programs first linked in the middle of a frame (the highlight's, the
@@ -5842,7 +5730,6 @@ export class WebGl2View implements ViewRenderer {
 		[VS_FULL, FS_FX_DEPTH],
 		[VS_FULL, FS_FX_UP],
 		[VS_FULL_CELLS, FS_SIL_OVER],
-		[VS, FS_LINE_HIDDEN],
 	];
 	private linked = new Map<string, { program: WebGLProgram; shaders: WebGLShader[] }>();
 
@@ -6004,10 +5891,6 @@ export class WebGl2View implements ViewRenderer {
 			program,
 			viewProj: at("viewProj"),
 			sun: at("sun"),
-			outline: at("outline"),
-			select: at("select"),
-			handle: at("handle"),
-			alpha: at("alpha"),
 			block: at("L[0]") ?? at("L"),
 			invViewProj: at("invViewProj"),
 			screen: at("screen"),
@@ -6039,7 +5922,7 @@ export class WebGl2View implements ViewRenderer {
 	 */
 	private depthOnly(camera: Camera, draws: Draw[]): void {
 		const gl = this.gl;
-		this.use(this.pre ?? this.main, camera, false);
+		this.use(this.pre ?? this.main, camera);
 		gl.colorMask(false, false, false, false);
 		this.solids(draws);
 		gl.colorMask(true, true, true, true);
@@ -6259,7 +6142,7 @@ export class WebGl2View implements ViewRenderer {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowSrcFbo);
 		gl.viewport(0, 0, this.width, this.height);
 		gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
-		this.use(this.glowProgram, camera, false);
+		this.use(this.glowProgram, camera);
 		gl.uniform4fv(gl.getUniformLocation(this.glowProgram.program, "bloom"), this.shape.gate);
 		this.glowThin();
 		const seen = gl.getUniformLocation(this.glowProgram.program, "seen");
@@ -6306,7 +6189,7 @@ export class WebGl2View implements ViewRenderer {
 		const [w, h] = this.glowSize;
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowSrcFbo);
 		gl.viewport(0, 0, this.width, this.height);
-		this.use(this.glowProgram, camera, false);
+		this.use(this.glowProgram, camera);
 		gl.uniform4fv(gl.getUniformLocation(this.glowProgram.program, "bloom"), this.shape.gate);
 		this.glowThin();
 		const seen = gl.getUniformLocation(this.glowProgram.program, "seen");
@@ -6416,9 +6299,9 @@ export class WebGl2View implements ViewRenderer {
 	): void {
 		const gl = this.gl;
 		const { width: w, height: h } = this;
-		// The selection's lines with Hidden edges off are tested against the
-		// place's depth: copied out before it is let go (drawMarks).
-		this.marksDepthNow = !!this.selection && this.hideBehind && this.copyMarksDepth();
+		// What marks the place is tested against its depth: copied out before it
+		// is let go (drawMarks), and only while there is something to test.
+		this.marksDepthNow = this.marks.testsDepth && this.copyMarksDepth();
 		// The place's depth is not read again: not written out. Then its colour
 		// into the frame's texture, where it is not drawn there already.
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
@@ -6486,7 +6369,7 @@ export class WebGl2View implements ViewRenderer {
 		gl.enable(gl.DEPTH_TEST);
 		gl.clear(gl.DEPTH_BUFFER_BIT);
 		// The place's depth drawn again only where it could not be copied.
-		if (this.selection && this.hideBehind && !this.marksDepthNow)
+		if (this.marks.testsDepth && !this.marksDepthNow)
 			this.depthOnly(camera, [...this.draws, ...this.glass]);
 	}
 
@@ -6499,14 +6382,6 @@ export class WebGl2View implements ViewRenderer {
 	private copyMarksDepth(): boolean {
 		const gl = this.gl;
 		const { width: w, height: h } = this;
-		if (!this.linesHidden) {
-			try {
-				this.linesHidden = this.link(VS, FS_LINE_HIDDEN);
-			} catch (err) {
-				this.noteGpuError(`The selection's hidden lines did not build: ${String(err)}`);
-				return false;
-			}
-		}
 		let t = this.marksDepth;
 		if (!t || t.width !== w || t.height !== h) {
 			if (t) {
@@ -6539,19 +6414,7 @@ export class WebGl2View implements ViewRenderer {
 	}
 
 	setSelection(boxes: Float32Array): void {
-		const gl = this.gl;
-		if (this.selection) gl.deleteBuffer(this.selection.buffer);
-		const count = boxes.length / SCENE_STRIDE;
-		if (count === 0) {
-			this.selection = null;
-			return;
-		}
-		const buffer = this.buffer(gl.ARRAY_BUFFER, boxes);
-		this.selection = {
-			vao: this.vao(this.edgeMesh.vertices, buffer, this.edgeMesh.indices),
-			buffer,
-			count,
-		};
+		this.marks.setBoxes(boxes);
 	}
 
 	// -- sky visibility: see skyBlock ------------------------------------------------
@@ -7038,7 +6901,7 @@ export class WebGl2View implements ViewRenderer {
 		);
 	}
 
-	private use(prog: Program, camera: Camera, outline: boolean): void {
+	private use(prog: Program, camera: Camera): void {
 		const gl = this.gl;
 		gl.useProgram(prog.program);
 		const reversed = this.clipControl !== null;
@@ -7053,7 +6916,7 @@ export class WebGl2View implements ViewRenderer {
 		if (prog.invViewProj)
 			gl.uniformMatrix4fv(prog.invViewProj, false, invert(reversed ? projection(false) : vp));
 		if (prog.block) {
-			const block = lightingBlock(this.lighting, camera.eye, HANDLE_ALPHA);
+			const block = lightingBlock(this.lighting, camera.eye, 1);
 			// Under the water: its fog round the camera (water.ts's underFog).
 			this.water.underFog(block, FOG_AT, this.lighting, camera.eye);
 			gl.uniform4fv(prog.block, block);
@@ -7085,12 +6948,8 @@ export class WebGl2View implements ViewRenderer {
 			gl.uniform4fv(sky.cascSoft, this.cascadeLast.subarray(SOFT_AT + 16, SOFT_AT + 20));
 			gl.uniform4fv(sky.cascFade, this.cascadeLast.subarray(FADE_AT, FADE_AT + 4));
 		}
-		gl.uniform1f(prog.outline, outline ? 1 : 0);
-		const band = this.outlineWidth * (this.width / (this.canvas?.clientWidth || this.width));
-		gl.uniform3f(prog.screen, this.width, this.height, band);
+		gl.uniform3f(prog.screen, this.width, this.height, 0);
 		gl.uniform3f(this.loc(prog.program, "eye"), camera.eye[0], camera.eye[1], camera.eye[2]);
-		gl.uniform3f(prog.select, SELECT[0], SELECT[1], SELECT[2]);
-		gl.uniform1f(prog.handle, 0);
 		const grid = this.gridAt(prog.program);
 		if (grid.info) gl.uniform4fv(grid.info, this.gridBlock.subarray(4 * LIGHT_GRID_CASCADES));
 		if (grid.a) {
@@ -7329,7 +7188,7 @@ void main() {
 			gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
 			gl.viewport(0, 0, this.width, this.height);
 			gl.clearBufferfv(gl.COLOR, 0, new Float32Array([0, 0, 0, 0]));
-			this.use(prog, camera, false);
+			this.use(prog, camera);
 			gl.activeTexture(gl.TEXTURE0);
 			gl.bindTexture(gl.TEXTURE_2D, hl.rows);
 			gl.uniform1i(this.loc(prog.program, "hlRows"), 0);
@@ -7461,7 +7320,7 @@ void main() {
 		gl.clearBufferfv(gl.COLOR, 2, [0, 0, 0, 0]);
 		gl.clearBufferfv(gl.DEPTH, 0, [this.farDepth]);
 		// Its own pixels are the frame's at the pass's size: the jitter is the frame's own.
-		this.use(this.lampProgram, camera, false);
+		this.use(this.lampProgram, camera);
 		// Its light textures' units by hand: use() sets them only with the sky
 		// maps, which this program reads none of, and left on unit 0 the three
 		// are of two types, which refuses every draw.
@@ -8034,7 +7893,7 @@ void main() {
 	private drawSky(camera: Camera, behind = false): void {
 		const gl = this.gl;
 		const program = this.cloudsOver && this.skyClouds ? this.skyClouds : this.skyProgram;
-		this.use(program, camera, false);
+		this.use(program, camera);
 		gl.uniform1f(this.loc(program.program, "skyZ"), behind && !this.clipControl ? 1 : 0);
 		if (program === this.skyClouds) {
 			gl.activeTexture(gl.TEXTURE0 + CLOUD_LAYER_UNIT);
@@ -8081,12 +7940,12 @@ void main() {
 		const own = terrain !== this.generic;
 		const parts = own ? this.draws.filter((d) => !this.terrainOwn.has(d)) : this.draws;
 		const shade = () => {
-			this.use(this.main, camera, false);
+			this.use(this.main, camera);
 			this.solids(parts);
 			if (!own) return;
-			this.use(terrain, camera, false);
+			this.use(terrain, camera);
 			this.solids([...this.terrainOwn]);
-			this.use(this.main, camera, false);
+			this.use(this.main, camera);
 		};
 		if (this.pre) {
 			// The solid parts' depth first, then lit only where nearest: each
@@ -8099,26 +7958,26 @@ void main() {
 			gl.depthFunc(this.nearer);
 		} else shade();
 		this.count(this.draws);
-		if (images && this.drawImages(camera, "solid")) this.use(this.main, camera, false);
+		if (images && this.drawImages(camera, "solid")) this.use(this.main, camera);
 		// What glows among the solid parts, against their depth and their
 		// images', before the glass's: see glowSolids.
 		if (this.glowNow) {
 			this.glowSolids(camera);
-			this.use(this.main, camera, false);
+			this.use(this.main, camera);
 		}
 		// The sky where no solid part is: before the see-through parts, which
 		// blend over it.
 		if (sky) {
 			this.drawSky(camera, true);
-			this.use(this.main, camera, false);
+			this.use(this.main, camera);
 		}
 		// Terrain's water, before what is seen through: a part over it blends over it.
 		// In the Render heatmap its share alone; none of it in the Lighting one, as no light object lights it.
 		if ((!heat || this.render.mode === "cost") && this.drawWater(camera, heat))
-			this.use(this.main, camera, false);
+			this.use(this.main, camera);
 		if (!seeThrough) return;
 		if (heat) {
-			this.use(this.main, camera, false);
+			this.use(this.main, camera);
 			gl.enable(gl.BLEND);
 			gl.blendFunc(gl.ONE, gl.ONE);
 			gl.depthMask(false);
@@ -8132,11 +7991,11 @@ void main() {
 		}
 		// The see-through parts' images before them, into the depth, as the
 		// solid parts' are: see WebGpuView's scene pass.
-		if (images && this.drawImages(camera, "seeThrough")) this.use(this.main, camera, false);
+		if (images && this.drawImages(camera, "seeThrough")) this.use(this.main, camera);
 		// See-through Glass: the nearest's depth, then its colour blended at that depth.
 		if (this.glass.length > 0) {
 			this.depthOnly(camera, this.glass);
-			this.use(this.main, camera, false);
+			this.use(this.main, camera);
 			gl.enable(gl.BLEND);
 			gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 			gl.depthFunc(this.nearerOrEqual);
@@ -8168,7 +8027,7 @@ void main() {
 	private drawOverdraw(camera: Camera): void {
 		const gl = this.gl;
 		const show = passesOf(this.render.features);
-		this.use(this.main, camera, false);
+		this.use(this.main, camera);
 		gl.enable(gl.BLEND);
 		gl.blendFunc(gl.ONE, gl.ONE);
 		gl.depthFunc(gl.ALWAYS);
@@ -8182,7 +8041,7 @@ void main() {
 		if (show.images) this.drawImages(camera, "solid", true);
 		this.drawWater(camera, true);
 		if (show.seeThrough) {
-			this.use(this.main, camera, false);
+			this.use(this.main, camera);
 			gl.enable(gl.BLEND);
 			gl.blendFunc(gl.ONE, gl.ONE);
 			gl.depthMask(false);
@@ -8205,7 +8064,7 @@ void main() {
 		const all = passesOf(this.render.features).seeThrough
 			? [...this.draws, ...this.glass, ...this.clear, ...this.waterParts()]
 			: [...this.draws, ...this.waterParts()];
-		this.use(this.main, camera, false);
+		this.use(this.main, camera);
 		const tris = gl.getUniformLocation(this.main.program, "tris");
 		this.tally.draws += all.length;
 		for (const d of all) {
@@ -8227,66 +8086,22 @@ void main() {
 		if (this.grid && !this.gridDrawn) this.drawGrid(camera);
 		if (this.adornList.length > 0)
 			this.drawAdornments(camera, this.adornDepthDrawn ? true : undefined);
-		if (this.selection) {
-			// Hidden edges off with the place drawn off screen: tested against its copied depth.
-			const copied = this.hideBehind && this.marksDepthNow && this.linesHidden && this.marksDepth;
-			this.use(copied ? (this.linesHidden as Program) : this.main, camera, true);
-			if (copied) {
-				gl.activeTexture(gl.TEXTURE12);
-				gl.bindTexture(gl.TEXTURE_2D, this.marksDepth!.tex);
-				gl.uniform1i(this.loc((this.linesHidden as Program).program, "placeDepth"), 12);
-				gl.activeTexture(gl.TEXTURE0);
-			}
-			// Through everything, as Studio's selection box is, or hidden by what is in front.
-			if (this.hideBehind && !copied) {
-				gl.depthFunc(this.nearerOrEqual);
-				gl.depthMask(false);
-			} else gl.disable(gl.DEPTH_TEST);
-			gl.enable(gl.BLEND);
-			gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-			gl.bindVertexArray(this.selection.vao);
-			gl.disable(gl.CULL_FACE);
-			gl.drawElementsInstanced(
-				gl.TRIANGLES,
-				this.edgeMesh.count,
-				gl.UNSIGNED_SHORT,
-				0,
-				this.selection.count,
-			);
-			gl.bindVertexArray(null);
-			if (copied) {
-				gl.activeTexture(gl.TEXTURE12);
-				gl.bindTexture(gl.TEXTURE_2D, null);
-				gl.activeTexture(gl.TEXTURE0);
-			}
-			gl.disable(gl.BLEND);
-			gl.depthMask(true);
-			gl.depthFunc(this.nearer);
-			gl.enable(gl.CULL_FACE);
-			gl.enable(gl.DEPTH_TEST);
-		}
-		if (this.handleDraws.length > 0) {
-			this.use(this.main, camera, false);
-			gl.uniform1f(this.main.handle, 1);
-			gl.uniform1f(this.main.alpha, HANDLE_ALPHA);
-			gl.enable(gl.BLEND);
-			gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-			for (const h of this.handleDraws) {
-				gl.bindVertexArray(h.vao);
-				gl.drawElementsInstanced(gl.TRIANGLES, h.indexCount, gl.UNSIGNED_SHORT, 0, h.count);
-			}
-			gl.bindVertexArray(null);
-			gl.disable(gl.BLEND);
-			gl.uniform1f(this.main.handle, 0);
-		}
-		if (this.overlay) {
-			this.use(this.over, camera, false);
-			gl.disable(gl.DEPTH_TEST);
-			gl.bindVertexArray(this.overlay.vao);
-			gl.drawArrays(gl.LINES, 0, this.overlay.count);
-			gl.bindVertexArray(null);
-			gl.enable(gl.DEPTH_TEST);
-		}
+		// Against the place's depth: the target's own, or the copy kept where it was drawn off screen.
+		this.marks.draw(
+			{
+				viewProj: this.viewProj(camera),
+				eye: camera.eye,
+				width: this.width,
+				height: this.height,
+				ratio: this.width / (this.canvas?.clientWidth || this.width),
+				outline: this.outlineWidth,
+				edge: this.outlineEdge,
+			},
+			!this.hideBehind,
+			this.marksDepthNow ? (this.marksDepth?.tex ?? null) : null,
+			1 / Math.log2(camera.far + 1),
+		);
+		gl.depthFunc(this.nearer);
 	}
 
 	/**
@@ -8300,7 +8115,7 @@ void main() {
 		this.adornProgram ??= this.linkSoon(VS_ADORN, FS_ADORN);
 		const prog = this.adornProgram;
 		if (!prog) return;
-		this.use(prog, camera, false);
+		this.use(prog, camera);
 		const over = this.loc(prog.program, "top");
 		// Tested and culled whatever the pass before left on, and left as it was.
 		const depthWas = gl.isEnabled(gl.DEPTH_TEST);
@@ -8697,7 +8512,7 @@ void main() {
 		const prog = styled ?? own;
 		if (!prog) return false;
 		const gl = this.gl;
-		this.use(prog, camera, false);
+		this.use(prog, camera);
 		const c = this.reflCentre ?? camera.eye;
 		gl.uniform3f(this.loc(prog.program, "reflCentre"), c[0], c[1], c[2]);
 		gl.uniform4fv(this.loc(prog.program, "W[0]"), this.water.uniforms(camera.eye));
@@ -8931,7 +8746,7 @@ void main() {
 			this.quality.distance,
 		);
 		if (order.length === 0) return false;
-		this.use(this.imageProgram, camera, false);
+		this.use(this.imageProgram, camera);
 		gl.enable(gl.BLEND);
 		// Overdraw's counts are added up; colours blend over what is behind.
 		if (added) gl.blendFunc(gl.ONE, gl.ONE);
@@ -8972,7 +8787,7 @@ void main() {
 	private veilImages(camera: Camera): void {
 		const gl = this.gl;
 		if (!this.imageVao) return;
-		this.use(this.imageProgram, camera, false);
+		this.use(this.imageProgram, camera);
 		const veil = gl.getUniformLocation(this.imageProgram.program, "veil");
 		gl.uniform1f(veil, 1);
 		gl.bindVertexArray(this.imageVao);
@@ -9579,7 +9394,7 @@ void main() {
 		const sheets = layers.map((layer) =>
 			cloudSheetBlock(layer, clouds, this.lighting!, this.lookSpread(layer.type)!, seconds),
 		);
-		let key = `${camera.eye.join(",")}|${camera.at.join(",")}|${camera.fovY}|${Array.from(block).join(",")}|${detail}|${lightingBlock(this.lighting, camera.eye, HANDLE_ALPHA).join(",")}`;
+		let key = `${camera.eye.join(",")}|${camera.at.join(",")}|${camera.fovY}|${Array.from(block).join(",")}|${detail}|${lightingBlock(this.lighting, camera.eye, 1).join(",")}`;
 		if (sheets.length > 0) key += `|${sheets.map((b) => Array.from(b).join(",")).join("|")}`;
 		if (key === this.cloudKey) return true;
 		this.cloudKey = key;
@@ -9596,7 +9411,7 @@ void main() {
 			gl.activeTexture(gl.TEXTURE0);
 		};
 		const drawBase = () => {
-			this.use(prog, camera, false);
+			this.use(prog, camera);
 			gl.uniform1f(this.loc(prog.program, "skyZ"), 0);
 			gl.uniform4fv(this.loc(prog.program, "cloudU"), block.subarray(0, CLOUD_BLOCK));
 			noise();
@@ -9615,7 +9430,7 @@ void main() {
 					drawBase();
 					continue;
 				}
-				this.use(sheet, camera, false);
+				this.use(sheet, camera);
 				gl.uniform1f(this.loc(sheet.program, "skyZ"), 0);
 				gl.uniform4fv(
 					this.loc(sheet.program, "sheetU"),
@@ -9668,7 +9483,7 @@ void main() {
 		gl.clearBufferuiv(gl.COLOR, 0, new Uint32Array([0, 0, 0, 0]));
 		gl.clearDepth(this.farDepth);
 		gl.clear(gl.DEPTH_BUFFER_BIT);
-		this.use(this.ids, camera, false);
+		this.use(this.ids, camera);
 		this.solids();
 		this.solids(this.clear);
 		this.solids(this.glass);

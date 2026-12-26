@@ -23,6 +23,7 @@ import { api } from "../../../app/api.js";
 import { PanelHead } from "../../../app/Cards.jsx";
 import { useCaptureOn } from "../../../app/captureOn.js";
 import { cx } from "../../../app/cx.js";
+import { onEffectPreview } from "../../../app/effectPreview.js";
 import { setEffectsView } from "../../../app/effectsView.js";
 import { isHierarchyAction } from "../../../app/hierarchySelect.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
@@ -102,6 +103,7 @@ import { StatsOverlay } from "./StatsOverlay.jsx";
 import { saveFile } from "./saveFile.js";
 import { placeScene } from "./sceneApi.js";
 import { type DrawnIn, drawnIn } from "./sceneDrawn.js";
+import { ShapesDock } from "./shapes/ShapesDock.jsx";
 import { TileDock } from "./TileDock.jsx";
 import { TouchLayout } from "./TouchLayout.jsx";
 import { ModeLegends, ViewKeyOverlay, ViewTiles } from "./ViewParts.jsx";
@@ -294,6 +296,8 @@ export function Viewport({
 	const effects = effectsViewOf(state.backend, state.quality, state.render.features);
 	useEffect(() => setEffectsView(controller, effects));
 	useEffect(() => () => setEffectsView(controller, null), [controller]);
+	// A gradient or a curve dragged in Properties, drawn as it goes.
+	useEffect(() => onEffectPreview((preview) => controller.previewEffect(preview)), [controller]);
 	// The scene drawn, as the host sent it, with its file and outline: an edit
 	// sends what changed since, and its answer carries that (`sceneDrawn.ts`).
 	const drawn = useRef<DrawnIn<ViewportController> | null>(null);
@@ -335,6 +339,7 @@ export function Viewport({
 			const place = { ...next.scene, outline: next.outline, stamp: next.stamp };
 			// A capture's file is named for the place's.
 			controller.placeFile = next.file;
+			controller.placeProject = root();
 			// An edit, or the file saved elsewhere: drawn where it stands, the
 			// rows it changed replaced, rather than the place loaded again.
 			if (from?.file === next.file) controller.updatePlace(place, asShown);
@@ -1084,7 +1089,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 		// readout standing on its right-hand end: none of them moves when a card
 		// opens or shuts. Above the on-screen keyboard while one of its fields has it.
 		<div
-			className={cx("vp-dock", state.tiling && "vp-dock--away")}
+			className={cx("vp-dock", (state.tiling || state.shaping) && "vp-dock--away")}
 			ref={dock}
 			style={
 				keyboard > 0 ? ({ "--vp-keyboard": `${keyboard}px` } as React.CSSProperties) : undefined
@@ -1093,6 +1098,11 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 			{state.tiling &&
 				createPortal(
 					<TileDock controller={controller} session={state.tiling} />,
+					controller.captureHost() ?? document.body,
+				)}
+			{state.shaping &&
+				createPortal(
+					<ShapesDock controller={controller} session={state.shaping} />,
 					controller.captureHost() ?? document.body,
 				)}
 			{captureHost &&

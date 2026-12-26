@@ -28,8 +28,8 @@ function treeSize(nodes: Nodes, top: number): number {
 /**
  * Where each instance of `before` is in `after`, the place with `change`
  * made in it: a deletion's are gone and those after them closed up, and what
- * an add, a duplicate, a model or a restore made at `made` pushed the rest
- * along. Null for any other change, or where the two do not differ by that
+ * an add, a duplicate, a model, shapes or a restore made at `made` pushed the
+ * rest along. Null for any other change, or where the two do not differ by that
  * one tree.
  */
 export function followTree(
@@ -50,6 +50,7 @@ export function followTree(
 		change.kind !== "add" &&
 		change.kind !== "duplicate" &&
 		change.kind !== "model" &&
+		change.kind !== "shapes" &&
 		change.kind !== "restore"
 	)
 		return null;

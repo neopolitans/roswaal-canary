@@ -47,6 +47,7 @@ import {
 	BENCHMARK_KINDS,
 	type BenchmarkRequest,
 	EXTENSIONS,
+	gizmoPalette,
 	gizmoScale,
 	OUTLINE_WIDTHS,
 	PLACE_EDITOR,
@@ -877,6 +878,11 @@ export function App() {
 	const onOpenPlace = useCallback(() => {
 		if (placeFile) store.openSide({ kind: "place", doc: { path: placeFile } });
 	}, [placeFile]);
+	const { gizmoColours, gizmoCustom } = sceneView;
+	const gizmos = useMemo(
+		() => gizmoPalette({ gizmoColours, gizmoCustom }),
+		[gizmoColours, gizmoCustom],
+	);
 	// Settings' say in how the place is drawn: the editor's view's, and a benchmark's.
 	const viewOptions = useMemo(
 		() =>
@@ -896,6 +902,7 @@ export function App() {
 						: Number(sceneView.frameRate),
 				altClickSteps: sceneView.altClickSteps,
 				gizmoSize: gizmoScale(sceneView.gizmoSize),
+				gizmoColours: gizmos,
 				keepPivotEdit: sceneView.keepPivotEdit === true,
 				fitTerrain: sceneView.fitTerrain !== false,
 				renderScale:
@@ -949,6 +956,7 @@ export function App() {
 			sceneView.frameRate,
 			sceneView.altClickSteps,
 			sceneView.gizmoSize,
+			gizmos,
 			sceneView.fitTerrain,
 			sceneView.keepPivotEdit,
 			sceneView.renderScale,

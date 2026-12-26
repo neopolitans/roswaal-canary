@@ -108,17 +108,19 @@ export function IsolateBar({
 						</>
 					) : (
 						<>
-							<button
-								type="button"
-								className="vp-chip"
-								title={SAVE_MODEL_ENTRY.title}
-								aria-label="Save as RBXM"
-								onClick={save}
-							>
-								<Icon name="save" size={18} />
-								{/* Named on a phone too: the disk alone is the place's Save. */}
-								<span>{small ? "RBXM" : "Save as RBXM"}</span>
-							</button>
+							{size && (
+								<button
+									type="button"
+									className="vp-chip"
+									title={SAVE_MODEL_ENTRY.title}
+									aria-label="Save as RBXM"
+									onClick={save}
+								>
+									<Icon name="save" size={18} />
+									{/* Named on a phone too: the disk alone is the place's Save. */}
+									<span>{small ? "RBXM" : "Save as RBXM"}</span>
+								</button>
+							)}
 							<button
 								type="button"
 								className="vp-chip vp-isolate-back"

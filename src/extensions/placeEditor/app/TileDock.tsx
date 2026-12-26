@@ -55,6 +55,8 @@ interface TilingProps {
 /** What the dock and the rails both show and press. */
 function useTiling({ controller, session }: TilingProps) {
 	const { space, snap, editable, isolated } = useViewport(controller);
+	// A model file by itself is on a grid, and none of it is hidden.
+	const only = isolated !== null && !isolated.file;
 	const state = useSyncExternalStore(session.subscribe, session.getState);
 	const world = space === "world";
 	const snaps = snap.moveOn || snap.rotateOn;
@@ -78,8 +80,8 @@ function useTiling({ controller, session }: TilingProps) {
 			flip: () => controller.setSnap({ moveOn: !snaps, rotateOn: !snaps }),
 		},
 		isolate: {
-			on: isolated !== null,
-			title: isolated ? "The whole place again (/)" : "Show only these, on a grid (/)",
+			on: only,
+			title: only ? "Show all of it again (/)" : "Show only these, on a grid (/)",
 			flip: () => controller.act("isolate"),
 		},
 		bend: {

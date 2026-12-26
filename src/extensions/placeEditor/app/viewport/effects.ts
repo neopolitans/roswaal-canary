@@ -572,6 +572,49 @@ export interface Emitter {
 	unseen: boolean;
 }
 
+/** The widest its particles grow, in studs. */
+const widest = (def: SceneEmitter) => Math.max(...def.size.map((k) => k[1] + Math.abs(k[2])));
+
+/** Whether none of its particles is ever seen: wholly see-through, or of no size, all their lives. */
+const neverSeen = (def: SceneEmitter) =>
+	def.transparency.every((k) => k[1] - Math.abs(k[2]) > 1 - 0.5 / 255) ||
+	def.size.every((k) => k[1] + Math.abs(k[2]) <= 0);
+
+/** The parts of an emitter its particles read as they age, which `retune` changes under them. */
+const TUNED: ReadonlySet<string> = new Set(["color", "transparency", "size", "squash"]);
+
+/** Whether two emitters are the same but for those. */
+function tunedOnly(a: SceneEmitter, b: SceneEmitter): boolean {
+	const rest = (def: SceneEmitter) =>
+		JSON.stringify(def, (name, value) => (TUNED.has(name) ? undefined : value));
+	return a === b || rest(a) === rest(b);
+}
+
+/**
+ * `effects` with `property` of the instances `ids` as `keys`: a gradient or a
+ * curve dragged in Properties, before the place holds it. The same effects
+ * where none of them is drawn, or not by that property.
+ */
+export function withSequence(
+	effects: SceneEffects | undefined,
+	{ ids, property, keys }: { ids: readonly number[]; property: string; keys: readonly unknown[] },
+): SceneEffects | undefined {
+	if (!effects) return undefined;
+	const part = property.toLowerCase();
+	if (!TUNED.has(part)) return effects;
+	const on = new Set(ids);
+	const tuned = <T extends SceneBeam | SceneEmitter>(e: T): T =>
+		on.has(e.id) && part in e && (e as SceneEmitter).layer === undefined
+			? { ...e, [part]: keys }
+			: e;
+	const beams = effects.beams.map(tuned);
+	const emitters = effects.emitters.map(tuned);
+	const same =
+		beams.every((b, i) => b === effects.beams[i]) &&
+		emitters.every((e, i) => e === effects.emitters[i]);
+	return same ? effects : { beams, emitters };
+}
+
 /**
  * The place's Beams and ParticleEmitters, as they look at a moment. `seed`
  * makes every emitter's randomness the same from run to run.
@@ -590,8 +633,8 @@ export class EffectsSim {
 	/** Particles alive across every emitter. */
 	protected alive = 0;
 
-	/** The emitter table the particle shaders read: see emitterTable. */
-	readonly table: Float32Array;
+	/** The emitter table the particle shaders read: see emitterTable. Made anew by `retune`. */
+	table: Float32Array;
 
 	constructor(effects: SceneEffects | undefined, seed = 1) {
 		this.beams = effects?.beams ?? [];
@@ -602,7 +645,7 @@ export class EffectsSim {
 			const speed = Math.max(Math.abs(def.speed[0]), Math.abs(def.speed[1]));
 			const half = def.box ? Math.hypot(def.box[0], def.box[1], def.box[2]) / 2 : 0;
 			const travel = speed * life + 0.5 * Math.hypot(...def.acceleration) * life * life;
-			const grow = Math.max(...def.size.map((k) => k[1] + Math.abs(k[2])));
+			const grow = widest(def);
 			this.emitters.push({
 				def,
 				// A Fire's second layer its own numbers: a ParticleEmitter's (no layer) as ever.
@@ -617,11 +660,32 @@ export class EffectsSim {
 				centre: def.frame.position,
 				radius: half + Math.min(travel, EMITTER_REACH) + grow,
 				row: this.emitters.length,
-				unseen:
-					def.transparency.every((k) => k[1] - Math.abs(k[2]) > 1 - 0.5 / 255) ||
-					def.size.every((k) => k[1] + Math.abs(k[2]) <= 0),
+				unseen: neverSeen(def),
 			});
 		}
+	}
+
+	/**
+	 * The same effects with other gradients and curves -- colour,
+	 * transparency, size, squash -- and nothing else changed: the particles in
+	 * the air carry on and wear them, where a scene given whole starts them
+	 * afresh. False, nothing taken, for effects that differ in anything else.
+	 */
+	retune(effects: SceneEffects | undefined): boolean {
+		const next = effects?.emitters ?? [];
+		if (
+			next.length !== this.emitters.length ||
+			!this.emitters.every(({ def }, i) => tunedOnly(def, next[i]))
+		)
+			return false;
+		this.beams = effects?.beams ?? [];
+		this.table = emitterTable(next);
+		this.emitters.forEach((em, i) => {
+			em.radius += widest(next[i]) - widest(em.def);
+			em.def = next[i];
+			em.unseen = neverSeen(next[i]);
+		});
+		return true;
 	}
 
 	/** Whether there is anything to draw at all. */

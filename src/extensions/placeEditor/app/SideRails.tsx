@@ -27,6 +27,7 @@ import type { FunctionTabs } from "../../../app/preferences.js";
 import type { OpenDocument } from "../../../app/store.js";
 import { type OpenPanels, panelMenuEntries } from "../../../app/Toolbar.jsx";
 import { CaptureTile, SnapChip, useViewTiles, ViewChip, type ViewTilesProps } from "./NextBar.jsx";
+import { ShapesDock } from "./shapes/ShapesDock.jsx";
 import { TileRails } from "./TileDock.jsx";
 import { useRailRise } from "./TouchLayout.jsx";
 import {
@@ -218,8 +219,8 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 				onHeld={setHeld}
 				covered={card !== null}
 			/>
-			{!state.tiling && rail("left", "Tools")}
-			{!state.tiling && rail("right", "The place, and its history")}
+			{!state.tiling && !state.shaping && rail("left", "Tools")}
+			{!state.tiling && !state.shaping && rail("right", "The place, and its history")}
 			<div className="vp-said">
 				<AssetCard assets={state.assets} boxed={state.summary?.unionBoxes ?? 0} />
 				{(state.render.mode !== "lit" || state.render.freezeShadows) && (
@@ -231,7 +232,9 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 					</div>
 				)}
 			</div>
-			{state.tiling ? (
+			{state.shaping ? (
+				<ShapesDock controller={controller} session={state.shaping} />
+			) : state.tiling ? (
 				<TileRails controller={controller} session={state.tiling} asleep={asleep} />
 			) : (
 				<div className="vp-dock vp-dock--next vp-dock--finger">

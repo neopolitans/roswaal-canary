@@ -13,9 +13,15 @@
 
 import { describe, expect, it, vi } from "vitest";
 import type { Prop, PropType, RbxInstance } from "../src/core/rbx/dom.js";
-import { HandleBuilder } from "../src/extensions/placeEditor/app/viewport/handles.js";
-import { SELECT, tintedOutline } from "../src/extensions/placeEditor/app/viewport/view.js";
+import {
+	HandleBuilder,
+	type HandleKind,
+	handleEdgeMesh,
+	handleMesh,
+} from "../src/extensions/placeEditor/app/viewport/handles.js";
+import { tintedOutline } from "../src/extensions/placeEditor/app/viewport/view.js";
 import { buildPlaceScene, SCENE_STRIDE } from "../src/extensions/placeEditor/core/scene.js";
+import { STANDARD_GIZMOS } from "../src/extensions/placeEditor/gizmoColours.js";
 
 // Hoisted over the imports: handles.ts made its float as it loaded.
 const { Real } = vi.hoisted(() => {
@@ -111,10 +117,31 @@ describe("an instance's whole-number columns, where a NaN read is not its bits",
 		expect(words[13]).toBe(0xfffffffe);
 	});
 
+	it("grows a handle's dark edge round a shaft and not at its ends, and past a cone's point", () => {
+		const grows = (kind: HandleKind) => {
+			const { vertices } = handleEdgeMesh(kind);
+			const own = handleMesh(kind).vertices;
+			return Array.from({ length: vertices.length / 6 }, (_, i) => ({
+				at: vertices.slice(i * 6, i * 6 + 3),
+				normal: own.slice(i * 6 + 3, i * 6 + 6),
+				way: [...vertices.slice(i * 6 + 3, i * 6 + 6)],
+			}));
+		};
+		for (const { at, normal, way } of grows("cylinder")) {
+			expect(way[0]).toBe(0);
+			const end = Math.abs(normal[0]) > 0.5;
+			expect(Math.hypot(...way)).toBeCloseTo(end ? 0 : 1);
+			if (!end) expect(way[1] * at[1] + way[2] * at[2]).toBeCloseTo(0.5);
+		}
+		const point = grows("cone").filter(({ at }) => at[0] > 0);
+		expect(point.length).toBeGreaterThan(0);
+		for (const { way } of point) expect(way).toEqual([1, 0, 0]);
+	});
+
 	it("keeps the selection's blue, solid and faint", () => {
 		const box = new Real(SCENE_STRIDE);
 		box[0] = 4;
-		const [r, g, b] = SELECT.map((v) => Math.round(v * 255));
+		const [r, g, b] = STANDARD_GIZMOS.selection.map((v) => Math.round(v * 255));
 		const solid = tintedOutline(box, 255);
 		const faint = tintedOutline(box, 105);
 		expect(wordsOf(solid)[12]).toBe(((255 << 24) | (b << 16) | (g << 8) | r) >>> 0);

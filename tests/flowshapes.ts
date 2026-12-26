@@ -201,6 +201,31 @@ export function someLoop(seed: number, style: Partial<PathStyle> = {}): PathShap
 	return shapeOf(r, pts, style, true);
 }
 
+/** The same shape with its rings turned and tilted each its own way, or its points rolled, leant, widened and thickened. */
+export function posed<F extends PathShape | RingsShape>(f: F, seed: number, most = 35): F {
+	const r = random(seed + 63);
+	const either = (v: number) => (r() * 2 - 1) * v;
+	if (f.type === "rings")
+		return tidy({
+			...f,
+			rings: f.rings.map((ring) => ({
+				...ring,
+				...(r() < 0.6 ? { turn: either(60) } : {}),
+				...(r() < 0.7 ? { tilt: [either(most), either(most)] as [number, number] } : {}),
+			})),
+		});
+	return tidy({
+		...f,
+		pts: f.pts.map((q) => ({
+			...q,
+			...(r() < 0.5 ? { roll: either(90) } : {}),
+			...(r() < 0.5 ? { lean: either(25) } : {}),
+			...(r() < 0.5 ? { w: 0.4 + r() * 1.6 } : {}),
+			...(r() < 0.5 ? { thick: 0.4 + r() * 1.6 } : {}),
+		})),
+	});
+}
+
 /** The same shape with curves and colours of many stops, their spreads too. */
 export function varied<F extends PathShape | RingsShape>(f: F, seed: number): F {
 	const r = random(seed + 31);
@@ -226,6 +251,29 @@ export function varied<F extends PathShape | RingsShape>(f: F, seed: number): F 
 			.padStart(6, "0")}`,
 	}));
 	return tidy({ ...f, s: { ...f.s, curves, colours } } as F);
+}
+
+/** The same path with tapers of any length and shape, pieces of several lengths, and chance. */
+export function tapered(f: PathShape, seed: number): PathShape {
+	const r = random(seed + 404);
+	const end = () =>
+		r() < 0.5
+			? { long: r() * 0.7, shape: r() }
+			: { long: r() * 12, studs: true as const, shape: r() };
+	return tidy({
+		...f,
+		seed: Math.floor(r() * 50),
+		pts: f.pts.map((q) => ({ ...q, ...(r() < 0.3 ? { piece: 0.4 + r() * 2 } : {}) })),
+		s: {
+			...f.s,
+			w0: r() * r() * 2,
+			w2: r() * r() * 2,
+			thick0: 0.05 + r() * 0.4,
+			thick2: 0.05 + r() * 0.4,
+			taper: { start: end(), ...(r() < 0.6 ? { end: end() } : {}) },
+			strays: r() < 0.4 ? {} : { size: r() * 0.5, turn: r() * 60, place: r() * 0.6, colour: r() },
+		},
+	});
 }
 
 /** Whether `p` is inside a piece, with `near` allowed for rounding. */

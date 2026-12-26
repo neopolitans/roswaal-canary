@@ -111,6 +111,8 @@ describe("the Place Editor page", () => {
 			"altClickSteps",
 			"fitTerrain",
 			"gizmoSize",
+			"gizmoColours",
+			"gizmoCustom",
 			"keepPivotEdit",
 		]);
 		const graphics = PLACE_EDITOR.pages.find((p) => p.id === "scene");

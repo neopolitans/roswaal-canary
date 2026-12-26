@@ -270,7 +270,7 @@ export class Editing {
 		// Until it has faded, a frame more each time.
 		else host.redraw();
 		if (!shown && left <= 0 && !lines.picked && !lines.over) return this.marks.none();
-		this.marks.draw(host.canvas(), shown || left > 0 ? host.shot() : null, {
+		this.marks.draw(host.canvas(), host.shot(), {
 			shape: shown ? (picked ?? null) : null,
 			at,
 			target,

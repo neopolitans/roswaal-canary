@@ -224,7 +224,7 @@ export function ShapesMode({
 				{state.count > 0 && (
 					<span className={cx("shapes-count", over && "over")} role="status">
 						{state.count.toLocaleString("en-GB")}
-						{over && ` of ${SHAPES_MOST.toLocaleString("en-GB")}`}
+						{over && ` of ${SHAPES_MOST.toLocaleString("en-GB")}`} pieces
 					</span>
 				)}
 			</div>

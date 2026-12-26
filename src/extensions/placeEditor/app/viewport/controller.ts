@@ -1669,11 +1669,16 @@ export class ViewportController {
 		this.view?.setSelection(
 			this.outlines(),
 			this.pickedParts(),
-			this.hidden("selection") || silhouette
+			this.unmarked() || silhouette
 				? this.pickedBoxes("own", () => this.boxesOf(this.selection, PICKED_ALPHA))
 				: undefined,
 		);
 		this.view?.setSilhouette?.(silhouette ? this.silhouette() : null);
+	}
+
+	/** What is picked in the place has no outline: for a capture, and while shapes are worked on. */
+	private unmarked(): boolean {
+		return this.hidden("selection") || this.state.shaping !== null;
 	}
 
 	private outlineMode(): OutlineMode {
@@ -1686,7 +1691,7 @@ export class ViewportController {
 	 * line can be. Null where neither has a drawn part.
 	 */
 	private silhouette(): Silhouette | null {
-		const picked = this.hidden("selection") ? [] : this.selection;
+		const picked = this.unmarked() ? [] : this.selection;
 		const over = this.hovered();
 		const parts = this.silhouetteParts(picked, "picked");
 		const hover = over === null ? EMPTY_IDS : this.silhouetteParts([over], "hover");
@@ -1767,7 +1772,7 @@ export class ViewportController {
 			this.outlineMode() === "silhouette"
 				? (list: readonly number[]) => list.filter((i) => !this.drawsParts(i))
 				: (list: readonly number[]) => list;
-		const picked = this.hidden("selection") ? [] : this.selection;
+		const picked = this.unmarked() ? [] : this.selection;
 		const over = this.hovered();
 		const faint =
 			over === null ? new Float32Array(0) : this.boxesOf(boxed([over]), HOVER_ALPHA, true);
@@ -4048,7 +4053,7 @@ export class ViewportController {
 		};
 		this.set({ shaping: session, tool: null, boxSelect: false });
 		this.drawPivot();
-		this.drawHandles();
+		this.refreshSelection();
 		this.redraw();
 	}
 

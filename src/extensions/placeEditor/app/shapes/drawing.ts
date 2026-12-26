@@ -330,9 +330,8 @@ export class Drawing {
 			closed = pts.length > 4 && closes(pts, host.screen);
 			if (closed) pts = joinEnds(pts);
 		}
-		pts = thinned(
-			nearTo(pts, raw, widest(s) * 0.4 + s.thick * 1.5 + (s.lie === "over" ? (s.off ?? OFF) : 0)),
-		);
+		const most = widest(s) * 0.4 + s.thick * 1.5 + (s.lie === "over" ? (s.off ?? OFF) : 0);
+		pts = thinned(nearTo(pts, raw, most, eye));
 		return { type: "path", pts, face: free.face, s, ...(closed ? { closed: true } : {}) };
 	}
 }
@@ -383,29 +382,33 @@ export function levelled(
 					const each = raw[j].n;
 					if (each) face = add(face, each, 1 - far / wide);
 				}
-		const { n: _, ...rest } = q;
-		if (moved) return { ...rest, p: add(eye, way[i], near[i]) };
-		return length(face) > 0.3 ? { ...rest, n: unit(face) } : { ...q };
+		// In the air it faces the camera, as a line begun there does.
+		if (moved || !q.n) return { ...q, p: add(eye, way[i], near[i]), n: unit(back) };
+		return length(face) > 0.3 ? { ...q, n: unit(face) } : q;
 	});
 }
 
 /**
  * `pts`, a line laid on what is under `raw`, with none of it further than
  * `most` from that: among posts and rails there is ground every way, and it
- * would be thrown off the hand's own. One further on is drawn in.
+ * would be thrown off the hand's own. One further on is drawn in, and half
+ * as far as seen from `eye`, where the hand drew it.
  */
 export function nearTo(
 	pts: readonly PathPoint[],
 	raw: readonly PathPoint[],
 	most: number,
+	eye: V3,
 ): PathPoint[] {
-	/** Where along `raw` the last one was: the next is not before it. */
+	/** Where along `raw` the last one was: one before it is a curl the hand did not make, and goes. */
 	let from = 1;
-	const drawn = pts.map(() => false);
-	const out = pts.map((q, j) => {
+	let on = -1;
+	const drawn: boolean[] = [];
+	const out = pts.flatMap((q, j): PathPoint[] => {
 		let least = Number.POSITIVE_INFINITY;
 		let nearest: Vec = q.p;
 		let far = 0;
+		let along = on;
 		for (let i = from; i < raw.length && far < most * 8; i++) {
 			const [a, b] = [raw[i - 1].p, raw[i].p];
 			const way = sub(b, a);
@@ -414,11 +417,22 @@ export function nearTo(
 			const d = length(sub(q.p, at));
 			far += length(way);
 			if (d >= least) continue;
-			[least, nearest, from] = [d, at, i];
+			[least, nearest, from, along] = [d, at, i, i + k];
 		}
-		if (least <= most) return q;
-		drawn[j] = true;
-		return { ...q, p: add(nearest, sub(q.p, nearest), most / least) };
+		if (along <= on && j < pts.length - 1) return [];
+		on = along;
+		const off = sub(q.p, nearest);
+		const way = unit(sub(nearest, eye));
+		const deep = dot(off, way);
+		const side = add(off, way, -deep);
+		const aside = length(side);
+		if (least <= most && aside <= most / 2) {
+			drawn.push(false);
+			return [q];
+		}
+		drawn.push(true);
+		const p = add(nearest, side, Math.min(1, most / 2 / (aside || 1)));
+		return [{ ...q, p: add(p, way, deep * Math.min(1, most / (Math.abs(deep) || 1))) }];
 	});
 	// And evened out there, for the corners that leaves.
 	for (let pass = 0; pass < 3; pass++)

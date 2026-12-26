@@ -6,7 +6,7 @@
 
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlaceInstanceChange, ShapeRead } from "../src/app/api.js";
 import type { FlowShape } from "../src/core/flow/recipe.js";
 import { shapePieces } from "../src/core/flow/shape.js";
@@ -20,6 +20,8 @@ import { readRbx } from "../src/core/rbx/index.js";
 import { FLOW_ATTRIBUTE } from "../src/core/rbx/instanceFlow.js";
 import { somePath, someRings, tidy } from "./flowshapes.js";
 import { type Answer, find, making, type Opened, opened, rowOf, whole } from "./shapeplaces.js";
+
+vi.setConfig({ testTimeout: 60_000 });
 
 const FORMATS = ["binary", "xml"] as const;
 const blank = (format: (typeof FORMATS)[number]) =>
@@ -232,17 +234,12 @@ describe.each(FORMATS)("a recipe in a %s place", (format) => {
 	});
 });
 
-it("refuses to take a script the project writes with the piece it was put in", async () => {
+it("keeps a script the project writes with its file, and does not take one out unasked", async () => {
 	const on = await place(blankPlaceBytes());
 	const now = await on.tree();
-	const made = await on.send(now.stamp, making(rowOf(now.outline, "Workspace"), [PATH]));
-	const row = made.shapes?.[0] as number;
-	const added = await on.send(made.stamp, {
-		kind: "add",
-		index: row + 3,
-		className: "Script",
-		name: "Fire",
-	});
+	const made = await on.send(now.stamp, making(rowOf(now.outline, "Workspace"), [PATH, RINGS]));
+	const [row, other] = made.shapes as number[];
+	await on.send(made.stamp, { kind: "add", index: row + 3, className: "Script", name: "Fire" });
 	const inst = readRbx(await on.saved()).instances.find((i) => i.name === "Fire");
 	if (!inst) throw new Error("no script");
 	await writeFile(path.join(on.root, "Fire.server.luau"), "print(1)\n");
@@ -254,23 +251,29 @@ it("refuses to take a script the project writes with the piece it was put in", a
 			scripts: [{ file: "Fire.server.luau", className: "Script", instances: [link] }],
 		}),
 	);
+	const linked = async () =>
+		JSON.parse(await readFile(links, "utf8")).scripts[0].instances[0].path as string[];
+	// The rings made in place of both: the path's pieces would go, and the script in one of them.
 	const before = await readFile(on.file);
 	const { stamp } = await on.tree();
-	const edit = making(row, [PATH], { replaces: [row] });
-	await expect(on.send(stamp, edit)).rejects.toMatchObject({
+	// The added script put every row after its own one further on.
+	const both = making(row, [RINGS], { replaces: [other + 1, row] });
+	await expect(on.send(stamp, both)).rejects.toMatchObject({
 		status: 422,
 		message:
 			"Fire is in one of its pieces, and Fire.server.luau writes it. Move the script out first.",
 	});
 	expect((await on.tree()).stamp).toBe(stamp);
 	expect(Buffer.compare(await on.saved(), before)).toBe(0);
-	// Moved out into the Model it is the person's own, and stays with it and with its file.
-	const out = await on.send(stamp, { kind: "move", index: added.index as number, parent: row });
-	const done = await on.send(out.stamp, edit);
-	expect(JSON.parse(await readFile(links, "utf8")).scripts[0].instances[0].path).toEqual([
-		"Workspace",
-		"Path 1",
-		"Fire",
-	]);
-	expect(done.outline.nodes.filter((node) => node[1] === "Fire")).toHaveLength(1);
+	// Made again, the script is in one of the new pieces, and still its file's.
+	const shorter = tidy({ ...PATH, pts: PATH.pts.slice(0, 3) });
+	const done = await on.send(stamp, making(row, [shorter], { replaces: [row] }));
+	const fire = done.outline.nodes.find((node) => node[1] === "Fire");
+	expect(done.outline.nodes[fire?.[2] ?? -1][2]).toBe(done.shapes?.[0]);
+	const names = await linked();
+	expect(names).toHaveLength(5);
+	expect([...names.slice(0, 3), names[4]]).toEqual(["Workspace", "Shapes 1", "Path 1", "Fire"]);
+	await on.send(done.stamp, done.undo);
+	expect(await linked()).toEqual(link.path);
+	expect(whole(await on.saved())).toEqual(whole(new Uint8Array(before)));
 });

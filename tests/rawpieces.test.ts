@@ -14,7 +14,7 @@ import { exactly } from "../src/core/rbx/compare.js";
 import { type CFrameValue, type RbxInstance, walk } from "../src/core/rbx/dom.js";
 import { framesOf, movedBy, scaledBy } from "../src/core/rbx/frames.js";
 import { readRbx } from "../src/core/rbx/index.js";
-import { flowModel } from "../src/core/rbx/instanceFlow.js";
+import { FLOW_MOST, flowModel } from "../src/core/rbx/instanceFlow.js";
 import { changeInstances } from "../src/core/rbx/instances.js";
 import { packPieces, unpackPieces } from "../src/core/rbx/rawPieces.js";
 import { decodeTree, encodeTree } from "../src/core/rbx/rawValue.js";
@@ -158,12 +158,13 @@ describe.each(FORMATS)("the pieces of a shape in a %s place", (format) => {
 });
 
 it("a shape of 4,000 pieces takes a small part of what a touch device keeps", () => {
-	const f = tidy({
-		...someRings(1),
-		s: { ...someRings(1).s, sides: 30, rows: 50, fold: 0, close: false },
-	});
+	// As many rows as there is room for, whatever a row comes to: the geometry may be changed.
+	const tall = (rows: number) =>
+		tidy({ ...someRings(1), s: { ...someRings(1).s, sides: 30, rows, fold: 0, close: false } });
+	let f = tall(10);
+	for (let rows = 11; shapePieces(tall(rows)).length <= FLOW_MOST; rows++) f = tall(rows);
 	const n = shapePieces(f).length;
-	expect(n).toBeGreaterThan(3500);
+	expect(n).toBeGreaterThan(FLOW_MOST * 0.85);
 	const model = made(f, "binary");
 	expect(plain(model)).toBeGreaterThan(STEPS_BUDGET_SMALL / 3);
 	expect(crossed(model)).toBeLessThan(STEPS_BUDGET_SMALL / 500);

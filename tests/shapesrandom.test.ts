@@ -23,7 +23,17 @@ import { readRbx } from "../src/core/rbx/index.js";
 import { FLOW_MOST, isFlowModel, readFlow } from "../src/core/rbx/instanceFlow.js";
 import { convertPlace } from "../src/core/rbx/serialize.js";
 import { classChain } from "../src/core/roblox.js";
-import { random, someLoop, somePath, someRings, tidy, varied } from "./flowshapes.js";
+import {
+	random,
+	someFall,
+	someLoop,
+	somePath,
+	someRings,
+	someSwell,
+	someWave,
+	tidy,
+	varied,
+} from "./flowshapes.js";
 import { type Answer, making, type Opened, opened } from "./shapeplaces.js";
 
 const RUNS = Number(process.env.SHAPES_RUNS ?? 4);
@@ -52,8 +62,8 @@ interface Allowed {
 	made?: ReadonlySet<RbxInstance>;
 	/** Values the edit was of, by the instance before. */
 	edited?: (inst: RbxInstance, prop: string) => boolean;
-	/** What the edit put in another parent, before. */
-	moved?: ReadonlySet<RbxInstance>;
+	/** What the edit put in another parent, and which it is now. */
+	moved?: ReadonlyMap<RbxInstance, RbxInstance>;
 	/** What gave way to what. */
 	instead?: ReadonlyMap<RbxInstance, RbxInstance>;
 }
@@ -69,27 +79,16 @@ function unlike(a: RbxDocument, b: RbxDocument, allowed: Allowed = {}): string |
 	const p = [...walk(a.roots)].filter((inst) => !gone?.has(inst));
 	const q = [...walk(b.roots)].filter((inst) => !made?.has(inst));
 	if (p.length !== q.length) return `${p.length} instances, and ${q.length}`;
-	// Moved elsewhere, one is found again by its id or its place among those moved.
-	const rest = (list: RbxInstance[], away: ReadonlySet<RbxInstance> | undefined) =>
-		away ? [...list.filter((i) => !away.has(i)), ...list.filter((i) => away.has(i))] : list;
-	const to = new Map<RbxInstance, RbxInstance>();
-	const nowMoved = new Set<RbxInstance>();
-	if (moved) {
-		const byId = new Map(q.map((inst) => [inst.props.get("UniqueId")?.value, inst]));
-		for (const inst of moved) {
-			const now = byId.get(inst.props.get("UniqueId")?.value);
-			if (!now) return `${inst.name}, which was moved`;
-			nowMoved.add(now);
-			to.set(inst, now);
-		}
-	}
-	const [from, now] = [rest(p, moved), rest(q, moved && nowMoved)];
-	from.forEach((inst, i) => {
-		if (!to.has(inst)) to.set(inst, now[i]);
+	const to = new Map(moved);
+	const there = new Set(to.values());
+	if (there.size !== to.size) return "one moved, now two";
+	const stayed = q.filter((inst) => !there.has(inst));
+	p.filter((inst) => !to.has(inst)).forEach((inst, i) => {
+		to.set(inst, stayed[i]);
 	});
 	for (const [was, is] of instead ?? []) to.set(was, is);
 	const same = (x: object, y: object) => to.get(x as RbxInstance) === y;
-	for (const inst of from) {
+	for (const inst of p) {
 		const is = to.get(inst) as RbxInstance;
 		const what = `${inst.className} ${inst.name}`;
 		if (inst.className !== is.className) return `${what}'s class`;
@@ -220,6 +219,9 @@ const anew = (r: () => number): FlowShape => {
 		() => varied(someRings(seed), seed),
 		() => someRings(seed),
 		() => somePath(seed, { shape: "bead" }),
+		() => someWave(seed, { transparency: 0.3 }),
+		() => someFall(seed),
+		() => someSwell(seed, { transparency: 0.15 }),
 	];
 	const f = kinds[Math.floor(r() * kinds.length)]();
 	const far = r() < 0.2 ? 6000 : 300;
@@ -283,9 +285,14 @@ async function replace(run: Run): Promise<void> {
 	flows.forEach((flow, i) => {
 		if (!flow || "problem" in flow) return;
 		gone.add(old[i]);
-		for (const inst of walk(flow.pieces)) gone.add(inst);
+		for (const piece of flow.pieces) {
+			gone.add(piece);
+			for (const inst of walk(piece.children)) moved.add(inst);
+		}
 		for (const inst of walk(flow.own)) moved.add(inst);
 	});
+	const carry = r() < 0.8;
+	if (!carry) Object.assign(body, { carry });
 	const now = await run.edit("replace", "/place/instance", body, (after, now) => {
 		const { order } = outlinePlace(after);
 		const models = (now.shapes ?? []).map((row) => order[row]);
@@ -301,10 +308,32 @@ async function replace(run: Run): Promise<void> {
 			for (const part of model.children.slice(0, n)) made.add(part);
 			expect(model.children.slice(n).map((c) => c.name)).toEqual(flow.own.map((c) => c.name));
 		});
+		// Each found again by its id; without ids what was in the Model is in it in the same order,
+		// and what was in its pieces is all alike.
+		const byId = new Map(order.map((inst) => [inst.props.get("UniqueId")?.value, inst]));
+		const own = models.flatMap((model, i) => {
+			const flow = flows[i] as Exclude<(typeof flows)[number], null | { problem: string }>;
+			const n = model.children.length - flow.own.length;
+			return [
+				...model.children.slice(0, n).flatMap((part) => [...walk(part.children)]),
+				...walk(model.children.slice(n)),
+			];
+		});
+		expect(own).toHaveLength(moved.size);
 		return {
 			gone,
 			made,
-			moved: run.doc.instances.some((i) => i.props.has("UniqueId")) ? moved : new Set(),
+			moved: new Map(
+				[...moved].map((inst, i) => {
+					const id = inst.props.get("UniqueId")?.value;
+					return [inst, (id === undefined ? own[i] : byId.get(id)) as RbxInstance];
+				}),
+			),
+			// What is on it goes with its surface, keeping its size, or stays where it is.
+			edited: (inst, prop) =>
+				moved.has(inst) &&
+				(prop === "CFrame" || prop === "WorldPivotData") &&
+				(carry || inst.className === "Attachment"),
 			instead: new Map(old.map((m, i) => [m, models[i]])),
 		};
 	});
@@ -361,7 +390,10 @@ const OTHERS: ((run: Run) => Promise<unknown>)[] = [
 		const into = run.r() < 0.4 ? piece : home;
 		if (!into) return;
 		const className = into === home ? "Part" : "PointLight";
-		const body = { kind: "add", index: run.row(into), className, name: "Lamp" };
+		const there = (piece?.props.get("CFrame")?.value as { position: number[] } | undefined)
+			?.position;
+		const at = there?.map((v) => v + run.r() * 2);
+		const body = { kind: "add", index: run.row(into), className, name: "Lamp", at };
 		await run.edit("add", "/place/instance", body, (after, now) => ({
 			made: inside(outlinePlace(after).order[now.index as number]),
 		}));

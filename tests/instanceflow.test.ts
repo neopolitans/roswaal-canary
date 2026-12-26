@@ -320,12 +320,10 @@ describe("a Model with a recipe", () => {
 		const again = fresh();
 		again.children.reverse();
 		expect(read(again).same).toBe(true);
-		// What was put in one of its pieces would go with it; what was put in the Model is kept.
+		// What was put in it, or in one of its pieces, is kept, and is no change to it.
 		const script = (m: RbxInstance): RbxInstance => ({ ...m, className: "Script", children: [] });
-		expect(changed((m) => part(m, 2).children.push(script(m)))).toEqual([
-			"1 other thing inside its pieces",
-		]);
 		const added = fresh();
+		part(added, 2).children.push(script(added));
 		added.children.push(script(added));
 		expect(read(added)).toMatchObject({ same: true, own: [{ className: "Script" }] });
 	});

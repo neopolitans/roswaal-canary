@@ -67,6 +67,8 @@ import {
 	groupArrange,
 	groupProblem,
 	type Made as MadeAt,
+	madeIn,
+	type Setting,
 	sharedParent,
 	topsOf,
 	ungroupArrange,
@@ -392,6 +394,8 @@ interface Applied {
 	arranged?: Arranged;
 	/** Of those taken out, which new one what pointed at each points at now. */
 	instead?: ReadonlyMap<RbxInstance, RbxInstance>;
+	/** The properties set on each instance that has another value now. */
+	edited: Map<RbxInstance, Set<string>>;
 	/** Where a deleted or moved instance was: its parent, and the child after it. */
 	was?: { parent: RbxInstance; next: RbxInstance | undefined };
 }
@@ -478,17 +482,24 @@ function applyArrange(
 ): void {
 	const problem = arrangeProblem(change);
 	if (problem) throw new RbxError(problem);
+	// Before anything is put in them, which would number them otherwise.
+	const made = madeIn(change.makes);
+	for (const one of change.inPlaceOf ?? []) made(one);
 	const arranged = arrange(change);
 	applied.arranged = arranged;
-	const made = new Set(change.makes);
-	for (const { inst } of arranged.puts) if (!made.has(inst)) applied.moved.add(inst);
+	const fresh = new Set(change.makes);
+	for (const { inst } of arranged.puts) if (!fresh.has(inst)) applied.moved.add(inst);
 	if (change.removes.length) {
 		for (const inst of walk(change.removes)) applied.removed.add(inst);
 		doc.instances = doc.instances.filter((inst) => !applied.removed.has(inst));
 		clearRefs(doc, applied, refers);
 		if (applied.clearedRefs.length) arranged.undo.repoint = applied.clearedRefs;
 	}
-	const instead = new Map(change.inPlaceOf?.map(({ was, made }) => [was, change.makes[made]]));
+	const instead = new Map<RbxInstance, RbxInstance>();
+	for (const { was, ...one } of change.inPlaceOf ?? []) {
+		const now = made(one);
+		if (now) instead.set(was, now);
+	}
 	for (const { holder, prop, target } of applied.clearedRefs) {
 		const now = instead.get(target);
 		if (now) holder.props.set(prop, { type: "Ref", value: now });
@@ -500,6 +511,18 @@ function applyArrange(
 		applied.cleared.add(holder);
 	}
 	applied.instead = instead;
+	const were = (change.sets ?? []).map(({ inst, prop, to }): Setting<RbxInstance> => {
+		const was = inst.props.get(prop);
+		if (was?.type !== to.type || applied.removed.has(inst))
+			throw new RbxError(`${inst.name} has no ${prop} to set`);
+		inst.props.set(prop, to);
+		const own = applied.edited.get(inst);
+		if (own) own.add(prop);
+		else applied.edited.set(inst, new Set([prop]));
+		return { inst, prop, to: was };
+	});
+	// Last first: one set twice is what it was before the first.
+	if (were.length) arranged.undo.sets = were.reverse();
 	applied.focus = change.makes[0];
 }
 
@@ -522,6 +545,7 @@ function apply(
 		clearedRefs: [],
 		copies: new Map(),
 		moved: new Set(),
+		edited: new Map(),
 		focus: undefined,
 	};
 	switch (change.kind) {
@@ -713,6 +737,8 @@ interface Made {
 	undo: InstanceChange<RbxInstance>;
 	/** For a group, an ungroup or an arrange: each instance it put elsewhere, and its referent before. */
 	moved?: { was: InstanceRef; inst: RbxInstance }[];
+	/** Those of the place an arrange set a value of. */
+	edited?: RbxInstance[];
 }
 
 /** `doc`'s layout, when `doc` is the reading of these bytes. */
@@ -844,6 +870,7 @@ function changeDocument(
 				removes: change.removes.map(find),
 				repoint: pointed(change.repoint),
 				inPlaceOf: change.inPlaceOf?.map((one) => ({ ...one, was: find(one.was) })),
+				sets: change.sets?.map((one) => ({ ...one, inst: find(one.inst) })),
 			};
 			break;
 		}
@@ -875,7 +902,7 @@ function changeDocument(
 			// Whatever it was, a new reading of the place meets it too, or does not.
 			return undefined;
 		}
-		const checked = checkChange(bytes, out, doc, layout, applied.moved, applied.instead);
+		const checked = checkChange(bytes, out, doc, layout, applied);
 		if (!checked) return undefined;
 		applyChange(checked);
 		keepColumns(checked, columns);
@@ -905,7 +932,13 @@ function changeDocument(
 		const { parent, next } = applied.was!;
 		undo = { kind: "move", target: resolved.target, parent, ...(next ? { before: next } : {}) };
 	} else undo = { kind: "delete", target: applied.focus! };
-	return { bytes: out, ref: applied.focus?.ref, undo, ...(moved ? { moved } : {}) };
+	return {
+		bytes: out,
+		ref: applied.focus?.ref,
+		undo,
+		...(moved ? { moved } : {}),
+		...(applied.edited.size ? { edited: [...applied.edited.keys()] } : {}),
+	};
 }
 
 function joined(parts: readonly Uint8Array[]): Uint8Array {
@@ -1042,6 +1075,12 @@ function writeBinary(
 	const touched = new Set<string>();
 	for (const inst of [...applied.added, ...applied.removed, ...applied.cleared])
 		touched.add(inst.className);
+	/** Columns of each class with a value set: written from the document, not from what the last change kept. */
+	const set = new Map<string, Set<string>>();
+	for (const [inst, props] of applied.edited) {
+		touched.add(inst.className);
+		set.set(inst.className, new Set([...(set.get(inst.className) ?? []), ...props]));
+	}
 
 	// Referents run from nought to one short of the count, or Studio will not
 	// open the file: one past the end moves into the gap a deleted one left,
@@ -1117,7 +1156,8 @@ function writeBinary(
 		rewritten.map((name) => {
 			// The values of the instances the class had, where the last change kept them.
 			const was = index?.classes.get(idOfFile.get(name) ?? -1);
-			const kept = was && gatheredOf(was);
+			const all = was && gatheredOf(was);
+			const kept = all && new Map([...all].filter(([prop]) => !set.get(name)?.has(prop)));
 			const chunks = classChunks(
 				idOf.get(name)!,
 				name,
@@ -1392,6 +1432,19 @@ function arrangeXml(source: string, applied: Applied, arranged: Arranged): strin
 			const now = to ? String(to.ref) : "null";
 			if (el.text.trim() !== now) refs.push({ from: el.start, to: el.end, text: now });
 		}
+	// And the values it sets, each the text its element then holds.
+	for (const [inst, props] of applied.edited)
+		for (const prop of props) {
+			const el = propsOf(elementOf(inst)).find((one) => one.attrs.name === prop);
+			if (!el) throw new RbxError(`${inst.name} has no ${prop} in the file`);
+			const now = inst.props.get(prop) as Prop;
+			const text = xmlProperty(inst.className, prop, now, () => undefined, new SharedStrings());
+			refs.push({
+				from: el.start,
+				to: el.end,
+				text: text.slice(text.indexOf(">") + 1, text.lastIndexOf("<")),
+			});
+		}
 	refs.sort((a, b) => a.from - b.from);
 
 	/** Where the text of each value in `el` is, in order: a line break in one is not the layout's. */
@@ -1416,6 +1469,7 @@ function arrangeXml(source: string, applied: Applied, arranged: Arranged): strin
 			) {
 				while (k < values.length && values[k][1] <= at) k++;
 				if (k < values.length && values[k][0] <= at) continue;
+				if (refs.some((edit) => edit.from <= at && at < edit.to)) continue;
 				edits.push({ from: at + 1, to: at + line.length, text: indent });
 			}
 		}

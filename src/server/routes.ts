@@ -1008,6 +1008,7 @@ export class ApiSession {
 				from: read.stamp,
 				instances: made.kind,
 				...(made.removed === undefined ? {} : { removed: made.removed }),
+				...(made.edited ? { edited: made.edited } : {}),
 			};
 		// A property write read back whole: this reading is another document,
 		// the same instances in the same places, and what was written is
@@ -2174,8 +2175,11 @@ export class ApiSession {
 			 * `shapes-differ`. `collide` false lets things pass through them. With
 			 * `replaces`, rows of shapes made before, each takes the place of the one
 			 * of its number: under its name, with what was put in it, and with what
-			 * pointed at it (`instanceShapes.ts`). Answered as a restore, or with
-			 * `replaces` as a group, and with `shapes`, where each one's Model is.
+			 * pointed at it (`instanceShapes.ts`). What was put on it moves with the
+			 * surface it is on, but for `carry` false. Answered as a restore, or with
+			 * `replaces` as a group, and with `shapes`, where each one's Model is, and
+			 * `carried`: how many things were moved, and where those are whose spot
+			 * is gone, at the nearest left.
 			 */
 			"POST /place/instance": async (req) => {
 				const body = fields<{
@@ -2209,6 +2213,7 @@ export class ApiSession {
 					counts?: unknown;
 					collide?: boolean;
 					replaces?: unknown;
+					carry?: boolean;
 				}>(req);
 				const project = this.project();
 				this.reportDrift(project);
@@ -2353,6 +2358,8 @@ export class ApiSession {
 								counts,
 								collide: body.collide !== false,
 								replaces: replaces.map(at),
+								carry: body.carry !== false,
+								all: loaded.doc.instances,
 							});
 						} catch (err) {
 							if (err instanceof ShapesDiffer)
@@ -2444,6 +2451,12 @@ export class ApiSession {
 				let after: Uint8Array;
 				let focus: InstanceRef | undefined;
 				let undone: InstanceChange<RbxInstance>;
+				// Things on a shape that lost their spot, each by what of it is put elsewhere and where in that it is.
+				const lost = (shapes?.lost ?? []).map((inst) => {
+					let top = inst;
+					while (top.parent && top.parent.className === "Folder") top = top.parent;
+					return { top: top.ref, at: [...walk([top])].indexOf(inst) };
+				});
 				let moved: { was: InstanceRef; inst: RbxInstance }[] = [];
 				// The document kept is changed where it stands, where the place was
 				// read again for every change. Let go first: from its first touch
@@ -2523,6 +2536,18 @@ export class ApiSession {
 					...(index === -1 ? {} : { index }),
 					...(arranged ?? {}),
 					...(shapes ? { shapes: shapes.models.map((made) => indexOf.get(made.ref) ?? -1) } : {}),
+					...(shapes?.moved.length || shapes?.lost.length
+						? {
+								carried: {
+									moved: shapes.moved.length,
+									lost: lost.flatMap(({ top, at }) => {
+										const now = moved.find(({ was }) => was === top)?.inst;
+										const inst = now && [...walk([now])][at];
+										return indexOf.get(inst?.ref) ?? [];
+									}),
+								},
+							}
+						: {}),
 					...(undo ? { undo } : {}),
 					...(by ? { by } : {}),
 					...(leftOut.length ? { leftOut } : {}),
@@ -4158,11 +4183,16 @@ const EDIT_RUN = 64;
  *   document's, and there is no `earlier`.
  * - An instance added, deleted, moved, duplicated or put back, in another
  *   reading of the place: `removed` is what a deletion took, by its referent
- *   in the place before.
+ *   in the place before, and `edited` those whose values it changed too.
  */
 export type PlaceEdit =
 	| PropertiesEdit
-	| { from: string; instances: InstanceChange["kind"]; removed?: InstanceRef };
+	| {
+			from: string;
+			instances: InstanceChange["kind"];
+			removed?: InstanceRef;
+			edited?: readonly RbxInstance[];
+	  };
 
 interface PropertiesEdit {
 	from: string;
@@ -4283,31 +4313,38 @@ function undoBody(
 		}
 		case "arrange": {
 			let known = true;
-			const one = (inst: RbxInstance | Made): number => {
-				if ("made" in inst) return -1 - inst.made;
-				const index = indexOf(inst);
-				if (index === undefined) known = false;
-				return index ?? 0;
+			const index = (inst: RbxInstance): number => {
+				const at = indexOf(inst);
+				if (at === undefined) known = false;
+				return at ?? 0;
 			};
+			const one = (inst: RbxInstance | Made): number | [number, number] =>
+				!("made" in inst) ? index(inst) : inst.at ? [-1 - inst.made, inst.at] : -1 - inst.made;
 			const puts = undo.puts.map(({ item, parent, before }) => [
 				one(item),
 				one(parent),
 				...(before ? ["child" in before ? -1 - before.child : one(before)] : []),
 			]);
-			const removes = undo.removes.map(one);
+			const removes = undo.removes.map(index);
+			const sets = (undo.sets ?? []).map(({ inst, prop, to }) => ({
+				index: index(inst),
+				prop,
+				raw: { type: to.type, value: encodeRaw(to.value, () => null) },
+			}));
 			const makes = undo.makes.map((tree) => [...walk([tree])]);
 			const repoint = (undo.repoint ?? []).map(({ holder, prop, target }) => {
 				const make = makes.findIndex((members) => members.includes(target));
-				return { holder: one(holder), prop, make, target: makes[make].indexOf(target) };
+				return { holder: index(holder), prop, make, target: makes[make].indexOf(target) };
 			});
 			if (!known) return undefined;
 			return {
 				kind: "arrange",
 				// An instance of the place it is against, as every change names one.
-				index: puts.flat().find((n) => n >= 0) ?? 0,
+				index: puts.flat().find((n) => typeof n === "number" && n >= 0) ?? 0,
 				makes: undo.makes.map((tree) => encodeTree(tree, indexOf, packPieces)),
 				puts,
 				removes,
+				...(sets.length ? { sets } : {}),
 				...(repoint.length ? { repoint } : {}),
 				...(links.length ? { links } : {}),
 			};
@@ -4319,17 +4356,30 @@ function undoBody(
 
 /** An `arrange` as `undoBody` gave one, its instances by their referents; throws for anything else. */
 function arrangeFrom(
-	body: { makes?: unknown; puts?: unknown; removes?: unknown; repoint?: unknown },
+	body: {
+		makes?: unknown;
+		puts?: unknown;
+		removes?: unknown;
+		repoint?: unknown;
+		sets?: unknown;
+	},
 	refOf: (index: unknown) => InstanceRef,
 ): Extract<InstanceChange, { kind: "arrange" }> {
-	const { makes: trees, puts, removes, repoint } = body;
+	const { makes: trees, puts, removes, repoint, sets } = body;
 	if (!Array.isArray(trees) || !Array.isArray(puts) || !Array.isArray(removes))
 		throw new Error("what is made, put and taken out");
 	const makes = trees.map((tree) =>
 		decodeTree(tree, (index) => ({ outside: refOf(index) }), unpackPieces),
 	);
-	const one = (index: unknown): InstanceRef | Made =>
-		typeof index === "number" && index < 0 ? { made: -1 - index } : refOf(index);
+	const one = (index: unknown): InstanceRef | Made => {
+		if (Array.isArray(index)) {
+			const [made, at] = index as unknown[];
+			if (typeof made !== "number" || made >= 0 || typeof at !== "number")
+				throw new Error("one inside what is made");
+			return { made: -1 - made, at };
+		}
+		return typeof index === "number" && index < 0 ? { made: -1 - index } : refOf(index);
+	};
 	return {
 		kind: "arrange",
 		makes,
@@ -4349,6 +4399,12 @@ function arrangeFrom(
 			};
 		}),
 		removes: removes.map(refOf),
+		sets: (Array.isArray(sets) ? sets : []).map((one) => {
+			const { index, prop, raw } = (one ?? {}) as Record<string, unknown>;
+			const { type, value } = (raw ?? {}) as Partial<RawProp>;
+			if (typeof prop !== "string" || typeof type !== "string") throw new Error("a value to set");
+			return { inst: refOf(index), prop, to: { type, value: decodeRaw(value, () => null) } };
+		}),
 		repoint: (Array.isArray(repoint) ? repoint : []).map((r) => {
 			const { holder, prop, make, target } = (r ?? {}) as Record<string, unknown>;
 			const tree = typeof make === "number" ? makes[make] : undefined;

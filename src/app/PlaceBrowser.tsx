@@ -1920,6 +1920,19 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						const last = picked.at(-1);
 						if (last !== undefined) onInspect(targetIn(answer, last), false);
 						onChanged?.(answer.stamp);
+						const lost = answer.carried?.lost ?? [];
+						if (lost.length)
+							showToast({
+								title:
+									lost.length === 1
+										? "1 thing lost its spot"
+										: `${lost.length} things lost their spot`,
+								detail: `Now at the nearest one: ${lost
+									.slice(0, 4)
+									.map((i) => answer.outline.nodes[i]?.[1])
+									.join(", ")}${lost.length > 4 ? "…" : ""}.`,
+								tone: "warn",
+							});
 					},
 				};
 			});

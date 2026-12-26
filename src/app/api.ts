@@ -380,6 +380,8 @@ export type PlaceInstanceChange =
 			/** Left out, they collide. */
 			collide?: boolean;
 			replaces?: number[];
+			/** False: what is on those replaced stays where it is, and does not move with their surface. */
+			carry?: boolean;
 	  }
 	/** `items` put in one new Model or Folder, last in the nearest instance they are all in. */
 	| {
@@ -395,13 +397,16 @@ export type PlaceInstanceChange =
 			/**
 			 * What undoes either, as the host gave it: trees made, instances taken
 			 * out, and where each goes: an item, its parent, and what it goes in
-			 * front of; one made as -1 less its place in `makes`.
+			 * front of; one made as -1 less its place in `makes`, and one inside it
+			 * as that and its place in the tree.
 			 */
 			kind: "arrange";
 			index: number;
 			makes: (RawItem | RawPacked)[][];
-			puts: number[][];
+			puts: (number | [number, number])[][];
 			removes: number[];
+			/** Values put back on those that stay. */
+			sets?: { index: number; prop: string; raw: RawProp }[];
 			repoint?: { holder: number; prop: string; make: number; target: number }[];
 			links?: { file: string; instances: { path: string[]; id?: string }[] }[];
 	  }
@@ -927,6 +932,8 @@ export const api = {
 					undo?: PlaceInstanceChange;
 					/** For shapes made: each one's Model, in their order. */
 					shapes?: number[];
+					/** Things on a shape made again: how many moved with it, and where those are whose spot is gone. */
+					carried?: { moved: number; lost: number[] };
 					/** How far a copy asked for `above` was set, for those copied with it. */
 					by?: number[];
 					/** Kinds of property in a model that are not read, so not in the place. */

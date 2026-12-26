@@ -24,6 +24,8 @@ export interface ShapesMake {
 	collide?: boolean;
 	/** Rows of shapes these take the place of, each the one of its number. */
 	replaces?: readonly number[];
+	/** Left out, what was put on those moves with their surface. */
+	carry?: boolean;
 	/** The row of what they go in: Workspace, where it is left out. */
 	parent?: number;
 }
@@ -40,7 +42,7 @@ type ShapesChange = Extract<PlaceInstanceChange, { kind: "shapes" }>;
 
 /** That as `POST /place/instance` takes it. */
 export function shapesChange(made: ShapesMake, outline: PlaceOutline): ShapesChange {
-	const { shapes, counts, collide, replaces } = made;
+	const { shapes, counts, collide, replaces, carry } = made;
 	const old = replaces?.[0];
 	return {
 		kind: "shapes",
@@ -49,6 +51,7 @@ export function shapesChange(made: ShapesMake, outline: PlaceOutline): ShapesCha
 		counts: [...counts],
 		...(collide === false ? { collide } : {}),
 		...(replaces?.length ? { replaces: [...replaces] } : {}),
+		...(carry === false ? { carry } : {}),
 	};
 }
 

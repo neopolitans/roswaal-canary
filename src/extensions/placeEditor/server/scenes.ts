@@ -206,7 +206,8 @@ export class PlaceScenes {
 		if ("instances" in edit) {
 			if (edit.from !== was.stamp) return undefined;
 			const moved = MOVES.has(edit.instances);
-			return KeptScene.after(was.scene, workspace, idOf, edit.removed, moved);
+			const { removed, edited } = edit;
+			return KeptScene.after(was.scene, workspace, idOf, removed, moved, new Set(edited));
 		}
 		// Every change since the scene was asked for, taken together: each
 		// instance's share is worked out from the document as it now is.

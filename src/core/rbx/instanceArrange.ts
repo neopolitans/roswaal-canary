@@ -14,16 +14,24 @@
  * in the world's space, and none is written.
  */
 
-import { defaultCamera, RbxError, type RbxInstance } from "./dom.js";
+import { defaultCamera, type Prop, RbxError, type RbxInstance, walk } from "./dom.js";
 import { groupedProblem, parentProblem, targetProblem } from "./instanceRules.js";
 import { isRoswaalObject } from "./roswaalObjects.js";
 
 /** The classes a group is made as. */
 export type GroupClass = "Model" | "Folder";
 
-/** One of an arrange's `makes`, by its place in them. */
+/** One of an arrange's `makes`, by its place in them; with `at`, one inside it, by its place in the tree, parents first. */
 export interface Made {
 	made: number;
+	at?: number;
+}
+
+/** A value an instance of the place is given. */
+export interface Setting<T> {
+	inst: T;
+	prop: string;
+	to: Prop;
 }
 
 /** A child the made instance it goes in came with, by its place among them. */
@@ -51,7 +59,9 @@ export interface Arrange<T> {
 	/** The trees are new to the place, as a restore's that is `fresh` is. */
 	fresh?: true;
 	/** Of those taken out, which of `makes` each gives way to: what pointed at it points at that. */
-	inPlaceOf?: { was: T; made: number }[];
+	inPlaceOf?: ({ was: T } & Made)[];
+	/** Values set on instances that stay, once all is where it goes: each one its instance has already. */
+	sets?: Setting<T>[];
 }
 
 /** An arrange as it was made on the document. */
@@ -201,10 +211,25 @@ export function ungroupArrange(targets: readonly RbxInstance[]): Arrange<RbxInst
 // The change, on the document
 // ---------------------------------------------------------------------------
 
+/** Finds what a `Made` names among `makes`, as they are when each is first asked for. */
+export function madeIn(makes: readonly RbxInstance[]): (one: Made) => RbxInstance | undefined {
+	const trees = new Map<number, RbxInstance[]>();
+	return ({ made, at }) => {
+		if (!at) return makes[made];
+		let tree = trees.get(made);
+		if (!tree) {
+			tree = makes[made] ? [...walk([makes[made]])] : [];
+			trees.set(made, tree);
+		}
+		return tree[at];
+	};
+}
+
 /** `change`'s puts with each instance itself, undefined where it names one there is not. */
 function resolved({ makes, puts }: Arrange<RbxInstance>) {
+	const made = madeIn(makes);
 	const real = (one: RbxInstance | Made): RbxInstance | undefined =>
-		"made" in one ? makes[one.made] : one;
+		"made" in one ? made(one) : one;
 	return puts.map(({ item, parent, before }) => {
 		const into = real(parent);
 		const next = before && ("child" in before ? into?.children[before.child] : before);
@@ -249,9 +274,9 @@ export function arrangeProblem(change: Arrange<RbxInstance>): string | undefined
 		if (fresh.has(inst)) continue;
 		const problem = fixed(inst);
 		if (problem) return problem;
-		// Each on its own: none inside another, but for what comes straight out of one taken out.
+		// Each on its own: none inside another, but for what comes out of one taken out.
 		for (const up of above(inst))
-			if (leaving(up) && !(up === inst.parent && gone.has(up) && !gone.has(inst))) return unfit;
+			if (leaving(up) && !(gone.has(up) && !gone.has(inst))) return unfit;
 	}
 	const sound = new Set<RbxInstance>();
 	for (const put of puts) {
@@ -288,9 +313,24 @@ export function arrange(change: Arrange<RbxInstance>): Arranged {
 	// Out of where each is, noting the next of its siblings that stays: in one
 	// pass of each parent's children, however many leave it.
 	const back: Put<RbxInstance>[] = [];
-	for (const home of new Set([...leaving].map((inst) => inst.parent!))) {
+	/** Homes inside one taken out, each named by where in it it then is. */
+	const within: { home: RbxInstance; taken: Made }[] = [];
+	const takenWith = (home: RbxInstance): Made | undefined => {
+		let taken = gone.get(home);
+		for (const up of taken ? [] : above(home)) {
+			const { made } = gone.get(up) ?? {};
+			if (made === undefined) continue;
+			taken = { made };
+			within.push({ home, taken });
+			break;
+		}
+		return taken;
+	};
+	const homes = [...new Set([...leaving].map((inst) => inst.parent!))].map(
+		(home) => [home, takenWith(home)] as const,
+	);
+	for (const [home, taken] of homes) {
 		const stay = home.children.filter((child) => !leaving.has(child));
-		const taken = gone.get(home);
 		let next = 0;
 		for (const child of home.children) {
 			if (child === stay[next]) {
@@ -307,6 +347,16 @@ export function arrange(change: Arrange<RbxInstance>): Arranged {
 		home.children = stay;
 	}
 	for (const inst of removes) inst.parent = null;
+	// Numbered as the trees now are, with what left them gone.
+	const numbered = new Map<number, Map<RbxInstance, number>>();
+	for (const { home, taken } of within) {
+		let tree = numbered.get(taken.made);
+		if (!tree) {
+			tree = new Map([...walk([removes[taken.made]])].map((inst, at) => [inst, at]));
+			numbered.set(taken.made, tree);
+		}
+		taken.at = tree.get(home);
+	}
 
 	// And into where each goes.
 	const into = new Map<

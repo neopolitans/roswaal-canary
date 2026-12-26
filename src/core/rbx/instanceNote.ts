@@ -7,6 +7,7 @@
  * (`takeChecked`): the host loads those bytes next, and asks then.
  */
 
+import type { RbxInstance } from "./dom.js";
 import {
 	type InstanceChange,
 	type InstanceRef,
@@ -21,6 +22,8 @@ export interface InstanceNote {
 	kind: InstanceChange["kind"];
 	/** The instance a deletion took, with everything in it, by its referent in `from`. */
 	removed?: InstanceRef;
+	/** The instances it left where they were or put elsewhere with another value. */
+	edited?: readonly RbxInstance[];
 }
 
 let noted: { bytes: Uint8Array; note: InstanceNote } | null = null;
@@ -38,6 +41,7 @@ export function changeInstances(
 			from: bytes,
 			kind: change.kind,
 			...(change.kind === "delete" ? { removed: change.target } : {}),
+			...(out.edited ? { edited: out.edited } : {}),
 		},
 	};
 	return out;

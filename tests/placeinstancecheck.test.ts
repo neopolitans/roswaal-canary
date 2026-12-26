@@ -713,7 +713,9 @@ describe("a place judged where an instance change changed it", () => {
 				let scene = made(make, changes, count);
 				// As written, it passes, and passing it leaves the document as it is.
 				const shown = plain(scene.doc);
-				const passed = checkChange(scene.before, scene.out, scene.doc, scene.layout, scene.moved);
+				const passed = checkChange(scene.before, scene.out, scene.doc, scene.layout, {
+					moved: scene.moved,
+				});
 				expect(passed).toBeDefined();
 				expect(plain(scene.doc)).toEqual(shown);
 				expect(shown).toEqual(reading(scene.out));
@@ -743,7 +745,9 @@ describe("a place judged where an instance change changed it", () => {
 							all[at] = sealChunk(chunks[at].name, data);
 							return all;
 						});
-						const verdict = checkChange(scene.before, wrong, scene.doc, scene.layout, scene.moved);
+						const verdict = checkChange(scene.before, wrong, scene.doc, scene.layout, {
+							moved: scene.moved,
+						});
 						if (!verdict) {
 							caught++;
 							continue;
@@ -771,7 +775,9 @@ describe("a place judged where an instance change changed it", () => {
 				const old = readChunks(scene.before);
 				const now = readChunks(scene.out);
 				const refuses = (what: string, wrong: Uint8Array) => {
-					const verdict = checkChange(scene.before, wrong, scene.doc, scene.layout, scene.moved);
+					const verdict = checkChange(scene.before, wrong, scene.doc, scene.layout, {
+						moved: scene.moved,
+					});
 					// What it does pass must still be the document: a stale chunk that
 					// holds what the one written does, say.
 					if (verdict && JSON.stringify(reading(wrong)) === JSON.stringify(plain(scene.doc))) {

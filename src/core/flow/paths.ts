@@ -1,0 +1,854 @@
+/**
+ * A path with pieces along it: plates that make a ribbon, a square rope,
+ * scales, cylinders, balls that touch or wedges standing on it. It may be
+ * several locks that part, or strands laid round each other, or both, and its
+ * end may run on into its start.
+ *
+ * Each strand is laid first, `joints` and what lies between them, and the
+ * pieces are made from that. Where gaps are closed, plates that turn too much
+ * from one to the next are cut to the ribbon as cloth between rings is, and
+ * a ball fills a corner that is too sharp for two cylinders to meet in.
+ */
+
+import { chance, clamp, colourAt, ease, Line, met, RAD, valueAt, wayAt } from "./along.js";
+import {
+	allCovered,
+	around,
+	FLAT,
+	FLAT_WORDS,
+	ink,
+	inside,
+	lining,
+	PLATE_WORDS,
+	THICK,
+	trapezoid,
+	twoTriangles,
+	WHOLE,
+} from "./cut.js";
+import { BALL, BLOCK, CYLINDER, LINING, type PieceWriter, WEDGE } from "./pieces.js";
+import { type CurveStop, type PathShape, WIND } from "./recipe.js";
+
+/** A bend round pieces may turn by reaching into each other: past this a ball fills the corner. */
+const ELBOW = 50 * RAD;
+/** Pieces in a turn of strands laid round each other, at least, and in one strand at most. */
+const TURN_PIECES = 12;
+const STRAND_MOST = 2000;
+const LINE_MOST = 260;
+const BEADS_MOST = 4000;
+
+/**
+ * `n` strands laid round each other in a rope 1 across: how thick each is,
+ * how far out its middle is, and how thick a heart it takes to fill the
+ * hollow in the middle, or 0. They press into each other a little, as straw
+ * does.
+ */
+export function laidStrands(n: number): { thick: number; out: number; heart: number } {
+	if (n < 2) return { thick: 1, out: 0, heart: 0 };
+	const k = 0.935 / Math.sin(Math.PI / n);
+	const r = 0.5 / (1 + k);
+	return { thick: 2 * r, out: k * r, heart: k > 1.15 ? 2 * (k - 1) * r * 1.25 : 0 };
+}
+
+/** One strand as it is laid: `count` pieces, and a joint at each end of each. */
+class Strand {
+	count = 0;
+	loop = false;
+	/** Which lock and which strand of it this is; the last of some is their heart. */
+	lock = 0;
+	index = 0;
+	heart = false;
+	/** `count` + 1 joints, and the two edges of the ribbon at each. For beads, their middles instead. */
+	joints = new Float64Array(0);
+	edges = new Float64Array(0);
+	/** Each piece's way along, across and out; how far along the line it is; its length, width, thickness and tip. */
+	along = new Float64Array(0);
+	across = new Float64Array(0);
+	out = new Float64Array(0);
+	at = new Float64Array(0);
+	length = new Float64Array(0);
+	width = new Float64Array(0);
+	thick = new Float64Array(0);
+	tip = new Float64Array(0);
+
+	room(count: number): void {
+		if (this.at.length > count) return;
+		const n = Math.ceil((count + 1) * 1.5);
+		for (const key of ["joints", "along", "across", "out"] as const)
+			this[key] = grown(this[key], n * 3);
+		this.edges = grown(this.edges, n * 6);
+		for (const key of ["at", "length", "width", "thick", "tip"] as const)
+			this[key] = grown(this[key], n);
+	}
+
+	/** The piece `i` along, round a loop, or -1: past an end, or too short to be one. */
+	piece(i: number): number {
+		const j = this.loop ? (i + this.count) % this.count : i;
+		return j >= 0 && j < this.count && this.length[j] > 0 ? j : -1;
+	}
+}
+
+function grown(was: Float64Array, words: number): Float64Array<ArrayBuffer> {
+	const array = new Float64Array(words);
+	array.set(was);
+	return array;
+}
+
+const strand = new Strand();
+const base = new Line();
+const locked = new Line();
+const wound = new Line();
+/** The points a line is drawn through, and the frame carried along the first: which way it faces, and goes. */
+let through = new Float64Array(0);
+let facing = new Float64Array(0);
+let going = new Float64Array(0);
+/** How far each piece of a strand is turned about the line. */
+let rolls = new Float64Array(0);
+const never = () => false;
+
+const dot = (A: Float64Array, a: number, B: Float64Array, b: number): number =>
+	A[a] * B[b] + A[a + 1] * B[b + 1] + A[a + 2] * B[b + 2];
+
+/** `a` cross `b`, into `to`: not either of them. */
+function cross(
+	A: Float64Array,
+	a: number,
+	B: Float64Array,
+	b: number,
+	to: Float64Array,
+	o: number,
+): void {
+	to[o] = A[a + 1] * B[b + 2] - A[a + 2] * B[b + 1];
+	to[o + 1] = A[a + 2] * B[b] - A[a] * B[b + 2];
+	to[o + 2] = A[a] * B[b + 1] - A[a + 1] * B[b];
+}
+
+/** Makes `a` one long, and says how long it was. */
+function unit(A: Float64Array, a: number): number {
+	const l = Math.sqrt(dot(A, a, A, a));
+	const by = l || 1;
+	A[a] /= by;
+	A[a + 1] /= by;
+	A[a + 2] /= by;
+	return l;
+}
+
+/** Makes `a` square to the unit `b`, and one long; how long what was left of it was. */
+function square(A: Float64Array, a: number, B: Float64Array, b: number): number {
+	const k = dot(A, a, B, b);
+	A[a] -= B[b] * k;
+	A[a + 1] -= B[b + 1] * k;
+	A[a + 2] -= B[b + 2] * k;
+	return unit(A, a);
+}
+
+/** Turns `a` about the unit `k` by `angle`, right-handed. */
+function spin(A: Float64Array, a: number, K: Float64Array, k: number, angle: number): void {
+	const c = Math.cos(angle);
+	const s = Math.sin(angle);
+	const x = A[a];
+	const y = A[a + 1];
+	const z = A[a + 2];
+	const kx = K[k];
+	const ky = K[k + 1];
+	const kz = K[k + 2];
+	const d = (kx * x + ky * y + kz * z) * (1 - c);
+	A[a] = x * c + (ky * z - kz * y) * s + kx * d;
+	A[a + 1] = y * c + (kz * x - kx * z) * s + ky * d;
+	A[a + 2] = z * c + (kx * y - ky * x) * s + kz * d;
+}
+
+const W = new Float64Array(12);
+
+/** Carries a frame along `base`, so that nothing spins that was not asked to; what a loop has left over is spread along it. */
+function carryFrame(face: readonly number[], points: number, loop: boolean): number {
+	const m = loop ? Math.max(80, points * 8) : 80;
+	if (facing.length < (m + 1) * 3) {
+		facing = new Float64Array((m + 1) * 3);
+		going = new Float64Array((m + 1) * 3);
+	}
+	W[0] = face[0];
+	W[1] = face[1];
+	W[2] = face[2];
+	for (let i = 0; i <= m; i++) {
+		const g = i * 3;
+		wayAt(base, i / m, 0.008, going, g);
+		if (i > 0) {
+			cross(going, g - 3, going, g, W, 3);
+			const l = unit(W, 3);
+			if (l > 1e-5) spin(W, 0, W, 3, Math.atan2(l, dot(going, g - 3, going, g)));
+		}
+		const k = dot(W, 0, going, g);
+		W[0] -= going[g] * k;
+		W[1] -= going[g + 1] * k;
+		W[2] -= going[g + 2] * k;
+		if (dot(W, 0, W, 0) < 1e-6) {
+			W[3] = 0;
+			W[4] = 0;
+			W[5] = 0;
+			W[Math.abs(going[g + 1]) < 0.9 ? 4 : 3] = 1;
+			cross(going, g, W, 3, W, 0);
+		}
+		unit(W, 0);
+		facing[g] = W[0];
+		facing[g + 1] = W[1];
+		facing[g + 2] = W[2];
+	}
+	if (loop) {
+		cross(facing, m * 3, facing, 0, W, 3);
+		const off = Math.atan2(dot(W, 3, going, 0), dot(facing, m * 3, facing, 0));
+		for (let i = 0; i <= m; i++) spin(facing, i * 3, going, i * 3, (off * i) / m);
+	}
+	return m;
+}
+
+/** The way the line faces at `s`, into `to`. */
+function faceAt(m: number, s: number, to: Float64Array, o: number): void {
+	const x = clamp(s, 0, 1) * m;
+	const i = Math.min(m - 1, Math.floor(x));
+	const k = x - i;
+	for (let q = 0; q < 3; q++) {
+		const a = facing[i * 3 + q];
+		to[o + q] = a + (facing[i * 3 + 3 + q] - a) * k;
+	}
+	unit(to, o);
+}
+
+/** The way it faces at each piece's middle, into `out`, square to the piece. */
+function facePieces(m: number, s: Strand, short: number): void {
+	const { at, out, along, count } = s;
+	for (let i = 0; i < count; i++) {
+		const v = i * 3;
+		const x = clamp(at[i] * short, 0, 1) * m;
+		const j = Math.min(m - 1, Math.floor(x));
+		const k = x - j;
+		for (let q = 0; q < 3; q++) {
+			const a = facing[j * 3 + q];
+			out[v + q] = a + (facing[j * 3 + 3 + q] - a) * k;
+		}
+		square(out, v, along, v);
+	}
+}
+
+/** The two edges of the ribbon at joint `j`: see `edgesOf`. */
+const edge = (j: number, side: 0 | 3): number => j * 6 + side;
+
+/**
+ * Where the pieces each side of a joint should meet: across it half way
+ * between the two pieces' own. It reaches out to where their sides would
+ * cross on the outside of a bend, though never far, and on the inside stops
+ * before the edge would turn back on itself.
+ */
+function edgesOf(s: Strand): void {
+	const { joints, edges, along, across, width, length } = s;
+	for (let j = 0; j <= s.count; j++) {
+		const before = s.loop || j > 0 ? s.piece(j - 1) : -1;
+		const after = s.loop || j < s.count ? s.piece(j) : -1;
+		const p = before < 0 ? after : before;
+		const q = after < 0 ? before : after;
+		if (p < 0) {
+			for (let i = 0; i < 3; i++) {
+				edges[edge(j, 0) + i] = joints[j * 3 + i];
+				edges[edge(j, 3) + i] = joints[j * 3 + i];
+			}
+			continue;
+		}
+		const half = Math.min(width[p], width[q]) / 2;
+		for (let i = 0; i < 3; i++) W[i] = across[p * 3 + i] + across[q * 3 + i];
+		if (dot(W, 0, W, 0) < 0.04) for (let i = 0; i < 3; i++) W[i] = across[q * 3 + i];
+		unit(W, 0);
+		const m = Math.min(Math.abs(dot(W, 0, along, q * 3)), 0.999);
+		const out = half * Math.min(2, 1 / Math.sqrt(1 - m * m));
+		const room = m > 1e-6 ? Math.min(out, (Math.min(length[p], length[q]) * 0.5) / m) : out;
+		// Which side of the bend is its inside.
+		const side = dot(W, 0, along, q * 3) - dot(W, 0, along, p * 3);
+		const left = side < 0 ? room : out;
+		const right = side > 0 ? room : out;
+		for (let i = 0; i < 3; i++) {
+			edges[edge(j, 0) + i] = joints[j * 3 + i] - W[i] * left;
+			edges[edge(j, 3) + i] = joints[j * 3 + i] + W[i] * right;
+		}
+	}
+}
+
+/** What a path's style comes to at `s` along it: curves where it has them, else its numbers. */
+function readings(f: PathShape, loop: boolean) {
+	const { s } = f;
+	const curves = s.curves ?? {};
+	const round = (stops: readonly CurveStop[] | undefined) => (stops && loop ? met(stops) : stops);
+	const ends = (list: number[]) => {
+		if (loop) list.push(list[0]);
+		return list;
+	};
+	const width = round(curves.width);
+	const tip = round(curves.tip);
+	const thick = round(curves.thick);
+	const press = ends(f.pts.map((q) => q.w ?? 1));
+	const leans = ends(f.pts.map((q) => q.t ?? 0));
+	const last = loop ? s.w0 : s.w2;
+	const wide = [s.w0, s.w1, s.w1 * 0.92 + last * 0.08, last];
+	const turn = (at: number, luck: number) =>
+		curves.twist
+			? valueAt(curves.twist, at, luck)
+			: s.twist * (s.wavy ? Math.sin(at * 9) * 0.35 : at);
+	// Round a loop the twist comes to whole turns, a quarter for a square rope, so that its end is as its start.
+	const whole = s.shape === "rope" ? 90 : 360;
+	const over = loop ? turn(1, 0.5) - turn(0, 0.5) : 0;
+	const mend = loop ? Math.round(over / whole) * whole - over : 0;
+	return {
+		/** `at` along the strand, `g` along the whole line: a lock may stop short of its end. */
+		width: (at: number, g: number, luck: number) =>
+			Math.max(0.06, (width ? valueAt(width, at, luck) : ease(wide, at)) * ease(press, g)),
+		/**
+		 * Every piece of `to` at once, `at` known: its width, its tip and its
+		 * thickness, and in `rolls` how far it is turned about the line.
+		 */
+		pieces: (to: Strand, short: number, part: number, set: number, lean: number) => {
+			for (let i = 0; i < to.count; i++) {
+				const at = to.at[i];
+				const g = at * short;
+				const z = set + i;
+				to.width[i] =
+					Math.max(
+						0.06,
+						(width ? valueAt(width, at, chance(z, 33)) : ease(wide, at)) * ease(press, g),
+					) * part;
+				to.tip[i] = ((tip ? valueAt(tip, at, chance(z, 32)) : s.tip) + ease(leans, g) * 35) * RAD;
+				to.thick[i] = thick ? Math.max(0.05, valueAt(thick, at, chance(z, 34))) : s.thick;
+				rolls[i] = (turn(at, chance(z, 31)) + mend * at + lean) * RAD;
+			}
+		},
+	};
+}
+type Readings = ReturnType<typeof readings>;
+
+/** Lays each strand of `f` in `strand` in turn, and calls `each` when it is there. */
+function layStrands(f: PathShape, each: (s: Strand) => void): void {
+	const { s, pts } = f;
+	const loop = !!f.closed && pts.length > 2;
+	if (pts.length < 2) return;
+	if (through.length < Math.max(31, pts.length) * 3)
+		through = new Float64Array(Math.max(31, pts.length) * 3);
+	pts.forEach((q, i) => {
+		through.set(q.p, i * 3);
+	});
+	base.smooth(through, pts.length, (i) => !!pts[i].sharp, loop);
+	if (base.length < 0.2) return;
+	const m = carryFrame(f.face, pts.length, loop);
+	const read = readings(f, loop);
+	const locks = Math.max(1, Math.round(s.locks));
+	const strands = clamp(Math.round(s.strands ?? 1), 1, 6);
+	const wind = s.wind ?? WIND;
+	const laid = laidStrands(strands);
+	const step = Math.max(0.12, s.piece * (1 - s.overlap));
+	strand.loop = loop;
+	for (let k = 0; k < locks; k++) {
+		const short = locks > 1 && !loop ? 1 - 0.34 * chance(k, 2) : 1;
+		const line = locks > 1 ? layLock(f, m, k, locks, short, loop) : base;
+		const turns =
+			strands > 1 ? (loop ? Math.round((wind * line.length) / 10) : (wind * line.length) / 10) : 0;
+		strand.lock = k;
+		for (let r = 0; r < strands + (laid.heart ? 1 : 0); r++) {
+			const heart = r === strands;
+			const winds = strands > 1 && !heart;
+			strand.index = r;
+			strand.heart = heart;
+			const own = winds ? windLine(line, m, read, laid.out, turns, r / strands, short, step) : line;
+			const part = heart ? laid.heart : laid.thick;
+			// Each strand has chances of its own; one alone keeps those it had before there were strands.
+			const set = (k * (strands + 1) + r) * 4096;
+			if (s.shape === "bead") layBeads(own, m, read, part, short, set);
+			else {
+				let count = clamp(Math.round(own.length / step), 2, LINE_MOST);
+				if (winds)
+					count = Math.max(count, Math.min(STRAND_MOST, Math.ceil(TURN_PIECES * Math.abs(turns))));
+				if (loop) count = Math.max(4, 2 * Math.round(count / 2));
+				const lean = locks > 1 ? (chance(k, 1) - 0.5) * 30 : 0;
+				layPieces(own, m, read, part, short, count, strands > 1 ? set : k * count, lean);
+				if (s.shape === "plate") edgesOf(strand);
+			}
+			each(strand);
+		}
+	}
+}
+
+/** The line of lock `k` of several: it leaves the first line sideways and out, more the further along; round a loop, there and back. */
+function layLock(
+	f: PathShape,
+	m: number,
+	k: number,
+	locks: number,
+	short: number,
+	loop: boolean,
+): Line {
+	const { spread, curl } = f.s;
+	const u = k / (locks - 1) - 0.5;
+	const j = chance(k, 1) - 0.5;
+	const points = Math.max(8, Math.min(30, Math.round(base.length / 1.2)));
+	const count = loop ? points : points + 1;
+	for (let i = 0; i < count; i++) {
+		const at = (i / points) * short;
+		const s = loop ? Math.sin(at * Math.PI) ** 2 : at;
+		faceAt(m, at, W, 0);
+		wayAt(base, at, 0.01, W, 3);
+		cross(W, 3, W, 0, W, 6);
+		const g = 0.22 + 1.5 * s ** 1.7;
+		const side =
+			spread * (u * g + 0.25 * j * s) +
+			Math.sin(s * 7 + k) * curl * s ** 3 * 2.2 * 0.5 * (u < 0 ? -1 : 1);
+		const out = spread * 0.55 * j * g;
+		base.at(at, W, 9);
+		for (let q = 0; q < 3; q++) through[i * 3 + q] = W[9 + q] + W[6 + q] * side + W[q] * out;
+	}
+	locked.smooth(through, count, never, loop);
+	return locked;
+}
+
+/** The line of one strand laid round `line`: `turns` round it in all, from `start` of a turn, `out` of the width away. */
+function windLine(
+	line: Line,
+	m: number,
+	read: Readings,
+	out: number,
+	turns: number,
+	start: number,
+	short: number,
+	step: number,
+): Line {
+	const n = Math.min(
+		4000,
+		Math.max(48, Math.ceil(24 * Math.abs(turns)), Math.round(line.length / step) * 2),
+	);
+	const points = wound.room(n, strand.loop);
+	for (let i = 0; i <= n; i++) {
+		const s = i / n;
+		wayAt(line, s, 0.01, W, 0);
+		faceAt(m, s * short, W, 3);
+		square(W, 3, W, 0);
+		cross(W, 0, W, 3, W, 6);
+		const a = (turns * s + start) * 2 * Math.PI;
+		const far = read.width(s, s * short, 0.5) * out;
+		const c = Math.cos(a) * far;
+		const d = Math.sin(a) * far;
+		line.at(s, W, 9);
+		for (let q = 0; q < 3; q++) points[i * 3 + q] = W[9 + q] + W[3 + q] * c + W[6 + q] * d;
+	}
+	wound.measure();
+	return wound;
+}
+
+/** Joints at even steps along `line`, and what is between each two. */
+function layPieces(
+	line: Line,
+	m: number,
+	read: Readings,
+	part: number,
+	short: number,
+	count: number,
+	set: number,
+	lean: number,
+): void {
+	strand.room(count);
+	if (rolls.length <= count) rolls = new Float64Array(Math.ceil(count * 1.5) + 1);
+	strand.count = count;
+	const { joints, along, across, out, at, length } = strand;
+	line.evenly(count, joints);
+	for (let i = 0; i < count; i++) {
+		const v = i * 3;
+		for (let q = 0; q < 3; q++) along[v + q] = joints[v + 3 + q] - joints[v + q];
+		const l = unit(along, v);
+		length[i] = l < 1e-4 ? 0 : l;
+		at[i] = (i + 0.5) / count;
+	}
+	facePieces(m, strand, short);
+	read.pieces(strand, short, part, set, lean);
+	for (let i = 0; i < count; i++) {
+		const v = i * 3;
+		if (rolls[i] !== 0) spin(out, v, along, v, rolls[i]);
+		cross(along, v, out, v, across, v);
+		unit(across, v);
+	}
+}
+
+/**
+ * Beads along `line`, each as wide as it says there and touching the next: as
+ * many as come nearest to filling it, an even number round a loop, and then
+ * all made a little larger or smaller to fill it exactly.
+ */
+function layBeads(
+	line: Line,
+	m: number,
+	read: Readings,
+	part: number,
+	short: number,
+	set: number,
+): void {
+	const { loop } = strand;
+	const least = loop ? 4 : 2;
+	const L = line.length;
+	let x = 0;
+	/** How far the beads so far reach, and those one fewer did, and two. */
+	let reach = 0;
+	let one = 0;
+	let two = 0;
+	let n = 0;
+	while (n < BEADS_MOST) {
+		strand.room(n + 1);
+		const d = read.width(x / L, (x / L) * short, chance(set + n, 33)) * part;
+		strand.width[n] = d;
+		two = one;
+		one = reach;
+		if (loop) reach += d;
+		else if (n > 0) reach += (strand.width[n - 1] + d) / 2;
+		n++;
+		x += d;
+		if (reach >= L && n >= least && !(loop && n % 2)) break;
+	}
+	const fewer = loop ? 2 : 1;
+	const less = loop ? two : one;
+	if (n - fewer >= least && L - less < reach - L) {
+		n -= fewer;
+		reach = less;
+	}
+	const grow = L / reach;
+	const { joints, along, across, out, at, width, length } = strand;
+	strand.count = n;
+	let from = 0;
+	for (let i = 0; i < n; i++) {
+		if (i > 0) from += ((width[i - 1] / grow + width[i]) / 2) * grow;
+		width[i] *= grow;
+		const v = i * 3;
+		const s = from / L;
+		at[i] = s;
+		length[i] = width[i];
+		line.at(s, joints, v);
+		wayAt(line, s, 0.01, along, v);
+		faceAt(m, s * short, out, v);
+		square(out, v, along, v);
+		cross(along, v, out, v, across, v);
+		unit(across, v);
+	}
+}
+
+/** The plates of a strand, `PLATE_WORDS` each, and whether each is one or is cut from the ribbon instead. */
+let plates = new Float64Array(0);
+let cuts = new Uint8Array(0);
+/** The corners of the ribbon at one piece, the joints it is between, and a flat shape seen along it. */
+const Q = new Float64Array(12);
+const F = new Float64Array(FLAT_WORDS);
+const hue = new Float64Array(3);
+const P = new Float64Array(PLATE_WORDS);
+
+/** How sharply the line bends from piece `i` into piece `j`. */
+const bend = (s: Strand, i: number, j: number): number =>
+	j < 0 ? 0 : Math.acos(clamp(dot(s.along, i * 3, s.along, j * 3), -1, 1));
+
+/** Puts `A` at `a` in `P` at `p`. */
+function put(p: number, A: Float64Array, a: number, by = 1): void {
+	P[p] = A[a] * by;
+	P[p + 1] = A[a + 1] * by;
+	P[p + 2] = A[a + 2] * by;
+}
+
+/** The middle of piece `i`; every second one of a run that lies flat stands out by a hair, so that two never share a face. */
+const HAIR = 0.012;
+function middle(s: Strand, i: number, flat: boolean): void {
+	const v = i * 3;
+	const up = flat && i % 2 ? HAIR : 0;
+	for (let q = 0; q < 3; q++)
+		P[q] = (s.joints[v + q] + s.joints[v + 3 + q]) / 2 + s.out[v + q] * up;
+}
+
+/** Across, along and out as a piece's axes, tipped up. */
+function tipped(s: Strand, i: number): void {
+	const v = i * 3;
+	put(3, s.across, v);
+	put(6, s.along, v);
+	put(9, s.out, v);
+	spin(P, 6, P, 3, -s.tip[i]);
+	spin(P, 9, P, 3, -s.tip[i]);
+}
+
+/** The pieces of a path, added to `out` in its own space. */
+export function pathPieces(f: PathShape, out: PieceWriter): void {
+	const { shape, close, overlap } = f.s;
+	const colour = colourAt(f.s, !!f.closed && f.pts.length > 2);
+	layStrands(f, (s) => {
+		const by = s.heart ? 0.8 : [1, 0.95, 0.88][s.index % 3];
+		const dye = (i: number, shade: Shade) => {
+			colour(s.at, i, hue);
+			const k = SHADES[shade] * by;
+			for (let q = 0; q < 3; q++) ink[q] = hue[q] * k;
+		};
+		if (shape === "plate") {
+			ribbon(s, out, overlap, close, dye);
+			return;
+		}
+		for (let i = 0; i < s.count; i++) {
+			if (!(s.length[i] > 0)) continue;
+			if (shape === "bead") bead(s, i, out, dye);
+			else if (shape === "round") cylinder(s, i, out, close, dye);
+			else single(s, i, out, shape, overlap, close, dye);
+		}
+	});
+}
+/** Which of `SHADES` a piece is: as it is, darker, as every second one that lies flat is, or behind either. */
+type Shade = 0 | 1 | 2 | 3;
+const SHADES = [1, 0.88, 0.93, 0.88 * 0.93];
+type Dye = (i: number, shade: Shade) => void;
+
+const shadeOf = (s: Strand, i: number): 0 | 1 => ((i + s.lock) % 2 ? 0 : 1);
+
+function bead(s: Strand, i: number, out: PieceWriter, dye: Dye): void {
+	put(0, s.joints, i * 3);
+	put(3, s.along, i * 3);
+	put(6, s.out, i * 3);
+	put(9, s.across, i * 3);
+	P[12] = s.width[i];
+	P[13] = s.width[i];
+	P[14] = s.width[i];
+	dye(i, 0);
+	out.add(P, 0, ink, BALL);
+}
+
+/** How far a cylinder reaches past its joint with piece `j`, so that the two meet all round. */
+function past(s: Strand, i: number, j: number, close: boolean): number {
+	const w = s.width[i];
+	if (!close || j < 0) return w * 0.08;
+	const h = bend(s, i, j);
+	return h <= ELBOW ? Math.max(w * 0.08, (w / 2) * Math.tan(h / 2) * 1.03) : 0;
+}
+
+function cylinder(s: Strand, i: number, out: PieceWriter, close: boolean, dye: Dye): void {
+	const w = s.width[i];
+	const next = s.piece(i + 1);
+	const a0 = past(s, i, s.piece(i - 1), close);
+	const a1 = past(s, i, next, close);
+	middle(s, i, false);
+	for (let q = 0; q < 3; q++) P[q] += (s.along[i * 3 + q] * (a1 - a0)) / 2;
+	put(3, s.along, i * 3);
+	put(6, s.out, i * 3);
+	put(9, s.across, i * 3);
+	P[12] = s.length[i] + a0 + a1;
+	P[13] = w;
+	P[14] = w;
+	dye(i, 0);
+	out.add(P, 0, ink, CYLINDER);
+	if (!close || next < 0 || bend(s, i, next) <= ELBOW) return;
+	const d = Math.max(w, s.width[next]);
+	put(0, s.joints, i * 3 + 3);
+	P[12] = d;
+	P[13] = d;
+	P[14] = d;
+	out.add(P, 0, ink, BALL);
+}
+
+/** A piece that takes no more than its own place: a fin, a square rope's, or a scale. */
+function single(
+	s: Strand,
+	i: number,
+	out: PieceWriter,
+	shape: "fin" | "rope" | "scale",
+	overlap: number,
+	close: boolean,
+	dye: Dye,
+): void {
+	const w = s.width[i];
+	const l = s.length[i];
+	dye(i, shadeOf(s, i));
+	tipped(s, i);
+	if (shape === "fin") {
+		// Standing on the line, its tall end behind.
+		middle(s, i, false);
+		for (let q = 0; q < 3; q++) {
+			const up = P[9 + q];
+			P[q] += (up * w) / 2;
+			P[9 + q] = -P[6 + q];
+			P[6 + q] = up;
+		}
+		P[12] = s.thick[i];
+		P[13] = w;
+		P[14] = l * (close ? 1.02 : 1);
+		out.add(P, 0, ink, WEDGE);
+		return;
+	}
+	middle(s, i, true);
+	if (shape === "scale") {
+		spin(P, 3, P, 9, 45 * RAD);
+		spin(P, 6, P, 9, 45 * RAD);
+		const d = Math.max(w * 0.76, close ? l * 1.02 : 0);
+		P[12] = d;
+		P[13] = d;
+		P[14] = s.thick[i];
+	} else {
+		const more = close ? Math.max(corner(s, i, i - 1, w * 0.71), corner(s, i, i + 1, w * 0.71)) : 0;
+		P[12] = w;
+		P[13] = Math.max(l / (1 - overlap), close ? l + 2 * more : 0);
+		P[14] = w;
+	}
+	out.add(P, 0, ink, BLOCK);
+}
+
+/** How far a piece `half` across may reach past its joint with piece `i`'s neighbour `j` and not come out on the far side of it. */
+function corner(s: Strand, i: number, j: number, half: number): number {
+	const next = s.piece(j);
+	if (next < 0) return 0;
+	const t = Math.tan(Math.max(bend(s, i, next), 0.01) / 2);
+	return half * Math.min(t, 1 / t);
+}
+
+/** The corners of the ribbon at piece `i` in `Q`, in order round it. */
+const [a, b, c, d] = [0, 3, 6, 9];
+function cornersAt(s: Strand, i: number): void {
+	for (let q = 0; q < 3; q++) {
+		Q[a + q] = s.edges[edge(i, 0) + q];
+		Q[b + q] = s.edges[edge(i, 3) + q];
+		Q[c + q] = s.edges[edge(i + 1, 3) + q];
+		Q[d + q] = s.edges[edge(i + 1, 0) + q];
+	}
+}
+
+/** The plate at piece `i` in `plates`; or none, where the ribbon turns too much within it for a flat one. */
+function layPlate(s: Strand, i: number, overlap: number, close: boolean): void {
+	const w = s.width[i];
+	const l = s.length[i];
+	const v = i * 3;
+	cuts[i] = 0;
+	middle(s, i, true);
+	let a0 = 0;
+	let a1 = 0;
+	if (close) {
+		cornersAt(s, i);
+		const from = dot(P, 0, s.along, v);
+		const level = dot(P, 0, s.out, v);
+		for (let q = 0; q < 12; q += 3)
+			if (Math.abs(dot(Q, q, s.out, v) - level) > s.thick[i] * FLAT) cuts[i] = 1;
+		if (cuts[i]) return;
+		// On a bend the outside edge is longer than the line: a piece reaches far enough to meet the next there, but
+		// not so far that its inside corner comes out past the next one's outside.
+		const reach = (j: number, over: number) => {
+			const next = s.piece(j);
+			if (next < 0 || over <= 0) return 0;
+			const h = Math.max(bend(s, i, next) / 2, 0.01);
+			return Math.min(over, (w / 2) * Math.min(1, 1 / Math.tan(h)));
+		};
+		const back = Math.max(from - dot(Q, a, s.along, v), from - dot(Q, b, s.along, v));
+		const on = Math.max(dot(Q, c, s.along, v) - from, dot(Q, d, s.along, v) - from);
+		a0 = reach(i - 1, back - l / 2);
+		a1 = reach(i + 1, on - l / 2);
+	}
+	tipped(s, i);
+	for (let q = 0; q < 3; q++) P[q] += (s.along[v + q] * (a1 - a0)) / 2;
+	P[12] = w;
+	P[13] = Math.max(l / (1 - overlap), l + a0 + a1 + (close ? 0.04 : 0));
+	P[14] = s.thick[i];
+	plates.set(P, i * PLATE_WORDS);
+}
+
+/** The plates of a strand, and what is cut to the ribbon where they leave some of it showing. */
+function ribbon(s: Strand, out: PieceWriter, overlap: number, close: boolean, dye: Dye): void {
+	const n = s.count;
+	if (cuts.length < n) {
+		cuts = new Uint8Array(Math.ceil(n * 1.5));
+		plates = new Float64Array(cuts.length * PLATE_WORDS);
+	}
+	for (let i = 0; i < n; i++) if (s.length[i] > 0) layPlate(s, i, overlap, close);
+	for (let i = 0; i < n; i++) {
+		if (!(s.length[i] > 0)) continue;
+		dye(i, shadeOf(s, i));
+		if (close) cornersAt(s, i);
+		if (cuts[i]) {
+			ink[THICK] = s.thick[i];
+			twoTriangles(out, Q, a, b, c, d, BLOCK);
+			continue;
+		}
+		const p = i * PLATE_WORDS;
+		out.add(plates, p, ink, BLOCK);
+		if (!close) continue;
+		if (
+			inside(plates, p, Q, a) &&
+			inside(plates, p, Q, b) &&
+			inside(plates, p, Q, c) &&
+			inside(plates, p, Q, d)
+		)
+			continue;
+		let count = 0;
+		around[count++] = p;
+		for (const off of BESIDE) {
+			const j = s.piece(i + off);
+			if (j >= 0 && j !== i && !cuts[j]) around[count++] = j * PLATE_WORDS;
+		}
+		if (allCovered(plates, count, Q, a, b, c, d)) continue;
+		dye(i, shadeOf(s, i) ? 3 : 2);
+		fillBehind(s, i, out);
+	}
+}
+const BESIDE = [-1, 1, -2, 2];
+
+/** Fills the ribbon at piece `i` behind its plate: seen along it and as wide as it, a block and what slants at its ends. */
+function fillBehind(s: Strand, i: number, out: PieceWriter): void {
+	const v = i * 3;
+	const half = s.width[i] / 2;
+	let warp = 0;
+	for (let q = 0; q < 3; q++) {
+		F[q] = (s.joints[v + q] + s.joints[v + 3 + q]) / 2;
+		F[3 + q] = s.along[v + q];
+		F[6 + q] = -s.across[v + q];
+	}
+	const m = dot(F, 0, s.along, v);
+	const side = dot(F, 0, s.across, v);
+	const level = dot(F, 0, s.out, v);
+	for (let q = 0; q < 12; q += 3) warp = Math.max(warp, Math.abs(dot(Q, q, s.out, v) - level));
+	/** Where the ribbon's end from `p` to `q` is along the piece, `to` across it. */
+	const end = (p: number, q: number, to: number) => {
+		const x0 = dot(Q, p, s.across, v) - side;
+		const x1 = dot(Q, q, s.across, v) - side;
+		const y0 = dot(Q, p, s.along, v) - m;
+		const y1 = dot(Q, q, s.along, v) - m;
+		return y0 + ((y1 - y0) * (to - x0)) / (x1 - x0 || 1);
+	};
+	F[9] = half * 2;
+	F[10] = end(a, b, half);
+	F[11] = end(d, c, half);
+	F[12] = end(a, b, -half);
+	F[13] = end(d, c, -half);
+	ink[THICK] = lining(s.thick[i], warp);
+	let far = 0;
+	for (let q = 10; q < 14; q++) far = Math.max(far, Math.abs(F[q]));
+	if (far <= s.length[i] / 2 + 2 * half && trapezoid(out, F, 0, LINING, WHOLE)) return;
+	twoTriangles(out, Q, a, b, c, d, LINING);
+}
+
+/** What a path is made of before any piece is: for tests, and for handles to be drawn along. */
+export interface LaidStrand {
+	loop: boolean;
+	heart: boolean;
+	joints: number[][];
+	/** The two edges of the ribbon at each joint; none for any but plates. */
+	edges: [number[], number[]][];
+	/** Each piece's way along and its width; a length of 0 is no piece. */
+	along: number[][];
+	width: number[];
+	length: number[];
+}
+
+export function pathStrands(f: PathShape): LaidStrand[] {
+	const all: LaidStrand[] = [];
+	const three = (A: Float64Array, at: number) => [A[at], A[at + 1], A[at + 2]];
+	const list = <T>(n: number, of: (i: number) => T) => Array.from({ length: n }, (_, i) => of(i));
+	layStrands(f, (s) => {
+		const joints = f.s.shape === "bead" ? s.count : s.count + 1;
+		all.push({
+			loop: s.loop,
+			heart: s.heart,
+			joints: list(joints, (i) => three(s.joints, i * 3)),
+			edges:
+				f.s.shape === "plate"
+					? list(joints, (i) => [three(s.edges, edge(i, 0)), three(s.edges, edge(i, 3))])
+					: [],
+			along: list(s.count, (i) => three(s.along, i * 3)),
+			width: [...s.width.subarray(0, s.count)],
+			length: [...s.length.subarray(0, s.count)],
+		});
+	});
+	return all;
+}

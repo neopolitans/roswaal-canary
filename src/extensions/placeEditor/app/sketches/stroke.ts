@@ -1,6 +1,7 @@
 /**
- * A line of a sketch under the hand: where each of its places lies, on a paper
- * or on what is seen there (`viewport/deepShot.ts`), and once the hand keeps
+ * A line of a sketch under the hand: where each of its places lies, on a
+ * paper, on what is seen there (`viewport/deepShot.ts`), or in the place's own
+ * space on the flat it is meant for (`core/sketches/planes.ts`), and once the hand keeps
  * still at its end, the clean shape it was meant to be (`core/flow/tidy`),
  * which the hand then sizes and turns.
  *
@@ -28,6 +29,13 @@ import {
 	steadied,
 	thinned,
 } from "../../../../core/sketches/line.js";
+import {
+	type AirLine,
+	type PagePoint,
+	type Plane,
+	type Planes,
+	relaid,
+} from "../../../../core/sketches/planes.js";
 import {
 	keptLine,
 	type LineKind,
@@ -79,7 +87,7 @@ export interface StrokeView {
 	corner(x: number, y: number): readonly [number, number];
 }
 
-interface Placed extends HandPoint {
+interface Placed extends HandPoint, PagePoint {
 	/** The way out of what it lies on. */
 	n: V3 | null;
 	/** What the pen said of how hard it is pressed, and what the hand's pace says. */
@@ -113,6 +121,12 @@ interface Flat {
 	at(p: Spot): V3;
 	/** Where the hand is on it, at a point of the page. */
 	under(x: number, y: number): Spot | null;
+}
+
+/** A line in the place's own space: what finds the flat it lies on, and how many pixels round the hand it touches a thing. */
+export interface AirStroke {
+	planes: Planes;
+	reach: number;
 }
 
 /** A line once it was kept still: the shape it is, and what else it may be. */
@@ -157,8 +171,54 @@ export class SketchStroke {
 		private readonly pencil: Pencil,
 		private readonly pen: PenChoice,
 		private readonly isPen: boolean,
+		air: AirStroke | null = null,
 	) {
+		this.planes = air?.planes ?? null;
+		this.air = air && air.planes.begin(air.reach);
 		if (pen.hold) this.still = new Rest(pen.wait * 1000);
+	}
+
+	// -- in the air: see `core/sketches/planes.ts` -----------------------------------------------
+
+	private readonly planes: Planes | null;
+	readonly air: AirLine | null;
+	/** Its places as they lie, those that lie anywhere. */
+	private laid: Placed[] = [];
+	private lies: SketchLine["lies"];
+
+	/** All of it put on the flat it is likeliest meant for. */
+	private lay(): void {
+		const { planes, air, raw, view } = this;
+		if (!planes || !air || raw.length === 0) return;
+		air.raw = raw;
+		const at = planes.lay(air);
+		this.laid = [];
+		raw.forEach((q, i) => {
+			const p = at[i];
+			if (!p) return;
+			q.p = p;
+			this.laid.push(q);
+		});
+		const [first] = this.laid;
+		if (first) this.px = -dot(sub(first.p, view.eye), view.back) * view.pixel;
+	}
+
+	/** The next flat there is through where it began, for this line and those after it. */
+	turnFlat(): void {
+		const { planes, air } = this;
+		if (!planes || !air || this.clean) return;
+		const [first] = this.laid;
+		air.chosen = planes.next(first ? add(first.p, [0, 0, 0]) : null);
+		this.grown = true;
+		this.lay();
+	}
+
+	/** A line there was, put where this one shows that it is: itself, for most. */
+	moved(line: SketchLine): SketchLine {
+		const laid = this.air?.laid;
+		const own = this.lies?.group;
+		const moves = laid && (laid.takes === line || (laid.stands && own && line.lies?.group === own));
+		return moves ? keptLine(relaid(line, laid.plane)) : line;
 	}
 
 	// -- the hand ------------------------------------------------------------------------------
@@ -190,11 +250,17 @@ export class SketchStroke {
 		if (waiting.length === 0) return true;
 		const deep = paper ? null : view.deep();
 		if (!paper && !deep) return true;
+		const { air } = this;
 		this.waiting = [];
 		for (const e of waiting) {
 			const { clientX: x, clientY: y } = e;
 			const was = this.raw[this.raw.length - 1];
 			if (was && Math.hypot(x - was.x, y - was.y) < SAME) continue;
+			if (air) {
+				const press = { press: 0, lean: lean(e, this.pen), ...this.pressed(e, was) };
+				this.raw.push({ x, y, p: [0, 0, 0], n: null, leaps: false, ...press });
+				continue;
+			}
 			const at = paper ? this.onSheet(paper, x, y) : this.onSeen(deep as DeepShot, x, y, was);
 			if (!at) {
 				if (was) continue;
@@ -206,6 +272,7 @@ export class SketchStroke {
 			this.px ||= this.far * pixel;
 			this.raw.push({ x, y, ...at, press: 0, lean: lean(e, this.pen), ...this.pressed(e, was) });
 		}
+		this.lay();
 		return true;
 	}
 
@@ -273,7 +340,8 @@ export class SketchStroke {
 
 	/** The hand's points, steadied: a run for each thing it is on. */
 	private runs(): Float64Array[] {
-		const { raw, pen, isPen } = this;
+		const { pen, isPen } = this;
+		const raw = this.air ? this.laid : this.raw;
 		const heard = isPen && pen.press && !this.quiet;
 		for (const q of raw)
 			q.press = heard ? pressureShaped(q.said, pen) : isPen && !pen.press ? 0.6 : q.pace;
@@ -292,7 +360,15 @@ export class SketchStroke {
 	private lineOf(points: Float64Array): SketchLine {
 		const { kind, colour, strong, size } = this.pencil;
 		const wide = Math.max(1e-4, size * this.px);
-		return keptLine({ kind, colour, strong, wide, points: thinned(points, OFF * this.px) });
+		const { lies } = this;
+		return keptLine({
+			kind,
+			colour,
+			strong,
+			wide,
+			points: thinned(points, OFF * this.px),
+			...(lies ? { lies } : {}),
+		});
 	}
 
 	/** Into `rows`, as it is now. Answers false where there is nothing it could be drawn on. */
@@ -312,7 +388,12 @@ export class SketchStroke {
 
 	/** The hand's own line, each part of it that lies on another thing by itself; none where there is nothing to draw on. */
 	lines(): SketchLine[] {
-		return this.place() && this.raw.length > 0 ? this.runs().map((q) => this.lineOf(q)) : [];
+		if (!this.place() || this.raw.length === 0) return [];
+		const runs = this.runs();
+		const { planes, air } = this;
+		if (!planes || !air || runs.length === 0) return runs.map((q) => this.lineOf(q));
+		this.lies = planes.done(air) ?? undefined;
+		return runs.map((q) => this.lineOf(planes.leant(air, q)));
 	}
 
 	// -- kept still ------------------------------------------------------------------------------
@@ -342,10 +423,16 @@ export class SketchStroke {
 	}
 
 	private tidy(): void {
-		const { raw } = this;
-		this.flat = this.paper ? this.sheet(this.paper) : this.wall();
+		const { air } = this;
+		const raw = air ? this.laid : this.raw;
+		const plane = air?.laid?.plane;
+		this.flat = this.paper
+			? this.sheet(this.paper)
+			: plane && !plane.skin
+				? this.flatOf(plane)
+				: this.wall();
 		const { flat } = this;
-		if (!flat || raw.some((q) => q.leaps)) return;
+		if (!flat || raw.length === 0 || raw.some((q) => q.leaps)) return;
 		const { best, also } = tidyShape(
 			raw.map((q) => flat.to(q.p)),
 			{ px: this.px },
@@ -383,19 +470,26 @@ export class SketchStroke {
 
 	/** The one flat side all of it is on; null where it is on more, or on what is round. */
 	private wall(): Flat | null {
-		const { raw, view } = this;
-		if (raw.some((q) => !q.n)) return null;
+		const { raw } = this;
+		if (raw.length === 0 || raw.some((q) => !q.n)) return null;
 		const mean = (of: (q: Placed) => V3) =>
 			raw.reduce<V3>((sum, q) => add(sum, of(q), 1 / raw.length), [0, 0, 0]);
 		const face = mean((q) => q.n as V3);
 		if (length(face) < FLAT.faces) return null;
 		const n = unit(face);
-		const o = mean((q) => q.p);
+		const o = add(
+			mean((q) => q.p),
+			[0, 0, 0],
+		);
 		const size = Math.max(...raw.map((q) => length(sub(q.p, o))));
 		const most = Math.max(FLAT.off, size * FLAT.share);
 		if (raw.some((q) => Math.abs(dot(sub(q.p, o), n)) > most)) return null;
 		const x = Math.abs(n[1]) > 0.95 ? unit(cross([0, 0, -1], n)) : unit(cross([0, 1, 0], n));
-		const y = cross(n, x);
+		return this.flatOf({ o, n, x, y: cross(n, x) });
+	}
+
+	private flatOf({ o, n, x, y }: Pick<Plane, "o" | "n" | "x" | "y">): Flat {
+		const { view } = this;
 		const to = (p: V3): Spot => {
 			const d = sub(p, o);
 			return [dot(d, x), dot(d, y)];

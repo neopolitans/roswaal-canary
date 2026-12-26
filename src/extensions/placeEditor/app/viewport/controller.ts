@@ -104,6 +104,7 @@ import { listenHands, listenShapeKeys } from "../shapes/listen.js";
 import { hasSculpture, sculptureOf, writeKept } from "../shapes/sculpture.js";
 import { type ShapeBack, type ShapesHost, ShapesSession, tipPieces } from "../shapes/session.js";
 import { asPlaced, type TipThing } from "../shapes/tipFrom.js";
+import { seenBlocks } from "../sketches/blocks.js";
 import { bookOf, keepBooks, type SketchBook } from "../sketches/book.js";
 import { listenSketchKeys } from "../sketches/listen.js";
 import { type SketchHost, type SketchPose, SketchSession } from "../sketches/session.js";
@@ -4274,6 +4275,10 @@ export class ViewportController {
 			},
 			redrawLine: () => this.redrawLine(),
 			deep: () => this.readDeep(),
+			blocks: () => {
+				const shot = this.shot(canvas.getBoundingClientRect());
+				return this.place && shot ? seenBlocks(this.place, shot) : [];
+			},
 			fly: (to) => this.flyTo(to),
 			over: () => this.endSketch(),
 		};

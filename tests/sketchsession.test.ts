@@ -8,6 +8,7 @@ import type { HandEvent } from "../src/extensions/placeEditor/app/shapes/hands.j
 import { type BookKeeping, SketchBook } from "../src/extensions/placeEditor/app/sketches/book.js";
 import { SKETCH_GESTURES, sketchKey } from "../src/extensions/placeEditor/app/sketches/gestures.js";
 import {
+	type DrawnOn,
 	type SketchHost,
 	type SketchPose,
 	SketchSession,
@@ -51,7 +52,7 @@ function seen(): DeepShot {
 	});
 }
 
-function open(text: string | null = null) {
+function open(text: string | null = null, on: DrawnOn = "paper") {
 	const { kept, book } = file(text);
 	const shown: { look: PencilLook | null; frames: number; flown: SketchPose[]; over: boolean } = {
 		look: null,
@@ -83,6 +84,7 @@ function open(text: string | null = null) {
 		},
 		redraw: () => undefined,
 		deep: () => Promise.resolve(seen()),
+		blocks: () => [],
 		fly: (to) => {
 			shown.flown.push(to);
 			return { target: [0, 5, 0], yaw: 0, pitch: 0, dist: 20 };
@@ -105,6 +107,7 @@ function open(text: string | null = null) {
 		draw: () => undefined,
 		remove: () => undefined,
 	};
+	session.drawOn(on);
 	return { session, book, kept, shown };
 }
 type Sketching = ReturnType<typeof open>;
@@ -254,7 +257,7 @@ describe("a line on what is seen", () => {
 			expect(Math.min(Math.abs(y), Math.abs(z + 10))).toBeLessThan(0.3);
 		}
 		expect(points[(n - 1) * POINT + 1]).toBeGreaterThan(4.5);
-		expect(on.book.sketch.pages[0]).toMatchObject({ paper: null, name: "On surfaces" });
+		expect(on.book.sketch.pages[0]).toMatchObject({ paper: null, name: "In the place" });
 	});
 
 	it("is a true circle on the floor once it is kept still, though it is seen aslant", async () => {
@@ -314,6 +317,57 @@ describe("a line kept still", () => {
 		expect(JSON.parse(localStorage.getItem("roswaal.shapes.pen") ?? "{}")).toMatchObject({
 			wait: 2,
 		});
+	});
+});
+
+describe("a line in the air", () => {
+	it("lies in the place, on a flat it keeps, and the next goes on with it", async () => {
+		const on = open(null, "air");
+		expect(await draw(on, across(300))).toBe(true);
+		const [page] = on.book.sketch.pages;
+		expect(page).toMatchObject({ paper: null, name: "In the place" });
+		const [line] = linesOf(on);
+		expect(line.lies).toMatchObject({ group: 1, out: [0, 0, 1], eye: [0, 5, 20] });
+		expect(on.session.getState().flat).toMatchObject({ name: "Front", chosen: false });
+		await draw(on, across(420));
+		expect(linesOf(on)[1].lies?.group).toBe(1);
+		// As it is read again.
+		await on.book.keep();
+		const read = readSketch(on.kept.text ?? "");
+		expect("sketch" in read && read.sketch.pages[0].layers[0].lines[0]).toEqual(line);
+		on.session.step("undo");
+		on.session.step("undo");
+		expect(on.session.getState().flat).toBeNull();
+	});
+	it("is made clean on its flat", async () => {
+		const on = open(null, "air");
+		await draw(on, round(500, 300, 80), { still: 900 });
+		expect(on.session.getState().tidy?.name).toBe("Circle");
+		const [line] = linesOf(on);
+		const z = [...line.points].filter((_, i) => i % POINT === 2);
+		expect(Math.max(...z) - Math.min(...z)).toBeLessThan(0.01);
+		expect(line.lies?.group).toBe(1);
+	});
+	it("goes on another flat by hand, and the last line can follow", async () => {
+		const on = open(null, "air");
+		await draw(on, across(300, 420, 560));
+		on.session.turnFlat();
+		while (on.session.getState().flat?.name !== "Level") on.session.turnFlat();
+		expect(on.session.getState().flat).toEqual({ name: "Level", chosen: true, moves: true });
+		on.session.moveLast();
+		expect(Math.abs(linesOf(on)[0].lies?.out[1] ?? 0)).toBe(1);
+		expect(on.session.getState().flat?.moves).toBe(false);
+		on.session.freeFlat();
+		expect(on.session.getState().flat?.chosen).toBe(false);
+	});
+	it("is looked square at", async () => {
+		const on = open(null, "air");
+		on.session.lookSquare();
+		expect(on.session.getState().said).toBe("Draw a line first.");
+		await draw(on, across(300));
+		on.session.lookSquare();
+		expect(on.shown.flown).toHaveLength(1);
+		expect(on.shown.flown[0].pitch).toBeCloseTo(0);
 	});
 });
 

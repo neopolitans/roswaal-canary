@@ -2,7 +2,7 @@
 
 import { listenKeys } from "../shapes/listen.js";
 import { sketchKey } from "./gestures.js";
-import type { SketchSession } from "./session.js";
+import { DRAWN_ON, type SketchSession } from "./session.js";
 
 /** A key's share of a size each time it is heard. */
 const LARGER = 1.12;
@@ -18,7 +18,10 @@ export function listenSketchKeys(session: SketchSession): () => void {
 			session.look(false);
 			session.placePaper(false);
 		}),
-		on: once(() => session.drawOn(getState().on === "paper" ? "surface" : "paper")),
+		on: once(() =>
+			session.drawOn(DRAWN_ON[(DRAWN_ON.indexOf(getState().on) + 1) % DRAWN_ON.length]),
+		),
+		flat: once(() => session.turnFlat()),
 		square: once(() => session.lookSquare()),
 		hidden: once(() => session.hide(!getState().hidden)),
 		look: once(() => session.look(!getState().looking)),

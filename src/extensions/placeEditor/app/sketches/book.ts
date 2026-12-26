@@ -208,8 +208,8 @@ export class SketchBook {
 	private readonly rows = new Map<number, LineRows>();
 	private readonly shown = new WeakMap<SketchPage["layers"], readonly SketchLine[]>();
 
-	/** The pages the view shows, each with its lines' rows; `picked`: the one drawn on has its edge lit. */
-	pages(picked = false): PencilPage[] {
+	/** The pages the view shows, each with its lines' rows; `on`: what is drawn on, a paper whose edge is lit or the air of the place. */
+	pages(on: "paper" | "air" | null = null): PencilPage[] {
 		const { sketch, rows } = this;
 		for (const id of rows.keys()) if (!sketch.pages.some((page) => page.id === id)) rows.delete(id);
 		if (this.hidden) return [];
@@ -227,7 +227,8 @@ export class SketchBook {
 			}
 			own.set(lines);
 			const { paper } = page;
-			return [{ paper: paper && { ...paper, picked: picked && page.id === this.page }, rows: own }];
+			const picked = on === "paper" && page.id === this.page;
+			return [{ paper: paper && { ...paper, picked }, air: on === "air", rows: own }];
 		});
 	}
 }

@@ -40,7 +40,23 @@ export interface DemoProject {
 	place?: string;
 	/** Its first graph, opened with it. */
 	graph?: string;
+	/**
+	 * Set on an example that asks for strong hardware: what to know before
+	 * opening it, in a sentence or two. Its tile then wears a warning, its
+	 * sheet says this, and a touch screen is asked again before it opens.
+	 * What the hardware is cannot be known, so nothing is refused.
+	 */
+	demanding?: string;
 }
+
+/** The warning on a demanding example's tile: its words, what is read aloud, and its sign on a 16 by 16 box. */
+export const DEMANDING = {
+	label: "Gaming desktop",
+	spoken: "Needs a gaming desktop or equivalent",
+	sign:
+		"M8 1.4c.4 0 .7.2.9.5l6 10.4c.4.7-.1 1.6-.9 1.6H2c-.8 0-1.3-.9-.9-1.6l6-10.4c.2-.3.5-.5.9-.5Z" +
+		"M7.1 5.4h1.8l-.3 4.3H7.4ZM8 10.5a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z",
+} as const;
 
 export const DEMO_PROJECTS: DemoProject[] = [
 	{

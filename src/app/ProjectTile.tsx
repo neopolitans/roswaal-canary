@@ -6,6 +6,7 @@
 
 import type { ReactNode } from "react";
 
+import { DEMANDING } from "../core/demoProjects.js";
 import { KIND_LABEL, type ProjectKind } from "../core/projectKind.js";
 import { cx } from "./cx.js";
 import { Icon } from "./icons.jsx";
@@ -19,6 +20,8 @@ export interface ProjectTileProps {
 	noPicture?: string;
 	kind?: ProjectKind;
 	tags?: string[];
+	/** An example that asks for strong hardware: a warning on its picture. */
+	demanding?: boolean;
 	/** The one open now. */
 	current?: boolean;
 	/** Another tab has it open, said across its picture. */
@@ -50,6 +53,7 @@ export function ProjectTile(props: ProjectTileProps) {
 				>
 					{!picture && (props.noPicture ?? "No picture yet")}
 					{kind && <span className={cx("project-kind", kind)}>{KIND_LABEL[kind]}</span>}
+					{props.demanding && <DemandingChip />}
 					{props.elsewhere && (
 						<span className="project-elsewhere">
 							<Icon name="external" size={14} />
@@ -63,6 +67,19 @@ export function ProjectTile(props: ProjectTileProps) {
 			</button>
 			{action}
 		</div>
+	);
+}
+
+/** The warning on an example that asks for strong hardware: a sign and words, in a shape no tag has. */
+export function DemandingChip() {
+	return (
+		<span className="demanding-chip">
+			<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+				<path d={DEMANDING.sign} fill="currentColor" fillRule="evenodd" />
+			</svg>
+			<span aria-hidden="true">{DEMANDING.label}</span>
+			<span className="visually-hidden">{DEMANDING.spoken}</span>
+		</span>
 	);
 }
 

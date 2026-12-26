@@ -10,6 +10,7 @@ import { errorMessage } from "../core/errorMessage.js";
 import type { Target } from "../core/schema.js";
 import { api, type NewProjectChoice, type ProjectLook } from "./api.js";
 import { cx } from "./cx.js";
+import { ExampleSheet } from "./ExampleSheet.jsx";
 import { EXAMPLE_PICTURES } from "./examplePictures.js";
 import { FloatingTools, ToolGroup } from "./FloatingTools.jsx";
 import { chooseFolder } from "./folderDialog.js";
@@ -81,6 +82,8 @@ export function ProjectPicker({
 	// The demos this install has, by folder name. Empty until the host answers.
 	const [demoRoots, setDemoRoots] = useState<Record<string, string>>({});
 	const [taking, setTaking] = useState<string | null>(null);
+	// The example that asks for strong hardware, and so is asked about first.
+	const [asked, setAsked] = useState<DemoProject | null>(null);
 	// The folder picker is the machine's, and a host without one says so
 	// before the button is drawn rather than when it is pressed.
 	const canBrowse = useHostCan("browse");
@@ -149,6 +152,13 @@ export function ProjectPicker({
 			live = false;
 		};
 	}, []);
+
+	useEffect(() => {
+		if (!asked) return;
+		const onKey = (e: KeyboardEvent) => e.key === "Escape" && setAsked(null);
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [asked]);
 
 	const verdict =
 		typed === ""
@@ -528,9 +538,10 @@ export function ProjectPicker({
 										picture={EXAMPLE_PICTURES[demo.dir]?.[0]}
 										kind={demo.kind}
 										tags={demo.tags}
+										demanding={demo.demanding !== undefined}
 										disabled={taking !== null || !!busy}
 										title={`${demo.what} Choose where your copy goes.`}
-										onOpen={() => void take(demo)}
+										onOpen={() => (demo.demanding === undefined ? void take(demo) : setAsked(demo))}
 									/>
 								))}
 							</div>
@@ -566,6 +577,18 @@ export function ProjectPicker({
 					</footer>
 				</div>
 			</div>
+			{asked && (
+				<ExampleSheet
+					demo={asked}
+					busy={false}
+					trouble={null}
+					onOpen={() => {
+						setAsked(null);
+						void take(asked);
+					}}
+					onClose={() => setAsked(null)}
+				/>
+			)}
 			<Toasts />
 		</div>
 	);

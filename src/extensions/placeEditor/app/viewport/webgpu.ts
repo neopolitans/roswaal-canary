@@ -252,6 +252,7 @@ import {
 	strokeTargets,
 } from "./sketchStrokes.js";
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
+import { chunkSmall } from "./smallParts.js";
 import {
 	SSR_BLOCK,
 	SSR_EDGE_FADE,
@@ -5499,7 +5500,12 @@ export class WebGpuView implements ViewRenderer {
 		}
 		const narrow = featureOn(render.features, "gridNarrowTest");
 		const narrowChanged = narrow !== featureOn(this.render.features, "gridNarrowTest");
+		const smallChanged =
+			featureOn(render.features, "smallPartsTest") !==
+			featureOn(this.render.features, "smallPartsTest");
 		this.render = render;
+		// Chunks by size, or no longer: the parts sorted again, as after an edit.
+		if (smallChanged && this.scene) this.setScene(this.scene);
 		if (kindsChanged && this.lightBuffers) this.setLights(this.kindLights());
 		// Light grid layers blended narrower: the grid's uniform holds the blend's width.
 		else if (narrowChanged) this.writeGridUniform();
@@ -5642,6 +5648,10 @@ export class WebGpuView implements ViewRenderer {
 		const join = featureOn(this.render.features, "runsJoinedTest");
 		const frustum = passes.frustum ? planes : null;
 		let flags = this.chunkFlags;
+		// A test switch (smallPartsTest): pixels a stud covers one stud away.
+		const small = featureOn(this.render.features, "smallPartsTest")
+			? this.height / 2 / Math.tan((camera.fovY ?? FOV) / 2)
+			: 0;
 		let drawn = 0;
 		let of = 0;
 		for (const draw of draws) {
@@ -5656,6 +5666,11 @@ export class WebGpuView implements ViewRenderer {
 			const chunks = draw.chunks;
 			if (flags.length < chunks.length) this.chunkFlags = flags = new Uint8Array(chunks.length * 2);
 			testChunks(chunks, flags, camera.eye, distance, frustum, occlude ? depth : null);
+			// Out for good, not merely out of view: a run joined over one would lay
+			// its depth (runs) with no group to colour it.
+			if (small > 0)
+				for (let i = 0; i < chunks.length; i++)
+					if (flags[i] === CHUNK_SHOWN && chunkSmall(chunks[i], vp, small)) flags[i] = 0;
 			if (join) {
 				const runs = this.joinRuns(draw, flags, dark ? darkKey : null);
 				this.runs.set(draw, runs);
@@ -7674,6 +7689,7 @@ export class WebGpuView implements ViewRenderer {
 			glassHides: this.glassHides,
 			slots: this.meshes.keys(),
 			glow: this.glowing,
+			bySize: featureOn(this.render.features, "smallPartsTest"),
 		});
 		for (const group of groups) {
 			const slot = group.slot;

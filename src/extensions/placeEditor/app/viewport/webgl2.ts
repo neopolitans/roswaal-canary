@@ -175,6 +175,7 @@ import {
 	silhouetteTapList,
 } from "./silhouette.js";
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
+import { chunkSmall } from "./smallParts.js";
 import type { TerrainFill } from "./terrainFill.js";
 import { UNTILE_GLSL } from "./terrainUntile.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
@@ -3174,7 +3175,12 @@ export class WebGl2View implements ViewRenderer {
 			this.gridFar = far;
 			this.gridStale = true;
 		}
+		const smallChanged =
+			featureOn(render.features, "smallPartsTest") !==
+			featureOn(this.render.features, "smallPartsTest");
 		this.render = render;
+		// Chunks by size, or no longer: the parts sorted again, as after an edit.
+		if (smallChanged && this.scene) this.setScene(this.scene);
 		if (kindsChanged && this.lightKey !== -1) this.setLights(this.kindLights());
 	}
 
@@ -4216,6 +4222,10 @@ export class WebGl2View implements ViewRenderer {
 			(!passes.frustum || boxInView(planes, min, max)) &&
 			!(occlude && depth && boxHidden(depth, min, max));
 		this.seenNow = (min, max) => seen(min, max, false);
+		// A test switch (smallPartsTest): pixels a stud covers one stud away.
+		const small = featureOn(this.render.features, "smallPartsTest")
+			? this.height / 2 / Math.tan((camera.fovY ?? FOV) / 2)
+			: 0;
 		let drawn = 0;
 		let of = 0;
 		for (const draw of draws) {
@@ -4226,7 +4236,11 @@ export class WebGl2View implements ViewRenderer {
 			}
 			// Only a shape of many triangles is tested for occlusion; the rest keep their runs whole.
 			const occlude = occlusionTests(draw.indexCount);
-			const runs = visibleRuns(draw.chunks, (c) => seen(c.min, c.max, occlude), WEBGL2_RUN_GAP);
+			const runs = visibleRuns(
+				draw.chunks,
+				(c) => seen(c.min, c.max, occlude) && !(small > 0 && chunkSmall(c, vp, small)),
+				WEBGL2_RUN_GAP,
+			);
 			this.runs.set(draw, runs);
 			for (let i = 1; i < runs.length; i += 2) drawn += runs[i];
 		}
@@ -4964,6 +4978,7 @@ export class WebGl2View implements ViewRenderer {
 			glassHides: this.glassHides,
 			slots: this.meshes.keys(),
 			glow: false,
+			bySize: featureOn(this.render.features, "smallPartsTest"),
 		});
 		// The highlighted parts' rows, each with its mesh's reach: see highlightRect.ts.
 		const hlSets: BoxRows[] = [];

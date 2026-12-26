@@ -23,6 +23,7 @@ export const RELEASES_1_1: Release[] = [
 			"Changes to a place take less time, most of all to one property.",
 			"Duplicating, grouping, tiling, deleting and moving, and undoing them, send the 3D view only what changed.",
 			"The 3D view's readout names the quality level by its number alone.",
+			"New in the Rendering panel's Tests, off: Leave out parts under a pixel. It aims to make large places seen from afar faster. WebGPU and WebGL2.",
 		],
 		fixed: [
 			"A place's last light, image or effect goes from the 3D view as soon as it is turned off.",

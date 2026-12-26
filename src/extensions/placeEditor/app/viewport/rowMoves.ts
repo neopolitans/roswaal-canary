@@ -22,9 +22,10 @@
  */
 
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE, type SceneKind } from "../../core/scene.js";
-import { boxChunk, type Chunk, chunkRows, cutChunks } from "./culling.js";
+import { boxChunk, CHUNK_CELL, CHUNK_MOST, type Chunk, chunkRows, cutChunks } from "./culling.js";
 import { boxShaped, glowBox, type glowPlaces, glowRows, glowSphere } from "./geometry.js";
 import { BOX_FLOATS, type BoxRows, highlightBox, type highlightPlaces } from "./highlightRect.js";
+import { rowSizes } from "./smallParts.js";
 import { seeThroughSets, splitByMesh } from "./view.js";
 
 /** The floats of a row a move changes: its three axes, then its middle. */
@@ -89,11 +90,12 @@ export interface PartGroup {
  * The scene's parts in the groups and lists the renderers draw, in the order
  * they draw them: each kind's own shape, then the MeshParts whose mesh is
  * not here as boxes, then each mesh in `slots`. `glassHides` as
- * seeThroughSets takes it; `glow` for the lists of what glows.
+ * seeThroughSets takes it; `glow` for the lists of what glows; `bySize` for
+ * the solid parts' chunks each of one size class (smallParts.ts).
  */
 export function partGroups(
 	scene: PlaceScene,
-	options: { glassHides: boolean; slots: Iterable<number>; glow: boolean },
+	options: { glassHides: boolean; slots: Iterable<number>; glow: boolean; bySize?: boolean },
 ): PartGroup[] {
 	const sets = seeThroughSets(scene, options.glassHides);
 	const out: PartGroup[] = [];
@@ -107,7 +109,8 @@ export function partGroups(
 		const box = slot === null && boxShaped(kind);
 		const sorted = (set: RowsFrom["set"], part: Rows): RowList | null => {
 			if (part.count === 0) return null;
-			const chunked = chunkRows(part.data, part.count);
+			const sizeOf = options.bySize && set === "kinds" ? rowSizes(part.data) : undefined;
+			const chunked = chunkRows(part.data, part.count, CHUNK_CELL, CHUNK_MOST, sizeOf);
 			return {
 				data: chunked.data,
 				count: part.count,

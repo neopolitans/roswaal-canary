@@ -65,7 +65,15 @@ export interface Chunk {
 	count: number;
 	min: [number, number, number];
 	max: [number, number, number];
+	/** The longest side of its largest part, where it was sorted by size: see smallParts.ts. */
+	size?: number;
 }
+
+/**
+ * The largest parts each size class holds, studs; the last class, the rest. A
+ * chunk is of one class where chunkRows is given sizes.
+ */
+export const SIZE_CLASSES = [0.5, 1, 2, 4];
 
 /**
  * The box round one instance: its axes (the transform's columns, each the
@@ -87,13 +95,16 @@ function instanceBox(data: Float32Array, i: number, min: number[], max: number[]
  * `count` instances sorted into chunks: by the CHUNK_CELL cell their middle
  * lies in, CHUNK_MOST at most a chunk. The rows are reordered to match; the
  * reordering keeps each row whole (its whole numbers as they were). `order`
- * is the row of `data` each row of the result was.
+ * is the row of `data` each row of the result was. Given `sizeOf`, each
+ * row's size, a chunk holds parts of one of SIZE_CLASSES, the classes one
+ * after another, and says its largest.
  */
 export function chunkRows(
 	data: Float32Array,
 	count: number,
 	cell: number = CHUNK_CELL,
 	most: number = CHUNK_MOST,
+	sizeOf?: (row: number) => number,
 ): { data: Float32Array; chunks: Chunk[]; order: Uint32Array } {
 	const keys = new Array<string>(count);
 	const order = new Array<number>(count);
@@ -104,8 +115,14 @@ export function chunkRows(
 		instanceBox(data, i, lo, hi);
 		const big = hi[0] - lo[0] > cell || hi[1] - lo[1] > cell || hi[2] - lo[2] > cell;
 		const size = big ? cell * CHUNK_BIG : cell;
+		let sized = "";
+		if (sizeOf) {
+			const row = sizeOf(i);
+			const at = SIZE_CLASSES.findIndex((up) => row <= up);
+			sized = `${at < 0 ? SIZE_CLASSES.length : at};`;
+		}
 		keys[i] =
-			`${big ? "B" : ""}${Math.floor(data[o + 9] / size)},${Math.floor(data[o + 10] / size)},${Math.floor(data[o + 11] / size)}`;
+			`${sized}${big ? "B" : ""}${Math.floor(data[o + 9] / size)},${Math.floor(data[o + 10] / size)},${Math.floor(data[o + 11] / size)}`;
 		order[i] = i;
 	}
 	order.sort((a, b) => (keys[a] < keys[b] ? -1 : keys[a] > keys[b] ? 1 : a - b));
@@ -126,6 +143,7 @@ export function chunkRows(
 			key = keys[i];
 		}
 		chunk.count++;
+		if (sizeOf) chunk.size = Math.max(chunk.size ?? 0, sizeOf(i));
 		for (let a = 0; a < 3; a++) {
 			if (lo[a] < chunk.min[a]) chunk.min[a] = lo[a];
 			if (hi[a] > chunk.max[a]) chunk.max[a] = hi[a];
@@ -184,6 +202,7 @@ export function cutChunks(
 		for (let i = chunk.first + 1; i <= end; i++) {
 			if (i < end && marked[i] === marked[first]) continue;
 			const piece: Chunk = { first, count: i - first, min: [0, 0, 0], max: [0, 0, 0] };
+			if (chunk.size !== undefined) piece.size = chunk.size;
 			boxChunk(piece, data);
 			out.push(piece);
 			if (marked[first] === 1) own.push(piece);

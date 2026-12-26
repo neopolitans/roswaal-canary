@@ -60,6 +60,7 @@ export interface RenderFeatures {
 	restWaterTest: boolean;
 	waterSwitchesTest: boolean;
 	glowInViewTest: boolean;
+	smallPartsTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -255,6 +256,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Skip glow with no Neon in view (test)",
 				0,
 				"On trial: with no Neon on the screen, see-through Neon counted, and no glowing CrackedLava, the glow is not drawn, blurred or laid. The same picture. Off at every level. WebGL2: WebGPU does so already.",
+				undefined,
+				false,
+				true,
+			),
+			f(
+				"smallPartsTest",
+				"Leave out parts under a pixel (test)",
+				0,
+				"On trial: parts whose longest side is under a pixel are not drawn, Neon and CrackedLava aside. They still cast shadows and can be picked. Far detail may thin out a little as the camera moves away. Off at every level. With Frustum culling on.",
 				undefined,
 				false,
 				true,

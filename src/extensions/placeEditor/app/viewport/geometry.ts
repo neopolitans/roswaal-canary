@@ -297,7 +297,7 @@ export function glowBoxes(scene: PlaceScene): { neon: Float32Array; lava: Float3
 }
 
 /** Whether row `i` of `words` is a part whose material gives off light: Neon, or CrackedLava. */
-function rowGlows(words: Uint32Array, i: number): boolean {
+export function rowGlows(words: Uint32Array, i: number): boolean {
 	const m = MATERIALS[words[i * SCENE_STRIDE + 14] & 255];
 	return !!m && (m.shade === MATERIAL_SHADE.neon || m.pattern === "lava");
 }

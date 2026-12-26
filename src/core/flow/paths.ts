@@ -29,7 +29,14 @@ import {
 } from "./cut.js";
 import { lockLuck, lockOut, lockSide, luckOf } from "./locks.js";
 import { BALL, BLOCK, CYLINDER, LINING, type PieceWriter, WEDGE } from "./pieces.js";
-import { type CurveStop, type PathShape, type Tips, type Vec, WIND } from "./recipe.js";
+import {
+	type CurveStop,
+	type PathShape,
+	type PathStyle,
+	type Tips,
+	type Vec,
+	WIND,
+} from "./recipe.js";
 import { Pace, restMore, restOf, shortened, Tapers } from "./taper.js";
 import { copyOf, holdTip, type TipCopy, tipWidth, writeCopy } from "./tips.js";
 
@@ -619,7 +626,7 @@ function readings(f: PathShape, loop: boolean) {
 type Readings = ReturnType<typeof readings>;
 
 /** Draws `base` through the points of `f`; whether that is long enough to lay anything along. */
-function layBase({ pts, r, s }: PathShape, loop: boolean): boolean {
+function layBase({ pts, r, s, climbs }: Climbing, loop: boolean): boolean {
 	if (pts.length < 2) return false;
 	if (through.length < Math.max(31, pts.length) * 3)
 		through = new Float64Array(Math.max(31, pts.length) * 3);
@@ -632,7 +639,21 @@ function layBase({ pts, r, s }: PathShape, loop: boolean): boolean {
 			upOf({ r }).map((v) => -v),
 			s.sag,
 		);
+	const steps = loop ? undefined : (climbs ?? stepsOf(s));
+	lifts = steps ? base.climb(upOf({ r }), ...steps) : undefined;
 	return base.length >= 0.2;
+}
+/** How high and how long the steps are that a line climbs in. */
+type Steps = [rise: number, pitch: number];
+/** A path laid along with steps, which goes up with them. */
+type Climbing = PathShape & { climbs?: Steps };
+/** How far up the line was lifted for its steps, at even places through its points; none where it has none. */
+let lifts: number[] | undefined;
+function stepsOf({ tips, w1 }: PathStyle): Steps | undefined {
+	if (!tips?.rise) return undefined;
+	const long = tips.list.reduce((sum, tip) => sum + holdTip(tip, tips).box[2], 0);
+	const pitch = (long / tips.list.length) * (1 + (tips.gap ?? 0)) * (w1 / tipWidth(tips));
+	return [tips.rise, pitch];
 }
 
 /** Which way is up in the world, in the space of `f`. */
@@ -1112,6 +1133,11 @@ function layTips(f: PathShape, tips: Tips, line: Line, m: number, read: Readings
 			line.at(inside(middle - half), W, 0);
 			line.at(inside(middle + half), W, 3);
 			const p: Vec = [(W[0] + W[3]) / 2, (W[1] + W[4]) / 2, (W[2] + W[5]) / 2];
+			// Steps are each as far above the last, also where the line begins to climb or ends to.
+			if (lifts) {
+				line.at(inside(middle), spot, 0);
+				for (let q = 0; q < 3; q++) p[q] = spot[q];
+			}
 			for (let q = 0; q < 3; q++) W[q] = W[3 + q] - W[q];
 			const chord = unit(W, 0);
 			if (chord < 1e-6) wayAt(line, middle, 0.01, W, 0);
@@ -1134,6 +1160,7 @@ function layTips(f: PathShape, tips: Tips, line: Line, m: number, read: Readings
 	}
 	const n = copies.length;
 	strand.count = n;
+	if (list.some(({ parts }) => parts.some(({ down }) => down))) deepen(upwards, short);
 	if (spins.length <= n) {
 		spins = new Float64Array(Math.ceil(n * 1.5) + 1);
 		steps = new Float64Array(spins.length);
@@ -1174,6 +1201,23 @@ function layTips(f: PathShape, tips: Tips, line: Line, m: number, read: Readings
 			),
 		);
 	}
+}
+
+/**
+ * Says how far down it is from each copy to what the line lies on: to the lower
+ * of those beside it, so that nothing shows between them on a steep slope.
+ */
+function deepen(up: Vec, short: number): void {
+	const by = copies.map(({ at }) => {
+		if (!lifts) return 0;
+		base.at(at * short, spot, 0);
+		return ease(lifts, base.through);
+	});
+	const low = copies.map(({ o }, i) => o[0] * up[0] + o[1] * up[1] + o[2] * up[2] - by[i]);
+	copies.forEach((copy, i) => {
+		const deep = by[i] + low[i] - Math.min(low[i], low[i - 1] ?? Infinity, low[i + 1] ?? Infinity);
+		if (deep > 1e-6) copy.down = up.map((v) => -v * deep) as Vec;
+	});
 }
 
 /** Where each copy of a path's tips is, in the path's own space, in the order its pieces are written. None for a path with none. */
@@ -1251,7 +1295,9 @@ function stray(s: Strand, i: number): void {
 /** The path that each style laid along with another makes: on the same line, as far off what that lies on as its own pieces need. */
 export function alsoOf(f: PathShape): PathShape[] {
 	const { also = [], lie = "free" } = f.s;
-	return also.map((s) => {
+	// What is laid along steps goes up with them.
+	const climbs = stepsOf(f.s);
+	return also.map((s): Climbing => {
 		const { parted: _, ...rest } = f;
 		// What is held by its middle or its head is strung on the line; all else lies where that does.
 		const strung = s.tips && s.tips.at && s.tips.at !== "foot";
@@ -1260,6 +1306,7 @@ export function alsoOf(f: PathShape): PathShape[] {
 		const sag = s.sag ?? f.s.sag;
 		return {
 			...rest,
+			...(climbs ? { climbs } : {}),
 			s: {
 				...s,
 				lie: strung ? "free" : lie,

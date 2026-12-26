@@ -144,6 +144,7 @@ const ANSWER_RANGES: Record<PenChange, readonly [number, number]> = {
 const KNOWN = new Set([
 	"makes",
 	"tags",
+	"ground",
 	"id",
 	"name",
 	"note",
@@ -251,6 +252,7 @@ function tipsIn(v: Loose): Loose {
 					s: one.size,
 					c: one.colour,
 					box: one.onlyItsBox,
+					down: one.reachesDown,
 				}
 			: one;
 	return {
@@ -273,16 +275,18 @@ function tipsIn(v: Loose): Loose {
 		turn: v.turn,
 		at: v.heldBy,
 		upright: v.upright,
+		rise: v.rise,
 	};
 }
 function tipsOut({ list, at, ...rest }: Tips): Loose {
-	const part = ({ g = 0, p, r, s, c, box }: TipPart) => ({
+	const part = ({ g = 0, p, r, s, c, box, down }: TipPart) => ({
 		form: FORMS[g],
 		place: p,
 		...(r ? { axes: r } : {}),
 		size: s,
 		colour: c,
 		...(box ? { onlyItsBox: true } : {}),
+		...(down ? { reachesDown: true } : {}),
 	});
 	const tip = ({ name, size, often, parts }: Tip) => ({
 		name,
@@ -527,6 +531,7 @@ function lineIn(v: Loose, notes: string[]): Brush {
 			pen[says] = { ...pen[says], [key]: answer };
 		}
 	const penEnds = at(v, "taper.pen");
+	if (v.ground !== undefined && typeof v.ground !== "boolean") wrong("ground is not true or false");
 	const own = unknownIn(v, KNOWN, WITHIN);
 	// What is not known of a line laid along with it is kept with that.
 	const along = (Array.isArray(v.also) ? v.also.filter(isObject) : []).map(
@@ -535,6 +540,7 @@ function lineIn(v: Loose, notes: string[]): Brush {
 	const extra = along.some((one) => Object.keys(one).length) ? { ...own, also: along } : own;
 	return {
 		...head,
+		...(typeof v.ground === "boolean" ? { ground: v.ground } : {}),
 		s,
 		pen: at(v, "pen") === undefined ? NEW_BRUSH.pen : pen,
 		penEnds: penEnds !== false,
@@ -588,11 +594,12 @@ function lookOut(s: PathStyle, out: Loose): Loose {
 }
 
 function lineOut(brush: Brush): Loose {
-	const { id, name, note, by, tags, s, pen, penEnds, steady, model, extra } = brush;
+	const { id, name, note, by, tags, ground, s, pen, penEnds, steady, model, extra } = brush;
 	const out: Loose = { id, name };
 	put(out, "note", note);
 	put(out, "by", by);
 	put(out, "tags", tags);
+	put(out, "ground", ground);
 	lookOut(s, out);
 	if (s.taper || !penEnds) put(out, "taper.pen", penEnds);
 	out.pen = {};

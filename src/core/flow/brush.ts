@@ -49,6 +49,8 @@ export interface Brush {
 	by?: string;
 	/** Words it is found by beside its name. */
 	tags?: string[];
+	/** Begun on the floor, it lies on the floor: a path, a fence, fallen leaves. */
+	ground?: boolean;
 	s: PathStyle;
 	pen: PenAnswers;
 	/** The pen counts in a taper too; else a line ends as softly however the pen left it. */
@@ -273,6 +275,7 @@ export function sizedStyle(s: PathStyle, width = 1, thick = 1): PathStyle {
 		...(s.thick2 ? { thick2: s.thick2 * thick } : {}),
 		...((s.strands ?? 1) > 1 || s.coil ? { wind: (s.wind ?? 2) / width } : {}),
 		...(s.shift ? { shift: [s.shift[0] * width, s.shift[1] * width] } : {}),
+		...(s.tips?.rise ? { tips: { ...s.tips, rise: s.tips.rise * width } } : {}),
 		...(s.also ? { also: s.also.map((one) => sizedStyle(one, width, thick)) } : {}),
 		...(curves
 			? {

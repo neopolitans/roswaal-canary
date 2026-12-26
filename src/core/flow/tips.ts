@@ -8,7 +8,7 @@
  */
 
 import { RAD } from "./along.js";
-import { BALL, type PieceWriter } from "./pieces.js";
+import { BALL, BLOCK, CYLINDER, type PieceWriter } from "./pieces.js";
 import type { Tip, Tips, TipUp, Vec } from "./recipe.js";
 
 type V = readonly number[];
@@ -82,6 +82,8 @@ export interface TipCopy {
 	shade: number;
 	/** Where along the line it is, 0 to 1. */
 	at: number;
+	/** From its foot to what the line lies on, for the parts of it that reach down there. */
+	down?: Vec;
 }
 
 /** The copy of a tip held so, with its foot, its middle or its head at `p`, `by` times as large and `long` times as long again along the line. */
@@ -106,9 +108,26 @@ export function copyOf(
 
 const row = new Float64Array(15);
 const ink = new Float64Array(3);
+/** Makes the piece in `row` as much longer as `down` is, that way: a block along the axis nearest to it, a cylinder only along its own. */
+function reach(down: Vec, g: number): void {
+	if (g !== BLOCK && g !== CYLINDER) return;
+	let best = 0;
+	let most = 0;
+	for (let i = 0; i < (g === CYLINDER ? 1 : 3); i++) {
+		const by = Math.abs(dot(down, [row[3 + i * 3], row[4 + i * 3], row[5 + i * 3]]));
+		if (by > most) [best, most] = [i, by];
+	}
+	row[12 + best] += most;
+	const way = dot(down, [row[3 + best * 3], row[4 + best * 3], row[5 + best * 3]]) < 0 ? -1 : 1;
+	for (let q = 0; q < 3; q++) row[q] += (row[3 + best * 3 + q] * way * most) / 2;
+}
 /** Writes what the copy looks like: a plain piece for each part of its tip. */
-export function writeCopy({ parts }: Tip, { o, r, scale, shade }: TipCopy, out: PieceWriter): void {
-	for (const { g = 0, p, r: own, s, c } of parts) {
+export function writeCopy(
+	{ parts }: Tip,
+	{ o, r, scale, shade, down }: TipCopy,
+	out: PieceWriter,
+): void {
+	for (const { g = 0, p, r: own, s, c, down: deep } of parts) {
 		for (let q = 0; q < 3; q++)
 			row[q] =
 				o[q] + r[0][q] * p[0] * scale[0] + r[1][q] * p[1] * scale[1] + r[2][q] * p[2] * scale[2];
@@ -129,6 +148,7 @@ export function writeCopy({ parts }: Tip, { o, r, scale, shade }: TipCopy, out: 
 		if (g >= 2) row[13] = Math.min(row[13], row[14]);
 		if (g >= 2) row[14] = row[13];
 		if (g === BALL) row[13] = row[14] = row[12];
+		if (deep && down) reach(down, g);
 		for (let q = 0; q < 3; q++)
 			ink[q] = Math.min(1, (Number.parseInt(c.slice(1 + q * 2, 3 + q * 2), 16) / 255) * shade);
 		out.add(row, 0, ink, g);

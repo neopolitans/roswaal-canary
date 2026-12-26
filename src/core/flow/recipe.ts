@@ -156,6 +156,8 @@ export interface TipPart {
 	c: string;
 	/** It is something else, and this is only the box of it. */
 	box?: true;
+	/** Where its copy stands above what the line lies on, it reaches down to that. A block or a cylinder. */
+	down?: true;
 }
 /** A part or a Model that copies are made of, from the middle of its box. */
 export interface Tip {
@@ -182,6 +184,8 @@ export interface Tips {
 	at?: "foot" | "middle" | "head";
 	/** It keeps upright however the line slopes. */
 	upright?: true;
+	/** How much higher than the last each stands at least, in studs, from the line's lower end: steps. Round a loop there is none. */
+	rise?: number;
 }
 
 export const LINE_LIES = ["free", "on", "over"] as const;
@@ -960,6 +964,7 @@ function tipOf(v: unknown): Tip {
 				s: vec(q.s, size, "A tip's part"),
 				c: colour(q.c, "A tip's colour"),
 				...(flag(q.box, false, "A tip's part") ? { box: true as const } : {}),
+				...(flag(q.down, false, "A tip's part") ? { down: true as const } : {}),
 			};
 		}),
 		...(often === 1 ? {} : { often }),
@@ -975,6 +980,7 @@ function tipsOf(v: unknown): Tips {
 	const turn =
 		from.turn === undefined ? 0 : number(from.turn, [-360, 360, DEGREES], "A tip's turn");
 	const at = oneOf(from.at ?? "foot", ["foot", "middle", "head"], "Where a tip is held");
+	const rise = from.rise === undefined ? 0 : number(from.rise, [0, 50, STUDS], "How steps rise");
 	return {
 		list: list(from.list, FLOW_COUNTS.tips, "Tips").map(tipOf),
 		...(order === "turn" ? {} : { order }),
@@ -984,6 +990,7 @@ function tipsOf(v: unknown): Tips {
 		...(turn ? { turn } : {}),
 		...(at === "foot" ? {} : { at }),
 		...(flag(from.upright, false, "Upright") ? { upright: true as const } : {}),
+		...(rise ? { rise } : {}),
 	};
 }
 

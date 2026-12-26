@@ -18,6 +18,7 @@ import { writeShape } from "../../../../core/flow/shape.js";
 import { loopRound, type Standing } from "../../../../core/flow/tie.js";
 import {
 	flipShape,
+	into,
 	moveShape,
 	outOf,
 	shapeAxes,
@@ -33,7 +34,15 @@ import { rayHit } from "../viewport/geometry.js";
 import type { HandleBuilder } from "../viewport/handles.js";
 import { screenPoint, type ViewShot } from "../viewport/marquee.js";
 import type { ViewRenderer } from "../viewport/view.js";
-import { Drawing, type Eye, type Follow, type Hit, type LineHost } from "./drawing.js";
+import {
+	Drawing,
+	type Eye,
+	type Follow,
+	type Hit,
+	type LineHost,
+	nearTo,
+	strayOf,
+} from "./drawing.js";
 import { Editing } from "./editing.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "./hands.js";
 import { LiveRows, rowOfShape, shapeOfRow } from "./liveRows.js";
@@ -903,7 +912,9 @@ export class ShapesSession {
 		if (same) return;
 		const at = f.pts[f.pts.length >> 1].p;
 		const reach = Math.max(...f.pts.map(({ p }) => Math.hypot(...sub(p, at))));
-		sculpture.put(drapePath(f, this.beneath(outOf(f, at), reach, sculpture.pick)));
+		const laid = drapePath(f, this.beneath(outOf(f, at), reach, sculpture.pick));
+		const pts = nearTo(laid.pts, f.pts, strayOf(f.s), into(f, this.host.look().eye));
+		sculpture.put({ ...laid, pts });
 	}
 	/** The change under way taken back. */
 	revert(): void {

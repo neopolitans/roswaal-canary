@@ -330,11 +330,14 @@ export class Drawing {
 			closed = pts.length > 4 && closes(pts, host.screen);
 			if (closed) pts = joinEnds(pts);
 		}
-		const most = widest(s) * 0.4 + s.thick * 1.5 + (s.lie === "over" ? (s.off ?? OFF) : 0);
-		pts = thinned(nearTo(pts, raw, most, eye));
+		pts = thinned(nearTo(pts, raw, strayOf(s), eye));
 		return { type: "path", pts, face: free.face, s, ...(closed ? { closed: true } : {}) };
 	}
 }
+
+/** How far what is under a line may move it from where it was drawn, in studs. */
+export const strayOf = (s: PathStyle): number =>
+	widest(s) * 0.4 + s.thick * 1.5 + (s.lie === "over" ? (s.off ?? OFF) : 0);
 
 /** How much further off a line goes for each stud across the view, in the air. */
 const FALL = 0.8;

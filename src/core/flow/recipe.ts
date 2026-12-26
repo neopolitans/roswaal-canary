@@ -104,10 +104,44 @@ export interface PathPoint {
 	roll?: number;
 	lean?: number;
 	thick?: number;
+	/** Times a piece's length here, so how close they lie; and how far along the colours it is, in place of along the line. */
+	piece?: number;
+	hue?: number;
+	/** What the pen said here, 0 to 1 each, or -1 for what it did not: its pressure, its tilt and its speed. For another brush to go by. */
+	pen?: Vec;
+}
+
+/** How a line comes to one of its ends. */
+export interface TaperEnd {
+	/** How far in from the end it goes: of the line's length, or in studs. */
+	long: number;
+	studs?: true;
+	/** 0 fine, a half round, 1 blunt. */
+	shape: number;
+}
+/** Both of them; the end as the start where it has none of its own, its width and thickness too. */
+export interface Taper {
+	start: TaperEnd;
+	end?: TaperEnd;
+}
+
+/** How far each piece strays from what the style says; none where left out. */
+export interface Strays {
+	/** Up to this much larger or smaller, of its size. */
+	size?: number;
+	/** Up to so many degrees round, lying as it does; a square rope's about the line. */
+	turn?: number;
+	/** Up to this much to either side, of its width. */
+	place?: number;
+	/** 0 for the colour it has, 1 for one far lighter or darker and from elsewhere along the colours. */
+	colour?: number;
 }
 
 export const PATH_PIECES = ["plate", "rope", "scale", "round", "bead", "fin"] as const;
 export type PathPieceKind = (typeof PATH_PIECES)[number];
+
+export const LINE_LIES = ["free", "on", "over"] as const;
+export type LineLie = (typeof LINE_LIES)[number];
 
 export interface PathStyle {
 	/** A piece's length in studs, and how much of it the next covers. */
@@ -117,6 +151,11 @@ export interface PathStyle {
 	w0: number;
 	w1: number;
 	w2: number;
+	/** How it goes from the middle to each end. In thirds where left out. */
+	taper?: Taper;
+	/** The thickness at the start and at the end; `thick` where left out. */
+	thick0?: number;
+	thick2?: number;
 	/** Degrees from start to end; `wavy`, to and fro instead. */
 	twist: number;
 	wavy: boolean;
@@ -137,6 +176,12 @@ export interface PathStyle {
 	c2: string;
 	/** In place of c1 and c2. */
 	colours?: ColourStop[];
+	/** The colours go from one strand or lock to the next, not along the line. */
+	across?: true;
+	strays?: Strays;
+	/** How it meets what is under it: lying on it, keeping `off` studs over it, or in the air. "free" where left out. */
+	lie?: LineLie;
+	off?: number;
 	curves?: PathCurves;
 }
 
@@ -147,6 +192,8 @@ export interface PathShape extends Placed {
 	closed?: boolean;
 	/** The way its pieces face as it starts, where its points do not say. */
 	face: Vec;
+	/** Which of the many ways its chances may fall it has. 0 where left out. */
+	seed?: number;
 	on?: LiesOn;
 	s: PathStyle;
 }
@@ -276,6 +323,9 @@ export const RINGS_STYLE: RingsStyle = {
 	c2: "#2f6f88",
 };
 
+/** Studs a line that keeps over things is off them, where a recipe does not say. */
+export const OFF = 1;
+
 /** Turns in ten studs of strands laid round each other, where a recipe does not say. */
 export const WIND = 2;
 
@@ -346,6 +396,16 @@ export const RINGS_CURVES = {
 	thick: [0.05, 100, STUDS],
 	fold: [0, 0.5, SHARE],
 } as const satisfies Record<keyof RingsCurves, Range>;
+
+/** The most each may stray. */
+export const STRAY_RANGES = {
+	size: [0, 0.9, SHARE],
+	turn: [0, 180, DEGREES],
+	place: [0, 3, SHARE],
+	colour: [0, 1, SHARE],
+} as const satisfies Record<keyof Strays, Range>;
+/** One more than the highest seed. */
+export const SEEDS = 10_000;
 
 const OUTLINE_RANGES = {
 	rot: [-360, 360, DEGREES],
@@ -521,11 +581,85 @@ function dyes(s: Loose, start: { c1: string; c2: string }) {
 	};
 }
 
-function pathOf(from: Loose): PathShape {
-	const s = object(from.s ?? {}, "The style");
+function taperEndOf(v: unknown): TaperEnd {
+	const from = object(v, "A taper");
+	const studs = flag(from.studs, false, "A taper in studs");
+	return {
+		long: number(from.long, studs ? [0, 1000, STUDS] : T, "A taper's length"),
+		...(studs ? { studs: true as const } : {}),
+		shape: from.shape === undefined ? 0.5 : number(from.shape, T, "A taper's shape"),
+	};
+}
+
+function taperOf(v: unknown): Taper {
+	const from = object(v, "The tapers");
+	return {
+		start: taperEndOf(from.start),
+		...(from.end === undefined ? {} : { end: taperEndOf(from.end) }),
+	};
+}
+
+function straysOf(v: unknown): Strays | undefined {
+	const from = object(v, "Chance");
+	const out: Strays = {};
+	for (const key of Object.keys(STRAY_RANGES) as (keyof Strays)[]) {
+		const most =
+			from[key] === undefined ? 0 : number(from[key], STRAY_RANGES[key], `Chance in ${key}`);
+		if (most) out[key] = most;
+	}
+	return Object.keys(out).length ? out : undefined;
+}
+
+function styleIn(v: unknown): PathStyle {
+	const s = object(v, "The style");
 	const curves = s.curves === undefined ? undefined : curvesOf(s.curves, PATH_CURVES);
 	const strands = s.strands === undefined ? 1 : number(s.strands, ROPE_RANGES.strands, "strands");
 	const wind = s.wind === undefined ? WIND : number(s.wind, ROPE_RANGES.wind, "wind");
+	const taper = s.taper === undefined ? undefined : taperOf(s.taper);
+	const strays = s.strays === undefined ? undefined : straysOf(s.strays);
+	const lie = s.lie === undefined ? "free" : oneOf(s.lie, LINE_LIES, "How it lies");
+	const off = s.off === undefined ? OFF : number(s.off, [0, 100, STUDS], "How far off it is");
+	const linked = !!taper && !taper.end;
+	const numbers = numbersOf(s, PATH_RANGES, PATH_STYLE);
+	if (linked) numbers.w2 = numbers.w0;
+	const thickAt = (v: unknown) =>
+		v === undefined ? numbers.thick : number(v, PATH_RANGES.thick, "An end's thickness");
+	const thick0 = thickAt(s.thick0);
+	const thick2 = linked ? thick0 : thickAt(s.thick2);
+	return {
+		...numbers,
+		...(taper ? { taper } : {}),
+		...(thick0 === numbers.thick ? {} : { thick0 }),
+		...(thick2 === numbers.thick ? {} : { thick2 }),
+		...(strands === 1 ? {} : { strands }),
+		...(wind === WIND ? {} : { wind }),
+		wavy: flag(s.wavy, PATH_STYLE.wavy, "Wavy"),
+		shape:
+			s.shape === undefined ? PATH_STYLE.shape : oneOf(s.shape, PATH_PIECES, "The kind of piece"),
+		close: flag(s.close, true, "Close gaps"),
+		...dyes(s, PATH_STYLE),
+		...(flag(s.across, false, "Colours across") ? { across: true as const } : {}),
+		...(strays ? { strays } : {}),
+		...(lie === "free" ? {} : { lie }),
+		...(off === OFF ? {} : { off }),
+		...(curves ? { curves } : {}),
+	};
+}
+
+/** `v` as a path's style, or why it is not one. */
+export function readStyle(
+	v: unknown,
+): { style: PathStyle; problem?: undefined } | { style?: undefined; problem: string } {
+	try {
+		return { style: styleIn(v) };
+	} catch (e) {
+		if (e instanceof Refused) return { problem: e.message };
+		throw e;
+	}
+}
+
+function pathOf(from: Loose): PathShape {
+	const seed = from.seed === undefined ? 0 : number(from.seed, [0, SEEDS - 1, 1], "The seed");
 	const face = from.face === undefined ? ([0, 0, 1] as Vec) : vec(from.face, AXIS, "The facing");
 	const pts = list(from.pts, FLOW_COUNTS.points, "Points");
 	return {
@@ -539,6 +673,10 @@ function pathOf(from: Loose): PathShape {
 			const lean = q.lean === undefined ? 0 : number(q.lean, LEAN, "A point's lean");
 			const thick =
 				q.thick === undefined ? 1 : number(q.thick, [0.05, 20, STUDS], "A point's thickness");
+			const piece =
+				q.piece === undefined ? 1 : number(q.piece, [0.25, 4, STUDS], "A point's pieces");
+			const pen = q.pen === undefined ? undefined : vec(q.pen, [-1, 1, 0.01], "A point's pen");
+			const hue = q.hue === undefined ? undefined : number(q.hue, T, "A point's colour");
 			return {
 				p: vec(q.p, PLACE, "A point"),
 				...(n?.some((x) => Math.abs(x) > 1e-3) ? { n } : {}),
@@ -548,22 +686,16 @@ function pathOf(from: Loose): PathShape {
 				...(roll ? { roll } : {}),
 				...(lean ? { lean } : {}),
 				...(thick === 1 ? {} : { thick }),
+				...(piece === 1 ? {} : { piece }),
+				...(hue === undefined ? {} : { hue }),
+				...(pen ? { pen } : {}),
 			};
 		}),
 		...(flag(from.closed, false, "Closed") ? { closed: true } : {}),
 		face: face.every((v) => Math.abs(v) < 1e-3) ? [0, 0, 1] : face,
+		...(seed ? { seed } : {}),
 		...(from.on === undefined ? {} : { on: liesOn(from.on, pts.length) }),
-		s: {
-			...numbersOf(s, PATH_RANGES, PATH_STYLE),
-			...(strands === 1 ? {} : { strands }),
-			...(wind === WIND ? {} : { wind }),
-			wavy: flag(s.wavy, PATH_STYLE.wavy, "Wavy"),
-			shape:
-				s.shape === undefined ? PATH_STYLE.shape : oneOf(s.shape, PATH_PIECES, "The kind of piece"),
-			close: flag(s.close, true, "Close gaps"),
-			...dyes(s, PATH_STYLE),
-			...(curves ? { curves } : {}),
-		},
+		s: styleIn(from.s ?? {}),
 	};
 }
 

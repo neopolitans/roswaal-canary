@@ -10,8 +10,9 @@ import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { useAway } from "../BarChips.jsx";
 import { KeyMark, useAlone } from "./alone.jsx";
 import { GridFar } from "./GridFar.jsx";
+import { useHand, useModeForm, useToolsAt } from "./modeForm.js";
 import { studsSaid } from "./overlay.js";
-import { type SizeOf, sizeSaid, useSizeDrag } from "./SizeNumber.jsx";
+import { type SizeOf, SizeTall, sizeSaid, useSizeDrag } from "./SizeNumber.jsx";
 
 /** A chip of the row. Without `label` shown it is its icon alone. */
 export function RowChip({
@@ -66,6 +67,173 @@ export function Joined({ label, children }: { label: string; children: ReactNode
 		<span className="vp-joined" role="group" aria-label={label}>
 			{children}
 		</span>
+	);
+}
+
+/** One thing in the bar at a side: large, with its name under it. */
+export function SideTile({
+	icon,
+	face,
+	label,
+	title,
+	keys,
+	on,
+	more,
+	done,
+	disabled,
+	anchor,
+	onClick,
+}: {
+	icon?: IconName;
+	face?: ReactNode;
+	label: string;
+	title: string;
+	keys?: string;
+	/** Left out, it is a press and not a switch. */
+	on?: boolean;
+	/** It opens something. */
+	more?: boolean;
+	/** The way out, filled. */
+	done?: boolean;
+	disabled?: boolean;
+	anchor?: React.RefObject<HTMLButtonElement | null>;
+	onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+}) {
+	return (
+		<button
+			ref={anchor}
+			type="button"
+			className={cx("vp-side-tile", on && "on", done && "vp-side-done")}
+			title={keys ? `${title} (${keys})` : title}
+			aria-label={label}
+			aria-pressed={more ? undefined : on}
+			aria-haspopup={more ? "menu" : undefined}
+			aria-keyshortcuts={keys}
+			disabled={disabled}
+			onClick={onClick}
+		>
+			{face ?? (icon && <Icon name={icon} size={24} />)}
+			<span>{label}</span>
+			{keys && <KeyMark keys={keys} />}
+		</button>
+	);
+}
+
+/** The last colours, each taken again with a press, in the bar at a side. */
+export function SideDyes({
+	last,
+}: {
+	last: readonly { key: string; paint: string; take: () => void }[];
+}) {
+	if (last.length === 0) return null;
+	return (
+		<span className="vp-side-dyes">
+			{last.map(({ key, paint, take }) => (
+				<button
+					key={key}
+					type="button"
+					title="Used before"
+					aria-label={`Colour used before, ${key}`}
+					onClick={take}
+				>
+					<i style={{ background: paint }} />
+				</button>
+			))}
+		</span>
+	);
+}
+
+/** The bars at the sides: the sizes under the hand that does not draw, and what is in hand under the one that does. */
+export function Sides({
+	sizes,
+	label,
+	children,
+}: {
+	sizes: readonly (SizeOf & { short?: string })[];
+	label: string;
+	children: ReactNode;
+}) {
+	const [hand] = useHand();
+	// What opens stands clear of them.
+	useLayoutEffect(() => {
+		const { style } = document.documentElement;
+		style.setProperty("--side-now", "84px");
+		return () => {
+			style.removeProperty("--side-now");
+		};
+	}, []);
+	return (
+		<>
+			{sizes.length > 0 && (
+				<div className={cx("vp-side", hand === "right" ? "vp-side--left" : "vp-side--right")}>
+					<div className="vp-side-bar">
+						{sizes.map((size) => (
+							<SizeTall key={size.label} {...size} />
+						))}
+					</div>
+				</div>
+			)}
+			<div className={cx("vp-side", hand === "right" ? "vp-side--right" : "vp-side--left")}>
+				<div className="vp-side-bar" role="toolbar" aria-orientation="vertical" aria-label={label}>
+					{children}
+				</div>
+			</div>
+		</>
+	);
+}
+
+/** Where the tools stand and which hand draws: with what of the pen is used. */
+export function HandSettings() {
+	const { phone } = useModeForm();
+	const [at, setAt] = useToolsAt();
+	const [hand, setHand] = useHand();
+	const row = <T extends string>(
+		name: string,
+		ways: readonly (readonly [T, string])[],
+		now: T,
+		set: (to: T) => void,
+	) => (
+		<div className="mode-setting">
+			<span className="shapes-name">{name}</span>
+			<div className="segmented mode-tabs" role="radiogroup" aria-label={name}>
+				{ways.map(([id, label]) => (
+					<button
+						key={id}
+						type="button"
+						role="radio"
+						aria-checked={id === now}
+						className={cx(id === now && "on")}
+						onClick={() => set(id)}
+					>
+						{label}
+					</button>
+				))}
+			</div>
+		</div>
+	);
+	return (
+		<>
+			{!phone &&
+				row(
+					"Tools",
+					[
+						["auto", "Automatic"],
+						["sides", "At the sides"],
+						["row", "In a row"],
+					],
+					at,
+					setAt,
+				)}
+			{row(
+				"Drawing hand",
+				[
+					["left", "Left"],
+					["right", "Right"],
+				],
+				hand,
+				setHand,
+			)}
+		</>
 	);
 }
 
@@ -170,6 +338,7 @@ export function ModePanel<T extends string>({
 	tabs,
 	tab,
 	onTab,
+	across,
 	onClose,
 	children,
 }: {
@@ -178,19 +347,28 @@ export function ModePanel<T extends string>({
 	tabs?: readonly (readonly [T, string])[];
 	tab?: T;
 	onTab?: (tab: T) => void;
+	/** On the side of the hand that does not draw, off what is worked on. */
+	across?: boolean;
 	onClose: () => void;
 	children: ReactNode;
 }) {
+	const { finger, phone } = useModeForm();
+	const [hand] = useHand();
+	const left = (hand === "left") !== (across ?? false);
 	// The View chip and the grid's stand clear of it.
 	useLayoutEffect(() => {
+		if (left || phone) return;
 		const { style } = document.documentElement;
-		style.setProperty("--panel-now", "300px");
+		style.setProperty("--panel-now", `calc(${finger ? "340px" : "300px"} + var(--side-now, 0px))`);
 		return () => {
 			style.removeProperty("--panel-now");
 		};
-	}, []);
+	}, [left, finger, phone]);
 	return (
-		<section className="card shapes-drawer mode-panel" aria-label={title}>
+		<section
+			className={cx("card shapes-drawer mode-panel", left && "mode-panel--left")}
+			aria-label={title}
+		>
 			<header className="card-head">
 				<span className="card-title">{title}</span>
 				<span className="card-slot">{sub && <span className="card-sub">{sub}</span>}</span>

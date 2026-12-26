@@ -1337,7 +1337,8 @@ export class SketchSession {
 		this.tidied = null;
 		const { book } = this;
 		const was = book.step(which);
-		if (!was) return;
+		if (!was)
+			return this.say(which === "undo" ? "Nothing more to undo" : "Nothing to redo", STEP_SAID);
 		if (isAir(this.on)) this.lookAir();
 		const now = book.sketch;
 		const [gone, come] = [linesGone(was, now), linesGone(now, was)];

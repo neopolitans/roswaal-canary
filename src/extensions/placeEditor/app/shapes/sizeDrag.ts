@@ -20,7 +20,10 @@ export class SizeDrag {
 	private share: number;
 	private last: number;
 
-	/** `long`: how many pixels the whole range is; `y`: the middle of what was pressed. */
+	/**
+	 * `long`: how many pixels the whole range is; `y`: the middle of what was
+	 * pressed. One that stands gives how far up as `x`, and how far across as `y`.
+	 */
 	constructor(
 		value: number,
 		private readonly range: readonly [number, number],

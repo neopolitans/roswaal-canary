@@ -1562,18 +1562,6 @@
 	border-color: var(--four-black);
 }
 
-.vp-mode-said {
-	padding: 6px 12px;
-	font-size: var(--text-sm);
-	font-weight: 600;
-	color: var(--fg);
-	background: var(--bg-panel);
-	border: 1px solid var(--border);
-	border-radius: var(--radius-md);
-	box-shadow: var(--shadow-raised);
-	pointer-events: none;
-}
-
 /* Over the view and under the bar, whose popovers open over it. */
 .shapes-mode--desk {
 	z-index: 4;
@@ -1585,7 +1573,7 @@
 	/* Beside Properties where that is open. */
 	right: calc(
 		var(--edge) + var(--right-w, 0px) + min(var(--edge), var(--right-w, 0px)) +
-			env(safe-area-inset-right, 0px)
+			var(--side-now, 0px) + env(safe-area-inset-right, 0px)
 	);
 	width: 300px;
 	max-height: calc(100% - var(--chrome-top) - 128px);
@@ -1743,4 +1731,326 @@
 [data-held="zoom"],
 [data-held="zoom"] * {
 	cursor: zoom-in !important;
+}
+
+/* What is said where the hand is: AtHand.tsx. Over everything, and in no
+   pointer's way. */
+.vp-at-hand {
+	position: fixed;
+	top: 0;
+	left: 0;
+	z-index: 68;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	max-width: 340px;
+	padding: 6px 11px;
+	font-size: var(--text-md);
+	font-weight: 600;
+	line-height: 1.3;
+	color: #f2f4f7;
+	background: rgb(18 20 24 / 0.9);
+	border: 1px solid rgb(255 255 255 / 0.16);
+	border-radius: var(--radius-md);
+	box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
+	opacity: 0;
+	visibility: hidden;
+	transition:
+		opacity 140ms,
+		visibility 0s 140ms;
+	pointer-events: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.vp-at-hand.shown {
+	opacity: 1;
+	visibility: visible;
+	transition: opacity 80ms;
+}
+
+.vp-at-hand.warns {
+	border-color: var(--warning);
+}
+
+.vp-at-hand > i {
+	flex: none;
+	width: 26px;
+	height: 16px;
+	border: 1px solid rgb(255 255 255 / 0.45);
+	border-radius: 4px;
+}
+
+/* A bar at each side, for a pen or a finger: modeParts.tsx. Between the View
+   chip and the foot; with sticks, over them. */
+.vp-side {
+	position: absolute;
+	top: calc(var(--chrome-top) + 56px);
+	bottom: 76px;
+	display: flex;
+	align-items: center;
+	pointer-events: none;
+}
+
+.shapes-mode--finger .vp-side {
+	bottom: 226px;
+	align-items: flex-start;
+}
+
+.vp-side--left {
+	left: calc(
+		var(--edge) + var(--left-w, 0px) + min(var(--edge), var(--left-w, 0px)) +
+			env(safe-area-inset-left, 0px)
+	);
+}
+
+.vp-side--right {
+	right: calc(
+		var(--edge) + var(--right-w, 0px) + min(var(--edge), var(--right-w, 0px)) +
+			env(safe-area-inset-right, 0px)
+	);
+}
+
+.vp-side-bar {
+	box-sizing: border-box;
+	display: grid;
+	justify-items: center;
+	gap: 4px;
+	width: 74px;
+	max-height: 100%;
+	padding: 5px;
+	overflow: auto;
+	scrollbar-width: none;
+	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+	pointer-events: auto;
+}
+
+/* The bubble of a size stands out of it. */
+.vp-side-bar:has(.vp-tall) {
+	overflow: visible;
+}
+
+.shapes-mode .vp-side-tile {
+	position: relative;
+	display: grid;
+	place-items: center;
+	align-content: center;
+	gap: 4px;
+	width: 62px;
+	height: 56px;
+	padding: 0 2px;
+	font-size: 11px;
+	line-height: 13px;
+	background: none;
+	border: 0;
+	border-radius: var(--radius-sm);
+}
+
+.vp-side-tile > span {
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.vp-side-tile > canvas {
+	width: 54px;
+	height: 22px;
+}
+
+@media (hover: hover) {
+	.shapes-mode .vp-side-tile:hover:not(:disabled) {
+		background: color-mix(in srgb, var(--fg) 12%, var(--bg-panel));
+	}
+}
+
+.shapes-mode .vp-side-tile.on {
+	background: color-mix(in srgb, var(--accent) 24%, var(--bg-panel));
+}
+
+.shapes-mode .vp-side-tile.vp-side-done {
+	margin-top: 6px;
+	font-weight: 600;
+	color: #fff;
+	background: var(--accent);
+}
+
+.vp-side-paint {
+	width: 44px;
+	height: 24px;
+	box-sizing: border-box;
+	border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent);
+	border-radius: var(--radius-sm);
+}
+
+.vp-side-dyes {
+	display: grid;
+}
+
+.vp-side-dyes > button {
+	display: grid;
+	place-items: center;
+	width: 62px;
+	height: 44px;
+	padding: 0;
+	background: none;
+	border: 0;
+}
+
+.vp-side-dyes i {
+	width: 30px;
+	height: 30px;
+	box-sizing: border-box;
+	border: 1px solid color-mix(in srgb, var(--fg) 30%, transparent);
+	border-radius: 50%;
+}
+
+.vp-side-dyes > button:hover i {
+	outline: 2px solid var(--fg-muted);
+	outline-offset: 1px;
+}
+
+/* A size that stands: its name, a thin track in a strip a thumb wide, and what it is. */
+.vp-tall {
+	position: relative;
+	width: 62px;
+}
+
+.vp-tall + .vp-tall {
+	margin-top: 4px;
+	padding-top: 6px;
+	border-top: 1px solid var(--border);
+}
+
+.vp-tall-slide {
+	display: grid;
+	justify-items: center;
+	gap: 6px;
+	padding: 4px 0;
+	font-size: 12px;
+	border-radius: var(--radius-sm);
+	cursor: ns-resize;
+	touch-action: none;
+}
+
+.vp-tall-slide:focus-visible {
+	outline: 2px solid var(--accent);
+}
+
+.vp-tall-name {
+	color: var(--fg-muted);
+}
+
+.vp-tall-track {
+	position: relative;
+	width: 14px;
+	height: clamp(80px, calc((100vh - 430px) / 2), 190px);
+	overflow: hidden;
+	background: var(--bg-input);
+	border: 1px solid var(--border);
+	border-radius: 7px;
+}
+
+.shapes-mode--finger .vp-tall-track {
+	height: clamp(70px, calc((100vh - 500px) / 2), 170px);
+}
+
+.vp-tall-track > i {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	height: calc(var(--num-f) * 100%);
+	background: var(--accent);
+}
+
+.vp-tall-said {
+	font-size: var(--text-md);
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.vp-tall .vp-size-said,
+.vp-tall-typed.vp-num {
+	bottom: auto;
+	top: 50%;
+	left: calc(100% + 16px);
+	transform: translateY(-50%);
+}
+
+.vp-tall-typed.vp-num {
+	position: absolute;
+	z-index: 6;
+	height: 44px;
+}
+
+.vp-side--right :is(.vp-tall .vp-size-said, .vp-tall-typed.vp-num) {
+	right: calc(100% + 16px);
+	left: auto;
+}
+
+.shapes-mode--finger .vp-tall-typed .vp-num-typed,
+.shapes-mode--finger .vp-num .num-field {
+	height: 36px;
+	font-size: 16px;
+}
+
+/* The other hand's panel. */
+.mode-panel.mode-panel--left {
+	right: auto;
+	left: calc(
+		var(--edge) + var(--left-w, 0px) + min(var(--edge), var(--left-w, 0px)) +
+			var(--side-now, 0px) + env(safe-area-inset-left, 0px)
+	);
+}
+
+.shapes-mode--finger .mode-panel {
+	width: 340px;
+}
+
+.mode-body {
+	display: grid;
+	gap: 8px;
+	min-height: 0;
+	overflow-y: auto;
+}
+
+.mode-body > .vp-num {
+	justify-content: space-between;
+	--vp-row: 44px;
+	box-shadow: none;
+}
+
+.mode-body > .vp-num :is(.num-field, .vp-num-typed) {
+	width: 190px;
+}
+
+.mode-setting {
+	display: grid;
+	gap: 4px;
+}
+
+.vp-row:empty {
+	display: none;
+}
+
+/* Done stays in sight where the bar is longer than its room. */
+.shapes-mode .vp-side-tile.vp-side-done {
+	position: sticky;
+	bottom: 0;
+	z-index: 1;
+	box-shadow: 0 0 0 5px var(--bg-panel);
+}
+
+.shapes-mode--finger .vp-side-tile {
+	height: clamp(46px, calc((100vh - 352px) / 9 - 4px), 58px);
+}
+
+/* A finger has no keys to be told of. */
+.vp-dock--finger .shapes-key,
+.shapes-mode--finger.shapes-mode--desk .shapes-key {
+	display: none;
 }

@@ -123,7 +123,6 @@ export function ShapesCard({
 	const desk = session.roomy;
 	useBeside(session, box, card, fixed, `${pick}/${JSON.stringify(at)}/${f?.type}/${state.open}`);
 	if (!f) return null;
-	const ring = f.type === "rings" && at.parts.length > 0 ? at.parts[0] : -1;
 	const move = (e: PointerEvent) => {
 		if (held.current?.id !== e.pointerId) return;
 		onCard({
@@ -181,6 +180,29 @@ export function ShapesCard({
 					{desk ? <Icon name="close" size={16} /> : "Done"}
 				</button>
 			</header>
+			<PickedBody session={session} state={state}>
+				{children}
+			</PickedBody>
+		</section>
+	);
+}
+
+/** What is picked: its numbers, what else is to be set of it, and what can be done with it. */
+export function PickedBody({
+	session,
+	state,
+	children,
+}: {
+	session: ShapesSession;
+	state: ShapesState;
+	children?: ReactNode;
+}) {
+	const { shapes, pick, at } = state;
+	const f = shapes[pick];
+	if (!f) return null;
+	const ring = f.type === "rings" && at.parts.length > 0 ? at.parts[0] : -1;
+	return (
+		<>
 			<div className="shapes-numbers">
 				{numbersOf(f, at).map((number) => (
 					<NumberBox key={number.label} number={number} session={session} />
@@ -201,7 +223,7 @@ export function ShapesCard({
 			{ring >= 0 && f.type === "rings" && (
 				<RingOutline session={session} state={state} f={f} ring={ring} />
 			)}
-		</section>
+		</>
 	);
 }
 

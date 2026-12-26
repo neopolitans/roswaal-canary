@@ -293,6 +293,7 @@ export function GradientEditor(props: SequenceEditorProps<ColorKeypoint>) {
 					value={picking}
 					label={`Stop ${at + 1}`}
 					anchor={swatch.current}
+					form="compact"
 					onChange={(to) => edit.show(colourTo(to))}
 					onCancel={() => {
 						setPicking(null);

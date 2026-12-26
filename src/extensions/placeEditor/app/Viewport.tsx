@@ -22,8 +22,9 @@ import { createPortal } from "react-dom";
 import { api } from "../../../app/api.js";
 import { PanelHead } from "../../../app/Cards.jsx";
 import { useCaptureOn } from "../../../app/captureOn.js";
+import { offerColours } from "../../../app/colourSource.js";
 import { cx } from "../../../app/cx.js";
-import { onEffectPreview } from "../../../app/effectPreview.js";
+import { onColourPreview, onEffectPreview } from "../../../app/effectPreview.js";
 import { setEffectsView } from "../../../app/effectsView.js";
 import { isHierarchyAction } from "../../../app/hierarchySelect.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
@@ -303,6 +304,9 @@ export function Viewport({
 	useEffect(() => () => setEffectsView(controller, null), [controller]);
 	// A gradient or a curve dragged in Properties, drawn as it goes.
 	useEffect(() => onEffectPreview((preview) => controller.previewEffect(preview)), [controller]);
+	// So is a colour being picked; and the picker's dropper takes one from the view.
+	useEffect(() => onColourPreview((preview) => controller.previewColour(preview)), [controller]);
+	useEffect(() => offerColours(controller.colours), [controller]);
 	// The scene drawn, as the host sent it, with its file and outline: an edit
 	// sends what changed since, and its answer carries that (`sceneDrawn.ts`).
 	const drawn = useRef<DrawnIn<ViewportController> | null>(null);

@@ -5,7 +5,8 @@
  * `Viewport` component lends it a canvas while the tab is in front.
  */
 
-import type { EffectPreview } from "../../../../app/effectPreview.js";
+import type { ColourSource } from "../../../../app/colourSource.js";
+import type { ColourPreview, EffectPreview } from "../../../../app/effectPreview.js";
 import {
 	type HierarchyAction,
 	hierarchyPick,
@@ -140,6 +141,7 @@ import {
 	viewNdc,
 	viewPixel,
 } from "./capture.js";
+import { colourOfRow, coloursUsed, Recoloured } from "./colourRows.js";
 import { DeepShot } from "./deepShot.js";
 import {
 	DepthChoice,
@@ -1400,6 +1402,52 @@ export class ViewportController {
 		if (view.retuneEffects(effects)) this.redraw();
 	}
 
+	/** The scene with a colour being picked on it, while it is; null, none is. */
+	private recoloured: Recoloured | null = null;
+
+	/**
+	 * A part's colour as it is picked in Properties, on the instances it is
+	 * of; null, each as the place has it. As `previewEffect`: drawn over the
+	 * scene there is, and the place given once it is written takes over. A
+	 * colour that is no part's own, a light's or the sky's, is not shown
+	 * until then.
+	 */
+	previewColour(preview: ColourPreview | null): void {
+		const { view, place } = this;
+		const was = this.recoloured;
+		if (!view || !place || this.drag || (!preview && !was)) return;
+		if (!preview) {
+			this.recoloured = null;
+			if (!was || was.of !== place) return;
+			if (!view.moveRows?.(place, was.ids, was.touched)) view.setScene(place, true);
+			this.redraw();
+			return;
+		}
+		if (preview.property !== "Color") return;
+		let now = was;
+		if (!now || now.of !== place || !preview.ids.every((id) => now?.asked.has(id)))
+			now = new Recoloured(place, preview.ids);
+		if (now.count === 0) return;
+		this.recoloured = now;
+		now.paint(preview.rgb, preview.transparency);
+		if (!view.moveRows?.(now.scene, now.ids, now.touched)) view.setScene(now.scene, true);
+		this.redraw();
+	}
+
+	/** What the colour picker's dropper and its Place colours ask of the view. */
+	readonly colours: ColourSource = {
+		box: () => this.canvas?.getBoundingClientRect() ?? new DOMRect(),
+		at: (x, y) => {
+			const { place } = this;
+			const box = this.colours.box();
+			if (!place || !this.onPicture(x - box.left, y - box.top, box)) return null;
+			const hit = rayHit(place, this.eye(), this.rayAt(x - box.left, y - box.top, box));
+			const rgb = hit && colourOfRow(place, hit.id);
+			return rgb ? { rgb, of: place.outline?.nodes[hit.id]?.[1] || "Part" } : null;
+		},
+		used: (most) => (this.place ? coloursUsed(this.place, most) : []),
+	};
+
 	/**
 	 * `whole`, the host's or a step ahead of it, in the view where the last one
 	 * given was: all of it, or what is isolated. `again`: the version drawn
@@ -1408,6 +1456,7 @@ export class ViewportController {
 	private drawPlace(view: ViewRenderer, whole: ViewportPlace, again = false): void {
 		const was = this.placeGiven ?? this.host ?? whole;
 		const drag = this.drag;
+		this.recoloured = null;
 		if (!again) {
 			// Made, or changed under it: the place as it now is.
 			if (this.state.tiling && !this.state.tiling.getState().making)

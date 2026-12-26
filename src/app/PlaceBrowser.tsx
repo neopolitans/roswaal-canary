@@ -26,6 +26,7 @@ import {
 } from "react";
 import { classIconOf, purposeColor, wearsClassIcon } from "../core/classIcons.js";
 import { errorMessage } from "../core/errorMessage.js";
+import { brickColorRgb } from "../core/rbx/brickColors.js";
 import {
 	assetIdOf,
 	classGlyph,
@@ -100,9 +101,11 @@ import {
 import { PanelHead, usePanelMenu } from "./Cards.jsx";
 import { ClassIcon as EngineIcon } from "./ClassIcon.jsx";
 import { ColourPicker } from "./ColourPicker.jsx";
-import type { Rgb } from "./colourMath.js";
+import { hexOfRgb, type Rgb } from "./colourMath.js";
+import { spokenColour } from "./colourNames.js";
 import { cx } from "./cx.js";
 import { ExplorerIcon } from "./ExplorerIcon.jsx";
+import { previewColour } from "./effectPreview.js";
 import { useEffectsView } from "./effectsView.js";
 import {
 	type HierarchyAction,
@@ -2853,6 +2856,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 			} catch (err) {
 				const message = errorMessage(err);
 				setRefused({ name: label, message });
+				previewColour(null);
 				const refusal = err instanceof PlaceRefusal ? err : null;
 				// Let go behind another change's refusal: that one's notice says so.
 				if (refusal?.reason !== "behind")
@@ -2870,7 +2874,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 		[here, read, onWritten, onRefused, info, target.name],
 	);
 	const commit = useCallback(
-		async (property: PlaceProperty, value: unknown, how?: SlideHow) => {
+		async (property: PlaceProperty, value: unknown, how?: SlideHow, beside?: Beside) => {
 			const edit = property.edit;
 			if (!edit) return;
 			// Shown at once where the value is of the field's own shape; a
@@ -2890,6 +2894,20 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 					{
 						label: property.name,
 						write: (s, index) => api.placeProperty(s, index, edit.stored, value),
+					},
+				]);
+				return;
+			}
+			const other = beside?.property.edit;
+			if (beside && other) {
+				await run(property.name, [
+					{
+						label: property.name,
+						write: (s, index) => api.placeProperty(s, index, edit.stored, value),
+					},
+					{
+						label: beside.property.name,
+						write: (s, index) => api.placeProperty(s, index, other.stored, beside.value),
 					},
 				]);
 				return;
@@ -3384,6 +3402,7 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 			} catch (err) {
 				const message = errorMessage(err);
 				setRefused({ name: row.name, message });
+				previewColour(null);
 				const refusal = err instanceof PlaceRefusal ? err : null;
 				if (refusal?.reason !== "behind")
 					onRefused?.(`${label} was not changed`, `${message} What was not written is as it was.`);
@@ -3882,6 +3901,12 @@ function holdStill(e: React.PointerEvent<HTMLElement>) {
 	window.addEventListener("pointercancel", back, true);
 }
 
+/** Another property of the instance, set with the first as one step: a colour's Transparency. */
+interface Beside {
+	property: PlaceProperty;
+	value: unknown;
+}
+
 /** What Properties needs to change values, when Enable Place Editing is on. */
 interface Edits {
 	busy: string | null;
@@ -3890,7 +3915,12 @@ interface Edits {
 	shown: { name: string; value: unknown } | null;
 	begin: () => Promise<boolean>;
 	/** `how` a slider changed it: a run of key presses on one property is one step to undo. */
-	commit: (property: PlaceProperty, value: unknown, how?: SlideHow) => Promise<void>;
+	commit: (
+		property: PlaceProperty,
+		value: unknown,
+		how?: SlideHow,
+		beside?: Beside,
+	) => Promise<void>;
 	/** Writes one setting of a Roswaal object, as its attribute. */
 	setRoswaal: (setting: RoswaalSetting, value: RoswaalValue, how?: SlideHow) => Promise<void>;
 	/** Applies a preset to a Roswaal object of a class: its settings written in one step. */
@@ -4112,7 +4142,8 @@ function Properties({
 											}
 											busy={edits.busy === p.name}
 											begin={edits.begin}
-											commit={(value, how) => edits.commit(p, value, how)}
+											commit={(value, how, beside) => edits.commit(p, value, how, beside)}
+											clear={p.edit.kind === "color" ? clearnessOf(p, properties) : undefined}
 											onGo={p.ref !== undefined ? () => onPick(p.ref!) : undefined}
 											range={sliderOf(className, p)}
 											items={owner === undefined ? undefined : [owner]}
@@ -4764,7 +4795,7 @@ export function RoswaalSettings({
 /** A value as it is first put in its field: a float to the digits it holds. */
 function fieldText(edit: PropertyEdit, type: string): string {
 	const v = edit.value;
-	if (edit.kind === "color") return (v as number[]).join(", ");
+	if (edit.kind === "color") return (v as number[]).map(Math.round).join(", ");
 	if (edit.kind === "number" && type === "Float32")
 		return String(Number((v as number).toPrecision(7)));
 	return String(v);
@@ -4785,9 +4816,19 @@ export function parseField(
 				.split(/[\s,]+/)
 				.filter(Boolean)
 				.map(Number);
-			return parts.length === 3 && parts.every((c) => Number.isInteger(c) && c >= 0 && c <= 255)
+			// A float keeps a fraction; one that goes past 1 is over 255 here.
+			const fits = (c: number) =>
+				c >= 0 &&
+				(edit.keeps ? Number.isFinite(c) : Number.isInteger(c)) &&
+				(c <= 255 || edit.keeps === "float");
+			return parts.length === 3 && parts.every(fits)
 				? { value: parts }
-				: { why: `${name} is three numbers from 0 to 255` };
+				: {
+						why:
+							edit.keeps === "float"
+								? `${name} is three numbers, 255 being 1`
+								: `${name} is three numbers from 0 to 255`,
+					};
 		}
 		default: {
 			const n = Number(t);
@@ -4799,7 +4840,24 @@ export function parseField(
 	}
 }
 
-const hexOf = (rgb: number[]) => `#${rgb.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+/** The transparency a colour property is seen through, by its name; "" where a class calls it that alone. */
+const CLEARNESS =
+	/^(Fill|Outline|Surface|Background|TextStroke|Text|Image|ScrollBarImage|Placeholder)?Color3?$/;
+
+/** The Transparency that goes with a colour of the same instance, where it has one that can be changed. */
+export function clearnessOf(
+	p: PlaceProperty,
+	all: readonly PlaceProperty[],
+): PlaceProperty | undefined {
+	const of = CLEARNESS.exec(p.name);
+	if (!of || p.category === "Attributes") return undefined;
+	return all.find(
+		(one) =>
+			one.name === `${of[1] ?? ""}Transparency` &&
+			one.edit?.kind === "number" &&
+			!one.edit.attribute,
+	);
+}
 
 /** A component as it is first put in its field: whole, or a float to the digits it holds. */
 const componentText = (n: number, whole: boolean) =>
@@ -5082,12 +5140,15 @@ function PropEditor({
 	ownerName,
 	mixed = false,
 	mixedParts,
+	clear,
 }: {
 	property: PlaceProperty;
 	edit: PropertyEdit;
 	busy: boolean;
 	begin: () => Promise<boolean>;
-	commit: (value: unknown, how?: SlideHow) => Promise<void>;
+	commit: (value: unknown, how?: SlideHow, beside?: Beside) => Promise<void>;
+	/** For a colour: the Transparency picked with it, as its opacity. */
+	clear?: PlaceProperty;
 	/** For a reference that points at something: go to it, as one that cannot be changed does. */
 	onGo?: () => void;
 	/** For a number drawn as a slider: the range its field fills across. */
@@ -5120,19 +5181,14 @@ function PropEditor({
 	// A DataModel row is being dragged over this reference, or was refused by it.
 	const [dropOver, setDropOver] = useState(false);
 	const [refused, setRefused] = useState<string | null>(null);
-	// The colour picker is open, from this swatch.
-	const swatch = useRef<HTMLButtonElement>(null);
-	const [picking, setPicking] = useState(false);
-	// A colour picked, shown on the swatch while it is written.
-	const [pickedColour, setPickedColour] = useState<Rgb | null>(null);
 	// A slider typed over: it takes the focus back when its field is done.
 	const typed = useRef(false);
 
 	/** Asks, then writes; false when the change was not allowed. */
 	const write = useCallback(
-		async (value: unknown) => {
+		async (value: unknown, beside?: Beside) => {
 			if (busy || !(await begin())) return false;
-			await commit(value);
+			await commit(value, undefined, beside);
 			return true;
 		},
 		[busy, begin, commit],
@@ -5426,39 +5482,15 @@ function PropEditor({
 
 	return (
 		<>
-			{edit.kind === "color" && (
-				// Roswaal's own picker, not the browser's: iPadOS Safari's closed
-				// Safari outright when this row was disabled or drawn afresh under
-				// it (rc.23). Nothing is written while it is open; Done writes once,
-				// through `write`, which asks first where nothing has been changed yet.
-				<button
-					ref={swatch}
-					type="button"
-					className={cx("place-colour", mixed && !pickedColour && "place-colour-mixed")}
-					style={
-						{ "--swatch": hexOf(pickedColour ?? (edit.value as number[])) } as React.CSSProperties
-					}
-					disabled={busy}
-					title={`Pick ${property.name}`}
-					aria-label={`Pick ${property.name}`}
-					aria-haspopup="dialog"
-					aria-expanded={picking}
-					onClick={() => setPicking(true)}
-				/>
-			)}
-			{picking && (
-				<ColourPicker
-					value={edit.value as number[]}
-					label={property.name}
-					anchor={swatch.current}
-					onCancel={() => setPicking(false)}
-					onCommit={(rgb) => {
-						setPicking(false);
-						// Of several that differ, the one shown is set on every one too.
-						if (!mixed && rgb.join() === (edit.value as number[]).join()) return;
-						setPickedColour(rgb);
-						void write(rgb).finally(() => setPickedColour(null));
-					}}
+			{(edit.kind === "color" || edit.kind === "brickcolor") && (
+				<ColourButton
+					property={property}
+					edit={edit}
+					busy={busy}
+					mixed={mixed}
+					items={items}
+					clear={clear}
+					write={write}
 				/>
 			)}
 			<TextEditor
@@ -5472,6 +5504,111 @@ function PropEditor({
 				write={write}
 				onDone={editing ? () => setEditing(false) : undefined}
 			/>
+		</>
+	);
+}
+
+/**
+ * A colour's swatch, which opens the picker beside the panel. The 3D view
+ * shows what is picked as it goes; Done writes it once, through `write`,
+ * which asks first where nothing has been changed yet, and Cancel puts the
+ * view back. A BrickColor is picked by its number.
+ */
+function ColourButton({
+	property,
+	edit,
+	busy,
+	mixed,
+	items,
+	clear,
+	write,
+}: {
+	property: PlaceProperty;
+	edit: PropertyEdit;
+	busy: boolean;
+	mixed: boolean;
+	items?: readonly number[];
+	clear?: PlaceProperty;
+	write: (value: unknown, beside?: Beside) => Promise<boolean>;
+}) {
+	const button = useRef<HTMLButtonElement>(null);
+	const [picking, setPicking] = useState(false);
+	/** Picked, or being picked: shown on the swatch until the place has it. */
+	const [shown, setShown] = useState<Rgb | null>(null);
+	const brick = edit.kind === "brickcolor" ? (edit.value as number) : undefined;
+	const value =
+		brick === undefined
+			? (edit.value as number[])
+			: (brickColorRgb(brick) ?? [0.64, 0.64, 0.65]).map((c) => Math.round(c * 255));
+	const seen = clear ? 1 - (clear.edit?.value as number) : undefined;
+	const letGo = () => {
+		setShown(null);
+		previewColour(null);
+	};
+	const attribute = edit.attribute === true;
+	// Gone with the picker open: the row is another instance's now.
+	const open = useRef(false);
+	open.current = picking;
+	useEffect(
+		() => () => {
+			if (open.current) previewColour(null);
+		},
+		[],
+	);
+	return (
+		<>
+			<button
+				ref={button}
+				type="button"
+				className={cx("place-colour", mixed && !shown && "place-colour-mixed")}
+				style={{ "--swatch": hexOfRgb(shown ?? value) } as React.CSSProperties}
+				disabled={busy}
+				title={`Pick ${property.name}`}
+				aria-label={`Pick ${property.name}: ${mixed && !shown ? "values differ" : spokenColour(shown ?? value)}`}
+				aria-haspopup="dialog"
+				aria-expanded={picking}
+				onClick={() => setPicking(true)}
+			/>
+			{picking && (
+				<ColourPicker
+					value={value}
+					label={property.name}
+					anchor={button.current}
+					keeps={edit.keeps ?? "bytes"}
+					stores={attribute ? undefined : property.name}
+					brick={brick}
+					opacity={mixed ? undefined : seen}
+					onChange={(rgb, { opacity }) => {
+						setShown(rgb);
+						if (!attribute && items)
+							previewColour({
+								ids: items,
+								property: property.name,
+								rgb,
+								transparency: opacity === undefined ? undefined : 1 - opacity,
+							});
+					}}
+					onCancel={() => {
+						setPicking(false);
+						letGo();
+					}}
+					onCommit={(rgb, picked) => {
+						setPicking(false);
+						const to = brick === undefined ? rgb : picked.brick;
+						const beside =
+							clear && picked.opacity !== undefined && picked.opacity !== seen
+								? { property: clear, value: +(1 - picked.opacity).toFixed(2) }
+								: undefined;
+						const same = brick === undefined ? rgb.join() === value.join() : to === brick;
+						// Of several that differ, the one shown is set on every one too.
+						if (!mixed && same && !beside) return letGo();
+						setShown(rgb);
+						// Written, the scene on its way takes over from the preview;
+						// refused, `run` has let it go; not asked for, it goes here.
+						void write(to, beside).then((sent) => (sent ? setShown(null) : letGo()));
+					}}
+				/>
+			)}
 		</>
 	);
 }

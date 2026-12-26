@@ -1,0 +1,1015 @@
+/* Roswaal's colour picker (ColourPicker.tsx), its pages and its dropper.
+   Every size is a variable of .cp, so a restyle is that block and the one for
+   a finger. The colours shown are set on the elements themselves. */
+.cp-over-page {
+	position: fixed;
+	inset: 0;
+}
+
+.cp-place {
+	position: fixed;
+	max-width: calc(100vw - 16px);
+}
+
+.cp-place[hidden] {
+	display: none;
+}
+
+/* A phone, or no room beside: from the foot of the window, or, sideways, down
+   its side, so what is being changed stays in sight. */
+.cp-over-page--sheet > .cp-place {
+	inset-inline: 0;
+	margin-inline: auto;
+	width: 100%;
+	max-width: 460px;
+}
+
+.cp {
+	--cp-width: 288px;
+	--cp-wheel: 208px;
+	--cp-pad: 12px;
+	--cp-gap: 8px;
+	--cp-row: 28px;
+	--cp-swatch: 24px;
+	--cp-cell: 30px;
+	--cp-thumb: 18px;
+	--cp-text: var(--text-md);
+	--cp-small: var(--text-sm);
+	--cp-check: repeating-conic-gradient(#c9cdd3 0 25%, #fff 0 50%) 0 0 / 10px 10px;
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: var(--cp-gap);
+	width: var(--cp-width);
+	max-width: 100%;
+	max-height: var(--cp-room, 90vh);
+	box-sizing: border-box;
+	padding: var(--cp-pad) 0;
+	background: var(--bg-panel);
+	color: var(--fg);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--modal-radius, var(--radius-md));
+	box-shadow: var(--shadow-modal);
+	font-size: var(--cp-text);
+	animation: modal-in 140ms ease-out;
+}
+
+.cp--compact {
+	--cp-width: 264px;
+	--cp-wheel: 164px;
+}
+
+.cp--inline {
+	width: 100%;
+	max-height: none;
+	box-shadow: none;
+	animation: none;
+}
+
+.cp > * {
+	flex: none;
+	min-width: 0;
+	margin-inline: var(--cp-pad);
+}
+
+.cp button,
+.cp select {
+	touch-action: manipulation;
+}
+
+.cp :is(input:not([type="checkbox"]), select) {
+	min-width: 0;
+	min-height: var(--cp-row);
+	box-sizing: border-box;
+	padding: 0 7px;
+	background: var(--bg-input);
+	color: var(--fg);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-sm);
+	font: inherit;
+}
+
+.cp .tb {
+	min-height: var(--cp-row);
+}
+
+.cp :is(button, input, select):focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+
+/* -- Its head: before and after, what it is of and called, and its tools -- */
+.cp-place:not([hidden]) .cp-head {
+	touch-action: none;
+	cursor: grab;
+}
+
+.cp-over-page--sheet .cp-head {
+	cursor: default;
+}
+
+.cp-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.cp-compare {
+	display: flex;
+	flex: none;
+	width: calc(var(--cp-row) * 1.7);
+	height: calc(var(--cp-row) + 4px);
+	overflow: hidden;
+	background: repeating-conic-gradient(#c9cdd3 0 25%, #fff 0 50%) 0 0 / 10px 10px;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-sm);
+	forced-color-adjust: none;
+}
+
+.cp-compare > * {
+	flex: 1;
+	min-width: 0;
+	padding: 0;
+	border: 0;
+}
+
+.cp-compare > button {
+	cursor: pointer;
+}
+
+/* Before, a line, and after: two of one colour still read as two. */
+.cp-compare > span {
+	border-inline-start: 2px solid var(--bg-panel);
+}
+
+.cp .cp-compare > button:focus-visible {
+	outline: 2px solid #fff;
+	outline-offset: -4px;
+	box-shadow: inset 0 0 0 2px #000;
+}
+
+.cp-title {
+	flex: 1;
+	min-width: 0;
+	display: grid;
+	line-height: 1.3;
+}
+
+.cp-title > * {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.cp-title strong {
+	font-weight: 650;
+}
+
+.cp-title small {
+	margin-inline-start: 6px;
+	font-size: var(--cp-small);
+	font-variant-numeric: tabular-nums;
+}
+
+.cp-title small,
+.cp-title > span + span {
+	color: var(--fg-muted);
+	font-size: var(--cp-small);
+}
+
+.cp-tool {
+	display: inline-grid;
+	place-items: center;
+	flex: none;
+	width: calc(var(--cp-row) + 4px);
+	height: calc(var(--cp-row) + 4px);
+	padding: 0;
+	background: var(--bg-input);
+	color: var(--fg);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+}
+
+.cp-tool:hover {
+	background: color-mix(in srgb, var(--accent) 10%, var(--bg-input));
+}
+
+/* -- Choices side by side, the one in use filled, ringed and bolder -- */
+.segmented.cp-seg {
+	display: flex;
+}
+
+.segmented.cp-seg button {
+	flex: 1;
+	min-width: 0;
+	min-height: calc(var(--cp-row) - 6px);
+	padding: 0 6px;
+	font: inherit;
+	white-space: nowrap;
+}
+
+.segmented.cp-seg button.on {
+	color: var(--fg);
+	font-weight: 650;
+	box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* -- The page, which scrolls where the window is short -- */
+.cp > .cp-body {
+	flex: 0 1 auto;
+	display: flex;
+	flex-direction: column;
+	gap: var(--cp-gap);
+	min-height: 0;
+	margin-inline: 0;
+	padding: 2px var(--cp-pad);
+	overflow: hidden auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+}
+
+.cp-body > * {
+	flex: none;
+}
+
+/* -- The wheel -- */
+.cp-wheel {
+	position: relative;
+	width: min(var(--cp-wheel), 100%);
+	margin: calc(var(--cp-thumb) / 2 - 4px) auto;
+	aspect-ratio: 1;
+	border-radius: 50%;
+	touch-action: none;
+	cursor: crosshair;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+	forced-color-adjust: none;
+}
+
+/* Red at the top and round by the clock, white in the middle, and as dark as
+   the brightness: the sums hsvToFloat does, done by the browser. */
+.cp-wheel--disc {
+	background:
+		linear-gradient(rgb(0 0 0 / var(--cp-dark)), rgb(0 0 0 / var(--cp-dark))),
+		radial-gradient(closest-side, #fff, rgb(255 255 255 / 0)),
+		conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+	box-shadow: 0 0 0 1px var(--border-strong);
+}
+
+.cp-ring {
+	position: absolute;
+	inset: 0;
+	border-radius: 50%;
+	background: conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+	-webkit-mask: radial-gradient(closest-side, transparent 79.5%, #000 80.5%);
+	mask: radial-gradient(closest-side, transparent 79.5%, #000 80.5%);
+}
+
+.cp-triangle {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+}
+
+.cp-wheel--square {
+	width: 100%;
+	aspect-ratio: 1 / 0.62;
+	border-radius: var(--radius-sm);
+	background:
+		linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent),
+		var(--cp-hue);
+}
+
+/* White between two dark lines: one or the other stands out on any colour. */
+.cp-thumb {
+	position: absolute;
+	width: var(--cp-thumb);
+	height: var(--cp-thumb);
+	box-sizing: border-box;
+	border: 3px solid #fff;
+	border-radius: 50%;
+	outline: none;
+	box-shadow:
+		0 0 0 1.5px rgb(0 0 0 / 80%),
+		inset 0 0 0 1px rgb(0 0 0 / 80%);
+	transform: translate(-50%, -50%);
+	forced-color-adjust: none;
+}
+
+.cp-thumb:focus-visible {
+	box-shadow:
+		0 0 0 1.5px #000,
+		inset 0 0 0 1px #000,
+		0 0 0 4px #fff,
+		0 0 0 5.5px #000;
+}
+
+/* Slower than the hand: a wide pale ring round it. */
+.cp-thumb--fine {
+	box-shadow:
+		0 0 0 1.5px rgb(0 0 0 / 80%),
+		inset 0 0 0 1px rgb(0 0 0 / 80%),
+		0 0 0 9px rgb(255 255 255 / 45%),
+		0 0 0 10px rgb(0 0 0 / 55%);
+}
+
+/* -- The sliders -- */
+.cp-slides {
+	display: grid;
+	gap: calc(var(--cp-gap) - 2px);
+}
+
+.cp-slide-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--fg-muted);
+	font-size: var(--cp-small);
+}
+
+.cp-slide-head > b {
+	margin-inline-start: auto;
+	color: var(--fg);
+	font-weight: 650;
+	font-variant-numeric: tabular-nums;
+}
+
+.cp-over {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	color: var(--fg);
+	cursor: pointer;
+}
+
+.cp-over > input {
+	margin: 0;
+	accent-color: var(--accent);
+}
+
+.cp-slide-row {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--cp-thumb) / 2 + 2px);
+}
+
+.cp-step {
+	display: inline-grid;
+	place-items: center;
+	flex: none;
+	width: calc(var(--cp-row) - 4px);
+	height: calc(var(--cp-row) - 4px);
+	padding: 0;
+	background: var(--bg-input);
+	color: var(--fg);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+}
+
+.cp-step:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+.cp-track {
+	position: relative;
+	flex: 1;
+	min-width: 0;
+	height: var(--cp-row);
+	touch-action: none;
+	cursor: ew-resize;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+	forced-color-adjust: none;
+}
+
+.cp-track::before {
+	content: "";
+	position: absolute;
+	inset: calc(50% - var(--cp-thumb) / 3) 0;
+	margin-inline: calc(var(--cp-thumb) / -3);
+	border-radius: 999px;
+	background: var(--cp-track);
+	box-shadow: 0 0 0 1px var(--border-strong);
+}
+
+.cp-track > .cp-thumb {
+	top: 50%;
+}
+
+.cp-mark {
+	position: absolute;
+	top: 2px;
+	bottom: 2px;
+	width: 2px;
+	margin-inline-start: -1px;
+	background: var(--fg);
+}
+
+.cp-more {
+	justify-self: start;
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	min-height: calc(var(--cp-row) - 4px);
+	padding: 0 4px;
+	background: none;
+	border: 0;
+	border-radius: var(--radius-xs);
+	color: var(--fg-muted);
+	font: inherit;
+	font-size: var(--cp-small);
+	cursor: pointer;
+}
+
+.cp-more:hover {
+	color: var(--fg);
+}
+
+/* -- The numbers -- */
+.cp-fields {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+}
+
+.cp-fields > .cp-seg {
+	flex: 1 1 96px;
+}
+
+.cp-field {
+	position: relative;
+	flex: 1 1 50px;
+	display: flex;
+	min-width: 0;
+}
+
+.cp-field > span,
+.cp-field > i {
+	position: absolute;
+	top: 50%;
+	transform: translateY(-50%);
+	color: var(--fg-muted);
+	font-style: normal;
+	font-size: var(--cp-small);
+	pointer-events: none;
+}
+
+.cp-field > span {
+	left: 7px;
+}
+
+.cp-field > i {
+	right: 6px;
+}
+
+.cp .cp-field > input {
+	flex: 1;
+	width: 0;
+	padding: 0 4px 0 19px;
+	font-variant-numeric: tabular-nums;
+}
+
+.cp-field--hex {
+	flex: 1 1 78px;
+}
+
+.cp .cp-field--bad > input {
+	border-style: dashed;
+	border-color: var(--danger, #d3493f);
+}
+
+.cp-line {
+	display: flex;
+	gap: 6px;
+}
+
+.cp-line > select {
+	flex: 1;
+}
+
+.cp-code {
+	display: block;
+	padding: 6px 8px;
+	background: var(--bg-input);
+	border: 1px dashed var(--border-strong);
+	border-radius: var(--radius-sm);
+	font: var(--cp-small) / 1.5 "Cascadia Mono", Consolas, monospace;
+	overflow-wrap: anywhere;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.cp-note {
+	margin: 0;
+	color: var(--fg-muted);
+	font-size: var(--cp-small);
+	min-height: 1.4em;
+}
+
+.cp-note--said:empty {
+	display: none;
+}
+
+.cp-stores {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: center;
+	gap: 4px 10px;
+	margin: 0;
+	padding-top: var(--cp-gap);
+	border-top: 1px solid var(--border);
+}
+
+.cp-stores dt {
+	color: var(--fg-muted);
+}
+
+.cp-stores dd {
+	margin: 0;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
+.cp-stores .tb {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.cp-stores .tb > i {
+	width: 14px;
+	height: 14px;
+	border: 1px solid var(--border-strong);
+	border-radius: 50%;
+	forced-color-adjust: none;
+}
+
+/* -- Named -- */
+.cp-search {
+	display: flex;
+	gap: 6px;
+}
+
+.cp-search > input {
+	flex: 1;
+	width: 0;
+}
+
+.cp-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(var(--cp-cell), 1fr));
+	gap: 3px;
+	max-height: 250px;
+	padding: 3px;
+	margin: 0 -3px;
+	overflow: hidden auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+}
+
+.cp-cell {
+	display: grid;
+	place-items: center;
+	height: var(--cp-cell);
+	padding: 0;
+	border: 1px solid rgb(128 128 128 / 55%);
+	border-radius: var(--radius-xs);
+	cursor: pointer;
+	forced-color-adjust: none;
+}
+
+.cp-cell--on {
+	border: 2px solid var(--fg);
+}
+
+.cp .cp-cell:focus-visible {
+	outline: 2px solid var(--fg);
+	outline-offset: 1px;
+}
+
+/* -- Swatches -- */
+.cp-swatches {
+	display: grid;
+	gap: 4px;
+	padding-top: var(--cp-gap);
+	border-top: 1px solid var(--border);
+}
+
+.cp--compact .cp-swatches {
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: center;
+	gap: 6px;
+}
+
+/* The caller's own are the first choice there: each in sight at once. */
+.cp--compact .cp-swatches--own {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.cp--compact .cp-swatches--own > select {
+	justify-self: start;
+}
+
+.cp-swatch-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	min-height: calc(var(--cp-swatch) + 4px);
+	max-height: calc((var(--cp-swatch) + 4px) * 2);
+	overflow: hidden auto;
+	scrollbar-width: thin;
+}
+
+.cp-swatch {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: calc(var(--cp-swatch) + 4px);
+	height: calc(var(--cp-swatch) + 4px);
+	padding: 0;
+	background: none;
+	border: 0;
+	border-radius: var(--radius-sm);
+	color: var(--fg);
+	cursor: pointer;
+}
+
+.cp-swatch > i {
+	display: grid;
+	place-items: center;
+	width: 20px;
+	height: 20px;
+	border: 1px solid rgb(128 128 128 / 55%);
+	border-radius: 50%;
+	forced-color-adjust: none;
+}
+
+.cp-swatch--on > i {
+	box-shadow:
+		0 0 0 1px var(--bg-panel),
+		0 0 0 3px var(--fg);
+}
+
+/* -- Its foot, always in sight -- */
+.cp-foot {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.cp-kept {
+	flex: 1;
+	min-width: 0;
+	color: var(--fg-muted);
+	font-size: var(--cp-small);
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
+.cp-kept--note {
+	color: var(--fg);
+}
+
+.cp-kept > .icon {
+	color: var(--warning);
+	vertical-align: -2px;
+	margin-inline-end: 4px;
+}
+
+/* -- The layouts -- */
+.cp > .cp-menu-shade {
+	position: absolute;
+	inset: 0;
+	margin: 0;
+	z-index: 1;
+}
+
+.cp > .cp-menu {
+	position: absolute;
+	z-index: 2;
+	top: calc(var(--cp-pad) + var(--cp-row) + 8px);
+	right: var(--cp-pad);
+	margin: 0;
+	width: 190px;
+	padding: 4px;
+	box-sizing: border-box;
+	background: var(--bg-panel);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-modal);
+}
+
+.cp-menu > div + div {
+	margin-top: 4px;
+	padding-top: 4px;
+	border-top: 1px solid var(--border);
+}
+
+.cp-menu p {
+	margin: 2px 8px;
+	color: var(--fg-muted);
+	font-size: var(--cp-small);
+}
+
+.cp-menu button {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-height: var(--cp-row);
+	padding: 0 8px;
+	background: none;
+	border: 0;
+	border-radius: var(--radius-sm);
+	color: var(--fg);
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+
+.cp-menu button:hover {
+	background: var(--bg-hover);
+}
+
+.cp-menu button[aria-checked="true"] {
+	font-weight: 650;
+}
+
+.cp-menu button > .icon:last-child {
+	margin-inline-start: auto;
+}
+
+/* -- The dropper -- */
+.cp-drop {
+	position: fixed;
+	inset: 0;
+}
+
+.cp-drop-view {
+	position: absolute;
+	touch-action: none;
+	cursor: crosshair;
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+}
+
+.cp-drop-mark {
+	position: absolute;
+	width: 18px;
+	height: 18px;
+	box-sizing: border-box;
+	border: 2px solid #fff;
+	border-radius: 50%;
+	box-shadow:
+		0 0 0 1.5px #000,
+		inset 0 0 0 1px #000;
+	transform: translate(-50%, -50%);
+	pointer-events: none;
+	forced-color-adjust: none;
+}
+
+.cp-drop-tip,
+.cp-drop-bar {
+	position: absolute;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	background: var(--bg-panel);
+	color: var(--fg);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-modal);
+	font-size: var(--text-md);
+}
+
+.cp-drop-tip {
+	max-width: 220px;
+	padding: 6px 10px 6px 6px;
+	pointer-events: none;
+	white-space: nowrap;
+}
+
+.cp-drop-tip > i {
+	flex: none;
+	width: 34px;
+	height: 34px;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-sm);
+	forced-color-adjust: none;
+}
+
+.cp-drop-tip > span {
+	display: grid;
+	min-width: 0;
+}
+
+.cp-drop-tip b,
+.cp-drop-tip small {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.cp-drop-tip small {
+	color: var(--fg-muted);
+	font-size: var(--text-sm);
+}
+
+.cp-drop-bar {
+	padding: 6px 6px 6px 12px;
+	transform: translate(-50%, 10px);
+	white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+	.cp {
+		--cp-width: 348px;
+		--cp-wheel: 232px;
+		--cp-row: 44px;
+		--cp-swatch: 40px;
+		--cp-cell: 44px;
+		--cp-thumb: 26px;
+		--cp-text: 15px;
+		--cp-small: 13px;
+	}
+
+	.cp--compact {
+		--cp-width: 332px;
+		--cp-wheel: 188px;
+	}
+
+	.cp :is(input:not([type="checkbox"]), select) {
+		font-size: 16px;
+	}
+
+	.cp .cp-field > input {
+		padding-left: 22px;
+	}
+
+	.cp-field {
+		flex-basis: 62px;
+	}
+
+	.cp-field--hex {
+		flex-basis: 104px;
+	}
+
+	.cp-over {
+		min-height: 44px;
+		margin-block: -12px;
+	}
+
+	.cp-over > input {
+		width: 20px;
+		height: 20px;
+	}
+
+	.cp-swatch > i {
+		width: 32px;
+		height: 32px;
+	}
+
+	.cp-step {
+		width: 44px;
+		height: 44px;
+	}
+
+	.segmented.cp-seg button {
+		min-height: 44px;
+	}
+
+	.cp-tool {
+		width: 44px;
+		height: 44px;
+	}
+
+	.cp-compare {
+		width: 92px;
+		height: 46px;
+	}
+
+	.cp .tb {
+		min-width: 76px;
+		font-size: 15px;
+	}
+
+	.cp-more {
+		min-height: 44px;
+	}
+
+	.cp-menu {
+		width: 232px;
+	}
+
+	.cp-drop-bar .tb {
+		min-height: 44px;
+	}
+
+	.cp-grid {
+		max-height: 300px;
+	}
+}
+
+/* As a sheet: the whole width, its corners round at the top alone, the hand's
+   edge clear of the phone's own bar. */
+.cp-over-page--sheet .cp-grid {
+	max-height: none;
+	overflow: visible;
+}
+
+.cp-over-page--sheet .cp {
+	--cp-width: 100%;
+	--cp-room: min(72vh, 560px);
+	padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+	border-width: 1px 0 0;
+	border-radius: 16px 16px 0 0;
+	animation: none;
+}
+
+@media (max-height: 479px) and (min-width: 480px) {
+	.cp-over-page--sheet > .cp-place {
+		inset-inline: auto env(safe-area-inset-right, 0px);
+		width: min(400px, 56vw);
+	}
+
+	.cp-over-page--sheet .cp {
+		--cp-room: 100vh;
+		height: 100vh;
+		height: 100dvh;
+		border-width: 0 0 0 1px;
+		border-radius: 0;
+	}
+
+	.cp-over-page--sheet .cp > .cp-body {
+		flex: 1;
+	}
+
+	.cp-over-page--sheet .cp-wheel {
+		--cp-wheel: 148px;
+	}
+}
+
+/* A system's own few colours: what is chosen is told by its outline. */
+@media (forced-colors: active) {
+	.cp-swatch--on > i,
+	.cp-cell--on {
+		outline: 3px solid Highlight;
+	}
+
+	.segmented.cp-seg button.on {
+		outline: 2px solid Highlight;
+		outline-offset: -2px;
+	}
+
+	.cp-thumb:focus-visible {
+		outline: 3px solid Highlight;
+		outline-offset: 3px;
+	}
+
+	.cp-mark {
+		background: CanvasText;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.cp {
+		animation: none;
+	}
+}
+
+/* -- One colour among a panel's settings (PickColour.tsx) -- */
+.tb.colour-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-variant-numeric: tabular-nums;
+}
+
+.colour-button > i {
+	flex: none;
+	width: 26px;
+	height: 14px;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-xs);
+	forced-color-adjust: none;
+}
+
+@media (pointer: coarse) {
+	.tb.colour-button {
+		min-height: 44px;
+	}
+
+	.colour-button > i {
+		width: 32px;
+		height: 24px;
+	}
+}

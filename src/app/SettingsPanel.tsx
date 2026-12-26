@@ -2137,6 +2137,7 @@ function DeclaredSetting({
 		return (
 			<Row label={decl.title} help={decl.help} detail={decl.detail}>
 				<ColourSwatches
+					dropper={false}
 					swatches={decl.swatches(values)}
 					onPick={(index, rgb) => {
 						for (const [key, next] of Object.entries(decl.picked(values, index, rgb)))

@@ -888,11 +888,14 @@ const KINDS: Readonly<Record<string, readonly Field[]>> = {
 const TYPES = Object.keys(KINDS);
 const RECIPE = TYPES.map((type) => object([...KINDS[type], ...EVERY]));
 
-/** The fields the table has for a shape of the kind `type`, or for its style. */
+/** Read by `readRecipe` and not in the table, so that what was packed before them reads as it did. */
+const SINCE = ["grain"];
+
+/** The fields a recipe of the kind `type` is known to have, or its style. */
 export function knownFields(type: unknown, of?: "s"): ReadonlySet<string> {
 	const fields = [...(KINDS[type as string] ?? []), ...EVERY];
 	if (of) return fields.find(([key]) => key === of)?.[1].known ?? new Set();
-	return new Set(["type", ...fields.map(([key]) => key)]);
+	return new Set(["type", ...SINCE, ...fields.map(([key]) => key)]);
 }
 
 // -- the text ------------------------------------------------------------------------------------

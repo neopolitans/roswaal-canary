@@ -36,8 +36,8 @@ import {
 } from "../flow/recipe.js";
 import { fitted } from "../flow/recipeFit.js";
 import { isPacked, knownFields, packRecipe, unpackRecipe } from "../flow/recipePack.js";
-import { writeShape } from "../flow/shape.js";
-import { outOf, shapeAxes, shapeFoot, sizeShape } from "../flow/transform.js";
+import { shapeFoot, writeShape } from "../flow/shape.js";
+import { into, outOf, shapeAxes, sizeShape } from "../flow/transform.js";
 import { encodeAttributes } from "./attributes.js";
 import { type CFrameValue, type Prop, RbxError, type RbxInstance } from "./dom.js";
 import { FLOW_ATTRIBUTE, recipeOf } from "./flowMark.js";
@@ -490,8 +490,8 @@ const OTHERWISE = "Its pieces would come out differently now";
 /** Whether each of three numbers is within `by` of the other's; not where one is no number. */
 const close = (a: readonly number[], b: readonly number[], by: number) =>
 	Math.abs(a[0] - b[0]) <= by && Math.abs(a[1] - b[1]) <= by && Math.abs(a[2] - b[2]) <= by;
-const sameSpot = (a: Laid, b: Laid, near: number) =>
-	close(a.p, b.p, near) && close(a.x, b.x, 0.001) && close(a.y, b.y, 0.001);
+const sameSpot = (a: Laid, b: Laid, near: number, askew: number) =>
+	close(a.p, b.p, near) && close(a.x, b.x, askew) && close(a.y, b.y, askew);
 const sameSize = (a: Laid, b: Laid) => a.form === b.form && close(a.s, b.s, 0.002);
 
 /**
@@ -503,12 +503,13 @@ function matched(
 	parts: readonly (Laid | null)[],
 	pieces: readonly Laid[],
 	near: number,
+	askew = 0.001,
 ): { of: Int32Array; found: number } {
 	const of = new Int32Array(parts.length).fill(-1);
 	const taken = new Uint8Array(pieces.length);
 	let found = 0;
 	parts.forEach((part, i) => {
-		if (!part || i >= pieces.length || !sameSpot(part, pieces[i], near)) return;
+		if (!part || i >= pieces.length || !sameSpot(part, pieces[i], near, askew)) return;
 		of[i] = i;
 		taken[i] = 1;
 		found++;
@@ -533,7 +534,7 @@ function matched(
 			for (const k of grid.get(
 				spot(part.p, (c % 3) - 1, (Math.floor(c / 3) % 3) - 1, Math.floor(c / 9) - 1),
 			) ?? []) {
-				if (taken[k] || !sameSpot(part, pieces[k], near)) continue;
+				if (taken[k] || !sameSpot(part, pieces[k], near, askew)) continue;
 				if (sameSize(part, pieces[k])) {
 					best = k;
 					c = 27;
@@ -547,6 +548,31 @@ function matched(
 		found++;
 	});
 	return { of, found };
+}
+
+/**
+ * Whether `now` looks as `was` does made `by` times as large. A recipe's
+ * numbers are rounded, so a few pieces of a large one may be cut otherwise:
+ * what an eye sees is whether nearly all are there, of their size.
+ */
+function looksAlike(was: readonly Laid[], now: readonly Laid[], by: number): boolean {
+	const most = Math.max(was.length, now.length);
+	const small = (part: Laid) => ({
+		...part,
+		p: three((i) => part.p[i] / by),
+		s: three((i) => part.s[i] / by),
+	});
+	// Two hundredths of a stud, or a hundredth of how large it is.
+	const near = (large: number) => Math.max(0.02 / by, large / 100);
+	const size = Math.max(...was.flatMap(({ s }) => s));
+	const { of } = matched(now.map(small), was, near(size), 0.02);
+	let same = 0;
+	of.forEach((k, i) => {
+		if (k === -1) return;
+		const [a, b] = [now[i].s, was[k].s];
+		if (a.every((v, j) => Math.abs(v / by - b[j]) <= near(b[j]))) same++;
+	});
+	return most - same <= 1 + most * 0.05;
 }
 
 const middle = (list: number[]): number => list.sort((a, b) => a - b)[list.length >> 1];
@@ -813,7 +839,14 @@ export function readFlow(model: RbxInstance): FlowMade | { problem: string } | n
 		close(first.o ?? [0, 0, 0], o, 0.002 + coarse(far) * 4) &&
 		shapeAxes(first).every((axis, i) => close(axis, r[i], 1e-5));
 	const placed: FlowShape = there ? first : { ...own, o, r };
-	const whole = by === 1 ? placed : sizeShape(placed, [by, by, by], frame.position);
+	const whole: FlowShape =
+		by === 1
+			? placed
+			: {
+					...sizeShape(placed, [by, by, by], frame.position),
+					// Studio made each piece larger: its pieces are those, not what would be laid out at this size.
+					grain: (own.grain ?? 1) * by,
+				};
 	if (!(whole.o ?? o).every((v) => Math.abs(v) < 100_000))
 		return { problem: "It is too far from the middle of the world" };
 	const { shape } = readRecipe(whole);
@@ -822,13 +855,13 @@ export function readFlow(model: RbxInstance): FlowMade | { problem: string } | n
 	else if (by !== 1) {
 		// A number of a recipe has a most: past it, one scaled up is not what it was.
 		out.clear();
-		writeShape(shape, out);
-		const [was, now] = [printOf(again).s, printOf(laidFrom(out, base)).s];
-		if (
-			out.wanted !== again.length ||
-			was.some((v, i) => Math.abs(now[i] - v * by) > 0.02 * v * by + 0.01)
-		)
-			changes.push(OTHERWISE);
+		writeShape(still(shape), out);
+		const off = into(placed, shape.o ?? [0, 0, 0]);
+		const now = laidFrom(
+			out,
+			three((i) => base[i] - off[i]),
+		);
+		if (out.wanted > FLOW_MOST || !looksAlike(again, now, by)) changes.push(OTHERWISE);
 	}
 	const kept = new Set(pieces);
 	const unknown = unknownIn(held);

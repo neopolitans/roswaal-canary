@@ -8,7 +8,6 @@
  */
 
 import { RAD } from "./along.js";
-import { PIECE_MIDDLE, PIECE_SIZE, PIECE_STRIDE, PieceWriter } from "./pieces.js";
 import {
 	type CurveStop,
 	type FlowShape,
@@ -24,7 +23,6 @@ import {
 	type Vec,
 	type WaterShape,
 } from "./recipe.js";
-import { writeShape } from "./shape.js";
 
 type V = readonly number[];
 const HERE: Vec = [0, 0, 0];
@@ -162,7 +160,8 @@ function styleFlipped(s: PathStyle): PathStyle {
 /**
  * `f` sized by `by` along its own three axes about `about`. Its pieces keep
  * their size, more or fewer of them, unless it is sized the same every way:
- * then they are too, and it looks as it did.
+ * then they are too, and it looks as it did. To the last piece it is as it was
+ * only with its `grain` times as much too, which is the caller's to say.
  */
 export function sizeShape<F extends FlowShape>(f: F, by: V, about: V): F {
 	const c = into(f, about);
@@ -373,24 +372,6 @@ export function shapeMiddle(f: FlowShape): Vec {
 		}
 		return (low + high) / 2;
 	}) as Vec;
-}
-
-const own = new PieceWriter();
-
-/** The middle of a shape's foot in its own space: as low as its pieces go. Its middle, for one with none. */
-export function shapeFoot(f: FlowShape): Vec {
-	const middle = shapeMiddle(f);
-	own.clear();
-	writeShape({ ...f, o: undefined, r: undefined }, own);
-	let low = Number.POSITIVE_INFINITY;
-	for (let i = 0; i < own.count; i++) {
-		const at = i * PIECE_STRIDE;
-		const d = own.data;
-		let half = 0;
-		for (let a = 0; a < 3; a++) half += Math.abs(d[at + a * 3 + 1]) * d[at + PIECE_SIZE + a];
-		low = Math.min(low, d[at + PIECE_MIDDLE + 1] - half / 2);
-	}
-	return [middle[0], Number.isFinite(low) ? low : middle[1], middle[2]];
 }
 
 /** What a shape turns and is sized about, in the world: where its pivot was put, else its middle. */

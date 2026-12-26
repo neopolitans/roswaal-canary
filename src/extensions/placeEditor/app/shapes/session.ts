@@ -21,7 +21,7 @@ import type {
 	Vec,
 	WaterShape,
 } from "../../../../core/flow/recipe.js";
-import { writeShape } from "../../../../core/flow/shape.js";
+import { shapeFoot, writeShape } from "../../../../core/flow/shape.js";
 import { loopRound, type Standing } from "../../../../core/flow/tie.js";
 import {
 	flipShape,
@@ -29,7 +29,6 @@ import {
 	moveShape,
 	outOf,
 	shapeAxes,
-	shapeFoot,
 	shapePivot,
 	tidyShape,
 } from "../../../../core/flow/transform.js";

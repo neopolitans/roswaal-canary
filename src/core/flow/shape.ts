@@ -3,11 +3,19 @@
 import { hex, RAD } from "./along.js";
 import { fallPieces } from "./falls.js";
 import { pathPieces } from "./paths.js";
-import { BLOCK, type FlowPiece, PieceWriter } from "./pieces.js";
-import type { BlocksShape, FlowShape } from "./recipe.js";
+import {
+	BLOCK,
+	type FlowPiece,
+	PIECE_MIDDLE,
+	PIECE_SIZE,
+	PIECE_STRIDE,
+	PieceWriter,
+} from "./pieces.js";
+import type { BlocksShape, FlowShape, Vec } from "./recipe.js";
 import { ringPieces } from "./rings.js";
 import { ripplePieces } from "./ripples.js";
 import { swellPieces } from "./swell.js";
+import { shapeMiddle, sizeShape } from "./transform.js";
 import { wavePieces } from "./waves.js";
 
 function blockPieces(f: BlocksShape, out: PieceWriter): void {
@@ -20,9 +28,24 @@ function blockPieces(f: BlocksShape, out: PieceWriter): void {
 	}
 }
 
-/** The pieces of `f`, added to `out` where the shape is in the world. */
+/**
+ * The pieces of `f`, added to `out` where the shape is in the world. One with a
+ * `grain` is made as large as it first was and then drawn that many times
+ * larger: how far pieces reach over each other, and what is too small to
+ * close, are studs, and would come out as other pieces at another size.
+ */
 export function writeShape(f: FlowShape, out: PieceWriter): void {
-	out.within(f);
+	const { grain, ...as } = f;
+	out.within(f, grain);
+	if (!grain) return write(f, out);
+	const by = 1 / grain;
+	write(
+		sizeShape({ ...as, o: undefined, r: undefined } as FlowShape, [by, by, by], [0, 0, 0]),
+		out,
+	);
+}
+
+function write(f: FlowShape, out: PieceWriter): void {
 	if (f.type === "path") pathPieces(f, out);
 	else if (f.type === "rings") ringPieces(f, out);
 	else if (f.type === "wave") wavePieces(f, out);
@@ -39,4 +62,20 @@ export function shapePieces(f: FlowShape): FlowPiece[] {
 	own.clear();
 	writeShape(f, own);
 	return own.list();
+}
+
+/** The middle of a shape's foot in its own space: as low as its pieces go. Its middle, for one with none. */
+export function shapeFoot(f: FlowShape): Vec {
+	const middle = shapeMiddle(f);
+	own.clear();
+	writeShape({ ...f, o: undefined, r: undefined }, own);
+	let low = Number.POSITIVE_INFINITY;
+	for (let i = 0; i < own.count; i++) {
+		const at = i * PIECE_STRIDE;
+		const d = own.data;
+		let half = 0;
+		for (let a = 0; a < 3; a++) half += Math.abs(d[at + a * 3 + 1]) * d[at + PIECE_SIZE + a];
+		low = Math.min(low, d[at + PIECE_MIDDLE + 1] - half / 2);
+	}
+	return [middle[0], Number.isFinite(low) ? low : middle[1], middle[2]];
 }

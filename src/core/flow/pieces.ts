@@ -53,6 +53,7 @@ export class PieceWriter {
 	/** What a shape's own space is in the world: its origin, then its axes. */
 	private readonly frame = new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
 	private still = true;
+	private by = 1;
 
 	constructor(
 		room = 512,
@@ -70,10 +71,11 @@ export class PieceWriter {
 		this.cell = -1;
 	}
 
-	/** Where the pieces that follow are: in `shape`'s own space. */
-	within({ o, r }: Pick<FlowShape, "o" | "r">): void {
+	/** Where the pieces that follow are: in `shape`'s own space, `by` times as large there as they are given. */
+	within({ o, r }: Pick<FlowShape, "o" | "r">, by = 1): void {
 		const f = this.frame;
-		this.still = !o && !r;
+		this.by = by;
+		this.still = !o && !r && by === 1;
 		for (let i = 0; i < 3; i++) {
 			f[i] = o ? o[i] : 0;
 			const axis = r?.[i];
@@ -103,7 +105,7 @@ export class PieceWriter {
 				d[to + 9 + i] = from[at + i];
 			}
 		else {
-			const f = this.frame;
+			const { frame: f, by } = this;
 			for (let i = 0; i < 3; i++) {
 				const x = f[3 + i];
 				const y = f[6 + i];
@@ -111,11 +113,11 @@ export class PieceWriter {
 				d[to + i] = x * from[at + 3] + y * from[at + 4] + z * from[at + 5];
 				d[to + 3 + i] = x * from[at + 6] + y * from[at + 7] + z * from[at + 8];
 				d[to + 6 + i] = x * from[at + 9] + y * from[at + 10] + z * from[at + 11];
-				d[to + 9 + i] = f[i] + x * from[at] + y * from[at + 1] + z * from[at + 2];
+				d[to + 9 + i] = f[i] + (x * from[at] + y * from[at + 1] + z * from[at + 2]) * by;
 			}
 		}
 		for (let i = 0; i < 3; i++) {
-			d[to + PIECE_SIZE + i] = from[at + 12 + i];
+			d[to + PIECE_SIZE + i] = from[at + 12 + i] * this.by;
 			d[to + PIECE_COLOUR + i] = ink[i];
 		}
 		this.cells[this.count] = this.cell;

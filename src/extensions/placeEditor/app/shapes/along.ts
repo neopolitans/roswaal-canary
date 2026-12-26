@@ -6,8 +6,9 @@
  */
 
 import type { FlowShape, PathShape, Vec } from "../../../../core/flow/recipe.js";
+import { shapeFoot } from "../../../../core/flow/shape.js";
 import { type Carried, carrier, type Frame } from "../../../../core/flow/surface.js";
-import { into, outOf, shapeAxes, shapeFoot, tidyShape } from "../../../../core/flow/transform.js";
+import { into, outOf, shapeAxes, tidyShape } from "../../../../core/flow/transform.js";
 import { add, cross, dot, length, lieOff, sub, unit, type V3 } from "./strokes.js";
 
 /** How much further off than it lies itself something still lies on a surface, studs; and how far the foot of something that stands may be. */

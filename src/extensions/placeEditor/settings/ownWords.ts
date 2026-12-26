@@ -29,7 +29,7 @@ export const GRAPHICS = {
 	downloadedAssets: {
 		title: "Downloaded assets",
 		help: "Meshes and images fetched from Roblox. Any not used for 30 days are deleted by themselves.",
-		words: ["clear", "delete", "cache", "meshes", "images", "storage"],
+		words: ["clear", "downloads", "delete", "cache", "meshes", "images", "storage"],
 	},
 	shadersNow: {
 		title: "This browser",

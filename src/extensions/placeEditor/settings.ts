@@ -578,7 +578,7 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 				key: "reflectionUpdates",
 				title: "Reflection accuracy",
 				help: "How closely reflections follow the camera.",
-				words: ["mirror", "shiny", "metal"],
+				words: ["shiny", "metal"],
 				detail:
 					"Exact updates as you move, and costs the most. A larger grid updates less often. Automatic is Exact on a computer, and 64 studs on a touch screen.",
 				type: "choice",

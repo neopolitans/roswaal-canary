@@ -71,10 +71,11 @@ const OFFERED: Record<SettingsScope, readonly PageId[]> = {
 	docs: ["themes", "docs", "made", "licences"],
 };
 
-/** Where Settings opens: a page, and a setting marked on it. */
+/** Where Settings opens: a page, a setting marked on it, or something looked for. */
 export interface SettingsAt {
 	tab?: string;
 	mark?: string;
+	look?: string;
 }
 
 /** Which window Settings is open in. */
@@ -591,7 +592,16 @@ export const WORKSPACE = {
 					help: "In menus and lists of actions.",
 					detail:
 						"20 to 64 pixels. Until you set it, a mouse has 20 to 40 by the size of the window, a pen 44 or 48, and a finger 44 to 56. Larger text in your browser or device makes rows taller.",
-					words: ["menu size", "bigger menus", "compact", "taller", "touch target"],
+					words: [
+						"menu size",
+						"bigger menus",
+						"compact",
+						"taller",
+						"text size",
+						"font size",
+						"bigger text",
+						"bigger buttons",
+					],
 				},
 				treeRow: {
 					title: "DataModel row height",
@@ -806,12 +816,12 @@ export const KEYS_PAGE = {
 			title: "Layout",
 			help: "Keys are shown as yours has them printed.",
 			asked: "Keyboard layout",
-			words: ["azerty", "qwertz", "qwerty", "dvorak", "language"],
+			words: ["azerty", "qwertz", "qwerty", "dvorak"],
 		},
 		keysFile: {
 			title: "Your keys",
 			help: "As a file, to keep or to share.",
-			asked: "Keep or share your keys",
+			asked: "Keep, share or reset your keys",
 			words: ["export", "import", "save", "reset", "shortcuts"],
 		},
 	},
@@ -848,6 +858,12 @@ export interface ListedSetting extends SettingWords {
 
 const listed = (tab: TabId, rows: Readonly<Record<string, SettingWords>>): ListedSetting[] =>
 	Object.entries(rows).map(([id, words]) => ({ ...words, id, tab }));
+
+/** Whether Settings' own search would show it for `text`. */
+export const says = (
+	{ title, help, detail = "", words = [] }: SettingWords,
+	text: string,
+): boolean => matches(text, title, help, detail, ...words);
 
 /** Every setting there is in a window, in Settings' order; `on` says which extensions are. */
 export function settingsIn(

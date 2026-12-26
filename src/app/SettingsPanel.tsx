@@ -155,6 +155,8 @@ export interface SettingsPanelProps {
 	 * button points to. It stays open until the user taps out of it.
 	 */
 	mark?: string;
+	/** What it opens with looked for, as its search has it. */
+	look?: string;
 	/** What Keys begins with: where the person was. */
 	keysFrom?: Where;
 	/** The window it is in; the editor's, unless said. */
@@ -173,7 +175,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
 	const [tab, setTab] = useState<TabId>(() =>
 		openingPage(scope, config !== undefined, props.initialTab, readSettingsPage(storage)),
 	);
-	const [query, setQuery] = useState("");
+	const [query, setQuery] = useState(props.look ?? "");
 	const searching = query.trim() !== "";
 	const panel = useRef<HTMLDivElement>(null);
 

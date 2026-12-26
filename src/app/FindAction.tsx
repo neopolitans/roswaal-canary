@@ -22,6 +22,7 @@ import { LAYER } from "./layers.js";
 import { rowsIn } from "./menuRow.js";
 import { isMac } from "./preferences.js";
 import { useRow, useRowScreen } from "./rowNow.js";
+import { says } from "./settingsList.js";
 import "./findAction.css";
 
 /** Rows there are at most: more would be a list to read through. */
@@ -113,11 +114,19 @@ function Finder() {
 				: { actions: lately(ACTIONS, offers, recentActions(), most), settings: [] },
 		[typed, text, offers, among, most],
 	);
-	const docs = offers.get(LOOK);
-	/** With nothing by that name, the docs may say. */
+	/** With nothing by that name: where else to look, Settings only where it has something to show. */
 	const elsewhere =
-		typed && rows.length + settings.length === 0 && docs?.why === undefined && docs ? docs : null;
-	const count = rows.length + settings.length + (elsewhere ? 1 : 0);
+		typed && rows.length + settings.length === 0
+			? (
+					[
+						["Settings", "settings", among.some((one) => says(one, text)) ? opens : undefined],
+						["the docs", "document", offers.get(LOOK)],
+					] as const
+				).flatMap(([where, icon, by]) =>
+					by && by.why === undefined ? [{ where, icon, run: by.run }] : [],
+				)
+			: [];
+	const count = rows.length + settings.length + elsewhere.length;
 	const can = [...rows.map((found) => found.can), ...settings.map(() => true)];
 	const at = to ?? Math.max(0, can.indexOf(true));
 	const now = rows[at];
@@ -145,9 +154,10 @@ function Finder() {
 				opens?.run({ setting });
 				return;
 			}
-			if (!elsewhere) return;
+			const look = elsewhere[i];
+			if (!look) return;
 			shut();
-			elsewhere.run({ text: text.trim() });
+			look.run({ text: text.trim() });
 			return;
 		}
 		if (!found.can) return;
@@ -297,20 +307,24 @@ function Finder() {
 							</li>
 						);
 					})}
-					{elsewhere && (
+					{elsewhere.map(({ where, icon }, i) => (
 						<li
-							id="find-0"
+							key={where}
+							id={`find-${i}`}
 							role="option"
-							aria-selected={at === 0}
-							className="find-row on"
-							onClick={() => choose(0)}
+							aria-selected={i === at}
+							className={cx("find-row", i === at && "on")}
+							onPointerMove={() => i !== at && setAt(i)}
+							onClick={() => choose(i)}
 						>
-							<Icon name="document" size={16} />
+							<Icon name={icon} size={16} />
 							<span className="find-name">
-								<b>Look for “{text.trim()}” in the docs</b>
+								<b>
+									Look for “{text.trim()}” in {where}
+								</b>
 							</span>
 						</li>
-					)}
+					))}
 				</ul>
 				{typed && count === 0 && <p className="find-none">No action is called that.</p>}
 				<span className="visually-hidden" role="status">

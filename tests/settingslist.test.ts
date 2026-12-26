@@ -169,15 +169,51 @@ describe("a setting in the search", () => {
 		expect(rows.settings[0].id).toBe("wireStyle");
 	});
 
-	it("is found by what is said of it, where no name has it", () => {
-		const settings = findAll(ACTIONS, offers, ALL, "resolution", 7).settings;
-		expect(settings.length).toBeGreaterThan(0);
-		// What Settings says of each of them finds something.
-		for (const { id, title, help } of ALL) {
-			const rows = findAll(ACTIONS, offers, ALL, `${title} ${help}`, 7);
-			expect(rows.actions.length + rows.settings.length, id).toBeGreaterThan(0);
+	it("is not shown for a word it only touches in passing, and nor is an action", () => {
+		// "row" is in "throw" and "arrow": a wrong answer by itself is taken for the answer.
+		const none = { actions: [], settings: [] };
+		for (const text of [
+			"zoom speed",
+			"camera speed",
+			"nested folders",
+			"mirror",
+			"language",
+			"zzzz",
+		])
+			expect(findAll(ACTIONS, offers, ALL, text, 7), text).toEqual(none);
+		expect(findAll(ACTIONS, offers, [], "row height", 7).actions).toEqual([]);
+	});
+
+	// What a person really types, and what comes first.
+	it.each([
+		["row height", "Row height"],
+		["dark theme", "Theme"],
+		["font size", "Row height"],
+		["autosave", "Save graphs"],
+		["bigger buttons", "Row height"],
+		["colour blind", "Gizmo colours"],
+		["snap", "Move Snap"],
+		["grid size", "Move Snap"],
+		["undo", "Undo"],
+		["night mode", "Theme"],
+		["quality", "Rendering"],
+		["fps", "Stats Overlay"],
+		["keyboard", "Keys"],
+		["reset", "Keep, share or reset your keys"],
+		["sign in", "Roblox account"],
+		["change the theme", "Theme"],
+	])("“%s” is %s first of all", (text, name) => {
+		const { actions, settings } = findAll(ACTIONS, offers, ALL, text, 7);
+		expect(actions[0]?.name ?? settings[0].asked ?? settings[0].title).toBe(name);
+	});
+
+	it("is found from the first letters of its name on", () => {
+		for (const one of ALL.filter(({ id }) => id)) {
+			const words = (one.asked ?? one.title).split(" ");
+			const typed = (words.find((word) => word.length > 4) ?? words[0]).slice(0, 5);
+			const all = findSettings(ALL, typed).map(({ setting }) => setting.id);
+			expect(all, typed).toContain(one.id);
 		}
-		expect(findAll(ACTIONS, offers, ALL, "zzzz", 7)).toEqual({ actions: [], settings: [] });
 	});
 
 	it("may be a whole page", () => {
@@ -197,10 +233,12 @@ describe("a setting in the search", () => {
 		expect(settings.among?.()).toBe(ALL);
 		settings.run({ setting: ALL.find(({ id }) => id === "wireStyle") });
 		settings.run({ setting: ALL.find(({ id }) => id === "quality") });
+		settings.run({ text: "zoom" });
 		settings.run({});
 		expect(opened).toEqual([
 			{ tab: "canvas", mark: "wireStyle" },
 			{ tab: "ext:placeEditor:scene", mark: "quality" },
+			{ look: "zoom" },
 			undefined,
 		]);
 	});

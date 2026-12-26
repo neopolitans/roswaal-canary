@@ -313,6 +313,7 @@ export function DesignerPage() {
 					scope="designer"
 					initialTab={settingsAt?.tab}
 					mark={settingsAt?.mark}
+					look={settingsAt?.look}
 				/>
 			)}
 

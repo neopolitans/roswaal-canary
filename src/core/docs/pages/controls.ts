@@ -47,6 +47,10 @@ export function controlsPage(): DocPage {
 								t: "table",
 								head: ["Key", "What it does"],
 								rows: [
+									[
+										"`Shift` + `Space`, `F1`",
+										"Find an action: say what you want to do, and press Enter. **Keys** in Settings changes this and every other key",
+									],
 									["`Ctrl` + `Z`", "Undo"],
 									["`Ctrl` + `Shift` + `Z`, `Ctrl` + `Y`", "Redo"],
 									["`Ctrl` + `S`", "Compile the open graph"],

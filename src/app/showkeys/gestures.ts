@@ -8,6 +8,8 @@
  * no surface; it picks from what it is given.
  */
 
+import { type HeldMove, heldMove } from "../heldView.js";
+
 export type Mod = "ctrl" | "meta" | "alt" | "shift";
 
 /** The order modifiers are written in. */
@@ -167,6 +169,22 @@ export function gestureOfKey(
 export function modSets(mac: boolean): readonly (readonly Mod[])[] {
 	const cmd = commandMod(mac);
 	return [[], ["shift"], [cmd], ["alt"], ["alt", "shift"], [cmd, "alt"], [cmd, "shift"]];
+}
+
+/**
+ * What a drag does with Space held (`heldView.ts`), by `does`' names for it: a
+ * way to every move of a view for a pen or a mouse with no wheel. Not for a
+ * finger. A pen has them said first.
+ */
+export function heldGestures(
+	{ mac, hand }: Pick<Ask, "mac" | "hand">,
+	does: Readonly<Record<HeldMove, string>>,
+): Gesture[] {
+	if (hand === "touch") return [];
+	const caps = [{ key: " ", code: "Space" }, { act: "drag" as const }];
+	return byMods(mac, caps, (flags) => does[heldMove(flags)]).map((g) =>
+		hand === "pen" && g.mods[0] !== "alt" ? g : { ...g, quiet: true },
+	);
 }
 
 /**

@@ -111,8 +111,8 @@ describe("what the 3D view says", () => {
 			"shift+drag: Move the view",
 			"drag: Orbit",
 			"rightDrag: Look around",
+			"ctrl+ +drag: Zoom",
 			"W+A+S+D: Fly",
-			"shift+click: Add to what is picked",
 		]);
 		const press = { pointerType: "pen", shiftKey: true, altKey: false };
 		expect(dragMode({ button: 0, ...press }, "select")).toBe("pan");
@@ -130,6 +130,7 @@ describe("what the 3D view says", () => {
 	it("says what a held modifier changes, then what one more would", () => {
 		expect(said(viewGestures(view, ask({ mods: ["alt"] })), ["alt"])).toEqual([
 			"drag: Orbit",
+			" +drag: Zoom",
 			"click: Pick the part itself",
 			"shift+drag: Move the view",
 			"shift+click: Add the part itself",
@@ -271,7 +272,9 @@ describe("the 3D view's keys, put to the view", () => {
 			for (const mac of [false, true])
 				for (const codes of [[], ["KeyW"]])
 					for (const g of viewGestures(where, ask({ mac, codes }))) {
-						if (!g.caps.some(isKey) || PLACE.includes(g.say)) continue;
+						// Space is held for a drag, and does nothing by itself.
+						if (!g.caps.some((cap) => isKey(cap) && cap.key !== " ") || PLACE.includes(g.say))
+							continue;
 						seen.add(g.say);
 						expect(pressed(g, where.dragging), line(g)).toEqual(DOES[g.say]);
 					}
@@ -306,8 +309,9 @@ describe("what a graph and a node map say", () => {
 			"shift+click a wire: Remove it",
 			"shift+click a pin: Remove its wires",
 		]);
-		expect(said(graphGestures(graph, ask({ hand: "pen" })), [], 1)).toEqual([
-			"alt+drag: Move the view",
+		expect(said(graphGestures(graph, ask({ hand: "pen" })), [], 2)).toEqual([
+			" +drag: Move the view",
+			"ctrl+ +drag: Zoom",
 		]);
 		const pen = { button: 0, pointerType: "pen", ...flagsOf([]) };
 		expect([graphDrag(pen), graphDrag({ ...pen, altKey: true })]).toEqual(["box", "pan"]);
@@ -342,7 +346,7 @@ describe("what a graph and a node map say", () => {
 	it("says a key only where there is something for it to do", () => {
 		const keys = (over: Partial<GraphWhere>) =>
 			graphGestures({ ...graph, ...over }, ask())
-				.filter((g) => g.caps.some(isKey))
+				.filter((g) => g.caps.some((cap) => isKey(cap) && cap.key !== " "))
 				.map((g) => g.say);
 		expect(keys({})).not.toContain("Line them up");
 		expect(keys({ selected: 2 })).toContain("Line them up");

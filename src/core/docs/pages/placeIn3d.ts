@@ -365,16 +365,20 @@ export function placeEditorMovingPage(): DocPage {
 				rows: [
 					[
 						"Orbit round the point looked at",
-						"`Alt` + drag, or drag a finger or a pen. `F` brings what is picked there first.",
+						"`Alt` + drag, `Space` + drag, or drag a finger or a pen. `F` brings what is picked there first.",
 					],
 					["Look round", "Right-drag, or drag a pen with its side button held"],
 					[
 						"Pan",
-						"Middle-drag, `Shift` + right-drag, or `Alt` + `Shift` + drag. With a finger or a pen, `Shift` + drag",
+						"Middle-drag, `Shift` + right-drag, or `Alt` or `Space` + `Shift` + drag. With a finger or a pen, `Shift` + drag",
 					],
 					[
 						"Zoom",
 						"Scroll, or pinch; zoomed in past the point it orbits, the camera keeps going forward",
+					],
+					[
+						"Zoom with no wheel",
+						"`Space` + `Ctrl` + drag, `Ctrl` + right-drag, or `Ctrl` + drag a pen with its side button held: up or right is nearer, towards where the drag began. `Alt` does the same",
 					],
 					["Fly", "`W` `A` `S` `D`, `Q` down and `E` up; `Shift` + scroll sets the speed"],
 					[

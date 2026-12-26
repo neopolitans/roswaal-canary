@@ -1728,3 +1728,19 @@
 	background: #ece9e0;
 	border-radius: 4px;
 }
+
+/* Space, or a pen's button, is held, and what a drag then does: heldView.ts. */
+[data-held="turn"],
+[data-held="turn"] * {
+	cursor: grab !important;
+}
+
+[data-held="move"],
+[data-held="move"] * {
+	cursor: move !important;
+}
+
+[data-held="zoom"],
+[data-held="zoom"] * {
+	cursor: zoom-in !important;
+}

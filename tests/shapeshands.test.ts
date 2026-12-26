@@ -45,7 +45,8 @@ const host: HandsHost = {
 	capture: () => undefined,
 	turn: (dx, dy) => log.push(`turn ${dx},${dy}`),
 	pan: (dx, dy) => log.push(`pan ${dx},${dy}`),
-	zoom: () => log.push("zoom"),
+	zoom: (factor, x, y, begins) =>
+		log.push(`zoom ${factor < 1 ? "in" : "out"} ${x},${y}${begins ? " begins" : ""}`),
 	pose: () => () => log.push("camera back"),
 	letGo: () => log.push("view lets go"),
 	give: (id, _, at) => log.push(`give ${id} at ${at.x},${at.y}`),
@@ -129,6 +130,27 @@ describe("a mouse", () => {
 		move(1, "mouse", 14, 1, { shiftKey: true });
 		up(1, "mouse", 14, 1);
 		expect(did()).toEqual(["turn 10,0", "pan 4,1"]);
+	});
+
+	it("goes from turning to moving to zooming as the keys change, and zooms where that began", () => {
+		hands.holdSpace(true);
+		did();
+		down(1, "mouse");
+		move(1, "mouse", 10, 0);
+		move(1, "mouse", 14, 1, { shiftKey: true });
+		move(1, "mouse", 14, -9, { ctrlKey: true });
+		move(1, "mouse", 24, -9, { altKey: true });
+		move(1, "mouse", 4, -9, { metaKey: true });
+		move(1, "mouse", 5, -9);
+		up(1, "mouse", 5, -9);
+		expect(did()).toEqual([
+			"turn 10,0",
+			"pan 4,1",
+			"zoom in 14,1 begins",
+			"zoom in 14,1",
+			"zoom out 14,1",
+			"turn 1,0",
+		]);
 	});
 
 	it("turns the view beside the handles", () => {

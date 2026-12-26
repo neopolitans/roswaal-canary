@@ -26,6 +26,8 @@ import {
 import {
 	previewed,
 	SHAPES_MOST,
+	type ShapesHost,
+	ShapesSession,
 	standingIn,
 	widened,
 } from "../src/extensions/placeEditor/app/shapes/session.js";
@@ -298,6 +300,57 @@ describe("the rows of the shapes", () => {
 		const { data } = rows.scene.kinds.cylinder;
 		const at = rows.own.kinds.cylinder.count * SCENE_STRIDE;
 		expect([...data.subarray(at, at + 9)].every((v) => v === 0)).toBe(true);
+	});
+
+	it("leave the view with an undo, the last one too, and come back with a redo", () => {
+		const base = place(2);
+		const seen = { rows: 0, frames: 0 };
+		const count = (scene: PlaceScene) => {
+			seen.rows = 0;
+			for (const kind of LIVE_KINDS) {
+				const { data, count: n } = scene.kinds[kind];
+				for (let i = base.kinds[kind].count; i < n; i++)
+					if (Math.hypot(...data.subarray(i * SCENE_STRIDE, i * SCENE_STRIDE + 9)) > 0) seen.rows++;
+			}
+			return true;
+		};
+		const host = {
+			scene: () => base,
+			view: () => ({ setScene: count, moveRows: count }),
+			redraw: () => seen.frames++,
+			letGo: () => undefined,
+			settled: () => undefined,
+		} as unknown as ShapesHost;
+		const sculpture = new Sculpture();
+		const session = new ShapesSession(sculpture, host);
+		const shown = () => {
+			session.frame();
+			return seen.rows;
+		};
+		expect(shown()).toBe(0);
+		sculpture.add(LINE);
+		sculpture.commit();
+		session.placeDrawn();
+		const one = shown();
+		expect(one).toBe(pieces(LINE).count);
+		sculpture.add(straight(30, {}, 9));
+		sculpture.commit();
+		session.placeDrawn();
+		const two = shown();
+		expect(two).toBeGreaterThan(one);
+		for (const [step, rows] of [
+			["undo", one],
+			["undo", 0],
+			["redo", one],
+			["redo", two],
+			["undo", one],
+		] as const) {
+			const { frames } = seen;
+			session.step(step);
+			expect(seen.frames).toBeGreaterThan(frames);
+			expect(shown()).toBe(rows);
+		}
+		session.end();
 	});
 
 	it("say how many had no room", () => {

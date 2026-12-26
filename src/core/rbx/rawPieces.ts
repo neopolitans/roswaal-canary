@@ -176,7 +176,9 @@ function runOf(
 	xml: boolean,
 	raw: (value: unknown) => Raw,
 ): RawRun | null {
-	const pieces = shape && piecesOf(shape, xml);
+	const all = shape && piecesOf(shape, xml);
+	// One scaled may be made of others than it was.
+	const pieces = all && numbers.every((k) => k < all.count) ? all : null;
 	const made = pieces && numbers.map((k) => pieces.at(k));
 	const byClass = new Map<string, number[]>();
 	parts.forEach((part, i) => {
@@ -249,12 +251,44 @@ export const packPieces: RawPacker = (model, parent, pointer) => {
 			const parts = children.slice(from, to);
 			const each = parts.map((part) => numberOf.get(part) as number);
 			const entry = runOf(parts, parent, numbers ? flow.shape : null, each, xml, raw);
-			if (entry) runs.push({ from, count: to - from, entry });
+			if (entry && comesBack(entry, parts, pointer)) runs.push({ from, count: to - from, entry });
 		}
 		from = Math.max(to, from + 1);
 	}
 	return runs;
 };
+
+/**
+ * Whether `parts` are what `entry` gives back: kept as parts where they would
+ * not be, as an undo that lost one would lose it for good.
+ */
+function comesBack(
+	entry: RawRun,
+	parts: readonly RbxInstance[],
+	pointer: (inst: RbxInstance) => Raw,
+): boolean {
+	const named = new Map<string, RbxInstance>();
+	// What is pointed at, by what stands for it: a pointer says no more than that.
+	const raw = (value: unknown): unknown =>
+		encodeRaw(value, (inst) => {
+			const at = pointer(inst);
+			named.set(JSON.stringify(at), inst);
+			return at;
+		});
+	for (const part of parts)
+		for (const { type, value } of part.props.values()) if (type === "Ref" && value) raw(value);
+	const back = unpackPieces.parts(entry, (at) => named.get(JSON.stringify(at)) ?? null);
+	return parts.every((part, i) => {
+		const now = back[i];
+		if (now?.className !== part.className || now.props.size !== part.props.size) return false;
+		for (const [key, { type, value }] of part.props) {
+			const other = now.props.get(key);
+			if (other?.type !== type) return false;
+			if (other.value !== value && !exactly(value, other.value, itself)) return false;
+		}
+		return true;
+	});
+}
 
 const whole = (n: unknown, most: number): n is number =>
 	typeof n === "number" && Number.isInteger(n) && n >= 0 && n < most;

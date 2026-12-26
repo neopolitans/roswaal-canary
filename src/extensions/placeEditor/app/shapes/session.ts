@@ -366,7 +366,9 @@ export class ShapesSession {
 			else built[i].shape = shape;
 			this.pieces(shape, built[i].pieces);
 		}
-		if (built.length > n) {
+		// The last ones gone: nothing is left to write, and their rows are still in the view.
+		const fewer = built.length > n;
+		if (fewer) {
 			from = Math.min(from, n);
 			for (const gone of built.splice(n)) this.spare.push(gone.pieces);
 		}
@@ -383,7 +385,7 @@ export class ShapesSession {
 			this.given = true;
 			from = 0;
 		}
-		if (from >= n && built.length === n && rows.count === this.shown) return;
+		if (from >= n && !fewer && rows.count === this.shown) return;
 		this.writers.length = 0;
 		for (const { pieces } of built) this.writers.push(pieces);
 		rows.write(this.writers, from);

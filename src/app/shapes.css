@@ -1595,6 +1595,7 @@
 }
 
 .mode-panel > :not(.card-head) {
+	width: auto;
 	margin: 0 10px;
 }
 

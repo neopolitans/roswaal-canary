@@ -1811,9 +1811,10 @@ export class ViewportController {
 
 	/** What the pointer is over, outlined faintly: not when it is picked, or hidden. */
 	private hovered(): number | null {
-		return !this.hidden("hover") && this.hover !== null && !this.selection.includes(this.hover)
-			? this.hover
-			: null;
+		const { hover } = this;
+		if (this.hidden("hover") || hover === null) return null;
+		// What is picked has an outline of its own, where that is drawn.
+		return this.unmarked() || !this.selection.includes(hover) ? hover : null;
 	}
 
 	/**

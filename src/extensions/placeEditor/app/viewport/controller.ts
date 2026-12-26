@@ -4812,6 +4812,8 @@ export class ViewportController {
 			case "clear":
 				return this.clear();
 			case "pivot":
+				// Its button is greyed where it does not apply: the key does nothing there.
+				if (!this.state.pivotEdit && this.pivotNote() !== null) return;
 				return this.setPivotEdit(!this.state.pivotEdit);
 			case "space":
 				return this.setSpace(this.state.space === "world" ? "object" : "world");
@@ -9545,7 +9547,7 @@ export class ViewportController {
 					this.act(action);
 					return;
 				}
-				if (action === "stats") {
+				if (action === "stats" || action === "pivot") {
 					e.preventDefault();
 					if (!e.repeat) this.act(action);
 					return;

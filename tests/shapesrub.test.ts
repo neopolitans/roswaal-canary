@@ -383,3 +383,77 @@ it("keeps the strands of what is left where they were", () => {
 	// Most by less than half a piece's length; they would be studs off, parting anew from there.
 	expect(off[Math.floor(off.length * 0.9)]).toBeLessThan(0.6);
 });
+
+describe("a line by a post, in the session", () => {
+	const POST = { p: [0, 0, 0] as Vec, s: [2, 24, 2] as Vec, id: 7 };
+	const draws = () => {
+		const on = open([], FRONT, place([POST]));
+		// No Terrain there, whose answer would come later.
+		(on.session as unknown as { host: { ground: () => null } }).host.ground = () => null;
+		on.session.brushes.take("paper-streamers");
+		on.session.tool("draw");
+		return on;
+	};
+	const across = (y: number): [number, number][] =>
+		Array.from({ length: 30 }, (_, i) => [380 + i * 8, y + i * 0.6]);
+
+	it("goes another way round it for the asking, which is no step more", async () => {
+		const on = draws();
+		rub(on, across(400));
+		const [drawn] = on.sculpture.shapes;
+		// It is told after the frame.
+		await Promise.resolve();
+		expect(on.session.getState().round).toBe("over");
+		on.session.goRound("twice");
+		const [round] = on.sculpture.shapes;
+		expect(shapePieces(round).length).toBeGreaterThan(shapePieces(drawn).length);
+		on.session.goRound("behind");
+		on.session.goRound("over");
+		expect(on.sculpture.shapes[0]).toEqual(drawn);
+		on.session.goRound("once");
+		on.session.step("undo");
+		expect(on.sculpture.shapes).toHaveLength(0);
+		on.session.step("redo");
+		expect(on.sculpture.shapes[0]).not.toEqual(drawn);
+	});
+
+	it("is gone on with from its end: one shape, a step of its own, and as it was where that is dropped", () => {
+		const on = draws();
+		rub(on, [
+			[200, 380],
+			[230, 384],
+			[260, 390],
+			[300, 392],
+			[340, 390],
+		]);
+		const [first] = on.sculpture.shapes;
+		if (first.type !== "path") throw new Error("no line");
+		const [x, y] = FRONT.page(first.pts[first.pts.length - 1].p);
+		const on_ = Array.from({ length: 12 }, (_, i): [number, number] => [x + i * 9, y + i]);
+		// Dropped half way, as a second finger does.
+		on.session.hands.down(event(x, y, { type: "pointerdown" }));
+		for (const [u, v] of on_) {
+			on.session.hands.move(event(u, v));
+			on.session.frame();
+		}
+		on.session.hands.cancel();
+		on.session.hands.up(event(x, y, { type: "pointerup" }));
+		on.session.frame();
+		expect(on.sculpture.shapes).toEqual([first]);
+		rub(on, on_);
+		expect(on.sculpture.shapes).toHaveLength(1);
+		const [whole] = on.sculpture.shapes;
+		if (whole.type !== "path") throw new Error("no line");
+		const [was, now] = [first, whole].map(({ pts }) => pts[pts.length - 1].p[0]);
+		expect(now - was).toBeGreaterThan(3);
+		expect(whole.s).toEqual(first.s);
+		on.session.step("undo");
+		expect(on.sculpture.shapes).toEqual([first]);
+		// Beside its end it is another line.
+		rub(
+			on,
+			on_.map(([u, v]) => [u, v + 60] as [number, number]),
+		);
+		expect(on.sculpture.shapes).toHaveLength(2);
+	});
+});

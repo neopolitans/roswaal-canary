@@ -364,6 +364,13 @@ export function frameOf(f: FlowShape, picked: Picked): Frame | null {
 }
 
 /** What is picked moved by `by`, in the world; what is within `reach` studs of it along the shape follows. */
+/** `f` with each of its points moved by its share of `by`, which is of the world. */
+export function movePoints<F extends FlowShape>(f: F, part: readonly number[], by: V): F {
+	if (!isLined(f)) return f;
+	const d = inward(f, by);
+	return withPlaces(f, (p, i) => (part[i] ? more(p, d, part[i]) : p));
+}
+
 export function movePicked(f: FlowShape, picked: Picked, by: V, reach = 0): FlowShape {
 	const have = had(f, picked);
 	if (!have) return f;

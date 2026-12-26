@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { pick } from "../src/app/showkeys/gestures.js";
+import { SHAPE_MOST, withinMost } from "../src/core/flow/most.js";
 import { PIECE_SIZE, PieceWriter } from "../src/core/flow/pieces.js";
 import {
 	type FlowShape,
@@ -33,8 +34,6 @@ import {
 	Sculpture,
 } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
 import {
-	previewed,
-	SHAPES_MOST,
 	type ShapesHost,
 	ShapesSession,
 	standingIn,
@@ -428,6 +427,10 @@ describe("the rows of the shapes", () => {
 		const rows = new LiveRows(place(0), 8);
 		const list = pieces(straight(90, { shape: "round" }));
 		expect(rows.write([list])).toBe(list.count - rows.count);
+		// And with twice the room, as often as it takes, all of them have it.
+		const more = rows.more();
+		expect(more.write([list])).toBe(0);
+		expect(more.count).toBe(list.count);
 	});
 
 	it("are met by a ray, each its own shape's", () => {
@@ -445,11 +448,11 @@ describe("the rows of the shapes", () => {
 		const none = new LiveRows(base, 512);
 		expect(none.write([solid, clear], 0, [0, 0.4])).toBe(clear.count);
 		expect([none.short, none.count]).toEqual([clear.count, solid.count]);
-		const rows = new LiveRows(base, 512, none.clearRoomFor);
+		const rows = none.more();
 		expect(rows.write([solid, clear], 0, [0, 0.4])).toBe(0);
 		expect([rows.short, rows.count]).toEqual([0, solid.count + clear.count]);
 		const { data, count } = rows.scene.translucent.block;
-		expect(count).toBe(rows.clearRoom);
+		expect(count).toBe(512);
 		expect(new Uint32Array(data.buffer)[12] >>> 24).toBe(Math.round(0.6 * 255));
 		const hit = rayHit(rows.own, [10, 9, 50], [0, 0, -1]);
 		expect(hit && shapeOfRow(hit.id)).toBe(1);
@@ -533,15 +536,15 @@ describe("the settings", () => {
 	});
 
 	it("show fewer strands of what is far too many pieces, and all of what is not", () => {
-		expect(previewed(LINE)).toBe(LINE);
+		expect(withinMost(LINE)).toBe(LINE);
 		// As many as can be made, in as many strands as there are: all of it.
 		const hair = straight(80, { locks: 16, piece: 0.6 });
 		const whole = new PieceWriter();
 		writeShape(hair, whole);
 		expect(whole.count).toBeGreaterThan(1500);
-		expect(whole.count).toBeLessThan(SHAPES_MOST);
-		expect(previewed(hair)).toBe(hair);
-		const shown = previewed(straight(300, { locks: 16, strands: 6, shape: "round" }));
+		expect(whole.count).toBeLessThan(SHAPE_MOST);
+		expect(withinMost(hair)).toBe(hair);
+		const shown = withinMost(straight(300, { locks: 16, strands: 6, shape: "round" }));
 		expect(shown.type === "path" && shown.s.locks * (shown.s.strands ?? 1)).toBeLessThan(96);
 	});
 });

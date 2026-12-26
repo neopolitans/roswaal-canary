@@ -71,6 +71,8 @@ export class Sculpture {
 	/** What is within `reach` studs of what is picked follows it. */
 	softly = false;
 	reach = 5;
+	/** Every point of a line is out to be moved, and not only those that matter. */
+	every = false;
 	collide = true;
 	/** What lies on a shape goes along as that is changed. */
 	carry = true;

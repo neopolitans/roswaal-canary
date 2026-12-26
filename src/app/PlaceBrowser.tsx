@@ -249,9 +249,8 @@ import {
 	isTip,
 	SHAPE_CLASS,
 	type ShapesMake,
-	shapesChange,
+	sendShapes,
 	shapesLabel,
-	shapesStep,
 } from "./placeShapes.js";
 import { requestTile, type TileMade, tileChange, tileLabel } from "./placeTile.js";
 import { isMac, readPreferences } from "./preferences.js";
@@ -1905,30 +1904,30 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 
 	/**
 	 * Shapes drawn in the 3D view made, or made again in place of others, once
-	 * editing is on: one change and one step to undo, their Models picked
+	 * editing is on: one step to undo however many there are, their Models picked
 	 * (placeShapes.ts). Answers whether it was.
 	 */
 	const makeShapes = async (made: ShapesMake, read: Loaded): Promise<boolean> => {
 		if (!(await begin())) return false;
 		setRefusal(null);
-		const label = shapesLabel(made);
-		const body = shapesChange(made, read.outline);
 		try {
 			await queueTreeChange(historyKey(), read.stamp, async (against) => {
-				const answer = await api.placeChange(against, body);
-				writtenStamps.add(answer.stamp);
-				treeChanges.add(answer.stamp);
+				const changes: TreeChangeMade[] = [];
+				const place = { stamp: against, outline: read.outline };
+				const { answer, step, picked, lost } = await sendShapes(made, place, (body, one) => {
+					writtenStamps.add(one.stamp);
+					treeChanges.add(one.stamp);
+					changes.push(madeBy(body, one));
+				});
 				return {
 					stamp: answer.stamp,
-					step: shapesStep(answer, body, label),
+					step,
 					after: () => {
-						show(answer, [madeBy(body, answer)]);
-						const picked = answer.shapes ?? [];
+						show(answer, changes);
 						pickRows(picked, answer);
 						const last = picked.at(-1);
 						if (last !== undefined) onInspect(targetIn(answer, last), false);
 						onChanged?.(answer.stamp);
-						const lost = answer.carried?.lost ?? [];
 						if (lost.length)
 							showToast({
 								title:

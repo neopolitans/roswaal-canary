@@ -724,6 +724,7 @@ export class SketchSession {
 						near = { deep, dist: between(deep.nearest(LOOKED_AT), dist * 0.1, dist) };
 					return near.dist;
 				},
+				target: dist,
 				pixel: 1 / k,
 				left: box.left,
 				top: box.top,
@@ -894,11 +895,12 @@ export class SketchSession {
 		const key = `${x},${y},${this.airView?.from},${lineCount(this.book.sketch)}`;
 		if (this.guided?.key !== key)
 			this.guided = { key, guide: this.planes.guess(x, y, REACH.pen, performance.now()) };
-		const { plane, start } = this.guided.guide;
+		const { plane, start, air } = this.guided.guide;
 		if (!plane) return null;
 		const at = this.planes.under(plane, x, y);
 		const far = start || plane.wall ? null : this.flatFar(plane);
-		return { ...hovered, at, plane, light: 1, touched: start ? [start] : [], far, cell: this.cell };
+		const touched = start ? [start] : [];
+		return { ...hovered, at, plane, light: 1, touched, far, air, cell: this.cell };
 	}
 
 	// -- a line kept still, made clean ------------------------------------------------------------------

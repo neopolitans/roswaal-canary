@@ -219,6 +219,96 @@ describe("a line and what is built", () => {
 	});
 });
 
+describe("a line begun on what is seen", () => {
+	/** A deck's rail far over the ground, looked down at past it; the ground is no more than so far off. */
+	const rail = [
+		block([0, 60, 0], [40, 0.8, 0.8]),
+		block([0, 57, -8], [40, 1, 16]),
+		...[-18, -9, 0, 9, 18].map((x) => block([x, 58.5, 0], [0.7, 3, 0.7])),
+	];
+	const eyes: Vec[] = [
+		[4, 70, 16],
+		[-10, 74, 12],
+		[14, 66, 18],
+	];
+	const box = ([x, y]: readonly number[], wide: number, high: number) => {
+		const at = [
+			[x, y],
+			[x + wide, y - 4],
+			[x + wide + 3, y + high],
+			[x + 2, y + high + 3],
+			[x + 1, y + 6],
+		];
+		return at
+			.slice(1)
+			.flatMap((q, i) =>
+				Array.from({ length: 24 }, (_, k): [number, number] => [
+					at[i][0] + ((q[0] - at[i][0]) * (k + 1)) / 24,
+					at[i][1] + ((q[1] - at[i][1]) * (k + 1)) / 24,
+				]),
+			);
+	};
+	it("goes through there, whatever is behind the rest of it, and so does the next", () => {
+		for (const eye of eyes) {
+			const view = placeView(eye, [eye[0] * 0.6, 50, -14], rail);
+			const hand = new AirHand().from(view);
+			for (const x of [-12, -3, 5]) {
+				const on: Vec = [x, 60, 0.4];
+				const start = view.page(on);
+				const guess = hand.planes;
+				guess.look(view, hand.lines);
+				expect(guess.guess(start[0], start[1], 17).air).toBeFalsy();
+				const line = hand.draw([[start[0], start[1]], ...box(start, 150, 190)]);
+				expect(apart(ends(line)[0], on), `${eye} ${x}`).toBeLessThan(0.75);
+				// And its end, which is beside its beginning on the page, is there too.
+				expect(apart(ends(line)[1], on)).toBeLessThan(1.5);
+			}
+		}
+	});
+	it("keeps to a rail all the way that it goes along it, and not at one corner alone", () => {
+		for (const eye of eyes) {
+			const view = placeView(eye, [eye[0] * 0.6, 50, -14], rail);
+			const [a, b] = [view.page([-9, 60, 0.4]), view.page([1, 60, 0.4])];
+			const to = ([x, y]: readonly number[], [u, v]: readonly number[]) =>
+				Array.from({ length: 30 }, (_, i): [number, number] => {
+					const t = i / 29;
+					return [x + (u - x) * t + Math.sin(i) * 1.5, y + (v - y) * t + Math.cos(i * 2) * 1.5];
+				});
+			// Along the rail, down past it into the air, and back to where it began.
+			const [c, d] = [
+				[b[0] + 20, b[1] + 170],
+				[a[0] + 10, a[1] + 180],
+			];
+			const line = new AirHand()
+				.from(view)
+				.draw([...to(a, b), ...to(b, c), ...to(c, d), ...to(d, a)]);
+			for (let i = 0; i < 30; i++) {
+				const [, y, z] = line.points.subarray(i * 5, i * 5 + 3);
+				expect(Math.hypot(y - 60, z - 0.4), `${eye} ${i}`).toBeLessThan(0.7);
+			}
+		}
+	});
+	it("is in the air where nothing is, or what is far behind all else, and that is said before", () => {
+		const view = placeView([4, 70, 16], [2, 58, -4], rail);
+		const { planes } = new AirHand().from(view);
+		planes.look(view, []);
+		const [x, y] = view.page([-26, 58, 2]);
+		expect(planes.guess(x, y, 17)).toMatchObject({ air: true, start: null });
+		const [u, v] = view.page([3, 60, 0.4]);
+		expect(planes.guess(u, v, 17).start).not.toBeNull();
+	});
+	it("stays on the flat in hand before what is further off", () => {
+		const view = placeView([4, 70, 16], [2, 58, -4], rail);
+		const hand = new AirHand().from(view);
+		const [x, y] = view.page([-3, 60, 0.4]);
+		const one = hand.draw([[x, y], ...box([x, y], 120, 140)]);
+		// Beside it, with the ground far under: more of the same thing.
+		const two = hand.draw(box([x + 60, y + 60], 40, 40));
+		expect(two.lies?.group).toBe(one.lies?.group);
+		expect(outward(two)).toEqual(outward(one));
+	});
+});
+
 describe("a plane chosen by hand", () => {
 	it("is each of the ways there are in turn, through the same place", () => {
 		const hand = new AirHand().from(placeView([20, 14, 24], [0, 4, 0]));

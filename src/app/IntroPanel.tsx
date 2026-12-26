@@ -31,6 +31,7 @@ import { DEMO_PROJECTS, type DemoProject } from "../core/demoProjects.js";
 import { KIND_LABEL, type ProjectFacts, projectKind, projectTags } from "../core/projectKind.js";
 import { api, type ProjectLook } from "./api.js";
 import { cx } from "./cx.js";
+import { ExampleSheet } from "./ExampleSheet.jsx";
 import { evictionNoteHere, sizeText } from "./evictionNote.js";
 import { EXAMPLE_PICTURES } from "./examplePictures.js";
 import { chooseFolder } from "./folderDialog.js";
@@ -46,7 +47,7 @@ import { MarkMenu } from "./MarkMenu.jsx";
 import { MenuButton, MenuSurface } from "./Menu.jsx";
 import type { MenuSection } from "./menuModel.js";
 import { NewBuildBanner } from "./NewBuildBanner.jsx";
-import { ProjectTags, ProjectTile } from "./ProjectTile.jsx";
+import { ProjectTile } from "./ProjectTile.jsx";
 import {
 	type EditorOpener,
 	liveEditorOpener,
@@ -869,6 +870,7 @@ export function IntroPanel(props: IntroPanelProps) {
 										picture={EXAMPLE_PICTURES[demo.dir]?.[0]}
 										kind={demo.kind}
 										tags={demo.tags}
+										demanding={demo.demanding !== undefined}
 										onOpen={() => {
 											setTrouble(null);
 											setSheet(demo);
@@ -928,69 +930,6 @@ export function IntroPanel(props: IntroPanelProps) {
 						onClose={() => setSheet(null)}
 					/>
 				)}
-			</div>
-		</div>
-	);
-}
-
-/** An example on its own sheet: its pictures, what it is, and what opening it does. */
-function ExampleSheet(props: {
-	demo: DemoProject;
-	busy: boolean;
-	trouble: string | null;
-	onOpen: () => void;
-	onClose: () => void;
-}) {
-	const { demo, busy } = props;
-	const pictures = EXAMPLE_PICTURES[demo.dir] ?? [];
-	const [shown, setShown] = useState(pictures[0]);
-	const size = IS_STATIC_HOST && demo.size ? ` ${demo.size} to download.` : "";
-	return (
-		<div
-			className="example-scrim"
-			onPointerDown={(e) => {
-				if (e.target === e.currentTarget && !busy) props.onClose();
-			}}
-		>
-			<div className="example-sheet" role="dialog" aria-label={demo.name}>
-				{shown && (
-					<div className="example-picture" style={{ backgroundImage: `url("${shown}")` }} />
-				)}
-				{pictures.length > 1 && (
-					<div className="example-pictures">
-						{pictures.map((picture, i) => (
-							<button
-								key={picture}
-								type="button"
-								className={cx(picture === shown && "on")}
-								aria-label={`Picture ${i + 1}`}
-								aria-pressed={picture === shown}
-								style={{ backgroundImage: `url("${picture}")` }}
-								onClick={() => setShown(picture)}
-							/>
-						))}
-					</div>
-				)}
-				<div className="example-text">
-					<h3>{demo.name}</h3>
-					<p>
-						{demo.what}
-						{size}
-					</p>
-					<ProjectTags tags={[KIND_LABEL[demo.kind], ...demo.tags]} />
-					{IS_STATIC_HOST && (
-						<p className="example-replaces">It is added to the projects kept in this browser.</p>
-					)}
-					{props.trouble !== null && <p className="intro-trouble">{props.trouble}</p>}
-					<div className="example-foot">
-						<button type="button" className="tb" autoFocus disabled={busy} onClick={props.onClose}>
-							Cancel
-						</button>
-						<button type="button" className="tb primary" disabled={busy} onClick={props.onOpen}>
-							{busy ? "Opening…" : IS_STATIC_HOST ? "Open" : "Open a copy…"}
-						</button>
-					</div>
-				</div>
 			</div>
 		</div>
 	);

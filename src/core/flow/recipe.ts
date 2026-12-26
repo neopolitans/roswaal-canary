@@ -142,6 +142,44 @@ export interface Strays {
 export const PATH_PIECES = ["plate", "rope", "scale", "round", "bead", "fin"] as const;
 export type PathPieceKind = (typeof PATH_PIECES)[number];
 
+/** A part of a tip as a plain piece, in the tip's own space: 0 a block, 1 a wedge, 2 a cylinder, 3 a ball. */
+export interface TipPart {
+	g?: 0 | 1 | 2 | 3;
+	p: Vec;
+	/** Its axes, where it is turned in the tip. */
+	r?: [Vec, Vec, Vec];
+	s: Vec;
+	c: string;
+	/** It is something else, and this is only the box of it. */
+	box?: true;
+}
+/** A part or a Model that copies are made of, from the middle of its box. */
+export interface Tip {
+	name: string;
+	size: Vec;
+	parts: TipPart[];
+	/** How often it comes, next to the others, where they come by chance. 1 where left out. */
+	often?: number;
+}
+export const TIP_UPS = ["y", "-y", "x", "-x", "z", "-z"] as const;
+export type TipUp = (typeof TIP_UPS)[number];
+export interface Tips {
+	/** One or several, and whether they come in turn or by chance. */
+	list: Tip[];
+	order?: "turn" | "chance";
+	/** Whole, set evenly along the line, or each made as long as its place. */
+	fit?: "whole" | "stretch";
+	/** What is left between two, of a copy's own length; they overlap where it is below 0. */
+	gap?: number;
+	/** Which of its axes goes out of the surface, and how many degrees it is turned about that. */
+	up?: TipUp;
+	turn?: number;
+	/** What of it is on the line: its foot, its middle or its head. */
+	at?: "foot" | "middle" | "head";
+	/** It keeps upright however the line slopes. */
+	upright?: true;
+}
+
 export const LINE_LIES = ["free", "on", "over"] as const;
 export type LineLie = (typeof LINE_LIES)[number];
 
@@ -183,6 +221,8 @@ export interface PathStyle {
 	/** The colours go from one strand or lock to the next, not along the line. */
 	across?: true;
 	strays?: Strays;
+	/** Copies of these are laid along the line, in place of `shape`. As wide as they are where `w1` is that. */
+	tips?: Tips;
 	/** How far the edges of a ribbon of plates come down from its middle, of its width; up, where below 0. */
 	bow?: number;
 	/** How it meets what is under it: lying on it, keeping `off` studs over it, or in the air. "free" where left out. */
@@ -594,6 +634,8 @@ export const FLOW_COUNTS = {
 	outline: [3, 64],
 	blocks: [1, 256],
 	stops: [2, 20],
+	tips: [1, 8],
+	tipParts: [1, 64],
 } as const satisfies Record<string, readonly [number, number]>;
 
 export const PATH_RANGES = {
@@ -854,6 +896,60 @@ function straysOf(v: unknown): Strays | undefined {
 	return Object.keys(out).length ? out : undefined;
 }
 
+/** Text as it is, without what would hide some of it, and short. */
+const nameOf = (v: unknown, otherwise: string): string =>
+	(typeof v === "string"
+		? [...v.replace(/\p{Cc}|[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu, "").trim()]
+				.slice(0, 80)
+				.join("")
+		: "") || otherwise;
+
+function tipOf(v: unknown): Tip {
+	const from = object(v, "A tip");
+	const size: Range = [0.01, 2048, STUDS];
+	const often =
+		from.often === undefined ? 1 : number(from.often, [0, 100, SHARE], "How often it is");
+	return {
+		name: nameOf(from.name, "Part"),
+		size: vec(from.size, size, "A tip's size"),
+		parts: list(from.parts, FLOW_COUNTS.tipParts, "A tip's parts").map((one) => {
+			const q = object(one, "A tip's part");
+			const g = q.g === undefined ? 0 : number(q.g, [0, 3, 1], "A tip's part");
+			const r = q.r === undefined ? undefined : axesOf(q.r);
+			return {
+				...(g ? { g: g as TipPart["g"] } : {}),
+				p: vec(q.p, [-2048, 2048, STUDS], "A tip's part"),
+				...(r && !isStill(r) ? { r } : {}),
+				s: vec(q.s, size, "A tip's part"),
+				c: colour(q.c, "A tip's colour"),
+				...(flag(q.box, false, "A tip's part") ? { box: true as const } : {}),
+			};
+		}),
+		...(often === 1 ? {} : { often }),
+	};
+}
+
+function tipsOf(v: unknown): Tips {
+	const from = object(v, "Tips");
+	const order = oneOf(from.order ?? "turn", ["turn", "chance"], "The order of tips");
+	const fitted = oneOf(from.fit ?? "whole", ["whole", "stretch"], "How tips fit");
+	const gap = from.gap === undefined ? 0 : number(from.gap, [-0.9, 50, SHARE], "The gap of tips");
+	const up = oneOf(from.up ?? "y", TIP_UPS, "The way a tip is up");
+	const turn =
+		from.turn === undefined ? 0 : number(from.turn, [-360, 360, DEGREES], "A tip's turn");
+	const at = oneOf(from.at ?? "foot", ["foot", "middle", "head"], "Where a tip is held");
+	return {
+		list: list(from.list, FLOW_COUNTS.tips, "Tips").map(tipOf),
+		...(order === "turn" ? {} : { order }),
+		...(fitted === "whole" ? {} : { fit: fitted }),
+		...(gap ? { gap } : {}),
+		...(up === "y" ? {} : { up }),
+		...(turn ? { turn } : {}),
+		...(at === "foot" ? {} : { at }),
+		...(flag(from.upright, false, "Upright") ? { upright: true as const } : {}),
+	};
+}
+
 function styleIn(v: unknown): PathStyle {
 	const s = object(v, "The style");
 	const curves = s.curves === undefined ? undefined : curvesOf(s.curves, PATH_CURVES);
@@ -863,6 +959,7 @@ function styleIn(v: unknown): PathStyle {
 	const strays = s.strays === undefined ? undefined : straysOf(s.strays);
 	const lie = s.lie === undefined ? "free" : oneOf(s.lie, LINE_LIES, "How it lies");
 	const off = s.off === undefined ? OFF : number(s.off, [0, 100, STUDS], "How far off it is");
+	const tips = s.tips === undefined ? undefined : tipsOf(s.tips);
 	const bow = s.bow === undefined ? 0 : number(s.bow, BOW, "Its bend across");
 	const linked = !!taper && !taper.end;
 	const numbers = numbersOf(s, PATH_RANGES, PATH_STYLE);
@@ -886,6 +983,7 @@ function styleIn(v: unknown): PathStyle {
 		...dyes(s, PATH_STYLE),
 		...(flag(s.across, false, "Colours across") ? { across: true as const } : {}),
 		...(strays ? { strays } : {}),
+		...(tips ? { tips } : {}),
 		...(bow ? { bow } : {}),
 		...(lie === "free" ? {} : { lie }),
 		...(off === OFF ? {} : { off }),

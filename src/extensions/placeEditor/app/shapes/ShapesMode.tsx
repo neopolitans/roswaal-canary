@@ -578,7 +578,7 @@ function ToolRow({
 		return row("The grid", [
 			chip(null, name, () => session.turnGrid(), {
 				on: put,
-				title: hint("The next way it faces", SCULPT.pivot),
+				title: hint("The next way it faces", SCULPT.nextPlane),
 			}),
 			<GridFar key="far" far={far} onFar={(to) => session.grid.setFar(to)} />,
 			chip(null, square ? "Back" : "Square on", () => session.squareGrid(), {

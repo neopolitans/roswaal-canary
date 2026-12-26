@@ -192,6 +192,11 @@
 	gap: 8px;
 }
 
+/* Little room between the panels: barRoom.ts. */
+.tiled:is([data-room="snug"], [data-room="glyphs"]) .tiled-cell {
+	width: 60px;
+}
+
 @media (max-width: 979px) {
 	.tiled-cell {
 		width: 60px;

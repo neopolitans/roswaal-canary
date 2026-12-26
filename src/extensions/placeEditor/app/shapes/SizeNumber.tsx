@@ -136,7 +136,15 @@ export function SizeNumber({
 			className={cx("vp-chip vp-num", none && "none", glyph && "vp-num--glyph")}
 			data-name={glyph ? size.label : undefined}
 		>
-			{glyph ? <Icon name={glyph} size={18} /> : <span className="vp-num-name">{size.label}</span>}
+			{glyph ? (
+				<Icon name={glyph} size={18} />
+			) : (
+				<>
+					{/* In the place of its name where the row is short of room: `barRoom.ts`. */}
+					{icon && <Icon name={icon} size={16} className="vp-num-icon" />}
+					<span className="vp-num-name">{size.label}</span>
+				</>
+			)}
 			<ModeSlider {...sliderOf(size)} keys={keys} />
 		</span>
 	);

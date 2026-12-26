@@ -10,16 +10,24 @@ import { cx } from "../../../../app/cx.js";
 import { GradientEditor } from "../../../../app/GradientEditor.jsx";
 import { copyWhenReady } from "../../../../app/placeActions.js";
 import { type Brush, type PenPoint, styleOf } from "../../../../core/flow/brush.js";
+import type { AnyBrush } from "../../../../core/flow/brushFile.js";
 import { brushPicture, pictureOf } from "../../../../core/flow/brushPicture.js";
-import { OFF, type PathShape, type PathStyle, type Vec } from "../../../../core/flow/recipe.js";
+import {
+	OFF,
+	type PathShape,
+	type PathStyle,
+	type Vec,
+	type WaterShape,
+} from "../../../../core/flow/recipe.js";
 import { restOf } from "../../../../core/flow/taper.js";
 import type { ColorKeypoint } from "../../../../core/rbx/dom.js";
 import { saveFile } from "../saveFile.js";
+import { isLine } from "./brushHand.js";
 import { EndsEditor } from "./EndsEditor.jsx";
 import { SettingRow } from "./SettingRow.jsx";
 import { Collisions, CurveRow, type Styling } from "./ShapesPanel.jsx";
 import type { ShapesSession, ShapesState } from "./session.js";
-import { colourKeys, colourStops, withColours } from "./settings.js";
+import { colourKeys, colourStops, nameOfShape, withColours } from "./settings.js";
 import { lean, pressureShaped } from "./strokes.js";
 import {
 	BESIDE_ROWS,
@@ -38,18 +46,36 @@ import {
 	type StyleRow,
 	withLayer,
 } from "./studio.js";
+import { WaterStudio } from "./WaterStudio.jsx";
+import { isWater } from "./water.js";
 
 /** The group shown last, for as long as the page is open. */
 let lastGroup: Group = "Ends";
 
-export function BrushStudio({ session, state }: { session: ShapesSession; state: ShapesState }) {
+interface StudioOf {
+	session: ShapesSession;
+	state: ShapesState;
+}
+
+export function BrushStudio({ session, state }: StudioOf) {
+	const f = session.styled();
+	if (!f) return null;
+	return isWater(f) ? (
+		<WaterStudio session={session} state={state} f={f} />
+	) : (
+		<LineStudio session={session} state={state} />
+	);
+}
+
+function LineStudio({ session, state }: StudioOf) {
 	const [group, setGroup] = useState(lastGroup);
 	const picked = state.shapes[state.pick];
 	const line = picked?.type === "path" ? picked : null;
 	const [layer, setLayer] = useState(0);
 	const whole = session.styled();
-	if (whole?.type !== "path") return null;
 	const { brush } = state;
+	if (whole?.type !== "path" || (!line && !isLine(brush))) return null;
+	const pens = isLine(brush) ? brush : null;
 	const layers = layersOf(whole.s);
 	const at = layers[layer] ? layer : 0;
 	/** The line that is set, one of several laid together, as if it were all there is. */
@@ -76,7 +102,8 @@ export function BrushStudio({ session, state }: { session: ShapesSession; state:
 		change(to);
 		end();
 	};
-	const brushTo = (to: (brush: Brush) => Brush) => session.brushed((all) => all.change(to));
+	const brushTo = (to: (brush: Brush) => Brush) =>
+		session.brushed((all) => all.change((was) => (isLine(was) ? to(was) : was)));
 
 	const numbers = (rows: readonly StyleRow[]) =>
 		rows
@@ -161,7 +188,7 @@ export function BrushStudio({ session, state }: { session: ShapesSession; state:
 		),
 		Pen: () => (
 			<>
-				{line ? (
+				{line || !pens ? (
 					<p>What a pen changes is the brush's. Tap beside the line to set it.</p>
 				) : (
 					<>
@@ -169,12 +196,12 @@ export function BrushStudio({ session, state }: { session: ShapesSession; state:
 							<SettingRow
 								key={look.label}
 								{...look}
-								value={read(brush)}
+								value={read(pens)}
 								onChange={(v) => brushTo((was) => put(was, v))}
 								onEnd={() => undefined}
 							/>
 						))}
-						{tick("Press counts at the ends too", brush.penEnds, (penEnds) =>
+						{tick("Press counts at the ends too", pens.penEnds, (penEnds) =>
 							brushTo((was) => ({ ...was, penEnds })),
 						)}
 					</>
@@ -314,13 +341,14 @@ export function Choice<T extends string>({
 
 interface Of {
 	session: ShapesSession;
-	line: PathShape | null;
-	brush: Brush;
+	/** The shape picked, if one is: it is that shape's look which is set. */
+	line: PathShape | WaterShape | null;
+	brush: AnyBrush;
 }
 
-function BrushName({ session, line, brush }: Of) {
+export function BrushName({ session, line, brush }: Of) {
 	const mine = !line && session.brushes.isMine(brush.id);
-	if (!mine) return <b>{line ? "This line" : brush.name}</b>;
+	if (!mine) return <b>{line ? nameOfShape(line) : brush.name}</b>;
 	return (
 		<input
 			key={`${brush.id}/${brush.name}`}
@@ -337,7 +365,7 @@ function BrushName({ session, line, brush }: Of) {
 }
 
 /** Keeping it, and sending it somewhere. */
-function Keep({ session, line, brush }: Of) {
+export function Keep({ session, line, brush }: Of) {
 	const { brushes } = session;
 	const [sure, setSure] = useState(false);
 	useEffect(() => {
@@ -351,7 +379,13 @@ function Keep({ session, line, brush }: Of) {
 		</button>
 	);
 	const saveNew = () => {
-		const name = session.brushed((all) => all.saveNew(line?.s));
+		const name = session.brushed((all) =>
+			all.saveNew(
+				line
+					? ({ ...(isWater(line) ? { kind: line.type } : {}), s: line.s } as AnyBrush)
+					: undefined,
+			),
+		);
 		if (name) session.say(`Kept as ${name}, under Mine.`);
 	};
 	if (line) return <div className="shapes-acts">{act("Save as a brush", saveNew)}</div>;
@@ -393,13 +427,13 @@ const TRIES = 3;
 const FINE = 1.5;
 
 /** The brush as it draws, and a place to try it. */
-function Strip({
+export function Strip({
 	state,
 	line,
 	back,
 }: {
 	state: ShapesState;
-	line: PathShape | null;
+	line: PathShape | WaterShape | null;
 	/** The way to the camera, which a line is shown from. */
 	back: Vec;
 }) {
@@ -418,10 +452,11 @@ function Strip({
 			if (w < 2 || h < 2) return;
 			if (el.width !== w) el.width = w;
 			if (el.height !== h) el.height = h;
-			const over = restOf(brush.s) * size.thick;
 			const lines = () =>
-				tries.flatMap(
-					(points, i) =>
+				tries.flatMap((points, i) => {
+					if (!isLine(brush)) return [];
+					const over = restOf(brush.s) * size.thick;
+					return (
 						styleOf(
 							brush,
 							{ points, reach: REACH, face: [0, 1, 0] },
@@ -430,8 +465,9 @@ function Strip({
 								...size,
 								lay: (pts) => pts.map((q) => ({ ...q, p: [q.p[0], over, q.p[2]] })),
 							},
-						) ?? [],
-				);
+						) ?? []
+					);
+				});
 			const view = {
 				to: [...TO] as [number, number, number],
 				middle: [0, 0, 0] as [number, number, number],
@@ -471,7 +507,7 @@ function Strip({
 				className="shapes-try"
 				aria-label="The brush as it draws. Draw here to try it."
 				onPointerDown={(e) => {
-					if (line || held.current !== null || e.button !== 0) return;
+					if (line || brush.kind || held.current !== null || e.button !== 0) return;
 					held.current = e.pointerId;
 					e.currentTarget.setPointerCapture(e.pointerId);
 					setTries((was) => [...was.slice(1 - TRIES), [at(e)]]);
@@ -489,7 +525,7 @@ function Strip({
 					Clear
 				</button>
 			) : (
-				!line && <small>Draw here to try it</small>
+				!line && !brush.kind && <small>Draw here to try it</small>
 			)}
 		</div>
 	);

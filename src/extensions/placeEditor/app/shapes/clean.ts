@@ -13,6 +13,7 @@
 import { type Brush, type LinePoints, type PenPoint, penned } from "../../../../core/flow/brush.js";
 import { drape, type Ground } from "../../../../core/flow/drape.js";
 import {
+	type FlowShape,
 	type PathPoint,
 	type PathShape,
 	type PathStyle,
@@ -84,8 +85,8 @@ export interface Stroke {
 	over(rays: readonly Vec[], ground: Ground): Place[];
 	/** What is near, to be felt for many times over. */
 	ground(): Ground;
-	/** It with none of it under the floor. */
-	stands(f: PathShape): PathShape;
+	/** What it makes: the line itself, stood on the floor, or water along it. */
+	made(f: PathShape): FlowShape | null;
 	/** `laid` with none of it far from `drawn`. */
 	near(laid: readonly PathPoint[], drawn: readonly PathPoint[]): PathPoint[];
 	/** Terrain asked where `rays` meet it: `ground` knows of it from then on. Null in a place with none. */
@@ -274,8 +275,8 @@ export class Clean {
 		};
 	})();
 
-	/** It as a line of the brush. Not `done`, it is only cast on what is there, which is quick. */
-	path(done: boolean): PathShape | null {
+	/** It as the brush makes it. Not `done`, it is only cast on what is there, which is quick. */
+	path(done: boolean): FlowShape | null {
 		const { stroke, flat } = this;
 		const { style: s, brush, on, seed, reach } = stroke;
 		const shape = this.now;
@@ -317,7 +318,7 @@ export class Clean {
 			pts = pts.map((q) => (q.n ? { ...q, p: add(q.p, q.n, off) } : q));
 		}
 		if (pts.length < (shut ? 3 : 2)) return null;
-		return stroke.stands({
+		return stroke.made({
 			type: "path",
 			pts,
 			...(shut ? { closed: true } : {}),

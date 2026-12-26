@@ -18,12 +18,17 @@ import {
 	RINGS_RANGES,
 	type RingsShape,
 	SHAPE_NAMES,
+	type WaterShape,
 } from "../../../../core/flow/recipe.js";
 import type { ColorKeypoint, NumberKeypoint } from "../../../../core/rbx/dom.js";
 import { stopsOf } from "./sculpture.js";
+import { WATER_LOOKS } from "./water.js";
 
-/** A shape with a style to set here. Water has none yet. */
+/** A shape whose settings are in `LOOKS`: water's are in `water.ts`. */
 export type Styled = PathShape | RingsShape;
+/** One with colours, and with numbers or curves of its own. */
+export type Dyed = Styled | WaterShape;
+export const isDyed = (f: FlowShape): f is Dyed => f.type !== "blocks";
 export const isStyled = (f: FlowShape): f is Styled => f.type === "path" || f.type === "rings";
 export type Unit = "studs" | "%" | "°" | "";
 
@@ -44,7 +49,7 @@ export interface NumberRow {
 type Kind = readonly [id: string, name: string, line?: string];
 
 /** A curve's name, what its numbers may be, and its first points: as the shape is without one. */
-interface CurveLook {
+export interface CurveLook {
 	label: string;
 	limits: { min: number; max: number };
 	from: (f: never) => (readonly [t: number, v: number])[];
@@ -260,32 +265,37 @@ export const LOOKS: Record<Styled["type"], Look> = { path: PATH, rings: RINGS };
 
 /** What a shape is called: a line by its brush, and a closed one without a brush is a loop. */
 export function nameOfShape(f: FlowShape): string {
+	if (f.brush) return f.brush;
 	if (!isStyled(f)) return SHAPE_NAMES[f.type];
-	if (f.type === "path" && f.brush) return f.brush;
 	return f.type === "path" && f.closed ? "Loop" : LOOKS[f.type].name;
 }
 
 /** The curves of a shape's style by name. */
-export const curvesOf = (f: Styled): Record<string, CurveStop[] | undefined> =>
-	(f.s.curves ?? {}) as Record<string, CurveStop[] | undefined>;
+export const curvesOf = (f: Dyed): Record<string, CurveStop[] | undefined> =>
+	(("curves" in f.s && f.s.curves) || {}) as Record<string, CurveStop[] | undefined>;
+/** And what there is to say of one of them. */
+export const curveLook = (f: Dyed, curve: string): CurveLook =>
+	isStyled(f) ? LOOKS[f.type].curves[curve] : WATER_LOOKS[f.type].curves[curve];
 
 /** `f` with `stops` for `curve`, or with none. Round a loop the last is as the first, but a twist's. */
-export function withCurve(f: Styled, curve: string, stops: CurveStop[] | null): Styled {
+export function withCurve(f: Dyed, curve: string, stops: CurveStop[] | null): Dyed {
 	const curves = { ...curvesOf(f) };
 	if (stops) {
 		const tied = f.type === "path" && f.closed && curve !== "twist";
 		curves[curve] = tied ? [...stops.slice(0, -1), { ...stops[0], t: 1 }] : stops;
 	} else delete curves[curve];
-	const { curves: _, ...s } = f.s;
-	return { ...f, s: { ...s, ...(Object.keys(curves).length ? { curves } : {}) } } as Styled;
+	const { curves: _, ...s } = f.s as PathStyle;
+	return { ...f, s: { ...s, ...(Object.keys(curves).length ? { curves } : {}) } } as Dyed;
 }
 
 /** The first points of a curve, as the shape is without it. */
-export const firstCurve = (f: Styled, curve: string): CurveStop[] =>
-	LOOKS[f.type].curves[curve].from(f as never).map(([t, v]) => ({ t, v }));
+export const firstCurve = (f: Dyed, curve: string): CurveStop[] =>
+	curveLook(f, curve)
+		.from(f as never)
+		.map(([t, v]) => ({ t, v }));
 
 /** `f` with `stops` for its colours. Two are the first and the last; round a loop the last is the first. */
-export function withColours(f: Styled, stops: ColourStop[]): Styled {
+export function withColours(f: Dyed, stops: ColourStop[]): Dyed {
 	const { colours: _, ...s } = f.s;
 	const last = stops[stops.length - 1];
 	const loop = f.type === "path" && !!f.closed;
@@ -299,7 +309,7 @@ export function withColours(f: Styled, stops: ColourStop[]): Styled {
 			c2,
 			...(list.length > 2 ? { colours: list.slice(0, FLOW_COUNTS.stops[1]) } : {}),
 		},
-	} as Styled;
+	} as Dyed;
 }
 
 const part = (hex: string, at: number) => Number.parseInt(hex.slice(at, at + 2), 16) / 255;

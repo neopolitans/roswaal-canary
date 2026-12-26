@@ -1,0 +1,321 @@
+/**
+ * Water as it is drawn: a stroke on the level of what the pen came down on,
+ * which says where a wave stands, what rings go round or a boat's way, how
+ * far a patch of sea reaches, or the edge a fall goes over and its way. A
+ * fall goes down to whatever is under it.
+ */
+
+import { styleOf } from "../../../../core/flow/brush.js";
+import { NEW_BRUSH } from "../../../../core/flow/brushFile.js";
+import { type Ground, grounds } from "../../../../core/flow/drape.js";
+import { fallsTo } from "../../../../core/flow/falls.js";
+import type {
+	FallStyle,
+	FlowShape,
+	PathShape,
+	Vec,
+	WaterPoint,
+	WaterShape,
+} from "../../../../core/flow/recipe.js";
+import { readRecipe } from "../../../../core/flow/recipe.js";
+import type { WaterBrush } from "../../../../core/flow/waterBrush.js";
+import { Clean, type Place } from "./clean.js";
+import { type LineHost, pressureOf } from "./drawing.js";
+import { floorGround, floorHit } from "./floor.js";
+import type { HandEvent } from "./hands.js";
+import { Held } from "./held.js";
+import { add, dot, length, onPlane, type PenChoice, sub, unit, type V3 } from "./strokes.js";
+import { waterSized } from "./water.js";
+
+const UP: Vec = [0, 1, 0];
+/** Further off than so many times what is looked at, there is no more water. */
+const FAR = 12;
+/** Terrain is looked for this far, studs. */
+const REACH = 4000;
+/** A press that goes no further than this, studs, has no way and no size of its own. */
+const SMALL = 1.5;
+/** How large a patch of sea is that was only pressed. */
+const PATCH = 14;
+
+export interface Wet {
+	brush: WaterBrush;
+	width: number;
+	thick: number;
+}
+
+/** `v` made level and one long; null for one straight up. */
+function level(v: V3): Vec | null {
+	const long = Math.hypot(v[0], v[2]);
+	return long > 1e-3 ? [v[0] / long, 0, v[2] / long] : null;
+}
+
+export class WetStroke extends Held {
+	private readonly raw: Place[] = [];
+	private readonly queue: HandEvent[] = [];
+	private asking = false;
+	/** Where it began, which is the level of all of it, and how the face there looks. */
+	private from: Vec | null = null;
+	private face: V3 | null = null;
+	/** How high Terrain is under a fall, where there is any. */
+	private bed: number | null = null;
+	private sounding: Promise<void> | null = null;
+	private near: Ground | null = null;
+	/** How hard the pen has pressed, all told. */
+	private pressed = 0;
+
+	constructor(
+		private readonly host: LineHost,
+		private readonly wet: Wet,
+		pen: () => PenChoice,
+		private readonly isPen: boolean,
+		now: () => number = () => performance.now(),
+	) {
+		// A fall is a point and a way, and a patch a size: there is nothing to make clean.
+		super(pen, now, wet.brush.kind === "wave" || wet.brush.kind === "ripples");
+	}
+
+	get deaf(): boolean {
+		return false;
+	}
+
+	hear(e: HandEvent, lifted = false): void {
+		if (this.goesOn(e, lifted)) this.queue.push(e);
+	}
+
+	protected get settled(): boolean {
+		return !this.asking && this.queue.length === 0;
+	}
+
+	feed(): boolean {
+		if (this.asking || this.queue.length === 0) return false;
+		if (this.from) {
+			this.take();
+			return true;
+		}
+		const [{ clientX, clientY }] = this.queue;
+		const { host } = this;
+		const eye: Vec = [...host.look().eye] as Vec;
+		const ray = host.ray(clientX, clientY);
+		const met = host.ground(eye, ray);
+		const long = length(ray);
+		const asked = host.terrain(eye, unit(ray), met ? met.t * long : REACH);
+		const begin = (t: number | undefined, normal?: V3) => {
+			this.begin(eye, ray, t === undefined ? null : { at: add(eye, ray, t), normal: normal ?? UP });
+			this.take();
+		};
+		if (!asked) {
+			begin(met?.t, met?.normal);
+			return true;
+		}
+		this.wait(
+			asked
+				.catch(() => null)
+				.then((hit) => (hit ? begin(hit.t / long, hit.normal) : begin(met?.t, met?.normal))),
+		);
+		return false;
+	}
+
+	/** Nothing more is taken until `answer` is there. */
+	private wait(answer: Promise<void>): void {
+		this.asking = true;
+		void answer.then(() => {
+			this.asking = false;
+			if (this.ended) this.host.ended();
+			else this.host.redraw();
+		});
+	}
+
+	private begin(eye: Vec, ray: V3, met: { at: Vec; normal: V3 } | null): void {
+		const { host } = this;
+		const { target, back, dist } = host.look();
+		const through = host.through() ?? target;
+		const grid = host.grid();
+		const floor = grid === null ? null : floorHit(eye, ray, grid, dist);
+		this.face = met && unit(met.normal);
+		const level = onPlane(eye, ray, through, UP);
+		const seen = level && length(sub(level, eye)) < dist * FAR ? level : null;
+		// With nothing there a fall starts in the air before the camera, and other water lies as high as the last shape did.
+		this.from =
+			met?.at ??
+			(this.wet.brush.kind === "fall"
+				? onPlane(eye, ray, through, back)
+				: floor
+					? add(eye, ray, floor.t)
+					: seen) ??
+			([...through] as Vec);
+		if (this.wet.brush.kind !== "fall") return;
+		const out = add(this.from, this.way());
+		const down = host.terrain(out, [0, -1, 0], REACH);
+		if (!down) return;
+		this.sounding = down
+			.catch(() => null)
+			.then((hit) => {
+				this.sounding = null;
+				if (hit) this.bed = out[1] - hit.t;
+				if (!this.ended) host.redraw();
+			});
+	}
+
+	/** The samples heard, on the level it began on. */
+	private take(): void {
+		const { host, raw, from } = this;
+		const { eye, dist } = host.look();
+		for (const e of this.queue.splice(0)) {
+			const p =
+				raw.length === 0 ? from : from && onPlane(eye, host.ray(e.clientX, e.clientY), from, UP);
+			if (!p || length(sub(p, eye)) > dist * FAR) continue;
+			const press = pressureOf(e);
+			if (press > 0) {
+				this.pressed += press;
+				this.heard++;
+			}
+			raw.push({ p, x: e.clientX, y: e.clientY, ms: e.timeStamp });
+		}
+	}
+
+	/** The way a fall goes: the way it was drawn, out of the wall it starts on, or towards the camera. */
+	private way(): Vec {
+		const { raw, face, from } = this;
+		const last = raw[raw.length - 1];
+		const drawn = last && from ? sub(last.p, from) : UP;
+		const wall = face && Math.abs(face[1]) < 0.7 ? level(face) : null;
+		return (
+			(length(drawn) > SMALL && !wall ? level(drawn) : null) ??
+			wall ??
+			level(this.host.look().back) ?? [0, 0, 1]
+		);
+	}
+
+	private ground(): Ground {
+		const { host, from, bed } = this;
+		this.near ??= host.beneath(from ?? [0, 0, 0], host.look().dist);
+		const grid = host.grid();
+		return grounds(
+			this.near,
+			...(bed === null ? [] : [floorGround(bed)]),
+			...(grid === null ? [] : [floorGround(grid)]),
+		);
+	}
+
+	/** What was drawn as a line, steadied, all on one level; null for a press that went nowhere. */
+	private line(): WaterPoint[] | null {
+		const { raw, from } = this;
+		if (raw.length < 3 || !from) return null;
+		const { steady } = this.wet.brush;
+		const path = styleOf(
+			{ ...NEW_BRUSH, steady, pen: {} },
+			{
+				points: raw.map(({ p, ms }) => ({ p, ms })),
+				reach: this.host.look().dist * 1.6,
+				face: UP,
+				seed: 0,
+			},
+		);
+		return path && path.pts.map(({ p }) => ({ p: [p[0], from[1], p[2]] }));
+	}
+
+	/** The water `f` is, by the name of its brush; null for what cannot be made. */
+	private named(f: WaterShape): FlowShape | null {
+		return readRecipe({ ...f, brush: this.wet.brush.name }).shape ?? null;
+	}
+
+	path(): FlowShape | null {
+		const { raw, from, wet } = this;
+		if (!from || raw.length === 0) return null;
+		const { brush, width, thick } = wet;
+		const wide = Math.max(...raw.map(({ p }) => length(sub(p, from))));
+		const far = length(sub(raw[raw.length - 1].p, from));
+		switch (brush.kind) {
+			case "wave": {
+				const pts = wide > 0.5 ? this.line() : null;
+				return (
+					pts && this.named({ type: "wave", pts, s: waterSized("wave", brush.s, width, thick) })
+				);
+			}
+			case "ripples": {
+				const pts = wide > SMALL ? this.line() : null;
+				const shut = pts && pts.length > 4 && far < wide * 0.25;
+				if (shut) pts.pop();
+				return this.named({
+					type: "ripples",
+					pts: pts ?? [{ p: from }],
+					...(shut ? { closed: true } : {}),
+					s: waterSized("ripples", brush.s, width, thick),
+				});
+			}
+			case "swell": {
+				const r = Math.max(1, wide > 1 ? far : PATCH);
+				const s = waterSized("swell", brush.s, width, thick);
+				return this.named({ type: "swell", rx: r, rz: r, o: from, s });
+			}
+			case "fall": {
+				const press = this.isPen && this.pen().press && this.heard > 0;
+				const times = press ? 0.4 + (1.2 * this.pressed) / this.heard : 1;
+				const sized = waterSized("fall", brush.s, width, thick);
+				const s: FallStyle = { ...sized, width: sized.width * times };
+				const fall = { type: "fall" as const, pts: [{ p: from }], way: this.way(), s };
+				const drop = fallsTo({ ...fall, s: { ...s, drop: 500 } }, this.ground());
+				return this.named({ ...fall, s: { ...s, drop: Math.max(0.5, drop ?? s.drop) } });
+			}
+		}
+	}
+
+	end(): boolean {
+		this.ended = true;
+		this.feed();
+		// What it falls on is known before it is made.
+		if (!this.asking && this.sounding) this.wait(this.sounding);
+		return !this.asking;
+	}
+
+	protected cleaned(held: { x: number; y: number }): Clean | null {
+		const { host, raw, from, wet } = this;
+		if (!from || raw.length < 3) return null;
+		const { eye, back } = host.look();
+		return Clean.of(
+			{
+				brush: { ...NEW_BRUSH, name: wet.brush.name, pen: {} },
+				style: NEW_BRUSH.s,
+				places: raw,
+				on: false,
+				floor: from[1],
+				sheet: UP,
+				reach: Math.max(1, -dot(sub(from, eye), back)),
+				eye: [...eye],
+				back: [...back],
+				seed: 0,
+				hung: null,
+				ray: (x, y) => host.ray(x, y),
+				from: () => host.look().eye,
+				under: () => null,
+				over: () => [],
+				ground: () => () => null,
+				near: (laid) => [...laid],
+				learn: () => null,
+				made: (f) => this.along(f),
+			},
+			held,
+		);
+	}
+
+	/** Water along the clean line `f`. */
+	private along({ pts, closed }: PathShape): FlowShape | null {
+		const { brush, width, thick } = this.wet;
+		const at = pts.map(({ p, sharp }) => ({ p, ...(sharp ? { sharp: true } : {}) }));
+		const shut = closed ? { closed: true } : {};
+		if (brush.kind === "wave")
+			return this.named({
+				type: "wave",
+				pts: at,
+				...shut,
+				s: waterSized("wave", brush.s, width, thick),
+			});
+		if (brush.kind !== "ripples") return null;
+		return this.named({
+			type: "ripples",
+			pts: at,
+			...shut,
+			s: waterSized("ripples", brush.s, width, thick),
+		});
+	}
+}

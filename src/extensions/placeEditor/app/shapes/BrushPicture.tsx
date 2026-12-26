@@ -1,15 +1,15 @@
 /** Brushes as small pictures, each worked out once: a millisecond or two. */
 
 import { useEffect, useRef } from "react";
-import type { Brush } from "../../../../core/flow/brush.js";
+import type { AnyBrush } from "../../../../core/flow/brushFile.js";
 import { brushPicture } from "../../../../core/flow/brushPicture.js";
 
 /** The most pictures kept, the oldest given up. */
 const MOST = 200;
 const pictures = new Map<string, ImageData>();
 
-function pictureFor(brush: Brush, width: number, height: number): ImageData {
-	const key = `${width}x${height}${JSON.stringify([brush.s, brush.pen])}`;
+function pictureFor(brush: AnyBrush, width: number, height: number): ImageData {
+	const key = `${width}x${height}${JSON.stringify([brush.kind, brush.s, brush.pen])}`;
 	const had = pictures.get(key);
 	if (had) return had;
 	const made = new ImageData(brushPicture(brush, width, height), width, height);
@@ -25,7 +25,7 @@ export function BrushPicture({
 	width,
 	height,
 }: {
-	brush: Brush;
+	brush: AnyBrush;
 	width: number;
 	height: number;
 }) {

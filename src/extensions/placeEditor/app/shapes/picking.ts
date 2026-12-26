@@ -310,7 +310,8 @@ export const LINE_STEPS = 16;
 /** The smooth line through a path's points as it is drawn: `LINE_STEPS` from each to the next. */
 export function lineThrough(f: Lined): readonly Vec[] {
 	const has = drawnOf(f);
-	has.line ??= hung(f, tautLine(f));
+	// Rings round one point, or a fall from it, have none.
+	has.line ??= f.pts.length < 2 ? [...partPlaces(f)] : hung(f, tautLine(f));
 	return has.line;
 }
 

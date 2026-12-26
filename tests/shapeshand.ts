@@ -141,7 +141,7 @@ export const round = (x: number, y: number, r: number, high = 1) =>
 	});
 export const made = (line: Drawing, done = true): PathShape => {
 	const path = line.clean?.path(done);
-	if (!path) throw new Error("nothing clean");
+	if (path?.type !== "path") throw new Error("nothing clean");
 	return path;
 };
 /** The middle of its box: its points are not evenly far apart. */

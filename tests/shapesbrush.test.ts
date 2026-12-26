@@ -2,14 +2,14 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 import { styleOf } from "../src/core/flow/brush.js";
-import { NEW_BRUSH, writeBrushes } from "../src/core/flow/brushFile.js";
+import { type AnyBrush, NEW_BRUSH, writeBrushes } from "../src/core/flow/brushFile.js";
 import {
 	PATH_STYLE,
 	type PathStyle,
 	type RingsShape,
 	readRecipe,
 } from "../src/core/flow/recipe.js";
-import { BrushHand, OWN_SETS } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
+import { BrushHand, isLine, OWN_SETS } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
 import {
 	endSizes,
 	endsAlike,
@@ -64,26 +64,32 @@ beforeEach(() => {
 	kept = new Map();
 	hand = new BrushHand(store);
 });
-const wider = (w1: number) => (b: typeof hand.brush) => ({ ...b, s: { ...b.s, w1 } });
+const wider =
+	(w1: number) =>
+	(b: AnyBrush): AnyBrush =>
+		isLine(b) ? { ...b, s: { ...b.s, w1 } } : b;
+/** How wide the brush in hand is in the middle, and the line it draws. */
+const own = (of = hand) => (isLine(of.brush) ? of.brush.s.w1 : Number.NaN);
+const drawn = (of = hand) => of.style?.w1 ?? Number.NaN;
 
 describe("the brush in hand", () => {
 	it("keeps what is changed of it, though another is taken, until it is put back", () => {
-		const { w1 } = hand.brush.s;
+		const w1 = own();
 		hand.change(wider(9));
 		hand.resize({ width: 2 });
-		expect(hand.style.w1).toBeCloseTo(18);
+		expect(drawn()).toBeCloseTo(18);
 		hand.take("braid");
 		expect(hand.size.width).toBe(1);
 		hand.take("silk");
-		expect([hand.brush.s.w1, hand.style.w1]).toEqual([9, 18]);
-		expect(again().style.w1).toBeCloseTo(18);
+		expect([own(), drawn()]).toEqual([9, 18]);
+		expect(drawn(again())).toBeCloseTo(18);
 		expect(hand.isEdited("silk")).toBe(true);
 		hand.putBack();
-		expect([hand.style.w1, hand.canPutBack]).toEqual([w1, false]);
+		expect([drawn(), hand.canPutBack]).toEqual([w1, false]);
 	});
 
 	it("is no longer changed once it is as it was", () => {
-		const { w1 } = hand.brush.s;
+		const w1 = own();
 		hand.change(wider(9));
 		hand.change(wider(w1));
 		expect(hand.isEdited("silk")).toBe(false);
@@ -112,13 +118,13 @@ describe("the brush in hand", () => {
 
 	it("is kept as another, at the size it was drawn, with a name and an id of its own", () => {
 		hand.resize({ width: 3 });
-		const wide = hand.style.w1;
+		const wide = drawn();
 		expect(hand.saveNew()).toBe("Silk 2");
 		expect(hand.saveNew()).toBe("Silk 3");
 		const next = again();
 		expect(next.mine.map(({ id }) => id)).toEqual(["silk-2", "silk-3"]);
 		expect(next.brush.id).toBe("silk-3");
-		expect(next.brush.s.w1).toBeCloseTo(wide);
+		expect(own(next)).toBeCloseTo(wide);
 		next.rename("  My\nsilk ");
 		expect(next.saved("silk-3")?.name).toBe("My silk");
 		next.remove();
@@ -126,21 +132,17 @@ describe("the brush in hand", () => {
 	});
 
 	it("saved over one of Roswaal's is a person's own, and can be put back", () => {
-		const { w1 } = hand.brush.s;
+		const w1 = own();
 		hand.change(wider(7));
 		hand.saveOver();
-		expect([hand.isMine("silk"), hand.isEdited("silk"), again().brush.s.w1]).toEqual([
-			true,
-			false,
-			7,
-		]);
+		expect([hand.isMine("silk"), hand.isEdited("silk"), own(again())]).toEqual([true, false, 7]);
 		hand.putBack();
-		expect([hand.brush.s.w1, hand.isMine("silk")]).toEqual([w1, false]);
+		expect([own(), hand.isMine("silk")]).toEqual([w1, false]);
 	});
 
 	it("a line's look is kept as a brush", () => {
-		expect(hand.saveNew({ ...PATH_STYLE, w1: 4 })).toBe("My Brush");
-		expect(hand.brush.s.w1).toBe(4);
+		expect(hand.saveNew({ s: { ...PATH_STYLE, w1: 4 } })).toBe("My Brush");
+		expect(own()).toBe(4);
 	});
 
 	it("takes brushes from files and text, none in place of another, and says what is wrong with one", () => {
@@ -163,8 +165,9 @@ describe("the brush in hand", () => {
 
 describe("the studio", () => {
 	it("reads what it puts, each into a style a recipe takes, and leaves out what is nothing", () => {
-		const all = OWN_SETS.flatMap(({ brushes }) => brushes);
-		const stairs = all.find(({ id }) => id === "stairs")?.s;
+		const stairs = OWN_SETS.flatMap(({ brushes }) => brushes.filter(isLine)).find(
+			({ id }) => id === "stairs",
+		)?.s;
 		if (!stairs?.tips) throw new Error("no stairs");
 		for (const row of [...Object.values(STYLE_ROWS).flat(), ...HANG_ROWS, ...BESIDE_ROWS])
 			for (const v of [row.min, row.max]) {

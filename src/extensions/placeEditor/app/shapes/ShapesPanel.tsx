@@ -20,9 +20,12 @@ import {
 	colourKeys,
 	colourStops,
 	curveKeys,
+	curveLook,
 	curveStops,
 	curvesOf,
+	type Dyed,
 	firstCurve,
+	isStyled,
 	LOOKS,
 	type NumberRow,
 	nameOfShape,
@@ -60,7 +63,7 @@ export function ShapesPanel({
 					</button>
 				)}
 			</header>
-			{f ? (
+			{f && isStyled(f) ? (
 				<Settings session={session} f={f} state={state} />
 			) : (
 				<p>There is nothing to set of these.</p>
@@ -267,11 +270,11 @@ export function CurveRow({
 	children,
 }: {
 	session: Styling;
-	f: Styled;
+	f: Dyed;
 	curve: string;
 	children: ReactNode;
 }) {
-	const { label: name, limits } = LOOKS[f.type].curves[curve];
+	const { label: name, limits } = curveLook(f, curve);
 	const stops = curvesOf(f)[curve];
 	const change = (keys: readonly NumberKeypoint[]) =>
 		session.restyle((was) => withCurve(was, curve, curveStops(keys)));

@@ -24,12 +24,14 @@ import { GradientEditor } from "../../../../app/GradientEditor.jsx";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { useMedia } from "../../../../app/Popout.jsx";
 import { gradientCss } from "../../../../app/sequenceMath.js";
+import { type AnyBrush, NEW_BRUSH } from "../../../../core/flow/brushFile.js";
 import type { ColorKeypoint } from "../../../../core/rbx/dom.js";
 import { useViewport } from "../Viewport.jsx";
 import type { ViewportController } from "../viewport/controller.js";
 import { addBrushes, BrushLibrary, brushTexts } from "./BrushLibrary.jsx";
 import { BrushPicture } from "./BrushPicture.jsx";
 import { BrushStudio } from "./BrushStudio.jsx";
+import { isLine } from "./brushHand.js";
 import { type Follow, isForAir } from "./drawing.js";
 import { keyFor, type ShapeKey } from "./gestures.js";
 import { levelOf } from "./picking.js";
@@ -45,6 +47,7 @@ import {
 	type ShapesState,
 } from "./session.js";
 import { colourKeys, colourStops, nameOfShape, withColours } from "./settings.js";
+import { isWater } from "./water.js";
 
 const PHONE = "(max-width: 699px), (max-height: 499px)";
 const FINGER = "(hover: none) and (pointer: coarse)";
@@ -353,7 +356,7 @@ export function ShapesMode({
 							<BrushLibrary session={session} onStudio={() => session.setOpen("studio")} />
 						)}
 						{open === "studio" &&
-							(f && f.type !== "path" ? (
+							(f && !isWater(f) && f.type !== "path" ? (
 								<ShapesPanel session={session} state={state} />
 							) : (
 								<BrushStudio session={session} state={state} />
@@ -402,9 +405,13 @@ function brushName({ shapes, pick, brush }: ShapesState): string {
 
 function BrushFace({ session, state }: { session: ShapesSession; state: ShapesState }) {
 	const f = state.shapes[state.pick];
-	if (f && f.type !== "path") return <Icon name="shapesRings" size={24} />;
+	if (f && f.type !== "path" && !isWater(f)) return <Icon name="shapesRings" size={24} />;
 	const { brush } = session.brushes;
-	const shown = f ? { ...brush, s: f.s } : brush;
+	const shown = !f
+		? brush
+		: isWater(f)
+			? ({ ...NEW_BRUSH, kind: f.type, s: f.s } as unknown as AnyBrush)
+			: { ...(isLine(brush) ? brush : NEW_BRUSH), s: f.s };
 	return <BrushPicture brush={shown} width={132} height={52} />;
 }
 
@@ -591,16 +598,17 @@ function ToolRow({
 	if (tool === "draw") {
 		const [says, does, next] = FOLLOW[state.follow];
 		// A brush for the air lies on nothing unless it is told to.
-		const hangs = state.follow === "auto" && isForAir(state.brush);
+		const hangs = state.follow === "auto" && isLine(state.brush) && isForAir(state.brush);
 		const label = hangs ? "Hangs" : says;
 		const title = hangs ? "From what it begins on to what it ends on" : does;
 		return row("Drawing", [
-			chip(null, label, () => session.setFollow(next), { title }),
-			chip("shapesLoop", "Loop", () => session.loop(!state.looping), {
-				on: state.looping,
-				title: "Tie a loop round what is tapped next",
-				key: "loop",
-			}),
+			isLine(state.brush) && chip(null, label, () => session.setFollow(next), { title }),
+			isLine(state.brush) &&
+				chip("shapesLoop", "Loop", () => session.loop(!state.looping), {
+					on: state.looping,
+					title: "Tie a loop round what is tapped next",
+					key: "loop",
+				}),
 			chip("shapesRings", "Rings", () => session.addRings(), {
 				title: "Add rings, for a skirt, a vase or a dome",
 			}),

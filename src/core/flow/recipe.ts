@@ -54,6 +54,8 @@ export interface Placed {
 	piv?: Vec;
 	/** What a path drawn on it names it by, where they are made together. */
 	id?: string;
+	/** The name of the brush it was drawn with, for people: nothing is looked up by it. */
+	brush?: string;
 }
 
 /**
@@ -273,8 +275,6 @@ export interface PathShape extends Placed {
 	/** Where its strands that part lie on what is under them, seen from the line: `partings.ts` makes it. */
 	parted?: Parted;
 	on?: LiesOn;
-	/** The name of the brush it was drawn with, for people: nothing is looked up by it. */
-	brush?: string;
 	s: PathStyle;
 }
 
@@ -530,9 +530,8 @@ export const SHAPE_NAMES: Readonly<Record<FlowShape["type"], string>> = {
 	swell: "Swell",
 };
 
-/** What `f` is called: a line by its brush, where it says one. */
-export const shapeName = (f: FlowShape): string =>
-	(f.type === "path" && f.brush) || SHAPE_NAMES[f.type];
+/** What `f` is called: by its brush, where it says one. */
+export const shapeName = (f: FlowShape): string => f.brush || SHAPE_NAMES[f.type];
 
 /** A path as one starts, and a stack of rings. */
 export const PATH_STYLE: PathStyle = {
@@ -1089,7 +1088,6 @@ function pathOf(from: Loose): PathShape {
 	const seed = from.seed === undefined ? 0 : number(from.seed, [0, SEEDS - 1, 1], "The seed");
 	const face = from.face === undefined ? ([0, 0, 1] as Vec) : vec(from.face, AXIS, "The facing");
 	const pts = list(from.pts, FLOW_COUNTS.points, "Points");
-	const brush = nameOf(from.brush, "");
 	return {
 		type: "path",
 		pts: pts.map((one) => {
@@ -1126,7 +1124,6 @@ function pathOf(from: Loose): PathShape {
 		...(seed ? { seed } : {}),
 		...(from.parted === undefined ? {} : { parted: partedOf(from.parted) }),
 		...(from.on === undefined ? {} : { on: liesOn(from.on, pts.length) }),
-		...(brush ? { brush } : {}),
 		s: styleIn(from.s ?? {}),
 	};
 }
@@ -1437,6 +1434,8 @@ export function readRecipe(
 		if (o?.some((v) => v !== 0)) shape.o = o;
 		if (r && !isStill(r)) shape.r = r;
 		if (piv) shape.piv = piv;
+		const brush = nameOf(held.brush, "");
+		if (brush) shape.brush = brush;
 		if (held.id !== undefined) shape.id = idOf(held.id, "Its name");
 		return { shape };
 	} catch (e) {

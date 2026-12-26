@@ -6,7 +6,7 @@
 
 import { type ChangeEvent, useRef, useState } from "react";
 import { cx } from "../../../../app/cx.js";
-import type { Brush } from "../../../../core/flow/brush.js";
+import type { AnyBrush } from "../../../../core/flow/brushFile.js";
 import { BrushPicture } from "./BrushPicture.jsx";
 import type { ShapesSession } from "./session.js";
 
@@ -127,7 +127,7 @@ function Card({
 	session,
 	onAgain,
 }: {
-	brush: Brush;
+	brush: AnyBrush;
 	on: boolean;
 	session: ShapesSession;
 	onAgain: () => void;

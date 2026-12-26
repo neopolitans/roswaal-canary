@@ -10,10 +10,17 @@
  * over the recipes.
  */
 
-import { type Brush, restyled, sizedStyle } from "../../../../core/flow/brush.js";
+import { restyled, sizedStyle } from "../../../../core/flow/brush.js";
+import type { AnyBrush } from "../../../../core/flow/brushFile.js";
 import { drapePath, type Ground, groundOf, grounds } from "../../../../core/flow/drape.js";
 import { type FlowPiece, PieceWriter } from "../../../../core/flow/pieces.js";
-import type { FlowShape, PathShape, PathStyle, Vec } from "../../../../core/flow/recipe.js";
+import type {
+	FlowShape,
+	PathShape,
+	PathStyle,
+	Vec,
+	WaterShape,
+} from "../../../../core/flow/recipe.js";
 import { writeShape } from "../../../../core/flow/shape.js";
 import { restTime } from "../../../../core/flow/tidy/rest.js";
 import { loopRound, type Standing } from "../../../../core/flow/tie.js";
@@ -27,6 +34,7 @@ import {
 	shapePivot,
 	tidyShape,
 } from "../../../../core/flow/transform.js";
+import { waterShape } from "../../../../core/flow/waterBrush.js";
 import { FLOW_MOST } from "../../../../core/rbx/instanceFlow.js";
 import { sceneBox } from "../../core/isolate.js";
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
@@ -35,7 +43,7 @@ import { rayHit } from "../viewport/geometry.js";
 import type { HandleBuilder } from "../viewport/handles.js";
 import { screenPoint, type ViewShot } from "../viewport/marquee.js";
 import type { ViewRenderer } from "../viewport/view.js";
-import { type BrushHand, brushHand } from "./brushHand.js";
+import { type BrushHand, brushHand, isLine } from "./brushHand.js";
 import type { Clean } from "./clean.js";
 import {
 	Drawing,
@@ -49,6 +57,7 @@ import {
 import { Editing, stepsFor } from "./editing.js";
 import { floorGround, stood } from "./floor.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "./hands.js";
+import type { Held } from "./held.js";
 import { LiveRows, rowOfShape, shapeOfRow } from "./liveRows.js";
 import {
 	areSharp,
@@ -67,7 +76,7 @@ import {
 	type SculptTool,
 	type Sculpture,
 } from "./sculpture.js";
-import { isStyled, nameOfShape, type Styled } from "./settings.js";
+import { type Dyed, isDyed, nameOfShape } from "./settings.js";
 import {
 	add,
 	between,
@@ -84,6 +93,8 @@ import {
 	type V3,
 	widest,
 } from "./strokes.js";
+import { isWater, waterSize, waterSized } from "./water.js";
+import { WetStroke } from "./wet.js";
 
 /** What Make sends. */
 export interface ShapesMade {
@@ -197,7 +208,7 @@ export interface ShapesState {
 	bare: boolean;
 	open: Open;
 	/** The brush in hand, and how many times its own size it is drawn. */
-	brush: Brush;
+	brush: AnyBrush;
 	brushSize: BrushHand["size"];
 	/** The last line, kept still at its end and made clean: for a moment it can be changed for another. */
 	tidy: TidyState | null;
@@ -275,6 +286,9 @@ const likely = (clean: Clean, name: string): string[] =>
 		.slice(0, 3)
 		.map((one) => one.name);
 
+/** How wide a line rubs out at most, studs: water in hand is as large as it likes. */
+const RUBS = 8;
+
 /** The next line, before it is one: what the panel shows its style of. */
 const NEXT_LINE: Omit<PathShape, "s"> = {
 	type: "path",
@@ -287,8 +301,8 @@ export class ShapesSession {
 	readonly editing: Editing;
 	private state: ShapesState;
 	private readonly listeners = new Set<() => void>();
-	private live: PathShape | null = null;
-	private drawing: Drawing | null = null;
+	private live: FlowShape | null = null;
+	private drawing: Held | null = null;
 	/** The last line's middle, which the next one with nothing under it is drawn as far off as. */
 	private through: Vec | null = null;
 	private rows: LiveRows | null = null;
@@ -486,7 +500,7 @@ export class ShapesSession {
 		const n = shapes.length + (live ? 1 : 0);
 		let from = n;
 		for (let i = 0; i < n; i++) {
-			const shape = i < shapes.length ? shapes[i] : (live as PathShape);
+			const shape = i < shapes.length ? shapes[i] : (live as FlowShape);
 			if (built[i]?.shape === shape) continue;
 			from = Math.min(from, i);
 			// One that only has another place in the list keeps its pieces.
@@ -600,13 +614,12 @@ export class ShapesSession {
 		if (this.drawing?.ended) this.finish();
 		if (this.takeSpot(e)) return true;
 		this.tidied = null;
-		this.drawing = new Drawing(
-			this.line,
-			{ brush: this.brushes.brush, ...this.brushes.size },
-			() => this.pen,
-			this.follow,
-			e.pointerType === "pen",
-		);
+		const { brush, size } = this.brushes;
+		const pen = () => this.pen;
+		const isPen = e.pointerType === "pen";
+		this.drawing = isLine(brush)
+			? new Drawing(this.line, { brush, ...size }, pen, this.follow, isPen)
+			: new WetStroke(this.line, { brush, ...size }, pen, isPen);
 		this.draw([e]);
 		return true;
 	}
@@ -736,7 +749,8 @@ export class ShapesSession {
 		}
 		const { clean, edit } = tidied;
 		const { name, closed } = clean;
-		return { name, also: likely(clean, name), closed, edit };
+		const rings = closed && tidied.f.type === "path";
+		return { name, also: likely(clean, name), closed: rings, edit };
 	}
 
 	/** The clean shape in place of the hand's own line, which was the last: a step of its own, so that Undo gives that back. */
@@ -906,8 +920,7 @@ export class ShapesSession {
 		if (f) {
 			sculpture.commit();
 			sculpture.add(f);
-			const { pts } = f;
-			this.through = pts[pts.length >> 1].p;
+			this.through = f.type === "path" ? outOf(f, f.pts[f.pts.length >> 1].p) : shapePivot(f);
 			// The brush stays in hand: what is set is the next line's.
 			sculpture.choose(-1);
 			sculpture.commit();
@@ -948,7 +961,7 @@ export class ShapesSession {
 			const i = hit ? shapeOfRow(hit.id) : -1;
 			const f = sculpture.shapes[i];
 			if (!hit || f?.type !== "path") continue;
-			const reach = Math.max(widest(this.brushes.style) / 2, widest(f.s) * 0.6);
+			const reach = Math.max(Math.min(this.brushes.wide, RUBS) / 2, widest(f.s) * 0.6);
 			const left = rubbed(f, add(eye, dir, hit.t), reach);
 			if (left[0] === f) continue;
 			sculpture.swap(i, left);
@@ -990,7 +1003,10 @@ export class ShapesSession {
 		// A press let go where it was is a tap, which comes next.
 		if (this.spot) return this.spotSet();
 		if (!d) return moved ? this.editing.release(e.shiftKey) : undefined;
-		if (!moved) return this.drop();
+		// Rings on water, a fall and a patch of sea are put where they are pressed.
+		const { kind } = this.brushes.brush;
+		this.placed = !moved && kind !== undefined && kind !== "wave" && e.type === "pointerup";
+		if (!moved && !this.placed) return this.drop();
 		// Where it lifted, with the last sample's pressure.
 		if (e.type === "pointerup") d.hear(e, true);
 		if (d.clean) this.dirty = true;
@@ -1010,11 +1026,15 @@ export class ShapesSession {
 		this.changed();
 	}
 
+	/** The press just let go of put water there: it is no tap. */
+	private placed = false;
+
 	// -- taps ------------------------------------------------------------------------------
 
 	private tap(x: number, y: number, more: boolean): void {
-		const { sculpture } = this;
-		if (this.making) return;
+		const { sculpture, placed } = this;
+		this.placed = false;
+		if (this.making || placed) return;
 		const { eye } = this.host.look();
 		const dir = this.host.ray(x, y);
 		const hit = this.ground(eye, dir);
@@ -1130,7 +1150,9 @@ export class ShapesSession {
 	private tie(id: number, y: number): void {
 		const { sculpture, built } = this;
 		// Tied, it is where it was put: it does not lie down.
-		const style: PathStyle = { ...this.brushes.style, lie: undefined };
+		const own = this.brushes.style;
+		if (!own) return this.say("Take a brush that draws lines first.");
+		const style: PathStyle = { ...own, lie: undefined };
 		const i = shapeOfRow(id);
 		const round: Iterable<Standing> =
 			i >= 0 && built[i]
@@ -1276,23 +1298,25 @@ export class ShapesSession {
 		this.changed();
 	}
 
-	/** The shape whose style the panel shows: the one picked, or as the next line will be. None for blocks and water. */
-	styled(): Styled | null {
+	/** The shape whose style the panel shows: the one picked, or as the next stroke will be. None for blocks. */
+	styled(): Dyed | null {
 		const f = this.sculpture.picked;
-		if (f) return isStyled(f) ? f : null;
-		return { ...NEXT_LINE, s: this.brushes.brush.s };
+		if (f) return isDyed(f) ? f : null;
+		const { brush } = this.brushes;
+		if (isLine(brush)) return { ...NEXT_LINE, s: brush.s };
+		return (waterShape(brush) as WaterShape | undefined) ?? null;
 	}
 
 	/** Another style for it: a change under way, until `settle`. */
-	restyle(change: (f: Styled) => Styled): void {
+	restyle(change: (f: Dyed) => Dyed): void {
 		const f = this.styled();
 		if (!f || this.making) return;
 		const { sculpture } = this;
 		const next = change(f);
 		if (sculpture.picked) sculpture.put(next);
-		else if (next.type === "path") {
+		else if (next.type === f.type) {
 			const { s } = tidyShape(next);
-			this.brushes.change((brush) => ({ ...brush, s }));
+			this.brushes.change((brush) => ({ ...brush, s }) as AnyBrush);
 		}
 		this.changed();
 	}
@@ -1363,8 +1387,10 @@ export class ShapesSession {
 			const rings = at.parts.length > 0 ? at.parts.map((i) => f.rings[i]) : f.rings;
 			return { wide: to(2 * Math.max(...rings.map(({ rx }) => rx))), thick: to(f.s.thick) };
 		}
-		if (f && f.type !== "path") return { wide: null, thick: null };
-		const s = f ? f.s : this.brushes.style;
+		const water = f ? (isWater(f) ? { kind: f.type, s: f.s } : null) : this.brushes.sized;
+		if (water?.kind) return { wide: to(waterSize(water.kind, water.s)), thick: to(water.s.thick) };
+		const s = f?.type === "path" ? f.s : f ? null : this.brushes.style;
+		if (!s) return { wide: null, thick: null };
 		const flat = ["plate", "scale", "fin"].includes(s.shape) && !s.tips;
 		return { wide: to(widest(s)), thick: flat ? to(thickest(s)) : null };
 	}
@@ -1384,6 +1410,8 @@ export class ShapesSession {
 		const { picked: f, at } = sculpture;
 		this.sizing = shown;
 		if (f?.type === "path") sculpture.put({ ...f, s: sizedStyle(f.s, width, thick) });
+		else if (f && isWater(f))
+			sculpture.put({ ...f, s: waterSized(f.type, f.s, width, thick) } as FlowShape);
 		else if (f?.type === "rings") {
 			const all = at.parts.length === 0;
 			const rings = f.rings.map((ring, i) =>
@@ -1416,7 +1444,15 @@ export class ShapesSession {
 		brushes.take(id);
 		const f = sculpture.picked;
 		sculpture.commit();
-		if (f?.type === "path") sculpture.put(restyled(f, brushes.brush, brushes.size));
+		const { brush, sized } = brushes;
+		if (f?.type === "path" && isLine(brush)) sculpture.put(restyled(f, brush, brushes.size));
+		else if (f && sized.kind && f.type === sized.kind)
+			// A fall goes on down as far as it did.
+			sculpture.put({
+				...f,
+				brush: sized.name,
+				s: f.type === "fall" ? { ...sized.s, drop: f.s.drop } : sized.s,
+			} as FlowShape);
 		else if (f) sculpture.choose(-1);
 		this.settle();
 		this.tell();
@@ -1716,7 +1752,8 @@ export class ShapesSession {
 		if (!at) return;
 		const k = Math.hypot(...sub(eye, at)) * 0.016 * this.host.gizmoSize();
 		const { first, held } = shownGizmos();
-		const wide = Math.max(widest(this.brushes.style) / 2, k * 0.6);
+		const { style } = this.brushes;
+		const wide = Math.max(style ? widest(style) / 2 : 0, k * 0.6);
 		built.ring(at, [...(met ? met.normal : back)], wide, k * 0.22, [...(met ? first : held)], 40);
 	}
 }

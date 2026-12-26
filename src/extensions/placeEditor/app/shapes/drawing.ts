@@ -35,10 +35,10 @@ import {
 	SEEDS,
 	type Vec,
 } from "../../../../core/flow/recipe.js";
-import { Rest } from "../../../../core/flow/tidy/rest.js";
 import { Clean, type Place } from "./clean.js";
 import { FLOOR, floorGround, floorHit, onFloor, stood, takesFloor } from "./floor.js";
 import type { HandEvent } from "./hands.js";
+import { Held } from "./held.js";
 import {
 	add,
 	between,
@@ -128,11 +128,7 @@ export interface Drawn {
 	thick: number;
 }
 
-export class Drawing {
-	/** It is over, and is a path once Terrain has answered. */
-	ended = false;
-	/** Samples a pen gave. */
-	heard = 0;
+export class Drawing extends Held {
 	private low = 2;
 	private high = -1;
 	private queue = new Float64Array(SAMPLE * 64);
@@ -159,10 +155,6 @@ export class Drawing {
 	private rest = { x: 0, y: 0, since: 0 };
 	private laid: Draper | null = null;
 	private readonly raw: Place[] = [];
-	/** What it is held still for, and what it is then: null until that, and where nothing clean is like it. */
-	private still: Rest | null = null;
-	private tried: { x: number; y: number } | null = null;
-	clean: Clean | null = null;
 	/** The brush at the size it is drawn, and how far off what it lies on its middle is. */
 	private readonly style: PathStyle;
 	private readonly off: number;
@@ -170,27 +162,21 @@ export class Drawing {
 	constructor(
 		private readonly host: LineHost,
 		private readonly drawn: Drawn,
-		private readonly pen: () => PenChoice,
+		pen: () => PenChoice,
 		private readonly follow: Follow,
 		private readonly isPen: boolean,
-		private readonly now: () => number = () => performance.now(),
+		now: () => number = () => performance.now(),
 	) {
+		super(pen, now, true);
 		this.reach = host.look().dist;
 		this.style = sizedStyle(drawn.brush.s, drawn.width, drawn.thick);
 		this.off = lieOff(this.style);
 		this.hangs = follow === "auto" && isForAir(drawn.brush);
-		const { hold, wait } = pen();
-		if (hold) this.still = new Rest(wait * 1000);
 	}
 
 	/** A pen whose pressure never moves from 0 or a half is not telling it. */
 	get deaf(): boolean {
 		return this.isPen && this.low === this.high && (this.high === 0 || this.high === 0.5);
-	}
-
-	/** Terrain has been asked, and has not answered. */
-	get waiting(): boolean {
-		return this.asking;
 	}
 
 	/** One more place of the hand. `lifted`: where it let go, whose pressure is none. */
@@ -215,43 +201,11 @@ export class Drawing {
 		this.queued++;
 	}
 
-	/** Whether the hand still draws the line, and does not hold the clean shape of it. */
-	private goesOn(e: HandEvent, lifted: boolean): boolean {
-		const { still, clean, tried } = this;
-		const { clientX: x, clientY: y, timeStamp } = e;
-		this.last.clientX = x;
-		this.last.clientY = y;
-		if (!still || lifted) return !clean;
-		if (!tried) still.move(x, y, timeStamp);
-		// A stop at a corner: the hand's own line goes on.
-		else if (!clean?.moved && still.goesOn(x, y, timeStamp)) this.clean = this.tried = null;
-		else if (clean) clean.follow(x, y);
-		else if (Math.hypot(x - tried.x, y - tried.y) > REST.px) {
-			this.tried = null;
-			this.still = new Rest(this.pen().wait * 1000);
-		}
-		return !this.clean;
+	protected get settled(): boolean {
+		return !this.asking && this.queued === 0;
 	}
-
-	/** Where on the page it is. */
-	readonly last = { clientX: 0, clientY: 0 };
-
-	/** It may yet be kept still long enough: asked again in a while, though the hand says nothing. */
-	get resting(): boolean {
-		return this.still !== null && !this.tried && !this.ended;
-	}
-
-	/** How much of the ring that shows it is full, 0 to 1. Once it is, and there is a clean shape for the line, there is `clean`. */
-	rested(): number {
-		const { still } = this;
-		if (!still || !this.resting) return 0;
-		const now = this.now();
-		if (still.at(now) < 1) return still.ring(now);
-		if (this.asking || this.queued > 0) return 1;
-		const last = this.raw[this.raw.length - 1];
-		this.tried = last ? { x: last.x, y: last.y } : { x: 0, y: 0 };
-		this.clean = last ? Clean.of(this.stroke(), last) : null;
-		return 0;
+	protected cleaned(held: { x: number; y: number }): Clean | null {
+		return this.raw.length > 0 ? Clean.of(this.stroke(), held) : null;
 	}
 
 	/** The line as `clean.ts` takes it: the camera is as it is now, whatever it does later. */
@@ -290,7 +244,7 @@ export class Drawing {
 				ground ??= this.felt(raw[0].p);
 				return ground;
 			},
-			stands: (f: PathShape) => this.stands(f),
+			made: (f: PathShape) => this.stands(f),
 			near: (laid: readonly PathPoint[], from: readonly PathPoint[]) =>
 				nearTo(laid, from, strayOf(style), eye),
 			learn: (rays: readonly Vec[]) => this.learn(rays, eye),

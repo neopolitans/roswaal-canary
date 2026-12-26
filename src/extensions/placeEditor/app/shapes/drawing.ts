@@ -88,7 +88,6 @@ export const TERRAIN = 0xffffffff;
 
 /** Whether a line lies on what is under it: where it begins on something, always, or never. */
 export type Follow = "auto" | "on" | "off";
-export const FOLLOWS: readonly Follow[] = ["auto", "on", "off"];
 
 /** The camera: from what it looks at back to it, how far, and how far down it looks. */
 export interface Eye {

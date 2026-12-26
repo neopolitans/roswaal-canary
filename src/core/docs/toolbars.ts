@@ -541,6 +541,12 @@ export function iconsOf(spec: ToolbarSpec): string[] {
 // Drawing one
 // ---------------------------------------------------------------------------
 
+/** The strip's zoom at 100%, as StripZoom.tsx draws it: filled evenly by times, from 10% to 300%. */
+export const zoomHtml = (stands: boolean): string =>
+	`<span class="strip-zoom" style="margin:${stands ? "2px 0" : "0 4px"};pointer-events:none">` +
+	`<span class="num-field${stands ? " num-field-up" : ""}" style="--num-f:0.677">` +
+	`<span class="num-field-fill"></span><span class="num-field-text">100%</span></span></span>`;
+
 function iconSvg(
 	name: string,
 	size: number,
@@ -860,12 +866,8 @@ function itemHtml(item: ToolbarItem, art: ToolbarArt): string {
 		case "badge":
 			return `<span class="badge${item.warn ? " warn" : ""}"${tie}>${escapeXml(item.text)}</span>`;
 		case "slider":
-			// Inert as the rest are, but the handle is on the wrapper: a range input
-			// that took the pointer would be dragged rather than lit.
-			return (
-				`<span class="docs-bar-slider"${tie}>` +
-				`<input type="range" tabindex="-1" min="10" max="300" value="100" style="pointer-events:none;width:110px"></span>`
-			);
+			// Inert as the rest are, but the handle is on the wrapper.
+			return `<span class="docs-bar-slider"${tie}>${zoomHtml(false)}</span>`;
 		case "popout":
 			return (
 				`<button type="button" tabindex="-1"${tie} class="tb with-icon">` +
@@ -1737,14 +1739,14 @@ export const CANVAS_STRIP: ToolbarSpec = {
 	groups: [
 		{
 			items: [
-				{ t: "icon", icon: "plus", name: "Zoom in", what: "A step closer." },
+				{ t: "icon", icon: "minus", name: "Zoom out", what: "A step further away." },
 				{
 					t: "slider",
 					name: "Zoom",
-					what: "Drag to zoom. The percentage beside it goes back to 100%.",
+					what: "Drag to zoom, or press to type the percentage. **1:1** goes back to 100%.",
 				},
-				{ t: "icon", icon: "minus", name: "Zoom out", what: "A step further away." },
-				{ t: "button", text: "100%" },
+				{ t: "icon", icon: "plus", name: "Zoom in", what: "A step closer." },
+				{ t: "button", text: "1:1" },
 				{ t: "divider" },
 				{
 					t: "icon",

@@ -53,142 +53,18 @@
 	outline-offset: 1px;
 }
 
-/* The way out, at the corner away from the hand that draws. */
-.shapes-out {
-	position: absolute;
-	top: var(--in-top);
-	left: var(--in-left);
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	pointer-events: auto;
-}
-
-.shapes-mode--left .shapes-out {
-	right: var(--in-right);
-	left: auto;
-	flex-direction: row-reverse;
-}
-
-.shapes-done,
-.shapes-round,
-.shapes-show,
-.shapes-chip,
-.shapes-tools,
-.shapes-count {
+.shapes-show {
 	background: var(--bg-panel);
 	border: 1px solid var(--border);
 	border-radius: var(--radius-md);
 	box-shadow: var(--shadow-raised);
 }
 
-.shapes-mode .shapes-done {
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-	height: 46px;
-	padding: 0 18px 0 14px;
-	font-size: var(--text-md);
-	font-weight: 650;
-	color: var(--bg-panel);
-	background: var(--accent);
-	border-color: var(--accent);
-}
-
-.shapes-round {
-	display: grid;
-	place-items: center;
-	width: 46px;
-	height: 46px;
-	padding: 0;
-}
-
-.shapes-count {
-	padding: 6px 10px;
-	font-variant-numeric: tabular-nums;
-	color: var(--fg-muted);
-}
-
-.shapes-count.over {
-	color: color-mix(in srgb, var(--warning) 60%, var(--fg));
-}
-
-/* The tools, at the hand that draws. */
-.shapes-hand {
-	position: absolute;
-	top: var(--in-top);
-	right: var(--in-right);
-	display: flex;
-	flex-direction: column;
-	align-items: flex-end;
-	gap: 8px;
-	max-height: calc(100% - var(--in-top) - 64px);
-}
-
-.shapes-mode--left .shapes-hand {
-	right: auto;
-	left: var(--in-left);
-	align-items: flex-start;
-}
-
-.shapes-hand > * {
-	pointer-events: auto;
-}
-
-.shapes-tools {
-	display: flex;
-	flex: none;
-	gap: 2px;
-	padding: 4px;
-}
-
-.shapes-tool {
-	display: grid;
-	place-items: center;
-	align-content: center;
-	gap: 3px;
-	min-width: 66px;
-	height: var(--tool);
-	padding: 0 6px;
-	white-space: nowrap;
-	background: none;
-	border: 0;
-	border-radius: var(--radius-sm);
-}
-
 @media (hover: hover) {
-	.shapes-tool:hover:not(:disabled),
-	.shapes-chip:hover:not(:disabled),
-	.shapes-round:hover:not(:disabled),
-	.shapes-step:hover:not(:disabled),
 	.shapes-mode .tb:hover:not(:disabled) {
 		color: var(--fg);
 		background: color-mix(in srgb, var(--fg) 12%, var(--bg-panel));
 	}
-}
-
-.shapes-tool.on,
-.shapes-chip.on,
-.shapes-round.on {
-	background: color-mix(in srgb, var(--accent) 24%, var(--bg-panel));
-}
-
-.shapes-tool > canvas {
-	width: 66px;
-	height: 26px;
-}
-
-.shapes-tool > span {
-	max-width: 74px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-/* The key that does what a button does, small in its corner, while there is one to press. */
-.shapes-tool,
-.shapes-chip,
-.shapes-step {
-	position: relative;
 }
 
 .shapes-key {
@@ -205,45 +81,10 @@
 	padding: 0;
 }
 
-.shapes-mode--keyed .shapes-key {
-	display: block;
-}
-
 .on > .shapes-key {
 	color: var(--fg);
 }
 
-.shapes-dye {
-	width: 26px;
-	height: 26px;
-	border: 2px solid var(--fg);
-	border-radius: 50%;
-	box-sizing: border-box;
-}
-
-.shapes-row {
-	display: flex;
-	flex: none;
-	flex-wrap: wrap;
-	justify-content: flex-end;
-	gap: 6px;
-	max-width: 420px;
-}
-
-.shapes-mode--left .shapes-row {
-	justify-content: flex-start;
-}
-
-.shapes-chip {
-	display: grid;
-	place-items: center;
-	min-width: 42px;
-	height: 40px;
-	padding: 0 10px;
-	white-space: nowrap;
-}
-
-/* How far off the grid is: a slider among the chips of its row. */
 /* The brushes, what one is made of, and the colours: under the tools and out of the way of the hand. */
 .shapes-drawer,
 .shapes-card {
@@ -488,16 +329,6 @@
 	flex: 0 1 auto;
 }
 
-/* A phone has no room to hold anything still. */
-.shapes-mode--phone .shapes-studio {
-	overflow: hidden auto;
-	overscroll-behavior: contain;
-}
-
-.shapes-mode--phone .shapes-body {
-	overflow: visible;
-}
-
 .shapes-strip-box {
 	position: relative;
 }
@@ -633,118 +464,6 @@
 	margin-left: auto;
 }
 
-/* The line's size, and Undo and Redo, at the other hand's edge. */
-.shapes-side {
-	position: absolute;
-	top: 50%;
-	left: var(--in-left);
-	display: grid;
-	justify-items: center;
-	gap: 8px;
-	transform: translateY(-50%);
-	pointer-events: auto;
-}
-
-.shapes-mode--left .shapes-side {
-	right: var(--in-right);
-	left: auto;
-}
-
-.shapes-size {
-	position: relative;
-	box-sizing: border-box;
-	display: grid;
-	justify-items: center;
-	gap: 4px;
-	width: 52px;
-	padding: 12px 0 6px;
-	background: var(--bg-panel);
-	border: 1px solid var(--border);
-	border-radius: var(--radius-md);
-	box-shadow: var(--shadow-raised);
-	cursor: ns-resize;
-	touch-action: none;
-}
-
-.shapes-size[aria-disabled="true"] {
-	opacity: 0.45;
-	cursor: default;
-}
-
-.shapes-size:focus-visible {
-	outline: 2px solid var(--accent);
-}
-
-.shapes-track {
-	position: relative;
-	width: 8px;
-	height: var(--track, 170px);
-	background: var(--bg-input);
-	border-radius: 4px;
-}
-
-.shapes-track > i {
-	position: absolute;
-	right: 0;
-	bottom: 0;
-	left: 0;
-	background: var(--accent);
-	border-radius: 4px;
-}
-
-.shapes-track > b {
-	position: absolute;
-	left: 50%;
-	width: 34px;
-	height: 16px;
-	background: var(--fg);
-	border: 2px solid var(--bg-panel);
-	border-radius: 8px;
-	box-sizing: border-box;
-	transform: translate(-50%, 50%);
-}
-
-.shapes-size > span {
-	font-size: 12px;
-	font-variant-numeric: tabular-nums;
-}
-
-.shapes-size > output {
-	position: absolute;
-	top: 0;
-	left: calc(100% + 10px);
-	padding: 6px 10px;
-	white-space: nowrap;
-	font-variant-numeric: tabular-nums;
-	background: var(--bg-panel);
-	border: 1px solid var(--border);
-	border-radius: var(--radius-sm);
-}
-
-.shapes-mode--left .shapes-size > output {
-	right: calc(100% + 10px);
-	left: auto;
-}
-
-.shapes-step.on {
-	background: color-mix(in srgb, var(--accent) 24%, var(--bg-panel));
-}
-
-.shapes-step:not(.on) {
-	background: var(--bg-panel);
-}
-
-.shapes-step {
-	display: grid;
-	place-items: center;
-	width: 52px;
-	height: 52px;
-	padding: 0;
-	border: 1px solid var(--border);
-	border-radius: var(--radius-md);
-	box-shadow: var(--shadow-raised);
-}
-
 .shapes-ask {
 	position: absolute;
 	top: 50%;
@@ -787,26 +506,6 @@
 	pointer-events: auto;
 }
 
-/* What the hand can do, and what was just done, at the foot of the view. */
-.shapes-hint {
-	position: absolute;
-	bottom: var(--in-bottom);
-	left: 50%;
-	box-sizing: border-box;
-	max-width: min(520px, calc(100% - 24px));
-	padding: 7px 12px;
-	text-align: center;
-	color: #e8eaed;
-	background: rgb(18 20 24 / 0.72);
-	border-radius: var(--radius-sm);
-	transform: translateX(-50%);
-}
-
-.shapes-hint.said {
-	font-weight: 600;
-	background: rgb(18 20 24 / 0.94);
-}
-
 .shapes-mode--bare .shapes-show {
 	position: absolute;
 	bottom: var(--in-bottom);
@@ -816,130 +515,13 @@
 	opacity: 0.5;
 }
 
-.shapes-mode--bare.shapes-mode--left .shapes-show {
-	right: var(--in-right);
-	left: auto;
-}
-
 /* A finger: over the sticks at the foot, which stay. */
 .shapes-mode--finger {
 	--track: 130px;
 }
 
-.shapes-mode--finger .shapes-chip {
-	min-width: 44px;
-	height: 44px;
-}
-
-.shapes-mode--finger .shapes-side {
-	top: calc(50% - 60px);
-}
-
 .shapes-mode--finger :is(.shapes-sets, .shapes-groups, .shapes-choice, .shapes-outlines) > button {
 	min-height: 44px;
-}
-
-/* A phone: the tools along the top, by their pictures. */
-.shapes-mode--phone {
-	--gap: 6px;
-	--tool: 44px;
-	--track: 84px;
-}
-
-.shapes-mode--phone .shapes-tools {
-	gap: 0;
-	padding: 2px;
-}
-
-.shapes-mode--phone .shapes-tool {
-	min-width: 44px;
-	width: 44px;
-	padding: 0;
-}
-
-.shapes-mode--phone :is(.shapes-tool, .shapes-done) > span,
-.shapes-mode--phone .shapes-count {
-	display: none;
-}
-
-.shapes-mode--phone .shapes-done {
-	width: 44px;
-	height: 44px;
-	padding: 0;
-	justify-content: center;
-}
-
-.shapes-mode--phone .shapes-round {
-	width: 44px;
-	height: 44px;
-}
-
-.shapes-mode--phone .shapes-out {
-	gap: 4px;
-}
-
-.shapes-mode--phone .shapes-size,
-.shapes-mode--phone .shapes-step {
-	width: 44px;
-}
-
-.shapes-mode--phone .shapes-step {
-	height: 44px;
-}
-
-.shapes-mode--phone .shapes-side {
-	gap: 6px;
-}
-
-.shapes-mode--phone .shapes-hint:not(.said) {
-	display: none;
-}
-
-.shapes-mode--phone .shapes-tool > canvas {
-	width: 40px;
-	height: 16px;
-}
-
-.shapes-mode--phone .shapes-hint {
-	width: max-content;
-	max-width: calc(100% - 24px);
-}
-
-/* What is open has the room of the row over it. */
-.shapes-mode--phone .shapes-hand {
-	max-height: calc(100% - var(--in-top) - 12px);
-}
-
-.shapes-mode--phone .shapes-hand--open .shapes-row {
-	display: none;
-}
-
-.shapes-mode--phone .shapes-drawer {
-	width: min(340px, calc(100vw - 12px));
-}
-
-@media (max-width: 699px) {
-	.shapes-mode--phone .shapes-row {
-		max-width: calc(100vw - 72px);
-	}
-
-	/* Too narrow for the way out and the tools in one row. */
-	.shapes-mode--phone .shapes-hand {
-		top: calc(var(--in-top) + 50px);
-		max-height: calc(100% - var(--in-top) - 62px);
-	}
-}
-
-@media (max-height: 499px) {
-	.shapes-mode--phone {
-		--track: 62px;
-	}
-
-	.shapes-mode--phone .shapes-side {
-		grid-template-columns: 1fr 1fr;
-		top: calc(var(--in-top) + 52px);
-		transform: none;
-	}
 }
 
 /* What is said while something is isolated has its bar over it. */
@@ -1145,8 +727,8 @@
 	color: var(--fg-muted);
 }
 
-/* The slider that is its number: ModeSlider.tsx. */
-.mode-slider {
+/* The slider that is its number: NumberSlider.tsx. */
+.number-slider {
 	display: contents;
 }
 
@@ -1156,7 +738,7 @@
 }
 
 .shapes-number > :is(.num-field, .vp-num-typed),
-.shapes-number > .mode-slider > .num-field {
+.shapes-number > .number-slider > .num-field {
 	flex: 0 0 auto;
 	width: 58%;
 	height: 24px;
@@ -1166,7 +748,7 @@
 
 /* With its curve's button beside it, it begins where the others do. */
 .shapes-curved > .shapes-number > .vp-num-typed,
-.shapes-curved > .shapes-number > .mode-slider > .num-field {
+.shapes-curved > .shapes-number > .number-slider > .num-field {
 	width: calc(58% - 15px);
 }
 
@@ -1204,7 +786,7 @@
 }
 
 .shapes-mode--finger .shapes-number > :is(.num-field, .vp-num-typed),
-.shapes-mode--finger .shapes-number > .mode-slider > .num-field {
+.shapes-mode--finger .shapes-number > .number-slider > .num-field {
 	height: 36px;
 	font-size: 16px;
 }
@@ -1580,16 +1162,6 @@
 	gap: 6px;
 }
 
-.vp-flat .shapes-far {
-	padding: 0;
-	border: 0;
-	box-shadow: none;
-}
-
-.vp-flat .shapes-far > input {
-	flex: 1;
-}
-
 .vp-view-mode {
 	display: grid;
 	width: 100%;
@@ -1646,6 +1218,132 @@
 	fill: none;
 	background: #ece9e0;
 	border-radius: 4px;
+}
+
+.vp-sample.dark {
+	background: #3b424d;
+}
+
+/* The ring of tools: HandTools.tsx, and its sizes ringPlace.ts. */
+.tool-ring-ground {
+	position: fixed;
+	inset: 0;
+	background: rgb(0 0 0 / 0.14);
+	touch-action: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.tool-ring {
+	position: absolute;
+	outline: 0;
+	filter: drop-shadow(0 4px 14px rgb(0 0 0 / 0.35));
+}
+
+.tool-ring.measured {
+	visibility: hidden;
+}
+
+.tool-ring-part {
+	position: absolute;
+	inset: 0;
+	padding: 0;
+	font: inherit;
+	color: var(--fg);
+	background: none;
+	border: 0;
+	cursor: pointer;
+}
+
+.tool-ring-part > svg {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+}
+
+.tool-ring-part > svg path {
+	fill: var(--bg-panel);
+	stroke: var(--border-strong);
+	stroke-width: 2;
+}
+
+.tool-ring-part.now > svg path {
+	fill: color-mix(in srgb, var(--accent) 16%, var(--bg-panel));
+}
+
+@media (hover: hover) {
+	.tool-ring-part:hover > svg path {
+		fill: color-mix(in srgb, var(--accent) 20%, var(--bg-panel));
+	}
+}
+
+.tool-ring-part.on > svg path {
+	fill: color-mix(in srgb, var(--accent) 38%, var(--bg-panel));
+	stroke: var(--accent);
+}
+
+.tool-ring-part:focus-visible {
+	outline: 0;
+}
+
+.tool-ring-part:focus-visible > svg path {
+	stroke: var(--accent);
+	stroke-width: 5;
+}
+
+.tool-ring-said {
+	position: absolute;
+	display: grid;
+	justify-items: center;
+	gap: 5px;
+	width: max-content;
+	max-width: 96px;
+	font-size: var(--text-md);
+	line-height: 1.15;
+	text-align: center;
+	overflow-wrap: anywhere;
+	transform: translate(-50%, -50%);
+	pointer-events: none;
+}
+
+.tool-ring-off {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	display: grid;
+	place-items: center;
+	padding: 0;
+	color: var(--fg);
+	background: var(--bg-panel);
+	border: 1px solid var(--border-strong);
+	border-radius: 50%;
+	transform: translate(-50%, -50%);
+	cursor: pointer;
+}
+
+.tool-ring-says {
+	position: absolute;
+	bottom: calc(100% + 8px);
+	left: 50%;
+	padding: 5px 10px;
+	font-size: var(--text-lg);
+	white-space: nowrap;
+	color: var(--fg);
+	background: var(--bg-panel);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-md);
+	transform: translateX(-50%);
+}
+
+.tool-ring-says:empty {
+	display: none;
+}
+
+/* How many pieces there are, once that is a lot for the device. */
+.vp-chip.vp-much {
+	color: var(--warning);
+	cursor: default;
 }
 
 /* Space, or a pen's button, is held, and what a drag then does: heldView.ts. */

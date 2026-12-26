@@ -103,7 +103,6 @@ export function ShapesCard({
 	session,
 	state,
 	card,
-	fixed,
 	onCard,
 	children,
 }: {
@@ -112,17 +111,13 @@ export function ShapesCard({
 	/** What else is to be set of it, under its numbers. */
 	children?: ReactNode;
 	card: CardPlace;
-	/** A phone: it is at the foot, and is not moved. */
-	fixed: boolean;
 	onCard: (card: CardPlace) => void;
 }) {
 	const { shapes, pick, at } = state;
 	const f = shapes[pick];
 	const box = useRef<HTMLElement>(null);
 	const held = useRef<{ id: number; x: number; y: number } | null>(null);
-	/** In the editor's own chrome: only what puts work in the place is called Done there. */
-	const desk = session.roomy;
-	useBeside(session, box, card, fixed, `${pick}/${JSON.stringify(at)}/${f?.type}/${state.open}`);
+	useBeside(session, box, card, `${pick}/${JSON.stringify(at)}/${f?.type}/${state.open}`);
 	if (!f) return null;
 	const move = (e: PointerEvent) => {
 		if (held.current?.id !== e.pointerId) return;
@@ -137,14 +132,10 @@ export function ShapesCard({
 		held.current = null;
 	};
 	return (
-		<section
-			ref={box}
-			className={cx("shapes-card", fixed && "shapes-card--foot")}
-			aria-label="What is picked"
-		>
+		<section ref={box} className="shapes-card" aria-label="What is picked">
 			<header
 				onPointerDown={(e) => {
-					if (fixed || (e.target as Element).closest("button")) return;
+					if ((e.target as Element).closest("button")) return;
 					const at_ = e.currentTarget.parentElement?.getBoundingClientRect();
 					if (!at_) return;
 					e.preventDefault();
@@ -156,29 +147,27 @@ export function ShapesCard({
 				onPointerCancel={drop}
 			>
 				<b>{partsSaid(f, at, nameOfShape(f))}</b>
-				{!fixed && (
-					<button
-						type="button"
-						className={cx("tb", desk && "icon-only", card.beside && "on")}
-						aria-label="Beside"
-						aria-pressed={card.beside}
-						title="Keep this beside what is picked"
-						onClick={() => {
-							const { left = 0, top = 0 } = box.current?.getBoundingClientRect() ?? {};
-							onCard({ ...card, beside: !card.beside, x: left, y: top });
-						}}
-					>
-						{desk ? <Icon name="pin" size={16} /> : "Beside"}
-					</button>
-				)}
 				<button
 					type="button"
-					className={cx("tb", desk && "icon-only")}
-					title={desk ? "Close. What is picked, in the row, opens it again" : undefined}
-					aria-label={desk ? "Close" : undefined}
+					className={cx("tb icon-only", card.beside && "on")}
+					aria-label="Beside"
+					aria-pressed={card.beside}
+					title="Keep this beside what is picked"
+					onClick={() => {
+						const { left = 0, top = 0 } = box.current?.getBoundingClientRect() ?? {};
+						onCard({ ...card, beside: !card.beside, x: left, y: top });
+					}}
+				>
+					<Icon name="pin" size={16} />
+				</button>
+				<button
+					type="button"
+					className="tb icon-only"
+					title="Close. What is picked, in the row, opens it again"
+					aria-label="Close"
 					onClick={() => onCard({ ...card, open: false })}
 				>
-					{desk ? <Icon name="close" size={16} /> : "Done"}
+					<Icon name="close" size={16} />
 				</button>
 			</header>
 			<PickedBody session={session} state={state}>
@@ -233,18 +222,12 @@ function useBeside(
 	session: ShapesSession,
 	box: React.RefObject<HTMLElement | null>,
 	{ beside, x, y }: CardPlace,
-	fixed: boolean,
 	what: string,
 ): void {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `what` is when it is another thing's, or there is something else in the way, and is put anew.
 	useLayoutEffect(() => {
 		const el = box.current;
 		if (!el) return;
-		if (fixed) {
-			el.style.left = "";
-			el.style.top = "";
-			return;
-		}
 		const put = (left: number, top: number) => {
 			const { offsetWidth: w, offsetHeight: h } = el;
 			el.style.left = `${between(left, EDGE, Math.max(EDGE, innerWidth - w - EDGE))}px`;
@@ -253,7 +236,9 @@ function useBeside(
 		if (!beside) return put(x, y);
 		let placed = false;
 		const place = () => {
-			if (session.hands.busy || el.contains(document.activeElement)) return;
+			if (session.hands.busy) return;
+			// Not from under a hand that types in it; but out of the way of what its button opened.
+			if (placed && el.contains(document.activeElement)) return;
 			const picked = session.pickedBox();
 			if (!picked) return;
 			const at = el.getBoundingClientRect();
@@ -261,70 +246,51 @@ function useBeside(
 				at.left < picked[2] && at.right > picked[0] && at.top < picked[3] && at.bottom > picked[1];
 			if (placed && !covers) return;
 			placed = true;
-			put(...besideOf(picked, at, roomOf(el)));
+			put(...besideOf(picked, at, roomOf()));
 		};
 		place();
 		return session.onFrame(place);
-	}, [session, box, beside, x, y, fixed, what]);
+	}, [session, box, beside, x, y, what]);
 }
 
 type Box = readonly [left: number, top: number, right: number, bottom: number];
 type Rect = Pick<DOMRect, "left" | "top" | "right" | "bottom" | "height">;
+/** Under the top row, above the bar's, and between the panels at the sides. */
 interface Room {
-	/** The tools, with what they have open under them; and the sliders. */
-	hand: Rect | null;
-	side: Rect | null;
-	/** In the editor's own chrome: under the top row, above the bar's, and between the panels at the sides. */
-	within?: { top: number; foot: number; panels: readonly Rect[] };
+	top: number;
+	foot: number;
+	panels: readonly Rect[];
 }
 
-function roomOf(el: HTMLElement): Room {
-	const mode = el.closest(".shapes-mode");
-	const of = (name: string) => mode?.querySelector(name)?.getBoundingClientRect() ?? null;
-	if (mode?.matches(".shapes-mode--desk")) {
-		const all = (names: string) =>
-			[...document.querySelectorAll(names)].map((one) => one.getBoundingClientRect());
-		const [row] = all(".vp-dock--next .vp-row");
-		const [top] = all(".workspace-chrome .floating-tools");
-		const panels = all(".mode-panel, .workspace > .dock .card").filter(({ height }) => height > 0);
-		return {
-			hand: null,
-			side: null,
-			within: {
-				top: (top?.bottom ?? 0) + GAP,
-				foot: (row?.top ?? innerHeight) - GAP,
-				panels,
-			},
-		};
-	}
-	return { hand: of(".shapes-hand"), side: of(".shapes-side") };
+function roomOf(): Room {
+	const all = (names: string) =>
+		[...document.querySelectorAll(names)].map((one) => one.getBoundingClientRect());
+	const [row] = all(".vp-dock--next .vp-row");
+	const [top] = all(".workspace-chrome .floating-tools");
+	return {
+		top: (top?.bottom ?? 0) + GAP,
+		foot: (row?.top ?? innerHeight) - GAP,
+		panels: all(".mode-panel, .workspace > .dock .card").filter(({ height }) => height > 0),
+	};
 }
-
-/** The tools with something open under them stand in the way from the side; without, only from above. */
-const TALL = 200;
 
 /** Where a card so large goes beside `picked`: to its right where there is room, else its left, else at the edge further off. */
 export function besideOf(
 	picked: Box,
 	{ width, height }: { width: number; height: number },
-	{ hand, side, within }: Room,
+	{ top, foot, panels }: Room,
 	page: readonly [number, number] = [innerWidth, innerHeight],
 ): [number, number] {
 	const [l, t, r, b] = picked;
-	const tall = hand !== null && hand.height > TALL;
-	const walls = [side, tall ? hand : null, ...(within?.panels ?? [])].filter((one) => one !== null);
 	const isLeft = (one: Rect) => one.left + one.right < page[0];
-	const from = Math.max(EDGE, ...walls.filter(isLeft).map((one) => one.right + GAP));
+	const from = Math.max(EDGE, ...panels.filter(isLeft).map((one) => one.right + GAP));
 	const to = Math.min(
 		page[0] - EDGE,
-		...walls.filter((one) => !isLeft(one)).map((one) => one.left - GAP),
+		...panels.filter((one) => !isLeft(one)).map((one) => one.left - GAP),
 	);
 	let x = to - r > l - from ? to - width : from;
 	if (r + GAP + width <= to) x = r + GAP;
 	else if (l - GAP - width >= from) x = l - GAP - width;
-	const under = hand && !tall && x < hand.right && x + width > hand.left;
-	const top = under ? hand.bottom + GAP : (within?.top ?? EDGE);
-	const foot = within?.foot ?? page[1] - EDGE;
 	return [x, between((t + b - height) / 2, top, Math.max(top, foot - height))];
 }
 

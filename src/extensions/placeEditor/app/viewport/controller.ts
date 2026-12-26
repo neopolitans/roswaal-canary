@@ -7,6 +7,7 @@
 
 import { heard } from "../../../../app/actions/keys.js";
 import { flyCode, HOLD } from "../../../../app/actions/place.js";
+import { luminance } from "../../../../app/colourMath.js";
 import type { ColourSource } from "../../../../app/colourSource.js";
 import type { ColourPreview, EffectPreview } from "../../../../app/effectPreview.js";
 import { attachHeldView, heldZoom } from "../../../../app/heldView.js";
@@ -4484,6 +4485,7 @@ export class ViewportController {
 				this.showSketch();
 			},
 			redrawLine: () => this.redrawLine(),
+			behind: (at) => this.brightness(at),
 			deep: () => this.readDeep(),
 			blocks: () => {
 				const shot = this.shot(canvas.getBoundingClientRect());
@@ -9576,6 +9578,37 @@ export class ViewportController {
 	captureView(): CaptureSize | null {
 		const c = this.canvas;
 		return this.view && c ? { width: c.width, height: c.height } : null;
+	}
+
+	/**
+	 * How bright the picture is about a point of the page, or in its middle:
+	 * 0 to 1, as light and not as numbers. One frame, drawn to be read.
+	 */
+	private brightness(at?: { x: number; y: number }): number | null {
+		const { view, canvas } = this;
+		if (!view || !canvas?.width) return null;
+		const box = canvas.getBoundingClientRect();
+		if (box.width === 0) return null;
+		const scale = canvas.width / box.width;
+		const side = Math.min(box.width, box.height) * (at ? 0.25 : 0.6) * scale;
+		const x = ((at?.x ?? box.left + box.width / 2) - box.left) * scale;
+		const y = ((at?.y ?? box.top + box.height / 2) - box.top) * scale;
+		const small = document.createElement("canvas");
+		small.width = small.height = 16;
+		const pen = small.getContext("2d", { willReadFrequently: true });
+		if (!pen) return null;
+		this.drawOnce(performance.now());
+		pen.drawImage(canvas, x - side / 2, y - side / 2, side, side, 0, 0, 16, 16);
+		const { data } = pen.getImageData(0, 0, 16, 16);
+		let [sum, count] = [0, 0];
+		for (let i = 0; i < data.length; i += 4) {
+			// Past the picture's edge there is nothing.
+			if (data[i + 3] === 0) continue;
+			// As contrast goes: a little sky does not make dark beams bright.
+			sum += Math.log(luminance([data[i], data[i + 1], data[i + 2]]) + 0.05);
+			count++;
+		}
+		return count > 0 ? Math.exp(sum / count) - 0.05 : null;
 	}
 
 	/**

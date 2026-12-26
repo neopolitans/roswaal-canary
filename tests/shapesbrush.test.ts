@@ -37,7 +37,6 @@ import {
 	outlineAs,
 	withOutline,
 } from "../src/extensions/placeEditor/app/shapes/picking.js";
-import { besideOf } from "../src/extensions/placeEditor/app/shapes/ShapesCard.jsx";
 import { firstRings } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
 import {
 	BESIDE_ROWS,
@@ -345,33 +344,5 @@ describe("a ring from above", () => {
 		const corner = outlineView(as("square"), 1, 270).grips.find(({ k }) => k === "corner");
 		if (!corner) throw new Error("a square has one");
 		expect(drag(corner, -20, -20, {}, as("square")).rings[1].o?.corner).toBeGreaterThan(0.2);
-	});
-});
-
-describe("the card", () => {
-	const size = { width: 300, height: 200 };
-	const rect = (left: number, top: number, right: number, bottom: number) => ({
-		left,
-		top,
-		right,
-		bottom,
-		height: bottom - top,
-	});
-	const side = rect(10, 200, 70, 800);
-	const page = [1900, 1000] as const;
-
-	it("is to the right of what is picked, else to its left, clear of what is at the edges", () => {
-		const hand = rect(1500, 10, 1890, 180);
-		expect(besideOf([800, 400, 1000, 600], size, { hand, side }, page)).toEqual([1008, 400]);
-		expect(besideOf([1500, 400, 1700, 600], size, { hand, side }, page)[0]).toBe(1192);
-		// Something is open under the tools.
-		const tall = rect(1500, 10, 1890, 900);
-		expect(besideOf([1100, 400, 1300, 600], size, { hand: tall, side }, page)[0]).toBe(792);
-	});
-
-	it("is under the tools and not on them, and at the edge further off where there is no room", () => {
-		const hand = rect(1500, 10, 1890, 180);
-		expect(besideOf([1300, 60, 1500, 160], size, { hand, side }, page)).toEqual([1508, 188]);
-		expect(besideOf([200, 300, 1700, 600], size, { hand, side }, page)[0]).toBe(1588);
 	});
 });

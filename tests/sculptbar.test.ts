@@ -61,11 +61,7 @@ describe("the card beside what is picked", () => {
 		height: 842,
 	});
 	it("keeps under the top row, above the bar's, and off the panels", () => {
-		const room = {
-			hand: null,
-			side: null,
-			within: { top: 60, foot: 760, panels: [panel(10, 270), panel(1300, 1590)] },
-		};
+		const room = { top: 60, foot: 760, panels: [panel(10, 270), panel(1300, 1590)] };
 		const size = { width: 300, height: 200 };
 		const page = [1600, 900] as const;
 		expect(besideOf([600, 300, 800, 500], size, room, page)).toEqual([808, 300]);
@@ -73,6 +69,8 @@ describe("the card beside what is picked", () => {
 		expect(besideOf([900, 300, 1100, 500], size, room, page)[0]).toBe(592);
 		expect(besideOf([600, 700, 800, 800], size, room, page)[1]).toBe(560);
 		expect(besideOf([600, 0, 800, 40], size, room, page)[1]).toBe(60);
+		// None at either side: at the edge further off.
+		expect(besideOf([320, 300, 1200, 600], size, room, page)[0]).toBe(992);
 	});
 });
 

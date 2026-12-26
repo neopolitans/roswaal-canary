@@ -270,6 +270,12 @@ export function nameOfShape(f: FlowShape): string {
 	return f.type === "path" && f.closed ? "Loop" : LOOKS[f.type].name;
 }
 
+/** The one at `i` told from the others of that name, as the place will: "Lantern String 2". */
+export function nameAmong(shapes: readonly FlowShape[], i: number): string {
+	const name = nameOfShape(shapes[i]);
+	return `${name} ${shapes.slice(0, i + 1).filter((f) => nameOfShape(f) === name).length}`;
+}
+
 /** The curves of a shape's style by name. */
 export const curvesOf = (f: Dyed): Record<string, CurveStop[] | undefined> =>
 	(("curves" in f.s && f.s.curves) || {}) as Record<string, CurveStop[] | undefined>;

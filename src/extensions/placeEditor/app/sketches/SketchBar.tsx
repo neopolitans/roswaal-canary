@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { keysFor, withKey } from "../../../../app/actions/keys.js";
 import { SKETCH } from "../../../../app/actions/sculpt.js";
-import { hexOfRgb } from "../../../../app/colourMath.js";
+import { hexOfRgb, luminance, rgbOfHexText } from "../../../../app/colourMath.js";
 import { useColourPrefs } from "../../../../app/colourPrefs.js";
 import { cx } from "../../../../app/cx.js";
 import type { IconName } from "../../../../app/icons.jsx";
@@ -14,6 +14,8 @@ import { Menu } from "../../../../app/Menu.jsx";
 import type { MenuEntry } from "../../../../app/menuModel.js";
 import { type Corner, over } from "../BarChips.jsx";
 import { useSaidAtHand, useSessionSaid } from "../shapes/AtHand.jsx";
+import { useDrawnBox } from "../shapes/drawnBox.js";
+import { HandTools, type RingPart } from "../shapes/HandTools.jsx";
 import { useModeForm, useSides, useTwoRows } from "../shapes/modeForm.js";
 import {
 	Bare,
@@ -38,7 +40,7 @@ import { SizeNumber, type SizeOf, type TallSize } from "../shapes/SizeNumber.jsx
 import { Tile } from "../Viewport.jsx";
 import { type SketchKey, sketchKeyFor } from "./gestures.js";
 import { Layers } from "./Layers.jsx";
-import { Papers, PencilColour, SHEETS, TOOLS } from "./SketchesMode.jsx";
+import { Papers, PencilColour, SHEETS, TOOLS } from "./SketchParts.jsx";
 import { COLOURS, type DrawnOn, type SketchSession, type SketchState } from "./session.js";
 import type { Pencil } from "./stroke.js";
 import { SIZES, STRENGTHS } from "./tools.js";
@@ -107,7 +109,14 @@ export function SketchSteps({ session }: Of) {
 function PencilFace({ colour, size, strong, kind }: Pencil) {
 	const width = Math.min(12, Math.max(1.5, size / (kind === "wash" ? 8 : 2)));
 	return (
-		<svg className="vp-sample" width="46" height="24" viewBox="0 0 46 24" aria-hidden="true">
+		// A light one on dark paper, or its line would not be seen.
+		<svg
+			className={cx("vp-sample", luminance(rgbOfHexText(colour) ?? []) > 0.55 && "dark")}
+			width="46"
+			height="24"
+			viewBox="0 0 46 24"
+			aria-hidden="true"
+		>
 			<path
 				d="M8 15c4-8 9-9 12-3s7 6 10 0 5-5 8-3"
 				stroke={colour}
@@ -429,7 +438,7 @@ export function SketchView({ session }: Of) {
 		<ViewMore
 			of={[
 				{
-					label: "Hide the sketches",
+					label: "Hide the Sketches",
 					keys: key("hidden"),
 					on: hidden,
 					run: () => session.hide(!hidden),
@@ -440,7 +449,7 @@ export function SketchView({ session }: Of) {
 					on: looking,
 					run: () => session.look(!looking),
 				},
-				{ label: "Hide the tools", keys: key("bare"), run: () => session.setBare(true) },
+				{ label: "Hide the Tools", keys: key("bare"), run: () => session.setBare(true) },
 			]}
 		/>
 	);
@@ -451,6 +460,7 @@ export function SketchOver({ session }: Of) {
 	const { open, bare, on, flat, square } = state;
 	const { finger, phone, rails } = useModeForm();
 	const sides = useSides(state.penSeen);
+	useDrawnBox();
 	useEffect(() => {
 		session.roomy = !phone && !rails;
 		return () => {
@@ -458,8 +468,28 @@ export function SketchOver({ session }: Of) {
 		};
 	}, [session, phone, rails]);
 	if (bare) return <Bare onShow={() => session.setBare(false)} />;
+	const { tool, looking } = state;
+	const of = (which: (typeof TOOLS)[number][0]): RingPart[] =>
+		TOOLS.filter(([id]) => id === which).map(([id, icon, label]) => ({
+			icon,
+			label,
+			on: tool === id,
+			run: () => session.take(id),
+		}));
+	// What Sculpt has too is in the same place there.
+	const ring: RingPart[] = [
+		...of("pencil"),
+		...of("rub"),
+		...of("ink"),
+		{ icon: "palette", label: "Colour", run: () => session.setOpen("colour") },
+		...of("highlight"),
+		{ icon: "straighten", label: "Square on", on: square, run: () => session.lookSquare() },
+		...of("wash"),
+		{ icon: "panToolAlt", label: "Turn view", on: looking, run: () => session.look(!looking) },
+	];
 	return (
 		<div className={cx("shapes-mode shapes-mode--desk", finger && "shapes-mode--finger")}>
+			<HandTools parts={ring} sizes={sizesOf(session, state)} />
 			{sides && <SketchSides session={session} state={state} />}
 			{phone && !open && <Sides label="Sizes" sizes={tallOf(session, state)} />}
 			{open && open !== "colour" && (

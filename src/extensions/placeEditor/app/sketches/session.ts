@@ -75,6 +75,7 @@ import { LineRub } from "./rubbing.js";
 import { type CleanLine, namesOf, type Pencil, SketchStroke } from "./stroke.js";
 import {
 	FADES,
+	inFirstColour,
 	keepTools,
 	keptTools,
 	type Pencils,
@@ -108,6 +109,8 @@ export interface SketchHost
 	/** The next frame draws the line in hand again, and nothing else that has not changed. */
 	redrawLine(): void;
 	redraw(): void;
+	/** How bright the picture is about there, or in its middle, 0 to 1; null where it cannot be read. */
+	behind?(at?: { x: number; y: number }): number | null;
 	/** What is seen, once it is read back; null where it cannot be. */
 	deep(): Promise<DeepShot | null>;
 	/** The blocks of the place that are large enough on the page to begin and end a line on. */
@@ -235,6 +238,8 @@ export class SketchSession {
 		strong: number;
 	} | null = null;
 	private pencils: Pencils;
+	/** The colour is a person's, or has a line drawn in it. */
+	private chosen: boolean;
 	private tool: SketchTool = "pencil";
 	private kind: LineKind = "pencil";
 	private rubber = keptRubber();
@@ -254,8 +259,10 @@ export class SketchSession {
 		this.pen = pen;
 		this.fingersDraw = fingers;
 		this.heldOnce = held;
-		const { pencils, on, fade } = keptTools();
+		const { pencils, on, fade, chosen } = keptTools();
+		this.chosen = chosen;
 		this.pencils = pencils;
+		this.firstSeen();
 		this.fade = fade;
 		this.on = DRAWN_ON.find((one) => one === on) ?? "air";
 		this.hands = new Hands({
@@ -467,6 +474,11 @@ export class SketchSession {
 		if (!page.paper) this.readDeep();
 		book.page = page.id;
 		if (inAir) this.lookAir();
+		if (!this.chosen) {
+			this.firstSeen({ x: e.clientX, y: e.clientY });
+			this.chosen = true;
+			this.keepPencil();
+		}
 		const line = new SketchStroke(
 			{
 				eye,
@@ -1135,8 +1147,14 @@ export class SketchSession {
 		this.tell();
 		this.host.redrawLine();
 	}
+	/** While nobody has picked a colour, the first is one that shows on what is behind it. */
+	private firstSeen(at?: { x: number; y: number }): void {
+		const behind = this.chosen ? null : (this.host.behind?.(at) ?? null);
+		if (behind !== null) this.pencils = inFirstColour(this.pencils, behind);
+	}
 	setPencil(patch: Partial<Pencil>): void {
 		const { kind } = this;
+		if (patch.colour) this.chosen = true;
 		this.pencils = { ...this.pencils, [kind]: { ...this.pencil, ...patch, kind } };
 		this.tell();
 		if (this.hovered) this.host.redrawLine();
@@ -1176,8 +1194,8 @@ export class SketchSession {
 		this.keepPencil();
 	}
 	private keepPencil(): void {
-		const { pencils, on, fade } = this;
-		keepTools({ pencils, on, fade });
+		const { pencils, on, fade, chosen } = this;
+		keepTools({ pencils, on, fade, chosen });
 	}
 
 	// -- rubbing out: see rubbing.ts -------------------------------------------------------------------------

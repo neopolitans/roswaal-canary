@@ -10,6 +10,7 @@ import { type Offer, offer, offersOf } from "../../../../app/actions/offers.js";
 import { SCULPT } from "../../../../app/actions/sculpt.js";
 import { isKeyed, isSpace, listenSpace } from "../../../../app/heldView.js";
 import { whichKey } from "../../../../app/whichKey.js";
+import { askHand } from "./handAsks.js";
 import type { HandEvent, Hands } from "./hands.js";
 import type { ShapesSession } from "./session.js";
 
@@ -84,6 +85,11 @@ export function listenShapeKeys(session: ShapesSession): () => void {
 		rub: () => session.tool("rub"),
 		brush: (again) => !again && session.openNext("brushes"),
 		colour: (again) => !again && session.openNext("colour"),
+		ring: (again) => !again && askHand({ what: "ring" }),
+		// In Edit it brings near what is picked, as in Build: the view's own.
+		width: (again) =>
+			session.getState().tool === "edit" ? "on" : !again && askHand({ what: "size" }),
+		thick: (again) => !again && askHand({ what: "second" }),
 		bare: (again) => !again && session.setBare(!session.getState().bare),
 		loop: (again) => !again && session.loop(!session.getState().looping),
 		grid: (again) => !again && session.grid.hold(true),
@@ -155,14 +161,15 @@ const SIZES = [
 ];
 
 /**
- * The keys of a mode, each an action of `table`, and doing what `run` does.
+ * The keys of a mode, each an action of `table`, and doing what `run` does:
+ * one that answers "on" leaves the key to the view.
  * The camera's go on to the view, and those that would change the place wait.
  * Until the returned function.
  */
 export function listenKeys<K extends string>(
 	session: Keyed,
 	table: Actions<K>,
-	run: Record<Exclude<K, "hold">, (again: boolean) => void>,
+	run: Record<Exclude<K, "hold">, (again: boolean) => unknown>,
 ): () => void {
 	/** The last press was in one of the cards, and what is picked there is what is meant. */
 	let aside = false;
@@ -181,7 +188,8 @@ export function listenKeys<K extends string>(
 		if (isSpace(e)) return;
 		if (e.key === "Shift" && session.evened(true)) return;
 		const target = e.target instanceof Element ? e.target : null;
-		if (document.querySelector('[role$="dialog"], [role="menu"], dialog[open]')) return;
+		if (document.querySelector('[role$="dialog"], [role="menu"], dialog[open], [data-own-keys]'))
+			return;
 		const field = target?.closest("input, textarea, select, [contenteditable]");
 		// A slider and a tick take no letters: only their own keys are left to them.
 		const typed = field && !field.matches("input[type=range], input[type=checkbox]");
@@ -196,7 +204,7 @@ export function listenKeys<K extends string>(
 			(e.key === "F2" && !e.shiftKey);
 		if (!key && !waits) return;
 		if (key) {
-			run[key as Exclude<K, "hold">]?.(e.repeat);
+			if (run[key as Exclude<K, "hold">]?.(e.repeat) === "on") return;
 			// Asked for by a button or the search, there is no key to let go.
 			if (askedOf(e) === undefined) held.set(e.code, key);
 			else done(key);

@@ -69,7 +69,7 @@ export function sliderRange(className: string, property: string): SliderRange | 
 
 /** The round steps Ctrl holds a drag to: tenths across 0 to 1, fives across an angle, ones otherwise. */
 export function snapStep(range: SliderRange, at = range.max): number {
-	if (range.times) return at < 1 ? 0.1 : at < 10 ? 0.5 : 1;
+	if (range.times) return at < 1 ? 0.1 : at < 10 ? 0.5 : at < 50 ? 1 : 10;
 	const span = range.max - range.min;
 	return span <= 1 ? 0.1 : span >= 180 ? 5 : 1;
 }

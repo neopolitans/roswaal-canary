@@ -160,7 +160,9 @@ export function scrubStep(
 /** A value moved by `by` from `from`, as an arrow key does: held to the drag's ends. */
 export function nudged(range: SliderRange, from: number, by: number, whole = false): number {
 	const { lo, hi } = dragLimits(range, from);
-	const to = whole ? Math.round(from + by) : roundTo(from + by, restDecimals(range) + 2);
+	const to = whole
+		? Math.round(from + Math.sign(by) * Math.max(1, Math.abs(by)))
+		: roundTo(from + by, restDecimals(range) + 2);
 	return clamp(to, lo, hi);
 }
 

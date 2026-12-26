@@ -11,6 +11,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../../../../app/cx.js";
+import { useSliderRead } from "../../../../app/SliderField.jsx";
 
 export interface HandWords {
 	words: string;
@@ -64,6 +65,8 @@ export function besideHand(
 export function AtHand() {
 	const [said, setSaid] = useState<(HandWords & { seq: number }) | null>(null);
 	const [shown, setShown] = useState(false);
+	// A size being dragged is read there: words wait for it, and then have their time.
+	const waits = useSliderRead();
 	const box = useRef<HTMLDivElement>(null);
 	const hand = useRef<{ x: number; y: number; touch: boolean } | null>(null);
 	useEffect(() => {
@@ -82,10 +85,10 @@ export function AtHand() {
 		return () => void listeners.delete(heard);
 	}, []);
 	useEffect(() => {
-		if (!said) return;
+		if (!said || waits) return;
 		const timer = setTimeout(() => setShown(false), said.ms ?? readingTime(said.words));
 		return () => clearTimeout(timer);
-	}, [said]);
+	}, [said, waits]);
 	const place = () => {
 		const el = box.current;
 		if (!el) return;
@@ -116,7 +119,7 @@ export function AtHand() {
 	return (
 		<div
 			ref={box}
-			className={cx("vp-at-hand", shown && "shown", said?.warns && "warns")}
+			className={cx("vp-at-hand", shown && !waits && "shown", said?.warns && "warns")}
 			role="status"
 		>
 			{said?.paint && <i style={{ background: said.paint }} />}
@@ -163,7 +166,7 @@ function useNames(): void {
 			hushAtHand(said);
 			const el = at(e);
 			// A slider held is a slider moved.
-			if (e.pointerType !== "touch" || !el || el.getAttribute("role") === "slider") return;
+			if (e.pointerType !== "touch" || !el || el.matches("[role=slider], [data-holds]")) return;
 			timer = setTimeout(() => {
 				held = true;
 				name(el);

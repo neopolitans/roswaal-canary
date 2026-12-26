@@ -30,6 +30,9 @@ export type ShapeKey =
 	| "draw"
 	| "rub"
 	| "look"
+	| "ring"
+	| "width"
+	| "thick"
 	| "brush"
 	| "colour"
 	| "loop"
@@ -94,6 +97,9 @@ export const GESTURES: readonly Gesture[] = [
 	own(SCULPT.draw, "draw"),
 	own(SCULPT.rub, "rub"),
 	own(SCULPT.look, "look"),
+	own(SCULPT.ring, "ring"),
+	own(SCULPT.width, "width", { tool: "draw" }),
+	own(SCULPT.thick, "thick", { tool: "draw" }),
 	own(SCULPT.brush, "brush"),
 	own(SCULPT.colour, "colour"),
 	own(SCULPT.loop, "loop", { tool: "draw" }),
@@ -203,8 +209,43 @@ const FIRST: Record<SculptTool, readonly ShapeKey[]> = {
  * tapped first, then the tool's own keys, and the rest once something is held.
  * `marked`: the keys are on their buttons, and only what has none is said first.
  */
-export const shapeGestures = (tool: SculptTool, ask: Ask, marked = false): Shown[] =>
-	shownOf(GESTURES, tool, FIRST[tool], ask, marked);
+export const shapeGestures = (
+	tool: SculptTool,
+	ask: Ask,
+	marked = false,
+	/** How many points of a line have been tapped: what the next press does to it is all there is to know. */
+	points = 0,
+): Shown[] =>
+	points > 0
+		? shownOf(
+				TAPPED.filter(({ from }) => points >= from),
+				tool,
+				[],
+				ask,
+				true,
+			)
+		: shownOf(GESTURES, tool, FIRST[tool], ask, marked);
+
+const TAPPED: readonly (Gesture<never> & { from: number })[] = [
+	{ keys: [], beside: "tap", does: "The next point", rest: true, from: 1 },
+	{
+		get keys() {
+			return capsOf(keysOf(SCULPT.make)[0]);
+		},
+		does: "End, or tap the last",
+		rest: true,
+		from: 2,
+	},
+	{ keys: [], beside: "tap", does: "Close it, on the first", rest: true, from: 3 },
+	{
+		get keys() {
+			return capsOf(keysOf(SCULPT.undo)[0]);
+		},
+		does: "A point back",
+		rest: true,
+		from: 1,
+	},
+];
 
 /** A mode's `table` as Show keys reads it; `first`: its keys that say how `tool` is used. */
 export function shownOf<K extends string, T extends string>(

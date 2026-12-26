@@ -11409,6 +11409,11 @@ select.place-edit-field {
 	background: var(--accent);
 }
 
+/* At the head with no glyph at the foot, too. */
+.num-field-up .num-field-text {
+	margin-bottom: auto;
+}
+
 .num-field-up.num-field-crossed .num-field-fill::after {
 	background: linear-gradient(90deg, var(--accent) 0 12%, transparent 12% 88%, var(--accent) 88%);
 }
@@ -15580,24 +15585,6 @@ a.docs-minor-row .aside {
 
 :root[data-docs-font="mono"] .docs-article {
 	font-family: "Cascadia Mono", Consolas, ui-monospace, monospace;
-}
-
-/* A slider and the value it is at, for Settings → Docs → Preview size. */
-.settings-range {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-}
-
-.settings-range input[type="range"] {
-	width: 180px;
-	accent-color: var(--accent);
-}
-
-.settings-range .value {
-	min-width: 4ch;
-	color: var(--fg-muted);
-	font-variant-numeric: tabular-nums;
 }
 
 /* A badge beside a page's title: a pack's page, or how far a page has been
@@ -21871,14 +21858,40 @@ select:not(.literal):not([multiple]) {
 	white-space: nowrap;
 }
 
-.side-strip .strip-zoom {
-	writing-mode: vertical-lr;
-	direction: rtl;
-	width: 22px;
+/* The zoom is its own number, as every slider is (NumberSlider.tsx): it stands
+   here, and lies along the foot with a mouse. */
+.strip-zoom {
+	position: relative;
+	display: flex;
+	margin: 2px 0;
+}
+
+.strip-zoom .num-field.num-field-up {
+	width: 34px;
 	height: 120px;
-	margin: 4px 0;
-	accent-color: var(--accent);
-	cursor: pointer;
+	padding: 7px 0;
+	font-size: var(--text-xs);
+}
+
+.strip-zoom .num-field,
+.strip-zoom .vp-num-typed {
+	box-sizing: border-box;
+	flex: none;
+	width: 120px;
+	height: 22px;
+	min-height: 0;
+	margin: 0;
+	touch-action: none;
+}
+
+.strip-zoom .vp-num-typed {
+	padding: 0 8px;
+	text-align: center;
+}
+
+/* The buttons beside it step it. */
+.strip-zoom .num-field-step {
+	display: none;
 }
 
 .side-strip .strip-percent {
@@ -21926,17 +21939,12 @@ select:not(.literal):not([multiple]) {
 		padding: 3px 6px;
 	}
 
-	.side-strip .strip-zoom {
-		writing-mode: horizontal-tb;
-		direction: ltr;
-		width: 120px;
-		height: 22px;
+	.strip-zoom {
 		margin: 0 4px;
 	}
 
 	.side-strip .strip-percent {
-		min-width: 3.4em;
-		padding: 0 4px;
+		padding: 0 5px;
 	}
 
 	.side-strip .strip-rule {
@@ -25972,7 +25980,8 @@ textarea.tb:where(:disabled) {
    sprites, further down. */
 :root[data-look="four-colours"] .node .node-pin,
 :root[data-look="four-colours"] .knot,
-:root[data-look="four-colours"] .type-dot {
+:root[data-look="four-colours"] .type-dot,
+:root[data-look="four-colours"] .tool-ring-off {
 	border-radius: 50% !important;
 }
 

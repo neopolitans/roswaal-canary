@@ -4,7 +4,7 @@
  *
  * The geometry is `core/flow`'s, whose hand each pointer is `hands.ts`'s, the
  * sculpture and its undo `sculpture.ts`'s, its grips `grips.ts`'s, and the
- * mode's page and panel `ShapesMode.tsx`'s and `ShapesPanel.tsx`'s. The
+ * mode's bars and panels `SculptBar.tsx`'s and `ShapesPanel.tsx`'s. The
  * controller makes a session as the tool is brought out, and asks it for a
  * frame's changes as it draws one. Nothing here changes the place: Make hands
  * over the recipes.
@@ -232,6 +232,8 @@ export interface ShapesState {
 	reach: number;
 	/** Every point of a line is out, and not only those that matter. */
 	every: boolean;
+	/** What is open is of the shape picked, and not of what is in hand. */
+	ofPick: boolean;
 	/** How many points of a line have been put down by taps, while there may be more. */
 	points: number;
 	looping: boolean;
@@ -464,6 +466,7 @@ export class ShapesSession {
 			softly: s.softly,
 			reach: s.reach,
 			every: s.every,
+			ofPick: this.isOfPick(),
 			points: this.chain?.pts.length ?? 0,
 			looping: this.looping,
 			looking: this.hands.look,
@@ -2056,6 +2059,7 @@ export class ShapesSession {
 		this.ends();
 		this.hands.cancel();
 		this.hands.look = false;
+		if (tool === "edit") this.shutHands();
 		this.sculpture.tool = tool;
 		if (tool === "edit") this.pickLast();
 		// The row is then the brush's, and not the last shape's.
@@ -2064,6 +2068,12 @@ export class ShapesSession {
 		this.looping = false;
 		this.editing.over(null);
 		this.changed();
+	}
+
+	/** What was open of the brush in hand would be the picked shape's in Edit: shut as it begins. */
+	private shutHands(): void {
+		if (this.sculpture.tool !== "edit" && (this.open === "studio" || this.open === "colour"))
+			this.open = null;
 	}
 
 	/** Edit is of something: the shape drawn last, where none is picked. */
@@ -2078,6 +2088,7 @@ export class ShapesSession {
 		this.ends();
 		this.hands.cancel();
 		this.hands.look = false;
+		this.shutHands();
 		this.sculpture.tool = "edit";
 		this.pickLast();
 		if (!this.roomy) this.open = null;
@@ -2165,9 +2176,23 @@ export class ShapesSession {
 		return answer;
 	}
 
-	/** Another brush in hand, and on the line picked: what is picked that no brush is for is let go. */
+	/**
+	 * Another brush in hand, to draw with: what is picked is let go, as it is.
+	 * Opened for the line picked, it is that line's from now on instead; what
+	 * no brush is for is let go.
+	 */
 	takeBrush(id: string): void {
 		if (this.making) return;
+		if (!this.isOfPick()) {
+			const { open } = this;
+			this.tool("draw");
+			this.brushes.take(id);
+			this.keepReal();
+			// It is still there to look for another in.
+			this.open = open;
+			this.settle();
+			return this.tell();
+		}
 		this.hands.cancel();
 		const { brushes, sculpture } = this;
 		brushes.take(id);
@@ -2230,15 +2255,25 @@ export class ShapesSession {
 	/** Opens the brushes, then their settings, then shuts them; the colours, then shuts those. */
 	openNext(what: "brushes" | "colour"): void {
 		const { open } = this;
-		if (what === "colour") this.setOpen(open === "colour" ? null : "colour");
-		else this.setOpen(open === "brushes" ? "studio" : open === "studio" ? null : "brushes");
+		const ofPick = open !== null && this.isOfPick();
+		if (what === "colour") this.setOpen(open === "colour" ? null : "colour", ofPick);
+		else this.setOpen(open === "brushes" ? "studio" : open === "studio" ? null : "brushes", ofPick);
 	}
-	setOpen(open: Open): void {
+	/**
+	 * `ofPick`: it is of the shape picked, asked for on its card. Else it is of
+	 * the hand's: what is set there is of the next line, so that is drawn next.
+	 */
+	setOpen(open: Open, ofPick = false): void {
+		this.ofPick = ofPick;
+		const sets = open === "studio" || open === "colour";
+		if (sets && !ofPick && this.sculpture.tool === "edit") this.tool("draw");
 		this.open = open;
 		if (open) this.bare = false;
 		this.tell();
 	}
 	private open: Open = null;
+	private ofPick = false;
+	private isOfPick = (): boolean => this.ofPick && !!this.sculpture.picked;
 	/** What is open is beside what is drawn, and stays while a hand is at work. */
 	roomy = false;
 

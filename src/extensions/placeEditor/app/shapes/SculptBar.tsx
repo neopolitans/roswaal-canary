@@ -24,7 +24,9 @@ import { BrushLibrary } from "./BrushLibrary.jsx";
 import { BrushStudio } from "./BrushStudio.jsx";
 import { isLine } from "./brushHand.js";
 import { type Follow, isForAir } from "./drawing.js";
+import { useDrawnBox } from "./drawnBox.js";
 import { keyFor } from "./gestures.js";
+import { HandTools, type RingPart } from "./HandTools.jsx";
 import { keepDye, useLastDyes } from "./lastDyes.js";
 import { useHand, useModeForm, useSides, useTwoRows } from "./modeForm.js";
 import {
@@ -46,7 +48,6 @@ import {
 } from "./modeParts.jsx";
 import { levelOf } from "./picking.js";
 import { RUBBERS } from "./rubHand.js";
-import { PickedBody, ShapesCard, useCardPlace } from "./ShapesCard.jsx";
 import {
 	BrushFace,
 	brushName,
@@ -55,11 +56,12 @@ import {
 	MODES,
 	ROUND,
 	useBrushFiles,
-} from "./ShapesMode.jsx";
+} from "./SculptParts.jsx";
+import { PickedBody, ShapesCard, useCardPlace } from "./ShapesCard.jsx";
 import { PenSettings, ShapesPanel } from "./ShapesPanel.jsx";
 import { SizeNumber, type SizeOf, type TallSize } from "./SizeNumber.jsx";
 import type { ShapesSession, ShapesState } from "./session.js";
-import { colourKeys, colourStops, nameOfShape, withColours } from "./settings.js";
+import { colourKeys, colourStops, nameAmong, nameOfShape, withColours } from "./settings.js";
 import { ACROSS, THICKS, WIDTHS } from "./sizes.js";
 import { isWater } from "./water.js";
 
@@ -84,7 +86,7 @@ function useTools({ session }: Of) {
 		of("draw", "shapesDraw", "Draw", "Draw lines", tool === "draw" && !looping, () =>
 			session.tool("draw"),
 		),
-		of("rub", "shapesRub", "Rub out", "Take away parts of a line", tool === "rub", () =>
+		of("rub", "shapesRub", "Rub Out", "Take away parts of a line", tool === "rub", () =>
 			session.tool("rub"),
 		),
 		of("loop", "shapesLoop", "Loop", "Tie a loop round what is tapped", looping, () =>
@@ -233,6 +235,7 @@ export function SculptRow({ session, controller }: Of & { controller: ViewportCo
 	const { tool, looping, tidy, round } = state;
 	const { phone, rails } = useModeForm();
 	const two = useTwoRows();
+	const compact = phone || rails || two;
 	// With a bar at each side the row is there for the choices of a moment alone.
 	if (useSides(state.penSeen)) {
 		if (tool !== "draw") return null;
@@ -250,6 +253,11 @@ export function SculptRow({ session, controller }: Of & { controller: ViewportCo
 				<DrawRow session={session} state={state} looping={looping} />
 			)}
 			{!phone && !rails && !two && <PlacesTile />}
+			{state.much && !compact && (
+				<span className="vp-chip vp-much" title={MUCH}>
+					{state.count.toLocaleString("en-GB")} pieces
+				</span>
+			)}
 			<Done session={session} state={state} />
 		</>
 	);
@@ -672,9 +680,11 @@ function EditRow({
 /** Whether what is picked has its card beside it: for a mouse. A pen or a finger has it off the hand. */
 const useBeside = ({ penSeen }: ShapesState): boolean => !useModeForm().finger && !penSeen;
 
+const MUCH = "A lot for this device: it may be slow";
+
 /** There only while something is not in the place yet. */
 function Done({ session, state, side }: Of & { state: ShapesState; side?: boolean }) {
-	const { waits, making, shapes } = state;
+	const { waits, making, shapes, points } = state;
 	const { phone, rails, finger } = useModeForm();
 	if (!waits && !making) return null;
 	const what = shapes.length === 1 ? "the shape" : `the ${shapes.length} shapes`;
@@ -701,7 +711,8 @@ function Done({ session, state, side }: Of & { state: ShapesState; side?: boolea
 		>
 			<Icon name="check" size={18} />
 			{!phone && !rails && !finger && <span>{making ? "Making…" : "Done"}</span>}
-			<KeyMark keys={keyFor("make")} />
+			{/* Enter ends the line that is put down point by point first. */}
+			{points === 0 && <KeyMark keys={keyFor("make")} />}
 		</button>
 	);
 }
@@ -715,6 +726,11 @@ export function SculptTold({ session, controller }: Of & { controller: ViewportC
 	const { tool, looping, looking, follow, grid, brush, rubber, several, softly, making } = state;
 	const { snap } = useViewport(controller);
 	useSessionSaid(state.said);
+	useSaidAtHand(state.much, (much) =>
+		much
+			? { words: `${state.count.toLocaleString("en-GB")} pieces. ${MUCH}`, warns: true, ms: 6000 }
+			: null,
+	);
 	useSaidAtHand(rubber.whole, (whole) => (whole ? "All of what it touches" : "Part of it"));
 	useSaidAtHand(paintOf(session), (paint) => (paint ? { words: "Colour", paint, ms: 900 } : null));
 	useSaidAtHand(brush.id, () => ({ words: brush.name, paint: paintOf(session) }));
@@ -768,7 +784,7 @@ export function SculptView({ session, controller }: Of & { controller: ViewportC
 					on: looking,
 					run: () => session.look(!looking),
 				},
-				{ label: "Hide the tools", keys: keyFor("bare"), run: () => session.setBare(true) },
+				{ label: "Hide the Tools", keys: keyFor("bare"), run: () => session.setBare(true) },
 			]}
 		/>
 	);
@@ -783,7 +799,7 @@ const TABS = [
 /** What stands over the view: the panel, the card beside what is picked, the grid's chip, and what is asked. */
 export function SculptOver({ session, controller }: Of & { controller: ViewportController }) {
 	const state = useSession(session);
-	const { open, tool, shapes, pick, making, asking, bare, grid } = state;
+	const { open, tool, shapes, pick, making, asking, bare, grid, ofPick } = state;
 	const [card, putCard] = useCardPlace();
 	const { finger, phone, rails } = useModeForm();
 	const sides = useSides(state.penSeen);
@@ -796,6 +812,10 @@ export function SculptOver({ session, controller }: Of & { controller: ViewportC
 		if (!box) return hand === "right" ? "left" : "right";
 		return box[0] + box[2] < innerWidth ? "right" : "left";
 	}, [session, showsPicked, hand]);
+	useDrawnBox(() => {
+		const box = session.pickedBox();
+		return box && { left: box[0], top: box[1], right: box[2], bottom: box[3] };
+	});
 	useBrushFiles(session);
 	useDyesKept(session, state);
 	useEffect(() => {
@@ -807,8 +827,26 @@ export function SculptOver({ session, controller }: Of & { controller: ViewportC
 	}, [session, phone, rails]);
 	if (bare) return <Bare onShow={() => session.setBare(false)} />;
 	const f = shapes[pick];
+	const { looping, looking } = state;
+	const draws = tool === "draw";
+	const ring: RingPart[] = [
+		{ icon: "shapesDraw", label: "Draw", on: draws && !looping, run: () => session.tool("draw") },
+		{ icon: "shapesRub", label: "Rub Out", on: tool === "rub", run: () => session.tool("rub") },
+		{ icon: "shapesBrush", label: "Brushes", run: () => session.setOpen("brushes") },
+		{ icon: "palette", label: "Colour", run: () => session.setOpen("colour") },
+		{ icon: "vpSelect", label: "Edit", on: tool === "edit", run: () => session.tool("edit") },
+		{ icon: "landsGrid", label: "Grid", on: !!grid, run: () => session.grid.set(!grid) },
+		{ icon: "shapesLoop", label: "Loop", on: looping, run: () => session.loop(!looping) },
+		{ icon: "panToolAlt", label: "Turn view", on: looking, run: () => session.look(!looking) },
+	];
 	return (
 		<div className={cx("shapes-mode shapes-mode--desk", finger && "shapes-mode--finger")}>
+			{!making && (
+				<HandTools
+					parts={ring}
+					sizes={tool === "rub" ? [rubberOf(session, state)] : sizesOf(session, state)}
+				/>
+			)}
 			{sides && <SculptSides session={session} state={state} controller={controller} />}
 			{phone && !open && tool !== "edit" && <Sides label="Sizes" sizes={tallOf(session, state)} />}
 			{open === "picked" ? (
@@ -827,21 +865,25 @@ export function SculptOver({ session, controller }: Of & { controller: ViewportC
 					</ModePanel>
 				)
 			) : open === "colour" ? (
-				<ModePanel title="Colour" sub="Along the line" onClose={() => session.setOpen(null)}>
+				<ModePanel
+					title={ofPick ? `Colour for ${nameAmong(shapes, pick)}` : "Colour"}
+					sub={ofPick ? undefined : "Along the line"}
+					onClose={() => session.setOpen(null)}
+				>
 					<Colours session={session} state={state} />
 				</ModePanel>
 			) : (
 				open && (
 					<ModePanel
-						title="Brush"
-						sub={brushName(state)}
+						title={ofPick ? `Brush for ${nameAmong(shapes, pick)}` : "Brush"}
+						sub={ofPick ? undefined : state.brush.name}
 						tabs={TABS}
 						tab={open}
-						onTab={(tab) => session.setOpen(tab)}
+						onTab={(tab) => session.setOpen(tab, ofPick)}
 						onClose={() => session.setOpen(null)}
 					>
 						{open === "brushes" && (
-							<BrushLibrary session={session} onStudio={() => session.setOpen("studio")} />
+							<BrushLibrary session={session} onStudio={() => session.setOpen("studio", ofPick)} />
 						)}
 						{open === "studio" &&
 							(f && !isWater(f) && f.type !== "path" ? (
@@ -867,8 +909,9 @@ export function SculptOver({ session, controller }: Of & { controller: ViewportC
 					onAway={() => session.grid.set(false)}
 				/>
 			)}
-			{beside && card.open && tool === "edit" && f && !making && (
-				<ShapesCard session={session} state={state} card={card} fixed={false} onCard={putCard}>
+			{/* What its Brush or Colour opened is in its place until that is shut: both would cover the line. */}
+			{beside && card.open && !(open && ofPick) && tool === "edit" && f && !making && (
+				<ShapesCard session={session} state={state} card={card} onCard={putCard}>
 					<PickedMore session={session} state={state} />
 				</ShapesCard>
 			)}
@@ -885,14 +928,14 @@ function PickedMore({ session, state }: Of & { state: ShapesState }) {
 				(size) => size.value !== null && <SizeNumber key={size.label} {...size} keys="" />,
 			)}
 			<div className="shapes-acts">
-				<button type="button" className="tb" onClick={() => session.setOpen("brushes")}>
+				<button type="button" className="tb" onClick={() => session.setOpen("brushes", true)}>
 					Brush
 				</button>
 				<button
 					type="button"
 					className="tb"
 					disabled={!session.styled()}
-					onClick={() => session.setOpen("colour")}
+					onClick={() => session.setOpen("colour", true)}
 				>
 					Colour
 				</button>
@@ -944,6 +987,7 @@ function SculptSides({
 						title="The brush"
 						keys={keyFor("brush")}
 						more
+						holds
 						on={brushing}
 						disabled={making}
 						onClick={() => session.setOpen(brushing ? null : "brushes")}

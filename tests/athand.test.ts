@@ -1,8 +1,9 @@
 /** What is said where the hand is, and when there is a bar at each side. */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { besideHand, readingTime } from "../src/extensions/placeEditor/app/shapes/AtHand.jsx";
 import { hasSides } from "../src/extensions/placeEditor/app/shapes/modeForm.js";
+import { deafWords, penDeaf } from "../src/extensions/placeEditor/app/shapes/pen.js";
 
 const page = { width: 1200, height: 800 };
 const size = { width: 200, height: 30 };
@@ -67,5 +68,23 @@ describe("a bar at each side", () => {
 		expect(hasSides("sides", mouse, false)).toBe(true);
 		expect(hasSides("row", { ...mouse, finger: true }, true)).toBe(false);
 		expect(hasSides("sides", { ...mouse, finger: true, phone: true }, true)).toBe(false);
+	});
+});
+
+describe("a pen whose pressure does not arrive", () => {
+	it("is told of once in a browser, and the Pen page has it from then on", () => {
+		const kept = new Map<string, string>();
+		vi.stubGlobal("localStorage", {
+			getItem: (key: string) => kept.get(key) ?? null,
+			setItem: (key: string, value: string) => void kept.set(key, value),
+		});
+		penDeaf.yes = false;
+		expect(deafWords()).toContain("pressure");
+		expect(deafWords()).toBeNull();
+		// Another day, in the same browser.
+		penDeaf.yes = false;
+		expect(deafWords()).toBeNull();
+		expect(penDeaf.yes).toBe(true);
+		vi.unstubAllGlobals();
 	});
 });

@@ -1,7 +1,7 @@
 /** One number of the settings: its name, and the slider that is its number too. */
 
+import { NumberSlider } from "../../../../app/NumberSlider.jsx";
 import { restDecimals } from "../../../../app/sliderRange.js";
-import { ModeSlider } from "./ModeSlider.jsx";
 import { said, type Unit } from "./settings.js";
 
 export interface SettingRowProps {
@@ -27,7 +27,7 @@ export function SettingRow(props: SettingRowProps) {
 	return (
 		<div className="shapes-number">
 			<span className="shapes-name">{label}</span>
-			<ModeSlider
+			<NumberSlider
 				label={label}
 				range={range}
 				value={value}

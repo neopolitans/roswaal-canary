@@ -183,7 +183,10 @@ const BARS: [string, ToolbarSpec, Slice[]][] = [
 	[
 		"the side strip",
 		CANVAS_STRIP,
-		[{ file: "src/app/CanvasStrip.tsx", start: "export function CanvasStrip(" }],
+		[
+			{ file: "src/app/StripZoom.tsx", start: "export function StripZoom(" },
+			{ file: "src/app/CanvasStrip.tsx", start: "export function CanvasStrip(" },
+		],
 	],
 	[
 		"Node Design's top row",

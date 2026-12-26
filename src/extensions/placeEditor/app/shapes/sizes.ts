@@ -14,11 +14,3 @@ export const shareOf = (v: number, range: readonly [number, number]): number =>
 	fillOf(ofTimes(range), v);
 export const sizeAt = (k: number, range: readonly [number, number]): number =>
 	restValue(ofTimes(range), slidBy(ofTimes(range), range[0], between(k, 0, 1)));
-
-/** What was typed as a size, within its range; null for no number. */
-export function sizeTyped(text: string, [least, most]: readonly [number, number]): number | null {
-	const v = Number.parseFloat(text.replace(",", "."));
-	return Number.isFinite(v) && (v > 0 || least <= 0)
-		? between(Math.round(v * 1000) / 1000, least, most)
-		: null;
-}

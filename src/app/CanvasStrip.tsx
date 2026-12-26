@@ -29,6 +29,7 @@ import { Icon } from "./icons.jsx";
 import { keyboardHere } from "./keyboardHere.js";
 import { NODE, ZOOM } from "./layers.js";
 import { readPreferences } from "./preferences.js";
+import { StripZoom } from "./StripZoom.jsx";
 import { selectAdding, useSelectAdding } from "./selectAdding.js";
 import { store, useView } from "./store.js";
 import { showToast } from "./Toast.jsx";
@@ -216,8 +217,8 @@ export function CanvasStrip({
 	/** The 1.2.0 layout on a touch screen: Add to selection, beside undo. */
 	adding?: boolean;
 }) {
-	// The view is read by the slider and the percentage alone, so a pan or a
-	// zoom re-renders those two and not the strip's buttons and icons.
+	// The view is read by the zoom alone, so a pan or a zoom re-renders that and
+	// not the strip's other buttons and icons.
 	useTapToUndo(graph);
 
 	useOffers(() => offersOf(GRAPH_MORE, { fit: { run: () => fit() } }));
@@ -231,28 +232,7 @@ export function CanvasStrip({
 		store.setView(fitView(freeBox(box, extent), extent, ZOOM));
 	};
 
-	const zoom = (
-		<>
-			<button
-				className="tb icon-only"
-				title="Zoom in"
-				aria-label="Zoom in"
-				onClick={() => zoomTo(store.getView().zoom * 1.25)}
-			>
-				<Icon name="plus" size={16} />
-			</button>
-			<ZoomSlider />
-			<button
-				className="tb icon-only"
-				title="Zoom out"
-				aria-label="Zoom out"
-				onClick={() => zoomTo(store.getView().zoom / 1.25)}
-			>
-				<Icon name="minus" size={16} />
-			</button>
-			<ZoomPercent />
-		</>
-	);
+	const zoom = <ZoomSlider />;
 	const history = (
 		<>
 			<button
@@ -335,25 +315,5 @@ function AddToSelection() {
 }
 
 function ZoomSlider() {
-	const percent = Math.round(useView().zoom * 100);
-	return (
-		<input
-			className="strip-zoom"
-			type="range"
-			min={Math.round(ZOOM.min * 100)}
-			max={Math.round(ZOOM.max * 100)}
-			value={percent}
-			aria-label="Zoom"
-			onChange={(e) => zoomTo(Number(e.target.value) / 100)}
-		/>
-	);
-}
-
-function ZoomPercent() {
-	const percent = Math.round(useView().zoom * 100);
-	return (
-		<button className="strip-percent" title="Back to 100%" onClick={() => zoomTo(1)}>
-			{percent}%
-		</button>
-	);
+	return <StripZoom zoom={useView().zoom} zoomTo={zoomTo} />;
 }

@@ -46,6 +46,7 @@ import {
 	menuHtml,
 	type ToolbarArt,
 	type ToolbarItem,
+	zoomHtml,
 } from "./toolbars.js";
 
 /**
@@ -425,11 +426,10 @@ function cardHtml(card: LayoutCard, art: ToolbarArt, preview?: PreviewOptions): 
 			return (
 				`<div class="side-strip tool-group" style="position:static;transform:none;display:flex;` +
 				`flex-direction:${v ? "column" : "row"};flex-wrap:nowrap;align-items:center;padding:${v ? "4px 3px" : "3px 6px"}">` +
-				button("plus") +
-				`<input class="strip-zoom" type="range"${INERT} min="10" max="300" value="100" style="pointer-events:none;` +
-				`${v ? "writing-mode:vertical-lr;direction:rtl;width:22px;height:120px;margin:4px 0" : "writing-mode:horizontal-tb;width:120px;height:22px;margin:0 4px"}">` +
-				button("minus") +
-				`<button type="button" class="strip-percent"${INERT} style="min-width:3.4em">100%</button>` +
+				button(v ? "plus" : "minus") +
+				zoomHtml(v === true) +
+				button(v ? "minus" : "plus") +
+				`<button type="button" class="strip-percent"${INERT}${v ? "" : ' style="padding:0 5px"'}>1:1</button>` +
 				`<span class="strip-rule" style="${rule}"></span>` +
 				button("undo") +
 				button("redo") +

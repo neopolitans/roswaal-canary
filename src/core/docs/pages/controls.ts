@@ -285,10 +285,7 @@ export function controlsPage(): DocPage {
 					["{{`Shift` or `Ctrl` + drag on empty space}}", "Marquee adds to the selection"],
 					["Click empty space", "Clear the selection"],
 					["Right-click empty space", "Node menu, at the point you clicked"],
-					[
-						"**+** and **−** on the side strip, or its slider",
-						"Zoom; the percentage goes back to 100%",
-					],
+					["**+** and **−** on the side strip, or its slider", "Zoom; **1:1** goes back to 100%"],
 					["**Fit** on the side strip", "The whole graph, in the window"],
 				],
 			},

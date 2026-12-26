@@ -116,7 +116,7 @@ describe("a page that goes before its sketch is written", () => {
 	});
 });
 
-function open(text: string | null = null, on: DrawnOn = "paper") {
+function open(text: string | null = null, on: DrawnOn = "paper", behind?: SketchHost["behind"]) {
 	const { kept, book } = file(text);
 	const shown: { look: PencilLook | null; frames: number; flown: SketchPose[]; over: boolean } = {
 		look: null,
@@ -147,6 +147,7 @@ function open(text: string | null = null, on: DrawnOn = "paper") {
 			shown.frames++;
 		},
 		redraw: () => undefined,
+		behind,
 		deep: () => Promise.resolve(seen()),
 		blocks: () => [],
 		fly: (to) => {
@@ -686,7 +687,7 @@ describe("the keys", () => {
 	it("are each one thing's, and none is one that flies the camera or turns a part", () => {
 		const own = SKETCH_GESTURES.filter(({ key }) => key).map(({ keys }) => keys.join("+"));
 		expect(new Set(own).size).toBe(own.length);
-		for (const taken of ["W", "A", "S", "D", "Q", "E", "R", "T"]) expect(own).not.toContain(taken);
+		for (const taken of ["W", "A", "S", "D", "Q", "E", "R"]) expect(own).not.toContain(taken);
 		const press = (key: string, more = {}) =>
 			sketchKey({
 				key,
@@ -699,5 +700,47 @@ describe("the keys", () => {
 		expect(press("6", { code: "Digit6" })).toBe("pencil");
 		expect(press("Z", { ctrlKey: true, shiftKey: true })).toBe("redo");
 		expect(press("5", { code: "Digit5" })).toBeNull();
+	});
+});
+
+describe("the first colour, which nobody has picked", () => {
+	const DARK = "#23282f";
+	const LIGHT = "#fbfaf6";
+	const colours = (on: Sketching) => linesOf(on).map(({ colour }) => colour);
+	beforeEach(() => {
+		const kept = new Map<string, string>();
+		vi.stubGlobal("localStorage", {
+			getItem: (key: string) => kept.get(key) ?? null,
+			setItem: (key: string, value: string) => void kept.set(key, value),
+			removeItem: (key: string) => void kept.delete(key),
+		});
+	});
+
+	it("is light over a dark scene and dark over a bright one", () => {
+		expect(open(null, "air", () => 0.03).session.getState().pencil.colour).toBe(LIGHT);
+		expect(open(null, "air", () => 0.7).session.getState().pencil.colour).toBe(DARK);
+		// A view that cannot be read keeps what was chosen last.
+		expect(open(null, "air", () => null).session.getState().pencil.colour).toBe(DARK);
+	});
+
+	it("goes by what is under the first line, and is then never chosen again", async () => {
+		let behind = 0.7;
+		const on = open(null, "air", (at) => (at ? 0.02 : behind));
+		expect(on.session.getState().pencil.colour).toBe(DARK);
+		await draw(on, across(300));
+		await draw(on, across(500));
+		expect(colours(on)).toEqual([LIGHT, LIGHT]);
+		// Another day, over snow.
+		behind = 0.9;
+		expect(open(null, "air", () => behind).session.getState().pencil.colour).toBe(LIGHT);
+	});
+
+	it("leaves a colour a person picked as it is, the dark one too", async () => {
+		const on = open(null, "air", () => 0.02);
+		on.session.setPencil({ colour: DARK });
+		on.session.settle();
+		await draw(on, across(300));
+		expect(colours(on)).toEqual([DARK]);
+		expect(open(null, "air", () => 0.02).session.getState().pencil.colour).toBe(DARK);
 	});
 });

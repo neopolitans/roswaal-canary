@@ -1,6 +1,6 @@
 /**
  * Where the colour picker stands: beside the panel its colour is in, under or
- * over it, or as a sheet. All of it is here, so a panel laid out another way
+ * over it, over the row of tools it was opened from, or as a sheet. All of it is here, so a panel laid out another way
  * is a change to `PANELS` and no more.
  */
 
@@ -63,6 +63,80 @@ export function placeBeside(
 	if (under + picker.height <= view.height - MARGIN) return { left, top: under };
 	const over = of.top - GAP - picker.height;
 	return over >= MARGIN ? { left, top: over } : null;
+}
+
+/** What is drawn in the view, for the picker to stand beside and not on: the mode's to say, while it is there. */
+let drawnNow: () => Box | null = () => null;
+export function keepClearOf(drawn: () => Box | null): () => void {
+	drawnNow = drawn;
+	return () => {
+		if (drawnNow === drawn) drawnNow = () => null;
+	};
+}
+
+/**
+ * Opened from the row at the foot of the view: over the row, as near to what
+ * was pressed as it can be without lying on what is drawn. Nowhere clear, it
+ * is at the side with more room. `room`: how far it may go to the left and the
+ * right. Null where there is no room over the row.
+ */
+export function placeOverRow(
+	{ row, chip, drawn, room }: { row: Box; chip: Box; drawn: Box | null; room: [number, number] },
+	{ width, height }: Size,
+): { left: number; top: number } | null {
+	const top = row.top - GAP - height;
+	if (top < MARGIN) return null;
+	const least = room[0] + MARGIN;
+	const most = Math.max(least, room[1] - MARGIN - width);
+	const near = Math.min(most, Math.max(least, (chip.left + chip.right - width) / 2));
+	if (!drawn || top >= drawn.bottom || top + height <= drawn.top) return { left: near, top };
+	const before = drawn.left - CLEAR - width;
+	const after = drawn.right + CLEAR;
+	const clear = [near, before, after]
+		.filter((x) => x >= least && x <= most && (x <= before || x >= after))
+		.sort((a, b) => Math.abs(a - near) - Math.abs(b - near));
+	const roomier = drawn.left - least > room[1] - drawn.right ? least : most;
+	return { left: clear[0] ?? roomier, top };
+}
+/** How far it stays off what is drawn. */
+const CLEAR = 16;
+
+/** The least height the picker is of use at, over a row: its page scrolls. */
+const LEAST = 380;
+/** How tall the picker may be for what opened it: from the row up, or the window. */
+export const heightFor = (anchor: HTMLElement | null | undefined, view: Size): number =>
+	footFor(anchor, view) - MARGIN * 2;
+/** How far down it may go: a mode's row and bar are not covered from the row, nor from a panel over it. */
+function footFor(anchor: HTMLElement | null | undefined, view: Size): number {
+	const row =
+		anchor?.closest(".vp-row") ??
+		(anchor?.closest(".mode-panel") ? document.querySelector(".vp-dock .vp-row") : null);
+	const box = row?.getBoundingClientRect();
+	const foot = box && box.height > 0 ? Math.floor(box.top) : 0;
+	return foot >= LEAST ? foot : view.height;
+}
+
+/** Where the picker goes for what opened it; null for a sheet. */
+export function placeFrom(
+	anchor: HTMLElement,
+	picker: Size,
+	view: Size,
+): { left: number; top: number } | null {
+	const row = anchor.closest(".vp-row")?.getBoundingClientRect();
+	if (row) {
+		const room: [number, number] = [0, view.width];
+		for (const dock of document.querySelectorAll(".workspace > .dock")) {
+			const { left, right, width } = dock.getBoundingClientRect();
+			if (width === 0) continue;
+			if (left + right < view.width) room[0] = Math.max(room[0], right);
+			else room[1] = Math.min(room[1], left);
+		}
+		const chip = anchor.getBoundingClientRect();
+		const over = placeOverRow({ row, chip, drawn: drawnNow(), room }, picker);
+		if (over) return over;
+	}
+	const { width } = view;
+	return placeBeside(besideFrom(anchor), picker, { width, height: footFor(anchor, view) });
 }
 
 /** A window with no room for a card beside anything: a phone, either way up. */

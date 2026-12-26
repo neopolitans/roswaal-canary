@@ -341,7 +341,10 @@ export function Viewport({
 				},
 				gestures: (ask) => {
 					const { shaping, sketching } = controller.getState();
-					if (shaping) return shapeGestures(shaping.getState().tool, ask, controller.keysSaid);
+					if (shaping) {
+						const { tool, points } = shaping.getState();
+						return shapeGestures(tool, ask, controller.keysSaid, points);
+					}
 					if (sketching) return sketchGestures(ask, controller.keysSaid);
 					return viewGestures(viewWhere(controller), ask);
 				},

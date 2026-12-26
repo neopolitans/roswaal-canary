@@ -9,7 +9,7 @@
  */
 
 import type { Vec } from "../flow/recipe.js";
-import { jointsOf, POINT } from "./line.js";
+import { JOINT, jointsOf, POINT } from "./line.js";
 
 /** What draws a line. Their order is what the shaders know them by. */
 export type LineKind = "pencil" | "ink" | "highlight" | "wash";
@@ -177,4 +177,28 @@ export function lineJoints(line: SketchLine): Float32Array {
 		joints.set(line, made);
 	}
 	return made;
+}
+
+/** The least and the most of the places of `joints`, and half of the thickest: seven numbers. */
+export function boxOf(joints: Float32Array): Float32Array {
+	const box = new Float32Array([1e9, 1e9, 1e9, -1e9, -1e9, -1e9, 0]);
+	for (let i = 0; i < joints.length; i += JOINT) {
+		for (let a = 0; a < 3; a++) {
+			const v = joints[i + a];
+			if (v < box[a]) box[a] = v;
+			if (v > box[a + 3]) box[a + 3] = v;
+		}
+		if (joints[i + 3] > box[6]) box[6] = joints[i + 3];
+	}
+	return box;
+}
+const boxes = new WeakMap<SketchLine, Float32Array>();
+/** The box of a line's joints, on its page, worked out once. */
+export function lineBox(line: SketchLine): Float32Array {
+	let box = boxes.get(line);
+	if (!box) {
+		box = boxOf(lineJoints(line));
+		boxes.set(line, box);
+	}
+	return box;
 }

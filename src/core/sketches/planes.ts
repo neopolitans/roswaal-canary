@@ -20,7 +20,7 @@
 import type { Vec } from "../flow/recipe.js";
 import { type Built, ON_PLANE } from "./built.js";
 import { JOINT, POINT } from "./line.js";
-import { lineJoints, type Paper, type SketchLine } from "./sketch.js";
+import { lineBox, lineJoints, type Paper, type SketchLine } from "./sketch.js";
 import {
 	add,
 	apart,
@@ -225,11 +225,11 @@ const SQUARE = 0.5;
 
 type Box = [number, number, number, number];
 const NOWHERE = (): Box => [1e9, 1e9, -1e9, -1e9];
-const joined = (a: Box, b: ArrayLike<number>, from = 0) => {
-	a[0] = Math.min(a[0], b[from]);
-	a[1] = Math.min(a[1], b[from + 1]);
-	a[2] = Math.max(a[2], b[from + 2]);
-	a[3] = Math.max(a[3], b[from + 3]);
+const joined = (a: Box, b: ArrayLike<number>) => {
+	a[0] = Math.min(a[0], b[0]);
+	a[1] = Math.min(a[1], b[1]);
+	a[2] = Math.max(a[2], b[2]);
+	a[3] = Math.max(a[3], b[3]);
 };
 
 export const planeName = ({ n, way }: Plane): string =>
@@ -322,7 +322,8 @@ const lastOf = (joints: Float32Array): number => joints.length / JOINT - 1;
 
 /** What is worked out of the lines from one camera, until either is another. */
 interface Known {
-	screen?: { lines: SketchLine[]; boxes: Float32Array };
+	/** For each line, in turn, where the middle of it is on the page and how far from there it may reach. */
+	screen?: Float32Array;
 	groups: Map<number, Box>;
 	within?: { plane: Plane; box: Box };
 	closed?: { p: Vec; n: Vec; is: boolean };
@@ -425,12 +426,29 @@ export class Planes {
 		this.onPage.set(line, now);
 		return now;
 	}
-	private screen() {
-		const { known, lines } = this;
+	/**
+	 * Where each line is at the most, by the ball its box is in: a view that
+	 * turns asks this of every line in every frame, and most are far from the
+	 * hand. What comes near is then asked joint by joint.
+	 */
+	protected screen(): Float32Array {
+		const { known, lines, view } = this;
 		if (!known.screen) {
-			const boxes = new Float32Array(lines.length * 4);
-			lines.forEach((line, i) => boxes.set(this.shown(line).box, i * 4));
-			known.screen = { lines: [...lines], boxes };
+			const all = new Float32Array(lines.length * 3);
+			const [mx, my] = [view.left + view.width / 2, view.top + view.height / 2];
+			for (let l = 0; l < lines.length; l++) {
+				const b = lineBox(lines[l]);
+				const [x, y, deep] = view.page([(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2]);
+				const [dx, dy, dz] = [b[3] - b[0], b[4] - b[1], b[5] - b[2]];
+				const round = Math.sqrt(dx * dx + dy * dy + dz * dz) / 2 + 1e-3;
+				const aside = Math.max(Math.abs(x - mx), Math.abs(y - my)) * view.pixel;
+				all[l * 3] = x;
+				all[l * 3 + 1] = y;
+				// Some of it may be beside the camera: it may be anywhere on the page.
+				all[l * 3 + 2] =
+					deep - round > 0.25 ? (round * (1 + aside)) / view.pixel / (deep - round) + 1 : 1e9;
+			}
+			known.screen = all;
 		}
 		return known.screen;
 	}
@@ -448,16 +466,17 @@ export class Planes {
 	/** What a point of the page touches. One on `plane` comes before others, and an end before a middle. */
 	touch(x: number, y: number, r: number, plane: Plane | null): Touch | null {
 		let best: Touch | null = null;
-		const { lines, boxes } = this.screen();
+		const { lines } = this;
+		const rough = this.screen();
 		const owned = (p: V3) => (plane && this.on(plane, p) ? ON_PLANE : 0);
 		for (let l = 0; l < lines.length; l++) {
-			const b = l * 4;
-			if (x < boxes[b] - r || y < boxes[b + 1] - r || x > boxes[b + 2] + r || y > boxes[b + 3] + r)
-				continue;
+			const far = rough[l * 3 + 2] + r;
+			if (Math.abs(x - rough[l * 3]) > far || Math.abs(y - rough[l * 3 + 1]) > far) continue;
 			const line = lines[l];
 			// Nothing begins or ends on writing.
 			if (line.note) continue;
-			const { at } = this.shown(line);
+			const { at, box: b } = this.shown(line);
+			if (x < b[0] - r || y < b[1] - r || x > b[2] + r || y > b[3] + r) continue;
 			const joints = lineJoints(line);
 			const n = at.length / 3;
 			const out = line.lies?.out ?? null;
@@ -500,10 +519,7 @@ export class Planes {
 		let was = known.within;
 		if (!was || apart(was.plane.n, plane.n) > 1e-6 || !this.on(plane, was.plane.o)) {
 			const box = NOWHERE();
-			const { lines, boxes } = this.screen();
-			lines.forEach((line, i) => {
-				if (this.lies(plane, line)) joined(box, boxes, i * 4);
-			});
+			for (const line of this.lines) if (this.lies(plane, line)) joined(box, this.shown(line).box);
 			was = known.within = { plane, box };
 		}
 		const { box } = was;

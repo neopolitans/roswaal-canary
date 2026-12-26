@@ -26,8 +26,10 @@
 
 import { JOINT } from "../../../../core/sketches/line.js";
 import {
+	boxOf,
 	LINE_KINDS,
 	type LineKind,
+	lineBox,
 	lineJoints,
 	outOf,
 	type Paper,
@@ -68,6 +70,8 @@ export class LineRows {
 	/** The least and the most of its places, on its page. */
 	readonly low = [0, 0, 0];
 	readonly high = [0, 0, 0];
+	/** Half of the thickest of it, studs: it reaches so far past those. */
+	half = 0;
 	private lines: readonly SketchLine[] = [];
 	/** Where each of them starts, in joints, and where the next would; and in order. */
 	private starts = [0];
@@ -91,18 +95,54 @@ export class LineRows {
 		let same = 0;
 		while (same < lines.length && same < this.lines.length && lines[same] === this.lines[same])
 			same++;
-		const start = this.starts[same];
-		this.starts.length = this.orders.length = this.evens.length = same + 1;
+		if (same === lines.length && same === this.lines.length) {
+			this.lines = lines;
+			return;
+		}
+		// Those that end both are moved to where they are now, as they were written.
+		let still = 0;
+		const [was, most] = [this.lines, Math.min(lines.length, this.lines.length) - same];
+		while (still < most && lines[lines.length - 1 - still] === was[was.length - 1 - still]) still++;
+		const { starts, orders, evens } = this;
+		const after = was.length - still;
+		const moved =
+			still > 0
+				? {
+						rows: this.data.slice((starts[after] + 1) * ROW, (this.count + 1) * ROW),
+						starts: starts.slice(after + 1).map((n) => n - starts[after]),
+						orders: orders.slice(after + 1).map((n) => n - orders[after]),
+						evens: evens.slice(after + 1).map((n) => n - evens[after]),
+						order: orders[after],
+					}
+				: null;
+		const start = starts[same];
+		starts.length = orders.length = evens.length = same + 1;
 		this.count = start;
-		this.order = this.orders[same];
-		for (let i = same; i < lines.length; i++) {
+		this.order = orders[same];
+		for (let i = same; i < lines.length - still; i++) {
 			this.put(lineJoints(lines[i]), lines[i]);
-			this.starts.push(this.count);
-			this.orders.push(this.order);
-			this.evens.push(this.evens[i] + (timesOf(lines[i]) > 1 ? 1 : 0));
+			starts.push(this.count);
+			orders.push(this.order);
+			evens.push(evens[i] + (timesOf(lines[i]) > 1 ? 1 : 0));
+		}
+		if (moved) {
+			const count = moved.rows.length / ROW;
+			this.room(count);
+			const at = (this.count + 1) * ROW;
+			this.data.set(moved.rows, at);
+			const by = this.order - moved.order;
+			if (by !== 0) for (let i = 0; i < count; i++) this.data[at + i * ROW + JOINT + 2] += by;
+			const [rows, order, even] = [this.count, this.order, this.evens[evens.length - 1]];
+			for (const n of moved.starts) starts.push(n + rows);
+			for (const n of moved.orders) orders.push(n + order);
+			for (const n of moved.evens) evens.push(n + even);
+			this.count = starts[starts.length - 1];
+			this.order = orders[orders.length - 1];
 		}
 		this.lines = lines;
 		this.end(start);
+		this.clear();
+		for (const line of lines) this.reach(lineBox(line));
 	}
 
 	/** Holds one line alone, by its joints: the one a hand is drawing. */
@@ -114,13 +154,24 @@ export class LineRows {
 		this.count = this.order = 0;
 		for (const joints of runs) this.put(joints, line);
 		this.end(0);
+		this.clear();
+		for (const joints of runs) this.reach(boxOf(joints));
 	}
 
 	private end(from: number): void {
 		this.from = from;
 		this.data.fill(0, (this.count + 1) * ROW, (this.count + 3) * ROW);
 		this.version++;
-		this.measure();
+	}
+
+	/** Room for so many more. */
+	private room(more: number): void {
+		const need = (this.count + more + 3) * ROW;
+		if (need <= this.data.length) return;
+		const larger = new Float32Array(Math.ceil(need * 1.6));
+		larger.set(this.data.subarray(0, (this.count + 1) * ROW));
+		this.data = larger;
+		this.bytes = new Uint8Array(larger.buffer);
 	}
 
 	private put(joints: Float32Array, dye: Dye): void {
@@ -141,13 +192,7 @@ export class LineRows {
 		const loop = n > 3 && [0, 1, 2].every((a) => Math.abs(joints[a] - joints[end + a]) < 1e-5);
 		const [first, last] = loop ? [-1, n] : [0, n - 1];
 		const all = last - first + 1;
-		const need = (this.count + all + 3) * ROW;
-		if (need > this.data.length) {
-			const larger = new Float32Array(Math.ceil(need * 1.6));
-			larger.set(this.data.subarray(0, (this.count + 1) * ROW));
-			this.data = larger;
-			this.bytes = new Uint8Array(larger.buffer);
-		}
+		this.room(all);
 		const { data, bytes } = this;
 		const rgb = [1, 3, 5].map((i) => Number.parseInt(colour.slice(i, i + 2), 16));
 		const k = LINE_KINDS.indexOf(kind as LineKind);
@@ -172,16 +217,86 @@ export class LineRows {
 		this.count += all;
 	}
 
-	private measure(): void {
-		const { data, low, high, count } = this;
-		low.fill(Number.POSITIVE_INFINITY);
-		high.fill(Number.NEGATIVE_INFINITY);
-		for (let i = 1; i <= count; i++)
-			for (let a = 0; a < 3; a++) {
-				const v = data[i * ROW + a];
-				if (v < low[a]) low[a] = v;
-				if (v > high[a]) high[a] = v;
+	private clear(): void {
+		this.low.fill(Number.POSITIVE_INFINITY);
+		this.high.fill(Number.NEGATIVE_INFINITY);
+		this.half = 0;
+	}
+	/** It goes as far as `box`: `lineBox`'s numbers. */
+	private reach(box: ArrayLike<number>): void {
+		const { low, high } = this;
+		for (let a = 0; a < 3; a++) {
+			if (box[a] < low[a]) low[a] = box[a];
+			if (box[a + 3] > high[a]) high[a] = box[a + 3];
+		}
+		if (box[6] > this.half) this.half = box[6];
+	}
+}
+
+/** The most lines in one of a layer's lists of rows. */
+export const PER_ROWS = 128;
+
+/**
+ * The rows of a layer, in lists of not many lines each, one after another:
+ * what is rubbed out or added anywhere is written and sent again with the few
+ * lines about it, and not with all that come after. Drawn in turn they are
+ * what one list of them all would be.
+ */
+export class LayerRows {
+	private lists: { rows: LineRows; lines: readonly SketchLine[] }[] = [];
+	private lines: readonly SketchLine[] = [];
+
+	get rows(): readonly LineRows[] {
+		return this.lists.map(({ rows }) => rows);
+	}
+
+	set(lines: readonly SketchLine[]): void {
+		if (lines === this.lines) return;
+		this.lines = lines;
+		const { lists } = this;
+		/** Whether all of `own` are there from `at` on. */
+		const isAt = (own: readonly SketchLine[], at: number): boolean => {
+			if (at < 0 || at + own.length > lines.length) return false;
+			for (let i = 0; i < own.length; i++) if (own[i] !== lines[at + i]) return false;
+			return true;
+		};
+		// Those that lead both and those that end both are as they were.
+		let [first, from] = [0, 0];
+		while (first < lists.length && isAt(lists[first].lines, from))
+			from += lists[first++].lines.length;
+		let [last, to] = [lists.length, lines.length];
+		while (last > first && to - lists[last - 1].lines.length >= from) {
+			const { length } = lists[last - 1].lines;
+			if (!isAt(lists[last - 1].lines, to - length)) break;
+			to -= length;
+			last--;
+		}
+		// One with room for them takes what comes after it.
+		if (first > 0 && from < to && lists[first - 1].lines.length < PER_ROWS)
+			from -= lists[--first].lines.length;
+		// The rest: each line in the list it was in, and a new one in that of the line before it.
+		const was = new Map<SketchLine, number>();
+		for (let k = first; k < last; k++) for (const line of lists[k].lines) was.set(line, k);
+		const parts: SketchLine[][] = lists.slice(first, last).map(() => []);
+		let now = 0;
+		for (let i = from; i < to; i++) {
+			now = Math.max(now, (was.get(lines[i]) ?? first + now) - first);
+			(parts[now] ??= []).push(lines[i]);
+		}
+		const next: typeof lists = [];
+		parts.forEach((part, k) => {
+			const rows = lists[first + k]?.rows;
+			for (let i = 0; i < part.length; i += PER_ROWS) {
+				// A few over are left where they are, or each rub would part a full one.
+				const few = part.length - i <= PER_ROWS * 1.5;
+				const own = few ? part.slice(i) : part.slice(i, i + PER_ROWS);
+				const into = i === 0 && k < last - first && rows ? rows : new LineRows();
+				into.set(own);
+				next.push({ rows: into, lines: own });
+				if (few) break;
 			}
+		});
+		lists.splice(first, last - first, ...next);
 	}
 }
 
@@ -296,9 +411,9 @@ function reachOf({ at, right, up, size }: Paper, n: readonly number[]): [number,
 }
 
 /** Whether nothing in the box is on the near side of a cut. */
-const outside = ({ low, high }: LineRows, cuts: PencilPart["cuts"]): boolean =>
+const outside = ({ low, high, half }: LineRows, cuts: PencilPart["cuts"]): boolean =>
 	cuts.some((cut) => {
-		let most = 0;
+		let most = half;
 		for (let a = 0; a < 3; a++) most += cut[a] * (cut[a] > 0 ? high[a] : low[a]);
 		return most < cut[3];
 	});
@@ -342,6 +457,42 @@ export function inOrder(pages: readonly PencilPage[], eye: readonly number[]): P
 		[],
 	);
 	return out;
+}
+
+/** Pixels past its edge that a line's box may reach: never thinner than one, with its soft edge. */
+const PAST = 8;
+/**
+ * Whether none of it is in the picture, for sure: past one side of it, all of
+ * its corners. `block` at `at`: its step's, whose first matrix takes a place
+ * of its page to the picture.
+ */
+export function isOut(
+	{ low, high, half }: LineRows,
+	block: Float32Array,
+	at: number,
+	{ width, height }: Pick<PencilFrame, "width" | "height">,
+): boolean {
+	const [w, h] = [1 + (2 * PAST) / width, 1 + (2 * PAST) / height];
+	/** How many corners are past the left, the right, the foot, the top. */
+	const past = [0, 0, 0, 0];
+	for (let k = 0; k < 8; k++) {
+		const x = k & 1 ? high[0] + half : low[0] - half;
+		const y = k & 2 ? high[1] + half : low[1] - half;
+		const z = k & 4 ? high[2] + half : low[2] - half;
+		const on = (row: number) =>
+			block[at + row] * x +
+			block[at + 4 + row] * y +
+			block[at + 8 + row] * z +
+			block[at + 12 + row];
+		const [cx, cy, cw] = [on(0), on(1), on(3)];
+		// Beside the camera or behind it: it says nothing of where the rest is seen.
+		if (cw < 0.05) return false;
+		if (cx < -cw * w) past[0]++;
+		if (cx > cw * w) past[1]++;
+		if (cy < -cw * h) past[2]++;
+		if (cy > cw * h) past[3]++;
+	}
+	return past.includes(8);
 }
 
 // -- a part's block --------------------------------------------------------------------

@@ -95,6 +95,52 @@ describe("a page that goes before its sketch is written", () => {
 		two.commit();
 		expect((await ready(there.book())).sketch.pages).toHaveLength(2);
 	});
+	it("writes a file that takes long less often, never under a hand, and has each step near meanwhile", async () => {
+		const later = async (ms: number) => {
+			for (let t = 0; t < ms; t += 20) {
+				clock.now += 20;
+				await vi.advanceTimersByTimeAsync(20);
+			}
+		};
+		const [near, writes] = [{ text: null as string | null }, [] as number[]];
+		const book = new SketchBook(
+			{
+				read: async () => null,
+				write: async (text) => {
+					clock.now += 200;
+					writes.push(performance.now());
+					return sketchMark(text);
+				},
+			},
+			{ get: async () => null, put: (text) => (near.text = text) },
+		);
+		await later(20);
+		expect(book.ready).toBe(true);
+		const step = (name: string) => {
+			book.sketch = { pages: [...book.sketch.pages, page(name)] };
+			book.commit();
+		};
+		step("One");
+		await later(700);
+		expect(writes).toHaveLength(1);
+		expect(near.text).toBeNull();
+		// Step after step: each is near at once, and all are written once.
+		const from = performance.now();
+		for (let i = 0; i < 12; i++) {
+			step(`More ${i}`);
+			expect(near.text).toContain(`More ${i}`);
+			await later(400);
+		}
+		expect(writes).toHaveLength(1);
+		book.busy = true;
+		await later(2000);
+		expect(writes).toHaveLength(1);
+		book.busy = false;
+		await later(700);
+		expect(writes).toHaveLength(2);
+		expect(writes[1] - from).toBeGreaterThan(5000);
+		expect(near.text).toBeNull();
+	});
 	it("leaves nothing over a file that is another since, or once it is written", async () => {
 		const there = drawnOver(null);
 		const one = await ready(there.book());
@@ -263,7 +309,7 @@ describe("a line on a paper", () => {
 		await draw(on, across(400), { lift: false });
 		const { look } = on.shown;
 		expect(look?.live?.rows.count).toBeGreaterThan(5);
-		expect(look?.pages[0].layers[0].rows.count).toBe(0);
+		expect(look?.pages[0].layers).toEqual([]);
 		on.session.hands.up(event(700, 400, { type: "pointerup" }));
 		expect(on.shown.look?.live).toBeNull();
 		expect(on.shown.look?.pages[0].layers[0].rows.count).toBeGreaterThan(5);

@@ -7,6 +7,7 @@ import {
 	inHand,
 	inOrder,
 	isOrdered,
+	isOut,
 	type LineRows,
 	PENCIL_BLOCK,
 	type PencilFrame,
@@ -235,6 +236,7 @@ export class PencilGl {
 				gl.drawArrays(veil ? gl.TRIANGLES : gl.TRIANGLE_STRIP, 0, veil ? 3 : 4);
 				continue;
 			}
+			if (isOut(rows, block, 0, frame)) continue;
 			const vao = this.sent(rows);
 			this.use(programs.lines, logFar);
 			gl.bindVertexArray(vao);

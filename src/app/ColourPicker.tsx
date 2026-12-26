@@ -409,9 +409,11 @@ function Swatches({
 /**
  * Where a page is longer than there is room for, it is cut between two rows
  * and never through one: a row half seen reads as broken, not as more below.
- * The edge it is cut at is shaded while there is more (colourPicker.css).
+ * The edge it is cut at is shaded while there is more (colourPicker.css), and
+ * a button there says so. Answers whether there is more below now.
  */
-function useWholeRows(body: React.RefObject<HTMLDivElement | null>, page: string): void {
+function useWholeRows(body: React.RefObject<HTMLDivElement | null>, page: string): boolean {
+	const [below, setBelow] = useState(false);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: another page has other rows.
 	useLayoutEffect(() => {
 		const el = body.current;
@@ -419,7 +421,7 @@ function useWholeRows(body: React.RefObject<HTMLDivElement | null>, page: string
 		const fit = () => {
 			el.style.maxHeight = "";
 			el.classList.remove("cp-body--more");
-			if (el.scrollHeight <= el.clientHeight + 1) return;
+			if (el.scrollHeight <= el.clientHeight + 1) return setBelow(false);
 			const top = el.getBoundingClientRect().top - el.scrollTop;
 			const rows = [...el.querySelectorAll<HTMLElement>("[data-cp-row], .cp-cell, .cp-body > *")]
 				.filter((row) => !row.querySelector("[data-cp-row], .cp-cell"))
@@ -429,11 +431,18 @@ function useWholeRows(body: React.RefObject<HTMLDivElement | null>, page: string
 			// Less than half of the room: one tall row, and cut it must be.
 			if (last > el.clientHeight / 2) el.style.maxHeight = `${Math.ceil(last) + 3}px`;
 			el.classList.add("cp-body--more");
+			look();
 		};
+		const look = () => setBelow(el.scrollTop + el.clientHeight < el.scrollHeight - 12);
 		fit();
+		el.addEventListener("scroll", look, { passive: true });
 		window.addEventListener("resize", fit);
-		return () => window.removeEventListener("resize", fit);
+		return () => {
+			el.removeEventListener("scroll", look);
+			window.removeEventListener("resize", fit);
+		};
 	}, [page]);
+	return below;
 }
 
 export interface ColourPickerPanelProps
@@ -480,7 +489,7 @@ export function ColourPickerPanel({
 	const [over, setOver] = useState(() => keeps === "float" && value.some((c) => c > 255));
 	const { rgb, hsv } = state;
 	const body = useRef<HTMLDivElement>(null);
-	useWholeRows(body, `${page}/${prefs.wheel}/${prefs.steps}`);
+	const below = useWholeRows(body, `${page}/${prefs.wheel}/${prefs.steps}`);
 	const kept = storedAs(rgb, keeps);
 	const was = pickStateOf(value).rgb;
 	const hex = hexOfRgb(kept);
@@ -738,6 +747,21 @@ export function ColourPickerPanel({
 					<Swatches now={kept} own={swatches} source={source} compact={compact} onGive={give} />
 				)}
 			</div>
+
+			{below && (
+				<button
+					type="button"
+					className="cp-below"
+					tabIndex={-1}
+					onClick={() => {
+						const el = body.current;
+						el?.scrollBy({ top: el.clientHeight * 0.8, behavior: "smooth" });
+					}}
+				>
+					{page === "colour" ? "More colours" : "More"}
+					<Icon name="chevron" size={12} />
+				</button>
+			)}
 
 			<div className="cp-foot">
 				<span className={cx("cp-kept", note && "cp-kept--note")}>

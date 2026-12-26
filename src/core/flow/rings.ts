@@ -41,6 +41,8 @@ export interface Net {
 	/** How far down the stack each ring of it is, 0 to 1, by height and by rings: those are evenly apart in that. */
 	down: Float64Array<ArrayBuffer>;
 	steps: Float64Array<ArrayBuffer>;
+	/** How each ring is tilted as it is drawn, from the top down; null where none is. */
+	tilts: [number, number][] | null;
 }
 
 const net: Net = {
@@ -49,6 +51,7 @@ const net: Net = {
 	rows: 0,
 	down: new Float64Array(0),
 	steps: new Float64Array(0),
+	tilts: null,
 };
 let laid = new Float64Array(0);
 const bend = new Bend();
@@ -202,6 +205,7 @@ export function ringNet(f: RingsShape): Net {
 	const creased = (i: number) => !!rings[i].sharp;
 	const turned = rings.some((ring) => ring.turn);
 	const tilts = heldApart(rings, n);
+	net.tilts = tilts;
 	for (let i = 0; i <= rows; i++) {
 		const { a, b, c, d, wa, wb, wc, wd } = bend.at(rings.length, steps[i], creased);
 		const A = rings[a];

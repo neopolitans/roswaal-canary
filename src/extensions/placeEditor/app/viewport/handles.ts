@@ -30,7 +30,8 @@ export function handleEdgeMesh(kind: HandleKind): Mesh {
 		const [, y, z] = out.subarray(i, i + 3);
 		const r = Math.hypot(y, z);
 		const point = kind === "cone" && r < 1e-6 && out[i] > 0;
-		out.set(r < 1e-6 ? [point ? 1 : 0, 0, 0] : [0, y / r, z / r], i + 3);
+		const end = kind === "cylinder" && Math.abs(out[i + 3]) > 0.5;
+		out.set(end || r < 1e-6 ? [point ? 1 : 0, 0, 0] : [0, y / r, z / r], i + 3);
 	}
 	return { vertices: out, indices };
 }

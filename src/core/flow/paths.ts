@@ -10,7 +10,7 @@
  * a ball fills a corner that is too sharp for two cylinders to meet in.
  */
 
-import { chance, clamp, colourAt, ease, Line, met, RAD, valueAt, wayAt } from "./along.js";
+import { chance, clamp, colourAt, ease, Line, met, RAD, stepsOn, valueAt, wayAt } from "./along.js";
 import {
 	allCovered,
 	around,
@@ -56,6 +56,8 @@ class Strand {
 	/** Which lock and which strand of it this is; the last of some is their heart. */
 	lock = 0;
 	index = 0;
+	/** How much of the whole line it goes along: a lock may stop short of its end. */
+	short = 1;
 	heart = false;
 	/** `count` + 1 joints, and the two edges of the ribbon at each. For beads, their middles instead. */
 	joints = new Float64Array(0);
@@ -103,6 +105,8 @@ let facing = new Float64Array(0);
 let going = new Float64Array(0);
 /** How far each piece of a strand is turned about the line. */
 let rolls = new Float64Array(0);
+/** How far along its line each joint is. */
+let steps = new Float64Array(0);
 const never = () => false;
 
 const dot = (A: Float64Array, a: number, B: Float64Array, b: number): number =>
@@ -159,8 +163,31 @@ function spin(A: Float64Array, a: number, K: Float64Array, k: number, angle: num
 
 const W = new Float64Array(12);
 
+/** The way each point says pieces face; one that does not say goes by those either side of it. Null where none does. */
+function saidFacings(pts: PathShape["pts"], loop: boolean): (readonly number[])[] | null {
+	if (!pts.some((q) => q.n)) return null;
+	const n = pts.length;
+	const seek = (i: number, step: 1 | -1) => {
+		for (let k = 1; k < n; k++) {
+			const j = i + k * step;
+			if (!loop && (j < 0 || j >= n)) return null;
+			const facing = pts[((j % n) + n) % n].n;
+			if (facing) return { facing, k };
+		}
+		return null;
+	};
+	return pts.map((q, i) => {
+		if (q.n) return q.n;
+		const a = seek(i, -1);
+		const b = seek(i, 1);
+		if (!a || !b) return (a ?? b)?.facing ?? [0, 0, 1];
+		return a.facing.map((v, k) => (v * b.k + b.facing[k] * a.k) / (a.k + b.k));
+	});
+}
+
 /** Carries a frame along `base`, so that nothing spins that was not asked to; what a loop has left over is spread along it. */
-function carryFrame(face: readonly number[], points: number, loop: boolean): number {
+function carryFrame({ face, pts }: PathShape, loop: boolean): number {
+	const points = pts.length;
 	const m = loop ? Math.max(80, points * 8) : 80;
 	if (facing.length < (m + 1) * 3) {
 		facing = new Float64Array((m + 1) * 3);
@@ -169,10 +196,18 @@ function carryFrame(face: readonly number[], points: number, loop: boolean): num
 	W[0] = face[0];
 	W[1] = face[1];
 	W[2] = face[2];
+	const said = saidFacings(pts, loop);
 	for (let i = 0; i <= m; i++) {
 		const g = i * 3;
 		wayAt(base, i / m, 0.008, going, g);
-		if (i > 0) {
+		if (said) {
+			// Its points say which way it faces: half way between two of them, half way between those.
+			base.at(i / m, W, 6);
+			const x = base.through * (loop ? points : points - 1);
+			const j = Math.min(Math.floor(x), points - 1);
+			const next = said[(j + 1) % points];
+			for (let q = 0; q < 3; q++) W[q] = said[j][q] + (next[q] - said[j][q]) * (x - j);
+		} else if (i > 0) {
 			cross(going, g - 3, going, g, W, 3);
 			const l = unit(W, 3);
 			if (l > 1e-5) spin(W, 0, W, 3, Math.atan2(l, dot(going, g - 3, going, g)));
@@ -193,7 +228,7 @@ function carryFrame(face: readonly number[], points: number, loop: boolean): num
 		facing[g + 1] = W[1];
 		facing[g + 2] = W[2];
 	}
-	if (loop) {
+	if (loop && !said) {
 		cross(facing, m * 3, facing, 0, W, 3);
 		const off = Math.atan2(dot(W, 3, going, 0), dot(facing, m * 3, facing, 0));
 		for (let i = 0; i <= m; i++) spin(facing, i * 3, going, i * 3, (off * i) / m);
@@ -333,7 +368,7 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 	});
 	base.smooth(through, pts.length, (i) => !!pts[i].sharp, loop);
 	if (base.length < 0.2) return;
-	const m = carryFrame(f.face, pts.length, loop);
+	const m = carryFrame(f, loop);
 	const read = readings(f, loop);
 	const locks = Math.max(1, Math.round(s.locks));
 	const strands = clamp(Math.round(s.strands ?? 1), 1, 6);
@@ -347,6 +382,7 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 		const turns =
 			strands > 1 ? (loop ? Math.round((wind * line.length) / 10) : (wind * line.length) / 10) : 0;
 		strand.lock = k;
+		strand.short = short;
 		for (let r = 0; r < strands + (laid.heart ? 1 : 0); r++) {
 			const heart = r === strands;
 			const winds = strands > 1 && !heart;
@@ -361,6 +397,7 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 				let count = clamp(Math.round(own.length / step), 2, LINE_MOST);
 				if (winds)
 					count = Math.max(count, Math.min(STRAND_MOST, Math.ceil(TURN_PIECES * Math.abs(turns))));
+				count = Math.max(count, own.corners.length + 1);
 				if (loop) count = Math.max(4, 2 * Math.round(count / 2));
 				const lean = locks > 1 ? (chance(k, 1) - 0.5) * 30 : 0;
 				layPieces(own, m, read, part, short, count, strands > 1 ? set : k * count, lean);
@@ -436,7 +473,7 @@ function windLine(
 	return wound;
 }
 
-/** Joints at even steps along `line`, and what is between each two. */
+/** Joints at even steps along `line`, one on each of its corners, and what is between each two. */
 function layPieces(
 	line: Line,
 	m: number,
@@ -448,16 +485,20 @@ function layPieces(
 	lean: number,
 ): void {
 	strand.room(count);
-	if (rolls.length <= count) rolls = new Float64Array(Math.ceil(count * 1.5) + 1);
+	if (rolls.length <= count) {
+		rolls = new Float64Array(Math.ceil(count * 1.5) + 1);
+		steps = new Float64Array(rolls.length);
+	}
 	strand.count = count;
+	stepsOn(line.corners, count, steps);
 	const { joints, along, across, out, at, length } = strand;
-	line.evenly(count, joints);
+	line.walk(steps, count, joints);
 	for (let i = 0; i < count; i++) {
 		const v = i * 3;
 		for (let q = 0; q < 3; q++) along[v + q] = joints[v + 3 + q] - joints[v + q];
 		const l = unit(along, v);
 		length[i] = l < 1e-4 ? 0 : l;
-		at[i] = (i + 0.5) / count;
+		at[i] = (steps[i] + steps[i + 1]) / 2;
 	}
 	facePieces(m, strand, short);
 	read.pieces(strand, short, part, set, lean);
@@ -570,6 +611,8 @@ function tipped(s: Strand, i: number): void {
 
 /** The pieces of a path, added to `out` in its own space. */
 export function pathPieces(f: PathShape, out: PieceWriter): void {
+	/** The first of a strand's pieces, of all there are. */
+	let first = 0;
 	const { shape, close, overlap } = f.s;
 	const colour = colourAt(f.s, !!f.closed && f.pts.length > 2);
 	layStrands(f, (s) => {
@@ -580,15 +623,18 @@ export function pathPieces(f: PathShape, out: PieceWriter): void {
 			for (let q = 0; q < 3; q++) ink[q] = hue[q] * k;
 		};
 		if (shape === "plate") {
-			ribbon(s, out, overlap, close, dye);
+			ribbon(s, out, first, overlap, close, dye);
+			first += s.count;
 			return;
 		}
 		for (let i = 0; i < s.count; i++) {
 			if (!(s.length[i] > 0)) continue;
+			out.cell = first + i;
 			if (shape === "bead") bead(s, i, out, dye);
 			else if (shape === "round") cylinder(s, i, out, close, dye);
 			else single(s, i, out, shape, overlap, close, dye);
 		}
+		first += s.count;
 	});
 }
 /** Which of `SHADES` a piece is: as it is, darker, as every second one that lies flat is, or behind either. */
@@ -744,7 +790,14 @@ function layPlate(s: Strand, i: number, overlap: number, close: boolean): void {
 }
 
 /** The plates of a strand, and what is cut to the ribbon where they leave some of it showing. */
-function ribbon(s: Strand, out: PieceWriter, overlap: number, close: boolean, dye: Dye): void {
+function ribbon(
+	s: Strand,
+	out: PieceWriter,
+	first: number,
+	overlap: number,
+	close: boolean,
+	dye: Dye,
+): void {
 	const n = s.count;
 	if (cuts.length < n) {
 		cuts = new Uint8Array(Math.ceil(n * 1.5));
@@ -753,6 +806,7 @@ function ribbon(s: Strand, out: PieceWriter, overlap: number, close: boolean, dy
 	for (let i = 0; i < n; i++) if (s.length[i] > 0) layPlate(s, i, overlap, close);
 	for (let i = 0; i < n; i++) {
 		if (!(s.length[i] > 0)) continue;
+		out.cell = first + i;
 		dye(i, shadeOf(s, i));
 		if (close) cornersAt(s, i);
 		if (cuts[i]) {
@@ -817,36 +871,65 @@ function fillBehind(s: Strand, i: number, out: PieceWriter): void {
 	twoTriangles(out, Q, a, b, c, d, LINING);
 }
 
-/** What a path is made of before any piece is: for tests, and for handles to be drawn along. */
+/** What a path is made of before any piece is: for tests, for handles to be drawn along, and for what stands on it. */
 export interface LaidStrand {
 	loop: boolean;
+	lock: number;
+	index: number;
 	heart: boolean;
+	/** One more than there are pieces; for beads their middles, one each. */
 	joints: number[][];
+	/** How far along each joint is: in the points of the line, and as a share of it. */
+	points: number[];
+	shares: number[];
 	/** The two edges of the ribbon at each joint; none for any but plates. */
 	edges: [number[], number[]][];
-	/** Each piece's way along and its width; a length of 0 is no piece. */
+	/** Each piece's way along, across and out, its width, its thickness and its tip; a length of 0 is no piece. */
 	along: number[][];
+	across: number[][];
+	out: number[][];
 	width: number[];
+	thick: number[];
+	tip: number[];
 	length: number[];
 }
+
+const spot = new Float64Array(3);
 
 export function pathStrands(f: PathShape): LaidStrand[] {
 	const all: LaidStrand[] = [];
 	const three = (A: Float64Array, at: number) => [A[at], A[at + 1], A[at + 2]];
 	const list = <T>(n: number, of: (i: number) => T) => Array.from({ length: n }, (_, i) => of(i));
+	const beads = f.s.shape === "bead";
 	layStrands(f, (s) => {
-		const joints = f.s.shape === "bead" ? s.count : s.count + 1;
+		const joints = beads ? s.count : s.count + 1;
+		const words = (A: Float64Array) => [...A.subarray(0, s.count)];
+		const ways = (A: Float64Array) => list(s.count, (i) => three(A, i * 3));
+		const spans = s.loop ? f.pts.length : f.pts.length - 1;
+		const shares = list(joints, (i) => (beads ? s.at[i] : steps[i]) * s.short);
 		all.push({
 			loop: s.loop,
+			lock: s.lock,
+			index: s.index,
 			heart: s.heart,
 			joints: list(joints, (i) => three(s.joints, i * 3)),
+			shares,
+			points: shares.map((share, i) => {
+				if (s.loop && !beads && i === s.count) return spans;
+				base.at(share, spot, 0);
+				return base.through * spans;
+			}),
 			edges:
 				f.s.shape === "plate"
 					? list(joints, (i) => [three(s.edges, edge(i, 0)), three(s.edges, edge(i, 3))])
 					: [],
-			along: list(s.count, (i) => three(s.along, i * 3)),
-			width: [...s.width.subarray(0, s.count)],
-			length: [...s.length.subarray(0, s.count)],
+			along: ways(s.along),
+			across: ways(s.across),
+			out: ways(s.out),
+			width: words(s.width),
+			thick: words(s.thick),
+			tip: words(s.tip),
+			length: words(s.length),
 		});
 	});
 	return all;

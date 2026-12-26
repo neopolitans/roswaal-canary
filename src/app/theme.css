@@ -10358,7 +10358,7 @@ select.place-edit-field {
 /* Several named colours, each a button that opens the picker (ColourSwatches.tsx). */
 .colour-swatches {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
 	gap: 2px 8px;
 	width: 100%;
 }

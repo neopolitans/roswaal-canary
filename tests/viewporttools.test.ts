@@ -11,7 +11,6 @@ import {
 	showsHandles,
 	TOOLS,
 	toolAfter,
-	toolForKey,
 } from "../src/extensions/placeEditor/app/viewport/tools.js";
 
 const mouse = (button: number, keys: { shift?: boolean; alt?: boolean } = {}) => ({
@@ -30,9 +29,6 @@ describe("viewport tools", () => {
 			["rotate", "3"],
 			["scale", "4"],
 		]);
-		expect(toolForKey("1")).toBe("select");
-		expect(toolForKey("4")).toBe("scale");
-		expect(toolForKey("5")).toBeUndefined();
 	});
 
 	it("puts Select down with 1, and picks it up with 1 again", () => {

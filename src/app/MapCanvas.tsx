@@ -57,6 +57,8 @@ import {
 } from "../core/nodemap.js";
 import { TUCKED } from "../core/rbx/browse.js";
 import { normalisePath } from "../core/rojoPaths.js";
+import { MAP } from "./actions/graph.js";
+import { hint, keyFor } from "./actions/keys.js";
 import { api, type PlaceTree } from "./api.js";
 import { freeBox } from "./CanvasStrip.jsx";
 import { mixable } from "./colourChannels.js";
@@ -67,6 +69,7 @@ import { FolderPicker } from "./FolderPicker.jsx";
 import { GridLayer } from "./GridLayer.jsx";
 import { type WireStyle, wireBounds, wirePath } from "./geometry.js";
 import { addsToMap, mapDrag, mapKey, wheelZooms } from "./graphPresses.js";
+import { attachHeldView } from "./heldView.js";
 import { Icon, type IconName } from "./icons.jsx";
 import {
 	filesText,
@@ -82,6 +85,7 @@ import type { MenuSection } from "./menuModel.js";
 import type { MenuAnchor } from "./menuPlace.js";
 import { COMMENT_COLORS, COMMENT_DEFAULT_COLOR } from "./palette.js";
 import { trackPointer } from "./pointer.js";
+import type { ActionLabels, ActionRowStyle } from "./preferences.js";
 import { Toggle } from "./settingsParts.jsx";
 import type { Ask, Gesture } from "./showkeys/gestures.js";
 import { mapGestures } from "./showkeys/graphGestures.js";
@@ -274,7 +278,7 @@ function addOptions(ed: MapEditing, parent: MapNode): AddOption[] {
 		key: "comment",
 		group: "",
 		name: "Comment",
-		hint: "C",
+		hint: keyFor(MAP.comment) ?? "",
 		make: { comment: true },
 	};
 	if (ed.filesystem) {
@@ -431,6 +435,7 @@ export function MapCanvas({
 				keys: !ask.typing && document.activeElement === box.current,
 				selected: selected.size,
 				undoes: ed.canUndo,
+				redoes: ed.canRedo,
 				wheel,
 			},
 			ask,
@@ -615,11 +620,26 @@ export function MapCanvas({
 			event.preventDefault();
 			pinch = null;
 		};
+		const slide = (dx: number, dy: number) => {
+			const v = viewOf(path);
+			setMapView(path, { ...v, x: v.x + dx, y: v.y + dy });
+		};
+		const unheld = attachHeldView(el, {
+			on: () => true,
+			button: "held",
+			turn: slide,
+			move: slide,
+			zoom: (factor, x, y) => {
+				const r = el.getBoundingClientRect();
+				zoomAbout(x - r.left, y - r.top, 1 / factor);
+			},
+		});
 		el.addEventListener("wheel", onWheel, { passive: false });
 		el.addEventListener("gesturestart", onGestureStart);
 		el.addEventListener("gesturechange", onGestureChange);
 		el.addEventListener("gestureend", onGestureEnd);
 		return () => {
+			unheld();
 			el.removeEventListener("wheel", onWheel);
 			el.removeEventListener("gesturestart", onGestureStart);
 			el.removeEventListener("gesturechange", onGestureChange);
@@ -710,7 +730,12 @@ export function MapCanvas({
 			sections: [
 				{
 					entries: [
-						{ label: "Comment here", icon: "pin", hint: "C", run: () => addComment(at) },
+						{
+							label: "Comment here",
+							icon: "pin",
+							hint: keyFor(MAP.comment),
+							run: () => addComment(at),
+						},
 						{ label: "Realign", icon: "straighten", run: realign },
 						{ label: "Fit to the window", icon: "fit", run: () => fitMap(ed) },
 					],
@@ -754,14 +779,14 @@ export function MapCanvas({
 										label: `Delete ${selected.size}`,
 										icon: "remove",
 										danger: true,
-										hint: "Del",
+										hint: keyFor(MAP.delete),
 										run: removeSelected,
 									}
 								: {
 										label: "Delete",
 										icon: "remove",
 										danger: true,
-										hint: "Del",
+										hint: keyFor(MAP.delete),
 										run: () => ed.remove(node.id),
 									}),
 					],
@@ -1104,6 +1129,9 @@ export function MapCanvas({
 		} else if (asked === "undo" && ed.canUndo) {
 			e.preventDefault();
 			ed.undo();
+		} else if (asked === "redo" && ed.canRedo) {
+			e.preventDefault();
+			ed.redo();
 		} else if (asked === "selectAll") {
 			e.preventDefault();
 			select([...nodes.map(({ node }) => node.id), ...comments.map((c) => c.id)]);
@@ -2209,7 +2237,7 @@ function PlacePick({
 // Around the canvas
 // ---------------------------------------------------------------------------
 
-/** Zoom, undo and fit, where the graph has its strip. */
+/** Zoom, undo, redo and fit, where the graph has its strip. */
 export function MapStrip({ ed }: { ed: MapEditing }) {
 	const view = useMapView(ed.path);
 	const percent = Math.round(view.zoom * 100);
@@ -2254,12 +2282,22 @@ export function MapStrip({ ed }: { ed: MapEditing }) {
 			<button
 				type="button"
 				className="tb icon-only"
-				title="Undo (Ctrl+Z)"
+				title={hint("Undo", MAP.undo)}
 				aria-label="Undo"
 				disabled={!ed.canUndo}
 				onClick={ed.undo}
 			>
 				<Icon name="undo" size={16} />
+			</button>
+			<button
+				type="button"
+				className="tb icon-only"
+				title={hint("Redo", MAP.redo)}
+				aria-label="Redo"
+				disabled={!ed.canRedo}
+				onClick={ed.redo}
+			>
+				<Icon name="redo" size={16} />
 			</button>
 			<span className="strip-rule" />
 			<button
@@ -2271,6 +2309,37 @@ export function MapStrip({ ed }: { ed: MapEditing }) {
 			>
 				<Icon name="fit" size={16} />
 			</button>
+		</div>
+	);
+}
+
+/** Undo and redo along the bottom of a phone, where there is no strip, as on a graph. */
+export function MapTouchBar({
+	ed,
+	labels,
+	style,
+}: {
+	ed: MapEditing;
+	labels: ActionLabels;
+	style: ActionRowStyle;
+}) {
+	const icons = labels === "icons";
+	const action = (name: string, icon: "undo" | "redo", can: boolean, run: () => void) => (
+		<button
+			type="button"
+			className={cx("tb", icons && "icon-only")}
+			title={name}
+			aria-label={name}
+			disabled={!can}
+			onClick={run}
+		>
+			{icons ? <Icon name={icon} size={24} /> : name}
+		</button>
+	);
+	return (
+		<div className={cx("touch-bar-group", style === "unified" && "unified")}>
+			{action("Undo", "undo", ed.canUndo, ed.undo)}
+			{action("Redo", "redo", ed.canRedo, ed.redo)}
 		</div>
 	);
 }

@@ -40,6 +40,8 @@ import { errorMessage } from "../../core/errorMessage.js";
 import { createRegistry, type Registry } from "../../core/nodes/index.js";
 import { LOGIC_NODES } from "../../core/nodes/logic.js";
 import type { GraphNode, Literal, NodeDef, PinDef, Target } from "../../core/schema.js";
+import { DESIGN } from "../actions/graph.js";
+import { asks, hint } from "../actions/keys.js";
 import { api } from "../api.js";
 import { cx } from "../cx.js";
 import { Dialog } from "../Dialog.jsx";
@@ -451,7 +453,7 @@ export function NodeEditor({
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			if (!showing()) return;
-			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+			if (asks(e, DESIGN.save)) {
 				e.preventDefault();
 				void save();
 			}
@@ -631,7 +633,7 @@ export function NodeEditor({
 					problems.length > 0
 						? "Fix the problems first"
 						: dirty
-							? "Save into the pack (Ctrl+S)"
+							? hint("Save into the pack", DESIGN.save)
 							: "Saved"
 				}
 				onClick={() => void save()}

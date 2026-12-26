@@ -19,6 +19,8 @@
 
 import { defaultsOf } from "../core/rbx/classDefaults.js";
 import { isSubclassOf } from "../core/roblox.js";
+import { asks } from "./actions/keys.js";
+import { PLACE } from "./actions/place.js";
 import type { KeyPress } from "./keys.js";
 
 /** A touch screen, which adds with its Add buttons rather than Ctrl+I (see panels.ts's COMPACT_QUERY). */
@@ -47,8 +49,7 @@ export interface InsertWhere {
 
 /** Whether a key press is Insert Object's: `I` with Ctrl or Cmd alone, where the place has the keys. */
 export function insertKey(e: KeyPress, where: InsertWhere): boolean {
-	if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "i")
-		return false;
+	if (!asks(e, PLACE.insert)) return false;
 	return where.inSurface && !where.typing && !where.dialog && !where.touch;
 }
 

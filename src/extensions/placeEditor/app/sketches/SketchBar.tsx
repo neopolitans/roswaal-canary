@@ -6,9 +6,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { hexOfRgb } from "../../../../app/colourMath.js";
 import { useColourPrefs } from "../../../../app/colourPrefs.js";
+import { cx } from "../../../../app/cx.js";
 import type { IconName } from "../../../../app/icons.jsx";
 import { Menu } from "../../../../app/Menu.jsx";
 import { type Corner, over } from "../BarChips.jsx";
+import { useSaidAtHand, useSessionSaid } from "../shapes/AtHand.jsx";
+import { useModeForm, useSides } from "../shapes/modeForm.js";
 import {
 	Bare,
 	ColourChips,
@@ -16,7 +19,12 @@ import {
 	HandChip,
 	Joined,
 	ModePanel,
+	PlacesTile,
 	RowChip,
+	SideDyes,
+	SideLine,
+	Sides,
+	SideTile,
 	ViewMore,
 } from "../shapes/modeParts.jsx";
 import { RUBBERS } from "../shapes/rubHand.js";
@@ -84,22 +92,98 @@ function PencilFace({ colour, size, strong, kind }: Pencil) {
 	);
 }
 
+/** What the pencil in hand, or the rubber, has of size and strength. */
+function sizesOf(session: SketchSession, { pencil, rubber, tool }: SketchState): SizeOf[] {
+	if (tool === "rub")
+		return [
+			{
+				label: "Rubber",
+				value: rubber.size,
+				range: RUBBERS,
+				unit: "pixels",
+				onChange: (size) => session.setRubber({ size }),
+				onEnd: () => undefined,
+			},
+		];
+	const onEnd = () => session.settle();
+	return [
+		{
+			label: "Size",
+			value: pencil.size,
+			range: SIZES,
+			unit: "pixels",
+			onChange: (size) => session.setPencil({ size }),
+			onEnd,
+		},
+		{
+			label: "Strength",
+			value: pencil.strong,
+			range: STRENGTHS,
+			unit: "",
+			percent: true,
+			onChange: (strong) => session.setPencil({ strong }),
+			onEnd,
+		},
+	];
+}
+
 /** The most of the last colours shown. */
 const DYES = 3;
+/** The last colours picked but the one in hand, and those there are to start with. */
+function useDyes(session: SketchSession, { colour }: Pencil) {
+	const { recent } = useColourPrefs();
+	return [...new Set([...recent.map((rgb) => hexOfRgb(rgb)), ...COLOURS])]
+		.filter((hex) => hex !== colour)
+		.slice(0, DYES)
+		.map((hex) => ({
+			key: hex,
+			paint: hex,
+			take: () => {
+				session.setPencil({ colour: hex });
+				session.settle();
+			},
+		}));
+}
+
+/** For a moment after a line was made clean: what else it may be. */
+function TidyChips({ session, tidy }: Of & { tidy: NonNullable<SketchState["tidy"]> }) {
+	return (
+		<>
+			<Joined label="What it is">
+				<RowChip label={tidy.name} title="What the line was made" on onClick={() => undefined} />
+				{tidy.also.map((other) => (
+					<RowChip
+						key={other}
+						label={other}
+						title="Make it that"
+						on={false}
+						onClick={() => session.tidyTo(other)}
+					/>
+				))}
+				<RowChip
+					label="As drawn"
+					title="The line as you drew it"
+					on={false}
+					onClick={() => session.tidyUndo()}
+				/>
+			</Joined>
+			<RowChip
+				label="Perfect"
+				title="Make it even (Shift while it is held)"
+				onClick={() => session.tidyTo(null)}
+			/>
+		</>
+	);
+}
 
 export function SketchRow({ session }: Of) {
 	const state = useSession(session);
 	const { tool, pencil, rubber, tidy, on, square, flat, open } = state;
+	const sides = useSides(state.penSeen);
 	const dye = useRef<HTMLButtonElement>(null);
-	const { recent } = useColourPrefs();
-	const size: SizeOf = {
-		label: "Size",
-		value: pencil.size,
-		range: SIZES,
-		unit: "pixels",
-		onChange: (v) => session.setPencil({ size: v }),
-		onEnd: () => session.settle(),
-	};
+	const last = useDyes(session, pencil);
+	const [size, strength] = sizesOf(session, state);
+	if (sides) return tidy && tool !== "rub" ? <TidyChips session={session} tidy={tidy} /> : null;
 	const where = <WhereChip session={session} on={on} />;
 	const layers = (
 		<RowChip
@@ -128,17 +212,10 @@ export function SketchRow({ session }: Of) {
 						onClick={() => session.setRubber({ whole: true })}
 					/>
 				</Joined>
-				<SizeNumber
-					label="Rubber"
-					value={rubber.size}
-					range={RUBBERS}
-					unit="pixels"
-					keys="[ ]"
-					onChange={(v) => session.setRubber({ size: v })}
-					onEnd={() => undefined}
-				/>
+				<SizeNumber {...size} keys="[ ]" />
 				{where}
 				{layers}
+				<PlacesTile />
 			</>
 		);
 	const hand = (
@@ -154,59 +231,18 @@ export function SketchRow({ session }: Of) {
 		return (
 			<>
 				{hand}
-				<Joined label="What it is">
-					<RowChip label={tidy.name} title="What the line was made" on onClick={() => undefined} />
-					{tidy.also.map((other) => (
-						<RowChip
-							key={other}
-							label={other}
-							title="Make it that"
-							on={false}
-							onClick={() => session.tidyTo(other)}
-						/>
-					))}
-					<RowChip
-						label="As drawn"
-						title="The line as you drew it"
-						on={false}
-						onClick={() => session.tidyUndo()}
-					/>
-				</Joined>
-				<RowChip
-					label="Perfect"
-					title="Make it even (Shift while it is held)"
-					onClick={() => session.tidyTo(null)}
-				/>
+				<TidyChips session={session} tidy={tidy} />
 			</>
 		);
-	const last = [...new Set([...recent.map((rgb) => hexOfRgb(rgb)), ...COLOURS])]
-		.filter((hex) => hex !== pencil.colour)
-		.slice(0, DYES);
 	return (
 		<>
 			{hand}
 			<SizeNumber {...size} keys="[ ]" />
-			<SizeNumber
-				label="Strength"
-				value={pencil.strong}
-				range={STRENGTHS}
-				unit=""
-				percent
-				keys="{ }"
-				onChange={(strong) => session.setPencil({ strong })}
-				onEnd={() => session.settle()}
-			/>
+			<SizeNumber {...strength} keys="{ }" />
 			<ColourChips
 				anchor={dye}
 				face={pencil.colour}
-				last={last.map((hex) => ({
-					key: hex,
-					paint: hex,
-					take: () => {
-						session.setPencil({ colour: hex });
-						session.settle();
-					},
-				}))}
+				last={last}
 				open={open === "colour"}
 				onOpen={() => session.setOpen(open === "colour" ? null : "colour")}
 			/>
@@ -243,6 +279,7 @@ export function SketchRow({ session }: Of) {
 				/>
 			)}
 			{layers}
+			<PlacesTile />
 		</>
 	);
 }
@@ -255,12 +292,13 @@ const WHERE: readonly [DrawnOn, string, string, IconName][] = [
 ];
 
 /** What the next line is drawn on, and the papers there are. */
-function WhereChip({ session, on }: Of & { on: DrawnOn }) {
+function WhereChip({ session, on, side }: Of & { on: DrawnOn; side?: boolean }) {
 	const [at, setAt] = useState<Corner | null>(null);
 	const [, label, title, icon] = WHERE.find(([id]) => id === on) ?? WHERE[0];
+	const Chip = side ? SideTile : RowChip;
 	return (
 		<>
-			<RowChip
+			<Chip
 				icon={icon}
 				label={label}
 				title={title}
@@ -302,23 +340,38 @@ function WhereChip({ session, on }: Of & { on: DrawnOn }) {
 	);
 }
 
-/** Over the bar: what was just said, or why nothing is kept, or what the next tap is. */
-export function SketchSaid({ session }: Of) {
-	const { said, problem, placing, hidden } = useSession(session);
-	const say =
-		said ??
-		problem ??
-		(placing
-			? "Tap a wall, a floor or a part to put a paper on it."
-			: hidden
-				? "The sketches are hidden. Draw to show them."
-				: null);
-	if (!say) return null;
-	return (
-		<div className="vp-mode-said" role="status">
-			{say}
-		</div>
+/** What the buttons show, said at the hand as it changes: see `SculptTold`. */
+export function SketchTold({ session }: Of) {
+	const state = useSession(session);
+	const { tool, pencil, rubber, on, square, hidden, looking, placing, problem, pages } = state;
+	useSessionSaid(state.said);
+	useSaidAtHand(tool, (now) =>
+		now === "rub"
+			? rubber.whole
+				? "Rub out: all of what it touches"
+				: "Rub out"
+			: { words: TOOLS.find(([id]) => id === now)?.[2] ?? "", paint: pencil.colour },
 	);
+	useSaidAtHand(`${tool}/${pencil.colour}`, (now, was) =>
+		now.split("/")[0] === was.split("/")[0] && tool !== "rub"
+			? { words: "Colour", paint: pencil.colour, ms: 900 }
+			: null,
+	);
+	useSaidAtHand(rubber.whole, (whole) => (whole ? "All of what it touches" : "Part of it"));
+	useSaidAtHand(on, (now) => WHERE.find(([id]) => id === now)?.[2] ?? null);
+	useSaidAtHand(square, (now) => (now ? "Square on. O goes back" : null));
+	useSaidAtHand(hidden, (now) =>
+		now ? "The sketches are hidden. Draw to show them" : "The sketches are shown",
+	);
+	useSaidAtHand(looking, (now) => (now ? "Every drag turns the view" : "The view keeps still"));
+	useSaidAtHand(placing, (now) =>
+		now ? { words: "Tap a wall, a floor or a part to put a paper on it", ms: 12_000 } : null,
+	);
+	const layer = pages.flatMap(({ layers }) => layers).find(({ id }) => id === state.layer);
+	// The first line makes the first layer: that is nothing to be told.
+	useSaidAtHand(state.layer, (_, was) => (layer && was ? `On ${layer.name}` : null));
+	useSaidAtHand(problem, (now) => (now ? { words: now, warns: true, ms: 9000 } : null));
+	return null;
 }
 
 export function SketchView({ session }: Of) {
@@ -348,6 +401,8 @@ export function SketchView({ session }: Of) {
 export function SketchOver({ session }: Of) {
 	const state = useSession(session);
 	const { open, bare, on, flat, square } = state;
+	const { finger } = useModeForm();
+	const sides = useSides(state.penSeen);
 	useEffect(() => {
 		session.roomy = true;
 		return () => {
@@ -356,7 +411,8 @@ export function SketchOver({ session }: Of) {
 	}, [session]);
 	if (bare) return <Bare onShow={() => session.setBare(false)} />;
 	return (
-		<div className="shapes-mode shapes-mode--desk">
+		<div className={cx("shapes-mode shapes-mode--desk", finger && "shapes-mode--finger")}>
+			{sides && <SketchSides session={session} state={state} />}
 			{open && open !== "colour" && (
 				<ModePanel title={SHEETS[open]} onClose={() => session.setOpen(null)}>
 					{open === "papers" && <Papers session={session} state={state} />}
@@ -392,5 +448,96 @@ export function SketchOver({ session }: Of) {
 				</FlatChip>
 			)}
 		</div>
+	);
+}
+
+/** For a pen or a finger: the sizes at one side, and at the other what is in hand and what it draws on. */
+function SketchSides({ session, state }: Of & { state: SketchState }) {
+	const { tool, pencil, rubber, on, square, flat, open } = state;
+	const dye = useRef<HTMLButtonElement>(null);
+	const last = useDyes(session, pencil);
+	const drawer = (which: "pen" | "layers") => () => session.setOpen(open === which ? null : which);
+	return (
+		<Sides
+			label="What is in hand"
+			sizes={sizesOf(session, state).map((size) => ({
+				...size,
+				icon: size.percent ? "sizeStrong" : "sizeWidth",
+			}))}
+		>
+			{tool === "rub" ? (
+				(
+					[
+						[false, "cut", "Part of it", "What it is on goes. Twice on a line takes all of it"],
+						[true, "remove", "All of it", "All of any line it touches goes"],
+					] as const
+				).map(([whole, icon, label, title]) => (
+					<SideTile
+						key={label}
+						icon={icon}
+						label={label}
+						title={title}
+						on={rubber.whole === whole}
+						onClick={() => session.setRubber({ whole })}
+					/>
+				))
+			) : (
+				<>
+					<SideTile
+						anchor={dye}
+						face={<i className="vp-side-paint" style={{ background: pencil.colour }} />}
+						label="Colour"
+						title="What it draws in"
+						keys={sketchKeyFor("colour")}
+						more
+						on={open === "colour"}
+						onClick={() => session.setOpen(open === "colour" ? null : "colour")}
+					/>
+					<SideDyes last={last} />
+					{open === "colour" && (
+						<PencilColour session={session} colour={pencil.colour} anchor={dye.current} />
+					)}
+				</>
+			)}
+			<SideLine />
+			<WhereChip session={session} on={on} side />
+			{on === "note" && tool !== "rub" && (
+				<SideTile
+					icon="plus"
+					label="New note"
+					title="What you write next is by itself"
+					keys={sketchKeyFor("flat")}
+					onClick={() => session.turnFlat()}
+				/>
+			)}
+			{(on === "paper" || (on === "air" && flat)) && (
+				<SideTile
+					icon="straighten"
+					label={square ? "Back" : "Square on"}
+					title={square ? "Where you were" : "Look square at it"}
+					keys={sketchKeyFor("square")}
+					on={square}
+					onClick={() => session.lookSquare()}
+				/>
+			)}
+			<SideLine />
+			<SideTile
+				icon="layers"
+				label="Layers"
+				title="Its layers, and how far the scene fades"
+				more
+				on={open === "layers"}
+				onClick={drawer("layers")}
+			/>
+			<SideTile
+				icon="sketchInk"
+				label="Pen"
+				title="What of the pen is used"
+				more
+				on={open === "pen"}
+				onClick={drawer("pen")}
+			/>
+			<PlacesTile side />
+		</Sides>
 	);
 }

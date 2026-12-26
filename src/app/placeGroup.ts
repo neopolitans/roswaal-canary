@@ -7,7 +7,10 @@
  * or none. The menus ask here only whether Ungroup has anything to do.
  */
 
+import { heard } from "./actions/keys.js";
+import { PLACE } from "./actions/place.js";
 import type { PlaceArranged, PlaceInstanceChange } from "./api.js";
+import type { KeyPress } from "./keys.js";
 import type { InstanceStep } from "./placeHistory.js";
 
 export type GroupAction = "group" | "groupFolder" | "ungroup";
@@ -83,17 +86,11 @@ export interface GroupWhere {
 
 /**
  * The action a key press asks for: Studio's own keys, Ctrl+G, Ctrl+Alt+G for
- * a Folder, Ctrl+U and Ctrl+D, or Cmd on a Mac. By the key's place on the
- * keyboard for the Folder's, as Alt has a Mac type another letter. A browser
- * gives Ctrl+G, Ctrl+U and Ctrl+D to a page that takes them.
+ * a Folder, Ctrl+U and Ctrl+D, or Cmd on a Mac. A browser gives Ctrl+G,
+ * Ctrl+U and Ctrl+D to a page that takes them.
  */
-export function pickedKey(
-	e: Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">,
-	where: GroupWhere,
-): GroupAction | "duplicate" | null {
-	if (!(e.ctrlKey || e.metaKey) || e.shiftKey) return null;
+export function pickedKey(e: KeyPress, where: GroupWhere): GroupAction | "duplicate" | null {
 	if (!where.keys || !where.picked || where.typing || where.dialog) return null;
-	if (e.altKey) return e.code === "KeyG" ? "groupFolder" : null;
-	const key = e.key.toLowerCase();
-	return key === "g" ? "group" : key === "u" ? "ungroup" : key === "d" ? "duplicate" : null;
+	const { group, groupFolder, ungroup, duplicate } = PLACE;
+	return heard(e, { group, groupFolder, ungroup, duplicate });
 }

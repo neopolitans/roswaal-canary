@@ -60,6 +60,8 @@ import {
 import { AddPackageDialog, realmLanding } from "./AddPackageDialog.jsx";
 import { AliasDocument } from "./AliasDocument.jsx";
 import { AnalysisPill } from "./AnalysisPill.jsx";
+import { hint } from "./actions/keys.js";
+import { PLACE } from "./actions/place.js";
 import { analyseProject, countOf, graphLabel, mergeOutcomes } from "./analysis.js";
 import {
 	api,
@@ -130,7 +132,7 @@ import {
 import { isTextEntry } from "./keys.js";
 import { LayoutNotice } from "./LayoutNotice.jsx";
 import { luauFacts, sameFacts } from "./luauFacts.js";
-import { MapCanvas, MapStrip, MapTools } from "./MapCanvas.jsx";
+import { MapCanvas, MapStrip, MapTools, MapTouchBar } from "./MapCanvas.jsx";
 import {
 	MapFilePanel,
 	MapInstancePanel,
@@ -1342,7 +1344,7 @@ export function App() {
 				kind: "confirm",
 				title: "Enable place editing?",
 				message:
-					`Changes to ${file} show at once and reach the file when you save (Ctrl+S). A ` +
+					`Changes to ${file} show at once and reach the file when you ${hint("save", PLACE.save)}. A ` +
 					"copy of the file as it was goes in .roswaal/backups first.",
 				points: [
 					...(isModelFile(file)
@@ -4577,6 +4579,8 @@ export function App() {
 								labels={prefs.actionLabels}
 								style={prefs.actionRow}
 							/>
+						) : phone && mapEd?.layout === "graph" ? (
+							<MapTouchBar ed={mapEd} labels={prefs.actionLabels} style={prefs.actionRow} />
 						) : undefined
 					}
 					onResize={onDockResize}

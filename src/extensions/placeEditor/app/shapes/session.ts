@@ -279,7 +279,7 @@ export interface TidyState {
 }
 
 /** What is open over the edge: the brushes, a brush's settings, the colours, or what of the pen is used. */
-export type Open = "brushes" | "studio" | "colour" | "pen" | null;
+export type Open = "brushes" | "studio" | "colour" | "pen" | "picked" | null;
 
 /** Pieces, all told, that a device shows and makes with no wait to speak of. More are only that: nothing is refused for it. */
 const MUCH = { small: 12_000, large: 40_000 };
@@ -362,7 +362,7 @@ export class ShapesSession {
 			capture: (id) => host.capture(id),
 			turn: (dx, dy) => host.turn(dx, dy),
 			pan: (dx, dy) => host.pan(dx, dy),
-			zoom: (factor) => host.zoom(factor),
+			zoom: (...by) => host.zoom(...by),
 			pose: () => host.pose(),
 			letGo: () => host.letGo(),
 			give: (id, type, at) => host.give(id, type, at),
@@ -2119,7 +2119,8 @@ export class ShapesSession {
 		const was = this.sculpture.shapes;
 		if (which === "undo" && this.sculpture.placed && !this.host.unmake())
 			return this.say("Your last shapes are in the place. Edit picks them up again.");
-		if (!this.sculpture.step(which)) return;
+		if (!this.sculpture.step(which))
+			return this.say(which === "undo" ? "Nothing more to undo" : "Nothing to redo", STEP_SAID);
 		const now = this.sculpture.shapes;
 		this.sayStep(
 			was.filter((f) => !now.includes(f)),
@@ -2239,7 +2240,11 @@ export class ShapesSession {
 		this.making = false;
 		if (this.over) return;
 		if (done) this.host.over(this.replaced);
-		else if (this.replaced) this.placeDrawn();
+		else {
+			if (this.replaced) this.placeDrawn();
+			// The notice at the top says why; whoever draws is not looking there.
+			this.say("It could not be put in the place. It is all still here.");
+		}
 		this.replaced = false;
 		// Refused: its handles and marks are back.
 		this.changed();

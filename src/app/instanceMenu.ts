@@ -3,6 +3,8 @@
  * is picked in the place. What each does is `placeActions.ts`.
  */
 
+import { hint } from "./actions/keys.js";
+import { PLACE, VIEW } from "./actions/place.js";
 import type { HierarchyAction } from "./hierarchySelect.js";
 import type { IconName } from "./icons.jsx";
 import type { MenuEntry } from "./menuModel.js";
@@ -75,17 +77,17 @@ export const PROPERTIES_ENTRY: InstanceActionEntry = {
 };
 /** Its Name, typed over in its row or over the 3D view: see `placeRename.ts`. */
 export const RENAME_ENTRY: InstanceActionEntry = {
-	label: "Rename",
+	label: PLACE.rename.name,
 	icon: "rename",
 	action: "rename",
-	title: "Type a new name (F2)",
+	title: hint("Type a new name", PLACE.rename),
 };
 /** A copy above the original, where it can be seen: see `placeDuplicate.ts`. */
 export const DUPLICATE_ENTRY: InstanceActionEntry = {
-	label: "Duplicate",
+	label: PLACE.duplicate.name,
 	icon: "duplicate",
 	action: "duplicate",
-	title: "A copy above it (Ctrl+D)",
+	title: hint("A copy above it", PLACE.duplicate),
 };
 /** Studio's Duplicate: the copy is where the original is. */
 export const DUPLICATE_IN_PLACE_ENTRY: InstanceActionEntry = {
@@ -103,23 +105,23 @@ export const TILE_ENTRY: InstanceActionEntry = {
 };
 /** What is picked put in one new Model: see `placeGroup.ts`. */
 export const GROUP_ENTRY: InstanceActionEntry = {
-	label: "Group",
+	label: PLACE.group.name,
 	icon: "vpGroup",
 	action: "group",
-	title: "Put what is picked in a new Model (Ctrl+G)",
+	title: hint("Put what is picked in a new Model", PLACE.group),
 };
 export const GROUP_FOLDER_ENTRY: InstanceActionEntry = {
-	label: "Group as Folder",
+	label: PLACE.groupFolder.name,
 	icon: "newFolder",
 	action: "groupFolder",
-	title: "Put what is picked in a new Folder (Ctrl+Alt+G)",
+	title: hint("Put what is picked in a new Folder", PLACE.groupFolder),
 };
 /** Offered where everything picked is a Model or a Folder. */
 export const UNGROUP_ENTRY: InstanceActionEntry = {
-	label: "Ungroup",
+	label: PLACE.ungroup.name,
 	icon: "vpUngroup",
 	action: "ungroup",
-	title: "Take what is in it out, and remove it (Ctrl+U)",
+	title: hint("Take what is in it out, and remove it", PLACE.ungroup),
 };
 /** Picks what is in, or above, what is picked, in its place: see `hierarchySelect.ts`. */
 export const HIERARCHY_ENTRY: InstanceSubmenu = {
@@ -155,10 +157,10 @@ export const COPY_JSON_ENTRY: InstanceActionEntry = {
 };
 /** The picked instances alone in the 3D view, as their .rbxm would hold them: see `placeIsolate.ts`. */
 export const ISOLATE_ENTRY: InstanceActionEntry = {
-	label: "Isolate",
+	label: VIEW.isolate.name,
 	icon: "isolate",
 	action: "isolate",
-	title: "Show only this, on a grid (/)",
+	title: hint("Show only this, on a grid", VIEW.isolate),
 };
 /** What is picked was made in Shapes: taken up there again. See `placeShapeAsk.ts`. */
 export const EDIT_SHAPE_ENTRY: InstanceActionEntry = {
@@ -189,7 +191,7 @@ export const EDIT_MODEL_ENTRY: InstanceActionEntry = {
 	title: "Open a copy as a model file of its own",
 };
 export const DELETE_ENTRY: InstanceActionEntry = {
-	label: "Delete",
+	label: PLACE.delete.name,
 	icon: "remove",
 	action: "delete",
 	danger: true,

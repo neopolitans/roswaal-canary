@@ -11,8 +11,9 @@ import { hexOfRgb, rgbOfHexText } from "../../../../app/colourMath.js";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { useMedia } from "../../../../app/Popout.jsx";
-import { FINGER, KeyMark, PHONE, useAlone, useHand } from "../shapes/alone.jsx";
+import { FINGER, KeyMark, PHONE, useAlone } from "../shapes/alone.jsx";
 import { GridFar } from "../shapes/GridFar.jsx";
+import { useHand } from "../shapes/modeForm.js";
 import { RUBBERS } from "../shapes/rubHand.js";
 import { PenSettings } from "../shapes/ShapesPanel.jsx";
 import { SizeSlider } from "../shapes/SideSliders.jsx";
@@ -47,13 +48,13 @@ function hintOf(state: SketchState, finger: boolean): string {
 			where +
 			(finger
 				? "One finger turns the view, two move it."
-				: "Pen button turns the view, with Shift moves it.")
+				: "Pen button turns the view, with Shift moves it, with Ctrl zooms.")
 		);
 	return (
 		where +
 		(finger
 			? "Two fingers move the view, a tap of two undoes."
-			: "Space turns the view, Shift moves it.")
+			: "Space turns the view, Shift moves it, Ctrl zooms.")
 	);
 }
 
@@ -76,7 +77,8 @@ export function SketchesMode({ session }: { session: SketchSession }) {
 	const state = useSyncExternalStore(session.subscribe, session.getState);
 	const phone = useMedia(PHONE);
 	const finger = useMedia(FINGER);
-	const [hand, swap] = useHand();
+	const [hand, setHand] = useHand();
+	const swap = () => setHand(hand === "right" ? "left" : "right");
 	useAlone();
 	const { open, looking, hidden, on, pencil } = state;
 	const dye = useRef<HTMLElement>(null);

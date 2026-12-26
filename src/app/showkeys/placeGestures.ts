@@ -4,15 +4,19 @@
  * those keys (`placeGroup.ts`, `placeHistory.ts` and the rest).
  */
 
+import type { Action, Key } from "../actions/action.js";
+import { keysOf } from "../actions/keys.js";
+import { PLACE } from "../actions/place.js";
 import { api } from "../api.js";
 import { insertKey } from "../insertObject.js";
+import type { KeyPress } from "../keys.js";
 import { deleteKey } from "../placeDelete.js";
 import { pickedKey } from "../placeGroup.js";
 import { historyOf, undoKey } from "../placeHistory.js";
 import { renameKey } from "../placeRename.js";
 import { placeSaveState, saveKey } from "../placeSave.js";
 import { clickMode } from "../placeSelection.js";
-import { type Ask, byMods, commandMod, flagsOf, type Gesture, type Mod } from "./gestures.js";
+import { type Ask, byMods, flagsOf, type Gesture, pressOf } from "./gestures.js";
 
 export interface PlaceWhere {
 	picked: number;
@@ -34,12 +38,11 @@ export function placeNow(): Pick<PlaceWhere, "undoes" | "redoes" | "saves"> {
 }
 
 /** Named as they are pressed, and not otherwise. */
-const RARE = new Set(["Redo", "Add an instance"]);
+const RARE: ReadonlySet<Action> = new Set([PLACE.redo, PLACE.insert]);
 
 /** The keys for what is picked, and for the place itself. */
 export function placeKeys(where: PlaceWhere, ask: Ask): Gesture[] {
 	if (ask.typing) return [];
-	const cmd = commandMod(ask.mac);
 	// A service is picked, but none of these is done to one.
 	const there = {
 		typing: false,
@@ -50,33 +53,27 @@ export function placeKeys(where: PlaceWhere, ask: Ask): Gesture[] {
 	const row = where.picked > 0 ? { topLevel: !where.renames } : null;
 	const out: Gesture[] = [];
 	const add = (
-		mods: readonly Mod[],
-		cap: { key: string; code?: string },
-		say: string,
-		works: (e: ReturnType<typeof flagsOf> & { key: string; code: string }) => boolean,
+		action: Action,
+		works: (e: KeyPress) => boolean,
+		keys: readonly Key[] = keysOf(action, ask.mac).slice(0, 1),
 	) => {
-		const e = { key: cap.key, code: cap.code ?? "", ...flagsOf(mods) };
-		if (works(e))
-			out.push({ mods, caps: [cap], say, taken: true, quiet: true, rare: RARE.has(say) });
+		for (const written of keys) {
+			const { mods, cap } = pressOf(written, ask.mac);
+			if (!works({ ...cap, ...flagsOf(mods) })) continue;
+			const say = action.say ?? action.name;
+			out.push({ mods, caps: [cap], say, taken: true, quiet: true, rare: RARE.has(action) });
+		}
 	};
-	add([cmd], { key: "D" }, "Duplicate", (e) => pickedKey(e, there) === "duplicate");
-	add([cmd], { key: "G" }, "Group", (e) => pickedKey(e, there) === "group");
-	add([cmd], { key: "Z" }, "Undo", (e) => where.undoes && undoKey(e) === "undo");
-	add([cmd], { key: "S" }, "Save the place", (e) => where.saves && saveKey(e));
-	add([cmd], { key: "I" }, "Add an instance", (e) =>
-		insertKey(e, { ...there, inSurface: true, touch: where.touch }),
-	);
-	add([cmd], { key: "U" }, "Ungroup", (e) => where.ungroups && pickedKey(e, there) === "ungroup");
-	add([cmd, "shift"], { key: "Z" }, "Redo", (e) => where.redoes && undoKey(e) === "redo");
-	add([cmd], { key: "Y" }, "Redo", (e) => where.redoes && undoKey(e) === "redo");
-	add(
-		[cmd, "alt"],
-		{ key: "G", code: "KeyG" },
-		"Group in a Folder",
-		(e) => pickedKey(e, there) === "groupFolder",
-	);
-	add([], { key: "F2" }, "Rename", (e) => renameKey(e, { ...there, inTree: true, row }));
-	add([], { key: ask.mac ? "Backspace" : "Delete" }, "Delete", (e) => deleteKey(e, there, ask.mac));
+	add(PLACE.duplicate, (e) => pickedKey(e, there) === "duplicate");
+	add(PLACE.group, (e) => pickedKey(e, there) === "group");
+	add(PLACE.undo, (e) => where.undoes && undoKey(e) === "undo");
+	add(PLACE.save, (e) => where.saves && saveKey(e));
+	add(PLACE.insert, (e) => insertKey(e, { ...there, inSurface: true, touch: where.touch }));
+	add(PLACE.ungroup, (e) => where.ungroups && pickedKey(e, there) === "ungroup");
+	add(PLACE.redo, (e) => where.redoes && undoKey(e) === "redo", PLACE.redo.keys);
+	add(PLACE.groupFolder, (e) => pickedKey(e, there) === "groupFolder");
+	add(PLACE.rename, (e) => renameKey(e, { ...there, inTree: true, row }));
+	add(PLACE.delete, (e) => deleteKey(e, there, ask.mac));
 	return out;
 }
 

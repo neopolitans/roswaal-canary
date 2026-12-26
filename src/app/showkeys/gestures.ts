@@ -8,6 +8,11 @@
  * no surface; it picks from what it is given.
  */
 
+import type { Key } from "../actions/action.js";
+import { readKey } from "../actions/keys.js";
+import { type HeldMove, heldMove } from "../heldView.js";
+import { type WhichKey, whichKey } from "../whichKey.js";
+
 export type Mod = "ctrl" | "meta" | "alt" | "shift";
 
 /** The order modifiers are written in. */
@@ -82,10 +87,23 @@ export function flagsOf(mods: readonly Mod[]): {
 	};
 }
 
+/** A key of the list (`actions/`), as it is held and pressed. */
+export function pressOf(
+	written: Key,
+	mac: boolean,
+): { mods: readonly Mod[]; cap: { key: string; code?: string } } {
+	const { held, key, code } = readKey(written);
+	const mods = held.map((one): Mod => (one === "ctrl" ? commandMod(mac) : one));
+	return { mods, cap: { key: key.length === 1 ? key.toUpperCase() : key, ...(code && { code }) } };
+}
+
 const BUTTON: Partial<Record<Act, number>> = { drag: 1, rightDrag: 2, middleDrag: 4 };
 
-/** A `KeyboardEvent.key` as a cap's `key` is written. */
-export const typedAs = (key: string): string => (key.length === 1 ? key.toUpperCase() : key);
+/** A key pressed, as a cap's `key` is written. */
+export const typedAs = (e: WhichKey): string => {
+	const key = whichKey(e);
+	return key.length === 1 ? key.toUpperCase() : key;
+};
 
 /** Whether a cap is down now. */
 export function capDown(cap: Cap, holding: Holding): boolean {
@@ -154,7 +172,7 @@ export function gestureOfKey(
 	press: { key: string; code: string },
 	mods: readonly Mod[],
 ): Gesture | undefined {
-	const key = typedAs(press.key);
+	const key = typedAs(press);
 	return gestures.find(
 		(g) =>
 			g.mods.length === mods.length &&
@@ -167,6 +185,22 @@ export function gestureOfKey(
 export function modSets(mac: boolean): readonly (readonly Mod[])[] {
 	const cmd = commandMod(mac);
 	return [[], ["shift"], [cmd], ["alt"], ["alt", "shift"], [cmd, "alt"], [cmd, "shift"]];
+}
+
+/**
+ * What a drag does with Space held (`heldView.ts`), by `does`' names for it: a
+ * way to every move of a view for a pen or a mouse with no wheel. Not for a
+ * finger. A pen has them said first.
+ */
+export function heldGestures(
+	{ mac, hand }: Pick<Ask, "mac" | "hand">,
+	does: Readonly<Record<HeldMove, string>>,
+): Gesture[] {
+	if (hand === "touch") return [];
+	const caps = [{ key: " ", code: "Space" }, { act: "drag" as const }];
+	return byMods(mac, caps, (flags) => does[heldMove(flags)]).map((g) =>
+		hand === "pen" && g.mods[0] !== "alt" ? g : { ...g, quiet: true },
+	);
 }
 
 /**

@@ -3,6 +3,8 @@
  * and its keys, before anyone's. Nothing is heard but while one is out.
  */
 
+import { isKeyed, isSpace, listenSpace } from "../../../../app/heldView.js";
+import { whichKey } from "../../../../app/whichKey.js";
 import { shapeKey } from "./gestures.js";
 import type { HandEvent, Hands } from "./hands.js";
 import type { ShapesSession } from "./session.js";
@@ -92,7 +94,6 @@ export function listenShapeKeys(session: ShapesSession): () => void {
 		delete: () => session.remove(),
 		make: (again) => !again && void session.make(),
 		back: (again) => !again && session.stepOut(),
-		hold: () => session.hands.holdSpace(true),
 	});
 }
 
@@ -144,7 +145,7 @@ const ACTS = ["undo", "redo", "duplicate", "delete"];
 export function listenKeys<K extends string>(
 	session: Keyed,
 	keyOf: (e: KeyboardEvent) => K | null,
-	run: Record<K, (again: boolean) => void>,
+	run: Record<Exclude<K, "hold">, (again: boolean) => void>,
 ): () => void {
 	/** The last press was in one of the cards, and what is picked there is what is meant. */
 	let aside = false;
@@ -153,6 +154,8 @@ export function listenKeys<K extends string>(
 	};
 	const down = (e: KeyboardEvent) => {
 		session.keysOut();
+		// Space, with any other beside it, is `listenSpace`'s.
+		if (isSpace(e)) return;
 		if (e.key === "Shift" && session.evened(true)) return;
 		const target = e.target instanceof Element ? e.target : null;
 		if (document.querySelector('[role$="dialog"], [role="menu"], dialog[open]')) return;
@@ -161,28 +164,28 @@ export function listenKeys<K extends string>(
 		const typed = field && !field.matches("input[type=range], input[type=checkbox]");
 		if (typed) return;
 		const key = keyOf(e);
-		const presses = target?.matches("button:focus-visible") || field;
-		if (key && ["hold", "make", "done"].includes(key) && presses) return;
+		const presses = isKeyed(target) || field;
+		if (key && ["make", "done"].includes(key) && presses) return;
 		if (key && ACTS.includes(key) && aside) return;
 		// Group, Ungroup, Insert and Rename would change the place under the shapes.
 		const waits =
-			((e.ctrlKey || e.metaKey) && ["g", "u", "i"].includes(e.key.toLowerCase())) ||
+			((e.ctrlKey || e.metaKey) && ["g", "u", "i"].includes(whichKey(e))) ||
 			(e.key === "F2" && !e.shiftKey);
 		if (!key && !waits) return;
-		if (key) run[key](e.repeat);
+		if (key) run[key as Exclude<K, "hold">]?.(e.repeat);
 		e.preventDefault();
 		e.stopImmediatePropagation();
 	};
 	const up = (e: KeyboardEvent) => {
-		if (e.key === " ") session.hands.holdSpace(false);
 		if (e.key === "Shift") session.evened(false);
-		if (e.key.toLowerCase() === "g") session.grid.hold(false);
-		if ("[]{}".includes(e.key)) session.settle();
+		if (whichKey(e) === "g") session.grid.hold(false);
+		if ("[]{}".includes(whichKey(e))) session.settle();
 	};
-	const lost = () => {
-		session.hands.holdSpace(false);
-		session.grid.hold(false);
-	};
+	const lost = () => session.grid.hold(false);
+	const spaced = listenSpace(
+		() => true,
+		(on) => session.hands.holdSpace(on),
+	);
 	const steps = new WheelSteps();
 	const wheel = (e: WheelEvent) => {
 		if (!session.grid.holds) return;
@@ -197,6 +200,7 @@ export function listenKeys<K extends string>(
 	addEventListener("blur", lost);
 	addEventListener("wheel", wheel, { capture: true, passive: false });
 	return () => {
+		spaced();
 		removeEventListener("keydown", down, true);
 		removeEventListener("keyup", up, true);
 		removeEventListener("pointerdown", pressed, true);

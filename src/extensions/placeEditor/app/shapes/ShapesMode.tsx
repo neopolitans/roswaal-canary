@@ -22,7 +22,7 @@ import type { Way } from "../../../../core/flow/wind.js";
 import type { ColorKeypoint } from "../../../../core/rbx/dom.js";
 import { useViewport } from "../Viewport.jsx";
 import type { ViewportController } from "../viewport/controller.js";
-import { FINGER, KeyMark, PHONE, useAlone, useHand } from "./alone.jsx";
+import { FINGER, KeyMark, PHONE, useAlone } from "./alone.jsx";
 import { addBrushes, BrushLibrary, brushTexts } from "./BrushLibrary.jsx";
 import { BrushPicture } from "./BrushPicture.jsx";
 import { BrushStudio } from "./BrushStudio.jsx";
@@ -30,6 +30,7 @@ import { isLine } from "./brushHand.js";
 import { type Follow, isForAir } from "./drawing.js";
 import { GridFar } from "./GridFar.jsx";
 import { keyFor, type ShapeKey } from "./gestures.js";
+import { useHand } from "./modeForm.js";
 import { levelOf } from "./picking.js";
 import { type CardPlace, ShapesCard, useCardPlace } from "./ShapesCard.jsx";
 import { PenSettings, ShapesPanel } from "./ShapesPanel.jsx";
@@ -72,10 +73,10 @@ function hintOf(state: ShapesState, finger: boolean): string {
 		if (penSeen && !fingersDraw)
 			return finger
 				? "The pen draws. One finger turns the view, two move it."
-				: "Pen button turns the view, with Shift moves it.";
+				: "Pen button turns the view, with Shift moves it, with Ctrl zooms.";
 		return finger
 			? "One finger draws. Two move the view, a tap of two undoes."
-			: "Space turns the view, Shift moves it.";
+			: "Space turns the view, Shift moves it, Ctrl zooms.";
 	}
 	const f = shapes[pick];
 	if (!f) return shapes.length ? "Tap a shape." : "Draw a line or add rings first.";
@@ -111,7 +112,8 @@ export function ShapesMode({
 	const { snap, isolated, space } = useViewport(controller);
 	const phone = useMedia(PHONE);
 	const finger = useMedia(FINGER);
-	const [hand, swap] = useHand();
+	const [hand, setHand] = useHand();
+	const swap = () => setHand(hand === "right" ? "left" : "right");
 	const [card, putCard] = useCardPlace();
 	useAlone();
 	useBrushFiles(session);
@@ -342,6 +344,7 @@ const SHEETS: Record<NonNullable<Open>, { title: string; next?: NonNullable<Open
 	studio: { title: "Studio", next: "brushes" },
 	colour: { title: "Colours" },
 	pen: { title: "Pen" },
+	picked: { title: "Picked" },
 };
 
 /** What the brush's button is called: the brush, or the kind of shape that is picked. */

@@ -36,7 +36,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	],
 	placeEditing: PLACE_EDITING,
 	placeEditingRows: () =>
-		import("./settings/TouchControls.jsx").then((m) => ({ default: m.TouchControlsRow })),
+		import("./settings/DrawingTools.jsx").then((m) => ({ default: m.PlaceEditingRows })),
 	pages: [
 		{
 			// "scene": the page's id from when it was Scene view (until 1.1.0-canary.119), kept for links to it.

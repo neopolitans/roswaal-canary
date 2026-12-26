@@ -9,6 +9,7 @@
  */
 
 import { duplicateTops } from "../../../../app/placeDuplicate.js";
+import { whichKey } from "../../../../app/whichKey.js";
 import { isSubclassOf } from "../../../../core/roblox.js";
 import {
 	firstTile,
@@ -190,8 +191,7 @@ export function listenTile(session: TileSession): () => void {
 		const ours = target?.closest(".tiled") != null;
 		const typing = target?.closest("input, textarea, select, [contenteditable]") != null;
 		if (typing && !ours) return;
-		const edits =
-			(e.ctrlKey || e.metaKey) && ["z", "y", "g", "u", "d"].includes(e.key.toLowerCase());
+		const edits = (e.ctrlKey || e.metaKey) && ["z", "y", "g", "u", "d"].includes(whichKey(e));
 		const deletes = e.key === "Delete" || e.key === "Backspace";
 		if (e.key === "Escape") {
 			if (!session.drop()) session.cancel();

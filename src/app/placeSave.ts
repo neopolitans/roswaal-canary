@@ -12,6 +12,9 @@
  */
 
 import { useSyncExternalStore } from "react";
+import { asks } from "./actions/keys.js";
+import { PLACE } from "./actions/place.js";
+import type { KeyPress } from "./keys.js";
 
 /**
  * What a model file opened by itself holds that is not read, as `Part.Thing`,
@@ -109,12 +112,6 @@ export function useUnsavedModels(): readonly string[] {
 }
 
 /** Save, from a key: Ctrl or Cmd with S, nothing else held. */
-export function saveKey(e: {
-	key: string;
-	ctrlKey: boolean;
-	metaKey: boolean;
-	shiftKey: boolean;
-	altKey: boolean;
-}): boolean {
-	return (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s";
+export function saveKey(e: KeyPress): boolean {
+	return asks(e, PLACE.save);
 }

@@ -5,6 +5,7 @@
  * button) is here to be shown; `hands.ts` hears those.
  */
 
+import type { KeyPress } from "../../../../app/keys.js";
 import {
 	type Act,
 	type Ask,
@@ -13,6 +14,7 @@ import {
 	type Mod,
 	type Gesture as Shown,
 } from "../../../../app/showkeys/gestures.js";
+import { whichKey } from "../../../../app/whichKey.js";
 import type { SculptTool } from "./sculpture.js";
 
 export type ShapeKey =
@@ -95,12 +97,15 @@ export const GESTURES: readonly Gesture[] = [
 	{ keys: ["Shift"], beside: "drag", does: "Move the view", tool: "draw", rest: true },
 	{ keys: ["Hold still"], does: "Make it clean", tool: "draw", rest: true },
 	{ keys: ["Shift"], beside: "let go", does: "Perfect shape, once it is clean", tool: "draw" },
-	{ keys: ["Ctrl"], beside: "drag", does: "Zoom" },
+	{ keys: ["Ctrl"], beside: "drag", does: "Zoom", rest: true },
+	{ keys: ["Space", "Ctrl"], beside: "drag", does: "Zoom" },
+	{ keys: ["Space", "Alt"], beside: "drag", does: "Zoom" },
 	{ keys: ["Alt"], beside: "drag", does: "Turn the view" },
 	{ keys: ["Alt", "Shift"], beside: "drag", does: "Move the view" },
 	{ keys: [], beside: "pen button", does: "Turn the view" },
 	{ keys: ["Shift"], beside: "pen button", does: "Move the view" },
 	{ keys: ["Ctrl"], beside: "pen button", does: "Zoom" },
+	{ keys: ["Alt"], beside: "pen button", does: "Zoom" },
 	{ keys: ["Shift"], beside: "tap", does: "Add to what is picked", tool: "edit", rest: true },
 	{ keys: ["Shift"], beside: "drag", does: "Draw round several, or snap", tool: "edit" },
 	{ keys: ["W", "A", "S", "D"], each: true, does: "Fly" },
@@ -118,10 +123,6 @@ export const keyOf = <K extends string>(
 ): string => table.find((one) => one.key === key)?.keys.join("+") ?? "";
 export const keyFor = (key: ShapeKey): string => keyOf(GESTURES, key);
 
-type Pressed = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey"> & {
-	code?: string;
-};
-
 const NAMES: Record<string, string> = {
 	" ": "Space",
 	Escape: "Esc",
@@ -130,17 +131,16 @@ const NAMES: Record<string, string> = {
 };
 
 /** Which of them a key pressed is; null for none. */
-export const shapeKey = (e: Pressed): ShapeKey | null => pressedIn(GESTURES, e);
+export const shapeKey = (e: KeyPress): ShapeKey | null => pressedIn(GESTURES, e);
 
 /** Which one of `table` a key pressed is. */
 export function pressedIn<K extends string>(
 	table: readonly Pick<Gesture<K>, "keys" | "key">[],
-	e: Pressed,
+	e: KeyPress,
 ): K | null {
 	if (e.altKey) return null;
-	// A number by its place: on some keyboards what is typed there is another sign.
-	const digit = !e.shiftKey && /^(?:Digit|Numpad)(\d)$/.exec(e.code ?? "")?.[1];
-	const name = digit || (NAMES[e.key] ?? (e.key.length === 1 ? e.key.toUpperCase() : e.key));
+	const typed = whichKey(e);
+	const name = NAMES[typed] ?? (typed.length === 1 ? typed.toUpperCase() : typed);
 	const mod = e.ctrlKey || e.metaKey;
 	// Redo by its other keys.
 	const again = mod && e.shiftKey && name === "Z" && table.find(({ key }) => key === "redo");

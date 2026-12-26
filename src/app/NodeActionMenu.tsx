@@ -12,6 +12,8 @@
 import { resolvePins } from "../core/nodeBox.js";
 import type { Registry } from "../core/nodes/index.js";
 import type { NodeScript } from "../core/schema.js";
+import { GRAPH } from "./actions/graph.js";
+import { keyFor } from "./actions/keys.js";
 import { quickConnect, setPinned } from "./edits.js";
 import { Menu } from "./Menu.jsx";
 import type { MenuEntry } from "./menuModel.js";
@@ -150,8 +152,8 @@ export function NodeActionMenu({
 					entries: connectable
 						? [
 								{
-									label: "Quick Connect Selection",
-									hint: "Shift+Q",
+									label: GRAPH.connect.name,
+									hint: keyFor(GRAPH.connect),
 									title:
 										"Wires the selected nodes up in the order you picked them, each into the next.",
 									run: () => store.edit((s) => quickConnect(s, registry, picked).script),

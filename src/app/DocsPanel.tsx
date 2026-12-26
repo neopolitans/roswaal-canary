@@ -74,6 +74,8 @@ import { BUILTIN_NODES, type Registry } from "../core/nodes/index.js";
 import { RUNTIME_LABEL, RUNTIME_SUMMARY } from "../core/nodes/runtimes.js";
 import type { NodeScript } from "../core/schema.js";
 import { PLACE_EDITOR } from "../extensions/index.js";
+import { DOCS } from "./actions/graph.js";
+import { asks, hint } from "./actions/keys.js";
 import { attachAttributions } from "./attributionsBrowser.js";
 import { DocsSearch } from "./DocsSearch.jsx";
 import { chosenDevice, pickTab, readerDevice, rememberPick } from "./docsDevice.js";
@@ -301,8 +303,7 @@ export function DocsView({
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			if (!showing()) return;
-			if (e.key !== "k" && e.key !== "K") return;
-			if (!e.ctrlKey && !e.metaKey) return;
+			if (!asks(e, DOCS.find)) return;
 			e.preventDefault();
 			setPalette(true);
 		};
@@ -346,7 +347,7 @@ export function DocsView({
 							</div>
 							<input
 								className="search"
-								placeholder="Search the docs (Ctrl+K)"
+								placeholder={hint(DOCS.find.name, DOCS.find)}
 								value={query}
 								autoFocus
 								onChange={(e) => setQuery(e.target.value)}

@@ -17,7 +17,7 @@ export interface KeyLike extends Flags {
 	key: string;
 	code: string;
 	/** AltGr is Ctrl and Alt to Windows, and neither to the person typing @. */
-	getModifierState?: (key: string) => boolean;
+	getModifierState?: (key: "AltGraph") => boolean;
 }
 
 export interface PointerLike extends Flags {
@@ -77,7 +77,7 @@ export class HeldInputs {
 		this.unkeyed = false;
 		// With Cmd down a Mac never sends the other key's release: said as pressed, never held.
 		if (isModifierKey(e.key) || e.metaKey || this.codes.has(e.code)) return changed;
-		this.codes.set(e.code, typedAs(e.key));
+		this.codes.set(e.code, typedAs(e));
 		return true;
 	}
 

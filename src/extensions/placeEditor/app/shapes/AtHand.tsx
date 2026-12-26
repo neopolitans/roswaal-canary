@@ -19,6 +19,8 @@ export interface HandWords {
 	paint?: string;
 	/** Something was refused, or is about to be lost. */
 	warns?: boolean;
+	/** Said once and never again: what is said meanwhile waits until it has been read. */
+	stays?: boolean;
 	/** How long, in milliseconds; left out, as long as they take to read. */
 	ms?: number;
 }
@@ -72,17 +74,34 @@ export function AtHand() {
 	useEffect(() => {
 		let seq = 0;
 		let now = "";
+		let staying: ReturnType<typeof setTimeout> | undefined;
+		let after: HandWords | null = null;
 		const heard: Heard = (next, only) => {
 			if (!next) {
+				if (only === after?.words) after = null;
 				if (only === now) setShown(false);
 				return;
 			}
+			if (staying) {
+				after = next;
+				return;
+			}
+			if (next.stays)
+				staying = setTimeout(() => {
+					staying = undefined;
+					const last = after;
+					after = null;
+					if (last) heard(last);
+				}, readingTime(next.words));
 			now = next.words;
 			setSaid({ ...next, seq: ++seq });
 			setShown(true);
 		};
 		listeners.add(heard);
-		return () => void listeners.delete(heard);
+		return () => {
+			clearTimeout(staying);
+			listeners.delete(heard);
+		};
 	}, []);
 	useEffect(() => {
 		if (!said || waits) return;

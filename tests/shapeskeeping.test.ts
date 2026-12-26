@@ -195,6 +195,9 @@ describe("shapes that are not in the place yet", () => {
 		one.draws(line(1), line(2));
 		expect(one.own.shapes).toHaveLength(2);
 		await vi.waitFor(() => expect(said).toHaveBeenCalledTimes(1));
+		one.draws(line(3));
+		await new Promise((done) => setTimeout(done, 20));
+		expect(said).toHaveBeenCalledTimes(1);
 	});
 	it("are not taken from another window before this one has them", async () => {
 		const one = await opened();

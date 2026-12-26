@@ -57,6 +57,9 @@ export interface LinesShown {
 	/** The points a clean shape is changed by, and which is held. */
 	spots?: readonly V3[];
 	spot?: number;
+	/** The rubber, and what goes once it is lifted. */
+	rub?: Marked["rub"];
+	lit?: readonly FlowShape[];
 }
 
 export class Editing {
@@ -288,9 +291,9 @@ export class Editing {
 		if (left <= 0) this.flashed = null;
 		// Until it has faded, a frame more each time.
 		else host.redraw();
-		const { ring = null, spots, spot } = lines;
-		if (!shown && left <= 0 && !lines.picked && !lines.over && !ring && !spots)
-			return this.marks.none();
+		const { ring = null, spots, spot, rub = null, lit = [] } = lines;
+		const some = lines.picked || lines.over || ring || spots || rub || lit.length > 0;
+		if (!shown && left <= 0 && !some) return this.marks.none();
 		this.marks.draw(host.canvas(), host.shot(), {
 			shape: shown ? (picked ?? null) : null,
 			at,
@@ -305,6 +308,8 @@ export class Editing {
 			},
 			flash: flashed && left > 0 ? { ...flashed, left } : null,
 			still: ring,
+			rub,
+			lit,
 			spots: spots ? { at: spots, held: spot ?? -1 } : null,
 			back: host.look().back,
 		});

@@ -42,6 +42,9 @@ export interface Marked {
 	flash: { shapes: readonly FlowShape[]; gone: boolean; left: number } | null;
 	/** How full the ring round a pen kept still is, 0 to 1; `wide`: round a finger. */
 	still: { x: number; y: number; full: number; wide: boolean } | null;
+	/** The rubber: where it is from the canvas's corner, and half of how far across. And the shapes that go once it is lifted. */
+	rub: { x: number; y: number; r: number } | null;
+	lit: readonly FlowShape[];
 	/** The points a clean shape is changed by, and which of them is held. */
 	spots: { at: readonly V3[]; held: number } | null;
 }
@@ -71,8 +74,9 @@ export class Marks extends Overlay {
 		this.line.n = 0;
 		const { picked, over } = what?.lines ?? {};
 		if (!view || !shot || !what) return this.clear();
-		const { shape, round, flash, still, spots } = what;
-		if (!(shape || round || flash || still || spots || picked || over)) return this.clear();
+		const { shape, round, flash, still, spots, rub, lit } = what;
+		if (!(shape || round || flash || still || spots || picked || over || rub || lit.length))
+			return this.clear();
 		const pen = this.over(view, shot);
 		if (!pen) return;
 		if (over && over !== picked) this.drawLines(pen, [over], 0.6, 2.4);
@@ -82,6 +86,24 @@ export class Marks extends Overlay {
 		if (flash) this.drawGlow(pen, { ...flash, lines: flash.shapes.flatMap(linesOf) });
 		if (spots) this.drawSpots(pen, spots);
 		if (still) this.drawStill(pen, still);
+		if (lit.length > 0) this.drawGlow(pen, { lines: lit.flatMap(linesOf), gone: true, left: 1 });
+		if (rub) this.drawRubber(pen, rub);
+	}
+
+	/** Light in the middle of a dark ring, to be seen on any ground. */
+	private drawRubber(pen: CanvasRenderingContext2D, { x, y, r }: NonNullable<Marked["rub"]>): void {
+		pen.beginPath();
+		pen.arc(x, y, r, 0, Math.PI * 2);
+		pen.fillStyle = "rgb(255 255 255 / 0.12)";
+		pen.fill();
+		for (const [wide, dye] of [
+			[4, "rgb(11 13 17 / 0.72)"],
+			[1.6, "#fff"],
+		] as const) {
+			pen.lineWidth = wide;
+			pen.strokeStyle = dye;
+			pen.stroke();
+		}
 	}
 
 	private drawSpots(

@@ -827,6 +827,32 @@ function frameAt(m: number, at: number): void {
 	base.at(at, W, 9);
 }
 
+/** A place of one of several strands: how far along the first line, 0 to 1, where that is, and how it faces. */
+export interface LockPlace {
+	at: number;
+	p: Vec;
+	n: Vec;
+}
+
+/** Each strand of `f`, a line that does not close, as it lies: `count` places and one more of each. */
+export function lockLines(f: PathShape, count: number): LockPlace[][] {
+	if (!layBase(f, false)) return [];
+	seed = f.seed ?? 0;
+	const m = carryFrame(f, false);
+	const read = readings(f, false);
+	if (read.parted) flatly = facing.slice(0, (m + 1) * 3);
+	return Array.from({ length: Math.round(f.s.locks) }, (_, k) => {
+		const { short } = lockLuck(seed, k, f.s);
+		const line = layLock(f, m, k, short, false, read);
+		return Array.from({ length: count + 1 }, (_, i): LockPlace => {
+			const at = (i / count) * short;
+			faceAt(m, at, W, 0);
+			line.at(i / count, W, 9);
+			return { at, p: [W[9], W[10], W[11]], n: [W[0], W[1], W[2]] };
+		});
+	});
+}
+
 /** The line of a strand laid by itself, from its places as the first line has them; and in `facing`, how it faces along it. */
 function layParted(laid: readonly number[], m: number): Line {
 	const count = laid.length / 5;
@@ -1323,6 +1349,21 @@ export function pathPieces(f: PathShape, out: PieceWriter): void {
 	alsoOf(f).reduce((from, one) => onePath(one, out, from), first);
 }
 
+/** Says of the piece that follows, `i` of `s`, which stretch of the line it is made for: between its joints, or half way to those beside it. */
+function stretch(s: Strand, i: number, single: boolean, out: PieceWriter): void {
+	const { way } = out;
+	if (!single) {
+		way[0] = steps[i] * s.short;
+		way[1] = steps[i + 1] * s.short;
+		return;
+	}
+	const { at } = s;
+	const last = s.count - 1;
+	const half = last > 0 ? Math.abs(i > 0 ? at[i] - at[i - 1] : at[1] - at[0]) / 2 : 0.5;
+	way[0] = Math.max(0, (at[i] - half) * s.short);
+	way[1] = Math.min(1, (i < last ? (at[i] + at[i + 1]) / 2 : at[i] + half) * s.short);
+}
+
 /** The pieces of one style along a path, the first of them numbered `first`; the number after the last. */
 function onePath(f: PathShape, out: PieceWriter, first: number): number {
 	const { shape, close } = f.s;
@@ -1350,6 +1391,7 @@ function onePath(f: PathShape, out: PieceWriter, first: number): number {
 		if (tips) {
 			copies.forEach((copy, i) => {
 				out.cell = first + i;
+				stretch(s, i, true, out);
 				writeCopy(tips.list[copy.tip], { ...copy, shade: s.shades[i] }, out);
 			});
 			first += s.count;
@@ -1374,6 +1416,7 @@ function onePath(f: PathShape, out: PieceWriter, first: number): number {
 		for (let i = 0; i < s.count; i++) {
 			if (!(s.length[i] > 0)) continue;
 			out.cell = first + i;
+			stretch(s, i, shape === "bead", out);
 			if (shape === "bead") bead(s, i, out, dye);
 			else if (shape === "round") cylinder(s, i, out, close, dye);
 			else single(s, i, out, shape, overlap, close, dye);
@@ -1566,6 +1609,7 @@ function ribbon(
 		for (let i = 0; i < n; i++) {
 			if (!(s.length[i] > 0)) continue;
 			out.cell = first + i;
+			stretch(s, i, false, out);
 			dye(i, shadeOf(s, i));
 			cornersAt(s, i);
 			ink[THICK] = Math.min(s.thick[i], CLEAR);
@@ -1577,6 +1621,7 @@ function ribbon(
 	for (let i = 0; i < n; i++) {
 		if (i < from || i >= to || !(s.length[i] > 0)) continue;
 		out.cell = first + i * every;
+		stretch(s, i, false, out);
 		dye(i, shadeOf(s, i));
 		if (close) cornersAt(s, i);
 		if (cuts[i]) {

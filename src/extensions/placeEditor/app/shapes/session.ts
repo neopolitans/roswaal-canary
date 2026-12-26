@@ -68,7 +68,15 @@ import {
 	ringAdded,
 	withoutPicked,
 } from "./picking.js";
-import { rubbed } from "./rub.js";
+import {
+	FINGER_RUBS,
+	keepRubber,
+	keptRubber,
+	madeParts,
+	RUBBERS,
+	Rub,
+	type Rubber,
+} from "./rubHand.js";
 import {
 	type ArrangeMode,
 	firstRings,
@@ -81,6 +89,7 @@ import {
 	add,
 	between,
 	dot,
+	length,
 	lieOff,
 	onPlane,
 	type PenChoice,
@@ -223,6 +232,7 @@ export interface ShapesState {
 	/** The brush in hand, and how many times its own size it is drawn. */
 	brush: AnyBrush;
 	brushSize: BrushHand["size"];
+	rubber: Rubber;
 	/** The last line, kept still at its end and made clean: for a moment it can be changed for another. */
 	tidy: TidyState | null;
 	/** How a line is made clean has not been found yet, and a few have been drawn. */
@@ -272,8 +282,8 @@ const likely = (clean: Clean, name: string): string[] =>
 		.slice(0, 3)
 		.map((one) => one.name);
 
-/** How wide a line rubs out at most, studs: water in hand is as large as it likes. */
-const RUBS = 8;
+/** Two taps of the rubber so soon after each other, in milliseconds, and so near, in pixels, are one that takes all of a line. */
+const TWICE = { ms: 400, far: 14 };
 
 /** The next line, before it is one: what the panel shows its style of. */
 const NEXT_LINE: Omit<PathShape, "s"> = {
@@ -395,6 +405,7 @@ export class ShapesSession {
 			open: this.open,
 			brush: this.brushes.brush,
 			brushSize: this.brushes.size,
+			rubber: this.rubber,
 			tidy: this.tidyState(),
 			teach: this.pen.hold && !this.heldOnce && s.shapes.length > 2,
 		};
@@ -448,11 +459,17 @@ export class ShapesSession {
 			queueMicrotask(() => this.tell());
 		}
 		const { tool, picked } = this.sculpture;
-		const marked = !this.making && !this.drawing && !this.rubbing && this.host.marked();
+		const marked = !this.making && !this.drawing && !this.rub && this.host.marked();
 		const over = this.under?.shape;
 		this.editing.draw(marked && tool === "edit", {
 			picked: marked && tool !== "edit" ? picked : undefined,
-			over: marked && over !== undefined ? this.sculpture.shapes[over] : undefined,
+			// Of a line only what the rubber is on goes, and the ring says where that is.
+			over:
+				marked && over !== undefined && (tool !== "rub" || this.rubber.whole)
+					? this.sculpture.shapes[over]
+					: undefined,
+			rub: tool === "rub" && this.host.marked() ? this.rubAt : null,
+			lit: this.rub ? this.litNow(this.rub) : undefined,
 			ring: this.host.marked() ? this.ring : null,
 			spots: marked && this.tidied?.edit ? this.tidied.clean.points() : undefined,
 			spot: this.spot?.i,
@@ -462,6 +479,12 @@ export class ShapesSession {
 			this.moved = false;
 			this.host.settled();
 		}
+	}
+
+	private litNow({ lit }: Rub): FlowShape[] {
+		return [...lit].flatMap((own) =>
+			typeof own === "number" ? (this.litModels.get(own) ?? []) : own,
+		);
 	}
 
 	/** Hears each frame as it is about to be drawn: what stands beside something in the view. */
@@ -506,7 +529,10 @@ export class ShapesSession {
 	/** The pieces of every shape that is another than it was, and their rows into the view. */
 	private build(): void {
 		const { opened } = this.sculpture;
+		// What of the place is shown is another: its shadows and its light are worked out again.
+		let another = false;
 		if (opened !== this.hidden) {
+			another = opened.length + (this.hidden?.length ?? 0) > 0;
 			this.hidden = opened;
 			const stamp = this.host.stamp();
 			this.host.without(opened.flatMap((own) => (own.stamp === stamp ? own.row : [])));
@@ -552,6 +578,8 @@ export class ShapesSession {
 		}
 		// Given with nothing in it, so that the rows in use come out of chunks of their own.
 		if (!this.given) {
+			// By itself, as the rows not in use lie far under it and are no part of how large it is.
+			if (another) view.setScene(base);
 			view.setScene(rows.scene, true);
 			this.given = true;
 			from = 0;
@@ -658,7 +686,7 @@ export class ShapesSession {
 	}
 
 	private draw(samples: readonly HandEvent[]): void {
-		if (this.rubbing) this.rubOn(samples);
+		if (this.rub) this.rubOn(samples);
 		else if (this.spot) this.pullSpot(samples[samples.length - 1]);
 		else for (const e of samples) this.hear(e);
 		this.host.redraw();
@@ -969,36 +997,146 @@ export class ShapesSession {
 
 	// -- rubbing out: see rub.ts -----------------------------------------------------------------
 
-	private rubbing = false;
-	/** What is left of the lines rubbed at since the hand came down. */
-	private torn: FlowShape[] = [];
+	private rub: Rub | null = null;
+	private rubber = keptRubber();
+	/** Where the rubber is, from the canvas's corner, and how large: under a hand that is down, or a pointer that is not. */
+	private rubAt: { x: number; y: number; r: number } | null = null;
+	/** The shapes that Models touched since the hand came down keep, to be lit. */
+	private readonly litModels = new Map<number, FlowShape>();
+	/** The last tap: another there soon after takes what is left of what it cut. */
+	private tapped: { at: number; x: number; y: number; left: readonly FlowShape[] } | null = null;
+
+	setRubber(patch: Partial<Rubber>): void {
+		const { size, whole } = { ...this.rubber, ...patch };
+		this.rubber = { size: between(Math.round(size), ...RUBBERS), whole };
+		keepRubber(this.rubber);
+		this.tell();
+	}
 
 	private rubFrom(e: HandEvent): boolean {
 		this.sculpture.commit();
-		this.rubbing = true;
+		if (this.dirty) this.build();
+		const { host } = this;
+		this.rubAt = null;
+		this.litModels.clear();
+		this.rub = new Rub(
+			{
+				drawn: () => this.built,
+				cut: (i, left) => {
+					const { sculpture } = this;
+					const others = sculpture.shapes.length - 1;
+					sculpture.swap(i, left);
+					this.build();
+					return sculpture.shapes.slice(i, i + sculpture.shapes.length - others);
+				},
+				made: () => {
+					const scene = host.scene();
+					return scene && host.shapeRows().length > 0
+						? madeParts(scene, (id) => host.madeAt(id))
+						: [];
+				},
+				hidden: (p) => this.isHidden(p),
+				touched: (row) => {
+					const stamp = host.stamp();
+					void host.read([row]).then(
+						([one]) => {
+							if (!one || "problem" in one || host.stamp() !== stamp) return;
+							this.litModels.set(row, one.shape);
+							host.redraw();
+						},
+						() => undefined,
+					);
+				},
+			},
+			this.rubber.whole,
+		);
 		this.draw([e]);
 		return true;
 	}
 
-	/** What is under the hand goes, out to the width of the line in hand. */
-	private rubOn(samples: readonly HandEvent[]): void {
-		const { sculpture } = this;
+	/** Something of the place is before `p`, which is a piece's middle. */
+	private isHidden(p: V3): boolean {
+		const scene = this.host.scene();
 		const { eye } = this.host.look();
-		for (const { clientX, clientY } of samples) {
-			const dir = this.host.ray(clientX, clientY);
-			const hit = this.pieceAt([...eye], [...dir]);
-			const i = hit ? shapeOfRow(hit.id) : -1;
-			const f = sculpture.shapes[i];
-			if (!hit || f?.type !== "path") continue;
-			const reach = Math.max(Math.min(this.brushes.wide, RUBS) / 2, widest(f.s) * 0.6);
-			const left = rubbed(f, add(eye, dir, hit.t), reach);
-			if (left[0] === f) continue;
-			sculpture.swap(i, left);
-			const now = sculpture.shapes.slice(i, i + left.length);
-			this.torn = [...this.torn.filter((one) => one !== f), ...now];
-			// The rows the next ray is asked of.
-			this.build();
+		const way = sub(p, eye);
+		const far = length(way);
+		// A piece lies on things, and partly in them.
+		const most = 1 - (0.75 + far * 0.01) / far;
+		const hit = scene && rayHit(scene, [...eye], way);
+		return !!hit && hit.t < most && this.host.madeAt(hit.id) < 0;
+	}
+
+	/** The rubber goes on through `samples`, and all the way between them. */
+	private rubOn(samples: readonly HandEvent[]): void {
+		const { rub, rubAt } = this;
+		const shot = this.host.shot();
+		if (!rub || !shot) return;
+		const places = rubAt ? [rubAt.x, rubAt.y] : [];
+		for (const e of samples) places.push(...this.onCanvas(e));
+		const r = this.rubberRound(samples[samples.length - 1]);
+		rub.go(shot, places, r);
+		this.rubAt = { x: places[places.length - 2], y: places[places.length - 1], r };
+	}
+	/** Half of how far across it is: no smaller than a finger hides, and a little more for a pen pressed hard. */
+	private rubberRound(e: Pick<HandEvent, "pointerType" | "pressure">): number {
+		const { size } = this.rubber;
+		if (e.pointerType === "touch") return Math.max(FINGER_RUBS, size) / 2;
+		const more =
+			e.pointerType === "pen" && this.pen.press ? Math.max(0, e.pressure - 0.5) * 0.6 : 0;
+		return (size / 2) * (1 + more);
+	}
+
+	/** The hand that rubs is up: all it took is one step, and each Model one more. */
+	private rubDone(rub: Rub, moved: boolean): void {
+		const { sculpture, rubAt } = this;
+		this.rub = null;
+		const { shapes, rows } = rub.end(!moved);
+		for (const f of shapes) sculpture.remove(sculpture.shapes.indexOf(f));
+		const { tapped } = this;
+		const now = performance.now();
+		const again =
+			!moved &&
+			tapped &&
+			rubAt &&
+			now - tapped.at < TWICE.ms &&
+			Math.hypot(rubAt.x - tapped.x, rubAt.y - tapped.y) < TWICE.far;
+		if (again) {
+			for (const f of [...tapped.left, ...rub.torn]) {
+				const i = sculpture.shapes.indexOf(f);
+				if (i >= 0) sculpture.remove(i);
+			}
+			// Of the step the first tap was.
+			sculpture.amend();
+			this.tapped = null;
+		} else {
+			const torn = rub.torn.filter((f) => sculpture.shapes.includes(f));
+			sculpture.commit();
+			this.tapped = !moved && rubAt ? { at: now, x: rubAt.x, y: rubAt.y, left: torn } : null;
 		}
+		if (rows.length > 0) void this.takeAway(rows);
+		this.changed();
+	}
+
+	/** The shapes the Models `rows` keep are to go from the place, each a step: they are out of the view now, and gone with Done. */
+	private async takeAway(rows: readonly number[]): Promise<void> {
+		const { host, sculpture } = this;
+		const stamp = host.stamp();
+		const read = await host.read(rows).catch(() => null);
+		if (this.over || this.making) return;
+		if (!read || host.stamp() !== stamp) return this.say("The place changed. Try again.");
+		rows.forEach((row, i) => {
+			const back = read[i];
+			const name = host.nameOf(row);
+			if (!back || sculpture.opened.some((own) => own.stamp === stamp && own.row === row)) return;
+			if ("problem" in back) return this.say(`${name}: ${back.problem}`);
+			sculpture.commit();
+			const { picked } = sculpture;
+			this.takeBack(row, name, back.shape);
+			sculpture.remove(sculpture.shapes.length - 1);
+			sculpture.choose(picked ? sculpture.shapes.indexOf(picked) : -1);
+			sculpture.commit();
+		});
+		this.changed();
 	}
 
 	// -- grips: see grips.ts ---------------------------------------------------------------
@@ -1019,15 +1157,7 @@ export class ShapesSession {
 	}
 
 	private release(e: HandEvent, moved: boolean): void {
-		if (this.rubbing) {
-			this.rubbing = false;
-			// Strands that part were laid as the whole line was.
-			for (const f of this.torn)
-				if (f.type === "path" && f.s.locks > 1) this.lay(this.sculpture.shapes.indexOf(f));
-			this.torn = [];
-			this.sculpture.commit();
-			return this.changed();
-		}
+		if (this.rub) return this.rubDone(this.rub, moved);
 		const d = this.drawing;
 		// A press let go where it was is a tap, which comes next.
 		if (this.spot) return this.spotSet();
@@ -1049,7 +1179,7 @@ export class ShapesSession {
 		this.cleanLaid = false;
 		this.ring = null;
 		this.spot = null;
-		this.rubbing = false;
+		this.rub = null;
 		this.editing.drop();
 		this.said = null;
 		this.sculpture.revert();
@@ -1074,10 +1204,9 @@ export class ShapesSession {
 		}
 		const shape = hit ? shapeOfRow(hit.id) : -1;
 		const on = hit && sculpture.shapes[shape] ? { shape, at: add(eye, dir, hit.t) } : null;
-		if (sculpture.tool === "rub") {
-			// A line has had a piece rubbed out of it where it was tapped; of anything else, all of it goes.
-			if (on && sculpture.shapes[shape].type !== "path") sculpture.remove(shape);
-		} else if (!on && hit && !this.editing.holds && this.host.madeAt(hit.id) >= 0) {
+		// What the rubber touched went as it was let go.
+		if (sculpture.tool === "rub") return;
+		if (!on && hit && !this.editing.holds && this.host.madeAt(hit.id) >= 0) {
 			void this.takeUp([this.host.madeAt(hit.id)]);
 			return;
 		} else if (sculpture.tool === "edit")
@@ -1240,7 +1369,7 @@ export class ShapesSession {
 		if (!hit) return null;
 		const shape = shapeOfRow(hit.id);
 		if (this.sculpture.shapes[shape]) return { shape };
-		const row = this.sculpture.tool === "rub" ? -1 : this.host.madeAt(hit.id);
+		const row = this.host.madeAt(hit.id);
 		return row >= 0 ? { row } : null;
 	}
 
@@ -1249,6 +1378,10 @@ export class ShapesSession {
 		this.aimed = false;
 		if (at || this.under) this.host.redraw();
 		const { tool } = this.sculpture;
+		if (!this.rub) {
+			const [x, y] = at ? this.onCanvas({ clientX: at.x, clientY: at.y }) : [0, 0];
+			this.rubAt = at && tool === "rub" ? { x, y, r: this.rubber.size / 2 } : null;
+		}
 		const pen = at?.pen && tool === "draw" && !this.looping ? at : null;
 		const [x, y] = at ? this.onCanvas({ clientX: at.x, clientY: at.y }) : [0, 0];
 		const edits = tool === "edit" && !this.making;
@@ -1571,6 +1704,14 @@ export class ShapesSession {
 	/** What is in hand so many times as wide, or as thick: a step once the key is let go (`settle`). */
 	wider(by: number, thicker = 1): void {
 		if (this.hands.busy || this.making) return;
+		if (this.sculpture.tool === "rub") {
+			if (thicker !== 1) return;
+			const { size } = this.rubber;
+			// At least a pixel: a small one would stay as it is.
+			this.setRubber({ size: size + (by > 1 ? 1 : -1) * Math.max(1, Math.abs(size * (by - 1))) });
+			if (this.rubAt) this.rubAt = { ...this.rubAt, r: this.rubber.size / 2 };
+			return this.say(`Size ${this.rubber.size}`, 1500);
+		}
 		this.resize(by, thicker, null);
 		const { wide, thick } = this.sizeNow();
 		const said = thicker === 1 ? wide && `Width ${wide}` : thick && `Thickness ${thick}`;

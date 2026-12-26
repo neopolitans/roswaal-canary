@@ -536,7 +536,7 @@ export function pointAdded(f: Lined, at: number): { shape: FlowShape; part: numb
 	const k = at / LINE_STEPS - i;
 	const [a, b] = [f.pts[i], f.pts[(i + 1) % n]];
 	const point: PathPoint = {
-		p: into(f, tautLine(f)[at]),
+		p: into(f, placeOn(tautLine(f), at)),
 		...mixed(a, b, "w", 1, k),
 		...mixed(a, b, "t", 0, k),
 		...mixed(a, b, "roll", 0, k),
@@ -548,6 +548,12 @@ export function pointAdded(f: Lined, at: number): { shape: FlowShape; part: numb
 		shape: { ...f, pts: [...f.pts.slice(0, i + 1), point, ...f.pts.slice(i + 1)] },
 		part: i + 1,
 	};
+}
+
+/** The place `at` of a line's own, between two of them too. */
+function placeOn(line: readonly Vec[], at: number): Vec {
+	const i = Math.min(Math.floor(at), line.length - 1);
+	return i === at ? line[i] : add(scaled(line[i], 1 - at + i), line[i + 1], at - i);
 }
 
 /** `f` with a ring more, half way between the two furthest apart; and which it is. */

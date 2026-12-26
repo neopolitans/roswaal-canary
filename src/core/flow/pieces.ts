@@ -47,6 +47,9 @@ export class PieceWriter {
 	/** Which part of its shape's surface each was made for, and that part now: -1 for what belongs to none. */
 	cells: Int32Array;
 	cell = -1;
+	/** The stretch of its line each was made for, two shares of it; and that of the piece that follows. All of it for what has no line. */
+	ways: Float32Array;
+	readonly way = new Float64Array([0, 1]);
 	/** Pieces written, and pieces there were: more, where there were over `most`. */
 	count = 0;
 	wanted = 0;
@@ -62,6 +65,7 @@ export class PieceWriter {
 		this.data = new Float32Array(room * PIECE_STRIDE);
 		this.kinds = new Uint8Array(room);
 		this.cells = new Int32Array(room);
+		this.ways = new Float32Array(room * 2);
 	}
 
 	/** Nothing written, the room kept. */
@@ -69,6 +73,8 @@ export class PieceWriter {
 		this.count = 0;
 		this.wanted = 0;
 		this.cell = -1;
+		this.way[0] = 0;
+		this.way[1] = 1;
 	}
 
 	/** Where the pieces that follow are: in `shape`'s own space, `by` times as large there as they are given. */
@@ -121,6 +127,8 @@ export class PieceWriter {
 			d[to + PIECE_COLOUR + i] = ink[i];
 		}
 		this.cells[this.count] = this.cell;
+		this.ways[this.count * 2] = this.way[0];
+		this.ways[this.count * 2 + 1] = this.way[1];
 		this.kinds[this.count++] = kind;
 	}
 
@@ -153,5 +161,8 @@ export class PieceWriter {
 		const cells = new Int32Array(room);
 		cells.set(this.cells);
 		this.cells = cells;
+		const ways = new Float32Array(room * 2);
+		ways.set(this.ways);
+		this.ways = ways;
 	}
 }

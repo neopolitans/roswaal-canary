@@ -1417,9 +1417,9 @@ export function PlaceSummary({
 	controller: ViewportController;
 	file: string;
 }) {
-	const { summary, terrain } = useViewport(controller);
+	const { summary, terrain, isolated } = useViewport(controller);
 	const name = file.split("/").pop() ?? file;
-	const terrainLine = terrainText(terrain);
+	const terrainLine = isolated ? null : terrainText(terrain);
 	return (
 		<div className="place-properties">
 			<PanelHead sub={name} />

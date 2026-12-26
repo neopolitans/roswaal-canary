@@ -62,7 +62,8 @@ export function IsolateBar({ controller }: { controller: ViewportController }) {
 						onClick={save}
 					>
 						<Icon name="save" size={18} />
-						{!small && <span>Save as RBXM</span>}
+						{/* Named on a phone too: the disk alone is the place's Save. */}
+						<span>{small ? "RBXM" : "Save as RBXM"}</span>
 					</button>
 					<button
 						type="button"
@@ -91,8 +92,7 @@ export function IsolateBar({ controller }: { controller: ViewportController }) {
 						{
 							entries: [
 								{
-									label: "Show the grid",
-									current: grid.on,
+									label: grid.on ? "Hide the grid" : "Show the grid",
 									run: () => controller.chooseGrid({ on: !grid.on }),
 								},
 							],

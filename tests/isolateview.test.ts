@@ -105,7 +105,7 @@ async function editor() {
 		view: unknown;
 		place: ViewportPlace;
 		isolation: Isolation | null;
-		keys(): { down(e: Partial<KeyboardEvent>): void };
+		keys(): { first(): void; down(e: Partial<KeyboardEvent>): void };
 		showTerrain(): void;
 		loadLooks(): void;
 	};
@@ -235,6 +235,23 @@ describe("into it and out again", () => {
 		e.controller.select([e.at("Rig")]);
 		e.key("Escape");
 		expect(e.controller.getState()).toMatchObject({ picked: true, isolated: null });
+	});
+
+	it("stays through an Esc that closes a menu", async () => {
+		const e = await editor();
+		e.controller.isolate([e.at("Rig")]);
+		// The menu is there as the key goes down, and gone by the time the view hears it.
+		const open = vi.fn(() => ({}));
+		vi.stubGlobal("document", { hidden: false, querySelector: open });
+		const keys = e.inside.keys();
+		const press = { key: "Escape", code: "Escape", target: null };
+		keys.first();
+		vi.stubGlobal("document", { hidden: false, querySelector: () => null });
+		keys.down(press);
+		expect(e.controller.getState().isolated?.name).toBe("Rig");
+		keys.first();
+		keys.down(press);
+		expect(e.controller.getState().isolated).toBeNull();
 	});
 
 	it("is refused where there is nothing to see, or a service is picked", async () => {

@@ -75,7 +75,7 @@ export function gridUnder(
 const NO_MARKS = new Float32Array(0);
 
 /** Room round the piece, for the bars over the view and the sizes beside it. */
-const ROOM = 1.18;
+const ROOM = 1.38;
 /** The least the camera looks down at it by, so the ground is seen. */
 const LEAST_PITCH = 0.32;
 const MOST_PITCH = 1.1;
@@ -213,7 +213,7 @@ export interface SizeMark {
 
 /** How far a size's line stands off the edge it measures, and the shortest edge that has one, in CSS pixels. */
 const OFF = 18;
-const SHORT = 26;
+const SHORT = 14;
 
 /**
  * Where the sizes of `piece` are drawn, one an axis: each beside an edge on
@@ -257,13 +257,14 @@ export function sizeMarks(
 				};
 				const from = end(-1);
 				const to = end(1);
-				if (!from || !to || Math.hypot(to[0] - from[0], to[1] - from[1]) < SHORT) continue;
+				if (!from || !to) continue;
 				const score = upright ? -(from[0] + to[0]) : from[1] + to[1];
 				if (!best || score > best.score) best = { from, to, score };
 			}
 		if (!best) continue;
 		const { from, to } = best;
 		const long = Math.hypot(to[0] - from[0], to[1] - from[1]);
+		if (long < SHORT) continue;
 		let off = [-(to[1] - from[1]) / long, (to[0] - from[0]) / long];
 		const mid = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
 		if (off[0] * (mid[0] - middle[0]) + off[1] * (mid[1] - middle[1]) < 0) off = off.map((v) => -v);

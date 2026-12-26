@@ -4716,6 +4716,7 @@ export class ViewportController {
 		const keys = this.keys();
 		const listen = !els.watchOnly;
 		if (listen) {
+			addEventListener("keydown", keys.first, true);
 			addEventListener("keydown", keys.down);
 			addEventListener("keyup", keys.up);
 			addEventListener("blur", keys.blur);
@@ -4736,6 +4737,7 @@ export class ViewportController {
 			this.endTile();
 			this.mounted = 0;
 			if (listen) {
+				removeEventListener("keydown", keys.first, true);
 				removeEventListener("keydown", keys.down);
 				removeEventListener("keyup", keys.up);
 				removeEventListener("blur", keys.blur);
@@ -9087,15 +9089,19 @@ export class ViewportController {
 			Boolean(
 				(e.target as Element | null)?.closest?.("input, textarea, select, [contenteditable]"),
 			) || Boolean(document.querySelector("dialog[open], .dialog-backdrop"));
+		// A menu closes on the way down to here: whether one was open is noted first.
+		let menuOpen = false;
 		return {
+			first: () => {
+				menuOpen = document.querySelector('[role="menu"], [role="dialog"]') !== null;
+			},
 			down: (e: KeyboardEvent) => {
 				if (typing(e)) return;
 				// The view's own keys are the actions' (viewActions.ts).
 				const action = actionForKey(e);
 				// Esc first closes a menu, then lets go of what else is picked, then shows the whole place.
 				if (action === "clear" && this.isolation && !this.drag) {
-					if (e.defaultPrevented || document.querySelector('[role="menu"], [role="dialog"]'))
-						return;
+					if (menuOpen) return;
 					if (this.leavesIsolated()) return this.showWhole();
 				}
 				if (e.ctrlKey || e.metaKey) {

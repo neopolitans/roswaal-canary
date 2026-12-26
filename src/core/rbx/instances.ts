@@ -324,13 +324,13 @@ function newProps(doc: RbxDocument, className: string, name: string, ids: Ids): 
 }
 
 /**
- * Makes a model's tree `doc`'s own: see a restore's `fresh`. A binary place
+ * Makes new trees `doc`'s own: see a restore's `fresh`. A binary place
  * keeps one column for each property of a class, so a property only the model
  * has is given to the place's others of the class too, as each starts with it.
  */
-function freshen(doc: RbxDocument, tree: RbxInstance, ids: Ids): void {
+function freshen(doc: RbxDocument, trees: readonly RbxInstance[], ids: Ids): void {
 	const made = new Map<string, RbxInstance[]>();
-	for (const inst of walk([tree])) {
+	for (const inst of walk(trees)) {
 		const list = made.get(inst.className);
 		if (list) list.push(inst);
 		else made.set(inst.className, [inst]);
@@ -390,6 +390,8 @@ interface Applied {
 	moved: Set<RbxInstance>;
 	/** For a group, an ungroup or an arrange: where each instance went, and what undoes it. */
 	arranged?: Arranged;
+	/** Of those taken out, which new one what pointed at each points at now. */
+	instead?: ReadonlyMap<RbxInstance, RbxInstance>;
 	/** Where a deleted or moved instance was: its parent, and the child after it. */
 	was?: { parent: RbxInstance; next: RbxInstance | undefined };
 }
@@ -472,10 +474,18 @@ function applyArrange(
 		clearRefs(doc, applied, refers);
 		if (applied.clearedRefs.length) arranged.undo.repoint = applied.clearedRefs;
 	}
+	const instead = new Map(change.inPlaceOf?.map(({ was, made }) => [was, change.makes[made]]));
+	for (const { holder, prop, target } of applied.clearedRefs) {
+		const now = instead.get(target);
+		if (now) holder.props.set(prop, { type: "Ref", value: now });
+	}
 	for (const { holder, prop, target } of change.repoint ?? []) {
+		const was = applied.clearedRefs.find((ref) => ref.holder === holder && ref.prop === prop);
+		if (was) instead.set(was.target, target);
 		holder.props.set(prop, { type: "Ref", value: target });
 		applied.cleared.add(holder);
 	}
+	applied.instead = instead;
 	applied.focus = change.makes[0];
 }
 
@@ -547,7 +557,7 @@ function apply(
 		}
 		case "restore": {
 			const { tree, parent, before } = change;
-			if (change.fresh) freshen(doc, tree, ids);
+			if (change.fresh) freshen(doc, [tree], ids);
 			attach(tree, parent, before);
 			readmit(doc, [tree], ids, applied);
 			for (const { holder, prop, target } of change.repoint ?? []) {
@@ -655,6 +665,7 @@ function apply(
 			break;
 		}
 		case "arrange":
+			if (change.fresh) freshen(doc, change.makes, ids);
 			readmit(doc, change.makes, ids, applied);
 			applyArrange(doc, change, applied, refers);
 			break;
@@ -818,6 +829,7 @@ function changeDocument(
 				})),
 				removes: change.removes.map(find),
 				repoint: pointed(change.repoint),
+				inPlaceOf: change.inPlaceOf?.map((one) => ({ ...one, was: find(one.was) })),
 			};
 			break;
 		}
@@ -849,7 +861,7 @@ function changeDocument(
 			// Whatever it was, a new reading of the place meets it too, or does not.
 			return undefined;
 		}
-		const checked = checkChange(bytes, out, doc, layout, applied.moved);
+		const checked = checkChange(bytes, out, doc, layout, applied.moved, applied.instead);
 		if (!checked) return undefined;
 		applyChange(checked);
 		keepColumns(checked, columns);

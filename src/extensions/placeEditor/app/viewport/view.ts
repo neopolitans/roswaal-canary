@@ -28,6 +28,7 @@ import { REALTIME_AMBIENT, REALTIME_LIGHTS, REALTIME_REFLECTIONS, STUDIO_TOP } f
 import { lookAt, type Mat4, multiply } from "./math.js";
 import type { Probe, StageFrame, StageSink } from "./profile.js";
 import { featureBits, type RenderFeatures, STUDIO_FEATURES } from "./renderFeatures.js";
+import type { Touched } from "./rowMoves.js";
 import type { Silhouette } from "./silhouette.js";
 import type { SsrQuality } from "./ssr.js";
 import type { TerrainFill } from "./terrainFill.js";
@@ -168,8 +169,10 @@ export interface ViewRenderer {
 	 * `setScene`'s `moving`, the sky's maps and the lighting cells wait.
 	 * False when it cannot (the scene is another, or a list could not be
 	 * followed): the caller then gives the scene whole, with `setScene`.
+	 *
+	 * `touched`: just those of the rows, whole, their size and colour too.
 	 */
-	moveRows?(scene: PlaceScene, ids: ReadonlySet<number>): boolean;
+	moveRows?(scene: PlaceScene, ids: ReadonlySet<number>, touched?: Touched): boolean;
 	/**
 	 * The scene's Beams and ParticleEmitters with other gradients and curves,
 	 * as one is dragged in Properties: nothing else of the scene is given

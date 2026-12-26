@@ -17,6 +17,7 @@ import type { Above } from "../../../../app/placeDuplicate.js";
 import { onFollowed, sameNumbers } from "../../../../app/placeFollow.js";
 import { type IsolateAsked, setIsolator, takeIsolateAsked } from "../../../../app/placeIsolate.js";
 import { addTo, sameItems } from "../../../../app/placeSelection.js";
+import { makeShapes } from "../../../../app/placeShapes.js";
 import { setTileStarter, type TileAsked, takeTileAsked } from "../../../../app/placeTile.js";
 import { type StepVersions, sameVersion } from "../../../../app/placeVersions.js";
 import { offerRefPick, refPicking } from "../../../../app/refPick.js";
@@ -80,6 +81,9 @@ import {
 import type { Station, StationVariant } from "../benchmark/stations.js";
 import { placeSceneOnly, placeTerrain, placeTerrainHit } from "../sceneApi.js";
 import type { SceneSteps } from "../sceneSteps.js";
+import { listenHands, listenShapeKeys } from "../shapes/listen.js";
+import { hasSculpture, sculptureOf } from "../shapes/sculpture.js";
+import { type ShapesHost, ShapesSession } from "../shapes/session.js";
 import {
 	AB_FRAMES,
 	AB_ROUNDS,
@@ -587,6 +591,8 @@ export interface ViewportState {
 	menu: ViewMenu | null;
 	/** What is picked being tiled, whose numbers take the bar's place: see tiling.ts. */
 	tiling: TileSession | null;
+	/** Shapes being drawn, whose dock takes the bar's place: see shapes/session.ts. */
+	shaping: ShapesSession | null;
 	/** What is shown alone, for the bar over it; null with the whole place shown. See isolate.ts. */
 	isolated: IsolatedState | null;
 }
@@ -1128,6 +1134,7 @@ export class ViewportController {
 		capture: null,
 		menu: null,
 		tiling: null,
+		shaping: null,
 		isolated: null,
 	};
 	private listeners = new Set<() => void>();
@@ -1190,6 +1197,13 @@ export class ViewportController {
 	 * the camera is still catching up with a pointer. See resample.ts.
 	 */
 	private cameraStep: ((now: number) => boolean) | null = null;
+	/** Whose the pointers are, for what hears them before the view does (shapes/hands.ts), set by `attach`. */
+	private viewHands: {
+		/** A touch that was another's is the view's. */
+		take: (id: number, type: string, t: number, x: number, y: number) => void;
+		/** Every pointer the view has is let go of. */
+		letGo: () => void;
+	} | null = null;
 
 	/** `onPick` hears each pick made in the view: everything picked, the last picked last. */
 	constructor(private readonly onPick: (indices: readonly number[]) => void) {
@@ -1248,6 +1262,8 @@ export class ViewportController {
 		// A drag under way was of the place as it was: what is read now stands.
 		this.drag = null;
 		this.endTile();
+		// Another place has shapes of its own.
+		this.endShapes(true);
 		this.ahead = false;
 		this.aheadOf = null;
 		this.placeGiven = place;
@@ -1310,7 +1326,8 @@ export class ViewportController {
 			place.stamp !== undefined &&
 			sameVersion(ahead.at, place.stamp) &&
 			!this.drag &&
-			!this.state.tiling
+			!this.state.tiling &&
+			!this.state.shaping
 		) {
 			carrySkyMean((this.placeGiven ?? host).lighting, place.lighting);
 			this.ahead = false;
@@ -1399,6 +1416,7 @@ export class ViewportController {
 		this.isolatedDrawn();
 		this.refreshSelection();
 		if (again) this.state.tiling?.placeDrawn();
+		this.state.shaping?.placeDrawn();
 		this.tileWaiting();
 	}
 
@@ -2590,6 +2608,7 @@ export class ViewportController {
 			this.place = drawn;
 			view.setScene(drawn);
 			this.state.tiling?.placeDrawn();
+			this.state.shaping?.placeDrawn();
 			this.loadLooks(view, drawn);
 			this.loadMeshes(view, drawn);
 			this.isolatedDrawn(false);
@@ -3855,6 +3874,126 @@ export class ViewportController {
 		this.redraw();
 	}
 
+	// -- shapes drawn before they are made: see shapes/session.ts --------------------------------
+
+	/** Puts the tool back, and stops hearing the hands and the keys, once the shapes are put away. */
+	private shapesOver: (() => void) | null = null;
+	/** They were out as the view went, and are again when there is one. */
+	private shapesOut = false;
+	/** The project the place's file is in: with `placeFile`, whose shapes they are. */
+	placeProject = "";
+
+	/** Whether this place has shapes not made yet. */
+	hasShapes(): boolean {
+		return hasSculpture(this.shapesOf());
+	}
+	private shapesOf(): string {
+		return `${this.placeProject}|${this.placeFile}`;
+	}
+
+	/** Shapes to draw, and those of this place not made yet, over the view: their dock has the bar's place. */
+	startShapes(): void {
+		const { canvas } = this;
+		if (!this.view || !canvas || !this.place || this.state.tiling || this.state.shaping) return;
+		if (this.state.profiling) return;
+		this.shapesOut = false;
+		this.closeMenu();
+		this.setHover(null);
+		const { tool, boxSelect } = this.state;
+		const at = () => canvas.getBoundingClientRect();
+		const host: ShapesHost = {
+			canvas: () => this.canvas,
+			view: () => this.view,
+			scene: () => this.place,
+			look: () => ({
+				eye: this.eye(),
+				back: this.back(),
+				target: this.cam.target,
+				dist: this.cam.dist,
+				pitch: this.cam.pitch,
+			}),
+			ray: (x, y) => {
+				const box = at();
+				return this.rayAt(x - box.left, y - box.top, box);
+			},
+			shot: () => this.shot(at()),
+			snap: () => {
+				const { move, moveOn, rotate, rotateOn } = this.state.snap;
+				return { move: moveOn ? move : 0, rotate: rotateOn ? rotate : 0 };
+			},
+			steps: () => this.state.snap,
+			world: () => this.state.space === "world",
+			pointing: (on) => canvas.classList.toggle("vp-canvas-handle", on),
+			gizmoSize: () => this.gizmoSize() * this.lens(),
+			grid: () => (this.isolation && this.gridChoice.on ? (this.gridAt?.[1] ?? null) : null),
+			ground: (eye, dir, most) => {
+				const { terrain, stamp } = this.place ?? {};
+				if (terrain?.kind !== "voxels" || !stamp || this.isolation) return null;
+				return placeTerrainHit(stamp, eye, dir, most);
+			},
+			around: (id) => this.rowsUnder([this.clickTarget(id, "top")]),
+			redraw: () => this.redraw(),
+			capture: (id) => canvas.setPointerCapture(id),
+			turn: (dx, dy) => {
+				this.orbit(dx, dy);
+				this.redraw();
+			},
+			pan: (dx, dy) => {
+				this.pan(dx, dy);
+				this.redraw();
+			},
+			zoom: (factor) => {
+				this.zoom(factor);
+				this.redraw();
+			},
+			pose: () => {
+				const was = { ...this.cam, target: [...this.cam.target] };
+				return () => {
+					this.cam = was;
+					this.redraw();
+				};
+			},
+			letGo: () => this.viewHands?.letGo(),
+			give: (id, type, { t, x, y }) => this.viewHands?.take(id, type, t, x, y),
+			onStick: (id) => this.thumbs.has(id),
+			make: async (made) => {
+				const { stamp } = this.place ?? {};
+				return !!stamp && makeShapes(stamp, made, () => this.treeWanted?.());
+			},
+			settled: () => this.isolation && this.giveGrid(),
+			over: (drawn) => {
+				this.endShapes();
+				// Nothing of the place was shown, and what was is put away.
+				if (this.isolation?.bare && this.isolation.roots.length === 0) this.showWhole();
+				else if (!drawn && this.view && this.place) this.view.setScene(this.place);
+				this.refreshSelection();
+			},
+		};
+		const session = new ShapesSession(sculptureOf(this.shapesOf()), host);
+		const deaf = [listenHands(session, canvas), listenShapeKeys(session)];
+		this.shapesOver = () => {
+			for (const stop of deaf) stop();
+			// Select, where no tool was out: what is made is picked, and to be worked on.
+			this.set({ tool: tool ?? "select", boxSelect });
+		};
+		this.set({ shaping: session, tool: null, boxSelect: false });
+		this.drawPivot();
+		this.drawHandles();
+		this.redraw();
+	}
+
+	/** Their session is over, the view about to be given the place again. `stays`: out again with the next view. */
+	private endShapes(stays = false): void {
+		const session = this.state.shaping;
+		if (!session) return;
+		session.end();
+		this.shapesOut = stays;
+		this.set({ shaping: null });
+		this.shapesOver?.();
+		this.shapesOver = null;
+		if (!stays) this.drawHandles();
+	}
+
 	/** DataModel's tree, which makes the change, is mounted where it is not: the Viewport's. */
 	treeWanted: (() => void) | null = null;
 
@@ -3915,9 +4054,12 @@ export class ViewportController {
 		const stamp = place?.stamp;
 		if (!place || !stamp || this.state.profiling) return;
 		this.closeMenu();
-		if (items.length === 0) return;
+		const { shaping } = this.state;
+		if (items.length === 0 && !shaping) return;
 		const { nodes } = place.outline;
 		const next = new Isolation(nodes, items);
+		// The shapes being drawn, by themselves.
+		if (next.bare) return this.showIsolated(next, null);
 		const refuse = (detail: string) =>
 			showToast({ title: "That cannot be isolated", detail, tone: "warn" });
 		if (next.roots.length === 0) return refuse("A service is not a model.");
@@ -4085,8 +4227,18 @@ export class ViewportController {
 	/** The box round what is isolated, with what is being tiled of it. */
 	private isolatedBox(): Box | null {
 		const box = this.place && sceneBox(this.place);
-		const { tiling } = this.state;
+		const { tiling, shaping } = this.state;
+		if (shaping) {
+			const shapes = shaping.box();
+			return box && shapes ? boxesTogether(box, shapes) : (box ?? shapes ?? this.emptyBox());
+		}
 		return box && tiling ? boxesTogether(box, cellsBox(tiling.cells())) : box;
+	}
+
+	/** Eight studs a side round what the camera looks at: the room to begin a shape in, with nothing in sight. */
+	private emptyBox(): Box {
+		const { target } = this.cam;
+		return { low: target.map((v) => v - 4), high: target.map((v) => v + 4) };
 	}
 
 	/** The camera round what is isolated: from a little above as it opens, and as it is turned after that. */
@@ -4118,7 +4270,9 @@ export class ViewportController {
 	private giveGrid(): void {
 		const { view, isolation } = this;
 		if (!view?.setGrid) return;
-		const own = isolation && !this.hidden("overlay") && this.place ? sceneBox(this.place) : null;
+		const drawn = isolation && !this.hidden("overlay") && this.place;
+		// With nothing of the place in it, under the shapes: where they were as it was given first.
+		const own = drawn ? (sceneBox(this.place as ViewportPlace) ?? this.isolatedBox()) : null;
 		const box = own && this.isolatedBox();
 		if (!own || !box) return view.setGrid(null);
 		const step = this.gridStep();
@@ -4138,7 +4292,10 @@ export class ViewportController {
 	private isolatedPiece(): Piece | null {
 		if (this.pieceKept === undefined) {
 			const rows = this.isolatedRows()?.items ?? [];
-			this.pieceKept = pieceOf(rows.length === 1 ? this.boxFor(rows[0]) : this.worldBox(rows));
+			this.pieceKept =
+				rows.length === 0
+					? null
+					: pieceOf(rows.length === 1 ? this.boxFor(rows[0]) : this.worldBox(rows));
 		}
 		return this.pieceKept;
 	}
@@ -4505,7 +4662,8 @@ export class ViewportController {
 	act(id: OwnAction): void {
 		// Tiling, the camera's keys, the axes' and Isolate's alone; Esc is heard in listenTile.
 		const meanwhile: OwnAction[] = ["space", "focus", "fit", "isolate", "stats"];
-		if (this.state.tiling && !meanwhile.includes(id)) return;
+		if ((this.state.tiling || this.state.shaping) && !meanwhile.includes(id) && id !== "shapes")
+			return;
 		switch (id) {
 			case "box":
 				return this.setBoxSelect(!this.state.boxSelect);
@@ -4525,6 +4683,8 @@ export class ViewportController {
 				return this.isolation ? this.showWhole() : this.isolate();
 			case "stats":
 				return this.setStatsOverlay(!this.state.statsOverlay);
+			case "shapes":
+				return this.state.shaping ? this.state.shaping.close() : this.startShapes();
 			default:
 				return this.chooseTool(id);
 		}
@@ -4842,6 +5002,7 @@ export class ViewportController {
 			for (const stop of deaf) stop();
 			if (this.mounted !== run) return;
 			this.endTile();
+			this.endShapes(true);
 			this.mounted = 0;
 			if (listen) {
 				removeEventListener("keydown", keys.first, true);
@@ -5050,6 +5211,7 @@ export class ViewportController {
 			this.set({ summary: { ...summary, notes: this.lightingNotes(lit, view.backend) } });
 		if (this.place !== place) view.setScene(this.place ?? place);
 		this.state.tiling?.placeDrawn();
+		if (this.shapesOut) this.startShapes();
 		this.tally.begin();
 		// The view's shaders first, then the place's assets: compiled while 122
 		// assets decoded, an A12X iPad froze at 72 of them on a start after an
@@ -7052,9 +7214,10 @@ export class ViewportController {
 		}
 		const camera = this.camera();
 		const overlays = performance.now();
-		const { tool, pivotEdit, tiling } = this.state;
+		const { tool, pivotEdit, tiling, shaping } = this.state;
+		shaping?.frame();
 		// Tiling's too, which kept the size they had as the camera came nearer.
-		if (tiling || ((showsHandles(tool) || pivotEdit) && this.selection.length > 0))
+		if (tiling || shaping || ((showsHandles(tool) || pivotEdit) && this.selection.length > 0))
 			this.drawHandles(camera.eye);
 		this.followGizmos(camera.eye);
 		this.overlayMs += performance.now() - overlays;
@@ -8340,8 +8503,10 @@ export class ViewportController {
 				else built.ball(arrow.end, k * 2.1, col);
 			}
 		}
-		if (!this.hidden("handles"))
+		if (!this.hidden("handles")) {
 			this.state.tiling?.draw(built, eye ?? this.eye(), this.handleHover?.tile);
+			this.state.shaping?.draw3d(built);
+		}
 		this.view.setHandles(built.build(eye ?? this.eye()));
 	}
 
@@ -8492,7 +8657,10 @@ export class ViewportController {
 		const canvas = this.canvas;
 		const holder = canvas?.parentElement;
 		const pivot =
-			this.selection.length === 1 && !this.hidden("pivot") && !this.state.tiling
+			this.selection.length === 1 &&
+			!this.hidden("pivot") &&
+			!this.state.tiling &&
+			!this.state.shaping
 				? this.pivotOf(this.selection[0])
 				: null;
 		if (!canvas || !holder || !pivot) {
@@ -9546,6 +9714,29 @@ export class ViewportController {
 			}
 		});
 		el.addEventListener("contextmenu", (e) => e.preventDefault());
+		// A touch the view takes after all: a stick's, or a line's, that is the first finger of a pinch.
+		const take = (id: number, type: string, t: number, x: number, y: number) => {
+			pointers.set(id, { x, y });
+			drags.down(id, type, t, x, y);
+			holding.add(id);
+			this.hold(true);
+		};
+		this.viewHands = {
+			take,
+			letGo: () => {
+				unpress();
+				drags.skip();
+				for (const id of pointers.keys()) {
+					drags.up(id);
+					if (holding.delete(id)) this.hold(false);
+				}
+				pointers.clear();
+				this.thumbs.clear();
+				grip = null;
+				dragging = false;
+				start = null;
+			},
+		};
 		this.attachSticks(el, {
 			free: () => pointers.size === 0,
 			pick: (x, y) => void pickAt(x, y, this.reachFor(false)),
@@ -9560,13 +9751,7 @@ export class ViewportController {
 					? this.clickTarget(id, this.reachFor(true))
 					: null;
 			},
-			// A stick's touch the view takes after all: the first finger of a pinch.
-			take: (id, type, t, x, y) => {
-				pointers.set(id, { x, y });
-				drags.down(id, type, t, x, y);
-				holding.add(id);
-				this.hold(true);
-			},
+			take,
 		});
 		el.addEventListener("pointerdown", (e) => {
 			if (this.thumbs.has(e.pointerId)) return;

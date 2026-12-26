@@ -231,6 +231,15 @@ export interface PathStyle {
 	curves?: PathCurves;
 }
 
+/** Strands laid by themselves. They count as long as the line is about as it was then. */
+export interface Parted {
+	/** How many points the line had, and how long it was. */
+	of: number;
+	long: number;
+	/** For each strand, five numbers a place: how far along the line, 0 to 1, studs across, out of and along it, and degrees turned. */
+	strands: number[][];
+}
+
 export interface PathShape extends Placed {
 	type: "path";
 	pts: PathPoint[];
@@ -240,6 +249,8 @@ export interface PathShape extends Placed {
 	face: Vec;
 	/** Which of the many ways its chances may fall it has. 0 where left out. */
 	seed?: number;
+	/** Where its strands that part lie on what is under them, seen from the line: `partings.ts` makes it. */
+	parted?: Parted;
 	on?: LiesOn;
 	s: PathStyle;
 }
@@ -1003,6 +1014,21 @@ export function readStyle(
 	}
 }
 
+function partedOf(v: unknown): Parted {
+	const from = object(v, "Where its strands lie");
+	return {
+		of: number(from.of, [0, FLOW_COUNTS.points[1], 1], "A strand"),
+		long: number(from.long, [0, 1e6, STUDS], "A strand"),
+		strands: list(from.strands, [1, PATH_RANGES.locks[1]], "Strands").map((one) => {
+			const words = list(one, [10, 320], "A strand's numbers");
+			if (words.length % 5) return refuse("A strand's numbers are not five to a place");
+			return words.map((word, i) =>
+				number(word, i % 5 ? [PLACE[0], PLACE[1], 0.01] : T, "A strand"),
+			);
+		}),
+	};
+}
+
 function pathOf(from: Loose): PathShape {
 	const seed = from.seed === undefined ? 0 : number(from.seed, [0, SEEDS - 1, 1], "The seed");
 	const face = from.face === undefined ? ([0, 0, 1] as Vec) : vec(from.face, AXIS, "The facing");
@@ -1041,6 +1067,7 @@ function pathOf(from: Loose): PathShape {
 		...(flag(from.closed, false, "Closed") ? { closed: true } : {}),
 		face: face.every((v) => Math.abs(v) < 1e-3) ? [0, 0, 1] : face,
 		...(seed ? { seed } : {}),
+		...(from.parted === undefined ? {} : { parted: partedOf(from.parted) }),
 		...(from.on === undefined ? {} : { on: liesOn(from.on, pts.length) }),
 		s: styleIn(from.s ?? {}),
 	};

@@ -155,6 +155,8 @@ export interface PlaceScene {
 	meshes?: SceneMesh[];
 	/** The place's PointLights, SpotLights and SurfaceLights that are on: see `sceneLights`. */
 	lights?: number[];
+	/** The part each of `lights` is in, by row, in their order: Isolate shows a part's own. See `lightPart`. */
+	lightParts?: number[];
 	/** The place's unions, drawn as the parts they were made from: see `unions.ts`. */
 	unions?: SceneUnion[];
 	/** The unions in `unions` drawn so far, by row; the rest wait for their SolidModel asset. */
@@ -442,18 +444,28 @@ export const SURFACE_SPREAD = 0.94;
  * Brightness, and its kind; the way it faces and half its Angle in radians; and
  * for a SurfaceLight its face's two half-sides, as vectors, the first's w its
  * spread (SURFACE_SPREAD times its half-size). A light lights from its part,
- * or from an Attachment's place in its part.
+ * or from an Attachment's place in its part. `each` hears of each light's
+ * instance, in the order listed.
  */
-export function sceneLights(workspace: RbxInstance | undefined): number[] {
+export function sceneLights(
+	workspace: RbxInstance | undefined,
+	each?: (light: RbxInstance) => void,
+): number[] {
 	const out: number[] = [];
 	const visit = (inst: RbxInstance) => {
 		for (const child of inst.children) visit(child);
 		const light = lightOf(inst);
-		if (light) for (const value of light) out.push(value);
+		if (!light) return;
+		for (const value of light) out.push(value);
+		each?.(inst);
 	};
 	if (workspace) visit(workspace);
 	return out;
 }
+
+/** The part a light that `lightOf` has is in, round the Attachment it may be in. */
+export const lightPart = (light: RbxInstance): RbxInstance | null =>
+	light.parent?.className === "Attachment" ? light.parent.parent : light.parent;
 
 /**
  * One light's five vec4s, as `sceneLights` lists them; none for a light that
@@ -773,8 +785,12 @@ export function buildPlaceScene(
 		...(meshes.length > 0 ? { meshes } : {}),
 		...(locked.length > 0 ? { locked } : {}),
 	};
-	const lights = sceneLights(workspace);
-	if (lights.length > 0) scene.lights = lights;
+	const lightParts: number[] = [];
+	const lights = sceneLights(workspace, (light) => {
+		const part = lightPart(light);
+		lightParts.push((part && idOf(part)) ?? -1);
+	});
+	if (lights.length > 0) Object.assign(scene, { lights, lightParts });
 	if (highlighted.length > 0) {
 		scene.highlights = sceneHighlights(highlighted, idOf);
 		if (ghostParts.size > 0) scene.ghosts = pack(ghostLists);

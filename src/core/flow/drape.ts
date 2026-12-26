@@ -18,7 +18,9 @@
  */
 
 import { clamp, RAD } from "./along.js";
+import type { LinePoints } from "./brush.js";
 import { enters, faced } from "./meet.js";
+import { partStrands } from "./partings.js";
 import { type FlowPiece, PIECE_STRIDE, PieceWriter } from "./pieces.js";
 import {
 	OFF,
@@ -233,8 +235,9 @@ function sizesOf(s: PathStyle) {
 
 /** Where across a piece the ground is felt for, of half the most it is wide. */
 const FEEL = [-1, -0.5, 0, 0.5, 1];
-/** The steepest a piece leans to one side to lie on what is there, as a slope. */
+/** The steepest a piece leans to one side to lie on what is there, as a slope; and one of several strands, which lies on all that is under them and not in every crease. */
 const LEANS = 1;
+const STRAND_LEANS = 0.3;
 /** The furthest a ribbon's edges come down to lie round something, of its width. */
 const MOST_BOW = 0.4;
 /** Points of a line at most: a recipe holds no more. */
@@ -300,6 +303,11 @@ export class Draper {
 	/** The steps that are points of the line, and how much less closely than usual they need draw it. */
 	private knots: number[] = [0];
 	private loosely = 1;
+	/** The way the ground faced where it was first met. */
+	private first: Vec = [0, 1, 0];
+	private met = false;
+	/** Of the line's chances: strands part by them. */
+	private seed = 0;
 	/** The line's own earlier part, and how many steps of it are in there. */
 	private own: PieceGrid;
 	private laid = 0;
@@ -311,6 +319,8 @@ export class Draper {
 		private readonly ground: Ground,
 		private readonly style: PathStyle,
 		private readonly crosses = true,
+		/** The most it leans to one side. */
+		private readonly leans = LEANS,
 	) {
 		this.size = sizesOf(style);
 		this.tapers = style.taper ? new Tapers(style) : null;
@@ -326,22 +336,44 @@ export class Draper {
 	}
 
 	/** Every raw point so far, in; the line lying on the ground, out. */
-	lay = (points: readonly DrawnPoint[]): PathPoint[] => {
+	lay = (points: LinePoints<readonly DrawnPoint[]>): LinePoints<PathPoint[]> => {
 		this.take(points);
-		return this.points();
+		this.seed = points.seed ?? this.seed;
+		return this.withStrands(this.points(), false);
 	};
 
 	/** The line once it is done: its pieces looked at one by one, and it lifted where one still cuts in. With the points again, where they were steadied anew. */
-	done = (points?: readonly DrawnPoint[]): PathPoint[] => {
+	done = (points?: LinePoints<readonly DrawnPoint[]>): LinePoints<PathPoint[]> => {
 		if (points) this.take(points);
+		this.seed = points?.seed ?? this.seed;
 		let line = this.points();
 		const most = this.steps.length > 600 ? 2 : 4;
 		for (let pass = 0; pass < most && this.lift(line); pass++) {
 			this.again();
 			line = this.points();
 		}
-		return line;
+		return this.withStrands(line, true);
 	};
+
+	/** A line's points with where its strands that part lie: each laid by itself once the line is done. */
+	private withStrands(pts: PathPoint[], done: boolean): LinePoints<PathPoint[]> {
+		if (this.style.locks < 2 || pts.length < 2) return pts;
+		const f: PathShape = {
+			type: "path",
+			pts,
+			face: pts[0].n ?? [0, 1, 0],
+			seed: this.seed,
+			s: this.style,
+		};
+		const parted = partStrands(
+			f,
+			this.ground,
+			done
+				? (points, style) => new Draper(this.ground, style, true, STRAND_LEANS).done(points)
+				: undefined,
+		);
+		return parted ? Object.assign(pts, { parted }) : pts;
+	}
 
 	// ---- the steps
 
@@ -349,6 +381,13 @@ export class Draper {
 		if (this.loose) this.steps.pop();
 		this.loose = false;
 		this.backTo(points);
+		const first = this.met ? undefined : points.find(({ n }) => n)?.n;
+		if (first) {
+			this.met = true;
+			this.first = unit(first) ?? this.first;
+			// What was drawn in the air until now faced no way in particular.
+			if (this.steps.length > 0) this.clear();
+		}
 		const { step } = this.size;
 		for (let i = this.raw.length; i < points.length; i++) {
 			const next = points[i];
@@ -498,8 +537,8 @@ export class Draper {
 				const facing = steps[j].n;
 				if (facing) up = more(up, facing, m + 1 - Math.abs(j - i));
 			}
-			// In the air it faces as it did when it left the ground.
-			steps[i].up = (long(up) > 0.2 && unit(up)) || (i > 0 ? steps[i - 1].up : [0, 1, 0]);
+			// In the air it faces as it did when it left the ground, or will where it first meets it.
+			steps[i].up = (long(up) > 0.2 && unit(up)) || (i > 0 ? steps[i - 1].up : this.first);
 		}
 		for (let i = from; i < n; i++) {
 			const one = steps[i];
@@ -530,11 +569,17 @@ export class Draper {
 		return Math.max(0.06, wide * this.steps[i].w);
 	}
 
+	/** How wide what stands on the ground is at step `i`: a fin is only as wide there as it is thick. */
+	private footAt(i: number): number {
+		const { shape, strands = 1, tips } = this.style;
+		return !tips && strands < 2 && shape === "fin" ? this.size.thick : this.widthAt(i);
+	}
+
 	/** Feels for the ground under step `i` as wide as a piece is there, from a little over the highest the pen was near it. */
 	private feel(i: number, n: number, m: number): void {
 		const { thick, smooth, rest } = this.size;
 		const one = this.steps[i];
-		const w = this.widthAt(i);
+		const w = this.footAt(i);
 		let top = 0;
 		for (let j = Math.max(0, i - m); j <= Math.min(n - 1, i + m); j++)
 			top = Math.max(top, dot(sub(this.steps[j].p, one.b), one.up));
@@ -567,7 +612,7 @@ export class Draper {
 		one.slope = 0;
 		one.bow = 0;
 		if (xs.length === 0) return;
-		if (!isRound(this.style)) one.slope = clamp(slopeOf(xs, ys), -LEANS, LEANS);
+		if (!isRound(this.style)) one.slope = clamp(slopeOf(xs, ys), -this.leans, this.leans);
 		let touch = Number.NEGATIVE_INFINITY;
 		xs.forEach((x, k) => {
 			touch = Math.max(touch, ys[k] - one.slope * x);
@@ -579,7 +624,16 @@ export class Draper {
 			xs.forEach((x, k) => {
 				if (x) down = Math.min(down, (touch + one.slope * x - ys[k]) / (x / half) ** 2);
 			});
-			one.bow = Math.max(0, down) / (2 * half);
+			down = Math.max(0, down);
+			// Bent further than that by its style, its edges are down first and its middle over it.
+			const own = (this.style.bow ?? 0) * 2 * half;
+			if (own > down) {
+				touch = Number.NEGATIVE_INFINITY;
+				xs.forEach((x, k) => {
+					touch = Math.max(touch, ys[k] - one.slope * x + own * (x / half) ** 2);
+				});
+			}
+			one.bow = down / (2 * half);
 		}
 		// Tipped, one end of a piece is lower than its middle.
 		const tip = isRound(this.style) ? 0 : Math.min(80, Math.abs(this.style.tip + one.lean)) * RAD;
@@ -632,7 +686,9 @@ export class Draper {
 				up = Math.max(up, low[j] * (1 - ((j - k) / (m + 1)) ** 2));
 			steps[i].high = high[k] + up;
 			steps[i].leans = leans[k];
-			steps[i].bows = bows ? bows[k] : 0;
+			// What its style bends it by is not to be had twice; one whose edges go up keeps them so.
+			const own = this.style.bow ?? 0;
+			steps[i].bows = bows && own >= 0 ? Math.max(0, bows[k] - own) : 0;
 		}
 	}
 
@@ -763,6 +819,8 @@ export class Draper {
 		const { steps } = this;
 		const { step, whole, thick } = this.size;
 		const r = Math.ceil(whole / 2 / step) + 1;
+		// One of several strands may sink in a little at a crease, rather than stand off all it lies on.
+		const most = this.leans < LEANS ? thick * 1.5 : Number.POSITIVE_INFINITY;
 		const ahead = Math.ceil((whole * 4) / step) + 2;
 		let found = false;
 		let at = 0;
@@ -770,7 +828,8 @@ export class Draper {
 			type: "path",
 			pts: points,
 			face: [0, 1, 0],
-			s: this.style,
+			// The line itself is where one strand along it lies; those that part are laid by themselves.
+			s: this.style.locks > 1 ? { ...this.style, locks: 1 } : this.style,
 		})) {
 			// A fin is a wedge too, but stands on the ground by its edge.
 			if (piece.lining || (piece.g === 1 && this.style.shape !== "plate")) continue;
@@ -791,7 +850,7 @@ export class Draper {
 			if (deep < 0.02) continue;
 			found = true;
 			for (let i = Math.max(0, at - r); i <= Math.min(steps.length - 1, at + r); i++)
-				steps[i].extra = Math.max(steps[i].extra, deep + steps[at].extra * 0.5);
+				steps[i].extra = Math.min(most, Math.max(steps[i].extra, deep + steps[at].extra * 0.5));
 		}
 		return found;
 	}
@@ -908,11 +967,11 @@ export const draper = (ground: Ground, style: PathStyle): Draper => new Draper(g
 
 /** `points` laid on `ground` all at once. A `closed` line comes round to where it began. */
 export function drape(
-	points: readonly DrawnPoint[],
+	points: LinePoints<readonly DrawnPoint[]>,
 	ground: Ground,
 	style: PathStyle,
 	closed = false,
-): PathPoint[] {
+): LinePoints<PathPoint[]> {
 	if (points.length < 2) return [...points];
 	if (!closed || points.length < 3) return new Draper(ground, style).done(points);
 	// Twice round, begun half way: the middle of that knows of what is either side of it all along.
@@ -949,10 +1008,12 @@ export function drapePath(path: PathShape, ground: Ground): PathShape {
 		p: outOf(path, q.p),
 		...(q.n ? { n: out(q.n) } : {}),
 	}));
-	const pts = drape(points, ground, s, path.closed).map((q) => ({
+	const laid = drape(Object.assign(points, { seed: path.seed }), ground, s, path.closed);
+	const pts = laid.map((q) => ({
 		...q,
 		p: into(path, q.p),
 		...(q.n ? { n: [dot(x, q.n), dot(y, q.n), dot(z, q.n)] as Vec } : {}),
 	}));
-	return { ...path, pts };
+	const { parted: _, ...rest } = path;
+	return { ...rest, pts, ...(laid.parted ? { parted: laid.parted } : {}) };
 }

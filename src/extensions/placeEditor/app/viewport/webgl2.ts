@@ -44,6 +44,7 @@ import {
 } from "../../core/terrainGrass.js";
 import { type TerrainBlock, terrainRow } from "../../core/terrainScene.js";
 import { WATER_VERTEX, type WaterBlock, type WaterLook } from "../../core/terrainWater.js";
+import { gizmoEdgeOf, STANDARD_GIZMOS } from "../../gizmoColours.js";
 import { ADORN_GLSL_FRAGMENT, ADORN_GLSL_VERTEX, adornDraws, adornMesh } from "./adornments.js";
 import { GRID_VS_GLSL, type GridLook, gridFsGlsl, MARK_VS_GLSL, markFsGlsl } from "./alignGrid.js";
 import { GridGl } from "./alignGridGl.js";
@@ -112,7 +113,7 @@ import {
 	meshFor,
 	sceneGlows,
 } from "./geometry.js";
-import { GIZMO_EDGE_ALPHA, GIZMO_EDGE_COLOUR, GIZMO_PROGRAMS, gizmoEdge } from "./gizmoDraw.js";
+import { GIZMO_EDGE_ALPHA, GIZMO_PROGRAMS, gizmoEdge } from "./gizmoDraw.js";
 import { GizmosGl } from "./gizmosGl.js";
 import { glowSpan } from "./glowRect.js";
 import { canvasBytes, GpuMemory, trackWebGl2 } from "./gpuMemory.js";
@@ -2304,7 +2305,7 @@ precision highp float; precision highp int;
 uniform highp sampler2D mask;
 uniform vec4 picked;
 uniform vec4 hover;
-uniform float wide; uniform float edge;
+uniform float wide; uniform float edge; uniform vec3 rimColour;
 out vec4 o;
 ${HL_BYTE}
 const vec2 TAPS[${SILHOUETTE_TAPS.length}] = vec2[${SILHOUETTE_TAPS.length}](${silhouetteTapList("vec2")});
@@ -2322,15 +2323,15 @@ void main() {
 		if (s == ${MASK_PICKED}u) { best = s; break; }
 		if (s != 0u) best = s;
 	}
-	// Just past the line: its dark edge.
-	bool rim = best == 0u;
+	// Just past the line: its edge, where it has one.
+	bool rim = best == 0u && edge > 0.0;
 	if (rim) for (int k = 0; k < ${SILHOUETTE_RING}; k++) {
 		uint s = at(c + ivec2(round(TAPS[k] * (wide + edge))));
 		if (s != 0u) { best = s; break; }
 	}
 	if (best == 0u) discard;
 	o = best == ${MASK_PICKED}u ? picked : hover;
-	if (rim) o = vec4(${GIZMO_EDGE_COLOUR.join(", ")}, o.a * ${GIZMO_EDGE_ALPHA});
+	if (rim) o = vec4(rimColour, o.a * ${GIZMO_EDGE_ALPHA});
 }`;
 
 interface Program {
@@ -4285,11 +4286,11 @@ export class WebGl2View implements ViewRenderer {
 
 	private canvas: HTMLCanvasElement | null = null;
 	private outlineWidth = SELECT_WIDTH;
-	/** The dark edge round it and the other marks, times GIZMO_EDGE. */
-	private outlineEdge = 1;
+	/** The edge round it and the other marks. */
+	private outlineEdge = STANDARD_GIZMOS.edge;
 	private hideBehind = false;
 
-	setOutline(width: number, hideBehind: boolean, edge = 1): void {
+	setOutline(width: number, hideBehind: boolean, edge = STANDARD_GIZMOS.edge): void {
 		this.outlineWidth = width;
 		this.outlineEdge = edge;
 		this.hideBehind = hideBehind;
@@ -5578,6 +5579,7 @@ export class WebGl2View implements ViewRenderer {
 		gl.uniform4f(this.loc(progs.over, "hover"), s.colour[0], s.colour[1], s.colour[2], s.alpha[1]);
 		gl.uniform1f(this.loc(progs.over, "wide"), wide);
 		gl.uniform1f(this.loc(progs.over, "edge"), gizmoEdge(this.outlineEdge, ratio));
+		gl.uniform3fv(this.loc(progs.over, "rimColour"), gizmoEdgeOf(this.outlineEdge, s.colour));
 		gl.enable(gl.BLEND);
 		gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
 		this.scissorTo(rect);

@@ -776,7 +776,7 @@ const BUILDING = [
 	),
 ];
 
-export const OWN_BRUSHES: readonly BrushSet[] = [
+export const OWN_BRUSHES: readonly (BrushSet & { brushes: Brush[] })[] = [
 	{ name: "Cloth", brushes: CLOTH },
 	{ name: "Hair", brushes: HAIR },
 	{ name: "Rope", brushes: ROPE },

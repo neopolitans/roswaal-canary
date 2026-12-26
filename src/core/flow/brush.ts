@@ -13,6 +13,7 @@
 import { chance, clamp, valueAt } from "./along.js";
 import {
 	type CurveStop,
+	type Parted,
 	type PathPoint,
 	type PathShape,
 	type PathStyle,
@@ -42,6 +43,8 @@ export interface Brush {
 	/** Short, and its own among those it is kept with. */
 	id: string;
 	name: string;
+	/** Only a brush that makes water has one: `waterBrush.ts`. */
+	kind?: undefined;
 	note?: string;
 	by?: string;
 	s: PathStyle;
@@ -79,8 +82,10 @@ export interface Stroke {
 	seed?: number;
 }
 
-/** Puts a line on what is under it: a `draper`'s own `lay`. */
-export type Lay = (points: readonly PathPoint[]) => PathPoint[] | null;
+/** The points of a line, with the seed of its chances; and once laid, with where its strands that part lie. */
+export type LinePoints<P> = P & { seed?: number; parted?: Parted };
+/** Puts a line on what is under it: a `draper`'s own `lay` or `done`. */
+export type Lay = (points: LinePoints<readonly PathPoint[]>) => LinePoints<PathPoint[]> | null;
 
 export interface Drawing {
 	/** It is still being drawn. */
@@ -308,7 +313,8 @@ export function styleOf(brush: Brush, stroke: Stroke, drawing: Drawing = {}): Pa
 			pen,
 		};
 	});
-	const laid = lay ? lay(pts) : pts;
+	const seed = stroke.seed ?? seedOf(stroke);
+	const laid = lay ? lay(Object.assign(pts, { seed })) : (pts as LinePoints<PathPoint[]>);
 	if (!laid || laid.length < 2) return null;
 	if (stroke.closed && laid.length > 3) {
 		const last = laid.pop() as PathPoint;
@@ -316,10 +322,11 @@ export function styleOf(brush: Brush, stroke: Stroke, drawing: Drawing = {}): Pa
 	}
 	return {
 		type: "path",
-		pts: laid,
+		pts: [...laid],
+		...(laid.parted && !stroke.closed ? { parted: laid.parted } : {}),
 		...(stroke.closed ? { closed: true } : {}),
 		face: stroke.face ?? pts[0].n ?? [0, 0, 1],
-		seed: stroke.seed ?? seedOf(stroke),
+		seed,
 		s,
 	};
 }
@@ -344,11 +351,12 @@ export function restyled(
 		...path,
 		pts: path.pts.map((q) => {
 			if (!q.pen) return q;
-			const { p, n, sharp, pen } = q;
+			const { p, n, sharp, pen, bow } = q;
 			return {
 				p,
 				...(n ? { n } : {}),
 				...(sharp ? { sharp } : {}),
+				...(bow ? { bow } : {}),
 				...penned(brush.pen, pen),
 				pen,
 			};

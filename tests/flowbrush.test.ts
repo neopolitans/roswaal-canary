@@ -17,8 +17,16 @@ import {
 	readBrushes,
 	writeBrushes,
 } from "../src/core/flow/brushFile.js";
+import { brushPicture } from "../src/core/flow/brushPicture.js";
 import { PATH_STYLE, type PathShape, readRecipe, writeRecipe } from "../src/core/flow/recipe.js";
 import { shapePieces } from "../src/core/flow/shape.js";
+import {
+	WATER_CURVES,
+	WATER_KINDS,
+	WATER_STYLES,
+	type WaterBrush,
+	waterFields,
+} from "../src/core/flow/waterBrush.js";
 import { random, tidy } from "./flowshapes.js";
 
 /** A line 30 studs long, a sample every `gap`; `own` what the pen said at each, `t` along it. */
@@ -193,6 +201,115 @@ describe("a finished line", () => {
 	});
 });
 
+const file = (brushes: unknown, more: object = {}) =>
+	JSON.stringify({ roswaal: "brushes", version: 1, brushes, ...more });
+
+describe("brushes that make water", () => {
+	const wave: WaterBrush = {
+		id: "breaker",
+		name: "Breaker",
+		kind: "wave",
+		s: {
+			...WATER_STYLES.wave,
+			high: 14,
+			claws: 22,
+			breaks: "left",
+			transparency: 0.2,
+			curves: {
+				lean: [
+					{ t: 0, v: 0.2 },
+					{ t: 1, v: 0.9, e: 0.1 },
+				],
+			},
+			foam: "#ffffff",
+		},
+		pen: {},
+		penEnds: false,
+		steady: { live: 0.2, end: 0.6 },
+	};
+	const each = WATER_KINDS.map(
+		(kind) =>
+			({
+				id: kind,
+				name: kind,
+				kind,
+				s: { ...WATER_STYLES[kind], thick: 0.7, c1: "#102030" },
+				pen: {},
+				penEnds: false,
+				steady: { live: 0.3, end: 0.4 },
+			}) as WaterBrush,
+	);
+	const read = (text: string) => {
+		const got = readBrushes(text);
+		if (got.problem !== undefined) throw new Error(got.problem);
+		return got;
+	};
+
+	it("are the same read and written again, beside those that draw lines", () => {
+		const brushes = [NEW_BRUSH, wave, ...each];
+		const text = writeBrushes({ brushes });
+		const { set, notes } = read(text);
+		expect(notes).toEqual([]);
+		expect(set.brushes).toEqual(brushes);
+		expect(writeBrushes(set)).toBe(text);
+	});
+	it.each(WATER_KINDS)("have a place in the file for all a style of %s can have", (kind) => {
+		const styles = readFileSync(new URL("../src/core/flow/recipe.ts", import.meta.url), "utf8");
+		const fieldsOf = (name: string) =>
+			[
+				...(
+					new RegExp(`interface ${name}[^{]*\\{([\\s\\S]*?)\\n\\}`).exec(styles)?.[1] ?? ""
+				).matchAll(/^\t(\w+)\??:/gm),
+			].map((m) => m[1]);
+		const style = `${kind[0].toUpperCase()}${kind.slice(1)}Style`;
+		const there = new Set([
+			...waterFields(kind).map(([, key]) => key),
+			...["c1", "c2", "colours", "foam", "curves"],
+		]);
+		const all = [...fieldsOf(style), ...fieldsOf("WaterLook")];
+		expect(all.length).toBeGreaterThan(12);
+		expect(all.filter((key) => !there.has(key))).toEqual([]);
+		const curves = fieldsOf(`${style.slice(0, -5)}Curves`);
+		expect(WATER_CURVES[kind].map(([, key]) => key).sort()).toEqual(curves.sort());
+	});
+	it("need no more than a name and what they make", () => {
+		const { set } = read(file([{ name: "Rings", makes: "ripples" }]));
+		expect(set.brushes[0]).toMatchObject({ id: "rings", kind: "ripples", s: WATER_STYLES.ripples });
+	});
+	it("are put right field by field, saying so, and keep what is not known", () => {
+		const one = {
+			name: "Odd",
+			makes: "fall",
+			fall: { width: "wide", drop: 1e9, glitter: 3 },
+			colours: { foam: "white", along: ["#112233", "#445566"] },
+			sound: "roar",
+		};
+		const { set, notes } = read(file([one]));
+		const brush = set.brushes[0] as WaterBrush & { kind: "fall" };
+		expect(brush.s.width).toBe(WATER_STYLES.fall.width);
+		expect(brush.s.drop).toBe(5000);
+		expect(brush.s.c2).toBe("#445566");
+		expect(notes).toHaveLength(2);
+		const again = JSON.parse(writeBrushes(set)).brushes[0];
+		expect(again.sound).toBe("roar");
+		expect(again.fall.glitter).toBe(3);
+	});
+	it("of a kind not known are kept in the file and said, and nothing alone", () => {
+		const later = { name: "Fire", makes: "fire", fire: { heat: 9 } };
+		const { set, notes } = read(file([{ name: "Plain" }, later]));
+		expect(set.brushes).toHaveLength(1);
+		expect(notes[0]).toMatch(/^Fire: .*kept/);
+		expect(JSON.parse(writeBrushes(set)).brushes[1]).toEqual(later);
+		expect(readBrushes(file([later])).problem).toMatch(/does not know/);
+	});
+	it("have a picture", () => {
+		for (const brush of [wave, ...each]) {
+			const dots = brushPicture(brush, 90, 50);
+			expect(dots.some((v) => v > 0)).toBe(true);
+		}
+	});
+});
+
 describe("a file of brushes", () => {
 	const full = brush(
 		{
@@ -241,15 +358,13 @@ describe("a file of brushes", () => {
 			},
 		},
 	);
-	const file = (brushes: unknown, more: object = {}) =>
-		JSON.stringify({ roswaal: "brushes", version: 1, brushes, ...more });
 	const only = (one: unknown) => {
 		const { set, notes, ...rest } = readBrushes(file([one])) as Extract<
 			ReturnType<typeof readBrushes>,
 			{ notes: string[] }
 		>;
 		expect(rest).toEqual({});
-		return { brush: set.brushes[0], notes };
+		return { brush: set.brushes[0] as Brush, notes };
 	};
 
 	it("carries tips, plain and as a model inside, and has them the size they are made", () => {

@@ -113,6 +113,7 @@ describe("the Place Editor page", () => {
 			"gizmoSize",
 			"gizmoColours",
 			"gizmoCustom",
+			"gizmoEdges",
 			"keepPivotEdit",
 		]);
 		const graphics = PLACE_EDITOR.pages.find((p) => p.id === "scene");

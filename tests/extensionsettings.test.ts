@@ -65,6 +65,7 @@ describe("an extension's settings", () => {
 			gizmoSize: "1.0",
 			gizmoColours: "standard",
 			gizmoCustom: GIZMO_CUSTOM_DEFAULT,
+			gizmoEdges: "dark",
 			keepPivotEdit: false,
 			glassHides: true,
 			postEffects: true,

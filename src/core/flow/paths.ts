@@ -10,7 +10,7 @@
  * a ball fills a corner that is too sharp for two cylinders to meet in.
  */
 
-import { chance, clamp, colourAt, ease, Line, met, RAD, stepsOn, valueAt, wayAt } from "./along.js";
+import { clamp, colourAt, ease, Line, met, RAD, stepsOn, valueAt, wayAt } from "./along.js";
 import {
 	allCovered,
 	around,
@@ -27,9 +27,10 @@ import {
 	twoTriangles,
 	WHOLE,
 } from "./cut.js";
+import { lockLuck, lockOut, lockSide, luckOf } from "./locks.js";
 import { BALL, BLOCK, CYLINDER, LINING, type PieceWriter, WEDGE } from "./pieces.js";
 import { type CurveStop, type PathShape, type Tips, type Vec, WIND } from "./recipe.js";
-import { Pace, restMore, shortened, Tapers } from "./taper.js";
+import { Pace, restMore, restOf, shortened, Tapers } from "./taper.js";
 import { copyOf, holdTip, type TipCopy, tipWidth, writeCopy } from "./tips.js";
 
 /** A bend round pieces may turn by reaching into each other: past this a ball fills the corner. */
@@ -135,7 +136,7 @@ let steps = new Float64Array(0);
 const spot = new Float64Array(3);
 /** The chances of the line being laid: those of its seed. */
 let seed = 0;
-const luck = (i: number, k: number): number => chance(i, k + seed * 7.13);
+const luck = (i: number, k: number): number => luckOf(seed, i, k);
 /** Where pieces end that are not all as long. */
 const pace = new Pace();
 const never = () => false;
@@ -525,6 +526,7 @@ function readings(f: PathShape, loop: boolean) {
 	return {
 		/** That what follows is asked of a lock `length` studs long. */
 		over: (length: number) => tapers?.over(length),
+		lies: (s.lie ?? "free") !== "free",
 		tapered: !!tapers && !loop,
 		/** Whether its pieces are not all as long, and how long one is `at` along, of its usual length. */
 		uneven: (!!tapers && !loop) || !!longs,
@@ -583,6 +585,22 @@ function readings(f: PathShape, loop: boolean) {
 				to.shades[i] = stain ? 1 + (luck(z, 46) - 0.5) * stain * 0.9 : 1;
 			}
 		},
+		/** What its points have of their own there. */
+		own: (g: number) => {
+			const p = pointAt(g);
+			return { w: press ? ease(press, p) : 1, thick: thicks ? ease(thicks, p) : 1 };
+		},
+		/** Where its strands that part lie, where that was found out and the line has not changed much since. */
+		parted:
+			f.parted &&
+			!loop &&
+			f.parted.of === f.pts.length &&
+			f.parted.strands.length === Math.round(s.locks) &&
+			Math.abs(base.length / (f.parted.long || 1) - 1) < 0.3
+				? f.parted.strands
+				: undefined,
+		/** How high its pieces are along the middle. */
+		high: Math.max(0.05, restOf(s) * 2),
 		/** How far the ribbon's edges come down from its middle, of its width; none where it is flat all along. */
 		bow:
 			bows || (!s.tips && s.shape === "plate" && s.bow)
@@ -620,6 +638,7 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 	const m = carryFrame(f, loop);
 	const read = readings(f, loop);
 	const locks = Math.max(1, Math.round(s.locks));
+	if (locks > 1 && read.parted) flatly = facing.slice(0, (m + 1) * 3);
 	const strands = s.tips ? 1 : clamp(Math.round(s.strands ?? 1), 1, 6);
 	const wind = s.wind ?? WIND;
 	const laid = laidStrands(strands);
@@ -630,8 +649,8 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 		(end) => !loop && !!end && end.shape <= SOFT,
 	);
 	for (let k = 0; k < locks; k++) {
-		const short = locks > 1 && !loop ? 1 - 0.34 * luck(k, 2) : 1;
-		const line = locks > 1 ? layLock(f, m, k, locks, short, loop) : base;
+		const short = locks > 1 && !loop ? lockLuck(seed, k, locks).short : 1;
+		const line = locks > 1 ? layLock(f, m, k, locks, short, loop, read) : base;
 		const turns =
 			strands > 1 ? (loop ? Math.round((wind * line.length) / 10) : (wind * line.length) / 10) : 0;
 		read.over(line.length);
@@ -661,7 +680,8 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 					count = Math.max(count, Math.min(STRAND_MOST, Math.ceil(TURN_PIECES * Math.abs(turns))));
 				count = Math.max(count, own.corners.length + 1);
 				if (loop) count = Math.max(4, 2 * Math.round(count / 2));
-				const lean = locks > 1 ? (luck(k, 1) - 0.5) * 30 : 0;
+				// Lying on something it hardly leans: an edge would go into that.
+				const lean = locks > 1 ? (luck(k, 1) - 0.5) * (read.lies ? 6 : 30) : 0;
 				layPieces(own, m, read, part, short, count, strands > 1 ? set : k * count, lean);
 				if (s.shape === "plate") {
 					edgesOf(strand);
@@ -676,7 +696,14 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 	}
 }
 
-/** The line of lock `k` of several: it leaves the first line sideways and out, more the further along; round a loop, there and back. */
+/** How the first line faces, while a lock has its own way in `facing`. */
+let flatly = new Float64Array(0);
+
+/**
+ * The line of lock `k` of several: it leaves the first line sideways and out,
+ * more the further along; round a loop, there and back. One laid on what is
+ * under it goes and faces as it lies there.
+ */
 function layLock(
 	f: PathShape,
 	m: number,
@@ -684,11 +711,11 @@ function layLock(
 	locks: number,
 	short: number,
 	loop: boolean,
+	read: Readings,
 ): Line {
-	const { spread, curl, lie = "free" } = f.s;
-	const lies = lie !== "free";
-	const u = k / (locks - 1) - 0.5;
-	const j = luck(k, 1) - 0.5;
+	const laid = read.parted?.[k];
+	if (laid) return layParted(laid, m);
+	const { u, j } = lockLuck(seed, k, locks);
 	const points = Math.max(8, Math.min(30, Math.round(base.length / 1.2)));
 	const count = loop ? points : points + 1;
 	for (let i = 0; i < count; i++) {
@@ -697,17 +724,75 @@ function layLock(
 		faceAt(m, at, W, 0);
 		wayAt(base, at, 0.01, W, 3);
 		cross(W, 3, W, 0, W, 6);
-		const g = 0.22 + 1.5 * s ** 1.7;
-		const side =
-			spread * (u * g + 0.25 * j * s) +
-			Math.sin(s * 7 + k) * curl * s ** 3 * 2.2 * 0.5 * (u < 0 ? -1 : 1);
-		// Lying on something they part along it and up from it, never down into it.
-		const out = spread * 0.55 * (lies ? Math.abs(j) : j) * g;
+		const side = lockSide(f.s, k, u, j, s);
+		const out = lockOut(f.s, j, s, loop ? 0 : i / points, read.high);
 		base.at(at, W, 9);
 		for (let q = 0; q < 3; q++) through[i * 3 + q] = W[9 + q] + W[6 + q] * side + W[q] * out;
 	}
 	locked.smooth(through, count, never, loop);
 	return locked;
+}
+
+/** How the first line goes at `at` along it, into `W`: the way out of it, along it and across it, and where that is. */
+function frameAt(m: number, at: number): void {
+	// At its very ends by what is just before them: the last of a hand's line may turn back on itself.
+	wayAt(base, clamp(at, 0.03, 0.97), 0.02, W, 3);
+	faceAt(m, at, W, 0);
+	square(W, 0, W, 3);
+	cross(W, 3, W, 0, W, 6);
+	base.at(at, W, 9);
+}
+
+/** The line of a strand laid by itself, from its places as the first line has them; and in `facing`, how it faces along it. */
+function layParted(laid: readonly number[], m: number): Line {
+	const count = laid.length / 5;
+	if (through.length < count * 3) through = new Float64Array(count * 3);
+	facing.set(flatly);
+	for (let i = 0; i < count; i++) {
+		const [at, x, y, z] = laid.slice(i * 5, i * 5 + 4);
+		frameAt(m, at);
+		for (let q = 0; q < 3; q++)
+			through[i * 3 + q] = W[9 + q] + W[6 + q] * x + W[q] * y + W[3 + q] * z;
+	}
+	for (let i = 0, j = 0; i <= m; i++) {
+		const at = i / m;
+		while (j < count - 2 && laid[(j + 1) * 5] < at) j++;
+		const [a, b] = [laid[j * 5], laid[(j + 1) * 5]];
+		const t = clamp((at - a) / (b - a || 1), 0, 1);
+		const from = laid[j * 5 + 4];
+		// The shorter way from the one to the other.
+		const by = ((((laid[j * 5 + 9] - from) % 360) + 540) % 360) - 180;
+		spin(facing, i * 3, going, i * 3, (from + by * t) * RAD);
+	}
+	locked.smooth(through, count, never, false);
+	return locked;
+}
+
+/** How a line goes at one place along it: where that is, and the ways across it, out of it and along it. */
+export interface LineFrame {
+	at: number;
+	o: Vec;
+	across: Vec;
+	out: Vec;
+	along: Vec;
+	/** What its points have of their own there: times its width, and its thickness. */
+	w: number;
+	thick: number;
+	/** How long all of the line is. */
+	length: number;
+}
+
+/** The first line of `f` at each of `places`, 0 to 1 along it. None for a path too short to be one. */
+export function lineFrames(f: PathShape, places: readonly number[]): LineFrame[] {
+	const loop = !!f.closed && f.pts.length > 2;
+	if (!layBase(f, loop)) return [];
+	const m = carryFrame(f, loop);
+	const read = readings(f, loop);
+	return places.map((at) => {
+		frameAt(m, at);
+		const [out, along, across, o] = [0, 3, 6, 9].map((i) => [W[i], W[i + 1], W[i + 2]] as Vec);
+		return { at, o, across, out, along, ...read.own(at), length: base.length };
+	});
 }
 
 /** The line of one strand laid round `line`: `turns` round it in all, from `start` of a turn, `out` of the width away. */

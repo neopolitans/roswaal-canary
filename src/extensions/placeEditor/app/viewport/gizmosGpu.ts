@@ -233,8 +233,11 @@ export class GizmosGpu {
 		if (!this.testsDepth && this.lines.count === 0) return;
 		this.device.queue.writeBuffer(this.uniform, 0, gizmoBlock(frame, this.held, this.block));
 		pass.setBindGroup(0, this.group);
-		if (through) this.drawBoxes(pass, "boxEdgeFaint", "boxFaint");
-		this.drawBoxes(pass, "boxEdge", "box");
+		const edged = frame.edge.wide > 0;
+		if (through && edged) this.drawBoxes(pass, "boxEdgeFaint");
+		if (through) this.drawBoxes(pass, "boxFaint");
+		if (edged) this.drawBoxes(pass, "boxEdge");
+		this.drawBoxes(pass, "box");
 		const { buffer, count } = this.lines;
 		if (buffer && count > 0) {
 			pass.setVertexBuffer(0, buffer);
@@ -258,8 +261,8 @@ export class GizmosGpu {
 			for (const kind of HANDLE_KINDS) this.rows(pass, name, meshes[kind], this.handles[kind]);
 	}
 
-	private drawBoxes(pass: GPURenderPassEncoder, ...names: Pipe[]): void {
-		for (const name of names) this.rows(pass, name, this.meshes.box, this.boxes);
+	private drawBoxes(pass: GPURenderPassEncoder, name: Pipe): void {
+		this.rows(pass, name, this.meshes.box, this.boxes);
 	}
 
 	private rows(pass: GPURenderPassEncoder, name: Pipe, m: GpuMesh, { buffer, count }: Rows): void {

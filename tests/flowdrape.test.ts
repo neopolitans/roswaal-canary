@@ -15,6 +15,7 @@ import {
 	groundOf,
 	grounds,
 } from "../src/core/flow/drape.js";
+import { pathStrands } from "../src/core/flow/paths.js";
 import {
 	type FlowShape,
 	PATH_STYLE,
@@ -26,7 +27,7 @@ import {
 	type Vec,
 } from "../src/core/flow/recipe.js";
 import { shapePieces } from "../src/core/flow/shape.js";
-import { moveShape, spinShape } from "../src/core/flow/transform.js";
+import { flipShape, moveShape, sizeShape, spinShape } from "../src/core/flow/transform.js";
 import { add, dot, length, mix, someRings, sub, tidy, unit, type V } from "./flowshapes.js";
 
 const UP: Vec = [0, 1, 0];
@@ -229,7 +230,37 @@ describe.each(Object.keys(SCENES))("a line drawn over %s", (name) => {
 
 describe("a line that fits what it lies on", () => {
 	const flat = ground(floor);
-
+	it("bends no further than its style does already, where that is enough", () => {
+		const s: PathStyle = { ...style, w0: 2.6, w1: 2.6, w2: 2.6, tip: 0, thick: 0.16 };
+		const post = ground(
+			lineOf(
+				[
+					[0, 0, -20],
+					[0, 0, 20],
+				],
+				{ shape: "round", piece: 42, w0: 3, w1: 3, w2: 3 },
+			),
+		);
+		const points = along([
+			[[0, 1.5, -8], UP],
+			[[0, 1.5, 8], UP],
+		]);
+		const at = (bow?: number) => {
+			const line = drape(points, post, { ...s, ...(bow ? { bow } : {}) });
+			return line[line.length >> 1];
+		};
+		const none = at();
+		// Bent a little by its style, it is as it was: the two together come to what was felt.
+		const some = at(0.1);
+		expect(0.1 + (some.bow ?? 0)).toBeCloseTo(none.bow ?? 0, 2);
+		expect(some.p[1]).toBeCloseTo(none.p[1], 1);
+		// Bent more than the post is round, its edges are down and its middle over it, and by no more than that takes.
+		const much = at(0.35);
+		expect(much.bow).toBeUndefined();
+		expect(much.p[1] - none.p[1]).toBeLessThan((0.35 - (none.bow ?? 0)) * 2.6 + 0.1);
+		// One whose edges go up keeps them up.
+		expect(at(-0.2).bow).toBeUndefined();
+	});
 	it("bends a wide ribbon across to lie round a post, in as few pieces as do it, and a flat floor's not at all", () => {
 		const post = ground(
 			lineOf(
@@ -282,6 +313,215 @@ describe("a line that fits what it lies on", () => {
 			for (let i = 1; i < after.length; i++)
 				expect(after[i].p[1]).toBeLessThan(after[i - 1].p[1] + 0.03);
 		}
+	});
+});
+
+/** Long hair, as the brush of that name has it. */
+const hair: PathStyle = {
+	...style,
+	piece: 1.5,
+	overlap: 0.35,
+	w0: 0.5,
+	w1: 0.95,
+	w2: 0.15,
+	thick: 0.26,
+	thick2: 0.08,
+	taper: { start: { long: 0.12, shape: 0.5 }, end: { long: 0.6, shape: 0.15 } },
+	tip: 3,
+	locks: 7,
+	spread: 2.6,
+	curl: 0.2,
+};
+describe("strands that part", () => {
+	const square = block([0, 6, 0], [5, 12, 5]);
+	const rope = lineOf(
+		[
+			[-3.4, 7, 3.2],
+			[0, 6.6, 3.5],
+			[3.4, 7, 3.2],
+			[3.5, 7.4, -3],
+			[-3.5, 7.4, -3],
+		],
+		{ shape: "round", piece: 0.8, w0: 1.6, w1: 1.6, w2: 1.6, strands: 2, wind: 1.5 },
+	);
+	const things: Record<string, [FlowShape[], [V, V]]> = {
+		"a post with a rope round it": [
+			[square, { ...rope, closed: true }],
+			[
+				[-2, 8.2, 0],
+				[2, 8.2, 0],
+			],
+		],
+		"the corner of a box": [
+			[spinShape(square, [0, 1, 0], 45, [0, 0, 0])],
+			[
+				[-3, 7, 0],
+				[2.6, 6.6, 0],
+			],
+		],
+		"a step of half as far as they spread": [
+			[block([0, 6, 0], [12, 12, 4]), block([0, 3, 2.65], [12, 6, 1.3])],
+			[
+				[-5, 6.6, 0],
+				[4.5, 6.9, 0],
+			],
+		],
+		"a round post": [
+			[
+				lineOf(
+					[
+						[0, 0, 0],
+						[0, 14, 0],
+					],
+					{ shape: "round", piece: 20, w0: 5, w1: 5, w2: 5 },
+				),
+			],
+			[
+				[-2.2, 8, 0],
+				[2.2, 6, 0],
+			],
+		],
+		"a skirt": [
+			[skirt],
+			[
+				[-3, 4.4, 0],
+				[3, 3, 0],
+			],
+		],
+	};
+	/** A pen seen from the front: on what it is over, and level with the last of that beside it. */
+	const across = (on: Ground, [a, b]: [V, V], before: number, past: number): DrawnPoint[] => {
+		const out: DrawnPoint[] = [];
+		const long = b[0] - a[0];
+		const hits: (DrawnPoint | null)[] = [];
+		for (let i = 0; i <= 160; i++) {
+			const x = -before + (i / 160) * (long + before + past);
+			const at = mix(a, b, x / long);
+			const hit = on([at[0], at[1], 30], [0, 0, -1], 40);
+			hits.push(hit && { p: hit.p, n: hit.n });
+			out.push(hit ? { p: hit.p, n: hit.n } : { p: [at[0], at[1], Number.NaN] });
+		}
+		const first = hits.find((q) => q)?.p[2] ?? 0;
+		let z = first;
+		for (const q of out) {
+			if (Number.isNaN(q.p[2])) q.p = [q.p[0], q.p[1], z];
+			z = q.p[2];
+		}
+		return out;
+	};
+	/** How far the nearest thing is from a place, looked for all round. */
+	const near = (on: Ground, p: V) => {
+		let least = 9;
+		for (let x = -2; x <= 2; x++)
+			for (let y = -2; y <= 2; y++)
+				for (let z = -2; z <= 2; z++) {
+					if (Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) < 2) continue;
+					const way = unit([x, y, z]) as Vec;
+					const from = add(p, way, -0.4) as Vec;
+					const hit = on(from, way, least + 0.4);
+					if (hit) least = Math.min(least, Math.max(0, length(sub(hit.p, p))));
+				}
+		return least;
+	};
+
+	describe.each(Object.keys(things))("on %s", (name) => {
+		const [shapes, places] = things[name];
+		const on = ground(...shapes);
+		it.each([
+			["on it to on it", 0, 0],
+			["beside it to on it", 1.2, 0],
+			["on it to past it", 0, 1.2],
+		])("lie on it, drawn from %s", (_, before, past) => {
+			for (const seed of [0, 5, 4321]) {
+				const points = Object.assign(across(on, places, before, past), { seed });
+				for (const live of [false, true]) {
+					const draping = draper(on, hair);
+					const line = live ? draping.lay(points) : draping.done(points);
+					expect(line.parted?.strands).toHaveLength(7);
+					const f = tidy({ ...drawn([...line], hair), seed, parted: line.parted });
+					const over = pathStrands(f)
+						.flatMap(({ joints }) => joints)
+						.filter(([x]) => x > places[0][0] && x < places[1][0]);
+					const off = over.map((p) => near(on, p));
+					// From the front none is behind what it lies on.
+					const sunk = over.filter(([x, y, z]) => {
+						const hit = on([x, y, 30], [0, 0, -1], 40);
+						return hit && hit.p[2] > z + 0.1;
+					});
+					expect(sunk.length / over.length).toBeLessThan(live ? 0.1 : 0.01);
+					off.sort((a, b) => a - b);
+					// Half of them within their own height, and none far off.
+					expect(off[off.length >> 1]).toBeLessThan(0.55);
+					expect(off[Math.floor(off.length * 0.97)]).toBeLessThan(1.1);
+				}
+			}
+		});
+	});
+});
+
+describe("strands laid by themselves", () => {
+	it("spread round a post they are drawn up, and stay there sized and mirrored", () => {
+		const up = Array.from({ length: 200 }, (_, i) => ({
+			p: [0, 1 + i / 20, 1.5] as Vec,
+			n: [0, 0, 1] as Vec,
+		}));
+		const pillar = ground(
+			lineOf(
+				[
+					[0, -2, 0],
+					[0, 14, 0],
+				],
+				{ shape: "round", piece: 20, w0: 3, w1: 3, w2: 3 },
+			),
+		);
+		const line = drape(up, pillar, hair);
+		const f = tidy({ ...drawn([...line], hair), parted: line.parted });
+		const far = (g: PathShape) =>
+			pathStrands(g).map(({ joints }) => Math.max(...joints.map(([x, , z]) => Math.hypot(x, z))));
+		for (const v of far(f)) expect(v - 1.5).toBeLessThan(1);
+		// As they were before that was found out, straight out to either side.
+		expect(Math.max(...far({ ...f, parted: undefined })) - 1.5).toBeGreaterThan(1);
+		const big = far(tidy(sizeShape(f, [2, 2, 2], [0, 0, 0])));
+		far(f).forEach((v, i) => {
+			expect(Math.abs(big[i] - v * 2)).toBeLessThan(0.25);
+		});
+		const flipped = pathStrands(tidy(flipShape(f, [0, 0, 0])));
+		pathStrands(f).forEach(({ joints }, i) => {
+			const [x, y, z] = joints[joints.length - 1];
+			const end = flipped[i].joints[flipped[i].joints.length - 1];
+			expect(length(sub(end, [-x, y, z]))).toBeLessThan(0.15);
+		});
+	});
+	it("go with the line when it is moved, and part as they first did once it is another line", () => {
+		const on = ground(floor);
+		const points = pen(on, above, straight);
+		const line = drape(points, on, hair);
+		const f = tidy({ ...drawn([...line], hair), parted: line.parted });
+		const moved = tidy({
+			...f,
+			pts: f.pts.map((q) => ({ ...q, p: [q.p[0], q.p[1] + 3, q.p[2]] as Vec })),
+		});
+		const [a, b] = [f, moved].map((g) => pathStrands(g).flatMap(({ joints }) => joints));
+		a.forEach((p, i) => {
+			expect(length(sub(add(p, [0, 3, 0]), b[i]))).toBeLessThan(0.05);
+		});
+		const cut = tidy({ ...f, pts: f.pts.slice(0, -2) });
+		expect(pathStrands(cut)).toEqual(pathStrands({ ...cut, parted: undefined }));
+	});
+	it("say nothing of themselves where there is one, or none lies on anything", () => {
+		const on = ground(floor);
+		const points = pen(on, above, straight);
+		expect(drape(points, on, style).parted).toBeUndefined();
+		expect(drape(points, on, { ...hair, lie: "free" }).parted).toBeUndefined();
+	});
+	it("has fins stand on a wall above what juts out of it, and not lean on that", () => {
+		const on = ground(block([0, 6, 0], [12, 12, 4]), block([0, 3, 3], [12, 6, 2]));
+		const s: PathStyle = { ...style, shape: "fin", w0: 1.7, w1: 1.7, w2: 1.7, thick: 0.4, tip: 0 };
+		const points = Array.from({ length: 80 }, (_, i) => ({
+			p: [-4 + i / 10, 6.4, 2] as Vec,
+			n: [0, 0, 1] as Vec,
+		}));
+		for (const { n } of drape(points, on, s)) expect((n as Vec)[2]).toBeGreaterThan(0.97);
 	});
 });
 

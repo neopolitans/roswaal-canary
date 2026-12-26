@@ -25,6 +25,7 @@ export const SCENE_FIELDS = [
 	"images",
 	"meshes",
 	"lights",
+	"lightParts",
 	"unions",
 	"unionsDrawn",
 	"unionCuts",

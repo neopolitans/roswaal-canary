@@ -233,4 +233,27 @@ describe("ranking a docs search", () => {
 	it("finds nothing for an empty query", () => {
 		expect(rankDocs(index, "   ")).toEqual([]);
 	});
+
+	it("finds a page by its words, in any order and between others", () => {
+		const first = (query: string, many = 3) =>
+			hits(query)
+				.slice(0, many)
+				.map((hit) => hit.entry.slug);
+		expect(first("my place", 6)).toContain("editing-a-place");
+		expect(first("pins and wires", 1)).toEqual(["wires-and-pins"]);
+		for (const query of ["touch a part", "rename key", "how do i open my place", "open rbxl"])
+			expect(hits(query).length, query).toBeGreaterThan(0);
+	});
+
+	it("puts what explains it before the technical pages that mention it", () => {
+		const found = hits("undo").map((hit) => hit.entry.slug);
+		const technical = found.findIndex((slug) => slug.startsWith("technical"));
+		expect(technical).toBeGreaterThan(2);
+		expect(hits("my place")[0].entry.slug).toBe("editing-a-place");
+	});
+
+	it("shows what has some of the words where nothing has them all", () => {
+		expect(hits("branch zzzunknown")[0]?.entry.title).toBe("Branch");
+		expect(hits("zzzunknown")).toEqual([]);
+	});
 });

@@ -8,7 +8,7 @@
  * it out where none is mounted, and the request waits for it.
  */
 
-import type { FlowShape } from "../core/flow/recipe.js";
+import { type FlowShape, SHAPE_NAMES } from "../core/flow/recipe.js";
 import { type PlaceOutline, SHAPE } from "../core/rbx/browse.js";
 import { FLOW_ATTRIBUTE } from "../core/rbx/flowMark.js";
 import { api, type PlaceArranged, type PlaceInstanceChange, type ShapeRead } from "./api.js";
@@ -52,11 +52,9 @@ export function shapesChange(made: ShapesMake, outline: PlaceOutline): ShapesCha
 	};
 }
 
-const KINDS = { path: "Path", rings: "Rings", blocks: "Blocks" } as const;
-
 /** What the notice an undo shows calls it. */
 export function shapesLabel({ shapes, replaces }: ShapesMake): string {
-	const what = shapes.length === 1 ? KINDS[shapes[0].type] : `${shapes.length} shapes`;
+	const what = shapes.length === 1 ? SHAPE_NAMES[shapes[0].type] : `${shapes.length} shapes`;
 	return `${replaces?.length ? "Edit" : "Make"} ${what}`;
 }
 

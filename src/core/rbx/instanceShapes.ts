@@ -9,7 +9,7 @@
  * Which of a Model's parts are its pieces is `readFlow`'s to say.
  */
 
-import { type FlowShape, readRecipe } from "../flow/recipe.js";
+import { type FlowShape, readRecipe, SHAPE_NAMES } from "../flow/recipe.js";
 import { attributeEntries, encodeAttributes } from "./attributes.js";
 import { type CFrameValue, type Prop, RbxError, type RbxInstance, walk } from "./dom.js";
 import { composeFrame } from "./frames.js";
@@ -48,6 +48,9 @@ export interface ShapesMade {
 /** What a new Model has of its own, and what Studio works out from the parts it had. */
 const NOT_KEPT =
 	/^(Name|UniqueId|HistoryId|WorldPivotData|ScaleFactor|NeedsPivotMigration|ModelMesh.*|Slim.*)$/;
+
+/** A name a shape was given for its kind. */
+const PLAIN = new RegExp(`^(${Object.values(SHAPE_NAMES).join("|")}) \\d+$`);
 
 /** What `old` was given by hand, on `model`: its tags, attributes and settings, and its pivot as it was moved. */
 function keepOn(model: RbxInstance, old: RbxInstance, was: FlowMade): void {
@@ -135,8 +138,8 @@ export function shapesChange(
 	models.forEach((model, i) => {
 		const old: RbxInstance | undefined = replaces[i];
 		const names = nameIn(homes[i].parent as RbxInstance);
-		const plain = old && /^(Path|Rings|Blocks) \d+$/.exec(old.name)?.[1];
-		const own = flowName(shapes[i], []).split(" ")[0];
+		const plain = old && PLAIN.exec(old.name)?.[1];
+		const own = SHAPE_NAMES[shapes[i].type];
 		model.name = old && (!plain || plain === own) ? old.name : flowName(shapes[i], names);
 		names.add(model.name);
 		if (old) keepOn(model, old, were[i]);

@@ -315,6 +315,13 @@ describe("a Model with a recipe", () => {
 		added.children.push(script(added));
 		expect(read(added)).toMatchObject({ same: true, own: [{ className: "Script" }] });
 	});
+	it("is the same one however far out in the world it is made", () => {
+		for (const [, shape] of SHAPES)
+			for (const far of [1000, 9000, 60_000]) {
+				const there = tidy(moveShape(shape, [far, 0, -far]));
+				expect(read(fresh(there))).toMatchObject({ same: true, remakes: true, shape: there });
+			}
+	});
 	it("tells a person's own parts from its pieces", () => {
 		const model = fresh();
 		const n = model.children.length;

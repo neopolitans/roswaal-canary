@@ -7,7 +7,7 @@ import type { InstanceOutline } from "../core/luau/instances.js";
 import type { VersionQuestion } from "../core/projectVersion.js";
 import type { PlaceInstanceInfo, PlaceOutline } from "../core/rbx/browse.js";
 import type { LeftRow, PlaceReport } from "../core/rbx/placeExport.js";
-import type { RawItem, RawProp } from "../core/rbx/rawValue.js";
+import type { RawItem, RawPacked, RawProp } from "../core/rbx/rawValue.js";
 import { frame, handOver, type Packed, pack, unframe, WIRE_TYPE, WireError } from "../core/wire.js";
 import { notePlaceRequest, placeRequestLabel, placeRequestsHeard } from "./editTimings.js";
 import { readPreferences } from "./preferences.js";
@@ -349,7 +349,7 @@ export type PlaceInstanceChange =
 			kind: "restore";
 			index: number;
 			before?: number;
-			tree: RawItem[];
+			tree: (RawItem | RawPacked)[];
 			repoint?: { holder: number; prop: string; target: number }[];
 			links?: { file: string; instances: { path: string[]; id?: string }[] }[];
 	  }
@@ -396,7 +396,7 @@ export type PlaceInstanceChange =
 			 */
 			kind: "arrange";
 			index: number;
-			makes: RawItem[][];
+			makes: (RawItem | RawPacked)[][];
 			puts: number[][];
 			removes: number[];
 			repoint?: { holder: number; prop: string; make: number; target: number }[];

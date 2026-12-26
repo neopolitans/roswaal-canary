@@ -171,7 +171,10 @@ describe.each(["binary", "xml"] as const)("shapes in a %s place", (format) => {
 			same: true,
 		});
 
+		// Neither way are its pieces kept as parts.
+		expect(JSON.stringify(step.undo).length).toBeLessThan(40_000);
 		const back = await change(step.undo);
+		expect(JSON.stringify(back.undo).length).toBeLessThan(40_000);
 		expect(whole(await on.saved())).toEqual(whole(before));
 		await change(back.undo);
 		expect(whole(await on.saved())).toEqual(whole(after));

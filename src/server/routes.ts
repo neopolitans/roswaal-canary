@@ -120,6 +120,7 @@ import {
 	planPlaceUpdate,
 	sameLeftRow,
 } from "../core/rbx/placeExport.js";
+import { packPieces, unpackPieces } from "../core/rbx/rawPieces.js";
 import {
 	decodeRaw,
 	decodeTree,
@@ -2037,7 +2038,7 @@ export class ApiSession {
 						let tree: RbxInstance;
 						let repoint: { holder: InstanceRef; prop: string; target: RbxInstance }[];
 						try {
-							tree = decodeTree(body.tree, (index) => ({ outside: at(index).ref! }));
+							tree = decodeTree(body.tree, (index) => ({ outside: at(index).ref! }), unpackPieces);
 							const members = [...walk([tree])];
 							repoint = (Array.isArray(body.repoint) ? body.repoint : []).map((r) => {
 								const { holder, prop, target } = r as {
@@ -3912,7 +3913,7 @@ function undoBody(
 				kind: "restore",
 				index,
 				...next,
-				tree: encodeTree(undo.tree, indexOf),
+				tree: encodeTree(undo.tree, indexOf, packPieces),
 				...(repoint.length ? { repoint } : {}),
 				...(links.length ? { links } : {}),
 			};
@@ -3941,7 +3942,7 @@ function undoBody(
 				kind: "arrange",
 				// An instance of the place it is against, as every change names one.
 				index: puts.flat().find((n) => n >= 0) ?? 0,
-				makes: undo.makes.map((tree) => encodeTree(tree, indexOf)),
+				makes: undo.makes.map((tree) => encodeTree(tree, indexOf, packPieces)),
 				puts,
 				removes,
 				...(repoint.length ? { repoint } : {}),
@@ -3961,7 +3962,9 @@ function arrangeFrom(
 	const { makes: trees, puts, removes, repoint } = body;
 	if (!Array.isArray(trees) || !Array.isArray(puts) || !Array.isArray(removes))
 		throw new Error("what is made, put and taken out");
-	const makes = trees.map((tree) => decodeTree(tree, (index) => ({ outside: refOf(index) })));
+	const makes = trees.map((tree) =>
+		decodeTree(tree, (index) => ({ outside: refOf(index) }), unpackPieces),
+	);
 	const one = (index: unknown): InstanceRef | Made =>
 		typeof index === "number" && index < 0 ? { made: -1 - index } : refOf(index);
 	return {

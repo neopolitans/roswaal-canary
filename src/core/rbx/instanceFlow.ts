@@ -26,7 +26,7 @@ import {
 	PieceWriter,
 	WEDGE,
 } from "../flow/pieces.js";
-import { type FlowShape, readRecipe, type Vec, writeRecipe } from "../flow/recipe.js";
+import { type FlowShape, readRecipe, SHAPE_NAMES, type Vec, writeRecipe } from "../flow/recipe.js";
 import { writeShape } from "../flow/shape.js";
 import { outOf, shapeAxes, shapeFoot, sizeShape } from "../flow/transform.js";
 import { encodeAttributes } from "./attributes.js";
@@ -61,10 +61,13 @@ const MADE: readonly (readonly [string, Prop])[] = [
 	["BottomSurface", SMOOTH],
 ];
 
+/** How clear a shape's pieces are made: 0 for a kind that does not say. */
+const clearOf = (f: FlowShape): number =>
+	f32((f as { s?: { transparency?: number } }).s?.transparency ?? 0);
+
 /** What a remake would put back to how it was made, and what a person calls it otherwise. */
 const KEPT: readonly (readonly [prop: string, made: unknown, words: string])[] = [
 	["Material", SMOOTH_PLASTIC, "another material"],
-	["Transparency", 0, "another transparency"],
 	["Reflectance", 0, "another reflectance"],
 	["Anchored", true, "Anchored off"],
 	["CastShadow", true, "CastShadow off"],
@@ -103,6 +106,7 @@ interface Laid {
 
 const dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const three = (f: (i: number) => number): Vec => [f(0), f(1), f(2)];
+const f32 = (v: number) => Math.fround(v) || 0;
 /** The column `i` of a frame's rotation: one of its axes. */
 const axisOf = (frame: CFrameValue, i: number): Vec => three((j) => frame.rotation[j * 3 + i]);
 const dye = (v: number) => Math.min(255, Math.max(0, Math.round(v * 255)));
@@ -204,7 +208,26 @@ function piecesOf(f: FlowShape): PieceWriter {
 }
 
 const still = <F extends FlowShape>(f: F): F => ({ ...f, o: undefined, r: undefined });
-const f32 = (v: number) => Math.fround(v) || 0;
+
+/** The piece `k` of `pieces` as a part keeps it, and what the part is called. */
+export function pieceAt(f: FlowShape, { data, kinds }: PieceWriter, k: number) {
+	const at = k * PIECE_STRIDE;
+	const form = kinds[k] & FORM;
+	const frame: CFrameValue = {
+		position: three((i) => data[at + PIECE_MIDDLE + i] || 0),
+		// Its axes are the columns.
+		rotation: [0, 1, 2].flatMap((row) => [0, 3, 6].map((axis) => data[at + axis + row] || 0)),
+	};
+	return {
+		className: form === WEDGE ? "WedgePart" : "Part",
+		name: pieceName(f, kinds[k]),
+		frame,
+		size: three((i) => data[at + PIECE_SIZE + i]),
+		colour: three((i) => dye(data[at + PIECE_COLOUR + i])),
+		/** A Part's alone. */
+		shape: form === WEDGE ? undefined : (PART_TYPE[form].value as number),
+	};
+}
 
 function made(
 	className: string,
@@ -237,7 +260,7 @@ function pieceName(f: FlowShape, kind: number): string {
 
 /** The name a shape's Model takes among `siblings`: "Path 1", "Rings 2". */
 export const flowName = (f: FlowShape, siblings: Iterable<string>): string =>
-	nextFreeName(`${{ path: "Path", rings: "Rings", blocks: "Blocks" }[f.type]} 1`, siblings);
+	nextFreeName(`${SHAPE_NAMES[f.type]} 1`, siblings);
 
 /**
  * The Model `given` makes, to be put in a place by a `restore` that is
@@ -255,40 +278,35 @@ export function flowModel(given: FlowShape, name: string, collide = true): RbxIn
 		position: outOf(f, base).map(f32) as Vec,
 		rotation: [0, 1, 2].flatMap((row) => axes.map((axis) => f32(axis[row]))),
 	};
-	const each = collide ? MADE : [...MADE, ["CanCollide", bool(false)] as const];
+	const clear = clearOf(f);
+	const each: (readonly [string, Prop])[] = [
+		...MADE,
+		...(collide ? [] : [["CanCollide", bool(false)] as const]),
+		...(clear ? [["Transparency", { type: "Float32", value: clear } as Prop] as const] : []),
+	];
 	const model = made("Model", name, null, [
 		["WorldPivotData", { type: "OptionalCFrame", value: pivot }],
 	]);
-	const { data, kinds, count } = pieces;
-	const names = new Map<number, string>();
-	for (let k = 0; k < count; k++) {
-		const at = k * PIECE_STRIDE;
-		const kind = kinds[k];
-		const form = kind & FORM;
-		if (!names.has(kind)) names.set(kind, pieceName(f, kind));
-		const frame: CFrameValue = {
-			position: three((i) => data[at + PIECE_MIDDLE + i] || 0),
-			// Its axes are the columns.
-			rotation: [0, 1, 2].flatMap((row) => [0, 3, 6].map((axis) => data[at + axis + row] || 0)),
-		};
-		const part = made(form === WEDGE ? "WedgePart" : "Part", names.get(kind) as string, model, [
+	for (let k = 0; k < pieces.count; k++) {
+		const piece = pieceAt(f, pieces, k);
+		const part = made(piece.className, piece.name, model, [
 			...each,
-			["CFrame", { type: "CFrame", value: frame }],
-			["size", { type: "Vector3", value: three((i) => data[at + PIECE_SIZE + i]) }],
-			[
-				"Color3uint8",
-				{ type: "Color3uint8", value: three((i) => dye(data[at + PIECE_COLOUR + i])) },
-			],
+			["CFrame", { type: "CFrame", value: piece.frame }],
+			["size", { type: "Vector3", value: piece.size }],
+			["Color3uint8", { type: "Color3uint8", value: piece.colour }],
 		]);
-		if (form !== WEDGE) part.props.set("shape", PART_TYPE[form]);
+		if (piece.shape !== undefined) part.props.set("shape", token(piece.shape));
 	}
-	const { o: _o, r: _r, ...own } = f;
-	const print = printOf(model.children.map((part) => laidOf(part, pivot, 1) as Laid));
+	const { o, r, ...own } = f;
+	// Of the pieces in the shape's own space, not of the parts: far out in the world those are coarser.
+	const print = printOf(laidFrom(piecesOf(still(f)), base));
 	const text = utf8.encode(
 		JSON.stringify({
 			...JSON.parse(writeRecipe(own as FlowShape)),
 			base,
 			print,
+			// Where it was made, to the last digit: a Model that is there still is read back so.
+			at: { o, r },
 			...(collide ? {} : { collide }),
 		}),
 	);
@@ -358,6 +376,8 @@ export interface FlowMade {
 	/** The parts in it that are its pieces, and what else is directly in it: a person's own. */
 	pieces: RbxInstance[];
 	own: RbxInstance[];
+	/** Which piece of the recipe each of `pieces` is; none where it no longer makes them. */
+	numbers?: number[];
 	/** Where its pivot is from where it was made, for one moved by hand. */
 	pivot?: CFrameValue;
 }
@@ -479,6 +499,7 @@ const worldOf = (inst: RbxInstance) => inst.props.get("CFrame")?.value as CFrame
 /** A Model's parts told apart: its pieces, and how they are not as they were made. */
 interface Told {
 	pieces: RbxInstance[];
+	numbers?: number[];
 	/** Where the Model's foot is now, and how many times its size it is. */
 	frame: CFrameValue;
 	by: number;
@@ -539,6 +560,7 @@ function toldByPieces(
 		else missing.set(called(k), new Set([k]));
 	});
 	const pieces: RbxInstance[] = [];
+	const numbers: number[] = [];
 	const n = { moved: 0, sized: 0, dyed: 0, named: 0 };
 	parts.forEach((part, i) => {
 		const kind = `${part.className} ${part.name}`;
@@ -553,6 +575,7 @@ function toldByPieces(
 			n.moved++;
 		}
 		pieces.push(part);
+		numbers.push(k);
 		const own = laid[i];
 		if (!own) return;
 		if (!sameSize(own, again[k])) n.sized++;
@@ -562,6 +585,7 @@ function toldByPieces(
 	const fewer = again.length - pieces.length;
 	return {
 		pieces,
+		numbers,
 		frame,
 		by,
 		changes: [
@@ -625,7 +649,7 @@ export function readFlow(model: RbxInstance): FlowMade | { problem: string } | n
 	const text = fromUtf8.decode(bytes);
 	const { shape: own, problem } = readRecipe(text);
 	if (!own) return { problem };
-	const held = JSON.parse(text) as { base?: unknown; print?: unknown; collide?: unknown };
+	const held = JSON.parse(text) as Record<"base" | "print" | "collide" | "at", unknown>;
 	const print = printIn(held.print);
 	if (!numbers(held.base, 3) || !print) return { problem: "The recipe is not whole" };
 	const base = held.base as Vec;
@@ -645,7 +669,7 @@ export function readFlow(model: RbxInstance): FlowMade | { problem: string } | n
 	let far = 0;
 	for (const part of parts)
 		for (const v of worldOf(part)?.position ?? []) far = Math.max(far, Math.abs(v));
-	const { pieces, frame, by, changes } = remakes
+	const told = remakes
 		? toldByPieces(
 				parts,
 				again,
@@ -662,13 +686,17 @@ export function readFlow(model: RbxInstance): FlowMade | { problem: string } | n
 				scale,
 				far,
 			);
+	const { pieces, frame, by, changes } = told;
 
 	const having = (prop: string, was: unknown) =>
 		pieces.filter((part) => {
 			const value = part.props.get(prop)?.value;
 			return value !== undefined && value !== was;
 		}).length;
-	for (const [prop, was, words] of KEPT) {
+	for (const [prop, was, words] of [
+		...KEPT,
+		["Transparency", clearOf(own), "another transparency"] as const,
+	]) {
 		const n = having(prop, was);
 		if (n) changes.push(`${plural(n, "piece")} with ${words}`);
 	}
@@ -687,7 +715,14 @@ export function readFlow(model: RbxInstance): FlowMade | { problem: string } | n
 	const o = three(
 		(i) => frame.position[i] - r.reduce((sum, axis, j) => sum + axis[i] * base[j], 0),
 	);
-	const placed: FlowShape = { ...own, o, r };
+	// Where it was made, if it is there still: else each reading would be a hair off the one before.
+	const { shape: first } = readRecipe({ ...own, ...(held.at as object | undefined) });
+	const there =
+		by === 1 &&
+		first !== undefined &&
+		close(first.o ?? [0, 0, 0], o, 0.002 + coarse(far) * 4) &&
+		shapeAxes(first).every((axis, i) => close(axis, r[i], 1e-5));
+	const placed: FlowShape = there ? first : { ...own, o, r };
 	const whole = by === 1 ? placed : sizeShape(placed, [by, by, by], frame.position);
 	if (!(whole.o ?? o).every((v) => Math.abs(v) < 100_000))
 		return { problem: "It is too far from the middle of the world" };
@@ -713,6 +748,7 @@ export function readFlow(model: RbxInstance): FlowMade | { problem: string } | n
 		remakes,
 		collide: turned ? !made : made,
 		pieces,
+		...(told.numbers ? { numbers: told.numbers } : {}),
 		own: model.children.filter((inst) => !kept.has(inst)),
 		...(pivot?.rotation && frame !== pivot ? { pivot: composeFrame(inverse(frame), pivot) } : {}),
 	};

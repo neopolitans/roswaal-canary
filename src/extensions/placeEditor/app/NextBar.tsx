@@ -165,6 +165,7 @@ export function useViewTiles({ controller, onTreeWanted, onEditingWanted }: View
 				on={shown.on}
 				disabled={shown.disabled}
 				onClick={() => press(id, shown.needsEditing)}
+				className={cx(id === "shapes" && view.shapesKept && "shapes-kept")}
 				{...(tool
 					? { role: "radio", "aria-checked": shown.on }
 					: id === "datamodel" || id === "properties"

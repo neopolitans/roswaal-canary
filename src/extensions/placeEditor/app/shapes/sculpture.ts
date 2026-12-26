@@ -24,7 +24,7 @@ import {
 import { tidyShape } from "../../../../core/flow/transform.js";
 import { between } from "./strokes.js";
 
-export type SculptTool = "draw" | "shape" | "arrange" | "look";
+export type SculptTool = "draw" | "edit";
 export type ArrangeMode = "move" | "turn" | "size" | "pivot";
 
 interface Kept {

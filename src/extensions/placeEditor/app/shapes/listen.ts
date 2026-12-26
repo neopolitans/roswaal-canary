@@ -3,8 +3,8 @@
  * and its keys, before anyone's. Nothing is heard but while one is out.
  */
 
+import { type ShapeKey, shapeKey } from "./gestures.js";
 import type { HandEvent } from "./hands.js";
-import type { SculptTool } from "./sculpture.js";
 import { writeKept } from "./sculpture.js";
 import type { ShapesSession } from "./session.js";
 
@@ -64,61 +64,46 @@ export function listenHands(session: ShapesSession, canvas: HTMLElement): () => 
 	};
 }
 
-/** The dock's order, as the view's own tools have theirs. */
-const TOOL_KEYS: Record<string, SculptTool> = { 1: "draw", 2: "shape", 3: "arrange", 4: "look" };
+/** A key's share of a width each time it is heard. */
+const WIDER = 1.08;
 
 /**
- * The keys: 1 to 4 the tools, [ and ] narrower and wider, Space held turns
- * the view, L ties a loop, Delete, Undo and Redo, Enter makes, and Esc lets
- * go of what is in hand and then puts the tool away. The camera's keys go on
- * to the view, and the rest that would change the place wait. Until the
- * returned function.
+ * The keys, by `gestures.ts`. The camera's go on to the view, and those that
+ * would change the place wait. Until the returned function.
  */
 export function listenShapeKeys(session: ShapesSession): () => void {
+	const run: Record<ShapeKey, (again: boolean) => void> = {
+		draw: () => session.tool("draw"),
+		move: () => session.mode("move"),
+		turn: () => session.mode("turn"),
+		size: () => session.mode("size"),
+		loop: (again) => !again && session.loop(!session.getState().looping),
+		narrower: () => session.wider(1 / WIDER),
+		wider: () => session.wider(WIDER),
+		undo: () => session.step("undo"),
+		redo: () => session.step("redo"),
+		duplicate: (again) => !again && session.duplicate(),
+		delete: () => session.remove(),
+		make: (again) => !again && void session.make(),
+		back: () => session.letGo() || session.close(),
+		hold: () => session.hands.holdSpace(true),
+	};
 	const down = (e: KeyboardEvent) => {
 		const target = e.target instanceof Element ? e.target : null;
 		if (document.querySelector('[role="dialog"], [role="menu"], dialog[open]')) return;
-		if (
-			target?.closest(
-				"input:not([type=range]):not([type=checkbox]), textarea, select, [contenteditable]",
-			)
-		)
-			return;
-		const key = e.key.toLowerCase();
-		const button = target?.matches("button:focus-visible") ?? false;
-		const taken = () => {
-			e.preventDefault();
-			e.stopImmediatePropagation();
-		};
-		if (e.ctrlKey || e.metaKey) {
-			if (key === "z" || key === "y") session.step(key === "y" || e.shiftKey ? "redo" : "undo");
-			else if (key === "d") session.duplicate();
-			else if (!["g", "u", "i"].includes(key)) return;
-			return taken();
-		}
-		if (e.altKey) return;
-		const inEditor = target?.closest(".seq-editor") != null;
-		if (e.key === " ") {
-			if (button || inEditor || target?.matches("input")) return;
-			session.hands.holdSpace(true);
-			return taken();
-		}
-		if (e.key === "Escape") {
-			if (!session.letGo()) session.close();
-			return taken();
-		}
-		if (e.key === "Enter") {
-			if (button || inEditor) return;
-			if (!e.repeat) void session.make();
-			return taken();
-		}
-		if (inEditor) return;
-		if (key === "[" || key === "]") session.wider(key === "]" ? 1.08 : 1 / 1.08);
-		else if (TOOL_KEYS[key]) session.tool(TOOL_KEYS[key]);
-		else if (key === "l" && !e.repeat) session.loop(!session.getState().looping);
-		else if (key === "delete" || key === "backspace") session.remove();
-		else return;
-		taken();
+		const field = target?.closest("input, textarea, select, [contenteditable]");
+		// A slider and a tick take no letters: only their own keys are left to them.
+		const typed = field && !field.matches("input[type=range], input[type=checkbox]");
+		if (typed) return;
+		const key = shapeKey(e);
+		const presses = target?.matches("button:focus-visible") || field;
+		if ((key === "hold" || key === "make") && presses) return;
+		// Group, Ungroup and Insert would change the place under the shapes.
+		const waits = (e.ctrlKey || e.metaKey) && ["g", "u", "i"].includes(e.key.toLowerCase());
+		if (!key && !waits) return;
+		if (key) run[key](e.repeat);
+		e.preventDefault();
+		e.stopImmediatePropagation();
 	};
 	const up = (e: KeyboardEvent) => {
 		if (e.key === " ") session.hands.holdSpace(false);

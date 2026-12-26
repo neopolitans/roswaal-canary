@@ -256,6 +256,11 @@
 	--shapes-row: 44px;
 }
 
+/* Over the sticks. */
+.shapes-panel--finger:not(.shapes-panel--sheet) {
+	max-height: calc(100% - var(--chrome-top) - 48px - 220px);
+}
+
 .shapes-panel--finger .shapes-kinds > button {
 	min-height: 48px;
 }
@@ -307,7 +312,6 @@
 	margin-inline: auto;
 }
 
-/* The bar over what is isolated has the top: what is said goes under it, as tiling's does. */
 @media (max-width: 699px) {
 	.shapes .vp-row {
 		gap: 6px;
@@ -317,7 +321,50 @@
 		gap: 4px;
 	}
 
-	.shapes .shapes-make > .icon {
+	.shapes .vp-bar--next .vp-group {
+		gap: 2px;
+	}
+
+	.shapes .shapes-make {
+		width: 44px;
+		padding: 0;
+		justify-content: center;
+	}
+
+	.shapes .shapes-make > span {
 		display: none;
 	}
+}
+
+/* Clear of the panel, and as far on the other side. */
+@media (min-width: 980px) {
+	.shapes-said {
+		max-width: max(260px, calc(100% - 2 * (var(--right-w, 0px) + 312px)));
+	}
+}
+
+/* A phone held sideways: the panel beside the shape, not over it. */
+.vp-sideways .shapes-panel.shapes-panel--sheet {
+	top: 6px;
+	right: calc(6px + env(safe-area-inset-right, 0px));
+	bottom: 112px;
+	left: auto;
+	width: 300px;
+	max-height: none;
+}
+
+/* The Shapes tile, while there are some not made yet. */
+.vp-tile.shapes-kept {
+	position: relative;
+}
+
+.vp-tile.shapes-kept::after {
+	content: "";
+	position: absolute;
+	top: 5px;
+	right: 9px;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--accent);
 }

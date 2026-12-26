@@ -18,17 +18,21 @@ import {
 	flipShape,
 	moveShape,
 	shapeAxes,
+	shapeFoot,
 	shapePivot,
 	tidyShape,
 } from "../../../../core/flow/transform.js";
 import { FLOW_MOST } from "../../../../core/rbx/instanceFlow.js";
 import { sceneBox } from "../../core/isolate.js";
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
+import { shownGizmos } from "../../gizmoColours.js";
 import { rayHit } from "../viewport/geometry.js";
+import { handleReach } from "../viewport/handleDrag.js";
 import type { HandleBuilder } from "../viewport/handles.js";
 import { screenPoint, type ViewShot } from "../viewport/marquee.js";
 import type { ViewRenderer } from "../viewport/view.js";
-import { type HandEvent, Hands, type HandsHost } from "./hands.js";
+import { drawGrips, type Grip, GripDrag, type GripView, gripAt, sameGrip } from "./grips.js";
+import { type HandEvent, Hands, type HandsHost, type Hover } from "./hands.js";
 import { LiveRows, rowOfShape, shapeOfRow } from "./liveRows.js";
 import { type ArrangeMode, firstRings, type SculptTool, type Sculpture } from "./sculpture.js";
 import type { Styled } from "./settings.js";
@@ -55,6 +59,9 @@ export interface Met {
 	t: number;
 	normal: readonly number[];
 }
+/** And whose row it is: a part's, or one of a shape's (`shapeOfRow`), or Terrain's. */
+export type Hit = Met & { id: number };
+const TERRAIN = 0xffffffff;
 
 /** What Make sends. */
 export interface ShapesMade {
@@ -88,6 +95,12 @@ export interface ShapesHost
 	ray(x: number, y: number): number[];
 	shot(): ViewShot | null;
 	snap(): { move: number; rotate: number };
+	/** The snaps' own steps, whether they are on or not. */
+	steps(): { move: number; rotate: number };
+	/** The handles are square to the world. */
+	world(): boolean;
+	/** The pointer is over a handle, or off it again. */
+	pointing(on: boolean): void;
 	gizmoSize(): number;
 	/** How high Isolate's grid is; null without one. */
 	grid(): number | null;
@@ -212,7 +225,8 @@ export class ShapesSession {
 	private said: string | null = null;
 	private saidTimer: ReturnType<typeof setTimeout> | undefined;
 	private toldAt = 0;
-	private hovered: { x: number; y: number } | null = null;
+	/** Where a pen is held over the view, to show how wide its line would be. */
+	private hovered: Hover | null = null;
 
 	constructor(
 		readonly sculpture: Sculpture,
@@ -467,8 +481,11 @@ export class ShapesSession {
 		d.queued++;
 	}
 
-	/** What a ray meets first: a part, or a piece of a shape but the one being drawn. */
-	private cast(eye: V3, dir: V3): (Met & { id: number }) | null {
+	/**
+	 * What a ray meets first: a part, or a piece of a shape but the one being
+	 * drawn. Terrain is not among them: the host has it (`host.ground`).
+	 */
+	ground(eye: V3, dir: V3): Hit | null {
 		const base = this.host.scene();
 		const o = [...eye];
 		const d = [...dir];
@@ -500,9 +517,9 @@ export class ShapesSession {
 		d.queued = 0;
 		const dir = rays[n - 1];
 		const from: V3 = [...eye];
-		const met = this.cast(from, dir);
+		const met = this.ground(from, dir);
 		const long = Math.hypot(dir[0], dir[1], dir[2]);
-		const place = (hit: Met | null) => {
+		const place = (hit: Hit | null) => {
 			this.place(d, told, rays, from, [...back], hit);
 			const next = pathOf(d.stroke, d.style, this.pen, this.screen);
 			if (!next && !this.live) return;
@@ -518,7 +535,7 @@ export class ShapesSession {
 			.then((hit) => {
 				d.asking = false;
 				if (this.drawing !== d) return;
-				place(hit ? { t: hit.t / long, normal: hit.normal } : met);
+				place(hit ? { t: hit.t / long, normal: hit.normal, id: TERRAIN } : met);
 				if (d.ended && d.queued === 0) this.finish();
 				else this.host.redraw();
 			});
@@ -531,7 +548,7 @@ export class ShapesSession {
 		rays: readonly number[][],
 		eye: V3,
 		back: V3,
-		met: Met | null,
+		met: Hit | null,
 	): void {
 		const { stroke } = d;
 		const off = lieOff(d.style);
@@ -567,7 +584,14 @@ export class ShapesSession {
 			// The last of a line lifted has the pressure of the one before: a pen lifting says none.
 			const lifted = told[o + 2] < 0;
 			if (at)
-				stroke.add(at, told[o + 2], told[o + 3], lifted ? 0.0005 : stroke.reach * 0.004, lifted);
+				stroke.add(
+					at,
+					told[o + 2],
+					told[o + 3],
+					lifted ? 0.0005 : stroke.reach * 0.004,
+					lifted,
+					d.on ? hit : null,
+				);
 		}
 	}
 
@@ -635,15 +659,75 @@ export class ShapesSession {
 
 	// -- grips: see grips.ts ---------------------------------------------------------------
 
-	private take(_: HandEvent): boolean {
-		return false;
+	private gripView(): GripView | null {
+		const shot = this.host.shot();
+		if (!shot) return null;
+		const { eye, back } = this.host.look();
+		return { eye, back, shot, scale: this.host.gizmoSize(), world: this.host.world() };
 	}
 
-	private drag(_: HandEvent, __: boolean): void {}
+	/** The grip at a point of the page; null for none, or with another tool out. */
+	private gripUnder(x: number, y: number, finger: boolean): Grip | null {
+		const { tool, mode, picked } = this.sculpture;
+		const view = tool === "edit" && !this.making ? this.gripView() : null;
+		const box = this.host.canvas()?.getBoundingClientRect();
+		if (!view || !picked || !box) return null;
+		const reach = handleReach(finger, this.host.gizmoSize());
+		return gripAt(picked, mode, view, [x - box.left, y - box.top], reach);
+	}
+
+	private take(e: HandEvent): boolean {
+		const grip = this.gripUnder(e.clientX, e.clientY, e.pointerType !== "mouse");
+		if (!grip) return false;
+		this.sculpture.commit();
+		this.hot = grip;
+		this.host.redraw();
+		return true;
+	}
+
+	private drag(e: HandEvent, first: boolean): void {
+		const { sculpture, host, hot } = this;
+		const { picked, mode } = sculpture;
+		const box = host.canvas()?.getBoundingClientRect();
+		if (!box || !hot) return;
+		const [x, y] = [e.clientX - box.left, e.clientY - box.top];
+		const ray = host.ray(e.clientX, e.clientY);
+		if (first) {
+			const view = this.gripView();
+			this.held = picked && view ? new GripDrag(hot, picked, mode, view, { x, y, ray }) : null;
+		}
+		// Shift snaps where the snaps are off, and lets go of them where they are on.
+		const snap = host.snap();
+		const steps =
+			e.shiftKey === (snap.move > 0 || snap.rotate > 0)
+				? e.shiftKey
+					? { move: 0, rotate: 0 }
+					: snap
+				: e.shiftKey
+					? host.steps()
+					: snap;
+		const to = this.held?.to(x, y, ray, steps);
+		if (!to) return;
+		sculpture.put(to.shape);
+		this.said = to.said;
+		this.changed();
+	}
+	private hot: Grip | null = null;
+	private held: GripDrag | null = null;
+
+	/** The grip let go: what it did is a step, and its words go. */
+	private letGrip(): void {
+		if (!this.held && !this.hot) return;
+		if (this.held) this.said = null;
+		this.held = null;
+		this.hot = null;
+		this.sculpture.commit();
+		this.changed();
+	}
 
 	private release(e: HandEvent, moved: boolean): void {
 		const d = this.drawing;
-		if (!d) return;
+		if (!d) return this.letGrip();
 		if (!moved) return this.drop();
 		// Where it lifted, with the last sample's pressure.
 		if (e.type === "pointerup") {
@@ -660,6 +744,9 @@ export class ShapesSession {
 			this.drawing = null;
 			this.live = null;
 		}
+		if (this.held) this.said = null;
+		this.held = null;
+		this.hot = null;
 		this.sculpture.revert();
 		this.changed();
 	}
@@ -672,16 +759,14 @@ export class ShapesSession {
 		const { eye } = this.host.look();
 		const dir = this.host.ray(x, y);
 		if (this.looping && sculpture.tool === "draw") {
-			const hit = this.cast(eye, dir);
+			const hit = this.ground(eye, dir);
 			if (hit) this.tie(hit.id, eye[1] + dir[1] * hit.t);
 			return;
 		}
-		const hit = this.pieceAt([...eye], [...dir]);
-		const part = hit && this.host.scene() && rayHit(this.host.scene()!, [...eye], [...dir]);
-		if (!hit || (part && part.t < hit.t)) return;
+		const hit = this.ground(eye, dir);
+		if (!hit) return;
 		const i = shapeOfRow(hit.id);
 		if (i === sculpture.pick || !sculpture.shapes[i]) return;
-		if (sculpture.tool === "shape" && sculpture.shapes[i].type === "blocks") return;
 		sculpture.choose(i);
 		sculpture.commit();
 		this.changed();
@@ -718,9 +803,14 @@ export class ShapesSession {
 		this.changed();
 	}
 
-	private hover(at: { x: number; y: number } | null): void {
-		if (!at && !this.hovered) return;
-		this.hovered = at;
+	private hover(at: Hover | null): void {
+		const pen = at?.pen && this.sculpture.tool === "draw" && !this.looping ? at : null;
+		const hot = at ? this.gripUnder(at.x, at.y, at.pen) : null;
+		const same = sameGrip(hot, this.hot);
+		if (!pen && !this.hovered && same) return;
+		this.hovered = pen;
+		this.hot = hot;
+		if (!same) this.host.pointing(hot !== null);
 		this.host.redraw();
 	}
 
@@ -779,15 +869,17 @@ export class ShapesSession {
 		if (this.making) return;
 		this.hands.cancel();
 		this.sculpture.tool = tool;
-		if (tool !== "draw") this.looping = false;
+		this.looping = false;
+		this.hot = null;
 		this.changed();
 	}
 
 	mode(mode: ArrangeMode): void {
 		this.hands.cancel();
-		this.sculpture.tool = "arrange";
+		this.sculpture.tool = "edit";
 		this.sculpture.mode = mode;
 		this.looping = false;
+		this.hot = null;
 		this.changed();
 	}
 
@@ -911,8 +1003,36 @@ export class ShapesSession {
 	private replaced = false;
 	private onReplaced: (() => void) | null = null;
 
-	/** The handles among the tools' own, for a camera at `eye`: Arrange's. */
-	draw3d(_built: HandleBuilder, _eye: V3): void {}
+	/** The pivot put in the shape's middle, or under it. */
+	setPivot(at: "middle" | "foot"): void {
+		const f = this.sculpture.picked;
+		if (f) this.act((s) => s.put({ ...f, piv: at === "middle" ? undefined : shapeFoot(f) }));
+	}
+
+	/** Its handles among the tools' own; and under a pen held over the view, a ring as wide as its line would be. */
+	draw3d(built: HandleBuilder): void {
+		if (this.over || this.making) return;
+		const { tool, mode, picked } = this.sculpture;
+		if (tool === "edit") {
+			const view = picked && !this.drawing ? this.gripView() : null;
+			if (picked && view)
+				drawGrips(built, picked, mode, view, { hot: this.hot, held: this.held !== null });
+			return;
+		}
+		const { hovered } = this;
+		if (!hovered || this.drawing) return;
+		const { eye, back, target } = this.host.look();
+		const dir = this.host.ray(hovered.x, hovered.y);
+		const met = this.ground(eye, dir);
+		const at = met
+			? add(add(eye, dir, met.t), met.normal, 0.05)
+			: onPlane(eye, dir, this.through ?? target, back);
+		if (!at) return;
+		const k = Math.hypot(...sub(eye, at)) * 0.016 * this.host.gizmoSize();
+		const { first, held } = shownGizmos();
+		const wide = Math.max(widest(this.sculpture.styleNow) / 2, k * 0.6);
+		built.ring(at, [...(met ? met.normal : back)], wide, k * 0.22, [...(met ? first : held)], 40);
+	}
 }
 
 /** A mouse and a finger say a half, or 1, or nothing: only a pen's is its own. */

@@ -40,6 +40,12 @@ export type HandEvent = Pick<
 	| "timeStamp"
 > & { altitudeAngle?: number; getCoalescedEvents?: () => HandEvent[] };
 
+export interface Hover {
+	x: number;
+	y: number;
+	pen: boolean;
+}
+
 /** What the hands do, and what they ask of the view. Places are in CSS pixels of the page. */
 export interface HandsHost {
 	tool(): SculptTool;
@@ -60,8 +66,8 @@ export interface HandsHost {
 	/** The line or the grip let go of, and all as it was. */
 	drop(): void;
 	tap(x: number, y: number): void;
-	/** A pen held over the view, or null once it is not. */
-	hover(at: { x: number; y: number } | null): void;
+	/** A pen or a mouse over the view with nothing pressed, or null once it is not. */
+	hover(at: Hover | null): void;
 	penSeen(): void;
 	capture(id: number): void;
 	turn(dx: number, dy: number): void;
@@ -213,7 +219,6 @@ export class Hands {
 			this.space ||
 			((e.ctrlKey || e.metaKey) && !touch);
 		const looks =
-			tool === "look" ||
 			side ||
 			e.altKey ||
 			(tool === "draw" && (host.looping() || (touch && this.pen && !host.fingersDraw())));
@@ -226,7 +231,7 @@ export class Hands {
 			far: false,
 			slop: SLOP[e.pointerType] ?? MOUSE_SLOP,
 			does: "turn",
-			taps: tool !== "look" && !side && !e.altKey,
+			taps: !side && !e.altKey,
 		};
 		this.press = press;
 		pointers.set(e.pointerId, me);
@@ -258,7 +263,7 @@ export class Hands {
 					this.press = null;
 				}
 				this.sawPen();
-				host.hover({ x: e.clientX, y: e.clientY });
+				host.hover({ x: e.clientX, y: e.clientY, pen: true });
 				return true;
 			}
 			// Held over the view with its button down, or Space: it turns the view.
@@ -279,7 +284,11 @@ export class Hands {
 				};
 			}
 		}
-		if (!me) return false;
+		if (!me) {
+			if (e.pointerType === "mouse" && pointers.size === 0)
+				host.hover({ x: e.clientX, y: e.clientY, pen: false });
+			return false;
+		}
 		if (me.kind === "pen") this.penAt = this.now();
 		const dx = e.clientX - me.x;
 		const dy = e.clientY - me.y;

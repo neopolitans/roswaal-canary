@@ -3921,6 +3921,9 @@ export class ViewportController {
 				const { move, moveOn, rotate, rotateOn } = this.state.snap;
 				return { move: moveOn ? move : 0, rotate: rotateOn ? rotate : 0 };
 			},
+			steps: () => this.state.snap,
+			world: () => this.state.space === "world",
+			pointing: (on) => canvas.classList.toggle("vp-canvas-handle", on),
 			gizmoSize: () => this.gizmoSize() * this.lens(),
 			grid: () => (this.isolation && this.gridChoice.on ? (this.gridAt?.[1] ?? null) : null),
 			ground: (eye, dir, most) => {
@@ -8502,7 +8505,7 @@ export class ViewportController {
 		}
 		if (!this.hidden("handles")) {
 			this.state.tiling?.draw(built, eye ?? this.eye(), this.handleHover?.tile);
-			this.state.shaping?.draw3d(built, eye ?? this.eye());
+			this.state.shaping?.draw3d(built);
 		}
 		this.view.setHandles(built.build(eye ?? this.eye()));
 	}

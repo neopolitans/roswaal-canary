@@ -64,8 +64,19 @@ const WORDS = 5;
 /** The most points a line of the hand's is given. */
 const POINTS: readonly [number, number] = [3, 48];
 
+/** What a sample lies on: the way that faces there, and whose row it is, or null for nothing. */
+export interface Under {
+	normal: V3;
+	id: number;
+}
+/** And as they are kept, for each sample: the normal, then the row, or `NO_ROW`. */
+const UNDER = 4;
+const NO_ROW = -1;
+
 /** A line being drawn. */
 export class Stroke {
+	/** What each sample lies on: see `under`. */
+	private below = new Float64Array(UNDER * 512);
 	/** The samples, `WORDS` each, in an array that grows by doubling. */
 	private raw = new Float64Array(WORDS * 512);
 	count = 0;
@@ -95,8 +106,31 @@ export class Stroke {
 		return this.pen && this.low === this.high && (this.high === 0 || this.high === 0.5);
 	}
 
-	/** A sample `at`, where it is `apart` or more from the last. `like`: with the last one's pressure and lean, for a pen lifting. */
-	add(at: V3, pressure: number, leant: number, apart: number, like = false): void {
+	/** Where the sample `i` is, and what is under it. */
+	sample(i: number): { at: Vec; under: Under | null } {
+		const [o, u] = [i * WORDS, i * UNDER];
+		const id = this.below[u + 3];
+		return {
+			at: [this.raw[o], this.raw[o + 1], this.raw[o + 2]],
+			under:
+				id === NO_ROW
+					? null
+					: { normal: [this.below[u], this.below[u + 1], this.below[u + 2]], id },
+		};
+	}
+
+	/**
+	 * A sample `at`, where it is `apart` or more from the last. `like`: with
+	 * the last one's pressure and lean, for a pen lifting.
+	 */
+	add(
+		at: V3,
+		pressure: number,
+		leant: number,
+		apart: number,
+		like = false,
+		under: Under | null = null,
+	): void {
 		const { count } = this;
 		const o = (count - 1) * WORDS;
 		if (count > 0) {
@@ -107,11 +141,17 @@ export class Stroke {
 			const more = new Float64Array(this.raw.length * 2);
 			more.set(this.raw);
 			this.raw = more;
+			const below = new Float64Array((more.length / WORDS) * UNDER);
+			below.set(this.below);
+			this.below = below;
 		}
 		const to = count * WORDS;
 		this.raw.set(at, to);
 		this.raw[to + 3] = like && count > 0 ? this.raw[o + 3] : pressure;
 		this.raw[to + 4] = like && count > 0 ? this.raw[o + 4] : leant;
+		const u = count * UNDER;
+		if (under) this.below.set(under.normal, u);
+		this.below[u + 3] = under ? under.id : NO_ROW;
 		this.count++;
 	}
 

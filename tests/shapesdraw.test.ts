@@ -2,15 +2,27 @@
 
 import { describe, expect, it } from "vitest";
 import { PIECE_SIZE, PieceWriter } from "../src/core/flow/pieces.js";
-import { PATH_STYLE, type PathShape, RINGS_STYLE } from "../src/core/flow/recipe.js";
+import {
+	type FlowShape,
+	PATH_STYLE,
+	type PathShape,
+	RINGS_STYLE,
+} from "../src/core/flow/recipe.js";
 import { writeShape } from "../src/core/flow/shape.js";
+import { shapeAxes, shapePivot } from "../src/core/flow/transform.js";
+import { GESTURES, shapeKey } from "../src/extensions/placeEditor/app/shapes/gestures.js";
+import { GripDrag, type GripView, gripAt } from "../src/extensions/placeEditor/app/shapes/grips.js";
 import {
 	LIVE_KINDS,
 	LiveRows,
 	rowOfShape,
 	shapeOfRow,
 } from "../src/extensions/placeEditor/app/shapes/liveRows.js";
-import { firstRings, Sculpture } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
+import {
+	type ArrangeMode,
+	firstRings,
+	Sculpture,
+} from "../src/extensions/placeEditor/app/shapes/sculpture.js";
 import {
 	previewed,
 	standingIn,
@@ -35,6 +47,7 @@ import {
 	Stroke,
 } from "../src/extensions/placeEditor/app/shapes/strokes.js";
 import { rayHit } from "../src/extensions/placeEditor/app/viewport/geometry.js";
+import { screenPoint, type ViewShot } from "../src/extensions/placeEditor/app/viewport/marquee.js";
 import {
 	listMove,
 	moveList,
@@ -128,6 +141,14 @@ describe("a line", () => {
 		const s = drawn(Array(25).fill(0.8));
 		s.add([25, 0, 0], -1, 0, 0.0005, true);
 		expect(pointsOf(s).at(-1)?.w).toBeCloseTo(0.3 + 1.5 * 0.8);
+	});
+
+	it("keeps what each sample lies on", () => {
+		const s = new Stroke(false, 40);
+		s.add([0, 0, 0], 0, 0, 0, false, { normal: [0, 1, 0], id: 7 });
+		s.add([1, 0, 0], 0, 0, 0);
+		expect(s.sample(0)).toEqual({ at: [0, 0, 0], under: { normal: [0, 1, 0], id: 7 } });
+		expect(s.sample(1)).toEqual({ at: [1, 0, 0], under: null });
 	});
 
 	it("is none while it is too short to be one", () => {
@@ -367,4 +388,104 @@ it("gives the parts of a Model as a loop is tied round them", () => {
 	const parts = standingIn(place(4), new Set([1, 2]));
 	expect(parts.map((q) => q.p[0])).toEqual([1002, 1004]);
 	expect(parts[0]).toMatchObject({ s: [1, 1, 1], x: [1, 0, 0], g: 0 });
+});
+
+describe("the handles", () => {
+	const shot = {
+		eye: [0, 0, 60],
+		forward: [0, 0, -1],
+		right: [1, 0, 0],
+		up: [0, 1, 0],
+		tan: 0.5,
+		width: 1000,
+		height: 1000,
+	} as ViewShot;
+	const view: GripView = { eye: [0, 0, 60], back: [0, 0, 1], shot, scale: 1, world: false };
+	const at = (p: readonly number[]) => screenPoint(shot, [...p]) as number[];
+	const ray = (x: number, y: number) => [(x - 500) / 1000, (500 - y) / 1000, -1];
+	const line = straight(20);
+	const free = { move: 0, rotate: 0 };
+	const drag = (f: FlowShape, mode: ArrangeMode, from: number[], to: number[], step = free) => {
+		const grip = gripAt(f, mode, view, [from[0], from[1]], 12);
+		if (!grip) throw new Error("no handle there");
+		const held = new GripDrag(grip, f, mode, view, {
+			x: from[0],
+			y: from[1],
+			ray: ray(from[0], from[1]),
+		});
+		const done = held.to(to[0], to[1], ray(to[0], to[1]), step);
+		if (!done) throw new Error("it did nothing");
+		return { grip, ...done };
+	};
+	const k = 0.016 * Math.hypot(10, 60);
+
+	it("stand at the pivot, the middle first", () => {
+		const [x, y] = at([10, 0, 0]);
+		expect(gripAt(line, "move", view, [x, y], 12)).toEqual({ kind: "middle" });
+		expect(gripAt(line, "move", view, [x + 400, y], 12)).toBeNull();
+	});
+
+	it("slide it along an arrow, and by whole steps with the snap", () => {
+		const from = at([10 + k * 5, 0, 0]);
+		const to = at([13.4 + k * 5, 0, 0]);
+		const { grip, shape } = drag(line, "move", from, to);
+		expect(grip).toEqual({ kind: "arrow", axis: 0, sign: 1 });
+		expect(shape.o?.[0]).toBeCloseTo(3.4, 5);
+		expect(drag(line, "move", from, to, { move: 1, rotate: 15 }).shape.o).toEqual([3, 0, 0]);
+	});
+
+	it("move it across the view by the middle", () => {
+		const { shape } = drag(line, "move", at([10, 0, 0]), at([12, -3, 0]));
+		expect(shape.o?.map((v) => Math.round(v * 1000) / 1000)).toEqual([2, -3, 0]);
+	});
+
+	it("turn it round a ring, about its pivot", () => {
+		const r = k * 11;
+		const spot = (degrees: number) => {
+			const a = (degrees * Math.PI) / 180;
+			return at([10 + r * Math.cos(a), r * Math.sin(a), 0]);
+		};
+		const [from, to] = [spot(40), spot(70)];
+		const { grip, shape, said: words } = drag(line, "turn", from, to);
+		expect(grip).toEqual({ kind: "ring", axis: 2 });
+		expect(words).toBe("Turned 30°");
+		expect(shapePivot(shape).map((v) => Math.round(v * 1000))).toEqual([10000, 0, 0]);
+		expect(shapeAxes(shape)[0][1]).toBeCloseTo(0.5);
+	});
+
+	it("scale it one way by an end, and every way by the middle", () => {
+		const one = drag(line, "size", at([10 + k * 7, 0, 0]), at([10 + k * (7 + 7.3), 0, 0]));
+		expect(one.shape.type === "path" && one.shape.pts[1].p[0]).toBeCloseTo(30);
+		const all = drag(line, "size", at([10, 0, 0]), [at([10, 0, 0])[0] + Math.log(2) / 0.006, 500]);
+		expect(all.said).toBe("Size 200%");
+		expect(all.shape.type === "path" && all.shape.s.w1).toBeCloseTo(PATH_STYLE.w1 * 2);
+	});
+
+	it("put the pivot on a point it is dragged to, and leave the shape", () => {
+		const { shape } = drag(line, "pivot", at([10, 0, 0]), at([19.9, 0.1, 0]));
+		expect(shape.piv?.map((v) => Math.round(v * 1000))).toEqual([20000, 0, 0]);
+		expect(shape.type === "path" && shape.pts).toEqual(line.pts);
+	});
+});
+
+it("hears each of its keys once, and no other", () => {
+	const press = (key: string, more = {}) =>
+		shapeKey({ key, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...more });
+	expect(["1", "2", "3", "4", "l", "[", " ", "Escape", "Delete"].map((key) => press(key))).toEqual([
+		"draw",
+		"move",
+		"turn",
+		"size",
+		"loop",
+		"narrower",
+		"hold",
+		"back",
+		"delete",
+	]);
+	expect(press("z", { ctrlKey: true })).toBe("undo");
+	expect(press("Z", { metaKey: true, shiftKey: true })).toBe("redo");
+	expect(press("w")).toBeNull();
+	expect(press("1", { ctrlKey: true })).toBeNull();
+	const keys = GESTURES.map(({ keys, beside }) => [...keys, beside].join("+"));
+	expect(new Set(keys).size).toBe(keys.length);
 });

@@ -125,31 +125,32 @@ describe("a mouse", () => {
 		expect(did()).toEqual(["turn 10,0", "pan 4,1"]);
 	});
 
-	it("turns the view with Look, and with Shape where there is no grip", () => {
-		tool = "look";
+	it("turns the view beside the handles", () => {
+		tool = "edit";
 		down(1, "mouse");
 		move(1, "mouse", 10, 0);
 		up(1, "mouse", 10);
-		tool = "shape";
-		down(1, "mouse");
-		move(1, "mouse", 10, 0);
-		up(1, "mouse", 10);
-		expect(did()).toEqual(["turn 10,0", "turn 10,0"]);
+		expect(did()).toEqual(["turn 10,0"]);
 	});
 
-	it("picks at a tap, in any tool but Look", () => {
+	it("shows what is under it with nothing pressed, and the view hears it too", () => {
+		expect(move(1, "mouse", 3, 4, { buttons: 0 })).toBe(false);
+		expect(did()).toEqual(["hover 3,4"]);
+	});
+
+	it("picks at a tap, whatever the tool", () => {
 		down(1, "mouse", 5, 5);
 		move(1, "mouse", 6, 5);
 		up(1, "mouse", 6, 5);
 		expect(did()).toEqual(["begin", "draw 1", "release pointerup false", "tap 6,5"]);
-		tool = "look";
+		tool = "edit";
 		down(1, "mouse", 5, 5);
 		up(1, "mouse", 5, 5);
-		expect(did()).toEqual([]);
+		expect(did()).toEqual(["tap 5,5"]);
 	});
 
 	it("moves a grip only once it means it", () => {
-		tool = "arrange";
+		tool = "edit";
 		grip = true;
 		down(1, "mouse");
 		move(1, "mouse", 2, 0);
@@ -202,7 +203,7 @@ describe("fingers, with no pen", () => {
 	});
 
 	it("draws while a thumb is on a stick, and leaves the stick alone", () => {
-		tool = "look";
+		tool = "edit";
 		expect(down(1, "touch")).toBe(false);
 		sticks.add(1);
 		tool = "draw";
@@ -213,8 +214,8 @@ describe("fingers, with no pen", () => {
 		expect(did()).toEqual(["begin", "draw 1", "release pointerup true"]);
 	});
 
-	it("turns the view in Look, as the view does it", () => {
-		tool = "look";
+	it("turns the view beside the handles, as the view does it", () => {
+		tool = "edit";
 		expect(down(1, "touch")).toBe(false);
 		expect(move(1, "touch", 30, 0)).toBe(false);
 		expect(up(1, "touch", 30)).toBe(false);

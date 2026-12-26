@@ -158,6 +158,7 @@ function Settings({
 						number
 					);
 				})}
+			{state.penSeen && <PenSettings session={session} state={state} />}
 			<label className="shapes-tick shapes-tick--all">
 				<input
 					type="checkbox"
@@ -167,6 +168,38 @@ function Settings({
 				<span>Collisions</span>
 			</label>
 		</>
+	);
+}
+
+/** What of a pen is used, once one has been seen. */
+function PenSettings({ session, state }: { session: ShapesSession; state: ShapesState }) {
+	const { pen, fingersDraw } = state;
+	const tick = (label: string, on: boolean, set: (on: boolean) => void) => (
+		<label className="shapes-tick">
+			<input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />
+			<span>{label}</span>
+		</label>
+	);
+	return (
+		<div className="shapes-tick--all" role="group" aria-label="Pen">
+			{tick("Press for wider", pen.press, (press) => session.setPen({ press }))}
+			{pen.press && (
+				<label className="shapes-number">
+					<span className="shapes-name">Soft to firm</span>
+					<small>{pen.soft < -0.05 ? "Soft" : pen.soft > 0.05 ? "Firm" : "Even"}</small>
+					<input
+						type="range"
+						min={-1}
+						max={1}
+						step={0.05}
+						value={pen.soft}
+						onChange={(e) => session.setPen({ soft: Number(e.target.value) })}
+					/>
+				</label>
+			)}
+			{tick("Tilt to lift the pieces", pen.tilt, (tilt) => session.setPen({ tilt }))}
+			{tick("Fingers draw too", fingersDraw, (on) => session.setPen({}, on))}
+		</div>
 	);
 }
 

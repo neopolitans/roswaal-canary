@@ -12,25 +12,21 @@ import { useMedia } from "../../../../app/Popout.jsx";
 import { Tile, useKeyboardOver, useViewport } from "../Viewport.jsx";
 import type { ViewportController } from "../viewport/controller.js";
 import { ShapesPanel } from "./ShapesPanel.jsx";
-import type { ArrangeMode, SculptTool } from "./sculpture.js";
+import type { ArrangeMode } from "./sculpture.js";
 import { SHAPES_MOST, type ShapesSession, type ShapesState } from "./session.js";
 
 /** As the bar's own: too narrow for words beside the icons, and a phone. */
 const SMALL = "(max-width: 979px)";
 const PHONE = "(max-width: 699px)";
+/** Too low for a line of words under another bar. */
+const SIDEWAYS = "(max-height: 499px)";
 const FINGER = "(hover: none) and (pointer: coarse)";
 
-const TOOLS: readonly [SculptTool, string, IconName, string][] = [
-	["draw", "Draw", "shapesDraw", "Draw lines (1)"],
-	["shape", "Shape", "shapesShape", "Drag the points of a path, or rings (2)"],
-	["arrange", "Arrange", "vpMove", "Move, rotate and scale (3)"],
-	["look", "Look", "shapesLook", "Turn the view (4)"],
-];
-const MODES: readonly [ArrangeMode, string, IconName][] = [
-	["move", "Move", "vpMove"],
-	["turn", "Rotate", "vpRotate"],
-	["size", "Scale", "vpScale"],
-	["pivot", "Pivot", "vpPivot"],
+const MODES: readonly [ArrangeMode, string, IconName, string][] = [
+	["move", "Move", "vpMove", "Drag an arrow, or the middle (2)"],
+	["turn", "Rotate", "vpRotate", "Drag a ring (3)"],
+	["size", "Scale", "vpScale", "Drag an end for one way, the middle for all (4)"],
+	["pivot", "Pivot", "vpPivot", "What it turns and scales about"],
 ];
 
 interface ShapesProps {
@@ -41,35 +37,28 @@ interface ShapesProps {
 /** What the tool in hand does, in a line. */
 function hintOf(state: ShapesState, finger: boolean): string {
 	const { tool, looping, penSeen, mode, shapes, pick, fingersDraw } = state;
-	const f = shapes[pick];
 	if (tool === "draw") {
 		if (looping) return "Tap anything to tie a loop round it at that height.";
 		if (penSeen && !fingersDraw)
 			return finger
 				? "The pen draws. One finger turns the view, two move it."
-				: "The pen draws. Its side button or Space turns the view.";
+				: "The pen draws. Its side button turns the view, with Shift moves it.";
 		return finger
 			? "Draw a line, on anything or in the air. Two fingers move the view."
-			: "Draw a line, on anything or in the air. Right-drag turns the view.";
+			: "Draw a line, on anything or in the air. Right-drag looks, Space turns.";
 	}
-	if (tool === "look") return finger ? "Drag to turn the view." : "Drag to turn. Shift moves.";
-	if (!f) return "Draw a line or add rings first.";
-	if (tool === "arrange")
-		return {
-			move: "Drag an arrow, or the middle.",
-			turn: "Drag a ring.",
-			size: "Drag an end for one way, the middle for all.",
-			pivot: "Drag the pivot. Turning and scaling go round it.",
-		}[mode];
-	if (f.type === "blocks") return "Tap a path or rings.";
-	return f.type === "rings"
-		? "Drag a square to move a ring, a dot to widen it."
-		: "Drag the points. Tap the line to add one.";
+	if (!shapes[pick]) return shapes.length ? "Tap a shape." : "Draw a line or add rings first.";
+	return {
+		move: "Drag an arrow, or the middle. Drag beside it to turn the view.",
+		turn: "Drag a ring. Drag beside it to turn the view.",
+		size: "Drag an end for one way, the middle for all.",
+		pivot: "Drag the pivot. Turning and scaling go round it.",
+	}[mode];
 }
 
 /** The dock's buttons, whichever way they are laid out. */
 function useShapes({ controller, session }: ShapesProps) {
-	const { snap, isolated } = useViewport(controller);
+	const { snap, isolated, space } = useViewport(controller);
 	const state = useSyncExternalStore(session.subscribe, session.getState);
 	const { tool, making, shapes, pick, mode } = state;
 	const f = shapes[pick];
@@ -117,22 +106,31 @@ function useShapes({ controller, session }: ShapesProps) {
 					title: "Add rings, for a skirt, a vase or a dome",
 				}),
 			];
-		if (tool === "arrange" && f)
-			return [
-				...MODES.map(([id, label, icon]) =>
-					chip(icon, label, () => session.mode(id), { on: mode === id, named: !small }),
+		if (!f) return [];
+		return [
+			...(mode === "pivot"
+				? [
+						chip(null, "Middle", () => session.setPivot("middle")),
+						chip(null, "Foot", () => session.setPivot("foot")),
+					]
+				: []),
+			mode !== "size" &&
+				chip(
+					space === "world" ? "vpGlobe" : "instance",
+					space === "world" ? "Global" : "Object",
+					() => controller.setSpace(space === "world" ? "object" : "world"),
+					{ title: "The handles' axes: its own, or the world's", named: !small },
 				),
-				snapChip,
-				chip("duplicate", "Duplicate", () => session.duplicate(), {
-					title: "Duplicate (Ctrl+D)",
-					named: false,
-				}),
-				chip("vpBothSides", "Mirror", () => session.mirror(), {
-					title: "Add its mirror image",
-					named: false,
-				}),
-			];
-		return [];
+			snapChip,
+			chip("duplicate", "Duplicate", () => session.duplicate(), {
+				title: "Duplicate (Ctrl+D)",
+				named: false,
+			}),
+			chip("vpBothSides", "Mirror", () => session.mirror(), {
+				title: "Add its mirror image",
+				named: false,
+			}),
+		];
 	};
 	return {
 		state,
@@ -162,26 +160,48 @@ export function ShapesDock(props: ShapesProps) {
 	const small = useMedia(SMALL);
 	const phone = useMedia(PHONE);
 	const finger = useMedia(FINGER);
+	const sideways = useMedia(SIDEWAYS);
 	const [panel, setPanel] = useState(!small);
 	useEffect(() => setPanel(!small), [small]);
 	const dock = useRef<HTMLDivElement>(null);
 	const keyboard = useKeyboardOver(dock);
-	const tools = TOOLS.map(([id, label, icon, title]) => (
+	const drawing = state.tool === "draw";
+	const tools = [
 		<Tile
-			key={id}
-			icon={icon}
-			label={label}
-			title={title}
-			on={state.tool === id}
+			key="draw"
+			icon="shapesDraw"
+			label="Draw"
+			title="Draw lines (1)"
+			on={drawing}
 			disabled={making}
-			onClick={() => session.tool(id)}
+			onClick={() => session.tool("draw")}
 			role="radio"
-			aria-checked={state.tool === id}
-		/>
-	));
+			aria-checked={drawing}
+		/>,
+		...MODES.map(([id, label, icon, title]) => {
+			const on = !drawing && state.mode === id;
+			return (
+				<Tile
+					key={id}
+					icon={icon}
+					label={label}
+					title={title}
+					on={on}
+					disabled={making}
+					onClick={() => session.mode(id)}
+					role="radio"
+					aria-checked={on}
+				/>
+			);
+		}),
+	];
 	return (
 		<>
-			<ShapesSaid state={state} finger={finger} quiet={phone && panel} />
+			<ShapesSaid
+				state={state}
+				finger={finger}
+				quiet={(phone && panel) || (isolate.on && (phone || sideways))}
+			/>
 			{panel && (
 				<ShapesPanel
 					session={session}

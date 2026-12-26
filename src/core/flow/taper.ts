@@ -32,7 +32,7 @@ export function taperAt(u: number, shape: number): number {
 /** Whether pieces are as high as they are thick, not as they are wide; and whether they stand on their line. */
 const isFlat = (s: PathStyle): boolean =>
 	(s.strands ?? 1) < 2 && (s.shape === "plate" || s.shape === "scale");
-const stands = (s: PathStyle): boolean => (s.strands ?? 1) < 2 && s.shape === "fin";
+const stands = (s: PathStyle): boolean => !!s.tips || ((s.strands ?? 1) < 2 && s.shape === "fin");
 
 /** How far over what it lies on a line runs, for its pieces to lie on that along its middle. */
 export const restOf = (s: PathStyle): number => (stands(s) ? 0 : (isFlat(s) ? s.thick : s.w1) / 2);

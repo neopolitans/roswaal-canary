@@ -50,6 +50,8 @@ export interface Brush {
 	penEnds: boolean;
 	/** How much a shaky line is steadied as it is drawn, and how much more once it is, 0 to 1. */
 	steady: { live: number; end: number };
+	/** The parts and Models its tips are, as a model file (.rbxm) in base64: for what plain parts do not say. */
+	model?: string;
 	/** What its file had that this Roswaal does not know, as it was there. */
 	extra?: Record<string, unknown>;
 }

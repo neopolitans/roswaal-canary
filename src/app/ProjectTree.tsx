@@ -22,7 +22,7 @@ import { requestMapPick } from "./MapEditor.jsx";
 import { Menu } from "./Menu.jsx";
 import { AddButton, depthStyle, SectionHead } from "./PanelParts.jsx";
 import { useNarrowBar, usePhone } from "./Popout.jsx";
-import { usePlaceSave } from "./placeSave.js";
+import { usePlaceSave, useUnsavedModels } from "./placeSave.js";
 import { realmClass, realmOfLuau, ScriptIcon } from "./ScriptIcon.jsx";
 import { SHOW_ENTRY } from "./showEntry.js";
 import { useDocuments } from "./store.js";
@@ -101,7 +101,7 @@ export interface ProjectTreeProps {
 	 * A Roblox project with no place: the Place heading offers one,
 	 * imported from a file or started from Studio's baseplate.
 	 */
-	onAddPlace?: (how: "import" | "new" | "copy") => void;
+	onAddPlace?: (how: "import" | "new" | "copy" | "model") => void;
 	/** A node pack, double-clicked under Node packs: opens Node Design. */
 	onNodePacks?: () => void;
 }
@@ -227,6 +227,14 @@ export const ProjectTree = memo(function ProjectTree({
 		const waiting = (findEntry(ours, ".roswaal/places")?.children ?? []).filter(
 			(e) => e.kind === "place",
 		);
+		// Model files brought in are kept in models/, and listed with the place
+		// while that holds nothing else.
+		const models = rest.find(
+			(e) =>
+				e.path === "models" &&
+				(e.children?.length ?? 0) > 0 &&
+				e.children?.every((c) => c.kind === "model"),
+		);
 		// Each pack folder's contents, as Graphs lists the graphs' folder's.
 		const packs = nodePaths
 			.map((dir) => findEntry(ours, dir))
@@ -234,7 +242,7 @@ export const ProjectTree = memo(function ProjectTree({
 			.flatMap((e) => e.children ?? []);
 		return {
 			graphs,
-			place: [...rest.filter(isPlace), ...waiting],
+			place: [...rest.filter(isPlace), ...(models?.children ?? []), ...waiting],
 			maps,
 			packages: rest.find((e) => e.kind === "wally")?.children ?? [],
 			wally: rest.find((e) => e.kind === "wally"),
@@ -244,7 +252,12 @@ export const ProjectTree = memo(function ProjectTree({
 			output: [
 				...((outDir ? findEntry(rest, outDir) : undefined)?.children ?? []),
 				...rest.filter(
-					(e) => !isPlace(e) && e.kind !== "wally" && e.path !== outDir && e.role !== "packages",
+					(e) =>
+						!isPlace(e) &&
+						e !== models &&
+						e.kind !== "wally" &&
+						e.path !== outDir &&
+						e.role !== "packages",
 				),
 			],
 			packs,
@@ -580,6 +593,7 @@ export const ProjectTree = memo(function ProjectTree({
 	const unsaved = useMemo(() => new Set(open.filter((d) => d.dirty).map((d) => d.path)), [open]);
 	// And the place in use, whose edits wait for a save wherever they were made.
 	const placeUnsaved = usePlaceSave().unsaved;
+	const modelsUnsaved = useUnsavedModels();
 
 	/** What a menu entry does, by the action `treeMenus.ts` names it with. */
 	const runTreeAction = (action: TreeAction, entry: TreeEntry) => {
@@ -1025,7 +1039,8 @@ export const ProjectTree = memo(function ProjectTree({
 						{(unsaved.has(entry.path) || (entry.script && unsaved.has(entry.script))) && (
 							<span className="tree-dirty" title="Edits not saved yet" />
 						)}
-						{entry.kind === "place" && entry.inUse && placeUnsaved && (
+						{((entry.kind === "place" && entry.inUse && placeUnsaved) ||
+							(entry.kind === "model" && modelsUnsaved.includes(entry.path))) && (
 							<span className="tree-dirty" title="Changes not saved yet" />
 						)}
 						{entry.mapFacts && (
@@ -1055,6 +1070,20 @@ export const ProjectTree = memo(function ProjectTree({
 								onDoubleClick={(e) => e.stopPropagation()}
 							>
 								{entry.inUse ? "Open" : "Use"}
+							</button>
+						)}
+						{entry.kind === "model" && !entry.missing && (
+							<button
+								type="button"
+								className="tb tree-open"
+								title={`Open ${entry.name} by itself`}
+								onClick={(e) => {
+									e.stopPropagation();
+									onOpen(entry);
+								}}
+								onDoubleClick={(e) => e.stopPropagation()}
+							>
+								Open
 							</button>
 						)}
 						{output.folded.has(entry.path) && (
@@ -1228,6 +1257,16 @@ export const ProjectTree = memo(function ProjectTree({
 								},
 							],
 						},
+						{
+							entries: [
+								{
+									label: "Open a model file\u2026",
+									icon: "instance",
+									hint: ".rbxm or .rbxmx",
+									run: () => onAddPlace("model"),
+								},
+							],
+						},
 					]}
 				/>
 			)}
@@ -1323,7 +1362,7 @@ const SECTIONS: readonly Section[] = [
 	{
 		id: "place",
 		label: "Place",
-		hint: "The place file and models. Open a place to see it in the Place Editor.",
+		hint: "The place and model files. Open one to see it in the Place Editor.",
 	},
 	{
 		id: "output",

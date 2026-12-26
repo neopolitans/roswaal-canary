@@ -23,7 +23,17 @@ import { readRbx } from "../src/core/rbx/index.js";
 import { FLOW_MOST, isFlowModel, readFlow } from "../src/core/rbx/instanceFlow.js";
 import { convertPlace } from "../src/core/rbx/serialize.js";
 import { classChain } from "../src/core/roblox.js";
-import { random, someLoop, somePath, someRings, tidy, varied } from "./flowshapes.js";
+import {
+	random,
+	someFall,
+	someLoop,
+	somePath,
+	someRings,
+	someSwell,
+	someWave,
+	tidy,
+	varied,
+} from "./flowshapes.js";
 import { type Answer, making, type Opened, opened } from "./shapeplaces.js";
 
 const RUNS = Number(process.env.SHAPES_RUNS ?? 4);
@@ -209,6 +219,9 @@ const anew = (r: () => number): FlowShape => {
 		() => varied(someRings(seed), seed),
 		() => someRings(seed),
 		() => somePath(seed, { shape: "bead" }),
+		() => someWave(seed, { transparency: 0.3 }),
+		() => someFall(seed),
+		() => someSwell(seed, { transparency: 0.15 }),
 	];
 	const f = kinds[Math.floor(r() * kinds.length)]();
 	const far = r() < 0.2 ? 6000 : 300;

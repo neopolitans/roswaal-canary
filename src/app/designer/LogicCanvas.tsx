@@ -56,6 +56,7 @@ import {
 	withCommentContents,
 } from "../edits.js";
 import { FloatingTools, ToolGroup } from "../FloatingTools.jsx";
+import { graphKey } from "../graphPresses.js";
 import { Icon } from "../icons.jsx";
 import { isEditableTarget } from "../keys.js";
 import { autoLayout } from "../layout.js";
@@ -284,16 +285,15 @@ export function LogicCanvas({
 			const target = e.target as HTMLElement;
 			if (!element || !element.contains(target)) return;
 			if (isEditableTarget(target)) return;
-			const mod = e.ctrlKey || e.metaKey;
-			const key = e.key.toLowerCase();
+			const asked = graphKey(e);
 			// The graph editor's two alignment keys, which live in its shell — and
 			// the designer page has no shell, so they were missing here.
-			if (mod && e.shiftKey && key === "l") {
+			if (asked === "realign") {
 				e.preventDefault();
 				realign();
 				return;
 			}
-			if (!mod && key === "a" && store.getSnapshot().selection.size > 1) {
+			if (asked === "align" && store.getSnapshot().selection.size > 1) {
 				const state = store.getSnapshot();
 				const anchor = state.script ? selectionAnchor(state.script, state.selection) : null;
 				if (!anchor) return;
@@ -302,41 +302,40 @@ export function LogicCanvas({
 				store.edit((s) => alignToAnchor(s, registry, ids, anchor));
 				return;
 			}
-			if (mod && key === "z") {
+			if (asked === "undo") {
 				e.preventDefault();
-				if (e.shiftKey) store.redo();
-				else store.undo();
-			} else if (mod && key === "y") {
+				store.undo();
+			} else if (asked === "redo") {
 				e.preventDefault();
 				store.redo();
-			} else if (mod && key === "a") {
+			} else if (asked === "selectAll") {
 				e.preventDefault();
 				const s = store.getSnapshot().script;
 				if (s) store.select([...s.nodes.map((n) => n.id), ...s.comments.map((c) => c.id)]);
-			} else if (mod && (key === "c" || key === "x")) {
+			} else if (asked === "copy" || asked === "cut") {
 				const state = store.getSnapshot();
 				if (!state.script || state.selection.size === 0) return;
 				e.preventDefault();
 				clipboard.current = withoutEnds(copySelection(state.script, state.selection, registry));
 				setHasClip(true);
-				if (key === "x") {
+				if (asked === "cut") {
 					const ids = removable(
 						state.script,
 						withCommentContents(state.script, state.selection, registry),
 					);
 					if (ids.size > 0) store.edit((s) => deleteSelection(s, ids, registry));
 				}
-			} else if (mod && key === "v") {
+			} else if (asked === "paste") {
 				const clip = clipboard.current;
 				if (!clip || clip.nodes.length + clip.comments.length === 0) return;
 				e.preventDefault();
 				paste(clip);
-			} else if (mod && key === "d") {
+			} else if (asked === "duplicate") {
 				const state = store.getSnapshot();
 				if (!state.script || state.selection.size === 0) return;
 				e.preventDefault();
 				paste(withoutEnds(copySelection(state.script, state.selection, registry)));
-			} else if (e.key === "Delete" || e.key === "Backspace") {
+			} else if (asked === "delete") {
 				e.preventDefault();
 				const state = store.getSnapshot();
 				if (!state.script) return;

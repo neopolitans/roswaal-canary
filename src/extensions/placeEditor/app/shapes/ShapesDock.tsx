@@ -59,6 +59,8 @@ function hintOf(state: ShapesState, finger: boolean): string {
 /** The dock's buttons, whichever way they are laid out. */
 function useShapes({ controller, session }: ShapesProps) {
 	const { snap, isolated, space } = useViewport(controller);
+	// A model file by itself is on a grid, and none of it is hidden.
+	const only = isolated !== null && !isolated.file;
 	const state = useSyncExternalStore(session.subscribe, session.getState);
 	const { tool, making, shapes, pick, mode } = state;
 	const f = shapes[pick];
@@ -139,8 +141,8 @@ function useShapes({ controller, session }: ShapesProps) {
 		row,
 		making,
 		isolate: {
-			on: isolated !== null,
-			title: isolated ? "The whole place again (/)" : "Show only the shapes, on a grid (/)",
+			on: only,
+			title: only ? "Show all of it again (/)" : "Show only the shapes, on a grid (/)",
 			flip: () => controller.act("isolate"),
 		},
 		make: {

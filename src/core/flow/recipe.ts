@@ -107,6 +107,8 @@ export interface PathPoint {
 	/** Times a piece's length here, so how close they lie; and how far along the colours it is, in place of along the line. */
 	piece?: number;
 	hue?: number;
+	/** How far the edges of a flat ribbon come down here from its middle, more than the style's: of its width. */
+	bow?: number;
 	/** What the pen said here, 0 to 1 each, or -1 for what it did not: its pressure, its tilt and its speed. For another brush to go by. */
 	pen?: Vec;
 }
@@ -140,6 +142,44 @@ export interface Strays {
 export const PATH_PIECES = ["plate", "rope", "scale", "round", "bead", "fin"] as const;
 export type PathPieceKind = (typeof PATH_PIECES)[number];
 
+/** A part of a tip as a plain piece, in the tip's own space: 0 a block, 1 a wedge, 2 a cylinder, 3 a ball. */
+export interface TipPart {
+	g?: 0 | 1 | 2 | 3;
+	p: Vec;
+	/** Its axes, where it is turned in the tip. */
+	r?: [Vec, Vec, Vec];
+	s: Vec;
+	c: string;
+	/** It is something else, and this is only the box of it. */
+	box?: true;
+}
+/** A part or a Model that copies are made of, from the middle of its box. */
+export interface Tip {
+	name: string;
+	size: Vec;
+	parts: TipPart[];
+	/** How often it comes, next to the others, where they come by chance. 1 where left out. */
+	often?: number;
+}
+export const TIP_UPS = ["y", "-y", "x", "-x", "z", "-z"] as const;
+export type TipUp = (typeof TIP_UPS)[number];
+export interface Tips {
+	/** One or several, and whether they come in turn or by chance. */
+	list: Tip[];
+	order?: "turn" | "chance";
+	/** Whole, set evenly along the line, or each made as long as its place. */
+	fit?: "whole" | "stretch";
+	/** What is left between two, of a copy's own length; they overlap where it is below 0. */
+	gap?: number;
+	/** Which of its axes goes out of the surface, and how many degrees it is turned about that. */
+	up?: TipUp;
+	turn?: number;
+	/** What of it is on the line: its foot, its middle or its head. */
+	at?: "foot" | "middle" | "head";
+	/** It keeps upright however the line slopes. */
+	upright?: true;
+}
+
 export const LINE_LIES = ["free", "on", "over"] as const;
 export type LineLie = (typeof LINE_LIES)[number];
 
@@ -172,6 +212,8 @@ export interface PathStyle {
 	shape: PathPieceKind;
 	/** Gaps between plates are closed. */
 	close: boolean;
+	/** How much is seen through it: 0 none, 1 all. */
+	transparency?: number;
 	c1: string;
 	c2: string;
 	/** In place of c1 and c2. */
@@ -179,6 +221,10 @@ export interface PathStyle {
 	/** The colours go from one strand or lock to the next, not along the line. */
 	across?: true;
 	strays?: Strays;
+	/** Copies of these are laid along the line, in place of `shape`. As wide as they are where `w1` is that. */
+	tips?: Tips;
+	/** How far the edges of a ribbon of plates come down from its middle, of its width; up, where below 0. */
+	bow?: number;
 	/** How it meets what is under it: lying on it, keeping `off` studs over it, or in the air. "free" where left out. */
 	lie?: LineLie;
 	off?: number;
@@ -256,6 +302,7 @@ export interface RingsStyle {
 	thick: number;
 	skin: "plates" | "fitted" | "loose";
 	close: boolean;
+	transparency?: number;
 	c1: string;
 	c2: string;
 	colours?: ColourStop[];
@@ -281,13 +328,172 @@ export interface BlocksShape extends Placed {
 	blocks: PlainBlock[];
 }
 
-export type FlowShape = PathShape | RingsShape | BlocksShape;
+/** A line water is drawn along, or the points it starts from. */
+export interface WaterPoint {
+	p: Vec;
+	sharp?: boolean;
+}
+
+/** What each kind of water has: its colours, how thick its skin is, and how clear. */
+interface WaterLook {
+	/** From its foot, its start or its trough, to its lip, its landing or its crest. */
+	c1: string;
+	c2: string;
+	colours?: ColourStop[];
+	foam: string;
+	thick: number;
+	/** 0 not at all, 1 altogether. */
+	transparency?: number;
+}
+
+export interface WaveCurves {
+	high?: CurveStop[];
+	base?: CurveStop[];
+	lean?: CurveStop[];
+	curl?: CurveStop[];
+	hollow?: CurveStop[];
+	lip?: CurveStop[];
+}
+
+export interface WaveStyle extends WaterLook {
+	/** Its height, how far through it is at its foot, and where over that its crest stands: 0 the back, 1 the front. */
+	high: number;
+	base: number;
+	lean: number;
+	/** Degrees its lip has turned over, how deep it is scooped out in front, and how thick the lip is. */
+	curl: number;
+	hollow: number;
+	lip: number;
+	/** The side it breaks to, seen the way its line was drawn. */
+	breaks: "left" | "right";
+	/** How much of its length it rises out of the water over, at each end: 0 cuts it off. Not where its height has a curve. */
+	ends: number;
+	/** A piece's length along it, and how many there are from its foot to its lip. */
+	piece: number;
+	rows: number;
+	/** Where foam begins, from its foot to its lip: 1 has none. */
+	foamAt: number;
+	/** Claws of foam along its lip: how many, how long, how far they hook, and how unlike they are. */
+	claws: number;
+	claw: number;
+	hook: number;
+	vary: number;
+	/** Light lines along each side, and loose drops. */
+	lines: number;
+	drops: number;
+	curves?: WaveCurves;
+}
+
+export interface WaveShape extends Placed {
+	type: "wave";
+	/** The line its crest stands over, at the height of the water. */
+	pts: WaterPoint[];
+	closed?: boolean;
+	s: WaveStyle;
+}
+
+export interface FallCurves {
+	/** Times its width at the lip, from there to where it lands. */
+	width?: CurveStop[];
+	thick?: CurveStop[];
+}
+
+export interface FallStyle extends WaterLook {
+	/** How wide it is, where it starts from one point; a line it starts from says itself. */
+	width: number;
+	/** How far it falls. */
+	drop: number;
+	/** How fast it leaves: this many studs out by the time it is as many down. */
+	speed: number;
+	/** Times its width it is as it lands. */
+	spread: number;
+	/** Strands it parts in, how far they part, of their own width, and how uneven they are. */
+	strands: number;
+	part: number;
+	vary: number;
+	/** How far each strand stands forward of its edges, of its width. */
+	fold: number;
+	/** Studs of it that lie on the edge before it goes over. */
+	run: number;
+	rows: number;
+	/** Where it turns to foam, from its lip to where it lands: 1 for never. */
+	foamAt: number;
+	/** Splashes thrown up round where it lands, how high, and rings of ripples. */
+	splash: number;
+	leap: number;
+	ripples: number;
+	curves?: FallCurves;
+}
+
+export interface FallShape extends Placed {
+	type: "fall";
+	/** The edge it goes over, or one point. */
+	pts: WaterPoint[];
+	/** The way it goes over the edge. Level: what it has up or down is left out. */
+	way: Vec;
+	s: FallStyle;
+}
+
+export interface RipplesStyle extends WaterLook {
+	/** How many rings, how far the first is out and how far each is from the last. */
+	rings: number;
+	first: number;
+	gap: number;
+	/** How wide a ring's line is, and of that how much the last has left. */
+	width: number;
+	thin: number;
+	/** How much of a ring is broken off, and how uneven it all is. */
+	broken: number;
+	vary: number;
+	/** A piece's length along a ring. */
+	piece: number;
+	/** Degrees a wake opens out to each side. */
+	open: number;
+}
+
+export interface RipplesShape extends Placed {
+	type: "ripples";
+	/** One point they are round, a closed line they follow, or the way a boat came: then they are its wake, the boat at the last. */
+	pts: WaterPoint[];
+	closed?: boolean;
+	s: RipplesStyle;
+}
+
+export interface SwellStyle extends WaterLook {
+	/** How high its waves stand over its middle, how far apart, and the way they go, in degrees round from Z. */
+	high: number;
+	long: number;
+	way: number;
+	/** How peaked its crests are, and how much smaller waves cross them. */
+	sharp: number;
+	vary: number;
+	/** A facet's size. */
+	piece: number;
+	/** Where foam begins, from its troughs to its crests: 1 for none. */
+	foamAt: number;
+}
+
+export interface SwellShape extends Placed {
+	type: "swell";
+	/** Its edge: an outline, and how far that is each way. */
+	rx: number;
+	rz: number;
+	edge?: Outline;
+	s: SwellStyle;
+}
+
+export type WaterShape = WaveShape | FallShape | RipplesShape | SwellShape;
+export type FlowShape = PathShape | RingsShape | BlocksShape | WaterShape;
 
 /** What each kind is called: in the place, "Path 1", and in what an undo says. */
 export const SHAPE_NAMES: Readonly<Record<FlowShape["type"], string>> = {
 	path: "Path",
 	rings: "Rings",
 	blocks: "Blocks",
+	wave: "Wave",
+	fall: "Fall",
+	ripples: "Ripples",
+	swell: "Swell",
 };
 
 /** A path as one starts, and a stack of rings. */
@@ -329,6 +535,81 @@ export const OFF = 1;
 /** Turns in ten studs of strands laid round each other, where a recipe does not say. */
 export const WIND = 2;
 
+/** A wave as one starts. */
+export const WAVE_STYLE: WaveStyle = {
+	high: 10,
+	base: 12,
+	lean: 0.6,
+	curl: 200,
+	hollow: 0.6,
+	lip: 1.1,
+	breaks: "right",
+	ends: 0.4,
+	piece: 2.2,
+	rows: 8,
+	thick: 0.3,
+	foamAt: 0.82,
+	claws: 14,
+	claw: 2.6,
+	hook: 80,
+	vary: 0.6,
+	lines: 3,
+	drops: 6,
+	c1: "#1a3e54",
+	c2: "#80bac8",
+	foam: "#ecf4f2",
+};
+
+/** Water falling as it starts, ripples, and a patch of swell. */
+export const FALL_STYLE: FallStyle = {
+	width: 4,
+	drop: 20,
+	speed: 1.6,
+	spread: 1.3,
+	strands: 4,
+	part: 0.5,
+	vary: 0.6,
+	fold: 0.3,
+	run: 1,
+	rows: 12,
+	thick: 0.3,
+	foamAt: 0.75,
+	splash: 10,
+	leap: 2.4,
+	ripples: 2,
+	c1: "#80bac8",
+	c2: "#cfe4e4",
+	foam: "#ecf4f2",
+};
+export const RIPPLES_STYLE: RipplesStyle = {
+	rings: 3,
+	first: 3,
+	gap: 2.4,
+	width: 0.5,
+	thin: 0.45,
+	broken: 0.35,
+	vary: 0.6,
+	piece: 1.6,
+	open: 19,
+	thick: 0.2,
+	c1: "#dcebea",
+	c2: "#8fc3cf",
+	foam: "#ecf4f2",
+};
+export const SWELL_STYLE: SwellStyle = {
+	high: 1.2,
+	long: 9,
+	way: 20,
+	sharp: 0.5,
+	vary: 0.5,
+	piece: 2.4,
+	thick: 0.3,
+	foamAt: 0.9,
+	c1: "#1a3e54",
+	c2: "#5fa3b8",
+	foam: "#ecf4f2",
+};
+
 /** The least and the most of each number, and the step it is rounded to. */
 type Range = readonly [least: number, most: number, step: number];
 const STUDS = 0.001;
@@ -343,6 +624,9 @@ const T: Range = [0, 1, SHARE];
 const SPIN: Range = [-3600, 3600, DEGREES];
 const LEAN: Range = [-80, 80, DEGREES];
 
+/** A ribbon's bend across, of its width. */
+const BOW: Range = [-0.5, 0.5, STUDS];
+
 /** How many of each thing a recipe holds. */
 export const FLOW_COUNTS = {
 	points: [2, 256],
@@ -350,6 +634,8 @@ export const FLOW_COUNTS = {
 	outline: [3, 64],
 	blocks: [1, 256],
 	stops: [2, 20],
+	tips: [1, 8],
+	tipParts: [1, 64],
 } as const satisfies Record<string, readonly [number, number]>;
 
 export const PATH_RANGES = {
@@ -610,6 +896,60 @@ function straysOf(v: unknown): Strays | undefined {
 	return Object.keys(out).length ? out : undefined;
 }
 
+/** Text as it is, without what would hide some of it, and short. */
+const nameOf = (v: unknown, otherwise: string): string =>
+	(typeof v === "string"
+		? [...v.replace(/\p{Cc}|[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu, "").trim()]
+				.slice(0, 80)
+				.join("")
+		: "") || otherwise;
+
+function tipOf(v: unknown): Tip {
+	const from = object(v, "A tip");
+	const size: Range = [0.01, 2048, STUDS];
+	const often =
+		from.often === undefined ? 1 : number(from.often, [0, 100, SHARE], "How often it is");
+	return {
+		name: nameOf(from.name, "Part"),
+		size: vec(from.size, size, "A tip's size"),
+		parts: list(from.parts, FLOW_COUNTS.tipParts, "A tip's parts").map((one) => {
+			const q = object(one, "A tip's part");
+			const g = q.g === undefined ? 0 : number(q.g, [0, 3, 1], "A tip's part");
+			const r = q.r === undefined ? undefined : axesOf(q.r);
+			return {
+				...(g ? { g: g as TipPart["g"] } : {}),
+				p: vec(q.p, [-2048, 2048, STUDS], "A tip's part"),
+				...(r && !isStill(r) ? { r } : {}),
+				s: vec(q.s, size, "A tip's part"),
+				c: colour(q.c, "A tip's colour"),
+				...(flag(q.box, false, "A tip's part") ? { box: true as const } : {}),
+			};
+		}),
+		...(often === 1 ? {} : { often }),
+	};
+}
+
+function tipsOf(v: unknown): Tips {
+	const from = object(v, "Tips");
+	const order = oneOf(from.order ?? "turn", ["turn", "chance"], "The order of tips");
+	const fitted = oneOf(from.fit ?? "whole", ["whole", "stretch"], "How tips fit");
+	const gap = from.gap === undefined ? 0 : number(from.gap, [-0.9, 50, SHARE], "The gap of tips");
+	const up = oneOf(from.up ?? "y", TIP_UPS, "The way a tip is up");
+	const turn =
+		from.turn === undefined ? 0 : number(from.turn, [-360, 360, DEGREES], "A tip's turn");
+	const at = oneOf(from.at ?? "foot", ["foot", "middle", "head"], "Where a tip is held");
+	return {
+		list: list(from.list, FLOW_COUNTS.tips, "Tips").map(tipOf),
+		...(order === "turn" ? {} : { order }),
+		...(fitted === "whole" ? {} : { fit: fitted }),
+		...(gap ? { gap } : {}),
+		...(up === "y" ? {} : { up }),
+		...(turn ? { turn } : {}),
+		...(at === "foot" ? {} : { at }),
+		...(flag(from.upright, false, "Upright") ? { upright: true as const } : {}),
+	};
+}
+
 function styleIn(v: unknown): PathStyle {
 	const s = object(v, "The style");
 	const curves = s.curves === undefined ? undefined : curvesOf(s.curves, PATH_CURVES);
@@ -619,6 +959,8 @@ function styleIn(v: unknown): PathStyle {
 	const strays = s.strays === undefined ? undefined : straysOf(s.strays);
 	const lie = s.lie === undefined ? "free" : oneOf(s.lie, LINE_LIES, "How it lies");
 	const off = s.off === undefined ? OFF : number(s.off, [0, 100, STUDS], "How far off it is");
+	const tips = s.tips === undefined ? undefined : tipsOf(s.tips);
+	const bow = s.bow === undefined ? 0 : number(s.bow, BOW, "Its bend across");
 	const linked = !!taper && !taper.end;
 	const numbers = numbersOf(s, PATH_RANGES, PATH_STYLE);
 	if (linked) numbers.w2 = numbers.w0;
@@ -637,9 +979,12 @@ function styleIn(v: unknown): PathStyle {
 		shape:
 			s.shape === undefined ? PATH_STYLE.shape : oneOf(s.shape, PATH_PIECES, "The kind of piece"),
 		close: flag(s.close, true, "Close gaps"),
+		...clearness(s),
 		...dyes(s, PATH_STYLE),
 		...(flag(s.across, false, "Colours across") ? { across: true as const } : {}),
 		...(strays ? { strays } : {}),
+		...(tips ? { tips } : {}),
+		...(bow ? { bow } : {}),
 		...(lie === "free" ? {} : { lie }),
 		...(off === OFF ? {} : { off }),
 		...(curves ? { curves } : {}),
@@ -675,6 +1020,7 @@ function pathOf(from: Loose): PathShape {
 				q.thick === undefined ? 1 : number(q.thick, [0.05, 20, STUDS], "A point's thickness");
 			const piece =
 				q.piece === undefined ? 1 : number(q.piece, [0.25, 4, STUDS], "A point's pieces");
+			const bow = q.bow === undefined ? 0 : number(q.bow, BOW, "A point's bend");
 			const pen = q.pen === undefined ? undefined : vec(q.pen, [-1, 1, 0.01], "A point's pen");
 			const hue = q.hue === undefined ? undefined : number(q.hue, T, "A point's colour");
 			return {
@@ -688,6 +1034,7 @@ function pathOf(from: Loose): PathShape {
 				...(thick === 1 ? {} : { thick }),
 				...(piece === 1 ? {} : { piece }),
 				...(hue === undefined ? {} : { hue }),
+				...(bow ? { bow } : {}),
 				...(pen ? { pen } : {}),
 			};
 		}),
@@ -766,6 +1113,7 @@ function ringsOf(from: Loose): RingsShape {
 					? RINGS_STYLE.skin
 					: oneOf(s.skin, ["plates", "fitted", "loose"], "The kind of cloth"),
 			close: flag(s.close, true, "Close gaps"),
+			...clearness(s),
 			...dyes(s, RINGS_STYLE),
 			...(curves ? { curves } : {}),
 		},
@@ -786,6 +1134,161 @@ const blocksOf = (from: Loose): BlocksShape => ({
 	}),
 });
 
+export const WAVE_RANGES = {
+	high: [0, 1000, STUDS],
+	base: [0.1, 2000, STUDS],
+	lean: [-0.5, 1.5, SHARE],
+	curl: [0, 300, DEGREES],
+	hollow: [0, 1, SHARE],
+	lip: [0, 200, STUDS],
+	ends: [0, 0.5, SHARE],
+	piece: [0.2, 200, STUDS],
+	rows: [3, 24, 1],
+	thick: [0.05, 100, STUDS],
+	foamAt: [0, 1, SHARE],
+	claws: [0, 80, 1],
+	claw: [0.05, 200, STUDS],
+	hook: [0, 240, DEGREES],
+	vary: [0, 1, SHARE],
+	lines: [0, 6, 1],
+	drops: [0, 100, 1],
+} as const satisfies Record<string, Range>;
+export const WAVE_CURVES = {
+	high: WAVE_RANGES.high,
+	base: WAVE_RANGES.base,
+	lean: WAVE_RANGES.lean,
+	curl: WAVE_RANGES.curl,
+	hollow: WAVE_RANGES.hollow,
+	lip: WAVE_RANGES.lip,
+} as const satisfies Record<keyof WaveCurves, Range>;
+export const FALL_RANGES = {
+	width: [0.05, 2000, STUDS],
+	drop: [0.1, 5000, STUDS],
+	speed: [0, 200, STUDS],
+	spread: [0, 20, SHARE],
+	strands: [1, 24, 1],
+	part: [0, 1, SHARE],
+	vary: [0, 1, SHARE],
+	fold: [0, 2, SHARE],
+	run: [0, 200, STUDS],
+	rows: [3, 60, 1],
+	thick: [0.05, 100, STUDS],
+	foamAt: [0, 1, SHARE],
+	splash: [0, 80, 1],
+	leap: [0.05, 200, STUDS],
+	ripples: [0, 8, 1],
+} as const satisfies Record<string, Range>;
+export const FALL_CURVES = {
+	width: [0, 20, SHARE],
+	thick: [0.05, 100, STUDS],
+} as const satisfies Record<keyof FallCurves, Range>;
+export const RIPPLES_RANGES = {
+	rings: [1, 24, 1],
+	first: [0, 2000, STUDS],
+	gap: [0.05, 500, STUDS],
+	width: [0.05, 200, STUDS],
+	thin: [0, 1, SHARE],
+	broken: [0, 0.95, SHARE],
+	vary: [0, 1, SHARE],
+	piece: [0.2, 200, STUDS],
+	open: [0, 80, DEGREES],
+	thick: [0.05, 100, STUDS],
+} as const satisfies Record<string, Range>;
+export const SWELL_RANGES = {
+	high: [0, 500, STUDS],
+	long: [0.5, 2000, STUDS],
+	way: [-3600, 3600, DEGREES],
+	sharp: [0, 1, SHARE],
+	vary: [0, 1, SHARE],
+	piece: [0.2, 200, STUDS],
+	thick: [0.05, 100, STUDS],
+	foamAt: [0, 1, SHARE],
+} as const satisfies Record<string, Range>;
+
+/** What every kind of water has after its numbers. */
+function waterLook(s: Loose, start: WaterLook) {
+	return {
+		...dyes(s, start),
+		foam: s.foam === undefined ? start.foam : colour(s.foam, "The foam's colour"),
+		...clearness(s),
+	};
+}
+
+/** How much is seen through a shape, where it says. */
+function clearness(s: Loose): { transparency?: number } {
+	const v = s.transparency === undefined ? 0 : number(s.transparency, T, "How clear it is");
+	return v ? { transparency: v } : {};
+}
+
+function waterPoints(v: unknown, least: number): WaterPoint[] {
+	return list(v, [least, FLOW_COUNTS.points[1]], "Points").map((one) => {
+		const q = object(one, "A point");
+		return {
+			p: vec(q.p, PLACE, "A point"),
+			...(flag(q.sharp, false, "A corner") ? { sharp: true } : {}),
+		};
+	});
+}
+const closedIn = (from: Loose) => (flag(from.closed, false, "Closed") ? { closed: true } : {});
+
+function waveOf(from: Loose): WaveShape {
+	const s = object(from.s ?? {}, "The style");
+	const curves = s.curves === undefined ? undefined : curvesOf(s.curves, WAVE_CURVES);
+	return {
+		type: "wave",
+		pts: waterPoints(from.pts, 2),
+		...closedIn(from),
+		s: {
+			...numbersOf(s, WAVE_RANGES, WAVE_STYLE),
+			breaks:
+				s.breaks === undefined
+					? WAVE_STYLE.breaks
+					: oneOf(s.breaks, ["left", "right"], "The side it breaks to"),
+			...waterLook(s, WAVE_STYLE),
+			...(curves ? { curves } : {}),
+		},
+	};
+}
+
+function fallOf(from: Loose): FallShape {
+	const s = object(from.s ?? {}, "The style");
+	const curves = s.curves === undefined ? undefined : curvesOf(s.curves, FALL_CURVES);
+	const way = from.way === undefined ? ([0, 0, 1] as Vec) : vec(from.way, AXIS, "The way it falls");
+	return {
+		type: "fall",
+		pts: waterPoints(from.pts, 1),
+		way: Math.hypot(way[0], way[2]) < 1e-3 ? [0, 0, 1] : way,
+		s: {
+			...numbersOf(s, FALL_RANGES, FALL_STYLE),
+			...waterLook(s, FALL_STYLE),
+			...(curves ? { curves } : {}),
+		},
+	};
+}
+
+function ripplesOf(from: Loose): RipplesShape {
+	const s = object(from.s ?? {}, "The style");
+	return {
+		type: "ripples",
+		pts: waterPoints(from.pts, 1),
+		...closedIn(from),
+		s: { ...numbersOf(s, RIPPLES_RANGES, RIPPLES_STYLE), ...waterLook(s, RIPPLES_STYLE) },
+	};
+}
+
+function swellOf(from: Loose): SwellShape {
+	const s = object(from.s ?? {}, "The style");
+	const far: Range = [0.1, 5000, STUDS];
+	const edge = from.edge === undefined || from.edge === null ? undefined : outlineOf(from.edge);
+	return {
+		type: "swell",
+		rx: number(from.rx, far, "How wide it is"),
+		rz: number(from.rz, far, "How deep it is"),
+		...(edge && !(edge.kind === "round" && !edge.rot) ? { edge } : {}),
+		s: { ...numbersOf(s, SWELL_RANGES, SWELL_STYLE), ...waterLook(s, SWELL_STYLE) },
+	};
+}
+
 /** Three axes, square to each other and right-handed, or a refusal. */
 function axesOf(v: unknown): [Vec, Vec, Vec] {
 	if (!Array.isArray(v) || v.length !== 3) return refuse("The turning is not three axes");
@@ -803,10 +1306,20 @@ function axesOf(v: unknown): [Vec, Vec, Vec] {
 }
 
 /** Every kind of shape there is. */
-export const SHAPE_TYPES = ["path", "rings", "blocks"] as const;
+export const SHAPE_TYPES = ["path", "rings", "blocks", "wave", "fall", "ripples", "swell"] as const;
 
 const isStill = (r: readonly Vec[]) =>
 	r.every((axis, i) => axis.every((v, j) => v === (i === j ? 1 : 0)));
+
+const READERS: { [K in FlowShape["type"]]: (from: Loose) => Extract<FlowShape, { type: K }> } = {
+	path: pathOf,
+	rings: ringsOf,
+	blocks: blocksOf,
+	wave: waveOf,
+	fall: fallOf,
+	ripples: ripplesOf,
+	swell: swellOf,
+};
 
 /**
  * `value`, an object or its JSON, as a shape every number of which is rounded
@@ -832,8 +1345,7 @@ export function readRecipe(
 				return { problem: "The recipe was made by a newer Roswaal than this one" };
 		}
 		const type = oneOf(held.type, SHAPE_TYPES, "The shape");
-		const shape: FlowShape =
-			type === "path" ? pathOf(held) : type === "rings" ? ringsOf(held) : blocksOf(held);
+		const shape: FlowShape = READERS[type](held);
 		const o = held.o === undefined ? undefined : vec(held.o, PLACE, "Its place");
 		const r = held.r === undefined ? undefined : axesOf(held.r);
 		const piv = held.piv ? vec(held.piv, PLACE, "Its pivot") : undefined;

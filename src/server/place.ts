@@ -108,14 +108,22 @@ export const PLACE_BACKUPS = ".roswaal/backups";
  */
 export const PLACES_DIR = ".roswaal/places";
 
+/** Where a model file brought into a project to be worked on is kept. */
+export const MODELS_DIR = "models";
+
 /** A name for `base` in .roswaal/places that nothing has yet: "place copy 2.rbxl". */
-export async function freePlaceName(root: string, base: string): Promise<string> {
+export function freePlaceName(root: string, base: string): Promise<string> {
+	return freeFileName(root, PLACES_DIR, base);
+}
+
+/** A name for `base` in the project's folder `dir` that nothing has yet, numbered from 2. */
+export async function freeFileName(root: string, dir: string, base: string): Promise<string> {
 	const dot = base.lastIndexOf(".");
 	const stem = dot > 0 ? base.slice(0, dot) : base;
 	const ext = dot > 0 ? base.slice(dot) : ".rbxl";
 	for (let n = 1; ; n++) {
 		const name = n === 1 ? `${stem}${ext}` : `${stem} ${n}${ext}`;
-		const at = `${PLACES_DIR}/${name}`;
+		const at = dir === "." || dir === "" ? name : `${dir}/${name}`;
 		if (!(await exists(safeJoin(root, at)))) return at;
 	}
 }
@@ -135,7 +143,7 @@ export async function writePlaceFile(
 ): Promise<string | undefined> {
 	let backup: string | undefined;
 	if (backUp) {
-		const ext = /\.rbxlx?$/i.exec(file)?.[0] ?? "";
+		const ext = /\.rbx[lm]x?$/i.exec(file)?.[0] ?? "";
 		const base = path.posix.basename(file, ext);
 		// The time where the developer is, as they would read it off their clock.
 		const two = (n: number) => String(n).padStart(2, "0");

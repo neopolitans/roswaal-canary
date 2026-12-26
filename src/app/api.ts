@@ -40,12 +40,13 @@ import type { ImportReport } from "../core/import/fromLuau.js";
 import type { ImportMode, Rewrites, TopLevelLocals } from "../core/import/modes.js";
 import type { LuaurcSource } from "../core/luaurc.js";
 import type { InstanceLocation, MapDiagnostic, NodeMap } from "../core/nodemap.js";
+import { isModelFile, stampFile } from "../core/rbx/modelName.js";
 import type { NodeDef, NodeScript, RoswaalConfig, ScriptClass, Target } from "../core/schema.js";
 import type { ExportedFunction } from "../core/scriptCalls.js";
 import type { SyncbackPreview } from "../core/syncback.js";
 import type { TypeField } from "../core/typeFields.js";
 import { keyedEventStream } from "./keyedEvents.js";
-import { notePlaceSave } from "./placeSave.js";
+import { forgetPlaceSaves, type ModelFacts, notePlaceSave } from "./placeSave.js";
 import type { RenameTarget } from "./renameInPlace.js";
 import { askingForScene, sceneTaken } from "./sceneCarry.js";
 
@@ -159,6 +160,8 @@ export type PlaceTree =
 			unsaved?: boolean;
 			/** The file changed on disk since those edits began. */
 			diskChanged?: boolean;
+			/** On a model file opened by itself. */
+			model?: ModelFacts;
 	  };
 
 /**
@@ -480,9 +483,14 @@ export interface PlaceWritten {
 	diskChanged?: boolean;
 }
 
-/** An answer about the place, read for whether it has edits waiting, and handed on. */
+/** An answer about the place, read for whether the file it is of has edits waiting, and handed on. */
 function noted<T extends object>(answer: T): T {
-	notePlaceSave(answer as { unsaved?: boolean; diskChanged?: boolean });
+	const { stamp } = answer as { stamp?: unknown };
+	const file = typeof stamp === "string" ? stampFile(stamp) : "";
+	notePlaceSave(
+		answer as { unsaved?: boolean; diskChanged?: boolean },
+		isModelFile(file) ? file : null,
+	);
 	return answer;
 }
 
@@ -657,8 +665,8 @@ const request = apiRequest;
  * is open, which its answer then carries to the view. See `sceneCarry.ts`.
  */
 const change = <T extends object>(url: string, body: object): Promise<T> => {
-	const asked = askingForScene(url);
-	const { data } = body as { data?: unknown };
+	const { data, stamp } = body as { data?: unknown; stamp?: unknown };
+	const asked = askingForScene(url, typeof stamp === "string" ? stamp : undefined);
 	const sent =
 		data instanceof Uint8Array
 			? postBinary<T>(asked.url, { ...body, data: handOver(data) })
@@ -669,6 +677,7 @@ const change = <T extends object>(url: string, body: object): Promise<T> => {
 export const api = {
 	/** Called whenever a project is opened, so writes can be guarded. */
 	setProjectRoot: (root: string | null) => {
+		if (root !== projectRoot) forgetPlaceSaves();
 		projectRoot = root;
 	},
 	/** The open project's root, for what is remembered per project. */
@@ -823,10 +832,27 @@ export const api = {
 	 */
 	addPlaceFile: (fileName: string, data: Uint8Array) =>
 		postBinary<{ file: string }>("/api/place/import", { fileName, data: handOver(data) }),
-	/** The place as a tree of names and classes, for the DataModel browser. */
-	place: () =>
-		request<PlaceTree>("/api/place").then((tree) => {
-			notePlaceSave(tree.file === null ? {} : tree);
+	/**
+	 * A model file the developer has, kept in the project's `models` folder:
+	 * the file it is there. Its bytes are given up, as `addPlaceFile`'s are.
+	 */
+	addModelFile: (fileName: string, data: Uint8Array) =>
+		postBinary<{ file: string }>("/api/model/add", { fileName, data: handOver(data) }),
+	/** The model file `stamp` is a version of, as a save would write it. */
+	modelBytes: (stamp: string) =>
+		post<{ name: string; data: Uint8Array<ArrayBuffer> }>("/api/model/bytes", {
+			file: stampFile(stamp),
+			stamp,
+		}),
+	/**
+	 * The place as a tree of names and classes, for the DataModel browser, or
+	 * the model file `model` opened as one.
+	 */
+	place: (model: string | null = null) =>
+		request<PlaceTree>(
+			model === null ? "/api/place" : `/api/place?file=${encodeURIComponent(model)}`,
+		).then((tree) => {
+			notePlaceSave(tree.file === null ? {} : tree, model);
 			return tree;
 		}),
 	/**
@@ -835,9 +861,11 @@ export const api = {
 	 * held, another version with the same outline is not sent it again
 	 * either: the place is answered whole, with the outline given.
 	 */
-	placeIfChanged: (known: string, outline?: PlaceOutline) =>
+	placeIfChanged: (known: string, outline?: PlaceOutline, model: string | null = null) =>
 		request<PlaceTree | PlaceSame | PlaceSameOutline>(
-			`/api/place?known=${encodeURIComponent(known)}${outline ? "&outline=held" : ""}`,
+			`/api/place?known=${encodeURIComponent(known)}${outline ? "&outline=held" : ""}${
+				model === null ? "" : `&file=${encodeURIComponent(model)}`
+			}`,
 		).then((answer): PlaceTree | PlaceSame => {
 			let tree: PlaceTree | PlaceSame;
 			// Another version with the outline held: the place whole, that outline in it.
@@ -845,7 +873,7 @@ export const api = {
 				const { sameOutline: _same, ...rest } = answer;
 				tree = { ...rest, outline };
 			} else tree = answer as PlaceTree | PlaceSame;
-			notePlaceSave(tree.file === null ? {} : tree);
+			notePlaceSave(tree.file === null ? {} : tree, model);
 			return tree;
 		}),
 	/**
@@ -858,11 +886,29 @@ export const api = {
 			// Settings › DataModel › Fast Export.
 			fast: readPreferences().fastExport,
 		}).then(noted),
-	/** Lets the place's unsaved edits go: the place is the file again. */
-	placeRevert: () =>
-		post<Extract<PlaceTree, { stamp: string }>>("/api/place/revert", {}).then(noted),
+	/**
+	 * Writes a model file open by itself, at the version `stamp`, which has to
+	 * be the host's: over itself, or as a `copy` beside it, whose name comes
+	 * back. Refused with code `model-unread` where it holds what is not read,
+	 * and `place-changed-on-disk` as `placeSave` is, unless `overwrite`.
+	 */
+	modelSave: (stamp: string, how: { overwrite?: boolean; copy?: boolean } = {}) =>
+		post<Extract<PlaceTree, { stamp: string }> & { backup?: string; copy?: string }>(
+			"/api/place/save",
+			{ file: stampFile(stamp), stamp, ...how },
+		).then(noted),
+	/** Lets the place's unsaved edits go, or a model file's: it is the file again. */
+	placeRevert: (model: string | null = null) =>
+		post<Extract<PlaceTree, { stamp: string }>>(
+			"/api/place/revert",
+			model === null ? {} : { file: model },
+		).then(noted),
 	/** Keeps the unsaved edits over a file changed on disk: the next save writes over it. */
-	placeKeep: () => post<Extract<PlaceTree, { stamp: string }>>("/api/place/keep", {}).then(noted),
+	placeKeep: (model: string | null = null) =>
+		post<Extract<PlaceTree, { stamp: string }>>(
+			"/api/place/keep",
+			model === null ? {} : { file: model },
+		).then(noted),
 	/** The services the project's Luau reaches, for which DataModel lists. */
 	placeServices: () => request<{ used: string[] }>("/api/place/services"),
 	/** One instance of the place, its properties as text. */

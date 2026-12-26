@@ -143,8 +143,12 @@ export async function renameEntry(
 	newName: string,
 ): Promise<string> {
 	assertEditable(project, relPath, "rename anything");
-	const clean = newName.replace(/[\\/:*?"<>|]/g, "").trim();
-	if (clean === "") throw new UserError("A name cannot be empty.");
+	const typed = newName.replace(/[\\/:*?"<>|]/g, "").trim();
+	if (typed === "") throw new UserError("A name cannot be empty.");
+	// A place or a model typed without its ending is still one: without it,
+	// nothing would open the file again, or list it.
+	const ending = /\.rbx[lm]x?$/i;
+	const clean = ending.test(typed) ? typed : typed + (ending.exec(relPath)?.[0] ?? "");
 
 	const source = entryPath(project.root, relPath);
 	const destRel = path.posix.join(path.posix.dirname(toPosix(relPath)), clean);

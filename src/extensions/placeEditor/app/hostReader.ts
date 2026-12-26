@@ -105,11 +105,15 @@ export function hostReader(deps: HostReaderDeps): HostReader {
 		if (was?.stamp === tree.stamp) return same();
 		const scene = await deps.placeScene(tree.stamp, was ?? undefined);
 		if (!current()) return;
-		await scenes.draw(
+		const drawn = await scenes.draw(
 			from,
 			{ file: tree.file, stamp: tree.stamp, scene, outline: tree.outline },
 			current,
 		);
+		// A change to the file shown before this one was answered meanwhile, and
+		// its scene taken: read again, as nothing else would.
+		if (!drawn && current() && scenes.current?.file !== tree.file)
+			again ??= { how: "changed", stamp: null };
 	};
 	// One reading at a time: asked for again meanwhile, it is read once more after.
 	const run = (how: Reading, stamp: string | null): void => {

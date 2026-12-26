@@ -187,6 +187,14 @@ export interface Preferences {
 	 */
 	wheel: WheelChoice;
 	/**
+	 * Show keys: the keys and gestures that do something now, over the work.
+	 * While something is held by default: calm until Shift is held, and then it
+	 * says what Shift does, which nothing on the page gave away.
+	 */
+	showKeys: ShowKeys;
+	/** The corner it is in. The left, clear of a right hand on a pen display. */
+	showKeysSide: "left" | "right";
+	/**
 	 * Two fingers on a trackpad turn the 3D view the other way: sideways, and up
 	 * and down, each on its own. MacBooks disagreed about both (the author, 20
 	 * and 23 Dec 2026), so it is the hand on the trackpad that decides.
@@ -488,6 +496,14 @@ export const ACTION_ROW_CHOICES: { value: ActionRowStyle; label: string; what: s
 	{ value: "unified", label: "Unified", what: "All in one bar." },
 ];
 
+export type ShowKeys = "off" | "held" | "always";
+
+export const SHOW_KEYS_CHOICES: { value: ShowKeys; label: string; what: string }[] = [
+	{ value: "off", label: "Off", what: "Press ? to turn it on." },
+	{ value: "held", label: "While held", what: "Hold a key to see what it does." },
+	{ value: "always", label: "Always", what: "What you can press now." },
+];
+
 export type WheelChoice = "auto" | "zoom" | "pan";
 
 export const WHEEL_CHOICES: { value: WheelChoice; label: string; what: string }[] = [
@@ -572,6 +588,8 @@ export const DEFAULTS: Preferences = {
 	menuRow: null,
 	treeRow: null,
 	wheel: "auto",
+	showKeys: "held",
+	showKeysSide: "left",
 	flipOrbitX: false,
 	flipOrbitY: false,
 	actionLabels: "icons",
@@ -764,6 +782,10 @@ export function readPreferences(): Preferences {
 		wheel: WHEEL_CHOICES.some((c) => c.value === stored.wheel)
 			? (stored.wheel as WheelChoice)
 			: DEFAULTS.wheel,
+		showKeys: SHOW_KEYS_CHOICES.some((c) => c.value === stored.showKeys)
+			? (stored.showKeys as ShowKeys)
+			: DEFAULTS.showKeys,
+		showKeysSide: stored.showKeysSide === "right" ? "right" : DEFAULTS.showKeysSide,
 		// `invertOrbit` turned both, until 1.1.0-rc.30.
 		flipOrbitX: boolOf(stored.flipOrbitX, before.invertOrbit, DEFAULTS.flipOrbitX),
 		flipOrbitY: boolOf(stored.flipOrbitY, before.invertOrbit, DEFAULTS.flipOrbitY),
@@ -858,4 +880,29 @@ export function writePreferences(prefs: Preferences): void {
 	} catch {
 		// Nothing useful to do: the setting applied to this session either way.
 	}
+	// Later, as this is called while React works out its next state.
+	if (written.size > 0) queueMicrotask(() => written.forEach((heard) => heard()));
+}
+
+const written = new Set<() => void>();
+
+/** Heard after this window writes them, or another one does. */
+export function onPreferencesWritten(heard: () => void): () => void {
+	const elsewhere = (e: StorageEvent) => {
+		if (e.key === null || e.key === KEY) heard();
+	};
+	written.add(heard);
+	addEventListener("storage", elsewhere);
+	return () => {
+		written.delete(heard);
+		removeEventListener("storage", elsewhere);
+	};
+}
+
+/**
+ * Has the pages holding a copy of them read them again, after a write that
+ * came from none of them: as another window's write does (`preferenceSync.ts`).
+ */
+export function tellPreferences(): void {
+	dispatchEvent(new StorageEvent("storage", { key: KEY }));
 }

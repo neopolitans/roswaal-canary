@@ -252,6 +252,7 @@ function made(
 function pieceName(f: FlowShape, kind: number): string {
 	if (kind & LINING) return "Lining";
 	if (f.type === "blocks") return "Block";
+	if (f.type !== "path" && f.type !== "rings") return SHAPE_NAMES[f.type];
 	const shape = f.type === "path" ? f.s.shape : "plate";
 	if (shape === "plate") return (kind & FORM) === WEDGE ? "Wedge" : "Plate";
 	if (shape === "round" && (kind & FORM) === BALL) return "Bend";
@@ -691,7 +692,10 @@ export function readFlow(model: RbxInstance): FlowMade | { problem: string } | n
 	const having = (prop: string, was: unknown) =>
 		pieces.filter((part) => {
 			const value = part.props.get(prop)?.value;
-			return value !== undefined && value !== was;
+			if (value === undefined || value === was) return false;
+			// An XML place writes a number short of its last digit.
+			const near = typeof value === "number" && typeof was === "number";
+			return !(near && Math.abs(value - was) < 1e-6);
 		}).length;
 	for (const [prop, was, words] of [
 		...KEPT,

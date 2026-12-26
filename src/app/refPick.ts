@@ -96,12 +96,14 @@ export function useRefPick(): RefPick | null {
  * (`refWithin`, a Model's PrimaryPart), only those inside `owner`.
  */
 export function refAccepts(
-	outline: Pick<PlaceOutline, "classes" | "nodes">,
+	outline: Pick<PlaceOutline, "classes" | "nodes" | "model">,
 	edit: Pick<PropertyEdit, "refClass" | "refWithin">,
 	owner?: number,
 ): (index: number) => boolean {
 	return (index) => {
 		const node = outline.nodes[index];
+		// A model file's own row is not an instance in it: see `placeFile.ts`.
+		if (outline.model && index === 0) return false;
 		if (!node || !isSubclassOf(outline.classes[node[0]], edit.refClass)) return false;
 		if (!edit.refWithin || owner === undefined) return true;
 		for (let at = index; at >= 0; at = outline.nodes[at]?.[2] ?? -1) if (at === owner) return true;

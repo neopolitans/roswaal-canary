@@ -50,6 +50,7 @@ import { useRoswaalObjects, useSketchbookEffect } from "../../../app/roswaalObje
 import { SliderField } from "../../../app/SliderField.jsx";
 import { setSceneTaker } from "../../../app/sceneCarry.js";
 import { InfoButton, matches } from "../../../app/settingsParts.jsx";
+import { offerKeySurface } from "../../../app/showkeys/surfaces.js";
 import type { SliderRange } from "../../../app/sliderRange.js";
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { VERSION } from "../../../cli/version.js";
@@ -211,6 +212,7 @@ import {
 	type RenderSettings,
 	type RenderStats,
 } from "./viewport/view.js";
+import { viewGestures, viewWhere } from "./viewport/viewGestures.js";
 import {
 	type AddUnderAction,
 	addUnderSection,
@@ -298,6 +300,17 @@ export function Viewport({
 		if (!holder.current) return;
 		return controller.mount({ holder: holder.current });
 	}, [controller]);
+	useEffect(
+		() =>
+			offerKeySurface({
+				element: () => holder.current,
+				main: true,
+				subscribe: controller.subscribe,
+				doing: () => controller.keysNow().dragging !== null,
+				gestures: (ask) => viewGestures(viewWhere(controller), ask),
+			}),
+		[controller],
+	);
 	useEffect(
 		() => offerViewMemory(() => controller.renderStats()?.memory?.total ?? null),
 		[controller],

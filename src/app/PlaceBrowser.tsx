@@ -119,6 +119,7 @@ import {
 	parentUnder,
 	setPlaceInserter,
 	spotFor,
+	TOUCH_SCREEN,
 	takePendingInsert,
 } from "./insertObject.js";
 import { asMenuEntries } from "./instanceMenu.js";
@@ -269,6 +270,9 @@ import {
 	serviceChoices,
 	serviceGroup,
 } from "./servicePicker.js";
+import type { Ask, Gesture } from "./showkeys/gestures.js";
+import { placeNow, treeGestures } from "./showkeys/placeGestures.js";
+import { offerKeySurface } from "./showkeys/surfaces.js";
 import { type SliderRange, sliderRange, typedValue } from "./sliderRange.js";
 import { showToast } from "./Toast.jsx";
 import type { Dialogs } from "./useDialogs.js";
@@ -1472,6 +1476,32 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	// Whether the rows have the keys: the last click or focus went to them.
 	// They take no focus themselves, so there is none to ask.
 	const inTree = useRef(false);
+	// What Show keys says of the rows, while the pointer is over them.
+	const keysSaid = useRef<(ask: Ask) => Gesture[]>(() => []);
+	keysSaid.current = (ask) => {
+		const { items } = selection;
+		const nodes = place?.outline.nodes;
+		const last = items.at(-1);
+		return treeGestures(
+			{
+				picked: items.length,
+				renames: last !== undefined && nodes?.[last] !== undefined && nodes[last][2] !== -1,
+				ungroups: place !== null && ungroups(place.outline, items),
+				touch: matchMedia(TOUCH_SCREEN).matches,
+				...placeNow(),
+			},
+			ask,
+		);
+	};
+	useEffect(
+		() =>
+			offerKeySurface({
+				element: () => treeRef.current,
+				main: false,
+				gestures: (ask) => keysSaid.current(ask),
+			}),
+		[],
+	);
 	useEffect(() => {
 		const note = (e: Event) => {
 			inTree.current = e.target instanceof Node && treeRef.current?.contains(e.target) === true;

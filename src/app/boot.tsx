@@ -27,12 +27,14 @@ import { installFavicon } from "./logo.jsx";
 import { PageHost } from "./pageHost.jsx";
 import { installPageZoomGuard } from "./pageZoom.js";
 import { readPreferences } from "./preferences.js";
+import { ShowKeys } from "./showkeys/ShowKeys.jsx";
 import { applyChrome, applyTheme, findTheme } from "./theme.js";
 import { installTouchGestures } from "./touch.js";
 import { learnWindowsOnArm } from "./windowsOnArm.js";
 import "./theme.css";
 import "./tiled.css";
 import "./isolate.css";
+import "./showkeys/showkeys.css";
 
 export function bootEditor(): void {
 	// A browser below the floor keeps the words browserFloor.ts put up.
@@ -122,6 +124,7 @@ export function bootEditor(): void {
 						</ErrorBoundary>
 					)}
 				/>
+				<ShowKeys />
 			</StrictMode>,
 		),
 	);

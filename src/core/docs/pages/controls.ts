@@ -485,6 +485,7 @@ export function controlsPage(): DocPage {
 				rows: [
 					["Drag a variable from the panel", "Get Variable"],
 					["`Ctrl` while dropping it", "Set Variable instead"],
+					["Drag a type from the Types list", "Declare Local, or Cast with `Ctrl`"],
 					["Drag a file from the project tree", "Offers what can be done with it"],
 					["Double-click a `.nodescript` in the tree", "Open it"],
 					["Double-click an instance in DataModel", "Open it in Properties"],

@@ -22,7 +22,7 @@ export const APP = actions("any", {
 		name: "Show keys",
 		icon: "keyboard",
 		words: ["shortcuts", "hints", "what can I press"],
-		keys: [],
+		keys: ["?"],
 	},
 	projects: { name: "Projects", icon: "folderOpen", words: ["home", "open", "recent"], keys: [] },
 	newProject: { name: "New project", icon: "plus", words: ["start", "create"], keys: [] },

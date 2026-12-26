@@ -9,9 +9,9 @@ import { VIEW } from "../../../../app/actions/place.js";
 import { heldMove } from "../../../../app/heldView.js";
 
 export type Tool = "select" | "move" | "rotate" | "scale";
-/** Each with its name and its key. */
+/** Each with its name. */
 export const TOOLS = (["select", "move", "rotate", "scale"] as const).map(
-	(id) => [id, VIEW[id].name, VIEW[id].keys[0]] as const,
+	(id) => [id, VIEW[id].name] as const,
 );
 
 /**

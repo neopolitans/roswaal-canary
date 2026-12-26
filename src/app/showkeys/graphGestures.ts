@@ -6,6 +6,7 @@
 
 import type { Actions } from "../actions/action.js";
 import { GRAPH, type GraphKey, MAP, type MapKey } from "../actions/graph.js";
+import { keysOf } from "../actions/keys.js";
 import {
 	addsToGraph,
 	addsToMap,
@@ -105,7 +106,9 @@ function keyGestures<K extends GraphKey>(
 	for (const id of Object.keys(table) as K[]) {
 		if (!works(id)) continue;
 		const action = table[id];
-		const { mods, cap } = pressOf(action.keys[0], ask.mac);
+		const written = keysOf(action, false)[0];
+		if (!written) continue;
+		const { mods, cap } = pressOf(written, ask.mac);
 		const quiet = !AT_REST.has(id) || selected === 0;
 		const say =
 			id === "comment" && selected > 0 ? "Comment round them" : (action.say ?? action.name);

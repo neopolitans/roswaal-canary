@@ -36,13 +36,17 @@ export interface Action {
 	/** What else a person might call it, its old names among them: the search knows it by these. */
 	words?: readonly string[];
 	where: Where;
+	/** Where else it is heard: Fit all in Sculpt too. */
+	also?: readonly Where[];
 	/** The keys that ask for it, the one to say first. */
 	keys: readonly Key[];
 	/** The same on a Mac, where they differ. */
 	mac?: readonly Key[];
 	/** The one a button's hint says, where it is not the first. */
 	tip?: Key;
-	/** Held with its key, these change nothing. */
+	/** Each key is one way of it, held: shown, and not changed. */
+	held?: true;
+	/** Held with its key, these change nothing, unless that is another's own key. */
 	loose?: readonly Held[];
 	/** It takes a number, given with it or asked for. */
 	number?: { of: string; min: number; max: number; first: number; percent?: true };

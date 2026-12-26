@@ -60,6 +60,7 @@ import {
 import { AddPackageDialog, realmLanding } from "./AddPackageDialog.jsx";
 import { AliasDocument } from "./AliasDocument.jsx";
 import { AnalysisPill } from "./AnalysisPill.jsx";
+import type { Where } from "./actions/action.js";
 import { GRAPH } from "./actions/graph.js";
 import { hint, withKey } from "./actions/keys.js";
 import { APP, GRAPH_MORE } from "./actions/more.js";
@@ -4177,6 +4178,12 @@ export function App() {
 			else setPlaceSeen(true);
 		},
 	});
+	/** Where the person is, for Settings › Keys to begin with. */
+	const keysFrom = (): Where => {
+		if (!placeDoc) return mapDoc ? "map" : "graph";
+		const { shaping, sketching } = viewport?.getState() ?? {};
+		return shaping ? "sculpt" : sketching ? "sketch" : "place";
+	};
 	/** What can be done now, for the search for an action. */
 	const offersNow = (): Offers => ({
 		...windowOffers("editor", {
@@ -5421,7 +5428,13 @@ export function App() {
 					onPreviewClose={() => setPreviewOpen(false)}
 					settings={
 						settingsOpen
-							? { root: project.root, config: project.config, prefs, at: settingsAt }
+							? {
+									root: project.root,
+									config: project.config,
+									prefs,
+									at: settingsAt,
+									from: keysFrom(),
+								}
 							: null
 					}
 					onConfig={(patch) => void setConfig(patch)}

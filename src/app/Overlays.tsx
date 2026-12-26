@@ -33,6 +33,7 @@
 import type { InstanceLocation } from "../core/nodemap.js";
 import type { Registry } from "../core/nodes/index.js";
 import type { Literal, NodeConfig, NodeDef, NodeScript, RoswaalConfig } from "../core/schema.js";
+import type { Where } from "./actions/action.js";
 import { Dialog, type PendingDialog } from "./Dialog.jsx";
 import { Menu } from "./Menu.jsx";
 import { NodeActionMenu, type NodeMenuTarget } from "./NodeActionMenu.jsx";
@@ -104,6 +105,8 @@ export interface OverlaysProps {
 		prefs: Preferences;
 		/** Opened at this page, with this setting marked: a Read-only button's. */
 		at?: SettingsAt;
+		/** Where the person was, for Keys to begin with. */
+		from?: Where;
 	} | null;
 	onConfig: (patch: Partial<RoswaalConfig>) => void;
 	onPrefs: (patch: Partial<Preferences>) => void;
@@ -148,6 +151,7 @@ export function Overlays(props: OverlaysProps) {
 					initialTab={props.settings.at?.tab as SettingsPanelProps["initialTab"]}
 					mark={props.settings.at?.mark}
 					look={props.settings.at?.look}
+					keysFrom={props.settings.from}
 				/>
 			)}
 

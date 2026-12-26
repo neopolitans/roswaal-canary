@@ -55,6 +55,7 @@ import {
 	type SettingDecl,
 	shownChoices,
 } from "../extensions/index.js";
+import type { Where } from "./actions/action.js";
 import { withKey } from "./actions/keys.js";
 import { ColourSwatches } from "./ColourSwatches.jsx";
 import { PEN_WAYS, setColourPrefs, useColourPrefs, WHEELS } from "./colourPrefs.js";
@@ -62,6 +63,8 @@ import { cx } from "./cx.js";
 import { ErrorBoundary } from "./ErrorBoundary.jsx";
 import { isChanged, type SettingValue, useExtension } from "./extensionSettings.js";
 import { Icon } from "./icons.jsx";
+import { KeysPage } from "./KeysPage.jsx";
+import { keyboardHere, useKeyboardHere } from "./keyboardHere.js";
 import { BundledNotices, LicenceDetail } from "./LicenceView.jsx";
 import { LAYER } from "./layers.js";
 import { MenuRowSetting } from "./MenuRowSetting.jsx";
@@ -101,6 +104,7 @@ const PAGES = [
 	{ id: "compiling", title: "Compiling", keeper: "project" },
 	{ id: "packs", title: "Node packs", keeper: "project" },
 	{ id: "roblox", title: "Roblox account", keeper: "browser" },
+	{ id: "keys", title: "Keys", keeper: "browser" },
 	{ id: "canvas", title: "Canvas", keeper: "browser" },
 	{ id: "nodes", title: "Nodes", keeper: "browser" },
 	{ id: "workspace", title: "Workspace", keeper: "browser" },
@@ -141,7 +145,17 @@ const KEEPERS: Record<Keeper, { title: string; sub?: string }> = {
  */
 const OFFERED: Record<SettingsScope, readonly PageId[]> = {
 	editor: PAGES.map((page) => page.id),
-	designer: ["canvas", "nodes", "workspace", "themes", "docs", "experimental", "made", "licences"],
+	designer: [
+		"keys",
+		"canvas",
+		"nodes",
+		"workspace",
+		"themes",
+		"docs",
+		"experimental",
+		"made",
+		"licences",
+	],
 	docs: ["themes", "docs", "made", "licences"],
 };
 
@@ -176,6 +190,8 @@ export interface SettingsPanelProps {
 	mark?: string;
 	/** What it opens with looked for, as its search has it. */
 	look?: string;
+	/** What Keys begins with: where the person was. */
+	keysFrom?: Where;
 	/** The window it is in; the editor's, unless said. */
 	scope?: SettingsScope;
 	/** The editor's address, for the docs' note saying the rest is there. */
@@ -183,9 +199,17 @@ export interface SettingsPanelProps {
 }
 
 /** The pages a window offers, in order: its scope's, less the project's where there is none. */
-export function settingsPages(scope: SettingsScope, hasProject: boolean) {
+export function settingsPages(
+	scope: SettingsScope,
+	hasProject: boolean,
+	keyboard = keyboardHere(),
+) {
 	return PAGES.filter(
-		(page) => OFFERED[scope].includes(page.id) && (page.keeper !== "project" || hasProject),
+		(page) =>
+			OFFERED[scope].includes(page.id) &&
+			(page.keeper !== "project" || hasProject) &&
+			// With no keyboard there is nothing on it to press.
+			(page.id !== "keys" || keyboard),
 	);
 }
 
@@ -206,7 +230,11 @@ export function openingPage(
 		ids.add(`ext:${manifest.id}`);
 		for (const page of manifest.pages) ids.add(`ext:${manifest.id}:${page.id}`);
 	}
-	return ([asked, last].find((id) => id && ids.has(id)) as TabId | undefined) ?? offered[0].id;
+	return (
+		([asked, last].find((id) => id && ids.has(id)) as TabId | undefined) ??
+		// Keys leads Node Design's list, and is seldom what is wanted first.
+		offered.filter((page) => page.id !== "keys")[0].id
+	);
 }
 
 const storage = typeof localStorage === "undefined" ? undefined : localStorage;
@@ -214,7 +242,7 @@ const storage = typeof localStorage === "undefined" ? undefined : localStorage;
 export function SettingsPanel(props: SettingsPanelProps) {
 	const { config, onConfig } = props;
 	const scope = props.scope ?? "editor";
-	const offered = settingsPages(scope, config !== undefined);
+	const offered = settingsPages(scope, config !== undefined, useKeyboardHere());
 	const extensions = extensionsFor(scope);
 	const [tab, setTab] = useState<TabId>(() =>
 		openingPage(scope, config !== undefined, props.initialTab, readSettingsPage(storage)),
@@ -274,6 +302,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
 						<RobloxAccountPage />
 					</Page>
 				);
+			case "keys":
+				return <KeysPage from={props.keysFrom ?? (scope === "designer" ? "design" : undefined)} />;
 			case "canvas":
 				return <CanvasSettings {...props} />;
 			case "nodes":

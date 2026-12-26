@@ -981,6 +981,7 @@ const SPEED_TITLE =
 export function Tile({
 	icon,
 	label,
+	short,
 	title,
 	on,
 	disabled,
@@ -992,6 +993,8 @@ export function Tile({
 }: {
 	icon: IconName;
 	label: string;
+	/** What it says under its glyph, where its name is too long for that. */
+	short?: string;
 	title: string;
 	on?: boolean;
 	disabled?: boolean;
@@ -1021,7 +1024,7 @@ export function Tile({
 				<Icon name={icon} size={22} />
 				{caret && <Icon name="chevron" size={9} className="vp-caret" />}
 			</span>
-			<span className="vp-tile-label">{label}</span>
+			<span className="vp-tile-label">{short ?? label}</span>
 			{keys && <KeyMark keys={keys} />}
 		</button>
 	);
@@ -1216,18 +1219,18 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 			</div>
 			<div className="side-strip tool-group vp-bar" role="toolbar" aria-label="Viewport">
 				<span className="vp-group" role="radiogroup" aria-label="Tool">
-					{TOOLS.map(([id, label, key]) => (
+					{TOOLS.map(([id, label]) => (
 						<Tile
 							key={id}
 							icon={TOOL_ICON[id]}
 							label={label}
 							title={
 								id === "select"
-									? `${label} (${key}); again for the camera alone`
+									? `${hint(label, VIEW[id])}; again for the camera alone`
 									: state.editable
 										? id === "scale" && state.pivotEdit
 											? `${label}. Not while Edit Pivot is on: Move's arrows and Rotate's rings move and turn the pivot`
-											: `${label} (${key}): ${TOOL_HINT[id]}`
+											: `${hint(label, VIEW[id])}: ${TOOL_HINT[id]}`
 										: `${label}. ${EDITING_OFF}`
 							}
 							role="radio"

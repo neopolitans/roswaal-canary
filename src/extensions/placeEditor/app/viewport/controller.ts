@@ -5,6 +5,8 @@
  * `Viewport` component lends it a canvas while the tab is in front.
  */
 
+import { heard } from "../../../../app/actions/keys.js";
+import { flyCode, HOLD } from "../../../../app/actions/place.js";
 import type { ColourSource } from "../../../../app/colourSource.js";
 import type { ColourPreview, EffectPreview } from "../../../../app/effectPreview.js";
 import { attachHeldView, heldZoom } from "../../../../app/heldView.js";
@@ -10046,9 +10048,10 @@ export class ViewportController {
 				// While a part is dragged, as in Studio: R turns it about the up axis, T
 				// tilts it, a quarter each press; Esc puts it back.
 				if (this.drag && !e.altKey) {
-					if (e.code === "KeyR" || e.code === "KeyT") {
+					const way = heard(e, { quarter: HOLD.quarter, tilt: HOLD.tilt });
+					if (way) {
 						e.preventDefault();
-						if (!e.repeat) this.turnDrag(e.code === "KeyR" ? "R" : "T");
+						if (!e.repeat) this.turnDrag(way === "quarter" ? "R" : "T");
 						return;
 					}
 					if (e.key === "Escape") {
@@ -10056,14 +10059,18 @@ export class ViewportController {
 						return;
 					}
 				}
-				if (FLY_KEYS[e.code] && !e.altKey) {
-					this.held.add(e.code);
+				const flies = flyCode(e.code);
+				if (flies && !e.altKey) {
+					this.held.add(flies);
 					this.fly();
 					return;
 				}
 				if (action) this.act(action);
 			},
-			up: (e: KeyboardEvent) => this.held.delete(e.code),
+			up: (e: KeyboardEvent) => {
+				const flies = flyCode(e.code);
+				if (flies) this.held.delete(flies);
+			},
 			blur: () => this.held.clear(),
 		};
 	}

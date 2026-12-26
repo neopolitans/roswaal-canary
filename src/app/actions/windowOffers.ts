@@ -1,5 +1,6 @@
 /** What of the editor's window and of its graph can be done now, for the search for an action. */
 
+import { keyboardHere } from "../keyboardHere.js";
 import { switchMode } from "../pageHost.jsx";
 import type { Page } from "../pages.js";
 import { showsAlways, toggleShowKeys } from "../showkeys/toggle.js";
@@ -24,13 +25,13 @@ export function windowOffers(
 	return {
 		...offersOf(APP, {
 			settings: { run: ({ text }) => does.onSettings(text) },
-			keys: { run: does.onKeys },
+			keys: keyboardHere() ? { run: does.onKeys } : undefined,
 			projects: { run: does.onProjects },
 			newProject: { run: does.onNewProject },
 			editor: to("editor"),
 			nodeDesign: to("designer"),
 			docs: to("docs"),
-			...(here === "docs"
+			...(here === "docs" || !keyboardHere()
 				? {}
 				: { showKeys: { on: showsAlways(), run: () => void toggleShowKeys() } }),
 		}),

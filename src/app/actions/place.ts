@@ -1,6 +1,7 @@
 /** What a place is asked by keys: its rows', and the 3D view's own. */
 
 import { actions } from "./action.js";
+import { keysOf } from "./keys.js";
 
 /** What is picked and the place itself, wherever the place has the keys. */
 export const PLACE = actions("place", {
@@ -58,7 +59,7 @@ export const PLACE = actions("place", {
 /**
  * The 3D view's own, by Studio's keys where it has them: Ctrl+1 to Ctrl+4 are
  * the browser's, for its tabs. What flies, and turns a part being dragged, is
- * held and not asked for.
+ * `HOLD`.
  */
 export const VIEW = actions("place", {
 	select: { name: "Select", icon: "vpSelect", words: ["pick", "pointer", "cursor"], keys: ["1"] },
@@ -89,31 +90,32 @@ export const VIEW = actions("place", {
 		keys: ["P"],
 	},
 	space: {
+		also: ["sculpt"],
 		name: "Object or world axes",
 		icon: "vpGlobe",
 		words: ["Global", "Object", "local", "world", "axes"],
 		keys: ["Ctrl+L"],
 	},
 	focus: {
+		also: ["sculpt"],
 		name: "Focus",
 		icon: "locate",
 		words: ["Frame the selection", "Bring it near", "zoom to", "find it", "look at"],
 		keys: ["F"],
-		loose: ["alt", "shift"],
 	},
 	fit: {
+		also: ["sculpt", "sketch"],
 		name: "Fit all",
 		icon: "fit",
 		words: ["Frame the whole place", "Show everything", "see it all", "zoom out"],
 		keys: ["Home"],
-		loose: ["alt", "shift"],
 	},
 	isolate: {
+		also: ["sculpt"],
 		name: "Isolate",
 		icon: "isolate",
 		words: ["Show it alone", "only this", "hide the rest", "solo"],
 		keys: ["/"],
-		loose: ["alt"],
 	},
 	clear: {
 		name: "Clear Selection",
@@ -130,3 +132,60 @@ export const VIEW = actions("place", {
 	},
 });
 export type ViewKey = keyof typeof VIEW;
+
+/** What is held for as long as it goes on, each key a way of its own. By place, as the hand lies. */
+export const HOLD = actions("place", {
+	fly: {
+		name: "Fly",
+		icon: "vpGlobe",
+		keys: ["W", "A", "S", "D"],
+		held: true,
+		also: ["sculpt", "sketch"],
+	},
+	rise: {
+		name: "Down and up",
+		icon: "vpGlobe",
+		keys: ["Q", "E"],
+		held: true,
+		also: ["sculpt", "sketch"],
+	},
+	quarter: {
+		name: "Turn it a quarter, dragging",
+		icon: "vpRotate",
+		keys: ["R"],
+		held: true,
+		loose: ["shift"],
+	},
+	tilt: {
+		name: "Tilt it a quarter, dragging",
+		icon: "vpRotate",
+		keys: ["T"],
+		held: true,
+		loose: ["shift"],
+	},
+});
+
+/** The keys that fly as they come, by their place; and where a set has them instead. */
+const FLIES = ["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"];
+/** Which of W A S D, Q and E a key is, by its place: null for one that does not fly. */
+export function flyCode(code: string): string | null {
+	const keys = [...keysOf(HOLD.fly), ...keysOf(HOLD.rise)];
+	return FLIES[keys.findIndex((key) => `Key${key}` === code)] ?? null;
+}
+
+export const TILE = actions("tile", {
+	make: {
+		name: "Make them",
+		icon: "check",
+		words: ["done", "finish"],
+		keys: ["Enter"],
+		loose: ["ctrl", "alt", "shift"],
+	},
+	cancel: {
+		name: "Cancel",
+		icon: "close",
+		words: ["stop", "never mind"],
+		keys: ["Esc"],
+		loose: ["ctrl", "alt", "shift"],
+	},
+});

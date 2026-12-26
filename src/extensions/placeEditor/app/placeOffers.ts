@@ -12,12 +12,7 @@ import {
 } from "../../../app/placeActions.js";
 import { isSubclassOf } from "../../../core/roblox.js";
 import type { ViewportController } from "./viewport/controller.js";
-import {
-	type ActionView,
-	EDITING_OFF,
-	type ViewActionId,
-	viewAction,
-} from "./viewport/viewActions.js";
+import { type ActionView, type ViewActionId, viewAction } from "./viewport/viewActions.js";
 
 interface Doing {
 	controller: ViewportController;
@@ -25,11 +20,18 @@ interface Doing {
 	/** As the bar's own button: with editing off, it asks to turn it on. */
 	press: (id: ViewActionId, needsEditing: boolean) => void;
 	onTreeWanted?: () => void;
+	onEditingWanted: () => Promise<boolean>;
 }
 
 const PICK = "Pick something first";
 
-export function placeOffers({ controller, view, press, onTreeWanted }: Doing): Offers {
+export function placeOffers({
+	controller,
+	view,
+	press,
+	onTreeWanted,
+	onEditingWanted,
+}: Doing): Offers {
 	const state = controller.getState();
 	// Sculpt and Sketch have the view: the place waits under them.
 	if (state.shaping || state.sketching) return {};
@@ -68,12 +70,16 @@ export function placeOffers({ controller, view, press, onTreeWanted }: Doing): O
 	const notPart = () => {
 		if (!pick) return PICK;
 		if (pick.count > 1) return "Pick one part by itself";
-		if (!isSubclassOf(pick.className, "BasePart")) return "Pick a part";
-		return view.editable ? undefined : EDITING_OFF;
+		return isSubclassOf(pick.className, "BasePart") ? undefined : "Pick a part";
 	};
+	/** Written as Properties would, and with editing off it is asked for first. */
+	const write = (name: string, to: (was: unknown) => unknown) =>
+		void onEditingWanted().then((on) => {
+			if (on) void controller.setProperty(name, to);
+		});
 	const flips = (name: string): Offer => ({
 		why: notPart(),
-		run: () => void controller.setProperty(name, (was) => !was),
+		run: () => write(name, (was) => !was),
 	});
 
 	return {
@@ -121,7 +127,7 @@ export function placeOffers({ controller, view, press, onTreeWanted }: Doing): O
 			transparency: {
 				why: notPart(),
 				run: ({ value }) => {
-					if (value !== undefined) void controller.setProperty("Transparency", () => value);
+					if (value !== undefined) write("Transparency", () => value);
 				},
 			},
 			moveSnap: {

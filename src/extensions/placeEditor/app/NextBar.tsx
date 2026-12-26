@@ -167,7 +167,7 @@ export function useViewTiles({ controller, onTreeWanted, onEditingWanted }: View
 		run(id);
 	});
 
-	useOffers(() => placeOffers({ controller, view, press, onTreeWanted }));
+	useOffers(() => placeOffers({ controller, view, press, onTreeWanted, onEditingWanted }));
 
 	/** The action as this bar offers it: one that only waits on editing can be pressed, which asks. */
 	const offered = (id: ViewActionId) => {
@@ -185,6 +185,7 @@ export function useViewTiles({ controller, onTreeWanted, onEditingWanted }: View
 				key={id}
 				icon={shown.icon}
 				label={shown.label}
+				short={shown.short}
 				title={shown.title}
 				on={shown.on}
 				disabled={shown.disabled}

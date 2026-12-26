@@ -7,7 +7,7 @@
  * Pure, so it is tested without a page.
  */
 
-import { heard, hint } from "../../../../app/actions/keys.js";
+import { heard, hint, keyFor, withKey } from "../../../../app/actions/keys.js";
 import { PLACE, VIEW } from "../../../../app/actions/place.js";
 import type { IconName } from "../../../../app/icons.jsx";
 import type { KeyPress } from "../../../../app/keys.js";
@@ -66,6 +66,8 @@ export interface ActionView {
 export interface ShownAction {
 	id: ViewActionId;
 	label: string;
+	/** What a tile has room for, its glyph saying the rest. */
+	short?: string;
 	icon: IconName;
 	/** Its hint, with its key, or why it cannot be used. */
 	title: string;
@@ -100,9 +102,11 @@ type Look = Omit<ShownAction, "id" | "on" | "disabled" | "needsEditing"> & {
 };
 
 function toolLook(id: Tool, view: ActionView): Look {
-	const [, label, key] = TOOLS.find(([t]) => t === id)!;
+	const label = VIEW[id].name;
+	const key = keyFor(VIEW[id]);
 	const look = { label, icon: TOOL_ICON[id], on: view.tool === id };
-	if (id === "select") return { ...look, title: `${label} (${key}); again for the camera alone` };
+	if (id === "select")
+		return { ...look, title: `${withKey(label, key)}; again for the camera alone` };
 	if (!view.editable) return { ...look, title: `${label}. ${EDITING_OFF}`, disabled: true };
 	if (id === "scale" && view.pivotEdit)
 		return {
@@ -110,7 +114,7 @@ function toolLook(id: Tool, view: ActionView): Look {
 			title: `${label}. Not while Edit Pivot is on: Move's arrows and Rotate's rings move and turn the pivot`,
 			disabled: true,
 		};
-	return { ...look, title: `${label} (${key}): ${TOOL_HINT[id]}` };
+	return { ...look, title: `${withKey(label, key)}: ${TOOL_HINT[id]}` };
 }
 
 /** `look`, greyed with the reason while editing is off or nothing is picked. */
@@ -156,6 +160,7 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 	// Not greyed with editing off: the tree asks to turn it on.
 	insert: () => ({
 		label: "Add Instance",
+		short: "Add",
 		icon: "plus",
 		title: hint("Add an instance to Workspace, or to what is picked", PLACE.insert),
 	}),

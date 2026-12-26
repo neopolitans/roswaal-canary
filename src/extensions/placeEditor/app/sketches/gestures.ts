@@ -4,7 +4,8 @@
  * keys on the buttons read it. What both have is on the same key.
  */
 
-import { heard } from "../../../../app/actions/keys.js";
+import { capsOf, heard, keysOf } from "../../../../app/actions/keys.js";
+import { HOLD, VIEW } from "../../../../app/actions/place.js";
 import { SKETCH, type SketchAction } from "../../../../app/actions/sculpt.js";
 import type { KeyPress } from "../../../../app/keys.js";
 import type { Ask, Gesture as Shown } from "../../../../app/showkeys/gestures.js";
@@ -68,9 +69,26 @@ export const SKETCH_GESTURES: readonly Gesture<SketchKey, "draw">[] = [
 	{ keys: ["Shift"], beside: "pen button", does: "Move the view" },
 	{ keys: ["Ctrl"], beside: "pen button", does: "Zoom" },
 	{ keys: ["Alt"], beside: "pen button", does: "Zoom" },
-	{ keys: ["W", "A", "S", "D"], each: true, does: "Fly" },
-	{ keys: ["Q", "E"], each: true, does: "Down and up" },
-	{ keys: ["Home"], does: "Show everything" },
+	{
+		get keys() {
+			return keysOf(HOLD.fly);
+		},
+		each: true,
+		does: "Fly",
+	},
+	{
+		get keys() {
+			return keysOf(HOLD.rise);
+		},
+		each: true,
+		does: "Down and up",
+	},
+	{
+		get keys() {
+			return capsOf(keysOf(VIEW.fit)[0]);
+		},
+		does: "Show everything",
+	},
 ];
 
 export const sketchKeyFor = (key: SketchKey): string => keyOf(SKETCH_GESTURES, key);

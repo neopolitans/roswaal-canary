@@ -7,6 +7,7 @@
 
 import type { Action } from "../../../../app/actions/action.js";
 import { capsOf, heard, keysOf } from "../../../../app/actions/keys.js";
+import { HOLD, VIEW } from "../../../../app/actions/place.js";
 import { SCULPT, type SculptAction } from "../../../../app/actions/sculpt.js";
 import { keyboardHere } from "../../../../app/keyboardHere.js";
 import type { KeyPress } from "../../../../app/keys.js";
@@ -96,7 +97,14 @@ export const GESTURES: readonly Gesture[] = [
 	own(SCULPT.colour, "colour"),
 	own(SCULPT.loop, "loop", { tool: "draw" }),
 	own(SCULPT.grid, "grid", { tool: "draw" }),
-	{ keys: ["G"], beside: "scroll", does: "Move the grid", tool: "draw" },
+	{
+		get keys() {
+			return capsOf(keysOf(SCULPT.grid)[0]);
+		},
+		beside: "scroll",
+		tool: "draw",
+		does: "Move the grid",
+	},
 	own(SCULPT.square, "square", { tool: "draw" }),
 	own(SCULPT.bare, "bare"),
 	own(SCULPT.narrower, "narrower"),
@@ -125,12 +133,45 @@ export const GESTURES: readonly Gesture[] = [
 	{ keys: ["Alt"], beside: "pen button", does: "Zoom" },
 	{ keys: ["Shift"], beside: "tap", does: "Add to what is picked", tool: "edit", rest: true },
 	{ keys: ["Shift"], beside: "drag", does: "Draw round several, or snap", tool: "edit" },
-	{ keys: ["W", "A", "S", "D"], each: true, does: "Fly" },
-	{ keys: ["Q", "E"], each: true, does: "Down and up" },
-	{ keys: ["F"], does: "Bring it near" },
-	{ keys: ["Home"], does: "Show everything" },
-	{ keys: ["/"], does: "Show the shapes alone" },
-	{ keys: ["Ctrl", "L"], does: "Object or world axes", tool: "edit" },
+	{
+		get keys() {
+			return keysOf(HOLD.fly);
+		},
+		each: true,
+		does: "Fly",
+	},
+	{
+		get keys() {
+			return keysOf(HOLD.rise);
+		},
+		each: true,
+		does: "Down and up",
+	},
+	{
+		get keys() {
+			return capsOf(keysOf(VIEW.focus).at(-1));
+		},
+		does: "Bring it near",
+	},
+	{
+		get keys() {
+			return capsOf(keysOf(VIEW.fit)[0]);
+		},
+		does: "Show everything",
+	},
+	{
+		get keys() {
+			return capsOf(keysOf(VIEW.isolate)[0]);
+		},
+		does: "Show the shapes alone",
+	},
+	{
+		get keys() {
+			return capsOf(keysOf(VIEW.space).at(-1));
+		},
+		tool: "edit",
+		does: "Object or world axes",
+	},
 ];
 
 /** The key that does `key` in `table`, to be written small on its button: none where there is no keyboard. */
@@ -179,6 +220,8 @@ export function shownOf<K extends string, T extends string>(
 	const out: Shown[] = [];
 	for (const { keys, each, beside, does, tool: of, key, rest } of table) {
 		if (of && of !== tool) continue;
+		// An action with no key now, and nothing it is done with.
+		if (keys.length === 0 && !beside) continue;
 		const mods: Mod[] = [];
 		const caps: Cap[] = [];
 		for (const name of keys) {

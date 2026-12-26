@@ -5,6 +5,8 @@ import type { KeyPress } from "../keys.js";
 import { whichKey } from "../whichKey.js";
 import type { Action, Actions, Held, Key } from "./action.js";
 import { askedOf } from "./ask.js";
+import { setFor } from "./bound.js";
+import { heldNow } from "./oneAtATime.js";
 
 const HELD: readonly Held[] = ["ctrl", "alt", "shift"];
 /** Keys written shorter than `KeyboardEvent.key` has them. */
@@ -40,18 +42,32 @@ export function readKey(written: Key): ReadKey {
 	return read;
 }
 
-/** The keys that ask for an action on this machine. */
+/** The keys that ask for an action now, on this machine. */
 export const keysOf = (action: Action, mac = false): readonly Key[] =>
-	(mac ? action.mac : undefined) ?? action.keys;
+	setFor(action) ?? (mac ? action.mac : undefined) ?? action.keys;
+
+/** Every action there is, by which one's own key is told from another's with more held: `list.ts` says. */
+let everything: readonly Action[] = [];
+export const knowAll = (all: readonly Action[]): void => {
+	everything = all;
+};
+
+/** Whether two actions can be asked for in the same place. */
+export function meets(a: Action, b: Action): boolean {
+	if (a.where === "any" || b.where === "any") return true;
+	const there = [b.where, ...(b.also ?? [])];
+	return [a.where, ...(a.also ?? [])].some((one) => there.includes(one));
+}
 
 /** Whether a press is `written`; `loose` may be held besides. */
 function isKey(e: KeyPress, written: Key, loose: readonly Held[]): boolean {
 	const { held, key, code } = readKey(written);
 	const typed = whichKey(e);
-	if (code ? e.code !== code : typed !== key) return false;
-	const down = { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey };
+	const sign = signAt(e, typed);
+	if (code ? e.code !== code : typed !== key && sign !== key) return false;
+	const down = heldNow(e);
 	// Some keyboards need Shift to type a sign or a number: there it says nothing more.
-	const typing = !code && typed.length === 1 && !/\p{L}/u.test(typed);
+	const typing = !code && key.length === 1 && !/\p{L}/u.test(key);
 	return HELD.every((one) =>
 		held.includes(one)
 			? down[one]
@@ -59,11 +75,29 @@ function isKey(e: KeyPress, written: Key, loose: readonly Held[]): boolean {
 	);
 }
 
+/** [ and ] where a keyboard has something else on their keys, and types them only with AltGr. */
+const SIGNS: Readonly<Record<string, string>> = { BracketLeft: "[{", BracketRight: "]}" };
+function signAt({ code, shiftKey, altKey }: KeyPress, typed: string): string | undefined {
+	const signs = code && !altKey ? SIGNS[code] : undefined;
+	return signs && !"[]{}/?".includes(typed) ? signs[shiftKey ? 1 : 0] : undefined;
+}
+
+/** Whether a press is one of the action's keys, just as they are written. */
+export const isOwn = (e: KeyPress, action: Action, mac = false): boolean =>
+	keysOf(action, mac).some((key) => isKey(e, key, []));
+
 /** Whether a press asks for `action`. */
 export function asks(e: KeyPress, action: Action, mac = false): boolean {
 	const asked = askedOf(e);
 	if (asked !== undefined) return asked === action.id;
-	return keysOf(action, mac).some((key) => isKey(e, key, action.loose ?? []));
+	if (isOwn(e, action, mac)) return true;
+	// Those it comes with alone: a key somebody chose is only that.
+	const loose = setFor(action) ? undefined : action.loose;
+	return (
+		loose !== undefined &&
+		keysOf(action, mac).some((key) => isKey(e, key, loose)) &&
+		!everything.some((one) => one !== action && meets(one, action) && isOwn(e, one, mac))
+	);
 }
 
 /** Which of `table` a press asks for, or null. */
@@ -71,15 +105,18 @@ export function heard<K extends string>(e: KeyPress, table: Actions<K>, mac = fa
 	const ids = Object.keys(table) as K[];
 	if (askedOf(e) === undefined) {
 		// The one with just that key, before one that lets more be held with its own.
-		const own = ids.find((id) => keysOf(table[id], mac).some((key) => isKey(e, key, [])));
+		const own = ids.find((id) => isOwn(e, table[id], mac));
 		if (own) return own;
 	}
 	return ids.find((id) => asks(e, table[id], mac)) ?? null;
 }
 
 /** The key a button or a menu says for an action: none where there is no keyboard. */
-export const keyFor = (action: Action): Key | undefined =>
-	keyboardHere() ? (action.tip ?? action.keys[0]) : undefined;
+export function keyFor(action: Action): Key | undefined {
+	if (!keyboardHere()) return undefined;
+	const keys = keysOf(action);
+	return action.tip && keys.includes(action.tip) ? action.tip : keys[0];
+}
 
 /** `words` with a key after them, where there is a keyboard. */
 export const withKey = (words: string, key: Key | undefined): string =>

@@ -4,6 +4,8 @@
  * chosen in Settings › Keys.
  */
 
+import { boundNow, onBound } from "./actions/bound.js";
+
 /** What each key types, by its place. */
 export type Printed = ReadonlyMap<string, string>;
 
@@ -55,22 +57,23 @@ export const LAYOUTS = {
 export type LayoutId = keyof typeof LAYOUTS;
 
 let found: Printed = QWERTY;
-let chosen: LayoutId | null = null;
 const heard = new Set<() => void>();
 const tell = () => {
 	for (const one of heard) one();
 };
 export const onLayout = (on: () => void) => {
 	heard.add(on);
-	return () => heard.delete(on);
+	const unbound = onBound(on);
+	return () => {
+		heard.delete(on);
+		unbound();
+	};
 };
-export const layoutNow = (): Printed => (chosen ? LAYOUTS[chosen].keys : found);
-export const layoutChosen = (): LayoutId | null => chosen;
-export function chooseLayout(id: LayoutId | null): void {
-	chosen = id;
-	tell();
+/** Those of the layout chosen, or found. */
+export function layoutNow(): Printed {
+	const { layout } = boundNow();
+	return layout && layout in LAYOUTS ? LAYOUTS[layout as LayoutId].keys : found;
 }
-
 /** The one of `LAYOUTS` found by itself, where it is one of them. */
 export const layoutFound = (): LayoutId | undefined =>
 	(Object.keys(LAYOUTS) as LayoutId[]).find((id) =>

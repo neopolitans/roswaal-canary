@@ -10,7 +10,8 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-
+import { asks } from "../actions/keys.js";
+import { APP } from "../actions/more.js";
 import { cx } from "../cx.js";
 import { TOUCH_SCREEN } from "../insertObject.js";
 import { isTextEntry } from "../keys.js";
@@ -78,7 +79,7 @@ export function ShowKeys() {
 	// ? turns it on and off, from anywhere but a field.
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
-			if (e.key !== "?" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+			if (e.repeat || !asks(e, APP.showKeys)) return;
 			if (isTextEntry(e.target) || document.querySelector(IN_FRONT) || !mainSurface()) return;
 			e.preventDefault();
 			const next = toggleShowKeys();

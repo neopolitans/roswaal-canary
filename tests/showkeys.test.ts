@@ -294,9 +294,9 @@ describe("the 3D view's keys, put to the view", () => {
 		expect(list.join()).not.toMatch(/Duplicate|Undo|Delete/);
 		const tiling = source("src/extensions/placeEditor/app/viewport/tiling.ts");
 		expect(tiling).toMatch(
-			/e\.key === "Escape"\) \{\s+if \(!session\.drop\(\)\) session\.cancel\(\)/,
+			/asks\(e, TILE\.cancel\)\) \{\s+if \(!session\.drop\(\)\) session\.cancel\(\)/,
 		);
-		expect(tiling).toMatch(/e\.key === "Enter"[\s\S]{0,400}session\.make\(\)/);
+		expect(tiling).toMatch(/asks\(e, TILE\.make\)[\s\S]{0,400}session\.make\(\)/);
 	});
 });
 

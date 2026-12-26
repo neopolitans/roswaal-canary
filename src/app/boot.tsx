@@ -13,6 +13,8 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App.jsx";
+import { keepBound } from "./actions/bound.js";
+import { watchWaiting } from "./actions/oneAtATime.js";
 import { DesignerPage } from "./DesignerPage.jsx";
 import { DocsPage } from "./DocsPage.jsx";
 import { installDragTuck } from "./dragTuck.js";
@@ -20,6 +22,7 @@ import { ErrorBoundary } from "./ErrorBoundary.jsx";
 import { rereadExtensions } from "./extensionSettings.js";
 import { FindAction } from "./FindAction.jsx";
 import { loadCapabilities } from "./host.js";
+import { WaitingKeys } from "./KeysPage.jsx";
 import { watchKeyboard } from "./keyboardHere.js";
 import { installKeyboardSettle } from "./keyboardSettle.js";
 import { LegalNotice } from "./LegalNotice.jsx";
@@ -92,7 +95,9 @@ export function bootEditor(): void {
 	installKeyboardSettle();
 
 	// Keys are shown where there is a keyboard. See `keyboardHere.ts`.
+	keepBound();
 	watchKeyboard();
+	watchWaiting();
 	watchLayout();
 
 	// Who is new to Roswaal, before this visit stores anything. See
@@ -135,6 +140,7 @@ export function bootEditor(): void {
 				/>
 				<ShowKeys />
 				<FindAction />
+				<WaitingKeys />
 			</StrictMode>,
 		),
 	);

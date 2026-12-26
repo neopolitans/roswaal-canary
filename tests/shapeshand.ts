@@ -21,13 +21,14 @@ import {
 	type V3,
 } from "../src/extensions/placeEditor/app/shapes/strokes.js";
 
-export type Box = { p: Vec; s: Vec };
-export const piece = ({ p, s }: Box) => ({
+/** `turn`: how far it is turned about Y, in radians. */
+export type Box = { p: Vec; s: Vec; turn?: number };
+export const piece = ({ p, s, turn = 0 }: Box) => ({
 	p,
 	s,
-	x: [1, 0, 0] as Vec,
+	x: [Math.cos(turn), 0, -Math.sin(turn)] as Vec,
 	y: [0, 1, 0] as Vec,
-	z: [0, 0, 1] as Vec,
+	z: [Math.sin(turn), 0, Math.cos(turn)] as Vec,
 	g: 0 as const,
 });
 const brushes = new BrushHand(null);

@@ -950,7 +950,8 @@ export class ShapesSession {
 	private pieceAt(eye: number[], dir: number[]) {
 		const { rows, live } = this;
 		if (!rows || rows.count === 0) return null;
-		const mine = live ? rowOfShape(this.sculpture.shapes.length) : -1;
+		const own = live ? this.sculpture.shapes.length : this.skipped;
+		const mine = own < 0 ? -1 : rowOfShape(own);
 		return rayHit(rows.own, eye, dir, (id) => id === mine);
 	}
 

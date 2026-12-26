@@ -21,6 +21,7 @@ import {
 	type RingsShape,
 	type Vec,
 } from "../../../../core/flow/recipe.js";
+import { restOf } from "../../../../core/flow/taper.js";
 import { type Meant, tidyShape } from "../../../../core/flow/tidy/find.js";
 import type { Spot } from "../../../../core/flow/tidy/plane.js";
 import {
@@ -36,6 +37,7 @@ import {
 	pulled,
 	traceClean,
 } from "../../../../core/flow/tidy/shapes.js";
+import { type Aired, type Seen, standOff } from "./air.js";
 import {
 	add,
 	between,
@@ -48,6 +50,7 @@ import {
 	sub,
 	unit,
 	type V3,
+	widest,
 } from "./strokes.js";
 
 /** A place of the hand: in the world, on the page, and what the pen said there. */
@@ -56,6 +59,8 @@ export interface Place extends PenPoint {
 	y: number;
 	/** On something else, far off, that the hand chose to go to. */
 	leap?: boolean;
+	/** What was behind the hand there, of a line for the air; left out where that was not asked. */
+	seen?: Seen | null;
 }
 
 /** The stroke it is made from, and what it asks of it. */
@@ -74,13 +79,11 @@ export interface Stroke {
 	eye: V3;
 	back: V3;
 	seed: number;
-	/** What it hangs from and what it is hung on, of a brush for the air. */
-	hung: readonly [Vec, Vec | null] | null;
+	/** Where a line for the air goes among what is there; `own`: its ends are still where the hand's were. Null for any other. */
+	air: ((pts: readonly PathPoint[], closed: boolean, own: boolean) => Aired<PathPoint>) | null;
 	/** The way into the view at a point of the page, as the camera is now, and where that is. */
 	ray(x: number, y: number): V3;
 	from(): V3;
-	/** What is under the pointer, for the end of one that hangs. */
-	under(x: number, y: number): Vec | null;
 	/** The places a hand would have given going over `rays`, each with which of them it is of in `x`; none where nothing is met. */
 	over(rays: readonly Vec[], ground: Ground): Place[];
 	/** What is near, to be felt for many times over. */
@@ -102,6 +105,23 @@ const HOLDS = 6;
 /** Studs between the points of a shape in the air, 30 off; and of one that lies on something, times this. */
 const APART = 2.4;
 const LAID = 0.8;
+/** Places along a shape that what is under it is looked at in, and how far that may be, studs. */
+const LOOKED = 160;
+const SEES = 4000;
+/** How far over a plane what is drawn on it is, studs. */
+const CLEAR = 0.03;
+
+/** What are one face of those a stroke went over: how alike they are turned, and how near to one plane, studs. How much of the stroke is on the one it began on, and how far from edge on it is, for that to be drawn on. */
+const FACE = { turn: 0.94, off: 0.35, share: 0.12, seen: 0.2 };
+/** A shape is laid on what is under it where that is within this of one plane, studs, or this share of the shape's size. */
+const PLANE = { off: 0.4, share: 0.03 };
+/** Or where it turns and rises no more than this from one place to the next, all but a few times. */
+const GENTLE = { turn: 0.72, step: 0.3, rise: 0.5, few: 0.04 };
+/** How much of it may be over nothing. */
+const HOLES = { asked: 0.02, drawn: 0.12 };
+/** What stands out of the plane a shape is drawn on is cleared up to this, studs, or this share of its size. */
+const CLEARS = { studs: 2.5, share: 0.3, most: 8 };
+const UP: Vec = [0, 1, 0];
 
 interface Flat {
 	o: Vec;
@@ -116,35 +136,15 @@ interface Flat {
 	at(p: Spot): Vec;
 }
 
-function flatOf(stroke: Stroke): Flat | null {
-	const { places, on, sheet, floor, eye, back } = stroke;
-	const own = places.filter((q) => !q.leap);
-	const mean = (of: (q: Place) => V3): Vec =>
-		scaled(
-			own.reduce<Vec>((sum, q) => add(sum, of(q)), [0, 0, 0]),
-			1 / own.length,
-		);
-	const o = mean((q) => q.p);
-	if (floor !== null) o[1] = floor;
-	let n: Vec = floor !== null ? [0, 1, 0] : on ? unit(back) : sheet;
-	// Square to the way the camera looks, what is round on the page is round there, wherever on the page it is.
-	let facing = dot(n, unit(back)) > 0.9999;
-	if (on && floor === null && own.every((q) => q.n)) {
-		const face = mean((q) => q.n as Vec);
-		const way = unit(face);
-		const wide = Math.max(...own.map((q) => length(sub(q.p, o))));
-		const flat = own.every(
-			(q) => Math.abs(dot(sub(q.p, o), way)) < Math.max(0.05, wide * FLAT.off),
-		);
-		if (length(face) > FLAT.faces && flat && dot(way, unit(sub(eye, o))) > EDGE_ON) {
-			n = way;
-			facing = false;
-		}
-	}
-	const level = Math.abs(n[1]) > 0.999;
-	const x: Vec = level ? [1, 0, 0] : unit(cross([0, 1, 0], n));
+type Plane = Pick<Flat, "o" | "n">;
+
+/** The flat through `o` that faces the way `n`, its X level; null behind the camera. */
+function flatOn(stroke: Stroke, { o, n }: Plane): Flat | null {
+	const { places, eye, back } = stroke;
+	const isLevel = Math.abs(n[1]) > 0.999;
+	const x: Vec = isLevel ? [1, 0, 0] : unit(cross([0, 1, 0], n));
 	const y = cross(n, x);
-	const { x: px, y: py } = own[own.length >> 1];
+	const { x: px, y: py } = places[places.length >> 1];
 	const [a, b] = [stroke.ray(px, py), stroke.ray(px + 1, py)].map((d) =>
 		scaled(d, -1 / dot(d, back)),
 	);
@@ -156,13 +156,62 @@ function flatOf(stroke: Stroke): Flat | null {
 		y,
 		n,
 		px: Math.max(1e-4, length(sub(b, a)) * deep),
-		facing,
+		// Square to the way the camera looks, what is round on the page is round there, wherever on the page it is.
+		facing: dot(n, unit(back)) > 0.9999,
 		to: (p) => {
 			const d = sub(p, o);
 			return [dot(d, x), dot(d, y)];
 		},
 		at: ([u, v]) => add(add(o, x, u), y, v),
 	};
+}
+
+const meanOf = (all: readonly V3[]): Vec =>
+	scaled(
+		all.reduce<Vec>((sum, v) => add(sum, v), [0, 0, 0]),
+		1 / all.length,
+	);
+
+/** The flat a stroke is worked out on: see above. */
+function planeOf({ places, on, sheet, floor, eye, back }: Stroke): Plane {
+	const own = places.filter((q) => !q.leap);
+	const o = meanOf(own.map((q) => q.p));
+	if (floor !== null) return { o: [o[0], floor, o[2]], n: UP };
+	if (!on) return { o, n: sheet };
+	if (own.every((q) => q.n)) {
+		const face = meanOf(own.map((q) => q.n as Vec));
+		const n = unit(face);
+		const wide = Math.max(...own.map((q) => length(sub(q.p, o))));
+		const most = Math.max(0.05, wide * FLAT.off);
+		const flat = own.every((q) => Math.abs(dot(sub(q.p, o), n)) < most);
+		if (length(face) > FLAT.faces && flat && dot(n, unit(sub(eye, o))) > EDGE_ON) return { o, n };
+	}
+	return { o, n: unit(back) };
+}
+
+/**
+ * The face a stroke began on, of those it went over: the largest of them
+ * where it was hardly on that, and where neither can be drawn on, one that
+ * faces the camera as far off as it began.
+ */
+function beganOn({ places, eye, back }: Stroke): Plane {
+	const own = places.filter((q) => q.n && !q.leap);
+	const faces: { o: Vec; n: Vec; many: number }[] = [];
+	for (const { p, n } of own as { p: Vec; n: Vec }[]) {
+		const on = faces.find(
+			(one) => dot(one.n, n) > FACE.turn && Math.abs(dot(sub(p, one.o), one.n)) < FACE.off,
+		);
+		if (on) on.many++;
+		else faces.push({ o: p, n, many: 1 });
+	}
+	const seen = faces.filter(({ o, n }) => dot(n, unit(sub(eye, o))) > FACE.seen);
+	const largest = seen.reduce<(typeof faces)[number] | null>(
+		(best, one) => (best && best.many >= one.many ? best : one),
+		null,
+	);
+	const first =
+		seen[0] === faces[0] && seen[0]?.many >= own.length * FACE.share ? seen[0] : largest;
+	return first ?? { o: places[0].p, n: unit(back) };
 }
 
 export class Clean {
@@ -176,7 +225,8 @@ export class Clean {
 	/** As it was when the pen rested, and where that was. */
 	private readonly base: CleanShape;
 	private readonly from: Spot;
-	private end: Vec | null;
+	/** What is under it is no ground to lie on: it keeps its form, on one plane. */
+	private whole: boolean;
 
 	private constructor(
 		private readonly stroke: Stroke,
@@ -188,18 +238,26 @@ export class Clean {
 		this.also = [best, ...also];
 		this.shape = this.base = best.shape;
 		this.from = this.onFlat(held.x, held.y) ?? [0, 0];
-		this.end = stroke.hung?.[1] ?? null;
+		this.whole = stroke.on && !this.canLie(HOLES.drawn);
 	}
 
 	/** What `stroke`, held still at `held` of the page, was meant to be; null for nothing clean. */
 	static of(stroke: Stroke, held: { x: number; y: number }): Clean | null {
 		if (stroke.places.length < 3) return null;
-		const flat = flatOf(stroke);
-		if (!flat) return null;
-		const { eye } = stroke;
-		const points = stroke.places.flatMap((q): Spot[] => {
-			const seen = flat.facing || q.leap || stroke.floor !== null;
-			const p = seen ? onPlane(eye, sub(q.p, eye), flat.o, flat.n) : q.p;
+		const flat = flatOn(stroke, planeOf(stroke));
+		const clean = flat && Clean.on(stroke, flat, held);
+		if (!clean?.whole || !flat?.facing) return clean;
+		// It cannot lie there: what it was meant to be on the face it began on.
+		const began = flatOn(stroke, beganOn(stroke));
+		return (began && Clean.on(stroke, began, held)) ?? clean;
+	}
+
+	private static on(stroke: Stroke, flat: Flat, held: { x: number; y: number }): Clean | null {
+		const { eye, places } = stroke;
+		const points = places.flatMap((q): Spot[] => {
+			// On the flat already, or as the eye saw it there.
+			const off = Math.abs(dot(sub(q.p, flat.o), flat.n));
+			const p = off < 1e-6 ? q.p : onPlane(eye, sub(q.p, eye), flat.o, flat.n);
 			return p ? [flat.to(p)] : [];
 		});
 		const found = tidyShape(points, { px: flat.px });
@@ -215,6 +273,34 @@ export class Clean {
 		);
 	}
 
+	/** Whether it can be laid on what is under it: that is near one plane, or changes gently. `holes`: how much of it may be over nothing. */
+	private canLie(holes: number): boolean {
+		const { stroke, flat } = this;
+		const { eye } = stroke;
+		const ground = stroke.ground();
+		const shut = isClosed(this.now);
+		const run = traceClean(this.now, 0, LOOKED);
+		if (shut) run.pop();
+		const from: Vec = [eye[0], eye[1], eye[2]];
+		const hits = run.flatMap(({ p }) => ground(from, unit(sub(flat.at(p), eye)), SEES) ?? []);
+		if (hits.length < run.length * (1 - holes)) return false;
+		const o = meanOf(hits.map(({ p }) => p));
+		const n = unit(meanOf(hits.map((one) => one.n)));
+		const size = Math.max(...hits.map(({ p }) => length(sub(p, o)))) * 2;
+		const most = Math.max(PLANE.off, size * PLANE.share);
+		if (hits.every(({ p }) => Math.abs(dot(sub(p, o), n)) < most)) return true;
+		let rough = 0;
+		const all = shut ? [...hits, hits[0]] : hits;
+		for (let i = 1; i < all.length; i++) {
+			const [a, b] = [all[i - 1], all[i]];
+			const way = sub(b.p, a.p);
+			const rise = Math.max(Math.abs(dot(way, a.n)), Math.abs(dot(way, b.n)));
+			if (rise > Math.max(GENTLE.step, length(way) * GENTLE.rise)) return false;
+			if (dot(a.n, b.n) < GENTLE.turn) rough++;
+		}
+		return rough <= all.length * GENTLE.few;
+	}
+
 	/** Where the pen is on the flat. */
 	private onFlat(x: number, y: number): Spot | null {
 		const { stroke, flat } = this;
@@ -228,7 +314,6 @@ export class Clean {
 		this.moved = true;
 		const to = this.onFlat(x, y);
 		if (to) this.shape = leaned(followed(this.base, this.from, to), undefined, 0.05);
-		if (this.stroke.hung) this.end = this.stroke.under(x, y);
 	}
 
 	/** The shape as it is now. */
@@ -246,7 +331,6 @@ export class Clean {
 		const other = this.also.find((one) => one.name === name);
 		this.shape = other ? other.shape : perfected(this.shape);
 		this.even = false;
-		if (this.stroke.hung) this.end = null;
 	}
 
 	/** The points it is changed by, in the world. */
@@ -262,7 +346,6 @@ export class Clean {
 			const next = pulled(was, i, to);
 			this.shape = even ? perfected(next) : next;
 			this.even = false;
-			if (this.stroke.hung) this.end = null;
 		};
 	}
 
@@ -302,8 +385,11 @@ export class Clean {
 		const run = traceClean(shape, done ? flat.px * 8 : Math.max(flat.px * 8, long / 48));
 		// A closed run ends where it starts: once is enough.
 		if (shut) run.pop();
-		const ground = on ? stroke.ground() : null;
+		// Once all there is to know of what is under it is known, and not while it is sized.
+		if (on && done) this.whole = !this.canLie(HOLES.asked);
+		const ground = on && !this.whole ? stroke.ground() : null;
 		const met = ground && this.cast(run, shut, ground);
+		const clear = on && !met ? this.clear(run) : null;
 		const picks = picked(run, shape, long, shut, APART * Math.min(1, reach / 30), !!met);
 		const said = this.said();
 		let pts = picks.map((i): PathPoint => {
@@ -311,14 +397,15 @@ export class Clean {
 			const place = met?.[i];
 			const pen = said(u, shut);
 			return {
-				p: place ? place.p : flat.at(p),
-				...(place?.n ? { n: place.n } : {}),
+				p: place ? place.p : clear ? clear.at(p) : flat.at(p),
+				...(place?.n ? { n: place.n } : clear ? { n: clear.n } : {}),
 				...(corner ? { sharp: true } : {}),
 				...penned(brush.pen, pen),
 				pen,
 			};
 		});
-		if (!met) this.hang(pts, shape);
+		const aired = stroke.air?.(pts, shut, !this.moved && this.shape === this.base);
+		if (aired) pts = aired.points;
 		let parted: PathShape["parted"];
 		if (ground && met && done) {
 			const drawn: LinePoints<PathPoint[]> = Object.assign(pts, { seed });
@@ -333,7 +420,7 @@ export class Clean {
 			pts = pts.map((q) => (q.n ? { ...q, p: add(q.p, q.n, off) } : q));
 		}
 		if (pts.length < (shut ? 3 : 2)) return null;
-		return stroke.made({
+		const path: PathShape = {
 			type: "path",
 			pts,
 			...(shut ? { closed: true } : {}),
@@ -342,13 +429,45 @@ export class Clean {
 			seed,
 			brush: brush.name,
 			s: met ? s : { ...s, lie: undefined },
+		};
+		return stroke.made(aired?.wall ? standOff(path, aired.wall) : path);
+	}
+
+	/** The plane it is drawn on whole, and its places there: clear of what stands out of that under it. */
+	private clear(run: readonly AlongClean[]): { n: Vec; at: (p: Spot) => Vec } {
+		const { stroke, flat } = this;
+		const { eye, style } = stroke;
+		const { o, n } = flat.facing ? beganOn(stroke) : flat;
+		const on = (p: Spot): Vec => {
+			const at = flat.at(p);
+			return (flat.facing ? onPlane(eye, sub(at, eye), o, n) : at) ?? at;
+		};
+		const places = run.map(({ p }) => on(p));
+		const mid = meanOf(places);
+		const size = Math.max(...places.map((p) => length(sub(p, mid)))) * 2;
+		const high = between(size * CLEARS.share, CLEARS.studs, CLEARS.most);
+		const ground = stroke.ground();
+		const down = scaled(n, -1);
+		const half = widest(style) / 2;
+		let out = 0;
+		places.forEach((p, i) => {
+			const across = unit(cross(n, sub(places[(i + 1) % places.length], p)));
+			for (const aside of [-half, 0, half]) {
+				const from = add(add(p, n, high), across, aside);
+				const hit = ground(from, down, high);
+				// What it begins inside of goes on up past any clearing.
+				const up = hit ? high - length(sub(hit.p, from)) : 0;
+				if (up < high - 1e-3) out = Math.max(out, up);
+			}
 		});
+		const off = out + restOf(style) + CLEAR;
+		return { n, at: (p) => add(on(p), n, off) };
 	}
 
 	/** What is there asked for where the shape is now, as far as it has to be: null for at once. */
 	learn(): Promise<void> | null {
 		const { stroke, flat } = this;
-		if (!stroke.on) return null;
+		if (!stroke.on && !stroke.air) return null;
 		const asked = stroke.learn(
 			traceClean(this.now, flat.px * 8).map(({ p }) => sub(flat.at(p), stroke.eye)),
 		);
@@ -372,19 +491,6 @@ export class Clean {
 		// A place too near the last to be kept is that one.
 		for (let i = 0; i < run.length; i++) out[i] ??= out[i - 1] ?? places[0];
 		return out;
-	}
-
-	/** The ends of a line for the air where it hangs from: a straight one goes from the one to the other. */
-	private hang(pts: PathPoint[], shape: CleanShape): void {
-		const { hung } = this.stroke;
-		if (!hung || isClosed(shape)) return;
-		const last = pts.length - 1;
-		pts[0] = { ...pts[0], p: hung[0] };
-		if (!this.end) return;
-		pts[last] = { ...pts[last], p: this.end };
-		if (shape.kind !== "line") return;
-		const way = sub(this.end, hung[0]);
-		for (let i = 1; i < last; i++) pts[i] = { ...pts[i], p: add(hung[0], way, i / last) };
 	}
 
 	/** A closed one as the outline of a stack of rings that stands out of its flat; null for one that is too small. */

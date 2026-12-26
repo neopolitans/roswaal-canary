@@ -140,7 +140,7 @@ describe("a line drawn over something", () => {
 
 	it("hangs from post to post with a brush for the air, on an upright plane through both", () => {
 		// A post at either end, the second one further off, and hills behind.
-		const posts = (x: number) => (x < -30 ? 10 : x > 34 ? -12 : -140);
+		const posts = (x: number) => (x < -34 ? 10 : x > 36 ? -12 : -140);
 		const { path, near } = view(posts)("auto", false, PATH_STYLE);
 		expect(path.s.lie).toBeUndefined();
 		expect(near[0]).toBeCloseTo(10.05, 1);

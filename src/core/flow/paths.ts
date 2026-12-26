@@ -38,6 +38,7 @@ import {
 	type Vec,
 	WIND,
 } from "./recipe.js";
+import { pitchOf } from "./row.js";
 import { Pace, restMore, restOf, shortened, Tapers } from "./taper.js";
 import { copyOf, holdTip, type TipCopy, tipWidth, writeCopy } from "./tips.js";
 
@@ -1124,6 +1125,11 @@ function layTips(f: PathShape, tips: Tips, line: Line, m: number, read: Readings
 		return { k, by, long: Math.max(0.02, held.box[2] * by) };
 	};
 	copies = [];
+	// A row of what hangs has the same gap between any two, and none that has no room.
+	const even = hangsEach(f) ? f.hung?.even : undefined;
+	const apart = even === undefined ? 0 : pitchOf(f.s).gap * even;
+	const spanOf = (long: number) =>
+		Math.max(0.02, even === undefined ? long * (1 + gap) : long + apart);
 	const upwards = upOf(f);
 	const ends = [0, ...line.corners, 1];
 	for (let part = 1; part < ends.length && copies.length < TIPS_MOST; part++) {
@@ -1140,10 +1146,11 @@ function layTips(f: PathShape, tips: Tips, line: Line, m: number, read: Readings
 			one = nth(first + row.length, at(filled + one.long / 2));
 			row.push(one);
 			was = filled;
-			filled += Math.max(0.02, one.long * (1 + gap));
-			if (filled >= room) break;
+			filled += spanOf(one.long);
+			if (filled >= room - (even === undefined ? 0 : 1e-3)) break;
 		}
-		if (row.length > 1 && room - was < filled - room) {
+		const over = even === undefined ? room - was < filled - room : filled > room + 1e-2;
+		if (row.length > 1 && over) {
 			row.pop();
 			filled = was;
 		}
@@ -1151,11 +1158,10 @@ function layTips(f: PathShape, tips: Tips, line: Line, m: number, read: Readings
 		let start = from;
 		for (const { k, by, long } of row) {
 			const i = copies.length;
-			const span = (Math.max(0.02, long * (1 + gap)) * grow) / L;
+			const span = (spanOf(long) * grow) / L;
 			const middle = start + span / 2;
 			start += span;
-			const half =
-				fit === "stretch" ? (span * (long / Math.max(0.02, long * (1 + gap)))) / 2 : long / 2 / L;
+			const half = fit === "stretch" ? (span * (long / spanOf(long))) / 2 : long / 2 / L;
 			// Round a loop it runs on past the seam; at an end it stops, and is held by what there is.
 			const inside = (s: number) =>
 				strand.loop && line.corners.length === 0 ? s : clamp(s, from, to);
@@ -1240,6 +1246,8 @@ function layTips(f: PathShape, tips: Tips, line: Line, m: number, read: Readings
 		hangCopy(f, copy, head, upwards, luck(set + i, 48));
 		joints.set(copy.o, v);
 	}
+	const gone = f.hung?.gone;
+	if (gone?.of === n) for (const i of gone.at) if (copies[i]) copies[i].gone = true;
 }
 
 /**
@@ -1265,7 +1273,9 @@ export function tipCopies(f: PathShape): TipCopy[] {
 	if (f.s.tips)
 		layStrands(f, (s) => {
 			all.push(
-				...copies.map((copy, i) => ({ ...copy, shade: s.shades[i], at: copy.at * s.short })),
+				...copies.flatMap((copy, i) =>
+					copy.gone ? [] : [{ ...copy, shade: s.shades[i], at: copy.at * s.short }],
+				),
 			);
 		});
 	return all;
@@ -1404,6 +1414,7 @@ function onePath(f: PathShape, out: PieceWriter, first: number): number {
 		const { tips } = f.s;
 		if (tips) {
 			copies.forEach((copy, i) => {
+				if (copy.gone) return;
 				out.cell = first + i;
 				stretch(s, i, true, out);
 				writeCopy(tips.list[copy.tip], { ...copy, shade: s.shades[i] }, out);

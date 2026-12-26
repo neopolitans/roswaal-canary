@@ -6,7 +6,7 @@ import { shapePieces } from "../src/core/flow/shape.js";
 import { BrushHand } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
 import { isForAir } from "../src/extensions/placeEditor/app/shapes/drawing.js";
 import { length, sub } from "../src/extensions/placeEditor/app/shapes/strokes.js";
-import { type Box, camera, clock, held, hostOf } from "./shapeshand.js";
+import { type Box, camera, clock, event, held, hostOf } from "./shapeshand.js";
 
 const eyeAt = (yaw: number) => camera([40 * Math.sin(yaw), 17, 40 * Math.cos(yaw)], [0, 9, 0]);
 const FRONT = eyeAt(0.4);
@@ -95,6 +95,37 @@ describe("a line for the air", () => {
 		for (const id of all) {
 			const { pts } = drawn(FRONT, [], id, [-8, 11, 0], [8, 9, 0]);
 			for (const { p } of pts) expect(length(sub(p, [0, 10, 0])), id).toBeLessThan(14);
+		}
+	});
+
+	it("stands on Terrain the hand was never over, where there is nothing else to hold it", async () => {
+		// Terrain level at 2, and nothing of it behind the line.
+		const host = {
+			...hostOf([], FRONT),
+			terrain: (from: Vec, way: Vec) =>
+				Promise.resolve(way[1] < -0.99 ? { t: from[1] - 2, normal: [0, 1, 0] } : null),
+		} as never;
+		const [a, b] = [FRONT.page([-8, 9, 0]), FRONT.page([8, 9, 0])];
+		const points = Array.from({ length: 30 }, (_, i): [number, number] => [
+			a[0] + ((b[0] - a[0]) * i) / 29,
+			a[1] + ((b[1] - a[1]) * i) / 29,
+		]);
+		const line = held(host, points.slice(0, 1), { id: "bunting", still: false });
+		for (const [x, y] of points.slice(1)) {
+			await Promise.resolve();
+			await new Promise((done) => setTimeout(done, 0));
+			clock.now += 12;
+			line.hear(event(x, y));
+			line.feed();
+		}
+		await new Promise((done) => setTimeout(done, 0));
+		expect(line.path(true)?.hung?.start).toBeUndefined();
+		line.end();
+		await new Promise((done) => setTimeout(done, 0));
+		const { start, end } = line.path(true)?.hung ?? {};
+		for (const grip of [start, end]) {
+			expect(grip?.by).toBe("post");
+			expect(grip?.p[1]).toBeCloseTo(2, 1);
 		}
 	});
 });

@@ -10,7 +10,18 @@
  */
 
 import type { Ground } from "./drape.js";
-import { add, cross, dot, type Hanging, hangsEach, length, stringEnds, sub, unit } from "./hang.js";
+import {
+	add,
+	cross,
+	dot,
+	type Hanging,
+	hangsEach,
+	LEAST_CORD,
+	length,
+	stringEnds,
+	sub,
+	unit,
+} from "./hang.js";
 import { lineFrames, tipCopies } from "./paths.js";
 import {
 	FLOW_COUNTS,
@@ -24,7 +35,8 @@ import {
 	type Tips,
 	type Vec,
 } from "./recipe.js";
-import { holdTip } from "./tips.js";
+import { CLEAR, crowded, levelled, rowOf, straightAsSeen } from "./row.js";
+import { holdTip, type TipCopy } from "./tips.js";
 import { into, outOf, shapeAxes } from "./transform.js";
 
 const UP: Vec = [0, 1, 0];
@@ -47,12 +59,12 @@ const WAYS: readonly Vec[] = [-1, 0, 1].flatMap((x) =>
 function nearest(ground: Ground, e: Vec, most: number, along?: Vec): Grip | null {
 	let best: Grip | null = null;
 	let least = most;
-	const look = (from: Vec, way: Vec, far: number) => {
+	const look = (from: Vec, way: Vec, far: number, hair = 0.01) => {
 		const hit = ground(from, way, far);
 		if (!hit) return null;
 		const d = length(sub(hit.p, e));
 		// Of two as near, the first: a hair more or less is no other one.
-		if (d < least - 0.01) {
+		if (d < least - hair) {
 			least = d;
 			best = { p: hit.p, n: unit(hit.n) };
 		}
@@ -62,7 +74,7 @@ function nearest(ground: Ground, e: Vec, most: number, along?: Vec): Grip | null
 		for (const way of WAYS) {
 			const hit = look(from, way, most);
 			// Straight to the face it is on, from there.
-			if (hit) look(from, unit(hit.n).map((v) => -v) as Vec, most);
+			if (hit) look(from, unit(hit.n).map((v) => -v) as Vec, most, 1e-6);
 		}
 	};
 	all(e);
@@ -181,8 +193,7 @@ const gripIn = <G extends Grip>({ back, turned }: Places, grip: G): G => ({
 function raised(path: PathShape, ground: Ground, places: Places): PathShape | null {
 	const { pts, s } = path;
 	if (!s.lie || s.lie === "free") return null;
-	const down = pts.filter(({ n }) => n && places.faced(n)[1] < -0.5).length;
-	if (down < pts.length / 2) return null;
+	if (drawnOn(path, places) !== "ceiling") return null;
 	const far = (s.off ?? OFF) + 2;
 	return {
 		...path,
@@ -205,7 +216,7 @@ function lifted(path: PathShape, ground: Ground, places: Places, high: number): 
 		if (!n || places.faced(n)[1] < 0.5) return null;
 		return ground(add(at[i], UP, 0.1), [0, -1, 0], off * 2 + 2)?.p[1] ?? null;
 	});
-	if (floors.filter((y) => y !== null).length < pts.length / 2) return path;
+	if (drawnOn(path, places) !== "floor") return path;
 	const about = (list: readonly (number | null)[], i: number) =>
 		list.filter(
 			(y, j): y is number =>
@@ -223,12 +234,38 @@ function lifted(path: PathShape, ground: Ground, places: Places, high: number): 
 	};
 }
 
-/** Whether a line was drawn on a wall. */
-const isBefore = ({ pts }: PathShape, places: Places): boolean =>
-	pts.filter(({ n }) => n && Math.abs(places.faced(n)[1]) < 0.5).length >= pts.length / 2;
+/**
+ * What a line was drawn on, by the ways its points face. The sides of joists
+ * and steps it goes across face along it, and say nothing.
+ */
+function drawnOn({ pts }: PathShape, places: Places): "ceiling" | "floor" | "wall" | null {
+	const at = pts.map(({ p }) => places.out(p));
+	const last = pts.length - 1;
+	const run = unit([at[last][0] - at[0][0], 0, at[last][2] - at[0][2]]);
+	const say = { ceiling: 0, floor: 0, wall: 0 };
+	for (const { n } of pts) {
+		if (!n) continue;
+		const face = places.faced(n);
+		if (face[1] < -0.5) say.ceiling++;
+		else if (face[1] > 0.5) say.floor++;
+		else if (Math.abs(dot(face, run)) < 0.7) say.wall++;
+	}
+	const all = say.ceiling + say.floor + say.wall;
+	if (all < pts.length / 5) return null;
+	return (["ceiling", "floor", "wall"] as const).find((one) => say[one] >= all / 2) ?? null;
+}
+const isBefore = (path: PathShape, places: Places): boolean => drawnOn(path, places) === "wall";
+
+/** The furthest what stands out before a line is looked for, studs. */
+const OUT = 3;
 
 /** A line drawn on a wall, as near to that as its copies may be. */
-function before(path: PathShape, ground: Ground, places: Places): PathShape | null {
+function before(
+	path: PathShape,
+	ground: Ground,
+	places: Places,
+	{ eye, seen }: Hanged,
+): PathShape | null {
 	const { pts, s } = path;
 	if (!s.lie || s.lie === "free") return null;
 	if (!isBefore(path, places)) return null;
@@ -239,6 +276,29 @@ function before(path: PathShape, ground: Ground, places: Places): PathShape | nu
 			...tips.list.map((tip) => Math.hypot(...holdTip(tip, tips).box.filter((_, i) => i !== 1))),
 		) /
 			2;
+	const straight = eye && seen && straightAsSeen(seen, eye);
+	if (straight) {
+		// One line before all of it: rafters' ends stand out, and the wall is far behind them.
+		const [a, b] = [straight[0], straight[straight.length - 1]];
+		const side = unit([b[2] - a[2], 0, a[0] - b[0]]);
+		const n = dot(sub(eye, a), side) < 0 ? (side.map((v) => -v) as Vec) : side;
+		const back = n.map((v) => -v) as Vec;
+		const out = straight.map((p) => {
+			const hit = ground(add(p, n, OUT), back, OUT + clear);
+			return hit ? dot(sub(hit.p, p), n) + clear : 0;
+		});
+		const by = Math.max(0, ...out);
+		return {
+			...path,
+			pts: straight.map((p) => {
+				// Nearer by that where the eye saw it, so that it is as long there as it was drawn.
+				const ray = sub(p, eye);
+				const on = dot(ray, n);
+				const at = Math.abs(on) > length(ray) * 0.2 ? add(eye, ray, 1 + by / on) : add(p, n, by);
+				return { p: places.back(at), n: places.turned(n) };
+			}),
+		};
+	}
 	return {
 		...path,
 		pts: pts.map((q) => {
@@ -266,12 +326,37 @@ function wallBy(ground: Ground, path: PathShape, head: Vec, places: Places): Gri
 /** A roof higher over a wall than this is not what a thing on that wall hangs from, studs. */
 const EAVE = 4;
 
+/** How low the lowest thing is that comes down within what hangs with its top at `head`, looking up from under all of it. */
+function lowest(
+	ground: Ground,
+	{ tip, r, scale }: TipCopy,
+	{ s }: PathShape,
+	places: Places,
+	head: Vec,
+): number | null {
+	const { size } = (s.tips as Tips).list[tip];
+	const ways = r.map((axis, i) => {
+		const way = places.faced(axis);
+		return [way[0] * size[i] * scale[i] * 0.45, 0, way[2] * size[i] * scale[i] * 0.45] as Vec;
+	});
+	const tall = Math.max(...size.map((v, i) => v * scale[i]));
+	const across = ways.filter((way) => length(way) > 0.05);
+	const from = add(head, UP, -tall);
+	let low: number | null = null;
+	for (const at of [from, ...across.flatMap((way) => [add(from, way), add(from, way, -1)])]) {
+		const hit = ground(at, UP, tall + 0.5);
+		if (hit && hit.n[1] < DOWN) low = Math.min(low ?? hit.p[1], hit.p[1]);
+	}
+	return low;
+}
+
 /** Those of `tops` that say all: along one plane the first and the last do. */
 function fewest(tops: NonNullable<Hung["tops"]>): NonNullable<Hung["tops"]> {
 	const same = (a: (typeof tops)[number], b: (typeof tops)[number]) =>
-		a.n && b.n
+		Math.abs((a.under ?? 0) - (b.under ?? 0)) < 0.002 &&
+		(a.n && b.n
 			? dot(a.n, b.n) > 1 - 1e-6 && Math.abs(dot(sub(a.p, b.p), a.n)) < 0.002
-			: !a.n && !b.n;
+			: !a.n && !b.n);
 	const some = tops.filter(
 		(one, i) => !(i > 0 && i < tops.length - 1 && same(one, tops[i - 1]) && same(one, tops[i + 1])),
 	);
@@ -284,8 +369,69 @@ function fewest(tops: NonNullable<Hung["tops"]>): NonNullable<Hung["tops"]> {
 	return holds ? some : tops;
 }
 
+/** What of a line laid says it was drawn on; how it is seen, where that is known; and whether it is still being drawn. */
+export interface Hanged {
+	eye?: Vec;
+	/** The places the hand was over, each where the eye saw it. */
+	seen?: readonly Vec[];
+	quick?: boolean;
+}
+
+/** `path`, whose tips hang by themselves, put where they are to be: a row of them (`row.ts`). */
+function inRow(path: PathShape, ground: Ground, places: Places, hanged: Hanged): PathShape {
+	const hang = path.s.hang as Hang;
+	const up = raised(path, ground, places);
+	const wall = up ? null : before(path, ground, places, hanged);
+	const floor = up || wall ? path : lifted(path, ground, places, hang.high);
+	const line = up ?? wall ?? floor;
+	const on = up ? "ceiling" : wall ? "wall" : floor !== path ? "floor" : "air";
+	// Corners are somebody's, and so is the way round: those are kept, and only what is above is found.
+	const kept = !!path.closed || line.pts.some(({ sharp }) => sharp);
+	if (kept || line.pts.length < 2) {
+		const down = on === "ceiling" ? hang.long : 0;
+		const at = levelled(
+			line.pts.map(({ p }) => places.out(p)),
+			down,
+		);
+		const pts = line.pts.map((q, i) => ({ ...q, p: places.back(at[i]) }));
+		return { ...line, pts, hung: { even: 1 } };
+	}
+	const under =
+		on === "ceiling"
+			? hang.long + 0.5
+			: on === "floor"
+				? hang.high * 0.6
+				: on === "wall"
+					? 1.5
+					: 0.3;
+	const reach = on === "wall" ? Math.min(EAVE, hang.reach) : hang.reach;
+	const { at, even } = rowOf(
+		(on === "ceiling" && hanged.seen) || line.pts.map(({ p }) => places.out(p)),
+		path.s,
+		{
+			eye: hanged.eye,
+			quick: hanged.quick,
+			on,
+			look: (p) => above(ground, p, reach, under)?.p[1] ?? null,
+		},
+	);
+	const far = (k: number) => Math.round((k / (at.length - 1)) * (line.pts.length - 1));
+	const pts = at.map((p, i): PathPoint => {
+		const { n, w, thick, hue, pen } = line.pts[far(i)];
+		return {
+			p: places.back(p),
+			...(n ? { n } : {}),
+			...(w === undefined ? {} : { w }),
+			...(thick === undefined ? {} : { thick }),
+			...(hue === undefined ? {} : { hue }),
+			...(pen ? { pen } : {}),
+		};
+	});
+	return { ...line, pts, hung: { even } };
+}
+
 /** `path` with what holds it up as `ground` has it: itself, where it does not hang. */
-export function hangPath(path: PathShape, ground: Ground): PathShape {
+export function hangPath(path: PathShape, ground: Ground, hanged: Hanged = {}): PathShape {
 	const { hung: was, ...bare } = path;
 	const { hang } = path.s;
 	if (!hang) return was ? bare : path;
@@ -298,26 +444,43 @@ export function hangPath(path: PathShape, ground: Ground): PathShape {
 	};
 	if (hangsEach(path)) {
 		// Put where it is to be once: from then on it is where somebody has it.
-		const up = was ? null : raised(bare, ground, places);
-		const wall = up || was ? null : before(bare, ground, places);
-		const line = up ?? wall ?? (was ? bare : lifted(bare, ground, places, hang.high));
-		// From near the floor for one drawn on that: the ceiling may be lower than it is to be.
-		const under = up ? hang.long + 0.5 : was || wall ? 0.3 : hang.high * 0.6;
-		const onWall = !!wall || isBefore(line, places);
-		const tops = tipCopies(line)
-			.slice(0, FLOW_COUNTS.tops[1])
-			.map(({ hangs }): { p: Vec; n?: Vec } => {
-				const head = out((hangs as NonNullable<typeof hangs>).head);
-				const top =
-					above(ground, head, onWall ? Math.min(EAVE, hang.reach) : hang.reach, under) ??
-					(onWall && wallBy(ground, line, head, places));
-				return top ? { p: top.p, n: top.n } : { p: head };
-			});
+		const line = was ? path : inRow(bare, ground, places, hanged);
+		const { even } = line.hung ?? {};
+		const onWall = isBefore(line, places);
+		const { hung: _, ...plain } = line;
+		const laid = tipCopies({ ...plain, ...(even === undefined ? {} : { hung: { even } }) });
+		const heads = laid.map(({ hangs }) => (hangs as NonNullable<typeof hangs>).head);
+		const gone =
+			even === undefined
+				? []
+				: crowded(
+						heads,
+						laid.map(({ tip }) => tip),
+						line.s,
+						places.turned(UP),
+						even,
+					);
+		// A row may be laid a little into a roof that comes down: from under it, then.
+		const from = even === undefined ? 0.3 : 1.5;
+		type Top = NonNullable<Hung["tops"]>[number];
+		const tops = heads.slice(0, FLOW_COUNTS.tops[1]).map((own, i): Top => {
+			const head = out(own);
+			const top =
+				above(ground, head, onWall ? Math.min(EAVE, hang.reach) : hang.reach, from) ??
+				(onWall && wallBy(ground, line, head, places));
+			if (!top) return { p: head };
+			const low = even === undefined || onWall ? null : lowest(ground, laid[i], line, places, head);
+			const under = low === null ? 0 : top.p[1] - low + CLEAR;
+			return { p: top.p, n: top.n, ...(under > hang.long * LEAST_CORD ? { under } : {}) };
+		});
 		if (tops.length === 0) return line;
 		const hung: Hung = {
-			tops: fewest(tops).map(({ p, n }) => ({
+			...(even === undefined ? {} : { even }),
+			...(gone.length ? { gone: { of: heads.length, at: gone } } : {}),
+			tops: fewest(tops).map(({ p, n, under }) => ({
 				p: back(p),
 				...(n ? { n: places.turned(n) } : {}),
+				...(under ? { under } : {}),
 			})),
 		};
 		const as: PathShape = { ...line, hung };
@@ -353,24 +516,25 @@ export function hangPath(path: PathShape, ground: Ground): PathShape {
 	};
 }
 
-/** Which of `spots` a line is tied at, of those that `met` something: evenly far apart along one thing, and at each that is by itself. */
+/** How far above a line that goes along a roof what it is tied to may be, studs; and how much of the line has a roof so near, and at how many places it touches, for it to go along that. */
+const NIGH = 4;
+const ALONG = { share: 0.6, touches: 2 };
+
+/** Which of `spots` a line is tied at, of those that `met` something: no two nearer than they may be. */
 function tiesAt(spots: readonly Vec[], met: readonly (Grip | null)[]): number[] {
+	const far = farAlong(spots);
+	const whole = far[far.length - 1];
+	const some: number[] = [];
+	met.forEach((one, i) => {
+		const free = [0, whole, ...some.map((j) => far[j])].every((d) => Math.abs(d - far[i]) >= TIES);
+		if (one && free) some.push(i);
+	});
+	return some;
+}
+function farAlong(spots: readonly Vec[]): number[] {
 	const far = [0];
 	for (let i = 1; i < spots.length; i++) far.push(far[i - 1] + length(sub(spots[i], spots[i - 1])));
-	const whole = far[far.length - 1];
-	const on = met.flatMap((one, i) => (one ? [i] : []));
-	const some = new Set<number>();
-	const free = (i: number, apart: number) =>
-		[0, whole, ...[...some].map((j) => far[j])].every((d) => Math.abs(d - far[i]) >= apart);
-	const stretch = whole / Math.max(1, Math.round(whole / (TIES * 1.25)));
-	for (let to = stretch; to < whole - stretch / 2; to += stretch) {
-		let best = -1;
-		for (const i of on)
-			if (best < 0 || Math.abs(far[i] - to) < Math.abs(far[best] - to) - 0.01) best = i;
-		if (best >= 0 && Math.abs(far[best] - to) < stretch / 2 && free(best, 1)) some.add(best);
-	}
-	for (const i of on) if (free(i, TIES)) some.add(i);
-	return [...some].sort((a, b) => a - b).slice(0, FLOW_COUNTS.ties[1]);
+	return far;
 }
 
 /** A line whose tips are moved across it drawn the other way, where they would be over it: they hang. */
@@ -396,14 +560,48 @@ function tied(path: PathShape, ground: Ground, hang: Hang, places: Places) {
 	});
 	const touch = (s.tips ? 0 : Math.max(s.w0, s.w1, s.w2) / 2) + TOUCH;
 	const spots = pts.map(({ p }) => out(p));
-	const met = pts.map((_, i) =>
-		i > 0 && i < last && hang.by !== "start" ? nearest(ground, spots[i], touch) : null,
-	);
-	const ties: NonNullable<Hung["ties"]> = tiesAt(spots, met).map((i) => {
-		// It hangs from there anew.
+	const inner = (i: number) => i > 0 && i < last && hang.by !== "start";
+	const met = spots.map((e, i) => (inner(i) ? nearest(ground, e, touch) : null));
+	const ties: NonNullable<Hung["ties"]> = [];
+	/** It is tied there, and hangs from there anew. */
+	const tie = (i: number, grip: Grip) => {
 		pts[i] = { ...pts[i], sharp: true };
-		return { ...gripIn(places, mounted(ground, hang, met[i] as Grip)), e: pts[i].p, at: 0 };
-	});
+		ties.push({ ...gripIn(places, mounted(ground, hang, grip)), e: pts[i].p, at: 0 });
+	};
+	const far = farAlong(spots);
+	const whole = far[last];
+	const roofed = spots.filter(
+		(e, i) => inner(i) && (met[i] || above(ground, e, NIGH, touch)),
+	).length;
+	const touches = met.filter((one) => one).length;
+	const stretches = Math.min(FLOW_COUNTS.ties[1], Math.round(whole / (TIES * 1.25)));
+	if (stretches > 1 && roofed >= (last - 1) * ALONG.share && touches >= ALONG.touches) {
+		// Along a roof or a wall: evenly, on a cord where the nearest wood is a little higher.
+		const gripAt = (e: Vec): Grip | null => {
+			const top = above(ground, e, NIGH, touch);
+			return nearest(ground, e, touch) ?? (top && { ...top, by: "cord" });
+		};
+		// From the end, so that those before keep their places as points are put between.
+		for (let k = stretches - 1; k > 0; k--) {
+			const t = (whole * k) / stretches;
+			const i = Math.max(
+				1,
+				far.findIndex((d) => d >= t),
+			);
+			const near = [i - 1, i].find((j) => j > 0 && j < last && Math.abs(far[j] - t) < 0.3);
+			const part = (t - far[i - 1]) / (far[i] - far[i - 1] || 1);
+			const e =
+				near === undefined ? add(spots[i - 1], sub(spots[i], spots[i - 1]), part) : spots[near];
+			const grip = gripAt(e);
+			if (!grip) continue;
+			if (near === undefined) {
+				const { sharp: _, ...from } = pts[i - 1];
+				pts.splice(i, 0, { ...from, p: places.back(e) });
+			}
+			tie(near ?? i, grip);
+		}
+		ties.reverse();
+	} else for (const i of tiesAt(spots, met).slice(0, FLOW_COUNTS.ties[1])) tie(i, met[i] as Grip);
 	if (ties.length) {
 		// How far along each is, of the line as it now hangs.
 		const n = 200;

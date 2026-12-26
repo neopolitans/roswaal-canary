@@ -25,7 +25,7 @@
  * the line waits for it.
  */
 
-import { hangPath } from "../../../../core/flow/above.js";
+import { type Hanged, hangPath } from "../../../../core/flow/above.js";
 import { type Brush, type LinePoints, sizedStyle, styleOf } from "../../../../core/flow/brush.js";
 import { type Draper, draper, type Ground, grounds } from "../../../../core/flow/drape.js";
 import {
@@ -265,7 +265,7 @@ export class Drawing extends Held {
 				ground ??= this.felt(raw[0].p);
 				return ground;
 			},
-			made: (f: PathShape) => this.stands(f),
+			made: (f: PathShape) => this.stands(f, { eye: [eye[0], eye[1], eye[2]] }),
 			near: (laid: readonly PathPoint[], from: readonly PathPoint[]) =>
 				nearTo(laid, from, strayOf(style), eye),
 			learn: (rays: readonly Vec[]) => this.learn(rays, eye),
@@ -334,14 +334,33 @@ export class Drawing extends Held {
 			});
 	}
 
+	/** Terrain asked for under the ends of a line that may be on posts: the hand was never over that. */
+	private learnUnder(): Promise<void> | null {
+		const { raw, host } = this;
+		const { hang } = this.style;
+		if (!hang?.posts || raw.length < 2) return null;
+		const down: Vec = [0, -1, 0];
+		const asked = [raw[0], raw[raw.length - 1]].flatMap(({ p }) => {
+			const one = host.terrain(p, down, hang.reach);
+			return one
+				? [one.then((hit) => hit && this.meet(add(p, down, hit.t), unit(hit.normal)))]
+				: [];
+		});
+		if (asked.length === 0) return null;
+		return Promise.all(asked).then(
+			() => undefined,
+			() => undefined,
+		);
+	}
+
 	/** The hand let go. Answers whether the line is all there: `host.ended` says so once it is. */
 	end(): boolean {
 		this.ended = true;
 		this.feed();
-		const learnt = this.clean?.learn();
-		if (!learnt) return !this.asking;
+		const learnt = [this.clean?.learn(), this.learnUnder()].filter((one) => !!one);
+		if (learnt.length === 0) return !this.asking;
 		this.asking = true;
-		void learnt.then(() => {
+		void Promise.all(learnt).then(() => {
 			this.asking = false;
 			this.host.ended();
 		});
@@ -663,7 +682,14 @@ export class Drawing extends Held {
 			{ live: !done, width, thick, ...(on ? { lay } : {}) },
 		);
 		const wall = hanging?.wall;
-		return path && this.stands(wall ? standOff(path, wall) : path);
+		return (
+			path &&
+			this.stands(wall ? standOff(path, wall) : path, {
+				eye: [eye[0], eye[1], eye[2]],
+				seen: raw.map(({ p }) => p),
+				quick: !done,
+			})
+		);
 	}
 
 	/** What is near `at`, Terrain as the hand has met it, and the floor it is on, to be felt for. */
@@ -673,12 +699,17 @@ export class Drawing extends Held {
 	}
 
 	/** `f` with none of it under the floor, unless it is to be drawn in the air whatever is there; and hung from what is there, where it hangs. */
-	private stands(own: PathShape): PathShape {
+	private stands(own: PathShape, seen: Hanged = {}): PathShape {
 		const grid = this.host.grid();
 		const f = grid === null || this.follow === "off" ? own : stood(own, grid);
 		if (!f.s.hang) return f;
 		this.around ??= this.felt(this.raw[0].p);
-		return hangPath(f, grid === null ? this.around : grounds(this.around, floorGround(grid)));
+		const near = grid === null ? this.around : grounds(this.around, floorGround(grid));
+		const hung = hangPath(f, near, seen);
+		if (grid === null || this.follow === "off") return hung;
+		// Level, some of it may be lower than it was drawn.
+		const up = stood(hung, grid);
+		return up === hung ? hung : hangPath(up, near);
 	}
 	private around: Ground | null = null;
 }

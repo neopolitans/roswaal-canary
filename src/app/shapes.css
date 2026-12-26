@@ -383,6 +383,41 @@
 	box-shadow: var(--shadow-raised);
 }
 
+.shapes-ask {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	box-sizing: border-box;
+	width: min(360px, calc(100vw - 24px));
+	padding: 16px;
+	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+	transform: translate(-50%, -50%);
+	pointer-events: auto;
+}
+
+.shapes-ask ul {
+	margin: 10px 0;
+	padding-left: 18px;
+}
+
+.shapes-ask p {
+	margin: 0 0 12px;
+	color: var(--fg-muted);
+}
+
+.shapes-ask > div {
+	display: grid;
+	gap: 6px;
+}
+
+.shapes-ask .tb {
+	min-height: 40px;
+	justify-content: center;
+}
+
 /* Small, and at the foot: what the hand can do, hiding it all, and the side it is on. */
 .shapes-foot {
 	position: absolute;

@@ -29,8 +29,26 @@ import { between } from "./strokes.js";
 export type SculptTool = "draw" | "edit" | "rub";
 export type ArrangeMode = "move" | "turn" | "size" | "pivot";
 
+/**
+ * A shape made before and taken up again: the Model it was made into, by its
+ * row in the version `stamp` of the place (-1 where it is gone). What is
+ * numbered anew is written here, for every step that has it.
+ */
+export interface Origin {
+	row: number;
+	stamp: string;
+	readonly name: string;
+	/** As it was read from the place, to know it by in another version. */
+	readonly was: string;
+	/** And as it was put here: still that one, nothing was done to it. */
+	readonly shape: FlowShape;
+}
+
 interface Kept {
 	readonly shapes: readonly FlowShape[];
+	/** Which Model each of them is to take the place of; and every one that is taken up. */
+	readonly from: readonly (Origin | null)[];
+	readonly opened: readonly Origin[];
 	readonly pick: number;
 	readonly at: Parts;
 }
@@ -40,6 +58,8 @@ const STEPS = 200;
 
 export class Sculpture {
 	shapes: readonly FlowShape[] = [];
+	from: readonly (Origin | null)[] = [];
+	opened: readonly Origin[] = [];
 	/** The shape picked, or -1. */
 	pick = -1;
 	/** What the next path looks like while no path is picked. */
@@ -56,11 +76,16 @@ export class Sculpture {
 	reach = 5;
 	collide = true;
 
-	private last: Kept = { shapes: this.shapes, pick: this.pick, at: this.at };
+	private last: Kept = this.now();
 	private back: Kept[] = [];
 	private on: Kept[] = [];
 
 	constructor(private readonly keep: (sculpture: Sculpture) => void = () => undefined) {}
+
+	private now(): Kept {
+		const { shapes, from, opened, pick, at } = this;
+		return { shapes, from, opened, pick, at };
+	}
 
 	get picked(): FlowShape | undefined {
 		return this.shapes[this.pick];
@@ -97,12 +122,49 @@ export class Sculpture {
 	/** `f` after the others, and picked. */
 	add(f: FlowShape): void {
 		this.shapes = [...this.shapes, tidyShape(f)];
+		this.from = [...this.from, null];
 		this.choose(this.shapes.length - 1);
+	}
+
+	/** `f`, made before, taken up again from its Model, and picked. False for one that cannot be. */
+	take(f: FlowShape, origin: Omit<Origin, "shape">): boolean {
+		const { shape } = readRecipe(f);
+		if (!shape) return false;
+		const own = { ...origin, shape };
+		this.shapes = [...this.shapes, shape];
+		this.from = [...this.from, own];
+		this.opened = [...this.opened, own];
+		this.choose(this.shapes.length - 1);
+		return true;
+	}
+
+	/** Lets go of those taken up that nothing was done to: they stay as they are in the place. */
+	putBack(): void {
+		const same = new Set(
+			this.from.filter((own, i) => own !== null && own.shape === this.shapes[i]),
+		);
+		if (same.size === 0) return;
+		const kept = this.from.map((own) => !same.has(own));
+		const { picked } = this;
+		this.shapes = this.shapes.filter((_, i) => kept[i]);
+		this.from = this.from.filter((_, i) => kept[i]);
+		this.opened = this.opened.filter((own) => !same.has(own));
+		this.pick = picked ? this.shapes.indexOf(picked) : -1;
+		this.pickParts(partsIn(this.picked, this.at));
+		this.commit();
+	}
+
+	/** Every Model that a step here has taken up, whichever is the last. */
+	get origins(): Set<Origin> {
+		return new Set([this.last, ...this.back, ...this.on].flatMap(({ opened }) => opened));
 	}
 
 	/** `others` in place of the shape at `i`: under way. */
 	swap(i: number, others: readonly FlowShape[]): void {
 		const made = others.flatMap((f) => readRecipe(f).shape ?? []);
+		// The first of them is what is left of the one that was.
+		const own = made.map((_, k) => (k === 0 ? this.from[i] : null));
+		this.from = [...this.from.slice(0, i), ...own, ...this.from.slice(i + 1)];
 		this.shapes = [...this.shapes.slice(0, i), ...made, ...this.shapes.slice(i + 1)];
 		this.choose(-1);
 	}
@@ -115,6 +177,7 @@ export class Sculpture {
 	remove(i = this.pick): void {
 		if (!this.shapes[i]) return;
 		this.shapes = this.shapes.filter((_, j) => j !== i);
+		this.from = this.from.filter((_, j) => j !== i);
 		this.choose(Math.min(this.pick, this.shapes.length - 1));
 	}
 
@@ -143,11 +206,10 @@ export class Sculpture {
 	/** What has changed since the last step, as a step. Answers whether anything had. */
 	commit(): boolean {
 		const { last } = this;
-		const { shapes, pick, at } = this;
 		const f = this.picked;
 		if (f?.type === "path") this.style = f.s;
-		this.last = { shapes, pick, at };
-		if (last.shapes === shapes) return false;
+		this.last = this.now();
+		if (last.shapes === this.shapes) return false;
 		this.back.push(last);
 		if (this.back.length > STEPS) this.back.shift();
 		this.on = [];
@@ -157,9 +219,15 @@ export class Sculpture {
 
 	/** Back to the last step: what a change under way did is gone. */
 	revert(): void {
-		this.shapes = this.last.shapes;
+		this.hold(this.last);
 		this.choose(this.last.pick);
 		this.pickParts(partsIn(this.picked, this.last.at));
+	}
+
+	private hold({ shapes, from, opened }: Kept): void {
+		this.shapes = shapes;
+		this.from = from;
+		this.opened = opened;
 	}
 
 	/** One step back, or on. Answers whether there was one. */
@@ -169,7 +237,7 @@ export class Sculpture {
 		const kept = from.pop();
 		if (!kept) return false;
 		to.push(this.last);
-		this.shapes = kept.shapes;
+		this.hold(kept);
 		this.choose(kept.pick);
 		this.pickParts(partsIn(this.picked, kept.at));
 		this.last = kept;
@@ -179,16 +247,21 @@ export class Sculpture {
 
 	/** Nothing in it, as after Make: a step, so that Undo here brings the shapes back. */
 	empty(): void {
-		this.shapes = [];
+		this.hold({ ...this.last, shapes: [], from: [], opened: [] });
 		this.choose(-1);
 		this.commit();
 	}
 
 	/** Begins with `shapes`, and no steps. */
-	open(shapes: readonly FlowShape[], pick: number): void {
-		this.shapes = shapes;
+	open(
+		shapes: readonly FlowShape[],
+		pick: number,
+		from: readonly (Origin | null)[] = shapes.map(() => null),
+		opened: readonly Origin[] = [],
+	): void {
+		this.hold({ ...this.last, shapes, from, opened });
 		this.choose(shapes.length > 0 ? between(pick, 0, shapes.length - 1) : -1);
-		this.last = { shapes: this.shapes, pick: this.pick, at: this.at };
+		this.last = this.now();
 		this.back = [];
 		this.on = [];
 		const f = this.picked;
@@ -197,8 +270,20 @@ export class Sculpture {
 
 	/** As text, for the browser's storage. */
 	written(): string {
-		const { shapes, pick, style, collide } = this;
-		return JSON.stringify({ v: 1, shapes, pick, style, collide });
+		const { shapes, pick, style, collide, opened } = this;
+		return JSON.stringify({
+			v: 1,
+			shapes,
+			pick,
+			style,
+			collide,
+			...(opened.length > 0
+				? {
+						opened: opened.map(({ name, was }) => ({ name, was })),
+						from: this.from.map((own) => (own ? opened.indexOf(own) : -1)),
+					}
+				: {}),
+		});
 	}
 
 	/** Begins with what `written` gave: shapes that cannot be read are left out, and their number answered. */
@@ -211,7 +296,20 @@ export class Sculpture {
 		}
 		if (typeof from !== "object" || from === null) return 0;
 		const given = Array.isArray(from.shapes) ? from.shapes : [];
-		const shapes = given.flatMap((one) => readRecipe(one).shape ?? []);
+		// The Models they were taken up from are looked for once the place is read: row -1 till then.
+		const opened = (Array.isArray(from.opened) ? from.opened : []).flatMap((one): Origin[] => {
+			const shape = shapeIn(one?.was);
+			if (!shape || typeof one.name !== "string") return [];
+			return [{ row: -1, stamp: "", name: one.name, was: one.was, shape }];
+		});
+		const own = Array.isArray(from.from) ? from.from : [];
+		const origins: (Origin | null)[] = [];
+		const shapes = given.flatMap((one, i) => {
+			const { shape } = readRecipe(one);
+			if (!shape) return [];
+			origins.push(opened[own[i]] ?? null);
+			return [shape];
+		});
 		this.collide = from.collide !== false;
 		// A style is read as the style of the shortest path there is.
 		const styled = readRecipe({
@@ -220,8 +318,16 @@ export class Sculpture {
 			s: from.style ?? {},
 		}).shape;
 		if (styled?.type === "path") this.style = styled.s;
-		this.open(shapes, typeof from.pick === "number" ? from.pick : 0);
+		this.open(shapes, typeof from.pick === "number" ? from.pick : 0, origins, opened);
 		return given.length - shapes.length;
+	}
+}
+
+function shapeIn(text: unknown): FlowShape | null {
+	try {
+		return (typeof text === "string" && readRecipe(JSON.parse(text)).shape) || null;
+	} catch {
+		return null;
 	}
 }
 
@@ -286,7 +392,8 @@ export function writeKept(): void {
 	timer = undefined;
 	for (const [place, sculpture] of waiting)
 		try {
-			if (sculpture.shapes.length === 0) localStorage.removeItem(nameOf(place));
+			if (sculpture.shapes.length + sculpture.opened.length === 0)
+				localStorage.removeItem(nameOf(place));
 			else localStorage.setItem(nameOf(place), sculpture.written());
 		} catch {
 			refused?.();
@@ -315,7 +422,7 @@ export function sculptureOf(place: string): Sculpture {
 /** Whether `place` has shapes not made yet, without reading them. */
 export function hasSculpture(place: string): boolean {
 	const had = open.get(place);
-	if (had) return had.shapes.length > 0;
+	if (had) return had.shapes.length + had.opened.length > 0;
 	try {
 		return localStorage.getItem(nameOf(place)) !== null;
 	} catch {

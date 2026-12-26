@@ -107,8 +107,16 @@ export class Editing {
 		const hot = at ? this.under(at.x, at.y, at.finger) : null;
 		if (sameGrip(hot, this.hot)) return false;
 		this.hot = hot;
-		this.host.pointing(hot !== null);
 		return true;
+	}
+
+	/** The pointer is over a handle, a mark or the line. */
+	get hovered(): boolean {
+		return this.hot !== null;
+	}
+	/** Something of what is picked is pressed: a tap is that one's. */
+	get holds(): boolean {
+		return this.pressed !== null || this.round !== null;
 	}
 
 	/** A press at `x`, `y`: takes hold of what is there, or begins a line round several. False for neither: the view's. */
@@ -247,8 +255,12 @@ export class Editing {
 	}
 	private flashed: { shapes: readonly FlowShape[]; since: number } | null = null;
 
-	/** The marks over the view, for the camera as it is; none unless `shown`. */
-	draw(shown: boolean): void {
+	/**
+	 * The marks over the view, for the camera as it is; none unless `shown`.
+	 * `picked` and `over`: the shape picked while another tool is in hand, and
+	 * the one under the pointer, each by its line alone.
+	 */
+	draw(shown: boolean, lines: { picked?: FlowShape; over?: FlowShape } = {}): void {
 		const { sculpture, host } = this;
 		const { picked, at, softly, reach } = sculpture;
 		const target = shown ? this.target() : null;
@@ -257,6 +269,7 @@ export class Editing {
 		if (left <= 0) this.flashed = null;
 		// Until it has faded, a frame more each time.
 		else host.redraw();
+		if (!shown && left <= 0 && !lines.picked && !lines.over) return this.marks.none();
 		this.marks.draw(host.canvas(), shown || left > 0 ? host.shot() : null, {
 			shape: shown ? (picked ?? null) : null,
 			at,
@@ -265,6 +278,10 @@ export class Editing {
 			hot: this.hot,
 			held: this.held !== null,
 			round: this.round,
+			lines: {
+				picked: lines.picked,
+				over: lines.over === picked && shown ? undefined : lines.over,
+			},
 			flash: flashed && left > 0 ? { shapes: flashed.shapes, left } : null,
 			back: host.look().back,
 		});

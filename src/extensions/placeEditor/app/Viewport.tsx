@@ -104,6 +104,7 @@ import { StatsOverlay } from "./StatsOverlay.jsx";
 import { saveFile } from "./saveFile.js";
 import { placeScene } from "./sceneApi.js";
 import { type DrawnIn, drawnIn } from "./sceneDrawn.js";
+import { shapeGestures } from "./shapes/gestures.js";
 import { ShapesMode } from "./shapes/ShapesMode.jsx";
 import { TileDock } from "./TileDock.jsx";
 import { TouchLayout } from "./TouchLayout.jsx";
@@ -323,7 +324,11 @@ export function Viewport({
 				main: true,
 				subscribe: controller.subscribe,
 				doing: () => controller.keysNow().dragging !== null,
-				gestures: (ask) => viewGestures(viewWhere(controller), ask),
+				gestures: (ask) => {
+					const { shaping } = controller.getState();
+					if (shaping) return shapeGestures(shaping.getState().tool, ask);
+					return viewGestures(viewWhere(controller), ask);
+				},
 			}),
 		[controller],
 	);
@@ -598,6 +603,7 @@ function PickedMenuView({
 		isolate: () => controller.isolate(indexes),
 		save: () => void saveModelFile(stamp, indexes),
 		editModel: () => void editAsModel(stamp, indexes),
+		editShape: () => controller.editShapes({ stamp, items }),
 		delete: () => tree("delete"),
 		selectChildren: () => tree("selectChildren"),
 		selectDescendants: () => tree("selectDescendants"),
@@ -624,7 +630,11 @@ function PickedMenuView({
 	};
 	const add = addUnderSection(menu.under.name);
 	const inner = menu.inner;
-	const shared = viewMenu(controller.ungroups(items), items.length === 1).map((entries, i) => ({
+	const shared = viewMenu(
+		controller.ungroups(items),
+		items.length === 1,
+		controller.areShapes(items),
+	).map((entries, i) => ({
 		entries: [
 			...(i === 0 && inner
 				? [

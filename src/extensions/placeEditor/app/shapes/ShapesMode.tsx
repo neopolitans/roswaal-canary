@@ -26,7 +26,7 @@ import { areSharp, levelOf } from "./picking.js";
 import { ShapesPanel } from "./ShapesPanel.jsx";
 import { SideSliders } from "./SideSliders.jsx";
 import type { ArrangeMode } from "./sculpture.js";
-import { SHAPES_MOST, type ShapesSession, type ShapesState } from "./session.js";
+import { type Asking, SHAPES_MOST, type ShapesSession, type ShapesState } from "./session.js";
 import { colourKeys, colourStops, withColours } from "./settings.js";
 
 const PHONE = "(max-width: 699px), (max-height: 499px)";
@@ -131,7 +131,7 @@ export function ShapesMode({
 	const [hand, swap] = useHand();
 	const colour = useRef<HTMLButtonElement>(null);
 	useAlone();
-	const { tool, making, shapes, pick, bare, open } = state;
+	const { tool, making, pick, bare, open } = state;
 	// A model file by itself is on a grid, and none of it is hidden.
 	const only = isolated !== null && !isolated.file;
 	const styled = session.styled();
@@ -190,12 +190,12 @@ export function ShapesMode({
 					title={
 						over
 							? `${SHAPES_MOST.toLocaleString("en-GB")} pieces is the most`
-							: shapes.length
+							: state.some
 								? "Make them parts of the place (Enter)"
 								: "Back to the place"
 					}
 					disabled={making || over}
-					onClick={() => (shapes.length ? void session.make() : session.close())}
+					onClick={() => (state.some ? void session.make() : session.close())}
 				>
 					<Icon name="check" size={20} />
 					<span>{making ? "Making…" : "Done"}</span>
@@ -297,6 +297,7 @@ export function ShapesMode({
 			</div>
 
 			<SideSliders session={session} state={state} />
+			{state.asking && <Changed asking={state.asking} answer={session.answer} />}
 
 			<div className="shapes-foot">
 				<button
@@ -342,6 +343,49 @@ export function ShapesMode({
 					/>
 				</SequencePopover>
 			)}
+		</div>
+	);
+}
+
+/** One made before was changed by hand since: what making it again would lose, and what else can be done. */
+function Changed({
+	asking: { name, changes },
+	answer,
+}: {
+	asking: Asking;
+	answer: ShapesSession["answer"];
+}) {
+	const first = useRef<HTMLButtonElement>(null);
+	useLayoutEffect(() => first.current?.focus(), []);
+	return (
+		<div
+			className="shapes-ask"
+			role="dialog"
+			aria-label={`${name} was changed`}
+			onKeyDown={(e) => {
+				if (e.key !== "Escape") return;
+				e.stopPropagation();
+				answer(null);
+			}}
+		>
+			<strong>{name} was changed since it was made</strong>
+			<ul>
+				{changes.map((change) => (
+					<li key={change}>{change}</li>
+				))}
+			</ul>
+			<p>Editing its shape makes it again without that.</p>
+			<div>
+				<button ref={first} type="button" className="tb" onClick={() => answer("again")}>
+					Edit it anyway
+				</button>
+				<button type="button" className="tb" onClick={() => answer("beside")}>
+					Make another beside it
+				</button>
+				<button type="button" className="tb" onClick={() => answer(null)}>
+					Cancel
+				</button>
+			</div>
 		</div>
 	);
 }

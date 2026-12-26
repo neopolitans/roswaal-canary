@@ -7,8 +7,8 @@
 import { useEffect, useRef, useState } from "react";
 import { cx } from "../../../../app/cx.js";
 import type { Brush } from "../../../../core/flow/brush.js";
-import { brushPicture } from "../../../../core/flow/brushPicture.js";
 import { OWN_BRUSHES } from "../../../../core/flow/brushes.js";
+import { brushPicture } from "../../../../core/flow/brushPicture.js";
 
 export function BrushLibrary({
 	brush,

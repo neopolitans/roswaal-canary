@@ -1,6 +1,7 @@
 /** Lines, the sculpture they go in, and its rows in the view: `extensions/placeEditor/app/shapes`. */
 
 import { describe, expect, it } from "vitest";
+import { pick } from "../src/app/showkeys/gestures.js";
 import { PIECE_SIZE, PieceWriter } from "../src/core/flow/pieces.js";
 import {
 	type FlowShape,
@@ -10,7 +11,11 @@ import {
 } from "../src/core/flow/recipe.js";
 import { writeShape } from "../src/core/flow/shape.js";
 import { shapeAxes, shapePivot } from "../src/core/flow/transform.js";
-import { GESTURES, shapeKey } from "../src/extensions/placeEditor/app/shapes/gestures.js";
+import {
+	GESTURES,
+	shapeGestures,
+	shapeKey,
+} from "../src/extensions/placeEditor/app/shapes/gestures.js";
 import { GripDrag, type GripView, gripAt } from "../src/extensions/placeEditor/app/shapes/grips.js";
 import {
 	LIVE_KINDS,
@@ -322,6 +327,10 @@ describe("the rows of the shapes", () => {
 			shot: () => null,
 			look: () => ({ eye: [0, 0, 60], back: [0, 0, 1], target: [0, 0, 0], dist: 60, pitch: 0 }),
 			marked: () => true,
+			stamp: () => "s1",
+			without: () => undefined,
+			shapeRows: () => [],
+			outline: () => undefined,
 			redraw: () => seen.frames++,
 			letGo: () => undefined,
 			settled: () => undefined,
@@ -380,6 +389,10 @@ describe("the rows of the shapes", () => {
 			look: () => ({ eye: [0, 0, 60], back: [0, 0, 1], target: [0, 0, 0], dist: 60, pitch: 0 }),
 			grid: () => null,
 			marked: () => true,
+			stamp: () => "s1",
+			without: () => undefined,
+			shapeRows: () => [],
+			outline: () => undefined,
 			pointing: () => undefined,
 			redraw: () => seen.asked++,
 			settled: () => undefined,
@@ -641,4 +654,22 @@ it("hears each of its keys once, and no other", () => {
 	expect(press("1", { ctrlKey: true })).toBeNull();
 	const keys = GESTURES.map(({ keys, beside, tool }) => [...keys, beside, tool].join("+"));
 	expect(new Set(keys).size).toBe(keys.length);
+});
+
+it("hears its numbers by their place, where a keyboard types another sign there", () => {
+	const none = { ctrlKey: false, metaKey: false, shiftKey: false, altKey: false };
+	const heard = ["1", "2", "3", "4"].map((n) => shapeKey({ ...none, key: "&", code: `Digit${n}` }));
+	expect(heard).toEqual(["draw", "move", "turn", "size"]);
+	expect(shapeKey({ ...none, key: "1", code: "Digit1" })).toBe("draw");
+});
+
+it("gives Show keys what the tool in hand does, once each", () => {
+	const holding = { mods: [], codes: [], typed: [], buttons: 0 };
+	const ask = { hand: "mouse" as const, mac: false, holding, dropping: null, typing: false };
+	const said = pick(shapeGestures("draw", ask), holding, 5).hints.map(({ say }) => say);
+	expect(said).toContain("Turn the view");
+	expect(said).not.toContain("Delete");
+	const edit = shapeGestures("edit", { ...ask, mac: true });
+	expect(edit.find(({ say }) => say === "Undo")?.mods).toEqual(["meta"]);
+	expect(edit.some(({ say }) => say === "Loop")).toBe(false);
 });

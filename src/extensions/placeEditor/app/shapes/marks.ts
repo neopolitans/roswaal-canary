@@ -27,6 +27,8 @@ export interface Marked {
 	/** The line drawn round some of them, in CSS pixels from the canvas's corner. */
 	round: readonly (readonly [number, number])[] | null;
 	back: V3;
+	/** The shape picked in another tool, and the one under the pointer: their lines, and no marks. */
+	lines: { picked?: FlowShape; over?: FlowShape };
 	/** What an undo or a redo was of, and how much is left of its moment, 1 to 0. */
 	flash: { shapes: readonly FlowShape[]; left: number } | null;
 }
@@ -60,14 +62,25 @@ export class Marks {
 	draw(view: HTMLElement | null, shot: ViewShot | null, what: Marked | null): void {
 		this.count = 0;
 		this.line.n = 0;
-		if (!view || !shot || !what || !(what.shape || what.round || what.flash)) return this.clear();
+		const { picked, over } = what?.lines ?? {};
+		if (!view || !shot || !what || !(what.shape || what.round || what.flash || picked || over))
+			return this.clear();
 		const pen = this.over(view);
 		if (!pen) return;
 		this.shot = shot;
 		this.blank = false;
+		if (over && over !== picked) this.drawLines(pen, [over], 0.6, 2.4);
+		if (picked) this.drawLines(pen, [picked], 1, 2.6);
 		if (what.shape && what.target) this.drawShape(pen, what.shape, what.target, what);
 		if (what.round) this.drawRound(pen, what.round);
-		if (what.flash) this.drawFlash(pen, what.flash.shapes, what.flash.left);
+		if (what.flash) this.drawLines(pen, what.flash.shapes, what.flash.left, 3.5);
+	}
+
+	/** Nothing to draw: gone from the view, and nothing there to press. */
+	none(): void {
+		this.count = 0;
+		this.line.n = 0;
+		this.clear();
 	}
 
 	/** The mark within `reach` of a point of the view, and how far off it is. */
@@ -339,15 +352,20 @@ export class Marks {
 		);
 	}
 
-	private drawFlash(pen: CanvasRenderingContext2D, shapes: readonly FlowShape[], left: number) {
-		pen.globalAlpha = left;
+	private drawLines(
+		pen: CanvasRenderingContext2D,
+		shapes: readonly FlowShape[],
+		alpha: number,
+		wide: number,
+	): void {
+		pen.globalAlpha = alpha;
 		const colour = gizmoCss(shownGizmos().selection);
 		// The marks a press finds are the picked shape's alone.
 		for (const f of shapes) {
-			if (isLined(f)) this.run(pen, lineThrough(f), colour, 3.5, false);
+			if (isLined(f)) this.run(pen, lineThrough(f), colour, wide, false);
 			else if (f.type === "rings")
 				f.rings.forEach((_, i) => {
-					this.run(pen, drawnRing(f, i).line, colour, 3, true);
+					this.run(pen, drawnRing(f, i).line, colour, wide, true);
 				});
 		}
 		pen.globalAlpha = 1;

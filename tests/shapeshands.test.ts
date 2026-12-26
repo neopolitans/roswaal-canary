@@ -393,3 +393,130 @@ it("lets go of a line, and the pointer that drew it does nothing more", () => {
 	expect(did()).toEqual(["drop"]);
 	expect(hands.cancel()).toBe(false);
 });
+
+describe("a mouse, a pen and a finger side by side", () => {
+	const line = ["begin", "draw 1", "release pointerup true"];
+	/** One stroke of each, and what came of it. */
+	const strokes: Record<string, () => string[]> = {
+		mouse: () => {
+			expect(down(1, "mouse")).toBe(true);
+			move(1, "mouse", 40, 0);
+			up(1, "mouse", 40, 0);
+			return line;
+		},
+		pen: () => {
+			move(2, "pen", 0, 0, { buttons: 0 });
+			expect(down(2, "pen")).toBe(true);
+			move(2, "pen", 40, 0);
+			up(2, "pen", 40, 0);
+			return line;
+		},
+	};
+	/** A finger beside a pen: the view's, however soon after. */
+	const finger = (id = 3) => {
+		down(id, "touch");
+		move(id, "touch", 30, 0);
+		const views = move(id, "touch", 60, 0) === false;
+		up(id, "touch", 60, 0);
+		return views;
+	};
+	const drawn = () => did().filter((one) => /^(begin|draw|release|drop)/.test(one));
+
+	it.each([
+		["mouse", "pen"],
+		["pen", "mouse"],
+		["mouse", "mouse"],
+		["pen", "pen"],
+	])("draws with the %s and at once with the %s", (a, b) => {
+		const first = strokes[a]();
+		expect(drawn()).toEqual(first);
+		const second = strokes[b]();
+		expect(drawn()).toEqual(second);
+	});
+
+	it.each(["mouse", "pen"])(
+		"has a finger move the view at once after the %s, and it draw at once after that",
+		(kind) => {
+			strokes.pen();
+			strokes[kind]();
+			did();
+			expect(finger()).toBe(true);
+			expect(drawn()).toEqual([]);
+			strokes[kind]();
+			expect(drawn()).toEqual(line);
+		},
+	);
+
+	it("draws with a finger after the mouse, where there is no pen", () => {
+		strokes.mouse();
+		did();
+		down(3, "touch");
+		move(3, "touch", 30, 0);
+		up(3, "touch", 30, 0);
+		expect(drawn()).toEqual(line);
+	});
+
+	it.each([
+		["mouse", "pen"],
+		["pen", "mouse"],
+		["mouse", "touch"],
+		["pen", "touch"],
+	])("goes on with the %s though the %s lands, moves and lifts", (held, other) => {
+		down(1, held);
+		move(1, held, 20, 0);
+		down(2, other, 90, 90);
+		move(2, other, 190, 90);
+		up(2, other, 190, 90);
+		move(1, held, 40, 0);
+		up(1, held, 40, 0);
+		expect(drawn()).toEqual(["begin", "draw 1", "draw 1", "release pointerup true"]);
+	});
+
+	it.each(["mouse", "pen"])(
+		"draws with the %s while a finger is on the view, which lets go",
+		(kind) => {
+			hands.pen = true;
+			down(3, "touch");
+			move(3, "touch", 60, 0);
+			now += 900;
+			did();
+			strokes[kind]();
+			const all = did();
+			expect(all).toContain("view lets go");
+			expect(all).not.toContain("camera back");
+			expect(all.filter((one) => /^(begin|draw|release)/.test(one))).toEqual(line);
+		},
+	);
+
+	it("leaves the mouse's right button the view's, a pen seen or not, over it or not", () => {
+		const looks = () => {
+			expect(down(1, "mouse", 0, 0, { button: 2, buttons: 2 })).toBe(false);
+			expect(move(1, "mouse", 40, 0, { buttons: 2 })).toBe(false);
+			up(1, "mouse", 40, 0);
+			expect(drawn()).toEqual([]);
+		};
+		looks();
+		strokes.pen();
+		move(2, "pen", 80, 80, { buttons: 0 });
+		did();
+		looks();
+	});
+
+	it("shows what a mouse is over though a finger rests or a pen was used", () => {
+		strokes.pen();
+		down(3, "touch");
+		did();
+		move(1, "mouse", 5, 6, { buttons: 0 });
+		expect(did()).toEqual(["hover 5,6"]);
+	});
+
+	it("has a palm that only rests move nothing", () => {
+		strokes.pen();
+		did();
+		now += 40;
+		down(3, "touch");
+		expect(move(3, "touch", 12, 4)).toBe(true);
+		up(3, "touch", 12, 4);
+		expect(did()).toEqual([]);
+	});
+});

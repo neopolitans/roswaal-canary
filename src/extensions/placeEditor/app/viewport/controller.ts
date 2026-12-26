@@ -21,7 +21,12 @@ import type { Above } from "../../../../app/placeDuplicate.js";
 import { onFollowed, sameNumbers } from "../../../../app/placeFollow.js";
 import { type IsolateAsked, setIsolator, takeIsolateAsked } from "../../../../app/placeIsolate.js";
 import { addTo, sameItems } from "../../../../app/placeSelection.js";
-import { makeShapes } from "../../../../app/placeShapes.js";
+import {
+	type ShapesAsked,
+	setShapeEditor,
+	takeShapesAsked,
+} from "../../../../app/placeShapeAsk.js";
+import { isShape, makeShapes, readShapes } from "../../../../app/placeShapes.js";
 import { setTileStarter, type TileAsked, takeTileAsked } from "../../../../app/placeTile.js";
 import { type StepVersions, sameVersion } from "../../../../app/placeVersions.js";
 import { offerRefPick, refPicking } from "../../../../app/refPick.js";
@@ -39,6 +44,8 @@ import {
 	onlyRows,
 	type Piece,
 	pieceOf,
+	rowsWithin,
+	rowsWithout,
 	sceneBox,
 	sizeSaid,
 } from "../../core/isolate.js";
@@ -87,7 +94,7 @@ import { placeSceneOnly, placeTerrain, placeTerrainHit } from "../sceneApi.js";
 import type { SceneSteps } from "../sceneSteps.js";
 import { listenHands, listenShapeKeys } from "../shapes/listen.js";
 import { hasSculpture, sculptureOf } from "../shapes/sculpture.js";
-import { type ShapesHost, ShapesSession } from "../shapes/session.js";
+import { type ShapeBack, type ShapesHost, ShapesSession } from "../shapes/session.js";
 import {
 	AB_FRAMES,
 	AB_ROUNDS,
@@ -3934,7 +3941,26 @@ export class ViewportController {
 		const host: ShapesHost = {
 			canvas: () => this.canvas,
 			view: () => this.view,
-			scene: () => this.place,
+			scene: () => this.shapesScene(),
+			without: (rows) => {
+				this.shapesTaken = rows;
+				this.shapesBase = null;
+			},
+			stamp: () => this.place?.stamp ?? "",
+			shapeRows: () => {
+				const { outline } = this.place ?? {};
+				return outline ? outline.nodes.flatMap((_, i) => (isShape(outline, i) ? i : [])) : [];
+			},
+			madeAt: (id) => this.shapeOver(id),
+			nameOf: (row) => this.place?.outline.nodes[row]?.[1] ?? "Shape",
+			read: async (rows) => {
+				const { stamp } = this.place ?? {};
+				if (!stamp) return [];
+				return (await readShapes(stamp, rows)).map((one) =>
+					one?.problem === undefined ? (one as ShapeBack) : { problem: one.problem },
+				);
+			},
+			outline: (row) => this.setHover(row),
 			look: () => ({
 				eye: this.eye(),
 				back: this.back(),
@@ -3954,7 +3980,10 @@ export class ViewportController {
 			steps: () => this.state.snap,
 			world: () => this.state.space === "world",
 			marked: () => !this.hidden("handles"),
-			pointing: (on) => canvas.classList.toggle("vp-canvas-handle", on),
+			pointing: (on) => {
+				canvas.classList.toggle("vp-canvas-handle", on === "handle");
+				canvas.classList.toggle("vp-canvas-pick", on === "pick");
+			},
 			gizmoSize: () => this.gizmoSize() * this.lens(),
 			grid: () => (this.alone && this.gridChoice.on ? (this.gridAt?.[1] ?? null) : null),
 			ground: (eye, dir, most) => {
@@ -3989,7 +4018,13 @@ export class ViewportController {
 			onStick: (id) => this.thumbs.has(id),
 			make: async (made) => {
 				const { stamp } = this.place ?? {};
-				return !!stamp && makeShapes(stamp, made, () => this.treeWanted?.());
+				if (!stamp) return false;
+				if (made.shapes.length > 0) return makeShapes(stamp, made, () => this.treeWanted?.());
+				// All of what was taken up was deleted: so are its Models.
+				const indexes = [...(made.replaces ?? [])];
+				if (requestTreeAction({ action: "delete", stamp, indexes }) === "waiting")
+					this.treeWanted?.();
+				return true;
 			},
 			settled: () => this.alone && this.giveGrid(),
 			over: (drawn) => {
@@ -4004,6 +4039,10 @@ export class ViewportController {
 		const deaf = [listenHands(session, canvas), listenShapeKeys(session)];
 		this.shapesOver = () => {
 			for (const stop of deaf) stop();
+			host.pointing(null);
+			this.setHover(null);
+			this.shapesTaken = [];
+			this.shapesBase = null;
 			// Select, where no tool was out: what is made is picked, and to be worked on.
 			this.set({ tool: tool ?? "select", boxSelect });
 		};
@@ -4012,6 +4051,44 @@ export class ViewportController {
 		this.drawHandles();
 		this.redraw();
 	}
+
+	/** The Models whose shapes are taken up, by row: the view has the place without them meanwhile. */
+	private shapesTaken: readonly number[] = [];
+	private shapesBase: { of: ViewportPlace; scene: ViewportPlace } | null = null;
+	private shapesScene(): ViewportPlace | null {
+		const { place, shapesTaken } = this;
+		if (!place || shapesTaken.length === 0) return place;
+		if (this.shapesBase?.of !== place)
+			this.shapesBase = {
+				of: place,
+				scene: rowsWithout(place, rowsWithin(place.outline.nodes, shapesTaken)),
+			};
+		return this.shapesBase.scene;
+	}
+
+	/** The Model made in Shapes that `index` is, or is in; -1 for none. */
+	private shapeOver(index: number): number {
+		const { outline } = this.place ?? {};
+		for (let at = index; outline?.nodes[at]; at = outline.nodes[at][2])
+			if (isShape(outline, at)) return at;
+		return -1;
+	}
+
+	/** Whether all of `items` were made in Shapes. */
+	areShapes(items: readonly number[]): boolean {
+		const { outline } = this.place ?? {};
+		return !!outline && items.length > 0 && items.every((i) => isShape(outline, i));
+	}
+
+	/** Shapes brought out with those `asked` for taken up, where they are numbered as the place drawn. */
+	editShapes = (asked: ShapesAsked): boolean => {
+		if (!this.view || this.place?.stamp !== asked.stamp) return false;
+		this.startShapes();
+		const { shaping } = this.state;
+		shaping?.mode("move");
+		void shaping?.takeUp(asked.items);
+		return true;
+	};
 
 	/** Their session is over, the view about to be given the place again. `stays`: out again with the next view. */
 	private endShapes(stays = false): void {
@@ -4060,6 +4137,8 @@ export class ViewportController {
 		if (asked) this.startTile(asked.items);
 		const alone = this.view && takeIsolateAsked(this.place?.stamp);
 		if (alone) this.isolate(alone.items);
+		const shapes = this.view && takeShapesAsked(this.place?.stamp);
+		if (shapes) this.editShapes(shapes);
 	}
 
 	// -- some instances alone: see isolate.ts ------------------------------------------------
@@ -5050,6 +5129,7 @@ export class ViewportController {
 			? [
 					setTileStarter(this.tileAsked),
 					setIsolator(this.isolateAsked),
+					setShapeEditor(this.editShapes),
 					onFollowed(() => this.isolationFollowed()),
 				]
 			: [];
@@ -9773,6 +9853,18 @@ export class ViewportController {
 			}
 		});
 		el.addEventListener("contextmenu", (e) => e.preventDefault());
+		// Twice on something made in Shapes: it is changed there.
+		el.addEventListener("dblclick", (e) => {
+			const { tool, tiling, shaping, probe } = this.state;
+			if (!this.place?.stamp || tiling || shaping || probe.armed || refPicking()) return;
+			if (!picks(tool) || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey)
+				return;
+			const box = el.getBoundingClientRect();
+			const ray = this.rayAt(e.clientX - box.left, e.clientY - box.top, box);
+			const hit = rayHit(this.place, this.eye(), ray);
+			const row = hit ? this.shapeOver(hit.id) : -1;
+			if (row >= 0) this.editShapes({ stamp: this.place.stamp, items: [row] });
+		});
 		// A touch the view takes after all: a stick's, or a line's, that is the first finger of a pinch.
 		const take = (id: number, type: string, t: number, x: number, y: number) => {
 			pointers.set(id, { x, y });

@@ -5,6 +5,14 @@
  * button) is here to be shown; `hands.ts` hears those.
  */
 
+import {
+	type Act,
+	type Ask,
+	type Cap,
+	commandMod,
+	type Mod,
+	type Gesture as Shown,
+} from "../../../../app/showkeys/gestures.js";
 import type { SculptTool } from "./sculpture.js";
 
 export type ShapeKey =
@@ -75,7 +83,9 @@ export const GESTURES: readonly Gesture[] = [
 	{ keys: ["Alt"], beside: "drag", does: "Draw round several", tool: "edit" },
 ];
 
-type Pressed = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">;
+type Pressed = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey"> & {
+	code?: string;
+};
 
 const NAMES: Record<string, string> = {
 	" ": "Space",
@@ -87,7 +97,9 @@ const NAMES: Record<string, string> = {
 /** Which of them a key pressed is; null for none. */
 export function shapeKey(e: Pressed): ShapeKey | null {
 	if (e.altKey) return null;
-	const name = NAMES[e.key] ?? (e.key.length === 1 ? e.key.toUpperCase() : e.key);
+	// A number by its place: on some keyboards what is typed there is another sign.
+	const digit = !e.shiftKey && /^(?:Digit|Numpad)(\d)$/.exec(e.code ?? "")?.[1];
+	const name = digit || (NAMES[e.key] ?? (e.key.length === 1 ? e.key.toUpperCase() : e.key));
 	const mod = e.ctrlKey || e.metaKey;
 	// Redo by its other keys.
 	if (mod && e.shiftKey && name === "Z") return "redo";
@@ -96,4 +108,47 @@ export function shapeKey(e: Pressed): ShapeKey | null {
 		if (mod === (keys[0] === "Ctrl") && keys[keys.length - 1] === name) return key;
 	}
 	return null;
+}
+
+const HELD: Record<string, "cmd" | Mod> = { Ctrl: "cmd", Shift: "shift", Alt: "alt" };
+/** A key as Show keys writes it (`KeyboardEvent.key`). */
+const TYPED: Record<string, string> = { Del: "Delete", Esc: "Escape", Space: " " };
+/** What says how the tool in hand is used, before what is there with every one. */
+const FIRST: Record<SculptTool, readonly ShapeKey[]> = {
+	draw: ["undo", "brush", "loop"],
+	edit: ["move", "turn", "size", "delete", "undo"],
+	rub: ["undo", "draw"],
+};
+
+/**
+ * The table as Show keys reads it, with `tool` in hand: what is dragged and
+ * tapped first, then the tool's own keys, and the rest once something is held.
+ */
+export function shapeGestures(tool: SculptTool, ask: Ask): Shown[] {
+	const drag: Record<NonNullable<Gesture["beside"]>, Act | null> = {
+		drag: ask.hand === "touch" ? null : "drag",
+		tap: "click",
+		"pen button": ask.hand === "touch" ? null : "rightDrag",
+	};
+	const out: Shown[] = [];
+	for (const { keys, beside, does, tool: of, key } of GESTURES) {
+		if (of && of !== tool) continue;
+		const mods: Mod[] = [];
+		const caps: Cap[] = [];
+		for (const name of keys) {
+			const held = HELD[name];
+			if (held) mods.push(held === "cmd" ? commandMod(ask.mac) : held);
+			else if (/^\d$/.test(name)) caps.push({ key: name, code: `Digit${name}` });
+			else caps.push({ key: TYPED[name] ?? name });
+		}
+		if (beside) {
+			const act = drag[beside];
+			if (!act) continue;
+			caps.push({ act });
+		}
+		const own = key !== undefined && FIRST[tool].includes(key);
+		out.push({ mods, caps, say: does, ...(beside || own ? {} : { quiet: true }) });
+	}
+	const rank = (g: Shown) => (g.quiet ? 2 : g.mods.length > 0 ? 1 : 0);
+	return out.sort((a, b) => rank(a) - rank(b));
 }

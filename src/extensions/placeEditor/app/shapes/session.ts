@@ -39,7 +39,13 @@ import { type HandEvent, Hands, type HandsHost, type Hover } from "./hands.js";
 import { LiveRows, rowOfShape, shapeOfRow } from "./liveRows.js";
 import { areSharp, makeSharp, type Parts, partsIn, ringAdded, withoutPicked } from "./picking.js";
 import { rubbed } from "./rub.js";
-import { type ArrangeMode, firstRings, type SculptTool, type Sculpture } from "./sculpture.js";
+import {
+	type ArrangeMode,
+	firstRings,
+	type Origin,
+	type SculptTool,
+	type Sculpture,
+} from "./sculpture.js";
 import { isStyled, type Styled } from "./settings.js";
 import {
 	add,
@@ -64,6 +70,20 @@ export interface ShapesMade {
 	replaces?: number[];
 }
 
+/** A shape made before, as it is read back from its Model: see `ShapeRead` (`src/app/api.ts`). */
+export type ShapeBack =
+	| { shape: FlowShape; same: boolean; changes: readonly string[]; collide: boolean }
+	| { problem: string }
+	| null;
+
+/** One taken up that was changed by hand since: what is to be done is asked. */
+export interface Asking {
+	row: number;
+	name: string;
+	changes: readonly string[];
+	shape: FlowShape;
+}
+
 /** What a session asks of the view it is in. Places on the view are in CSS pixels of the page. */
 export interface ShapesHost
 	extends Pick<
@@ -72,8 +92,19 @@ export interface ShapesHost
 	> {
 	canvas(): HTMLElement | null;
 	view(): ViewRenderer | null;
-	/** The place as the view draws it, without the shapes. */
+	/** The place as the view draws it, without the shapes, and without the Models `rows`: those they were taken up from. */
 	scene(): PlaceScene | null;
+	without(rows: readonly number[]): void;
+	/** The version of the place it is, and every Model in it that keeps a shape. */
+	stamp(): string;
+	shapeRows(): number[];
+	/** The one of those that the part `id` is in, or -1; and what it is called. */
+	madeAt(id: number): number;
+	nameOf(row: number): string;
+	/** The shapes those Models were made from. */
+	read(rows: readonly number[]): Promise<ShapeBack[]>;
+	/** One of them is under the pointer: outlined, or none is. */
+	outline(row: number | null): void;
 	look(): Eye;
 	/** The way into the view at a point of the page. */
 	ray(x: number, y: number): number[];
@@ -85,8 +116,8 @@ export interface ShapesHost
 	world(): boolean;
 	/** The editor's marks are drawn: not while a picture of the place is taken. */
 	marked(): boolean;
-	/** The pointer is over a handle, or off it again. */
-	pointing(on: boolean): void;
+	/** The pointer is over a handle, or over what a click picks, or off both. */
+	pointing(on: "handle" | "pick" | null): void;
 	gizmoSize(): number;
 	/** How high Isolate's grid is; null without one. */
 	grid(): number | null;
@@ -95,7 +126,7 @@ export interface ShapesHost
 	/** Every row of the outermost Model the part `id` is in, itself among them. */
 	around(id: number): ReadonlySet<number>;
 	redraw(): void;
-	/** Sends it; answers whether it was made. */
+	/** Sends it; answers whether it was made. With no shapes, those it replaces only go. */
 	make(made: ShapesMade): Promise<boolean>;
 	/** The shapes came to rest: what follows their size does. */
 	settled(): void;
@@ -132,6 +163,9 @@ export interface ShapesState {
 	/** Said for a moment, in place of what the tool in hand does. */
 	said: string | null;
 	making: boolean;
+	/** There is something to make: a shape, or one taken up that is to go. */
+	some: boolean;
+	asking: Asking | null;
 	/** Nothing but the drawing is on the screen. */
 	bare: boolean;
 	open: Open;
@@ -248,6 +282,7 @@ export class ShapesSession {
 			this.changed();
 		});
 		this.state = this.stateNow();
+		this.relink();
 	}
 
 	subscribe = (heard: () => void): (() => void) => {
@@ -280,6 +315,8 @@ export class ShapesSession {
 			fingersDraw: this.fingersDraw,
 			said: this.said,
 			making: this.making,
+			some: s.shapes.length + s.opened.length > 0,
+			asking: this.asking,
 			bare: this.bare,
 			open: this.open,
 			brush: this.brushed,
@@ -324,14 +361,19 @@ export class ShapesSession {
 			this.live = next && tidyShape(next);
 		}
 		if (this.dirty) this.build();
+		this.lookUnder();
 		if (this.untold && (!this.hands.busy || performance.now() - this.toldAt > SAY_EVERY)) {
 			this.untold = false;
 			// Not within the frame: React draws its own.
 			queueMicrotask(() => this.tell());
 		}
-		this.editing.draw(
-			this.sculpture.tool === "edit" && !this.making && !this.drawing && this.host.marked(),
-		);
+		const { tool, picked } = this.sculpture;
+		const marked = !this.making && !this.drawing && !this.rubbing && this.host.marked();
+		const over = this.under?.shape;
+		this.editing.draw(marked && tool === "edit", {
+			picked: marked && tool !== "edit" ? picked : undefined,
+			over: marked && over !== undefined ? this.sculpture.shapes[over] : undefined,
+		});
 		for (const heard of this.framed) heard();
 		if (this.moved && !this.hands.busy) {
 			this.moved = false;
@@ -348,6 +390,12 @@ export class ShapesSession {
 
 	/** The pieces of every shape that is another than it was, and their rows into the view. */
 	private build(): void {
+		const { opened } = this.sculpture;
+		if (opened !== this.hidden) {
+			this.hidden = opened;
+			const stamp = this.host.stamp();
+			this.host.without(opened.flatMap((own) => (own.stamp === stamp ? own.row : [])));
+		}
 		const base = this.host.scene();
 		const view = this.host.view();
 		if (!base || !view) return;
@@ -401,6 +449,8 @@ export class ShapesSession {
 		this.moved = true;
 		if (!view.moveRows?.(rows.scene, rows.ids, rows.touched)) view.setScene(rows.scene, true);
 	}
+	/** The Models the view leaves out, for the shapes taken up from them. */
+	private hidden: readonly Origin[] | null = null;
 	private readonly writers: PieceWriter[] = [];
 	private shown = 0;
 	/** The rows are others since the shapes last came to rest. */
@@ -425,6 +475,9 @@ export class ShapesSession {
 	placeDrawn(): void {
 		if (this.over) return;
 		this.given = false;
+		// What was left out is numbered as it was before.
+		this.hidden = null;
+		this.relink();
 		if (this.making) {
 			this.replaced = true;
 			this.onReplaced?.();
@@ -643,12 +696,104 @@ export class ShapesSession {
 		if (sculpture.tool === "rub") {
 			// A line has had a piece rubbed out of it where it was tapped; of anything else, all of it goes.
 			if (on && sculpture.shapes[shape].type !== "path") sculpture.remove(shape);
+		} else if (!on && hit && !this.editing.holds && this.host.madeAt(hit.id) >= 0) {
+			void this.takeUp([this.host.madeAt(hit.id)]);
+			return;
 		} else if (sculpture.tool === "edit")
 			this.editing.tap(...this.onCanvas({ clientX: x, clientY: y }), more, on);
-		else if (on) sculpture.choose(shape);
+		else sculpture.choose(on ? shape : -1);
 		sculpture.commit();
 		this.changed();
 	}
+
+	// -- shapes made before ------------------------------------------------------------------
+
+	/** Takes up the shapes the Models `rows` were made from: a step. One changed by hand since is asked about first. */
+	async takeUp(rows: readonly number[]): Promise<void> {
+		const { host, sculpture } = this;
+		const stamp = host.stamp();
+		const isUp = (row: number) =>
+			sculpture.opened.some((own) => own.stamp === stamp && own.row === row);
+		const wanted = rows.filter((row) => !isUp(row));
+		if (this.over || this.making || wanted.length === 0) return;
+		const read = await host.read(wanted).catch(() => null);
+		if (this.over || this.making) return;
+		if (!read || host.stamp() !== stamp) return this.say("The place changed. Try again.");
+		this.hands.cancel();
+		sculpture.commit();
+		const first = sculpture.shapes.length === 0;
+		let asking: Asking | null = null;
+		wanted.forEach((row, i) => {
+			const back = read[i];
+			if (!back) return;
+			const name = host.nameOf(row);
+			if ("problem" in back) return this.say(`${name}: ${back.problem}`);
+			if (first) sculpture.collide = back.collide;
+			if (back.same) this.takeBack(row, name, back.shape);
+			else asking ??= { row, name, changes: back.changes, shape: back.shape };
+		});
+		this.asking = asking;
+		sculpture.commit();
+		this.changed();
+		this.tell();
+	}
+	private asking: Asking | null = null;
+
+	private takeBack(row: number, name: string, shape: FlowShape): void {
+		const origin = { row, stamp: this.host.stamp(), name, was: JSON.stringify(shape) };
+		if (!this.sculpture.take(shape, origin)) this.say(`${name} cannot be edited`);
+	}
+
+	/** What is to be done with one changed by hand: made again as its shape has it, another made beside it, or nothing. */
+	answer = (what: "again" | "beside" | null): void => {
+		const { asking } = this;
+		this.asking = null;
+		if (asking && what)
+			this.act((s) => {
+				if (what === "again") this.takeBack(asking.row, asking.name, asking.shape);
+				else s.add(moveShape(asking.shape, scaled(shapeAxes(asking.shape)[0], 2)));
+			});
+		this.tell();
+	};
+
+	/**
+	 * The Models taken up found again in another version of the place: by the
+	 * shape each keeps, else by its name where that is one's alone. One that is
+	 * gone has its shape stay, to be made as a new one.
+	 */
+	private relink(): void {
+		const { host } = this;
+		const stamp = host.stamp();
+		const lost = [...this.sculpture.origins].filter((own) => own.stamp !== stamp);
+		if (lost.length === 0 || this.linking === stamp || this.making) return;
+		this.linking = stamp;
+		const rows = host.shapeRows();
+		void (rows.length > 0 ? host.read(rows) : Promise.resolve([]))
+			.catch(() => null)
+			.then((read) => {
+				this.linking = "";
+				if (this.over || !read || host.stamp() !== stamp) return;
+				const free = new Map(rows.map((row, i) => [row, read[i]]));
+				const left = lost.filter((own) => {
+					const row = [...free].find(
+						([, back]) => back && "shape" in back && JSON.stringify(back.shape) === own.was,
+					)?.[0];
+					if (row === undefined) return true;
+					free.delete(row);
+					Object.assign(own, { row, stamp });
+					return false;
+				});
+				for (const own of left) {
+					const named = [...free.keys()].filter((row) => host.nameOf(row) === own.name);
+					const row = named.length === 1 ? named[0] : -1;
+					free.delete(row);
+					Object.assign(own, { row, stamp });
+				}
+				this.hidden = null;
+				this.changed();
+			});
+	}
+	private linking = "";
 
 	/** Ties the style in hand round the shape, the Model or the part that `id`'s row is of, at the height `y`. */
 	private tie(id: number, y: number): void {
@@ -681,7 +826,38 @@ export class ShapesSession {
 		this.changed();
 	}
 
+	/** Where a pointer is over the view with nothing pressed, and what a click there would pick. */
+	private aim: Hover | null = null;
+	private aimed = true;
+	private under: { shape?: number; row?: number } | null = null;
+
+	/** What the pointer is over, once a frame while it moves: a shape's line shows, and one made before is outlined. */
+	private lookUnder(): void {
+		if (this.aimed) return;
+		this.aimed = true;
+		const { aim } = this;
+		const picks = aim && !this.making && !this.hands.busy && !this.looping;
+		const was = this.under;
+		this.under = picks ? this.pickable(aim.x, aim.y) : null;
+		const row = this.under?.row ?? null;
+		if (row !== (was?.row ?? null)) this.host.outline(row);
+		this.host.pointing(this.editing.hovered ? "handle" : this.under ? "pick" : null);
+	}
+
+	/** The shape at a point of the page, or the Model of one made before. */
+	private pickable(x: number, y: number): { shape?: number; row?: number } | null {
+		const hit = this.ground(this.host.look().eye, this.host.ray(x, y));
+		if (!hit) return null;
+		const shape = shapeOfRow(hit.id);
+		if (this.sculpture.shapes[shape]) return { shape };
+		const row = this.sculpture.tool === "rub" ? -1 : this.host.madeAt(hit.id);
+		return row >= 0 ? { row } : null;
+	}
+
 	private hover(at: Hover | null): void {
+		this.aim = at;
+		this.aimed = false;
+		if (at || this.under) this.host.redraw();
 		const { tool } = this.sculpture;
 		const pen = at?.pen && tool === "draw" && !this.looping ? at : null;
 		const [x, y] = at ? this.onCanvas({ clientX: at.x, clientY: at.y }) : [0, 0];
@@ -983,18 +1159,35 @@ export class ShapesSession {
 	}
 
 	close(): void {
-		if (!this.making) this.host.over(false);
+		if (this.making) return;
+		// One taken up and not changed is as it is in the place.
+		this.sculpture.putBack();
+		this.host.over(false);
 	}
 
 	async make(): Promise<void> {
 		if (this.over || this.making) return;
 		this.hands.cancel();
 		this.sculpture.commit();
-		const { shapes, collide } = this.sculpture;
-		if (shapes.length === 0) return;
+		const { sculpture } = this;
+		sculpture.putBack();
+		const { collide, opened } = sculpture;
+		if (sculpture.shapes.length + opened.length === 0) return this.close();
+		const stamp = this.host.stamp();
+		const there = opened.filter((own) => own.stamp === stamp && own.row >= 0);
+		// Those with a Model to take the place of come first, each beside its own; then what is new.
+		const at = (i: number) => there.indexOf(sculpture.from[i] as Origin);
+		const order = sculpture.shapes.map((_, i) => i);
+		const mine = order.filter((i) => at(i) >= 0);
+		const shapes = [...mine, ...order.filter((i) => at(i) < 0)].map((i) => sculpture.shapes[i]);
+		const linked = mine.map((i) => there[at(i)]);
+		const replaces = [...linked, ...there.filter((own) => !linked.includes(own))].map(
+			({ row }) => row,
+		);
 		if (this.dirty) this.build();
-		const counts = shapes.map((shape, i) => {
-			if (previewed(shape) === shape) return this.built[i].pieces.wanted;
+		const counts = shapes.map((shape) => {
+			const had = this.built.find((one) => one.shape === shape);
+			if (had && previewed(shape) === shape) return had.pieces.wanted;
 			const whole = new PieceWriter(16, SHAPES_MOST);
 			writeShape(shape, whole);
 			return whole.wanted;
@@ -1008,7 +1201,9 @@ export class ShapesSession {
 		}
 		this.making = true;
 		this.tell();
-		const made = await this.host.make({ shapes: [...shapes], counts, collide }).catch(() => false);
+		const made = await this.host
+			.make({ shapes, counts, collide, ...(replaces.length > 0 ? { replaces } : {}) })
+			.catch(() => false);
 		if (made) {
 			this.sculpture.empty();
 			// The parts are in the view before the shapes go from it.

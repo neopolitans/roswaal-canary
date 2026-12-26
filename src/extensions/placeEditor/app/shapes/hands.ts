@@ -7,10 +7,15 @@
  * rest are theirs as ever, so two fingers pinch, a stick flies and a right
  * drag looks as they always do.
  *
- * A pen draws, and once one has been seen fingers move the view alone, unless
- * they are set to draw too. The pen comes first: a palm down before it lets go
- * of the view, which goes back to where it was, and one that lands while the
- * pen is down or just after it lifts is nobody's. Without a pen one finger
+ * A mouse, a pen and fingers are used side by side, each by what it says it
+ * is and with no switch between: a mouse draws and picks as a mouse, its wheel
+ * and its other buttons the view's, whether or not a pen has been seen. Only a
+ * finger's part goes by that. A pen draws, and once one has been seen fingers
+ * move the view alone, unless they are set to draw too. Of a pen and a mouse
+ * the one that is down goes on; either comes before the fingers, which let go
+ * of the view as it lands. A palm down just before a pen has the view go back
+ * to where it was, and one that lands while the pen is down is nobody's, as is
+ * one just after it lifts until it goes somewhere. Without a pen one finger
  * draws; a second makes the two a pinch and the line is dropped, until the
  * line is well under way, when a finger more changes nothing. A touch the
  * device takes away (a palm it knew, a swipe between apps) never was; a pen's
@@ -89,8 +94,9 @@ export interface HandsHost {
 /** How far a press goes before it is a drag, in pixels. */
 const SLOP: Record<string, number> = { touch: 7, pen: 5 };
 const MOUSE_SLOP = 3;
-/** How long after a pen's last word a touch is taken for the hand that holds it, in milliseconds. */
+/** How long after a pen's last word a touch is taken for the hand that holds it, in milliseconds, until it goes this far, in pixels. */
 const PALM = 350;
+const PALM_FAR = 22;
 /** A camera moved by a palm for less than this goes back as the pen lands. */
 const PALM_MOVED = 500;
 /** A line this far and this old is not dropped for a second finger. */
@@ -106,6 +112,8 @@ interface Pointer {
 	view: boolean;
 	/** A pen held over the view that turns it: it is not down. */
 	air: boolean;
+	/** Where one landed that may be a palm. */
+	palm?: { x: number; y: number };
 }
 
 interface Press {
@@ -170,30 +178,37 @@ export class Hands {
 		const pen = e.pointerType === "pen";
 		const touch = e.pointerType === "touch";
 		const now = this.now();
-		if (pen) {
-			this.penAt = now;
+		if (!touch) {
 			for (const [id, p] of pointers) {
-				// A second pen, while one is down.
-				if (p.kind === "pen" && !p.air) return true;
 				if (p.air) pointers.delete(id);
+				// A second pen, or the mouse beside it: the one that is down goes on.
+				else if (p.kind !== "touch") return true;
 			}
-			host.hover(null);
-			// The pen comes first: a palm already down is let go.
-			if (this.viewed && now - this.viewed.since < PALM_MOVED) this.viewed.back();
+			if (pen) {
+				this.penAt = now;
+				host.hover(null);
+			}
+			// Before the fingers: a palm already down is let go, and its camera goes back.
+			const palm = pen && this.viewed && now - this.viewed.since < PALM_MOVED;
+			if (palm) this.viewed?.back();
 			this.cancel();
 			this.press = null;
-			for (const [id, p] of pointers)
-				if (!p.view || !host.onStick(id) || (this.viewed && now - this.viewed.since < PALM_MOVED))
-					pointers.delete(id);
-			this.viewed = null;
-			host.letGo();
-			this.sawPen();
-		} else if (touch) {
-			// The hand that holds the pen.
-			if (now - this.penAt < PALM || this.some((p) => p.kind !== "touch")) return true;
-		} else if (pointers.size > 0) return true;
+			const had = pointers.size;
+			for (const [id, p] of pointers) if (!p.view || !host.onStick(id) || palm) pointers.delete(id);
+			if (!this.some((p) => p.view)) this.viewed = null;
+			if (pen || pointers.size < had) host.letGo();
+			if (pen) this.sawPen();
+		} else {
+			if (this.some((p) => p.kind !== "touch" && !p.air)) return true;
+			if (now - this.penAt < PALM) {
+				// The hand that holds the pen, unless it goes on to move the view.
+				const { clientX: x, clientY: y } = e;
+				pointers.set(e.pointerId, { x, y, kind: "touch", view: false, air: false, palm: { x, y } });
+				return true;
+			}
+		}
 
-		const others = [...pointers].filter(([id]) => !host.onStick(id));
+		const others = [...pointers].filter(([id, p]) => !p.palm && !host.onStick(id));
 		if (touch) {
 			if (others.length === 0) this.together = { most: 0, since: now, far: 0 };
 			if (this.together) this.together.most = Math.max(this.together.most, others.length + 1);
@@ -300,7 +315,8 @@ export class Hands {
 			}
 		}
 		if (!me) {
-			if (e.pointerType === "mouse" && pointers.size === 0)
+			// A finger on the view, or resting, is not in a mouse's way.
+			if (e.pointerType === "mouse" && !this.some((p) => p.kind !== "touch") && !this.busy)
 				host.hover({ x: e.clientX, y: e.clientY, pen: false });
 			return false;
 		}
@@ -309,6 +325,15 @@ export class Hands {
 		const dy = e.clientY - me.y;
 		me.x = e.clientX;
 		me.y = e.clientY;
+		if (me.palm) {
+			if (Math.hypot(me.x - me.palm.x, me.y - me.palm.y) < PALM_FAR) return true;
+			if (this.some((p) => p.kind !== "touch" && !p.air) || this.busy) return true;
+			me.palm = undefined;
+			me.view = true;
+			this.watch();
+			host.give(e.pointerId, me.kind, { t: e.timeStamp, x: me.x, y: me.y });
+			return false;
+		}
 		if (this.together) this.together.far += Math.hypot(dx, dy);
 		const { press } = this;
 		if (!press || press.id !== e.pointerId) return !me.view;

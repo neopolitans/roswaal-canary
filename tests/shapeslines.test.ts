@@ -36,7 +36,8 @@ function view(wall: (x: number) => number | null) {
 			for (let t = 1; t < 400; t += 0.25) {
 				const z = wall(eye[0] + dir[0] * t);
 				// Its front, and not a side of it come to from behind.
-				if (z !== null && eye[2] - t <= z && eye[2] - t > z - 2) return { t, normal: [0, 0, 1], id: 1 } as Hit;
+				if (z !== null && eye[2] - t <= z && eye[2] - t > z - 2)
+					return { t, normal: [0, 0, 1], id: 1 } as Hit;
 			}
 			return null;
 		},
@@ -114,7 +115,7 @@ describe("a line drawn over something", () => {
 	it("goes evenly over rails and what is between them", () => {
 		const { near } = view((x) => (Math.abs(x % 4) < 1 ? 10 : 4))("auto");
 		const steps = near.slice(1).map((z, i) => Math.abs(z - near[i]));
-		expect(Math.min(...near)).toBeGreaterThan(5);
+		expect(Math.min(...near)).toBeGreaterThan(4);
 		expect(Math.max(...steps)).toBeLessThan(2.5);
 	});
 

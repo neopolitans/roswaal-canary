@@ -44,6 +44,7 @@ import {
 	sizeSaid,
 } from "../src/extensions/placeEditor/core/isolate.js";
 import {
+	LIGHT_STRIDE,
 	type PlaceScene,
 	SCENE_KINDS,
 	SCENE_STRIDE,
@@ -125,20 +126,31 @@ describe("what is isolated", () => {
 		]) {
 			const ids = rowsWithin(nodes, [read.index.get(inst) as number]);
 			const model = modelScene([inst], (one) => read.index.get(one));
-			const { lights, adornments, highlights } = model;
-			const shown = onlyRows(whole, ids, { lights, adornments, highlights });
+			const { adornments, highlights } = model;
+			const shown = onlyRows(whole, ids, { adornments, highlights });
 			expect(rowsOf(shown)).toEqual(rowsOf(model));
-			for (const key of ["pivots", "locked", "effects", "lights"] as const)
+			for (const key of ["pivots", "locked", "effects", "lights", "lightParts"] as const)
 				expect({ [key]: shown[key] }).toEqual({ [key]: model[key] });
 			expect(shown.images?.length).toBe(model.images?.length);
 			expect(shown.unions?.map((use) => use.id)).toEqual(model.unions?.map((use) => use.id));
 			expect(sceneBox(shown)).toEqual(sceneBox(model));
 		}
-		// Every light, and no other part's: only the scene of them alone can say.
+		// The lights of its parts and no other's, told at once from the place's scene; what is
+		// adorned, only the scene of them alone can say.
 		const wheel = read.index.get(named(doc, "Workspace", "Rig", "Wheel")) as number;
 		expect(whole.lights?.length).toBeGreaterThan(0);
 		expect(onlyRows(whole, new Set([wheel])).lights).toBeUndefined();
 		expect(needsModelScene(whole, new Set([wheel]))).toBe(true);
+		expect(whole.lightParts?.length).toBe((whole.lights?.length ?? 0) / LIGHT_STRIDE);
+		for (const part of whole.lightParts ?? [])
+			expect(onlyRows(whole, new Set([part])).lights?.length).toBeGreaterThan(0);
+		expect(
+			needsModelScene({ ...whole, adornments: undefined, highlights: undefined }, new Set([wheel])),
+		).toBe(false);
+		// A light picked without the part it is in lights nothing, as in a model file.
+		const lamps = [...read.index].filter(([inst]) => inst.className.endsWith("Light"));
+		expect(lamps.length).toBeGreaterThan(0);
+		expect(onlyRows(whole, new Set(lamps.map(([, row]) => row))).lights).toBeUndefined();
 	});
 
 	it("has nothing of the place round it: no camera, Terrain, sky, weather or effects", () => {

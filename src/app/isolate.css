@@ -81,6 +81,26 @@
 	border-radius: var(--radius-md);
 }
 
+/* Another file than the one in front is in the view until this one is drawn. */
+.vp-cover {
+	position: absolute;
+	inset: 0;
+	z-index: 5;
+	display: grid;
+	place-items: center;
+	padding: 24px;
+	text-align: center;
+	color: var(--fg-muted);
+	background: rgb(53 58 66);
+}
+
+.vp-cover > p {
+	max-width: 46ch;
+	margin: 0;
+	color: #d7dbe2;
+	overflow-wrap: anywhere;
+}
+
 /* No room for all of it in a line: what it is goes under the buttons. */
 @media (max-width: 979px) {
 	.vp-isolate-said {

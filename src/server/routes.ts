@@ -64,7 +64,7 @@ import {
 	withShapeMark,
 } from "../core/rbx/browse.js";
 import { chunkData, readChunks } from "../core/rbx/chunks.js";
-import { documentDifference } from "../core/rbx/compare.js";
+import { documentDifference, sameBytes } from "../core/rbx/compare.js";
 import {
 	ADDED_IF_MISSING,
 	applyChecked,
@@ -105,14 +105,9 @@ import {
 	type KeptDocument,
 	placedAt,
 } from "../core/rbx/instances.js";
-import {
-	aboveBy,
-	inWorkspace,
-	isModelFile,
-	placeModel,
-	readModel,
-	writeModel,
-} from "../core/rbx/model.js";
+import { aboveBy, inWorkspace, placeModel, readModel, writeModel } from "../core/rbx/model.js";
+import { isModelFile, stampFile } from "../core/rbx/modelName.js";
+import { modelFileOf, openModelFile } from "../core/rbx/modelPlace.js";
 import {
 	type LeftRow,
 	leftRows,
@@ -144,7 +139,7 @@ import {
 	extensionRoutes,
 } from "../extensions/server.js";
 import { errorMessage, HttpError, UserError } from "./errors.js";
-import { exists, walkFiles } from "./files.js";
+import { exists, walkFiles, writeFileAtomically } from "./files.js";
 import { fs, path } from "./host.js";
 import { makeGraphFolders, makeMapGraphFolders } from "./mapFolders.js";
 import { createProject } from "./newProject.js";
@@ -177,6 +172,7 @@ import {
 	findPlaceFile,
 	findRojoProjects,
 	followLinkedFiles,
+	freeFileName,
 	freePlaceName,
 	graphName,
 	graphOutputPath,
@@ -185,6 +181,7 @@ import {
 	linkedFiles,
 	listPacks,
 	locateFile,
+	MODELS_DIR,
 	moveEntry,
 	moveInLinks,
 	nestScript,
@@ -387,6 +384,7 @@ export const SAVES_PROJECT: ReadonlySet<string> = new Set([
 	"POST /place/new",
 	"POST /place/import",
 	"POST /place/extract",
+	"POST /model/add",
 	"PUT /luaurc",
 	"POST /wally/zip",
 	"POST /wally/remove",
@@ -416,6 +414,10 @@ export const SAVES_PROJECT: ReadonlySet<string> = new Set([
 
 /** How many versions' outlines are held for an asker to be told its own still stands. */
 const OUTLINES_HELD = 4;
+/** How many files are held as they were read: the place, and the model files last worked in. */
+const PLACES_HELD = 3;
+/** How many versions of model files are held as the places they open as: their bytes alone. */
+const MODELS_HELD = 32;
 const CHECK_AFTER_MS = 1500;
 
 /**
@@ -433,18 +435,44 @@ export class ApiSession {
 	/**
 	 * The place last read, kept while its bytes stay the same: the DataModel
 	 * browser asks for one instance at a time, and parsing the place for each
-	 * would cost more than every answer together.
+	 * would cost more than every answer together. Each file has its own: the
+	 * project's place, and the model files open beside it.
 	 */
-	private get place(): LoadedPlace | null {
-		return this.placeHeld;
+	private placeHeld(project: OpenProject, file: string): LoadedPlace | null {
+		return this.places.get(path.join(project.root, file)) ?? null;
 	}
-	private set place(next: LoadedPlace | null) {
-		this.placeHeld = next;
+	/** `next` kept as the reading of the file it is of, or with null none; the longest unused let go past PLACES_HELD. */
+	private holdPlace(project: OpenProject, file: string, next: LoadedPlace | null): void {
+		const key = path.join(project.root, file);
+		this.places.delete(key);
+		if (next) this.places.set(key, next);
+		for (const old of this.places.keys()) {
+			if (this.places.size <= PLACES_HELD) break;
+			this.places.delete(old);
+		}
 		for (const watch of this.placeWatchers) watch(next);
 	}
-	private placeHeld: LoadedPlace | null = null;
+	/** Every reading let go: another project's places are not this one's. */
+	private letGoOfPlaces(): void {
+		this.places.clear();
+		this.models.clear();
+		for (const watch of this.placeWatchers) watch(null);
+	}
+	private readonly places = new Map<string, LoadedPlace>();
+	/** TESTS ONLY: the reading last used, or null with none held. */
+	get place(): LoadedPlace | null {
+		return [...this.places.values()].at(-1) ?? null;
+	}
 	/**
-	 * Told each time the place above is replaced or let go, so that what an
+	 * Each model file opened as a place (`modelPlace.ts`), by its file and its
+	 * bytes' fingerprint: what its edits begin from, and what it is again after
+	 * a save, at the version its edits had.
+	 */
+	private readonly models = new Map<string, OpenedModel>();
+	/** What each model file, as it was last read, holds that is not read, and whether it may be written over. */
+	private readonly modelFacts = new Map<string, { unread: readonly string[]; copyOnly: boolean }>();
+	/**
+	 * Told each time a place above is replaced or let go, so that what an
 	 * extension keeps of one place is let go with it: see `ExtensionContext`.
 	 */
 	private readonly placeWatchers = new Set<(place: LoadedPlace | null) => void>();
@@ -557,7 +585,7 @@ export class ApiSession {
 		this.held = null;
 		this.drafts.clear();
 		// Another project's place is not this one's: let go of it now, not when a place is read next.
-		if (was !== root) this.place = null;
+		if (was !== root) this.letGoOfPlaces();
 		// A project opened with a map of its own -- one imported from Rojo, one
 		// made elsewhere -- gets the graph folders its synced folders want, as a
 		// new project starts with. A folder that cannot be written opens anyway.
@@ -657,16 +685,18 @@ export class ApiSession {
 	) {
 		const project = this.project();
 		this.reportDrift(project);
-		const file = await findPlaceFile(project.root, project.config);
+		const file = await this.fileNamed(project, body);
 		if (!file) throw new HttpError(404, "The project has no place file.");
 		const stamp = need(text(body.stamp), "stamp");
 		const read = await this.placeBytes(project, file);
 		const before = read.bytes;
-		const loaded = this.placeOf(project, read);
+		const loaded = this.placeOf(project, file, read);
 		if (stamp !== loaded.stamp || loaded.stamp !== read.stamp)
 			throw new HttpError(409, "The place file has changed. Reload it.");
 		const inst = typeof body.index === "number" ? loaded.order[body.index] : undefined;
 		if (!inst) throw new HttpError(404, `No instance ${body.index} in the place.`);
+		if (isModelFile(file) && !inst.parent)
+			throw new HttpError(422, `That is ${file} itself, and not an instance in it.`);
 
 		let after: Uint8Array;
 		let undo: { property: string; raw: RawProp } | undefined;
@@ -729,8 +759,9 @@ export class ApiSession {
 	 * Edits that leave the place as the file has it are no longer unsaved.
 	 */
 	private async placeBytes(project: OpenProject, file: string): Promise<PlaceRead> {
+		if (isModelFile(file)) return this.modelBytes(project, file);
 		const disk = await readPlaceBytes(project, file);
-		const diskStamp = `${file}:${fingerprint(disk)}`;
+		const diskStamp = placeStamp(file, disk);
 		const key = path.join(project.root, file);
 		const edits = this.unsaved.get(key);
 		if (edits && edits.stamp === diskStamp) this.unsaved.delete(key);
@@ -739,6 +770,189 @@ export class ApiSession {
 			return { bytes: edits.bytes, stamp: edits.stamp, disk: diskStamp, edits };
 		}
 		return { bytes: disk, stamp: diskStamp, disk: diskStamp };
+	}
+
+	/**
+	 * The file a request about a place is of: a model file it names, by `file`
+	 * or by the version it is made on, else the project's place. A version
+	 * names its file (`placeStamp`), so a change begun in one file is never
+	 * made to another, whichever is in front by the time it is sent; one that
+	 * names two is refused. Null where the project has no place.
+	 */
+	private async fileNamed(
+		project: OpenProject,
+		named: { file?: unknown; stamp?: unknown },
+	): Promise<string | null> {
+		const stamp = text(named.stamp);
+		const of = stamp === undefined ? undefined : stampFile(stamp);
+		const given = text(named.file);
+		const asked = given === undefined ? undefined : toPosix(given);
+		const file = asked ?? of;
+		if (file !== undefined && isModelFile(file)) {
+			if (of !== undefined && of !== file)
+				throw new HttpError(409, `That is a version of ${of}, and not of ${file}.`);
+			// Outside the project is refused, as for any other file.
+			safeJoin(project.root, file);
+			return file;
+		}
+		const place = await findPlaceFile(project.root, project.config);
+		if (asked !== undefined && asked !== place)
+			throw new HttpError(409, `${asked} is not the project's place.`);
+		return place;
+	}
+
+	/**
+	 * `placeBytes`, of a model file: the place it is edited as. The file's
+	 * stamp is that place's, so edits undone to the last leave none.
+	 */
+	private async modelBytes(project: OpenProject, file: string): Promise<PlaceRead> {
+		const key = path.join(project.root, file);
+		const raw = await readPlaceBytes(project, file).catch(() => null);
+		const edits = this.unsaved.get(key);
+		let disk = `${file}:`;
+		let opened: OpenedModel | undefined;
+		if (raw) {
+			try {
+				opened = this.openModel(project, file, raw);
+				disk = opened.stamp;
+			} catch (err) {
+				// Broken on disk under edits: they are still here, and the page is told it changed.
+				if (!edits || !(err instanceof RbxError)) throw err;
+				disk = placeStamp(file, raw);
+			}
+		} else if (!edits)
+			throw new HttpError(404, `${file} is not there any more.`, { code: "model-gone" });
+		this.modelFacts.set(key, {
+			unread: opened?.unread ?? [],
+			// One that was written here holds what was not read of the file it came from, as it was.
+			copyOnly: Boolean(opened?.unread.length) && this.placeWrites.get(key) !== disk,
+		});
+		if (edits && edits.stamp === disk) this.unsaved.delete(key);
+		else if (edits) {
+			edits.seen = disk;
+			return { bytes: edits.bytes, stamp: edits.stamp, disk, edits };
+		}
+		return { bytes: opened!.bytes, stamp: disk, disk };
+	}
+
+	/** The model file `raw` holds, as a place: opened once for each version of it. Throws `RbxError`. */
+	private openModel(project: OpenProject, file: string, raw: Uint8Array): OpenedModel {
+		const key = `${path.join(project.root, file)}\0${fingerprint(raw)}`;
+		let opened = this.models.get(key);
+		if (!opened) {
+			const { bytes, unread } = openModelFile(raw, file);
+			opened = { bytes, unread, stamp: placeStamp(file, bytes) };
+		}
+		this.keepModel(key, opened);
+		return opened;
+	}
+
+	private keepModel(key: string, opened: OpenedModel): void {
+		this.models.delete(key);
+		this.models.set(key, opened);
+		for (const old of this.models.keys()) {
+			if (this.models.size <= MODELS_HELD) break;
+			this.models.delete(old);
+		}
+	}
+
+	/**
+	 * Writes a model file: over itself, or with `copy` beside itself under a
+	 * name nothing has. `stamp` is the version on screen, and has to be the one
+	 * written. A file holding what is not read is written over only where what
+	 * it holds is what was written here: see `modelPlace.ts`.
+	 */
+	private async saveModel(
+		project: OpenProject,
+		file: string,
+		how: { stamp?: string; overwrite?: boolean; copy?: boolean },
+	) {
+		const read = await this.placeBytes(project, file);
+		if (need(text(how.stamp), "stamp") !== read.stamp)
+			throw new HttpError(409, `${file} has changed. Try again.`);
+		const answer = async (more: object = {}) => ({
+			...(await this.placeAnswer(project, file, await this.loadPlace(project, file))),
+			...more,
+		});
+		const { edits } = read;
+		if (!edits && how.copy !== true) return answer();
+		const key = path.join(project.root, file);
+		const mine = this.placeWrites.get(key) === read.disk;
+		const { unread, copyOnly } = this.modelFacts.get(key)!;
+		if (how.copy !== true) {
+			if (copyOnly)
+				throw new HttpError(422, `${file} holds what Roswaal can't read: ${unread.join(", ")}.`, {
+					code: "model-unread",
+				});
+			if (edits?.base !== read.disk && how.overwrite !== true)
+				throw new HttpError(409, `${file} changed on disk since your edits began.`, {
+					code: "place-changed-on-disk",
+				});
+		}
+		if (edits) this.heldToKept(project, file, edits, "saved");
+		let after: Uint8Array;
+		try {
+			after = modelFileOf(read.bytes);
+		} catch (err) {
+			if (!(err instanceof RbxError)) throw err;
+			throw new HttpError(
+				500,
+				`${file} was not saved: ${errorMessage(err)}. Your changes are still held. Please report this.`,
+			);
+		}
+		if (this.placeOf(project, file, read).doc.instances.length === 1)
+			throw new HttpError(422, "There is nothing in it to save.", { code: "model-empty" });
+
+		if (how.copy === true) {
+			const base = path.posix.basename(file);
+			const dot = base.lastIndexOf(".");
+			const copy = await freeFileName(
+				project.root,
+				path.posix.dirname(file),
+				`${base.slice(0, dot)} copy${base.slice(dot)}`,
+			);
+			// Known as written here before it is: one read at once is not another's.
+			const opened = this.openModel(project, copy, after);
+			await writeFileAtomically(safeJoin(project.root, copy), after);
+			this.placeWrites.set(path.join(project.root, copy), opened.stamp);
+			await this.noteSave(project);
+			return answer({ copy });
+		}
+
+		const saving = edits!;
+		const saved = placeStamp(file, saving.bytes);
+		// What the file is about to hold is what its edits are: said first, so
+		// a request between the write and here finds no other version.
+		this.keepModel(`${key}\0${fingerprint(after)}`, { bytes: saving.bytes, stamp: saved, unread });
+		const before = await readPlaceBytes(project, file).catch(() => null);
+		let backup: string | undefined;
+		if (before) backup = await writePlaceFile(project, file, before, after, !mine);
+		else {
+			await fs.mkdir(path.dirname(safeJoin(project.root, file)), { recursive: true });
+			await writeFileAtomically(safeJoin(project.root, file), after);
+		}
+		// As a place's save: a change made meanwhile stays, begun from the save.
+		const since = this.unsaved.get(key);
+		if (since === saving) this.unsaved.delete(key);
+		else if (since) {
+			since.base = saved;
+			since.seen = saved;
+		}
+		this.placeWrites.set(key, saved);
+		this.savedAs.set(saving, saved);
+		await this.noteSave(project);
+		return answer(backup ? { backup } : {});
+	}
+
+	/** A 409 where a model file at or under `target` has edits not saved: moved or deleted, they would have no file. */
+	private noEditsUnder(project: OpenProject, target: string): void {
+		const at = toPosix(path.join(project.root, target));
+		for (const key of this.unsaved.keys())
+			if (isModelFile(key) && `${toPosix(key)}/`.startsWith(`${at}/`))
+				throw new HttpError(
+					409,
+					`${path.basename(key)} has changes not saved. Save or discard them first.`,
+				);
 	}
 
 	/**
@@ -762,18 +976,19 @@ export class ApiSession {
 		const written = takeChecked(after);
 		const made = takeInstanceNote(after);
 		const key = path.join(project.root, file);
-		const stamp = `${file}:${fingerprint(after)}`;
+		const stamp = placeStamp(file, after);
 		// Begun from edits a save wrote while this was made: begun from the
 		// save, the file as it now is. Otherwise the next save took the
 		// session's own write for the file changed on disk, and refused.
 		const savedAs = read.edits ? this.savedAs.get(read.edits) : undefined;
 		const disk = savedAs ?? read.disk;
 		const first = stamp !== disk && (!read.edits || savedAs !== undefined);
-		const links = first ? await readLinksText(project) : (read.edits?.links ?? null);
+		const links =
+			first && !isModelFile(file) ? await readLinksText(project) : (read.edits?.links ?? null);
 		// Nothing waits from here to the edits being set: they, their stamp and
 		// the document kept for them change together, or a request between them
 		// would find a document that is not the place its stamp names.
-		if (written) this.keep(project, read, stamp, after, written);
+		if (written) this.keep(project, file, read, stamp, after, written);
 		if (stamp === disk) this.unsaved.delete(key);
 		else
 			this.unsaved.set(key, {
@@ -785,7 +1000,7 @@ export class ApiSession {
 			});
 		// Not read from the disk again: a file changed there since `read` is
 		// seen by the next request, as one changed just after this is.
-		const now = this.placeOf(project, { bytes: after, stamp });
+		const now = this.placeOf(project, file, { bytes: after, stamp });
 		// An instance change made from the place as it was read, and this the
 		// first reading of what it wrote: the 3D view's scene is changed by it.
 		if (made?.from === read.bytes && now.stamp === stamp && !now.edit)
@@ -832,17 +1047,18 @@ export class ApiSession {
 	 */
 	private keep(
 		project: OpenProject,
+		file: string,
 		read: PlaceRead,
 		stamp: string,
 		after: Uint8Array,
 		written: CheckedWrite,
 	): void {
-		const was = this.place;
-		this.place = null;
+		const was = this.placeHeld(project, file);
+		this.holdPlace(project, file, null);
 		if (was?.root !== project.root || was.doc !== written.doc || was.stamp !== read.stamp) return;
 		const applied = applyChecked(written);
 		if (!applied) return;
-		const remade = applied.renamed ? outlinePlace(was.doc) : was;
+		const remade = applied.renamed ? outlineOf(file, was.doc) : was;
 		const { order } = remade;
 		const index = applied.renamed ? new Map(order.map((inst, i) => [inst, i])) : was.index;
 		let { outline } = remade;
@@ -866,9 +1082,19 @@ export class ApiSession {
 		let oldest = edit;
 		for (let n = 1; n < EDIT_RUN && oldest.earlier; n++) oldest = oldest.earlier;
 		oldest.earlier = undefined;
-		this.place = { root: was.root, stamp, doc: was.doc, outline, order, index, edit };
+		this.holdPlace(project, file, {
+			root: was.root,
+			file,
+			stamp,
+			doc: was.doc,
+			outline,
+			order,
+			index,
+			edit,
+		});
 		// TESTS ONLY: see `CHECKS_EVERY_EDIT`.
-		if (this.hooks.checkPlaceEdits ?? CHECKS_EVERY_EDIT) this.checkLater(stamp, after);
+		if (this.hooks.checkPlaceEdits ?? CHECKS_EVERY_EDIT)
+			this.checkLater(project, file, stamp, after);
 	}
 
 	/**
@@ -876,11 +1102,11 @@ export class ApiSession {
 	 * the place last written. Each edit puts it off again, so a run of them,
 	 * a drag's, is read once; an edit made since leaves it to that one's.
 	 */
-	private checkLater(stamp: string, after: Uint8Array): void {
+	private checkLater(project: OpenProject, file: string, stamp: string, after: Uint8Array): void {
 		if (this.pendingCheck) clearTimeout(this.pendingCheck.timer);
 		const run = () => {
 			this.pendingCheck = null;
-			const kept = this.place;
+			const kept = this.placeHeld(project, file);
 			if (kept?.stamp !== stamp) return;
 			let differs: string | undefined;
 			try {
@@ -891,7 +1117,7 @@ export class ApiSession {
 			}
 			if (!differs) return;
 			// Read again from the file: the next request gets the place itself.
-			this.place = null;
+			this.holdPlace(project, file, null);
 			this.drift = { root: kept.root, differs };
 			console.error(
 				`Roswaal: the place kept for edits differs from the file written, in ${differs}.`,
@@ -955,16 +1181,15 @@ export class ApiSession {
 		if (differs === undefined)
 			try {
 				const read = readRbx(edits.bytes);
-				const kept = this.place;
-				if (kept?.root === project.root && kept.stamp === edits.stamp)
-					differs = documentDifference(kept.doc, read);
+				const kept = this.placeHeld(project, file);
+				if (kept?.stamp === edits.stamp) differs = documentDifference(kept.doc, read);
 			} catch (err) {
 				if (!(err instanceof RbxError)) throw err;
 				unreadable = errorMessage(err);
 				differs = "whether they can be read at all";
 			}
 		if (differs === undefined) return;
-		this.place = null;
+		this.holdPlace(project, file, null);
 		// Every view of the place (outline, Properties, the 3D view) is kept
 		// by its stamp: a new one has each read the edits again, so what is
 		// shown is what a save would write. A reload would not do: on the
@@ -1203,6 +1428,20 @@ export class ApiSession {
 
 	/** The place as the DataModel browser is given it. See `GET /place`. */
 	private async placeAnswer(project: OpenProject, file: string, loaded: LoadedPlace) {
+		// A model's scripts are its own: no file of the project's writes them.
+		if (isModelFile(file)) {
+			return {
+				file,
+				stamp: loaded.stamp,
+				outline: loaded.outline,
+				scripts: {},
+				model: this.modelFacts.get(path.join(project.root, file)) ?? {
+					unread: [],
+					copyOnly: false,
+				},
+				...this.saveState(project, file),
+			};
+		}
 		const scripts: Record<number, string> = {};
 		planPlaceUpdate(loaded.doc, await placeEntries(project), (inst, owner) => {
 			const i = loaded.index.get(inst);
@@ -1222,7 +1461,7 @@ export class ApiSession {
 
 	/** The project's place, parsed, from the cache while its bytes are unchanged. */
 	private async loadPlace(project: OpenProject, file: string): Promise<LoadedPlace> {
-		return this.placeOf(project, await this.placeBytes(project, file));
+		return this.placeOf(project, file, await this.placeBytes(project, file));
 	}
 
 	/**
@@ -1232,31 +1471,41 @@ export class ApiSession {
 	 */
 	private placeOf(
 		project: OpenProject,
+		file: string,
 		{ bytes, stamp }: Pick<PlaceRead, "bytes" | "stamp">,
 	): LoadedPlace {
-		if (this.place?.root !== project.root || this.place.stamp !== stamp) {
+		let held = this.placeHeld(project, file);
+		if (held?.stamp !== stamp) {
 			// Just written here, and read back then: see takeReadBack.
 			const doc = takeReadBack(bytes) ?? readRbx(bytes);
-			const { outline, order } = outlinePlace(doc);
+			const { outline, order } = outlineOf(file, doc);
 			const index = new Map(order.map((inst, i) => [inst, i]));
-			this.place = { root: project.root, stamp, doc, outline, order, index };
+			held = { root: project.root, file, stamp, doc, outline, order, index };
+			this.holdPlace(project, file, held);
+		} else {
+			// The last used are the ones kept.
+			const at = path.join(project.root, file);
+			this.places.delete(at);
+			this.places.set(at, held);
 		}
 		// Every version passes here before the next is made: its outline, for `outlines`.
 		const key = `${project.root}\0${stamp}`;
 		this.outlines.delete(key);
-		this.outlines.set(key, this.place.outline);
+		this.outlines.set(key, held.outline);
 		for (const old of this.outlines.keys()) {
 			if (this.outlines.size <= OUTLINES_HELD) break;
 			this.outlines.delete(old);
 		}
-		return this.place;
+		return held;
 	}
 
 	/** The route table, gathered from one method per area. */
 	private build(): Record<string, RouteHandler> {
 		const core: Record<string, RouteHandler> = {
 			...this.projectRoutes(),
-			...this.placeRoutes(),
+			...Object.fromEntries(
+				Object.entries(this.placeRoutes()).map(([route, handler]) => [route, inOwnWords(handler)]),
+			),
 			...this.luauRoutes(),
 			...this.packageRoutes(),
 			...this.documentRoutes(),
@@ -1272,8 +1521,11 @@ export class ApiSession {
 					project: () => this.project(),
 					current: () => this.current,
 					loadPlace: (project, file) => this.loadPlace(project, file),
-					placeAt: (project, stamp) =>
-						this.place?.root === project.root && this.place.stamp === stamp ? this.place : null,
+					placeFile: (project, named) => this.fileNamed(project, named),
+					placeAt: (project, stamp) => {
+						const held = this.placeHeld(project, stampFile(stamp));
+						return held?.stamp === stamp ? held : null;
+					},
 					watchPlace: (watch) => {
 						this.placeWatchers.add(watch);
 					},
@@ -1500,7 +1752,7 @@ export class ApiSession {
 
 			"GET /place": async (req) => {
 				const project = this.project();
-				const file = await findPlaceFile(project.root, project.config);
+				const file = await this.fileNamed(project, { file: req.query?.file });
 				if (!file) return { file: null };
 				let loaded: LoadedPlace;
 				try {
@@ -1598,7 +1850,7 @@ export class ApiSession {
 					await fs.rename(safeJoin(project.root, target), safeJoin(project.root, dest));
 				}
 				await writeConfig(project.root, { ...project.config, place: dest }, this.version);
-				this.place = null;
+				if (inUse) this.holdPlace(project, inUse, null);
 				await this.reload();
 				return { file: dest };
 			},
@@ -1697,7 +1949,8 @@ export class ApiSession {
 					}
 					return { stored: property, value };
 				});
-				if (renamed) await renameInLinks(this.project(), renamed.from, renamed.to);
+				if (renamed && !isModelFile(stampFile(answer.stamp)))
+					await renameInLinks(this.project(), renamed.from, renamed.to);
 				return answer;
 			},
 
@@ -1718,11 +1971,11 @@ export class ApiSession {
 				const body = fields<{ stamp: string; steps: unknown }>(req);
 				const project = this.project();
 				this.reportDrift(project);
-				const file = await findPlaceFile(project.root, project.config);
+				const file = await this.fileNamed(project, body);
 				if (!file) throw new HttpError(404, "The project has no place file.");
 				const stamp = need(text(body.stamp), "stamp");
 				const read = await this.placeBytes(project, file);
-				const loaded = this.placeOf(project, read);
+				const loaded = this.placeOf(project, file, read);
 				if (stamp !== loaded.stamp || loaded.stamp !== read.stamp)
 					throw new HttpError(409, "The place file has changed. Reload it.");
 				if (!Array.isArray(body.steps) || body.steps.length === 0)
@@ -1959,12 +2212,12 @@ export class ApiSession {
 				}>(req);
 				const project = this.project();
 				this.reportDrift(project);
-				const file = await findPlaceFile(project.root, project.config);
+				const file = await this.fileNamed(project, body);
 				if (!file) throw new HttpError(404, "The project has no place file.");
 				const stamp = need(text(body.stamp), "stamp");
 				const read = await this.placeBytes(project, file);
 				const before = read.bytes;
-				const loaded = this.placeOf(project, read);
+				const loaded = this.placeOf(project, file, read);
 				if (stamp !== loaded.stamp || loaded.stamp !== read.stamp)
 					throw new HttpError(409, "The place file has changed. Reload it.");
 				const at = (index: unknown) => {
@@ -2153,14 +2406,17 @@ export class ApiSession {
 				// The scripts a deletion takes that the project's files write.
 				const owners = new Set<string>();
 				const ids = new Set<string>();
+				// The scripts in a model file are its own, and no file's: it has no links to keep.
+				const linked = !isModelFile(file);
 				if (change.kind === "delete") {
 					// Refused first, so nobody is asked about links for a deletion that cannot happen.
 					const problem = changeProblem({ kind: "delete", target: inst });
 					if (problem) throw new HttpError(422, problem);
 					const doomed = new Set(walk([inst]));
-					planPlaceUpdate(loaded.doc, await placeEntries(project), (script, owner) => {
-						if (doomed.has(script)) owners.add(owner);
-					});
+					if (linked)
+						planPlaceUpdate(loaded.doc, await placeEntries(project), (script, owner) => {
+							if (doomed.has(script)) owners.add(owner);
+						});
 					for (const script of doomed) {
 						const id = script.props.get("UniqueId")?.value;
 						if (typeof id === "string") ids.add(id).add(legacyBinaryUniqueId(id));
@@ -2194,8 +2450,8 @@ export class ApiSession {
 				// until the edits and their stamp are set, it is the reading of
 				// neither place, and a request between must find none and read.
 				const kept: KeptDocument = { doc: loaded.doc };
-				const held = this.place === loaded;
-				if (held) this.place = null;
+				const held = this.placeHeld(project, file) === loaded;
+				if (held) this.holdPlace(project, file, null);
 				try {
 					({
 						bytes: after,
@@ -2205,7 +2461,8 @@ export class ApiSession {
 					} = changeInstances(before, change, held ? kept : undefined));
 				} catch (err) {
 					// Refused before it was touched: still the reading of the place.
-					if (held && !kept.changed && this.place === null) this.place = loaded;
+					if (held && !kept.changed && this.placeHeld(project, file) === null)
+						this.holdPlace(project, file, loaded);
 					if (err instanceof RbxError) throw new HttpError(422, errorMessage(err));
 					// A tree put back holds what its writer cannot take: refused, not a crash.
 					if (change.kind === "restore" || change.kind === "arrange")
@@ -2218,10 +2475,10 @@ export class ApiSession {
 				// TESTS ONLY: see `CHECKS_EVERY_EDIT`.
 				// The document kept through the change is held to the place written.
 				if (now.doc === loaded.doc && (this.hooks.checkPlaceEdits ?? CHECKS_EVERY_EDIT))
-					this.checkLater(now.stamp, after);
+					this.checkLater(project, file, now.stamp, after);
 				if (change.kind === "delete" && owners.size) links = await unlinkUnder(project, from, ids);
-				if (change.kind === "restore" && links.length) await relink(project, links);
-				if (change.kind === "move") await renameInLinks(project, from, to);
+				if (change.kind === "restore" && linked && links.length) await relink(project, links);
+				if (change.kind === "move" && linked) await renameInLinks(project, from, to);
 				const indexOf = new Map(now.order.map((other, i) => [other.ref, i]));
 				const index = focus === undefined ? -1 : (indexOf.get(focus) ?? -1);
 				let arranged: { made: number[]; removed: number[]; moved: object } | undefined;
@@ -2233,23 +2490,25 @@ export class ApiSession {
 						removed: undone.makes.map((inst) => wasAt.get(inst.ref)!),
 						moved: { from, to },
 					};
-					const were = await moveInLinks(
-						project,
-						scripts.moved.flatMap((ids, i) =>
-							ids
-								? [
-										{
-											from: outlinePath(loaded.outline, from[i]),
-											to: outlinePath(now.outline, to[i]),
-											ids,
-										},
-									]
-								: [],
-						),
-						scripts.staying(now.doc),
-					);
+					const were = !linked
+						? []
+						: await moveInLinks(
+								project,
+								scripts.moved.flatMap((ids, i) =>
+									ids
+										? [
+												{
+													from: outlinePath(loaded.outline, from[i]),
+													to: outlinePath(now.outline, to[i]),
+													ids,
+												},
+											]
+										: [],
+								),
+								scripts.staying(now.doc),
+							);
 					// An undo's, exactly as they were.
-					if (links.length) await putLinks(project, links);
+					if (linked && links.length) await putLinks(project, links);
 					links = were;
 				}
 				// Undoing a restore deletes what the developer deleted once already, links and all.
@@ -2279,7 +2538,7 @@ export class ApiSession {
 			"POST /place/model": async (req) => {
 				const { stamp, indexes } = fields<{ stamp: string; indexes: unknown }>(req);
 				const project = this.project();
-				const file = await findPlaceFile(project.root, project.config);
+				const file = await this.fileNamed(project, { stamp });
 				if (!file) throw new HttpError(404, "The project has no place file.");
 				const loaded = await this.loadPlace(project, file);
 				if (stamp !== loaded.stamp)
@@ -2303,6 +2562,61 @@ export class ApiSession {
 			},
 
 			/**
+			 * A model file the developer has, brought into the project to be
+			 * worked on by itself: `data`, kept in MODELS_DIR under its own name,
+			 * or that name numbered where another file has it. The same file
+			 * again is the one there already. Read first: one that is broken,
+			 * newer or a place is a 422 saying so, and nothing is written.
+			 */
+			"POST /model/add": async (req) => {
+				const project = this.project();
+				const { data, fileName } = fields<{ data: unknown; fileName: string }>(req);
+				const name = path
+					.basename(need(fileName, "fileName", "Pass the file's name."))
+					// What a file's name cannot hold on one system or another.
+					.replace(/[\u0000-\u001f\\/:*?"<>|]+/g, "-")
+					.replace(/^\.+/, "")
+					.trim();
+				if (!isModelFile(name) || /^\.rbxmx?$/i.test(name))
+					throw new UserError(`${name} is not a model: choose a .rbxm or .rbxmx file.`);
+				const bytes = bytesOf(data, "data", "Pass the model's bytes as `data`.");
+				try {
+					openModelFile(bytes, name);
+				} catch (err) {
+					if (!(err instanceof RbxError)) throw err;
+					throw new HttpError(422, `${name} could not be opened: ${errorMessage(err)}.`);
+				}
+				const own = `${MODELS_DIR}/${name}`;
+				const there = await readPlaceBytes(project, own).catch(() => null);
+				if (there && sameBytes(there, bytes)) return { file: own };
+				const file = there ? await freeFileName(project.root, MODELS_DIR, name) : own;
+				const abs = safeJoin(project.root, file);
+				await fs.mkdir(path.dirname(abs), { recursive: true });
+				await writeFileAtomically(abs, bytes);
+				return { file };
+			},
+
+			/**
+			 * A model file as it would be saved now, unsaved edits and all, for a
+			 * download or to be put in the place: its bytes, in its own format.
+			 * Nothing is written. A 409 when it has changed since `stamp`.
+			 */
+			"POST /model/bytes": async (req) => {
+				const project = this.project();
+				const body = fields<{ file: string; stamp: string }>(req);
+				const file = await this.fileNamed(project, body);
+				if (!file || !isModelFile(file)) throw new HttpError(400, "That is not a model file.");
+				const read = await this.placeBytes(project, file);
+				if (read.stamp !== body.stamp) throw new HttpError(409, `${file} has changed. Try again.`);
+				try {
+					return { name: path.posix.basename(file), data: modelFileOf(read.bytes) };
+				} catch (err) {
+					if (err instanceof RbxError) throw new HttpError(422, `${errorMessage(err)}.`);
+					throw err;
+				}
+			},
+
+			/**
 			 * The shapes the Models at `indexes` were made from, in their order,
 			 * each where its Model now is in the world: moved, turned or scaled
 			 * since. `same` says making it again loses nothing done by hand, and
@@ -2313,7 +2627,7 @@ export class ApiSession {
 			"POST /place/shapes": async (req) => {
 				const { stamp, indexes } = fields<{ stamp: string; indexes: unknown }>(req);
 				const project = this.project();
-				const file = await findPlaceFile(project.root, project.config);
+				const file = await this.fileNamed(project, { stamp });
 				if (!file) throw new HttpError(404, "The project has no place file.");
 				const loaded = await this.loadPlace(project, file);
 				if (stamp !== loaded.stamp)
@@ -2340,7 +2654,7 @@ export class ApiSession {
 			"POST /place/json": async (req) => {
 				const { stamp, indexes } = fields<{ stamp: string; indexes: unknown }>(req);
 				const project = this.project();
-				const file = await findPlaceFile(project.root, project.config);
+				const file = await this.fileNamed(project, { stamp });
 				if (!file) throw new HttpError(404, "The project has no place file.");
 				const loaded = await this.loadPlace(project, file);
 				if (stamp !== loaded.stamp)
@@ -2461,10 +2775,18 @@ export class ApiSession {
 			 * place as `GET /place` does, at the same stamp, and `backup`.
 			 */
 			"POST /place/save": async (req) => {
-				const { overwrite, fast } = fields<{ overwrite?: boolean; fast?: boolean }>(req);
+				const body = fields<{
+					file: string;
+					stamp: string;
+					overwrite: boolean;
+					copy: boolean;
+					fast: boolean;
+				}>(req);
+				const { overwrite, fast } = body;
 				const project = this.project();
-				const file = await findPlaceFile(project.root, project.config);
+				const file = await this.fileNamed(project, body);
 				if (!file) throw new HttpError(404, "The project has no place file.");
+				if (isModelFile(file)) return this.saveModel(project, file, body);
 				const read = await this.placeBytes(project, file);
 				let backup: string | undefined;
 				if (read.edits) {
@@ -2484,7 +2806,7 @@ export class ApiSession {
 						this.placeWrites.get(key) !== read.disk,
 					);
 					// The file's stamp now: the edits' own may be a re-reading's (heldToKept).
-					const saved = `${file}:${fingerprint(saving.bytes)}`;
+					const saved = placeStamp(file, saving.bytes);
 					// A change made while the file was written was made on top of
 					// what it now holds: it stays, unsaved, begun from the save.
 					const since = this.unsaved.get(key);
@@ -2506,15 +2828,15 @@ export class ApiSession {
 			 * Lets the place's unsaved edits go: the place is the file again,
 			 * and `.roswaal/place.json` as it was before the first of them.
 			 */
-			"POST /place/revert": async () => {
+			"POST /place/revert": async (req) => {
 				const project = this.project();
-				const file = await findPlaceFile(project.root, project.config);
+				const file = await this.fileNamed(project, fields<{ file: string }>(req));
 				if (!file) throw new HttpError(404, "The project has no place file.");
 				const key = path.join(project.root, file);
 				const edits = this.unsaved.get(key);
 				if (edits) {
 					this.unsaved.delete(key);
-					await putLinksBack(project, edits.links);
+					if (!isModelFile(file)) await putLinksBack(project, edits.links);
 				}
 				return this.placeAnswer(project, file, await this.loadPlace(project, file));
 			},
@@ -2523,9 +2845,9 @@ export class ApiSession {
 			 * Keeps the unsaved edits over a file that changed on disk under
 			 * them: the next save writes them over it without asking.
 			 */
-			"POST /place/keep": async () => {
+			"POST /place/keep": async (req) => {
 				const project = this.project();
-				const file = await findPlaceFile(project.root, project.config);
+				const file = await this.fileNamed(project, fields<{ file: string }>(req));
 				if (!file) throw new HttpError(404, "The project has no place file.");
 				const read = await this.placeBytes(project, file);
 				if (read.edits) read.edits.base = read.disk;
@@ -2546,7 +2868,7 @@ export class ApiSession {
 			"POST /place/extract": async (req) => {
 				const project = this.project();
 				const { stamp, index, to } = fields<{ stamp: string; index: number; to: string }>(req);
-				const file = await findPlaceFile(project.root, project.config);
+				const file = await this.fileNamed(project, { stamp });
 				if (!file) throw new HttpError(404, "The project has no place file.");
 				const target = need(to, "to");
 				if (!/\.rbxm$/i.test(target)) throw new HttpError(400, "A model file ends in .rbxm.");
@@ -2582,7 +2904,7 @@ export class ApiSession {
 
 			"GET /place/instance": async (req) => {
 				const project = this.project();
-				const file = await findPlaceFile(project.root, project.config);
+				const file = await this.fileNamed(project, { stamp: req.query?.stamp });
 				if (!file) throw new HttpError(404, "The project has no place file.");
 				const loaded = await this.loadPlace(project, file);
 				if (query(req, "stamp") !== loaded.stamp)
@@ -2601,7 +2923,7 @@ export class ApiSession {
 			"POST /place/instances": async (req) => {
 				const { stamp, indexes } = fields<{ stamp: string; indexes: unknown }>(req);
 				const project = this.project();
-				const file = await findPlaceFile(project.root, project.config);
+				const file = await this.fileNamed(project, { stamp });
 				if (!file) throw new HttpError(404, "The project has no place file.");
 				const loaded = await this.loadPlace(project, file);
 				if (stamp !== loaded.stamp)
@@ -3245,6 +3567,7 @@ export class ApiSession {
 				const source = need(from, "from");
 				assertNotLoneInit(source, "move");
 				const before = await outputsOf(project, await graphsUnder(project, source));
+				this.noEditsUnder(project, source);
 				const moved = await moveEntry(project, source, need(toDir, "toDir"));
 				await afterMove(project, source, moved, before);
 				const maps = await followMaps(project, source, moved);
@@ -3259,6 +3582,7 @@ export class ApiSession {
 			/** Deletes a graph or a folder, and the Luau Roswaal wrote for it. */
 			"POST /script/delete": async (req) => {
 				const target = String(fields<{ path: string }>(req).path ?? "");
+				this.noEditsUnder(this.project(), target);
 				const flattened = await deleteGraphs(this.project(), target);
 				return { ok: true, ...(flattened ? { flattened } : {}) };
 			},
@@ -3380,6 +3704,7 @@ export class ApiSession {
 				} = fields<{ path: string; name: string; place?: { stamp?: string; index?: number } }>(req);
 				const source = need(relPath, "path");
 				assertNotLoneInit(source, "rename");
+				this.noEditsUnder(project, source);
 				const before = await outputsOf(project, await graphsUnder(project, source));
 				const scripts = place ? await this.scriptsUnder(project, source) : null;
 				// Checked before anything moves: the instance asked about is still the one.
@@ -3767,8 +4092,46 @@ export class ApiSession {
 	}
 }
 
+/** A place's version, as every change to it names one: the file it is of, and its bytes. */
+const placeStamp = (file: string, bytes: Uint8Array): string => `${file}:${fingerprint(bytes)}`;
+
+/** `handler`, a refusal of a request about a model file said of the file: the rules are a place's, and so are their words. */
+function inOwnWords(handler: RouteHandler): RouteHandler {
+	return async (req) => {
+		try {
+			return await handler(req);
+		} catch (err) {
+			const { file, stamp } = {
+				...req.query,
+				...fields<{ file: unknown; stamp: unknown }>(req),
+			} as { file?: unknown; stamp?: unknown };
+			const of = text(file) ?? stampFile(text(stamp) ?? "");
+			if (err instanceof HttpError && isModelFile(of))
+				err.message = err.message
+					.replace(/\b([Tt])he place file\b/g, "$1he file")
+					.replace(/\b([Tt])he place\b/g, "$1he file");
+			throw err;
+		}
+	};
+}
+
+/** `outlinePlace`, of `file`: a model file's says it is one. */
+function outlineOf(file: string, doc: RbxDocument): ReturnType<typeof outlinePlace> {
+	const made = outlinePlace(doc);
+	return isModelFile(file) ? { ...made, outline: { ...made.outline, model: true } } : made;
+}
+
+/** A model file opened as a place, at the version `stamp`: see `modelPlace.ts`. */
+interface OpenedModel {
+	bytes: Uint8Array;
+	stamp: string;
+	unread: readonly string[];
+}
+
 export interface LoadedPlace {
 	root: string;
+	/** The file it is, project-relative: the project's place, or a model file opened as one. */
+	file: string;
 	stamp: string;
 	doc: RbxDocument;
 	outline: PlaceOutline;

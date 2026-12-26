@@ -354,6 +354,7 @@ const LEAVES_PROJECT = [
 	"POST /entry/reveal",
 	"POST /luau/modules",
 	"POST /map/compile",
+	"POST /model/bytes",
 	"POST /orphans/remove",
 	"POST /packs/export",
 	"POST /place/attribute",

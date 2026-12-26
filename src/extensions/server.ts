@@ -18,7 +18,15 @@ export interface ExtensionContext {
 	project(): OpenProject;
 	/** The open project, or null. */
 	current(): OpenProject | null;
-	/** The project's place, parsed, from the session's cache while its bytes are unchanged. */
+	/**
+	 * The file a request about a place is of: the model file its version, or
+	 * its `file`, names, else the project's place; null for a project with none.
+	 */
+	placeFile(
+		project: OpenProject,
+		named: { file?: unknown; stamp?: unknown },
+	): Promise<string | null>;
+	/** That file, parsed, from the session's cache while its bytes are unchanged. */
 	loadPlace(project: OpenProject, file: string): Promise<LoadedPlace>;
 	/** The session's place while it is the one at `stamp`, nothing read: for a change just made. */
 	placeAt?(project: OpenProject, stamp: string): LoadedPlace | null;

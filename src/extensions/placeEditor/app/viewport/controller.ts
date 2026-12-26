@@ -5,6 +5,7 @@
  * `Viewport` component lends it a canvas while the tab is in front.
  */
 
+import type { EffectPreview } from "../../../../app/effectPreview.js";
 import { type HierarchyAction, hierarchyProblem } from "../../../../app/hierarchySelect.js";
 import { INSERT_WAIT, type InsertAim } from "../../../../app/insertObject.js";
 import {
@@ -137,6 +138,7 @@ import {
 	LOW_MEMORY_STEPS,
 	savingsCome,
 } from "./dynamicScale.js";
+import { withSequence } from "./effects.js";
 import { type Box, boxesTogether, fitDistance } from "./fitBox.js";
 import { FRAME_RUN, FrameHistory, frameInterval, gpuTotal } from "./frameGraph.js";
 import { rayHit, rayPick, sceneGlows } from "./geometry.js";
@@ -1315,6 +1317,23 @@ export class ViewportController {
 			return;
 		}
 		this.drawPlace(view, place);
+	}
+
+	/** The last preview shown, for its end to have something to undo. */
+	private previewed = false;
+
+	/**
+	 * A gradient or a curve being dragged in Properties, on the instances it
+	 * is of; null, each as the place has it. Drawn over the scene there is,
+	 * which stays as it was: the place given after the change is written
+	 * takes over from it.
+	 */
+	previewEffect(preview: EffectPreview | null): void {
+		const { view, place } = this;
+		if (!view || !place || (!preview && !this.previewed)) return;
+		const effects = preview ? withSequence(place.effects, preview) : place.effects;
+		this.previewed = effects !== place.effects;
+		if (view.retuneEffects(effects)) this.redraw();
 	}
 
 	/**

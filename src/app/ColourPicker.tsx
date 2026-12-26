@@ -52,6 +52,8 @@ import { LAYER } from "./layers.js";
 export interface ColourPickerProps {
 	/** The colour it opens on: three numbers from 0 to 255. */
 	value: readonly number[];
+	/** Each colour it shows on the way to Done, for a picture that follows it: nothing is picked yet. */
+	onChange?: (rgb: Rgb) => void;
 	/** Done: the colour picked, once. */
 	onCommit: (rgb: Rgb) => void;
 	/** Cancelled: nothing picked. */
@@ -444,7 +446,14 @@ export function ColourPickerPanel({
  * The picker, opened over the page: beside `anchor` when given. Unmount it
  * once either callback is heard.
  */
-export function ColourPicker({ value, onCommit, onCancel, label, anchor }: ColourPickerProps) {
+export function ColourPicker({
+	value,
+	onChange,
+	onCommit,
+	onCancel,
+	label,
+	anchor,
+}: ColourPickerProps) {
 	const [state, setState] = useState(() => pickStateOf(value));
 	const [recent] = useState(readRecentColours);
 	const panel = useRef<HTMLDivElement>(null);
@@ -523,7 +532,10 @@ export function ColourPicker({ value, onCommit, onCancel, label, anchor }: Colou
 					label={label}
 					state={state}
 					recent={recent}
-					onChange={setState}
+					onChange={(next) => {
+						setState(next);
+						onChange?.(next.rgb);
+					}}
 					onDone={done}
 					onCancel={cancel}
 				/>

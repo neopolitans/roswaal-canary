@@ -493,8 +493,29 @@ export class GpuEffects {
 		});
 	}
 
-	/** The scene's effects, started afresh. */
+	/** The effects last given were `retuneEffects`'s: a change being made in Properties. */
+	private retuned = false;
+
+	/**
+	 * The effects with other gradients and curves, the particles carrying on:
+	 * see EffectsSim.retune. False, nothing changed, where more than those differ.
+	 */
+	retuneEffects(effects: SceneEffects | undefined): boolean {
+		if (!this.sim.retune(effects)) return false;
+		this.effects = effects;
+		this.retuned = true;
+		this.group = this.groupFor(this.sim.table);
+		if (this.ringOn) this.ringGroupMake();
+		return true;
+	}
+
+	/** The scene's effects, started afresh; carrying on where they are what was just retuned, written. */
 	setEffects(effects: SceneEffects | undefined): void {
+		if (this.retuned && this.retuneEffects(effects)) {
+			this.retuned = false;
+			return;
+		}
+		this.retuned = false;
 		this.effects = effects;
 		this.sim = this.ringOn ? new RingSim(effects) : new EffectsSim(effects);
 		this.group = this.groupFor(this.sim.table);

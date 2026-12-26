@@ -11,8 +11,10 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-rc.33",
 		date: "2026-12-24",
-		headline: "Release candidate 33: faster undo, and a key for Duplicate.",
+		headline:
+			"Release candidate 33: gradient and curve editors, faster undo, and a key for Duplicate.",
 		added: [
+			"**Gradients and curves** can be edited in Properties: the Color, Size, Transparency and more of ParticleEmitters, Beams, Trails and UIGradients. Drag stops and points, and the 3D view follows for particles and beams.",
 			"`Ctrl` + `D` duplicates what is picked in the place: `Cmd` + `D` on a Mac.",
 			"`F2` renames what is picked from the 3D view too, and so does **Rename** in its menu. With DataModel closed, the name is typed in a box over the view.",
 			"**Fit all** frames the Terrain too. Settings › Editing places › Fit all includes Terrain turns that off.",

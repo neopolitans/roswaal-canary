@@ -8,8 +8,9 @@
  * property element replaced and the rest of the file left as written.
  *
  * True or false, numbers, text, enums, colours and BrickColors; vectors,
- * sizes and UDims, a field a component; and CFrames, as a position and an
- * orientation in degrees. Only properties the engine lets a script set: not
+ * sizes and UDims, a field a component; CFrames, as a position and an
+ * orientation in degrees; and ColorSequences and NumberSequences, as their
+ * keypoints. Only properties the engine lets a script set: not
  * read only, hidden or deprecated, and writable at no security level. `Name` and
  * `Source` are left out: a name is what the project's files find an instance
  * by, and a script's source is its project file's to write.
@@ -67,6 +68,7 @@ import {
 } from "./dom.js";
 import { readRbx } from "./index.js";
 import { LONGEST_NAME } from "./instanceRules.js";
+import { isKeyRows, KEY_WIDTH, type SequenceType, sequenceProblem } from "./sequenceRules.js";
 import {
 	Bytes,
 	binaryValues,
@@ -92,7 +94,9 @@ export type EditKind =
 	| "vector"
 	| "cframe"
 	| "ref"
-	| "flags";
+	| "flags"
+	| "gradient"
+	| "curve";
 
 /** A CFrame as Studio's Properties shows it: where it is, and how it is turned. */
 export interface CFrameEdit {
@@ -117,9 +121,12 @@ export interface PropertyEdit {
 	 * By kind: a boolean; a number for `int`, `number`, `enum` and
 	 * `brickcolor`; text for `string`; `[r, g, b]` from 0 to 255 for `color`;
 	 * the components for `vector`, in `fields`' order; a `CFrameEdit` for
-	 * `cframe`.
+	 * `cframe`; the keypoints for `gradient` and `curve`, every number as the
+	 * file has it (`ColorKeypoint`, `NumberKeypoint`).
 	 */
-	value: boolean | number | string | number[] | CFrameEdit;
+	value: boolean | number | string | number[] | number[][] | CFrameEdit;
+	/** For a `gradient` or a `curve`: what a new instance of the class starts with, which Reset goes to. */
+	initial?: number[][];
 	/**
 	 * For a vector, what each component is called: X, Y, Z; Scale, Offset. For
 	 * `flags` (Faces, Axes), what each bit is called, lowest first: its `value`
@@ -272,6 +279,16 @@ export function editFor(
 						fields: prop.type === "Faces" ? [...FACE_NAMES] : [...AXIS_NAMES],
 					}
 				: undefined;
+		case "ColorSequence":
+		case "NumberSequence":
+			// One the engine would not make is shown, not changed here: the
+			// editors keep every rule, and would mend what they were not asked to.
+			if (type !== prop.type || sequenceProblem(prop.type, v)) return undefined;
+			return {
+				stored,
+				kind: prop.type === "ColorSequence" ? "gradient" : "curve",
+				value: (v as number[][]).map((key) => [...key]),
+			};
 		case "OptionalCFrame":
 		case "CFrame": {
 			// An OptionalCFrame with nothing in it -- a model with no pivot of its own -- is left alone.
@@ -444,6 +461,22 @@ export function storedValue(
 				throw new RbxError(`"${target.name}" has no identity in the file`);
 			return target;
 		}
+		case "gradient":
+		case "curve": {
+			const type = edit.kind === "gradient" ? "ColorSequence" : "NumberSequence";
+			const problem = sequenceProblem(type, input);
+			if (problem) throw new RbxError(`${name} ${problem}`);
+			const keys = input as number[][];
+			// A colour past 0 to 1 is kept where the place has it already, and not made here.
+			const colour = (key: number[]) => key.slice(1, 4).map(Math.fround);
+			const held = new Set((edit.value as number[][]).map((key) => colour(key).join()));
+			if (
+				edit.kind === "gradient" &&
+				keys.some((key) => colour(key).some((c) => c < 0 || c > 1) && !held.has(colour(key).join()))
+			)
+				throw new RbxError(`${name}'s colours are from 0 to 1`);
+			return keys.map((key) => key.map(Math.fround));
+		}
 		case "flags": {
 			const bits = (1 << (edit.fields?.length ?? 0)) - 1;
 			if (!whole(input) || input < 0 || input > bits)
@@ -491,6 +524,10 @@ function same(type: PropType, a: unknown, b: unknown): boolean {
 	if (type === "CFrame" || type === "OptionalCFrame") {
 		const [p, q] = [a as CFrameValue, b as CFrameValue];
 		return numbers(p.position, q.position) && numbers(p.rotation, q.rotation);
+	}
+	if (type === "NumberSequence" || type === "ColorSequence") {
+		const [p, q] = [a as number[][], b as number[][]];
+		return p.length === q.length && p.every((key, i) => numbers(key, q[i]));
 	}
 	if (Array.isArray(a) && Array.isArray(b)) {
 		if (type === "Color3uint8") return a.length === b.length && a.every((x, i) => x === b[i]);
@@ -1083,6 +1120,8 @@ const TYPE_BYTE: Partial<Record<PropType, number>> = {
 	CFrame: 16,
 	Enum: 18,
 	OptionalCFrame: 30,
+	NumberSequence: 21,
+	ColorSequence: 22,
 	NumberRange: 23,
 	Rect: 24,
 	Ref: 19,
@@ -1328,6 +1367,14 @@ function patch(
 	if (type === 16) return patchCFrame(data, base, count, new Map([[slot, value as CFrameValue]]));
 	if (type === 30)
 		return patchOptionalCFrame(data, base, count, new Map([[slot, value as CFrameValue]]));
+	if (type === 21 || type === 22)
+		return patchSequence(
+			data,
+			base,
+			{ slot, count },
+			type === 21 ? "NumberSequence" : "ColorSequence",
+			value,
+		);
 	if (data.length !== base + count * SIZE[type])
 		throw new RbxError("a property chunk is not the length its values need");
 	const out = data.slice();
@@ -1514,6 +1561,42 @@ function patchString(
 	return out;
 }
 
+/**
+ * Sequences are each a count and their keypoints, one after another: rebuilt,
+ * every other one the bytes it was.
+ */
+function patchSequence(
+	data: Uint8Array,
+	base: number,
+	{ slot, count }: { slot: number; count: number },
+	type: SequenceType,
+	value: unknown,
+): Uint8Array {
+	// An undo's value comes from outside: rows of another width would shift every value after them.
+	if (!isKeyRows(type, value)) throw new RbxError(`a ${type} is a list of keypoints`);
+	const size = 4 * KEY_WIDTH[type];
+	let at = base;
+	let from = base;
+	let to = base;
+	for (let i = 0; i < count; i++) {
+		if (at + 4 > data.length) throw new RbxError("a property chunk ends in the middle of a value");
+		const end = at + 4 + size * u32(data, at);
+		if (end > data.length) throw new RbxError("a property chunk ends in the middle of a value");
+		if (i === slot) [from, to] = [at, end];
+		at = end;
+	}
+	if (at !== data.length || to === from)
+		throw new RbxError("a property chunk is not the length its values need");
+	const length = 4 + size * value.length;
+	const out = new Uint8Array(data.length - (to - from) + length);
+	out.set(data.subarray(0, from), 0);
+	putU32(out, from, value.length);
+	const view = new DataView(out.buffer);
+	(value as number[][]).flat().forEach((n, i) => view.setFloat32(from + 4 + 4 * i, n, true));
+	out.set(data.subarray(to), from + length);
+	return out;
+}
+
 // ---------------------------------------------------------------------------
 // XML
 // ---------------------------------------------------------------------------
@@ -1535,6 +1618,8 @@ const ELEMENT: Partial<Record<PropType, string>> = {
 	UDim: "UDim",
 	UDim2: "UDim2",
 	NumberRange: "NumberRange",
+	NumberSequence: "NumberSequence",
+	ColorSequence: "ColorSequence",
 	Rect: "Rect2D",
 	CFrame: "CoordinateFrame",
 	OptionalCFrame: "OptionalCoordinateFrame",
@@ -1707,6 +1792,10 @@ function xmlSplices(
 	} else if (type === "NumberRange") {
 		const [min, max] = (value as number[]).map(float32Text);
 		splices.push(content(source, el, `${min} ${max} `));
+	} else if (type === "NumberSequence" || type === "ColorSequence") {
+		if (!isKeyRows(type, value)) throw new RbxError(`a ${type} is a list of keypoints`);
+		const numbers = (value as number[][]).flat().map(float32Text);
+		splices.push(content(source, el, `${numbers.join(" ")} `));
 	} else if (type === "Color3") {
 		const rgb = (value as number[]).map(String);
 		const parts = ["R", "G", "B"].map((n) => el.children.find((c) => c.name === n));

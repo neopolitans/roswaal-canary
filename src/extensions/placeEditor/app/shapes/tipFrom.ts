@@ -22,12 +22,39 @@ import { dot, type V3 } from "./strokes.js";
 export interface TipPiece extends Pick<FlowPiece, "p" | "x" | "y" | "z" | "s" | "g"> {
 	c: string;
 	box?: true;
+	/** The part's own row. */
+	row: number;
 }
 export interface TipThing {
 	name: string;
 	pieces: readonly TipPiece[];
 	axes: readonly V3[];
 }
+
+/** It with each part where the place says it is, and of its own size: one with a mesh in it is seen at another. */
+export const asPlaced = (
+	thing: TipThing,
+	frames: readonly { position: number[]; rotation: number[]; size: number[] }[],
+): TipThing => ({
+	...thing,
+	pieces: thing.pieces.map((one, i) => {
+		const { position, rotation: r, size } = frames[i];
+		const axis = (k: number): Vec => [r[k], r[3 + k], r[6 + k]];
+		return { ...one, p: position as Vec, x: axis(0), y: axis(1), z: axis(2), s: size as Vec };
+	}),
+});
+
+/** What a recipe calls the parts in `model`: the same for the same ones. */
+export function nameOfReal(model: string): string {
+	let [a, b] = [0x811c9dc5, 0x1b873593];
+	for (let i = 0; i < model.length; i++) {
+		a = Math.imul(a ^ model.charCodeAt(i), 0x01000193);
+		b = Math.imul(b ^ model.charCodeAt(i), 0x85ebca6b) + a;
+	}
+	return `parts-${[a, b].map((v) => (v >>> 0).toString(16).padStart(8, "0")).join("")}`;
+}
+/** The most letters of a model a brush keeps: past it, it lays plain parts. */
+export const REAL_MOST = 1_500_000;
 
 /** It as a tip, or why it cannot be one. */
 export function tipFrom({ name, pieces, axes }: TipThing): Tip | string {
@@ -65,7 +92,7 @@ export function tipFrom({ name, pieces, axes }: TipThing): Tip | string {
 }
 
 /** The style of a line that lays those along itself, whole and one after another; or why there is none. */
-export function styleOfTips(things: readonly TipThing[]): PathStyle | string {
+export function styleOfTips(things: readonly TipThing[], real?: string): PathStyle | string {
 	const list: Tip[] = [];
 	for (const thing of things) {
 		const tip = tipFrom(thing);
@@ -83,7 +110,7 @@ export function styleOfTips(things: readonly TipThing[]): PathStyle | string {
 		tip: 0,
 		twist: 0,
 		lie: "on",
-		tips: { list },
+		tips: { list, ...(real ? { real } : {}) },
 	});
 	return style ?? problem;
 }

@@ -382,6 +382,8 @@ export type PlaceInstanceChange =
 			replaces?: number[];
 			/** False: what is on those replaced stays where it is, and does not move with their surface. */
 			carry?: boolean;
+			/** The parts of brushes that have real ones, as model files in base64, by what recipes call them. */
+			real?: Record<string, string>;
 	  }
 	/** `items` put in one new Model or Folder, last in the nearest instance they are all in. */
 	| {
@@ -457,6 +459,8 @@ export type ShapeRead =
 			same: boolean;
 			changes: string[];
 			collide: boolean;
+			/** The real parts its brush lays, as a model file in base64: read out of its copies. */
+			real?: string;
 			problem?: undefined;
 	  }
 	/** Its recipe cannot be read, and why. */
@@ -947,6 +951,12 @@ export const api = {
 			indexes,
 		}),
 	/** The shapes the Models at `indexes` were made from, each as it now stands. */
+	/** Parts of the place as a brush keeps them: a model file in base64. */
+	placeTips: (stamp: string, tips: readonly (readonly number[])[]) =>
+		post<{ real: string; frames: (PlaceFrame & { size: number[] })[][] }>("/api/place/tips", {
+			stamp,
+			tips,
+		}),
 	placeShapes: (stamp: string, indexes: readonly number[]) =>
 		post<{ shapes: (ShapeRead | null)[] }>("/api/place/shapes", { stamp, indexes }),
 	/** The instances at `indexes` as Studio's Copy as JSON writes them, and what it left out. */

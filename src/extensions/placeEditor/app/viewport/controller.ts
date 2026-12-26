@@ -31,6 +31,7 @@ import {
 	isTip,
 	makeShapes,
 	readShapes,
+	readTips,
 	SHAPE_CLASS,
 } from "../../../../app/placeShapes.js";
 import { setTileStarter, type TileAsked, takeTileAsked } from "../../../../app/placeTile.js";
@@ -102,7 +103,7 @@ import type { SceneSteps } from "../sceneSteps.js";
 import { listenHands, listenShapeKeys } from "../shapes/listen.js";
 import { hasSculpture, sculptureOf } from "../shapes/sculpture.js";
 import { type ShapeBack, type ShapesHost, ShapesSession, tipPieces } from "../shapes/session.js";
-import type { TipThing } from "../shapes/tipFrom.js";
+import { asPlaced, type TipThing } from "../shapes/tipFrom.js";
 import {
 	AB_FRAMES,
 	AB_ROUNDS,
@@ -4114,10 +4115,22 @@ export class ViewportController {
 	editShapes = (asked: ShapesAsked): boolean => {
 		if (!this.view || this.place?.stamp !== asked.stamp) return false;
 		const things = asked.as === "tip" ? this.tipsOf(asked.items) : null;
+		const { stamp } = asked;
 		this.startShapes();
 		const { shaping } = this.state;
 		if (things) {
-			shaping?.useAsTip(things);
+			// Without the parts themselves, where the host cannot give them, it is of plain ones.
+			void readTips(
+				stamp,
+				things.map(({ pieces }) => pieces.map(({ row }) => row)),
+			).then(
+				({ real, frames }) =>
+					shaping?.useAsTip(
+						things.map((one, i) => asPlaced(one, frames[i])),
+						real,
+					),
+				() => shaping?.useAsTip(things),
+			);
 			return true;
 		}
 		shaping?.mode("move");

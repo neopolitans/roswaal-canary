@@ -41,6 +41,7 @@ import { type CFrameValue, type Prop, RbxError, type RbxInstance } from "./dom.j
 import { FLOW_ATTRIBUTE, recipeOf } from "./flowMark.js";
 import { composeFrame } from "./frames.js";
 import { nextFreeName } from "./instanceRules.js";
+import { dressed, isPart, type RealTips, realPieces, tipsOf } from "./instanceTips.js";
 
 export { FLOW_ATTRIBUTE, isFlowModel } from "./flowMark.js";
 
@@ -274,9 +275,15 @@ export const flowName = (f: FlowShape, siblings: Iterable<string>): string =>
  * The Model `given` makes, to be put in a place by a `restore` that is
  * `fresh`. Its recipe is rounded first, so the parts are those a preview of
  * the rounded recipe shows. With `collide` false its parts are walked
- * through. Throws for a shape that cannot be made.
+ * through; with `real`, those of a brush that has them are made of its parts.
+ * Throws for a shape that cannot be made.
  */
-export function flowModel(given: FlowShape, name: string, collide = true): RbxInstance {
+export function flowModel(
+	given: FlowShape,
+	name: string,
+	collide = true,
+	real: RealModels = NONE,
+): RbxInstance {
 	const { shape: f, problem } = readRecipe(given);
 	if (!f) throw new RbxError(problem);
 	const pieces = piecesOf(f);
@@ -305,6 +312,7 @@ export function flowModel(given: FlowShape, name: string, collide = true): RbxIn
 		]);
 		if (piece.shape !== undefined) part.props.set("shape", token(piece.shape));
 	}
+	dress(model, f, real, clear > 0);
 	const { o, r, ...own } = f;
 	// Of the pieces in the shape's own space, not of the parts: far out in the world those are coarser.
 	const print = printOf(laidFrom(piecesOf(still(f)), base));
@@ -328,6 +336,25 @@ export function flowModel(given: FlowShape, name: string, collide = true): RbxIn
 	return model;
 }
 
+/** The parts of brushes, by what a recipe calls them (`Tips.real`). */
+export type RealModels = ReadonlyMap<string, RealTips>;
+const NONE: RealModels = new Map();
+
+/** Gives the pieces of `model` the parts its brush lays, where it has them. */
+function dress(model: RbxInstance, f: FlowShape, real: RealModels, clear: boolean): void {
+	const of = realPieces(f);
+	const from = f.type === "path" && f.s.tips?.real;
+	if (!of || !from) return;
+	const tips = real.get(from);
+	if (!tips || of.some(({ tip, part }) => !tips[tip]?.[part]))
+		throw new RbxError(
+			`${shapeName(f)} is made of parts that are not here: turn off Real parts in its settings`,
+		);
+	of.forEach(({ tip, part }, k) => {
+		if (model.children[k]) dressed(model.children[k], tips[tip][part], clear);
+	});
+}
+
 /**
  * Several shapes made together: each a Model of its own, in one Folder where
  * there is more than one. `siblings` are the names already where it goes.
@@ -336,11 +363,13 @@ export function flowTree(
 	shapes: readonly FlowShape[],
 	siblings: Iterable<string>,
 	collide = true,
+	real: RealModels = NONE,
 ): RbxInstance {
 	if (shapes.length === 0) throw new RbxError("There is nothing to make");
-	if (shapes.length === 1) return flowModel(shapes[0], flowName(shapes[0], siblings), collide);
+	if (shapes.length === 1)
+		return flowModel(shapes[0], flowName(shapes[0], siblings), collide, real);
 	const folder = made("Folder", nextFreeName("Shapes 1", siblings), null, []);
-	for (const model of flowModels(shapes, [], collide)) {
+	for (const model of flowModels(shapes, [], collide, real)) {
 		model.parent = folder;
 		folder.children.push(model);
 	}
@@ -352,11 +381,12 @@ export function flowModels(
 	shapes: readonly FlowShape[],
 	siblings: Iterable<string>,
 	collide = true,
+	real: RealModels = NONE,
 ): RbxInstance[] {
 	const taken = new Set(siblings);
 	let all = 0;
 	return shapes.map((f) => {
-		const model = flowModel(f, flowName(f, taken), collide);
+		const model = flowModel(f, flowName(f, taken), collide, real);
 		taken.add(model.name);
 		all += model.children.length;
 		// Now, rather than once every one of them has been made.
@@ -384,6 +414,8 @@ export interface FlowMade {
 	/** The parts in it that are its pieces, and what else is directly in it: a person's own. */
 	pieces: RbxInstance[];
 	own: RbxInstance[];
+	/** The real parts it is made of, where its brush has them and one of each is left, and what in its pieces is theirs. */
+	real?: { tips: RealTips; own: ReadonlySet<RbxInstance> };
 	/** Which piece of the recipe each of `pieces` is; none where it no longer makes them. */
 	numbers?: number[];
 	/** Where its pivot is from where it was made, for one moved by hand. */
@@ -571,7 +603,8 @@ function toldByPieces(
 	const numbers: number[] = [];
 	const n = { moved: 0, sized: 0, dyed: 0, named: 0 };
 	parts.forEach((part, i) => {
-		const kind = `${part.className} ${part.name}`;
+		// By its form: a real part of a brush is of any class.
+		const kind = `${formOf(part) === WEDGE ? "WedgePart" : "Part"} ${part.name}`;
 		let k = of[i];
 		// Where a piece was, but neither called as it is nor of its size: another put in its place.
 		if (k !== -1 && kind !== called(k) && !sameSize(laid[i] as Laid, again[k])) return;
@@ -671,8 +704,9 @@ export function readFlow(model: RbxInstance): FlowMade | { problem: string } | n
 	const again = laidFrom(out, base);
 	const remakes = samePrint(printOf(again), print, 0);
 
-	const parts = model.children.filter(
-		(inst) => inst.className === "Part" || inst.className === "WedgePart",
+	const isReal = own.type === "path" && own.s.tips?.real !== undefined;
+	const parts = model.children.filter((inst) =>
+		isReal ? isPart(inst) : inst.className === "Part" || inst.className === "WedgePart",
 	);
 	let far = 0;
 	for (const part of parts)
@@ -704,10 +738,9 @@ export function readFlow(model: RbxInstance): FlowMade | { problem: string } | n
 			const near = typeof value === "number" && typeof was === "number";
 			return !(near && Math.abs(value - was) < 1e-6);
 		}).length;
-	for (const [prop, was, words] of [
-		...KEPT,
-		["Transparency", clearOf(own), "another transparency"] as const,
-	]) {
+	// Real parts have looks of their own.
+	const plain = [...KEPT, ["Transparency", clearOf(own), "another transparency"] as const];
+	for (const [prop, was, words] of isReal ? KEPT.filter(([one]) => one === "Anchored") : plain) {
 		const n = having(prop, was);
 		if (n) changes.push(`${plural(n, "piece")} with ${words}`);
 	}
@@ -750,6 +783,7 @@ export function readFlow(model: RbxInstance): FlowMade | { problem: string } | n
 			changes.push(OTHERWISE);
 	}
 	const kept = new Set(pieces);
+	const real = isReal && told.numbers ? tipsOf(own, pieces, told.numbers) : null;
 	return {
 		shape,
 		same: changes.length === 0,
@@ -758,6 +792,7 @@ export function readFlow(model: RbxInstance): FlowMade | { problem: string } | n
 		collide: turned ? !made : made,
 		pieces,
 		...(told.numbers ? { numbers: told.numbers } : {}),
+		...(real ? { real } : {}),
 		own: model.children.filter((inst) => !kept.has(inst)),
 		...(pivot?.rotation && frame !== pivot ? { pivot: composeFrame(inverse(frame), pivot) } : {}),
 	};

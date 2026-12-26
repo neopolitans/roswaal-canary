@@ -74,6 +74,8 @@ export class Sculpture {
 	collide = true;
 	/** What lies on a shape goes along as that is changed. */
 	carry = true;
+	/** The real parts brushes lay, as model files in base64, by what recipes call them (`Tips.real`). */
+	readonly real = new Map<string, string>();
 	/** Hears that a change under way is about to be a step: `along.ts` has the last of it done. */
 	settling: (() => void) | null = null;
 
@@ -272,6 +274,16 @@ export class Sculpture {
 		this.on = [];
 	}
 
+	/** Those of the parts that `shapes` are made of, as a record; undefined for none. */
+	realOf(shapes: readonly FlowShape[]): Record<string, string> | undefined {
+		const names = shapes.flatMap((f) => (f.type === "path" ? (f.s.tips?.real ?? []) : []));
+		const all = [...new Set(names)].flatMap((name) => {
+			const model = this.real.get(name);
+			return model ? [[name, model] as const] : [];
+		});
+		return all.length > 0 ? Object.fromEntries(all) : undefined;
+	}
+
 	/** As text, for the browser's storage. */
 	written(): string {
 		const { shapes, pick, collide, carry, opened } = this;
@@ -281,6 +293,7 @@ export class Sculpture {
 			pick,
 			collide,
 			...(carry ? {} : { carry }),
+			real: this.realOf(shapes),
 			...(opened.length > 0
 				? {
 						opened: opened.map(({ name, was }) => ({ name, was })),
@@ -316,6 +329,8 @@ export class Sculpture {
 		});
 		this.collide = from.collide !== false;
 		this.carry = from.carry !== false;
+		for (const [name, model] of Object.entries(from.real ?? {}))
+			if (typeof model === "string") this.real.set(name, model);
 		this.open(shapes, typeof from.pick === "number" ? from.pick : 0, origins, opened);
 		return given.length - shapes.length;
 	}

@@ -23,6 +23,7 @@
  */
 
 import { VERSION } from "../cli/version.js";
+import { fromBase64, toBase64 } from "../core/base64.js";
 import { foldToBlock, foldToExpression } from "../core/fold.js";
 import { graphNameOf, importLuau, LARGEST_IMPORT } from "../core/import/fromLuau.js";
 import type { ImportMode, Rewrites, TopLevelLocals } from "../core/import/modes.js";
@@ -105,6 +106,7 @@ import {
 	type KeptDocument,
 	placedAt,
 } from "../core/rbx/instances.js";
+import { isPart, partFrame, type RealTips, readTips, writeTips } from "../core/rbx/instanceTips.js";
 import { aboveBy, inWorkspace, placeModel, readModel, writeModel } from "../core/rbx/model.js";
 import { isModelFile, stampFile } from "../core/rbx/modelName.js";
 import { modelFileOf, openModelFile } from "../core/rbx/modelPlace.js";
@@ -419,6 +421,25 @@ const PLACES_HELD = 3;
 /** How many versions of model files are held as the places they open as: their bytes alone. */
 const MODELS_HELD = 32;
 const CHECK_AFTER_MS = 1500;
+
+/** The most brushes with parts of their own in one Make, and letters of one of them. */
+const REAL_MOST = { brushes: 64, text: 6_000_000 };
+/** The parts of brushes a Make came with, read for a place of `format`: refused where one is no such file. */
+function brushParts(from: unknown, format: "binary" | "xml"): Map<string, RealTips> {
+	const all = Object.entries(from && typeof from === "object" ? from : {});
+	if (all.length > REAL_MOST.brushes) throw new HttpError(400, "Too many brushes at once.");
+	return new Map(
+		all.map(([name, text]) => {
+			if (typeof text !== "string" || text.length > REAL_MOST.text)
+				throw new HttpError(400, "The parts of a brush are base64.");
+			try {
+				return [name, readTips(fromBase64(text), format)];
+			} catch (err) {
+				throw new HttpError(422, `The parts of a brush could not be read: ${errorMessage(err)}.`);
+			}
+		}),
+	);
+}
 
 /**
  * One project open at a time. The editor is a single window over a single
@@ -2214,6 +2235,7 @@ export class ApiSession {
 					collide?: boolean;
 					replaces?: unknown;
 					carry?: boolean;
+					real?: unknown;
 				}>(req);
 				const project = this.project();
 				this.reportDrift(project);
@@ -2360,6 +2382,7 @@ export class ApiSession {
 								replaces: replaces.map(at),
 								carry: body.carry !== false,
 								all: loaded.doc.instances,
+								real: brushParts(body.real, loaded.doc.format),
 							});
 						} catch (err) {
 							if (err instanceof ShapesDiffer)
@@ -2665,10 +2688,45 @@ export class ApiSession {
 						const made = readFlow(inst);
 						if (!made) return null;
 						if ("problem" in made) return { index, problem: made.problem };
-						const { shape, same, changes, collide } = made;
-						return { index, shape, same, changes, collide };
+						const { shape, same, changes, collide, real } = made;
+						return {
+							index,
+							shape,
+							same,
+							changes,
+							collide,
+							...(real ? { real: toBase64(writeTips(real.tips)) } : {}),
+						};
 					}),
 				};
+			},
+
+			/**
+			 * Parts of the place as what a brush lays: `tips`, the instances of each
+			 * in the order its recipe has them. Answers a model file in base64
+			 * (`instanceTips.ts`), and where each part is and its own size, which for
+			 * one with a mesh in it is not the size it is seen at. A 422 where one is
+			 * no part.
+			 */
+			"POST /place/tips": async (req) => {
+				const { stamp, tips } = fields<{ stamp: string; tips: unknown }>(req);
+				const project = this.project();
+				const file = await this.fileNamed(project, { stamp });
+				if (!file) throw new HttpError(404, "The project has no place file.");
+				const loaded = await this.loadPlace(project, file);
+				if (stamp !== loaded.stamp)
+					throw new HttpError(409, "The place file has changed. Reload it.");
+				if (!Array.isArray(tips) || tips.length === 0 || !tips.every(Array.isArray))
+					throw new HttpError(400, "Pass the parts of each tip as `tips`.");
+				const parts = tips.map((all) =>
+					all.map((index: unknown) => {
+						const inst = typeof index === "number" ? loaded.order[index] : undefined;
+						if (!inst) throw new HttpError(404, `No instance ${index} in the place.`);
+						if (!isPart(inst)) throw new HttpError(422, `${inst.name} is not a part.`);
+						return inst;
+					}),
+				);
+				return { real: toBase64(writeTips(parts)), frames: parts.map((all) => all.map(partFrame)) };
 			},
 
 			/**

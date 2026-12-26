@@ -26,6 +26,8 @@ export interface Remade {
 	/** The pieces of the old one, and what else is directly in its Model. */
 	pieces: readonly RbxInstance[];
 	own: readonly RbxInstance[];
+	/** What is in the pieces that is theirs, and on the new ones already. */
+	theirs?: ReadonlySet<RbxInstance>;
 	/** The new Model, its pieces its children, and its place among those made. */
 	model: RbxInstance;
 	made: number;
@@ -194,12 +196,14 @@ function nearestTo(parts: readonly RbxInstance[]): (p: readonly number[]) => num
  * false nothing is moved, and only what was in a piece finds another.
  */
 export function carriedAlong(
-	{ before, after, pieces, own, model, made }: Remade,
+	{ before, after, pieces, own, theirs, model, made }: Remade,
 	all: readonly RbxInstance[],
 	move: boolean,
 ): CarriedAlong {
 	const isPiece = new Set(pieces);
-	const inPieces = pieces.flatMap((piece) => piece.children.map((inst) => ({ inst, piece })));
+	const inPieces = pieces.flatMap((piece) =>
+		piece.children.filter((inst) => !theirs?.has(inst)).map((inst) => ({ inst, piece })),
+	);
 
 	// What points at a piece from outside them all, class by class: hardly any holds a reference.
 	const pointed = new Set<RbxInstance>();

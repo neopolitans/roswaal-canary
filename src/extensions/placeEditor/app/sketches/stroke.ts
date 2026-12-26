@@ -29,6 +29,7 @@ import {
 	steadied,
 	thinned,
 } from "../../../../core/sketches/line.js";
+import { type HandFlat, meantAs } from "../../../../core/sketches/meant.js";
 import {
 	type AirLine,
 	type PagePoint,
@@ -83,6 +84,8 @@ export interface StrokeView {
 	pixel: number;
 	/** What is seen, for a line on a surface: null until it is read back. */
 	deep(): DeepShot | null;
+	/** Where a place is on the page. */
+	page(p: V3): Spot;
 	/** A point of the page as one of the view's corner. */
 	corner(x: number, y: number): readonly [number, number];
 }
@@ -108,6 +111,8 @@ const STEADY = 7;
 const EASED = 20;
 /** Points left out are no further than this from the line, in pixels. */
 const OFF = 0.18;
+/** A hand as quick as this, in pixels a millisecond, is on its way past what is there. */
+const PASSES = 0.3;
 /** How far the pen goes from where it rested before the shape follows it, in pixels. */
 const HOLDS = 6;
 /** What are one flat: how alike they face, and how near to it they are, studs or a share of the line's size. */
@@ -119,8 +124,16 @@ const APART = 14;
 interface Flat {
 	to(p: V3): Spot;
 	at(p: Spot): V3;
+	/** A place on it in the world: `at` is one of a paper's own. */
+	world(p: Spot): V3;
 	/** Where the hand is on it, at a point of the page. */
 	under(x: number, y: number): Spot | null;
+}
+
+/** One a closed line is tried on. */
+interface ShapeFlat extends HandFlat {
+	flat: Flat;
+	plane?: Plane;
 }
 
 /** A line in the place's own space: what finds the flat it lies on, and how many pixels round the hand it touches a thing. */
@@ -161,6 +174,9 @@ export class SketchStroke {
 	} | null = null;
 	/** Shift, or another finger beside it: the clean shape is made even. */
 	even = false;
+	/** How quickly the hand goes, pixels a millisecond, and when it was last heard. */
+	private quick = 0;
+	private heardAt = 0;
 	/** Where on the page the hand last was. */
 	readonly last = { x: 0, y: 0 };
 	private grown = false;
@@ -188,10 +204,14 @@ export class SketchStroke {
 
 	/** All of it put on the flat it is likeliest meant for. */
 	private lay(): void {
-		const { planes, air, raw, view } = this;
+		const { planes, air, raw } = this;
 		if (!planes || !air || raw.length === 0) return;
 		air.raw = raw;
-		const at = planes.lay(air);
+		this.lie(planes.lay(air));
+	}
+	/** Its places are `at` those of the world, each of the hand's in turn; null for one that is nowhere. */
+	private lie(at: readonly (readonly number[] | null)[]): void {
+		const { raw, view } = this;
 		this.laid = [];
 		raw.forEach((q, i) => {
 			const p = at[i];
@@ -227,6 +247,13 @@ export class SketchStroke {
 	hear(e: HandEvent, lifted = false): void {
 		const { still, clean, tried, last } = this;
 		const { clientX: x, clientY: y, timeStamp } = e;
+		if (this.air) {
+			const quick = Math.hypot(x - last.x, y - last.y) / Math.max(1, timeStamp - this.heardAt);
+			this.quick += (quick - this.quick) * 0.35;
+			// Where it is let go it ends, however quick it was.
+			this.air.passing = !lifted && this.quick > PASSES;
+			this.heardAt = timeStamp;
+		}
 		last.x = x;
 		last.y = y;
 		if (still && !lifted) {
@@ -424,22 +451,68 @@ export class SketchStroke {
 
 	private tidy(): void {
 		const { air } = this;
+		const hand = this.raw.map(({ x, y }): Spot => [x, y]);
+		if (hand.length < 3 || this.raw.some((q) => q.leaps)) return;
+		const own = this.flatNow();
+		// As it is on the page is as the hand meant it: whether it is closed is asked of that.
+		const seen = tidyShape(
+			hand.map(([x, y]): Spot => [x, -y]),
+			{ px: 1 },
+		);
+		if (seen.best && isClosed(seen.best.shape)) {
+			const flats: (ShapeFlat | null)[] =
+				air && this.planes
+					? this.planes
+							.flatsFor(air)
+							.map(({ plane, said }) => this.shapeFlat(this.flatOf(plane), said, plane))
+					: [own && this.shapeFlat(own)];
+			const found = meantAs(
+				hand,
+				flats.flatMap((one) => one ?? []),
+			);
+			if (!found) return;
+			this.flat = found.flat.flat;
+			if (air && this.planes && found.flat.plane) this.lie(this.planes.put(air, found.flat.plane));
+			return this.become(found.best, found.also);
+		}
+		if (air) {
+			// It has come to rest: on what is there, if it is on something.
+			air.passing = false;
+			this.lay();
+		}
 		const raw = air ? this.laid : this.raw;
-		const plane = air?.laid?.plane;
-		this.flat = this.paper
-			? this.sheet(this.paper)
-			: plane && !plane.skin
-				? this.flatOf(plane)
-				: this.wall();
+		this.flat = own && this.flatNow();
 		const { flat } = this;
-		if (!flat || raw.length === 0 || raw.some((q) => q.leaps)) return;
+		if (!flat || raw.length === 0) return;
 		const { best, also } = tidyShape(
 			raw.map((q) => flat.to(q.p)),
 			{ px: this.px },
 		);
-		if (!best) return;
+		// Closed where it lies and open as it was drawn: it is no shape that looks like it.
+		if (best && !isClosed(best.shape)) this.become(best, also);
+		else this.flat = null;
+	}
+
+	/** The flat it is on; null where it is on none, or more than one. */
+	private flatNow(): Flat | null {
+		if (this.paper) return this.sheet(this.paper);
+		const plane = this.air?.laid?.plane;
+		return plane && !plane.skin ? this.flatOf(plane) : this.wall();
+	}
+	private shapeFlat(flat: Flat, said = 0, plane?: Plane): ShapeFlat {
+		const { page } = this.view;
+		return {
+			flat,
+			plane,
+			said,
+			under: (x, y) => flat.under(x, y),
+			page: (p) => page(flat.world(p)),
+		};
+	}
+
+	private become(best: Meant, also: readonly Meant[]): void {
 		const { shape } = best;
-		const from = flat.under(this.last.x, this.last.y) ?? [0, 0];
+		const from = this.flat?.under(this.last.x, this.last.y) ?? [0, 0];
 		this.clean = { base: shape, shape, also: [best, ...also], from, moved: false };
 		this.grown = true;
 	}
@@ -461,6 +534,7 @@ export class SketchStroke {
 		return {
 			to: ([x, y]) => [x, y],
 			at: ([x, y]) => [x, y, 0],
+			world: ([x, y]) => onPaper(paper, x, y),
 			under: (x, y) => {
 				const p = this.onSheet(paper, x, y)?.p;
 				return p ? [p[0], p[1]] : null;
@@ -497,6 +571,7 @@ export class SketchStroke {
 		return {
 			to,
 			at: ([u, v]) => add(add(o, x, u), y, v),
+			world: ([u, v]) => add(add(o, x, u), y, v),
 			under: (px, py) => {
 				const p = onPlane(view.eye, view.ray(px, py), o, n);
 				return p && to(p);

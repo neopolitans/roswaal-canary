@@ -54,7 +54,8 @@ export class Rest {
 		private readonly least = 20,
 	) {
 		this.size = within(2.2 + (wait - 100) * 0.011, 2.2, 5.5);
-		this.shy = Math.min(300, wait * 0.3);
+		// Hands slow at every corner for a tenth of a second or two: no ring is begun for that.
+		this.shy = Math.min(300, wait * 0.55);
 	}
 
 	/** How fast it went on the whole between two times, points a second: the slope of its places over time. */

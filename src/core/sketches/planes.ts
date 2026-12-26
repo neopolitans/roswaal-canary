@@ -115,13 +115,16 @@ export interface AirLine {
 	start?: Touch | null;
 	/** The flat it was put on by hand while it is drawn. */
 	chosen?: Plane | null;
+	/** The hand is on its way past what is there, and ends on none of it. */
+	passing?: boolean;
 	laid?: Laid;
 	ended?: { x: number; y: number; plane: Plane; touch: Touch | null };
 }
 
 export interface Laid {
 	plane: Plane;
-	/** What it ends on. */
+	/** What it begins on, and ends on. */
+	start: Touch | null;
 	end: Touch | null;
 	/** It belongs with the lines before it. */
 	same: boolean;
@@ -131,6 +134,8 @@ export interface Laid {
 	joins: boolean;
 	/** The line before it, which is on this flat after all. */
 	takes?: SketchLine;
+	/** The flat is the one a clean shape was the most regular on. */
+	suits?: boolean;
 }
 
 /** How a hand's line is on the page. */
@@ -153,6 +158,16 @@ const level = (v: V3): Vec | null => {
 const nearAxis = (v: V3): Vec =>
 	Math.abs(v[0]) > Math.abs(v[2]) ? [Math.sign(v[0]) || 1, 0, 0] : [0, 0, Math.sign(v[2]) || 1];
 const isLevel = (n: V3) => Math.abs(n[1]) > 0.95;
+
+/** What speaks against each flat a shape may be on, beside the one it was laid on: see `flatsFor`. */
+const SAID = {
+	upright: 0.004,
+	across: 0.006,
+	ground: 0.011,
+	level: 0.014,
+	facing: 0.008,
+	other: 0.002,
+};
 
 type Box = [number, number, number, number];
 const NOWHERE = (): Box => [1e9, 1e9, -1e9, -1e9];
@@ -196,6 +211,8 @@ function wayOf(raw: readonly PagePoint[]): Way {
 }
 /** A line that goes no way yet. */
 const STILL: Way = { length: 0, chord: 1e-6, dir: [1, 0], straight: false, shut: false };
+/** How near the middle of a line is met, of how near its ends are. */
+const BESIDE = 0.45;
 /** A line shorter than this, in pixels, ends on nothing yet. */
 const ENDS = 34;
 
@@ -354,7 +371,8 @@ export class Planes {
 				const t = between(((x - xa) * dx + (y - ya) * dy) / (dx * dx + dy * dy || 1), 0, 1);
 				const [u, v] = [xa + dx * t, ya + dy * t];
 				const d = Math.hypot(x - u, y - v);
-				if (d > r) continue;
+				// Anywhere along a line it is met only close by: most of those a hand comes near it only passes.
+				if (d > r * BESIDE) continue;
 				const deep = 1 / ((1 - t) / at[a + 2] + t / at[a + 5]);
 				const p0 = joint(joints, i);
 				const p = add(p0, sub(joint(joints, i + 1), p0), (t / at[a + 5]) * deep);
@@ -562,11 +580,34 @@ export class Planes {
 		if (Math.abs(back[1]) > Math.sin(1.05)) return this.at(middle, UP);
 		const to = level(back) ?? [0, 0, 1];
 		const axis = nearAxis(to);
-		return this.at(middle, dot(to, axis) > 0.8 ? axis : to);
+		const out = dot(to, axis) > 0.8 ? axis : to;
+		return this.over(this.at(middle, out), raw);
+	}
+
+	/** The ground where `raw` is lowest on the page; null for none that is near. */
+	private foot(raw: readonly PagePoint[]): { p: Vec; low: PagePoint } | null {
+		const low = raw.reduce((a, q) => (q.y > a.y ? q : a), raw[0]);
+		const h = this.hit(low);
+		return h && h.n[1] > 0.9 && h.far < this.view.dist * 2.3 ? { p: h.p, low } : null;
+	}
+	/** `plane` with none of `raw` under the ground it is seen before: else it stands there. */
+	private over(plane: Plane, raw: readonly PagePoint[]): Plane {
+		const foot = this.foot(raw);
+		const at = foot && this.under(plane, foot.low.x, foot.low.y);
+		return at && at[1] < foot.p[1] - 0.05 ? this.at(foot.p, plane.n) : plane;
 	}
 
 	/** What it ends on: asked again only once its end has moved a little, or the flat is another. */
 	private end(line: AirLine, plane: Plane): Touch | null {
+		if (line.passing) return null;
+		const way = wayOf(line.raw);
+		// One that comes round to its own start ends there.
+		if (way.shut) return null;
+		const touch = this.endOn(line, plane);
+		// A curve runs across lines and beside them: only a straight one is drawn up to one.
+		return touch && (touch.end || way.straight) ? touch : null;
+	}
+	private endOn(line: AirLine, plane: Plane): Touch | null {
 		const { x, y } = line.raw[line.raw.length - 1];
 		const was = line.ended;
 		if (
@@ -635,12 +676,13 @@ export class Planes {
 		const own = this.plane;
 		if (line.start === undefined) line.start = this.touch(from.x, from.y, line.reach, own);
 		let start = line.start;
+		if (start?.line && !start.end && way.length > ENDS && !way.straight) start = null;
 		if (own && this.behind(start, from.x, from.y)) {
 			const end = way.length > ENDS && this.end(line, own);
 			if (!(way.straight && end && start && differs(end, start) && !this.on(own, end.p)))
 				start = null;
 		}
-		const laid = { end: null, same: false, stands: false, joins: false };
+		const laid = { start, end: null, same: false, stands: false, joins: false };
 		if (line.chosen) {
 			const plane = { ...line.chosen, o: start?.p ?? line.chosen.o, group: own?.group ?? 0 };
 			const end = way.length > ENDS ? this.end(line, plane) : null;
@@ -688,7 +730,7 @@ export class Planes {
 		// It ends on another line: where that is on the flat, there; where it is not, a straight
 		// line goes from the one to the other.
 		const end = way.length > ENDS && !plane.skin ? this.end(line, plane) : null;
-		if (end && this.on(plane, end.p)) return { plane, end, same, stands, joins: false };
+		if (end && this.on(plane, end.p)) return { ...laid, plane, end, same, stands };
 		if (end && start && way.straight && differs(end, start) && !plane.chosen) {
 			const off = [plane.x, plane.y].map((u) => this.askew(way.dir, start.p, u));
 			if ((start.end && end.end) || Math.min(...off) > 4.5) {
@@ -701,7 +743,7 @@ export class Planes {
 						: cross(cross(run, to), run);
 				if (long(n) > 0.12) {
 					const held = this.at(start.p, n, { held: true, group: plane.group || own?.group || 0 });
-					return { plane: held, end, same, stands: false, joins: true };
+					return { ...laid, plane: held, end, same, joins: true };
 				}
 			}
 		}
@@ -718,8 +760,8 @@ export class Planes {
 	lay(line: AirLine): (Vec | null)[] {
 		const laid = this.decide(line);
 		line.laid = laid;
-		const { raw, start } = line;
-		const { plane, end } = laid;
+		const { raw } = line;
+		const { plane, end, start } = laid;
 		const n = raw.length;
 		const far = [0];
 		for (let i = 1; i < n; i++)
@@ -749,10 +791,10 @@ export class Planes {
 	 * A line put down almost along the ways of its flat, turned the last little
 	 * bit as it is, so that a hand's line stays one: `points`, `POINT` numbers each.
 	 */
-	leant({ raw, laid, start }: AirLine, points: Float64Array): Float64Array {
+	leant({ raw, laid }: AirLine, points: Float64Array): Float64Array {
 		const n = points.length / POINT;
 		if (!laid || laid.plane.skin || laid.joins || n < 2 || !wayOf(raw).straight) return points;
-		const { plane, end } = laid;
+		const { plane, start, end } = laid;
 		if (start?.end && end?.end && differs(start, end)) return points;
 		const p = (i: number): Vec => [points[i * POINT], points[i * POINT + 1], points[i * POINT + 2]];
 		const run = sub(p(n - 1), p(0));
@@ -768,10 +810,72 @@ export class Planes {
 		return out;
 	}
 
+	/**
+	 * The flats a closed line may be meant for, the one it lies on first, each
+	 * with what speaks against it as a clean shape's score has it: small, for
+	 * how regular the shape is there is to say. Only that one where it was
+	 * chosen, or is a wall that is there.
+	 */
+	flatsFor({ raw, laid }: AirLine): { plane: Plane; said: number }[] {
+		if (!laid) return [];
+		const own = laid.plane;
+		if (own.chosen || own.wall) return [{ plane: own, said: 0 }];
+		const { start } = laid;
+		const { back, dist } = this.view;
+		const ground = this.foot(raw)?.p ?? null;
+		const [xs, ys] = [raw.map(({ x }) => x), raw.map(({ y }) => y)];
+		const mid = (list: number[]) => (Math.min(...list) + Math.max(...list)) / 2;
+		const middle = isLevel(own.n) ? ground : this.under(own, mid(xs), mid(ys));
+		const through = start?.p ?? middle ?? this.hit(raw[raw.length >> 1])?.p ?? own.o;
+		const out: { plane: Plane; said: number }[] = own.skin
+			? []
+			: [{ plane: own, said: isLevel(own.n) && !laid.same ? SAID.ground : 0 }];
+		const add = (o: Vec, n: Vec, said: number, stands = true) => {
+			// None of it is under the ground it is over.
+			const plane = stands && !start ? this.over(this.at(o, n), raw) : this.at(o, n);
+			if (this.faces(plane.n, plane.o) < 0.26) return;
+			if (
+				out.some(
+					(one) => Math.abs(dot(one.plane.n, plane.n)) > 0.9995 && this.on(one.plane, plane.o),
+				)
+			)
+				return;
+			out.push({ plane, said: said + (laid.same ? SAID.other : 0) });
+		};
+		const to = level(back);
+		if (to) {
+			const axis = nearAxis(to);
+			add(through, axis, SAID.upright);
+			add(through, to, SAID.upright);
+			add(through, cross(axis, UP), SAID.across);
+		}
+		const hits = raw.map((q) => this.hit(q));
+		const flat =
+			!!ground &&
+			hits.every(
+				(h) => h && h.n[1] > 0.9 && Math.abs(h.p[1] - ground[1]) < 0.3 && h.far < dist * 2.3,
+			);
+		if (flat && ground) add([ground[0], ground[1] + 0.02, ground[2]], UP, SAID.ground, false);
+		else add(through, UP, SAID.level, false);
+		add(through, back, SAID.facing);
+		return out;
+	}
+
+	/** It is to lie on `plane`, of those `flatsFor` gave: where each of its points is there. */
+	put(line: AirLine, plane: Plane): (Vec | null)[] {
+		const was = line.laid;
+		const alone = { start: was?.start ?? null, end: null, joins: false };
+		line.laid =
+			was?.plane === plane
+				? { ...was, ...alone, takes: undefined }
+				: { ...alone, plane, same: false, stands: false, suits: true };
+		return line.raw.map((q) => this.under(plane, q.x, q.y));
+	}
+
 	/** It is done: its flat is the one in hand for the next. Answers what is kept with it, or null for one that lies on no flat. */
 	done({ laid, chosen }: AirLine): NonNullable<SketchLine["lies"]> | null {
 		if (!laid) return null;
-		const { plane, same, joins, end } = laid;
+		const { plane, same, joins, end, suits } = laid;
 		const own = this.plane;
 		const went = !!own && own.from === this.view && same && !joins && !end && !chosen;
 		this.left = went && Math.abs(dot(own.n, plane.n)) < 0.999 ? own : null;
@@ -779,7 +883,10 @@ export class Planes {
 		const most = this.lines.reduce((m, { lies }) => Math.max(m, lies?.group ?? 0), 0);
 		const group = plane.group || most + 1;
 		const was = this.plane;
-		// One that joins two others is on no flat to go on with.
+		// One that joins two others is on no flat to go on with; nor is a shape on one of its own
+		// where there are lines already, or on one that leans as the camera does.
+		const upright = Math.abs(plane.n[1]) < 0.02 || isLevel(plane.n);
+		if (suits && (was || !upright)) return { out: plane.n, eye: this.view.eye, group };
 		if (!(joins && was))
 			this.plane = {
 				...plane,

@@ -40,10 +40,12 @@ import {
 	evenPolygon,
 	isBox,
 	isClosed,
+	isStar,
 	LIKES,
 	leaned,
 	liked,
 	traceClean,
+	windings,
 } from "./shapes.js";
 
 /** The hand's line made ready: even steps, how long it is, and how large. */
@@ -514,6 +516,7 @@ const WEIGHTS = {
 	manyBow: 0.028,
 	uneven: 0.34,
 	proof: 0.019,
+	star: 0.01,
 };
 
 const more = (v: number) => Math.max(0, v);
@@ -632,6 +635,45 @@ function cornersOfLoop(run: readonly Spot[], size: number): Spot[][] {
 	return by.flatMap((one) => (one ? [one.at] : []));
 }
 
+/** The corners of a star, where the run goes out and in by turns four times or more: where the straight sides between them meet. */
+function starOf(loop: readonly Spot[], size: number): Spot[] | null {
+	const n = 180;
+	const run = even(loop, n, true).slice(0, n);
+	const m = middle(run);
+	const r = run.map((q) => far(q, m));
+	const soft = r.map((_, i) => (r[(i + n - 1) % n] + 2 * r[i] + r[(i + 1) % n]) / 4);
+	// Each corner is the furthest out, or in, since the last: by a tenth of its size, so that no tremble is one.
+	const least = size * 0.07;
+	const at: number[] = [];
+	const from = soft.indexOf(Math.max(...soft));
+	let out = true;
+	let best = from;
+	for (let k = 1; k <= n; k++) {
+		const i = (from + k) % n;
+		const better = out ? soft[i] > soft[best] : soft[i] < soft[best];
+		if (better) best = i;
+		else if (Math.abs(soft[i] - soft[best]) > least) {
+			at.push(best);
+			out = !out;
+			best = i;
+		}
+	}
+	if (at.length % 2) at.push(best);
+	const some = at.length;
+	if (some < 8 || some > 16) return null;
+	const sides = at.map((a, i) => {
+		const long = (at[(i + 1) % some] - a + n) % n;
+		const piece = Array.from({ length: long + 1 }, (_, k) => run[(a + k) % n]);
+		const cut = Math.max(1, Math.round(long * 0.15));
+		return long < 5 ? null : fits(piece)(cut, long - cut);
+	});
+	if (sides.some((side) => !side)) return null;
+	return at.map((a, i) => {
+		const corner = meeting(sides[(i + some - 1) % some] as Fit, sides[i] as Fit, run[a]);
+		return far(corner, run[a]) > size * 0.12 ? run[a] : corner;
+	});
+}
+
 function asClosed({ p, size }: Ready, loop: readonly Spot[], ways: readonly number[], put: Put) {
 	const w = WEIGHTS;
 	const run = even(loop, 72, true);
@@ -657,6 +699,11 @@ function asClosed({ p, size }: Ready, loop: readonly Spot[], ways: readonly numb
 			keen: 0,
 			rough: 0,
 		};
+		if (at.length > 4 && windings(at) > 1) {
+			// Drawn in one go, from each point to the next but one: nobody comes to that by chance.
+			put(shape, run, w.star + w.soft * more(0.85 - say.crisp));
+			continue;
+		}
 		if (at.length > 4) {
 			say.keen = cornersSay(even(loop, 144, true), at, true, 0.01, 0.028).crisp;
 			const same = evenPolygon(shape, ways);
@@ -672,6 +719,12 @@ function asClosed({ p, size }: Ready, loop: readonly Spot[], ways: readonly numb
 		put({ kind: "polygon", p: box }, run, said);
 		if (Math.abs(wide - high) < Math.max(wide, high) * 0.09)
 			put({ kind: "polygon", p: squared(box) }, run, said - 0.002);
+	}
+	const star = starOf(loop, size);
+	if (star && isStar(star)) {
+		const first = star.reduce((m, q, i) => (far(q, p[0]) < far(star[m], p[0]) ? i : m), 0);
+		const at = [...star.slice(first), ...star.slice(0, first)];
+		put({ kind: "polygon", p: at }, run, w.star);
 	}
 	put(smoothThrough(run, true, size * 0.02), run, w.loop);
 }

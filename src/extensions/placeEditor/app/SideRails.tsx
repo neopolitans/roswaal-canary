@@ -143,7 +143,7 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 				icon="save"
 				label="Save"
 				className={cx(app.canSave && "vp-tile--save")}
-				title={app.canSave ? "Save the place's changes into its file" : "No changes to save"}
+				title={app.canSave ? "Save your changes into the file" : "No changes to save"}
 				disabled={!app.canSave}
 				onClick={app.onSave}
 			/>

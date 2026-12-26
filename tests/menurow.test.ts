@@ -1,7 +1,7 @@
 /**
- * Menu row height (menuRow.ts): one CSS variable, `--menu-row`, that every
- * menu drawn by `Menu.tsx` reads, set from Settings › Workspace on a stepped
- * slider. 44 on a touch screen and 28 with a mouse until it is set.
+ * Row height (menuRow.ts): one CSS variable, `--menu-row`, that every row that
+ * is pressed reads: by what points, the window and the text size until it is
+ * set, 20 to 64, and never under 44 for a pen or a finger.
  */
 
 import { readFileSync } from "node:fs";
@@ -11,13 +11,14 @@ import { describe, expect, it } from "vitest";
 import { TOUCH_SCREEN } from "../src/app/insertObject.js";
 import {
 	applyMenuRow,
-	MENU_ROW_MOUSE,
-	MENU_ROW_TOUCH,
+	handAfter,
 	MENU_ROWS,
 	MENU_TOUCH,
-	menuRowChosen,
 	menuRowDefault,
 	menuRowOf,
+	type RowHand,
+	type RowScreen,
+	rowsIn,
 	shownMenuRow,
 	TREE_ROWS,
 	treeRowDefault,
@@ -37,6 +38,13 @@ function menuItemRules(): { selector: string; body: string }[] {
 		.filter((rule) => /\.menu-item\b/.test(rule.selector));
 }
 
+const screen = (hand: RowHand, width: number, height: number, text = 1): RowScreen => ({
+	hand,
+	width,
+	height,
+	text,
+});
+
 describe("DataModel row height", () => {
 	it("has a step for each screen's own, and keeps only a step from storage", () => {
 		expect(DEFAULTS.treeRow).toBeNull();
@@ -52,39 +60,82 @@ describe("DataModel row height", () => {
 	});
 });
 
-describe("the setting", () => {
-	it("is 44 on a touch screen and 28 with a mouse until it is set", () => {
-		expect(DEFAULTS.menuRow).toBeNull();
-		expect(menuRowDefault(true)).toBe(MENU_ROW_TOUCH);
-		expect(menuRowDefault(false)).toBe(MENU_ROW_MOUSE);
-		expect([MENU_ROW_TOUCH, MENU_ROW_MOUSE]).toEqual([44, 28]);
-		expect(shownMenuRow(null, true)).toBe(44);
-		expect(shownMenuRow(null, false)).toBe(28);
-		expect(shownMenuRow(36, true)).toBe(36);
+describe("a row by itself", () => {
+	it.each([
+		["a laptop of 1280", screen("mouse", 1280, 640), 24],
+		["a window of 1440", screen("mouse", 1440, 800), 28],
+		["a small window", screen("mouse", 700, 900), 24],
+		["a strip of a window", screen("mouse", 1280, 380), 20],
+		["a monitor of 1920", screen("mouse", 1920, 1040), 32],
+		["a monitor of 2560", screen("mouse", 2560, 1320), 36],
+		["a monitor of 3840", screen("mouse", 3840, 2000), 40],
+		["a pen on a laptop", screen("pen", 1440, 800), 44],
+		["a pen display", screen("pen", 2560, 1320), 48],
+		["a phone", screen("touch", 390, 760), 48],
+		["a phone on its side", screen("touch", 844, 340), 44],
+		["an iPad upright", screen("touch", 820, 1106), 52],
+		["an iPad on its side", screen("touch", 1180, 746), 52],
+		["a large iPad", screen("touch", 1024, 1292), 56],
+	])("on %s", (_, on, row) => expect(menuRowDefault(on)).toBe(row));
+
+	it("is a step of the slider, 20 to 64, whatever the window and the text", () => {
+		expect(MENU_ROWS[0]).toBe(20);
+		expect(MENU_ROWS[MENU_ROWS.length - 1]).toBe(64);
+		for (const hand of ["mouse", "pen", "touch"] as const)
+			for (const width of [320, 700, 1024, 1920, 5120])
+				for (const height of [280, 500, 900, 1400, 2800])
+					for (const text of [0.75, 1, 1.15, 1.5, 2, 3]) {
+						const row = menuRowDefault(screen(hand, width, height, text));
+						expect(MENU_ROWS).toContain(row);
+						if (hand !== "mouse") expect(row).toBeGreaterThanOrEqual(44);
+					}
+	});
+
+	it("grows with larger text, and does not shrink with smaller", () => {
+		expect(menuRowDefault(screen("mouse", 1440, 800, 1.5))).toBe(44);
+		expect(menuRowDefault(screen("touch", 390, 760, 1.35))).toBe(64);
+		expect(menuRowDefault(screen("mouse", 1440, 800, 0.75))).toBe(28);
 	});
 
 	it("knows a touch screen as the rest of the editor does", () => {
 		expect(MENU_TOUCH).toBe(TOUCH_SCREEN);
 	});
+});
 
-	it("steps from the mouse's rows to 56, by 4, through 44", () => {
-		expect(MENU_ROWS).toEqual([28, 32, 36, 40, 44, 48, 52, 56]);
-		expect(MENU_ROWS).toContain(MENU_ROW_TOUCH);
-		expect(MENU_ROWS[0]).toBe(MENU_ROW_MOUSE);
-	});
-
-	it("keeps only a step from storage, and the screen's own for anything else", () => {
+describe("the setting", () => {
+	it("is a step, or by itself for anything else", () => {
+		expect(DEFAULTS.menuRow).toBeNull();
 		expect(menuRowOf(48)).toBe(48);
+		expect(menuRowOf(20)).toBe(20);
 		expect(menuRowOf(30)).toBeNull();
 		expect(menuRowOf("44")).toBeNull();
 		expect(menuRowOf(undefined)).toBeNull();
 	});
 
-	it("stores the screen's own as unset, so it is not marked as changed", () => {
-		expect(menuRowChosen(44, true)).toBeNull();
-		expect(menuRowChosen(44, false)).toBe(44);
-		expect(menuRowChosen(28, false)).toBeNull();
-		expect(menuRowChosen(28, true)).toBe(28);
+	it("is what a mouse has, and at least 44 with a pen or a finger", () => {
+		expect(shownMenuRow(20, screen("mouse", 1440, 800))).toBe(20);
+		expect(shownMenuRow(20, screen("pen", 1440, 800))).toBe(44);
+		expect(shownMenuRow(24, screen("touch", 390, 760))).toBe(44);
+		expect(shownMenuRow(64, screen("touch", 390, 760))).toBe(64);
+		expect(shownMenuRow(null, screen("touch", 390, 760))).toBe(48);
+	});
+});
+
+describe("what points", () => {
+	it("is what pressed last, but not while a menu is open", () => {
+		expect(handAfter("mouse", "pen", false)).toBe("pen");
+		expect(handAfter("pen", "touch", false)).toBe("touch");
+		expect(handAfter("touch", "mouse", false)).toBe("mouse");
+		expect(handAfter("mouse", "", false)).toBe("mouse");
+		expect(handAfter("mouse", "touch", true)).toBe("mouse");
+	});
+});
+
+describe("how many rows there is room for", () => {
+	it("is what fits, at least one", () => {
+		expect(rowsIn(300, 44, 7)).toBe(6);
+		expect(rowsIn(3000, 44, 7)).toBe(7);
+		expect(rowsIn(10, 44, 7)).toBe(1);
 	});
 });
 
@@ -98,21 +149,28 @@ describe("applying it", () => {
 		return { style, root };
 	};
 
-	it("writes the height onto the page, which the stylesheet takes over its own", () => {
+	it("writes the height and the text size onto the page", () => {
 		const { style, root } = page();
-		applyMenuRow(root, 36);
+		applyMenuRow(root, 36, screen("mouse", 1440, 800));
 		expect(style.get("--menu-row-set")).toBe("36px");
 		expect(root.dataset.menuRow).toBe("set");
-		applyMenuRow(root, null);
-		expect(root.dataset.menuRow).toBe("auto");
+		applyMenuRow(root, null, screen("mouse", 1440, 800, 1.25));
+		expect(style.get("--menu-row-set")).toBe("36px");
+		expect(style.get("--row-text-size")).toBe("1.25");
 		expect(css).toMatch(
 			/:root\[data-menu-row="set"\] \{\n\t--menu-row: var\(--menu-row-set\);\n\}/,
 		);
 	});
 
-	it("leaves the screen's own to the stylesheet: 28, and 44 on a touch screen", () => {
-		expect(css).toMatch(/:root \{\n\t--menu-row: 28px;\n\}/);
+	it("leaves a page without it 28, and 44 on a touch screen", () => {
+		expect(css).toMatch(/:root \{\n\t--menu-row: 28px;/);
 		expect(css).toContain(`@media ${MENU_TOUCH} {\n\t:root {\n\t\t--menu-row: 44px;\n\t}\n}`);
+	});
+
+	it("has room for its words in every row", () => {
+		// The words' size in a row, as the stylesheet works it out, and a line of it.
+		expect(css).toContain("calc(12px + (var(--menu-row) - 20px) * 0.125)");
+		for (const row of MENU_ROWS) expect((12 + (row - 20) * 0.125) * 1.45 + 2).toBeLessThan(row);
 	});
 
 	it("is read by every menu's rows, and no menu sets a height of its own", () => {
@@ -126,10 +184,9 @@ describe("applying it", () => {
 		}
 	});
 
-	it("gives the 3D view's menu opened by a finger 44, until it is set", () => {
-		expect(css).toMatch(/\.vp-context-menu--touch \{\n\t--menu-row: 44px;\n\}/);
+	it("gives the 3D view's menu opened by a finger at least 44", () => {
 		expect(css).toMatch(
-			/:root\[data-menu-row="set"\] \.vp-context-menu--touch \{\n\t--menu-row: var\(--menu-row-set\);\n\}/,
+			/\.vp-context-menu--touch \{\n\t--menu-row: max\(44px, var\(--menu-row-set, 44px\)\);\n\}/,
 		);
 	});
 });

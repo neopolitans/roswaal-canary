@@ -1,46 +1,89 @@
 /**
- * Menu row height: how tall each entry of every menu drawn by `Menu.tsx` is,
- * a setting under Settings › Workspace. Every menu reads one CSS variable,
- * `--menu-row` (theme.css), so a change moves them all together.
+ * How tall a row is that is pressed: every entry of every menu, of the search
+ * for an action, and of Keys in Settings. One measure for all of them, read as
+ * one CSS variable, `--menu-row` (theme.css), which their words and icons grow
+ * with. 20 to 64 pixels (the author, 26 Dec 2026).
  *
- * Until it is set, 28 pixels with a mouse and 44 on a touch screen, as touch
- * guidelines ask; the stylesheet decides which, by `MENU_TOUCH`. Set, it is
- * the same on every screen, and `applyMenuRow` writes it onto the page.
+ * By itself it goes by what points and by the room: a mouse has short rows,
+ * shorter in a small window and taller on a large monitor; a pen and a finger
+ * never have less than 44. Settings › Workspace › Row height sets it. Its live
+ * half is `rowNow.ts`; this is plain answers.
  */
 
 /** A touch screen, as `TOUCH_SCREEN` (insertObject.ts) and the stylesheet's `--menu-row` ask. */
 export const MENU_TOUCH = "(hover: none) and (pointer: coarse)";
 
-/** The slider's steps, in pixels: from the mouse's rows to a large touch target. */
-export const MENU_ROWS: readonly number[] = [28, 32, 36, 40, 44, 48, 52, 56];
+/** What points. */
+export type RowHand = "mouse" | "pen" | "touch";
 
-/** A row with a mouse, until the setting is set. */
-export const MENU_ROW_MOUSE = 28;
-
-/** A row on a touch screen, until the setting is set: 44 points. */
-export const MENU_ROW_TOUCH = 44;
-
-/** The row height this screen has until the setting is set. */
-export function menuRowDefault(touch: boolean): number {
-	return touch ? MENU_ROW_TOUCH : MENU_ROW_MOUSE;
+/** What a row's height goes by. */
+export interface RowScreen {
+	hand: RowHand;
+	/** The window, in pixels. */
+	width: number;
+	height: number;
+	/** The person's text size, 1 as it comes. */
+	text: number;
 }
 
-/** A stored setting: one of `MENU_ROWS`, or null, this screen's own, for anything else. */
+/** The slider's steps, in pixels. */
+export const MENU_ROWS: readonly number[] = [20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 64];
+const TALLEST = 64;
+
+/** The least there is for a pen or a finger. */
+export const ROW_TARGET = 44;
+
+function mouseRow(width: number, height: number): number {
+	if (height < 420) return 20;
+	if (height < 700 || width < 820) return 24;
+	if (height >= 1800 && width >= 3000) return 40;
+	if (height >= 1200 && width >= 2200) return 36;
+	return height >= 1000 && width >= 1800 ? 32 : 28;
+}
+
+function touchRow(width: number, height: number): number {
+	const short = Math.min(width, height);
+	// A phone on its side has room for few rows as it is.
+	if (short < 480 && width > height) return ROW_TARGET;
+	return short < 700 ? 48 : short < 1000 ? 52 : 56;
+}
+
+/** A row's height until it is set: one of `MENU_ROWS`. */
+export function menuRowDefault({ hand, width, height, text }: RowScreen): number {
+	const row =
+		hand === "mouse"
+			? mouseRow(width, height)
+			: hand === "pen"
+				? height >= 1200 && width >= 2200
+					? 48
+					: ROW_TARGET
+				: touchRow(width, height);
+	return Math.min(TALLEST, Math.max(row, Math.ceil((row * text) / 4) * 4));
+}
+
+/** A stored setting: one of `MENU_ROWS`, or null, by itself, for anything else. */
 export function menuRowOf(value: unknown): number | null {
 	return typeof value === "number" && MENU_ROWS.includes(value) ? value : null;
 }
 
-/** The row height menus have, with the setting at `pref`. */
-export function shownMenuRow(pref: number | null, touch: boolean): number {
-	return pref ?? menuRowDefault(touch);
+/** The height rows have, with the setting at `pref`: with a pen or a finger never too low to press. */
+export function shownMenuRow(pref: number | null, screen: RowScreen): number {
+	const row = pref ?? menuRowDefault(screen);
+	return screen.hand === "mouse" ? row : Math.max(ROW_TARGET, row);
 }
 
+/** How many rows go in `room` pixels: at least one, and at most `most`. */
+export const rowsIn = (room: number, row: number, most: number): number =>
+	Math.max(1, Math.min(most, Math.floor(room / row)));
+
 /**
- * What the setting stores when the slider is moved to `rows`: null at this
- * screen's own, so it is not marked as changed and follows the screen.
+ * What points, after a press by `type`. While something is open over the page
+ * it stays as it was: a row that grew under a finger would not be the one it
+ * came down on.
  */
-export function menuRowChosen(rows: number, touch: boolean): number | null {
-	return rows === menuRowDefault(touch) ? null : rows;
+export function handAfter(now: RowHand, type: string, open: boolean): RowHand {
+	if (open) return now;
+	return type === "touch" || type === "pen" ? type : "mouse";
 }
 
 // -- DataModel's rows ------------------------------------------------------------
@@ -58,7 +101,7 @@ export function treeRowOf(value: unknown): number | null {
 	return typeof value === "number" && TREE_ROWS.includes(value) ? value : null;
 }
 
-/** Writes DataModel row height onto the page, as `applyMenuRow` does a menu's. */
+/** Writes DataModel row height onto the page. */
 export function applyTreeRow(root: PageRoot, pref: number | null): void {
 	if (pref === null) {
 		root.dataset.treeRow = "auto";
@@ -79,16 +122,9 @@ interface PageRoot {
 	dataset: Record<string, string | undefined>;
 }
 
-/**
- * Writes the setting onto the page: set, `--menu-row-set` and
- * `data-menu-row="set"`, which the stylesheet takes over its own; null,
- * `data-menu-row="auto"`, and the stylesheet's own for the screen.
- */
-export function applyMenuRow(root: PageRoot, pref: number | null): void {
-	if (pref === null) {
-		root.dataset.menuRow = "auto";
-		return;
-	}
-	root.style.setProperty("--menu-row-set", `${pref}px`);
+/** Writes the height rows have now onto the page, and the person's text size, which their words keep. */
+export function applyMenuRow(root: PageRoot, pref: number | null, screen: RowScreen): void {
+	root.style.setProperty("--menu-row-set", `${shownMenuRow(pref, screen)}px`);
+	root.style.setProperty("--row-text-size", String(screen.text));
 	root.dataset.menuRow = "set";
 }

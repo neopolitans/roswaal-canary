@@ -321,8 +321,8 @@ export function settingsPage(): DocPage {
 						"**None**, the default, keeps both names, as in `ƒ hide (Occupancy)`. **Function name** and **Script name** keep one. The tooltip has both.",
 					],
 					[
-						"Menu row height",
-						"How tall each entry is in every menu, 28 to 56 pixels. Until set, 44 on a touch screen and 28 with a mouse.",
+						"Row height",
+						"How tall each entry is in every menu and list of actions, 20 to 64 pixels. Until set, it fits the window and what you use: at least 44 for a pen or a finger.",
 					],
 					[
 						"DataModel row height",

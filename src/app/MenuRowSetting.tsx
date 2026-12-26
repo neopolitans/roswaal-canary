@@ -1,18 +1,20 @@
 /**
- * Settings › Workspace › Menus: Menu row height, a stepped slider from the
- * mouse's 28 pixels to 56 (menuRow.ts). Every menu follows it as it moves.
+ * Settings › Workspace › Menus and lists: Row height, a stepped slider from
+ * 20 pixels to 64 (menuRow.ts), and DataModel's own. Every row follows it as
+ * it moves.
  */
 
 import {
 	MENU_ROWS,
-	menuRowChosen,
 	menuRowDefault,
+	ROW_TARGET,
 	shownMenuRow,
 	TREE_ROWS,
 	touchScreenNow,
 	treeRowDefault,
 } from "./menuRow.js";
 import type { Preferences } from "./preferences.js";
+import { useRowScreen } from "./rowNow.js";
 import { StepSlider } from "./StepSlider.jsx";
 import { Group, Row } from "./settingsParts.jsx";
 
@@ -23,25 +25,35 @@ export function MenuRowSetting({
 	prefs: Preferences;
 	onPrefs: (patch: Partial<Preferences>) => void;
 }) {
-	const touch = touchScreenNow();
-	const own = menuRowDefault(touch);
-	const ownTree = treeRowDefault(touch);
+	const screen = useRowScreen();
+	const own = menuRowDefault(screen);
+	const shown = shownMenuRow(prefs.menuRow, screen);
+	const ownTree = treeRowDefault(touchScreenNow());
 	return (
 		<Group title="Menus and lists">
 			<Row
 				setting="menuRow"
-				label="Menu row height"
-				help="How tall each entry is, in every menu."
-				detail={`28 to 56 pixels. ${own} on this screen until it is set: 44 on a touch screen, 28 with a mouse.`}
+				label="Row height"
+				help={
+					prefs.menuRow === null
+						? "In menus and lists of actions. Fits your screen, and a pen or a finger."
+						: prefs.menuRow < shown
+							? `${ROW_TARGET} px while you use a pen or a finger.`
+							: "In menus and lists of actions."
+				}
+				detail="20 to 64 pixels. Until you set it, a mouse has 20 to 40 by the size of the window, a pen 44 or 48, and a finger 44 to 56. Larger text in your browser or device makes rows taller."
 				changed={prefs.menuRow !== null}
 				onReset={() => onPrefs({ menuRow: null })}
-				resetTitle={`Reset to ${own} px`}
+				resetTitle="Back to automatic"
 			>
 				<StepSlider
-					label="Menu row height"
-					stops={MENU_ROWS.map((rows) => ({ value: rows, text: `${rows} px` }))}
-					value={shownMenuRow(prefs.menuRow, touch)}
-					onChange={(rows) => onPrefs({ menuRow: menuRowChosen(rows, touch) })}
+					label="Row height"
+					stops={MENU_ROWS.map((rows) => ({
+						value: rows,
+						text: prefs.menuRow === null && rows === own ? `${rows} px, automatic` : `${rows} px`,
+					}))}
+					value={prefs.menuRow ?? own}
+					onChange={(rows) => onPrefs({ menuRow: rows })}
 				/>
 			</Row>
 			<Row

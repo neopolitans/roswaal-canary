@@ -22,6 +22,7 @@
  * one never shows through a nearer.
  */
 
+import { SCENE_STRIDE } from "../../core/scene.js";
 import type { GizmoRgb } from "../../gizmoColours.js";
 
 /**
@@ -66,6 +67,24 @@ export interface GizmoFrame {
 export const gizmoEdge = (edge: number, ratio: number): number =>
 	Math.max(1, Math.round(GIZMO_EDGE * edge * ratio));
 
+/**
+ * One over the depth the nearest of `rows` stands at, 0 for none: the handles
+ * pulled to the front are spread by it over the tenth of the range they have.
+ * By their own depth, a thousandth of it and less, a shaft and its edge came
+ * out the same once far enough off.
+ */
+export function handlesNearest(rows: Iterable<Float32Array>, viewProj: ArrayLike<number>): number {
+	const m = viewProj;
+	let near = 0;
+	for (const data of rows)
+		for (let i = 9; i < data.length; i += SCENE_STRIDE) {
+			const [x, y, z] = [data[i], data[i + 1], data[i + 2]];
+			const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+			if (w > 0) near = Math.max(near, (m[2] * x + m[6] * y + m[10] * z + m[14]) / w);
+		}
+	return near > 0 ? 1 / near : 0;
+}
+
 /** Floats in the marks' uniform block: a matrix and three vec4s. */
 export const GIZMO_BLOCK = 28;
 
@@ -78,9 +97,14 @@ const USUAL_SCALE = 1 / Math.tan((35 * Math.PI) / 180);
  * pixels, a line and an edge never under one. Then how much of a line's pull
  * towards the camera is taken: less where the view is narrower, as it stands
  * further off (Isolate's flat view, 16 times), and a share of that distance
- * would bring a line through the piece it is behind.
+ * would bring a line through the piece it is behind. And one over the depth
+ * of the nearest handle: see `handlesNearest`.
  */
-export function gizmoBlock(f: GizmoFrame, out = new Float32Array(GIZMO_BLOCK)): Float32Array {
+export function gizmoBlock(
+	f: GizmoFrame,
+	handles: Iterable<Float32Array>,
+	out = new Float32Array(GIZMO_BLOCK),
+): Float32Array {
 	out.set(f.viewProj);
 	out.set([f.eye[0], f.eye[1], f.eye[2], gizmoEdge(f.edge, f.ratio)], 16);
 	out.set(
@@ -89,6 +113,7 @@ export function gizmoBlock(f: GizmoFrame, out = new Float32Array(GIZMO_BLOCK)): 
 	);
 	// The matrix's second row is the view's way up times its scale.
 	out[24] = Math.min(1, USUAL_SCALE / Math.hypot(f.viewProj[1], f.viewProj[5], f.viewProj[9]));
+	out[25] = handlesNearest(handles, f.viewProj);
 	return out;
 }
 
@@ -129,7 +154,7 @@ fn safeUnit(v: vec3f) -> vec3f { return v / max(length(v), 1e-20); }
 		}
 	}
 	// The front tenth of the depth, 1 being nearest: in front of the place, and in order among themselves.
-	if (FRONT) { o.clip.z = o.clip.w * 0.9 + o.clip.z * 0.1; }
+	if (FRONT) { o.clip.z = o.clip.w * 0.9 + min(o.clip.z * g.pull.y * 0.09, o.clip.w * 0.1); }
 	o.colour = vec4f(v.colour.rgb, select(SHOWN, max(SHOWN, ${HOT_BEHIND}), v.colour.a < 0.99));
 	o.normal = n;
 	return o;
@@ -217,7 +242,7 @@ struct LOut { @builtin(position) clip: vec4f, @location(0) colour: vec3f, @locat
  * nearest 0, where the browser cannot reverse it.
  */
 const GLSL_MARKS = `
-uniform mat4 viewProj; uniform vec4 eye; uniform vec4 px; uniform float pull; uniform float shown;
+uniform mat4 viewProj; uniform vec4 eye; uniform vec4 px; uniform float pull; uniform float nearest; uniform float shown;
 uniform bool edge; uniform bool front;
 `;
 const GLSL_ENDS = `
@@ -273,7 +298,7 @@ void main() {
 		if (far > 1e-9) gl_Position.xy += way / far * (eye.w + 0.5) * (colour.a < 0.99 ? 1.6 : 1.0) * 2.0 / px.xy * gl_Position.w;
 	}
 #ifndef LOG_DEPTH
-	if (front) gl_Position.z = gl_Position.w * 0.9 + gl_Position.z * 0.1;
+	if (front) gl_Position.z = gl_Position.w * 0.9 + min(gl_Position.z * nearest * 0.09, gl_Position.w * 0.1);
 #endif
 	vColour = vec4(colour.rgb, colour.a < 0.99 ? max(shown, ${HOT_BEHIND}) : shown);
 }`;

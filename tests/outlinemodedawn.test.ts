@@ -549,6 +549,23 @@ describe.skipIf(!found)("Outline Mode on Dawn", () => {
 			const i = (py * WIDTH + x) * 4;
 			expect(off([...over.subarray(i, i + 3)].map((v) => v / 255))).toBeLessThan(0.17);
 		});
+		// From far off through a narrow angle, as Isolate's flat view: the edge still behind the shaft.
+		const far: Camera = { eye: [0, 5, 960], at: [0, 5, 0], near: 2, far: 200_000, fovY: 0.036 };
+		const thin = new HandleBuilder();
+		thin.along("cylinder", [-9, 9, 0], [9, 9, 0], 0.4, [...red]);
+		view.setHandles(thin.build(far.eye));
+		for (let i = 0; i < 20; i++) {
+			view.draw(far);
+			await view.settled();
+		}
+		const drawn = current();
+		if (!drawn) throw new Error("nothing drawn");
+		const flat = await pixels(drawn.device, drawn.texture, drawn.format);
+		savePng("marks-flat", flat);
+		const y = Math.round((0.5 - 4 / (2 * 960 * Math.tan(0.018))) * HEIGHT);
+		const x = Math.round((0.5 + 5 / (2 * 960 * Math.tan(0.018) * (WIDTH / HEIGHT))) * WIDTH);
+		const at4 = (y * WIDTH + x) * 4;
+		expect(off([...flat.subarray(at4, at4 + 3)].map((v) => v / 255))).toBeLessThan(0.17);
 		expect(view.gpuErrors()).toEqual([]);
 		view.destroy();
 	}, 120_000);

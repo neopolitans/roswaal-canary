@@ -69,6 +69,8 @@ export class GizmosGpu {
 	private readonly handles: Record<HandleKind, Rows>;
 	private readonly boxes: Rows = { buffer: null, count: 0 };
 	private readonly lines: Rows = { buffer: null, count: 0 };
+	/** The handles' rows as given, for how near they stand: see handlesNearest. */
+	private held: readonly Float32Array[] = [];
 	/** The lines drawn over everything, whatever is in front: the first of them. */
 	private over = 0;
 	private readonly block = new Float32Array(GIZMO_BLOCK);
@@ -204,6 +206,7 @@ export class GizmosGpu {
 	}
 
 	setHandles(handles: Handles): void {
+		this.held = HANDLE_KINDS.map((kind) => handles[kind]);
 		for (const kind of HANDLE_KINDS) this.fill(this.handles[kind], handles[kind], SCENE_STRIDE);
 	}
 
@@ -228,7 +231,7 @@ export class GizmosGpu {
 	/** `through`: the outlines show faintly behind what is in front of them. */
 	draw(pass: GPURenderPassEncoder, frame: GizmoFrame, through: boolean): void {
 		if (!this.testsDepth && this.lines.count === 0) return;
-		this.device.queue.writeBuffer(this.uniform, 0, gizmoBlock(frame, this.block));
+		this.device.queue.writeBuffer(this.uniform, 0, gizmoBlock(frame, this.held, this.block));
 		pass.setBindGroup(0, this.group);
 		if (through) this.drawBoxes(pass, "boxEdgeFaint", "boxFaint");
 		this.drawBoxes(pass, "boxEdge", "box");

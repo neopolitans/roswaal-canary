@@ -54,6 +54,7 @@ const UNIFORMS = [
 	"eye",
 	"px",
 	"pull",
+	"nearest",
 	"shown",
 	"edge",
 	"front",
@@ -71,6 +72,8 @@ export class GizmosGl {
 	private readonly edges: Record<HandleKind, WebGLVertexArrayObject>;
 	private readonly boxes: Rows;
 	private readonly lines: Rows;
+	/** The handles' rows as given, for how near they stand: see handlesNearest. */
+	private held: readonly Float32Array[] = [];
 	/** The lines drawn over everything, whatever is in front: the first of them. */
 	private over = 0;
 
@@ -103,6 +106,7 @@ export class GizmosGl {
 	}
 
 	setHandles(handles: Handles): void {
+		this.held = HANDLE_KINDS.map((kind) => handles[kind]);
 		for (const kind of HANDLE_KINDS) this.fill(this.handles[kind], handles[kind], SCENE_STRIDE);
 	}
 
@@ -133,7 +137,7 @@ export class GizmosGl {
 		if (!this.testsDepth && this.lines.count === 0) return;
 		const { gl } = this;
 		const progs = this.linked();
-		const block = gizmoBlock(frame);
+		const block = gizmoBlock(frame, this.held);
 		gl.activeTexture(gl.TEXTURE0 + UNIT);
 		gl.bindTexture(gl.TEXTURE_2D, place);
 		for (const { program, at } of Object.values(progs)) {
@@ -142,6 +146,7 @@ export class GizmosGl {
 			gl.uniform4fv(at.eye, block.subarray(16, 20));
 			gl.uniform4fv(at.px, block.subarray(20, 24));
 			gl.uniform1f(at.pull, block[24]);
+			gl.uniform1f(at.nearest, block[25]);
 			gl.uniform1i(at.place, UNIT);
 			gl.uniform1f(at.faint, GIZMO_BEHIND);
 			gl.uniform1f(at.logFar, logFar);

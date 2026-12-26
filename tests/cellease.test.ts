@@ -155,6 +155,8 @@ describe("the place's shader", () => {
 	 * to 1 (1.1.0-rc.33, 25 Dec 2026): what the sky lights is brighter by walls.
 	 * The handles' and lines' entry points are gizmoDraw.ts's own, out of this
 	 * text (1.1.0-rc.33, 26 Dec 2026); nothing a part is drawn by changed.
+	 * See-through Glass tints what is behind it, by an entry of its own (fsGlassTint) and in
+	 * the branches of Glass alone (1.1.0, 26 Dec 2026): places without it as before to the byte.
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -163,8 +165,8 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			104007,
-			"3e132f3b19f815e3035853ced4ed87f55b2aecf4eb5e0b39aaa1708c54f71986",
+			106270,
+			"8782bca5faef44775f47f3d8f3c89a47172b906224ddecc9107fb7c8f40e92a9",
 		]);
 		expect(hash(true)).toEqual([
 			104023,

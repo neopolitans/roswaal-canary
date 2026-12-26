@@ -4,7 +4,7 @@ import { cx } from "../../../app/cx.js";
 import { useNextLayout } from "../../../app/nextLayout.js";
 import { Row } from "../../../app/settingsParts.jsx";
 import { HANDS, TOOLS_AT, useHand, useToolsAt } from "../app/shapes/modeForm.js";
-import { DRAWING } from "./drawingWords.js";
+import { DRAWING } from "./ownWords.js";
 import { TouchControlsRow } from "./TouchControls.jsx";
 
 function Ways<T extends string>({

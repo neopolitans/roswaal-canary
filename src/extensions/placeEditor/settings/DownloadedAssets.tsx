@@ -6,8 +6,9 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { useRobloxStatus } from "../../../app/robloxAccount.js";
-import { Group, Row } from "../../../app/settingsParts.jsx";
+import { Group, Row, rowOf } from "../../../app/settingsParts.jsx";
 import { robloxApi } from "../app/robloxApi.js";
+import { GRAPHICS } from "./ownWords.js";
 
 export function DownloadedAssetsSection() {
 	const status = useRobloxStatus();
@@ -44,7 +45,7 @@ function DownloadedAssetsRow() {
 			: `${(held.bytes / 1024 / 1024).toFixed(1)} MB`;
 	return (
 		<Row
-			label="Downloaded assets"
+			{...rowOf("downloadedAssets", GRAPHICS.downloadedAssets)}
 			help={
 				held.kept === "browser"
 					? held.count === 0

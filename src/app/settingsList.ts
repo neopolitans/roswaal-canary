@@ -7,7 +7,12 @@
  * pages are still written out in `SettingsPanel.tsx`.
  */
 
-import { EXTENSIONS, type ExtensionManifest, type SettingWords } from "../extensions/index.js";
+import {
+	EXTENSIONS,
+	type ExtensionManifest,
+	type SettingGroup,
+	type SettingWords,
+} from "../extensions/index.js";
 import { keyboardHere } from "./keyboard.js";
 import type { Preferences } from "./preferences.js";
 
@@ -797,32 +802,39 @@ export function settingsIn(
 		on: (manifest: ExtensionManifest) => boolean;
 	},
 ): ListedSetting[] {
-	const extensions = extensionsFor(scope).filter(on);
+	const declared = (tab: TabId, groups: readonly SettingGroup[] = []): ListedSetting[] =>
+		groups.flatMap(({ settings }) =>
+			settings.map((decl) => ({ ...wordsOf(decl), id: decl.key, tab })),
+		);
+	const extensions = extensionsFor(scope);
 	const own = settingsPages(scope, hasProject).flatMap((page) => [
 		...LISTED.filter((one) => one.id === page.id).flatMap((one) => [
 			...listed(page.id, one.drawn ?? {}),
 			...one.groups.flatMap((group) => listed(page.id, group.settings)),
 		]),
 		...(page.id === "placeEditor"
-			? extensions.flatMap((manifest) => [
-					...(manifest.placeEditing ?? []).flatMap(({ settings }) =>
-						settings.map((decl) => ({ ...wordsOf(decl), id: decl.key, tab: page.id })),
-					),
-					...listed(page.id, manifest.placeEditingOwn ?? {}),
-				])
+			? extensions
+					.filter(on)
+					.flatMap((manifest) => [
+						...declared(page.id, manifest.placeEditing),
+						...listed(page.id, manifest.placeEditingOwn ?? {}),
+					])
 			: []),
 	]);
-	const theirs = extensions.flatMap((manifest) =>
-		manifest.pages.flatMap((page) =>
-			(page.groups ?? []).flatMap(({ settings }) =>
-				settings.map((decl) => ({
-					...wordsOf(decl),
-					id: decl.key,
-					tab: `ext:${manifest.id}:${page.id}` as const,
-				})),
-			),
-		),
-	);
+	const theirs = extensions.flatMap((manifest) => [
+		// Its switch, whether it is on or not.
+		{
+			title: manifest.name,
+			help: manifest.offNote,
+			words: ["extension", "turn on", "turn off"],
+			id: manifest.id,
+			tab: `ext:${manifest.id}` as const,
+		},
+		...(on(manifest) ? manifest.pages : []).flatMap((page) => {
+			const tab = `ext:${manifest.id}:${page.id}` as const;
+			return [...declared(tab, page.groups), ...listed(tab, page.own ?? {})];
+		}),
+	]);
 	return [...own, ...theirs].filter(({ needs = [] }) =>
 		needs.every((need) =>
 			need === "touch"

@@ -58,6 +58,8 @@ describe("the list of settings", () => {
 	it("leaves out what a window has not", () => {
 		const none = settingsIn("editor", { ...everything, on: () => false });
 		expect(none.some(({ id }) => id === "quality" || id === "gizmoSize")).toBe(false);
+		// But its switch, so it can be had back.
+		expect(none.some(({ id }) => id === "placeEditor")).toBe(true);
 		const legacy = settingsIn("editor", {
 			...everything,
 			prefs: { ...DEFAULTS, nextLayout: false },
@@ -95,10 +97,16 @@ describe("the list of settings", () => {
 	});
 
 	it("is what an extension's own rows are drawn from", () => {
-		for (const { placeEditingOwn } of EXTENSIONS)
-			for (const { title } of Object.values(placeEditingOwn ?? {}))
-				for (const file of ["DrawingTools.tsx", "TouchControls.tsx"])
-					expect(source(`extensions/placeEditor/settings/${file}`)).not.toContain(`"${title}"`);
+		const drawn = ["DrawingTools", "TouchControls", "BenchmarkSection", "ShaderSection"]
+			.concat("DownloadedAssets", "MemorySection")
+			.map((file) => source(`extensions/placeEditor/settings/${file}.tsx`))
+			.join("\n");
+		expect(drawn).not.toMatch(/<Row\s+label="/);
+		for (const { placeEditingOwn, pages } of EXTENSIONS)
+			for (const id of [placeEditingOwn, ...pages.map(({ own }) => own)].flatMap((own) =>
+				Object.keys(own ?? {}),
+			))
+				expect(drawn, id).toMatch(new RegExp(`["(]${id}"`));
 	});
 });
 

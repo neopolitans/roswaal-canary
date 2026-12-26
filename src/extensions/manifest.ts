@@ -153,6 +153,8 @@ export interface ExtensionPage {
 	 * and apart from the extension's, so opening Settings never downloads it.
 	 */
 	component?: () => Promise<{ default: ComponentType }>;
+	/** The settings `component` draws, by the id each is marked by. */
+	own?: Readonly<Record<string, SettingWords>>;
 }
 
 /** Something an extension puts in the editor, for its page to list. */

@@ -1,0 +1,120 @@
+/** The words of the rows in Settings that the place editor draws itself, page by page, in their order. */
+
+import type { SettingWords } from "../../manifest.js";
+
+/** Settings › Editing places. */
+export const DRAWING = {
+	drawingTools: {
+		title: "Sculpt and Sketch tools",
+		help: "Automatic puts them at the sides for a pen or a finger.",
+		words: ["bars", "toolbar", "where the tools are", "sides", "above the bar", "layout"],
+		needs: ["nextLayout"],
+	},
+	drawingHand: {
+		title: "Drawing hand",
+		help: "The brush and colour are at its side, the sizes at the other.",
+		words: ["left handed", "right handed", "lefty", "pen", "stylus"],
+		needs: ["nextLayout"],
+	},
+	touchControls: {
+		title: "Touch controls",
+		help: "Move the sticks and buttons to suit your thumbs.",
+		words: ["joystick", "arrange", "thumb", "up and down"],
+		needs: ["nextLayout", "touch"],
+	},
+} as const satisfies Readonly<Record<string, SettingWords>>;
+
+/** Settings › Graphics, below what is declared. */
+export const GRAPHICS = {
+	downloadedAssets: {
+		title: "Downloaded assets",
+		help: "Meshes and images fetched from Roblox. Any not used for 30 days are deleted by themselves.",
+		words: ["clear", "delete", "cache", "meshes", "images", "storage"],
+	},
+	shadersNow: {
+		title: "This browser",
+		help: "The shaders this browser keeps, and building them now.",
+		detail:
+			"The browser keeps the shaders it builds, so only the first start after an update that changes them is slower. Build now builds every quality level's for the open place, so changing level waits for none. WebGPU only.",
+		asked: "Build the shaders now",
+		words: ["compile shaders", "cache", "first start", "stutter"],
+	},
+	shadersAhead: {
+		title: "Build every shader",
+		help: "Built ahead, so changing a switch or level waits for none.",
+		detail:
+			"Builds the shaders for every switch at start, and every quality level's after an update. Off, each is built when first needed. On by default with a mouse: on older tablets it makes loading much longer.",
+		words: ["compile shaders", "ahead", "stutter", "loading"],
+	},
+	memoryUsage: {
+		title: "Memory",
+		help: "How much memory the 3D view and Roswaal use.",
+		asked: "Memory in use",
+		words: ["ram", "in use", "total"],
+	},
+} as const satisfies Readonly<Record<string, SettingWords>>;
+
+/** Settings › Benchmark. */
+export const BENCHMARK = {
+	benchmarkRun: {
+		title: "Roswaal Benchmark 5",
+		help: "What each of seventeen test scenes costs the GPU and the CPU.",
+		detail:
+			"The scenes are made by Roswaal, the same on every device. With WebGPU the GPU is kept busy, two frames in flight, so it runs at full speed; WebGL2, which has no GPU timers, waits for each frame. The editor is hidden while it runs; the Roswaal logo or Esc stops it. Current settings takes about 2 minutes. Full sweep runs every quality level at Native, then every render scale at the level the view was at, about 45 minutes.",
+		words: ["performance", "test", "speed", "score", "gpu"],
+	},
+	benchmarkSmoothness: {
+		title: "Smoothness",
+		help: "How smooth the same scenes look: the frames that reach the screen.",
+		detail:
+			"The same scenes and movements, paced by the display as in use, with nothing on the GPU timed. Each says the frames shown a second, the longest gap between two, and the refreshes that showed no new frame, against the display's own refresh. Where the benchmark says what a frame costs, this says how it looks. Its results compare only with another Smoothness run's. About 2 minutes.",
+		asked: "Smoothness benchmark",
+		words: ["stutter", "frames", "performance", "test"],
+	},
+	benchmarkSwitch: {
+		title: "A/B a switch",
+		help: "What one Rendering panel switch saves or costs.",
+		detail:
+			"Every station is measured with the switch on, off, on and off, back to back, so a warming device slows both alike, and each says what the switch saves or costs there. About 3 minutes.",
+		asked: "Benchmark a switch, on and off",
+		words: ["compare", "performance", "test", "saves"],
+	},
+	benchmarkPixels: {
+		title: "Pixel cost",
+		help: "What a frame costs at each render scale, and what each pixel adds.",
+		detail:
+			"Every station is measured at each render scale this screen has, from 50% to Native, shaded and as the parts' depth alone. Each says what a frame costs however few pixels it has and what each pixel adds, by GPU stage. About 10 minutes.",
+		asked: "Pixel cost benchmark",
+		words: ["render scale", "resolution", "performance", "test"],
+	},
+	benchmarkWarm: {
+		title: "Warm pass",
+		help: "Every station again once the device has warmed up.",
+		detail:
+			"After the whole first pass, every station is measured again and shows how much slower it is warm. Scores and comparisons stay the first pass's. A run takes twice as long.",
+		asked: "Benchmark again once warm",
+		words: ["heat", "hot", "throttle", "twice"],
+	},
+	benchmarkCompare: {
+		title: "Compare two results",
+		help: "Two downloaded results files, side by side, station by station.",
+		detail:
+			"The earlier file is taken as before. The change across all stations, as a warmer or cooler device makes it, is taken out of each, and what is within the noise is said. A Smoothness run compares only with another.",
+		asked: "Compare two benchmark results",
+		words: ["benchmark", "before", "after", "files"],
+	},
+	profileImport: {
+		title: "Import a profile",
+		help: "Graphics set from a profile file, as a test asks.",
+		detail:
+			"A profile file, such as one sent for a test, sets the Graphics settings it names; the rest stay as they are. A setting this version does not have, or a value it does not offer, is left out and said.",
+		asked: "Import a Graphics profile",
+		words: ["graphics", "settings file", "load"],
+	},
+	profileExport: {
+		title: "Export a profile",
+		help: "These Graphics settings, as a file to keep or send.",
+		asked: "Export a Graphics profile",
+		words: ["graphics", "settings file", "save", "share"],
+	},
+} as const satisfies Readonly<Record<string, SettingWords>>;

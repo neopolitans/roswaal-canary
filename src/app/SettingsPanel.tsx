@@ -1452,7 +1452,7 @@ function ExtensionOwnPage({ manifest }: { manifest: ExtensionManifest }) {
 			note={`${manifest.description} An extension: kept in this browser.`}
 		>
 			<Group title="Extension">
-				<Row label={manifest.name} help={manifest.offNote}>
+				<Row label={manifest.name} help={manifest.offNote} setting={manifest.id}>
 					<Toggle
 						on={extension.on}
 						label={extension.on ? "On" : "Off"}

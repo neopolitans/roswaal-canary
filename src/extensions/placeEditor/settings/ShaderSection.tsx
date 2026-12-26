@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from "react";
 
-import { Group, Row, Toggle } from "../../../app/settingsParts.jsx";
+import { Group, Row, rowOf, Toggle } from "../../../app/settingsParts.jsx";
 import {
 	askBuildShaders,
 	autoBuildWanted,
@@ -15,6 +15,7 @@ import {
 	type ShaderProgress,
 	setAutoBuild,
 } from "../shaderEvent.js";
+import { GRAPHICS } from "./ownWords.js";
 
 const seconds = (ms: number) => `${Math.max(1, Math.round(ms / 1000))} s`;
 
@@ -66,19 +67,14 @@ export function ShaderSection() {
 			    the button alone: beside a wrapped note, the control stretched the
 			    button to the note's height. */}
 			<Row
-				label="This browser"
+				{...rowOf("shadersNow", GRAPHICS.shadersNow)}
 				help={progress ? progressText(progress) : record}
-				detail="The browser keeps the shaders it builds, so only the first start after an update that changes them is slower. Build now builds every quality level's for the open place, so changing level waits for none. WebGPU only."
 			>
 				<button type="button" className="tb" disabled={building} onClick={() => askBuildShaders()}>
 					{building ? "Building…" : "Build now"}
 				</button>
 			</Row>
-			<Row
-				label="Build every shader"
-				help="Built ahead, so changing a switch or level waits for none."
-				detail="Builds the shaders for every switch at start, and every quality level's after an update. Off, each is built when first needed. On by default with a mouse: on older tablets it makes loading much longer."
-			>
+			<Row {...rowOf("shadersAhead", GRAPHICS.shadersAhead)}>
 				<Toggle
 					on={auto}
 					onChange={(on) => {

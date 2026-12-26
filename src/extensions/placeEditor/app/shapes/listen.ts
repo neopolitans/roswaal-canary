@@ -3,9 +3,8 @@
  * and its keys, before anyone's. Nothing is heard but while one is out.
  */
 
-import { type ShapeKey, shapeKey } from "./gestures.js";
-import type { HandEvent } from "./hands.js";
-import { writeKept } from "./sculpture.js";
+import { shapeKey } from "./gestures.js";
+import type { HandEvent, Hands } from "./hands.js";
 import type { ShapesSession } from "./session.js";
 
 const POINTERS = [
@@ -17,11 +16,11 @@ const POINTERS = [
 ] as const;
 
 /**
- * The pointers over `canvas`, heard on the way down to it: those that are the
- * session's never reach the view. Until the returned function.
+ * The pointers over `canvas`, heard on the way down to it: those that are
+ * `hands`' never reach the view. `keep`: the page may be going, and what is
+ * done is to be kept. Until the returned function.
  */
-export function listenHands(session: ShapesSession, canvas: HTMLElement): () => void {
-	const { hands } = session;
+export function listenHands(hands: Hands, canvas: HTMLElement, keep: () => void): () => void {
 	const around = canvas.parentElement ?? canvas;
 	const heard = (e: PointerEvent) => {
 		if (e.target !== canvas) return;
@@ -44,35 +43,30 @@ export function listenHands(session: ShapesSession, canvas: HTMLElement): () => 
 	// A finger or a pen held down: Safari selects or zooms unless the touch itself is refused.
 	const still = (e: Event) => e.preventDefault();
 	const away = () => {
-		if (document.visibilityState !== "hidden") return;
-		session.sculpture.commit();
-		writeKept();
+		if (document.visibilityState === "hidden") keep();
 	};
 	for (const type of POINTERS) around.addEventListener(type, heard, true);
 	canvas.addEventListener("pointerleave", left);
 	for (const type of ["touchstart", "touchmove"] as const)
 		canvas.addEventListener(type, still, { passive: false });
 	document.addEventListener("visibilitychange", away);
-	addEventListener("pagehide", writeKept);
+	addEventListener("pagehide", keep);
 	return () => {
 		for (const type of POINTERS) around.removeEventListener(type, heard, true);
 		canvas.removeEventListener("pointerleave", left);
 		for (const type of ["touchstart", "touchmove"] as const)
 			canvas.removeEventListener(type, still);
 		document.removeEventListener("visibilitychange", away);
-		removeEventListener("pagehide", writeKept);
+		removeEventListener("pagehide", keep);
 	};
 }
 
 /** A key's share of a width each time it is heard. */
 const WIDER = 1.08;
 
-/**
- * The keys, by `gestures.ts`. The camera's go on to the view, and those that
- * would change the place wait. Until the returned function.
- */
+/** The keys of Shapes, by `gestures.ts`. Until the returned function. */
 export function listenShapeKeys(session: ShapesSession): () => void {
-	const run: Record<ShapeKey, (again: boolean) => void> = {
+	return listenKeys(session, shapeKey, {
 		pick: () => session.mode("pick"),
 		draw: () => session.tool("draw"),
 		move: () => session.mode("move"),
@@ -96,7 +90,30 @@ export function listenShapeKeys(session: ShapesSession): () => void {
 		make: (again) => !again && void session.make(),
 		back: () => session.letGo() || session.close(),
 		hold: () => session.hands.holdSpace(true),
-	};
+	});
+}
+
+/** What of a mode the keys speak to, whatever each of them does. */
+interface Keyed {
+	hands: Hands;
+	/** A key has been pressed. */
+	keysOut(): void;
+	/** Shift held or let go beside a clean shape; answers whether there is one. */
+	evened(on: boolean): boolean;
+	/** The key that changed a size step by step is let go. */
+	settle(): void;
+}
+
+/**
+ * The keys of a mode, each what `keyOf` says it is and doing what `run` does.
+ * The camera's go on to the view, and those that would change the place wait.
+ * Until the returned function.
+ */
+export function listenKeys<K extends string>(
+	session: Keyed,
+	keyOf: (e: KeyboardEvent) => K | null,
+	run: Record<K, (again: boolean) => void>,
+): () => void {
 	const down = (e: KeyboardEvent) => {
 		session.keysOut();
 		if (e.key === "Shift" && session.evened(true)) return;
@@ -106,9 +123,9 @@ export function listenShapeKeys(session: ShapesSession): () => void {
 		// A slider and a tick take no letters: only their own keys are left to them.
 		const typed = field && !field.matches("input[type=range], input[type=checkbox]");
 		if (typed) return;
-		const key = shapeKey(e);
+		const key = keyOf(e);
 		const presses = target?.matches("button:focus-visible") || field;
-		if ((key === "hold" || key === "make") && presses) return;
+		if (key && ["hold", "make", "done"].includes(key) && presses) return;
 		// Group, Ungroup, Insert and Rename would change the place under the shapes.
 		const waits =
 			((e.ctrlKey || e.metaKey) && ["g", "u", "i"].includes(e.key.toLowerCase())) ||

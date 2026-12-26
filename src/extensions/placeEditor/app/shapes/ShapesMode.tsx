@@ -28,6 +28,7 @@ import { type AnyBrush, NEW_BRUSH } from "../../../../core/flow/brushFile.js";
 import type { ColorKeypoint } from "../../../../core/rbx/dom.js";
 import { useViewport } from "../Viewport.jsx";
 import type { ViewportController } from "../viewport/controller.js";
+import { FINGER, KeyMark, PHONE, useAlone, useHand } from "./alone.jsx";
 import { addBrushes, BrushLibrary, brushTexts } from "./BrushLibrary.jsx";
 import { BrushPicture } from "./BrushPicture.jsx";
 import { BrushStudio } from "./BrushStudio.jsx";
@@ -49,9 +50,6 @@ import {
 import { colourKeys, colourStops, nameOfShape, withColours } from "./settings.js";
 import { isWater } from "./water.js";
 
-const PHONE = "(max-width: 699px), (max-height: 499px)";
-const FINGER = "(hover: none) and (pointer: coarse)";
-
 const MODES: readonly [ArrangeMode & ShapeKey, string, IconName, string][] = [
 	["pick", "Select", "vpSelect", "Pick shapes, rings and points"],
 	["move", "Move", "vpMove", "Drag an arrow, or the middle"],
@@ -68,39 +66,6 @@ const FOLLOW: Record<Follow, readonly [label: string, title: string, next: Follo
 	on: ["Lies on", "A line lies on whatever is under it", "off"],
 	off: ["In the air", "A line faces you, and lies on nothing", "auto"],
 };
-
-const HAND = "roswaal.shapes.hand";
-/** Which hand draws, kept in this browser: the tools are on its side. */
-function useHand(): ["right" | "left", () => void] {
-	const [hand, setHand] = useState<"right" | "left">(() => {
-		try {
-			return localStorage.getItem(HAND) === "left" ? "left" : "right";
-		} catch {
-			return "right";
-		}
-	});
-	const swap = () => {
-		const next = hand === "right" ? "left" : "right";
-		setHand(next);
-		try {
-			localStorage.setItem(HAND, next);
-		} catch {
-			// Storage that refuses: it lasts as long as the page.
-		}
-	};
-	return [hand, swap];
-}
-
-/** Marks the page for as long as this is on it: shapes.css puts the rest away. */
-function useAlone(): void {
-	useLayoutEffect(() => {
-		const { dataset } = document.documentElement;
-		dataset.shapes = "";
-		return () => {
-			delete dataset.shapes;
-		};
-	}, []);
-}
 
 /** What the tool in hand does, in a line. */
 function hintOf(state: ShapesState, finger: boolean): string {
@@ -207,7 +172,7 @@ export function ShapesMode({
 		>
 			{face}
 			<span>{label}</span>
-			<KeyMark of={key} />
+			<KeyMark keys={keyFor(key)} />
 		</button>
 	);
 	const icon = (name: IconName) => <Icon name={name} size={24} />;
@@ -388,15 +353,6 @@ const SHEETS: Record<NonNullable<Open>, { title: string; next?: NonNullable<Open
 	pen: { title: "Pen" },
 };
 
-/** The key of a button, small in its corner: shown while a mouse, a pen or a keyboard is in use. */
-export function KeyMark({ of }: { of: ShapeKey }) {
-	return (
-		<kbd className="shapes-key" aria-hidden="true">
-			{keyFor(of)}
-		</kbd>
-	);
-}
-
 /** What the brush's button is called: the brush, or the kind of shape that is picked. */
 function brushName({ shapes, pick, brush }: ShapesState): string {
 	const f = shapes[pick];
@@ -568,7 +524,7 @@ function ToolRow({
 			onClick={run}
 		>
 			{icon ? <Icon name={icon} size={20} /> : <span>{label}</span>}
-			{key && <KeyMark of={key} />}
+			{key && <KeyMark keys={keyFor(key)} />}
 		</button>
 	);
 	const row = (label: string, of: ReactNode[]) => (

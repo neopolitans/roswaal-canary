@@ -187,7 +187,17 @@ export function Collisions({ session, state }: { session: ShapesSession; state: 
 }
 
 /** What of a pen is used, once one has been seen; and how long any hand is kept still for a clean shape. */
-export function PenSettings({ session, state }: { session: ShapesSession; state: ShapesState }) {
+export function PenSettings({
+	session,
+	state,
+	tilt = "Tilt to lift the pieces",
+	press = "Press for wider",
+}: {
+	session: Pick<ShapesSession, "setPen">;
+	state: Pick<ShapesState, "pen" | "fingersDraw" | "penSeen">;
+	tilt?: string;
+	press?: string;
+}) {
 	const { pen, fingersDraw } = state;
 	const tick = (label: string, on: boolean, set: (on: boolean) => void) => (
 		<label className="shapes-tick">
@@ -198,7 +208,7 @@ export function PenSettings({ session, state }: { session: ShapesSession; state:
 	const seen = state.penSeen;
 	return (
 		<div role="group" aria-label="Pen">
-			{seen && tick("Press for wider", pen.press, (press) => session.setPen({ press }))}
+			{seen && tick(press, pen.press, (on) => session.setPen({ press: on }))}
 			{seen && pen.press && (
 				<label className="shapes-number">
 					<span className="shapes-name">Soft to firm</span>
@@ -213,7 +223,7 @@ export function PenSettings({ session, state }: { session: ShapesSession; state:
 					/>
 				</label>
 			)}
-			{seen && tick("Tilt to lift the pieces", pen.tilt, (tilt) => session.setPen({ tilt }))}
+			{seen && tick(tilt, pen.tilt, (on) => session.setPen({ tilt: on }))}
 			{seen && tick("Fingers draw too", fingersDraw, (on) => session.setPen({}, on))}
 			{tick("Keep still to make a shape clean", pen.hold, (hold) => session.setPen({ hold }))}
 			{pen.hold && <StillFor wait={pen.wait} onWait={(wait) => session.setPen({ wait })} />}

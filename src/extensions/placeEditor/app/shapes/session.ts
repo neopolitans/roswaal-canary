@@ -22,7 +22,6 @@ import type {
 	WaterShape,
 } from "../../../../core/flow/recipe.js";
 import { writeShape } from "../../../../core/flow/shape.js";
-import { restTime } from "../../../../core/flow/tidy/rest.js";
 import { loopRound, type Standing } from "../../../../core/flow/tie.js";
 import {
 	flipShape,
@@ -60,6 +59,7 @@ import { floorGround, stood } from "./floor.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "./hands.js";
 import type { Held } from "./held.js";
 import { LiveRows, rowOfShape, shapeOfRow } from "./liveRows.js";
+import { deafWords, keepPen, keptPen, penSeen } from "./pen.js";
 import {
 	areSharp,
 	linesOf,
@@ -84,7 +84,6 @@ import {
 	dot,
 	lieOff,
 	onPlane,
-	PEN,
 	type PenChoice,
 	roundTo,
 	scaled,
@@ -257,30 +256,6 @@ const SAY_EVERY = 120;
 /** How long what was made may take to be drawn before the shapes go anyway. */
 const MADE_WAIT = 4000;
 
-const PEN_KEY = "roswaal.shapes.pen";
-function keptPen(): { pen: PenChoice; fingers: boolean; held: boolean } {
-	try {
-		const from = JSON.parse(localStorage.getItem(PEN_KEY) ?? "null");
-		if (from)
-			return {
-				pen: {
-					press: from.press !== false,
-					tilt: from.tilt !== false,
-					soft: between(Number(from.soft) || 0, -1, 1),
-					hold: from.hold !== false,
-					wait: restTime(Number(from.wait) || PEN.wait),
-				},
-				fingers: from.fingers === true,
-				held: from.held === true,
-			};
-	} catch {
-		// Storage that refuses, or something else's: as a pen starts.
-	}
-	return { pen: PEN, fingers: false, held: false };
-}
-
-/** A pen has been seen since the page was opened: a session begun after it knows. */
-let penWas = false;
 /** How long a line made clean can be changed for another shape, in milliseconds. */
 const TIDY_LASTS = 6000;
 /** How long after its last move the clean shape is laid on what is there, and how often a pen kept still is looked at. */
@@ -290,9 +265,6 @@ const PEEK = 50;
 const ON_FLOOR = 2;
 /** How near a point of it a press is, in pixels. */
 const SPOT = { mouse: 20, finger: 30 };
-
-/** Said once: see `Stroke.deaf`. */
-let deafSaid = false;
 
 /** What else a clean shape may be, the likelier first, as it is offered. */
 const likely = (clean: Clean, name: string): string[] =>
@@ -371,11 +343,11 @@ export class ShapesSession {
 				if (count === 3) this.step("redo");
 			},
 			penSeen: () => {
-				penWas = true;
+				penSeen.yes = true;
 				this.tell();
 			},
 		});
-		this.hands.pen = penWas;
+		this.hands.pen = penSeen.yes;
 		this.editing = new Editing(sculpture, host, (said) => {
 			if (said !== undefined) this.said = said;
 			this.changed();
@@ -990,14 +962,8 @@ export class ShapesSession {
 			sculpture.commit();
 			if (d.clean) this.tidy(d.clean);
 			this.brushes.used();
-			if (d.deaf && d.heard > 9 && this.pen.press && !deafSaid) {
-				deafSaid = true;
-				const windows = typeof navigator !== "undefined" && /Windows/.test(navigator.userAgent);
-				this.say(
-					`This pen's pressure is not reaching the browser.${windows ? " Turn on Windows Ink in the pen's own software." : ""}`,
-					12_000,
-				);
-			}
+			const deaf = d.deaf && d.heard > 9 && this.pen.press && deafWords();
+			if (deaf) this.say(deaf, 12_000);
 		}
 		this.changed();
 	}
@@ -1600,11 +1566,7 @@ export class ShapesSession {
 	}
 	private keepPen(): void {
 		const { pen, fingersDraw: fingers, heldOnce: held } = this;
-		try {
-			localStorage.setItem(PEN_KEY, JSON.stringify({ ...pen, fingers, held }));
-		} catch {
-			// Storage that refuses: it lasts as long as the page.
-		}
+		keepPen({ pen, fingers, held });
 	}
 
 	/** What is in hand so many times as wide, or as thick: a step once the key is let go (`settle`). */

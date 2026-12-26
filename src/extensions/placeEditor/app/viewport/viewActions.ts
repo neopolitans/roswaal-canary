@@ -21,6 +21,7 @@ export type ViewActionId =
 	| "duplicate"
 	| "tile"
 	| "shapes"
+	| "sketches"
 	| "delete"
 	| "pivot"
 	| "space"
@@ -183,6 +184,11 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 			? "Shapes: go on with those not made yet (5)"
 			: "Shapes: draw paths, ropes and rings out of parts (5)",
 	}),
+	sketches: () => ({
+		label: "Sketch",
+		icon: "sketch",
+		title: "Sketch: draw on papers and on what is here. It is never part of the place (6)",
+	}),
 	delete: (view) =>
 		forPicked(
 			{
@@ -255,7 +261,7 @@ export function viewAction(id: ViewActionId, view: ActionView): ShownAction {
 
 // -- the bar -----------------------------------------------------------------------
 
-/** The main bar's tiles, in groups: twelve where there is room, and the most used where there is not. */
+/** The main bar's tiles, in groups: thirteen where there is room, and the most used where there is not. */
 export function barGroups(small: boolean): ViewActionId[][] {
 	const tools: ViewActionId[] = TOOLS.map(([id]) => id);
 	return small
@@ -263,7 +269,7 @@ export function barGroups(small: boolean): ViewActionId[][] {
 		: [
 				tools,
 				["undo", "redo"],
-				["insert", "shapes"],
+				["insert", "shapes", "sketches"],
 				["focus", "fit"],
 				["datamodel", "properties"],
 			];
@@ -303,6 +309,7 @@ export function actionForKey(e: Press): OwnAction | null {
 	// Either slash, a keypad's too.
 	if (e.key === "/") return "isolate";
 	if (e.key === "5" && !e.altKey && !e.shiftKey) return "shapes";
+	if (e.key === "6" && !e.altKey && !e.shiftKey) return "sketches";
 	if ((e.key === "p" || e.key === "P") && !e.altKey && !e.shiftKey) return "pivot";
 	if (e.key === "Escape") return "clear";
 	// The bar's order. Studio's Ctrl+1 to Ctrl+4 are the browser's, for its own tabs.

@@ -1,0 +1,37 @@
+/** The keys while a place is sketched in, by `gestures.ts`. */
+
+import { listenKeys } from "../shapes/listen.js";
+import { sketchKey } from "./gestures.js";
+import type { SketchSession } from "./session.js";
+
+/** A key's share of a size each time it is heard. */
+const LARGER = 1.12;
+
+/** Until the returned function. */
+export function listenSketchKeys(session: SketchSession): () => void {
+	const { getState } = session;
+	const once = (run: () => void) => (again: boolean) => {
+		if (!again) run();
+	};
+	return listenKeys(session, sketchKey, {
+		pencil: once(() => {
+			session.look(false);
+			session.placePaper(false);
+		}),
+		on: once(() => session.drawOn(getState().on === "paper" ? "surface" : "paper")),
+		square: once(() => session.lookSquare()),
+		hidden: once(() => session.hide(!getState().hidden)),
+		look: once(() => session.look(!getState().looking)),
+		colour: once(() => session.setOpen(getState().open === "colour" ? null : "colour")),
+		bare: once(() => session.setBare(!getState().bare)),
+		smaller: () => session.wider(1 / LARGER),
+		larger: () => session.wider(LARGER),
+		lighter: () => session.wider(1, 1 / LARGER),
+		stronger: () => session.wider(1, LARGER),
+		undo: () => session.step("undo"),
+		redo: () => session.step("redo"),
+		done: once(() => session.close()),
+		back: () => session.letGo() || session.close(),
+		hold: () => session.hands.holdSpace(true),
+	});
+}

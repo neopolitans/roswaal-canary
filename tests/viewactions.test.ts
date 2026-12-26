@@ -96,7 +96,7 @@ describe("the 3D view's actions", () => {
 	});
 
 	it("puts every tile the small bar leaves out in More", () => {
-		expect(barGroups(false).flat()).toHaveLength(12);
+		expect(barGroups(false).flat()).toHaveLength(13);
 		// More itself is the seventh.
 		expect(barGroups(true).flat()).toHaveLength(6);
 		expect([...barGroups(true).flat(), ...moreActions()].sort()).toEqual(

@@ -1,0 +1,480 @@
+/**
+ * A line of a sketch under the hand: where each of its places lies, on a paper
+ * or on what is seen there (`viewport/deepShot.ts`), and once the hand keeps
+ * still at its end, the clean shape it was meant to be (`core/flow/tidy`),
+ * which the hand then sizes and turns.
+ *
+ * It is worked out from all of its places at each frame it has grown, so what
+ * is drawn meanwhile is what is kept.
+ */
+
+import { type Meant, tidyShape } from "../../../../core/flow/tidy/find.js";
+import type { Spot } from "../../../../core/flow/tidy/plane.js";
+import { Rest } from "../../../../core/flow/tidy/rest.js";
+import {
+	type CleanShape,
+	cleanName,
+	followed,
+	isClosed,
+	leaned,
+	perfected,
+	traceClean,
+} from "../../../../core/flow/tidy/shapes.js";
+import {
+	eased,
+	type HandPoint,
+	jointsOf,
+	POINT,
+	steadied,
+	thinned,
+} from "../../../../core/sketches/line.js";
+import {
+	keptLine,
+	type LineKind,
+	onPaper,
+	outOf,
+	type Paper,
+	SKETCH_MOST,
+	type SketchLine,
+} from "../../../../core/sketches/sketch.js";
+import type { HandEvent } from "../shapes/hands.js";
+import {
+	add,
+	between,
+	cross,
+	dot,
+	lean,
+	length,
+	onPlane,
+	type PenChoice,
+	pressureShaped,
+	sub,
+	unit,
+	type V3,
+} from "../shapes/strokes.js";
+import type { DeepShot } from "../viewport/deepShot.js";
+import type { LineRows } from "../viewport/pencil.js";
+
+/** What a line is drawn with. */
+export interface Pencil {
+	kind: LineKind;
+	colour: string;
+	/** Pixels of the page it is across, where it begins. */
+	size: number;
+	strong: number;
+}
+
+/** What it asks of the view. Places are in CSS pixels of the page. */
+export interface StrokeView {
+	eye: V3;
+	/** From what is looked at back to the camera, 1 long. */
+	back: V3;
+	/** The way into the view, 1 long along the way the camera looks. */
+	ray(x: number, y: number): V3;
+	/** Studs a pixel is across, one stud into the view. */
+	pixel: number;
+	/** What is seen, for a line on a surface: null until it is read back. */
+	deep(): DeepShot | null;
+	/** A point of the page as one of the view's corner. */
+	corner(x: number, y: number): readonly [number, number];
+}
+
+interface Placed extends HandPoint {
+	/** The way out of what it lies on. */
+	n: V3 | null;
+	/** What the pen said of how hard it is pressed, and what the hand's pace says. */
+	said: number;
+	pace: number;
+	/** On another thing than the one before. */
+	leaps: boolean;
+}
+
+/** How far off a surface a line lies, studs. */
+const CLEAR = 0.02;
+/** How much nearer or further the next place may be and be of the same thing, studs or a share of how far off it is, where neither face leads to the other. */
+const LEAP = { studs: 0.8, share: 0.02, led: 0.15 };
+/** Places closer together than this, in pixels, are one. */
+const SAME = 0.35;
+/** How far the hand's line is evened out over, in pixels, and how far its ends are drawn out where no pen is heard. */
+const STEADY = 7;
+const EASED = 20;
+/** Points left out are no further than this from the line, in pixels. */
+const OFF = 0.18;
+/** How far the pen goes from where it rested before the shape follows it, in pixels. */
+const HOLDS = 6;
+/** What are one flat: how alike they face, and how near to it they are, studs or a share of the line's size. */
+const FLAT = { faces: 0.985, off: 0.05, share: 0.02 };
+/** Points of a clean shape are so many pixels apart. */
+const APART = 14;
+
+/** The flat a clean shape is worked out on. */
+interface Flat {
+	to(p: V3): Spot;
+	at(p: Spot): V3;
+	/** Where the hand is on it, at a point of the page. */
+	under(x: number, y: number): Spot | null;
+}
+
+/** A line once it was kept still: the shape it is, and what else it may be. */
+export interface CleanLine {
+	readonly shape: CleanShape;
+	readonly also: readonly Meant[];
+	/** `shape` as a line like the hand's own. */
+	line(shape: CleanShape): SketchLine;
+}
+
+export class SketchStroke {
+	private readonly raw: Placed[] = [];
+	/** Heard, and not placed yet: what is seen is still being read back. */
+	private waiting: HandEvent[] = [];
+	private pace = 0.5;
+	private low = 2;
+	private high = -1;
+	private heard = 0;
+	/** Studs a pixel is across where it began. */
+	private px = 0;
+	/** How far into the view it last was. */
+	private far = 0;
+	private still: Rest | null = null;
+	private tried: { x: number; y: number } | null = null;
+	private flat: Flat | null = null;
+	private clean: {
+		base: CleanShape;
+		shape: CleanShape;
+		also: readonly Meant[];
+		from: Spot;
+		moved: boolean;
+	} | null = null;
+	/** Shift, or another finger beside it: the clean shape is made even. */
+	even = false;
+	/** Where on the page the hand last was. */
+	readonly last = { x: 0, y: 0 };
+	private grown = false;
+
+	constructor(
+		private readonly view: StrokeView,
+		private readonly paper: Paper | null,
+		private readonly pencil: Pencil,
+		private readonly pen: PenChoice,
+		private readonly isPen: boolean,
+	) {
+		if (pen.hold) this.still = new Rest(pen.wait * 1000);
+	}
+
+	// -- the hand ------------------------------------------------------------------------------
+
+	/** One more place of the hand. `lifted`: where it let go, whose pressure is none. */
+	hear(e: HandEvent, lifted = false): void {
+		const { still, clean, tried, last } = this;
+		const { clientX: x, clientY: y, timeStamp } = e;
+		last.x = x;
+		last.y = y;
+		if (still && !lifted) {
+			if (!tried) still.move(x, y, timeStamp);
+			// A stop at a corner: the hand's own line goes on.
+			else if (!clean?.moved && still.goesOn(x, y, timeStamp)) this.clean = this.tried = null;
+			else if (!clean && Math.hypot(x - tried.x, y - tried.y) > HOLDS) {
+				this.tried = null;
+				this.still = new Rest(this.pen.wait * 1000);
+			}
+		}
+		this.grown = true;
+		if (this.clean) this.follow(x, y);
+		else if (this.raw.length + this.waiting.length < SKETCH_MOST.points)
+			this.waiting.push(lifted ? { ...plain(e), pressure: Number.NaN } : plain(e));
+	}
+
+	/** Every place heard put where it lies. False once it is known that there is nothing where it began. */
+	private place(): boolean {
+		const { waiting, view, paper } = this;
+		if (waiting.length === 0) return true;
+		const deep = paper ? null : view.deep();
+		if (!paper && !deep) return true;
+		this.waiting = [];
+		for (const e of waiting) {
+			const { clientX: x, clientY: y } = e;
+			const was = this.raw[this.raw.length - 1];
+			if (was && Math.hypot(x - was.x, y - was.y) < SAME) continue;
+			const at = paper ? this.onSheet(paper, x, y) : this.onSeen(deep as DeepShot, x, y, was);
+			if (!at) {
+				if (was) continue;
+				return false;
+			}
+			const { eye, back, pixel } = view;
+			const world = paper ? onPaper(paper, at.p[0], at.p[1]) : at.p;
+			this.far = -dot(sub(world, eye), back);
+			this.px ||= this.far * pixel;
+			this.raw.push({ x, y, ...at, press: 0, lean: lean(e, this.pen), ...this.pressed(e, was) });
+		}
+		return true;
+	}
+
+	/** How hard it is pressed: what the pen says, and for a hand that no pen speaks for, slow is firm and quick is light. */
+	private pressed(e: HandEvent, was: Placed | undefined): Pick<Placed, "said" | "pace"> {
+		if (was) {
+			const quick =
+				Math.hypot(e.clientX - was.x, e.clientY - was.y) / Math.max(1, e.timeStamp - this.at);
+			this.pace += (0.72 - 0.44 * between(quick / 3, 0, 1) - this.pace) * 0.22;
+		}
+		this.at = e.timeStamp;
+		// Let go: a pen that lifts says nothing.
+		if (Number.isNaN(e.pressure)) return { said: (was?.said ?? 0) * 0.8, pace: this.pace };
+		if (this.isPen) {
+			this.heard++;
+			this.low = Math.min(this.low, e.pressure);
+			this.high = Math.max(this.high, e.pressure);
+		}
+		return { said: e.pressure, pace: this.pace };
+	}
+	private at = 0;
+
+	private onSheet(paper: Paper, x: number, y: number): Pick<Placed, "p" | "n" | "leaps"> | null {
+		const { eye } = this.view;
+		const p = onPlane(eye, this.view.ray(x, y), paper.at, outOf(paper));
+		if (!p) return null;
+		const d = sub(p, paper.at);
+		return { p: [dot(d, paper.right), dot(d, paper.up), 0], n: null, leaps: false };
+	}
+
+	/** On what is seen there; and off its edge, on in the air as far off as it was. */
+	private onSeen(
+		deep: DeepShot,
+		x: number,
+		y: number,
+		was: Placed | undefined,
+	): Pick<Placed, "p" | "n" | "leaps"> | null {
+		const { eye, ray, corner } = this.view;
+		const spot = deep.spot(...corner(x, y));
+		if (!spot) return was ? { p: add(eye, ray(x, y), this.far), n: null, leaps: false } : null;
+		const p = add(spot.p, spot.n, CLEAR);
+		let leaps = false;
+		if (was) {
+			const d = sub(p, was.p);
+			const least = Math.max(LEAP.studs, this.far * LEAP.share);
+			// One face leads to the other where the hand has gone no further from either than it could.
+			const went = Math.hypot(x - was.x, y - was.y) * this.far * this.view.pixel;
+			const near = LEAP.led + went * 1.5;
+			const led = [spot.n, was.n].some((n) => n && Math.abs(dot(d, n)) < near);
+			const deeper = Math.abs(-dot(sub(p, eye), this.view.back) - this.far);
+			leaps = !led && deeper > least;
+		}
+		return { p, n: spot.n, leaps };
+	}
+
+	// -- what it makes -------------------------------------------------------------------------
+
+	/** No pressure to go by though a pen draws and is asked for it. */
+	private get quiet(): boolean {
+		return this.low >= this.high && (this.high === 0 || this.high === 0.5 || this.high === 1);
+	}
+	get deaf(): boolean {
+		return this.isPen && this.pen.press && this.quiet && this.heard > 12;
+	}
+
+	/** The hand's points, steadied: a run for each thing it is on. */
+	private runs(): Float64Array[] {
+		const { raw, pen, isPen } = this;
+		const heard = isPen && pen.press && !this.quiet;
+		for (const q of raw)
+			q.press = heard ? pressureShaped(q.said, pen) : isPen && !pen.press ? 0.6 : q.pace;
+		const runs: Placed[][] = [];
+		for (const q of raw) {
+			const run = runs[runs.length - 1];
+			if (run && !q.leaps) run.push(q);
+			else runs.push([q]);
+		}
+		return runs
+			.filter((run) => run.length > 1 || runs.length === 1)
+			.map((run) => steadied(run, STEADY))
+			.map((q) => (heard || (isPen && !pen.press) ? q : eased(q, EASED * this.px)));
+	}
+
+	private lineOf(points: Float64Array): SketchLine {
+		const { kind, colour, strong, size } = this.pencil;
+		const wide = Math.max(1e-4, size * this.px);
+		return keptLine({ kind, colour, strong, wide, points: thinned(points, OFF * this.px) });
+	}
+
+	/** Into `rows`, as it is now. Answers false where there is nothing it could be drawn on. */
+	feed(rows: LineRows): boolean {
+		if (!this.grown) return true;
+		this.grown = false;
+		if (!this.place()) return false;
+		const { kind, colour, strong, size } = this.pencil;
+		const wide = size * this.px;
+		const runs = this.clean ? [this.traced(this.now as CleanShape)] : this.runs();
+		rows.only(
+			runs.map((q) => jointsOf(q, wide)),
+			{ kind, colour, strong },
+		);
+		return true;
+	}
+
+	/** The hand's own line, each part of it that lies on another thing by itself; none where there is nothing to draw on. */
+	lines(): SketchLine[] {
+		return this.place() && this.raw.length > 0 ? this.runs().map((q) => this.lineOf(q)) : [];
+	}
+
+	// -- kept still ------------------------------------------------------------------------------
+
+	/** It may yet be kept still long enough: asked again in a while, though the hand says nothing. */
+	get resting(): boolean {
+		return this.still !== null && !this.tried;
+	}
+	/** It is to be worked out again, though the hand has not moved. */
+	touched(): void {
+		this.grown = true;
+	}
+	get isClean(): boolean {
+		return this.clean !== null;
+	}
+
+	/** How much of the ring that shows it is full, 0 to 1. Once it is, and there is a clean shape for it, it is that. */
+	rested(now: number): number {
+		const { still } = this;
+		if (!still || !this.resting) return 0;
+		if (still.at(now) < 1) return still.ring(now);
+		this.place();
+		if (this.waiting.length > 0) return 1;
+		this.tried = { ...this.last };
+		this.tidy();
+		return 0;
+	}
+
+	private tidy(): void {
+		const { raw } = this;
+		this.flat = this.paper ? this.sheet(this.paper) : this.wall();
+		const { flat } = this;
+		if (!flat || raw.some((q) => q.leaps)) return;
+		const { best, also } = tidyShape(
+			raw.map((q) => flat.to(q.p)),
+			{ px: this.px },
+		);
+		if (!best) return;
+		const { shape } = best;
+		const from = flat.under(this.last.x, this.last.y) ?? [0, 0];
+		this.clean = { base: shape, shape, also: [best, ...also], from, moved: false };
+		this.grown = true;
+	}
+
+	private follow(x: number, y: number): void {
+		const { clean, flat, tried } = this;
+		if (!clean || !flat || !tried) return;
+		if (!clean.moved && Math.hypot(x - tried.x, y - tried.y) < HOLDS) return;
+		clean.moved = true;
+		const to = flat.under(x, y);
+		if (to) clean.shape = leaned(followed(clean.base, clean.from, to), undefined, 0.05);
+	}
+
+	private get now(): CleanShape | null {
+		return this.clean && (this.even ? perfected(this.clean.shape) : this.clean.shape);
+	}
+
+	private sheet(paper: Paper): Flat {
+		return {
+			to: ([x, y]) => [x, y],
+			at: ([x, y]) => [x, y, 0],
+			under: (x, y) => {
+				const p = this.onSheet(paper, x, y)?.p;
+				return p ? [p[0], p[1]] : null;
+			},
+		};
+	}
+
+	/** The one flat side all of it is on; null where it is on more, or on what is round. */
+	private wall(): Flat | null {
+		const { raw, view } = this;
+		if (raw.some((q) => !q.n)) return null;
+		const mean = (of: (q: Placed) => V3) =>
+			raw.reduce<V3>((sum, q) => add(sum, of(q), 1 / raw.length), [0, 0, 0]);
+		const face = mean((q) => q.n as V3);
+		if (length(face) < FLAT.faces) return null;
+		const n = unit(face);
+		const o = mean((q) => q.p);
+		const size = Math.max(...raw.map((q) => length(sub(q.p, o))));
+		const most = Math.max(FLAT.off, size * FLAT.share);
+		if (raw.some((q) => Math.abs(dot(sub(q.p, o), n)) > most)) return null;
+		const x = Math.abs(n[1]) > 0.95 ? unit(cross([0, 0, -1], n)) : unit(cross([0, 1, 0], n));
+		const y = cross(n, x);
+		const to = (p: V3): Spot => {
+			const d = sub(p, o);
+			return [dot(d, x), dot(d, y)];
+		};
+		return {
+			to,
+			at: ([u, v]) => add(add(o, x, u), y, v),
+			under: (px, py) => {
+				const p = onPlane(view.eye, view.ray(px, py), o, n);
+				return p && to(p);
+			},
+		};
+	}
+
+	/** The points of a clean shape: its press is the hand's own, evened, and one that closes has no thin ends. */
+	private traced(shape: CleanShape): Float64Array {
+		const flat = this.flat as Flat;
+		const q = this.runs()[0];
+		const n = q.length / POINT;
+		const at = [0];
+		for (let i = 1; i < n; i++) {
+			const o = i * POINT;
+			at.push(at[i - 1] + Math.hypot(q[o] - q[o - 5], q[o + 1] - q[o - 4], q[o + 2] - q[o - 3]));
+		}
+		const long = at[n - 1] || 1;
+		let [sum, many, leant] = [0, 0, 0];
+		for (let i = 0; i < n; i++) {
+			leant += q[i * POINT + 4] / n;
+			if (at[i] < long * 0.12 || at[i] > long * 0.88) continue;
+			sum += q[i * POINT + 3];
+			many++;
+		}
+		const mean = many > 0 ? sum / many : 0.5;
+		const shut = isClosed(shape);
+		const trace = traceClean(shape, this.px * APART);
+		const out = new Float64Array(trace.length * POINT);
+		let j = 1;
+		trace.forEach(({ p, u }, i) => {
+			while (j < n - 1 && at[j] < u * long) j++;
+			const from = Math.max(0, j - 1);
+			const t = between((u * long - at[from]) / (at[j] - at[from] || 1), 0, 1);
+			const press = q[from * POINT + 3] * (1 - t) + (q[j * POINT + 3] ?? mean) * t;
+			const kept = shut ? Math.max(0, press - mean) * 0.12 : (press - mean) * 0.62;
+			out.set([...flat.at(p), between(mean + kept, 0.04, 1), leant], i * POINT);
+		});
+		return out;
+	}
+
+	/** The clean shape it is; null for the hand's own line. */
+	cleaned(): CleanLine | null {
+		const { clean, now } = this;
+		if (!clean || !now) return null;
+		return { shape: now, also: clean.also, line: (shape) => this.lineOf(this.traced(shape)) };
+	}
+}
+
+/** What is kept of an event: the browser's own is another by the next frame. */
+const plain = (e: HandEvent): HandEvent => ({
+	type: e.type,
+	pointerId: e.pointerId,
+	pointerType: e.pointerType,
+	clientX: e.clientX,
+	clientY: e.clientY,
+	button: e.button,
+	buttons: e.buttons,
+	ctrlKey: e.ctrlKey,
+	metaKey: e.metaKey,
+	shiftKey: e.shiftKey,
+	altKey: e.altKey,
+	pressure: e.pressure,
+	tiltX: e.tiltX,
+	tiltY: e.tiltY,
+	timeStamp: e.timeStamp,
+	altitudeAngle: e.altitudeAngle,
+});
+
+/** What it is called, and by what other names it could be, the likelier first. */
+export function namesOf(clean: Pick<CleanLine, "also">, shape: CleanShape) {
+	const name = cleanName(shape);
+	const also = clean.also.filter((one) => one.name !== name && one.score < 0.2);
+	return { name, also: also.slice(0, 3).map((one) => one.name) };
+}

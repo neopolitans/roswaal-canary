@@ -106,6 +106,8 @@ import { placeScene } from "./sceneApi.js";
 import { type DrawnIn, drawnIn } from "./sceneDrawn.js";
 import { shapeGestures } from "./shapes/gestures.js";
 import { ShapesMode } from "./shapes/ShapesMode.jsx";
+import { sketchGestures } from "./sketches/gestures.js";
+import { SketchesMode } from "./sketches/SketchesMode.jsx";
 import { TileDock } from "./TileDock.jsx";
 import { TouchLayout } from "./TouchLayout.jsx";
 import { ModeLegends, ViewKeyOverlay, ViewTiles } from "./ViewParts.jsx";
@@ -325,8 +327,9 @@ export function Viewport({
 				subscribe: controller.subscribe,
 				doing: () => controller.keysNow().dragging !== null,
 				gestures: (ask) => {
-					const { shaping } = controller.getState();
+					const { shaping, sketching } = controller.getState();
 					if (shaping) return shapeGestures(shaping.getState().tool, ask);
+					if (sketching) return sketchGestures(ask);
 					return viewGestures(viewWhere(controller), ask);
 				},
 			}),
@@ -1114,7 +1117,10 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 		// readout standing on its right-hand end: none of them moves when a card
 		// opens or shuts. Above the on-screen keyboard while one of its fields has it.
 		<div
-			className={cx("vp-dock", (state.tiling || state.shaping) && "vp-dock--away")}
+			className={cx(
+				"vp-dock",
+				(state.tiling || state.shaping || state.sketching) && "vp-dock--away",
+			)}
 			ref={dock}
 			style={
 				keyboard > 0 ? ({ "--vp-keyboard": `${keyboard}px` } as React.CSSProperties) : undefined
@@ -1128,6 +1134,11 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 			{state.shaping &&
 				createPortal(
 					<ShapesMode controller={controller} session={state.shaping} />,
+					controller.captureHost() ?? document.body,
+				)}
+			{state.sketching &&
+				createPortal(
+					<SketchesMode session={state.sketching} />,
 					controller.captureHost() ?? document.body,
 				)}
 			{captureHost &&
@@ -1235,6 +1246,12 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 					}
 					className={cx(controller.hasShapes() && "shapes-kept")}
 					onClick={() => controller.act("shapes")}
+				/>
+				<Tile
+					icon="sketch"
+					label="Sketch"
+					title="Sketch: draw on papers and on what is here. It is never part of the place (6)"
+					onClick={() => controller.act("sketches")}
 				/>
 				{/* Esc's job, where a touch screen has no keys. */}
 				<span className="vp-clear">

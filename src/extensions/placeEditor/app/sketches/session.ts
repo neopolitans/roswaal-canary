@@ -1,0 +1,884 @@
+/**
+ * Drawing in a place: the tool in hand, the line under it, and what the page
+ * shows of them. What is drawn is the book's (`book.ts`), a line under way
+ * `stroke.ts`'s, whose each pointer is `../shapes/hands.ts`'s, and how it
+ * looks `../viewport/pencil.ts`'s.
+ *
+ * Nothing here changes the place. While a hand draws, the view draws the line
+ * alone again, and not the place under it (`SketchHost.redrawLine`).
+ */
+
+import type { CleanShape } from "../../../../core/flow/tidy/shapes.js";
+import { perfected } from "../../../../core/flow/tidy/shapes.js";
+import { JOINT } from "../../../../core/sketches/line.js";
+import {
+	changedPage,
+	lineCount,
+	lineJoints,
+	linesGone,
+	newLayer,
+	onPaper,
+	outOf,
+	pageId,
+	SKETCH_MOST,
+	type Sketch,
+	type SketchLine,
+	type SketchPage,
+	withLines,
+	withoutPage,
+	withPage,
+} from "../../../../core/sketches/sketch.js";
+import { type HandEvent, Hands, type HandsHost, type Hover } from "../shapes/hands.js";
+import { deafWords, keepPen, keptPen, penSeen } from "../shapes/pen.js";
+import { between, dot, type PenChoice, scaled, sub, type V3 } from "../shapes/strokes.js";
+import type { DeepShot } from "../viewport/deepShot.js";
+import type { ViewShot } from "../viewport/marquee.js";
+import { LineRows, type PencilLook, type PencilPage } from "../viewport/pencil.js";
+import type { SketchBook } from "./book.js";
+import { SketchMarks } from "./marks.js";
+import {
+	cornersOf,
+	FACING,
+	PAPER_WAYS,
+	type PaperWay,
+	paperAt,
+	paperOn,
+	paperPage,
+	paperUnder,
+	squareTo,
+} from "./papers.js";
+import { type CleanLine, namesOf, type Pencil, SketchStroke } from "./stroke.js";
+
+/** Where the camera is, and what it looks at. */
+export interface SketchPose {
+	target: V3;
+	yaw: number;
+	pitch: number;
+	dist: number;
+}
+
+/** What a session asks of the view it is in. Places on the view are in CSS pixels of the page. */
+export interface SketchHost
+	extends Pick<
+		HandsHost,
+		"capture" | "turn" | "pan" | "zoom" | "pose" | "letGo" | "give" | "onStick"
+	> {
+	canvas(): HTMLElement | null;
+	look(): { eye: V3; back: V3; target: V3; dist: number };
+	ray(x: number, y: number): V3;
+	shot(): ViewShot | null;
+	/** The editor's marks are drawn: not while a picture of the place is taken. */
+	marked(): boolean;
+	/** The view shows this of the sketch from its next whole frame on. */
+	show(look: PencilLook): void;
+	/** The next frame draws the line in hand again, and nothing else that has not changed. */
+	redrawLine(): void;
+	redraw(): void;
+	/** What is seen, once it is read back; null where it cannot be. */
+	deep(): Promise<DeepShot | null>;
+	/** The camera goes there in a moment; answers where it was. */
+	fly(to: SketchPose): SketchPose;
+	/** The session is over. */
+	over(): void;
+}
+
+/** What a line is drawn on. */
+export type DrawnOn = "paper" | "surface";
+export type SketchOpen = "papers" | "colour" | "pen" | null;
+
+export interface SketchState {
+	on: DrawnOn;
+	pencil: Pencil;
+	pages: readonly SketchPage[];
+	/** The one drawn on. */
+	page: number;
+	hidden: boolean;
+	/** The camera stands square to a paper. */
+	square: boolean;
+	/** The next tap puts a paper on what is tapped. */
+	placing: boolean;
+	looking: boolean;
+	keys: boolean;
+	canUndo: boolean;
+	canRedo: boolean;
+	penSeen: boolean;
+	pen: PenChoice;
+	fingersDraw: boolean;
+	said: string | null;
+	/** Why nothing is kept. */
+	problem: string | null;
+	bare: boolean;
+	open: SketchOpen;
+	/** The last line, made clean: for a moment it can be another. */
+	tidy: { name: string; also: string[] } | null;
+	/** How a line is made clean has not been found yet, and a few have been drawn. */
+	teach: boolean;
+}
+
+/** The least and the most a line is across, in pixels, and strong. */
+export const SIZES: readonly [number, number] = [1, 160];
+export const STRENGTHS: readonly [number, number] = [0.05, 1];
+/** The colours to start with. */
+export const COLOURS = [
+	"#23282f",
+	"#5b6470",
+	"#a4adb8",
+	"#fbfaf6",
+	"#b8493d",
+	"#d9803f",
+	"#ffcf6e",
+	"#5d8f4e",
+	"#2f7d86",
+	"#3f6fb0",
+	"#6b59a8",
+	"#c77f9b",
+] as const;
+
+const PENCIL_KEY = "roswaal.sketches.pencil";
+function keptPencil(): { pencil: Pencil; on: DrawnOn } {
+	const pencil: Pencil = { kind: "pencil", colour: COLOURS[0], size: 4, strong: 1 };
+	try {
+		const from = JSON.parse(localStorage.getItem(PENCIL_KEY) ?? "null");
+		if (from && /^#[0-9a-f]{6}$/.test(from.colour)) pencil.colour = from.colour;
+		if (from?.size > 0) pencil.size = between(from.size, ...SIZES);
+		if (from?.strong > 0) pencil.strong = between(from.strong, ...STRENGTHS);
+		return { pencil, on: from?.on === "surface" ? "surface" : "paper" };
+	} catch {
+		// Storage that refuses, or something else's: as it starts.
+		return { pencil, on: "paper" };
+	}
+}
+
+/** How long a line made clean can be changed for another shape, what an undo did is lit, and that is said, in milliseconds. */
+const TIDY_LASTS = 6000;
+const FLASH = 900;
+const STEP_SAID = 1600;
+/** How often a pen kept still is looked at while nothing shows of it. */
+const PEEK = 50;
+/** How much nearer a new paper is than what is seen, and how much before the paper one looks square at is seen, studs. */
+const BEFORE = 0.95;
+const CUT_BEFORE = 0.3;
+const seenBy = (eye: V3, back: V3): string => [...eye, ...back].join();
+/** The most lines an undo lights. */
+const LIT = 60;
+/** How much of the view a paper looked square at fills, across and up. */
+const ROOM: readonly [number, number] = [0.72, 0.8];
+
+export class SketchSession {
+	readonly hands: Hands;
+	private state: SketchState;
+	private readonly listeners = new Set<() => void>();
+	private readonly marks = new SketchMarks();
+	private readonly live = new LineRows();
+	private stroke: { line: SketchStroke; page: PencilPage; id: number } | null = null;
+	private pencil: Pencil;
+	private on: DrawnOn;
+	private pen: PenChoice;
+	private fingersDraw: boolean;
+	private heldOnce: boolean;
+	private over = false;
+	private untold = false;
+
+	constructor(
+		readonly book: SketchBook,
+		private readonly host: SketchHost,
+	) {
+		const { pen, fingers, held } = keptPen();
+		this.pen = pen;
+		this.fingersDraw = fingers;
+		this.heldOnce = held;
+		const { pencil, on } = keptPencil();
+		this.pencil = pencil;
+		this.on = on;
+		this.hands = new Hands({
+			capture: (id) => host.capture(id),
+			turn: (dx, dy) => {
+				this.square = null;
+				host.turn(dx, dy);
+			},
+			pan: (dx, dy) => host.pan(dx, dy),
+			zoom: (factor) => host.zoom(factor),
+			pose: () => host.pose(),
+			letGo: () => host.letGo(),
+			give: (id, type, at) => host.give(id, type, at),
+			onStick: (id) => host.onStick(id),
+			tool: () => "draw",
+			// The next tap is a place: until then every drag is the camera's.
+			looping: () => this.placing,
+			fingersDraw: () => this.fingersDraw,
+			take: () => false,
+			drag: () => undefined,
+			begin: (e) => this.begin(e),
+			draw: (samples) => this.draw(samples),
+			release: (e) => this.release(e),
+			beside: (on) => this.evened(on),
+			drop: () => this.drop(),
+			tap: (x, y) => this.tap(x, y),
+			hover: (at) => this.hover(at),
+			fingers: (count) => {
+				if (count === 2) this.step("undo");
+				if (count === 3) this.step("redo");
+			},
+			penSeen: () => {
+				penSeen.yes = true;
+				this.tell();
+			},
+		});
+		this.hands.pen = penSeen.yes;
+		const page = book.sketch.pages.find(({ id }) => id === book.page);
+		if (!page?.paper) book.page = this.papers.at(-1)?.id ?? 0;
+		this.state = this.stateNow();
+		this.unhear = book.subscribe(() => this.changed());
+		this.show();
+	}
+	private readonly unhear: () => void;
+
+	subscribe = (heard: () => void): (() => void) => {
+		this.listeners.add(heard);
+		return () => this.listeners.delete(heard);
+	};
+	getState = (): SketchState => this.state;
+
+	private stateNow(): SketchState {
+		const { book, hands, pen } = this;
+		return {
+			on: this.on,
+			pencil: this.pencil,
+			pages: book.sketch.pages,
+			page: book.page,
+			hidden: book.hidden,
+			square: this.square !== null,
+			placing: this.placing,
+			looking: hands.look,
+			keys: this.keys,
+			canUndo: book.canUndo,
+			canRedo: book.canRedo,
+			penSeen: hands.pen,
+			pen,
+			fingersDraw: this.fingersDraw,
+			said: this.said,
+			problem: book.problem,
+			bare: this.bare,
+			open: this.open,
+			tidy: this.tidied && namesOf(this.tidied.clean, this.tidied.shape),
+			teach: pen.hold && !this.heldOnce && lineCount(book.sketch) > 2,
+		};
+	}
+
+	private tell(): void {
+		if (this.over) return;
+		this.state = this.stateNow();
+		for (const heard of this.listeners) heard();
+	}
+
+	private said: string | null = null;
+	private saidTimer: ReturnType<typeof setTimeout> | undefined;
+	/** Said in the hint's place for a while. */
+	say(words: string, ms = 6000): void {
+		this.said = words;
+		clearTimeout(this.saidTimer);
+		this.saidTimer = setTimeout(() => {
+			this.said = null;
+			this.tell();
+		}, ms);
+		this.tell();
+	}
+
+	private get papers(): SketchPage[] {
+		return this.book.sketch.pages.filter(({ paper }) => paper);
+	}
+
+	// -- what the view shows ---------------------------------------------------------------------
+
+	/** The pages as they are now, to the view: a whole frame draws them. */
+	private show(): void {
+		const pages = this.book.pages(this.on === "paper");
+		const { stroke, live } = this;
+		this.host.show({ pages, live: stroke && { page: stroke.page, rows: live }, keeps: true });
+	}
+	/** What is shown is another. */
+	private changed(): void {
+		if (this.over) return;
+		this.show();
+		this.tell();
+	}
+
+	/** Shown again to a view made anew. */
+	again(): void {
+		this.show();
+	}
+
+	/** The view is about to draw: what the hand did since the last frame, in the line's rows. */
+	frame(): void {
+		if (this.over) return;
+		const { stroke, live, host } = this;
+		let ring: Parameters<SketchMarks["draw"]>[2]["still"] = null;
+		if (stroke) {
+			const { line } = stroke;
+			ring = this.restSoon(line);
+			if (!line.feed(live)) this.nothingThere();
+		}
+		this.lookAhead();
+		const shown = host.marked();
+		const { flashed } = this;
+		const left = flashed ? 1 - (performance.now() - flashed.since) / FLASH : 0;
+		if (left <= 0) this.flashed = null;
+		// Until it has faded, a frame more each time.
+		else host.redrawLine();
+		const { hovered } = this;
+		this.marks.draw(host.canvas(), host.shot(), {
+			hover:
+				shown && hovered && !stroke && !this.placing && !this.hands.look
+					? { ...hovered, wide: this.pencil.size }
+					: null,
+			still: ring,
+			flash: shown && flashed && left > 0 ? { ...flashed, left } : null,
+		});
+		if (!this.untold) return;
+		this.untold = false;
+		// Not within the frame: React draws its own.
+		queueMicrotask(() => this.tell());
+	}
+
+	// -- a line ------------------------------------------------------------------------------------
+
+	private begin(e: HandEvent): boolean {
+		const { book, host } = this;
+		if (this.open) this.setOpen(null);
+		this.tidied = null;
+		if (book.hidden) book.hide(false);
+		if (lineCount(book.sketch) >= SKETCH_MOST.lines) {
+			this.say(`${SKETCH_MOST.lines.toLocaleString("en-GB")} lines is the most.`);
+			return true;
+		}
+		const { eye, back } = host.look();
+		const page = this.on === "paper" ? this.sheetFor(e, eye) : this.loosePage();
+		if (!page) return false;
+		const shot = host.shot();
+		if (!shot) return false;
+		if (!page.paper) this.readDeep();
+		book.page = page.id;
+		const line = new SketchStroke(
+			{
+				eye,
+				back,
+				ray: (x, y) => host.ray(x, y),
+				pixel: (2 * shot.tan) / shot.height,
+				deep: () => this.deep,
+				corner: (x, y) => this.onCanvas(x, y),
+			},
+			page.paper,
+			this.pencil,
+			this.pen,
+			e.pointerType === "pen",
+		);
+		this.live.only([], this.pencil);
+		const own = { paper: page.paper && { ...page.paper, picked: true }, rows: this.live };
+		this.stroke = { line, page: own, id: page.id };
+		this.wide = e.pointerType === "touch";
+		this.show();
+		this.untold = true;
+		this.draw([e]);
+		return true;
+	}
+
+	/** The paper under the hand; one that faces it where there is none yet; null where it is beside them all. */
+	private sheetFor(e: HandEvent, eye: V3): SketchPage | null {
+		const { book } = this;
+		const under = paperUnder(book.sketch, book.page, eye, this.host.ray(e.clientX, e.clientY));
+		if (under || this.papers.some(({ hidden }) => !hidden)) return under;
+		return this.addPaper("facing");
+	}
+
+	/** The lines that lie in the place itself. */
+	private loosePage(): SketchPage {
+		const { book } = this;
+		const there = book.sketch.pages.find(({ paper }) => !paper);
+		if (there?.hidden) {
+			book.sketch = changedPage(book.sketch, there.id, (page) => ({ ...page, hidden: false }));
+			book.amend();
+		}
+		if (there) return { ...there, hidden: false };
+		const page: SketchPage = {
+			id: pageId(),
+			name: "On surfaces",
+			hidden: false,
+			paper: null,
+			layers: [newLayer()],
+		};
+		// Not a step: an undo of the first line leaves it, empty.
+		book.sketch = { pages: [page, ...book.sketch.pages] };
+		book.amend();
+		return page;
+	}
+
+	private draw(samples: readonly HandEvent[]): void {
+		const { stroke } = this;
+		if (!stroke) return;
+		for (const e of samples) {
+			const was = stroke.line.isClean;
+			stroke.line.even = e.shiftKey || this.beside;
+			stroke.line.hear(e);
+			if (was && !stroke.line.isClean) this.said = null;
+		}
+		this.host.redrawLine();
+	}
+
+	/** Every part of the hand's line that is done: a step, and its clean shape one more. */
+	private release(e: HandEvent): void {
+		const { stroke } = this;
+		if (!stroke) return;
+		if (!stroke.line.isClean) stroke.line.hear(e, true);
+		if (this.stroke !== stroke) return;
+		// What is seen is still being read back: it is put down once it is.
+		if (!stroke.page.paper && !this.deep) {
+			void this.reading?.then(() => this.put(stroke));
+			this.stroke = null;
+			return;
+		}
+		this.put(stroke);
+		this.stroke = null;
+		this.changed();
+	}
+
+	private put({ line, id }: NonNullable<SketchSession["stroke"]>): void {
+		if (this.over) return;
+		const { book } = this;
+		const lines = line.lines();
+		if (lines.length === 0) return this.nothingThere();
+		book.commit();
+		book.page = id;
+		book.sketch = withLines(book.sketch, id, (all) => [...all, ...lines]);
+		book.commit();
+		const clean = line.cleaned();
+		if (clean) {
+			this.said = null;
+			this.tidied = { clean, shape: clean.shape, id, line: lines[0] };
+			this.putTidied();
+			book.commit();
+			this.tidyLast();
+		} else {
+			const deaf = line.deaf && deafWords();
+			if (deaf) this.say(deaf, 12_000);
+		}
+		this.changed();
+	}
+
+	private drop(): void {
+		if (!this.stroke) return;
+		this.stroke = null;
+		this.said = null;
+		this.changed();
+	}
+
+	private nothingThere(): void {
+		this.stroke = null;
+		this.show();
+		this.said = null;
+		// Not within the frame that found it.
+		queueMicrotask(() => this.say("There is nothing there to draw on.", 2500));
+	}
+
+	// -- what is seen, read back: see deepShot.ts -----------------------------------------------------
+
+	private deep: DeepShot | null = null;
+	private seenFrom = "";
+	private reading: Promise<void> | null = null;
+
+	private readDeep(): void {
+		const { eye, back } = this.host.look();
+		const from = seenBy(eye, back);
+		if (this.seenFrom === from && (this.deep || this.reading)) return;
+		this.seenFrom = from;
+		this.deep = null;
+		const reading = this.host.deep().then((deep) => {
+			if (this.reading !== reading || this.over) return;
+			this.reading = null;
+			this.deep = deep;
+			if (deep) this.host.redrawLine();
+			else {
+				this.seenFrom = "";
+				this.drop();
+				this.say("This cannot be drawn on just now.", 2500);
+			}
+		});
+		this.reading = reading;
+	}
+
+	private lastFrom = "";
+	/** The next line puts a paper before what is seen: that is read once the camera rests. */
+	private lookAhead(): void {
+		if (this.on !== "paper" || this.stroke || this.papers.some(({ hidden }) => !hidden)) return;
+		const { eye, back } = this.host.look();
+		const from = seenBy(eye, back);
+		if (from === this.lastFrom) this.readDeep();
+		// Looked at again, though nothing else asks for a frame.
+		else this.host.redrawLine();
+		this.lastFrom = from;
+	}
+
+	/** While the camera stands square to a paper, how far into the view it is seen from: what stands before the paper is cut away. */
+	cut(): number | null {
+		const page = this.square && this.papers.find(({ id }) => id === this.book.page);
+		if (!page || !page.paper) return null;
+		const { eye, back } = this.host.look();
+		const n = outOf(page.paper);
+		if (dot(back, n) < 0.9995) return null;
+		return dot(sub(eye, page.paper.at), n) - CUT_BEFORE;
+	}
+
+	// -- a line kept still, made clean ------------------------------------------------------------------
+
+	private beside = false;
+	private wide = false;
+	private peeks: ReturnType<typeof setTimeout> | undefined;
+	private tidied: { clean: CleanLine; shape: CleanShape; id: number; line: SketchLine } | null =
+		null;
+	private tidyTimer: ReturnType<typeof setTimeout> | undefined;
+
+	/** The ring that shows the pen rests, where it may: looked at in every frame, and for one more while it may. */
+	private restSoon(line: SketchStroke) {
+		if (!line.resting) return null;
+		const full = line.rested(performance.now());
+		if (line.isClean) {
+			this.said = "Move to size and turn it.";
+			this.untold = true;
+			if (!this.heldOnce) {
+				this.heldOnce = true;
+				this.keepPen();
+			}
+			return null;
+		}
+		if (!line.resting) return null;
+		if (full > 0) {
+			const [x, y] = this.onCanvas(line.last.x, line.last.y);
+			this.host.redrawLine();
+			return { x, y, full, wide: this.wide };
+		}
+		clearTimeout(this.peeks);
+		this.peeks = setTimeout(() => this.host.redrawLine(), PEEK);
+		return null;
+	}
+
+	/** Shift, or another finger, held beside the shape: made even. Answers whether there is one. */
+	evened(on: boolean): boolean {
+		this.beside = on;
+		const line = this.stroke?.line;
+		if (!line?.isClean) return false;
+		line.even = on;
+		line.touched();
+		this.host.redrawLine();
+		return true;
+	}
+
+	private putTidied(): void {
+		const { tidied, book } = this;
+		if (!tidied) return;
+		const next = tidied.clean.line(tidied.shape);
+		const was = tidied.line;
+		tidied.line = next;
+		book.sketch = withLines(book.sketch, tidied.id, (all) =>
+			all.map((line) => (line === was ? next : line)),
+		);
+	}
+	private tidyLast(): void {
+		clearTimeout(this.tidyTimer);
+		this.tidyTimer = setTimeout(() => {
+			this.tidied = null;
+			this.tell();
+		}, TIDY_LASTS);
+	}
+	/** The last line another of what it may have been, by its name, or with null made even. */
+	tidyTo(name: string | null): void {
+		const { tidied, book } = this;
+		if (!tidied) return;
+		const other = tidied.clean.also.find((one) => one.name === name);
+		tidied.shape = other ? other.shape : perfected(tidied.shape);
+		this.putTidied();
+		book.amend();
+		this.tidyLast();
+		this.changed();
+	}
+	/** The hand's own line again. */
+	tidyUndo(): void {
+		this.tidied = null;
+		this.step("undo");
+	}
+
+	// -- papers -------------------------------------------------------------------------------------------
+
+	private placing = false;
+	private square: { from: SketchPose } | null = null;
+
+	private newPage(page: SketchPage): SketchPage {
+		const { book } = this;
+		book.commit();
+		book.sketch = withPage(book.sketch, page);
+		book.page = page.id;
+		book.commit();
+		this.on = "paper";
+		this.keepPencil();
+		return page;
+	}
+
+	addPaper(way: PaperWay): SketchPage | null {
+		const { host, book } = this;
+		const shot = host.shot();
+		if (!shot || book.sketch.pages.length >= SKETCH_MOST.pages) return null;
+		const { eye, back, target } = host.look();
+		let far = Math.max(1, -dot(sub(target, eye), back));
+		// Before all that is seen, so that nothing is in the way of the hand.
+		if (way === "facing" && this.deep && this.seenFrom === seenBy(eye, back))
+			far = between(this.deep.nearest(FACING) * BEFORE, far * 0.1, far);
+		const label = way === "facing" ? "View" : (PAPER_WAYS.find(([id]) => id === way)?.[1] ?? "");
+		const page = this.newPage(paperPage(book.sketch, label, paperAt(way, shot, far)));
+		this.changed();
+		return page;
+	}
+	/** The next tap puts one on what is tapped. */
+	placePaper(on: boolean): void {
+		this.placing = on;
+		if (on) this.setOpen(null);
+		this.tell();
+	}
+	private tap(x: number, y: number): void {
+		const { host, book } = this;
+		const { eye, back } = host.look();
+		if (!this.placing) {
+			const page = paperUnder(book.sketch, 0, eye, host.ray(x, y));
+			if (page && this.on === "paper") this.pickPage(page.id);
+			return;
+		}
+		this.placing = false;
+		this.readDeep();
+		const put = () => {
+			const spot = this.deep?.spot(...this.onCanvas(x, y));
+			if (!spot || this.over) {
+				if (this.deep) this.say("There is nothing there to put one on.", 2500);
+				return;
+			}
+			const far = -dot(sub(spot.p, eye), back);
+			this.newPage(paperPage(book.sketch, "Wall", paperOn(spot, far, scaled(back, -1))));
+			this.changed();
+		};
+		if (this.deep) put();
+		else void this.reading?.then(put);
+		this.tell();
+	}
+
+	pickPage(id: number): void {
+		const page = this.book.sketch.pages.find((one) => one.id === id);
+		if (!page?.paper) return;
+		this.on = "paper";
+		this.book.page = id;
+		this.changed();
+	}
+	hidePage(id: number): void {
+		this.change((sketch) => changedPage(sketch, id, (page) => ({ ...page, hidden: !page.hidden })));
+	}
+	renamePage(id: number, name: string): void {
+		const own = name.trim().slice(0, 100);
+		if (own) this.change((sketch) => changedPage(sketch, id, (page) => ({ ...page, name: own })));
+	}
+	removePage(id: number): void {
+		const { book } = this;
+		this.change((sketch) => withoutPage(sketch, id));
+		if (book.page === id) book.page = this.papers.at(-1)?.id ?? 0;
+		this.changed();
+	}
+	private change(how: (sketch: Sketch) => Sketch): void {
+		const { book } = this;
+		this.tidied = null;
+		book.commit();
+		book.sketch = how(book.sketch);
+		book.commit();
+		this.changed();
+	}
+
+	/** The camera square to the paper drawn on, all of it in view; and back to where it was. */
+	lookSquare(): void {
+		const { host, book, square } = this;
+		if (square) {
+			host.fly(square.from);
+			this.square = null;
+			return this.tell();
+		}
+		const page = this.papers.find(({ id }) => id === book.page) ?? this.papers.at(-1);
+		const shot = host.shot();
+		if (!page?.paper || !shot) return this.say("Add a paper first.", 2500);
+		this.square = { from: host.fly(squareTo(page.paper, shot, ROOM)) };
+		this.pickPage(page.id);
+	}
+
+	// -- what is set --------------------------------------------------------------------------------------
+
+	private keys = false;
+	/** A key has been pressed: they are shown on the buttons. */
+	keysOut(): void {
+		if (this.keys) return;
+		this.keys = true;
+		this.tell();
+	}
+	drawOn(on: DrawnOn): void {
+		this.on = on;
+		this.placing = false;
+		this.keepPencil();
+		this.changed();
+	}
+	setPencil(patch: Partial<Pencil>): void {
+		this.pencil = { ...this.pencil, ...patch };
+		this.tell();
+		if (this.hovered) this.host.redrawLine();
+	}
+	/** A size step by step, by its keys. */
+	wider(by: number, stronger = 1): void {
+		const { size, strong } = this.pencil;
+		this.setPencil({
+			size: between(Math.round(size * by * 10) / 10, ...SIZES),
+			strong: between(strong * stronger, ...STRENGTHS),
+		});
+		this.say(
+			stronger === 1
+				? `Size ${this.pencil.size}`
+				: `Strength ${Math.round(this.pencil.strong * 100)}%`,
+			STEP_SAID,
+		);
+	}
+	/** Let go of a slider or a key: kept in this browser. */
+	settle(): void {
+		this.keepPencil();
+	}
+	private keepPencil(): void {
+		const { colour, size, strong } = this.pencil;
+		try {
+			localStorage.setItem(PENCIL_KEY, JSON.stringify({ colour, size, strong, on: this.on }));
+		} catch {
+			// Storage that refuses: it lasts as long as the page.
+		}
+	}
+	setPen(patch: Partial<PenChoice>, fingers = this.fingersDraw): void {
+		this.pen = { ...this.pen, ...patch };
+		this.fingersDraw = fingers;
+		this.keepPen();
+		this.tell();
+	}
+	private keepPen(): void {
+		keepPen({ pen: this.pen, fingers: this.fingersDraw, held: this.heldOnce });
+	}
+
+	private open: SketchOpen = null;
+	setOpen(open: SketchOpen): void {
+		this.open = open;
+		if (open) this.bare = false;
+		this.tell();
+	}
+	private bare = false;
+	setBare(on: boolean): void {
+		this.bare = on;
+		if (on) this.open = null;
+		this.tell();
+	}
+	look(on: boolean): void {
+		this.hands.look = on;
+		this.tell();
+	}
+	hide(on: boolean): void {
+		this.book.hide(on);
+	}
+
+	private hovered: Hover | null = null;
+	private hover(at: Hover | null): void {
+		if (!at && !this.hovered) return;
+		const [x, y] = at ? this.onCanvas(at.x, at.y) : [0, 0];
+		this.hovered = at && { x, y, pen: at.pen };
+		this.host.redrawLine();
+	}
+
+	private onCanvas(x: number, y: number): [number, number] {
+		const box = this.host.canvas()?.getBoundingClientRect();
+		return [x - (box?.left ?? 0), y - (box?.top ?? 0)];
+	}
+
+	// -- steps ------------------------------------------------------------------------------------------------
+
+	private flashed: { lines: V3[][]; gone: boolean; since: number } | null = null;
+
+	step(which: "undo" | "redo"): void {
+		if (this.hands.cancel()) return;
+		this.tidied = null;
+		const { book } = this;
+		const was = book.step(which);
+		if (!was) return;
+		const now = book.sketch;
+		const [gone, come] = [linesGone(was, now), linesGone(now, was)];
+		const lit = (come.length > 0 ? come : gone).slice(0, LIT).map(({ page, line }) => {
+			const joints = lineJoints(line);
+			const places: V3[] = [];
+			for (let i = 0; i < joints.length; i += JOINT)
+				places.push(
+					page.paper
+						? onPaper(page.paper, joints[i], joints[i + 1])
+						: [joints[i], joints[i + 1], joints[i + 2]],
+				);
+			return places;
+		});
+		// A paper that came or went, by its edge.
+		const sheets = (a: Sketch, b: Sketch) =>
+			a.pages.filter((page) => page.paper && !b.pages.some(({ id }) => id === page.id));
+		const [lost, back] = [sheets(was, now), sheets(now, was)];
+		for (const { paper } of back.length > 0 ? back : lost) {
+			const corners = paper ? cornersOf(paper) : [];
+			lit.push([...corners, ...corners.slice(0, 1)]);
+		}
+		if (lit.length > 0)
+			this.flashed = {
+				lines: lit,
+				gone: come.length + back.length === 0,
+				since: performance.now(),
+			};
+		const many = (n: number, one: string) => (n === 1 ? one : `${n} ${one.toLowerCase()}s`);
+		const change = [gone.length, come.length];
+		const did =
+			lost.length + back.length > 0
+				? lost.length > 0
+					? `${many(lost.length, "Paper")} taken away`
+					: `${many(back.length, "Paper")} back`
+				: change[0] > 0 && change[1] > 0
+					? `Change ${which === "undo" ? "undone" : "made again"}`
+					: change[0] > 0
+						? `${many(change[0], "Line")} taken away`
+						: change[1] > 0
+							? `${many(change[1], "Line")} back`
+							: `Change ${which === "undo" ? "undone" : "made again"}`;
+		this.show();
+		this.say(did, STEP_SAID);
+	}
+
+	/** Esc: a line let go of, then what is out. False for none of them. */
+	letGo(): boolean {
+		if (this.hands.cancel()) return true;
+		if (this.placing) this.placePaper(false);
+		else if (this.hands.look) this.look(false);
+		else if (this.open) this.setOpen(null);
+		else if (this.square) this.lookSquare();
+		else return false;
+		return true;
+	}
+
+	close(): void {
+		this.host.over();
+	}
+
+	/** No more is drawn: what is unfinished in hand is dropped. */
+	end(): void {
+		if (this.over) return;
+		this.hands.cancel();
+		this.book.commit();
+		void this.book.keep();
+		this.over = true;
+		this.unhear();
+		this.marks.remove();
+		for (const timer of [this.saidTimer, this.peeks, this.tidyTimer]) clearTimeout(timer);
+		this.listeners.clear();
+	}
+}

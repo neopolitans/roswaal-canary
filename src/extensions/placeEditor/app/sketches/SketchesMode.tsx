@@ -1,0 +1,441 @@
+/**
+ * Sketching as a mode of its own, as Shapes is one: every panel of the place
+ * put away and the view edge to edge, the tools by the hand that draws, the
+ * line's size and Undo at the other's, and the way out at the top. What each
+ * does is the session's (`session.ts`).
+ */
+
+import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { ColourPicker } from "../../../../app/ColourPicker.jsx";
+import { hexOfRgb, rgbOfHexText } from "../../../../app/colourMath.js";
+import { cx } from "../../../../app/cx.js";
+import { Icon, type IconName } from "../../../../app/icons.jsx";
+import { useMedia } from "../../../../app/Popout.jsx";
+import { FINGER, KeyMark, PHONE, useAlone, useHand } from "../shapes/alone.jsx";
+import { PenSettings } from "../shapes/ShapesPanel.jsx";
+import { SizeSlider } from "../shapes/SideSliders.jsx";
+import { type SketchKey, sketchKeyFor } from "./gestures.js";
+import { PAPER_WAYS } from "./papers.js";
+import {
+	COLOURS,
+	SIZES,
+	type SketchOpen,
+	type SketchSession,
+	type SketchState,
+	STRENGTHS,
+} from "./session.js";
+
+/** What the hand can do now, in a line. */
+function hintOf(state: SketchState, finger: boolean): string {
+	const { placing, looking, hidden, on, pages, penSeen, fingersDraw } = state;
+	if (placing) return "Tap a wall, a floor or a part to put a paper on it.";
+	if (looking)
+		return finger ? "Drag to turn the view. Two fingers move it." : "Drag to turn the view.";
+	if (hidden) return "The sketches are hidden. Draw to show them.";
+	if (state.teach) return "Keep still at the end of a line to make it clean.";
+	if (on === "paper" && !pages.some(({ paper, hidden: away }) => paper && !away))
+		return "Draw, and a paper is put in front of you.";
+	const where = on === "paper" ? "Draw on the paper. " : "Draw on what is here. ";
+	if (penSeen && !fingersDraw)
+		return (
+			where +
+			(finger
+				? "One finger turns the view, two move it."
+				: "Pen button turns the view, with Shift moves it.")
+		);
+	return (
+		where +
+		(finger
+			? "Two fingers move the view, a tap of two undoes."
+			: "Space turns the view, Shift moves it.")
+	);
+}
+
+const SHEETS: Record<NonNullable<SketchOpen>, string> = {
+	papers: "Papers",
+	colour: "Colours",
+	pen: "Pen",
+};
+
+export function SketchesMode({ session }: { session: SketchSession }) {
+	const state = useSyncExternalStore(session.subscribe, session.getState);
+	const phone = useMedia(PHONE);
+	const finger = useMedia(FINGER);
+	const [hand, swap] = useHand();
+	useAlone();
+	const { open, looking, hidden, on, pencil } = state;
+	const keyed = !finger || state.penSeen || state.keys;
+
+	if (state.bare)
+		return (
+			<div className={cx("shapes-mode shapes-mode--bare", `shapes-mode--${hand}`)}>
+				<button
+					type="button"
+					className="shapes-show"
+					title="Show the tools (H)"
+					aria-label="Show the tools"
+					onClick={() => session.setBare(false)}
+				>
+					<Icon name="collapseContent" size={20} />
+				</button>
+			</div>
+		);
+
+	const round = (icon: IconName, label: string, title: string, run: () => void, down?: boolean) => (
+		<button
+			type="button"
+			className={cx("shapes-round", down && "on")}
+			title={title}
+			aria-label={label}
+			aria-pressed={down}
+			onClick={run}
+		>
+			<Icon name={icon} size={20} />
+		</button>
+	);
+	const drawer = (which: NonNullable<SketchOpen>) => () =>
+		session.setOpen(open === which ? null : which);
+	return (
+		<div
+			className={cx(
+				"shapes-mode",
+				`shapes-mode--${hand}`,
+				phone && "shapes-mode--phone",
+				finger && "shapes-mode--finger",
+				keyed && "shapes-mode--keyed",
+			)}
+		>
+			<div className="shapes-out" role="toolbar" aria-label="Out">
+				<button
+					type="button"
+					className="shapes-done"
+					title="Back to the place. The sketches stay (Enter)"
+					onClick={() => session.close()}
+				>
+					<Icon name="check" size={20} />
+					<span>Done</span>
+				</button>
+				{round(
+					hidden ? "eyeOff" : "eye",
+					hidden ? "Show the sketches" : "Hide the sketches",
+					`${hidden ? "Show" : "Hide"} the sketches (I)`,
+					() => session.hide(!hidden),
+				)}
+				{round("expandContent", "Hide the tools", "Hide everything but the drawing (H)", () =>
+					session.setBare(true),
+				)}
+				{round("vpBothSides", "Swap sides", "The tools on the other side", swap)}
+			</div>
+
+			<div className={cx("shapes-hand", open && "shapes-hand--open")}>
+				<div className="shapes-tools" role="toolbar" aria-label="Tools">
+					<Tool
+						keys="pencil"
+						label="Pencil"
+						title="Draw"
+						on={!looking && !state.placing}
+						run={() => {
+							session.look(false);
+							session.placePaper(false);
+						}}
+					>
+						<Icon name="shapesDraw" size={24} />
+					</Tool>
+					<Tool
+						keys="colour"
+						label="Colour"
+						title="The pencil's colour"
+						on={open === "colour"}
+						run={drawer("colour")}
+					>
+						<i className="shapes-dye" style={{ background: pencil.colour }} />
+					</Tool>
+				</div>
+				<ToolRow
+					session={session}
+					state={state}
+					onPapers={drawer("papers")}
+					onPen={drawer("pen")}
+				/>
+				{open && (
+					<section className="shapes-drawer" aria-label={SHEETS[open]}>
+						<header>
+							<b>{SHEETS[open]}</b>
+							<button type="button" className="tb" onClick={() => session.setOpen(null)}>
+								Done
+							</button>
+						</header>
+						{open === "papers" && <Papers session={session} state={state} />}
+						{open === "colour" && <Colours session={session} colour={pencil.colour} />}
+						{open === "pen" && (
+							<PenSettings
+								session={session}
+								state={state}
+								press="Press for darker"
+								tilt="Tilt to shade"
+							/>
+						)}
+					</section>
+				)}
+			</div>
+
+			<div className="shapes-side" role="group" aria-label="The pencil's size, and undo">
+				<SizeSlider
+					label="Size"
+					value={pencil.size}
+					range={SIZES}
+					unit=" pixels"
+					disabled={false}
+					onChange={(size) => session.setPencil({ size })}
+					onEnd={() => session.settle()}
+				/>
+				<SizeSlider
+					label="Strength"
+					value={pencil.strong}
+					range={STRENGTHS}
+					shown={(v) => `${Math.round(v * 100)}%`}
+					unit=""
+					disabled={false}
+					onChange={(strong) => session.setPencil({ strong })}
+					onEnd={() => session.settle()}
+				/>
+				{(
+					[
+						["undo", "Undo", "Undo (Ctrl+Z, or two fingers)", state.canUndo],
+						["redo", "Redo", "Redo (Ctrl+Y, or three fingers)", state.canRedo],
+					] as const
+				).map(([which, label, title, can]) => (
+					<button
+						key={which}
+						type="button"
+						className="shapes-step"
+						title={title}
+						aria-label={label}
+						disabled={!can}
+						onClick={() => session.step(which)}
+					>
+						<Icon name={which} size={24} />
+					</button>
+				))}
+				<button
+					type="button"
+					className={cx("shapes-step", looking && "on")}
+					title="Every drag turns the view, until pressed again (V)"
+					aria-label="View"
+					aria-pressed={looking}
+					onClick={() => session.look(!looking)}
+				>
+					<Icon name="instance" size={24} />
+					<KeyMark keys={sketchKeyFor("look")} />
+				</button>
+			</div>
+
+			<span
+				className={cx("shapes-hint", (state.said || state.problem) && "said")}
+				role="status"
+				key={on}
+			>
+				{state.said ?? state.problem ?? hintOf(state, finger)}
+			</span>
+		</div>
+	);
+}
+
+function Tool({
+	keys,
+	label,
+	title,
+	on,
+	run,
+	children,
+}: {
+	keys: SketchKey;
+	label: string;
+	title: string;
+	on: boolean;
+	run: () => void;
+	children: ReactNode;
+}) {
+	return (
+		<button
+			type="button"
+			className={cx("shapes-tool", on && "on")}
+			title={title}
+			aria-label={label}
+			aria-pressed={on}
+			aria-keyshortcuts={sketchKeyFor(keys)}
+			onClick={run}
+		>
+			{children}
+			<span>{label}</span>
+			<KeyMark keys={sketchKeyFor(keys)} />
+		</button>
+	);
+}
+
+/** Under the tools: what it is drawn on; and for a moment after a line was made clean, what else it may be. */
+function ToolRow({
+	session,
+	state,
+	onPapers,
+	onPen,
+}: {
+	session: SketchSession;
+	state: SketchState;
+	onPapers: () => void;
+	onPen: () => void;
+}) {
+	const chip = (
+		label: string,
+		title: string,
+		run: () => void,
+		{ on, keys }: { on?: boolean; keys?: SketchKey } = {},
+	) => (
+		<button
+			key={label}
+			type="button"
+			className={cx("shapes-chip shapes-chip--word", on && "on")}
+			title={title}
+			aria-pressed={on}
+			aria-keyshortcuts={keys && sketchKeyFor(keys)}
+			onClick={run}
+		>
+			<span>{label}</span>
+			{keys && <KeyMark keys={sketchKeyFor(keys)} />}
+		</button>
+	);
+	const { tidy, on, open } = state;
+	if (tidy)
+		return (
+			<div className="shapes-row" role="toolbar" aria-label="The shape">
+				{chip(tidy.name, "What the line was made", () => undefined, { on: true })}
+				{tidy.also.map((other) => chip(other, `Make it that`, () => session.tidyTo(other)))}
+				{chip("Perfect", "Make it even (Shift while it is held)", () => session.tidyTo(null))}
+				{chip("As drawn", "The line as you drew it", () => session.tidyUndo())}
+			</div>
+		);
+	return (
+		<>
+			<div className="shapes-row" role="toolbar" aria-label="What it is drawn on">
+				{chip("Paper", "Draw on a paper (G)", () => session.drawOn("paper"), {
+					on: on === "paper",
+				})}
+				{chip("Surface", "Draw on what is here (G)", () => session.drawOn("surface"), {
+					on: on === "surface",
+				})}
+				{chip("Pen", "What of the pen is used, and how long to keep still", onPen, {
+					on: open === "pen",
+				})}
+			</div>
+			{on === "paper" && (
+				<div className="shapes-row" role="toolbar" aria-label="Papers">
+					{chip("Papers", "Add a paper, or take one", onPapers, { on: open === "papers" })}
+					{chip(
+						state.square ? "Back" : "Square on",
+						state.square ? "Where you were" : "Look square at the paper",
+						() => session.lookSquare(),
+						{ on: state.square, keys: "square" },
+					)}
+				</div>
+			)}
+		</>
+	);
+}
+
+function Papers({ session, state }: { session: SketchSession; state: SketchState }) {
+	const papers = state.pages.filter(({ paper }) => paper);
+	return (
+		<div className="sketch-papers">
+			<div className="sketch-ways" role="group" aria-label="New paper">
+				{PAPER_WAYS.map(([way, label]) => (
+					<button key={way} type="button" className="tb" onClick={() => session.addPaper(way)}>
+						{label}
+					</button>
+				))}
+				<button type="button" className="tb" onClick={() => session.placePaper(true)}>
+					On a wall
+				</button>
+			</div>
+			{papers.map(({ id, name, hidden }) => {
+				const picked = id === state.page && state.on === "paper";
+				return (
+					<div key={id} className={cx("sketch-paper", picked && "on")}>
+						{picked ? (
+							<input
+								key={name}
+								aria-label="Name"
+								defaultValue={name}
+								onBlur={(e) => e.target.value !== name && session.renamePage(id, e.target.value)}
+								onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+							/>
+						) : (
+							<button type="button" className="sketch-name" onClick={() => session.pickPage(id)}>
+								{name}
+							</button>
+						)}
+						<button
+							type="button"
+							className="tb icon-only"
+							aria-label={hidden ? `Show ${name}` : `Hide ${name}`}
+							onClick={() => session.hidePage(id)}
+						>
+							<Icon name={hidden ? "eyeOff" : "eye"} size={18} />
+						</button>
+						<button
+							type="button"
+							className="tb icon-only"
+							aria-label={`Delete ${name}`}
+							onClick={() => session.removePage(id)}
+						>
+							<Icon name="remove" size={18} />
+						</button>
+					</div>
+				);
+			})}
+		</div>
+	);
+}
+
+function Colours({ session, colour }: { session: SketchSession; colour: string }) {
+	const [other, setOther] = useState<HTMLElement | null>(null);
+	const choose = (to: string) => {
+		session.setPencil({ colour: to });
+		session.settle();
+	};
+	const own = !COLOURS.some((one) => one === colour);
+	return (
+		<div className="sketch-colours">
+			{[...COLOURS, ...(own ? [colour] : [])].map((one) => (
+				<button
+					key={one}
+					type="button"
+					className={cx("sketch-colour", one === colour && "on")}
+					aria-label={`Colour ${one}`}
+					aria-pressed={one === colour}
+					style={{ background: one }}
+					onClick={() => choose(one)}
+				/>
+			))}
+			<button
+				type="button"
+				className="tb"
+				aria-haspopup="dialog"
+				onClick={(e) => setOther(e.currentTarget)}
+			>
+				Another…
+			</button>
+			{other && (
+				<ColourPicker
+					value={rgbOfHexText(colour) ?? [35, 40, 47]}
+					label="Pencil"
+					anchor={other}
+					onCancel={() => setOther(null)}
+					onCommit={(rgb) => {
+						setOther(null);
+						choose(hexOfRgb(rgb).toLowerCase());
+					}}
+				/>
+			)}
+		</div>
+	);
+}

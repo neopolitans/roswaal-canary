@@ -69,6 +69,8 @@ function vector3Of(v: string | undefined): number[] | undefined {
 
 /** The most letters of a sketch file: a few hundred thousand points. */
 const MOST_SKETCH = 24_000_000;
+/** Refused for what it is, and not to be asked again. */
+const SKETCHES_STAY = { code: "sketches-stay" };
 
 /** The farthest `GET /place/terrain/hit` walks, in studs: a hit is wanted near the camera. */
 const MOST_HIT_STUDS = 256;
@@ -341,11 +343,11 @@ export function placeEditorRoutes(
 			if (next !== null) {
 				const read = readSketch(next);
 				if ("problem" in read)
-					throw new HttpError(422, `The sketch cannot be kept: ${read.problem}.`);
+					throw new HttpError(422, `The sketch cannot be kept: ${read.problem}.`, SKETCHES_STAY);
 			}
 			const now = await readSketches(root, String(file));
 			if (typeof was !== "string" || was !== sketchMark(now))
-				throw new HttpError(409, "The sketches were changed in another window.");
+				throw new HttpError(409, "The sketches were changed in another window.", SKETCHES_STAY);
 			await writeSketches(root, kept, next);
 			return { mark: sketchMark(next) };
 		},

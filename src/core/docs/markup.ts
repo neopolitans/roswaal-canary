@@ -27,8 +27,8 @@ export type Inline = (
 };
 
 /**
- * `{{, or `Ctrl` + `S`}}`: words about keys, which a phone's reader is not
- * shown. Every renderer writes them with the class `docs-keyed`, and the
+ * `{{, or `Ctrl` + `S`}}`: words about keys, which a reader with no
+ * keyboard is not shown. Every renderer writes them with the class `docs-keyed`, and the
  * stylesheet leaves them out by the device the page is read for
  * (`docsDevice.ts`). What is left has to read well by itself.
  */

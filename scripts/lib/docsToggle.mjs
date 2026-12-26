@@ -15,11 +15,14 @@ export async function buildDocsToggle() {
 	return bundleBrowser([
 		'import { attachDocsToggles } from "./src/app/docsToggle.ts";',
 		'import { attachDeviceTabs } from "./src/app/docsDevice.ts";',
+		'import { watchKeyboard } from "./src/app/keyboard.ts";',
 		'import { attachWalkthroughs } from "./src/app/docsWalk.ts";',
 		'import { attachAttributions } from "./src/app/attributionsBrowser.ts";',
 		"attachDocsToggles(document);",
 		// The published site is the web app's, so a computer is its Desktop (Webapp).
 		"attachDeviceTabs(document, false);",
+		// Words about keys are for whoever has some to press.
+		"watchKeyboard();",
 		"attachWalkthroughs(document);",
 		// The Attributions page's browser: search, filters and the licence dialog.
 		"attachAttributions(document);",

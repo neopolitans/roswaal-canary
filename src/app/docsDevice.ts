@@ -69,8 +69,8 @@ export function rememberPick(devices: readonly Device[], own: Device): void {
 
 /**
  * Says on the page which device it is read for, the one picked or the
- * reader's own: a phone's leaves out the words about keys (`KEYED`,
- * core/docs/markup.ts), unless it has a keyboard.
+ * reader's own: a phone's and a tablet's leave out the words about keys
+ * (`KEYED`, core/docs/markup.ts) while there is no keyboard (`keyboard.ts`).
  */
 export function readFor(doc: Document, own: Device): void {
 	doc.documentElement.dataset.docsDevice = chosenDevice() ?? own;

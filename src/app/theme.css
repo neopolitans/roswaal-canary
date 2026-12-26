@@ -14988,8 +14988,8 @@ button.tb.danger {
 
 /* The reader's own screen's tab, marked so the page opening on a tab that is
    not the first one explains itself. */
-/* Words about keys, for a reader with none: docsDevice.ts. */
-:root[data-docs-device="phone"]:not([data-keyboard="here"]) .docs-keyed {
+/* Words about keys, for a reader with none: keyboard.ts, docsDevice.ts. */
+:root[data-keyboard="none"]:is([data-docs-device="phone"], [data-docs-device="tablet"]) .docs-keyed {
 	display: none;
 }
 
@@ -26846,7 +26846,7 @@ textarea.tb:where(:disabled) {
 	text-decoration: underline;
 }
 
-/* The Move and Rotate snaps: in the bar where there is room, behind a tile
+/* The Move and Rotate Snaps: in the bar where there is room, behind a tile
    where there is not. */
 .vp-bar .vp-snaps {
 	display: grid;

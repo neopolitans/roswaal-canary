@@ -189,7 +189,7 @@ export function rojoProjectsPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"`roswaal new`, **Create** on the start page and **New project…** in the editor make a project with `place.rbxl` unless you say not to: a new place, ready to build in. It has a 2048-stud `Baseplate` with its top at height 0, a 12-stud `SpawnLocation` standing on it at the centre, and a new place's usual sky, light and chat. " +
+					"`roswaal new`, **Create** on the start page and **New Project…** in the editor make a project with `place.rbxl` unless you say not to: a new place, ready to build in. It has a 2048-stud `Baseplate` with its top at height 0, a 12-stud `SpawnLocation` standing on it at the centre, and a new place's usual sky, light and chat. " +
 					"Roswaal writes it itself rather than copying Roblox Studio's Baseplate template. The Camera and the Terrain are made when the file is first opened there. `roswaal export` writes the " +
 					"project's scripts into it, with the folders they need. In the installed editor, " +
 					"**Choose…** beside New project's folder opens the system's folder dialog.",
@@ -207,10 +207,10 @@ export function rojoProjectsPage(): DocPage {
 				steps: [
 					{
 						text:
-							"Press **New node map** on the Project panel's Node maps heading, or right-click a " +
-							"folder and choose **New node map here**, then name the map.",
+							"Press **New Node Map** on the Project panel's Node maps heading, or right-click a " +
+							"folder and choose **New Node Map here**, then name the map.",
 						picture: [PROJECT_TREE_WALLY],
-						point: "New node map",
+						point: "New Node Map",
 					},
 					{
 						text:
@@ -242,7 +242,7 @@ export function rojoProjectsPage(): DocPage {
 					},
 					{
 						text:
-							"Press **Write project file**, or `Ctrl` + `S`. In Dynamic mode, saving the map " +
+							"Press **Write project file**{{, or `Ctrl` + `S`}}. In Dynamic mode, saving the map " +
 							"writes it.",
 						picture: [MAP_BAR],
 						point: "Write project file",
@@ -305,9 +305,9 @@ export function rojoProjectsPage(): DocPage {
 					"opens the map on the canvas: the DataModel on the left, and a wire from each node to " +
 					"what it holds. Pan, zoom and move nodes as on a graph. Their places are kept in the " +
 					"`.nodemap`, and **Realign** lays them out again. Selecting works as on a graph: " +
-					"drag on empty canvas for a marquee, Shift or Ctrl to add, `Ctrl` + `A` for " +
+					"drag on empty canvas for a marquee{{, Shift or Ctrl to add, `Ctrl` + `A` for " +
 					"everything, `A` to line it up, and Delete for the selection. `Ctrl` + `Z` undoes and " +
-					"`Ctrl` + `Y` redoes, in either. **List** draws rows, " +
+					"`Ctrl` + `Y` redoes, in either}}. **List** draws rows, " +
 					"with the switch that reads them from either end.",
 			},
 			{
@@ -355,7 +355,7 @@ export function rojoProjectsPage(): DocPage {
 				t: "p",
 				text:
 					"**Comments** frame nodes with a title and a note. They are kept in the `.nodemap` " +
-					"and never reach the project file. Press `C`, or pick Comment, to add one.",
+					"and never reach the project file. **Comment**{{, or `C`,}} adds one.",
 			},
 			{
 				t: "table",
@@ -404,7 +404,7 @@ export function rojoProjectsPage(): DocPage {
 				kind: "info",
 				text:
 					"In Dynamic mode a saved map rewrites its project file. **Write project file**, " +
-					"**Compile project** and `roswaal compile` also make the folders it syncs, and move " +
+					"**Compile Project** and `roswaal compile` also make the folders it syncs, and move " +
 					"a folder whose path you changed to the new path, with its graphs. A project file " +
 					"Roswaal did not write needs `--force`.",
 			},

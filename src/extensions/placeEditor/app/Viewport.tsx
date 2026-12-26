@@ -32,7 +32,7 @@ import { isHierarchyAction } from "../../../app/hierarchySelect.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
 import { type InsertAim, type InsertUnder, requestInsert } from "../../../app/insertObject.js";
 import { asMenuEntries, type InstanceAction, viewMenu } from "../../../app/instanceMenu.js";
-import { ifKeyed } from "../../../app/keyboardHere.js";
+import { ifKeyed, wordsHere } from "../../../app/keyboardHere.js";
 import { keyboardInset } from "../../../app/keyboardSettle.js";
 import { SIDE_SHEET } from "../../../app/MarkMenu.jsx";
 import { Menu, type MenuSheet } from "../../../app/Menu.jsx";
@@ -246,7 +246,7 @@ const TOOL_HINT: Record<Tool, string> = {
 	move: "drag an arrow to slide what is picked along it",
 	rotate: "drag a ring to turn what is picked about its pivot",
 	scale:
-		"drag a ball to resize: one part along its side, a model or several parts all together; Ctrl or Both sides moves both sides",
+		"drag a ball to resize: one part along its side, a model or several parts all together; {{Ctrl or }}Both Sides moves both sides at once",
 };
 /** Said by an editing tool while Enable Place Editing is off. */
 const EDITING_OFF = "Editing is off: turn on Enable Place Editing in Settings › Editing places";
@@ -560,7 +560,7 @@ function AddMenu({
 							run: () => insert("Part"),
 						},
 						{
-							label: "Add Instance…",
+							label: "Insert…",
 							icon: "plus",
 							title: "Pick a class to add, where you pressed",
 							run: () => insert(),
@@ -570,7 +570,7 @@ function AddMenu({
 				{
 					entries: [
 						{
-							label: "Insert model…",
+							label: "Insert Model…",
 							icon: "folderOpen",
 							title: "A .rbxm or .rbxmx file, where you pressed",
 							run: () => onInsertModel(menu.aim),
@@ -588,7 +588,7 @@ function AddMenu({
  * where a press kept what was picked. Copy as JSON writes within the tap
  * that chose it, as Safari asks.
  *
- * After Properties, the menu on empty space's Add Part, Add Instance… and Insert
+ * After Properties, the menu on empty space's Add Part, Insert… and Insert
  * model…, adding in the picked instance the press was on (`menu.under`),
  * where the press was. DataModel's tree adds them, asking to turn on Enable
  * Place Editing where it is off, and picks what it made.
@@ -931,7 +931,7 @@ export function SpeedField({
 		if (el && el !== document.activeElement) el.value = speedText(speed);
 	}, [speed]);
 	return (
-		<label className="vp-snap vp-speed-field" title={SPEED_TITLE}>
+		<label className="vp-snap vp-speed-field" title={speedTitle()}>
 			<span>Speed</span>
 			{typing ? (
 				<input
@@ -974,8 +974,8 @@ export function SpeedField({
 	);
 }
 
-const SPEED_TITLE =
-	"How fast the camera flies, with WASD or the move stick. Shift+scroll changes it too.";
+const speedTitle = () =>
+	`How fast the camera flies${ifKeyed(", with WASD. Shift+scroll changes it too")}.`;
 
 /** One of the bar's tiles: a large icon over its name, after Studio's compact bar. */
 export function Tile({
@@ -1226,7 +1226,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 									: state.editable
 										? id === "scale" && state.pivotEdit
 											? `${label}. Not while Edit Pivot is on: Move's arrows and Rotate's rings move and turn the pivot`
-											: `${hint(label, VIEW[id])}: ${TOOL_HINT[id]}`
+											: `${hint(label, VIEW[id])}: ${wordsHere(TOOL_HINT[id])}`
 										: `${label}. ${EDITING_OFF}`
 							}
 							role="radio"
@@ -1251,7 +1251,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				{state.tool === "scale" && state.editable && (
 					<Tile
 						icon="vpBothSides"
-						label="Both sides"
+						label="Both Sides"
 						title={`Scale moves both sides at once${ifKeyed(", as Ctrl does")}`}
 						on={state.scaleBoth}
 						aria-pressed={state.scaleBoth}
@@ -1371,7 +1371,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				/>
 				<Tile
 					icon="fit"
-					label="Fit all"
+					label="Fit All"
 					title={hint("Frame the whole place", VIEW.fit)}
 					onClick={() => controller.fitAll()}
 				/>
@@ -3919,7 +3919,7 @@ export function RenderPanel({
 						<>
 							<div className="place-group">
 								<RenderToolSwitch
-									label="Stats overlay"
+									label="Stats Overlay"
 									on={statsOverlay}
 									onChange={(on) => controller.setStatsOverlay(on)}
 								/>

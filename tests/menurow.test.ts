@@ -67,7 +67,7 @@ describe("a row by itself", () => {
 		["a small window", screen("mouse", 700, 900), 24],
 		["a strip of a window", screen("mouse", 1280, 380), 20],
 		["a monitor of 1920", screen("mouse", 1920, 1040), 32],
-		["a monitor of 2560", screen("mouse", 2560, 1320), 36],
+		["a monitor of 2560", screen("mouse", 2560, 1320), 40],
 		["a monitor of 3840", screen("mouse", 3840, 2000), 40],
 		["a pen on a laptop", screen("pen", 1440, 800), 44],
 		["a pen display", screen("pen", 2560, 1320), 48],

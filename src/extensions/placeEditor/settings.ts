@@ -683,9 +683,9 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 			{
 				key: "altClickSteps",
 				legacy: "altClickSteps",
-				title: "Alt-click steps into Models",
-				help: "Each Alt-click or long press goes one Model deeper. Off, it selects the part.",
-				detail: "Ctrl+Alt-click (Cmd+Option on a Mac) always adds the part.",
+				title: "Step into Models",
+				help: "Each long press{{ or Alt-click}} goes a Model deeper. Off, it picks the part.",
+				detail: "{{Ctrl+Alt-click (Cmd+Option on a Mac) always adds the part.}}",
 				type: "boolean",
 				default: false,
 				on: "On",
@@ -698,7 +698,7 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 		settings: [
 			{
 				key: "fitTerrain",
-				title: "Fit all includes Terrain",
+				title: "Fit All includes Terrain",
 				help: "Off, it frames your parts alone.",
 				type: "boolean",
 				default: true,

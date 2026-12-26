@@ -38,7 +38,7 @@ describe("the Dialog", () => {
 	it("draws a form's fields as Settings rows: few choices segmented, more as rows, checks as switches", () => {
 		const html = render({
 			kind: "form",
-			title: "New graph",
+			title: "New Graph",
 			message: "",
 			fields: [
 				{ id: "name", kind: "text", label: "Name", value: "Untitled" },

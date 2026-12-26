@@ -515,7 +515,7 @@ export const WHEEL_CHOICES: { value: WheelChoice; label: string; what: string }[
 	{
 		value: "pan",
 		label: "Pan",
-		what: "Pinch, or hold Ctrl or ⌘, to zoom.",
+		what: "Pinch{{, or hold Ctrl or ⌘,}} to zoom.",
 	},
 	{ value: "zoom", label: "Zoom", what: "Scroll sideways to pan." },
 ];

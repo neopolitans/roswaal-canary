@@ -43,6 +43,13 @@ export const keyboardHere = (): boolean => pressed || !touchScreenNow();
 /** Words about a key, where there is one to press: "" where there is not. */
 export const ifKeyed = (words: string): string => (keyboardHere() ? words : "");
 
+/**
+ * `{{, or hold Ctrl,}}` in a setting's words, as the docs write them
+ * (`KEYED`, core/docs/markup.ts): said where there is a key to press.
+ */
+export const wordsHere = (words: string): string =>
+	words.replace(/\{\{([\s\S]*?)\}\}/g, (_, said: string) => ifKeyed(said)).trim();
+
 function show(): void {
 	document.documentElement.dataset.keyboard = keyboardHere() ? "here" : "none";
 	for (const one of heard) one();

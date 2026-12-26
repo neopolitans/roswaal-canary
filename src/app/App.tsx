@@ -703,7 +703,7 @@ export function App() {
 	);
 	// Another project's place numbers its instances differently.
 	useEffect(() => setPlacePicked([]), [project?.root, setPlacePicked]);
-	// Add Instance…'s spot for a new part, in front of the 3D view's camera while
+	// Insert…'s spot for a new part, in front of the 3D view's camera while
 	// the place's view is open, or on what `aim` meets (the view's menu on empty
 	// space); none otherwise, and it is made where a fresh one is.
 	const placeViewOpen = placeDoc !== null;

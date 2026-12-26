@@ -104,6 +104,7 @@ import {
 import { attachHeldView } from "./heldView.js";
 import { InstanceBrowser } from "./InstanceBrowser.jsx";
 import { Icon } from "./icons.jsx";
+import { ifKeyed } from "./keyboardHere.js";
 import { GRID, LAYER, NODE, ZOOM } from "./layers.js";
 import { type Growth, NodeView, type PinDragState } from "./NodeView.jsx";
 import { configText, functionNameOf } from "./nodeConfig.js";
@@ -1952,7 +1953,7 @@ export function Canvas({
 											: coerces
 												? `${fromPin?.type ?? "any"} → ${toPin?.type ?? "any"}`
 												: (fromPin?.type ?? "any")) +
-											"\nShift-click or alt-click to disconnect" +
+											ifKeyed("\nShift-click or Alt-click to disconnect") +
 											"\nDouble-click to add a reroute knot"}
 									</title>
 								</path>

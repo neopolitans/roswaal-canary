@@ -6,7 +6,7 @@ import { type Action, actions } from "./action.js";
 /** Wherever one is. */
 export const APP = actions("any", {
 	find: {
-		name: "Find an action",
+		name: "Find an Action",
 		icon: "search",
 		words: ["search", "command", "what can I do"],
 		keys: ["Shift+Space", "F1"],
@@ -25,7 +25,7 @@ export const APP = actions("any", {
 		keys: ["?"],
 	},
 	projects: { name: "Projects", icon: "folderOpen", words: ["home", "open", "recent"], keys: [] },
-	newProject: { name: "New project", icon: "plus", words: ["start", "create"], keys: [] },
+	newProject: { name: "New Project", icon: "plus", words: ["start", "create"], keys: [] },
 	editor: { name: "Editor", icon: "graph", words: ["back to the editor"], keys: [] },
 	nodeDesign: {
 		name: "Node Design",
@@ -35,10 +35,10 @@ export const APP = actions("any", {
 	},
 	docs: { name: "Docs", icon: "document", words: ["help", "manual", "documentation"], keys: [] },
 	refresh: { name: "Refresh", icon: "refresh", words: ["reload", "read again"], keys: [] },
-	newGraph: { name: "New graph", icon: "newFile", words: ["script", "create"], keys: [] },
-	newMap: { name: "New node map", icon: "map", words: ["New map", "rojo", "create"], keys: [] },
+	newGraph: { name: "New Graph", icon: "newFile", words: ["script", "create"], keys: [] },
+	newMap: { name: "New Node Map", icon: "map", words: ["New map", "rojo", "create"], keys: [] },
 	compileAll: {
-		name: "Compile project",
+		name: "Compile Project",
 		icon: "folderCode",
 		words: ["Build project", "build everything", "compile all"],
 		keys: [],
@@ -93,12 +93,12 @@ export const MAP_MORE = actions("map", {
 
 export const PLACE_MORE = actions("place", {
 	tile: {
-		name: "Tiled duplicates",
+		name: "Tile",
 		icon: "tile",
-		words: ["Tile", "array", "repeat", "grid", "stairs", "ring"],
+		words: ["Tiled duplicates", "array", "repeat", "grid", "stairs", "ring"],
 		keys: [],
 	},
-	inPlace: { name: "Duplicate in place", icon: "duplicate", words: ["copy", "clone"], keys: [] },
+	inPlace: { name: "Duplicate in Place", icon: "duplicate", words: ["copy", "clone"], keys: [] },
 	children: { name: "Select Children", icon: "vpExplorer", words: ["inside"], keys: [] },
 	descendants: { name: "Select All Descendants", icon: "vpExplorer", words: ["inside"], keys: [] },
 	parent: { name: "Select Parent", icon: "vpExplorer", words: ["up", "what it is in"], keys: [] },
@@ -113,7 +113,7 @@ export const PLACE_MORE = actions("place", {
 	editModel: { name: "Edit as RBXM", icon: "instance", words: ["model", "open"], keys: [] },
 	box: { name: "Box", icon: "vpBox", words: ["box select", "marquee", "lasso"], keys: [] },
 	bothSides: {
-		name: "Both sides",
+		name: "Both Sides",
 		icon: "vpBothSides",
 		words: ["scale from the middle"],
 		keys: [],

@@ -67,6 +67,15 @@ export function rememberPick(devices: readonly Device[], own: Device): void {
 	}
 }
 
+/**
+ * Says on the page which device it is read for, the one picked or the
+ * reader's own: a phone's leaves out the words about keys (`KEYED`,
+ * core/docs/markup.ts), unless it has a keyboard.
+ */
+export function readFor(doc: Document, own: Device): void {
+	doc.documentElement.dataset.docsDevice = chosenDevice() ?? own;
+}
+
 /** The first tab for `device`, or -1 when none says it is. */
 export function pickTab(tabs: readonly { device?: readonly Device[] }[], device: Device): number {
 	return tabs.findIndex((tab) => tab.device?.includes(device) ?? false);
@@ -82,6 +91,7 @@ const devicesOf = (el: Element): Device[] =>
 export function attachDeviceTabs(doc: Document, local = false): void {
 	const own = readerDevice(doc.defaultView ?? window, local);
 	const groups = [...doc.querySelectorAll<HTMLElement>(".docs-tabs")];
+	readFor(doc, own);
 
 	const show = (device: Device) => {
 		for (const group of groups) {
@@ -115,6 +125,7 @@ export function attachDeviceTabs(doc: Document, local = false): void {
 				const devices = devicesOf(input);
 				if (devices.length === 0) return;
 				rememberPick(devices, own);
+				readFor(doc, own);
 				const picked = chosenDevice();
 				if (picked) show(picked);
 			});

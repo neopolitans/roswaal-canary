@@ -859,7 +859,7 @@ export function SculptOver({ session, controller }: Of & { controller: ViewportC
 					far={grid.far}
 					put={grid.put}
 					square={grid.square}
-					actions={{ next: SCULPT.pivot, square: SCULPT.square, away: SCULPT.grid }}
+					actions={{ next: SCULPT.nextPlane, square: SCULPT.square, away: SCULPT.grid }}
 					onNext={() => session.turnGrid()}
 					onFar={(far) => session.grid.setFar(far)}
 					onFree={() => session.grid.free()}

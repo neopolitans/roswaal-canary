@@ -36,8 +36,7 @@ export const ROW_TARGET = 44;
 function mouseRow(width: number, height: number): number {
 	if (height < 420) return 20;
 	if (height < 700 || width < 820) return 24;
-	if (height >= 1800 && width >= 3000) return 40;
-	if (height >= 1200 && width >= 2200) return 36;
+	if (height >= 1200 && width >= 2200) return 40;
 	return height >= 1000 && width >= 1800 ? 32 : 28;
 }
 

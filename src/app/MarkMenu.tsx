@@ -60,7 +60,7 @@ export function markSections(current: Page, actions: MarkMenuActions): MenuSecti
 					title: actions.onProjects ? undefined : "Already open",
 					run: actions.onProjects,
 				},
-				{ label: "New project…", icon: "plus", run: actions.onNewProject },
+				{ label: "New Project…", icon: "plus", run: actions.onNewProject },
 			],
 		},
 		{

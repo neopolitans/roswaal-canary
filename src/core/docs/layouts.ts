@@ -918,7 +918,7 @@ const folder = (label: string, depth: number, tone?: string, classIcon?: string)
 
 /** The demo project's tree, as the Project card lists it with Events open. */
 const DEMO_TREE: ToolbarItem[] = [
-	{ t: "treeSection", text: "Graphs", count: 1, add: "New graph" },
+	{ t: "treeSection", text: "Graphs", count: 1, add: "New Graph" },
 	folder("ReplicatedStorage", 0, "tree-folder-special", "ReplicatedStorage"),
 	folder("ServerScriptService", 0, "tree-folder-special", "ServerScriptService"),
 	folder("StarterPlayer", 0, "tree-folder-special", "StarterPlayer"),
@@ -931,7 +931,7 @@ const DEMO_TREE: ToolbarItem[] = [
 		tone: "nodescript",
 		current: true,
 	},
-	{ t: "treeSection", text: "Node maps", count: 1, add: "New node map" },
+	{ t: "treeSection", text: "Node maps", count: 1, add: "New Node Map" },
 	{ t: "treeRow", label: "Game", depth: 0, icon: "map", tone: "nodemap" },
 	{ t: "treeSection", text: "Output", count: 2, shut: true },
 	{ t: "treeSection", text: "Node packs", count: 1, shut: true },
@@ -943,7 +943,7 @@ function modesCluster(on: "editor" | "designer" | "docs", what: string) {
 	return { wrap: "mode-strip", items: [{ t: "modes", on } as ToolbarItem], name: "Modes", what };
 }
 const MODES_WHAT =
-	"Editor, Design and Docs, with a box behind the one you are in. A click switches this tab and keeps the editor as you left it; `Ctrl`-click or right-click opens a new tab.";
+	"Editor, Design and Docs, with a box behind the one you are in. A click switches this tab and keeps the editor as you left it{{; `Ctrl`-click or right-click opens a new tab}}.";
 const PROJECT_CLUSTER: ToolbarItem[] = [
 	{ t: "popout", icon: "layout" },
 	{ t: "icon", icon: "refresh" },
@@ -959,8 +959,8 @@ const COMPILE_CLUSTER: ToolbarItem[] = [
 	{ t: "popout", text: "Manual" },
 	{ t: "divider" },
 	// Their words fold to glyphs where the row is short, as on a tablet.
-	{ t: "button", text: "Compile project", narrowIcon: "build", collapsible: true },
-	{ t: "button", text: "Compile script", icon: "build", primary: true, collapsible: true },
+	{ t: "button", text: "Compile Project", narrowIcon: "build", collapsible: true },
+	{ t: "button", text: "Compile Script", icon: "build", primary: true, collapsible: true },
 ];
 /** Script analysis' button, with one warning, as the pictures' card has. */
 const analysisCluster = (what: string, label = true) => ({
@@ -1087,7 +1087,7 @@ export const EDITOR_LAYOUT: LayoutSpec = {
 				{
 					items: COMPILE_CLUSTER,
 					name: "Compiling",
-					what: "Manual or Dynamic, Compile project, and Compile script for the open graph.",
+					what: "Manual or Dynamic, Compile Project, and Compile Script for the open graph.",
 				},
 				{
 					items: WINDOWS_CLUSTER,
@@ -1188,7 +1188,7 @@ export const EDITOR_LAYOUT_TOUCH: LayoutSpec = {
 				{
 					items: COMPILE_CLUSTER,
 					name: "Compiling",
-					what: "As on a computer, the two compile buttons as their glyphs. Held upright, only Compile script stays.",
+					what: "As on a computer, the two compile buttons as their glyphs. Held upright, only Compile Script stays.",
 				},
 				{
 					items: TOUCH_WINDOWS_CLUSTER,
@@ -1273,7 +1273,7 @@ export const EDITOR_LAYOUT_PHONE: LayoutSpec = {
 				analysisCluster("Its glyph and count; tap it for the card.", false),
 				{
 					items: [{ t: "icon", icon: "build", primary: true }],
-					name: "Compile script",
+					name: "Compile Script",
 					what: "As its icon.",
 				},
 				{

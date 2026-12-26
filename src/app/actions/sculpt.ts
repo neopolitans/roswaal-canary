@@ -39,9 +39,9 @@ export const SCULPT = actions(
 		turn: { name: "Rotate", icon: "vpRotate", words: ["turn", "spin"], keys: ["3"] },
 		size: { name: "Scale", icon: "vpScale", words: ["resize", "size"], keys: ["4"] },
 		pivot: {
-			name: "Pivot, or the grid another way",
+			name: "Edit Pivot",
 			icon: "vpPivot",
-			words: ["pivot", "next plane"],
+			words: ["Pivot", "origin", "centre"],
 			keys: ["P"],
 		},
 		draw: { name: "Draw", icon: "shapesDraw", words: ["line", "path", "rope"], keys: ["5"] },
@@ -51,6 +51,13 @@ export const SCULPT = actions(
 		colour: SHARED.colour,
 		loop: { name: "Loop", icon: "shapesLoop", words: ["closed", "join the ends"], keys: ["L"] },
 		grid: { name: "Grid", icon: "tileGrid", words: ["plane", "flat"], keys: ["G"] },
+		// No key of its own: P is Pivot, and this has its button with the grid.
+		nextPlane: {
+			name: "Next Plane",
+			icon: "tileGrid",
+			words: ["grid another way", "turn the grid"],
+			keys: [],
+		},
 		square: {
 			name: "Look square at the grid",
 			icon: "vpAxes",

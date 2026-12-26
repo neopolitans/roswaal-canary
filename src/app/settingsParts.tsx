@@ -9,6 +9,7 @@
 import { createContext, type ReactNode, useContext, useId, useState } from "react";
 
 import { Icon } from "./icons.jsx";
+import { useKeyboardHere, wordsHere } from "./keyboardHere.js";
 
 /**
  * What the search box holds, and whether the page being drawn matched it by
@@ -75,8 +76,8 @@ export function InfoButton({
  */
 export function Row({
 	label,
-	help,
-	detail,
+	help: helpWritten,
+	detail: detailWritten,
 	children,
 	changed,
 	onReset,
@@ -96,6 +97,10 @@ export function Row({
 	const { query, page } = useContext(Search);
 	const [open, setOpen] = useState(false);
 	const detailId = useId();
+	// Drawn again when a keyboard is found.
+	useKeyboardHere();
+	const help = wordsHere(helpWritten);
+	const detail = detailWritten && wordsHere(detailWritten);
 	if (query && !page && !matches(query, label, help, detail ?? "")) return null;
 	return (
 		<div className={changed ? "setting is-changed" : "setting"} data-setting={setting}>

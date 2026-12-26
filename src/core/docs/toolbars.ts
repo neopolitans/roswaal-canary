@@ -1391,8 +1391,8 @@ function modes(on: "editor" | "designer" | "docs", note = ""): ToolbarItem {
 		what:
 			"The three modes, with a box behind the one you are in. A click switches this tab, " +
 			"and the editor is kept just as you left it — its tabs, where you were looking, " +
-			"and the Code panel — while Node Design or the docs is in front. `Ctrl`-click, " +
-			"or right-click, opens a mode in a new tab." +
+			"and the Code panel — while Node Design or the docs is in front.{{ `Ctrl`-click, " +
+			"or right-click, opens a mode in a new tab.}}" +
 			note,
 	};
 }
@@ -1482,21 +1482,21 @@ export const EDITOR_BAR: ToolbarSpec = {
 				{ t: "divider" },
 				{
 					t: "button",
-					text: "Compile project",
+					text: "Compile Project",
 					narrowIcon: "build",
 					collapsible: true,
-					name: "Compile project",
+					name: "Compile Project",
 					what: "Compiles every graph and node map in the project.",
 				},
 				{
 					t: "button",
-					text: "Compile script",
+					text: "Compile Script",
 					icon: "build",
 					collapsible: true,
 					primary: true,
-					name: "Compile script",
+					name: "Compile Script",
 					what:
-						"Compiles the open graph alone — `Ctrl` + `S`. With a node map open it is " +
+						"Compiles the open graph alone{{ — `Ctrl` + `S`}}. With a node map open it is " +
 						"**Write project file**.",
 				},
 			],
@@ -1509,7 +1509,7 @@ export const EDITOR_BAR: ToolbarSpec = {
 					name: "Export",
 					what:
 						"The project as a zip, or its place alone, as `.rbxl` or `.rbxlx`. " +
-						"`Ctrl` + `Shift` + `E` opens it too. See [Editing a place](editing-a-place).",
+						"{{`Ctrl` + `Shift` + `E` opens it too. }}See [Editing a place](editing-a-place).",
 				},
 				{
 					t: "icon",
@@ -1578,15 +1578,15 @@ export const GRAPH_BAR: ToolbarSpec = {
 					name: "Refactor",
 					what:
 						"Opens the Refactor panel: Realign, Split into rows, A Get per reader and " +
-						"Share Gets. `Ctrl` + `Shift` + `L` realigns without it.",
+						"Share Gets.{{ `Ctrl` + `Shift` + `L` realigns without it.}}",
 				},
 				{
 					t: "icon",
 					icon: "terminal",
 					name: "Preview Luau",
 					what:
-						"The Luau this graph produced, picked out of the generated file — `P` does " +
-						"the same. With nodes selected it shows just what they compiled to.",
+						"The Luau this graph produced, picked out of the generated file{{ — `P` does " +
+						"the same}}. With nodes selected it shows just what they compiled to.",
 				},
 			],
 		},
@@ -1661,7 +1661,7 @@ export const GRAPH_SETTINGS: ToolbarSpec = {
 export const MAP_BAR: ToolbarSpec = {
 	id: "map-bar",
 	title: "With a node map open",
-	summary: "The map's tab, its tools, and Write project file where Compile script would be.",
+	summary: "The map's tab, its tools, and Write project file where Compile Script would be.",
 	chrome: "float",
 	groups: [
 		{
@@ -1710,7 +1710,7 @@ export const MAP_BAR: ToolbarSpec = {
 			items: [
 				{ t: "popout", text: "Manual" },
 				{ t: "divider" },
-				{ t: "button", text: "Compile project" },
+				{ t: "button", text: "Compile Project" },
 				{
 					t: "button",
 					text: "Write project file",
@@ -1718,7 +1718,7 @@ export const MAP_BAR: ToolbarSpec = {
 					primary: true,
 					name: "Write project file",
 					what:
-						"Writes the map into the Rojo project file — `Ctrl` + `S`. See " +
+						"Writes the map into the Rojo project file{{ — `Ctrl` + `S`}}. See " +
 						"[Rojo projects and node maps](rojo-projects).",
 				},
 			],
@@ -1750,13 +1750,13 @@ export const CANVAS_STRIP: ToolbarSpec = {
 					t: "icon",
 					icon: "undo",
 					name: "Undo",
-					what: "As `Ctrl` + `Z`. On a touch screen, a two-finger tap does the same.",
+					what: "Takes back the last change{{, as `Ctrl` + `Z` does}}. On a touch screen, a two-finger tap does the same.",
 				},
 				{
 					t: "icon",
 					icon: "redo",
 					name: "Redo",
-					what: "As `Ctrl` + `Y`. On a touch screen, a three-finger tap does the same.",
+					what: "Makes it again{{, as `Ctrl` + `Y` does}}. On a touch screen, a three-finger tap does the same.",
 				},
 				{ t: "divider" },
 				{ t: "icon", icon: "fit", name: "Fit", what: "The whole graph, in the window." },
@@ -1840,7 +1840,7 @@ export const DESIGNER_BAR: ToolbarSpec = {
 					name: "Save",
 					where: "With a node open",
 					what:
-						"Into the pack — `Ctrl` + `S`. Off while there are problems; it reads " +
+						"Into the pack{{ — `Ctrl` + `S`}}. Off while there are problems; it reads " +
 						"**Saved** once it is.",
 				},
 			],
@@ -1904,7 +1904,7 @@ export const DOCS_BAR: ToolbarSpec = {
 					icon: "search",
 					name: "Search the docs",
 					what:
-						"Every page and every node — `Ctrl` + `K` opens the same search. In a narrow " +
+						"Every page and every node{{ — `Ctrl` + `K` opens the same search}}. In a narrow " +
 						"window a **Contents** button follows it, for the contents as a drawer.",
 				},
 			],
@@ -1991,21 +1991,21 @@ export const EDITOR_BAR_BROWSER: ToolbarSpec = {
 				{ t: "divider" },
 				{
 					t: "button",
-					text: "Compile project",
+					text: "Compile Project",
 					narrowIcon: "build",
 					collapsible: true,
-					name: "Compile project",
+					name: "Compile Project",
 					what:
 						"Compiles every graph and node map. The generated `.luau` appears in the " +
 						"tree beside each graph, to read or copy out.",
 				},
 				{
 					t: "button",
-					text: "Compile script",
+					text: "Compile Script",
 					icon: "build",
 					collapsible: true,
 					primary: true,
-					...as(EDITOR_BAR, "Compile script"),
+					...as(EDITOR_BAR, "Compile Script"),
 				},
 			],
 		},
@@ -2060,7 +2060,7 @@ export const DOCS_SITE_BAR: ToolbarSpec = {
 					text: "Search the docs",
 					icon: "search",
 					name: "Search the docs",
-					what: "Every page and every node; `Ctrl` + `K` opens the same search.",
+					what: "Every page and every node{{; `Ctrl` + `K` opens the same search}}.",
 				},
 			],
 		},
@@ -2201,7 +2201,7 @@ export const VARIABLES_PANEL: ToolbarSpec = {
 					name: "Variables",
 					what:
 						"Values the whole script can read and write. **Add** makes one; drag it onto the " +
-						"canvas for a Get, or hold `Ctrl` while you drop for a Set.",
+						"canvas for a Get{{, or hold `Ctrl` while you drop for a Set}}.",
 				},
 				{ t: "row", label: "Accumulator", trailing: "number", swatch: "number" },
 				{ t: "row", label: "MaxTanks", trailing: "number", swatch: "number", badge: "const" },
@@ -2212,7 +2212,7 @@ export const VARIABLES_PANEL: ToolbarSpec = {
 					what:
 						"The Declare Locals and named results this graph can see, each typed as its value " +
 						"is. A local exists inside the block that declared it, so the list changes with " +
-						"the graph you are looking at. Double-click one, or `Ctrl` + click it, to go to its node.",
+						"the graph you are looking at. Double-click one{{, or `Ctrl` + click it,}} to go to its node.",
 				},
 				{ t: "row", label: "restores", trailing: "{ [Model]: Restore }", swatch: "table" },
 				{ t: "row", label: "EXIT", trailing: "string", swatch: "string", badge: "const" },
@@ -2396,7 +2396,7 @@ export const EDITOR_BAR_TABLET: ToolbarSpec = {
 					t: "icon",
 					icon: "build",
 					primary: true,
-					...as(EDITOR_BAR_BROWSER, "Compile script", "Held upright, it is its icon."),
+					...as(EDITOR_BAR_BROWSER, "Compile Script", "Held upright, it is its icon."),
 				},
 			],
 		},
@@ -2416,8 +2416,8 @@ export const EDITOR_BAR_TABLET: ToolbarSpec = {
 					name: "More",
 					where: "the last icon on the row",
 					what:
-						"The rest of the row: **Manual | Dynamic**, **Compile project**, **Refresh**, " +
-						"**New graph**, **New node map** and **Settings**.",
+						"The rest of the row: **Manual | Dynamic**, **Compile Project**, **Refresh**, " +
+						"**New Graph**, **New Node Map** and **Settings**.",
 				},
 			],
 		},
@@ -2430,7 +2430,7 @@ export const EDITOR_BAR_PHONE: ToolbarSpec = {
 	device: "phone",
 	title: "The editor's top row, on a phone",
 	summary:
-		"The mark, the open graph's tab, Analysis, Compile script and More. The Project and Inspector " +
+		"The mark, the open graph's tab, Analysis, Compile Script and More. The Project and Inspector " +
 		"buttons are on the bar along the bottom.",
 	chrome: "float",
 	groups: [
@@ -2482,7 +2482,7 @@ export const EDITOR_BAR_PHONE: ToolbarSpec = {
 					t: "icon",
 					icon: "build",
 					primary: true,
-					...as(EDITOR_BAR_BROWSER, "Compile script", "As its icon."),
+					...as(EDITOR_BAR_BROWSER, "Compile Script", "As its icon."),
 				},
 			],
 		},
@@ -2523,9 +2523,9 @@ export const MORE_MENU_PHONE: ToolbarSpec = {
 				},
 				{
 					t: "button",
-					text: "Compile project",
+					text: "Compile Project",
 					icon: "build",
-					...as(EDITOR_BAR_BROWSER, "Compile project"),
+					...as(EDITOR_BAR_BROWSER, "Compile Project"),
 				},
 			],
 		},
@@ -2580,18 +2580,18 @@ export const MORE_MENU_PHONE: ToolbarSpec = {
 				{ t: "button", text: "Refresh", icon: "refresh", ...as(EDITOR_BAR_BROWSER, "Refresh") },
 				{
 					t: "button",
-					text: "New graph",
+					text: "New Graph",
 					icon: "newFile",
-					name: "New graph",
+					name: "New Graph",
 					what:
 						"A new `.nodescript`: one Script, LocalScript or ModuleScript, in the folder you " +
 						"last chose in the Project panel.",
 				},
 				{
 					t: "button",
-					text: "New node map",
+					text: "New Node Map",
 					icon: "map",
-					name: "New node map",
+					name: "New Node Map",
 					what:
 						"A new map of where things live in the DataModel, in the folder you last chose. " +
 						"See [Rojo projects and node maps](rojo-projects).",
@@ -2837,7 +2837,7 @@ export const DOCS_SITE_BAR_TOUCH: ToolbarSpec = {
 					t: "icon",
 					icon: "search",
 					name: "Search",
-					what: "The search `Ctrl` + `K` opens, for a screen with no keyboard.",
+					what: "Searches every page and every node{{, as `Ctrl` + `K` does}}.",
 				},
 			],
 		},
@@ -2971,7 +2971,7 @@ export const PROJECT_TREE_WALLY: ToolbarSpec = {
 	groups: [
 		{
 			items: [
-				{ t: "treeSection", text: "Graphs", count: 4, add: "New graph" },
+				{ t: "treeSection", text: "Graphs", count: 4, add: "New Graph" },
 				{
 					t: "treeRow",
 					label: "ReplicatedStorage",
@@ -2985,8 +2985,8 @@ export const PROJECT_TREE_WALLY: ToolbarSpec = {
 					t: "treeSection",
 					text: "Node maps",
 					count: 1,
-					add: "New node map",
-					name: "New node map",
+					add: "New Node Map",
+					name: "New Node Map",
 					what: "On the Node maps heading: a new node map at the top of the graphs.",
 				},
 				{ t: "treeRow", label: "Game", depth: 0, icon: "map", tone: "nodemap" },
@@ -3081,7 +3081,7 @@ export const PROJECT_TREE_NEW: ToolbarSpec = {
 	groups: [
 		{
 			items: [
-				{ t: "treeSection", text: "Graphs", count: 1, add: "New graph" },
+				{ t: "treeSection", text: "Graphs", count: 1, add: "New Graph" },
 				{
 					t: "treeRow",
 					label: "ServerScriptService",
@@ -3100,7 +3100,7 @@ export const PROJECT_TREE_NEW: ToolbarSpec = {
 					tone: "tree-folder-plain",
 					hover: true,
 					actions: ["newFile", "newFolder"],
-					name: "New graph and New folder",
+					name: "New Graph and New Folder",
 					what: "On the graph or folder you point at: a new graph, or a new folder, in that folder. The folder stays open or shut as it was.",
 				},
 				{ t: "treeRow", label: "Main", depth: 2, icon: "document", tone: "nodescript" },
@@ -3548,12 +3548,12 @@ export const PROPERTIES_PANEL: ToolbarSpec = (() => {
 							...(p.name === "Anchored"
 								? {
 										name: "A property",
-										what: "Drag it onto a graph for a Get Member. Hold `Ctrl` as you drop for Set Property.",
+										what: "Drag it onto a graph for a Get Member.{{ Hold `Ctrl` as you drop for Set Property.}}",
 									}
 								: category === "Attributes"
 									? {
 											name: "An attribute",
-											what: "Drag it for Get Attribute, or Set Attribute with `Ctrl`.",
+											what: "Drag it for Get Attribute{{, or Set Attribute with `Ctrl`}}.",
 										}
 									: {}),
 						},
@@ -3749,49 +3749,54 @@ export const ACTION_ROW: ToolbarSpec = {
 					t: "icon",
 					icon: "undo",
 					name: "Undo",
-					what: "As `Ctrl` + `Z`. Greyed when there is nothing to undo.",
+					what: "Takes back the last change{{, as `Ctrl` + `Z` does}}. Greyed when there is nothing to undo.",
 				},
-				{ t: "icon", icon: "redo", name: "Redo", what: "As `Ctrl` + `Y`." },
+				{
+					t: "icon",
+					icon: "redo",
+					name: "Redo",
+					what: "Makes it again{{, as `Ctrl` + `Y` does}}.",
+				},
 				{
 					t: "icon",
 					icon: "straighten",
 					name: "Align",
-					what: "Lines the selection up on the node picked first, as `A` does.",
+					what: "Lines the selection up on the node picked first{{, as `A` does}}.",
 					where: "Two or more selected",
 				},
 				{
 					t: "icon",
 					icon: "copy",
 					name: "Copy",
-					what: "As `Ctrl` + `C`.",
+					what: "Copies what is selected{{, as `Ctrl` + `C` does}}.",
 					where: "Something selected",
 				},
 				{
 					t: "icon",
 					icon: "cut",
 					name: "Cut",
-					what: "As `Ctrl` + `X`.",
+					what: "Takes it out, to paste elsewhere{{, as `Ctrl` + `X` does}}.",
 					where: "Something selected",
 				},
 				{
 					t: "icon",
 					icon: "duplicate",
 					name: "Duplicate",
-					what: "As `Ctrl` + `D`.",
+					what: "A copy beside it{{, as `Ctrl` + `D` makes}}.",
 					where: "Something selected",
 				},
 				{
 					t: "icon",
 					icon: "remove",
 					name: "Delete",
-					what: "As `Delete`.",
+					what: "Removes what is selected{{, as `Delete` does}}.",
 					where: "Something selected",
 				},
 				{
 					t: "icon",
 					icon: "paste",
 					name: "Paste",
-					what: "As `Ctrl` + `V`, where the graph was last touched.",
+					what: "Puts it where the graph was last touched{{, as `Ctrl` + `V` does}}.",
 					where: "Something copied",
 				},
 			],

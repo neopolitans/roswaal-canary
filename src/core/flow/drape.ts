@@ -262,9 +262,9 @@ export class Draper {
 	private settled = 0;
 	/** The last of the steps is where the pen is, and goes when it moves on. */
 	private loose = false;
-	/** How many raw points were used up, the last of them, and how far past the last step that is. */
-	private used = 0;
-	private last: DrawnPoint | null = null;
+	/** The raw points used up; for each how many steps there were by then, and how far past the last of those it is. */
+	private raw: DrawnPoint[] = [];
+	private marks: { steps: number; over: number }[] = [];
 	private over = 0;
 	/** The steps that are points of the line. */
 	private knots: number[] = [0];
@@ -306,15 +306,13 @@ export class Draper {
 	// ---- the steps
 
 	private take(points: readonly DrawnPoint[]): void {
-		const last = this.last?.p;
-		const same = (p: Vec | undefined) => !!p && !!last && p.every((v, q) => v === last[q]);
-		if (this.used > 0 && !same(points[this.used - 1]?.p)) this.clear();
 		if (this.loose) this.steps.pop();
 		this.loose = false;
+		this.backTo(points);
 		const { step } = this.size;
-		for (; this.used < points.length; this.used++) {
-			const next = points[this.used];
-			const from = this.last;
+		for (let i = this.raw.length; i < points.length; i++) {
+			const next = points[i];
+			const from = this.raw[i - 1];
 			if (!from) this.push(next, next, 0);
 			else {
 				const far = long(sub(next.p, from.p));
@@ -326,22 +324,43 @@ export class Draper {
 					this.over = 0;
 				}
 			}
-			this.last = next;
+			this.raw.push(next);
+			this.marks.push({ steps: this.steps.length, over: this.over });
 			// No further ahead of what is settled than it must be, as that is what the line may cross.
 			if (this.steps.length - this.settled > this.behind * 2) this.work();
 		}
-		if (this.last && this.over > 1e-6) {
-			this.push(this.last, this.last, 0);
+		const last = this.raw[this.raw.length - 1];
+		if (last && this.over > 1e-6) {
+			this.push(last, last, 0);
 			this.loose = true;
 		}
 		this.work();
 	}
 
+	/** Goes back to the last of the points used up that is still as it was: steadied, the last few of a line may move each time. */
+	private backTo(points: readonly DrawnPoint[]): void {
+		const { raw } = this;
+		let same = 0;
+		while (same < Math.min(raw.length, points.length) && alike(raw[same], points[same])) same++;
+		if (same === raw.length) return;
+		const mark = this.marks[same - 1];
+		if (!mark || mark.steps <= this.settled) {
+			this.clear();
+			return;
+		}
+		this.steps.length = mark.steps;
+		this.over = mark.over;
+		raw.length = same;
+		this.marks.length = same;
+		while (this.knots.length > 1 && this.knots[this.knots.length - 1] >= mark.steps)
+			this.knots.pop();
+	}
+
 	private clear(): void {
 		this.steps = [];
 		this.settled = 0;
-		this.used = 0;
-		this.last = null;
+		this.raw = [];
+		this.marks = [];
 		this.over = 0;
 		this.loose = false;
 		this.knots = [0];
@@ -739,6 +758,18 @@ function pointAt({ q, out, from, to, t, sharp }: Step): PathPoint {
 			point[key] = x.map((v, i) => mix(v, y[i]));
 	}
 	return point as unknown as PathPoint;
+}
+
+/** Whether two points say the same: where, which way and by how much. */
+function alike(a: DrawnPoint, b: DrawnPoint): boolean {
+	if (a === b) return true;
+	const [x, y] = [a, b] as unknown as Record<string, unknown>[];
+	const keys = Object.keys(x);
+	if (keys.length !== Object.keys(y).length) return false;
+	return keys.every((key) => {
+		const [v, w] = [x[key], y[key]];
+		return Array.isArray(v) && Array.isArray(w) ? v.every((one, i) => one === w[i]) : v === w;
+	});
 }
 
 /** Places on a piece's underside, across it and along it, of half its size. */

@@ -329,6 +329,26 @@ describe("a line laid on the ground", () => {
 		const other = points.map((q) => ({ ...q, p: add(q.p, [0, 0, 3]) as Vec }));
 		expect(live.lay(other)).toEqual(draper(flat, style).lay(other));
 	});
+	it("is the same where the last few points moved at every step, as a steadied line's do", () => {
+		let asked = 0;
+		const [on, points] = overRibbon();
+		const counted: Ground = (from, way, far) => {
+			asked++;
+			return on(from, way, far);
+		};
+		const live = draper(counted, style);
+		const steadied = (n: number) =>
+			points
+				.slice(0, n)
+				.map((q, i) =>
+					n - i < 6 ? { ...q, p: add(q.p, [0, 0, (6 - (n - i)) * 0.02]) as Vec } : q,
+				);
+		for (let n = 1; n <= points.length; n++) live.lay(steadied(n));
+		const each = asked / points.length;
+		expect(live.lay(points)).toEqual(draper(on, style).lay(points));
+		// A few hundred rays a move, however long it is.
+		expect(each).toBeLessThan(300);
+	});
 	it("is as it was laid once more on the same ground, and lies on another", () => {
 		const go = <F extends FlowShape>(f: F): F =>
 			moveShape(spinShape(f, UP, 40, [0, 0, 0]), [3, 0, 2]);

@@ -29,6 +29,8 @@ export interface SketchLine {
 	points: Float64Array;
 	/** One drawn in the place's own space: the way out of the flat it lies on, where it was drawn from, and the lines it belongs with, by their number (`planes.ts`). */
 	lies?: { out: Vec; eye: Vec; group: number };
+	/** Writing: it shows whole, whatever of the place is before it. */
+	note?: boolean;
 }
 
 export interface SketchLayer {

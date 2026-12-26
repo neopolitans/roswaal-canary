@@ -143,7 +143,14 @@ interface ShapeFlat extends HandFlat {
 export interface AirStroke {
 	planes: Planes;
 	reach: number;
+	/** When it began, and whether it is put down as a note. */
+	at: number;
+	note: boolean;
 }
+
+/** Whether `line` lies on that flat. */
+const isOnFlat = ({ points: p }: SketchLine, { o, n }: Pick<Plane, "o" | "n">): boolean =>
+	[0, p.length - POINT].every((i) => Math.abs(dot(sub([p[i], p[i + 1], p[i + 2]], o), n)) < 0.01);
 
 /** A line once it was kept still: the shape it is, and what else it may be. */
 export interface CleanLine {
@@ -193,7 +200,7 @@ export class SketchStroke {
 		air: AirStroke | null = null,
 	) {
 		this.planes = air?.planes ?? null;
-		this.air = air && air.planes.begin(air.reach);
+		this.air = air && air.planes.begin(air.reach, air.at, air.note);
 		if (pen.hold) this.still = new Rest(pen.wait * 1000);
 	}
 
@@ -204,6 +211,8 @@ export class SketchStroke {
 	/** Its places as they lie, those that lie anywhere. */
 	private laid: Placed[] = [];
 	private lies: SketchLine["lies"];
+	/** It is writing, to be read whatever is before it. */
+	private notes = false;
 
 	/** All of it put on the flat it is likeliest meant for. */
 	private lay(): void {
@@ -240,8 +249,20 @@ export class SketchStroke {
 	moved(line: SketchLine): SketchLine {
 		const laid = this.air?.laid;
 		const own = this.lies?.group;
-		const moves = laid && (laid.takes === line || (laid.stands && own && line.lies?.group === own));
-		return moves ? keptLine(relaid(line, laid.plane)) : line;
+		const takes = laid?.takes?.includes(line);
+		const moves = laid && (takes || (laid.stands && own && line.lies?.group === own));
+		if (!moves) return line;
+		const { planes, notes } = this;
+		const whole = notes && takes;
+		const lies = line.lies ?? { out: laid.plane.n, eye: add(this.view.eye, [0, 0, 0]), group: 0 };
+		if (takes && laid.writes && isOnFlat(line, laid.plane) && (line.note || !whole)) return line;
+		const group = takes && own ? own : lies.group;
+		const now = keptLine({
+			...relaid({ ...line, lies: { ...lies, group } }, laid.plane),
+			...(whole ? { note: true } : {}),
+		});
+		planes?.replaced(line, now);
+		return now;
 	}
 
 	// -- the hand ------------------------------------------------------------------------------
@@ -393,7 +414,7 @@ export class SketchStroke {
 	private lineOf(points: Float64Array): SketchLine {
 		const { kind, colour, strong, size } = this.pencil;
 		const wide = Math.max(1e-4, size * this.px);
-		const { lies } = this;
+		const { lies, notes } = this;
 		return keptLine({
 			kind,
 			colour,
@@ -401,6 +422,7 @@ export class SketchStroke {
 			wide,
 			points: thinned(points, OFF * this.px),
 			...(lies ? { lies } : {}),
+			...(notes ? { note: true } : {}),
 		});
 	}
 
@@ -414,7 +436,7 @@ export class SketchStroke {
 		const runs = this.clean ? [this.traced(this.now as CleanShape)] : this.runs();
 		rows.only(
 			runs.map((q) => jointsOf(q, wide, kind)),
-			{ kind, colour, strong },
+			{ kind, colour, strong, note: !!this.air?.laid?.writes },
 		);
 		return true;
 	}
@@ -425,7 +447,8 @@ export class SketchStroke {
 		const runs = this.runs();
 		const { planes, air } = this;
 		if (!planes || !air || runs.length === 0) return runs.map((q) => this.lineOf(q));
-		this.lies = planes.done(air) ?? undefined;
+		this.lies = planes.done(air, this.heardAt) ?? undefined;
+		this.notes = !!air.laid?.writes && planes.wrote;
 		return runs.map((q) => this.lineOf(planes.leant(air, q)));
 	}
 
@@ -433,6 +456,8 @@ export class SketchStroke {
 
 	/** It may yet be kept still long enough: asked again in a while, though the hand says nothing. */
 	get resting(): boolean {
+		// A letter that the hand rests at the end of stays one.
+		if (this.air?.laid?.writes) return false;
 		return this.still !== null && !this.tried;
 	}
 	/** It is to be worked out again, though the hand has not moved. */

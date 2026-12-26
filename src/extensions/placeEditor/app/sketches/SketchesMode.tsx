@@ -32,11 +32,12 @@ function hintOf(state: SketchState, finger: boolean): string {
 		return state.rubber.whole
 			? "Touch a line to take it away."
 			: "Rub over a line. Tap it twice to take all of it.";
-	if (state.teach) return "Keep still at the end of a line to make it clean.";
+	if (state.teach && on !== "note") return "Keep still at the end of a line to make it clean.";
 	if (on === "paper" && !pages.some(({ paper, hidden: away }) => paper && !away))
 		return "Draw, and a paper is put in front of you.";
 	const where = {
 		air: "Draw anywhere, or from a corner. ",
+		note: "Write anywhere. It faces you. ",
 		paper: "Draw on the paper. ",
 		surface: "Draw on what is here. ",
 	}[on];
@@ -348,6 +349,9 @@ function ToolRow({
 						on: on === "air",
 					},
 				)}
+				{chip("Note", "Write: it faces you, and is always seen (G)", () => session.drawOn("note"), {
+					on: on === "note",
+				})}
 				{chip("Paper", "Draw on a paper (G)", () => session.drawOn("paper"), {
 					on: on === "paper",
 				})}
@@ -401,6 +405,13 @@ function ToolRow({
 						() => session.lookSquare(),
 						{ on: state.square, keys: "square" },
 					)}
+				</div>
+			)}
+			{on === "note" && state.tool !== "rub" && (
+				<div className="shapes-row" role="toolbar" aria-label="Notes">
+					{chip("New note", "What you write next is by itself", () => session.turnFlat(), {
+						keys: "flat",
+					})}
 				</div>
 			)}
 			{!tidy && on === "paper" && (

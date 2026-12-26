@@ -78,6 +78,8 @@ export class AirHand {
 	lines: SketchLine[] = [];
 	view!: PlaceView;
 	last!: AirLine;
+	/** The time, in milliseconds. */
+	now = 0;
 
 	/** `off`: how far from where it is meant to be each end is put, at most, in pixels. */
 	constructor(
@@ -94,7 +96,9 @@ export class AirHand {
 	draw(raw: readonly (readonly [number, number])[]): SketchLine {
 		const { planes, view } = this;
 		planes.look(view, this.lines);
-		const line: AirLine = planes.begin(17);
+		// A line begins as soon after the last as a quick hand's.
+		this.now += 600;
+		const line: AirLine = planes.begin(17, this.now);
 		const all = raw.map(([x, y]) => ({ x, y }));
 		let at: (Vec | null)[] = [];
 		// As it grows, as the view asks for it.
@@ -108,7 +112,8 @@ export class AirHand {
 		const there = at.filter((p) => p !== null);
 		const points = new Float64Array(there.length * POINT);
 		there.forEach((p, i) => points.set([...p, 0.5, 0], i * POINT));
-		const lies = planes.done(line);
+		this.now += raw.length * 12;
+		const lies = planes.done(line, this.now);
 		const made: SketchLine = {
 			kind: "pencil",
 			colour: "#23282f",
@@ -119,7 +124,7 @@ export class AirHand {
 		};
 		const { laid } = line;
 		const kept = this.lines.map((one) =>
-			laid?.takes === one || (laid?.stands && one.lies?.group === lies?.group)
+			laid?.takes?.includes(one) || (laid?.stands && one.lies?.group === lies?.group)
 				? relaid(one, laid.plane)
 				: one,
 		);

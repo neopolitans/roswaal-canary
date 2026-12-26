@@ -41,8 +41,10 @@ export const ROW = JOINT + 3;
 const BEFORE = 1;
 const AFTER = 2;
 const NEXT = 4;
+/** It is not hidden by what is before it. */
+const OVER = 8;
 
-type Dye = Pick<SketchLine, "kind" | "colour" | "strong">;
+type Dye = Pick<SketchLine, "kind" | "colour" | "strong" | "note">;
 
 /** How many times over a line is drawn for it to be even where it crosses itself: once for one that may darken there. */
 const timesOf = ({ kind, strong }: Dye): number =>
@@ -129,7 +131,7 @@ export class LineRows {
 
 	private putOnce(
 		joints: Float32Array,
-		{ kind, colour, strong }: Dye,
+		{ kind, colour, strong, note }: Dye,
 		nth: number,
 		times: number,
 	): void {
@@ -159,7 +161,9 @@ export class LineRows {
 			bytes[b + 2] = rgb[2];
 			bytes[b + 3] = k;
 			const own = i >= 0 && i < n - 1;
-			bytes[b + 4] = own ? (i > first ? BEFORE : 0) | (i + 2 <= last ? AFTER : 0) | NEXT : 0;
+			bytes[b + 4] = own
+				? (i > first ? BEFORE : 0) | (i + 2 <= last ? AFTER : 0) | NEXT | (note ? OVER : 0)
+				: 0;
 			bytes[b + 5] = Math.round(strong * 255);
 			bytes[b + 6] = nth;
 			bytes[b + 7] = times;
@@ -496,7 +500,8 @@ fn joint(e: vec2f, d: vec2f, le: f32, l: f32, r: f32) -> vec3f {
 	o.A = vec4f(a, ra, r.a2.x);
 	o.B = vec4f(b, rb, r.b2.x);
 	o.L = vec4f(r.a2.y, r.b2.y, r.a2.z, r.b2.z);
-	o.C = vec4f(vec3f(r.dye.rgb) / 255.0, f32(r.flags.y) / 255.0);
+	// Less than none: it is not hidden.
+	o.C = vec4f(vec3f(r.dye.rgb) / 255.0, f32(r.flags.y) / 255.0 * select(1.0, -1.0, (f & ${OVER}u) != 0u));
 	o.M = vec4f(f32(r.dye.a), nth, times, r.order);
 	if (loose) {
 		let e = clamp(select(0.0, dot(q - a, d) / max(l, 1e-6), l > 1e-6), -1.0, 2.0);
@@ -609,12 +614,12 @@ fn ink(v: Line) -> vec4f {
 		a = much * strong * (0.36 + 0.2 * (blots - 0.5));
 	} else if (kind > 1.5) { a = cover * (0.74 + 0.05 * blot(at, max(across * 0.7, foot * 4.0))); }
 	else if (kind > 0.5) { a = cover; }
-	a *= v.C.w * fine * P.more.y;
+	a *= abs(v.C.w) * fine * P.more.y;
 	if (!loose) {
 		let e = (P.half.xy - abs(v.q)) / max(vec2f(length(vec2f(gx.x, gy.x)), length(vec2f(gx.y, gy.y))), vec2f(1e-9));
 		a *= clamp(0.5 + min(e.x, e.y), 0.0, 1.0);
 	}
-	a *= mix(P.look.y, 1.0, shows(v.clip, deep, change));
+	a *= mix(select(P.look.y, 1.0, v.C.w < 0.0), 1.0, shows(v.clip, deep, change));
 	if (a <= 0.0025) { discard; }
 	return vec4f(v.C.rgb * a, a);
 }
@@ -778,7 +783,7 @@ void main() {
 	A = vec4(a, ra, a2.x);
 	B = vec4(b, rb, b2.x);
 	L = vec4(a2.y, b2.y, a2.z, b2.z);
-	C = vec4(dye.rgb / 255.0, flags.y / 255.0);
+	C = vec4(dye.rgb / 255.0, (f & ${OVER}) != 0 ? -flags.y / 255.0 : flags.y / 255.0);
 	M = vec4(dye.a, nth, times, order);
 	if (loose) {
 		float e = clamp(l > 1e-6 ? dot(q - a, d) / l : 0.0, -1.0, 2.0);
@@ -868,12 +873,12 @@ void main() {
 		a = much * strong * (0.36 + 0.2 * (blots - 0.5));
 	} else if (kind > 1.5) a = cover * (0.74 + 0.05 * blot(at, max(across * 0.7, foot * 4.0)));
 	else if (kind > 0.5) a = cover;
-	a *= C.w * fine * pMore.y;
+	a *= abs(C.w) * fine * pMore.y;
 	if (!loose) {
 		vec2 e = (pHalf.xy - abs(q)) / max(vec2(length(vec2(gx.x, gy.x)), length(vec2(gx.y, gy.y))), vec2(1e-9));
 		a *= clamp(0.5 + min(e.x, e.y), 0.0, 1.0);
 	}
-	a *= mix(pLook.y, 1.0, shows(far, change));
+	a *= mix(C.w < 0.0 ? 1.0 : pLook.y, 1.0, shows(far, change));
 	if (a <= 0.0025) discard;
 	o = vec4(C.rgb * a, a);
 	gl_FragDepth = 1.0 - (pMore.x + M.w + 1.0) / ${ORDERS}.0;

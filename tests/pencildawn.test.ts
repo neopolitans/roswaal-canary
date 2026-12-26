@@ -195,6 +195,12 @@ describe.skipIf(!device)("a sketch on Dawn", () => {
 		expect(red(before(...at(0, -1)))).toBe(true);
 	});
 
+	it("draws writing whole, whatever is before it", async () => {
+		const page = looseOf(line([-3, -1, 0], [3, -1, 0], { note: true }));
+		const behind = await drawn({ pages: [page], live: null, keeps: false }, 5);
+		expect(red(behind(...at(0, -1)))).toBe(true);
+	});
+
 	it("draws the line in hand over the picture that is kept", async () => {
 		const paper = {
 			paper: { ...PAPER, picked: true },

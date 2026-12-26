@@ -26,7 +26,8 @@
  *
  * A line drawn in the place's own space has three more: `out`, the way out of
  * the flat it lies on, `eye`, where it was drawn from, and `group`, a whole
- * number that lines drawn as one thing share.
+ * number that lines drawn as one thing share. One that is writing has `note`,
+ * true: it is shown whole, whatever of the place stands before it.
  */
 
 import type { Vec } from "../flow/recipe.js";
@@ -57,7 +58,7 @@ const texts = new WeakMap<SketchLine, string>();
 function lineText(line: SketchLine): string {
 	const known = texts.get(line);
 	if (known !== undefined) return known;
-	const { kind, colour, wide, strong, points, lies } = line;
+	const { kind, colour, wide, strong, points, lies, note } = line;
 	const step = stepOf(wide);
 	const first = [0, 1, 2].map((k) => Math.round(points[k] * FIRST_STEP) / FIRST_STEP);
 	const some = (k: number) => points.some((v, i) => i % POINT === k && v !== 0);
@@ -78,6 +79,7 @@ function lineText(line: SketchLine): string {
 		wide,
 		strong,
 		...(lies ? { out: lies.out, eye: lies.eye, group: lies.group } : {}),
+		...(note ? { note } : {}),
 		at: first.map((v) => v || 0),
 		step,
 		of: has.map((k) => LETTERS[k]).join(""),
@@ -195,6 +197,7 @@ function readLine(from: unknown): SketchLine {
 				};
 	return {
 		...lies,
+		...(from.note === true ? { note: true } : {}),
 		kind: kind as LineKind,
 		colour,
 		wide: numberOf(from.wide, 1e-6, 1e4, "a line's `wide`"),

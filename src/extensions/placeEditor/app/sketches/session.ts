@@ -111,8 +111,10 @@ export interface SketchHost
 }
 
 /** What a line is drawn on: the place's own space, a paper, or what is seen there. */
-export type DrawnOn = "air" | "paper" | "surface";
-export const DRAWN_ON: readonly DrawnOn[] = ["air", "paper", "surface"];
+export type DrawnOn = "air" | "note" | "paper" | "surface";
+export const DRAWN_ON: readonly DrawnOn[] = ["air", "note", "paper", "surface"];
+/** In the place's own space, on flats that are found. */
+const isAir = (on: DrawnOn): boolean => on === "air" || on === "note";
 export type SketchOpen = "papers" | "layers" | "colour" | "pen" | null;
 
 export interface SketchState {
@@ -364,7 +366,7 @@ export class SketchSession {
 
 	/** The pages as they are now, to the view: a whole frame draws them. */
 	private show(): void {
-		const pages = this.book.pages(this.on === "surface" ? null : this.on);
+		const pages = this.book.pages(isAir(this.on) ? "air" : this.on === "paper" ? "paper" : null);
 		const { stroke, live } = this;
 		const { hidden } = this.book;
 		this.host.show({
@@ -437,7 +439,7 @@ export class SketchSession {
 		}
 		const { eye, back } = host.look();
 		const page = this.on === "paper" ? this.sheetFor(e, eye) : this.loosePage();
-		const inAir = this.on === "air";
+		const inAir = isAir(this.on);
 		if (!page) return false;
 		const shot = host.shot();
 		if (!shot) return false;
@@ -469,7 +471,12 @@ export class SketchSession {
 			this.pen,
 			e.pointerType === "pen",
 			inAir
-				? { planes: this.planes, reach: e.pointerType === "touch" ? REACH.finger : REACH.pen }
+				? {
+						planes: this.planes,
+						reach: e.pointerType === "touch" ? REACH.finger : REACH.pen,
+						at: e.timeStamp,
+						note: this.on === "note",
+					}
 				: null,
 		);
 		this.live.only([], this.pencil);
@@ -634,7 +641,7 @@ export class SketchSession {
 			this.reading = null;
 			this.deep = deep;
 			if (deep) this.host.redrawLine();
-			else if (this.on === "air") {
+			else if (isAir(this.on)) {
 				this.deep = NOTHING;
 				this.seenFrom = "";
 				this.host.redrawLine();
@@ -657,7 +664,7 @@ export class SketchSession {
 		if (from === this.lastFrom) {
 			this.readDeep();
 			// Laid out now, not under the pen as it comes down.
-			if (this.on === "air" && this.lookAir()) this.airView?.view.built();
+			if (isAir(this.on) && this.lookAir()) this.airView?.view.built();
 		}
 		// Looked at again, though nothing else asks for a frame.
 		else this.host.redrawLine();
@@ -764,6 +771,10 @@ export class SketchSession {
 
 	/** The next flat there is: for the line in hand, or for those to come. */
 	turnFlat(): void {
+		if (this.on === "note" && !this.stroke) {
+			this.planes.newNote();
+			return this.say("A new note.", STEP_SAID);
+		}
 		if (this.on !== "air") return;
 		if (this.stroke) this.stroke.line.turnFlat();
 		else if (this.lookAir()) {
@@ -803,7 +814,7 @@ export class SketchSession {
 		if (this.on !== "air") return null;
 		if (stroke) {
 			const { air } = stroke.line;
-			if (!air?.laid || stroke.line.isClean) return null;
+			if (!air?.laid || air.laid.writes || stroke.line.isClean) return null;
 			const { last } = stroke.line;
 			const [x, y] = this.onCanvas(last.x, last.y);
 			const at = this.planes.under(air.laid.plane, last.x, last.y);
@@ -815,7 +826,7 @@ export class SketchSession {
 		const box = this.host.canvas()?.getBoundingClientRect();
 		const [x, y] = [hovered.x + (box?.left ?? 0), hovered.y + (box?.top ?? 0)];
 		const key = `${x},${y},${this.airView?.from},${lineCount(this.book.sketch)}`;
-		if (this.guided?.key !== key) this.guided = { key, guide: this.planes.guess(x, y, REACH.pen) };
+		if (this.guided?.key !== key) this.guided = { key, guide: this.planes.guess(x, y, REACH.pen, performance.now()) };
 		const { plane, start } = this.guided.guide;
 		if (!plane) return null;
 		const at = this.planes.under(plane, x, y);
@@ -999,6 +1010,7 @@ export class SketchSession {
 			return this.tell();
 		}
 		const shot = host.shot();
+		if (this.on === "note") return;
 		if (this.on === "air") {
 			const sheet = this.lookAir() && this.planes.sheet();
 			if (!sheet || !shot) return this.say("Draw a line first.", 2500);
@@ -1255,7 +1267,7 @@ export class SketchSession {
 		const { book } = this;
 		const was = book.step(which);
 		if (!was) return;
-		if (this.on === "air") this.lookAir();
+		if (isAir(this.on)) this.lookAir();
 		const now = book.sketch;
 		const [gone, come] = [linesGone(was, now), linesGone(now, was)];
 		const lit = (come.length > 0 ? come : gone)

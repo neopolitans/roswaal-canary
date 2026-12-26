@@ -122,12 +122,18 @@ describe("a house drawn from one side", () => {
 			heights: [10, 16, 24],
 		},
 	};
-	it.each(Object.entries(kinds))("%s is one in space", (_, { order, turns, heights }) => {
+	/** So many times as far off: from there most of its lines are no longer than a letter. */
+	it.each(
+		Object.entries(kinds).flatMap(([name, kind]) => [
+			[name, kind, 1] as const,
+			[`${name}, small on the page,`, kind, 3.2] as const,
+		]),
+	)("%s is one in space", (_, { order, turns, heights }, by) => {
 		for (const turn of turns)
 			for (const high of heights)
-				for (const off of [0, 4]) {
+				for (const off of by > 1 ? [0, 1.2] : [0, 4]) {
 					const a = (turn * Math.PI) / 180;
-					const eye: Vec = [Math.sin(a) * 32, high, Math.cos(a) * 32];
+					const eye: Vec = [Math.sin(a) * 32 * by, high * by, Math.cos(a) * 32 * by];
 					const hand = new AirHand(chances(7 + off), off).from(placeView(eye, [0, 5, -2]));
 					const drawn: Record<string, Vec> = {};
 					for (const one of order) {

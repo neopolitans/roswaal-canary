@@ -139,7 +139,16 @@ function hungAs(hung: Hung, at: (p: V) => Vec, way: (n: V) => Vec, u = 1): Hung 
 	});
 	const { tops, start, end, ties } = hung;
 	return {
-		...(tops ? { tops: tops.map(({ p, n }) => ({ p: at(p), ...(n ? { n: way(n) } : {}) })) } : {}),
+		...hung,
+		...(tops
+			? {
+					tops: tops.map(({ p, n, under }) => ({
+						p: at(p),
+						...(n ? { n: way(n) } : {}),
+						...(under ? { under: under * u } : {}),
+					})),
+				}
+			: {}),
 		...(start ? { start: grip(start) } : {}),
 		...(end ? { end: grip(end) } : {}),
 		...(ties ? { ties: ties.map((one) => ({ ...grip(one), e: at(one.e) })) } : {}),

@@ -86,6 +86,8 @@ export interface TipCopy {
 	down?: Vec;
 	/** Where its cord is tied to it, and what that goes up to: nothing, for one on a string with others. `arm`: the end of what holds it out from a wall. */
 	hangs?: { head: Vec; top?: Grip; arm?: Vec };
+	/** There is no room for it: nothing is made. */
+	gone?: true;
 }
 
 /** The copy of a tip held so, with its foot, its middle or its head at `p`, `by` times as large and `long` times as long again along the line. */

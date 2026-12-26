@@ -267,10 +267,230 @@ describe("by its ends", () => {
 		expect(free.hung?.ties).toBeUndefined();
 		expect(free.pts.some(({ sharp }) => sharp)).toBe(false);
 	});
+	it("is tied evenly along rafters, on a cord where it does not touch one", () => {
+		const boxes: Box[] = [
+			FLOOR,
+			{ p: [0, 12.9, -4], s: [40, 1, 16] },
+			...Array.from(
+				{ length: 8 },
+				(_, i): Box => ({ p: [-14 + i * 4, 12.2, -4], s: [0.5, 0.4, 16] }),
+			),
+		];
+		const pts = Array.from({ length: 13 }, (_, i) => ({ p: [-12 + i * 2, 11.95, -2] as Vec }));
+		for (const id of ["bunting", "wish-slips"]) {
+			const f = { type: "path", pts, face: [0, 0, 1], s: named(id).s } as PathShape;
+			const ground = groundOf(boxes.map(piece));
+			const path = tidy(hangPath(tidy(f) as PathShape, ground)) as PathShape;
+			const xs = [-12, ...(path.hung?.ties ?? []).map(({ e }) => e[0]), 12];
+			expect(xs.length, id).toBeGreaterThan(4);
+			const apart = xs.slice(1).map((x, i) => x - xs[i]);
+			expect(Math.max(...apart) - Math.min(...apart), id).toBeLessThan(0.7);
+			isHeld(path, boxes, id);
+			const again = tidy(hangPath(path, ground)) as PathShape;
+			expect(again.hung?.ties, id).toHaveLength(xs.length - 2);
+			expect(again.pts, id).toHaveLength(path.pts.length);
+		}
+	});
 	it("only by its start, where the rest is for the wind", () => {
 		const { path } = drawn("paper-streamers", "from post to post");
 		expect(path.hung?.start).toBeDefined();
 		expect(path.hung?.end).toBeUndefined();
+	});
+});
+
+describe("in a row", () => {
+	const deck: Box = { p: [0, 12.5, -4], s: [40, 1, 16] };
+	const beams = (wide: number, deep: number, apart: number): Box[] =>
+		Array.from({ length: Math.floor(36 / apart) }, (_, i) => ({
+			p: [-18 + i * apart, 12 - deep / 2, -4],
+			s: [wide, deep, 16],
+		}));
+	const ROOFS: Record<string, Box[]> = {
+		"a flat ceiling": [FLOOR, deck],
+		rafters: [FLOOR, deck, ...beams(0.4, 0.4, 1.9)],
+		"close rafters": [FLOOR, deck, ...beams(0.4, 0.6, 1.3)],
+		joists: [FLOOR, deck, ...beams(0.6, 1, 4)],
+		"joists and a girder": [
+			FLOOR,
+			deck,
+			...beams(0.5, 0.5, 2.5),
+			{ p: [3, 11, -4], s: [1.2, 2, 16] },
+		],
+		"a stepped ceiling": [
+			FLOOR,
+			...[0, 1, 2, 3].map((i): Box => ({ p: [-15 + i * 10, 12.5 + i * 1.2, -4], s: [10, 1, 16] })),
+		],
+	};
+	const EYES = [
+		[4, 5, 22],
+		[-9, 3, 16],
+		[0, 6, 30],
+	] as const;
+	/** Drawn along a roof by a hand that shakes a little. */
+	function row(id: string, boxes: Box[], eye: Vec, wobble = 1.5): PathShape {
+		const see = camera(eye, [0, 9, -3]);
+		const [a, b] = [see.page([-13, 12, -2]), see.page([13, 12, -2])];
+		const points = Array.from({ length: 60 }, (_, i): [number, number] => [
+			a[0] + ((b[0] - a[0]) * i) / 59,
+			a[1] + ((b[1] - a[1]) * i) / 59 + Math.sin(i * 0.15) * wobble,
+		]);
+		const path = held(hostOf(boxes, see), points, { id, still: false }).path(true);
+		return tidy(path as PathShape) as PathShape;
+	}
+	/** How long each is along the row, and what is left between each two, as seen from above. */
+	function gaps(path: PathShape): number[] {
+		const all = tipCopies(path);
+		const list = path.s.tips?.list ?? [];
+		const long = all.map(({ tip }) => list[tip].size[0]);
+		return all
+			.slice(1)
+			.map(
+				({ o }, i) =>
+					Math.hypot(o[0] - all[i].o[0], o[2] - all[i].o[2]) - (long[i] + long[i + 1]) / 2,
+			);
+	}
+	/** Whether two boxes are partly in each other, by more than a hair. */
+	const meet = (a: Solid, b: Solid): boolean => {
+		const d = sub(b.p, a.p);
+		const [A, B] = [
+			[a.x, a.y, a.z],
+			[b.x, b.y, b.z],
+		];
+		const across = A.flatMap((u) =>
+			B.map(
+				(v): Vec => [
+					u[1] * v[2] - u[2] * v[1],
+					u[2] * v[0] - u[0] * v[2],
+					u[0] * v[1] - u[1] * v[0],
+				],
+			),
+		).filter((w) => length(w) > 1e-3);
+		return [...A, ...B, ...across].every((w) => {
+			const on = (v: readonly number[]) =>
+				Math.abs(v[0] * w[0] + v[1] * w[1] + v[2] * w[2]) / length(w);
+			const half = (ways: readonly Vec[], s: Vec) =>
+				ways.reduce((sum, v, i) => sum + (on(v) * s[i]) / 2, 0);
+			return on(d) < half(A, a.s) + half(B, b.s) - 0.03;
+		});
+	};
+
+	it.each(Object.keys(ROOFS))(
+		"is evenly apart under %s, and nothing is in anything else",
+		(name) => {
+			const boxes = ROOFS[name];
+			for (const id of EACH)
+				for (const eye of EYES) {
+					const path = row(id, boxes, [eye[0], eye[1], eye[2]]);
+					const what = `${id} from ${eye}`;
+					const all = gaps(path);
+					expect(all.length, what).toBeGreaterThan(5);
+					const mean = all.reduce((sum, v) => sum + v, 0) / all.length;
+					expect(Math.max(...all) - Math.min(...all), what).toBeLessThan(mean * 0.1);
+					// No less than the brush says.
+					const { list, gap = 0 } = path.s.tips as NonNullable<PathStyle["tips"]>;
+					const own = (gap * list.reduce((sum, { size }) => sum + size[0], 0)) / list.length;
+					expect(Math.min(...all), what).toBeGreaterThan(own * 0.95);
+
+					// Those by themselves, without their cords and mounts, against each other and the wood.
+					const { hangs: _, ...first } = tipCopies(path)[0];
+					expect(first).toBeDefined();
+					const pieces = shapePieces(path);
+					const wood = boxes.map(piece);
+					let at = 0;
+					const things = tipCopies(path).map(({ tip }) => {
+						const many = list[tip].parts.length;
+						at += many;
+						return pieces.slice(at - many, at);
+					});
+					things.forEach((thing, i) => {
+						for (const q of thing) {
+							expect(
+								wood.some((w) => meet(q, w)),
+								`${what}: ${i} is in the roof`,
+							).toBe(false);
+							for (const other of things.slice(i + 1))
+								expect(
+									other.some((w) => meet(q, w)),
+									`${what}: ${i} is in another`,
+								).toBe(false);
+						}
+					});
+					isHeld(path, boxes, what);
+				}
+		},
+	);
+	it("is one row before an eave seen from as high as it is: rafters' ends, and a wall far behind", () => {
+		const boxes: Box[] = [
+			FLOOR,
+			{ p: [0, 13.5, -6], s: [44, 1, 14] },
+			{ p: [0, 8, -11], s: [44, 12, 1] },
+			...beams(0.5, 1.6, 1.7).map(
+				({ p, s }): Box => ({ p: [p[0], 12.2, -6], s: [s[0], s[1], 13] }),
+			),
+		];
+		for (const eye of [
+			[0, 12, 50],
+			[8, 10, 45],
+			[-20, 14, 40],
+		] as const) {
+			const see = camera([eye[0], eye[1], eye[2]], [0, 10, 0]);
+			const [a, b] = [see.page([-14, 12, 0.6]), see.page([14, 12, 0.6])];
+			const points = Array.from({ length: 60 }, (_, i): [number, number] => [
+				a[0] + ((b[0] - a[0]) * i) / 59,
+				a[1] + ((b[1] - a[1]) * i) / 59 + Math.sin(i * 0.4) * 1.5,
+			]);
+			for (const id of EACH) {
+				const drawn = held(hostOf(boxes, see), points, { id, still: false }).path(true);
+				const path = tidy(drawn as PathShape) as PathShape;
+				const all = gaps(path);
+				expect(all.length, id).toBeGreaterThan(5);
+				expect(Math.max(...all) - Math.min(...all), id).toBeLessThan(0.1);
+				isHeld(path, boxes, id);
+			}
+		}
+	});
+	it("is level, but for what its cords vary by, or rises with the hand", () => {
+		for (const name of ["rafters", "joists", "close rafters"]) {
+			const path = row("lanterns", ROOFS[name], [4, 5, 22]);
+			const { long, vary = 0 } = path.s.hang as Hang;
+			const high = tipCopies(path).map(({ hangs }) => hangs?.head[1] ?? 0);
+			expect(Math.max(...high) - Math.min(...high), name).toBeLessThan(long * vary + 0.02);
+		}
+		const steps = tipCopies(row("lanterns", ROOFS["a stepped ceiling"], [4, 5, 22]));
+		const rise = (steps[steps.length - 1].hangs?.head[1] ?? 0) - (steps[0].hangs?.head[1] ?? 0);
+		expect(rise).toBeGreaterThan(1.5);
+	});
+	it("is more under wood than in the hollows, where its gap lets it be", () => {
+		// Rafters as far apart as lanterns are with a gap a tenth wider.
+		const boxes = [FLOOR, deck, ...beams(0.4, 0.4, 2.35)];
+		for (const eye of EYES) {
+			const tops = tipCopies(row("lanterns", boxes, [eye[0], eye[1], eye[2]])).map(
+				({ hangs }) => hangs?.top?.p[1],
+			);
+			const on = tops.filter((y) => Math.abs((y ?? 0) - 11.6) < 0.01).length;
+			expect(on / tops.length).toBeGreaterThan(0.8);
+		}
+	});
+	it("leaves out what there is no room for where it turns back on itself", () => {
+		const see = camera([0, 3, 14], [0, 9, -3]);
+		const points = Array.from({ length: 120 }, (_, i): [number, number] => {
+			const k = i / 119;
+			const [x, y] = see.page([Math.sin(k * 9) * 7, 12, -6 + k * 5]);
+			return [x, y];
+		});
+		const drawn = held(hostOf(ROOFS["a flat ceiling"], see), points, {
+			id: "lanterns",
+			still: false,
+		});
+		const path = tidy(drawn.path(true) as PathShape) as PathShape;
+		const all = tipCopies(path);
+		expect(path.hung?.gone?.at.length).toBeGreaterThan(0);
+		expect(all.length).toBeGreaterThan(5);
+		all.forEach(({ o }, i) => {
+			for (const other of all.slice(i + 1))
+				expect(Math.hypot(o[0] - other.o[0], o[2] - other.o[2])).toBeGreaterThan(1.2);
+		});
+		expect(readFlow(flowModel(path, "One"))).toMatchObject({ same: true, changes: [] });
 	});
 });
 

@@ -260,8 +260,12 @@ export interface Grip {
 }
 /** What holds a line up, as it was found, in the line's own space. */
 export interface Hung {
-	/** The places looked up from, and the way what is above each faces: none where nothing is. */
-	tops?: { p: Vec; n?: Vec }[];
+	/** The places looked up from, and the way what is above each faces: none where nothing is. `under`: a beam beside it comes so much further down, and what hangs there is under that. */
+	tops?: { p: Vec; n?: Vec; under?: number }[];
+	/** They are a row (`row.ts`): evenly apart, this many times their style's gap, their tops on the line and cords as long as that takes. */
+	even?: number;
+	/** Of `of` in the row, those left out: there is no room for them where it comes back on itself. */
+	gone?: { of: number; at: number[] };
 	start?: Grip;
 	end?: Grip;
 	/** Where between its ends it lies on something: `e`, `at` of its way along. */
@@ -1148,10 +1152,26 @@ function hungOf(v: unknown): Hung {
 					return {
 						p: vec(top.p, PLACE, "What is above it"),
 						...(top.n === undefined ? {} : { n: vec(top.n, AXIS, "What is above it") }),
+						...(top.under === undefined
+							? {}
+							: { under: number(top.under, [0, 200, STUDS], "What is above it") }),
 					};
 				});
+	const gone = from.gone === undefined ? undefined : object(from.gone, "What is left out");
+	const nth: Range = [0, 2000, 1];
 	return {
 		...(tops ? { tops } : {}),
+		...(from.even === undefined ? {} : { even: number(from.even, [1, 10, 1e-6], "Its gaps") }),
+		...(gone
+			? {
+					gone: {
+						of: number(gone.of, nth, "What is left out"),
+						at: list(gone.at, [1, 2000], "What is left out").map((one) =>
+							number(one, nth, "What is left out"),
+						),
+					},
+				}
+			: {}),
 		...(from.start === undefined ? {} : { start: gripOf(from.start) }),
 		...(from.end === undefined ? {} : { end: gripOf(from.end) }),
 		...(from.ties === undefined

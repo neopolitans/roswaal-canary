@@ -14,6 +14,9 @@ import { BALL, BLOCK, CYLINDER, type PieceWriter } from "./pieces.js";
 import type { Grip, Hang, PathShape, Round, Vec } from "./recipe.js";
 import type { TipCopy } from "./tips.js";
 
+/** The shortest cord in a row, of how long they are to be: what is lower than the rest shortens it, down to this. */
+export const LEAST_CORD = 0.25;
+
 type V = readonly number[];
 export const dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const add = (a: V, b: V, by = 1): Vec => [
@@ -40,16 +43,20 @@ export const hangsEach = ({ s }: Pick<PathShape, "s">): boolean =>
 	!!s.hang && !!s.tips && (s.hang.by ?? "each") === "each";
 
 /** What was found by `head`, by the nearest place that was looked from; null where nothing was. */
-function near(head: Vec, tops: NonNullable<PathShape["hung"]>["tops"], up: Vec): Grip | null {
+function near(
+	head: Vec,
+	tops: NonNullable<PathShape["hung"]>["tops"],
+	up: Vec,
+): (Grip & { under?: number }) | null {
 	let least = Number.POSITIVE_INFINITY;
-	let best: { p: Vec; n?: Vec } | null = null;
+	let best: { p: Vec; n?: Vec; under?: number } | null = null;
 	for (const one of tops ?? []) {
 		const off = sub(one.p, head);
 		const far = dot(off, off) - dot(off, up) ** 2;
 		if (far >= least) continue;
 		[least, best] = [far, one];
 	}
-	return best?.n ? { p: best.p, n: best.n } : null;
+	return best?.n ? { ...best, n: best.n } : null;
 }
 
 /** As upright as this what is beside a copy is a wall, which it hangs before. */
@@ -67,12 +74,14 @@ export function hangCopy(f: PathShape, copy: TipCopy, head: Vec, up: Vec, chance
 	const more = long * vary * chance;
 	copy.hangs = { head };
 	if (!grip) return;
-	const { p, n } = grip;
+	const { p, n, under = 0 } = grip;
 	const steep = dot(up, n);
 	const out = dot(sub(head, p), n);
 	const wall = Math.abs(steep) < WALL;
 	const top = wall ? add(head, n, -out) : add(head, up, -out / steep);
-	const by = wall ? long + more : Math.max(more, long + more - dot(sub(top, head), up));
+	// In a row their tops are on the line: only what is very low has one come down.
+	const least = f.hung?.even === undefined ? long + more : Math.max(under, long * LEAST_CORD);
+	const by = wall ? long + more : Math.max(more, least - dot(sub(top, head), up));
 	copy.o = add(copy.o, up, -by);
 	copy.hangs = {
 		head: add(head, up, -by),
@@ -164,13 +173,17 @@ function hold(hang: Hang, grip: Grip, e: Vec, up: Vec): void {
 		return;
 	}
 	const far = length(sub(e, p));
+	/** On the face, and not in it. */
+	const seated = (across: number) =>
+		add(e, grip.n, Math.max(0, across / 2 - dot(sub(e, p), grip.n)));
 	if (hang.mount === "knot") {
 		if (far > knot / 2) rod(p, e, thick, c);
-		ball(e, knot, c);
+		ball(seated(knot), knot, c);
 		return;
 	}
 	if (far > size * 0.16) rod(p, e, Math.max(thick, size * 0.25), m);
-	ball(e, Math.max(knot, size * 0.45), m);
+	const across = Math.max(knot, size * 0.45);
+	ball(seated(across), across, m);
 }
 const WOOD = "#6b4a30";
 const STONE = "#8d877c";

@@ -43,7 +43,8 @@ import {
 	withTile,
 } from "../../../../core/tiling.js";
 import type { PlaceScene } from "../../core/scene.js";
-import { apply } from "./drag.js";
+import type { Cell } from "./alignGrid.js";
+import { apply, type Mat3 } from "./drag.js";
 import { alongAxis, snapStep, toSegment } from "./handleDrag.js";
 import type { HandleBuilder } from "./handles.js";
 import { screenPoint, type ViewShot } from "./marquee.js";
@@ -196,7 +197,8 @@ export function listenTile(session: TileSession): () => void {
 		const ours = target?.closest(".tiled") != null;
 		const typing = target?.closest("input, textarea, select, [contenteditable]") != null;
 		if (typing && !ours) return;
-		const edits = (e.ctrlKey || e.metaKey) && ["z", "y", "g", "u", "d"].includes(e.key.toLowerCase());
+		const edits =
+			(e.ctrlKey || e.metaKey) && ["z", "y", "g", "u", "d"].includes(e.key.toLowerCase());
 		const deletes = e.key === "Delete" || e.key === "Backspace";
 		if (e.key === "Escape") {
 			if (!session.drop()) session.cancel();
@@ -423,6 +425,20 @@ export class TileSession {
 		this.making = false;
 		this.tell();
 		this.host.redraw();
+	}
+
+	/** Each copy's box where it will be, the original's first: Isolate marks them on its grid. */
+	cells(): Cell[] {
+		const { axes, size, centre } = this.block;
+		return tileMoves(this.recipe, this.block).map(({ r, t }) => ({
+			centre: add(apply(r as Mat3, centre), t),
+			halves: axes.map((axis, a) =>
+				apply(
+					r as Mat3,
+					axis.map((v) => (v * size[a]) / 2),
+				),
+			),
+		}));
 	}
 
 	/** No more is drawn or asked for. */

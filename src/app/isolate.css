@@ -1,0 +1,130 @@
+/* What is isolated in the 3D view: its bar at the top, and its sizes beside
+   it. See IsolateBar.tsx and viewport/isolateSizes.ts. The chips are
+   theme.css's. */
+.vp-isolate {
+	position: absolute;
+	top: calc(var(--chrome-top) + env(safe-area-inset-top, 0px));
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 4;
+	display: grid;
+	justify-items: center;
+	gap: 6px;
+	width: max-content;
+	/* Clear of the View chip, and the same on the other side. */
+	max-width: calc(100% - 132px);
+	pointer-events: none;
+	--vp-row: 36px;
+}
+
+.vp-isolate--finger {
+	--vp-row: 44px;
+}
+
+.vp-isolate-row {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 8px;
+	max-width: 100%;
+}
+
+.vp-isolate-row > .vp-chip {
+	pointer-events: auto;
+}
+
+.vp-isolate-said {
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+	max-width: 100%;
+	height: var(--vp-row);
+	padding: 0 12px;
+	font-size: var(--text-sm);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	color: var(--fg);
+	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+}
+
+.vp-isolate-said > b {
+	min-width: 0;
+	max-width: 260px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.vp-isolate-said > small {
+	font-size: inherit;
+	color: var(--fg-muted);
+}
+
+.vp-isolate-back,
+.vp-isolate-back:hover:not(:disabled) {
+	font-weight: 600;
+	color: var(--bg-panel);
+	background: var(--accent);
+	border-color: var(--accent);
+}
+
+.vp-isolate-away {
+	padding: 4px 10px;
+	font-size: var(--text-sm);
+	color: var(--fg);
+	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+}
+
+/* No room for all of it in a line: what it is goes under the buttons. */
+@media (max-width: 979px) {
+	.vp-isolate-said {
+		order: 1;
+		height: auto;
+		min-height: 30px;
+	}
+
+	.vp-isolate-said > b {
+		max-width: 150px;
+	}
+}
+
+/* While it is tiled, what that comes to goes under the bar. */
+.viewport:has(.vp-isolate) .tiled-said,
+.viewport:has(.vp-isolate) ~ * .tiled-said,
+.workspace:has(.vp-isolate) .tiled-said {
+	top: calc(var(--chrome-top) + env(safe-area-inset-top, 0px) + 44px);
+}
+
+@media (max-width: 979px) {
+	.workspace:has(.vp-isolate) .tiled-said {
+		top: calc(var(--chrome-top) + env(safe-area-inset-top, 0px) + 90px);
+	}
+}
+
+.rails-up .vp-isolate {
+	max-width: calc(100% - 148px);
+}
+
+.vp-sizes line {
+	stroke-width: 2;
+	stroke-linecap: round;
+}
+
+.vp-sizes rect {
+	fill: rgb(20 23 28 / 82%);
+}
+
+.vp-sizes text {
+	fill: #fff;
+	font-family: inherit;
+	font-size: 12.5px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	text-anchor: middle;
+}

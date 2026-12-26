@@ -27,6 +27,7 @@ import {
 	DUPLICATE_IN_PLACE_ENTRY,
 	groupEntries,
 	type InstanceAction,
+	ISOLATE_ENTRY,
 	RENAME_ENTRY,
 	SAVE_MODEL_ENTRY,
 	TILE_ENTRY,
@@ -132,7 +133,7 @@ export interface RowMenuEntry {
  * too, is added through Add Child…, so the menu is the same on every row.
  * `canPin` is whether the panel has windows to pin an instance in, and
  * `ungroups` whether everything picked is a Model or a Folder. The
- * Duplicates, the Groups, Save as model, Copy as JSON and Delete are the 3D view's
+ * Duplicates, the Groups, Isolate, Save as RBXM, Copy as JSON and Delete are the 3D view's
  * menu's entries too (`instanceMenu.ts`).
  */
 export function rowMenu(canPin: boolean, ungroups: boolean): RowMenuEntry[][] {
@@ -151,6 +152,7 @@ export function rowMenu(canPin: boolean, ungroups: boolean): RowMenuEntry[][] {
 		groupEntries(ungroups),
 		[
 			{ label: "Insert model…", icon: "folderOpen", action: "insert" },
+			ISOLATE_ENTRY,
 			SAVE_MODEL_ENTRY,
 			COPY_JSON_ENTRY,
 		],

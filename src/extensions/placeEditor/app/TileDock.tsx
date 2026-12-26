@@ -54,7 +54,7 @@ interface TilingProps {
 
 /** What the dock and the rails both show and press. */
 function useTiling({ controller, session }: TilingProps) {
-	const { space, snap, editable } = useViewport(controller);
+	const { space, snap, editable, isolated } = useViewport(controller);
 	const state = useSyncExternalStore(session.subscribe, session.getState);
 	const world = space === "world";
 	const snaps = snap.moveOn || snap.rotateOn;
@@ -76,6 +76,11 @@ function useTiling({ controller, session }: TilingProps) {
 			label: snaps ? `Snap ${snap.move}` : "Snap off",
 			title: `Move snap ${snap.move}, Rotate snap ${snap.rotate}°, bends 5°`,
 			flip: () => controller.setSnap({ moveOn: !snaps, rotateOn: !snaps }),
+		},
+		isolate: {
+			on: isolated !== null,
+			title: isolated ? "The whole place again (/)" : "Show only these, on a grid (/)",
+			flip: () => controller.act("isolate"),
 		},
 		bend: {
 			on: state.recipe.bend,
@@ -157,7 +162,7 @@ function Numbers({
 
 export function TileDock(props: TilingProps) {
 	const { session } = props;
-	const { state, shape, turns, fits, axes, snap, bend } = useTiling(props);
+	const { state, shape, turns, fits, axes, snap, isolate, bend } = useTiling(props);
 	const { making } = state;
 	const small = useMedia(SMALL);
 	const phone = useMedia(PHONE);
@@ -251,6 +256,18 @@ export function TileDock(props: TilingProps) {
 					>
 						<Icon name="vpSnap" size={18} />
 						{!small && <span className="tiled-word">{snap.label}</span>}
+					</button>
+					<button
+						type="button"
+						className={cx("vp-chip", isolate.on && "on")}
+						title={isolate.title}
+						aria-label="Isolate"
+						aria-pressed={isolate.on}
+						disabled={making}
+						onClick={isolate.flip}
+					>
+						<Icon name="isolate" size={18} />
+						{!small && <span className="tiled-word">Isolate</span>}
 					</button>
 					{phone && turns && bendTile("vp-chip")}
 					<button
@@ -348,7 +365,7 @@ export function TileRails({
 	...props
 }: TilingProps & { asleep: Record<"left" | "right", boolean> }) {
 	const { session } = props;
-	const { state, shape, turns, fits, axes, snap, bend } = useTiling(props);
+	const { state, shape, turns, fits, axes, snap, isolate, bend } = useTiling(props);
 	const { making } = state;
 	const rail = (side: "left" | "right", label: string, ...of: ReactNode[]) => (
 		<div
@@ -404,6 +421,16 @@ export function TileRails({
 					disabled={making}
 					onClick={snap.flip}
 					aria-pressed={snap.on}
+				/>,
+				<Tile
+					key="isolate"
+					icon="isolate"
+					label="Isolate"
+					title={isolate.title}
+					on={isolate.on}
+					disabled={making}
+					onClick={isolate.flip}
+					aria-pressed={isolate.on}
 				/>,
 				turns && (
 					<Tile

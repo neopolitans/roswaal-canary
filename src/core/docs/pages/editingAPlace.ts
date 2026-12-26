@@ -196,8 +196,12 @@ export function editingAPlacePage(): DocPage {
 						"Puts a `.rbxm` or `.rbxmx` in the instance. Dragging the file onto its row does the same, and onto the 3D view puts it in Workspace. In Workspace it goes in front of the camera, moved by whole studs; anywhere else it stays where the file has it. Several instances at the file's top come in a Folder",
 					],
 					[
-						"Save as model…",
-						"Downloads the instance, or every one picked, as a `.rbxm` with everything inside. The place is unchanged",
+						"Isolate",
+						"Shows the instance, or every one picked, alone in the 3D view on a grid, as its `.rbxm` would hold it. The place is unchanged. See [The Place Editor](place-in-3d)",
+					],
+					[
+						"Save as RBXM…",
+						"Downloads the instance, or every one picked, as a model file (`.rbxm`) with everything inside. The place is unchanged",
 					],
 					[
 						"Copy as JSON",

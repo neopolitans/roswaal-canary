@@ -234,7 +234,8 @@ export function placeEditorMovingPage(): DocPage {
 						"Copy as JSON",
 						"Copies it as JSON, to paste into Roblox Studio's Explorer. See [Editing a place](editing-a-place)",
 					],
-					["Save as model…", "Downloads what is picked as a `.rbxm`"],
+					["Isolate", "Shows only what is picked, on a grid. See **Isolate** below"],
+					["Save as RBXM…", "Downloads what is picked as a model file, `.rbxm`"],
 					[
 						"Duplicate",
 						"Copies everything picked to the nearest clear space above it, and picks the copies. One step to undo",
@@ -307,6 +308,50 @@ export function placeEditorMovingPage(): DocPage {
 					"The original goes into a new Folder with its copies and does not move in the world. " +
 					"It is one step to undo. Several picked are tiled as one block. A tiling is 500 " +
 					"at most with the original, and makes 2,000 instances at most.",
+			},
+			{ t: "h", level: 2, text: "Isolate" },
+			{
+				t: "p",
+				text:
+					"**Isolate** in the menu, or `/`, shows what is picked by itself in plain grey: what " +
+					"**Save as RBXM…** would save, and nothing else. It works in DataModel too, on " +
+					"anything with parts in it, in any service. **Back to the place**, `/` or `Esc` " +
+					"brings the whole place back, with the camera where it was.",
+			},
+			{
+				t: "p",
+				text:
+					"These are the place's own instances, so every tool, Properties and Undo work on " +
+					"them as ever. Isolating changes nothing in the place. What you duplicate, add or " +
+					"tile there is shown with them.",
+			},
+			{
+				t: "table",
+				head: ["In the view", "What it is"],
+				rows: [
+					[
+						"The grid",
+						"A line every Move snap step, stronger every 4 or 10 of them, through the piece's edges. Its button at the top picks another step, or hides it",
+					],
+					["The coloured lines", "X, Y and Z, through the middle of the piece"],
+					["The numbers beside it", "Its size, in studs"],
+					[
+						"Looking along an axis",
+						"Press an end of the axes: the view goes flat, with a grid behind the piece, so its edges can be read against the lines",
+					],
+					[
+						"Tiled duplicates",
+						"**Isolate** over the numbers shows the piece and its copies alone, each in its cell",
+					],
+					["Save as RBXM", "Saves what is shown"],
+				],
+			},
+			{
+				t: "p",
+				text:
+					"Lights, beams and particles in the piece are shown, and Neon glows. The place's sky, " +
+					"weather, Terrain and effects are not. A weld or beam to something outside is left " +
+					"out, as it is in the file. If what is isolated is deleted, the whole place comes back.",
 			},
 			{ t: "h", level: 2, text: "The camera" },
 			{

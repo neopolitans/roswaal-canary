@@ -446,6 +446,14 @@ export class TerrainLoader {
 		this.target()?.setWater?.([]);
 	}
 
+	/** Everything taken out of `view` and kept here, for `reshow`: something is shown without it. */
+	hideFrom(view: TerrainTarget): void {
+		view.setTerrain?.([]);
+		view.setTerrainFill?.(null);
+		view.setWater?.([]);
+		view.setGrass?.(null, [0, 0, 0], false);
+	}
+
 	/** The view's nodes given again: a new view, or one that was given none. */
 	reshow(): void {
 		const view = this.target();

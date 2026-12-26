@@ -25,6 +25,7 @@ export type ViewActionId =
 	| "space"
 	| "focus"
 	| "fit"
+	| "isolate"
 	| "datamodel"
 	| "properties"
 	| "stats";
@@ -203,6 +204,11 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 	}),
 	focus: () => ({ label: "Focus", icon: "locate", title: "Frame the selection (F)" }),
 	fit: () => ({ label: "Fit all", icon: "fit", title: "Frame the whole place (Home)" }),
+	isolate: () => ({
+		label: "Isolate",
+		icon: "isolate",
+		title: "Show only what is picked, on a grid; again for the whole place (/)",
+	}),
 	datamodel: (view) => ({
 		label: "DataModel",
 		icon: "vpExplorer",
@@ -278,6 +284,8 @@ export function actionForKey(e: Press): OwnAction | null {
 	if (e.key === "F2") return e.shiftKey && !e.altKey ? "stats" : null;
 	if (e.key === "f" || e.key === "F") return "focus";
 	if (e.key === "Home") return "fit";
+	// Either slash, a keypad's too.
+	if (e.key === "/") return "isolate";
 	if (e.key === "Escape") return "clear";
 	// The bar's order. Studio's Ctrl+1 to Ctrl+4 are the browser's, for its own tabs.
 	return e.altKey ? null : (toolForKey(e.key) ?? null);

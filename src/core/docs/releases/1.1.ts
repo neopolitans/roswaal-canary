@@ -16,6 +16,9 @@ export const RELEASES_1_1: Release[] = [
 			"`Ctrl` + `D` duplicates what is picked in the place: `Cmd` + `D` on a Mac.",
 			"`F2` renames what is picked from the 3D view too, and so does **Rename** in its menu. With DataModel closed, the name is typed in a box over the view.",
 			"**Fit all** frames the Terrain too. Settings › Editing places › Fit all includes Terrain turns that off.",
+			"**Isolate**, in the menu of anything in a place or on `/`: only what is picked, in plain grey on an alignment grid, with its size in studs. Every tool works on it there. `Esc` or **Back to the place** leaves.",
+			"Isolated and looked at straight along an axis, a piece is drawn flat, with the grid behind it.",
+			"Tiled duplicates has an **Isolate** button: the piece and its copies alone, each in its cell.",
 		],
 		changed: [
 			"Undoing or redoing a property shows in the 3D view as you press.",
@@ -23,9 +26,11 @@ export const RELEASES_1_1: Release[] = [
 			"Changes to a place take less time, most of all to one property.",
 			"Duplicating, grouping, tiling, deleting and moving, and undoing them, send the 3D view only what changed.",
 			"The 3D view's readout names the quality level by its number alone.",
+			"**Save as model…** is now **Save as RBXM…**.",
 			"New in the Rendering panel's Tests, off: Leave out parts under a pixel. It aims to make large places seen from afar faster. WebGPU and WebGL2.",
 		],
 		fixed: [
+			"Tiled duplicates' arrows keep their size as the camera moves nearer or further.",
 			"A place's last light, image or effect goes from the 3D view as soon as it is turned off.",
 			"Undo and Redo work with DataModel closed. Delete, Duplicate, Group and Insert no longer open it.",
 			"A pivot can no longer be moved with Select out: Select turns Pivot off. Settings › Editing places › Keep Pivot on after Select has it carry on with Move or Rotate.",

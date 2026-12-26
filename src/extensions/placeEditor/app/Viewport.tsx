@@ -92,6 +92,7 @@ import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./Capt
 import { FileButton } from "./FileButton.jsx";
 import { GizmoSection } from "./GizmoSection.jsx";
 import { hostReader, type Reading } from "./hostReader.js";
+import { IsolateBar } from "./IsolateBar.jsx";
 import { RenameOver } from "./RenameOver.jsx";
 import { StartLogSection } from "./StartLogSection.jsx";
 import { StatsOverlay } from "./StatsOverlay.jsx";
@@ -308,7 +309,7 @@ export function Viewport({
 	useEffect(() => {
 		const project = () => api.projectRoot() ?? "";
 		// Where the camera was left, per project and place (placeCamera.ts).
-		const camera = cameraKeeper(controller);
+		const camera = cameraKeeper(controller.wholeCamera);
 		controller.sceneSteps = scenes.steps;
 		scenes.show = (next, from, asShown) => {
 			const place = { ...next.scene, outline: next.outline, stamp: next.stamp };
@@ -377,6 +378,7 @@ export function Viewport({
 			{shown && <p className="vp-problem">{shown}</p>}
 			{state.statsOverlay && <StatsOverlay controller={controller} />}
 			<RenameOver controller={controller} />
+			<IsolateBar controller={controller} />
 			{state.menu && (
 				<ViewContextMenu
 					menu={state.menu}
@@ -546,6 +548,7 @@ function PickedMenuView({
 		groupFolder: () => tree("groupFolder"),
 		ungroup: () => tree("ungroup"),
 		copyJson: () => void copyPlaceJson(stamp, indexes),
+		isolate: () => controller.isolate(indexes),
 		save: () => void saveModelFile(stamp, indexes),
 		delete: () => tree("delete"),
 	};

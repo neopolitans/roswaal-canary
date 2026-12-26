@@ -7,13 +7,15 @@
 import type { Brush, PenChange, PenSays } from "../../../../core/flow/brush.js";
 import {
 	FLOW_COUNTS,
+	HANG_RANGES,
+	HANG_STYLE,
 	PATH_RANGES,
 	type PathStyle,
 	type Strays,
 } from "../../../../core/flow/recipe.js";
 import { LOOKS, type Unit } from "./settings.js";
 
-export const GROUPS = ["Ends", "Pieces", "Pen", "Colour", "Strands"] as const;
+export const GROUPS = ["Ends", "Pieces", "Hang", "Pen", "Colour", "Strands"] as const;
 export type Group = (typeof GROUPS)[number];
 
 interface Row<Of> {
@@ -90,8 +92,51 @@ const some = (
 });
 
 /** How far the whole hangs between its ends. */
-export const HANG_ROWS: readonly StyleRow[] = [
-	some("Hang", "sag", [0, 1], span(0, 0.6, 0.01, "%")),
+export const HANG_ROWS: readonly StyleRow[] = [some("Sag", "sag", [0, 1], span(0, 0.6, 0.01, "%"))];
+
+/** What a line hangs by, and what is seated on what it hangs from. */
+export const HANGS = [
+	["", "Nothing"],
+	["each", "Each piece"],
+	["ends", "Both ends"],
+	["start", "Its start"],
+] as const;
+export const MOUNTS = [
+	["rose", "Rose"],
+	["hook", "Hook"],
+	["knot", "Knot"],
+	["bracket", "Bracket"],
+] as const;
+/** `s` hung by that; a line with no parts of its own has nothing to hang one by one. */
+export function hungBy({ hang, ...s }: PathStyle, by: (typeof HANGS)[number][0]): PathStyle {
+	if (!by) return s;
+	const { by: _, ...was } = hang ?? HANG_STYLE;
+	return { ...s, hang: by === "each" ? was : { ...was, by } };
+}
+export const hungHow = ({ hang, tips }: PathStyle): (typeof HANGS)[number][0] =>
+	hang ? (hang.by ?? (tips ? "each" : "ends")) : "";
+
+const held = (
+	label: string,
+	key: keyof typeof HANG_RANGES,
+	of: Span,
+	idle: StyleRow["idle"] = () => false,
+): StyleRow => ({
+	label,
+	...of,
+	limits: HANG_RANGES[key],
+	idle: (s) => !s.hang || idle(s),
+	read: (s) => s.hang?.[key] ?? 0,
+	put: (s, v) => (s.hang ? { ...s, hang: { ...s.hang, [key]: v } } : s),
+});
+const notEach = (s: PathStyle) => hungHow(s) !== "each";
+export const HUNG_ROWS: readonly StyleRow[] = [
+	held("Cord length", "long", span(0, 8, 0.05, "studs"), notEach),
+	held("Vary length", "vary", span(0, 1, 0.01, "%"), notEach),
+	held("Over a floor", "high", span(0, 20, 0.1, "studs"), notEach),
+	held("Looks up", "reach", span(0, 60, 0.5, "studs")),
+	held("Cord thickness", "thick", span(0.05, 0.6, 0.01, "studs")),
+	held("Mount size", "size", span(0.1, 2, 0.05, "studs")),
 ];
 
 /** Where another line of a brush runs, beside the first: across it, and out of what that lies on. */
@@ -158,6 +203,7 @@ export const STYLE_ROWS: Record<Group, readonly StyleRow[]> = {
 		stray("Vary turn", "turn", span(0, 90, 1, "°")),
 		stray("Vary place", "place", span(0, 1, 0.01, "%")),
 	],
+	Hang: [],
 	Pen: [],
 	Colour: [
 		some("Clear", "transparency", [0, 1], span(0, 0.95, 0.01, "%")),

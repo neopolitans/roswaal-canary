@@ -1059,6 +1059,7 @@ export function drapePath(path: PathShape, ground: Ground): PathShape {
 		p: into(path, q.p),
 		...(q.n ? { n: [dot(x, q.n), dot(y, q.n), dot(z, q.n)] as Vec } : {}),
 	}));
-	const { parted: _, ...rest } = path;
+	// Laid anew it hangs anew, too.
+	const { parted: _, hung: __, ...rest } = path;
 	return { ...rest, pts, ...(laid.parted ? { parted: laid.parted } : {}) };
 }

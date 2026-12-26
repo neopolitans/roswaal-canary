@@ -21,6 +21,7 @@ import {
 	type Vec,
 } from "./recipe.js";
 import { taperShares } from "./taper.js";
+import { hangSized } from "./transform.js";
 
 /** What of a point a pen changes: times its width, its thickness and its pieces' length; degrees of tip and of turning; how far along the colours it is. */
 export const PEN_CHANGES = ["width", "thick", "piece", "tip", "turn", "hue"] as const;
@@ -276,6 +277,7 @@ export function sizedStyle(s: PathStyle, width = 1, thick = 1): PathStyle {
 		...((s.strands ?? 1) > 1 || s.coil ? { wind: (s.wind ?? 2) / width } : {}),
 		...(s.shift ? { shift: [s.shift[0] * width, s.shift[1] * width] } : {}),
 		...(s.tips?.rise ? { tips: { ...s.tips, rise: s.tips.rise * width } } : {}),
+		...(s.hang ? { hang: hangSized(s.hang, width) } : {}),
 		...(s.also ? { also: s.also.map((one) => sizedStyle(one, width, thick)) } : {}),
 		...(curves
 			? {

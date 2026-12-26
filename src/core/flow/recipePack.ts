@@ -889,12 +889,14 @@ const TYPES = Object.keys(KINDS);
 const RECIPE = TYPES.map((type) => object([...KINDS[type], ...EVERY]));
 
 /** Read by `readRecipe` and not in the table, so that what was packed before them reads as it did. */
-const SINCE = ["grain"];
+const SINCE = ["grain", "hung"];
+const SINCE_IN_STYLE = ["hang"];
 
 /** The fields a recipe of the kind `type` is known to have, or its style. */
 export function knownFields(type: unknown, of?: "s"): ReadonlySet<string> {
 	const fields = [...(KINDS[type as string] ?? []), ...EVERY];
-	if (of) return fields.find(([key]) => key === of)?.[1].known ?? new Set();
+	if (of)
+		return new Set([...SINCE_IN_STYLE, ...(fields.find(([key]) => key === of)?.[1].known ?? [])]);
 	return new Set(["type", ...SINCE, ...fields.map(([key]) => key)]);
 }
 

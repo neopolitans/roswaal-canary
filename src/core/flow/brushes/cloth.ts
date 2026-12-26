@@ -6,6 +6,8 @@ import {
 	brush,
 	copied,
 	dyed,
+	hung,
+	IRON,
 	layer,
 	leaning,
 	rod,
@@ -254,7 +256,7 @@ export const FESTIVAL = [
 			at: "head",
 			upright: true,
 		},
-		{ lie: "over", off: 4 },
+		{ lie: "over", off: 0.2, hang: hung({ vary: 0.2 }) },
 		STILL,
 	),
 	brush(
@@ -268,6 +270,7 @@ export const FESTIVAL = [
 			tip: 0,
 			lie: "free",
 			sag: 0.1,
+			hang: hung({ by: "ends", mount: "hook", thick: 0.1, size: 0.36, m: IRON }),
 			c1: "#3a2c20",
 			c2: "#3a2c20",
 			also: [
@@ -327,6 +330,7 @@ export const FESTIVAL = [
 		},
 		{
 			lie: "free",
+			hang: hung({ by: "ends", mount: "bracket", thick: 0.12, size: 0.5, c: "#8a5a3a" }),
 			strays: { turn: 5, colour: 0.08 },
 			also: [
 				layer({
@@ -355,6 +359,7 @@ export const FESTIVAL = [
 			tip: 0,
 			lie: "free",
 			sag: 0.09,
+			hang: hung({ by: "ends", mount: "knot", thick: 0.1, size: 0.3, c: "#e6dcc4", m: IRON }),
 			c1: "#f3ead7",
 			c2: "#f3ead7",
 			also: [
@@ -411,6 +416,7 @@ export const FESTIVAL = [
 		thick: 0.05,
 		tip: 0,
 		lie: "free",
+		hang: hung({ by: "start", mount: "knot", thick: 0.12, size: 0.4, c: "#d8432f" }),
 		locks: 4,
 		spread: 3.4,
 		curl: 0.3,
@@ -440,6 +446,7 @@ export const FESTIVAL = [
 		},
 		{
 			lie: "free",
+			hang: hung({ by: "ends", mount: "knot", thick: 0.08, size: 0.3, c: "#e9ddc4", m: IRON }),
 			strays: { turn: 35, size: 0.12, colour: 0.08 },
 			also: [
 				layer({
@@ -480,12 +487,29 @@ export const FESTIVAL = [
 					],
 				),
 			),
-			turn: 90,
+			// Its back goes along the line: up a pole, and its mouth is on that.
+			up: "x",
 			at: "middle",
-			upright: true,
 			gap: 0.35,
 		},
-		{ lie: "free", strays: { turn: 8 } },
+		{
+			lie: "free",
+			strays: { turn: 8 },
+			shift: [1.7, 0],
+			hang: hung({ by: "ends", mount: "knot", thick: 0.12, size: 0.4, c: "#e8e4da", m: IRON }),
+			also: [
+				layer({
+					shape: "round",
+					piece: 2.4,
+					w0: 0.12,
+					w1: 0.12,
+					w2: 0.12,
+					tip: 0,
+					c1: "#e8e4da",
+					c2: "#e8e4da",
+				}),
+			],
+		},
 		STILL,
 	),
 	copied(
@@ -517,7 +541,7 @@ export const FESTIVAL = [
 			at: "middle",
 			gap: -0.24,
 		},
-		{ lie: "free", sag: 0.1 },
+		{ lie: "free", sag: 0.1, hang: hung({ by: "ends", mount: "knot", size: 0.3, m: IRON }) },
 		STILL,
 	),
 	brush(
@@ -535,6 +559,7 @@ export const FESTIVAL = [
 			tip: 0,
 			lie: "free",
 			sag: 0.05,
+			hang: hung({ by: "ends", mount: "knot", thick: 0.34, size: 0.7, c: "#d3bb7c" }),
 			strays: { colour: 0.12 },
 			c1: "#e4d19a",
 			c2: "#d3bb7c",

@@ -24,6 +24,7 @@ import type { ColorKeypoint } from "../../../../core/rbx/dom.js";
 import { saveFile } from "../saveFile.js";
 import { isLine } from "./brushHand.js";
 import { EndsEditor } from "./EndsEditor.jsx";
+import { HangStudio } from "./HangStudio.jsx";
 import { SettingRow } from "./SettingRow.jsx";
 import { Collisions, CurveRow, type Styling } from "./ShapesPanel.jsx";
 import type { ShapesSession, ShapesState } from "./session.js";
@@ -34,7 +35,6 @@ import {
 	type BrushRow,
 	GROUPS,
 	type Group,
-	HANG_ROWS,
 	LAYERS_MOST,
 	LIES,
 	layerAdded,
@@ -99,8 +99,11 @@ function LineStudio({ session, state }: StudioOf) {
 	const change = (to: (s: PathStyle) => PathStyle) =>
 		own.restyle((was) => (was.type === "path" ? { ...was, s: to(was.s) } : was));
 	const end = () => session.settle();
-	const allTo = (to: (s: PathStyle) => PathStyle) => {
+	/** The same of the whole, whichever of its lines is set. */
+	const wholeTo = (to: (s: PathStyle) => PathStyle) =>
 		session.restyle((was) => (was.type === "path" ? { ...was, s: to(was.s) } : was));
+	const allTo = (to: (s: PathStyle) => PathStyle) => {
+		wholeTo(to);
 		end();
 	};
 	const now = (to: (s: PathStyle) => PathStyle) => {
@@ -221,6 +224,7 @@ function LineStudio({ session, state }: StudioOf) {
 				<Collisions session={session} state={state} />
 			</>
 		),
+		Hang: () => <HangStudio s={whole.s} change={wholeTo} onEnd={end} />,
 		Pen: () => (
 			<>
 				{line || !pens ? (
@@ -265,7 +269,6 @@ function LineStudio({ session, state }: StudioOf) {
 		),
 		Strands: () => (
 			<>
-				{at === 0 && numbers(HANG_ROWS)}
 				{numbers(STYLE_ROWS.Strands)}
 				{s.locks > 1 &&
 					tick("Side by side", !!s.abreast, (on) =>

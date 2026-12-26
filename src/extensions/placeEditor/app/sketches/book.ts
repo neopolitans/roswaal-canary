@@ -6,6 +6,10 @@
  * It is written a moment after each step, one writing at a time. What another
  * window wrote is never written over, nor is a file that cannot be read here:
  * then nothing more is kept, and `problem` says so.
+ *
+ * Until it is written the browser itself has it (`../shapes/keepStore.ts`), as
+ * a page that goes may not see a writing done. The next time that is taken up
+ * where the file is still the one it was drawn over.
  */
 
 import {
@@ -25,6 +29,7 @@ import {
 	type SketchPage,
 } from "../../../../core/sketches/sketch.js";
 import { readSketch, sketchMark, writeSketch } from "../../../../core/sketches/sketchFile.js";
+import { getKept, putKept } from "../shapes/keepStore.js";
 import { LineRows, type PencilPage } from "../viewport/pencil.js";
 
 /** Where a book is read from and written to. */
@@ -33,6 +38,15 @@ export interface BookKeeping {
 	/** Answers the mark of what it wrote; `was`, the mark of what is there. */
 	write(text: string | null, was: string): Promise<string>;
 }
+
+/** What the browser has of a sketch that is not written yet. */
+export interface BookNear {
+	get(): Promise<string | null>;
+	put(text: string | null): void;
+}
+const NOWHERE: BookNear = { get: async () => null, put: () => undefined };
+/** A sketch that takes longer than this to be put there, in milliseconds, is not with every step, but as the page goes. */
+const SLOW = 12;
 
 /** The most steps kept to go back. */
 const STEPS = 300;
@@ -75,7 +89,10 @@ export class SketchBook {
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private writing: Promise<void> | null = null;
 
-	constructor(private readonly keeping: BookKeeping) {
+	constructor(
+		private readonly keeping: BookKeeping,
+		private readonly near: BookNear = NOWHERE,
+	) {
 		void this.open();
 	}
 
@@ -96,8 +113,8 @@ export class SketchBook {
 			if ("problem" in read)
 				this.problem = `The sketches here could not be read: ${read.problem}. What you draw is not kept.`;
 			else {
-				const { sketch: kept } = read;
-				this.kept = kept;
+				this.kept = read.sketch;
+				const kept = (await this.unwritten()) ?? read.sketch;
 				// Something was drawn before it came: that lies over what was kept, and so did each step to it.
 				const under = (sketch: Sketch): Sketch =>
 					sketch.pages.length > 0 ? { pages: [...kept.pages, ...sketch.pages] } : kept;
@@ -114,6 +131,36 @@ export class SketchBook {
 		this.ready = true;
 		this.soon();
 		this.tell();
+	}
+
+	/** What was not written the last time, where that is over what the file still is. */
+	private async unwritten(): Promise<Sketch | null> {
+		try {
+			const text = await this.near.get();
+			this.isNear = text !== null;
+			const from = JSON.parse(text ?? "null");
+			if (!from || from.over !== this.mark || typeof from.sketch !== "string") return null;
+			const read = readSketch(from.sketch);
+			return "problem" in read ? null : read.sketch;
+		} catch {
+			return null;
+		}
+	}
+	private took = 0;
+	private isNear = false;
+	/** Into the browser until it is written; `going`: the page may be, so however long that takes. */
+	toNear(going = false): void {
+		const { last, kept, mark } = this;
+		if (!this.ready || this.problem || (this.took > SLOW && !going)) return;
+		if (last.sketch === kept) {
+			if (this.isNear) this.near.put(null);
+			this.isNear = false;
+			return;
+		}
+		const from = performance.now();
+		this.near.put(JSON.stringify({ over: mark, sketch: writeSketch(last.sketch) }));
+		this.isNear = true;
+		this.took = performance.now() - from;
 	}
 
 	hide(on: boolean): void {
@@ -176,6 +223,7 @@ export class SketchBook {
 
 	private soon(after = SOON): void {
 		clearTimeout(this.timer);
+		this.toNear();
 		if (this.sketch === this.kept || this.problem || !this.ready) return;
 		this.timer = setTimeout(() => void this.keep(), after);
 	}
@@ -193,6 +241,7 @@ export class SketchBook {
 				(now) => {
 					this.mark = now;
 					this.kept = last.sketch;
+					this.toNear();
 				},
 				(err: { message?: string; code?: string }) => {
 					if (err.code === "sketches-stay") {
@@ -291,12 +340,19 @@ export function bookOf(
 	const key = `${root}|${file}`;
 	let book = books.get(key);
 	if (!book) {
-		book = new SketchBook(keeping(root, file));
+		const name = `roswaal.sketches.of:${key}`;
+		book = new SketchBook(keeping(root, file), {
+			get: () => getKept(name),
+			put: (text) => void putKept(name, text),
+		});
 		books.set(key, book);
 	}
 	return book;
 }
 /** All of them written now: the page may be going. */
 export function keepBooks(): void {
-	for (const book of books.values()) void book.keep();
+	for (const book of books.values()) {
+		book.toNear(true);
+		void book.keep();
+	}
 }

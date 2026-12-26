@@ -31,6 +31,7 @@ import {
 } from "../../../../app/placeHistory.js";
 import { type IsolateAsked, setIsolator, takeIsolateAsked } from "../../../../app/placeIsolate.js";
 import { placeRenamer } from "../../../../app/placeRename.js";
+import { placeSaveState } from "../../../../app/placeSave.js";
 import { addTo, sameItems } from "../../../../app/placeSelection.js";
 import {
 	type ShapesAsked,
@@ -112,8 +113,8 @@ import type { Station, StationVariant } from "../benchmark/stations.js";
 import { placeSceneOnly, placeTerrain, placeTerrainHit } from "../sceneApi.js";
 import type { SceneSteps } from "../sceneSteps.js";
 import { sayAtHand } from "../shapes/AtHand.jsx";
+import { hasSculpture, onKeepRefused, recover, sculptureOf, writeKept } from "../shapes/keeping.js";
 import { listenHands, listenShapeKeys } from "../shapes/listen.js";
-import { hasSculpture, sculptureOf, writeKept } from "../shapes/sculpture.js";
 import { type ShapeBack, type ShapesHost, ShapesSession, tipPieces } from "../shapes/session.js";
 import { asPlaced, type TipThing } from "../shapes/tipFrom.js";
 import { seenBlocks } from "../sketches/blocks.js";
@@ -1121,8 +1122,8 @@ const TURN = Math.PI * 2;
 const DEEP_TRIES = 90;
 const sameCamera = ({ eye, at }: Camera): string => [...eye, ...at].join();
 
-/** The places whose shapes, drawn and not in them yet, were said to be there since the page was opened. */
-const keptSaid = new Set<string>();
+/** The places whose shapes from another time were looked for since the page was opened. */
+const recovered = new Set<string>();
 
 export class ViewportController {
 	/** The place's Terrain, meshed off the page and handed to the view: see terrain.ts. */
@@ -4045,13 +4046,47 @@ export class ViewportController {
 	/** Those are said to be there: as they are left, and once as the place is opened with some from before. */
 	private sayKept(title: string): void {
 		if (!this.hasShapes()) return;
-		keptSaid.add(this.shapesOf());
 		showToast({
 			title,
 			detail: "They are not in the place yet. Press to go on with them.",
 			icon: "shapes",
 			onClick: () => !this.away && !this.state.shaping && this.act("shapes"),
 		});
+	}
+	/** Shapes that a window closed or lost had for this place, or had put in it and not saved: here again, once. */
+	private async recoverShapes(): Promise<void> {
+		const key = this.shapesOf();
+		const { stamp } = this.place ?? {};
+		if (recovered.has(key) || !stamp) return;
+		recovered.add(key);
+		onKeepRefused(() =>
+			showToast({
+				title: "This browser has no room for your shapes",
+				detail: "Press Done, and save the place.",
+				icon: "shapes",
+				tone: "warn",
+			}),
+		);
+		const model = this.modelFile ? this.placeFile : null;
+		const came = await recover(
+			key,
+			async () => {
+				const rows = this.shapeRows();
+				return rows.length > 0 ? readShapes(stamp, rows) : [];
+			},
+			() => placeSaveState(model).unsaved,
+		);
+		if (came === 0 || this.shapesOf() !== key) return;
+		if (this.state.shaping) this.state.shaping.joined();
+		else
+			this.sayKept(
+				came === 1 ? "A shape from last time is here" : `${came} shapes from last time are here`,
+			);
+		for (const heard of this.listeners) heard();
+	}
+	private shapeRows(): number[] {
+		const { outline } = this.place ?? {};
+		return outline ? outline.nodes.flatMap((_, i) => (isShape(outline, i) ? i : [])) : [];
 	}
 	private shapesOf(): string {
 		return `${this.placeProject}|${this.placeFile}`;
@@ -4171,10 +4206,7 @@ export class ViewportController {
 				this.shapesBase = null;
 			},
 			stamp: () => this.place?.stamp ?? "",
-			shapeRows: () => {
-				const { outline } = this.place ?? {};
-				return outline ? outline.nodes.flatMap((_, i) => (isShape(outline, i) ? i : [])) : [];
-			},
+			shapeRows: () => this.shapeRows(),
 			madeAt: (id) => this.shapeOver(id),
 			nameOf: (row) => this.place?.outline.nodes[row]?.[1] ?? "Shape",
 			read: async (rows) => {
@@ -4247,8 +4279,8 @@ export class ViewportController {
 		const session = new ShapesSession(sculptureOf(this.shapesOf()), host);
 		const deaf = [
 			listenHands(session.hands, canvas, () => {
-				session.sculpture.commit();
-				writeKept();
+				session.keepNow();
+				void writeKept();
 			}),
 			listenShapeKeys(session),
 		];
@@ -4464,7 +4496,7 @@ export class ViewportController {
 		const session = new SketchSession(book, host);
 		const deaf = [
 			listenHands(session.hands, canvas, () => {
-				book.commit();
+				session.keepNow();
 				keepBooks();
 			}),
 			listenSketchKeys(session),
@@ -5858,7 +5890,7 @@ export class ViewportController {
 		if (this.sketchOut) this.startSketch();
 		if (this.shapesOut) this.startShapes();
 		else if (this.state.shaping) this.state.shaping.placeDrawn();
-		else if (!keptSaid.has(this.shapesOf())) this.sayKept("Shapes from last time are here");
+		void this.recoverShapes();
 		this.tally.begin();
 		// The view's shaders first, then the place's assets: compiled while 122
 		// assets decoded, an A12X iPad froze at 72 of them on a start after an

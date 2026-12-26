@@ -68,6 +68,8 @@ export interface InstanceStep {
 	 * numbers then, which are the same every time it is undone or made again.
 	 */
 	picks?: { to: readonly number[]; from: readonly number[] };
+	/** What made it, by a name of its own, which the step that undoes it has too: `stepsMadeBy`. */
+	by?: string;
 }
 
 /** `step`, sent, as the step that undoes it: `change` is what its answer gave. */
@@ -368,6 +370,17 @@ export const lastPlaceStep = (): PlaceStep | null =>
 export function placeStepStands(step: PlaceStep): "last" | "under" | "gone" {
 	const { undo } = stepper ? historyOf(stepper.project()) : EMPTY;
 	return undo.at(-1) === step ? "last" : undo.includes(step) ? "under" : "gone";
+}
+
+/** On which stack, of any project's, the steps are that `by` made; null where they are on neither. */
+export function stepsMadeBy(by: string): Direction | null {
+	const has = (step: PlaceStep) =>
+		step.kind === "instances" ? step.steps.some(has) : step.kind === "instance" && step.by === by;
+	for (const { undo, redo } of histories.values()) {
+		if (undo.some(has)) return "undo";
+		if (redo.some(has)) return "redo";
+	}
+	return null;
 }
 
 /** Hears every change to a history or to who holds the step. */

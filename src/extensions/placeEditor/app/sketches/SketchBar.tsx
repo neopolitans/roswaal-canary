@@ -40,7 +40,7 @@ import { SizeNumber, type SizeOf, type TallSize } from "../shapes/SizeNumber.jsx
 import { Tile } from "../Viewport.jsx";
 import { type SketchKey, sketchKeyFor } from "./gestures.js";
 import { Layers } from "./Layers.jsx";
-import { Papers, PencilColour, SHEETS, TOOLS } from "./SketchesMode.jsx";
+import { Papers, PencilColour, SHEETS, TOOLS } from "./SketchParts.jsx";
 import { COLOURS, type DrawnOn, type SketchSession, type SketchState } from "./session.js";
 import type { Pencil } from "./stroke.js";
 import { SIZES, STRENGTHS } from "./tools.js";

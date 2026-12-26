@@ -4,7 +4,7 @@
  *
  * The geometry is `core/flow`'s, whose hand each pointer is `hands.ts`'s, the
  * sculpture and its undo `sculpture.ts`'s, its grips `grips.ts`'s, and the
- * mode's page and panel `ShapesMode.tsx`'s and `ShapesPanel.tsx`'s. The
+ * mode's bars and panels `SculptBar.tsx`'s and `ShapesPanel.tsx`'s. The
  * controller makes a session as the tool is brought out, and asks it for a
  * frame's changes as it draws one. Nothing here changes the place: Make hands
  * over the recipes.

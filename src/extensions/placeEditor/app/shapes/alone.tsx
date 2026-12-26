@@ -4,7 +4,6 @@ import { useLayoutEffect } from "react";
 import { useKeyboardHere } from "../../../../app/keyboardHere.js";
 
 export const PHONE = "(max-width: 699px), (max-height: 499px)";
-export const FINGER = "(hover: none) and (pointer: coarse)";
 
 /** Marks the page for as long as this is on it: shapes.css puts the rest away. */
 export function useAlone(): void {

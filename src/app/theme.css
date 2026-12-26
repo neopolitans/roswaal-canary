@@ -25975,7 +25975,8 @@ textarea.tb:where(:disabled) {
    sprites, further down. */
 :root[data-look="four-colours"] .node .node-pin,
 :root[data-look="four-colours"] .knot,
-:root[data-look="four-colours"] .type-dot {
+:root[data-look="four-colours"] .type-dot,
+:root[data-look="four-colours"] .tool-ring-off {
 	border-radius: 50% !important;
 }
 

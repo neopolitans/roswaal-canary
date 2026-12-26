@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { type Stroke, styleOf } from "../src/core/flow/brush.js";
 import { OWN_BRUSHES } from "../src/core/flow/brushes.js";
 import { readBrushes, writeBrushes } from "../src/core/flow/brushFile.js";
+import { brushPicture } from "../src/core/flow/brushPicture.js";
 import { drawPieces } from "../src/core/flow/picture.js";
 import { PieceWriter } from "../src/core/flow/pieces.js";
 import type { PathShape, Vec } from "../src/core/flow/recipe.js";
@@ -58,11 +59,7 @@ describe("the brushes there are to start with", () => {
 
 describe("a picture of pieces", () => {
 	const out = new PieceWriter();
-	const picture = (i: number, w = 150, h = 56) => {
-		out.clear();
-		writeShape(drawn(i), out);
-		return drawPieces(out, w, h);
-	};
+	const picture = (i: number, w = 150, h = 56) => brushPicture(all[i], w, h);
 	it("is clear round what it shows, and that is seen whole", () => {
 		all.forEach((_, i) => {
 			const [w, h] = [150, 56];

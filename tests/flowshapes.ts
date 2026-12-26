@@ -253,6 +253,29 @@ export function varied<F extends PathShape | RingsShape>(f: F, seed: number): F 
 	return tidy({ ...f, s: { ...f.s, curves, colours } } as F);
 }
 
+/** The same path with tapers of any length and shape, pieces of several lengths, and chance. */
+export function tapered(f: PathShape, seed: number): PathShape {
+	const r = random(seed + 404);
+	const end = () =>
+		r() < 0.5
+			? { long: r() * 0.7, shape: r() }
+			: { long: r() * 12, studs: true as const, shape: r() };
+	return tidy({
+		...f,
+		seed: Math.floor(r() * 50),
+		pts: f.pts.map((q) => ({ ...q, ...(r() < 0.3 ? { piece: 0.4 + r() * 2 } : {}) })),
+		s: {
+			...f.s,
+			w0: r() * r() * 2,
+			w2: r() * r() * 2,
+			thick0: 0.05 + r() * 0.4,
+			thick2: 0.05 + r() * 0.4,
+			taper: { start: end(), ...(r() < 0.6 ? { end: end() } : {}) },
+			strays: r() < 0.4 ? {} : { size: r() * 0.5, turn: r() * 60, place: r() * 0.6, colour: r() },
+		},
+	});
+}
+
 /** Whether `p` is inside a piece, with `near` allowed for rounding. */
 export function holds(q: FlowPiece, p: V, near: number): boolean {
 	const w = sub(p, q.p);

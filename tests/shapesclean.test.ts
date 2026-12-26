@@ -1,17 +1,25 @@
 /** A line kept still at its end, made the clean shape it was meant to be: `shapes/clean.ts`, `drawing.ts` and `session.ts`. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { groundOf } from "../src/core/flow/drape.js";
-import type { PathShape } from "../src/core/flow/recipe.js";
+import { type Ground, groundOf } from "../src/core/flow/drape.js";
+import type { PathShape, Vec } from "../src/core/flow/recipe.js";
 import { shapePieces } from "../src/core/flow/shape.js";
 import { BrushHand } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
-import { Drawing } from "../src/extensions/placeEditor/app/shapes/drawing.js";
+import { Drawing, type Hit, TERRAIN } from "../src/extensions/placeEditor/app/shapes/drawing.js";
 import { Sculpture } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
 import {
 	type ShapesHost,
 	ShapesSession,
 } from "../src/extensions/placeEditor/app/shapes/session.js";
-import { length, PEN, sub } from "../src/extensions/placeEditor/app/shapes/strokes.js";
+import {
+	add,
+	dot,
+	length,
+	PEN,
+	sub,
+	unit,
+	type V3,
+} from "../src/extensions/placeEditor/app/shapes/strokes.js";
 import {
 	instanceData,
 	type PlaceScene,
@@ -239,6 +247,64 @@ describe("a line kept still", () => {
 		const deep = pieces.map(({ p }) => p[2]);
 		expect(Math.min(...deep)).toBeGreaterThan(-0.6);
 		expect(Math.max(...deep)).toBeGreaterThan(5);
+	});
+});
+
+describe("over Terrain", () => {
+	/** Ground that slopes up and away, met by the hand alone and by nothing that is asked of parts. */
+	const slope = (see: ReturnType<typeof camera>, to: number) => {
+		const n = unit([0, 1, 0.3]);
+		return {
+			...hostOf([], see),
+			ground: (eye: V3, dir: V3): Hit | null => {
+				const down = dot(dir, n);
+				const t = -dot(eye, n) / down;
+				if (down >= 0 || t < 0 || add(eye, dir, t)[2] < -to) return null;
+				return { t, normal: n, id: TERRAIN };
+			},
+		};
+	};
+
+	it("looks along a ray and not through the whole box round it", () => {
+		const see = camera([30, 16, 60], [-20, 0, -40]);
+		const began = performance.now();
+		const line = held(slope(see, 60), round(500, 420, 180, 0.7));
+		// It took 19 seconds: a ray of 4,000 studs that slants has a box of millions of cubes round it.
+		expect(performance.now() - began).toBeLessThan(3000);
+		expect(line.path(true)?.pts.length).toBeGreaterThan(3);
+	});
+
+	it("finds the same place as asking every one it has met", () => {
+		const see = camera([30, 16, 60], [-20, 0, -40]);
+		const line = held(slope(see, 200), round(500, 420, 180, 0.7), { still: false });
+		type Place = { p: Vec; n: Vec };
+		const { earth, places, wide } = line as unknown as {
+			earth: Ground;
+			places: Place[];
+			wide: number;
+		};
+		// The near ones are walked to, and a far ray is asked of the list.
+		const NEAR = 90;
+		expect(places.length).toBeGreaterThan(NEAR / wide);
+		expect(places.length).toBeLessThan(4000 / wide);
+		let found = 0;
+		for (const { p } of [...places])
+			for (const off of [0, 0.4, -0.7, 1.6]) {
+				const from: Vec = [see.eye[0] + off, see.eye[1], see.eye[2] - off];
+				const way = unit(sub(add(p, [off * wide, 0, 0]), from));
+				for (const far of [NEAR, 4000]) {
+					let least = far;
+					for (const one of places) {
+						const t = dot(sub(one.p, from), one.n) / dot(way, one.n);
+						if (t >= 0 && t < least && length(sub(add(from, way, t), one.p)) <= wide) least = t;
+					}
+					const hit = earth(from, way, far);
+					if (least === far) expect(hit).toBeNull();
+					else expect(length(sub(hit?.p ?? from, from))).toBeCloseTo(least, 5);
+					if (least < NEAR) found++;
+				}
+			}
+		expect(found).toBeGreaterThan(100);
 	});
 });
 

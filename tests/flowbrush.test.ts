@@ -1,5 +1,6 @@
 /** Brushes: that a stroke comes out the same each time, as the brush has it, and that a file of them is read and kept whole. */
 
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
 	type Brush,
@@ -222,6 +223,10 @@ describe("a file of brushes", () => {
 			taper: { start: { long: 3, studs: true, shape: 0.2 }, end: { long: 0.4, shape: 1 } },
 			thick0: 0.1,
 			across: true,
+			transparency: 0.25,
+			bow: 0.1,
+			lie: "over",
+			off: 2,
 			strays: { size: 0.1, colour: 0.3 },
 			colours: [
 				{ t: 0, c: "#112233" },
@@ -282,6 +287,16 @@ describe("a file of brushes", () => {
 		expect(read.set).toEqual({ name: "Mine", brushes: [NEW_BRUSH, full] });
 		expect(read.problem).toBeUndefined();
 		expect(writeBrushes(read.set as never)).toBe(text);
+	});
+	it("has a place for all a style can have", () => {
+		// `full`, a style as one starts, and tips are every field there is, `linked` ends aside.
+		const every = readFileSync(new URL("../src/core/flow/recipe.ts", import.meta.url), "utf8");
+		const fields = /export interface PathStyle \{([\s\S]*?)\n\}/.exec(every)?.[1] ?? "";
+		const names = [...fields.matchAll(/^\t(\w+)\??:/gm)].map((m) => m[1]);
+		expect(names.length).toBeGreaterThan(25);
+		expect(
+			names.filter((name) => !(name in full.s) && name !== "tips" && name !== "thick2"),
+		).toEqual([]);
 	});
 	it("needs no more than a name", () => {
 		const { brush: b, notes } = only({ name: "Plain" });

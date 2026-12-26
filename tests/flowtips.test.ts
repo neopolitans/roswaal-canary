@@ -18,6 +18,7 @@ import { shapePieces } from "../src/core/flow/shape.js";
 import { addressOf, surfaceAt } from "../src/core/flow/surface.js";
 import { tipWidth } from "../src/core/flow/tips.js";
 import { sizeShape, spinShape } from "../src/core/flow/transform.js";
+import { flowModel, readFlow } from "../src/core/rbx/instanceFlow.js";
 import { add, cross, dot, length, somePath, sub, tidy, type V, varied } from "./flowshapes.js";
 
 const plank: Tip = {
@@ -247,6 +248,18 @@ describe("copies along a line", () => {
 		const found = addressOf(f, [10, 2.9, 0.1], [0, 0, 1]);
 		expect(found).not.toBeNull();
 		if (found) expect(surfaceAt(f, found.address)).not.toBeNull();
+	});
+});
+
+describe("a fence made in a place", () => {
+	it("is a Model of its parts, and is read back as it was made", () => {
+		const f = line(hanging, { list: [plank, lantern], gap: 0.2, turn: 90, upright: true });
+		const model = flowModel(f, "Fence");
+		expect(model.children).toHaveLength(tipCopies(f).length * 2);
+		const made = readFlow(model);
+		if (!made || "problem" in made) throw new Error(made?.problem ?? "no recipe");
+		expect(made.same).toBe(true);
+		expect((made.shape as PathShape).s.tips).toEqual(f.s.tips);
 	});
 });
 

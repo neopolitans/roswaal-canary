@@ -85,6 +85,7 @@ const LOOK: readonly (readonly [file: string, key: keyof PathStyle])[] = [
 	["strands.spread", "spread"],
 	["strands.curl", "curl"],
 	["colours.across", "across"],
+	["colours.clear", "transparency"],
 	["chance", "strays"],
 	["surface.lies", "lie"],
 	["surface.off", "off"],

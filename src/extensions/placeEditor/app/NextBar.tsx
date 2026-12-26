@@ -44,6 +44,15 @@ import {
 	SculptView,
 } from "./shapes/SculptBar.jsx";
 import { ShapesMode } from "./shapes/ShapesMode.jsx";
+import {
+	SketchOver,
+	SketchPut,
+	SketchRow,
+	SketchSaid,
+	SketchSteps,
+	SketchTools,
+	SketchView,
+} from "./sketches/SketchBar.jsx";
 import { SketchesMode } from "./sketches/SketchesMode.jsx";
 import { TileDock } from "./TileDock.jsx";
 import {
@@ -253,9 +262,21 @@ interface ModeChrome {
 
 /** The chrome of the mode a view is in; null in Build. */
 function modeChrome(
-	{ shaping }: Pick<ViewportState, "shaping">,
+	{ shaping, sketching }: Pick<ViewportState, "shaping" | "sketching">,
 	controller: ViewportController,
 ): ModeChrome | null {
+	if (sketching)
+		return {
+			groups: [
+				<SketchTools key="tools" session={sketching} />,
+				<SketchSteps key="steps" session={sketching} />,
+				<SketchPut key="put" session={sketching} />,
+			],
+			row: <SketchRow session={sketching} />,
+			said: <SketchSaid session={sketching} />,
+			view: <SketchView session={sketching} />,
+			over: <SketchOver session={sketching} />,
+		};
 	if (!shaping) return null;
 	return {
 		groups: [
@@ -354,7 +375,7 @@ export function NextViewportBar({
 
 	// Shapes have the screen until they are made or put away.
 	if (state.shaping && !mode) return <ShapesMode controller={controller} session={state.shaping} />;
-	if (state.sketching) return <SketchesMode session={state.sketching} />;
+	if (state.sketching && !mode) return <SketchesMode session={state.sketching} />;
 
 	return (
 		<>

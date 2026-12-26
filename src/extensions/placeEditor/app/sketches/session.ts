@@ -440,7 +440,7 @@ export class SketchSession {
 
 	private begin(e: HandEvent): boolean {
 		const { book, host } = this;
-		if (this.open) this.setOpen(null);
+		if (this.open && (!this.roomy || this.open === "colour")) this.setOpen(null);
 		this.tidied = null;
 		if (book.hidden) book.hide(false);
 		if (this.tool === "rub") return this.rubFrom(e);
@@ -1291,6 +1291,8 @@ export class SketchSession {
 	}
 
 	private open: SketchOpen = null;
+	/** What is open is beside what is drawn, and stays while a hand is at work. */
+	roomy = false;
 	setOpen(open: SketchOpen): void {
 		this.open = open;
 		if (open) this.bare = false;

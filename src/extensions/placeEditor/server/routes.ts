@@ -8,15 +8,15 @@
  * daemon's, made in `../daemon.ts`, and need Node.
  */
 
+import { isModelFile, stampFile } from "../../../core/rbx/modelName.js";
 import { handOver } from "../../../core/wire.js";
 import { HttpError, UserError } from "../../../server/errors.js";
-import { findPlaceFile } from "../../../server/project.js";
 import { fields, query, type RouteRequest, text } from "../../../server/request.js";
 import type { RobloxAccount } from "../../../server/roblox/signin.js";
 import type { LoadedPlace } from "../../../server/routes.js";
 import type { ExtensionContext } from "../../server.js";
-import { modelScene } from "../core/isolate.js";
-import { readLighting } from "../core/lighting.js";
+import { isolateLight, modelScene } from "../core/isolate.js";
+import { type LightingParams, readLighting } from "../core/lighting.js";
 import { type PlaceScene, SCENE_KINDS } from "../core/scene.js";
 import { type TerrainChunks, terrainChunks, terrainRayHit } from "../core/terrainRay.js";
 import { terrainData, terrainOf } from "../core/terrainScene.js";
@@ -92,13 +92,22 @@ function encode(from: PlaceScene["kinds"]) {
 	return out;
 }
 
+/** The light a place is drawn in: its own, or for a model file by itself Isolate's. */
+function lightOf(loaded: LoadedPlace): LightingParams {
+	return isModelFile(loaded.file) ? isolateLight() : readLighting(loaded.doc);
+}
+
 /**
  * What `GET /place/scene` answers for `loaded`, to a viewer holding the
  * scene of the version `since` names. `patched` says whether it is that
  * scene's changes under the same outline, so the viewer needs no other.
  */
 function sceneAnswer(scenes: PlaceScenes, loaded: LoadedPlace, since: string) {
-	const { scene, patch, tree } = scenes.answer(loaded, since);
+	// Another file's scene is nothing to say what changed since.
+	const { scene, patch, tree } = scenes.answer(
+		loaded,
+		stampFile(since) === loaded.file ? since : "",
+	);
 	if (patch) {
 		return {
 			patched: true,
@@ -114,7 +123,7 @@ function sceneAnswer(scenes: PlaceScenes, loaded: LoadedPlace, since: string) {
 				...(patch.ghosts === undefined
 					? {}
 					: { ghosts: patch.ghosts ? encode(patch.ghosts) : null }),
-				lighting: readLighting(loaded.doc),
+				lighting: lightOf(loaded),
 			},
 		};
 	}
@@ -127,7 +136,7 @@ function sceneAnswer(scenes: PlaceScenes, loaded: LoadedPlace, since: string) {
 				kinds: encode(tree.kinds),
 				translucent: encode(tree.translucent),
 				...(tree.ghosts ? { ghosts: encode(tree.ghosts) } : {}),
-				lighting: readLighting(loaded.doc),
+				lighting: lightOf(loaded),
 			},
 		};
 	}
@@ -139,7 +148,7 @@ function sceneAnswer(scenes: PlaceScenes, loaded: LoadedPlace, since: string) {
 			translucent: encode(scene.translucent),
 			// Rows too, so listed kind by kind as the others are.
 			...(scene.ghosts ? { ghosts: encode(scene.ghosts) } : {}),
-			lighting: readLighting(loaded.doc),
+			lighting: lightOf(loaded),
 		},
 	};
 }
@@ -235,7 +244,7 @@ export function placeEditorRoutes(
 		 */
 		"GET /place/scene": async (req) => {
 			const project = ctx.project();
-			const file = await findPlaceFile(project.root, project.config);
+			const file = await ctx.placeFile(project, { stamp: req.query?.stamp });
 			if (!file) throw new HttpError(404, "The project has no place file.");
 			const loaded = await ctx.loadPlace(project, file);
 			if (query(req, "stamp") !== loaded.stamp)
@@ -253,7 +262,7 @@ export function placeEditorRoutes(
 		"POST /place/scene/only": async (req) => {
 			const { stamp, indexes } = fields<{ stamp: string; indexes: unknown }>(req);
 			const project = ctx.project();
-			const file = await findPlaceFile(project.root, project.config);
+			const file = await ctx.placeFile(project, { stamp });
 			if (!file) throw new HttpError(404, "The project has no place file.");
 			const loaded = await ctx.loadPlace(project, file);
 			if (stamp !== loaded.stamp)
@@ -281,7 +290,7 @@ export function placeEditorRoutes(
 		 */
 		"GET /place/terrain": async (req) => {
 			const project = ctx.project();
-			const file = await findPlaceFile(project.root, project.config);
+			const file = await ctx.placeFile(project, { stamp: req.query?.stamp });
 			if (!file) throw new HttpError(404, "The project has no place file.");
 			const loaded = await ctx.loadPlace(project, file);
 			if (query(req, "stamp") !== loaded.stamp)
@@ -309,7 +318,7 @@ export function placeEditorRoutes(
 		 */
 		"GET /place/terrain/hit": async (req) => {
 			const project = ctx.project();
-			const file = await findPlaceFile(project.root, project.config);
+			const file = await ctx.placeFile(project, { stamp: req.query?.stamp });
 			if (!file) throw new HttpError(404, "The project has no place file.");
 			const loaded = await ctx.loadPlace(project, file);
 			if (query(req, "stamp") !== loaded.stamp)

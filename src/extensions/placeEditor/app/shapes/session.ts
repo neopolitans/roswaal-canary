@@ -4,13 +4,13 @@
  *
  * The geometry is `core/flow`'s, whose hand each pointer is `hands.ts`'s, the
  * sculpture and its undo `sculpture.ts`'s, its grips `grips.ts`'s, and the
- * dock and the panel `ShapesDock.tsx`'s and `ShapesPanel.tsx`'s. The
+ * mode's page and panel `ShapesMode.tsx`'s and `ShapesPanel.tsx`'s. The
  * controller makes a session as the tool is brought out, and asks it for a
  * frame's changes as it draws one. Nothing here changes the place: Make hands
  * over the recipes.
  */
 
-import { sizedStyle } from "../../../../core/flow/brush.js";
+import { type Brush, sizedStyle } from "../../../../core/flow/brush.js";
 import { drapePath, type Ground, groundOf } from "../../../../core/flow/drape.js";
 import { type FlowPiece, PieceWriter } from "../../../../core/flow/pieces.js";
 import type { FlowShape, PathShape, PathStyle, Vec } from "../../../../core/flow/recipe.js";
@@ -40,7 +40,7 @@ import { LiveRows, rowOfShape, shapeOfRow } from "./liveRows.js";
 import { areSharp, makeSharp, type Parts, partsIn, ringAdded, withoutPicked } from "./picking.js";
 import { rubbed } from "./rub.js";
 import { type ArrangeMode, firstRings, type SculptTool, type Sculpture } from "./sculpture.js";
-import type { Styled } from "./settings.js";
+import { isStyled, type Styled } from "./settings.js";
 import {
 	add,
 	between,
@@ -135,6 +135,8 @@ export interface ShapesState {
 	/** Nothing but the drawing is on the screen. */
 	bare: boolean;
 	open: Open;
+	/** The brush chosen last. */
+	brush: string | null;
 }
 
 /** What is open over the edge: the brushes, a brush's settings, or the colours. */
@@ -280,6 +282,7 @@ export class ShapesSession {
 			making: this.making,
 			bare: this.bare,
 			open: this.open,
+			brush: this.brushed,
 		};
 	}
 
@@ -732,10 +735,10 @@ export class ShapesSession {
 		this.changed();
 	}
 
-	/** The shape whose style the panel shows: the one picked, or as the next line will be. None for blocks. */
+	/** The shape whose style the panel shows: the one picked, or as the next line will be. None for blocks and water. */
 	styled(): Styled | null {
 		const f = this.sculpture.picked;
-		if (f) return f.type === "blocks" ? null : f;
+		if (f) return isStyled(f) ? f : null;
 		return { ...NEXT_LINE, s: this.sculpture.style };
 	}
 
@@ -813,11 +816,13 @@ export class ShapesSession {
 	private sizing: number | null = null;
 
 	/** Another brush: for the next line, and for the path in hand. */
-	brush(s: PathStyle): void {
+	brush({ id, s }: Pick<Brush, "id" | "s">): void {
+		this.brushed = id;
 		this.restyle((f) => (f.type === "path" ? { ...f, s: { ...s, ...lying(f.s) } } : f));
 		if (this.sculpture.picked?.type !== "path") this.sculpture.style = s;
 		this.settle();
 	}
+	private brushed: string | null = null;
 
 	/** Every tool put away, or brought back. */
 	setBare(on: boolean): void {

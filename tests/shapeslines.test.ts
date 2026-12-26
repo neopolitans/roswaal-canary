@@ -35,7 +35,8 @@ function view(wall: (x: number) => number | null) {
 			// Walked along, as the wall is any shape.
 			for (let t = 1; t < 400; t += 0.25) {
 				const z = wall(eye[0] + dir[0] * t);
-				if (z !== null && eye[2] - t <= z) return { t, normal: [0, 0, 1], id: 1 } as Hit;
+				// Its front, and not a side of it come to from behind.
+				if (z !== null && eye[2] - t <= z && eye[2] - t > z - 2) return { t, normal: [0, 0, 1], id: 1 } as Hit;
 			}
 			return null;
 		},

@@ -39,12 +39,16 @@ export interface PlaceDocument {
 	path: string;
 }
 
-/** What a tab that is not a graph holds. */
+/**
+ * A tab that is not a graph's: what it holds. A `model` is a model file open
+ * by itself, in the Place Editor as the place is (`placeFile.ts`).
+ */
 export type SideDocument =
 	| { kind: "map"; doc: MapDocument }
 	| { kind: "luau"; doc: SourceDoc }
 	| { kind: "luaurc"; doc: LuaurcDocument }
-	| { kind: "place"; doc: PlaceDocument };
+	| { kind: "place"; doc: PlaceDocument }
+	| { kind: "model"; doc: PlaceDocument };
 
 /** The file a side document's tab stands for: what closes it when the file goes. */
 export function sidePath(side: SideDocument): string {

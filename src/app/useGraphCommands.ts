@@ -40,6 +40,7 @@ import {
 	withCommentContents,
 } from "./edits.js";
 import { screenToWorld } from "./geometry.js";
+import { graphKey } from "./graphPresses.js";
 import { isEditableTarget } from "./keys.js";
 import { NODE } from "./layers.js";
 import { autoLayout } from "./layout.js";
@@ -568,34 +569,25 @@ export function useGraphCommands(context: GraphCommandsContext) {
 			if (!showing()) return;
 			// A dialog is a question about the graph; nothing changes it meanwhile.
 			if (isEditableTarget(e.target) || dialogOpen.current) return;
-			const mod = e.ctrlKey || e.metaKey;
+			const asked = graphKey(e);
 
-			// Selecting and copying are reading. Everything else below changes
-			// the graph, and while it is locked none of it may.
 			// Selecting, copying and previewing are reading. Everything else below
 			// changes the graph, and while it is locked none of it may.
-			const reading =
-				(mod && (e.key.toLowerCase() === "a" || e.key.toLowerCase() === "c")) ||
-				e.key.toLowerCase() === "p";
+			const reading = asked === "selectAll" || asked === "copy" || asked === "preview";
 			if (locked && !reading) return;
 
 			// The place's own history has them while it is in front or was last clicked.
-			const undoing = mod && (e.key.toLowerCase() === "z" || e.key.toLowerCase() === "y");
+			const undoing = asked === "undo" || asked === "redo";
 			if (undoing && placeHasKeys(e.target)) return;
-			if (mod && e.key.toLowerCase() === "z") {
+			if (undoing) {
 				e.preventDefault();
-				if (e.shiftKey) store.redo();
+				if (asked === "redo") store.redo();
 				else store.undo();
-				return;
-			}
-			if (mod && e.key.toLowerCase() === "y") {
-				e.preventDefault();
-				store.redo();
 				return;
 			}
 			// Compiles what is on screen. A node map open over a graph tab used to
 			// compile the graph behind it, which is not what its button says.
-			if (mod && e.key.toLowerCase() === "s") {
+			if (asked === "compile") {
 				e.preventDefault();
 				// The place saves its own while it has the keys: see App.
 				if (placeHasKeys(e.target)) return;
@@ -606,22 +598,22 @@ export function useGraphCommands(context: GraphCommandsContext) {
 			// The documentation, from wherever you are in the editor. It opens the
 			// docs window on the page you pick, which is the same window the
 			// toolbar's button opens and the same search it has.
-			if (mod && e.key.toLowerCase() === "k") {
+			if (asked === "docs") {
 				e.preventDefault();
 				setDocsJump(true);
 				return;
 			}
-			if (mod && e.shiftKey && e.key.toLowerCase() === "e") {
+			if (asked === "export") {
 				e.preventDefault();
 				openExport();
 				return;
 			}
-			if (mod && e.shiftKey && e.key.toLowerCase() === "l") {
+			if (asked === "realign") {
 				e.preventDefault();
 				realign();
 				return;
 			}
-			if (mod && e.key.toLowerCase() === "a") {
+			if (asked === "selectAll") {
 				e.preventDefault();
 				const state = store.getSnapshot();
 				// Everything in the graph on screen. Selecting nodes you cannot see
@@ -632,7 +624,7 @@ export function useGraphCommands(context: GraphCommandsContext) {
 				}
 				return;
 			}
-			if (mod && (e.key.toLowerCase() === "c" || e.key.toLowerCase() === "x")) {
+			if (asked === "copy" || asked === "cut") {
 				const state = store.getSnapshot();
 				if (!state.script || state.selection.size === 0) return;
 				e.preventDefault();
@@ -648,26 +640,26 @@ export function useGraphCommands(context: GraphCommandsContext) {
 				 * key that quietly took eleven nodes with it is not a key anybody
 				 * should have to find out about.
 				 */
-				if (e.key.toLowerCase() === "x") {
+				if (asked === "cut") {
 					void removeSelection(withCommentContents(state.script, state.selection, registry));
 				}
 				return;
 			}
-			if (mod && e.key.toLowerCase() === "v") {
+			if (asked === "paste") {
 				const clip = clipboard.current;
 				if (!clip) return;
 				e.preventDefault();
 				paste(clip);
 				return;
 			}
-			if (mod && e.key.toLowerCase() === "d") {
+			if (asked === "duplicate") {
 				const state = store.getSnapshot();
 				if (!state.script || state.selection.size === 0) return;
 				e.preventDefault();
 				paste(copySelection(state.script, state.selection, registry));
 				return;
 			}
-			if (e.key === "Delete" || e.key === "Backspace") {
+			if (asked === "delete") {
 				// The place's own, while it has the keys: what is picked there goes (placeDelete.ts).
 				if (placeHasKeys(e.target)) return;
 				e.preventDefault();
@@ -675,19 +667,14 @@ export function useGraphCommands(context: GraphCommandsContext) {
 				return;
 			}
 			// Quick Connect: the selection wired up in the order it was picked.
-			if (
-				e.key.toLowerCase() === "q" &&
-				e.shiftKey &&
-				!mod &&
-				store.getSnapshot().selection.size > 1
-			) {
+			if (asked === "connect" && store.getSnapshot().selection.size > 1) {
 				e.preventDefault();
 				const ids = [...store.getSnapshot().selection];
 				store.edit((s) => quickConnect(s, registry, ids).script);
 				return;
 			}
 			// Two or more, because one node is already aligned with itself.
-			if (e.key.toLowerCase() === "a" && !mod && store.getSnapshot().selection.size > 1) {
+			if (asked === "align" && store.getSnapshot().selection.size > 1) {
 				const state = store.getSnapshot();
 				const script = state.script;
 				if (!script) return;
@@ -701,7 +688,7 @@ export function useGraphCommands(context: GraphCommandsContext) {
 				);
 				return;
 			}
-			if (e.key.toLowerCase() === "c" && !mod) {
+			if (asked === "comment") {
 				e.preventDefault();
 				/**
 				 * At the pointer, as a paste lands, with the box's top-left
@@ -720,7 +707,7 @@ export function useGraphCommands(context: GraphCommandsContext) {
 			}
 			// Unmodified. With a selection it picks out what those nodes produced;
 			// with nothing picked it is the whole script.
-			if (e.key.toLowerCase() === "p" && !mod && store.getSnapshot().script) {
+			if (asked === "preview" && store.getSnapshot().script) {
 				e.preventDefault();
 				setPreviewOpen(true);
 			}

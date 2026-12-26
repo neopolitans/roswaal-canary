@@ -225,20 +225,42 @@
 	justify-content: center;
 }
 
+.shapes-sets {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.shapes-sets > button {
+	min-height: 28px;
+	padding: 2px 9px;
+	font-size: 12px;
+	background: none;
+	border: 1px solid transparent;
+	border-radius: var(--radius-sm);
+}
+
+.shapes-sets > button.on {
+	background: var(--bg-input);
+	border-color: var(--border);
+}
+
 .shapes-brushes {
 	display: grid;
-	grid-template-columns: 1fr 1fr;
 	gap: 6px;
+	min-height: 0;
 	overflow-y: auto;
 	overscroll-behavior: contain;
+	scrollbar-width: thin;
 	touch-action: pan-y;
 }
 
 .shapes-brushes > button {
 	display: grid;
-	justify-items: center;
 	gap: 2px;
-	padding: 6px 4px;
+	padding: 6px 8px;
+	text-align: left;
 	background: var(--bg-input);
 	border: 1px solid transparent;
 	border-radius: var(--radius-sm);
@@ -250,6 +272,10 @@
 
 .shapes-brushes canvas {
 	max-width: 100%;
+}
+
+.shapes-mode--finger .shapes-sets > button {
+	min-height: 40px;
 }
 
 /* The line's size, and Undo and Redo, at the other hand's edge. */

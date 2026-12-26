@@ -1364,10 +1364,10 @@ describe("the place's queue of changes", () => {
 			expect(waits, `${from} waits`).toBeGreaterThan(start);
 			expect(calls, `${from} calls ${call}`).toBeGreaterThan(waits);
 		};
-		before(app, "api.placeRevert()", "const revertPlace = useCallback(");
-		before(app, "placeSaveState().unsaved", "const savePlace = useCallback(");
-		before(app, "api.placeSave()", "const savePlace = useCallback(");
-		before(app, "placeSaveState().unsaved", "const settlePlace = useCallback(");
+		before(app, "api.placeRevert(model)", "const revertPlace = useCallback(");
+		before(app, "placeSaveState(model).unsaved", "const savePlace = useCallback(");
+		before(app, "await write()", "const savePlace = useCallback(");
+		before(app, "placeSaveState(model).unsaved", "const settleFile = useCallback(");
 		const menu = read("../src/app/ExportMenu.tsx");
 		before(menu, "api.exportProject(!!place && modify", "async function run()");
 		before(menu, "api.exportProject(true)", "let live = true;");

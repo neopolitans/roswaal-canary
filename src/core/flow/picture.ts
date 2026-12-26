@@ -33,6 +33,9 @@ export interface PictureView {
 	fine?: 1 | 2 | 3;
 	/** How many of the first pieces are to be seen whole: the rest, a ground, may run past the edges. */
 	fit?: number;
+	/** What is in the middle, and how many dots a stud is, in place of all of it being seen. */
+	middle?: Vec;
+	per?: number;
 	/** How many flat sides a cylinder is drawn with. */
 	sides?: number;
 }
@@ -306,6 +309,8 @@ function lay(p: PieceWriter, sheet: Sheet, { rows, from, per }: Eye, sides: numb
 const seen = new Sheet();
 const lit = new Sheet();
 let large = new Float32Array(0);
+/** Each piece's colour as light. */
+let tints = new Float32Array(0);
 
 /** Light from 0 to 1, as a screen has it. */
 const SCREEN = Uint8ClampedArray.from({ length: 1025 }, (_, i) =>
@@ -329,9 +334,17 @@ export function drawPieces(
 	const h = height * fine;
 	const S = unit(sun);
 	const eye = eyeFor(p, fit, to, up, [w, h, margin * fine]);
+	const { middle, per } = view;
+	if (middle && per) {
+		eye.per = per * fine;
+		eye.from = eye.rows.map((r, k) => {
+			const at = r[0] * middle[0] + r[1] * middle[1] + r[2] * middle[2];
+			return k < 2 ? at - [w, h][k] / 2 / eye.per : at;
+		}) as Vec;
+	}
 	let shade: Eye | null = null;
 	if (shadow) {
-		const across = Math.min(900, Math.max(w, h));
+		const across = Math.min(900, Math.round(Math.max(w, h) * 0.75));
 		lit.size(across, across);
 		shade = eyeFor(p, fit, S, Math.abs(S[1]) > 0.95 ? X : Y, [across, across, 2]);
 		lay(p, lit, shade, sides);
@@ -339,16 +352,17 @@ export function drawPieces(
 	seen.size(w, h);
 	lay(p, seen, eye, sides);
 	if (large.length < w * h * 4) large = new Float32Array(w * h * 4);
+	large.fill(0, 0, w * h * 4);
 	const { data } = p;
+	if (tints.length < p.count * 3) tints = new Float32Array(p.count * 6);
+	for (let i = 0; i < p.count; i++)
+		for (let q = 0; q < 3; q++) tints[i * 3 + q] = data[i * PIECE_STRIDE + PIECE_COLOUR + q] ** 2.2;
 	const [R, D, N] = eye.rows;
 	for (let y = 0, o = 0; y < h; y++)
 		for (let x = 0; x < w; x++, o++) {
 			const q = o * 4;
 			const k = seen.patch[o];
-			if (k < 0) {
-				large.fill(0, q, q + 4);
-				continue;
-			}
+			if (k < 0) continue;
 			// Where it is in the world.
 			const r = (x + 0.5) / eye.per + eye.from[0];
 			const d = (y + 0.5) / eye.per + eye.from[1];
@@ -377,10 +391,9 @@ export function drawPieces(
 					if (lit.near[b * lit.w + a] > c + 1 + 1.2 / (bright + 0.15)) bright = 0;
 			}
 			const sky = 0.3 + 0.16 * ny;
-			const c = i * PIECE_STRIDE + PIECE_COLOUR;
-			large[q] = data[c] ** 2.2 * (bright * 0.86 + sky * 0.95);
-			large[q + 1] = data[c + 1] ** 2.2 * (bright * 0.8 + sky);
-			large[q + 2] = data[c + 2] ** 2.2 * (bright * 0.7 + sky * 1.12);
+			large[q] = tints[i * 3] * (bright * 0.86 + sky * 0.95);
+			large[q + 1] = tints[i * 3 + 1] * (bright * 0.8 + sky);
+			large[q + 2] = tints[i * 3 + 2] * (bright * 0.7 + sky * 1.12);
 			large[q + 3] = 1;
 		}
 	for (let y = 0; y < height; y++)

@@ -750,7 +750,8 @@ export function DocumentBar(props: DocumentBarProps) {
 /**
  * The open document's primary action, at the end of the compile group: a
  * graph compiles, a node map writes its project file, and the place saves
- * its changes -- `hasPath` there is whether it has any.
+ * its changes -- `hasPath` there is whether it has any. A model file by
+ * itself saves as the place does.
  */
 export function DocumentAction({
 	kind,
@@ -758,18 +759,19 @@ export function DocumentAction({
 	hasPath,
 	onCompile,
 }: {
-	kind: "graph" | "map" | "place";
+	kind: "graph" | "map" | "place" | "model";
 	busy: string | null;
 	hasPath: boolean;
 	onCompile: () => void;
 }) {
+	const saves = kind === "place" || kind === "model";
 	return (
 		<button
 			className="tb primary with-icon tb-collapsible"
 			title={
-				kind === "place"
+				saves
 					? hasPath
-						? "Save the place's changes into its file (Ctrl+S)"
+						? `Save the ${kind}'s changes into its file (Ctrl+S)`
 						: "No changes to save"
 					: kind === "map"
 						? "Write project file — the Rojo project this map describes (Ctrl+S)"
@@ -778,9 +780,9 @@ export function DocumentAction({
 			disabled={!hasPath || busy !== null}
 			onClick={onCompile}
 		>
-			<Icon name={kind === "place" ? "save" : "build"} size={15} />
+			<Icon name={saves ? "save" : "build"} size={15} />
 			<span className="tb-label">
-				{kind === "place" ? "Save" : kind === "map" ? "Write project file" : "Compile script"}
+				{saves ? "Save" : kind === "map" ? "Write project file" : "Compile script"}
 			</span>
 		</button>
 	);

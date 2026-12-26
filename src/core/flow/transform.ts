@@ -20,6 +20,7 @@ import {
 	type Taper,
 	type TaperEnd,
 	type Vec,
+	type WaterShape,
 } from "./recipe.js";
 import { writeShape } from "./shape.js";
 
@@ -171,6 +172,7 @@ export function sizeShape<F extends FlowShape>(f: F, by: V, about: V): F {
 		};
 		return next as F;
 	}
+	if (shape.type !== "blocks") return { ...sizeWater(shape, by, at, same), ...piv } as F;
 	return {
 		...shape,
 		...piv,
@@ -180,6 +182,64 @@ export function sizeShape<F extends FlowShape>(f: F, by: V, about: V): F {
 			s: b.s.map((v, i) => v * by[i]) as Vec,
 		})),
 	} as F;
+}
+
+/** Each of `keys` of a style times `by`. */
+const times = <S extends object>(s: S, keys: readonly (keyof S)[], by: number): S => {
+	const next = { ...s };
+	for (const key of keys) next[key] = ((next[key] as number) * by) as S[keyof S];
+	return next;
+};
+
+/** Water sized `by` along its own axes, its points going where `at` says. What is high or falls goes by the height, and all the rest only where it is `same` every way. */
+function sizeWater(shape: WaterShape, by: V, at: (p: V) => Vec, same: boolean): WaterShape {
+	const u = by[0];
+	if (shape.type === "swell") {
+		const s = times(shape.s, ["high"], by[1]);
+		return {
+			...shape,
+			// It lies about its own origin, so that is what moves.
+			o: outOf(shape, at([0, 0, 0])),
+			rx: shape.rx * by[0],
+			rz: shape.rz * by[2],
+			s: same ? times(s, ["long", "piece", "thick"], u) : s,
+		};
+	}
+	const pts = shape.pts.map((q) => ({ ...q, p: at(q.p) }));
+	if (shape.type === "ripples")
+		return {
+			...shape,
+			pts,
+			s: same ? times(shape.s, ["first", "gap", "width", "piece", "thick"], u) : shape.s,
+		};
+	if (shape.type === "wave") {
+		const s = { ...times(shape.s, ["high"], by[1]), ...scaled(shape.s.curves, ["high"], by[1]) };
+		if (!same) return { ...shape, pts, s };
+		return {
+			...shape,
+			pts,
+			s: {
+				...times(s, ["base", "lip", "piece", "thick", "claw"], u),
+				...scaled(s.curves, ["base", "lip"], u),
+			},
+		};
+	}
+	const { way } = shape;
+	const l = Math.hypot(way[0], way[2]) || 1;
+	const out = Math.hypot((way[0] / l) * by[0], (way[2] / l) * by[2]);
+	const across = Math.hypot((way[2] / l) * by[0], (way[0] / l) * by[2]);
+	// It lands as much further out as it is made longer that way, whatever its height.
+	const s = {
+		...times(shape.s, ["drop"], by[1]),
+		speed: (shape.s.speed * out * out) / Math.max(1e-6, by[1]),
+		width: shape.s.width * across,
+	};
+	if (!same) return { ...shape, pts, s };
+	return {
+		...shape,
+		pts,
+		s: { ...times(s, ["run", "thick", "leap"], u), ...scaled(s.curves, ["thick"], u) },
+	};
 }
 
 /** An outline seen in a mirror: one of its own has its points the other way round, its front the same one. */
@@ -235,6 +295,7 @@ export function flipShape<F extends FlowShape>(f: F, about: V): F {
 			s: { ...s, ...scaled(s.curves, ["twist"], -1), turn: -s.turn || 0 },
 		} as F;
 	}
+	if (shape.type !== "blocks") return { ...flipWater(shape, m), ...piv } as F;
 	return {
 		...shape,
 		...piv,
@@ -242,14 +303,35 @@ export function flipShape<F extends FlowShape>(f: F, about: V): F {
 	} as F;
 }
 
+/** Water mirrored along its own X, by `m`: a wave then breaks to its other side. */
+function flipWater(shape: WaterShape, m: (x: number) => number): WaterShape {
+	if (shape.type === "swell")
+		return {
+			...shape,
+			o: outOf(shape, [m(0), 0, 0]),
+			...(shape.edge ? { edge: mirrored(shape.edge) } : {}),
+			s: { ...shape.s, way: -shape.s.way || 0 },
+		};
+	const pts = shape.pts.map((q) => ({ ...q, p: [m(q.p[0]), q.p[1], q.p[2]] as Vec }));
+	if (shape.type === "ripples") return { ...shape, pts };
+	if (shape.type === "fall")
+		return { ...shape, pts, way: [-shape.way[0] || 0, shape.way[1], shape.way[2]] };
+	return { ...shape, pts, s: { ...shape.s, breaks: shape.s.breaks === "left" ? "right" : "left" } };
+}
+
+/** What a shape is drawn from, in its own space: its points, its rings' middles or its blocks'. */
+function drawnFrom(f: FlowShape): V[] {
+	if (f.type === "rings") return f.rings.map((ring) => [ring.x, ring.y, ring.z]);
+	if (f.type === "blocks") return f.blocks.map((b) => b.p);
+	if (f.type === "swell") return [[0, 0, 0]];
+	const pts = f.pts.map((q) => q.p);
+	// And where water lands.
+	return f.type === "fall" ? [...pts, [pts[0][0], pts[0][1] - f.s.drop, pts[0][2]]] : pts;
+}
+
 /** The middle of what a shape is drawn from, in its own space. */
 export function shapeMiddle(f: FlowShape): Vec {
-	const at: V[] =
-		f.type === "path"
-			? f.pts.map((q) => q.p)
-			: f.type === "rings"
-				? f.rings.map((ring) => [ring.x, ring.y, ring.z])
-				: f.blocks.map((b) => b.p);
+	const at = drawnFrom(f);
 	return [0, 1, 2].map((i) => {
 		let low = Number.POSITIVE_INFINITY;
 		let high = Number.NEGATIVE_INFINITY;

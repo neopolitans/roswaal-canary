@@ -132,6 +132,8 @@ export function ShapesMode({
 	const colour = useRef<HTMLButtonElement>(null);
 	useAlone();
 	const { tool, making, shapes, pick, bare, open } = state;
+	// A model file by itself is on a grid, and none of it is hidden.
+	const only = isolated !== null && !isolated.file;
 	const styled = session.styled();
 	const over = state.count > SHAPES_MOST;
 
@@ -210,10 +212,10 @@ export function ShapesMode({
 				</button>
 				<button
 					type="button"
-					className={cx("shapes-round", isolated && "on")}
-					title={isolated ? "The whole place again (/)" : "Show only the shapes, on a grid (/)"}
+					className={cx("shapes-round", only && "on")}
+					title={only ? "Show all of it again (/)" : "Show only the shapes, on a grid (/)"}
 					aria-label="Isolate"
-					aria-pressed={isolated !== null}
+					aria-pressed={only}
 					disabled={making}
 					onClick={() => controller.act("isolate")}
 				>
@@ -279,7 +281,7 @@ export function ShapesMode({
 				{(open === "brushes" || open === "studio") && (
 					<div className="shapes-drawer">
 						{open === "brushes" ? (
-							<BrushLibrary style={session.sculpture.styleNow} onPick={(s) => session.brush(s)} />
+							<BrushLibrary brush={state.brush} onPick={(brush) => session.brush(brush)} />
 						) : (
 							<ShapesPanel session={session} state={state} />
 						)}

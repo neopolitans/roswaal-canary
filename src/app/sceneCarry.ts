@@ -15,6 +15,8 @@
  * always made.
  */
 
+import { stampFile } from "../core/rbx/modelName.js";
+
 /** What the view is given of an answer: the version it made, and what it carried. */
 export interface CarriedScene {
 	/** The version of the place the change made. */
@@ -46,10 +48,14 @@ export function setSceneTaker(next: SceneTaker): () => void {
 	};
 }
 
-/** `url` for a change to the place, asking for the scene after it where a view holds one. */
-export function askingForScene(url: string): { url: string; since: string | null } {
+/**
+ * `url` for a change to the place, asking for the scene after it where a view
+ * holds one: of the same file, where the change is made on the version `stamp`.
+ */
+export function askingForScene(url: string, stamp?: string): { url: string; since: string | null } {
 	const since = taker?.held() ?? null;
-	if (since === null) return { url, since };
+	if (since === null || (stamp !== undefined && stampFile(stamp) !== stampFile(since)))
+		return { url, since: null };
 	return {
 		url: `${url}${url.includes("?") ? "&" : "?"}scene=${encodeURIComponent(since)}`,
 		since,

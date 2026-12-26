@@ -305,7 +305,7 @@ export class Drawing {
 	/** The path it makes so far; null while it is too short to be one. `done`: at its best, now that it is over. */
 	path(done = false): PathShape | null {
 		const { stroke, host, style } = this;
-		const free = pathOf(stroke, style, this.pen(), host.screen);
+		const free = pathOf(stroke, { ...style, lie: undefined }, this.pen(), host.screen);
 		if (!free || !this.on || this.raw.length < 2) return free;
 		const s: PathStyle = { ...style, lie: style.lie === "over" ? "over" : "on" };
 		const first = this.raw[0].p;

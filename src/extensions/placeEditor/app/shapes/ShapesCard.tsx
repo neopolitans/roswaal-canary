@@ -236,7 +236,9 @@ function useBeside(
 		if (!beside) return put(x, y);
 		let placed = false;
 		const place = () => {
-			if (session.hands.busy || el.contains(document.activeElement)) return;
+			if (session.hands.busy) return;
+			// Not from under a hand that types in it; but out of the way of what its button opened.
+			if (placed && el.contains(document.activeElement)) return;
 			const picked = session.pickedBox();
 			if (!picked) return;
 			const at = el.getBoundingClientRect();

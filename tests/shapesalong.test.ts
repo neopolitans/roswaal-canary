@@ -6,7 +6,12 @@ import { surfaceOf } from "../src/core/flow/surface.js";
 import { moveShape, outOf, tidyShape } from "../src/core/flow/transform.js";
 import { lyingOn } from "../src/extensions/placeEditor/app/shapes/along.js";
 import { BrushHand } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
-import { firstRings, Sculpture } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
+import {
+	firstRings,
+	type Lot,
+	readLots,
+	Sculpture,
+} from "../src/extensions/placeEditor/app/shapes/sculpture.js";
 import {
 	type ShapesHost,
 	type ShapesMade,
@@ -145,7 +150,7 @@ describe("in a session", () => {
 		await session.make();
 		expect(made[0].carry).toBe(false);
 		const again = new Sculpture();
-		again.read(sculpture.written());
+		again.join([readLots(sculpture.written()).lot as Lot]);
 		expect(again.carry).toBe(false);
 	});
 });

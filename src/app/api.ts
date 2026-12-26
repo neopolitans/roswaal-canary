@@ -47,7 +47,7 @@ import type { ExportedFunction } from "../core/scriptCalls.js";
 import type { SyncbackPreview } from "../core/syncback.js";
 import type { TypeField } from "../core/typeFields.js";
 import { keyedEventStream } from "./keyedEvents.js";
-import { forgetPlaceSaves, type ModelFacts, notePlaceSave } from "./placeSave.js";
+import { forgetPlaceSaves, type ModelFacts, notePlaceSave, notePlaceWritten } from "./placeSave.js";
 import type { RenameTarget } from "./renameInPlace.js";
 import { askingForScene, sceneTaken } from "./sceneCarry.js";
 
@@ -499,6 +499,16 @@ function noted<T extends object>(answer: T): T {
 	return answer;
 }
 
+/** `noted`, of a save, or of its edits let go: said where none are left, as what is kept elsewhere until then may go. */
+const filed =
+	(saved: boolean) =>
+	<T extends { stamp: string; unsaved?: boolean }>(answer: T): T => {
+		noted(answer);
+		if (!answer.unsaved)
+			notePlaceWritten({ root: projectRoot ?? "", file: stampFile(answer.stamp), saved });
+		return answer;
+	};
+
 /**
  * How a request reaches whatever is serving the API.
  *
@@ -890,7 +900,7 @@ export const api = {
 			overwrite,
 			// Settings › DataModel › Fast Export.
 			fast: readPreferences().fastExport,
-		}).then(noted),
+		}).then(filed(true)),
 	/**
 	 * Writes a model file open by itself, at the version `stamp`, which has to
 	 * be the host's: over itself, or as a `copy` beside it, whose name comes
@@ -901,13 +911,13 @@ export const api = {
 		post<Extract<PlaceTree, { stamp: string }> & { backup?: string; copy?: string }>(
 			"/api/place/save",
 			{ file: stampFile(stamp), stamp, ...how },
-		).then(noted),
+		).then(how.copy ? noted : filed(true)),
 	/** Lets the place's unsaved edits go, or a model file's: it is the file again. */
 	placeRevert: (model: string | null = null) =>
 		post<Extract<PlaceTree, { stamp: string }>>(
 			"/api/place/revert",
 			model === null ? {} : { file: model },
-		).then(noted),
+		).then(filed(false)),
 	/** Keeps the unsaved edits over a file changed on disk: the next save writes over it. */
 	placeKeep: (model: string | null = null) =>
 		post<Extract<PlaceTree, { stamp: string }>>(

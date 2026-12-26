@@ -254,12 +254,46 @@ describe("in a session", () => {
 		expect([sculpture.shapes.length, sculpture.pick]).toEqual([2, -1]);
 		session.step("undo");
 		session.act((s) => s.choose(0));
+		// Asked for on its card: else it is the hand's.
+		session.setOpen("brushes", true);
 		session.takeBrush("wake");
 		expect(sculpture.shapes[0]).toMatchObject({ brush: "Wake", s: { gap: 4.5 } });
 		// Not one that makes something else: it is for the next stroke.
 		session.takeBrush("silk");
 		expect(sculpture.pick).toBe(-1);
 		expect(sculpture.shapes[0]).toMatchObject({ brush: "Wake" });
+		session.end();
+	});
+
+	it("keeps its brush and its colours while another is chosen to draw with", async () => {
+		const sculpture = new Sculpture();
+		const session = new ShapesSession(sculpture, host, new BrushHand(null));
+		session.roomy = true;
+		session.takeBrush("rings-on-water");
+		const [x, y] = at(0, 0, 0);
+		session.hands.down(event(x, y, { type: "pointerdown" }));
+		session.frame();
+		session.hands.up(event(x, y, { type: "pointerup" }));
+		session.frame();
+		session.tool("edit");
+		const was = sculpture.shapes[0];
+		expect(sculpture.picked).toBe(was);
+		session.setOpen("brushes");
+		expect(session.getState().ofPick).toBe(false);
+		session.takeBrush("wake");
+		expect(sculpture.shapes[0]).toBe(was);
+		expect(session.getState()).toMatchObject({ tool: "draw", pick: -1, open: "brushes" });
+		// The hand's colour is the next line's: that is drawn next.
+		session.tool("edit");
+		session.setOpen("colour");
+		expect(session.getState()).toMatchObject({ tool: "draw", pick: -1, open: "colour" });
+		// And what was open of it is not the picked one's in Edit.
+		session.tool("edit");
+		session.frame();
+		await Promise.resolve();
+		expect(session.getState()).toMatchObject({ pick: 0, open: null });
+		session.setOpen("colour", true);
+		expect(session.getState()).toMatchObject({ tool: "edit", open: "colour", ofPick: true });
 		session.end();
 	});
 });

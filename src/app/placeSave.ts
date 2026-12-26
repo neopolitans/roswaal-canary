@@ -115,3 +115,18 @@ export function useUnsavedModels(): readonly string[] {
 export function saveKey(e: KeyPress): boolean {
 	return asks(e, PLACE.save);
 }
+
+/** The place, or a model file open by itself, written to its file with every edit; or, not `saved`, those let go of. */
+export interface PlaceWritten {
+	root: string;
+	file: string;
+	saved: boolean;
+}
+const written = new Set<(what: PlaceWritten) => void>();
+export function onPlaceWritten(heard: (what: PlaceWritten) => void): () => void {
+	written.add(heard);
+	return () => written.delete(heard);
+}
+export function notePlaceWritten(what: PlaceWritten): void {
+	for (const heard of written) heard(what);
+}

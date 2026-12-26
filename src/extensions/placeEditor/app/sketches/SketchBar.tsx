@@ -438,7 +438,7 @@ export function SketchView({ session }: Of) {
 		<ViewMore
 			of={[
 				{
-					label: "Hide the sketches",
+					label: "Hide the Sketches",
 					keys: key("hidden"),
 					on: hidden,
 					run: () => session.hide(!hidden),
@@ -449,7 +449,7 @@ export function SketchView({ session }: Of) {
 					on: looking,
 					run: () => session.look(!looking),
 				},
-				{ label: "Hide the tools", keys: key("bare"), run: () => session.setBare(true) },
+				{ label: "Hide the Tools", keys: key("bare"), run: () => session.setBare(true) },
 			]}
 		/>
 	);

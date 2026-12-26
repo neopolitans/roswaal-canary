@@ -31,6 +31,8 @@ export interface ShapesMake {
 	real?: Record<string, string>;
 	/** The row of what they go in: Workspace, where it is left out. */
 	parent?: number;
+	/** What the step that undoes it is known by: `stepsMadeBy`. */
+	id?: string;
 }
 
 /** What the Model of a shape is shown as where classes are: no class of the engine's or of Roswaal's objects. */
@@ -109,12 +111,14 @@ export function shapesStep(
 	answer: Partial<PlaceArranged> & { shapes?: number[]; undo?: PlaceInstanceChange },
 	{ index, replaces }: ShapesChange,
 	label: string,
+	id?: string,
 ): InstanceStep | null {
 	if (!answer.undo) return null;
 	return {
 		kind: "instance",
 		change: answer.undo,
 		label,
+		...(id === undefined ? {} : { by: id }),
 		picks: { to: replaces?.length ? [...replaces] : [index], from: [...(answer.shapes ?? [])] },
 	};
 }
@@ -163,7 +167,7 @@ export async function sendShapes(
 		}
 		picked = [...picked, ...shapes];
 		lost = [...lost, ...(answer.carried?.lost ?? [])];
-		steps.push(shapesStep(answer, body, label));
+		steps.push(shapesStep(answer, body, label, made.id));
 		now = answer.outline;
 	}
 	return { answer: answer as ShapesAnswer, step: groupedInstances(steps, label), picked, lost };

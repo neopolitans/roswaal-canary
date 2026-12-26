@@ -15,7 +15,7 @@ export const TOOLS: readonly (readonly [SketchTool, IconName, string, string])[]
 	["ink", "sketchInk", "Ink", "A smooth line, thin to thick"],
 	["highlight", "sketchHighlight", "Highlight", "Mark what is there"],
 	["wash", "sketchWash", "Wash", "A soft, wide shade"],
-	["rub", "shapesRub", "Rub out", "Take away what is on this layer"],
+	["rub", "shapesRub", "Rub Out", "Take away what is on this layer"],
 ];
 
 export const SHEETS: Record<Exclude<SketchOpen, "colour" | null>, string> = {

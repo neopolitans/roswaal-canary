@@ -602,7 +602,7 @@ export function FlatChip({
 					<GridFar far={far} onFar={onFar} />
 					<div className="vp-flat-acts">
 						<RowChip
-							label="Next plane"
+							label="Next Plane"
 							title="The next way it faces"
 							keys={keyFor(actions.next)}
 							onClick={onNext}

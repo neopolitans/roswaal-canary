@@ -31,6 +31,8 @@ import { targetOf, WHOLE } from "../src/extensions/placeEditor/app/shapes/pickin
 import {
 	type ArrangeMode,
 	firstRings,
+	type Lot,
+	readLots,
 	Sculpture,
 } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
 import {
@@ -199,14 +201,21 @@ describe("a sculpture", () => {
 		s.collide = false;
 		s.commit();
 		const back = new Sculpture();
-		expect(back.read(s.written())).toBe(0);
+		back.join([readLots(s.written()).lot as Lot]);
 		expect(back.shapes).toEqual(s.shapes);
-		expect([back.pick, back.collide, back.canUndo]).toEqual([1, false, false]);
+		expect([back.pick, back.collide, back.canUndo]).toEqual([-1, false, false]);
 		const broken = JSON.parse(s.written());
 		broken.shapes[0].pts = "no";
-		expect(back.read(JSON.stringify(broken))).toBe(1);
-		expect(back.shapes).toHaveLength(1);
-		expect(new Sculpture().read("{")).toBe(0);
+		expect(readLots(JSON.stringify(broken)).lot?.shapes).toHaveLength(1);
+		expect(readLots("{").lot).toBeNull();
+		// Beside what is there it is a step, and an undo of it leaves that.
+		const other = new Sculpture();
+		other.add(LINE);
+		other.commit();
+		other.join([readLots(s.written()).lot as Lot]);
+		expect(other.shapes).toHaveLength(3);
+		other.step("undo");
+		expect(other.shapes).toHaveLength(1);
 	});
 });
 
@@ -361,6 +370,7 @@ describe("the rows of the shapes", () => {
 		seenAfter(() => session.step("redo"));
 		seenAfter(() => session.setWide(4));
 		seenAfter(() => session.sizeSet());
+		session.setOpen("brushes", true);
 		seenAfter(() => session.takeBrush("braid"));
 		seenAfter(() => session.duplicate());
 		seenAfter(() => session.mirror());

@@ -628,6 +628,17 @@ export class SketchSession {
 		}));
 	}
 
+	/** The page may be going: a line in hand is all there as far as it is. */
+	keepNow(): void {
+		const { stroke } = this;
+		if (stroke && (stroke.page.paper || this.deep)) {
+			this.stroke = null;
+			this.put(stroke);
+			this.hands.cancel();
+		}
+		this.book.commit();
+	}
+
 	private drop(): void {
 		if (this.rub) {
 			this.rub = null;

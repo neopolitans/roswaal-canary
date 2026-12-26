@@ -112,7 +112,7 @@ import { placeScene } from "./sceneApi.js";
 import { type DrawnIn, drawnIn } from "./sceneDrawn.js";
 import { KeyMark } from "./shapes/alone.jsx";
 import { shapeGestures } from "./shapes/gestures.js";
-import { hasSculpture } from "./shapes/sculpture.js";
+import { hasSculpture } from "./shapes/keeping.js";
 import { sketchGestures } from "./sketches/gestures.js";
 import { TileDock } from "./TileDock.jsx";
 import { TouchLayout } from "./TouchLayout.jsx";
@@ -341,7 +341,10 @@ export function Viewport({
 				},
 				gestures: (ask) => {
 					const { shaping, sketching } = controller.getState();
-					if (shaping) return shapeGestures(shaping.getState().tool, ask, controller.keysSaid);
+					if (shaping) {
+						const { tool, points } = shaping.getState();
+						return shapeGestures(tool, ask, controller.keysSaid, points);
+					}
 					if (sketching) return sketchGestures(ask, controller.keysSaid);
 					return viewGestures(viewWhere(controller), ask);
 				},

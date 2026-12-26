@@ -7,9 +7,8 @@
  * told by which are others. A change under way (`put`) is no step until it is
  * `commit`ted, and `revert` takes it back.
  *
- * One is kept for each place for as long as the page is open, so shutting the
- * dock or another tab loses nothing, and in the browser's storage for the
- * next time the page is.
+ * One is kept for each place for as long as the page is open, and in the
+ * browser's storage for the next time it is: see `keeping.ts`.
  */
 
 import { met } from "../../../../core/flow/along.js";
@@ -50,6 +49,26 @@ interface Kept {
 	readonly opened: readonly Origin[];
 	readonly pick: number;
 	readonly at: Parts;
+}
+
+/** Shapes as they are kept, whatever window drew them: `opened`, the Models they were taken up from, and which of those each is of, or -1. */
+export interface Lot {
+	shapes: readonly FlowShape[];
+	from: readonly number[];
+	opened: readonly { name: string; was: string }[];
+	collide: boolean;
+	carry: boolean;
+	real?: Record<string, string>;
+}
+/**
+ * Shapes that Done put in the place, kept until the place's file has them: its
+ * edits are in memory alone. `id`: the step that did it. `undone`: that was
+ * undone, and `inFile`: a save wrote them.
+ */
+export interface Made extends Lot {
+	id: string;
+	undone: boolean;
+	inFile: boolean;
 }
 
 /** The most steps kept. */
@@ -264,8 +283,13 @@ export class Sculpture {
 		return true;
 	}
 
-	/** Nothing in it, as after Make: a step, so that Undo here brings the shapes back. */
-	empty(): void {
+	/** What was put in the place and is not in its file. */
+	made: Made[] = [];
+
+	/** Nothing in it, as after Make, which the step `id` of the place was: a step, so that Undo here brings the shapes back. */
+	empty(id?: string): void {
+		if (id !== undefined && this.shapes.length > 0)
+			this.made.push({ ...this.lot(), id, undone: false, inFile: false });
 		this.hold({ ...this.last, shapes: [], from: [], opened: [] });
 		this.choose(-1);
 		this.commit();
@@ -301,56 +325,118 @@ export class Sculpture {
 		return all.length > 0 ? Object.fromEntries(all) : undefined;
 	}
 
+	private lot(): Lot {
+		const { shapes, collide, carry, opened } = this;
+		const real = this.realOf(shapes);
+		return {
+			shapes,
+			from: this.from.map((own) => (own ? opened.indexOf(own) : -1)),
+			opened: opened.map(({ name, was }) => ({ name, was })),
+			collide,
+			carry,
+			...(real ? { real } : {}),
+		};
+	}
+
+	/** Something in it is to be there the next time. */
+	get keeps(): boolean {
+		return this.shapes.length + this.opened.length > 0 || this.made.some(isLoose);
+	}
+
 	/** As text, for the browser's storage. */
 	written(): string {
-		const { shapes, pick, collide, carry, opened } = this;
+		const made = this.made.filter(isLoose);
 		return JSON.stringify({
 			v: 1,
-			shapes,
-			pick,
-			collide,
-			...(carry ? {} : { carry }),
-			real: this.realOf(shapes),
-			...(opened.length > 0
-				? {
-						opened: opened.map(({ name, was }) => ({ name, was })),
-						from: this.from.map((own) => (own ? opened.indexOf(own) : -1)),
-					}
-				: {}),
+			...this.lot(),
+			...(made.length > 0 ? { made } : {}),
 		});
 	}
 
-	/** Begins with what `written` gave: shapes that cannot be read are left out, and their number answered. */
-	read(text: string): number {
-		let from: Record<string, unknown>;
-		try {
-			from = JSON.parse(text);
-		} catch {
-			return 0;
-		}
-		if (typeof from !== "object" || from === null) return 0;
-		const given = Array.isArray(from.shapes) ? from.shapes : [];
-		// The Models they were taken up from are looked for once the place is read: row -1 till then.
-		const opened = (Array.isArray(from.opened) ? from.opened : []).flatMap((one): Origin[] => {
-			const shape = shapeIn(one?.was);
-			if (!shape || typeof one.name !== "string") return [];
-			return [{ row: -1, stamp: "", name: one.name, was: one.was, shape }];
-		});
-		const own = Array.isArray(from.from) ? from.from : [];
-		const origins: (Origin | null)[] = [];
-		const shapes = given.flatMap((one, i) => {
-			const { shape } = readRecipe(one);
-			if (!shape) return [];
-			origins.push(opened[own[i]] ?? null);
-			return [shape];
-		});
-		this.collide = from.collide !== false;
-		this.carry = from.carry !== false;
-		for (const [name, model] of Object.entries(from.real ?? {}))
-			if (typeof model === "string") this.real.set(name, model);
-		this.open(shapes, typeof from.pick === "number" ? from.pick : 0, origins, opened);
-		return given.length - shapes.length;
+	private has({ real = {} }: Lot): void {
+		for (const [name, model] of Object.entries(real)) this.real.set(name, model);
 	}
+
+	/** `lots`, kept from another time or by another window, beside what is in it: a step, where there are any. */
+	join(lots: readonly Lot[]): void {
+		if (lots.length === 0) return;
+		const first = this.shapes.length + this.opened.length === 0;
+		if (first) {
+			this.collide = lots.every(({ collide }) => collide);
+			this.carry = lots.every(({ carry }) => carry);
+		}
+		const steps = this.back.length + this.on.length > 0;
+		if (steps) this.commit();
+		const [shapes, from, opened] = [[...this.shapes], [...this.from], [...this.opened]];
+		for (const lot of lots) {
+			this.has(lot);
+			const [origins, own] = originsOf(lot);
+			shapes.push(...lot.shapes);
+			from.push(...origins);
+			opened.push(...own);
+		}
+		if (!steps) return this.open(shapes, this.pick, from, opened);
+		this.hold({ ...this.last, shapes, from, opened });
+		this.commit();
+	}
+}
+
+/** Whether it is in the place, and nowhere else. */
+const isLoose = ({ undone, inFile }: Made): boolean => !undone && !inFile;
+
+/** The Models a lot was taken up from are looked for once the place is read: row -1 till then. */
+function originsOf(lot: Lot): [(Origin | null)[], Origin[]] {
+	const all = lot.opened.map(({ name, was }): Origin | null => {
+		const shape = shapeIn(was);
+		return shape && { row: -1, stamp: "", name, was, shape };
+	});
+	return [lot.from.map((i) => all[i] ?? null), all.flatMap((own) => own ?? [])];
+}
+
+/** Shapes that cannot be read are left out. */
+function readLot(from: Record<string, unknown>): Lot {
+	const given = Array.isArray(from.shapes) ? from.shapes : [];
+	const own = Array.isArray(from.from) ? from.from : [];
+	const kept: number[] = [];
+	const shapes = given.flatMap((one, i) => {
+		const { shape } = readRecipe(one);
+		if (!shape) return [];
+		kept.push(Number.isInteger(own[i]) ? own[i] : -1);
+		return [shape];
+	});
+	const opened = (Array.isArray(from.opened) ? from.opened : []).map((one) => ({
+		name: typeof one?.name === "string" ? one.name : "Shape",
+		was: typeof one?.was === "string" ? one.was : "",
+	}));
+	const real = Object.entries(from.real ?? {}).filter(
+		(one): one is [string, string] => typeof one[1] === "string",
+	);
+	return {
+		shapes,
+		from: kept,
+		opened,
+		collide: from.collide !== false,
+		carry: from.carry !== false,
+		...(real.length > 0 ? { real: Object.fromEntries(real) } : {}),
+	};
+}
+
+/** What `Sculpture.written` gave: null where it is no such text. */
+export function readLots(text: string): { lot: Lot | null; made: Made[] } {
+	let from: Record<string, unknown> | null = null;
+	try {
+		from = JSON.parse(text);
+	} catch {
+		// Not one of ours.
+	}
+	if (typeof from !== "object" || from === null) return { lot: null, made: [] };
+	const lot = readLot(from);
+	const made = (Array.isArray(from.made) ? from.made : []).flatMap((one): Made[] =>
+		typeof one?.id === "string"
+			? [{ ...readLot(one), id: one.id, undone: false, inFile: false }]
+			: [],
+	);
+	return { lot, made };
 }
 
 function shapeIn(text: unknown): FlowShape | null {
@@ -400,62 +486,4 @@ export function stopsOf(f: FlowShape): { t: number; c: string }[] {
 				{ t: 0, c: c1 },
 				{ t: 1, c: c2 },
 			];
-}
-
-// -- kept by place -------------------------------------------------------------------
-
-const KEY = "roswaal.shapes";
-const open = new Map<string, Sculpture>();
-/** Set where the storage refused: said once. */
-let refused: (() => void) | null = null;
-export function onKeepRefused(heard: (() => void) | null): void {
-	refused = heard;
-}
-
-const nameOf = (place: string) => `${KEY}:${place}`;
-
-/** Written a moment after the last change, and at once as the page goes. */
-const waiting = new Map<string, Sculpture>();
-let timer: ReturnType<typeof setTimeout> | undefined;
-export function writeKept(): void {
-	clearTimeout(timer);
-	timer = undefined;
-	for (const [place, sculpture] of waiting)
-		try {
-			if (sculpture.shapes.length + sculpture.opened.length === 0)
-				localStorage.removeItem(nameOf(place));
-			else localStorage.setItem(nameOf(place), sculpture.written());
-		} catch {
-			refused?.();
-		}
-	waiting.clear();
-}
-
-/** The sculpture of `place`, which is the project and the file: the one open, else the one stored. */
-export function sculptureOf(place: string): Sculpture {
-	const had = open.get(place);
-	if (had) return had;
-	const made = new Sculpture((sculpture) => {
-		waiting.set(place, sculpture);
-		timer ??= setTimeout(writeKept, 400);
-	});
-	try {
-		const text = localStorage.getItem(nameOf(place));
-		if (text) made.read(text);
-	} catch {
-		// Storage that refuses: it lasts as long as the page.
-	}
-	open.set(place, made);
-	return made;
-}
-
-/** Whether `place` has shapes not made yet, without reading them. */
-export function hasSculpture(place: string): boolean {
-	const had = open.get(place);
-	if (had) return had.waits;
-	try {
-		return localStorage.getItem(nameOf(place)) !== null;
-	} catch {
-		return false;
-	}
 }

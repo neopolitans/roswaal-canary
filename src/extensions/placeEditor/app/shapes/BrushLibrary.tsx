@@ -27,6 +27,9 @@ export function BrushLibrary({
 }) {
 	const { brushes } = session;
 	const { sets, brush } = brushes;
+	const { ofPick, shapes, pick, tool } = session.getState();
+	/** What is worn now: the line's own, by its name, where it is chosen for that. */
+	const isOn = (one: AnyBrush) => (ofPick ? one.name === shapes[pick].brush : one.id === brush.id);
 	const [name, setName] = useState(lastSet);
 	const [text, setText] = useState("");
 	const [pasting, setPasting] = useState(false);
@@ -75,9 +78,9 @@ export function BrushLibrary({
 					<Card
 						key={one.id}
 						brush={one}
-						on={one.id === brush.id}
+						on={isOn(one)}
 						session={session}
-						onAgain={onStudio}
+						onAgain={ofPick || tool === "draw" ? onStudio : undefined}
 					/>
 				))}
 				{shown.length === 0 && <p>No brush is called that.</p>}
@@ -130,7 +133,8 @@ function Card({
 	brush: AnyBrush;
 	on: boolean;
 	session: ShapesSession;
-	onAgain: () => void;
+	/** There where it is in use already: else it is taken. */
+	onAgain?: () => void;
 }) {
 	const { brushes } = session;
 	const liked = brushes.isLiked(brush.id);
@@ -143,7 +147,7 @@ function Card({
 				title={brush.note}
 				onClick={() => {
 					// The one in hand already: what there is to set of it.
-					if (on && !session.sculpture.picked) onAgain();
+					if (on && onAgain) onAgain();
 					else session.takeBrush(brush.id);
 				}}
 			>

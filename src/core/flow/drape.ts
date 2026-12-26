@@ -859,7 +859,7 @@ export class Draper {
 			pts: points,
 			face: [0, 1, 0],
 			// The line itself is where one strand along it lies; those that part are laid by themselves.
-			s: this.style.locks > 1 ? { ...this.style, locks: 1 } : this.style,
+			s: { ...this.style, locks: 1, also: undefined },
 		})) {
 			// A fin is a wedge too, but stands on the ground by its edge.
 			if (piece.lining || (piece.g === 1 && this.style.shape !== "plate")) continue;

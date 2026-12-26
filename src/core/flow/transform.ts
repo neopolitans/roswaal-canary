@@ -15,6 +15,7 @@ import {
 	type Outline,
 	type Parted,
 	type PathShape,
+	type PathStyle,
 	type Placed,
 	type RingsShape,
 	readRecipe,
@@ -123,6 +124,40 @@ function taperSized({ start, end }: Taper, by: number): Taper {
 	return { start: sized(start), ...(end ? { end: sized(end) } : {}) };
 }
 
+/** `s` every way `u` times as large. */
+function styleSized(s: PathStyle, u: number): PathStyle {
+	return {
+		...s,
+		...scaled(s.curves, ["width", "thick"], u),
+		piece: s.piece * u,
+		w0: s.w0 * u,
+		w1: s.w1 * u,
+		w2: s.w2 * u,
+		thick: s.thick * u,
+		...(s.thick0 ? { thick0: s.thick0 * u } : {}),
+		...(s.thick2 ? { thick2: s.thick2 * u } : {}),
+		...(s.taper ? { taper: taperSized(s.taper, u) } : {}),
+		spread: s.spread * u,
+		curl: s.curl * u,
+		...((s.strands ?? 1) > 1 || s.coil ? { wind: (s.wind ?? 2) / u } : {}),
+		...(s.shift ? { shift: [s.shift[0] * u, s.shift[1] * u] } : {}),
+		...(s.also ? { also: s.also.map((one) => styleSized(one, u)) } : {}),
+	};
+}
+
+/** `s` as it is in a mirror. */
+function styleFlipped(s: PathStyle): PathStyle {
+	return {
+		...s,
+		...scaled(s.curves, ["twist"], -1),
+		twist: -s.twist || 0,
+		...(s.tips?.turn ? { tips: { ...s.tips, turn: -s.tips.turn } } : {}),
+		...((s.strands ?? 1) > 1 || s.coil ? { wind: -(s.wind ?? 2) } : {}),
+		...(s.shift ? { shift: [-s.shift[0] || 0, s.shift[1]] } : {}),
+		...(s.also ? { also: s.also.map(styleFlipped) } : {}),
+	};
+}
+
 /**
  * `f` sized by `by` along its own three axes about `about`. Its pieces keep
  * their size, more or fewer of them, unless it is sized the same every way:
@@ -145,23 +180,7 @@ export function sizeShape<F extends FlowShape>(f: F, by: V, about: V): F {
 				...q,
 				p: at(q.p),
 			})),
-			s: same
-				? {
-						...s,
-						...scaled(s.curves, ["width", "thick"], u),
-						piece: s.piece * u,
-						w0: s.w0 * u,
-						w1: s.w1 * u,
-						w2: s.w2 * u,
-						thick: s.thick * u,
-						...(s.thick0 ? { thick0: s.thick0 * u } : {}),
-						...(s.thick2 ? { thick2: s.thick2 * u } : {}),
-						...(s.taper ? { taper: taperSized(s.taper, u) } : {}),
-						spread: s.spread * u,
-						curl: s.curl * u,
-						...(s.strands && s.strands > 1 ? { wind: (s.wind ?? 2) / u } : {}),
-					}
-				: s,
+			s: same ? styleSized(s, u) : s,
 		};
 		return next as F;
 	}
@@ -289,13 +308,7 @@ export function flipShape<F extends FlowShape>(f: F, about: V): F {
 			})),
 			...(shape.parted ? { parted: partedAs(shape.parted, [-1, 1, 1, -1], 1) } : {}),
 			face: [-face[0] || 0, face[1], face[2]],
-			s: {
-				...s,
-				...scaled(s.curves, ["twist"], -1),
-				twist: -s.twist || 0,
-				...(s.tips?.turn ? { tips: { ...s.tips, turn: -s.tips.turn } } : {}),
-				...(s.strands && s.strands > 1 ? { wind: -(s.wind ?? 2) } : {}),
-			},
+			s: styleFlipped(s),
 		} as F;
 	}
 	if (shape.type === "rings") {

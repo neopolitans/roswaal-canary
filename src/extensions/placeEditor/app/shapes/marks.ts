@@ -11,6 +11,7 @@ import type { FlowShape } from "../../../../core/flow/recipe.js";
 import { gizmoCss, shownGizmos } from "../../gizmoColours.js";
 import type { ViewShot } from "../viewport/marquee.js";
 import { edgePlace, type Grip, sameGrip } from "./grips.js";
+import { DARK, Overlay } from "./overlay.js";
 import {
 	drawnRing,
 	isLined,
@@ -45,22 +46,14 @@ export interface Marked {
 	spots: { at: readonly V3[]; held: number } | null;
 }
 
-const DARK = "rgb(11 13 17 / 0.72)";
 const EDGE = "#0b0d11";
-/** The light where something went, and where something came. */
-const GONE = "#ffb3a7";
-const CAME = "#a9d8ff";
 /** Words a mark's place on the screen takes, and the most there are: 256 points, or 64 rings and an outline's 64. */
 const PLACE = 2;
-/** How far round the pen's tip, or a finger, the ring that shows it is kept still goes, in pixels. */
-const STILL = { pen: 18, finger: 38 };
 /** Points of a line nearer on the screen than this, in pixels, are not all marked. */
 const APART = 15;
 const MOST = 640;
 
-export class Marks {
-	private canvas: HTMLCanvasElement | null = null;
-	private pen: CanvasRenderingContext2D | null = null;
+export class Marks extends Overlay {
 	/** Where each grip was drawn, and which it is. */
 	private readonly places = new Float64Array(MOST * PLACE);
 	private readonly grips: Grip[] = [];
@@ -71,9 +64,6 @@ export class Marks {
 		y: new Float64Array(0),
 		n: 0,
 	};
-	private blank = true;
-	private shot: ViewShot | null = null;
-	private readonly spot = new Float64Array(2);
 
 	/** Draws them over `view`, the canvas the place is drawn on, or takes them away. */
 	draw(view: HTMLElement | null, shot: ViewShot | null, what: Marked | null): void {
@@ -83,35 +73,15 @@ export class Marks {
 		if (!view || !shot || !what) return this.clear();
 		const { shape, round, flash, still, spots } = what;
 		if (!(shape || round || flash || still || spots || picked || over)) return this.clear();
-		const pen = this.over(view);
+		const pen = this.over(view, shot);
 		if (!pen) return;
-		this.shot = shot;
-		this.blank = false;
 		if (over && over !== picked) this.drawLines(pen, [over], 0.6, 2.4);
 		if (picked) this.drawLines(pen, [picked], 1, 2.6);
 		if (shape && what.target) this.drawShape(pen, shape, what.target, what);
 		if (round) this.drawRound(pen, round);
-		if (flash) this.drawGlow(pen, flash);
+		if (flash) this.drawGlow(pen, { ...flash, lines: flash.shapes.flatMap(linesOf) });
 		if (spots) this.drawSpots(pen, spots);
 		if (still) this.drawStill(pen, still);
-	}
-
-	/** The ring that fills while the pen is kept still, dark under it on any ground. */
-	private drawStill(
-		pen: CanvasRenderingContext2D,
-		{ x, y, full, wide }: NonNullable<Marked["still"]>,
-	): void {
-		const r = wide ? STILL.finger : STILL.pen;
-		pen.beginPath();
-		pen.arc(x, y, r, 0, Math.PI * 2);
-		pen.lineWidth = 7;
-		pen.strokeStyle = DARK;
-		pen.stroke();
-		pen.beginPath();
-		pen.arc(x, y, r, -Math.PI / 2, (full * 2 - 0.5) * Math.PI);
-		pen.lineWidth = 4;
-		pen.strokeStyle = gizmoCss(shownGizmos().selection);
-		pen.stroke();
 	}
 
 	private drawSpots(
@@ -164,66 +134,6 @@ export class Marks {
 		return best;
 	}
 
-	remove(): void {
-		this.canvas?.remove();
-		this.canvas = null;
-		this.pen = null;
-	}
-
-	private clear(): void {
-		if (this.blank || !this.canvas || !this.pen) return;
-		this.blank = true;
-		this.pen.setTransform(1, 0, 0, 1, 0, 0);
-		this.pen.clearRect(0, 0, this.canvas.width, this.canvas.height);
-	}
-
-	private over(view: HTMLElement): CanvasRenderingContext2D | null {
-		const holder = view.parentElement;
-		if (!holder) return null;
-		if (!this.canvas || this.canvas.parentElement !== holder) {
-			this.remove();
-			const canvas = document.createElement("canvas");
-			canvas.className = "shapes-marks";
-			canvas.setAttribute("aria-hidden", "true");
-			holder.append(canvas);
-			this.canvas = canvas;
-			this.pen = canvas.getContext("2d");
-		}
-		const { canvas, pen } = this;
-		if (!pen) return null;
-		const ratio = Math.min(2, devicePixelRatio || 1);
-		const [w, h] = [Math.round(view.clientWidth * ratio), Math.round(view.clientHeight * ratio)];
-		if (canvas.width !== w || canvas.height !== h) {
-			canvas.width = w;
-			canvas.height = h;
-			canvas.style.left = `${view.offsetLeft}px`;
-			canvas.style.top = `${view.offsetTop}px`;
-			canvas.style.width = `${view.clientWidth}px`;
-			canvas.style.height = `${view.clientHeight}px`;
-		}
-		pen.setTransform(1, 0, 0, 1, 0, 0);
-		if (!this.blank) pen.clearRect(0, 0, w, h);
-		pen.setTransform(ratio, 0, 0, ratio, 0, 0);
-		pen.lineJoin = "round";
-		pen.lineCap = "round";
-		return pen;
-	}
-
-	/** Where `p` is on the screen, into `spot`; false behind the camera. As `screenPoint`, with nothing made. */
-	private put(p: V3): boolean {
-		const shot = this.shot as ViewShot;
-		const { eye, forward: f, right: r, up: u, tan, width, height } = shot;
-		const x = p[0] - eye[0];
-		const y = p[1] - eye[1];
-		const z = p[2] - eye[2];
-		const deep = x * f[0] + y * f[1] + z * f[2];
-		if (deep <= 0) return false;
-		const k = height / 2 / tan / deep;
-		this.spot[0] = width / 2 + (x * r[0] + y * r[1] + z * r[2]) * k + (shot.left ?? 0);
-		this.spot[1] = height / 2 - (x * u[0] + y * u[1] + z * u[2]) * k + (shot.top ?? 0);
-		return true;
-	}
-
 	private stroke(pen: CanvasRenderingContext2D, colour: string, wide: number): void {
 		pen.lineWidth = wide + 3;
 		pen.strokeStyle = DARK;
@@ -261,18 +171,6 @@ export class Marks {
 		if (keep) line.n = places.length;
 		if (closed) pen.closePath();
 		this.stroke(pen, colour, wide);
-	}
-
-	/** The way through `places`, for a stroke. */
-	private trace(pen: CanvasRenderingContext2D, places: readonly V3[]): void {
-		pen.beginPath();
-		let on = false;
-		for (const p of places) {
-			const seen = this.put(p);
-			if (seen && on) pen.lineTo(this.spot[0], this.spot[1]);
-			else if (seen) pen.moveTo(this.spot[0], this.spot[1]);
-			on = seen;
-		}
 	}
 
 	/** A mark at `p` that a press finds as `grip`: round, or square where it is a corner or a ring's middle. */
@@ -429,29 +327,6 @@ export class Marks {
 		pen.globalAlpha = alpha;
 		const colour = gizmoCss(shownGizmos().selection);
 		for (const f of shapes) for (const line of linesOf(f)) this.run(pen, line, colour, wide, false);
-		pen.globalAlpha = 1;
-	}
-
-	/** Where what an undo was of is, or was: a soft light along it that goes out. */
-	private drawGlow(
-		pen: CanvasRenderingContext2D,
-		{ shapes, left, gone }: NonNullable<Marked["flash"]>,
-	): void {
-		const colour = gone ? GONE : CAME;
-		for (const f of shapes)
-			for (const line of linesOf(f)) {
-				this.trace(pen, line);
-				for (const [wide, dye, alpha] of [
-					[20, colour, 0.22],
-					[9, colour, 0.9],
-					[3, "#fff", 0.9],
-				] as const) {
-					pen.globalAlpha = alpha * left;
-					pen.lineWidth = wide;
-					pen.strokeStyle = dye;
-					pen.stroke();
-				}
-			}
 		pen.globalAlpha = 1;
 	}
 

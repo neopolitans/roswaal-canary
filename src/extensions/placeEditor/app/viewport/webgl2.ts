@@ -104,6 +104,7 @@ import {
 	visibleRuns,
 	WEBGL2_RUN_GAP,
 } from "./culling.js";
+import type { DeepRead } from "./deepShot.js";
 import { GlEffects } from "./effectsGl.js";
 import {
 	featureEdges,
@@ -143,6 +144,18 @@ import {
 	occupancyWrites,
 } from "./occupancy.js";
 import { ParticleAuto } from "./particleAuto.js";
+import {
+	DEEP_FS_GLSL,
+	KEPT_FS_GLSL,
+	KEPT_VS_GLSL,
+	LINE_FS_GLSL,
+	LINE_VS_GLSL,
+	type PencilFrame,
+	type PencilLook,
+	SHEET_FS_GLSL,
+	SHEET_VS_GLSL,
+} from "./pencil.js";
+import { PencilGl, type PencilPrograms } from "./pencilGl.js";
 import { lightGridFor } from "./prepare.js";
 import { type Probe, type StageSink, WaitingClock } from "./profile.js";
 import {
@@ -5644,6 +5657,86 @@ export class WebGl2View implements ViewRenderer {
 		);
 	}
 
+	/** What is sketched, and what draws it, made the first time there is any: see pencil.ts. */
+	private pencil: PencilLook | null = null;
+	private pencilGl: PencilGl | null = null;
+	private readonly pencilLinked: { [K in keyof PencilPrograms]?: Program | null } = {};
+	/** The last frame, for the line in hand to be drawn over its kept picture; null with none kept. */
+	private pencilOn: { frame: PencilFrame; logFar: number } | null = null;
+	/** How the last frame that copied its depth for one was seen. */
+	private pencilNear: { near: number; far: number } | null = null;
+
+	setPencil(look: PencilLook | null): void {
+		this.pencil = look;
+		this.pencilOn = null;
+		if (!look?.keeps) this.pencilGl?.letGo();
+	}
+
+	/** The sketch's programs, once they are linked. */
+	private pencilPrograms(): PencilPrograms | null {
+		const p = this.pencilLinked;
+		p.lines ??= this.linkSoon(LINE_VS_GLSL, LINE_FS_GLSL);
+		p.sheets ??= this.linkSoon(SHEET_VS_GLSL, SHEET_FS_GLSL);
+		p.under ??= this.linkSoon(KEPT_VS_GLSL, KEPT_FS_GLSL);
+		p.deep ??= this.linkSoon(KEPT_VS_GLSL, DEEP_FS_GLSL);
+		if (!p.lines || !p.sheets || !p.under || !p.deep) return null;
+		return {
+			lines: p.lines.program,
+			sheets: p.sheets.program,
+			under: p.under.program,
+			deep: p.deep.program,
+		};
+	}
+
+	/** The sketch over the finished picture, against the copy of the place's depth. */
+	private laySketch(camera: Camera): void {
+		const { gl, width, height, pencil, marksDepth } = this;
+		if (!pencil || !marksDepth || !this.marksDepthNow) return;
+		const programs = this.pencilPrograms();
+		if (!programs) return;
+		this.pencilGl ??= new PencilGl(gl);
+		const logFar = 1 / Math.log2(camera.far + 1);
+		const frame: PencilFrame = {
+			viewProj: this.viewProj(camera),
+			eye: camera.eye,
+			width,
+			height,
+			deepWidth: marksDepth.width,
+			deepHeight: marksDepth.height,
+			ratio: width / (this.canvas?.clientWidth || width),
+		};
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		gl.viewport(0, 0, width, height);
+		this.pencilNear = { near: camera.near, far: camera.far };
+		this.pencilGl.draw(programs, marksDepth.tex, logFar, pencil, frame);
+		if (pencil.keeps) this.pencilOn = { frame, logFar };
+	}
+
+	readDeep(width: number, height: number): Promise<DeepRead | null> {
+		const { pencilGl, marksDepth, pencilNear } = this;
+		const programs = this.pencil && this.pencilPrograms();
+		if (!programs || !pencilGl || !marksDepth || !pencilNear) return Promise.resolve(null);
+		const { near, far } = pencilNear;
+		const depth = pencilGl.read(programs, marksDepth.tex, marksDepth, width, height);
+		// Reversed as WebGPU's is, or by the logarithm of the distance: see LOG_DEPTH.
+		const studs = this.clipControl
+			? (d: number) => (d > 0 ? (near * far) / (d * (far - near) + near) : Infinity)
+			: (d: number) => (d < 1 ? (far + 1) ** d - 1 : Infinity);
+		this.gl.viewport(0, 0, this.width, this.height);
+		return Promise.resolve({ width, height, depth, studs });
+	}
+
+	drawPencil(): boolean {
+		const { gl, pencil, pencilOn, pencilGl, marksDepth } = this;
+		const programs = pencil?.keeps && pencilOn && this.pencilPrograms();
+		if (!pencil || !programs || !pencilGl || !marksDepth) return false;
+		const { frame, logFar } = pencilOn;
+		if (frame.width !== this.width || frame.height !== this.height) return false;
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		gl.viewport(0, 0, frame.width, frame.height);
+		return pencilGl.over(programs, marksDepth.tex, logFar, pencil, frame);
+	}
+
 	setOverlay(lines: Float32Array, over = 0): void {
 		this.marks.setLines(lines, over);
 	}
@@ -6303,7 +6396,7 @@ export class WebGl2View implements ViewRenderer {
 		const { width: w, height: h } = this;
 		// What marks the place is tested against its depth: copied out before it
 		// is let go (drawMarks), and only while there is something to test.
-		this.marksDepthNow = this.marks.testsDepth && this.copyMarksDepth();
+		this.marksDepthNow = (this.marks.testsDepth || !!this.pencil) && this.copyMarksDepth();
 		// The place's depth is not read again: not written out. Then its colour
 		// into the frame's texture, where it is not drawn there already.
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
@@ -7536,7 +7629,9 @@ void main() {
 			// depth from the scene's target: drawn into the canvas, it would have to
 			// draw the place's depth again, every one of its draws a second time,
 			// where the composite is one draw.
-			(!!this.silhouette && this.hideBehind && !heat);
+			(!!this.silhouette && this.hideBehind && !heat) ||
+			// A sketch reads the depth the scene's target has.
+			!!this.pencil;
 		// Terrain's Clouds: their layer drawn before the place, for its sky to lay over.
 		this.cloudsOver =
 			show.sky && show.clouds && !heat && !wire && this.drawCloudLayer(camera, show.cloudDetail);
@@ -7640,6 +7735,8 @@ void main() {
 		if (hlOn) this.drawHighlightOver();
 		if (this.silhouette) this.drawSilhouetteOver();
 		if (this.shownFbo) this.lensPass(camera, glowing);
+		this.pencilOn = null;
+		if (this.pencil && !this.probe) this.laySketch(camera);
 		clock?.mark("marks");
 		clock?.end();
 		this.lastTally = this.tally;
@@ -8898,6 +8995,7 @@ void main() {
 		if (this.weatherVao) this.gl?.deleteVertexArray(this.weatherVao);
 		if (this.weatherRoof) this.dropWeatherRoof(this.weatherRoof);
 		this.lens?.destroy();
+		this.pencilGl?.destroy();
 		this.mistGl?.destroy();
 		if (this.foamTexture) this.gl?.deleteTexture(this.foamTexture);
 		this.gl?.getExtension("WEBGL_lose_context")?.loseContext();

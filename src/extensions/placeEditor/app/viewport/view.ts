@@ -21,11 +21,13 @@ import type { TerrainBlock } from "../../core/terrainScene.js";
 import { type GizmoEdge, type GizmoRgb, STANDARD_GIZMOS } from "../../gizmoColours.js";
 import type { GridLook } from "./alignGrid.js";
 import type { AntialiasMode } from "./antialias.js";
+import type { DeepRead } from "./deepShot.js";
 import type { MemoryUse } from "./gpuMemory.js";
 import type { GrassQuality } from "./grass.js";
 import type { Handles } from "./handles.js";
 import { REALTIME_AMBIENT, REALTIME_LIGHTS, REALTIME_REFLECTIONS, STUDIO_TOP } from "./levels.js";
 import { lookAt, type Mat4, multiply } from "./math.js";
+import type { PencilLook } from "./pencil.js";
 import type { Probe, StageFrame, StageSink } from "./profile.js";
 import { featureBits, type RenderFeatures, STUDIO_FEATURES } from "./renderFeatures.js";
 import type { Touched } from "./rowMoves.js";
@@ -153,6 +155,20 @@ export interface ViewRenderer {
 	setHandles(handles: Handles): void;
 	/** The alignment grid under what Isolate shows; null, none, and nothing is built or drawn for one. */
 	setGrid?(grid: GridLook | null): void;
+	/** What is sketched, over the finished picture (pencil.ts); null, none, and nothing is built or drawn for one. */
+	setPencil?(look: PencilLook | null): void;
+	/**
+	 * The line in hand drawn again over the last frame, and nothing of the
+	 * place: for a frame wanted for that alone. False where there is no last
+	 * frame to draw it over, and a whole one is wanted.
+	 */
+	drawPencil?(): boolean;
+	/**
+	 * How far off everything in the last frame is, `width` by `height` numbers
+	 * of it or a few more (deepShot.ts); null while that is not to be had. Only
+	 * with `setPencil`'s given, for which the depth is kept.
+	 */
+	readDeep?(width: number, height: number): Promise<DeepRead | null>;
 	/** The place's light: Lighting, its Atmosphere and its Sky. */
 	setLighting(lighting: LightingParams): void;
 	/**

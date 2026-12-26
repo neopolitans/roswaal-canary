@@ -15,6 +15,7 @@ import { UserError } from "./errors.js";
 import { exists, SKIP_DIRS } from "./files.js";
 import { fs, path } from "./host.js";
 import { entryPath, isInside, safeJoin, toPosix } from "./paths.js";
+import { followSketches } from "./sketches.js";
 
 /**
  * Refuses a structural edit inside the output directory.
@@ -158,6 +159,7 @@ export async function renameEntry(
 	assertNotInit(destRel, toPosix(relPath));
 	await assertNoNameClash(project, destRel);
 	await moveOnDisk(source, dest);
+	await followSketches(project.root, relPath, destRel);
 
 	// A graph carries its own name, and that name — not the file's — is what the
 	// compiler writes out. Renaming the file alone would leave the two disagreeing
@@ -200,6 +202,7 @@ export async function moveEntry(
 	await assertNoNameClash(project, destRel);
 	await fs.mkdir(path.dirname(dest), { recursive: true });
 	await moveOnDisk(source, dest);
+	await followSketches(project.root, from, destRel);
 	return destRel;
 }
 

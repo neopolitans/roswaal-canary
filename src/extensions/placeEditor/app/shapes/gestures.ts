@@ -40,7 +40,7 @@ export type ShapeKey =
 	| "back"
 	| "hold";
 
-export interface Gesture {
+export interface Gesture<Key extends string = ShapeKey, Tool extends string = SculptTool> {
 	/** What is pressed, as it is written on the keys, together. */
 	keys: readonly string[];
 	/** Each does it by itself: they are not pressed together. */
@@ -50,9 +50,9 @@ export interface Gesture {
 	/** What it does, in a word or two. */
 	does: string;
 	/** The one it is of; none, all of them. */
-	tool?: SculptTool;
+	tool?: Tool;
 	/** What the page hears it as, for a key by itself. */
-	key?: ShapeKey;
+	key?: Key;
 }
 
 /**
@@ -103,9 +103,12 @@ export const GESTURES: readonly Gesture[] = [
 	{ keys: ["Ctrl", "L"], does: "Object or world axes", tool: "edit" },
 ];
 
-/** The key that does `key`, to be written small on its button. */
-export const keyFor = (key: ShapeKey): string =>
-	GESTURES.find((one) => one.key === key)?.keys.join("+") ?? "";
+/** The key that does `key` in `table`, to be written small on its button. */
+export const keyOf = <K extends string>(
+	table: readonly Pick<Gesture<K>, "keys" | "key">[],
+	key: K,
+): string => table.find((one) => one.key === key)?.keys.join("+") ?? "";
+export const keyFor = (key: ShapeKey): string => keyOf(GESTURES, key);
 
 type Pressed = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey"> & {
 	code?: string;
@@ -119,15 +122,22 @@ const NAMES: Record<string, string> = {
 };
 
 /** Which of them a key pressed is; null for none. */
-export function shapeKey(e: Pressed): ShapeKey | null {
+export const shapeKey = (e: Pressed): ShapeKey | null => pressedIn(GESTURES, e);
+
+/** Which one of `table` a key pressed is. */
+export function pressedIn<K extends string>(
+	table: readonly Pick<Gesture<K>, "keys" | "key">[],
+	e: Pressed,
+): K | null {
 	if (e.altKey) return null;
 	// A number by its place: on some keyboards what is typed there is another sign.
 	const digit = !e.shiftKey && /^(?:Digit|Numpad)(\d)$/.exec(e.code ?? "")?.[1];
 	const name = digit || (NAMES[e.key] ?? (e.key.length === 1 ? e.key.toUpperCase() : e.key));
 	const mod = e.ctrlKey || e.metaKey;
 	// Redo by its other keys.
-	if (mod && e.shiftKey && name === "Z") return "redo";
-	for (const { keys, key } of GESTURES) {
+	const again = mod && e.shiftKey && name === "Z" && table.find(({ key }) => key === "redo");
+	if (again) return again.key ?? null;
+	for (const { keys, key } of table) {
 		if (!key) continue;
 		if (mod === (keys[0] === "Ctrl") && keys[keys.length - 1] === name) return key;
 	}
@@ -148,7 +158,16 @@ const FIRST: Record<SculptTool, readonly ShapeKey[]> = {
  * The table as Show keys reads it, with `tool` in hand: what is dragged and
  * tapped first, then the tool's own keys, and the rest once something is held.
  */
-export function shapeGestures(tool: SculptTool, ask: Ask): Shown[] {
+export const shapeGestures = (tool: SculptTool, ask: Ask): Shown[] =>
+	shownOf(GESTURES, tool, FIRST[tool], ask);
+
+/** A mode's `table` as Show keys reads it; `first`: its keys that say how `tool` is used. */
+export function shownOf<K extends string, T extends string>(
+	table: readonly Gesture<K, T>[],
+	tool: T,
+	first: readonly K[],
+	ask: Ask,
+): Shown[] {
 	const drag: Record<NonNullable<Gesture["beside"]>, Act | null> = {
 		drag: ask.hand === "touch" ? null : "drag",
 		tap: "click",
@@ -156,7 +175,7 @@ export function shapeGestures(tool: SculptTool, ask: Ask): Shown[] {
 		"pen button": ask.hand === "touch" ? null : "rightDrag",
 	};
 	const out: Shown[] = [];
-	for (const { keys, each, beside, does, tool: of, key } of GESTURES) {
+	for (const { keys, each, beside, does, tool: of, key } of table) {
 		if (of && of !== tool) continue;
 		const mods: Mod[] = [];
 		const caps: Cap[] = [];
@@ -172,7 +191,7 @@ export function shapeGestures(tool: SculptTool, ask: Ask): Shown[] {
 			if (!act) continue;
 			caps.push({ act });
 		}
-		const own = key !== undefined && FIRST[tool].includes(key);
+		const own = key !== undefined && first.includes(key);
 		out.push({ mods, caps, say: does, ...(beside || own ? {} : { quiet: true }) });
 	}
 	const rank = (g: Shown) => (g.quiet ? 2 : g.mods.length > 0 ? 1 : 0);

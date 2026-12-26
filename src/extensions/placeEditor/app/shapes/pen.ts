@@ -1,0 +1,53 @@
+/** What of the pen is used, kept in this browser: one choice for Shapes and Sketches. */
+
+import { restTime } from "../../../../core/flow/tidy/rest.js";
+import { between, PEN, type PenChoice } from "./strokes.js";
+
+export interface PenKept {
+	pen: PenChoice;
+	/** Fingers draw beside it. */
+	fingers: boolean;
+	/** A line has been kept still and made clean: how is not said any more. */
+	held: boolean;
+}
+
+const KEY = "roswaal.shapes.pen";
+export function keptPen(): PenKept {
+	try {
+		const from = JSON.parse(localStorage.getItem(KEY) ?? "null");
+		if (from)
+			return {
+				pen: {
+					press: from.press !== false,
+					tilt: from.tilt !== false,
+					soft: between(Number(from.soft) || 0, -1, 1),
+					hold: from.hold !== false,
+					wait: restTime(Number(from.wait) || PEN.wait),
+				},
+				fingers: from.fingers === true,
+				held: from.held === true,
+			};
+	} catch {
+		// Storage that refuses, or something else's: as a pen starts.
+	}
+	return { pen: PEN, fingers: false, held: false };
+}
+export function keepPen({ pen, fingers, held }: PenKept): void {
+	try {
+		localStorage.setItem(KEY, JSON.stringify({ ...pen, fingers, held }));
+	} catch {
+		// Storage that refuses: it lasts as long as the page.
+	}
+}
+
+/** Whether a pen has been seen since the page was opened: a session begun after it knows. */
+export const penSeen = { yes: false };
+
+/** What a pen says whose pressure does not arrive, once; null where it has been said. */
+export function deafWords(): string | null {
+	if (deafSaid) return null;
+	deafSaid = true;
+	const windows = typeof navigator !== "undefined" && /Windows/.test(navigator.userAgent);
+	return `This pen's pressure is not reaching the browser.${windows ? " Turn on Windows Ink in the pen's own software." : ""}`;
+}
+let deafSaid = false;

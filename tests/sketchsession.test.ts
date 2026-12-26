@@ -1,0 +1,461 @@
+/** Drawing in a place (`placeEditor/app/sketches`): on a paper, on what is seen, kept still, and its steps. */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POINT } from "../src/core/sketches/line.js";
+import type { SketchLine } from "../src/core/sketches/sketch.js";
+import { readSketch, sketchMark, writeSketch } from "../src/core/sketches/sketchFile.js";
+import type { HandEvent } from "../src/extensions/placeEditor/app/shapes/hands.js";
+import { type BookKeeping, SketchBook } from "../src/extensions/placeEditor/app/sketches/book.js";
+import { SKETCH_GESTURES, sketchKey } from "../src/extensions/placeEditor/app/sketches/gestures.js";
+import {
+	type SketchHost,
+	type SketchPose,
+	SketchSession,
+} from "../src/extensions/placeEditor/app/sketches/session.js";
+import { DeepShot } from "../src/extensions/placeEditor/app/viewport/deepShot.js";
+import type { PencilLook } from "../src/extensions/placeEditor/app/viewport/pencil.js";
+import { camera, clock, event, round } from "./shapeshand.js";
+
+const see = camera([0, 5, 20], [0, 5, 0]);
+
+/** A file that is kept, and what was written to it. */
+function file(text: string | null = null) {
+	const kept = { text, writes: 0, refuses: null as { message: string; code?: string } | null };
+	const keeping: BookKeeping = {
+		read: () => Promise.resolve(kept.text),
+		write: (next, was) => {
+			if (kept.refuses) return Promise.reject(kept.refuses);
+			expect(was).toBe(sketchMark(kept.text));
+			kept.text = next;
+			kept.writes++;
+			return Promise.resolve(sketchMark(next));
+		},
+	};
+	return { kept, book: new SketchBook(keeping) };
+}
+
+/** A floor at 0 and a wall at z = -10, 8 studs high, with nothing over it. */
+function seen(): DeepShot {
+	const [width, height] = [500, 400];
+	const depth = new Float32Array(width * height);
+	for (let j = 0; j < height; j++)
+		for (let i = 0; i < width; i++) {
+			const d = see.ray(i * 2 + 1, j * 2 + 1);
+			const at = Math.min(30, d[1] < 0 ? -5 / d[1] : Number.POSITIVE_INFINITY);
+			depth[j * width + i] = 5 + d[1] * at > 8 ? 0 : 1 / at;
+		}
+	const studs = (d: number) => (d > 0 ? 1 / d : Number.POSITIVE_INFINITY);
+	return new DeepShot({ width, height, depth, studs }, see.eye, see.ray, {
+		width: 1000,
+		height: 800,
+	});
+}
+
+function open(text: string | null = null) {
+	const { kept, book } = file(text);
+	const shown: { look: PencilLook | null; frames: number; flown: SketchPose[]; over: boolean } = {
+		look: null,
+		frames: 0,
+		flown: [],
+		over: false,
+	};
+	const host: SketchHost = {
+		canvas: () =>
+			({ getBoundingClientRect: () => ({ left: 0, top: 0 }) }) as unknown as HTMLElement,
+		look: () => see,
+		ray: see.ray,
+		shot: () => ({
+			eye: see.eye,
+			forward: see.back.map((v) => -v),
+			right: [1, 0, 0],
+			up: [0, 1, 0],
+			tan: 0.5,
+			width: 1000,
+			height: 800,
+		}),
+		// No marks: there is no page to draw them on.
+		marked: () => false,
+		show: (look) => {
+			shown.look = look;
+		},
+		redrawLine: () => {
+			shown.frames++;
+		},
+		redraw: () => undefined,
+		deep: () => Promise.resolve(seen()),
+		fly: (to) => {
+			shown.flown.push(to);
+			return { target: [0, 5, 0], yaw: 0, pitch: 0, dist: 20 };
+		},
+		over: () => {
+			shown.over = true;
+		},
+		capture: () => undefined,
+		turn: () => undefined,
+		pan: () => undefined,
+		zoom: () => undefined,
+		pose: () => () => undefined,
+		letGo: () => undefined,
+		give: () => undefined,
+		onStick: () => false,
+	};
+	const session = new SketchSession(book, host);
+	// Its overlay is a canvas of the page's.
+	(session as unknown as { marks: { draw(): void; remove(): void } }).marks = {
+		draw: () => undefined,
+		remove: () => undefined,
+	};
+	return { session, book, kept, shown };
+}
+type Sketching = ReturnType<typeof open>;
+
+/** A line through `points` of the page; kept still at its end for `still` milliseconds. */
+async function draw(
+	{ session }: Sketching,
+	points: readonly (readonly [number, number])[],
+	{ still = 0, more = {} as Partial<HandEvent>, lift = true } = {},
+) {
+	const { hands } = session;
+	const [first, ...rest] = points;
+	const taken = hands.down(event(...first, { type: "pointerdown", ...more }));
+	for (const [x, y] of rest) {
+		clock.now += 12;
+		hands.move(event(x, y, more));
+		session.frame();
+	}
+	await Promise.resolve();
+	await Promise.resolve();
+	for (let t = 0; t < still; t += 16) {
+		clock.now += 16;
+		session.frame();
+	}
+	const last = points[points.length - 1];
+	if (lift) hands.up(event(...last, { type: "pointerup", ...more, pressure: 0 }));
+	await Promise.resolve();
+	await Promise.resolve();
+	return taken;
+}
+const across = (y: number, from = 300, to = 700): [number, number][] =>
+	Array.from({ length: 30 }, (_, i) => [from + ((to - from) * i) / 29, y]);
+const linesOf = ({ book }: Sketching): SketchLine[] =>
+	book.sketch.pages.flatMap((page) => page.layers.flatMap(({ lines }) => lines));
+const settled = async () => {
+	for (let i = 0; i < 5; i++) await Promise.resolve();
+};
+
+beforeEach(() => {
+	const kept = new Map<string, string>();
+	vi.stubGlobal("localStorage", {
+		getItem: (key: string) => kept.get(key) ?? null,
+		setItem: (key: string, value: string) => kept.set(key, value),
+	});
+	vi.useFakeTimers();
+	vi.spyOn(performance, "now").mockImplementation(() => clock.now);
+});
+afterEach(() => {
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
+});
+
+describe("a line on a paper", () => {
+	it("puts one in front of whoever draws where there is none, before all that is seen", async () => {
+		const on = open();
+		await settled();
+		// Looked at once the camera rests.
+		on.session.frame();
+		on.session.frame();
+		await settled();
+		expect(await draw(on, across(400))).toBe(true);
+		const [page] = on.book.sketch.pages;
+		expect(page.name).toBe("View");
+		const [line] = linesOf(on);
+		const far = 20 - (page.paper?.at[2] ?? 0);
+		expect(far).toBeLessThan(seen().nearest(0.8));
+		expect(far).toBeGreaterThan(5);
+		// From side to side of the paper as the hand went, and level.
+		const { points } = line;
+		const wide = points[points.length - POINT] - points[0];
+		expect(wide).toBeCloseTo((400 / 800) * far, 1);
+		expect(points[1]).toBeCloseTo(points[points.length - POINT + 1], 2);
+		expect(line.wide).toBeCloseTo((4 / 800) * far, 3);
+	});
+
+	it("is the view's, and turned by, beside the papers there are", async () => {
+		const on = open();
+		on.session.addPaper("front");
+		expect(await draw(on, across(20, 20, 60))).toBe(true);
+		expect(linesOf(on)).toEqual([]);
+	});
+
+	it("shows only the line in hand anew while the hand moves", async () => {
+		const on = open();
+		on.session.addPaper("facing");
+		await draw(on, across(400), { lift: false });
+		const { look } = on.shown;
+		expect(look?.live?.rows.count).toBeGreaterThan(5);
+		expect(look?.pages[0].rows.count).toBe(0);
+		on.session.hands.up(event(700, 400, { type: "pointerup" }));
+		expect(on.shown.look?.live).toBeNull();
+		expect(on.shown.look?.pages[0].rows.count).toBeGreaterThan(5);
+	});
+
+	it("is dropped by a second finger, and by Esc, as if it never was", async () => {
+		const on = open();
+		on.session.addPaper("facing");
+		const touch = { pointerType: "touch" };
+		await draw(on, across(400).slice(0, 4), { lift: false, more: touch });
+		on.session.hands.down(event(500, 500, { type: "pointerdown", pointerId: 2, ...touch }));
+		expect(linesOf(on)).toEqual([]);
+		const again = open();
+		again.session.addPaper("facing");
+		await draw(again, across(400), { lift: false });
+		expect(again.session.letGo()).toBe(true);
+		expect(linesOf(again)).toEqual([]);
+	});
+
+	it("is as dark as a pen is pressed, and as wide as it leans", async () => {
+		const on = open();
+		on.session.addPaper("facing");
+		const pressed = across(400).map(([x, y], i) => ({ x, y, pressure: 0.1 + i / 40 }));
+		const { hands } = on.session;
+		const pen = { pointerType: "pen", tiltX: 50 };
+		hands.down(event(300, 400, { type: "pointerdown", ...pen, pressure: 0.1 }));
+		for (const { x, y, pressure } of pressed) {
+			clock.now += 10;
+			hands.move(event(x, y, { ...pen, pressure }));
+		}
+		hands.up(event(700, 400, { type: "pointerup", ...pen, pressure: 0 }));
+		const [{ points }] = linesOf(on);
+		const press = Array.from({ length: points.length / POINT }, (_, i) => points[i * POINT + 3]);
+		expect(press[0]).toBeLessThan(0.2);
+		expect(Math.max(...press)).toBeGreaterThan(0.6);
+		expect(points[4]).toBeGreaterThan(0.2);
+	});
+});
+
+describe("a line on what is seen", () => {
+	const page = (p: [number, number, number]) => see.page(p);
+	const way = (a: [number, number, number], b: [number, number, number], n = 40) =>
+		Array.from({ length: n }, (_, i): [number, number] =>
+			page(a.map((v, k) => v + ((b[k] - v) * i) / (n - 1)) as [number, number, number]),
+		);
+
+	it("lies on the floor, and goes on up the wall", async () => {
+		const on = open();
+		on.session.drawOn("surface");
+		await draw(on, [...way([0, 0, 4], [0, 0, -9.9]), ...way([0, 0.1, -10], [0, 5, -10])]);
+		const lines = linesOf(on);
+		expect(lines).toHaveLength(1);
+		const { points } = lines[0];
+		const n = points.length / POINT;
+		for (let i = 0; i < n; i++) {
+			const [y, z] = [points[i * POINT + 1], points[i * POINT + 2]];
+			expect(Math.min(Math.abs(y), Math.abs(z + 10))).toBeLessThan(0.3);
+		}
+		expect(points[(n - 1) * POINT + 1]).toBeGreaterThan(4.5);
+		expect(on.book.sketch.pages[0]).toMatchObject({ paper: null, name: "On surfaces" });
+	});
+
+	it("is a true circle on the floor once it is kept still, though it is seen aslant", async () => {
+		const on = open();
+		on.session.drawOn("surface");
+		const ring = Array.from({ length: 70 }, (_, i) => {
+			const a = (i / 69) * 6.3;
+			const r = 3 + Math.sin(i * 0.5) * 0.08;
+			return page([r * Math.cos(a), 0, 4 + r * Math.sin(a)]);
+		});
+		await draw(on, ring, { still: 700 });
+		expect(on.session.getState().tidy?.name).toBe("Circle");
+		const { points } = linesOf(on)[0];
+		const far = Array.from({ length: points.length / POINT }, (_, i) =>
+			Math.hypot(points[i * POINT], points[i * POINT + 2] - 4),
+		);
+		expect(Math.max(...far) - Math.min(...far)).toBeLessThan(0.25);
+	});
+
+	it("is said to have nothing to be on, where there is nothing", async () => {
+		const on = open();
+		on.session.drawOn("surface");
+		await draw(on, across(10));
+		await settled();
+		expect(linesOf(on)).toEqual([]);
+		expect(on.session.getState().said).toMatch(/nothing there/);
+	});
+});
+
+describe("a line kept still", () => {
+	it("is made clean, and is given back by an undo as the hand drew it", async () => {
+		const on = open();
+		on.session.addPaper("facing");
+		await draw(on, round(500, 400, 120), { still: 700 });
+		const { tidy } = on.session.getState();
+		expect(tidy).toMatchObject({ name: "Circle" });
+		expect(tidy?.also).toContain("Hexagon");
+		const [clean] = linesOf(on);
+		on.session.tidyTo("Hexagon");
+		expect(linesOf(on)[0]).not.toBe(clean);
+		expect(on.session.getState().tidy?.also).toContain("Circle");
+		on.session.tidyUndo();
+		const [own] = linesOf(on);
+		expect(own).not.toEqual(clean);
+		on.session.step("undo");
+		expect(linesOf(on)).toEqual([]);
+		on.session.step("redo");
+		expect(linesOf(on)).toEqual([own]);
+	});
+
+	it("is only what the hand drew where that is set, for the time that Shapes has too", async () => {
+		const on = open();
+		on.session.addPaper("facing");
+		on.session.setPen({ wait: 2 });
+		await draw(on, round(500, 400, 120), { still: 700 });
+		expect(on.session.getState().tidy).toBeNull();
+		expect(JSON.parse(localStorage.getItem("roswaal.shapes.pen") ?? "{}")).toMatchObject({
+			wait: 2,
+		});
+	});
+});
+
+describe("steps", () => {
+	it("go back over a paper, and to the page a line was on", async () => {
+		const on = open();
+		on.session.addPaper("front");
+		on.session.addPaper("side");
+		on.session.pickPage(on.book.sketch.pages[0].id);
+		on.session.step("undo");
+		expect(on.book.sketch.pages.map(({ name }) => name)).toEqual(["Front"]);
+		expect(on.session.getState().said).toBe("Paper taken away");
+		on.session.step("redo");
+		expect(on.session.getState().said).toBe("Paper back");
+		expect(on.session.getState().canRedo).toBe(false);
+	});
+
+	it("hide and rename, and take away", () => {
+		const on = open();
+		const page = on.session.addPaper("front");
+		const id = page?.id ?? 0;
+		on.session.renamePage(id, " Gate ");
+		expect(on.book.sketch.pages[0].name).toBe("Gate");
+		on.session.hidePage(id);
+		expect(on.shown.look?.pages).toEqual([]);
+		on.session.step("undo");
+		expect(on.shown.look?.pages).toHaveLength(1);
+		on.session.removePage(id);
+		expect(on.book.sketch.pages).toEqual([]);
+	});
+
+	it("look square at a paper, and go back", () => {
+		const on = open();
+		on.session.lookSquare();
+		expect(on.session.getState().said).toBe("Add a paper first.");
+		on.session.addPaper("side");
+		on.session.lookSquare();
+		expect(on.shown.flown[0].yaw).toBeCloseTo(Math.PI / 2);
+		expect(on.shown.flown[0].pitch).toBeCloseTo(0);
+		on.session.lookSquare();
+		expect(on.shown.flown[1]).toMatchObject({ yaw: 0, dist: 20 });
+	});
+});
+
+describe("its keeping", () => {
+	it("is a moment after each step, and none with nothing changed", async () => {
+		const on = open();
+		await settled();
+		on.session.addPaper("facing");
+		await draw(on, across(400));
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(on.kept.writes).toBe(1);
+		expect(on.kept.text).toBe(writeSketch(on.book.sketch));
+		on.session.end();
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(on.kept.writes).toBe(1);
+		// What was kept is what is there the next time, to the last digit.
+		const again = open(on.kept.text);
+		await settled();
+		expect(linesOf(again)).toEqual(linesOf(on));
+		again.session.end();
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(again.kept.writes).toBe(0);
+	});
+
+	it("has what was drawn before it was read over what it had, at every step", async () => {
+		const first = open();
+		await settled();
+		first.session.addPaper("front");
+		await vi.advanceTimersByTimeAsync(1000);
+		const on = open(first.kept.text);
+		on.session.addPaper("side");
+		await settled();
+		const names = () => on.book.sketch.pages.map(({ name }) => name);
+		expect(names()).toEqual(["Front", "Side"]);
+		on.session.step("undo");
+		expect(names()).toEqual(["Front"]);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(on.kept.text).toBe(first.kept.text);
+	});
+
+	it("leaves no file once all is taken away", async () => {
+		const on = open();
+		await settled();
+		const page = on.session.addPaper("facing");
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(on.kept.text).not.toBeNull();
+		on.session.removePage(page?.id ?? 0);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(on.kept.text).toBeNull();
+	});
+
+	it("never writes over a file it cannot read, or that another window wrote", async () => {
+		const newer = writeSketch({ pages: [] }).replace('"version":1', '"version":9');
+		expect(readSketch(newer)).toHaveProperty("problem");
+		const on = open(newer);
+		await settled();
+		expect(on.session.getState().problem).toMatch(/newer Roswaal.*not kept/);
+		on.session.addPaper("facing");
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(on.kept.text).toBe(newer);
+
+		const other = open();
+		await settled();
+		other.kept.refuses = {
+			message: "The sketches were changed in another window.",
+			code: "sketches-stay",
+		};
+		other.session.addPaper("facing");
+		await vi.advanceTimersByTimeAsync(20_000);
+		expect(other.session.getState().problem).toMatch(/another window.*not kept/);
+	});
+
+	it("is tried again where the host was away", async () => {
+		const on = open();
+		await settled();
+		on.kept.refuses = { message: "Failed to fetch" };
+		on.session.addPaper("facing");
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(on.session.getState().problem).toBeNull();
+		on.kept.refuses = null;
+		await vi.advanceTimersByTimeAsync(6000);
+		expect(on.kept.writes).toBe(1);
+	});
+});
+
+describe("the keys", () => {
+	it("are each one thing's, and none is one that flies the camera or turns a part", () => {
+		const own = SKETCH_GESTURES.filter(({ key }) => key).map(({ keys }) => keys.join("+"));
+		expect(new Set(own).size).toBe(own.length);
+		for (const taken of ["W", "A", "S", "D", "Q", "E", "R", "T"]) expect(own).not.toContain(taken);
+		const press = (key: string, more = {}) =>
+			sketchKey({
+				key,
+				ctrlKey: false,
+				metaKey: false,
+				shiftKey: false,
+				altKey: false,
+				...more,
+			} as KeyboardEvent);
+		expect(press("6", { code: "Digit6" })).toBe("pencil");
+		expect(press("Z", { ctrlKey: true, shiftKey: true })).toBe("redo");
+		expect(press("5", { code: "Digit5" })).toBeNull();
+	});
+});

@@ -113,6 +113,7 @@ import {
 	visibleRuns,
 	WEBGL2_RUN_GAP,
 } from "./culling.js";
+import type { DeepRead } from "./deepShot.js";
 import { EFFECT_SHADER, GpuEffects, HALF_LAYER } from "./effectsGpu.js";
 import {
 	featureEdges,
@@ -191,6 +192,8 @@ import {
 } from "./paintTests.js";
 import { paintMoving, paintSteps } from "./paintTime.js";
 import { ParticleAuto } from "./particleAuto.js";
+import type { PencilFrame, PencilLook } from "./pencil.js";
+import { PencilGpu } from "./pencilGpu.js";
 import { linedDevice } from "./pipelineLine.js";
 import { lightGridFor } from "./prepare.js";
 import {
@@ -7451,6 +7454,62 @@ export class WebGpuView implements ViewRenderer {
 		pass.setBindGroup(0, this.bind);
 	}
 
+	/** What is sketched, and what draws it, made the first time there is any: see pencil.ts. */
+	private pencil: PencilLook | null = null;
+	private pencilGpu: PencilGpu | null = null;
+	/** The last frame, for the line in hand to be drawn over its kept picture; null with none kept. */
+	private pencilOn: PencilFrame | null = null;
+	/** How the last frame that kept its depth for one was seen. */
+	private pencilNear: { near: number; far: number } | null = null;
+
+	setPencil(look: PencilLook | null): void {
+		this.pencil = look;
+		this.pencilOn = null;
+		if (!look?.keeps) this.pencilGpu?.letGo();
+		if (!look || this.pencilGpu) return;
+		this.pencilGpu = new PencilGpu(
+			this.device,
+			{ format: this.format, samples: this.samples },
+			() => this.onRedraw?.(),
+			(why) => this.noteGpuError(`The sketch's pipelines did not build: ${why}`),
+		);
+	}
+
+	private pencilFrame(camera: Camera, width: number, height: number): PencilFrame | null {
+		const { depth, frameVp } = this;
+		if (!depth || !frameVp) return null;
+		return {
+			viewProj: frameVp,
+			eye: camera.eye,
+			width,
+			height,
+			deepWidth: depth.width,
+			deepHeight: depth.height,
+			ratio: width / (this.canvas?.clientWidth || width),
+		};
+	}
+
+	async readDeep(width: number, height: number): Promise<DeepRead | null> {
+		const { pencilGpu, depth, pencilNear } = this;
+		if (!this.pencil || !pencilGpu || !depth || !pencilNear) return null;
+		const { near, far } = pencilNear;
+		const read = await pencilGpu.read(depth, width, height);
+		// `perspective`'s, reversed.
+		const studs = (d: number) => (d > 0 ? (near * far) / (d * (far - near) + near) : Infinity);
+		return read && { ...read, height, studs };
+	}
+
+	drawPencil(): boolean {
+		const { pencil, pencilGpu, pencilOn, depth } = this;
+		if (!pencil?.keeps || !pencilGpu || !pencilOn || !depth) return false;
+		const shown = this.context.getCurrentTexture();
+		if (shown.width !== pencilOn.width || shown.height !== pencilOn.height) return false;
+		const encoder = this.device.createCommandEncoder();
+		pencilGpu.over(encoder, shown.createView(), depth, pencil, pencilOn);
+		this.device.queue.submit([encoder.finish()]);
+		return true;
+	}
+
 	retuneEffects(effects: PlaceScene["effects"]): boolean {
 		return this.effects?.retuneEffects(effects) ?? false;
 	}
@@ -11784,7 +11843,9 @@ fn at(c: vec2i) -> u32 {
 			this.hl !== null && !heat && !wire && featureOn(this.render.features, "highlightObjects");
 		// Outline Silhouette's mask is tested against the place's depth with
 		// Hidden edges off: the depth kept to the end, as for Highlights.
-		const maskDepth = hlOn || (!!this.silhouette && this.hideBehind);
+		// And so is a sketch, laid over the picture last of all.
+		const pencil = this.pencilGpu?.ready && !this.probe ? this.pencil : null;
+		const maskDepth = hlOn || (!!this.silhouette && this.hideBehind) || !!pencil;
 		// The heatmaps and the wireframe are the place's shapes alone; the sun
 		// maps' tints are left as they are drawn.
 		const tinted = mode === "sunMaps";
@@ -11843,7 +11904,13 @@ fn at(c: vec2i) -> u32 {
 				? rec.context.getCurrentTexture()
 				: this.recFrameOf(rec, shown)
 			: null;
-		const canvasView = (recFrame ?? shown).createView();
+		// Drawn to be kept while a hand sketches, and from there into the canvas (pencilGpu.ts).
+		this.pencilOn = null;
+		const keptView =
+			pencil?.keeps && lit && !recFrame && !this.canvasRead
+				? this.pencilGpu?.keep(shown.width, shown.height)
+				: null;
+		const canvasView = keptView ?? (recFrame ?? shown).createView();
 		const toShown = recFrame ? { frame: recFrame, shown } : null;
 		// A LensEffect: everything is drawn into its frame, the canvas's size,
 		// in the canvas's place, and its pass lays that into the canvas last
@@ -12965,6 +13032,17 @@ fn at(c: vec2i) -> u32 {
 				paged: pageLaid,
 				glow: glowing && laid && this.glow ? { tex: this.glow.c, rect: laid } : null,
 			});
+		if (pencil && this.depth) {
+			const { width, height } = recFrame ?? shown;
+			const frame = this.pencilFrame(camera, width, height);
+			this.pencilNear = { near: camera.near, far: camera.far };
+			const look = keptView ? pencil : { ...pencil, keeps: false };
+			if (frame) this.pencilGpu?.draw(encoder, canvasView, this.depth, look, frame);
+			if (frame && keptView) {
+				this.pencilGpu?.over(encoder, shown.createView(), this.depth, pencil, frame);
+				this.pencilOn = frame;
+			}
+		}
 		if (toShown) this.recordPass(encoder, toShown.frame, toShown.shown);
 		const videoRead = toShown && this.recRead?.encode(this.device, encoder, toShown.frame);
 		this.stampsAre(last);
@@ -20350,6 +20428,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		this.clouds?.destroy();
 		this.lens?.destroy();
 		this.gridGpu?.destroy();
+		this.pencilGpu?.destroy();
 		this.mistGpu?.destroy();
 		this.waterStyled?.destroy();
 		clearTimeout(this.reflTimer);

@@ -30,6 +30,7 @@ import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { touchScreen } from "../touch.js";
 import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
 import { ShapesMode } from "./shapes/ShapesMode.jsx";
+import { SketchesMode } from "./sketches/SketchesMode.jsx";
 import { TileDock } from "./TileDock.jsx";
 import {
 	AssetCard,
@@ -322,6 +323,7 @@ export function NextViewportBar({
 
 	// Shapes have the screen until they are made or put away.
 	if (state.shaping) return <ShapesMode controller={controller} session={state.shaping} />;
+	if (state.sketching) return <SketchesMode session={state.sketching} />;
 
 	return (
 		<>

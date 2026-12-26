@@ -28,6 +28,7 @@ import type { OpenDocument } from "../../../app/store.js";
 import { type OpenPanels, panelMenuEntries } from "../../../app/Toolbar.jsx";
 import { CaptureTile, SnapChip, useViewTiles, ViewChip, type ViewTilesProps } from "./NextBar.jsx";
 import { ShapesMode } from "./shapes/ShapesMode.jsx";
+import { SketchesMode } from "./sketches/SketchesMode.jsx";
 import { TileRails } from "./TileDock.jsx";
 import { useRailRise } from "./TouchLayout.jsx";
 import {
@@ -205,6 +206,8 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 		</>
 	);
 
+	// Shapes and Sketches have the screen to themselves.
+	const alone = state.shaping !== null || state.sketching !== null;
 	return (
 		<div
 			className={cx("vp-sideways", hidden && "vp-sideways--hidden")}
@@ -219,8 +222,8 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 				onHeld={setHeld}
 				covered={card !== null}
 			/>
-			{!state.tiling && !state.shaping && rail("left", "Tools")}
-			{!state.tiling && !state.shaping && rail("right", "The place, and its history")}
+			{!state.tiling && !alone && rail("left", "Tools")}
+			{!state.tiling && !alone && rail("right", "The place, and its history")}
 			<div className="vp-said">
 				<AssetCard assets={state.assets} boxed={state.summary?.unionBoxes ?? 0} />
 				{(state.render.mode !== "lit" || state.render.freezeShadows) && (
@@ -234,6 +237,8 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 			</div>
 			{state.shaping ? (
 				<ShapesMode controller={controller} session={state.shaping} />
+			) : state.sketching ? (
+				<SketchesMode session={state.sketching} />
 			) : state.tiling ? (
 				<TileRails controller={controller} session={state.tiling} asleep={asleep} />
 			) : (

@@ -101,9 +101,13 @@ import type { Station, StationVariant } from "../benchmark/stations.js";
 import { placeSceneOnly, placeTerrain, placeTerrainHit } from "../sceneApi.js";
 import type { SceneSteps } from "../sceneSteps.js";
 import { listenHands, listenShapeKeys } from "../shapes/listen.js";
-import { hasSculpture, sculptureOf } from "../shapes/sculpture.js";
+import { hasSculpture, sculptureOf, writeKept } from "../shapes/sculpture.js";
 import { type ShapeBack, type ShapesHost, ShapesSession, tipPieces } from "../shapes/session.js";
 import { asPlaced, type TipThing } from "../shapes/tipFrom.js";
+import { bookOf, keepBooks, type SketchBook } from "../sketches/book.js";
+import { listenSketchKeys } from "../sketches/listen.js";
+import { type SketchHost, type SketchPose, SketchSession } from "../sketches/session.js";
+import { keptByHost } from "../sketches/sketchApi.js";
 import {
 	AB_FRAMES,
 	AB_ROUNDS,
@@ -135,6 +139,7 @@ import {
 	viewNdc,
 	viewPixel,
 } from "./capture.js";
+import { DeepShot } from "./deepShot.js";
 import {
 	DepthChoice,
 	keepDepth,
@@ -225,6 +230,7 @@ import { loadMeshes } from "./meshes.js";
 import { MOTION_HOLD_MS, MOTION_SCALE, MotionDrop } from "./motionScale.js";
 import { FrameCap, GpuQueue, paintRests, RefreshMeter, SteadyVsync } from "./pacing.js";
 import { painterlyNotes } from "./painterly.js";
+import type { PencilLook } from "./pencil.js";
 import { type ProbeResult, probeAt } from "./probe.js";
 import {
 	type CameraPose,
@@ -612,6 +618,8 @@ export interface ViewportState {
 	tiling: TileSession | null;
 	/** Shapes being drawn, whose dock takes the bar's place: see shapes/session.ts. */
 	shaping: ShapesSession | null;
+	/** What is being sketched over the place, or null: see `sketches/session.ts`. */
+	sketching: SketchSession | null;
 	/** What is shown alone, for the bar over it, a model file by itself too; null with the whole place shown. See isolate.ts. */
 	isolated: IsolatedState | null;
 }
@@ -1091,6 +1099,11 @@ function isUnder(nodes: PlaceOutline["nodes"], row: number, holder: number): boo
 	return false;
 }
 
+const TURN = Math.PI * 2;
+/** Frames waited for what is seen to be read back, while what reads it is built. */
+const DEEP_TRIES = 90;
+const sameCamera = ({ eye, at }: Camera): string => [...eye, ...at].join();
+
 export class ViewportController {
 	/** The place's Terrain, meshed off the page and handed to the view: see terrain.ts. */
 	private readonly terrain = new TerrainLoader(
@@ -1150,6 +1163,7 @@ export class ViewportController {
 		menu: null,
 		tiling: null,
 		shaping: null,
+		sketching: null,
 		isolated: null,
 	};
 	private listeners = new Set<() => void>();
@@ -1282,8 +1296,9 @@ export class ViewportController {
 		// A drag under way was of the place as it was: what is read now stands.
 		this.drag = null;
 		this.endTile();
-		// Another place has shapes of its own.
+		// Another place has shapes of its own, and sketches.
 		this.endShapes(true);
+		this.endSketch(true);
 		this.ahead = false;
 		this.aheadOf = null;
 		this.placeGiven = place;
@@ -1296,6 +1311,7 @@ export class ViewportController {
 		this.place = place;
 		this.host = whole;
 		this.adopt(place);
+		this.openBook();
 		this.showTerrain(whole);
 		if (this.view) {
 			this.tally.begin();
@@ -1352,7 +1368,7 @@ export class ViewportController {
 			sameVersion(ahead.at, place.stamp) &&
 			!this.drag &&
 			!this.state.tiling &&
-			!this.state.shaping
+			!this.away
 		) {
 			carrySkyMean((this.placeGiven ?? host).lighting, place.lighting);
 			this.ahead = false;
@@ -1687,7 +1703,7 @@ export class ViewportController {
 
 	/** What is picked in the place has no outline: for a capture, and while shapes are worked on. */
 	private unmarked(): boolean {
-		return this.hidden("selection") || this.state.shaping !== null;
+		return this.hidden("selection") || this.away;
 	}
 
 	private outlineMode(): OutlineMode {
@@ -3943,18 +3959,56 @@ export class ViewportController {
 		return `${this.placeProject}|${this.placeFile}`;
 	}
 
+	/** What the hands over `canvas` ask of the view, whatever they draw: Shapes' and Sketches'. */
+	private handsOf(canvas: HTMLCanvasElement) {
+		const at = () => canvas.getBoundingClientRect();
+		return {
+			canvas: () => this.canvas,
+			ray: (x: number, y: number) => {
+				const box = at();
+				return this.rayAt(x - box.left, y - box.top, box);
+			},
+			shot: () => this.shot(at()),
+			marked: () => !this.hidden("handles"),
+			redraw: () => this.redraw(),
+			capture: (id: number) => canvas.setPointerCapture(id),
+			turn: (dx: number, dy: number) => {
+				this.orbit(dx, dy);
+				this.redraw();
+			},
+			pan: (dx: number, dy: number) => {
+				this.pan(dx, dy);
+				this.redraw();
+			},
+			zoom: (factor: number) => {
+				this.zoom(factor);
+				this.redraw();
+			},
+			pose: () => {
+				const was = { ...this.cam, target: [...this.cam.target] };
+				return () => {
+					this.cam = was;
+					this.redraw();
+				};
+			},
+			letGo: () => this.viewHands?.letGo(),
+			give: (id: number, type: string, { t, x, y }: { t: number; x: number; y: number }) =>
+				this.viewHands?.take(id, type, t, x, y),
+			onStick: (id: number) => this.thumbs.has(id),
+		};
+	}
+
 	/** Shapes to draw, and those of this place not made yet, over the view: their dock has the bar's place. */
 	startShapes(): void {
 		const { canvas } = this;
-		if (!this.view || !canvas || !this.place || this.state.tiling || this.state.shaping) return;
+		if (!this.view || !canvas || !this.place || this.state.tiling || this.away) return;
 		if (this.state.profiling) return;
 		this.shapesOut = false;
 		this.closeMenu();
 		this.setHover(null);
 		const { tool, boxSelect } = this.state;
-		const at = () => canvas.getBoundingClientRect();
 		const host: ShapesHost = {
-			canvas: () => this.canvas,
+			...this.handsOf(canvas),
 			view: () => this.view,
 			scene: () => this.shapesScene(),
 			without: (rows) => {
@@ -3983,18 +4037,12 @@ export class ViewportController {
 				dist: this.cam.dist,
 				pitch: this.cam.pitch,
 			}),
-			ray: (x, y) => {
-				const box = at();
-				return this.rayAt(x - box.left, y - box.top, box);
-			},
-			shot: () => this.shot(at()),
 			snap: () => {
 				const { move, moveOn, rotate, rotateOn } = this.state.snap;
 				return { move: moveOn ? move : 0, rotate: rotateOn ? rotate : 0 };
 			},
 			steps: () => this.state.snap,
 			world: () => this.state.space === "world",
-			marked: () => !this.hidden("handles"),
 			pointing: (on) => {
 				canvas.classList.toggle("vp-canvas-handle", on === "handle");
 				canvas.classList.toggle("vp-canvas-pick", on === "pick");
@@ -4007,30 +4055,6 @@ export class ViewportController {
 				return placeTerrainHit(stamp, eye, dir, most);
 			},
 			around: (id) => this.rowsUnder([this.clickTarget(id, "top")]),
-			redraw: () => this.redraw(),
-			capture: (id) => canvas.setPointerCapture(id),
-			turn: (dx, dy) => {
-				this.orbit(dx, dy);
-				this.redraw();
-			},
-			pan: (dx, dy) => {
-				this.pan(dx, dy);
-				this.redraw();
-			},
-			zoom: (factor) => {
-				this.zoom(factor);
-				this.redraw();
-			},
-			pose: () => {
-				const was = { ...this.cam, target: [...this.cam.target] };
-				return () => {
-					this.cam = was;
-					this.redraw();
-				};
-			},
-			letGo: () => this.viewHands?.letGo(),
-			give: (id, type, { t, x, y }) => this.viewHands?.take(id, type, t, x, y),
-			onStick: (id) => this.thumbs.has(id),
 			make: async (made) => {
 				const { stamp } = this.place ?? {};
 				if (!stamp) return false;
@@ -4051,7 +4075,13 @@ export class ViewportController {
 			},
 		};
 		const session = new ShapesSession(sculptureOf(this.shapesOf()), host);
-		const deaf = [listenHands(session, canvas), listenShapeKeys(session)];
+		const deaf = [
+			listenHands(session.hands, canvas, () => {
+				session.sculpture.commit();
+				writeKept();
+			}),
+			listenShapeKeys(session),
+		];
 		this.shapesOver = () => {
 			for (const stop of deaf) stop();
 			host.pointing(null);
@@ -4152,6 +4182,179 @@ export class ViewportController {
 
 	/** DataModel's tree, which makes the change, is mounted where it is not: the Viewport's. */
 	treeWanted: (() => void) | null = null;
+
+	// -- drawing over the place, which stays as it is: see sketches/session.ts -------------------------
+
+	/** Shapes or Sketches have the screen, and the place's own tools are put away. */
+	private get away(): boolean {
+		return this.state.shaping !== null || this.state.sketching !== null;
+	}
+
+	/** What is sketched in the place that is out, and how it is heard of; null for a place with no file. */
+	private book: SketchBook | null = null;
+	private bookHeard: (() => void) | null = null;
+	/** What a session under way shows of it; null, the view shows it as it is kept. */
+	private sketchLook: PencilLook | null = null;
+	private sketchOver: (() => void) | null = null;
+	private sketchOut = false;
+
+	/** The place that is out is another, or is out again: what is sketched in it is read. */
+	private openBook(): void {
+		const file = this.placeFile;
+		const book = file ? bookOf(this.placeProject, file, keptByHost) : null;
+		if (book === this.book) return book?.resume();
+		this.bookHeard?.();
+		this.book = book;
+		this.bookHeard = book?.subscribe(() => this.showSketch()) ?? null;
+		book?.resume();
+		this.showSketch();
+	}
+
+	/** The sketch to the view, or that there is none: with nothing shown, nothing is drawn for it. */
+	private showSketch(view = this.view): void {
+		if (!view?.setPencil) return;
+		let look = this.sketchLook;
+		if (!look && this.book) {
+			const pages = this.book.pages().filter(({ paper, rows }) => paper || rows.count > 0);
+			if (pages.length > 0) look = { pages, live: null, keeps: false };
+		}
+		if (this.hidden("overlay")) look = null;
+		if (!look && !this.sketchShown) return;
+		this.sketchShown = look !== null;
+		view.setPencil(look);
+		this.redraw();
+	}
+	private sketchShown = false;
+
+	/** Whether something is sketched here, and whether it is to be seen. */
+	sketched(): { some: boolean; hidden: boolean } {
+		const { sketch, hidden = false } = this.book ?? {};
+		return { some: !!sketch && sketch.pages.length > 0, hidden };
+	}
+	hideSketch(on: boolean): void {
+		this.book?.hide(on);
+	}
+
+	/** The line in hand to be drawn again, where nothing else is: a whole frame that is due draws it too. */
+	private redrawLine(): void {
+		if (this.lineDue || this.pending) return;
+		this.lineDue = true;
+		requestAnimationFrame(() => {
+			this.lineDue = false;
+			const { sketching } = this.state;
+			if (this.pending || !sketching) return;
+			sketching.frame();
+			if (!this.pending && !this.view?.drawPencil?.()) this.redraw();
+		});
+	}
+	private lineDue = false;
+	/** The camera the last frame was drawn from, while something is sketched. */
+	private drawnAs = "";
+
+	/** A sketch over the view, and the hands and keys its own until it is done. */
+	startSketch(): void {
+		const { canvas, book } = this;
+		if (!this.view?.setPencil || !canvas || !this.place || !book) return;
+		if (this.state.tiling || this.away || this.state.profiling) return;
+		this.sketchOut = false;
+		this.closeMenu();
+		this.setHover(null);
+		const { tool, boxSelect } = this.state;
+		const host: SketchHost = {
+			...this.handsOf(canvas),
+			look: () => ({
+				eye: this.eye(),
+				back: this.back(),
+				target: this.cam.target,
+				dist: this.cam.dist,
+			}),
+			show: (look) => {
+				this.sketchLook = look;
+				this.showSketch();
+			},
+			redrawLine: () => this.redrawLine(),
+			deep: () => this.readDeep(),
+			fly: (to) => this.flyTo(to),
+			over: () => this.endSketch(),
+		};
+		const session = new SketchSession(book, host);
+		const deaf = [
+			listenHands(session.hands, canvas, () => {
+				book.commit();
+				keepBooks();
+			}),
+			listenSketchKeys(session),
+		];
+		this.sketchOver = () => {
+			for (const stop of deaf) stop();
+			this.set({ tool: tool ?? "select", boxSelect });
+		};
+		this.set({ sketching: session, tool: null, boxSelect: false });
+		this.drawPivot();
+		this.refreshSelection();
+		this.redraw();
+	}
+
+	/** It is over, and the view shows what was drawn. `stays`: out again with the next view. */
+	private endSketch(stays = false): void {
+		const session = this.state.sketching;
+		if (!session) return;
+		session.end();
+		this.sketchOut = stays;
+		this.sketchLook = null;
+		this.set({ sketching: null });
+		this.sketchOver?.();
+		this.sketchOver = null;
+		this.showSketch();
+		this.refreshSelection();
+		if (!stays) this.drawHandles();
+	}
+
+	/** What the last frame shows and how far off it is, once a frame of the camera as it is now has been drawn. */
+	private async readDeep(): Promise<DeepShot | null> {
+		const { canvas, view } = this;
+		if (!canvas || !view?.readDeep) return null;
+		// Asked again for as long as a pipeline is being built for it.
+		for (let i = 0; i < DEEP_TRIES && this.view === view; i++) {
+			// The last frame is of a camera that has gone on since.
+			if (this.drawnAs !== sameCamera(this.camera())) {
+				await new Promise((r) => requestAnimationFrame(r));
+				continue;
+			}
+			const box = canvas.getBoundingClientRect();
+			const [width, height] = [Math.round(box.width), Math.round(box.height)];
+			const eye = this.eye();
+			const read = await view.readDeep(width, height);
+			const ray = (x: number, y: number) => this.rayAt(x, y, box);
+			if (read) return new DeepShot(read, eye, ray, { width, height });
+			this.redraw();
+			await new Promise((r) => requestAnimationFrame(r));
+		}
+		return null;
+	}
+
+	/** The camera to another place in a moment; answers where it was. */
+	private flyTo(to: SketchPose): SketchPose {
+		const { target, yaw, pitch, dist } = this.cam;
+		const from = { target: [...target], yaw, pitch, dist };
+		// The short way round.
+		const turn = ((((to.yaw - yaw + Math.PI) % TURN) + TURN) % TURN) - Math.PI;
+		const start = performance.now();
+		const run = ++this.turning;
+		const step = (now: number) => {
+			if (run !== this.turning) return;
+			const t = Math.min(1, Math.max(0, now - start) / 320);
+			const e = 1 - (1 - t) ** 3;
+			this.cam.yaw = yaw + turn * e;
+			this.cam.pitch = pitch + (to.pitch - pitch) * e;
+			this.cam.dist = dist * (to.dist / dist) ** e;
+			this.cam.target = from.target.map((v, a) => v + (to.target[a] - v) * e);
+			this.redraw();
+			if (t < 1) requestAnimationFrame(step);
+		};
+		requestAnimationFrame(step);
+		return from;
+	}
 
 	/** Tiling is over, the view about to be given the place again. */
 	private endTile(): void {
@@ -4730,11 +4933,13 @@ export class ViewportController {
 	}
 
 	private camera(): Camera {
+		// Square to a paper, what stands before it is not seen.
+		const cut = this.state.sketching?.cut() ?? 0;
 		return {
 			eye: this.eye(),
 			at: this.cam.target,
 			// Nearer for a small piece by itself.
-			near: Math.min(2, Math.max(this.alone ? 0.005 : 0.1, this.cam.dist * 0.01)),
+			near: Math.max(cut, Math.min(2, Math.max(this.alone ? 0.005 : 0.1, this.cam.dist * 0.01))),
 			far: Math.max(40000, this.cam.dist * 200),
 			fovY: this.fovY(),
 		};
@@ -4852,8 +5057,8 @@ export class ViewportController {
 	act(id: OwnAction): void {
 		// Tiling, the camera's keys, the axes' and Isolate's alone; Esc is heard in listenTile.
 		const meanwhile: OwnAction[] = ["space", "focus", "fit", "isolate", "stats"];
-		if ((this.state.tiling || this.state.shaping) && !meanwhile.includes(id) && id !== "shapes")
-			return;
+		const own = this.state.sketching ? "sketches" : "shapes";
+		if ((this.state.tiling || this.away) && !meanwhile.includes(id) && id !== own) return;
 		switch (id) {
 			case "box":
 				return this.setBoxSelect(!this.state.boxSelect);
@@ -4877,6 +5082,8 @@ export class ViewportController {
 				return this.setStatsOverlay(!this.state.statsOverlay);
 			case "shapes":
 				return this.state.shaping ? this.state.shaping.close() : this.startShapes();
+			case "sketches":
+				return this.state.sketching ? this.state.sketching.close() : this.startSketch();
 			default:
 				return this.chooseTool(id);
 		}
@@ -5405,6 +5612,9 @@ export class ViewportController {
 			this.set({ summary: { ...summary, notes: this.lightingNotes(lit, view.backend) } });
 		if (this.place !== place) view.setScene(this.place ?? place);
 		this.state.tiling?.placeDrawn();
+		this.sketchShown = false;
+		this.showSketch(view);
+		if (this.sketchOut) this.startSketch();
 		if (this.shapesOut) this.startShapes();
 		else this.state.shaping?.placeDrawn();
 		this.tally.begin();
@@ -7411,8 +7621,9 @@ export class ViewportController {
 		}
 		const camera = this.camera();
 		const overlays = performance.now();
-		const { tool, pivotEdit, tiling, shaping } = this.state;
+		const { tool, pivotEdit, tiling, shaping, sketching } = this.state;
 		shaping?.frame();
+		sketching?.frame();
 		// Tiling's too, which kept the size they had as the camera came nearer.
 		if (tiling || shaping || ((showsHandles(tool) || pivotEdit) && this.selection.length > 0))
 			this.drawHandles(camera.eye);
@@ -7423,6 +7634,7 @@ export class ViewportController {
 		if (!this.isolation) this.terrain.look(camera.eye);
 		view.draw(camera, this.stillNext);
 		this.stillNext = false;
+		if (sketching) this.drawnAs = sameCamera(camera);
 		const pivot = performance.now();
 		this.drawPivot();
 		if (this.alone || this.sizesMark) this.drawSizes();
@@ -8854,10 +9066,7 @@ export class ViewportController {
 		const canvas = this.canvas;
 		const holder = canvas?.parentElement;
 		const pivot =
-			this.selection.length === 1 &&
-			!this.hidden("pivot") &&
-			!this.state.tiling &&
-			!this.state.shaping
+			this.selection.length === 1 && !this.hidden("pivot") && !this.state.tiling && !this.away
 				? this.pivotOf(this.selection[0])
 				: null;
 		if (!canvas || !holder || !pivot) {
@@ -9084,6 +9293,7 @@ export class ViewportController {
 		this.showOverlay();
 		this.drawPivot();
 		this.giveGrid();
+		this.showSketch();
 		if (this.sizesMark) this.drawSizes();
 		this.redraw();
 	}
@@ -9915,8 +10125,8 @@ export class ViewportController {
 		el.addEventListener("contextmenu", (e) => e.preventDefault());
 		// Twice on something made in Shapes: it is changed there.
 		el.addEventListener("dblclick", (e) => {
-			const { tool, tiling, shaping, probe } = this.state;
-			if (!this.place?.stamp || tiling || shaping || probe.armed || refPicking()) return;
+			const { tool, tiling, probe } = this.state;
+			if (!this.place?.stamp || tiling || this.away || probe.armed || refPicking()) return;
 			if (!picks(tool) || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey)
 				return;
 			const box = el.getBoundingClientRect();

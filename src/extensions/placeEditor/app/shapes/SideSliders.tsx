@@ -7,7 +7,8 @@
 import { type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
 import { cx } from "../../../../app/cx.js";
 import { Icon } from "../../../../app/icons.jsx";
-import { KeyMark } from "./ShapesMode.jsx";
+import { KeyMark } from "./alone.jsx";
+import { keyFor } from "./gestures.js";
 import type { ShapesSession, ShapesState } from "./session.js";
 import { between } from "./strokes.js";
 
@@ -65,7 +66,7 @@ export function SideSliders({ session, state }: { session: ShapesSession; state:
 				onClick={() => session.look(!looking)}
 			>
 				<Icon name="instance" size={24} />
-				<KeyMark of="look" />
+				<KeyMark keys={keyFor("look")} />
 			</button>
 		</div>
 	);
@@ -81,10 +82,13 @@ export const sizeAt = (k: number, [least, most]: readonly [number, number]): num
 	return Math.round(Math.round(v / step) * step * 100) / 100;
 };
 
-function SizeSlider({
+/** `shown`: how its value is written, where it is not in studs. */
+export function SizeSlider({
 	label,
 	value,
 	range,
+	shown = String,
+	unit = " studs",
 	disabled,
 	onChange,
 	onEnd,
@@ -93,6 +97,8 @@ function SizeSlider({
 	/** Null where what is in hand has none. */
 	value: number | null;
 	range: readonly [number, number];
+	shown?: (v: number) => string;
+	unit?: string;
 	disabled: boolean;
 	onChange: (v: number) => void;
 	onEnd: () => void;
@@ -122,7 +128,7 @@ function SizeSlider({
 			aria-valuemin={range[0]}
 			aria-valuemax={range[1]}
 			aria-valuenow={value ?? range[0]}
-			aria-valuetext={value === null ? "None" : `${value} studs`}
+			aria-valuetext={value === null ? "None" : `${shown(value)}${unit}`}
 			aria-disabled={none}
 			title={label}
 			onPointerDown={(e) => {
@@ -151,10 +157,10 @@ function SizeSlider({
 				<i style={{ height: `${share * 100}%` }} />
 				<b style={{ bottom: `${share * 100}%` }} />
 			</div>
-			<span>{value === null ? "–" : value}</span>
+			<span>{value === null ? "–" : shown(value)}</span>
 			{held && (
 				<output>
-					{label} {value}
+					{label} {value !== null && shown(value)}
 				</output>
 			)}
 		</div>

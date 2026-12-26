@@ -29,13 +29,14 @@ import {
 import { type FlowShape, readRecipe, type Vec, writeRecipe } from "../flow/recipe.js";
 import { writeShape } from "../flow/shape.js";
 import { outOf, shapeAxes, shapeFoot, sizeShape } from "../flow/transform.js";
-import { isSubclassOf } from "../roblox.js";
-import { attributeEntries, encodeAttributes } from "./attributes.js";
+import { encodeAttributes } from "./attributes.js";
 import { type CFrameValue, type Prop, RbxError, type RbxInstance, walk } from "./dom.js";
+import { FLOW_ATTRIBUTE, recipeOf } from "./flowMark.js";
+import { composeFrame } from "./frames.js";
 import { nextFreeName } from "./instanceRules.js";
 
-/** The attribute a Model made from a recipe keeps it in. */
-export const FLOW_ATTRIBUTE = "RoswaalFlow";
+export { FLOW_ATTRIBUTE, isFlowModel } from "./flowMark.js";
+
 /** Pieces made at once, at most. */
 export const FLOW_MOST = 4000;
 
@@ -66,9 +67,16 @@ const KEPT: readonly (readonly [prop: string, made: unknown, words: string])[] =
 	["Transparency", 0, "another transparency"],
 	["Reflectance", 0, "another reflectance"],
 	["Anchored", true, "Anchored off"],
-	["CanCollide", true, "CanCollide off"],
 	["CastShadow", true, "CastShadow off"],
 ];
+
+/** The longest recipe read, in bytes: the largest there can be is about a tenth of it. */
+const TEXT_MOST = 2_000_000;
+
+const count = (n: number) => n.toLocaleString("en-GB");
+/** What more pieces than are made at once is refused with. */
+const tooMany = (n?: number): string =>
+	`That is ${n === undefined ? `more than ${count(FLOW_MOST)}` : count(n)} pieces: ${count(FLOW_MOST)} are made at once, at most`;
 
 /** The parts of a Model as they were made. Every sum is in the Model's own space. */
 interface Print {
@@ -191,10 +199,7 @@ function piecesOf(f: FlowShape): PieceWriter {
 	const out = new PieceWriter(512, FLOW_MOST);
 	writeShape(f, out);
 	if (out.wanted === 0) throw new RbxError("There is nothing to make: the shape has no pieces");
-	if (out.wanted > FLOW_MOST)
-		throw new RbxError(
-			`That is ${out.wanted.toLocaleString("en-GB")} pieces: ${FLOW_MOST.toLocaleString("en-GB")} are made at once, at most`,
-		);
+	if (out.wanted > FLOW_MOST) throw new RbxError(tooMany(out.wanted));
 	return out;
 }
 
@@ -237,9 +242,10 @@ export const flowName = (f: FlowShape, siblings: Iterable<string>): string =>
 /**
  * The Model `given` makes, to be put in a place by a `restore` that is
  * `fresh`. Its recipe is rounded first, so the parts are those a preview of
- * the rounded recipe shows. Throws for a shape that cannot be made.
+ * the rounded recipe shows. With `collide` false its parts are walked
+ * through. Throws for a shape that cannot be made.
  */
-export function flowModel(given: FlowShape, name: string): RbxInstance {
+export function flowModel(given: FlowShape, name: string, collide = true): RbxInstance {
 	const { shape: f, problem } = readRecipe(given);
 	if (!f) throw new RbxError(problem);
 	const pieces = piecesOf(f);
@@ -249,6 +255,7 @@ export function flowModel(given: FlowShape, name: string): RbxInstance {
 		position: outOf(f, base).map(f32) as Vec,
 		rotation: [0, 1, 2].flatMap((row) => axes.map((axis) => f32(axis[row]))),
 	};
+	const each = collide ? MADE : [...MADE, ["CanCollide", bool(false)] as const];
 	const model = made("Model", name, null, [
 		["WorldPivotData", { type: "OptionalCFrame", value: pivot }],
 	]);
@@ -265,7 +272,7 @@ export function flowModel(given: FlowShape, name: string): RbxInstance {
 			rotation: [0, 1, 2].flatMap((row) => [0, 3, 6].map((axis) => data[at + axis + row] || 0)),
 		};
 		const part = made(form === WEDGE ? "WedgePart" : "Part", names.get(kind) as string, model, [
-			...MADE,
+			...each,
 			["CFrame", { type: "CFrame", value: frame }],
 			["size", { type: "Vector3", value: three((i) => data[at + PIECE_SIZE + i]) }],
 			[
@@ -278,7 +285,12 @@ export function flowModel(given: FlowShape, name: string): RbxInstance {
 	const { o: _o, r: _r, ...own } = f;
 	const print = printOf(model.children.map((part) => laidOf(part, pivot, 1) as Laid));
 	const text = utf8.encode(
-		JSON.stringify({ ...JSON.parse(writeRecipe(own as FlowShape)), base, print }),
+		JSON.stringify({
+			...JSON.parse(writeRecipe(own as FlowShape)),
+			base,
+			print,
+			...(collide ? {} : { collide }),
+		}),
 	);
 	const value = new Uint8Array(4 + text.length);
 	new DataView(value.buffer).setUint32(0, text.length, true);
@@ -294,51 +306,61 @@ export function flowModel(given: FlowShape, name: string): RbxInstance {
  * Several shapes made together: each a Model of its own, in one Folder where
  * there is more than one. `siblings` are the names already where it goes.
  */
-export function flowTree(shapes: readonly FlowShape[], siblings: Iterable<string>): RbxInstance {
+export function flowTree(
+	shapes: readonly FlowShape[],
+	siblings: Iterable<string>,
+	collide = true,
+): RbxInstance {
 	if (shapes.length === 0) throw new RbxError("There is nothing to make");
-	if (shapes.length === 1) return flowModel(shapes[0], flowName(shapes[0], siblings));
+	if (shapes.length === 1) return flowModel(shapes[0], flowName(shapes[0], siblings), collide);
 	const folder = made("Folder", nextFreeName("Shapes 1", siblings), null, []);
-	for (const f of shapes) {
-		const model = flowModel(
-			f,
-			flowName(
-				f,
-				folder.children.map((one) => one.name),
-			),
-		);
+	for (const model of flowModels(shapes, [], collide)) {
 		model.parent = folder;
 		folder.children.push(model);
 	}
-	const all = folder.children.reduce((sum, model) => sum + model.children.length, 0);
-	if (all > FLOW_MOST)
-		throw new RbxError(
-			`That is ${all.toLocaleString("en-GB")} pieces: ${FLOW_MOST.toLocaleString("en-GB")} are made at once, at most`,
-		);
 	return folder;
+}
+
+/** A Model of each of `shapes`, each named apart from the others and from `siblings`; refused past `FLOW_MOST` in all. */
+export function flowModels(
+	shapes: readonly FlowShape[],
+	siblings: Iterable<string>,
+	collide = true,
+): RbxInstance[] {
+	const taken = new Set(siblings);
+	let all = 0;
+	return shapes.map((f) => {
+		const model = flowModel(f, flowName(f, taken), collide);
+		taken.add(model.name);
+		all += model.children.length;
+		// Now, rather than once every one of them has been made.
+		if (all > FLOW_MOST) throw new RbxError(tooMany());
+		return model;
+	});
 }
 
 /** A Model's recipe, read back from it. */
 export interface FlowMade {
 	/** The shape, where the Model is now. */
 	shape: FlowShape;
-	/** Whether the Model is as it was made, moved or turned as a whole at most. */
+	/**
+	 * Whether making it again loses nothing done by hand: the Model is as it was
+	 * made, or was moved, turned or scaled as a whole. What was put in it since
+	 * is kept by a remake, and does not count.
+	 */
 	same: boolean;
 	/** What was changed by hand since, each as a person would say it. */
 	changes: string[];
 	/** Whether making the recipe again gives the same pieces; false where a later Roswaal shapes them otherwise. */
 	remakes: boolean;
+	/** Whether its pieces collide: as all of them now do or do not, else as they were made. */
+	collide: boolean;
+	/** The parts in it that are its pieces, and what else is directly in it: a person's own. */
+	pieces: RbxInstance[];
+	own: RbxInstance[];
+	/** Where its pivot is from where it was made, for one moved by hand. */
+	pivot?: CFrameValue;
 }
-
-/** The text of the recipe `model` keeps, or undefined where it keeps none. */
-function recipeOf(model: RbxInstance): string | undefined {
-	const blob = model.props.get("AttributesSerialize")?.value;
-	if (model.className !== "Model" || !(blob instanceof Uint8Array)) return undefined;
-	const entry = attributeEntries(blob)?.find(({ name }) => name === FLOW_ATTRIBUTE);
-	return entry?.type === 0x02 ? fromUtf8.decode(entry.value.subarray(4)) : undefined;
-}
-
-/** Whether `inst` was made from a recipe and still has it. */
-export const isFlowModel = (inst: RbxInstance): boolean => recipeOf(inst) !== undefined;
 
 const numbers = (v: unknown, n: number): v is number[] =>
 	Array.isArray(v) &&
@@ -375,66 +397,220 @@ function frameFrom(at: CFrameValue, own: Laid, by: number): CFrameValue {
 
 const UPRIGHT: CFrameValue = { position: [0, 0, 0], rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1] };
 
-const plural = (n: number, one: string) =>
-	`${n.toLocaleString("en-GB")} ${one}${n === 1 ? "" : "s"}`;
-
-/** How many of a Model's parts are not as they were made, and how many more there are, or fewer. */
-interface Changed {
-	more: number;
-	moved: number;
-	sized: number;
-	dyed: number;
-	/** They are not the same ones, and which is not known. */
-	unlike: boolean;
+/** What puts `frame` back at the world's middle, upright. */
+function inverse({ position, rotation }: CFrameValue): CFrameValue {
+	const across = [0, 1, 2].flatMap((row) => three((col) => rotation[col * 3 + row]));
+	return {
+		position: three((row) => -dot(across.slice(row * 3, row * 3 + 3), position)),
+		rotation: across,
+	};
 }
-const AS_MADE: Changed = { more: 0, moved: 0, sized: 0, dyed: 0, unlike: false };
 
-const said = ({ more, moved, sized, dyed, unlike }: Changed): string[] => [
-	...(more
-		? [`${plural(Math.abs(more), "piece")} ${more < 0 ? "fewer" : "more"} than were made`]
-		: []),
-	...(moved ? [`${plural(moved, "piece")} moved`] : []),
-	...(sized ? [`${plural(sized, "piece")} resized`] : []),
-	...(dyed ? [`${plural(dyed, "piece")} recoloured`] : []),
-	...(unlike ? ["Its pieces are not as they were made"] : []),
-];
+const plural = (n: number, one: string) => `${count(n)} ${one}${n === 1 ? "" : "s"}`;
+
+/** Its pieces, made again, are not the ones in the Model. */
+const OTHERWISE = "Its pieces would come out differently now";
+
+/** Whether each of three numbers is within `by` of the other's; not where one is no number. */
+const close = (a: readonly number[], b: readonly number[], by: number) =>
+	Math.abs(a[0] - b[0]) <= by && Math.abs(a[1] - b[1]) <= by && Math.abs(a[2] - b[2]) <= by;
+const sameSpot = (a: Laid, b: Laid, near: number) =>
+	close(a.p, b.p, near) && close(a.x, b.x, 0.001) && close(a.y, b.y, 0.001);
+const sameSize = (a: Laid, b: Laid) => a.form === b.form && close(a.s, b.s, 0.002);
 
 /**
- * What of `parts` is not as in `was`. They are looked at in order, and one
- * that is not where the piece of its number is, among the rest of those: a
- * file may list them in another order.
+ * Which piece each part is, by where it is: the one of its own number, or,
+ * as a file may list them in another order, one no other part is. -1 for a
+ * part that is where none is.
  */
-function differences(parts: readonly Laid[], was: readonly Laid[], far: number): Changed {
-	if (parts.length !== was.length) return { ...AS_MADE, more: parts.length - was.length };
-	const near = 0.002 + coarse(far) * 4;
-	const off = (a: readonly number[], b: readonly number[], by: number) =>
-		Math.abs(a[0] - b[0]) > by || Math.abs(a[1] - b[1]) > by || Math.abs(a[2] - b[2]) > by;
-	const away = (a: Laid, b: Laid) =>
-		off(a.p, b.p, near) || off(a.x, b.x, 0.001) || off(a.y, b.y, 0.001);
-	const resized = (a: Laid, b: Laid) => a.form !== b.form || off(a.s, b.s, 0.002);
-	const pieces = [...was];
-	const rest = new Set(parts.keys());
-	for (const i of rest) if (!away(parts[i], was[i])) rest.delete(i);
-	let moved = 0;
-	for (const i of [...rest]) {
-		let from = -1;
-		for (const k of rest)
-			if (!away(parts[i], pieces[k]) && !resized(parts[i], pieces[k])) {
-				from = k;
-				break;
+function matched(
+	parts: readonly (Laid | null)[],
+	pieces: readonly Laid[],
+	near: number,
+): { of: Int32Array; found: number } {
+	const of = new Int32Array(parts.length).fill(-1);
+	const taken = new Uint8Array(pieces.length);
+	let found = 0;
+	parts.forEach((part, i) => {
+		if (!part || i >= pieces.length || !sameSpot(part, pieces[i], near)) return;
+		of[i] = i;
+		taken[i] = 1;
+		found++;
+	});
+	if (found === Math.min(parts.length, pieces.length)) return { of, found };
+	// The rest by the cell of a grid they are in, a part looked for in those about it too.
+	const cell = Math.max(0.25, near * 4);
+	const spot = (p: Vec, x = 0, y = 0, z = 0) =>
+		`${Math.floor(p[0] / cell) + x},${Math.floor(p[1] / cell) + y},${Math.floor(p[2] / cell) + z}`;
+	const grid = new Map<string, number[]>();
+	pieces.forEach((piece, k) => {
+		if (taken[k]) return;
+		const key = spot(piece.p);
+		const here = grid.get(key);
+		if (here) here.push(k);
+		else grid.set(key, [k]);
+	});
+	parts.forEach((part, i) => {
+		if (!part || of[i] !== -1) return;
+		let best = -1;
+		for (let c = 0; c < 27; c++)
+			for (const k of grid.get(
+				spot(part.p, (c % 3) - 1, (Math.floor(c / 3) % 3) - 1, Math.floor(c / 9) - 1),
+			) ?? []) {
+				if (taken[k] || !sameSpot(part, pieces[k], near)) continue;
+				if (sameSize(part, pieces[k])) {
+					best = k;
+					c = 27;
+					break;
+				}
+				if (best === -1) best = k;
 			}
-		if (from < 0) moved++;
-		else {
-			// Its place in the order is that piece's, and that one's its own.
-			const piece = pieces[from];
-			pieces[from] = pieces[i];
-			pieces[i] = piece;
-			rest.delete(i);
+		if (best === -1) return;
+		of[i] = best;
+		taken[best] = 1;
+		found++;
+	});
+	return { of, found };
+}
+
+const middle = (list: number[]): number => list.sort((a, b) => a - b)[list.length >> 1];
+const worldOf = (inst: RbxInstance) => inst.props.get("CFrame")?.value as CFrameValue | undefined;
+
+/** A Model's parts told apart: its pieces, and how they are not as they were made. */
+interface Told {
+	pieces: RbxInstance[];
+	/** Where the Model's foot is now, and how many times its size it is. */
+	frame: CFrameValue;
+	by: number;
+	changes: string[];
+}
+
+/**
+ * `parts` told apart by the pieces the recipe makes, `again`, each called
+ * `names`. A part is a piece where one was made, whatever was done to its
+ * looks; and a part of a piece's class and name elsewhere is one that was
+ * moved, while there is a piece not found. Any other is a person's own.
+ */
+function toldByPieces(
+	parts: readonly RbxInstance[],
+	again: readonly Laid[],
+	names: readonly string[],
+	pivot: CFrameValue | null | undefined,
+	scale: number,
+	far: number,
+): Told {
+	const near = 0.002 + coarse(far) * 4;
+	const all = Math.min(parts.length, again.length);
+	// Studio's Scale leaves how much on the Model. Roswaal's does not, but the pieces say.
+	const sized = middle(
+		Array.from({ length: all }, (_, i) => {
+			const size = laidOf(parts[i], UPRIGHT, 1)?.s;
+			return size ? size[2] / again[i].s[2] : Number.NaN;
+		}).filter((v) => v > 0 && Number.isFinite(v)),
+	);
+	const scales = sized && Math.abs(sized / scale - 1) > 1e-3 ? [scale, sized] : [scale];
+	let best: { frame: CFrameValue; by: number; laid: (Laid | null)[]; of: Int32Array } | undefined;
+	let found = -1;
+	look: for (const by of scales) {
+		// Its pivot may have been moved on its own, or its PrimaryPart's be the one that counts: a piece
+		// says where it is too, and what the most of them agree with is where it is.
+		for (const i of [-1, 0, all >> 1, all - 1]) {
+			const at = i < 0 ? (pivot ?? UPRIGHT) : parts[i] && worldOf(parts[i]);
+			if (!at?.rotation) continue;
+			const frame = i < 0 ? at : frameFrom(at, again[i], by);
+			const laid = parts.map((part) => laidOf(part, frame, by));
+			const now = matched(laid, again, near);
+			// One found by where it is itself says nothing.
+			if (now.found <= found || (i >= 0 && now.found < 2 && all > 1)) continue;
+			best = { frame, by, laid, of: now.of };
+			found = now.found;
+			if (found === all) break look;
 		}
 	}
-	const sized = parts.filter((part, i) => resized(part, pieces[i])).length;
-	const dyed = parts.filter((part, i) => off(part.c, pieces[i].c, 0)).length;
-	return { ...AS_MADE, moved, sized, dyed };
+	if (!best) return { pieces: [], frame: pivot ?? UPRIGHT, by: scale, changes: [] };
+	const { frame, by, laid, of } = best;
+	const missing = new Map<string, Set<number>>();
+	const called = (k: number) => `${again[k].form === WEDGE ? "WedgePart" : "Part"} ${names[k]}`;
+	const placed = new Set(of);
+	again.forEach((_, k) => {
+		if (placed.has(k)) return;
+		const kind = missing.get(called(k));
+		if (kind) kind.add(k);
+		else missing.set(called(k), new Set([k]));
+	});
+	const pieces: RbxInstance[] = [];
+	const n = { moved: 0, sized: 0, dyed: 0, named: 0 };
+	parts.forEach((part, i) => {
+		const kind = `${part.className} ${part.name}`;
+		let k = of[i];
+		// Where a piece was, but neither called as it is nor of its size: another put in its place.
+		if (k !== -1 && kind !== called(k) && !sameSize(laid[i] as Laid, again[k])) return;
+		if (k === -1) {
+			const left = missing.get(kind);
+			if (!left?.size) return;
+			k = left.has(i) ? i : (left.values().next().value as number);
+			left.delete(k);
+			n.moved++;
+		}
+		pieces.push(part);
+		const own = laid[i];
+		if (!own) return;
+		if (!sameSize(own, again[k])) n.sized++;
+		if (!close(own.c, again[k].c, 0)) n.dyed++;
+		if (part.name !== names[k]) n.named++;
+	});
+	const fewer = again.length - pieces.length;
+	return {
+		pieces,
+		frame,
+		by,
+		changes: [
+			...(fewer ? [`${plural(fewer, "piece")} fewer than were made`] : []),
+			...(n.moved ? [`${plural(n.moved, "piece")} moved`] : []),
+			...(n.sized ? [`${plural(n.sized, "piece")} resized`] : []),
+			...(n.dyed ? [`${plural(n.dyed, "piece")} recoloured`] : []),
+			...(n.named ? [`${plural(n.named, "piece")} renamed`] : []),
+		],
+	};
+}
+
+/**
+ * `parts` told apart where the recipe no longer makes the pieces they are: as
+ * many of each kind as the print has, of those called what a piece is, in the
+ * order the file has them.
+ */
+function toldByPrint(
+	parts: readonly RbxInstance[],
+	print: Print,
+	names: ReadonlySet<string>,
+	pivot: CFrameValue | null | undefined,
+	scale: number,
+	far: number,
+): Told {
+	const left = [...print.n];
+	const pieces = parts.filter((part) => {
+		const form = formOf(part);
+		if (!names.has(part.name) || left[form] === 0) return false;
+		left[form]--;
+		return true;
+	});
+	const frame = pivot ?? UPRIGHT;
+	const sum = (s: readonly number[]) => s[0] + s[1] + s[2];
+	const sizes = pieces.reduce((n, part) => n + sum(laidOf(part, UPRIGHT, 1)?.s ?? [0, 0, 0]), 0);
+	const sized = sizes / sum(print.s);
+	const alike = (by: number) =>
+		samePrint(printOf(pieces.flatMap((part) => laidOf(part, frame, by) ?? [])), print, far);
+	const by = [scale, sized].find((v) => v > 0 && Number.isFinite(v) && alike(v));
+	const fewer = left.reduce((n, v) => n + v, 0);
+	return {
+		pieces,
+		frame,
+		by: by ?? scale,
+		changes: [
+			...(fewer ? [`${plural(fewer, "piece")} fewer than were made`] : []),
+			...(by === undefined && !fewer ? ["Its pieces are not as they were made"] : []),
+		],
+	};
 }
 
 /**
@@ -443,68 +619,101 @@ function differences(parts: readonly Laid[], was: readonly Laid[], far: number):
  * Null where it keeps none; a `problem` where it cannot be read.
  */
 export function readFlow(model: RbxInstance): FlowMade | { problem: string } | null {
-	const text = recipeOf(model);
-	if (text === undefined) return null;
+	const bytes = recipeOf(model);
+	if (bytes === undefined) return null;
+	if (bytes.length > TEXT_MOST) return { problem: "The recipe is too large" };
+	const text = fromUtf8.decode(bytes);
 	const { shape: own, problem } = readRecipe(text);
 	if (!own) return { problem };
-	const held = JSON.parse(text) as { base?: unknown; print?: unknown };
+	const held = JSON.parse(text) as { base?: unknown; print?: unknown; collide?: unknown };
 	const print = printIn(held.print);
-	const pivot = model.props.get("WorldPivotData")?.value as CFrameValue | null | undefined;
 	if (!numbers(held.base, 3) || !print) return { problem: "The recipe is not whole" };
 	const base = held.base as Vec;
-	const scale = model.props.get("ScaleFactor")?.value;
-	const by = typeof scale === "number" && Number.isFinite(scale) && scale > 0 ? scale : 1;
+	const pivot = model.props.get("WorldPivotData")?.value as CFrameValue | null | undefined;
+	const factor = model.props.get("ScaleFactor")?.value;
+	const scale = typeof factor === "number" && Number.isFinite(factor) && factor > 0 ? factor : 1;
 
-	const inside = [...walk(model.children)];
-	const parts = inside.filter((inst) => isSubclassOf(inst.className, "BasePart"));
 	const out = new PieceWriter(512, FLOW_MOST);
 	writeShape(still(own), out);
+	if (out.wanted > FLOW_MOST) return { problem: tooMany(out.wanted) };
 	const again = laidFrom(out, base);
 	const remakes = samePrint(printOf(again), print, 0);
 
-	const world = (inst: RbxInstance) => inst.props.get("CFrame")?.value as CFrameValue | undefined;
+	const parts = model.children.filter(
+		(inst) => inst.className === "Part" || inst.className === "WedgePart",
+	);
 	let far = 0;
 	for (const part of parts)
-		for (const v of world(part)?.position ?? []) far = Math.max(far, Math.abs(v));
-	const seen = (frame: CFrameValue) => parts.flatMap((part) => laidOf(part, frame, by) ?? []);
-	/** Piece by piece where the recipe still makes the same ones, else by the print. */
-	const lookAt = (list: readonly Laid[]): Changed =>
-		remakes
-			? differences(list, again, far)
-			: { ...AS_MADE, unlike: !samePrint(printOf(list), print, far) };
-	let frame: CFrameValue = pivot?.rotation ? pivot : UPRIGHT;
-	let changed = lookAt(seen(frame));
-	// Its pivot may have been moved on its own, or its PrimaryPart's be the one that counts: a piece says where it is too,
-	// and what the most of them agree with is where it is.
-	if ((changed.moved || changed.unlike) && again.length === parts.length)
-		for (const i of [0, parts.length >> 1, parts.length - 1]) {
-			const at = world(parts[i]);
-			if (!at) continue;
-			const other = frameFrom(at, again[i], by);
-			const now = lookAt(seen(other));
-			if (now.moved > changed.moved || Number(now.unlike) > Number(changed.unlike)) continue;
-			if (now.moved === changed.moved && now.unlike === changed.unlike) continue;
-			frame = other;
-			changed = now;
-			if (!now.moved && !now.unlike) break;
-		}
+		for (const v of worldOf(part)?.position ?? []) far = Math.max(far, Math.abs(v));
+	const { pieces, frame, by, changes } = remakes
+		? toldByPieces(
+				parts,
+				again,
+				again.map((_, k) => pieceName(own, out.kinds[k])),
+				pivot,
+				scale,
+				far,
+			)
+		: toldByPrint(
+				parts,
+				print,
+				new Set(Array.from({ length: 8 }, (_, kind) => pieceName(own, kind))),
+				pivot,
+				scale,
+				far,
+			);
 
-	const changes = said(changed);
-	for (const [prop, was, words] of KEPT) {
-		const n = parts.filter((part) => {
+	const having = (prop: string, was: unknown) =>
+		pieces.filter((part) => {
 			const value = part.props.get(prop)?.value;
 			return value !== undefined && value !== was;
 		}).length;
+	for (const [prop, was, words] of KEPT) {
+		const n = having(prop, was);
 		if (n) changes.push(`${plural(n, "piece")} with ${words}`);
 	}
-	const others = inside.length - parts.length;
-	if (others) changes.push(`${plural(others, "other thing")} in it`);
+	// Set of every one alike, it is how the shape now is; of some, it is a change to them.
+	const made = held.collide !== false;
+	const off = pieces.filter(
+		(part) => (part.props.get("CanCollide")?.value ?? true) !== made,
+	).length;
+	const turned = off > 0 && off === pieces.length;
+	if (off && !turned)
+		changes.push(`${plural(off, "piece")} with CanCollide ${made ? "off" : "on"}`);
+	const within = pieces.reduce((n, part) => n + [...walk(part.children)].length, 0);
+	if (within) changes.push(`${plural(within, "other thing")} inside its pieces`);
 
 	const r = [0, 1, 2].map((i) => axisOf(frame, i)) as [Vec, Vec, Vec];
 	const o = three(
 		(i) => frame.position[i] - r.reduce((sum, axis, j) => sum + axis[i] * base[j], 0),
 	);
 	const placed: FlowShape = { ...own, o, r };
-	const shape = by === 1 ? placed : sizeShape(placed, [by, by, by], frame.position);
-	return { shape: readRecipe(shape).shape ?? shape, same: changes.length === 0, changes, remakes };
+	const whole = by === 1 ? placed : sizeShape(placed, [by, by, by], frame.position);
+	if (!(whole.o ?? o).every((v) => Math.abs(v) < 100_000))
+		return { problem: "It is too far from the middle of the world" };
+	const { shape } = readRecipe(whole);
+	if (!shape) return { problem: "It is not placed as a shape can be" };
+	if (!remakes) changes.push(OTHERWISE);
+	else if (by !== 1) {
+		// A number of a recipe has a most: past it, one scaled up is not what it was.
+		out.clear();
+		writeShape(shape, out);
+		const [was, now] = [printOf(again).s, printOf(laidFrom(out, base)).s];
+		if (
+			out.wanted !== again.length ||
+			was.some((v, i) => Math.abs(now[i] - v * by) > 0.02 * v * by + 0.01)
+		)
+			changes.push(OTHERWISE);
+	}
+	const kept = new Set(pieces);
+	return {
+		shape,
+		same: changes.length === 0,
+		changes,
+		remakes,
+		collide: turned ? !made : made,
+		pieces,
+		own: model.children.filter((inst) => !kept.has(inst)),
+		...(pivot?.rotation && frame !== pivot ? { pivot: composeFrame(inverse(frame), pivot) } : {}),
+	};
 }

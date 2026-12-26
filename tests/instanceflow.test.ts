@@ -13,7 +13,7 @@ import { moveShape, spinShape } from "../src/core/flow/transform.js";
 import { blankPlaceBytes, blankPlaceXml } from "../src/core/rbx/blankPlace.js";
 import { type CFrameValue, pathOf, type RbxInstance, walk } from "../src/core/rbx/dom.js";
 import { writeProperty } from "../src/core/rbx/edit.js";
-import { composeFrame } from "../src/core/rbx/frames.js";
+import { composeFrame, scaledBy } from "../src/core/rbx/frames.js";
 import { readRbx } from "../src/core/rbx/index.js";
 import {
 	FLOW_ATTRIBUTE,
@@ -306,9 +306,76 @@ describe("a Model with a recipe", () => {
 		const again = fresh();
 		again.children.reverse();
 		expect(read(again).same).toBe(true);
-		expect(changed((m) => m.children.push({ ...m, className: "Script", children: [] }))).toEqual([
-			"1 other thing in it",
+		// What was put in one of its pieces would go with it; what was put in the Model is kept.
+		const script = (m: RbxInstance): RbxInstance => ({ ...m, className: "Script", children: [] });
+		expect(changed((m) => part(m, 2).children.push(script(m)))).toEqual([
+			"1 other thing inside its pieces",
 		]);
+		const added = fresh();
+		added.children.push(script(added));
+		expect(read(added)).toMatchObject({ same: true, own: [{ className: "Script" }] });
+	});
+	it("tells a person's own parts from its pieces", () => {
+		const model = fresh();
+		const n = model.children.length;
+		const copy = (of: RbxInstance, name: string, props: Record<string, unknown>): RbxInstance => {
+			const inst = { ...of, name, props: new Map(of.props), children: [] };
+			for (const [prop, value] of Object.entries(props)) set(inst, prop, value);
+			return inst;
+		};
+		const away = { position: [900, 5, 5], rotation: frameOf(part(model, 1)).rotation };
+		// One of its plates copied and moved off, one copied where it is, and a part of another name.
+		const own = [
+			copy(part(model, 1), part(model, 1).name, { CFrame: away }),
+			copy(part(model, 2), part(model, 2).name, {}),
+			copy(part(model, 3), "Lamp", { size: [1, 1, 1] }),
+		];
+		model.children.push(...own);
+		const made = read(model);
+		expect(made).toMatchObject({ same: true, changes: [] });
+		expect(made.own).toHaveLength(3);
+		expect(made.own.every((inst, i) => inst === own[i])).toBe(true);
+		expect(made.pieces).toHaveLength(n);
+		// One gone, and the copy moved off is taken for it.
+		model.children.splice(1, 1);
+		expect(read(model).changes).toEqual(["1 piece moved"]);
+		// Renamed where it is, a piece still.
+		const named = fresh();
+		part(named, 4).name = "Mine";
+		expect(read(named).changes).toEqual(["1 piece renamed"]);
+	});
+	it("has how every piece collides, as made or as set of all of them since", () => {
+		const model = fresh();
+		expect(read(model).collide).toBe(true);
+		const through = (inst: RbxInstance) =>
+			inst.props.set("CanCollide", { type: "Bool", value: false });
+		through(part(model, 0));
+		expect(read(model)).toMatchObject({
+			same: false,
+			collide: true,
+			changes: ["1 piece with CanCollide off"],
+		});
+		for (const inst of model.children) through(inst);
+		expect(read(model)).toMatchObject({ same: true, collide: false, changes: [] });
+	});
+	it("is scaled as its pieces are where the Model does not say", () => {
+		const shape = tidy(moveShape(someRings(9, { skin: "loose", close: false }), [10, 5, 3]));
+		const model = fresh(shape);
+		const about = [30, 0, -7];
+		for (const { inst, stored, value } of scaledBy([model], about, 1.6))
+			set(
+				inst,
+				stored,
+				Array.isArray(value) ? value.map(Math.fround) : round(value as CFrameValue),
+			);
+		const made = read(model);
+		expect(made).toMatchObject({ same: true, changes: [] });
+		const pieces = shapePieces(made.shape);
+		expect(pieces).toHaveLength(model.children.length);
+		pieces.forEach((q, i) => {
+			const { position } = frameOf(part(model, i));
+			for (let k = 0; k < 3; k++) expect(Math.abs(q.p[k] - position[k])).toBeLessThan(0.05);
+		});
 	});
 	it("is none where the attribute is gone, and one it cannot read is said to be", () => {
 		const model = fresh();

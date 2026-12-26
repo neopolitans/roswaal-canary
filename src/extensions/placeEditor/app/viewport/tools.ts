@@ -174,15 +174,21 @@ export function wheelScroll(
  * Whether scrolling comes from a trackpad, on a machine that could have either
  * (a Windows laptop), where the browser does not say.
  *
- * A mouse wheel turns in notches of 120 in `wheelDelta`, whatever the display's
- * scaling, and a finer one in even parts of it: 15, 30, 60. Fingers send any
- * number, and often both ways at once. One such event tells, and holds for the
- * run it is in; a run that begins on a whole notch is a mouse's. A run that
- * could be either is taken as the last one was.
+ * A mouse wheel turns in notches of 120 in `wheelDelta`, and a finer one in
+ * even parts of it: 15, 30, 60. Some send another number, a driver's or a
+ * zoomed page's, but always straight, and always that number or whole times
+ * it. Fingers move both ways at once, or by an amount that is new each time.
+ * One event both ways tells, or a third such amount, and that holds for the run
+ * it is in. A run that begins on a whole notch is a mouse's, and so is one that
+ * keeps to a number of its own. A run that could be either is taken as the last
+ * one was.
  */
 export class TrackpadSense {
 	private fingers = false;
 	private last = Number.NEGATIVE_INFINITY;
+	/** This run's amounts that are no part of a notch, each once, and how many events had one. */
+	private readonly odd: number[] = [];
+	private oddEvents = 0;
 
 	read(
 		e: Pick<WheelEvent, "deltaX" | "deltaY" | "deltaMode" | "ctrlKey" | "timeStamp"> & {
@@ -192,19 +198,36 @@ export class TrackpadSense {
 	): boolean {
 		const begins = e.timeStamp - this.last > RUN;
 		this.last = e.timeStamp;
+		if (begins) {
+			this.odd.length = 0;
+			this.oddEvents = 0;
+		}
 		// A pinch comes with Ctrl from a trackpad, and Ctrl and a wheel is a mouse's: neither tells.
 		if (e.ctrlKey) return this.fingers;
 		const x = Math.abs(e.wheelDeltaX ?? e.deltaX);
 		const y = Math.abs(e.wheelDeltaY ?? e.deltaY);
+		const by = x + y;
 		if (e.deltaMode !== 0) this.fingers = false;
-		else if ((x !== 0 && y !== 0) || x % 15 !== 0 || y % 15 !== 0) this.fingers = true;
-		else if (begins && x + y !== 0 && x % 120 === 0 && y % 120 === 0) this.fingers = false;
+		else if (x !== 0 && y !== 0) this.fingers = true;
+		else if (by % 15 !== 0) {
+			this.oddEvents++;
+			const { odd } = this;
+			// Whole pixels round what a wheel sends: off by one for each time.
+			const times = Math.round(by / odd[0]);
+			const known =
+				odd.includes(by) || (odd[0] >= OWN_NOTCH && Math.abs(by - times * odd[0]) <= times);
+			if (!known) odd.push(by);
+			if (odd.length > 2) this.fingers = true;
+			else if (odd.length === 1 && odd[0] >= OWN_NOTCH && this.oddEvents > 2) this.fingers = false;
+		} else if (begins && by !== 0 && by % 120 === 0) this.fingers = false;
 		return this.fingers;
 	}
 }
 
 /** Scrolls closer together than this, in milliseconds, are one run. */
 const RUN = 200;
+/** The least a wheel's notch is, where it is not 120 or an even part of it: less could be a finger's. */
+const OWN_NOTCH = 40;
 
 /**
  * A trackpad pinch in Safari on a Mac, read from its gesture events.

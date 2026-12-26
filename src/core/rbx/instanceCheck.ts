@@ -412,19 +412,20 @@ function judged(
 			let id: number;
 			let cls: ClassChunk;
 			let service: boolean | undefined;
-			if (entry?.name === "INST" && entry.classId !== undefined) {
+			const kept = entry?.name === "INST" ? layout.classes.get(entry.classId as number) : undefined;
+			const were = kept && members.get(kept.name);
+			if (
+				kept &&
+				were?.length === kept.instances.length &&
+				// As many new ones as were taken out have their referents, in a chunk that is byte for byte the one it was.
+				were.every(
+					(inst, slot) =>
+						inst === kept.instances[slot] && layout.byRef.get(inst.ref as number) === inst,
+				)
+			) {
 				// The chunk it was: the class's number, and its instances' referents, are as they were.
-				id = entry.classId;
-				const old = layout.classes.get(id);
-				const list = old && members.get(old.name);
-				if (!old || !list || list.length !== old.instances.length) return undefined;
-				for (let slot = 0; slot < list.length; slot++)
-					if (
-						list[slot] !== old.instances[slot] ||
-						layout.byRef.get(list[slot].ref as number) !== list[slot]
-					)
-						return undefined;
-				cls = old;
+				id = entry?.classId as number;
+				cls = kept;
 				found.add(same as number);
 			} else {
 				const read = readInst(new Reader(chunkData(chunk)));

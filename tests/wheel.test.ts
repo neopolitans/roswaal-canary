@@ -375,23 +375,39 @@ describe("a trackpad told from a mouse, where the browser does not say", () => {
 		).toEqual([false, false, false]);
 	});
 
-	it("knows fingers from the first event that no wheel sends, and through the run", () => {
+	it("knows fingers from one event both ways, or a third amount no wheel sends, and through the run", () => {
 		const sense = new TrackpadSense();
 		expect(
 			run(sense, 0, [
 				[0, 4],
+				[0, 9],
+				[0, 17],
 				[0, 60],
 				[0, 120],
-				[2, 31],
 			]),
-		).toEqual([true, true, true, true]);
+		).toEqual([false, false, true, true, true]);
 		// The next swipe's first event could be a fine wheel's: it is as the last was.
 		expect(run(sense, 1000, [[0, 15]])).toEqual([true]);
+		expect(run(new TrackpadSense(), 0, [[2, 31]])).toEqual([true]);
+	});
+
+	it("takes a wheel with a notch of its own for a mouse, and goes back to it", () => {
+		const own: [number, number][] = [
+			[0, 80],
+			[0, 80],
+			[0, -161],
+			[0, 240],
+			[0, 80],
+		];
+		expect(run(new TrackpadSense(), 0, own)).toEqual([false, false, false, false, false]);
+		const sense = new TrackpadSense();
+		run(sense, 0, [[3, 4]]);
+		expect(run(sense, 1000, own).at(-1)).toBe(false);
 	});
 
 	it("goes back to a mouse at a run that begins on a notch, and at lines", () => {
 		const sense = new TrackpadSense();
-		run(sense, 0, [[0, 4]]);
+		run(sense, 0, [[1, 4]]);
 		expect(run(sense, 1000, [[0, -120]])).toEqual([false]);
 		run(sense, 2000, [[3, 4]]);
 		expect(

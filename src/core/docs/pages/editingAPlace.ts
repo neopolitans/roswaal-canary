@@ -105,6 +105,39 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
+					"A gradient or a curve over time, as a ParticleEmitter's **Color** and **Size** are, shows as " +
+					"a small picture. Click or tap it to edit it. The 3D view follows as you drag, and " +
+					"each drag is one step to undo.",
+			},
+			{
+				t: "table",
+				head: ["In a gradient or a curve", "What it does"],
+				rows: [
+					[
+						"Press the bar or the graph",
+						"Adds a stop or a point there. Keep dragging to place it. 20 at most.",
+					],
+					["Drag one", "Moves it. The two ends stay at 0 and 1."],
+					[
+						"Drag the handle over a curve's point",
+						"Widens its envelope: how far the value may vary.",
+					],
+					[
+						"The numbers at a graph's left",
+						"Set the values it shows. **Fit** goes back to all of them.",
+					],
+					["`Delete`", "Deletes the picked one."],
+					[
+						"Arrow keys",
+						"Move it. In a curve, up and down change its value, and with `Alt` its envelope.",
+					],
+					["`Shift` or `Ctrl` as you drag", "Finer, or in even steps."],
+					["**Reset**", "Back to what a new instance has."],
+				],
+			},
+			{
+				t: "p",
+				text:
 					"A part's MaterialVariant lists the MaterialVariants in MaterialService, and None. " +
 					"Picking one sets Material to its base material too; one undo puts back both.",
 			},
@@ -131,7 +164,7 @@ export function editingAPlacePage(): DocPage {
 				rows: [
 					[
 						"True or false, numbers, text, enums, colours and BrickColors; vectors, sizes, UDims, " +
-							"UDim2s, ranges and rects, a field a component; Faces and Axes, a toggle each; " +
+							"UDim2s, ranges and rects, a field a component; gradients and curves; Faces and Axes, a toggle each; " +
 							"CFrames, as a Position and an Orientation in degrees; and references, picked from " +
 							"a list of the place's instances of the class they take, or tapped in the 3D view " +
 							"or DataModel after the pick button beside them, or dragged on from a DataModel row, " +
@@ -139,7 +172,7 @@ export function editingAPlacePage(): DocPage {
 							"PrimaryPart is one of its own parts. On properties a script can set. Attributes " +
 							"and tags too, added and removed with the + and × beside them, and names, on " +
 							"anything but a service",
-						"Scripts' source, which is the project's to write",
+						"Scripts' source, which is the project's to write; and attributes that are gradients or curves",
 					],
 				],
 			},

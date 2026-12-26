@@ -775,6 +775,12 @@ export function materialVariants(doc: RbxDocument): MaterialVariantChoice[] {
 	return [...out.values()].sort((a, b) => byName.compare(a.name, b.name));
 }
 
+/** A sequence's edit with what a new instance of the class has, where that is known: Reset's. */
+function withInitial(edit: PropertyEdit, className: string, stored: string): PropertyEdit {
+	const initial = defaultsOf(className).get(stored)?.value as number[][] | undefined;
+	return initial ? { ...edit, initial: initial.map((key) => [...key]) } : edit;
+}
+
 /**
  * Everything the browser shows about one instance. Given the place, a part's
  * MaterialVariant lists the variants it may use (see `materialVariants`).
@@ -796,7 +802,9 @@ export function describeInstance(
 		const edit =
 			plain && stored === "MaterialVariantSerialized" && plain.kind === "string"
 				? { ...plain, variants: doc ? materialVariants(doc) : [] }
-				: plain;
+				: plain?.kind === "gradient" || plain?.kind === "curve"
+					? withInitial(plain, inst.className, stored)
+					: plain;
 		const frame = prop.value as { position: number[]; rotation: number[] } | null;
 		if ((prop.type === "CFrame" || prop.type === "OptionalCFrame") && frame) {
 			// A CFrame as Studio shows one: its Position and its Orientation, each a

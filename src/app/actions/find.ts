@@ -4,6 +4,7 @@
  * what cannot says why, and what is elsewhere says where.
  */
 
+import type { ListedSetting } from "../settingsList.js";
 import type { Action } from "./action.js";
 import { WHERE_SAID } from "./list.js";
 import type { Offer } from "./offers.js";
@@ -92,7 +93,14 @@ const plain = (text: string): string[] =>
 /** All of its name typed: ahead of the rest, but not so far that they are not shown. */
 const WHOLE = 40;
 
-export function score(action: Action, asked: Asked, switches: boolean): number {
+/** What scores less than this share of the best is not what was meant. */
+const CLOSE = 0.42;
+
+export function score(
+	action: Pick<Action, "name" | "words" | "number">,
+	asked: Asked,
+	switches: boolean,
+): number {
 	const name = plain(action.name);
 	const others = (action.words ?? []).map(plain);
 	if (asked.whole && name.join(" ") === asked.whole) return WHOLE;
@@ -182,7 +190,7 @@ export function findActions(
 	const best = Math.max(0, ...hits.map((h) => h.score));
 	const seen = new Set<string>();
 	return hits
-		.filter((h) => h.score > best * 0.42)
+		.filter((h) => h.score > best * CLOSE)
 		.sort(
 			(a, b) =>
 				Number(b.row.offer !== null && !b.row.offer.why) -
@@ -199,6 +207,49 @@ export function findActions(
 			return true;
 		})
 		.slice(0, most);
+}
+
+/** How many settings are shown at least, where there are some, however many actions fit as well. */
+const SETTINGS_KEPT = 2;
+
+/** The settings `text` could mean, the best first: the title counts as an action's name does. */
+export function findSettings(
+	all: readonly ListedSetting[],
+	text: string,
+): { setting: ListedSetting; score: number }[] {
+	// On, off and a number say what to set it to, and not which it is.
+	const asked: Asked = { ...readAsked(text), on: null, number: null };
+	return all
+		.map((setting) => {
+			const by = (name: string) => score({ name, words: setting.words }, asked, false);
+			return { setting, score: Math.max(by(setting.title), by(setting.asked ?? setting.title)) };
+		})
+		.filter((h) => h.score > 0)
+		.sort((a, b) => b.score - a.score);
+}
+
+/**
+ * The rows for `text`, `most` of them: what can be done, and after it what can
+ * be set. One of either that is plainly meant leaves out what only might be.
+ */
+export function findAll(
+	all: readonly Action[],
+	offers: ReadonlyMap<string, Offer>,
+	settings: readonly ListedSetting[],
+	text: string,
+	most: number,
+): { actions: Found[]; settings: ListedSetting[] } {
+	const asked = readAsked(text);
+	const hits = findActions(all, offers, text, most).map((row) => ({
+		row,
+		score: score(row.action, asked, row.on !== undefined),
+	}));
+	const set = findSettings(settings, text);
+	const best = Math.max(0, ...hits.map((h) => h.score), ...set.map((h) => h.score));
+	const actions = hits.filter((h) => h.score > best * CLOSE).map((h) => h.row);
+	const found = set.filter((h) => h.score > best * CLOSE).map((h) => h.setting);
+	const kept = Math.min(found.length, Math.max(SETTINGS_KEPT, most - actions.length), most);
+	return { actions: actions.slice(0, most - kept), settings: found.slice(0, kept) };
 }
 
 /** With nothing typed: what was done lately, then what is done most, of what can be done here. */

@@ -8,8 +8,12 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { findAll, findSettings } from "../src/app/actions/find.js";
+import { ACTIONS } from "../src/app/actions/list.js";
+import type { Offer } from "../src/app/actions/offers.js";
+import { windowOffers } from "../src/app/actions/windowOffers.js";
 import { DEFAULTS } from "../src/app/preferences.js";
-import { LISTED, settingsIn } from "../src/app/settingsList.js";
+import { LISTED, type SettingsAt, settingsIn } from "../src/app/settingsList.js";
 import { type Control, ListedGroups } from "../src/app/settingsParts.jsx";
 import { EXTENSIONS, PLACE_EDITOR } from "../src/extensions/index.js";
 
@@ -22,6 +26,7 @@ const everything = {
 	on: () => true,
 };
 const ALL = settingsIn("editor", everything);
+const found = (text: string) => findSettings(ALL, text).map(({ setting }) => setting.id);
 
 describe("the list of settings", () => {
 	it("has each once, with a title, a line and words to find it by", () => {
@@ -90,5 +95,69 @@ describe("the list of settings", () => {
 			for (const { title } of Object.values(placeEditingOwn ?? {}))
 				for (const file of ["DrawingTools.tsx", "TouchControls.tsx"])
 					expect(source(`extensions/placeEditor/settings/${file}`)).not.toContain(`"${title}"`);
+	});
+});
+
+describe("a setting in the search", () => {
+	it.each([
+		["drawing hand", "drawingHand"],
+		["left handed", "drawingHand"],
+		["wire shape", "wireStyle"],
+		["trackpad", "wheel"],
+		["fps", "frameRate"],
+		["class icons", "nodeClassIcons"],
+		["gizmo size", "gizmoSize"],
+		["render scale", "renderScale"],
+		["grid contrast", "gridContrast"],
+		["quality 5", "quality"],
+	])("“%s” is %s", (text, id) => {
+		expect(found(text)[0]).toBe(id);
+	});
+
+	it("is not one for words that fit none", () => {
+		expect(found("zzzz")).toEqual([]);
+		expect(found("")).toEqual([]);
+	});
+
+	const offers = new Map<string, Offer>(ACTIONS.map(({ id }) => [id, { run: () => undefined }]));
+	it("comes after the actions, and has room even where they are many", () => {
+		const rows = findAll(ACTIONS, offers, ALL, "grid", 4);
+		expect(rows.actions.length + rows.settings.length).toBeLessThanOrEqual(4);
+		expect(rows.actions.length).toBeGreaterThan(0);
+		expect(rows.settings.map(({ id }) => id)).toContain("gridPattern");
+	});
+
+	it("does not stand beside an action that was plainly meant", () => {
+		const rows = findAll(ACTIONS, offers, ALL, "undo", 7);
+		expect(rows.actions[0].name).toBe("Undo");
+		expect(rows.settings).toEqual([]);
+	});
+
+	it("is alone where it is plainly what was meant", () => {
+		const rows = findAll(ACTIONS, offers, ALL, "wire shape", 7);
+		expect(rows.actions).toEqual([]);
+		expect(rows.settings[0].id).toBe("wireStyle");
+	});
+
+	it("opens Settings at its page, marked", () => {
+		const opened: (SettingsAt | undefined)[] = [];
+		const settings = windowOffers("editor", {
+			onSettings: (at) => opened.push(at),
+			settings: () => ALL,
+			onKeys: () => undefined,
+			onProjects: () => undefined,
+			onNewProject: () => undefined,
+		})["any.settings"]!;
+		expect(settings.among?.()).toBe(ALL);
+		settings.run({ setting: ALL.find(({ id }) => id === "wireStyle") });
+		settings.run({ setting: ALL.find(({ id }) => id === "quality") });
+		settings.run({ text: "theme" });
+		settings.run({});
+		expect(opened).toEqual([
+			{ tab: "canvas", mark: "wireStyle" },
+			{ tab: "ext:placeEditor:scene", mark: "quality" },
+			{ look: "theme" },
+			undefined,
+		]);
 	});
 });

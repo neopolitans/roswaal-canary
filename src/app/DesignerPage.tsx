@@ -39,6 +39,7 @@ import { usePreferenceSync } from "./preferenceSync.js";
 import { type Preferences, readPreferences, writePreferences } from "./preferences.js";
 import { SiteBanner } from "./previewBuild.jsx";
 import { SettingsPanel } from "./SettingsPanel.jsx";
+import { settingsHere } from "./settingsHere.js";
 import type { SettingsAt } from "./settingsList.js";
 import { showToast, Toasts } from "./Toast.jsx";
 import { applyChrome, applyTheme, findTheme } from "./theme.js";
@@ -151,8 +152,8 @@ export function DesignerPage() {
 
 	useOffers(() =>
 		windowOffers("designer", {
-			onSettings: (look) => {
-				setSettingsAt(look ? { look } : undefined);
+			onSettings: (at) => {
+				setSettingsAt(at);
 				setSettingsOpen(true);
 			},
 			onKeys: () => {
@@ -161,6 +162,7 @@ export function DesignerPage() {
 			},
 			onProjects: () => setIntroOpen(true),
 			onNewProject: () => void newProjectInEditor(),
+			settings: () => settingsHere("designer", prefs),
 			onDocs: () => setDocsJump(true),
 		}),
 	);
@@ -310,6 +312,7 @@ export function DesignerPage() {
 					}}
 					scope="designer"
 					initialTab={settingsAt?.tab}
+					mark={settingsAt?.mark}
 					look={settingsAt?.look}
 				/>
 			)}

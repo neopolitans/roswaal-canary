@@ -12,7 +12,8 @@
 }
 
 .find {
-	width: min(calc(440px + var(--menu-row) * 3), 100%);
+	/* A third of a large window, and never less than its words need. */
+	width: min(max(calc(440px + var(--menu-row) * 3), min(34vw, 960px)), 100%);
 	box-sizing: border-box;
 	overflow: hidden;
 	background: var(--bg-panel);

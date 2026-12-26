@@ -512,6 +512,12 @@ export function placeEditorEditingPage(): DocPage {
 					["Custom", "Your own: press any colour to change it"],
 				],
 			},
+			{
+				t: "p",
+				text:
+					"**Gizmo edges**, beside it, is the thin line round each: **Dark**, **Light** or **None**. " +
+					"On Light, white and pale marks keep a dark edge, and so does High contrast.",
+			},
 			{ t: "h", level: 2, text: "Snaps" },
 			{
 				t: "p",

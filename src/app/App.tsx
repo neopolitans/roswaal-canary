@@ -799,10 +799,10 @@ export function App() {
 	const onOpenPlace = useCallback(() => {
 		if (placeFile) store.openSide({ kind: "place", doc: { path: placeFile } });
 	}, [placeFile]);
-	const { gizmoColours, gizmoCustom } = sceneView;
+	const { gizmoColours, gizmoCustom, gizmoEdges } = sceneView;
 	const gizmos = useMemo(
-		() => gizmoPalette({ gizmoColours, gizmoCustom }),
-		[gizmoColours, gizmoCustom],
+		() => gizmoPalette({ gizmoColours, gizmoCustom, gizmoEdges }),
+		[gizmoColours, gizmoCustom, gizmoEdges],
 	);
 	// Settings' say in how the place is drawn: the editor's view's, and a benchmark's.
 	const viewOptions = useMemo(

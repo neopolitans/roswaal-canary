@@ -18,7 +18,7 @@ import {
 	type SceneMesh,
 } from "../../core/scene.js";
 import type { TerrainBlock } from "../../core/terrainScene.js";
-import { type GizmoRgb, STANDARD_GIZMOS } from "../../gizmoColours.js";
+import { type GizmoEdge, type GizmoRgb, STANDARD_GIZMOS } from "../../gizmoColours.js";
 import type { GridLook } from "./alignGrid.js";
 import type { AntialiasMode } from "./antialias.js";
 import type { MemoryUse } from "./gpuMemory.js";
@@ -131,10 +131,10 @@ export interface ViewRenderer {
 	setSelection(boxes: Float32Array, parts?: ReadonlySet<number>, picked?: Float32Array): void;
 	/**
 	 * How wide the outline is, in CSS pixels, and whether what is in front of it
-	 * hides it or leaves it faint; and the dark edge round it and every other
-	 * mark, times its usual width (GizmoPalette's).
+	 * hides it or leaves it faint; and the edge round it and every other mark
+	 * (GizmoPalette's).
 	 */
-	setOutline(width: number, hideBehind: boolean, edge?: number): void;
+	setOutline(width: number, hideBehind: boolean, edge?: GizmoEdge): void;
 	/**
 	 * Outline Silhouette: a line round the picked parts' shape on the screen,
 	 * and a fainter one round the parts the pointer is over, at setOutline's

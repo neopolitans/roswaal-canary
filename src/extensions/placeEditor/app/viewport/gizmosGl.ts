@@ -55,6 +55,8 @@ const UNIFORMS = [
 	"px",
 	"pull",
 	"nearest",
+	"rim",
+	"other",
 	"shown",
 	"edge",
 	"front",
@@ -147,6 +149,8 @@ export class GizmosGl {
 			gl.uniform4fv(at.px, block.subarray(20, 24));
 			gl.uniform1f(at.pull, block[24]);
 			gl.uniform1f(at.nearest, block[25]);
+			gl.uniform4fv(at.rim, block.subarray(28, 32));
+			gl.uniform4fv(at.other, block.subarray(32, 36));
 			gl.uniform1i(at.place, UNIT);
 			gl.uniform1f(at.faint, GIZMO_BEHIND);
 			gl.uniform1f(at.logFar, logFar);
@@ -169,11 +173,12 @@ export class GizmosGl {
 
 		// What is behind the place and what is in front of it: one draw where it is told by hand, else two.
 		const both: readonly Side[] = place ? [2] : [-1, 1];
+		const edged = frame.edge.wide > 0;
 		gl.disable(gl.CULL_FACE);
 		gl.depthMask(false);
 		if (this.boxes.count > 0)
 			for (const side of through ? both : ([1] as const))
-				for (const edge of [true, false]) {
+				for (const edge of edged ? [true, false] : [false]) {
 					const shown = (side < 0 ? GIZMO_BEHIND : 1) * (edge ? GIZMO_EDGE_ALPHA : 1);
 					set(progs.box, shown, side, edge);
 					this.rows("box", this.boxes);
@@ -191,7 +196,7 @@ export class GizmosGl {
 		if (HANDLE_KINDS.some((kind) => this.handles[kind].count > 0)) {
 			gl.enable(gl.CULL_FACE);
 			for (const front of [false, true])
-				for (const edge of [false, true]) {
+				for (const edge of edged ? [false, true] : [false]) {
 					set(progs.handle, front ? HANDLE_BEHIND : 1, front ? 0 : 1, edge, front);
 					// A handle's edge is its shape grown and seen from inside.
 					gl.cullFace(edge ? gl.FRONT : gl.BACK);

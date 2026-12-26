@@ -7,7 +7,7 @@
  * Bounds Box turns with the cube; World Aligned Bounds Box is square to the
  * world, reaching corners the cube does not. Said by colour, against the
  * frame with nothing picked. And a handle and a line, in their own colours
- * whatever the light, each fainter behind the pillar and dark along its edge.
+ * whatever the light, each fainter behind the pillar, with the edge chosen.
  * Skipped without a GPU adapter.
  *
  * OUTLINE_CAPTURES names a folder to write each frame into as a PNG.
@@ -38,7 +38,7 @@ import {
 	SCENE_KINDS,
 	SCENE_STRIDE,
 } from "../src/extensions/placeEditor/core/scene.js";
-import { STANDARD_GIZMOS } from "../src/extensions/placeEditor/gizmoColours.js";
+import { gizmoPalette, STANDARD_GIZMOS } from "../src/extensions/placeEditor/gizmoColours.js";
 import { dawnGpu } from "./dawnGpu.js";
 
 const WIDTH = 480;
@@ -542,6 +542,24 @@ describe.skipIf(!found)("Outline Mode on Dawn", () => {
 			expect(behind, `${name} behind the pillar`).toBeGreaterThan(0.15);
 			expect(off(at([0, y, 0])), `${name} behind the pillar`).toBeGreaterThan(0.1);
 		}
+		// Light, the edge is brighter than what is round it; with none, nothing is darker or lighter than that.
+		const rims = async (gizmoEdges: string) => {
+			view.setOutline(3.5, true, gizmoPalette({ gizmoEdges }).edge);
+			const seen = await shown();
+			savePng(`marks-${gizmoEdges}`, seen);
+			return [7, 3].map((y) => {
+				const [x, py] = onScreen([5, y, 0]);
+				const lights = Array.from({ length: 11 }, (_, k) => {
+					const i = ((py + k - 5) * WIDTH + x) * 4;
+					return Math.min(seen[i], seen[i + 1], seen[i + 2]) / 255;
+				});
+				const round = lights[10];
+				return Math.max(...lights) - round;
+			});
+		};
+		for (const bright of await rims("light")) expect(bright).toBeGreaterThan(0.1);
+		for (const bright of await rims("none")) expect(bright).toBeLessThan(0.03);
+		view.setOutline(3.5, true);
 		// The first of the lines as many as said are whole, whatever is in front.
 		view.setOverlay(new Float32Array(lines.out), lines.out.length);
 		await shown().then((over) => {

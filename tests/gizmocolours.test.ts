@@ -9,16 +9,21 @@ import { describe, expect, it } from "vitest";
 
 import { validValue } from "../src/app/extensionSettings.js";
 import { PLACE_EDITOR } from "../src/extensions/index.js";
-import { GIZMO_EDGE_COLOUR } from "../src/extensions/placeEditor/app/viewport/gizmoDraw.js";
 import {
+	EDGE_APART,
+	EDGE_APART_MOST,
+	EDGE_DARK,
+	EDGE_LIGHT,
 	GIZMO_APART,
 	GIZMO_CUSTOM_DEFAULT,
+	GIZMO_EDGES,
 	GIZMO_PARTS,
 	GIZMO_PRESETS,
 	type GizmoPart,
 	type GizmoPreset,
 	type GizmoRgb,
 	gizmoCustomValid,
+	gizmoEdgeOf,
 	gizmoInk,
 	gizmoPalette,
 	gizmoRecoloured,
@@ -170,15 +175,51 @@ describe("the gizmos' colours", () => {
 			expect(closest("standard", sight).apart).toBeLessThan(5);
 	});
 
-	it("read on their dark edge: 3 to 1 at least, and 7 to 1 in High contrast", () => {
+	it("read on a dark edge: 3 to 1 at least, and 7 to 1 in High contrast", () => {
 		for (const { value } of GIZMO_PRESETS) {
 			const p = gizmoPalette({ gizmoColours: value });
 			for (const [part] of GIZMO_PARTS)
-				expect(contrast(p[part], GIZMO_EDGE_COLOUR), `${value} ${part}`).toBeGreaterThan(
+				expect(contrast(p[part], gizmoEdgeOf(p.edge, p[part])), `${value} ${part}`).toBeGreaterThan(
 					value === "contrast" ? 7 : 3,
 				);
 		}
-		expect(gizmoPalette({ gizmoColours: "contrast" }).edge).toBeGreaterThan(1);
+		expect(gizmoPalette({ gizmoColours: "contrast" }).edge.wide).toBeGreaterThan(1);
+	});
+
+	it("read on light edges, those too pale for one keeping a dark edge", () => {
+		for (const { value } of GIZMO_PRESETS) {
+			const p = gizmoPalette({ gizmoColours: value, gizmoEdges: "light" });
+			for (const [part] of GIZMO_PARTS) {
+				const edge = gizmoEdgeOf(p.edge, p[part]);
+				const said = `${value} ${part}`;
+				expect(contrast(p[part], edge), said).toBeGreaterThan(
+					value === "contrast" ? EDGE_APART_MOST : EDGE_APART,
+				);
+				// Low in contrast, it is told from its edge by its hue.
+				if (edge === EDGE_LIGHT)
+					expect(ciede2000(lab(p[part], "normal"), lab(edge, "normal")), said).toBeGreaterThan(20);
+				// The shaders' luminance is by a plain 2.2: on the same side of the turn.
+				const [r, g, b] = p[part].map((v) => v ** 2.2);
+				const own = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+				expect(own > p.edge.turn, said).toBe(edge === EDGE_DARK);
+				expect(Math.abs(own - p.edge.turn), said).toBeGreaterThan(0.01);
+				// A held handle, and every white mark with it.
+				if (part === "held") expect(edge, said).toBe(EDGE_DARK);
+				// High contrast is that on dark alone.
+				if (value === "contrast") expect(edge, said).toBe(EDGE_DARK);
+			}
+			// What is worked along looks alike: no axis with an edge of its own.
+			expect(new Set([p.x, p.y, p.z].map((c) => gizmoEdgeOf(p.edge, c))).size, value).toBe(1);
+		}
+	});
+
+	it("give a mark near black a light edge, and None no edge at all", () => {
+		const { edge } = gizmoPalette({});
+		expect(gizmoEdgeOf(edge, [0, 0, 0])).toBe(EDGE_LIGHT);
+		expect(gizmoEdgeOf(edge, STANDARD_GIZMOS.z)).toBe(EDGE_DARK);
+		expect(GIZMO_EDGES.map(({ value }) => gizmoPalette({ gizmoEdges: value }).edge.wide)).toEqual([
+			1, 1, 0,
+		]);
 	});
 
 	it("write an axis's letter on its own colour in whichever of black and white reads", () => {

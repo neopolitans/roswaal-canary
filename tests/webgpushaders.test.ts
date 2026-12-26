@@ -5177,6 +5177,9 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		const { glassHazeLeft, hazePerStud, neonInHaze } = await import(
 			"../src/extensions/placeEditor/core/lighting.js"
 		);
+		const { GLASS_MIRROR, glassTint } = await import(
+			"../src/extensions/placeEditor/app/viewport/view.js"
+		);
 		const view = new WebGpuView("off");
 		const { canvas, current } = standInCanvas();
 		const { scene, lighting } = m103();
@@ -5284,21 +5287,23 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		// A grey wall, bare and then behind Glass at half its distance.
 		view.setScene(walls([["SmoothPlastic", 128, 255, 1000]]));
 		const [wall, wallHazed] = await both();
-		const alpha = 102 / 255;
+		// What the Glass leaves of it: its tint (view.ts's glassTint), less its mirror square on.
+		const mirror = GLASS_MIRROR[0];
+		const through = glassTint(128 / 255, 0.6) * (1 - mirror);
+		expect(through).toBeLessThan(0.9);
 		view.setScene(walls([["SmoothPlastic", 128, 255, 1000]], [["Glass", 128, 102, 500]]));
 		const [glass, glassHazed] = await both();
 		expect(wall).toBeGreaterThan(40);
-		// The Glass's own face, from the frame with no haze, then dimmed as any part 500 studs off.
-		const face = (glass - wall * (1 - alpha)) / alpha;
+		// What it reflects, from the frame with no haze, then dimmed as any part 500 studs off.
+		const face = (glass - wall * through) / mirror;
+		expect(face).toBeGreaterThan(0);
+		expect(face).toBeLessThan(255);
 		const faceHazed = 255 * display(light(face) * Math.exp(-500 * rate));
 		const k = glassHazeLeft(Math.exp(-500 * rate));
 		expect(k).toBeLessThan(0.9);
-		// The face is worked out from whole levels, which its share of the pane makes up to 1.6 of.
-		expect(Math.abs(glassHazed - (faceHazed * alpha + wallHazed * (1 - alpha) * k))).toBeLessThan(
-			2.5,
-		);
-		// Darker than the wall dimmed once, as it was drawn before.
-		expect(glassHazed).toBeLessThan(faceHazed * alpha + wallHazed * (1 - alpha) - 3);
+		expect(Math.abs(glassHazed - (faceHazed * mirror + wallHazed * through * k))).toBeLessThan(2);
+		// Darker than the wall dimmed once.
+		expect(glassHazed).toBeLessThan(faceHazed * mirror + wallHazed * through - 3);
 		await view.gone();
 		expect(view.gpuErrors()).toEqual([]);
 		view.destroy();

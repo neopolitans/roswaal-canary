@@ -323,8 +323,9 @@ import {
 	fadeShare,
 	farSkyCentre,
 	fingerprint,
+	GLASS_BODY,
 	GLASS_MIRROR,
-	GLASS_THROUGH,
+	GLASS_TINT,
 	GLOW_AREA_EDGE,
 	GLOW_AREA_WIDTH,
 	GLOW_NARROW,
@@ -2523,6 +2524,9 @@ override FEATURES: u32 = 0xffffffffu;
 // Terrain's own pipelines (WebGpuView.terrainPairFor): its textures mapped
 // from three sides. False in every other, so none of its code is in theirs.
 override TERRAIN: bool = false;
+// Whether see-through Glass is drawn among the other see-through parts, with
+// no tint pass before it (fsGlassTint): it then covers in its tint's place.
+override GLASS_MIXED: bool = false;
 // And at the levels that vary its textures (ViewQuality.terrainUntile): see
 // terrainUntile.ts. False, terrainLook's lookups are the plain ones.
 override UNTILE: bool = false;
@@ -3599,6 +3603,25 @@ fn aces(colour: vec3f) -> vec3f {
 	let b = v * (0.983729 * v + 0.4329510) + 0.238081;
 	return vec3f(clamp(a / b, hv3(0.0), hv3(1.0)));
 }
+// How far see-through Glass tints what is behind it, for its opacity: view.ts's glassTint.
+fn glassTinted(alpha: f32) -> f32 {
+	return min(${GLASS_TINT[0].toFixed(2)} * pow(clamp(alpha, 1e-6, 1.0), ${GLASS_TINT[1].toFixed(2)}), 1.0);
+}
+// Glass drawn among the other see-through parts (GLASS_MIXED) has no pass to
+// multiply what is behind it: it covers it by the most its tint takes of a
+// channel, with its own lit colour's share of the others, which comes to the
+// tint where what is behind it is about as bright as it is lit.
+fn glassCover(colour: vec3f, alpha: f32, body: f32) -> f32 {
+	let t = pow(max(colour, vec3f(0.0)), vec3f(1.0 / 2.2));
+	return body + (1.0 - body) * glassTinted(alpha) * (1.0 - min(t.r, min(t.g, t.b)));
+}
+fn glassMixed(lit: vec3f, colour: vec3f, alpha: f32, body: f32) -> vec3f {
+	let t = pow(max(colour, vec3f(0.0)), vec3f(1.0 / 2.2));
+	let least = min(t.r, min(t.g, t.b));
+	let hue = pow((t - least) / max(1.0 - least, 1e-3), vec3f(2.2)) / max(colour, vec3f(1e-3));
+	let whole = glassCover(colour, alpha, body);
+	return lit * mix(hue, vec3f(1.0), body / max(whole, 1e-4));
+}
 // No lift: in Studio's captures of a dark room its blacks reach 0.
 fn display(c: vec3f) -> vec3f {
 	let t = aces(c * u.zenith.w);
@@ -4027,8 +4050,13 @@ fn surface(i: VOut) -> vec4f {
 				let edge = 1.0 - abs(dot(n, v));
 				let own = ${GLASS_MIRROR[0].toFixed(2)} + ${GLASS_MIRROR[1].toFixed(2)} * pow(max(edge, 1e-6), ${GLASS_MIRROR[2].toFixed(2)});
 				if (alpha < 0.999) {
-					mirror = 1.0;
-					alpha = pow(max(alpha, 1e-6), ${GLASS_THROUGH.toFixed(2)});
+					// Its reflection over its own lit colour, over what fsGlassTint left.
+					let body = 1.0 - smoothstep(${GLASS_BODY[0].toFixed(2)}, ${GLASS_BODY[1].toFixed(2)}, 1.0 - alpha);
+					let seen = own * u.page.w;
+					if (GLASS_MIXED) { c = glassMixed(c, colour, alpha, body); }
+					let cover = select(body, glassCover(colour, alpha, body), GLASS_MIXED);
+					alpha = 1.0 - (1.0 - cover) * (1.0 - seen);
+					mirror = own / max(alpha, 1e-4);
 				} else {
 					mirror = own + (1.0 - own) * mirror;
 				}
@@ -4058,6 +4086,12 @@ fn surface(i: VOut) -> vec4f {
 				c = mix(c, envSees(i.world, r, vis, 0.0), mirror);
 				if (noted) { reflSeen = 1.0 + mix(max(reflSeen - 1.0, 0.0), 1.0, mirror); }
 			}
+		}
+		else if (b.y > 1.5 && alpha < 0.999) {
+			// No reflections: its own lit colour alone over its tint.
+			let body = 1.0 - smoothstep(${GLASS_BODY[0].toFixed(2)}, ${GLASS_BODY[1].toFixed(2)}, 1.0 - alpha);
+			if (GLASS_MIXED) { c = glassMixed(c, colour, alpha, body); }
+			alpha = select(body, glassCover(colour, alpha, body), GLASS_MIXED);
 		}
 		if (has(${FEATURE_BIT.lava}u)) { c = c + lavaLight(pat.z) * 2.2; }
 	}
@@ -4258,6 +4292,12 @@ fn glowSeen(i: VOut) -> vec4f {
 // The depth pre-pass: the solid parts' depth only, so the lit pass shades
 // each pixel once, for the surface it shows, rather than for every surface
 // drawn over it on the way.
+// See-through Glass's tint, before its reflection and its own colour (fs, over
+// it): what is behind it multiplied by its colour, on the display scale the
+// frame is blended on. See view.ts's glassTint.
+@fragment fn fsGlassTint(i: VOut) -> @location(0) vec4f {
+	return vec4f(1.0 - (1.0 - pow(max(i.colour, vec3f(0.0)), vec3f(1.0 / 2.2))) * glassTinted(i.alpha), 1.0);
+}
 @fragment fn fsNothing() -> @location(0) vec4f { return vec4f(0.0); }
 ${VIEWS_WGSL}
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
@@ -4842,7 +4882,7 @@ export class WebGpuView implements ViewRenderer {
 	private clear: (Draw & { source: Float32Array; sorted: Float32Array; resort?: boolean })[] = [];
 	private clearEye: number[] | null = null;
 	private blended?: GPURenderPipeline;
-	/** See-through Glass: its depth first, then its colour, so nothing see-through shows behind it. */
+	/** See-through Glass: its depth first, then its tint and its colour, so nothing see-through shows behind it. */
 	private glass: Draw[] = [];
 	/** Fully transparent parts a Highlight covers: the highlights' mask alone draws them. */
 	private ghosts: Draw[] = [];
@@ -4851,6 +4891,7 @@ export class WebGpuView implements ViewRenderer {
 	private glassHides = true;
 	private scene?: PlaceScene;
 	private glassDepth!: GPURenderPipeline;
+	private glassTint: GPURenderPipeline | null = null;
 	private glassBlended?: GPURenderPipeline;
 	// The glow: what gives light drawn small, blurred, and added over the
 	// finished frame, which is drawn into its own texture first for it.
@@ -6033,6 +6074,11 @@ export class WebGpuView implements ViewRenderer {
 			this.wantPipelines("reflHalve");
 			waits.push(this.deferred.get("reflHalve")?.done ?? Promise.resolve());
 		}
+		// See-through Glass's tint, where the place has such Glass.
+		if (this.glass.length > 0) {
+			this.wantPipelines("glassTint");
+			waits.push(this.deferred.get("glassTint")?.done ?? Promise.resolve());
+		}
 		// The depth of field's test switches' own, built at their first use.
 		this.dofTests();
 		for (const name of ["dofQuarter", "dofComposite", "dofOver"])
@@ -6856,6 +6902,7 @@ export class WebGpuView implements ViewRenderer {
 				fragment: {
 					module,
 					entryPoint: "fs",
+					constants: { GLASS_MIXED: 1 },
 					targets: [
 						{
 							format: this.format,
@@ -7062,7 +7109,8 @@ export class WebGpuView implements ViewRenderer {
 			imageGroup: (asset) => this.imageGroups.get(asset)?.group,
 			later: (key, make, done) => this.buildLater(key, make, done),
 		});
-		// See-through Glass: the nearest's depth, then its colour blended at that depth.
+		// See-through Glass: the nearest's depth, then at that depth its tint
+		// multiplied into what is behind it, and its colour blended over that.
 		// Depth alone: the lit shader here worked out every Glass pixel's colour
 		// for a target that keeps none of it, with every switch's code.
 		this.pipeline((p) => (this.glassDepth = p), {
@@ -7077,6 +7125,38 @@ export class WebGpuView implements ViewRenderer {
 			depthStencil: depth,
 			multisample: { count: this.samples },
 		});
+		// Built once a place has such Glass (setScene): most have none.
+		this.glassTint = null;
+		const tinted = (p: GPURenderPipeline) => {
+			this.glassTint = p;
+			// A place kept from before it was built has its Glass untinted.
+			this.placeHeld = false;
+		};
+		this.deferPipeline("glassTint", tinted, {
+			layout: pipelineLayout,
+			vertex: { module, entryPoint: "vs", buffers },
+			fragment: {
+				module,
+				entryPoint: "fsGlassTint",
+				targets: [
+					{
+						format: this.format,
+						blend: {
+							color: { srcFactor: "dst", dstFactor: "zero" },
+							alpha: { srcFactor: "zero", dstFactor: "one" },
+						},
+					},
+				],
+			},
+			primitive: { topology: "triangle-list", cullMode: "back" },
+			depthStencil: {
+				format: "depth32float",
+				depthWriteEnabled: false,
+				depthCompare: "greater-equal",
+			},
+			multisample: { count: this.samples },
+		});
+		if (this.glass.length > 0) this.wantPipelines("glassTint");
 		this.litPipeline(
 			(p) => (this.glassBlended = p),
 			this.lit("glassBlended", {
@@ -7655,6 +7735,7 @@ export class WebGpuView implements ViewRenderer {
 			if (drawn && fade && from !== undefined)
 				this.fades.push(this.meshFade(slot, from, drawn, fade.layout));
 		}
+		if (this.glass.length > 0) this.wantPipelines("glassTint");
 		// Terrain's blocks after the parts, drawn by every pass as they are.
 		for (const d of this.terrainOwn) this.draws.push(d);
 		this.steady = this.fades.length > 0 ? this.draws.filter((d) => !this.fading(d)) : this.draws;
@@ -13070,9 +13151,12 @@ fn at(c: vec2i) -> u32 {
 	}
 
 	/**
-	 * What lies over the solid parts and their images: terrain's water, then
-	 * what is seen through, so a part over the water blends over it. In a
-	 * heatmap, each layer's own share.
+	 * What lies over the solid parts and their images: see-through Glass
+	 * first, into the depth, so terrain's water behind it is not drawn, as in
+	 * Studio's screen captures of Glass over a sea, which show the sky and the
+	 * sea bed through it and no water; then the water, and the rest of what is
+	 * seen through, so a part over the water blends over it. In a heatmap,
+	 * each layer's own share.
 	 */
 	private drawCovers(
 		pass: GPURenderPassEncoder,
@@ -13080,13 +13164,12 @@ fn at(c: vec2i) -> u32 {
 		lit: Record<LitKind, GPURenderPipeline>,
 		heat: boolean,
 	): void {
-		if (!heat) this.drawWater(pass, eye);
-		else if (this.render.mode === "cost") this.drawWaterShare(pass, eye);
-		if (!passesOf(this.render.features).seeThrough) return;
+		const seeThrough = passesOf(this.render.features).seeThrough;
 		if (heat) {
+			if (this.render.mode === "cost") this.drawWaterShare(pass, eye);
 			// Each see-through layer adds its own share, Glass's included:
 			// once its pipeline is built (deferPipeline).
-			if (!this.heatAdded) return;
+			if (!seeThrough || !this.heatAdded) return;
 			pass.setPipeline(this.heatAdded);
 			this.solids(pass, this.glass);
 			this.solids(pass, this.clear);
@@ -13094,14 +13177,20 @@ fn at(c: vec2i) -> u32 {
 			this.count(this.clear);
 			return;
 		}
-		if (this.glass.length > 0) {
+		if (seeThrough && this.glass.length > 0) {
 			pass.setPipeline(this.glassDepth);
 			this.solids(pass, this.glass);
+			if (this.glassTint) {
+				pass.setPipeline(this.glassTint);
+				this.solids(pass, this.glass);
+			}
 			this.setLit(pass, lit.glassBlended);
 			this.solids(pass, this.glass);
 			this.litDone(pass);
 			this.count(this.glass);
 		}
+		this.drawWater(pass, eye);
+		if (!seeThrough) return;
 		if (this.clear.length > 0) {
 			this.sortClear(eye);
 			this.setLit(pass, lit.blended);

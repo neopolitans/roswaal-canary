@@ -219,8 +219,9 @@ import {
 	FOV,
 	FULL_QUALITY,
 	fingerprint,
+	GLASS_BODY,
 	GLASS_MIRROR,
-	GLASS_THROUGH,
+	GLASS_TINT,
 	GLOW_NARROW,
 	GLOW_THIN,
 	GLOW_WIDE,
@@ -1061,6 +1062,24 @@ vec3 tintOf(uint bits) {
 	float level = exp2(float((bits >> 1u) & 255u) / ${TINT_LEVEL.toFixed(1)} - ${TINT_LEAST.toFixed(1)});
 	return level * vec3(exp2(float((bits >> 9u) & 127u) / ${TINT_HUE.toFixed(1)} - 1.0), 1.0, exp2(float((bits >> 16u) & 127u) / ${TINT_HUE.toFixed(1)} - 1.0));
 }
+// How far see-through Glass tints what is behind it, and what stands in for
+// that where it is drawn among the other see-through parts (glassMix), as
+// WebGpuView's glassTinted, glassCover and glassMixed.
+uniform float glassMix;
+float glassTinted(float alpha) {
+	return min(${GLASS_TINT[0].toFixed(2)} * pow(clamp(alpha, 1e-6, 1.0), ${GLASS_TINT[1].toFixed(2)}), 1.0);
+}
+float glassCover(vec3 colour, float alpha, float body) {
+	vec3 t = pow(max(colour, vec3(0.0)), vec3(1.0 / 2.2));
+	return body + (1.0 - body) * glassTinted(alpha) * (1.0 - min(t.r, min(t.g, t.b)));
+}
+vec3 glassMixed(vec3 lit, vec3 colour, float alpha, float body) {
+	vec3 t = pow(max(colour, vec3(0.0)), vec3(1.0 / 2.2));
+	float least = min(t.r, min(t.g, t.b));
+	vec3 hue = pow((t - least) / max(1.0 - least, 1e-3), vec3(2.2)) / max(colour, vec3(1e-3));
+	float whole = glassCover(colour, alpha, body);
+	return lit * mix(hue, vec3(1.0), body / max(whole, 1e-4));
+}
 vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local, vec3 ln) {
 #ifdef TERRAIN
 	// Terrain: its two strongest materials here, by how near each corner of a
@@ -1227,8 +1246,17 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 			if (b.y > 1.5) {
 				float edge = 1.0 - abs(dot(n, v));
 				float own = ${GLASS_MIRROR[0].toFixed(2)} + ${GLASS_MIRROR[1].toFixed(2)} * pow(max(edge, 1e-6), ${GLASS_MIRROR[2].toFixed(2)});
-				mirror = alpha < 0.999 ? 1.0 : own + (1.0 - own) * mirror;
-				if (alpha < 0.999) alpha = pow(max(alpha, 1e-6), ${GLASS_THROUGH.toFixed(2)});
+				if (alpha < 0.999) {
+					// Its reflection over its own lit colour, over what the tint pass left.
+					float body = 1.0 - smoothstep(${GLASS_BODY[0].toFixed(2)}, ${GLASS_BODY[1].toFixed(2)}, 1.0 - alpha);
+					float cover = body;
+					if (glassMix > 0.5) {
+						c = glassMixed(c, colour, alpha, body);
+						cover = glassCover(colour, alpha, body);
+					}
+					alpha = 1.0 - (1.0 - cover) * (1.0 - own);
+					mirror = own / max(alpha, 1e-4);
+				} else mirror = own + (1.0 - own) * mirror;
 			} else if (alpha < 0.999) {
 				alpha *= 1.0 - ${REFLECT_THROUGH.toFixed(2)} * (1.0 - alpha) * min(mirror, ${REFLECT_THROUGH_MOST.toFixed(2)});
 			}
@@ -1237,6 +1265,15 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 			// A metal shows what is round it, blurred, in its own colour.
 			if (a.z > 0.5) c += envSees(world, r, vis, ${PROBE_ROUGH.toFixed(1)}) * albedo * a.x * metalShare * ${METAL_SEEN.toFixed(2)};
 			if (mirror > 0.001) c = mix(c, envSees(world, r, vis, 0.0), mirror);
+		} else if (b.y > 1.5 && alpha < 0.999) {
+			// No reflections: its own lit colour alone over its tint.
+			float body = 1.0 - smoothstep(${GLASS_BODY[0].toFixed(2)}, ${GLASS_BODY[1].toFixed(2)}, 1.0 - alpha);
+			float cover = body;
+			if (glassMix > 0.5) {
+				c = glassMixed(c, colour, alpha, body);
+				cover = glassCover(colour, alpha, body);
+			}
+			alpha = cover;
 		}
 		if (has(${FEATURE_BIT.lava})) c += lavaLight(pat.z) * 2.2;
 	}
@@ -2197,6 +2234,18 @@ void main() {
 }`;
 /** The scene's vertex shader for the glow's source: thin Neon parts widened. */
 const VS_GLOW = VS.replace("#version 300 es\n", "#version 300 es\n#define GLOW_PASS\n");
+// See-through Glass's tint, multiplied into what is behind it before its
+// colour is blended over that, as WebGpuView's fsGlassTint.
+const FS_GLASS_TINT = `#version 300 es
+precision highp float; in vec3 vColour; in float vAlpha; out vec4 o;
+${LOG_DEPTH}
+void main() {
+#ifdef LOG_DEPTH
+	gl_FragDepth = logDepth() - 1e-6;
+#endif
+	float k = min(${GLASS_TINT[0].toFixed(2)} * pow(clamp(vAlpha, 1e-6, 1.0), ${GLASS_TINT[1].toFixed(2)}), 1.0);
+	o = vec4(1.0 - (1.0 - pow(max(vColour, vec3(0.0)), vec3(1.0 / 2.2))) * k, 1.0);
+}`;
 const FS_ID = `#version 300 es
 precision highp float; precision highp int; in vec3 vColour; flat in uint vId; out uint o;
 ${LOG_DEPTH}
@@ -2969,6 +3018,8 @@ export class WebGl2View implements ViewRenderer {
 		rows?: RowList;
 	}[] = [];
 	private glassHides = true;
+	/** Its tint's program, once linked: see FS_GLASS_TINT. */
+	private glassTintProgram: Program | null = null;
 	/**
 	 * Fully transparent parts a Highlight covers, drawn only into the
 	 * highlights' mask, with "Transparent parts show Highlight" on.
@@ -8070,7 +8121,37 @@ void main() {
 			this.drawSky(camera, true);
 			this.use(this.main, camera);
 		}
-		// Terrain's water, before what is seen through: a part over it blends over it.
+		// The see-through parts' images before them, into the depth, as the
+		// solid parts' are: see WebGpuView's scene pass. Before Glass where there
+		// is any, else after the water.
+		const seeThroughImages = () => {
+			if (images && this.drawImages(camera, "seeThrough")) this.use(this.main, camera);
+		};
+		// See-through Glass before the water, so none shows behind it: see
+		// WebGpuView's drawCovers. The nearest's depth, then at that depth its
+		// tint multiplied into what is behind it, and its colour blended over that.
+		const glassFirst = seeThrough && !heat && this.glass.length > 0;
+		if (glassFirst) {
+			seeThroughImages();
+			this.depthOnly(camera, this.glass);
+			gl.enable(gl.BLEND);
+			gl.depthFunc(this.nearerOrEqual);
+			gl.depthMask(false);
+			const tint = (this.glassTintProgram ??= this.linkSoon(VS, FS_GLASS_TINT));
+			if (tint) {
+				this.use(tint, camera);
+				gl.blendFuncSeparate(gl.DST_COLOR, gl.ZERO, gl.ZERO, gl.ONE);
+				this.solids(this.glass);
+			}
+			this.use(this.main, camera);
+			gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+			this.solids(this.glass);
+			gl.depthMask(true);
+			gl.depthFunc(this.nearer);
+			gl.disable(gl.BLEND);
+			this.count(this.glass);
+		}
+		// Terrain's water, before the rest of what is seen through: a part over it blends over it.
 		// In the Render heatmap its share alone; none of it in the Lighting one, as no light object lights it.
 		if ((!heat || this.render.mode === "cost") && this.drawWater(camera, heat))
 			this.use(this.main, camera);
@@ -8088,30 +8169,18 @@ void main() {
 			this.count(this.clear);
 			return;
 		}
-		// The see-through parts' images before them, into the depth, as the
-		// solid parts' are: see WebGpuView's scene pass.
-		if (images && this.drawImages(camera, "seeThrough")) this.use(this.main, camera);
-		// See-through Glass: the nearest's depth, then its colour blended at that depth.
-		if (this.glass.length > 0) {
-			this.depthOnly(camera, this.glass);
-			this.use(this.main, camera);
-			gl.enable(gl.BLEND);
-			gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-			gl.depthFunc(this.nearerOrEqual);
-			gl.depthMask(false);
-			this.solids(this.glass);
-			gl.depthMask(true);
-			gl.depthFunc(this.nearer);
-			gl.disable(gl.BLEND);
-			this.count(this.glass);
-		}
+		if (!glassFirst) seeThroughImages();
 		// The see-through parts: blended, farthest first, hiding nothing themselves.
 		if (this.clear.length > 0) {
 			this.sortClear(camera.eye);
 			gl.enable(gl.BLEND);
 			gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 			gl.depthMask(false);
+			// Glass among them, with no tint pass: see glassMix.
+			const mixed = this.glassHides ? null : this.loc(this.main.program, "glassMix");
+			if (mixed) gl.uniform1f(mixed, 1);
 			this.solids(this.clear);
+			if (mixed) gl.uniform1f(mixed, 0);
 			gl.depthMask(true);
 			gl.disable(gl.BLEND);
 			this.count(this.clear);

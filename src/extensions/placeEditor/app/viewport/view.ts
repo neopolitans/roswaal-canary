@@ -2032,14 +2032,45 @@ export const PROBE_STEP = 8;
  *   its Reflectance, taken up to REFLECT_THROUGH_MOST. At Transparency 0.5
  *   and Reflectance 0.75, Studio's let through 0.59 of what was behind it,
  *   where ours let through 0.5.
- * - See-through Glass shows only what it reflects, over what is behind it at
- *   its opacity to the power GLASS_THROUGH, whatever its Reflectance: at
- *   Transparency 0.5, Studio's let through 0.68 of a lit floor behind it.
+ * - See-through Glass is a tint: see glassTint. Its Reflectance shows nothing.
  */
 export const GLASS_MIRROR = [0.07, 0.93, 2.5] as const;
 export const REFLECT_THROUGH = 0.6;
 export const REFLECT_THROUGH_MOST = 0.8;
-export const GLASS_THROUGH = 1.8;
+
+/**
+ * See-through Glass, fitted to Studio's screen captures on the display scale
+ * the frame is blended on. It does not cover what is behind it as a
+ * see-through Plastic does: it multiplies it by its own Color, whole up to a
+ * Transparency of about 0.3 and less from there (GLASS_TINT: at most 1, times
+ * its opacity to a power). Its own lit colour covers it only near
+ * Transparency 0: whole up to GLASS_BODY[0] and gone from GLASS_BODY[1], a
+ * smooth step between. What it reflects lies over both, by GLASS_MIRROR.
+ *
+ * Measured on test plates of mid grey at Transparency 0.5, Reflectance 0 to 1
+ * (17 Dec 2026): over a lit floor of 203 they showed 141, and over a black sky
+ * nothing at all, so nothing of their own light. Before, that one floor was
+ * fitted as a cover, which drew Glass of any colour as dark as mid grey's. And
+ * on closed skins of pale blue Glass before a sky, blue and clouded, from five
+ * cameras (26 Dec 2026): each channel of what was behind them was cut by the
+ * Glass's own. On the same Glass its own colour covered about 0.9 of a dark
+ * part behind it at Transparency 0.10, 0.28 at 0.16 and 0.2 at 0.18.
+ */
+export const GLASS_TINT = [3, 3] as const;
+export const GLASS_BODY = [0.08, 0.22] as const;
+
+/** What a see-through Glass part multiplies one channel of what is behind it by: `colour` its own there, on the display scale, 0 to 1. */
+export function glassTint(colour: number, transparency: number): number {
+	const opacity = Math.max(0, Math.min(1, 1 - transparency));
+	return 1 + (colour - 1) * Math.min(1, GLASS_TINT[0] * opacity ** GLASS_TINT[1]);
+}
+
+/** How much of a see-through Glass part is its own lit colour, over that. */
+export function glassBody(transparency: number): number {
+	const [whole, gone] = GLASS_BODY;
+	const t = Math.max(0, Math.min(1, (transparency - whole) / (gone - whole)));
+	return 1 - t * t * (3 - 2 * t);
+}
 
 /**
  * How many of the render's pixels across each pixel of the half-size pass
@@ -3454,8 +3485,8 @@ type Instances = { data: Float32Array; count: number; rows?: Uint32Array };
 /**
  * A scene's see-through parts in the two sets they are drawn in: see-through
  * Glass, and the rest. Studio draws no see-through part behind see-through
- * Glass, and places are built for that; with `glassHides` off, every
- * see-through part shows through Glass instead, and the Glass set is empty.
+ * Glass, nor terrain's water, and places are built for that; with
+ * `glassHides` off, both show through Glass instead, and the Glass set is empty.
  * Each set's `rows` are its rows' places in the scene's.
  */
 export function seeThroughSets(

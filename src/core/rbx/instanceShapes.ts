@@ -149,7 +149,11 @@ export function shapesChange(
 		const name = shape.type === "path" ? shape.s.tips?.real : undefined;
 		if (own && name && !known.has(name)) known.set(name, own.tips);
 	}
-	const models = checked(flowModels(shapes, [], collide, known));
+	// Of the same kind still: else what that had is nothing to it.
+	const unknown = shapes.map((f, i) =>
+		were[i]?.shape.type === f.type ? were[i].unknown : undefined,
+	);
+	const models = checked(flowModels(shapes, [], collide, known, unknown));
 	// Each under the name of the one before it, but for a name it had for its kind or its brush, which is another now.
 	const taken = new Map<RbxInstance, Set<string>>();
 	const homes = models.map((_, i) => replaces[Math.min(i, replaces.length - 1)]);

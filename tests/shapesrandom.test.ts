@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import type { PlaceInstanceChange } from "../src/app/api.js";
 import type { FlowShape, Vec } from "../src/core/flow/recipe.js";
+import { fitted } from "../src/core/flow/recipeFit.js";
 import { shapePieces } from "../src/core/flow/shape.js";
 import { moveShape, spinShape } from "../src/core/flow/transform.js";
 import { blankPlaceBytes, blankPlaceXml } from "../src/core/rbx/blankPlace.js";
@@ -226,7 +227,7 @@ const anew = (r: () => number): FlowShape => {
 	const f = kinds[Math.floor(r() * kinds.length)]();
 	const far = r() < 0.2 ? 6000 : 300;
 	const to: Vec = [(r() - 0.5) * far, r() * 100, (r() - 0.5) * far];
-	return tidy(moveShape(spinShape(f, [r(), r() + 0.1, r()], r() * 360, [0, 0, 0]), to));
+	return fitted(tidy(moveShape(spinShape(f, [r(), r() + 0.1, r()], r() * 360, [0, 0, 0]), to)));
 };
 
 const inside = (inst: RbxInstance) => new Set(walk([inst]));
@@ -275,7 +276,9 @@ async function replace(run: Run): Promise<void> {
 		const f = one.shape;
 		const next = r() < 0.2 ? anew(r) : r() < 0.5 ? moveShape(f, [r(), r(), 0]) : f;
 		shapes.push(
-			tidy("s" in next ? ({ ...next, s: { ...next.s, c1: "#a01020" } } as FlowShape) : next),
+			fitted(
+				tidy("s" in next ? ({ ...next, s: { ...next.s, c1: "#a01020" } } as FlowShape) : next),
+			),
 		);
 	}
 	if (shapes.reduce((n, f) => n + shapePieces(f).length, 0) > FLOW_MOST) return;

@@ -28,12 +28,14 @@ import {
 } from "../flow/pieces.js";
 import {
 	type FlowShape,
+	RECIPE_VERSION,
 	readRecipe,
 	SHAPE_NAMES,
 	shapeName,
 	type Vec,
-	writeRecipe,
 } from "../flow/recipe.js";
+import { fitted } from "../flow/recipeFit.js";
+import { isPacked, knownFields, packRecipe, unpackRecipe } from "../flow/recipePack.js";
 import { writeShape } from "../flow/shape.js";
 import { outOf, shapeAxes, shapeFoot, sizeShape } from "../flow/transform.js";
 import { encodeAttributes } from "./attributes.js";
@@ -81,8 +83,9 @@ const KEPT: readonly (readonly [prop: string, made: unknown, words: string])[] =
 	["CastShadow", true, "CastShadow off"],
 ];
 
-/** The longest recipe read, in bytes: the largest there can be is about a tenth of it. */
+/** The longest recipe read, in bytes, as JSON; and the longest one written, which everybody who plays the place is sent. */
 const TEXT_MOST = 2_000_000;
+export const RECIPE_MOST = 50_000;
 
 const count = (n: number) => n.toLocaleString("en-GB");
 /** What more pieces than are made at once is refused with. */
@@ -275,17 +278,22 @@ export const flowName = (f: FlowShape, siblings: Iterable<string>): string =>
  * The Model `given` makes, to be put in a place by a `restore` that is
  * `fresh`. Its recipe is rounded first, so the parts are those a preview of
  * the rounded recipe shows. With `collide` false its parts are walked
- * through; with `real`, those of a brush that has them are made of its parts.
- * Throws for a shape that cannot be made.
+ * through; with `real`, those of a brush that has them are made of its parts;
+ * and `unknown` is what a recipe it takes the place of had that is not known
+ * here, which is kept. Throws for a shape that cannot be made.
  */
 export function flowModel(
 	given: FlowShape,
 	name: string,
 	collide = true,
 	real: RealModels = NONE,
+	unknown?: object,
 ): RbxInstance {
-	const { shape: f, problem } = readRecipe(given);
-	if (!f) throw new RbxError(problem);
+	const { shape: read, problem } = readRecipe(given);
+	if (!read) throw new RbxError(problem);
+	piecesOf(read);
+	// What is made is what is kept: with no digit in it that its pieces do not show.
+	const f = fitted(read);
 	const pieces = piecesOf(f);
 	const base = shapeFoot(f).map((v) => Math.round(v * 1000) / 1000 || 0) as Vec;
 	const axes = shapeAxes(f);
@@ -316,16 +324,20 @@ export function flowModel(
 	const { o, r, ...own } = f;
 	// Of the pieces in the shape's own space, not of the parts: far out in the world those are coarser.
 	const print = printOf(laidFrom(piecesOf(still(f)), base));
-	const text = utf8.encode(
-		JSON.stringify({
-			...JSON.parse(writeRecipe(own as FlowShape)),
-			base,
-			print,
-			// Where it was made, to the last digit: a Model that is there still is read back so.
-			at: { o, r },
-			...(collide ? {} : { collide }),
-		}),
-	);
+	const held = {
+		...withUnknown(own as FlowShape, unknown),
+		v: RECIPE_VERSION,
+		base,
+		print,
+		// Where it was made, to the last digit: a Model that is there still is read back so.
+		at: { ...(o ? { o } : {}), ...(r ? { r } : {}) },
+		...(collide ? {} : { collide }),
+	};
+	const text = utf8.encode(packRecipe(held) ?? JSON.stringify(held));
+	if (text.length > RECIPE_MOST)
+		throw new RbxError(
+			`There is too much in ${shapeName(f)} to keep with it. Use fewer points, or a simpler brush`,
+		);
 	const value = new Uint8Array(4 + text.length);
 	new DataView(value.buffer).setUint32(0, text.length, true);
 	value.set(text, 4);
@@ -382,11 +394,13 @@ export function flowModels(
 	siblings: Iterable<string>,
 	collide = true,
 	real: RealModels = NONE,
+	/** What each of them has beside, as `flowModel` takes it. */
+	unknown: readonly (object | undefined)[] = [],
 ): RbxInstance[] {
 	const taken = new Set(siblings);
 	let all = 0;
-	return shapes.map((f) => {
-		const model = flowModel(f, flowName(f, taken), collide, real);
+	return shapes.map((f, i) => {
+		const model = flowModel(f, flowName(f, taken), collide, real, unknown[i]);
 		taken.add(model.name);
 		all += model.children.length;
 		// Now, rather than once every one of them has been made.
@@ -420,6 +434,8 @@ export interface FlowMade {
 	numbers?: number[];
 	/** Where its pivot is from where it was made, for one moved by hand. */
 	pivot?: CFrameValue;
+	/** What its recipe has that is not known here, for one made in its place: a newer Roswaal's. */
+	unknown?: object;
 }
 
 const numbers = (v: unknown, n: number): v is number[] =>
@@ -678,6 +694,38 @@ function toldByPrint(
 	};
 }
 
+/** What a Model keeps, from its text: packed, or as JSON, as the first ones were. Null where it is neither. */
+function heldIn(text: string): Record<string, unknown> | null {
+	if (isPacked(text)) return unpackRecipe(text);
+	try {
+		const held = JSON.parse(text);
+		return typeof held === "object" && !Array.isArray(held) ? held : null;
+	} catch {
+		return null;
+	}
+}
+
+/** What of a recipe is a Model's, beside the shape. */
+const BESIDE = new Set(["v", "base", "print", "at", "collide"]);
+const loose = (v: unknown) =>
+	(typeof v === "object" && v !== null && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+
+/** What `held` has that no recipe read here does, in the shape and in its style; undefined for nothing. */
+function unknownIn(held: Record<string, unknown>): object | undefined {
+	const none = (from: Record<string, unknown>, known: ReadonlySet<string>) =>
+		Object.fromEntries(Object.entries(from).filter(([key]) => !known.has(key)));
+	const { type } = held;
+	const own = none(held, new Set([...knownFields(type), ...BESIDE]));
+	const s = none(loose(held.s), knownFields(type, "s"));
+	const some = { ...own, ...(Object.keys(s).length > 0 ? { s } : {}) };
+	return Object.keys(some).length > 0 ? some : undefined;
+}
+function withUnknown(f: FlowShape, unknown: object | undefined): object {
+	if (!unknown) return f;
+	const { s, ...own } = unknown as Record<string, unknown>;
+	return { ...own, ...f, ...("s" in f ? { s: { ...loose(s), ...f.s } } : {}) };
+}
+
 /**
  * The recipe `model` keeps, and whether its parts are still what it made: one
  * moved, turned or scaled as a whole is, and one whose pivot alone was moved.
@@ -687,10 +735,10 @@ export function readFlow(model: RbxInstance): FlowMade | { problem: string } | n
 	const bytes = recipeOf(model);
 	if (bytes === undefined) return null;
 	if (bytes.length > TEXT_MOST) return { problem: "The recipe is too large" };
-	const text = fromUtf8.decode(bytes);
-	const { shape: own, problem } = readRecipe(text);
+	const held = heldIn(fromUtf8.decode(bytes));
+	if (!held) return { problem: "The recipe is not whole" };
+	const { shape: own, problem } = readRecipe(held);
 	if (!own) return { problem };
-	const held = JSON.parse(text) as Record<"base" | "print" | "collide" | "at", unknown>;
 	const print = printIn(held.print);
 	if (!numbers(held.base, 3) || !print) return { problem: "The recipe is not whole" };
 	const base = held.base as Vec;
@@ -783,6 +831,7 @@ export function readFlow(model: RbxInstance): FlowMade | { problem: string } | n
 			changes.push(OTHERWISE);
 	}
 	const kept = new Set(pieces);
+	const unknown = unknownIn(held);
 	const real = isReal && told.numbers ? tipsOf(own, pieces, told.numbers) : null;
 	return {
 		shape,
@@ -793,6 +842,7 @@ export function readFlow(model: RbxInstance): FlowMade | { problem: string } | n
 		pieces,
 		...(told.numbers ? { numbers: told.numbers } : {}),
 		...(real ? { real } : {}),
+		...(unknown ? { unknown } : {}),
 		own: model.children.filter((inst) => !kept.has(inst)),
 		...(pivot?.rotation && frame !== pivot ? { pivot: composeFrame(inverse(frame), pivot) } : {}),
 	};

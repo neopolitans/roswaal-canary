@@ -2,11 +2,14 @@
  * What a shape made of flat pieces is made from: a path with pieces along it,
  * a stack of rings with cloth between them, or a few plain blocks.
  *
- * A recipe is JSON, short enough to keep on what it made. Its numbers are
+ * A recipe is an object, or its JSON; what a Model keeps is that packed
+ * (`recipePack.ts`), short enough to send to everybody. Its numbers are
  * rounded before anything is drawn from them, so a preview, the place and a
  * recipe read back all start from the same ones. `readRecipe` takes anything
  * at all and answers a recipe the geometry can use, or why there is none.
  */
+
+import { isPacked, unpackRecipe } from "./recipePack.js";
 
 /** A recipe's version: raised when an older Roswaal could not read a newer one's. */
 export const RECIPE_VERSION = 1;
@@ -1418,7 +1421,7 @@ export function readRecipe(
 		let from = value;
 		if (typeof value === "string") {
 			try {
-				from = JSON.parse(value);
+				from = isPacked(value) ? unpackRecipe(value) : JSON.parse(value);
 			} catch {
 				return { problem: "The recipe is not JSON" };
 			}

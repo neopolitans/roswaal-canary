@@ -10,7 +10,7 @@
 import { heard, hint, keyFor, withKey } from "../../../../app/actions/keys.js";
 import { PLACE, VIEW } from "../../../../app/actions/place.js";
 import type { IconName } from "../../../../app/icons.jsx";
-import { ifKeyed } from "../../../../app/keyboardHere.js";
+import { ifKeyed, wordsHere } from "../../../../app/keyboardHere.js";
 import type { KeyPress } from "../../../../app/keys.js";
 import { TOOLS, type Tool } from "./tools.js";
 
@@ -87,7 +87,7 @@ const TOOL_HINT: Record<Exclude<Tool, "select">, string> = {
 	move: "drag an arrow to slide what is picked along it",
 	rotate: "drag a ring to turn what is picked about its pivot",
 	scale:
-		"drag a ball to resize: one part along its side, a model or several parts all together; Ctrl or Both sides moves both sides",
+		"drag a ball to resize: one part along its side, a model or several parts all together; {{Ctrl or }}Both Sides moves both sides at once",
 };
 
 const TOOL_ICON: Record<Tool, IconName> = {
@@ -115,7 +115,7 @@ function toolLook(id: Tool, view: ActionView): Look {
 			title: `${label}. Not while Edit Pivot is on: Move's arrows and Rotate's rings move and turn the pivot`,
 			disabled: true,
 		};
-	return { ...look, title: `${withKey(label, key)}: ${TOOL_HINT[id]}` };
+	return { ...look, title: `${withKey(label, key)}: ${wordsHere(TOOL_HINT[id])}` };
 }
 
 /** `look`, greyed with the reason while editing is off or nothing is picked. */

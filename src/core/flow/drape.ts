@@ -346,6 +346,7 @@ export class Draper {
 	done = (points?: LinePoints<readonly DrawnPoint[]>): LinePoints<PathPoint[]> => {
 		if (points) this.take(points);
 		this.seed = points?.seed ?? this.seed;
+		if (this.evenEnd(-1)) this.again();
 		let line = this.points();
 		const most = this.steps.length > 600 ? 2 : 4;
 		for (let pass = 0; pass < most && this.lift(line); pass++) {
@@ -416,6 +417,34 @@ export class Draper {
 		this.work();
 	}
 
+	/**
+	 * Where a line begins, or ends, on a sliver of something else, such as the
+	 * top of a ledge at the foot of a wall, it is taken to face there as it
+	 * does from then on: else its first piece or two are twisted. `way` 1 looks
+	 * from its start and -1 from its end. Whether there was such a sliver.
+	 */
+	private evenEnd(way: 1 | -1): boolean {
+		const { steps } = this;
+		const { smooth, step, wide } = this.size;
+		const most = Math.min(steps.length - 1, Math.ceil(Math.max(smooth, wide * 0.7) / step));
+		const at = (i: number) => steps[way > 0 ? i : steps.length - 1 - i];
+		const first = at(0)?.n;
+		if (!first) return false;
+		const then = at(most).n;
+		if (!then || dot(then, first) > 0.7) return false;
+		// All of the way from the one to the other: a steadied line turns between them by degrees.
+		let last = 0;
+		while (last < most && dot(at(last).n ?? first, then) <= 0.97) last++;
+		const level = dot(at(last).p, then);
+		for (let i = 0; i < last; i++) {
+			const one = at(i);
+			one.n = then;
+			// Nor does it come in from over the sliver: it begins level with where it goes on.
+			one.p = more(one.p, then, level - dot(one.p, then));
+		}
+		return true;
+	}
+
 	/** Goes back to the last of the points used up that is still as it was: steadied, the last few of a line may move each time. */
 	private backTo(points: readonly DrawnPoint[]): void {
 		const { raw } = this;
@@ -479,6 +508,7 @@ export class Draper {
 
 	/** Works out what is not settled of the first `n` steps, and settles what is far enough behind the last of them. */
 	private work(n = this.steps.length): void {
+		if (this.settled === 0) this.evenEnd(1);
 		this.settle(this.settled, n);
 		this.settled = Math.max(this.settled, n - 1 - this.behind);
 		this.keepOwn(n);

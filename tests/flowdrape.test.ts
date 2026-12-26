@@ -514,6 +514,28 @@ describe("strands laid by themselves", () => {
 		expect(drape(points, on, style).parted).toBeUndefined();
 		expect(drape(points, on, { ...hair, lie: "free" }).parted).toBeUndefined();
 	});
+	it.each([
+		["ribbon", { w0: 0.4, w1: 1.5, w2: 0.4 }],
+		["row of fins", { shape: "fin", w0: 0.5, w1: 1.7, w2: 0.5, thick: 0.45, piece: 0.5 }],
+	] as const)(
+		"has a %s begun and ended on a sliver of ledge face as the rest of it does",
+		(_, own) => {
+			const on = ground(block([0, 6, 0], [12, 12, 4]), block([0, 3, 2.65], [12, 6, 1.3]));
+			const points: DrawnPoint[] = [
+				{ p: [-4.1, 6, 2.4], n: UP },
+				{ p: [-4, 6, 2.1], n: UP },
+				...Array.from({ length: 80 }, (_, i) => ({
+					p: [-3.9 + i / 10, 6.1 + 0.8 * Math.sin((i / 79) * Math.PI), 2] as Vec,
+					n: [0, 0, 1] as Vec,
+				})),
+				{ p: [4.1, 6, 2.1], n: UP },
+				{ p: [4.2, 6, 2.4], n: UP },
+			];
+			const line = drape(points, on, { ...style, tip: 0, ...own });
+			// It leans on the ledge a little there, and is not laid on that.
+			for (const { n } of line) expect((n as Vec)[2]).toBeGreaterThan(0.25);
+		},
+	);
 	it("has fins stand on a wall above what juts out of it, and not lean on that", () => {
 		const on = ground(block([0, 6, 0], [12, 12, 4]), block([0, 3, 3], [12, 6, 2]));
 		const s: PathStyle = { ...style, shape: "fin", w0: 1.7, w1: 1.7, w2: 1.7, thick: 0.4, tip: 0 };

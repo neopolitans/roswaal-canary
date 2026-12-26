@@ -1476,7 +1476,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		const onKey = (e: KeyboardEvent) => {
 			const which = undoKey(e);
 			if (!which || !showingPage() || isTextEntry(e.target) || !placeHasKeys(e.target)) return;
-			if (document.querySelector('[role="dialog"]')) return;
+			if (document.querySelector('[role$="dialog"]')) return;
 			e.preventDefault();
 			step(which);
 		};
@@ -1595,7 +1595,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			const where = {
 				inTree: showingPage() && (inTree.current || (treeShown() && placeHasKeys(e.target))),
 				typing: isTextEntry(e.target),
-				dialog: document.querySelector('[role="dialog"]') !== null,
+				dialog: document.querySelector('[role$="dialog"]') !== null,
 				row,
 			};
 			if (!held || selected === null || !renameKey(e, where)) return;
@@ -2122,7 +2122,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		const where = {
 			keys: showingPage() && (inTree.current || placeHasKeys(e.target)),
 			typing: isTextEntry(e.target),
-			dialog: document.querySelector('[role="dialog"]') !== null,
+			dialog: document.querySelector('[role$="dialog"]') !== null,
 			picked: selection.items.length > 0,
 		};
 		if (!held || !deleteKey(e, where, isMac())) return;
@@ -2142,7 +2142,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		const action = pickedKey(e, {
 			keys: showingPage() && (inTree.current || placeHasKeys(e.target)),
 			typing: isTextEntry(e.target),
-			dialog: document.querySelector('[role="dialog"]') !== null,
+			dialog: document.querySelector('[role$="dialog"]') !== null,
 			picked: selection.items.length > 0,
 		});
 		if (!held || !action) return;

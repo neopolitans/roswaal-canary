@@ -50,7 +50,7 @@ const COVERS = [
 ].join(",");
 
 /** The row's own words under a dialog or a menu would be about what is behind it. */
-const IN_FRONT = '[role="dialog"], [role="menu"], dialog[open]';
+const IN_FRONT = '[role$="dialog"], [role="menu"], dialog[open]';
 
 /** How often the work is asked again while something in it moves or changes. */
 const ASK_MS = 120;

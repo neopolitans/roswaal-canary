@@ -118,7 +118,7 @@ export function listenKeys<K extends string>(
 		session.keysOut();
 		if (e.key === "Shift" && session.evened(true)) return;
 		const target = e.target instanceof Element ? e.target : null;
-		if (document.querySelector('[role="dialog"], [role="menu"], dialog[open]')) return;
+		if (document.querySelector('[role$="dialog"], [role="menu"], dialog[open]')) return;
 		const field = target?.closest("input, textarea, select, [contenteditable]");
 		// A slider and a tick take no letters: only their own keys are left to them.
 		const typed = field && !field.matches("input[type=range], input[type=checkbox]");

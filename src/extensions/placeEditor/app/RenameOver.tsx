@@ -49,7 +49,7 @@ export function RenameOver({ controller }: { controller: ViewportController }) {
 			// With its rows on screen, DataModel hears the key itself.
 			inTree: showing() && !treeShown() && placeHasKeys(e.target),
 			typing: isTextEntry(e.target),
-			dialog: document.querySelector('[role="dialog"]') !== null,
+			dialog: document.querySelector('[role$="dialog"]') !== null,
 			row: picked && { topLevel: picked.path.length < 2 },
 		};
 		if (!renameKey(e, where)) return;

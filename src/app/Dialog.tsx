@@ -16,6 +16,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import type { ShownLine } from "../core/lineDiff.js";
 import type { TreeEntry } from "./api.js";
 import { cx } from "./cx.js";
+import { entersFrom, keepTabIn } from "./dialogKeys.js";
 import { FolderPicker } from "./FolderPicker.jsx";
 import { Icon, type IconName } from "./icons.jsx";
 import { LAYER } from "./layers.js";
@@ -262,11 +263,15 @@ export function Dialog({ request, resolve }: PendingDialog) {
 	};
 	const live = request.kind === "form" ? request.live?.(given()) : undefined;
 	const input = useRef<HTMLInputElement>(null);
+	const box = useRef<HTMLDivElement>(null);
+	const danger = (request.kind === "confirm" || request.kind === "form") && !!request.danger;
 
 	useEffect(() => {
 		// Select rather than just focus, so typing replaces a suggested name.
 		input.current?.focus();
 		input.current?.select();
+		// The keys are the dialog's from the start, also where no answer is chosen for you.
+		if (!box.current?.contains(document.activeElement)) box.current?.focus();
 	}, []);
 
 	function cancel() {
@@ -299,6 +304,8 @@ export function Dialog({ request, resolve }: PendingDialog) {
 					`dialog-${tone}`,
 					request.kind === "choice" && "dialog-wide",
 				)}
+				ref={box}
+				tabIndex={-1}
 				role="dialog"
 				aria-modal="true"
 				aria-label={request.title}
@@ -308,10 +315,11 @@ export function Dialog({ request, resolve }: PendingDialog) {
 						e.preventDefault();
 						cancel();
 					}
-					if (e.key === "Enter") {
+					if (e.key === "Enter" && !e.nativeEvent.isComposing && entersFrom(e.target)) {
 						e.preventDefault();
 						accept();
 					}
+					if (e.key === "Tab" && keepTabIn(e.currentTarget, e.shiftKey)) e.preventDefault();
 				}}
 			>
 				<ModalHead
@@ -567,6 +575,10 @@ export function Dialog({ request, resolve }: PendingDialog) {
 							<>
 								<kbd>Enter</kbd> or <kbd>Esc</kbd> to close
 							</>
+						) : danger ? (
+							<>
+								<kbd>Esc</kbd> to cancel
+							</>
 						) : (
 							<>
 								<kbd>Enter</kbd> to confirm · <kbd>Esc</kbd> to cancel
@@ -574,7 +586,7 @@ export function Dialog({ request, resolve }: PendingDialog) {
 						)}
 					</span>
 					{request.kind !== "notice" && (
-						<button className="tb" onClick={cancel}>
+						<button className="tb" autoFocus={danger} onClick={cancel}>
 							Cancel
 						</button>
 					)}
@@ -591,13 +603,8 @@ export function Dialog({ request, resolve }: PendingDialog) {
 						))}
 					{request.kind !== "choice" && (
 						<button
-							className={cx(
-								"tb primary",
-								(request.kind === "confirm" || request.kind === "form") &&
-									request.danger &&
-									"danger",
-							)}
-							autoFocus={request.kind !== "prompt"}
+							className={cx("tb primary", danger && "danger")}
+							autoFocus={request.kind !== "prompt" && !danger}
 							disabled={live?.ready === false}
 							onClick={accept}
 						>

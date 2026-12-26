@@ -49,7 +49,7 @@ export function controlsPage(): DocPage {
 								rows: [
 									[
 										"`Shift` + `Space`, `F1`",
-										"Find an Action: say what you want to do, and press Enter. **Keys** in Settings changes this and every other key",
+										"Find an Action: say what you want to do, or the setting you want, and press Enter. **Keys** in Settings changes this and every other key",
 									],
 									["`Ctrl` + `Z`", "Undo"],
 									["`Ctrl` + `Shift` + `Z`, `Ctrl` + `Y`", "Redo"],
@@ -158,7 +158,7 @@ export function controlsPage(): DocPage {
 									],
 									[
 										"The search button beside **Contents**, in these pages",
-										"Search the docs{{, as `Ctrl` + `K` does}}",
+										"Search the Docs{{, as `Ctrl` + `K` does}}",
 									],
 								],
 							},
@@ -173,7 +173,7 @@ export function controlsPage(): DocPage {
 					},
 				],
 			},
-			{ t: "h", level: 2, text: "Show keys" },
+			{ t: "h", level: 2, text: "Show Keys" },
 			{
 				t: "p",
 				text:
@@ -186,8 +186,8 @@ export function controlsPage(): DocPage {
 				t: "table",
 				head: ["Press", "What it does"],
 				rows: [
-					["`?`, or **Show keys** in Roswaal's menu", "Shows them all the time, or as before"],
-					["**Settings → Workspace → Show keys**", "Off, While held or Always, and which corner"],
+					["`?`, or **Show Keys** in Roswaal's menu", "Shows them all the time, or as before"],
+					["**Settings → Workspace → Show Keys**", "Off, While held or Always, and which corner"],
 				],
 			},
 			{ t: "h", level: 2, text: "Aligning" },

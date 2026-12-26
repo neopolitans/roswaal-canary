@@ -91,7 +91,8 @@ export const VIEW = actions("place", {
 	},
 	space: {
 		also: ["sculpt"],
-		name: "Object or world axes",
+		name: "Object or World Axes",
+		say: "Object or world axes",
 		icon: "vpGlobe",
 		words: ["Global", "Object", "local", "world", "axes"],
 		keys: ["Ctrl+L"],
@@ -143,21 +144,21 @@ export const HOLD = actions("place", {
 		also: ["sculpt", "sketch"],
 	},
 	rise: {
-		name: "Down and up",
+		name: "Down and Up",
 		icon: "vpGlobe",
 		keys: ["Q", "E"],
 		held: true,
 		also: ["sculpt", "sketch"],
 	},
 	quarter: {
-		name: "Turn it a quarter, dragging",
+		name: "Turn It a Quarter, Dragging",
 		icon: "vpRotate",
 		keys: ["R"],
 		held: true,
 		loose: ["shift"],
 	},
 	tilt: {
-		name: "Tilt it a quarter, dragging",
+		name: "Tilt It a Quarter, Dragging",
 		icon: "vpRotate",
 		keys: ["T"],
 		held: true,
@@ -175,7 +176,7 @@ export function flyCode(code: string): string | null {
 
 export const TILE = actions("tile", {
 	make: {
-		name: "Make them",
+		name: "Make Them",
 		icon: "check",
 		words: ["done", "finish"],
 		keys: ["Enter"],

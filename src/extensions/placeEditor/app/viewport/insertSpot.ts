@@ -3,7 +3,7 @@
  * the camera, as Studio's does. On the view's centre ray, `INSERT_DISTANCE`
  * studs out; or, where a part or Terrain is nearer along it, against that,
  * the new one's box set out from the face so it sits on a floor or stands
- * off a wall. With the Move snap on, the centre keeps to its step, but not off the
+ * off a wall. With the Move Snap on, the centre keeps to its step, but not off the
  * face it rests on.
  *
  * Apart from the controller, so the maths can be tested without a view.
@@ -27,7 +27,7 @@ export const AIMED_REACH = 4000;
 /**
  * The centre of a new part, or a model's box, of `size` (studs, X Y Z, square to the world)
  * put in front of a camera at `eye` looking along `forward` (unit length).
- * `hit` is the first part the ray meets, if any; `snap` the Move snap's
+ * `hit` is the first part the ray meets, if any; `snap` the Move Snap's
  * step, 0 with it off. `reach` is how far off `hit` may be to rest on it:
  * past INSERT_DISTANCE (AIMED_REACH), the ray is one a press aimed, from the
  * 3D view's menu, and what it meets is where it goes, whatever its size.

@@ -1,4 +1,4 @@
-/* Show keys: what can be held or pressed, over the work. See ShowKeys.tsx,
+/* Show Keys: what can be held or pressed, over the work. See ShowKeys.tsx,
    which places it. Solid, as every card over the grid and the 3D view. */
 .show-keys {
 	position: fixed;

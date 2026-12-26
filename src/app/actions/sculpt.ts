@@ -3,9 +3,10 @@
 import { type Action, actions } from "./action.js";
 
 const SHARED = {
-	rub: { name: "Rub out", icon: "shapesRub", words: ["erase", "rubber", "delete"], keys: ["X"] },
+	rub: { name: "Rub Out", icon: "shapesRub", words: ["erase", "rubber", "delete"], keys: ["X"] },
 	look: {
-		name: "Turn the view with any drag",
+		name: "Turn the View with Any Drag",
+		say: "Turn the view with any drag",
 		icon: "vpGlobe",
 		words: ["View", "orbit"],
 		keys: [],
@@ -18,7 +19,7 @@ const SHARED = {
 	},
 	colour: { name: "Colours", icon: "palette", words: ["color", "paint"], keys: ["C"] },
 	bare: {
-		name: "Hide the tools",
+		name: "Hide the Tools",
 		icon: "eyeOff",
 		words: ["clean view", "hide the interface"],
 		keys: ["H"],
@@ -66,7 +67,8 @@ export const SCULPT = actions(
 			keys: [],
 		},
 		square: {
-			name: "Look square at the grid",
+			name: "Look Square at the Grid",
+			say: "Look square at the grid",
 			icon: "vpAxes",
 			words: ["front", "straight on"],
 			keys: ["O"],
@@ -108,20 +110,21 @@ export const SKETCH = actions(
 		wash: { name: "Wash", icon: "sketchWash", words: ["watercolour", "paint"], keys: ["9"] },
 		rub: SHARED.rub,
 		on: {
-			name: "3D, paper or surface",
+			name: "3D, Paper or Surface",
 			icon: "layers",
 			words: ["draw on", "paper", "air"],
 			keys: ["G"],
 		},
-		flat: { name: "Next plane, in 3D", icon: "tileGrid", words: ["plane"], keys: ["P"] },
+		flat: { name: "Next Plane, in 3D", icon: "tileGrid", words: ["plane"], keys: ["P"] },
 		square: {
-			name: "Look square at it",
+			name: "Look Square at It",
+			say: "Look square at it",
 			icon: "vpAxes",
 			words: ["front", "straight on"],
 			keys: ["O"],
 		},
 		hidden: {
-			name: "Hide the sketches",
+			name: "Hide the Sketches",
 			icon: "eyeOff",
 			words: ["show the sketches"],
 			keys: ["I"],

@@ -110,13 +110,13 @@ export function DocsSearch({ index, recent, initial = "", onPick, onClose }: Doc
 				if (e.target === e.currentTarget) onClose();
 			}}
 		>
-			<div className="docs-palette" role="dialog" aria-label="Search the docs">
+			<div className="docs-palette" role="dialog" aria-label="Search the Docs">
 				<div className="docs-palette-field">
 					<Icon name="search" size={14} />
 					<input
 						ref={field}
 						value={query}
-						placeholder="Search the docs"
+						placeholder="Search the Docs"
 						autoComplete="off"
 						onChange={(e) => setQuery(e.target.value)}
 						onKeyDown={(e) => {

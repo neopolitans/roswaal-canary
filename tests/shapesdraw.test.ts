@@ -683,7 +683,7 @@ it("hears its numbers by their place, where a keyboard types another sign there"
 	expect(shapeKey({ ...none, key: "1", code: "Digit1" })).toBe("pick");
 });
 
-it("gives Show keys what the tool in hand does, once each", () => {
+it("gives Show Keys what the tool in hand does, once each", () => {
 	const holding = { mods: [], codes: [], typed: [], buttons: 0 };
 	const ask = { hand: "mouse" as const, mac: false, holding, dropping: null, typing: false };
 	const said = pick(shapeGestures("draw", ask), holding, 5).hints.map(({ say }) => say);

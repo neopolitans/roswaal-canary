@@ -64,7 +64,7 @@ import { ErrorBoundary } from "./ErrorBoundary.jsx";
 import { isChanged, type SettingValue, useExtension } from "./extensionSettings.js";
 import { Icon } from "./icons.jsx";
 import { KeysPage } from "./KeysPage.jsx";
-import { keyboardHere, useKeyboardHere } from "./keyboardHere.js";
+import { useKeyboardHere } from "./keyboardHere.js";
 import { BundledNotices, LicenceDetail } from "./LicenceView.jsx";
 import { LAYER } from "./layers.js";
 import { MenuRowSetting } from "./MenuRowSetting.jsx";
@@ -90,44 +90,34 @@ import {
 } from "./preferences.js";
 import { RobloxAccountPage } from "./RobloxAccountPage.jsx";
 import { StepSlider } from "./StepSlider.jsx";
+import {
+	CANVAS,
+	extensionsFor,
+	type Keeper,
+	NODES,
+	openingPage,
+	PAGES,
+	type PageId,
+	type SettingsScope,
+	settingsPages,
+	type TabId,
+} from "./settingsList.js";
 import { readSettingsPage, rememberSettingsPage } from "./settingsPageKept.js";
-import { Group, matches, Row, Search, Toggle } from "./settingsParts.jsx";
+import {
+	choice,
+	either,
+	Group,
+	ListedGroups,
+	matches,
+	onOff,
+	Row,
+	Search,
+	SHOWN,
+	Toggle,
+} from "./settingsParts.jsx";
 import { BUILTIN_THEMES } from "./theme.js";
 
 export { matches } from "./settingsParts.jsx";
-
-/** Where a page's settings are kept, which the list is grouped by. */
-type Keeper = "project" | "browser" | "about";
-
-const PAGES = [
-	{ id: "compiling", title: "Compiling", keeper: "project" },
-	{ id: "packs", title: "Node packs", keeper: "project" },
-	{ id: "roblox", title: "Roblox account", keeper: "browser" },
-	{ id: "keys", title: "Keys", keeper: "browser" },
-	{ id: "canvas", title: "Canvas", keeper: "browser" },
-	{ id: "nodes", title: "Nodes", keeper: "browser" },
-	{ id: "workspace", title: "Workspace", keeper: "browser" },
-	// Editing a place: Workspace's DataModel switches and Graphics' Selection, until 1.1.0-rc.25.
-	{ id: "placeEditor", title: "Editing places", keeper: "browser" },
-	{ id: "themes", title: "Themes", keeper: "browser" },
-	{ id: "docs", title: "Docs", keeper: "browser" },
-	{ id: "experimental", title: "Experimental", keeper: "browser" },
-	{ id: "made", title: "How Roswaal is made", keeper: "about" },
-	{ id: "licences", title: "Licences", keeper: "about" },
-] as const satisfies readonly { id: string; title: string; keeper: Keeper }[];
-
-type PageId = (typeof PAGES)[number]["id"];
-
-/**
- * A page in the list: one of the editor's own, an extension's own page
- * (`ext:placeEditor`), or a page an extension adds (`ext:placeEditor:scene`).
- */
-type TabId = PageId | `ext:${string}`;
-
-/** The extensions a window lists: the editor's. Node Design and the docs touch none yet. */
-function extensionsFor(scope: SettingsScope): readonly ExtensionManifest[] {
-	return scope === "editor" ? EXTENSIONS : [];
-}
 
 /** What the list of pages says over each group of them. */
 const KEEPERS: Record<Keeper, { title: string; sub?: string }> = {
@@ -135,38 +125,6 @@ const KEEPERS: Record<Keeper, { title: string; sub?: string }> = {
 	browser: { title: "This browser" },
 	about: { title: "About" },
 };
-
-/**
- * The pages a window offers. The editor has a project, and so has the
- * project's pages; Node Design has none to change. The docs have only what
- * changes how they read -- the theme and the docs' own -- and say where the
- * rest is.
- */
-const OFFERED: Record<SettingsScope, readonly PageId[]> = {
-	editor: PAGES.map((page) => page.id),
-	designer: [
-		"keys",
-		"canvas",
-		"nodes",
-		"workspace",
-		"themes",
-		"docs",
-		"experimental",
-		"made",
-		"licences",
-	],
-	docs: ["themes", "docs", "made", "licences"],
-};
-
-/** Where Settings opens: a page, a setting marked on it, or something looked for. */
-export interface SettingsAt {
-	tab?: string;
-	mark?: string;
-	look?: string;
-}
-
-/** Which window Settings is open in. */
-export type SettingsScope = "editor" | "designer" | "docs";
 
 export interface SettingsPanelProps {
 	/**
@@ -181,7 +139,7 @@ export interface SettingsPanelProps {
 	onPrefs: (patch: Partial<Preferences>) => void;
 	onClose: () => void;
 	/** Which page to open on. The one last open in this browser, otherwise. */
-	initialTab?: PageId;
+	initialTab?: string;
 	/**
 	 * A setting to open at and mark, by its Row's `setting`: what a Read-only
 	 * button points to. It stays open until the user taps out of it.
@@ -195,45 +153,6 @@ export interface SettingsPanelProps {
 	scope?: SettingsScope;
 	/** The editor's address, for the docs' note saying the rest is there. */
 	editorHref?: string;
-}
-
-/** The pages a window offers, in order: its scope's, less the project's where there is none. */
-export function settingsPages(
-	scope: SettingsScope,
-	hasProject: boolean,
-	keyboard = keyboardHere(),
-) {
-	return PAGES.filter(
-		(page) =>
-			OFFERED[scope].includes(page.id) &&
-			(page.keeper !== "project" || hasProject) &&
-			// With no keyboard there is nothing on it to press.
-			(page.id !== "keys" || keyboard),
-	);
-}
-
-/**
- * The page Settings opens on: the one asked for, or the one last open, or the
- * first. One this window does not offer -- the project's in Node Design, an
- * extension's page since renamed -- is passed over.
- */
-export function openingPage(
-	scope: SettingsScope,
-	hasProject: boolean,
-	asked: string | undefined,
-	last: string | null,
-): TabId {
-	const offered = settingsPages(scope, hasProject);
-	const ids = new Set<string>(offered.map((page) => page.id));
-	for (const manifest of extensionsFor(scope)) {
-		ids.add(`ext:${manifest.id}`);
-		for (const page of manifest.pages) ids.add(`ext:${manifest.id}:${page.id}`);
-	}
-	return (
-		([asked, last].find((id) => id && ids.has(id)) as TabId | undefined) ??
-		// Keys leads Node Design's list, and is seldom what is wanted first.
-		offered.filter((page) => page.id !== "keys")[0].id
-	);
 }
 
 const storage = typeof localStorage === "undefined" ? undefined : localStorage;
@@ -268,11 +187,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
 		panel.current
 			?.querySelector('.settings-link[aria-current="page"]')
 			?.scrollIntoView({ block: "nearest", inline: "nearest" });
-		if (!props.mark) return;
-		const row = panel.current?.querySelector<HTMLElement>(`[data-setting="${props.mark}"]`);
-		if (!row) return;
-		row.classList.add("setting-marked");
-		row.scrollIntoView({ block: "center" });
+		return props.mark && panel.current ? markSetting(panel.current, props.mark) : undefined;
 		// biome-ignore lint/correctness/useExhaustiveDependencies: on opening only.
 	}, []);
 
@@ -444,6 +359,27 @@ export function SettingsPanel(props: SettingsPanelProps) {
 			</div>
 		</div>
 	);
+}
+
+/** How long a page's own rows may take to load and still be marked, in milliseconds. */
+const MARK_WITHIN_MS = 4000;
+
+/** Brings setting `id` into view and marks it, as soon as it is drawn: some rows load after their page. */
+function markSetting(panel: HTMLElement, id: string): () => void {
+	const mark = () => {
+		const row = panel.querySelector<HTMLElement>(`[data-setting="${CSS.escape(id)}"]`);
+		row?.classList.add("setting-marked");
+		row?.scrollIntoView({ block: "center" });
+		return row !== null;
+	};
+	if (mark()) return () => undefined;
+	const drawn = new MutationObserver(() => mark() && drawn.disconnect());
+	drawn.observe(panel, { childList: true, subtree: true });
+	const enough = setTimeout(() => drawn.disconnect(), MARK_WITHIN_MS);
+	return () => {
+		clearTimeout(enough);
+		drawn.disconnect();
+	};
 }
 
 /**
@@ -857,238 +793,67 @@ function NodePackSettings({
 
 function CanvasSettings({ prefs, onPrefs }: SettingsPanelProps) {
 	return (
-		<Page id="canvas" note="How graphs look and move.">
-			<Group title="The grid">
-				<Row
-					label="Grid"
-					help={GRID_PATTERNS.find((g) => g.value === prefs.gridPattern)?.what ?? ""}
-				>
-					<div className="segmented">
-						{GRID_PATTERNS.map((g) => (
-							<button
-								key={g.value}
-								className={prefs.gridPattern === g.value ? "on" : ""}
-								title={g.what}
-								onClick={() => onPrefs({ gridPattern: g.value })}
-							>
-								{g.label}
-							</button>
-						))}
-					</div>
-				</Row>
-
-				<Row
-					label="Grid contrast"
-					help={GRID_CONTRASTS.find((g) => g.value === prefs.gridContrast)?.what ?? ""}
-				>
-					<div className="segmented">
-						{GRID_CONTRASTS.map((g) => (
-							<button
-								key={g.value}
-								className={prefs.gridContrast === g.value ? "on" : ""}
-								title={g.what}
-								onClick={() => onPrefs({ gridContrast: g.value })}
-							>
-								{g.label}
-							</button>
-						))}
-					</div>
-				</Row>
-			</Group>
-
-			<Group title="Wires and nodes">
-				<Row
-					label="Wire shape"
-					help={WIRE_STYLES.find((w) => w.style === prefs.wireStyle)?.what ?? ""}
-				>
-					<div className="segmented">
-						{WIRE_STYLES.map((w) => (
-							<button
-								key={w.style}
-								className={prefs.wireStyle === w.style ? "on" : ""}
-								title={w.what}
-								onClick={() => onPrefs({ wireStyle: w.style })}
-							>
-								{w.label}
-							</button>
-						))}
-					</div>
-				</Row>
-
-				<Row
-					label="Wires under nodes"
-					help={
-						prefs.underpassShown ? "Shown faint and dashed." : "Hidden where a node covers them."
-					}
-				>
-					<div className="segmented">
-						<button
-							className={prefs.underpassShown ? "on" : ""}
-							onClick={() => onPrefs({ underpassShown: true })}
-						>
-							Dashed
-						</button>
-						<button
-							className={!prefs.underpassShown ? "on" : ""}
-							onClick={() => onPrefs({ underpassShown: false })}
-						>
-							Hidden
-						</button>
-					</div>
-				</Row>
-
-				<Row label="Node corners" help="Getters and reroutes keep their own shape.">
-					<div className="segmented">
-						<button
-							className={prefs.roundedNodes ? "on" : ""}
-							onClick={() => onPrefs({ roundedNodes: true })}
-						>
-							Rounded
-						</button>
-						<button
-							className={!prefs.roundedNodes ? "on" : ""}
-							onClick={() => onPrefs({ roundedNodes: false })}
-						>
-							Square
-						</button>
-					</div>
-				</Row>
-			</Group>
-
-			<Group title="Moving around">
-				<Row
-					label="Scrolling"
-					help={WHEEL_CHOICES.find((c) => c.value === prefs.wheel)?.what ?? ""}
-				>
-					<div className="segmented">
-						{WHEEL_CHOICES.map((c) => (
-							<button
-								key={c.value}
-								className={prefs.wheel === c.value ? "on" : ""}
-								title={c.what}
-								onClick={() => onPrefs({ wheel: c.value })}
-							>
-								{c.label}
-							</button>
-						))}
-					</div>
-				</Row>
-				<Row
-					label="Flip horizontal camera controls"
-					help="Swiping sideways turns the camera the other way."
-				>
-					<Toggle
-						on={prefs.flipOrbitX}
-						onChange={(on) => onPrefs({ flipOrbitX: on })}
-						label={prefs.flipOrbitX ? "On" : "Off"}
-					/>
-				</Row>
-				<Row
-					label="Flip vertical camera controls"
-					help="Swiping up or down tilts the camera the other way."
-				>
-					<Toggle
-						on={prefs.flipOrbitY}
-						onChange={(on) => onPrefs({ flipOrbitY: on })}
-						label={prefs.flipOrbitY ? "On" : "Off"}
-					/>
-				</Row>
-			</Group>
+		<Page id={CANVAS.id} note={CANVAS.note}>
+			<ListedGroups
+				page={CANVAS}
+				controls={{
+					gridPattern: choice(GRID_PATTERNS, prefs.gridPattern, (gridPattern) =>
+						onPrefs({ gridPattern }),
+					),
+					gridContrast: choice(GRID_CONTRASTS, prefs.gridContrast, (gridContrast) =>
+						onPrefs({ gridContrast }),
+					),
+					wireStyle: choice(WIRE_STYLES, prefs.wireStyle, (wireStyle) => onPrefs({ wireStyle })),
+					underpassShown: {
+						...either(["Dashed", "Hidden"], prefs.underpassShown, (underpassShown) =>
+							onPrefs({ underpassShown }),
+						),
+						help: prefs.underpassShown
+							? "Shown faint and dashed."
+							: "Hidden where a node covers them.",
+					},
+					roundedNodes: either(["Rounded", "Square"], prefs.roundedNodes, (roundedNodes) =>
+						onPrefs({ roundedNodes }),
+					),
+					wheel: choice(WHEEL_CHOICES, prefs.wheel, (wheel) => onPrefs({ wheel })),
+					flipOrbitX: onOff(prefs.flipOrbitX, (flipOrbitX) => onPrefs({ flipOrbitX })),
+					flipOrbitY: onOff(prefs.flipOrbitY, (flipOrbitY) => onPrefs({ flipOrbitY })),
+				}}
+			/>
 		</Page>
 	);
 }
 
 function NodeSettings({ prefs, onPrefs }: SettingsPanelProps) {
 	return (
-		<Page id="nodes" note="How nodes look, and how new ones start.">
-			<Group title="Names">
-				<Row label="Long names" help="Shorten them, or widen the node to fit.">
-					<div className="segmented">
-						<button
-							className={!prefs.wideNodes ? "on" : ""}
-							onClick={() => onPrefs({ wideNodes: false })}
-						>
-							Shorten
-						</button>
-						<button
-							className={prefs.wideNodes ? "on" : ""}
-							onClick={() => onPrefs({ wideNodes: true })}
-						>
-							Widen
-						</button>
-					</div>
-				</Row>
-			</Group>
-
-			<Group title="Class icons">
-				<Row label="On nodes" help="On nodes that name a class, such as Get Service.">
-					<Toggle
-						on={prefs.nodeClassIcons}
-						onChange={(on) => onPrefs({ nodeClassIcons: on })}
-						label={prefs.nodeClassIcons ? "Shown" : "Hidden"}
-					/>
-				</Row>
-				<Row label="In class pickers" help="Beside each class's name.">
-					<Toggle
-						on={prefs.pickerClassIcons}
-						onChange={(on) => onPrefs({ pickerClassIcons: on })}
-						label={prefs.pickerClassIcons ? "Shown" : "Hidden"}
-					/>
-				</Row>
-			</Group>
-
-			<Group title="New nodes">
-				<Row label="Logic" help="Brackets on a new And, Or, Not or comparison.">
-					<div className="segmented">
-						<button
-							className={!prefs.logicParens ? "on" : ""}
-							onClick={() => onPrefs({ logicParens: false })}
-						>
-							None
-						</button>
-						<button
-							className={prefs.logicParens ? "on" : ""}
-							onClick={() => onPrefs({ logicParens: true })}
-						>
-							Brackets
-						</button>
-					</div>
-				</Row>
-
-				<Row label="Cast" help="What a new Cast shows.">
-					<div className="segmented">
-						<button
-							className={!prefs.castNames ? "on" : ""}
-							onClick={() => onPrefs({ castNames: false })}
-						>
-							::
-						</button>
-						<button
-							className={prefs.castNames ? "on" : ""}
-							onClick={() => onPrefs({ castNames: true })}
-						>
-							Name
-						</button>
-					</div>
-				</Row>
-
-				<Row label="Concatenate" help="How a new Concatenate joins text.">
-					<div className="segmented">
-						<button
-							className={!prefs.concatInterpolate ? "on" : ""}
-							onClick={() => onPrefs({ concatInterpolate: false })}
-						>
-							With ..
-						</button>
-						<button
-							className={prefs.concatInterpolate ? "on" : ""}
-							onClick={() => onPrefs({ concatInterpolate: true })}
-						>
-							{"As `{text}`"}
-						</button>
-					</div>
-				</Row>
-			</Group>
+		<Page id={NODES.id} note={NODES.note}>
+			<ListedGroups
+				page={NODES}
+				controls={{
+					wideNodes: either(["Shorten", "Widen"], !prefs.wideNodes, (shorten) =>
+						onPrefs({ wideNodes: !shorten }),
+					),
+					nodeClassIcons: onOff(
+						prefs.nodeClassIcons,
+						(nodeClassIcons) => onPrefs({ nodeClassIcons }),
+						SHOWN,
+					),
+					pickerClassIcons: onOff(
+						prefs.pickerClassIcons,
+						(pickerClassIcons) => onPrefs({ pickerClassIcons }),
+						SHOWN,
+					),
+					logicParens: either(["None", "Brackets"], !prefs.logicParens, (none) =>
+						onPrefs({ logicParens: !none }),
+					),
+					castNames: either(["::", "Name"], !prefs.castNames, (sign) =>
+						onPrefs({ castNames: !sign }),
+					),
+					concatInterpolate: either(["With ..", "As `{text}`"], !prefs.concatInterpolate, (dots) =>
+						onPrefs({ concatInterpolate: !dots }),
+					),
+				}}
+			/>
 		</Page>
 	);
 }
@@ -1153,9 +918,9 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 			</Group>
 
 			{keyed && (
-				<Group title="Show keys">
+				<Group title="Show Keys">
 					<Row
-						label="Show keys"
+						label="Show Keys"
 						help={SHOW_KEYS_CHOICES.find((c) => c.value === prefs.showKeys)?.what ?? ""}
 						setting="showKeys"
 					>
@@ -2205,7 +1970,7 @@ function ColourSetting({
 }) {
 	const { query, page } = useContext(Search);
 	const Editor = useMemo(() => lazy(load), [load]);
-	if (query && !page && !matches(query, decl.title, decl.help)) return null;
+	if (query && !page && !matches(query, decl.title, decl.help, ...(decl.words ?? []))) return null;
 	return (
 		<div className="setting setting--colours" data-setting={decl.key}>
 			<ErrorBoundary what={decl.title}>
@@ -2253,7 +2018,13 @@ function DeclaredSetting({
 		);
 	if (decl.type === "colours")
 		return (
-			<Row label={decl.title} help={decl.help} detail={decl.detail}>
+			<Row
+				label={decl.title}
+				help={decl.help}
+				detail={decl.detail}
+				setting={decl.key}
+				words={decl.words}
+			>
 				<ColourSwatches
 					dropper={false}
 					swatches={decl.swatches(values)}
@@ -2286,6 +2057,8 @@ function DeclaredSetting({
 			label={decl.title}
 			help={decl.help}
 			detail={detail}
+			setting={decl.key}
+			words={decl.words}
 			changed={isChanged(decl, value)}
 			onReset={onReset}
 			resetTitle={`Reset to ${resetTo}`}

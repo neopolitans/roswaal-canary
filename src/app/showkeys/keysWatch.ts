@@ -1,5 +1,5 @@
 /**
- * What Show keys shows, and for how long: `HeldInputs` and the surface's
+ * What Show Keys shows, and for how long: `HeldInputs` and the surface's
  * gestures in, one small view out. No page and no React, so its timing can be
  * tested: `ShowKeys.tsx` gives it the events and draws what it says.
  *
@@ -128,7 +128,7 @@ export class KeysWatch {
 		this.note();
 	}
 
-	/** Says something that is not a gesture of the surface's: Show keys turned on. */
+	/** Says something that is not a gesture of the surface's: Show Keys turned on. */
 	say(gesture: Gesture): void {
 		this.pressed = { gesture, until: Date.now() + SAID_MS };
 		this.update();

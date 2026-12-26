@@ -40,6 +40,8 @@ import { usePreferenceSync } from "./preferenceSync.js";
 import { type Preferences, readPreferences, writePreferences } from "./preferences.js";
 import { SiteBanner } from "./previewBuild.jsx";
 import { SettingsPanel } from "./SettingsPanel.jsx";
+import { settingsHere } from "./settingsHere.js";
+import type { SettingsAt } from "./settingsList.js";
 import { applyChrome, applyTheme, findTheme } from "./theme.js";
 import { WindowMark } from "./WindowMark.jsx";
 
@@ -57,6 +59,7 @@ export function DocsPage() {
 	const [slug, setSlug] = useState<string | undefined>(slugFromHash);
 	const [prefs, setPrefs] = useState<Preferences>(readPreferences);
 	const [settingsOpen, setSettingsOpen] = useState(false);
+	const [settingsAt, setSettingsAt] = useState<SettingsAt | undefined>();
 	// The contents, over the page, on a screen too narrow for both.
 	const [navOpen, setNavOpen] = useState(false);
 	// Presses of the header's search button. See `searchRequest`.
@@ -109,7 +112,11 @@ export function DocsPage() {
 
 	useOffers(() =>
 		windowOffers("docs", {
-			onSettings: () => setSettingsOpen(true),
+			onSettings: (at) => {
+				setSettingsAt(at);
+				setSettingsOpen(true);
+			},
+			settings: () => settingsHere("docs", prefs),
 			onKeys: () => setSettingsOpen(true),
 			onProjects: () => setIntroOpen(true),
 			onNewProject: () => void newProjectInEditor(),
@@ -146,14 +153,14 @@ export function DocsPage() {
 						<button
 							className="tb docs-search-field"
 							title={hint(DOCS.find.name, DOCS.find)}
-							aria-label="Search the docs"
+							aria-label="Search the Docs"
 							onClick={() => {
 								setNavOpen(false);
 								setSearches((n) => n + 1);
 							}}
 						>
 							<Icon name="search" size={14} />
-							<span className="docs-search-label">Search the docs</span>
+							<span className="docs-search-label">Search the Docs</span>
 							{keyed && <kbd>Ctrl K</kbd>}
 						</button>
 					</ToolGroup>
@@ -229,8 +236,13 @@ export function DocsPage() {
 				<SettingsPanel
 					prefs={prefs}
 					onPrefs={updatePrefs}
-					onClose={() => setSettingsOpen(false)}
-					initialTab="docs"
+					onClose={() => {
+						setSettingsOpen(false);
+						setSettingsAt(undefined);
+					}}
+					initialTab={settingsAt?.tab ?? "docs"}
+					mark={settingsAt?.mark}
+					look={settingsAt?.look}
 					scope="docs"
 					editorHref={pageHref("editor")}
 				/>

@@ -250,10 +250,12 @@ import { setRobloxStatus } from "./robloxAccount.js";
 import { setRoswaalObjectsOn, setSketchbookEffectOn } from "./roswaalObjectsOn.jsx";
 import { SelectionBar } from "./SelectionBar.jsx";
 import { previewSelection } from "./SelectionPreview.jsx";
-import { type SettingsAt, SettingsPanel } from "./SettingsPanel.jsx";
+import { SettingsPanel } from "./SettingsPanel.jsx";
 import { type FileProblem, forgetDraft, type LiveResult, SourceView } from "./SourceView.jsx";
 import { type MapProblem, StatusPanel, type StatusPanelProps } from "./StatusPanel.jsx";
 import { SaveQueue } from "./saveQueue.js";
+import { settingsHere } from "./settingsHere.js";
+import type { SettingsAt } from "./settingsList.js";
 import { isStaleBuild, STALE_BUILD_MESSAGE } from "./staleBuild.js";
 import { sideKey, store, tabKey, useDocuments, useEditor, useOutline } from "./store.js";
 import { showToast, Toasts } from "./Toast.jsx";
@@ -716,7 +718,7 @@ export function App() {
 			placeViewOpen && viewport ? viewport.insertSpot(size, aim) : null,
 		[viewport, placeViewOpen],
 	);
-	// And what Duplicate's copy above keeps to: the view's Move snap.
+	// And what Duplicate's copy above keeps to: the view's Move Snap.
 	const copyAbove = useCallback(
 		() => (placeViewOpen && viewport ? viewport.copyAbove() : null),
 		[viewport, placeViewOpen],
@@ -4187,14 +4189,15 @@ export function App() {
 	/** What can be done now, for the search for an action. */
 	const offersNow = (): Offers => ({
 		...windowOffers("editor", {
-			onSettings: (look) => {
-				setSettingsAt(look ? { look } : undefined);
+			onSettings: (at) => {
+				setSettingsAt(at);
 				setSettingsOpen(true);
 			},
 			onKeys: () => {
 				setSettingsAt({ tab: "keys" });
 				setSettingsOpen(true);
 			},
+			settings: () => settingsHere("editor", prefs),
 			onProjects: openIntro,
 			onNewProject: () => void newProject(),
 			onDocs: (look = "") => {

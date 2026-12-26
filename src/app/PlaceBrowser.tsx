@@ -557,7 +557,7 @@ export interface PlaceBrowserProps {
 	 * not open.
 	 */
 	placeInFront?: (size: readonly number[], aim?: InsertAim) => Promise<number[] | null>;
-	/** What a copy above keeps to, the Move snap's step, while the 3D view is open (`placeDuplicate.ts`). */
+	/** What a copy above keeps to, the Move Snap's step, while the 3D view is open (`placeDuplicate.ts`). */
 	copyAbove?: () => Above | null;
 	/** No one sees it: it runs what the 3D view asks of the tree (`PlaceBrowserBehind`). */
 	behind?: boolean;
@@ -1527,7 +1527,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	// Whether the rows have the keys: the last click or focus went to them.
 	// They take no focus themselves, so there is none to ask.
 	const inTree = useRef(false);
-	// What Show keys says of the rows, while the pointer is over them.
+	// What Show Keys says of the rows, while the pointer is over them.
 	const keysSaid = useRef<(ask: Ask) => Gesture[]>(() => []);
 	keysSaid.current = (ask) => {
 		const { items } = selection;

@@ -33,7 +33,7 @@ describe("a person's own words", () => {
 		["get rid of this", "Delete"],
 		["make it bigger", "Scale"],
 		["turn it", "Rotate"],
-		["erase", "Rub out"],
+		["erase", "Rub Out"],
 		["array", "Tile"],
 		["Bring it near", "Focus"],
 		["show everything", "Fit All"],
@@ -88,7 +88,7 @@ describe("what comes with it", () => {
 		expect(first("transparency 0.5")).toMatchObject({ name: "Transparency 0.5", value: 0.5 });
 		expect(first("transparency 50%")).toMatchObject({ value: 0.5 });
 		expect(first("make it 30 see-through")).toMatchObject({ value: 0.3 });
-		expect(first("move snap 2")).toMatchObject({ name: "Move snap 2", value: 2 });
+		expect(first("move snap 2")).toMatchObject({ name: "Move Snap 2", value: 2 });
 		expect(first("rotate snap 900")).toMatchObject({ value: 180 });
 		expect(first("transparency")?.value).toBeUndefined();
 	});

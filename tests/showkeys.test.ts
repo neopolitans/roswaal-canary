@@ -1,5 +1,5 @@
 /**
- * Show keys against what the handlers do: every key and gesture it can say is
+ * Show Keys against what the handlers do: every key and gesture it can say is
  * put to the function, or the handler, that hears it, and the documentation
  * has each. What is said is made from those functions, so the ways to go wrong
  * are a handler that stops asking them, a key said in the wrong place, and a
@@ -359,7 +359,7 @@ describe("what a graph and a node map say", () => {
 		expect(keys({ logic: true, selected: 2 })).not.toContain("Compile");
 	});
 
-	/** A modifier read in a canvas and not here is a gesture Show keys cannot know. */
+	/** A modifier read in a canvas and not here is a gesture Show Keys cannot know. */
 	it("reads every modifier through graphPresses.ts", () => {
 		const raw = (file: string) =>
 			(source(file).match(/\be\.(shiftKey|ctrlKey|altKey|metaKey)\b/g) ?? []).length;
@@ -439,7 +439,7 @@ describe("the documentation", () => {
 		.join("\n")
 		.replace(/`/g, "");
 
-	it("has every shortcut Show keys can say", () => {
+	it("has every shortcut Show Keys can say", () => {
 		const where = { ...view, ...picked, undoes: true };
 		const all = [
 			...graphGestures({ ...graph, selected: 2, undoes: true, redoes: true }, ask()),

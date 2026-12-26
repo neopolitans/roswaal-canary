@@ -41,7 +41,8 @@ import { type MenuAnchor, NodeMenu, type Preset } from "./NodeMenu.jsx";
 import { PinMenu, type PinMenuTarget } from "./PinMenu.jsx";
 import type { Preferences } from "./preferences.js";
 import { SelectionPreview } from "./SelectionPreview.jsx";
-import { type SettingsAt, SettingsPanel, type SettingsPanelProps } from "./SettingsPanel.jsx";
+import { SettingsPanel } from "./SettingsPanel.jsx";
+import type { SettingsAt } from "./settingsList.js";
 
 /** A file dragged onto the canvas, once we know what can be made from it. */
 export interface DropMenuState {
@@ -148,7 +149,7 @@ export function Overlays(props: OverlaysProps) {
 					onConfig={props.onConfig}
 					onPrefs={props.onPrefs}
 					onClose={props.onSettingsClose}
-					initialTab={props.settings.at?.tab as SettingsPanelProps["initialTab"]}
+					initialTab={props.settings.at?.tab}
 					mark={props.settings.at?.mark}
 					look={props.settings.at?.look}
 					keysFrom={props.settings.from}

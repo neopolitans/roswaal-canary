@@ -4,7 +4,7 @@
  *
  * The ground is a plane at the piece's foot, its lines worked out for each
  * pixel, so there is no line to draw more of as the camera goes out. A fine
- * line stands every step of the Move snap and a strong one every few of
+ * line stands every step of the Move Snap and a strong one every few of
  * those. Lines too close together on the screen to be told apart fade, each
  * way across on its own, and the next spacing out takes their place: there is
  * never a pixel with two in it, which is what shimmers. All of it fades with

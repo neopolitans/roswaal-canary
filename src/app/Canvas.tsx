@@ -582,7 +582,7 @@ export function Canvas({
 		[store],
 	);
 
-	// What Show keys says of this canvas, asked only while it shows something.
+	// What Show Keys says of this canvas, asked only while it shows something.
 	const keysSaid = useRef<(ask: Ask) => KeyGesture[]>(() => []);
 	const holds = () => {
 		const { kind } = gesture.current;

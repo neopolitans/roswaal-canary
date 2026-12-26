@@ -1,5 +1,5 @@
 /**
- * Turning Show keys on and off in one press: `?`, and Roswaal's menu. On is
+ * Turning Show Keys on and off in one press: `?`, and Roswaal's menu. On is
  * Always; off goes back to what it was before.
  */
 

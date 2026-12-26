@@ -778,7 +778,7 @@ function renderNav(site: DocSite, current: DocPage, options: RenderOptions): str
 		})
 		.join("");
 
-	return `<nav class="docs-nav">${where}<input class="search" id="q" placeholder="Search the docs (Ctrl+K)" autocomplete="off">
+	return `<nav class="docs-nav">${where}<input class="search" id="q" placeholder="Search the Docs (Ctrl+K)" autocomplete="off">
 <div class="docs-results" id="results" hidden></div><div id="tree">${html}</div></nav>`;
 }
 
@@ -1000,7 +1000,7 @@ ${options.canaryBanner ?? ""}<input type="checkbox" id="docs-nav-open" class="do
 <header class="docs-page-head docs-clusters">
 <div class="tool-group mark-group"><a class="logo window-mark" href="${up}../try.html#picker" title="Roswaal ${escapeHtml(options.version)} — your projects">${options.logo?.mark ?? "Roswaal "}<span class="window-glyph" aria-hidden="true">${chromeIcon("document", options)}</span></a></div>
 ${modeStrip(up, options)}
-<div class="tool-group search-group"><button type="button" class="tb docs-search-field" id="docs-search" title="Search the docs (Ctrl+K)" aria-label="Search the docs" hidden>${chromeIcon("search", options)}<span class="docs-search-label">Search the docs</span><kbd>Ctrl K</kbd></button></div>
+<div class="tool-group search-group"><button type="button" class="tb docs-search-field" id="docs-search" title="Search the Docs (Ctrl+K)" aria-label="Search the Docs" hidden>${chromeIcon("search", options)}<span class="docs-search-label">Search the Docs</span><kbd>Ctrl K</kbd></button></div>
 <div class="tool-group contents-group"><label for="docs-nav-open" class="tb docs-nav-toggle">Contents</label></div>
 <span class="spacer"></span>
 <div class="tool-group">

@@ -1,6 +1,6 @@
 /**
  * What can be done in Roswaal, once each: its name, and the keys that ask for
- * it. The keys pressed, the hints on buttons, the menus and Show keys read
+ * it. The keys pressed, the hints on buttons, the menus and Show Keys read
  * these; what an action does is with whoever does it.
  *
  * One table for each place there is to work in, beside this file. No page and
@@ -50,7 +50,7 @@ export interface Action {
 	loose?: readonly Held[];
 	/** It takes a number, given with it or asked for. */
 	number?: { of: string; min: number; max: number; first: number; percent?: true };
-	/** What Show keys says for it, where that is not its name. */
+	/** What Show Keys says for it, where that is not its name. */
 	say?: string;
 }
 

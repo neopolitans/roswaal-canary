@@ -167,7 +167,7 @@ export function IsolateBar({
 							label: "Studs between lines",
 							entries: [
 								{
-									label: `Move snap (${snap.move})`,
+									label: `Move Snap (${snap.move})`,
 									current: grid.step === null,
 									run: () => controller.chooseGrid({ on: true, step: null }),
 								},

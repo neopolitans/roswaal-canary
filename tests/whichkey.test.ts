@@ -227,7 +227,7 @@ describe.each(EVERY)("shortcuts on %s", (_, on) => {
 		}
 	});
 
-	it("lights the key in Show keys", () => {
+	it("lights the key in Show Keys", () => {
 		const undo = { mods: ["ctrl"] as const, caps: [{ key: "Z" }], say: "Undo" };
 		expect(gestureOfKey([undo], at(on, placeOf(on, "z"), "ctrl"), ["ctrl"])).toBe(undo);
 	});

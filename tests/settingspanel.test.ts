@@ -7,7 +7,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { declaredSettings, readExtension } from "../src/app/extensionSettings.js";
-import { matches, openingPage, settingsPages } from "../src/app/SettingsPanel.jsx";
+import { openingPage, settingsPages } from "../src/app/settingsList.js";
+import { matches } from "../src/app/settingsParts.jsx";
 import { PLACE_EDITOR } from "../src/extensions/index.js";
 
 const titles = (pages: { title: string }[]) => pages.map((page) => page.title);

@@ -836,7 +836,7 @@ export function RiseButton({
 	);
 }
 
-/** The Move and Rotate snaps: on or off, and the step each keeps to. */
+/** The Move and Rotate Snaps: on or off, and the step each keeps to. */
 export function SnapFields({
 	snap,
 	controller,
@@ -868,7 +868,7 @@ export function SnapFields({
 					min={0.001}
 					step={0.5}
 					defaultValue={snap.move}
-					aria-label="Move snap, in studs"
+					aria-label="Move Snap, in studs"
 					onChange={(e) => step(e.target.value, (move) => controller.setSnap({ move }))}
 				/>
 				<span>studs</span>
@@ -888,7 +888,7 @@ export function SnapFields({
 					min={1}
 					step={5}
 					defaultValue={snap.rotate}
-					aria-label="Rotate snap, in degrees"
+					aria-label="Rotate Snap, in degrees"
 					onChange={(e) => step(e.target.value, (rotate) => controller.setSnap({ rotate }))}
 				/>
 				<span>°</span>

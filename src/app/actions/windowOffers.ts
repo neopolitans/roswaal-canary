@@ -3,6 +3,7 @@
 import { keyboardHere } from "../keyboardHere.js";
 import { switchMode } from "../pageHost.jsx";
 import type { Page } from "../pages.js";
+import type { ListedSetting, SettingsAt } from "../settingsList.js";
 import { showsAlways, toggleShowKeys } from "../showkeys/toggle.js";
 import { askFor } from "./ask.js";
 import { DOCS, GRAPH, type GraphKey } from "./graph.js";
@@ -13,7 +14,9 @@ import { type Offer, type Offers, offersOf } from "./offers.js";
 export function windowOffers(
 	here: Page,
 	does: {
-		onSettings: (look?: string) => void;
+		onSettings: (at?: SettingsAt) => void;
+		/** The settings this window has. */
+		settings: () => readonly ListedSetting[];
 		onKeys: () => void;
 		onProjects: () => void;
 		onNewProject: () => void;
@@ -24,7 +27,13 @@ export function windowOffers(
 		page === here ? undefined : { run: () => void switchMode(page) };
 	return {
 		...offersOf(APP, {
-			settings: { run: ({ text }) => does.onSettings(text) },
+			settings: {
+				among: does.settings,
+				run: ({ text, setting }) =>
+					does.onSettings(
+						setting ? { tab: setting.tab, mark: setting.id } : text ? { look: text } : undefined,
+					),
+			},
 			keys: keyboardHere() ? { run: does.onKeys } : undefined,
 			projects: { run: does.onProjects },
 			newProject: { run: does.onNewProject },

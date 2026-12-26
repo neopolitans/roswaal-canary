@@ -42,7 +42,7 @@ export interface MarkMenuActions {
 	onSettings: () => void;
 	/** There is work here, and so something for the search for an action to find. */
 	finds?: boolean;
-	/** Show keys, on or off. Absent where there is no work to show them over, or no keys. */
+	/** Show Keys, on or off. Absent where there is no work to show them over, or no keys. */
 	keys?: { shown: boolean; toggle: () => void };
 	/** Before a window is gone to, the one in front included: the gallery closes. */
 	onLeave?: (to: Page) => void;
@@ -85,7 +85,7 @@ export function markSections(current: Page, actions: MarkMenuActions): MenuSecti
 				...(actions.keys
 					? [
 							{
-								label: "Show keys",
+								label: "Show Keys",
 								icon: "keyboard" as const,
 								title: "What you can press now, over the work (?)",
 								checked: actions.keys.shown,

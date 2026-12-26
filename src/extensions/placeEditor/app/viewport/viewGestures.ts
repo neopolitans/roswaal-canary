@@ -1,5 +1,5 @@
 /**
- * The 3D view's gestures, as Show keys says them: made by asking the
+ * The 3D view's gestures, as Show Keys says them: made by asking the
  * functions the controller asks (`dragMode`, `clickAdds`, `clickReach`,
  * `wheelScroll`), with each button and each modifier; and its keys from the
  * list the controller hears them by.
@@ -125,7 +125,7 @@ const flying = (action: Action) => keysOf(action).map((key) => ({ key, code: `Ke
 
 function viewKeys(where: ViewWhere, ask: Ask): { near: Gesture[]; quiet: Gesture[] } {
 	const { picked, tiling, isolated } = where;
-	const key = (id: ViewKey, say = VIEW[id].name): Gesture[] => {
+	const key = (id: ViewKey, say = VIEW[id].say ?? VIEW[id].name): Gesture[] => {
 		const written = keysOf(VIEW[id])[0];
 		if (!written) return [];
 		const { mods, cap } = pressOf(written, ask.mac);

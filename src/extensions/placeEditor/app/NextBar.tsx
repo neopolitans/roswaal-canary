@@ -29,7 +29,7 @@ import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.j
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { touchScreen } from "../touch.js";
 import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
-import { ShapesDock } from "./shapes/ShapesDock.jsx";
+import { ShapesMode } from "./shapes/ShapesMode.jsx";
 import { TileDock } from "./TileDock.jsx";
 import {
 	AssetCard,
@@ -320,19 +320,8 @@ export function NextViewportBar({
 			</>
 		);
 
-	// And the shapes' dock, until they are made or put away.
-	if (state.shaping)
-		return (
-			<>
-				<ShapesDock controller={controller} session={state.shaping} />
-				<ViewChip
-					controller={controller}
-					speed={state.speed}
-					render={state.render}
-					finger={coarse}
-				/>
-			</>
-		);
+	// Shapes have the screen until they are made or put away.
+	if (state.shaping) return <ShapesMode controller={controller} session={state.shaping} />;
 
 	return (
 		<>

@@ -106,6 +106,13 @@ export class Stroke {
 		return this.pen && this.low === this.high && (this.high === 0 || this.high === 0.5);
 	}
 
+	/** The width and the lean the sample `i` gives a line, as `pen` has them used. */
+	pressed(i: number, pen: PenChoice): { w: number; t: number } {
+		const w = this.raw[i * WORDS + 3];
+		const flat = !this.pen || !pen.press || this.deaf;
+		return { w: flat ? 1 : 0.3 + 1.5 * w ** (2.4 ** pen.soft), t: this.raw[i * WORDS + 4] };
+	}
+
 	/** Where the sample `i` is, and what is under it. */
 	sample(i: number): { at: Vec; under: Under | null } {
 		const [o, u] = [i * WORDS, i * UNDER];
@@ -221,32 +228,44 @@ function roomFor(words: number): typeof spare {
 const CLOSES = 28;
 const WENT = 60;
 
-/**
- * The path of a line: closed where it ends on its own start. `screen` puts a
- * point of the world on the screen, or answers null for one behind the camera.
- */
-export function pathOf(
-	stroke: Stroke,
-	style: PathStyle,
-	pen: PenChoice,
-	screen: (p: V3) => readonly [number, number] | null,
-): PathShape | null {
-	const pts = stroke.points(pen);
-	if (!pts) return null;
-	const f: PathShape = { type: "path", pts, face: stroke.face, s: style };
+type Screen = (p: V3) => readonly [number, number] | null;
+
+/** Whether a line ends on its own start, as it is seen. `screen` answers null for a point behind the camera. */
+export function closes(pts: readonly PathPoint[], screen: Screen): boolean {
 	const from = screen(pts[0].p);
 	const to = screen(pts[pts.length - 1].p);
-	if (pts.length < 5 || !from || !to) return f;
+	if (pts.length < 5 || !from || !to) return false;
 	let far = 0;
 	for (const { p } of pts) {
 		const at = screen(p);
 		if (at) far = Math.max(far, Math.hypot(at[0] - from[0], at[1] - from[1]));
 	}
-	const apart = Math.hypot(to[0] - from[0], to[1] - from[1]);
-	if (far <= WENT || apart >= Math.min(CLOSES, far * 0.3)) return f;
-	const last = pts.pop() as PathPoint;
-	pts[0] = { ...pts[0], p: scaled(add(pts[0].p, last.p), 0.5) };
-	return { ...f, closed: true };
+	return far > WENT && Math.hypot(to[0] - from[0], to[1] - from[1]) < Math.min(CLOSES, far * 0.3);
+}
+
+/** A line's last point taken into its first, half way between the two. */
+export const joinEnds = (pts: readonly PathPoint[]): PathPoint[] => [
+	{ ...pts[0], p: scaled(add(pts[0].p, pts[pts.length - 1].p), 0.5) },
+	...pts.slice(1, -1),
+];
+
+/** The path of a line: closed where it ends on its own start. */
+export function pathOf(
+	stroke: Stroke,
+	style: PathStyle,
+	pen: PenChoice,
+	screen: Screen,
+): PathShape | null {
+	const pts = stroke.points(pen);
+	if (!pts) return null;
+	const closed = closes(pts, screen);
+	return {
+		type: "path",
+		pts: closed ? joinEnds(pts) : pts,
+		face: stroke.face,
+		s: style,
+		...(closed ? { closed: true } : {}),
+	};
 }
 
 /** The widest a style's pieces are, studs. */

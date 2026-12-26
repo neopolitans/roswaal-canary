@@ -5213,6 +5213,7 @@ export class ViewportController {
 		if (this.place !== place) view.setScene(this.place ?? place);
 		this.state.tiling?.placeDrawn();
 		if (this.shapesOut) this.startShapes();
+		else this.state.shaping?.placeDrawn();
 		this.tally.begin();
 		// The view's shaders first, then the place's assets: compiled while 122
 		// assets decoded, an A12X iPad froze at 72 of them on a start after an

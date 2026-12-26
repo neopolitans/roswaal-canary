@@ -5,6 +5,7 @@
  * `picking.ts`'s; the session (`session.ts`) says whose the hand is.
  */
 
+import type { FlowShape } from "../../../../core/flow/recipe.js";
 import { handleReach } from "../viewport/handleDrag.js";
 import type { HandleBuilder } from "../viewport/handles.js";
 import { screenPoint } from "../viewport/marquee.js";
@@ -42,6 +43,8 @@ const LINE_REACH = { mouse: 9, finger: 18 };
 const HANDLE_FIRST = 4;
 /** Two taps on the line this close together, in milliseconds, put a point there. */
 const TWICE = 400;
+/** How long what an undo was of shows, in milliseconds. */
+const FLASH = 320;
 
 export class Editing {
 	private readonly marks = new Marks();
@@ -238,19 +241,31 @@ export class Editing {
 		return true;
 	}
 
+	/** Lines of `shapes` over the view for a moment: what an undo or a redo was of. */
+	flash(shapes: readonly FlowShape[]): void {
+		this.flashed = { shapes, since: performance.now() };
+	}
+	private flashed: { shapes: readonly FlowShape[]; since: number } | null = null;
+
 	/** The marks over the view, for the camera as it is; none unless `shown`. */
 	draw(shown: boolean): void {
 		const { sculpture, host } = this;
 		const { picked, at, softly, reach } = sculpture;
 		const target = shown ? this.target() : null;
-		this.marks.draw(host.canvas(), shown ? host.shot() : null, {
-			shape: picked ?? null,
+		const { flashed } = this;
+		const left = flashed ? 1 - (performance.now() - flashed.since) / FLASH : 0;
+		if (left <= 0) this.flashed = null;
+		// Until it has faded, a frame more each time.
+		else host.redraw();
+		this.marks.draw(host.canvas(), shown || left > 0 ? host.shot() : null, {
+			shape: shown ? (picked ?? null) : null,
 			at,
 			target,
 			reach: softly ? reach : 0,
 			hot: this.hot,
 			held: this.held !== null,
 			round: this.round,
+			flash: flashed && left > 0 ? { shapes: flashed.shapes, left } : null,
 			back: host.look().back,
 		});
 	}

@@ -26,7 +26,7 @@ import { tidyShape } from "../../../../core/flow/transform.js";
 import { outwards, type Parts, partsIn, WHOLE } from "./picking.js";
 import { between } from "./strokes.js";
 
-export type SculptTool = "draw" | "edit";
+export type SculptTool = "draw" | "edit" | "rub";
 export type ArrangeMode = "move" | "turn" | "size" | "pivot";
 
 interface Kept {
@@ -98,6 +98,18 @@ export class Sculpture {
 	add(f: FlowShape): void {
 		this.shapes = [...this.shapes, tidyShape(f)];
 		this.choose(this.shapes.length - 1);
+	}
+
+	/** `others` in place of the shape at `i`: under way. */
+	swap(i: number, others: readonly FlowShape[]): void {
+		const made = others.flatMap((f) => readRecipe(f).shape ?? []);
+		this.shapes = [...this.shapes.slice(0, i), ...made, ...this.shapes.slice(i + 1)];
+		this.choose(-1);
+	}
+
+	/** The shape picked as the last step had it: what a change under way is of. */
+	get before(): FlowShape | undefined {
+		return this.last.pick === this.pick ? this.last.shapes[this.pick] : undefined;
 	}
 
 	remove(i = this.pick): void {

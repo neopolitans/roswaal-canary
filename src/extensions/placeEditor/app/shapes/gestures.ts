@@ -13,6 +13,10 @@ export type ShapeKey =
 	| "turn"
 	| "size"
 	| "loop"
+	| "rub"
+	| "brush"
+	| "colour"
+	| "bare"
 	| "narrower"
 	| "wider"
 	| "undo"
@@ -42,6 +46,10 @@ export const GESTURES: readonly Gesture[] = [
 	{ keys: ["3"], does: "Rotate", key: "turn" },
 	{ keys: ["4"], does: "Scale", key: "size" },
 	{ keys: ["L"], does: "Loop", key: "loop", tool: "draw" },
+	{ keys: ["R"], does: "Rub out", key: "rub" },
+	{ keys: ["B"], does: "Brushes", key: "brush" },
+	{ keys: ["C"], does: "Colours", key: "colour" },
+	{ keys: ["H"], does: "Hide the tools", key: "bare" },
 	{ keys: ["["], does: "Narrower", key: "narrower" },
 	{ keys: ["]"], does: "Wider", key: "wider" },
 	{ keys: ["Ctrl", "Z"], does: "Undo", key: "undo" },
@@ -52,11 +60,19 @@ export const GESTURES: readonly Gesture[] = [
 	{ keys: ["Esc"], does: "Back", key: "back" },
 	{ keys: ["Space"], beside: "drag", does: "Turn the view", key: "hold" },
 	{ keys: ["Space", "Shift"], beside: "drag", does: "Move the view" },
+	{ keys: ["Shift"], beside: "drag", does: "Move the view", tool: "draw" },
 	{ keys: ["Ctrl"], beside: "drag", does: "Zoom" },
 	{ keys: [], beside: "pen button", does: "Turn the view" },
 	{ keys: ["Shift"], beside: "pen button", does: "Move the view" },
 	{ keys: ["Ctrl"], beside: "pen button", does: "Zoom" },
-	{ keys: ["Shift"], beside: "drag", does: "Snap the other way", tool: "edit" },
+	{ keys: ["Shift"], beside: "tap", does: "Add to what is picked", tool: "edit" },
+	{
+		keys: ["Shift"],
+		beside: "drag",
+		does: "Draw round several, or snap the other way",
+		tool: "edit",
+	},
+	{ keys: ["Alt"], beside: "drag", does: "Draw round several", tool: "edit" },
 ];
 
 type Pressed = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">;

@@ -1,0 +1,233 @@
+/** Where a line goes as it is drawn, what rubbing out leaves of one, and what is picked: `extensions/placeEditor/app/shapes`. */
+
+import { describe, expect, it } from "vitest";
+import { PATH_STYLE, type PathShape, type RingsShape, type Vec } from "../src/core/flow/recipe.js";
+import {
+	Drawing,
+	type Hit,
+	type LineHost,
+} from "../src/extensions/placeEditor/app/shapes/drawing.js";
+import type { HandEvent } from "../src/extensions/placeEditor/app/shapes/hands.js";
+import {
+	drawnRing,
+	lineThrough,
+	numbersOf,
+	partsSaid,
+	pointAdded,
+	ringAdded,
+	tapInside,
+	tapRound,
+	WHOLE,
+	withoutPicked,
+} from "../src/extensions/placeEditor/app/shapes/picking.js";
+import { rubbed } from "../src/extensions/placeEditor/app/shapes/rub.js";
+import { shareOf, sizeAt } from "../src/extensions/placeEditor/app/shapes/SideSliders.jsx";
+import { firstRings } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
+import { PEN } from "../src/extensions/placeEditor/app/shapes/strokes.js";
+
+/** A view straight along -Z from 100 studs off: how near what is at `x` comes is `wall(x)`, or nothing is there. */
+function view(wall: (x: number) => number | null) {
+	let now = 0;
+	const host: LineHost = {
+		look: () => ({ eye: [0, 0, 100], back: [0, 0, 1], target: [0, 0, 0], dist: 100, pitch: 0 }),
+		ray: (x, y) => [x / 100, -y / 100, -1],
+		ground: (eye, dir) => {
+			// Walked along, as the wall is any shape.
+			for (let t = 1; t < 400; t += 0.25) {
+				const z = wall(eye[0] + dir[0] * t);
+				if (z !== null && eye[2] - t <= z) return { t, normal: [0, 0, 1], id: 1 } as Hit;
+			}
+			return null;
+		},
+		terrain: () => null,
+		beneath: () => (from, way, far) => {
+			const z = wall(from[0]);
+			const t = z === null || way[2] >= 0 ? -1 : (z - from[2]) / way[2];
+			return t >= 0 && t <= far ? { p: [from[0], from[1], z as number], n: [0, 0, 1] } : null;
+		},
+		grid: () => null,
+		through: () => null,
+		screen: (p) => [p[0], -p[1]],
+		redraw: () => undefined,
+		ended: () => undefined,
+	};
+	const at = (x: number) =>
+		({
+			type: "pointermove",
+			pointerType: "mouse",
+			pressure: 0.5,
+			clientX: x,
+			clientY: 0,
+			tiltX: 0,
+			tiltY: 0,
+		}) as HandEvent;
+	/** A line drawn from -40 to 40, and how near each of its points is. */
+	return (follow: "auto" | "on" | "off", rests = false) => {
+		const d = new Drawing(
+			host,
+			PATH_STYLE,
+			() => PEN,
+			follow,
+			false,
+			() => now,
+		);
+		for (let x = -40; x <= 40; x += 2) {
+			now += 16;
+			d.hear(at(x));
+			d.feed();
+			if (rests && x === 20) {
+				now += 500;
+				d.hear(at(x + 1));
+				d.feed();
+			}
+		}
+		const path = d.path(true) as PathShape;
+		return { path, near: path.pts.map((q) => q.p[2]) };
+	};
+}
+
+describe("a line drawn over something", () => {
+	const roof = (x: number) => (x < 0 ? 10 : -120);
+
+	it("goes on in the air off an edge, as far off as it was", () => {
+		const { path, near } = view(roof)("auto");
+		expect(Math.min(...near)).toBeGreaterThan(8);
+		expect(path.s.lie).toBe("on");
+	});
+
+	it("drops to what is far behind where the hand rests over it, or is told to lie on", () => {
+		expect(Math.min(...view(roof)("auto", true).near)).toBeLessThan(-100);
+		expect(Math.min(...view(roof)("on").near)).toBeLessThan(-100);
+	});
+
+	it("follows a slope down, and a step", () => {
+		expect(view((x) => 10 - (x + 40) * 1.2)("auto").near.at(-1)).toBeLessThan(-70);
+		expect(view((x) => (x < 0 ? 10 : 8.8))("auto").near.at(-1)).toBeLessThan(9.2);
+	});
+
+	it("lies down again where something comes up to it", () => {
+		const { near } = view((x) => (x < -10 || x > 10 ? 10 : -150))("auto");
+		expect(near.filter((z) => Math.abs(z - 10.14) < 0.4).length).toBeGreaterThan(near.length * 0.8);
+	});
+
+	it("does not leap up to something far in front of it", () => {
+		expect(Math.max(...view((x) => (Math.abs(x) < 3 ? 70 : -20))("auto").near)).toBeLessThan(0);
+	});
+
+	it("lies on nothing where it is kept in the air, or began there", () => {
+		const { path, near } = view(roof)("off");
+		expect(path.s.lie).toBeUndefined();
+		expect(near.every((z) => Math.abs(z) < 1e-6)).toBe(true);
+		const late = view((x) => (x < 0 ? null : -30))("auto").near;
+		expect(late.every((z) => Math.abs(z) < 1e-6)).toBe(true);
+	});
+});
+
+const LINE: PathShape = {
+	type: "path",
+	pts: [0, 10, 20, 30, 40].map((x) => ({ p: [x, 0, 0] as Vec })),
+	face: [0, 0, 1],
+	s: PATH_STYLE,
+};
+
+describe("rubbing out", () => {
+	it("leaves what is either side, as wide and as coloured as it was", () => {
+		const [a, b, ...none] = rubbed(LINE, [20, 0, 0], 3);
+		expect(none).toEqual([]);
+		expect(a.pts[0].p[0]).toBe(0);
+		expect(a.pts.at(-1)?.p[0]).toBeLessThan(17.5);
+		expect(b.pts[0].p[0]).toBeGreaterThan(22.5);
+		expect(b.pts.at(-1)?.p[0]).toBe(40);
+		expect(a.s.c1).toBe(PATH_STYLE.c1);
+		expect(b.s.c2).toBe(PATH_STYLE.c2);
+		expect(a.s.c2).not.toBe(PATH_STYLE.c2);
+		expect(a.s.curves?.width?.[0].v).toBeCloseTo(PATH_STYLE.w0);
+	});
+
+	it("shortens a line at its end, leaves alone what it does not touch, and all of a short one goes", () => {
+		expect(rubbed(LINE, [40, 0, 0], 4)).toHaveLength(1);
+		expect(rubbed(LINE, [20, 9, 0], 4)).toEqual([LINE]);
+		expect(rubbed(LINE, [20, 0, 0], 60)).toEqual([]);
+	});
+
+	it("opens a loop, and leaves one line of it", () => {
+		const loop: PathShape = {
+			...LINE,
+			closed: true,
+			pts: Array.from({ length: 8 }, (_, i) => {
+				const a = (i / 8) * 2 * Math.PI;
+				return { p: [Math.cos(a) * 10, Math.sin(a) * 10, 0] as Vec };
+			}),
+		};
+		const left = rubbed(loop, [-10, 0, 0], 2);
+		expect(left).toHaveLength(1);
+		expect(left[0].closed).toBeUndefined();
+		expect(left[0].pts.length).toBeGreaterThan(7);
+	});
+});
+
+describe("what is picked", () => {
+	const RINGS: RingsShape = firstRings([0, 0, 0], 1);
+	const screen = (p: readonly number[]): [number, number] => [p[0] * 10, -p[1] * 10];
+
+	it("goes a step in with each tap on it: a ring, then its point", () => {
+		const near = drawnRing(RINGS, 1).spots[0];
+		const [x, y] = screen(near);
+		const tap = { x, y, more: false };
+		const ring = tapInside(RINGS, WHOLE, near, screen, tap);
+		expect(ring).toEqual({ parts: [1], dots: [] });
+		const dot = tapInside(RINGS, ring, near, screen, tap);
+		expect(dot.parts).toEqual([1]);
+		expect(dot.dots).toHaveLength(1);
+		expect(partsSaid(RINGS, dot, "Rings")).toMatch(/^Point \d of ring 2$/);
+	});
+
+	it("adds with more, and takes in what a line is drawn round", () => {
+		const one = tapInside(LINE, WHOLE, [10, 0, 0], screen, { x: 100, y: 0, more: false });
+		expect(one.parts).toEqual([1]);
+		const two = tapInside(LINE, one, [30, 0, 0], screen, { x: 300, y: 0, more: true });
+		expect(two.parts).toEqual([1, 3]);
+		const round = [
+			[50, -20],
+			[250, -20],
+			[250, 20],
+			[50, 20],
+		] as const;
+		expect(tapRound(LINE, WHOLE, round, screen, false).parts).toEqual([1, 2]);
+	});
+
+	it("can go, but not so many that there is no shape", () => {
+		const less = withoutPicked(LINE, { parts: [1, 2], dots: [] });
+		expect(typeof less === "object" && less?.type === "path" && less.pts).toHaveLength(3);
+		expect(withoutPicked(LINE, { parts: [0, 1, 2, 3], dots: [] })).toBe("A line needs two points.");
+		expect(withoutPicked(RINGS, { parts: [0, 1], dots: [] })).toBe("Rings need two at least.");
+		expect(withoutPicked(LINE, WHOLE)).toBeNull();
+	});
+
+	it("gains a point on its line where it is pressed, and a ring where there is most room", () => {
+		const { shape, part } = pointAdded(LINE, 24);
+		expect(part).toBe(2);
+		expect(shape.type === "path" && shape.pts[2].p[0]).toBeCloseTo(lineThrough(LINE)[24][0], 2);
+		const more = ringAdded(RINGS);
+		expect(more.part).toBe(2);
+		expect(more.shape.rings[2].y).toBeCloseTo(2.5);
+	});
+
+	it("has numbers to type, each for all of it", () => {
+		const at = { parts: [1, 2], dots: [] };
+		const next = numbersOf(LINE, at)
+			.find(({ label }) => label === "Width")
+			?.set(150);
+		expect(next?.type === "path" && next.pts.map((q) => q.w ?? 1)).toEqual([1, 1.5, 1.5, 1, 1]);
+		const [x] = numbersOf(LINE, WHOLE);
+		expect(x.set(x.value + 5)).toMatchObject({ o: [5, 0, 0] });
+	});
+});
+
+it("a slider goes by how many times larger, to figures a person would type", () => {
+	const range = [0.05, 20] as const;
+	expect(sizeAt(0, range)).toBe(0.05);
+	expect(sizeAt(1, range)).toBe(20);
+	expect(sizeAt(shareOf(1.7, range), range)).toBeCloseTo(1.7);
+	expect(shareOf(1, range)).toBeCloseTo(0.5, 1);
+});

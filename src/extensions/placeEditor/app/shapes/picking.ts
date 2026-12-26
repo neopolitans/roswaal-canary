@@ -26,13 +26,7 @@ import type {
 	RingsShape,
 	Vec,
 } from "../../../../core/flow/recipe.js";
-import {
-	into,
-	moveShape,
-	outOf,
-	shapeAxes,
-	shapePivot,
-} from "../../../../core/flow/transform.js";
+import { into, moveShape, outOf, shapeAxes, shapePivot } from "../../../../core/flow/transform.js";
 import { add, between, dot, length, scaled, sub, unit, type V3 } from "./strokes.js";
 
 /** What of a shape is picked: its rings or its points, by their places in it, and of one ring its outline's points. */
@@ -88,7 +82,10 @@ export function outwards(at: Parts): Parts | null {
 }
 
 /** A mark drawn on the shape that can be pressed: a point, a ring's middle, or a point of a ring's outline. */
-export type Mark = { k: "point"; i: number } | { k: "ring"; i: number } | { k: "dot"; i: number; j: number };
+export type Mark =
+	| { k: "point"; i: number }
+	| { k: "ring"; i: number }
+	| { k: "dot"; i: number; j: number };
 
 /** What a tap on `mark` leaves picked; `more` adds it or takes it out. */
 export function tapMark(at: Parts, mark: Mark, more: boolean): Parts {
@@ -420,7 +417,13 @@ export function withoutPicked(f: FlowShape, at: Parts): FlowShape | string | nul
 		const pts = kept(o.pts ?? [], at.dots);
 		if (pts.length < 3) return "An outline needs three points.";
 		// Which of its points is its front moves down past those that went before it.
-		const front = o.front === undefined ? {} : { front: Math.max(0, o.front - at.dots.filter((i) => i < (o.front ?? 0)).length) % pts.length };
+		const front =
+			o.front === undefined
+				? {}
+				: {
+						front:
+							Math.max(0, o.front - at.dots.filter((i) => i < (o.front ?? 0)).length) % pts.length,
+					};
 		return withOutline(f, at.parts, () => ({ ...o, pts, ...front }));
 	}
 	if (f.type === "rings") {
@@ -462,11 +465,12 @@ export function pointAdded(f: Lined, at: number): { shape: FlowShape; part: numb
 		...mixed(a, b, "roll", 0, k),
 		...mixed(a, b, "lean", 0, k),
 		...mixed(a, b, "thick", 1, k),
-		...(a.n && b.n
-			? { n: unit(add(scaled(a.n, 1 - k), b.n, k)) }
-			: {}),
+		...(a.n && b.n ? { n: unit(add(scaled(a.n, 1 - k), b.n, k)) } : {}),
 	};
-	return { shape: { ...f, pts: [...f.pts.slice(0, i + 1), point, ...f.pts.slice(i + 1)] }, part: i + 1 };
+	return {
+		shape: { ...f, pts: [...f.pts.slice(0, i + 1), point, ...f.pts.slice(i + 1)] },
+		part: i + 1,
+	};
 }
 
 /** `f` with a ring more, half way between the two furthest apart; and which it is. */
@@ -546,7 +550,12 @@ export function numbersOf(f: FlowShape, at: Parts): PickedNumber[] {
 	if (!picked || level === "shape") return place((by) => moveShape(f, by));
 	if (level === "dot" && f.type === "rings") {
 		const { middle, axes } = drawnRing(f, at.parts[0]);
-		return ([["Across", 0], ["Deep", 2]] as const).map(([label, a]) => {
+		return (
+			[
+				["Across", 0],
+				["Deep", 2],
+			] as const
+		).map(([label, a]) => {
 			const value = dot(sub(target.at, middle), axes[a]);
 			return {
 				label,
@@ -560,7 +569,12 @@ export function numbersOf(f: FlowShape, at: Parts): PickedNumber[] {
 	const [first] = at.parts;
 	if (f.type === "path") {
 		const q = f.pts[first];
-		const put = (label: string, unit_: "%" | "°", value: number, to: (v: number) => Partial<PathPoint>) =>
+		const put = (
+			label: string,
+			unit_: "%" | "°",
+			value: number,
+			to: (v: number) => Partial<PathPoint>,
+		) =>
 			all.push({
 				label,
 				unit: unit_,
@@ -574,7 +588,12 @@ export function numbersOf(f: FlowShape, at: Parts): PickedNumber[] {
 	}
 	if (f.type === "rings") {
 		const ring = f.rings[first];
-		const put = (label: string, unit_: "" | "°", value: number, to: (v: number, was: Ring) => Partial<Ring>) =>
+		const put = (
+			label: string,
+			unit_: "" | "°",
+			value: number,
+			to: (v: number, was: Ring) => Partial<Ring>,
+		) =>
 			all.push({
 				label,
 				unit: unit_,
@@ -604,7 +623,5 @@ export function partsSaid(f: FlowShape, at: Parts, whole: string): string {
 			? `${dots.length} points of ring ${parts[0] + 1}`
 			: `Point ${dots[0] + 1} of ring ${parts[0] + 1}`;
 	const [one, many] = f.type === "rings" ? ["Ring", "rings"] : ["Point", "points"];
-	return parts.length > 1
-		? `${parts.length} ${many}`
-		: `${one} ${parts[0] + 1} of ${partCount(f)}`;
+	return parts.length > 1 ? `${parts.length} ${many}` : `${one} ${parts[0] + 1} of ${partCount(f)}`;
 }

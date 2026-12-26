@@ -65,6 +65,8 @@ export interface HandsHost {
 	release(e: HandEvent, moved: boolean): void;
 	/** The line or the grip let go of, and all as it was. */
 	drop(): void;
+	/** So many fingers tapped the view together. */
+	fingers(count: number): void;
 	/** A press let go where it was; `more`: with Shift, which adds. */
 	tap(x: number, y: number, more: boolean): void;
 	/** A pen or a mouse over the view with nothing pressed, or null once it is not. */
@@ -93,6 +95,8 @@ const PALM = 350;
 const PALM_MOVED = 500;
 /** A line this far and this old is not dropped for a second finger. */
 const UNDER_WAY = { far: 40, ms: 350 };
+/** Fingers down and up again within so long, none moving further than so many pixels, are a tap of them all. */
+const TOGETHER = { ms: 320, far: 14 };
 
 interface Pointer {
 	x: number;
@@ -127,6 +131,8 @@ export class Hands {
 	pen = false;
 	/** Space is held: the view turns. */
 	private space = false;
+	/** The fingers down now, or just up: how many at most, since when, and how far one has gone. */
+	private together: { most: number; since: number; far: number } | null = null;
 	/** Since when the view has had fingers, and the camera before them. */
 	private viewed: { since: number; back: () => void } | null = null;
 
@@ -188,6 +194,10 @@ export class Hands {
 		} else if (pointers.size > 0) return true;
 
 		const others = [...pointers].filter(([id]) => !host.onStick(id));
+		if (touch) {
+			if (others.length === 0) this.together = { most: 0, since: now, far: 0 };
+			if (this.together) this.together.most = Math.max(this.together.most, others.length + 1);
+		}
 		const me: Pointer = {
 			x: e.clientX,
 			y: e.clientY,
@@ -220,13 +230,13 @@ export class Hands {
 			this.space ||
 			((e.ctrlKey || e.metaKey) && !touch) ||
 			// Shift moves the view while drawing; with something to pick, it adds.
-			(e.shiftKey && !touch && tool === "draw");
+			(e.shiftKey && !touch && tool !== "edit");
 		// Alt is the camera's in Draw; in Edit it draws a line round several.
-		const alt = e.altKey && tool === "draw";
+		const alt = e.altKey && tool !== "edit";
 		const looks =
 			side ||
 			alt ||
-			(tool === "draw" && (host.looping() || (touch && this.pen && !host.fingersDraw())));
+			(tool !== "edit" && (host.looping() || (touch && this.pen && !host.fingersDraw())));
 		const press: Press = {
 			id: e.pointerId,
 			x: e.clientX,
@@ -241,7 +251,7 @@ export class Hands {
 		this.press = press;
 		pointers.set(e.pointerId, me);
 		if (!looks) {
-			if (tool === "draw") {
+			if (tool !== "edit") {
 				if (host.begin(e)) press.does = "line";
 			} else if (host.take(e)) press.does = "grip";
 		}
@@ -299,6 +309,7 @@ export class Hands {
 		const dy = e.clientY - me.y;
 		me.x = e.clientX;
 		me.y = e.clientY;
+		if (this.together) this.together.far += Math.hypot(dx, dy);
 		const { press } = this;
 		if (!press || press.id !== e.pointerId) return !me.view;
 		press.way = Math.max(press.way, Math.hypot(me.x - press.x, me.y - press.y));
@@ -335,6 +346,7 @@ export class Hands {
 		pointers.delete(e.pointerId);
 		if (me.kind === "pen") this.penAt = this.now();
 		if (!this.some((p) => p.view)) this.viewed = null;
+		if (me.kind === "touch" && pointers.size === 0) this.tapped(type !== "pointerup");
 		const { press } = this;
 		if (!press || press.id !== e.pointerId) return !me.view;
 		this.press = null;
@@ -349,6 +361,15 @@ export class Hands {
 		}
 		if (!gone && !press.far && press.taps) host.tap(e.clientX, e.clientY, e.shiftKey);
 		return !me.view;
+	}
+
+	/** The last finger is up: two or more that did nothing else tapped. */
+	private tapped(gone: boolean): void {
+		const { together } = this;
+		this.together = null;
+		if (gone || !together || together.most < 2) return;
+		if (this.now() - together.since < TOGETHER.ms && together.far < TOGETHER.far * together.most)
+			this.host.fingers(together.most);
 	}
 
 	/** The pointer has gone off the view. */

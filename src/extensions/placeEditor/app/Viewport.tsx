@@ -101,7 +101,7 @@ import { StatsOverlay } from "./StatsOverlay.jsx";
 import { saveFile } from "./saveFile.js";
 import { placeScene } from "./sceneApi.js";
 import { type DrawnIn, drawnIn } from "./sceneDrawn.js";
-import { ShapesDock } from "./shapes/ShapesDock.jsx";
+import { ShapesMode } from "./shapes/ShapesMode.jsx";
 import { TileDock } from "./TileDock.jsx";
 import { TouchLayout } from "./TouchLayout.jsx";
 import { ModeLegends, ViewKeyOverlay, ViewTiles } from "./ViewParts.jsx";
@@ -1073,7 +1073,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				)}
 			{state.shaping &&
 				createPortal(
-					<ShapesDock controller={controller} session={state.shaping} />,
+					<ShapesMode controller={controller} session={state.shaping} />,
 					controller.captureHost() ?? document.body,
 				)}
 			{captureHost &&

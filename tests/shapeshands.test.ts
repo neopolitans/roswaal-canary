@@ -33,7 +33,8 @@ const host: HandsHost = {
 	draw: (samples) => log.push(`draw ${samples.length}`),
 	release: (e, moved) => log.push(`release ${e.type} ${moved}`),
 	drop: () => log.push("drop"),
-	tap: (x, y) => log.push(`tap ${x},${y}`),
+	tap: (x, y, more) => log.push(`tap ${x},${y}${more ? " more" : ""}`),
+	fingers: (count) => log.push(`${count} fingers`),
 	hover: (at) => log.push(at ? `hover ${at.x},${at.y}` : "hover off"),
 	penSeen: () => log.push("pen seen"),
 	capture: () => undefined,
@@ -231,6 +232,34 @@ describe("fingers, with no pen", () => {
 		move(1, "touch", 50, 5);
 		up(1, "touch", 50, 5);
 		expect(did()).toEqual([]);
+	});
+});
+
+describe("several fingers", () => {
+	const tap = (count: number, moves = 0) => {
+		for (let i = 1; i <= count; i++) down(i, "touch", i * 60, 0);
+		if (moves) move(1, "touch", 60 + moves, 0);
+		now += 120;
+		for (let i = 1; i <= count; i++) up(i, "touch", i * 60, 0);
+	};
+
+	it.each([2, 3])("%s that tap together are heard as that", (count) => {
+		tap(count);
+		expect(did().at(-1)).toBe(`${count} fingers`);
+	});
+
+	it("are not where they pinched, stayed, or were taken away", () => {
+		tap(2, 80);
+		down(1, "touch");
+		down(2, "touch", 60, 0);
+		now += 900;
+		up(1, "touch");
+		up(2, "touch", 60, 0);
+		down(1, "touch");
+		down(2, "touch", 60, 0);
+		up(1, "touch", 0, 0, "pointercancel");
+		up(2, "touch", 60, 0, "pointercancel");
+		expect(did().filter((one) => one.endsWith("fingers"))).toEqual([]);
 	});
 });
 

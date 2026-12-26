@@ -12,7 +12,7 @@ import { gizmoCss, shownGizmos } from "../../gizmoColours.js";
 import type { ViewShot } from "../viewport/marquee.js";
 import { edgePlace, type Grip, sameGrip } from "./grips.js";
 import { drawnRing, isLined, lineThrough, type Parts, partPlaces, type Target } from "./picking.js";
-import { type V3, unit } from "./strokes.js";
+import { unit, type V3 } from "./strokes.js";
 
 /** What of a sculpture is marked. */
 export interface Marked {
@@ -27,6 +27,8 @@ export interface Marked {
 	/** The line drawn round some of them, in CSS pixels from the canvas's corner. */
 	round: readonly (readonly [number, number])[] | null;
 	back: V3;
+	/** What an undo or a redo was of, and how much is left of its moment, 1 to 0. */
+	flash: { shapes: readonly FlowShape[]; left: number } | null;
 }
 
 const DARK = "rgb(11 13 17 / 0.72)";
@@ -56,13 +58,14 @@ export class Marks {
 	draw(view: HTMLElement | null, shot: ViewShot | null, what: Marked | null): void {
 		this.count = 0;
 		this.line.n = 0;
-		if (!view || !shot || !what || !(what.shape || what.round)) return this.clear();
+		if (!view || !shot || !what || !(what.shape || what.round || what.flash)) return this.clear();
 		const pen = this.over(view);
 		if (!pen) return;
 		this.shot = shot;
 		this.blank = false;
 		if (what.shape && what.target) this.drawShape(pen, what.shape, what.target, what);
 		if (what.round) this.drawRound(pen, what.round);
+		if (what.flash) this.drawFlash(pen, what.flash.shapes, what.flash.left);
 	}
 
 	/** The mark within `reach` of a point of the view, and how far off it is. */
@@ -313,13 +316,32 @@ export class Marks {
 		const { right, up } = this.shot as ViewShot;
 		const way = unit([right[0] - up[0], right[1] - up[1], right[2] - up[2]]);
 		const at: V3 = [p[0] + way[0] * reach, p[1] + way[1] * reach, p[2] + way[2] * reach];
-		this.mark(pen, at, { kind: "reach" }, {
-			colour: "rgb(207 230 255)",
-			size: 7,
-			square: false,
-			on: false,
-			hot,
-		});
+		this.mark(
+			pen,
+			at,
+			{ kind: "reach" },
+			{
+				colour: "rgb(207 230 255)",
+				size: 7,
+				square: false,
+				on: false,
+				hot,
+			},
+		);
+	}
+
+	private drawFlash(pen: CanvasRenderingContext2D, shapes: readonly FlowShape[], left: number) {
+		pen.globalAlpha = left;
+		const colour = gizmoCss(shownGizmos().selection);
+		// The marks a press finds are the picked shape's alone.
+		for (const f of shapes) {
+			if (isLined(f)) this.run(pen, lineThrough(f), colour, 3.5, false);
+			else if (f.type === "rings")
+				f.rings.forEach((_, i) => {
+					this.run(pen, drawnRing(f, i).line, colour, 3, true);
+				});
+		}
+		pen.globalAlpha = 1;
 	}
 
 	private drawRound(

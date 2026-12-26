@@ -332,9 +332,7 @@ export class GripDrag {
 		const { shape, target, mode, reach } = this.was;
 		if (mode === "pivot" && this.grip.kind !== "mark") return this.pivotAt(add(target.at, by));
 		return {
-			shape: target.picked
-				? movePicked(shape, target.picked, by, reach)
-				: moveShape(shape, by),
+			shape: target.picked ? movePicked(shape, target.picked, by, reach) : moveShape(shape, by),
 			said: `Moved ${target.axes.map((axis) => studs(dot(by, axis))).join(", ")}`,
 		};
 	}
@@ -384,7 +382,10 @@ export class GripDrag {
 				};
 		}
 		const what = all ? "Width and thickness" : axis === 1 ? "Thickness" : "Width";
-		return { shape: scalePicked(shape, picked, by, target.at, { reach }), said: `${what} ${share}` };
+		return {
+			shape: scalePicked(shape, picked, by, target.at, { reach }),
+			said: `${what} ${share}`,
+		};
 	}
 
 	/** A ring's width or depth by its edge, the other with it unless `one`. */

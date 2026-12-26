@@ -238,7 +238,15 @@ import {
 	primaryOf,
 	type RowSelection,
 } from "./placeSelection.js";
-import { FORGET, type ShapesMake, shapesChange, shapesLabel, shapesStep } from "./placeShapes.js";
+import { requestShapeEdit } from "./placeShapeAsk.js";
+import {
+	FORGET,
+	isShape,
+	type ShapesMake,
+	shapesChange,
+	shapesLabel,
+	shapesStep,
+} from "./placeShapes.js";
 import { requestTile, type TileMade, tileChange, tileLabel } from "./placeTile.js";
 import { isMac, readPreferences } from "./preferences.js";
 import {
@@ -2485,6 +2493,11 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							// Within the click: Safari copies only while it is fresh.
 							copyJson: () => void copyPlaceJson(place.stamp, many),
 							editModel: () => void editAsModel(place.stamp, many),
+							// In the 3D view too.
+							editShape: () => {
+								if (requestShapeEdit({ stamp: place.stamp, items: many }) === "waiting")
+									props.onOpenPlace?.();
+							},
 							pin: () => props.onPin?.(targetOf(i)),
 							rename: () => void startRename({ stamp: place.stamp, index: i }),
 							duplicate: () => void duplicate(many, place, false),
@@ -2545,9 +2558,11 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						});
 						if (isFileRow(place.outline, i))
 							return [{ entries: asMenuEntries(FILE_ROW_MENU, entryOf) }];
-						return rowMenu(props.onPin !== undefined, ungroups(place.outline, many)).map(
-							(entries) => ({ entries: asMenuEntries(entries, entryOf) }),
-						);
+						return rowMenu(
+							props.onPin !== undefined,
+							ungroups(place.outline, many),
+							many.every((row) => isShape(place.outline, row)),
+						).map((entries) => ({ entries: asMenuEntries(entries, entryOf) }));
 					})()}
 				/>
 			)}

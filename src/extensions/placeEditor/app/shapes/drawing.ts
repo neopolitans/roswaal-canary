@@ -1,0 +1,455 @@
+/**
+ * A line as it is drawn: where each place of the hand is in the world, and
+ * the path that makes.
+ *
+ * It begins on what is under the hand, and lies on that and on whatever it
+ * crosses (`core/flow/drape.ts`); with nothing there it is drawn on a sheet
+ * that faces the camera. Off an edge it goes on in the air as far off as it
+ * was, and does not drop to what is far behind: it lies down again where
+ * something comes up to it, or where the hand rests over the far thing. How
+ * it follows can be chosen too: always, or never.
+ *
+ * One ray is asked a frame, for the newest place; those before it lie between
+ * the last one's and its. Terrain is the host's, and answers a moment later:
+ * the line waits for it.
+ */
+
+import { type Draper, drape, draper, type Ground } from "../../../../core/flow/drape.js";
+import {
+	FLOW_COUNTS,
+	OFF,
+	type PathPoint,
+	type PathShape,
+	type PathStyle,
+	type Vec,
+} from "../../../../core/flow/recipe.js";
+import type { HandEvent } from "./hands.js";
+import {
+	add,
+	between,
+	closes,
+	dot,
+	joinEnds,
+	lean,
+	length,
+	lieOff,
+	onPlane,
+	type PenChoice,
+	pathOf,
+	Stroke,
+	scaled,
+	sub,
+	unit,
+	type V3,
+	widest,
+} from "./strokes.js";
+
+/** Where a ray meets something: how many of its own lengths along it, the way the face there looks, and whose row it is. */
+export interface Hit {
+	t: number;
+	normal: readonly number[];
+	id: number;
+}
+/** Terrain's, which is no row's. */
+export const TERRAIN = 0xffffffff;
+
+/** Whether a line lies on what is under it: where it begins on something, always, or never. */
+export type Follow = "auto" | "on" | "off";
+export const FOLLOWS: readonly Follow[] = ["auto", "on", "off"];
+
+/** The camera: from what it looks at back to it, how far, and how far down it looks. */
+export interface Eye {
+	eye: V3;
+	back: V3;
+	target: V3;
+	dist: number;
+	pitch: number;
+}
+
+/** What a line asks of the view it is drawn in. */
+export interface LineHost {
+	look(): Eye;
+	ray(x: number, y: number): number[];
+	/** What a ray meets first of the parts and the shapes. */
+	ground(eye: V3, dir: V3): Hit | null;
+	/** What it meets of Terrain within `most` lengths of the unit `dir`; null in a place with none. */
+	terrain(eye: V3, dir: V3, most: number): Promise<Pick<Hit, "t" | "normal"> | null> | null;
+	/** The ground near `at`, to be felt for many times over. */
+	beneath(at: V3, reach: number): Ground;
+	/** How high Isolate's grid is; null without one. */
+	grid(): number | null;
+	/** A place to draw as far off as, with nothing under the hand. */
+	through(): V3 | null;
+	screen(p: V3): readonly [number, number] | null;
+	/** Terrain has answered: the line has more in it. */
+	redraw(): void;
+	/** And it was ended while that was asked. */
+	ended(): void;
+}
+
+/** Numbers a queued sample has: its place on the page, its pressure and its lean. */
+const SAMPLE = 4;
+/** How far Terrain is looked for, studs. */
+const GROUND_REACH = 4000;
+/** Down this steeply with nothing under the pen, a line lies flat; and on Isolate's grid from less. */
+const STEEP = 1.1;
+const STEEP_GRID = 0.6;
+/** A step this deep is followed whatever it is: a stair's, or from a rail to the floor behind it. In studs, and as a share of how far off it is. */
+const STEP = { studs: 2, share: 0.12 };
+/** How much further a face is taken to go than it did, and the steepest one is taken to be. */
+const SLOPE = 1.6;
+const EDGE_ON = 0.12;
+/** Something nearer than the line by more than this share of how far off it is, is passed behind. */
+const NEARER = 0.15;
+/** The hand at rest over something far: this long, in milliseconds, within so many pixels. */
+const REST = { ms: 350, px: 6 };
+
+/** What a mouse and a finger say of pressure is nothing: only a pen's is its own. */
+export const pressureOf = (e: HandEvent): number =>
+	e.pointerType === "pen" && Number.isFinite(e.pressure) ? e.pressure : 0;
+
+export class Drawing {
+	readonly stroke: Stroke;
+	/** It is over, and is a path once Terrain has answered. */
+	ended = false;
+	private queue = new Float64Array(SAMPLE * 64);
+	private queued = 0;
+	private asking = false;
+	/** It follows what is under it. */
+	private on = false;
+	/** It has gone off an edge, and is in the air. */
+	private air = false;
+	/** Where it is, how the face there looked, and the sheet it is drawn on in the air. */
+	private at: Vec | null = null;
+	private faced: V3 = [0, 0, 1];
+	private sheet: Vec = [0, 0, 1];
+	private rest = { x: 0, y: 0, since: 0 };
+	private laid: Draper | null = null;
+	/** Every place of the hand that lies on something, or is in the air: what `drape` takes. */
+	private readonly raw: PathPoint[] = [];
+	/** Which of them are on something else, far off, that the hand chose to go to. */
+	private readonly leaps = new Set<number>();
+	private readonly off: number;
+
+	constructor(
+		private readonly host: LineHost,
+		private readonly style: PathStyle,
+		private readonly pen: () => PenChoice,
+		private readonly follow: Follow,
+		isPen: boolean,
+		private readonly now: () => number = () => performance.now(),
+	) {
+		this.stroke = new Stroke(isPen, host.look().dist);
+		this.off = lieOff(style);
+	}
+
+	/** Terrain has been asked, and has not answered. */
+	get waiting(): boolean {
+		return this.asking;
+	}
+
+	/** One more place of the hand. `lifted`: where it let go, whose pressure is none. */
+	hear(e: HandEvent, lifted = false): void {
+		const o = this.queued * SAMPLE;
+		if (o + SAMPLE > this.queue.length) {
+			const more = new Float64Array(this.queue.length * 2);
+			more.set(this.queue);
+			this.queue = more;
+		}
+		if (!lifted) this.stroke.hear(pressureOf(e));
+		this.queue[o] = e.clientX;
+		this.queue[o + 1] = e.clientY;
+		this.queue[o + 2] = lifted ? -1 : pressureOf(e);
+		this.queue[o + 3] = lean(e, this.pen());
+		this.queued++;
+	}
+
+	/** What the hand did since the last time into the line. Answers whether it is another now. */
+	feed(): boolean {
+		if (this.asking || this.queued === 0) return false;
+		const { host } = this;
+		const { eye, back } = host.look();
+		const n = this.queued;
+		// The samples and their rays as the camera is now, while Terrain is asked.
+		const told = this.queue.slice(0, n * SAMPLE);
+		const rays: number[][] = [];
+		for (let i = 0; i < n; i++) rays.push(host.ray(told[i * SAMPLE], told[i * SAMPLE + 1]));
+		this.queued = 0;
+		const dir = rays[n - 1];
+		const from: V3 = [...eye];
+		const facing: V3 = [...back];
+		const met = this.follow === "off" ? null : host.ground(from, dir);
+		const long = length(dir);
+		const asked =
+			this.follow === "off" || (this.at && !this.on)
+				? null
+				: host.terrain(from, unit(dir), met ? met.t * long : GROUND_REACH);
+		if (!asked) {
+			this.place(told, rays, from, facing, met);
+			return true;
+		}
+		this.asking = true;
+		void asked
+			.catch(() => null)
+			.then((hit) => {
+				this.asking = false;
+				const best = hit ? { t: hit.t / long, normal: hit.normal, id: TERRAIN } : met;
+				this.place(told, rays, from, facing, best);
+				if (this.ended && this.queued === 0) host.ended();
+				else host.redraw();
+			});
+		return false;
+	}
+
+	/** Each of the samples in `told` where it is in the world. */
+	private place(
+		told: Float64Array,
+		rays: readonly number[][],
+		eye: V3,
+		back: V3,
+		met: Hit | null,
+	): void {
+		const { stroke } = this;
+		const n = rays.length;
+		const last = rays[n - 1];
+		const depth = (p: V3) => -dot(sub(p, eye), back);
+		if (!this.at) {
+			this.on = met !== null;
+			this.sheet = [back[0], back[1], back[2]];
+			stroke.face = unit(met ? met.normal : back);
+			this.faced = stroke.face;
+			this.at = met ? this.onto(eye, last, met) : this.sheetAt(eye, rays[0]);
+			stroke.reach = Math.max(0.05, Math.abs(depth(this.at)));
+		}
+		const was = this.at;
+		const goes = this.on && met && this.reaches(was, this.onto(eye, last, met), met, back, told);
+		const hit = goes ? met : null;
+		if (this.on) this.air = hit === null;
+		const end = hit ? this.onto(eye, last, hit) : onPlane(eye, last, was, this.sheet);
+		if (!end) return;
+		const b = depth(end);
+		const a = goes === "leaps" ? b : depth(was);
+		if (goes === "leaps") this.leaps.add(this.raw.length);
+		for (let i = 0; i < n; i++) {
+			let at: Vec | null = end;
+			// As far off as between the last place and this one, on something; on its sheet in the air.
+			if (i < n - 1)
+				at = hit
+					? add(eye, rays[i], (a + ((b - a) * (i + 1)) / n) / -dot(rays[i], back))
+					: onPlane(eye, rays[i], was, this.sheet);
+			if (at) this.keep(at, told, i, hit);
+		}
+		this.at = end;
+		if (hit) this.faced = hit.normal;
+	}
+
+	private keep(at: Vec, told: Float64Array, i: number, hit: Hit | null): void {
+		const { stroke } = this;
+		const o = i * SAMPLE;
+		const lifted = told[o + 2] < 0;
+		const apart = lifted ? 0.0005 : stroke.reach * 0.004;
+		const { count } = stroke;
+		stroke.add(at, told[o + 2], told[o + 3], apart, lifted, hit);
+		if (!this.on || stroke.count === count) return;
+		const { w, t } = stroke.pressed(count, this.pen());
+		// As the hand had it: on the face itself, not off it by the line's own thickness.
+		const p = hit ? add(at, hit.normal, -this.off) : at;
+		this.raw.push({ p, w, t, ...(hit ? { n: unit(hit.normal) } : {}) });
+	}
+
+	/**
+	 * Whether the line goes on to `to`, on what `met` is, from where it was:
+	 * not where that is far behind an edge it has come to, or far in front.
+	 * "leaps": it does, though it is as far as that.
+	 */
+	private reaches(was: V3, to: V3, met: Hit, back: V3, told: Float64Array): boolean | "leaps" {
+		const { reach } = this.stroke;
+		const [x, y] = [told[told.length - SAMPLE], told[told.length - SAMPLE + 1]];
+		const { rest } = this;
+		if (Math.hypot(x - rest.x, y - rest.y) > REST.px) this.rest = { x, y, since: this.now() };
+		const move = sub(to, was);
+		// Above nothing, further from the camera.
+		const further = -dot(move, back);
+		const across = length(add(move, back, further));
+		/** How much deeper a face goes for each stud across it. */
+		const slope = (n: V3) => {
+			const c = Math.max(EDGE_ON, Math.abs(dot(unit(n), back)));
+			return Math.sqrt(1 - Math.min(1, c * c)) / c;
+		};
+		const step = Math.max(STEP.studs, reach * STEP.share);
+		const goes = this.air ? 1 : Math.max(1, slope(met.normal), slope(this.faced));
+		const behind = further > step + across * goes * SLOPE;
+		if (!behind && further > -reach * NEARER - across * SLOPE) return true;
+		// The hand is at rest over it: that is where the line is to go.
+		const chosen = this.follow === "on" || (behind && this.now() - this.rest.since > REST.ms);
+		return chosen && "leaps";
+	}
+
+	private onto(eye: V3, dir: V3, hit: Hit): Vec {
+		return add(add(eye, dir, hit.t), unit(hit.normal), this.off);
+	}
+
+	/** Where a line with nothing under it begins, and the sheet it is drawn on: `sheet`, the way that faces. */
+	private sheetAt(eye: V3, dir: V3): Vec {
+		const { target, pitch, back, dist } = this.host.look();
+		const flat = (through: V3): Vec | null => {
+			const on = onPlane(eye, dir, through, [0, 1, 0]);
+			if (on) this.sheet = [0, 1, 0];
+			return on;
+		};
+		const grid = this.host.grid();
+		if (grid !== null && pitch > STEEP_GRID) {
+			const on = flat([0, grid + this.off, 0]);
+			if (on) return on;
+		}
+		const near = this.host.through();
+		const far = near ? -dot(sub(near, eye), back) : 0;
+		const through = near && far > dist * 0.1 && far < dist * 4 ? near : target;
+		return (
+			(pitch > STEEP ? flat(through) : null) ??
+			onPlane(eye, dir, through, back) ?? [through[0], through[1], through[2]]
+		);
+	}
+
+	/** The path it makes so far; null while it is too short to be one. `done`: at its best, now that it is over. */
+	path(done = false): PathShape | null {
+		const { stroke, host, style } = this;
+		const free = pathOf(stroke, { ...style, lie: undefined }, this.pen(), host.screen);
+		if (!free || !this.on || this.raw.length < 2) return free;
+		const s: PathStyle = { ...style, lie: style.lie === "over" ? "over" : "on" };
+		const first = this.raw[0].p;
+		this.laid ??= draper(host.beneath(first, stroke.reach), s);
+		const { eye, back } = this.host.look();
+		const raw = levelled(this.raw, eye, back, widest(s) * 2, this.leaps);
+		let pts: PathPoint[];
+		let closed = !!free.closed;
+		if (done && closed) pts = drape(joinEnds(raw), host.beneath(first, stroke.reach), s, true);
+		else pts = done ? this.laid.done(raw) : this.laid.lay(raw);
+		if (pts.length < 2) return free;
+		if (closed && !done) {
+			closed = pts.length > 4 && closes(pts, host.screen);
+			if (closed) pts = joinEnds(pts);
+		}
+		pts = thinned(nearTo(pts, raw, strayOf(s), eye));
+		return { type: "path", pts, face: free.face, s, ...(closed ? { closed: true } : {}) };
+	}
+}
+
+/** How far what is under a line may move it from where it was drawn, in studs. */
+export const strayOf = (s: PathStyle): number =>
+	widest(s) * 0.4 + s.thick * 1.5 + (s.lie === "over" ? (s.off ?? OFF) : 0);
+
+/** How much further off a line goes for each stud across the view, in the air. */
+const FALL = 0.8;
+const NONE: ReadonlySet<number> = new Set();
+
+/**
+ * `raw` as a line can lie: never further off than the hand saw, and coming
+ * nearer and going further off no more steeply than the faces it is on, or
+ * than `FALL`. `leaps` are those it may be anywhere from the last at. Drawn over rails, a stair or an edge the hand's places leap
+ * from what is in front to what is behind it, and a line through them would
+ * point at the camera. Those moved are in the air. Faces that differ within
+ * `wide` of each other are met half way.
+ */
+export function levelled(
+	raw: readonly PathPoint[],
+	eye: V3,
+	back: V3,
+	wide: number,
+	leaps: ReadonlySet<number> = NONE,
+): PathPoint[] {
+	const n = raw.length;
+	const off = raw.map(({ p }) => Math.max(1e-3, -dot(sub(p, eye), back)));
+	const steep = raw.map(({ n: face }) => {
+		if (!face) return 0;
+		const c = Math.max(EDGE_ON, Math.abs(dot(face, back)));
+		return Math.sqrt(Math.max(0, 1 - c * c)) / c;
+	});
+	const way = raw.map(({ p }, i) => scaled(sub(p, eye), 1 / off[i]));
+	const across = way.map((d, i) => (i ? length(sub(d, way[i - 1])) : 0));
+	const near = [...off];
+	const reach = (i: number, j: number, step: number) => {
+		const most = across[step] * near[j] * Math.max(FALL, Math.min(steep[i], steep[j]) * 1.15);
+		if (!leaps.has(step) && near[i] > near[j] + most) near[i] = near[j] + most;
+	};
+	for (let i = 1; i < n; i++) reach(i, i - 1, i);
+	for (let i = n - 2; i >= 0; i--) reach(i, i + 1, i + 1);
+	return raw.map((q, i) => {
+		const moved = off[i] - near[i] > 0.02 * wide;
+		let face: V3 = [0, 0, 0];
+		if (q.n && !moved)
+			for (const step of [-1, 1])
+				for (let j = i, far = 0; j >= 0 && j < n; j += step) {
+					if (j !== i) far += across[Math.max(j, j - step)] * near[j];
+					if (far > wide) break;
+					const each = raw[j].n;
+					if (each) face = add(face, each, 1 - far / wide);
+				}
+		// In the air it faces the camera, as a line begun there does.
+		if (moved || !q.n) return { ...q, p: add(eye, way[i], near[i]), n: unit(back) };
+		return length(face) > 0.3 ? { ...q, n: unit(face) } : q;
+	});
+}
+
+/**
+ * `pts`, a line laid on what is under `raw`, with none of it further than
+ * `most` from that: among posts and rails there is ground every way, and it
+ * would be thrown off the hand's own. One further on is drawn in, and half
+ * as far as seen from `eye`, where the hand drew it.
+ */
+export function nearTo(
+	pts: readonly PathPoint[],
+	raw: readonly PathPoint[],
+	most: number,
+	eye: V3,
+): PathPoint[] {
+	/** Where along `raw` the last one was: one before it is a curl the hand did not make, and goes. */
+	let from = 1;
+	let on = -1;
+	const drawn: boolean[] = [];
+	const out = pts.flatMap((q, j): PathPoint[] => {
+		let least = Number.POSITIVE_INFINITY;
+		let nearest: Vec = q.p;
+		let far = 0;
+		let along = on;
+		for (let i = from; i < raw.length && far < most * 8; i++) {
+			const [a, b] = [raw[i - 1].p, raw[i].p];
+			const way = sub(b, a);
+			const k = between(dot(sub(q.p, a), way) / (dot(way, way) || 1), 0, 1);
+			const at = add(a, way, k);
+			const d = length(sub(q.p, at));
+			far += length(way);
+			if (d >= least) continue;
+			[least, nearest, from, along] = [d, at, i, i + k];
+		}
+		if (along <= on && j < pts.length - 1) return [];
+		on = along;
+		const off = sub(q.p, nearest);
+		const way = unit(sub(nearest, eye));
+		const deep = dot(off, way);
+		const side = add(off, way, -deep);
+		const aside = length(side);
+		if (least <= most && aside <= most / 2) {
+			drawn.push(false);
+			return [q];
+		}
+		drawn.push(true);
+		const p = add(nearest, side, Math.min(1, most / 2 / (aside || 1)));
+		return [{ ...q, p: add(p, way, deep * Math.min(1, most / (Math.abs(deep) || 1))) }];
+	});
+	// And evened out there, for the corners that leaves.
+	for (let pass = 0; pass < 3; pass++)
+		for (let j = 1; j < out.length - 1; j++) {
+			if (!(drawn[j - 1] || drawn[j] || drawn[j + 1])) continue;
+			const mid = scaled(add(out[j - 1].p, out[j + 1].p), 0.5);
+			out[j] = { ...out[j], p: add(scaled(out[j].p, 0.5), mid, 0.5) };
+		}
+	return out;
+}
+
+/** No more points than a recipe takes: evenly fewer, its ends and its corners kept. */
+export function thinned(pts: PathPoint[], most: number = FLOW_COUNTS.points[1]): PathPoint[] {
+	if (pts.length <= most) return pts;
+	const every = (pts.length - 1) / (most - 1);
+	return Array.from({ length: most }, (_, i) => pts[Math.round(i * every)]);
+}

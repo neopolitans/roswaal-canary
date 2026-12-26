@@ -4,19 +4,23 @@
  *
  * The geometry is `core/flow`'s, whose hand each pointer is `hands.ts`'s, the
  * sculpture and its undo `sculpture.ts`'s, its grips `grips.ts`'s, and the
- * dock and the panel `ShapesDock.tsx`'s and `ShapesPanel.tsx`'s. The
+ * mode's page and panel `ShapesMode.tsx`'s and `ShapesPanel.tsx`'s. The
  * controller makes a session as the tool is brought out, and asks it for a
  * frame's changes as it draws one. Nothing here changes the place: Make hands
  * over the recipes.
  */
 
+import { type Brush, sizedStyle } from "../../../../core/flow/brush.js";
+import { drapePath, type Ground, groundOf } from "../../../../core/flow/drape.js";
 import { type FlowPiece, PieceWriter } from "../../../../core/flow/pieces.js";
 import type { FlowShape, PathShape, PathStyle, Vec } from "../../../../core/flow/recipe.js";
 import { writeShape } from "../../../../core/flow/shape.js";
 import { loopRound, type Standing } from "../../../../core/flow/tie.js";
 import {
 	flipShape,
+	into,
 	moveShape,
+	outOf,
 	shapeAxes,
 	shapeFoot,
 	shapePivot,
@@ -27,41 +31,45 @@ import { sceneBox } from "../../core/isolate.js";
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
 import { shownGizmos } from "../../gizmoColours.js";
 import { rayHit } from "../viewport/geometry.js";
-import { handleReach } from "../viewport/handleDrag.js";
 import type { HandleBuilder } from "../viewport/handles.js";
 import { screenPoint, type ViewShot } from "../viewport/marquee.js";
 import type { ViewRenderer } from "../viewport/view.js";
-import { drawGrips, type Grip, GripDrag, type GripView, gripAt, sameGrip } from "./grips.js";
+import {
+	Drawing,
+	type Eye,
+	type Follow,
+	type Hit,
+	type LineHost,
+	nearTo,
+	strayOf,
+} from "./drawing.js";
+import { Editing } from "./editing.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "./hands.js";
 import { LiveRows, rowOfShape, shapeOfRow } from "./liveRows.js";
-import { type ArrangeMode, firstRings, type SculptTool, type Sculpture } from "./sculpture.js";
+import { areSharp, makeSharp, type Parts, partsIn, ringAdded, withoutPicked } from "./picking.js";
+import { rubbed } from "./rub.js";
+import {
+	type ArrangeMode,
+	firstRings,
+	type Origin,
+	type SculptTool,
+	type Sculpture,
+} from "./sculpture.js";
 import { isStyled, type Styled } from "./settings.js";
 import {
 	add,
 	between,
 	dot,
-	lean,
 	lieOff,
 	onPlane,
 	PEN,
 	type PenChoice,
-	pathOf,
-	Stroke,
 	scaled,
 	sub,
 	unit,
 	type V3,
 	widest,
 } from "./strokes.js";
-
-/** Where a ray meets something: how many of its own lengths along it, and the way the face there looks. */
-export interface Met {
-	t: number;
-	normal: readonly number[];
-}
-/** And whose row it is: a part's, or one of a shape's (`shapeOfRow`), or Terrain's. */
-export type Hit = Met & { id: number };
-const TERRAIN = 0xffffffff;
 
 /** What Make sends. */
 export interface ShapesMade {
@@ -71,13 +79,18 @@ export interface ShapesMade {
 	replaces?: number[];
 }
 
-/** The camera as a session reads it: from what it looks at back to it, how far, and how far down it looks. */
-export interface Eye {
-	eye: V3;
-	back: V3;
-	target: V3;
-	dist: number;
-	pitch: number;
+/** A shape made before, as it is read back from its Model: see `ShapeRead` (`src/app/api.ts`). */
+export type ShapeBack =
+	| { shape: FlowShape; same: boolean; changes: readonly string[]; collide: boolean }
+	| { problem: string }
+	| null;
+
+/** One taken up that was changed by hand since: what is to be done is asked. */
+export interface Asking {
+	row: number;
+	name: string;
+	changes: readonly string[];
+	shape: FlowShape;
 }
 
 /** What a session asks of the view it is in. Places on the view are in CSS pixels of the page. */
@@ -88,8 +101,19 @@ export interface ShapesHost
 	> {
 	canvas(): HTMLElement | null;
 	view(): ViewRenderer | null;
-	/** The place as the view draws it, without the shapes. */
+	/** The place as the view draws it, without the shapes, and without the Models `rows`: those they were taken up from. */
 	scene(): PlaceScene | null;
+	without(rows: readonly number[]): void;
+	/** The version of the place it is, and every Model in it that keeps a shape. */
+	stamp(): string;
+	shapeRows(): number[];
+	/** The one of those that the part `id` is in, or -1; and what it is called. */
+	madeAt(id: number): number;
+	nameOf(row: number): string;
+	/** The shapes those Models were made from. */
+	read(rows: readonly number[]): Promise<ShapeBack[]>;
+	/** One of them is under the pointer: outlined, or none is. */
+	outline(row: number | null): void;
 	look(): Eye;
 	/** The way into the view at a point of the page. */
 	ray(x: number, y: number): number[];
@@ -99,17 +123,19 @@ export interface ShapesHost
 	steps(): { move: number; rotate: number };
 	/** The handles are square to the world. */
 	world(): boolean;
-	/** The pointer is over a handle, or off it again. */
-	pointing(on: boolean): void;
+	/** The editor's marks are drawn: not while a picture of the place is taken. */
+	marked(): boolean;
+	/** The pointer is over a handle, or over what a click picks, or off both. */
+	pointing(on: "handle" | "pick" | null): void;
 	gizmoSize(): number;
 	/** How high Isolate's grid is; null without one. */
 	grid(): number | null;
 	/** Where a ray meets Terrain; null in a place with none. */
-	ground(eye: V3, dir: V3, most: number): Promise<Met | null> | null;
+	ground(eye: V3, dir: V3, most: number): ReturnType<LineHost["terrain"]>;
 	/** Every row of the outermost Model the part `id` is in, itself among them. */
 	around(id: number): ReadonlySet<number>;
 	redraw(): void;
-	/** Sends it; answers whether it was made. */
+	/** Sends it; answers whether it was made. With no shapes, those it replaces only go. */
 	make(made: ShapesMade): Promise<boolean>;
 	/** The shapes came to rest: what follows their size does. */
 	settled(): void;
@@ -123,12 +149,19 @@ export interface ShapesState {
 	mode: ArrangeMode;
 	shapes: readonly FlowShape[];
 	pick: number;
-	node: number;
-	ring: number;
+	/** What of the shape is picked, whether a tap adds to it, and whether what is near follows, and how near. */
+	at: Parts;
+	several: boolean;
+	softly: boolean;
+	reach: number;
 	looping: boolean;
 	collide: boolean;
 	canUndo: boolean;
 	canRedo: boolean;
+	/** How wide and how thick the line in hand is, studs; null where it has none. */
+	wide: number | null;
+	thick: number | null;
+	follow: Follow;
 	/** Pieces there are, and those of the shape picked. */
 	count: number;
 	pickCount: number;
@@ -139,18 +172,22 @@ export interface ShapesState {
 	/** Said for a moment, in place of what the tool in hand does. */
 	said: string | null;
 	making: boolean;
+	/** There is something to make: a shape, or one taken up that is to go. */
+	some: boolean;
+	asking: Asking | null;
+	/** Nothing but the drawing is on the screen. */
+	bare: boolean;
+	open: Open;
+	/** The brush chosen last. */
+	brush: string | null;
 }
+
+/** What is open over the edge: the brushes, a brush's settings, or the colours. */
+export type Open = "brushes" | "studio" | "colour" | null;
 
 /** The most pieces a Make takes. */
 export const SHAPES_MOST = FLOW_MOST;
 
-/** The most numbers a queued sample has: its place on the page, its pressure and its lean. */
-const SAMPLE = 4;
-/** How far Terrain is looked for, studs. */
-const GROUND_REACH = 4000;
-/** Down this steeply with nothing under the pen, a line lies flat; and on Isolate's grid from less. */
-const STEEP = 1.1;
-const STEEP_GRID = 0.6;
 /** How often the counts are said while a hand moves, in milliseconds. */
 const SAY_EVERY = 120;
 /** How long what was made may take to be drawn before the shapes go anyway. */
@@ -187,25 +224,9 @@ const NEXT_LINE: Omit<PathShape, "s"> = {
 	face: [0, 0, 1],
 };
 
-/** A line being drawn, and what it follows. */
-interface Drawing {
-	stroke: Stroke;
-	style: PathStyle;
-	/** Samples not in the line yet. */
-	queue: Float64Array;
-	queued: number;
-	/** Terrain is being asked where the last of them is. */
-	asking: boolean;
-	/** It began on something, and follows it. */
-	on: boolean;
-	/** The last place it met something, and the way the sheet it is drawn on faces past that. */
-	at: Vec | null;
-	sheet: Vec;
-	ended: boolean;
-}
-
 export class ShapesSession {
 	readonly hands: Hands;
+	readonly editing: Editing;
 	private state: ShapesState;
 	private readonly listeners = new Set<() => void>();
 	private live: PathShape | null = null;
@@ -253,15 +274,24 @@ export class ShapesSession {
 			draw: (samples) => this.draw(samples),
 			release: (e, moved) => this.release(e, moved),
 			drop: () => this.drop(),
-			tap: (x, y) => this.tap(x, y),
+			tap: (x, y, more) => this.tap(x, y, more),
 			hover: (at) => this.hover(at),
+			fingers: (count) => {
+				if (count === 2) this.step("undo");
+				if (count === 3) this.step("redo");
+			},
 			penSeen: () => {
 				penWas = true;
 				this.tell();
 			},
 		});
 		this.hands.pen = penWas;
+		this.editing = new Editing(sculpture, host, (said) => {
+			if (said !== undefined) this.said = said;
+			this.changed();
+		});
 		this.state = this.stateNow();
+		this.relink();
 	}
 
 	subscribe = (heard: () => void): (() => void) => {
@@ -277,12 +307,16 @@ export class ShapesSession {
 			mode: s.mode,
 			shapes: s.shapes,
 			pick: s.pick,
-			node: s.node,
-			ring: s.ring,
+			at: s.at,
+			several: s.several,
+			softly: s.softly,
+			reach: s.reach,
 			looping: this.looping,
 			collide: s.collide,
 			canUndo: s.canUndo,
 			canRedo: s.canRedo,
+			...this.sizeNow(),
+			follow: this.follow,
 			count: this.built.reduce((n, { pieces }) => n + pieces.wanted, 0),
 			pickCount: this.built[s.pick]?.pieces.wanted ?? 0,
 			penSeen: this.hands.pen,
@@ -290,6 +324,11 @@ export class ShapesSession {
 			fingersDraw: this.fingersDraw,
 			said: this.said,
 			making: this.making,
+			some: s.shapes.length + s.opened.length > 0,
+			asking: this.asking,
+			bare: this.bare,
+			open: this.open,
+			brush: this.brushed,
 		};
 	}
 
@@ -325,21 +364,47 @@ export class ShapesSession {
 	/** The view is about to draw: what the hands did since the last frame, in its rows. */
 	frame(): void {
 		if (this.over) return;
-		if (this.drawing) this.feed(this.drawing);
+		if (this.drawing?.feed()) this.dirty = true;
+		if (this.dirty && this.drawing) {
+			const next = this.drawing.path();
+			this.live = next && tidyShape(next);
+		}
 		if (this.dirty) this.build();
+		this.lookUnder();
 		if (this.untold && (!this.hands.busy || performance.now() - this.toldAt > SAY_EVERY)) {
 			this.untold = false;
 			// Not within the frame: React draws its own.
 			queueMicrotask(() => this.tell());
 		}
+		const { tool, picked } = this.sculpture;
+		const marked = !this.making && !this.drawing && !this.rubbing && this.host.marked();
+		const over = this.under?.shape;
+		this.editing.draw(marked && tool === "edit", {
+			picked: marked && tool !== "edit" ? picked : undefined,
+			over: marked && over !== undefined ? this.sculpture.shapes[over] : undefined,
+		});
+		for (const heard of this.framed) heard();
 		if (this.moved && !this.hands.busy) {
 			this.moved = false;
 			this.host.settled();
 		}
 	}
 
+	/** Hears each frame as it is about to be drawn: what stands beside something in the view. */
+	onFrame = (heard: () => void): (() => void) => {
+		this.framed.add(heard);
+		return () => this.framed.delete(heard);
+	};
+	private readonly framed = new Set<() => void>();
+
 	/** The pieces of every shape that is another than it was, and their rows into the view. */
 	private build(): void {
+		const { opened } = this.sculpture;
+		if (opened !== this.hidden) {
+			this.hidden = opened;
+			const stamp = this.host.stamp();
+			this.host.without(opened.flatMap((own) => (own.stamp === stamp ? own.row : [])));
+		}
 		const base = this.host.scene();
 		const view = this.host.view();
 		if (!base || !view) return;
@@ -393,6 +458,8 @@ export class ShapesSession {
 		this.moved = true;
 		if (!view.moveRows?.(rows.scene, rows.ids, rows.touched)) view.setScene(rows.scene, true);
 	}
+	/** The Models the view leaves out, for the shapes taken up from them. */
+	private hidden: readonly Origin[] | null = null;
 	private readonly writers: PieceWriter[] = [];
 	private shown = 0;
 	/** The rows are others since the shapes last came to rest. */
@@ -417,6 +484,9 @@ export class ShapesSession {
 	placeDrawn(): void {
 		if (this.over) return;
 		this.given = false;
+		// What was left out is numbered as it was before.
+		this.hidden = null;
+		this.relink();
 		if (this.making) {
 			this.replaced = true;
 			this.onReplaced?.();
@@ -432,55 +502,65 @@ export class ShapesSession {
 		this.hands.cancel();
 		this.sculpture.commit();
 		this.over = true;
+		this.editing.end();
 		clearTimeout(this.saidTimer);
 		this.rows = null;
 		this.listeners.clear();
 	}
 
-	// -- a line ------------------------------------------------------------------------
+	// -- a line: see drawing.ts ---------------------------------------------------------------
 
 	private begin(e: HandEvent): boolean {
 		if (this.making) return false;
-		this.finish();
-		const pen = e.pointerType === "pen";
-		const style = this.sculpture.styleNow;
-		this.drawing = {
-			stroke: new Stroke(pen, this.host.look().dist),
-			style,
-			queue: new Float64Array(SAMPLE * 64),
-			queued: 0,
-			asking: false,
-			on: false,
-			at: null,
-			sheet: [0, 0, 1],
-			ended: false,
-		};
+		// Out of the way while the hand is at work.
+		if (this.open) this.setOpen(null);
+		if (this.sculpture.tool === "rub") return this.rubFrom(e);
+		if (this.drawing?.ended) this.finish();
+		this.drawing = new Drawing(
+			this.line,
+			this.sculpture.styleNow,
+			() => this.pen,
+			this.follow,
+			e.pointerType === "pen",
+		);
 		this.draw([e]);
 		return true;
 	}
 
 	private draw(samples: readonly HandEvent[]): void {
-		const d = this.drawing;
-		if (!d) return;
-		for (const e of samples) {
-			d.stroke.hear(pressureOf(e));
-			this.queue(d, e);
-		}
+		if (this.rubbing) this.rubOn(samples);
+		else for (const e of samples) this.drawing?.hear(e);
 		this.host.redraw();
 	}
 
-	private queue(d: Drawing, e: HandEvent): void {
-		const o = d.queued * SAMPLE;
-		if (o + SAMPLE > d.queue.length) {
-			const more = new Float64Array(d.queue.length * 2);
-			more.set(d.queue);
-			d.queue = more;
-		}
-		d.queue[o] = e.clientX;
-		d.queue[o + 1] = e.clientY;
-		d.queue[o + 2] = pressureOf(e);
-		d.queue[o + 3] = lean(e, this.pen);
-		d.queued++;
+	/** What a line is drawn on. */
+	private readonly line: LineHost = {
+		look: () => this.host.look(),
+		ray: (x, y) => this.host.ray(x, y),
+		ground: (eye, dir) => this.ground(eye, dir),
+		terrain: (eye, dir, most) => this.host.ground(eye, dir, most),
+		beneath: (at, reach) => this.beneath(at, reach),
+		grid: () => this.host.grid(),
+		through: () => {
+			const f = this.sculpture.picked;
+			return this.through ?? (f ? shapePivot(f) : null);
+		},
+		screen: (p) => this.screen(p),
+		redraw: () => {
+			this.dirty = true;
+			this.host.redraw();
+		},
+		ended: () => this.finish(),
+	};
+
+	/** The parts and the shapes near `at` as ground to feel for. `skip`: the shape that is not to lie on itself. */
+	private beneath(at: V3, reach: number, skip = -1): Ground {
+		const near = Math.max(40, reach * 1.2);
+		const pieces: Standing[] = standingNear(this.host.scene(), at, near);
+		this.built.forEach(({ shape, pieces: own }, i) => {
+			if (shape !== this.live && i !== skip) pieces.push(...own.list());
+		});
+		return groundOf(pieces);
 	}
 
 	/**
@@ -503,142 +583,17 @@ export class ShapesSession {
 		return rayHit(rows.own, eye, dir, (id) => id === mine);
 	}
 
-	/**
-	 * The samples there are into the line. One ray is asked a frame, for the
-	 * newest: those before it are as far off as between the last one's place
-	 * and its. Terrain answers a moment later, and the line waits for it.
-	 */
-	private feed(d: Drawing): void {
-		if (d.asking || d.queued === 0) return;
-		const { eye, back } = this.host.look();
-		const n = d.queued;
-		// The samples and their rays as the camera is now, while Terrain is asked.
-		const rays = new Array<number[]>(n);
-		const told = d.queue.slice(0, n * SAMPLE);
-		for (let i = 0; i < n; i++) rays[i] = this.host.ray(told[i * SAMPLE], told[i * SAMPLE + 1]);
-		d.queued = 0;
-		const dir = rays[n - 1];
-		const from: V3 = [...eye];
-		const met = this.ground(from, dir);
-		const long = Math.hypot(dir[0], dir[1], dir[2]);
-		const place = (hit: Hit | null) => {
-			this.place(d, told, rays, from, [...back], hit);
-			const next = pathOf(d.stroke, d.style, this.pen, this.screen);
-			if (!next && !this.live) return;
-			this.live = next && tidyShape(next);
-			this.dirty = true;
-		};
-		// A line's own first place decides what it follows, so it is asked first, by itself.
-		const ground = this.host.ground(from, scaled(dir, 1 / long), met ? met.t * long : GROUND_REACH);
-		if (!ground) return place(met);
-		d.asking = true;
-		void ground
-			.catch(() => null)
-			.then((hit) => {
-				d.asking = false;
-				if (this.drawing !== d) return;
-				place(hit ? { t: hit.t / long, normal: hit.normal, id: TERRAIN } : met);
-				if (d.ended && d.queued === 0) this.finish();
-				else this.host.redraw();
-			});
-	}
-
-	/** Each of the samples in `told` where it is in the world. */
-	private place(
-		d: Drawing,
-		told: Float64Array,
-		rays: readonly number[][],
-		eye: V3,
-		back: V3,
-		met: Hit | null,
-	): void {
-		const { stroke } = d;
-		const off = lieOff(d.style);
-		const n = rays.length;
-		const last = rays[n - 1];
-		let hit = met;
-		if (!d.at) {
-			d.on = hit !== null;
-			stroke.face = unit(hit ? hit.normal : back);
-			d.sheet = [back[0], back[1], back[2]];
-			d.at = hit ? this.onto(eye, last, hit, off) : this.sheetAt(d, eye, rays[0], off);
-			stroke.reach = Math.max(0.05, Math.abs(dot(sub(d.at, eye), back)));
-		} else if (hit) {
-			// Over an edge: not a leap to something far behind.
-			const to = this.onto(eye, last, hit, off);
-			if (Math.abs(dot(sub(to, d.at), back)) > Math.max(4, stroke.reach * 0.15)) hit = null;
-		}
-		const was = d.at;
-		const end = d.on && hit ? this.onto(eye, last, hit, off) : onPlane(eye, last, was, d.sheet);
-		if (!end) return;
-		if (d.on && hit) d.at = end;
-		const depth = (p: V3) => -dot(sub(p, eye), back);
-		const [a, b] = [depth(was), depth(end)];
-		for (let i = 0; i < n; i++) {
-			let at: Vec | null = end;
-			if (i < n - 1) {
-				if (d.on && hit) {
-					const k = (a + ((b - a) * (i + 1)) / n) / -dot(rays[i], back);
-					at = add(eye, rays[i], k);
-				} else at = onPlane(eye, rays[i], was, d.sheet);
-			}
-			const o = i * SAMPLE;
-			// The last of a line lifted has the pressure of the one before: a pen lifting says none.
-			const lifted = told[o + 2] < 0;
-			if (at)
-				stroke.add(
-					at,
-					told[o + 2],
-					told[o + 3],
-					lifted ? 0.0005 : stroke.reach * 0.004,
-					lifted,
-					d.on ? hit : null,
-				);
-		}
-	}
-
-	private onto(eye: V3, dir: V3, hit: Met, off: number): Vec {
-		return add(add(eye, dir, hit.t), hit.normal, off);
-	}
-
-	/** Where a line with nothing under it begins, and the sheet it is drawn on: `d.sheet`, the way that faces. */
-	private sheetAt(d: Drawing, eye: V3, dir: V3, off: number): Vec {
-		const { target, pitch, back, dist } = this.host.look();
-		const grid = this.host.grid();
-		if (grid !== null && pitch > STEEP_GRID) {
-			const on = onPlane(eye, dir, [0, grid + off, 0], [0, 1, 0]);
-			if (on) {
-				d.sheet = [0, 1, 0];
-				return on;
-			}
-		}
-		const f = this.sculpture.picked;
-		const near = this.through ?? (f ? shapePivot(f) : null);
-		const far = near ? -dot(sub(near, eye), back) : 0;
-		const through = near && far > dist * 0.1 && far < dist * 4 ? near : target;
-		if (pitch > STEEP) {
-			const on = onPlane(eye, dir, through, [0, 1, 0]);
-			if (on) {
-				d.sheet = [0, 1, 0];
-				return on;
-			}
-		}
-		return onPlane(eye, dir, through, back) ?? [through[0], through[1], through[2]];
-	}
-
-	private readonly screen = (p: V3): [number, number] | null => {
+	private readonly screen = (p: V3): readonly [number, number] | null => {
 		const shot = this.host.shot();
-		const at = shot && screenPoint(shot, p as number[]);
-		return at ? [at[0], at[1]] : null;
+		return shot && screenPoint(shot, p as number[]);
 	};
 
 	/** The line let go: the last of it, and it is a shape. */
 	private finish(): void {
 		const d = this.drawing;
-		if (!d) return;
-		if (!d.ended) return;
+		if (!d?.ended) return;
 		this.drawing = null;
-		const f = pathOf(d.stroke, d.style, this.pen, this.screen);
+		const f = d.path(true);
 		this.live = null;
 		const { sculpture } = this;
 		if (f) {
@@ -659,120 +614,195 @@ export class ShapesSession {
 		this.changed();
 	}
 
-	// -- grips: see grips.ts ---------------------------------------------------------------
+	// -- rubbing out: see rub.ts -----------------------------------------------------------------
 
-	private gripView(): GripView | null {
-		const shot = this.host.shot();
-		if (!shot) return null;
-		const { eye, back } = this.host.look();
-		return { eye, back, shot, scale: this.host.gizmoSize(), world: this.host.world() };
-	}
+	private rubbing = false;
 
-	/** The grip at a point of the page; null for none, or with another tool out. */
-	private gripUnder(x: number, y: number, finger: boolean): Grip | null {
-		const { tool, mode, picked } = this.sculpture;
-		const view = tool === "edit" && !this.making ? this.gripView() : null;
-		const box = this.host.canvas()?.getBoundingClientRect();
-		if (!view || !picked || !box) return null;
-		const reach = handleReach(finger, this.host.gizmoSize());
-		return gripAt(picked, mode, view, [x - box.left, y - box.top], reach);
-	}
-
-	private take(e: HandEvent): boolean {
-		const grip = this.gripUnder(e.clientX, e.clientY, e.pointerType !== "mouse");
-		if (!grip) return false;
+	private rubFrom(e: HandEvent): boolean {
 		this.sculpture.commit();
-		this.hot = grip;
-		this.host.redraw();
+		this.rubbing = true;
+		this.draw([e]);
 		return true;
 	}
 
-	private drag(e: HandEvent, first: boolean): void {
-		const { sculpture, host, hot } = this;
-		const { picked, mode } = sculpture;
-		const box = host.canvas()?.getBoundingClientRect();
-		if (!box || !hot) return;
-		const [x, y] = [e.clientX - box.left, e.clientY - box.top];
-		const ray = host.ray(e.clientX, e.clientY);
-		if (first) {
-			const view = this.gripView();
-			this.held = picked && view ? new GripDrag(hot, picked, mode, view, { x, y, ray }) : null;
+	/** What is under the hand goes, out to the width of the line in hand. */
+	private rubOn(samples: readonly HandEvent[]): void {
+		const { sculpture } = this;
+		const { eye } = this.host.look();
+		for (const { clientX, clientY } of samples) {
+			const dir = this.host.ray(clientX, clientY);
+			const hit = this.pieceAt([...eye], [...dir]);
+			const i = hit ? shapeOfRow(hit.id) : -1;
+			const f = sculpture.shapes[i];
+			if (!hit || f?.type !== "path") continue;
+			const reach = Math.max(widest(sculpture.styleNow) / 2, widest(f.s) * 0.6);
+			const left = rubbed(f, add(eye, dir, hit.t), reach);
+			if (left[0] === f) continue;
+			sculpture.swap(i, left);
+			// The rows the next ray is asked of.
+			this.build();
 		}
-		// Shift snaps where the snaps are off, and lets go of them where they are on.
-		const snap = host.snap();
-		const steps =
-			e.shiftKey === (snap.move > 0 || snap.rotate > 0)
-				? e.shiftKey
-					? { move: 0, rotate: 0 }
-					: snap
-				: e.shiftKey
-					? host.steps()
-					: snap;
-		const to = this.held?.to(x, y, ray, steps);
-		if (!to) return;
-		sculpture.put(to.shape);
-		this.said = to.said;
-		this.changed();
 	}
-	private hot: Grip | null = null;
-	private held: GripDrag | null = null;
 
-	/** The grip let go: what it did is a step, and its words go. */
-	private letGrip(): void {
-		if (!this.held && !this.hot) return;
-		if (this.held) this.said = null;
-		this.held = null;
-		this.hot = null;
-		this.sculpture.commit();
-		this.changed();
+	// -- grips: see grips.ts ---------------------------------------------------------------
+
+	/** A point of the page as one of the canvas's corner. */
+	private onCanvas({ clientX, clientY }: Pick<HandEvent, "clientX" | "clientY">): [number, number] {
+		const box = this.host.canvas()?.getBoundingClientRect();
+		return [clientX - (box?.left ?? 0), clientY - (box?.top ?? 0)];
+	}
+
+	private take(e: HandEvent): boolean {
+		if (this.making) return false;
+		return this.editing.take(...this.onCanvas(e), e);
+	}
+
+	private drag(e: HandEvent, first: boolean): void {
+		this.editing.drag(...this.onCanvas(e), e, first);
 	}
 
 	private release(e: HandEvent, moved: boolean): void {
+		if (this.rubbing) {
+			this.rubbing = false;
+			this.sculpture.commit();
+			return this.changed();
+		}
 		const d = this.drawing;
-		if (!d) return this.letGrip();
+		// A press let go where it was is a tap, which comes next.
+		if (!d) return moved ? this.editing.release(e.shiftKey) : undefined;
 		if (!moved) return this.drop();
 		// Where it lifted, with the last sample's pressure.
-		if (e.type === "pointerup") {
-			this.queue(d, e);
-			d.queue[(d.queued - 1) * SAMPLE + 2] = -1;
-		}
+		if (e.type === "pointerup") d.hear(e, true);
 		d.ended = true;
-		this.feed(d);
-		if (!d.asking) this.finish();
+		d.feed();
+		if (!d.waiting) this.finish();
 	}
 
 	private drop(): void {
-		if (this.drawing) {
-			this.drawing = null;
-			this.live = null;
-		}
-		if (this.held) this.said = null;
-		this.held = null;
-		this.hot = null;
+		this.drawing = null;
+		this.live = null;
+		this.rubbing = false;
+		this.editing.drop();
+		this.said = null;
 		this.sculpture.revert();
 		this.changed();
 	}
 
 	// -- taps ------------------------------------------------------------------------------
 
-	private tap(x: number, y: number): void {
+	private tap(x: number, y: number, more: boolean): void {
 		const { sculpture } = this;
 		if (this.making) return;
 		const { eye } = this.host.look();
 		const dir = this.host.ray(x, y);
+		const hit = this.ground(eye, dir);
 		if (this.looping && sculpture.tool === "draw") {
-			const hit = this.ground(eye, dir);
 			if (hit) this.tie(hit.id, eye[1] + dir[1] * hit.t);
 			return;
 		}
-		const hit = this.ground(eye, dir);
-		if (!hit) return;
-		const i = shapeOfRow(hit.id);
-		if (i === sculpture.pick || !sculpture.shapes[i]) return;
-		sculpture.choose(i);
+		const shape = hit ? shapeOfRow(hit.id) : -1;
+		const on = hit && sculpture.shapes[shape] ? { shape, at: add(eye, dir, hit.t) } : null;
+		if (sculpture.tool === "rub") {
+			// A line has had a piece rubbed out of it where it was tapped; of anything else, all of it goes.
+			if (on && sculpture.shapes[shape].type !== "path") sculpture.remove(shape);
+		} else if (!on && hit && !this.editing.holds && this.host.madeAt(hit.id) >= 0) {
+			void this.takeUp([this.host.madeAt(hit.id)]);
+			return;
+		} else if (sculpture.tool === "edit")
+			this.editing.tap(...this.onCanvas({ clientX: x, clientY: y }), more, on);
+		else sculpture.choose(on ? shape : -1);
 		sculpture.commit();
 		this.changed();
 	}
+
+	// -- shapes made before ------------------------------------------------------------------
+
+	/** Takes up the shapes the Models `rows` were made from: a step. One changed by hand since is asked about first. */
+	async takeUp(rows: readonly number[]): Promise<void> {
+		const { host, sculpture } = this;
+		const stamp = host.stamp();
+		const isUp = (row: number) =>
+			sculpture.opened.some((own) => own.stamp === stamp && own.row === row);
+		const wanted = rows.filter((row) => !isUp(row));
+		if (this.over || this.making || wanted.length === 0) return;
+		const read = await host.read(wanted).catch(() => null);
+		if (this.over || this.making) return;
+		if (!read || host.stamp() !== stamp) return this.say("The place changed. Try again.");
+		this.hands.cancel();
+		sculpture.commit();
+		const first = sculpture.shapes.length === 0;
+		let asking: Asking | null = null;
+		wanted.forEach((row, i) => {
+			const back = read[i];
+			if (!back) return;
+			const name = host.nameOf(row);
+			if ("problem" in back) return this.say(`${name}: ${back.problem}`);
+			if (first) sculpture.collide = back.collide;
+			if (back.same) this.takeBack(row, name, back.shape);
+			else asking ??= { row, name, changes: back.changes, shape: back.shape };
+		});
+		this.asking = asking;
+		sculpture.commit();
+		this.changed();
+		this.tell();
+	}
+	private asking: Asking | null = null;
+
+	private takeBack(row: number, name: string, shape: FlowShape): void {
+		const origin = { row, stamp: this.host.stamp(), name, was: JSON.stringify(shape) };
+		if (!this.sculpture.take(shape, origin)) this.say(`${name} cannot be edited`);
+	}
+
+	/** What is to be done with one changed by hand: made again as its shape has it, another made beside it, or nothing. */
+	answer = (what: "again" | "beside" | null): void => {
+		const { asking } = this;
+		this.asking = null;
+		if (asking && what)
+			this.act((s) => {
+				if (what === "again") this.takeBack(asking.row, asking.name, asking.shape);
+				else s.add(moveShape(asking.shape, scaled(shapeAxes(asking.shape)[0], 2)));
+			});
+		this.tell();
+	};
+
+	/**
+	 * The Models taken up found again in another version of the place: by the
+	 * shape each keeps, else by its name where that is one's alone. One that is
+	 * gone has its shape stay, to be made as a new one.
+	 */
+	private relink(): void {
+		const { host } = this;
+		const stamp = host.stamp();
+		const lost = [...this.sculpture.origins].filter((own) => own.stamp !== stamp);
+		if (lost.length === 0 || this.linking === stamp || this.making) return;
+		this.linking = stamp;
+		const rows = host.shapeRows();
+		void (rows.length > 0 ? host.read(rows) : Promise.resolve([]))
+			.catch(() => null)
+			.then((read) => {
+				this.linking = "";
+				if (this.over || !read || host.stamp() !== stamp) return;
+				const free = new Map(rows.map((row, i) => [row, read[i]]));
+				const left = lost.filter((own) => {
+					const row = [...free].find(
+						([, back]) => back && "shape" in back && JSON.stringify(back.shape) === own.was,
+					)?.[0];
+					if (row === undefined) return true;
+					free.delete(row);
+					Object.assign(own, { row, stamp });
+					return false;
+				});
+				for (const own of left) {
+					const named = [...free.keys()].filter((row) => host.nameOf(row) === own.name);
+					const row = named.length === 1 ? named[0] : -1;
+					free.delete(row);
+					Object.assign(own, { row, stamp });
+				}
+				this.hidden = null;
+				this.changed();
+			});
+	}
+	private linking = "";
 
 	/** Ties the style in hand round the shape, the Model or the part that `id`'s row is of, at the height `y`. */
 	private tie(id: number, y: number): void {
@@ -805,14 +835,45 @@ export class ShapesSession {
 		this.changed();
 	}
 
+	/** Where a pointer is over the view with nothing pressed, and what a click there would pick. */
+	private aim: Hover | null = null;
+	private aimed = true;
+	private under: { shape?: number; row?: number } | null = null;
+
+	/** What the pointer is over, once a frame while it moves: a shape's line shows, and one made before is outlined. */
+	private lookUnder(): void {
+		if (this.aimed) return;
+		this.aimed = true;
+		const { aim } = this;
+		const picks = aim && !this.making && !this.hands.busy && !this.looping;
+		const was = this.under;
+		this.under = picks ? this.pickable(aim.x, aim.y) : null;
+		const row = this.under?.row ?? null;
+		if (row !== (was?.row ?? null)) this.host.outline(row);
+		this.host.pointing(this.editing.hovered ? "handle" : this.under ? "pick" : null);
+	}
+
+	/** The shape at a point of the page, or the Model of one made before. */
+	private pickable(x: number, y: number): { shape?: number; row?: number } | null {
+		const hit = this.ground(this.host.look().eye, this.host.ray(x, y));
+		if (!hit) return null;
+		const shape = shapeOfRow(hit.id);
+		if (this.sculpture.shapes[shape]) return { shape };
+		const row = this.sculpture.tool === "rub" ? -1 : this.host.madeAt(hit.id);
+		return row >= 0 ? { row } : null;
+	}
+
 	private hover(at: Hover | null): void {
-		const pen = at?.pen && this.sculpture.tool === "draw" && !this.looping ? at : null;
-		const hot = at ? this.gripUnder(at.x, at.y, at.pen) : null;
-		const same = sameGrip(hot, this.hot);
-		if (!pen && !this.hovered && same) return;
+		this.aim = at;
+		this.aimed = false;
+		if (at || this.under) this.host.redraw();
+		const { tool } = this.sculpture;
+		const pen = at?.pen && tool === "draw" && !this.looping ? at : null;
+		const [x, y] = at ? this.onCanvas({ clientX: at.x, clientY: at.y }) : [0, 0];
+		const edits = tool === "edit" && !this.making;
+		const other = this.editing.over(at && edits ? { x, y, finger: at.pen } : null);
+		if (!other && !pen && !this.hovered) return;
 		this.hovered = pen;
-		this.hot = hot;
-		if (!same) this.host.pointing(hot !== null);
 		this.host.redraw();
 	}
 
@@ -835,8 +896,25 @@ export class ShapesSession {
 		this.changed();
 	}
 	settle(): void {
+		this.layAgain();
 		this.sculpture.commit();
 		this.changed();
+	}
+
+	/** A line that lies on something laid on it anew, where what was changed is how high it lies. */
+	private layAgain(): void {
+		const { sculpture } = this;
+		const { picked: f, before } = sculpture;
+		if (f?.type !== "path" || before?.type !== "path" || !f.s.lie || f.s.lie === "free") return;
+		const same = (["w1", "thick", "shape", "lie", "off"] as const).every(
+			(k) => f.s[k] === before.s[k],
+		);
+		if (same) return;
+		const at = f.pts[f.pts.length >> 1].p;
+		const reach = Math.max(...f.pts.map(({ p }) => Math.hypot(...sub(p, at))));
+		const laid = drapePath(f, this.beneath(outOf(f, at), reach, sculpture.pick));
+		const pts = nearTo(laid.pts, f.pts, strayOf(f.s), into(f, this.host.look().eye));
+		sculpture.put({ ...laid, pts });
 	}
 	/** The change under way taken back. */
 	revert(): void {
@@ -871,17 +949,19 @@ export class ShapesSession {
 		if (this.making) return;
 		this.hands.cancel();
 		this.sculpture.tool = tool;
+		this.open = null;
 		this.looping = false;
-		this.hot = null;
+		this.editing.over(null);
 		this.changed();
 	}
 
 	mode(mode: ArrangeMode): void {
 		this.hands.cancel();
 		this.sculpture.tool = "edit";
+		this.open = null;
 		this.sculpture.mode = mode;
 		this.looping = false;
-		this.hot = null;
+		this.editing.over(null);
 		this.changed();
 	}
 
@@ -890,6 +970,73 @@ export class ShapesSession {
 		this.looping = on;
 		this.changed();
 	}
+
+	/** How wide and how thick what is in hand is: rings have no one width. */
+	private sizeNow(): { wide: number | null; thick: number | null } {
+		const f = this.styled();
+		if (!f) return { wide: null, thick: null };
+		if (f.type === "rings") return { wide: null, thick: f.s.thick };
+		const flat = ["plate", "scale", "fin"].includes(f.s.shape);
+		return { wide: Math.round(widest(f.s) * 100) / 100, thick: flat ? f.s.thick : null };
+	}
+
+	/** The line in hand made so wide, or so thick: under way until `sizeSet`, and shown at its size in the view. */
+	setWide(v: number): void {
+		const { wide } = this.sizeNow();
+		this.sizing = v;
+		this.restyle((f) => (f.type === "path" && wide ? { ...f, s: sizedStyle(f.s, v / wide) } : f));
+	}
+	setThick(v: number): void {
+		const { thick } = this.sizeNow();
+		this.sizing = v;
+		this.restyle((f) => {
+			if (!thick) return f;
+			if (f.type === "path") return { ...f, s: sizedStyle(f.s, 1, v / thick) };
+			return { ...f, s: { ...f.s, thick: v } };
+		});
+	}
+	sizeSet(): void {
+		if (this.sizing === null) return;
+		this.sizing = null;
+		this.settle();
+	}
+	private sizing: number | null = null;
+
+	/** Another brush: for the next line, and for the path in hand. */
+	brush({ id, s }: Pick<Brush, "id" | "s">): void {
+		this.brushed = id;
+		this.restyle((f) => (f.type === "path" ? { ...f, s: { ...s, ...lying(f.s) } } : f));
+		if (this.sculpture.picked?.type !== "path") this.sculpture.style = s;
+		this.settle();
+	}
+	private brushed: string | null = null;
+
+	/** Every tool put away, or brought back. */
+	setBare(on: boolean): void {
+		this.bare = on;
+		this.tell();
+	}
+	private bare = false;
+
+	/** Opens the brushes, then their settings, then shuts them; the colours, then shuts those. */
+	openNext(what: "brushes" | "colour"): void {
+		const { open } = this;
+		if (what === "colour") this.setOpen(open === "colour" ? null : "colour");
+		else this.setOpen(open === "brushes" ? "studio" : open === "studio" ? null : "brushes");
+	}
+	setOpen(open: Open): void {
+		this.open = open;
+		if (open) this.bare = false;
+		this.tell();
+	}
+	private open: Open = null;
+
+	/** Whether the next line lies on what is under it. */
+	setFollow(follow: Follow): void {
+		this.follow = follow;
+		this.tell();
+	}
+	private follow: Follow = "auto";
 
 	setPen(patch: Partial<PenChoice>, fingers = this.fingersDraw): void {
 		this.pen = { ...this.pen, ...patch };
@@ -924,8 +1071,65 @@ export class ShapesSession {
 		this.act((s) => s.add(firstRings([at[0], grid ?? at[1] - 4 * size, at[2]], size)));
 	}
 
+	/** What is picked goes: points of an outline, rings, points of a line, or the whole shape. */
 	remove(): void {
-		if (this.sculpture.picked) this.act((s) => s.remove());
+		const { picked, at } = this.sculpture;
+		if (!picked) return;
+		const without = withoutPicked(picked, at);
+		if (typeof without === "string") return this.say(without);
+		this.act((s) => {
+			if (!without) s.remove();
+			else if (s.put(without)) s.pickOut();
+		});
+	}
+
+	/** Another shape for the one picked, as a step, and what of it is picked then. */
+	replace(shape: FlowShape, at = this.sculpture.at): void {
+		this.act((s) => {
+			if (s.put(shape)) s.pickParts(partsIn(shape, at));
+			else this.say("That is as far as it goes");
+		});
+	}
+
+	/** What a tap picks, and whether what is near it follows, for a hand with no keys. */
+	picks(patch: { several?: boolean; softly?: boolean }): void {
+		Object.assign(this.sculpture, patch);
+		this.changed();
+	}
+
+	/** What is picked made sharp, or smooth where all of it is. */
+	sharp(): void {
+		const { picked, at } = this.sculpture;
+		if (picked) this.replace(makeSharp(picked, at, !areSharp(picked, at)));
+	}
+
+	/** The path picked closed into a loop, or opened. */
+	closed(on: boolean): void {
+		const f = this.sculpture.picked;
+		if (f?.type === "path") this.replace({ ...f, closed: on || undefined });
+	}
+
+	/** A ring more, between the two furthest apart. */
+	addRing(): void {
+		const f = this.sculpture.picked;
+		if (f?.type !== "rings") return;
+		const { shape, part } = ringAdded(f);
+		this.replace(shape, { parts: [part], dots: [] });
+	}
+
+	/** The box on the page round what is picked and its handles. */
+	pickedBox(): [number, number, number, number] | null {
+		const box = this.editing.box();
+		const canvas = this.host.canvas()?.getBoundingClientRect();
+		if (!box || !canvas) return null;
+		const [x, y] = [canvas.left, canvas.top];
+		return [box[0] + x, box[1] + y, box[2] + x, box[3] + y];
+	}
+
+	/** Other parts of the shape picked. */
+	pickParts(at: Parts): void {
+		this.sculpture.pickParts(at);
+		this.changed();
 	}
 
 	/** A copy of the shape picked, 2 studs along its own X, and picked. */
@@ -945,30 +1149,56 @@ export class ShapesSession {
 		if (this.making) return;
 		// What is in hand is what is undone first.
 		if (this.hands.cancel()) return this.changed();
-		if (this.sculpture.step(which)) this.changed();
+		const was = this.sculpture.shapes;
+		if (!this.sculpture.step(which)) return;
+		const now = this.sculpture.shapes;
+		// What came, went or changed shows for a moment where it is.
+		this.editing.flash([
+			...was.filter((f) => !now.includes(f)),
+			...now.filter((f) => !was.includes(f)),
+		]);
+		this.changed();
 	}
 
-	/** Esc: a line or a grip let go of, then Loop. Answers whether there was either. */
+	/** Esc: a line or a grip let go of, then Loop, then a step out of what is picked. False for none of them. */
 	letGo(): boolean {
 		if (this.hands.cancel()) return true;
-		if (!this.looping) return false;
-		this.loop(false);
+		if (this.looping) this.loop(false);
+		else if (this.sculpture.tool === "edit" && this.editing.out()) this.changed();
+		else return false;
 		return true;
 	}
 
 	close(): void {
-		if (!this.making) this.host.over(false);
+		if (this.making) return;
+		// One taken up and not changed is as it is in the place.
+		this.sculpture.putBack();
+		this.host.over(false);
 	}
 
 	async make(): Promise<void> {
 		if (this.over || this.making) return;
 		this.hands.cancel();
 		this.sculpture.commit();
-		const { shapes, collide } = this.sculpture;
-		if (shapes.length === 0) return;
+		const { sculpture } = this;
+		sculpture.putBack();
+		const { collide, opened } = sculpture;
+		if (sculpture.shapes.length + opened.length === 0) return this.close();
+		const stamp = this.host.stamp();
+		const there = opened.filter((own) => own.stamp === stamp && own.row >= 0);
+		// Those with a Model to take the place of come first, each beside its own; then what is new.
+		const at = (i: number) => there.indexOf(sculpture.from[i] as Origin);
+		const order = sculpture.shapes.map((_, i) => i);
+		const mine = order.filter((i) => at(i) >= 0);
+		const shapes = [...mine, ...order.filter((i) => at(i) < 0)].map((i) => sculpture.shapes[i]);
+		const linked = mine.map((i) => there[at(i)]);
+		const replaces = [...linked, ...there.filter((own) => !linked.includes(own))].map(
+			({ row }) => row,
+		);
 		if (this.dirty) this.build();
-		const counts = shapes.map((shape, i) => {
-			if (previewed(shape) === shape) return this.built[i].pieces.wanted;
+		const counts = shapes.map((shape) => {
+			const had = this.built.find((one) => one.shape === shape);
+			if (had && previewed(shape) === shape) return had.pieces.wanted;
 			const whole = new PieceWriter(16, SHAPES_MOST);
 			writeShape(shape, whole);
 			return whole.wanted;
@@ -982,7 +1212,9 @@ export class ShapesSession {
 		}
 		this.making = true;
 		this.tell();
-		const made = await this.host.make({ shapes: [...shapes], counts, collide }).catch(() => false);
+		const made = await this.host
+			.make({ shapes, counts, collide, ...(replaces.length > 0 ? { replaces } : {}) })
+			.catch(() => false);
 		if (made) {
 			this.sculpture.empty();
 			// The parts are in the view before the shapes go from it.
@@ -999,31 +1231,41 @@ export class ShapesSession {
 		if (made) this.host.over(this.replaced);
 		else if (this.replaced) this.placeDrawn();
 		this.replaced = false;
-		this.tell();
+		// Refused: its handles and marks are back.
+		this.changed();
 	}
 	/** The place was drawn again, without the shapes, while they were being made. */
 	private replaced = false;
 	private onReplaced: (() => void) | null = null;
 
-	/** The pivot put in the shape's middle, or under it. */
+	/** The pivot put in the middle of what is picked, or under the shape. */
 	setPivot(at: "middle" | "foot"): void {
-		const f = this.sculpture.picked;
+		const { picked: f, at: parts } = this.sculpture;
+		if (parts.parts.length > 0) {
+			this.sculpture.spot = null;
+			return this.changed();
+		}
 		if (f) this.act((s) => s.put({ ...f, piv: at === "middle" ? undefined : shapeFoot(f) }));
 	}
 
 	/** Its handles among the tools' own; and under a pen held over the view, a ring as wide as its line would be. */
 	draw3d(built: HandleBuilder): void {
 		if (this.over || this.making) return;
-		const { tool, mode, picked } = this.sculpture;
-		if (tool === "edit") {
-			const view = picked && !this.drawing ? this.gripView() : null;
-			if (picked && view)
-				drawGrips(built, picked, mode, view, { hot: this.hot, held: this.held !== null });
+		const { tool } = this.sculpture;
+		if (tool === "edit") return this.editing.draw3d(built);
+		const { hovered } = this;
+		const { eye, back, target } = this.host.look();
+		if (this.sizing !== null) {
+			// As wide as the line is, in the middle of the view and as far off as the last one was.
+			const from = this.through ?? target;
+			const far = Math.max(0.1, -dot(sub(from, eye), back));
+			const k = far * 0.016 * this.host.gizmoSize();
+			built.ring(add(eye, back, -far), [...back], this.sizing / 2, k * 0.25, [
+				...shownGizmos().first,
+			]);
 			return;
 		}
-		const { hovered } = this;
 		if (!hovered || this.drawing) return;
-		const { eye, back, target } = this.host.look();
 		const dir = this.host.ray(hovered.x, hovered.y);
 		const met = this.ground(eye, dir);
 		const at = met
@@ -1036,10 +1278,6 @@ export class ShapesSession {
 		built.ring(at, [...(met ? met.normal : back)], wide, k * 0.22, [...(met ? first : held)], 40);
 	}
 }
-
-/** A mouse and a finger say a half, or 1, or nothing: only a pen's is its own. */
-const pressureOf = (e: HandEvent): number =>
-	e.pointerType === "pen" && Number.isFinite(e.pressure) ? e.pressure : 0;
 
 /** `s` with every width times `by`, in what a width may be. */
 export function widened(s: PathStyle, by: number): PathStyle {
@@ -1098,8 +1336,22 @@ const FORMS: Partial<Record<(typeof SCENE_KINDS)[number], FlowPiece["g"]>> = {
 	ball: 3,
 };
 
+/** The parts of `scene` within `near` studs of `at`, their own size aside. */
+export const standingNear = (scene: PlaceScene | null, at: V3, near: number): Standing[] =>
+	standing(scene, (data, o) => {
+		const far = Math.hypot(data[o + 9] - at[0], data[o + 10] - at[1], data[o + 11] - at[2]);
+		if (far < near) return true;
+		return far - Math.hypot(...data.subarray(o, o + 9)) / 2 < near;
+	});
+
 /** The parts of `scene` whose rows are in `ids`, as a loop is tied round them. */
-export function standingIn(scene: PlaceScene | null, ids: ReadonlySet<number>): Standing[] {
+export const standingIn = (scene: PlaceScene | null, ids: ReadonlySet<number>): Standing[] =>
+	standing(scene, (_, o, words) => ids.has(words[o + 13]));
+
+function standing(
+	scene: PlaceScene | null,
+	is: (data: Float32Array, o: number, words: Uint32Array) => boolean,
+): Standing[] {
 	const out: Standing[] = [];
 	if (!scene) return out;
 	for (const set of [scene.kinds, scene.translucent])
@@ -1108,7 +1360,7 @@ export function standingIn(scene: PlaceScene | null, ids: ReadonlySet<number>): 
 			const words = new Uint32Array(data.buffer, data.byteOffset, data.length);
 			for (let i = 0; i < count; i++) {
 				const o = i * SCENE_STRIDE;
-				if (!ids.has(words[o + 13])) continue;
+				if (!is(data, o, words)) continue;
 				const axis = (a: number): Vec => [
 					data[o + a * 3],
 					data[o + a * 3 + 1],
@@ -1128,3 +1380,9 @@ export function standingIn(scene: PlaceScene | null, ids: ReadonlySet<number>): 
 		}
 	return out;
 }
+
+/** How a line lies, which another brush does not change. */
+const lying = ({ lie, off }: PathStyle): Pick<PathStyle, "lie" | "off"> => ({
+	...(lie ? { lie } : {}),
+	...(off === undefined ? {} : { off }),
+});

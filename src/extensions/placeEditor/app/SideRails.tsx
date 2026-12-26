@@ -27,7 +27,7 @@ import type { FunctionTabs } from "../../../app/preferences.js";
 import type { OpenDocument } from "../../../app/store.js";
 import { type OpenPanels, panelMenuEntries } from "../../../app/Toolbar.jsx";
 import { CaptureTile, SnapChip, useViewTiles, ViewChip, type ViewTilesProps } from "./NextBar.jsx";
-import { ShapesDock } from "./shapes/ShapesDock.jsx";
+import { ShapesMode } from "./shapes/ShapesMode.jsx";
 import { TileRails } from "./TileDock.jsx";
 import { useRailRise } from "./TouchLayout.jsx";
 import {
@@ -233,7 +233,7 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 				)}
 			</div>
 			{state.shaping ? (
-				<ShapesDock controller={controller} session={state.shaping} />
+				<ShapesMode controller={controller} session={state.shaping} />
 			) : state.tiling ? (
 				<TileRails controller={controller} session={state.tiling} asleep={asleep} />
 			) : (

@@ -21,6 +21,7 @@ export type InstanceAction =
 	| "isolate"
 	| "save"
 	| "editModel"
+	| "editShape"
 	| "delete"
 	| HierarchyAction;
 
@@ -158,6 +159,13 @@ export const ISOLATE_ENTRY: InstanceActionEntry = {
 	action: "isolate",
 	title: "Show only this, on a grid (/)",
 };
+/** What is picked was made in Shapes: taken up there again. See `placeShapeAsk.ts`. */
+export const EDIT_SHAPE_ENTRY: InstanceActionEntry = {
+	label: "Edit shape",
+	icon: "shapes",
+	action: "editShape",
+	title: "Change it in Shapes",
+};
 /** The picked instances as a .rbxm, downloaded. */
 export const SAVE_MODEL_ENTRY: InstanceActionEntry = {
 	label: "Save as RBXM…",
@@ -182,14 +190,15 @@ export const DELETE_ENTRY: InstanceActionEntry = {
 /**
  * The 3D view's menu, in its sections: DataModel's row menu has the same
  * entries among its own. `ungroups`: everything picked is a Model or a Folder.
- * `one`: one thing is picked, to rename.
+ * `one`: one thing is picked, to rename. `shape`: all of it was made in Shapes.
  */
 export function viewMenu(
 	ungroups: boolean,
 	one = true,
+	shape = false,
 ): (InstanceActionEntry | InstanceSubmenu)[][] {
 	return [
-		one ? [PROPERTIES_ENTRY, RENAME_ENTRY] : [PROPERTIES_ENTRY],
+		[...(shape ? [EDIT_SHAPE_ENTRY] : []), PROPERTIES_ENTRY, ...(one ? [RENAME_ENTRY] : [])],
 		[DUPLICATE_ENTRY, DUPLICATE_IN_PLACE_ENTRY, TILE_ENTRY],
 		[HIERARCHY_ENTRY, ...groupEntries(ungroups)],
 		[ISOLATE_ENTRY, EDIT_MODEL_ENTRY, SAVE_MODEL_ENTRY, COPY_JSON_ENTRY],

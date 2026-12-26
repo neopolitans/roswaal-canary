@@ -77,6 +77,33 @@ export function needsModelScene(scene: PlaceScene, ids: ReadonlySet<number>): bo
 	);
 }
 
+/** `scene` without the parts of `ids`, all else as it is and shared with it. */
+export function rowsWithout<S extends PlaceScene>(scene: S, ids: ReadonlySet<number>): S {
+	const rows = (from: PlaceScene["kinds"]): PlaceScene["kinds"] => {
+		const out = { ...from };
+		for (const kind of SCENE_KINDS) {
+			const { data, count } = from[kind];
+			const words = new Uint32Array(data.buffer, data.byteOffset, count * SCENE_STRIDE);
+			let left = 0;
+			for (let i = 0; i < count; i++) if (!ids.has(words[i * SCENE_STRIDE + 13])) left++;
+			if (left === count) continue;
+			const kept = new Float32Array(left * SCENE_STRIDE);
+			// As words, so a colour that reads as a NaN float is not changed on the way.
+			const to = new Uint32Array(kept.buffer);
+			let at = 0;
+			for (let i = 0; i < count; i++) {
+				const o = i * SCENE_STRIDE;
+				if (ids.has(words[o + 13])) continue;
+				to.set(words.subarray(o, o + SCENE_STRIDE), at);
+				at += SCENE_STRIDE;
+			}
+			out[kind] = { data: kept, count: left };
+		}
+		return out;
+	};
+	return { ...scene, kinds: rows(scene.kinds), translucent: rows(scene.translucent) };
+}
+
 /** `scene` with the rows of `ids` and no others: no Terrain, no camera, and of lights those of its parts. */
 export function onlyRows(
 	scene: PlaceScene,

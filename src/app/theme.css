@@ -26564,6 +26564,11 @@ textarea.tb:where(:disabled) {
 	cursor: grab;
 }
 
+/* Shapes: what a click picks is under the pointer. */
+.vp-canvas.vp-canvas-pick:not(.vp-canvas-handle) {
+	cursor: pointer;
+}
+
 .vp-canvas.vp-canvas-dragging {
 	cursor: grabbing;
 }

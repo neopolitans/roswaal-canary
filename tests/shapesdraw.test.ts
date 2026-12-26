@@ -1,6 +1,7 @@
 /** Lines, the sculpture they go in, and its rows in the view: `extensions/placeEditor/app/shapes`. */
 
 import { describe, expect, it } from "vitest";
+import { pick } from "../src/app/showkeys/gestures.js";
 import { PIECE_SIZE, PieceWriter } from "../src/core/flow/pieces.js";
 import {
 	type FlowShape,
@@ -10,7 +11,11 @@ import {
 } from "../src/core/flow/recipe.js";
 import { writeShape } from "../src/core/flow/shape.js";
 import { shapeAxes, shapePivot } from "../src/core/flow/transform.js";
-import { GESTURES, shapeKey } from "../src/extensions/placeEditor/app/shapes/gestures.js";
+import {
+	GESTURES,
+	shapeGestures,
+	shapeKey,
+} from "../src/extensions/placeEditor/app/shapes/gestures.js";
 import { GripDrag, type GripView, gripAt } from "../src/extensions/placeEditor/app/shapes/grips.js";
 import {
 	LIVE_KINDS,
@@ -18,6 +23,7 @@ import {
 	rowOfShape,
 	shapeOfRow,
 } from "../src/extensions/placeEditor/app/shapes/liveRows.js";
+import { targetOf, WHOLE } from "../src/extensions/placeEditor/app/shapes/picking.js";
 import {
 	type ArrangeMode,
 	firstRings,
@@ -317,6 +323,14 @@ describe("the rows of the shapes", () => {
 		const host = {
 			scene: () => base,
 			view: () => ({ setScene: count, moveRows: count }),
+			canvas: () => null,
+			shot: () => null,
+			look: () => ({ eye: [0, 0, 60], back: [0, 0, 1], target: [0, 0, 0], dist: 60, pitch: 0 }),
+			marked: () => true,
+			stamp: () => "s1",
+			without: () => undefined,
+			shapeRows: () => [],
+			outline: () => undefined,
 			redraw: () => seen.frames++,
 			letGo: () => undefined,
 			settled: () => undefined,
@@ -351,6 +365,90 @@ describe("the rows of the shapes", () => {
 			expect(shown()).toBe(rows);
 		}
 		session.end();
+	});
+
+	it("are in the very next frame after anything that changes them", async () => {
+		const base = place(1);
+		const seen = { rows: 0, asked: 0 };
+		const count = (scene: PlaceScene) => {
+			seen.rows = LIVE_KINDS.reduce((sum, kind) => {
+				const { data, count: n } = scene.kinds[kind];
+				let more = sum;
+				for (let i = base.kinds[kind].count; i < n; i++)
+					if (Math.hypot(...data.subarray(i * SCENE_STRIDE, i * SCENE_STRIDE + 9)) > 0) more++;
+				return more;
+			}, 0);
+			return true;
+		};
+		let answer: (made: boolean) => void = () => undefined;
+		const host = {
+			scene: () => base,
+			view: () => ({ setScene: count, moveRows: count }),
+			canvas: () => null,
+			shot: () => null,
+			look: () => ({ eye: [0, 0, 60], back: [0, 0, 1], target: [0, 0, 0], dist: 60, pitch: 0 }),
+			grid: () => null,
+			marked: () => true,
+			stamp: () => "s1",
+			without: () => undefined,
+			shapeRows: () => [],
+			outline: () => undefined,
+			pointing: () => undefined,
+			redraw: () => seen.asked++,
+			settled: () => undefined,
+			over: () => undefined,
+			make: () =>
+				new Promise<boolean>((done) => {
+					answer = done;
+				}),
+		} as unknown as ShapesHost;
+		const session = new ShapesSession(new Sculpture(), host);
+		const { sculpture } = session;
+		const own = () => sculpture.shapes.reduce((sum, f) => sum + pieces(f).count, 0);
+		/** `change` asks for a frame, and that one has what it left. */
+		const seenAfter = (change: () => void) => {
+			const { asked } = seen;
+			change();
+			expect(seen.asked).toBeGreaterThan(asked);
+			session.frame();
+			expect(seen.rows).toBe(own());
+		};
+		seenAfter(() => session.act((s) => s.add(LINE)));
+		seenAfter(() => session.act((s) => s.add(straight(40, {}, 5))));
+		seenAfter(() => session.restyle((f) => ({ ...f, s: { ...f.s, piece: 0.5 } }) as typeof f));
+		seenAfter(() => session.settle());
+		seenAfter(() => session.step("undo"));
+		seenAfter(() => session.step("redo"));
+		seenAfter(() => session.setWide(4));
+		seenAfter(() => session.sizeSet());
+		seenAfter(() => session.brush({ id: "beads", s: { ...PATH_STYLE, shape: "bead" } }));
+		seenAfter(() => session.duplicate());
+		seenAfter(() => session.mirror());
+		seenAfter(() => session.remove());
+		seenAfter(() => session.addRings());
+		seenAfter(() => session.replace(firstRings([3, 3, 3], 1)));
+		seenAfter(() => session.pickParts({ parts: [1], dots: [] }));
+		seenAfter(() => session.addRing());
+		// Refused: they are all still there.
+		const made = session.make();
+		session.frame();
+		answer(false);
+		await made;
+		seenAfter(() => session.revert());
+		// Given to the view again without them.
+		seen.rows = 0;
+		session.placeDrawn();
+		expect(seen.rows).toBe(own());
+		// Put away with its tab, and another session of the same sculpture begun.
+		session.end();
+		const back = new ShapesSession(sculpture, host);
+		seen.rows = 0;
+		back.frame();
+		expect(seen.rows).toBe(own());
+		while (sculpture.canUndo) back.step("undo");
+		back.frame();
+		expect(seen.rows).toBe(0);
+		back.end();
 	});
 
 	it("say how many had no room", () => {
@@ -466,24 +564,29 @@ describe("the handles", () => {
 	const ray = (x: number, y: number) => [(x - 500) / 1000, (500 - y) / 1000, -1];
 	const line = straight(20);
 	const free = { move: 0, rotate: 0 };
-	const drag = (f: FlowShape, mode: ArrangeMode, from: number[], to: number[], step = free) => {
-		const grip = gripAt(f, mode, view, [from[0], from[1]], 12);
+	const drag = (
+		f: FlowShape,
+		mode: ArrangeMode,
+		from: number[],
+		to: number[],
+		{ step = free, parts = WHOLE, reach = 0 } = {},
+	) => {
+		const target = targetOf(f, parts);
+		const grip = gripAt(target, mode, view, [from[0], from[1]], 12);
 		if (!grip) throw new Error("no handle there");
-		const held = new GripDrag(grip, f, mode, view, {
-			x: from[0],
-			y: from[1],
-			ray: ray(from[0], from[1]),
-		});
-		const done = held.to(to[0], to[1], ray(to[0], to[1]), step);
-		if (!done) throw new Error("it did nothing");
-		return { grip, ...done };
+		const at = ([x, y]: number[]) => ({ x, y, ray: ray(x, y) });
+		const held = new GripDrag(grip, { shape: f, target, mode, reach }, view, at(from));
+		const done = held.to(at(to), step);
+		if (!done?.shape) throw new Error("it did nothing");
+		return { grip, said: done.said, shape: done.shape as PathShape };
 	};
 	const k = 0.016 * Math.hypot(10, 60);
 
 	it("stand at the pivot, the middle first", () => {
 		const [x, y] = at([10, 0, 0]);
-		expect(gripAt(line, "move", view, [x, y], 12)).toEqual({ kind: "middle" });
-		expect(gripAt(line, "move", view, [x + 400, y], 12)).toBeNull();
+		const target = targetOf(line, WHOLE);
+		expect(gripAt(target, "move", view, [x, y], 12)).toEqual({ kind: "middle" });
+		expect(gripAt(target, "move", view, [x + 400, y], 12)).toBeNull();
 	});
 
 	it("slide it along an arrow, and by whole steps with the snap", () => {
@@ -492,7 +595,9 @@ describe("the handles", () => {
 		const { grip, shape } = drag(line, "move", from, to);
 		expect(grip).toEqual({ kind: "arrow", axis: 0, sign: 1 });
 		expect(shape.o?.[0]).toBeCloseTo(3.4, 5);
-		expect(drag(line, "move", from, to, { move: 1, rotate: 15 }).shape.o).toEqual([3, 0, 0]);
+		expect(drag(line, "move", from, to, { step: { move: 1, rotate: 15 } }).shape.o).toEqual([
+			3, 0, 0,
+		]);
 	});
 
 	it("move it across the view by the middle", () => {
@@ -516,16 +621,16 @@ describe("the handles", () => {
 
 	it("scale it one way by an end, and every way by the middle", () => {
 		const one = drag(line, "size", at([10 + k * 7, 0, 0]), at([10 + k * (7 + 7.3), 0, 0]));
-		expect(one.shape.type === "path" && one.shape.pts[1].p[0]).toBeCloseTo(30);
+		expect(one.shape.pts[1].p[0]).toBeCloseTo(30);
 		const all = drag(line, "size", at([10, 0, 0]), [at([10, 0, 0])[0] + Math.log(2) / 0.006, 500]);
 		expect(all.said).toBe("Size 200%");
-		expect(all.shape.type === "path" && all.shape.s.w1).toBeCloseTo(PATH_STYLE.w1 * 2);
+		expect(all.shape.s.w1).toBeCloseTo(PATH_STYLE.w1 * 2);
 	});
 
 	it("put the pivot on a point it is dragged to, and leave the shape", () => {
 		const { shape } = drag(line, "pivot", at([10, 0, 0]), at([19.9, 0.1, 0]));
 		expect(shape.piv?.map((v) => Math.round(v * 1000))).toEqual([20000, 0, 0]);
-		expect(shape.type === "path" && shape.pts).toEqual(line.pts);
+		expect(shape.pts).toEqual(line.pts);
 	});
 });
 
@@ -547,6 +652,24 @@ it("hears each of its keys once, and no other", () => {
 	expect(press("Z", { metaKey: true, shiftKey: true })).toBe("redo");
 	expect(press("w")).toBeNull();
 	expect(press("1", { ctrlKey: true })).toBeNull();
-	const keys = GESTURES.map(({ keys, beside }) => [...keys, beside].join("+"));
+	const keys = GESTURES.map(({ keys, beside, tool }) => [...keys, beside, tool].join("+"));
 	expect(new Set(keys).size).toBe(keys.length);
+});
+
+it("hears its numbers by their place, where a keyboard types another sign there", () => {
+	const none = { ctrlKey: false, metaKey: false, shiftKey: false, altKey: false };
+	const heard = ["1", "2", "3", "4"].map((n) => shapeKey({ ...none, key: "&", code: `Digit${n}` }));
+	expect(heard).toEqual(["draw", "move", "turn", "size"]);
+	expect(shapeKey({ ...none, key: "1", code: "Digit1" })).toBe("draw");
+});
+
+it("gives Show keys what the tool in hand does, once each", () => {
+	const holding = { mods: [], codes: [], typed: [], buttons: 0 };
+	const ask = { hand: "mouse" as const, mac: false, holding, dropping: null, typing: false };
+	const said = pick(shapeGestures("draw", ask), holding, 5).hints.map(({ say }) => say);
+	expect(said).toContain("Turn the view");
+	expect(said).not.toContain("Delete");
+	const edit = shapeGestures("edit", { ...ask, mac: true });
+	expect(edit.find(({ say }) => say === "Undo")?.mods).toEqual(["meta"]);
+	expect(edit.some(({ say }) => say === "Loop")).toBe(false);
 });

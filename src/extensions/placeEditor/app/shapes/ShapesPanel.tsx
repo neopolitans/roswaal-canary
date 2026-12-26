@@ -49,7 +49,12 @@ export function ShapesPanel({
 				<b>{picked ? nameOfShape(picked) : "Next line"}</b>
 				{picked && <small>{state.pickCount.toLocaleString("en-GB")} pieces</small>}
 				{onClose && (
-					<button type="button" className="tb icon-only" aria-label="Hide the settings" onClick={onClose}>
+					<button
+						type="button"
+						className="tb icon-only"
+						aria-label="Hide the settings"
+						onClick={onClose}
+					>
 						<Icon name="close" size={16} />
 					</button>
 				)}

@@ -22,12 +22,15 @@ import { createRegistry } from "../core/nodes/index.js";
 import type { NodeDef } from "../core/schema.js";
 import { DOCS } from "./actions/graph.js";
 import { hint } from "./actions/keys.js";
+import { useOffers } from "./actions/useOffers.js";
+import { windowOffers } from "./actions/windowOffers.js";
 import { api } from "./api.js";
 import { cx } from "./cx.js";
 import { DocsView } from "./DocsPanel.jsx";
 import { ToolGroup } from "./FloatingTools.jsx";
 import { IntroPanel } from "./IntroPanel.jsx";
 import { Icon } from "./icons.jsx";
+import { useKeyboardHere } from "./keyboardHere.js";
 import { MarkMenu } from "./MarkMenu.jsx";
 import { ModeStrip } from "./ModeStrip.jsx";
 import { usePhone } from "./Popout.jsx";
@@ -47,6 +50,7 @@ function slugFromHash(): string | undefined {
 }
 
 export function DocsPage() {
+	const keyed = useKeyboardHere();
 	const [introOpen, setIntroOpen] = useState(false);
 	const [packs, setPacks] = useState<NodeDef[]>([]);
 	const [packsFailed, setPacksFailed] = useState(false);
@@ -103,6 +107,16 @@ export function DocsPage() {
 		setNavOpen(false);
 	}, []);
 
+	useOffers(() =>
+		windowOffers("docs", {
+			onSettings: () => setSettingsOpen(true),
+			onKeys: () => setSettingsOpen(true),
+			onProjects: () => setIntroOpen(true),
+			onNewProject: () => void newProjectInEditor(),
+			onDocs: () => setSearches((n) => n + 1),
+		}),
+	);
+
 	return (
 		<>
 			<div className={cx("docs-page docs-window", navOpen && "nav-open")}>
@@ -140,7 +154,7 @@ export function DocsPage() {
 						>
 							<Icon name="search" size={14} />
 							<span className="docs-search-label">Search the docs</span>
-							<kbd>Ctrl K</kbd>
+							{keyed && <kbd>Ctrl K</kbd>}
 						</button>
 					</ToolGroup>
 					{/* The contents as a drawer, where the window is too narrow to hold

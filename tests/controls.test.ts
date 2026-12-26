@@ -18,6 +18,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { asFor } from "../src/app/actions/ask.js";
 import { graphKey } from "../src/app/graphPresses.js";
 import {
 	type Block,
@@ -92,19 +93,16 @@ describe("the Controls page", () => {
 	});
 
 	/**
-	 * The touch bar's buttons send keystrokes rather than calling the edits,
-	 * so a shortcut renamed in the handler would leave its button pressing a
-	 * key nothing answers. Every key it sends has to be one the handler binds.
+	 * The touch bar's buttons ask as the keys do rather than calling the edits.
+	 * Each asks for an action of the graph's, and the handler hears it.
 	 */
-	it("sends only keys the editor binds, from the touch bar", () => {
+	it("asks only for what the editor does, from the touch bar", () => {
 		const source = readFileSync(path.join(ROOT, "src/app/TouchBar.tsx"), "utf8");
 		const bar = source.slice(source.indexOf("function TouchBar("));
-		const sent = [...bar.matchAll(/action\("\w+", "\w+", "(\w+)"/g)].map((m) =>
-			m[1].length === 1 ? m[1].toUpperCase() : m[1],
-		);
+		const sent = [...bar.matchAll(/action\("\w+", "\w+", "(\w+)"/g)].map((m) => m[1]);
 		expect(sent.length).toBeGreaterThanOrEqual(5);
-		const bound = boundKeys();
-		expect(sent.filter((key) => !bound.includes(key))).toEqual([]);
+		const press = { key: "", ctrlKey: false, shiftKey: false, altKey: false, metaKey: false };
+		for (const key of sent) expect(graphKey(asFor({ ...press }, { id: `graph.${key}` }))).toBe(key);
 	});
 
 	/** And the handler does ask it, rather than reading keys of its own. */

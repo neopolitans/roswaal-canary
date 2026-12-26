@@ -2087,12 +2087,6 @@
 	display: none;
 }
 
-/* A finger has no keys to be told of. */
-.vp-dock--finger .shapes-key,
-.shapes-mode--finger.shapes-mode--desk .shapes-key {
-	display: none;
-}
-
 /* The row for a pen is the mouse's to look at. What takes a press is 44. */
 .vp-row--pen .vp-chip:not(.vp-num, .vp-dyes)::before,
 .vp-row--pen .vp-num .num-field::before,

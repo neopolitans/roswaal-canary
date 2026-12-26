@@ -8,6 +8,8 @@
  */
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { hint } from "../../../app/actions/keys.js";
+import { VIEW } from "../../../app/actions/place.js";
 import { cx } from "../../../app/cx.js";
 import { onPlaceRequest } from "../../../app/editTimings.js";
 import { Icon } from "../../../app/icons.jsx";
@@ -164,7 +166,7 @@ export function StatsOverlay({ controller }: { controller: ViewportController })
 				<button
 					type="button"
 					className="vp-stats-button vp-stats-close"
-					aria-label="Hide the stats overlay (Shift+F2)"
+					aria-label={hint("Hide the stats overlay", VIEW.stats)}
 					onClick={() => controller.setStatsOverlay(false)}
 				>
 					<Icon name="close" size={12} />

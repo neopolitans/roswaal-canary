@@ -931,7 +931,7 @@ const DEMO_TREE: ToolbarItem[] = [
 		tone: "nodescript",
 		current: true,
 	},
-	{ t: "treeSection", text: "Node maps", count: 1, add: "New map" },
+	{ t: "treeSection", text: "Node maps", count: 1, add: "New node map" },
 	{ t: "treeRow", label: "Game", depth: 0, icon: "map", tone: "nodemap" },
 	{ t: "treeSection", text: "Output", count: 2, shut: true },
 	{ t: "treeSection", text: "Node packs", count: 1, shut: true },
@@ -1079,7 +1079,7 @@ export const EDITOR_LAYOUT: LayoutSpec = {
 				{
 					items: TOOLS_CLUSTER,
 					name: "Graph tools",
-					what: "Add node, Refactor and Preview.",
+					what: "Add Node, Refactor and Preview Luau.",
 				},
 				analysisCluster(
 					"The open graph's worst problem in its colour and glyph, and how many there are. Click it to close the Script analysis card, and again to bring it back where it was.",
@@ -1279,7 +1279,7 @@ export const EDITOR_LAYOUT_PHONE: LayoutSpec = {
 				{
 					items: [{ t: "popout", icon: "more" }],
 					name: "More",
-					what: "The rest of a computer's row, with Add node and Preview.",
+					what: "The rest of a computer's row, with Add Node and Preview Luau.",
 				},
 			],
 		},

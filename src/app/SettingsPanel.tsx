@@ -55,12 +55,16 @@ import {
 	type SettingDecl,
 	shownChoices,
 } from "../extensions/index.js";
+import type { Where } from "./actions/action.js";
+import { withKey } from "./actions/keys.js";
 import { ColourSwatches } from "./ColourSwatches.jsx";
 import { PEN_WAYS, setColourPrefs, useColourPrefs, WHEELS } from "./colourPrefs.js";
 import { cx } from "./cx.js";
 import { ErrorBoundary } from "./ErrorBoundary.jsx";
 import { isChanged, type SettingValue, useExtension } from "./extensionSettings.js";
 import { Icon } from "./icons.jsx";
+import { KeysPage } from "./KeysPage.jsx";
+import { keyboardHere, useKeyboardHere } from "./keyboardHere.js";
 import { BundledNotices, LicenceDetail } from "./LicenceView.jsx";
 import { LAYER } from "./layers.js";
 import { MenuRowSetting } from "./MenuRowSetting.jsx";
@@ -100,6 +104,7 @@ const PAGES = [
 	{ id: "compiling", title: "Compiling", keeper: "project" },
 	{ id: "packs", title: "Node packs", keeper: "project" },
 	{ id: "roblox", title: "Roblox account", keeper: "browser" },
+	{ id: "keys", title: "Keys", keeper: "browser" },
 	{ id: "canvas", title: "Canvas", keeper: "browser" },
 	{ id: "nodes", title: "Nodes", keeper: "browser" },
 	{ id: "workspace", title: "Workspace", keeper: "browser" },
@@ -140,9 +145,26 @@ const KEEPERS: Record<Keeper, { title: string; sub?: string }> = {
  */
 const OFFERED: Record<SettingsScope, readonly PageId[]> = {
 	editor: PAGES.map((page) => page.id),
-	designer: ["canvas", "nodes", "workspace", "themes", "docs", "experimental", "made", "licences"],
+	designer: [
+		"keys",
+		"canvas",
+		"nodes",
+		"workspace",
+		"themes",
+		"docs",
+		"experimental",
+		"made",
+		"licences",
+	],
 	docs: ["themes", "docs", "made", "licences"],
 };
+
+/** Where Settings opens: a page, a setting marked on it, or something looked for. */
+export interface SettingsAt {
+	tab?: string;
+	mark?: string;
+	look?: string;
+}
 
 /** Which window Settings is open in. */
 export type SettingsScope = "editor" | "designer" | "docs";
@@ -166,6 +188,10 @@ export interface SettingsPanelProps {
 	 * button points to. It stays open until the user taps out of it.
 	 */
 	mark?: string;
+	/** What it opens with looked for, as its search has it. */
+	look?: string;
+	/** What Keys begins with: where the person was. */
+	keysFrom?: Where;
 	/** The window it is in; the editor's, unless said. */
 	scope?: SettingsScope;
 	/** The editor's address, for the docs' note saying the rest is there. */
@@ -173,9 +199,17 @@ export interface SettingsPanelProps {
 }
 
 /** The pages a window offers, in order: its scope's, less the project's where there is none. */
-export function settingsPages(scope: SettingsScope, hasProject: boolean) {
+export function settingsPages(
+	scope: SettingsScope,
+	hasProject: boolean,
+	keyboard = keyboardHere(),
+) {
 	return PAGES.filter(
-		(page) => OFFERED[scope].includes(page.id) && (page.keeper !== "project" || hasProject),
+		(page) =>
+			OFFERED[scope].includes(page.id) &&
+			(page.keeper !== "project" || hasProject) &&
+			// With no keyboard there is nothing on it to press.
+			(page.id !== "keys" || keyboard),
 	);
 }
 
@@ -196,7 +230,11 @@ export function openingPage(
 		ids.add(`ext:${manifest.id}`);
 		for (const page of manifest.pages) ids.add(`ext:${manifest.id}:${page.id}`);
 	}
-	return ([asked, last].find((id) => id && ids.has(id)) as TabId | undefined) ?? offered[0].id;
+	return (
+		([asked, last].find((id) => id && ids.has(id)) as TabId | undefined) ??
+		// Keys leads Node Design's list, and is seldom what is wanted first.
+		offered.filter((page) => page.id !== "keys")[0].id
+	);
 }
 
 const storage = typeof localStorage === "undefined" ? undefined : localStorage;
@@ -204,12 +242,12 @@ const storage = typeof localStorage === "undefined" ? undefined : localStorage;
 export function SettingsPanel(props: SettingsPanelProps) {
 	const { config, onConfig } = props;
 	const scope = props.scope ?? "editor";
-	const offered = settingsPages(scope, config !== undefined);
+	const offered = settingsPages(scope, config !== undefined, useKeyboardHere());
 	const extensions = extensionsFor(scope);
 	const [tab, setTab] = useState<TabId>(() =>
 		openingPage(scope, config !== undefined, props.initialTab, readSettingsPage(storage)),
 	);
-	const [query, setQuery] = useState("");
+	const [query, setQuery] = useState(props.look ?? "");
 	const searching = query.trim() !== "";
 	const panel = useRef<HTMLDivElement>(null);
 
@@ -264,6 +302,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
 						<RobloxAccountPage />
 					</Page>
 				);
+			case "keys":
+				return <KeysPage from={props.keysFrom ?? (scope === "designer" ? "design" : undefined)} />;
 			case "canvas":
 				return <CanvasSettings {...props} />;
 			case "nodes":
@@ -371,7 +411,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
 					<button
 						className="tb icon-only settings-close"
 						onClick={props.onClose}
-						title="Close (Esc)"
+						title={withKey("Close", "Esc")}
 					>
 						<Icon name="close" size={15} />
 					</button>
@@ -1100,6 +1140,7 @@ function ExperimentalSettings({ prefs, onPrefs }: SettingsPanelProps) {
 }
 
 function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
+	const keyed = useKeyboardHere();
 	return (
 		<Page id="workspace" note="The layout, the keys shown, saving, and what opens first.">
 			<Group title="Layout">
@@ -1112,41 +1153,43 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 				</Row>
 			</Group>
 
-			<Group title="Show keys">
-				<Row
-					label="Show keys"
-					help={SHOW_KEYS_CHOICES.find((c) => c.value === prefs.showKeys)?.what ?? ""}
-					setting="showKeys"
-				>
-					<div className="segmented">
-						{SHOW_KEYS_CHOICES.map((c) => (
-							<button
-								key={c.value}
-								className={prefs.showKeys === c.value ? "on" : ""}
-								title={c.what}
-								onClick={() => onPrefs({ showKeys: c.value })}
-							>
-								{c.label}
-							</button>
-						))}
-					</div>
-				</Row>
-				{prefs.showKeys !== "off" && (
-					<Row label="Corner" help="Where the keys are shown.">
+			{keyed && (
+				<Group title="Show keys">
+					<Row
+						label="Show keys"
+						help={SHOW_KEYS_CHOICES.find((c) => c.value === prefs.showKeys)?.what ?? ""}
+						setting="showKeys"
+					>
 						<div className="segmented">
-							{(["left", "right"] as const).map((side) => (
+							{SHOW_KEYS_CHOICES.map((c) => (
 								<button
-									key={side}
-									className={prefs.showKeysSide === side ? "on" : ""}
-									onClick={() => onPrefs({ showKeysSide: side })}
+									key={c.value}
+									className={prefs.showKeys === c.value ? "on" : ""}
+									title={c.what}
+									onClick={() => onPrefs({ showKeys: c.value })}
 								>
-									{side === "left" ? "Left" : "Right"}
+									{c.label}
 								</button>
 							))}
 						</div>
 					</Row>
-				)}
-			</Group>
+					{prefs.showKeys !== "off" && (
+						<Row label="Corner" help="Where the keys are shown.">
+							<div className="segmented">
+								{(["left", "right"] as const).map((side) => (
+									<button
+										key={side}
+										className={prefs.showKeysSide === side ? "on" : ""}
+										onClick={() => onPrefs({ showKeysSide: side })}
+									>
+										{side === "left" ? "Left" : "Right"}
+									</button>
+								))}
+							</div>
+						</Row>
+					)}
+				</Group>
+			)}
 
 			<Group title="Saving">
 				<Row label="Save graphs" help="How soon after an edit.">

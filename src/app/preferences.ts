@@ -167,8 +167,8 @@ export interface Preferences {
 	 */
 	classGroups: ClassGroups;
 	/**
-	 * Menu row height, in pixels: one of `MENU_ROWS` (menuRow.ts), or null for
-	 * the screen's own, 28 with a mouse and 44 on a touch screen.
+	 * Row height, in pixels, in every menu, the search and Keys: one of
+	 * `MENU_ROWS` (menuRow.ts), or null, by itself: by what points and the room.
 	 */
 	menuRow: number | null;
 	/** DataModel row height, in pixels: one of `TREE_ROWS` (menuRow.ts), or null for this screen's own. */

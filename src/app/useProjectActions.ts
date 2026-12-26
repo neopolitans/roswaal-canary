@@ -995,7 +995,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 	);
 
 	/**
-	 * The folder list New graph, New map and New folder show under the name:
+	 * The folder list New graph, New node map and New folder show under the name:
 	 * the graphs, from their own folder, starting where you were. `chosen`
 	 * hears where it ends up.
 	 */

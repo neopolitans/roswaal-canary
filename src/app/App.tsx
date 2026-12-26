@@ -60,8 +60,14 @@ import {
 import { AddPackageDialog, realmLanding } from "./AddPackageDialog.jsx";
 import { AliasDocument } from "./AliasDocument.jsx";
 import { AnalysisPill } from "./AnalysisPill.jsx";
-import { hint } from "./actions/keys.js";
+import type { Where } from "./actions/action.js";
+import { GRAPH } from "./actions/graph.js";
+import { hint, withKey } from "./actions/keys.js";
+import { APP, GRAPH_MORE } from "./actions/more.js";
+import { type Offers, offersOf } from "./actions/offers.js";
 import { PLACE } from "./actions/place.js";
+import { Offering } from "./actions/useOffers.js";
+import { graphOffers, windowOffers } from "./actions/windowOffers.js";
 import { analyseProject, countOf, graphLabel, mergeOutcomes } from "./analysis.js";
 import {
 	api,
@@ -244,7 +250,7 @@ import { setRobloxStatus } from "./robloxAccount.js";
 import { setRoswaalObjectsOn, setSketchbookEffectOn } from "./roswaalObjectsOn.jsx";
 import { SelectionBar } from "./SelectionBar.jsx";
 import { previewSelection } from "./SelectionPreview.jsx";
-import { SettingsPanel } from "./SettingsPanel.jsx";
+import { type SettingsAt, SettingsPanel } from "./SettingsPanel.jsx";
 import { type FileProblem, forgetDraft, type LiveResult, SourceView } from "./SourceView.jsx";
 import { type MapProblem, StatusPanel, type StatusPanelProps } from "./StatusPanel.jsx";
 import { SaveQueue } from "./saveQueue.js";
@@ -381,6 +387,8 @@ export function App() {
 		store.hold("menu", Boolean(menu?.from || nodePicker?.from));
 	}, [menu, nodePicker]);
 	/** The docs page the editor's Ctrl+K jumped to, opened in the docs window. */
+	/** The docs' search is open, and with what looked for: "" for nothing yet. */
+	const [docsLook, setDocsLook] = useState("");
 	const [docsJump, setDocsJump] = useState(false);
 	const [pinMenu, setPinMenu] = useState<PinMenuTarget | null>(null);
 	const [nodeMenu, setNodeMenu] = useState<NodeMenuTarget | null>(null);
@@ -437,7 +445,7 @@ export function App() {
 	} = useLayoutPrefs();
 	const [settingsOpen, setSettingsOpen] = useState(false);
 	/** Where Settings opened, when something pointed at one setting: a Read-only button. */
-	const [settingsAt, setSettingsAt] = useState<{ tab: string; mark: string } | undefined>();
+	const [settingsAt, setSettingsAt] = useState<SettingsAt | undefined>();
 	/**
 	 * The node map, Luau file or `.luaurc` in front, if a graph is not. Each has
 	 * a tab of its own, kept by the store beside the graphs'.
@@ -695,7 +703,7 @@ export function App() {
 	);
 	// Another project's place numbers its instances differently.
 	useEffect(() => setPlacePicked([]), [project?.root, setPlacePicked]);
-	// Add Child…'s spot for a new part, in front of the 3D view's camera while
+	// Add Instance…'s spot for a new part, in front of the 3D view's camera while
 	// the place's view is open, or on what `aim` meets (the view's menu on empty
 	// space); none otherwise, and it is made where a fresh one is.
 	const placeViewOpen = placeDoc !== null;
@@ -4033,7 +4041,7 @@ export function App() {
 			},
 		};
 	})();
-	// Add node, from the graph's tools: the palette, at the middle of the view.
+	// Add Node, from the graph's tools: the palette, at the middle of the view.
 	/** A point on screen, in the graph's own coordinates: where the canvas shows it. */
 	const worldAt = (screen: { x: number; y: number }) => {
 		const view = store.getView();
@@ -4170,6 +4178,72 @@ export function App() {
 			else setPlaceSeen(true);
 		},
 	});
+	/** Where the person is, for Settings › Keys to begin with. */
+	const keysFrom = (): Where => {
+		if (!placeDoc) return mapDoc ? "map" : "graph";
+		const { shaping, sketching } = viewport?.getState() ?? {};
+		return shaping ? "sculpt" : sketching ? "sketch" : "place";
+	};
+	/** What can be done now, for the search for an action. */
+	const offersNow = (): Offers => ({
+		...windowOffers("editor", {
+			onSettings: (look) => {
+				setSettingsAt(look ? { look } : undefined);
+				setSettingsOpen(true);
+			},
+			onKeys: () => {
+				setSettingsAt({ tab: "keys" });
+				setSettingsOpen(true);
+			},
+			onProjects: openIntro,
+			onNewProject: () => void newProject(),
+			onDocs: (look = "") => {
+				setDocsLook(look);
+				setDocsJump(true);
+			},
+		}),
+		...offersOf(APP, {
+			refresh: { run: () => void refreshTree() },
+			newGraph: { run: () => void createGraphIn(inDir(targetDir)) },
+			newMap: { run: () => void createMapIn(inDir(targetDir)) },
+			compileAll: { run: () => void compileProject() },
+			dynamic: {
+				on: project.config.compileMode === "hot",
+				run: ({ on }) => void setConfig({ compileMode: on ? "hot" : "manual" }),
+			},
+		}),
+		...offersOf(GRAPH, { export: { run: () => setExportOpen(true) } }),
+		...(placeDoc
+			? offersOf(PLACE, {
+					save: {
+						why: placeSave.unsaved || shapesWait ? undefined : "Nothing to save",
+						run: () => void savePlace(frontModel),
+					},
+				})
+			: {}),
+		...(graphOpen && !placeDoc && editor.script
+			? {
+					...graphOffers({
+						selected: liveSelection(editor.script, editor.selection),
+						locked,
+						undoes: store.canUndo(),
+						redoes: store.canRedo(),
+						pastes: hasClip,
+					}),
+					...offersOf(GRAPH_MORE, {
+						add: { why: locked ? "Not while it compiles" : undefined, run: addNodeAtCentre },
+						refactor: { run: toggleRefactor },
+						codeBlock: {
+							why:
+								liveSelection(editor.script, editor.selection) === 0
+									? "Select a node first"
+									: undefined,
+							run: () => void convertBlocks([...editor.selection]),
+						},
+					}),
+				}
+			: {}),
+	});
 	/** A phone held sideways with the place in front: the view's rails stand in for the top row. */
 	const railsUp =
 		onItsSide && prefs.nextLayout && placeDoc !== null && viewer !== null && viewport !== null;
@@ -4193,6 +4267,7 @@ export function App() {
 			    document for every field that names it — and the fields that do
 			    are in two panels and on the canvas. */}
 				<SpecifierHints />
+				{!introOpen && <Offering now={offersNow} />}
 
 				{/* Rendered here rather than in the overlay stack: it is about the
 			    project, not about the graph, and Overlays takes the script. It
@@ -5218,11 +5293,15 @@ export function App() {
 					<DocsSearch
 						index={docsIndex}
 						recent={[]}
+						initial={docsLook}
 						onPick={(slug) => {
 							void openPage("docs", slug);
 							setDocsJump(false);
 						}}
-						onClose={() => setDocsJump(false)}
+						onClose={() => {
+							setDocsJump(false);
+							setDocsLook("");
+						}}
 					/>
 				)}
 
@@ -5349,7 +5428,13 @@ export function App() {
 					onPreviewClose={() => setPreviewOpen(false)}
 					settings={
 						settingsOpen
-							? { root: project.root, config: project.config, prefs, at: settingsAt }
+							? {
+									root: project.root,
+									config: project.config,
+									prefs,
+									at: settingsAt,
+									from: keysFrom(),
+								}
 							: null
 					}
 					onConfig={(patch) => void setConfig(patch)}
@@ -5374,7 +5459,7 @@ export function App() {
 						<button
 							type="button"
 							className="benchmark-mark"
-							title="Stop the benchmark and go back to Roswaal (Esc)"
+							title={withKey("Stop the benchmark and go back to Roswaal", "Esc")}
 							aria-label="Stop the benchmark and go back to Roswaal"
 							onClick={() => setBenchmark(null)}
 						>

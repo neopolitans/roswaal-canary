@@ -93,7 +93,7 @@ export function creatingCustomNodesPage(): DocPage {
 									"**Nodes**, on the logic's **Luau | Nodes** switch, builds the logic on a canvas " +
 									"that fills the window, between **Node Inputs** — the node's inputs — and **Node " +
 									"Outputs** — its outputs. Right-click for nodes. It compiles to Luau as you build it, " +
-									"which **Preview** shows, and that Luau is what the node is saved as.",
+									"which **Preview Luau** shows, and that Luau is what the node is saved as.",
 							},
 							{
 								t: "ul",

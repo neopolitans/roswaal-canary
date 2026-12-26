@@ -4,8 +4,12 @@
  * keys on the buttons read it. What both have is on the same key.
  */
 
+import { capsOf, heard, keysOf } from "../../../../app/actions/keys.js";
+import { HOLD, VIEW } from "../../../../app/actions/place.js";
+import { SKETCH, type SketchAction } from "../../../../app/actions/sculpt.js";
+import type { KeyPress } from "../../../../app/keys.js";
 import type { Ask, Gesture as Shown } from "../../../../app/showkeys/gestures.js";
-import { type Gesture, keyOf, pressedIn, shownOf } from "../shapes/gestures.js";
+import { type Gesture, keyOf, own, shownOf } from "../shapes/gestures.js";
 
 export type SketchKey =
 	| "pencil"
@@ -31,26 +35,26 @@ export type SketchKey =
 	| "hold";
 
 export const SKETCH_GESTURES: readonly Gesture<SketchKey, "draw">[] = [
-	{ keys: ["6"], does: "Pencil", key: "pencil" },
-	{ keys: ["7"], does: "Ink", key: "ink" },
-	{ keys: ["8"], does: "Highlight", key: "highlight" },
-	{ keys: ["9"], does: "Wash", key: "wash" },
-	{ keys: ["X"], does: "Rub out", key: "rub" },
-	{ keys: ["G"], does: "3D, paper or surface", key: "on" },
-	{ keys: ["P"], does: "Next plane, in 3D", key: "flat" },
-	{ keys: ["O"], does: "Look square at it", key: "square" },
-	{ keys: ["I"], does: "Hide the sketches", key: "hidden" },
-	{ keys: ["V"], does: "Turn the view with any drag", key: "look" },
-	{ keys: ["C"], does: "Colours", key: "colour" },
-	{ keys: ["H"], does: "Hide the tools", key: "bare" },
-	{ keys: ["["], does: "Smaller", key: "smaller" },
-	{ keys: ["]"], does: "Larger", key: "larger" },
-	{ keys: ["{"], does: "Lighter", key: "lighter" },
-	{ keys: ["}"], does: "Stronger", key: "stronger" },
-	{ keys: ["Ctrl", "Z"], does: "Undo", key: "undo" },
-	{ keys: ["Ctrl", "Y"], does: "Redo", key: "redo" },
-	{ keys: ["Enter"], does: "Done", key: "done" },
-	{ keys: ["Esc"], does: "Back", key: "back" },
+	own(SKETCH.pencil, "pencil"),
+	own(SKETCH.ink, "ink"),
+	own(SKETCH.highlight, "highlight"),
+	own(SKETCH.wash, "wash"),
+	own(SKETCH.rub, "rub"),
+	own(SKETCH.on, "on"),
+	own(SKETCH.flat, "flat"),
+	own(SKETCH.square, "square"),
+	own(SKETCH.hidden, "hidden"),
+	own(SKETCH.look, "look"),
+	own(SKETCH.colour, "colour"),
+	own(SKETCH.bare, "bare"),
+	own(SKETCH.smaller, "smaller"),
+	own(SKETCH.larger, "larger"),
+	own(SKETCH.lighter, "lighter"),
+	own(SKETCH.stronger, "stronger"),
+	own(SKETCH.undo, "undo"),
+	own(SKETCH.redo, "redo"),
+	own(SKETCH.done, "done"),
+	own(SKETCH.back, "back"),
 	{ keys: ["Space"], beside: "drag", does: "Turn the view", key: "hold", rest: true },
 	{ keys: ["Space", "Shift"], beside: "drag", does: "Move the view" },
 	{ keys: ["Shift"], beside: "drag", does: "Move the view", rest: true },
@@ -65,12 +69,29 @@ export const SKETCH_GESTURES: readonly Gesture<SketchKey, "draw">[] = [
 	{ keys: ["Shift"], beside: "pen button", does: "Move the view" },
 	{ keys: ["Ctrl"], beside: "pen button", does: "Zoom" },
 	{ keys: ["Alt"], beside: "pen button", does: "Zoom" },
-	{ keys: ["W", "A", "S", "D"], each: true, does: "Fly" },
-	{ keys: ["Q", "E"], each: true, does: "Down and up" },
-	{ keys: ["Home"], does: "Show everything" },
+	{
+		get keys() {
+			return keysOf(HOLD.fly);
+		},
+		each: true,
+		does: "Fly",
+	},
+	{
+		get keys() {
+			return keysOf(HOLD.rise);
+		},
+		each: true,
+		does: "Down and up",
+	},
+	{
+		get keys() {
+			return capsOf(keysOf(VIEW.fit)[0]);
+		},
+		does: "Show everything",
+	},
 ];
 
 export const sketchKeyFor = (key: SketchKey): string => keyOf(SKETCH_GESTURES, key);
-export const sketchKey = (e: KeyboardEvent): SketchKey | null => pressedIn(SKETCH_GESTURES, e);
+export const sketchKey = (e: KeyPress): SketchAction | null => heard(e, SKETCH);
 export const sketchGestures = (ask: Ask, marked = false): Shown[] =>
 	shownOf(SKETCH_GESTURES, "draw", ["undo", "rub", "on", "flat", "square", "hidden"], ask, marked);

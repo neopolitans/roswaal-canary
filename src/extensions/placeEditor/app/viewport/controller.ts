@@ -5,6 +5,8 @@
  * `Viewport` component lends it a canvas while the tab is in front.
  */
 
+import { heard } from "../../../../app/actions/keys.js";
+import { flyCode, HOLD } from "../../../../app/actions/place.js";
 import type { ColourSource } from "../../../../app/colourSource.js";
 import type { ColourPreview, EffectPreview } from "../../../../app/effectPreview.js";
 import { attachHeldView, heldZoom } from "../../../../app/heldView.js";
@@ -3125,6 +3127,15 @@ export class ViewportController {
 
 	setEditor(editor: ((edit: PlaceEdit) => Promise<string | null>) | null): void {
 		this.editor = editor;
+	}
+
+	/** Sets a property of the last instance picked, from what it is now: one step to undo. */
+	async setProperty(property: string, to: (was: unknown) => unknown): Promise<void> {
+		const { stamp, index, path } = this.pickedLast() ?? {};
+		if (!stamp || index === undefined || !path) return;
+		const label = `Change ${path[path.length - 1]}'s ${property}`;
+		const writes: PlaceEdit["writes"] = (now) => [{ property, value: to(now.get(property)) }];
+		await this.editor?.({ stamp, index, label, writes });
 	}
 
 	/** Writes a model's scale into the place: App's, as `editor`. */
@@ -10046,9 +10057,10 @@ export class ViewportController {
 				// While a part is dragged, as in Studio: R turns it about the up axis, T
 				// tilts it, a quarter each press; Esc puts it back.
 				if (this.drag && !e.altKey) {
-					if (e.code === "KeyR" || e.code === "KeyT") {
+					const way = heard(e, { quarter: HOLD.quarter, tilt: HOLD.tilt });
+					if (way) {
 						e.preventDefault();
-						if (!e.repeat) this.turnDrag(e.code === "KeyR" ? "R" : "T");
+						if (!e.repeat) this.turnDrag(way === "quarter" ? "R" : "T");
 						return;
 					}
 					if (e.key === "Escape") {
@@ -10056,14 +10068,18 @@ export class ViewportController {
 						return;
 					}
 				}
-				if (FLY_KEYS[e.code] && !e.altKey) {
-					this.held.add(e.code);
+				const flies = flyCode(e.code);
+				if (flies && !e.altKey) {
+					this.held.add(flies);
 					this.fly();
 					return;
 				}
 				if (action) this.act(action);
 			},
-			up: (e: KeyboardEvent) => this.held.delete(e.code),
+			up: (e: KeyboardEvent) => {
+				const flies = flyCode(e.code);
+				if (flies) this.held.delete(flies);
+			},
 			blur: () => this.held.clear(),
 		};
 	}

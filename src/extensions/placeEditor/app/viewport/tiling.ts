@@ -8,6 +8,8 @@
  * own. Nothing here changes the place: Make hands over the list of moves.
  */
 
+import { asks } from "../../../../app/actions/keys.js";
+import { TILE } from "../../../../app/actions/place.js";
 import { duplicateTops } from "../../../../app/placeDuplicate.js";
 import { whichKey } from "../../../../app/whichKey.js";
 import { isSubclassOf } from "../../../../core/roblox.js";
@@ -193,9 +195,9 @@ export function listenTile(session: TileSession): () => void {
 		if (typing && !ours) return;
 		const edits = (e.ctrlKey || e.metaKey) && ["z", "y", "g", "u", "d"].includes(whichKey(e));
 		const deletes = e.key === "Delete" || e.key === "Backspace";
-		if (e.key === "Escape") {
+		if (asks(e, TILE.cancel)) {
 			if (!session.drop()) session.cancel();
-		} else if (e.key === "Enter") {
+		} else if (asks(e, TILE.make)) {
 			// A button reached by the keys is what Enter presses.
 			if (target?.matches("button:focus-visible")) return;
 			// What is being typed is taken first.

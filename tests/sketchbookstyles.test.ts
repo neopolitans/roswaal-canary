@@ -7,7 +7,7 @@
  * it was); each drawn part's overrides as the scene holds them
  * (`sketchStyles`, scene.ts), kept between edits (sceneKeep.ts), patched and
  * sent (sceneDiff.ts, routes.ts); why a style is not used (roswaalDrawn.ts)
- * and what Properties says of it; Add Child…, its icon, and the analysis.
+ * and what Properties says of it; Add Instance…, its icon, and the analysis.
  */
 
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -795,7 +795,7 @@ describe("why a style is not used", () => {
 	});
 });
 
-// -- Properties, Add Child…, the icon and the analysis --------------------------
+// -- Properties, Add Instance…, the icon and the analysis --------------------------
 
 describe("a SketchbookStyle in Properties", () => {
 	const TELLER = {};

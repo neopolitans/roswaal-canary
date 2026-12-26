@@ -13,6 +13,10 @@
 import { type MouseEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { VERSION } from "../cli/version.js";
+import { keyFor } from "./actions/keys.js";
+import { APP } from "./actions/more.js";
+import { offered } from "./actions/offers.js";
+import { setFinding } from "./actions/open.js";
 import { Icon } from "./icons.jsx";
 import { TOUCH_SCREEN } from "./insertObject.js";
 import { Menu } from "./Menu.jsx";
@@ -36,6 +40,8 @@ export interface MarkMenuActions {
 	onProjects?: () => void;
 	onNewProject: () => void;
 	onSettings: () => void;
+	/** There is work here, and so something for the search for an action to find. */
+	finds?: boolean;
 	/** Show keys, on or off. Absent where there is no work to show them over, or no keys. */
 	keys?: { shown: boolean; toggle: () => void };
 	/** Before a window is gone to, the one in front included: the gallery closes. */
@@ -87,6 +93,16 @@ export function markSections(current: Page, actions: MarkMenuActions): MenuSecti
 									<Icon name="check" size={16} className="menu-tick" />
 								) : undefined,
 								run: actions.keys.toggle,
+							},
+						]
+					: []),
+				...(actions.finds
+					? [
+							{
+								label: APP.find.name,
+								icon: APP.find.icon,
+								hint: keyFor(APP.find),
+								run: () => setFinding(true),
 							},
 						]
 					: []),
@@ -179,6 +195,7 @@ export function MarkMenu({ window: current, children, height = 17, ...actions }:
 					focusFirst={open.byKey}
 					sections={markSections(current, {
 						...actions,
+						finds: actions.onProjects !== undefined && offered().size > 0,
 						...(hasKeys ? { keys: { shown: showsAlways(), toggle: toggleShowKeys } } : {}),
 					})}
 					head={

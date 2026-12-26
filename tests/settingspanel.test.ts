@@ -19,6 +19,7 @@ describe("the pages Settings offers", () => {
 			"Node packs",
 			// Roswaal's own, first of the browser's, for whatever fetches from Roblox.
 			"Roblox account",
+			"Keys",
 			"Canvas",
 			"Nodes",
 			"Workspace",
@@ -35,6 +36,7 @@ describe("the pages Settings offers", () => {
 	it("leaves the project's pages out where there is no project", () => {
 		expect(titles(settingsPages("editor", false))).not.toContain("Compiling");
 		expect(titles(settingsPages("designer", true))).toEqual([
+			"Keys",
 			"Canvas",
 			"Nodes",
 			"Workspace",

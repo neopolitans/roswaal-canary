@@ -127,6 +127,7 @@ import {
 	takePendingInsert,
 } from "./insertObject.js";
 import { asMenuEntries } from "./instanceMenu.js";
+import { ifKeyed, keyboardHere } from "./keyboardHere.js";
 import { isTextEntry } from "./keys.js";
 import { Menu } from "./Menu.jsx";
 import type { MenuAnchor } from "./menuPlace.js";
@@ -551,7 +552,7 @@ export interface PlaceBrowserProps {
 	onPin?: (target: PlaceTarget) => void;
 	/**
 	 * Where a new part of `size` goes in front of the 3D view's camera, for
-	 * Add Child… and Insert Object (`insertObject.ts`), or on what `aim`
+	 * Add Instance… and Insert Object (`insertObject.ts`), or on what `aim`
 	 * meets (the 3D view's menu); null, or none, where the place's view is
 	 * not open.
 	 */
@@ -933,7 +934,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	}, [nodes]);
 
 	const classOf = (i: number) => classes![nodes![i][0]];
-	/** The Roswaal class the instance at `i` is shown as, which Add Child… offers its own under. */
+	/** The Roswaal class the instance at `i` is shown as, which Add Instance… offers its own under. */
 	const shownAt = (i: number) => (place ? roswaalShownAt(place.outline, i, roswaalOn) : undefined);
 	const roswaalOn = useRoswaalObjects();
 
@@ -1610,7 +1611,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	}, [place, selected, showingPage, startRename, showRows]);
 
 	// Insert Object, as Studio's Ctrl+I (Cmd+I on a Mac): the editor hears the
-	// key (insertObject.ts) and this opens Add Child… under the row picked,
+	// key (insertObject.ts) and this opens Add Instance… under the row picked,
 	// else the 3D view's pick, else Workspace. A press made before the place
 	// was read here waits for it.
 	// The 3D view's menu on empty space asks for Workspace, aimed where it was
@@ -2234,7 +2235,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				<button
 					type="button"
 					className={cx("tb icon-only place-add-select", addingRows && "on")}
-					title="Add to selection: a tap adds a row to what is picked, or takes it out, as Ctrl does"
+					title={`Add to selection: a tap adds a row to what is picked, or takes it out${keyboardHere() ? ", as Ctrl does" : ""}`}
 					aria-label="Add to selection"
 					aria-pressed={addingRows}
 					onClick={() => selectAdding.set(!addingRows)}
@@ -2401,7 +2402,9 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							{kids && !row.match ? (
 								<span
 									className="place-twist"
-									title="Shift+click to open or close everything inside"
+									title={
+										keyboardHere() ? "Shift+click to open or close everything inside" : undefined
+									}
 									onClick={(e) => {
 										e.stopPropagation();
 										if (e.shiftKey) toggleDeep(i);
@@ -4104,7 +4107,7 @@ function Properties({
 								title={
 									category !== "Attributes" && readOnlyToScripts(className, p.member ?? p.name)
 										? `${p.member ?? p.name}: ${p.type}. Drag onto a graph for a Get Member. Read-only: a script can read it, not set it.`
-										: `${p.member ?? p.name}: ${p.type}. Drag onto a graph for a Get Member; hold Ctrl as you drop to set it.`
+										: `${p.member ?? p.name}: ${p.type}. Drag onto a graph for a Get Member${ifKeyed("; hold Ctrl as you drop to set it")}.`
 								}
 								draggable
 								onPointerDown={holdStill}

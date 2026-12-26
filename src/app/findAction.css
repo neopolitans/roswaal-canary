@@ -1,0 +1,231 @@
+/* Find an action (FindAction.tsx), and keys drawn as caps (Caps.tsx). Rows are
+   Row height's: a pen or a finger has a taller one, and the same thin lines. */
+.find-ground {
+	position: fixed;
+	left: 0;
+	right: 0;
+	box-sizing: border-box;
+	display: grid;
+	justify-items: center;
+	align-items: start;
+	padding: 0 8px 8px;
+}
+
+.find {
+	width: min(calc(440px + var(--menu-row) * 3), 100%);
+	box-sizing: border-box;
+	overflow: hidden;
+	background: var(--bg-panel);
+	color: var(--fg);
+	border: 1px solid var(--border-strong);
+	border-radius: 10px;
+	box-shadow: var(--shadow-modal);
+	font-size: var(--row-text);
+	animation: modal-in 120ms ease-out;
+}
+
+.find-field {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	height: calc(var(--menu-row) + 12px);
+	padding-inline: 14px 6px;
+	color: var(--fg-muted);
+}
+
+.find-field > .icon {
+	flex: none;
+	width: calc(var(--row-icon) + 2px);
+	height: calc(var(--row-icon) + 2px);
+}
+
+.find-field > input {
+	flex: 1;
+	min-width: 0;
+	height: 100%;
+	padding: 0;
+	background: none;
+	border: 0;
+	outline: 0;
+	color: var(--fg);
+	font: inherit;
+	font-size: calc(var(--row-text) + 2px);
+}
+
+/* Under 16, an iPhone zooms the page in on it. */
+.find--hand .find-field > input {
+	font-size: max(16px, calc(var(--row-text) + 2px));
+}
+
+.find-field > input::placeholder {
+	color: var(--fg-muted);
+	opacity: 1;
+}
+
+.find-clear.tb {
+	flex: none;
+	width: min(var(--menu-row), 44px);
+	height: min(var(--menu-row), 44px);
+	border-color: transparent;
+	background: none;
+}
+
+.find--hand .find-clear.tb {
+	width: 44px;
+	height: 44px;
+}
+
+.find-list {
+	margin: 0;
+	padding: 4px;
+	list-style: none;
+	border-top: 1px solid var(--border);
+}
+
+.find-list:empty {
+	display: none;
+}
+
+.find-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: var(--menu-row);
+	box-sizing: border-box;
+	padding: 0 8px 0 10px;
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+}
+
+.find-row > .icon {
+	flex: none;
+	width: var(--row-icon);
+	height: var(--row-icon);
+	color: var(--fg-muted);
+}
+
+.find-row.on {
+	background: var(--bg-active);
+}
+
+.find-row.on > .icon {
+	color: var(--fg);
+}
+
+.find-name {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+	line-height: 1.35;
+}
+
+.find-name > b {
+	flex: none;
+	max-width: 100%;
+	overflow: hidden;
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.find-name > small {
+	min-width: 0;
+	overflow: hidden;
+	color: var(--fg-muted);
+	font-size: calc(var(--row-text) - 1px);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.find-row--no {
+	cursor: default;
+}
+
+.find-row--no :is(b, .icon) {
+	color: var(--fg-muted);
+	font-weight: 400;
+}
+
+.find-to {
+	flex: none;
+	color: var(--fg-muted);
+}
+
+.find-to::before {
+	content: "→ ";
+}
+
+.find-none {
+	margin: 0;
+	padding: 10px 14px 12px;
+	border-top: 1px solid var(--border);
+	color: var(--fg-muted);
+}
+
+.find-list:not(:empty) + .find-none {
+	display: none;
+}
+
+.find-give {
+	flex: 1;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.find-give > label {
+	flex: 1;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.find-give > label > input.tb {
+	flex: 1;
+	min-width: 56px;
+}
+
+.find-give :is(input, button).tb {
+	height: calc(var(--menu-row) - 4px);
+	min-height: 0;
+	font-size: inherit;
+}
+
+.find--hand .find-give input.tb {
+	font-size: max(16px, var(--row-text));
+}
+
+.caps {
+	flex: none;
+	display: inline-flex;
+	gap: 3px;
+}
+
+.caps > kbd {
+	min-width: 1.6em;
+	box-sizing: border-box;
+	padding: 0.1em 0.4em;
+	border: 1px solid var(--border-strong);
+	border-radius: 4px;
+	background: var(--bg-input);
+	color: var(--fg-muted);
+	font: inherit;
+	font-size: 0.85em;
+	line-height: 1.4;
+	text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.find {
+		animation: none;
+	}
+}
+
+@media (forced-colors: active) {
+	.find-row.on {
+		outline: 2px solid Highlight;
+		outline-offset: -2px;
+	}
+}

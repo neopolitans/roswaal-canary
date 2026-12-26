@@ -57,8 +57,12 @@ import {
 } from "../core/nodemap.js";
 import { TUCKED } from "../core/rbx/browse.js";
 import { normalisePath } from "../core/rojoPaths.js";
-import { MAP } from "./actions/graph.js";
+import { askFor } from "./actions/ask.js";
+import { MAP, type MapKey } from "./actions/graph.js";
 import { hint, keyFor } from "./actions/keys.js";
+import { MAP_MORE } from "./actions/more.js";
+import { type Offer, offersOf } from "./actions/offers.js";
+import { useOffers } from "./actions/useOffers.js";
 import { api, type PlaceTree } from "./api.js";
 import { freeBox } from "./CanvasStrip.jsx";
 import { mixable } from "./colourChannels.js";
@@ -1898,10 +1902,10 @@ function AddPicker({
 				{shown.length === 0 && <div className="empty">Nothing by that name.</div>}
 			</div>
 			<div className="node-picker-foot">
-				<span>
+				<span className="node-picker-foot-keys">
 					<kbd>Enter</kbd> place
 				</span>
-				<span>
+				<span className="node-picker-foot-keys">
 					<kbd>Esc</kbd> cancel
 				</span>
 				<span>Drop a wire on a node to move it here</span>
@@ -2238,7 +2242,36 @@ function PlacePick({
 // ---------------------------------------------------------------------------
 
 /** Zoom, undo, redo and fit, where the graph has its strip. */
+/** What of a map can be done now, for the search for an action. */
+function useMapOffers(ed: MapEditing): void {
+	useOffers(() => {
+		const canvas = document.querySelector<HTMLElement>(".map-canvas");
+		const picked = canvas?.querySelectorAll(".map-node.node--selected").length ?? 0;
+		const ask = (key: MapKey, why?: string): Offer => ({
+			why,
+			run: () => {
+				// The canvas hears its keys only with the focus.
+				canvas?.focus({ preventScroll: true });
+				if (canvas) askFor(MAP[key], canvas);
+			},
+		});
+		return {
+			...offersOf(MAP, {
+				undo: ask("undo", ed.canUndo ? undefined : "Nothing to undo"),
+				redo: ask("redo", ed.canRedo ? undefined : "Nothing to redo"),
+				selectAll: ask("selectAll"),
+				align: ask("align", picked > 1 ? undefined : "Select two cards first"),
+				comment: ask("comment"),
+				realign: ask("realign"),
+				delete: ask("delete", picked > 0 ? undefined : "Select a card first"),
+			}),
+			...offersOf(MAP_MORE, { add: { run: requestAdd }, fit: { run: () => fitMap(ed) } }),
+		};
+	});
+}
+
 export function MapStrip({ ed }: { ed: MapEditing }) {
+	useMapOffers(ed);
 	const view = useMapView(ed.path);
 	const percent = Math.round(view.zoom * 100);
 	return (

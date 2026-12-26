@@ -643,7 +643,7 @@ describe("the handles", () => {
 it("hears each of its keys once, and no other", () => {
 	const press = (key: string, more = {}) =>
 		shapeKey({ key, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...more });
-	const some = ["1", "2", "3", "4", "p", "5", "x", "l", "[", "}", " ", "Escape", "Delete"];
+	const some = ["1", "2", "3", "4", "p", "5", "x", "l", "[", "}", "Escape", "Delete"];
 	expect(some.map((key) => press(key))).toEqual([
 		"pick",
 		"move",
@@ -655,7 +655,6 @@ it("hears each of its keys once, and no other", () => {
 		"loop",
 		"narrower",
 		"thicker",
-		"hold",
 		"back",
 		"delete",
 	]);

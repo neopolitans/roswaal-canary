@@ -37,6 +37,8 @@ export interface DocsSearchProps {
 	 * you rather than about the documentation.
 	 */
 	recent: readonly string[];
+	/** What it opens with, looked for already. */
+	initial?: string;
 	onPick: (slug: string) => void;
 	onClose: () => void;
 }
@@ -44,8 +46,8 @@ export interface DocsSearchProps {
 /** How many hits the palette shows. Enough to scroll, few enough to scan. */
 const LIMIT = 24;
 
-export function DocsSearch({ index, recent, onPick, onClose }: DocsSearchProps) {
-	const [query, setQuery] = useState("");
+export function DocsSearch({ index, recent, initial = "", onPick, onClose }: DocsSearchProps) {
+	const [query, setQuery] = useState(initial);
 	const [active, setActive] = useState(0);
 	const field = useRef<HTMLInputElement>(null);
 	const list = useRef<HTMLDivElement>(null);

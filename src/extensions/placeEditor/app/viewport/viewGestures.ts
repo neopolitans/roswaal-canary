@@ -5,7 +5,9 @@
  * list the controller hears them by.
  */
 
-import { VIEW, type ViewKey } from "../../../../app/actions/place.js";
+import type { Action } from "../../../../app/actions/action.js";
+import { keysOf } from "../../../../app/actions/keys.js";
+import { flyCode, HOLD, VIEW, type ViewKey } from "../../../../app/actions/place.js";
 import { refPicking } from "../../../../app/refPick.js";
 import {
 	type Ask,
@@ -25,7 +27,6 @@ import {
 	clickReach,
 	type DragMode,
 	dragMode,
-	FLY_KEYS,
 	picks,
 	type ScrollRead,
 	type Tool,
@@ -119,14 +120,15 @@ function scrolls({ scrolled }: ViewWhere, ask: Ask): Gesture[] {
 	});
 }
 
-const letter = (code: string) => ({ key: code.slice(3), code });
-const across = ["KeyW", "KeyA", "KeyS", "KeyD"].filter((c) => FLY_KEYS[c]).map(letter);
-const upDown = ["KeyQ", "KeyE"].filter((c) => FLY_KEYS[c]).map(letter);
+/** What flies, by the place of each key, as whichever hand has them. */
+const flying = (action: Action) => keysOf(action).map((key) => ({ key, code: `Key${key}` }));
 
 function viewKeys(where: ViewWhere, ask: Ask): { near: Gesture[]; quiet: Gesture[] } {
 	const { picked, tiling, isolated } = where;
 	const key = (id: ViewKey, say = VIEW[id].name): Gesture[] => {
-		const { mods, cap } = pressOf(VIEW[id].keys[0], ask.mac);
+		const written = keysOf(VIEW[id])[0];
+		if (!written) return [];
+		const { mods, cap } = pressOf(written, ask.mac);
 		return [{ mods, caps: [cap], say }];
 	};
 	const near = [
@@ -147,7 +149,7 @@ function viewKeys(where: ViewWhere, ask: Ask): { near: Gesture[]; quiet: Gesture
 		...key("fit", "Show everything"),
 		...tools,
 		...key("space"),
-		...key("stats", "Stats").map((g) => ({ ...g, rare: true })),
+		...key("stats").map((g) => ({ ...g, rare: true })),
 	];
 	return { near, quiet: quiet.map((g) => ({ ...g, quiet: true })) };
 }
@@ -168,11 +170,11 @@ export function viewGestures(where: ViewWhere, ask: Ask): Gesture[] {
 			: [alone("R", "Turn it", "KeyR"), alone("T", "Tilt it", "KeyT"), back];
 	}
 
-	const fly: Gesture = { mods: [], caps: across, say: "Fly" };
-	const rise: Gesture = { mods: [], caps: upDown, say: "Down and up" };
+	const fly: Gesture = { mods: [], caps: flying(HOLD.fly), say: "Fly" };
+	const rise: Gesture = { mods: [], caps: flying(HOLD.rise), say: "Down and up" };
 	const scroll = scrolls(where, ask);
-	const flying = !typing && holding.codes.some((code) => code in FLY_KEYS);
-	if (flying && !ask.holding.mods.includes("alt"))
+	const flies = !typing && holding.codes.some((code) => flyCode(code) !== null);
+	if (flies && !ask.holding.mods.includes("alt"))
 		// The flying keys take Shift with them.
 		return holding.mods.length === 0
 			? [fly, rise, ...scroll.filter((g) => g.say === "Flying speed")]

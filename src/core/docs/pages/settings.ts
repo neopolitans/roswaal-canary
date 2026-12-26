@@ -226,6 +226,36 @@ export function settingsPage(): DocPage {
 				t: "p",
 				text: "Kept in this browser. They do not follow you to another browser or device.",
 			},
+			{ t: "h", level: 3, text: "Keys" },
+			{
+				t: "p",
+				text:
+					"What each action is on, and any key you would rather have. A phone or a tablet has this " +
+					"page once a key is pressed on a keyboard.",
+			},
+			{
+				t: "table",
+				head: ["Setting", "What it does"],
+				rows: [
+					[
+						"Actions",
+						"Press an action's key to change it. **By its key** shows what a key does. A key already used says what for, and **Use it here** takes it from there.",
+					],
+					[
+						"Keys for",
+						"**Both** hands, the default, or **Left** or **Right**, which puts every key under that hand. The ones you changed stay.",
+					],
+					[
+						"One at a time",
+						"Off by default. On, press Shift, Ctrl or Alt and let go, then the key.",
+					],
+					[
+						"Layout",
+						"Your keyboard's, so keys are shown as it has them printed. Found by itself until you choose.",
+					],
+					["Your keys", "**Save** them as a file, **Open** one, or **Reset all**."],
+				],
+			},
 			{ t: "h", level: 3, text: "Canvas" },
 			{
 				t: "table",
@@ -321,8 +351,8 @@ export function settingsPage(): DocPage {
 						"**None**, the default, keeps both names, as in `ƒ hide (Occupancy)`. **Function name** and **Script name** keep one. The tooltip has both.",
 					],
 					[
-						"Menu row height",
-						"How tall each entry is in every menu, 28 to 56 pixels. Until set, 44 on a touch screen and 28 with a mouse.",
+						"Row height",
+						"How tall each entry is in every menu and list of actions, 20 to 64 pixels. Until set, it fits the window and what you use: at least 44 for a pen or a finger.",
 					],
 					[
 						"DataModel row height",
@@ -404,7 +434,7 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"Keep Pivot on after Select",
-						"Off by default: choosing Select turns **Pivot** off. On, it carries on when you go back to Move or Rotate. Select never moves a pivot.",
+						"Off by default: choosing Select turns **Edit Pivot** off. On, it carries on when you go back to Move or Rotate. Select never moves a pivot.",
 					],
 					[
 						"Touch controls",

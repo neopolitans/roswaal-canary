@@ -33,6 +33,7 @@
 import type { InstanceLocation } from "../core/nodemap.js";
 import type { Registry } from "../core/nodes/index.js";
 import type { Literal, NodeConfig, NodeDef, NodeScript, RoswaalConfig } from "../core/schema.js";
+import type { Where } from "./actions/action.js";
 import { Dialog, type PendingDialog } from "./Dialog.jsx";
 import { Menu } from "./Menu.jsx";
 import { NodeActionMenu, type NodeMenuTarget } from "./NodeActionMenu.jsx";
@@ -40,7 +41,7 @@ import { type MenuAnchor, NodeMenu, type Preset } from "./NodeMenu.jsx";
 import { PinMenu, type PinMenuTarget } from "./PinMenu.jsx";
 import type { Preferences } from "./preferences.js";
 import { SelectionPreview } from "./SelectionPreview.jsx";
-import { SettingsPanel, type SettingsPanelProps } from "./SettingsPanel.jsx";
+import { type SettingsAt, SettingsPanel, type SettingsPanelProps } from "./SettingsPanel.jsx";
 
 /** A file dragged onto the canvas, once we know what can be made from it. */
 export interface DropMenuState {
@@ -103,7 +104,9 @@ export interface OverlaysProps {
 		config: RoswaalConfig;
 		prefs: Preferences;
 		/** Opened at this page, with this setting marked: a Read-only button's. */
-		at?: { tab: string; mark: string };
+		at?: SettingsAt;
+		/** Where the person was, for Keys to begin with. */
+		from?: Where;
 	} | null;
 	onConfig: (patch: Partial<RoswaalConfig>) => void;
 	onPrefs: (patch: Partial<Preferences>) => void;
@@ -147,6 +150,8 @@ export function Overlays(props: OverlaysProps) {
 					onClose={props.onSettingsClose}
 					initialTab={props.settings.at?.tab as SettingsPanelProps["initialTab"]}
 					mark={props.settings.at?.mark}
+					look={props.settings.at?.look}
+					keysFrom={props.settings.from}
 				/>
 			)}
 

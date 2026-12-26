@@ -108,7 +108,7 @@ function place(): { doc: RbxDocument; bytes: Uint8Array } {
 
 const named = (doc: RbxDocument, name: string) => doc.instances.find((i) => i.name === name)!;
 
-/** `className` added under `parent` as DataModel's Add Child… adds it. */
+/** `className` added under `parent` as DataModel's Add Instance… adds it. */
 function added(className: string, parent = "Target", base = place().bytes) {
 	const out = changeInstances(base, {
 		kind: "add",

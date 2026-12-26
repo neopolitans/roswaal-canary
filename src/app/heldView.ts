@@ -24,6 +24,13 @@ export const heldMove = (e: Keys): HeldMove =>
 /** How many times as far off a drag by so many pixels puts it: up and to the right is nearer. */
 export const heldZoom = (dx: number, dy: number): number => Math.exp((dy - dx) * 0.006);
 
+/** How many times a view has been moved with a key or a button held. */
+let moves = 0;
+export const viewMoves = (): number => moves;
+export const viewMoved = (): void => {
+	moves++;
+};
+
 export type HeldEvent = Keys &
 	Pick<PointerEvent, "pointerId" | "pointerType" | "clientX" | "clientY" | "button" | "buttons">;
 
@@ -44,6 +51,12 @@ export interface HeldHost {
 
 /** How far a press with a pen's button goes before it is no press for a menu, in pixels. */
 const SLOP = 5;
+/**
+ * How far a pen in the air goes with Shift and Space before the view goes with
+ * it: those let go of open the search for an action (`actions/open.ts`), and a
+ * hand that holds a pen over the view is never quite still.
+ */
+export const AIR_SLOP = 6;
 /** The button of a pen, in `buttons`. */
 const BARREL = 2;
 
@@ -60,6 +73,8 @@ export class HeldPointer {
 		does: HeldMove | null;
 		at: { x: number; y: number };
 		way: number;
+		/** It has not gone far enough yet to be meant. */
+		still: boolean;
 	} | null = null;
 
 	constructor(private readonly host: HeldHost) {}
@@ -98,11 +113,12 @@ export class HeldPointer {
 	}
 
 	private begin(
-		{ pointerId: id, clientX: x, clientY: y }: HeldEvent,
+		{ pointerId: id, clientX: x, clientY: y, shiftKey }: HeldEvent,
 		air: boolean,
 		barrel: boolean,
 	) {
-		this.now = { id, x, y, air, barrel, does: null, at: { x, y }, way: 0 };
+		const still = air && !barrel && shiftKey;
+		this.now = { id, x, y, air, barrel, does: null, at: { x, y }, way: 0, still };
 	}
 
 	move(e: HeldEvent): boolean {
@@ -119,6 +135,11 @@ export class HeldPointer {
 		const dx = e.clientX - now.x;
 		const dy = e.clientY - now.y;
 		now.way = Math.max(now.way, Math.hypot(e.clientX - now.at.x, e.clientY - now.at.y));
+		if (now.still) {
+			if (now.way < AIR_SLOP) return true;
+			now.still = false;
+			now.at = { x: now.x, y: now.y };
+		}
 		// A press with the button that stays where it is, is one for the menu.
 		if (now.barrel && !now.air && now.way < SLOP) return true;
 		const does = heldMove(e);
@@ -127,6 +148,7 @@ export class HeldPointer {
 		now.does = does;
 		now.x = e.clientX;
 		now.y = e.clientY;
+		viewMoved();
 		if (does === "zoom") host.zoom(heldZoom(dx, dy), now.at.x, now.at.y, begins);
 		else if (does === "move") host.move(dx, dy);
 		else host.turn(dx, dy, now.barrel);
@@ -154,7 +176,7 @@ export class HeldPointer {
 }
 
 const ASKING = '[role$="dialog"], [role="menu"], dialog[open]';
-const TYPED =
+export const TYPED =
 	"input:not([type=range]):not([type=checkbox]), textarea, select, [contenteditable]:not([contenteditable=false])";
 
 const PRESSED = "button, a[href], input, summary, [role=slider]";

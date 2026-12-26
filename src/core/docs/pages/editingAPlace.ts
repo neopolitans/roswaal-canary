@@ -197,12 +197,12 @@ export function editingAPlacePage(): DocPage {
 				head: ["Change", "What happens"],
 				rows: [
 					[
-						"Add Child…",
+						"Add Instance…",
 						"Pick a class. The new instance is named after it and starts with that class's defaults. With the place's 3D view open, a part or a Model goes in front of the camera",
 					],
 					[
 						"`Ctrl` + `I`, `Cmd` + `I` on a Mac",
-						"Add Child… under the instance picked, or Workspace with none picked, from DataModel or the 3D view. A part or a Model goes in front of the camera, on a part or Terrain if one is near, kept to the Move snap",
+						"Add Instance… under the instance picked, or Workspace with none picked, from DataModel or the 3D view. A part or a Model goes in front of the camera, on a part or Terrain if one is near, kept to the Move snap",
 					],
 					[
 						"Rename",
@@ -283,7 +283,7 @@ export function editingAPlacePage(): DocPage {
 				text:
 					"On by default, and turned off under **Settings → Experimental → Roswaal objects**. A " +
 					"Roswaal object is an effect Roblox has no class for, such as **SSREffect** or " +
-					"**SketchbookEffect**. In the place file it is a Folder tagged `RoswaalInstance`, so the place opens anywhere, and it is kept as a Folder. Add one with **Add Child…** on Lighting, under " +
+					"**SketchbookEffect**. In the place file it is a Folder tagged `RoswaalInstance`, so the place opens anywhere, and it is kept as a Folder. Add one with **Add Instance…** on Lighting, under " +
 					"Lighting and sky, and a **SketchbookStyle** on a part, a Model or clouds. " +
 					"[Roswaal objects](roswaal-objects) has each, its settings, and how a script reads one.",
 			},

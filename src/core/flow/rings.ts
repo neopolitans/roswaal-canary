@@ -41,6 +41,8 @@ export interface Net {
 	/** How far down the stack each ring of it is, 0 to 1, by height and by rings: those are evenly apart in that. */
 	down: Float64Array<ArrayBuffer>;
 	steps: Float64Array<ArrayBuffer>;
+	/** How each ring is tilted as it is drawn, from the top down; null where none is. */
+	tilts: [number, number][] | null;
 }
 
 const net: Net = {
@@ -49,6 +51,7 @@ const net: Net = {
 	rows: 0,
 	down: new Float64Array(0),
 	steps: new Float64Array(0),
+	tilts: null,
 };
 let laid = new Float64Array(0);
 const bend = new Bend();
@@ -56,6 +59,115 @@ const bend = new Bend();
 /** `array`, or a larger one: what was in it is not kept. */
 const roomy = (array: Float64Array<ArrayBuffer>, words: number): Float64Array<ArrayBuffer> =>
 	array.length >= words ? array : new Float64Array(Math.ceil(words * 1.5));
+
+/** How near the cloth between two rings may come to turning back on itself, of how far apart they are. */
+const TURNS_BACK = 0.15;
+/** A smooth line goes past a point and back where it comes to that this many times steeper than the way there is. */
+const STEEPEST = 3;
+
+/** Places on four rings, one after another down a stack, the two between them first as they would be tilted alike. */
+const T = new Float64Array(18);
+
+/** The point `k` of ring `i`, as it is once that is tilted by `tilt`: into `T` at `o`. `laid` has the outlines, `n` points each. */
+function tiltInto(
+	rings: readonly Ring[],
+	i: number,
+	n: number,
+	k: number,
+	tilt: readonly number[],
+	o: number,
+): void {
+	const ring = rings[i];
+	const turn = (ring.turn ?? 0) * RAD;
+	const lx = laid[(i * n + k) * 2] * ring.rx;
+	const lz = laid[(i * n + k) * 2 + 1] * ring.rz;
+	const x = lx * Math.cos(turn) + lz * Math.sin(turn);
+	const z = lz * Math.cos(turn) - lx * Math.sin(turn);
+	const l = Math.hypot(tilt[0], tilt[1]);
+	const ax = l ? tilt[0] / l : 1;
+	const az = l ? tilt[1] / l : 0;
+	const on = x * ax + z * az;
+	const off = z * ax - x * az;
+	T[o] = ring.x + ax * on - az * off * Math.cos(l * RAD);
+	T[o + 1] = ring.y - off * Math.sin(l * RAD);
+	T[o + 2] = ring.z + az * on + ax * off * Math.cos(l * RAD);
+}
+
+/** How steeply a smooth line comes to either of two places from one before them and one after, of the way between those two. */
+function steepness(before: number, from: number, to: number, after: number, way: number): number {
+	let between = 0;
+	let start = 0;
+	let end = 0;
+	for (let q = 0; q < 3; q++) {
+		const d = T[way + 3 + q] - T[way + q];
+		between += (T[to + q] - T[from + q]) * d;
+		start += ((T[to + q] - T[before + q]) * d) / 2;
+		end += ((T[after + q] - T[from + q]) * d) / 2;
+	}
+	return Math.max(start, end) / Math.max(between, 1e-9);
+}
+
+/**
+ * How far each ring is tilted, so that none cuts through the next: two that
+ * would are drawn towards the tilt half way between them until the cloth
+ * between runs on from one to the other all the way round. Null where none is
+ * tilted at all.
+ */
+function heldApart(rings: readonly Ring[], n: number): [number, number][] | null {
+	if (!rings.some((ring) => ring.tilt)) return null;
+	const tilts = rings.map((ring): [number, number] => (ring.tilt ? [...ring.tilt] : [0, 0]));
+	const step = Math.max(1, Math.floor(n / 24));
+	const last = rings.length - 1;
+	const clear = (
+		i: number,
+		half: readonly number[],
+		a: readonly number[],
+		b: readonly number[],
+	) => {
+		const before = rings[i].sharp ? i : Math.max(0, i - 1);
+		const after = rings[i + 1].sharp ? i + 1 : Math.min(last, i + 2);
+		for (let k = 0; k < n; k += step) {
+			tiltInto(rings, i, n, k, half, 0);
+			tiltInto(rings, i + 1, n, k, half, 3);
+			tiltInto(rings, i, n, k, a, 6);
+			tiltInto(rings, i + 1, n, k, b, 9);
+			tiltInto(rings, before, n, k, before === i ? a : tilts[before], 12);
+			tiltInto(rings, after, n, k, after === i + 1 ? b : tilts[after], 15);
+			let was = 0;
+			let now = 0;
+			for (let q = 0; q < 3; q++) {
+				was += (T[3 + q] - T[q]) ** 2;
+				now += (T[3 + q] - T[q]) * (T[9 + q] - T[6 + q]);
+			}
+			if (was < 1e-6) continue;
+			if (now < was * TURNS_BACK) return false;
+			const steep = steepness(12, 6, 9, 15, 0);
+			// Rings that far from evenly apart do that untilted too, and then it is not the tilt's doing.
+			if (steep > STEEPEST && steep > steepness(12, 0, 3, 15, 0) * 1.1) return false;
+		}
+		return true;
+	};
+	for (let pass = 0; pass < 3; pass++)
+		for (let i = 0; i + 1 < rings.length; i++) {
+			const [a, b] = [tilts[i], tilts[i + 1]];
+			const half = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+			if (clear(i, half, a, b)) continue;
+			const part = (one: readonly number[], k: number): [number, number] => [
+				half[0] + (one[0] - half[0]) * k,
+				half[1] + (one[1] - half[1]) * k,
+			];
+			let low = 0;
+			let high = 1;
+			for (let k = 0; k < 12; k++) {
+				const mid = (low + high) / 2;
+				if (clear(i, half, part(a, mid), part(b, mid))) low = mid;
+				else high = mid;
+			}
+			tilts[i] = part(a, low);
+			tilts[i + 1] = part(b, low);
+		}
+	return tilts;
+}
 
 /**
  * The net of `f`, good until the next is asked for. It has as many rows as
@@ -91,6 +203,9 @@ export function ringNet(f: RingsShape): Net {
 	const top = rings[0].y;
 	const tall = top - rings[rings.length - 1].y || 1;
 	const creased = (i: number) => !!rings[i].sharp;
+	const turned = rings.some((ring) => ring.turn);
+	const tilts = heldApart(rings, n);
+	net.tilts = tilts;
 	for (let i = 0; i <= rows; i++) {
 		const { a, b, c, d, wa, wb, wc, wd } = bend.at(rings.length, steps[i], creased);
 		const A = rings[a];
@@ -104,9 +219,25 @@ export function ringNet(f: RingsShape): Net {
 		const mz = mid("z");
 		const h = clamp((top - my) / tall, 0, 1);
 		down[i] = h;
-		const turn = (curves.twist ? valueAt(curves.twist, h, chance(i, 21)) : s.turn * h * h) * RAD;
+		const own = turned
+			? (A.turn ?? 0) * wa + (B.turn ?? 0) * wb + (C.turn ?? 0) * wc + (D.turn ?? 0) * wd
+			: 0;
+		const turn =
+			((curves.twist ? valueAt(curves.twist, h, chance(i, 21)) : s.turn * h * h) + own) * RAD;
 		const ct = Math.cos(turn);
 		const st = Math.sin(turn);
+		// Out of level: about X and Z at once, which is about the one way between them.
+		let tx = 0;
+		let tz = 0;
+		if (tilts) {
+			tx = tilts[a][0] * wa + tilts[b][0] * wb + tilts[c][0] * wc + tilts[d][0] * wd;
+			tz = tilts[a][1] * wa + tilts[b][1] * wb + tilts[c][1] * wc + tilts[d][1] * wd;
+		}
+		const both = Math.hypot(tx, tz);
+		const ax = both ? tx / both : 1;
+		const az = both ? tz / both : 0;
+		const cl = Math.cos(both * RAD);
+		const sl = Math.sin(both * RAD);
 		const fold = s.fold * (0.3 + 0.7 * h);
 		for (let k = 0; k < n; k++) {
 			const at = i * n + k;
@@ -124,9 +255,14 @@ export function ringNet(f: RingsShape): Net {
 			const drawn = curves.fold ? clamp(valueAt(curves.fold, h, chance(at, 22)), 0, 0.95) : fold;
 			const wide = curves.width ? Math.max(0, valueAt(curves.width, h, chance(at, 23))) : 1;
 			const m = (1 - (k % 2) * drawn) * wide;
-			points[at * 3] = mx + (x * ct + z * st) * m;
-			points[at * 3 + 1] = my;
-			points[at * 3 + 2] = mz + (z * ct - x * st) * m;
+			const px = (x * ct + z * st) * m;
+			const pz = (z * ct - x * st) * m;
+			// Along the way it leans about it stays; across that it goes round.
+			const on = px * ax + pz * az;
+			const off = pz * ax - px * az;
+			points[at * 3] = mx + ax * on - az * off * cl;
+			points[at * 3 + 1] = my - off * sl;
+			points[at * 3 + 2] = mz + az * on + ax * off * cl;
 		}
 	}
 	return net;

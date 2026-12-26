@@ -128,7 +128,13 @@ export function sizeShape<F extends FlowShape>(f: F, by: V, about: V): F {
 		const next: PathShape = {
 			...shape,
 			...piv,
-			pts: shape.pts.map((q) => ({ ...q, p: at(q.p) })),
+			pts: shape.pts.map((q) => ({
+				...q,
+				p: at(q.p),
+				...(q.beside && same
+					? { beside: [q.beside[0] / u, q.beside[1] * u, q.beside[2] * u] as Vec }
+					: {}),
+			})),
 			s: same
 				? {
 						...s,
@@ -269,6 +275,7 @@ export function flipShape<F extends FlowShape>(f: F, about: V): F {
 				...q,
 				p: [m(q.p[0]), q.p[1], q.p[2]],
 				...(q.n ? { n: [-q.n[0] || 0, q.n[1], q.n[2]] } : {}),
+				...(q.beside ? { beside: [q.beside[0], q.beside[2], q.beside[1]] as Vec } : {}),
 				...(q.roll ? { roll: -q.roll } : {}),
 			})),
 			face: [-face[0] || 0, face[1], face[2]],

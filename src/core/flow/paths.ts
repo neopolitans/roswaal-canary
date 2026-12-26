@@ -27,9 +27,10 @@ import {
 	twoTriangles,
 	WHOLE,
 } from "./cut.js";
+import { lockOut, lockReach, lockSide, onArc } from "./locks.js";
 import { BALL, BLOCK, CYLINDER, LINING, type PieceWriter, WEDGE } from "./pieces.js";
 import { type CurveStop, type PathShape, type Tips, type Vec, WIND } from "./recipe.js";
-import { Pace, restMore, shortened, Tapers } from "./taper.js";
+import { Pace, restMore, restOf, shortened, Tapers } from "./taper.js";
 import { copyOf, holdTip, type TipCopy, tipWidth, writeCopy } from "./tips.js";
 
 /** A bend round pieces may turn by reaching into each other: past this a ball fills the corner. */
@@ -483,7 +484,10 @@ function readings(f: PathShape, loop: boolean) {
 	const longs = own("piece", 1);
 	const hues = own("hue", (i) => i / f.pts.length);
 	const bows = !s.tips && s.shape === "plate" && (s.strands ?? 1) < 2 ? own("bow", 0) : undefined;
-	const mine = bows ?? press ?? leans ?? rolls ?? tips ?? thicks ?? longs ?? hues;
+	const besides = f.pts.some((q) => q.beside)
+		? [0, 1, 2].map((i) => ends(f.pts.map((q) => q.beside?.[i] ?? 0)))
+		: undefined;
+	const mine = bows ?? besides ?? press ?? leans ?? rolls ?? tips ?? thicks ?? longs ?? hues;
 	const { size = 0, colour: stain = 0, turn: about = 0 } = s.strays ?? {};
 	const rolled = s.shape === "rope" ? about : 0;
 	const last = loop ? s.w0 : s.w2;
@@ -525,6 +529,7 @@ function readings(f: PathShape, loop: boolean) {
 	return {
 		/** That what follows is asked of a lock `length` studs long. */
 		over: (length: number) => tapers?.over(length),
+		lies: (s.lie ?? "free") !== "free",
 		tapered: !!tapers && !loop,
 		/** Whether its pieces are not all as long, and how long one is `at` along, of its usual length. */
 		uneven: (!!tapers && !loop) || !!longs,
@@ -583,6 +588,15 @@ function readings(f: PathShape, loop: boolean) {
 				to.shades[i] = stain ? 1 + (luck(z, 46) - 0.5) * stain * 0.9 : 1;
 			}
 		},
+		/** What is under the locks there: how much it turns away in a stud, and how much higher it is far out to the left and to the right. */
+		beside: besides
+			? (g: number): Vec => {
+					const p = pointAt(g);
+					return [ease(besides[0], p) * RAD, ease(besides[1], p), ease(besides[2], p)];
+				}
+			: undefined,
+		/** How high its pieces are along the middle. */
+		high: Math.max(0.05, restOf(s) * 2),
 		/** How far the ribbon's edges come down from its middle, of its width; none where it is flat all along. */
 		bow:
 			bows || (!s.tips && s.shape === "plate" && s.bow)
@@ -620,6 +634,7 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 	const m = carryFrame(f, loop);
 	const read = readings(f, loop);
 	const locks = Math.max(1, Math.round(s.locks));
+	if (locks > 1 && read.beside) flatly = facing.slice(0, (m + 1) * 3);
 	const strands = s.tips ? 1 : clamp(Math.round(s.strands ?? 1), 1, 6);
 	const wind = s.wind ?? WIND;
 	const laid = laidStrands(strands);
@@ -631,7 +646,7 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 	);
 	for (let k = 0; k < locks; k++) {
 		const short = locks > 1 && !loop ? 1 - 0.34 * luck(k, 2) : 1;
-		const line = locks > 1 ? layLock(f, m, k, locks, short, loop) : base;
+		const line = locks > 1 ? layLock(f, m, k, locks, short, loop, read) : base;
 		const turns =
 			strands > 1 ? (loop ? Math.round((wind * line.length) / 10) : (wind * line.length) / 10) : 0;
 		read.over(line.length);
@@ -661,7 +676,8 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 					count = Math.max(count, Math.min(STRAND_MOST, Math.ceil(TURN_PIECES * Math.abs(turns))));
 				count = Math.max(count, own.corners.length + 1);
 				if (loop) count = Math.max(4, 2 * Math.round(count / 2));
-				const lean = locks > 1 ? (luck(k, 1) - 0.5) * 30 : 0;
+				// Lying on something it hardly leans: an edge would go into that.
+				const lean = locks > 1 ? (luck(k, 1) - 0.5) * (read.lies ? 6 : 30) : 0;
 				layPieces(own, m, read, part, short, count, strands > 1 ? set : k * count, lean);
 				if (s.shape === "plate") {
 					edgesOf(strand);
@@ -676,7 +692,10 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 	}
 }
 
-/** The line of lock `k` of several: it leaves the first line sideways and out, more the further along; round a loop, there and back. */
+/** How the first line faces, while a lock has its own way in `facing`. */
+let flatly = new Float64Array(0);
+
+/** The line of lock `k` of several: it leaves the first line sideways and out, more the further along; round a loop, there and back. Where that lies on something, so does it, and faces out of it. */
 function layLock(
 	f: PathShape,
 	m: number,
@@ -684,28 +703,38 @@ function layLock(
 	locks: number,
 	short: number,
 	loop: boolean,
+	read: Readings,
 ): Line {
-	const { spread, curl, lie = "free" } = f.s;
-	const lies = lie !== "free";
 	const u = k / (locks - 1) - 0.5;
 	const j = luck(k, 1) - 0.5;
+	const { beside, high } = read;
 	const points = Math.max(8, Math.min(30, Math.round(base.length / 1.2)));
 	const count = loop ? points : points + 1;
+	const far = (at: number) => (loop ? Math.sin(at * Math.PI) ** 2 : at);
+	if (beside) facing.set(flatly);
 	for (let i = 0; i < count; i++) {
 		const at = (i / points) * short;
-		const s = loop ? Math.sin(at * Math.PI) ** 2 : at;
+		const s = far(at);
 		faceAt(m, at, W, 0);
 		wayAt(base, at, 0.01, W, 3);
 		cross(W, 3, W, 0, W, 6);
-		const g = 0.22 + 1.5 * s ** 1.7;
-		const side =
-			spread * (u * g + 0.25 * j * s) +
-			Math.sin(s * 7 + k) * curl * s ** 3 * 2.2 * 0.5 * (u < 0 ? -1 : 1);
-		// Lying on something they part along it and up from it, never down into it.
-		const out = spread * 0.55 * (lies ? Math.abs(j) : j) * g;
+		const side = lockSide(f.s, k, u, j, s);
+		const out = lockOut(f.s, j, s, loop ? 0 : i / points, high);
 		base.at(at, W, 9);
-		for (let q = 0; q < 3; q++) through[i * 3 + q] = W[9 + q] + W[6 + q] * side + W[q] * out;
+		if (beside) {
+			const [turn, left, right] = beside(at);
+			const [x, y, a] = onArc(turn, side);
+			const up = out + ((side < 0 ? left : right) * Math.abs(side)) / lockReach(f.s, s);
+			const over = x + Math.sin(a) * up;
+			const high = y + Math.cos(a) * up;
+			for (let q = 0; q < 3; q++) through[i * 3 + q] = W[9 + q] + W[6 + q] * over + W[q] * high;
+		} else for (let q = 0; q < 3; q++) through[i * 3 + q] = W[9 + q] + W[6 + q] * side + W[q] * out;
 	}
+	if (beside)
+		for (let i = 0; i <= m; i++) {
+			const at = i / m;
+			spin(facing, i * 3, going, i * 3, beside(at)[0] * lockSide(f.s, k, u, j, far(at)));
+		}
 	locked.smooth(through, count, never, loop);
 	return locked;
 }

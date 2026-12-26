@@ -65,6 +65,7 @@ import {
 import {
 	type GizmoPalette,
 	gizmoCss,
+	gizmoEdgeOf,
 	gizmoInk,
 	paletteAxes,
 	STANDARD_GIZMOS,
@@ -8841,8 +8842,10 @@ export class ViewportController {
 		const held = this.drag?.start.byPivot === true;
 		const ringed = held || (this.pivotHover && this.drag === null);
 		mark.classList.toggle("vp-pivot-held", held);
+		const { edge } = this.palette;
+		const rim = gizmoCss(gizmoEdgeOf(edge, this.palette.selection));
 		const ring = ringed
-			? `<circle cx="${cx}" cy="${cy}" r="11" fill="none" stroke="#14171c" stroke-opacity="0.7" stroke-width="4.5"/><circle cx="${cx}" cy="${cy}" r="11" fill="${colour}" fill-opacity="0.18" stroke="${colour}" stroke-width="2"/>`
+			? `<circle cx="${cx}" cy="${cy}" r="11" fill="none" stroke="${rim}" stroke-opacity="${edge.wide > 0 ? 0.7 : 0}" stroke-width="4"/><circle cx="${cx}" cy="${cy}" r="11" fill="${colour}" fill-opacity="0.18" stroke="${colour}" stroke-width="2"/>`
 			: "";
 		const dot = `<circle cx="${cx}" cy="${cy}" r="${ringed ? 6.5 : 5}" fill="${held ? colour : "#fff"}" stroke="${held ? "#fff" : "#14171c"}" stroke-width="1.5"/>`;
 		const tag = held

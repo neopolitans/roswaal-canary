@@ -19,6 +19,7 @@ export const RELEASES_1_1: Release[] = [
 			"`F2` renames what is picked from the 3D view too, and so does **Rename** in its menu. With DataModel closed, the name is typed in a box over the view.",
 			"**Fit all** frames the Terrain too. Settings › Editing places › Fit all includes Terrain turns that off.",
 			"**Gizmo colours**: presets for red-green and blue-yellow colour blindness, High contrast, or your own. In Settings › Editing places, and under Gizmos in the Rendering panel.",
+			"**Gizmo edges**: Dark, Light or None, for the thin line round handles and outlines. In the same places as Gizmo colours.",
 			"**Hierarchy**, in DataModel's menu and the 3D view's: Select Children, Select All Descendants, Select Parent and Select All Ancestors.",
 			"**Isolate**, in the menu of anything in a place or on `/`: only what is picked, in plain grey on an alignment grid, with its size in studs. Every tool works on it there. `Esc` or **Back to the place** leaves.",
 			"Isolated and looked at straight along an axis, a piece is drawn flat, with the grid behind it.",

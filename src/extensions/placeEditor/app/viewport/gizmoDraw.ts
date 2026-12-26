@@ -5,7 +5,8 @@
  *
  * They are drawn last, over the finished picture, in their own colours: no
  * light, fog, exposure, tone mapping or glow reaches them. Each has a thin
- * dark edge, so it reads on snow and on night alike, and is measured in CSS
+ * edge, dark unless Settings say otherwise (GizmoPalette.edge), so it reads
+ * on snow and on night alike, and is measured in CSS
  * pixels, so a line is as wide on a phone as on a desktop. What is in front
  * of the place is drawn whole, and what is behind part of it fainter.
  *
@@ -23,7 +24,7 @@
  */
 
 import { SCENE_STRIDE } from "../../core/scene.js";
-import type { GizmoRgb } from "../../gizmoColours.js";
+import type { GizmoEdge } from "../../gizmoColours.js";
 
 /**
  * How much of a line shows where the place is in front of it; of a handle,
@@ -33,11 +34,16 @@ import type { GizmoRgb } from "../../gizmoColours.js";
 export const GIZMO_BEHIND = 0.42;
 export const HANDLE_BEHIND = 0.62;
 export const HOT_BEHIND = 0.9;
-/** The dark edge, in CSS pixels on each side, and how much of it shows. */
-export const GIZMO_EDGE = 1;
-export const GIZMO_EDGE_ALPHA = 0.85;
-/** The edge's colour: near black, with a little blue. */
-export const GIZMO_EDGE_COLOUR: GizmoRgb = [0.03, 0.04, 0.06];
+/** The edge, in CSS pixels on each side, and how much of it shows. */
+export const GIZMO_EDGE = 0.75;
+export const GIZMO_EDGE_ALPHA = 0.8;
+/**
+ * The relative luminance past which a handle is white, and has its edge where
+ * Settings say none: held, over snow, there would be nothing to see of it.
+ */
+export const GIZMO_WHITE = 0.8;
+/** The edge round a handle, at most this share of how thick the handle is on the screen. */
+const EDGE_SHARE = 0.35;
 /** How wide a line of an Attachment, a constraint or a light is, in CSS pixels, without its edge. */
 export const GIZMO_LINE = 1.75;
 /** An outline that is not the selection's own (what the pointer is over, a copy not made yet), times its width. */
@@ -56,16 +62,13 @@ export interface GizmoFrame {
 	ratio: number;
 	/** The outline's width, in CSS pixels. */
 	outline: number;
-	/** The dark edge, times GIZMO_EDGE: the palette's. */
-	edge: number;
+	/** The edge: the palette's. */
+	edge: GizmoEdge;
 }
 
-/**
- * The dark edge in canvas pixels, `edge` times its usual width: whole ones, as
- * a handle's is not smoothed and a part of one came and went along it.
- */
-export const gizmoEdge = (edge: number, ratio: number): number =>
-	Math.max(1, Math.round(GIZMO_EDGE * edge * ratio));
+/** The edge in canvas pixels: 0 for none, and never so little that it comes and goes along a mark. */
+export const gizmoEdge = (edge: GizmoEdge, ratio: number): number =>
+	edge.wide > 0 ? Math.max(GIZMO_EDGE, GIZMO_EDGE * edge.wide * ratio) : 0;
 
 /**
  * One over the depth the nearest of `rows` stands at, 0 for none: the handles
@@ -85,8 +88,8 @@ export function handlesNearest(rows: Iterable<Float32Array>, viewProj: ArrayLike
 	return near > 0 ? 1 / near : 0;
 }
 
-/** Floats in the marks' uniform block: a matrix and three vec4s. */
-export const GIZMO_BLOCK = 28;
+/** Floats in the marks' uniform block: a matrix and five vec4s. */
+export const GIZMO_BLOCK = 36;
 
 /** The scale up of a view 70° high, which a line's pull towards the camera is for: see `gizmoBlock`. */
 const USUAL_SCALE = 1 / Math.tan((35 * Math.PI) / 180);
@@ -98,7 +101,9 @@ const USUAL_SCALE = 1 / Math.tan((35 * Math.PI) / 180);
  * towards the camera is taken: less where the view is narrower, as it stands
  * further off (Isolate's flat view, 16 times), and a share of that distance
  * would bring a line through the piece it is behind. And one over the depth
- * of the nearest handle: see `handlesNearest`.
+ * of the nearest handle: see `handlesNearest`; and the edge a white handle
+ * has where there is none (GIZMO_WHITE). Last the edge's colour and
+ * where it turns, and the other colour and which way (GizmoEdge).
  */
 export function gizmoBlock(
 	f: GizmoFrame,
@@ -114,22 +119,38 @@ export function gizmoBlock(
 	// The matrix's second row is the view's way up times its scale.
 	out[24] = Math.min(1, USUAL_SCALE / Math.hypot(f.viewProj[1], f.viewProj[5], f.viewProj[9]));
 	out[25] = handlesNearest(handles, f.viewProj);
+	out[26] = Math.max(GIZMO_EDGE, GIZMO_EDGE * f.ratio);
+	out.set([...f.edge.colour, f.edge.turn, ...f.edge.other, f.edge.side], 28);
 	return out;
 }
 
-const floats = (c: readonly number[]) => c.map((v) => v.toFixed(3)).join(", ");
-
 /**
  * WebGPU's shaders. What a draw does is in the overrides, a pipeline each:
- * EDGE, the dark edge rather than the mark; FRONT, a handle pulled to the
+ * EDGE, the edge rather than the mark; FRONT, a handle pulled to the
  * front of the depth; SHOWN, how much of it shows.
  */
 export const GIZMO_WGSL = /* wgsl */ `
-struct Marks { viewProj: mat4x4f, eye: vec4f, px: vec4f, pull: vec4f };
+struct Marks { viewProj: mat4x4f, eye: vec4f, px: vec4f, pull: vec4f, rim: vec4f, other: vec4f };
 @group(0) @binding(0) var<uniform> g: Marks;
 override EDGE = false;
 override FRONT = false;
 override SHOWN = 1.0;
+// The edge's colour round a mark of c: gizmoColours.ts's gizmoEdgeOf.
+fn lightOf(c: vec3f) -> f32 { return dot(pow(c, vec3f(2.2)), vec3f(0.2126, 0.7152, 0.0722)); }
+fn rimOf(c: vec3f) -> vec3f {
+	return select(g.rim.rgb, g.other.rgb, (lightOf(c) - g.rim.w) * g.other.w > 0.0);
+}
+// A handle's edge: less round a thin one, and more round a held one, whose alpha says so.
+fn rimWide(across: vec3f, w: f32, c: vec4f) -> f32 {
+	var own = g.eye.w;
+	if (own <= 0.0) {
+		if (lightOf(c.rgb) < ${GIZMO_WHITE}) { return 0.0; }
+		own = g.pull.z;
+	}
+	let up = length(vec3f(g.viewProj[0].y, g.viewProj[1].y, g.viewProj[2].y));
+	let thick = length(across) * up / w * g.px.y * 0.5;
+	return min(own + 0.25, max(1.0, thick * ${EDGE_SHARE})) * select(1.0, 2.0, c.a < 0.99);
+}
 
 struct HIn {
 	@location(0) pos: vec3f, @location(1) nrm: vec3f,
@@ -144,23 +165,25 @@ fn safeUnit(v: vec3f) -> vec3f { return v / max(length(v), 1e-20); }
 	var o: HOut;
 	o.clip = g.viewProj * vec4f(at, 1.0);
 	if (EDGE && any(v.nrm != vec3f(0.0))) {
-		// Out as the screen has it, the edge's width (handles.ts's handleEdgeMesh). A held handle's (alpha) is wider.
+		// Out as the screen has it, the edge's width (handles.ts's handleEdgeMesh).
 		let to = g.viewProj * vec4f(n, 0.0);
 		let way = (to.xy * o.clip.w - o.clip.xy * to.w) * g.px.xy;
 		let far = length(way);
 		if (far > 1e-9) {
-			let wide = (g.eye.w + 0.5) * select(1.0, 1.6, v.colour.a < 0.99);
+			let wide = rimWide(v.c1, o.clip.w, v.colour);
 			o.clip = vec4f(o.clip.xy + way / far * wide * 2.0 / g.px.xy * o.clip.w, o.clip.zw);
 		}
 	}
 	// The front tenth of the depth, 1 being nearest: in front of the place, and in order among themselves.
 	if (FRONT) { o.clip.z = o.clip.w * 0.9 + min(o.clip.z * g.pull.y * 0.09, o.clip.w * 0.1); }
-	o.colour = vec4f(v.colour.rgb, select(SHOWN, max(SHOWN, ${HOT_BEHIND}), v.colour.a < 0.99));
+	o.colour = vec4f(v.colour.rgb, 1.0);
+	if (EDGE) { o.colour = vec4f(rimOf(v.colour.rgb), 1.0); }
+	o.colour.a = select(SHOWN, max(SHOWN, ${HOT_BEHIND}), v.colour.a < 0.99);
 	o.normal = n;
 	return o;
 }
 @fragment fn fsHandle(i: HOut) -> @location(0) vec4f {
-	if (EDGE) { return vec4f(${floats(GIZMO_EDGE_COLOUR)}, i.colour.a); }
+	if (EDGE) { return i.colour; }
 	// Its own colour, a little darker away from above: a shape, not lit by the place.
 	let k = 0.84 + 0.16 * max(dot(normalize(i.normal), vec3f(0.348, 0.87, 0.218)), 0.0) / 0.96;
 	return vec4f(i.colour.rgb * min(k, 1.0), i.colour.a);
@@ -200,7 +223,7 @@ struct BOut { @builtin(position) clip: vec4f, @location(0) colour: vec4f, @locat
 	let off = (vec2f(-s.dir.y, s.dir.x) * side + s.dir * select(-1.0, 1.0, end)) * past * 2.0 / g.px.xy;
 	o.clip = vec4f(o.clip.xy + off * o.clip.w, o.clip.zw);
 	if (s.behind) { o.clip = vec4f(2.0, 2.0, 2.0, 1.0); }
-	o.colour = vec4f(select(v.colour.rgb, vec3f(${floats(GIZMO_EDGE_COLOUR)}), EDGE), v.colour.a * SHOWN);
+	o.colour = vec4f(select(v.colour.rgb, rimOf(v.colour.rgb), EDGE), v.colour.a * SHOWN);
 	// Times w, and divided by it again a pixel: even across the screen, whatever the line's slant.
 	o.across = vec3f(side * past, wide, 1.0) * o.clip.w;
 	return o;
@@ -212,7 +235,9 @@ struct BOut { @builtin(position) clip: vec4f, @location(0) colour: vec4f, @locat
 
 // A line, its edge in the same band: how far across it a pixel is says which.
 struct LIn { @location(0) a: vec3f, @location(1) colour: vec3f, @location(2) b: vec3f };
-struct LOut { @builtin(position) clip: vec4f, @location(0) colour: vec3f, @location(1) across: vec2f };
+struct LOut {
+	@builtin(position) clip: vec4f, @location(0) colour: vec3f, @location(1) across: vec2f, @location(2) rim: vec3f,
+};
 @vertex fn vsLine(v: LIn, @builtin(vertex_index) vid: u32) -> LOut {
 	let s = ends(v.a, v.b, 0.002);
 	let side = select(-1.0, 1.0, (vid & 1u) == 1u);
@@ -223,6 +248,8 @@ struct LOut { @builtin(position) clip: vec4f, @location(0) colour: vec3f, @locat
 	o.clip = vec4f(o.clip.xy + vec2f(-s.dir.y, s.dir.x) * side * wide * 2.0 / g.px.xy * o.clip.w, o.clip.zw);
 	if (s.behind) { o.clip = vec4f(2.0, 2.0, 2.0, 1.0); }
 	o.colour = v.colour;
+	// With no edge the line fades out in its own colour.
+	o.rim = select(v.colour, rimOf(v.colour), g.eye.w > 0.0);
 	o.across = vec2f(side * wide, 1.0) * o.clip.w;
 	return o;
 }
@@ -230,7 +257,7 @@ struct LOut { @builtin(position) clip: vec4f, @location(0) colour: vec3f, @locat
 	let far = abs(i.across.x / i.across.y);
 	let core = clamp(g.px.w + 0.5 - far, 0.0, 1.0);
 	let edge = clamp(g.px.w + g.eye.w + 0.5 - far, 0.0, 1.0) * ${GIZMO_EDGE_ALPHA};
-	return vec4f(mix(vec3f(${floats(GIZMO_EDGE_COLOUR)}), i.colour, core), max(core, edge) * SHOWN);
+	return vec4f(mix(i.rim, i.colour, core), max(core, edge) * SHOWN);
 }
 `;
 
@@ -242,8 +269,12 @@ struct LOut { @builtin(position) clip: vec4f, @location(0) colour: vec3f, @locat
  * nearest 0, where the browser cannot reverse it.
  */
 const GLSL_MARKS = `
-uniform mat4 viewProj; uniform vec4 eye; uniform vec4 px; uniform float pull; uniform float nearest; uniform float shown;
-uniform bool edge; uniform bool front;
+uniform mat4 viewProj; uniform vec4 eye; uniform vec4 px; uniform float pull; uniform float nearest; uniform float plain; uniform float shown;
+uniform bool edge; uniform bool front; uniform vec4 rim; uniform vec4 other;
+float lightOf(vec3 c) { return dot(pow(c, vec3(2.2)), vec3(0.2126, 0.7152, 0.0722)); }
+vec3 rimOf(vec3 c) {
+	return (lightOf(c) - rim.w) * other.w > 0.0 ? other.rgb : rim.rgb;
+}
 `;
 const GLSL_ENDS = `
 vec4 endA; vec4 endB; vec2 dir; bool behind;
@@ -295,12 +326,16 @@ void main() {
 		vec4 to = viewProj * vec4(vNormal, 0.0);
 		vec2 way = (to.xy * gl_Position.w - gl_Position.xy * to.w) * px.xy;
 		float far = length(way);
-		if (far > 1e-9) gl_Position.xy += way / far * (eye.w + 0.5) * (colour.a < 0.99 ? 1.6 : 1.0) * 2.0 / px.xy * gl_Position.w;
+		float up = length(vec3(viewProj[0].y, viewProj[1].y, viewProj[2].y));
+		float thick = length(c1) * up / gl_Position.w * px.y * 0.5;
+		float wide = min((eye.w > 0.0 ? eye.w : plain) + 0.25, max(1.0, thick * ${EDGE_SHARE})) * (colour.a < 0.99 ? 2.0 : 1.0);
+		if (eye.w <= 0.0 && lightOf(colour.rgb) < ${GIZMO_WHITE}) wide = 0.0;
+		if (far > 1e-9) gl_Position.xy += way / far * wide * 2.0 / px.xy * gl_Position.w;
 	}
 #ifndef LOG_DEPTH
 	if (front) gl_Position.z = gl_Position.w * 0.9 + min(gl_Position.z * nearest * 0.09, gl_Position.w * 0.1);
 #endif
-	vColour = vec4(colour.rgb, colour.a < 0.99 ? max(shown, ${HOT_BEHIND}) : shown);
+	vColour = vec4(edge ? rimOf(colour.rgb) : colour.rgb, colour.a < 0.99 ? max(shown, ${HOT_BEHIND}) : shown);
 }`;
 export const GIZMO_FS_HANDLE = `${GLSL_HEAD}
 in vec4 vColour; in vec3 vNormal; uniform bool edge;
@@ -309,7 +344,7 @@ out vec4 o;
 void main() {
 	tested();
 	float k = 0.84 + 0.16 * max(dot(normalize(vNormal), vec3(0.348, 0.87, 0.218)), 0.0) / 0.96;
-	o = vec4(edge ? vec3(${floats(GIZMO_EDGE_COLOUR)}) : vColour.rgb * min(k, 1.0), vColour.a);
+	o = vec4(edge ? vColour.rgb : vColour.rgb * min(k, 1.0), vColour.a);
 }`;
 
 export const GIZMO_VS_BOX = `${GLSL_HEAD}${GLSL_BOX_IN}${GLSL_MARKS}${GLSL_ENDS}
@@ -325,7 +360,7 @@ void main() {
 	gl_Position.xy += off * gl_Position.w;
 	if (behind) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 	vDepthW = 1.0 + gl_Position.w;
-	vColour = vec4(edge ? vec3(${floats(GIZMO_EDGE_COLOUR)}) : colour.rgb, colour.a * shown);
+	vColour = vec4(edge ? rimOf(colour.rgb) : colour.rgb, colour.a * shown);
 	vAcross = vec3(side * (wide + 0.5), wide, 1.0) * gl_Position.w;
 }`;
 export const GIZMO_FS_BOX = `${GLSL_HEAD}
@@ -341,7 +376,7 @@ void main() {
 export const GIZMO_VS_LINE = `${GLSL_HEAD}
 layout(location=0) in vec3 a; layout(location=1) in vec3 colour; layout(location=2) in vec3 b;
 ${GLSL_MARKS}${GLSL_ENDS}
-out vec3 vColour; out vec2 vAcross; out float vDepthW;
+out vec3 vColour; out vec3 vRim; out vec2 vAcross; out float vDepthW;
 void main() {
 	ends(a, b, 0.002);
 	float side = (gl_VertexID & 1) == 1 ? 1.0 : -1.0;
@@ -351,18 +386,19 @@ void main() {
 	if (behind) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 	vDepthW = 1.0 + gl_Position.w;
 	vColour = colour;
+	vRim = eye.w > 0.0 ? rimOf(colour) : colour;
 	vAcross = vec2(side * wide, 1.0) * gl_Position.w;
 }`;
 export const GIZMO_FS_LINE = `${GLSL_HEAD}
-in vec3 vColour; in vec2 vAcross; uniform vec4 eye; uniform vec4 px; uniform float shown;
+in vec3 vColour; in vec3 vRim; in vec2 vAcross; uniform vec4 eye; uniform vec4 px; uniform float shown;
 ${GLSL_TEST}
 out vec4 o;
 void main() {
 	float share = tested();
 	float far = abs(vAcross.x / vAcross.y);
 	float core = clamp(px.w + 0.5 - far, 0.0, 1.0);
-	float rim = clamp(px.w + eye.w + 0.5 - far, 0.0, 1.0) * ${GIZMO_EDGE_ALPHA};
-	o = vec4(mix(vec3(${floats(GIZMO_EDGE_COLOUR)}), vColour, core), max(core, rim) * shown * share);
+	float past = clamp(px.w + eye.w + 0.5 - far, 0.0, 1.0) * ${GIZMO_EDGE_ALPHA};
+	o = vec4(mix(vRim, vColour, core), max(core, past) * shown * share);
 }`;
 
 /** The programs, for the view to have linked before they are wanted. */

@@ -12,7 +12,9 @@ import type { AntialiasMode } from "./app/viewport/antialias.js";
 import { levelLabel, ROSWAAL_TOP } from "./app/viewport/levels.js";
 import {
 	GIZMO_CUSTOM_DEFAULT,
+	GIZMO_EDGES,
 	GIZMO_PRESETS,
+	type GizmoEdges,
 	type GizmoPreset,
 	gizmoCustomValid,
 	gizmoRecoloured,
@@ -334,6 +336,8 @@ export interface PlaceEditorSettings {
 	gizmoColours: GizmoPreset;
 	/** Custom's colours, as gizmoCustomValid reads them. */
 	gizmoCustom: string;
+	/** What is drawn round the marks: see GizmoEdge. */
+	gizmoEdges: GizmoEdges;
 	/** See-through Glass hides the see-through parts behind it, as Studio's does. */
 	glassHides: boolean;
 	/** The place's own post effects are drawn. */
@@ -733,6 +737,16 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 				valid: gizmoCustomValid,
 				swatches: gizmoSwatches,
 				picked: gizmoRecoloured,
+			},
+			{
+				key: "gizmoEdges",
+				title: "Gizmo edges",
+				help: "The thin line round handles, outlines and other marks.",
+				detail:
+					"On Light, white and pale marks keep a dark edge, and so does High contrast. A white held handle has one on None too.",
+				type: "choice",
+				default: "dark",
+				choices: GIZMO_EDGES,
 			},
 			{
 				key: "keepPivotEdit",

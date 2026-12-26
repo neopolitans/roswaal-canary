@@ -15,6 +15,7 @@ import {
 	groundOf,
 	grounds,
 } from "../src/core/flow/drape.js";
+import { pathStrands } from "../src/core/flow/paths.js";
 import {
 	type FlowShape,
 	PATH_STYLE,
@@ -26,7 +27,7 @@ import {
 	type Vec,
 } from "../src/core/flow/recipe.js";
 import { shapePieces } from "../src/core/flow/shape.js";
-import { moveShape, spinShape } from "../src/core/flow/transform.js";
+import { flipShape, moveShape, sizeShape, spinShape } from "../src/core/flow/transform.js";
 import { add, dot, length, mix, someRings, sub, tidy, unit, type V } from "./flowshapes.js";
 
 const UP: Vec = [0, 1, 0];
@@ -229,6 +230,114 @@ describe.each(Object.keys(SCENES))("a line drawn over %s", (name) => {
 
 describe("a line that fits what it lies on", () => {
 	const flat = ground(floor);
+	/** A post standing at 0, 0, 3 thick. */
+	const pillar = ground(
+		lineOf(
+			[
+				[0, -2, 0],
+				[0, 14, 0],
+			],
+			{ shape: "round", piece: 20, w0: 3, w1: 3, w2: 3 },
+		),
+	);
+	/** A line wound round it, up from its foot. */
+	const wound = Array.from({ length: 240 }, (_, i): DrawnPoint => {
+		const a = (i / 239) * 9;
+		const n: Vec = [Math.sin(a), 0, Math.cos(a)];
+		return { p: [n[0] * 1.5, 1 + a, n[2] * 1.5], n };
+	});
+
+	it("bends no further than its style does already, where that is enough", () => {
+		const s: PathStyle = { ...style, w0: 2.6, w1: 2.6, w2: 2.6, tip: 0, thick: 0.16 };
+		const post = ground(
+			lineOf(
+				[
+					[0, 0, -20],
+					[0, 0, 20],
+				],
+				{ shape: "round", piece: 42, w0: 3, w1: 3, w2: 3 },
+			),
+		);
+		const points = along([
+			[[0, 1.5, -8], UP],
+			[[0, 1.5, 8], UP],
+		]);
+		const at = (bow?: number) => {
+			const line = drape(points, post, { ...s, ...(bow ? { bow } : {}) });
+			return line[line.length >> 1];
+		};
+		const none = at();
+		// Bent a little by its style, it is as it was: the two together come to what was felt.
+		const some = at(0.1);
+		expect(0.1 + (some.bow ?? 0)).toBeCloseTo(none.bow ?? 0, 2);
+		expect(some.p[1]).toBeCloseTo(none.p[1], 1);
+		// Bent more than the post is round, its edges are down and its middle over it, and by no more than that takes.
+		const much = at(0.35);
+		expect(much.bow).toBeUndefined();
+		expect(much.p[1] - none.p[1]).toBeLessThan((0.35 - (none.bow ?? 0)) * 2.6 + 0.1);
+		// One whose edges go up keeps them up.
+		expect(at(-0.2).bow).toBeUndefined();
+	});
+	it.each([
+		["flat", { shape: "plate", piece: 1.5, thick: 0.26 }],
+		["round", { shape: "round", piece: 1 }],
+	] as const)("lays strands that part, %s ones, on a post each by itself", (_, own) => {
+		const s: PathStyle = {
+			...style,
+			...own,
+			w0: 0.5,
+			w1: 0.7,
+			w2: 0.15,
+			tip: 2,
+			locks: 7,
+			spread: 2.6,
+			curl: 0.2,
+		};
+		/** How far over the post each strand is, joint by joint. */
+		const over = (pts: PathPoint[]) =>
+			pathStrands(tidy(drawn(pts, s))).map(({ joints }) =>
+				joints.map(([x, , z]) => Math.hypot(x, z) - 1.5),
+			);
+		// Wound round it, and straight up it, where they part round it to either side.
+		const up = Array.from({ length: 200 }, (_, i) => ({
+			p: [0, 1 + i / 20, 1.5] as Vec,
+			n: [0, 0, 1] as Vec,
+		}));
+		for (const points of [wound, up]) {
+			const pts = drape(points, pillar, s);
+			for (const strand of over(pts)) {
+				expect(Math.max(...strand)).toBeLessThan(1);
+				// Down on it where they end.
+				expect(strand[strand.length - 1]).toBeLessThan(0.45);
+			}
+			expect(cut(pts, pillar, s).share).toBeLessThan(0.05);
+		}
+		// Without what is beside the line they go straight out into the air.
+		const laid = drape(up, pillar, s);
+		const straight = over(laid.map(({ beside: _, ...q }) => q));
+		expect(Math.max(...straight.map((strand) => strand[strand.length - 1]))).toBeGreaterThan(0.8);
+	});
+	it("has next to nothing to say of what is beside a line on a flat floor, and nothing of one strand", () => {
+		const points = pen(flat, above, across);
+		const s: PathStyle = { ...style, locks: 5, spread: 3 };
+		for (const { beside = [0, 0, 0] } of drape(points, flat, s)) {
+			expect(beside[0]).toBe(0);
+			// But for how much a tipped piece needs, to clear it by its lower end.
+			expect(Math.max(...beside.map(Math.abs))).toBeLessThan(0.15);
+		}
+		for (const q of drape(wound, pillar, style)) expect(q.beside).toBeUndefined();
+	});
+	it("keeps strands on what they lie on when the shape is sized or mirrored", () => {
+		const s: PathStyle = { ...style, w0: 0.5, w1: 0.7, w2: 0.2, locks: 5, spread: 2.6 };
+		const f = tidy({ ...drawn(drape(wound, pillar, s), s), seed: 3 });
+		const far = (g: PathShape) =>
+			pathStrands(g).map(({ joints }) => Math.max(...joints.map(([x, , z]) => Math.hypot(x, z))));
+		const big = far(tidy(sizeShape(f, [2, 2, 2], [0, 0, 0])));
+		far(f).forEach((v, i) => {
+			expect(big[i]).toBeCloseTo(v * 2, 0);
+		});
+		expect(Math.max(...far(tidy(flipShape(f, [0, 0, 0]))))).toBeLessThan(2.6);
+	});
 
 	it("bends a wide ribbon across to lie round a post, in as few pieces as do it, and a flat floor's not at all", () => {
 		const post = ground(

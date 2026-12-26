@@ -9,7 +9,7 @@
  * The two for colour blindness are Okabe and Ito's colours (Color Universal
  * Design, 2008), a few made lighter or darker so that every two a person
  * must tell apart are at least GIZMO_APART in CIEDE2000 as simulated, and
- * still read on their dark edge: tests/gizmocolours.test.ts measures them.
+ * still read on their edge: tests/gizmocolours.test.ts measures them.
  * One serves deuteranopia and protanopia both: a palette for each alone put
  * its closest two no more than 3 further apart.
  *
@@ -35,9 +35,69 @@ export type GizmoPart = (typeof GIZMO_PARTS)[number][0];
 export type GizmoRgb = readonly [number, number, number];
 
 export interface GizmoPalette extends Readonly<Record<GizmoPart, GizmoRgb>> {
-	/** The dark edge round handles and lines, times its usual width. */
-	readonly edge: number;
+	/** What is drawn round handles and lines. */
+	readonly edge: GizmoEdge;
 }
+
+/** Setting `gizmoEdges`. */
+export const GIZMO_EDGES = [
+	{ value: "dark", label: "Dark" },
+	{ value: "light", label: "Light" },
+	{ value: "none", label: "None" },
+] as const;
+export type GizmoEdges = (typeof GIZMO_EDGES)[number]["value"];
+
+/**
+ * The edge round every mark: how wide, times its usual width, 0 for none; its
+ * colour; and the other one, for a mark the colour would be lost on. A white
+ * held handle or a yellow Gap has a dark edge whatever is chosen, and a mark
+ * near black a light one: past `turn` in relative luminance, above it where
+ * `side` is 1 and below it where it is -1 (`gizmoEdgeOf`).
+ */
+export interface GizmoEdge {
+	readonly wide: number;
+	readonly colour: GizmoRgb;
+	readonly other: GizmoRgb;
+	readonly turn: number;
+	readonly side: 1 | -1;
+}
+
+/** The edges' colours: near black with a little blue, and near white. */
+export const EDGE_DARK: GizmoRgb = [0.03, 0.04, 0.06];
+export const EDGE_LIGHT: GizmoRgb = [0.97, 0.98, 1];
+/** The least contrast (WCAG's) a mark has with its edge, and one of High contrast's. */
+export const EDGE_APART = 1.5;
+export const EDGE_APART_MOST = 7;
+
+/** Relative luminance, 0 to 1. */
+const light = (c: GizmoRgb): number => {
+	const [r, g, b] = c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+function edgeFor(edges: string | undefined, contrast: boolean): GizmoEdge {
+	const wide = edges === "none" ? 0 : contrast ? 2 : 1;
+	if (edges !== "light")
+		return {
+			wide,
+			colour: EDGE_DARK,
+			other: EDGE_LIGHT,
+			turn: (light(EDGE_DARK) + 0.05) * EDGE_APART - 0.05,
+			side: -1,
+		};
+	const apart = contrast ? EDGE_APART_MOST : EDGE_APART;
+	return {
+		wide,
+		colour: EDGE_LIGHT,
+		other: EDGE_DARK,
+		turn: (light(EDGE_LIGHT) + 0.05) / apart - 0.05,
+		side: 1,
+	};
+}
+
+/** The edge round a mark of `colour`. The shaders' `rimOf` is the same. */
+export const gizmoEdgeOf = ({ colour, other, turn, side }: GizmoEdge, mark: GizmoRgb): GizmoRgb =>
+	(light(mark) - turn) * side > 0 ? other : colour;
 
 /** Setting `gizmoColours`. */
 export const GIZMO_PRESETS = [
@@ -122,6 +182,7 @@ export function gizmoCustomValid(value: unknown): value is string {
 export interface GizmoColourSettings {
 	gizmoColours?: string;
 	gizmoCustom?: string;
+	gizmoEdges?: string;
 }
 
 const hexes = ({ gizmoColours, gizmoCustom }: GizmoColourSettings): readonly string[] => {
@@ -149,7 +210,7 @@ export function gizmoRecoloured(
 	settings: GizmoColourSettings,
 	index: number,
 	rgb: readonly number[],
-): Required<GizmoColourSettings> {
+): { gizmoColours: string; gizmoCustom: string } {
 	const all = [...hexes(settings)];
 	all[index] = rgb
 		.slice(0, 3)
@@ -164,7 +225,8 @@ export function gizmoPalette(settings: GizmoColourSettings = {}): GizmoPalette {
 	const colours = Object.fromEntries(
 		GIZMO_PARTS.map(([part], i) => [part, channels(all[i]).map((c) => c / 255)]),
 	) as unknown as Record<GizmoPart, GizmoRgb>;
-	return { ...colours, edge: settings.gizmoColours === "contrast" ? 2 : 1 };
+	const contrast = settings.gizmoColours === "contrast";
+	return { ...colours, edge: edgeFor(settings.gizmoEdges, contrast) };
 }
 
 export const STANDARD_GIZMOS: GizmoPalette = gizmoPalette();
@@ -178,10 +240,9 @@ export const gizmoCss = (c: GizmoRgb, k = 1): string =>
 
 /** Black or white, whichever reads better written on `c`. */
 export function gizmoInk(c: GizmoRgb): "#111" | "#fff" {
-	const [r, g, b] = c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-	const light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+	const own = light(c);
 	// Where black's contrast and white's meet, #111's own light in it.
-	return (light + 0.05) / 0.0561 >= 1.05 / (light + 0.05) ? "#111" : "#fff";
+	return (own + 0.05) / 0.0561 >= 1.05 / (own + 0.05) ? "#111" : "#fff";
 }
 
 let shown = STANDARD_GIZMOS;

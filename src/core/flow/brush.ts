@@ -344,11 +344,13 @@ export function restyled(
 		...path,
 		pts: path.pts.map((q) => {
 			if (!q.pen) return q;
-			const { p, n, sharp, pen } = q;
+			const { p, n, sharp, pen, bow, beside } = q;
 			return {
 				p,
 				...(n ? { n } : {}),
 				...(sharp ? { sharp } : {}),
+				...(bow ? { bow } : {}),
+				...(beside ? { beside } : {}),
 				...penned(brush.pen, pen),
 				pen,
 			};

@@ -44,6 +44,7 @@ import {
 } from "../../core/terrainGrass.js";
 import { type TerrainBlock, terrainRow } from "../../core/terrainScene.js";
 import { WATER_VERTEX, type WaterBlock, type WaterLook } from "../../core/terrainWater.js";
+import { gizmoEdgeOf, STANDARD_GIZMOS } from "../../gizmoColours.js";
 import { shaderHash } from "../../shaderEvent.js";
 import {
 	ADORN_UNIFORM_BYTES,
@@ -123,7 +124,7 @@ import {
 	sceneGlows,
 	sceneGrainy,
 } from "./geometry.js";
-import { GIZMO_EDGE_ALPHA, GIZMO_EDGE_COLOUR, type GizmoFrame, gizmoEdge } from "./gizmoDraw.js";
+import { GIZMO_EDGE_ALPHA, type GizmoFrame, gizmoEdge } from "./gizmoDraw.js";
 import { GizmosGpu } from "./gizmosGpu.js";
 import { type GlowSpan, glowReach, glowSpan, rectIn, rectShare, sameRect } from "./glowRect.js";
 import {
@@ -5915,11 +5916,11 @@ export class WebGpuView implements ViewRenderer {
 	private canvas: HTMLCanvasElement | null = null;
 
 	private outlineWidth = SELECT_WIDTH;
-	/** The dark edge round it and the other marks, times GIZMO_EDGE. */
-	private outlineEdge = 1;
+	/** The edge round it and the other marks. */
+	private outlineEdge = STANDARD_GIZMOS.edge;
 	private hideBehind = false;
 
-	setOutline(width: number, hideBehind: boolean, edge = 1): void {
+	setOutline(width: number, hideBehind: boolean, edge = STANDARD_GIZMOS.edge): void {
 		this.outlineWidth = width;
 		this.outlineEdge = edge;
 		this.hideBehind = hideBehind;
@@ -5946,7 +5947,7 @@ export class WebGpuView implements ViewRenderer {
 		};
 	}
 
-	/** The outline's width in the canvas's own pixels, and its dark edge's. */
+	/** The outline's width in the canvas's own pixels, and its edge's. */
 	private band(): number {
 		return this.outlineWidth * (this.width / (this.canvas?.clientWidth || this.width));
 	}
@@ -8327,7 +8328,7 @@ fn at(c: vec2i) -> u32 {
 		const taps = SILHOUETTE_TAPS.length;
 		const overlayModule = d.createShaderModule({
 			code: /* wgsl */ `
-struct SilU { picked: vec4f, hover: vec4f, info: vec4f };
+struct SilU { picked: vec4f, hover: vec4f, info: vec4f, rim: vec4f };
 @group(0) @binding(0) var mask: ${many ? "texture_multisampled_2d<u32>" : "texture_2d<u32>"};
 @group(0) @binding(1) var<uniform> su: SilU;
 var<private> TAPS: array<vec2f, ${taps}> = array<vec2f, ${taps}>(${silhouetteTapList("vec2f")});
@@ -8352,8 +8353,8 @@ fn at(c: vec2i) -> u32 {
 		if (s == ${MASK_PICKED}u) { best = s; break; }
 		if (s != 0u) { best = s; }
 	}
-	// Just past the line: its dark edge.
-	let rim = best == 0u;
+	// Just past the line: its edge, where it has one.
+	let rim = best == 0u && su.info.y > 0.0;
 	if (rim) {
 		for (var k = 0; k < ${SILHOUETTE_RING}; k++) {
 			let s = at(c + vec2i(round(TAPS[k] * (su.info.x + su.info.y))));
@@ -8362,7 +8363,7 @@ fn at(c: vec2i) -> u32 {
 	}
 	if (best == 0u) { discard; }
 	let line = select(su.hover, su.picked, best == ${MASK_PICKED}u);
-	return select(line, vec4f(${GIZMO_EDGE_COLOUR.join(", ")}, line.a * ${GIZMO_EDGE_ALPHA}), rim);
+	return select(line, vec4f(su.rim.rgb, line.a * ${GIZMO_EDGE_ALPHA}), rim);
 }`,
 		});
 		const overlayLayout = d.createBindGroupLayout({
@@ -8454,7 +8455,7 @@ fn at(c: vec2i) -> u32 {
 		}
 		this.silBlocks ??= {
 			hl: this.make(new Float32Array(32 * 8 + 4), BUFFER.UNIFORM),
-			line: this.make(new Float32Array(12), BUFFER.UNIFORM),
+			line: this.make(new Float32Array(16), BUFFER.UNIFORM),
 		};
 		if (!sil.group || sil.layout !== pipes.maskLayout) {
 			sil.layout = pipes.maskLayout;
@@ -8542,6 +8543,8 @@ fn at(c: vec2i) -> u32 {
 				this.band(),
 				this.rim(),
 				0,
+				0,
+				...gizmoEdgeOf(this.outlineEdge, s.colour),
 				0,
 			]),
 		);

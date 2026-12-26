@@ -10,7 +10,7 @@
  * a ball fills a corner that is too sharp for two cylinders to meet in.
  */
 
-import { chance, clamp, colourAt, ease, Line, met, RAD, valueAt, wayAt } from "./along.js";
+import { chance, clamp, colourAt, ease, Line, met, RAD, stepsOn, valueAt, wayAt } from "./along.js";
 import {
 	allCovered,
 	around,
@@ -103,6 +103,8 @@ let facing = new Float64Array(0);
 let going = new Float64Array(0);
 /** How far each piece of a strand is turned about the line. */
 let rolls = new Float64Array(0);
+/** How far along its line each joint is. */
+let steps = new Float64Array(0);
 const never = () => false;
 
 const dot = (A: Float64Array, a: number, B: Float64Array, b: number): number =>
@@ -361,6 +363,7 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 				let count = clamp(Math.round(own.length / step), 2, LINE_MOST);
 				if (winds)
 					count = Math.max(count, Math.min(STRAND_MOST, Math.ceil(TURN_PIECES * Math.abs(turns))));
+				count = Math.max(count, own.corners.length + 1);
 				if (loop) count = Math.max(4, 2 * Math.round(count / 2));
 				const lean = locks > 1 ? (chance(k, 1) - 0.5) * 30 : 0;
 				layPieces(own, m, read, part, short, count, strands > 1 ? set : k * count, lean);
@@ -436,7 +439,7 @@ function windLine(
 	return wound;
 }
 
-/** Joints at even steps along `line`, and what is between each two. */
+/** Joints at even steps along `line`, one on each of its corners, and what is between each two. */
 function layPieces(
 	line: Line,
 	m: number,
@@ -448,16 +451,20 @@ function layPieces(
 	lean: number,
 ): void {
 	strand.room(count);
-	if (rolls.length <= count) rolls = new Float64Array(Math.ceil(count * 1.5) + 1);
+	if (rolls.length <= count) {
+		rolls = new Float64Array(Math.ceil(count * 1.5) + 1);
+		steps = new Float64Array(rolls.length);
+	}
 	strand.count = count;
+	stepsOn(line.corners, count, steps);
 	const { joints, along, across, out, at, length } = strand;
-	line.evenly(count, joints);
+	line.walk(steps, count, joints);
 	for (let i = 0; i < count; i++) {
 		const v = i * 3;
 		for (let q = 0; q < 3; q++) along[v + q] = joints[v + 3 + q] - joints[v + q];
 		const l = unit(along, v);
 		length[i] = l < 1e-4 ? 0 : l;
-		at[i] = (i + 0.5) / count;
+		at[i] = (steps[i] + steps[i + 1]) / 2;
 	}
 	facePieces(m, strand, short);
 	read.pieces(strand, short, part, set, lean);

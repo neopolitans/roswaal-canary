@@ -8,7 +8,7 @@
  * all of it. 'loose' lays plates everywhere, corners flying.
  */
 
-import { Bend, chance, clamp, colourAt, RAD, valueAt } from "./along.js";
+import { Bend, chance, clamp, colourAt, RAD, stepsOn, valueAt } from "./along.js";
 import {
 	allCovered,
 	around,
@@ -49,6 +49,7 @@ const net: Net = {
 	down: new Float64Array(0),
 };
 let laid = new Float64Array(0);
+let steps = new Float64Array(0);
 const bend = new Bend();
 
 /** `array`, or a larger one: what was in it is not kept. */
@@ -69,7 +70,13 @@ export function ringNet(f: RingsShape): Net {
 	const want = Math.max(3, Math.round(s.sides) * 2);
 	// Even all the way round, so that folds go in and out.
 	const n = most > 1 ? most * Math.max(1, Math.round(want / most)) : want + (want % 2);
-	const rows = Math.max(1, Math.round(s.rows));
+	const creases = rings.flatMap(({ sharp }, i) =>
+		sharp && i > 0 && i < rings.length - 1 ? [i / (rings.length - 1)] : [],
+	);
+	const rows = Math.max(Math.round(s.rows), creases.length + 1);
+	// A row on each crease, so that it is not cut off.
+	steps = roomy(steps, rows + 1);
+	stepsOn(creases, rows, steps);
 	laid = roomy(laid, rings.length * n * 2);
 	rings.forEach((ring, i) => {
 		layOutline(ring.o, n, laid, i * n * 2);
@@ -83,7 +90,7 @@ export function ringNet(f: RingsShape): Net {
 	const tall = top - rings[rings.length - 1].y || 1;
 	const creased = (i: number) => !!rings[i].sharp;
 	for (let i = 0; i <= rows; i++) {
-		const { a, b, c, d, wa, wb, wc, wd } = bend.at(rings.length, i / rows, creased);
+		const { a, b, c, d, wa, wb, wc, wd } = bend.at(rings.length, steps[i], creased);
 		const A = rings[a];
 		const B = rings[b];
 		const C = rings[c];

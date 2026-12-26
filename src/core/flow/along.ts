@@ -83,6 +83,28 @@ export function colourAt(
 }
 
 /**
+ * `count` steps from 0 to 1 into `out`, one more than there are, even but
+ * that each of `marks`, in order and between the two, is one of them: a
+ * corner then has a piece's end on it. How many steps that took, which is
+ * more where there are more marks.
+ */
+export function stepsOn(marks: readonly number[], count: number, out: Float64Array): number {
+	const n = Math.max(count, marks.length + 1);
+	let from = 0;
+	let was = 0;
+	for (let j = 0; j <= marks.length; j++) {
+		const last = j === marks.length;
+		const mark = last ? 1 : marks[j];
+		// The nearest step to it, with one left at least for each before it and after.
+		const at = last ? n : clamp(Math.round(mark * n), from + 1, n - (marks.length - j));
+		for (let i = from; i <= at; i++) out[i] = was + ((mark - was) * (i - from)) / (at - from);
+		from = at;
+		was = mark;
+	}
+	return n;
+}
+
+/**
  * Where on a smooth line through `count` points `t` from 0 to 1 is: which
  * four points it is drawn from, and how much of each. A sharp point stops the
  * smoothing: the line turns a corner there. The point the line starts from
@@ -127,10 +149,17 @@ export class Line {
 	private points = new Float64Array(0);
 	private far = new Float64Array(0);
 	private readonly bend = new Bend();
+	/** How far along it each sharp point is, 0 to 1, but for its ends. */
+	corners: number[] = [];
 
 	/** The smooth line through the first `count` points of `from`, three words each. */
 	smooth(from: Float64Array, count: number, sharp: (i: number) => boolean, loop: boolean): void {
-		const n = Math.max(24, count * 12);
+		// A sharp point has one of them on it, so that its corner is not cut.
+		const spans = loop ? count : count - 1;
+		const sharps: number[] = [];
+		for (let i = 1; i < (loop ? count : count - 1); i++) if (sharp(i)) sharps.push(i);
+		const even = Math.max(24, count * 12);
+		const n = sharps.length ? spans * Math.ceil(even / spans) : even;
 		const points = this.room(n, loop);
 		const { bend } = this;
 		for (let i = 0; i <= n; i++) {
@@ -143,6 +172,7 @@ export class Line {
 					from[bend.d * 3 + q] * bend.wd;
 		}
 		this.measure();
+		this.corners = sharps.map((i) => this.far[(i * n) / spans] / (this.length || 1));
 	}
 
 	/** Room for `n` + 1 points, three words each, for a caller to write and then `measure`. */
@@ -153,6 +183,7 @@ export class Line {
 		}
 		this.n = n;
 		this.loop = loop;
+		this.corners = [];
 		return this.points;
 	}
 
@@ -168,13 +199,13 @@ export class Line {
 		this.length = far[n];
 	}
 
-	/** `count` + 1 points at even steps along it into `out`, three words each: as `at` one by one, in one walk. */
-	evenly(count: number, out: Float64Array): void {
+	/** The points at `count` + 1 `steps` along it, in order, into `out`, three words each: as `at` one by one, in one walk. */
+	walk(steps: Float64Array, count: number, out: Float64Array): void {
 		const { far, points, n } = this;
 		let a = 1;
 		for (let i = 0; i <= count; i++) {
 			// Round a loop the last is the first.
-			const d = this.loop && i === count ? 0 : (i / count) * this.length;
+			const d = this.loop && i === count ? 0 : steps[i] * this.length;
 			if (d === 0) a = 1;
 			while (a < n && far[a] < d) a++;
 			const k = (d - far[a - 1]) / (far[a] - far[a - 1] || 1);

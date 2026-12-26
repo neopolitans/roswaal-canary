@@ -442,13 +442,27 @@ function clearRefs(
 function readmit(doc: RbxDocument, trees: readonly RbxInstance[], ids: Ids, applied: Applied) {
 	const peers = new Map<string, RbxInstance>();
 	for (const inst of doc.instances) if (!peers.has(inst.className)) peers.set(inst.className, inst);
+	// A column its class was given since holds what one without it had, as it did for the others.
+	const starts = new Map<string, Map<string, Prop>>();
+	const start = (className: string): Map<string, Prop> => {
+		let own = starts.get(className);
+		if (!own) {
+			const chain = classChain(className);
+			own = classDefaults(className, chain) ?? baseDefaults(chain);
+			starts.set(className, own);
+		}
+		return own;
+	};
 	for (const inst of walk(trees)) {
 		inst.service = false;
 		inst.ref = ids.ref();
 		const peer = doc.format === "binary" ? peers.get(inst.className) : undefined;
 		if (peer) {
-			for (const [key, prop] of peer.props)
-				if (!inst.props.has(key)) inst.props.set(key, { type: prop.type, value: blank(prop.type) });
+			for (const [key, { type }] of peer.props) {
+				if (inst.props.has(key)) continue;
+				const held = start(inst.className).get(key);
+				inst.props.set(key, held?.type === type ? held : { type, value: blank(type) });
+			}
 			for (const key of [...inst.props.keys()]) if (!peer.props.has(key)) inst.props.delete(key);
 		}
 		applied.added.push(inst);

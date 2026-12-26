@@ -8,7 +8,7 @@
  * it out where none is mounted, and the request waits for it.
  */
 
-import { type FlowShape, SHAPE_NAMES } from "../core/flow/recipe.js";
+import { type FlowShape, shapeName } from "../core/flow/recipe.js";
 import { type PlaceOutline, SHAPE } from "../core/rbx/browse.js";
 import { FLOW_ATTRIBUTE } from "../core/rbx/flowMark.js";
 import { api, type PlaceArranged, type PlaceInstanceChange, type ShapeRead } from "./api.js";
@@ -29,6 +29,9 @@ export interface ShapesMake {
 	/** The row of what they go in: Workspace, where it is left out. */
 	parent?: number;
 }
+
+/** What the Model of a shape is shown as where classes are: no class of the engine's or of Roswaal's objects. */
+export const SHAPE_CLASS = "Shape";
 
 /** Whether the instance at `index` keeps the recipe of a shape. */
 export const isShape = (outline: Pick<PlaceOutline, "nodes">, index: number): boolean =>
@@ -57,7 +60,7 @@ export function shapesChange(made: ShapesMake, outline: PlaceOutline): ShapesCha
 
 /** What the notice an undo shows calls it. */
 export function shapesLabel({ shapes, replaces }: ShapesMake): string {
-	const what = shapes.length === 1 ? SHAPE_NAMES[shapes[0].type] : `${shapes.length} shapes`;
+	const what = shapes.length === 1 ? shapeName(shapes[0]) : `${shapes.length} shapes`;
 	return `${replaces?.length ? "Edit" : "Make"} ${what}`;
 }
 

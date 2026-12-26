@@ -10,7 +10,7 @@
  * Which of a Model's parts are its pieces is `readFlow`'s to say.
  */
 
-import { type FlowShape, readRecipe, SHAPE_NAMES } from "../flow/recipe.js";
+import { type FlowShape, readRecipe, shapeName } from "../flow/recipe.js";
 import { attributeEntries, encodeAttributes } from "./attributes.js";
 import { type CFrameValue, type Prop, RbxError, type RbxInstance } from "./dom.js";
 import { composeFrame } from "./frames.js";
@@ -58,8 +58,9 @@ export interface ShapesMade {
 const NOT_KEPT =
 	/^(Name|UniqueId|HistoryId|WorldPivotData|ScaleFactor|NeedsPivotMigration|ModelMesh.*|Slim.*)$/;
 
-/** A name a shape was given for its kind. */
-const PLAIN = new RegExp(`^(${Object.values(SHAPE_NAMES).join("|")}) \\d+$`);
+/** Whether `name` is one a shape called `word` was given for that, as `flowName` does. */
+const isPlain = (name: string, word: string): boolean =>
+	name.startsWith(`${word} `) && /^\d+$/.test(name.slice(word.length + 1));
 
 /** What `old` was given by hand, on `model`: its tags, attributes and settings, and its pivot as it was moved. */
 function keepOn(
@@ -139,7 +140,7 @@ export function shapesChange(
 		return was;
 	});
 	const models = checked(flowModels(shapes, [], collide));
-	// Each under the name of the one before it, but for a name it had for being of another kind.
+	// Each under the name of the one before it, but for a name it had for its kind or its brush, which is another now.
 	const taken = new Map<RbxInstance, Set<string>>();
 	const homes = models.map((_, i) => replaces[Math.min(i, replaces.length - 1)]);
 	const nameIn = (home: RbxInstance) => {
@@ -153,9 +154,9 @@ export function shapesChange(
 	models.forEach((model, i) => {
 		const old: RbxInstance | undefined = replaces[i];
 		const names = nameIn(homes[i].parent as RbxInstance);
-		const plain = old && PLAIN.exec(old.name)?.[1];
-		const own = SHAPE_NAMES[shapes[i].type];
-		model.name = old && (!plain || plain === own) ? old.name : flowName(shapes[i], names);
+		const was = old && shapeName(were[i].shape);
+		const kept = old && (was === shapeName(shapes[i]) || !isPlain(old.name, was as string));
+		model.name = kept ? old.name : flowName(shapes[i], names);
 		names.add(model.name);
 	});
 	const along = models.slice(0, replaces.length).map((model, made): CarriedAlong => {

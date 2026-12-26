@@ -15,6 +15,7 @@
 
 import { groupProperties, type PlaceInstanceInfo, type PlaceProperty } from "../core/rbx/browse.js";
 import type { CFrameEdit, PropertyEdit } from "../core/rbx/edit.js";
+import { FLOW_ATTRIBUTE } from "../core/rbx/flowMark.js";
 import {
 	enumChoices,
 	materialChoices,
@@ -209,7 +210,8 @@ function propertyField(p: PlaceProperty): ManyField {
 /**
  * The rows of one picked instance: a Roswaal object's settings first, where
  * they are shown (`roswaalOn`), then its properties and attributes. Name and
- * tags are left out, and a Roswaal object's attributes that are its settings.
+ * tags are left out, a shape's recipe, and a Roswaal object's attributes that
+ * are its settings.
  */
 export function manyFields(info: PlaceInstanceInfo, roswaalOn: boolean): ManyField[] {
 	const section = roswaalOn ? roswaalSection(info) : null;
@@ -225,7 +227,7 @@ export function manyFields(info: PlaceInstanceInfo, roswaalOn: boolean): ManyFie
 	for (const p of info.properties) {
 		if (p.category === "Tags") continue;
 		const attribute = p.category === "Attributes";
-		if (!attribute && p.name === "Name") continue;
+		if (attribute ? p.name === FLOW_ATTRIBUTE : p.name === "Name") continue;
 		if (attribute && known && (settings.has(p.name) || p.name === ROSWAAL_CLASS_ATTRIBUTE))
 			continue;
 		out.push(propertyField(p));

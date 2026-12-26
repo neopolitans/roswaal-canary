@@ -258,9 +258,10 @@ const RINGS: Look = {
 
 export const LOOKS: Record<Styled["type"], Look> = { path: PATH, rings: RINGS };
 
-/** What a shape is called: a closed path is a loop. */
+/** What a shape is called: a line by its brush, and a closed one without a brush is a loop. */
 export function nameOfShape(f: FlowShape): string {
 	if (!isStyled(f)) return SHAPE_NAMES[f.type];
+	if (f.type === "path" && f.brush) return f.brush;
 	return f.type === "path" && f.closed ? "Loop" : LOOKS[f.type].name;
 }
 

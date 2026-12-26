@@ -26,7 +26,14 @@ import {
 	PieceWriter,
 	WEDGE,
 } from "../flow/pieces.js";
-import { type FlowShape, readRecipe, SHAPE_NAMES, type Vec, writeRecipe } from "../flow/recipe.js";
+import {
+	type FlowShape,
+	readRecipe,
+	SHAPE_NAMES,
+	shapeName,
+	type Vec,
+	writeRecipe,
+} from "../flow/recipe.js";
 import { writeShape } from "../flow/shape.js";
 import { outOf, shapeAxes, shapeFoot, sizeShape } from "../flow/transform.js";
 import { encodeAttributes } from "./attributes.js";
@@ -259,9 +266,9 @@ function pieceName(f: FlowShape, kind: number): string {
 	return `${shape[0].toUpperCase()}${shape.slice(1)}`;
 }
 
-/** The name a shape's Model takes among `siblings`: "Path 1", "Rings 2". */
+/** The name a shape's Model takes among `siblings`: "Silk 1", "Rings 2". */
 export const flowName = (f: FlowShape, siblings: Iterable<string>): string =>
-	nextFreeName(`${SHAPE_NAMES[f.type]} 1`, siblings);
+	nextFreeName(`${shapeName(f)} 1`, siblings);
 
 /**
  * The Model `given` makes, to be put in a place by a `restore` that is

@@ -26,7 +26,7 @@ import {
 	setShapeEditor,
 	takeShapesAsked,
 } from "../../../../app/placeShapeAsk.js";
-import { isShape, makeShapes, readShapes } from "../../../../app/placeShapes.js";
+import { isShape, makeShapes, readShapes, SHAPE_CLASS } from "../../../../app/placeShapes.js";
 import { setTileStarter, type TileAsked, takeTileAsked } from "../../../../app/placeTile.js";
 import { type StepVersions, sameVersion } from "../../../../app/placeVersions.js";
 import { offerRefPick, refPicking } from "../../../../app/refPick.js";
@@ -1540,7 +1540,7 @@ export class ViewportController {
 		return {
 			count: items.length,
 			name: node[1],
-			className: outline.classes[node[0]] ?? "",
+			className: isShape(outline, last) ? SHAPE_CLASS : (outline.classes[node[0]] ?? ""),
 		};
 	}
 

@@ -875,6 +875,7 @@ export class ShapesSession {
 			pts,
 			closed: true,
 			face: unit(sub(pts[0].p, middle)),
+			brush: this.brushes.brush.name,
 			s: style,
 		});
 		sculpture.commit();
@@ -1286,10 +1287,13 @@ export class ShapesSession {
 	private sayStep(gone: readonly FlowShape[], come: readonly FlowShape[], back: boolean): void {
 		const more = come.length - gone.length;
 		const some = more < 0 ? gone : come;
-		const names = new Set(some.map(nameOfShape));
-		const [one] = names;
+		// Several of one brush are lines: a brush's name has no other form.
+		const kinds = new Set(some.map((f) => (f.type === "path" ? "Line" : nameOfShape(f))));
 		const count = Math.abs(more);
-		const what = count > 1 ? `${count} ${names.size > 1 ? "shapes" : plural(one)}` : one;
+		const what =
+			count > 1
+				? `${count} ${kinds.size > 1 ? "shapes" : plural([...kinds][0])}`
+				: some.slice(0, 1).map(nameOfShape).join("");
 		if (some.length > 0) this.editing.flash(come.length > 0 ? come : gone, come.length === 0);
 		if (more < 0) this.say(`${what} ${back ? "undone" : "taken away again"}`, STEP_SAID);
 		else if (more > 0) this.say(`${what} back`, STEP_SAID);

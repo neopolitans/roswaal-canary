@@ -5,7 +5,11 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { seeThroughSets } from "../src/extensions/placeEditor/app/viewport/view.js";
+import {
+	glassBody,
+	glassTint,
+	seeThroughSets,
+} from "../src/extensions/placeEditor/app/viewport/view.js";
 import { MATERIALS } from "../src/extensions/placeEditor/core/materials.js";
 import {
 	type PlaceScene,
@@ -64,5 +68,30 @@ describe("See-through Glass", () => {
 		expect(clear.ball.count).toBe(0);
 		expect(glass.ball.count).toBe(0);
 		expect(clear.block.count).toBe(0);
+	});
+});
+
+describe("What see-through Glass does to what is behind it", () => {
+	it("tints it by its own colour, as Studio's test plates did", () => {
+		// Mid grey at Transparency 0.5 before a lit floor of 203, 50 degrees from
+		// square on: 141, of which its mirror (view.ts's GLASS_MIRROR) took 0.14.
+		const mirror = 0.07 + 0.93 * (1 - Math.cos((50 * Math.PI) / 180)) ** 2.5;
+		expect(Math.abs(203 * glassTint(128 / 255, 0.5) * (1 - mirror) - 141)).toBeLessThan(2);
+		// Over black, nothing of its own light: under one level of 205.
+		expect(205 * glassBody(0.5)).toBeLessThan(1);
+	});
+
+	it("keeps each channel by the Glass's own, and white Glass clear", () => {
+		// Whole up to a Transparency of about 0.3, fading from there.
+		expect(glassTint(0.2, 0.3)).toBeCloseTo(0.2, 6);
+		expect(glassTint(0.2, 0.6)).toBeGreaterThan(0.8);
+		expect(glassTint(0.2, 1)).toBe(1);
+		for (const t of [0, 0.3, 0.7]) expect(glassTint(1, t)).toBe(1);
+	});
+
+	it("comes to its own lit colour as its Transparency goes to 0", () => {
+		expect(glassBody(0)).toBe(1);
+		expect(glassBody(0.02)).toBeGreaterThan(0.8);
+		expect(glassBody(0.3)).toBeLessThan(0.1);
 	});
 });

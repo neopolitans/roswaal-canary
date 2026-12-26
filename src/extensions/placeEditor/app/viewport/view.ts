@@ -2032,14 +2032,43 @@ export const PROBE_STEP = 8;
  *   its Reflectance, taken up to REFLECT_THROUGH_MOST. At Transparency 0.5
  *   and Reflectance 0.75, Studio's let through 0.59 of what was behind it,
  *   where ours let through 0.5.
- * - See-through Glass shows only what it reflects, over what is behind it at
- *   its opacity to the power GLASS_THROUGH, whatever its Reflectance: at
- *   Transparency 0.5, Studio's let through 0.68 of a lit floor behind it.
+ * - See-through Glass is a tint: see glassTint. Its Reflectance shows nothing.
  */
 export const GLASS_MIRROR = [0.07, 0.93, 2.5] as const;
 export const REFLECT_THROUGH = 0.6;
 export const REFLECT_THROUGH_MOST = 0.8;
-export const GLASS_THROUGH = 1.8;
+
+/**
+ * See-through Glass, fitted to Studio's screen captures on the display scale
+ * the frame is blended on. It does not cover what is behind it as a
+ * see-through Plastic does: it multiplies it by its own Color, whole up to a
+ * Transparency of about 0.3 and less from there (GLASS_TINT: at most 1, times
+ * its opacity to a power). Its own lit colour covers only near Transparency
+ * 0, by its opacity to the power GLASS_BODY; and what it reflects lies over
+ * both, by GLASS_MIRROR.
+ *
+ * Measured on test plates of mid grey at Transparency 0.5, Reflectance 0 to 1
+ * (17 Dec 2026): over a lit floor of 203 they showed 141, and over a black sky
+ * nothing at all, so nothing of their own light. Before, that one floor was
+ * fitted as a cover, which drew Glass of any colour as dark as mid grey's. And
+ * on closed skins of pale blue Glass before a sky, blue and clouded, from five
+ * cameras (26 Dec 2026): each channel of what was behind them was cut by the
+ * Glass's own, and the medians of this fit are within 7 levels of theirs from
+ * Transparency 0.2 to 0.9.
+ */
+export const GLASS_TINT = [3, 3] as const;
+export const GLASS_BODY = 8;
+
+/** What a see-through Glass part multiplies one channel of what is behind it by: `colour` its own there, on the display scale, 0 to 1. */
+export function glassTint(colour: number, transparency: number): number {
+	const opacity = Math.max(0, Math.min(1, 1 - transparency));
+	return 1 + (colour - 1) * Math.min(1, GLASS_TINT[0] * opacity ** GLASS_TINT[1]);
+}
+
+/** How much of a see-through Glass part is its own lit colour, over that. */
+export function glassBody(transparency: number): number {
+	return Math.max(0, Math.min(1, 1 - transparency)) ** GLASS_BODY;
+}
 
 /**
  * How many of the render's pixels across each pixel of the half-size pass

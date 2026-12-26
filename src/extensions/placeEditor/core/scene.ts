@@ -26,6 +26,7 @@
  */
 
 import { assetIdOf, readAttributes } from "../../../core/rbx/browse.js";
+import { START_ORBIT } from "../../../core/rbx/publishCopy.js";
 
 /**
  * A mesh or image Roswaal carries for its benchmark, rather than one from
@@ -811,9 +812,6 @@ export function buildPlaceScene(
 	if (terrain) scene.terrain = terrain;
 	return scene;
 }
-
-/** The Camera's attribute that starts the view on it: see `PlaceScene.camera`. */
-const START_ORBIT = "RoswaalStartOrbit";
 
 /** Workspace's Camera as a scene has it, or none: the first Camera directly in `workspace`. */
 export function sceneCamera(

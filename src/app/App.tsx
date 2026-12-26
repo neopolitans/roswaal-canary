@@ -232,6 +232,7 @@ import { setProjectAliases } from "./projectAliases.js";
 import { forgetPicture, graphPicture, keepPicture, startedFromExample } from "./projectPictures.js";
 import { setProjectFunctions, setProjectTypes } from "./projectTypes.js";
 import { askingVersion, setVersionAsker, takeRefusedProject } from "./projectVersion.js";
+import { tellPublishCopy } from "./publishCopyNotice.js";
 import { RefactorPanel } from "./RefactorPanel.jsx";
 import { forget, lastProject, remember } from "./recents.js";
 import { cancelRefPick } from "./refPick.js";
@@ -877,6 +878,9 @@ export function App() {
 	}, [viewport]);
 	const onOpenPlace = useCallback(() => {
 		if (placeFile) store.openSide({ kind: "place", doc: { path: placeFile } });
+	}, [placeFile]);
+	useEffect(() => {
+		if (placeFile) tellPublishCopy(placeFile);
 	}, [placeFile]);
 	const { gizmoColours, gizmoCustom, gizmoEdges } = sceneView;
 	const gizmos = useMemo(

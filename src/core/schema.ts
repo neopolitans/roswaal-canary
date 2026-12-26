@@ -852,6 +852,8 @@ export interface ExportChoices {
 	format?: "rbxl" | "rbxlx";
 	/** Compile the graphs whose Luau is out of date before exporting. Default: yes. */
 	compileFirst?: boolean;
+	/** The place without what only the editor reads, as a copy to publish. Default: no. */
+	trim?: boolean;
 }
 
 export type IndentStyle = "tab" | "space";

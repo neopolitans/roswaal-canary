@@ -7,6 +7,7 @@ import type { InstanceOutline } from "../core/luau/instances.js";
 import type { VersionQuestion } from "../core/projectVersion.js";
 import type { PlaceInstanceInfo, PlaceOutline } from "../core/rbx/browse.js";
 import type { LeftRow, PlaceReport } from "../core/rbx/placeExport.js";
+import type { Trimmed } from "../core/rbx/publishCopy.js";
 import type { RawItem, RawPacked, RawProp } from "../core/rbx/rawValue.js";
 import { frame, handOver, type Packed, pack, unframe, WIRE_TYPE, WireError } from "../core/wire.js";
 import { notePlaceRequest, placeRequestLabel, placeRequestsHeard } from "./editTimings.js";
@@ -1111,10 +1112,11 @@ export const api = {
 	 * The whole project, for `zip.ts` to turn into a download. With `modify`,
 	 * its place holds the project's scripts.
 	 */
-	exportProject: (modify = false, format?: "rbxl" | "rbxlx") => {
+	exportProject: (modify = false, format?: "rbxl" | "rbxlx", trim = false) => {
 		const query = [
 			modify ? "place=modify" : "",
 			format ? `format=${format}` : "",
+			trim ? "trim=1" : "",
 			readPreferences().fastExport ? "fast=1" : "",
 		].filter(Boolean);
 		return request<{
@@ -1133,11 +1135,17 @@ export const api = {
 				leftOut?: [string, number][];
 				/** What saving it in the other format would leave out. */
 				convertLoses?: [string, number][];
+				/** What only the editor reads of it; and in `binaries`, the copy without that, where it was asked for. */
+				trims?: Trimmed;
+				publish?: string;
 			};
 			/** Graphs whose Luau is older than the graph. */
 			stale?: string[];
 		}>(`/api/export${query.length ? `?${query.join("&")}` : ""}`);
 	},
+	/** That copy written beside the place: the file it is. */
+	publishPlace: (modify: boolean, format?: "rbxl" | "rbxlx") =>
+		post<{ file: string; trims: Trimmed }>("/api/place/publish", { modify, format }),
 	/** Generated files whose graph has moved or gone. */
 	orphans: () =>
 		request<{

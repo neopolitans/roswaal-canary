@@ -140,6 +140,11 @@ export const CLI_OPTIONS: CliOption[] = [
 	{ flag: "--no-merge", blurb: "For import: keep identical scripts as separate files." },
 	{ flag: "--lune", blurb: "For new: a Lune project rather than a Roblox one." },
 	{ flag: "--no-place", blurb: "For new: leave out place.rbxl." },
+	{
+		flag: "--trim",
+		blurb:
+			"For export: leave out what only the editor reads, for a copy to publish. Kept on by export.trim in roswaal.json, off by --no-trim.",
+	},
 	{ flag: "--help, -h", blurb: "Describe the command it follows, without running it." },
 	{ flag: "--version", blurb: "Print the version and exit." },
 ];

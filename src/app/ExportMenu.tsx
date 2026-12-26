@@ -17,18 +17,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorMessage } from "../core/errorMessage.js";
 import { describePlaceReport, type PlaceReport } from "../core/rbx/placeExport.js";
+import { publishName, trimWords } from "../core/rbx/publishCopy.js";
 import type { ExportChoices, RoswaalConfig } from "../core/schema.js";
 import { graphLabel } from "./analysis.js";
 import { api } from "./api.js";
 import { cx } from "./cx.js";
 import type { DialogRequest, DialogResult, FormAnswers } from "./Dialog.jsx";
 import { removeLeftChosen, removeLeftRequest } from "./exportRemove.js";
+import { useHostCan } from "./host.js";
 import { LAYER } from "./layers.js";
 import { ModalHead, ModalKeys } from "./ModalParts.jsx";
 import type { PlaceStep } from "./placeHistory.js";
 import { placeSettled, settledStamp } from "./placeQueue.js";
 import { usePlaceSave } from "./placeSave.js";
 import { Toggle } from "./settingsParts.jsx";
+import { showToast } from "./Toast.jsx";
 import { download, zip } from "./zip.js";
 
 type Exported = Awaited<ReturnType<typeof api.exportProject>>;
@@ -119,6 +122,7 @@ export function ExportMenu({
 	/** Unset until the dry run says what the place is: then the kept one, or the place's own. */
 	const [format, setFormat] = useState<Format | null>(kept.format ?? null);
 	const [compileFirst, setCompileFirst] = useState(kept.compileFirst ?? true);
+	const [trim, setTrim] = useState(kept.trim ?? false);
 	const [remember, setRemember] = useState(true);
 	const [name, setName] = useState("");
 	const [busy, setBusy] = useState<
@@ -189,6 +193,9 @@ export function ExportMenu({
 			!!report.addError);
 
 	const left = report?.left ?? [];
+	// A copy to publish, on a computer whose files the host has: written beside the place, not downloaded.
+	const beside = useHostCan("reveal") && shape === "place" && trim;
+	const copyName = publishName(place?.file.replace(/\.rbxlx?$/i, extension) ?? "");
 
 	async function removeLeft() {
 		if (!place?.stamp || left.length === 0 || busy) return;
@@ -267,12 +274,24 @@ export function ExportMenu({
 			await placeSettled(api.projectRoot() ?? "", () => setBusy("waiting"));
 			setBusy("exporting");
 			// Asked again: a compile, or a choice made since, changes what goes out.
-			const exported = await api.exportProject(!!place && modify, place ? chosen : undefined);
-			const bytesOf = (path: string) => exported.binaries?.[path] ?? new Uint8Array(0);
+			const saved = beside ? await api.publishPlace(modify, chosen) : null;
+			const exported = saved
+				? null
+				: await api.exportProject(!!place && modify, place ? chosen : undefined, !!place && trim);
+			const bytesOf = (path: string) => exported?.binaries?.[path] ?? new Uint8Array(0);
 			const base = name.trim() || "roswaal-project";
-			const placeOut = exported.place?.savedAs ?? exported.place?.file;
-			if (shape === "place" && placeOut) {
-				download(new Blob([bytesOf(placeOut) as BlobPart]), `${base}${extension}`);
+			const copy = exported?.place?.publish;
+			const placeOut = copy ?? exported?.place?.savedAs ?? exported?.place?.file;
+			if (saved)
+				showToast({
+					title: `Saved ${saved.file}`,
+					detail: `Publish that one. ${trimWords(saved.trims)}`,
+					tone: "ok",
+				});
+			else if (!exported) return;
+			else if (shape === "place" && placeOut) {
+				const file = `${base}${extension}`;
+				download(new Blob([bytesOf(placeOut) as BlobPart]), copy ? publishName(file) : file);
 			} else {
 				const places = Object.fromEntries(
 					Object.keys(exported.binaries ?? {}).map((path) => [path, bytesOf(path)]),
@@ -295,6 +314,7 @@ export function ExportMenu({
 					modify,
 					...(place ? { format: chosen } : {}),
 					compileFirst,
+					...(trim ? { trim } : {}),
 				};
 				if (JSON.stringify(choices) !== JSON.stringify(config.export ?? {}))
 					void onConfig({ export: choices });
@@ -387,25 +407,27 @@ export function ExportMenu({
 								</span>
 							</div>
 
-							<label className="export-menu-row" htmlFor="export-name">
-								<span className="export-menu-label">Name</span>
-								<span className="export-menu-control">
-									<span className="export-menu-name">
-										<input
-											ref={nameInput}
-											id="export-name"
-											className="tb"
-											type="text"
-											value={name}
-											spellCheck={false}
-											onChange={(e) => setName(e.target.value)}
-										/>
-										<span className="export-menu-suffix">
-											{shape === "zip" ? ".zip" : extension}
+							{beside ? null : (
+								<label className="export-menu-row" htmlFor="export-name">
+									<span className="export-menu-label">Name</span>
+									<span className="export-menu-control">
+										<span className="export-menu-name">
+											<input
+												ref={nameInput}
+												id="export-name"
+												className="tb"
+												type="text"
+												value={name}
+												spellCheck={false}
+												onChange={(e) => setName(e.target.value)}
+											/>
+											<span className="export-menu-suffix">
+												{shape === "zip" ? ".zip" : trim ? publishName(extension) : extension}
+											</span>
 										</span>
 									</span>
-								</span>
-							</label>
+								</label>
+							)}
 
 							<div className="export-menu-row">
 								<span className="export-menu-label">Before</span>
@@ -518,6 +540,29 @@ export function ExportMenu({
 										</span>
 									</div>
 								</>
+							)}
+
+							{place && (
+								<div className="export-menu-row">
+									<span className="export-menu-label">To publish</span>
+									<span className="export-menu-control">
+										<span className="segmented" role="group" aria-label="Editor data">
+											{choice(false, trim, setTrim, "Keep editor data")}
+											{choice(true, trim, setTrim, "Trim editor data")}
+										</span>
+										<span className="export-menu-note">
+											{trim
+												? `${place.trims ? trimWords(place.trims) : ""} ${
+														shape === "zip"
+															? `The zip has it beside your place, as ${copyName}.`
+															: beside
+																? `Saved beside your place, as ${copyName}.`
+																: "Keep your own place to go on editing."
+													}`
+												: "Shapes can be edited again in it."}
+										</span>
+									</span>
+								</div>
 							)}
 
 							<div className="export-menu-section">Next time</div>

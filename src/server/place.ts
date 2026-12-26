@@ -23,6 +23,7 @@ import {
 	type PlaceLink,
 	type PlaceLinks,
 } from "../core/rbx/placeImport.js";
+import { isPublishCopy } from "../core/rbx/publishCopy.js";
 import { writeSources } from "../core/rbx/writer.js";
 import { defaultConfig, type RoswaalConfig } from "../core/schema.js";
 import { compileMap, type MapOutcome } from "./compile.js";
@@ -56,7 +57,8 @@ export async function findPlaceFile(root: string, config: RoswaalConfig): Promis
 		return found?.isFile() ? toPosix(config.place) : null;
 	}
 	const names = (await fs.readdir(root).catch(() => [] as string[]))
-		.filter((n) => /\.rbxlx?$/i.test(n))
+		// A copy to publish is never the place to work in, whatever it is beside.
+		.filter((n) => /\.rbxlx?$/i.test(n) && !isPublishCopy(n))
 		.sort((a, b) => a.localeCompare(b));
 	return names.find((n) => n.toLowerCase() === "place.rbxl") ?? names[0] ?? null;
 }

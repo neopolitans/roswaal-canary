@@ -826,7 +826,8 @@ export class SketchSession {
 		const box = this.host.canvas()?.getBoundingClientRect();
 		const [x, y] = [hovered.x + (box?.left ?? 0), hovered.y + (box?.top ?? 0)];
 		const key = `${x},${y},${this.airView?.from},${lineCount(this.book.sketch)}`;
-		if (this.guided?.key !== key) this.guided = { key, guide: this.planes.guess(x, y, REACH.pen, performance.now()) };
+		if (this.guided?.key !== key)
+			this.guided = { key, guide: this.planes.guess(x, y, REACH.pen, performance.now()) };
 		const { plane, start } = this.guided.guide;
 		if (!plane) return null;
 		const at = this.planes.under(plane, x, y);

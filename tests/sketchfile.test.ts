@@ -133,7 +133,9 @@ describe("the layers of a page", () => {
 	});
 	it("are read as they were written, with the kinds of line there are", () => {
 		const kinds = ["pencil", "ink", "highlight", "wash"] as const;
-		const was = sketch(...kinds.map((kind) => ({ ...wave(4), kind, ...(kind === "ink" ? { note: true } : {}) })));
+		const was = sketch(
+			...kinds.map((kind) => ({ ...wave(4), kind, ...(kind === "ink" ? { note: true } : {}) })),
+		);
 		const set = withLayer(was, was.pages[0].layers[0].id, { locked: true, strong: 0.4 });
 		const text = writeSketch(set);
 		const read = readSketch(text);

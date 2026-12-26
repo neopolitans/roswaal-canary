@@ -35,6 +35,18 @@ import {
 	SEEDS,
 	type Vec,
 } from "../../../../core/flow/recipe.js";
+import {
+	bandOf,
+	type Course,
+	courseOf,
+	type From,
+	flatIn,
+	Post,
+	strandsOf,
+	type Thing,
+	type Way,
+	woundOn,
+} from "../../../../core/flow/wind.js";
 import { type Aired, aired, clearOf, hangsDown, type Seen, standOff } from "./air.js";
 import { Clean, type Place } from "./clean.js";
 import { beginsOnFloor, FLOOR, floorGround, onFloor, stood, takesFloor } from "./floor.js";
@@ -95,6 +107,10 @@ export interface LineHost {
 	grid(): number | null;
 	/** A place to draw as far off as, with nothing under the hand. */
 	through(): V3 | null;
+	/** What a line can be wound round of which the row `id` is, near `at`; null for a wall, a floor and the like. */
+	thing?(id: number, at: V3): Thing | null;
+	/** The end of a line that this one goes on from; null for a line of its own. */
+	from?(): V3 | null;
 	/** The sheet that was put there by hand to be drawn on, whatever else is there; null for none. */
 	sheet?(): Sheet | null;
 	screen(p: V3): readonly [number, number] | null;
@@ -109,6 +125,9 @@ export interface Sheet {
 	p: Vec;
 	n: Vec;
 }
+
+/** A hand that went over more things than this was not on its way round one. */
+const PASSED = 40;
 
 /** Numbers a queued sample has: its place on the page, its pressure, its lean and when. */
 const SAMPLE = 5;
@@ -198,7 +217,16 @@ export function begun(
 		floor === null ? met : onFloor({ eye, dir, y: floor, dist }, met, null, follow === "on");
 	const facesYou: Vec = [back[0], back[1], back[2]];
 	const own = { floor, put: false };
-	if (follow === "auto" && isForAir(brush)) {
+	const hangs = follow === "auto" && isForAir(brush);
+	const end = host.from?.() ?? null;
+	const far = on && end && length(sub(add(eye, dir, on.t), end));
+	if (end && !(on && !hangs && far !== null && far < Math.max(1, dist * 0.06))) {
+		// As far off as the end it goes on from, whatever is seen behind that.
+		const at = onPlane(eye, dir, end, back) ?? [end[0], end[1], end[2]];
+		const face = unit(back);
+		return { ...own, at, on: null, tied: at, sheet: facesYou, face, hangs };
+	}
+	if (hangs) {
 		const tied = on && add(add(eye, dir, on.t), unit(on.normal), TIED);
 		const free = tied ? { at: tied, sheet: facesYou } : inAir(host, eye, dir, lieOff(style));
 		const upon = free.sheet[1] !== 1 && hangsDown(style) ? upright(back) : free.sheet;
@@ -314,7 +342,7 @@ export class Drawing extends Held {
 		return !this.asking && this.queued === 0;
 	}
 	protected cleaned(held: { x: number; y: number }): Clean | null {
-		return this.raw.length > 0 ? Clean.of(this.stroke(), held) : null;
+		return this.raw.length > 0 && !this.wound ? Clean.of(this.stroke(), held) : null;
 	}
 
 	/** The line as `clean.ts` takes it: the camera is as it is now, whatever it does later. */
@@ -375,6 +403,124 @@ export class Drawing extends Held {
 				nearTo(laid, from, strayOf(style), eye),
 			learn: (rays: readonly Vec[]) => this.learn(rays, eye),
 		};
+	}
+
+	// -- round something: see core/flow/wind.ts ----------------------------------------------------
+
+	/** What the hand has been over, each where it was met; and what of that a line can be wound round. */
+	private readonly passed = new Map<number, Vec>();
+	private readonly posts = new Map<number, Post | null>();
+	private wound = false;
+	/** It began on something. */
+	private begins = false;
+
+	private postOf(id: number, at: Vec): Post | null {
+		let post = this.posts.get(id);
+		if (post === undefined) {
+			const thing = this.host.thing?.(id, at) ?? null;
+			post = thing && new Post(thing, lieOff(this.style) + 0.02, bandOf(this.style));
+			this.posts.set(id, post);
+		}
+		return post;
+	}
+	/** Whether a line of this brush goes round things at all. */
+	private get goesRound(): boolean {
+		return (
+			!!this.host.thing &&
+			this.follow !== "off" &&
+			!this.put &&
+			this.style.lie !== "over" &&
+			!this.drawn.brush.ground &&
+			this.passed.size > 0 &&
+			this.passed.size <= PASSED
+		);
+	}
+	/** The hand's line by what it goes over: the thing it goes round most often, or the nearest one it goes over once, where that is the only one so near. */
+	private course(places: readonly Vec[], from: From): { post: Post; course: Course } | null {
+		const all = [...this.passed].flatMap(([id, at]) => {
+			const post = this.postOf(id, at);
+			const course = post && courseOf(post, places, from);
+			if (!post || !course) return [];
+			return [{ post, course, deep: course.passes[course.from]?.deep ?? 0 }];
+		});
+		const most = Math.max(...all.map(({ course }) => course.turns.length), 0);
+		if (most === 0) all.sort((a, b) => a.deep - b.deep);
+		const best = all.find(({ course }) => course.turns.length === most);
+		if (!best || most > 0) return best ?? null;
+		// One after another, as the posts of a fence: none of them is the one that is meant.
+		const other = all.some(
+			({ course: { from: first, to: last }, deep }) =>
+				deep < best.deep * 1.25 && (first > best.course.to + 1 || last < best.course.from - 1),
+		);
+		return other ? null : best;
+	}
+	/** The hand's line on a flat before the camera, steadied, and what it goes by. */
+	private roundabout(live: boolean) {
+		const { host, raw, drawn, reach } = this;
+		if (!this.goesRound || raw.length < 4) return null;
+		const { eye, back } = host.look();
+		const from: From = { eye: [...eye], back: [...back] };
+		const places = raw.map(
+			({ x, y }): Vec => add(eye, host.ray(x, y), reach / -dot(host.ray(x, y), back)),
+		);
+		const seen = this.course(places, from);
+		if (!seen) return null;
+		const { brush, width, thick } = drawn;
+		this.seed ??= seedAt(raw[0].p);
+		const f = styleOf(
+			{ ...brush, s: { ...brush.s, lie: undefined } },
+			{
+				points: raw.map(({ n: _, ...q }, i) => ({ ...q, p: places[i] })),
+				reach,
+				face: unit(back),
+				seed: this.seed,
+			},
+			{ live, width, thick },
+		);
+		if (!f) return null;
+		// Its brush would have it in long even stretches, which are no turns round a post: only what the pen says is taken from that.
+		const { h } = seen.course.passes[seen.course.from] ?? { h: 0 };
+		const apart = seen.post.around(h) / 30;
+		const pts = said(evened(places), f.pts, apart);
+		const course = courseOf(
+			seen.post,
+			pts.map(({ p }) => p),
+			from,
+		);
+		return course ? { f: { ...f, pts }, course, post: seen.post, from } : null;
+	}
+	/** The line round what it goes to and fro over; null for one that goes round nothing. */
+	private winding(done: boolean): PathShape | null {
+		const found = this.roundabout(!done);
+		this.wound = !!found && found.course.turns.length > 0;
+		if (!found || !this.wound) return null;
+		return this.around(found);
+	}
+	private around(
+		{ f, course, post, from }: NonNullable<ReturnType<Drawing["roundabout"]>>,
+		way?: Way,
+	): PathShape | null {
+		const start = this.begins ? -dot(sub(this.raw[0].p, from.eye), from.back) : null;
+		const wound = woundOn(post, f.pts, course, { ...from, start, way }, f.s);
+		if (!wound) return null;
+		const face = wound.pts[0].n ?? f.face;
+		const flat = { ...f, face, pts: wound.pts };
+		const pts = flatIn(flat, wound.zones);
+		const parted = strandsOf({ ...flat, pts }, wound.zones, post);
+		return this.stands({ ...flat, pts, ...(parted ? { parted } : {}) });
+	}
+	/** Where it goes over one thing, in at one side and on at the other: that line as it may go by it instead. */
+	crossing(): ((way: Way) => PathShape | null) | null {
+		if (this.wound || this.clean) return null;
+		const found = this.roundabout(false);
+		if (!found) return null;
+		const { passes, from, to, turns } = found.course;
+		const [a, b] = [passes[from - 1], passes[to + 1]];
+		if (turns.length > 0 || !a || !b || a.u * b.u >= 0) return null;
+		return (way) => this.around(found, way);
+	}
+	override get resting(): boolean {
+		return super.resting && !this.wound;
 	}
 
 	/** The flat the hand is on now: that of the face it follows, or its own in the air. Null before it is on any. */
@@ -477,6 +623,12 @@ export class Drawing extends Held {
 		const facing: V3 = [...back];
 		const free = this.follow === "off" || this.put || !!(!this.at && host.sheet?.());
 		const met = free ? null : host.ground(from, dir);
+		// A quick hand is over a post and off it again between two frames.
+		if (n > 2 && !free && host.thing) {
+			const mid = rays[n >> 1];
+			const by = host.ground(from, mid);
+			if (by && !this.passed.has(by.id)) this.passed.set(by.id, add(from, mid, by.t));
+		}
 		const long = length(dir);
 		const asked =
 			free || (this.at && !this.on && !this.hangs)
@@ -518,11 +670,14 @@ export class Drawing extends Held {
 			// Not on the sheet it is to keep to yet.
 			if (!first) return;
 			const { on, sheet, face, hangs, put, floor } = first;
+			this.begins = on !== null || first.tied !== null;
 			Object.assign(this, { on: on !== null, sheet, face, hangs, put, floor });
 			this.faced = face;
 			this.at = first.at;
 			this.reach = Math.max(0.05, Math.abs(depth(this.at)));
 		}
+		if (met && met.id < FLOOR && !this.passed.has(met.id))
+			this.passed.set(met.id, add(eye, last, met.t));
 		const { floor, reach: dist } = this;
 		const floored = (dir: V3, on: Hit | null) =>
 			floor === null
@@ -722,6 +877,8 @@ export class Drawing extends Held {
 		const { eye, back } = this.host.look();
 		const raw = unhooked(this.raw);
 		if (raw.length < 2) return null;
+		const winding = this.winding(done);
+		if (winding) return winding;
 		this.seed ??= seedAt(raw[0].p);
 		const hanging = this.hanging(raw, eye, back);
 		const lie = !on ? undefined : s.lie === "over" ? "over" : "on";
@@ -763,6 +920,38 @@ export class Drawing extends Held {
 		const grid = this.host.grid();
 		return grid === null || this.put || this.follow === "off" ? f : stood(f, grid);
 	}
+}
+
+/** `places` with a hand's small shakes out of them. */
+function evened(places: readonly Vec[]): Vec[] {
+	let now = [...places];
+	for (let pass = 0; pass < 2; pass++) {
+		const was = now;
+		now = was.map((p, i) => {
+			const r = Math.min(2, i, was.length - 1 - i);
+			let sum: Vec = [0, 0, 0];
+			for (let j = i - r; j <= i + r; j++) sum = add(sum, was[j]);
+			return r ? scaled(sum, 1 / (r * 2 + 1)) : p;
+		});
+	}
+	return now;
+}
+/** `places` at least `apart` from each other, with what the points of `from`, the same line, say by how far along each is. */
+function said(places: readonly Vec[], from: readonly PathPoint[], apart: number): PathPoint[] {
+	const along = (list: readonly V3[]) => {
+		const far = [0];
+		for (let i = 1; i < list.length; i++) far.push(far[i - 1] + length(sub(list[i], list[i - 1])));
+		return far.map((v) => v / (far[far.length - 1] || 1));
+	};
+	const [here, there] = [along(places), along(from.map(({ p }) => p))];
+	let j = 0;
+	let last: Vec | null = null;
+	return places.flatMap((p, i) => {
+		if (last && i < places.length - 1 && length(sub(p, last)) < apart) return [];
+		last = p;
+		while (j < from.length - 1 && there[j + 1] <= here[i]) j++;
+		return [{ ...from[j], p }];
+	});
 }
 
 /** What a point has besides its place, in numbers that go evenly from one to the next, and what it is without. */

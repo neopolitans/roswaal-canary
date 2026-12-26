@@ -10,8 +10,8 @@
  * over the recipes.
  */
 
-import { restyled, sizedStyle } from "../../../../core/flow/brush.js";
-import type { AnyBrush } from "../../../../core/flow/brushFile.js";
+import { type Brush, restyled, sizedStyle } from "../../../../core/flow/brush.js";
+import { type AnyBrush, NEW_BRUSH } from "../../../../core/flow/brushFile.js";
 import { drapePath, type Ground, groundOf, grounds } from "../../../../core/flow/drape.js";
 import { type FlowPiece, PieceWriter } from "../../../../core/flow/pieces.js";
 import type {
@@ -22,7 +22,7 @@ import type {
 	WaterShape,
 } from "../../../../core/flow/recipe.js";
 import { shapeFoot, writeShape } from "../../../../core/flow/shape.js";
-import { loopRound, type Standing } from "../../../../core/flow/tie.js";
+import type { Standing } from "../../../../core/flow/tie.js";
 import {
 	flipShape,
 	into,
@@ -33,6 +33,15 @@ import {
 	tidyShape,
 } from "../../../../core/flow/transform.js";
 import { waterShape } from "../../../../core/flow/waterBrush.js";
+import {
+	bandOf,
+	joinedOn,
+	Post,
+	strandsOf,
+	type Thing,
+	tiedOn,
+	type Way,
+} from "../../../../core/flow/wind.js";
 import { FLOW_MOST } from "../../../../core/rbx/instanceFlow.js";
 import { sceneBox } from "../../core/isolate.js";
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
@@ -49,6 +58,7 @@ import {
 	type Eye,
 	type Follow,
 	type Hit,
+	isForAir,
 	type LineHost,
 	nearTo,
 	strayOf,
@@ -102,6 +112,7 @@ import {
 	type V3,
 	widest,
 } from "./strokes.js";
+import { heapThing, partThing, shapeThing } from "./things.js";
 import { nameOfReal, REAL_MOST, styleOfTips, type TipPiece, type TipThing } from "./tipFrom.js";
 import { isWater, waterSize, waterSized } from "./water.js";
 import { WetStroke } from "./wet.js";
@@ -236,6 +247,8 @@ export interface ShapesState {
 	rubber: Rubber;
 	/** The last line, kept still at its end and made clean: for a moment it can be changed for another. */
 	tidy: TidyState | null;
+	/** The last line goes over one thing: how it goes by that, for a moment, while it can go another way. */
+	round: Way | null;
 	/** How a line is made clean has not been found yet, and a few have been drawn. */
 	teach: boolean;
 }
@@ -273,6 +286,8 @@ const TIDY_LAID = 110;
 const PEEK = 50;
 /** A line no further off the grid than this, studs, lies on it. */
 const ON_FLOOR = 2;
+/** How near the end of a line one begins that goes on with it, in pixels. */
+const ENDS = { pen: 11, finger: 22 };
 /** How near a point of it a press is, in pixels. */
 const SPOT = { mouse: 20, finger: 30 };
 
@@ -405,6 +420,7 @@ export class ShapesSession {
 			brushSize: this.brushes.size,
 			rubber: this.rubber,
 			tidy: this.tidyState(),
+			round: this.crossed?.way ?? null,
 			teach: this.pen.hold && !this.heldOnce && s.shapes.length > 2,
 		};
 	}
@@ -446,7 +462,8 @@ export class ShapesSession {
 		if (this.dirty && this.drawing) {
 			const { clean } = this.drawing;
 			const next = clean ? clean.path(this.cleanLaid) : this.drawing.path();
-			this.live = next && tidyShape(next);
+			if (this.goesOn) this.putOn(next);
+			else this.live = next && tidyShape(next);
 		}
 		if (this.dirty) this.goAlong();
 		if (this.dirty) this.build();
@@ -469,7 +486,7 @@ export class ShapesSession {
 			rub: tool === "rub" && this.host.marked() ? this.rubAt : null,
 			lit: this.rub ? this.litNow(this.rub) : undefined,
 			ring: this.host.marked() ? this.ring : null,
-			spots: marked && this.tidied?.edit ? this.tidied.clean.points() : undefined,
+			spots: marked ? this.spotsNow() : undefined,
 			spot: this.spot?.i,
 		});
 		for (const heard of this.framed) heard();
@@ -477,6 +494,15 @@ export class ShapesSession {
 			this.moved = false;
 			this.host.settled();
 		}
+	}
+
+	/** The points of a clean shape that may be dragged; or the end of a line that the next may go on from. */
+	private spotsNow(): readonly V3[] | undefined {
+		if (this.tidied?.edit) return this.tidied.clean.points();
+		const { aim } = this;
+		if (!aim || this.sculpture.tool !== "draw" || this.looping || this.hands.look) return undefined;
+		const end = this.endUnder(aim.x, aim.y, false);
+		return end ? [end.p] : undefined;
 	}
 
 	private litNow({ lit }: Rub): FlowShape[] {
@@ -657,7 +683,13 @@ export class ShapesSession {
 		this.over = true;
 		this.sculpture.settling = null;
 		this.editing.end();
-		for (const timer of [this.saidTimer, this.peeks, this.laying, this.tidyTimer])
+		for (const timer of [
+			this.saidTimer,
+			this.peeks,
+			this.laying,
+			this.tidyTimer,
+			this.crossedTimer,
+		])
 			clearTimeout(timer);
 		this.rows = null;
 		this.listeners.clear();
@@ -673,12 +705,23 @@ export class ShapesSession {
 		if (this.drawing?.ended) this.finish();
 		if (this.takeSpot(e)) return true;
 		this.tidied = null;
+		this.crossed = null;
 		const { brush, size } = this.brushes;
 		const pen = () => this.pen;
 		const isPen = e.pointerType === "pen";
-		this.drawing = isLine(brush)
-			? new Drawing(this.line, { brush, ...size }, pen, this.follow, isPen)
-			: new WetStroke(this.line, { brush, ...size }, pen, isPen);
+		this.goesOn = this.endUnder(e.clientX, e.clientY, e.pointerType === "touch");
+		const { goesOn } = this;
+		this.drawing = goesOn
+			? new Drawing(
+					this.line,
+					{ brush: this.brushOf(goesOn.f), width: 1, thick: 1 },
+					() => ({ ...this.pen, hold: false }),
+					this.follow,
+					isPen,
+				)
+			: isLine(brush)
+				? new Drawing(this.line, { brush, ...size }, pen, this.follow, isPen)
+				: new WetStroke(this.line, { brush, ...size }, pen, isPen);
 		this.draw([e]);
 		return true;
 	}
@@ -705,8 +748,101 @@ export class ShapesSession {
 		else this.said = null;
 	}
 
+	// -- on from the end of a line there is -------------------------------------------------------
+
+	/** The line that is gone on with, as it was, which of the shapes that is, and whether it is from its start. */
+	private goesOn: { f: PathShape; at: number; before: boolean; p: Vec } | null = null;
+
+	/** The end of a line at that point of the page, where it is seen. */
+	private endUnder(x: number, y: number, finger: boolean): ShapesSession["goesOn"] {
+		const { shapes } = this.sculpture;
+		const [u, v] = this.onCanvas({ clientX: x, clientY: y });
+		let near = finger ? ENDS.finger : ENDS.pen;
+		let found: ShapesSession["goesOn"] = null;
+		shapes.forEach((f, at) => {
+			if (f.type !== "path" || f.closed || f.pts.length < 2) return;
+			for (const before of [false, true]) {
+				const p = outOf(f, f.pts[before ? 0 : f.pts.length - 1].p);
+				const spot = this.screen(p);
+				const far = spot ? Math.hypot(spot[0] - u, spot[1] - v) : near;
+				if (far >= near || this.isHidden(p)) continue;
+				near = far;
+				found = { f, at, before, p };
+			}
+		});
+		return found;
+	}
+	/** What `f` was drawn with, as far as it is known: to go on as it does. */
+	private brushOf({ s, brush: name }: PathShape): Brush {
+		const { brush } = this.brushes;
+		const own = isLine(brush) ? brush : NEW_BRUSH;
+		return { ...own, name: name ?? own.name, ground: undefined, s };
+	}
+	/** `next` as more of the line it goes on from: under way, and no step yet. */
+	private putOn(next: FlowShape | null): void {
+		const { goesOn, sculpture } = this;
+		if (!goesOn || next?.type !== "path") return;
+		const { f, at, before } = goesOn;
+		const inOwn = (p: Vec) => into(f, p);
+		const [x, y, z] = shapeAxes(f);
+		const turned = (n: Vec): Vec => [dot(x, n), dot(y, n), dot(z, n)];
+		const own: PathShape = {
+			...next,
+			pts: next.pts.map((q) => ({ ...q, p: inOwn(q.p), ...(q.n ? { n: turned(q.n) } : {}) })),
+			s: f.s,
+		};
+		sculpture.put(tidyShape(joinedOn(f, own, before)), at);
+	}
+
+	/** What a line may be wound round of which the row `id` is, near `at`. */
+	private thingAt(id: number, at: V3): Thing | null {
+		const { built, host } = this;
+		const shape = shapeOfRow(id);
+		const made = shape >= 0 ? built[shape] : undefined;
+		if (made) return shapeThing(made.shape, made.pieces.list(), at);
+		const scene = host.scene();
+		const [own] = standingIn(scene, new Set([id]));
+		if (!own) return null;
+		const reach = Math.max(...own.s) / 2 + 2;
+		return partThing(own, standingNear(scene, own.p, reach));
+	}
+
+	// -- a line that goes over one thing: over it, behind it, or round it ----------------------------
+
+	private crossed: {
+		f: FlowShape;
+		/** As it was drawn. */
+		f0: FlowShape;
+		make: (way: Way) => PathShape | null;
+		way: Way;
+	} | null = null;
+	private crossedTimer: ReturnType<typeof setTimeout> | undefined;
+
+	/** The last line another way by what it goes over: a change of mind, which is no step. */
+	goRound(way: Way): void {
+		const { crossed, sculpture } = this;
+		const at = crossed ? sculpture.shapes.indexOf(crossed.f) : -1;
+		if (!crossed || at < 0 || this.making) return;
+		const f = way === "over" ? crossed.f0 : crossed.make(way);
+		if (!f) return;
+		sculpture.put(tidyShape(f), at);
+		sculpture.amend();
+		this.crossed = { ...crossed, f: sculpture.shapes[at], way };
+		this.crossLast();
+		this.changed();
+	}
+	private crossLast(): void {
+		clearTimeout(this.crossedTimer);
+		this.crossedTimer = setTimeout(() => {
+			this.crossed = null;
+			this.tell();
+		}, TIDY_LASTS);
+	}
+
 	/** What a line is drawn on. */
 	private readonly line: LineHost = {
+		thing: (id, at) => this.thingAt(id, at),
+		from: () => this.goesOn?.p ?? null,
 		look: () => this.host.look(),
 		ray: (x, y) => this.host.ray(x, y),
 		ground: (eye, dir) => this.ground(eye, dir),
@@ -931,7 +1067,7 @@ export class ShapesSession {
 	private skipped = -1;
 
 	/** The parts and the shapes near `at` as ground to feel for. `skip`: the shape that is not to lie on itself. */
-	private beneath(at: V3, reach: number, skip = this.skipped): Ground {
+	private beneath(at: V3, reach: number, skip = this.goesOn?.at ?? this.skipped): Ground {
 		const near = Math.max(40, reach * 1.2);
 		const pieces: Standing[] = standingNear(this.host.scene(), at, near);
 		this.built.forEach(({ shape, pieces: own }, i) => {
@@ -956,7 +1092,7 @@ export class ShapesSession {
 	private pieceAt(eye: number[], dir: number[]) {
 		const { rows, live } = this;
 		if (!rows || rows.count === 0) return null;
-		const own = live ? this.sculpture.shapes.length : this.skipped;
+		const own = live ? this.sculpture.shapes.length : (this.goesOn?.at ?? this.skipped);
 		const mine = own < 0 ? -1 : rowOfShape(own);
 		return rayHit(rows.own, eye, dir, (id) => id === mine);
 	}
@@ -976,7 +1112,16 @@ export class ShapesSession {
 		this.cleanLaid = false;
 		this.ring = null;
 		if (d.clean) this.said = null;
-		const { sculpture } = this;
+		const { sculpture, goesOn } = this;
+		if (goesOn) {
+			if (f?.type === "path") {
+				this.putOn(f);
+				sculpture.commit();
+				this.through = outOf(f, f.pts[f.pts.length - 1].p);
+			} else sculpture.revert();
+			this.goesOn = null;
+			return this.changed();
+		}
 		if (f) {
 			this.keepReal();
 			sculpture.commit();
@@ -986,6 +1131,12 @@ export class ShapesSession {
 			sculpture.choose(-1);
 			sculpture.commit();
 			if (d.clean) this.tidy(d.clean);
+			const make = d instanceof Drawing ? d.crossing() : null;
+			if (make) {
+				const own = sculpture.shapes[sculpture.shapes.length - 1];
+				this.crossed = { f: own, f0: own, make, way: "over" };
+				this.crossLast();
+			}
 			this.brushes.used();
 			const deaf = d.deaf && d.heard > 9 && this.pen.press && deafWords();
 			if (deaf) this.say(deaf, 12_000);
@@ -1167,6 +1318,7 @@ export class ShapesSession {
 		this.ring = null;
 		this.spot = null;
 		this.rub = null;
+		this.goesOn = null;
 		this.editing.drop();
 		this.said = null;
 		this.sculpture.revert();
@@ -1186,7 +1338,7 @@ export class ShapesSession {
 		const dir = this.host.ray(x, y);
 		const hit = this.ground(eye, dir);
 		if (this.looping && sculpture.tool === "draw") {
-			if (hit) this.tie(hit.id, eye[1] + dir[1] * hit.t);
+			if (hit) this.tie(hit.id, add(eye, dir, hit.t));
 			return;
 		}
 		const shape = hit ? shapeOfRow(hit.id) : -1;
@@ -1295,36 +1447,36 @@ export class ShapesSession {
 	}
 	private linking = "";
 
-	/** Ties the style in hand round the shape, the Model or the part that `id`'s row is of, at the height `y`. */
-	private tie(id: number, y: number): void {
-		const { sculpture, built } = this;
+	/** Ties the style in hand round what `id`'s row is of, at `p`: that post, that beam, that neck, or a Model of many parts. */
+	private tie(id: number, p: Vec): void {
+		const { sculpture, brushes } = this;
 		// Tied, it is where it was put: it does not lie down.
-		const own = this.brushes.style;
+		const own = brushes.style;
 		if (!own) return this.say("Take a brush that draws lines first.");
-		const style: PathStyle = { ...own, lie: undefined };
-		const i = shapeOfRow(id);
-		const round: Iterable<Standing> =
-			i >= 0 && built[i]
-				? built[i].pieces.list()
-				: standingIn(this.host.scene(), this.host.around(id));
-		const pts = loopRound(round, y, lieOff(style), 24);
-		if (pts.length < 3) {
+		const s: PathStyle = { ...own, lie: undefined };
+		const thing =
+			this.thingAt(id, p) ?? heapThing(standingIn(this.host.scene(), this.host.around(id)));
+		const post = thing && new Post(thing, lieOff(s) + 0.02, bandOf(s));
+		const turn = post?.turnAt(p);
+		// What parts, or hangs, is tied in a knot and its ends hang from that; a rope is a ring.
+		const { brush } = brushes;
+		const hangs =
+			isLine(brush) && !s.tips && (s.locks > 1 || (isForAir(brush) && s.shape === "plate"));
+		const tails = post && turn && hangs ? between(post.around(turn.h) * 0.45, 1.2, 5) : 0;
+		const wound = post && turn && tiedOn(post, turn, tails, s);
+		if (!wound) {
 			this.say("There is nothing to tie round here.");
 			return;
 		}
-		const middle = scaled(
-			pts.reduce<Vec>((sum, q) => add(sum, q.p), [0, 0, 0]),
-			1 / pts.length,
-		);
+		const face = wound.pts[wound.zones[0][0]].n ?? [0, 0, 1];
+		const f: PathShape = { type: "path", pts: wound.pts, face, brush: brush.name, s };
+		const parted = hangs ? strandsOf(f, wound.zones, post) : undefined;
 		sculpture.commit();
 		sculpture.add(
 			this.stands({
-				type: "path",
-				pts,
-				closed: true,
-				face: unit(sub(pts[0].p, middle)),
-				brush: this.brushes.brush.name,
-				s: style,
+				...f,
+				...(hangs ? {} : { closed: true }),
+				...(parted ? { parted } : {}),
 			}),
 		);
 		sculpture.commit();

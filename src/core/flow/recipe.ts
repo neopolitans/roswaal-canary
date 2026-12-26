@@ -1096,7 +1096,7 @@ function partedOf(v: unknown): Parted {
 		of: number(from.of, [0, FLOW_COUNTS.points[1], 1], "A strand"),
 		long: number(from.long, [0, 1e6, STUDS], "A strand"),
 		strands: list(from.strands, [1, PATH_RANGES.locks[1]], "Strands").map((one) => {
-			const words = list(one, [10, 320], "A strand's numbers");
+			const words = list(one, [10, 800], "A strand's numbers");
 			if (words.length % 5) return refuse("A strand's numbers are not five to a place");
 			return words.map((word, i) =>
 				number(word, i % 5 ? [PLACE[0], PLACE[1], 0.01] : T, "A strand"),

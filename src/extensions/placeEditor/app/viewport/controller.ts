@@ -20,6 +20,7 @@ import {
 import type { Above } from "../../../../app/placeDuplicate.js";
 import { onFollowed, sameNumbers } from "../../../../app/placeFollow.js";
 import { type IsolateAsked, setIsolator, takeIsolateAsked } from "../../../../app/placeIsolate.js";
+import { placeRenamer } from "../../../../app/placeRename.js";
 import { addTo, sameItems } from "../../../../app/placeSelection.js";
 import {
 	type ShapesAsked,
@@ -3999,6 +4000,13 @@ export class ViewportController {
 		};
 	}
 
+	/** `begin` at once where the place may be changed; else once that is agreed to: before hours are drawn, and not after them. */
+	private agreed(begin: () => void): void {
+		const asks = this.state.editable ? null : placeRenamer();
+		if (!asks) return begin();
+		void asks.begin().then((yes) => yes && begin());
+	}
+
 	/** Shapes to draw, and those of this place not made yet, over the view: their dock has the bar's place. */
 	startShapes(): void {
 		const { canvas } = this;
@@ -4145,6 +4153,11 @@ export class ViewportController {
 	/** Shapes brought out with those `asked` for taken up, where they are numbered as the place drawn. */
 	editShapes = (asked: ShapesAsked): boolean => {
 		if (!this.view || this.place?.stamp !== asked.stamp) return false;
+		this.agreed(() => this.takeUp(asked));
+		return true;
+	};
+	private takeUp(asked: ShapesAsked): void {
+		if (!this.view || this.place?.stamp !== asked.stamp) return;
 		const things = asked.as === "tip" ? this.tipsOf(asked.items) : null;
 		const { stamp } = asked;
 		this.startShapes();
@@ -4162,12 +4175,11 @@ export class ViewportController {
 					),
 				() => shaping?.useAsTip(things),
 			);
-			return true;
+			return;
 		}
 		shaping?.mode("move");
 		void shaping?.takeUp(asked.items);
-		return true;
-	};
+	}
 
 	/** Their session is over, the view about to be given the place again. `stays`: out again with the next view. */
 	private endShapes(stays = false): void {
@@ -5086,7 +5098,9 @@ export class ViewportController {
 			case "stats":
 				return this.setStatsOverlay(!this.state.statsOverlay);
 			case "shapes":
-				return this.state.shaping ? this.state.shaping.close() : this.startShapes();
+				return this.state.shaping
+					? this.state.shaping.close()
+					: this.agreed(() => this.startShapes());
 			case "sketches":
 				return this.state.sketching ? this.state.sketching.close() : this.startSketch();
 			default:

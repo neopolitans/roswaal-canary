@@ -193,6 +193,8 @@ describe.each(EVERY)("shortcuts on %s", (_, on) => {
 				does,
 				does,
 			]);
+		expect([shapeKey(press("f")), sketchKey(dom(press("f")))]).toEqual(["width", "size"]);
+		expect([shapeKey(press("t")), sketchKey(dom(press("t")))]).toEqual(["thick", "strength"]);
 		expect(shapeKey(press("b"))).toBe("brush");
 		expect(shapeKey(press("g"))).toBe("grid");
 		expect(sketchKey(dom(press("g")))).toBe("on");

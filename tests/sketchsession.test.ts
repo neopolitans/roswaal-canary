@@ -95,6 +95,30 @@ describe("a page that goes before its sketch is written", () => {
 		two.commit();
 		expect((await ready(there.book())).sketch.pages).toHaveLength(2);
 	});
+	it("says once where neither the browser nor the project has it, and not where one does", async () => {
+		const drawn = async (near: { full: boolean; alone: boolean }, written: boolean) => {
+			const unkept = vi.fn();
+			const book = await ready(
+				new SketchBook(
+					{
+						read: async () => null,
+						write: () => (written ? Promise.resolve("") : Promise.reject(new Error("full"))),
+					},
+					{ get: async () => null, put: async () => !near.full, alone: near.alone, unkept },
+				),
+			);
+			for (const name of ["Mine", "More", "Most"]) {
+				book.sketch = { pages: [page(name)] };
+				book.commit();
+				await book.keep();
+			}
+			return unkept.mock.calls.length;
+		};
+		expect(await drawn({ full: true, alone: false }, false)).toBe(1);
+		expect(await drawn({ full: true, alone: true }, true)).toBe(1);
+		expect(await drawn({ full: true, alone: false }, true)).toBe(0);
+		expect(await drawn({ full: false, alone: true }, false)).toBe(0);
+	});
 	it("leaves nothing over a file that is another since, or once it is written", async () => {
 		const there = drawnOver(null);
 		const one = await ready(there.book());

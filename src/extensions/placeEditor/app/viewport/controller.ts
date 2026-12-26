@@ -1124,6 +1124,13 @@ const DEEP_TRIES = 90;
 const sameCamera = ({ eye, at }: Camera): string => [...eye, ...at].join();
 
 /** The places whose shapes from another time were looked for since the page was opened. */
+/** The browser refused a sketch that nothing else has: said where it is drawn. */
+const noRoomToSketch = () =>
+	sayAtHand({
+		words: "This browser has no room to keep your sketch. Export the project to keep it.",
+		warns: true,
+		stays: true,
+	});
 const recovered = new Set<string>();
 
 export class ViewportController {
@@ -4061,11 +4068,10 @@ export class ViewportController {
 		if (recovered.has(key) || !stamp) return;
 		recovered.add(key);
 		onKeepRefused(() =>
-			showToast({
-				title: "This browser has no room for your shapes",
-				detail: "Press Done, and save the place.",
-				icon: "shapes",
-				tone: "warn",
+			sayAtHand({
+				words: "This browser has no room to keep your shapes. Press Done, and save the place.",
+				warns: true,
+				stays: true,
 			}),
 		);
 		const model = this.modelFile ? this.placeFile : null;
@@ -4413,7 +4419,7 @@ export class ViewportController {
 	/** The place that is out is another, or is out again: what is sketched in it is read. */
 	private openBook(): void {
 		const file = this.placeFile;
-		const book = file ? bookOf(this.placeProject, file, keptByHost) : null;
+		const book = file ? bookOf(this.placeProject, file, keptByHost, noRoomToSketch) : null;
 		if (book === this.book) return book?.resume();
 		this.bookHeard?.();
 		this.book = book;

@@ -35,6 +35,7 @@ import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.j
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { touchScreen } from "../touch.js";
 import { type Corner, over, SnapChip, useAway, useTold } from "./BarChips.jsx";
+import { useBarRoom } from "./barRoom.js";
 import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
 import { ModeTabs } from "./ModeTabs.jsx";
 import { placeOffers } from "./placeOffers.js";
@@ -360,7 +361,7 @@ export function NextViewportBar({
 	modesSlot?: HTMLElement | null;
 }) {
 	const { controller } = props;
-	const small = useMedia(SMALL);
+	const little = useMedia(SMALL);
 	const tight = useMedia(TIGHT);
 	// A finger is how it is pointed at: tiles of 44 points, with icons alone.
 	const coarse = useMedia("(hover: none) and (pointer: coarse)");
@@ -369,6 +370,9 @@ export function NextViewportBar({
 		touchScreen() || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0);
 	const { state, view, run, tile, chip, toolOut, picked, toolRow } = useViewTiles(props);
 	const dock = useRef<HTMLDivElement>(null);
+	// A small window, or one with little room between its panels: the rest is in More.
+	const few = useBarRoom(dock, !coarse);
+	const small = little || few;
 	const keyboard = useKeyboardOver(dock);
 	const [more, setMore] = useState<Corner | null>(null);
 	const [capturing, setCapturing] = useState(false);
@@ -393,7 +397,7 @@ export function NextViewportBar({
 	const tabs = modesSlot
 		? createPortal(
 				<ModeTabs
-					form={phone ? "one" : small ? "short" : "full"}
+					form={phone ? "one" : little ? "short" : "full"}
 					mode={modeOf(state)}
 					waits={controller.hasShapes()}
 					disabled={state.tiling !== null || state.profiling !== null}

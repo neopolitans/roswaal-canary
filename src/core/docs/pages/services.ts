@@ -171,7 +171,7 @@ export function servicesPage({ registry }: PageContext): DocPage {
 					"`On Added`, `On Removed` and the RunService steps. Type a property's name to find " +
 					"the ones not listed. A query of several classes, `Model.Enemy, Part`, lists what " +
 					"both have first and marks the rest with the class that has it. The node picker " +
-					"lists the same when the wire is dropped with `Ctrl`, or opened with the " +
+					"lists the same when the wire is dropped{{ with `Ctrl`}}, or opened with the " +
 					"Collection's node selected.",
 			},
 			{

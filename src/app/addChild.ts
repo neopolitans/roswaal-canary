@@ -1,5 +1,5 @@
 /**
- * What DataModel's row menu holds, and what its Add Instance… picker offers
+ * What DataModel's row menu holds, and what its Insert… picker offers
  * under an instance: the engine's classes that go there, and Roswaal's own
  * (`roswaalObjects.ts`) where the instance is one they are offered under.
  * That is by its class, or, for a Roswaal object, by the Roswaal class it is
@@ -56,7 +56,7 @@ export function roswaalChoice(
 	return roswaalClassesFor(shownAs ?? parentClass).find((known) => known.name === value);
 }
 
-/** Every name Add Instance… lists under a `parentClass`, by name: with `on` off, the engine's classes alone. */
+/** Every name Insert… lists under a `parentClass`, by name: with `on` off, the engine's classes alone. */
 export function addChoices(parentClass: string, on: boolean, shownAs?: string): string[] {
 	const classes = addableClasses().filter((name) => !parentProblem(name, parentClass));
 	if (!on) return classes;
@@ -133,22 +133,22 @@ export interface RowMenuEntry {
 	title?: string;
 }
 
-const ADD_ENTRY: RowMenuEntry = { label: "Add Instance…", icon: "plus", action: "add" };
+const ADD_ENTRY: RowMenuEntry = { label: "Insert…", icon: "plus", action: "add" };
 const INSERT_ENTRY: RowMenuEntry = {
-	label: "Insert model…",
+	label: "Insert Model…",
 	icon: "folderOpen",
 	action: "insert",
 };
 
 /** The menu of a model file's own row, at the top of its tree: what goes at the top of the file. */
 export const FILE_ROW_MENU: readonly RowMenuEntry[] = [
-	{ ...ADD_ENTRY, label: "Add Instance…" },
+	{ ...ADD_ENTRY, label: "Insert…" },
 	INSERT_ENTRY,
 ];
 
 /**
  * A DataModel row's menu, in its sections. Whatever is added, Roswaal's own
- * too, is added through Add Instance…, so the menu is the same on every row.
+ * too, is added through Insert…, so the menu is the same on every row.
  * `canPin` is whether the panel has windows to pin an instance in, and
  * `ungroups` whether everything picked is a Model or a Folder, and `shape`
  * whether all of it was made in Shapes, and `tip` whether it is all parts and

@@ -68,8 +68,8 @@ export function toolbarsPage(): DocPage {
 				text:
 					"The mode strip switches the tab you are in, and the box behind it slides to the " +
 					"mode you chose. The editor is kept as you left it — its tabs, where you were " +
-					"looking, the Code panel — so coming back is instant. `Ctrl`-click a mode, or " +
-					"right-click it, for a tab of its own. On a phone, where there is no strip, " +
+					"looking, the Code panel — so coming back is instant.{{ `Ctrl`-click a mode, or " +
+					"right-click it, for a tab of its own.}} On a phone, where there is no strip, " +
 					"Docs and Node Design are in **More**, and the back button returns.",
 			},
 			{
@@ -267,8 +267,8 @@ export function toolbarsPage(): DocPage {
 				t: "p",
 				text:
 					"The documentation window is reached from the **document icon** on the editor's top " +
-					"row, or at `/docs`. `Ctrl` + `K` searches it from the editor and from Node Design " +
-					"without opening it first.",
+					"row, or at `/docs`.{{ `Ctrl` + `K` searches it from the editor and from Node Design " +
+					"without opening it first.}}",
 			},
 			{ t: "h", level: 2, text: "Getting between the three windows" },
 			{
@@ -283,7 +283,7 @@ export function toolbarsPage(): DocPage {
 				head: ["To get to", "From the editor", "From Node Design", "From Docs"],
 				rows: [
 					["The editor", "—", "The graph icon", "The graph icon"],
-					["Docs", "The document icon", "The document icon, or `Ctrl` + `K`", "—"],
+					["Docs", "The document icon", "The document icon{{, or `Ctrl` + `K`}}", "—"],
 					["Node Design", "The palette icon", "—", "Not from here"],
 					["Settings", "The gear", "The gear", "The gear"],
 				],

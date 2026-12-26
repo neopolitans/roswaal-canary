@@ -49,7 +49,7 @@ export function controlsPage(): DocPage {
 								rows: [
 									[
 										"`Shift` + `Space`, `F1`",
-										"Find an action: say what you want to do, and press Enter. **Keys** in Settings changes this and every other key",
+										"Find an Action: say what you want to do, and press Enter. **Keys** in Settings changes this and every other key",
 									],
 									["`Ctrl` + `Z`", "Undo"],
 									["`Ctrl` + `Shift` + `Z`, `Ctrl` + `Y`", "Redo"],
@@ -112,7 +112,7 @@ export function controlsPage(): DocPage {
 									["Press and hold empty space, then lift", "Node menu, where you held"],
 									[
 										"Press and hold with two fingers, then lift",
-										"The node picker, as `Ctrl` + right-click opens",
+										"The node picker{{, as `Ctrl` + right-click opens}}",
 									],
 									[
 										"Tap a node in the node picker",
@@ -129,11 +129,11 @@ export function controlsPage(): DocPage {
 									],
 									[
 										"**Undo** and **Redo**, along the bottom or on the side strip",
-										"As `Ctrl` + `Z` and `Ctrl` + `Y` do",
+										"Undo and redo{{, as `Ctrl` + `Z` and `Ctrl` + `Y` do}}",
 									],
 									[
 										"**Add to selection**, along the bottom",
-										"What `Shift` does: on, a tap adds a node to the selection or takes it out, and a held finger's marquee adds what it takes in. Press and hold one of them for a menu for them all. Tap it again to turn it off",
+										"{{What `Shift` does. }}On, a tap adds a node to the selection or takes it out, and a held finger's marquee adds what it takes in. Press and hold one of them for a menu for them all. Tap it again to turn it off",
 									],
 									[
 										"**Align**, **Copy**, **Cut**, **Duplicate**, **Delete**, **Paste**, along the bottom",
@@ -158,7 +158,7 @@ export function controlsPage(): DocPage {
 									],
 									[
 										"The search button beside **Contents**, in these pages",
-										"Search the docs, as `Ctrl` + `K` does",
+										"Search the docs{{, as `Ctrl` + `K` does}}",
 									],
 								],
 							},
@@ -177,10 +177,10 @@ export function controlsPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"Hold `Shift`, `Ctrl` or `Alt` over a graph, a node map or the 3D view, and a row in the " +
+					"{{Hold `Shift`, `Ctrl` or `Alt` over a graph, a node map or the 3D view, and a row in the " +
 					"corner shows what it does there, for the mouse or the pen in use. What is down is lit: " +
 					"keys, a tablet's express keys, a pen's side button. A shortcut shows its name as you " +
-					"press it.",
+					"press it.}}",
 			},
 			{
 				t: "table",
@@ -194,7 +194,7 @@ export function controlsPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"`A` lines a selection up, walking it in the order you picked it. The first node — " +
+					"**Align**{{, or `A`,}} lines a selection up, walking it in the order you picked it. The first node — " +
 					"the **anchor**, drawn with a heavier ring — never moves.",
 			},
 			{
@@ -223,7 +223,7 @@ export function controlsPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"`Ctrl` + `Shift` + `L` lays the graph on screen out along its flow, as an import " +
+					"**Realign**{{, or `Ctrl` + `Shift` + `L`,}} lays the graph on screen out along its flow, as an import " +
 					"lays out a file: each run of steps along a row, its values under the step before, " +
 					"and the graph's start where it was. With several nodes selected, only those move.",
 			},
@@ -273,16 +273,16 @@ export function controlsPage(): DocPage {
 						"Scroll",
 						"Zoom towards the pointer, or pan on a Mac, iPad or Chromebook. **Settings → Canvas → Scrolling** changes it",
 					],
-					["Pinch, or `Ctrl` + scroll", "Zoom, towards the pointer"],
+					["Pinch{{, or `Ctrl` + scroll}}", "Zoom, towards the pointer"],
 					["Scroll sideways", "Pan"],
-					["Middle-drag, or `Alt` + drag", "Pan"],
-					["`Space` + drag, or drag a pen with its side button held", "Pan"],
+					["Middle-drag{{, or `Alt` + drag}}", "Pan"],
+					["{{`Space` + drag, or }}drag a pen with its side button held", "Pan"],
 					[
-						"`Space` + `Ctrl` + drag, or `Ctrl` with a pen's side button",
+						"{{`Space` + `Ctrl` + drag, or `Ctrl` with a pen's side button}}",
 						"Zoom towards where the drag began: up or right is nearer. `Alt` does the same",
 					],
 					["Drag on empty space", "Marquee select"],
-					["`Shift` or `Ctrl` + drag on empty space", "Marquee adds to the selection"],
+					["{{`Shift` or `Ctrl` + drag on empty space}}", "Marquee adds to the selection"],
 					["Click empty space", "Clear the selection"],
 					["Right-click empty space", "Node menu, at the point you clicked"],
 					["**+** and **−** on the side strip, or its slider", "Zoom; **1:1** goes back to 100%"],
@@ -301,8 +301,8 @@ export function controlsPage(): DocPage {
 				head: ["Gesture", "What it does"],
 				rows: [
 					["Drag", "Move it, and everything selected with it"],
-					["`Shift` while dragging", "Snap to the grid; the rest keep their offsets"],
-					["`Shift` or `Ctrl` + click", "Add to or remove from the selection"],
+					["{{`Shift` while dragging}}", "Snap to the grid; the rest keep their offsets"],
+					["{{`Shift` or `Ctrl` + click}}", "Add to or remove from the selection"],
 					["Right-click", "Node menu"],
 					["Double-click a Declare Function, or its **ƒ**", "Open the function's graph"],
 				],
@@ -356,20 +356,20 @@ export function controlsPage(): DocPage {
 					],
 				],
 			},
-			{ t: "h", level: 2, text: "Menus" },
+			{ t: "h", level: 2, text: "Menus", keyed: true },
 			{
 				t: "p",
-				text: "Every menu and dropdown takes the keyboard the same way. The node menu is the one exception: what you type goes into its search, and the arrow keys move through what it finds.",
+				text: "{{Every menu and dropdown takes the keyboard the same way. The node menu is the one exception: what you type goes into its search, and the arrow keys move through what it finds.}}",
 			},
 			{
 				t: "table",
 				head: ["Key", "What it does"],
 				rows: [
-					["`↑`, `↓`", "Move through what can be chosen. Past either end it goes round"],
-					["`Home`, `End`", "The first and the last"],
-					["`Enter` or `Space`", "Choose it"],
-					["`Escape`", "Close the menu, and go back to where you were"],
-					["`Tab`", "Close the menu and move on"],
+					["{{`↑`, `↓`}}", "Move through what can be chosen. Past either end it goes round"],
+					["{{`Home`, `End`}}", "The first and the last"],
+					["{{`Enter` or `Space`}}", "Choose it"],
+					["{{`Escape`}}", "Close the menu, and go back to where you were"],
+					["{{`Tab`}}", "Close the menu and move on"],
 				],
 			},
 			{ t: "h", level: 2, text: "Node Design" },
@@ -382,11 +382,14 @@ export function controlsPage(): DocPage {
 						"Add a pin: the left half an input, the right half an output",
 					],
 					["Click a pin, or its label", "Edit its name, type, default and tooltip"],
-					["`Ctrl` + `S`", "Save the node"],
+					["{{`Ctrl` + `S`}}", "Save the node"],
 					["Right-click the logic canvas", "Add a node to the node's logic"],
-					["`A`, `Ctrl` + `Shift` + `L`", "Align and realign in the logic canvas, as on a graph"],
 					[
-						"`Ctrl` + `C`, `X`, `V`, `D`",
+						"{{`A`, `Ctrl` + `Shift` + `L`}}",
+						"Align and realign in the logic canvas, as on a graph",
+					],
+					[
+						"{{`Ctrl` + `C`, `X`, `V`, `D`}}",
 						"Copy, cut, paste and duplicate in the logic canvas, on the same terms as a graph. Node Inputs and Node Outputs are left out of all four: there is one of each and they are already here",
 					],
 				],
@@ -407,32 +410,32 @@ export function controlsPage(): DocPage {
 						"**ReplicatedStorage** gives Get Service; **Part** gives New Instance, each filled in",
 					],
 					["Drag from a wired input", "Pick that wire up and move it somewhere else"],
-					["`Shift` + click a pin", "Disconnect everything on it"],
+					["{{`Shift` + click a pin}}", "Disconnect everything on it"],
 					["Right-click a pin", "Pin menu — split a struct, promote to a variable"],
-					["`Shift` or `Alt` + click a wire", "Disconnect it"],
+					["{{`Shift` or `Alt` + click a wire}}", "Disconnect it"],
 					["Double-click a wire", "Add a reroute knot where you clicked"],
 				],
 			},
-			{ t: "h", level: 2, text: "Advanced shortcuts" },
+			{ t: "h", level: 2, text: "Advanced shortcuts", keyed: true },
 			{
 				t: "p",
 				text:
-					"Two that are worth knowing and neither of which you need: each is a slower, " +
-					"fuller way of asking something the editor already answers quickly.",
+					"{{Two that are worth knowing and neither of which you need: each is a slower, " +
+					"fuller way of asking something the editor already answers quickly.}}",
 			},
 			{
 				t: "table",
 				head: ["Gesture", "What it does"],
 				rows: [
 					[
-						"`Ctrl` + right-click the canvas",
+						"{{`Ctrl` + right-click the canvas}}",
 						"The **node picker**: the same list as the menu, with each node **drawn** as you walk it. For when you remember the shape rather than the name. Click a node, press **Spawn node**, or drag it onto the graph",
 					],
 					[
-						"`Ctrl` + `K`, in the editor",
+						"{{`Ctrl` + `K`, in the editor}}",
 						"Jump to a documentation page. Pick one and the docs window opens on it",
 					],
-					["`Ctrl` + `K`, in the docs", "The search palette, over the page"],
+					["{{`Ctrl` + `K`, in the docs}}", "The search palette, over the page"],
 				],
 			},
 			{ t: "h", level: 2, text: "Searching" },
@@ -464,7 +467,7 @@ export function controlsPage(): DocPage {
 				t: "table",
 				head: ["Gesture", "What it does"],
 				rows: [
-					["`C`", "A new comment: around the selection, or empty at the pointer"],
+					["{{`C`}}", "A new comment: around the selection, or empty at the pointer"],
 					["Right-click the canvas", "**Add comment**, placed where you clicked"],
 					[
 						"Right-click the canvas, then **Doc comment**",
@@ -476,7 +479,7 @@ export function controlsPage(): DocPage {
 						"The doc comment in the Code panel, read back as you type",
 					],
 					["Drag", "Move it, and the nodes that were inside it when you grabbed it"],
-					["`Ctrl` + `C`", "Copy it, and the nodes it is drawn around"],
+					["{{`Ctrl` + `C`}}", "Copy it, and the nodes it is drawn around"],
 					[
 						"Select it",
 						"Its colour, in the Inspector: eight swatches, or **Another** for any colour",
@@ -495,16 +498,16 @@ export function controlsPage(): DocPage {
 				head: ["Gesture", "What it does"],
 				rows: [
 					["Drag a variable from the panel", "Get Variable"],
-					["`Ctrl` while dropping it", "Set Variable instead"],
-					["Drag a type from the Types list", "Declare Local, or Cast with `Ctrl`"],
+					["{{`Ctrl` while dropping it}}", "Set Variable instead"],
+					["Drag a type from the Types list", "Declare Local{{, or Cast with `Ctrl`}}"],
 					["Drag a file from the project tree", "Offers what can be done with it"],
 					["Double-click a `.nodescript` in the tree", "Open it"],
 					["Double-click an instance in DataModel", "Open it in Properties"],
 					["Drag a property from Properties", "**Get Member** on an Instance node at its path"],
-					["`Ctrl` while dropping it", "**Set Property** instead"],
+					["{{`Ctrl` while dropping it}}", "**Set Property** instead"],
 					[
 						"Drag an attribute from Properties",
-						"**Get Attribute**, or **Set Attribute** with `Ctrl`",
+						"**Get Attribute**{{, or **Set Attribute** with `Ctrl`}}",
 					],
 					[
 						"Drag an instance from DataModel, or its name from Properties",

@@ -161,13 +161,13 @@ export function addUnderSection(name: string): { label: string; entries: AddUnde
 				action: "part",
 			},
 			{
-				label: "Add Instance…",
+				label: "Insert…",
 				icon: "plus",
 				title: `Pick a class to add to ${name}`,
 				action: "class",
 			},
 			{
-				label: "Insert model…",
+				label: "Insert Model…",
 				icon: "folderOpen",
 				title: `A .rbxm or .rbxmx file, in ${name}`,
 				action: "model",

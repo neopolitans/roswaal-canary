@@ -163,7 +163,7 @@ function Finder() {
 				className={cx("find row-sized", hand !== "mouse" && "find--hand")}
 				role="dialog"
 				aria-modal="true"
-				aria-label="Find an action"
+				aria-label="Find an Action"
 			>
 				<div className="find-field">
 					<Icon name="search" size={18} />

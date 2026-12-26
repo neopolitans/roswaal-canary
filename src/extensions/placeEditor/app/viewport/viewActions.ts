@@ -10,7 +10,7 @@
 import { heard, hint, keyFor, withKey } from "../../../../app/actions/keys.js";
 import { PLACE, VIEW } from "../../../../app/actions/place.js";
 import type { IconName } from "../../../../app/icons.jsx";
-import { ifKeyed } from "../../../../app/keyboardHere.js";
+import { ifKeyed, wordsHere } from "../../../../app/keyboardHere.js";
 import type { KeyPress } from "../../../../app/keys.js";
 import { TOOLS, type Tool } from "./tools.js";
 
@@ -87,7 +87,7 @@ const TOOL_HINT: Record<Exclude<Tool, "select">, string> = {
 	move: "drag an arrow to slide what is picked along it",
 	rotate: "drag a ring to turn what is picked about its pivot",
 	scale:
-		"drag a ball to resize: one part along its side, a model or several parts all together; Ctrl or Both sides moves both sides",
+		"drag a ball to resize: one part along its side, a model or several parts all together; {{Ctrl or }}Both Sides moves both sides at once",
 };
 
 const TOOL_ICON: Record<Tool, IconName> = {
@@ -115,7 +115,7 @@ function toolLook(id: Tool, view: ActionView): Look {
 			title: `${label}. Not while Edit Pivot is on: Move's arrows and Rotate's rings move and turn the pivot`,
 			disabled: true,
 		};
-	return { ...look, title: `${withKey(label, key)}: ${TOOL_HINT[id]}` };
+	return { ...look, title: `${withKey(label, key)}: ${wordsHere(TOOL_HINT[id])}` };
 }
 
 /** `look`, greyed with the reason while editing is off or nothing is picked. */
@@ -135,7 +135,7 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 		on: view.boxSelect,
 	}),
 	bothSides: (view) => ({
-		label: "Both sides",
+		label: "Both Sides",
 		icon: "vpBothSides",
 		title: `Scale moves both sides at once${ifKeyed(", as Ctrl does")}`,
 		on: view.scaleBoth,
@@ -160,8 +160,7 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 	}),
 	// Not greyed with editing off: the tree asks to turn it on.
 	insert: () => ({
-		label: "Add Instance",
-		short: "Add",
+		label: "Insert",
 		icon: "plus",
 		title: hint("Add an instance to Workspace, or to what is picked", PLACE.insert),
 	}),
@@ -180,7 +179,7 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 	tile: (view) =>
 		forPicked(
 			{
-				label: "Tiled duplicates",
+				label: "Tile",
 				icon: "tile",
 				title: "Tile what is picked: a line, a grid, stairs or a ring",
 			},
@@ -234,7 +233,7 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 		disabled: !view.editable,
 	}),
 	focus: () => ({ label: "Focus", icon: "locate", title: hint("Frame the selection", VIEW.focus) }),
-	fit: () => ({ label: "Fit all", icon: "fit", title: hint("Frame the whole place", VIEW.fit) }),
+	fit: () => ({ label: "Fit All", icon: "fit", title: hint("Frame the whole place", VIEW.fit) }),
 	isolate: () => ({
 		label: "Isolate",
 		icon: "isolate",
@@ -253,7 +252,7 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 		on: view.propertiesShown,
 	}),
 	stats: (view) => ({
-		label: "Stats overlay",
+		label: "Stats Overlay",
 		icon: "vpProperties",
 		title: hint("Show or hide the stats overlay", VIEW.stats),
 		on: view.statsOverlay,

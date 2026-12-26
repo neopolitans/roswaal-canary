@@ -83,7 +83,7 @@ describe("a graph's name and file, as a script with children", () => {
 	});
 });
 
-describe("New graph, inside a graph", () => {
+describe("New Graph, inside a graph", () => {
 	let parent = "";
 
 	it("makes the graph its folder's init, moves its Luau and meta file, and adds the child", async () => {

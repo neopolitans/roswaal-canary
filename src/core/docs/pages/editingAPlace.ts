@@ -69,8 +69,8 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
-					"`Ctrl` + click, `Cmd` on a Mac, adds an instance to what is picked, or takes it out. `Shift` + click picks every row from the last one you picked, and " +
-					"`Ctrl` + `Shift` + click adds them. On a touch screen, turn " +
+					"{{`Ctrl` + click, `Cmd` on a Mac, adds an instance to what is picked, or takes it out. `Shift` + click picks every row from the last one you picked, and " +
+					"`Ctrl` + `Shift` + click adds them. }}On a touch screen, turn " +
 					"on **Add to selection** beside the filter, and each tap adds a row or takes it out. " +
 					"What is picked here is picked in the 3D view too.",
 			},
@@ -92,7 +92,7 @@ export function editingAPlacePage(): DocPage {
 				text:
 					"Turn on **Settings → Editing places → Enable Place Editing**, or say yes when a change asks, and Properties changes " +
 					"values as well as showing them. Click a value to type over it, tick a box, pick from a " +
-					"list, or pick a colour from its swatch. `Enter` writes it; `Esc` puts it back. A " +
+					"list, or pick a colour from its swatch.{{ `Enter` writes it; `Esc` puts it back.}} A " +
 					"value with a lock is read-only.",
 			},
 			{
@@ -100,8 +100,8 @@ export function editingAPlacePage(): DocPage {
 				text:
 					"A colour's swatch opens Roswaal's colour picker. Pick on the wheel, by name, or by typing " +
 					"numbers, hex or Luau; the button at its top right changes the wheel. The 3D view shows a " +
-					"part's colour as you pick. **Done**, `Enter` or a tap outside writes it, as one step to " +
-					"undo; **Cancel** or `Esc` leaves the colour as it was.",
+					"part's colour as you pick. **Done**{{, `Enter`}} or a tap outside writes it, as one step to " +
+					"undo; **Cancel**{{ or `Esc`}} leaves the colour as it was.",
 			},
 			{
 				t: "p",
@@ -127,12 +127,12 @@ export function editingAPlacePage(): DocPage {
 						"The numbers at a graph's left",
 						"Set the values it shows. **Fit** goes back to all of them.",
 					],
-					["`Delete`", "Deletes the picked one."],
+					["{{`Delete`}}", "Deletes the picked one."],
 					[
 						"Arrow keys",
-						"Move it. In a curve, up and down change its value, and with `Alt` its envelope.",
+						"Move it. In a curve, up and down change its value{{, and with `Alt` its envelope}}.",
 					],
-					["`Shift` or `Ctrl` as you drag", "Finer, or in even steps."],
+					["{{`Shift` or `Ctrl` as you drag}}", "Finer, or in even steps."],
 					["**Reset**", "Back to what a new instance has."],
 				],
 			},
@@ -154,7 +154,7 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
-					"Changes show at once and reach the place file when you save: `Ctrl` + `S`, or **Save** " +
+					"Changes show at once and reach the place file when you save: {{`Ctrl` + `S`, or }}**Save** " +
 					"in the bar. Until then the place's tab has a dot, and closing it or leaving the page " +
 					"asks first. A save keeps a copy of the file as it was in `.roswaal/backups`, unless " +
 					"Roswaal saved it last. If another app saves the file meanwhile, you pick which to keep.",
@@ -197,22 +197,22 @@ export function editingAPlacePage(): DocPage {
 				head: ["Change", "What happens"],
 				rows: [
 					[
-						"Add Instance…",
+						"Insert…",
 						"Pick a class. The new instance is named after it and starts with that class's defaults. With the place's 3D view open, a part or a Model goes in front of the camera",
 					],
 					[
-						"`Ctrl` + `I`, `Cmd` + `I` on a Mac",
-						"Add Instance… under the instance picked, or Workspace with none picked, from DataModel or the 3D view. A part or a Model goes in front of the camera, on a part or Terrain if one is near, kept to the Move snap",
+						"{{`Ctrl` + `I`, `Cmd` + `I` on a Mac}}",
+						"Insert… under the instance picked, or Workspace with none picked, from DataModel or the 3D view. A part or a Model goes in front of the camera, on a part or Terrain if one is near, kept to the Move snap",
 					],
 					[
 						"Rename",
-						"`F2`, from DataModel or the 3D view: type over its name in the row, or in a box over the 3D view where DataModel is not on screen. `Enter` or clicking away writes it, `Esc` leaves it. A service keeps its name",
+						"{{`F2`, from DataModel or the 3D view: }}type over its name in the row, or in a box over the 3D view where DataModel is not on screen. {{`Enter` or }}clicking away writes it{{, `Esc` leaves it}}. A service keeps its name",
 					],
 					[
 						"Duplicate",
-						"A copy of it, or of every one picked, as one step to undo. In Workspace it goes to the nearest clear space straight above the original, within 10 studs, or else on top of it, kept to the Move snap. It has new ids, and references inside it point into it. `Ctrl` + `D`, `Cmd` + `D` on a Mac",
+						"A copy of it, or of every one picked, as one step to undo. In Workspace it goes to the nearest clear space straight above the original, within 10 studs, or else on top of it, kept to the Move snap. It has new ids, and references inside it point into it.{{ `Ctrl` + `D`, `Cmd` + `D` on a Mac}}",
 					],
-					["Duplicate in place", "The same, exactly where the original is"],
+					["Duplicate in Place", "The same, exactly where the original is"],
 					[
 						"Hierarchy › Select Children",
 						"Picks everything directly inside the instance, or inside every one picked, in place of what was picked. All four Hierarchy entries work with editing off",
@@ -225,18 +225,18 @@ export function editingAPlacePage(): DocPage {
 					],
 					[
 						"Group",
-						"Everything picked goes in one new Model, in the nearest instance they are all in. Nothing moves in the world, and links to scripts in it follow. Workspace's own Camera cannot be grouped. One step to undo. `Ctrl` + `G`, `Cmd` + `G` on a Mac",
+						"Everything picked goes in one new Model, in the nearest instance they are all in. Nothing moves in the world, and links to scripts in it follow. Workspace's own Camera cannot be grouped. One step to undo.{{ `Ctrl` + `G`, `Cmd` + `G` on a Mac}}",
 					],
 					[
 						"Group as Folder",
-						"The same, in a Folder. `Ctrl` + `Alt` + `G`, `Cmd` + `Option` + `G` on a Mac",
+						"The same, in a Folder.{{ `Ctrl` + `Alt` + `G`, `Cmd` + `Option` + `G` on a Mac}}",
 					],
 					[
 						"Ungroup",
-						"For Models and Folders: what is in each comes out, and it is removed. What pointed at it points at nothing. `Ctrl` + `U`, `Cmd` + `U` on a Mac",
+						"For Models and Folders: what is in each comes out, and it is removed. What pointed at it points at nothing.{{ `Ctrl` + `U`, `Cmd` + `U` on a Mac}}",
 					],
 					[
-						"Insert model…",
+						"Insert Model…",
 						"Puts a `.rbxm` or `.rbxmx` in the instance. Dragging the file onto its row does the same, and onto the 3D view puts it in Workspace. In Workspace it goes in front of the camera, moved by whole studs; anywhere else it stays where the file has it. Several instances at the file's top come in a Folder",
 					],
 					[
@@ -253,7 +253,7 @@ export function editingAPlacePage(): DocPage {
 					],
 					[
 						"Delete",
-						"It goes, with everything in it, or every one picked goes, as one step to undo. `Delete` does the same, `Backspace` on a Mac. What pointed at it points at nothing. A script a project file writes is unlinked; the file stays",
+						"It goes, with everything in it, or every one picked goes, as one step to undo.{{ `Delete` does the same, `Backspace` on a Mac.}} What pointed at it points at nothing. A script a project file writes is unlinked; the file stays",
 					],
 					["Drag onto another", "It moves there, and links to scripts in it follow"],
 				],
@@ -272,9 +272,9 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
-					"`Ctrl` + `Z` undoes the last change to the place, a deletion included, and `Ctrl` + " +
-					"`Y` redoes it, from the place's tab, DataModel or Properties, saved or not. On a graph " +
-					"they undo the graph. The 3D view's bar has **Undo** and **Redo** too, for a touch screen.",
+					"**Undo**{{, or `Ctrl` + `Z`,}} takes back the last change to the place, a deletion included, and " +
+					"**Redo**{{, or `Ctrl` + `Y`,}} makes it again, from the place's tab, DataModel or Properties, saved or not. On a graph " +
+					"they undo the graph. Both are in the 3D view's bar too.",
 			},
 
 			{ t: "h", level: 2, text: "Roswaal objects" },
@@ -283,7 +283,7 @@ export function editingAPlacePage(): DocPage {
 				text:
 					"On by default, and turned off under **Settings → Experimental → Roswaal objects**. A " +
 					"Roswaal object is an effect Roblox has no class for, such as **SSREffect** or " +
-					"**SketchbookEffect**. In the place file it is a Folder tagged `RoswaalInstance`, so the place opens anywhere, and it is kept as a Folder. Add one with **Add Instance…** on Lighting, under " +
+					"**SketchbookEffect**. In the place file it is a Folder tagged `RoswaalInstance`, so the place opens anywhere, and it is kept as a Folder. Add one with **Insert…** on Lighting, under " +
 					"Lighting and sky, and a **SketchbookStyle** on a part, a Model or clouds. " +
 					"[Roswaal objects](roswaal-objects) has each, its settings, and how a script reads one.",
 			},
@@ -298,10 +298,10 @@ export function editingAPlacePage(): DocPage {
 						"An **Instance** node at the instance's path, cast to its class, wired into **Get Member**, typed as the property is",
 					],
 					[
-						"A property, with `Ctrl` held as you drop",
+						"{{A property, with `Ctrl` held as you drop}}",
 						"The same, into **Set Property**. A read-only property stays a Get Member",
 					],
-					["An attribute", "**Get Attribute**, or **Set Attribute** with `Ctrl`"],
+					["An attribute", "**Get Attribute**{{, or **Set Attribute** with `Ctrl`}}"],
 					["The instance's name", "The Instance node alone"],
 				],
 			},
@@ -340,7 +340,7 @@ export function editingAPlacePage(): DocPage {
 							{
 								t: "graph",
 								script: GUIDE_SCENES.dropPropertySet(),
-								caption: "The same drop with `Ctrl` held: Set Property.",
+								caption: "The same drop{{ with `Ctrl` held}}, for Set Property.",
 							},
 							{
 								t: "code",
@@ -432,7 +432,7 @@ export function editingAPlacePage(): DocPage {
 				t: "p",
 				text:
 					"**Export**, beside Settings in the top bar, takes the project out as a zip, or its " +
-					"place file alone. `Ctrl` + `Shift` + `E` opens it too, and **Project → Export…** is " +
+					"place file alone.{{ `Ctrl` + `Shift` + `E` opens it too, and}} **Project → Export…** is " +
 					"still there. For a project with a place it says what **Add scripts** would write and " +
 					"add before you choose; **Leave as it is** sends the place as it was. The project's " +
 					"own place file is not changed either way. `roswaal export out.rbxl` writes the " +

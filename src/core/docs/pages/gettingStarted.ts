@@ -387,7 +387,7 @@ export function gettingStartedPage(): DocPage {
 					"Every script starts at a red **Script Start** node. Nothing runs without one.",
 					"Right-click the canvas, search for `Print`, and wire Script Start's execution pin into it.",
 					"Type something into the Value pin.",
-					"Press **Compile script**. The generated `.luau` appears in the tree beside it.",
+					"Press **Compile Script**. The generated `.luau` appears in the tree beside it.",
 				],
 			},
 			{

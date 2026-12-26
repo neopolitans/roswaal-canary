@@ -13,8 +13,8 @@ const entry = (label: string): MenuEntry => ({ label });
 
 describe("the sections a menu shows", () => {
 	it("drops entries that do not apply, written `cond && entry`", () => {
-		const shown = shownSections([{ entries: [false, entry("New folder"), null, undefined] }]);
-		expect(shown.map((s) => s.entries.map((e) => e.label))).toEqual([["New folder"]]);
+		const shown = shownSections([{ entries: [false, entry("New Folder"), null, undefined] }]);
+		expect(shown.map((s) => s.entries.map((e) => e.label))).toEqual([["New Folder"]]);
 	});
 
 	it("drops a section left with nothing, so no divider is drawn for it", () => {

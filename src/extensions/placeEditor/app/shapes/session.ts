@@ -606,7 +606,7 @@ export class ShapesSession {
 		const [x, y] = this.onCanvas({ clientX: seen.spot.x, clientY: seen.spot.y });
 		return { ...seen.guide, x, y };
 	}
-	/** The next way the grid faces; false where it is not in hand, and the key is another's. */
+	/** The next way the grid faces; false where it is not in hand. */
 	turnGrid(): boolean {
 		if (!this.grid.on || this.sculpture.tool !== "draw") return false;
 		if (!this.drawing) this.grid.next();

@@ -22,10 +22,11 @@ import { RUNTIME_LABEL, RUNTIME_SUMMARY } from "../nodes/runtimes.js";
 import { metaTags, type SiteBuild } from "../siteMeta.js";
 import { attributionsHtml } from "./attributionsHtml.js";
 import { graphViews } from "./graphViews.js";
-import { escapeHtml, inlineHtml, pagePath } from "./inlineHtml.js";
+import { escapeHtml, inlineHtml, keyedClass, pagePath } from "./inlineHtml.js";
 import { layoutHtml, listedRegions } from "./layouts.js";
 import { FEEDBACK_REPOSITORY, SOURCE_REPOSITORY } from "./links.js";
 import { mapFigure, mapFigureHtml, walkMapHtml } from "./mapFigure.js";
+import { allKeyed, rowKeyed } from "./markup.js";
 import { MOVED_PAGES } from "./moved.js";
 import { nodeCodeHtml } from "./nodeCode.js";
 import { noteHeadHtml } from "./notes.js";
@@ -270,13 +271,13 @@ function renderBlock(
 				? `<span class="badge latest">${escapeHtml(block.badge)}</span>`
 				: "";
 			return block.level === 2
-				? `<h2 id="${headingId(block.text)}">${inline(block.text, up)}${badge}${aside}</h2>`
-				: `<h${block.level}>${inline(block.text, up)}${badge}${aside}</h${block.level}>`;
+				? `<h2 id="${headingId(block.text)}"${keyedClass(block.keyed)}>${inline(block.text, up)}${badge}${aside}</h2>`
+				: `<h${block.level}${keyedClass(block.keyed)}>${inline(block.text, up)}${badge}${aside}</h${block.level}>`;
 		}
 		case "p":
-			return `<p>${inline(block.text, up)}</p>`;
+			return `<p${keyedClass(allKeyed(block.text))}>${inline(block.text, up)}</p>`;
 		case "ul":
-			return `<ul>${block.items.map((i) => `<li>${inline(i, up)}</li>`).join("")}</ul>`;
+			return `<ul>${block.items.map((i) => `<li${keyedClass(allKeyed(i))}>${inline(i, up)}</li>`).join("")}</ul>`;
 		case "ol":
 			return `<ol>${block.items.map((i) => `<li>${inline(i, up)}</li>`).join("")}</ol>`;
 		case "code": {
@@ -303,7 +304,7 @@ function renderBlock(
 			const rows = block.rows
 				.map(
 					(row) =>
-						`<tr>${row
+						`<tr${keyedClass(rowKeyed(row))}>${row
 							.map(
 								(c, j) =>
 									`<td>${j === block.types ? typeCellHtml(c, options.toolbars?.pinColor) : inline(c, up)}</td>`,
@@ -312,7 +313,8 @@ function renderBlock(
 				)
 				.join("");
 			const bare = block.head ? "" : " bare";
-			return `<div class="docs-table${bare}"><table>${head}<tbody>${rows}</tbody></table></div>`;
+			const keyed = block.rows.length > 0 && block.rows.every(rowKeyed) ? " docs-keyed" : "";
+			return `<div class="docs-table${bare}${keyed}"><table>${head}<tbody>${rows}</tbody></table></div>`;
 		}
 		case "tags":
 			// `tag-` prefixed, because a bare modifier class collides in a
@@ -787,7 +789,7 @@ function renderOutline(page: DocPage, options: RenderOptions): string {
 	const links = headings
 		.map(
 			(h, i) =>
-				`<a class="docs-toc-link${i === 0 ? " on" : ""}" href="#${headingId(h.text)}">${escapeHtml(h.text)}</a>`,
+				`<a class="docs-toc-link${i === 0 ? " on" : ""}${h.keyed ? " docs-keyed" : ""}" href="#${headingId(h.text)}">${escapeHtml(h.text)}</a>`,
 		)
 		.join("");
 	// A card, as in the Docs window: its title bar names the section being

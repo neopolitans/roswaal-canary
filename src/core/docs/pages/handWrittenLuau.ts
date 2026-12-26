@@ -127,12 +127,15 @@ export function handWrittenLuauPage({ registry }: PageContext): DocPage {
 				head: ["", "What it does"],
 				rows: [
 					["Typing", "Applied to the node once you pause, and at once when you click away"],
-					["`Ctrl` + `Z` in the code", "The code's own undo, a keystroke at a time"],
-					["`Ctrl` + `Z` on the graph", "Undoes a pause's worth of typing, and the panel follows"],
+					["{{`Ctrl` + `Z` in the code}}", "The code's own undo, a keystroke at a time"],
+					[
+						"{{`Ctrl` + `Z` on the graph}}",
+						"Undoes a pause's worth of typing, and the panel follows",
+					],
 					["**Go to node**", "Selects the node on the graph and brings it into view"],
 					[
-						"**Full view**, or `Ctrl` + `Shift` + `Enter`",
-						"The code over the graph, the side panels kept. `Esc` or the same keys go back",
+						"**Full view**{{, or `Ctrl` + `Shift` + `Enter`}}",
+						"The code over the graph, the side panels kept.{{ `Esc` or the same keys go back}}",
 					],
 					[
 						"Drag from Variables",

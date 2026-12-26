@@ -402,7 +402,7 @@ export function ProjectBar(props: ProjectBarProps) {
 											content: mode,
 											entries: [
 												{
-													label: "Compile project",
+													label: "Compile Project",
 													icon: "build",
 													disabled: props.busy !== null,
 													run: props.onCompileProject,
@@ -418,8 +418,8 @@ export function ProjectBar(props: ProjectBarProps) {
 								{
 									entries: [
 										{ label: "Refresh", icon: "refresh", run: props.onRefresh },
-										scripting && { label: "New graph", icon: "newFile", run: props.onNewGraph },
-										scripting && { label: "New node map", icon: "map", run: props.onNewMap },
+										scripting && { label: "New Graph", icon: "newFile", run: props.onNewGraph },
+										scripting && { label: "New Node Map", icon: "map", run: props.onNewMap },
 									],
 								},
 								{
@@ -446,13 +446,13 @@ export function ProjectBar(props: ProjectBarProps) {
 							<span className="divider" />
 							<button
 								className="tb with-icon tb-collapsible"
-								title="Compile project — every graph and node map in the project"
+								title="Compile Project — every graph and node map in the project"
 								disabled={props.busy !== null}
 								onClick={props.onCompileProject}
 							>
 								{/* Drawn only where the row is short of room: see `tb-collapsible`. */}
 								<Icon name="build" size={15} className="tb-icon-when-narrow" />
-								<span className="tb-label">Compile project</span>
+								<span className="tb-label">Compile Project</span>
 							</button>
 							{props.action}
 						</ToolGroup>
@@ -583,12 +583,12 @@ function BuildGroup({
 				<button
 					type="button"
 					className="tb primary with-icon"
-					title={hint("Compile script — this graph has changes not compiled yet", GRAPH.compile)}
+					title={hint("Compile Script — this graph has changes not compiled yet", GRAPH.compile)}
 					disabled={!state.canCompile || busy !== null}
 					onClick={state.onCompileScript}
 				>
 					<Icon name="codeBlocks" size={15} />
-					<span className="tb-label">Compile script</span>
+					<span className="tb-label">Compile Script</span>
 					<span className="build-dot" aria-label="Changes not compiled yet" />
 				</button>
 			);
@@ -625,20 +625,20 @@ function BuildGroup({
 			<MenuButton
 				label={null}
 				className="icon-only build-more"
-				title="Compile script, Compile project, Dynamic or Manual, Export"
+				title="Compile Script, Compile Project, Dynamic or Manual, Export"
 				align="end"
 				sections={[
 					{
 						entries: [
 							state.graph && {
-								label: "Compile script",
+								label: "Compile Script",
 								icon: "codeBlocks",
 								hint: touch ? "this graph" : keyFor(GRAPH.compile),
 								disabled: !state.canCompile || busy !== null,
 								run: state.onCompileScript,
 							},
 							{
-								label: "Compile project",
+								label: "Compile Project",
 								icon: "folderCode",
 								hint: touch ? "every graph and map" : undefined,
 								disabled: busy !== null,
@@ -808,14 +808,14 @@ export function DocumentAction({
 						: "No changes to save"
 					: kind === "map"
 						? hint("Write project file — the Rojo project this map describes", GRAPH.compile)
-						: hint("Compile script — just this document", GRAPH.compile)
+						: hint("Compile Script — just this document", GRAPH.compile)
 			}
 			disabled={!hasPath || busy !== null}
 			onClick={onCompile}
 		>
 			<Icon name={saves ? "save" : "build"} size={15} />
 			<span className="tb-label">
-				{saves ? "Save" : kind === "map" ? "Write project file" : "Compile script"}
+				{saves ? "Save" : kind === "map" ? "Write project file" : "Compile Script"}
 			</span>
 		</button>
 	);

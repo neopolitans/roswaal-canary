@@ -14993,6 +14993,11 @@ button.tb.danger {
 
 /* The reader's own screen's tab, marked so the page opening on a tab that is
    not the first one explains itself. */
+/* Words about keys, for a reader with none: docsDevice.ts. */
+:root[data-docs-device="phone"]:not([data-keyboard="here"]) .docs-keyed {
+	display: none;
+}
+
 .docs-tab-here {
 	margin-left: 6px;
 	font-size: var(--text-xs);
@@ -27650,6 +27655,12 @@ textarea.tb:where(:disabled) {
 	--vp-row: 36px;
 }
 
+/* In the room between the panels: barRoom.ts. */
+.vp-dock--next[data-room] {
+	left: calc(50% + var(--vp-shift, 0px));
+	max-width: var(--vp-free, calc(100% - var(--edge) * 2));
+}
+
 .vp-dock--finger {
 	--vp-row: 44px;
 }
@@ -27877,6 +27888,71 @@ textarea.tb:where(:disabled) {
 .vp-bar--next .vp-tile {
 	min-width: 60px;
 	height: 46px;
+}
+
+/* Short of room between the panels: tiles as wide as their words, then glyphs
+   alone, their names in their hints. */
+.vp-dock:is([data-room="snug"], [data-room="glyphs"]) .vp-bar--next {
+	gap: 8px;
+}
+
+.vp-dock:is([data-room="snug"], [data-room="glyphs"]) .vp-bar--next .vp-tile {
+	min-width: 48px;
+	padding-inline: 4px;
+}
+
+.vp-dock[data-room="glyphs"] .vp-bar--next .vp-tile {
+	min-width: 40px;
+	width: 40px;
+	height: 40px;
+	padding: 0;
+}
+
+.vp-dock[data-room="glyphs"]:not(.vp-dock--finger) .vp-bar--next .vp-tile-label {
+	display: none;
+}
+
+.vp-num-icon {
+	display: none;
+}
+
+/* The row's chips keep their widths, and what is picked gives way. */
+.vp-dock[data-row] > .vp-row > * {
+	flex: none;
+}
+
+.vp-dock[data-row] > .vp-row > :is(.vp-picked, .vp-hand) {
+	flex: 0 1 auto;
+	min-width: min(140px, 100%);
+}
+
+.vp-dock:is([data-row="snug"], [data-row="glyphs"], [data-row="lines"]) > .vp-row {
+	gap: 6px;
+}
+
+.vp-dock:is([data-row="snug"], [data-row="glyphs"], [data-row="lines"]) .vp-row :is(.vp-chip, .vp-snap):not(.vp-num, .vp-dyes) {
+	gap: 6px;
+	padding-inline: 8px;
+}
+
+.vp-dock:is([data-row="snug"], [data-row="glyphs"], [data-row="lines"]) .vp-num :is(.num-field, .vp-num-typed) {
+	width: 84px;
+}
+
+.vp-dock:is([data-row="snug"], [data-row="glyphs"], [data-row="lines"]) .vp-pick {
+	max-width: 150px;
+}
+
+.vp-dock:is([data-row="glyphs"], [data-row="lines"]) .vp-num-icon {
+	display: block;
+}
+
+.vp-dock:is([data-row="glyphs"], [data-row="lines"]) :is(.vp-num-icon + .vp-num-name, .vp-dye-last) {
+	display: none;
+}
+
+.vp-dock[data-row="lines"] > .vp-row {
+	flex-wrap: wrap;
 }
 
 /* A finger's tiles: 44 points and icons alone, whatever the window's width. */

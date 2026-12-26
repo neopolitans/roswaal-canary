@@ -119,7 +119,7 @@ describe("what the file keeps", () => {
 				h: 120,
 				color: "#5f8f6a",
 				title: "Shared",
-				note: "Both sides.",
+				note: "Both Sides.",
 			},
 		];
 		const saved = JSON.parse(serialiseMap(map));

@@ -148,7 +148,7 @@ export function wiresAndPinsPage({ registry }: PageContext): DocPage {
 						"Drop it on empty space",
 						"The node menu, showing only nodes that can take it, those of exactly its type first. Picking one connects it",
 					],
-					["`Ctrl` + drop it on empty space", "The node picker, and the same connection"],
+					["{{`Ctrl` + drop it on empty space}}", "The node picker, and the same connection"],
 					[
 						"Drop a wired execution output on empty space",
 						"The new node goes in between: the step leads into it, and it leads on to the next one, from Then 0 on a Sequence and Completed on a loop",
@@ -162,11 +162,11 @@ export function wiresAndPinsPage({ registry }: PageContext): DocPage {
 						"Drop a wire picked up off a data input on empty space",
 						"The new node goes in between: the value feeds it, and it feeds the input. Nodes that fit both ends come first",
 					],
-					["`Shift` + click a pin", "Disconnect everything on it"],
-					["`Shift` or `Alt` + click a wire", "Disconnect it"],
+					["{{`Shift` + click a pin}}", "Disconnect everything on it"],
+					["{{`Shift` or `Alt` + click a wire}}", "Disconnect it"],
 					[
 						"Click a Class Name",
-						"The class picker: type to search, `↑` `↓` to move, `Enter` to take it, `Esc` to leave. A name it does not hold is taken on `Enter` anyway",
+						"The class picker: type to search{{, `↑` `↓` to move, `Enter` to take it, `Esc` to leave. A name it does not hold is taken on `Enter` anyway}}",
 					],
 					["Double-click a wire", "Add a reroute knot"],
 					["Right-click a pin", "The pin menu"],
@@ -186,7 +186,7 @@ export function wiresAndPinsPage({ registry }: PageContext): DocPage {
 				text:
 					"Double-click a wire to put a knot in it, then drag the knot to route the wire where " +
 					"you want it. A knot compiles to nothing. It takes the type of whatever is wired " +
-					"into it, and changes when that does. `Shift` or `Ctrl` + click a knot to select it.",
+					"into it, and changes when that does.{{ `Shift` or `Ctrl` + click a knot to select it.}}",
 			},
 			{
 				t: "graph",
@@ -210,7 +210,7 @@ export function wiresAndPinsPage({ registry }: PageContext): DocPage {
 						"One pin per component, on a `Vector2`, `Vector3`, `CFrame`, `Color3`, `UDim` or `UDim2` input or output. `CFrame` splits three ways: position and rotation, position and axes, or 12 numbers",
 					],
 					["Recombine Struct Pin", "On a component. Puts the pin back together"],
-					["Break Link", "Disconnect the pin, the same as `Shift` + click"],
+					["Break Link", "Disconnect the pin{{, the same as `Shift` + click}}"],
 				],
 			},
 			{

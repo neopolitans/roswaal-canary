@@ -145,7 +145,7 @@ export function StatsOverlay({ controller }: { controller: ViewportController })
 	};
 
 	return (
-		<section className="vp-stats" aria-label="Stats overlay">
+		<section className="vp-stats" aria-label="Stats Overlay">
 			<div className="vp-stats-head">
 				<span className="vp-stats-title">Stats</span>
 				{rec && (

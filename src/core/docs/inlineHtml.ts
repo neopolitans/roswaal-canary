@@ -8,7 +8,7 @@
  * page link carries its slug, for a window to follow without loading a file.
  */
 
-import { isPageLink, parseInline } from "./markup.js";
+import { type Inline, isPageLink, parseInline } from "./markup.js";
 import { currentSlug } from "./moved.js";
 
 export function escapeHtml(text: string): string {
@@ -32,30 +32,35 @@ export function pagePath(slug: string): string {
 
 /** Inline markup as HTML. `pageHref` says where a page of these docs is. */
 export function inlineHtml(text: string, pageHref: (slug: string) => string): string {
-	return parseInline(text)
-		.map((run) => {
-			const body = escapeHtml(run.text);
-			switch (run.t) {
-				case "text":
-					return body;
-				case "code":
-					return `<code>${body}</code>`;
-				case "strong": {
-					const kw = keywordStrength(run.text);
-					return kw ? `<span class="kw kw-${kw}">${body}</span>` : `<strong>${body}</strong>`;
-				}
-				case "em":
-					return `<em>${body}</em>`;
-				case "link":
-					// Another page of these docs is a file beside this one; written
-					// as its bare slug, it resolved to an address that did not exist.
-					return isPageLink(run.href)
-						? `<a href="${escapeHtml(pageHref(run.href))}" data-doc-slug="${escapeHtml(currentSlug(run.href))}">${body}</a>`
-						: `<a href="${escapeHtml(run.href)}" rel="noreferrer noopener">${body}</a>`;
+	const tag = (run: Inline): string => {
+		const body = escapeHtml(run.text);
+		switch (run.t) {
+			case "text":
+				return body;
+			case "code":
+				return `<code>${body}</code>`;
+			case "strong": {
+				const kw = keywordStrength(run.text);
+				return kw ? `<span class="kw kw-${kw}">${body}</span>` : `<strong>${body}</strong>`;
 			}
-		})
+			case "em":
+				return `<em>${body}</em>`;
+			case "link":
+				// Another page of these docs is a file beside this one; written
+				// as its bare slug, it resolved to an address that did not exist.
+				return isPageLink(run.href)
+					? `<a href="${escapeHtml(pageHref(run.href))}" data-doc-slug="${escapeHtml(currentSlug(run.href))}">${body}</a>`
+					: `<a href="${escapeHtml(run.href)}" rel="noreferrer noopener">${body}</a>`;
+		}
+	};
+	return parseInline(text)
+		.map((run) => (run.keyed ? `<span class="docs-keyed">${tag(run)}</span>` : tag(run)))
 		.join("");
 }
+
+/** The class of a block that is about keys alone, as an attribute. */
+export const keyedClass = (keyed: boolean | undefined): string =>
+	keyed ? ' class="docs-keyed"' : "";
 
 /**
  * The key words of RFC 2119, by how hard they bind: a requirement, a

@@ -174,8 +174,8 @@ function Actions({ from, onSay }: { from: Where; onSay: (text: string) => void }
 					<input
 						type="search"
 						value={byKey ? "" : text}
-						placeholder={byKey === "" ? "Press it now" : "Find an action"}
-						aria-label="Find an action"
+						placeholder={byKey === "" ? "Press it now" : "Find an Action"}
+						aria-label="Find an Action"
 						spellCheck={false}
 						onChange={(e) => {
 							setText(e.target.value);

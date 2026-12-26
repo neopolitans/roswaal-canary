@@ -79,14 +79,14 @@ export const GRAPH = {
 		paste: { name: "Paste", icon: "paste", keys: ["Ctrl+V"], loose: ["shift"] },
 		undo: HISTORY.undo,
 		compile: {
-			name: "Compile script",
+			name: "Compile Script",
 			icon: "build",
 			words: ["compile", "build", "make the code", "write the Luau"],
 			keys: ["Ctrl+S"],
 			loose: ["shift"],
 		},
 		selectAll: {
-			name: "Select everything",
+			name: "Select Everything",
 			icon: "selectAdd",
 			words: ["select all", "all"],
 			keys: ["Ctrl+A"],
@@ -132,7 +132,7 @@ export const MAP = actions("map", {
 	},
 	undo: HISTORY.undo,
 	selectAll: {
-		name: "Select everything",
+		name: "Select Everything",
 		icon: "selectAdd",
 		words: ["select all", "all"],
 		keys: ["Ctrl+A"],

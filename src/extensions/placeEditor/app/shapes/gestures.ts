@@ -37,6 +37,7 @@ export type ShapeKey =
 	| "colour"
 	| "loop"
 	| "grid"
+	| "nextPlane"
 	| "square"
 	| "bare"
 	| "narrower"

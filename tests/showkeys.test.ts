@@ -240,7 +240,7 @@ describe("the 3D view's keys, put to the view", () => {
 		"Edit Pivot": ["pivot"],
 		"Put Edit Pivot down": ["pivot"],
 		"Object or world axes": ["space"],
-		"Stats overlay": ["stats"],
+		"Stats Overlay": ["stats"],
 		"Turn it": ["turn R"],
 		"Tilt it": ["turn T"],
 		"Put it back": ["back"],
@@ -254,7 +254,7 @@ describe("the 3D view's keys, put to the view", () => {
 		"Undo",
 		"Redo",
 		"Save the place",
-		"Add Instance",
+		"Insert",
 		"Rename",
 		"Delete",
 	];
@@ -354,7 +354,7 @@ describe("what a graph and a node map say", () => {
 		expect(keys({ locked: true, selected: 2, undoes: true }).sort()).toEqual([
 			"Copy",
 			"Preview Luau",
-			"Select everything",
+			"Select Everything",
 		]);
 		expect(keys({ logic: true, selected: 2 })).not.toContain("Compile");
 	});

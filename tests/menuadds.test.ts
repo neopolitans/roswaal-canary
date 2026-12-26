@@ -1,6 +1,6 @@
 /**
  * The 3D view's menu for what is picked adds in it (viewMenu.ts): Add Part,
- * Add Instance… and Insert model… under "Add to" and its name, in the picked instance
+ * Insert… and Insert model… under "Add to" and its name, in the picked instance
  * the press was on, where the press was. DataModel's tree adds them as the
  * menu on empty space's are: asking to turn editing on first, one step to
  * undo, and picking what it made.
@@ -81,8 +81,8 @@ describe("what the menu adds in", () => {
 		expect(section.label).toBe("Add to Car");
 		expect(section.entries.map((e) => [e.label, e.action])).toEqual([
 			["Add Part", "part"],
-			["Add Instance…", "class"],
-			["Insert model…", "model"],
+			["Insert…", "class"],
+			["Insert Model…", "model"],
 		]);
 		const space = source("../src/extensions/placeEditor/app/Viewport.tsx");
 		const spaceMenu = space.slice(
@@ -124,7 +124,7 @@ describe("the menu's Add section", () => {
 			"const under = ask?.under ? placeUnder(ask.under, held) : undefined;",
 		);
 		expect(handler).toMatch(/const parent =\n\t+under \?\?/);
-		// Add Part through addClass, whose begin() asks with editing off; Add Instance… opens the picker after begin().
+		// Add Part through addClass, whose begin() asks with editing off; Insert… opens the picker after begin().
 		expect(handler).toMatch(/void addClass\(held, parent, ask\.className, ask\.aim\);/);
 		expect(handler).toMatch(/if \(editable\) open\(\);\n\t+else\n\t+void begin\(\)\.then/);
 		expect(tree.slice(tree.indexOf("const addClass = async"))).toMatch(

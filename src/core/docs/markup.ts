@@ -15,12 +15,24 @@ import { TAG_LABELS } from "./releaseTags.js";
 import type { Block } from "./site.js";
 import { legendOf } from "./toolbars.js";
 
-export type Inline =
+export type Inline = (
 	| { t: "text"; text: string }
 	| { t: "code"; text: string }
 	| { t: "strong"; text: string }
 	| { t: "em"; text: string }
-	| { t: "link"; text: string; href: string };
+	| { t: "link"; text: string; href: string }
+) & {
+	/** Of use with a keyboard alone: see `KEYED`. */
+	keyed?: true;
+};
+
+/**
+ * `{{, or `Ctrl` + `S`}}`: words about keys, which a phone's reader is not
+ * shown. Every renderer writes them with the class `docs-keyed`, and the
+ * stylesheet leaves them out by the device the page is read for
+ * (`docsDevice.ts`). What is left has to read well by itself.
+ */
+const KEYED = /\{\{([\s\S]*?)\}\}/g;
 
 const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*]+\*)|(\[[^\]]+\]\([^)]+\))/g;
 
@@ -30,6 +42,26 @@ const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*]+\*)|(\[[^\]]+\]\([^)]+\))/g;
  * all call this rather than each running their own regexes.
  */
 export function parseInline(text: string): Inline[] {
+	if (!text.includes("{{")) return runsOf(text);
+	const out: Inline[] = [];
+	let last = 0;
+	for (const match of text.matchAll(KEYED)) {
+		out.push(...runsOf(text.slice(last, match.index)));
+		for (const run of runsOf(match[1]!)) out.push({ ...run, keyed: true });
+		last = match.index + match[0].length;
+	}
+	out.push(...runsOf(text.slice(last)));
+	return out;
+}
+
+/** Whether all a line says is about keys, so that a phone has nothing of it. */
+export const allKeyed = (text: string): boolean =>
+	text.includes("{{") && parseInline(text).every((run) => run.keyed || !run.text.trim());
+
+/** Whether a table's row is about keys: what to do is, or what it is done with. */
+export const rowKeyed = (row: readonly string[]): boolean => row.some(allKeyed);
+
+function runsOf(text: string): Inline[] {
 	const out: Inline[] = [];
 	let last = 0;
 

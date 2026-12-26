@@ -167,6 +167,23 @@ export function controlsPage(): DocPage {
 					},
 				],
 			},
+			{ t: "h", level: 2, text: "Show keys" },
+			{
+				t: "p",
+				text:
+					"Hold `Shift`, `Ctrl` or `Alt` over a graph, a node map or the 3D view, and a row in the " +
+					"corner shows what it does there, for the mouse or the pen in use. What is down is lit: " +
+					"keys, a tablet's express keys, a pen's side button. A shortcut shows its name as you " +
+					"press it.",
+			},
+			{
+				t: "table",
+				head: ["Press", "What it does"],
+				rows: [
+					["`?`, or **Show keys** in Roswaal's menu", "Shows them all the time, or as before"],
+					["**Settings → Workspace → Show keys**", "Off, While held or Always, and which corner"],
+				],
+			},
 			{ t: "h", level: 2, text: "Aligning" },
 			{
 				t: "p",

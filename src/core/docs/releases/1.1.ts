@@ -22,6 +22,7 @@ export const RELEASES_1_1: Release[] = [
 			"**Isolate**, in the menu of anything in a place or on `/`: only what is picked, in plain grey on an alignment grid, with its size in studs. Every tool works on it there. `Esc` or **Back to the place** leaves.",
 			"Isolated and looked at straight along an axis, a piece is drawn flat, with the grid behind it.",
 			"Tiled duplicates has an **Isolate** button: the piece and its copies alone, each in its cell.",
+			"**Show keys**: hold a key and a row in the corner shows what it does with the mouse or pen there. `?` shows them all the time. Settings › Workspace › Show keys.",
 		],
 		changed: [
 			"Undoing or redoing a property shows in the 3D view as you press.",

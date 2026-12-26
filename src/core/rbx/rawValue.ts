@@ -114,11 +114,45 @@ export interface RawItem {
  */
 export type RawPointer = { local: number } | { at: number } | null;
 
-/** The tree under `root`, parents first, pointing outside it by `indexOf`. */
+/** Many instances of a tree as one entry of its list, each still counted in it. See `rawPieces.ts`. */
+export interface RawPacked {
+	parent: number;
+}
+
+/**
+ * The children of `inst`, whose place in the list is `at`, that go as one
+ * entry: `count` of them from the one numbered `from`, none with anything in it.
+ */
+export type RawPacker = (
+	inst: RbxInstance,
+	at: number,
+	pointer: (inst: RbxInstance) => RawPointer,
+) => { from: number; count: number; entry: RawPacked }[];
+
+export interface RawUnpacker {
+	/** How many instances an entry is; null for one that is an instance of its own. */
+	count: (entry: object) => number | null;
+	parts: (entry: object, pointed: (pointer: Raw) => unknown) => RbxInstance[];
+}
+
+/**
+ * The tree under `root`, parents first, pointing outside it by `indexOf`.
+ * `pack` says which of it go as one entry.
+ */
 export function encodeTree(
 	root: RbxInstance,
 	indexOf: (inst: RbxInstance) => number | undefined,
-): RawItem[] {
+): RawItem[];
+export function encodeTree(
+	root: RbxInstance,
+	indexOf: (inst: RbxInstance) => number | undefined,
+	pack: RawPacker,
+): (RawItem | RawPacked)[];
+export function encodeTree(
+	root: RbxInstance,
+	indexOf: (inst: RbxInstance) => number | undefined,
+	pack?: RawPacker,
+): (RawItem | RawPacked)[] {
 	const list = [...walk([root])];
 	const local = new Map(list.map((inst, k) => [inst, k]));
 	const pointer = (inst: RbxInstance): RawPointer => {
@@ -127,34 +161,73 @@ export function encodeTree(
 		const at = indexOf(inst);
 		return at === undefined ? null : { at };
 	};
-	return list.map((inst) => {
+	const packed = new Map<RbxInstance, { count: number; entry: RawPacked }>();
+	if (pack)
+		list.forEach((inst, k) => {
+			for (const { from, count, entry } of pack(inst, k, pointer))
+				packed.set(inst.children[from], { count, entry });
+		});
+	const items: (RawItem | RawPacked)[] = [];
+	for (let k = 0; k < list.length; k++) {
+		const inst = list[k];
+		const run = packed.get(inst);
+		if (run) {
+			items.push(run.entry);
+			k += run.count - 1;
+			continue;
+		}
 		const props: Record<string, RawProp> = {};
 		for (const [name, prop] of inst.props)
 			props[name] = { type: prop.type, value: encodeRaw(prop.value, pointer) };
-		return {
+		items.push({
 			className: inst.className,
 			parent: inst === root ? -1 : local.get(inst.parent!)!,
 			props,
-		};
-	});
+		});
+	}
+	return items;
 }
 
 /**
  * The tree `items` describes, apart from any place: what it points at outside
  * itself as `outside` gives each index. Throws on a list `encodeTree` would
- * not have made.
+ * not have made. `unpack` is for entries that are many instances.
  */
-export function decodeTree(items: unknown, outside: (index: number) => unknown): RbxInstance {
+export function decodeTree(
+	items: unknown,
+	outside: (index: number) => unknown,
+	unpack?: RawUnpacker,
+): RbxInstance {
 	if (!Array.isArray(items) || items.length === 0) throw new Error("no instances");
-	const list: RbxInstance[] = items.map((item: unknown, k) => {
-		const { className, parent, props } = (item ?? {}) as Partial<RawItem>;
-		if (typeof className !== "string" || className === "") throw new Error("an instance's class");
-		const top = k === 0;
-		if (typeof parent !== "number" || (top ? parent !== -1 : !(parent >= 0 && parent < k)))
-			throw new Error("an instance's parent");
-		if (typeof props !== "object" || props === null) throw new Error("an instance's values");
-		return { className, name: "", parent: null, children: [], props: new Map(), service: false };
+	const blank = (className: string): RbxInstance => ({
+		className,
+		name: "",
+		parent: null,
+		children: [],
+		props: new Map(),
+		service: false,
 	});
+	const list: RbxInstance[] = [];
+	/** Where in the list each entry starts. */
+	const starts: number[] = [];
+	for (const item of items as unknown[]) {
+		const { className, parent, props } = (item ?? {}) as Partial<RawItem>;
+		const k = starts.push(list.length) - 1;
+		if (
+			typeof parent !== "number" ||
+			(k === 0 ? parent !== -1 : !(parent >= 0 && list[parent] !== undefined))
+		)
+			throw new Error("an instance's parent");
+		const many = k > 0 && unpack ? unpack.count(item as object) : null;
+		if (many !== null) {
+			// Filled in below: what is pointed at is one of these.
+			for (let i = 0; i < many; i++) list.push(blank(""));
+			continue;
+		}
+		if (typeof className !== "string" || className === "") throw new Error("an instance's class");
+		if (typeof props !== "object" || props === null) throw new Error("an instance's values");
+		list.push(blank(className));
+	}
 	const pointed = (p: Raw): unknown => {
 		if (p === null) return null;
 		const { local, at } = p as { local?: unknown; at?: unknown };
@@ -162,8 +235,16 @@ export function decodeTree(items: unknown, outside: (index: number) => unknown):
 		if (typeof at === "number" && Number.isInteger(at)) return outside(at);
 		throw new Error("a reference");
 	};
-	(items as RawItem[]).forEach((item, k) => {
-		const inst = list[k];
+	(items as (RawItem | RawPacked)[]).forEach((item, k) => {
+		const inst = list[starts[k]];
+		if (!("props" in item)) {
+			const parent = list[item.parent];
+			unpack?.parts(item, pointed).forEach((part, i) => {
+				const one = Object.assign(list[starts[k] + i], part, { parent });
+				parent.children.push(one);
+			});
+			return;
+		}
 		if (k > 0) {
 			inst.parent = list[item.parent];
 			inst.parent.children.push(inst);

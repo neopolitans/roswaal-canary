@@ -48,6 +48,10 @@ export interface Arrange<T> {
 	removes: T[];
 	/** References elsewhere a removal cleared: each holder's property, at what in `makes`. */
 	repoint?: { holder: T; prop: string; target: RbxInstance }[];
+	/** The trees are new to the place, as a restore's that is `fresh` is. */
+	fresh?: true;
+	/** Of those taken out, which of `makes` each gives way to: what pointed at it points at that. */
+	inPlaceOf?: { was: T; made: number }[];
 }
 
 /** An arrange as it was made on the document. */

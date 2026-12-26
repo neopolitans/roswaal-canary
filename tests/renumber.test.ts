@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { renumber } from "../src/app/PlaceBrowser.jsx";
+import { renumber } from "../src/app/placeFollow.js";
 
 type Row = [number, string, number, number];
 

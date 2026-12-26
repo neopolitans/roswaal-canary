@@ -157,3 +157,146 @@ export function sameNumbers(a: Nodes, b: Nodes): boolean {
 	}
 	return true;
 }
+
+// -- by name, where no change says ------------------------------------------------
+
+/** Each node's path, names from the service down, as one key. */
+function pathKeys(nodes: readonly [number, string, number, number][]): string[] {
+	const keys: string[] = [];
+	nodes.forEach(([, name, parent], i) => {
+		keys[i] = parent < 0 ? name : `${keys[parent]}\0${name}`;
+	});
+	return keys;
+}
+
+/**
+ * Indices in an old outline, as the same instances' in a new one: by path,
+ * and through a rename, so what was open stays open and the selection stays
+ * on what was selected though a new name sorts it elsewhere.
+ *
+ * Siblings of one name are told apart by their order among themselves: by
+ * path alone, an edit to the second "Part" in a folder moved the selection to
+ * the first (the author, 16 Dec 2026). An edit that leaves every name and
+ * parent where it was, as a property's does, leaves every index as it was.
+ */
+export function renumber(
+	before: readonly [number, string, number, number][],
+	after: readonly [number, string, number, number][],
+	rename: { from: string[]; to: string[] } | undefined,
+): (index: number) => number | undefined {
+	if (!rename && sameTree(before, after))
+		return (index) => (index >= 0 && index < after.length ? index : undefined);
+	const old = pathKeys(before);
+	const oldNth = nthKeys(old);
+	const first = new Map<string, number>();
+	const now = new Map<string, number>();
+	const afterKeys = pathKeys(after);
+	nthKeys(afterKeys).forEach((key, i) => {
+		now.set(key, i);
+		if (!first.has(afterKeys[i])) first.set(afterKeys[i], i);
+	});
+	const from = rename?.from.join("\0");
+	const to = rename?.to.join("\0");
+	return (index) => {
+		const key = old[index];
+		if (key === undefined) return undefined;
+		if (from !== undefined && to !== undefined && (key === from || key.startsWith(`${from}\0`)))
+			return first.get(to + key.slice(from.length));
+		return now.get(oldNth[index]) ?? first.get(key);
+	};
+}
+
+/** Whether two outlines hold the same names under the same parents, in the same order. */
+function sameTree(
+	a: readonly [number, string, number, number][],
+	b: readonly [number, string, number, number][],
+): boolean {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) if (a[i][1] !== b[i][1] || a[i][2] !== b[i][2]) return false;
+	return true;
+}
+
+/** Each path key with how many came before it: the second "Part" in a folder is `…Part#1`. */
+function nthKeys(keys: readonly string[]): string[] {
+	const seen = new Map<string, number>();
+	return keys.map((key) => {
+		const n = seen.get(key) ?? 0;
+		seen.set(key, n + 1);
+		return `${key}\0#${n}`;
+	});
+}
+
+// -- told to what else holds rows ------------------------------------------------------
+
+/** How something came to be: added, copied or inserted; put back by an undo; or put round what was there. */
+export type MadeHow = "made" | "restored" | "around";
+
+/** The rows `changes` made, by the last one's numbers. */
+export function rowsMade(changes: readonly TreeChangeMade[]): { index: number; how: MadeHow }[] {
+	return changes.flatMap(({ change, made, arranged, nodes }, k) => {
+		const rest = changes.slice(k + 1);
+		const on = rest.length ? followTrees(nodes, rest) : (index: number) => index;
+		const how: MadeHow = arranged ? "around" : change.kind === "restore" ? "restored" : "made";
+		const rows = arranged ? arranged.made : made === undefined ? [] : [made];
+		return rows.flatMap((row) => {
+			const index = on?.(row);
+			return index === undefined ? [] : [{ index, how }];
+		});
+	});
+}
+
+/** One version of the place followed to the next by DataModel's tree, and what the change between made. */
+export interface FollowedOn {
+	before: Nodes;
+	after: Nodes;
+	to: Follow;
+	made: readonly { index: number; how: MadeHow }[];
+}
+
+/** The last few, the latest last: what holds rows may be some versions behind. */
+let noted: FollowedOn[] = [];
+const NOTED = 32;
+const hearers = new Set<() => void>();
+
+/** The tree's word on where the place's instances went, for what is not in it to read. */
+export function noteFollowed(one: FollowedOn): void {
+	if (sameNumbers(one.before, one.after)) return;
+	noted = [...noted.slice(1 - NOTED), one];
+	for (const heard of hearers) heard();
+}
+
+/** Tells `heard` of each word noted from now on, until the returned function. */
+export function onFollowed(heard: () => void): () => void {
+	hearers.add(heard);
+	return () => hearers.delete(heard);
+}
+
+/**
+ * Where each instance of `before` is in `after`, a later version, by what the
+ * tree noted, and what was made between them that is still there; null where
+ * it has not said, or has no more to say than that.
+ */
+export function followedTo(before: Nodes, after: Nodes): Pick<FollowedOn, "to" | "made"> | null {
+	const way: FollowedOn[] = [];
+	let at = before;
+	while (!sameNumbers(at, after)) {
+		// The latest first: a version come back to goes on by what was done last.
+		const next = [...noted]
+			.reverse()
+			.find((one) => !way.includes(one) && sameNumbers(one.before, at));
+		if (!next) return null;
+		way.push(next);
+		at = next.after;
+	}
+	const from = (row: number, first: number) =>
+		way.slice(first).reduce<number | undefined>((i, one) => (i === undefined ? i : one.to(i)), row);
+	return {
+		to: (row) => from(row, 0),
+		made: way.flatMap(({ made }, k) =>
+			made.flatMap(({ index, how }) => {
+				const now = from(index, k + 1);
+				return now === undefined ? [] : [{ index: now, how }];
+			}),
+		),
+	};
+}

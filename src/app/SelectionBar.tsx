@@ -14,6 +14,8 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 
+import { askFor } from "./actions/ask.js";
+import { GRAPH, type GraphKey } from "./actions/graph.js";
 import { cx } from "./cx.js";
 import { Icon, type IconName } from "./icons.jsx";
 import { useView } from "./store.js";
@@ -28,12 +30,8 @@ interface SelectionBarProps {
 	onMore: (at: { x: number; y: number }) => void;
 }
 
-/** A key the editor's own handler takes, as the touch bar sends it. */
-function press(key: string, withMod: boolean) {
-	document.body.dispatchEvent(
-		new KeyboardEvent("keydown", { key, ctrlKey: withMod, bubbles: true }),
-	);
-}
+/** Asks the editor's own handler, as the key does and the touch bar. */
+const press = (key: GraphKey) => askFor(GRAPH[key]);
 
 /** The box round what is picked on screen, or null when none of it is in view. */
 function pickedBox(): DOMRect | null {
@@ -128,12 +126,12 @@ export function SelectionBar({ count, locked, onConvert, onMore }: SelectionBarP
 			style={at ? { left: at.left, top: at.top } : { visibility: "hidden" }}
 		>
 			<span className="selection-count">{count === 1 ? "1 node" : `${count} nodes`}</span>
-			{action("Copy", "copy", () => press("c", true))}
-			{action("Cut", "cut", () => press("x", true), locked)}
-			{action("Duplicate", "duplicate", () => press("d", true), locked)}
-			{action("Delete", "remove", () => press("Delete", false), locked)}
+			{action("Copy", "copy", () => press("copy"))}
+			{action("Cut", "cut", () => press("cut"), locked)}
+			{action("Duplicate", "duplicate", () => press("duplicate"), locked)}
+			{action("Delete", "remove", () => press("delete"), locked)}
 			<span className="divider" />
-			{count > 1 && action("Align", "straighten", () => press("a", false), locked)}
+			{count > 1 && action("Align", "straighten", () => press("align"), locked)}
 			{action("Convert to Code Block", "codeFile", onConvert, locked)}
 			<button
 				type="button"

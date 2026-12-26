@@ -8,7 +8,7 @@
  */
 
 /** Where an action can be asked for. */
-export type Where = "graph" | "map" | "place" | "design" | "docs";
+export type Where = "graph" | "map" | "place" | "sculpt" | "sketch" | "design" | "docs";
 
 /** A key as it is written: "Ctrl+Shift+L", "Del", "[". Ctrl is Cmd as well. */
 export type Key = string;

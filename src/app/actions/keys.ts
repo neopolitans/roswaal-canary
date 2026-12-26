@@ -3,6 +3,7 @@
 import type { KeyPress } from "../keys.js";
 import { whichKey } from "../whichKey.js";
 import type { Action, Actions, Held, Key } from "./action.js";
+import { askedOf } from "./ask.js";
 
 const HELD: readonly Held[] = ["ctrl", "alt", "shift"];
 /** Keys written shorter than `KeyboardEvent.key` has them. */
@@ -16,13 +17,17 @@ export interface ReadKey {
 	code?: string;
 }
 
+/** What a written key is made of, each as it is on a keyboard: "Ctrl", "L". */
+export const capsOf = (written: Key | undefined): string[] =>
+	written ? written.split(/\+(?=.)/) : [];
+
 const known = new Map<Key, ReadKey>();
 
 /** A key as it is written, taken apart. */
 export function readKey(written: Key): ReadKey {
 	const had = known.get(written);
 	if (had) return had;
-	const names = written.split(/\+(?=.)/);
+	const names = capsOf(written);
 	const last = names.pop() ?? "";
 	const held = HELD.filter((one) => names.some((name) => name.toLowerCase() === one));
 	const read: ReadKey = {
@@ -54,13 +59,21 @@ function isKey(e: KeyPress, written: Key, loose: readonly Held[]): boolean {
 }
 
 /** Whether a press asks for `action`. */
-export const asks = (e: KeyPress, action: Action, mac = false): boolean =>
-	keysOf(action, mac).some((key) => isKey(e, key, action.loose ?? []));
+export function asks(e: KeyPress, action: Action, mac = false): boolean {
+	const asked = askedOf(e);
+	if (asked !== undefined) return asked === action.id;
+	return keysOf(action, mac).some((key) => isKey(e, key, action.loose ?? []));
+}
 
 /** Which of `table` a press asks for, or null. */
 export function heard<K extends string>(e: KeyPress, table: Actions<K>, mac = false): K | null {
-	for (const id of Object.keys(table) as K[]) if (asks(e, table[id], mac)) return id;
-	return null;
+	const ids = Object.keys(table) as K[];
+	if (askedOf(e) === undefined) {
+		// The one with just that key, before one that lets more be held with its own.
+		const own = ids.find((id) => keysOf(table[id], mac).some((key) => isKey(e, key, [])));
+		if (own) return own;
+	}
+	return ids.find((id) => asks(e, table[id], mac)) ?? null;
 }
 
 /** The key a button or a menu says for an action. */

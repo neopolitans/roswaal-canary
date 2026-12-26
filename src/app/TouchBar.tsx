@@ -3,10 +3,12 @@
  *
  * Its own module because two canvases draw it: the editor's graph and Node
  * Design's logic graph. Each has its own key handler with the same keys, and
- * the bar sends keystrokes, so it works under either without knowing which.
+ * the bar asks as they do, so it works under either without knowing which.
  */
 
 import type { NodeScript } from "../core/schema.js";
+import { askFor } from "./actions/ask.js";
+import { GRAPH, type GraphKey } from "./actions/graph.js";
 import { cx } from "./cx.js";
 import { Icon, type IconName } from "./icons.jsx";
 import type { ActionLabels, ActionRowStyle } from "./preferences.js";
@@ -42,10 +44,6 @@ export function TouchBar({
 	style?: ActionRowStyle;
 }) {
 	const store = useStore();
-	const press = (key: string, withMod: boolean) =>
-		document.body.dispatchEvent(
-			new KeyboardEvent("keydown", { key, ctrlKey: withMod, bubbles: true }),
-		);
 	// Read at render: the bar redraws with the editor on every edit.
 	const history = { undo: store.canUndo(), redo: store.canRedo() };
 	const adding = useSelectAdding();
@@ -53,20 +51,14 @@ export function TouchBar({
 	// One action. Its name is always its accessible name and its tooltip -- a
 	// long press shows it on an iPad -- so choosing icons hides a word, never
 	// the meaning.
-	const action = (
-		name: string,
-		icon: IconName,
-		key: string,
-		withMod: boolean,
-		disabled: boolean,
-	) => (
+	const action = (name: string, icon: IconName, key: GraphKey, disabled: boolean) => (
 		<button
 			key={name}
 			className={labels === "icons" ? "tb icon-only" : "tb"}
 			title={name}
 			aria-label={name}
 			disabled={disabled}
-			onClick={() => press(key, withMod)}
+			onClick={() => askFor(GRAPH[key])}
 		>
 			{labels === "icons" ? <Icon name={icon} size={24} /> : name}
 		</button>
@@ -74,8 +66,8 @@ export function TouchBar({
 
 	return (
 		<div className={cx("touch-bar-group", style === "unified" && "unified")}>
-			{action("Undo", "undo", "z", true, locked || !history.undo)}
-			{action("Redo", "redo", "y", true, locked || !history.redo)}
+			{action("Undo", "undo", "undo", locked || !history.undo)}
+			{action("Redo", "redo", "redo", locked || !history.redo)}
 			{/* Shift for a finger: taps and the held finger's marquee add to the selection. */}
 			<button
 				className={cx(labels === "icons" ? "tb icon-only" : "tb", adding && "on")}
@@ -87,16 +79,16 @@ export function TouchBar({
 				{labels === "icons" ? <Icon name="selectAdd" size={24} /> : "Add to selection"}
 			</button>
 			{/* A lines the selection up on the node picked first. */}
-			{selected > 1 && action("Align", "straighten", "a", false, locked)}
+			{selected > 1 && action("Align", "straighten", "align", locked)}
 			{selected > 0 && (
 				<>
-					{action("Copy", "copy", "c", true, false)}
-					{action("Cut", "cut", "x", true, locked)}
-					{action("Duplicate", "duplicate", "d", true, locked)}
-					{action("Delete", "remove", "Delete", false, locked)}
+					{action("Copy", "copy", "copy", false)}
+					{action("Cut", "cut", "cut", locked)}
+					{action("Duplicate", "duplicate", "duplicate", locked)}
+					{action("Delete", "remove", "delete", locked)}
 				</>
 			)}
-			{canPaste && action("Paste", "paste", "v", true, locked)}
+			{canPaste && action("Paste", "paste", "paste", locked)}
 		</div>
 	);
 }

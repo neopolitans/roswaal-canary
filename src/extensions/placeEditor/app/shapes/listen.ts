@@ -3,6 +3,7 @@
  * and its keys, before anyone's. Nothing is heard but while one is out.
  */
 
+import { askedOf } from "../../../../app/actions/ask.js";
 import { isKeyed, isSpace, listenSpace } from "../../../../app/heldView.js";
 import { whichKey } from "../../../../app/whichKey.js";
 import { shapeKey } from "./gestures.js";
@@ -136,6 +137,18 @@ export class WheelSteps {
 const CARDS = ".dock, .drawer, .float-layer, .foot-dock";
 /** What is done to a thing picked: after a press in a card, to what is picked there. */
 const ACTS = ["undo", "redo", "duplicate", "delete"];
+/** What is held, for a scroll to move the grid; and what goes on while it is, and is one change. */
+const HOLDS = ["grid", "on"];
+const SIZES = [
+	"narrower",
+	"wider",
+	"thinner",
+	"thicker",
+	"smaller",
+	"larger",
+	"lighter",
+	"stronger",
+];
 
 /**
  * The keys of a mode, each what `keyOf` says it is and doing what `run` does.
@@ -151,6 +164,12 @@ export function listenKeys<K extends string>(
 	let aside = false;
 	const pressed = (e: Event) => {
 		aside = e.target instanceof Element && e.target.closest(CARDS) !== null;
+	};
+	/** What each key that is down does, by its place: it is let go by that, whatever is typed there. */
+	const held = new Map<string, K>();
+	const done = (key: K) => {
+		if (HOLDS.includes(key)) session.grid.hold(false);
+		if (SIZES.includes(key)) session.settle();
 	};
 	const down = (e: KeyboardEvent) => {
 		session.keysOut();
@@ -172,16 +191,25 @@ export function listenKeys<K extends string>(
 			((e.ctrlKey || e.metaKey) && ["g", "u", "i"].includes(whichKey(e))) ||
 			(e.key === "F2" && !e.shiftKey);
 		if (!key && !waits) return;
-		if (key) run[key as Exclude<K, "hold">]?.(e.repeat);
+		if (key) {
+			run[key as Exclude<K, "hold">]?.(e.repeat);
+			// Asked for by a button or the search, there is no key to let go.
+			if (askedOf(e) === undefined) held.set(e.code, key);
+			else done(key);
+		}
 		e.preventDefault();
 		e.stopImmediatePropagation();
 	};
 	const up = (e: KeyboardEvent) => {
 		if (e.key === "Shift") session.evened(false);
-		if (whichKey(e) === "g") session.grid.hold(false);
-		if ("[]{}".includes(whichKey(e))) session.settle();
+		const was = held.get(e.code);
+		held.delete(e.code);
+		if (was) done(was);
 	};
-	const lost = () => session.grid.hold(false);
+	const lost = () => {
+		held.clear();
+		session.grid.hold(false);
+	};
 	const spaced = listenSpace(
 		() => true,
 		(on) => session.hands.holdSpace(on),

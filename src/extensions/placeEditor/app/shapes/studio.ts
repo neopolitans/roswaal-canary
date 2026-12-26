@@ -78,7 +78,7 @@ const stray = (label: string, key: keyof Strays, of: Span): StyleRow => ({
 /** One left out of the style where it is 0. */
 const some = (
 	label: string,
-	key: "coil" | "sag",
+	key: "coil" | "sag" | "transparency",
 	limits: [number, number],
 	of: Span,
 ): StyleRow => ({
@@ -159,7 +159,10 @@ export const STYLE_ROWS: Record<Group, readonly StyleRow[]> = {
 		stray("Vary place", "place", span(0, 1, 0.01, "%")),
 	],
 	Pen: [],
-	Colour: [stray("Vary colour", "colour", span(0, 1, 0.01, "%"))],
+	Colour: [
+		some("Clear", "transparency", [0, 1], span(0, 0.95, 0.01, "%")),
+		stray("Vary colour", "colour", span(0, 1, 0.01, "%")),
+	],
 	Strands: [
 		plain("Strands", "strands", span(1, 6, 1, "")),
 		plain("Winding", "wind", span(-8, 8, 0.1, ""), {

@@ -16,6 +16,14 @@ import { colourKeys, colourStops, type Dyed, type NumberRow, withColours } from 
 import { WATER_LOOKS } from "./water.js";
 
 const COLOUR = "Colour";
+const CLEAR: NumberRow = {
+	key: "transparency",
+	label: "Clear",
+	min: 0,
+	max: 0.95,
+	step: 0.01,
+	unit: "%",
+};
 /** The group shown last, for as long as the page is open. */
 let lastGroup = "Shape";
 
@@ -50,8 +58,8 @@ export function WaterStudio({
 			<SettingRow
 				key={key}
 				{...look}
-				limits={ranges[key]}
-				value={style[key]}
+				limits={ranges[key] ?? [0, 1]}
+				value={style[key] ?? 0}
 				onChange={(v) => change({ [key]: v })}
 				onEnd={end}
 			/>
@@ -87,6 +95,7 @@ export function WaterStudio({
 				/>
 				<span>Foam</span>
 			</label>
+			{number(CLEAR)}
 		</>
 	);
 	return (

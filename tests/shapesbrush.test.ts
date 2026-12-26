@@ -181,7 +181,7 @@ describe("the studio", () => {
 				});
 				expect(problem, row.label).toBeUndefined();
 			}
-		const [stray] = STYLE_ROWS.Colour;
+		const [, stray] = STYLE_ROWS.Colour;
 		expect(stray.put(stray.put(PATH_STYLE, 0.5), 0)).toEqual(PATH_STYLE);
 	});
 

@@ -524,7 +524,7 @@ export class ShapesSession {
 		}
 		let { rows } = this;
 		if (!rows || rows.base !== base) {
-			rows = new LiveRows(base);
+			rows = new LiveRows(base, undefined, rows?.clearRoom);
 			this.rows = rows;
 			this.given = false;
 			from = 0;
@@ -537,8 +537,18 @@ export class ShapesSession {
 		}
 		if (from >= n && !fewer && rows.count === this.shown) return;
 		this.writers.length = 0;
-		for (const { pieces } of built) this.writers.push(pieces);
-		rows.write(this.writers, from);
+		this.clears.length = 0;
+		for (const { shape, pieces } of built) {
+			this.writers.push(pieces);
+			this.clears.push(clearness(shape));
+		}
+		rows.write(this.writers, from, this.clears);
+		if (rows.short > 0 && rows.clearRoom < rows.clearRoomFor) {
+			// The first clear shape, or many more pieces of one: the scene is given once with room for them.
+			this.rows = new LiveRows(base, undefined, rows.clearRoomFor);
+			this.given = false;
+			return this.build();
+		}
 		this.shown = rows.count;
 		this.moved = true;
 		if (!view.moveRows?.(rows.scene, rows.ids, rows.touched)) view.setScene(rows.scene, true);
@@ -546,6 +556,7 @@ export class ShapesSession {
 	/** The Models the view leaves out, for the shapes taken up from them. */
 	private hidden: readonly Origin[] | null = null;
 	private readonly writers: PieceWriter[] = [];
+	private readonly clears: number[] = [];
 	private shown = 0;
 	/** The rows are others since the shapes last came to rest. */
 	private moved = false;
@@ -1790,6 +1801,9 @@ export function previewed(f: FlowShape): FlowShape {
 		? f
 		: { ...f, s: { ...s, locks, strands } };
 }
+
+/** How much is seen through a shape. */
+const clearness = (f: FlowShape): number => (isDyed(f) ? (f.s.transparency ?? 0) : 0);
 
 /** By a scene's kinds: what of the four a part is taken as. A corner wedge and a mesh are their boxes. */
 const FORMS: Partial<Record<(typeof SCENE_KINDS)[number], FlowPiece["g"]>> = {

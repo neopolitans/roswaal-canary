@@ -203,7 +203,8 @@ export interface ListMove {
 }
 
 /** The scene's rows a change was to, by kind: from a first one to before an end. */
-export type Touched = Partial<Record<SceneKind, [first: number, end: number]>>;
+type TouchedOf = Partial<Record<SceneKind, [first: number, end: number]>>;
+export type Touched = TouchedOf & { translucent?: TouchedOf };
 
 /**
  * The rows of `list` whose id is in `ids`, to move; null with none. A list in
@@ -272,10 +273,10 @@ export function moveList(move: ListMove, scene: PlaceScene, touched?: Touched): 
 function writeSome(move: ListMove, scene: PlaceScene, touched: Touched): readonly number[] {
 	const { list, at, row, own, some } = move;
 	some.length = 0;
-	const range = list.from.set === "kinds" ? touched[list.from.kind] : undefined;
+	const range = (list.from.set === "kinds" ? touched : touched.translucent)?.[list.from.kind];
 	if (!range) return some;
 	const [first, end] = range;
-	const source = scene.kinds[list.from.kind].data;
+	const source = scene[list.from.set][list.from.kind].data;
 	const from = new Uint32Array(source.buffer, source.byteOffset, source.length);
 	const to = new Uint32Array(list.data.buffer, list.data.byteOffset, list.data.length);
 	let c = 0;

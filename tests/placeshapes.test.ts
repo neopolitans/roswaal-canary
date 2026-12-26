@@ -246,6 +246,29 @@ describe.each(["binary", "xml"] as const)("shapes in a %s place", (format) => {
 	});
 });
 
+it("gives a part put back what it held for a property its class was given since", async () => {
+	const { on, now } = await open(blankPlaceBytes());
+	const at = workspace(now);
+	const added = await on.send(now.stamp, {
+		kind: "add",
+		index: at,
+		className: "Part",
+		name: "Wall",
+	});
+	const wall = async () => find(await on.saved(), "Workspace/Wall").props.get("CanCollide")?.value;
+	// The file says nothing of it, which is that it collides.
+	expect(await wall()).toBeUndefined();
+	const gone = await on.send((await on.tree()).stamp, {
+		kind: "delete",
+		index: added.index as number,
+	});
+	// Pieces that do not collide bring the property to every part there is.
+	const made = await on.send(gone.stamp, making(at, [PATH], { collide: false }));
+	const back = await on.send(made.stamp, made.undo);
+	await on.send(back.stamp, gone.undo);
+	expect(await wall()).toBe(true);
+});
+
 it("steps back to what it took the place of, and on to what it made", () => {
 	const undo = { kind: "delete", index: 4 } as const;
 	const body = { kind: "shapes", index: 2, shapes: [], counts: [] } as const;

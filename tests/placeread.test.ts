@@ -269,16 +269,19 @@ describe("Explorer and Properties", () => {
 		expect(text).not.toContain("stamp.current");
 		// A write names its instance by the number read with its version.
 		expect(text).not.toMatch(/api\.place(Property|Attribute|Tag)\([^)]*target\.index/);
-		// Properties' values, a name typed over in a row of the tree, and a value set on
-		// several picked, whose numbers are of the version Properties was given with them.
-		expect(text.split("queueChange(").length - 1).toBe(3);
+		// Properties' values, a name typed over in a row of the tree, a value set on several
+		// picked, whose numbers are of the version Properties was given with them, and a
+		// shape forgotten, by the row and the version it was asked for in.
+		expect(text.split("queueChange(").length - 1).toBe(4);
+		expect(text).toContain("api.placeAttribute(against, index, FORGET)");
+		expect(text).toContain("forgetShape(items[0], held)");
 		expect(text).toContain("at: from.stamp,");
 		expect(text).toContain("at: target.stamp,");
 		expect(text).toContain("at: read.stamp,");
 		expect(text).toContain('api.placeProperty(against, read.index, "Name", name)');
-		// One change to the tree, several sent as one (a deletion of many), copies, a tiling and a group: each at its read version.
-		expect(text.split("queueTreeChange(").length - 1).toBe(5);
-		expect(text.split("queueTreeChange(historyKey(), read.stamp,").length - 1).toBe(5);
+		// One change to the tree, several sent as one (a deletion of many), copies, a tiling, shapes and a group: each at its read version.
+		expect(text.split("queueTreeChange(").length - 1).toBe(6);
+		expect(text.split("queueTreeChange(historyKey(), read.stamp,").length - 1).toBe(6);
 	});
 
 	it("make up for each reading put off while a change was on its way", () => {

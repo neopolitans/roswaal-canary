@@ -11,13 +11,32 @@ import type { Prop, RbxDocument, RbxInstance } from "../src/core/rbx/dom.js";
 import {
 	indoorAt,
 	lightingBlock,
+	overcastLight,
 	packBack,
 	readLighting,
 	shiftTint,
 } from "../src/extensions/placeEditor/core/lighting.js";
 
+/** A Sky with these images, its top one named by itself: Studio's own for a new place, unless given. */
+function skyOf(up = "6412503613"): RbxInstance {
+	const ids = { Bk: "6444884337", Dn: "6444884785", Ft: "6444884337", Lf: "6444884337" };
+	const all = Object.entries({ ...ids, Rt: "6444884337", Up: up });
+	return {
+		className: "Sky",
+		name: "Sky",
+		parent: null,
+		children: [],
+		props: new Map(
+			all.map(([k, id]) => [
+				`Skybox${k}`,
+				{ type: "string", value: `rbxassetid://${id}` } as unknown as Prop,
+			]),
+		),
+	} as unknown as RbxInstance;
+}
+
 /** A place with a Lighting of these properties, at noon with a Brightness of 2. */
-function lit(props: Record<string, unknown>) {
+function lit(props: Record<string, unknown>, children: RbxInstance[] = []) {
 	const all = {
 		TimeOfDay: "12:00:00",
 		GeographicLatitude: 0,
@@ -29,7 +48,7 @@ function lit(props: Record<string, unknown>) {
 		className: "Lighting",
 		name: "Lighting",
 		parent: null,
-		children: [],
+		children,
 		service: true,
 		props: new Map(
 			Object.entries(all)
@@ -45,6 +64,29 @@ const lin = (n: number) => ((n / 255 + 0.055) / 1.055) ** 2.4;
 /** The light on a face the whole sky reaches, and on one it does not. */
 const outdoors = (l: ReturnType<typeof lit>) => [0, 1, 2].map((k) => l.ambient[k] + indoorAt(l, k));
 const indoors = (l: ReturnType<typeof lit>) => [0, 1, 2].map((k) => indoorAt(l, k));
+
+describe("the sky's fill by the way a face turns", () => {
+	const strength = (l: ReturnType<typeof lit>) => lightingBlock(l, [0, 0, 0], 1)[11];
+
+	it("differs under a new place's Sky, as EnvironmentDiffuseScale says", () => {
+		expect(strength(lit({ EnvironmentDiffuseScale: 1 }, [skyOf()]))).toBeCloseTo(1, 6);
+		expect(strength(lit({ EnvironmentDiffuseScale: 0.5 }, [skyOf()]))).toBeCloseTo(0.5, 6);
+		expect(strength(lit({ EnvironmentDiffuseScale: 0 }, [skyOf()]))).toBe(0);
+	});
+
+	it("is even with no Sky, under a Sky of other images, and with GlobalShadows off", () => {
+		expect(strength(lit({ EnvironmentDiffuseScale: 1 }))).toBe(0);
+		expect(strength(lit({ EnvironmentDiffuseScale: 1 }, [skyOf("123")]))).toBe(0);
+		const open = lit({ EnvironmentDiffuseScale: 1, GlobalShadows: false }, [skyOf()]);
+		expect(strength(open)).toBe(0);
+	});
+
+	it("evens out under a CloudEffect's Overcast, as the sky greys", () => {
+		const l = lit({ EnvironmentDiffuseScale: 1 }, [skyOf()]);
+		expect(strength(overcastLight(l, 1))).toBeLessThan(strength(l));
+		expect(strength(overcastLight(l, 0))).toBe(strength(l));
+	});
+});
 
 describe("Ambient and OutdoorAmbient", () => {
 	it("light what the sky reaches by the brighter of the two in each channel", () => {

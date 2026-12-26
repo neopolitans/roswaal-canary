@@ -15,6 +15,7 @@ import {
 	lightingBlock,
 	NEON_LIGHT,
 	NEON_LIGHT_FADE,
+	SKY_TILT_WGSL,
 	type SketchbookMaterialSettings,
 	SUN_BACK_WGSL,
 	sketchbookStyleOf,
@@ -400,6 +401,7 @@ import {
 	SKY_COARSE_SIZE,
 	SKY_COARSE_SLICES,
 	SKY_COARSE_SNAP,
+	SKY_COUNTS,
 	SKY_FAR_BOX,
 	SKY_FAR_EASE,
 	SKY_FAR_TALL,
@@ -3231,20 +3233,21 @@ fn skyVisibilityMapsAt(p: vec3f, n: vec3f, cheap: bool) -> f32 {
 		let info = select(skyU.info, skyU.near, isNear);
 		var s: f32;
 		if (cheap || one) { s = skySeesOne(kk, pp, info); } else { s = skySeesIn(kk, pp, info); }
+		// One way alone is the whole share; Grid's three of the seven round stand for them all.
+		s = s * select(select(${SKY_COUNTS.round}, ${((SKY_COUNTS.round * 7) / 3).toFixed(4)}, cheap), select(${SKY_COUNTS.up}, 1.0, one), (j & 7) == 0);
 		if (isNear) { near = near + s; } else { seen = seen + s; }
 	}
-	let ways = select(select(8.0, 4.0, cheap), 1.0, one);
-	near = near / ways;
-	seen = seen / ways;
+	near = min(near, 1.0);
+	seen = min(seen, 1.0);
 	if (past > 0.0) {
 		let qw = p + n * skyU.wholeInfo.x * 1.5;
 		var whole = 0.0;
 		for (var j = 0; j < ${SKY_VIEWS}; j++) {
 			if (one && j != 0) { continue; }
 			if (cheap && (j & 1) == 1) { continue; }
-			whole = whole + skyWholeSees(j, qw);
+			whole = whole + skyWholeSees(j, qw) * select(select(${SKY_COUNTS.round}, ${((SKY_COUNTS.round * 7) / 3).toFixed(4)}, cheap), select(${SKY_COUNTS.up}, 1.0, one), j == 0);
 		}
-		seen = mix(seen, whole / ways, past);
+		seen = mix(seen, min(whole, 1.0), past);
 	}
 	if (edge < 0.75) { return near; }
 	if (edge >= 1.0) { return seen; }
@@ -3579,6 +3582,7 @@ fn sunLight(dir: vec3f) -> vec3f {
 	return u.sunColour.rgb * (disc * 4.0 + glow);
 }
 ${SUN_BACK_WGSL.trim()}
+${SKY_TILT_WGSL.trim()}
 // Stephen Hill's fit of the ACES curve, as BakingLab (MIT) has it.
 // Channel by channel, without that fit's two colour matrices: so Studio shows colours (a chart of 24, 21 Dec 2026: 3 levels off, 26 with them).
 fn aces(colour: vec3f) -> vec3f {
@@ -3994,7 +3998,7 @@ fn surface(i: VOut) -> vec4f {
 		var sunK = 0.0;
 		if (ndl > 0.0) { sunK = sunAt(i, sunN); }
 		let lit = u.sunColour.rgb * ndl * sunK;
-		var fill = (vec3f(u.fog.w, u.fogColour.w, u.hazeColour.w) + u.ambient.rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y);
+		var fill = (vec3f(u.fog.w, u.fogColour.w, u.hazeColour.w) + u.ambient.rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y) + skyTilt(n.y) * max(vis, ${SKY_SEEN_LEAST});
 		// With GlobalShadows off, the light on what faces from the sun.
 		if (ndl <= 0.0 && u.sheen.w > 0.0) { fill = fill + sunBack(-dot(n, l)); }
 		var lamps = Lamps(vec3f(0.0), vec3f(0.0));
@@ -4450,7 +4454,7 @@ fn imageLit(i: IOut, t: vec4f) -> vec4f {
 	// face under it; every light worked out here only where they are too.
 	if (gridRead()) { lamps = gridLamps(i.world, n, n, 1.0).diffuse; }
 	else if (has(${FEATURE_BIT.pointLights}u | ${FEATURE_BIT.spotLights}u | ${FEATURE_BIT.surfaceLights}u)) { lamps = partLights(i.world, n, n, 1.0).diffuse; }
-	var fill = (vec3f(u.fog.w, u.fogColour.w, u.hazeColour.w) + u.ambient.rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y);
+	var fill = (vec3f(u.fog.w, u.fogColour.w, u.hazeColour.w) + u.ambient.rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y) + skyTilt(n.y) * max(vis, ${SKY_SEEN_LEAST});
 	if (ndl <= 0.0 && u.sheen.w > 0.0) { fill = fill + sunBack(-dot(n, u.sun.xyz)); }
 	var c = albedo * (fill + u.sunColour.rgb * ndl * sunK + lamps);
 	if (has(${FEATURE_BIT.unlit}u)) { c = albedo; }

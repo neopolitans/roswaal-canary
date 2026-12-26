@@ -763,7 +763,10 @@ describe.skipIf(!found)("PainterlyEffect on Dawn", () => {
 		// The wall's top edge is about row 174; the sky above it, and the wall below.
 		const wall = mean(tight, [660, 200, 880, 260]);
 		const sky = mean(tight, [660, 100, 880, 140]);
-		/** The share of a band of rows whose paint is nearer the wall's than the sky's. */
+		/**
+		 * The share of a band of rows whose paint is clearly nearer the wall's than
+		 * the sky's: the two are near enough that the sky's own strokes vary half way.
+		 */
 		const walled = (f: Uint8Array, y0: number, y1: number) => {
 			let n = 0;
 			for (let y = y0; y < y1; y++)
@@ -771,7 +774,7 @@ describe.skipIf(!found)("PainterlyEffect on Dawn", () => {
 					const i = (y * W + x) * 4;
 					const d = (c: { r: number; g: number; b: number }) =>
 						Math.hypot(f[i] - c.r, f[i + 1] - c.g, f[i + 2] - c.b);
-					if (d(wall) < d(sky)) n++;
+					if (d(wall) < 0.7 * d(sky)) n++;
 				}
 			return n / ((y1 - y0) * 220);
 		};

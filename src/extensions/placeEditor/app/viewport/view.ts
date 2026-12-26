@@ -1113,10 +1113,24 @@ export const SKY_NEAR_SNAP = 8;
  */
 export const SKY_OPEN = 4;
 
-/** Towards the sky: straight up, then the rest round the horizon, 45 degrees above it. */
+/**
+ * What each way to the sky that is open counts for: straight up, and each of
+ * the seven round it. Together more than 1, and the share seen is held to 1:
+ * a point needs only part of the sky for all of its light. Fitted, with
+ * SKY_LEAN, to Studio's screen captures (25 Dec 2026) of a floor beside a
+ * wall 48 studs high, between two such walls 16 and 48 apart, and under a
+ * roof 12 up: 0.10 off (rms), where eight ways 45 degrees up counted evenly
+ * were 0.37 off, half dark beside any wall where Studio's floor is lit in
+ * full 6 studs from it.
+ */
+export const SKY_COUNTS = { up: 0.25, round: 0.2 } as const;
+/** How far the seven ways round straight up lean out: studs across for each stud up. */
+export const SKY_LEAN = 0.5;
+
+/** Towards the sky: straight up, then the rest round it, leaning out by SKY_LEAN. */
 export function skyDirections(): number[][] {
 	const out = [[0, 1, 0]];
-	const up = Math.PI / 4;
+	const up = Math.atan2(1, SKY_LEAN);
 	for (let k = 0; k < SKY_VIEWS - 1; k++) {
 		const a = (k / (SKY_VIEWS - 1)) * 2 * Math.PI;
 		out.push([Math.cos(up) * Math.cos(a), Math.sin(up), Math.cos(up) * Math.sin(a)]);

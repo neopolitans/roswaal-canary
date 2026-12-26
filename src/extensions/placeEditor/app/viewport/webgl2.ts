@@ -16,6 +16,7 @@ import {
 	lightingBlock,
 	NEON_LIGHT,
 	NEON_LIGHT_FADE,
+	SKY_TILT_GLSL,
 	SUN_BACK_GLSL,
 } from "../../core/lighting.js";
 import {
@@ -269,6 +270,7 @@ import {
 	SKY_COARSE_EDGE,
 	SKY_COARSE_SIZE,
 	SKY_COARSE_SLICES,
+	SKY_COUNTS,
 	SKY_GAIN,
 	SKY_LAYERS,
 	SKY_LEAK,
@@ -376,7 +378,7 @@ function glName(gl: WebGL2RenderingContext, value: number): string {
 }
 
 const COMMON = `
-uniform vec4 L[11];${SUN_BACK_GLSL}
+uniform vec4 L[11];${SUN_BACK_GLSL}${SKY_TILT_GLSL}
 // The Rendering panel: its view (RENDER_MODE_CODE), its switches' bits
 // (renderFeatures.ts), whether the heatmaps are linear, and the view drawn
 // over it: see renderDebug.
@@ -779,7 +781,7 @@ float testedSmooth(vec3 p) {
 float skyVisibilityMapsAt(vec3 p, vec3 n, bool cheap) {
 	if (skyInfo.w < 0.5 || !has(${FEATURE_BIT.skyShadows})) return 1.0;
 	int step = cheap ? 2 : 1;
-	float ways = cheap ? 4.0 : 8.0;
+	float around = cheap ? ${((SKY_COUNTS.round * 7) / 3).toFixed(4)} : ${SKY_COUNTS.round};
 	// The near maps near the camera, as WebGpuView's skyVisibility.
 	float edge = 2.0;
 	if (skyNear.w > 0.5 && has(${FEATURE_BIT.nearSky})) {
@@ -790,14 +792,14 @@ float skyVisibilityMapsAt(vec3 p, vec3 n, bool cheap) {
 	if (edge < 1.0) {
 		vec3 qn = p + n * skyNear.x * 1.5;
 		for (int k = 0; k < 8; k += step)
-			near += cheap ? skySeesOne(${SKY_NEAR_LAYER} + k, qn, skyNear) : skySeesIn(${SKY_NEAR_LAYER} + k, qn, skyNear);
-		near /= ways;
+			near += (k == 0 ? ${SKY_COUNTS.up} : around) * (cheap ? skySeesOne(${SKY_NEAR_LAYER} + k, qn, skyNear) : skySeesIn(${SKY_NEAR_LAYER} + k, qn, skyNear));
+		near = min(near, 1.0);
 		if (edge < 0.75) return near;
 	}
 	vec3 q = p + n * skyInfo.x * 1.5;
 	float seen = 0.0;
-	for (int k = 0; k < 8; k += step) seen += cheap ? skySeesOne(k, q, skyInfo) : skySees(k, q);
-	seen /= ways;
+	for (int k = 0; k < 8; k += step) seen += (k == 0 ? ${SKY_COUNTS.up} : around) * (cheap ? skySeesOne(k, q, skyInfo) : skySees(k, q));
+	seen = min(seen, 1.0);
 	if (edge >= 1.0) return seen;
 	return mix(near, seen, smoothstep(0.75, 1.0, edge));
 }
@@ -1187,7 +1189,7 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 		float sunK = 0.0;
 		if (ndl > 0.0) sunK = sunSees(world, sunN);
 		vec3 lit = L[1].rgb * ndl * sunK;
-		vec3 fill = (vec3(L[8].w, L[9].w, L[10].w) + L[2].rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y);
+		vec3 fill = (vec3(L[8].w, L[9].w, L[10].w) + L[2].rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y) + skyTilt(n.y) * max(vis, ${SKY_SEEN_LEAST});
 		if (ndl <= 0.0 && L[7].w > 0.0) fill += sunBack(-dot(n, l));
 		vec3 lampShine = vec3(0.0);
 		vec3 lamps = vec3(0.0);
@@ -1885,7 +1887,7 @@ void main() {
 	float vis = skyVisibility(vWorld, n);
 	float sunK = 0.0;
 	if (ndl > 0.0) sunK = sunSees(vWorld, n);
-	vec3 fill = (vec3(L[8].w, L[9].w, L[10].w) + L[2].rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y);
+	vec3 fill = (vec3(L[8].w, L[9].w, L[10].w) + L[2].rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y) + skyTilt(n.y) * max(vis, ${SKY_SEEN_LEAST});
 	if (ndl <= 0.0 && L[7].w > 0.0) fill += sunBack(-dot(n, L[0].xyz));
 	vec3 lampShine;
 	vec3 lamps = vec3(0.0);

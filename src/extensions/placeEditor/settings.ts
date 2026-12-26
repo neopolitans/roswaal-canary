@@ -684,7 +684,7 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 				key: "altClickSteps",
 				legacy: "altClickSteps",
 				title: "Step into Models",
-				help: "Each long press{{ or Alt-click}} goes one Model deeper. Off, it selects the part.",
+				help: "Each long press{{ or Alt-click}} goes a Model deeper. Off, it picks the part.",
 				detail: "{{Ctrl+Alt-click (Cmd+Option on a Mac) always adds the part.}}",
 				type: "boolean",
 				default: false,

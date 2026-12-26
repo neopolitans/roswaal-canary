@@ -170,7 +170,7 @@ export function gizmoPalette(settings: GizmoColourSettings = {}): GizmoPalette {
 export const STANDARD_GIZMOS: GizmoPalette = gizmoPalette();
 
 /** X's, Y's and Z's, by axis number. */
-export const axisColours = (p: GizmoPalette): readonly GizmoRgb[] => [p.x, p.y, p.z];
+export const paletteAxes = (p: GizmoPalette): readonly GizmoRgb[] => [p.x, p.y, p.z];
 
 /** A colour for a stylesheet, times `k`. */
 export const gizmoCss = (c: GizmoRgb, k = 1): string =>
@@ -184,8 +184,14 @@ export function gizmoInk(c: GizmoRgb): "#111" | "#fff" {
 	return (light + 0.05) / 0.0561 >= 1.05 / (light + 0.05) ? "#111" : "#fff";
 }
 
-/** The axes' colours as custom properties on the page: the corner's axes and the drag's readout read them. */
+let shown = STANDARD_GIZMOS;
+
+/** The palette in use now, for what is drawn along the axes away from the handles: see axisColours.ts. */
+export const shownGizmos = (): GizmoPalette => shown;
+
+/** `p` is in use from now on; its axes are custom properties on the page too, for the corner's axes and the drag's readout. */
 export function showGizmoColours(p: GizmoPalette): void {
+	shown = p;
 	const style = typeof document === "undefined" ? undefined : document.documentElement?.style;
 	if (!style?.setProperty) return;
 	for (const axis of ["x", "y", "z"] as const) {

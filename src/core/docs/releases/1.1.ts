@@ -11,12 +11,18 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-rc.33",
 		date: "2026-12-24",
-		headline: "Release candidate 33: faster undo, and a key for Duplicate.",
+		headline:
+			"Release candidate 33: gradient and curve editors, faster undo, and a key for Duplicate.",
 		added: [
+			"**Gradients and curves** can be edited in Properties: the Color, Size, Transparency and more of ParticleEmitters, Beams, Trails and UIGradients. Drag stops and points, and the 3D view follows for particles and beams.",
 			"`Ctrl` + `D` duplicates what is picked in the place: `Cmd` + `D` on a Mac.",
 			"`F2` renames what is picked from the 3D view too, and so does **Rename** in its menu. With DataModel closed, the name is typed in a box over the view.",
 			"**Fit all** frames the Terrain too. Settings › Editing places › Fit all includes Terrain turns that off.",
 			"**Gizmo colours**: presets for red-green and blue-yellow colour blindness, High contrast, or your own. In Settings › Editing places, and under Gizmos in the Rendering panel.",
+			"**Hierarchy**, in DataModel's menu and the 3D view's: Select Children, Select All Descendants, Select Parent and Select All Ancestors.",
+			"**Isolate**, in the menu of anything in a place or on `/`: only what is picked, in plain grey on an alignment grid, with its size in studs. Every tool works on it there. `Esc` or **Back to the place** leaves.",
+			"Isolated and looked at straight along an axis, a piece is drawn flat, with the grid behind it.",
+			"Tiled duplicates has an **Isolate** button: the piece and its copies alone, each in its cell.",
 		],
 		changed: [
 			"Handles, outlines, light ranges and other gizmos are solid, with a dark edge, and show clearly on any background. Behind parts, they show fainter.",
@@ -27,12 +33,16 @@ export const RELEASES_1_1: Release[] = [
 			"Changes to a place take less time, most of all to one property.",
 			"Duplicating, grouping, tiling, deleting and moving, and undoing them, send the 3D view only what changed.",
 			"The 3D view's readout names the quality level by its number alone.",
+			"**Save as model…** is now **Save as RBXM…**.",
 			"New in the Rendering panel's Tests, off: Leave out parts under a pixel. It aims to make large places seen from afar faster. WebGPU and WebGL2.",
 		],
 		fixed: [
+			"Tiled duplicates' arrows keep their size as the camera moves nearer or further.",
 			"A place's last light, image or effect goes from the 3D view as soon as it is turned off.",
 			"Undo and Redo work with DataModel closed. Delete, Duplicate, Group and Insert no longer open it.",
+			"A part inside another part moves with the handles when both are picked, and Delete and Duplicate work on what is picked along with a service.",
 			"A pivot can no longer be moved with Select out: Select turns Pivot off. Settings › Editing places › Keep Pivot on after Select has it carry on with Move or Rotate.",
+			"A Camera can be grouped or tiled. Only Workspace's own Camera cannot.",
 		],
 	},
 	{

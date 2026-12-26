@@ -1,0 +1,219 @@
+/** What changes along a shape: smooth lines through points, and colours and numbers between stops. */
+
+import type { ColourStop, CurveStop, Vec } from "./recipe.js";
+
+export const RAD = Math.PI / 180;
+export const clamp = (x: number, a: number, b: number): number => Math.min(b, Math.max(a, x));
+
+/** A chance from 0 to 1 that is always the same for `i` and `k`. */
+export function chance(i: number, k = 0): number {
+	const x = Math.sin(i * 12.9898 + k * 78.233 + 4.1) * 43758.5453;
+	return x - Math.floor(x);
+}
+
+/** `#rrggbb` as three numbers from 0 to 1. */
+export const hex = (c: string): Vec => [
+	Number.parseInt(c.slice(1, 3), 16) / 255,
+	Number.parseInt(c.slice(3, 5), 16) / 255,
+	Number.parseInt(c.slice(5, 7), 16) / 255,
+];
+
+/** Numbers at even steps, straight between them. */
+export function ease(list: readonly number[], t: number): number {
+	const x = clamp(t, 0, 1) * (list.length - 1);
+	const i = Math.min(Math.floor(x), list.length - 2);
+	return list[i] + (list[i + 1] - list[i]) * (x - i);
+}
+
+/** The stop at or before `t`, bar the last. */
+function before(stops: readonly { t: number }[], t: number): number {
+	let i = 0;
+	while (i < stops.length - 2 && stops[i + 1].t < t) i++;
+	return i;
+}
+const between = (a: { t: number }, b: { t: number }, t: number) =>
+	clamp((t - a.t) / (b.t - a.t || 1), 0, 1);
+
+/** A curve at `t`, straying as far as its stops let it by `luck`, 0 to 1. */
+export function valueAt(stops: readonly CurveStop[], t: number, luck: number): number {
+	const i = before(stops, t);
+	const a = stops[i];
+	const b = stops[i + 1];
+	const k = between(a, b, t);
+	const ea = a.e ?? 0;
+	const e = ea + ((b.e ?? 0) - ea) * k;
+	return a.v + (b.v - a.v) * k + (e ? (luck * 2 - 1) * e : 0);
+}
+
+/** Round a loop `t` 1 is `t` 0: the last stop is as the first. */
+export const met = <S extends { t: number }>(stops: readonly S[]): S[] => [
+	...stops.slice(0, -1),
+	{ ...stops[0], t: 1 },
+];
+
+/**
+ * A shape's colours, read once, then asked for at the `t` in `at` at `i`, into
+ * `out`. Round a loop the last is as the first, and of two, they go there and
+ * back.
+ */
+export function colourAt(
+	s: { c1: string; c2: string; colours?: readonly ColourStop[] },
+	loop = false,
+): (at: Float64Array, i: number, out: Float64Array) => void {
+	const given = s.colours ?? [
+		{ t: 0, c: s.c1 },
+		{ t: 1, c: s.c2 },
+	];
+	const [first, second] = given;
+	const stops = (
+		!loop
+			? given
+			: given.length > 2
+				? met(given)
+				: [first, { t: 0.5, c: second.c }, { ...first, t: 1 }]
+	).map(({ t, c }) => ({ t, c: hex(c) }));
+	return (at, i, out) => {
+		const t = at[i];
+		const j = before(stops, t);
+		const a = stops[j];
+		const b = stops[j + 1];
+		const k = between(a, b, t);
+		for (let q = 0; q < 3; q++) out[q] = a.c[q] + (b.c[q] - a.c[q]) * k;
+	};
+}
+
+/**
+ * Where on a smooth line through `count` points `t` from 0 to 1 is: which
+ * four points it is drawn from, and how much of each. A sharp point stops the
+ * smoothing: the line turns a corner there. The point the line starts from
+ * counts as the one before it, and the one it ends at as the one after; a
+ * loop runs on from its last point into its first.
+ */
+export class Bend {
+	a = 0;
+	b = 0;
+	c = 0;
+	d = 0;
+	wa = 0;
+	wb = 0;
+	wc = 0;
+	wd = 0;
+
+	at(count: number, t: number, sharp: (i: number) => boolean, loop = false): this {
+		const n = loop ? count : count - 1;
+		const x = (loop ? t - Math.floor(t) : clamp(t, 0, 1)) * n;
+		const i = Math.min(Math.floor(x), n - 1);
+		const j = loop ? (i + 1) % count : i + 1;
+		const k = x - i;
+		this.b = i;
+		this.c = j;
+		this.a = sharp(i) ? i : loop ? (i + count - 1) % count : i > 0 ? i - 1 : 0;
+		this.d = sharp(j) ? j : loop ? (i + 2) % count : i < n - 1 ? i + 2 : j;
+		const k2 = k * k;
+		const k3 = k2 * k;
+		this.wa = 0.5 * (-k + 2 * k2 - k3);
+		this.wb = 0.5 * (2 - 5 * k2 + 3 * k3);
+		this.wc = 0.5 * (k + 4 * k2 - 3 * k3);
+		this.wd = 0.5 * (-k2 + k3);
+		return this;
+	}
+}
+
+/** A line by distance along it: straight between many points, close enough together to be smooth. */
+export class Line {
+	length = 0;
+	private n = 0;
+	private loop = false;
+	private points = new Float64Array(0);
+	private far = new Float64Array(0);
+	private readonly bend = new Bend();
+
+	/** The smooth line through the first `count` points of `from`, three words each. */
+	smooth(from: Float64Array, count: number, sharp: (i: number) => boolean, loop: boolean): void {
+		const n = Math.max(24, count * 12);
+		const points = this.room(n, loop);
+		const { bend } = this;
+		for (let i = 0; i <= n; i++) {
+			bend.at(count, i / n, sharp, loop);
+			for (let q = 0; q < 3; q++)
+				points[i * 3 + q] =
+					from[bend.a * 3 + q] * bend.wa +
+					from[bend.b * 3 + q] * bend.wb +
+					from[bend.c * 3 + q] * bend.wc +
+					from[bend.d * 3 + q] * bend.wd;
+		}
+		this.measure();
+	}
+
+	/** Room for `n` + 1 points, three words each, for a caller to write and then `measure`. */
+	room(n: number, loop: boolean): Float64Array {
+		if (this.far.length < n + 1) {
+			this.points = new Float64Array((n + 1) * 3);
+			this.far = new Float64Array(n + 1);
+		}
+		this.n = n;
+		this.loop = loop;
+		return this.points;
+	}
+
+	measure(): void {
+		const { points, far, n } = this;
+		far[0] = 0;
+		for (let i = 1; i <= n; i++) {
+			const x = points[i * 3] - points[i * 3 - 3];
+			const y = points[i * 3 + 1] - points[i * 3 - 2];
+			const z = points[i * 3 + 2] - points[i * 3 - 1];
+			far[i] = far[i - 1] + Math.sqrt(x * x + y * y + z * z);
+		}
+		this.length = far[n];
+	}
+
+	/** `count` + 1 points at even steps along it into `out`, three words each: as `at` one by one, in one walk. */
+	evenly(count: number, out: Float64Array): void {
+		const { far, points, n } = this;
+		let a = 1;
+		for (let i = 0; i <= count; i++) {
+			// Round a loop the last is the first.
+			const d = this.loop && i === count ? 0 : (i / count) * this.length;
+			if (d === 0) a = 1;
+			while (a < n && far[a] < d) a++;
+			const k = (d - far[a - 1]) / (far[a] - far[a - 1] || 1);
+			for (let q = 0; q < 3; q++) {
+				const from = points[a * 3 - 3 + q];
+				out[i * 3 + q] = from + (points[a * 3 + q] - from) * k;
+			}
+		}
+	}
+
+	/** The point `s` of the way along, 0 to 1, into `out` at `o`. */
+	at(s: number, out: Float64Array, o: number): void {
+		const { far, points } = this;
+		const d = (this.loop ? s - Math.floor(s) : clamp(s, 0, 1)) * this.length;
+		let a = 1;
+		let b = this.n;
+		while (a < b) {
+			const m = (a + b) >> 1;
+			if (far[m] < d) a = m + 1;
+			else b = m;
+		}
+		const k = (d - far[a - 1]) / (far[a] - far[a - 1] || 1);
+		for (let q = 0; q < 3; q++) {
+			const from = points[a * 3 - 3 + q];
+			out[o + q] = from + (points[a * 3 + q] - from) * k;
+		}
+	}
+}
+
+/** The way a line goes at `s`, a unit long, into `out` at `o`: from a little before to a little after. */
+export function wayAt(line: Line, s: number, step: number, out: Float64Array, o: number): void {
+	line.at(s + step, ends, 0);
+	line.at(s - step, ends, 3);
+	const x = ends[0] - ends[3];
+	const y = ends[1] - ends[4];
+	const z = ends[2] - ends[5];
+	const l = Math.sqrt(x * x + y * y + z * z) || 1;
+	out[o] = x / l;
+	out[o + 1] = y / l;
+	out[o + 2] = z / l;
+}
+const ends = new Float64Array(6);

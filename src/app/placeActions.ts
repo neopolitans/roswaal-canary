@@ -2,17 +2,18 @@
  * What is done to instances picked in the place, from DataModel's row
  * menu or the 3D view's: the menus share these entries and these actions.
  *
- * Copy as JSON and Save as model need only the place's version and the
+ * Copy as JSON and Save as RBXM need only the place's version and the
  * instances' numbers, so either menu runs them itself. Delete, Duplicate, the
- * Groups and Properties are the tree's: it asks before a deletion, sends a change through
- * the queue as one step to undo, and opens Properties. The tree registers them
- * here while it is mounted (`setPlaceActor`). The 3D view's request waits for
- * a tree to mount and read the place, as Insert Object does
- * (`insertObject.ts`).
+ * Groups, Hierarchy's and Properties are the tree's: it asks before a
+ * deletion, sends a change through the queue as one step to undo, holds what
+ * is picked, and opens Properties. The tree registers them here while it is
+ * mounted (`setPlaceActor`). The 3D view's request waits for a tree to mount
+ * and read the place, as Insert Object does (`insertObject.ts`).
  */
 
 import { errorMessage } from "../core/errorMessage.js";
 import { api } from "./api.js";
+import type { HierarchyAction } from "./hierarchySelect.js";
 import { INSERT_WAIT } from "./insertObject.js";
 import type { GroupAction } from "./placeGroup.js";
 import type { TileMade } from "./placeTile.js";
@@ -115,6 +116,7 @@ export interface TreeRequest {
 		| "duplicateInPlace"
 		| "tile"
 		| GroupAction
+		| HierarchyAction
 		| "properties";
 	stamp: string;
 	indexes: number[];

@@ -150,6 +150,9 @@ describe("the place's shader", () => {
 	 * The debugging views behind the VIEWS override (1.1.0-rc.32, 24 Dec 2026),
 	 * true in every pipeline but those bareShadersTest builds: every view and
 	 * every frame as before to the byte.
+	 * A new place's Sky lights a face by the way it turns (skyTilt, ambient.w:
+	 * 0 under any other), and the ways to the sky count as SKY_COUNTS says, held
+	 * to 1 (1.1.0-rc.33, 25 Dec 2026): what the sky lights is brighter by walls.
 	 * The handles' and lines' entry points are gizmoDraw.ts's own, out of this
 	 * text (1.1.0-rc.33, 26 Dec 2026); nothing a part is drawn by changed.
 	 * A change meant for the place's shader updates these.
@@ -160,12 +163,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			103516,
-			"2ce4b820cedb5657ba9c4c64167e0a2accf2ff654566361ccc00a218bd7d0d0f",
+			104007,
+			"3e132f3b19f815e3035853ced4ed87f55b2aecf4eb5e0b39aaa1708c54f71986",
 		]);
 		expect(hash(true)).toEqual([
-			103532,
-			"d104ccb8abbebbb75fa37c5cc9874a47ed1210359942d17ee30cb264750dc3cb",
+			104023,
+			"a3b74f75524eb314202513edbbd65b30acbf92b97fad61603b5a0e02c5e566a8",
 		]);
 	});
 });

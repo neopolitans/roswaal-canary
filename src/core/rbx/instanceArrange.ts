@@ -14,7 +14,7 @@
  * in the world's space, and none is written.
  */
 
-import { RbxError, type RbxInstance } from "./dom.js";
+import { defaultCamera, RbxError, type RbxInstance } from "./dom.js";
 import { groupedProblem, parentProblem, targetProblem } from "./instanceRules.js";
 import { isRoswaalObject } from "./roswaalObjects.js";
 
@@ -115,6 +115,13 @@ export function sharedParent(tops: readonly RbxInstance[]): RbxInstance | undefi
 
 const fixed = (inst: RbxInstance) => targetProblem(inst.className, !inst.parent || inst.service);
 
+/** Whether `inst` is the Camera of the Workspace it is in. */
+function isOwnCamera(inst: RbxInstance): boolean {
+	if (inst.className !== "Camera") return false;
+	const top = [...above(inst)].at(-1);
+	return top?.className === "Workspace" && defaultCamera(top) === inst;
+}
+
 /** Why `targets` cannot be put in a new `className`, or undefined if they can: all of them, or none. */
 export function groupProblem(
 	targets: readonly RbxInstance[],
@@ -125,8 +132,12 @@ export function groupProblem(
 	const tops = topsOf(targets);
 	for (const inst of tops) {
 		const problem =
-			groupedProblem(inst.className, !inst.parent || inst.service, inst.parent?.className ?? "") ??
-			parentProblem(inst.className, className);
+			groupedProblem(
+				inst.className,
+				!inst.parent || inst.service,
+				inst.parent?.className ?? "",
+				isOwnCamera(inst),
+			) ?? parentProblem(inst.className, className);
 		if (problem) return problem;
 	}
 	if (!sharedParent(tops)) return "These are in different services";

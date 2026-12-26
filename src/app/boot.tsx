@@ -32,6 +32,7 @@ import { installTouchGestures } from "./touch.js";
 import { learnWindowsOnArm } from "./windowsOnArm.js";
 import "./theme.css";
 import "./tiled.css";
+import "./isolate.css";
 
 export function bootEditor(): void {
 	// A browser below the floor keeps the words browserFloor.ts put up.

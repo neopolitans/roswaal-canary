@@ -105,6 +105,39 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
+					"A gradient or a curve over time, as a ParticleEmitter's **Color** and **Size** are, shows as " +
+					"a small picture. Click or tap it to edit it. The 3D view follows as you drag, and " +
+					"each drag is one step to undo.",
+			},
+			{
+				t: "table",
+				head: ["In a gradient or a curve", "What it does"],
+				rows: [
+					[
+						"Press the bar or the graph",
+						"Adds a stop or a point there. Keep dragging to place it. 20 at most.",
+					],
+					["Drag one", "Moves it. The two ends stay at 0 and 1."],
+					[
+						"Drag the handle over a curve's point",
+						"Widens its envelope: how far the value may vary.",
+					],
+					[
+						"The numbers at a graph's left",
+						"Set the values it shows. **Fit** goes back to all of them.",
+					],
+					["`Delete`", "Deletes the picked one."],
+					[
+						"Arrow keys",
+						"Move it. In a curve, up and down change its value, and with `Alt` its envelope.",
+					],
+					["`Shift` or `Ctrl` as you drag", "Finer, or in even steps."],
+					["**Reset**", "Back to what a new instance has."],
+				],
+			},
+			{
+				t: "p",
+				text:
 					"A part's MaterialVariant lists the MaterialVariants in MaterialService, and None. " +
 					"Picking one sets Material to its base material too; one undo puts back both.",
 			},
@@ -131,7 +164,7 @@ export function editingAPlacePage(): DocPage {
 				rows: [
 					[
 						"True or false, numbers, text, enums, colours and BrickColors; vectors, sizes, UDims, " +
-							"UDim2s, ranges and rects, a field a component; Faces and Axes, a toggle each; " +
+							"UDim2s, ranges and rects, a field a component; gradients and curves; Faces and Axes, a toggle each; " +
 							"CFrames, as a Position and an Orientation in degrees; and references, picked from " +
 							"a list of the place's instances of the class they take, or tapped in the 3D view " +
 							"or DataModel after the pick button beside them, or dragged on from a DataModel row, " +
@@ -139,7 +172,7 @@ export function editingAPlacePage(): DocPage {
 							"PrimaryPart is one of its own parts. On properties a script can set. Attributes " +
 							"and tags too, added and removed with the + and × beside them, and names, on " +
 							"anything but a service",
-						"Scripts' source, which is the project's to write",
+						"Scripts' source, which is the project's to write; and attributes that are gradients or curves",
 					],
 				],
 			},
@@ -154,7 +187,7 @@ export function editingAPlacePage(): DocPage {
 				t: "p",
 				text:
 					"With the same setting on, an instance's menu in DataModel adds a child, renames it, " +
-					"duplicates it, groups it, deletes it, copies it as JSON, or takes a model in or out of it. Right-click it, or pick it and press its **⋯**. Drag an instance onto " +
+					"duplicates it, groups it, deletes it, copies it as JSON, takes a model in or out of it, or picks what is inside or above it. Right-click it, or pick it and press its **⋯**. Drag an instance onto " +
 					"another to move it there. The 3D view has the same menu for what is picked: see " +
 					"[Moving and picking](place-editor-moving).",
 			},
@@ -180,8 +213,18 @@ export function editingAPlacePage(): DocPage {
 					],
 					["Duplicate in place", "The same, exactly where the original is"],
 					[
+						"Hierarchy › Select Children",
+						"Picks everything directly inside the instance, or inside every one picked, in place of what was picked. All four Hierarchy entries work with editing off",
+					],
+					["Hierarchy › Select All Descendants", "Picks everything inside, at any depth"],
+					["Hierarchy › Select Parent", "Picks what it is in, or what each one picked is in"],
+					[
+						"Hierarchy › Select All Ancestors",
+						"Picks everything it is in, up to and including the service",
+					],
+					[
 						"Group",
-						"Everything picked goes in one new Model, in the nearest instance they are all in. Nothing moves in the world, and links to scripts in it follow. One step to undo. `Ctrl` + `G`, `Cmd` + `G` on a Mac",
+						"Everything picked goes in one new Model, in the nearest instance they are all in. Nothing moves in the world, and links to scripts in it follow. Workspace's own Camera cannot be grouped. One step to undo. `Ctrl` + `G`, `Cmd` + `G` on a Mac",
 					],
 					[
 						"Group as Folder",
@@ -196,8 +239,12 @@ export function editingAPlacePage(): DocPage {
 						"Puts a `.rbxm` or `.rbxmx` in the instance. Dragging the file onto its row does the same, and onto the 3D view puts it in Workspace. In Workspace it goes in front of the camera, moved by whole studs; anywhere else it stays where the file has it. Several instances at the file's top come in a Folder",
 					],
 					[
-						"Save as model…",
-						"Downloads the instance, or every one picked, as a `.rbxm` with everything inside. The place is unchanged",
+						"Isolate",
+						"Shows the instance, or every one picked, alone in the 3D view on a grid, as its `.rbxm` would hold it. The place is unchanged. See [The Place Editor](place-in-3d)",
+					],
+					[
+						"Save as RBXM…",
+						"Downloads the instance, or every one picked, as a model file (`.rbxm`) with everything inside. The place is unchanged",
 					],
 					[
 						"Copy as JSON",

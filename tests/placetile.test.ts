@@ -231,6 +231,27 @@ describe.each(["binary", "xml"] as const)("a tiling in a %s place", (format) => 
 		expect(() => tile(1)).toThrow(/no copies/);
 		expect(() => tile(3, {}, ["Lighting"])).toThrow();
 	});
+
+	it("takes a Camera along, but not Workspace's own", () => {
+		let bytes = start;
+		for (const name of ["Own", "Spare"])
+			bytes = changeInstances(bytes, {
+				kind: "add",
+				parent: find(bytes, "Workspace").inst.ref!,
+				className: "Camera",
+				name,
+			}).bytes;
+		const tiled = (...names: string[]) =>
+			changeInstances(bytes, {
+				kind: "tile",
+				targets: names.map((p) => find(bytes, `Workspace/${p}`).inst.ref!),
+				name: "Tiles",
+				places: places(2),
+			}).bytes;
+		expect(() => tiled("Rail", "Own")).toThrow("Workspace's own Camera stays where it is");
+		const { inst: folder } = find(tiled("Rail", "Spare"), "Workspace/Tiles");
+		expect(folder.children.map((i) => i.name)).toEqual(["Rail", "Spare", "Rail", "Spare"]);
+	});
 });
 
 describe("through the session", () => {

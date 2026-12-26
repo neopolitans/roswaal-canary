@@ -181,6 +181,17 @@ export function pathOf(inst: RbxInstance): string[] {
 	return names;
 }
 
+/**
+ * Workspace's own Camera: the one in it that its CurrentCamera names, or where
+ * that names none, the first Camera directly in it, as the 3D view opens on.
+ */
+export function defaultCamera(workspace: RbxInstance): RbxInstance | undefined {
+	const named = workspace.props.get("CurrentCamera")?.value as RbxInstance | null | undefined;
+	if (named?.className === "Camera")
+		for (let up = named.parent; up; up = up.parent) if (up === workspace) return named;
+	return workspace.children.find((child) => child.className === "Camera");
+}
+
 export const SCRIPT_CLASSES = new Set(["Script", "LocalScript", "ModuleScript"]);
 
 export function isScript(inst: RbxInstance): boolean {

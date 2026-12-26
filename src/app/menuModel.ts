@@ -12,6 +12,8 @@
  *   leave no divider behind, at the top, the bottom or doubled in the middle.
  * - **The arrow keys skip what cannot be chosen**, and wrap, as a native menu
  *   does.
+ * - **An entry with a submenu opens it** rather than being chosen: Right goes
+ *   into it, and Left and Escape come back out.
  */
 
 import type { MouseEvent, ReactNode } from "react";
@@ -45,6 +47,8 @@ export interface MenuEntry {
 	link?: { href: string; target?: string; rel?: string };
 	/** What choosing it does. The menu closes afterwards either way. */
 	run?: (e: MouseEvent) => void;
+	/** Opens these beside it instead of being chosen. One deep: an entry in here has none of its own. */
+	submenu?: MenuSection[];
 }
 
 /** Entries that belong together. */
@@ -83,6 +87,17 @@ export type MenuKey = "ArrowDown" | "ArrowUp" | "Home" | "End";
 
 export function isMenuKey(key: string): key is MenuKey {
 	return key === "ArrowDown" || key === "ArrowUp" || key === "Home" || key === "End";
+}
+
+/** What a key does about submenus: into the one the entry with focus has, or out of the one open. */
+export function submenuKey(
+	key: string,
+	at: { on: boolean; inside: boolean },
+): "open" | "back" | null {
+	if (key === "ArrowRight" && at.on) return "open";
+	// Escape is heard by the whole menu (dismiss.ts), wherever focus is.
+	if (key === "ArrowLeft" && at.inside) return "back";
+	return null;
 }
 
 /**

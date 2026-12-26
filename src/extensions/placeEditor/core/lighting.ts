@@ -60,6 +60,8 @@ export interface LightingParams {
 	sheen?: number[];
 	/** EnvironmentDiffuseScale: how much the sky lights what faces it. */
 	skyFill: number;
+	/** How strongly the sky's fill differs by the way a face turns (SKY_TILT); 0 or absent, evenly from every side. */
+	skyTilt?: number;
 	zenith: number[];
 	horizon: number[];
 	ground: number[];
@@ -333,15 +335,25 @@ export function moonDirection(sun: readonly number[]): number[] {
  * The sky's light on everything at EnvironmentDiffuseScale 1, nearly even
  * from every side: under Studio's own sky, with no Sky in the place, and
  * under a new place's Sky (TEMPLATE_SKY), each measured on a grey ball in
- * Studio (21 Dec 2026). Under a Sky of other images it is grey: fitted under
+ * Studio (21 and 25 Dec 2026). Under that Sky it is not even: see SKY_TILT. Under a Sky of other images it is grey: fitted under
  * a dark space Sky to captures of a grey floor in shadow under open sky,
  * beside it in the sun (22 Nov 2026).
  */
 const FILL = [0.35, 0.85, 1.27];
-const TEMPLATE_FILL = [0.39, 0.62, 1];
+const TEMPLATE_FILL = [0.4, 0.6, 0.954];
 const IMAGES_FILL = [0.58, 0.58, 0.58];
 /** The top image of the Sky Studio's templates put in a new place. */
 const TEMPLATE_SKY = "6412503613";
+/**
+ * How a new place's Sky lights what faces up and what faces down otherwise
+ * than what faces level, at EnvironmentDiffuseScale 1: deep blue from above,
+ * grey from below. Each is times the square of how far a face turns that
+ * way. Measured on a grey ball in Studio's screen captures (25 Dec 2026), lit
+ * by the sky alone, from the side, above and below: within 3% from every
+ * side, 6% straight down. Terrain's Clouds did not change it, nor did the
+ * Atmosphere by more than 3%; with no Sky in the place the ball was near even.
+ */
+const SKY_TILT = { up: [-0.267, -0.248, 0.026], down: [-0.067, -0.232, -0.547] };
 /** Studio's sky as its captures show it, run back through our display transform, for an Atmosphere of Density 0.3. */
 const ZENITH = [0.3674, 0.8253, 1.3442];
 const HORIZON = [0.6634, 1.0194, 1.2778];
@@ -1232,7 +1244,8 @@ export function readLighting(doc: RbxDocument): LightingParams {
 	const skyFill = prop(lighting, "EnvironmentDiffuseScale", 0);
 	const images = skyboxOf(sky);
 	const fill = !images ? FILL : images.Up === TEMPLATE_SKY ? TEMPLATE_FILL : IMAGES_FILL;
-	const skyLight = fill.map((v) => v * skyFill * (0.06 + 0.94 * day));
+	const skyStrength = skyFill * (0.06 + 0.94 * day);
+	const skyLight = fill.map((v) => v * skyStrength);
 	// Under the sky, the brighter of Ambient and OutdoorAmbient in each channel;
 	// indoors, Ambient alone. As bright the one as the other: 1.63 times its
 	// linear colour, fitted to Studio's captures of a closed room with Ambient
@@ -1326,6 +1339,8 @@ export function readLighting(doc: RbxDocument): LightingParams {
 		sunShadows: shadows,
 		shadowSoftness: prop(lighting, "ShadowSoftness", 0.2),
 		skyFill,
+		// GlobalShadows off, the sky's light is everywhere, with Ambient's: left even.
+		skyTilt: shadows && fill === TEMPLATE_FILL ? skyStrength : 0,
 		zenith,
 		horizon,
 		ground,
@@ -1500,6 +1515,8 @@ export function overcastLight(l: LightingParams, overcast: number): LightingPara
 		...(l.sunBack ? { sunBack: l.sunBack.map((v) => v * kept) } : {}),
 		...(shadows ? { ambient: add(l.ambient) } : l.indoor ? { indoor: add(l.indoor) } : {}),
 		shadowSoftness: soft + (1 - soft) * o * OVERCAST_SOFT,
+		// The sky's own colours go as they grey.
+		...(l.skyTilt ? { skyTilt: l.skyTilt * (1 - o * OVERCAST_GREY) } : {}),
 		zenith,
 		horizon,
 		ground,
@@ -1639,7 +1656,7 @@ export function skyboxOf(sky: RbxInstance | undefined): Record<SkyFace, string> 
 
 /**
  * The block the shaders read after their two matrices: eleven vec4s.
- * sun (xyz, handle alpha) · sunColour (rgb, disc) · ambient (rgb, sky fill) ·
+ * sun (xyz, handle alpha) · sunColour (rgb, disc) · ambient (rgb, skyTilt) ·
  * zenith (rgb, exposure) · horizon (rgb, haze density) · ground (rgb, glare) ·
  * camera (xyz, sun image) · sheen (rgb, sunBack: see packBack) · fog (start, end, on, Ambient's
  * red) · fog colour (rgb, Ambient's green) · haze colour (rgb, Ambient's blue).
@@ -1686,6 +1703,26 @@ vec3 sunBack(float away) {
 	return c * c * (${BACK_MOST.toFixed(1)} * max(away, 0.0));
 }`;
 
+const vec = (v: readonly number[]) => v.map((x) => x.toFixed(3)).join(", ");
+const LEVEL = vec(TEMPLATE_FILL.map((v) => v * 0.1));
+/**
+ * What the sky's fill gains or loses on a face whose normal's Y is `y`, over
+ * the fill the shaders work out as even (which rises 0.1 of itself with `y`:
+ * taken off here), in WGSL and GLSL. See SKY_TILT.
+ */
+export const SKY_TILT_WGSL = /* wgsl */ `
+fn skyTilt(y: f32) -> vec3f {
+	let up = max(y, 0.0);
+	let down = min(y, 0.0);
+	return u.ambient.w * (vec3f(${vec(SKY_TILT.up)}) * (up * up) + vec3f(${vec(SKY_TILT.down)}) * (down * down) - vec3f(${LEVEL}) * y);
+}`;
+export const SKY_TILT_GLSL = `
+vec3 skyTilt(float y) {
+	float up = max(y, 0.0);
+	float down = min(y, 0.0);
+	return L[2].w * (vec3(${vec(SKY_TILT.up)}) * (up * up) + vec3(${vec(SKY_TILT.down)}) * (down * down) - vec3(${LEVEL}) * y);
+}`;
+
 export function lightingBlock(
 	l: LightingParams,
 	camera: number[],
@@ -1697,7 +1734,7 @@ export function lightingBlock(
 		...l.sunColour,
 		l.sunDisc,
 		...l.ambient,
-		l.skyFill,
+		l.skyTilt ?? 0,
 		...l.zenith,
 		l.exposure,
 		...l.horizon,

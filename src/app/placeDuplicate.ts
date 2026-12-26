@@ -31,22 +31,24 @@ export const ABOVE: Above = { step: 0 };
 
 /**
  * What duplicating `indexes` copies: each that is not inside another of
- * them, which goes with it, and is not a service. Lowest first: a copy is
- * numbered after its original, so what undoes them, last first, names each as it is.
+ * them, which goes with it, and is not a service. Inside one that stays, a
+ * service picked with what is in it, goes with nothing, and is copied itself.
+ * Lowest first: a copy is numbered after its original, so what undoes them,
+ * last first, names each as it is.
  */
 export function duplicateTops(
 	nodes: Nodes,
 	classOf: (index: number) => string,
 	indexes: readonly number[],
 ): number[] {
-	const asked = new Set(indexes.filter((i) => nodes[i] !== undefined));
+	const goes = new Set(
+		indexes.filter((i) => nodes[i] && !targetProblem(classOf(i), nodes[i][2] === -1)),
+	);
 	const within = (i: number) => {
-		for (let p = nodes[i][2]; p !== -1; p = nodes[p][2]) if (asked.has(p)) return true;
+		for (let p = nodes[i][2]; p !== -1; p = nodes[p][2]) if (goes.has(p)) return true;
 		return false;
 	};
-	return [...asked]
-		.filter((i) => !within(i) && !targetProblem(classOf(i), nodes[i][2] === -1))
-		.sort((a, b) => a - b);
+	return [...goes].filter((i) => !within(i)).sort((a, b) => a - b);
 }
 
 /** What the notice an undo shows calls it. */

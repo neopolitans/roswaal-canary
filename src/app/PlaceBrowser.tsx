@@ -103,6 +103,13 @@ import type { Rgb } from "./colourMath.js";
 import { cx } from "./cx.js";
 import { ExplorerIcon } from "./ExplorerIcon.jsx";
 import { useEffectsView } from "./effectsView.js";
+import {
+	type HierarchyAction,
+	hierarchyPick,
+	hierarchyProblem,
+	isHierarchyAction,
+	rowsAbove,
+} from "./hierarchySelect.js";
 import { Icon, type IconName } from "./icons.jsx";
 import {
 	type InsertAim,
@@ -114,6 +121,7 @@ import {
 	spotFor,
 	takePendingInsert,
 } from "./insertObject.js";
+import { asMenuEntries } from "./instanceMenu.js";
 import { isTextEntry } from "./keys.js";
 import { Menu } from "./Menu.jsx";
 import type { MenuAnchor } from "./menuPlace.js";
@@ -137,7 +145,14 @@ import {
 } from "./placeActions.js";
 import { deleteInstances, deleteKey, deletePlan, sendInOrder } from "./placeDelete.js";
 import { ABOVE, type Above, duplicateLabel, duplicateTops, sendCopies } from "./placeDuplicate.js";
-import { followTrees, madeAfterAll, type TreeChangeMade } from "./placeFollow.js";
+import {
+	followTrees,
+	madeAfterAll,
+	noteFollowed,
+	renumber,
+	rowsMade,
+	type TreeChangeMade,
+} from "./placeFollow.js";
 import {
 	type GroupAction,
 	groupChange,
@@ -165,11 +180,13 @@ import {
 	setPlaceStepper,
 	undoKey,
 } from "./placeHistory.js";
+import { requestIsolate } from "./placeIsolate.js";
 import {
 	type ManyWrite,
 	MIXED,
 	manyFields,
 	manyHeading,
+	nothingShared,
 	readInTurn,
 	type SharedRow,
 	setOnEvery,
@@ -241,9 +258,11 @@ import {
 	useRefPick,
 } from "./refPick.js";
 import { RoswaalIcon, useRoswaalObjects, useSketchbookEffect } from "./roswaalObjectsOn.jsx";
+import { isSequence, SequenceField, SequencePreview } from "./SequenceField.jsx";
 import { type SlideHow, SliderField, sliderHeld } from "./SliderField.jsx";
 import { carriesOn, joinsBurst, type Press } from "./scrub.js";
 import { selectAdding, useSelectAdding } from "./selectAdding.js";
+import type { Key } from "./sequenceMath.js";
 import {
 	SERVICE_GROUPS_FIRST,
 	type ServiceChoice,
@@ -289,6 +308,9 @@ function writeAddedServices(file: string, services: ReadonlySet<string>): void {
 
 /** Children listed before a "Show all" row, so a folder of parts opens at once. */
 const CHILD_LIMIT = 200;
+
+/** Past this many picked at once, the rows above the first alone are opened: see `openAbove`. */
+const MANY_ROWS = 200;
 
 /** Matches listed for a filter; past this the filter wants narrowing. */
 const MATCH_LIMIT = 300;
@@ -423,72 +445,6 @@ const READ_ONLY =
 
 /** Said on an undo or redo while Enable Place Editing is off. */
 const TURN_ON = "Turn on Enable Place Editing in Settings › Editing places to change the place.";
-
-/** Each node's path, names from the service down, as one key. */
-function pathKeys(nodes: readonly [number, string, number, number][]): string[] {
-	const keys: string[] = [];
-	nodes.forEach(([, name, parent], i) => {
-		keys[i] = parent < 0 ? name : `${keys[parent]}\0${name}`;
-	});
-	return keys;
-}
-
-/**
- * Indices in an old outline, as the same instances' in a new one: by path,
- * and through a rename, so what was open stays open and the selection stays
- * on what was selected though a new name sorts it elsewhere.
- *
- * Siblings of one name are told apart by their order among themselves: by
- * path alone, an edit to the second "Part" in a folder moved the selection to
- * the first (the author, 16 Dec 2026). An edit that leaves every name and
- * parent where it was, as a property's does, leaves every index as it was.
- */
-export function renumber(
-	before: readonly [number, string, number, number][],
-	after: readonly [number, string, number, number][],
-	rename: { from: string[]; to: string[] } | undefined,
-): (index: number) => number | undefined {
-	if (!rename && sameTree(before, after))
-		return (index) => (index >= 0 && index < after.length ? index : undefined);
-	const old = pathKeys(before);
-	const oldNth = nthKeys(old);
-	const first = new Map<string, number>();
-	const now = new Map<string, number>();
-	const afterKeys = pathKeys(after);
-	nthKeys(afterKeys).forEach((key, i) => {
-		now.set(key, i);
-		if (!first.has(afterKeys[i])) first.set(afterKeys[i], i);
-	});
-	const from = rename?.from.join("\0");
-	const to = rename?.to.join("\0");
-	return (index) => {
-		const key = old[index];
-		if (key === undefined) return undefined;
-		if (from !== undefined && to !== undefined && (key === from || key.startsWith(`${from}\0`)))
-			return first.get(to + key.slice(from.length));
-		return now.get(oldNth[index]) ?? first.get(key);
-	};
-}
-
-/** Whether two outlines hold the same names under the same parents, in the same order. */
-function sameTree(
-	a: readonly [number, string, number, number][],
-	b: readonly [number, string, number, number][],
-): boolean {
-	if (a.length !== b.length) return false;
-	for (let i = 0; i < a.length; i++) if (a[i][1] !== b[i][1] || a[i][2] !== b[i][2]) return false;
-	return true;
-}
-
-/** Each path key with how many came before it: the second "Part" in a folder is `…Part#1`. */
-function nthKeys(keys: readonly string[]): string[] {
-	const seen = new Map<string, number>();
-	return keys.map((key) => {
-		const n = seen.get(key) ?? 0;
-		seen.set(key, n + 1);
-		return `${key}\0#${n}`;
-	});
-}
 
 /** An instance the Properties panel is showing, by the version of the place it is in. */
 export interface PlaceTarget {
@@ -695,6 +651,29 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	const placeOpenRef = useRef(placeOpen);
 	placeOpenRef.current = placeOpen;
 
+	/** The row to scroll to once it is drawn: the first of many picked. A new object each time asked. */
+	const [firstRow, setFirstRow] = useState<{ index: number } | null>(null);
+	/**
+	 * Opens what is above these rows, so that they can be seen. Past
+	 * MANY_ROWS of them only what is above the first, which is scrolled to:
+	 * each row opened is drawn, and thousands at once stopped the page.
+	 */
+	const openAbove = useCallback(
+		(items: readonly number[], all: Loaded["outline"]["nodes"], firstOnly = false) => {
+			const first = firstOnly || items.length > MANY_ROWS;
+			const { open, whole } = first
+				? rowsAbove(all, items.slice(0, 1), CHILD_LIMIT)
+				: rowsAbove(all, items);
+			setOpen((prev) => new Set([...prev, ...open]));
+			// Past the first children of a big folder too, or it stays unseen.
+			setShowAll((prev) => new Set([...prev, ...whole]));
+			const services = (first ? items.slice(0, 1) : items).filter((i) => all[i][2] === -1);
+			if (services.length) setRevealed((prev) => new Set([...prev, ...services]));
+			if (first) setFirstRow({ index: items[0] });
+		},
+		[],
+	);
+
 	/**
 	 * Picks rows of `inPlace` as a click on them would, for an undo or a redo
 	 * that changed them: shown in the tree with what is above them open, in
@@ -707,17 +686,11 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			const last = items[items.length - 1];
 			if (last === undefined) return;
 			setSelection({ items: [...items], anchor: last });
-			const above = new Set<number>();
-			for (const index of items)
-				for (let p = all[index][2]; p !== -1 && !above.has(p); p = all[p][2]) above.add(p);
-			setOpen((prev) => new Set([...prev, ...above]));
-			setShowAll((prev) => new Set([...prev, ...above]));
-			const services = items.filter((i) => all[i][2] === -1);
-			if (services.length) setRevealed((prev) => new Set([...prev, ...services]));
+			openAbove(items, all);
 			if (inspectingRef.current !== null || placeOpenRef.current)
 				onInspect(targetIn(inPlace, last), false);
 		},
-		[onInspect],
+		[onInspect, openAbove],
 	);
 
 	/**
@@ -754,6 +727,13 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				const map =
 					(changes && followTrees(previous.outline.nodes, changes)) ??
 					renumber(previous.outline.nodes, answer.outline.nodes, renamedAt.get(answer.stamp));
+				// And for what else holds rows of it: what the 3D view isolates.
+				noteFollowed({
+					before: previous.outline.nodes,
+					after: answer.outline.nodes,
+					to: map,
+					made: rowsMade(changes ?? []),
+				});
 				const each = (set: ReadonlySet<number>) =>
 					new Set([...set].map(map).filter((i): i is number => i !== undefined));
 				setOpen(each);
@@ -931,17 +911,9 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	// Opens every folder above these instances, so they can be seen.
 	const showRows = useCallback(
 		(indices: readonly number[]) => {
-			if (!nodes) return;
-			const above = new Set<number>();
-			for (const index of indices)
-				for (let p = nodes[index][2]; p !== -1 && !above.has(p); p = nodes[p][2]) above.add(p);
-			// Past the first children of a big folder too, or it stays unseen.
-			setOpen((prev) => new Set([...prev, ...above]));
-			setShowAll((prev) => new Set([...prev, ...above]));
-			const services = indices.filter((i) => nodes[i][2] === -1);
-			if (services.length) setRevealed((prev) => new Set([...prev, ...services]));
+			if (nodes) openAbove(indices, nodes);
 		},
-		[nodes],
+		[nodes, openAbove],
 	);
 
 	// Picks an instance and opens every folder above it, so it can be seen.
@@ -1013,6 +985,13 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			?.querySelector(`[data-index="${selected}"]`)
 			?.scrollIntoView({ block: "nearest" });
 	}, [selected, filter]);
+	// Of many, the first instead: after the one above, which looks for the last.
+	useEffect(() => {
+		if (!firstRow) return;
+		treeRef.current
+			?.querySelector(`[data-index="${firstRow.index}"]`)
+			?.scrollIntoView({ block: "nearest" });
+	}, [firstRow]);
 
 	// Picked while the tree was hidden (the Project panel at Files, or folded
 	// away): nothing scrolled then, so the picked row is scrolled to as the
@@ -1843,6 +1822,20 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	};
 
 	/**
+	 * What is in, or above, `items` picked in their place, from Hierarchy in
+	 * either menu (hierarchySelect.ts). Nothing is changed, so nothing is
+	 * asked, and there is no step to undo.
+	 */
+	const selectFrom = (action: HierarchyAction, items: readonly number[], read: Loaded) => {
+		const found = hierarchyPick(read.outline.nodes, items, action);
+		const last = found.at(-1);
+		if (last === undefined) return;
+		setSelection({ items: found, anchor: last });
+		openAbove(found, read.outline.nodes, true);
+		if (showing) onInspect(targetIn(read, last), false);
+	};
+
+	/**
 	 * What is picked put in a new Model or Folder, or let out of the ones
 	 * picked, once editing is on: one change and one step to undo
 	 * (placeGroup.ts). `fromView`: DataModel may be shut, so a refusal is
@@ -1929,6 +1922,10 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		}
 		if (request.action === "duplicate" || request.action === "duplicateInPlace") {
 			void duplicate(items, held, request.action === "duplicateInPlace");
+			return true;
+		}
+		if (isHierarchyAction(request.action)) {
+			selectFrom(request.action, items, held);
 			return true;
 		}
 		if (request.action !== "properties") {
@@ -2231,7 +2228,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								<button
 									type="button"
 									className="tb icon-only place-more-button"
-									title="Add a child, insert or save a model, copy as JSON, rename, duplicate, group, delete"
+									title="Add a child, insert or save a model, isolate, copy as JSON, rename, duplicate, group, delete"
 									aria-label={`More for ${name}`}
 									onClick={(e) => {
 										e.stopPropagation();
@@ -2315,37 +2312,47 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								if (requestTile({ stamp: place.stamp, items: many }) === "waiting")
 									props.onOpenPlace?.();
 							},
+							// Alone in the 3D view, opened for it where it is not.
+							isolate: () => {
+								if (requestIsolate({ stamp: place.stamp, items: many }) === "waiting")
+									props.onOpenPlace?.();
+							},
 							delete: () => void remove(many, place.stamp),
 							// Not in a row's menu: a double-click does it.
 							properties: () => reveal(i, true),
+							selectChildren: () => selectFrom("selectChildren", many, place),
+							selectDescendants: () => selectFrom("selectDescendants", many, place),
+							selectParent: () => selectFrom("selectParent", many, place),
+							selectAncestors: () => selectFrom("selectAncestors", many, place),
 						};
+						const entryOf = (action: RowMenuEntry["action"]) => ({
+							// Pinning, picking, isolating, saving and copying change nothing, so they are there with editing off.
+							...(action === "pin" || action === "copyJson"
+								? {}
+								: isHierarchyAction(action)
+									? off(hierarchyProblem(nodes!, many, action))
+									: action === "save" || action === "isolate"
+										? fixed
+											? { disabled: true, title: "A service is not a model" }
+											: {}
+										: off(
+												action === "add" || action === "insert"
+													? undefined
+													: action === "rename"
+														? renameProblem(nodes![i][2] === -1)
+														: action === "group" || action === "groupFolder"
+															? groupedProblem(
+																	cls,
+																	nodes![i][2] === -1,
+																	classOf(nodes![i][2] === -1 ? i : nodes![i][2]),
+																	place.outline.camera === i,
+																)
+															: fixed,
+											)),
+							run: runs[action],
+						});
 						return rowMenu(props.onPin !== undefined, ungroups(place.outline, many)).map(
-							(entries) => ({
-								entries: entries.map(({ action, ...entry }) => ({
-									...entry,
-									// Pinning, saving and copying change nothing, so they are there with editing off.
-									...(action === "pin" || action === "copyJson"
-										? {}
-										: action === "save"
-											? fixed
-												? { disabled: true, title: "A service is not a model" }
-												: {}
-											: off(
-													action === "add" || action === "insert"
-														? undefined
-														: action === "rename"
-															? renameProblem(nodes![i][2] === -1)
-															: action === "group" || action === "groupFolder"
-																? groupedProblem(
-																		cls,
-																		nodes![i][2] === -1,
-																		classOf(nodes![i][2] === -1 ? i : nodes![i][2]),
-																	)
-																: fixed,
-												)),
-									run: runs[action],
-								})),
-							}),
+							(entries) => ({ entries: asMenuEntries(entries, entryOf) }),
 						);
 					})()}
 				/>
@@ -3017,8 +3024,9 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 		setProblem(null);
 		readInTurn(
 			items,
-			(index) => api.placeInstance(target.stamp, index),
+			(some) => api.placeInstances(target.stamp, some),
 			() => live,
+			nothingShared(roswaalOn),
 		).then(
 			(answers) => live && answers && setInfos(answers),
 			(err: Error) => live && setProblem(err.message),
@@ -3026,15 +3034,20 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 		return () => {
 			live = false;
 		};
-	}, [target.stamp, key]);
+	}, [target.stamp, key, roswaalOn]);
 	// Read for these, not for the ones picked before.
 	const shownInfos =
-		infos && infos.length === items.length && infos.every((info, i) => info.index === items[i])
-			? infos
-			: null;
+		infos?.length && infos.every((info, i) => info.index === items[i]) ? infos : null;
+	// Fewer than are picked: those read had no row in common, so nor have they all (nothingShared).
+	const short = shownInfos !== null && shownInfos.length < items.length;
 	const rows = useMemo(
-		() => (shownInfos ? sharedRows(shownInfos.map((info) => manyFields(info, roswaalOn))) : null),
-		[shownInfos, roswaalOn],
+		() =>
+			shownInfos
+				? short
+					? []
+					: sharedRows(shownInfos.map((info) => manyFields(info, roswaalOn)))
+				: null,
+		[shownInfos, short, roswaalOn],
 	);
 	const outline = currentOutline();
 	const classes = items.map((index) => {
@@ -3212,7 +3225,12 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 													<span className="place-prop-value">
 														{editable && p.edit ? (
 															<PropEditor
-																key={`${row.name}:${p.value}:${JSON.stringify(p.edit.value)}`}
+																// A sequence keeps its editor open through what it changes.
+																key={
+																	isSequence(p.edit)
+																		? `${key}:${row.name}`
+																		: `${row.name}:${p.value}:${JSON.stringify(p.edit.value)}`
+																}
 																property={{ ...p, name: row.label }}
 																edit={p.edit}
 																mixed={row.mixed}
@@ -3228,11 +3246,12 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 																	});
 																}}
 																range={range}
+																items={items}
 															/>
 														) : (
 															<>
 																<span className="place-prop-shown">
-																	{p.color && (
+																	{p.color && !isSequence(p.edit) && (
 																		<span
 																			className="place-swatch"
 																			style={{ background: p.color }}
@@ -3244,7 +3263,7 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 																			{p.value}
 																		</button>
 																	) : (
-																		<PropValue value={p.value} />
+																		<PropShown property={p} />
 																	)}
 																</span>
 																{editable && <ReadOnlyMark />}
@@ -3479,6 +3498,17 @@ function PropValue({ value }: { value: string }) {
 	return <>{value}</>;
 }
 
+/** A value not changed now: a gradient or a curve as its picture, any other as text. */
+function PropShown({ property }: { property: PlaceProperty }) {
+	const { edit, name, value } = property;
+	if (!edit || !isSequence(edit) || value === MIXED) return <PropValue value={value} />;
+	return (
+		<span role="img" aria-label={value} title={value}>
+			<SequencePreview kind={edit.kind} name={name} keys={edit.value as unknown as Key[]} />
+		</span>
+	);
+}
+
 /**
  * Beside a value Properties cannot change while it changes the rest: a lock,
  * named for a screen reader, with the value muted beside it.
@@ -3583,6 +3613,9 @@ interface Edits {
  * as many numbers for a colour or a vector.
  */
 export function sameShape(value: unknown, was: unknown): boolean {
+	// Keypoints, of which there may be more or fewer than there were.
+	if (Array.isArray(was) && Array.isArray(was[0]))
+		return Array.isArray(value) && value.length > 0 && value.every((v) => sameShape(v, was[0]));
 	if (Array.isArray(was))
 		return (
 			Array.isArray(value) &&
@@ -3763,9 +3796,12 @@ function Properties({
 										<PropEditor
 											// A slider keeps its field, and the keys, through a run of changes.
 											key={
-												sliderOf(className, p)
-													? p.name
-													: `${p.name}:${p.value}:${edits.shown?.name === p.name ? JSON.stringify(edits.shown.value) : ""}`
+												isSequence(p.edit)
+													? // Its editor stays open through what it changes, on this instance.
+														`${owner}:${p.name}`
+													: sliderOf(className, p)
+														? p.name
+														: `${p.name}:${p.value}:${edits.shown?.name === p.name ? JSON.stringify(edits.shown.value) : ""}`
 											}
 											property={p}
 											edit={
@@ -3778,13 +3814,14 @@ function Properties({
 											commit={(value, how) => edits.commit(p, value, how)}
 											onGo={p.ref !== undefined ? () => onPick(p.ref!) : undefined}
 											range={sliderOf(className, p)}
+											items={owner === undefined ? undefined : [owner]}
 											owner={owner}
 											ownerName={path[path.length - 1]}
 										/>
 									) : (
 										<>
 											<span className="place-prop-shown">
-												{p.color && (
+												{p.color && !isSequence(p.edit) && (
 													<span className="place-swatch" style={{ background: p.color }} />
 												)}
 												{p.ref !== undefined ? (
@@ -3795,7 +3832,7 @@ function Properties({
 												) : p.auto ? (
 													<AutoParent parent={p.auto} />
 												) : (
-													<PropValue value={p.value} />
+													<PropShown property={p} />
 												)}
 											</span>
 											{edits && <ReadOnlyMark />}
@@ -4739,6 +4776,7 @@ function PropEditor({
 	commit,
 	onGo,
 	range,
+	items,
 	owner,
 	ownerName,
 	mixed = false,
@@ -4753,6 +4791,8 @@ function PropEditor({
 	onGo?: () => void;
 	/** For a number drawn as a slider: the range its field fills across. */
 	range?: SliderRange | null;
+	/** For a gradient or a curve: the instances the 3D view shows it on as it is dragged. */
+	items?: readonly number[];
 	/** For a reference: the instance that holds it, by outline index and by name. */
 	owner?: number;
 	ownerName?: string;
@@ -5006,6 +5046,19 @@ function PropEditor({
 			</button>
 		);
 	}
+
+	if (isSequence(edit))
+		return (
+			<SequenceField
+				name={property.name}
+				edit={edit}
+				text={property.value}
+				ids={items}
+				mixed={mixed}
+				begin={begin}
+				commit={(keys, how) => commit(keys, how === "keys" ? "keys" : undefined)}
+			/>
+		);
 
 	if (edit.kind === "vector" || edit.kind === "cframe")
 		return (

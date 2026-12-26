@@ -835,6 +835,9 @@ export const api = {
 		request<PlaceInstanceInfo>(
 			`/api/place/instance?stamp=${encodeURIComponent(stamp)}&index=${index}`,
 		),
+	/** Several of them at once, in the order of `indexes`. */
+	placeInstances: (stamp: string, indexes: readonly number[]) =>
+		post<PlaceInstanceInfo[]>("/api/place/instances", { stamp, indexes }),
 	/**
 	 * Adds, deletes, moves or duplicates an instance in the place, unsaved
 	 * until `placeSave`. Answers with the place as it now is, and where the

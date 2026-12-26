@@ -19,6 +19,7 @@ import {
 } from "../../core/scene.js";
 import type { TerrainBlock } from "../../core/terrainScene.js";
 import { type GizmoRgb, STANDARD_GIZMOS } from "../../gizmoColours.js";
+import type { GridLook } from "./alignGrid.js";
 import type { AntialiasMode } from "./antialias.js";
 import type { MemoryUse } from "./gpuMemory.js";
 import type { GrassQuality } from "./grass.js";
@@ -149,6 +150,8 @@ export interface ViewRenderer {
 	setOverlay(lines: Float32Array, over?: number): void;
 	/** The tool's handles, as solid shapes over the place, faint behind what is in front of them. */
 	setHandles(handles: Handles): void;
+	/** The alignment grid under what Isolate shows; null, none, and nothing is built or drawn for one. */
+	setGrid?(grid: GridLook | null): void;
 	/** The place's light: Lighting, its Atmosphere and its Sky. */
 	setLighting(lighting: LightingParams): void;
 	/**
@@ -167,6 +170,12 @@ export interface ViewRenderer {
 	 * followed): the caller then gives the scene whole, with `setScene`.
 	 */
 	moveRows?(scene: PlaceScene, ids: ReadonlySet<number>): boolean;
+	/**
+	 * The scene's Beams and ParticleEmitters with other gradients and curves,
+	 * as one is dragged in Properties: nothing else of the scene is given
+	 * again. False where more than those differ, and nothing is changed.
+	 */
+	retuneEffects(effects: PlaceScene["effects"]): boolean;
 	/**
 	 * Another place is given next (setScene): its lighting cells are read at
 	 * once when first filled, not eased over from the last place's (CellEase).
@@ -1122,10 +1131,24 @@ export const SKY_NEAR_SNAP = 8;
  */
 export const SKY_OPEN = 4;
 
-/** Towards the sky: straight up, then the rest round the horizon, 45 degrees above it. */
+/**
+ * What each way to the sky that is open counts for: straight up, and each of
+ * the seven round it. Together more than 1, and the share seen is held to 1:
+ * a point needs only part of the sky for all of its light. Fitted, with
+ * SKY_LEAN, to Studio's screen captures (25 Dec 2026) of a floor beside a
+ * wall 48 studs high, between two such walls 16 and 48 apart, and under a
+ * roof 12 up: 0.10 off (rms), where eight ways 45 degrees up counted evenly
+ * were 0.37 off, half dark beside any wall where Studio's floor is lit in
+ * full 6 studs from it.
+ */
+export const SKY_COUNTS = { up: 0.25, round: 0.2 } as const;
+/** How far the seven ways round straight up lean out: studs across for each stud up. */
+export const SKY_LEAN = 0.5;
+
+/** Towards the sky: straight up, then the rest round it, leaning out by SKY_LEAN. */
 export function skyDirections(): number[][] {
 	const out = [[0, 1, 0]];
-	const up = Math.PI / 4;
+	const up = Math.atan2(1, SKY_LEAN);
 	for (let k = 0; k < SKY_VIEWS - 1; k++) {
 		const a = (k / (SKY_VIEWS - 1)) * 2 * Math.PI;
 		out.push([Math.cos(up) * Math.cos(a), Math.sin(up), Math.cos(up) * Math.sin(a)]);

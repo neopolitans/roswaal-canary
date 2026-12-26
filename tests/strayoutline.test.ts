@@ -8,11 +8,11 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { renumber } from "../src/app/PlaceBrowser.jsx";
 import {
 	followTree,
 	followTrees,
 	madeAfterAll,
+	renumber,
 	sameNumbers,
 	type TreeChangeMade,
 } from "../src/app/placeFollow.js";

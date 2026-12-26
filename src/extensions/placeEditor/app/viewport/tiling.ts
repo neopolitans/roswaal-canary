@@ -43,8 +43,9 @@ import {
 	withTile,
 } from "../../../../core/tiling.js";
 import { type PlaceScene, SCENE_STRIDE } from "../../core/scene.js";
-import { axisColours, type GizmoPalette } from "../../gizmoColours.js";
-import { apply, rowMoved } from "./drag.js";
+import { type GizmoPalette, paletteAxes } from "../../gizmoColours.js";
+import type { Cell } from "./alignGrid.js";
+import { apply, type Mat3, rowMoved } from "./drag.js";
 import { alongAxis, snapStep, toSegment } from "./handleDrag.js";
 import type { HandleBuilder } from "./handles.js";
 import { screenPoint, type ViewShot } from "./marquee.js";
@@ -442,6 +443,20 @@ export class TileSession {
 		this.host.redraw();
 	}
 
+	/** Each copy's box where it will be, the original's first: Isolate marks them on its grid. */
+	cells(): Cell[] {
+		const { axes, size, centre } = this.block;
+		return tileMoves(this.recipe, this.block).map(({ r, t }) => ({
+			centre: add(apply(r as Mat3, centre), t),
+			halves: axes.map((axis, a) =>
+				apply(
+					r as Mat3,
+					axis.map((v) => (v * size[a]) / 2),
+				),
+			),
+		}));
+	}
+
 	/** No more is drawn or asked for. */
 	end(): void {
 		this.over = true;
@@ -457,7 +472,7 @@ export class TileSession {
 		const out: TileGrip[] = [];
 		const size = this.host.gizmoSize();
 		const colours = this.host.colours();
-		const axes = axisColours(colours);
+		const axes = paletteAxes(colours);
 		const unit = (at: readonly number[]) =>
 			Math.hypot(eye[0] - at[0], eye[1] - at[1], eye[2] - at[2]) * 0.016 * size;
 		const arrow = (

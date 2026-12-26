@@ -16,6 +16,7 @@ import { defaultsOf } from "./classDefaults.js";
 import {
 	type AssetContentMapValue,
 	type ContentValue,
+	defaultCamera,
 	type FontValue,
 	type PhysicalValue,
 	type Prop,
@@ -78,6 +79,8 @@ export interface PlaceOutline {
 	 * whether it is shown as anything else is the editor's to say.
 	 */
 	roswaal?: Record<number, string>;
+	/** Workspace's own Camera (dom.ts's `defaultCamera`), left out where it has none. */
+	camera?: number;
 }
 
 /** A service the Explorer keeps out of sight: empty and not one of its usual list. */
@@ -149,11 +152,13 @@ function leading(parent: RbxInstance, child: RbxInstance): number {
 
 /**
  * Whether two outlines list the same instances in the same order, so an index
- * names the same one in each, and mark the same Roswaal objects among them.
+ * names the same one in each, and mark the same Roswaal objects among them
+ * and the same Camera as Workspace's own.
  */
 export function sameOutline(a: PlaceOutline, b: PlaceOutline): boolean {
 	if (a === b) return true;
 	if (a.nodes.length !== b.nodes.length || a.classes.length !== b.classes.length) return false;
+	if (a.camera !== b.camera) return false;
 	if (a.classes.some((c, i) => c !== b.classes[i])) return false;
 	const [marked, others] = [Object.entries(a.roswaal ?? {}), b.roswaal ?? {}];
 	if (marked.length !== Object.keys(others).length) return false;
@@ -192,7 +197,18 @@ export function outlinePlace(doc: RbxDocument): { outline: PlaceOutline; order: 
 		visit(root, -1, !usual && root.children.length === 0 ? TUCKED : 0);
 	}
 	const marked = Object.keys(roswaal).length > 0;
-	return { outline: { classes, nodes, ...(marked ? { roswaal } : {}) }, order };
+	const outline = { classes, nodes, ...(marked ? { roswaal } : {}) };
+	return { outline: withCamera(outline, order), order };
+}
+
+/** `outline`, of the instances in `order`, with Workspace's own Camera as it now is. */
+export function withCamera(outline: PlaceOutline, order: readonly RbxInstance[]): PlaceOutline {
+	const workspace = outline.nodes.findIndex(
+		([cls, , parent]) => parent === -1 && outline.classes[cls] === "Workspace",
+	);
+	const own = workspace === -1 ? undefined : defaultCamera(order[workspace]);
+	const { camera: _was, ...rest } = outline;
+	return own ? { ...rest, camera: order.indexOf(own) } : rest;
 }
 
 /**
@@ -759,6 +775,12 @@ export function materialVariants(doc: RbxDocument): MaterialVariantChoice[] {
 	return [...out.values()].sort((a, b) => byName.compare(a.name, b.name));
 }
 
+/** A sequence's edit with what a new instance of the class has, where that is known: Reset's. */
+function withInitial(edit: PropertyEdit, className: string, stored: string): PropertyEdit {
+	const initial = defaultsOf(className).get(stored)?.value as number[][] | undefined;
+	return initial ? { ...edit, initial: initial.map((key) => [...key]) } : edit;
+}
+
 /**
  * Everything the browser shows about one instance. Given the place, a part's
  * MaterialVariant lists the variants it may use (see `materialVariants`).
@@ -780,7 +802,9 @@ export function describeInstance(
 		const edit =
 			plain && stored === "MaterialVariantSerialized" && plain.kind === "string"
 				? { ...plain, variants: doc ? materialVariants(doc) : [] }
-				: plain;
+				: plain?.kind === "gradient" || plain?.kind === "curve"
+					? withInitial(plain, inst.className, stored)
+					: plain;
 		const frame = prop.value as { position: number[]; rotation: number[] } | null;
 		if ((prop.type === "CFrame" || prop.type === "OptionalCFrame") && frame) {
 			// A CFrame as Studio shows one: its Position and its Orientation, each a

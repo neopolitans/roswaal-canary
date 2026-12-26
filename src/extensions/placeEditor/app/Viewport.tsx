@@ -23,10 +23,12 @@ import { api } from "../../../app/api.js";
 import { PanelHead } from "../../../app/Cards.jsx";
 import { useCaptureOn } from "../../../app/captureOn.js";
 import { cx } from "../../../app/cx.js";
+import { onEffectPreview } from "../../../app/effectPreview.js";
 import { setEffectsView } from "../../../app/effectsView.js";
+import { isHierarchyAction } from "../../../app/hierarchySelect.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
 import { type InsertAim, type InsertUnder, requestInsert } from "../../../app/insertObject.js";
-import { type InstanceAction, viewMenu } from "../../../app/instanceMenu.js";
+import { asMenuEntries, type InstanceAction, viewMenu } from "../../../app/instanceMenu.js";
 import { keyboardInset } from "../../../app/keyboardSettle.js";
 import { SIDE_SHEET } from "../../../app/MarkMenu.jsx";
 import { Menu, type MenuSheet } from "../../../app/Menu.jsx";
@@ -92,6 +94,7 @@ import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./Capt
 import { FileButton } from "./FileButton.jsx";
 import { GizmoSection } from "./GizmoSection.jsx";
 import { hostReader, type Reading } from "./hostReader.js";
+import { IsolateBar } from "./IsolateBar.jsx";
 import { RenameOver } from "./RenameOver.jsx";
 import { StartLogSection } from "./StartLogSection.jsx";
 import { StatsOverlay } from "./StatsOverlay.jsx";
@@ -281,6 +284,8 @@ export function Viewport({
 	const effects = effectsViewOf(state.backend, state.quality, state.render.features);
 	useEffect(() => setEffectsView(controller, effects));
 	useEffect(() => () => setEffectsView(controller, null), [controller]);
+	// A gradient or a curve dragged in Properties, drawn as it goes.
+	useEffect(() => onEffectPreview((preview) => controller.previewEffect(preview)), [controller]);
 	// The scene drawn, as the host sent it, with its file and outline: an edit
 	// sends what changed since, and its answer carries that (`sceneDrawn.ts`).
 	const drawn = useRef<DrawnIn<ViewportController> | null>(null);
@@ -308,7 +313,7 @@ export function Viewport({
 	useEffect(() => {
 		const project = () => api.projectRoot() ?? "";
 		// Where the camera was left, per project and place (placeCamera.ts).
-		const camera = cameraKeeper(controller);
+		const camera = cameraKeeper(controller.wholeCamera);
 		controller.sceneSteps = scenes.steps;
 		scenes.show = (next, from, asShown) => {
 			const place = { ...next.scene, outline: next.outline, stamp: next.stamp };
@@ -377,6 +382,7 @@ export function Viewport({
 			{shown && <p className="vp-problem">{shown}</p>}
 			{state.statsOverlay && <StatsOverlay controller={controller} />}
 			<RenameOver controller={controller} />
+			<IsolateBar controller={controller} />
 			{state.menu && (
 				<ViewContextMenu
 					menu={state.menu}
@@ -546,8 +552,17 @@ function PickedMenuView({
 		groupFolder: () => tree("groupFolder"),
 		ungroup: () => tree("ungroup"),
 		copyJson: () => void copyPlaceJson(stamp, indexes),
+		isolate: () => controller.isolate(indexes),
 		save: () => void saveModelFile(stamp, indexes),
 		delete: () => tree("delete"),
+		selectChildren: () => tree("selectChildren"),
+		selectDescendants: () => tree("selectDescendants"),
+		selectParent: () => tree("selectParent"),
+		selectAncestors: () => tree("selectAncestors"),
+	};
+	const entryOf = (action: InstanceAction) => {
+		const problem = isHierarchyAction(action) && controller.hierarchyProblem(items, action);
+		return { run: runs[action], ...(problem ? { disabled: true, title: problem } : {}) };
 	};
 	const under = { index: menu.under.index, stamp };
 	const insert = (className?: string) => {
@@ -578,7 +593,7 @@ function PickedMenuView({
 						},
 					]
 				: []),
-			...entries.map(({ action, ...entry }) => ({ ...entry, run: runs[action] })),
+			...asMenuEntries(entries, entryOf),
 		],
 	}));
 	const sections = [
@@ -1414,9 +1429,9 @@ export function PlaceSummary({
 	controller: ViewportController;
 	file: string;
 }) {
-	const { summary, terrain } = useViewport(controller);
+	const { summary, terrain, isolated } = useViewport(controller);
 	const name = file.split("/").pop() ?? file;
-	const terrainLine = terrainText(terrain);
+	const terrainLine = isolated ? null : terrainText(terrain);
 	return (
 		<div className="place-properties">
 			<PanelHead sub={name} />

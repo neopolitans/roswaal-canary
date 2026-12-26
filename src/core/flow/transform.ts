@@ -1,0 +1,255 @@
+/**
+ * A shape moved, turned, sized and mirrored about a point of the world. Each
+ * answers a new shape and leaves the one it was given, so that a drag is
+ * always worked out from how the shape was when it was taken hold of.
+ *
+ * A shape has a space of its own: moving and turning change where that is,
+ * sizing and mirroring what is in it.
+ */
+
+import { RAD } from "./along.js";
+import { PIECE_MIDDLE, PIECE_SIZE, PIECE_STRIDE, PieceWriter } from "./pieces.js";
+import {
+	type CurveStop,
+	type FlowShape,
+	type Outline,
+	type PathShape,
+	type Placed,
+	type RingsShape,
+	readRecipe,
+	type Vec,
+} from "./recipe.js";
+import { writeShape } from "./shape.js";
+
+type V = readonly number[];
+const HERE: Vec = [0, 0, 0];
+const UPRIGHT: [Vec, Vec, Vec] = [
+	[1, 0, 0],
+	[0, 1, 0],
+	[0, 0, 1],
+];
+
+const dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const unit = (a: V): Vec => {
+	const l = Math.hypot(a[0], a[1], a[2]) || 1;
+	return [a[0] / l, a[1] / l, a[2] / l];
+};
+/** `v` turned about the unit `k` by `angle`, right-handed. */
+function turned(v: V, k: V, angle: number): Vec {
+	const c = Math.cos(angle);
+	const s = Math.sin(angle);
+	const d = dot(k, v) * (1 - c);
+	return [
+		v[0] * c + (k[1] * v[2] - k[2] * v[1]) * s + k[0] * d,
+		v[1] * c + (k[2] * v[0] - k[0] * v[2]) * s + k[1] * d,
+		v[2] * c + (k[0] * v[1] - k[1] * v[0]) * s + k[2] * d,
+	];
+}
+
+/** A shape's own axes in the world, one long each. */
+export const shapeAxes = (f: Placed): [Vec, Vec, Vec] =>
+	(f.r?.map(unit) as [Vec, Vec, Vec] | undefined) ?? UPRIGHT;
+
+/** A point of a shape's own space in the world, and one of the world in a shape's own. */
+export function outOf(f: Placed, p: V): Vec {
+	const [x, y, z] = shapeAxes(f);
+	const o = f.o ?? HERE;
+	return [0, 1, 2].map((i) => o[i] + x[i] * p[0] + y[i] * p[1] + z[i] * p[2]) as Vec;
+}
+export function into(f: Placed, p: V): Vec {
+	const o = f.o ?? HERE;
+	const d = [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
+	return shapeAxes(f).map((axis) => dot(d, axis)) as Vec;
+}
+
+/** Every number of a shape rounded as its recipe has it: what a preview is drawn from. */
+export const tidyShape = <F extends FlowShape>(f: F): F =>
+	(readRecipe(f).shape as F | undefined) ?? f;
+
+/** `f` moved by `by`. */
+export const moveShape = <F extends FlowShape>(f: F, by: V): F => ({
+	...f,
+	o: [0, 1, 2].map((i) => (f.o ?? HERE)[i] + by[i]) as Vec,
+});
+
+/** `f` turned by `degrees` about the way `axis` through `about`, right-handed. */
+export function spinShape<F extends FlowShape>(f: F, axis: V, degrees: number, about: V): F {
+	const k = unit(axis);
+	const o = f.o ?? HERE;
+	const d = turned(
+		[0, 1, 2].map((i) => o[i] - about[i]),
+		k,
+		degrees * RAD,
+	);
+	return {
+		...f,
+		o: d.map((v, i) => v + about[i]) as Vec,
+		r: shapeAxes(f).map((v) => turned(v, k, degrees * RAD)) as [Vec, Vec, Vec],
+	};
+}
+
+const timed = (stops: CurveStop[] | undefined, by: number): CurveStop[] | undefined =>
+	stops?.map((q) => ({ ...q, v: q.v * by, ...(q.e ? { e: q.e * Math.abs(by) } : {}) }));
+
+/** `curves` with each of `keys` it has times `by`. */
+function scaled<C extends object>(curves: C | undefined, keys: readonly (keyof C)[], by: number) {
+	if (!curves) return {};
+	const next = { ...curves };
+	for (const key of keys) {
+		const stops = timed(next[key] as CurveStop[] | undefined, by);
+		if (stops) next[key] = stops as C[keyof C];
+	}
+	return { curves: next };
+}
+
+/**
+ * `f` sized by `by` along its own three axes about `about`. Its pieces keep
+ * their size, more or fewer of them, unless it is sized the same every way:
+ * then they are too, and it looks as it did.
+ */
+export function sizeShape<F extends FlowShape>(f: F, by: V, about: V): F {
+	const c = into(f, about);
+	const at = (p: V): Vec => [0, 1, 2].map((i) => c[i] + (p[i] - c[i]) * by[i]) as Vec;
+	const same = Math.abs(by[0] - by[1]) + Math.abs(by[1] - by[2]) < 1e-6;
+	const u = by[0];
+	const piv = f.piv ? { piv: at(f.piv) } : {};
+	const shape: FlowShape = f;
+	if (shape.type === "path") {
+		const { s } = shape;
+		const next: PathShape = {
+			...shape,
+			...piv,
+			pts: shape.pts.map((q) => ({ ...q, p: at(q.p) })),
+			s: same
+				? {
+						...s,
+						...scaled(s.curves, ["width", "thick"], u),
+						piece: s.piece * u,
+						w0: s.w0 * u,
+						w1: s.w1 * u,
+						w2: s.w2 * u,
+						thick: s.thick * u,
+						spread: s.spread * u,
+						curl: s.curl * u,
+						...(s.strands && s.strands > 1 ? { wind: (s.wind ?? 2) / u } : {}),
+					}
+				: s,
+		};
+		return next as F;
+	}
+	if (shape.type === "rings") {
+		const { s } = shape;
+		const next: RingsShape = {
+			...shape,
+			...piv,
+			rings: shape.rings.map((ring) => {
+				const [x, y, z] = at([ring.x, ring.y, ring.z]);
+				return { ...ring, x, y, z, rx: ring.rx * by[0], rz: ring.rz * by[2] };
+			}),
+			s: same ? { ...s, ...scaled(s.curves, ["thick"], u), thick: s.thick * u } : s,
+		};
+		return next as F;
+	}
+	return {
+		...shape,
+		...piv,
+		blocks: shape.blocks.map((b) => ({
+			...b,
+			p: at(b.p),
+			s: b.s.map((v, i) => v * by[i]) as Vec,
+		})),
+	} as F;
+}
+
+/** An outline seen in a mirror: one of its own has its points the other way round, its front the same one. */
+function mirrored(o: Outline): Outline {
+	const next: Outline = { ...o };
+	if (o.rot) next.rot = -o.rot;
+	if (o.kind === "own" && o.pts) {
+		const n = o.pts.length;
+		next.pts = o.pts.map((q) => ({ ...q, x: -q.x || 0 })).reverse();
+		if (o.front !== undefined) next.front = n - 1 - o.front;
+	}
+	return next;
+}
+
+/** `f` mirrored along its own X, about `about`. */
+export function flipShape<F extends FlowShape>(f: F, about: V): F {
+	const c = into(f, about)[0];
+	const m = (x: number) => 2 * c - x;
+	const piv = f.piv ? { piv: [m(f.piv[0]), f.piv[1], f.piv[2]] as Vec } : {};
+	const shape: FlowShape = f;
+	if (shape.type === "path") {
+		const { s, face } = shape;
+		return {
+			...shape,
+			...piv,
+			pts: shape.pts.map((q) => ({ ...q, p: [m(q.p[0]), q.p[1], q.p[2]] })),
+			face: [-face[0] || 0, face[1], face[2]],
+			s: {
+				...s,
+				...scaled(s.curves, ["twist"], -1),
+				twist: -s.twist || 0,
+				...(s.strands && s.strands > 1 ? { wind: -(s.wind ?? 2) } : {}),
+			},
+		} as F;
+	}
+	if (shape.type === "rings") {
+		const { s } = shape;
+		return {
+			...shape,
+			...piv,
+			rings: shape.rings.map((ring) => ({
+				...ring,
+				x: m(ring.x),
+				...(ring.o ? { o: mirrored(ring.o) } : {}),
+			})),
+			s: { ...s, ...scaled(s.curves, ["twist"], -1), turn: -s.turn || 0 },
+		} as F;
+	}
+	return {
+		...shape,
+		...piv,
+		blocks: shape.blocks.map((b) => ({ ...b, p: [m(b.p[0]), b.p[1], b.p[2]] })),
+	} as F;
+}
+
+/** The middle of what a shape is drawn from, in its own space. */
+export function shapeMiddle(f: FlowShape): Vec {
+	const at: V[] =
+		f.type === "path"
+			? f.pts.map((q) => q.p)
+			: f.type === "rings"
+				? f.rings.map((ring) => [ring.x, ring.y, ring.z])
+				: f.blocks.map((b) => b.p);
+	return [0, 1, 2].map((i) => {
+		let low = Number.POSITIVE_INFINITY;
+		let high = Number.NEGATIVE_INFINITY;
+		for (const p of at) {
+			low = Math.min(low, p[i]);
+			high = Math.max(high, p[i]);
+		}
+		return (low + high) / 2;
+	}) as Vec;
+}
+
+const own = new PieceWriter();
+
+/** The middle of a shape's foot in its own space: as low as its pieces go. Its middle, for one with none. */
+export function shapeFoot(f: FlowShape): Vec {
+	const middle = shapeMiddle(f);
+	own.clear();
+	writeShape({ ...f, o: undefined, r: undefined }, own);
+	let low = Number.POSITIVE_INFINITY;
+	for (let i = 0; i < own.count; i++) {
+		const at = i * PIECE_STRIDE;
+		const d = own.data;
+		let half = 0;
+		for (let a = 0; a < 3; a++) half += Math.abs(d[at + a * 3 + 1]) * d[at + PIECE_SIZE + a];
+		low = Math.min(low, d[at + PIECE_MIDDLE + 1] - half / 2);
+	}
+	return [middle[0], Number.isFinite(low) ? low : middle[1], middle[2]];
+}
+
+/** What a shape turns and is sized about, in the world: where its pivot was put, else its middle. */
+export const shapePivot = (f: FlowShape): Vec => outOf(f, f.piv ?? shapeMiddle(f));

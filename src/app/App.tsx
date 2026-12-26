@@ -632,6 +632,10 @@ export function App() {
 	// the place's view is open, or on what `aim` meets (the view's menu on empty
 	// space); none otherwise, and it is made where a fresh one is.
 	const placeViewOpen = placeDoc !== null;
+	// The place closed: opened again, it is all of it.
+	useEffect(() => {
+		if (!placeViewOpen) viewport?.showWhole();
+	}, [viewport, placeViewOpen]);
 	const placeInFront = useCallback(
 		async (size: readonly number[], aim?: InsertAim) =>
 			placeViewOpen && viewport ? viewport.insertSpot(size, aim) : null,

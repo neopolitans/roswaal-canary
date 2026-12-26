@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { type MenuEntry, nextEntry, shownSections } from "../src/app/menuModel.js";
+import { type MenuEntry, nextEntry, shownSections, submenuKey } from "../src/app/menuModel.js";
 
 const entry = (label: string): MenuEntry => ({ label });
 
@@ -71,5 +71,16 @@ describe("the keys that move through a menu", () => {
 	it("goes nowhere when nothing can be chosen", () => {
 		expect(nextEntry(-1, [false, false], "ArrowDown")).toBe(-1);
 		expect(nextEntry(-1, [], "Home")).toBe(-1);
+	});
+});
+
+describe("the keys of a submenu", () => {
+	it("go in with Right from its entry, and out with Left from inside", () => {
+		expect(submenuKey("ArrowRight", { on: true, inside: false })).toBe("open");
+		expect(submenuKey("ArrowRight", { on: false, inside: false })).toBeNull();
+		expect(submenuKey("ArrowRight", { on: false, inside: true })).toBeNull();
+		expect(submenuKey("ArrowLeft", { on: false, inside: true })).toBe("back");
+		expect(submenuKey("ArrowLeft", { on: true, inside: false })).toBeNull();
+		expect(submenuKey("ArrowDown", { on: true, inside: true })).toBeNull();
 	});
 });

@@ -10,6 +10,10 @@
  * the other side of the button when there is no room, and slides along it to
  * stay inside the window.
  *
+ * A submenu opens beside its row, on the right, or on the left where there is
+ * no room; with room on neither side, a phone, it has no place beside and
+ * takes the menu's own (`Menu.tsx`).
+ *
  * The arithmetic is pure and tested on its own; the hook measures the menu
  * after it is laid out and before it is painted, so it never shows in the
  * wrong place first.
@@ -86,6 +90,28 @@ export function hangFrom(
 
 	const x = align === "start" ? button.left : button.right - size.width;
 	return { x: Math.max(margin, Math.min(x, view.width - margin - size.width)), y };
+}
+
+/** A menu's border and padding: what puts a submenu's first entry level with its row. */
+const INSET = 5;
+
+/**
+ * Where a submenu of `size` goes beside `row`, an entry of the menu whose box
+ * is `menu`: level with the row, or as near as keeps all of it on screen.
+ * Null with room on neither side.
+ */
+export function besideRow(
+	row: Pick<Box, "top">,
+	menu: Pick<Box, "left" | "right">,
+	size: Size,
+	view: Size,
+	margin = MARGIN,
+): Point | null {
+	const left = menu.left - size.width;
+	const x =
+		menu.right + size.width <= view.width - margin ? menu.right : left >= margin ? left : null;
+	if (x === null) return null;
+	return { x, y: Math.max(margin, Math.min(row.top - INSET, view.height - margin - size.height)) };
 }
 
 function isPoint(anchor: MenuAnchor): anchor is Point {

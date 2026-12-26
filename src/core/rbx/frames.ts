@@ -44,15 +44,17 @@ function frameOf(inst: RbxInstance): PropertyWrite | null {
 /**
  * The frames moving `targets` changes, as they are now: a part's own CFrame
  * (the parts inside it stay, as in Studio), and in a Model every part and
- * every pivot it holds. A target inside another target moves once, with it.
+ * every pivot it holds. A target inside a Model that is one too moves once,
+ * with it; one inside a part that is moves by its own frame.
  */
 export function framesOf(targets: readonly RbxInstance[]): PropertyWrite[] {
 	const picked = new Set(targets);
 	const out: PropertyWrite[] = [];
-	for (const target of targets) {
+	for (const target of picked) {
 		if (!movable(target)) throw new RbxError(`${target.name} is not a part or a Model`);
 		let inside = false;
-		for (let up = target.parent; up && !inside; up = up.parent) inside = picked.has(up);
+		for (let up = target.parent; up && !inside; up = up.parent)
+			inside = picked.has(up) && isModel(up);
 		if (inside) continue;
 		const each = isPart(target) ? [target] : [...walk([target])];
 		for (const inst of each) {

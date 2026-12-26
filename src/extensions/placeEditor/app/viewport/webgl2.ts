@@ -16,6 +16,7 @@ import {
 	lightingBlock,
 	NEON_LIGHT,
 	NEON_LIGHT_FADE,
+	SKY_TILT_GLSL,
 	SUN_BACK_GLSL,
 } from "../../core/lighting.js";
 import {
@@ -44,6 +45,8 @@ import {
 import { type TerrainBlock, terrainRow } from "../../core/terrainScene.js";
 import { WATER_VERTEX, type WaterBlock, type WaterLook } from "../../core/terrainWater.js";
 import { ADORN_GLSL_FRAGMENT, ADORN_GLSL_VERTEX, adornDraws, adornMesh } from "./adornments.js";
+import { GRID_VS_GLSL, type GridLook, gridFsGlsl, MARK_VS_GLSL, markFsGlsl } from "./alignGrid.js";
+import { GridGl } from "./alignGridGl.js";
 import {
 	AA_GLSL,
 	AA_VS,
@@ -269,6 +272,7 @@ import {
 	SKY_COARSE_EDGE,
 	SKY_COARSE_SIZE,
 	SKY_COARSE_SLICES,
+	SKY_COUNTS,
 	SKY_GAIN,
 	SKY_LAYERS,
 	SKY_LEAK,
@@ -376,7 +380,7 @@ function glName(gl: WebGL2RenderingContext, value: number): string {
 }
 
 const COMMON = `
-uniform vec4 L[11];${SUN_BACK_GLSL}
+uniform vec4 L[11];${SUN_BACK_GLSL}${SKY_TILT_GLSL}
 // The Rendering panel: its view (RENDER_MODE_CODE), its switches' bits
 // (renderFeatures.ts), whether the heatmaps are linear, and the view drawn
 // over it: see renderDebug.
@@ -779,7 +783,7 @@ float testedSmooth(vec3 p) {
 float skyVisibilityMapsAt(vec3 p, vec3 n, bool cheap) {
 	if (skyInfo.w < 0.5 || !has(${FEATURE_BIT.skyShadows})) return 1.0;
 	int step = cheap ? 2 : 1;
-	float ways = cheap ? 4.0 : 8.0;
+	float around = cheap ? ${((SKY_COUNTS.round * 7) / 3).toFixed(4)} : ${SKY_COUNTS.round};
 	// The near maps near the camera, as WebGpuView's skyVisibility.
 	float edge = 2.0;
 	if (skyNear.w > 0.5 && has(${FEATURE_BIT.nearSky})) {
@@ -790,14 +794,14 @@ float skyVisibilityMapsAt(vec3 p, vec3 n, bool cheap) {
 	if (edge < 1.0) {
 		vec3 qn = p + n * skyNear.x * 1.5;
 		for (int k = 0; k < 8; k += step)
-			near += cheap ? skySeesOne(${SKY_NEAR_LAYER} + k, qn, skyNear) : skySeesIn(${SKY_NEAR_LAYER} + k, qn, skyNear);
-		near /= ways;
+			near += (k == 0 ? ${SKY_COUNTS.up} : around) * (cheap ? skySeesOne(${SKY_NEAR_LAYER} + k, qn, skyNear) : skySeesIn(${SKY_NEAR_LAYER} + k, qn, skyNear));
+		near = min(near, 1.0);
 		if (edge < 0.75) return near;
 	}
 	vec3 q = p + n * skyInfo.x * 1.5;
 	float seen = 0.0;
-	for (int k = 0; k < 8; k += step) seen += cheap ? skySeesOne(k, q, skyInfo) : skySees(k, q);
-	seen /= ways;
+	for (int k = 0; k < 8; k += step) seen += (k == 0 ? ${SKY_COUNTS.up} : around) * (cheap ? skySeesOne(k, q, skyInfo) : skySees(k, q));
+	seen = min(seen, 1.0);
 	if (edge >= 1.0) return seen;
 	return mix(near, seen, smoothstep(0.75, 1.0, edge));
 }
@@ -1187,7 +1191,7 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 		float sunK = 0.0;
 		if (ndl > 0.0) sunK = sunSees(world, sunN);
 		vec3 lit = L[1].rgb * ndl * sunK;
-		vec3 fill = (vec3(L[8].w, L[9].w, L[10].w) + L[2].rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y);
+		vec3 fill = (vec3(L[8].w, L[9].w, L[10].w) + L[2].rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y) + skyTilt(n.y) * max(vis, ${SKY_SEEN_LEAST});
 		if (ndl <= 0.0 && L[7].w > 0.0) fill += sunBack(-dot(n, l));
 		vec3 lampShine = vec3(0.0);
 		vec3 lamps = vec3(0.0);
@@ -1885,7 +1889,7 @@ void main() {
 	float vis = skyVisibility(vWorld, n);
 	float sunK = 0.0;
 	if (ndl > 0.0) sunK = sunSees(vWorld, n);
-	vec3 fill = (vec3(L[8].w, L[9].w, L[10].w) + L[2].rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y);
+	vec3 fill = (vec3(L[8].w, L[9].w, L[10].w) + L[2].rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y) + skyTilt(n.y) * max(vis, ${SKY_SEEN_LEAST});
 	if (ndl <= 0.0 && L[7].w > 0.0) fill += sunBack(-dot(n, L[0].xyz));
 	vec3 lampShine;
 	vec3 lamps = vec3(0.0);
@@ -4881,6 +4885,10 @@ export class WebGl2View implements ViewRenderer {
 		}
 	}
 
+	retuneEffects(effects: PlaceScene["effects"]): boolean {
+		return this.effects?.retuneEffects(effects) ?? false;
+	}
+
 	setScene(scene: PlaceScene, moving = false): void {
 		const gl = this.gl;
 		for (const d of [...this.draws, ...this.clear, ...this.glass, ...this.ghosts]) {
@@ -5637,6 +5645,36 @@ export class WebGl2View implements ViewRenderer {
 
 	setHandles(handles: Handles): void {
 		this.marks.setHandles(handles);
+	}
+
+	/** Isolate's grid, and what draws it, made the first time one is given: see alignGrid.ts. */
+	private grid: GridLook | null = null;
+	private gridGl: GridGl | null = null;
+	private gridPlane: Program | null = null;
+	private gridMark: Program | null = null;
+	/** Drawn this frame, into the place's target before its composite, as the adornments are. */
+	private gridDrawn = false;
+
+	setGrid(grid: GridLook | null): void {
+		this.grid = grid;
+	}
+
+	/** The grid, against the place's depth, once its programs are linked. */
+	private drawGrid(camera: Camera): void {
+		this.gridPlane ??= this.linkSoon(GRID_VS_GLSL, gridFsGlsl(LOG_DEPTH));
+		this.gridMark ??= this.linkSoon(MARK_VS_GLSL, markFsGlsl(LOG_DEPTH));
+		const { gridPlane: plane, gridMark: mark } = this;
+		if (!this.grid || !plane || !mark) return;
+		this.gridGl ??= new GridGl(this.gl);
+		const { width, height } = this;
+		this.gridGl.draw(
+			{ plane: plane.program, mark: mark.program },
+			this.grid,
+			this.nearer,
+			this.viewProj(camera),
+			camera,
+			{ width, height, pixel: width / (this.canvas?.clientWidth || width) },
+		);
 	}
 
 	setOverlay(lines: Float32Array, over = 0): void {
@@ -7608,10 +7646,12 @@ void main() {
 		// cost every one of their draws a second time. Without a composite,
 		// with the rest of what marks the place.
 		this.adornDepthDrawn = composite && this.adornDepth;
-		if (this.adornDepthDrawn) {
+		this.gridDrawn = composite && this.grid !== null;
+		if (this.adornDepthDrawn || this.gridDrawn) {
 			gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
 			gl.viewport(0, 0, this.width, this.height);
-			this.drawAdornments(camera, false);
+			if (this.gridDrawn) this.drawGrid(camera);
+			if (this.adornDepthDrawn) this.drawAdornments(camera, false);
 		}
 		// Highlight instances' mask, and Outline Silhouette's, against the place's depth before it is let go.
 		if (this.silhouette) {
@@ -8085,6 +8125,7 @@ void main() {
 	/** What marks the place, over it: its adornments, the selection, the handles, the overlay. */
 	private drawMarks(camera: Camera): void {
 		const gl = this.gl;
+		if (this.grid && !this.gridDrawn) this.drawGrid(camera);
 		if (this.adornList.length > 0)
 			this.drawAdornments(camera, this.adornDepthDrawn ? true : undefined);
 		// Against the place's depth: the target's own, or the copy kept where it was drawn off screen.

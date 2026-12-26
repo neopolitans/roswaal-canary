@@ -59,6 +59,7 @@ import {
 	propertyEdit,
 	roswaalMark,
 	sameOutline,
+	withCamera,
 	withRoswaalMark,
 } from "../core/rbx/browse.js";
 import { chunkData, readChunks } from "../core/rbx/chunks.js";
@@ -821,7 +822,8 @@ export class ApiSession {
 	 * one: the viewport's scene is kept by this object (`GET /place/scene`), and
 	 * would stay the scene before the edit. The outline is made again only for
 	 * a new Name; a Folder's tags or attributes written change only whether it
-	 * is marked a Roswaal object, and as what (`withRoswaalMark`).
+	 * is marked a Roswaal object, and as what (`withRoswaalMark`), and a
+	 * CurrentCamera which Camera is Workspace's own (`withCamera`).
 	 */
 	private keep(
 		project: OpenProject,
@@ -843,6 +845,7 @@ export class ApiSession {
 			for (const { inst, stored } of written.changes) {
 				const at = stored === "Tags" || stored === "AttributesSerialize" ? index.get(inst) : -1;
 				if (at !== undefined && at >= 0) outline = withRoswaalMark(outline, at, roswaalMark(inst));
+				if (stored === "CurrentCamera") outline = withCamera(outline, order);
 			}
 		// With the changes before this one, for a scene asked for after several:
 		// the last EDIT_RUN of them, as no 3D view may be asking at all.
@@ -2492,6 +2495,27 @@ export class ApiSession {
 				const inst = loaded.order[index];
 				if (!inst) throw new HttpError(404, `No instance ${index} in the place.`);
 				return describeInstance(inst, index, (other) => loaded.index.get(other), loaded.doc);
+			},
+
+			/**
+			 * Several instances described as `GET /place/instance` does one, in
+			 * the order of `indexes`: for Properties with thousands picked. A 409
+			 * when the place has changed since `stamp`.
+			 */
+			"POST /place/instances": async (req) => {
+				const { stamp, indexes } = fields<{ stamp: string; indexes: unknown }>(req);
+				const project = this.project();
+				const file = await findPlaceFile(project.root, project.config);
+				if (!file) throw new HttpError(404, "The project has no place file.");
+				const loaded = await this.loadPlace(project, file);
+				if (stamp !== loaded.stamp)
+					throw new HttpError(409, "The place file has changed. Reload it.");
+				if (!Array.isArray(indexes)) throw new HttpError(400, "Pass the instances as `indexes`.");
+				return indexes.map((index) => {
+					const inst = typeof index === "number" ? loaded.order[index] : undefined;
+					if (!inst) throw new HttpError(404, `No instance ${index} in the place.`);
+					return describeInstance(inst, index, (other) => loaded.index.get(other), loaded.doc);
+				});
 			},
 
 			/**

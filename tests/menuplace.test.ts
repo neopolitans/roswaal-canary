@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { fitOnScreen, hangFrom, seenHeight } from "../src/app/menuPlace.js";
+import { besideRow, fitOnScreen, hangFrom, seenHeight } from "../src/app/menuPlace.js";
 
 const view = { width: 1728, height: 1117 };
 const menu = { width: 174, height: 120 };
@@ -106,5 +106,32 @@ describe("the room for a menu while the on-screen keyboard is up", () => {
 			{ width: 834, height: 854 },
 		);
 		expect(under.y + 420).toBe(846);
+	});
+});
+
+describe("a submenu beside its row", () => {
+	const size = { width: 200, height: 124 };
+	const open = { left: 100, right: 300 };
+
+	it("opens on the right, its first entry level with the row", () => {
+		expect(besideRow({ top: 400 }, open, size, view)).toEqual({ x: 300, y: 395 });
+	});
+
+	it("opens on the left where the right has no room", () => {
+		expect(besideRow({ top: 400 }, { left: 1500, right: 1700 }, size, view)).toEqual({
+			x: 1300,
+			y: 395,
+		});
+	});
+
+	it("moves up to stay above the window's foot, and never past its top", () => {
+		expect(besideRow({ top: 1090 }, open, size, view)?.y).toBe(1117 - 8 - 124);
+		expect(besideRow({ top: 2 }, open, size, view)?.y).toBe(8);
+	});
+
+	it("has no place with room on neither side, as on a phone", () => {
+		expect(
+			besideRow({ top: 400 }, { left: 90, right: 290 }, size, { width: 390, height: 844 }),
+		).toBeNull();
 	});
 });

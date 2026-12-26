@@ -32,9 +32,16 @@ export function readOutline(): void {
 		.catch(() => rememberOutline(null));
 }
 
+let shown: PlaceOutline | null = null;
+
+/** The outline DataModel's tree shows: the place's, or a model file's open by itself. None between two. */
+export function showOutline(next: PlaceOutline | null): void {
+	shown = next;
+}
+
 /** The outline in hand, for a reference's picker; none until the place has been read. */
 export function currentOutline(): PlaceOutline | null {
-	return outline;
+	return shown;
 }
 
 /**

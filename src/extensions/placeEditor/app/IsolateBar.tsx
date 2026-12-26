@@ -3,6 +3,10 @@
  * size, the grid, Save as RBXM, and the way back to the place, which is there
  * on every screen and in every layout. What each does is the controller's
  * (`viewport/isolate.ts`).
+ *
+ * Over a model file open by itself it is there all the time: the file, the
+ * grid, a download, and the way into the place. Something isolated in one has
+ * its own bar, and the way back to the model.
  */
 
 import { useState } from "react";
@@ -19,13 +23,32 @@ import { GRID_STEPS } from "./viewport/isolate.js";
 /** Too narrow for the words beside the icons. */
 const SMALL = "(max-width: 979px)";
 
-export function IsolateBar({ controller }: { controller: ViewportController }) {
+/** What is offered over a model file open by itself: the editor's to do. */
+export interface ModelActions {
+	/** What the file holds that is not read, as `Part.Thing`. */
+	unread: readonly string[];
+	/** Its changes can only be saved as a copy. */
+	copyOnly: boolean;
+	download: () => void;
+	/** Puts it in the project's place, where there is one. */
+	insert?: () => void;
+}
+
+export function IsolateBar({
+	controller,
+	modelActions,
+}: {
+	controller: ViewportController;
+	modelActions?: ModelActions;
+}) {
 	const { isolated, snap } = useViewport(controller);
 	const small = useMedia(SMALL);
 	const finger = useMedia("(hover: none) and (pointer: coarse)");
 	const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
 	if (!isolated) return null;
-	const { name, size, grid, step, away } = isolated;
+	const { name, size, grid, step, away, file } = isolated;
+	const whole = modelActions ? "model" : "place";
+	const unread = modelActions?.unread ?? [];
 	const save = () => {
 		const rows = controller.isolatedRows();
 		if (rows) void saveModelFile(rows.stamp, rows.items);
@@ -33,7 +56,11 @@ export function IsolateBar({ controller }: { controller: ViewportController }) {
 	return (
 		<>
 			<div className={cx("vp-isolate", finger && "vp-isolate--finger")}>
-				<div className="vp-isolate-row" role="toolbar" aria-label="Isolated">
+				<div
+					className="vp-isolate-row"
+					role="toolbar"
+					aria-label={file ? "Model file" : "Isolated"}
+				>
 					<span className="vp-isolate-said" role="status">
 						<b>{name}</b>
 						<small>{size}</small>
@@ -54,30 +81,66 @@ export function IsolateBar({ controller }: { controller: ViewportController }) {
 						<span>{grid.on ? step : "Off"}</span>
 						<Icon name="chevron" size={12} />
 					</button>
-					{size && (
-						<button
-							type="button"
-							className="vp-chip"
-							title={SAVE_MODEL_ENTRY.title}
-							aria-label="Save as RBXM"
-							onClick={save}
-						>
-							<Icon name="save" size={18} />
-							{/* Named on a phone too: the disk alone is the place's Save. */}
-							<span>{small ? "RBXM" : "Save as RBXM"}</span>
-						</button>
+					{file ? (
+						<>
+							<button
+								type="button"
+								className="vp-chip"
+								title="A copy of the file, with your changes"
+								aria-label="Download"
+								onClick={modelActions?.download}
+							>
+								<Icon name="save" size={18} />
+								<span>{small ? "RBXM" : "Download"}</span>
+							</button>
+							{modelActions?.insert && (
+								<button
+									type="button"
+									className="vp-chip"
+									title="Put a copy in the project's place"
+									aria-label="Insert into the place"
+									onClick={modelActions.insert}
+								>
+									<Icon name="build" size={18} />
+									<span>{small ? "Insert" : "Insert into the place"}</span>
+								</button>
+							)}
+						</>
+					) : (
+						<>
+							{size && (
+								<button
+									type="button"
+									className="vp-chip"
+									title={SAVE_MODEL_ENTRY.title}
+									aria-label="Save as RBXM"
+									onClick={save}
+								>
+									<Icon name="save" size={18} />
+									{/* Named on a phone too: the disk alone is the place's Save. */}
+									<span>{small ? "RBXM" : "Save as RBXM"}</span>
+								</button>
+							)}
+							<button
+								type="button"
+								className="vp-chip vp-isolate-back"
+								title={`Show the whole ${whole} again (Esc)`}
+								aria-label={`Back to the ${whole}`}
+								onClick={() => controller.showWhole()}
+							>
+								<Icon name="close" size={18} />
+								<span>{small ? "Back" : `Back to the ${whole}`}</span>
+							</button>
+						</>
 					)}
-					<button
-						type="button"
-						className="vp-chip vp-isolate-back"
-						title="Show the whole place again (Esc)"
-						aria-label="Back to the place"
-						onClick={() => controller.showWhole()}
-					>
-						<Icon name="close" size={18} />
-						<span>{small ? "Back" : "Back to the place"}</span>
-					</button>
 				</div>
+				{file && unread.length > 0 && (
+					<span className="vp-isolate-away" role="status" title={unread.join(", ")}>
+						{`Roswaal can't read ${unread.length > 2 ? `${unread[0]} and ${unread.length - 1} more` : unread.join(" and ")}${
+							modelActions?.copyOnly ? ". Save makes a copy" : ""
+						}`}
+					</span>
+				)}
 				{away && (
 					<span className="vp-isolate-away" role="status">
 						What is picked is not shown here

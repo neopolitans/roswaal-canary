@@ -150,13 +150,14 @@ interface Tab {
 }
 
 /** What a tab is, by the tree's names for files, and `function` for a function's graph. */
-export type TabKind = "nodescript" | "function" | "nodemap" | "luau" | "luaurc" | "place";
+export type TabKind = "nodescript" | "function" | "nodemap" | "luau" | "luaurc" | "place" | "model";
 
 const SIDE_KIND: Record<SideDocument["kind"], TabKind> = {
 	map: "nodemap",
 	luau: "luau",
 	luaurc: "luaurc",
 	place: "place",
+	model: "model",
 };
 
 /** What the tab strip needs, without handing it the undo stacks. */
@@ -685,8 +686,8 @@ export class Store {
 					? { kind: "luaurc", doc: { ...t.side.doc, dir: next.split("/").slice(0, -1).join("/") } }
 					: t.side.kind === "map"
 						? { kind: "map", doc: { ...t.side.doc, path: next } }
-						: t.side.kind === "place"
-							? { kind: "place", doc: { path: next } }
+						: t.side.kind === "place" || t.side.kind === "model"
+							? { kind: t.side.kind, doc: { path: next } }
 							: { kind: "luau", doc: { ...t.side.doc, path: next } };
 			const key = sideKey(side);
 			renamed.set(t.key, key);

@@ -91,6 +91,16 @@ import {
 	wirePath,
 	wireRoute,
 } from "./geometry.js";
+import {
+	addsToGraph,
+	clearsPin,
+	cutsWire,
+	dropsOther,
+	graphDrag,
+	picksByPicture,
+	snapsMove,
+	wheelZooms,
+} from "./graphPresses.js";
 import { InstanceBrowser } from "./InstanceBrowser.jsx";
 import { Icon } from "./icons.jsx";
 import { GRID, LAYER, NODE, ZOOM } from "./layers.js";
@@ -100,6 +110,9 @@ import { ProblemNotes, problemsByNode } from "./ProblemNotes.jsx";
 import { commentColor, pinColor } from "./palette.js";
 import { placeClassAt } from "./placeOutline.js";
 import { selectAdding } from "./selectAdding.js";
+import type { Ask, Gesture as KeyGesture } from "./showkeys/gestures.js";
+import { graphGestures } from "./showkeys/graphGestures.js";
+import { offerKeySurface } from "./showkeys/surfaces.js";
 import { useEditor, useStore, useView } from "./store.js";
 import { showToast } from "./Toast.jsx";
 
@@ -567,6 +580,48 @@ export function Canvas({
 		[store],
 	);
 
+	// What Show keys says of this canvas, asked only while it shows something.
+	const keysSaid = useRef<(ask: Ask) => KeyGesture[]>(() => []);
+	const holds = () => {
+		const { kind } = gesture.current;
+		return locked || (kind !== "move" && kind !== "wire")
+			? null
+			: kind === "move"
+				? "node"
+				: "wire";
+	};
+	const holdsNow = useRef(holds);
+	holdsNow.current = holds;
+	keysSaid.current = (ask) => {
+		// Node Design's canvas has no picker, and its keys only while it has the focus.
+		const logic = onRequestNodePicker === undefined;
+		const focused = surface.current?.contains(document.activeElement) ?? false;
+		const where = {
+			logic,
+			locked,
+			wheel,
+			pictures: !logic,
+			selected: selection.size,
+			undoes: store.canUndo(),
+			redoes: store.canRedo(),
+		};
+		return graphGestures(
+			{ ...where, keys: !ask.typing && (!logic || focused), doing: holds() },
+			ask,
+		);
+	};
+	useEffect(
+		() =>
+			offerKeySurface({
+				element: () => surface.current,
+				main: true,
+				subscribe: store.subscribe,
+				doing: () => holdsNow.current() !== null,
+				gestures: (ask) => keysSaid.current(ask),
+			}),
+		[store],
+	);
+
 	// -- zoom and scroll ---------------------------------------------------
 
 	// Read by listeners bound once, so a changed preference reaches them.
@@ -613,7 +668,7 @@ export function Canvas({
 			// Ctrl is also what a browser adds to a trackpad pinch, so this is the
 			// pinch as well as Ctrl+wheel. Anything sideways is a trackpad or a
 			// tilting wheel, and only ever meant to move.
-			const zooming = e.ctrlKey || e.metaKey || (wheelMode.current === "zoom" && dx === 0);
+			const zooming = wheelZooms(e, wheelMode.current, dx);
 			if (!zooming) {
 				const current = store.getView();
 				store.setView({ ...current, x: current.x - dx, y: current.y - dy });
@@ -834,7 +889,7 @@ export function Canvas({
 					// Shift snaps the grabbed node to the grid, and everything else
 					// moves with it — so a selection keeps its shape and lands square
 					// rather than each node rounding to a different cell.
-					if (e.shiftKey) {
+					if (snapsMove(e)) {
 						const anchor = g.start.get(g.anchor);
 						if (anchor) {
 							dx = snapToGrid(anchor.x + dx) - anchor.x;
@@ -980,7 +1035,7 @@ export function Canvas({
 					};
 					// Ctrl asks the same question the slower way, as it does on the
 					// empty canvas: the picker, which draws each node as you walk it.
-					if ((e.ctrlKey || e.metaKey) && onRequestNodePicker) {
+					if (picksByPicture(e) && onRequestNodePicker) {
 						onRequestNodePicker(toWorld(e.clientX, e.clientY), wire);
 					} else {
 						onRequestMenu(
@@ -1042,7 +1097,8 @@ export function Canvas({
 
 	function onSurfacePointerDown(e: ReactPointerEvent) {
 		const finger = e.pointerType === "touch";
-		if (e.button === 1 || (e.button === 0 && (e.altKey || finger))) {
+		const drag = graphDrag(e);
+		if (drag === "pan") {
 			const box = surface.current!.getBoundingClientRect();
 			gesture.current = {
 				kind: "pan",
@@ -1053,8 +1109,8 @@ export function Canvas({
 			e.preventDefault();
 			return;
 		}
-		if (e.button !== 0) return;
-		const additive = e.shiftKey || e.ctrlKey || selectAdding.get();
+		if (!drag) return;
+		const additive = drag === "addBox" || selectAdding.get();
 		if (!additive) store.clearSelection();
 		gesture.current = { kind: "marquee", origin: toWorld(e.clientX, e.clientY), additive };
 	}
@@ -1066,8 +1122,8 @@ export function Canvas({
 		e.stopPropagation();
 
 		const already = selection.has(nodeId);
-		const adding = !e.shiftKey && !e.ctrlKey && selectAdding.get();
-		if (e.shiftKey || e.ctrlKey) store.select([nodeId], "toggle");
+		const adding = !addsToGraph(e) && selectAdding.get();
+		if (addsToGraph(e)) store.select([nodeId], "toggle");
 		else if (adding && !already) store.select([nodeId], "add");
 		else if (!already) store.select([nodeId]);
 
@@ -1096,7 +1152,7 @@ export function Canvas({
 		// modifier held that is unambiguous -- nobody shift-clicks a knot to cut
 		// the wire they can see -- so it goes to the selection instead. The wire is still severed by shift- or
 		// alt-clicking the wire itself, which is where it is visible.
-		if ((e.shiftKey || e.ctrlKey) && isReroute(registry.get(nodesById.get(nodeId)?.def ?? ""))) {
+		if (addsToGraph(e) && isReroute(registry.get(nodesById.get(nodeId)?.def ?? ""))) {
 			onNodePointerDown(e, nodeId);
 			return;
 		}
@@ -1104,7 +1160,7 @@ export function Canvas({
 		// Shift-click clears the pin. Cutting a wire otherwise means finding the
 		// curve and alt-clicking it, which is fiddly when several overlap near
 		// the pin they all end at.
-		if (e.shiftKey) {
+		if (clearsPin(e)) {
 			if (pinLinkCount(script, nodeId, pin.id, side) > 0) {
 				store.edit((s) => disconnectPin(s, nodeId, pin.id, side, registry));
 			}
@@ -1259,7 +1315,7 @@ export function Canvas({
 		if (e.button !== 0) return;
 		e.stopPropagation();
 
-		if (e.shiftKey || e.ctrlKey || selectAdding.get()) store.select([comment.id], "toggle");
+		if (addsToGraph(e) || selectAdding.get()) store.select([comment.id], "toggle");
 		else if (!selection.has(comment.id)) store.select([comment.id]);
 
 		// Membership is captured now, not tracked. A node that was inside when
@@ -1439,7 +1495,7 @@ export function Canvas({
 				// Ctrl asks the same question the slower way: the picker, which
 				// draws each node as you walk the list. The menu is for when you
 				// know the name; this is for when you know the shape.
-				if (e.ctrlKey || e.metaKey) {
+				if (picksByPicture(e)) {
 					onRequestNodePicker?.(toWorld(e.clientX, e.clientY));
 					return;
 				}
@@ -1510,7 +1566,7 @@ export function Canvas({
 					if (!pathDef || path.length === 0) return;
 					// A read-only property is placed as the Get it can only be.
 					const set =
-						e.ctrlKey &&
+						dropsOther(e) &&
 						!(property !== undefined && className && readOnlyToScripts(className, property));
 					const member = property !== undefined && !set;
 					const reader =
@@ -1602,7 +1658,7 @@ export function Canvas({
 				if (typed) {
 					e.preventDefault();
 					const { type } = JSON.parse(typed) as { type: string };
-					const cast = e.ctrlKey;
+					const cast = dropsOther(e);
 					const def = registry.get(cast ? "cast.as" : "local.declare");
 					if (!def) return;
 					const world = toWorld(e.clientX, e.clientY);
@@ -1712,7 +1768,7 @@ export function Canvas({
 				const { id } = JSON.parse(raw) as { id: string };
 				const world = toWorld(e.clientX, e.clientY);
 				// Ctrl gives a Set instead of a Get, the convention node editors use.
-				const defId = e.ctrlKey ? "variable.set" : "variable.get";
+				const defId = dropsOther(e) ? "variable.set" : "variable.get";
 				const def = registry.get(defId);
 				if (!def) return;
 				store.edit((s) => {
@@ -1855,7 +1911,7 @@ export function Canvas({
 										// the same idea of "take this connection away", and a
 										// wire is not selectable, so neither modifier had
 										// another job here.
-										if (!e.shiftKey && !e.altKey) return;
+										if (!cutsWire(e)) return;
 										e.stopPropagation();
 										store.edit((s) => removeLink(s, link.id, registry));
 									}}

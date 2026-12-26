@@ -61,6 +61,38 @@ export function dragMode(
 	return picks(tool) ? "box" : "none";
 }
 
+/** Whether a click adds what it lands on, or takes it out: Ctrl, Cmd or Shift, and with Box a finger's. */
+export function clickAdds(
+	press: { pointerType: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean },
+	boxSelect = false,
+): boolean {
+	return (
+		press.ctrlKey || press.metaKey || press.shiftKey || (press.pointerType !== "mouse" && boxSelect)
+	);
+}
+
+/** How far a click reaches: the outermost Model, one Model further in, or the part itself. */
+export type Reach = "top" | "down" | "part";
+
+/**
+ * Alt reaches the part, or one Model further in where Settings says so
+ * (`steps`). Ctrl (Cmd on a Mac) with Alt always reaches the part.
+ */
+export function clickReach(alt: boolean, ctrl: boolean, steps: boolean): Reach {
+	if (alt) return steps && !ctrl ? "down" : "part";
+	return "top";
+}
+
+/** The keys that fly, by their place on the keyboard, and which way: right, up, ahead. */
+export const FLY_KEYS: Readonly<Record<string, readonly [number, number, number]>> = {
+	KeyW: [0, 0, 1],
+	KeyS: [0, 0, -1],
+	KeyA: [-1, 0, 0],
+	KeyD: [1, 0, 0],
+	KeyE: [0, 1, 0],
+	KeyQ: [0, -1, 0],
+};
+
 /** What one wheel event does to the camera: see `wheelScroll`. */
 export type WheelScroll =
 	| { kind: "zoom"; factor: number }
@@ -80,6 +112,13 @@ export interface ScrollWay {
 	mac?: boolean;
 	/** Known to be a trackpad's fingers (`TrackpadSense`): never a mouse wheel's notch. */
 	fingers?: boolean;
+}
+
+/** The last scroll and how it was read, by which the next one is told: see `viewGestures.ts`. */
+export interface ScrollRead {
+	e: Pick<WheelEvent, "deltaX" | "deltaY" | "deltaMode">;
+	pans: boolean;
+	way: ScrollWay;
 }
 
 /**

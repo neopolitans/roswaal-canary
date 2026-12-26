@@ -911,6 +911,7 @@ describe("the scene an edit's answer carries", () => {
 		const ctx: ExtensionContext = {
 			project: () => session.current as OpenProject,
 			current: () => session.current,
+			placeFile: async () => place.file,
 			loadPlace: async () => place,
 			placeAt: (_project, stamp) => (stamp === place.stamp ? place : null),
 		};
@@ -1120,6 +1121,7 @@ describe("the scenes of a session, asked without its routes", () => {
 		const ctx: ExtensionContext = {
 			project: () => session.current as OpenProject,
 			current: () => session.current,
+			placeFile: async () => "place.rbxl",
 			loadPlace: (project, file) => inside(session).loadPlace(project, file),
 			...(checkEditsAfter === undefined ? {} : { checkEditsAfter }),
 		};
@@ -1280,6 +1282,7 @@ describe("the kept scene let go with its place", () => {
 		const ctx: ExtensionContext = {
 			project: () => session.current as OpenProject,
 			current: () => session.current,
+			placeFile: async () => "place.rbxl",
 			loadPlace: (project, file) => inside(session).loadPlace(project, file),
 			watchPlace: (watch) => watchers.add(watch),
 		};

@@ -6,11 +6,21 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { fallNet } from "../src/core/flow/falls.js";
 import { pathStrands } from "../src/core/flow/paths.js";
 import type { FlowPiece } from "../src/core/flow/pieces.js";
-import type { PathShape, PathStyle, RingsShape } from "../src/core/flow/recipe.js";
+import type {
+	FallShape,
+	PathShape,
+	PathStyle,
+	RingsShape,
+	SwellShape,
+	WaveShape,
+} from "../src/core/flow/recipe.js";
 import { ringNet } from "../src/core/flow/rings.js";
 import { shapePieces } from "../src/core/flow/shape.js";
+import { swellNet } from "../src/core/flow/swell.js";
+import { waveNet } from "../src/core/flow/waves.js";
 import {
 	add,
 	cross,
@@ -21,9 +31,12 @@ import {
 	mix,
 	posed,
 	random,
+	someFall,
 	someLoop,
 	somePath,
 	someRings,
+	someSwell,
+	someWave,
 	sub,
 	tapered,
 	through,
@@ -34,8 +47,42 @@ import {
 	zigzag,
 } from "./flowshapes.js";
 
-/** The surface a shape's plates stand for, as triangles: the cloth between its rings, or the ribbon along its line. */
-function surfaceOf(f: RingsShape | PathShape): V[][] {
+type Closed = RingsShape | PathShape | WaveShape | FallShape | SwellShape;
+
+/** Every facet of a net of `rows` by `cols`, `across` points to a row, those `gap` says of left out. */
+function facets(
+	points: Float64Array,
+	rows: number,
+	cols: number,
+	across: number,
+	gap: (j: number) => boolean = () => false,
+): V[][] {
+	const at = (i: number, j: number) => {
+		const o = (i * across + j) * 3;
+		return [points[o], points[o + 1], points[o + 2]];
+	};
+	const out: V[][] = [];
+	for (let i = 0; i < rows; i++)
+		for (let j = 0; j < cols; j++)
+			if (!gap(j)) out.push(...halved(at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)));
+	return out;
+}
+
+/** The surface a shape's pieces stand for, as triangles: the cloth between its rings, the ribbon along its line, or its water. */
+function surfaceOf(f: Closed): V[][] {
+	if (f.type === "wave") {
+		const { points, stations, across } = waveNet(f);
+		return facets(points, stations - 1, across - 1, across);
+	}
+	if (f.type === "fall") {
+		const { points, rows, strands } = fallNet(f);
+		// From one strand to the next there may be a gap, and is meant to be.
+		return facets(points, rows, strands * 3 - 1, strands * 3, (j) => j % 3 === 2);
+	}
+	if (f.type === "swell") {
+		const { points, side } = swellNet(f);
+		return facets(points, side - 1, side - 1, side);
+	}
 	if (f.type === "path")
 		return pathStrands(f).flatMap(({ edges, bends, flat, length: long }) =>
 			long.flatMap((l, i) => {
@@ -98,7 +145,7 @@ const nothing = (): Found => ({
 const HOLE = 1.2;
 const POCKET = 0.22;
 
-function look(f: RingsShape | PathShape, seed: number, into: Found, points = 500, rays = 60): void {
+function look(f: Closed, seed: number, into: Found, points = 500, rays = 60): void {
 	const surface = surfaceOf(f);
 	const pieces = shapePieces(f);
 	const reach = pieces.map((q) => length(q.s) / 2 + 0.01);
@@ -247,6 +294,69 @@ describe("cloth between rings shows nothing through it", () => {
 			expect(box(skin)).toHaveLength(32);
 			expect(box(skin).every((q) => q.g === 0)).toBe(true);
 		}
+	});
+});
+
+describe("water shows nothing through it", () => {
+	it("in waves, however they lean, curl and die away", () => {
+		const found = nothing();
+		for (let seed = 0; seed < MANY; seed++) look(someWave(seed), seed, found);
+		closed(found);
+	});
+	it("falling, but between strands that part", () => {
+		const found = nothing();
+		for (let seed = 0; seed < MANY; seed++) look(someFall(seed), seed, found);
+		closed(found);
+	});
+	it("in a swell, to its very edge", () => {
+		const found = nothing();
+		for (let seed = 0; seed < 40; seed++) look(someSwell(seed), seed, found);
+		closed(found);
+	});
+});
+
+describe("what is seen through", () => {
+	/** Shapes in one skin, as clear ones are. */
+	const clear: ((seed: number) => Closed)[] = [
+		(seed) => someRings(seed, { transparency: 0.4 }),
+		(seed) => somePath(seed, { transparency: 0.4, locks: 1 }),
+		(seed) => someLoop(seed, { transparency: 0.4, locks: 1 }),
+		(seed) => someFall(seed, { transparency: 0.4, splash: 0, ripples: 0 }),
+		(seed) => someSwell(seed, { transparency: 0.4 }),
+		(seed) => someWave(seed, { transparency: 0.4, claws: 0, lines: 0, drops: 0 }),
+	];
+	it("has one piece at each place, and none behind another", () => {
+		for (const [kind, make] of clear.entries()) {
+			let more = 0;
+			let looked = 0;
+			for (let seed = 0; seed < 30; seed++) {
+				const f = make(seed);
+				const pieces = shapePieces(f);
+				expect(pieces.every((q) => !q.lining && Math.min(...q.s) < 0.16)).toBe(true);
+				const r = random(seed);
+				const surface = surfaceOf(f);
+				for (let k = 0; k < 60; k++) {
+					// Away from its edges, where two that meet on a fold share a corner.
+					const [a, b, c] = surface[Math.floor(r() * surface.length)];
+					const u = 0.2 + r() * 0.2;
+					const v = 0.2 + r() * 0.2;
+					if (areaOf([a, b, c]) < 0.4) continue;
+					const p = add(add(a, sub(b, a), u), sub(c, a), v);
+					looked++;
+					if (pieces.filter((q) => holds(q, p, -1e-4)).length > 1) more++;
+				}
+			}
+			expect(looked).toBeGreaterThan(300);
+			// A surface may go through itself, on the inside of a tight bend; that is not a piece too many.
+			// And the two sides of a wave's lip come together at its edge.
+			expect([kind, more / looked < (kind === 5 ? 0.06 : 0.03)]).toEqual([kind, true]);
+		}
+	});
+	it("is as whole as what is not", () => {
+		const found = nothing();
+		for (const make of clear)
+			for (let seed = 0; seed < 25; seed++) look(make(seed), seed, found, 300, 40);
+		closed(found);
 	});
 });
 

@@ -25,6 +25,7 @@ import {
 	DELETE_ENTRY,
 	DUPLICATE_ENTRY,
 	DUPLICATE_IN_PLACE_ENTRY,
+	EDIT_MODEL_ENTRY,
 	groupEntries,
 	HIERARCHY_ENTRY,
 	type InstanceAction,
@@ -130,12 +131,25 @@ export interface RowMenuEntry {
 	title?: string;
 }
 
+const ADD_ENTRY: RowMenuEntry = { label: "Add Child…", icon: "plus", action: "add" };
+const INSERT_ENTRY: RowMenuEntry = {
+	label: "Insert model…",
+	icon: "folderOpen",
+	action: "insert",
+};
+
+/** The menu of a model file's own row, at the top of its tree: what goes at the top of the file. */
+export const FILE_ROW_MENU: readonly RowMenuEntry[] = [
+	{ ...ADD_ENTRY, label: "Add…" },
+	INSERT_ENTRY,
+];
+
 /**
  * A DataModel row's menu, in its sections. Whatever is added, Roswaal's own
  * too, is added through Add Child…, so the menu is the same on every row.
  * `canPin` is whether the panel has windows to pin an instance in, and
  * `ungroups` whether everything picked is a Model or a Folder. The
- * Duplicates, Hierarchy, the Groups, Isolate, Save as RBXM, Copy as JSON and Delete
+ * Duplicates, Hierarchy, the Groups, Isolate, Edit as RBXM, Save as RBXM, Copy as JSON and Delete
  * are the 3D view's menu's entries too (`instanceMenu.ts`).
  */
 export function rowMenu(canPin: boolean, ungroups: boolean): (RowMenuEntry | InstanceSubmenu)[][] {
@@ -143,21 +157,9 @@ export function rowMenu(canPin: boolean, ungroups: boolean): (RowMenuEntry | Ins
 		? [{ label: "Pin in a window", icon: "pin", action: "pin" }]
 		: [];
 	return [
-		[
-			{ label: "Add Child…", icon: "plus", action: "add" },
-			...pin,
-			RENAME_ENTRY,
-			DUPLICATE_ENTRY,
-			DUPLICATE_IN_PLACE_ENTRY,
-			TILE_ENTRY,
-		],
+		[ADD_ENTRY, ...pin, RENAME_ENTRY, DUPLICATE_ENTRY, DUPLICATE_IN_PLACE_ENTRY, TILE_ENTRY],
 		[HIERARCHY_ENTRY, ...groupEntries(ungroups)],
-		[
-			{ label: "Insert model…", icon: "folderOpen", action: "insert" },
-			ISOLATE_ENTRY,
-			SAVE_MODEL_ENTRY,
-			COPY_JSON_ENTRY,
-		],
+		[INSERT_ENTRY, ISOLATE_ENTRY, EDIT_MODEL_ENTRY, SAVE_MODEL_ENTRY, COPY_JSON_ENTRY],
 		[DELETE_ENTRY],
 	];
 }

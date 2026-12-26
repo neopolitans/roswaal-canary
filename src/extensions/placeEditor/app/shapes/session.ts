@@ -35,7 +35,7 @@ import { drawGrips, type Grip, GripDrag, type GripView, gripAt, sameGrip } from 
 import { type HandEvent, Hands, type HandsHost, type Hover } from "./hands.js";
 import { LiveRows, rowOfShape, shapeOfRow } from "./liveRows.js";
 import { type ArrangeMode, firstRings, type SculptTool, type Sculpture } from "./sculpture.js";
-import type { Styled } from "./settings.js";
+import { isStyled, type Styled } from "./settings.js";
 import {
 	add,
 	between,
@@ -844,10 +844,10 @@ export class ShapesSession {
 		this.changed();
 	}
 
-	/** The shape whose style the panel shows: the one picked, or as the next line will be. None for blocks. */
+	/** The shape whose style the panel shows: the one picked, or as the next line will be. None for blocks and water. */
 	styled(): Styled | null {
 		const f = this.sculpture.picked;
-		if (f) return f.type === "blocks" ? null : f;
+		if (f) return isStyled(f) ? f : null;
 		return { ...NEXT_LINE, s: this.sculpture.style };
 	}
 

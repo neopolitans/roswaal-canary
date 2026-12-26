@@ -83,6 +83,7 @@ import {
 	addChoices,
 	addDetail,
 	addGroup,
+	FILE_ROW_MENU,
 	numberedChange,
 	type RowMenuEntry,
 	roswaalChoice,
@@ -119,6 +120,7 @@ import {
 	parentUnder,
 	setPlaceInserter,
 	spotFor,
+	TOUCH_SCREEN,
 	takePendingInsert,
 } from "./insertObject.js";
 import { asMenuEntries } from "./instanceMenu.js";
@@ -138,6 +140,7 @@ import {
 import { useShowing } from "./pageHost.jsx";
 import {
 	copyPlaceJson,
+	editAsModel,
 	type PlaceActor,
 	saveModelFile,
 	setPlaceActor,
@@ -145,6 +148,7 @@ import {
 } from "./placeActions.js";
 import { deleteInstances, deleteKey, deletePlan, sendInOrder } from "./placeDelete.js";
 import { ABOVE, type Above, duplicateLabel, duplicateTops, sendCopies } from "./placeDuplicate.js";
+import { isFileRow, isVersionOf, modelOf, placeKey, placeKeyAt, stampFile } from "./placeFile.js";
 import {
 	followTrees,
 	madeAfterAll,
@@ -202,7 +206,7 @@ import {
 	setModelTaker,
 	takePendingModels,
 } from "./placeModels.js";
-import { currentOutline, rememberOutline } from "./placeOutline.js";
+import { currentOutline, rememberOutline, showOutline } from "./placeOutline.js";
 import {
 	isMove,
 	numberedAsAnswered,
@@ -270,6 +274,9 @@ import {
 	serviceChoices,
 	serviceGroup,
 } from "./servicePicker.js";
+import type { Ask, Gesture } from "./showkeys/gestures.js";
+import { placeNow, treeGestures } from "./showkeys/placeGestures.js";
+import { offerKeySurface } from "./showkeys/surfaces.js";
 import { type SliderRange, sliderRange, typedValue } from "./sliderRange.js";
 import { showToast } from "./Toast.jsx";
 import type { Dialogs } from "./useDialogs.js";
@@ -329,8 +336,8 @@ const renamedAt = new Map<string, { from: string[]; to: string[] }>();
 /** Versions a change to the tree here wrote: Properties follows what it shows, or lets it go. */
 const treeChanges = new Set<string>();
 
-/** The project whose place's history a change goes on. */
-const historyKey = () => api.projectRoot() ?? "";
+/** The history a change to the project's place goes on. */
+const historyKey = () => placeKey(null);
 
 /** A change written here, at `stamp`, with what undoes it or nothing to. */
 function remember(step: PlaceStep | null, stamp: string): void {
@@ -386,7 +393,7 @@ export async function writeName(
 	name: string,
 	after: (answer: PlaceWritten) => void,
 ): Promise<void> {
-	await queueChange(historyKey(), {
+	await queueChange(placeKeyAt(read.stamp), {
 		at: read.stamp,
 		renumbers: true,
 		send: async (against) => {
@@ -588,6 +595,20 @@ type Write = (stamp: string, index: number) => Promise<PlaceWritten>;
 export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps) {
 	const { file, refreshKey, onInspect, inspecting, reveal: revealRequest, written } = props;
 	const { editable, confirmEdit, ask, onChanged } = props;
+	// The file these rows are of: the place, or a model file open by itself.
+	// One tree is of one file for as long as it is mounted, so nothing it
+	// holds is carried from one to another.
+	const model = modelOf(file);
+	const historyKey = useCallback(() => placeKey(file), [file]);
+	const live = useRef(true);
+	useEffect(() => {
+		live.current = true;
+		return () => {
+			live.current = false;
+			// Unless another tree, mounted meanwhile, shows its own.
+			if (currentOutline() === placeRef.current?.outline) showOutline(null);
+		};
+	}, []);
 	const [place, setPlace] = useState<Loaded | null>(null);
 	const [problem, setProblem] = useState<string | null>(null);
 	const [loading, setLoading] = useState(true);
@@ -616,7 +637,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	// The DataModel row's own fold: the services under it.
 	const [placeShut, setPlaceShut] = useState(false);
 	// Edits not saved: the place's row says so, as its tab does, wherever they were made.
-	const { unsaved } = usePlaceSave();
+	const { unsaved } = usePlaceSave(model);
 	// With the outline its numbers are of: the 3D view may not have drawn that version yet.
 	useEffect(
 		() => onSelect?.(selection.items, placeRef.current?.outline),
@@ -682,8 +703,9 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	 * Nothing else moves: not the camera, not the keys, and no panel comes out.
 	 */
 	const pickRows = useCallback(
-		(items: readonly number[], inPlace: Loaded) => {
+		(given: readonly number[], inPlace: Loaded) => {
 			const all = inPlace.outline.nodes;
+			const items = given.filter((i) => !isFileRow(inPlace.outline, i));
 			const last = items[items.length - 1];
 			if (last === undefined) return;
 			setSelection({ items: [...items], anchor: last });
@@ -711,6 +733,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	 */
 	const show = useCallback(
 		(answer: Loaded, changes?: readonly TreeChangeMade[]) => {
+			// Answered after another file came to the front: its history has it already.
+			if (!live.current || !isVersionOf(answer.stamp, model)) return;
 			if (
 				stampRef.current !== null &&
 				stampRef.current !== answer.stamp &&
@@ -771,10 +795,11 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			stampRef.current = answer.stamp;
 			placeRef.current = answer;
 			setPlace(answer);
-			rememberOutline(answer.outline);
+			if (model === null) rememberOutline(answer.outline);
+			showOutline(answer.outline);
 			setProblem(null);
 		},
-		[onInspect, pickRows],
+		[onInspect, pickRows, model, historyKey],
 	);
 
 	/**
@@ -795,7 +820,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			if (items) pickRows(items, now);
 			return items !== null;
 		},
-		[pickRows],
+		[pickRows, historyKey],
 	);
 
 	/** Notes a reading put off while changes were on their way. */
@@ -815,7 +840,9 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		}
 		if (!held) setLoading(true);
 		try {
-			const answer = held ? await api.placeIfChanged(held.stamp, held.outline) : await api.place();
+			const answer = held
+				? await api.placeIfChanged(held.stamp, held.outline, model)
+				: await api.place(model);
 			if (asked !== placeQueueAsked(historyKey())) {
 				skipped.current?.();
 				return;
@@ -845,7 +872,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		} finally {
 			setLoading(false);
 		}
-	}, [show]);
+	}, [show, model, historyKey]);
 
 	useEffect(() => {
 		void load();
@@ -859,11 +886,13 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			skipped.current = null;
 			again.stop();
 		};
-	}, [load]);
+	}, [load, historyKey]);
 
 	// Not again for the place's own edits (`written`): they change instances,
 	// never which services the Luau reaches.
 	useEffect(() => {
+		// A model file has no service to list.
+		if (model !== null) return;
 		api.placeServices().then(
 			(answer) =>
 				setUsed((was) =>
@@ -873,7 +902,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				),
 			() => setUsed(new Set()),
 		);
-	}, [file, refreshKey]);
+	}, [model, refreshKey]);
 
 	const nodes = place?.outline.nodes;
 	const classes = place?.outline.classes;
@@ -1033,7 +1062,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		const out: Row[] = [];
 		const needle = filter.trim().toLowerCase();
 		if (needle) {
-			for (let i = 0; i < nodes.length && out.length < MATCH_LIMIT; i++) {
+			for (let i = model === null ? 0 : 1; i < nodes.length && out.length < MATCH_LIMIT; i++) {
 				const [cls, name] = nodes[i];
 				if (name.toLowerCase().includes(needle) || classes![cls].toLowerCase() === needle) {
 					out.push({ kind: "node", index: i, depth: 0, match: true });
@@ -1068,6 +1097,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			out.push({ kind: "datamodel", depth: 0 });
 			if (placeShut) return out;
 		}
+		if (model !== null) {
+			// What the file has at its top, under the file: there is nothing else at the top of it.
+			const kids = children.get(0) ?? [];
+			const shown = showAll.has(0) ? kids : kids.slice(0, CHILD_LIMIT);
+			for (const kid of shown) add(kid, top);
+			if (shown.length < kids.length)
+				out.push({ kind: "more", depth: top, parent: 0, text: `Show all ${kids.length}` });
+			return out;
+		}
 		const roots = children.get(-1) ?? [];
 		const listed = (i: number) =>
 			(children.get(i)?.length ?? 0) > 0 ||
@@ -1090,11 +1128,12 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		used,
 		added,
 		revealed,
+		model,
 	]);
 
 	/** The services DataModel holds and does not list, for Add Service's picker. */
 	const unlisted = useMemo(() => {
-		if (!nodes || !classes) return [];
+		if (!nodes || !classes || model !== null) return [];
 		return serviceChoices(
 			(children.get(-1) ?? [])
 				.filter(
@@ -1106,7 +1145,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				)
 				.map((i) => ({ className: classes[nodes[i][0]], name: nodes[i][1] })),
 		);
-	}, [nodes, classes, children, used, added, revealed]);
+	}, [nodes, classes, children, used, added, revealed, model]);
 
 	/** Lists a service from now on, in this project, in this browser. */
 	const addService = useCallback(
@@ -1224,7 +1263,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				);
 			}
 		},
-		[followChange, onChanged],
+		[followChange, onChanged, historyKey],
 	);
 
 	/**
@@ -1416,7 +1455,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				},
 			});
 		},
-		[editable, followChange, onChanged, load, pickAfter, pickRows],
+		[editable, followChange, onChanged, load, pickAfter, pickRows, historyKey],
 	);
 
 	// Ctrl+Z and Ctrl+Y, or Cmd, while the place has the keys: see `placeHasKeys`.
@@ -1436,7 +1475,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	// And from the viewport bar's Undo and Redo, where a touch screen has no keys.
 	useEffect(() => {
 		return setPlaceStepper({ project: historyKey, step });
-	}, [step]);
+	}, [step, historyKey]);
 
 	/** Whether a change may begin: with editing off, it asks to turn it on. */
 	const begin = useCallback(
@@ -1473,6 +1512,32 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	// Whether the rows have the keys: the last click or focus went to them.
 	// They take no focus themselves, so there is none to ask.
 	const inTree = useRef(false);
+	// What Show keys says of the rows, while the pointer is over them.
+	const keysSaid = useRef<(ask: Ask) => Gesture[]>(() => []);
+	keysSaid.current = (ask) => {
+		const { items } = selection;
+		const nodes = place?.outline.nodes;
+		const last = items.at(-1);
+		return treeGestures(
+			{
+				picked: items.length,
+				renames: last !== undefined && nodes?.[last] !== undefined && nodes[last][2] !== -1,
+				ungroups: place !== null && ungroups(place.outline, items),
+				touch: matchMedia(TOUCH_SCREEN).matches,
+				...placeNow(),
+			},
+			ask,
+		);
+	};
+	useEffect(
+		() =>
+			offerKeySurface({
+				element: () => treeRef.current,
+				main: false,
+				gestures: (ask) => keysSaid.current(ask),
+			}),
+		[],
+	);
 	useEffect(() => {
 		const note = (e: Event) => {
 			inTree.current = e.target instanceof Node && treeRef.current?.contains(e.target) === true;
@@ -1585,7 +1650,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		const index = parentUnder(under, held.stamp, held.outline.nodes.length);
 		if (index !== "changed") return index;
 		showToast({
-			title: "The place changed",
+			title: model === null ? "The place changed" : "The file changed",
 			detail: "It was changed while the menu was open. Pick it again.",
 			tone: "warn",
 		});
@@ -1626,7 +1691,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				// anywhere else, where the file has it.
 				const spot = props.placeInFront;
 				const at =
-					into[0] === "Workspace"
+					model !== null || into[0] === "Workspace"
 						? await modelSpot(data, file.name, spot && ((size) => spot(size, aim)))
 						: null;
 				await change(
@@ -1638,7 +1703,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					await new Promise((r) => setTimeout(r, 40));
 			}
 		},
-		[editable, begin, change, props.placeInFront],
+		[editable, begin, change, props.placeInFront, model],
 	);
 	/**
 	 * Dropped on the 3D view, or picked from its menus' Insert model… (`aim`):
@@ -1713,7 +1778,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				);
 			}
 		},
-		[followChange, onChanged],
+		[followChange, onChanged, historyKey],
 	);
 
 	/**
@@ -1891,7 +1956,9 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	 * asked, and there is no step to undo.
 	 */
 	const selectFrom = (action: HierarchyAction, items: readonly number[], read: Loaded) => {
-		const found = hierarchyPick(read.outline.nodes, items, action);
+		const found = hierarchyPick(read.outline.nodes, items, action).filter(
+			(i) => !isFileRow(read.outline, i),
+		);
 		const last = found.at(-1);
 		if (last === undefined) return;
 		setSelection({ items: found, anchor: last });
@@ -1956,7 +2023,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		if (!held) return false;
 		if (request.stamp !== held.stamp) {
 			showToast({
-				title: "The place changed",
+				title: model === null ? "The place changed" : "The file changed",
 				detail: "It was changed while the menu was open. Pick it again.",
 				tone: "warn",
 			});
@@ -1968,7 +2035,9 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			void made?.then((was) => request.done?.(was));
 			return true;
 		}
-		const items = request.indexes.filter((i) => held.outline.nodes[i] !== undefined);
+		const items = request.indexes.filter(
+			(i) => held.outline.nodes[i] !== undefined && !isFileRow(held.outline, i),
+		);
 		if (items.length === 0) {
 			request.done?.(false);
 			return true;
@@ -2078,6 +2147,51 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		);
 	}
 
+	/** What a row takes: a model file dragged in from the computer, or another row, put in the instance at `i`. */
+	const dropsInto = (i: number) => ({
+		onDragOver: (e: React.DragEvent) => {
+			if (carriesFiles(e.dataTransfer)) {
+				e.preventDefault();
+				e.dataTransfer.dropEffect = "copy";
+				setDropAt(i);
+				return;
+			}
+			const from = dragging.current;
+			if (from === null || from.stamp !== place.stamp || !canDrop(from.index, i)) return;
+			e.preventDefault();
+			e.dataTransfer.dropEffect = "move";
+			setDropAt(i);
+		},
+		onDragLeave: () => setDropAt((at) => (at === i ? null : at)),
+		onDrop: (e: React.DragEvent) => {
+			const held = dragging.current;
+			setDropAt(null);
+			if (carriesFiles(e.dataTransfer)) {
+				e.preventDefault();
+				void insertModels(modelsAmong(e.dataTransfer.files), i);
+				return;
+			}
+			// Both rows as this version numbers them: the one dragged is
+			// followed here by `show`, or the drag is let go.
+			if (held === null || held.stamp !== place.stamp || !canDrop(held.index, i)) return;
+			e.preventDefault();
+			dragging.current = null;
+			const from = held.index;
+			const was = pathTo(nodes!, from);
+			const to = [...pathTo(nodes!, i), was[was.length - 1]];
+			void (async () => {
+				if (!(await begin())) return;
+				await change({ kind: "move", index: from, parent: i }, place, { from: was, to });
+			})();
+		},
+	});
+	const openRowMenu = (i: number) => (e: React.MouseEvent) => {
+		e.preventDefault();
+		// A row already picked keeps the rest picked with it; a file's own is never picked.
+		if (!chosen.has(i) && !isFileRow(place.outline, i)) pick(i, false);
+		setMenu({ at: { x: e.clientX, y: e.clientY }, stamp: place.stamp, index: i });
+	};
+
 	return (
 		<div className="place-browser">
 			<div className="place-browser-head">
@@ -2120,6 +2234,9 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							onInspect(null, false);
 							onOpenPlace?.();
 						};
+						// A model file's own row stands for what holds its instances: what
+						// is dropped on it, or added from its menu, goes at the file's top.
+						const holds = model === null ? {} : { ...dropsInto(0), onContextMenu: openRowMenu(0) };
 						return (
 							<div
 								key="datamodel"
@@ -2130,9 +2247,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 									"tree-row place-row place-datamodel",
 									placeOpen && selected === null && "selected",
 									placeOpen && "open-doc",
+									model !== null && dropAt === 0 && "drop-target",
 								)}
 								style={depthStyle(0)}
-								title={`${file} (DataModel). Click to see the place in 3D.`}
+								title={
+									model === null
+										? `${file} (DataModel). Click to see the place in 3D.`
+										: `${file}. What is in the file is under it.`
+								}
+								{...holds}
 								onClick={openPlace}
 							>
 								<span
@@ -2144,10 +2267,32 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								>
 									<Icon name="chevron" size={14} className="twist" rotate={placeShut ? -90 : 0} />
 								</span>
-								<Icon name="build" size={15} className="kind tree-folder-place" />
+								<Icon
+									name={model === null ? "build" : "instance"}
+									size={15}
+									className="kind tree-folder-place"
+								/>
 								<span className="label">{file.split("/").pop()}</span>
 								{unsaved && <span className="tree-dirty" title="Changes not saved yet" />}
-								<span className="place-class">DataModel</span>
+								<span className="place-class">{model === null ? "DataModel" : "Model file"}</span>
+								{model !== null && selected === null && (
+									<button
+										type="button"
+										className="tb icon-only place-more-button"
+										title="Add an instance, or insert a model"
+										aria-label={`More for ${file}`}
+										onClick={(e) => {
+											e.stopPropagation();
+											setMenu({
+												at: { element: e.currentTarget, align: "end" },
+												stamp: place.stamp,
+												index: 0,
+											});
+										}}
+									>
+										<Icon name="more" size={14} />
+									</button>
+								)}
 							</div>
 						);
 					}
@@ -2190,11 +2335,16 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								refPick && !refPick.accepts(i) && "place-row-unpickable",
 							)}
 							style={depthStyle(row.depth)}
-							title={`${row.match ? pathTo(nodes!, i).join(".") : name} (${roswaal ?? cls}). Double-click for its properties; drag onto a graph for an Instance node${editable ? ", or onto another instance to move it there" : ""}.`}
+							title={`${row.match ? pathTo(nodes!, i).join(".") : name} (${roswaal ?? cls}). Double-click for its properties; ${
+								model === null
+									? `drag onto a graph for an Instance node${editable ? ", or onto another instance to move it there" : ""}`
+									: "drag onto another instance to move it there"
+							}.`}
 							// Not while its name is typed over: a drag there selects text.
 							draggable={!typing}
 							onDragStart={(e) => {
-								dragOut(e, { path: pathTo(nodes!, i), className: cls });
+								// Nothing in a model file is anywhere a script could reach.
+								if (model === null) dragOut(e, { path: pathTo(nodes!, i), className: cls });
 								// Onto a reference in Properties, editable or not: it asks then.
 								e.dataTransfer.setData(PLACE_REF, String(i));
 								if (!editable || targetProblem(cls, parent === -1)) return;
@@ -2207,47 +2357,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								dragging.current = null;
 								setDropAt(null);
 							}}
-							onDragOver={(e) => {
-								if (carriesFiles(e.dataTransfer)) {
-									e.preventDefault();
-									e.dataTransfer.dropEffect = "copy";
-									setDropAt(i);
-									return;
-								}
-								const from = dragging.current;
-								if (from === null || from.stamp !== place.stamp || !canDrop(from.index, i)) return;
-								e.preventDefault();
-								e.dataTransfer.dropEffect = "move";
-								setDropAt(i);
-							}}
-							onDragLeave={() => setDropAt((at) => (at === i ? null : at))}
-							onDrop={(e) => {
-								const held = dragging.current;
-								setDropAt(null);
-								if (carriesFiles(e.dataTransfer)) {
-									e.preventDefault();
-									void insertModels(modelsAmong(e.dataTransfer.files), i);
-									return;
-								}
-								// Both rows as this version numbers them: the one dragged is
-								// followed here by `show`, or the drag is let go.
-								if (held === null || held.stamp !== place.stamp || !canDrop(held.index, i)) return;
-								e.preventDefault();
-								dragging.current = null;
-								const from = held.index;
-								const was = pathTo(nodes!, from);
-								const to = [...pathTo(nodes!, i), was[was.length - 1]];
-								void (async () => {
-									if (!(await begin())) return;
-									await change({ kind: "move", index: from, parent: i }, place, { from: was, to });
-								})();
-							}}
-							onContextMenu={(e) => {
-								e.preventDefault();
-								// A row already picked keeps the rest picked with it.
-								if (!chosen.has(i)) pick(i, false);
-								setMenu({ at: { x: e.clientX, y: e.clientY }, stamp: place.stamp, index: i });
-							}}
+							{...dropsInto(i)}
+							onContextMenu={openRowMenu(i)}
 							onClick={(e) => {
 								pressed.current = [pressed.current[1], i];
 								clickPick(i, e);
@@ -2293,7 +2404,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							) : (
 								<span className="label">{name}</span>
 							)}
-							{row.match && parent !== -1 && (
+							{row.match && parent !== -1 && !isFileRow(place.outline, parent) && (
 								<span className="place-where">{nodes![parent][1]}</span>
 							)}
 							<span className="place-class">{roswaal ?? cls}</span>
@@ -2322,7 +2433,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			</div>
 			{(stepping || refusal) && (
 				<p className={cx("place-note", refusal && "place-refused")}>
-					{stepping ? "Changing the place…" : refusal}
+					{stepping ? (model === null ? "Changing the place…" : "Changing the file…") : refusal}
 				</p>
 			)}
 
@@ -2373,6 +2484,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							save: () => void saveModelFile(place.stamp, many),
 							// Within the click: Safari copies only while it is fresh.
 							copyJson: () => void copyPlaceJson(place.stamp, many),
+							editModel: () => void editAsModel(place.stamp, many),
 							pin: () => props.onPin?.(targetOf(i)),
 							rename: () => void startRename({ stamp: place.stamp, index: i }),
 							duplicate: () => void duplicate(many, place, false),
@@ -2403,8 +2515,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							...(action === "pin" || action === "copyJson"
 								? {}
 								: isHierarchyAction(action)
-									? off(hierarchyProblem(nodes!, many, action))
-									: action === "save" || action === "isolate"
+									? off(
+											hierarchyProblem(nodes!, many, action) ??
+												(hierarchyPick(nodes!, many, action).some(
+													(row) => !isFileRow(place.outline, row),
+												)
+													? undefined
+													: "It is at the top of the file"),
+										)
+									: action === "save" || action === "isolate" || action === "editModel"
 										? fixed
 											? { disabled: true, title: "A service is not a model" }
 											: {}
@@ -2424,6 +2543,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 											)),
 							run: runs[action],
 						});
+						if (isFileRow(place.outline, i))
+							return [{ entries: asMenuEntries(FILE_ROW_MENU, entryOf) }];
 						return rowMenu(props.onPin !== undefined, ungroups(place.outline, many)).map(
 							(entries) => ({ entries: asMenuEntries(entries, entryOf) }),
 						);
@@ -2506,6 +2627,8 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 	// instance dragged out, and Roblox's page for it, are the Folder's.
 	const shownAs = roswaalShown(target.roswaal, roswaalOn);
 	const shownClass = shownAs ?? target.className;
+	const ofModel = modelOf(stampFile(target.stamp)) !== null;
+	const inFile = ofModel ? "model file" : "place file";
 	const [about, setAbout] = useState(false);
 	// What the panel adds to its card's menu, in the 1.2.0 layout: About and
 	// the docs, then Pin and Stop showing, which leave the heading.
@@ -2612,7 +2735,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 					: { key: press, carries: carriesOn(lastAsked.current, press, at) };
 			lastAsked.current = press === undefined ? null : { key: press, at };
 			try {
-				await queueChange(historyKey(), {
+				await queueChange(placeKeyAt(from.stamp), {
 					at: from.stamp,
 					...(run ? { run } : {}),
 					// A Name set sorts the instance elsewhere, and others with it.
@@ -2647,7 +2770,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 						// set before the queue sends it: it may be waiting already.
 						const joins =
 							press !== undefined &&
-							historyOf(historyKey()).stamp === against &&
+							historyOf(placeKeyAt(from.stamp)).stamp === against &&
 							joinsBurst(lastPress.current, press, at, against);
 						lastPress.current =
 							press === undefined ? null : { key: press, at, stamp: answer.stamp };
@@ -2764,7 +2887,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 		const answer = await ask({
 			kind: "form",
 			title: "Add an attribute",
-			message: `Added to ${target.name} in the place file, with its default value.`,
+			message: `Added to ${target.name} in the ${inFile}, with its default value.`,
 			fields: [
 				{ id: "name", kind: "text", label: "Name", value: "" },
 				{
@@ -2788,7 +2911,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 			undefined,
 			from,
 		);
-	}, [ask, begin, run, read, target.name]);
+	}, [ask, begin, run, read, target.name, inFile]);
 	const removeAttribute = useCallback(
 		async (name: string) => {
 			const from = read();
@@ -2809,12 +2932,12 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 			kind: "prompt",
 			title: "Add a tag",
 			label: "Tag",
-			hint: `Added to ${target.name} in the place file.`,
+			hint: `Added to ${target.name} in the ${inFile}.`,
 			confirmLabel: "Add",
 		});
 		if (typeof tag === "string")
 			await run(TAGS, (s, index) => api.placeTag(s, index, tag), undefined, from);
-	}, [ask, begin, run, read, target.name]);
+	}, [ask, begin, run, read, target.name, inFile]);
 	const removeTag = useCallback(
 		async (tag: string) => {
 			const from = read();
@@ -2890,8 +3013,12 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 						<span
 							className="heading-drag"
 							data-drag
-							draggable
-							title="Drag onto a graph for an Instance node at this path, or into Code Block"
+							draggable={!ofModel}
+							title={
+								ofModel
+									? undefined
+									: "Drag onto a graph for an Instance node at this path, or into Code Block"
+							}
 							onDragStart={(e) => dragOut(e, { path: target.path, className: target.className })}
 						>
 							<Heading
@@ -2964,8 +3091,12 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 				{!next && (
 					<div
 						className="place-props-head"
-						draggable
-						title="Drag onto a graph for an Instance node at this path, or into Code Block"
+						draggable={!ofModel}
+						title={
+							ofModel
+								? undefined
+								: "Drag onto a graph for an Instance node at this path, or into Code Block"
+						}
 						onDragStart={(e) => dragOut(e, { path: target.path, className: target.className })}
 					>
 						<Ident
@@ -3005,9 +3136,8 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 						)}
 					</div>
 				) : (
-					isScriptClass(target.className) && (
-						<p className="place-summary">No project file writes this script.</p>
-					)
+					isScriptClass(target.className) &&
+					!ofModel && <p className="place-summary">No project file writes this script.</p>
 				)}
 				{editable && target.studio && (
 					<p className="place-summary place-studio">
@@ -3144,7 +3274,7 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 			const label = `${row.label} of ${heading}`;
 			let failed: unknown = null;
 			try {
-				await queueChange(historyKey(), {
+				await queueChange(placeKeyAt(target.stamp), {
 					at: target.stamp,
 					send: async (against) => {
 						const done = await writeMany(items, writes, against, sendManyWrite, label);

@@ -151,6 +151,8 @@ export class Line {
 	private readonly bend = new Bend();
 	/** How far along it each sharp point is, 0 to 1, but for its ends. */
 	corners: number[] = [];
+	/** How far through the points it is drawn from `at` last was, 0 to 1: those are evenly apart in this, whatever they are in studs. */
+	through = 0;
 
 	/** The smooth line through the first `count` points of `from`, three words each. */
 	smooth(from: Float64Array, count: number, sharp: (i: number) => boolean, loop: boolean): void {
@@ -232,6 +234,7 @@ export class Line {
 			const from = points[a * 3 - 3 + q];
 			out[o + q] = from + (points[a * 3 + q] - from) * k;
 		}
+		this.through = (a - 1 + k) / this.n;
 	}
 }
 

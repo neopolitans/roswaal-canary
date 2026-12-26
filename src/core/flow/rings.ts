@@ -38,8 +38,9 @@ export interface Net {
 	points: Float64Array<ArrayBuffer>;
 	n: number;
 	rows: number;
-	/** How far down the stack each ring of it is, 0 to 1. */
+	/** How far down the stack each ring of it is, 0 to 1, by height and by rings: those are evenly apart in that. */
 	down: Float64Array<ArrayBuffer>;
+	steps: Float64Array<ArrayBuffer>;
 }
 
 const net: Net = {
@@ -47,9 +48,9 @@ const net: Net = {
 	n: 0,
 	rows: 0,
 	down: new Float64Array(0),
+	steps: new Float64Array(0),
 };
 let laid = new Float64Array(0);
-let steps = new Float64Array(0);
 const bend = new Bend();
 
 /** `array`, or a larger one: what was in it is not kept. */
@@ -75,7 +76,8 @@ export function ringNet(f: RingsShape): Net {
 	);
 	const rows = Math.max(Math.round(s.rows), creases.length + 1);
 	// A row on each crease, so that it is not cut off.
-	steps = roomy(steps, rows + 1);
+	net.steps = roomy(net.steps, rows + 1);
+	const { steps } = net;
 	stepsOn(creases, rows, steps);
 	laid = roomy(laid, rings.length * n * 2);
 	rings.forEach((ring, i) => {
@@ -386,6 +388,7 @@ export function ringPieces(f: RingsShape, out: PieceWriter): void {
 		colour(row, 0, hue);
 		for (let k = 0; k < n; k++) {
 			const z = i * n + k;
+			out.cell = z;
 			const shade = k % 2 ? 1 : 0.86;
 			const thick = thicks[z];
 			corners(net, i, k);

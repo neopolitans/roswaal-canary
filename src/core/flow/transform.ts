@@ -184,7 +184,11 @@ export function flipShape<F extends FlowShape>(f: F, about: V): F {
 		return {
 			...shape,
 			...piv,
-			pts: shape.pts.map((q) => ({ ...q, p: [m(q.p[0]), q.p[1], q.p[2]] })),
+			pts: shape.pts.map((q) => ({
+				...q,
+				p: [m(q.p[0]), q.p[1], q.p[2]],
+				...(q.n ? { n: [-q.n[0] || 0, q.n[1], q.n[2]] } : {}),
+			})),
 			face: [-face[0] || 0, face[1], face[2]],
 			s: {
 				...s,

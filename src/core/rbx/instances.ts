@@ -438,6 +438,21 @@ function clearRefs(
 	}
 }
 
+/** What an instance of `className` starts with. */
+function startOf(className: string): Map<string, Prop> {
+	const chain = classChain(className);
+	return classDefaults(className, chain) ?? baseDefaults(chain);
+}
+
+/**
+ * What an instance holds of a property its file says nothing of: what its
+ * class starts with. Nothing is not that: a part would stop colliding.
+ */
+function unsaid(starts: ReadonlyMap<string, Prop>, key: string, type: Prop["type"]): Prop {
+	const held = starts.get(key);
+	return held?.type === type ? held : { type, value: blank(type) };
+}
+
 /**
  * Trees taken from the place, or a file, made `doc`'s again, each instance
  * noted as added. Peers in a binary place share one column for each property:
@@ -450,11 +465,7 @@ function readmit(doc: RbxDocument, trees: readonly RbxInstance[], ids: Ids, appl
 	const starts = new Map<string, Map<string, Prop>>();
 	const start = (className: string): Map<string, Prop> => {
 		let own = starts.get(className);
-		if (!own) {
-			const chain = classChain(className);
-			own = classDefaults(className, chain) ?? baseDefaults(chain);
-			starts.set(className, own);
-		}
+		if (!own) starts.set(className, (own = startOf(className)));
 		return own;
 	};
 	for (const inst of walk(trees)) {
@@ -464,8 +475,7 @@ function readmit(doc: RbxDocument, trees: readonly RbxInstance[], ids: Ids, appl
 		if (peer) {
 			for (const [key, { type }] of peer.props) {
 				if (inst.props.has(key)) continue;
-				const held = start(inst.className).get(key);
-				inst.props.set(key, held?.type === type ? held : { type, value: blank(type) });
+				inst.props.set(key, unsaid(start(inst.className), key, type));
 			}
 			for (const key of [...inst.props.keys()]) if (!peer.props.has(key)) inst.props.delete(key);
 		}
@@ -557,11 +567,13 @@ function apply(
 				const held = props.get(key);
 				props.set(key, { type: held?.type ?? given.type, value: given.value });
 				// A binary place keeps one column for each property of a class: the
-				// others of the class hold nothing in one this instance brings.
-				if (!held && doc.format === "binary")
+				// others of the class hold, in one this instance brings, what they
+				// had while the file said nothing of it.
+				if (!held && doc.format === "binary") {
+					const had = unsaid(startOf(className), key, given.type);
 					for (const other of doc.instances)
-						if (other.className === className && !other.props.has(key))
-							other.props.set(key, { type: given.type, value: blank(given.type) });
+						if (other.className === className && !other.props.has(key)) other.props.set(key, had);
+				}
 			}
 			const inst: RbxInstance = {
 				className,

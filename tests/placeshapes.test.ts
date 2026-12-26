@@ -15,8 +15,11 @@ import { moveShape, spinShape } from "../src/core/flow/transform.js";
 import { blankPlaceBytes, blankPlaceXml } from "../src/core/rbx/blankPlace.js";
 import { SHAPE } from "../src/core/rbx/browse.js";
 import type { RbxInstance } from "../src/core/rbx/dom.js";
+import { readRbx } from "../src/core/rbx/index.js";
 import { FLOW_ATTRIBUTE, FLOW_MOST } from "../src/core/rbx/instanceFlow.js";
+import { changeInstances } from "../src/core/rbx/instances.js";
 import { someLoop, somePath, someRings, tidy } from "./flowshapes.js";
+import { buildPlace, service } from "./rbxfixture.js";
 import { type Answer, find, making, type Opened, opened, rowOf, whole } from "./shapeplaces.js";
 
 const blank = (format: "binary" | "xml") =>
@@ -307,6 +310,24 @@ it("is checked where the place changed, not by reading it all, with as many new 
 	await on.send(again.stamp, again.undo);
 	expect(kept() === doc).toBe(true);
 	await on.saved();
+});
+
+it("leaves the parts there are as they were, where one added brings a property", () => {
+	const place = buildPlace([
+		service("Workspace", [
+			{ className: "Part", name: "Floor", props: { Anchored: { type: 2, value: true } } },
+		]),
+	]);
+	const doc = readRbx(place);
+	const { bytes } = changeInstances(place, {
+		kind: "add",
+		parent: doc.instances.find((i) => i.className === "Workspace")!.ref!,
+		className: "Part",
+		name: "New",
+		values: new Map([["CanCollide", { type: "Bool", value: true }]]),
+	});
+	const floor = readRbx(bytes).instances.find((i) => i.name === "Floor")!;
+	expect(floor.props.get("CanCollide")?.value).toBe(true);
 });
 
 it("steps back to what it took the place of, and on to what it made", () => {

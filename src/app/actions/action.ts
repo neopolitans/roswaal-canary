@@ -7,8 +7,19 @@
  * no React, so all of it is tested as it is.
  */
 
+import type { IconName } from "../icons.jsx";
+
 /** Where an action can be asked for. */
-export type Where = "graph" | "map" | "place" | "sculpt" | "sketch" | "design" | "docs";
+export type Where =
+	| "any"
+	| "graph"
+	| "map"
+	| "place"
+	| "sculpt"
+	| "sketch"
+	| "tile"
+	| "design"
+	| "docs";
 
 /** A key as it is written: "Ctrl+Shift+L", "Del", "[". Ctrl is Cmd as well. */
 export type Key = string;
@@ -21,6 +32,9 @@ export interface Action {
 	id: string;
 	/** What it is called, on a button and in a menu. */
 	name: string;
+	icon: IconName;
+	/** What else a person might call it, its old names among them: the search knows it by these. */
+	words?: readonly string[];
 	where: Where;
 	/** The keys that ask for it, the one to say first. */
 	keys: readonly Key[];
@@ -30,6 +44,8 @@ export interface Action {
 	tip?: Key;
 	/** Held with its key, these change nothing. */
 	loose?: readonly Held[];
+	/** It takes a number, given with it or asked for. */
+	number?: { of: string; min: number; max: number; first: number; percent?: true };
 	/** What Show keys says for it, where that is not its name. */
 	say?: string;
 }

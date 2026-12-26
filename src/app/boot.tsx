@@ -18,6 +18,7 @@ import { DocsPage } from "./DocsPage.jsx";
 import { installDragTuck } from "./dragTuck.js";
 import { ErrorBoundary } from "./ErrorBoundary.jsx";
 import { rereadExtensions } from "./extensionSettings.js";
+import { FindAction } from "./FindAction.jsx";
 import { loadCapabilities } from "./host.js";
 import { watchKeyboard } from "./keyboardHere.js";
 import { installKeyboardSettle } from "./keyboardSettle.js";
@@ -28,6 +29,7 @@ import { installFavicon } from "./logo.jsx";
 import { PageHost } from "./pageHost.jsx";
 import { installPageZoomGuard } from "./pageZoom.js";
 import { readPreferences } from "./preferences.js";
+import { watchLayout } from "./printed.js";
 import { ShowKeys } from "./showkeys/ShowKeys.jsx";
 import { applyChrome, applyTheme, findTheme } from "./theme.js";
 import { installTouchGestures } from "./touch.js";
@@ -91,6 +93,7 @@ export function bootEditor(): void {
 
 	// Keys are shown where there is a keyboard. See `keyboardHere.ts`.
 	watchKeyboard();
+	watchLayout();
 
 	// Who is new to Roswaal, before this visit stores anything. See
 	// `layoutSeen.ts`.
@@ -131,6 +134,7 @@ export function bootEditor(): void {
 					)}
 				/>
 				<ShowKeys />
+				<FindAction />
 			</StrictMode>,
 		),
 	);

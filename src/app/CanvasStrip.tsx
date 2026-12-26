@@ -21,6 +21,9 @@ import type { NodeScript } from "../core/schema.js";
 import { askFor } from "./actions/ask.js";
 import { GRAPH } from "./actions/graph.js";
 import { hint } from "./actions/keys.js";
+import { GRAPH_MORE } from "./actions/more.js";
+import { offersOf } from "./actions/offers.js";
+import { useOffers } from "./actions/useOffers.js";
 import { fitFree, fitView, graphExtent, type Rect, startView } from "./geometry.js";
 import { Icon } from "./icons.jsx";
 import { keyboardHere } from "./keyboardHere.js";
@@ -217,6 +220,7 @@ export function CanvasStrip({
 	// zoom re-renders those two and not the strip's buttons and icons.
 	useTapToUndo(graph);
 
+	useOffers(() => offersOf(GRAPH_MORE, { fit: { run: () => fit() } }));
 	const fit = () => {
 		const box = canvasBox();
 		const shown = viewOf(script, graph);

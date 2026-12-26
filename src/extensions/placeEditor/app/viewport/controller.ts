@@ -3124,6 +3124,15 @@ export class ViewportController {
 		this.editor = editor;
 	}
 
+	/** Sets a property of the last instance picked, from what it is now: one step to undo. */
+	async setProperty(property: string, to: (was: unknown) => unknown): Promise<void> {
+		const { stamp, index, path } = this.pickedLast() ?? {};
+		if (!stamp || index === undefined || !path) return;
+		const label = `Change ${path[path.length - 1]}'s ${property}`;
+		const writes: PlaceEdit["writes"] = (now) => [{ property, value: to(now.get(property)) }];
+		await this.editor?.({ stamp, index, label, writes });
+	}
+
 	/** Writes a model's scale into the place: App's, as `editor`. */
 	private scaler: ((scale: PlaceScale) => Promise<string | null>) | null = null;
 

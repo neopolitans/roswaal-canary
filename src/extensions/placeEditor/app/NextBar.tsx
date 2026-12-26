@@ -22,6 +22,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
+import { useOffers } from "../../../app/actions/useOffers.js";
 import { useCaptureOn } from "../../../app/captureOn.js";
 import { cx } from "../../../app/cx.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
@@ -35,6 +36,7 @@ import { touchScreen } from "../touch.js";
 import { type Corner, over, SnapChip, useAway, useTold } from "./BarChips.jsx";
 import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
 import { ModeTabs } from "./ModeTabs.jsx";
+import { placeOffers } from "./placeOffers.js";
 import { AtHand } from "./shapes/AtHand.jsx";
 import { ModeFormOf } from "./shapes/modeForm.js";
 import {
@@ -164,6 +166,8 @@ export function useViewTiles({ controller, onTreeWanted, onEditingWanted }: View
 		waiting.current = null;
 		run(id);
 	});
+
+	useOffers(() => placeOffers({ controller, view, press, onTreeWanted }));
 
 	/** The action as this bar offers it: one that only waits on editing can be pressed, which asks. */
 	const offered = (id: ViewActionId) => {

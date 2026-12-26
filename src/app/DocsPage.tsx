@@ -22,6 +22,8 @@ import { createRegistry } from "../core/nodes/index.js";
 import type { NodeDef } from "../core/schema.js";
 import { DOCS } from "./actions/graph.js";
 import { hint } from "./actions/keys.js";
+import { useOffers } from "./actions/useOffers.js";
+import { windowOffers } from "./actions/windowOffers.js";
 import { api } from "./api.js";
 import { cx } from "./cx.js";
 import { DocsView } from "./DocsPanel.jsx";
@@ -104,6 +106,16 @@ export function DocsPage() {
 		setSlug(next);
 		setNavOpen(false);
 	}, []);
+
+	useOffers(() =>
+		windowOffers("docs", {
+			onSettings: () => setSettingsOpen(true),
+			onKeys: () => setSettingsOpen(true),
+			onProjects: () => setIntroOpen(true),
+			onNewProject: () => void newProjectInEditor(),
+			onDocs: () => setSearches((n) => n + 1),
+		}),
+	);
 
 	return (
 		<>

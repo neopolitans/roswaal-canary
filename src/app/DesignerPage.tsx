@@ -20,6 +20,8 @@ import { BUILTIN_NODES, createRegistry } from "../core/nodes/index.js";
 import type { NodeDef, Target } from "../core/schema.js";
 import { DOCS } from "./actions/graph.js";
 import { asks } from "./actions/keys.js";
+import { useOffers } from "./actions/useOffers.js";
+import { windowOffers } from "./actions/windowOffers.js";
 import { api, type PackFile } from "./api.js";
 import { DocsSearch } from "./DocsSearch.jsx";
 import { type OpenPack, PackBrowser } from "./designer/PackBrowser.jsx";
@@ -36,7 +38,7 @@ import { guardLeave, openPage, pageHref, pageTarget } from "./pages.js";
 import { usePreferenceSync } from "./preferenceSync.js";
 import { type Preferences, readPreferences, writePreferences } from "./preferences.js";
 import { SiteBanner } from "./previewBuild.jsx";
-import { SettingsPanel } from "./SettingsPanel.jsx";
+import { type SettingsAt, SettingsPanel, type SettingsPanelProps } from "./SettingsPanel.jsx";
 import { showToast, Toasts } from "./Toast.jsx";
 import { applyChrome, applyTheme, findTheme } from "./theme.js";
 import { WindowMark } from "./WindowMark.jsx";
@@ -54,6 +56,7 @@ export function DesignerPage() {
 	const phone = usePhone();
 	// Where the open node's own actions are drawn: a cluster of the chrome.
 	const [actionsSlot, setActionsSlot] = useState<HTMLDivElement | null>(null);
+	const [settingsAt, setSettingsAt] = useState<SettingsAt | undefined>();
 	const [docsJump, setDocsJump] = useState(false);
 
 	// This browser's preferences, and the panel that changes them.
@@ -144,6 +147,22 @@ export function DesignerPage() {
 		);
 		return () => window.clearTimeout(timer);
 	}, [notice]);
+
+	useOffers(() =>
+		windowOffers("designer", {
+			onSettings: (look) => {
+				setSettingsAt(look ? { look } : undefined);
+				setSettingsOpen(true);
+			},
+			onKeys: () => {
+				setSettingsAt({ tab: "keys" });
+				setSettingsOpen(true);
+			},
+			onProjects: () => setIntroOpen(true),
+			onNewProject: () => void newProjectInEditor(),
+			onDocs: () => setDocsJump(true),
+		}),
+	);
 
 	return (
 		<div className="designer">
@@ -284,8 +303,13 @@ export function DesignerPage() {
 				<SettingsPanel
 					prefs={prefs}
 					onPrefs={updatePrefs}
-					onClose={() => setSettingsOpen(false)}
+					onClose={() => {
+						setSettingsOpen(false);
+						setSettingsAt(undefined);
+					}}
 					scope="designer"
+					initialTab={settingsAt?.tab as SettingsPanelProps["initialTab"]}
+					look={settingsAt?.look}
 				/>
 			)}
 

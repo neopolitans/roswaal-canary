@@ -145,6 +145,13 @@ const OFFERED: Record<SettingsScope, readonly PageId[]> = {
 	docs: ["themes", "docs", "made", "licences"],
 };
 
+/** Where Settings opens: a page, a setting marked on it, or something looked for. */
+export interface SettingsAt {
+	tab?: string;
+	mark?: string;
+	look?: string;
+}
+
 /** Which window Settings is open in. */
 export type SettingsScope = "editor" | "designer" | "docs";
 
@@ -167,6 +174,8 @@ export interface SettingsPanelProps {
 	 * button points to. It stays open until the user taps out of it.
 	 */
 	mark?: string;
+	/** What it opens with looked for, as its search has it. */
+	look?: string;
 	/** The window it is in; the editor's, unless said. */
 	scope?: SettingsScope;
 	/** The editor's address, for the docs' note saying the rest is there. */
@@ -210,7 +219,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
 	const [tab, setTab] = useState<TabId>(() =>
 		openingPage(scope, config !== undefined, props.initialTab, readSettingsPage(storage)),
 	);
-	const [query, setQuery] = useState("");
+	const [query, setQuery] = useState(props.look ?? "");
 	const searching = query.trim() !== "";
 	const panel = useRef<HTMLDivElement>(null);
 

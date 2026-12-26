@@ -1,0 +1,139 @@
+/** What of a place can be done now, for the search for an action (`src/app/actions/offers.ts`). */
+
+import { PLACE_MORE } from "../../../app/actions/more.js";
+import { type Offer, type Offers, offersOf } from "../../../app/actions/offers.js";
+import { PLACE, VIEW } from "../../../app/actions/place.js";
+import {
+	copyPlaceJson,
+	editAsModel,
+	requestTreeAction,
+	saveModelFile,
+	type TreeRequest,
+} from "../../../app/placeActions.js";
+import { isSubclassOf } from "../../../core/roblox.js";
+import type { ViewportController } from "./viewport/controller.js";
+import {
+	type ActionView,
+	EDITING_OFF,
+	type ViewActionId,
+	viewAction,
+} from "./viewport/viewActions.js";
+
+interface Doing {
+	controller: ViewportController;
+	view: ActionView;
+	/** As the bar's own button: with editing off, it asks to turn it on. */
+	press: (id: ViewActionId, needsEditing: boolean) => void;
+	onTreeWanted?: () => void;
+}
+
+const PICK = "Pick something first";
+
+export function placeOffers({ controller, view, press, onTreeWanted }: Doing): Offers {
+	const state = controller.getState();
+	// Sculpt and Sketch have the view: the place waits under them.
+	if (state.shaping || state.sketching) return {};
+	const picked = controller.pickedIn();
+
+	/** An action of the view's, or the bar's, as its button has it. */
+	const own = (id: ViewActionId, switches = false): Offer => {
+		const shown = viewAction(id, view);
+		const why = () => {
+			if (view.picked === 0 && ["clear", "focus", "isolate", "tile", "pivot"].includes(id))
+				return PICK;
+			if (!shown.disabled || shown.needsEditing) return undefined;
+			if (id === "undo" || id === "redo") return `Nothing to ${id}`;
+			// What a greyed one's hint says after its name.
+			return shown.title.replace(/^[^.]*\. /, "");
+		};
+		return {
+			why: why(),
+			...(switches ? { on: shown.on } : {}),
+			run: () => press(id, shown.needsEditing),
+		};
+	};
+	const withPicked = (run: (stamp: string, indexes: number[]) => void, why?: string): Offer => ({
+		why: picked ? why : PICK,
+		run: () => picked && run(picked.stamp, [...picked.items]),
+	});
+	const tree = (action: TreeRequest["action"], why?: string) =>
+		withPicked((stamp, indexes) => {
+			if (requestTreeAction({ action, stamp, indexes }) === "waiting") onTreeWanted?.();
+		}, why);
+	const hierarchy = (
+		action: "selectChildren" | "selectDescendants" | "selectParent" | "selectAncestors",
+	) => tree(action, (picked && controller.hierarchyProblem(picked.items, action)) || undefined);
+
+	const { pick } = state;
+	const notPart = () => {
+		if (!pick) return PICK;
+		if (pick.count > 1) return "Pick one part by itself";
+		if (!isSubclassOf(pick.className, "BasePart")) return "Pick a part";
+		return view.editable ? undefined : EDITING_OFF;
+	};
+	const flips = (name: string): Offer => ({
+		why: notPart(),
+		run: () => void controller.setProperty(name, (was) => !was),
+	});
+
+	return {
+		...offersOf(PLACE, {
+			undo: own("undo"),
+			redo: own("redo"),
+			insert: own("insert"),
+			duplicate: own("duplicate"),
+			delete: own("delete"),
+			rename: withPicked(() => controller.onRename?.()),
+			group: tree("group"),
+			groupFolder: tree("groupFolder"),
+			ungroup: tree(
+				"ungroup",
+				picked && !controller.ungroups(picked.items) ? "Pick a Model or a Folder" : undefined,
+			),
+		}),
+		...offersOf(VIEW, {
+			select: own("select"),
+			move: own("move"),
+			rotate: own("rotate"),
+			scale: own("scale"),
+			shapes: own("shapes"),
+			sketches: own("sketches"),
+			pivot: own("pivot", true),
+			space: own("space"),
+			focus: own("focus"),
+			fit: own("fit"),
+			isolate: own("isolate"),
+			clear: own("clear"),
+			stats: own("stats", true),
+		}),
+		...offersOf(PLACE_MORE, {
+			tile: own("tile"),
+			inPlace: tree("duplicateInPlace"),
+			children: hierarchy("selectChildren"),
+			descendants: hierarchy("selectDescendants"),
+			parent: hierarchy("selectParent"),
+			ancestors: hierarchy("selectAncestors"),
+			copyJson: withPicked((stamp, indexes) => void copyPlaceJson(stamp, indexes)),
+			saveModel: withPicked((stamp, indexes) => void saveModelFile(stamp, indexes)),
+			editModel: withPicked((stamp, indexes) => void editAsModel(stamp, indexes)),
+			box: own("box", true),
+			bothSides: own("bothSides", true),
+			transparency: {
+				why: notPart(),
+				run: ({ value }) => {
+					if (value !== undefined) void controller.setProperty("Transparency", () => value);
+				},
+			},
+			moveSnap: {
+				run: ({ value }) => value && controller.setSnap({ move: value, moveOn: true }),
+			},
+			turnSnap: {
+				run: ({ value }) => value && controller.setSnap({ rotate: value, rotateOn: true }),
+			},
+			anchored: flips("Anchored"),
+			canCollide: flips("CanCollide"),
+			locked: flips("Locked"),
+			castShadow: flips("CastShadow"),
+		}),
+	};
+}

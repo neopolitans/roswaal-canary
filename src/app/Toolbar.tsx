@@ -33,6 +33,9 @@ import type { ReactNode } from "react";
 import type { RoswaalConfig } from "../core/schema.js";
 import { GRAPH } from "./actions/graph.js";
 import { hint, keyFor } from "./actions/keys.js";
+import { PANELS } from "./actions/more.js";
+import { type Offer, offersOf } from "./actions/offers.js";
+import { useOffers } from "./actions/useOffers.js";
 import { cx } from "./cx.js";
 import { EXPORT_ANCHOR } from "./ExportMenu.jsx";
 import { FloatingTools, ToolGroup } from "./FloatingTools.jsx";
@@ -160,7 +163,26 @@ export function panelMenuEntries(
 	});
 }
 
+/** Each panel, for the search for an action, as the Panels menu has it. */
+export function usePanelOffers(panels: PanelId[], onOpenPanel: OpenPanels): void {
+	const cards = useWorkspaceControls();
+	useOffers(() => {
+		const rows: Partial<Record<PanelId, Offer>> = {};
+		for (const id of panels) {
+			const open = onOpenPanel?.[id];
+			const there = cards.available(id);
+			rows[id] = {
+				why: there || open ? undefined : PANEL_EMPTY[id].replace(/\.$/, ""),
+				on: there && cards.cardShown(id),
+				run: () => (open && !there ? open() : cards.toggleCard(id)),
+			};
+		}
+		return offersOf(PANELS, rows);
+	});
+}
+
 export function ProjectBar(props: ProjectBarProps) {
+	usePanelOffers(props.panels, props.onOpenPanel);
 	const phone = usePhone();
 	// Narrower than the whole row: the rarely used half folds into More.
 	const narrow = useNarrowBar();

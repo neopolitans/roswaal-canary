@@ -5,17 +5,23 @@ import { describe, expect, it } from "vitest";
 import { type Action, actions, type Key } from "../src/app/actions/action.js";
 import { DESIGN, DOCS, GRAPH, MAP } from "../src/app/actions/graph.js";
 import { asks, heard, hint, keysOf, readKey } from "../src/app/actions/keys.js";
+import { ACTIONS } from "../src/app/actions/list.js";
+import { APP } from "../src/app/actions/more.js";
 import { PLACE, VIEW } from "../src/app/actions/place.js";
+import { SCULPT, SKETCH } from "../src/app/actions/sculpt.js";
 import type { KeyPress } from "../src/app/keys.js";
 
+const ANY = Object.values(APP);
 /** Those heard together, by where they are. */
 const PLACES: Record<string, readonly Action[]> = {
-	graph: Object.values(GRAPH),
-	map: Object.values(MAP),
-	place: [...Object.values(PLACE), ...Object.values(VIEW)],
-	design: [...Object.values(DESIGN), DOCS.find],
+	graph: [...Object.values(GRAPH), ...ANY],
+	map: [...Object.values(MAP), ...ANY],
+	place: [...Object.values(PLACE), ...Object.values(VIEW), ...ANY],
+	sculpt: [...Object.values(SCULPT), ...ANY],
+	sketch: [...Object.values(SKETCH), ...ANY],
+	design: [...Object.values(DESIGN), DOCS.find, ...ANY],
 };
-const ALL = [...new Set(Object.values(PLACES).flat())];
+const ALL = ACTIONS;
 
 /** The press of a key as it is written, with more held. */
 function press(written: Key, more: Partial<KeyPress> = {}): KeyPress {
@@ -41,7 +47,6 @@ describe("the list", () => {
 		expect(new Set(ALL.map((a) => a.id)).size).toBe(ALL.length);
 		for (const one of ALL) {
 			expect(one.name).not.toBe("");
-			expect(one.keys.length, one.id).toBeGreaterThan(0);
 			if (one.tip) expect(one.keys, one.id).toContain(one.tip);
 		}
 	});
@@ -51,7 +56,11 @@ describe("the list", () => {
 			for (const mac of [false, true])
 				for (const written of new Set(here.flatMap((a) => keysOf(a, mac))))
 					for (const held of HELD) {
-						const ids = here.filter((a) => asks(press(written, held), a, mac)).map((a) => a.id);
+						const of = (some: readonly Action[]) =>
+							some.filter((a) => asks(press(written, held), a, mac)).map((a) => a.id);
+						// One that has just that key comes before one that lets more be held with its own.
+						const own = of(here.map((a) => ({ ...a, loose: [] })));
+						const ids = own.length > 0 ? own : of(here);
 						expect(ids.length, `${where}: ${written}, ${ids.join(" and ")}`).toBeLessThan(2);
 					}
 	});
@@ -80,10 +89,10 @@ describe("a key as it is written", () => {
 
 describe("a press", () => {
 	const table = actions("graph", {
-		plain: { name: "Plain", keys: ["K"] },
-		easy: { name: "Easy", keys: ["J"], loose: ["shift"] },
-		sign: { name: "Sign", keys: ["/"] },
-		number: { name: "Number", keys: ["1"] },
+		plain: { name: "Plain", icon: "plus", keys: ["K"] },
+		easy: { name: "Easy", icon: "plus", keys: ["J"], loose: ["shift"] },
+		sign: { name: "Sign", icon: "plus", keys: ["/"] },
+		number: { name: "Number", icon: "plus", keys: ["1"] },
 	});
 
 	it("is an action's only with what its key says held", () => {

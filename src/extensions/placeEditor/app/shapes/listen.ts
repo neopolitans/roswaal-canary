@@ -3,10 +3,13 @@
  * and its keys, before anyone's. Nothing is heard but while one is out.
  */
 
+import type { Actions } from "../../../../app/actions/action.js";
 import { askedOf } from "../../../../app/actions/ask.js";
+import { heard } from "../../../../app/actions/keys.js";
+import { type Offer, offer, offersOf } from "../../../../app/actions/offers.js";
+import { SCULPT } from "../../../../app/actions/sculpt.js";
 import { isKeyed, isSpace, listenSpace } from "../../../../app/heldView.js";
 import { whichKey } from "../../../../app/whichKey.js";
-import { shapeKey } from "./gestures.js";
 import type { HandEvent, Hands } from "./hands.js";
 import type { ShapesSession } from "./session.js";
 
@@ -70,7 +73,7 @@ const WIDER = 1.08;
 
 /** The keys of Shapes, by `gestures.ts`. Until the returned function. */
 export function listenShapeKeys(session: ShapesSession): () => void {
-	return listenKeys(session, shapeKey, {
+	return listenKeys(session, SCULPT, {
 		pick: () => session.mode("pick"),
 		draw: () => session.tool("draw"),
 		move: () => session.mode("move"),
@@ -151,13 +154,13 @@ const SIZES = [
 ];
 
 /**
- * The keys of a mode, each what `keyOf` says it is and doing what `run` does.
+ * The keys of a mode, each an action of `table`, and doing what `run` does.
  * The camera's go on to the view, and those that would change the place wait.
  * Until the returned function.
  */
 export function listenKeys<K extends string>(
 	session: Keyed,
-	keyOf: (e: KeyboardEvent) => K | null,
+	table: Actions<K>,
 	run: Record<Exclude<K, "hold">, (again: boolean) => void>,
 ): () => void {
 	/** The last press was in one of the cards, and what is picked there is what is meant. */
@@ -182,7 +185,7 @@ export function listenKeys<K extends string>(
 		// A slider and a tick take no letters: only their own keys are left to them.
 		const typed = field && !field.matches("input[type=range], input[type=checkbox]");
 		if (typed) return;
-		const key = keyOf(e);
+		const key = heard(e, table);
 		const presses = isKeyed(target) || field;
 		if (key && ["make", "done"].includes(key) && presses) return;
 		if (key && ACTS.includes(key) && aside) return;
@@ -214,6 +217,17 @@ export function listenKeys<K extends string>(
 		() => true,
 		(on) => session.hands.holdSpace(on),
 	);
+	const unoffer = offer(() => {
+		const rows: Partial<Record<K, Offer>> = {};
+		for (const key of Object.keys(run) as Exclude<K, "hold">[])
+			rows[key] = {
+				run: () => {
+					run[key](false);
+					done(key);
+				},
+			};
+		return offersOf(table, rows);
+	});
 	const steps = new WheelSteps();
 	const wheel = (e: WheelEvent) => {
 		if (!session.grid.holds) return;
@@ -229,6 +243,7 @@ export function listenKeys<K extends string>(
 	addEventListener("wheel", wheel, { capture: true, passive: false });
 	return () => {
 		spaced();
+		unoffer();
 		removeEventListener("keydown", down, true);
 		removeEventListener("keyup", up, true);
 		removeEventListener("pointerdown", pressed, true);

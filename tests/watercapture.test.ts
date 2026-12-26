@@ -618,6 +618,35 @@ describe.skipIf(!found)("terrain water on Dawn", () => {
 		v.view.destroy();
 	}, 600_000);
 
+	it("does not show through see-through Glass, and shows through a see-through Plastic", async () => {
+		const size: [number, number] = [960, 540];
+		// A pane before the lake, across the middle of the view: with the water and without it.
+		const pane = async (material: string) => {
+			const { place, lighting } = scene([[[1, 300, 60], [200, 90, 128], 0xb3ece2be, material]]);
+			place.translucent = place.kinds;
+			place.kinds = scene([]).place.kinds;
+			const v = await viewOf(place, size, true);
+			v.view.setTerrain(lake.blocks);
+			v.view.setWaterLook(CALM);
+			v.view.setWater(lake.water);
+			const wet = await v.drawn(lighting);
+			v.view.setWater([]);
+			const dry = await v.drawn(lighting);
+			savePng(`lake-behind-${material}`, wet, ...size);
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+			return [wet, dry] as const;
+		};
+		const through = [0.42, 0.45, 0.58, 0.75];
+		const beside = [0.05, 0.55, 0.15, 0.9];
+		const [wet, dry] = await pane("Glass");
+		expect(differ(wet, dry, ...size, beside)).toBeGreaterThan(0.03);
+		expect(differ(wet, dry, ...size, through)).toBe(0);
+		// A Plastic only blends over the water, as ever.
+		const [open, floor] = await pane("SmoothPlastic");
+		expect(differ(open, floor, ...size, through)).toBeGreaterThan(0.005);
+	}, 600_000);
+
 	it("takes the shadow of a part over it on its own colour", async () => {
 		const size: [number, number] = [960, 540];
 		const look = { ...CALM, reflectance: 0, transparency: 0 };

@@ -3483,8 +3483,8 @@ type Instances = { data: Float32Array; count: number; rows?: Uint32Array };
 /**
  * A scene's see-through parts in the two sets they are drawn in: see-through
  * Glass, and the rest. Studio draws no see-through part behind see-through
- * Glass, and places are built for that; with `glassHides` off, every
- * see-through part shows through Glass instead, and the Glass set is empty.
+ * Glass, nor terrain's water, and places are built for that; with
+ * `glassHides` off, both show through Glass instead, and the Glass set is empty.
  * Each set's `rows` are its rows' places in the scene's.
  */
 export function seeThroughSets(

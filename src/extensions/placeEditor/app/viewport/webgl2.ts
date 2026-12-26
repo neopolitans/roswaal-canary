@@ -8121,31 +8121,14 @@ void main() {
 			this.drawSky(camera, true);
 			this.use(this.main, camera);
 		}
-		// Terrain's water, before the rest of what is seen through: a part over it blends over it.
-		// In the Render heatmap its share alone; none of it in the Lighting one, as no light object lights it.
-		if ((!heat || this.render.mode === "cost") && this.drawWater(camera, heat))
-			this.use(this.main, camera);
-		if (!seeThrough) return;
-		if (heat) {
-			this.use(this.main, camera);
-			gl.enable(gl.BLEND);
-			gl.blendFunc(gl.ONE, gl.ONE);
-			gl.depthMask(false);
-			this.solids(this.glass);
-			this.solids(this.clear);
-			gl.depthMask(true);
-			gl.disable(gl.BLEND);
-			this.count(this.glass);
-			this.count(this.clear);
-			return;
-		}
 		// The see-through parts' images before them, into the depth, as the
 		// solid parts' are: see WebGpuView's scene pass. Before Glass where there
-		// is any.
+		// is any, else after the water.
 		const seeThroughImages = () => {
 			if (images && this.drawImages(camera, "seeThrough")) this.use(this.main, camera);
 		};
-		// See-through Glass: the nearest's depth, then at that depth its
+		// See-through Glass before the water, so none shows behind it: see
+		// WebGpuView's drawCovers. The nearest's depth, then at that depth its
 		// tint multiplied into what is behind it, and its colour blended over that.
 		const glassFirst = seeThrough && !heat && this.glass.length > 0;
 		if (glassFirst) {
@@ -8167,6 +8150,24 @@ void main() {
 			gl.depthFunc(this.nearer);
 			gl.disable(gl.BLEND);
 			this.count(this.glass);
+		}
+		// Terrain's water, before the rest of what is seen through: a part over it blends over it.
+		// In the Render heatmap its share alone; none of it in the Lighting one, as no light object lights it.
+		if ((!heat || this.render.mode === "cost") && this.drawWater(camera, heat))
+			this.use(this.main, camera);
+		if (!seeThrough) return;
+		if (heat) {
+			this.use(this.main, camera);
+			gl.enable(gl.BLEND);
+			gl.blendFunc(gl.ONE, gl.ONE);
+			gl.depthMask(false);
+			this.solids(this.glass);
+			this.solids(this.clear);
+			gl.depthMask(true);
+			gl.disable(gl.BLEND);
+			this.count(this.glass);
+			this.count(this.clear);
+			return;
 		}
 		if (!glassFirst) seeThroughImages();
 		// The see-through parts: blended, farthest first, hiding nothing themselves.

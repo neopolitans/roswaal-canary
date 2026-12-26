@@ -13151,9 +13151,12 @@ fn at(c: vec2i) -> u32 {
 	}
 
 	/**
-	 * What lies over the solid parts and their images: terrain's water, then
-	 * what is seen through, so a part over the water blends over it. In a
-	 * heatmap, each layer's own share.
+	 * What lies over the solid parts and their images: see-through Glass
+	 * first, into the depth, so terrain's water behind it is not drawn, as in
+	 * Studio's screen captures of Glass over a sea, which show the sky and the
+	 * sea bed through it and no water; then the water, and the rest of what is
+	 * seen through, so a part over the water blends over it. In a heatmap,
+	 * each layer's own share.
 	 */
 	private drawCovers(
 		pass: GPURenderPassEncoder,
@@ -13174,7 +13177,6 @@ fn at(c: vec2i) -> u32 {
 			this.count(this.clear);
 			return;
 		}
-		this.drawWater(pass, eye);
 		if (seeThrough && this.glass.length > 0) {
 			pass.setPipeline(this.glassDepth);
 			this.solids(pass, this.glass);
@@ -13187,6 +13189,7 @@ fn at(c: vec2i) -> u32 {
 			this.litDone(pass);
 			this.count(this.glass);
 		}
+		this.drawWater(pass, eye);
 		if (!seeThrough) return;
 		if (this.clear.length > 0) {
 			this.sortClear(eye);

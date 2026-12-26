@@ -216,7 +216,7 @@ export function partStrands(f: PathShape, ground: Ground, lay?: LayLine): Parted
 	const near = Math.max(1, Math.round((0.7 * count) / whole.length));
 	const high = Math.max(0.05, restOf(s) * 2);
 	const strands = Array.from({ length: locks }, (_, k) => {
-		const { u, j, short } = lockLuck(f.seed ?? 0, k, locks);
+		const { u, j, short } = lockLuck(f.seed ?? 0, k, s);
 		const last = Math.max(1, Math.round(count * short));
 		const places = frames.slice(0, last + 1).map((frame, i) => {
 			const side = lockSide(s, k, u, j, frame.at);

@@ -310,6 +310,24 @@ describe("brushes that make water", () => {
 	});
 });
 
+describe("a brush of several lines in a file", () => {
+	it("keeps what is not known of a line laid along with it, and the words it is found by", () => {
+		const one = {
+			name: "Fence",
+			tags: ["garden", "wood", 7, "x".repeat(99)],
+			also: [{ pieces: { kind: "bead", polish: 1 } }, { shine: true }],
+		};
+		const read = readBrushes(file([one], { tags: ["mine"] }));
+		expect(read.set?.tags).toEqual(["mine"]);
+		const b = read.set?.brushes[0] as Brush;
+		expect(b.tags).toEqual(["garden", "wood", "x".repeat(24)]);
+		expect(b.s.also?.map((s) => s.shape)).toEqual(["bead", "plate"]);
+		const again = JSON.parse(writeBrushes(read.set as never)).brushes[0].also;
+		expect(again[0].pieces).toMatchObject({ kind: "bead", polish: 1 });
+		expect(again[1].shine).toBe(true);
+	});
+});
+
 describe("a file of brushes", () => {
 	const full = brush(
 		{
@@ -344,6 +362,13 @@ describe("a file of brushes", () => {
 			bow: 0.1,
 			lie: "over",
 			off: 2,
+			coil: 1.5,
+			level: true,
+			abreast: true,
+			sag: 0.2,
+			shift: [0.5, 1],
+			upright: true,
+			also: [{ ...PATH_STYLE, shape: "bead", shift: [0, 2] }],
 			strays: { size: 0.1, colour: 0.3 },
 			colours: [
 				{ t: 0, c: "#112233" },

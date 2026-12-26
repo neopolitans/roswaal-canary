@@ -47,6 +47,8 @@ export interface Brush {
 	kind?: undefined;
 	note?: string;
 	by?: string;
+	/** Words it is found by beside its name. */
+	tags?: string[];
 	s: PathStyle;
 	pen: PenAnswers;
 	/** The pen counts in a taper too; else a line ends as softly however the pen left it. */
@@ -269,7 +271,9 @@ export function sizedStyle(s: PathStyle, width = 1, thick = 1): PathStyle {
 		thick: s.thick * thick,
 		...(s.thick0 ? { thick0: s.thick0 * thick } : {}),
 		...(s.thick2 ? { thick2: s.thick2 * thick } : {}),
-		...(s.strands && s.strands > 1 ? { wind: (s.wind ?? 2) / width } : {}),
+		...((s.strands ?? 1) > 1 || s.coil ? { wind: (s.wind ?? 2) / width } : {}),
+		...(s.shift ? { shift: [s.shift[0] * width, s.shift[1] * width] } : {}),
+		...(s.also ? { also: s.also.map((one) => sizedStyle(one, width, thick)) } : {}),
 		...(curves
 			? {
 					curves: {

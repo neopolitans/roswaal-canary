@@ -40,6 +40,7 @@ interface WaterBrushOf<K extends WaterKind> {
 	name: string;
 	note?: string;
 	by?: string;
+	tags?: string[];
 	kind: K;
 	s: WaterStyles[K];
 	/** What a pen changes of it: nothing yet. Here so that both sorts of brush can be asked alike. */

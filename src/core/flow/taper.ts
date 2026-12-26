@@ -13,6 +13,7 @@
 
 import { clamp } from "./along.js";
 import type { PathStyle, Taper, TaperEnd } from "./recipe.js";
+import { holdTip } from "./tips.js";
 
 /** How short pieces get in a taper, of those along the middle: they thin with it, down to this. */
 const SHORT = 0.5;
@@ -32,14 +33,25 @@ export function taperAt(u: number, shape: number): number {
 /** Whether pieces are as high as they are thick, not as they are wide; and whether they stand on their line. */
 const isFlat = (s: PathStyle): boolean =>
 	(s.strands ?? 1) < 2 && (s.shape === "plate" || s.shape === "scale");
-const stands = (s: PathStyle): boolean => !!s.tips || ((s.strands ?? 1) < 2 && s.shape === "fin");
+const stands = (s: PathStyle): boolean => (s.strands ?? 1) < 2 && s.shape === "fin";
 
-/** How far over what it lies on a line runs, for its pieces to lie on that along its middle. */
-export const restOf = (s: PathStyle): number => (stands(s) ? 0 : (isFlat(s) ? s.thick : s.w1) / 2);
+/** How far over what it lies on a line runs, for its pieces to lie on that where it is `width` wide and `thick` thick. */
+function restAt(s: PathStyle, width: number, thick: number): number {
+	const { tips } = s;
+	if (tips) {
+		// Copies held by their middle are half their height over it, the first of them.
+		if (tips.at !== "middle") return 0;
+		const { box } = holdTip(tips.list[0], tips);
+		return (box[1] * width) / box[0] / 2;
+	}
+	return stands(s) ? 0 : (isFlat(s) ? thick : width) / 2;
+}
+/** That along its middle. */
+export const restOf = (s: PathStyle): number => restAt(s, s.w1, s.thick);
 
 /** How much further than that where it is `width` wide and `thick` thick: down onto it, where that is less. */
 export const restMore = (s: PathStyle, width: number, thick: number): number =>
-	stands(s) ? 0 : (isFlat(s) ? thick : width) / 2 - restOf(s);
+	restAt(s, width, thick) - restOf(s);
 
 /** How much of a line `length` studs long each of its tapers takes. Two that would run into each other meet instead. */
 export function taperShares({ start, end = start }: Taper, length: number): [number, number] {

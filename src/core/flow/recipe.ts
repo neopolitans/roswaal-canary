@@ -135,6 +135,10 @@ export interface Strays {
 	turn?: number;
 	/** Up to this much to either side, of its width. */
 	place?: number;
+	/** Up to this much to either side of the line, of its width, that itself going there: a crack, or lightning. */
+	wander?: number;
+	/** Strands that part, or lie abreast, stop short of the end by up to this much of the line. A third where left out, and nothing where abreast. */
+	ends?: number;
 	/** 0 for the colour it has, 1 for one far lighter or darker and from elsewhere along the colours. */
 	colour?: number;
 }
@@ -208,6 +212,19 @@ export interface PathStyle {
 	/** Strands laid round each other, and how many times in ten studs. 1 and 2 where left out. */
 	strands?: number;
 	wind?: number;
+	/** One strand winds round the line, so far out, of its width: `wind` times in ten studs. `level`: only to and fro along what it lies on. */
+	coil?: number;
+	level?: true;
+	/** The strands of `locks` lie side by side all along, `spread` from the first to the last. */
+	abreast?: true;
+	/** It hangs between its ends, and between its sharp corners: how far down in the middle, of how far apart those are. */
+	sag?: number;
+	/** Studs it is moved across the line and out of what that lies on. */
+	shift?: [across: number, out: number];
+	/** Straight up, that, however the ground slopes: a rail between posts that stand. */
+	upright?: true;
+	/** Laid along the same line as well, each a style of its own: a cord with what hangs from it. */
+	also?: PathStyle[];
 	/** Flat plates, a square rope, scales, cylinders, balls that touch, or wedges standing on the line. */
 	shape: PathPieceKind;
 	/** Gaps between plates are closed. */
@@ -647,6 +664,7 @@ export const FLOW_COUNTS = {
 	stops: [2, 20],
 	tips: [1, 8],
 	tipParts: [1, 64],
+	also: [1, 4],
 } as const satisfies Record<string, readonly [number, number]>;
 
 export const PATH_RANGES = {
@@ -699,6 +717,8 @@ export const STRAY_RANGES = {
 	size: [0, 0.9, SHARE],
 	turn: [0, 180, DEGREES],
 	place: [0, 3, SHARE],
+	wander: [0, 5, SHARE],
+	ends: [0, 0.9, SHARE],
 	colour: [0, 1, SHARE],
 } as const satisfies Record<keyof Strays, Range>;
 /** One more than the highest seed. */
@@ -961,6 +981,12 @@ function tipsOf(v: unknown): Tips {
 	};
 }
 
+function shiftOf(v: unknown): [number, number] {
+	if (!Array.isArray(v) || v.length !== 2) return refuse("How far it is moved is not two numbers");
+	const by: Range = [-200, 200, STUDS];
+	return [number(v[0], by, "How far it is moved"), number(v[1], by, "How far it is moved")];
+}
+
 function styleIn(v: unknown): PathStyle {
 	const s = object(v, "The style");
 	const curves = s.curves === undefined ? undefined : curvesOf(s.curves, PATH_CURVES);
@@ -972,6 +998,16 @@ function styleIn(v: unknown): PathStyle {
 	const off = s.off === undefined ? OFF : number(s.off, [0, 100, STUDS], "How far off it is");
 	const tips = s.tips === undefined ? undefined : tipsOf(s.tips);
 	const bow = s.bow === undefined ? 0 : number(s.bow, BOW, "Its bend across");
+	const coil = s.coil === undefined ? 0 : number(s.coil, [0, 20, SHARE], "Its coil");
+	const sag = s.sag === undefined ? 0 : number(s.sag, [0, 1, SHARE], "How far it hangs");
+	const shift = s.shift === undefined ? undefined : shiftOf(s.shift);
+	const also =
+		s.also === undefined
+			? undefined
+			: list(s.also, FLOW_COUNTS.also, "What goes along with it").map((one) => {
+					const { also: _, ...layer } = styleIn(one);
+					return layer;
+				});
 	const linked = !!taper && !taper.end;
 	const numbers = numbersOf(s, PATH_RANGES, PATH_STYLE);
 	if (linked) numbers.w2 = numbers.w0;
@@ -986,6 +1022,13 @@ function styleIn(v: unknown): PathStyle {
 		...(thick2 === numbers.thick ? {} : { thick2 }),
 		...(strands === 1 ? {} : { strands }),
 		...(wind === WIND ? {} : { wind }),
+		...(coil ? { coil } : {}),
+		...(coil && flag(s.level, false, "Level") ? { level: true as const } : {}),
+		...(flag(s.abreast, false, "Abreast") ? { abreast: true as const } : {}),
+		...(sag ? { sag } : {}),
+		...(shift?.some((v) => v !== 0) ? { shift } : {}),
+		...(shift && flag(s.upright, false, "Upright") ? { upright: true as const } : {}),
+		...(also ? { also } : {}),
 		wavy: flag(s.wavy, PATH_STYLE.wavy, "Wavy"),
 		shape:
 			s.shape === undefined ? PATH_STYLE.shape : oneOf(s.shape, PATH_PIECES, "The kind of piece"),

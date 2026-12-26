@@ -29,7 +29,7 @@ const drawn = (i: number) => tidy(styleOf(all[i], stroke) as PathShape);
 
 describe("the brushes there are to start with", () => {
 	it("each have a name and an id of their own", () => {
-		expect(all.length).toBeGreaterThanOrEqual(40);
+		expect(all.length).toBeGreaterThanOrEqual(120);
 		for (const key of ["id", "name"] as const)
 			expect(new Set(all.map((b) => b[key])).size).toBe(all.length);
 	});
@@ -41,6 +41,15 @@ describe("the brushes there are to start with", () => {
 			expect(pieces.length).toBeLessThan(330);
 		},
 	);
+	it("each have words they are found by, and are in no more sets than can be looked through", () => {
+		for (const b of all) expect(b.tags?.length, b.name).toBeGreaterThan(2);
+		expect(OWN_BRUSHES.length).toBeLessThanOrEqual(16);
+	});
+	it("keep the ids they are saved by where their names were changed", () => {
+		const name = (id: string) => all.find((b) => b.id === id)?.name;
+		expect(name("waterfall")).toBe("Running Water");
+		expect(name("ripples")).toBe("Ripple Lines");
+	});
 	it("are the same from a file, and nothing in them was put right", () => {
 		for (const set of OWN_BRUSHES) {
 			const read = readBrushes(writeBrushes(set));

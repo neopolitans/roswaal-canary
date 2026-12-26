@@ -154,6 +154,35 @@ export class Line {
 	/** How far through the points it is drawn from `at` last was, 0 to 1: those are evenly apart in this, whatever they are in studs. */
 	through = 0;
 
+	/** Lets it hang `much` down in the middle of each stretch between two corners, of how far apart those are, the way `down`. */
+	sag(down: readonly number[], much: number): void {
+		const { points, far, n } = this;
+		const marks = [0, ...this.corners.map((share) => Math.round(this.indexOf(share))), n];
+		for (let k = 1; k < marks.length; k++) {
+			const [a, b] = [marks[k - 1], marks[k]];
+			const long = far[b] - far[a];
+			let wide = 0;
+			for (let q = 0; q < 3; q++) wide += (points[b * 3 + q] - points[a * 3 + q]) ** 2;
+			// A loop's one stretch ends where it began: by half of how far it is round.
+			const deep = Math.max(Math.sqrt(wide), this.loop ? long / 2 : 0) * much;
+			for (let i = a; i <= b; i++) {
+				const t = (far[i] - far[a]) / (long || 1);
+				const by = 4 * t * (1 - t) * deep;
+				for (let q = 0; q < 3; q++) points[i * 3 + q] += down[q] * by;
+			}
+		}
+		this.measure();
+		this.corners = marks.slice(1, -1).map((i) => far[i] / (this.length || 1));
+	}
+
+	/** Which of its points is `share` of the way along it. */
+	private indexOf(share: number): number {
+		const d = share * this.length;
+		let i = 0;
+		while (i < this.n && this.far[i] < d - 1e-9) i++;
+		return i;
+	}
+
 	/** The smooth line through the first `count` points of `from`, three words each. */
 	smooth(from: Float64Array, count: number, sharp: (i: number) => boolean, loop: boolean): void {
 		// A sharp point has one of them on it, so that its corner is not cut.

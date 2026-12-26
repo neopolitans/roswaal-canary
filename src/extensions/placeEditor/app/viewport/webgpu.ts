@@ -51,6 +51,8 @@ import {
 	adornMesh,
 	adornUniform,
 } from "./adornments.js";
+import type { GridLook } from "./alignGrid.js";
+import { GridGpu } from "./alignGridGpu.js";
 import {
 	AA_WGSL,
 	type AntialiasMode,
@@ -7563,6 +7565,31 @@ export class WebGpuView implements ViewRenderer {
 		});
 	}
 
+	/** Isolate's grid, and what draws it, made the first time one is given: see alignGrid.ts. */
+	private grid: GridLook | null = null;
+	private gridGpu: GridGpu | null = null;
+
+	setGrid(grid: GridLook | null): void {
+		this.grid = grid;
+		if (!grid || this.gridGpu) return;
+		this.gridGpu = new GridGpu(
+			this.device,
+			{ format: this.format, samples: this.samples },
+			() => this.onRedraw?.(),
+			(why) => this.noteGpuError(`The grid's pipelines did not build: ${why}`),
+		);
+	}
+
+	/** The grid, in the pass the handles are drawn in and before them, against the place's depth. */
+	private drawGrid(pass: GPURenderPassEncoder, camera: Camera): void {
+		if (!this.grid || !this.gridGpu || !this.frameVp) return;
+		const width = this.depth?.width ?? this.width;
+		const pixel = width / (this.canvas?.clientWidth || width);
+		const target = { width, height: this.depth?.height ?? this.height, pixel };
+		this.gridGpu.draw(pass, this.grid, this.frameVp, camera, target);
+		pass.setBindGroup(0, this.bind);
+	}
+
 	/** The handles' buffers, by mesh: see setHandles. */
 	private handleBuffers: (GPUBuffer | undefined)[] = [];
 
@@ -12437,8 +12464,10 @@ fn at(c: vec2i) -> u32 {
 			(!!glow &&
 				(this.handleDraws.length > 0 ||
 					this.adornDepth ||
+					!!this.grid ||
 					(!!this.selection && this.hideBehind))) ||
-			(dofOver && (this.handleDraws.length > 0 || this.adornDepth || !!this.selection));
+			(dofOver &&
+				(this.handleDraws.length > 0 || this.adornDepth || !!this.grid || !!this.selection));
 		const depthAfter = depthPast || dof || ssrOn || sketchOn || paintOn;
 		// What the composite's pass loads: cleared where only the depth of field
 		// read it with its test switch on (dofDepthTest), loaded as before without.
@@ -13032,6 +13061,7 @@ fn at(c: vec2i) -> u32 {
 			}
 			pass.setBindGroup(0, this.bind);
 		}
+		if (this.grid) this.drawGrid(pass, camera);
 		if (this.adornList.length > 0) this.drawAdornments(pass, camera);
 		if (this.selection) {
 			pass.setPipeline(this.hideBehind ? this.linesBehind : this.lines);
@@ -20466,6 +20496,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		this.destroyed = true;
 		this.clouds?.destroy();
 		this.lens?.destroy();
+		this.gridGpu?.destroy();
 		this.mistGpu?.destroy();
 		this.waterStyled?.destroy();
 		clearTimeout(this.reflTimer);

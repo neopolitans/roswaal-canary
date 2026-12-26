@@ -18,6 +18,7 @@ import {
 	type SceneMesh,
 } from "../../core/scene.js";
 import type { TerrainBlock } from "../../core/terrainScene.js";
+import type { GridLook } from "./alignGrid.js";
 import type { AntialiasMode } from "./antialias.js";
 import type { MemoryUse } from "./gpuMemory.js";
 import type { GrassQuality } from "./grass.js";
@@ -140,6 +141,8 @@ export interface ViewRenderer {
 	setOverlay(lines: Float32Array): void;
 	/** The tool's handles, as solid shapes drawn in front of everything. */
 	setHandles(handles: Handles): void;
+	/** The alignment grid under what Isolate shows; null, none, and nothing is built or drawn for one. */
+	setGrid?(grid: GridLook | null): void;
 	/** The place's light: Lighting, its Atmosphere and its Sky. */
 	setLighting(lighting: LightingParams): void;
 	/**

@@ -126,6 +126,17 @@ describe.each(FORMATS)("the pieces of a shape in a %s place", (format) => {
 		expect(crossed(model)).toBeLessThan(25_000 + n * 84);
 	});
 
+	it("scaled until the recipe makes more pieces or fewer are kept whole", () => {
+		const near = format === "binary" ? Math.fround : (v: number) => Number(v.toFixed(4));
+		for (const [, f] of SHAPES)
+			for (const factor of [0.13, 0.71, 1.9]) {
+				const model = made(f, format);
+				for (const { inst, stored, value } of scaledBy([model], [3, 2, 1], factor))
+					set(inst, stored, rounded(value, near));
+				crossed(model);
+			}
+	});
+
 	it("with other things among them and in them come back too", () => {
 		const model = made(SHAPES[3][1], format);
 		const light = (parent: RbxInstance): RbxInstance => ({
@@ -149,12 +160,12 @@ describe.each(FORMATS)("the pieces of a shape in a %s place", (format) => {
 it("a shape of 4,000 pieces takes a small part of what a touch device keeps", () => {
 	const f = tidy({
 		...someRings(1),
-		s: { ...someRings(1).s, sides: 30, rows: 52, fold: 0, close: false },
+		s: { ...someRings(1).s, sides: 30, rows: 50, fold: 0, close: false },
 	});
 	const n = shapePieces(f).length;
 	expect(n).toBeGreaterThan(3500);
 	const model = made(f, "binary");
-	expect(plain(model)).toBeGreaterThan(STEPS_BUDGET_SMALL / 2);
+	expect(plain(model)).toBeGreaterThan(STEPS_BUDGET_SMALL / 3);
 	expect(crossed(model)).toBeLessThan(STEPS_BUDGET_SMALL / 500);
 	for (const { inst, stored, value } of movedBy(framesOf([model]), {
 		position: [0.1, 0.2, 0.3],

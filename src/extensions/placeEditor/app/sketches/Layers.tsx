@@ -6,6 +6,7 @@
 
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
+import { SettingRow } from "../shapes/SettingRow.jsx";
 import type { SketchSession, SketchState } from "./session.js";
 import { FADES } from "./tools.js";
 
@@ -35,23 +36,19 @@ export function Layers({ session, state }: { session: SketchSession; state: Sket
 			<Icon name={icon} size={18} />
 		</button>
 	);
-	const percent = (v: number) => `${Math.round(v * 100)}%`;
 	return (
 		<div className="sketch-papers">
-			<label className="shapes-number">
-				<span className="shapes-name">Fade the scene</span>
-				<small>{percent(state.fade)}</small>
-				<input
-					type="range"
-					min={0}
-					max={FADES}
-					step={0.05}
-					value={state.fade}
-					onChange={(e) => session.setFade(Number(e.target.value))}
-					onPointerUp={() => session.settle()}
-					onKeyUp={() => session.settle()}
-				/>
-			</label>
+			<SettingRow
+				label="Fade the scene"
+				min={0}
+				max={FADES}
+				step={0.05}
+				limits={[0, FADES]}
+				unit="%"
+				value={state.fade}
+				onChange={(fade) => session.setFade(fade)}
+				onEnd={() => session.settle()}
+			/>
 			{layers.length === 0 && <p>Draw a line, and its layer is here.</p>}
 			{[...layers].reverse().map(({ id, name, hidden, locked }) => (
 				<div key={id} className={cx("sketch-paper", id === state.layer && "on")}>
@@ -85,20 +82,17 @@ export function Layers({ session, state }: { session: SketchSession; state: Sket
 			))}
 			{picked && (
 				<>
-					<label className="shapes-number">
-						<span className="shapes-name">Strength</span>
-						<small>{percent(picked.strong)}</small>
-						<input
-							type="range"
-							min={0.05}
-							max={1}
-							step={0.05}
-							value={picked.strong}
-							onChange={(e) => book.setLayer(picked.id, { strong: Number(e.target.value) }, true)}
-							onPointerUp={() => book.commit()}
-							onKeyUp={() => book.commit()}
-						/>
-					</label>
+					<SettingRow
+						label="Strength"
+						min={0.05}
+						max={1}
+						step={0.05}
+						limits={[0.05, 1]}
+						unit="%"
+						value={picked.strong}
+						onChange={(strong) => book.setLayer(picked.id, { strong }, true)}
+						onEnd={() => book.commit()}
+					/>
 					<div className="sketch-ways" role="group" aria-label={picked.name}>
 						<button type="button" className="tb" onClick={() => book.addLayer(picked.id)}>
 							Add

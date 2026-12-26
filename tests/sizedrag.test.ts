@@ -1,38 +1,67 @@
-/** A size dragged on its number, and typed: `shapes/sizeDrag.ts`. */
+/** A size on its slider, which goes by times, and typed: `sliderRange.ts`, `scrub.ts`, `shapes/sizes.ts`. */
 
 import { describe, expect, it } from "vitest";
-import { SizeDrag, sizeTyped } from "../src/extensions/placeEditor/app/shapes/sizeDrag.js";
-import { WIDTHS } from "../src/extensions/placeEditor/app/shapes/sizes.js";
+import { nudged, readoutBy, scrubStep, startScrub } from "../src/app/scrub.js";
+import { fillOf, nudgeStep } from "../src/app/sliderRange.js";
+import { sizeTyped, WIDTHS } from "../src/extensions/placeEditor/app/shapes/sizes.js";
 
-const from = { x: 100, y: 50 };
+const range = { min: WIDTHS[0], max: WIDTHS[1], soft: false, times: true };
+const field = { width: 160, trackY: 50 };
+const drag = (from: number, finger = false) => {
+	const scrub = startScrub(range, from, field, finger);
+	return (dx: number, y = 50, shift = false) => {
+		const step = scrubStep(scrub, range, { dx, y, shift, ctrl: false });
+		scrub.raw = step.raw;
+		return step.value;
+	};
+};
 
-describe("a size dragged sideways", () => {
-	it("is a press until it has moved, and then goes on from where it was", () => {
-		const drag = new SizeDrag(2, WIDTHS, 160, from);
-		expect(drag.move(103, 50, false)).toBeNull();
-		expect(drag.moved).toBe(false);
-		expect(drag.move(106, 50, false)).toBeGreaterThan(2);
-		expect(drag.move(100, 50, false)).toBeCloseTo(2, 1);
+describe("a size on its slider", () => {
+	it("has one stud in its middle, and as far again each time it is dragged as far", () => {
+		expect(fillOf(range, 1)).toBeCloseTo(0.5, 1);
+		const by = drag(1);
+		const once = by(20);
+		expect(by(20) / once).toBeCloseTo(once, 0);
+		expect(by(-40)).toBeCloseTo(1, 5);
 	});
 
 	it("goes to its ends and no further, and comes back from them at once", () => {
-		const drag = new SizeDrag(2, WIDTHS, 160, from);
-		expect(drag.move(900, 50, false)).toBe(20);
-		expect(drag.move(880, 50, false)).toBeLessThan(20);
-		expect(drag.move(-900, 50, false)).toBe(0.05);
+		const by = drag(2);
+		expect(by(900)).toBe(20);
+		expect(by(-20)).toBeLessThan(20);
+		expect(by(-900)).toBe(0.05);
 	});
 
-	it("is finer further away, or with Shift, and slow moves add up", () => {
-		const coarse = new SizeDrag(2, WIDTHS, 160, from).move(140, 50, false) ?? 0;
-		const away = new SizeDrag(2, WIDTHS, 160, from);
-		const fine = away.move(140, 120, false) ?? 0;
-		expect(away.fine).toBe(true);
+	it("is finer with Shift, or with a finger further away, and slow moves add up", () => {
+		const coarse = drag(2)(40);
+		expect(drag(2)(40, 50, true)).toBeLessThan(coarse);
+		const fine = drag(2, true)(40, 200);
 		expect(fine).toBeLessThan(coarse);
-		expect(new SizeDrag(2, WIDTHS, 160, from).move(140, 50, true)).toBe(fine);
-		const slow = new SizeDrag(2, WIDTHS, 160, from);
+		const slow = drag(2, true);
 		let last = 0;
-		for (let x = 101; x <= 140; x++) last = slow.move(x, 120, false) ?? last;
+		for (let i = 0; i < 40; i++) last = slow(1, 200);
 		expect(last).toBeCloseTo(fine, 1);
+	});
+
+	it("steps by a figure a person would type", () => {
+		expect(nudgeStep(range, 0.3)).toBe(0.01);
+		expect(nudged(range, 2.3, nudgeStep(range, 2.3))).toBe(2.35);
+		expect(nudged(range, 12, nudgeStep(range, 12))).toBe(12.1);
+	});
+});
+
+describe("the value while a finger is on it", () => {
+	const size = { width: 150, height: 86 };
+	it("is over a field that lies, and within the screen", () => {
+		const at = readoutBy({ left: 10, right: 60, top: 600, bottom: 624 }, size, false, 800);
+		expect(at.top + size.height).toBeLessThan(600);
+		expect(at.left - size.width / 2).toBeGreaterThanOrEqual(0);
+	});
+	it("is beside one that stands, away from the edge it is at", () => {
+		const left = readoutBy({ left: 8, right: 48, top: 200, bottom: 360 }, size, true, 800);
+		expect(left.left - size.width / 2).toBeGreaterThan(48);
+		const right = readoutBy({ left: 752, right: 792, top: 200, bottom: 360 }, size, true, 800);
+		expect(right.left + size.width / 2).toBeLessThan(752);
 	});
 });
 
@@ -43,5 +72,6 @@ describe("a size typed", () => {
 		expect(sizeTyped("0.001", WIDTHS)).toBe(0.05);
 		expect(sizeTyped("wide", WIDTHS)).toBeNull();
 		expect(sizeTyped("-3", WIDTHS)).toBeNull();
+		expect(sizeTyped("-0.4", [-1, 1])).toBe(-0.4);
 	});
 });

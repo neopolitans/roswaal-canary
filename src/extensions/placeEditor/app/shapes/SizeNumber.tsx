@@ -1,20 +1,24 @@
 /**
- * A size as a number in the row: dragged sideways, pressed to be typed over,
- * or stepped with the arrow keys. What it is now stands over it while it moves.
+ * A size in the row, in a card, or standing at the edge of the view: each the
+ * same slider (`ModeSlider.tsx`). And the chip of what is in hand, dragged for
+ * its size.
  */
 
-import {
-	type CSSProperties,
-	type KeyboardEvent,
-	type PointerEvent,
-	type ReactNode,
-	useRef,
-	useState,
-} from "react";
+import { type PointerEvent, type ReactNode, useRef, useState } from "react";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
-import { SizeDrag, sizeTyped } from "./sizeDrag.js";
-import { shareOf, sizeAt } from "./sizes.js";
+import { type Readout, SliderReadout } from "../../../../app/SliderField.jsx";
+import {
+	fineWords,
+	gestureOf,
+	readoutBy,
+	type Scrub,
+	scrubStep,
+	startScrub,
+} from "../../../../app/scrub.js";
+import type { SliderRange } from "../../../../app/sliderRange.js";
+import { ModeSlider } from "./ModeSlider.jsx";
+import { useTwoRows } from "./modeForm.js";
 
 export interface SizeOf {
 	label: string;
@@ -30,185 +34,125 @@ export interface SizeOf {
 	onEnd: () => void;
 }
 
-export const sizeSaid = ({ percent, unit }: Pick<SizeOf, "percent" | "unit">, v: number): string =>
-	percent ? `${Math.round(v * 100)}%` : `${v} ${unit}`;
+/** In words; `decimals`, while it is dragged, so that it does not jump about. */
+export const sizeSaid = (
+	{ percent, unit }: Pick<SizeOf, "percent" | "unit">,
+	v: number,
+	decimals?: number,
+): string =>
+	percent
+		? `${(v * 100).toFixed(Math.max(0, (decimals ?? 2) - 2))}%`
+		: `${decimals === undefined ? Math.round(v * 100) / 100 : v.toFixed(decimals)} ${unit}`;
 
-/**
- * Drags `size` with what the handlers are put on, across or, `tall`, up;
- * `pressed`: a press that was no drag.
- */
-export function useSizeDrag(size: SizeOf, long: number, pressed: () => void, tall = false) {
-	const drag = useRef<{ id: number; by: SizeDrag } | null>(null);
-	const [held, setHeld] = useState<{ fine: boolean } | null>(null);
+/** Per cents go evenly, and sizes by how many times larger. */
+const rangeOf = ({ range: [min, max], percent }: SizeOf): SliderRange => ({
+	min,
+	max,
+	soft: false,
+	times: !percent,
+});
+const isWhole = ({ unit }: SizeOf): boolean => unit === "pixels";
+
+/** How far a drag on the chip goes for the whole range, in pixels. */
+const LONG = 320;
+
+/** Drags `size` with what the handlers are put on; `pressed`: a press that was no drag. */
+export function useSizeDrag(size: SizeOf, pressed: () => void) {
+	const drag = useRef<{ id: number; x: number; y: number; last: number; by: Scrub } | null>(null);
+	const [readout, setReadout] = useState<Readout | null>(null);
+	const range = rangeOf(size);
 	const end = (e: PointerEvent, let_: boolean) => {
 		const { current: now } = drag;
 		if (now?.id !== e.pointerId) return;
 		drag.current = null;
-		setHeld(null);
-		if (now.by.moved) size.onEnd();
+		setReadout(null);
+		if (readout) size.onEnd();
 		else if (let_) pressed();
 	};
 	const on = {
 		onPointerDown: (e: PointerEvent<HTMLElement>) => {
 			if (size.disabled || e.button !== 0 || drag.current) return;
-			if ((e.target as Element).closest("input")) return;
-			const box = e.currentTarget.getBoundingClientRect();
+			const { top, bottom } = e.currentTarget.getBoundingClientRect();
 			// A chip with no size in hand is still pressed.
-			const from = tall
-				? { x: -e.clientY, y: (box.left + box.right) / 2 }
-				: { x: e.clientX, y: (box.top + box.bottom) / 2 };
-			const by = new SizeDrag(size.value ?? size.range[0], size.range, long, from);
-			drag.current = { id: e.pointerId, by };
+			const by = startScrub(
+				range,
+				size.value ?? range.min,
+				{ width: LONG, trackY: (top + bottom) / 2 },
+				e.pointerType !== "mouse",
+				isWhole(size),
+			);
+			drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, last: e.clientX, by };
 			e.currentTarget.setPointerCapture(e.pointerId);
 		},
-		onPointerMove: (e: PointerEvent) => {
-			if (drag.current?.id !== e.pointerId || size.value === null) return;
-			const { by } = drag.current;
-			const v = tall
-				? by.move(-e.clientY, e.clientX, e.shiftKey)
-				: by.move(e.clientX, e.clientY, e.shiftKey);
-			if (v === null) return;
-			if (held?.fine !== by.fine) setHeld({ fine: by.fine });
-			if (v !== size.value) size.onChange(v);
+		onPointerMove: (e: PointerEvent<HTMLElement>) => {
+			const { current: now } = drag;
+			if (now?.id !== e.pointerId || size.value === null) return;
+			if (!readout && gestureOf(e.clientX - now.x, e.clientY - now.y, now.by.finger) !== "scrub")
+				return;
+			const step = scrubStep(now.by, range, {
+				dx: e.clientX - now.last,
+				y: e.clientY,
+				shift: e.shiftKey,
+				ctrl: e.ctrlKey || e.metaKey,
+			});
+			now.last = e.clientX;
+			now.by.raw = step.raw;
+			const box = e.currentTarget.getBoundingClientRect();
+			setReadout({
+				value: sizeSaid(size, step.value, step.decimals),
+				fine: fineWords(step.speed),
+				...readoutBy(box, { width: 150, height: 86 }, false, window.innerWidth),
+			});
+			if (step.value !== size.value) size.onChange(step.value);
 		},
 		onPointerUp: (e: PointerEvent) => end(e, true),
 		onPointerCancel: (e: PointerEvent) => end(e, false),
 	};
-	const bubble: ReactNode = held && size.value !== null && (
-		<output className="vp-size-said">
-			<small>
-				{size.label}
-				{held.fine && " · fine"}
-			</small>
-			<b>{sizeSaid(size, size.value)}</b>
-		</output>
-	);
-	return { on, bubble, held: held !== null };
+	const said: ReactNode = readout && <SliderReadout label={size.label} at={readout} />;
+	return { on, said };
 }
 
-/** Its number typed over: what the field has, and the keys that step it. */
-function useSizeTyped({ value, range, percent, disabled, onChange, onEnd, label, unit }: SizeOf) {
-	const [typed, setTyped] = useState<string | null>(null);
-	const none = value === null || disabled;
-	const type = () => value !== null && setTyped(`${percent ? Math.round(value * 100) : value}`);
-	const take = () => {
-		const k = percent ? 100 : 1;
-		const v = typed === null ? null : sizeTyped(typed, [range[0] * k, range[1] * k]);
-		setTyped(null);
-		if (v === null || v / k === value) return;
-		onChange(v / k);
-		onEnd();
-	};
-	const step = (e: KeyboardEvent) => {
-		if (e.key === "Enter" && !none) {
-			e.preventDefault();
-			e.stopPropagation();
-			return type();
-		}
-		const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
-		if (!by || none) return;
-		e.preventDefault();
-		e.stopPropagation();
-		onChange(sizeAt((value === null ? 0 : shareOf(value, range)) + by * 0.02, range));
-	};
-	const field = typed !== null && (
-		<input
-			className="tb vp-num-typed"
-			inputMode="decimal"
-			enterKeyHint="done"
-			autoComplete="off"
-			aria-label={`${label}, in ${percent ? "per cent" : unit}`}
-			value={typed}
-			// biome-ignore lint/a11y/noAutofocus: it was pressed to be typed over.
-			autoFocus
-			onFocus={(e) => e.currentTarget.select()}
-			onChange={(e) => setTyped(e.target.value)}
-			onBlur={take}
-			onKeyDown={(e) => {
-				if (e.key === "Enter") e.currentTarget.blur();
-				if (e.key === "Escape") setTyped(null);
-				e.stopPropagation();
-			}}
-		/>
-	);
-	const slider = {
-		style: { "--num-f": String(value === null ? 0 : shareOf(value, range)) } as CSSProperties,
-		role: "slider",
-		tabIndex: none ? -1 : 0,
-		"aria-label": label,
-		"aria-valuemin": range[0],
-		"aria-valuemax": range[1],
-		"aria-valuenow": value ?? range[0],
-		"aria-valuetext": value === null ? "None" : sizeSaid({ percent, unit }, value),
-		"aria-disabled": none,
-		onKeyDown: step,
-		onKeyUp: (e: KeyboardEvent) => e.key.startsWith("Arrow") && onEnd(),
-	} as const;
-	return { field, type, slider, none };
-}
+/** What the slider is told of a size. */
+const sliderOf = (size: SizeOf) => ({
+	...size,
+	range: rangeOf(size),
+	whole: isWhole(size),
+	said: (v: number, decimals?: number) => sizeSaid(size, v, decimals),
+});
 
-/** How long the field is, in pixels: a drag over it is the whole range. */
-const LONG = 160;
-
-export function SizeNumber({ keys, ...size }: SizeOf & { keys: string }) {
-	const { label, value } = size;
-	const { field, type, slider, none } = useSizeTyped(size);
-	const { on, bubble, held } = useSizeDrag(size, LONG, type);
+export function SizeNumber({
+	keys,
+	icon,
+	...size
+}: SizeOf & {
+	keys: string;
+	/** What it is, where the row has no room for its name. */
+	icon?: IconName;
+}) {
+	const none = size.value === null || size.disabled;
+	const glyph = useTwoRows() && icon;
 	return (
-		<span className={cx("vp-chip vp-num", none && "none")}>
-			<span className="vp-num-name">{label}</span>
-			{field || (
-				<span
-					className={cx("num-field", held && "num-field-dragging")}
-					title={`${label}: drag, or press to type${keys && ` (${keys})`}`}
-					{...slider}
-					{...on}
-				>
-					<span className="num-field-fill" />
-					<span className="num-field-text">{value === null ? "–" : sizeSaid(size, value)}</span>
-				</span>
-			)}
-			{bubble}
+		<span
+			className={cx("vp-chip vp-num", none && "none", glyph && "vp-num--glyph")}
+			data-name={glyph ? size.label : undefined}
+		>
+			{glyph ? <Icon name={glyph} size={18} /> : <span className="vp-num-name">{size.label}</span>}
+			<ModeSlider {...sliderOf(size)} keys={keys} />
 		</span>
 	);
 }
 
 export interface TallSize extends SizeOf {
-	/** What it is, as a glyph over its track. */
+	/** What it is, at its foot. */
 	icon: IconName;
 }
 
-/** The same, standing at the edge of the view: a slim track under its glyph. What takes the hand is wider than it. */
-export function SizeTall(size: TallSize) {
-	const { icon, label, value, percent } = size;
-	const { field, type, slider, none } = useSizeTyped(size);
-	const { on, bubble, held } = useSizeDrag(size, 190, type, true);
+/** The same field stood on its end, at the edge of the view: its number at its head. */
+export function SizeTall({ icon, ...size }: TallSize) {
+	const said = (v: number, decimals?: number) => sizeSaid(size, v, decimals).replace(/ .*/, "");
 	return (
-		<div className={cx("vp-tall", held && "held", none && "none")}>
-			<div
-				className="vp-tall-slide"
-				data-name={label}
-				title={`${label}: drag, further away for finer, or press to type`}
-				{...slider}
-				aria-orientation="vertical"
-				{...on}
-			>
-				<Icon name={icon} size={18} />
-				<span className="vp-tall-track">
-					<i />
-					<b />
-				</span>
-				<span className="vp-tall-said">
-					{value === null ? "–" : percent ? Math.round(value * 100) : value}
-				</span>
-			</div>
-			{field && (
-				<span className="vp-chip vp-num vp-tall-typed">
-					<span className="vp-num-name">{label}</span>
-					{field}
-				</span>
-			)}
-			{bubble}
+		<div className="vp-tall">
+			<ModeSlider {...sliderOf(size)} said={said} up={icon} />
 		</div>
 	);
 }

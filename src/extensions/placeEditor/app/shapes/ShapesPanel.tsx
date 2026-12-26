@@ -11,6 +11,7 @@ import { cx } from "../../../../app/cx.js";
 import { GradientEditor } from "../../../../app/GradientEditor.jsx";
 import { Icon } from "../../../../app/icons.jsx";
 import { SequencePopover } from "../../../../app/SequencePopover.jsx";
+import { StepSlider } from "../../../../app/StepSlider.jsx";
 import { fittedRange, gradientCss } from "../../../../app/sequenceMath.js";
 import { REST_TIMES } from "../../../../core/flow/tidy/rest.js";
 import type { ColorKeypoint, NumberKeypoint } from "../../../../core/rbx/dom.js";
@@ -210,18 +211,18 @@ export function PenSettings({
 		<div role="group" aria-label="Pen">
 			{seen && tick(press, pen.press, (on) => session.setPen({ press: on }))}
 			{seen && pen.press && (
-				<label className="shapes-number">
-					<span className="shapes-name">Soft to firm</span>
-					<small>{pen.soft < -0.05 ? "Soft" : pen.soft > 0.05 ? "Firm" : "Even"}</small>
-					<input
-						type="range"
-						min={-1}
-						max={1}
-						step={0.05}
-						value={pen.soft}
-						onChange={(e) => session.setPen({ soft: Number(e.target.value) })}
-					/>
-				</label>
+				<SettingRow
+					label="Soft to firm"
+					min={-1}
+					max={1}
+					step={0.05}
+					limits={[-1, 1]}
+					unit=""
+					value={pen.soft}
+					words={pen.soft < -0.05 ? "Soft" : pen.soft > 0.05 ? "Firm" : "Even"}
+					onChange={(soft) => session.setPen({ soft })}
+					onEnd={() => undefined}
+				/>
 			)}
 			{seen && tick(tilt, pen.tilt, (on) => session.setPen({ tilt: on }))}
 			{seen && tick("Fingers draw too", fingersDraw, (on) => session.setPen({}, on))}
@@ -231,38 +232,15 @@ export function PenSettings({
 	);
 }
 
+const RESTS = REST_TIMES.map((value) => ({ value, text: `${value} s` }));
+
 /** How long that is: the steps of `REST_TIMES`, closer together where they are short. */
 function StillFor({ wait, onWait }: { wait: number; onWait: (wait: number) => void }) {
-	const i = REST_TIMES.indexOf(wait as (typeof REST_TIMES)[number]);
-	const last = REST_TIMES.length - 1;
-	const step = (by: number, label: string, icon: "minus" | "plus") => (
-		<button
-			type="button"
-			className="tb icon-only"
-			aria-label={label}
-			disabled={!REST_TIMES[i + by]}
-			onClick={() => onWait(REST_TIMES[i + by])}
-		>
-			<Icon name={icon} size={16} />
-		</button>
-	);
 	return (
 		<>
-			<div className="shapes-still">
+			<div className="shapes-number">
 				<span className="shapes-name">Keep still for</span>
-				<small>{wait} s</small>
-				{step(-1, "Shorter", "minus")}
-				<input
-					type="range"
-					aria-label="Keep still for"
-					aria-valuetext={wait === 1 ? "1 second" : `${wait} seconds`}
-					min={0}
-					max={last}
-					step={1}
-					value={i}
-					onChange={(e) => onWait(REST_TIMES[Number(e.target.value)])}
-				/>
-				{step(1, "Longer", "plus")}
+				<StepSlider<number> label="Keep still for" stops={RESTS} value={wait} onChange={onWait} />
 			</div>
 			{wait <= 0.2 && <p>A stop at a corner may set it off.</p>}
 		</>

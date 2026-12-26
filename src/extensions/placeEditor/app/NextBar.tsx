@@ -38,7 +38,7 @@ import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./Capt
 import { ModeTabs } from "./ModeTabs.jsx";
 import { AtHand } from "./shapes/AtHand.jsx";
 import { PHONE } from "./shapes/alone.jsx";
-import { ModeFormOf, WIDE } from "./shapes/modeForm.js";
+import { ModeFormOf, ROOMY, ROOMY_FOR_A_FINGER, WIDE } from "./shapes/modeForm.js";
 import {
 	SculptOver,
 	SculptPut,
@@ -80,7 +80,7 @@ import {
 	type ViewActionId,
 	viewAction,
 } from "./viewport/viewActions.js";
-import { modeOf } from "./viewport/viewModes.js";
+import { modeOf, VIEW_MODES } from "./viewport/viewModes.js";
 
 /** Too narrow for twelve tiles between two touch sticks: an iPad Mini held upright, and under. */
 export const SMALL = "(max-width: 979px)";
@@ -272,19 +272,28 @@ export function ModeRow({ session, children }: { session: PenSession; children: 
 	);
 }
 
-/** Whether the view is so wide that bars at its sides are far from a hand. */
-function useWide(controller: ViewportController): boolean {
-	const [wide, setWide] = useState(false);
+/** Whether the view is so wide that bars at its sides are far from a hand, or too small for them. */
+function useViewSize(
+	controller: ViewportController,
+	finger: boolean,
+): { wide: boolean; tight: boolean } {
+	const [size, setSize] = useState({ wide: false, tight: false });
 	useEffect(() => {
 		const host = controller.captureHost();
 		if (!host || typeof ResizeObserver === "undefined") return;
-		const measure = () => setWide(host.clientWidth > WIDE);
+		const measure = () => {
+			const { clientWidth: across, clientHeight: down } = host;
+			const wide = across > WIDE;
+			const least = finger ? ROOMY_FOR_A_FINGER : ROOMY;
+			const tight = across < least.width || down < least.height;
+			setSize((was) => (was.wide === wide && was.tight === tight ? was : { wide, tight }));
+		};
 		measure();
 		const watch = new ResizeObserver(measure);
 		watch.observe(host);
 		return () => watch.disconnect();
-	}, [controller]);
-	return wide;
+	}, [controller, finger]);
+	return size;
 }
 
 /** What a mode has in the place of Build's: the bar's first three groups, the row, and what is over the view. */
@@ -370,11 +379,11 @@ export function NextViewportBar({
 			document.documentElement.removeAttribute("data-view-mode");
 		};
 	}, [controller, away, coarse]);
-	const wide = useWide(controller);
+	const size = useViewSize(controller, coarse);
 	const phone = useMedia(PHONE);
 	const form = useMemo(
-		() => ({ finger: coarse, phone, rails: false, small, wide }),
-		[coarse, phone, small, wide],
+		() => ({ finger: coarse, phone, rails: false, small, ...size }),
+		[coarse, phone, small, size],
 	);
 	const tabs = modesSlot
 		? createPortal(
@@ -472,15 +481,20 @@ export function NextViewportBar({
 							{mode?.groups[i] ?? group.map(tile)}
 						</span>
 					))}
-					{/* With no tabs to leave by, in the Legacy Layout. */}
+					{/* With no tabs to go by, in the Legacy Layout: the other two modes. */}
 					{mode && !tabs && (
 						<span className="vp-group">
-							<Tile
-								icon="instance"
-								label="Build"
-								title="Back to Build"
-								onClick={() => void controller.goTo("build")}
-							/>
+							{VIEW_MODES.filter(({ id }) => id !== modeOf(state)).map(
+								({ id, icon, label, title }) => (
+									<Tile
+										key={id}
+										icon={icon}
+										label={label}
+										title={title}
+										onClick={() => void controller.goTo(id)}
+									/>
+								),
+							)}
 						</span>
 					)}
 					{small && (

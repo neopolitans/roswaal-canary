@@ -19,6 +19,8 @@ export interface ModeForm {
 	small: boolean;
 	/** So wide that bars at its sides are out of a hand's way: see `WIDE`. */
 	wide: boolean;
+	/** Too small for a bar at each side: see `ROOMY`. */
+	tight: boolean;
 }
 
 /**
@@ -27,6 +29,14 @@ export interface ModeForm {
  * panel. A 2560-pixel display has the row at 100% and the sides at 150%.
  */
 export const WIDE = 2000;
+/**
+ * How large a view is before it has room for a bar at each side by itself, in
+ * CSS pixels: under this they crowd the picture, and the sizes are in the row.
+ * A finger has the sticks under them as well, so it needs more: every iPad has
+ * the row.
+ */
+export const ROOMY = { width: 1200, height: 700 };
+export const ROOMY_FOR_A_FINGER = { width: 1400, height: 1060 };
 
 export const ModeFormOf = createContext<ModeForm>({
 	finger: false,
@@ -34,6 +44,7 @@ export const ModeFormOf = createContext<ModeForm>({
 	rails: false,
 	small: false,
 	wide: false,
+	tight: false,
 });
 export const useModeForm = (): ModeForm => useContext(ModeFormOf);
 
@@ -90,12 +101,24 @@ export const HANDS: readonly (readonly [Hand, string])[] = [
 /**
  * Whether there is a bar at each side: the sizes under the hand that does not
  * draw, and what is in hand under the one that does. Else both are in the row.
- * Automatic is the sides for a pen or a finger, but not a metre apart.
+ * Automatic is the sides for a pen or a finger, but not a metre apart, nor
+ * where they crowd the picture.
  */
 export const hasSides = (
 	at: ToolsAt,
-	{ finger, phone, rails, wide }: ModeForm,
+	{ finger, phone, rails, wide, tight }: ModeForm,
 	penSeen: boolean,
-): boolean => !phone && !rails && (at === "auto" ? (finger || penSeen) && !wide : at === "sides");
+): boolean =>
+	!phone && !rails && (at === "auto" ? (finger || penSeen) && !wide && !tight : at === "sides");
 export const useSides = (penSeen: boolean): boolean =>
 	hasSides(useToolsAt()[0], useModeForm(), penSeen);
+/**
+ * Whether the bar has the tools that move things, as in Build, and the row
+ * over it the ones that draw: for a finger with no bars at the sides. The row
+ * is then between the sticks, and has glyphs in the place of names.
+ */
+export const useTwoRows = (): boolean => {
+	const form = useModeForm();
+	const [at] = useToolsAt();
+	return form.finger && !form.phone && !form.rails && !hasSides(at, form, true);
+};

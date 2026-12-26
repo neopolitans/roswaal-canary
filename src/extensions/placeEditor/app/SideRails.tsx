@@ -80,7 +80,7 @@ export interface RailApp {
 	onSettings: () => void;
 }
 
-const RAILS = { finger: true, phone: false, rails: true, small: true, wide: false };
+const RAILS = { finger: true, phone: false, rails: true, small: true, wide: false, tight: true };
 
 const NONE_HELD: Record<Stick, boolean> = { move: false, look: false };
 

@@ -4,7 +4,7 @@
  * What each does is the session's (`session.ts`).
  */
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { rgbOfHexText } from "../../../../app/colourMath.js";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
@@ -21,9 +21,9 @@ import { BrushLibrary } from "./BrushLibrary.jsx";
 import { BrushStudio } from "./BrushStudio.jsx";
 import { isLine } from "./brushHand.js";
 import { type Follow, isForAir } from "./drawing.js";
-import { keyFor, type ShapeKey } from "./gestures.js";
+import { keyFor } from "./gestures.js";
 import { keepDye, useLastDyes } from "./lastDyes.js";
-import { useModeForm, useSides } from "./modeForm.js";
+import { useHand, useModeForm, useSides, useTwoRows } from "./modeForm.js";
 import {
 	Bare,
 	Choice,
@@ -66,45 +66,86 @@ interface Of {
 const useSession = (session: ShapesSession): ShapesState =>
 	useSyncExternalStore(session.subscribe, session.getState);
 
-/** The bar's first group: what a drag in the view does. */
-export function SculptTools({ session }: Of) {
-	const { tool, looping, making } = useSession(session);
-	const tile = (
-		key: ShapeKey,
+/** What a drag in the view does. */
+function useTools({ session }: Of) {
+	const { tool, looping } = useSession(session);
+	const of = (
+		id: "draw" | "rub" | "loop",
 		icon: IconName,
 		label: string,
 		title: string,
 		on: boolean,
 		run: () => void,
-	) => (
+	) => ({ id, icon, label, title: `${title} (${keyFor(id)})`, keys: keyFor(id), on, run });
+	return [
+		of("draw", "shapesDraw", "Draw", "Draw lines", tool === "draw" && !looping, () =>
+			session.tool("draw"),
+		),
+		of("rub", "shapesRub", "Rub out", "Take away parts of a line", tool === "rub", () =>
+			session.tool("rub"),
+		),
+		of("loop", "shapesLoop", "Loop", "Tie a loop round what is tapped", looping, () =>
+			session.loop(!looping),
+		),
+	];
+}
+
+/**
+ * The bar's first group. With the drawing tools in the row over it, it has
+ * Build's own four, which edit what is drawn.
+ */
+export function SculptTools({ session }: Of) {
+	const { tool, mode, making } = useSession(session);
+	const [draw, ...others] = useTools({ session });
+	const edit = {
+		id: "edit",
+		icon: "vpSelect" as const,
+		label: "Edit",
+		title: `Pick, move, rotate and scale (${keyFor("pick")})`,
+		keys: keyFor("pick"),
+		on: tool === "edit",
+		run: () => session.tool("edit"),
+	};
+	const tiles = useTwoRows()
+		? MODES.filter(([id]) => id !== "pivot").map(([id, label, icon, title]) => ({
+				id,
+				icon,
+				label,
+				title: `${label}: ${title} (${keyFor(id)})`,
+				keys: keyFor(id),
+				on: tool === "edit" && mode === id,
+				run: () => session.mode(id),
+			}))
+		: [draw, edit, ...others];
+	return tiles.map(({ id, on, run, ...tile }) => (
 		<Tile
-			icon={icon}
-			label={label}
-			title={`${title} (${keyFor(key)})`}
-			keys={keyFor(key)}
+			key={id}
+			{...tile}
 			on={on}
 			role="radio"
 			aria-checked={on}
 			disabled={making}
 			onClick={run}
 		/>
-	);
-	const draws = tool === "draw";
+	));
+}
+
+/** The tools that draw, first in the row where the bar has the others. */
+function DrawTools({ session }: Of) {
+	const { making } = useSession(session);
 	return (
-		<>
-			{tile("draw", "shapesDraw", "Draw", "Draw lines", draws && !looping, () =>
-				session.tool("draw"),
-			)}
-			{tile("pick", "vpSelect", "Edit", "Pick, move, rotate and scale", tool === "edit", () =>
-				session.tool("edit"),
-			)}
-			{tile("rub", "shapesRub", "Rub out", "Take away parts of a line", tool === "rub", () =>
-				session.tool("rub"),
-			)}
-			{tile("loop", "shapesLoop", "Loop", "Tie a loop round what is tapped", looping, () =>
-				session.loop(!looping),
-			)}
-		</>
+		<Joined label="Draw">
+			{useTools({ session }).map(({ id, run, ...chip }) => (
+				<RowChip
+					key={id}
+					{...chip}
+					keys={undefined}
+					named={false}
+					disabled={making}
+					onClick={run}
+				/>
+			))}
+		</Joined>
 	);
 }
 
@@ -188,7 +229,7 @@ export function SculptRow({ session, controller }: Of & { controller: ViewportCo
 	const state = useSession(session);
 	const { tool, looping, tidy, round } = state;
 	const { phone, rails } = useModeForm();
-	const compact = phone || rails;
+	const two = useTwoRows();
 	// With a bar at each side the row is there for the choices of a moment alone.
 	if (useSides(state.penSeen)) {
 		if (tool !== "draw") return null;
@@ -197,6 +238,7 @@ export function SculptRow({ session, controller }: Of & { controller: ViewportCo
 	}
 	return (
 		<>
+			{two && <DrawTools session={session} />}
 			{tool === "edit" ? (
 				<EditRow session={session} state={state} controller={controller} />
 			) : tool === "rub" ? (
@@ -204,7 +246,7 @@ export function SculptRow({ session, controller }: Of & { controller: ViewportCo
 			) : (
 				<DrawRow session={session} state={state} looping={looping} />
 			)}
-			{!compact && <PlacesTile />}
+			{!phone && !rails && !two && <PlacesTile />}
 			<Done session={session} state={state} />
 		</>
 	);
@@ -240,8 +282,8 @@ function DrawRow({ session, state, looping }: Of & { state: ShapesState; looping
 			) : (
 				!phone && (
 					<>
-						<SizeNumber {...width} keys="[ ]" />
-						<SizeNumber {...thickness} keys="{ }" />
+						<SizeNumber {...width} icon="sizeWidth" keys="[ ]" />
+						<SizeNumber {...thickness} icon="sizeThick" keys="{ }" />
 					</>
 				)
 			)}
@@ -366,13 +408,14 @@ const LANDS: readonly [Follow, string, string, IconName][] = [
 function LandsChip({ session, state, side }: Of & { state: ShapesState; side?: boolean }) {
 	const [at, setAt] = useState<Corner | null>(null);
 	const { follow, brush, grid, making } = state;
-	const { phone, rails } = useModeForm();
+	const { phone, rails, finger } = useModeForm();
+	const two = useTwoRows();
 	const line = isLine(brush);
 	// A brush for the air lies on nothing unless it is told to.
 	const hangs = follow === "auto" && line && isForAir(brush);
 	const [, says, does, icon] = LANDS.find(([id]) => id === follow) ?? LANDS[0];
 	if (!line && !grid) return null;
-	const Chip = side ? SideTile : phone || rails ? RowGlyph : RowChip;
+	const Chip = side ? SideTile : phone || rails || finger ? RowGlyph : RowChip;
 	return (
 		<>
 			<Chip
@@ -385,7 +428,7 @@ function LandsChip({ session, state, side }: Of & { state: ShapesState; side?: b
 							? "From what it begins on to what it ends on"
 							: does
 				}
-				more
+				{...(two ? { menu: true } : { more: true })}
 				disabled={making}
 				onClick={(e) => setAt(over(e.currentTarget))}
 			/>
@@ -457,7 +500,7 @@ function RubRow({ session, state }: Of & { state: ShapesState }) {
 					onClick={() => session.setRubber({ whole: true })}
 				/>
 			</Joined>
-			{!phone && <SizeNumber {...rubberOf(session, state)} keys="[ ]" />}
+			{!phone && <SizeNumber {...rubberOf(session, state)} icon="sizeWidth" keys="[ ]" />}
 		</>
 	);
 }
@@ -471,6 +514,7 @@ function EditRow({
 	const { snap, space } = useViewport(controller);
 	const { phone, rails } = useModeForm();
 	const compact = phone || rails;
+	const two = useTwoRows();
 	const [card, putCard] = useCardPlace();
 	const beside = useBeside(state);
 	const shown = beside ? card.open : state.open === "picked";
@@ -517,19 +561,21 @@ function EditRow({
 					</button>
 				</span>
 			)}
-			<Choice
-				label="How"
-				named={compact}
-				disabled={making}
-				ways={MODES.map(([id, label, icon, title]) => ({
-					icon,
-					label,
-					title: `${label}: ${title}`,
-					keys: keyFor(id),
-					on: mode === id,
-					run: () => session.mode(id),
-				}))}
-			/>
+			{!two && (
+				<Choice
+					label="How"
+					named={compact}
+					disabled={making}
+					ways={MODES.map(([id, label, icon, title]) => ({
+						icon,
+						label,
+						title: `${label}: ${title}`,
+						keys: keyFor(id),
+						on: mode === id,
+						run: () => session.mode(id),
+					}))}
+				/>
+			)}
 			{mode === "pivot" && f && (
 				<Joined label="The pivot">
 					<RowChip
@@ -555,6 +601,15 @@ function EditRow({
 					keys="Ctrl+L"
 					onClick={() => controller.setSpace(world ? "object" : "world")}
 				/>
+				{two && (
+					<RowChip
+						icon="vpPivot"
+						label="Edit Pivot"
+						title="What it turns and scales about"
+						on={mode === "pivot"}
+						onClick={() => session.mode(mode === "pivot" ? "move" : "pivot")}
+					/>
+				)}
 				<RowChip
 					icon="selectAdd"
 					label="Several"
@@ -600,7 +655,7 @@ const useBeside = ({ penSeen }: ShapesState): boolean => !useModeForm().finger &
 /** There only while something is not in the place yet. */
 function Done({ session, state, side }: Of & { state: ShapesState; side?: boolean }) {
 	const { waits, making, shapes } = state;
-	const { phone, rails } = useModeForm();
+	const { phone, rails, finger } = useModeForm();
 	if (!waits && !making) return null;
 	const what = shapes.length === 1 ? "the shape" : `the ${shapes.length} shapes`;
 	const title = `Put ${what} in the place, and go back to Build (Enter)`;
@@ -625,7 +680,7 @@ function Done({ session, state, side }: Of & { state: ShapesState; side?: boolea
 			onClick={() => void session.make()}
 		>
 			<Icon name="check" size={18} />
-			{!phone && !rails && <span>{making ? "Making…" : "Done"}</span>}
+			{!phone && !rails && !finger && <span>{making ? "Making…" : "Done"}</span>}
 			<KeyMark keys="↵" />
 		</button>
 	);
@@ -713,6 +768,14 @@ export function SculptOver({ session, controller }: Of & { controller: ViewportC
 	const { finger, phone, rails } = useModeForm();
 	const sides = useSides(state.penSeen);
 	const beside = useBeside(state);
+	const [hand] = useHand();
+	// Its numbers open away from what they are of, and stay there while it moves.
+	const showsPicked = open === "picked";
+	const off = useMemo(() => {
+		const box = showsPicked ? session.pickedBox() : null;
+		if (!box) return hand === "right" ? "left" : "right";
+		return box[0] + box[2] < innerWidth ? "right" : "left";
+	}, [session, showsPicked, hand]);
 	useBrushFiles(session);
 	useDyesKept(session, state);
 	useEffect(() => {
@@ -733,7 +796,7 @@ export function SculptOver({ session, controller }: Of & { controller: ViewportC
 					<ModePanel
 						title={nameOfShape(f)}
 						sub={`${state.pickCount.toLocaleString("en-GB")} pieces`}
-						across
+						at={off}
 						onClose={() => session.setOpen(null)}
 					>
 						<div className="mode-body">

@@ -37,10 +37,11 @@ import {
 /** The surface a shape's plates stand for, as triangles: the cloth between its rings, or the ribbon along its line. */
 function surfaceOf(f: RingsShape | PathShape): V[][] {
 	if (f.type === "path")
-		return pathStrands(f).flatMap(({ edges, length: long }) =>
-			long.flatMap((l, i) =>
-				l > 0 ? halved(edges[i][0], edges[i][1], edges[i + 1][1], edges[i + 1][0]) : [],
-			),
+		return pathStrands(f).flatMap(({ edges, bends, flat, length: long }) =>
+			long.flatMap((l, i) => {
+				const [a, b] = bends && !flat?.[i] ? [bends[i], bends[i + 1]] : [edges[i], edges[i + 1]];
+				return l > 0 ? a.slice(1).flatMap((_, k) => halved(a[k], a[k + 1], b[k + 1], b[k])) : [];
+			}),
 		);
 	const { points, n, rows } = ringNet(f);
 	const at = (i: number, k: number) => {
@@ -269,6 +270,18 @@ describe("a ribbon shows nothing through it", () => {
 	it("thinning towards its ends, its pieces longer and shorter, and straying", () => {
 		all((seed) => tapered(seed % 2 ? somePath(seed) : zigzag(seed), seed));
 		all((seed) => tapered(varied(seed % 3 ? somePath(seed) : someLoop(seed), seed), seed));
+	});
+	it("bent across its width, more and less along it", () => {
+		all((seed) => {
+			const f = seed % 3 ? somePath(seed) : seed % 2 ? someLoop(seed) : zigzag(seed);
+			const r = random(seed + 8);
+			const bow = () => (r() - 0.35) * 0.6;
+			return tidy({
+				...f,
+				pts: f.pts.map((q) => (r() < 0.6 ? { ...q, bow: bow() } : q)),
+				s: { ...f.s, ...(seed % 4 ? {} : { bow: bow() }) },
+			});
+		});
 	});
 	it("of strands", () => all((seed) => somePath(seed, { strands: 2 + (seed % 3), locks: 1 })));
 });

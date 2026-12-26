@@ -107,6 +107,8 @@ export interface PathPoint {
 	/** Times a piece's length here, so how close they lie; and how far along the colours it is, in place of along the line. */
 	piece?: number;
 	hue?: number;
+	/** How far the edges of a flat ribbon come down here from its middle, more than the style's: of its width. */
+	bow?: number;
 	/** What the pen said here, 0 to 1 each, or -1 for what it did not: its pressure, its tilt and its speed. For another brush to go by. */
 	pen?: Vec;
 }
@@ -179,6 +181,8 @@ export interface PathStyle {
 	/** The colours go from one strand or lock to the next, not along the line. */
 	across?: true;
 	strays?: Strays;
+	/** How far the edges of a ribbon of plates come down from its middle, of its width; up, where below 0. */
+	bow?: number;
 	/** How it meets what is under it: lying on it, keeping `off` studs over it, or in the air. "free" where left out. */
 	lie?: LineLie;
 	off?: number;
@@ -342,6 +346,9 @@ const T: Range = [0, 1, SHARE];
 /** Degrees round, and degrees out of true. */
 const SPIN: Range = [-3600, 3600, DEGREES];
 const LEAN: Range = [-80, 80, DEGREES];
+
+/** A ribbon's bend across, of its width. */
+const BOW: Range = [-0.5, 0.5, STUDS];
 
 /** How many of each thing a recipe holds. */
 export const FLOW_COUNTS = {
@@ -619,6 +626,7 @@ function styleIn(v: unknown): PathStyle {
 	const strays = s.strays === undefined ? undefined : straysOf(s.strays);
 	const lie = s.lie === undefined ? "free" : oneOf(s.lie, LINE_LIES, "How it lies");
 	const off = s.off === undefined ? OFF : number(s.off, [0, 100, STUDS], "How far off it is");
+	const bow = s.bow === undefined ? 0 : number(s.bow, BOW, "Its bend across");
 	const linked = !!taper && !taper.end;
 	const numbers = numbersOf(s, PATH_RANGES, PATH_STYLE);
 	if (linked) numbers.w2 = numbers.w0;
@@ -640,6 +648,7 @@ function styleIn(v: unknown): PathStyle {
 		...dyes(s, PATH_STYLE),
 		...(flag(s.across, false, "Colours across") ? { across: true as const } : {}),
 		...(strays ? { strays } : {}),
+		...(bow ? { bow } : {}),
 		...(lie === "free" ? {} : { lie }),
 		...(off === OFF ? {} : { off }),
 		...(curves ? { curves } : {}),
@@ -675,6 +684,7 @@ function pathOf(from: Loose): PathShape {
 				q.thick === undefined ? 1 : number(q.thick, [0.05, 20, STUDS], "A point's thickness");
 			const piece =
 				q.piece === undefined ? 1 : number(q.piece, [0.25, 4, STUDS], "A point's pieces");
+			const bow = q.bow === undefined ? 0 : number(q.bow, BOW, "A point's bend");
 			const pen = q.pen === undefined ? undefined : vec(q.pen, [-1, 1, 0.01], "A point's pen");
 			const hue = q.hue === undefined ? undefined : number(q.hue, T, "A point's colour");
 			return {
@@ -688,6 +698,7 @@ function pathOf(from: Loose): PathShape {
 				...(thick === 1 ? {} : { thick }),
 				...(piece === 1 ? {} : { piece }),
 				...(hue === undefined ? {} : { hue }),
+				...(bow ? { bow } : {}),
 				...(pen ? { pen } : {}),
 			};
 		}),

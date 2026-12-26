@@ -266,8 +266,9 @@ export class Draper {
 	private raw: DrawnPoint[] = [];
 	private marks: { steps: number; over: number }[] = [];
 	private over = 0;
-	/** The steps that are points of the line. */
+	/** The steps that are points of the line, and how much less closely than usual they need draw it. */
 	private knots: number[] = [0];
+	private loosely = 1;
 	/** The line's own earlier part, and how many steps of it are in there. */
 	private own: PieceGrid;
 	private laid = 0;
@@ -296,7 +297,8 @@ export class Draper {
 	done = (points?: readonly DrawnPoint[]): PathPoint[] => {
 		if (points) this.take(points);
 		let line = this.points();
-		for (let pass = 0; pass < 4 && this.lift(line); pass++) {
+		const most = this.steps.length > 600 ? 2 : 4;
+		for (let pass = 0; pass < most && this.lift(line); pass++) {
 			this.again();
 			line = this.points();
 		}
@@ -604,21 +606,27 @@ export class Draper {
 		// Points well behind the pen are kept, so that nothing there moves.
 		const { knots } = this;
 		while (knots.length > 1 && knots[knots.length - 1] > this.settled - 8) knots.pop();
-		let near = clamp(this.size.thick * 0.12, 0.015, 0.08);
-		this.choose(knots, near);
-		while (this.knots.length > POINTS) {
-			near *= 2;
+		this.choose(knots);
+		// A very long line has them further apart, and from then on.
+		for (let pass = 0; this.knots.length > POINTS && pass < 6; pass++) {
+			this.loosely *= 1.7;
 			this.knots = [0];
-			this.choose(this.knots, near);
+			this.choose(this.knots);
+		}
+		while (this.knots.length > POINTS) {
+			const last = this.knots.length - 1;
+			this.knots = this.knots.filter((k, i) => i % 2 === 0 || i === last || this.steps[k].sharp);
+			if (this.knots.length > last / 1.5) break;
 		}
 		return this.knots.map((i) => pointAt(this.steps[i]));
 	}
 
 	/** Goes on from the last of `knots`: each next one as far along as a smooth line between the two is `near` the steps it passes. */
-	private choose(knots: number[], near: number): void {
+	private choose(knots: number[]): void {
+		const near = clamp(this.size.thick * 0.12, 0.015, 0.08) * this.loosely;
 		const { step, whole } = this.size;
 		const end = this.steps.length - 1;
-		const most = Math.max(2, Math.round(Math.max(whole * 3, 4) / step));
+		const most = Math.max(2, Math.round((Math.max(whole * 3, 4) * this.loosely) / step));
 		const kept = knots.length;
 		while (knots[knots.length - 1] < end) {
 			const from = knots[knots.length - 1];
@@ -646,7 +654,7 @@ export class Draper {
 	private follows(from: number, to: number, near: number): boolean {
 		const { steps } = this;
 		const [a, b] = [steps[from], steps[to]];
-		if (dot(a.out, b.out) < 0.9) return false;
+		if (dot(a.out, b.out) < (this.loosely > 1 ? 0.7 : 0.9)) return false;
 		const l = long(sub(b.q, a.q));
 		const [s, e] = [this.wayAt(from), this.wayAt(to)];
 		for (let i = from + 1; i < to; i++) {
@@ -657,7 +665,7 @@ export class Draper {
 			p = more(more(p, s, l * (t3 - 2 * t2 + t)), e, l * (t3 - t2));
 			if (long(sub(p, steps[i].q)) > near) return false;
 			const facing = unit(lerp(a.out, b.out, t));
-			if (!facing || dot(facing, steps[i].out) < FACING) return false;
+			if (!facing || 1 - dot(facing, steps[i].out) > (1 - FACING) * this.loosely ** 2) return false;
 		}
 		return true;
 	}
@@ -692,7 +700,9 @@ export class Draper {
 		const { steps } = this;
 		const { step, whole, thick } = this.size;
 		const r = Math.ceil(whole / 2 / step) + 1;
+		const ahead = Math.ceil((whole * 4) / step) + 2;
 		let found = false;
+		let at = 0;
 		for (const piece of shapePieces({
 			type: "path",
 			pts: points,
@@ -701,15 +711,19 @@ export class Draper {
 		})) {
 			if (piece.lining || piece.g === 1) continue;
 			const deep = Math.min(thick + 0.5, Math.max(...cutsInto(piece, this.ground)));
-			if (deep < 0.02) continue;
-			let at = 0;
+			// The step it is over: pieces come in order, so it is a little after the last one's, but for a new strand's first.
 			let least = Number.POSITIVE_INFINITY;
-			steps.forEach(({ q }, i) => {
-				const d = long(sub(q, piece.p));
-				if (d >= least) return;
-				least = d;
-				at = i;
-			});
+			const seek = (from: number, to: number) => {
+				for (let i = from; i < Math.min(steps.length, to); i++) {
+					const d = long(sub(steps[i].q, piece.p));
+					if (d >= least) continue;
+					least = d;
+					at = i;
+				}
+			};
+			seek(at, at + ahead);
+			if (least > whole * 2) seek(0, steps.length);
+			if (deep < 0.02) continue;
 			found = true;
 			for (let i = Math.max(0, at - r); i <= Math.min(steps.length - 1, at + r); i++)
 				steps[i].extra = Math.max(steps[i].extra, deep + steps[at].extra * 0.5);

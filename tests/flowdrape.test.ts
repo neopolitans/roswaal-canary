@@ -349,6 +349,16 @@ describe("a line laid on the ground", () => {
 		// A few hundred rays a move, however long it is.
 		expect(each).toBeLessThan(300);
 	});
+	it("has no more points than a recipe holds, however long it is", () => {
+		const on = ground(
+			floor,
+			...Array.from({ length: 30 }, (_, i) => block([i * 2.6 - 38, 0.4, 0], [0.5, 0.8, 70])),
+		);
+		const rows: V[] = Array.from({ length: 13 }, (_, i) => [i % 2 ? 38 : -38, 0, i * 5 - 30]);
+		const line = drape(pen(on, [0, 90, 1], rows, 300), on, style);
+		expect(line.length).toBeLessThanOrEqual(256);
+		expect(readRecipe(drawn(line)).problem).toBeUndefined();
+	});
 	it("is as it was laid once more on the same ground, and lies on another", () => {
 		const go = <F extends FlowShape>(f: F): F =>
 			moveShape(spinShape(f, UP, 40, [0, 0, 0]), [3, 0, 2]);

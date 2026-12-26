@@ -17,7 +17,6 @@ import {
 import type { FlowShape } from "../../../../core/flow/recipe.js";
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
 import type { ViewShot } from "../viewport/marquee.js";
-import { isClosed } from "./picking.js";
 import { type Laid, type Stretch, without } from "./rub.js";
 import { BOX_CORNERS, RubSpot, WEDGE_CORNERS } from "./rubSpot.js";
 import { between, type V3 } from "./strokes.js";
@@ -131,7 +130,7 @@ export class Rub {
 		for (let i = drawn.length - 1; i >= 0; i--) {
 			const { shape, pieces } = drawn[i];
 			if (this.lit.has(shape)) continue;
-			if (shape.type === "path" && !whole && !isClosed(shape)) this.cut(i, shape, pieces);
+			if (shape.type === "path" && !whole) this.cut(i, shape, pieces);
 			else
 				this.cross(shape, way, (each) => {
 					for (

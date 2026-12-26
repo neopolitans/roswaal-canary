@@ -1248,7 +1248,7 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 				float own = ${GLASS_MIRROR[0].toFixed(2)} + ${GLASS_MIRROR[1].toFixed(2)} * pow(max(edge, 1e-6), ${GLASS_MIRROR[2].toFixed(2)});
 				if (alpha < 0.999) {
 					// Its reflection over its own lit colour, over what the tint pass left.
-					float body = pow(max(alpha, 1e-6), ${GLASS_BODY.toFixed(1)});
+					float body = 1.0 - smoothstep(${GLASS_BODY[0].toFixed(2)}, ${GLASS_BODY[1].toFixed(2)}, 1.0 - alpha);
 					float cover = body;
 					if (glassMix > 0.5) {
 						c = glassMixed(c, colour, alpha, body);
@@ -1267,7 +1267,7 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 			if (mirror > 0.001) c = mix(c, envSees(world, r, vis, 0.0), mirror);
 		} else if (b.y > 1.5 && alpha < 0.999) {
 			// No reflections: its own lit colour alone over its tint.
-			float body = pow(max(alpha, 1e-6), ${GLASS_BODY.toFixed(1)});
+			float body = 1.0 - smoothstep(${GLASS_BODY[0].toFixed(2)}, ${GLASS_BODY[1].toFixed(2)}, 1.0 - alpha);
 			float cover = body;
 			if (glassMix > 0.5) {
 				c = glassMixed(c, colour, alpha, body);

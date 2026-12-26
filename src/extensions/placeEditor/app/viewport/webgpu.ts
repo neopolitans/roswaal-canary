@@ -4051,7 +4051,7 @@ fn surface(i: VOut) -> vec4f {
 				let own = ${GLASS_MIRROR[0].toFixed(2)} + ${GLASS_MIRROR[1].toFixed(2)} * pow(max(edge, 1e-6), ${GLASS_MIRROR[2].toFixed(2)});
 				if (alpha < 0.999) {
 					// Its reflection over its own lit colour, over what fsGlassTint left.
-					let body = pow(max(alpha, 1e-6), ${GLASS_BODY.toFixed(1)});
+					let body = 1.0 - smoothstep(${GLASS_BODY[0].toFixed(2)}, ${GLASS_BODY[1].toFixed(2)}, 1.0 - alpha);
 					let seen = own * u.page.w;
 					if (GLASS_MIXED) { c = glassMixed(c, colour, alpha, body); }
 					let cover = select(body, glassCover(colour, alpha, body), GLASS_MIXED);
@@ -4089,7 +4089,7 @@ fn surface(i: VOut) -> vec4f {
 		}
 		else if (b.y > 1.5 && alpha < 0.999) {
 			// No reflections: its own lit colour alone over its tint.
-			let body = pow(max(alpha, 1e-6), ${GLASS_BODY.toFixed(1)});
+			let body = 1.0 - smoothstep(${GLASS_BODY[0].toFixed(2)}, ${GLASS_BODY[1].toFixed(2)}, 1.0 - alpha);
 			if (GLASS_MIXED) { c = glassMixed(c, colour, alpha, body); }
 			alpha = select(body, glassCover(colour, alpha, body), GLASS_MIXED);
 		}

@@ -90,8 +90,11 @@ describe("What see-through Glass does to what is behind it", () => {
 	});
 
 	it("comes to its own lit colour as its Transparency goes to 0", () => {
+		// As Studio's captures of thin skins before dark parts had it, 0.10 to 0.18.
 		expect(glassBody(0)).toBe(1);
-		expect(glassBody(0.02)).toBeGreaterThan(0.8);
-		expect(glassBody(0.3)).toBeLessThan(0.1);
+		expect(glassBody(0.1)).toBeGreaterThan(0.85);
+		expect(Math.abs(glassBody(0.16) - 0.28)).toBeLessThan(0.12);
+		expect(Math.abs(glassBody(0.18) - 0.2)).toBeLessThan(0.05);
+		expect(glassBody(0.3)).toBe(0);
 	});
 });

@@ -110,6 +110,7 @@ export function AtHand() {
 			removeEventListener("pointerdown", moved, how);
 		};
 	}, []);
+	useNames();
 	// biome-ignore lint/correctness/useExhaustiveDependencies: other words have another size.
 	useLayoutEffect(() => latest.current(), [said]);
 	return (
@@ -122,6 +123,72 @@ export function AtHand() {
 			{said?.words}
 		</div>
 	);
+}
+
+/** How long a hand rests on a glyph before its name is said, and a finger holds one, in milliseconds. */
+const RESTS = 380;
+const HOLDS = 450;
+/** What has a glyph and no word: the bars at the sides, and a tablet's along the foot. */
+const NAMED = ".vp-side [data-name], .vp-dock--finger .vp-tile";
+
+/**
+ * The name of a glyph, said by the hand that rests over it, or that holds it:
+ * a finger that held one to know it has not pressed it.
+ */
+function useNames(): void {
+	useEffect(() => {
+		let on: Element | null = null;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		let held = false;
+		let said = "";
+		const name = (el: Element) => {
+			const words = el.getAttribute("data-name") ?? el.getAttribute("aria-label");
+			const keys = el.getAttribute("aria-keyshortcuts");
+			if (!words) return;
+			said = keys ? `${words} · ${keys}` : words;
+			sayAtHand({ words: said, ms: 1600 });
+		};
+		const at = (e: PointerEvent) => (e.target instanceof Element ? e.target.closest(NAMED) : null);
+		const over = (e: PointerEvent) => {
+			const el = at(e);
+			if (e.pointerType === "touch" || el === on || e.buttons !== 0) return;
+			on = el;
+			clearTimeout(timer);
+			if (el) timer = setTimeout(() => name(el), RESTS);
+		};
+		const down = (e: PointerEvent) => {
+			clearTimeout(timer);
+			held = false;
+			// Pressed, what it does is said, and not what it is called.
+			hushAtHand(said);
+			const el = at(e);
+			// A slider held is a slider moved.
+			if (e.pointerType !== "touch" || !el || el.getAttribute("role") === "slider") return;
+			timer = setTimeout(() => {
+				held = true;
+				name(el);
+			}, HOLDS);
+		};
+		const up = () => clearTimeout(timer);
+		const click = (e: Event) => {
+			if (!held) return;
+			held = false;
+			e.preventDefault();
+			e.stopPropagation();
+		};
+		const heard = [
+			["pointerover", over],
+			["pointerdown", down],
+			["pointerup", up],
+			["pointercancel", up],
+			["click", click],
+		] as const;
+		for (const [type, run] of heard) addEventListener(type, run as EventListener, true);
+		return () => {
+			clearTimeout(timer);
+			for (const [type, run] of heard) removeEventListener(type, run as EventListener, true);
+		};
+	}, []);
 }
 
 /** What a session says of itself, for as long as it does. */

@@ -38,7 +38,7 @@ import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./Capt
 import { ModeTabs } from "./ModeTabs.jsx";
 import { placeOffers } from "./placeOffers.js";
 import { AtHand } from "./shapes/AtHand.jsx";
-import { ModeFormOf } from "./shapes/modeForm.js";
+import { ModeFormOf, WIDE } from "./shapes/modeForm.js";
 import {
 	SculptOver,
 	SculptPut,
@@ -258,10 +258,42 @@ export function useViewTiles({ controller, onTreeWanted, onEditingWanted }: View
 	return { state, view, cards, run, tile, chip, toolOut, picked, toolRow };
 }
 
+/** What either mode's session says of a pen. */
+interface PenSession {
+	subscribe: (heard: () => void) => () => void;
+	getState: () => { penSeen: boolean };
+}
+
+/** The row of a mode. For a pen it looks as it does, and each thing in it takes a press from further round. */
+function ModeRow({ session, children }: { session: PenSession; children: ReactNode }) {
+	const pen = useSyncExternalStore(session.subscribe, () => session.getState().penSeen);
+	return (
+		<div className={cx("vp-row", pen && "vp-row--pen")} role="toolbar" aria-label="What is in hand">
+			{children}
+		</div>
+	);
+}
+
+/** Whether the view is so wide that bars at its sides are far from a hand. */
+function useWide(controller: ViewportController): boolean {
+	const [wide, setWide] = useState(false);
+	useEffect(() => {
+		const host = controller.captureHost();
+		if (!host || typeof ResizeObserver === "undefined") return;
+		const measure = () => setWide(host.clientWidth > WIDE);
+		measure();
+		const watch = new ResizeObserver(measure);
+		watch.observe(host);
+		return () => watch.disconnect();
+	}, [controller]);
+	return wide;
+}
+
 /** What a mode has in the place of Build's: the bar's first three groups, the row, and what is over the view. */
 interface ModeChrome {
 	groups: readonly ReactNode[];
 	row: ReactNode;
+	session: PenSession;
 	/** Says at the hand what the rest shows. */
 	told: ReactNode;
 	view: ReactNode;
@@ -282,6 +314,7 @@ function modeChrome(
 			],
 			row: <SketchRow session={sketching} />,
 			told: <SketchTold session={sketching} />,
+			session: sketching,
 			view: <SketchView session={sketching} />,
 			over: <SketchOver session={sketching} />,
 		};
@@ -294,6 +327,7 @@ function modeChrome(
 		],
 		row: <SculptRow session={shaping} controller={controller} />,
 		told: <SculptTold session={shaping} controller={controller} />,
+		session: shaping,
 		view: <SculptView session={shaping} controller={controller} />,
 		over: <SculptOver session={shaping} controller={controller} />,
 	};
@@ -336,7 +370,8 @@ export function NextViewportBar({
 			document.documentElement.removeAttribute("data-view-mode");
 		};
 	}, [controller, away, coarse]);
-	const form = useMemo(() => ({ finger: coarse, phone: small }), [coarse, small]);
+	const wide = useWide(controller);
+	const form = useMemo(() => ({ finger: coarse, phone: small, wide }), [coarse, small, wide]);
 	const tabs =
 		modesSlot && desk
 			? createPortal(
@@ -415,9 +450,7 @@ export function NextViewportBar({
 				</div>
 				{mode?.told}
 				{mode ? (
-					<div className="vp-row" role="toolbar" aria-label="What is in hand">
-						{mode.row}
-					</div>
+					<ModeRow session={mode.session}>{mode.row}</ModeRow>
 				) : (
 					rowShown && (
 						<div className="vp-row" role="toolbar" aria-label="What is picked, and the tool">

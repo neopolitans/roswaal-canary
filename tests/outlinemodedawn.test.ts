@@ -6,7 +6,9 @@
  * Silhouette keeps to the cube's own outline, outside it; Axis-Aligned
  * Bounds Box turns with the cube; World Aligned Bounds Box is square to the
  * world, reaching corners the cube does not. Said by colour, against the
- * frame with nothing picked. Skipped without a GPU adapter.
+ * frame with nothing picked. And a handle and a line, in their own colours
+ * whatever the light, each fainter behind the pillar and dark along its edge.
+ * Skipped without a GPU adapter.
  *
  * OUTLINE_CAPTURES names a folder to write each frame into as a PNG.
  */
@@ -20,6 +22,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { blankPlace } from "../src/core/rbx/blankPlace.js";
 import type { Prop, PropType, RbxInstance } from "../src/core/rbx/dom.js";
 import { boxAround } from "../src/extensions/placeEditor/app/viewport/box.js";
+import { Lines } from "../src/extensions/placeEditor/app/viewport/gizmos.js";
+import { HandleBuilder } from "../src/extensions/placeEditor/app/viewport/handles.js";
 import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
 import {
@@ -34,6 +38,7 @@ import {
 	SCENE_KINDS,
 	SCENE_STRIDE,
 } from "../src/extensions/placeEditor/core/scene.js";
+import { STANDARD_GIZMOS } from "../src/extensions/placeEditor/gizmoColours.js";
 import { dawnGpu } from "./dawnGpu.js";
 
 const WIDTH = 480;
@@ -408,6 +413,7 @@ describe.skipIf(!found)("Outline Mode on Dawn", () => {
 									picked: new Set([full.cubeId]),
 									hover: new Set<number>(),
 									bounds: row.slice(0, 12),
+									colour: STANDARD_GIZMOS.selection,
 									alpha: [1, 105 / 255],
 								}
 							: null,
@@ -455,6 +461,7 @@ describe.skipIf(!found)("Outline Mode on Dawn", () => {
 					picked: new Set(picked),
 					hover: new Set(hover),
 					bounds: row.slice(0, 12),
+					colour: STANDARD_GIZMOS.selection,
 					alpha: [1, 105 / 255],
 				});
 				const set = (view as { setSilhouette(s: unknown): void }).setSilhouette.bind(view);
@@ -479,4 +486,70 @@ describe.skipIf(!found)("Outline Mode on Dawn", () => {
 			expect(view.gpuErrors()).toEqual([]);
 			view.destroy();
 		}, 300_000);
+
+	it("draws handles and lines in their own colours, faint behind a part, with a dark edge", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		await view.init(canvas as unknown as HTMLCanvasElement, place(false, true).scene);
+		view.resize(WIDTH, HEIGHT);
+		const q = qualityLevel(21);
+		const features = onThisDevice(q.features);
+		view.setQuality(viewQuality(q, 1));
+		view.setRender({ ...DEFAULT_RENDER, features });
+		view.setLighting(litFor(readLighting(blankPlace()), features));
+		view.setOutline(3.5, true);
+		const shown = async () => {
+			for (let i = 0; i < 60; i++) {
+				view.draw(camera);
+				await view.settled();
+			}
+			const drawn = current();
+			if (!drawn) throw new Error("nothing drawn");
+			return pixels(drawn.device, drawn.texture, drawn.format);
+		};
+		const bare = await shown();
+		const red = STANDARD_GIZMOS.x;
+		// Across the view at two heights, behind the pillar in the middle: a shaft, and a line.
+		const built = new HandleBuilder();
+		built.along("cylinder", [-9, 7, 0], [9, 7, 0], 0.6, [...red]);
+		view.setHandles(built.build(camera.eye));
+		const lines = new Lines([...red]);
+		lines.line([-9, 3, 0], [9, 3, 0]);
+		view.setOverlay(new Float32Array(lines.out));
+		const frame = await shown();
+		savePng("marks", frame);
+
+		const at = (p: readonly number[], dy = 0) => {
+			const [x, y] = onScreen(p);
+			const i = ((y + dy) * WIDTH + x) * 4;
+			return [...frame.subarray(i, i + 3)].map((v) => v / 255);
+		};
+		const off = (c: readonly number[]) => Math.max(...c.map((v, k) => Math.abs(v - red[k])));
+		/** The darkest pixel within `r` of a point, up and down. */
+		const darkest = (p: readonly number[], r: number) =>
+			Math.min(...Array.from({ length: 2 * r + 1 }, (_, k) => Math.max(...at(p, k - r))));
+		for (const [y, name] of [
+			[7, "shaft"],
+			[3, "line"],
+		] as const) {
+			// In front of nothing: its own colour, less only the shaft's own shading.
+			expect(off(at([5, y, 0])), `${name} beside the pillar`).toBeLessThan(0.17);
+			expect(darkest([5, y, 0], 8), `${name}'s edge`).toBeLessThan(0.45);
+			// Behind the pillar: still seen, and less than it is beside it.
+			const [x, py] = onScreen([0, y, 0]);
+			const behind = apart(frame, bare, py * WIDTH + x);
+			expect(behind, `${name} behind the pillar`).toBeGreaterThan(0.15);
+			expect(off(at([0, y, 0])), `${name} behind the pillar`).toBeGreaterThan(0.1);
+		}
+		// The first of the lines as many as said are whole, whatever is in front.
+		view.setOverlay(new Float32Array(lines.out), lines.out.length);
+		await shown().then((over) => {
+			const [x, py] = onScreen([0, 3, 0]);
+			const i = (py * WIDTH + x) * 4;
+			expect(off([...over.subarray(i, i + 3)].map((v) => v / 255))).toBeLessThan(0.17);
+		});
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+	}, 120_000);
 });

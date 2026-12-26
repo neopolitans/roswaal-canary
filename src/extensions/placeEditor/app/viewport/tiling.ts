@@ -42,8 +42,9 @@ import {
 	withShape,
 	withTile,
 } from "../../../../core/tiling.js";
-import type { PlaceScene } from "../../core/scene.js";
-import { apply } from "./drag.js";
+import { type PlaceScene, SCENE_STRIDE } from "../../core/scene.js";
+import { axisColours, type GizmoPalette } from "../../gizmoColours.js";
+import { apply, rowMoved } from "./drag.js";
 import { alongAxis, snapStep, toSegment } from "./handleDrag.js";
 import type { HandleBuilder } from "./handles.js";
 import { screenPoint, type ViewShot } from "./marquee.js";
@@ -78,6 +79,8 @@ export interface TileHost {
 	/** The way into the view at a point of the page. */
 	ray(x: number, y: number): number[];
 	gizmoSize(): number;
+	/** The colours of the marks over the place. */
+	colours(): GizmoPalette;
 	meshTriangles(slot: number): number;
 	redraw(): void;
 	/** Sends it; answers whether it was made. */
@@ -116,16 +119,6 @@ interface TileGrip {
 }
 
 export type TileHandle = "n" | "nu" | "nv" | "gap" | "rise" | "turn" | "axis0" | "axis1" | "axis2";
-
-/** Studio's axis colours, as Move's arrows have them. */
-const COLOURS = [
-	[1, 0.32, 0.32],
-	[0.35, 0.9, 0.35],
-	[0.3, 0.55, 1],
-];
-const GAP_COLOUR = [1, 0.82, 0.29];
-const TURN_COLOUR = [1, 0.64, 0.29];
-const HELD = [1, 1, 1];
 
 const add = (a: readonly number[], b: readonly number[], k = 1) => a.map((v, i) => v + b[i] * k);
 
@@ -196,7 +189,8 @@ export function listenTile(session: TileSession): () => void {
 		const ours = target?.closest(".tiled") != null;
 		const typing = target?.closest("input, textarea, select, [contenteditable]") != null;
 		if (typing && !ours) return;
-		const edits = (e.ctrlKey || e.metaKey) && ["z", "y", "g", "u", "d"].includes(e.key.toLowerCase());
+		const edits =
+			(e.ctrlKey || e.metaKey) && ["z", "y", "g", "u", "d"].includes(e.key.toLowerCase());
 		const deletes = e.key === "Delete" || e.key === "Backspace";
 		if (e.key === "Escape") {
 			if (!session.drop()) session.cancel();
@@ -344,7 +338,7 @@ export class TileSession {
 	/** One copy as it is drawn: its parts, or past GHOST_TRIANGLES its box. */
 	private drawnAs(base: PlaceScene, copies: number): ReturnType<typeof ghostPiece> {
 		if (this.parts?.base !== base) {
-			const piece = ghostPiece(base, this.piece.ids);
+			const piece = ghostPiece(base, this.piece.ids, this.host.colours().selection);
 			this.parts = {
 				base,
 				piece,
@@ -353,7 +347,10 @@ export class TileSession {
 		}
 		if (copies * this.parts.triangles <= GHOST_TRIANGLES && this.parts.piece.length > 0)
 			return this.parts.piece;
-		this.boxed ??= boxPiece(this.host.box(this.piece.items, this.host.world()));
+		this.boxed ??= boxPiece(
+			this.host.box(this.piece.items, this.host.world()),
+			this.host.colours().selection,
+		);
 		return this.boxed;
 	}
 	private parts: {
@@ -368,6 +365,26 @@ export class TileSession {
 		if (this.over || this.making) return;
 		this.parts = null;
 		this.given = false;
+		this.show();
+	}
+
+	/** A box round each copy there would be, as scene rows, for its outline; none once it is over. */
+	copyBoxes(): Float32Array {
+		const box = this.over ? null : this.host.box(this.piece.items, this.host.world());
+		if (!box || box.length < SCENE_STRIDE) return new Float32Array();
+		const moves = tileMoves(this.recipe, this.block).slice(1);
+		const out = new Float32Array(moves.length * SCENE_STRIDE);
+		moves.forEach((move, i) => {
+			rowMoved(box, 0, out, i * SCENE_STRIDE, move);
+		});
+		return out;
+	}
+
+	/** The colours are others: the copies painted again. */
+	recoloured(): void {
+		if (this.over || this.making) return;
+		this.parts = null;
+		this.boxed = null;
 		this.show();
 	}
 
@@ -439,6 +456,8 @@ export class TileSession {
 		const { recipe: r, block } = this;
 		const out: TileGrip[] = [];
 		const size = this.host.gizmoSize();
+		const colours = this.host.colours();
+		const axes = axisColours(colours);
 		const unit = (at: readonly number[]) =>
 			Math.hypot(eye[0] - at[0], eye[1] - at[1], eye[2] - at[2]) * 0.016 * size;
 		const arrow = (
@@ -459,7 +478,7 @@ export class TileSession {
 			});
 		};
 		const ball = (id: TileHandle, at: number[], dir: number[]) =>
-			out.push({ id, from: at, end: at, dir, colour: GAP_COLOUR, dim: false });
+			out.push({ id, from: at, end: at, dir, colour: colours.first, dim: false });
 		const spots = tileSpots(r, block);
 		if (r.shape === "grid") {
 			const [a, b] = flatAxes(block);
@@ -469,8 +488,8 @@ export class TileSession {
 			const deep = (r.nv - 1) * tileStep(r, block, b);
 			const side = (dir: number[], far: number, axis: TileAxis, other: number[], half: number) =>
 				add(add(block.centre, dir, far + block.size[axis] / 2), other, half);
-			arrow("nu", side(across, wide, a, back, deep / 2), across, COLOURS[a]);
-			arrow("nv", side(back, deep, b, across, wide / 2), back, COLOURS[b]);
+			arrow("nu", side(across, wide, a, back, deep / 2), across, axes[a]);
+			arrow("nv", side(back, deep, b, across, wide / 2), back, axes[b]);
 			if (r.nu > 1) ball("gap", spots[1].at, across);
 			else ball("gap", spots[1].at, back);
 			return out;
@@ -482,24 +501,24 @@ export class TileSession {
 			const dir = [...(a === upIs ? up : block.axes[a])];
 			// Never further off than this on screen, as Move's arrows.
 			const half = Math.min(block.size[a] / 2, unit(block.centre) * 12);
-			arrow(`axis${a}`, add(block.centre, dir, half), dir, COLOURS[a], true);
+			arrow(`axis${a}`, add(block.centre, dir, half), dir, axes[a], true);
 		}
 		const last = spots[spots.length - 1].at;
 		const way = tileWay(r, block, r.n - 1);
-		arrow("n", add(last, way, block.size[r.axis] / 2), way, COLOURS[r.axis]);
+		arrow("n", add(last, way, block.size[r.axis] / 2), way, axes[r.axis]);
 		if (tileBends(r, block)) {
 			const side = apply(turnAboutAxis(up, 90), way);
 			const other = flatAxes(block).find((a) => a !== r.axis)!;
-			arrow("turn", add(last, side, block.size[other] / 2), side, TURN_COLOUR);
+			arrow("turn", add(last, side, block.size[other] / 2), side, colours.second);
 		}
 		ball("gap", spots[1].at, tileWay(r, block, 0));
 		if (r.shape === "stairs")
-			arrow("rise", add(spots[1].at, up, block.size[upIs] / 2), up, COLOURS[upIs]);
+			arrow("rise", add(spots[1].at, up, block.size[upIs] / 2), up, axes[upIs]);
 		return out;
 	}
 
 	/** Its handles among the tool's, for a camera at `eye`. */
-	draw(built: HandleBuilder, eye: readonly number[]): void {
+	draw(built: HandleBuilder, eye: readonly number[], hover?: TileHandle): void {
 		if (this.over || this.making) return;
 		const size = this.host.gizmoSize();
 		for (const g of this.grips(eye)) {
@@ -509,7 +528,9 @@ export class TileSession {
 				0.016 *
 				size *
 				(g.dim ? 0.7 : 1);
-			const colour = [...(this.held?.id === g.id ? HELD : g.colour)];
+			const mine = (this.held?.id ?? hover) === g.id;
+			built.state = mine ? "hot" : this.held ? "aside" : "rest";
+			const colour = [...(mine && this.held ? this.host.colours().held : g.colour)];
 			if (g.from === g.end) {
 				built.ball(g.end, k * 2.4, colour);
 				continue;

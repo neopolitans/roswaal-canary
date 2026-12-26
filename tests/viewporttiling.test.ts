@@ -22,6 +22,7 @@ import {
 	SCENE_KINDS,
 	SCENE_STRIDE,
 } from "../src/extensions/placeEditor/core/scene.js";
+import { STANDARD_GIZMOS } from "../src/extensions/placeEditor/gizmoColours.js";
 
 const row = (id: number, size: number[], at: number[], colour = 0xff0000ff, look = 5) => [
 	size[0],
@@ -177,6 +178,7 @@ describe("a session", () => {
 			// A page whose pixels are studs, looked at straight on.
 			ray: (x, y) => [x / 100, y / 100, -1],
 			gizmoSize: () => 1,
+			colours: () => STANDARD_GIZMOS,
 			meshTriangles: () => 0,
 			redraw: () => undefined,
 			make: (moves) =>

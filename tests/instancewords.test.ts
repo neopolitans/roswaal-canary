@@ -14,8 +14,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Prop, PropType, RbxInstance } from "../src/core/rbx/dom.js";
 import { HandleBuilder } from "../src/extensions/placeEditor/app/viewport/handles.js";
-import { SELECT, tintedOutline } from "../src/extensions/placeEditor/app/viewport/view.js";
+import { tintedOutline } from "../src/extensions/placeEditor/app/viewport/view.js";
 import { buildPlaceScene, SCENE_STRIDE } from "../src/extensions/placeEditor/core/scene.js";
+import { STANDARD_GIZMOS } from "../src/extensions/placeEditor/gizmoColours.js";
 
 // Hoisted over the imports: handles.ts made its float as it loaded.
 const { Real } = vi.hoisted(() => {
@@ -114,7 +115,7 @@ describe("an instance's whole-number columns, where a NaN read is not its bits",
 	it("keeps the selection's blue, solid and faint", () => {
 		const box = new Real(SCENE_STRIDE);
 		box[0] = 4;
-		const [r, g, b] = SELECT.map((v) => Math.round(v * 255));
+		const [r, g, b] = STANDARD_GIZMOS.selection.map((v) => Math.round(v * 255));
 		const solid = tintedOutline(box, 255);
 		const faint = tintedOutline(box, 105);
 		expect(wordsOf(solid)[12]).toBe(((255 << 24) | (b << 16) | (g << 8) | r) >>> 0);

@@ -1,0 +1,196 @@
+/**
+ * The colours of everything drawn over a place to work with: the tools'
+ * handles, the outline round what is picked, Tiled Duplicates' handles and
+ * copies, Attachments, the saved camera and the probe's mark. One palette is
+ * in use at a time (Settings › Editing places › Gizmo colours), handed down
+ * from here to the view, the corner's axes and the drag's readout, so an axis
+ * is one colour wherever it is shown by colour.
+ *
+ * The two for colour blindness are Okabe and Ito's colours (Color Universal
+ * Design, 2008), a few made lighter or darker so that every two a person
+ * must tell apart are at least GIZMO_APART in CIEDE2000 as simulated, and
+ * still read on their dark edge: tests/gizmocolours.test.ts measures them.
+ * One serves deuteranopia and protanopia both: a palette for each alone put
+ * its closest two no more than 3 further apart.
+ *
+ * Loaded with the editor, as Settings draws from it: nothing heavy here.
+ */
+
+/** What has a colour of its own. */
+export const GIZMO_PARTS = [
+	["x", "X axis"],
+	["y", "Y axis"],
+	["z", "Z axis"],
+	["held", "Held handle"],
+	["selection", "Selection"],
+	["attachment", "Attachment"],
+	["first", "Attachment axis, Gap"],
+	["second", "Second axis, Turn"],
+	["camera", "Saved camera"],
+	["probe", "Probe"],
+] as const;
+export type GizmoPart = (typeof GIZMO_PARTS)[number][0];
+
+/** A colour as it is seen on the screen, each of red, green and blue from 0 to 1. */
+export type GizmoRgb = readonly [number, number, number];
+
+export interface GizmoPalette extends Readonly<Record<GizmoPart, GizmoRgb>> {
+	/** The dark edge round handles and lines, times its usual width. */
+	readonly edge: number;
+}
+
+/** Setting `gizmoColours`. */
+export const GIZMO_PRESETS = [
+	{ value: "standard", label: "Standard" },
+	{ value: "redGreen", label: "Red-green colour blind" },
+	{ value: "blueYellow", label: "Blue-yellow colour blind" },
+	{ value: "contrast", label: "High contrast" },
+	{ value: "custom", label: "Custom" },
+] as const;
+export type GizmoPreset = (typeof GIZMO_PRESETS)[number]["value"];
+
+/** A preset's colours, in GIZMO_PARTS' order. */
+const HEX: Readonly<Record<Exclude<GizmoPreset, "custom">, readonly string[]>> = {
+	standard: [
+		"ff5252",
+		"59e659",
+		"4d8cff",
+		"ffffff",
+		"0d99ff",
+		"4de061",
+		"ffdb33",
+		"ff8529",
+		"ffd661",
+		"ff59f2",
+	],
+	// Vermillion, bluish green, blue, white, sky blue, bluish green, yellow, orange, yellow, reddish purple.
+	redGreen: [
+		"d55e00",
+		"009e73",
+		"2687be",
+		"ffffff",
+		"89cbf0",
+		"009e73",
+		"f9f4b3",
+		"eaad26",
+		"f9f4b3",
+		"cc79a7",
+	],
+	// The same but blue: sky blue stands for Z, and a paler one for the selection.
+	blueYellow: [
+		"d55e00",
+		"008662",
+		"56b4e9",
+		"ffffff",
+		"bbe1f6",
+		"008662",
+		"f0e442",
+		"e69f00",
+		"f0e442",
+		"cc79a7",
+	],
+	contrast: [
+		"ff7070",
+		"00ff66",
+		"5cb8ff",
+		"ffffff",
+		"ffff00",
+		"00ff66",
+		"ffb000",
+		"ff9dff",
+		"ffb000",
+		"ff9dff",
+	],
+};
+
+/** The least two colours of a colour-blind preset may be apart, in CIEDE2000, as that eye sees them. */
+export const GIZMO_APART = 14;
+
+/** Setting `gizmoCustom`'s default: Standard's. */
+export const GIZMO_CUSTOM_DEFAULT = HEX.standard.join();
+
+/** Whether a stored `gizmoCustom` is one: a colour for each of GIZMO_PARTS. */
+export function gizmoCustomValid(value: unknown): value is string {
+	return (
+		typeof value === "string" &&
+		/^[0-9a-f]{6}(,[0-9a-f]{6})*$/.test(value) &&
+		value.split(",").length === GIZMO_PARTS.length
+	);
+}
+
+/** The settings a palette is made from. */
+export interface GizmoColourSettings {
+	gizmoColours?: string;
+	gizmoCustom?: string;
+}
+
+const hexes = ({ gizmoColours, gizmoCustom }: GizmoColourSettings): readonly string[] => {
+	if (gizmoColours === "custom")
+		return gizmoCustomValid(gizmoCustom) ? gizmoCustom.split(",") : HEX.standard;
+	return HEX[gizmoColours as keyof typeof HEX] ?? HEX.standard;
+};
+
+const channels = (hex: string): [number, number, number] => [
+	Number.parseInt(hex.slice(0, 2), 16),
+	Number.parseInt(hex.slice(2, 4), 16),
+	Number.parseInt(hex.slice(4, 6), 16),
+];
+
+/** Each part's name and colour as set, 0 to 255: what Settings shows as swatches. */
+export function gizmoSwatches(
+	settings: GizmoColourSettings,
+): { label: string; rgb: [number, number, number] }[] {
+	const all = hexes(settings);
+	return GIZMO_PARTS.map(([, label], i) => ({ label, rgb: channels(all[i]) }));
+}
+
+/** One colour changed: Custom from here on, the rest as they were shown. */
+export function gizmoRecoloured(
+	settings: GizmoColourSettings,
+	index: number,
+	rgb: readonly number[],
+): Required<GizmoColourSettings> {
+	const all = [...hexes(settings)];
+	all[index] = rgb
+		.slice(0, 3)
+		.map((c) => Math.round(c).toString(16).padStart(2, "0"))
+		.join("");
+	return { gizmoColours: "custom", gizmoCustom: all.join() };
+}
+
+/** The palette in use. */
+export function gizmoPalette(settings: GizmoColourSettings = {}): GizmoPalette {
+	const all = hexes(settings);
+	const colours = Object.fromEntries(
+		GIZMO_PARTS.map(([part], i) => [part, channels(all[i]).map((c) => c / 255)]),
+	) as unknown as Record<GizmoPart, GizmoRgb>;
+	return { ...colours, edge: settings.gizmoColours === "contrast" ? 2 : 1 };
+}
+
+export const STANDARD_GIZMOS: GizmoPalette = gizmoPalette();
+
+/** X's, Y's and Z's, by axis number. */
+export const axisColours = (p: GizmoPalette): readonly GizmoRgb[] => [p.x, p.y, p.z];
+
+/** A colour for a stylesheet, times `k`. */
+export const gizmoCss = (c: GizmoRgb, k = 1): string =>
+	`rgb(${c.map((v) => Math.round(Math.min(1, v * k) * 255)).join(" ")})`;
+
+/** Black or white, whichever reads better written on `c`. */
+export function gizmoInk(c: GizmoRgb): "#111" | "#fff" {
+	const [r, g, b] = c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+	const light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+	// Where black's contrast and white's meet, #111's own light in it.
+	return (light + 0.05) / 0.0561 >= 1.05 / (light + 0.05) ? "#111" : "#fff";
+}
+
+/** The axes' colours as custom properties on the page: the corner's axes and the drag's readout read them. */
+export function showGizmoColours(p: GizmoPalette): void {
+	const style = typeof document === "undefined" ? undefined : document.documentElement?.style;
+	if (!style?.setProperty) return;
+	for (const axis of ["x", "y", "z"] as const) {
+		style.setProperty(`--gizmo-${axis}`, gizmoCss(p[axis]));
+		style.setProperty(`--gizmo-${axis}-dark`, gizmoCss(p[axis], 0.55));
+		style.setProperty(`--gizmo-${axis}-ink`, gizmoInk(p[axis]));
+	}
+}

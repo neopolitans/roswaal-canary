@@ -150,6 +150,8 @@ describe("the place's shader", () => {
 	 * The debugging views behind the VIEWS override (1.1.0-rc.32, 24 Dec 2026),
 	 * true in every pipeline but those bareShadersTest builds: every view and
 	 * every frame as before to the byte.
+	 * The handles' and lines' entry points are gizmoDraw.ts's own, out of this
+	 * text (1.1.0-rc.33, 26 Dec 2026); nothing a part is drawn by changed.
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -158,12 +160,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			105976,
-			"2ba9ed752271fd9113667ec5a4c8954460430fff4ff02fe80c94c5f0abca9b8a",
+			103516,
+			"2ce4b820cedb5657ba9c4c64167e0a2accf2ff654566361ccc00a218bd7d0d0f",
 		]);
 		expect(hash(true)).toEqual([
-			105992,
-			"b2fd97503971c19cabb13e1fa0a3421f98f1877ffae61a133ed8497dd2ba0760",
+			103532,
+			"d104ccb8abbebbb75fa37c5cc9874a47ed1210359942d17ee30cb264750dc3cb",
 		]);
 	});
 });

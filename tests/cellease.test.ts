@@ -169,8 +169,8 @@ describe("the place's shader", () => {
 			"8782bca5faef44775f47f3d8f3c89a47172b906224ddecc9107fb7c8f40e92a9",
 		]);
 		expect(hash(true)).toEqual([
-			104023,
-			"a3b74f75524eb314202513edbbd65b30acbf92b97fad61603b5a0e02c5e566a8",
+			106286,
+			"6942b6533b53ce191b52066671b6b26244dc3529e4b51253f585929351bd7a55",
 		]);
 	});
 });

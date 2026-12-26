@@ -67,6 +67,7 @@ import {
 	strayOf,
 } from "./drawing.js";
 import { Editing, stepsFor } from "./editing.js";
+import { beginsOn, ROUND, rowsAlong, spotsRound, under } from "./feel.js";
 import { floorGround, stood } from "./floor.js";
 import { GridHand, type GridState, type Pose } from "./gridHand.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "./hands.js";
@@ -835,7 +836,8 @@ export class ShapesSession {
 		const { brush, size } = this.brushes;
 		const pen = () => this.pen;
 		const isPen = e.pointerType === "pen";
-		this.goesOn = this.endUnder(e.clientX, e.clientY, e.pointerType === "touch");
+		const finger = e.pointerType === "touch";
+		this.goesOn = this.endUnder(e.clientX, e.clientY, finger);
 		const { goesOn } = this;
 		this.drawing = goesOn
 			? new Drawing(
@@ -844,9 +846,11 @@ export class ShapesSession {
 					() => ({ ...this.pen, hold: false }),
 					this.follow,
 					isPen,
+					undefined,
+					finger,
 				)
 			: isLine(brush)
-				? new Drawing(this.line, { brush, ...size }, pen, this.follow, isPen)
+				? new Drawing(this.line, { brush, ...size }, pen, this.follow, isPen, undefined, finger)
 				: new WetStroke(this.line, { brush, ...size }, pen, isPen);
 		this.draw([e]);
 		return true;
@@ -974,6 +978,7 @@ export class ShapesSession {
 		look: () => this.host.look(),
 		ray: (x, y) => this.host.ray(x, y),
 		ground: (eye, dir) => this.ground(eye, dir),
+		feel: (eye, dirs) => this.feel(eye, dirs),
 		terrain: (eye, dir, most) => this.host.ground(eye, dir, most),
 		beneath: (at, reach) => this.beneath(at, reach),
 		grid: () => this.host.grid(),
@@ -1217,12 +1222,25 @@ export class ShapesSession {
 		return piece && (!part || piece.t < part.t) ? piece : part;
 	}
 
-	private pieceAt(eye: number[], dir: number[]) {
+	/** The same for several rays that are close together. */
+	private feel(eye: V3, dirs: readonly V3[]): (Hit | null)[] {
+		const base = this.host.scene();
+		const [parts, own] = [base, this.rows?.own].map((of) => of && rowsAlong(of, eye, dirs));
+		const o = [...eye];
+		return dirs.map((dir) => {
+			const d = [...dir];
+			const part = parts ? rayHit(parts, o, d) : null;
+			const piece = own ? this.pieceAt(o, d, own) : null;
+			return piece && (!part || piece.t < part.t) ? piece : part;
+		});
+	}
+
+	private pieceAt(eye: number[], dir: number[], of?: PlaceScene) {
 		const { rows, live } = this;
 		if (!rows || rows.count === 0) return null;
 		const own = live ? this.sculpture.shapes.length : (this.goesOn?.at ?? this.skipped);
 		const mine = own < 0 ? -1 : rowOfShape(own);
-		return rayHit(rows.own, eye, dir, (id) => id === mine);
+		return rayHit(of ?? rows.own, eye, dir, (id) => id === mine);
 	}
 
 	private readonly screen = (p: V3): readonly [number, number] | null => {
@@ -2259,7 +2277,11 @@ export class ShapesSession {
 		}
 		if (!hovered || this.drawing) return;
 		const dir = this.host.ray(hovered.x, hovered.y);
-		const met = this.ground(eye, dir);
+		const round = spotsRound(hovered.x, hovered.y, ROUND.pen).map(([x, y]) => this.host.ray(x, y));
+		const near = this.feel(eye, round).flatMap((hit, i) =>
+			hit ? [under(hit, round[i], dir)] : [],
+		);
+		const met = beginsOn(this.ground(eye, dir), near, (t) => t * -dot(dir, back));
 		const at = met
 			? add(add(eye, dir, met.t), met.normal, 0.05)
 			: onPlane(eye, dir, this.through ?? target, back);

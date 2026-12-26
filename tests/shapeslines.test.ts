@@ -109,8 +109,8 @@ describe("a line drawn over something", () => {
 		expect(path.s.lie).toBe("on");
 	});
 
-	it("drops to what is far behind where the hand rests over it, or is told to lie on", () => {
-		expect(Math.min(...view(roof)("auto", true).near)).toBeLessThan(-100);
+	it("stays there though the hand rests, and drops to what is far behind where it is told to lie on", () => {
+		expect(Math.min(...view(roof)("auto", true).near)).toBeGreaterThan(8);
 		expect(Math.min(...view(roof)("on").near)).toBeLessThan(-100);
 	});
 

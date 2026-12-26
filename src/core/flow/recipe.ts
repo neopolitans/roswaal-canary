@@ -1,0 +1,585 @@
+/**
+ * What a shape made of flat pieces is made from: a path with pieces along it,
+ * a stack of rings with cloth between them, or a few plain blocks.
+ *
+ * A recipe is JSON, short enough to keep on what it made. Its numbers are
+ * rounded before anything is drawn from them, so a preview, the place and a
+ * recipe read back all start from the same ones. `readRecipe` takes anything
+ * at all and answers a recipe the geometry can use, or why there is none.
+ */
+
+/** A recipe's version: raised when an older Roswaal could not read a newer one's. */
+export const RECIPE_VERSION = 1;
+
+/** A point or a way: X, Y, Z. */
+export type Vec = [number, number, number];
+
+/** A colour along a shape: at `t`, 0 to 1, `c`, "#rrggbb". */
+export interface ColourStop {
+	t: number;
+	c: string;
+}
+
+/** A number along a shape: `v` at `t`, each piece straying up to `e` either way. */
+export interface CurveStop {
+	t: number;
+	v: number;
+	e?: number;
+}
+
+export interface PathCurves {
+	/** Studs, in place of w0, w1 and w2. */
+	width?: CurveStop[];
+	/** Degrees at that point of the line, in place of `twist` and `wavy`. */
+	twist?: CurveStop[];
+	tip?: CurveStop[];
+	thick?: CurveStop[];
+}
+
+export interface RingsCurves {
+	/** Times the outline's own size at that height. */
+	width?: CurveStop[];
+	/** Degrees at that height, in place of `turn`. */
+	twist?: CurveStop[];
+	tip?: CurveStop[];
+	thick?: CurveStop[];
+	/** How far every second point is drawn in at that height, in place of `fold`. */
+	fold?: CurveStop[];
+}
+
+/** Where a shape is: its own space's origin, its three axes and the point it turns about, that in its own space. */
+export interface Placed {
+	o?: Vec;
+	r?: [Vec, Vec, Vec];
+	piv?: Vec;
+}
+
+export interface PathPoint {
+	p: Vec;
+	/** The line turns a corner here. */
+	sharp?: boolean;
+	/** A pencil's pressure, times the width, and its lean, 0 to 1. */
+	w?: number;
+	t?: number;
+}
+
+export const PATH_PIECES = ["plate", "rope", "scale", "round", "bead", "fin"] as const;
+export type PathPieceKind = (typeof PATH_PIECES)[number];
+
+export interface PathStyle {
+	/** A piece's length in studs, and how much of it the next covers. */
+	piece: number;
+	overlap: number;
+	/** The width at the start, along the middle and at the end. */
+	w0: number;
+	w1: number;
+	w2: number;
+	/** Degrees from start to end; `wavy`, to and fro instead. */
+	twist: number;
+	wavy: boolean;
+	tip: number;
+	thick: number;
+	/** Strands that part, how far they fan out, and how much they curl. */
+	locks: number;
+	spread: number;
+	curl: number;
+	/** Strands laid round each other, and how many times in ten studs. 1 and 2 where left out. */
+	strands?: number;
+	wind?: number;
+	/** Flat plates, a square rope, scales, cylinders, balls that touch, or wedges standing on the line. */
+	shape: PathPieceKind;
+	/** Gaps between plates are closed. */
+	close: boolean;
+	c1: string;
+	c2: string;
+	/** In place of c1 and c2. */
+	colours?: ColourStop[];
+	curves?: PathCurves;
+}
+
+export interface PathShape extends Placed {
+	type: "path";
+	pts: PathPoint[];
+	/** Its end runs on into its start. For three points or more. */
+	closed?: boolean;
+	/** The way its pieces face as it starts. */
+	face: Vec;
+	s: PathStyle;
+}
+
+export const OUTLINE_KINDS = [
+	"round",
+	"square",
+	"polygon",
+	"star",
+	"flower",
+	"leaf",
+	"heart",
+	"own",
+] as const;
+export type OutlineKind = (typeof OUTLINE_KINDS)[number];
+
+/** A point of an outline, about 1 across from the middle to the edge. */
+export interface OutlinePoint {
+	x: number;
+	z: number;
+	sharp?: boolean;
+}
+
+export interface Outline {
+	kind: OutlineKind;
+	/** Degrees round. */
+	rot?: number;
+	/** How round a square's corners are; how many points a polygon, star or flower has, and how far in it goes between. */
+	corner?: number;
+	points?: number;
+	inner?: number;
+	/** One drawn by hand, and which of its points is its front. */
+	pts?: OutlinePoint[];
+	front?: number;
+}
+
+export interface Ring {
+	y: number;
+	rx: number;
+	rz: number;
+	x: number;
+	z: number;
+	/** The cloth creases here. */
+	sharp?: boolean;
+	o?: Outline;
+}
+
+export interface RingsStyle {
+	/** Folds round it, and how deep. */
+	sides: number;
+	fold: number;
+	rows: number;
+	/** Degrees from top to foot, most of it low down. */
+	turn: number;
+	overlap: number;
+	tip: number;
+	thick: number;
+	skin: "plates" | "fitted" | "loose";
+	close: boolean;
+	c1: string;
+	c2: string;
+	colours?: ColourStop[];
+	curves?: RingsCurves;
+}
+
+export interface RingsShape extends Placed {
+	type: "rings";
+	rings: Ring[];
+	s: RingsStyle;
+}
+
+export interface PlainBlock {
+	p: Vec;
+	s: Vec;
+	c: string;
+	/** Degrees about X. */
+	a?: number;
+}
+
+export interface BlocksShape extends Placed {
+	type: "blocks";
+	blocks: PlainBlock[];
+}
+
+export type FlowShape = PathShape | RingsShape | BlocksShape;
+
+/** A path as one starts, and a stack of rings. */
+export const PATH_STYLE: PathStyle = {
+	piece: 1.5,
+	overlap: 0.28,
+	w0: 1.1,
+	w1: 1.7,
+	w2: 0.4,
+	twist: 0,
+	wavy: false,
+	tip: 4,
+	thick: 0.28,
+	locks: 1,
+	spread: 3,
+	curl: 0,
+	shape: "plate",
+	close: true,
+	c1: "#e9e4d8",
+	c2: "#4f8ea3",
+};
+export const RINGS_STYLE: RingsStyle = {
+	sides: 11,
+	rows: 9,
+	fold: 0.14,
+	turn: 38,
+	overlap: 0.12,
+	tip: 4,
+	thick: 0.3,
+	skin: "plates",
+	close: true,
+	c1: "#ece7db",
+	c2: "#2f6f88",
+};
+
+/** Turns in ten studs of strands laid round each other, where a recipe does not say. */
+export const WIND = 2;
+
+/** The least and the most of each number, and the step it is rounded to. */
+type Range = readonly [least: number, most: number, step: number];
+const STUDS = 0.001;
+const SHARE = 0.0001;
+const DEGREES = 0.01;
+/** Any place in a shape's own space, and in the world. */
+const PLACE: Range = [-100_000, 100_000, STUDS];
+const AXIS: Range = [-1, 1, 1e-7];
+const T: Range = [0, 1, SHARE];
+
+/** How many of each thing a recipe holds. */
+export const FLOW_COUNTS = {
+	points: [2, 256],
+	rings: [2, 64],
+	outline: [3, 64],
+	blocks: [1, 256],
+	stops: [2, 20],
+} as const satisfies Record<string, readonly [number, number]>;
+
+export const PATH_RANGES = {
+	piece: [0.05, 200, STUDS],
+	overlap: [0, 0.9, SHARE],
+	w0: [0.01, 200, STUDS],
+	w1: [0.01, 200, STUDS],
+	w2: [0.01, 200, STUDS],
+	twist: [-3600, 3600, DEGREES],
+	tip: [-80, 80, DEGREES],
+	thick: [0.05, 100, STUDS],
+	locks: [1, 16, 1],
+	spread: [0, 200, STUDS],
+	curl: [0, 10, SHARE],
+} as const satisfies Record<string, Range>;
+
+/** Those of a path that may be left out. */
+const ROPE_RANGES = {
+	strands: [1, 6, 1],
+	wind: [-20, 20, SHARE],
+} as const satisfies Record<string, Range>;
+
+export const RINGS_RANGES = {
+	sides: [2, 64, 1],
+	rows: [1, 128, 1],
+	fold: [0, 0.95, SHARE],
+	turn: [-3600, 3600, DEGREES],
+	overlap: [0, 0.9, SHARE],
+	tip: [-80, 80, DEGREES],
+	thick: [0.05, 100, STUDS],
+} as const satisfies Record<string, Range>;
+
+export const PATH_CURVES = {
+	width: [0.01, 200, STUDS],
+	twist: [-3600, 3600, DEGREES],
+	tip: [-80, 80, DEGREES],
+	thick: [0.05, 100, STUDS],
+} as const satisfies Record<keyof PathCurves, Range>;
+
+export const RINGS_CURVES = {
+	width: [0, 10, SHARE],
+	twist: [-3600, 3600, DEGREES],
+	tip: [-80, 80, DEGREES],
+	thick: [0.05, 100, STUDS],
+	fold: [0, 0.5, SHARE],
+} as const satisfies Record<keyof RingsCurves, Range>;
+
+const OUTLINE_RANGES = {
+	rot: [-360, 360, DEGREES],
+	corner: [0, 0.95, SHARE],
+	points: [3, 24, 1],
+	inner: [0.05, 1, SHARE],
+} as const satisfies Record<string, Range>;
+
+/** Why a recipe is refused; caught by `readRecipe` alone. */
+class Refused extends Error {}
+const refuse = (why: string): never => {
+	throw new Refused(why);
+};
+
+type Loose = Record<string, unknown>;
+
+/** `v` to the nearest `step`, inside the range, never -0. Written so that a thousandth is a thousandth. */
+function fit(v: number, [least, most, step]: Range): number {
+	const per = Math.round(1 / step);
+	return Math.min(most, Math.max(least, Math.round(v * per) / per)) || 0;
+}
+
+const number = (v: unknown, range: Range, what: string): number =>
+	typeof v === "number" && Number.isFinite(v) ? fit(v, range) : refuse(`${what} is not a number`);
+
+const object = (v: unknown, what: string): Loose =>
+	typeof v === "object" && v !== null && !Array.isArray(v)
+		? (v as Loose)
+		: refuse(`${what} is missing`);
+
+function list(v: unknown, [least, most]: readonly [number, number], what: string): unknown[] {
+	if (!Array.isArray(v)) return refuse(`${what} are missing`);
+	if (v.length < least || v.length > most)
+		return refuse(`${what} are ${least} to ${most}, and there are ${v.length}`);
+	return v;
+}
+
+function vec(v: unknown, range: Range, what: string): Vec {
+	if (!Array.isArray(v) || v.length !== 3) return refuse(`${what} is not three numbers`);
+	return [number(v[0], range, what), number(v[1], range, what), number(v[2], range, what)];
+}
+
+const colour = (v: unknown, what: string): string =>
+	typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v)
+		? v.toLowerCase()
+		: refuse(`${what} is not a colour`);
+
+const oneOf = <K extends string>(v: unknown, kinds: readonly K[], what: string): K =>
+	kinds.includes(v as K) ? (v as K) : refuse(`${what} is not one Roswaal knows`);
+
+const flag = (v: unknown, otherwise: boolean, what: string): boolean =>
+	v === undefined ? otherwise : typeof v === "boolean" ? v : refuse(`${what} is not yes or no`);
+
+/** Whether stops run from 0 to 1 in order. */
+function inOrder<S extends { t: number }>(stops: S[], what: string): S[] {
+	if (stops[0].t !== 0 || stops[stops.length - 1].t !== 1)
+		return refuse(`${what} do not run from 0 to 1`);
+	for (let i = 1; i < stops.length; i++)
+		if (stops[i].t < stops[i - 1].t) return refuse(`${what} are not in order`);
+	return stops;
+}
+
+const coloursOf = (v: unknown): ColourStop[] =>
+	inOrder(
+		list(v, FLOW_COUNTS.stops, "Colours").map((one) => {
+			const stop = object(one, "A colour");
+			return { t: number(stop.t, T, "A colour's place"), c: colour(stop.c, "A colour") };
+		}),
+		"Colours",
+	);
+
+function curvesOf<K extends string>(
+	v: unknown,
+	ranges: Readonly<Record<K, Range>>,
+): { [P in K]?: CurveStop[] } | undefined {
+	const from = object(v, "Curves");
+	const out: { [P in K]?: CurveStop[] } = {};
+	for (const key of Object.keys(ranges) as K[]) {
+		if (from[key] === undefined) continue;
+		const range = ranges[key];
+		const what = `The points of ${key}`;
+		out[key] = inOrder(
+			list(from[key], FLOW_COUNTS.stops, what).map((one) => {
+				const stop = object(one, `A point of ${key}`);
+				const e =
+					stop.e === undefined
+						? 0
+						: number(stop.e, [0, range[1] - range[0], range[2]], `The spread of ${key}`);
+				return {
+					t: number(stop.t, T, `A point of ${key}`),
+					v: number(stop.v, range, `A point of ${key}`),
+					...(e ? { e } : {}),
+				};
+			}),
+			what,
+		);
+	}
+	return Object.keys(out).length ? out : undefined;
+}
+
+/** The numbers of a style by name: `from`'s where it has one, else as one starts. */
+function numbersOf<K extends string>(
+	from: Loose,
+	ranges: Readonly<Record<K, Range>>,
+	start: Readonly<Record<NoInfer<K>, number>>,
+): Record<K, number> {
+	const out = {} as Record<K, number>;
+	for (const key of Object.keys(ranges) as K[])
+		out[key] = from[key] === undefined ? start[key] : number(from[key], ranges[key], key);
+	return out;
+}
+
+/** What both styles have after their numbers. */
+function dyes(s: Loose, start: { c1: string; c2: string }) {
+	return {
+		c1: s.c1 === undefined ? start.c1 : colour(s.c1, "The first colour"),
+		c2: s.c2 === undefined ? start.c2 : colour(s.c2, "The last colour"),
+		...(s.colours === undefined ? {} : { colours: coloursOf(s.colours) }),
+	};
+}
+
+function pathOf(from: Loose): PathShape {
+	const s = object(from.s ?? {}, "The style");
+	const curves = s.curves === undefined ? undefined : curvesOf(s.curves, PATH_CURVES);
+	const strands = s.strands === undefined ? 1 : number(s.strands, ROPE_RANGES.strands, "strands");
+	const wind = s.wind === undefined ? WIND : number(s.wind, ROPE_RANGES.wind, "wind");
+	const face = from.face === undefined ? ([0, 0, 1] as Vec) : vec(from.face, AXIS, "The facing");
+	return {
+		type: "path",
+		pts: list(from.pts, FLOW_COUNTS.points, "Points").map((one) => {
+			const q = object(one, "A point");
+			const w = q.w === undefined ? 1 : number(q.w, [0.01, 10, STUDS], "A point's width");
+			const t = q.t === undefined ? 0 : number(q.t, [-1, 1, STUDS], "A point's lean");
+			return {
+				p: vec(q.p, PLACE, "A point"),
+				...(flag(q.sharp, false, "A corner") ? { sharp: true } : {}),
+				...(w === 1 ? {} : { w }),
+				...(t === 0 ? {} : { t }),
+			};
+		}),
+		...(flag(from.closed, false, "Closed") ? { closed: true } : {}),
+		face: face.every((v) => Math.abs(v) < 1e-3) ? [0, 0, 1] : face,
+		s: {
+			...numbersOf(s, PATH_RANGES, PATH_STYLE),
+			...(strands === 1 ? {} : { strands }),
+			...(wind === WIND ? {} : { wind }),
+			wavy: flag(s.wavy, PATH_STYLE.wavy, "Wavy"),
+			shape:
+				s.shape === undefined ? PATH_STYLE.shape : oneOf(s.shape, PATH_PIECES, "The kind of piece"),
+			close: flag(s.close, true, "Close gaps"),
+			...dyes(s, PATH_STYLE),
+			...(curves ? { curves } : {}),
+		},
+	};
+}
+
+function outlineOf(v: unknown): Outline {
+	const from = object(v, "An outline");
+	const kind = oneOf(from.kind ?? "round", OUTLINE_KINDS, "An outline");
+	const out: Outline = { kind };
+	const rot =
+		from.rot === undefined ? 0 : number(from.rot, OUTLINE_RANGES.rot, "An outline's turn");
+	if (rot) out.rot = rot;
+	const takes: Partial<Record<OutlineKind, readonly ("corner" | "points" | "inner")[]>> = {
+		square: ["corner"],
+		polygon: ["points"],
+		star: ["points", "inner"],
+		flower: ["points", "inner"],
+	};
+	for (const key of takes[kind] ?? [])
+		if (from[key] !== undefined)
+			out[key] = number(from[key], OUTLINE_RANGES[key], `An outline's ${key}`);
+	if (kind === "own") {
+		const pts = list(from.pts, FLOW_COUNTS.outline, "An outline's points").map((one) => {
+			const q = object(one, "An outline's point");
+			return {
+				x: number(q.x, [-10, 10, SHARE], "An outline's point"),
+				z: number(q.z, [-10, 10, SHARE], "An outline's point"),
+				...(flag(q.sharp, false, "A corner") ? { sharp: true } : {}),
+			};
+		});
+		out.pts = pts;
+		if (from.front !== undefined && from.front !== null)
+			out.front = number(from.front, [0, pts.length - 1, 1], "An outline's front");
+	}
+	return out;
+}
+
+function ringsOf(from: Loose): RingsShape {
+	const s = object(from.s ?? {}, "The style");
+	const curves = s.curves === undefined ? undefined : curvesOf(s.curves, RINGS_CURVES);
+	const size: Range = [0, 10_000, STUDS];
+	return {
+		type: "rings",
+		rings: list(from.rings, FLOW_COUNTS.rings, "Rings").map((one) => {
+			const g = object(one, "A ring");
+			const o = g.o === undefined || g.o === null ? undefined : outlineOf(g.o);
+			return {
+				y: number(g.y, PLACE, "A ring's height"),
+				rx: number(g.rx, size, "A ring's width"),
+				rz: number(g.rz, size, "A ring's depth"),
+				x: g.x === undefined ? 0 : number(g.x, PLACE, "A ring's middle"),
+				z: g.z === undefined ? 0 : number(g.z, PLACE, "A ring's middle"),
+				...(flag(g.sharp, false, "A crease") ? { sharp: true } : {}),
+				...(o && !(o.kind === "round" && !o.rot) ? { o } : {}),
+			};
+		}),
+		s: {
+			...numbersOf(s, RINGS_RANGES, RINGS_STYLE),
+			skin:
+				s.skin === undefined
+					? RINGS_STYLE.skin
+					: oneOf(s.skin, ["plates", "fitted", "loose"], "The kind of cloth"),
+			close: flag(s.close, true, "Close gaps"),
+			...dyes(s, RINGS_STYLE),
+			...(curves ? { curves } : {}),
+		},
+	};
+}
+
+const blocksOf = (from: Loose): BlocksShape => ({
+	type: "blocks",
+	blocks: list(from.blocks, FLOW_COUNTS.blocks, "Blocks").map((one) => {
+		const b = object(one, "A block");
+		const a = b.a === undefined ? 0 : number(b.a, [-360, 360, DEGREES], "A block's turn");
+		return {
+			p: vec(b.p, PLACE, "A block's place"),
+			s: vec(b.s, [0.05, 2048, STUDS], "A block's size"),
+			c: colour(b.c, "A block's colour"),
+			...(a ? { a } : {}),
+		};
+	}),
+});
+
+/** Three axes, square to each other and right-handed, or a refusal. */
+function axesOf(v: unknown): [Vec, Vec, Vec] {
+	if (!Array.isArray(v) || v.length !== 3) return refuse("The turning is not three axes");
+	const [x, y, z] = v.map((one) => vec(one, AXIS, "The turning"));
+	const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+	const off = (a: Vec, b: Vec, is: number) => Math.abs(dot(a, b) - is) > 1e-4;
+	const cross: Vec = [
+		x[1] * y[2] - x[2] * y[1],
+		x[2] * y[0] - x[0] * y[2],
+		x[0] * y[1] - x[1] * y[0],
+	];
+	if (off(x, x, 1) || off(y, y, 1) || off(x, y, 0) || off(z, cross, 1) || off(z, z, 1))
+		return refuse("The turning is not a turning");
+	return [x, y, z];
+}
+
+const isStill = (r: readonly Vec[]) =>
+	r.every((axis, i) => axis.every((v, j) => v === (i === j ? 1 : 0)));
+
+/**
+ * `value`, an object or its JSON, as a shape every number of which is rounded
+ * and in range, or why it is not one. What is left out is as a new shape has
+ * it, and what a recipe does not have is dropped. Read again it is the same.
+ */
+export function readRecipe(
+	value: unknown,
+): { shape: FlowShape; problem?: undefined } | { shape?: undefined; problem: string } {
+	try {
+		let from = value;
+		if (typeof value === "string") {
+			try {
+				from = JSON.parse(value);
+			} catch {
+				return { problem: "The recipe is not JSON" };
+			}
+		}
+		const held = object(from, "The recipe");
+		if (held.v !== undefined) {
+			if (typeof held.v !== "number") return { problem: "The recipe's version is not a number" };
+			if (held.v > RECIPE_VERSION)
+				return { problem: "The recipe was made by a newer Roswaal than this one" };
+		}
+		const type = oneOf(held.type, ["path", "rings", "blocks"] as const, "The shape");
+		const shape: FlowShape =
+			type === "path" ? pathOf(held) : type === "rings" ? ringsOf(held) : blocksOf(held);
+		const o = held.o === undefined ? undefined : vec(held.o, PLACE, "Its place");
+		const r = held.r === undefined ? undefined : axesOf(held.r);
+		const piv = held.piv ? vec(held.piv, PLACE, "Its pivot") : undefined;
+		if (o?.some((v) => v !== 0)) shape.o = o;
+		if (r && !isStill(r)) shape.r = r;
+		if (piv) shape.piv = piv;
+		return { shape };
+	} catch (e) {
+		if (e instanceof Refused) return { problem: e.message };
+		throw e;
+	}
+}
+
+/** `shape` as a recipe is kept: its version, then itself. */
+export const writeRecipe = (shape: FlowShape): string =>
+	JSON.stringify({ v: RECIPE_VERSION, ...shape });

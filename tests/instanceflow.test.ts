@@ -1,0 +1,355 @@
+/**
+ * A shape of the flow tools made in a place and read back (instanceFlow.ts):
+ * the tree put in as a model's is, binary and XML, everything the place had as
+ * it was, the recipe good after the file, a .rbxm and a move, and what is said
+ * where the pieces were changed by hand.
+ */
+
+import { describe, expect, it } from "vitest";
+import { PIECE_STRIDE, PieceWriter } from "../src/core/flow/pieces.js";
+import type { FlowShape } from "../src/core/flow/recipe.js";
+import { shapePieces, writeShape } from "../src/core/flow/shape.js";
+import { moveShape, spinShape } from "../src/core/flow/transform.js";
+import { blankPlaceBytes, blankPlaceXml } from "../src/core/rbx/blankPlace.js";
+import { type CFrameValue, pathOf, type RbxInstance, walk } from "../src/core/rbx/dom.js";
+import { writeProperty } from "../src/core/rbx/edit.js";
+import { composeFrame } from "../src/core/rbx/frames.js";
+import { readRbx } from "../src/core/rbx/index.js";
+import {
+	FLOW_ATTRIBUTE,
+	FLOW_MOST,
+	type FlowMade,
+	flowModel,
+	flowName,
+	flowTree,
+	isFlowModel,
+	readFlow,
+} from "../src/core/rbx/instanceFlow.js";
+import { changeInstances, type InstanceChange } from "../src/core/rbx/instances.js";
+import { readModel, writeModel } from "../src/core/rbx/model.js";
+import { encodeRaw } from "../src/core/rbx/rawValue.js";
+import { someLoop, somePath, someRings, tidy, varied } from "./flowshapes.js";
+
+const utf8 = new TextEncoder();
+
+const find = (bytes: Uint8Array, p: string) => {
+	const doc = readRbx(bytes);
+	const inst = doc.instances.find((i) => pathOf(i).join("/") === p);
+	if (!inst) throw new Error(`no ${p}`);
+	return { doc, inst };
+};
+
+/** A small place: a Model of two parts and a wedge, a weld and a value that point at them, and a script. */
+function smallPlace(format: "binary" | "xml"): Uint8Array {
+	let bytes = format === "binary" ? blankPlaceBytes() : utf8.encode(blankPlaceXml());
+	for (const [parent, className, name] of [
+		["Workspace", "Model", "Hut"],
+		["Workspace/Hut", "Part", "Wall"],
+		["Workspace/Hut", "WedgePart", "Roof"],
+		["Workspace/Hut/Wall", "WeldConstraint", "Weld"],
+		["Workspace", "ObjectValue", "Watcher"],
+		["Workspace/Hut", "Script", "Run"],
+	]) {
+		const change: InstanceChange = {
+			kind: "add",
+			parent: find(bytes, parent).inst.ref as number | string,
+			className,
+			name,
+		};
+		bytes = changeInstances(bytes, change).bytes;
+	}
+	const point = (from: string, prop: string, to: string) => {
+		const { doc, inst } = find(bytes, from);
+		const target = doc.instances.find((i) => pathOf(i).join("/") === to);
+		bytes = writeProperty(bytes, doc, inst, prop, target);
+	};
+	point("Workspace/Hut/Wall/Weld", "Part0Internal", "Workspace/Hut/Wall");
+	point("Workspace/Hut/Wall/Weld", "Part1Internal", "Workspace/Hut/Roof");
+	point("Workspace/Watcher", "Value", "Workspace/Hut");
+	return bytes;
+}
+
+/** Every value of every instance but those in `without`, references by path: what a place holds, to compare. */
+function whole(bytes: Uint8Array, without = "") {
+	const doc = readRbx(bytes);
+	if (doc.format === "binary")
+		expect(new Set(doc.instances.map((i) => i.ref))).toEqual(new Set(doc.instances.keys()));
+	const said = (inst: RbxInstance) => pathOf(inst).join("/");
+	return Object.fromEntries(
+		[...walk(doc.roots)]
+			.filter((inst) => !without || !`${said(inst)}/`.startsWith(`${without}/`))
+			.map((inst, i) => [
+				`${i} ${said(inst)}`,
+				Object.fromEntries(
+					[...inst.props].map(([name, prop]) => [
+						name,
+						JSON.stringify(encodeRaw(prop.value, said as never)),
+					]),
+				),
+			]),
+	);
+}
+
+const insert = (bytes: Uint8Array, tree: RbxInstance) =>
+	changeInstances(bytes, {
+		kind: "restore",
+		parent: find(bytes, "Workspace").inst.ref as number | string,
+		tree,
+		fresh: true,
+	});
+
+const read = (model: RbxInstance): FlowMade => {
+	const made = readFlow(model);
+	if (!made || "problem" in made) throw new Error(made?.problem ?? "no recipe");
+	return made;
+};
+
+/** The parts of a Model against the pieces of a shape: each where it is, as it is turned, its size and its colour. */
+function matches(model: RbxInstance, f: FlowShape, near = 1e-6): void {
+	const out = new PieceWriter();
+	writeShape(f, out);
+	expect(model.children).toHaveLength(out.count);
+	const kinds = ["Part", "WedgePart", "Part", "Part"];
+	const shapes = [1, undefined, 2, 0];
+	model.children.forEach((part, k) => {
+		const row = out.data.subarray(k * PIECE_STRIDE, (k + 1) * PIECE_STRIDE);
+		const form = out.kinds[k] & 3;
+		if (part.className !== kinds[form]) throw new Error(`piece ${k} is a ${part.className}`);
+		const value = (prop: string) => part.props.get(prop)?.value;
+		if (form !== 1 && value("shape") !== shapes[form]) throw new Error(`piece ${k}'s shape`);
+		const at = value("CFrame") as CFrameValue;
+		const now = [
+			...at.position,
+			...[0, 1, 2].flatMap((axis) => [0, 1, 2].map((i) => at.rotation[i * 3 + axis])),
+			...(value("size") as number[]),
+			...(value("Color3uint8") as number[]).map((v) => v / 255),
+		];
+		const was = [...row.subarray(9, 12), ...row.subarray(0, 9), ...row.subarray(12, 18)];
+		now.forEach((v, i) => {
+			const most = i >= 15 ? 0.5 / 255 + 1e-6 : i < 3 ? near * 100 : near;
+			if (Math.abs(v - was[i]) > most) throw new Error(`piece ${k}: ${v} is not ${was[i]}`);
+		});
+		if (value("Anchored") !== true || value("Material") !== 272) throw new Error(`piece ${k}`);
+	});
+}
+
+const placed = <F extends FlowShape>(f: F): F =>
+	tidy(moveShape(spinShape(f, [1, 3, 0.4], 50, [0, 0, 0]), [120.5, 14, -87.25]));
+
+const SHAPES: [string, FlowShape][] = [
+	["a path", placed(somePath(4))],
+	["rings, with curves and colours", placed(varied(someRings(6), 6))],
+	["a rope tied round, of three strands", placed(someLoop(7, { shape: "round", strands: 3 }))],
+	["beads", someLoop(2, { shape: "bead", locks: 1 })],
+	["fins", placed(somePath(3, { shape: "fin" }))],
+	[
+		"blocks",
+		tidy({
+			type: "blocks",
+			blocks: [
+				{ p: [0, 3, 0], s: [1, 2, 3], c: "#336699", a: 20 },
+				{ p: [0, 5, 0], s: [2, 1, 1], c: "#ffffff" },
+			],
+		}),
+	],
+];
+
+describe.each(["binary", "xml"] as const)("a shape made in a %s place", (format) => {
+	const start = smallPlace(format);
+
+	it.each(SHAPES)("is one Model of the pieces shown, and its recipe: %s", (_, f) => {
+		const { bytes } = insert(start, flowModel(f, "Shape 1"));
+		const { inst: model } = find(bytes, "Workspace/Shape 1");
+		expect(model.className).toBe("Model");
+		matches(model, f);
+		const made = read(model);
+		expect(made).toMatchObject({ same: true, changes: [], remakes: true });
+		// The recipe is as it was, and its pieces are where they are.
+		expect({ ...made.shape, o: undefined, r: undefined }).toEqual({
+			...f,
+			o: undefined,
+			r: undefined,
+		});
+		matches(model, made.shape, 2e-5);
+	});
+
+	it("leaves everything else as it was, and undo takes it all out", () => {
+		const { bytes, ref } = insert(start, flowModel(SHAPES[1][1], "Shape 1"));
+		const was = whole(start);
+		const back = changeInstances(bytes, { kind: "delete", target: ref as number | string }).bytes;
+		for (const now of [whole(bytes, "Workspace/Shape 1"), whole(back)]) {
+			expect(Object.keys(now)).toEqual(Object.keys(was));
+			for (const [name, props] of Object.entries(was)) {
+				expect(now[name]).toMatchObject(props);
+				// A binary place keeps one column for each property of a class. One it did not have holds, for the
+				// parts it had, what they start with, which is what the file meant by leaving it out.
+				for (const key of Object.keys(now[name]).filter((k) => !(k in props)))
+					expect([key, now[name][key]]).toEqual([key, { Material: "256", shape: "1" }[key]]);
+			}
+		}
+	});
+
+	it("goes out as a .rbxm and into another place, and still opens", () => {
+		for (const [, f] of SHAPES) {
+			const { bytes } = insert(start, flowModel(f, "Shape 1"));
+			const file = writeModel([find(bytes, "Workspace/Shape 1").inst]);
+			const { tree, leftOut } = readModel(file, "Shape.rbxm", format);
+			expect(leftOut).toEqual([]);
+			expect(read(tree).same).toBe(true);
+			const other = insert(smallPlace(format), tree).bytes;
+			const { inst: model } = find(other, "Workspace/Shape 1");
+			matches(model, f);
+			expect(read(model)).toMatchObject({ same: true, remakes: true });
+		}
+	});
+
+	it("puts several in one Folder, each a Model with a recipe of its own", () => {
+		const tree = flowTree([SHAPES[0][1], SHAPES[2][1], SHAPES[4][1]], ["Shapes 1"]);
+		expect(tree.name).toBe("Shapes 2");
+		const { bytes } = insert(start, tree);
+		const { inst: folder } = find(bytes, "Workspace/Shapes 2");
+		expect(folder.className).toBe("Folder");
+		expect(folder.children.map((m) => m.name)).toEqual(["Path 1", "Path 2", "Path 3"]);
+		for (const model of folder.children) expect(read(model).same).toBe(true);
+	});
+});
+
+describe("a Model with a recipe", () => {
+	const f = SHAPES[1][1];
+	/** The Model as a place has it, with every value a fresh part has. */
+	const fresh = (shape: FlowShape = f) =>
+		find(insert(smallPlace("binary"), flowModel(shape, "Rings 1")).bytes, "Workspace/Rings 1").inst;
+	const part = (model: RbxInstance, i: number) => model.children[i];
+	const set = (inst: RbxInstance, prop: string, value: unknown) => {
+		const was = inst.props.get(prop);
+		if (!was) throw new Error(`no ${prop}`);
+		inst.props.set(prop, { type: was.type, value });
+	};
+	const frameOf = (inst: RbxInstance) => inst.props.get("CFrame")?.value as CFrameValue;
+	const by: CFrameValue = {
+		position: [812.3, -40, 1500.7],
+		rotation: [0.36, 0.48, -0.8, -0.8, 0.6, 0, 0.48, 0.64, 0.6],
+	};
+	const round = (frame: CFrameValue): CFrameValue => ({
+		position: frame.position.map(Math.fround) as CFrameValue["position"],
+		rotation: frame.rotation.map(Math.fround),
+	});
+
+	it("is still the same one moved and turned as a whole", () => {
+		for (const [, shape] of SHAPES) {
+			const model = fresh(shape);
+			for (const inst of model.children)
+				set(inst, "CFrame", round(composeFrame(by, frameOf(inst))));
+			const pivot = model.props.get("WorldPivotData")?.value as CFrameValue;
+			// Its pivot goes with it, as Studio and Roswaal move one; and where it does not, the pieces say where it is.
+			for (const moved of [round(composeFrame(by, pivot)), pivot, null]) {
+				set(model, "WorldPivotData", moved);
+				const made = read(model);
+				expect(made).toMatchObject({ same: true, remakes: true });
+				matches(model, made.shape, 5e-5);
+			}
+		}
+	});
+	it("is still the same one scaled as a whole, and its recipe is scaled with it", () => {
+		const shape = tidy(moveShape(someRings(9, { skin: "loose", close: false }), [10, 5, 3]));
+		const model = fresh(shape);
+		const pivot = (model.props.get("WorldPivotData")?.value as CFrameValue).position;
+		for (const inst of model.children) {
+			const { position, rotation } = frameOf(inst);
+			const at = position.map((v, i) => Math.fround(pivot[i] + (v - pivot[i]) * 1.5));
+			set(inst, "CFrame", { position: at, rotation });
+			set(
+				inst,
+				"size",
+				(inst.props.get("size")?.value as number[]).map((v) => Math.fround(v * 1.5)),
+			);
+		}
+		set(model, "ScaleFactor", 1.5);
+		const made = read(model);
+		expect(made.same).toBe(true);
+		const pieces = shapePieces(made.shape);
+		expect(pieces).toHaveLength(model.children.length);
+		pieces.forEach((q, i) => {
+			const { position } = frameOf(part(model, i));
+			for (let k = 0; k < 3; k++) expect(Math.abs(q.p[k] - position[k])).toBeLessThan(0.05);
+		});
+	});
+	it("says what was changed by hand", () => {
+		const changed = (change: (model: RbxInstance) => void) => {
+			const model = fresh();
+			change(model);
+			const made = read(model);
+			expect(made.same).toBe(false);
+			return made.changes;
+		};
+		expect(
+			changed((m) => {
+				const { position, rotation } = frameOf(part(m, 3));
+				set(part(m, 3), "CFrame", {
+					position: [position[0] + 0.5, position[1], position[2]],
+					rotation,
+				});
+			}),
+		).toEqual(["1 piece moved"]);
+		expect(changed((m) => set(part(m, 0), "size", [9, 9, 9]))).toEqual(["1 piece resized"]);
+		expect(
+			changed((m) => {
+				set(part(m, 1), "Color3uint8", [1, 2, 3]);
+				set(part(m, 2), "Color3uint8", [1, 2, 3]);
+			}),
+		).toEqual(["2 pieces recoloured"]);
+		expect(changed((m) => m.children.splice(4, 2))).toEqual(["2 pieces fewer than were made"]);
+		expect(changed((m) => set(part(m, 5), "Material", 512))).toEqual([
+			"1 piece with another material",
+		]);
+		// Listed in another order they are the same pieces, and one of them moved is one.
+		const again = fresh();
+		again.children.reverse();
+		expect(read(again).same).toBe(true);
+		expect(changed((m) => m.children.push({ ...m, className: "Script", children: [] }))).toEqual([
+			"1 other thing in it",
+		]);
+	});
+	it("is none where the attribute is gone, and one it cannot read is said to be", () => {
+		const model = fresh();
+		expect(isFlowModel(model)).toBe(true);
+		const attributes = model.props.get("AttributesSerialize");
+		set(model, "AttributesSerialize", new Uint8Array(0));
+		expect(isFlowModel(model)).toBe(false);
+		expect(readFlow(model)).toBeNull();
+		const text = new TextDecoder().decode(attributes?.value as Uint8Array);
+		expect(text).toContain(FLOW_ATTRIBUTE);
+		// The same length, so that the attribute is whole.
+		for (const [from, to, why] of [
+			['"v":1', '"v":9', /newer/],
+			['"type":"rings"', '"type":"cubes"', /not one Roswaal knows/],
+			['"print"', '"trint"', /not whole/],
+		] as const) {
+			expect(text).toContain(from);
+			set(model, "AttributesSerialize", Uint8Array.from((attributes?.value as Uint8Array).slice()));
+			const bytes = model.props.get("AttributesSerialize")?.value as Uint8Array;
+			const at = Buffer.from(bytes).indexOf(from);
+			bytes.set(utf8.encode(to), at);
+			expect(readFlow(model)).toEqual({ problem: expect.stringMatching(why) });
+		}
+	});
+	it("is not made of nothing, nor of more pieces than are made at once", () => {
+		const point = { p: [1, 1, 1] as [number, number, number] };
+		expect(() => flowModel(tidy({ ...somePath(1), pts: [point, point] }), "Path 1")).toThrow(
+			/no pieces/,
+		);
+		const many = someRings(3, { sides: 48, rows: 60, turn: 170 });
+		expect(() => flowModel(many, "Rings 1")).toThrow(/4,000 are made at once/);
+		const half = someRings(3, { sides: 24, rows: 24, skin: "loose", close: false });
+		const n = shapePieces(half).length;
+		expect(n).toBeLessThan(FLOW_MOST);
+		expect(() => flowTree(Array(Math.ceil(FLOW_MOST / n) + 1).fill(half), [])).toThrow(/at once/);
+		expect(flowName(half, ["Rings 1", "Rings 2"])).toBe("Rings 3");
+	});
+	it("keeps its recipe short", () => {
+		for (const [, shape] of SHAPES) {
+			const blob = flowModel(shape, "Shape").props.get("AttributesSerialize")?.value as Uint8Array;
+			expect(blob.length).toBeLessThan(6000);
+		}
+	});
+});

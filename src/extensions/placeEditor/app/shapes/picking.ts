@@ -219,6 +219,8 @@ interface Drawn {
 	rings: (DrawnRing | undefined)[];
 	places?: Vec[];
 	line?: Vec[];
+	/** The same with no hanging between its ends. */
+	taut?: Vec[];
 	lines?: readonly (readonly Vec[])[];
 }
 const drawn = new WeakMap<FlowShape, Drawn>();
@@ -308,20 +310,53 @@ export const LINE_STEPS = 16;
 /** The smooth line through a path's points as it is drawn: `LINE_STEPS` from each to the next. */
 export function lineThrough(f: Lined): readonly Vec[] {
 	const has = drawnOf(f);
-	if (has.line) return has.line;
+	has.line ??= hung(f, tautLine(f));
+	return has.line;
+}
+
+/** `line` hanging down between its ends and its corners, as `Line.sag` (`core/flow/along.ts`) has it. */
+function hung(f: Lined, line: readonly Vec[]): Vec[] {
+	const sag = f.type === "path" ? (f.s.sag ?? 0) : 0;
+	const out = line.map((p): Vec => [...p]);
+	if (f.type !== "path" || !sag) return out;
+	const last = line.length - 1;
+	const inner = f.pts.flatMap(({ sharp }, i) => {
+		const at = i * LINE_STEPS;
+		return sharp && at > 0 && at < last ? [at] : [];
+	});
+	const marks = [0, ...inner, last];
+	for (let k = 1; k < marks.length; k++) {
+		const [a, b] = [marks[k - 1], marks[k]];
+		const far = [0];
+		for (let i = a + 1; i <= b; i++)
+			far.push(far[far.length - 1] + length(sub(line[i], line[i - 1])));
+		const long = far[far.length - 1] || 1;
+		const deep = Math.max(length(sub(line[b], line[a])), isClosed(f) ? long / 2 : 0) * sag;
+		for (let i = a; i <= b; i++) {
+			const t = far[i - a] / long;
+			out[i][1] -= 4 * t * (1 - t) * deep;
+		}
+	}
+	return out;
+}
+
+/** The line itself, before it hangs: what a point put on it is on. */
+function tautLine(f: Lined): readonly Vec[] {
+	const has = drawnOf(f);
+	if (has.taut) return has.taut;
 	const places = partPlaces(f);
 	const loop = isClosed(f);
 	const count = places.length;
 	const spans = loop ? count : count - 1;
 	const bend = new Bend();
 	const sharp = (i: number) => "sharp" in f.pts[i] && !!f.pts[i].sharp;
-	has.line = Array.from({ length: spans * LINE_STEPS + 1 }, (_, i) => {
+	has.taut = Array.from({ length: spans * LINE_STEPS + 1 }, (_, i) => {
 		const { a, b, c, d, wa, wb, wc, wd } = bend.at(count, i / (spans * LINE_STEPS), sharp, loop);
 		return [0, 1, 2].map(
 			(q) => places[a][q] * wa + places[b][q] * wb + places[c][q] * wc + places[d][q] * wd,
 		) as Vec;
 	});
-	return has.line;
+	return has.taut;
 }
 
 // -- where the handles stand -------------------------------------------------------------
@@ -500,7 +535,7 @@ export function pointAdded(f: Lined, at: number): { shape: FlowShape; part: numb
 	const k = at / LINE_STEPS - i;
 	const [a, b] = [f.pts[i], f.pts[(i + 1) % n]];
 	const point: PathPoint = {
-		p: into(f, lineThrough(f)[at]),
+		p: into(f, tautLine(f)[at]),
 		...mixed(a, b, "w", 1, k),
 		...mixed(a, b, "t", 0, k),
 		...mixed(a, b, "roll", 0, k),

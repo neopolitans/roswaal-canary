@@ -160,7 +160,9 @@
 	.shapes-tool:hover:not(:disabled),
 	.shapes-chip:hover:not(:disabled),
 	.shapes-round:hover:not(:disabled),
-	.shapes-step:hover:not(:disabled) {
+	.shapes-step:hover:not(:disabled),
+	.shapes-mode .tb:hover:not(:disabled) {
+		color: var(--fg);
 		background: color-mix(in srgb, var(--fg) 12%, var(--bg-panel));
 	}
 }
@@ -453,6 +455,31 @@
 
 .shapes-acts > .tb {
 	flex: 1 0 auto;
+}
+
+.shapes-studio {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-height: 0;
+}
+
+.shapes-studio > * {
+	flex: none;
+}
+
+.shapes-body {
+	flex: 0 1 auto;
+}
+
+/* A phone has no room to hold anything still. */
+.shapes-mode--phone .shapes-studio {
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.shapes-mode--phone .shapes-body {
+	overflow: visible;
 }
 
 .shapes-strip-box {

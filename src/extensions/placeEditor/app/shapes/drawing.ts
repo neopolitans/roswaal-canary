@@ -12,6 +12,9 @@
  * What the pen said is the brush's to answer, and so is how much a shaky hand
  * is steadied: `core/flow/brush.ts`, which has the steadied line laid.
  *
+ * A brush that is for the air goes from what it begins on to what it ends on,
+ * post to post, on an upright plane through the two.
+ *
  * One ray is asked a frame, for the newest place; those before it lie between
  * the last one's and its. Terrain is the host's, and answers a moment later:
  * the line waits for it.
@@ -30,6 +33,7 @@ import {
 	type PathPoint,
 	type PathShape,
 	type PathStyle,
+	SEEDS,
 	type Vec,
 } from "../../../../core/flow/recipe.js";
 import type { HandEvent } from "./hands.js";
@@ -147,6 +151,11 @@ export class Drawing {
 	private air = false;
 	/** Where it is, how the face there looked, and the sheet it is drawn on in the air. */
 	private at: Vec | null = null;
+	/** The brush is for the air: where on something its line began, and where the hand is on something now. */
+	private readonly hangs: boolean;
+	private hung: Vec | null = null;
+	private under: Vec | null = null;
+	private seed: number | null = null;
 	private faced: V3 = [0, 0, 1];
 	private sheet: Vec = [0, 0, 1];
 	/** The way the surface it began on faces, or the camera's; and how far off that is, studs. */
@@ -170,6 +179,7 @@ export class Drawing {
 		this.reach = host.look().dist;
 		this.style = sizedStyle(drawn.brush.s, drawn.width, drawn.thick);
 		this.off = lieOff(this.style);
+		this.hangs = follow === "auto" && isForAir(drawn.brush);
 	}
 
 	/** A pen whose pressure never moves from 0 or a half is not telling it. */
@@ -220,7 +230,7 @@ export class Drawing {
 		const met = this.follow === "off" ? null : host.ground(from, dir);
 		const long = length(dir);
 		const asked =
-			this.follow === "off" || (this.at && !this.on)
+			this.follow === "off" || (this.at && !this.on && !this.hung)
 				? null
 				: host.terrain(from, unit(dir), met ? met.t * long : GROUND_REACH);
 		if (!asked) {
@@ -251,8 +261,15 @@ export class Drawing {
 		const n = rays.length;
 		const last = rays[n - 1];
 		const depth = (p: V3) => -dot(sub(p, eye), back);
+		this.under = met && add(add(eye, last, met.t), unit(met.normal), TIED);
+		if (!this.at && this.hangs && this.under) {
+			this.at = this.hung = this.under;
+			this.sheet = upright(back);
+			this.face = this.sheet;
+			this.reach = Math.max(0.05, Math.abs(depth(this.at)));
+		}
 		if (!this.at) {
-			this.on = met !== null;
+			this.on = met !== null && !this.hangs;
 			this.sheet = [back[0], back[1], back[2]];
 			this.face = unit(met ? met.normal : back);
 			this.faced = this.face;
@@ -407,6 +424,28 @@ export class Drawing {
 					to(Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791));
 	}
 
+	/** A line for the air that began on something, on the upright plane through there and what is under the hand now. */
+	private hanging(raw: readonly Place[], eye: V3, back: V3) {
+		const { hung, under } = this;
+		if (!hung) return null;
+		const depth = (p: V3) => -dot(sub(p, eye), back);
+		// What is far behind, or right in front of the camera, is not what it is hung on.
+		const far = under ? depth(under) / depth(hung) : 0;
+		const way = under && far > HANGS[0] && far < HANGS[1] ? sub(under, hung) : null;
+		const across = way && unit([way[2], 0, -way[0]]);
+		// Seen edge on, a plane is no sheet to draw on.
+		const faces = across ? dot(across, back) : 0;
+		const plane = across && Math.abs(faces) > EDGE_ON ? scaled(across, Math.sign(faces)) : null;
+		const face: Vec = plane ?? upright(back);
+		const points = raw.flatMap((q, i): Place[] => {
+			if (i === 0) return [{ ...q, p: hung }];
+			if (i === raw.length - 1 && plane && under) return [{ ...q, p: under }];
+			const p = onPlane(eye, this.host.ray(q.x, q.y), hung, face);
+			return p ? [{ ...q, p }] : [];
+		});
+		return { points, face };
+	}
+
 	/** The path it makes so far; null while it is too short to be one. `done`: at its best, now that it is over. */
 	path(done = false): PathShape | null {
 		const { style: s, on, reach, face } = this;
@@ -414,6 +453,8 @@ export class Drawing {
 		const { eye, back } = this.host.look();
 		const raw = unhooked(this.raw);
 		if (raw.length < 2) return null;
+		this.seed ??= seedAt(raw[0].p);
+		const hanging = this.hanging(raw, eye, back);
 		const lie = !on ? undefined : s.lie === "over" ? "over" : "on";
 		const lay = (points: LinePoints<readonly PathPoint[]>) => {
 			this.laid ??= draper(grounds(this.host.beneath(raw[0].p, reach), this.earth), { ...s, lie });
@@ -430,9 +471,10 @@ export class Drawing {
 		return styleOf(
 			{ ...brush, s: { ...brush.s, lie } },
 			{
-				points: on ? levelled(raw, eye, back, widest(s) * 2) : raw,
+				points: hanging?.points ?? (on ? levelled(raw, eye, back, widest(s) * 2) : raw),
 				reach,
-				face,
+				face: hanging?.face ?? face,
+				seed: this.seed,
 				...(closes(raw) ? { closed: true } : {}),
 			},
 			{ live: !done, width, thick, ...(on ? { lay } : {}) },
@@ -480,6 +522,27 @@ export function kept(
 	const { parted } = was;
 	return parted ? Object.assign(pts, { parted: { ...parted, of: pts.length } }) : pts;
 }
+
+/** How far off what it is hung on a line's end is, studs. */
+const TIED = 0.05;
+/** How many times as far off as where it began a line may end on something. */
+const HANGS = [0.4, 2.2] as const;
+
+/** Whether a brush is for the air: its lines hang from what they begin and end on, and lie on nothing. */
+export const isForAir = ({ s }: Pick<Brush, "s">): boolean => !s.lie || s.lie === "free";
+
+/** The way an upright sheet faces, for a camera so far `back` from it. */
+function upright(back: V3): Vec {
+	// From straight above there is no such way that is seen.
+	if (Math.hypot(back[0], back[2]) < EDGE_ON) return unit(back);
+	return unit([back[0], 0, back[2]]);
+}
+
+/** Which of the ways its chances may fall a line has: by where it began, so that they stay as it is drawn. */
+const seedAt = (p: V3): number => {
+	const v = Math.sin(p[0] * 12.9898 + p[1] * 78.233 + p[2] * 37.719) * 43758.5453;
+	return Math.floor((v - Math.floor(v)) * SEEDS) % SEEDS;
+};
 
 /** How far what is under a line may move it from where it was drawn, in studs. */
 export const strayOf = (s: PathStyle): number =>

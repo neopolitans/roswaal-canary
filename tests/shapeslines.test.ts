@@ -2,7 +2,14 @@
 
 import { describe, expect, it } from "vitest";
 import { NEW_BRUSH } from "../src/core/flow/brushFile.js";
-import { PATH_STYLE, type PathShape, type RingsShape, type Vec } from "../src/core/flow/recipe.js";
+import { lineFrames } from "../src/core/flow/paths.js";
+import {
+	PATH_STYLE,
+	type PathShape,
+	type PathStyle,
+	type RingsShape,
+	type Vec,
+} from "../src/core/flow/recipe.js";
 import {
 	Drawing,
 	type Hit,
@@ -26,6 +33,8 @@ import { rubbed } from "../src/extensions/placeEditor/app/shapes/rub.js";
 import { shareOf, sizeAt } from "../src/extensions/placeEditor/app/shapes/SideSliders.jsx";
 import { firstRings } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
 import { PEN } from "../src/extensions/placeEditor/app/shapes/strokes.js";
+
+const LIES: PathStyle = { ...PATH_STYLE, lie: "on" };
 
 /** A view straight along -Z from 100 studs off: how near what is at `x` comes is `wall(x)`, or nothing is there. */
 function view(wall: (x: number) => number | null, terrain = false) {
@@ -67,10 +76,10 @@ function view(wall: (x: number) => number | null, terrain = false) {
 			tiltY: 0,
 		}) as HandEvent;
 	/** A line drawn from -40 to 40, and how near each of its points is. */
-	return (follow: "auto" | "on" | "off", rests = false) => {
+	return (follow: "auto" | "on" | "off", rests = false, s: PathStyle = LIES) => {
 		const d = new Drawing(
 			host,
-			{ brush: { ...NEW_BRUSH, s: PATH_STYLE }, width: 1, thick: 1 },
+			{ brush: { ...NEW_BRUSH, s }, width: 1, thick: 1 },
 			() => PEN,
 			follow,
 			false,
@@ -127,6 +136,26 @@ describe("a line drawn over something", () => {
 		const { path } = view(hill, true)("auto");
 		for (const { p } of path.pts) expect(p[2]).toBeGreaterThan(hill(p[0]) - 0.1);
 		expect(path.pts.at(-1)?.p[2]).toBeLessThan(-5);
+	});
+
+	it("hangs from post to post with a brush for the air, on an upright plane through both", () => {
+		// A post at either end, the second one further off, and hills behind.
+		const posts = (x: number) => (x < -30 ? 10 : x > 34 ? -12 : -140);
+		const { path, near } = view(posts)("auto", false, PATH_STYLE);
+		expect(path.s.lie).toBeUndefined();
+		expect(near[0]).toBeCloseTo(10.05, 1);
+		expect(near.at(-1)).toBeCloseTo(-11.95, 1);
+		// Straight from the one to the other, and never at the hills.
+		const [a, b] = [path.pts[0].p, path.pts[path.pts.length - 1].p];
+		for (const { p } of path.pts)
+			expect(p[2]).toBeCloseTo(a[2] + ((p[0] - a[0]) / (b[0] - a[0])) * (b[2] - a[2]), 1);
+		// Told to lie on what is under it, it does.
+		expect(Math.min(...view(posts)("on", false, PATH_STYLE).near)).toBeLessThan(-100);
+	});
+
+	it("hangs from where it began where it ends on nothing near", () => {
+		const { near } = view((x) => (x < -30 ? 10 : null))("auto", false, PATH_STYLE);
+		expect(near.every((z) => Math.abs(z - 10.05) < 0.1)).toBe(true);
 	});
 
 	it("does not leap up to something far in front of it", () => {
@@ -308,6 +337,17 @@ describe("what is picked", () => {
 		const [x] = numbersOf(LINE, WHOLE);
 		expect(x.set(x.value + 5)).toMatchObject({ o: [5, 0, 0] });
 	});
+});
+
+it("the line of one that hangs is marked where its pieces are", () => {
+	const f: PathShape = { ...LINE, s: { ...PATH_STYLE, sag: 0.2, shape: "round", tip: 0 } };
+	const line = lineThrough(f);
+	expect(line[line.length >> 1][1]).toBeCloseTo(-8, 1);
+	expect(lineFrames(f, [0.5])[0].o[1]).toBeCloseTo(-8, 1);
+	expect(lineThrough(LINE)[10][1]).toBeCloseTo(0);
+	// A point put on it is one of the line's own, before it hangs.
+	const { shape } = pointAdded(f, 24);
+	expect(shape.type === "path" && shape.pts[2].p[1]).toBeCloseTo(0);
 });
 
 it("a slider goes by how many times larger, to figures a person would type", () => {

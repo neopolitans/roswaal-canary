@@ -90,6 +90,10 @@ describe("the brush in hand", () => {
 		expect(recent.brushes.map(({ id }) => id)).toEqual(["silk", "braid"]);
 		expect([liked.name, liked.brushes[0].id]).toEqual(["Favourites", "curls"]);
 		expect(next.find("brai").map(({ id }) => id)).toContain("braid");
+		// Every word counts, in whatever of its words it is.
+		const tagged = OWN_SETS.flatMap(({ brushes }) => brushes).find(({ tags }) => tags?.length);
+		if (!tagged?.tags) throw new Error("some have words of their own");
+		expect(next.find(`${tagged.tags[0]} ${tagged.name}`)[0].id).toBe(tagged.id);
 		expect(next.find(OWN_SETS[1].name).length).toBeGreaterThanOrEqual(OWN_SETS[1].brushes.length);
 		expect(next.find("no such brush")).toEqual([]);
 		next.like("curls");

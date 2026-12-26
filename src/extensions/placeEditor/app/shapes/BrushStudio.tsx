@@ -178,7 +178,7 @@ export function BrushStudio({ session, state }: { session: ShapesSession; state:
 		Strands: () => numbers(STYLE_ROWS.Strands),
 	};
 	return (
-		<div className="shapes-panel shapes-studio">
+		<div className="shapes-studio">
 			<BrushName session={session} line={line} brush={brush} />
 			<Strip state={state} line={line} back={session.back()} />
 			<div className="shapes-groups" role="tablist" aria-label="Settings">
@@ -198,7 +198,7 @@ export function BrushStudio({ session, state }: { session: ShapesSession; state:
 					</button>
 				))}
 			</div>
-			{groups[group]()}
+			<div className="shapes-panel shapes-body">{groups[group]()}</div>
 			<Keep session={session} line={line} brush={brush} />
 		</div>
 	);

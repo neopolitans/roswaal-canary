@@ -36,9 +36,16 @@ const SIZES = [0.01, 100] as const;
 
 /** Lines are drawn with these. Water has tools of its own. */
 const isLine = (brush: AnyBrush): brush is Brush => !brush.kind;
-export const OWN_SETS: readonly { name: string; brushes: readonly Brush[] }[] = OWN_BRUSHES.map(
-	({ name, brushes }) => ({ name: name ?? "", brushes: brushes.filter(isLine) }),
-).filter(({ brushes }) => brushes.length > 0);
+export const OWN_SETS: readonly {
+	name: string;
+	/** Words they are found by. */
+	tags: readonly string[];
+	brushes: readonly Brush[];
+}[] = OWN_BRUSHES.map(({ name = "", tags = [], brushes }) => ({
+	name,
+	tags,
+	brushes: brushes.filter(isLine),
+})).filter(({ brushes }) => brushes.length > 0);
 const OWN = new Map(OWN_SETS.flatMap(({ brushes }) => brushes.map((one) => [one.id, one])));
 
 const RECENTS = "Recent";
@@ -120,16 +127,23 @@ export class BrushHand {
 		].filter(({ brushes }) => brushes.length > 0);
 	}
 
-	/** Those whose name, set or note has `text` in it. */
+	/** Those that every word of `text` is said of: by name, words of their own, their set or their note. Those so named come first. */
 	find(text: string): readonly Brush[] {
-		const wanted = text.trim().toLowerCase();
-		const found = new Map<string, Brush>();
-		for (const { name, brushes } of this.sets)
-			for (const one of brushes) {
-				const said = [one.name, one.note ?? "", name === RECENTS || name === LIKED ? "" : name];
-				if (said.join(" ").toLowerCase().includes(wanted)) found.set(one.id, one);
-			}
-		return [...found.values()];
+		const wanted = text.toLowerCase().split(/\s+/).filter(Boolean);
+		const found = new Map<string, { one: Brush; named: boolean }>();
+		const look = (one: Brush, set: readonly string[]) => {
+			const name = one.name.toLowerCase();
+			const said = [name, ...(one.tags ?? []), ...set, one.note ?? ""].join(" ").toLowerCase();
+			if (!wanted.every((word) => said.includes(word)) || found.has(one.id)) return;
+			found.set(one.id, { one, named: wanted.some((word) => name.includes(word)) });
+		};
+		for (const { name, tags, brushes } of OWN_SETS)
+			for (const one of brushes) look(this.saved(one.id) ?? one, [name, ...tags]);
+		for (const one of this.mine) look(one, [MINE]);
+		const all = [...found.values()];
+		return [...all.filter(({ named }) => named), ...all.filter(({ named }) => !named)].map(
+			({ one }) => one,
+		);
 	}
 
 	isLiked(id: string): boolean {

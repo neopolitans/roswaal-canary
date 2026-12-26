@@ -30,7 +30,7 @@ import type { ViewportController } from "../viewport/controller.js";
 import { addBrushes, BrushLibrary, brushTexts } from "./BrushLibrary.jsx";
 import { BrushPicture } from "./BrushPicture.jsx";
 import { BrushStudio } from "./BrushStudio.jsx";
-import type { Follow } from "./drawing.js";
+import { type Follow, isForAir } from "./drawing.js";
 import { keyFor, type ShapeKey } from "./gestures.js";
 import { levelOf } from "./picking.js";
 import { type CardPlace, keepCard, keptCard, ShapesCard } from "./ShapesCard.jsx";
@@ -567,7 +567,11 @@ function ToolRow({
 	);
 	if (tool === "rub" || looking) return null;
 	if (tool === "draw") {
-		const [label, title, next] = FOLLOW[state.follow];
+		const [says, does, next] = FOLLOW[state.follow];
+		// A brush for the air lies on nothing unless it is told to.
+		const hangs = state.follow === "auto" && isForAir(state.brush);
+		const label = hangs ? "Hangs" : says;
+		const title = hangs ? "From what it begins on to what it ends on" : does;
 		return row("Drawing", [
 			chip(null, label, () => session.setFollow(next), { title }),
 			chip("shapesLoop", "Loop", () => session.loop(!state.looping), {

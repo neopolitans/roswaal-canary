@@ -372,7 +372,7 @@ const CHECKS_EVERY_EDIT = false;
 
 /**
  * The routes that save something of the project's own -- its graphs, maps,
- * packs, files, settings or place -- after which `roswaal.json` records this
+ * packs, files, sketches, settings or place -- after which `roswaal.json` records this
  * build (`savedWith`).
  *
  * Not compiling, whose output any Roswaal can write again: a project compiled
@@ -387,6 +387,7 @@ export const SAVES_PROJECT: ReadonlySet<string> = new Set([
 	"POST /place/new",
 	"POST /place/import",
 	"POST /place/extract",
+	"PUT /place/sketches",
 	"POST /model/add",
 	"PUT /luaurc",
 	"POST /wally/zip",

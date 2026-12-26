@@ -104,9 +104,10 @@ let through = new Float64Array(0);
 let facing = new Float64Array(0);
 let going = new Float64Array(0);
 /** How far each piece of a strand is turned about the line. */
-let rolls = new Float64Array(0);
+let spins = new Float64Array(0);
 /** How far along its line each joint is. */
 let steps = new Float64Array(0);
+const spot = new Float64Array(3);
 const never = () => false;
 
 const dot = (A: Float64Array, a: number, B: Float64Array, b: number): number =>
@@ -317,8 +318,15 @@ function readings(f: PathShape, loop: boolean) {
 	const width = round(curves.width);
 	const tip = round(curves.tip);
 	const thick = round(curves.thick);
-	const press = ends(f.pts.map((q) => q.w ?? 1));
-	const leans = ends(f.pts.map((q) => q.t ?? 0));
+	/** What each point has of its own; undefined where none does. */
+	const own = (key: "w" | "t" | "roll" | "lean" | "thick", none: number) =>
+		f.pts.some((q) => q[key] !== undefined) ? ends(f.pts.map((q) => q[key] ?? none)) : undefined;
+	const press = own("w", 1);
+	const leans = own("t", 0);
+	const rolls = own("roll", 0);
+	const tips = own("lean", 0);
+	const thicks = own("thick", 1);
+	const mine = press ?? leans ?? rolls ?? tips ?? thicks;
 	const last = loop ? s.w0 : s.w2;
 	const wide = [s.w0, s.w1, s.w1 * 0.92 + last * 0.08, last];
 	const turn = (at: number, luck: number) =>
@@ -329,45 +337,75 @@ function readings(f: PathShape, loop: boolean) {
 	const whole = s.shape === "rope" ? 90 : 360;
 	const over = loop ? turn(1, 0.5) - turn(0, 0.5) : 0;
 	const mend = loop ? Math.round(over / whole) * whole - over : 0;
+	/** Where `g` along the whole line is among its points: at one of them, what that has is had whole. */
+	const pointAt = (g: number) => {
+		if (!mine) return 0;
+		if (g >= 1) return 1;
+		base.at(g, spot, 0);
+		return base.through;
+	};
 	return {
 		/** `at` along the strand, `g` along the whole line: a lock may stop short of its end. */
 		width: (at: number, g: number, luck: number) =>
-			Math.max(0.06, (width ? valueAt(width, at, luck) : ease(wide, at)) * ease(press, g)),
+			Math.max(
+				0.06,
+				(width ? valueAt(width, at, luck) : ease(wide, at)) * (press ? ease(press, pointAt(g)) : 1),
+			),
 		/**
 		 * Every piece of `to` at once, `at` known: its width, its tip and its
-		 * thickness, and in `rolls` how far it is turned about the line.
+		 * thickness, and in `spins` how far it is turned about the line.
 		 */
 		pieces: (to: Strand, short: number, part: number, set: number, lean: number) => {
 			for (let i = 0; i < to.count; i++) {
 				const at = to.at[i];
-				const g = at * short;
+				const p = pointAt(at * short);
 				const z = set + i;
 				to.width[i] =
 					Math.max(
 						0.06,
-						(width ? valueAt(width, at, chance(z, 33)) : ease(wide, at)) * ease(press, g),
+						(width ? valueAt(width, at, chance(z, 33)) : ease(wide, at)) *
+							(press ? ease(press, p) : 1),
 					) * part;
-				to.tip[i] = ((tip ? valueAt(tip, at, chance(z, 32)) : s.tip) + ease(leans, g) * 35) * RAD;
-				to.thick[i] = thick ? Math.max(0.05, valueAt(thick, at, chance(z, 34))) : s.thick;
-				rolls[i] = (turn(at, chance(z, 31)) + mend * at + lean) * RAD;
+				to.tip[i] =
+					((tip ? valueAt(tip, at, chance(z, 32)) : s.tip) +
+						(leans ? ease(leans, p) * 35 : 0) +
+						(tips ? ease(tips, p) : 0)) *
+					RAD;
+				to.thick[i] =
+					(thick ? Math.max(0.05, valueAt(thick, at, chance(z, 34))) : s.thick) *
+					(thicks ? ease(thicks, p) : 1);
+				spins[i] =
+					(turn(at, chance(z, 31)) + mend * at + lean + (rolls ? ease(rolls, p) : 0)) * RAD;
 			}
 		},
+		/** How far the first line is turned about itself `g` along it, and how far it is tipped, chance left out: degrees. */
+		turned: (g: number) => turn(g, 0.5) + mend * g + (rolls ? ease(rolls, pointAt(g)) : 0),
+		tipped: (g: number) =>
+			(tip ? valueAt(tip, g, 0.5) : s.tip) +
+			(leans ? ease(leans, pointAt(g)) * 35 : 0) +
+			(tips ? ease(tips, pointAt(g)) : 0),
 	};
 }
 type Readings = ReturnType<typeof readings>;
 
-/** Lays each strand of `f` in `strand` in turn, and calls `each` when it is there. */
-function layStrands(f: PathShape, each: (s: Strand) => void): void {
-	const { s, pts } = f;
-	const loop = !!f.closed && pts.length > 2;
-	if (pts.length < 2) return;
+/** Draws `base` through the points of `f`; whether that is long enough to lay anything along. */
+function layBase({ pts }: PathShape, loop: boolean): boolean {
+	if (pts.length < 2) return false;
 	if (through.length < Math.max(31, pts.length) * 3)
 		through = new Float64Array(Math.max(31, pts.length) * 3);
 	pts.forEach((q, i) => {
 		through.set(q.p, i * 3);
 	});
 	base.smooth(through, pts.length, (i) => !!pts[i].sharp, loop);
-	if (base.length < 0.2) return;
+	return base.length >= 0.2;
+}
+
+/** Lays each strand of `f` in `strand` in turn, and calls `each` when it is there. */
+function layStrands(f: PathShape, each: (s: Strand) => void): void {
+	const { s } = f;
+	const pts = f.pts;
+	const loop = !!f.closed && pts.length > 2;
+	if (!layBase(f, loop)) return;
 	const m = carryFrame(f, loop);
 	const read = readings(f, loop);
 	const locks = Math.max(1, Math.round(s.locks));
@@ -485,9 +523,9 @@ function layPieces(
 	lean: number,
 ): void {
 	strand.room(count);
-	if (rolls.length <= count) {
-		rolls = new Float64Array(Math.ceil(count * 1.5) + 1);
-		steps = new Float64Array(rolls.length);
+	if (spins.length <= count) {
+		spins = new Float64Array(Math.ceil(count * 1.5) + 1);
+		steps = new Float64Array(spins.length);
 	}
 	strand.count = count;
 	stepsOn(line.corners, count, steps);
@@ -504,7 +542,7 @@ function layPieces(
 	read.pieces(strand, short, part, set, lean);
 	for (let i = 0; i < count; i++) {
 		const v = i * 3;
-		if (rolls[i] !== 0) spin(out, v, along, v, rolls[i]);
+		if (spins[i] !== 0) spin(out, v, along, v, spins[i]);
 		cross(along, v, out, v, across, v);
 		unit(across, v);
 	}
@@ -894,8 +932,6 @@ export interface LaidStrand {
 	length: number[];
 }
 
-const spot = new Float64Array(3);
-
 export function pathStrands(f: PathShape): LaidStrand[] {
 	const all: LaidStrand[] = [];
 	const three = (A: Float64Array, at: number) => [A[at], A[at + 1], A[at + 2]];
@@ -933,4 +969,38 @@ export function pathStrands(f: PathShape): LaidStrand[] {
 		});
 	});
 	return all;
+}
+
+/** A point of a path as its handles need it, in the path's own space: where it is, and the ways across, out of and along what is drawn there. */
+export interface PointFrame {
+	p: number[];
+	across: number[];
+	out: number[];
+	along: number[];
+	/** Degrees its pieces are tipped up from the line. */
+	tip: number;
+}
+
+/** Each point of `f`, in order. None for a path too short to be one. */
+export function pathPointFrames(f: PathShape): PointFrame[] {
+	const loop = !!f.closed && f.pts.length > 2;
+	if (!layBase(f, loop)) return [];
+	const m = carryFrame(f, loop);
+	const read = readings(f, loop);
+	const spans = loop ? f.pts.length : f.pts.length - 1;
+	return f.pts.map(({ p }, i) => {
+		const g = base.shareOf(i / spans);
+		wayAt(base, g, 0.004, W, 0);
+		faceAt(m, g, W, 3);
+		square(W, 3, W, 0);
+		spin(W, 3, W, 0, read.turned(g) * RAD);
+		cross(W, 0, W, 3, W, 6);
+		return {
+			p: [...p],
+			across: [W[6], W[7], W[8]],
+			out: [W[3], W[4], W[5]],
+			along: [W[0], W[1], W[2]],
+			tip: read.tipped(g),
+		};
+	});
 }

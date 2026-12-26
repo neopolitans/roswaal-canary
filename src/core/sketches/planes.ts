@@ -1237,6 +1237,21 @@ export class Planes {
 		this.plane = plane;
 		return plane;
 	}
+	/** That flat through another place, chosen by hand: what is drawn next is on it. */
+	moved(plane: Plane, to: Vec): void {
+		this.writing = this.beside = null;
+		const { view: from } = this;
+		this.plane = {
+			...plane,
+			o: to,
+			held: true,
+			chosen: true,
+			used: false,
+			wall: false,
+			skin: false,
+			from,
+		};
+	}
 	/** It is found by what is drawn again. */
 	free(): void {
 		if (this.plane)

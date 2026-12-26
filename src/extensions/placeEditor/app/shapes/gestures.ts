@@ -27,6 +27,8 @@ export type ShapeKey =
 	| "brush"
 	| "colour"
 	| "loop"
+	| "grid"
+	| "square"
 	| "bare"
 	| "narrower"
 	| "wider"
@@ -46,7 +48,7 @@ export interface Gesture<Key extends string = ShapeKey, Tool extends string = Sc
 	/** Each does it by itself: they are not pressed together. */
 	each?: boolean;
 	/** And what is done with it, where a key alone does nothing. */
-	beside?: "drag" | "tap" | "pen button" | "let go";
+	beside?: "drag" | "tap" | "pen button" | "let go" | "scroll";
 	/** What it does, in a word or two. */
 	does: string;
 	/** The one it is of; none, all of them. */
@@ -65,13 +67,16 @@ export const GESTURES: readonly Gesture[] = [
 	{ keys: ["2"], does: "Move", key: "move" },
 	{ keys: ["3"], does: "Rotate", key: "turn" },
 	{ keys: ["4"], does: "Scale", key: "size" },
-	{ keys: ["P"], does: "Pivot", key: "pivot" },
+	{ keys: ["P"], does: "Pivot, or the grid another way", key: "pivot" },
 	{ keys: ["5"], does: "Draw", key: "draw" },
 	{ keys: ["X"], does: "Rub out", key: "rub" },
 	{ keys: ["V"], does: "Turn the view with any drag", key: "look" },
 	{ keys: ["B"], does: "Brushes", key: "brush" },
 	{ keys: ["C"], does: "Colours", key: "colour" },
 	{ keys: ["L"], does: "Loop", key: "loop", tool: "draw" },
+	{ keys: ["G"], does: "Grid", key: "grid", tool: "draw" },
+	{ keys: ["G"], beside: "scroll", does: "Move the grid", tool: "draw" },
+	{ keys: ["O"], does: "Look square at the grid", key: "square", tool: "draw" },
 	{ keys: ["H"], does: "Hide the tools", key: "bare" },
 	{ keys: ["["], does: "Narrower", key: "narrower" },
 	{ keys: ["]"], does: "Wider", key: "wider" },
@@ -171,6 +176,7 @@ export function shownOf<K extends string, T extends string>(
 	const drag: Record<NonNullable<Gesture["beside"]>, Act | null> = {
 		drag: ask.hand === "touch" ? null : "drag",
 		tap: "click",
+		scroll: ask.hand === "touch" ? null : "scroll",
 		"let go": ask.hand === "touch" ? null : "letGo",
 		"pen button": ask.hand === "touch" ? null : "rightDrag",
 	};
@@ -192,7 +198,9 @@ export function shownOf<K extends string, T extends string>(
 			caps.push({ act });
 		}
 		const own = key !== undefined && first.includes(key);
-		out.push({ mods, caps, say: does, ...(beside || own ? {} : { quiet: true }) });
+		// What needs a letter held as well is no first thing to know.
+		const known = beside && beside !== "scroll";
+		out.push({ mods, caps, say: does, ...(known || own ? {} : { quiet: true }) });
 	}
 	const rank = (g: Shown) => (g.quiet ? 2 : g.mods.length > 0 ? 1 : 0);
 	return out.sort((a, b) => rank(a) - rank(b));

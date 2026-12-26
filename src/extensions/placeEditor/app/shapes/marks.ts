@@ -11,7 +11,7 @@ import type { FlowShape } from "../../../../core/flow/recipe.js";
 import { gizmoCss, shownGizmos } from "../../gizmoColours.js";
 import type { ViewShot } from "../viewport/marquee.js";
 import { edgePlace, type Grip, sameGrip } from "./grips.js";
-import { DARK, Overlay } from "./overlay.js";
+import { DARK, Overlay, type SheetSeen } from "./overlay.js";
 import {
 	drawnRing,
 	isLined,
@@ -40,6 +40,8 @@ export interface Marked {
 	lines: { picked?: FlowShape; over?: FlowShape };
 	/** What an undo or a redo was of, whether it is gone now, and how much is left of its moment, 1 to 0. */
 	flash: { shapes: readonly FlowShape[]; gone: boolean; left: number } | null;
+	/** The grid, round the hand. */
+	grid: SheetSeen | null;
 	/** How full the ring round a pen kept still is, 0 to 1; `wide`: round a finger. */
 	still: { x: number; y: number; full: number; wide: boolean } | null;
 	/** The rubber: where it is from the canvas's corner, and half of how far across. And the shapes that go once it is lifted. */
@@ -74,11 +76,12 @@ export class Marks extends Overlay {
 		this.line.n = 0;
 		const { picked, over } = what?.lines ?? {};
 		if (!view || !shot || !what) return this.clear();
-		const { shape, round, flash, still, spots, rub, lit } = what;
-		if (!(shape || round || flash || still || spots || picked || over || rub || lit.length))
+		const { shape, round, flash, still, spots, rub, lit, grid } = what;
+		if (!(grid || shape || round || flash || still || spots || picked || over || rub || lit.length))
 			return this.clear();
 		const pen = this.over(view, shot);
 		if (!pen) return;
+		if (grid) this.drawSheet(pen, shot, grid);
 		if (over && over !== picked) this.drawLines(pen, [over], 0.6, 2.4);
 		if (picked) this.drawLines(pen, [picked], 1, 2.6);
 		if (shape && what.target) this.drawShape(pen, shape, what.target, what);

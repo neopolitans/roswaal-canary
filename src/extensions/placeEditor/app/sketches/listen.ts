@@ -2,7 +2,7 @@
 
 import { listenKeys } from "../shapes/listen.js";
 import { sketchKey } from "./gestures.js";
-import { DRAWN_ON, type SketchSession } from "./session.js";
+import type { SketchSession } from "./session.js";
 
 /** A key's share of a size each time it is heard. */
 const LARGER = 1.12;
@@ -19,9 +19,8 @@ export function listenSketchKeys(session: SketchSession): () => void {
 		highlight: once(() => session.take("highlight")),
 		wash: once(() => session.take("wash")),
 		rub: once(() => session.take("rub")),
-		on: once(() =>
-			session.drawOn(DRAWN_ON[(DRAWN_ON.indexOf(getState().on) + 1) % DRAWN_ON.length]),
-		),
+		// Held in 3D, a scroll moves the flat: what it does by itself waits until it is let go.
+		on: once(() => (getState().on === "air" ? session.grid.hold(true) : session.drawOnNext())),
 		flat: once(() => session.turnFlat()),
 		square: once(() => session.lookSquare()),
 		hidden: once(() => session.hide(!getState().hidden)),

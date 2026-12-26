@@ -100,6 +100,7 @@ function open(text: string | null = null, on: DrawnOn = "paper") {
 		letGo: () => undefined,
 		give: () => undefined,
 		onStick: () => false,
+		snap: () => 0,
 	};
 	const session = new SketchSession(book, host);
 	// Its overlay is a canvas of the page's.
@@ -353,12 +354,38 @@ describe("a line in the air", () => {
 		await draw(on, across(300, 420, 560));
 		on.session.turnFlat();
 		while (on.session.getState().flat?.name !== "Level") on.session.turnFlat();
-		expect(on.session.getState().flat).toEqual({ name: "Level", chosen: true, moves: true });
+		expect(on.session.getState().flat).toMatchObject({
+			name: "Level",
+			chosen: true,
+			moves: true,
+		});
 		on.session.moveLast();
 		expect(Math.abs(linesOf(on)[0].lies?.out[1] ?? 0)).toBe(1);
 		expect(on.session.getState().flat?.moves).toBe(false);
 		on.session.freeFlat();
 		expect(on.session.getState().flat?.chosen).toBe(false);
+	});
+	it("is moved by a scroll while G is held, and by itself G goes on to the next way of drawing", async () => {
+		const on = open(null, "air");
+		await draw(on, across(300, 420, 560));
+		const far = () => on.session.getState().flat?.far ?? 0;
+		const was = far();
+		on.session.grid.hold(true);
+		on.session.grid.push(4);
+		on.session.grid.hold(false);
+		expect(on.session.getState()).toMatchObject({ on: "air", flat: { chosen: true } });
+		expect(far() / was).toBeCloseTo(1.06 ** 4, 2);
+		on.session.setFar(20);
+		expect(far()).toBeCloseTo(20);
+		// What is drawn next is on it.
+		await draw(on, across(500, 420, 560));
+		const { points } = linesOf(on)[1];
+		const { eye } = see;
+		const last = [0, 1, 2].map((k) => points[points.length - POINT + k] - eye[k]);
+		expect(Math.hypot(...last)).toBeCloseTo(20, 0);
+		on.session.grid.hold(true);
+		on.session.grid.hold(false);
+		expect(on.session.getState().on).toBe("note");
 	});
 	it("is looked square at", async () => {
 		const on = open(null, "air");

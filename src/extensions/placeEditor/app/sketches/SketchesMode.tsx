@@ -12,6 +12,7 @@ import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { useMedia } from "../../../../app/Popout.jsx";
 import { FINGER, KeyMark, PHONE, useAlone, useHand } from "../shapes/alone.jsx";
+import { GridFar } from "../shapes/GridFar.jsx";
 import { RUBBERS } from "../shapes/rubHand.js";
 import { PenSettings } from "../shapes/ShapesPanel.jsx";
 import { SizeSlider } from "../shapes/SideSliders.jsx";
@@ -401,6 +402,7 @@ function ToolRow({
 						on: flat.chosen,
 						keys: "flat",
 					})}
+					<GridFar far={flat.far} onFar={(to) => session.setFar(to)} />
 					{flat.moves &&
 						chip("Move last line", "Put the last line on this plane", () => session.moveLast())}
 					{flat.chosen &&

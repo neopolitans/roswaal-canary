@@ -35,6 +35,7 @@ import { BrushPicture } from "./BrushPicture.jsx";
 import { BrushStudio } from "./BrushStudio.jsx";
 import { isLine } from "./brushHand.js";
 import { type Follow, isForAir } from "./drawing.js";
+import { GridFar } from "./GridFar.jsx";
 import { keyFor, type ShapeKey } from "./gestures.js";
 import { levelOf } from "./picking.js";
 import { type CardPlace, keepCard, keptCard, ShapesCard } from "./ShapesCard.jsx";
@@ -579,6 +580,24 @@ function ToolRow({
 			chip(null, "As drawn", () => session.tidyUndo(), { title: "The line as you drew it" }),
 		]);
 	};
+	/** While the grid is out: the way it faces, how far off it is, and back to where a line would be by itself. */
+	const gridRow = () => {
+		if (!state.grid) return null;
+		const { name, put, far, square } = state.grid;
+		return row("The grid", [
+			chip(null, name, () => session.turnGrid(), { on: put, title: "The next way it faces (P)" }),
+			<GridFar key="far" far={far} onFar={(to) => session.grid.setFar(to)} />,
+			chip(null, square ? "Back" : "Square on", () => session.squareGrid(), {
+				on: square,
+				title: square ? "Where you were" : "Look square at it",
+				key: "square",
+			}),
+			put &&
+				chip(null, "Automatic", () => session.grid.free(), {
+					title: "Wherever a line would be by itself",
+				}),
+		]);
+	};
 	/** For a moment after a line went over a post or a beam: how it goes by that. */
 	const roundRow = () =>
 		state.round &&
@@ -602,6 +621,11 @@ function ToolRow({
 					title: "Tie a loop round what is tapped next",
 					key: "loop",
 				}),
+			chip(null, "Grid", () => session.grid.set(!state.grid), {
+				on: state.grid !== null,
+				title: "The flat a line is drawn on. Hold G and scroll to move it",
+				key: "grid",
+			}),
 			chip("shapesRings", "Rings", () => session.addRings(), {
 				title: "Add rings, for a skirt, a vase or a dome",
 			}),
@@ -613,6 +637,7 @@ function ToolRow({
 		return (
 			<>
 				{ways}
+				{gridRow()}
 				{shapeRow() ?? roundRow()}
 			</>
 		);

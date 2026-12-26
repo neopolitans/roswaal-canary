@@ -13,7 +13,13 @@ import { perfected } from "../../../../core/flow/tidy/shapes.js";
 import { Built, type BuiltBlock } from "../../../../core/sketches/built.js";
 import { withLayer, withLinesOf } from "../../../../core/sketches/layers.js";
 import { JOINT } from "../../../../core/sketches/line.js";
-import { type PlaceView, Planes, planeName, relaid } from "../../../../core/sketches/planes.js";
+import {
+	type PlaceView,
+	type Plane,
+	Planes,
+	planeName,
+	relaid,
+} from "../../../../core/sketches/planes.js";
 import type { OnPage } from "../../../../core/sketches/rubLine.js";
 import {
 	changedPage,
@@ -36,6 +42,8 @@ import {
 	withoutPage,
 	withPage,
 } from "../../../../core/sketches/sketch.js";
+import type { Sheet } from "../shapes/drawing.js";
+import { type Along, farOf, pushed, sheetAt } from "../shapes/grid.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "../shapes/hands.js";
 import { deafWords, keepPen, keptPen, penSeen } from "../shapes/pen.js";
 import {
@@ -106,6 +114,8 @@ export interface SketchHost
 	blocks(): readonly BuiltBlock[];
 	/** The camera goes there in a moment; answers where it was. */
 	fly(to: SketchPose): SketchPose;
+	/** The step of the snap, studs; 0 for none. */
+	snap(): number;
 	/** The session is over. */
 	over(): void;
 }
@@ -132,7 +142,8 @@ export interface SketchState {
 	page: number;
 	hidden: boolean;
 	/** The flat the next line in the air lies on, where there is one; `moves`: the last line could be put on it. */
-	flat: { name: string; chosen: boolean; moves: boolean } | null;
+	/** The flat drawn on, and how far off it is where the hand is, studs. */
+	flat: { name: string; chosen: boolean; moves: boolean; far: number | null } | null;
 	/** The camera stands square to a paper, or to that flat. */
 	square: boolean;
 	/** The next tap puts a paper on what is tapped. */
@@ -542,6 +553,7 @@ export class SketchSession {
 			const was = stroke.line.isClean;
 			stroke.line.even = e.shiftKey || this.beside;
 			stroke.line.hear(e);
+			this.spot = { x: e.clientX, y: e.clientY };
 			if (was && !stroke.line.isClean) this.said = null;
 		}
 		this.host.redrawLine();
@@ -761,12 +773,16 @@ export class SketchSession {
 		return this.book.layerOf(page).lines.at(-1) ?? null;
 	}
 
+	/** How far apart the lines of a flat are where a snap has a say. */
+	private get cell(): number | undefined {
+		return this.host.snap() || undefined;
+	}
 	private flatNow(): SketchState["flat"] {
 		const { plane } = this.planes;
 		if (this.on !== "air" || !plane) return null;
 		const last = this.lastAir();
 		const moves = plane.chosen && !!last?.lies && Math.abs(dot(last.lies.out, plane.n)) < 0.999;
-		return { name: planeName(plane), chosen: plane.chosen, moves };
+		return { name: planeName(plane), chosen: plane.chosen, moves, far: this.flatFar(plane) };
 	}
 
 	/** The next flat there is: for the line in hand, or for those to come. */
@@ -807,6 +823,55 @@ export class SketchSession {
 		this.change(() => this.eachLine(page.id, (line) => (line === last ? next : line)));
 	}
 
+	/** Where on the page the hand last was, or the middle of the view. */
+	private spot: { x: number; y: number } | null = null;
+	private along(): (Along & { x: number; y: number }) | null {
+		const box = this.host.canvas()?.getBoundingClientRect();
+		if (!box) return null;
+		const at = this.spot ?? { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+		return { ...at, eye: this.host.look().eye, dir: this.host.ray(at.x, at.y) };
+	}
+	private flatFar(plane: Pick<Plane, "o" | "n">): number | null {
+		const along = this.along();
+		return along && farOf({ p: plane.o, n: plane.n }, along);
+	}
+	/** The flat put elsewhere by `how`, and kept to. */
+	private moveFlat(how: (sheet: Sheet, along: Along) => Sheet): void {
+		const along = this.along();
+		if (this.on !== "air" || this.stroke || !along || !this.lookAir()) return;
+		const { planes } = this;
+		const { plane } = planes.plane?.chosen ? planes : planes.guess(along.x, along.y, 0, undefined);
+		if (!plane) return;
+		planes.moved(plane, how({ p: plane.o, n: plane.n }, along).p);
+		this.guided = null;
+		this.tell();
+		this.host.redrawLine();
+	}
+	/** The flat so far off where the hand is, studs. */
+	setFar(far: number): void {
+		this.moveFlat((sheet, along) => sheetAt(sheet, along, far, this.host.snap()));
+	}
+	/** G held: a scroll moves the flat. Let go with nothing done, it is the key that goes on to the next of what is drawn on. */
+	private gridKey: { used: boolean } | null = null;
+	readonly grid = ((session: SketchSession) => ({
+		get holds(): boolean {
+			return session.gridKey !== null;
+		},
+		hold(on: boolean): void {
+			const key = session.gridKey;
+			session.gridKey = on ? (key ?? { used: false }) : null;
+			if (!on && key && !key.used) session.drawOnNext();
+		},
+		push(steps: number): void {
+			if (session.gridKey) session.gridKey.used = true;
+			session.moveFlat((sheet, along) => pushed(sheet, along, steps, session.host.snap()));
+		},
+	}))(this);
+	/** What is drawn on, the next of them. */
+	drawOnNext(): void {
+		this.drawOn(DRAWN_ON[(DRAWN_ON.indexOf(this.on) + 1) % DRAWN_ON.length]);
+	}
+
 	private guided: { key: string; guide: ReturnType<Planes["guess"]> } | null = null;
 	/** Where the hand is, the flat it draws on there, and what the line begins and ends on. */
 	private guide(): SketchMarked["guide"] {
@@ -819,7 +884,8 @@ export class SketchSession {
 			const [x, y] = this.onCanvas(last.x, last.y);
 			const at = this.planes.under(air.laid.plane, last.x, last.y);
 			const touched = [air.laid.start, air.laid.end].flatMap((one) => (one ? [one] : []));
-			return { x, y, at, plane: air.laid.plane, light: 0.5, touched };
+			const far = air.laid.plane.wall ? null : this.flatFar(air.laid.plane);
+			return { x, y, at, plane: air.laid.plane, light: 0.5, touched, far, cell: this.cell };
 		}
 		// Not until what is seen is known: it would leap once it is.
 		if (!hovered || !this.deep || !this.lookAir()) return null;
@@ -831,7 +897,8 @@ export class SketchSession {
 		const { plane, start } = this.guided.guide;
 		if (!plane) return null;
 		const at = this.planes.under(plane, x, y);
-		return { ...hovered, at, plane, light: 1, touched: start ? [start] : [] };
+		const far = start || plane.wall ? null : this.flatFar(plane);
+		return { ...hovered, at, plane, light: 1, touched: start ? [start] : [], far, cell: this.cell };
 	}
 
 	// -- a line kept still, made clean ------------------------------------------------------------------
@@ -1246,6 +1313,7 @@ export class SketchSession {
 	private hovered: Hover | null = null;
 	private hover(at: Hover | null): void {
 		if (!at && !this.hovered) return;
+		if (at) this.spot = { x: at.x, y: at.y };
 		const [x, y] = at ? this.onCanvas(at.x, at.y) : [0, 0];
 		this.hovered = at && { x, y, pen: at.pen };
 		if (!this.rub)

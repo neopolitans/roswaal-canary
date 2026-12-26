@@ -4135,6 +4135,7 @@ export class ViewportController {
 				return placeTerrainHit(stamp, eye, dir, most);
 			},
 			around: (id) => this.rowsUnder([this.clickTarget(id, "top")]),
+			fly: (to) => this.flyTo(to),
 			make: async (made) => {
 				const { stamp } = this.place ?? {};
 				if (!stamp) return false;
@@ -4371,6 +4372,7 @@ export class ViewportController {
 				return this.place && shot ? seenBlocks(this.place, shot) : [];
 			},
 			fly: (to) => this.flyTo(to),
+			snap: () => (this.state.snap.moveOn ? this.state.snap.move : 0),
 			over: () => this.endSketch(),
 		};
 		const session = new SketchSession(book, host);

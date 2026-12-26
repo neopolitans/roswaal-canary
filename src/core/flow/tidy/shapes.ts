@@ -85,6 +85,50 @@ export const isBox = (p: readonly Spot[], most: number): boolean =>
 	p.length === 4 &&
 	p.every((b, i) => Math.abs(corner(p[(i + 3) % 4], b, p[(i + 1) % 4]) - 90) < most);
 
+/** How often a line round some corners goes about itself: once round a triangle, twice round a star drawn in one go. */
+export function windings(p: readonly Spot[]): number {
+	const n = p.length;
+	const sum = p.reduce(
+		(all, q, i) => all + turned(way(p[(i + n - 1) % n], q), way(q, p[(i + 1) % n])),
+		0,
+	);
+	return Math.abs(Math.round(sum / TURN));
+}
+
+/** Whether corners go out and in by turns, each inner one bent the other way: a star of four points or more. */
+export function isStar(p: readonly Spot[]): boolean {
+	const n = p.length;
+	if (n < 8 || n % 2) return false;
+	const turns = p.map((q, i) => turned(way(p[(i + n - 1) % n], q), way(q, p[(i + 1) % n])));
+	const [even, odd] = [0, 1].map((k) => turns.filter((_, i) => i % 2 === k));
+	const bent = (out: readonly number[], in_: readonly number[]) =>
+		Math.min(...out) > 60 * RAD && Math.max(...in_) < -15 * RAD;
+	const back = (list: readonly number[]) => list.map((v) => -v);
+	return (
+		bent(even, odd) || bent(odd, even) || bent(back(even), back(odd)) || bent(back(odd), back(even))
+	);
+}
+
+/** A star with its points as long as each other and as far apart. */
+function evenStar(s: CleanPolygon): CleanPolygon {
+	const n = s.p.length;
+	const m = middle(s.p);
+	const area = s.p.reduce((sum, p, i) => sum + across(minus(p, m), minus(s.p[(i + 1) % n], m)), 0);
+	const turn = area > 0 ? 1 : -1;
+	const mean = [0, 1].map(
+		(k) => s.p.reduce((sum, p, i) => sum + (i % 2 === k ? far(p, m) : 0), 0) / (n / 2),
+	);
+	let sin = 0;
+	let cos = 0;
+	s.p.forEach((p, i) => {
+		const a = way(m, p) - (turn * i * TURN) / n;
+		sin += Math.sin(a);
+		cos += Math.cos(a);
+	});
+	const a = Math.atan2(sin, cos);
+	return { ...s, p: s.p.map((_, i) => round(m, mean[i % 2], a + (turn * i * TURN) / n)) };
+}
+
 /** What a person calls it. */
 export function cleanName(s: CleanShape): string {
 	switch (s.kind) {
@@ -105,6 +149,7 @@ export function cleanName(s: CleanShape): string {
 		const [wide, high] = sides(s.p);
 		return Math.abs(wide - high) < wide * 0.02 ? "Square" : "Rectangle";
 	}
+	if (isStar(s.p) || (n > 4 && windings(s.p) > 1)) return "Star";
 	return n === 3 ? "Triangle" : n === 5 ? "Pentagon" : n === 6 ? "Hexagon" : "Polygon";
 }
 
@@ -264,7 +309,8 @@ export function evenPolygon(s: CleanPolygon, ways = LIKES): CleanPolygon {
 	const m = middle(s.p);
 	const r = s.p.reduce((sum, p) => sum + far(p, m), 0) / n;
 	const area = s.p.reduce((sum, p, i) => sum + across(minus(p, m), minus(s.p[(i + 1) % n], m)), 0);
-	const turn = area > 0 ? 1 : -1;
+	const often = n > 4 ? Math.max(1, windings(s.p)) : 1;
+	const turn = (area > 0 ? 1 : -1) * often;
 	let sin = 0;
 	let cos = 0;
 	s.p.forEach((p, i) => {
@@ -273,6 +319,8 @@ export function evenPolygon(s: CleanPolygon, ways = LIKES): CleanPolygon {
 		cos += Math.cos(a);
 	});
 	let a = Math.atan2(sin, cos);
+	// One that crosses itself has no side to stand on.
+	if (often > 1) return { ...s, p: s.p.map((_, i) => round(m, r, a + (turn * i * TURN) / n)) };
 	const side = a + (turn * Math.PI) / n + ACROSS;
 	let off = 9;
 	for (const one of [...ways, ...ways.map((w) => w + ACROSS)])
@@ -309,7 +357,7 @@ export function perfected(s: CleanShape, ways = LIKES): CleanShape {
 			return { ...s, rx: r, ry: r, from: s.from + s.rot, rot: 0 };
 		}
 		case "polygon":
-			return evenPolygon(s, ways);
+			return isStar(s.p) ? evenStar(s) : evenPolygon(s, ways);
 		case "curve":
 			return s;
 	}

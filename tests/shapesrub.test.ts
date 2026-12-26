@@ -227,6 +227,31 @@ describe("rubbing out", () => {
 		expect(on.sculpture.shapes).toHaveLength(0);
 	});
 
+	it("opens a line that closes where it is crossed, and takes all of it at two taps", () => {
+		const { shape } = readRecipe({
+			...strokeOf(LINES[0].s),
+			closed: true,
+			pts: Array.from({ length: 10 }, (_, i) => {
+				const a = (i / 10) * Math.PI * 2;
+				return { p: [Math.cos(a) * 9, Math.sin(a) * 9, 0] };
+			}),
+		});
+		const on = open([shape as FlowShape]);
+		const [x, y] = FRONT.page([9, 0, 0]);
+		rub(on, [
+			[x - 40, y],
+			[x + 40, y],
+		]);
+		const [left, ...none] = on.sculpture.shapes as PathShape[];
+		expect(none).toHaveLength(0);
+		expect(left.closed).toBeUndefined();
+		expect(left.pts.length).toBeGreaterThan(6);
+		on.session.step("undo");
+		rub(on, [[x, y]]);
+		rub(on, [[x, y]]);
+		expect(on.sculpture.shapes).toHaveLength(0);
+	});
+
 	it("takes another shape once it is well over it, not where it only passes, and at a tap", () => {
 		const rings = firstRings([0, -4, 0], 1);
 		const on = open([rings]);

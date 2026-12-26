@@ -391,6 +391,7 @@ export class SketchSession {
 				ray: (x, y) => host.ray(x, y),
 				pixel: (2 * shot.tan) / shot.height,
 				deep: () => this.deep,
+				page: (p) => this.pageOf(p),
 				corner: (x, y) => this.onCanvas(x, y),
 			},
 			page.paper,
@@ -413,6 +414,17 @@ export class SketchSession {
 		this.untold = true;
 		this.draw([e]);
 		return true;
+	}
+
+	/** Where a place is on the page. */
+	private pageOf(p: V3): [number, number] {
+		const shot = this.host.shot();
+		const box = this.host.canvas()?.getBoundingClientRect();
+		if (!shot || !box) return [0, 0];
+		const { eye, forward, right, up, tan, width, height } = shot;
+		const d = sub(p, eye);
+		const k = height / 2 / tan / Math.max(1e-6, dot(d, forward));
+		return [box.left + width / 2 + dot(d, right) * k, box.top + height / 2 - dot(d, up) * k];
 	}
 
 	/** The paper under the hand; one that faces it where there is none yet; null where it is beside them all. */
@@ -698,7 +710,7 @@ export class SketchSession {
 			const { last } = stroke.line;
 			const [x, y] = this.onCanvas(last.x, last.y);
 			const at = this.planes.under(air.laid.plane, last.x, last.y);
-			const touched = [air.start, air.laid.end].flatMap((one) => (one ? [one] : []));
+			const touched = [air.laid.start, air.laid.end].flatMap((one) => (one ? [one] : []));
 			return { x, y, at, plane: air.laid.plane, light: 0.5, touched };
 		}
 		// Not until what is seen is known: it would leap once it is.

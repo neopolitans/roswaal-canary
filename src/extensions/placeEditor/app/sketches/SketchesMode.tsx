@@ -277,7 +277,7 @@ function Tool({
 	);
 }
 
-/** Under the tools: what it is drawn on; and for a moment after a line was made clean, what else it may be. */
+/** Under the tools: what it is drawn on, and what there is to do with that; or, for a moment after a line was made clean, what else it may be. */
 function ToolRow({
 	session,
 	state,
@@ -309,15 +309,6 @@ function ToolRow({
 		</button>
 	);
 	const { tidy, on, open, flat } = state;
-	if (tidy)
-		return (
-			<div className="shapes-row" role="toolbar" aria-label="The shape">
-				{chip(tidy.name, "What the line was made", () => undefined, { on: true })}
-				{tidy.also.map((other) => chip(other, `Make it that`, () => session.tidyTo(other)))}
-				{chip("Perfect", "Make it even (Shift while it is held)", () => session.tidyTo(null))}
-				{chip("As drawn", "The line as you drew it", () => session.tidyUndo())}
-			</div>
-		);
 	return (
 		<>
 			<div className="shapes-row" role="toolbar" aria-label="What it is drawn on">
@@ -339,7 +330,15 @@ function ToolRow({
 					on: open === "pen",
 				})}
 			</div>
-			{on === "air" && flat && (
+			{tidy && (
+				<div className="shapes-row" role="toolbar" aria-label="The shape">
+					{chip(tidy.name, "What the line was made", () => undefined, { on: true })}
+					{tidy.also.map((other) => chip(other, `Make it that`, () => session.tidyTo(other)))}
+					{chip("Perfect", "Make it even (Shift while it is held)", () => session.tidyTo(null))}
+					{chip("As drawn", "The line as you drew it", () => session.tidyUndo())}
+				</div>
+			)}
+			{!tidy && on === "air" && flat && (
 				<div className="shapes-row" role="toolbar" aria-label="The plane">
 					{chip(flat.name, "The next plane to draw on", () => session.turnFlat(), {
 						on: flat.chosen,
@@ -357,7 +356,7 @@ function ToolRow({
 					)}
 				</div>
 			)}
-			{on === "paper" && (
+			{!tidy && on === "paper" && (
 				<div className="shapes-row" role="toolbar" aria-label="Papers">
 					{chip("Papers", "Add a paper, or take one", onPapers, { on: open === "papers" })}
 					{chip(

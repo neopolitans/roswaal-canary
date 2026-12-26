@@ -551,7 +551,9 @@ function ToolRow({
 				}),
 			),
 		);
-	if (tool === "draw" && state.tidy) {
+	/** For a moment after a line was made clean: what else it may be. */
+	const shapeRow = () => {
+		if (!state.tidy) return null;
 		const { name, also, closed, edit } = state.tidy;
 		const even = chip(null, "Perfect", () => session.tidyTo(null), {
 			title: "Make it even (Shift while it is held)",
@@ -568,14 +570,14 @@ function ToolRow({
 			chip(null, "Edit points", () => session.tidyEdit(true)),
 			chip(null, "As drawn", () => session.tidyUndo(), { title: "The line as you drew it" }),
 		]);
-	}
+	};
 	if (tool === "draw") {
 		const [says, does, next] = FOLLOW[state.follow];
 		// A brush for the air lies on nothing unless it is told to.
 		const hangs = state.follow === "auto" && isLine(state.brush) && isForAir(state.brush);
 		const label = hangs ? "Hangs" : says;
 		const title = hangs ? "From what it begins on to what it ends on" : does;
-		return row("Drawing", [
+		const ways = row("Drawing", [
 			isLine(state.brush) && chip(null, label, () => session.setFollow(next), { title }),
 			isLine(state.brush) &&
 				chip("shapesLoop", "Loop", () => session.loop(!state.looping), {
@@ -591,6 +593,12 @@ function ToolRow({
 				title: "What of the pen is used, and how long to keep still for a clean shape",
 			}),
 		]);
+		return (
+			<>
+				{ways}
+				{shapeRow()}
+			</>
+		);
 	}
 	const level = levelOf(at);
 	const whole = level === "shape";

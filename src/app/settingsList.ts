@@ -120,9 +120,12 @@ export function openingPage(
 /** A page's settings under their headings, in the order they are drawn. */
 export interface ListedPage {
 	id: PageId;
-	note: string;
+	/** Under its title; the project's have a note of their own. */
+	note?: string;
 	groups: readonly {
 		title: string;
+		/** A line over its rows. */
+		note?: string;
 		settings: Readonly<Record<string, SettingWords>>;
 	}[];
 }
@@ -133,6 +136,10 @@ export type IdsOf<P extends ListedPage> = P["groups"][number]["settings"] extend
 		? keyof S & string
 		: never
 	: never;
+
+/** The cases names are written in, as each is typed. */
+const CASES = ["naming", "case", "camelCase", "PascalCase", "snake_case", "convention"] as const;
+const PACKAGE_HELP = "Adds new packages to the place by itself. Off, you map them by hand.";
 
 export const CANVAS = {
 	id: "canvas",
@@ -255,8 +262,232 @@ export const NODES = {
 	],
 } as const satisfies ListedPage;
 
+export const COMPILING = {
+	id: "compiling",
+	groups: [
+		{
+			title: "Files",
+			settings: {
+				target: {
+					title: "Builds for",
+					help: "Where your Luau runs. New graphs start with this.",
+					words: ["roblox", "lune", "target", "runtime"],
+				},
+				sourceDir: {
+					title: "Graphs folder",
+					help: "Holds the project's graphs and node maps.",
+					words: ["path", "directory", "source"],
+				},
+				outDir: {
+					title: "Luau folder",
+					help: "Where built Luau is saved. Rojo syncs this folder.",
+					words: ["path", "directory", "output", "src", "lua"],
+				},
+			},
+		},
+		{
+			title: "Compiling",
+			settings: {
+				compileMode: {
+					title: "Build",
+					help: "Dynamic builds as you edit. Manual waits for you to press Build.",
+					asked: "Build as you edit, or when you say",
+					words: ["compile", "dynamic", "manual", "automatic"],
+				},
+				format: {
+					title: "Format with stylua",
+					help: "Formats built Luau, if stylua is installed.",
+					words: ["style", "tidy", "prettify"],
+				},
+				comments: {
+					title: "Comments in the Luau",
+					help: "Writes comment box titles above the code they cover.",
+					words: ["comment boxes", "titles", "code"],
+				},
+				castsByHierarchy: {
+					title: "Skip unnecessary casts",
+					help: "After an Is A check, leaves out casts it already covers.",
+					words: ["type", "is a"],
+				},
+			},
+		},
+		{
+			title: "Live Sync",
+			settings: {
+				liveSync: {
+					title: "Live Sync",
+					help: "Updates the graph as you type in its Luau.",
+					detail:
+						"Off, your typing is a draft until you press Apply to graph. On, it applies each time you pause, as one step to undo.",
+					words: ["code to graph", "apply"],
+				},
+				liveSyncPauseMs: {
+					title: "Wait before applying",
+					help: "How long you stop typing for.",
+					asked: "How long Live Sync waits",
+					words: ["delay", "pause", "seconds"],
+				},
+				liveSyncLarge: {
+					title: "Large edits",
+					help: "Edits that remove 10 or more nodes or rebuild the graph.",
+					asked: "Large edits in Live Sync",
+					words: ["ask first", "remove nodes"],
+				},
+			},
+		},
+		{
+			title: "Naming conventions",
+			note: "Applied to names as you type them. Existing names don't change.",
+			settings: {
+				constants: {
+					title: "Constants",
+					help: "Constants for the whole script.",
+					asked: "How constants are named",
+					words: CASES,
+				},
+				services: {
+					title: "Services",
+					help: "The variable each service is kept in.",
+					asked: "How services are named",
+					words: CASES,
+				},
+				modules: {
+					title: "Modules",
+					help: "The variable each required module is kept in.",
+					asked: "How modules are named",
+					words: CASES,
+				},
+				variables: {
+					title: "Variables",
+					help: "Script variables and locals.",
+					asked: "How variables are named",
+					words: CASES,
+				},
+				functions: {
+					title: "Functions",
+					help: "Function names.",
+					asked: "How functions are named",
+					words: CASES,
+				},
+				parameters: {
+					title: "Parameters",
+					help: "Function parameters.",
+					asked: "How parameters are named",
+					words: CASES,
+				},
+				loopVariables: {
+					title: "Loop variables",
+					help: "A loop's counter, key and value.",
+					asked: "How loop variables are named",
+					words: CASES,
+				},
+				flowConstants: {
+					title: "Const locals",
+					help: "Name them like constants or like variables.",
+					asked: "How const locals are named",
+					words: CASES,
+				},
+			},
+		},
+		{
+			title: "Indentation",
+			settings: {
+				indentStyle: {
+					title: "Indent with",
+					help: "Used in built Luau, and by stylua.",
+					words: ["tab", "tabs", "spaces", "indentation"],
+				},
+				indentWidth: {
+					title: "Spaces per level",
+					help: "Spaces in each level.",
+					words: ["indent", "indentation", "tab width"],
+					beside: "indentStyle",
+				},
+			},
+		},
+		{
+			title: "Wally packages",
+			settings: {
+				packagesShared: {
+					title: "Shared",
+					help: PACKAGE_HELP,
+					asked: "Where shared Wally packages go",
+					words: ["Packages", "sync"],
+				},
+				packagesServer: {
+					title: "Server",
+					help: PACKAGE_HELP,
+					asked: "Where server Wally packages go",
+					words: ["ServerPackages", "sync"],
+				},
+				packagesDev: {
+					title: "Dev",
+					help: PACKAGE_HELP,
+					asked: "Where dev Wally packages go",
+					words: ["DevPackages", "sync"],
+				},
+			},
+		},
+		{
+			title: "Scripts with children",
+			settings: {
+				flattenEmptyScripts: {
+					title: "Tidy empty script folders",
+					help: "When a script loses its last child, its folder goes too. It works the same either way.",
+					words: ["init", "flatten"],
+				},
+			},
+		},
+		{
+			title: "Luau syntax",
+			settings: {
+				conditionalBindings: {
+					title: "Use if local and while local",
+					help: "Newer, shorter Luau for Bind. Off writes the older form.",
+					words: ["beta", "new syntax"],
+				},
+			},
+		},
+		{
+			title: "Exporting",
+			settings: {
+				exportShape: {
+					title: "Export starts as",
+					help: "What the Export menu offers first.",
+					words: ["zip", "place", "project"],
+				},
+				exportCompile: {
+					title: "Before exporting",
+					help: "Build any graphs that are out of date.",
+					words: ["compile first", "export as it is"],
+				},
+				exportScripts: {
+					title: "Scripts in the place",
+					help: "Put your project's scripts into the exported place.",
+					words: ["export", "add scripts"],
+				},
+				exportTrim: {
+					title: "Editor data",
+					help: "Trimmed, shapes are plain parts, and players load less.",
+					asked: "Editor data in an exported place",
+					words: ["trim", "smaller file", "shapes"],
+				},
+				exportFormat: {
+					title: "Place file type",
+					help: ".rbxlx leaves out a few properties. The Export menu lists them.",
+					words: ["rbxl", "rbxlx", "xml", "export"],
+				},
+			},
+		},
+	],
+} as const satisfies ListedPage;
+
 /** The editor's own pages that are drawn from here, in Settings' order. */
-export const LISTED: readonly ListedPage[] = [CANVAS, NODES];
+export const LISTED: readonly ListedPage[] = [COMPILING, CANVAS, NODES];
+
+/** The setting that `id` comes under, for while it is not drawn itself. */
+export const besideOf = (id: string): string | undefined =>
+	LISTED.flatMap(({ groups }) => groups.map(({ settings }) => settings[id]?.beside)).find(Boolean);
 
 /** One setting, and where it is. */
 export interface ListedSetting extends SettingWords {

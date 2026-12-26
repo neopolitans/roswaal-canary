@@ -57,6 +57,8 @@ export interface SettingWords {
 	asked?: string;
 	/** What it is there with alone: a switch among `Preferences`, as `nextLayout`, or a `touch` screen. */
 	needs?: readonly string[];
+	/** The setting it comes under, for while it is not there itself. */
+	beside?: string;
 }
 
 /**

@@ -91,7 +91,9 @@ import {
 import { RobloxAccountPage } from "./RobloxAccountPage.jsx";
 import { StepSlider } from "./StepSlider.jsx";
 import {
+	besideOf,
 	CANVAS,
+	COMPILING,
 	extensionsFor,
 	type Keeper,
 	NODES,
@@ -104,15 +106,18 @@ import {
 } from "./settingsList.js";
 import { readSettingsPage, rememberSettingsPage } from "./settingsPageKept.js";
 import {
+	type Control,
 	choice,
 	either,
 	Group,
 	ListedGroups,
 	matches,
+	oneOf,
 	onOff,
 	Row,
 	Search,
 	SHOWN,
+	segments,
 	Toggle,
 } from "./settingsParts.jsx";
 import { BUILTIN_THEMES } from "./theme.js";
@@ -367,7 +372,10 @@ const MARK_WITHIN_MS = 4000;
 /** Brings setting `id` into view and marks it, as soon as it is drawn: some rows load after their page. */
 function markSetting(panel: HTMLElement, id: string): () => void {
 	const mark = () => {
-		const row = panel.querySelector<HTMLElement>(`[data-setting="${CSS.escape(id)}"]`);
+		const of = (one: string) =>
+			panel.querySelector<HTMLElement>(`[data-setting="${CSS.escape(one)}"]`);
+		const beside = besideOf(id);
+		const row = of(id) ?? (beside ? of(beside) : null);
 		row?.classList.add("setting-marked");
 		row?.scrollIntoView({ block: "center" });
 		return row !== null;
@@ -418,352 +426,165 @@ const PROJECT_NOTE = (
 	</>
 );
 
-function CompilingSettings({
-	config,
-	onConfig,
-}: {
+/** What a page of the project's settings goes by. */
+interface ProjectProps {
 	config: RoswaalConfig;
 	onConfig: (patch: Partial<RoswaalConfig>) => void;
-}) {
+}
+
+function CompilingSettings({ config, onConfig }: ProjectProps) {
+	const syntax = writesConditionalBindings(config);
+	const spaces = config.indentStyle === "space";
+	const kept = config.export ?? {};
+	const keep = (patch: Partial<NonNullable<RoswaalConfig["export"]>>) =>
+		onConfig({ export: stated({ ...kept, ...patch }) });
 	return (
-		<Page id="compiling" note={PROJECT_NOTE}>
-			<Group title="Files">
-				<Row label="Builds for" help="Where your Luau runs. New graphs start with this.">
-					<select
-						className="tb"
-						value={config.target}
-						onChange={(e) => onConfig({ target: e.target.value as Target })}
-					>
-						<option value="roblox">Roblox</option>
-						<option value="lune">Lune (experimental)</option>
-					</select>
-				</Row>
-
-				<Row label="Graphs folder" help="Holds the project's graphs and node maps.">
-					<TextSetting value={config.sourceDir} onCommit={(v) => onConfig({ sourceDir: v })} />
-				</Row>
-
-				<Row label="Luau folder" help="Where built Luau is saved. Rojo syncs this folder.">
-					<TextSetting value={config.outDir} onCommit={(v) => onConfig({ outDir: v })} />
-				</Row>
-			</Group>
-
-			<Group title="Compiling">
-				<Row label="Build" help="Dynamic builds as you edit. Manual waits for you to press Build.">
-					<div className="segmented">
-						<button
-							className={config.compileMode === "manual" ? "on" : ""}
-							onClick={() => onConfig({ compileMode: "manual" })}
-						>
-							Manual
-						</button>
-						<button
-							className={config.compileMode === "hot" ? "on" : ""}
-							onClick={() => onConfig({ compileMode: "hot" })}
-						>
-							Dynamic
-						</button>
-					</div>
-				</Row>
-
-				<Row label="Format with stylua" help="Formats built Luau, if stylua is installed.">
-					<Toggle
-						on={config.format}
-						onChange={(on) => onConfig({ format: on })}
-						label={config.format ? "On" : "Off"}
-					/>
-				</Row>
-
-				<Row
-					label="Comments in the Luau"
-					help="Writes comment box titles above the code they cover."
-				>
-					<Toggle
-						on={config.comments}
-						onChange={(on) => onConfig({ comments: on })}
-						label={config.comments ? "On" : "Off"}
-					/>
-				</Row>
-
-				<Row
-					label="Skip unnecessary casts"
-					help="After an Is A check, leaves out casts it already covers."
-				>
-					<Toggle
-						on={config.castsByHierarchy === true}
-						onChange={(on) => onConfig({ castsByHierarchy: on })}
-						label={config.castsByHierarchy ? "On" : "Off"}
-					/>
-				</Row>
-			</Group>
-
-			<Group title="Live Sync">
-				<Row
-					label="Live Sync"
-					help="Updates the graph as you type in its Luau."
-					detail="Off, your typing is a draft until you press Apply to graph. On, it applies each time you pause, as one step to undo."
-				>
-					<Toggle
-						on={config.liveSync === true}
-						onChange={(on) => onConfig({ liveSync: on })}
-						label={config.liveSync ? "On" : "Off"}
-					/>
-				</Row>
-				{config.liveSync && (
-					<div className="settings-warn" role="note">
-						The graph changes with no preview. Undo from the graph.
-					</div>
-				)}
-				<Row label="Wait before applying" help="How long you stop typing for.">
-					<StepSlider
-						label="Wait before applying"
-						disabled={!config.liveSync}
-						stops={LIVE_SYNC_PAUSES.map((ms) => ({ value: ms, text: `${ms / 1000} s` }))}
-						value={liveSyncPause(config)}
-						onChange={(ms) => onConfig({ liveSyncPauseMs: ms })}
-					/>
-				</Row>
-				<Row label="Large edits" help="Edits that remove 10 or more nodes or rebuild the graph.">
-					<Toggle
-						on={config.liveSyncLarge === true}
-						disabled={!config.liveSync}
-						onChange={(on) => onConfig({ liveSyncLarge: on })}
-						label={config.liveSyncLarge ? "Apply them too" : "Ask first"}
-					/>
-				</Row>
-			</Group>
-
-			<NamingSettings config={config} onConfig={onConfig} />
-
-			<Group title="Indentation">
-				<Row label="Indent with" help="Used in built Luau, and by stylua.">
-					<div className="segmented">
-						<button
-							className={config.indentStyle !== "space" ? "on" : ""}
-							onClick={() => onConfig({ indentStyle: "tab" })}
-						>
-							Tab
-						</button>
-						<button
-							className={config.indentStyle === "space" ? "on" : ""}
-							onClick={() => onConfig({ indentStyle: "space" })}
-						>
-							Spaces
-						</button>
-					</div>
-				</Row>
-
-				{config.indentStyle === "space" && (
-					<Row label="Spaces per level" help="Spaces in each level.">
-						<select
-							className="tb"
-							value={String(config.indentWidth)}
-							onChange={(e) => onConfig({ indentWidth: Number(e.target.value) })}
-						>
-							{INDENT_WIDTHS.map((width) => (
-								<option key={width} value={width}>
-									{width}
-								</option>
-							))}
-						</select>
-					</Row>
-				)}
-			</Group>
-
-			<Group title="Wally packages">
-				{PACKAGE_REALMS.map((realm) => (
-					<PackageSyncRow
-						key={realm.id}
-						realm={realm}
-						value={config.packageSync?.[realm.id]}
-						onChange={(at) => {
-							const next = { ...(config.packageSync ?? {}) };
-							if (at) next[realm.id] = at;
-							else delete next[realm.id];
-							onConfig({ packageSync: next });
-						}}
-					/>
-				))}
-			</Group>
-
-			<Group title="Scripts with children">
-				<Row
-					label="Tidy empty script folders"
-					help="When a script loses its last child, its folder goes too. It works the same either way."
-				>
-					<Toggle
-						on={config.flattenEmptyScripts === true}
-						onChange={(on) => onConfig({ flattenEmptyScripts: on })}
-						label={config.flattenEmptyScripts ? "On" : "Off"}
-					/>
-				</Row>
-			</Group>
-
-			<Group title="Luau syntax">
-				{LUAU_SYNTAX.map((beta) => {
-					const on = writesConditionalBindings(config);
-					return (
-						<Row key={beta.key} label={beta.title} help={beta.description}>
-							<Toggle
-								on={on}
-								label={on ? beta.on : beta.off}
-								onChange={(next) => onConfig({ [beta.key]: next })}
+		<Page id={COMPILING.id} note={PROJECT_NOTE}>
+			<ListedGroups
+				page={COMPILING}
+				controls={{
+					target: oneOf<Target>(
+						[
+							{ value: "roblox", label: "Roblox" },
+							{ value: "lune", label: "Lune (experimental)" },
+						],
+						config.target,
+						(target) => onConfig({ target }),
+					),
+					sourceDir: {
+						control: (
+							<TextSetting value={config.sourceDir} onCommit={(v) => onConfig({ sourceDir: v })} />
+						),
+					},
+					outDir: {
+						control: (
+							<TextSetting value={config.outDir} onCommit={(v) => onConfig({ outDir: v })} />
+						),
+					},
+					compileMode: segments([
+						["Manual", config.compileMode === "manual", () => onConfig({ compileMode: "manual" })],
+						["Dynamic", config.compileMode === "hot", () => onConfig({ compileMode: "hot" })],
+					]),
+					format: onOff(config.format, (format) => onConfig({ format })),
+					comments: onOff(config.comments, (comments) => onConfig({ comments })),
+					castsByHierarchy: onOff(config.castsByHierarchy === true, (castsByHierarchy) =>
+						onConfig({ castsByHierarchy }),
+					),
+					liveSync: {
+						...onOff(config.liveSync === true, (liveSync) => onConfig({ liveSync })),
+						after: config.liveSync && (
+							<div className="settings-warn" role="note">
+								The graph changes with no preview. Undo from the graph.
+							</div>
+						),
+					},
+					liveSyncPauseMs: {
+						control: (
+							<StepSlider
+								label="Wait before applying"
+								disabled={!config.liveSync}
+								stops={LIVE_SYNC_PAUSES.map((ms) => ({ value: ms, text: `${ms / 1000} s` }))}
+								value={liveSyncPause(config)}
+								onChange={(ms) => onConfig({ liveSyncPauseMs: ms })}
 							/>
-						</Row>
-					);
-				})}
-			</Group>
-
-			<ExportingSettings config={config} onConfig={onConfig} />
+						),
+					},
+					liveSyncLarge: onOff(
+						config.liveSyncLarge === true,
+						(liveSyncLarge) => onConfig({ liveSyncLarge }),
+						["Apply them too", "Ask first"],
+						!config.liveSync,
+					),
+					...namingControls({ config, onConfig }),
+					indentStyle: either(["Tab", "Spaces"], !spaces, (tab) =>
+						onConfig({ indentStyle: tab ? "tab" : "space" }),
+					),
+					indentWidth: spaces
+						? oneOf(
+								INDENT_WIDTHS.map((width) => ({ value: width, label: String(width) })),
+								config.indentWidth,
+								(indentWidth) => onConfig({ indentWidth }),
+							)
+						: null,
+					packagesShared: packages("shared", { config, onConfig }),
+					packagesServer: packages("server", { config, onConfig }),
+					packagesDev: packages("dev", { config, onConfig }),
+					flattenEmptyScripts: onOff(config.flattenEmptyScripts === true, (flattenEmptyScripts) =>
+						onConfig({ flattenEmptyScripts }),
+					),
+					conditionalBindings: onOff(syntax, (conditionalBindings) =>
+						onConfig({ conditionalBindings }),
+					),
+					// What the Export menu starts with: the same choices it keeps when "Start with
+					// these choices for this project" is ticked, so they are not only in the menu.
+					exportShape: either(
+						["Project (.zip)", "Place only"],
+						(kept.shape ?? "zip") === "zip",
+						(zip) => keep({ shape: zip ? "zip" : "place" }),
+					),
+					exportCompile: either(
+						["Build first", "Export as it is"],
+						kept.compileFirst ?? true,
+						(compileFirst) => keep({ compileFirst }),
+					),
+					exportScripts: either(["Add scripts", "Leave as it is"], kept.modify ?? true, (modify) =>
+						keep({ modify }),
+					),
+					exportTrim: either(["Keep", "Trim"], !(kept.trim ?? false), (whole) =>
+						keep({ trim: whole ? undefined : true }),
+					),
+					exportFormat: segments([
+						["Same as now", kept.format === undefined, () => keep({ format: undefined })],
+						[".rbxl", kept.format === "rbxl", () => keep({ format: "rbxl" })],
+						[".rbxlx (older)", kept.format === "rbxlx", () => keep({ format: "rbxlx" })],
+					]),
+				}}
+			/>
 		</Page>
 	);
 }
 
-/** Each category with a style of its own, as Settings names it. */
-const NAMING_ROWS: readonly {
-	key: NameCategory;
-	label: string;
-	help: string;
-}[] = [
-	{ key: "constants", label: "Constants", help: "Constants for the whole script." },
-	{
-		key: "services",
-		label: "Services",
-		help: "The variable each service is kept in.",
-	},
-	{ key: "modules", label: "Modules", help: "The variable each required module is kept in." },
-	{ key: "variables", label: "Variables", help: "Script variables and locals." },
-	{ key: "functions", label: "Functions", help: "Function names." },
-	{ key: "parameters", label: "Parameters", help: "Function parameters." },
-	{ key: "loopVariables", label: "Loop variables", help: "A loop's counter, key and value." },
-];
+/** `values` without those undefined: what is left as it comes is not in the project's file. */
+function stated<T extends object>(values: T): T {
+	return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as T;
+}
 
 /**
  * Naming conventions (GitHub issue #1): the case each kind of name takes as
  * it is entered. Every style As typed, nothing changes.
  */
-function NamingSettings({
-	config,
-	onConfig,
-}: {
-	config: RoswaalConfig;
-	onConfig: (patch: Partial<RoswaalConfig>) => void;
-}) {
+function namingControls({ config, onConfig }: ProjectProps) {
 	const naming = config.naming ?? {};
-	const set = (patch: Partial<NamingConfig>) => {
-		const next: Record<string, unknown> = { ...naming, ...patch };
-		for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key];
-		onConfig({ naming: next as NamingConfig });
+	const set = (patch: Partial<NamingConfig>) =>
+		onConfig({ naming: stated({ ...naming, ...patch }) });
+	const styled = (key: NameCategory, label: string): Control => {
+		// As typed, or Same as Variables, is left out of the file.
+		const follows = key === "parameters" || key === "loopVariables";
+		const own = follows ? SAME_AS_VARIABLES : "asTyped";
+		return oneOf<string>(
+			[
+				...(follows ? [{ value: SAME_AS_VARIABLES, label: "Same as Variables" }] : []),
+				...NAME_STYLES.map((style) => ({ value: style, label: NAME_STYLE_LABELS[style] })),
+			],
+			naming[key] ?? own,
+			(chosen) => set({ [key]: chosen === own ? undefined : chosen }),
+			label,
+		);
 	};
-	return (
-		<Group title="Naming conventions">
-			<p className="settings-note">
-				Applied to names as you type them. Existing names don't change.
-			</p>
-			{NAMING_ROWS.map((row) => {
-				const follows = row.key === "parameters" || row.key === "loopVariables";
-				const own = naming[row.key];
-				const value = own ?? (follows ? SAME_AS_VARIABLES : "asTyped");
-				return (
-					<Row key={row.key} label={row.label} help={row.help}>
-						<select
-							className="tb"
-							aria-label={row.label}
-							value={value}
-							onChange={(e) => {
-								const chosen = e.target.value;
-								// The default is left out of the file: As typed, or Same as Variables.
-								const isDefault = chosen === (follows ? SAME_AS_VARIABLES : "asTyped");
-								set({ [row.key]: isDefault ? undefined : chosen });
-							}}
-						>
-							{follows && <option value={SAME_AS_VARIABLES}>Same as Variables</option>}
-							{NAME_STYLES.map((style) => (
-								<option key={style} value={style}>
-									{NAME_STYLE_LABELS[style]}
-								</option>
-							))}
-						</select>
-					</Row>
-				);
-			})}
-			<Row label="Const locals" help="Name them like constants or like variables.">
-				<Toggle
-					on={naming.flowConstants === true}
-					onChange={(on) => set({ flowConstants: on ? true : undefined })}
-					label={naming.flowConstants ? "Like constants" : "Like variables"}
-				/>
-			</Row>
-		</Group>
-	);
-}
-
-/**
- * What the Export menu starts with: the same choices it keeps when "Start
- * with these choices for this project" is ticked, so they are not only in the
- * menu.
- */
-function ExportingSettings({
-	config,
-	onConfig,
-}: {
-	config: RoswaalConfig;
-	onConfig: (patch: Partial<RoswaalConfig>) => void;
-}) {
-	const kept = config.export ?? {};
-	const set = (patch: Partial<NonNullable<RoswaalConfig["export"]>>) => {
-		const next: Record<string, unknown> = { ...kept, ...patch };
-		for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key];
-		onConfig({ export: next });
+	return {
+		constants: styled("constants", "Constants"),
+		services: styled("services", "Services"),
+		modules: styled("modules", "Modules"),
+		variables: styled("variables", "Variables"),
+		functions: styled("functions", "Functions"),
+		parameters: styled("parameters", "Parameters"),
+		loopVariables: styled("loopVariables", "Loop variables"),
+		flowConstants: onOff(
+			naming.flowConstants === true,
+			(on) => set({ flowConstants: on ? true : undefined }),
+			["Like constants", "Like variables"],
+		),
 	};
-	const pick = <T,>(
-		value: T,
-		current: T,
-		label: string,
-		patch: Partial<NonNullable<RoswaalConfig["export"]>>,
-	) => (
-		<button className={current === value ? "on" : ""} onClick={() => set(patch)}>
-			{label}
-		</button>
-	);
-	return (
-		<Group title="Exporting">
-			<Row label="Export starts as" help="What the Export menu offers first.">
-				<div className="segmented">
-					{pick("zip", kept.shape ?? "zip", "Project (.zip)", { shape: "zip" })}
-					{pick("place", kept.shape ?? "zip", "Place only", { shape: "place" })}
-				</div>
-			</Row>
-			<Row label="Before exporting" help="Build any graphs that are out of date.">
-				<div className="segmented">
-					{pick(true, kept.compileFirst ?? true, "Build first", { compileFirst: true })}
-					{pick(false, kept.compileFirst ?? true, "Export as it is", { compileFirst: false })}
-				</div>
-			</Row>
-			<Row label="Scripts in the place" help="Put your project's scripts into the exported place.">
-				<div className="segmented">
-					{pick(true, kept.modify ?? true, "Add scripts", { modify: true })}
-					{pick(false, kept.modify ?? true, "Leave as it is", { modify: false })}
-				</div>
-			</Row>
-			<Row label="Editor data" help="Trimmed, shapes are plain parts, and players load less.">
-				<div className="segmented">
-					{pick(false, kept.trim ?? false, "Keep", { trim: undefined })}
-					{pick(true, kept.trim ?? false, "Trim", { trim: true })}
-				</div>
-			</Row>
-			<Row
-				label="Place file type"
-				help=".rbxlx leaves out a few properties. The Export menu lists them."
-			>
-				<div className="segmented">
-					{pick(undefined, kept.format, "Same as now", { format: undefined })}
-					{pick("rbxl", kept.format, ".rbxl", { format: "rbxl" })}
-					{pick("rbxlx", kept.format, ".rbxlx (older)", { format: "rbxlx" })}
-				</div>
-			</Row>
-		</Group>
-	);
 }
 
 function NodePackSettings({
@@ -1251,27 +1072,6 @@ function ExtensionEditing({
 // ---------------------------------------------------------------------------
 // Docs
 // ---------------------------------------------------------------------------
-
-/**
- * Newer Luau syntax the generated code can use, each on unless turned off.
- * The project's, not the browser's: everyone on it has to be writing the same
- * Luau, so they are kept in `roswaal.json`.
- */
-const LUAU_SYNTAX = [
-	{
-		key: "conditionalBindings",
-		title: "Use if local and while local",
-		description: "Newer, shorter Luau for Bind. Off writes the older form.",
-		on: "On",
-		off: "Off",
-	},
-] as const satisfies readonly {
-	key: keyof RoswaalConfig;
-	title: string;
-	description: string;
-	on: string;
-	off: string;
-}[];
 
 const PICTURE_SIZES = Array.from(
 	{ length: Math.round((PREVIEW_SCALE.max - PREVIEW_SCALE.min) / PREVIEW_SCALE.step) + 1 },
@@ -2109,73 +1909,86 @@ function DeclaredSetting({
 	);
 }
 
-const PACKAGE_REALMS = [
-	{ id: "shared", label: "Shared", folder: "Packages" },
-	{ id: "server", label: "Server", folder: "ServerPackages" },
-	{ id: "dev", label: "Dev", folder: "DevPackages" },
-] as const;
+/** Each Wally realm, and the folder its packages are in. */
+const PACKAGE_REALMS = {
+	shared: "Packages",
+	server: "ServerPackages",
+	dev: "DevPackages",
+} as const;
+
+function packages(realm: keyof typeof PACKAGE_REALMS, { config, onConfig }: ProjectProps): Control {
+	return {
+		control: (
+			<PackageSyncField
+				folder={PACKAGE_REALMS[realm]}
+				value={config.packageSync?.[realm]}
+				onChange={(at) => {
+					const next = { ...(config.packageSync ?? {}) };
+					if (at) next[realm] = at;
+					else delete next[realm];
+					onConfig({ packageSync: next });
+				}}
+			/>
+		),
+	};
+}
 
 /**
  * Where one Wally realm's folder is kept synced in the served map: off, one
  * of the usual services, or a DataModel path typed in.
  */
-function PackageSyncRow({
-	realm,
+function PackageSyncField({
+	folder,
 	value,
 	onChange,
 }: {
-	realm: (typeof PACKAGE_REALMS)[number];
+	folder: string;
 	value: string | undefined;
 	onChange: (at: string | null) => void;
 }) {
-	const presets = PACKAGE_SYNC_PLACES.map((service) => `${service}.${realm.folder}`);
+	const presets = PACKAGE_SYNC_PLACES.map((service) => `${service}.${folder}`);
 	const custom = value !== undefined && !presets.includes(value);
 	const [draft, setDraft] = useState(value ?? "");
 	const [typing, setTyping] = useState(custom);
 	const parts = draft.split(".").map((part) => part.trim());
 	const valid = parts.length >= 2 && parts.every(Boolean);
 	return (
-		<Row
-			label={realm.label}
-			help={"Adds new packages to the place by itself. Off, you map them by hand."}
-		>
-			<span className="package-sync-field">
-				<select
-					className="tb"
-					value={typing || custom ? "custom" : (value ?? "")}
-					onChange={(e) => {
-						const picked = e.target.value;
-						if (picked === "custom") {
-							setTyping(true);
-							setDraft(value ?? `ReplicatedStorage.${realm.folder}`);
-							return;
-						}
-						setTyping(false);
-						onChange(picked === "" ? null : picked);
+		<span className="package-sync-field">
+			<select
+				className="tb"
+				value={typing || custom ? "custom" : (value ?? "")}
+				onChange={(e) => {
+					const picked = e.target.value;
+					if (picked === "custom") {
+						setTyping(true);
+						setDraft(value ?? `ReplicatedStorage.${folder}`);
+						return;
+					}
+					setTyping(false);
+					onChange(picked === "" ? null : picked);
+				}}
+			>
+				<option value="">Off</option>
+				{presets.map((at) => (
+					<option key={at} value={at}>
+						{at.replace(/\./g, " › ")}
+					</option>
+				))}
+				<option value="custom">Somewhere else…</option>
+			</select>
+			{(typing || custom) && (
+				<input
+					className={valid ? "tb" : "tb invalid"}
+					aria-label={`Where ${folder}/ is kept`}
+					placeholder="ReplicatedStorage.Shared.Packages"
+					value={draft}
+					onChange={(e) => setDraft(e.target.value)}
+					onBlur={() => valid && draft !== value && onChange(parts.join("."))}
+					onKeyDown={(e) => {
+						if (e.key === "Enter" && valid) onChange(parts.join("."));
 					}}
-				>
-					<option value="">Off</option>
-					{presets.map((at) => (
-						<option key={at} value={at}>
-							{at.replace(/\./g, " › ")}
-						</option>
-					))}
-					<option value="custom">Somewhere else…</option>
-				</select>
-				{(typing || custom) && (
-					<input
-						className={valid ? "tb" : "tb invalid"}
-						aria-label={`Where ${realm.folder}/ is kept`}
-						placeholder="ReplicatedStorage.Shared.Packages"
-						value={draft}
-						onChange={(e) => setDraft(e.target.value)}
-						onBlur={() => valid && draft !== value && onChange(parts.join("."))}
-						onKeyDown={(e) => {
-							if (e.key === "Enter" && valid) onChange(parts.join("."));
-						}}
-					/>
-				)}
-			</span>
-		</Row>
+				/>
+			)}
+		</span>
 	);
 }

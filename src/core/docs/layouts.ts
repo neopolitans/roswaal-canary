@@ -943,7 +943,7 @@ function modesCluster(on: "editor" | "designer" | "docs", what: string) {
 	return { wrap: "mode-strip", items: [{ t: "modes", on } as ToolbarItem], name: "Modes", what };
 }
 const MODES_WHAT =
-	"Editor, Design and Docs, with a box behind the one you are in. A click switches this tab and keeps the editor as you left it; `Ctrl`-click or right-click opens a new tab.";
+	"Editor, Design and Docs, with a box behind the one you are in. A click switches this tab and keeps the editor as you left it{{; `Ctrl`-click or right-click opens a new tab}}.";
 const PROJECT_CLUSTER: ToolbarItem[] = [
 	{ t: "popout", icon: "layout" },
 	{ t: "icon", icon: "refresh" },

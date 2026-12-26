@@ -409,12 +409,12 @@ export function settingsPage(): DocPage {
 						"Off by default. On, the outline shows behind other parts.",
 					],
 					[
-						"Alt-click steps into Models",
-						"Off by default: Alt-click or a long press selects the part. On, each one goes one Model deeper. `Ctrl` + `Alt` + click (`Cmd` + `Option` on a Mac) always adds the part.",
+						"Step into Models",
+						"Off by default: a long press{{ or an Alt-click}} selects the part. On, each one goes one Model deeper.{{ `Ctrl` + `Alt` + click (`Cmd` + `Option` on a Mac) always adds the part.}}",
 					],
 					[
 						"Fit All includes Terrain",
-						"On by default: **Fit All** (`Home`) frames the Terrain and its water with your parts. Off, your parts alone.",
+						"On by default: **Fit All**{{ (`Home`)}} frames the Terrain and its water with your parts. Off, your parts alone.",
 					],
 					[
 						"Handle size",

@@ -1391,8 +1391,8 @@ function modes(on: "editor" | "designer" | "docs", note = ""): ToolbarItem {
 		what:
 			"The three modes, with a box behind the one you are in. A click switches this tab, " +
 			"and the editor is kept just as you left it — its tabs, where you were looking, " +
-			"and the Code panel — while Node Design or the docs is in front. `Ctrl`-click, " +
-			"or right-click, opens a mode in a new tab." +
+			"and the Code panel — while Node Design or the docs is in front.{{ `Ctrl`-click, " +
+			"or right-click, opens a mode in a new tab.}}" +
 			note,
 	};
 }
@@ -1496,7 +1496,7 @@ export const EDITOR_BAR: ToolbarSpec = {
 					primary: true,
 					name: "Compile Script",
 					what:
-						"Compiles the open graph alone — `Ctrl` + `S`. With a node map open it is " +
+						"Compiles the open graph alone{{ — `Ctrl` + `S`}}. With a node map open it is " +
 						"**Write project file**.",
 				},
 			],
@@ -1509,7 +1509,7 @@ export const EDITOR_BAR: ToolbarSpec = {
 					name: "Export",
 					what:
 						"The project as a zip, or its place alone, as `.rbxl` or `.rbxlx`. " +
-						"`Ctrl` + `Shift` + `E` opens it too. See [Editing a place](editing-a-place).",
+						"{{`Ctrl` + `Shift` + `E` opens it too. }}See [Editing a place](editing-a-place).",
 				},
 				{
 					t: "icon",
@@ -1578,15 +1578,15 @@ export const GRAPH_BAR: ToolbarSpec = {
 					name: "Refactor",
 					what:
 						"Opens the Refactor panel: Realign, Split into rows, A Get per reader and " +
-						"Share Gets. `Ctrl` + `Shift` + `L` realigns without it.",
+						"Share Gets.{{ `Ctrl` + `Shift` + `L` realigns without it.}}",
 				},
 				{
 					t: "icon",
 					icon: "terminal",
 					name: "Preview Luau",
 					what:
-						"The Luau this graph produced, picked out of the generated file — `P` does " +
-						"the same. With nodes selected it shows just what they compiled to.",
+						"The Luau this graph produced, picked out of the generated file{{ — `P` does " +
+						"the same}}. With nodes selected it shows just what they compiled to.",
 				},
 			],
 		},
@@ -1718,7 +1718,7 @@ export const MAP_BAR: ToolbarSpec = {
 					primary: true,
 					name: "Write project file",
 					what:
-						"Writes the map into the Rojo project file — `Ctrl` + `S`. See " +
+						"Writes the map into the Rojo project file{{ — `Ctrl` + `S`}}. See " +
 						"[Rojo projects and node maps](rojo-projects).",
 				},
 			],
@@ -1750,13 +1750,13 @@ export const CANVAS_STRIP: ToolbarSpec = {
 					t: "icon",
 					icon: "undo",
 					name: "Undo",
-					what: "As `Ctrl` + `Z`. On a touch screen, a two-finger tap does the same.",
+					what: "Takes back the last change{{, as `Ctrl` + `Z` does}}. On a touch screen, a two-finger tap does the same.",
 				},
 				{
 					t: "icon",
 					icon: "redo",
 					name: "Redo",
-					what: "As `Ctrl` + `Y`. On a touch screen, a three-finger tap does the same.",
+					what: "Makes it again{{, as `Ctrl` + `Y` does}}. On a touch screen, a three-finger tap does the same.",
 				},
 				{ t: "divider" },
 				{ t: "icon", icon: "fit", name: "Fit", what: "The whole graph, in the window." },
@@ -1840,7 +1840,7 @@ export const DESIGNER_BAR: ToolbarSpec = {
 					name: "Save",
 					where: "With a node open",
 					what:
-						"Into the pack — `Ctrl` + `S`. Off while there are problems; it reads " +
+						"Into the pack{{ — `Ctrl` + `S`}}. Off while there are problems; it reads " +
 						"**Saved** once it is.",
 				},
 			],
@@ -1904,7 +1904,7 @@ export const DOCS_BAR: ToolbarSpec = {
 					icon: "search",
 					name: "Search the docs",
 					what:
-						"Every page and every node — `Ctrl` + `K` opens the same search. In a narrow " +
+						"Every page and every node{{ — `Ctrl` + `K` opens the same search}}. In a narrow " +
 						"window a **Contents** button follows it, for the contents as a drawer.",
 				},
 			],
@@ -2060,7 +2060,7 @@ export const DOCS_SITE_BAR: ToolbarSpec = {
 					text: "Search the docs",
 					icon: "search",
 					name: "Search the docs",
-					what: "Every page and every node; `Ctrl` + `K` opens the same search.",
+					what: "Every page and every node{{; `Ctrl` + `K` opens the same search}}.",
 				},
 			],
 		},
@@ -2201,7 +2201,7 @@ export const VARIABLES_PANEL: ToolbarSpec = {
 					name: "Variables",
 					what:
 						"Values the whole script can read and write. **Add** makes one; drag it onto the " +
-						"canvas for a Get, or hold `Ctrl` while you drop for a Set.",
+						"canvas for a Get{{, or hold `Ctrl` while you drop for a Set}}.",
 				},
 				{ t: "row", label: "Accumulator", trailing: "number", swatch: "number" },
 				{ t: "row", label: "MaxTanks", trailing: "number", swatch: "number", badge: "const" },
@@ -2212,7 +2212,7 @@ export const VARIABLES_PANEL: ToolbarSpec = {
 					what:
 						"The Declare Locals and named results this graph can see, each typed as its value " +
 						"is. A local exists inside the block that declared it, so the list changes with " +
-						"the graph you are looking at. Double-click one, or `Ctrl` + click it, to go to its node.",
+						"the graph you are looking at. Double-click one{{, or `Ctrl` + click it,}} to go to its node.",
 				},
 				{ t: "row", label: "restores", trailing: "{ [Model]: Restore }", swatch: "table" },
 				{ t: "row", label: "EXIT", trailing: "string", swatch: "string", badge: "const" },
@@ -2837,7 +2837,7 @@ export const DOCS_SITE_BAR_TOUCH: ToolbarSpec = {
 					t: "icon",
 					icon: "search",
 					name: "Search",
-					what: "The search `Ctrl` + `K` opens, for a screen with no keyboard.",
+					what: "Searches every page and every node{{, as `Ctrl` + `K` does}}.",
 				},
 			],
 		},
@@ -3548,12 +3548,12 @@ export const PROPERTIES_PANEL: ToolbarSpec = (() => {
 							...(p.name === "Anchored"
 								? {
 										name: "A property",
-										what: "Drag it onto a graph for a Get Member. Hold `Ctrl` as you drop for Set Property.",
+										what: "Drag it onto a graph for a Get Member.{{ Hold `Ctrl` as you drop for Set Property.}}",
 									}
 								: category === "Attributes"
 									? {
 											name: "An attribute",
-											what: "Drag it for Get Attribute, or Set Attribute with `Ctrl`.",
+											what: "Drag it for Get Attribute{{, or Set Attribute with `Ctrl`}}.",
 										}
 									: {}),
 						},
@@ -3749,49 +3749,54 @@ export const ACTION_ROW: ToolbarSpec = {
 					t: "icon",
 					icon: "undo",
 					name: "Undo",
-					what: "As `Ctrl` + `Z`. Greyed when there is nothing to undo.",
+					what: "Takes back the last change{{, as `Ctrl` + `Z` does}}. Greyed when there is nothing to undo.",
 				},
-				{ t: "icon", icon: "redo", name: "Redo", what: "As `Ctrl` + `Y`." },
+				{
+					t: "icon",
+					icon: "redo",
+					name: "Redo",
+					what: "Makes it again{{, as `Ctrl` + `Y` does}}.",
+				},
 				{
 					t: "icon",
 					icon: "straighten",
 					name: "Align",
-					what: "Lines the selection up on the node picked first, as `A` does.",
+					what: "Lines the selection up on the node picked first{{, as `A` does}}.",
 					where: "Two or more selected",
 				},
 				{
 					t: "icon",
 					icon: "copy",
 					name: "Copy",
-					what: "As `Ctrl` + `C`.",
+					what: "Copies what is selected{{, as `Ctrl` + `C` does}}.",
 					where: "Something selected",
 				},
 				{
 					t: "icon",
 					icon: "cut",
 					name: "Cut",
-					what: "As `Ctrl` + `X`.",
+					what: "Takes it out, to paste elsewhere{{, as `Ctrl` + `X` does}}.",
 					where: "Something selected",
 				},
 				{
 					t: "icon",
 					icon: "duplicate",
 					name: "Duplicate",
-					what: "As `Ctrl` + `D`.",
+					what: "A copy beside it{{, as `Ctrl` + `D` makes}}.",
 					where: "Something selected",
 				},
 				{
 					t: "icon",
 					icon: "remove",
 					name: "Delete",
-					what: "As `Delete`.",
+					what: "Removes what is selected{{, as `Delete` does}}.",
 					where: "Something selected",
 				},
 				{
 					t: "icon",
 					icon: "paste",
 					name: "Paste",
-					what: "As `Ctrl` + `V`, where the graph was last touched.",
+					what: "Puts it where the graph was last touched{{, as `Ctrl` + `V` does}}.",
 					where: "Something copied",
 				},
 			],

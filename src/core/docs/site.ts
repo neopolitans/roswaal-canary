@@ -223,7 +223,8 @@ export type ReqStatus = "meets" | "partly" | "not-yet";
 export type Block =
 	/** `aside` sits at the right of the heading: a date, a version, a status. */
 	/** `badge` sits right beside the heading's text: "Latest", on the current release. */
-	| { t: "h"; level: 2 | 3 | 4; text: string; aside?: string; badge?: string }
+	/** `keyed`: all under it is about keys, so a phone is not shown it. */
+	| { t: "h"; level: 2 | 3 | 4; text: string; aside?: string; badge?: string; keyed?: true }
 	| { t: "p"; text: string }
 	| { t: "ul"; items: string[] }
 	| { t: "ol"; items: string[] }

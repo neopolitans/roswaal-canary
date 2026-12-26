@@ -66,7 +66,7 @@ export function creatingCustomNodesPage(): DocPage {
 							{
 								t: "ul",
 								items: [
-									"**Search** finds packs and the nodes in them; press `/` to start. The filters card picks this project's packs, the built-in ones, or what runs on Roblox or Lune.",
+									"**Search** finds packs and the nodes in them{{; press `/` to start}}. The filters card picks this project's packs, the built-in ones, or what runs on Roblox or Lune.",
 									"**Click a pack** to list its nodes beside the packs. **Double-click** it, or press **Open pack**, to open it.",
 									"**New pack** makes an empty one. **Import…** copies a pack from another Roswaal project.",
 									"On a pack's card: **New node**. In its **⋯** menu: **Duplicate**, **Copy to another project**, **Copy JSON**, **Show in file manager** and **Delete**, which says which graphs use the pack's nodes first.",
@@ -83,7 +83,7 @@ export function creatingCustomNodesPage(): DocPage {
 									"**Click a pin**, or its label, for its name, type, default and tooltip. Its name is what the logic reads: a pin named Force is `$in.force`.",
 									"**Type the title** on the header. **Details** holds the id, category, what it runs on, and the summary its documentation reads.",
 									"**Pure is decided by the pins**: no execution pins makes a value, an execution input makes a step. A pure node with no inputs and one output can be drawn as a **pill**.",
-									"**Save** (`Ctrl` + `S`) is off while anything is in the problems list, so a node that saves is a node the project loads.",
+									"**Save**{{ (`Ctrl` + `S`)}} is off while anything is in the problems list, so a node that saves is a node the project loads.",
 								],
 							},
 							{ t: "h", level: 3, text: "Logic built from nodes" },

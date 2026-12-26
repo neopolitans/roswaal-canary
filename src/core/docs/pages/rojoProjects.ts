@@ -242,7 +242,7 @@ export function rojoProjectsPage(): DocPage {
 					},
 					{
 						text:
-							"Press **Write project file**, or `Ctrl` + `S`. In Dynamic mode, saving the map " +
+							"Press **Write project file**{{, or `Ctrl` + `S`}}. In Dynamic mode, saving the map " +
 							"writes it.",
 						picture: [MAP_BAR],
 						point: "Write project file",
@@ -305,9 +305,9 @@ export function rojoProjectsPage(): DocPage {
 					"opens the map on the canvas: the DataModel on the left, and a wire from each node to " +
 					"what it holds. Pan, zoom and move nodes as on a graph. Their places are kept in the " +
 					"`.nodemap`, and **Realign** lays them out again. Selecting works as on a graph: " +
-					"drag on empty canvas for a marquee, Shift or Ctrl to add, `Ctrl` + `A` for " +
+					"drag on empty canvas for a marquee{{, Shift or Ctrl to add, `Ctrl` + `A` for " +
 					"everything, `A` to line it up, and Delete for the selection. `Ctrl` + `Z` undoes and " +
-					"`Ctrl` + `Y` redoes, in either. **List** draws rows, " +
+					"`Ctrl` + `Y` redoes, in either}}. **List** draws rows, " +
 					"with the switch that reads them from either end.",
 			},
 			{
@@ -355,7 +355,7 @@ export function rojoProjectsPage(): DocPage {
 				t: "p",
 				text:
 					"**Comments** frame nodes with a title and a note. They are kept in the `.nodemap` " +
-					"and never reach the project file. Press `C`, or pick Comment, to add one.",
+					"and never reach the project file. **Comment**{{, or `C`,}} adds one.",
 			},
 			{
 				t: "table",

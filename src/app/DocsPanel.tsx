@@ -29,6 +29,7 @@ import { headingId } from "../core/docs/html.js";
 import { keywordStrength } from "../core/docs/inlineHtml.js";
 import { type LayoutSpec, layoutHtml, listedRegions } from "../core/docs/layouts.js";
 import { mapFigure, mapFigureHtml, walkMapHtml } from "../core/docs/mapFigure.js";
+import { allKeyed, rowKeyed } from "../core/docs/markup.js";
 import { nodeCodeHtml } from "../core/docs/nodeCode.js";
 import type { PinDoc } from "../core/docs/nodeReference.js";
 import { noteHeadHtml } from "../core/docs/notes.js";
@@ -77,8 +78,9 @@ import { PLACE_EDITOR } from "../extensions/index.js";
 import { DOCS } from "./actions/graph.js";
 import { asks, hint } from "./actions/keys.js";
 import { attachAttributions } from "./attributionsBrowser.js";
+import { cx } from "./cx.js";
 import { DocsSearch } from "./DocsSearch.jsx";
-import { chosenDevice, pickTab, readerDevice, rememberPick } from "./docsDevice.js";
+import { chosenDevice, pickTab, readerDevice, readFor, rememberPick } from "./docsDevice.js";
 import { attachWalkthrough } from "./docsWalk.js";
 import { useExtension } from "./extensionSettings.js";
 import { wirePath, wireRoute } from "./geometry.js";
@@ -257,6 +259,7 @@ export function DocsView({
 	 * There is no loop: the write below uses `replaceState`, which does not fire
 	 * `hashchange`.
 	 */
+	useEffect(() => readFor(document, readerDevice(window, !IS_STATIC_HOST)), []);
 	useEffect(() => {
 		if (initialSlug !== undefined) setSlug(initialSlug);
 	}, [initialSlug]);
@@ -525,7 +528,7 @@ function PageOutline({
 					<a
 						key={i}
 						href={`#${headingId(h.text)}`}
-						className={`docs-toc-link${i === current ? " on" : ""}`}
+						className={cx("docs-toc-link", i === current && "on", h.keyed && "docs-keyed")}
 						onClick={(e) => {
 							// The hash is the *page*, so letting this link write to it
 							// navigated to a slug that does not exist and fell back to
@@ -811,7 +814,7 @@ function BlockView({ block }: { block: Block }) {
 			const badge = block.badge && <span className="badge latest">{block.badge}</span>;
 			if (block.level === 2) {
 				return (
-					<h2 id={headingId(block.text)}>
+					<h2 id={headingId(block.text)} className={keyedName(block.keyed)}>
 						<Rich text={block.text} />
 						{badge}
 						{aside}
@@ -820,7 +823,7 @@ function BlockView({ block }: { block: Block }) {
 			}
 			const Heading = block.level === 3 ? "h3" : "h4";
 			return (
-				<Heading>
+				<Heading className={keyedName(block.keyed)}>
 					<Rich text={block.text} />
 					{badge}
 					{aside}
@@ -861,7 +864,7 @@ function BlockView({ block }: { block: Block }) {
 			);
 		case "p":
 			return (
-				<p>
+				<p className={keyedName(allKeyed(block.text))}>
 					<Rich text={block.text} />
 				</p>
 			);
@@ -869,7 +872,7 @@ function BlockView({ block }: { block: Block }) {
 			return (
 				<ul>
 					{block.items.map((item, i) => (
-						<li key={i}>
+						<li key={i} className={keyedName(allKeyed(item))}>
 							<Rich text={item} />
 						</li>
 					))}
@@ -889,7 +892,13 @@ function BlockView({ block }: { block: Block }) {
 			return <CodeBlock lang={block.lang} text={block.text} />;
 		case "table":
 			return (
-				<div className={`docs-table${block.head ? "" : " bare"}`}>
+				<div
+					className={cx(
+						"docs-table",
+						!block.head && "bare",
+						block.rows.length > 0 && block.rows.every(rowKeyed) && "docs-keyed",
+					)}
+				>
 					<table>
 						{/* No head at all rather than an empty one: a blank header row
 						    still draws a rule and still takes the space. */}
@@ -904,7 +913,7 @@ function BlockView({ block }: { block: Block }) {
 						)}
 						<tbody>
 							{block.rows.map((row, i) => (
-								<tr key={i}>
+								<tr key={i} className={keyedName(rowKeyed(row))}>
 									{row.map((cell, j) =>
 										j === block.types ? (
 											<td
@@ -1430,6 +1439,7 @@ function Tabs({ block }: { block: Block & { t: "tabs" } }) {
 						onClick={() => {
 							setOn(tab.id);
 							if (tab.device) rememberPick(tab.device, own);
+							readFor(document, own);
 						}}
 					>
 						{tab.title}
@@ -1639,12 +1649,21 @@ function PinTable({ title, pins }: { title: string; pins: PinDoc[] }) {
 	);
 }
 
+/** The class of a block that is about keys alone: see `KEYED` (markup.ts). */
+const keyedName = (keyed: boolean | undefined) => (keyed ? "docs-keyed" : undefined);
+
 function Rich({ text }: { text: string }) {
 	return (
 		<>
-			{parseInline(text).map((run, i) => (
-				<Run key={i} run={run} />
-			))}
+			{parseInline(text).map((run, i) =>
+				run.keyed ? (
+					<span key={i} className="docs-keyed">
+						<Run run={run} />
+					</span>
+				) : (
+					<Run key={i} run={run} />
+				),
+			)}
 		</>
 	);
 }

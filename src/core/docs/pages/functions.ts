@@ -158,7 +158,7 @@ export function functionsPage({ registry }: PageContext): DocPage {
 			{
 				t: "p",
 				text:
-					"`P` **with nothing selected previews the function you are in**, rather than the " +
+					"**Preview Luau**{{, or `P`,}} **with nothing selected shows the function you are in**, rather than the " +
 					"whole script. The nodescript's own graph still previews all of it.",
 			},
 
@@ -321,8 +321,8 @@ export function functionsPage({ registry }: PageContext): DocPage {
 					"Both node searches know them too. **This graph**, in the node menu's filter row, " +
 					"sets the built-in library aside and leaves what this graph declares: its " +
 					"variables, locals, functions and — in a function's own graph — that function's " +
-					"parameters. `Ctrl` + `right-click` opens the same list as the **node picker**, " +
-					"with each entry drawn as you walk it.",
+					"parameters.{{ `Ctrl` + `right-click` opens the same list as the **node picker**, " +
+					"with each entry drawn as you walk it.}}",
 			},
 
 			{ t: "h", level: 2, text: "What reaches inside" },

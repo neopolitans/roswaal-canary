@@ -160,21 +160,21 @@ export function placeEditorMovingPage(): DocPage {
 				head: ["To", "Do"],
 				rows: [
 					["Pick a model", "Click a part: the highest Model in Workspace that holds it"],
-					["Pick the part itself", "`Alt` + click, or hold a finger on it"],
+					["Pick the part itself", "{{`Alt` + click, or }}hold a finger on it"],
 					[
 						"Pick one Model further in each time",
-						"`Alt` + click, or hold a finger on it, with **Settings › Editing places › Alt-click steps into Models** on",
+						"{{`Alt` + click, or }}hold a finger on it, with **Settings › Editing places › Step into Models** on",
 					],
 					[
 						"Add to what is picked, or take out",
-						"`Ctrl` or `Shift` + click, `Cmd` on a Mac, with `Alt` as above",
+						"{{`Ctrl` or `Shift` + click, `Cmd` on a Mac, with `Alt` as above}}",
 					],
 					[
 						"Add the part itself, or take it out",
-						"`Ctrl` + `Alt` + click, `Cmd` + `Option` on a Mac, whether or not Alt-click steps into Models",
+						"{{`Ctrl` + `Alt` + click, `Cmd` + `Option` on a Mac, whether or not Step into Models is on}}",
 					],
 					["Pick every part in a box", "Drag a box: a part is in when its centre is"],
-					["Add a box's parts", "`Shift` or `Ctrl` + drag a box"],
+					["Add a box's parts", "{{`Shift` or `Ctrl` + drag a box}}"],
 					[
 						"Pick in a box on a touch screen",
 						"**Box** in the bar, then drag a finger: it adds what the box takes in, and a tap adds or takes out",
@@ -183,7 +183,7 @@ export function placeEditorMovingPage(): DocPage {
 						"Pick things the view does not draw, such as effects in Lighting",
 						"Pick them in DataModel: what is picked there is picked here, and Properties shows what they share",
 					],
-					["Clear the selection", "`Esc`, or the cross beside what is picked, over the bar"],
+					["Clear the selection", "{{`Esc`, or }}the cross beside what is picked, over the bar"],
 					[
 						"Open the menu for what is picked",
 						"Right-click, or hold a finger still and let go. A right-drag still looks round",
@@ -191,7 +191,7 @@ export function placeEditorMovingPage(): DocPage {
 					["See what a click would pick", "Rest the pointer over it: it is outlined faintly"],
 					[
 						"Use the camera alone",
-						"`1` with Select chosen, or click **Select**: clicks pick nothing. `1` again picks again",
+						"{{`1` with Select chosen, or click **Select**: clicks pick nothing. `1` again picks again}}",
 					],
 				],
 			},
@@ -211,7 +211,7 @@ export function placeEditorMovingPage(): DocPage {
 					"A right-click, or a finger held still and let go, opens a menu for what is picked. " +
 					"It picks what is under it first, as a click does, unless that is picked already or " +
 					"is in something picked: then everything picked stays picked. A held finger picks " +
-					"the part as `Alt` + click does, so the menu is for that part.",
+					"the part{{ as `Alt` + click does}}, so the menu is for that part.",
 			},
 			{
 				t: "table",
@@ -219,7 +219,7 @@ export function placeEditorMovingPage(): DocPage {
 				rows: [
 					[
 						"Select …",
-						"Picks the part under the press, or one Model further in, as `Alt` + click does. Shown when something else stayed picked",
+						"Picks the part under the press, or one Model further in{{, as `Alt` + click does}}. Shown when something else stayed picked",
 					],
 					[
 						"Properties",
@@ -286,8 +286,8 @@ export function placeEditorMovingPage(): DocPage {
 				text:
 					"**Tile…** in the menu, or **Tile** over the bar, shows the copies, tinted " +
 					"and outlined, before they are made. Drag an arrow for more of them and the ball for the gap, " +
-					"or press a number to type it. **Make**, or `Enter`, makes them; **Cancel**, or " +
-					"`Esc`, changes nothing.",
+					"or press a number to type it. **Make**{{, or `Enter`,}} makes them; **Cancel**{{, or " +
+					"`Esc`,}} changes nothing.",
 			},
 			{
 				t: "table",
@@ -315,9 +315,9 @@ export function placeEditorMovingPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"**Isolate** in the menu, or `/`, shows what is picked by itself in plain grey: what " +
+					"**Isolate** in the menu{{, or `/`,}} shows what is picked by itself in plain grey: what " +
 					"**Save as RBXM…** would save, and nothing else. It works in DataModel too, on " +
-					"anything with parts in it, in any service. **Back to the place**, `/` or `Esc` " +
+					"anything with parts in it, in any service. **Back to the place**{{, `/` or `Esc`}} " +
 					"brings the whole place back, with the camera where it was.",
 			},
 			{
@@ -362,12 +362,12 @@ export function placeEditorMovingPage(): DocPage {
 				rows: [
 					[
 						"Orbit round the point looked at",
-						"`Alt` + drag, `Space` + drag, or drag a finger or a pen. `F` brings what is picked there first.",
+						"{{`Alt` + drag, `Space` + drag, or }}drag a finger or a pen.{{ `F` brings what is picked there first.}}",
 					],
 					["Look round", "Right-drag, or drag a pen with its side button held"],
 					[
 						"Pan",
-						"Middle-drag, `Shift` + right-drag, or `Alt` or `Space` + `Shift` + drag. With a finger or a pen, `Shift` + drag",
+						"Middle-drag{{, `Shift` + right-drag, or `Alt` or `Space` + `Shift` + drag. With a finger or a pen, `Shift` + drag}}",
 					],
 					[
 						"Zoom",
@@ -375,9 +375,9 @@ export function placeEditorMovingPage(): DocPage {
 					],
 					[
 						"Zoom with no wheel",
-						"`Space` + `Ctrl` + drag, `Ctrl` + right-drag, or `Ctrl` + drag a pen with its side button held: up or right is nearer, towards where the drag began. `Alt` does the same",
+						"{{`Space` + `Ctrl` + drag, `Ctrl` + right-drag, or `Ctrl` + drag a pen with its side button held: up or right is nearer, towards where the drag began. `Alt` does the same}}",
 					],
-					["Fly", "`W` `A` `S` `D`, `Q` down and `E` up; `Shift` + scroll sets the speed"],
+					["Fly", "{{`W` `A` `S` `D`, `Q` down and `E` up; `Shift` + scroll sets the speed}}"],
 					[
 						"Fly on a touch screen",
 						"The left stick moves and the right one looks round; the buttons beside it go up and down",
@@ -386,7 +386,7 @@ export function placeEditorMovingPage(): DocPage {
 						"Move the touch controls",
 						"**Settings › Editing places › Touch controls › Arrange…**: move the sticks and buttons, then Save. Upright and sideways are saved apart. On a phone held sideways, Up and Down alone move",
 					],
-					["Frame what is picked, or everything", "`F`, or `Home`"],
+					["Frame what is picked, or everything", "{{`F`, or `Home`}}"],
 					["Look along an axis", "Click its end on the axes, bottom right"],
 				],
 			},
@@ -402,9 +402,9 @@ export function placeEditorMovingPage(): DocPage {
 				head: ["To", "Do"],
 				rows: [
 					["Orbit", "Scroll with two fingers"],
-					["Pan", "`Shift` + scroll"],
-					["Zoom", "Pinch, or `Ctrl` + scroll"],
-					["Set the flying speed", "`Alt` + scroll"],
+					["Pan", "{{`Shift` + scroll}}"],
+					["Zoom", "Pinch{{, or `Ctrl` + scroll}}"],
+					["Set the flying speed", "{{`Alt` + scroll}}"],
 				],
 			},
 		],
@@ -429,7 +429,7 @@ export function placeEditorEditingPage(): DocPage {
 				t: "table",
 				head: ["To", "Do"],
 				rows: [
-					["Show a tool's handles", "`1` to `4`: Select, Move, Rotate, Scale"],
+					["Show a tool's handles", "{{`1` to `4`: Select, Move, Rotate, Scale}}"],
 					["Slide what is picked along an axis", "Move: drag an arrow"],
 					[
 						"Turn it",
@@ -437,7 +437,7 @@ export function placeEditorEditingPage(): DocPage {
 					],
 					[
 						"Resize a part",
-						"Scale: drag a ball. `Ctrl`, or **Both Sides** in the bar, moves both sides",
+						"Scale: drag a ball. {{`Ctrl`, or }}**Both Sides** in the bar moves both sides",
 					],
 					[
 						"Scale a model, or several things",
@@ -457,26 +457,26 @@ export function placeEditorEditingPage(): DocPage {
 					],
 					[
 						"Turn what is dragged",
-						"`R` turns it, `T` tilts it, a quarter each; `Esc` puts it back",
+						"{{`R` turns it, `T` tilts it, a quarter each; `Esc` puts it back}}",
 					],
 					[
 						"Add a part in front of the camera",
-						"`Ctrl` + `I`, `Cmd` + `I` on a Mac: Insert… under what is picked, or Workspace",
+						"**Insert** in the bar{{, `Ctrl` + `I` or `Cmd` + `I` on a Mac}}: under what is picked, or Workspace",
 					],
-					["Take a drag back", "`Ctrl` + `Z`"],
+					["Take a drag back", "{{`Ctrl` + `Z`}}"],
 					[
 						"Delete what is picked",
-						"`Delete`, `Backspace` on a Mac, or **Delete** in the menu: one step to undo",
+						"{{`Delete`, `Backspace` on a Mac, or }}**Delete** in the menu: one step to undo",
 					],
 					[
 						"Move or turn the pivot",
-						"`P`, or **Edit Pivot** in the bar, then Move's arrows or Rotate's rings: a part's PivotOffset, or a model's pivot. Scale waits until it is off, and Select turns it off",
+						"{{`P`, or }}**Edit Pivot** in the bar, then Move's arrows or Rotate's rings: a part's PivotOffset, or a model's pivot. Scale waits until it is off, and Select turns it off",
 					],
 					[
 						"Switch Gizmos between Global and Local axes",
-						"`Ctrl` + `L`, `Cmd` + `L` on a Mac, or **Object** in the bar",
+						"{{`Ctrl` + `L`, `Cmd` + `L` on a Mac, or }}**Object** in the bar",
 					],
-					["Save the place", "`Ctrl` + `S`, `Cmd` + `S` on a Mac, or **Save** in the bar"],
+					["Save the place", "{{`Ctrl` + `S`, `Cmd` + `S` on a Mac, or }}**Save** in the bar"],
 				],
 			},
 			{
@@ -660,7 +660,7 @@ export function placeEditorRenderingPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"**Stats Overlay**, at the top of Renderer or `Shift` + `F2`, shows the frame, the GPU's " +
+					"**Stats Overlay**, at the top of Renderer{{ or `Shift` + `F2`}}, shows the frame, the GPU's " +
 					"stages and what was drawn again in the view's corner as you fly. **Record** logs them " +
 					"four times a second for up to 10 minutes, to download as JSON and CSV. Its row of " +
 					"buttons switches the view: **Final**, **Light** (the Lighting heatmap), **Sky**, " +

@@ -98,6 +98,7 @@ import {
 	type Keeper,
 	NODES,
 	openingPage,
+	PACKS,
 	PAGES,
 	type PageId,
 	type SettingsScope,
@@ -587,23 +588,22 @@ function namingControls({ config, onConfig }: ProjectProps) {
 	};
 }
 
-function NodePackSettings({
-	config,
-	onConfig,
-}: {
-	config: RoswaalConfig;
-	onConfig: (patch: Partial<RoswaalConfig>) => void;
-}) {
+function NodePackSettings({ config, onConfig }: ProjectProps) {
 	return (
-		<Page id="packs" note="Adds nodes from folders in your project.">
-			<Group title="Scanned directories">
-				<Row
-					label="Folders"
-					help="Paths start at the project's folder. Removing one deletes nothing."
-				>
-					<PathList paths={config.nodePaths} onChange={(nodePaths) => onConfig({ nodePaths })} />
-				</Row>
-			</Group>
+		<Page id={PACKS.id} note={PACKS.note}>
+			<ListedGroups
+				page={PACKS}
+				controls={{
+					nodePaths: {
+						control: (
+							<PathList
+								paths={config.nodePaths}
+								onChange={(nodePaths) => onConfig({ nodePaths })}
+							/>
+						),
+					},
+				}}
+			/>
 		</Page>
 	);
 }

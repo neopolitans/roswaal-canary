@@ -482,8 +482,26 @@ export const COMPILING = {
 	],
 } as const satisfies ListedPage;
 
+export const PACKS = {
+	id: "packs",
+	note: "Adds nodes from folders in your project.",
+	groups: [
+		{
+			title: "Scanned directories",
+			settings: {
+				nodePaths: {
+					title: "Folders",
+					help: "Paths start at the project's folder. Removing one deletes nothing.",
+					asked: "Folders of node packs",
+					words: ["custom nodes", "path", "directory", "add a pack"],
+				},
+			},
+		},
+	],
+} as const satisfies ListedPage;
+
 /** The editor's own pages that are drawn from here, in Settings' order. */
-export const LISTED: readonly ListedPage[] = [COMPILING, CANVAS, NODES];
+export const LISTED: readonly ListedPage[] = [COMPILING, PACKS, CANVAS, NODES];
 
 /** The setting that `id` comes under, for while it is not drawn itself. */
 export const besideOf = (id: string): string | undefined =>

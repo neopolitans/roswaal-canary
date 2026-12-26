@@ -2,6 +2,9 @@
 
 import { describe, expect, it } from "vitest";
 import type { Vec } from "../src/core/flow/recipe.js";
+import { POINT } from "../src/core/sketches/line.js";
+import type { SketchLine } from "../src/core/sketches/sketch.js";
+import { add, apart, dot, sub } from "../src/core/sketches/ways.js";
 import { AirHand, block, chances, placeView } from "./airhand.js";
 import { byHand, drawnClean, drawnOpen, MEANT, type Spot } from "./cleanhand.js";
 
@@ -62,6 +65,76 @@ describe.each(["over ground", "near a house", "among lines"])("a shape kept stil
 		},
 		30_000,
 	);
+});
+
+/**
+ * Both of these at once: what a shape is begun on it stays on, seen from
+ * anywhere, and it is the shape it was drawn as. A rail far over the ground,
+ * looked down at past it, with a mountain behind.
+ */
+describe("a shape kept still that is begun on a rail", () => {
+	const RAIL = [
+		block([0, 60, 0], [40, 0.8, 0.8]),
+		block([0, 57, -8], [40, 1, 16]),
+		...[-18, -9, 0, 9, 18].map((x) => block([x, 58.5, 0], [0.7, 3, 0.7])),
+	];
+	const EYES: Vec[] = [
+		[4, 70, 16],
+		[-10, 74, 12],
+		[14, 66, 18],
+		[0, 78, 20],
+	];
+	const views = EYES.map((eye) => placeView(eye, [eye[0] * 0.6, 50, -14], RAIL));
+	/** How far it is at the least from `p`, in studs: its straight sides have no more points than their ends. */
+	const farFrom = ({ points }: SketchLine, p: Vec) => {
+		const at = (i: number): Vec => [points[i], points[i + 1], points[i + 2]];
+		let least = Number.POSITIVE_INFINITY;
+		for (let i = POINT; i < points.length; i += POINT) {
+			const [a, way] = [at(i - POINT), sub(at(i), at(i - POINT))];
+			const t = Math.min(1, Math.max(0, dot(sub(p, a), way) / (dot(way, way) || 1)));
+			least = Math.min(least, apart(p, add(a, way, t)));
+		}
+		return least;
+	};
+
+	it.each(Object.keys(MEANT))("%s is that square on to the eye, and goes through there", (name) => {
+		const { p, as } = MEANT[name];
+		const wrong: string[] = [];
+		for (const view of views)
+			for (const x of [-12, -4, 3, 11])
+				for (const size of [70, 110]) {
+					const chance = chances(size + x * 7 + 100);
+					const on: Vec = [x, 60, 0.4];
+					const [u, v] = view.page(on);
+					const at: Spot = [u - p[0][0] * size, v - p[0][1] * size];
+					const { planes } = new AirHand(chance, 3).from(view);
+					const { name: is, off, line } = drawnClean(view, planes, [], byHand(p, at, size, chance));
+					if (!is || !as.includes(is)) wrong.push(`${is} from ${view.eye} at ${x}`);
+					expect(off / size).toBeLessThan(0.26);
+					// As far as the clean shape may be off where the hand began, and no further.
+					expect(farFrom(line, on), `${view.eye} at ${x}`).toBeLessThan(1.2);
+				}
+		expect(wrong.length, wrong.join("; ")).toBeLessThanOrEqual(name === "rectangle" ? 3 : 1);
+	});
+	it("is on it with all of the side that is drawn along it, where it is one that lies there", () => {
+		for (const view of views) {
+			const corners: Vec[] = [
+				[-7, 60, 0.4],
+				[3, 60, 0.4],
+				[3, 60, 7],
+				[-7, 60, 7],
+			];
+			const chance = chances(5);
+			const on = corners.map((p): Spot => {
+				const [x, y] = view.page(p);
+				return [x, y];
+			});
+			const { planes } = new AirHand(chance, 3).from(view);
+			const made = drawnClean(view, planes, [], byHand(on, [0, 0], 1, chance, 1));
+			expect(made.name, `${view.eye}`).toMatch(/Rectangle|Square/);
+			for (const x of [-7, -2, 3]) expect(farFrom(made.line, [x, 60, 0.4])).toBeLessThan(1);
+		}
+	});
 });
 
 describe("the flat of a clean shape", () => {

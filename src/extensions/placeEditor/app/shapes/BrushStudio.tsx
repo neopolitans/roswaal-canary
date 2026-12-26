@@ -17,19 +17,26 @@ import type { ColorKeypoint } from "../../../../core/rbx/dom.js";
 import { saveFile } from "../saveFile.js";
 import { EndsEditor } from "./EndsEditor.jsx";
 import { SettingRow } from "./SettingRow.jsx";
-import { Collisions, CurveRow } from "./ShapesPanel.jsx";
+import { Collisions, CurveRow, type Styling } from "./ShapesPanel.jsx";
 import type { ShapesSession, ShapesState } from "./session.js";
 import { colourKeys, colourStops, withColours } from "./settings.js";
 import { lean, pressureShaped } from "./strokes.js";
 import {
+	BESIDE_ROWS,
 	type BrushRow,
 	GROUPS,
 	type Group,
+	HANG_ROWS,
+	LAYERS_MOST,
 	LIES,
+	layerAdded,
+	layerGone,
+	layersOf,
 	PEN_ROWS,
 	PIECES,
 	STYLE_ROWS,
 	type StyleRow,
+	withLayer,
 } from "./studio.js";
 
 /** The group shown last, for as long as the page is open. */
@@ -39,14 +46,32 @@ export function BrushStudio({ session, state }: { session: ShapesSession; state:
 	const [group, setGroup] = useState(lastGroup);
 	const picked = state.shapes[state.pick];
 	const line = picked?.type === "path" ? picked : null;
-	const f = session.styled();
-	if (f?.type !== "path") return null;
+	const [layer, setLayer] = useState(0);
+	const whole = session.styled();
+	if (whole?.type !== "path") return null;
 	const { brush } = state;
+	const layers = layersOf(whole.s);
+	const at = layers[layer] ? layer : 0;
+	/** The line that is set, one of several laid together, as if it were all there is. */
+	const f = { ...whole, s: layers[at] };
 	const { s } = f;
+	const own: Styling = {
+		restyle: (to) =>
+			session.restyle((was) => {
+				if (was.type !== "path") return was;
+				const next = to({ ...was, s: layersOf(was.s)[at] });
+				return next.type === "path" ? { ...next, s: withLayer(was.s, at, next.s) } : was;
+			}),
+		settle: () => session.settle(),
+	};
 	/** Another style, as a hand moves; and once it has let go. */
 	const change = (to: (s: PathStyle) => PathStyle) =>
-		session.restyle((was) => (was.type === "path" ? { ...was, s: to(was.s) } : was));
+		own.restyle((was) => (was.type === "path" ? { ...was, s: to(was.s) } : was));
 	const end = () => session.settle();
+	const allTo = (to: (s: PathStyle) => PathStyle) => {
+		session.restyle((was) => (was.type === "path" ? { ...was, s: to(was.s) } : was));
+		end();
+	};
 	const now = (to: (s: PathStyle) => PathStyle) => {
 		change(to);
 		end();
@@ -68,7 +93,7 @@ export function BrushStudio({ session, state }: { session: ShapesSession; state:
 					/>
 				);
 				return curve ? (
-					<CurveRow key={row.label} session={session} f={f} curve={curve}>
+					<CurveRow key={row.label} session={own} f={f} curve={curve}>
 						{number}
 					</CurveRow>
 				) : (
@@ -83,7 +108,7 @@ export function BrushStudio({ session, state }: { session: ShapesSession; state:
 	);
 
 	const groups: Record<Group, () => ReactNode> = {
-		Ends: () => <EndsEditor session={session} f={f} change={change} />,
+		Ends: () => <EndsEditor session={own} f={f} change={change} />,
 		Pieces: () => (
 			<>
 				<div className="shapes-kinds" role="radiogroup" aria-label="Pieces">
@@ -108,13 +133,15 @@ export function BrushStudio({ session, state }: { session: ShapesSession; state:
 						);
 					})}
 				</div>
-				<Choice
-					label="On what it crosses"
-					all={LIES}
-					now={s.lie ?? "free"}
-					onPick={(lie) => now((was) => ({ ...was, lie }))}
-				/>
-				{s.lie === "over" && (
+				{at === 0 && (
+					<Choice
+						label="On what it crosses"
+						all={LIES}
+						now={s.lie ?? "free"}
+						onPick={(lie) => now((was) => ({ ...was, lie }))}
+					/>
+				)}
+				{at === 0 && s.lie === "over" && (
 					<SettingRow
 						label="Above it"
 						min={0}
@@ -157,14 +184,14 @@ export function BrushStudio({ session, state }: { session: ShapesSession; state:
 		Colour: () => (
 			<>
 				<GradientEditor
-					key={line ? state.pick : brush.id}
+					key={`${line ? state.pick : brush.id}/${at}`}
 					label="Colours"
 					value={colourKeys(f)}
 					onChange={(keys: ColorKeypoint[]) =>
-						session.restyle((was) => withColours(was, colourStops(keys)))
+						own.restyle((was) => withColours(was, colourStops(keys)))
 					}
 					onCommit={(keys: ColorKeypoint[]) => {
-						session.restyle((was) => withColours(was, colourStops(keys)));
+						own.restyle((was) => withColours(was, colourStops(keys)));
 						end();
 					}}
 				/>
@@ -174,12 +201,64 @@ export function BrushStudio({ session, state }: { session: ShapesSession; state:
 				{numbers(STYLE_ROWS.Colour)}
 			</>
 		),
-		Strands: () => numbers(STYLE_ROWS.Strands),
+		Strands: () => (
+			<>
+				{at === 0 && numbers(HANG_ROWS)}
+				{numbers(STYLE_ROWS.Strands)}
+				{s.locks > 1 &&
+					tick("Side by side", !!s.abreast, (on) =>
+						now(({ abreast: _, ...was }) => (on ? { ...was, abreast: true } : was)),
+					)}
+				{!!s.coil &&
+					tick("Coils lie flat", !!s.level, (on) =>
+						now(({ level: _, ...was }) => (on ? { ...was, level: true } : was)),
+					)}
+				{at > 0 && (
+					<>
+						{numbers(BESIDE_ROWS)}
+						{tick("Up, however the ground slopes", !!s.upright, (on) =>
+							now(({ upright: _, ...was }) => (on ? { ...was, upright: true } : was)),
+						)}
+						<button
+							type="button"
+							className="tb"
+							onClick={() => {
+								allTo((was) => layerGone(was, at));
+								setLayer(0);
+							}}
+						>
+							Take this line away
+						</button>
+					</>
+				)}
+				{layers.length <= LAYERS_MOST && (
+					<button
+						type="button"
+						className="tb"
+						title="Another line laid along this one"
+						onClick={() => {
+							allTo(layerAdded);
+							setLayer(layers.length);
+						}}
+					>
+						Add a line
+					</button>
+				)}
+			</>
+		),
 	};
 	return (
 		<div className="shapes-studio">
 			<BrushName session={session} line={line} brush={brush} />
 			<Strip state={state} line={line} back={session.back()} />
+			{layers.length > 1 && (
+				<Choice
+					label="Which of its lines"
+					all={layers.map((_, i) => [String(i), `Line ${i + 1}`] as const)}
+					now={String(at)}
+					onPick={(i) => setLayer(Number(i))}
+				/>
+			)}
 			<div className="shapes-groups" role="tablist" aria-label="Settings">
 				{GROUPS.map((name) => (
 					<button

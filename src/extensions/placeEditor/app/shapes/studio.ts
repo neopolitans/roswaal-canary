@@ -5,7 +5,12 @@
  */
 
 import type { Brush, PenChange, PenSays } from "../../../../core/flow/brush.js";
-import { PATH_RANGES, type PathStyle, type Strays } from "../../../../core/flow/recipe.js";
+import {
+	FLOW_COUNTS,
+	PATH_RANGES,
+	type PathStyle,
+	type Strays,
+} from "../../../../core/flow/recipe.js";
 import { LOOKS, type Unit } from "./settings.js";
 
 export const GROUPS = ["Ends", "Pieces", "Pen", "Colour", "Strands"] as const;
@@ -70,11 +75,82 @@ const stray = (label: string, key: keyof Strays, of: Span): StyleRow => ({
 	},
 });
 
+/** One left out of the style where it is 0. */
+const some = (
+	label: string,
+	key: "coil" | "sag",
+	limits: [number, number],
+	of: Span,
+): StyleRow => ({
+	label,
+	...of,
+	limits,
+	read: (s) => s[key] ?? 0,
+	put: ({ [key]: _, ...s }, v) => (v ? { ...s, [key]: v } : s) as PathStyle,
+});
+
+/** How far the whole hangs between its ends. */
+export const HANG_ROWS: readonly StyleRow[] = [
+	some("Hang", "sag", [0, 1], span(0, 0.6, 0.01, "%")),
+];
+
+/** Where another line of a brush runs, beside the first: across it, and out of what that lies on. */
+const beside = (label: string, i: 0 | 1): StyleRow => ({
+	label,
+	...span(-10, 10, 0.05, "studs"),
+	limits: [-100, 100],
+	read: (s) => s.shift?.[i] ?? 0,
+	put: (s, v) => {
+		const shift: [number, number] = [...(s.shift ?? [0, 0])];
+		shift[i] = v;
+		return { ...s, shift };
+	},
+});
+export const BESIDE_ROWS: readonly StyleRow[] = [beside("Across", 0), beside("Up", 1)];
+
+/** The styles a line is made of: its own, and those laid along it as well. */
+export const layersOf = (s: PathStyle): readonly PathStyle[] => [s, ...(s.also ?? [])];
+/** `s` with another style for one of those. */
+export function withLayer(s: PathStyle, i: number, to: PathStyle): PathStyle {
+	if (i === 0) return to;
+	return { ...s, also: s.also?.map((one, k) => (k === i - 1 ? to : one)) };
+}
+/** `s` with one more, as itself, beside the last. */
+export function layerAdded(s: PathStyle): PathStyle {
+	const { also = [], sag: _, ...own } = s;
+	const last = layersOf(s)[also.length];
+	const by = Math.max(s.w0, s.w1, s.w2) * 1.2;
+	return {
+		...s,
+		also: [...also, { ...own, shift: [(last.shift?.[0] ?? 0) + by, last.shift?.[1] ?? 0] }],
+	};
+}
+/** And without one of them. */
+export function layerGone({ also = [], ...s }: PathStyle, i: number): PathStyle {
+	const left = also.filter((_, k) => k !== i - 1);
+	return left.length > 0 ? { ...s, also: left } : s;
+}
+export const LAYERS_MOST = FLOW_COUNTS.also[1];
+
 const parts = (s: PathStyle) => s.locks < 2;
+/** How high a step of a brush that has a tip is: 0, and it climbs none. */
+const RISE: StyleRow = {
+	label: "Step height",
+	...span(0, 5, 0.05, "studs"),
+	limits: [0, 50],
+	idle: (s) => !s.tips,
+	read: (s) => s.tips?.rise ?? 0,
+	put: ({ tips, ...s }, v) => {
+		if (!tips) return s;
+		const { rise: _, ...own } = tips;
+		return { ...s, tips: v ? { ...own, rise: v } : own };
+	},
+};
 export const STYLE_ROWS: Record<Group, readonly StyleRow[]> = {
 	Ends: [],
 	Pieces: [
 		plain("Length", "piece", span(0.1, 4, 0.05, "studs")),
+		RISE,
 		plain("Overlap", "overlap", span(0, 0.7, 0.01, "%")),
 		plain("Tilt", "tip", span(-30, 60, 1, "°"), { curve: "tip" }),
 		plain("Twist", "twist", span(-1080, 1080, 5, "°"), { curve: "twist" }),
@@ -86,7 +162,13 @@ export const STYLE_ROWS: Record<Group, readonly StyleRow[]> = {
 	Colour: [stray("Vary colour", "colour", span(0, 1, 0.01, "%"))],
 	Strands: [
 		plain("Strands", "strands", span(1, 6, 1, "")),
-		plain("Winding", "wind", span(-8, 8, 0.1, ""), { idle: (s) => (s.strands ?? 1) < 2 }),
+		plain("Winding", "wind", span(-8, 8, 0.1, ""), {
+			idle: (s) => (s.strands ?? 1) < 2 && !s.coil,
+		}),
+		{
+			...some("Coil", "coil", [0, 20], span(0, 5, 0.05, "")),
+			idle: (s) => (s.strands ?? 1) > 1,
+		},
 		plain("Split into", "locks", span(1, 16, 1, "")),
 		plain("Spread", "spread", span(0, 10, 0.1, "studs"), { idle: parts }),
 		plain("Curl", "curl", span(0, 3, 0.05, ""), { idle: parts }),

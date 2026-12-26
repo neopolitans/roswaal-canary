@@ -37,7 +37,17 @@ import {
 } from "../src/extensions/placeEditor/app/shapes/picking.js";
 import { besideOf } from "../src/extensions/placeEditor/app/shapes/ShapesCard.jsx";
 import { firstRings } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
-import { PEN_ROWS, STYLE_ROWS } from "../src/extensions/placeEditor/app/shapes/studio.js";
+import {
+	BESIDE_ROWS,
+	HANG_ROWS,
+	LAYERS_MOST,
+	layerAdded,
+	layerGone,
+	layersOf,
+	PEN_ROWS,
+	STYLE_ROWS,
+	withLayer,
+} from "../src/extensions/placeEditor/app/shapes/studio.js";
 
 let kept: Map<string, string>;
 let hand: BrushHand;
@@ -153,9 +163,13 @@ describe("the brush in hand", () => {
 
 describe("the studio", () => {
 	it("reads what it puts, each into a style a recipe takes, and leaves out what is nothing", () => {
-		for (const row of Object.values(STYLE_ROWS).flat())
+		const all = OWN_SETS.flatMap(({ brushes }) => brushes);
+		const stairs = all.find(({ id }) => id === "stairs")?.s;
+		if (!stairs?.tips) throw new Error("no stairs");
+		for (const row of [...Object.values(STYLE_ROWS).flat(), ...HANG_ROWS, ...BESIDE_ROWS])
 			for (const v of [row.min, row.max]) {
-				const s = row.put(PATH_STYLE, v);
+				// The height of a step is of a brush that has them.
+				const s = row.put(row.label === "Step height" ? stairs : PATH_STYLE, v);
 				expect(row.read(s), row.label).toBe(v);
 				const { problem } = readRecipe({
 					type: "path",
@@ -166,6 +180,26 @@ describe("the studio", () => {
 			}
 		const [stray] = STYLE_ROWS.Colour;
 		expect(stray.put(stray.put(PATH_STYLE, 0.5), 0)).toEqual(PATH_STYLE);
+	});
+
+	it("sets each of the lines a brush lays together, and adds and takes them away", () => {
+		const two = layerAdded({ ...PATH_STYLE, sag: 0.2 });
+		expect(layersOf(two)).toHaveLength(2);
+		expect(two.also?.[0]).toMatchObject({ w1: PATH_STYLE.w1 });
+		expect(two.also?.[0].sag).toBeUndefined();
+		expect(two.also?.[0].shift?.[0]).toBeGreaterThan(1);
+		const three = withLayer(layerAdded(two), 2, { ...PATH_STYLE, w1: 3 });
+		expect(layersOf(three).map(({ w1 }) => w1)).toEqual([PATH_STYLE.w1, PATH_STYLE.w1, 3]);
+		expect(layerGone(three, 1).also).toMatchObject([{ w1: 3 }]);
+		expect(layerGone(two, 1)).toEqual({ ...PATH_STYLE, sag: 0.2 });
+		let most = two;
+		while (layersOf(most).length <= LAYERS_MOST) most = layerAdded(most);
+		const { shape } = readRecipe({
+			type: "path",
+			pts: [{ p: [0, 0, 0] }, { p: [9, 0, 0] }],
+			s: most,
+		});
+		expect(shape?.type === "path" && layersOf(shape.s)).toHaveLength(LAYERS_MOST + 1);
 	});
 
 	it("changes what a pen does, and leaves out what changes nothing", () => {

@@ -256,6 +256,9 @@ function StillFor({ wait, onWait }: { wait: number; onWait: (wait: number) => vo
 	);
 }
 
+/** What a setting asks of the session: another style as a hand moves, and that it has let go. */
+export type Styling = Pick<ShapesSession, "restyle" | "settle">;
+
 /** A number, and a button that draws it as a curve along the shape instead. */
 export function CurveRow({
 	session,
@@ -263,7 +266,7 @@ export function CurveRow({
 	curve,
 	children,
 }: {
-	session: ShapesSession;
+	session: Styling;
 	f: Styled;
 	curve: string;
 	children: ReactNode;

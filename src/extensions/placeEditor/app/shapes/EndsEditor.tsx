@@ -29,9 +29,8 @@ import {
 	withTaper,
 } from "./ends.js";
 import { SettingRow } from "./SettingRow.jsx";
-import { CurveRow } from "./ShapesPanel.jsx";
+import { CurveRow, type Styling } from "./ShapesPanel.jsx";
 import { stopsOf } from "./sculpture.js";
-import type { ShapesSession } from "./session.js";
 
 const NAMES = ["Start", "Middle", "End"] as const;
 const OF: readonly (readonly [EndsOf, string])[] = [
@@ -44,7 +43,7 @@ export function EndsEditor({
 	f,
 	change,
 }: {
-	session: ShapesSession;
+	session: Styling;
 	f: PathShape;
 	change: (to: (s: PathStyle) => PathStyle) => void;
 }) {

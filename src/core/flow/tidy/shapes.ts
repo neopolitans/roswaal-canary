@@ -1,0 +1,374 @@
+/**
+ * The clean shapes a line drawn by hand may be meant as, as plain data: the
+ * places along one, one sized and turned as the pen goes on, one made even,
+ * and the points it is changed by.
+ */
+
+import {
+	across,
+	along,
+	corner,
+	far,
+	lengths,
+	middle,
+	minus,
+	mix,
+	plus,
+	RAD,
+	round,
+	type Spot,
+	sides,
+	spun,
+	TURN,
+	times,
+	turned,
+	way,
+	within,
+} from "./plane.js";
+
+export interface CleanLine {
+	kind: "line";
+	/** Its two ends. */
+	p: Spot[];
+}
+/** Straight pieces from corner to corner, open. */
+export interface CleanPath {
+	kind: "path";
+	p: Spot[];
+}
+/** Straight pieces from corner to corner and back to the first. */
+export interface CleanPolygon {
+	kind: "polygon";
+	p: Spot[];
+}
+/** Smooth through its points. */
+export interface CleanCurve {
+	kind: "curve";
+	p: Spot[];
+	shut?: boolean;
+}
+/** Angles are in radians: where it begins, and how far round it goes from there. */
+export interface CleanArc {
+	kind: "arc";
+	c: Spot;
+	r: number;
+	from: number;
+	sweep: number;
+}
+/** Two half widths, how far it is turned, where the hand began on it and which way round it went. */
+export interface CleanEllipse {
+	kind: "ellipse";
+	c: Spot;
+	rx: number;
+	ry: number;
+	rot: number;
+	from: number;
+	turn: 1 | -1;
+}
+export type CleanShape =
+	| CleanLine
+	| CleanPath
+	| CleanPolygon
+	| CleanCurve
+	| CleanArc
+	| CleanEllipse;
+
+/** The ways a line likes to run where nothing says: the axes. */
+export const LIKES: readonly number[] = [0, Math.PI / 2];
+const ACROSS = Math.PI / 2;
+
+export const isClosed = (s: CleanShape): boolean =>
+	s.kind === "ellipse" || s.kind === "polygon" || (s.kind === "curve" && !!s.shut);
+
+/** Whether four corners are each within `most` degrees of a right one. */
+export const isBox = (p: readonly Spot[], most: number): boolean =>
+	p.length === 4 &&
+	p.every((b, i) => Math.abs(corner(p[(i + 3) % 4], b, p[(i + 1) % 4]) - 90) < most);
+
+/** What a person calls it. */
+export function cleanName(s: CleanShape): string {
+	switch (s.kind) {
+		case "line":
+			return "Line";
+		case "arc":
+			return "Arc";
+		case "path":
+			return "Corners";
+		case "curve":
+			return "Curve";
+		case "ellipse":
+			return Math.abs(s.rx - s.ry) < Math.max(s.rx, s.ry) * 0.02 ? "Circle" : "Ellipse";
+	}
+	const n = s.p.length;
+	if (n === 4) {
+		if (!isBox(s.p, 1)) return "Four sides";
+		const [wide, high] = sides(s.p);
+		return Math.abs(wide - high) < wide * 0.02 ? "Square" : "Rectangle";
+	}
+	return n === 3 ? "Triangle" : n === 5 ? "Pentagon" : n === 6 ? "Hexagon" : "Polygon";
+}
+
+const ringAt = (s: CleanEllipse, a: number): Spot => {
+	const x = Math.cos(a) * s.rx;
+	const y = Math.sin(a) * s.ry;
+	const cos = Math.cos(s.rot);
+	const sin = Math.sin(s.rot);
+	return [s.c[0] + x * cos - y * sin, s.c[1] + x * sin + y * cos];
+};
+
+/** A place along a clean shape, `u` of the way along it, 0 to 1. */
+export interface AlongClean {
+	p: Spot;
+	u: number;
+	corner?: true;
+}
+
+/** The places along straight pieces: some close by each corner, so that a smooth line through them all keeps it. */
+function straights(p: readonly Spot[], loop: boolean, step: number, n: number): AlongClean[] {
+	const out: AlongClean[] = [];
+	const put = (at: Spot, isCorner = false) =>
+		out.push({ p: at, u: 0, ...(isCorner ? { corner: true as const } : {}) });
+	const run = loop ? [...p, p[0]] : p;
+	const long = lengths(run)[run.length - 1];
+	for (let i = 0; i < run.length - 1; i++) {
+		const a = run[i];
+		const b = run[i + 1];
+		const own = far(a, b);
+		const some = Math.max(1, Math.round(n ? (n * own) / long : own / step));
+		const near = Math.min(0.08, (long * 0.0035) / (own || 1));
+		put(a, loop || i > 0);
+		if (i || loop) put(mix(a, b, near));
+		for (let j = 1; j < some; j++) put(mix(a, b, j / some));
+		if (i < run.length - 2 || loop) put(mix(a, b, 1 - near));
+	}
+	put(run[run.length - 1], loop);
+	return out;
+}
+
+/** The place `t` along from `b` to `c`, smooth from `a` on to `d`: the knots stand as far apart as the root of their distance. */
+function smoothAt(a: Spot, b: Spot, c: Spot, d: Spot, share: number): Spot {
+	const t1 = Math.sqrt(far(a, b)) || 1e-6;
+	const t2 = t1 + (Math.sqrt(far(b, c)) || 1e-6);
+	const t3 = t2 + (Math.sqrt(far(c, d)) || 1e-6);
+	const t = t1 + (t2 - t1) * share;
+	const mid = (p: Spot, q: Spot, x: number, y: number): Spot =>
+		plus(times(p, (y - t) / (y - x)), times(q, (t - x) / (y - x)));
+	const ab = mid(a, b, 0, t1);
+	const bc = mid(b, c, t1, t2);
+	const cd = mid(c, d, t2, t3);
+	return mid(mid(ab, bc, 0, t2), mid(bc, cd, t1, t3), t1, t2);
+}
+
+function smooth({ p, shut }: CleanCurve, n: number): AlongClean[] {
+	const some = p.length;
+	const spans = shut ? some : some - 1;
+	const at = (i: number): Spot => {
+		if (shut) return p[(i + some) % some];
+		if (i < 0) return minus(times(p[0], 2), p[1]);
+		return i >= some ? minus(times(p[some - 1], 2), p[some - 2]) : p[i];
+	};
+	const each = Math.max(6, Math.ceil((n || 48) / spans));
+	const out: AlongClean[] = [];
+	for (let i = 0; i < spans; i++)
+		for (let j = 0; j < each; j++)
+			out.push({ p: smoothAt(at(i - 1), at(i), at(i + 1), at(i + 2), j / each), u: 0 });
+	out.push({ p: shut ? p[0] : p[some - 1], u: 0 });
+	return out;
+}
+
+/**
+ * The places along `s` from where the hand began, the way it went: about
+ * `step` apart, or `n` of them. A closed one ends where it starts.
+ */
+export function traceClean(s: CleanShape, step: number, n = 0): AlongClean[] {
+	const many = (long: number) => n || within(Math.ceil(long / step), 2, 400);
+	const turns = (some: number, at: (share: number) => Spot): AlongClean[] =>
+		Array.from({ length: some + 1 }, (_, i) => ({ p: at(i / some), u: 0 }));
+	let out: AlongClean[];
+	if (s.kind === "line" || s.kind === "path" || s.kind === "polygon")
+		out = straights(s.p, s.kind === "polygon", step, n);
+	else if (s.kind === "curve") out = smooth(s, n);
+	else if (s.kind === "arc") {
+		const round_ = Math.min(200, Math.ceil(Math.abs(s.sweep) / 0.13));
+		out = turns(Math.max(n, round_, step ? many(Math.abs(s.sweep) * s.r) : 2), (share) =>
+			round(s.c, s.r, s.from + s.sweep * share),
+		);
+	} else
+		out = turns(Math.max(n, 48, step ? many((TURN * (s.rx + s.ry)) / 2) : 2), (share) =>
+			ringAt(s, s.from + s.turn * TURN * share),
+		);
+	const at = lengths(out.map((q) => q.p));
+	const long = at[at.length - 1] || 1;
+	out.forEach((q, i) => {
+		q.u = at[i] / long;
+	});
+	return out;
+}
+
+export const middleOf = (s: CleanShape): Spot => ("c" in s ? s.c : middle(s.p));
+
+/** `s` turned by `a` and `k` times as large, its places moved by `to`. */
+function moved(s: CleanShape, to: (p: Spot) => Spot, a: number, k: number): CleanShape {
+	if (s.kind === "arc") return { ...s, c: to(s.c), r: s.r * k, from: s.from + a };
+	if (s.kind === "ellipse") return { ...s, c: to(s.c), rx: s.rx * k, ry: s.ry * k, rot: s.rot + a };
+	return { ...s, p: s.p.map(to) };
+}
+
+/**
+ * `s` as the pen, still down, went from `was` to `to`: an open shape follows
+ * it from its start, a closed one from its middle, and a line runs to it.
+ */
+export function followed(s: CleanShape, was: Spot, to: Spot): CleanShape {
+	if (s.kind === "line") return { ...s, p: [s.p[0], plus(s.p[1], minus(to, was))] };
+	const about = isClosed(s) ? middleOf(s) : traceClean(s, 0, 8)[0].p;
+	const v = minus(was, about);
+	const w = minus(to, about);
+	const long = Math.hypot(...v);
+	if (long < 1e-9 || Math.hypot(...w) < 1e-9) return s;
+	const a = turned(Math.atan2(v[1], v[0]), Math.atan2(w[1], w[0]));
+	const k = within(Math.hypot(...w) / long, 0.05, 20);
+	return moved(s, (p) => spun(p, about, a, k), a, k);
+}
+
+/** A line as long as it was, run at the angle `a` from its start. */
+const lineAt = (s: CleanLine, a: number): CleanLine => ({
+	...s,
+	p: [s.p[0], round(s.p[0], far(s.p[0], s.p[1]), a)],
+});
+
+/** The one of `ways`, either way along it, that `a` is nearest to and within `most` of. */
+export function liked(a: number, ways: readonly number[], most: number): number | null {
+	let best: number | null = null;
+	let least = most;
+	for (const one of ways)
+		for (const b of [one, one + Math.PI]) {
+			const off = Math.abs(turned(a, b));
+			if (off < least) {
+				least = off;
+				best = b;
+			}
+		}
+	return best;
+}
+
+/** A line that nearly runs one of `ways`, made to: `most` is how nearly, in radians. */
+export function leaned(s: CleanShape, ways = LIKES, most = 4 * RAD): CleanShape {
+	if (s.kind !== "line") return s;
+	const a = liked(way(s.p[0], s.p[1]), ways, most);
+	return a === null ? s : lineAt(s, a);
+}
+
+/** Every corner as far from the middle and as far round it as the next; it stands on a side if it nearly does. */
+export function evenPolygon(s: CleanPolygon, ways = LIKES): CleanPolygon {
+	const n = s.p.length;
+	const m = middle(s.p);
+	const r = s.p.reduce((sum, p) => sum + far(p, m), 0) / n;
+	const area = s.p.reduce((sum, p, i) => sum + across(minus(p, m), minus(s.p[(i + 1) % n], m)), 0);
+	const turn = area > 0 ? 1 : -1;
+	let sin = 0;
+	let cos = 0;
+	s.p.forEach((p, i) => {
+		const a = way(m, p) - (turn * i * TURN) / n;
+		sin += Math.sin(a);
+		cos += Math.cos(a);
+	});
+	let a = Math.atan2(sin, cos);
+	const side = a + (turn * Math.PI) / n + ACROSS;
+	let off = 9;
+	for (const one of [...ways, ...ways.map((w) => w + ACROSS)])
+		for (let i = 0; i < n; i++) {
+			const by = turned(side, one + (i * TURN) / n);
+			if (Math.abs(by) < Math.abs(off)) off = by;
+		}
+	if (Math.abs(off) < 12 * RAD) a += off;
+	return { ...s, p: s.p.map((_, i) => round(m, r, a + (turn * i * TURN) / n)) };
+}
+
+/** `s` made even: a circle, a square, an even triangle, a line at steps of 15 degrees from the first of `ways`. */
+export function perfected(s: CleanShape, ways = LIKES): CleanShape {
+	const base = ways[0] ?? 0;
+	const step = 15 * RAD;
+	const stepped = (a: number) => base + Math.round((a - base) / step) * step;
+	switch (s.kind) {
+		case "line":
+			return lineAt(s, stepped(way(s.p[0], s.p[1])));
+		case "path": {
+			const p = [s.p[0]];
+			for (let i = 1; i < s.p.length; i++)
+				p.push(round(p[i - 1], far(s.p[i], s.p[i - 1]), stepped(way(s.p[i - 1], s.p[i]))));
+			return { ...s, p };
+		}
+		case "arc": {
+			const eighth = Math.PI / 4;
+			const eighths = within(Math.round(Math.abs(s.sweep) / eighth), 1, 7);
+			const sweep = Math.sign(s.sweep) * eighths * eighth;
+			return { ...s, sweep, from: stepped(s.from + s.sweep / 2 - sweep / 2) };
+		}
+		case "ellipse": {
+			const r = (s.rx + s.ry) / 2;
+			return { ...s, rx: r, ry: r, from: s.from + s.rot, rot: 0 };
+		}
+		case "polygon":
+			return evenPolygon(s, ways);
+		case "curve":
+			return s;
+	}
+}
+
+/** The points a shape is changed by. */
+export function cleanPoints(s: CleanShape): Spot[] {
+	if (s.kind === "arc") return [0, 0.5, 1].map((t) => round(s.c, s.r, s.from + s.sweep * t));
+	if (s.kind === "ellipse") return [0, 1, 2, 3].map((i) => ringAt(s, i * ACROSS));
+	return s.p.map(([x, y]) => [x, y]);
+}
+
+/** The arc through three places, or none where they lie on a line. */
+function arcThrough(s: CleanArc, [a, b, c]: Spot[]): CleanArc {
+	const ab = minus(b, a);
+	const ac = minus(c, a);
+	const d = 2 * across(ab, ac);
+	if (Math.abs(d) < far(a, c) ** 2 * 0.02) return s;
+	const mid = plus(
+		a,
+		times(
+			[
+				ac[1] * along(ab, ab) - ab[1] * along(ac, ac),
+				ab[0] * along(ac, ac) - ac[0] * along(ab, ab),
+			],
+			1 / d,
+		),
+	);
+	const from = way(mid, a);
+	const left = across(ab, minus(c, b)) > 0;
+	let sweep = turned(from, way(mid, c));
+	if (left && sweep < 0) sweep += TURN;
+	if (!left && sweep > 0) sweep -= TURN;
+	return { ...s, c: mid, r: far(mid, a), from, sweep };
+}
+
+/** `s` with its point `i` of `cleanPoints` moved to `to`. A rectangle stays one, the corner across from it where it is. */
+export function pulled(s: CleanShape, i: number, to: Spot): CleanShape {
+	if (s.kind === "arc") {
+		const p = cleanPoints(s);
+		p[i] = to;
+		return arcThrough(s, p);
+	}
+	if (s.kind === "ellipse") {
+		const d = minus(to, s.c);
+		const long = Math.max(Math.hypot(...d), 1e-6);
+		const rot = Math.atan2(d[1], d[0]) - i * ACROSS;
+		return i % 2 ? { ...s, ry: long, rot } : { ...s, rx: long, rot };
+	}
+	const p = s.p.slice();
+	p[i] = to;
+	if (s.kind === "polygon" && isBox(s.p, 1)) {
+		const still = s.p[(i + 2) % 4];
+		const a = way(still, s.p[(i + 1) % 4]);
+		const v = minus(to, still);
+		const wide: Spot = [Math.cos(a), Math.sin(a)];
+		const high: Spot = [-wide[1], wide[0]];
+		p[(i + 1) % 4] = plus(still, times(wide, along(v, wide)));
+		p[(i + 3) % 4] = plus(still, times(high, along(v, high)));
+	}
+	return { ...s, p };
+}

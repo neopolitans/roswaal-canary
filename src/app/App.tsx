@@ -1651,6 +1651,7 @@ export function App() {
 							target={pin.target}
 							pinned
 							onPick={onPlacePick}
+							onOpenPlace={frontModel === null ? onOpenPlace : onOpenModel}
 							onOpenFile={onPlaceOpenFile}
 							graphFor={placeGraphFor}
 							onClose={() => setPins((was) => was.filter((p) => p.id !== pin.id))}
@@ -4801,6 +4802,7 @@ export function App() {
 									target={placeInspect}
 									items={placePicked}
 									onPick={onPlacePick}
+									onOpenPlace={frontModel === null ? onOpenPlace : onOpenModel}
 									onClose={onPlaceClose}
 									editable={prefs.modifyDataModel}
 									confirmEdit={confirmPlaceEdit}
@@ -4813,6 +4815,7 @@ export function App() {
 									key={frontFile}
 									target={placeInspect}
 									onPick={onPlacePick}
+									onOpenPlace={frontModel === null ? onOpenPlace : onOpenModel}
 									onOpenFile={onPlaceOpenFile}
 									graphFor={placeGraphFor}
 									onClose={onPlaceClose}
@@ -5234,6 +5237,7 @@ export function App() {
 									target={pin.target}
 									pinned
 									onPick={onPlacePick}
+									onOpenPlace={frontModel === null ? onOpenPlace : onOpenModel}
 									onOpenFile={onPlaceOpenFile}
 									graphFor={placeGraphFor}
 									onClose={() => setPins((was) => was.filter((p) => p.id !== pin.id))}

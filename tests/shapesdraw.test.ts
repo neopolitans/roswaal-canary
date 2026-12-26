@@ -438,6 +438,36 @@ describe("the rows of the shapes", () => {
 		expect(rayHit(rows.own, [10, 9, 50], [0, 0, -1], (id) => id === rowOfShape(1))).toBeNull();
 	});
 
+	it("are among the see-through parts where their shape is clear, once there is room", () => {
+		const base = place(3);
+		const solid = pieces(LINE);
+		const clear = pieces(straight(20, {}, 9));
+		const none = new LiveRows(base, 512);
+		expect(none.write([solid, clear], 0, [0, 0.4])).toBe(clear.count);
+		expect([none.short, none.count]).toEqual([clear.count, solid.count]);
+		const rows = new LiveRows(base, 512, none.clearRoomFor);
+		expect(rows.write([solid, clear], 0, [0, 0.4])).toBe(0);
+		expect([rows.short, rows.count]).toEqual([0, solid.count + clear.count]);
+		const { data, count } = rows.scene.translucent.block;
+		expect(count).toBe(rows.clearRoom);
+		expect(new Uint32Array(data.buffer)[12] >>> 24).toBe(Math.round(0.6 * 255));
+		const hit = rayHit(rows.own, [10, 9, 50], [0, 0, -1]);
+		expect(hit && shapeOfRow(hit.id)).toBe(1);
+		// A renderer's list of them is written as theirs are.
+		const list = partGroups(rows.scene, { glassHides: false, slots: [], glow: false }).find(
+			(g) => g.kind === "block",
+		)?.clear;
+		const move = list && listMove(list, rows.ids);
+		if (!list || !move) throw new Error("the rows are in no list");
+		list.data.fill(0);
+		moveList(move, rows.scene, rows.touched);
+		expect(new Uint32Array(list.data.buffer)[12] >>> 24).toBe(153);
+		// No longer clear, none of them is left there.
+		rows.write([solid, clear], 0);
+		expect(rows.own.translucent.block.count).toBe(0);
+		expect(rows.count).toBe(solid.count + clear.count);
+	});
+
 	it("are uploaded alone, whole, from the list a renderer has them in", () => {
 		const rows = new LiveRows(place(300), 512);
 		// Given with nothing in it, as the session gives it.

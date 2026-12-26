@@ -54,6 +54,8 @@ export interface Placed {
 	piv?: Vec;
 	/** What a path drawn on it names it by, where they are made together. */
 	id?: string;
+	/** The name of the brush it was drawn with, for people: nothing is looked up by it. */
+	brush?: string;
 }
 
 /**
@@ -527,6 +529,9 @@ export const SHAPE_NAMES: Readonly<Record<FlowShape["type"], string>> = {
 	ripples: "Ripples",
 	swell: "Swell",
 };
+
+/** What `f` is called: by its brush, where it says one. */
+export const shapeName = (f: FlowShape): string => f.brush || SHAPE_NAMES[f.type];
 
 /** A path as one starts, and a stack of rings. */
 export const PATH_STYLE: PathStyle = {
@@ -1429,6 +1434,8 @@ export function readRecipe(
 		if (o?.some((v) => v !== 0)) shape.o = o;
 		if (r && !isStill(r)) shape.r = r;
 		if (piv) shape.piv = piv;
+		const brush = nameOf(held.brush, "");
+		if (brush) shape.brush = brush;
 		if (held.id !== undefined) shape.id = idOf(held.id, "Its name");
 		return { shape };
 	} catch (e) {

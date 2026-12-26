@@ -39,6 +39,10 @@ export interface Marked {
 	lines: { picked?: FlowShape; over?: FlowShape };
 	/** What an undo or a redo was of, whether it is gone now, and how much is left of its moment, 1 to 0. */
 	flash: { shapes: readonly FlowShape[]; gone: boolean; left: number } | null;
+	/** How full the ring round a pen kept still is, 0 to 1; `wide`: round a finger. */
+	still: { x: number; y: number; full: number; wide: boolean } | null;
+	/** The points a clean shape is changed by, and which of them is held. */
+	spots: { at: readonly V3[]; held: number } | null;
 }
 
 const DARK = "rgb(11 13 17 / 0.72)";
@@ -48,6 +52,8 @@ const GONE = "#ffb3a7";
 const CAME = "#a9d8ff";
 /** Words a mark's place on the screen takes, and the most there are: 256 points, or 64 rings and an outline's 64. */
 const PLACE = 2;
+/** How far round the pen's tip, or a finger, the ring that shows it is kept still goes, in pixels. */
+const STILL = { pen: 18, finger: 38 };
 /** Points of a line nearer on the screen than this, in pixels, are not all marked. */
 const APART = 15;
 const MOST = 640;
@@ -74,17 +80,55 @@ export class Marks {
 		this.count = 0;
 		this.line.n = 0;
 		const { picked, over } = what?.lines ?? {};
-		if (!view || !shot || !what || !(what.shape || what.round || what.flash || picked || over))
-			return this.clear();
+		if (!view || !shot || !what) return this.clear();
+		const { shape, round, flash, still, spots } = what;
+		if (!(shape || round || flash || still || spots || picked || over)) return this.clear();
 		const pen = this.over(view);
 		if (!pen) return;
 		this.shot = shot;
 		this.blank = false;
 		if (over && over !== picked) this.drawLines(pen, [over], 0.6, 2.4);
 		if (picked) this.drawLines(pen, [picked], 1, 2.6);
-		if (what.shape && what.target) this.drawShape(pen, what.shape, what.target, what);
-		if (what.round) this.drawRound(pen, what.round);
-		if (what.flash) this.drawGlow(pen, what.flash);
+		if (shape && what.target) this.drawShape(pen, shape, what.target, what);
+		if (round) this.drawRound(pen, round);
+		if (flash) this.drawGlow(pen, flash);
+		if (spots) this.drawSpots(pen, spots);
+		if (still) this.drawStill(pen, still);
+	}
+
+	/** The ring that fills while the pen is kept still, dark under it on any ground. */
+	private drawStill(
+		pen: CanvasRenderingContext2D,
+		{ x, y, full, wide }: NonNullable<Marked["still"]>,
+	): void {
+		const r = wide ? STILL.finger : STILL.pen;
+		pen.beginPath();
+		pen.arc(x, y, r, 0, Math.PI * 2);
+		pen.lineWidth = 7;
+		pen.strokeStyle = DARK;
+		pen.stroke();
+		pen.beginPath();
+		pen.arc(x, y, r, -Math.PI / 2, (full * 2 - 0.5) * Math.PI);
+		pen.lineWidth = 4;
+		pen.strokeStyle = gizmoCss(shownGizmos().selection);
+		pen.stroke();
+	}
+
+	private drawSpots(
+		pen: CanvasRenderingContext2D,
+		{ at, held }: NonNullable<Marked["spots"]>,
+	): void {
+		const own = gizmoCss(shownGizmos().first);
+		at.forEach((p, i) => {
+			if (!this.put(p)) return;
+			pen.beginPath();
+			pen.arc(this.spot[0], this.spot[1], i === held ? 10 : 8, 0, Math.PI * 2);
+			pen.fillStyle = i === held ? "#fff" : own;
+			pen.fill();
+			pen.lineWidth = 2.6;
+			pen.strokeStyle = EDGE;
+			pen.stroke();
+		});
 	}
 
 	/** Nothing to draw: gone from the view, and nothing there to press. */

@@ -9,6 +9,7 @@
  */
 
 import { type Brush, sizedStyle } from "../../../../core/flow/brush.js";
+import { OWN_WATER } from "../../../../core/flow/brushes/waves.js";
 import { OWN_BRUSHES } from "../../../../core/flow/brushes.js";
 import {
 	type AnyBrush,
@@ -21,7 +22,8 @@ import {
 	writeBrushes,
 } from "../../../../core/flow/brushFile.js";
 import type { PathStyle } from "../../../../core/flow/recipe.js";
-import { between } from "./strokes.js";
+import { between, widest } from "./strokes.js";
+import { waterSize, waterSized } from "./water.js";
 
 type Store = Pick<Storage, "getItem" | "setItem">;
 
@@ -34,19 +36,19 @@ const RECENT = 12;
 /** How far a brush is sized from what it is itself. */
 const SIZES = [0.01, 100] as const;
 
-/** Lines are drawn with these. Water has tools of its own. */
-const isLine = (brush: AnyBrush): brush is Brush => !brush.kind;
+/** Whether lines are drawn with it, and not water. */
+export const isLine = (brush: AnyBrush): brush is Brush => !brush.kind;
 export const OWN_SETS: readonly {
 	name: string;
 	/** Words they are found by. */
 	tags: readonly string[];
-	brushes: readonly Brush[];
-}[] = OWN_BRUSHES.map(({ name = "", tags = [], brushes }) => ({
-	name,
-	tags,
-	brushes: brushes.filter(isLine),
-})).filter(({ brushes }) => brushes.length > 0);
-const OWN = new Map(OWN_SETS.flatMap(({ brushes }) => brushes.map((one) => [one.id, one])));
+	brushes: readonly AnyBrush[];
+}[] = OWN_BRUSHES.flatMap((set) => (set.name === "Water" ? [OWN_WATER, set] : [set])).map(
+	({ name = "", tags = [], brushes }) => ({ name, tags, brushes }),
+);
+const OWN: ReadonlyMap<string, AnyBrush> = new Map(
+	OWN_SETS.flatMap(({ brushes }) => brushes.map((one) => [one.id, one])),
+);
 
 const RECENTS = "Recent";
 const LIKED = "Favourites";
@@ -64,11 +66,11 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 export class BrushHand {
 	/** The one in hand, as it has been changed. */
-	brush: Brush;
+	brush: AnyBrush;
 	private kept: AnyBrush[] = [];
 	/** Of a kind this Roswaal does not know: written back with the others. */
 	private others: BrushSet["others"];
-	private edits = new Map<string, Brush>();
+	private edits = new Map<string, AnyBrush>();
 	private sizes = new Map<string, Size>();
 	private recent: string[] = [];
 	private liked: string[] = [];
@@ -91,7 +93,7 @@ export class BrushHand {
 			this.liked = words(from.liked);
 			for (const text of words(from.edits)) {
 				const [one] = readBrushes(text).set?.brushes ?? [];
-				if (one && isLine(one)) this.edits.set(one.id, one);
+				if (one) this.edits.set(one.id, one);
 			}
 			for (const [of, one] of Object.entries<Partial<Size>>(from.sizes ?? {})) {
 				const [width, thick] = [Number(one?.width), Number(one?.thick)];
@@ -100,21 +102,21 @@ export class BrushHand {
 		} catch {
 			// Storage that refuses, or something else's: as they start.
 		}
-		this.brush = this.edits.get(id) ?? this.saved(id) ?? (OWN.get(FIRST) as Brush);
+		this.brush = this.edits.get(id) ?? this.saved(id) ?? (OWN.get(FIRST) as AnyBrush);
 	}
 
 	// -- those there are ------------------------------------------------------------------------
 
 	/** A person's own come first: one of Roswaal's saved over is theirs. */
-	saved(id: string): Brush | undefined {
+	saved(id: string): AnyBrush | undefined {
 		return this.mine.find((one) => one.id === id) ?? OWN.get(id);
 	}
-	get mine(): readonly Brush[] {
-		return this.kept.filter(isLine);
+	get mine(): readonly AnyBrush[] {
+		return this.kept;
 	}
 
 	/** The sets of the library, the first of them those used last. */
-	get sets(): readonly { name: string; brushes: readonly Brush[] }[] {
+	get sets(): readonly { name: string; brushes: readonly AnyBrush[] }[] {
 		const of = (ids: readonly string[]) => ids.flatMap((id) => this.saved(id) ?? []);
 		return [
 			{ name: RECENTS, brushes: of(this.recent) },
@@ -128,10 +130,10 @@ export class BrushHand {
 	}
 
 	/** Those that every word of `text` is said of: by name, words of their own, their set or their note. Those so named come first. */
-	find(text: string): readonly Brush[] {
+	find(text: string): readonly AnyBrush[] {
 		const wanted = text.toLowerCase().split(/\s+/).filter(Boolean);
-		const found = new Map<string, { one: Brush; named: boolean }>();
-		const look = (one: Brush, set: readonly string[]) => {
+		const found = new Map<string, { one: AnyBrush; named: boolean }>();
+		const look = (one: AnyBrush, set: readonly string[]) => {
 			const name = one.name.toLowerCase();
 			const said = [name, ...(one.tags ?? []), ...set, one.note ?? ""].join(" ").toLowerCase();
 			if (!wanted.every((word) => said.includes(word)) || found.has(one.id)) return;
@@ -167,10 +169,22 @@ export class BrushHand {
 	get size(): Size {
 		return this.sizes.get(this.brush.id) ?? ONE;
 	}
-	/** What a line drawn with it looks like, at the size it is drawn. */
-	get style(): PathStyle {
+	/** It as it draws: at the size it is drawn. */
+	get sized(): AnyBrush {
+		const { brush } = this;
 		const { width, thick } = this.size;
-		return sizedStyle(this.brush.s, width, thick);
+		if (isLine(brush)) return { ...brush, s: sizedStyle(brush.s, width, thick) };
+		return { ...brush, s: waterSized(brush.kind, brush.s, width, thick) } as AnyBrush;
+	}
+	/** What a line drawn with it looks like; null for water. */
+	get style(): PathStyle | null {
+		const { sized } = this;
+		return isLine(sized) ? sized.s : null;
+	}
+	/** How wide it draws, or how large water is, studs. */
+	get wide(): number {
+		const { sized } = this;
+		return isLine(sized) ? widest(sized.s) : waterSize(sized.kind, sized.s);
 	}
 
 	take(id: string): void {
@@ -178,7 +192,7 @@ export class BrushHand {
 		this.keep();
 	}
 
-	change(to: (brush: Brush) => Brush): void {
+	change(to: (brush: AnyBrush) => AnyBrush): void {
 		const { id } = this.brush;
 		this.brush = { ...to(this.brush), id };
 		if (same(this.brush, this.saved(id))) this.edits.delete(id);
@@ -229,17 +243,22 @@ export class BrushHand {
 		this.keepOwn();
 	}
 
-	/** Kept as another, and taken: the one in hand at the size it is drawn, or a line's style. Answers its name. */
-	saveNew(line?: PathStyle): string {
+	/** Kept as another, and taken: the one in hand at the size it is drawn, or one of the look of a shape. Answers its name. */
+	saveNew(
+		of?: Pick<AnyBrush, "kind" | "s"> & Partial<Pick<AnyBrush, "pen">>,
+		called = "My Brush",
+	): string {
 		const { brush } = this;
-		const name = this.freeName(line ? "My Brush" : brush.name);
-		const s = line ?? this.style;
-		const from = line ? { ...NEW_BRUSH, pen: brush.pen, steady: brush.steady } : brush;
-		if (!line) this.edits.delete(brush.id);
+		const name = this.freeName(
+			of ? plainText(called, BRUSH_LIMITS.name) || "My Brush" : brush.name,
+		);
+		const { pen, steady } = brush;
+		const from = of ? ({ ...NEW_BRUSH, pen, steady, ...of } as AnyBrush) : this.sized;
+		if (!of) this.edits.delete(brush.id);
 		// By way of a file, so that it is what it will be when the page is next opened.
-		const text = writeBrushes({ brushes: [{ ...from, s, name, id: this.freeId(name) }] });
+		const text = writeBrushes({ brushes: [{ ...from, name, id: this.freeId(name) }] });
 		const [made] = readBrushes(text).set?.brushes ?? [];
-		if (!made || !isLine(made)) return "";
+		if (!made) return "";
 		this.kept = [...this.kept, made];
 		this.brush = made;
 		this.keepOwn();
@@ -267,7 +286,7 @@ export class BrushHand {
 			this.recent = this.recent.filter((one) => one !== id);
 			this.liked = this.liked.filter((one) => one !== id);
 		}
-		this.brush = this.saved(id) ?? (OWN.get(FIRST) as Brush);
+		this.brush = this.saved(id) ?? (OWN.get(FIRST) as AnyBrush);
 		this.keepOwn();
 	}
 	private drop(id: string): void {
@@ -301,7 +320,7 @@ export class BrushHand {
 
 	/** The one in hand as a file, at the size it is drawn. */
 	get text(): string {
-		return writeBrushes({ brushes: [{ ...this.brush, s: this.style }] });
+		return writeBrushes({ brushes: [this.sized] });
 	}
 
 	private freeName(name: string): string {

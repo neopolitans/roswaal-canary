@@ -22,6 +22,7 @@ export type InstanceAction =
 	| "save"
 	| "editModel"
 	| "editShape"
+	| "brushTip"
 	| "delete"
 	| HierarchyAction;
 
@@ -166,6 +167,13 @@ export const EDIT_SHAPE_ENTRY: InstanceActionEntry = {
 	action: "editShape",
 	title: "Change it in Shapes",
 };
+/** What is picked laid along the lines of a new brush, in Shapes. */
+export const BRUSH_TIP_ENTRY: InstanceActionEntry = {
+	label: "Use as brush tip",
+	icon: "shapesBrush",
+	action: "brushTip",
+	title: "Draw lines of it in Shapes",
+};
 /** The picked instances as a .rbxm, downloaded. */
 export const SAVE_MODEL_ENTRY: InstanceActionEntry = {
 	label: "Save as RBXM…",
@@ -191,17 +199,25 @@ export const DELETE_ENTRY: InstanceActionEntry = {
  * The 3D view's menu, in its sections: DataModel's row menu has the same
  * entries among its own. `ungroups`: everything picked is a Model or a Folder.
  * `one`: one thing is picked, to rename. `shape`: all of it was made in Shapes.
+ * `tip`: all of it is parts and Models.
  */
 export function viewMenu(
 	ungroups: boolean,
 	one = true,
 	shape = false,
+	tip = false,
 ): (InstanceActionEntry | InstanceSubmenu)[][] {
 	return [
 		[...(shape ? [EDIT_SHAPE_ENTRY] : []), PROPERTIES_ENTRY, ...(one ? [RENAME_ENTRY] : [])],
 		[DUPLICATE_ENTRY, DUPLICATE_IN_PLACE_ENTRY, TILE_ENTRY],
 		[HIERARCHY_ENTRY, ...groupEntries(ungroups)],
-		[ISOLATE_ENTRY, EDIT_MODEL_ENTRY, SAVE_MODEL_ENTRY, COPY_JSON_ENTRY],
+		[
+			ISOLATE_ENTRY,
+			...(tip ? [BRUSH_TIP_ENTRY] : []),
+			EDIT_MODEL_ENTRY,
+			SAVE_MODEL_ENTRY,
+			COPY_JSON_ENTRY,
+		],
 		[DELETE_ENTRY],
 	];
 }

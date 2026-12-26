@@ -72,6 +72,30 @@ describe.each(["binary", "xml"] as const)("shapes in a %s place", (format) => {
 		piecesMatch(find(await on.saved(), "Workspace/Path 1"), PATH);
 	});
 
+	it("calls a line by its brush, and again by another it is given", async () => {
+		const { on, now } = await open(blank(format));
+		const line = (brush?: string) => ({ ...PATH, ...(brush ? { brush } : {}) });
+		let at = await on.send(now.stamp, making(workspace(now), [line("Silk")]));
+		const row = at.index as number;
+		const name = () => at.outline.nodes[row][1];
+		expect(name()).toBe("Silk 1");
+		expect(good((await on.read(at.stamp, [row]))[0]).shape).toEqual(line("Silk"));
+		const again = async (f: FlowShape) => {
+			at = await on.send(at.stamp, making(row, [f], { replaces: [row] }));
+		};
+		await again(line("Lantern String"));
+		expect(name()).toBe("Lantern String 1");
+		await on.post("/place/property", {
+			stamp: at.stamp,
+			index: row,
+			property: "Name",
+			value: "Silk Road 1",
+		});
+		at = await on.tree();
+		await again(line("Rope"));
+		expect(name()).toBe("Silk Road 1");
+	});
+
 	it("makes several in one Folder, walked through where asked", async () => {
 		const { on, now } = await open(blank(format));
 		const made = await on.send(

@@ -1011,23 +1011,35 @@ export function drape(
 	const n = points.length;
 	const half = n >> 1;
 	const twice = Array.from({ length: n * 2 + 1 }, (_, i) => points[(i + half) % n]);
-	const marked = twice.map((q, i) =>
-		i === n - half || i === n * 2 - half ? { ...q, sharp: true } : q,
-	);
-	const all = new Draper(ground, style, false).done(marked);
-	const corners = all.flatMap((q, i) => (q.sharp ? [i] : []));
-	const start = nearestTo(all, points[0].p, corners[0] ?? 0, all.length >> 1);
-	const end = nearestTo(all, points[0].p, start + 3, all.length);
-	return all
-		.slice(start, end)
-		.map((q, i) => (i === 0 && !points[0].sharp ? { ...q, sharp: undefined } : q));
+	const all = new Draper(ground, style, false).done(twice);
+	const far = lengthsOf(all);
+	const drawn = lengthsOf(twice);
+	// Where it comes by its start, both times, is about as far along as in what was drawn.
+	const by = (i: number) => {
+		const share = drawn[i] / drawn[drawn.length - 1];
+		return nearestTo(all, points[0].p, (at) => Math.abs(far[at] / far[far.length - 1] - share));
+	};
+	const start = by(n - half);
+	return all.slice(start, Math.max(start + 3, by(n * 2 - half)));
 }
 
-function nearestTo(all: readonly PathPoint[], p: V, from: number, to: number): number {
-	let at = from;
-	for (let i = from; i < Math.min(to, all.length); i++)
-		if (long(sub(all[i].p, p)) < long(sub(all[at].p, p))) at = i;
-	return at;
+const lengthsOf = (all: readonly PathPoint[]): number[] => {
+	const out = [0];
+	for (let i = 1; i < all.length; i++) out.push(out[i - 1] + long(sub(all[i].p, all[i - 1].p)));
+	return out;
+};
+
+/** The point nearest to `p` of those `off` says are within a tenth of the way of where it should be. */
+function nearestTo(all: readonly PathPoint[], p: V, off: (at: number) => number): number {
+	let best = 0;
+	let least = Number.POSITIVE_INFINITY;
+	all.forEach((q, i) => {
+		const d = long(sub(q.p, p));
+		if (off(i) > 0.1 || d >= least) return;
+		best = i;
+		least = d;
+	});
+	return best;
 }
 
 /** A finished path laid on `ground`, in its own space. As it is, where its style has it lie free. */

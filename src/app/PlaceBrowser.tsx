@@ -242,6 +242,8 @@ import { requestShapeEdit } from "./placeShapeAsk.js";
 import {
 	FORGET,
 	isShape,
+	isTip,
+	SHAPE_CLASS,
 	type ShapesMake,
 	shapesChange,
 	shapesLabel,
@@ -483,6 +485,8 @@ export interface PlaceTarget {
 	roswaal?: string;
 	/** For a Roswaal object, where it is: what Properties says it is drawn or used by. */
 	roswaalPlace?: RoswaalPlace;
+	/** It keeps the recipe of a shape made in Shapes: shown as a Shape, though `className` is Model. */
+	shape?: true;
 }
 
 /** Where a Roswaal object is in the place, as the outline has it. */
@@ -2337,6 +2341,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					const cls = classOf(i);
 					// A Roswaal object is shown by its own class; it is dragged as the Folder it is.
 					const roswaal = roswaalShownAt(place.outline, i, roswaalOn);
+					const kind = roswaal ?? (isShape(place.outline, i) ? SHAPE_CLASS : cls);
 					const kids = children.get(i)?.length ?? 0;
 					const isOpen = open.has(i);
 					const typing =
@@ -2356,7 +2361,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								refPick && !refPick.accepts(i) && "place-row-unpickable",
 							)}
 							style={depthStyle(row.depth)}
-							title={`${row.match ? pathTo(nodes!, i).join(".") : name} (${roswaal ?? cls}). Double-click for its properties; ${
+							title={`${row.match ? pathTo(nodes!, i).join(".") : name} (${kind}). Double-click for its properties; ${
 								model === null
 									? `drag onto a graph for an Instance node${editable ? ", or onto another instance to move it there" : ""}`
 									: "drag onto another instance to move it there"
@@ -2428,7 +2433,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							{row.match && parent !== -1 && !isFileRow(place.outline, parent) && (
 								<span className="place-where">{nodes![parent][1]}</span>
 							)}
-							<span className="place-class">{roswaal ?? cls}</span>
+							<span className="place-class">{kind}</span>
 							{selected === i && (
 								<button
 									type="button"
@@ -2511,6 +2516,10 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								if (requestShapeEdit({ stamp: place.stamp, items: many }) === "waiting")
 									props.onOpenPlace?.();
 							},
+							brushTip: () => {
+								if (requestShapeEdit({ stamp: place.stamp, items: many, as: "tip" }) === "waiting")
+									props.onOpenPlace?.();
+							},
 							pin: () => props.onPin?.(targetOf(i)),
 							rename: () => void startRename({ stamp: place.stamp, index: i }),
 							duplicate: () => void duplicate(many, place, false),
@@ -2575,6 +2584,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							props.onPin !== undefined,
 							ungroups(place.outline, many),
 							many.every((row) => isShape(place.outline, row)),
+							many.every((row) => isTip(classOf(row))),
 						).map((entries) => ({ entries: asMenuEntries(entries, entryOf) }));
 					})()}
 				/>
@@ -2637,6 +2647,24 @@ export interface PlacePropertiesProps {
 	onReadOnly?: () => void;
 	/** A change the host refused, its value put back: for a warning that says so. */
 	onRefused?: (title: string, message: string) => void;
+	/** Opens the place in 3D, where a shape is edited. */
+	onOpenPlace?: () => void;
+}
+
+/** Takes the shapes at `items` up in Shapes. */
+function EditShapes(props: { stamp: string; items: readonly number[]; onOpenPlace?: () => void }) {
+	const { stamp, items, onOpenPlace } = props;
+	return (
+		<button
+			type="button"
+			className="tb"
+			onClick={() => {
+				if (requestShapeEdit({ stamp, items }) === "waiting") onOpenPlace?.();
+			}}
+		>
+			{items.length > 1 ? `Edit ${items.length} shapes` : "Edit shape"}
+		</button>
+	);
 }
 
 /** Roblox's reference page for a class. */
@@ -2648,13 +2676,13 @@ function classDocs(className: string): string {
 export const PlaceProperties = memo(function PlaceProperties(props: PlacePropertiesProps) {
 	const { target, onPick, onOpenFile, graphFor, onClose, editable, confirmEdit, onWritten, ask } =
 		props;
-	const { onPin, pinned, onReadOnly, onRefused } = props;
+	const { onPin, pinned, onReadOnly, onRefused, onOpenPlace } = props;
 	const next = useNextLayout();
 	const roswaalOn = useRoswaalObjects();
 	// A Roswaal object of a class known here is headed by that class; the
 	// instance dragged out, and Roblox's page for it, are the Folder's.
 	const shownAs = roswaalShown(target.roswaal, roswaalOn);
-	const shownClass = shownAs ?? target.className;
+	const shownClass = shownAs ?? (target.shape ? SHAPE_CLASS : target.className);
 	const ofModel = modelOf(stampFile(target.stamp)) !== null;
 	const inFile = ofModel ? "model file" : "place file";
 	const [about, setAbout] = useState(false);
@@ -3019,7 +3047,9 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 	// A Roswaal object is described as what it is, where Roblox's line is the Folder's.
 	const summary = shownAs
 		? `${ROSWAAL_CLASSES[shownAs].description} Roswaal's own: other apps and games see a Folder.`
-		: shownInfo?.summary;
+		: target.shape
+			? "Made in Shapes, and edited there again. Other apps and games see a Model."
+			: shownInfo?.summary;
 	const classGlyphOf = (size: number) =>
 		shownAs ? (
 			<RoswaalIcon size={size} of={shownAs} />
@@ -3152,6 +3182,22 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 				{!next && summary && <p className="place-summary">{withCode(summary)}</p>}
 				{!next && !editable && <p className="place-note place-readonly">{READ_ONLY}</p>}
 				{!next && target.className === "Terrain" && <p className="place-note">{TERRAIN_NOTE}</p>}
+				{target.shape && (
+					<div className="place-owner">
+						<EditShapes stamp={target.stamp} items={[target.index]} onOpenPlace={onOpenPlace} />
+						{editable && shownInfo?.attributes && (
+							<button
+								type="button"
+								className="tb"
+								title="Keep the parts as they are, as a Model"
+								disabled={busy !== null}
+								onClick={() => void removeAttribute(FORGET.name)}
+							>
+								Forget shape
+							</button>
+						)}
+					</div>
+				)}
 				{target.file ? (
 					<div className="place-owner">
 						<button className="tb" onClick={() => onOpenFile(target.file!)} title={target.file}>
@@ -3222,7 +3268,14 @@ function sendManyWrite(stamp: string, index: number, w: ManyWrite): Promise<Plac
 export interface PlaceManyPropertiesProps
 	extends Pick<
 		PlacePropertiesProps,
-		"onPick" | "onClose" | "editable" | "confirmEdit" | "onWritten" | "onRefused" | "onReadOnly"
+		| "onPick"
+		| "onClose"
+		| "editable"
+		| "confirmEdit"
+		| "onWritten"
+		| "onRefused"
+		| "onReadOnly"
+		| "onOpenPlace"
 	> {
 	/** The last picked, by the version of the place every one of `items` is numbered in. */
 	target: PlaceTarget;
@@ -3240,7 +3293,7 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 	props: PlaceManyPropertiesProps,
 ) {
 	const { target, items, onPick, onClose, editable, confirmEdit, onWritten, onRefused } = props;
-	const { onReadOnly } = props;
+	const { onReadOnly, onOpenPlace } = props;
 	const next = useNextLayout();
 	const roswaalOn = useRoswaalObjects();
 	const [infos, setInfos] = useState<PlaceInstanceInfo[] | null>(null);
@@ -3285,6 +3338,7 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 		const mark = outline?.roswaal?.[index];
 		const shown = roswaalShown(mark, roswaalOn);
 		const node = outline?.nodes[index];
+		if (outline && !shown && isShape(outline, index)) return SHAPE_CLASS;
 		return shown ?? (node ? outline!.classes[node[0]] : target.className);
 	});
 	const heading = manyHeading(classes);
@@ -3385,6 +3439,11 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 							</>
 						)}
 					</p>
+				)}
+				{classes.every((c) => c === SHAPE_CLASS) && (
+					<div className="place-owner">
+						<EditShapes stamp={target.stamp} items={items} onOpenPlace={onOpenPlace} />
+					</div>
 				)}
 				{editable && target.studio && (
 					<p className="place-summary place-studio">
@@ -3553,6 +3612,7 @@ function targetIn(place: Loaded, index: number): PlaceTarget {
 		service: parent === -1,
 		...(owner ? { file: owner } : {}),
 		...(place.studio ? { studio: true } : {}),
+		...(isShape(place.outline, index) ? { shape: true } : {}),
 		...(place.outline.roswaal?.[index] === undefined
 			? {}
 			: {
@@ -3901,7 +3961,10 @@ function Properties({
 	edits?: Edits;
 }) {
 	const groups = useMemo(() => {
-		const found = groupProperties(properties);
+		// A shape's recipe is for Shapes to change: `EditShapes` stands for it.
+		const found = groupProperties(
+			properties.filter((p) => !(p.category === "Attributes" && p.name === FORGET.name)),
+		);
 		// Shown empty where one can be added, so there is somewhere to add it.
 		for (const [category, can] of [
 			["Attributes", edits?.addAttribute],

@@ -26,7 +26,13 @@ import {
 	setShapeEditor,
 	takeShapesAsked,
 } from "../../../../app/placeShapeAsk.js";
-import { isShape, makeShapes, readShapes } from "../../../../app/placeShapes.js";
+import {
+	isShape,
+	isTip,
+	makeShapes,
+	readShapes,
+	SHAPE_CLASS,
+} from "../../../../app/placeShapes.js";
 import { setTileStarter, type TileAsked, takeTileAsked } from "../../../../app/placeTile.js";
 import { type StepVersions, sameVersion } from "../../../../app/placeVersions.js";
 import { offerRefPick, refPicking } from "../../../../app/refPick.js";
@@ -95,7 +101,8 @@ import { placeSceneOnly, placeTerrain, placeTerrainHit } from "../sceneApi.js";
 import type { SceneSteps } from "../sceneSteps.js";
 import { listenHands, listenShapeKeys } from "../shapes/listen.js";
 import { hasSculpture, sculptureOf } from "../shapes/sculpture.js";
-import { type ShapeBack, type ShapesHost, ShapesSession } from "../shapes/session.js";
+import { type ShapeBack, type ShapesHost, ShapesSession, tipPieces } from "../shapes/session.js";
+import type { TipThing } from "../shapes/tipFrom.js";
 import {
 	AB_FRAMES,
 	AB_ROUNDS,
@@ -1540,7 +1547,7 @@ export class ViewportController {
 		return {
 			count: items.length,
 			name: node[1],
-			className: outline.classes[node[0]] ?? "",
+			className: isShape(outline, last) ? SHAPE_CLASS : (outline.classes[node[0]] ?? ""),
 		};
 	}
 
@@ -4087,11 +4094,32 @@ export class ViewportController {
 		return !!outline && items.length > 0 && items.every((i) => isShape(outline, i));
 	}
 
+	/** Whether all of `items` are parts and Models. */
+	areTips(items: readonly number[]): boolean {
+		const { outline } = this.place ?? {};
+		return !!outline && items.every((i) => isTip(outline.classes[outline.nodes[i]?.[0]] ?? ""));
+	}
+
+	/** Each of `items` as the parts it is drawn as, for a brush to lay. */
+	private tipsOf(items: readonly number[]): TipThing[] {
+		const { place } = this;
+		return items.map((i) => ({
+			name: place?.outline.nodes[i]?.[1] ?? "",
+			pieces: tipPieces(place, this.rowsUnder([i])),
+			axes: this.pivotOf(i)?.axes ?? WORLD,
+		}));
+	}
+
 	/** Shapes brought out with those `asked` for taken up, where they are numbered as the place drawn. */
 	editShapes = (asked: ShapesAsked): boolean => {
 		if (!this.view || this.place?.stamp !== asked.stamp) return false;
+		const things = asked.as === "tip" ? this.tipsOf(asked.items) : null;
 		this.startShapes();
 		const { shaping } = this.state;
+		if (things) {
+			shaping?.useAsTip(things);
+			return true;
+		}
 		shaping?.mode("move");
 		void shaping?.takeUp(asked.items);
 		return true;

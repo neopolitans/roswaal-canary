@@ -12,6 +12,7 @@ import { GradientEditor } from "../../../../app/GradientEditor.jsx";
 import { Icon } from "../../../../app/icons.jsx";
 import { SequencePopover } from "../../../../app/SequencePopover.jsx";
 import { fittedRange, gradientCss } from "../../../../app/sequenceMath.js";
+import { REST_TIMES } from "../../../../core/flow/tidy/rest.js";
 import type { ColorKeypoint, NumberKeypoint } from "../../../../core/rbx/dom.js";
 import { SettingRow } from "./SettingRow.jsx";
 import type { ShapesSession, ShapesState } from "./session.js";
@@ -19,9 +20,12 @@ import {
 	colourKeys,
 	colourStops,
 	curveKeys,
+	curveLook,
 	curveStops,
 	curvesOf,
+	type Dyed,
 	firstCurve,
+	isStyled,
 	LOOKS,
 	type NumberRow,
 	nameOfShape,
@@ -59,7 +63,7 @@ export function ShapesPanel({
 					</button>
 				)}
 			</header>
-			{f ? (
+			{f && isStyled(f) ? (
 				<Settings session={session} f={f} state={state} />
 			) : (
 				<p>There is nothing to set of these.</p>
@@ -182,7 +186,7 @@ export function Collisions({ session, state }: { session: ShapesSession; state: 
 	);
 }
 
-/** What of a pen is used, once one has been seen. */
+/** What of a pen is used, once one has been seen; and how long any hand is kept still for a clean shape. */
 export function PenSettings({ session, state }: { session: ShapesSession; state: ShapesState }) {
 	const { pen, fingersDraw } = state;
 	const tick = (label: string, on: boolean, set: (on: boolean) => void) => (
@@ -191,10 +195,11 @@ export function PenSettings({ session, state }: { session: ShapesSession; state:
 			<span>{label}</span>
 		</label>
 	);
+	const seen = state.penSeen;
 	return (
-		<div className="shapes-tick--all" role="group" aria-label="Pen">
-			{tick("Press for wider", pen.press, (press) => session.setPen({ press }))}
-			{pen.press && (
+		<div role="group" aria-label="Pen">
+			{seen && tick("Press for wider", pen.press, (press) => session.setPen({ press }))}
+			{seen && pen.press && (
 				<label className="shapes-number">
 					<span className="shapes-name">Soft to firm</span>
 					<small>{pen.soft < -0.05 ? "Soft" : pen.soft > 0.05 ? "Firm" : "Even"}</small>
@@ -208,11 +213,54 @@ export function PenSettings({ session, state }: { session: ShapesSession; state:
 					/>
 				</label>
 			)}
-			{tick("Tilt to lift the pieces", pen.tilt, (tilt) => session.setPen({ tilt }))}
-			{tick("Fingers draw too", fingersDraw, (on) => session.setPen({}, on))}
+			{seen && tick("Tilt to lift the pieces", pen.tilt, (tilt) => session.setPen({ tilt }))}
+			{seen && tick("Fingers draw too", fingersDraw, (on) => session.setPen({}, on))}
+			{tick("Keep still to make a shape clean", pen.hold, (hold) => session.setPen({ hold }))}
+			{pen.hold && <StillFor wait={pen.wait} onWait={(wait) => session.setPen({ wait })} />}
 		</div>
 	);
 }
+
+/** How long that is: the steps of `REST_TIMES`, closer together where they are short. */
+function StillFor({ wait, onWait }: { wait: number; onWait: (wait: number) => void }) {
+	const i = REST_TIMES.indexOf(wait as (typeof REST_TIMES)[number]);
+	const last = REST_TIMES.length - 1;
+	const step = (by: number, label: string, icon: "minus" | "plus") => (
+		<button
+			type="button"
+			className="tb icon-only"
+			aria-label={label}
+			disabled={!REST_TIMES[i + by]}
+			onClick={() => onWait(REST_TIMES[i + by])}
+		>
+			<Icon name={icon} size={16} />
+		</button>
+	);
+	return (
+		<>
+			<div className="shapes-still">
+				<span className="shapes-name">Keep still for</span>
+				<small>{wait} s</small>
+				{step(-1, "Shorter", "minus")}
+				<input
+					type="range"
+					aria-label="Keep still for"
+					aria-valuetext={wait === 1 ? "1 second" : `${wait} seconds`}
+					min={0}
+					max={last}
+					step={1}
+					value={i}
+					onChange={(e) => onWait(REST_TIMES[Number(e.target.value)])}
+				/>
+				{step(1, "Longer", "plus")}
+			</div>
+			{wait <= 0.2 && <p>A stop at a corner may set it off.</p>}
+		</>
+	);
+}
+
+/** What a setting asks of the session: another style as a hand moves, and that it has let go. */
+export type Styling = Pick<ShapesSession, "restyle" | "settle">;
 
 /** A number, and a button that draws it as a curve along the shape instead. */
 export function CurveRow({
@@ -221,12 +269,12 @@ export function CurveRow({
 	curve,
 	children,
 }: {
-	session: ShapesSession;
-	f: Styled;
+	session: Styling;
+	f: Dyed;
 	curve: string;
 	children: ReactNode;
 }) {
-	const { label: name, limits } = LOOKS[f.type].curves[curve];
+	const { label: name, limits } = curveLook(f, curve);
 	const stops = curvesOf(f)[curve];
 	const change = (keys: readonly NumberKeypoint[]) =>
 		session.restyle((was) => withCurve(was, curve, curveStops(keys)));

@@ -99,6 +99,7 @@ export function listenShapeKeys(session: ShapesSession): () => void {
 	};
 	const down = (e: KeyboardEvent) => {
 		session.keysOut();
+		if (e.key === "Shift" && session.evened(true)) return;
 		const target = e.target instanceof Element ? e.target : null;
 		if (document.querySelector('[role="dialog"], [role="menu"], dialog[open]')) return;
 		const field = target?.closest("input, textarea, select, [contenteditable]");
@@ -119,6 +120,7 @@ export function listenShapeKeys(session: ShapesSession): () => void {
 	};
 	const up = (e: KeyboardEvent) => {
 		if (e.key === " ") session.hands.holdSpace(false);
+		if (e.key === "Shift") session.evened(false);
 		if ("[]{}".includes(e.key)) session.settle();
 	};
 	const lost = () => session.hands.holdSpace(false);

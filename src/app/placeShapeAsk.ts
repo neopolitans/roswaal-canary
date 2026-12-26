@@ -1,16 +1,18 @@
 /**
  * Edit shape asked for from DataModel's tree, a menu or Properties: the 3D
  * view brings Shapes out with those shapes taken up in it, at once where one
- * is on screen, or once one is opened for it (`viewport/controller.ts`).
+ * is on screen, or once one is opened for it (`viewport/controller.ts`). Use
+ * as brush tip goes the same way, for parts and Models that are no shapes.
  */
 
 /** The most a request waits for a view to open and draw the place. */
 const WAIT = 20_000;
 
-/** The Models of shapes to edit, by the numbers of the place's version `stamp`. */
+/** The Models of shapes to edit, by the numbers of the place's version `stamp`; or what a brush is to lay along its lines. */
 export interface ShapesAsked {
 	stamp: string;
 	items: readonly number[];
+	as?: "tip";
 }
 
 let editor: ((asked: ShapesAsked) => boolean) | null = null;

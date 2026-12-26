@@ -16,6 +16,7 @@ import {
 	RINGS_STYLE,
 	type RingsShape,
 	readRecipe,
+	shapeName,
 	writeRecipe,
 } from "../src/core/flow/recipe.js";
 import { ringNet } from "../src/core/flow/rings.js";
@@ -272,6 +273,17 @@ describe("a recipe", () => {
 		}
 	});
 	it("takes what is left out from a shape as it starts, and drops what it does not know", () => {
+		const named = (brush: unknown) => {
+			const { shape } = readRecipe({
+				type: "path",
+				pts: [{ p: [0, 0, 0] }, { p: [1, 0, 0] }],
+				brush,
+			});
+			return shape?.type === "path" ? [shape.brush, shapeName(shape)] : null;
+		};
+		expect(named(" Lantern\u202e String\u0000 ")).toEqual(["Lantern String", "Lantern String"]);
+		expect(named("x".repeat(200))?.[0]).toHaveLength(80);
+		for (const none of [undefined, "", 7, {}]) expect(named(none)).toEqual([undefined, "Path"]);
 		const path = readRecipe({
 			type: "path",
 			pts: [{ p: [0, 0, 0] }, { p: [1, 2, 3.00049] }],

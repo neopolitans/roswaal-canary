@@ -354,6 +354,7 @@ export function styleOf(brush: Brush, stroke: Stroke, drawing: Drawing = {}): Pa
 		...(stroke.closed ? { closed: true } : {}),
 		face: stroke.face ?? pts[0].n ?? [0, 0, 1],
 		seed,
+		brush: brush.name,
 		s,
 	};
 }
@@ -388,6 +389,7 @@ export function restyled(
 				pen,
 			};
 		}),
+		brush: brush.name,
 		s: sizedStyle(brush.s, width, thick),
 	};
 }

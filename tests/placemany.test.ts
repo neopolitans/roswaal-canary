@@ -29,6 +29,7 @@ import {
 } from "../src/app/placeMany.js";
 import { clickMode, clickRow, type RowSelection } from "../src/app/placeSelection.js";
 import type { PlaceInstanceInfo, PlaceProperty } from "../src/core/rbx/browse.js";
+import { FLOW_ATTRIBUTE } from "../src/core/rbx/flowMark.js";
 import { ROSWAAL_CLASS_ATTRIBUTE, ROSWAAL_TAG } from "../src/core/rbx/roswaalObjects.js";
 import { clickAdds, clickReach } from "../src/extensions/placeEditor/app/viewport/tools.js";
 import { ApiSession } from "../src/server/routes.js";
@@ -109,6 +110,16 @@ describe("what several picked share", () => {
 			edit: { stored: "Size", kind: "vector", value: [1, 1, 1], fields: ["X", "Y", "Z"] },
 		},
 	]);
+
+	it("leaves out the recipe of a shape, which is no text to set", () => {
+		const text = (name: string): PlaceProperty => ({
+			...nameRow("{}"),
+			name,
+			category: "Attributes",
+		});
+		const rows = manyFields(info(4, "Model", [text(FLOW_ATTRIBUTE), text("Note")]), true);
+		expect(rows.map((row) => row.name)).toEqual(["@Note"]);
+	});
 
 	it("is the rows every one has by name and kind, mixed where they differ, Name left out", () => {
 		const rows = sharedRows([bloom, colour].map((i) => manyFields(i, true)));

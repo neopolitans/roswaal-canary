@@ -261,6 +261,21 @@
 	width: 340px;
 	min-height: 0;
 	padding: 10px;
+	/* The gradient's editor in it, which has its sizes of its card elsewhere. */
+	--seq-gap: 8px;
+	--seq-inset: 11px;
+	--seq-control: 26px;
+	--seq-bar: 32px;
+	--seq-lane: 24px;
+	--seq-stop: 16px;
+}
+
+.shapes-mode--finger .shapes-drawer {
+	--seq-inset: 14px;
+	--seq-control: 44px;
+	--seq-bar: 44px;
+	--seq-lane: 36px;
+	--seq-stop: 24px;
 }
 
 .shapes-drawer > header,
@@ -474,7 +489,7 @@
 
 /* A phone has no room to hold anything still. */
 .shapes-mode--phone .shapes-studio {
-	overflow-y: auto;
+	overflow: hidden auto;
 	overscroll-behavior: contain;
 }
 
@@ -1076,6 +1091,48 @@
 	height: 16px;
 	margin: 0;
 	accent-color: var(--accent);
+}
+
+.shapes-still {
+	display: grid;
+	grid-template-columns: auto 1fr auto;
+	align-items: center;
+	gap: 0 6px;
+	min-height: var(--shapes-row);
+}
+
+.shapes-still > .shapes-name {
+	grid-column: 1 / 3;
+}
+
+.shapes-still > small {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+.shapes-still > input {
+	min-width: 0;
+	margin: 0;
+	accent-color: var(--accent);
+}
+
+.shapes-still > .tb {
+	width: var(--shapes-row);
+	height: var(--shapes-row);
+}
+
+.shapes-mode--finger .shapes-still > .tb {
+	width: 44px;
+	height: 44px;
+}
+
+.shapes-tick > input[type="color"] {
+	width: 40px;
+	height: 26px;
+	padding: 2px;
+	background: var(--bg-input);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
 }
 
 .shapes-tick--all {

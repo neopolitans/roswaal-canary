@@ -1,0 +1,140 @@
+/**
+ * The studio with water in hand, or with a wave, a fall, ripples or a patch
+ * of sea picked: what there is to set of it is `water.ts`'s.
+ */
+
+import { type ReactNode, useState } from "react";
+import { cx } from "../../../../app/cx.js";
+import { GradientEditor } from "../../../../app/GradientEditor.jsx";
+import type { WaterShape } from "../../../../core/flow/recipe.js";
+import type { ColorKeypoint } from "../../../../core/rbx/dom.js";
+import { BrushName, Choice, Keep, Strip } from "./BrushStudio.jsx";
+import { SettingRow } from "./SettingRow.jsx";
+import { Collisions, CurveRow } from "./ShapesPanel.jsx";
+import type { ShapesSession, ShapesState } from "./session.js";
+import { colourKeys, colourStops, type Dyed, type NumberRow, withColours } from "./settings.js";
+import { WATER_LOOKS } from "./water.js";
+
+const COLOUR = "Colour";
+const CLEAR: NumberRow = {
+	key: "transparency",
+	label: "Clear",
+	min: 0,
+	max: 0.95,
+	step: 0.01,
+	unit: "%",
+};
+/** The group shown last, for as long as the page is open. */
+let lastGroup = "Shape";
+
+const BREAKS = [
+	["left", "Breaks left"],
+	["right", "Breaks right"],
+] as const;
+
+export function WaterStudio({
+	session,
+	state,
+	f,
+}: {
+	session: ShapesSession;
+	state: ShapesState;
+	f: WaterShape;
+}) {
+	const [chosen, setGroup] = useState(lastGroup);
+	const { groups, ranges } = WATER_LOOKS[f.type];
+	const names = [...Object.keys(groups), COLOUR];
+	const group = names.includes(chosen) ? chosen : names[0];
+	const { brush } = state;
+	const line = state.shapes[state.pick] ? f : null;
+	const change = (patch: object) =>
+		session.restyle((was) => ({ ...was, s: { ...was.s, ...patch } }) as Dyed);
+	const end = () => session.settle();
+	const style = f.s as unknown as Record<string, number>;
+
+	const number = (row: NumberRow): ReactNode => {
+		const { key, curve, idle: _, ...look } = row;
+		const setting = (
+			<SettingRow
+				key={key}
+				{...look}
+				limits={ranges[key] ?? [0, 1]}
+				value={style[key] ?? 0}
+				onChange={(v) => change({ [key]: v })}
+				onEnd={end}
+			/>
+		);
+		return curve ? (
+			<CurveRow key={key} session={session} f={f} curve={curve}>
+				{setting}
+			</CurveRow>
+		) : (
+			setting
+		);
+	};
+	const colours = () => (
+		<>
+			<GradientEditor
+				key={line ? state.pick : brush.id}
+				label="Colours"
+				value={colourKeys(f)}
+				onChange={(keys: ColorKeypoint[]) =>
+					session.restyle((was) => withColours(was, colourStops(keys)))
+				}
+				onCommit={(keys: ColorKeypoint[]) => {
+					session.restyle((was) => withColours(was, colourStops(keys)));
+					end();
+				}}
+			/>
+			<label className="shapes-tick">
+				<input
+					type="color"
+					value={f.s.foam}
+					onChange={(e) => change({ foam: e.target.value })}
+					onBlur={end}
+				/>
+				<span>Foam</span>
+			</label>
+			{number(CLEAR)}
+		</>
+	);
+	return (
+		<div className="shapes-studio">
+			<BrushName session={session} line={line} brush={brush} />
+			<Strip state={state} line={line} back={session.back()} />
+			<div className="shapes-groups" role="tablist" aria-label="Settings">
+				{names.map((name) => (
+					<button
+						key={name}
+						type="button"
+						role="tab"
+						aria-selected={name === group}
+						className={cx(name === group && "on")}
+						onClick={() => {
+							lastGroup = name;
+							setGroup(name);
+						}}
+					>
+						{name}
+					</button>
+				))}
+			</div>
+			<div className="shapes-panel shapes-body">
+				{group === "Shape" && f.type === "wave" && (
+					<Choice
+						label="The side it breaks to"
+						all={BREAKS}
+						now={f.s.breaks}
+						onPick={(breaks) => {
+							change({ breaks });
+							end();
+						}}
+					/>
+				)}
+				{group === COLOUR ? colours() : groups[group].map(number)}
+				{group === "Pieces" && <Collisions session={session} state={state} />}
+			</div>
+			<Keep session={session} line={line} brush={brush} />
+		</div>
+	);
+}

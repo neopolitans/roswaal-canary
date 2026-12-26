@@ -8,9 +8,10 @@
  * it out where none is mounted, and the request waits for it.
  */
 
-import { type FlowShape, SHAPE_NAMES } from "../core/flow/recipe.js";
+import { type FlowShape, shapeName } from "../core/flow/recipe.js";
 import { type PlaceOutline, SHAPE } from "../core/rbx/browse.js";
 import { FLOW_ATTRIBUTE } from "../core/rbx/flowMark.js";
+import { isSubclassOf } from "../core/roblox.js";
 import { api, type PlaceArranged, type PlaceInstanceChange, type ShapeRead } from "./api.js";
 import { INSERT_WAIT } from "./insertObject.js";
 import { dropTreeAction, requestTreeAction, type TreeRequest } from "./placeActions.js";
@@ -30,9 +31,16 @@ export interface ShapesMake {
 	parent?: number;
 }
 
+/** What the Model of a shape is shown as where classes are: no class of the engine's or of Roswaal's objects. */
+export const SHAPE_CLASS = "Shape";
+
 /** Whether the instance at `index` keeps the recipe of a shape. */
 export const isShape = (outline: Pick<PlaceOutline, "nodes">, index: number): boolean =>
 	((outline.nodes[index]?.[3] ?? 0) & SHAPE) !== 0;
+
+/** Whether an instance of `className` may be laid along a line: a part, or a Model of them. */
+export const isTip = (className: string): boolean =>
+	className === "Model" || isSubclassOf(className, "BasePart");
 
 /** Workspace's row. */
 const workspaceOf = ({ classes, nodes }: PlaceOutline): number =>
@@ -57,7 +65,7 @@ export function shapesChange(made: ShapesMake, outline: PlaceOutline): ShapesCha
 
 /** What the notice an undo shows calls it. */
 export function shapesLabel({ shapes, replaces }: ShapesMake): string {
-	const what = shapes.length === 1 ? SHAPE_NAMES[shapes[0].type] : `${shapes.length} shapes`;
+	const what = shapes.length === 1 ? shapeName(shapes[0]) : `${shapes.length} shapes`;
 	return `${replaces?.length ? "Edit" : "Make"} ${what}`;
 }
 

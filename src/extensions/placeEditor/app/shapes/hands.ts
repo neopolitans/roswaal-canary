@@ -68,6 +68,8 @@ export interface HandsHost {
 	draw(samples: readonly HandEvent[]): void;
 	/** The line or the grip let go, and kept. `moved`: it was more than a tap. */
 	release(e: HandEvent, moved: boolean): void;
+	/** Another finger put down beside a line, or lifted again: whether the line has a use for it. */
+	beside(on: boolean): boolean;
 	/** The line or the grip let go of, and all as it was. */
 	drop(): void;
 	/** So many fingers tapped the view together. */
@@ -134,6 +136,8 @@ interface Press {
 export class Hands {
 	private readonly pointers = new Map<number, Pointer>();
 	private press: Press | null = null;
+	/** The finger beside a line that the line has a use for. */
+	private besides: number | null = null;
 	private penAt = Number.NEGATIVE_INFINITY;
 	/** A pen has been seen: from then on a finger is not taken to be one that draws. */
 	pen = false;
@@ -180,6 +184,10 @@ export class Hands {
 		const pen = e.pointerType === "pen";
 		const touch = e.pointerType === "touch";
 		const now = this.now();
+		if (touch && this.press?.does === "line" && this.besides === null && host.beside(true)) {
+			this.besides = e.pointerId;
+			return true;
+		}
 		if (!touch) {
 			for (const [id, p] of pointers) {
 				if (p.air) pointers.delete(id);
@@ -367,6 +375,11 @@ export class Hands {
 	/** A pointer lifted, was taken away, or lost: `pointerup`, `pointercancel` or `lostpointercapture`. */
 	up(e: HandEvent): boolean {
 		const { host, pointers } = this;
+		if (e.pointerId === this.besides) {
+			this.besides = null;
+			host.beside(false);
+			return true;
+		}
 		const me = pointers.get(e.pointerId);
 		if (!me || me.air) return false;
 		const { type } = e;

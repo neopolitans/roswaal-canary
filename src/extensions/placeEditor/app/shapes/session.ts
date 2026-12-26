@@ -15,6 +15,7 @@ import { drapePath, type Ground, groundOf } from "../../../../core/flow/drape.js
 import { type FlowPiece, PieceWriter } from "../../../../core/flow/pieces.js";
 import type { FlowShape, PathShape, PathStyle, Vec } from "../../../../core/flow/recipe.js";
 import { writeShape } from "../../../../core/flow/shape.js";
+import { restTime } from "../../../../core/flow/tidy/rest.js";
 import { loopRound, type Standing } from "../../../../core/flow/tie.js";
 import {
 	flipShape,
@@ -35,6 +36,7 @@ import type { HandleBuilder } from "../viewport/handles.js";
 import { screenPoint, type ViewShot } from "../viewport/marquee.js";
 import type { ViewRenderer } from "../viewport/view.js";
 import { type BrushHand, brushHand } from "./brushHand.js";
+import type { Clean } from "./clean.js";
 import {
 	Drawing,
 	type Eye,
@@ -73,6 +75,7 @@ import {
 	onPlane,
 	PEN,
 	type PenChoice,
+	roundTo,
 	scaled,
 	sub,
 	thickest,
@@ -195,10 +198,23 @@ export interface ShapesState {
 	/** The brush in hand, and how many times its own size it is drawn. */
 	brush: Brush;
 	brushSize: BrushHand["size"];
+	/** The last line, kept still at its end and made clean: for a moment it can be changed for another. */
+	tidy: TidyState | null;
+	/** How a line is made clean has not been found yet, and a few have been drawn. */
+	teach: boolean;
 }
 
-/** What is open over the edge: the brushes, a brush's settings, or the colours. */
-export type Open = "brushes" | "studio" | "colour" | null;
+export interface TidyState {
+	name: string;
+	/** What else it may be, by name. */
+	also: string[];
+	closed: boolean;
+	/** Its points are being dragged. */
+	edit: boolean;
+}
+
+/** What is open over the edge: the brushes, a brush's settings, the colours, or what of the pen is used. */
+export type Open = "brushes" | "studio" | "colour" | "pen" | null;
 
 /** The most pieces a Make takes. */
 export const SHAPES_MOST = FLOW_MOST;
@@ -215,7 +231,7 @@ const SAY_EVERY = 120;
 const MADE_WAIT = 4000;
 
 const PEN_KEY = "roswaal.shapes.pen";
-function keptPen(): { pen: PenChoice; fingers: boolean } {
+function keptPen(): { pen: PenChoice; fingers: boolean; held: boolean } {
 	try {
 		const from = JSON.parse(localStorage.getItem(PEN_KEY) ?? "null");
 		if (from)
@@ -224,19 +240,37 @@ function keptPen(): { pen: PenChoice; fingers: boolean } {
 					press: from.press !== false,
 					tilt: from.tilt !== false,
 					soft: between(Number(from.soft) || 0, -1, 1),
+					hold: from.hold !== false,
+					wait: restTime(Number(from.wait) || PEN.wait),
 				},
 				fingers: from.fingers === true,
+				held: from.held === true,
 			};
 	} catch {
 		// Storage that refuses, or something else's: as a pen starts.
 	}
-	return { pen: PEN, fingers: false };
+	return { pen: PEN, fingers: false, held: false };
 }
 
 /** A pen has been seen since the page was opened: a session begun after it knows. */
 let penWas = false;
+/** How long a line made clean can be changed for another shape, in milliseconds. */
+const TIDY_LASTS = 6000;
+/** How long after its last move the clean shape is laid on what is there, and how often a pen kept still is looked at. */
+const TIDY_LAID = 110;
+const PEEK = 50;
+/** How near a point of it a press is, in pixels. */
+const SPOT = { mouse: 20, finger: 30 };
+
 /** Said once: see `Stroke.deaf`. */
 let deafSaid = false;
+
+/** What else a clean shape may be, the likelier first, as it is offered. */
+const likely = (clean: Clean, name: string): string[] =>
+	clean.also
+		.filter((one) => one.name !== name && one.score < 0.2)
+		.slice(0, 3)
+		.map((one) => one.name);
 
 /** The next line, before it is one: what the panel shows its style of. */
 const NEXT_LINE: Omit<PathShape, "s"> = {
@@ -275,8 +309,9 @@ export class ShapesSession {
 		private readonly host: ShapesHost,
 		readonly brushes: BrushHand = brushHand(),
 	) {
-		const { pen, fingers } = keptPen();
+		const { pen, fingers, held } = keptPen();
 		this.pen = pen;
+		this.heldOnce = held;
 		this.fingersDraw = fingers;
 		this.hands = new Hands({
 			capture: (id) => host.capture(id),
@@ -295,6 +330,7 @@ export class ShapesSession {
 			begin: (e) => this.begin(e),
 			draw: (samples) => this.draw(samples),
 			release: (e, moved) => this.release(e, moved),
+			beside: (on) => this.evened(on),
 			drop: () => this.drop(),
 			tap: (x, y, more) => this.tap(x, y, more),
 			hover: (at) => this.hover(at),
@@ -354,6 +390,8 @@ export class ShapesSession {
 			open: this.open,
 			brush: this.brushes.brush,
 			brushSize: this.brushes.size,
+			tidy: this.tidyState(),
+			teach: this.pen.hold && !this.heldOnce && s.shapes.length > 2,
 		};
 	}
 
@@ -390,8 +428,10 @@ export class ShapesSession {
 	frame(): void {
 		if (this.over) return;
 		if (this.drawing?.feed()) this.dirty = true;
+		this.restSoon();
 		if (this.dirty && this.drawing) {
-			const next = this.drawing.path();
+			const { clean } = this.drawing;
+			const next = clean ? clean.path(this.cleanLaid) : this.drawing.path();
 			this.live = next && tidyShape(next);
 		}
 		if (this.dirty) this.build();
@@ -407,6 +447,9 @@ export class ShapesSession {
 		this.editing.draw(marked && tool === "edit", {
 			picked: marked && tool !== "edit" ? picked : undefined,
 			over: marked && over !== undefined ? this.sculpture.shapes[over] : undefined,
+			ring: this.host.marked() ? this.ring : null,
+			spots: marked && this.tidied?.edit ? this.tidied.clean.points() : undefined,
+			spot: this.spot?.i,
 		});
 		for (const heard of this.framed) heard();
 		if (this.moved && !this.hands.busy) {
@@ -538,7 +581,8 @@ export class ShapesSession {
 		this.sculpture.commit();
 		this.over = true;
 		this.editing.end();
-		clearTimeout(this.saidTimer);
+		for (const timer of [this.saidTimer, this.peeks, this.laying, this.tidyTimer])
+			clearTimeout(timer);
 		this.rows = null;
 		this.listeners.clear();
 	}
@@ -551,6 +595,8 @@ export class ShapesSession {
 		if (this.open) this.setOpen(null);
 		if (this.sculpture.tool === "rub") return this.rubFrom(e);
 		if (this.drawing?.ended) this.finish();
+		if (this.takeSpot(e)) return true;
+		this.tidied = null;
 		this.drawing = new Drawing(
 			this.line,
 			{ brush: this.brushes.brush, ...this.brushes.size },
@@ -564,8 +610,24 @@ export class ShapesSession {
 
 	private draw(samples: readonly HandEvent[]): void {
 		if (this.rubbing) this.rubOn(samples);
-		else for (const e of samples) this.drawing?.hear(e);
+		else if (this.spot) this.pullSpot(samples[samples.length - 1]);
+		else for (const e of samples) this.hear(e);
 		this.host.redraw();
+	}
+
+	private hear(e: HandEvent): void {
+		const d = this.drawing;
+		if (!d) return;
+		const was = d.clean;
+		if (was) was.even = e.shiftKey || this.beside;
+		d.hear(e);
+		this.wide = e.pointerType === "touch";
+		if (!was && !d.clean) return;
+		this.dirty = true;
+		this.cleanLaid = false;
+		if (d.clean) this.layClean();
+		// Only a stop at a corner: the hand's own line goes on.
+		else this.said = null;
 	}
 
 	/** What a line is drawn on. */
@@ -588,8 +650,212 @@ export class ShapesSession {
 		ended: () => this.finish(),
 	};
 
+	// -- a line kept still, made clean: see clean.ts ---------------------------------------------
+
+	private beside = false;
+	private wide = false;
+	private ring: { x: number; y: number; full: number; wide: boolean } | null = null;
+	private peeks: ReturnType<typeof setTimeout> | undefined;
+	/** It has been done once: how it is done is not said any more. */
+	private heldOnce: boolean;
+	/** The clean shape is to be laid on what is there, not only cast on it. */
+	private cleanLaid = false;
+	private laying: ReturnType<typeof setTimeout> | undefined;
+	/** The last line, while it can be changed for another: which of the shapes it is, and as it was put there. */
+	private tidied: { clean: Clean; f: FlowShape; edit: boolean } | null = null;
+	private tidyTimer: ReturnType<typeof setTimeout> | undefined;
+	/** The one of its points that is held. */
+	private spot: { i: number; to: ReturnType<Clean["hold"]>; far: boolean } | null = null;
+
+	/** Whether the pen rests: looked at in every frame, and for one more while it may. */
+	private restSoon(): void {
+		const d = this.drawing;
+		this.ring = null;
+		if (!d?.resting) return;
+		const full = d.rested();
+		if (d.clean) {
+			this.dirty = true;
+			this.layClean();
+			this.said = "Move to size and turn it.";
+			if (!this.heldOnce) {
+				this.heldOnce = true;
+				this.keepPen();
+			}
+			return;
+		}
+		if (!d.resting) return;
+		if (full > 0) {
+			const [x, y] = this.onCanvas(d.last);
+			this.ring = { x, y, full, wide: this.wide };
+			this.host.redraw();
+			return;
+		}
+		clearTimeout(this.peeks);
+		this.peeks = setTimeout(() => this.host.redraw(), PEEK);
+	}
+
+	/** Laid once the hand rests: where there is much, that takes a while. */
+	private layClean(): void {
+		clearTimeout(this.laying);
+		const clean = this.drawing?.clean ?? (this.spot && this.tidied?.clean);
+		if (!clean) return;
+		const lay = () => {
+			const drawn = this.drawing?.clean === clean;
+			if (this.over || !(drawn || (this.spot && this.tidied?.clean === clean))) return;
+			if (drawn) this.cleanLaid = true;
+			else this.putTidied(true);
+			this.changed();
+		};
+		this.laying = setTimeout(() => {
+			const learnt = clean.learn();
+			if (learnt) void learnt.then(lay);
+			else lay();
+		}, TIDY_LAID);
+	}
+
+	/** Shift, or another finger, held beside the shape: made even. Answers whether there is one. */
+	evened(on: boolean): boolean {
+		this.beside = on;
+		const clean = this.drawing?.clean;
+		if (!clean) return false;
+		clean.even = on;
+		this.layClean();
+		this.changed();
+		return true;
+	}
+
+	private tidyState(): TidyState | null {
+		const { tidied, sculpture } = this;
+		// Another line, an undo, or another tool: it is a line like any other.
+		if (!tidied || sculpture.tool !== "draw" || !sculpture.shapes.includes(tidied.f)) {
+			this.tidied = null;
+			return null;
+		}
+		const { clean, edit } = tidied;
+		const { name, closed } = clean;
+		return { name, also: likely(clean, name), closed, edit };
+	}
+
+	/** The clean shape in place of the hand's own line, which was the last: a step of its own, so that Undo gives that back. */
+	private tidy(clean: Clean): void {
+		const { sculpture } = this;
+		const at = sculpture.shapes.length - 1;
+		const f = this.unseen(at, () => clean.path(true));
+		if (!f || !sculpture.put(tidyShape(f), at)) return;
+		sculpture.commit();
+		this.tidied = { clean, f: sculpture.shapes[at], edit: false };
+		this.tidyLast();
+	}
+	private tidyLast(): void {
+		clearTimeout(this.tidyTimer);
+		this.tidyTimer = setTimeout(() => {
+			if (!this.tidied || this.tidied.edit) return;
+			this.tidied = null;
+			this.tell();
+		}, TIDY_LASTS);
+	}
+
+	/** It as it is now, in the place of what it was. */
+	private putTidied(laid: boolean): void {
+		const { tidied, sculpture } = this;
+		const at = tidied ? sculpture.shapes.indexOf(tidied.f) : -1;
+		if (!tidied || at < 0) return;
+		const f = this.unseen(at, () => tidied.clean.path(laid));
+		if (f && sculpture.put(tidyShape(f), at)) tidied.f = sculpture.shapes[at];
+	}
+
+	/** Another shape for it, by its name, or it made even: a change of mind, which is no step. */
+	tidyTo(name: string | null): void {
+		const { tidied } = this;
+		if (!tidied || this.making) return;
+		tidied.clean.become(name);
+		const put = () => {
+			if (this.tidied !== tidied || this.over) return;
+			this.putTidied(true);
+			this.sculpture.amend();
+			this.tidyLast();
+			this.changed();
+		};
+		const learnt = tidied.clean.learn();
+		if (learnt) void learnt.then(put);
+		else put();
+	}
+	/** Its points to be dragged, or no more. */
+	tidyEdit(on: boolean): void {
+		if (!this.tidied) return;
+		if (on) this.tidied.edit = true;
+		else this.tidied = null;
+		this.changed();
+	}
+	/** The hand's own line again. */
+	tidyUndo(): void {
+		this.tidied = null;
+		this.step("undo");
+	}
+	/** A closed one as the outline of a stack of rings. */
+	tidyRings(): void {
+		const { tidied, sculpture } = this;
+		const at = tidied ? sculpture.shapes.indexOf(tidied.f) : -1;
+		const rings = tidied && tidied.f.type === "path" && tidied.clean.rings(tidied.f.s);
+		if (at < 0 || !rings) return;
+		this.tidied = null;
+		this.act((s) => {
+			s.put(tidyShape(rings), at);
+			s.choose(at);
+			s.tool = "edit";
+		});
+	}
+
+	private takeSpot(e: HandEvent): boolean {
+		const { tidied, sculpture } = this;
+		if (!tidied?.edit || !sculpture.shapes.includes(tidied.f)) return false;
+		const reach = e.pointerType === "touch" ? SPOT.finger : SPOT.mouse;
+		const [x, y] = this.onCanvas(e);
+		let near = reach;
+		let i = -1;
+		tidied.clean.points().forEach((p, j) => {
+			const at = this.screen(p);
+			const far = at ? Math.hypot(at[0] - x, at[1] - y) : near;
+			if (far < near) [near, i] = [far, j];
+		});
+		if (i < 0) return false;
+		sculpture.commit();
+		this.spot = { i, to: tidied.clean.hold(i), far: false };
+		this.host.redraw();
+		return true;
+	}
+	private pullSpot(e: HandEvent): void {
+		const { spot } = this;
+		if (!spot) return;
+		spot.far = true;
+		spot.to(e.clientX, e.clientY, e.shiftKey);
+		this.putTidied(false);
+		this.layClean();
+		this.changed();
+	}
+	private spotSet(): void {
+		const { spot, tidied } = this;
+		this.spot = null;
+		clearTimeout(this.laying);
+		if (!spot?.far || !tidied) return;
+		this.putTidied(true);
+		this.sculpture.amend();
+		this.changed();
+	}
+
+	/** What `make` makes, past the shape at `i`: it is not to lie on what it was. */
+	private unseen<T>(i: number, make: () => T): T {
+		this.skipped = i;
+		try {
+			return make();
+		} finally {
+			this.skipped = -1;
+		}
+	}
+	private skipped = -1;
+
 	/** The parts and the shapes near `at` as ground to feel for. `skip`: the shape that is not to lie on itself. */
-	private beneath(at: V3, reach: number, skip = -1): Ground {
+	private beneath(at: V3, reach: number, skip = this.skipped): Ground {
 		const near = Math.max(40, reach * 1.2);
 		const pieces: Standing[] = standingNear(this.host.scene(), at, near);
 		this.built.forEach(({ shape, pieces: own }, i) => {
@@ -630,6 +896,9 @@ export class ShapesSession {
 		this.drawing = null;
 		const f = d.path(true);
 		this.live = null;
+		this.cleanLaid = false;
+		this.ring = null;
+		if (d.clean) this.said = null;
 		const { sculpture } = this;
 		if (f) {
 			sculpture.commit();
@@ -639,6 +908,7 @@ export class ShapesSession {
 			// The brush stays in hand: what is set is the next line's.
 			sculpture.choose(-1);
 			sculpture.commit();
+			if (d.clean) this.tidy(d.clean);
 			this.brushes.used();
 			if (d.deaf && d.heard > 9 && this.pen.press && !deafSaid) {
 				deafSaid = true;
@@ -715,18 +985,21 @@ export class ShapesSession {
 		}
 		const d = this.drawing;
 		// A press let go where it was is a tap, which comes next.
+		if (this.spot) return this.spotSet();
 		if (!d) return moved ? this.editing.release(e.shiftKey) : undefined;
 		if (!moved) return this.drop();
 		// Where it lifted, with the last sample's pressure.
 		if (e.type === "pointerup") d.hear(e, true);
-		d.ended = true;
-		d.feed();
-		if (!d.waiting) this.finish();
+		if (d.clean) this.dirty = true;
+		if (d.end()) this.finish();
 	}
 
 	private drop(): void {
 		this.drawing = null;
 		this.live = null;
+		this.cleanLaid = false;
+		this.ring = null;
+		this.spot = null;
 		this.rubbing = false;
 		this.editing.drop();
 		this.said = null;
@@ -968,7 +1241,12 @@ export class ShapesSession {
 		const reach = Math.max(...f.pts.map(({ p }) => Math.hypot(...sub(p, at))));
 		const laid = drapePath(f, this.beneath(outOf(f, at), reach, i));
 		const { pts, parted } = laid;
-		const near = nearTo(pts, f.pts, strayOf(f.s), into(f, this.host.look().eye));
+		const near = nearTo(
+			pts,
+			f.closed ? roundTo(f.pts) : f.pts,
+			strayOf(f.s),
+			into(f, this.host.look().eye),
+		);
 		sculpture.put(
 			{ ...laid, pts: near, ...(parted ? { parted: { ...parted, of: near.length } } : {}) },
 			i,
@@ -1156,12 +1434,16 @@ export class ShapesSession {
 	setPen(patch: Partial<PenChoice>, fingers = this.fingersDraw): void {
 		this.pen = { ...this.pen, ...patch };
 		this.fingersDraw = fingers;
+		this.keepPen();
+		this.tell();
+	}
+	private keepPen(): void {
+		const { pen, fingersDraw: fingers, heldOnce: held } = this;
 		try {
-			localStorage.setItem(PEN_KEY, JSON.stringify({ ...this.pen, fingers }));
+			localStorage.setItem(PEN_KEY, JSON.stringify({ ...pen, fingers, held }));
 		} catch {
 			// Storage that refuses: it lasts as long as the page.
 		}
-		this.tell();
 	}
 
 	/** What is in hand so many times as wide, or as thick: a step once the key is let go (`settle`). */

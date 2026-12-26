@@ -34,7 +34,7 @@ import { type Follow, isForAir } from "./drawing.js";
 import { keyFor, type ShapeKey } from "./gestures.js";
 import { levelOf } from "./picking.js";
 import { type CardPlace, keepCard, keptCard, ShapesCard } from "./ShapesCard.jsx";
-import { ShapesPanel } from "./ShapesPanel.jsx";
+import { PenSettings, ShapesPanel } from "./ShapesPanel.jsx";
 import { SideSliders } from "./SideSliders.jsx";
 import type { ArrangeMode } from "./sculpture.js";
 import {
@@ -106,6 +106,8 @@ function hintOf(state: ShapesState, finger: boolean): string {
 		return finger ? "Drag to turn the view. Two fingers move it." : "Drag to turn the view.";
 	if (tool === "rub") return "Rub over a line to take it away.";
 	if (tool === "draw") {
+		if (state.tidy?.edit) return "Drag the points.";
+		if (state.teach) return "Keep still at the end of a line to make it clean.";
 		if (looping) return "Tap anything to tie a loop round it at that height.";
 		if (penSeen && !fingersDraw)
 			return finger
@@ -357,6 +359,7 @@ export function ShapesMode({
 								<BrushStudio session={session} state={state} />
 							))}
 						{open === "colour" && <Colours session={session} state={state} />}
+						{open === "pen" && <PenSettings session={session} state={state} />}
 					</section>
 				)}
 			</div>
@@ -379,6 +382,7 @@ const SHEETS: Record<NonNullable<Open>, { title: string; next?: NonNullable<Open
 	brushes: { title: "Brushes", next: "studio" },
 	studio: { title: "Studio", next: "brushes" },
 	colour: { title: "Colours" },
+	pen: { title: "Pen" },
 };
 
 /** The key of a button, small in its corner: shown while a mouse, a pen or a keyboard is in use. */
@@ -566,6 +570,24 @@ function ToolRow({
 		</div>
 	);
 	if (tool === "rub" || looking) return null;
+	if (tool === "draw" && state.tidy) {
+		const { name, also, closed, edit } = state.tidy;
+		const even = chip(null, "Perfect", () => session.tidyTo(null), {
+			title: "Make it even (Shift while it is held)",
+		});
+		if (edit) return row("The shape", [even, chip(null, "Done", () => session.tidyEdit(false))]);
+		return row("The shape", [
+			chip(null, name, () => undefined, { on: true, title: "What the line was made" }),
+			...also.map((other) => chip(null, other, () => session.tidyTo(other))),
+			even,
+			closed &&
+				chip(null, "Make rings", () => session.tidyRings(), {
+					title: "Its outline as a stack of rings",
+				}),
+			chip(null, "Edit points", () => session.tidyEdit(true)),
+			chip(null, "As drawn", () => session.tidyUndo(), { title: "The line as you drew it" }),
+		]);
+	}
 	if (tool === "draw") {
 		const [says, does, next] = FOLLOW[state.follow];
 		// A brush for the air lies on nothing unless it is told to.
@@ -581,6 +603,10 @@ function ToolRow({
 			}),
 			chip("shapesRings", "Rings", () => session.addRings(), {
 				title: "Add rings, for a skirt, a vase or a dome",
+			}),
+			chip(null, "Pen", () => session.setOpen(state.open === "pen" ? null : "pen"), {
+				on: state.open === "pen",
+				title: "What of the pen is used, and how long to keep still for a clean shape",
 			}),
 		]);
 	}

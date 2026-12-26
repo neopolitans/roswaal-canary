@@ -19,7 +19,7 @@ import {
 	sameGrip,
 } from "./grips.js";
 import type { HandEvent } from "./hands.js";
-import { Marks } from "./marks.js";
+import { type Marked, Marks } from "./marks.js";
 import {
 	dragMark,
 	drawnRing,
@@ -47,6 +47,17 @@ const TWICE = 400;
 /** How long what an undo was of shows, in milliseconds, and the most shapes that do. */
 const FLASH = 420;
 const FLASHED = 12;
+
+/** What the marks are of while another tool is in hand. */
+export interface LinesShown {
+	picked?: FlowShape;
+	over?: FlowShape;
+	/** The ring that shows how long a pen has been kept still. */
+	ring?: Marked["still"];
+	/** The points a clean shape is changed by, and which is held. */
+	spots?: readonly V3[];
+	spot?: number;
+}
 
 export class Editing {
 	private readonly marks = new Marks();
@@ -265,9 +276,10 @@ export class Editing {
 	/**
 	 * The marks over the view, for the camera as it is; none unless `shown`.
 	 * `picked` and `over`: the shape picked while another tool is in hand, and
-	 * the one under the pointer, each by its line alone.
+	 * the one under the pointer, each by its line alone; and what there is of
+	 * a line kept still.
 	 */
-	draw(shown: boolean, lines: { picked?: FlowShape; over?: FlowShape } = {}): void {
+	draw(shown: boolean, lines: LinesShown = {}): void {
 		const { sculpture, host } = this;
 		const { picked, at, softly, reach } = sculpture;
 		const target = shown ? this.target() : null;
@@ -276,7 +288,9 @@ export class Editing {
 		if (left <= 0) this.flashed = null;
 		// Until it has faded, a frame more each time.
 		else host.redraw();
-		if (!shown && left <= 0 && !lines.picked && !lines.over) return this.marks.none();
+		const { ring = null, spots, spot } = lines;
+		if (!shown && left <= 0 && !lines.picked && !lines.over && !ring && !spots)
+			return this.marks.none();
 		this.marks.draw(host.canvas(), host.shot(), {
 			shape: shown ? (picked ?? null) : null,
 			at,
@@ -290,6 +304,8 @@ export class Editing {
 				over: lines.over === picked && shown ? undefined : lines.over,
 			},
 			flash: flashed && left > 0 ? { ...flashed, left } : null,
+			still: ring,
+			spots: spots ? { at: spots, held: spot ?? -1 } : null,
 			back: host.look().back,
 		});
 	}

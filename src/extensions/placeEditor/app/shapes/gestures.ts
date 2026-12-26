@@ -46,7 +46,7 @@ export interface Gesture {
 	/** Each does it by itself: they are not pressed together. */
 	each?: boolean;
 	/** And what is done with it, where a key alone does nothing. */
-	beside?: "drag" | "tap" | "pen button";
+	beside?: "drag" | "tap" | "pen button" | "let go";
 	/** What it does, in a word or two. */
 	does: string;
 	/** The one it is of; none, all of them. */
@@ -86,6 +86,7 @@ export const GESTURES: readonly Gesture[] = [
 	{ keys: ["Space"], beside: "drag", does: "Turn the view", key: "hold" },
 	{ keys: ["Space", "Shift"], beside: "drag", does: "Move the view" },
 	{ keys: ["Shift"], beside: "drag", does: "Move the view", tool: "draw" },
+	{ keys: ["Shift"], beside: "let go", does: "Perfect shape, once it is clean", tool: "draw" },
 	{ keys: ["Ctrl"], beside: "drag", does: "Zoom" },
 	{ keys: ["Alt"], beside: "drag", does: "Turn the view" },
 	{ keys: ["Alt", "Shift"], beside: "drag", does: "Move the view" },
@@ -151,6 +152,7 @@ export function shapeGestures(tool: SculptTool, ask: Ask): Shown[] {
 	const drag: Record<NonNullable<Gesture["beside"]>, Act | null> = {
 		drag: ask.hand === "touch" ? null : "drag",
 		tap: "click",
+		"let go": ask.hand === "touch" ? null : "letGo",
 		"pen button": ask.hand === "touch" ? null : "rightDrag",
 	};
 	const out: Shown[] = [];

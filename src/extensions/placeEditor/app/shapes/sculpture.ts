@@ -206,6 +206,14 @@ export class Sculpture {
 		return true;
 	}
 
+	/** What has changed since the last step, as part of it: a change of mind right after. */
+	amend(): void {
+		if (this.last.shapes === this.shapes) return;
+		this.last = this.now();
+		this.on = [];
+		this.keep(this);
+	}
+
 	/** Back to the last step: what a change under way did is gone. */
 	revert(): void {
 		this.hold(this.last);

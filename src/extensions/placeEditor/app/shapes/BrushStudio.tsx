@@ -17,7 +17,7 @@ import type { ColorKeypoint } from "../../../../core/rbx/dom.js";
 import { saveFile } from "../saveFile.js";
 import { EndsEditor } from "./EndsEditor.jsx";
 import { SettingRow } from "./SettingRow.jsx";
-import { Collisions, CurveRow, PenSettings } from "./ShapesPanel.jsx";
+import { Collisions, CurveRow } from "./ShapesPanel.jsx";
 import type { ShapesSession, ShapesState } from "./session.js";
 import { colourKeys, colourStops, withColours } from "./settings.js";
 import { lean, pressureShaped } from "./strokes.js";
@@ -152,7 +152,6 @@ export function BrushStudio({ session, state }: { session: ShapesSession; state:
 						)}
 					</>
 				)}
-				{state.penSeen && <PenSettings session={session} state={state} />}
 			</>
 		),
 		Colour: () => (

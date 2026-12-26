@@ -15,18 +15,15 @@
  * A brush that is for the air goes from what it begins on to what it ends on,
  * post to post, on an upright plane through the two.
  *
+ * Kept still at its end, it is the clean shape it was meant to be: see
+ * `clean.ts`.
+ *
  * One ray is asked a frame, for the newest place; those before it lie between
  * the last one's and its. Terrain is the host's, and answers a moment later:
  * the line waits for it.
  */
 
-import {
-	type Brush,
-	type LinePoints,
-	type PenPoint,
-	sizedStyle,
-	styleOf,
-} from "../../../../core/flow/brush.js";
+import { type Brush, type LinePoints, sizedStyle, styleOf } from "../../../../core/flow/brush.js";
 import { type Draper, draper, type Ground, grounds } from "../../../../core/flow/drape.js";
 import {
 	OFF,
@@ -36,6 +33,8 @@ import {
 	SEEDS,
 	type Vec,
 } from "../../../../core/flow/recipe.js";
+import { Rest } from "../../../../core/flow/tidy/rest.js";
+import { Clean, type Place } from "./clean.js";
 import type { HandEvent } from "./hands.js";
 import {
 	add,
@@ -120,14 +119,6 @@ const REST = { ms: 350, px: 6 };
 export const pressureOf = (e: HandEvent): number =>
 	e.pointerType === "pen" && Number.isFinite(e.pressure) ? e.pressure : 0;
 
-/** A place of the hand: in the world, on the page, and what the pen said there. */
-interface Place extends PenPoint {
-	x: number;
-	y: number;
-	/** On something else, far off, that the hand chose to go to. */
-	leap?: boolean;
-}
-
 /** The brush a line is drawn with, and how many times its own size. */
 export interface Drawn {
 	brush: Brush;
@@ -164,6 +155,10 @@ export class Drawing {
 	private rest = { x: 0, y: 0, since: 0 };
 	private laid: Draper | null = null;
 	private readonly raw: Place[] = [];
+	/** What it is held still for, and what it is then: null until that, and where nothing clean is like it. */
+	private still: Rest | null = null;
+	private tried: { x: number; y: number } | null = null;
+	clean: Clean | null = null;
 	/** The brush at the size it is drawn, and how far off what it lies on its middle is. */
 	private readonly style: PathStyle;
 	private readonly off: number;
@@ -180,6 +175,8 @@ export class Drawing {
 		this.style = sizedStyle(drawn.brush.s, drawn.width, drawn.thick);
 		this.off = lieOff(this.style);
 		this.hangs = follow === "auto" && isForAir(drawn.brush);
+		const { hold, wait } = pen();
+		if (hold) this.still = new Rest(wait * 1000);
 	}
 
 	/** A pen whose pressure never moves from 0 or a half is not telling it. */
@@ -194,6 +191,7 @@ export class Drawing {
 
 	/** One more place of the hand. `lifted`: where it let go, whose pressure is none. */
 	hear(e: HandEvent, lifted = false): void {
+		if (!this.goesOn(e, lifted)) return;
 		const o = this.queued * SAMPLE;
 		if (o + SAMPLE > this.queue.length) {
 			const more = new Float64Array(this.queue.length * 2);
@@ -211,6 +209,147 @@ export class Drawing {
 		this.queue[o + 3] = lean(e, this.pen());
 		this.queue[o + 4] = e.timeStamp;
 		this.queued++;
+	}
+
+	/** Whether the hand still draws the line, and does not hold the clean shape of it. */
+	private goesOn(e: HandEvent, lifted: boolean): boolean {
+		const { still, clean, tried } = this;
+		const { clientX: x, clientY: y, timeStamp } = e;
+		this.last.clientX = x;
+		this.last.clientY = y;
+		if (!still || lifted) return !clean;
+		if (!tried) still.move(x, y, timeStamp);
+		// A stop at a corner: the hand's own line goes on.
+		else if (!clean?.moved && still.goesOn(x, y, timeStamp)) this.clean = this.tried = null;
+		else if (clean) clean.follow(x, y);
+		else if (Math.hypot(x - tried.x, y - tried.y) > REST.px) {
+			this.tried = null;
+			this.still = new Rest(this.pen().wait * 1000);
+		}
+		return !this.clean;
+	}
+
+	/** Where on the page it is. */
+	readonly last = { clientX: 0, clientY: 0 };
+
+	/** It may yet be kept still long enough: asked again in a while, though the hand says nothing. */
+	get resting(): boolean {
+		return this.still !== null && !this.tried && !this.ended;
+	}
+
+	/** How much of the ring that shows it is full, 0 to 1. Once it is, and there is a clean shape for the line, there is `clean`. */
+	rested(): number {
+		const { still } = this;
+		if (!still || !this.resting) return 0;
+		const now = this.now();
+		if (still.at(now) < 1) return still.ring(now);
+		if (this.asking || this.queued > 0) return 1;
+		const last = this.raw[this.raw.length - 1];
+		this.tried = last ? { x: last.x, y: last.y } : { x: 0, y: 0 };
+		this.clean = last ? Clean.of(this.stroke(), last) : null;
+		return 0;
+	}
+
+	/** The line as `clean.ts` takes it: the camera is as it is now, whatever it does later. */
+	private stroke() {
+		const { host, raw, on, style, seed, reach, drawn } = this;
+		const look = host.look();
+		const eye: V3 = [...look.eye];
+		const back: V3 = [...look.back];
+		const hanging = this.hanging(raw, eye, back);
+		let ground: Ground | null = null;
+		const lie = !on ? undefined : style.lie === "over" ? "over" : "on";
+		return {
+			brush: drawn.brush,
+			style: { ...style, lie } as PathStyle,
+			places: hanging?.points ?? raw,
+			on,
+			sheet: hanging?.face ?? this.sheet,
+			reach,
+			eye,
+			back,
+			seed: seed ?? seedAt(raw[0].p),
+			hung: this.hung && ([this.hung, this.under] as const),
+			ray: (x: number, y: number) => host.ray(x, y),
+			from: () => host.look().eye,
+			under: (x: number, y: number) => {
+				const from = host.look().eye;
+				const ray = host.ray(x, y);
+				const met = host.ground(from, ray);
+				const at = met && add(add(from, ray, met.t), unit(met.normal), TIED);
+				const far = at && this.hung ? hangsAt(at, this.hung, eye, back) : 0;
+				return far > HANGS[0] && far < HANGS[1] ? at : null;
+			},
+			over: (rays: readonly Vec[], at: Ground) => this.walked(rays, at, eye, back),
+			ground: () => {
+				ground ??= grounds(host.beneath(raw[0].p, reach), this.earth);
+				return ground;
+			},
+			near: (laid: readonly PathPoint[], from: readonly PathPoint[]) =>
+				nearTo(laid, from, strayOf(style), eye),
+			learn: (rays: readonly Vec[]) => this.learn(rays, eye),
+		};
+	}
+
+	/** The places a hand would have given going over `rays`, which of them each is of in its `x`: from the first that meets something, both ways. */
+	private walked(rays: readonly Vec[], ground: Ground, eye: V3, back: V3): Place[] {
+		const from: Vec = [eye[0], eye[1], eye[2]];
+		const hits = rays.map((ray): Hit | null => {
+			const way = unit(ray);
+			const hit = ground(from, way, GROUND_REACH);
+			return hit && { t: dot(sub(hit.p, from), way) / length(ray), normal: hit.n, id: -1 };
+		});
+		const first = hits.findIndex((hit) => hit !== null);
+		if (first < 0) return [];
+		const { host, drawn, follow } = this;
+		const pen = { ...this.pen(), hold: false };
+		const told = new Float64Array(SAMPLE);
+		const go = (to: number) => {
+			const hand = new Drawing(
+				host,
+				drawn,
+				() => pen,
+				follow,
+				false,
+				() => 0,
+			);
+			const step = Math.sign(to - first) || 1;
+			for (let i = first; i !== to + step; i += step) {
+				told[0] = i;
+				hand.place(told, [rays[i]], from, back, hits[i]);
+			}
+			return hand.raw;
+		};
+		const before = first > 0 ? go(0).reverse().slice(0, -1) : [];
+		return levelled([...before, ...go(rays.length - 1)], eye, back, widest(this.style) * 2);
+	}
+
+	/** Terrain asked where each of `rays` meets it, for `earth` to know of; null in a place with none. */
+	private learn(rays: readonly Vec[], eye: V3): Promise<void> | null {
+		const { host } = this;
+		const asked = rays.map((ray) => host.terrain(eye, unit(ray), GROUND_REACH));
+		if (!asked.some((one) => one)) return null;
+		return Promise.all(asked)
+			.catch(() => [])
+			.then((hits) => {
+				hits.forEach((hit, i) => {
+					if (hit) this.meet(add(eye, unit(rays[i]), hit.t), unit(hit.normal));
+				});
+			});
+	}
+
+	/** The hand let go. Answers whether the line is all there: `host.ended` says so once it is. */
+	end(): boolean {
+		this.ended = true;
+		this.feed();
+		const learnt = this.clean?.learn();
+		if (!learnt) return !this.asking;
+		this.asking = true;
+		void learnt.then(() => {
+			this.asking = false;
+			this.host.ended();
+		});
+		return false;
 	}
 
 	/** What the hand did since the last time into the line. Answers whether it is another now. */
@@ -428,9 +567,8 @@ export class Drawing {
 	private hanging(raw: readonly Place[], eye: V3, back: V3) {
 		const { hung, under } = this;
 		if (!hung) return null;
-		const depth = (p: V3) => -dot(sub(p, eye), back);
 		// What is far behind, or right in front of the camera, is not what it is hung on.
-		const far = under ? depth(under) / depth(hung) : 0;
+		const far = under ? hangsAt(under, hung, eye, back) : 0;
 		const way = under && far > HANGS[0] && far < HANGS[1] ? sub(under, hung) : null;
 		const across = way && unit([way[2], 0, -way[0]]);
 		// Seen edge on, a plane is no sheet to draw on.
@@ -527,6 +665,8 @@ export function kept(
 const TIED = 0.05;
 /** How many times as far off as where it began a line may end on something. */
 const HANGS = [0.4, 2.2] as const;
+const hangsAt = (p: V3, hung: V3, eye: V3, back: V3): number =>
+	dot(sub(p, eye), back) / dot(sub(hung, eye), back);
 
 /** Whether a brush is for the air: its lines hang from what they begin and end on, and lie on nothing. */
 export const isForAir = ({ s }: Pick<Brush, "s">): boolean => !s.lie || s.lie === "free";

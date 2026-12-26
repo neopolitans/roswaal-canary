@@ -15,6 +15,7 @@ let looping = false;
 let fingers = false;
 let grip = false;
 let sticks: Set<number>;
+let beside = false;
 let hands: Hands;
 
 const host: HandsHost = {
@@ -33,6 +34,10 @@ const host: HandsHost = {
 	draw: (samples) => log.push(`draw ${samples.length}`),
 	release: (e, moved) => log.push(`release ${e.type} ${moved}`),
 	drop: () => log.push("drop"),
+	beside: (on) => {
+		if (beside) log.push(on ? "beside" : "beside off");
+		return beside;
+	},
 	tap: (x, y, more) => log.push(`tap ${x},${y}${more ? " more" : ""}`),
 	fingers: (count) => log.push(`${count} fingers`),
 	hover: (at) => log.push(at ? `hover ${at.x},${at.y}` : "hover off"),

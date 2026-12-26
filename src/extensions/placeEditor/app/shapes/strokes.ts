@@ -4,6 +4,7 @@
  */
 
 import type { PathStyle, Vec } from "../../../../core/flow/recipe.js";
+import { REST_TIME } from "../../../../core/flow/tidy/rest.js";
 
 export type V3 = readonly number[];
 export const add = (a: V3, b: V3, k = 1): Vec => [
@@ -32,8 +33,11 @@ export interface PenChoice {
 	tilt: boolean;
 	/** -1 for a light hand to 1 for a heavy one. */
 	soft: number;
+	/** Kept still at the end of a line, it makes the shape clean; and for how long, in seconds: one of `REST_TIMES`. */
+	hold: boolean;
+	wait: number;
 }
-export const PEN: PenChoice = { press: true, tilt: true, soft: 0 };
+export const PEN: PenChoice = { press: true, tilt: true, soft: 0, hold: true, wait: REST_TIME };
 
 /** A pen's pressure, for a hand as light or as heavy as `soft` says. */
 export const pressureShaped = (pressure: number, { soft }: PenChoice): number =>
@@ -108,6 +112,13 @@ export function lieOff(s: PathStyle): number {
 	}
 	return widest(s) / 2;
 }
+
+/** The points of a loop from the one before its first to the one after it again: a laid line may begin a little either side of that. */
+export const roundTo = <Q>(pts: readonly Q[]): Q[] => [
+	pts[pts.length - 1],
+	...pts,
+	...pts.slice(0, 2),
+];
 
 /** Where a ray from `eye` along `dir` meets the plane through `at` that faces `normal`; null where it does not. */
 export function onPlane(eye: V3, dir: V3, at: V3, normal: V3): Vec | null {

@@ -43,6 +43,7 @@ import { rayHit } from "../viewport/geometry.js";
 import type { HandleBuilder } from "../viewport/handles.js";
 import { screenPoint, type ViewShot } from "../viewport/marquee.js";
 import type { ViewRenderer } from "../viewport/view.js";
+import { lyingOn } from "./along.js";
 import { type BrushHand, brushHand, isLine } from "./brushHand.js";
 import type { Clean } from "./clean.js";
 import {
@@ -101,6 +102,8 @@ export interface ShapesMade {
 	shapes: FlowShape[];
 	counts: number[];
 	collide: boolean;
+	/** What was put on those stays where it is. */
+	carry?: false;
 	replaces?: number[];
 }
 
@@ -185,6 +188,8 @@ export interface ShapesState {
 	/** A key has been pressed: they are shown on the buttons, for a hand with no mouse too. */
 	keys: boolean;
 	collide: boolean;
+	/** What lies on a shape goes along with it. */
+	carry: boolean;
 	canUndo: boolean;
 	canRedo: boolean;
 	/** How wide and how thick the line in hand is, studs; null where it has none. */
@@ -367,6 +372,7 @@ export class ShapesSession {
 		});
 		this.state = this.stateNow();
 		this.relink();
+		sculpture.settling = () => this.wentAlong();
 	}
 
 	subscribe = (heard: () => void): (() => void) => {
@@ -390,6 +396,7 @@ export class ShapesSession {
 			looking: this.hands.look,
 			keys: this.keys,
 			collide: s.collide,
+			carry: s.carry,
 			canUndo: s.canUndo,
 			canRedo: s.canRedo,
 			...this.sizeNow(),
@@ -451,6 +458,7 @@ export class ShapesSession {
 			const next = clean ? clean.path(this.cleanLaid) : this.drawing.path();
 			this.live = next && tidyShape(next);
 		}
+		if (this.dirty) this.goAlong();
 		if (this.dirty) this.build();
 		this.lookUnder();
 		if (this.untold && (!this.hands.busy || performance.now() - this.toldAt > SAY_EVERY)) {
@@ -481,6 +489,38 @@ export class ShapesSession {
 		return () => this.framed.delete(heard);
 	};
 	private readonly framed = new Set<() => void>();
+
+	/** What lies on the shape picked put where that now has it, from how both were at the last step. */
+	private goAlong(): void {
+		const { sculpture } = this;
+		const { kept, shapes, pick } = sculpture;
+		const [was, now] = [kept[pick], shapes[pick]];
+		// Not where another list of them is under way: a line rubbed out, or a shape taken away.
+		if (!sculpture.carry || was === now || was?.type !== now?.type || !now) return;
+		if (kept.length !== shapes.length) return;
+		if (this.lying?.kept !== kept || this.lying.pick !== pick)
+			this.lying = { kept, pick, all: lyingOn(kept, pick) };
+		for (const [i, goes] of this.lying.all) {
+			const next = goes(now);
+			if (next !== sculpture.shapes[i]) sculpture.put(next, i);
+		}
+	}
+	private lying: {
+		kept: readonly FlowShape[];
+		pick: number;
+		all: ReturnType<typeof lyingOn>;
+	} | null = null;
+	/** The last of that, as a change is about to be a step. */
+	private wentAlong(): void {
+		this.goAlong();
+		const { kept, shapes } = this.sculpture;
+		if (this.lying?.kept !== kept) return;
+		// Strands that part are laid where they now lie.
+		for (const i of this.lying.all.keys()) {
+			const f = shapes[i];
+			if (f !== kept[i] && f.type === "path" && f.s.locks > 1) this.lay(i);
+		}
+	}
 
 	/** The pieces of every shape that is another than it was, and their rows into the view. */
 	private build(): void {
@@ -608,6 +648,7 @@ export class ShapesSession {
 		this.hands.cancel();
 		this.sculpture.commit();
 		this.over = true;
+		this.sculpture.settling = null;
 		this.editing.end();
 		for (const timer of [this.saidTimer, this.peeks, this.laying, this.tidyTimer])
 			clearTimeout(timer);
@@ -1332,6 +1373,12 @@ export class ShapesSession {
 		this.changed();
 	}
 
+	/** Whether what lies on a shape goes along as that is changed. */
+	carry(on: boolean): void {
+		this.sculpture.carry = on;
+		this.tell();
+	}
+
 	collide(on: boolean): void {
 		this.sculpture.collide = on;
 		this.tell();
@@ -1702,7 +1749,13 @@ export class ShapesSession {
 		this.making = true;
 		this.tell();
 		const made = await this.host
-			.make({ shapes, counts, collide, ...(replaces.length > 0 ? { replaces } : {}) })
+			.make({
+				shapes,
+				counts,
+				collide,
+				...(sculpture.carry ? {} : { carry: false }),
+				...(replaces.length > 0 ? { replaces } : {}),
+			})
 			.catch(() => false);
 		if (made) {
 			this.sculpture.empty();

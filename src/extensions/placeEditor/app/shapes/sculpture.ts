@@ -72,6 +72,10 @@ export class Sculpture {
 	softly = false;
 	reach = 5;
 	collide = true;
+	/** What lies on a shape goes along as that is changed. */
+	carry = true;
+	/** Hears that a change under way is about to be a step: `along.ts` has the last of it done. */
+	settling: (() => void) | null = null;
 
 	private last: Kept = this.now();
 	private back: Kept[] = [];
@@ -160,6 +164,10 @@ export class Sculpture {
 		this.choose(-1);
 	}
 
+	/** Every shape as the last step had it. */
+	get kept(): readonly FlowShape[] {
+		return this.last.shapes;
+	}
 	/** The shape picked as the last step had it: what a change under way is of. */
 	get before(): FlowShape | undefined {
 		return this.last.pick === this.pick ? this.last.shapes[this.pick] : undefined;
@@ -197,6 +205,7 @@ export class Sculpture {
 	/** What has changed since the last step, as a step. Answers whether anything had. */
 	commit(): boolean {
 		const { last } = this;
+		if (last.shapes !== this.shapes) this.settling?.();
 		this.last = this.now();
 		if (last.shapes === this.shapes) return false;
 		this.back.push(last);
@@ -265,12 +274,13 @@ export class Sculpture {
 
 	/** As text, for the browser's storage. */
 	written(): string {
-		const { shapes, pick, collide, opened } = this;
+		const { shapes, pick, collide, carry, opened } = this;
 		return JSON.stringify({
 			v: 1,
 			shapes,
 			pick,
 			collide,
+			...(carry ? {} : { carry }),
 			...(opened.length > 0
 				? {
 						opened: opened.map(({ name, was }) => ({ name, was })),
@@ -305,6 +315,7 @@ export class Sculpture {
 			return [shape];
 		});
 		this.collide = from.collide !== false;
+		this.carry = from.carry !== false;
 		this.open(shapes, typeof from.pick === "number" ? from.pick : 0, origins, opened);
 		return given.length - shapes.length;
 	}

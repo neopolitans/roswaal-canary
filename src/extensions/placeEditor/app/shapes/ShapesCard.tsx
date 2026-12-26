@@ -152,6 +152,16 @@ export function ShapesCard({
 					<NumberBox key={number.label} number={number} session={session} />
 				))}
 			</div>
+			{state.shapes.length > 1 && (
+				<label className="shapes-tick" title="What lies on this shape goes along as it is changed">
+					<input
+						type="checkbox"
+						checked={state.carry}
+						onChange={(e) => session.carry(e.target.checked)}
+					/>
+					<span>Move what's on it</span>
+				</label>
+			)}
 			{at.dots.length === 0 && <Acts session={session} state={state} />}
 			{ring >= 0 && f.type === "rings" && (
 				<RingOutline session={session} state={state} f={f} ring={ring} />

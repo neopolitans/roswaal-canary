@@ -233,6 +233,13 @@
 	flex: none;
 }
 
+/* More of it below: shaded where it is cut, until it is scrolled to its end. */
+.cp > .cp-body--more {
+	background:
+		linear-gradient(var(--bg-panel) 40%, transparent) bottom / 100% 24px no-repeat local,
+		linear-gradient(transparent, rgb(0 0 0 / 22%)) bottom / 100% 8px no-repeat scroll;
+}
+
 /* -- The wheel -- */
 .cp-wheel {
 	position: relative;
@@ -673,6 +680,11 @@
 	overflow-wrap: anywhere;
 }
 
+.cp-kept > small {
+	display: block;
+	font-size: inherit;
+}
+
 .cp-kept--note {
 	color: var(--fg);
 }
@@ -928,7 +940,10 @@
 
 .cp-over-page--sheet .cp {
 	--cp-width: 100%;
-	--cp-room: min(72vh, 560px);
+	--cp-room: min(58vh, 474px);
+	--cp-wheel: 152px;
+	--cp-gap: 6px;
+	--cp-pad: 10px;
 	padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
 	border-width: 1px 0 0;
 	border-radius: 16px 16px 0 0;
@@ -951,6 +966,10 @@
 
 	.cp-over-page--sheet .cp > .cp-body {
 		flex: 1;
+	}
+
+	.cp-over-page--sheet .cp > .cp-foot {
+		margin-top: auto;
 	}
 
 	.cp-over-page--sheet .cp-wheel {
@@ -1012,4 +1031,359 @@
 		width: 32px;
 		height: 24px;
 	}
+}
+
+/* -- Several colours, changed with what they colour in sight (ColourSet.tsx) -- */
+.setting.setting--colours {
+	display: block;
+}
+
+.cs {
+	display: grid;
+	gap: 14px;
+	font-size: var(--text-md);
+}
+
+.cs--wide {
+	grid-template-columns: minmax(0, 1fr) minmax(0, 330px);
+	align-items: start;
+}
+
+.cs--wide > .cs-side {
+	order: 1;
+	position: sticky;
+	top: calc(var(--settings-strip, 0px) + 2px);
+}
+
+/* As tall as leaves its Done in sight: what is over that scrolls inside it. */
+.cs--wide > .cs-side .cp {
+	max-height: max(300px, var(--cs-room));
+}
+
+.cs-side {
+	display: grid;
+	gap: 10px;
+	min-width: 0;
+}
+
+.cs-picture {
+	overflow: hidden;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	line-height: 0;
+}
+
+/* One column: the picture stays, and the rows go by under it. */
+.cs:not(.cs--wide) > .cs-side {
+	display: contents;
+}
+
+.cs:not(.cs--wide) .cs-picture {
+	position: sticky;
+	top: calc(var(--settings-strip, 0px) - 6px);
+	z-index: 1;
+	box-shadow: 0 6px 12px rgb(0 0 0 / 18%);
+}
+
+.cs:not(.cs--wide) .cs-sight {
+	order: 2;
+}
+
+.cs-name {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 34px;
+}
+
+.cs-name > span {
+	flex: 1;
+	min-width: 0;
+	display: grid;
+	line-height: 1.35;
+}
+
+.cs-name b {
+	font-weight: 650;
+	font-size: var(--text-lg);
+}
+
+.cs small {
+	color: var(--fg-muted);
+	font-size: var(--text-sm);
+	font-variant-numeric: tabular-nums;
+}
+
+.cs h4 {
+	margin: 10px 0 4px;
+	color: var(--fg-muted);
+	font-size: var(--text-sm);
+	font-weight: 600;
+}
+
+.cs ul {
+	display: grid;
+	gap: 4px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.cs-row {
+	display: flex;
+	align-items: stretch;
+	gap: 4px;
+}
+
+.cs-pick {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 40px;
+	padding: 4px 10px 4px 5px;
+	background: var(--bg-input);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	color: var(--fg);
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+
+.cs-pick:hover {
+	background: color-mix(in srgb, var(--accent) 10%, var(--bg-input));
+}
+
+.cs-row--open > .cs-pick {
+	border-color: var(--accent);
+	box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.cs-pick:focus-visible,
+.cs-reset:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+.cs-pick > i {
+	flex: none;
+	width: 52px;
+	height: 30px;
+	border: 1px solid rgb(128 128 128 / 55%);
+	border-radius: var(--radius-xs);
+	forced-color-adjust: none;
+}
+
+.cs-pick > span {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 0 8px;
+}
+
+.cs-pick b {
+	font-weight: 600;
+}
+
+.cs-alike {
+	flex: none;
+	color: var(--warning);
+}
+
+.cs-reset {
+	flex: none;
+	display: inline-grid;
+	place-items: center;
+	width: 40px;
+	padding: 0;
+	background: none;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	color: var(--fg);
+	cursor: pointer;
+}
+
+.cs-item > .cp-inline {
+	margin: 6px 0 8px;
+}
+
+.cs .cp-inline .cp {
+	--cp-wheel: 156px;
+	--cp-gap: 6px;
+}
+
+/* Its Done stays in reach while the rest of it scrolls by. */
+
+.cs-item > .cp-inline .cp-foot {
+	position: sticky;
+	/* Down over the page's own foot, which is 32px. */
+	bottom: -32px;
+	z-index: 1;
+	margin-inline: 0;
+	padding: 8px var(--cp-pad);
+	background: var(--bg-panel);
+	border-top: 1px solid var(--border);
+	border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+
+.cs-sight {
+	display: grid;
+	gap: 8px;
+}
+
+.cs-sight > label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.cs-sight > label > span {
+	flex: none;
+	color: var(--fg-muted);
+}
+
+.cs-sight select {
+	flex: 1;
+	min-width: 0;
+	min-height: 30px;
+	padding: 0 7px;
+	background: var(--bg-input);
+	color: var(--fg);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-sm);
+	font: inherit;
+}
+
+.cs-pairs b {
+	font-weight: 600;
+}
+
+.cs-pairs > li {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 20px;
+	line-height: 1.35;
+}
+
+.cs-pairs > li > .icon {
+	flex: none;
+	color: var(--warning);
+}
+
+.cs-pairs > li > .icon:only-of-type:first-child:nth-last-child(2) {
+	color: var(--ok, var(--fg-muted));
+}
+
+.cs-pairs > li > i {
+	flex: none;
+	width: 16px;
+	height: 16px;
+	border: 1px solid rgb(128 128 128 / 55%);
+	border-radius: 50%;
+	forced-color-adjust: none;
+}
+
+.cs-pairs > li > i + i {
+	margin-inline-start: -10px;
+}
+
+@media (pointer: coarse) {
+	.cs {
+		font-size: 15px;
+	}
+
+	.cs-pick {
+		min-height: 56px;
+	}
+
+	.cs-pick > i {
+		width: 64px;
+		height: 42px;
+	}
+
+	.cs-pick > span {
+		display: grid;
+	}
+
+	.cs-reset {
+		width: 56px;
+	}
+
+	.cs small,
+	.cs h4 {
+		font-size: 13px;
+	}
+
+	.cs-name b {
+		font-size: 16px;
+	}
+
+	.cs-name .tb,
+	.cs-sight select {
+		min-height: 44px;
+		font-size: 16px;
+	}
+}
+
+@media (forced-colors: active) {
+	.cs-row--open > .cs-pick {
+		outline: 2px solid Highlight;
+	}
+}
+
+/* -- The gizmos, drawn small (GizmoPicture.tsx) -- */
+.gz {
+	display: block;
+	width: 100%;
+	height: auto;
+	forced-color-adjust: none;
+}
+
+.cs:not(.cs--wide) .gz {
+	max-height: min(160px, 24vh);
+	background: linear-gradient(90deg, #4b5a4a 60%, #1b2130 60%);
+}
+
+.gz-mark {
+	cursor: pointer;
+	stroke-linejoin: round;
+	stroke-linecap: round;
+}
+
+@media (max-height: 479px) {
+	.cs:not(.cs--wide) .cs-picture {
+		width: 170px;
+	}
+
+	.cs:not(.cs--wide) .gz {
+		max-height: none;
+	}
+}
+
+/* The one being changed stands out; the rest stay to be told from. */
+.gz-mark--back {
+	opacity: 0.45;
+}
+
+.gz-rim {
+	fill: none;
+	stroke: var(--rim);
+	stroke-width: calc((var(--w) + 2.4 * var(--rim-w)) * 1px);
+}
+
+.gz-reach {
+	fill: none;
+	stroke: transparent;
+	stroke-width: 16px;
+}
+
+.gz-solid {
+	stroke: var(--rim);
+	stroke-width: calc(1.3px * var(--rim-w));
 }

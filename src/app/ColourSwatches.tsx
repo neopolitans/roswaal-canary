@@ -14,12 +14,15 @@ import { spokenColour } from "./colourNames.js";
 export function ColourSwatches({
 	swatches,
 	onShow,
+	onCancel,
 	onPick,
 	dropper,
 }: {
 	swatches: readonly ColourSwatch[];
-	/** Each colour on the way, for what it colours to follow; its first one again where it is cancelled. */
+	/** Each colour on the way, for what it colours to follow. */
 	onShow?: (index: number, rgb: Rgb) => void;
+	/** Cancelled after one was shown; without this, `onShow` is given the first one again. */
+	onCancel?: () => void;
 	onPick: (index: number, rgb: Rgb) => void;
 	/** False where the 3D view is covered. */
 	dropper?: boolean;
@@ -30,6 +33,10 @@ export function ColourSwatches({
 	const close = () => {
 		setOpen(null);
 		setNow(null);
+	};
+	const putBack = () => {
+		if (onCancel) onCancel();
+		else if (open) onShow?.(open.index, open.was);
 	};
 	return (
 		<div className="colour-swatches">
@@ -67,13 +74,13 @@ export function ColourSwatches({
 						onShow?.(open.index, rgb);
 					}}
 					onCancel={() => {
-						if (now) onShow?.(open.index, open.was);
+						if (now) putBack();
 						close();
 					}}
 					onCommit={(rgb) => {
 						close();
 						if (!sameRgb(rgb, open.was)) onPick(open.index, rgb);
-						else if (now) onShow?.(open.index, open.was);
+						else if (now) putBack();
 					}}
 				/>
 			)}

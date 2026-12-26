@@ -75,6 +75,15 @@ import {
 	spokenColour,
 } from "./colourNames.js";
 import {
+	type Box,
+	besideFrom,
+	heldIn,
+	MARGIN,
+	placeBeside,
+	SMALL,
+	useSeen,
+} from "./colourPlace.js";
+import {
 	keepRecentColour,
 	PEN_WAYS,
 	SWATCH_ROWS,
@@ -193,100 +202,6 @@ export function brickFor(rgb: readonly number[], now?: number): NamedColour {
 	if (is && sameRgb(is.rgb, rgb)) return is;
 	const any = nearestByEye(rgb);
 	return any.off < 0.05 ? any.colour : nearestByEye(rgb, PALETTE).colour;
-}
-
-// -- Where it opens ------------------------------------------------------------
-
-interface Box {
-	left: number;
-	right: number;
-	top: number;
-	bottom: number;
-}
-interface Size {
-	width: number;
-	height: number;
-}
-const GAP = 8;
-const MARGIN = 8;
-
-/**
- * What the picker stands beside: the row it was opened from, as wide as the
- * panel the row is in, so that it covers neither.
- */
-function besideFrom(anchor: HTMLElement): Box {
-	const own = anchor.getBoundingClientRect();
-	const panel = anchor.closest(PANELS)?.getBoundingClientRect() ?? own;
-	return { left: panel.left, right: panel.right, top: own.top, bottom: own.bottom };
-}
-const PANELS =
-	".card, .drawer, .place-properties, .seq-card, .shapes-card, .shapes-drawer, .shapes-hand";
-
-/** A place along the window, moved to where all of the picker is in it. */
-const held = (n: number, size: number, room: number): number =>
-	Math.min(Math.max(MARGIN, n), Math.max(MARGIN, room - size - MARGIN));
-const heldIn = (at: { left: number; top: number }, picker: Size, view: Size) => ({
-	left: held(at.left, picker.width, view.width),
-	top: held(at.top, picker.height, view.height),
-});
-
-/**
- * Where the picker stands: beside what opened it, on the side with more room,
- * its top level with it; under it or over it where neither side has room; and
- * always inside the window. Null with no room beside, under or over: it would
- * lie on what it belongs to, and is a sheet instead.
- */
-export function placeBeside(
-	of: Box,
-	picker: Size,
-	view: Size,
-): { left: number; top: number } | null {
-	const roomLeft = of.left - GAP - MARGIN;
-	const roomRight = view.width - of.right - GAP - MARGIN;
-	const top = held(of.top - 12, picker.height, view.height);
-	if (Math.max(roomLeft, roomRight) >= picker.width)
-		return {
-			left: roomLeft > roomRight ? of.left - GAP - picker.width : of.right + GAP,
-			top,
-		};
-	const left = held(of.left, picker.width, view.width);
-	const under = of.bottom + GAP;
-	if (under + picker.height <= view.height - MARGIN) return { left, top: under };
-	const over = of.top - GAP - picker.height;
-	return over >= MARGIN ? { left, top: over } : null;
-}
-
-/** A window with no room for a card beside anything: a phone, either way up. */
-const SMALL = "(max-width: 699px), (max-height: 479px)";
-
-/** How much of the window is seen above an on-screen keyboard, and how much that covers. */
-const look = (): Size & { foot: number } => {
-	const seen = typeof window === "undefined" ? null : window.visualViewport;
-	const [width, height] =
-		typeof window === "undefined" ? [0, 0] : [window.innerWidth, window.innerHeight];
-	// Pinched in, the smaller part seen is not a keyboard's doing.
-	const foot = seen && seen.scale < 1.05 ? Math.max(0, height - seen.height - seen.offsetTop) : 0;
-	return { width, height: height - foot, foot };
-};
-
-function useSeen(): Size & { foot: number } {
-	const [seen, setSeen] = useState(look);
-	useEffect(() => {
-		const again = () =>
-			setSeen((was) => {
-				const now = look();
-				return was.width === now.width && was.height === now.height ? was : now;
-			});
-		window.addEventListener("resize", again);
-		window.visualViewport?.addEventListener("resize", again);
-		window.visualViewport?.addEventListener("scroll", again);
-		return () => {
-			window.removeEventListener("resize", again);
-			window.visualViewport?.removeEventListener("resize", again);
-			window.visualViewport?.removeEventListener("scroll", again);
-		};
-	}, []);
-	return seen;
 }
 
 // -- The panel -----------------------------------------------------------------
@@ -499,6 +414,36 @@ function Swatches({
 	);
 }
 
+/**
+ * Where a page is longer than there is room for, it is cut between two rows
+ * and never through one: a row half seen reads as broken, not as more below.
+ * The edge it is cut at is shaded while there is more (colourPicker.css).
+ */
+function useWholeRows(body: React.RefObject<HTMLDivElement | null>, page: string): void {
+	// biome-ignore lint/correctness/useExhaustiveDependencies: another page has other rows.
+	useLayoutEffect(() => {
+		const el = body.current;
+		if (!el) return;
+		const fit = () => {
+			el.style.maxHeight = "";
+			el.classList.remove("cp-body--more");
+			if (el.scrollHeight <= el.clientHeight + 1) return;
+			const top = el.getBoundingClientRect().top - el.scrollTop;
+			const rows = [...el.querySelectorAll<HTMLElement>("[data-cp-row], .cp-cell, .cp-body > *")]
+				.filter((row) => !row.querySelector("[data-cp-row], .cp-cell"))
+				.map((row) => row.getBoundingClientRect().bottom - top)
+				.filter((bottom) => bottom <= el.clientHeight);
+			const last = Math.max(0, ...rows);
+			// Less than half of the room: one tall row, and cut it must be.
+			if (last > el.clientHeight / 2) el.style.maxHeight = `${Math.ceil(last) + 3}px`;
+			el.classList.add("cp-body--more");
+		};
+		fit();
+		window.addEventListener("resize", fit);
+		return () => window.removeEventListener("resize", fit);
+	}, [page]);
+}
+
 export interface ColourPickerPanelProps
 	extends Omit<ColourPickerProps, "anchor" | "onChange" | "onCommit"> {
 	state: PickState;
@@ -542,6 +487,8 @@ export function ColourPickerPanel({
 	const [held, setHeld] = useState(false);
 	const [over, setOver] = useState(() => keeps === "float" && value.some((c) => c > 255));
 	const { rgb, hsv } = state;
+	const body = useRef<HTMLDivElement>(null);
+	useWholeRows(body, `${page}/${prefs.wheel}/${prefs.steps}`);
 	const kept = storedAs(rgb, keeps);
 	const was = pickStateOf(value).rgb;
 	const hex = hexOfRgb(kept);
@@ -689,7 +636,13 @@ export function ColourPickerPanel({
 				))}
 			</div>
 
-			<div className="cp-body" id={`${id}-page`} role="tabpanel" aria-labelledby={`${id}-${page}`}>
+			<div
+				ref={body}
+				className="cp-body"
+				id={`${id}-page`}
+				role="tabpanel"
+				aria-labelledby={`${id}-${page}`}
+			>
 				{page === "colour" && (
 					<>
 						<ColourWheel
@@ -769,6 +722,7 @@ export function ColourPickerPanel({
 							{prefs.wheel !== "square" && (
 								<button
 									type="button"
+									data-cp-row=""
 									className="cp-more"
 									aria-expanded={prefs.steps}
 									onClick={() => setColourPrefs({ steps: !prefs.steps })}
@@ -802,11 +756,17 @@ export function ColourPickerPanel({
 							`Stores ${asBrick ? asBrick.n : keptText(rgb, keeps)}${
 								alpha !== undefined && alpha < 1 ? `, ${percent(alpha)}` : ""
 							}`)}
+					{!inline && !sameRgb(kept, was) && <small>Press outside to keep it</small>}
 				</span>
 				<button type="button" className="tb" onClick={onCancel}>
 					Cancel
 				</button>
-				<button type="button" className="tb primary" onClick={onDone}>
+				<button
+					type="button"
+					className="tb primary"
+					title={inline ? undefined : "Done (Enter). A press outside keeps it too."}
+					onClick={onDone}
+				>
 					Done
 				</button>
 			</div>
@@ -814,6 +774,26 @@ export function ColourPickerPanel({
 				{say}
 			</span>
 		</div>
+	);
+}
+
+/** How far outside the picker a finger's tap is still one that missed it. */
+const STRAY = 32;
+
+/**
+ * Whether a press outside was meant for the picker: a finger's, or a pen's,
+ * near its edge. A mouse is exact.
+ */
+export function isStray(
+	at: { pointerType: string; clientX: number; clientY: number },
+	box: Box | undefined,
+): boolean {
+	if (!box || at.pointerType === "mouse") return false;
+	return (
+		at.clientX > box.left - STRAY &&
+		at.clientX < box.right + STRAY &&
+		at.clientY > box.top - STRAY &&
+		at.clientY < box.bottom + STRAY
 	);
 }
 
@@ -970,7 +950,10 @@ export function ColourPicker(props: ColourPickerProps) {
 			// the Properties row under it.
 			onPointerDown={(e) => {
 				e.stopPropagation();
-				outside.current = e.target === e.currentTarget;
+				outside.current =
+					e.isPrimary &&
+					e.target === e.currentTarget &&
+					!isStray(e, panel.current?.getBoundingClientRect());
 			}}
 			// Shut by the whole press, not its start: shut at once, the rest of
 			// a tap would land on what is under it. What is seen is what is

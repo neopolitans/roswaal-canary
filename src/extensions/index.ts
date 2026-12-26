@@ -11,6 +11,7 @@ import type { ExtensionManifest } from "./manifest.js";
 import { PLACE_EDITOR } from "./placeEditor/manifest.js";
 
 export type {
+	ColourSetProps,
 	ColourSwatch,
 	ExtensionAddition,
 	ExtensionManifest,

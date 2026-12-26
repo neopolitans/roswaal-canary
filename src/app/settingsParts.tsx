@@ -11,23 +11,13 @@ import { createContext, Fragment, type ReactNode, useContext, useId, useState } 
 import type { SettingWords } from "../extensions/index.js";
 import { Icon } from "./icons.jsx";
 import { useKeyboardHere, wordsHere } from "./keyboardHere.js";
-import type { IdsOf, ListedPage } from "./settingsList.js";
+import { type IdsOf, type ListedPage, matches } from "./settingsList.js";
 
 /**
  * What the search box holds, and whether the page being drawn matched it by
  * name -- in which case all of it shows, rows and all.
  */
 export const Search = createContext<{ query: string; page: boolean }>({ query: "", page: false });
-
-/** Whether every word typed is somewhere in the text, ignoring case. */
-export function matches(query: string, ...texts: string[]): boolean {
-	const text = texts.join(" ").toLowerCase();
-	return query
-		.toLowerCase()
-		.split(/\s+/)
-		.filter(Boolean)
-		.every((word) => text.includes(word));
-}
 
 /** Rows that belong together, under a small heading, in one box. */
 export function Group({ title, children }: { title: string; children: ReactNode }) {

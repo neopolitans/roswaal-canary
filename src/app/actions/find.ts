@@ -4,7 +4,7 @@
  * what cannot says why, and what is elsewhere says where.
  */
 
-import type { ListedSetting } from "../settingsList.js";
+import { type ListedSetting, matches } from "../settingsList.js";
 import type { Action } from "./action.js";
 import { WHERE_SAID } from "./list.js";
 import type { Offer } from "./offers.js";
@@ -248,6 +248,13 @@ export function findAll(
 	const best = Math.max(0, ...hits.map((h) => h.score), ...set.map((h) => h.score));
 	const actions = hits.filter((h) => h.score > best * CLOSE).map((h) => h.row);
 	const found = set.filter((h) => h.score > best * CLOSE).map((h) => h.setting);
+	// Nothing by a name: whatever says it, as Settings' own search has it.
+	if (actions.length + found.length === 0 && text.trim())
+		found.push(
+			...settings.filter(({ title, help, detail = "", words = [] }) =>
+				matches(text, title, help, detail, ...words),
+			),
+		);
 	const kept = Math.min(found.length, Math.max(SETTINGS_KEPT, most - actions.length), most);
 	return { actions: actions.slice(0, most - kept), settings: found.slice(0, kept) };
 }

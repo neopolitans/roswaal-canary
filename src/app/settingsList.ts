@@ -71,11 +71,10 @@ const OFFERED: Record<SettingsScope, readonly PageId[]> = {
 	docs: ["themes", "docs", "made", "licences"],
 };
 
-/** Where Settings opens: a page, a setting marked on it, or something looked for. */
+/** Where Settings opens: a page, and a setting marked on it. */
 export interface SettingsAt {
 	tab?: string;
 	mark?: string;
-	look?: string;
 }
 
 /** Which window Settings is open in. */
@@ -118,6 +117,16 @@ export function openingPage(
 		// Keys leads Node Design's list, and is seldom what is wanted first.
 		offered.filter((page) => page.id !== "keys")[0].id
 	);
+}
+
+/** Whether every word typed is somewhere in the text, ignoring case. */
+export function matches(query: string, ...texts: string[]): boolean {
+	const text = texts.join(" ").toLowerCase();
+	return query
+		.toLowerCase()
+		.split(/\s+/)
+		.filter(Boolean)
+		.every((word) => text.includes(word));
 }
 
 // -- what is on the pages -------------------------------------------------------------
@@ -822,7 +831,10 @@ export const LISTED: readonly ListedPage[] = [
 export const besideOf = (id: string): string | undefined =>
 	LISTED.flatMap(({ groups }) => groups.map(({ settings }) => settings[id]?.beside)).find(Boolean);
 
-/** One setting, and where it is. */
+/** Pages found already as what is on them: the action Keys, the theme and the account. */
+const BY_ANOTHER_NAME: readonly PageId[] = ["keys", "themes", "roblox"];
+
+/** One setting, and where it is; or a whole page, with no id. */
 export interface ListedSetting extends SettingWords {
 	id: string;
 	/** The page it is on, for Settings to open at. */
@@ -881,7 +893,20 @@ export function settingsIn(
 			return [...declared(tab, page.groups), ...listed(tab, page.own ?? {})];
 		}),
 	]);
-	return [...own, ...theirs].filter(({ needs = [] }) =>
+	const pages: ListedSetting[] = [
+		...settingsPages(scope, hasProject)
+			.filter(({ id }) => !BY_ANOTHER_NAME.includes(id))
+			.map(({ id, title }) => ({ id: "", tab: id, title, help: `Settings › ${title}.` })),
+		...extensions.filter(on).flatMap((manifest) =>
+			manifest.pages.map(({ id, title, note }) => ({
+				id: "",
+				tab: `ext:${manifest.id}:${id}` as const,
+				title,
+				help: note,
+			})),
+		),
+	];
+	return [...own, ...theirs, ...pages].filter(({ needs = [] }) =>
 		needs.every((need) =>
 			need === "touch"
 				? touch

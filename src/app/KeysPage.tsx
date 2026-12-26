@@ -25,8 +25,8 @@ import { Icon } from "./icons.jsx";
 import { isMac } from "./preferences.js";
 import { LAYOUTS, type LayoutId, layoutFound } from "./printed.js";
 import { useRowScreen } from "./rowNow.js";
-import { KEYS_PAGE } from "./settingsList.js";
-import { Group, matches, Row, rowOf, Search, Toggle } from "./settingsParts.jsx";
+import { KEYS_PAGE, matches } from "./settingsList.js";
+import { Group, Row, rowOf, Search, Toggle } from "./settingsParts.jsx";
 import { download } from "./zip.js";
 import "./keysPage.css";
 
@@ -58,9 +58,12 @@ const keysNow = (action: Action) => keysOf(action, isMac());
 const takenBy = (of: Action, key: Key): Action[] =>
 	ACTIONS.filter((one) => one !== of && meets(one, of) && keysNow(one).includes(key));
 
-export function KeysPage({ from }: { from?: Where }) {
+export function KeysPage({ from, mark }: { from?: Where; mark?: string }) {
 	const { query, page } = useContext(Search);
-	const [tab, setTab] = useState<"actions" | "hands">("actions");
+	const [tab, setTab] = useState<"actions" | "hands">(
+		// What Settings is opened at here is all under Hands.
+		mark && mark in KEYS_PAGE.drawn ? "hands" : "actions",
+	);
 	const [said, setSaid] = useState("");
 	useBound();
 	// Found by the search of Settings by its name, or by what is on it.

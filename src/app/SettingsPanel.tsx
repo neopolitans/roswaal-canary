@@ -99,6 +99,7 @@ import {
 	EXPERIMENTAL,
 	extensionsFor,
 	type Keeper,
+	matches,
 	NODES,
 	openingPage,
 	PACKS,
@@ -118,7 +119,6 @@ import {
 	either,
 	Group,
 	ListedGroups,
-	matches,
 	oneOf,
 	onOff,
 	Row,
@@ -128,8 +128,6 @@ import {
 	Toggle,
 } from "./settingsParts.jsx";
 import { BUILTIN_THEMES } from "./theme.js";
-
-export { matches } from "./settingsParts.jsx";
 
 /** What the list of pages says over each group of them. */
 const KEEPERS: Record<Keeper, { title: string; sub?: string }> = {
@@ -157,8 +155,6 @@ export interface SettingsPanelProps {
 	 * button points to. It stays open until the user taps out of it.
 	 */
 	mark?: string;
-	/** What it opens with looked for, as its search has it. */
-	look?: string;
 	/** What Keys begins with: where the person was. */
 	keysFrom?: Where;
 	/** The window it is in; the editor's, unless said. */
@@ -177,7 +173,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
 	const [tab, setTab] = useState<TabId>(() =>
 		openingPage(scope, config !== undefined, props.initialTab, readSettingsPage(storage)),
 	);
-	const [query, setQuery] = useState(props.look ?? "");
+	const [query, setQuery] = useState("");
 	const searching = query.trim() !== "";
 	const panel = useRef<HTMLDivElement>(null);
 
@@ -229,7 +225,12 @@ export function SettingsPanel(props: SettingsPanelProps) {
 					</Page>
 				);
 			case "keys":
-				return <KeysPage from={props.keysFrom ?? (scope === "designer" ? "design" : undefined)} />;
+				return (
+					<KeysPage
+						from={props.keysFrom ?? (scope === "designer" ? "design" : undefined)}
+						mark={props.mark}
+					/>
+				);
 			case "canvas":
 				return <CanvasSettings {...props} />;
 			case "nodes":

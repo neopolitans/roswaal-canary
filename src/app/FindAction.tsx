@@ -28,6 +28,8 @@ import "./findAction.css";
 const MOST = 7;
 const LATELY = 5;
 
+/** What looks a thing up in the docs. */
+const LOOK = "docs.find";
 /** What opens Settings, and has the settings there are. */
 const SETTINGS = "any.settings";
 
@@ -111,14 +113,11 @@ function Finder() {
 				: { actions: lately(ACTIONS, offers, recentActions(), most), settings: [] },
 		[typed, text, offers, among, most],
 	);
-	const looks = typed
-		? (["docs.find", SETTINGS] as const).filter(
-				(id) => offers.get(id)?.why === undefined && offers.has(id),
-			)
-		: [];
-	/** With nothing by that name: where else to look. */
-	const elsewhere = rows.length + settings.length === 0 ? looks : [];
-	const count = rows.length + settings.length + elsewhere.length;
+	const docs = offers.get(LOOK);
+	/** With nothing by that name, the docs may say. */
+	const elsewhere =
+		typed && rows.length + settings.length === 0 && docs?.why === undefined && docs ? docs : null;
+	const count = rows.length + settings.length + (elsewhere ? 1 : 0);
 	const can = [...rows.map((found) => found.can), ...settings.map(() => true)];
 	const at = to ?? Math.max(0, can.indexOf(true));
 	const now = rows[at];
@@ -141,15 +140,14 @@ function Finder() {
 		const found = rows[i];
 		if (!found) {
 			const setting = settings[i - rows.length];
-			const id = elsewhere[i - rows.length];
 			if (setting) {
 				shut();
 				opens?.run({ setting });
 				return;
 			}
-			if (!id) return;
+			if (!elsewhere) return;
 			shut();
-			offers.get(id)?.run({ text: text.trim() });
+			elsewhere.run({ text: text.trim() });
 			return;
 		}
 		if (!found.can) return;
@@ -299,27 +297,20 @@ function Finder() {
 							</li>
 						);
 					})}
-					{elsewhere.map((id, k) => {
-						const i = rows.length + k;
-						return (
-							<li
-								key={id}
-								id={`find-${i}`}
-								role="option"
-								aria-selected={i === at}
-								className={cx("find-row", i === at && "on")}
-								onPointerMove={() => i !== at && setAt(i)}
-								onClick={() => choose(i)}
-							>
-								<Icon name={id === "docs.find" ? "document" : "settings"} size={16} />
-								<span className="find-name">
-									<b>
-										Look for “{text.trim()}” in {id === "docs.find" ? "the docs" : "Settings"}
-									</b>
-								</span>
-							</li>
-						);
-					})}
+					{elsewhere && (
+						<li
+							id="find-0"
+							role="option"
+							aria-selected={at === 0}
+							className="find-row on"
+							onClick={() => choose(0)}
+						>
+							<Icon name="document" size={16} />
+							<span className="find-name">
+								<b>Look for “{text.trim()}” in the docs</b>
+							</span>
+						</li>
+					)}
 				</ul>
 				{typed && count === 0 && <p className="find-none">No action is called that.</p>}
 				<span className="visually-hidden" role="status">

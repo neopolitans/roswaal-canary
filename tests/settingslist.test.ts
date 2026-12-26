@@ -36,7 +36,8 @@ describe("the list of settings", () => {
 		for (const one of ALL) {
 			expect(one.title, one.id).not.toBe("");
 			expect(one.help, one.id).toMatch(/\.$/);
-			expect(one.words?.length ?? 0, one.id).toBeGreaterThan(0);
+			// A page has its name alone.
+			if (one.id) expect(one.words?.length ?? 0, one.id).toBeGreaterThan(0);
 		}
 		// Two of one name in the search would be told apart by nothing.
 		const names = ALL.map(({ asked, title }) => asked ?? title);
@@ -129,6 +130,16 @@ describe("a setting in the search", () => {
 		["render scale", "renderScale"],
 		["grid contrast", "gridContrast"],
 		["quality 5", "quality"],
+		["dark theme", "theme"],
+		["row height 40", "menuRow"],
+		["autosave", "autosaveMs"],
+		["stylua", "format"],
+		["spaces", "indentStyle"],
+		["azerty", "keysLayout"],
+		["sign in", "robloxAccount"],
+		["screenshot", "capture"],
+		["roswaal benchmark", "benchmarkRun"],
+		["camelCase", "constants"],
 	])("“%s” is %s", (text, id) => {
 		expect(found(text)[0]).toBe(id);
 	});
@@ -158,6 +169,22 @@ describe("a setting in the search", () => {
 		expect(rows.settings[0].id).toBe("wireStyle");
 	});
 
+	it("is found by what is said of it, where no name has it", () => {
+		const settings = findAll(ACTIONS, offers, ALL, "resolution", 7).settings;
+		expect(settings.length).toBeGreaterThan(0);
+		// What Settings says of each of them finds something.
+		for (const { id, title, help } of ALL) {
+			const rows = findAll(ACTIONS, offers, ALL, `${title} ${help}`, 7);
+			expect(rows.actions.length + rows.settings.length, id).toBeGreaterThan(0);
+		}
+		expect(findAll(ACTIONS, offers, ALL, "zzzz", 7)).toEqual({ actions: [], settings: [] });
+	});
+
+	it("may be a whole page", () => {
+		expect(findSettings(ALL, "licences")[0].setting).toMatchObject({ id: "", tab: "licences" });
+		expect(findSettings(ALL, "graphics")[0].setting.tab).toBe("ext:placeEditor:scene");
+	});
+
 	it("opens Settings at its page, marked", () => {
 		const opened: (SettingsAt | undefined)[] = [];
 		const settings = windowOffers("editor", {
@@ -170,12 +197,10 @@ describe("a setting in the search", () => {
 		expect(settings.among?.()).toBe(ALL);
 		settings.run({ setting: ALL.find(({ id }) => id === "wireStyle") });
 		settings.run({ setting: ALL.find(({ id }) => id === "quality") });
-		settings.run({ text: "theme" });
 		settings.run({});
 		expect(opened).toEqual([
 			{ tab: "canvas", mark: "wireStyle" },
 			{ tab: "ext:placeEditor:scene", mark: "quality" },
-			{ look: "theme" },
 			undefined,
 		]);
 	});

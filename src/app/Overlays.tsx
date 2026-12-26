@@ -151,7 +151,6 @@ export function Overlays(props: OverlaysProps) {
 					onClose={props.onSettingsClose}
 					initialTab={props.settings.at?.tab}
 					mark={props.settings.at?.mark}
-					look={props.settings.at?.look}
 					keysFrom={props.settings.from}
 				/>
 			)}

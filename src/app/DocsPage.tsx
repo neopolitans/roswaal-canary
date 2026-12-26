@@ -242,7 +242,6 @@ export function DocsPage() {
 					}}
 					initialTab={settingsAt?.tab ?? "docs"}
 					mark={settingsAt?.mark}
-					look={settingsAt?.look}
 					scope="docs"
 					editorHref={pageHref("editor")}
 				/>

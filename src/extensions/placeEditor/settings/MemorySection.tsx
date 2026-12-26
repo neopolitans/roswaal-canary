@@ -2,7 +2,8 @@
 
 import { useContext } from "react";
 
-import { matches, Search } from "../../../app/settingsParts.jsx";
+import { matches } from "../../../app/settingsList.js";
+import { Search } from "../../../app/settingsParts.jsx";
 import { MemoryUsage } from "../MemoryUsage.jsx";
 import { GRAPHICS } from "./ownWords.js";
 

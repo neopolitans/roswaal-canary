@@ -628,8 +628,45 @@ export const WORKSPACE = {
 	],
 } as const satisfies ListedPage;
 
+export const EDITING = {
+	id: "placeEditor",
+	note: "How your place can be changed and saved.",
+	groups: [
+		{
+			title: "The place",
+			settings: {
+				modifyDataModel: {
+					title: "Enable Place Editing",
+					help: "Add, move, change and delete things in your place. Roswaal backs it up first.",
+					words: ["read only", "edit", "change the place", "allow"],
+				},
+				numberRepeatedNames: {
+					title: "Number repeated names",
+					help: "Part, Part2, Part3.",
+					words: ["rename", "duplicate names", "same name"],
+				},
+				askBeforeDelete: {
+					title: "Ask before deleting",
+					help: "Off, Undo still brings them back. Scripts linked to your project always ask.",
+					words: ["confirm", "warning", "delete"],
+				},
+			},
+		},
+		{
+			title: "Saving",
+			settings: {
+				fastExport: {
+					title: "Faster saving",
+					help: "Skips the final check that the file matches what you see. Quicker on large places, but a mistake by Roswaal could go unnoticed.",
+					words: ["quick save", "slow save", "check", "verify"],
+				},
+			},
+		},
+	],
+} as const satisfies ListedPage;
+
 /** The editor's own pages that are drawn from here, in Settings' order. */
-export const LISTED: readonly ListedPage[] = [COMPILING, PACKS, CANVAS, NODES, WORKSPACE];
+export const LISTED: readonly ListedPage[] = [COMPILING, PACKS, CANVAS, NODES, WORKSPACE, EDITING];
 
 /** The setting that `id` comes under, for while it is not drawn itself. */
 export const besideOf = (id: string): string | undefined =>

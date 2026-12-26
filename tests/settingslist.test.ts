@@ -13,6 +13,7 @@ import { ACTIONS } from "../src/app/actions/list.js";
 import type { Offer } from "../src/app/actions/offers.js";
 import { windowOffers } from "../src/app/actions/windowOffers.js";
 import { DEFAULTS } from "../src/app/preferences.js";
+import * as list from "../src/app/settingsList.js";
 import { LISTED, type SettingsAt, settingsIn } from "../src/app/settingsList.js";
 import { type Control, ListedGroups } from "../src/app/settingsParts.jsx";
 import { EXTENSIONS, PLACE_EDITOR } from "../src/extensions/index.js";
@@ -81,7 +82,7 @@ describe("the list of settings", () => {
 			expect([...html.matchAll(/data-setting="(\w+)"/g)].map((m) => m[1])).toEqual(
 				Object.keys(controls),
 			);
-			const name = page.id.toUpperCase();
+			const name = Object.entries(list).find(([, one]) => one === page)![0];
 			const at = panel.indexOf(`<Page id={${name}.id}`);
 			expect(at, page.id).toBeGreaterThan(0);
 			const drawn = panel.slice(at, panel.indexOf("</Page>", at));

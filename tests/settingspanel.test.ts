@@ -7,7 +7,13 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { declaredSettings, readExtension } from "../src/app/extensionSettings.js";
-import { openingPage, settingsPages, WORKSPACE } from "../src/app/settingsList.js";
+import {
+	EDITING,
+	type ListedPage,
+	openingPage,
+	settingsPages,
+	WORKSPACE,
+} from "../src/app/settingsList.js";
 import { matches } from "../src/app/settingsParts.jsx";
 import { PLACE_EDITOR } from "../src/extensions/index.js";
 
@@ -136,10 +142,11 @@ describe("the Place Editor page", () => {
 	});
 
 	it("has Enable Place Editing and DataModel's switches, which Workspace no longer has", () => {
-		const editing = page("PlaceEditorSettings");
+		const idsOf = (of: ListedPage) => of.groups.flatMap(({ settings }) => Object.keys(settings));
+		expect(page("PlaceEditorSettings")).toContain("page={EDITING}");
 		for (const setting of ["modifyDataModel", "numberRepeatedNames", "fastExport"]) {
-			expect(editing).toContain(`setting="${setting}"`);
-			expect(page("WorkspaceSettings")).not.toContain(`setting="${setting}"`);
+			expect(idsOf(EDITING)).toContain(setting);
+			expect(idsOf(WORKSPACE)).not.toContain(setting);
 		}
 	});
 });

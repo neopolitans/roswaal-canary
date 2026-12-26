@@ -94,6 +94,7 @@ import {
 	besideOf,
 	CANVAS,
 	COMPILING,
+	EDITING,
 	extensionsFor,
 	type Keeper,
 	NODES,
@@ -818,53 +819,22 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
  */
 function PlaceEditorSettings({ prefs, onPrefs, onClose }: SettingsPanelProps) {
 	return (
-		<Page id="placeEditor" note="How your place can be changed and saved.">
-			<Group title="The place">
-				<Row
-					label="Enable Place Editing"
-					setting="modifyDataModel"
-					help="Add, move, change and delete things in your place. Roswaal backs it up first."
-				>
-					<Toggle
-						on={prefs.modifyDataModel}
-						onChange={(on) => onPrefs({ modifyDataModel: on })}
-						label={prefs.modifyDataModel ? "On" : "Off"}
-					/>
-				</Row>
-				<Row label="Number repeated names" setting="numberRepeatedNames" help="Part, Part2, Part3.">
-					<Toggle
-						on={prefs.numberRepeatedNames}
-						onChange={(on) => onPrefs({ numberRepeatedNames: on })}
-						label={prefs.numberRepeatedNames ? "On" : "Off"}
-					/>
-				</Row>
-				<Row
-					label="Ask before deleting"
-					setting="askBeforeDelete"
-					help="Off, Undo still brings them back. Scripts linked to your project always ask."
-				>
-					<Toggle
-						on={prefs.askBeforeDelete}
-						onChange={(on) => onPrefs({ askBeforeDelete: on })}
-						label={prefs.askBeforeDelete ? "On" : "Off"}
-					/>
-				</Row>
-			</Group>
-
-			<Group title="Saving">
-				<Row
-					label="Faster saving"
-					setting="fastExport"
-					help="Skips the final check that the file matches what you see. Quicker on large places, but a mistake by Roswaal could go unnoticed."
-				>
-					<Toggle
-						on={prefs.fastExport}
-						onChange={(on) => onPrefs({ fastExport: on })}
-						label={prefs.fastExport ? "On" : "Off"}
-					/>
-				</Row>
-			</Group>
-
+		<Page id={EDITING.id} note={EDITING.note}>
+			<ListedGroups
+				page={EDITING}
+				controls={{
+					modifyDataModel: onOff(prefs.modifyDataModel, (modifyDataModel) =>
+						onPrefs({ modifyDataModel }),
+					),
+					numberRepeatedNames: onOff(prefs.numberRepeatedNames, (numberRepeatedNames) =>
+						onPrefs({ numberRepeatedNames }),
+					),
+					askBeforeDelete: onOff(prefs.askBeforeDelete, (askBeforeDelete) =>
+						onPrefs({ askBeforeDelete }),
+					),
+					fastExport: onOff(prefs.fastExport, (fastExport) => onPrefs({ fastExport })),
+				}}
+			/>
 			{EXTENSIONS.filter((manifest) => manifest.placeEditing).map((manifest) => (
 				<ExtensionEditing key={manifest.id} manifest={manifest} onClose={onClose} />
 			))}

@@ -48,7 +48,8 @@ const room = () => ({ width: innerWidth, height: innerHeight });
 /** Keeps rows at the setting, or by themselves with null, from now on. */
 export function keepRows(to: number | null): void {
 	pref = to;
-	if (!watching) {
+	// None to watch in a test with no page.
+	if (!watching && typeof window !== "undefined") {
 		watching = true;
 		screen = { ...room(), hand: touchScreenNow() ? "touch" : "mouse", text: textSize() };
 		window.addEventListener(

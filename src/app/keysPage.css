@@ -8,7 +8,7 @@
 
 .segmented.keys-tabs button {
 	flex: 1;
-	min-height: max(30px, var(--menu-row));
+	min-height: clamp(30px, var(--menu-row), 44px);
 	white-space: nowrap;
 }
 

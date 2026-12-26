@@ -33,8 +33,6 @@ export function placeOffers({
 	onEditingWanted,
 }: Doing): Offers {
 	const state = controller.getState();
-	// Sculpt and Sketch have the view: the place waits under them.
-	if (state.shaping || state.sketching) return {};
 	const picked = controller.pickedIn();
 
 	/** An action of the view's, or the bar's, as its button has it. */
@@ -54,6 +52,19 @@ export function placeOffers({
 			run: () => press(id, shown.needsEditing),
 		};
 	};
+	/** The view's own, which are there in Sculpt and Sketch as well. */
+	const always = offersOf(VIEW, {
+		shapes: own("shapes"),
+		sketches: own("sketches"),
+		space: own("space"),
+		focus: own("focus"),
+		fit: own("fit"),
+		isolate: own("isolate"),
+		stats: own("stats", true),
+	});
+	// Those have the view, and the place waits under them.
+	if (state.shaping || state.sketching) return always;
+
 	const withPicked = (run: (stamp: string, indexes: number[]) => void, why?: string): Offer => ({
 		why: picked ? why : PICK,
 		run: () => picked && run(picked.stamp, [...picked.items]),
@@ -83,6 +94,7 @@ export function placeOffers({
 	});
 
 	return {
+		...always,
 		...offersOf(PLACE, {
 			undo: own("undo"),
 			redo: own("redo"),
@@ -102,15 +114,8 @@ export function placeOffers({
 			move: own("move"),
 			rotate: own("rotate"),
 			scale: own("scale"),
-			shapes: own("shapes"),
-			sketches: own("sketches"),
 			pivot: own("pivot", true),
-			space: own("space"),
-			focus: own("focus"),
-			fit: own("fit"),
-			isolate: own("isolate"),
 			clear: own("clear"),
-			stats: own("stats", true),
 		}),
 		...offersOf(PLACE_MORE, {
 			tile: own("tile"),

@@ -89,10 +89,13 @@ const plain = (text: string): string[] =>
 		.split(/[^\p{L}\p{N}%]+/u)
 		.filter(Boolean);
 
+/** All of its name typed: ahead of the rest, but not so far that they are not shown. */
+const WHOLE = 40;
+
 export function score(action: Action, asked: Asked, switches: boolean): number {
 	const name = plain(action.name);
 	const others = (action.words ?? []).map(plain);
-	if (asked.whole && name.join(" ") === asked.whole) return 60;
+	if (asked.whole && name.join(" ") === asked.whole) return WHOLE;
 	if (asked.words.length === 0) return 0;
 	let sum = 0;
 	let missed = 0;

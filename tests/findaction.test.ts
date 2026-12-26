@@ -120,6 +120,11 @@ describe("what cannot be done", () => {
 		expect(first("quick connect")).toMatchObject({ note: "in a graph" });
 	});
 
+	it("shows what can be done by that word here, before what has it for a name elsewhere", () => {
+		expect(names("draw").slice(0, 2).sort()).toEqual(["Sculpt", "Sketch"]);
+		expect(names("draw")).toContain("Draw");
+	});
+
 	it("has one row for a name in several places: the one here", () => {
 		const rows = findActions(ACTIONS, offers(["graph"]), "undo", 7).filter(
 			(r) => r.name === "Undo",

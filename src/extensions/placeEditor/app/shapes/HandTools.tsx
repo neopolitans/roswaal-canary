@@ -1,0 +1,343 @@
+/**
+ * The tools that come to the hand: a ring of eight round it, and a size that
+ * follows it without a slider. Nobody who draws has to go to the bars for them.
+ *
+ * The ring opens at the pointer with its key, or over the brush held down. A
+ * hand that goes on towards a part and lets go has picked it, before it is
+ * even read; one that lets go where it was may look, and press.
+ */
+
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { cx } from "../../../../app/cx.js";
+import { Icon, type IconName } from "../../../../app/icons.jsx";
+import { LAYER } from "../../../../app/layers.js";
+import { type Readout, SliderReadout } from "../../../../app/SliderField.jsx";
+import { fineWords, scrubStep, startScrub } from "../../../../app/scrub.js";
+import { type HandAsk, onHandAsk } from "./handAsks.js";
+import {
+	FLICK,
+	MIDDLE,
+	partPath,
+	partTowards,
+	type RingSize,
+	ringAt,
+	ringSize,
+	wayTo,
+} from "./ringPlace.js";
+import { isWhole, LONG, rangeOf, type SizeOf, sizeSaid } from "./SizeNumber.jsx";
+
+export interface RingPart {
+	icon: IconName;
+	label: string;
+	on?: boolean;
+	run: () => void;
+}
+interface At {
+	x: number;
+	y: number;
+}
+
+/** `sizes`: what its two keys change, the width first. */
+export function HandTools({
+	parts,
+	sizes,
+}: {
+	parts: readonly RingPart[];
+	sizes: readonly SizeOf[];
+}) {
+	const [open, setOpen] = useState<HandAsk | null>(null);
+	const hand = useRef<At>({ x: innerWidth / 2, y: innerHeight / 2 });
+	useEffect(() => {
+		const moved = (e: PointerEvent) => {
+			hand.current = { x: e.clientX, y: e.clientY };
+		};
+		const how = { capture: true, passive: true } as const;
+		addEventListener("pointermove", moved, how);
+		addEventListener("pointerdown", moved, how);
+		// Its own key again puts it away.
+		const unhear = onHandAsk((ask) => setOpen((was) => (was?.what === ask.what ? null : ask)));
+		return () => {
+			removeEventListener("pointermove", moved, how);
+			removeEventListener("pointerdown", moved, how);
+			unhear();
+		};
+	}, []);
+	if (!open) return null;
+	const close = () => setOpen(null);
+	if (open.what === "ring")
+		return (
+			<ToolRing parts={parts} held={open.held} from={open.held ?? hand.current} onClose={close} />
+		);
+	const size = sizes[open.what === "size" ? 0 : 1];
+	return size && size.value !== null && !size.disabled ? (
+		<SizeByHand key={open.what} size={size} from={hand.current} onClose={close} />
+	) : null;
+}
+
+function ToolRing({
+	parts,
+	held,
+	from,
+	onClose,
+}: {
+	parts: readonly RingPart[];
+	held?: { id: number };
+	from: At;
+	onClose: () => void;
+}) {
+	const [start] = useState(from);
+	const ring = useRef<HTMLDivElement>(null);
+	const [size, setSize] = useState<RingSize | null>(null);
+	const [way, setWay] = useState(-1);
+	const latest = useRef({ parts, way, onClose });
+	latest.current = { parts, way, onClose };
+
+	// Its words are measured as the page writes them, whatever the theme and the size of text.
+	useLayoutEffect(() => {
+		const said = [...(ring.current?.querySelectorAll<HTMLElement>(".tool-ring-said") ?? [])];
+		const boxes = said.map((one) => one.getBoundingClientRect());
+		setSize(
+			ringSize(
+				{
+					width: Math.ceil(Math.max(...boxes.map(({ width }) => width))),
+					height: Math.ceil(Math.max(...boxes.map(({ height }) => height))),
+				},
+				Math.min(innerWidth, innerHeight) - 12,
+			),
+		);
+	}, []);
+
+	useEffect(() => {
+		const opener = document.activeElement as HTMLElement | null;
+		ring.current?.focus({ preventScroll: true });
+		const pick = (i: number) => {
+			const { parts, onClose } = latest.current;
+			onClose();
+			parts[i]?.run();
+		};
+		const step = (by: number) => {
+			const all = [...(ring.current?.querySelectorAll<HTMLElement>(".tool-ring-part") ?? [])];
+			const now = all.indexOf(document.activeElement as HTMLElement);
+			all[(Math.max(now, by < 0 ? 0 : -1) + by + all.length) % all.length]?.focus();
+		};
+		// The page's own keys wait while a menu is open, and this is one.
+		const keyDown = (e: KeyboardEvent) => {
+			if (["Enter", " ", "Tab", "Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
+			e.preventDefault();
+			e.stopImmediatePropagation();
+			if (e.repeat) return;
+			if (e.key === "ArrowRight" || e.key === "ArrowDown") step(1);
+			else if (e.key === "ArrowLeft" || e.key === "ArrowUp") step(-1);
+			// Esc, or its own key again.
+			else latest.current.onClose();
+		};
+		const move = (e: PointerEvent) => {
+			if (held && e.pointerId !== held.id) return;
+			setWay(partTowards(e.clientX - start.x, e.clientY - start.y));
+		};
+		/** The press or the key it was opened with is over: gone towards a part, that is the one. */
+		const over = () => {
+			end();
+			if (latest.current.way >= 0) pick(latest.current.way);
+		};
+		const up = (e: PointerEvent) => {
+			if (held && e.pointerId === held.id) over();
+		};
+		const keyUp = (e: KeyboardEvent) => {
+			if (!held && !["Shift", "Control", "Alt", "Meta"].includes(e.key)) over();
+		};
+		const end = () => {
+			removeEventListener("pointerup", up, true);
+			removeEventListener("pointercancel", up, true);
+			removeEventListener("keyup", keyUp, true);
+		};
+		addEventListener("keydown", keyDown, true);
+		addEventListener("pointermove", move, true);
+		addEventListener("pointerup", up, true);
+		addEventListener("pointercancel", up, true);
+		addEventListener("keyup", keyUp, true);
+		const lost = () => latest.current.onClose();
+		addEventListener("blur", lost);
+		return () => {
+			end();
+			removeEventListener("keydown", keyDown, true);
+			removeEventListener("pointermove", move, true);
+			removeEventListener("blur", lost);
+			if (opener?.isConnected) opener.focus({ preventScroll: true });
+		};
+	}, [held, start]);
+
+	const r = size ? Math.ceil(size.r1) + 1 : 0;
+	// Over the thumb that holds the brush at the foot of the view.
+	const at = ringAt(held ? { x: start.x, y: start.y - r - 40 } : start, r, {
+		width: innerWidth,
+		height: innerHeight,
+	});
+	return createPortal(
+		<div
+			className="tool-ring-ground"
+			style={{ zIndex: LAYER.menu + 1 }}
+			onPointerDown={(e) => {
+				e.stopPropagation();
+				if (e.target === e.currentTarget) onClose();
+			}}
+			onContextMenu={(e) => e.preventDefault()}
+		>
+			<div
+				ref={ring}
+				className={cx("tool-ring", !size && "measured", size?.bare && "bare")}
+				role="menu"
+				aria-label="Tools"
+				tabIndex={-1}
+				style={{ left: at.x - r, top: at.y - r, width: 2 * r, height: 2 * r }}
+			>
+				{size?.bare && <output className="tool-ring-says">{parts[way]?.label}</output>}
+				{parts.map(({ icon, label, on, run }, i) => {
+					const path = size && partPath(r, size.r0, size.r1, i);
+					const middle: CSSProperties | undefined = size
+						? {
+								left: r + Math.cos(wayTo(i)) * size.mid,
+								top: r + Math.sin(wayTo(i)) * size.mid,
+							}
+						: undefined;
+					return (
+						<button
+							key={label}
+							type="button"
+							role="menuitemradio"
+							aria-checked={on ?? false}
+							className={cx("tool-ring-part", on && "now", i === way && "on")}
+							aria-label={label}
+							style={path ? { clipPath: `path('${path}')` } : undefined}
+							onClick={() => {
+								onClose();
+								run();
+							}}
+						>
+							{path && (
+								<svg viewBox={`0 0 ${2 * r} ${2 * r}`} aria-hidden="true">
+									<path d={path} />
+								</svg>
+							)}
+							<span className="tool-ring-said" style={middle}>
+								<Icon name={icon} size={22} />
+								{!size?.bare && <span>{label}</span>}
+							</span>
+						</button>
+					);
+				})}
+				<button
+					type="button"
+					className="tool-ring-off"
+					aria-label="Close"
+					style={{ width: MIDDLE, height: MIDDLE }}
+					onClick={onClose}
+				>
+					<Icon name="close" size={18} />
+				</button>
+			</div>
+		</div>,
+		document.body,
+	);
+}
+
+/**
+ * A size that follows the hand: more to the right, finer with Shift, in round
+ * steps with Ctrl. A press or its key keeps it, held or pressed again; Esc and
+ * the other button put it back.
+ */
+function SizeByHand({
+	size,
+	from: opened,
+	onClose,
+}: {
+	size: SizeOf;
+	from: At;
+	onClose: () => void;
+}) {
+	const [from] = useState(opened);
+	const latest = useRef({ size, onClose });
+	latest.current = { size, onClose };
+	const [readout, setReadout] = useState<Readout>(() => ({
+		value: sizeSaid(size, size.value ?? 0),
+		fine: "",
+		left: from.x,
+		top: Math.max(4, from.y - 120),
+	}));
+	useEffect(() => {
+		const { size } = latest.current;
+		const was = size.value ?? 0;
+		const range = rangeOf(size);
+		const by = startScrub(range, was, { width: LONG, trackY: 0 }, false, isWhole(size));
+		let last = from.x;
+		let now = was;
+		const show = (v: number) => {
+			now = v;
+			latest.current.size.onChange(v);
+		};
+		const end = (keep: boolean) => {
+			if (!keep && now !== was) show(was);
+			latest.current.size.onEnd();
+			latest.current.onClose();
+		};
+		const own = (e: Event) => {
+			e.preventDefault();
+			e.stopImmediatePropagation();
+		};
+		const move = (e: PointerEvent) => {
+			own(e);
+			const step = scrubStep(by, range, {
+				dx: e.clientX - last,
+				y: 0,
+				shift: e.shiftKey,
+				ctrl: e.ctrlKey || e.metaKey,
+			});
+			last = e.clientX;
+			by.raw = step.raw;
+			if (step.value !== now) show(step.value);
+			setReadout({
+				value: sizeSaid(size, step.value, step.decimals),
+				fine: fineWords(step.speed),
+				left: Math.max(80, Math.min(innerWidth - 80, e.clientX)),
+				top: Math.max(4, e.clientY - 120),
+			});
+		};
+		const down = (e: PointerEvent) => {
+			own(e);
+			end(e.button === 0);
+		};
+		const keyDown = (e: KeyboardEvent) => {
+			if (["Shift", "Control", "Alt", "Meta"].includes(e.key) || e.repeat) return;
+			own(e);
+			end(e.key !== "Escape");
+		};
+		const keyUp = (e: KeyboardEvent) => {
+			if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
+			// Held while the hand moved: let go, it is kept. Only pressed, it goes on following.
+			removeEventListener("keyup", keyUp, true);
+			if (Math.abs(last - from.x) > FLICK / 4) end(true);
+		};
+		const lost = () => end(true);
+		addEventListener("pointermove", move, true);
+		addEventListener("pointerdown", down, true);
+		addEventListener("contextmenu", own, true);
+		addEventListener("keydown", keyDown, true);
+		addEventListener("keyup", keyUp, true);
+		addEventListener("blur", lost);
+		return () => {
+			removeEventListener("pointermove", move, true);
+			removeEventListener("pointerdown", down, true);
+			removeEventListener("keydown", keyDown, true);
+			removeEventListener("keyup", keyUp, true);
+			removeEventListener("blur", lost);
+			// The other button's menu comes after its press.
+			setTimeout(() => removeEventListener("contextmenu", own, true), 300);
+		};
+	}, [from]);
+	return (
+		<div data-own-keys="">
+			<SliderReadout label={size.label} at={readout} />
+		</div>
+	);
+}

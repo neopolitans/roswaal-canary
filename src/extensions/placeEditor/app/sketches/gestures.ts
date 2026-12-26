@@ -22,6 +22,9 @@ export type SketchKey =
 	| "square"
 	| "hidden"
 	| "look"
+	| "ring"
+	| "size"
+	| "strength"
 	| "colour"
 	| "bare"
 	| "smaller"
@@ -45,6 +48,9 @@ export const SKETCH_GESTURES: readonly Gesture<SketchKey, "draw">[] = [
 	own(SKETCH.square, "square"),
 	own(SKETCH.hidden, "hidden"),
 	own(SKETCH.look, "look"),
+	own(SKETCH.ring, "ring"),
+	own(SKETCH.size, "size"),
+	own(SKETCH.strength, "strength"),
 	own(SKETCH.colour, "colour"),
 	own(SKETCH.bare, "bare"),
 	own(SKETCH.smaller, "smaller"),

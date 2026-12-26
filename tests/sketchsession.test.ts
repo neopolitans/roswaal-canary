@@ -623,7 +623,7 @@ describe("the keys", () => {
 	it("are each one thing's, and none is one that flies the camera or turns a part", () => {
 		const own = SKETCH_GESTURES.filter(({ key }) => key).map(({ keys }) => keys.join("+"));
 		expect(new Set(own).size).toBe(own.length);
-		for (const taken of ["W", "A", "S", "D", "Q", "E", "R", "T"]) expect(own).not.toContain(taken);
+		for (const taken of ["W", "A", "S", "D", "Q", "E", "R"]) expect(own).not.toContain(taken);
 		const press = (key: string, more = {}) =>
 			sketchKey({
 				key,

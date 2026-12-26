@@ -15,6 +15,7 @@ import type { MenuEntry } from "../../../../app/menuModel.js";
 import { type Corner, over } from "../BarChips.jsx";
 import { useSaidAtHand, useSessionSaid } from "../shapes/AtHand.jsx";
 import { useDrawnBox } from "../shapes/drawnBox.js";
+import { HandTools, type RingPart } from "../shapes/HandTools.jsx";
 import { useModeForm, useSides, useTwoRows } from "../shapes/modeForm.js";
 import {
 	Bare,
@@ -467,8 +468,28 @@ export function SketchOver({ session }: Of) {
 		};
 	}, [session, phone, rails]);
 	if (bare) return <Bare onShow={() => session.setBare(false)} />;
+	const { tool, looking } = state;
+	const of = (which: (typeof TOOLS)[number][0]): RingPart[] =>
+		TOOLS.filter(([id]) => id === which).map(([id, icon, label]) => ({
+			icon,
+			label,
+			on: tool === id,
+			run: () => session.take(id),
+		}));
+	// What Sculpt has too is in the same place there.
+	const ring: RingPart[] = [
+		...of("pencil"),
+		...of("rub"),
+		...of("ink"),
+		{ icon: "palette", label: "Colour", run: () => session.setOpen("colour") },
+		...of("highlight"),
+		{ icon: "straighten", label: "Square on", on: square, run: () => session.lookSquare() },
+		...of("wash"),
+		{ icon: "panToolAlt", label: "Turn view", on: looking, run: () => session.look(!looking) },
+	];
 	return (
 		<div className={cx("shapes-mode shapes-mode--desk", finger && "shapes-mode--finger")}>
+			<HandTools parts={ring} sizes={sizesOf(session, state)} />
 			{sides && <SketchSides session={session} state={state} />}
 			{phone && !open && <Sides label="Sizes" sizes={tallOf(session, state)} />}
 			{open && open !== "colour" && (

@@ -1,6 +1,7 @@
 /** The keys while a place is sketched in, by `gestures.ts`. */
 
 import { SKETCH } from "../../../../app/actions/sculpt.js";
+import { askHand } from "../shapes/handAsks.js";
 import { listenKeys } from "../shapes/listen.js";
 import type { SketchSession } from "./session.js";
 
@@ -26,6 +27,9 @@ export function listenSketchKeys(session: SketchSession): () => void {
 		hidden: once(() => session.hide(!getState().hidden)),
 		look: once(() => session.look(!getState().looking)),
 		colour: once(() => session.setOpen(getState().open === "colour" ? null : "colour")),
+		ring: once(() => askHand({ what: "ring" })),
+		size: once(() => askHand({ what: "size" })),
+		strength: once(() => askHand({ what: "second" })),
 		bare: once(() => session.setBare(!getState().bare)),
 		smaller: () => session.wider(1 / LARGER),
 		larger: () => session.wider(LARGER),

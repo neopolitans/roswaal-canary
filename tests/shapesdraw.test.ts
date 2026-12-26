@@ -691,11 +691,12 @@ it("has the place's own keys for the same tools, and leaves the camera's alone",
 	for (const [here, there] of Object.entries(same))
 		expect(inPlace(keyFor(here as ShapeKey)), here).toBe(there);
 	expect(inPlace(keyFor("draw"))).toBe("shapes");
-	const flies = [...Object.keys(FLY_KEYS), "KeyR", "KeyT"].map((code) => code.slice(3));
-	for (const letter of [...flies, "F", "Home", "/"])
+	const flies = [...Object.keys(FLY_KEYS), "KeyR"].map((code) => code.slice(3));
+	for (const letter of [...flies, "Home", "/"])
 		expect(shapeKey({ ...none, key: letter }), letter).toBeNull();
 	// What the place hears a key as, Shapes leaves to it or does the same with.
 	for (const { keys, key } of GESTURES)
 		if (key && keys.length === 1 && inPlace(keys[0]) && !(key in same))
-			expect(["draw", "back"]).toContain(key);
+			// F is the width, but in Edit, where it brings near as it does there.
+			expect(["draw", "back", "width"]).toContain(key);
 });

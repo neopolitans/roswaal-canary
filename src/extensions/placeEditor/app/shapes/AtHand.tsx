@@ -166,7 +166,7 @@ function useNames(): void {
 			hushAtHand(said);
 			const el = at(e);
 			// A slider held is a slider moved.
-			if (e.pointerType !== "touch" || !el || el.getAttribute("role") === "slider") return;
+			if (e.pointerType !== "touch" || !el || el.matches("[role=slider], [data-holds]")) return;
 			timer = setTimeout(() => {
 				held = true;
 				name(el);

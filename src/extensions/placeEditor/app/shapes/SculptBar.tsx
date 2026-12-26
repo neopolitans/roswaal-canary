@@ -26,6 +26,7 @@ import { isLine } from "./brushHand.js";
 import { type Follow, isForAir } from "./drawing.js";
 import { useDrawnBox } from "./drawnBox.js";
 import { keyFor } from "./gestures.js";
+import { HandTools, type RingPart } from "./HandTools.jsx";
 import { keepDye, useLastDyes } from "./lastDyes.js";
 import { useHand, useModeForm, useSides, useTwoRows } from "./modeForm.js";
 import {
@@ -812,8 +813,26 @@ export function SculptOver({ session, controller }: Of & { controller: ViewportC
 	}, [session, phone, rails]);
 	if (bare) return <Bare onShow={() => session.setBare(false)} />;
 	const f = shapes[pick];
+	const { looping, looking } = state;
+	const draws = tool === "draw";
+	const ring: RingPart[] = [
+		{ icon: "shapesDraw", label: "Draw", on: draws && !looping, run: () => session.tool("draw") },
+		{ icon: "shapesRub", label: "Rub out", on: tool === "rub", run: () => session.tool("rub") },
+		{ icon: "shapesBrush", label: "Brushes", run: () => session.setOpen("brushes") },
+		{ icon: "palette", label: "Colour", run: () => session.setOpen("colour") },
+		{ icon: "vpSelect", label: "Edit", on: tool === "edit", run: () => session.tool("edit") },
+		{ icon: "landsGrid", label: "Grid", on: !!grid, run: () => session.grid.set(!grid) },
+		{ icon: "shapesLoop", label: "Loop", on: looping, run: () => session.loop(!looping) },
+		{ icon: "panToolAlt", label: "Turn view", on: looking, run: () => session.look(!looking) },
+	];
 	return (
 		<div className={cx("shapes-mode shapes-mode--desk", finger && "shapes-mode--finger")}>
+			{!making && (
+				<HandTools
+					parts={ring}
+					sizes={tool === "rub" ? [rubberOf(session, state)] : sizesOf(session, state)}
+				/>
+			)}
 			{sides && <SculptSides session={session} state={state} controller={controller} />}
 			{phone && !open && tool !== "edit" && <Sides label="Sizes" sizes={tallOf(session, state)} />}
 			{open === "picked" ? (
@@ -949,6 +968,7 @@ function SculptSides({
 						title="The brush"
 						keys={keyFor("brush")}
 						more
+						holds
 						on={brushing}
 						disabled={making}
 						onClick={() => session.setOpen(brushing ? null : "brushes")}

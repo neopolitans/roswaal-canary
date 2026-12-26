@@ -14,6 +14,7 @@ import { Menu } from "../../../../app/Menu.jsx";
 import { type Corner, over, useAway } from "../BarChips.jsx";
 import { KeyMark, useAlone } from "./alone.jsx";
 import { GridFar } from "./GridFar.jsx";
+import { askHand, HOLDS } from "./handAsks.js";
 import {
 	HANDS,
 	type Hand,
@@ -175,6 +176,7 @@ export function SideTile({
 	done,
 	disabled,
 	anchor,
+	holds,
 	onClick,
 }: {
 	icon?: IconName;
@@ -190,12 +192,31 @@ export function SideTile({
 	done?: boolean;
 	disabled?: boolean;
 	anchor?: React.RefObject<HTMLButtonElement | null>;
+	/** Held down, it is for the ring of tools. */
+	holds?: boolean;
 	onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
+	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+	const held = useRef(false);
+	const over = () => clearTimeout(timer.current);
 	return (
 		<button
 			ref={anchor}
 			type="button"
+			{...(holds && {
+				"data-holds": "",
+				onPointerDown: (e: React.PointerEvent) => {
+					held.current = false;
+					const { pointerId: id, clientX: x, clientY: y } = e;
+					timer.current = setTimeout(() => {
+						held.current = true;
+						askHand({ what: "ring", held: { id, x, y } });
+					}, HOLDS);
+				},
+				onPointerUp: over,
+				onPointerCancel: over,
+				onPointerLeave: over,
+			})}
 			className={cx("vp-side-tile", on && "on", done && "vp-side-done")}
 			data-name={label}
 			title={keys ? `${title} (${keys})` : title}
@@ -204,7 +225,7 @@ export function SideTile({
 			aria-haspopup={more ? "menu" : undefined}
 			aria-keyshortcuts={keys}
 			disabled={disabled}
-			onClick={onClick}
+			onClick={(e) => !held.current && onClick(e)}
 		>
 			{face ?? (icon && <Icon name={icon} size={22} />)}
 		</button>
@@ -373,7 +394,7 @@ export function HandChip({
 			<button
 				type="button"
 				className={cx("vp-chip vp-pick", open && "on")}
-				title={`${name}: press for its panel (B), drag for its size`}
+				title={`${name}: press for its panel, drag for its size, hold for the ring of tools`}
 				aria-haspopup="dialog"
 				aria-expanded={open}
 				disabled={disabled}

@@ -30,6 +30,9 @@ export type ShapeKey =
 	| "draw"
 	| "rub"
 	| "look"
+	| "ring"
+	| "width"
+	| "thick"
 	| "brush"
 	| "colour"
 	| "loop"
@@ -93,6 +96,9 @@ export const GESTURES: readonly Gesture[] = [
 	own(SCULPT.draw, "draw"),
 	own(SCULPT.rub, "rub"),
 	own(SCULPT.look, "look"),
+	own(SCULPT.ring, "ring"),
+	own(SCULPT.width, "width", { tool: "draw" }),
+	own(SCULPT.thick, "thick", { tool: "draw" }),
 	own(SCULPT.brush, "brush"),
 	own(SCULPT.colour, "colour"),
 	own(SCULPT.loop, "loop", { tool: "draw" }),

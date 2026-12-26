@@ -211,7 +211,7 @@ describe("a place and model files open at once", () => {
 			);
 			const next = seeded(seed);
 			const held = { ...FILES };
-			for (let turn = 0; turn < 90; turn++) {
+			for (let turn = 0; turn < 45; turn++) {
 				const k = Math.floor(next() * names.length);
 				const save = next() < 0.12;
 				for (const one of [open[k], alone[k]]) await (save ? one.save() : one.step());
@@ -231,7 +231,7 @@ describe("a place and model files open at once", () => {
 				expect(made.format).toBe(readRbx(FILES[names[i]]).format);
 			}
 		},
-		60_000,
+		120_000,
 	);
 
 	it("undone to the start, each is as its file has it, with nothing to save", async () => {

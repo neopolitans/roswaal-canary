@@ -18,8 +18,9 @@
  */
 
 import { clamp, RAD } from "./along.js";
-import { lockReach, onArc } from "./locks.js";
+import type { LinePoints } from "./brush.js";
 import { enters, faced } from "./meet.js";
+import { partStrands } from "./partings.js";
 import { type FlowPiece, PIECE_STRIDE, PieceWriter } from "./pieces.js";
 import {
 	OFF,
@@ -234,8 +235,9 @@ function sizesOf(s: PathStyle) {
 
 /** Where across a piece the ground is felt for, of half the most it is wide. */
 const FEEL = [-1, -0.5, 0, 0.5, 1];
-/** The steepest a piece leans to one side to lie on what is there, as a slope. */
+/** The steepest a piece leans to one side to lie on what is there, as a slope; and one of several strands, which lies on all that is under them and not in every crease. */
 const LEANS = 1;
+const STRAND_LEANS = 0.3;
 /** The furthest a ribbon's edges come down to lie round something, of its width. */
 const MOST_BOW = 0.4;
 /** Points of a line at most: a recipe holds no more. */
@@ -274,10 +276,6 @@ interface Step {
 	slope: number;
 	/** How far the edges of a ribbon may come down there, of its width, to lie round what is under its middle. */
 	bow: number;
-	/** What is under strands that part there; null until it is asked for. */
-	beside: Vec | null;
-	/** What a look at those strands found them still to be too low by, to the left and to the right. */
-	raised: [number, number];
 	/** What a look at the finished pieces found it still to be too low by. */
 	extra: number;
 	/** How high it is and how it leans, once those either side have had their say; where that is; and the way its pieces face. */
@@ -305,6 +303,11 @@ export class Draper {
 	/** The steps that are points of the line, and how much less closely than usual they need draw it. */
 	private knots: number[] = [0];
 	private loosely = 1;
+	/** The way the ground faced where it was first met. */
+	private first: Vec = [0, 1, 0];
+	private met = false;
+	/** Of the line's chances: strands part by them. */
+	private seed = 0;
 	/** The line's own earlier part, and how many steps of it are in there. */
 	private own: PieceGrid;
 	private laid = 0;
@@ -316,6 +319,8 @@ export class Draper {
 		private readonly ground: Ground,
 		private readonly style: PathStyle,
 		private readonly crosses = true,
+		/** The most it leans to one side. */
+		private readonly leans = LEANS,
 	) {
 		this.size = sizesOf(style);
 		this.tapers = style.taper ? new Tapers(style) : null;
@@ -331,24 +336,44 @@ export class Draper {
 	}
 
 	/** Every raw point so far, in; the line lying on the ground, out. */
-	lay = (points: readonly DrawnPoint[]): PathPoint[] => {
+	lay = (points: LinePoints<readonly DrawnPoint[]>): LinePoints<PathPoint[]> => {
 		this.take(points);
-		return this.points();
+		this.seed = points.seed ?? this.seed;
+		return this.withStrands(this.points(), false);
 	};
 
 	/** The line once it is done: its pieces looked at one by one, and it lifted where one still cuts in. With the points again, where they were steadied anew. */
-	done = (points?: readonly DrawnPoint[]): PathPoint[] => {
+	done = (points?: LinePoints<readonly DrawnPoint[]>): LinePoints<PathPoint[]> => {
 		if (points) this.take(points);
-		// How far strands part is of the whole line, which is only now known.
-		for (const one of this.steps) one.beside = null;
+		this.seed = points?.seed ?? this.seed;
 		let line = this.points();
 		const most = this.steps.length > 600 ? 2 : 4;
 		for (let pass = 0; pass < most && this.lift(line); pass++) {
 			this.again();
 			line = this.points();
 		}
-		return line;
+		return this.withStrands(line, true);
 	};
+
+	/** A line's points with where its strands that part lie: each laid by itself once the line is done. */
+	private withStrands(pts: PathPoint[], done: boolean): LinePoints<PathPoint[]> {
+		if (this.style.locks < 2 || pts.length < 2) return pts;
+		const f: PathShape = {
+			type: "path",
+			pts,
+			face: pts[0].n ?? [0, 1, 0],
+			seed: this.seed,
+			s: this.style,
+		};
+		const parted = partStrands(
+			f,
+			this.ground,
+			done
+				? (points, style) => new Draper(this.ground, style, true, STRAND_LEANS).done(points)
+				: undefined,
+		);
+		return parted ? Object.assign(pts, { parted }) : pts;
+	}
 
 	// ---- the steps
 
@@ -356,6 +381,13 @@ export class Draper {
 		if (this.loose) this.steps.pop();
 		this.loose = false;
 		this.backTo(points);
+		const first = this.met ? undefined : points.find(({ n }) => n)?.n;
+		if (first) {
+			this.met = true;
+			this.first = unit(first) ?? this.first;
+			// What was drawn in the air until now faced no way in particular.
+			if (this.steps.length > 0) this.clear();
+		}
 		const { step } = this.size;
 		for (let i = this.raw.length; i < points.length; i++) {
 			const next = points[i];
@@ -436,8 +468,6 @@ export class Draper {
 			touch: null,
 			slope: 0,
 			bow: 0,
-			beside: null,
-			raised: [0, 0],
 			extra: 0,
 			high: 0,
 			leans: 0,
@@ -472,10 +502,7 @@ export class Draper {
 		this.drawWay(from, n, m);
 		for (let i = from; i < n; i++) this.feel(i, n, m);
 		this.climb(from, n, m);
-		for (let i = from; i < n; i++) {
-			steps[i].q = more(steps[i].b, steps[i].up, steps[i].high);
-			steps[i].beside = null;
-		}
+		for (let i = from; i < n; i++) steps[i].q = more(steps[i].b, steps[i].up, steps[i].high);
 		for (let i = from; i < n; i++) {
 			const one = steps[i];
 			const along = this.wayAt(i);
@@ -510,8 +537,8 @@ export class Draper {
 				const facing = steps[j].n;
 				if (facing) up = more(up, facing, m + 1 - Math.abs(j - i));
 			}
-			// In the air it faces as it did when it left the ground.
-			steps[i].up = (long(up) > 0.2 && unit(up)) || (i > 0 ? steps[i - 1].up : [0, 1, 0]);
+			// In the air it faces as it did when it left the ground, or will where it first meets it.
+			steps[i].up = (long(up) > 0.2 && unit(up)) || (i > 0 ? steps[i - 1].up : this.first);
 		}
 		for (let i = from; i < n; i++) {
 			const one = steps[i];
@@ -542,11 +569,17 @@ export class Draper {
 		return Math.max(0.06, wide * this.steps[i].w);
 	}
 
+	/** How wide what stands on the ground is at step `i`: a fin is only as wide there as it is thick. */
+	private footAt(i: number): number {
+		const { shape, strands = 1, tips } = this.style;
+		return !tips && strands < 2 && shape === "fin" ? this.size.thick : this.widthAt(i);
+	}
+
 	/** Feels for the ground under step `i` as wide as a piece is there, from a little over the highest the pen was near it. */
 	private feel(i: number, n: number, m: number): void {
 		const { thick, smooth, rest } = this.size;
 		const one = this.steps[i];
-		const w = this.widthAt(i);
+		const w = this.footAt(i);
 		let top = 0;
 		for (let j = Math.max(0, i - m); j <= Math.min(n - 1, i + m); j++)
 			top = Math.max(top, dot(sub(this.steps[j].p, one.b), one.up));
@@ -579,7 +612,7 @@ export class Draper {
 		one.slope = 0;
 		one.bow = 0;
 		if (xs.length === 0) return;
-		if (!isRound(this.style)) one.slope = clamp(slopeOf(xs, ys), -LEANS, LEANS);
+		if (!isRound(this.style)) one.slope = clamp(slopeOf(xs, ys), -this.leans, this.leans);
 		let touch = Number.NEGATIVE_INFINITY;
 		xs.forEach((x, k) => {
 			touch = Math.max(touch, ys[k] - one.slope * x);
@@ -703,74 +736,7 @@ export class Draper {
 			this.knots = this.knots.filter((k, i) => i % 2 === 0 || i === last || this.steps[k].sharp);
 			if (this.knots.length > last / 1.5) break;
 		}
-		const points = this.knots.map((i) => pointAt(this.steps[i]));
-		if (this.style.locks > 1) this.lookBeside(points);
-		return points;
-	}
-
-	/** What is under strands that part, to either side of each point. */
-	private lookBeside(points: PathPoint[]): void {
-		const last = Math.max(1, this.steps.length - 1);
-		const found = this.knots.map((i) => {
-			const one = this.steps[i];
-			one.beside ??= this.besideOf(one, i, lockReach(this.style, i / last));
-			return one.beside;
-		});
-		// Each by its neighbours too, so that no strand is thrown about.
-		const evened = [0, 1, 2].map((q) =>
-			blur(
-				blur(
-					found.map((all) => all[q]),
-					1,
-				),
-				1,
-			),
-		);
-		points.forEach((point, k) => {
-			// What is as good as flat is left out.
-			const [turn, left, right] = evened.map((list, q) =>
-				Math.abs(list[k]) < (q ? 0.05 : 0.3) ? 0 : Math.round(list[k] * 100) / 100,
-			);
-			if (turn || left || right) point.beside = [turn, left, right];
-		});
-	}
-
-	/** Goes `reach` over the ground to either side of a step: how much that turns away, as one arc, and how much higher than the arc it is at its ends. */
-	private besideOf(one: Step, i: number, reach: number): Vec {
-		const { rest, thick } = this.size;
-		const along = this.wayAt(i);
-		const across = cross(along, one.out);
-		const paces = clamp(Math.ceil(reach / 0.4), 2, 8);
-		const each = reach / paces;
-		let turned = 0;
-		let gone = 0;
-		for (const side of [-1, 1]) {
-			let p = one.q;
-			let n = one.out;
-			for (let k = 0; k < paces; k++) {
-				const way = unit(more(across, n, -dot(across, n))) ?? across;
-				const over = more(more(p, way, side * each), n, each + thick);
-				const hit = this.ground(over, [-n[0], -n[1], -n[2]], each * 3 + thick + rest);
-				// Off an edge, or up against a wall, is not round.
-				if (!hit || dot(hit.n, n) < 0.3) break;
-				const flat = unit(more(hit.n, along, -dot(hit.n, along)));
-				if (!flat) break;
-				turned += Math.atan2(dot(flat, way) * side, dot(flat, n));
-				gone += each;
-				p = more(hit.p, flat, rest);
-				n = flat;
-			}
-		}
-		const turn = gone > 0 ? clamp(turned / gone, -3, 3) : 0;
-		const off = [-reach, reach].map((side) => {
-			const [x, y, a] = onArc(turn, side);
-			const at = more(more(one.q, across, x), one.out, y);
-			const up = more([0, 0, 0], across, Math.sin(a));
-			const n = more(up, one.out, Math.cos(a));
-			const hit = this.ground(more(at, n, reach), [-n[0], -n[1], -n[2]], reach * 2 + rest);
-			return (hit ? dot(sub(hit.p, at), n) + rest : 0) + one.raised[side < 0 ? 0 : 1];
-		});
-		return [turn / RAD, off[0], off[1]];
+		return this.knots.map((i) => pointAt(this.steps[i]));
 	}
 
 	/** Goes on from the last of `knots`: each next one as far along as a smooth line between the two is `near` the steps it passes. */
@@ -853,6 +819,8 @@ export class Draper {
 		const { steps } = this;
 		const { step, whole, thick } = this.size;
 		const r = Math.ceil(whole / 2 / step) + 1;
+		// One of several strands may sink in a little at a crease, rather than stand off all it lies on.
+		const most = this.leans < LEANS ? thick * 1.5 : Number.POSITIVE_INFINITY;
 		const ahead = Math.ceil((whole * 4) / step) + 2;
 		let found = false;
 		let at = 0;
@@ -860,7 +828,7 @@ export class Draper {
 			type: "path",
 			pts: points,
 			face: [0, 1, 0],
-			// The line itself is where one strand along it lies; those that part are seen to by `raise`.
+			// The line itself is where one strand along it lies; those that part are laid by themselves.
 			s: this.style.locks > 1 ? { ...this.style, locks: 1 } : this.style,
 		})) {
 			// A fin is a wedge too, but stands on the ground by its edge.
@@ -882,42 +850,7 @@ export class Draper {
 			if (deep < 0.02) continue;
 			found = true;
 			for (let i = Math.max(0, at - r); i <= Math.min(steps.length - 1, at + r); i++)
-				steps[i].extra = Math.max(steps[i].extra, deep + steps[at].extra * 0.5);
-		}
-		if (this.style.locks > 1 && this.raise(points)) found = true;
-		return found;
-	}
-
-	/** Notes how much too low the strands that part are beside each step. False where none cuts in. */
-	private raise(points: PathPoint[]): boolean {
-		const { steps } = this;
-		const { step, whole, thick } = this.size;
-		const last = Math.max(1, steps.length - 1);
-		const r = Math.ceil(whole / step) + 1;
-		let found = false;
-		const f: PathShape = { type: "path", pts: points, face: [0, 1, 0], s: this.style };
-		for (const piece of shapePieces(f)) {
-			if (piece.lining || piece.g === 1) continue;
-			const deep = Math.min(thick + 0.5, Math.max(...cutsInto(piece, this.ground)));
-			if (deep < 0.02) continue;
-			let at = 0;
-			let least = Number.POSITIVE_INFINITY;
-			for (let i = 0; i < steps.length; i++) {
-				const d = long(sub(steps[i].q, piece.p));
-				if (d >= least) continue;
-				least = d;
-				at = i;
-			}
-			const one = steps[at];
-			const side = dot(sub(piece.p, one.q), cross(this.wayAt(at), one.out));
-			const share = Math.abs(side) / lockReach(this.style, at / last);
-			// One near the middle is not to be raised by raising the furthest.
-			if (share < 0.15) continue;
-			found = true;
-			const k = side < 0 ? 0 : 1;
-			const by = one.raised[k] + deep / clamp(share, 0.5, 1);
-			for (let i = Math.max(0, at - r); i <= Math.min(last, at + r); i++)
-				steps[i].raised[k] = Math.max(steps[i].raised[k], by * (1 - Math.abs(i - at) / (r * 2)));
+				steps[i].extra = Math.min(most, Math.max(steps[i].extra, deep + steps[at].extra * 0.5));
 		}
 		return found;
 	}
@@ -962,8 +895,7 @@ function pointAt({ q, out, from, to, t, sharp, bows }: Step): PathPoint {
 	const [a, b] = [from, to] as unknown as Record<string, unknown>[];
 	const mix = (x: number, y: number) => Math.round((x + (y - x) * t) * 1e4) / 1e4;
 	for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-		if (key === "p" || key === "n" || key === "sharp" || key === "bow" || key === "beside")
-			continue;
+		if (key === "p" || key === "n" || key === "sharp" || key === "bow") continue;
 		const [x, y] = [a[key] ?? PLAIN[key] ?? b[key], b[key] ?? PLAIN[key] ?? a[key]];
 		if (typeof x === "number" && typeof y === "number") point[key] = mix(x, y);
 		else if (Array.isArray(x) && Array.isArray(y) && x.length === y.length)
@@ -1035,11 +967,11 @@ export const draper = (ground: Ground, style: PathStyle): Draper => new Draper(g
 
 /** `points` laid on `ground` all at once. A `closed` line comes round to where it began. */
 export function drape(
-	points: readonly DrawnPoint[],
+	points: LinePoints<readonly DrawnPoint[]>,
 	ground: Ground,
 	style: PathStyle,
 	closed = false,
-): PathPoint[] {
+): LinePoints<PathPoint[]> {
 	if (points.length < 2) return [...points];
 	if (!closed || points.length < 3) return new Draper(ground, style).done(points);
 	// Twice round, begun half way: the middle of that knows of what is either side of it all along.
@@ -1076,10 +1008,12 @@ export function drapePath(path: PathShape, ground: Ground): PathShape {
 		p: outOf(path, q.p),
 		...(q.n ? { n: out(q.n) } : {}),
 	}));
-	const pts = drape(points, ground, s, path.closed).map((q) => ({
+	const laid = drape(Object.assign(points, { seed: path.seed }), ground, s, path.closed);
+	const pts = laid.map((q) => ({
 		...q,
 		p: into(path, q.p),
 		...(q.n ? { n: [dot(x, q.n), dot(y, q.n), dot(z, q.n)] as Vec } : {}),
 	}));
-	return { ...path, pts };
+	const { parted: _, ...rest } = path;
+	return { ...rest, pts, ...(laid.parted ? { parted: laid.parted } : {}) };
 }

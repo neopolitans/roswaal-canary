@@ -261,6 +261,21 @@
 	width: 340px;
 	min-height: 0;
 	padding: 10px;
+	/* The gradient's editor in it, which has its sizes of its card elsewhere. */
+	--seq-gap: 8px;
+	--seq-inset: 11px;
+	--seq-control: 26px;
+	--seq-bar: 32px;
+	--seq-lane: 24px;
+	--seq-stop: 16px;
+}
+
+.shapes-mode--finger .shapes-drawer {
+	--seq-inset: 14px;
+	--seq-control: 44px;
+	--seq-bar: 44px;
+	--seq-lane: 36px;
+	--seq-stop: 24px;
 }
 
 .shapes-drawer > header,
@@ -1104,6 +1119,15 @@
 .shapes-still > .tb {
 	width: var(--shapes-row);
 	height: var(--shapes-row);
+}
+
+.shapes-tick > input[type="color"] {
+	width: 40px;
+	height: 26px;
+	padding: 2px;
+	background: var(--bg-input);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
 }
 
 .shapes-tick--all {

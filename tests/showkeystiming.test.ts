@@ -1,5 +1,5 @@
 /**
- * Show keys over time and over the page: what it takes for a key to be held,
+ * Show Keys over time and over the page: what it takes for a key to be held,
  * how nothing stays lit once its release is lost, and where the row goes.
  */
 

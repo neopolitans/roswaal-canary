@@ -301,7 +301,7 @@ export function placeEditorMovingPage(): DocPage {
 					["Turn, On the spot", "Each copy turns where it stands"],
 					["Turn, Bend", "Each copy starts where the last ends, so the line curves"],
 					["Object, Global", "Along the piece's own axes, or the world's"],
-					["Snap", "The gap and rise by the Move snap, a turn by the Rotate snap, a bend by 5°"],
+					["Snap", "The gap and rise by the Move Snap, a turn by the Rotate Snap, a bend by 5°"],
 				],
 			},
 			{
@@ -333,7 +333,7 @@ export function placeEditorMovingPage(): DocPage {
 				rows: [
 					[
 						"The grid",
-						"A line every Move snap step, stronger every 4 or 10 of them, through the piece's edges. Its button at the top picks another step, or hides it",
+						"A line every Move Snap step, stronger every 4 or 10 of them, through the piece's edges. Its button at the top picks another step, or hides it",
 					],
 					["The coloured lines", "X, Y and Z, through the middle of the piece"],
 					["The numbers beside it", "Its size, in studs"],

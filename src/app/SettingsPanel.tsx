@@ -1154,9 +1154,9 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 			</Group>
 
 			{keyed && (
-				<Group title="Show keys">
+				<Group title="Show Keys">
 					<Row
-						label="Show keys"
+						label="Show Keys"
 						help={SHOW_KEYS_CHOICES.find((c) => c.value === prefs.showKeys)?.what ?? ""}
 						setting="showKeys"
 					>

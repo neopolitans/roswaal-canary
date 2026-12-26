@@ -1,5 +1,5 @@
 /**
- * Where Show keys goes: over the work, in the corner on the side chosen, in
+ * Where Show Keys goes: over the work, in the corner on the side chosen, in
  * the lowest place where nothing else is. It wraps to as many as three lines,
  * and says less where there is no room for all of it. Sizes in, a place out.
  */

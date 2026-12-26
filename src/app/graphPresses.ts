@@ -2,7 +2,7 @@
  * What a press, a scroll and a key do on the graph canvas and on a node map,
  * as plain answers: which modifiers a gesture reads, and what it then does.
  *
- * The canvases ask these as they handle an event, and Show keys asks them to
+ * The canvases ask these as they handle an event, and Show Keys asks them to
  * say what is held (`showkeys/graphGestures.ts`), so a hint cannot say one
  * thing and the canvas do another. Nothing here changes a graph.
  */

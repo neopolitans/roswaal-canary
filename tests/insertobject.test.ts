@@ -156,7 +156,7 @@ describe("the spot in front of the camera", () => {
 		expect(insertSpot(eye, ahead, hit, [4, 1, 2], 0)).toEqual([0, 10, -5]);
 	});
 
-	it("keeps to the Move snap, but never off the face it rests on", () => {
+	it("keeps to the Move Snap, but never off the face it rests on", () => {
 		const slant = [0.6, 0, -0.8];
 		const free = insertSpot([0.3, 10.2, 0], slant, null, [4, 1, 2], 1);
 		expect(free).toEqual([9, 10, -12]);

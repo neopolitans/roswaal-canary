@@ -29,14 +29,14 @@ const DELETE = {
 
 export const DOCS = actions("docs", {
 	find: {
-		name: "Search the docs",
+		name: "Search the Docs",
 		icon: "document",
 		words: ["help", "manual", "look up", "how do I"],
 		keys: ["Ctrl+K"],
 	},
 });
 
-/** A graph's, in the order Show keys has them. */
+/** A graph's, in the order Show Keys has them. */
 export const GRAPH = {
 	...actions("graph", {
 		align: {

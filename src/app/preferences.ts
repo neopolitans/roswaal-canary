@@ -187,7 +187,7 @@ export interface Preferences {
 	 */
 	wheel: WheelChoice;
 	/**
-	 * Show keys: the keys and gestures that do something now, over the work.
+	 * Show Keys: the keys and gestures that do something now, over the work.
 	 * While something is held by default: calm until Shift is held, and then it
 	 * says what Shift does, which nothing on the page gave away.
 	 */

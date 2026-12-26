@@ -1900,9 +1900,9 @@ export const DOCS_BAR: ToolbarSpec = {
 			items: [
 				{
 					t: "button",
-					text: "Search the docs",
+					text: "Search the Docs",
 					icon: "search",
-					name: "Search the docs",
+					name: "Search the Docs",
 					what:
 						"Every page and every node{{ — `Ctrl` + `K` opens the same search}}. In a narrow " +
 						"window a **Contents** button follows it, for the contents as a drawer.",
@@ -2057,9 +2057,9 @@ export const DOCS_SITE_BAR: ToolbarSpec = {
 			items: [
 				{
 					t: "button",
-					text: "Search the docs",
+					text: "Search the Docs",
 					icon: "search",
-					name: "Search the docs",
+					name: "Search the Docs",
 					what: "Every page and every node{{; `Ctrl` + `K` opens the same search}}.",
 				},
 			],

@@ -431,7 +431,7 @@ export function MapCanvas({
 	const wheelMode = useRef(wheel);
 	wheelMode.current = wheel;
 
-	// What Show keys says of the map, asked only while it shows something.
+	// What Show Keys says of the map, asked only while it shows something.
 	const keysSaid = useRef<(ask: Ask) => Gesture[]>(() => []);
 	keysSaid.current = (ask) =>
 		mapGestures(

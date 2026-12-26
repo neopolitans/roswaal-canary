@@ -1,5 +1,5 @@
 /**
- * What can be held or pressed, as Show keys says it, and which of it is worth
+ * What can be held or pressed, as Show Keys says it, and which of it is worth
  * saying now.
  *
  * Each surface (the graph, the 3D view, a node map, DataModel, code) answers

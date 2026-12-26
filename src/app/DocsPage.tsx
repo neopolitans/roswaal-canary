@@ -146,14 +146,14 @@ export function DocsPage() {
 						<button
 							className="tb docs-search-field"
 							title={hint(DOCS.find.name, DOCS.find)}
-							aria-label="Search the docs"
+							aria-label="Search the Docs"
 							onClick={() => {
 								setNavOpen(false);
 								setSearches((n) => n + 1);
 							}}
 						>
 							<Icon name="search" size={14} />
-							<span className="docs-search-label">Search the docs</span>
+							<span className="docs-search-label">Search the Docs</span>
 							{keyed && <kbd>Ctrl K</kbd>}
 						</button>
 					</ToolGroup>

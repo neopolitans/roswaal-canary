@@ -716,7 +716,7 @@ export function App() {
 			placeViewOpen && viewport ? viewport.insertSpot(size, aim) : null,
 		[viewport, placeViewOpen],
 	);
-	// And what Duplicate's copy above keeps to: the view's Move snap.
+	// And what Duplicate's copy above keeps to: the view's Move Snap.
 	const copyAbove = useCallback(
 		() => (placeViewOpen && viewport ? viewport.copyAbove() : null),
 		[viewport, placeViewOpen],

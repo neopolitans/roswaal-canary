@@ -107,6 +107,7 @@ import {
 } from "../core/serviceCalls.js";
 import { requestCodeEdit } from "./codeEditRequests.js";
 import { mixable } from "./colourChannels.js";
+import { hexOfRgb, hsvToFloat, type Rgb, rgbOfHexText, rgbToHsv, storedAs } from "./colourMath.js";
 import { cx } from "./cx.js";
 import { useEditBurst } from "./editBurst.js";
 import {
@@ -134,6 +135,7 @@ import { Icon } from "./icons.jsx";
 import { useNextLayout } from "./nextLayout.js";
 import { configEntries, configFlag, configText, type NamedEntry, paramsOf } from "./nodeConfig.js";
 import { AddButton, SectionHead, useFold } from "./PanelParts.jsx";
+import { ColourEdit, PickColour } from "./PickColour.jsx";
 import { pinColor } from "./palette.js";
 import { requiredTypes, useProjectTypes } from "./projectTypes.js";
 import { store, useEditor } from "./store.js";
@@ -159,6 +161,85 @@ interface SectionRule {
 function ids(...list: string[]): (def: NodeDef) => boolean {
 	const set = new Set(list);
 	return (def) => set.has(def.id);
+}
+
+/**
+ * The nodes that make a Color3 from what is typed on them: their pins, each
+ * way between those and 0 to 255 a channel.
+ */
+interface ColourNode {
+	pins: readonly string[];
+	rgb: (values: readonly (string | number)[]) => Rgb | null;
+	values: (rgb: Rgb) => readonly (string | number)[];
+}
+const numbers = (values: readonly (string | number)[], times: number): Rgb =>
+	values.map((v) => Number(v) * times) as Rgb;
+const tenThousandth = (n: number) => +n.toFixed(4);
+export const COLOUR_NODES: ReadonlyMap<string, ColourNode> = new Map([
+	[
+		"roblox.color3",
+		{ pins: ["r", "g", "b"], rgb: (v) => numbers(v, 1), values: (rgb) => storedAs(rgb, "bytes") },
+	],
+	[
+		"color3.new",
+		{
+			pins: ["r", "g", "b"],
+			rgb: (v) => numbers(v, 255),
+			values: (rgb) => rgb.map((c) => tenThousandth(c / 255)),
+		},
+	],
+	[
+		"color3.fromHSV",
+		{
+			pins: ["h", "s", "v"],
+			rgb: ([h, s, v]) => hsvToFloat({ h: Number(h) * 360, s: Number(s), v: Number(v) }),
+			values: (rgb) => {
+				const { h, s, v } = rgbToHsv(rgb);
+				return [h / 360, s, v].map(tenThousandth);
+			},
+		},
+	],
+	[
+		"color3.fromHex",
+		{ pins: ["hex"], rgb: ([hex]) => rgbOfHexText(String(hex)), values: (rgb) => [hexOfRgb(rgb)] },
+	],
+] satisfies [string, ColourNode][]);
+
+/** The colour such a node makes, picked rather than typed; not where a pin of it is wired. */
+function NodeColour({ node, def, script }: SectionProps) {
+	const [picking] = useState(() => new ColourEdit());
+	const colour = COLOUR_NODES.get(def.id);
+	if (!colour || script.links.some((l) => l.to.node === node.id && colour.pins.includes(l.to.pin)))
+		return null;
+	const typed = colour.pins.map((id) => {
+		const value = node.literals?.[id] ?? def.inputs.find((pin) => pin.id === id)?.default;
+		return value?.t === "number" || value?.t === "string" ? value.v : 0;
+	});
+	const set = (rgb: Rgb) => (s: NodeScript) =>
+		colour
+			.values(rgb)
+			.reduce<NodeScript>(
+				(at, v, i) =>
+					setLiteral(
+						at,
+						node.id,
+						colour.pins[i],
+						typeof v === "number" ? { t: "number", v } : { t: "string", v },
+					),
+				s,
+			);
+	return (
+		<Field label="Colour">
+			<PickColour
+				label="Colour"
+				value={colour.rgb(typed) ?? [255, 255, 255]}
+				keeps={def.id === "color3.fromHex" || def.id === "roblox.color3" ? "bytes" : "float"}
+				onShow={(rgb) => picking.show(set(rgb))}
+				onPick={(rgb) => picking.done(set(rgb))}
+				onCancel={() => picking.cancel()}
+			/>
+		</Field>
+	);
 }
 
 /**
@@ -198,6 +279,7 @@ const INSPECTOR_SECTIONS: readonly SectionRule[] = [
 	{ applies: ids(SERVICE_CALL, SERVICE_VALUE), Section: CallPicker },
 	{ applies: ids(LUNE_CALL, LUNE_VALUE), Section: LuneCallPicker },
 	{ applies: ids(CONSTRUCT), Section: ConstructorPicker },
+	{ applies: (def) => COLOUR_NODES.has(def.id), Section: NodeColour },
 	{ applies: ids(ENUM_ITEM), Section: EnumPicker },
 	// Every node: it decides for itself, from the graph's target.
 	{ applies: () => true, Section: DatatypeFromLune },

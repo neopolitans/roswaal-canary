@@ -222,3 +222,21 @@ export function brickColorRgb(n: number): [number, number, number] | undefined {
 	if (hex === undefined) return undefined;
 	return [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
 }
+
+/** Every number the table has, rising. */
+export const BRICK_NUMBERS: readonly number[] = Object.keys(BRICK_COLORS).map(Number);
+
+/**
+ * BrickColor.palette: the 128 of the colour palette by their index, 0 to 127,
+ * as the Creator Documentation's table lists them; each was checked against
+ * BrickColor.palette() in Studio on 23 Dec 2026.
+ */
+export const BRICK_PALETTE: readonly number[] = [
+	141, 301, 107, 26, 1012, 303, 1011, 304, 28, 1018, 302, 305, 306, 307, 308, 1021, 309, 310, 1019,
+	135, 102, 23, 1010, 312, 313, 37, 1022, 1020, 1027, 311, 315, 1023, 1031, 316, 151, 317, 318, 319,
+	1024, 314, 1013, 1006, 321, 322, 104, 1008, 119, 323, 324, 325, 320, 11, 1026, 1016, 1032, 1015,
+	327, 1005, 1009, 29, 328, 1028, 208, 45, 329, 330, 331, 1004, 21, 332, 333, 24, 334, 226, 1029,
+	335, 336, 342, 343, 338, 1007, 339, 133, 106, 340, 341, 1001, 1, 9, 1025, 337, 344, 345, 1014,
+	105, 346, 347, 348, 349, 1030, 125, 101, 350, 192, 351, 352, 353, 354, 1002, 5, 18, 217, 355, 356,
+	153, 357, 358, 359, 360, 38, 361, 362, 199, 194, 363, 364, 365, 1003,
+];

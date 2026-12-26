@@ -5,7 +5,7 @@
  * does is the session's (`session.ts`).
  */
 
-import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
 import { ColourPicker } from "../../../../app/ColourPicker.jsx";
 import { hexOfRgb, rgbOfHexText } from "../../../../app/colourMath.js";
 import { cx } from "../../../../app/cx.js";
@@ -55,9 +55,8 @@ function hintOf(state: SketchState, finger: boolean): string {
 	);
 }
 
-const SHEETS: Record<NonNullable<SketchOpen>, string> = {
+const SHEETS: Record<Exclude<SketchOpen, "colour" | null>, string> = {
 	papers: "Papers",
-	colour: "Colours",
 	pen: "Pen",
 };
 
@@ -68,6 +67,7 @@ export function SketchesMode({ session }: { session: SketchSession }) {
 	const [hand, swap] = useHand();
 	useAlone();
 	const { open, looking, hidden, on, pencil } = state;
+	const dye = useRef<HTMLElement>(null);
 	const keyed = !finger || state.penSeen || state.keys;
 
 	if (state.bare)
@@ -131,7 +131,7 @@ export function SketchesMode({ session }: { session: SketchSession }) {
 				{round("vpBothSides", "Swap sides", "The tools on the other side", swap)}
 			</div>
 
-			<div className={cx("shapes-hand", open && "shapes-hand--open")}>
+			<div className={cx("shapes-hand", open && open !== "colour" && "shapes-hand--open")}>
 				<div className="shapes-tools" role="toolbar" aria-label="Tools">
 					<Tool
 						keys="pencil"
@@ -152,7 +152,7 @@ export function SketchesMode({ session }: { session: SketchSession }) {
 						on={open === "colour"}
 						run={drawer("colour")}
 					>
-						<i className="shapes-dye" style={{ background: pencil.colour }} />
+						<i ref={dye} className="shapes-dye" style={{ background: pencil.colour }} />
 					</Tool>
 				</div>
 				<ToolRow
@@ -161,7 +161,14 @@ export function SketchesMode({ session }: { session: SketchSession }) {
 					onPapers={drawer("papers")}
 					onPen={drawer("pen")}
 				/>
-				{open && (
+				{open === "colour" && (
+					<PencilColour
+						session={session}
+						colour={pencil.colour}
+						anchor={dye.current?.closest("button") ?? null}
+					/>
+				)}
+				{open && open !== "colour" && (
 					<section className="shapes-drawer" aria-label={SHEETS[open]}>
 						<header>
 							<b>{SHEETS[open]}</b>
@@ -170,7 +177,6 @@ export function SketchesMode({ session }: { session: SketchSession }) {
 							</button>
 						</header>
 						{open === "papers" && <Papers session={session} state={state} />}
-						{open === "colour" && <Colours session={session} colour={pencil.colour} />}
 						{open === "pen" && (
 							<PenSettings
 								session={session}
@@ -425,46 +431,36 @@ function Papers({ session, state }: { session: SketchSession; state: SketchState
 	);
 }
 
-function Colours({ session, colour }: { session: SketchSession; colour: string }) {
-	const [other, setOther] = useState<HTMLElement | null>(null);
-	const choose = (to: string) => {
+/** The pencil's colour, in the picker beside its button; its own twelve are its swatches. */
+function PencilColour({
+	session,
+	colour,
+	anchor,
+}: {
+	session: SketchSession;
+	colour: string;
+	anchor: HTMLElement | null;
+}) {
+	const [was] = useState(colour);
+	const close = (to: string) => {
 		session.setPencil({ colour: to });
 		session.settle();
+		session.setOpen(null);
 	};
-	const own = !COLOURS.some((one) => one === colour);
 	return (
-		<div className="sketch-colours">
-			{[...COLOURS, ...(own ? [colour] : [])].map((one) => (
-				<button
-					key={one}
-					type="button"
-					className={cx("sketch-colour", one === colour && "on")}
-					aria-label={`Colour ${one}`}
-					aria-pressed={one === colour}
-					style={{ background: one }}
-					onClick={() => choose(one)}
-				/>
-			))}
-			<button
-				type="button"
-				className="tb"
-				aria-haspopup="dialog"
-				onClick={(e) => setOther(e.currentTarget)}
-			>
-				Another…
-			</button>
-			{other && (
-				<ColourPicker
-					value={rgbOfHexText(colour) ?? [35, 40, 47]}
-					label="Pencil"
-					anchor={other}
-					onCancel={() => setOther(null)}
-					onCommit={(rgb) => {
-						setOther(null);
-						choose(hexOfRgb(rgb).toLowerCase());
-					}}
-				/>
-			)}
-		</div>
+		<ColourPicker
+			value={rgbOfHexText(was) ?? [35, 40, 47]}
+			label="Pencil"
+			anchor={anchor}
+			form="compact"
+			swatches={PENCIL_SWATCHES}
+			onChange={(rgb) => session.setPencil({ colour: hexOfRgb(rgb) })}
+			onCancel={() => close(was)}
+			onCommit={(rgb) => close(hexOfRgb(rgb))}
+		/>
 	);
 }
+const PENCIL_SWATCHES = {
+	label: "Pencil",
+	colours: COLOURS.flatMap((one) => (rgbOfHexText(one) ? [rgbOfHexText(one)!] : [])),
+};

@@ -119,12 +119,18 @@ export interface PropertyEdit {
 	kind: EditKind;
 	/**
 	 * By kind: a boolean; a number for `int`, `number`, `enum` and
-	 * `brickcolor`; text for `string`; `[r, g, b]` from 0 to 255 for `color`;
+	 * `brickcolor`; text for `string`; `[r, g, b]` from 0 to 255 for `color`,
+	 * in fractions where a float is kept (`keeps`);
 	 * the components for `vector`, in `fields`' order; a `CFrameEdit` for
 	 * `cframe`; the keypoints for `gradient` and `curve`, every number as the
 	 * file has it (`ColorKeypoint`, `NumberKeypoint`).
 	 */
 	value: boolean | number | string | number[] | number[][] | CFrameEdit;
+	/**
+	 * For a `color` kept as floats: from 0 to 1 (`unit`), or past 1 too
+	 * (`float`, where Studio was measured to keep it). Left out, whole bytes.
+	 */
+	keeps?: "unit" | "float";
 	/** For a `gradient` or a `curve`: what a new instance of the class starts with, which Reset goes to. */
 	initial?: number[][];
 	/**
@@ -191,6 +197,9 @@ export function settable(engine: EngineProperty): boolean {
 const INT32_MIN = -(2 ** 31);
 const INT32_MAX = 2 ** 31 - 1;
 
+/** The most a channel past 1 is set to here, 0 to 255 being 0 to 1: a thousand times white. */
+const MOST_COLOUR = 255_000;
+
 /** The most text a string property is given here: far past any a developer types. */
 const LONGEST_TEXT = 200_000;
 
@@ -251,10 +260,7 @@ export function editFor(
 			return { stored, kind: "enum", value: v as number, enum: type, items };
 		}
 		case "Color3":
-			// A float Color3 past 0 to 1 (a light at 2, 2, 2) is kept as it is: the
-			// picker's 0 to 255 would write it back clamped. Shown, not changed here.
-			if (type !== "Color3" || (v as number[]).some((c) => c < 0 || c > 1)) return undefined;
-			return { stored, kind: "color", value: (v as number[]).map((c) => to255(c * 255)) };
+			return type === "Color3" ? floatColour(stored, engine, v as number[]) : undefined;
 		case "Color3uint8":
 			return type === "Color3" ? { stored, kind: "color", value: [...(v as number[])] } : undefined;
 		case "BrickColor":
@@ -314,7 +320,65 @@ export function editFor(
 	}
 }
 
-const to255 = (c: number) => Math.max(0, Math.min(255, Math.round(c)));
+/**
+ * The Color3 properties that keep a value past 1, each measured in Studio on
+ * 23 Dec 2026 by setting one and reading it back. One not here is held to 0
+ * to 1 when it is edited: SurfaceAppearance.Color, EmissiveTint and the like
+ * were measured to clamp, and Lighting's were not measured.
+ */
+const PAST_ONE: Readonly<Record<string, readonly string[]>> = {
+	Light: ["Color"],
+	Highlight: ["FillColor", "OutlineColor"],
+	Decal: ["Color3"],
+	Fire: ["Color", "SecondaryColor"],
+	Smoke: ["Color"],
+	Sparkles: ["SparkleColor"],
+	ColorCorrectionEffect: ["TintColor"],
+	Atmosphere: ["Color", "Decay"],
+	Clouds: ["Color"],
+	GuiBase3d: ["Color3"],
+	SelectionBox: ["SurfaceColor3"],
+	Color3Value: ["Value"],
+	Clothing: ["Color3"],
+	BodyColors: [
+		"HeadColor3",
+		"TorsoColor3",
+		"LeftArmColor3",
+		"RightArmColor3",
+		"LeftLegColor3",
+		"RightLegColor3",
+	],
+};
+let pastOne: ReadonlySet<EngineProperty> | null = null;
+const keepsPastOne = (engine: EngineProperty): boolean => {
+	pastOne ??= new Set(
+		Object.entries(PAST_ONE).flatMap(([name, own]) =>
+			(ENGINE.classes[name]?.properties ?? []).filter((p) => own.includes(p.name)),
+		),
+	);
+	return pastOne.has(engine);
+};
+
+/** 0 to 255: the whole number a file's 32 bits were made from, where they were; else in full. */
+const near255 = (c: number): number => {
+	const whole = Math.round(c * 255);
+	return Math.fround(whole / 255) === Math.fround(c) ? whole : c * 255;
+};
+
+/**
+ * A float Color3 as it is edited, to the last digit. One it could not be put
+ * back from is shown and not changed here: below 0 anywhere, or past 1 where
+ * that is not known to be kept.
+ */
+function floatColour(
+	stored: string,
+	engine: EngineProperty,
+	v: readonly number[],
+): PropertyEdit | undefined {
+	const keeps = keepsPastOne(engine) ? "float" : "unit";
+	if (v.some((c) => !Number.isFinite(c) || c < 0 || (c > 1 && keeps === "unit"))) return undefined;
+	return { stored, kind: "color", value: v.map(near255), keeps };
+}
 
 /** A Faces value's bits, lowest first, as Enum.NormalId numbers them; an Axes value's. */
 const FACE_NAMES = ["Right", "Top", "Back", "Left", "Bottom", "Front"] as const;
@@ -416,13 +480,17 @@ export function storedValue(
 			return input;
 		}
 		case "color": {
+			const bytes = prop.type === "Color3uint8";
+			const most = edit.keeps === "float" ? MOST_COLOUR : 255;
 			if (
 				!Array.isArray(input) ||
 				input.length !== 3 ||
-				!input.every((c) => whole(c) && c >= 0 && c <= 255)
+				!input.every(
+					(c) => typeof c === "number" && c >= 0 && c <= most && (!bytes || Number.isInteger(c)),
+				)
 			)
-				throw new RbxError(`${name} is three numbers from 0 to 255`);
-			return prop.type === "Color3uint8" ? [...input] : input.map((c: number) => c / 255);
+				throw new RbxError(`${name} is three numbers from 0 to ${most}`);
+			return bytes ? [...input] : input.map((c: number) => c / 255);
 		}
 		case "brickcolor":
 			if (!whole(input) || input < 1 || input > 0xffff)

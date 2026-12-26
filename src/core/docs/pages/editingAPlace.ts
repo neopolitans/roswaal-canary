@@ -98,9 +98,10 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
-					"A colour's swatch opens Roswaal's colour picker: drag across the square and the hue " +
-					"strip, type the three numbers or the hex, or tap a recent colour. **Done** or `Enter` " +
-					"writes it once; **Cancel**, `Esc` or a tap outside leaves the colour as it was.",
+					"A colour's swatch opens Roswaal's colour picker. Pick on the wheel, by name, or by typing " +
+					"numbers, hex or Luau; the button at its top right changes the wheel. The 3D view shows a " +
+					"part's colour as you pick. **Done**, `Enter` or a tap outside writes it, as one step to " +
+					"undo; **Cancel** or `Esc` leaves the colour as it was.",
 			},
 			{
 				t: "p",

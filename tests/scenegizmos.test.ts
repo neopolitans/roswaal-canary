@@ -4,8 +4,8 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { brickColorRgb } from "../src/core/rbx/brickColors.js";
 import type { Prop, PropType, RbxInstance } from "../src/core/rbx/dom.js";
-import { brickColorRgb } from "../src/extensions/placeEditor/core/brickColors.js";
 import {
 	JOINT_COLOURS,
 	MOTOR_COLOUR,

@@ -469,7 +469,7 @@ export function controlsPage(): DocPage {
 					],
 					["Drag", "Move it, and the nodes that were inside it when you grabbed it"],
 					["`Ctrl` + `C`", "Copy it, and the nodes it is drawn around"],
-					["Select it", "Its colour, in the Inspector: eight swatches or a hex you type"],
+					["Select it", "Its colour, in the Inspector: eight swatches, or **Another** for any colour"],
 					[
 						"Double-click",
 						"Edit the text. Enter adds a line; Esc, Ctrl+Enter or a click away saves",

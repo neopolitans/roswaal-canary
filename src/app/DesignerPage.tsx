@@ -18,6 +18,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { buildSearchIndex, buildSite } from "../core/docs/site.js";
 import { BUILTIN_NODES, createRegistry } from "../core/nodes/index.js";
 import type { NodeDef, Target } from "../core/schema.js";
+import { DOCS } from "./actions/graph.js";
+import { asks } from "./actions/keys.js";
 import { api, type PackFile } from "./api.js";
 import { DocsSearch } from "./DocsSearch.jsx";
 import { type OpenPack, PackBrowser } from "./designer/PackBrowser.jsx";
@@ -38,7 +40,6 @@ import { SettingsPanel } from "./SettingsPanel.jsx";
 import { showToast, Toasts } from "./Toast.jsx";
 import { applyChrome, applyTheme, findTheme } from "./theme.js";
 import { WindowMark } from "./WindowMark.jsx";
-import { whichKey } from "./whichKey.js";
 
 export function DesignerPage() {
 	const [introOpen, setIntroOpen] = useState(false);
@@ -94,8 +95,7 @@ export function DesignerPage() {
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			if (!showing()) return;
-			const mod = e.ctrlKey || e.metaKey;
-			if (!mod || whichKey(e) !== "k") return;
+			if (!asks(e, DOCS.find)) return;
 			e.preventDefault();
 			setDocsJump(true);
 		};

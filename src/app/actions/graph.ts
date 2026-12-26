@@ -55,9 +55,9 @@ export const GRAPH = {
 			loose: ["alt"],
 		},
 		export: { name: "Export", keys: ["Ctrl+Shift+E"], loose: ["alt"] },
-		delete: DELETE,
 	}),
 	docs: DOCS.find,
+	...actions("graph", { delete: DELETE }),
 } satisfies Actions<string>;
 
 /** What a key asks of a graph. Whether there is anything to do it to is the handler's. */

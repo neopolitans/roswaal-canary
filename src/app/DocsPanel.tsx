@@ -74,6 +74,8 @@ import { BUILTIN_NODES, type Registry } from "../core/nodes/index.js";
 import { RUNTIME_LABEL, RUNTIME_SUMMARY } from "../core/nodes/runtimes.js";
 import type { NodeScript } from "../core/schema.js";
 import { PLACE_EDITOR } from "../extensions/index.js";
+import { DOCS } from "./actions/graph.js";
+import { asks } from "./actions/keys.js";
 import { attachAttributions } from "./attributionsBrowser.js";
 import { DocsSearch } from "./DocsSearch.jsx";
 import { chosenDevice, pickTab, readerDevice, rememberPick } from "./docsDevice.js";
@@ -100,7 +102,6 @@ import {
 	wireReleasePages,
 } from "./releaseNotes.js";
 import { attachToolbarLink } from "./toolbarLink.js";
-import { whichKey } from "./whichKey.js";
 
 const BUILTIN_IDS = new Set(BUILTIN_NODES.map((d) => d.id));
 
@@ -302,8 +303,7 @@ export function DocsView({
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			if (!showing()) return;
-			if (whichKey(e) !== "k") return;
-			if (!e.ctrlKey && !e.metaKey) return;
+			if (!asks(e, DOCS.find)) return;
 			e.preventDefault();
 			setPalette(true);
 		};

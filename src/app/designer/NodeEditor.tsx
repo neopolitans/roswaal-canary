@@ -40,6 +40,8 @@ import { errorMessage } from "../../core/errorMessage.js";
 import { createRegistry, type Registry } from "../../core/nodes/index.js";
 import { LOGIC_NODES } from "../../core/nodes/logic.js";
 import type { GraphNode, Literal, NodeDef, PinDef, Target } from "../../core/schema.js";
+import { DESIGN } from "../actions/graph.js";
+import { asks } from "../actions/keys.js";
 import { api } from "../api.js";
 import { cx } from "../cx.js";
 import { Dialog } from "../Dialog.jsx";
@@ -53,7 +55,6 @@ import { pinColor } from "../palette.js";
 import type { Preferences } from "../preferences.js";
 import { TypePicker } from "../TypePicker.jsx";
 import { useDialogs } from "../useDialogs.js";
-import { whichKey } from "../whichKey.js";
 import {
 	addPin,
 	type Draft,
@@ -452,7 +453,7 @@ export function NodeEditor({
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			if (!showing()) return;
-			if ((e.ctrlKey || e.metaKey) && whichKey(e) === "s") {
+			if (asks(e, DESIGN.save)) {
 				e.preventDefault();
 				void save();
 			}

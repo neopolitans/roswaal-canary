@@ -1,9 +1,11 @@
 /**
  * The gestures of a graph, a node map and Node Design's logic canvas, made by
  * asking `graphPresses.ts` what each press does with each modifier, as the
- * canvases themselves do.
+ * canvases themselves do, and their keys from the list they hear them by.
  */
 
+import type { Actions } from "../actions/action.js";
+import { GRAPH, type GraphKey, MAP, type MapKey } from "../actions/graph.js";
 import {
 	addsToGraph,
 	addsToMap,
@@ -11,26 +13,15 @@ import {
 	clearsPin,
 	cutsWire,
 	dropsOther,
-	type GraphKey,
 	graphDrag,
-	graphKey,
 	mapDrag,
-	mapKey,
 	picksByPicture,
 	type SurfaceDrag,
 	snapsMove,
 	wheelZooms,
 } from "../graphPresses.js";
 import { heldMove } from "../heldView.js";
-import {
-	type Ask,
-	byMods,
-	commandMod,
-	flagsOf,
-	type Gesture,
-	heldGestures,
-	type Mod,
-} from "./gestures.js";
+import { type Ask, byMods, flagsOf, type Gesture, heldGestures, pressOf } from "./gestures.js";
 
 /** What a graph canvas is, as its gestures are asked for. */
 export interface GraphWhere {
@@ -97,46 +88,28 @@ function movesFirst(drags: readonly Gesture[]): [first: Gesture[], rest: Gesture
 	return [moves, drags.filter((g) => !moves.includes(g))];
 }
 
-const KEYS: Record<GraphKey, { say: string; key: string; shift?: boolean; ctrl?: boolean }> = {
-	align: { say: "Line them up", key: "A" },
-	connect: { say: "Wire them in order", key: "Q", shift: true },
-	duplicate: { say: "Duplicate", key: "D", ctrl: true },
-	comment: { say: "Comment", key: "C" },
-	preview: { say: "Preview the Luau", key: "P" },
-	copy: { say: "Copy", key: "C", ctrl: true },
-	cut: { say: "Cut", key: "X", ctrl: true },
-	paste: { say: "Paste", key: "V", ctrl: true },
-	undo: { say: "Undo", key: "Z", ctrl: true },
-	compile: { say: "Compile", key: "S", ctrl: true },
-	selectAll: { say: "Select everything", key: "A", ctrl: true },
-	redo: { say: "Redo", key: "Z", ctrl: true, shift: true },
-	realign: { say: "Realign the graph", key: "L", ctrl: true, shift: true },
-	export: { say: "Export", key: "E", ctrl: true, shift: true },
-	docs: { say: "Search the docs", key: "K", ctrl: true },
-	delete: { say: "Delete", key: "Delete" },
-};
-
 /** Named as they are pressed, and not otherwise: known, or seldom wanted. */
 const RARE: ReadonlySet<GraphKey> = new Set(["redo", "export", "docs", "paste", "cut"]);
 
 /** The keys said at rest, where there is what they need; the others wait for Ctrl or Shift. */
 const AT_REST: ReadonlySet<GraphKey> = new Set(["align", "connect", "duplicate", "comment"]);
 
-function keysOf(
+/** The keys of `table` that work now, each as Show keys says it. */
+function keyGestures<K extends GraphKey>(
 	ask: Ask,
-	map: typeof graphKey,
-	works: (key: GraphKey) => boolean,
+	table: Actions<K>,
+	works: (key: K) => boolean,
 	selected: number,
 ): Gesture[] {
 	const out: Gesture[] = [];
-	for (const [id, k] of Object.entries(KEYS) as [GraphKey, (typeof KEYS)[GraphKey]][]) {
-		const mods: Mod[] = [];
-		if (k.ctrl) mods.push(commandMod(ask.mac));
-		if (k.shift) mods.push("shift");
-		if (map({ key: k.key, ...flagsOf(mods) }) !== id || !works(id)) continue;
+	for (const id of Object.keys(table) as K[]) {
+		if (!works(id)) continue;
+		const action = table[id];
+		const { mods, cap } = pressOf(action.keys[0], ask.mac);
 		const quiet = !AT_REST.has(id) || selected === 0;
-		const say = id === "comment" && selected > 0 ? "Comment round them" : k.say;
-		out.push({ mods, caps: [{ key: k.key }], say, taken: true, quiet, rare: RARE.has(id) });
+		const say =
+			id === "comment" && selected > 0 ? "Comment round them" : (action.say ?? action.name);
+		out.push({ mods, caps: [cap], say, taken: true, quiet, rare: RARE.has(id) });
 	}
 	return out;
 }
@@ -200,12 +173,12 @@ export function graphGestures(where: GraphWhere, ask: Ask): Gesture[] {
 	return [
 		...moves,
 		...edits.filter((g) => g.mods.length === 0),
-		...keysOf(ask, graphKey, graphKeyWorks(where), where.selected).filter((g) => !g.quiet),
+		...keyGestures(ask, GRAPH, graphKeyWorks(where), where.selected).filter((g) => !g.quiet),
 		...adds,
 		...edits.filter((g) => g.mods.length > 0).map((g) => (g.mods[0] === "shift" ? g : quietly(g))),
 		...boxes,
 		...scrolls(ask, where.wheel),
-		...keysOf(ask, graphKey, graphKeyWorks(where), where.selected).filter((g) => g.quiet),
+		...keyGestures(ask, GRAPH, graphKeyWorks(where), where.selected).filter((g) => g.quiet),
 	];
 }
 
@@ -244,15 +217,13 @@ export interface MapWhere {
 /** The gestures of a node map. */
 export function mapGestures(where: MapWhere, ask: Ask): Gesture[] {
 	if (ask.dropping) return [];
-	const needs: Partial<Record<GraphKey, number>> = { align: 2, delete: 1 };
-	const works = (key: GraphKey) =>
+	const needs: Partial<Record<MapKey, number>> = { align: 2, delete: 1 };
+	const works = (key: MapKey) =>
 		where.keys &&
 		where.selected >= (needs[key] ?? 0) &&
 		(key !== "undo" || where.undoes) &&
 		(key !== "redo" || where.redoes);
-	const keys = keysOf(ask, mapKey, works, where.selected).map((g) =>
-		g.say === KEYS.realign.say ? { ...g, say: "Realign the map" } : g,
-	);
+	const keys = keyGestures(ask, MAP, works, where.selected);
 	const [moves, boxes] = movesFirst(canvasDrags(ask, mapDrag));
 	return [
 		...moves,

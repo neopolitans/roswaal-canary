@@ -541,7 +541,8 @@ function layLock(
 	short: number,
 	loop: boolean,
 ): Line {
-	const { spread, curl } = f.s;
+	const { spread, curl, lie = "free" } = f.s;
+	const lies = lie !== "free";
 	const u = k / (locks - 1) - 0.5;
 	const j = luck(k, 1) - 0.5;
 	const points = Math.max(8, Math.min(30, Math.round(base.length / 1.2)));
@@ -556,7 +557,8 @@ function layLock(
 		const side =
 			spread * (u * g + 0.25 * j * s) +
 			Math.sin(s * 7 + k) * curl * s ** 3 * 2.2 * 0.5 * (u < 0 ? -1 : 1);
-		const out = spread * 0.55 * j * g;
+		// Lying on something they part along it and up from it, never down into it.
+		const out = spread * 0.55 * (lies ? Math.abs(j) : j) * g;
 		base.at(at, W, 9);
 		for (let q = 0; q < 3; q++) through[i * 3 + q] = W[9 + q] + W[6 + q] * side + W[q] * out;
 	}
@@ -828,6 +830,7 @@ function bead(s: Strand, i: number, out: PieceWriter, dye: Dye): void {
 	P[12] = s.width[i];
 	P[13] = s.width[i];
 	P[14] = s.width[i];
+	stray(s, i);
 	dye(i, 0);
 	out.add(P, 0, ink, BALL);
 }
@@ -853,6 +856,7 @@ function cylinder(s: Strand, i: number, out: PieceWriter, close: boolean, dye: D
 	P[12] = s.length[i] + a0 + a1;
 	P[13] = w;
 	P[14] = w;
+	if (!close) stray(s, i);
 	dye(i, 0);
 	out.add(P, 0, ink, CYLINDER);
 	const knob = (joint: number, d: number) => {

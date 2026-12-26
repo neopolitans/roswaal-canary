@@ -2,6 +2,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 import { OWN_BRUSHES } from "../src/core/flow/brushes.js";
+import { tipCopies } from "../src/core/flow/paths.js";
 import { FORM, PIECE_MIDDLE, PIECE_STRIDE, PieceWriter } from "../src/core/flow/pieces.js";
 import { type FlowShape, type PathShape, readRecipe, type Vec } from "../src/core/flow/recipe.js";
 import { shapePieces, writeShape } from "../src/core/flow/shape.js";
@@ -455,5 +456,47 @@ describe("a line by a post, in the session", () => {
 			on_.map(([u, v]) => [u, v + 60] as [number, number]),
 		);
 		expect(on.sculpture.shapes).toHaveLength(2);
+	});
+});
+
+describe("what hangs", () => {
+	const roof = place([{ p: [0, 9.5, 0], s: [60, 1, 20], id: 5 }]);
+	const lamps = LINES.find(({ id }) => id === "lanterns") as (typeof LINES)[number];
+	const hangsIn = (f: FlowShape) =>
+		tipCopies(f as PathShape).map(({ hangs }) => ({ ...hangs, y: hangs?.top?.p[1] }));
+
+	/** Lanterns in the air under a roof, hung from it as the session does that. */
+	function hung(): Rubbing {
+		const on = open([strokeOf(lamps.s, 40)], camera([0, 0, 60], [0, 0, 0]), roof);
+		on.sculpture.choose(0);
+		on.session.act((all) => all.put({ ...(all.shapes[0] as PathShape), seed: 7 }));
+		on.sculpture.choose(-1);
+		on.session.frame();
+		return on;
+	}
+
+	it("hangs anew from what is above it when it is changed, in the same step", () => {
+		const on = hung();
+		for (const { y } of hangsIn(on.sculpture.shapes[0])) expect(y).toBeCloseTo(9, 2);
+		on.session.step("undo");
+		expect((on.sculpture.shapes[0] as PathShape).hung).toBeUndefined();
+	});
+	it("goes with its cord and its mount, and those left keep theirs", () => {
+		const on = hung();
+		const see = camera([0, 0, 60], [0, 0, 0]);
+		const before = tipCopies(on.sculpture.shapes[0] as PathShape);
+		const one = before[before.length >> 1].hangs;
+		if (!one?.top) throw new Error("not hung");
+		// On the cord alone, half way up.
+		const [x, y] = see.page([one.head[0], (one.head[1] + one.top.p[1]) / 2, one.head[2]]);
+		rub(on, [
+			[x, y],
+			[x + 3, y],
+			[x - 3, y],
+		]);
+		const { shapes } = on.sculpture;
+		expect(shapes).toHaveLength(2);
+		expect(shapes.flatMap((f) => tipCopies(f as PathShape))).toHaveLength(before.length - 1);
+		for (const f of shapes) for (const { y } of hangsIn(f)) expect(y).toBeCloseTo(9, 2);
 	});
 });

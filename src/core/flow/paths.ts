@@ -27,6 +27,7 @@ import {
 	twoTriangles,
 	WHOLE,
 } from "./cut.js";
+import { type Hanging, hangCopy, hangsEach, writeHung } from "./hang.js";
 import { lockLuck, lockOut, lockSide, luckOf } from "./locks.js";
 import { BALL, BLOCK, CYLINDER, LINING, type PieceWriter, WEDGE } from "./pieces.js";
 import {
@@ -37,6 +38,7 @@ import {
 	type Vec,
 	WIND,
 } from "./recipe.js";
+import { pitchOf } from "./row.js";
 import { Pace, restMore, restOf, shortened, Tapers } from "./taper.js";
 import { copyOf, holdTip, type TipCopy, tipWidth, writeCopy } from "./tips.js";
 
@@ -657,7 +659,7 @@ function stepsOf({ tips, w1 }: PathStyle): Steps | undefined {
 }
 
 /** Which way is up in the world, in the space of `f`. */
-const upOf = ({ r }: Pick<PathShape, "r">): Vec =>
+export const upOf = ({ r }: Pick<PathShape, "r">): Vec =>
 	[0, 1, 2].map((q) => r?.[q][1] ?? (q === 1 ? 1 : 0)) as Vec;
 
 /** `line` moved `across` it and `out` of what it lies on, or up where `up` says which way that is. */
@@ -1091,6 +1093,8 @@ function layBeads(
 const TIPS_MOST = 2000;
 /** The copies of the strand laid last. */
 let copies: TipCopy[] = [];
+/** Those of all strands, each with its stretch of the line, where they hang by themselves. */
+let hanging: Hanging[] = [];
 
 /**
  * Copies of `tips` along `line`, as many as come nearest to filling each
@@ -1121,6 +1125,11 @@ function layTips(f: PathShape, tips: Tips, line: Line, m: number, read: Readings
 		return { k, by, long: Math.max(0.02, held.box[2] * by) };
 	};
 	copies = [];
+	// A row of what hangs has the same gap between any two, and none that has no room.
+	const even = hangsEach(f) ? f.hung?.even : undefined;
+	const apart = even === undefined ? 0 : pitchOf(f.s).gap * even;
+	const spanOf = (long: number) =>
+		Math.max(0.02, even === undefined ? long * (1 + gap) : long + apart);
 	const upwards = upOf(f);
 	const ends = [0, ...line.corners, 1];
 	for (let part = 1; part < ends.length && copies.length < TIPS_MOST; part++) {
@@ -1137,10 +1146,11 @@ function layTips(f: PathShape, tips: Tips, line: Line, m: number, read: Readings
 			one = nth(first + row.length, at(filled + one.long / 2));
 			row.push(one);
 			was = filled;
-			filled += Math.max(0.02, one.long * (1 + gap));
-			if (filled >= room) break;
+			filled += spanOf(one.long);
+			if (filled >= room - (even === undefined ? 0 : 1e-3)) break;
 		}
-		if (row.length > 1 && room - was < filled - room) {
+		const over = even === undefined ? room - was < filled - room : filled > room + 1e-2;
+		if (row.length > 1 && over) {
 			row.pop();
 			filled = was;
 		}
@@ -1148,11 +1158,10 @@ function layTips(f: PathShape, tips: Tips, line: Line, m: number, read: Readings
 		let start = from;
 		for (const { k, by, long } of row) {
 			const i = copies.length;
-			const span = (Math.max(0.02, long * (1 + gap)) * grow) / L;
+			const span = (spanOf(long) * grow) / L;
 			const middle = start + span / 2;
 			start += span;
-			const half =
-				fit === "stretch" ? (span * (long / Math.max(0.02, long * (1 + gap)))) / 2 : long / 2 / L;
+			const half = fit === "stretch" ? (span * (long / spanOf(long))) / 2 : long / 2 / L;
 			// Round a loop it runs on past the seam; at an end it stops, and is held by what there is.
 			const inside = (s: number) =>
 				strand.loop && line.corners.length === 0 ? s : clamp(s, from, to);
@@ -1226,7 +1235,19 @@ function layTips(f: PathShape, tips: Tips, line: Line, m: number, read: Readings
 				fit === "stretch" ? chord / long : 1,
 			),
 		);
+		if (!hangsEach(f)) continue;
+		const head = [0, 1, 2].map((q) => copy.o[q] + (out[v + q] * thick[i]) / 2) as Vec;
+		// What is held by its middle or its foot is so no more: its top is where its line is.
+		const up = held === "head" ? 0 : (thick[i] / 2) * (held === "middle" ? 1 : 2);
+		for (let q = 0; q < 3; q++) {
+			copy.o[q] -= out[v + q] * up;
+			head[q] -= out[v + q] * up;
+		}
+		hangCopy(f, copy, head, upwards, luck(set + i, 48));
+		joints.set(copy.o, v);
 	}
+	const gone = f.hung?.gone;
+	if (gone?.of === n) for (const i of gone.at) if (copies[i]) copies[i].gone = true;
 }
 
 /**
@@ -1252,7 +1273,9 @@ export function tipCopies(f: PathShape): TipCopy[] {
 	if (f.s.tips)
 		layStrands(f, (s) => {
 			all.push(
-				...copies.map((copy, i) => ({ ...copy, shade: s.shades[i], at: copy.at * s.short })),
+				...copies.flatMap((copy, i) =>
+					copy.gone ? [] : [{ ...copy, shade: s.shades[i], at: copy.at * s.short }],
+				),
 			);
 		});
 	return all;
@@ -1324,7 +1347,7 @@ export function alsoOf(f: PathShape): PathShape[] {
 	// What is laid along steps goes up with them.
 	const climbs = stepsOf(f.s);
 	return also.map((s): Climbing => {
-		const { parted: _, ...rest } = f;
+		const { parted: _, hung: __, ...rest } = f;
 		// What is held by its middle or its head is strung on the line; all else lies where that does.
 		const strung = s.tips && s.tips.at && s.tips.at !== "foot";
 		const up = lie === "free" || strung ? 0 : restOf(s) - restOf(f.s);
@@ -1372,6 +1395,7 @@ function onePath(f: PathShape, out: PieceWriter, first: number): number {
 	astray.turn = (f.s.strays?.turn ?? 0) * RAD;
 	astray.place = f.s.strays?.place ?? 0;
 	const colour = colourAt(f.s, !!f.closed && f.pts.length > 2);
+	hanging = [];
 	layStrands(f, (s) => {
 		// What fills the middle of a rope is not for looking at.
 		if (clear && s.heart) {
@@ -1390,9 +1414,11 @@ function onePath(f: PathShape, out: PieceWriter, first: number): number {
 		const { tips } = f.s;
 		if (tips) {
 			copies.forEach((copy, i) => {
+				if (copy.gone) return;
 				out.cell = first + i;
 				stretch(s, i, true, out);
 				writeCopy(tips.list[copy.tip], { ...copy, shade: s.shades[i] }, out);
+				if (copy.hangs) hanging.push({ hangs: copy.hangs, way: [out.way[0], out.way[1]] });
 			});
 			first += s.count;
 			return;
@@ -1423,6 +1449,7 @@ function onePath(f: PathShape, out: PieceWriter, first: number): number {
 		}
 		first += s.count;
 	});
+	if (f.s.hang) writeHung(f, hanging, upOf(f), out);
 	return first;
 }
 /** Which of `SHADES` a piece is: as it is, darker, as every second one that lies flat is, or behind either. */

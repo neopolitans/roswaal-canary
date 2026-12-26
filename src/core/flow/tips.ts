@@ -9,7 +9,7 @@
 
 import { RAD } from "./along.js";
 import { BALL, BLOCK, CYLINDER, type PieceWriter } from "./pieces.js";
-import type { Tip, Tips, TipUp, Vec } from "./recipe.js";
+import type { Grip, Tip, Tips, TipUp, Vec } from "./recipe.js";
 
 type V = readonly number[];
 const cross = (a: V, b: V): Vec => [
@@ -84,6 +84,10 @@ export interface TipCopy {
 	at: number;
 	/** From its foot to what the line lies on, for the parts of it that reach down there. */
 	down?: Vec;
+	/** Where its cord is tied to it, and what that goes up to: nothing, for one on a string with others. `arm`: the end of what holds it out from a wall. */
+	hangs?: { head: Vec; top?: Grip; arm?: Vec };
+	/** There is no room for it: nothing is made. */
+	gone?: true;
 }
 
 /** The copy of a tip held so, with its foot, its middle or its head at `p`, `by` times as large and `long` times as long again along the line. */

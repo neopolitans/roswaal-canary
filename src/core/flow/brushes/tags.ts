@@ -11,7 +11,10 @@ export const FOUND_BY: Readonly<Record<string, readonly [tags: string, note?: st
 	quilt: ["blanket padded squares bed futon"],
 	lace: ["edge trim white delicate wedding"],
 	"fringe-trim": ["tassels edge gold curtain rug"],
-	lanterns: ["light festival street hanging paper", "They hang free over what you draw across."],
+	lanterns: [
+		"light festival street hanging paper",
+		"Draw along a ceiling, an eave or a beam, or under one: each has a cord up to it.",
+	],
 	"lantern-string": [
 		"light festival street rope party",
 		"Draw from one post to the next: it hangs between.",
@@ -22,7 +25,10 @@ export const FOUND_BY: Readonly<Record<string, readonly [tags: string, note?: st
 		"Draw from one post to the next: it hangs between.",
 	],
 	"paper-streamers": ["party ribbons wind colours twist"],
-	"wish-slips": ["tanabata paper bamboo colours hanging"],
+	"wish-slips": [
+		"tanabata paper bamboo colours hanging",
+		"Draw from one thing to the next: the branch is tied to both.",
+	],
 	"carp-streamers": ["koinobori fish pole wind children festival", "Draw up a pole."],
 	"paper-chain": ["links party colours hanging school"],
 	"shrine-rope": [
@@ -135,7 +141,10 @@ export const FOUND_BY: Readonly<Record<string, readonly [tags: string, note?: st
 	"tile-row": ["house roof clay red"],
 	"eave-ends": ["house roof tiles edge round", "Draw along the lower edge of a roof."],
 	"lamp-posts": ["street light night wood"],
-	"shop-signs": ["street market town hanging boards"],
+	"shop-signs": [
+		"street market town hanging boards",
+		"Draw along an eave or a beam: each hangs from it.",
+	],
 	pearls: ["necklace jewel white beads graded"],
 	"graded-beads": ["necklace jewel gold teal"],
 	"festival-beads": ["party colours necklace mardi"],

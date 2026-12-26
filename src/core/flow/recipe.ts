@@ -197,6 +197,81 @@ export interface Tips {
 	real?: string;
 }
 
+export const HANG_BYS = ["each", "ends", "start"] as const;
+export type HangBy = (typeof HANG_BYS)[number];
+export const HANG_MOUNTS = ["rose", "hook", "knot", "bracket"] as const;
+export type HangMount = (typeof HANG_MOUNTS)[number];
+/** How a line is held up: what is above or beside it is looked for as it is laid (`above.ts`), and kept as `Hung`. */
+export interface Hang {
+	/** Each of its tips by a cord of its own, the line by both its ends, or by its start. "each" where left out. */
+	by?: HangBy;
+	/** A turned rose, a hook on its plate, the cord knotted round what it is on, or a bracket. */
+	mount: HangMount;
+	/** The shortest a tip's cord is, and how much longer some are by chance, of that. */
+	long: number;
+	vary?: number;
+	/** How high over a floor they hang, for a line drawn on one. */
+	high: number;
+	/** How far up it looks, and down for a post to stand on. */
+	reach: number;
+	/** Nothing being above or beside an end, that is on a post. */
+	posts?: true;
+	/** How thick the cord is, and how wide a mount; and the colours of the two. */
+	thick: number;
+	size: number;
+	c: string;
+	m: string;
+}
+export const HANG_STYLE: Hang = {
+	mount: "rose",
+	long: 1.2,
+	high: 7.5,
+	reach: 16,
+	posts: true,
+	thick: 0.08,
+	size: 0.5,
+	c: "#3a2c20",
+	m: "#6b4a30",
+};
+export const HANG_RANGES = {
+	long: [0, 100, 0.001],
+	vary: [0, 1, 0.001],
+	high: [0, 200, 0.001],
+	reach: [0, 200, 0.001],
+	thick: [0.05, 5, 0.001],
+	size: [0.05, 20, 0.001],
+} as const;
+
+/** What a cord goes round: its middle there, the way along it, a way across, and how far it is through that way and the other. */
+export interface Round {
+	o: Vec;
+	a: Vec;
+	n: Vec;
+	s: [number, number];
+	round?: true;
+}
+/** Where something is held: the place on what holds it, and the way that faces. */
+export interface Grip {
+	p: Vec;
+	n: Vec;
+	/** On a cord down from there, or on a post that stands there; else right from it. */
+	by?: "cord" | "post";
+	round?: Round;
+}
+/** What holds a line up, as it was found, in the line's own space. */
+export interface Hung {
+	/** The places looked up from, and the way what is above each faces: none where nothing is. `under`: a beam beside it comes so much further down, and what hangs there is under that. */
+	tops?: { p: Vec; n?: Vec; under?: number }[];
+	/** They are a row (`row.ts`): evenly apart, this many times their style's gap, their tops on the line and cords as long as that takes. */
+	even?: number;
+	/** Of `of` in the row, those left out: there is no room for them where it comes back on itself. */
+	gone?: { of: number; at: number[] };
+	start?: Grip;
+	end?: Grip;
+	/** Where between its ends it lies on something: `e`, `at` of its way along. */
+	ties?: (Grip & { e: Vec; at: number })[];
+}
+
 export const LINE_LIES = ["free", "on", "over"] as const;
 export type LineLie = (typeof LINE_LIES)[number];
 
@@ -255,6 +330,8 @@ export interface PathStyle {
 	tips?: Tips;
 	/** How far the edges of a ribbon of plates come down from its middle, of its width; up, where below 0. */
 	bow?: number;
+	/** It hangs from what is above or beside it. */
+	hang?: Hang;
 	/** How it meets what is under it: lying on it, keeping `off` studs over it, or in the air. "free" where left out. */
 	lie?: LineLie;
 	off?: number;
@@ -281,6 +358,8 @@ export interface PathShape extends Placed {
 	seed?: number;
 	/** Where its strands that part lie on what is under them, seen from the line: `partings.ts` makes it. */
 	parted?: Parted;
+	/** What holds it up, where its style has it hang. */
+	hung?: Hung;
 	on?: LiesOn;
 	s: PathStyle;
 }
@@ -681,6 +760,8 @@ export const FLOW_COUNTS = {
 	tips: [1, 8],
 	tipParts: [1, 64],
 	also: [1, 4],
+	tops: [1, 400],
+	ties: [1, 64],
 } as const satisfies Record<string, readonly [number, number]>;
 
 export const PATH_RANGES = {
@@ -1020,6 +1101,94 @@ function shiftOf(v: unknown): [number, number] {
 	return [number(v[0], by, "How far it is moved"), number(v[1], by, "How far it is moved")];
 }
 
+function hangOf(v: unknown): Hang {
+	const from = object(v, "How it hangs");
+	const by = oneOf(from.by ?? "each", HANG_BYS, "What it hangs by");
+	const numbers = numbersOf(from, HANG_RANGES, { ...HANG_STYLE, vary: 0 });
+	const { vary, ...sizes } = numbers;
+	return {
+		...(by === "each" ? {} : { by }),
+		mount: oneOf(from.mount ?? HANG_STYLE.mount, HANG_MOUNTS, "What it hangs on"),
+		...sizes,
+		...(vary ? { vary } : {}),
+		...(flag(from.posts, false, "Posts") ? { posts: true as const } : {}),
+		c: colour(from.c ?? HANG_STYLE.c, "A cord's colour"),
+		m: colour(from.m ?? HANG_STYLE.m, "A mount's colour"),
+	};
+}
+
+function gripOf(v: unknown): Grip {
+	const from = object(v, "What holds it");
+	const round = from.round === undefined ? undefined : object(from.round, "What it goes round");
+	const size: Range = [0, 100, STUDS];
+	return {
+		p: vec(from.p, PLACE, "What holds it"),
+		n: vec(from.n, AXIS, "What holds it"),
+		...(from.by === undefined
+			? {}
+			: { by: oneOf(from.by, ["cord", "post"] as const, "What holds it") }),
+		...(round
+			? {
+					round: {
+						o: vec(round.o, PLACE, "What it goes round"),
+						a: vec(round.a, AXIS, "What it goes round"),
+						n: vec(round.n, AXIS, "What it goes round"),
+						s: list(round.s, [2, 2], "What it goes round").map((one) =>
+							number(one, size, "What it goes round"),
+						) as [number, number],
+						...(flag(round.round, false, "What it goes round") ? { round: true as const } : {}),
+					},
+				}
+			: {}),
+	};
+}
+function hungOf(v: unknown): Hung {
+	const from = object(v, "What holds it up");
+	const tops =
+		from.tops === undefined
+			? undefined
+			: list(from.tops, FLOW_COUNTS.tops, "What is above it").map((one) => {
+					const top = object(one, "What is above it");
+					return {
+						p: vec(top.p, PLACE, "What is above it"),
+						...(top.n === undefined ? {} : { n: vec(top.n, AXIS, "What is above it") }),
+						...(top.under === undefined
+							? {}
+							: { under: number(top.under, [0, 200, STUDS], "What is above it") }),
+					};
+				});
+	const gone = from.gone === undefined ? undefined : object(from.gone, "What is left out");
+	const nth: Range = [0, 2000, 1];
+	return {
+		...(tops ? { tops } : {}),
+		...(from.even === undefined ? {} : { even: number(from.even, [1, 10, 1e-6], "Its gaps") }),
+		...(gone
+			? {
+					gone: {
+						of: number(gone.of, nth, "What is left out"),
+						at: list(gone.at, [1, 2000], "What is left out").map((one) =>
+							number(one, nth, "What is left out"),
+						),
+					},
+				}
+			: {}),
+		...(from.start === undefined ? {} : { start: gripOf(from.start) }),
+		...(from.end === undefined ? {} : { end: gripOf(from.end) }),
+		...(from.ties === undefined
+			? {}
+			: {
+					ties: list(from.ties, FLOW_COUNTS.ties, "Its ties").map((one) => {
+						const tie = object(one, "A tie");
+						return {
+							...gripOf(tie),
+							e: vec(tie.e, PLACE, "A tie"),
+							at: number(tie.at, T, "A tie"),
+						};
+					}),
+				}),
+	};
+}
+
 function styleIn(v: unknown): PathStyle {
 	const s = object(v, "The style");
 	const curves = s.curves === undefined ? undefined : curvesOf(s.curves, PATH_CURVES);
@@ -1038,9 +1207,10 @@ function styleIn(v: unknown): PathStyle {
 		s.also === undefined
 			? undefined
 			: list(s.also, FLOW_COUNTS.also, "What goes along with it").map((one) => {
-					const { also: _, ...layer } = styleIn(one);
+					const { also: _, hang: __, ...layer } = styleIn(one);
 					return layer;
 				});
+	const hang = s.hang === undefined ? undefined : hangOf(s.hang);
 	const linked = !!taper && !taper.end;
 	const numbers = numbersOf(s, PATH_RANGES, PATH_STYLE);
 	if (linked) numbers.w2 = numbers.w0;
@@ -1072,6 +1242,7 @@ function styleIn(v: unknown): PathStyle {
 		...(strays ? { strays } : {}),
 		...(tips ? { tips } : {}),
 		...(bow ? { bow } : {}),
+		...(hang ? { hang } : {}),
 		...(lie === "free" ? {} : { lie }),
 		...(off === OFF ? {} : { off }),
 		...(curves ? { curves } : {}),
@@ -1145,6 +1316,7 @@ function pathOf(from: Loose): PathShape {
 		...(seed ? { seed } : {}),
 		...(from.parted === undefined ? {} : { parted: partedOf(from.parted) }),
 		...(from.on === undefined ? {} : { on: liesOn(from.on, pts.length) }),
+		...(from.hung === undefined ? {} : { hung: hungOf(from.hung) }),
 		s: styleIn(from.s ?? {}),
 	};
 }

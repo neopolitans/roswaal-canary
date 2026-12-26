@@ -17,6 +17,7 @@ import { nodeTitle, type Registry } from "../core/nodes/index.js";
 import { ownTable } from "../core/ownTable.js";
 import type { Comment, GraphNode, NodeDef, NodeScript } from "../core/schema.js";
 import { PanelHead } from "./Cards.jsx";
+import { hexOfRgb, type Rgb, rgbOfHexText } from "./colourMath.js";
 import { cx } from "./cx.js";
 import { DocCommentInspector } from "./DocCommentInspector.jsx";
 import { useEditBurst } from "./editBurst.js";
@@ -26,14 +27,9 @@ import { Field, InspectorSections } from "./InspectorSections.jsx";
 import { Icon, type IconName } from "./icons.jsx";
 import { useNextLayout } from "./nextLayout.js";
 import { AboutBox, AboutButton, Heading, Ident } from "./PanelParts.jsx";
+import { ColourEdit, PickColour } from "./PickColour.jsx";
 import { pageHref, pageTarget } from "./pages.js";
-import {
-	COMMENT_COLORS,
-	COMMENT_DEFAULT_COLOR,
-	commentColor,
-	nodeColor,
-	readHexColor,
-} from "./palette.js";
+import { COMMENT_COLORS, COMMENT_DEFAULT_COLOR, commentColor, nodeColor } from "./palette.js";
 import { store } from "./store.js";
 
 /**
@@ -273,10 +269,23 @@ export function LabelField({ node, def }: { node: GraphNode; def: NodeDef }) {
  * The heading is the comment's own colour rather than a category's, because a
  * comment has no category and the swatch is the thing being edited.
  */
+const COMMENT_SWATCHES = {
+	label: "Comments",
+	colours: COMMENT_COLORS.map(({ hex }) => rgbOfHexText(hex) as Rgb),
+};
+
 function CommentInspector({ comment, locked }: { comment: Comment; locked?: boolean }) {
 	const current = comment.color ?? COMMENT_DEFAULT_COLOR;
 	const set = (color: string | undefined) =>
 		store.edit((s) => updateComment(s, comment.id, { color }));
+
+	const [picking] = useState(() => new ColourEdit());
+	const coloured = (rgb: Rgb) => (s: NodeScript) => {
+		const hex = hexOfRgb(rgb).slice(1);
+		return updateComment(s, comment.id, {
+			color: hex === COMMENT_DEFAULT_COLOR ? undefined : hex,
+		});
+	};
 
 	const next = useNextLayout();
 	const ident = {
@@ -315,20 +324,15 @@ function CommentInspector({ comment, locked }: { comment: Comment; locked?: bool
 					</div>
 				</Field>
 
-				<Field label="Or a hex" hint="Six digits, or three. The hash is optional.">
-					<input
-						className="tb"
-						defaultValue={current}
-						placeholder={COMMENT_DEFAULT_COLOR}
-						key={current}
-						onBlur={(e) => {
-							const hex = readHexColor(e.target.value);
-							// A value that is not a colour leaves the comment as it was,
-							// and the field goes back to saying what the colour is. A
-							// half-typed hex is not an error worth a message.
-							if (hex) set(hex === COMMENT_DEFAULT_COLOR ? undefined : hex);
-							else e.target.value = current;
-						}}
+				<Field label="Another">
+					<PickColour
+						label="Comment"
+						value={rgbOfHexText(current) ?? [0, 0, 0]}
+						disabled={locked}
+						swatches={COMMENT_SWATCHES}
+						onShow={(rgb) => picking.show(coloured(rgb))}
+						onPick={(rgb) => picking.done(coloured(rgb))}
+						onCancel={() => picking.cancel()}
 					/>
 				</Field>
 

@@ -7,14 +7,21 @@ import { describe, expect, it } from "vitest";
 import {
 	addRecent,
 	byte,
-	channelOfText,
+	cmykToRgb,
+	contrast,
 	hexOfRgb,
+	hslToRgb,
+	hsvToFloat,
 	hsvToRgb,
+	inkOn,
 	RECENT_COLOURS,
 	type Rgb,
 	rgbOfHexText,
+	rgbToCmyk,
+	rgbToHsl,
 	rgbToHsv,
 	sameRgb,
+	storedAs,
 } from "../src/app/colourMath.js";
 
 describe("hex", () => {
@@ -42,13 +49,7 @@ describe("hex", () => {
 	});
 });
 
-describe("one channel typed", () => {
-	it("is a whole number from 0 to 255", () => {
-		expect(channelOfText("0")).toBe(0);
-		expect(channelOfText(" 255 ")).toBe(255);
-		for (const text of ["", "-1", "256", "1.5", "ten"]) expect(channelOfText(text)).toBeNull();
-	});
-
+describe("one channel", () => {
 	it("is clamped and rounded where a number is made into one", () => {
 		expect(byte(300)).toBe(255);
 		expect(byte(-4)).toBe(0);
@@ -88,6 +89,59 @@ describe("hue, saturation and value", () => {
 	it("hold anything out of range to the range", () => {
 		expect(hsvToRgb({ h: -120, s: 2, v: 2 })).toEqual([0, 0, 255]);
 		expect(hsvToRgb({ h: Number.NaN, s: Number.NaN, v: 1 })).toEqual([255, 255, 255]);
+	});
+});
+
+describe("the other ways round", () => {
+	it("come back to the same colour through HSL, CMYK and the unrounded HSV", () => {
+		for (let i = 0; i < 1000; i++) {
+			const rgb: Rgb = [(i * 37) % 256, (i * 101) % 256, (i * 211) % 256];
+			const { h, s, l } = rgbToHsl(rgb);
+			for (const back of [
+				hslToRgb(h, s, l),
+				cmykToRgb(...rgbToCmyk(rgb)),
+				hsvToFloat(rgbToHsv(rgb)),
+			])
+				back.forEach((c, k) => {
+					expect(c).toBeCloseTo(rgb[k], 6);
+				});
+		}
+	});
+
+	it("keep a colour over 1 over 1", () => {
+		const over: Rgb = [510, 255, 0];
+		expect(rgbToHsv(over).v).toBe(2);
+		expect(hsvToFloat(rgbToHsv(over))).toEqual(over);
+	});
+});
+
+describe("what is kept", () => {
+	it("is whole bytes with the fraction dropped, as Roblox drops it", () => {
+		expect(storedAs([0.5004 * 255, 0.5 * 255, 255], "bytes")).toEqual([127, 127, 255]);
+		// 40 back from a sum that came out a hair under it.
+		expect(storedAs([39.99999999999999, 300, -5], "bytes")).toEqual([40, 255, 0]);
+	});
+
+	it("is a float to 1, or past it, never below 0", () => {
+		expect(storedAs([127.6, 510, -3], "unit")).toEqual([127.6, 255, 0]);
+		expect(storedAs([127.6, 510, -3], "float")).toEqual([127.6, 510, 0]);
+	});
+});
+
+describe("contrast", () => {
+	it("is 21 for black on white, and ink is whichever reads better", () => {
+		expect(contrast([0, 0, 0], [255, 255, 255])).toBeCloseTo(21, 5);
+		expect(inkOn([255, 255, 0])).toBe("#000");
+		expect(inkOn([0, 0, 160])).toBe("#fff");
+	});
+
+	it("leaves the thumb's white and black rings seen on every colour", () => {
+		for (let r = 0; r < 256; r += 15)
+			for (let g = 0; g < 256; g += 15)
+				for (let b = 0; b < 256; b += 15)
+					expect(
+						Math.max(contrast([r, g, b], [255, 255, 255]), contrast([r, g, b], [0, 0, 0])),
+					).toBeGreaterThan(3);
 	});
 });
 

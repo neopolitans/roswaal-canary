@@ -5,7 +5,7 @@
  * And their colours and edges, which are Settings' own (Editing places).
  */
 
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import { ColourSwatches } from "../../../app/ColourSwatches.jsx";
 import { useExtension } from "../../../app/extensionSettings.js";
 import { SectionHead, useFold } from "../../../app/PanelParts.jsx";
@@ -36,9 +36,14 @@ export function GizmoSection({ controller }: { controller: ViewportController })
 	);
 }
 
-/** The preset, the edges, and each colour as it now is: pressing one makes it Custom. */
+/** The preset, the edges, and each colour as it now is: pressing one makes it Custom, the view following. */
 function GizmoColours() {
 	const { values, set } = useExtension(PLACE_EDITOR);
+	/** The set a colour's picker opened on, which a cancel puts back whole. */
+	const before = useRef<{ gizmoColours: string; gizmoCustom: string } | null>(null);
+	const write = (to: { gizmoColours: string; gizmoCustom: string }) => {
+		for (const [key, value] of Object.entries(to)) set(key, value);
+	};
 	return (
 		<div className="render-setting">
 			<div className="render-setting-head">
@@ -73,9 +78,20 @@ function GizmoColours() {
 			</div>
 			<ColourSwatches
 				swatches={gizmoSwatches(values)}
+				onShow={(index, rgb) => {
+					before.current ??= {
+						gizmoColours: String(values.gizmoColours),
+						gizmoCustom: String(values.gizmoCustom),
+					};
+					write(gizmoRecoloured(values, index, rgb));
+				}}
+				onCancel={() => {
+					if (before.current) write(before.current);
+					before.current = null;
+				}}
 				onPick={(index, rgb) => {
-					for (const [key, value] of Object.entries(gizmoRecoloured(values, index, rgb)))
-						set(key, value);
+					write(gizmoRecoloured(values, index, rgb));
+					before.current = null;
 				}}
 			/>
 		</div>

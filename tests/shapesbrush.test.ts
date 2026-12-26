@@ -4,10 +4,12 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { styleOf } from "../src/core/flow/brush.js";
 import { type AnyBrush, NEW_BRUSH, writeBrushes } from "../src/core/flow/brushFile.js";
 import {
+	HANG_STYLE,
 	PATH_STYLE,
 	type PathStyle,
 	type RingsShape,
 	readRecipe,
+	readStyle,
 } from "../src/core/flow/recipe.js";
 import { BrushHand, isLine, OWN_SETS } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
 import {
@@ -40,6 +42,10 @@ import { firstRings } from "../src/extensions/placeEditor/app/shapes/sculpture.j
 import {
 	BESIDE_ROWS,
 	HANG_ROWS,
+	HANGS,
+	HUNG_ROWS,
+	hungBy,
+	hungHow,
 	LAYERS_MOST,
 	layerAdded,
 	layerGone,
@@ -181,6 +187,15 @@ describe("the studio", () => {
 				});
 				expect(problem, row.label).toBeUndefined();
 			}
+		for (const row of HUNG_ROWS)
+			for (const v of [row.min, row.max]) {
+				const s = row.put(hungBy(stairs, "each"), v);
+				expect(row.read(s), row.label).toBe(v);
+				expect(readStyle(s).problem, row.label).toBeUndefined();
+				expect(row.idle?.(stairs), row.label).toBe(true);
+			}
+		expect(HANGS.map(([by]) => hungHow(hungBy(stairs, by)))).toEqual(HANGS.map(([by]) => by));
+		expect(hungHow({ ...PATH_STYLE, hang: HANG_STYLE })).toBe("ends");
 		const [, stray] = STYLE_ROWS.Colour;
 		expect(stray.put(stray.put(PATH_STYLE, 0.5), 0)).toEqual(PATH_STYLE);
 	});

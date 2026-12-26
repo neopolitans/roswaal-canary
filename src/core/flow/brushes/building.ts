@@ -1,7 +1,20 @@
 /** Brushes that build: fences, stairs, piers and what stands along a street. */
 
 import type { Tip } from "../recipe.js";
-import { ball, block, brush, copied, layer, leaning, rod, STILL, tip, wedge } from "./making.js";
+import {
+	ball,
+	block,
+	brush,
+	copied,
+	hung,
+	IRON,
+	layer,
+	leaning,
+	rod,
+	STILL,
+	tip,
+	wedge,
+} from "./making.js";
 
 const CEDAR = "#8a5f3e";
 const OLD = "#8b8376";
@@ -555,11 +568,9 @@ export const BUILDING = [
 		},
 		{
 			lie: "over",
-			off: 3.4,
+			off: 0.2,
 			strays: { turn: 4 },
-			also: [
-				layer({ shape: "rope", piece: 2.4, w0: 0.2, w1: 0.2, w2: 0.2, tip: 0, c1: DARK, c2: DARK }),
-			],
+			hang: hung({ mount: "hook", long: 0.6, thick: 0.1, size: 0.36, c: IRON, m: IRON }),
 		},
 		STILL,
 	),

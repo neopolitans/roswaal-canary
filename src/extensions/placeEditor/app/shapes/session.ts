@@ -10,6 +10,7 @@
  * over the recipes.
  */
 
+import { hangPath } from "../../../../core/flow/above.js";
 import { type Brush, restyled, sizedStyle } from "../../../../core/flow/brush.js";
 import { type AnyBrush, NEW_BRUSH } from "../../../../core/flow/brushFile.js";
 import { drapePath, type Ground, groundOf, grounds } from "../../../../core/flow/drape.js";
@@ -463,7 +464,7 @@ export class ShapesSession {
 		if (this.dirty && this.drawing) {
 			const { clean } = this.drawing;
 			const next = clean ? clean.path(this.cleanLaid) : this.drawing.path();
-			if (this.goesOn) this.putOn(next);
+			if (this.goesOn) this.putOn(next, this.drawing instanceof Drawing && this.drawing.isRound);
 			else this.live = next && tidyShape(next);
 		}
 		if (this.dirty) this.goAlong();
@@ -543,12 +544,29 @@ export class ShapesSession {
 	private wentAlong(): void {
 		this.goAlong();
 		const { kept, shapes } = this.sculpture;
-		if (this.lying?.kept !== kept) return;
-		// Strands that part are laid where they now lie.
-		for (const i of this.lying.all.keys()) {
-			const f = shapes[i];
-			if (f !== kept[i] && f.type === "path" && f.s.locks > 1) this.lay(i);
-		}
+		if (this.lying?.kept === kept)
+			// Strands that part are laid where they now lie.
+			for (const i of this.lying.all.keys()) {
+				const f = shapes[i];
+				if (f !== kept[i] && f.type === "path" && f.s.locks > 1) this.lay(i);
+			}
+		// What hangs does so from what is above it where it now is.
+		if (kept.length === shapes.length)
+			shapes.forEach((f, i) => {
+				if (f !== kept[i]) this.hangAgain(i);
+			});
+	}
+	/** The shape at `i` hung anew, where it is a line that hangs. */
+	private hangAgain(i: number): void {
+		const { sculpture } = this;
+		const f = sculpture.shapes[i];
+		if (f?.type !== "path" || !(f.s.hang || f.hung) || sculpture.from[i]?.shape === f) return;
+		if (this.dirty) this.build();
+		const at = f.pts[f.pts.length >> 1].p;
+		const reach = Math.max(...f.pts.map(({ p }) => Math.hypot(...sub(p, at))));
+		const grid = this.host.grid();
+		const floor = grid === null ? [] : [floorGround(grid)];
+		sculpture.put(hangPath(f, grounds(this.beneath(outOf(f, at), reach, i), ...floor)), i);
 	}
 
 	/** The pieces of every shape that is another than it was, and their rows into the view. */
@@ -780,7 +798,7 @@ export class ShapesSession {
 		return { ...own, name: name ?? own.name, ground: undefined, s };
 	}
 	/** `next` as more of the line it goes on from: under way, and no step yet. */
-	private putOn(next: FlowShape | null): void {
+	private putOn(next: FlowShape | null, round: boolean): void {
 		const { goesOn, sculpture } = this;
 		if (!goesOn || next?.type !== "path") return;
 		const { f, at, before } = goesOn;
@@ -791,7 +809,7 @@ export class ShapesSession {
 			...next,
 			pts: next.pts.map((q) => ({ ...q, p: inOwn(q.p), ...(q.n ? { n: turned(q.n) } : {}) })),
 		};
-		sculpture.put(tidyShape(joinedOn(f, own, before)), at);
+		sculpture.put(tidyShape(joinedOn(f, own, before, round)), at);
 	}
 
 	/** What a line may be wound round of which the row `id` is, near `at`. */
@@ -1115,7 +1133,7 @@ export class ShapesSession {
 		const { sculpture, goesOn } = this;
 		if (goesOn) {
 			if (f?.type === "path") {
-				this.putOn(f);
+				this.putOn(f, d instanceof Drawing && d.isRound);
 				sculpture.commit();
 				this.through = outOf(f, f.pts[f.pts.length - 1].p);
 			} else sculpture.revert();
@@ -1247,7 +1265,12 @@ export class ShapesSession {
 			sculpture.amend();
 			this.tapped = null;
 		} else {
-			const torn = rub.torn.filter((f) => sculpture.shapes.includes(f));
+			const torn = rub.torn.flatMap((f) => {
+				const i = sculpture.shapes.indexOf(f);
+				if (i < 0) return [];
+				this.hangAgain(i);
+				return sculpture.shapes[i];
+			});
 			sculpture.commit();
 			this.tapped = !moved && rubAt ? { at: now, x: rubAt.x, y: rubAt.y, left: torn } : null;
 		}
@@ -1453,7 +1476,7 @@ export class ShapesSession {
 		// Tied, it is where it was put: it does not lie down.
 		const own = brushes.style;
 		if (!own) return this.say("Take a brush that draws lines first.");
-		const s: PathStyle = { ...own, lie: undefined };
+		const s: PathStyle = { ...own, lie: undefined, hang: undefined };
 		const thing =
 			this.thingAt(id, p) ?? heapThing(standingIn(this.host.scene(), this.host.around(id)));
 		const post = thing && new Post(thing, lieOff(s) + 0.02, bandOf(s));

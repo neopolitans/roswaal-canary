@@ -233,21 +233,3 @@ export const DOC_COMMENT_COLOR = "9a76b8";
 export function commentColor(hex: string | undefined, doc = false): string {
 	return `#${hex ?? (doc ? DOC_COMMENT_COLOR : COMMENT_DEFAULT_COLOR)}`;
 }
-
-/**
- * A hex colour typed in by hand, or nothing.
- *
- * Accepts the shorthand and the leading hash, because those are what somebody
- * pastes; stores the long form without one, which is what the schema says a
- * comment's colour is.
- */
-export function readHexColor(text: string): string | undefined {
-	const hex = text.trim().replace(/^#/, "").toLowerCase();
-	if (/^[0-9a-f]{6}$/.test(hex)) return hex;
-	if (/^[0-9a-f]{3}$/.test(hex))
-		return hex
-			.split("")
-			.map((c) => c + c)
-			.join("");
-	return undefined;
-}

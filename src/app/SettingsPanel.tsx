@@ -17,6 +17,7 @@
  */
 
 import {
+	type ComponentType,
 	Fragment,
 	lazy,
 	type ReactNode,
@@ -46,6 +47,7 @@ import {
 } from "../core/schema.js";
 import { CODE_ROLES, ROLES, type Theme } from "../core/theme.js";
 import {
+	type ColourSetProps,
 	EXTENSIONS,
 	type ExtensionManifest,
 	type ExtensionPage,
@@ -54,6 +56,7 @@ import {
 	shownChoices,
 } from "../extensions/index.js";
 import { ColourSwatches } from "./ColourSwatches.jsx";
+import { PEN_WAYS, setColourPrefs, useColourPrefs, WHEELS } from "./colourPrefs.js";
 import { cx } from "./cx.js";
 import { ErrorBoundary } from "./ErrorBoundary.jsx";
 import { isChanged, type SettingValue, useExtension } from "./extensionSettings.js";
@@ -1624,6 +1627,8 @@ function ThemeSettings({ prefs, onPrefs }: SettingsPanelProps) {
 				</p>
 			)}
 
+			<ColourPickerSettings />
+
 			<h3>What a theme sets</h3>
 			<p className="settings-note">
 				Every scheme names all of these. There is no inheritance, so a palette cannot half-apply by
@@ -1644,6 +1649,44 @@ function ThemeSettings({ prefs, onPrefs }: SettingsPanelProps) {
 				background.
 			</p>
 		</Page>
+	);
+}
+
+/** The colour picker's wheel and how a Pencil drags it: the picker's own menu has both too. */
+function ColourPickerSettings() {
+	const { prefs } = useColourPrefs();
+	const choice = <T extends string>(
+		label: string,
+		all: readonly (readonly [T, string])[],
+		value: T,
+		set: (to: T) => void,
+	) => (
+		<select
+			className="tb"
+			aria-label={label}
+			value={value}
+			onChange={(e) => set(e.target.value as T)}
+		>
+			{all.map(([one, words]) => (
+				<option key={one} value={one}>
+					{words}
+				</option>
+			))}
+		</select>
+	);
+	return (
+		<Group title="Colour picker">
+			<Row label="Colour wheel" setting="colourWheel" help="Also in the picker, at its top right.">
+				{choice("Colour wheel", WHEELS, prefs.wheel, (wheel) => setColourPrefs({ wheel }))}
+			</Row>
+			<Row
+				label="Pencil"
+				setting="colourPencil"
+				help="Light is fine: press lightly to move slowly."
+			>
+				{choice("Pencil", PEN_WAYS, prefs.pen, (pen) => setColourPrefs({ pen }))}
+			</Row>
+		</Group>
 	);
 }
 
@@ -2110,6 +2153,29 @@ function ExtensionResults({ manifest, query }: { manifest: ExtensionManifest; qu
 	);
 }
 
+/** Several colours with an editor of their own, across the page; searched for by its name as a row is. */
+function ColourSetting({
+	decl,
+	load,
+	...editor
+}: ColourSetProps & {
+	decl: SettingDecl;
+	load: () => Promise<{ default: ComponentType<ColourSetProps> }>;
+}) {
+	const { query, page } = useContext(Search);
+	const Editor = useMemo(() => lazy(load), [load]);
+	if (query && !page && !matches(query, decl.title, decl.help)) return null;
+	return (
+		<div className="setting setting--colours" data-setting={decl.key}>
+			<ErrorBoundary what={decl.title}>
+				<Suspense fallback={null}>
+					<Editor {...editor} />
+				</Suspense>
+			</ErrorBoundary>
+		</div>
+	);
+}
+
 /**
  * A setting an extension declared: a switch for a boolean; for a choice,
  * buttons side by side when there are four or fewer, a dropdown when more. One
@@ -2133,10 +2199,22 @@ function DeclaredSetting({
 	onChange: (value: SettingValue, key?: string) => void;
 	onReset: () => void;
 }) {
+	if (decl.type === "colours" && decl.editor)
+		return (
+			<ColourSetting
+				decl={decl}
+				load={decl.editor}
+				values={values}
+				onSet={(next) => {
+					for (const [key, one] of Object.entries(next)) onChange(one, key);
+				}}
+			/>
+		);
 	if (decl.type === "colours")
 		return (
 			<Row label={decl.title} help={decl.help} detail={decl.detail}>
 				<ColourSwatches
+					dropper={false}
 					swatches={decl.swatches(values)}
 					onPick={(index, rgb) => {
 						for (const [key, next] of Object.entries(decl.picked(values, index, rgb)))

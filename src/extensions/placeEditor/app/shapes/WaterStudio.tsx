@@ -4,6 +4,8 @@
  */
 
 import { type ReactNode, useState } from "react";
+import { ColourSwatches } from "../../../../app/ColourSwatches.jsx";
+import { hexOfRgb, rgbOfHexText } from "../../../../app/colourMath.js";
 import { cx } from "../../../../app/cx.js";
 import { GradientEditor } from "../../../../app/GradientEditor.jsx";
 import type { WaterShape } from "../../../../core/flow/recipe.js";
@@ -86,15 +88,14 @@ export function WaterStudio({
 					end();
 				}}
 			/>
-			<label className="shapes-tick">
-				<input
-					type="color"
-					value={f.s.foam}
-					onChange={(e) => change({ foam: e.target.value })}
-					onBlur={end}
-				/>
-				<span>Foam</span>
-			</label>
+			<ColourSwatches
+				swatches={[{ label: "Foam", rgb: rgbOfHexText(f.s.foam) ?? [255, 255, 255] }]}
+				onShow={(_, rgb) => change({ foam: hexOfRgb(rgb) })}
+				onPick={(_, rgb) => {
+					change({ foam: hexOfRgb(rgb) });
+					end();
+				}}
+			/>
 			{number(CLEAR)}
 		</>
 	);

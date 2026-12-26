@@ -25,6 +25,7 @@
  * the line waits for it.
  */
 
+import { type Hanged, hangPath } from "../../../../core/flow/above.js";
 import { type Brush, type LinePoints, sizedStyle, styleOf } from "../../../../core/flow/brush.js";
 import { type Draper, draper, type Ground, grounds } from "../../../../core/flow/drape.js";
 import {
@@ -399,7 +400,7 @@ export class Drawing extends Held {
 				ground ??= this.felt(raw[0].p);
 				return ground;
 			},
-			made: (f: PathShape) => this.stands(f),
+			made: (f: PathShape) => this.stands(f, { eye: [eye[0], eye[1], eye[2]] }),
 			near: (laid: readonly PathPoint[], from: readonly PathPoint[]) =>
 				nearTo(laid, from, strayOf(style), eye),
 			learn: (rays: readonly Vec[]) => this.learn(rays, eye),
@@ -412,6 +413,10 @@ export class Drawing extends Held {
 	private readonly passed = new Map<number, Vec>();
 	private readonly posts = new Map<number, Post | null>();
 	private wound = false;
+	/** It goes round something. */
+	get isRound(): boolean {
+		return this.wound;
+	}
 	/** It began on something. */
 	private begins = false;
 
@@ -495,9 +500,9 @@ export class Drawing extends Held {
 		const found = this.roundabout(!done);
 		this.wound = !!found && found.course.turns.length > 0;
 		if (!found || !this.wound) return null;
-		return this.around(found);
+		return this.roundIt(found);
 	}
-	private around(
+	private roundIt(
 		{ f, course, post, from }: NonNullable<ReturnType<Drawing["roundabout"]>>,
 		way?: Way,
 	): PathShape | null {
@@ -505,11 +510,11 @@ export class Drawing extends Held {
 		const wound = woundOn(post, f.pts, course, { ...from, start, way }, f.s);
 		if (!wound) return null;
 		const face = wound.pts[0].n ?? f.face;
-		const s = reaching(f.s, wound.pts, wound.zones);
+		const s = heldBy(reaching(f.s, wound.pts, wound.zones), this.begins);
 		const flat = { ...f, face, pts: wound.pts, s };
 		const pts = flatIn(flat, wound.zones);
 		const parted = strandsOf({ ...flat, pts }, wound.zones, post);
-		return this.stands({ ...flat, pts, ...(parted ? { parted } : {}) });
+		return this.stands({ ...flat, pts, ...(parted ? { parted } : {}) }, { eye: from.eye as Vec });
 	}
 	/** Where it goes over one thing, in at one side and on at the other: that line as it may go by it instead. */
 	crossing(): ((way: Way) => PathShape | null) | null {
@@ -519,7 +524,7 @@ export class Drawing extends Held {
 		const { passes, from, to, turns } = found.course;
 		const [a, b] = [passes[from - 1], passes[to + 1]];
 		if (turns.length > 0 || !a || !b || a.u * b.u >= 0) return null;
-		return (way) => this.around(found, way);
+		return (way) => this.roundIt(found, way);
 	}
 	override get resting(): boolean {
 		return super.resting && !this.wound;
@@ -595,14 +600,33 @@ export class Drawing extends Held {
 			});
 	}
 
+	/** Terrain asked for under the ends of a line that may be on posts: the hand was never over that. */
+	private learnUnder(): Promise<void> | null {
+		const { raw, host } = this;
+		const { hang } = this.style;
+		if (!hang?.posts || raw.length < 2) return null;
+		const down: Vec = [0, -1, 0];
+		const asked = [raw[0], raw[raw.length - 1]].flatMap(({ p }) => {
+			const one = host.terrain(p, down, hang.reach);
+			return one
+				? [one.then((hit) => hit && this.meet(add(p, down, hit.t), unit(hit.normal)))]
+				: [];
+		});
+		if (asked.length === 0) return null;
+		return Promise.all(asked).then(
+			() => undefined,
+			() => undefined,
+		);
+	}
+
 	/** The hand let go. Answers whether the line is all there: `host.ended` says so once it is. */
 	end(): boolean {
 		this.ended = true;
 		this.feed();
-		const learnt = this.clean?.learn();
-		if (!learnt) return !this.asking;
+		const learnt = [this.clean?.learn(), this.learnUnder()].filter((one) => !!one);
+		if (learnt.length === 0) return !this.asking;
 		this.asking = true;
-		void learnt.then(() => {
+		void Promise.all(learnt).then(() => {
 			this.asking = false;
 			this.host.ended();
 		});
@@ -908,7 +932,14 @@ export class Drawing extends Held {
 			{ live: !done, width, thick, ...(on ? { lay } : {}) },
 		);
 		const wall = hanging?.wall;
-		return path && this.stands(wall ? standOff(path, wall) : path);
+		return (
+			path &&
+			this.stands(wall ? standOff(path, wall) : path, {
+				eye: [eye[0], eye[1], eye[2]],
+				seen: raw.map(({ p }) => p),
+				quick: !done,
+			})
+		);
 	}
 
 	/** What is near `at`, Terrain as the hand has met it, and the floor it is on, to be felt for. */
@@ -917,11 +948,26 @@ export class Drawing extends Held {
 		return grounds(...near, ...(this.floor === null ? [] : [floorGround(this.floor)]));
 	}
 
-	/** `f` with none of it under the floor, unless it is to be drawn in the air whatever is there. */
-	private stands(f: PathShape): PathShape {
+	/** `f` with none of it under the floor, unless it is to be drawn in the air whatever is there; and hung from what is there, where it hangs. */
+	private stands(own: PathShape, seen: Hanged = {}): PathShape {
 		const grid = this.host.grid();
-		return grid === null || this.put || this.follow === "off" ? f : stood(f, grid);
+		const free = grid === null || this.put || this.follow === "off";
+		const f = free ? own : stood(own, grid);
+		if (!f.s.hang) return f;
+		this.around ??= this.felt(this.raw[0].p);
+		const near = grid === null ? this.around : grounds(this.around, floorGround(grid));
+		const hung = hangPath(f, near, seen);
+		if (free) return hung;
+		// Level, some of it may be lower than it was drawn.
+		const up = stood(hung, grid);
+		return up === hung ? hung : hangPath(up, near);
 	}
+	private around: Ground | null = null;
+}
+
+/** `s` for a line that goes round something: that holds it, and where it began on something its start is held as well. */
+function heldBy({ hang, ...s }: PathStyle, begins: boolean): PathStyle {
+	return hang && begins ? { ...s, hang: { ...hang, by: "start" } } : s;
 }
 
 /** `places` with a hand's small shakes out of them. */

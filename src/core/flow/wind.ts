@@ -867,13 +867,24 @@ function strandPlaces(f: PathShape, words: readonly number[], k: number, back: b
 
 /**
  * `f` with `next`, a line drawn on from its end, as one line: from its start
- * where `before`. Each of its strands goes on where it was.
+ * where `before`. Each of its strands goes on where it was. `round`: `next`
+ * goes round something, and that holds the line there.
  */
-export function joinedOn(f: PathShape, next: PathShape, before: boolean): PathShape {
+export function joinedOn(
+	own: PathShape,
+	next: PathShape,
+	before: boolean,
+	round = false,
+): PathShape {
+	const { hang, ...bare } = own.s;
+	const f =
+		round && hang
+			? { ...own, s: before ? bare : { ...bare, hang: { ...hang, by: "start" as const } } }
+			: own;
 	const [a, b] = before ? [next, f] : [f, next];
 	const first = before ? [...a.pts].reverse() : a.pts;
 	const pts = [...first, ...b.pts.slice(1)];
-	const { parted: _, on: __, ...rest } = f;
+	const { parted: _, on: __, hung: ___, ...rest } = f;
 	const locks = Math.round(f.s.locks);
 	if (locks < 2) return { ...rest, pts };
 	const [one, two] = [a, b].map((g) => ({

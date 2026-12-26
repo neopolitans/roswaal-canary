@@ -19,6 +19,7 @@ import {
 } from "./brush.js";
 import {
 	type CurveStop,
+	type Hang,
 	PATH_STYLE,
 	type PathStyle,
 	readStyle,
@@ -114,6 +115,20 @@ const LOOK: readonly (readonly [file: string, key: keyof PathStyle])[] = [
 	["surface.lies", "lie"],
 	["surface.off", "off"],
 ];
+/** How it is held up: each is within `hung`. */
+const HUNG: readonly (readonly [string, keyof Hang])[] = [
+	["by", "by"],
+	["mount", "mount"],
+	["cord", "long"],
+	["vary", "vary"],
+	["overFloor", "high"],
+	["reach", "reach"],
+	["posts", "posts"],
+	["cordThickness", "thick"],
+	["mountSize", "size"],
+	["cordColour", "c"],
+	["mountColour", "m"],
+];
 /** What a curve is called in a file, and in a recipe. */
 const CURVES = [
 	["width", "width"],
@@ -151,6 +166,7 @@ const KNOWN = new Set([
 	"by",
 	...LOOK.map(([file]) => file),
 	"colours.along",
+	...HUNG.map(([file]) => `hung.${file}`),
 	"tips",
 	"model",
 	"also",
@@ -489,6 +505,18 @@ function lookIn(v: Loose, wrong: (what: string) => void): PathStyle {
 	const tips = at(v, "tips");
 	if (isObject(tips)) set("tips", tipsIn(tips), "tips");
 	else if (tips !== undefined) wrong("tips is not a list of tips");
+	const hung = at(v, "hung");
+	if (isObject(hung)) {
+		const hang: Loose = {};
+		for (const [file, key] of HUNG) {
+			if (hung[file] === undefined) continue;
+			// One that is not what it should be is left out by itself.
+			const { problem } = readStyle({ hang: { [key]: hung[file] } });
+			if (problem) wrong(`hung.${file}: ${problem}`);
+			else hang[key] = hung[file];
+		}
+		set("hang", hang, "hung");
+	} else if (hung !== undefined) wrong("hung does not say how it hangs");
 	const also = at(v, "also");
 	if (Array.isArray(also)) {
 		const layers = also.filter(isObject).map(({ also: _, ...one }) => lookIn(one, wrong));
@@ -584,6 +612,7 @@ function lookOut(s: PathStyle, out: Loose): Loose {
 	for (const [file, key] of LOOK) put(out, file, s[key]);
 	put(out, "colours.along", coloursOut(s));
 	if (s.tips) put(out, "tips", tipsOut(s.tips));
+	if (s.hang) for (const [file, key] of HUNG) put(out, `hung.${file}`, s.hang[key]);
 	const { start, end } = s.taper ?? {};
 	for (const [path, one] of [
 		["taper.start", start],

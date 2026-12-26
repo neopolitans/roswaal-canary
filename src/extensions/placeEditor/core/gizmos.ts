@@ -12,8 +12,8 @@
  * it is drawn with.
  */
 
+import { brickColorRgb } from "../../../core/rbx/brickColors.js";
 import type { RbxInstance } from "../../../core/rbx/dom.js";
-import { brickColorRgb } from "./brickColors.js";
 import { attachmentFrame, type EffectFrame } from "./effects.js";
 
 export interface SceneAttachment {

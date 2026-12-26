@@ -6,6 +6,8 @@ import {
 	brush,
 	copied,
 	dyed,
+	hung,
+	IRON,
 	layer,
 	leaning,
 	rod,
@@ -125,6 +127,7 @@ export const ROPE = [
 			tip: 0,
 			lie: "free",
 			sag: 0.14,
+			hang: hung({ by: "ends", mount: "hook", thick: 0.16, size: 0.5, c: IRON, m: "#8d8f92" }),
 			c1: "#2c3035",
 			c2: "#3a4048",
 			also: [

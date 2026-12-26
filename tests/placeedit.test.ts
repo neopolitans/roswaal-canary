@@ -94,7 +94,8 @@ describe("which properties may change", () => {
 		expect(propertyEdit(named(doc, "Lighting"), "Ambient")).toEqual({
 			stored: "Ambient",
 			kind: "color",
-			value: [128, 64, 255],
+			value: [127.5, 63.75, 255],
+			keeps: "unit",
 		});
 		expect(propertyEdit(named(doc, "Red"), "TeamColor")).toMatchObject({ kind: "brickcolor" });
 		expect(propertyEdit(named(doc, "Coins"), "Value")).toMatchObject({ kind: "int", value: -4 });

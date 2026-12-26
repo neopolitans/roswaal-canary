@@ -15,6 +15,32 @@ export interface EffectPreview {
 	keys: readonly Key[];
 }
 
+/** A colour as it is picked in Properties, for the same view to show before it is written. */
+export interface ColourPreview {
+	ids: readonly number[];
+	/** The property: "Color". */
+	property: string;
+	/** 0 to 255 a channel. */
+	rgb: readonly number[];
+	/** Its Transparency with it, where that is picked too. */
+	transparency?: number;
+}
+
+let colours: ((preview: ColourPreview | null) => void) | null = null;
+
+/** Shows `preview` in the 3D view; null, the place as it is. */
+export function previewColour(preview: ColourPreview | null): void {
+	colours?.(preview);
+}
+
+/** Hears every colour, until the function answered is called: the 3D view's. */
+export function onColourPreview(hear: (preview: ColourPreview | null) => void): () => void {
+	colours = hear;
+	return () => {
+		if (colours === hear) colours = null;
+	};
+}
+
 let listener: ((preview: EffectPreview | null) => void) | null = null;
 
 /** Shows `preview` in the 3D view; null, the place as it is. */

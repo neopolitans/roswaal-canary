@@ -28,6 +28,7 @@ import {
 	type RoswaalSetting,
 	type RoswaalValue,
 } from "../core/rbx/roswaalObjects.js";
+import { storedAs } from "./colourMath.js";
 import { grouped, type PlaceStep, type PropertyStep } from "./placeHistory.js";
 
 /** One change to one instance, as `POST /place/property` or `POST /place/attribute` takes it. */
@@ -174,6 +175,9 @@ function filled(given: readonly (number | null)[], own: readonly number[]): numb
  * are its own. A CFrame's orientation keeps its own position.
  */
 export function ownValue(value: unknown, edit: PropertyEdit): unknown {
+	// A part's Color and a light's are one row: each keeps what it can of the colour.
+	if (edit.kind === "color" && Array.isArray(value))
+		return storedAs(value as number[], edit.keeps ?? "bytes");
 	if (edit.kind === "vector" && Array.isArray(value))
 		return filled(value as (number | null)[], edit.value as number[]);
 	if (edit.kind === "cframe" && value && typeof value === "object") {

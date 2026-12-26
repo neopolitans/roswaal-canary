@@ -249,7 +249,7 @@ describe("the 3D view's keys, put to the view", () => {
 	const PLACE = [
 		"Duplicate",
 		"Group",
-		"Group in a Folder",
+		"Group as Folder",
 		"Ungroup",
 		"Undo",
 		"Redo",
@@ -419,7 +419,7 @@ describe("naming a shortcut as it is pressed", () => {
 			gestureOfKey(list, { key, code }, mods)?.say;
 		expect(press("d", "KeyD", ["ctrl"])).toBe("Duplicate");
 		expect(press("D", "KeyD", ["ctrl", "shift"])).toBeUndefined();
-		expect(press("ġ", "KeyG", ["ctrl", "alt"])).toBe("Group in a Folder");
+		expect(press("ġ", "KeyG", ["ctrl", "alt"])).toBe("Group as Folder");
 		expect(press("f", "KeyF", [])).toBe("Bring it near");
 	});
 });

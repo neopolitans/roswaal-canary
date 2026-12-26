@@ -11,7 +11,7 @@ export const PLACE = actions("place", {
 	insert: { name: "Insert", say: "Add an instance", keys: ["Ctrl+I"] },
 	ungroup: { name: "Ungroup", keys: ["Ctrl+U"] },
 	redo: { name: "Redo", keys: ["Ctrl+Shift+Z", "Ctrl+Y"], tip: "Ctrl+Y" },
-	groupFolder: { name: "Group as Folder", say: "Group in a Folder", keys: ["Ctrl+Alt+G"] },
+	groupFolder: { name: "Group as Folder", keys: ["Ctrl+Alt+G"] },
 	rename: { name: "Rename", keys: ["F2"] },
 	// A Mac's Delete key sends Backspace.
 	delete: { name: "Delete", keys: ["Del"], mac: ["Backspace", "Del"] },

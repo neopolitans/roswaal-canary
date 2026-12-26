@@ -1,5 +1,5 @@
 /**
- * Add Instance…'s picker and the row menu that opens it: a Roswaal class is one
+ * Insert…'s picker and the row menu that opens it: a Roswaal class is one
  * of the picker's choices where it is offered, and nowhere an entry of the
  * menu.
  *
@@ -25,7 +25,7 @@ import { classGroup } from "../src/core/roblox.js";
 
 const engineOnly = (parent: string) => addableClasses().filter((c) => !parentProblem(c, parent));
 
-describe("what Add Instance… lists", () => {
+describe("what Insert… lists", () => {
 	it("holds a Roswaal class under each class it is offered under, with the preference on", () => {
 		// A parent is named by its class, or by its Roswaal class where it is a Roswaal object (a Folder).
 		for (const known of Object.values(ROSWAAL_CLASSES))
@@ -198,18 +198,18 @@ describe("a row's menu", () => {
 			.flat()
 			.map((entry) => entry.label);
 
-	it("adds through Add Instance… alone: no entry for a Roswaal class", () => {
+	it("adds through Insert… alone: no entry for a Roswaal class", () => {
 		expect(labels(true)).toEqual([
-			"Add Instance…",
+			"Insert…",
 			"Pin in a window",
 			"Rename",
 			"Duplicate",
-			"Duplicate in place",
-			"Tiled duplicates…",
+			"Duplicate in Place",
+			"Tile…",
 			"Hierarchy",
 			"Group",
 			"Group as Folder",
-			"Insert model…",
+			"Insert Model…",
 			"Isolate",
 			"Edit as RBXM",
 			"Save as RBXM…",
@@ -217,15 +217,15 @@ describe("a row's menu", () => {
 			"Delete",
 		]);
 		expect(labels(false)).toEqual([
-			"Add Instance…",
+			"Insert…",
 			"Rename",
 			"Duplicate",
-			"Duplicate in place",
-			"Tiled duplicates…",
+			"Duplicate in Place",
+			"Tile…",
 			"Hierarchy",
 			"Group",
 			"Group as Folder",
-			"Insert model…",
+			"Insert Model…",
 			"Isolate",
 			"Edit as RBXM",
 			"Save as RBXM…",
@@ -245,7 +245,7 @@ describe("a row's menu", () => {
 		]);
 	});
 
-	it("has Rename between Add Instance… and Duplicate, for a screen with no F2", () => {
+	it("has Rename between Insert… and Duplicate, for a screen with no F2", () => {
 		for (const canPin of [true, false]) {
 			const first = rowMenu(canPin, false)[0].flatMap((entry) =>
 				"action" in entry ? [entry] : [],

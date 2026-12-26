@@ -49,7 +49,7 @@ export function controlsPage(): DocPage {
 								rows: [
 									[
 										"`Shift` + `Space`, `F1`",
-										"Find an action: say what you want to do, and press Enter. **Keys** in Settings changes this and every other key",
+										"Find an Action: say what you want to do, and press Enter. **Keys** in Settings changes this and every other key",
 									],
 									["`Ctrl` + `Z`", "Undo"],
 									["`Ctrl` + `Shift` + `Z`, `Ctrl` + `Y`", "Redo"],

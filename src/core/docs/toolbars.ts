@@ -1482,19 +1482,19 @@ export const EDITOR_BAR: ToolbarSpec = {
 				{ t: "divider" },
 				{
 					t: "button",
-					text: "Compile project",
+					text: "Compile Project",
 					narrowIcon: "build",
 					collapsible: true,
-					name: "Compile project",
+					name: "Compile Project",
 					what: "Compiles every graph and node map in the project.",
 				},
 				{
 					t: "button",
-					text: "Compile script",
+					text: "Compile Script",
 					icon: "build",
 					collapsible: true,
 					primary: true,
-					name: "Compile script",
+					name: "Compile Script",
 					what:
 						"Compiles the open graph alone — `Ctrl` + `S`. With a node map open it is " +
 						"**Write project file**.",
@@ -1661,7 +1661,7 @@ export const GRAPH_SETTINGS: ToolbarSpec = {
 export const MAP_BAR: ToolbarSpec = {
 	id: "map-bar",
 	title: "With a node map open",
-	summary: "The map's tab, its tools, and Write project file where Compile script would be.",
+	summary: "The map's tab, its tools, and Write project file where Compile Script would be.",
 	chrome: "float",
 	groups: [
 		{
@@ -1710,7 +1710,7 @@ export const MAP_BAR: ToolbarSpec = {
 			items: [
 				{ t: "popout", text: "Manual" },
 				{ t: "divider" },
-				{ t: "button", text: "Compile project" },
+				{ t: "button", text: "Compile Project" },
 				{
 					t: "button",
 					text: "Write project file",
@@ -1991,21 +1991,21 @@ export const EDITOR_BAR_BROWSER: ToolbarSpec = {
 				{ t: "divider" },
 				{
 					t: "button",
-					text: "Compile project",
+					text: "Compile Project",
 					narrowIcon: "build",
 					collapsible: true,
-					name: "Compile project",
+					name: "Compile Project",
 					what:
 						"Compiles every graph and node map. The generated `.luau` appears in the " +
 						"tree beside each graph, to read or copy out.",
 				},
 				{
 					t: "button",
-					text: "Compile script",
+					text: "Compile Script",
 					icon: "build",
 					collapsible: true,
 					primary: true,
-					...as(EDITOR_BAR, "Compile script"),
+					...as(EDITOR_BAR, "Compile Script"),
 				},
 			],
 		},
@@ -2396,7 +2396,7 @@ export const EDITOR_BAR_TABLET: ToolbarSpec = {
 					t: "icon",
 					icon: "build",
 					primary: true,
-					...as(EDITOR_BAR_BROWSER, "Compile script", "Held upright, it is its icon."),
+					...as(EDITOR_BAR_BROWSER, "Compile Script", "Held upright, it is its icon."),
 				},
 			],
 		},
@@ -2416,8 +2416,8 @@ export const EDITOR_BAR_TABLET: ToolbarSpec = {
 					name: "More",
 					where: "the last icon on the row",
 					what:
-						"The rest of the row: **Manual | Dynamic**, **Compile project**, **Refresh**, " +
-						"**New graph**, **New node map** and **Settings**.",
+						"The rest of the row: **Manual | Dynamic**, **Compile Project**, **Refresh**, " +
+						"**New Graph**, **New Node Map** and **Settings**.",
 				},
 			],
 		},
@@ -2430,7 +2430,7 @@ export const EDITOR_BAR_PHONE: ToolbarSpec = {
 	device: "phone",
 	title: "The editor's top row, on a phone",
 	summary:
-		"The mark, the open graph's tab, Analysis, Compile script and More. The Project and Inspector " +
+		"The mark, the open graph's tab, Analysis, Compile Script and More. The Project and Inspector " +
 		"buttons are on the bar along the bottom.",
 	chrome: "float",
 	groups: [
@@ -2482,7 +2482,7 @@ export const EDITOR_BAR_PHONE: ToolbarSpec = {
 					t: "icon",
 					icon: "build",
 					primary: true,
-					...as(EDITOR_BAR_BROWSER, "Compile script", "As its icon."),
+					...as(EDITOR_BAR_BROWSER, "Compile Script", "As its icon."),
 				},
 			],
 		},
@@ -2523,9 +2523,9 @@ export const MORE_MENU_PHONE: ToolbarSpec = {
 				},
 				{
 					t: "button",
-					text: "Compile project",
+					text: "Compile Project",
 					icon: "build",
-					...as(EDITOR_BAR_BROWSER, "Compile project"),
+					...as(EDITOR_BAR_BROWSER, "Compile Project"),
 				},
 			],
 		},
@@ -2580,18 +2580,18 @@ export const MORE_MENU_PHONE: ToolbarSpec = {
 				{ t: "button", text: "Refresh", icon: "refresh", ...as(EDITOR_BAR_BROWSER, "Refresh") },
 				{
 					t: "button",
-					text: "New graph",
+					text: "New Graph",
 					icon: "newFile",
-					name: "New graph",
+					name: "New Graph",
 					what:
 						"A new `.nodescript`: one Script, LocalScript or ModuleScript, in the folder you " +
 						"last chose in the Project panel.",
 				},
 				{
 					t: "button",
-					text: "New node map",
+					text: "New Node Map",
 					icon: "map",
-					name: "New node map",
+					name: "New Node Map",
 					what:
 						"A new map of where things live in the DataModel, in the folder you last chose. " +
 						"See [Rojo projects and node maps](rojo-projects).",
@@ -2971,7 +2971,7 @@ export const PROJECT_TREE_WALLY: ToolbarSpec = {
 	groups: [
 		{
 			items: [
-				{ t: "treeSection", text: "Graphs", count: 4, add: "New graph" },
+				{ t: "treeSection", text: "Graphs", count: 4, add: "New Graph" },
 				{
 					t: "treeRow",
 					label: "ReplicatedStorage",
@@ -2985,8 +2985,8 @@ export const PROJECT_TREE_WALLY: ToolbarSpec = {
 					t: "treeSection",
 					text: "Node maps",
 					count: 1,
-					add: "New node map",
-					name: "New node map",
+					add: "New Node Map",
+					name: "New Node Map",
 					what: "On the Node maps heading: a new node map at the top of the graphs.",
 				},
 				{ t: "treeRow", label: "Game", depth: 0, icon: "map", tone: "nodemap" },
@@ -3081,7 +3081,7 @@ export const PROJECT_TREE_NEW: ToolbarSpec = {
 	groups: [
 		{
 			items: [
-				{ t: "treeSection", text: "Graphs", count: 1, add: "New graph" },
+				{ t: "treeSection", text: "Graphs", count: 1, add: "New Graph" },
 				{
 					t: "treeRow",
 					label: "ServerScriptService",
@@ -3100,7 +3100,7 @@ export const PROJECT_TREE_NEW: ToolbarSpec = {
 					tone: "tree-folder-plain",
 					hover: true,
 					actions: ["newFile", "newFolder"],
-					name: "New graph and New folder",
+					name: "New Graph and New Folder",
 					what: "On the graph or folder you point at: a new graph, or a new folder, in that folder. The folder stays open or shut as it was.",
 				},
 				{ t: "treeRow", label: "Main", depth: 2, icon: "document", tone: "nodescript" },

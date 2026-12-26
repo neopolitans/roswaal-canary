@@ -187,10 +187,10 @@ describe("rows under Graphs", () => {
 
 	it("offer New graph and New folder on a graph and on a folder, and no New node map", () => {
 		const html = render();
-		expect(html).toContain('aria-label="New folder beside Remotes"');
-		expect(html).toContain('aria-label="New graph by Remotes"');
-		expect(html).toContain('aria-label="New folder in Tank"');
-		expect(html).not.toContain('aria-label="New node map in');
+		expect(html).toContain('aria-label="New Folder beside Remotes"');
+		expect(html).toContain('aria-label="New Graph by Remotes"');
+		expect(html).toContain('aria-label="New Folder in Tank"');
+		expect(html).not.toContain('aria-label="New Node Map in');
 	});
 
 	it("are yellow where no map syncs them, and not where a folder only passes through", () => {

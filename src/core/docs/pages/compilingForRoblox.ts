@@ -68,8 +68,8 @@ export function compilingForRobloxPage(): DocPage {
 				t: "table",
 				head: ["", "What it compiles"],
 				rows: [
-					["**Compile script**, or `Ctrl` + `S`", "The open graph"],
-					["**Compile project**", "Every graph, then every node map"],
+					["**Compile Script**, or `Ctrl` + `S`", "The open graph"],
+					["**Compile Project**", "Every graph, then every node map"],
 					[
 						"**Compile: Dynamic**",
 						"Each graph as you edit it, and each graph whose file changes on disk, such as after a `git pull`",

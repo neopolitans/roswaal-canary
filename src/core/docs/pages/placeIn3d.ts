@@ -229,8 +229,8 @@ export function placeEditorMovingPage(): DocPage {
 						"Add Part",
 						"Adds a Part in the picked instance the press was on, resting where you pressed, and picks it. With several picked, in the one pressed on",
 					],
-					["Add Instance…", "Opens the class picker for that instance"],
-					["Insert model…", "Puts a `.rbxm` or `.rbxmx` file in that instance, where you pressed"],
+					["Insert…", "Opens the class picker for that instance"],
+					["Insert Model…", "Puts a `.rbxm` or `.rbxmx` file in that instance, where you pressed"],
 					[
 						"Copy as JSON",
 						"Copies it as JSON, to paste into Roblox Studio's Explorer. See [Editing a place](editing-a-place)",
@@ -241,11 +241,8 @@ export function placeEditorMovingPage(): DocPage {
 						"Duplicate",
 						"Copies everything picked to the nearest clear space above it, and picks the copies. One step to undo",
 					],
-					["Duplicate in place", "The same, exactly where it is"],
-					[
-						"Tiled duplicates…",
-						"Copies in a line, a grid, stairs or a ring. See **Tiled duplicates** below",
-					],
+					["Duplicate in Place", "The same, exactly where it is"],
+					["Tile…", "Copies in a line, a grid, stairs or a ring. See **Tile** below"],
 					[
 						"Hierarchy",
 						"Picks something else in place of what is picked: **Select Children**, **Select All Descendants**, **Select Parent** or **Select All Ancestors**. See [Editing a place](editing-a-place)",
@@ -279,15 +276,15 @@ export function placeEditorMovingPage(): DocPage {
 				head: ["Entry", "What it does"],
 				rows: [
 					["Add Part", "Adds a Part"],
-					["Add Instance…", "Opens the class picker for Workspace"],
-					["Insert model…", "Puts a `.rbxm` or `.rbxmx` file in Workspace"],
+					["Insert…", "Opens the class picker for Workspace"],
+					["Insert Model…", "Puts a `.rbxm` or `.rbxmx` file in Workspace"],
 				],
 			},
-			{ t: "h", level: 2, text: "Tiled duplicates" },
+			{ t: "h", level: 2, text: "Tile" },
 			{
 				t: "p",
 				text:
-					"**Tiled duplicates…** in the menu, or its button over the bar, shows the copies, tinted " +
+					"**Tile…** in the menu, or **Tile** over the bar, shows the copies, tinted " +
 					"and outlined, before they are made. Drag an arrow for more of them and the ball for the gap, " +
 					"or press a number to type it. **Make**, or `Enter`, makes them; **Cancel**, or " +
 					"`Esc`, changes nothing.",
@@ -345,7 +342,7 @@ export function placeEditorMovingPage(): DocPage {
 						"Press an end of the axes: the view goes flat, with a grid behind the piece, so its edges can be read against the lines",
 					],
 					[
-						"Tiled duplicates",
+						"Tile",
 						"**Isolate** over the numbers shows the piece and its copies alone, each in its cell",
 					],
 					["Save as RBXM", "Saves what is shown"],
@@ -440,7 +437,7 @@ export function placeEditorEditingPage(): DocPage {
 					],
 					[
 						"Resize a part",
-						"Scale: drag a ball. `Ctrl`, or **Both sides** in the bar, moves both sides",
+						"Scale: drag a ball. `Ctrl`, or **Both Sides** in the bar, moves both sides",
 					],
 					[
 						"Scale a model, or several things",
@@ -464,7 +461,7 @@ export function placeEditorEditingPage(): DocPage {
 					],
 					[
 						"Add a part in front of the camera",
-						"`Ctrl` + `I`, `Cmd` + `I` on a Mac: Add Instance… under what is picked, or Workspace",
+						"`Ctrl` + `I`, `Cmd` + `I` on a Mac: Insert… under what is picked, or Workspace",
 					],
 					["Take a drag back", "`Ctrl` + `Z`"],
 					[
@@ -663,7 +660,7 @@ export function placeEditorRenderingPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"**Stats overlay**, at the top of Renderer or `Shift` + `F2`, shows the frame, the GPU's " +
+					"**Stats Overlay**, at the top of Renderer or `Shift` + `F2`, shows the frame, the GPU's " +
 					"stages and what was drawn again in the view's corner as you fly. **Record** logs them " +
 					"four times a second for up to 10 minutes, to download as JSON and CSV. Its row of " +
 					"buttons switches the view: **Final**, **Light** (the Lighting heatmap), **Sky**, " +

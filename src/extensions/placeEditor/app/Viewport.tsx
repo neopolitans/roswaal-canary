@@ -560,7 +560,7 @@ function AddMenu({
 							run: () => insert("Part"),
 						},
 						{
-							label: "Add Instance…",
+							label: "Insert…",
 							icon: "plus",
 							title: "Pick a class to add, where you pressed",
 							run: () => insert(),
@@ -570,7 +570,7 @@ function AddMenu({
 				{
 					entries: [
 						{
-							label: "Insert model…",
+							label: "Insert Model…",
 							icon: "folderOpen",
 							title: "A .rbxm or .rbxmx file, where you pressed",
 							run: () => onInsertModel(menu.aim),
@@ -588,7 +588,7 @@ function AddMenu({
  * where a press kept what was picked. Copy as JSON writes within the tap
  * that chose it, as Safari asks.
  *
- * After Properties, the menu on empty space's Add Part, Add Instance… and Insert
+ * After Properties, the menu on empty space's Add Part, Insert… and Insert
  * model…, adding in the picked instance the press was on (`menu.under`),
  * where the press was. DataModel's tree adds them, asking to turn on Enable
  * Place Editing where it is off, and picks what it made.
@@ -1251,7 +1251,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				{state.tool === "scale" && state.editable && (
 					<Tile
 						icon="vpBothSides"
-						label="Both sides"
+						label="Both Sides"
 						title={`Scale moves both sides at once${ifKeyed(", as Ctrl does")}`}
 						on={state.scaleBoth}
 						aria-pressed={state.scaleBoth}
@@ -1371,7 +1371,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				/>
 				<Tile
 					icon="fit"
-					label="Fit all"
+					label="Fit All"
 					title={hint("Frame the whole place", VIEW.fit)}
 					onClick={() => controller.fitAll()}
 				/>
@@ -3919,7 +3919,7 @@ export function RenderPanel({
 						<>
 							<div className="place-group">
 								<RenderToolSwitch
-									label="Stats overlay"
+									label="Stats Overlay"
 									on={statsOverlay}
 									onChange={(on) => controller.setStatsOverlay(on)}
 								/>

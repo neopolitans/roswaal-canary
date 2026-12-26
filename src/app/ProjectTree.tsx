@@ -419,7 +419,7 @@ export const ProjectTree = memo(function ProjectTree({
 	// Whether a new graph or map can go here at all.
 	//
 	// Only under `sourceDir`. The tree also shows the compiled output, and
-	// offering "New graph" inside a folder Roswaal regenerates would be offering
+	// offering "New Graph" inside a folder Roswaal regenerates would be offering
 	// to write a file the next compile deletes.
 	/**
 	 * Graphs and folders under Graphs whose Luau no node map syncs: written,
@@ -788,7 +788,7 @@ export const ProjectTree = memo(function ProjectTree({
 										type="button"
 										className="tb pane-add pane-add-icon"
 										title="A new folder at the graphs' own root"
-										aria-label="New folder"
+										aria-label="New Folder"
 										onClick={() => onNewFolder(sourceDir)}
 									>
 										<Icon name="newFolder" size={14} />
@@ -796,14 +796,14 @@ export const ProjectTree = memo(function ProjectTree({
 								)}
 								{id === "graphs" && sourceDir !== "" && !menuNews && (
 									<AddButton
-										label="New graph"
+										label="New Graph"
 										title="A new graph at the graphs' own root"
 										onClick={() => onNewGraph(sourceDir)}
 									/>
 								)}
 								{id === "maps" && sourceDir !== "" && !menuNews && (
 									<AddButton
-										label="New node map"
+										label="New Node Map"
 										title="A new node map at the graphs' own root"
 										onClick={() => onNewMap(sourceDir)}
 									/>
@@ -1138,13 +1138,13 @@ export const ProjectTree = memo(function ProjectTree({
 									className="tb icon-only"
 									title={
 										isDir && !entry.script
-											? `New graph in ${entry.name}`
-											: `New graph by ${shownName(entry)}`
+											? `New Graph in ${entry.name}`
+											: `New Graph by ${shownName(entry)}`
 									}
 									aria-label={
 										isDir && !entry.script
-											? `New graph in ${entry.name}`
-											: `New graph by ${shownName(entry)}`
+											? `New Graph in ${entry.name}`
+											: `New Graph by ${shownName(entry)}`
 									}
 									onClick={() => runTreeAction("newGraph", entry)}
 								>
@@ -1154,10 +1154,10 @@ export const ProjectTree = memo(function ProjectTree({
 									type="button"
 									className="tb icon-only"
 									title={
-										isDir ? `New folder in ${entry.name}` : `New folder beside ${shownName(entry)}`
+										isDir ? `New Folder in ${entry.name}` : `New folder beside ${shownName(entry)}`
 									}
 									aria-label={
-										isDir ? `New folder in ${entry.name}` : `New folder beside ${shownName(entry)}`
+										isDir ? `New Folder in ${entry.name}` : `New folder beside ${shownName(entry)}`
 									}
 									onClick={() => runTreeAction("newFolder", entry)}
 								>
@@ -1378,7 +1378,7 @@ const SECTIONS: readonly Section[] = [
 
 /** What an empty heading says. */
 const EMPTY_NOTE: Partial<Record<Section["id"], string>> = {
-	graphs: "No graphs yet. New graph makes one.",
+	graphs: "No graphs yet. New Graph makes one.",
 	place: "No place file.",
 	maps: "No node maps.",
 	packages: "No packages yet. Add one with Add.",

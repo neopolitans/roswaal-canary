@@ -35,11 +35,11 @@ export function projectPanelPage(): DocPage {
 				rows: [
 					[
 						"**Graphs**",
-						"Your graphs, from the services down. The folder they live in is a setting, Settings › Compiling › Graphs folder, so it is not a row. **New graph** makes one at the top",
+						"Your graphs, from the services down. The folder they live in is a setting, Settings › Compiling › Graphs folder, so it is not a row. **New Graph** makes one at the top",
 					],
 					[
 						"**Node maps**",
-						"Where your files land in your place. A map's row shows the project file it writes, green when written as the map has it, and **Serving** on the one `rojo serve` reads; **Serve** on another swaps it in. Unfold a map for what it syncs; a row opens the map there. **clash** marks two maps writing one file, and neither writes it. **New node map** makes one at the top",
+						"Where your files land in your place. A map's row shows the project file it writes, green when written as the map has it, and **Serving** on the one `rojo serve` reads; **Serve** on another swaps it in. Unfold a map for what it syncs; a row opens the map there. **clash** marks two maps writing one file, and neither writes it. **New Node Map** makes one at the top",
 					],
 					[
 						"**Packages**",
@@ -97,12 +97,12 @@ export function projectPanelPage(): DocPage {
 				t: "p",
 				text:
 					"Point at a graph or a folder under Graphs and two buttons appear at its right: " +
-					"**New graph** and **New folder**. On a folder they make one inside it. On a graph, " +
-					"New graph asks whether inside it, as its child, or beside it, and New folder goes " +
+					"**New Graph** and **New Folder**. On a folder they make one inside it. On a graph, " +
+					"New Graph asks whether inside it, as its child, or beside it, and New Folder goes " +
 					"beside it. Pressing one leaves the folder open or shut as it was. On a touch screen " +
-					"they show on the row you tap. New graph, New node map and New folder list the graphs' " +
+					"they show on the row you tap. New Graph, New Node Map and New Folder list the graphs' " +
 					"folders under the name, starting where you were: go into another to make it there, " +
-					"or press **New folder** in the list to make one first.",
+					"or press **New Folder** in the list to make one first.",
 			},
 			{
 				t: "p",
@@ -119,11 +119,11 @@ export function projectPanelPage(): DocPage {
 				rows: [
 					[
 						"A folder or a file",
-						"**New graph here** and **New node map here** under Graphs, **New folder**, **Show in file manager**, **Rename** and **Delete**",
+						"**New Graph here** and **New Node Map here** under Graphs, **New Folder**, **Show in file manager**, **Rename** and **Delete**",
 					],
 					[
 						"A graph",
-						"**New graph…**, which asks where: inside it, as its child, or beside it in its folder. **Open Luau** opens the Luau it compiles to, read-only, and **Show Luau in file manager** finds it",
+						"**New Graph…**, which asks where: inside it, as its child, or beside it in its folder. **Open Luau** opens the Luau it compiles to, read-only, and **Show Luau in file manager** finds it",
 					],
 					[
 						"A `.luau` you wrote",
@@ -140,7 +140,7 @@ export function projectPanelPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"**New graph…** on a graph puts the new one inside it, unless you choose Beside. " +
+					"**New Graph…** on a graph puts the new one inside it, unless you choose Beside. " +
 					"The first child makes the graph its folder's `init.nodescript`, so " +
 					"`Greeter.nodescript` becomes `Greeter/init.nodescript`, and puts the child " +
 					"beside it. It compiles to `Greeter/init.luau`, as Rojo makes a folder holding an " +

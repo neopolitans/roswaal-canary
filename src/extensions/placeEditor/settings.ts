@@ -698,7 +698,7 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 		settings: [
 			{
 				key: "fitTerrain",
-				title: "Fit all includes Terrain",
+				title: "Fit All includes Terrain",
 				help: "Off, it frames your parts alone.",
 				type: "boolean",
 				default: true,

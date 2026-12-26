@@ -867,7 +867,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 		}
 		const answer = await ask({
 			kind: "form",
-			title: "New project",
+			title: "New Project",
 			message:
 				"Rojo's three folders and a Main graph that prints Hello world, compiled and ready. " +
 				(inBrowser
@@ -974,7 +974,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 	/**
 	 * Where a new document lands, and how the dialog says so.
 	 *
-	 * A "New graph" button that silently drops the file into a folder you
+	 * A "New Graph" button that silently drops the file into a folder you
 	 * clicked ten minutes ago is worse than one that always uses the root, so
 	 * the destination goes in the dialog's label. Then there is no state to
 	 * remember and no surprise to undo.
@@ -1026,7 +1026,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 			const folder = folderList(dir, chosen, true);
 			const name = await ask({
 				kind: "prompt",
-				title: "New graph",
+				title: "New Graph",
 				label: "Name",
 				hint: `Created in ${dir}`,
 				warn: project ? unsyncedWarning(project.tree, dir) : undefined,
@@ -1063,7 +1063,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 			const besideDir = folderOf(own);
 			const answer = await ask({
 				kind: "form",
-				title: "New graph",
+				title: "New Graph",
 				subtitle: own.split("/").slice(-3).join(" › "),
 				message: "",
 				fields: [
@@ -1127,7 +1127,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 			const folder = folderList(dir, chosen, false);
 			const name = await ask({
 				kind: "prompt",
-				title: "New node map",
+				title: "New Node Map",
 				label: "Name",
 				hint: `Created in ${dir}`,
 				value: "Tree",
@@ -1432,7 +1432,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 			const folder = among ? folderList(parentDir, chosen, true) : undefined;
 			const name = await ask({
 				kind: "prompt",
-				title: "New folder",
+				title: "New Folder",
 				label: "Name",
 				hint: `Created in ${parentDir || "the project root"}`,
 				warn: project ? unsyncedWarning(project.tree, parentDir) : undefined,

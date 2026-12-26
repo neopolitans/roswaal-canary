@@ -37,7 +37,7 @@ describe("what the mark's menu holds", () => {
 	it.each(["editor", "designer", "docs"] as const)("is the same in %s, its own ticked", (page) => {
 		const sections = shownSections(markSections(page, actions()));
 		expect(sections.map((s) => [s.label, s.entries.map((e) => e.label)])).toEqual([
-			[undefined, ["Projects…", "New project…"]],
+			[undefined, ["Projects…", "New Project…"]],
 			["Windows", ["Editor", "Node Design", "Docs"]],
 			[undefined, ["Settings"]],
 		]);

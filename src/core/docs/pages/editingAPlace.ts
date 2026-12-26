@@ -197,12 +197,12 @@ export function editingAPlacePage(): DocPage {
 				head: ["Change", "What happens"],
 				rows: [
 					[
-						"Add Instance…",
+						"Insert…",
 						"Pick a class. The new instance is named after it and starts with that class's defaults. With the place's 3D view open, a part or a Model goes in front of the camera",
 					],
 					[
 						"`Ctrl` + `I`, `Cmd` + `I` on a Mac",
-						"Add Instance… under the instance picked, or Workspace with none picked, from DataModel or the 3D view. A part or a Model goes in front of the camera, on a part or Terrain if one is near, kept to the Move snap",
+						"Insert… under the instance picked, or Workspace with none picked, from DataModel or the 3D view. A part or a Model goes in front of the camera, on a part or Terrain if one is near, kept to the Move snap",
 					],
 					[
 						"Rename",
@@ -212,7 +212,7 @@ export function editingAPlacePage(): DocPage {
 						"Duplicate",
 						"A copy of it, or of every one picked, as one step to undo. In Workspace it goes to the nearest clear space straight above the original, within 10 studs, or else on top of it, kept to the Move snap. It has new ids, and references inside it point into it. `Ctrl` + `D`, `Cmd` + `D` on a Mac",
 					],
-					["Duplicate in place", "The same, exactly where the original is"],
+					["Duplicate in Place", "The same, exactly where the original is"],
 					[
 						"Hierarchy › Select Children",
 						"Picks everything directly inside the instance, or inside every one picked, in place of what was picked. All four Hierarchy entries work with editing off",
@@ -236,7 +236,7 @@ export function editingAPlacePage(): DocPage {
 						"For Models and Folders: what is in each comes out, and it is removed. What pointed at it points at nothing. `Ctrl` + `U`, `Cmd` + `U` on a Mac",
 					],
 					[
-						"Insert model…",
+						"Insert Model…",
 						"Puts a `.rbxm` or `.rbxmx` in the instance. Dragging the file onto its row does the same, and onto the 3D view puts it in Workspace. In Workspace it goes in front of the camera, moved by whole studs; anywhere else it stays where the file has it. Several instances at the file's top come in a Folder",
 					],
 					[
@@ -283,7 +283,7 @@ export function editingAPlacePage(): DocPage {
 				text:
 					"On by default, and turned off under **Settings → Experimental → Roswaal objects**. A " +
 					"Roswaal object is an effect Roblox has no class for, such as **SSREffect** or " +
-					"**SketchbookEffect**. In the place file it is a Folder tagged `RoswaalInstance`, so the place opens anywhere, and it is kept as a Folder. Add one with **Add Instance…** on Lighting, under " +
+					"**SketchbookEffect**. In the place file it is a Folder tagged `RoswaalInstance`, so the place opens anywhere, and it is kept as a Folder. Add one with **Insert…** on Lighting, under " +
 					"Lighting and sky, and a **SketchbookStyle** on a part, a Model or clouds. " +
 					"[Roswaal objects](roswaal-objects) has each, its settings, and how a script reads one.",
 			},

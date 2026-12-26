@@ -1,5 +1,5 @@
 /**
- * Insert Object, as Studio's Ctrl+I (Cmd+I on a Mac): Add Instance… under the
+ * Insert Object, as Studio's Ctrl+I (Cmd+I on a Mac): Insert… under the
  * instance picked or Workspace, from DataModel or the 3D view, a part put in
  * front of the camera as one step to undo.
  */
@@ -189,7 +189,7 @@ describe("the spot in front of the camera", () => {
 });
 
 describe("an Insert Object add", () => {
-	it("sends where the part goes with the add Add Instance… sends, a Roswaal object nowhere", () => {
+	it("sends where the part goes with the add Insert… sends, a Roswaal object nowhere", () => {
 		const change = numberedChange(
 			addChange(4, "Part", "Workspace", false, undefined, [1, 2, 3]),
 			true,
@@ -347,7 +347,7 @@ describe("Insert Object before DataModel has read the place", () => {
 	});
 });
 
-describe("Add Instance… from a row's menu", () => {
+describe("Insert… from a row's menu", () => {
 	it("asks the open 3D view where a part or a Model goes, at its size", async () => {
 		const asked: number[][] = [];
 		const view = async (size: readonly number[]) => {

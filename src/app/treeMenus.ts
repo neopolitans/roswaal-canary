@@ -124,10 +124,10 @@ export function fileMenu(
 			(ctx.holdsGraphs || Boolean(entry.script)) && {
 				action: "newGraph",
 				// On a graph it asks: inside it, as its child, or beside it.
-				label: entry.script || entry.kind === "nodescript" ? "New graph…" : "New graph here",
+				label: entry.script || entry.kind === "nodescript" ? "New Graph…" : "New Graph here",
 				icon: "newFile",
 			},
-			ctx.holdsGraphs && { action: "newMap", label: "New node map here", icon: "map" },
+			ctx.holdsGraphs && { action: "newMap", label: "New Node Map here", icon: "map" },
 			ctx.canImport &&
 				entry.kind === "luau" &&
 				!entry.generatedFrom &&
@@ -148,7 +148,7 @@ export function fileMenu(
 							: "Import folder as graphs",
 					icon: "graph",
 				},
-			{ action: "newFolder", label: "New folder", icon: "newFolder" },
+			{ action: "newFolder", label: "New Folder", icon: "newFolder" },
 		]),
 		present([
 			ctx.canServe === true && { action: "serveMap", label: "Serve this map", icon: "map" },

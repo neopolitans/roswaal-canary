@@ -620,8 +620,8 @@ export function IntroPanel(props: IntroPanelProps) {
 							<button
 								type="button"
 								className="tb with-icon intro-new"
-								title="New project…"
-								aria-label="New project…"
+								title="New Project…"
+								aria-label="New Project…"
 								onClick={props.onNew}
 							>
 								<Icon name="plus" size={16} />

@@ -91,14 +91,14 @@ export const DUPLICATE_ENTRY: InstanceActionEntry = {
 };
 /** Studio's Duplicate: the copy is where the original is. */
 export const DUPLICATE_IN_PLACE_ENTRY: InstanceActionEntry = {
-	label: "Duplicate in place",
+	label: "Duplicate in Place",
 	icon: "duplicate",
 	action: "duplicateInPlace",
 	title: "A copy exactly where it is",
 };
 /** Copies as a line, a grid, stairs or a ring, tried in the 3D view first: see `placeTile.ts`. */
 export const TILE_ENTRY: InstanceActionEntry = {
-	label: "Tiled duplicates…",
+	label: "Tile…",
 	icon: "tile",
 	action: "tile",
 	title: "Copies in a line, a grid, stairs or a ring",
@@ -164,14 +164,14 @@ export const ISOLATE_ENTRY: InstanceActionEntry = {
 };
 /** What is picked was made in Shapes: taken up there again. See `placeShapeAsk.ts`. */
 export const EDIT_SHAPE_ENTRY: InstanceActionEntry = {
-	label: "Edit shape",
+	label: "Edit Shape",
 	icon: "shapes",
 	action: "editShape",
 	title: "Change it in Sculpt",
 };
 /** What is picked laid along the lines of a new brush, in Shapes. */
 export const BRUSH_TIP_ENTRY: InstanceActionEntry = {
-	label: "Use as brush tip",
+	label: "Use as Brush Tip",
 	icon: "shapesBrush",
 	action: "brushTip",
 	title: "Draw lines of it in Sculpt",

@@ -21,9 +21,9 @@ export const PLACE = actions("place", {
 		keys: ["Ctrl+S"],
 	},
 	insert: {
-		name: "Add Instance",
+		name: "Insert",
 		icon: "plus",
-		words: ["Insert", "Add an instance", "Add Child", "new", "part", "class", "object"],
+		words: ["Add Instance", "Add an instance", "Add Child", "new", "part", "class", "object"],
 		keys: ["Ctrl+I"],
 	},
 	ungroup: {
@@ -105,7 +105,7 @@ export const VIEW = actions("place", {
 	},
 	fit: {
 		also: ["sculpt", "sketch"],
-		name: "Fit all",
+		name: "Fit All",
 		icon: "fit",
 		words: ["Frame the whole place", "Show everything", "see it all", "zoom out"],
 		keys: ["Home"],
@@ -125,7 +125,7 @@ export const VIEW = actions("place", {
 		loose: ["alt", "shift"],
 	},
 	stats: {
-		name: "Stats overlay",
+		name: "Stats Overlay",
 		icon: "vpPerformance",
 		words: ["fps", "frame rate", "speed", "lag"],
 		keys: ["Shift+F2"],

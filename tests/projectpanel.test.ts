@@ -181,9 +181,8 @@ describe("rows under Graphs", () => {
 			...(e.children ? { children: mapped(e.children) } : {}),
 		}));
 	const rowClass = (html: string, path: string) =>
-		html.match(
-			new RegExp(`<div class="([^"]*)"[^>]*data-entry="${escapeRegExp(path)}"`),
-		)?.[1] ?? "";
+		html.match(new RegExp(`<div class="([^"]*)"[^>]*data-entry="${escapeRegExp(path)}"`))?.[1] ??
+		"";
 
 	it("offer New graph and New folder on a graph and on a folder, and no New node map", () => {
 		const html = render();

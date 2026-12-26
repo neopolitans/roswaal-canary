@@ -1154,10 +1154,10 @@ export const ProjectTree = memo(function ProjectTree({
 									type="button"
 									className="tb icon-only"
 									title={
-										isDir ? `New Folder in ${entry.name}` : `New folder beside ${shownName(entry)}`
+										isDir ? `New Folder in ${entry.name}` : `New Folder beside ${shownName(entry)}`
 									}
 									aria-label={
-										isDir ? `New Folder in ${entry.name}` : `New folder beside ${shownName(entry)}`
+										isDir ? `New Folder in ${entry.name}` : `New Folder beside ${shownName(entry)}`
 									}
 									onClick={() => runTreeAction("newFolder", entry)}
 								>

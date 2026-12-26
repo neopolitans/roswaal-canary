@@ -357,6 +357,16 @@ export function placeSteps(): string {
 	return `${undo}|${redo}`;
 }
 
+/** The last step there is to undo; null for none. */
+export const lastPlaceStep = (): PlaceStep | null =>
+	(stepper && historyOf(stepper.project()).undo.at(-1)) ?? null;
+
+/** Whether `step` is still to be undone: it is the last, there are others after it, or it is gone. */
+export function placeStepStands(step: PlaceStep): "last" | "under" | "gone" {
+	const { undo } = stepper ? historyOf(stepper.project()) : EMPTY;
+	return undo.at(-1) === step ? "last" : undo.includes(step) ? "under" : "gone";
+}
+
 /** Hears every change to a history or to who holds the step. */
 export function onPlaceSteps(heard: () => void): () => void {
 	listeners.add(heard);

@@ -1276,11 +1276,11 @@
 }
 
 /* The Shapes tile, while there are some not made yet. */
-.vp-tile.shapes-kept {
+:is(.vp-tile, .tb).shapes-kept {
 	position: relative;
 }
 
-.vp-tile.shapes-kept::after {
+:is(.vp-tile, .tb).shapes-kept::after {
 	content: "";
 	position: absolute;
 	top: 5px;
@@ -1289,6 +1289,11 @@
 	height: 7px;
 	border-radius: 50%;
 	background: var(--accent);
+}
+
+.tb.shapes-kept::after {
+	top: 4px;
+	right: 4px;
 }
 
 /* Sketches, a mode like Shapes: extensions/placeEditor/app/sketches. */

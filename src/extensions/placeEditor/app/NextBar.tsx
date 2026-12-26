@@ -3,7 +3,9 @@
  * one row above it for what is picked and the tool's options, and the View
  * chip at the top right for the camera's axes, readout and speed.
  *
- * Twelve tiles where there is room, named with a mouse and icons alone for a
+ * The modes are tabs in the top row for a mouse (`ModeTabs.tsx`).
+ *
+ * Eleven tiles where there is room, named with a mouse and icons alone for a
  * finger; the six most used and More on a small screen, whose More holds the
  * rest. A phone held sideways has the same tiles and chips on two rails:
  * SideRails.tsx. The Legacy Layout's bar is `ViewportBar`.
@@ -29,6 +31,7 @@ import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.j
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { touchScreen } from "../touch.js";
 import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
+import { ModeTabs } from "./ModeTabs.jsx";
 import { ShapesMode } from "./shapes/ShapesMode.jsx";
 import { SketchesMode } from "./sketches/SketchesMode.jsx";
 import { TileDock } from "./TileDock.jsx";
@@ -52,6 +55,7 @@ import {
 	type ViewActionId,
 	viewAction,
 } from "./viewport/viewActions.js";
+import { modeOf } from "./viewport/viewModes.js";
 
 /** Too narrow for twelve tiles between two touch sticks: an iPad Mini held upright, and under. */
 export const SMALL = "(max-width: 979px)";
@@ -269,10 +273,13 @@ export function SnapChip({
 
 export function NextViewportBar({
 	captureSlot,
+	modesSlot,
 	...props
 }: ViewTilesProps & {
 	/** Where Capture goes in the top row; without it, it is at the bar's end. */
 	captureSlot?: HTMLElement | null;
+	/** Where the modes' tabs go in the top row; without it, they are tiles of the bar. */
+	modesSlot?: HTMLElement | null;
 }) {
 	const { controller } = props;
 	const small = useMedia(SMALL);
@@ -288,6 +295,18 @@ export function NextViewportBar({
 	const [more, setMore] = useState<Corner | null>(null);
 	const [capturing, setCapturing] = useState(false);
 	const captureOffered = useCaptureOn();
+	const tabs =
+		modesSlot && !small && !coarse
+			? createPortal(
+					<ModeTabs
+						mode={modeOf(state)}
+						waits={controller.hasShapes()}
+						disabled={state.tiling !== null || state.profiling !== null}
+						onMode={(mode) => void controller.goTo(mode)}
+					/>,
+					modesSlot,
+				)
+			: null;
 
 	const pick = state.pick;
 	const row = (
@@ -311,6 +330,7 @@ export function NextViewportBar({
 	if (state.tiling)
 		return (
 			<>
+				{tabs}
 				<TileDock controller={controller} session={state.tiling} />
 				<ViewChip
 					controller={controller}
@@ -327,6 +347,7 @@ export function NextViewportBar({
 
 	return (
 		<>
+			{tabs}
 			<div
 				className={cx(
 					"vp-dock vp-dock--next",
@@ -358,7 +379,7 @@ export function NextViewportBar({
 					role="toolbar"
 					aria-label="Tools"
 				>
-					{barGroups(small).map((group) => (
+					{barGroups(small, tabs !== null).map((group) => (
 						<span
 							key={group[0]}
 							className="vp-group"

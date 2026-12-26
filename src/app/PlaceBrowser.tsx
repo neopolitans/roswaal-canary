@@ -3071,7 +3071,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 	const summary = shownAs
 		? `${ROSWAAL_CLASSES[shownAs].description} Roswaal's own: other apps and games see a Folder.`
 		: isShaped
-			? "Made in Shapes, and edited there again. Other apps and games see a Model."
+			? "Made in Sculpt, and edited there again. Other apps and games see a Model."
 			: shownInfo?.summary;
 	const classGlyphOf = (size: number) =>
 		shownAs ? (

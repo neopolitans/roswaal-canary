@@ -200,6 +200,8 @@ export interface ShapesHost
 	redraw(): void;
 	/** Sends it; answers whether it was made. With no shapes, those it replaces only go. */
 	make(made: ShapesMade): Promise<boolean>;
+	/** What was made last taken out of the place again; false where it is in it still, with other changes after it. */
+	unmake(): boolean;
 	/** The shapes came to rest: what follows their size does. */
 	settled(): void;
 	/** Made, or put away: the session is over. `drawn`: the view has the place without them already. */
@@ -243,6 +245,8 @@ export interface ShapesState {
 	making: boolean;
 	/** There is something to make: a shape, or one taken up that is to go. */
 	some: boolean;
+	/** Something of it is not in the place yet. */
+	waits: boolean;
 	asking: Asking | null;
 	/** Nothing but the drawing is on the screen. */
 	bare: boolean;
@@ -443,6 +447,7 @@ export class ShapesSession {
 			said: this.said,
 			making: this.making,
 			some: s.shapes.length + s.opened.length > 0,
+			waits: s.waits,
 			asking: this.asking,
 			bare: this.bare,
 			open: this.open,
@@ -2054,6 +2059,8 @@ export class ShapesSession {
 		// What is in hand is what is undone first.
 		if (this.hands.cancel()) return this.changed();
 		const was = this.sculpture.shapes;
+		if (which === "undo" && this.sculpture.placed && !this.host.unmake())
+			return this.say("Your last shapes are in the place. Edit picks them up again.");
 		if (!this.sculpture.step(which)) return;
 		const now = this.sculpture.shapes;
 		this.sayStep(
@@ -2109,6 +2116,14 @@ export class ShapesSession {
 		// One taken up and not changed is as it is in the place.
 		this.sculpture.putBack();
 		this.host.over(false);
+	}
+
+	/** Out of it for another mode, what is drawn put in the place first; false where it stays. */
+	async leave(): Promise<boolean> {
+		if (this.making) return false;
+		if (this.sculpture.waits) await this.make();
+		else this.close();
+		return this.over;
 	}
 
 	async make(): Promise<void> {

@@ -20,6 +20,12 @@ import {
 } from "../../../../app/placeActions.js";
 import type { Above } from "../../../../app/placeDuplicate.js";
 import { onFollowed, sameNumbers } from "../../../../app/placeFollow.js";
+import {
+	lastPlaceStep,
+	type PlaceStep,
+	placeStepStands,
+	stepPlace,
+} from "../../../../app/placeHistory.js";
 import { type IsolateAsked, setIsolator, takeIsolateAsked } from "../../../../app/placeIsolate.js";
 import { placeRenamer } from "../../../../app/placeRename.js";
 import { addTo, sameItems } from "../../../../app/placeSelection.js";
@@ -379,6 +385,7 @@ import {
 	type ViewMenu,
 	viewMenuFor,
 } from "./viewMenu.js";
+import { modeOf, type ViewMode } from "./viewModes.js";
 import { DEFAULT_GIZMOS, type GizmoSettings, gizmosOn, visualGizmoLines } from "./visualGizmos.js";
 
 /** Of `rows`, those that draw a MeshPart's or FileMesh's mesh, or its box: not a mesh made here. */
@@ -624,6 +631,8 @@ export interface ViewportState {
 	shaping: ShapesSession | null;
 	/** What is being sketched over the place, or null: see `sketches/session.ts`. */
 	sketching: SketchSession | null;
+	/** Shapes in Sculpt are not in the place yet: a Save puts them there. */
+	shapesWait: boolean;
 	/** What is shown alone, for the bar over it, a model file by itself too; null with the whole place shown. See isolate.ts. */
 	isolated: IsolatedState | null;
 }
@@ -1168,6 +1177,7 @@ export class ViewportController {
 		tiling: null,
 		shaping: null,
 		sketching: null,
+		shapesWait: false,
 		isolated: null,
 	};
 	private listeners = new Set<() => void>();
@@ -4059,16 +4069,42 @@ export class ViewportController {
 		};
 	}
 
-	/** Puts Shapes away for another tool; false, and it says so, with work in it that is not in the place. */
-	private leavesShapes(): boolean {
+	/**
+	 * Another mode. What is sculpted goes into the place on the way out of
+	 * Sculpt; where it cannot, Sculpt stays and says why. What is sketched is
+	 * kept as it is drawn.
+	 */
+	async goTo(mode: ViewMode): Promise<void> {
+		if (mode === modeOf(this.state) || this.state.tiling || this.state.profiling) return;
+		if (this.state.shaping && !(await this.state.shaping.leave())) return;
+		this.state.sketching?.close();
+		if (mode === "sculpt") this.agreed(() => this.startShapes());
+		if (mode === "sketch") this.startSketch();
+	}
+
+	/** What is sculpted put in the place, and Sculpt still out, for a Save: false where it could not be. */
+	async putShapes(): Promise<boolean> {
 		const { shaping } = this.state;
-		if (!shaping) return true;
-		if (hasSculpture(this.shapesIn.key)) {
-			shaping.say("Your shapes are not in the place yet. Done first, then Sketch.");
-			return false;
-		}
-		shaping.close();
-		return this.state.shaping === null;
+		if (!shaping || !hasSculpture(this.shapesIn.key)) return true;
+		if (!(await shaping.leave())) return false;
+		this.startShapes();
+		return true;
+	}
+	/** How many shapes the session under way has put in the place, as it ends; and the step that undoes it. */
+	private shapesMade = 0;
+	private shapesStep: PlaceStep | null = null;
+	private sayMade(): void {
+		const { shapesMade: count, shapesStep: step } = this;
+		this.shapesMade = 0;
+		if (count === 0) return;
+		showToast({
+			title: count === 1 ? "The shape is in the place" : `${count} shapes are in the place`,
+			detail: "Press to undo it.",
+			icon: "shapes",
+			tone: "ok",
+			// That one, and not a change made since.
+			onClick: () => step && placeStepStands(step) === "last" && stepPlace("undo"),
+		});
 	}
 
 	/** `begin` at once where the place may be changed; else once that is agreed to: before hours are drawn, and not after them. */
@@ -4139,16 +4175,29 @@ export class ViewportController {
 			make: async (made) => {
 				const { stamp } = this.place ?? {};
 				if (!stamp) return false;
-				if (made.shapes.length > 0) return makeShapes(stamp, made, () => this.treeWanted?.());
+				if (made.shapes.length > 0) {
+					const done = await makeShapes(stamp, made, () => this.treeWanted?.());
+					if (done) {
+						this.shapesMade = made.shapes.length;
+						this.shapesStep = lastPlaceStep();
+					}
+					return done;
+				}
 				// All of what was taken up was deleted: so are its Models.
 				const indexes = [...(made.replaces ?? [])];
 				if (requestTreeAction({ action: "delete", stamp, indexes }) === "waiting")
 					this.treeWanted?.();
 				return true;
 			},
+			unmake: () => {
+				const stands = this.shapesStep ? placeStepStands(this.shapesStep) : "gone";
+				if (stands === "last") stepPlace("undo");
+				return stands !== "under";
+			},
 			settled: () => this.alone && this.giveGrid(),
 			over: (drawn) => {
 				this.endShapes();
+				this.sayMade();
 				if (this.hasShapes())
 					showToast({
 						title: "Your shapes are waiting",
@@ -4180,7 +4229,11 @@ export class ViewportController {
 			this.set({ tool: tool ?? "select", boxSelect });
 		};
 		this.shapesIn = { file: this.placeFile, key: this.shapesOf() };
-		this.set({ shaping: session, tool: null, boxSelect: false });
+		const waits = () => session.getState().waits;
+		session.subscribe(() => {
+			if (waits() !== this.state.shapesWait) this.set({ shapesWait: waits() });
+		});
+		this.set({ shaping: session, shapesWait: waits(), tool: null, boxSelect: false });
 		this.drawPivot();
 		this.refreshSelection();
 		this.redraw();
@@ -4267,7 +4320,7 @@ export class ViewportController {
 		if (!session) return;
 		session.end();
 		this.shapesOut = stays;
-		this.set({ shaping: null });
+		this.set({ shaping: null, shapesWait: false });
 		this.shapesOver?.();
 		this.shapesOver = null;
 		if (!stays) this.drawHandles();
@@ -5179,14 +5232,9 @@ export class ViewportController {
 			case "stats":
 				return this.setStatsOverlay(!this.state.statsOverlay);
 			case "shapes":
-				// What is sketched is kept as it is drawn.
-				this.state.sketching?.close();
-				return this.state.shaping
-					? this.state.shaping.close()
-					: this.agreed(() => this.startShapes());
+				return void this.goTo(this.state.shaping ? "build" : "sculpt");
 			case "sketches":
-				if (!this.leavesShapes()) return;
-				return this.state.sketching ? this.state.sketching.close() : this.startSketch();
+				return void this.goTo(this.state.sketching ? "build" : "sketch");
 			default:
 				return this.chooseTool(id);
 		}

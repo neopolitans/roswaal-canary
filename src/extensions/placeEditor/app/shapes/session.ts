@@ -1748,7 +1748,7 @@ export class ShapesSession {
 		this.sculpture.tool = tool;
 		if (tool === "edit") this.pickLast();
 		// The row is then the brush's, and not the last shape's.
-		else if (this.roomy) this.sculpture.choose(-1);
+		else this.sculpture.choose(-1);
 		if (!this.roomy) this.open = null;
 		this.looping = false;
 		this.editing.over(null);

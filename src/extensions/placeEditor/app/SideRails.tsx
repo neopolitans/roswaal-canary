@@ -27,9 +27,17 @@ import type { FunctionTabs } from "../../../app/preferences.js";
 import type { OpenDocument } from "../../../app/store.js";
 import { type OpenPanels, panelMenuEntries } from "../../../app/Toolbar.jsx";
 import { SnapChip } from "./BarChips.jsx";
-import { CaptureTile, useViewTiles, ViewChip, type ViewTilesProps } from "./NextBar.jsx";
-import { ShapesMode } from "./shapes/ShapesMode.jsx";
-import { SketchesMode } from "./sketches/SketchesMode.jsx";
+import { modeSection } from "./ModeTabs.jsx";
+import {
+	CaptureTile,
+	ModeRow,
+	modeChrome,
+	useViewTiles,
+	ViewChip,
+	type ViewTilesProps,
+} from "./NextBar.jsx";
+import { AtHand } from "./shapes/AtHand.jsx";
+import { ModeFormOf } from "./shapes/modeForm.js";
 import { TileRails } from "./TileDock.jsx";
 import { useRailRise } from "./TouchLayout.jsx";
 import {
@@ -52,6 +60,7 @@ import {
 	stickZones,
 } from "./viewport/sideways.js";
 import { type ViewActionId, viewAction } from "./viewport/viewActions.js";
+import { modeOf, VIEW_MODES, type ViewMode } from "./viewport/viewModes.js";
 
 /** What the app's top row held, for the rails and More. */
 export interface RailApp {
@@ -71,6 +80,8 @@ export interface RailApp {
 	onSettings: () => void;
 }
 
+const RAILS = { finger: true, phone: false, rails: true, small: true, wide: false };
+
 const NONE_HELD: Record<Stick, boolean> = { move: false, look: false };
 
 export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) {
@@ -78,7 +89,7 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 	const { state, view, cards, run, tile, chip, toolOut, picked, toolRow } = useViewTiles(props);
 	const captureOffered = useCaptureOn();
 	const [hidden, setHidden] = useState(false);
-	const [open, setOpen] = useState<"more" | "tabs" | null>(null);
+	const [open, setOpen] = useState<"more" | "modes" | null>(null);
 	const [capturing, setCapturing] = useState(false);
 	const [held, setHeld] = useState(NONE_HELD);
 	const [card, setCard] = useState<"snap" | "view" | null>(null);
@@ -95,6 +106,7 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 	}, [keyboard]);
 	const shut = () => setOpen(null);
 
+	const mode = modeChrome(state, controller);
 	const own: Record<RailOwn, () => ReactNode> = {
 		mark: () => app.mark,
 		more: () => (
@@ -114,6 +126,8 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 				label="Hide"
 				title="Hide the tools but Move, Rotate, Scale and Undo"
 				onClick={() => {
+					const session = state.shaping ?? state.sketching;
+					if (session) return session.setBare(true);
 					// Its chip goes too, and with it the way to turn it off.
 					if (state.boxSelect) run("box");
 					setHidden(true);
@@ -128,19 +142,21 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 				onClick={() => setHidden(false)}
 			/>
 		),
-		tabs: () => (
-			<button
-				type="button"
-				className={cx("vp-tile", open === "tabs" && "on")}
-				title="Open tabs"
-				aria-label={`Open tabs: ${app.documents.length}`}
-				aria-haspopup="menu"
-				aria-expanded={open === "tabs"}
-				onClick={() => setOpen("tabs")}
-			>
-				<span className="vp-tab-count">{app.documents.length}</span>
-			</button>
-		),
+		modes: () => {
+			const now = VIEW_MODES.find(({ id }) => id === modeOf(state)) ?? VIEW_MODES[0];
+			return (
+				<Tile
+					icon={now.icon}
+					label={`Mode: ${now.label}`}
+					title="The mode, and the open tabs"
+					className={cx(!state.shaping && controller.hasShapes() && "shapes-kept")}
+					on={open === "modes" || mode !== null}
+					onClick={() => setOpen("modes")}
+					aria-haspopup="menu"
+					aria-expanded={open === "modes"}
+				/>
+			);
+		},
 		save: () => (
 			<Tile
 				icon="save"
@@ -157,6 +173,7 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 				speed={state.speed}
 				render={state.render}
 				finger
+				more={mode?.view}
 				onOpen={cardIs("view")}
 			/>
 		),
@@ -165,7 +182,7 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 		<Fragment key={id}>{id in own ? own[id as RailOwn]() : tile(id as ViewActionId)}</Fragment>
 	);
 	const rail = (side: "left" | "right", label: string) => {
-		const { head, foot } = rails(hidden)[side];
+		const { head, foot } = rails(hidden && !mode)[side];
 		return (
 			<div
 				className={cx(
@@ -181,7 +198,7 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 			>
 				{head.map(item)}
 				{head.length > 0 && foot.length > 0 && <span className="spacer" />}
-				{foot.map(item)}
+				{mode ? mode.groups[side === "left" ? 0 : 1] : foot.map(item)}
 			</div>
 		);
 	};
@@ -207,103 +224,129 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 		</>
 	);
 
-	// Shapes and Sketches have the screen to themselves.
-	const alone = state.shaping !== null || state.sketching !== null;
 	return (
-		<div
-			className={cx("vp-sideways", hidden && "vp-sideways--hidden")}
-			ref={root}
-			style={keyboard > 0 ? ({ "--vp-keyboard": `${keyboard}px` } as CSSProperties) : undefined}
-			{...second}
-		>
-			<FloatingStickPad
-				root={root}
-				controller={controller}
-				held={held}
-				onHeld={setHeld}
-				covered={card !== null}
-			/>
-			{!state.tiling && !alone && rail("left", "Tools")}
-			{!state.tiling && !alone && rail("right", "The place, and its history")}
-			<div className="vp-said">
-				<AssetCard assets={state.assets} boxed={state.summary?.unionBoxes ?? 0} />
-				{(state.render.mode !== "lit" || state.render.freezeShadows) && (
-					<RenderBadge render={state.render} />
-				)}
-				{state.handleNote && (
-					<div className="vp-render-badge vp-handle-note" role="status">
-						{state.handleNote}
+		<ModeFormOf.Provider value={RAILS}>
+			<div
+				className={cx("vp-sideways", hidden && !mode && "vp-sideways--hidden")}
+				ref={root}
+				style={keyboard > 0 ? ({ "--vp-keyboard": `${keyboard}px` } as CSSProperties) : undefined}
+				{...second}
+			>
+				<FloatingStickPad
+					root={root}
+					controller={controller}
+					held={held}
+					onHeld={setHeld}
+					covered={card !== null}
+				/>
+				<AtHand />
+				{mode?.told}
+				{mode?.over}
+				{!state.tiling && rail("left", "Tools")}
+				{!state.tiling && rail("right", "The place, and its history")}
+				<div className="vp-said">
+					<AssetCard assets={state.assets} boxed={state.summary?.unionBoxes ?? 0} />
+					{(state.render.mode !== "lit" || state.render.freezeShadows) && (
+						<RenderBadge render={state.render} />
+					)}
+					{state.handleNote && (
+						<div className="vp-render-badge vp-handle-note" role="status">
+							{state.handleNote}
+						</div>
+					)}
+				</div>
+				{state.tiling ? (
+					<TileRails controller={controller} session={state.tiling} asleep={asleep} />
+				) : (
+					<div className="vp-dock vp-dock--next vp-dock--finger">
+						{mode ? (
+							<ModeRow session={mode.session}>{mode.row}</ModeRow>
+						) : (
+							<div className="vp-row" role="toolbar" aria-label="What is picked, and the tool">
+								{row}
+							</div>
+						)}
 					</div>
+				)}
+				<CaptureTile
+					controller={controller}
+					offered={false}
+					bare
+					open={capturing}
+					setOpen={setCapturing}
+				/>
+				{open === "more" && (
+					<Menu
+						at={{ x: 0, y: 0 }}
+						sheet="side"
+						label="More"
+						className="vp-context-menu--touch"
+						onClose={shut}
+						sections={[
+							{
+								entries: [
+									...(mode?.more() ?? []),
+									...railMore()
+										.filter((id) => !mode || id !== "insert")
+										.map((id) => {
+											const { label, icon, title, on, disabled } = viewAction(id, view);
+											return { label, icon, title, disabled, current: on, run: () => run(id) };
+										}),
+								],
+							},
+							{ label: "Panels", entries: panelMenuEntries(app.panels, app.onOpenPanel, cards) },
+							{
+								entries: [
+									captureOffered &&
+										state.capture === null && {
+											label: "Capture…",
+											icon: "vpCapture",
+											title: "A screenshot or a video of the place",
+											run: () => setCapturing(true),
+										},
+									{ label: "Export…", icon: "export", run: app.onExport },
+									{ label: "Refresh", icon: "refresh", run: app.onRefresh },
+									{ label: "Settings", icon: "settings", run: app.onSettings },
+								],
+							},
+						]}
+					/>
+				)}
+				{open === "modes" && (
+					<ModesSheet
+						app={app}
+						mode={modeOf(state)}
+						onMode={(to) => void controller.goTo(to)}
+						onClose={shut}
+					/>
 				)}
 			</div>
-			{state.shaping ? (
-				<ShapesMode controller={controller} session={state.shaping} />
-			) : state.sketching ? (
-				<SketchesMode session={state.sketching} />
-			) : state.tiling ? (
-				<TileRails controller={controller} session={state.tiling} asleep={asleep} />
-			) : (
-				<div className="vp-dock vp-dock--next vp-dock--finger">
-					<div className="vp-row" role="toolbar" aria-label="What is picked, and the tool">
-						{row}
-					</div>
-				</div>
-			)}
-			<CaptureTile
-				controller={controller}
-				offered={false}
-				bare
-				open={capturing}
-				setOpen={setCapturing}
-			/>
-			{open === "more" && (
-				<Menu
-					at={{ x: 0, y: 0 }}
-					sheet="side"
-					label="More"
-					className="vp-context-menu--touch"
-					onClose={shut}
-					sections={[
-						{
-							entries: railMore().map((id) => {
-								const { label, icon, title, on, disabled } = viewAction(id, view);
-								return { label, icon, title, disabled, current: on, run: () => run(id) };
-							}),
-						},
-						{ label: "Panels", entries: panelMenuEntries(app.panels, app.onOpenPanel, cards) },
-						{
-							entries: [
-								captureOffered &&
-									state.capture === null && {
-										label: "Capture…",
-										icon: "vpCapture",
-										title: "A screenshot or a video of the place",
-										run: () => setCapturing(true),
-									},
-								{ label: "Export…", icon: "export", run: app.onExport },
-								{ label: "Refresh", icon: "refresh", run: app.onRefresh },
-								{ label: "Settings", icon: "settings", run: app.onSettings },
-							],
-						},
-					]}
-				/>
-			)}
-			{open === "tabs" && <TabsSheet app={app} onClose={shut} />}
-		</div>
+		</ModeFormOf.Provider>
 	);
 }
 
-/** The open tabs, from the side their chip is on, and closing the one in front. */
-function TabsSheet({ app, onClose }: { app: RailApp; onClose: () => void }) {
+/** The modes and the open tabs, from the side their chip is on, and closing the tab in front. */
+function ModesSheet({
+	app,
+	mode,
+	onMode,
+	onClose,
+}: {
+	app: RailApp;
+	mode: ViewMode;
+	onMode: (mode: ViewMode) => void;
+	onClose: () => void;
+}) {
 	const front = app.documents.find((doc) => doc.active);
 	return (
 		<Menu
 			at={{ x: 0, y: 0 }}
 			sheet="end"
-			label="Open tabs"
+			label="Mode and tabs"
 			className="vp-context-menu--touch"
 			onClose={onClose}
 			sections={[
+				modeSection(mode, onMode),
 				{
 					label: "Open tabs",
 					entries: app.documents.map((doc) => ({

@@ -4508,7 +4508,7 @@ export function App() {
 											functionTabs: prefs.functionTabs,
 											onActivate: (key) => store.activate(key),
 											onClose: (key) => void closeTabs([key]),
-											canSave: placeSave.unsaved && !placeSaving,
+											canSave: (placeSave.unsaved || shapesWait) && !placeSaving,
 											onSave: () => void savePlace(frontModel),
 											...barPanels,
 											onExport: () => setExportOpen(true),

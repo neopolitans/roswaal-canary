@@ -58,7 +58,7 @@ describe("the docs", () => {
 	});
 
 	it("name only settings that Settings has", () => {
-		const panel = ["SettingsPanel.tsx", "MenuRowSetting.tsx"]
+		const panel = ["SettingsPanel.tsx", "settingsList.ts", "MenuRowSetting.tsx"]
 			.map((file) => readFileSync(new URL(`../src/app/${file}`, import.meta.url), "utf8"))
 			.join("\n");
 		const names = [

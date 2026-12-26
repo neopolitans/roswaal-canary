@@ -38,7 +38,8 @@ import { guardLeave, openPage, pageHref, pageTarget } from "./pages.js";
 import { usePreferenceSync } from "./preferenceSync.js";
 import { type Preferences, readPreferences, writePreferences } from "./preferences.js";
 import { SiteBanner } from "./previewBuild.jsx";
-import { type SettingsAt, SettingsPanel, type SettingsPanelProps } from "./SettingsPanel.jsx";
+import { SettingsPanel } from "./SettingsPanel.jsx";
+import type { SettingsAt } from "./settingsList.js";
 import { showToast, Toasts } from "./Toast.jsx";
 import { applyChrome, applyTheme, findTheme } from "./theme.js";
 import { WindowMark } from "./WindowMark.jsx";
@@ -308,7 +309,7 @@ export function DesignerPage() {
 						setSettingsAt(undefined);
 					}}
 					scope="designer"
-					initialTab={settingsAt?.tab as SettingsPanelProps["initialTab"]}
+					initialTab={settingsAt?.tab}
 					look={settingsAt?.look}
 				/>
 			)}

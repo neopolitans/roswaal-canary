@@ -1,6 +1,7 @@
 /** The Place Editor: a place drawn in 3D, in a tab of its own. */
 
 import type { ExtensionManifest } from "../manifest.js";
+import { DRAWING } from "./settings/drawingWords.js";
 import { PLACE_EDITING, SCENE_VIEW } from "./settings.js";
 
 export type PlaceEditorModule = typeof import("./app/placeEditorModule.js");
@@ -35,6 +36,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	placeEditing: PLACE_EDITING,
+	placeEditingOwn: DRAWING,
 	placeEditingRows: () =>
 		import("./settings/DrawingTools.jsx").then((m) => ({ default: m.PlaceEditingRows })),
 	pages: [

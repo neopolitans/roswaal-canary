@@ -41,15 +41,8 @@ export function shownChoices<C extends SettingChoice>(
 	return choices.filter((c) => showNegative || !c.negative || c.value === chosen);
 }
 
-/**
- * A setting an extension declares rather than draws. Settings draws it with
- * its own controls: a switch for a boolean; for a choice, buttons side by side
- * when there are four or fewer, and a dropdown when there are more; swatches
- * for colours.
- */
-export type SettingDecl = {
-	/** Its name in the extension's store: `outlineWidth`. */
-	key: string;
+/** What a setting is called and says, and what it is found by. */
+export interface SettingWords {
 	title: string;
 	/** One line under the title: what the setting is. */
 	help: string;
@@ -58,55 +51,72 @@ export type SettingDecl = {
 	 * it costs. Left out where the line says it all.
 	 */
 	detail?: string;
+	/** Other words a person may look for it by. */
+	words?: readonly string[];
+	/** What the search calls it, where its title needs the heading it is under. */
+	asked?: string;
+	/** What it is there with alone: a switch among `Preferences`, as `nextLayout`, or a `touch` screen. */
+	needs?: readonly string[];
+}
+
+/**
+ * A setting an extension declares rather than draws. Settings draws it with
+ * its own controls: a switch for a boolean; for a choice, buttons side by side
+ * when there are four or fewer, and a dropdown when there are more; swatches
+ * for colours.
+ */
+export type SettingDecl = SettingWords & {
+	/** Its name in the extension's store: `outlineWidth`. */
+	key: string;
 	/**
 	 * The `Preferences` field it was kept in before it was the extension's,
 	 * read once into the extension's store the first time that is read.
 	 */
 	legacy?: string;
 } & (
-	| {
-			type: "boolean";
-			default: boolean;
-			/** What the switch says when on, and when off. */
-			on: string;
-			off: string;
-	  }
-	| {
-			type: "choice";
-			default: string;
-			choices: readonly SettingChoice[];
-			/**
-			 * Labels worked out when Settings draws, by choice value, in place of
-			 * those in `choices`: what a choice comes to on this screen, say.
-			 */
-			labels?: () => Readonly<Record<string, string>>;
-			/** Drawn as a slider across the choices, in their order: for a scale of many steps. */
-			slider?: boolean;
-	  }
-	| {
-			/**
-			 * Several colours kept as one value, each a swatch that opens the
-			 * colour picker. What they show and what picking one writes are the
-			 * extension's, as they can go by its other settings: a preset's
-			 * colours until one is changed.
-			 */
-			type: "colours";
-			default: string;
-			valid: (value: unknown) => value is string;
-			swatches: (values: Readonly<Record<string, string | boolean>>) => readonly ColourSwatch[];
-			/** The settings to write once swatch `index` is picked `rgb`. */
-			picked: (
-				values: Readonly<Record<string, string | boolean>>,
-				index: number,
-				rgb: readonly number[],
-			) => Readonly<Record<string, string>>;
-			/**
-			 * Settings' own way to change them, the page's whole width: a chunk of
-			 * its own, loaded when the page is opened. A row of swatches without.
-			 */
-			editor?: () => Promise<{ default: ComponentType<ColourSetProps> }>;
-	  }
-);
+		| {
+				type: "boolean";
+				default: boolean;
+				/** What the switch says when on, and when off. */
+				on: string;
+				off: string;
+		  }
+		| {
+				type: "choice";
+				default: string;
+				choices: readonly SettingChoice[];
+				/**
+				 * Labels worked out when Settings draws, by choice value, in place of
+				 * those in `choices`: what a choice comes to on this screen, say.
+				 */
+				labels?: () => Readonly<Record<string, string>>;
+				/** Drawn as a slider across the choices, in their order: for a scale of many steps. */
+				slider?: boolean;
+		  }
+		| {
+				/**
+				 * Several colours kept as one value, each a swatch that opens the
+				 * colour picker. What they show and what picking one writes are the
+				 * extension's, as they can go by its other settings: a preset's
+				 * colours until one is changed.
+				 */
+				type: "colours";
+				default: string;
+				valid: (value: unknown) => value is string;
+				swatches: (values: Readonly<Record<string, string | boolean>>) => readonly ColourSwatch[];
+				/** The settings to write once swatch `index` is picked `rgb`. */
+				picked: (
+					values: Readonly<Record<string, string | boolean>>,
+					index: number,
+					rgb: readonly number[],
+				) => Readonly<Record<string, string>>;
+				/**
+				 * Settings' own way to change them, the page's whole width: a chunk of
+				 * its own, loaded when the page is opened. A row of swatches without.
+				 */
+				editor?: () => Promise<{ default: ComponentType<ColourSetProps> }>;
+		  }
+	);
 
 /** What a `colours` setting's own editor is given: every setting of the extension's, and a way to write some. */
 export interface ColourSetProps {
@@ -201,6 +211,8 @@ export interface ExtensionManifest<Module = unknown> {
 	 * page. `onClose` closes Settings, for a row that goes on in the editor.
 	 */
 	placeEditingRows?: () => Promise<{ default: ComponentType<{ onClose: () => void }> }>;
+	/** The settings among those rows, by the id each is marked by. */
+	placeEditingOwn?: Readonly<Record<string, SettingWords>>;
 	/** Its releases, newest first. */
 	releases: readonly ExtensionRelease[];
 	/** What it does with the daemon's events, by event name. */

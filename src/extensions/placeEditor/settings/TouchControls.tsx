@@ -5,6 +5,7 @@ import { useNextLayout } from "../../../app/nextLayout.js";
 import { useMedia } from "../../../app/Popout.jsx";
 import { Row } from "../../../app/settingsParts.jsx";
 import { onTouchLayout, setArranging, touchLayout } from "../touchLayout.js";
+import { DRAWING } from "./drawingWords.js";
 
 export function TouchControlsRow({ onClose }: { onClose: () => void }) {
 	const { open } = useSyncExternalStore(onTouchLayout, touchLayout);
@@ -13,9 +14,10 @@ export function TouchControlsRow({ onClose }: { onClose: () => void }) {
 	if (!touch || !next) return null;
 	return (
 		<Row
-			label="Touch controls"
+			label={DRAWING.touchControls.title}
+			words={DRAWING.touchControls.words}
 			setting="touchControls"
-			help={`Move the sticks and buttons to suit your thumbs.${open ? "" : " Open a place to arrange them."}`}
+			help={`${DRAWING.touchControls.help}${open ? "" : " Open a place to arrange them."}`}
 		>
 			<button
 				type="button"

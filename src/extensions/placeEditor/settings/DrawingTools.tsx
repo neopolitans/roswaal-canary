@@ -4,6 +4,7 @@ import { cx } from "../../../app/cx.js";
 import { useNextLayout } from "../../../app/nextLayout.js";
 import { Row } from "../../../app/settingsParts.jsx";
 import { HANDS, TOOLS_AT, useHand, useToolsAt } from "../app/shapes/modeForm.js";
+import { DRAWING } from "./drawingWords.js";
 import { TouchControlsRow } from "./TouchControls.jsx";
 
 function Ways<T extends string>({
@@ -42,18 +43,20 @@ function DrawingToolsRows() {
 	return (
 		<>
 			<Row
-				label="Sculpt and Sketch tools"
+				label={DRAWING.drawingTools.title}
 				setting="drawingTools"
-				help="Automatic puts them at the sides for a pen or a finger."
+				help={DRAWING.drawingTools.help}
+				words={DRAWING.drawingTools.words}
 			>
-				<Ways label="Sculpt and Sketch tools" ways={TOOLS_AT} now={at} set={setAt} />
+				<Ways label={DRAWING.drawingTools.title} ways={TOOLS_AT} now={at} set={setAt} />
 			</Row>
 			<Row
-				label="Drawing hand"
+				label={DRAWING.drawingHand.title}
 				setting="drawingHand"
-				help="The brush and colour are at its side, the sizes at the other."
+				help={DRAWING.drawingHand.help}
+				words={DRAWING.drawingHand.words}
 			>
-				<Ways label="Drawing hand" ways={HANDS} now={hand} set={setHand} />
+				<Ways label={DRAWING.drawingHand.title} ways={HANDS} now={hand} set={setHand} />
 			</Row>
 		</>
 	);

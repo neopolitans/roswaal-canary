@@ -18,7 +18,7 @@ import { keptByBrowser, writtenKey } from "../src/app/actions/writtenKey.js";
 import { graphKey } from "../src/app/graphPresses.js";
 import type { KeyPress } from "../src/app/keys.js";
 import { undoKey } from "../src/app/placeHistory.js";
-import { openingPage, settingsPages } from "../src/app/SettingsPanel.jsx";
+import { openingPage, settingsPages } from "../src/app/settingsList.js";
 import { shapeKey } from "../src/extensions/placeEditor/app/shapes/gestures.js";
 import { sketchKey } from "../src/extensions/placeEditor/app/sketches/gestures.js";
 import { actionForKey } from "../src/extensions/placeEditor/app/viewport/viewActions.js";

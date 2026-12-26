@@ -11,6 +11,9 @@ import { RAD } from "./along.js";
 import {
 	type CurveStop,
 	type FlowShape,
+	type Grip,
+	type Hang,
+	type Hung,
 	type Outline,
 	type Parted,
 	type PathShape,
@@ -116,6 +119,41 @@ const partedAs = (
 	strands: strands.map((all) => all.map((v, i) => (i % 5 ? v * by[(i % 5) - 1] || 0 : v))),
 });
 
+/** What holds a line up, each place of it where `at` has it and each way where `way` has it, `u` times as large. */
+function hungAs(hung: Hung, at: (p: V) => Vec, way: (n: V) => Vec, u = 1): Hung {
+	const grip = <G extends Grip>(one: G): G => ({
+		...one,
+		p: at(one.p),
+		n: way(one.n),
+		...(one.round
+			? {
+					round: {
+						...one.round,
+						o: at(one.round.o),
+						a: way(one.round.a),
+						n: way(one.round.n),
+						s: one.round.s.map((v) => v * u) as [number, number],
+					},
+				}
+			: {}),
+	});
+	const { tops, start, end, ties } = hung;
+	return {
+		...(tops ? { tops: tops.map(({ p, n }) => ({ p: at(p), ...(n ? { n: way(n) } : {}) })) } : {}),
+		...(start ? { start: grip(start) } : {}),
+		...(end ? { end: grip(end) } : {}),
+		...(ties ? { ties: ties.map((one) => ({ ...grip(one), e: at(one.e) })) } : {}),
+	};
+}
+/** How it hangs, `u` times as large. How far it looks is as it was. */
+export const hangSized = (hang: Hang, u: number, thick = u): Hang => ({
+	...hang,
+	long: hang.long * u,
+	high: hang.high * u,
+	thick: hang.thick * thick,
+	size: hang.size * u,
+});
+
 /** Tapers `by` times as long, where they are in studs. */
 function taperSized({ start, end }: Taper, by: number): Taper {
 	const sized = (one: TaperEnd): TaperEnd => (one.studs ? { ...one, long: one.long * by } : one);
@@ -140,6 +178,7 @@ function styleSized(s: PathStyle, u: number): PathStyle {
 		...((s.strands ?? 1) > 1 || s.coil ? { wind: (s.wind ?? 2) / u } : {}),
 		...(s.shift ? { shift: [s.shift[0] * u, s.shift[1] * u] } : {}),
 		...(s.tips?.rise ? { tips: { ...s.tips, rise: s.tips.rise * u } } : {}),
+		...(s.hang ? { hang: hangSized(s.hang, u) } : {}),
 		...(s.also ? { also: s.also.map((one) => styleSized(one, u)) } : {}),
 	};
 }
@@ -176,6 +215,16 @@ export function sizeShape<F extends FlowShape>(f: F, by: V, about: V): F {
 			...shape,
 			...piv,
 			...(shape.parted && same ? { parted: partedAs(shape.parted, [u, u, u, 1], u) } : {}),
+			...(shape.hung
+				? {
+						hung: hungAs(
+							shape.hung,
+							at,
+							(n) => unit(n.map((v, i) => v / (by[i] || 1))),
+							same ? u : 1,
+						),
+					}
+				: {}),
 			pts: shape.pts.map((q) => ({
 				...q,
 				p: at(q.p),
@@ -307,6 +356,15 @@ export function flipShape<F extends FlowShape>(f: F, about: V): F {
 				...(q.roll ? { roll: -q.roll } : {}),
 			})),
 			...(shape.parted ? { parted: partedAs(shape.parted, [-1, 1, 1, -1], 1) } : {}),
+			...(shape.hung
+				? {
+						hung: hungAs(
+							shape.hung,
+							(p) => [m(p[0]), p[1], p[2]],
+							(n) => [-n[0] || 0, n[1], n[2]],
+						),
+					}
+				: {}),
 			face: [-face[0] || 0, face[1], face[2]],
 			s: styleFlipped(s),
 		} as F;

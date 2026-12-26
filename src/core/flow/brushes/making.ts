@@ -4,6 +4,8 @@ import type { Brush, PenAnswers } from "../brush.js";
 import {
 	type ColourStop,
 	type CurveStop,
+	HANG_STYLE,
+	type Hang,
 	PATH_STYLE,
 	type PathStyle,
 	type Taper,
@@ -31,6 +33,10 @@ export const pressed = (from: number, to: number, more: PenAnswers["press"] = {}
 	press: { width: { from, to }, ...more },
 	tilt: { tip: { from: 0, to: 28 } },
 });
+
+/** How a brush hangs, all else as a new one that does. */
+export const hung = (own: Partial<Hang>): Hang => ({ ...HANG_STYLE, ...own });
+export const IRON = "#2f3236";
 
 export interface Making {
 	/** Where it is not its name: one called something else before keeps the id it is saved by. */

@@ -39,10 +39,8 @@ export function writeShape(f: FlowShape, out: PieceWriter): void {
 	out.within(f, grain);
 	if (!grain) return write(f, out);
 	const by = 1 / grain;
-	write(
-		sizeShape({ ...as, o: undefined, r: undefined } as FlowShape, [by, by, by], [0, 0, 0]),
-		out,
-	);
+	// As it is turned, too: what hangs goes down in the world.
+	write(sizeShape({ ...as, o: undefined } as FlowShape, [by, by, by], [0, 0, 0]), out);
 }
 
 function write(f: FlowShape, out: PieceWriter): void {

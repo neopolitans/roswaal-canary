@@ -142,6 +142,22 @@ describe("the grain of a shape", () => {
 		expect(tidy({ ...shape, grain: 1 })).toEqual(shape);
 		expect(readRecipe({ ...shape, grain: "much" }).problem).toMatch(/grain/);
 	});
+	it("hangs down in the world where it is turned, too", () => {
+		const turned = tidy({
+			...somePath(1, { sag: 0.3 }),
+			r: [
+				[0, 1, 0],
+				[-1, 0, 0],
+				[0, 0, 1],
+			],
+		} as PathShape);
+		const sized = tidy({ ...sizeShape(turned, [2, 2, 2], [0, 0, 0]), grain: 2 });
+		const [a, b] = [shapePieces(turned), shapePieces(sized)];
+		expect(b).toHaveLength(a.length);
+		a.forEach(({ p }, i) => {
+			for (let k = 0; k < 3; k++) expect(b[i].p[k]).toBeCloseTo(p[k] * 2, 1);
+		});
+	});
 	it("lets a length be as much smaller, and of no other shape", () => {
 		const line = somePath(1, { thick: 0.05 });
 		const small = { ...sizeShape(line, [0.3, 0.3, 0.3], [0, 0, 0]), grain: 0.3 };

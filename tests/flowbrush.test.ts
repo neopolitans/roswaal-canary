@@ -18,7 +18,13 @@ import {
 	writeBrushes,
 } from "../src/core/flow/brushFile.js";
 import { brushPicture } from "../src/core/flow/brushPicture.js";
-import { PATH_STYLE, type PathShape, readRecipe, writeRecipe } from "../src/core/flow/recipe.js";
+import {
+	HANG_STYLE,
+	PATH_STYLE,
+	type PathShape,
+	readRecipe,
+	writeRecipe,
+} from "../src/core/flow/recipe.js";
 import { shapePieces } from "../src/core/flow/shape.js";
 import {
 	WATER_CURVES,
@@ -386,6 +392,7 @@ describe("a file of brushes", () => {
 			shift: [0.5, 1],
 			upright: true,
 			also: [{ ...PATH_STYLE, shape: "bead", shift: [0, 2] }],
+			hang: { ...HANG_STYLE, by: "ends", vary: 0.2 },
 			strays: { size: 0.1, colour: 0.3 },
 			colours: [
 				{ t: 0, c: "#112233" },

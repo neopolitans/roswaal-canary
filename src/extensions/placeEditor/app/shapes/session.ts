@@ -10,6 +10,7 @@
  * over the recipes.
  */
 
+import { hangPath } from "../../../../core/flow/above.js";
 import { restyled, sizedStyle } from "../../../../core/flow/brush.js";
 import type { AnyBrush } from "../../../../core/flow/brushFile.js";
 import { drapePath, type Ground, groundOf, grounds } from "../../../../core/flow/drape.js";
@@ -518,12 +519,29 @@ export class ShapesSession {
 	private wentAlong(): void {
 		this.goAlong();
 		const { kept, shapes } = this.sculpture;
-		if (this.lying?.kept !== kept) return;
-		// Strands that part are laid where they now lie.
-		for (const i of this.lying.all.keys()) {
-			const f = shapes[i];
-			if (f !== kept[i] && f.type === "path" && f.s.locks > 1) this.lay(i);
-		}
+		if (this.lying?.kept === kept)
+			// Strands that part are laid where they now lie.
+			for (const i of this.lying.all.keys()) {
+				const f = shapes[i];
+				if (f !== kept[i] && f.type === "path" && f.s.locks > 1) this.lay(i);
+			}
+		// What hangs does so from what is above it where it now is.
+		if (kept.length === shapes.length)
+			shapes.forEach((f, i) => {
+				if (f !== kept[i]) this.hangAgain(i);
+			});
+	}
+	/** The shape at `i` hung anew, where it is a line that hangs. */
+	private hangAgain(i: number): void {
+		const { sculpture } = this;
+		const f = sculpture.shapes[i];
+		if (f?.type !== "path" || !(f.s.hang || f.hung) || sculpture.from[i]?.shape === f) return;
+		if (this.dirty) this.build();
+		const at = f.pts[f.pts.length >> 1].p;
+		const reach = Math.max(...f.pts.map(({ p }) => Math.hypot(...sub(p, at))));
+		const grid = this.host.grid();
+		const floor = grid === null ? [] : [floorGround(grid)];
+		sculpture.put(hangPath(f, grounds(this.beneath(outOf(f, at), reach, i), ...floor)), i);
 	}
 
 	/** The pieces of every shape that is another than it was, and their rows into the view. */
@@ -1109,7 +1127,12 @@ export class ShapesSession {
 			sculpture.amend();
 			this.tapped = null;
 		} else {
-			const torn = rub.torn.filter((f) => sculpture.shapes.includes(f));
+			const torn = rub.torn.flatMap((f) => {
+				const i = sculpture.shapes.indexOf(f);
+				if (i < 0) return [];
+				this.hangAgain(i);
+				return sculpture.shapes[i];
+			});
 			sculpture.commit();
 			this.tapped = !moved && rubAt ? { at: now, x: rubAt.x, y: rubAt.y, left: torn } : null;
 		}

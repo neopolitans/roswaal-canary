@@ -4,6 +4,7 @@
  * the widths and the colours it had there. Which those are is `rubHand.ts`'s.
  */
 
+import { hungBetween } from "../../../../core/flow/above.js";
 import { hex } from "../../../../core/flow/along.js";
 import { partedAs } from "../../../../core/flow/partings.js";
 import { lineFrames } from "../../../../core/flow/paths.js";
@@ -150,8 +151,14 @@ export function without(
 		if (short || few) return [];
 		const pts = pointsBetween(f, a, b, far);
 		if (pts.length < 2) return [];
-		const { closed: _, on: __, id: ___, parted: ____, ...rest } = f;
-		const part = asLaid(f, { ...rest, pts, s: loopStyle(f, a, b) }, a, b);
+		const { closed: _, on: __, id: ___, parted: ____, hung: was, ...rest } = f;
+		const hung = loop ? was && { tops: was.tops } : hungBetween(was, a, b);
+		const part = asLaid(
+			f,
+			{ ...rest, ...(hung ? { hung } : {}), pts, s: loopStyle(f, a, b) },
+			a,
+			b,
+		);
 		return [f.s.locks > 1 && !loop ? partedAs(f, part, a, b) : part];
 	});
 }

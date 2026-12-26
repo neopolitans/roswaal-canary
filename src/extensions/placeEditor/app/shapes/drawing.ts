@@ -25,6 +25,7 @@
  * the line waits for it.
  */
 
+import { hangPath } from "../../../../core/flow/above.js";
 import { type Brush, type LinePoints, sizedStyle, styleOf } from "../../../../core/flow/brush.js";
 import { type Draper, draper, type Ground, grounds } from "../../../../core/flow/drape.js";
 import {
@@ -671,11 +672,15 @@ export class Drawing extends Held {
 		return grounds(...near, ...(this.floor === null ? [] : [floorGround(this.floor)]));
 	}
 
-	/** `f` with none of it under the floor, unless it is to be drawn in the air whatever is there. */
-	private stands(f: PathShape): PathShape {
+	/** `f` with none of it under the floor, unless it is to be drawn in the air whatever is there; and hung from what is there, where it hangs. */
+	private stands(own: PathShape): PathShape {
 		const grid = this.host.grid();
-		return grid === null || this.follow === "off" ? f : stood(f, grid);
+		const f = grid === null || this.follow === "off" ? own : stood(own, grid);
+		if (!f.s.hang) return f;
+		this.around ??= this.felt(this.raw[0].p);
+		return hangPath(f, grid === null ? this.around : grounds(this.around, floorGround(grid)));
 	}
+	private around: Ground | null = null;
 }
 
 /** What a point has besides its place, in numbers that go evenly from one to the next, and what it is without. */

@@ -742,7 +742,8 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 				key: "gizmoEdges",
 				title: "Gizmo edges",
 				help: "The thin line round handles, outlines and other marks.",
-				detail: "On Light, white and pale marks keep a dark edge, and so does High contrast.",
+				detail:
+					"On Light, white and pale marks keep a dark edge, and so does High contrast. A white held handle has one on None too.",
 				type: "choice",
 				default: "dark",
 				choices: GIZMO_EDGES,

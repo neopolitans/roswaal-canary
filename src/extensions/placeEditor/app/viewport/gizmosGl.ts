@@ -55,6 +55,7 @@ const UNIFORMS = [
 	"px",
 	"pull",
 	"nearest",
+	"plain",
 	"rim",
 	"other",
 	"shown",
@@ -149,6 +150,7 @@ export class GizmosGl {
 			gl.uniform4fv(at.px, block.subarray(20, 24));
 			gl.uniform1f(at.pull, block[24]);
 			gl.uniform1f(at.nearest, block[25]);
+			gl.uniform1f(at.plain, block[26]);
 			gl.uniform4fv(at.rim, block.subarray(28, 32));
 			gl.uniform4fv(at.other, block.subarray(32, 36));
 			gl.uniform1i(at.place, UNIT);
@@ -196,7 +198,7 @@ export class GizmosGl {
 		if (HANDLE_KINDS.some((kind) => this.handles[kind].count > 0)) {
 			gl.enable(gl.CULL_FACE);
 			for (const front of [false, true])
-				for (const edge of edged ? [false, true] : [false]) {
+				for (const edge of [false, true]) {
 					set(progs.handle, front ? HANDLE_BEHIND : 1, front ? 0 : 1, edge, front);
 					// A handle's edge is its shape grown and seen from inside.
 					gl.cullFace(edge ? gl.FRONT : gl.BACK);

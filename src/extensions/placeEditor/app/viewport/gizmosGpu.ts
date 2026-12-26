@@ -258,8 +258,7 @@ export class GizmosGpu {
 			["handleFaint", this.meshes],
 			["handleEdgeFaint", this.edges],
 		] as const)
-			for (const kind of HANDLE_KINDS)
-				if (edged || meshes !== this.edges) this.rows(pass, name, meshes[kind], this.handles[kind]);
+			for (const kind of HANDLE_KINDS) this.rows(pass, name, meshes[kind], this.handles[kind]);
 	}
 
 	private drawBoxes(pass: GPURenderPassEncoder, name: Pipe): void {

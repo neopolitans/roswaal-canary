@@ -395,7 +395,7 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"Gizmo edges",
-						"The thin line round handles, outlines and other marks: **Dark**, the default, **Light** or **None**. On Light, white and pale marks keep a dark edge, and so does High contrast.",
+						"The thin line round handles, outlines and other marks: **Dark**, the default, **Light** or **None**. On Light, white and pale marks keep a dark edge, and so does High contrast. A white held handle has one on **None** too.",
 					],
 					[
 						"Keep Pivot on after Select",

@@ -559,6 +559,14 @@ describe.skipIf(!found)("Outline Mode on Dawn", () => {
 		};
 		for (const bright of await rims("light")) expect(bright).toBeGreaterThan(0.1);
 		for (const bright of await rims("none")) expect(bright).toBeLessThan(0.03);
+		// A white handle keeps a dark one, held over snow.
+		const white = new HandleBuilder();
+		white.along("cylinder", [-9, 7, 0], [9, 7, 0], 0.6, [...STANDARD_GIZMOS.held]);
+		view.setHandles(white.build(camera.eye));
+		const pale = await shown();
+		const [wx, wy] = onScreen([5, 7, 0]);
+		const darks = Array.from({ length: 11 }, (_, k) => pale[((wy + k - 5) * WIDTH + wx) * 4] / 255);
+		expect(Math.min(...darks)).toBeLessThan(0.3);
 		view.setOutline(3.5, true);
 		// The first of the lines as many as said are whole, whatever is in front.
 		view.setOverlay(new Float32Array(lines.out), lines.out.length);

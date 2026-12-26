@@ -17,6 +17,7 @@ import type { Above } from "../../../../app/placeDuplicate.js";
 import { onFollowed, sameNumbers } from "../../../../app/placeFollow.js";
 import { type IsolateAsked, setIsolator, takeIsolateAsked } from "../../../../app/placeIsolate.js";
 import { addTo, sameItems } from "../../../../app/placeSelection.js";
+import { makeShapes } from "../../../../app/placeShapes.js";
 import { setTileStarter, type TileAsked, takeTileAsked } from "../../../../app/placeTile.js";
 import { type StepVersions, sameVersion } from "../../../../app/placeVersions.js";
 import { offerRefPick, refPicking } from "../../../../app/refPick.js";
@@ -81,7 +82,6 @@ import type { Station, StationVariant } from "../benchmark/stations.js";
 import { placeSceneOnly, placeTerrain, placeTerrainHit } from "../sceneApi.js";
 import type { SceneSteps } from "../sceneSteps.js";
 import { listenHands, listenShapeKeys } from "../shapes/listen.js";
-import { sendShapes } from "../shapes/making.js";
 import { hasSculpture, sculptureOf } from "../shapes/sculpture.js";
 import { type ShapesHost, ShapesSession } from "../shapes/session.js";
 import {
@@ -3955,11 +3955,14 @@ export class ViewportController {
 			onStick: (id) => this.thumbs.has(id),
 			make: async (made) => {
 				const { stamp } = this.place ?? {};
-				return !!stamp && sendShapes(stamp, made, () => this.treeWanted?.());
+				return !!stamp && makeShapes(stamp, made, () => this.treeWanted?.());
 			},
-			over: () => {
+			settled: () => this.isolation && this.giveGrid(),
+			over: (drawn) => {
 				this.endShapes();
-				if (this.view && this.place) this.view.setScene(this.place);
+				// Nothing of the place was shown, and what was is put away.
+				if (this.isolation?.bare && this.isolation.roots.length === 0) this.showWhole();
+				else if (!drawn && this.view && this.place) this.view.setScene(this.place);
 				this.refreshSelection();
 			},
 		};
@@ -3967,7 +3970,8 @@ export class ViewportController {
 		const deaf = [listenHands(session, canvas), listenShapeKeys(session)];
 		this.shapesOver = () => {
 			for (const stop of deaf) stop();
-			this.set({ tool, boxSelect });
+			// Select, where no tool was out: what is made is picked, and to be worked on.
+			this.set({ tool: tool ?? "select", boxSelect });
 		};
 		this.set({ shaping: session, tool: null, boxSelect: false });
 		this.drawPivot();
@@ -4047,9 +4051,12 @@ export class ViewportController {
 		const stamp = place?.stamp;
 		if (!place || !stamp || this.state.profiling) return;
 		this.closeMenu();
-		if (items.length === 0) return;
+		const { shaping } = this.state;
+		if (items.length === 0 && !shaping) return;
 		const { nodes } = place.outline;
 		const next = new Isolation(nodes, items);
+		// The shapes being drawn, by themselves.
+		if (next.bare) return this.showIsolated(next, null);
 		const refuse = (detail: string) =>
 			showToast({ title: "That cannot be isolated", detail, tone: "warn" });
 		if (next.roots.length === 0) return refuse("A service is not a model.");
@@ -4217,8 +4224,18 @@ export class ViewportController {
 	/** The box round what is isolated, with what is being tiled of it. */
 	private isolatedBox(): Box | null {
 		const box = this.place && sceneBox(this.place);
-		const { tiling } = this.state;
+		const { tiling, shaping } = this.state;
+		if (shaping) {
+			const shapes = shaping.box();
+			return box && shapes ? boxesTogether(box, shapes) : (box ?? shapes ?? this.emptyBox());
+		}
 		return box && tiling ? boxesTogether(box, cellsBox(tiling.cells())) : box;
+	}
+
+	/** Eight studs a side round what the camera looks at: the room to begin a shape in, with nothing in sight. */
+	private emptyBox(): Box {
+		const { target } = this.cam;
+		return { low: target.map((v) => v - 4), high: target.map((v) => v + 4) };
 	}
 
 	/** The camera round what is isolated: from a little above as it opens, and as it is turned after that. */
@@ -4250,7 +4267,9 @@ export class ViewportController {
 	private giveGrid(): void {
 		const { view, isolation } = this;
 		if (!view?.setGrid) return;
-		const own = isolation && !this.hidden("overlay") && this.place ? sceneBox(this.place) : null;
+		const drawn = isolation && !this.hidden("overlay") && this.place;
+		// With nothing of the place in it, under the shapes: where they were as it was given first.
+		const own = drawn ? (sceneBox(this.place as ViewportPlace) ?? this.isolatedBox()) : null;
 		const box = own && this.isolatedBox();
 		if (!own || !box) return view.setGrid(null);
 		const step = this.gridStep();
@@ -4270,7 +4289,10 @@ export class ViewportController {
 	private isolatedPiece(): Piece | null {
 		if (this.pieceKept === undefined) {
 			const rows = this.isolatedRows()?.items ?? [];
-			this.pieceKept = pieceOf(rows.length === 1 ? this.boxFor(rows[0]) : this.worldBox(rows));
+			this.pieceKept =
+				rows.length === 0
+					? null
+					: pieceOf(rows.length === 1 ? this.boxFor(rows[0]) : this.worldBox(rows));
 		}
 		return this.pieceKept;
 	}

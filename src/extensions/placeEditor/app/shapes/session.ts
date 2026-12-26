@@ -22,6 +22,7 @@ import {
 	tidyShape,
 } from "../../../../core/flow/transform.js";
 import { FLOW_MOST } from "../../../../core/rbx/instanceFlow.js";
+import { sceneBox } from "../../core/isolate.js";
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
 import { rayHit } from "../viewport/geometry.js";
 import type { HandleBuilder } from "../viewport/handles.js";
@@ -97,8 +98,10 @@ export interface ShapesHost
 	redraw(): void;
 	/** Sends it; answers whether it was made. */
 	make(made: ShapesMade): Promise<boolean>;
-	/** Made, or put away: the session is over. */
-	over(): void;
+	/** The shapes came to rest: what follows their size does. */
+	settled(): void;
+	/** Made, or put away: the session is over. `drawn`: the view has the place without them already. */
+	over(drawn: boolean): void;
 }
 
 /** What the dock and the panel show. */
@@ -137,6 +140,8 @@ const STEEP = 1.1;
 const STEEP_GRID = 0.6;
 /** How often the counts are said while a hand moves, in milliseconds. */
 const SAY_EVERY = 120;
+/** How long what was made may take to be drawn before the shapes go anyway. */
+const MADE_WAIT = 4000;
 
 const PEN_KEY = "roswaal.shapes.pen";
 function keptPen(): { pen: PenChoice; fingers: boolean } {
@@ -313,6 +318,10 @@ export class ShapesSession {
 			// Not within the frame: React draws its own.
 			queueMicrotask(() => this.tell());
 		}
+		if (this.moved && !this.hands.busy) {
+			this.moved = false;
+			this.host.settled();
+		}
 	}
 
 	/** The pieces of every shape that is another than it was, and their rows into the view. */
@@ -365,10 +374,18 @@ export class ShapesSession {
 		for (const { pieces } of built) this.writers.push(pieces);
 		rows.write(this.writers, from);
 		this.shown = rows.count;
+		this.moved = true;
 		if (!view.moveRows?.(rows.scene, rows.ids, rows.touched)) view.setScene(rows.scene, true);
 	}
 	private readonly writers: PieceWriter[] = [];
 	private shown = 0;
+	/** The rows are others since the shapes last came to rest. */
+	private moved = false;
+
+	/** The box round every piece; null with none. */
+	box(): { low: number[]; high: number[] } | null {
+		return this.rows && this.rows.count > 0 ? sceneBox(this.rows.own) : null;
+	}
 
 	private pieces(shape: FlowShape, to: PieceWriter): void {
 		to.clear();
@@ -382,8 +399,13 @@ export class ShapesSession {
 
 	/** The place was given to the view again, without the shapes: into it with them. */
 	placeDrawn(): void {
-		if (this.over || this.making) return;
+		if (this.over) return;
 		this.given = false;
+		if (this.making) {
+			this.replaced = true;
+			this.onReplaced?.();
+			return;
+		}
 		this.build();
 		this.host.redraw();
 	}
@@ -841,7 +863,7 @@ export class ShapesSession {
 	}
 
 	close(): void {
-		if (!this.making) this.host.over();
+		if (!this.making) this.host.over(false);
 	}
 
 	async make(): Promise<void> {
@@ -867,12 +889,27 @@ export class ShapesSession {
 		this.making = true;
 		this.tell();
 		const made = await this.host.make({ shapes: [...shapes], counts, collide }).catch(() => false);
+		if (made) {
+			this.sculpture.empty();
+			// The parts are in the view before the shapes go from it.
+			if (!this.replaced && !this.over)
+				await Promise.race([
+					new Promise<void>((drawn) => {
+						this.onReplaced = drawn;
+					}),
+					new Promise((late) => setTimeout(late, MADE_WAIT)),
+				]);
+		}
 		this.making = false;
-		if (made) this.sculpture.empty();
 		if (this.over) return;
-		if (made) this.host.over();
-		else this.tell();
+		if (made) this.host.over(this.replaced);
+		else if (this.replaced) this.placeDrawn();
+		this.replaced = false;
+		this.tell();
 	}
+	/** The place was drawn again, without the shapes, while they were being made. */
+	private replaced = false;
+	private onReplaced: (() => void) | null = null;
 
 	/** The handles among the tools' own, for a camera at `eye`: Arrange's. */
 	draw3d(_built: HandleBuilder, _eye: V3): void {}

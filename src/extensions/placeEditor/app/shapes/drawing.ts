@@ -42,6 +42,7 @@ import {
 	type From,
 	flatIn,
 	Post,
+	reaching,
 	strandsOf,
 	type Thing,
 	type Way,
@@ -504,7 +505,8 @@ export class Drawing extends Held {
 		const wound = woundOn(post, f.pts, course, { ...from, start, way }, f.s);
 		if (!wound) return null;
 		const face = wound.pts[0].n ?? f.face;
-		const flat = { ...f, face, pts: wound.pts };
+		const s = reaching(f.s, wound.pts, wound.zones);
+		const flat = { ...f, face, pts: wound.pts, s };
 		const pts = flatIn(flat, wound.zones);
 		const parted = strandsOf({ ...flat, pts }, wound.zones, post);
 		return this.stands({ ...flat, pts, ...(parted ? { parted } : {}) });

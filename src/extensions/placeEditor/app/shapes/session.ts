@@ -37,6 +37,7 @@ import {
 	bandOf,
 	joinedOn,
 	Post,
+	reaching,
 	strandsOf,
 	type Thing,
 	tiedOn,
@@ -789,7 +790,6 @@ export class ShapesSession {
 		const own: PathShape = {
 			...next,
 			pts: next.pts.map((q) => ({ ...q, p: inOwn(q.p), ...(q.n ? { n: turned(q.n) } : {}) })),
-			s: f.s,
 		};
 		sculpture.put(tidyShape(joinedOn(f, own, before)), at);
 	}
@@ -1469,7 +1469,13 @@ export class ShapesSession {
 			return;
 		}
 		const face = wound.pts[wound.zones[0][0]].n ?? [0, 0, 1];
-		const f: PathShape = { type: "path", pts: wound.pts, face, brush: brush.name, s };
+		const f: PathShape = {
+			type: "path",
+			pts: wound.pts,
+			face,
+			brush: brush.name,
+			s: hangs ? reaching(s, wound.pts, wound.zones) : s,
+		};
 		const parted = hangs ? strandsOf(f, wound.zones, post) : undefined;
 		sculpture.commit();
 		sculpture.add(

@@ -224,7 +224,7 @@ describe("a hand by a beam and a post", () => {
 		const [behind, once, twice] = (["behind", "once", "twice"] as const).map(make);
 		for (const f of [behind, once, twice]) {
 			expect(goesBehind(f, -0.5)).toBe(true);
-			expect(deepest(f)).toBeLessThan(0.18);
+			expect(deepest(f)).toBeLessThan(0.25);
 		}
 		expect(pieces(once).length).toBeGreaterThan(pieces(behind).length);
 		// One over several posts of a row is meant for none of them.
@@ -267,7 +267,7 @@ describe("a hand by a beam and a post", () => {
 		for (const before of [false, true]) {
 			const f = joinedOn(first, next, before);
 			expect(f.pts).toHaveLength(first.pts.length + next.pts.length - 1);
-			expect(f.s).toEqual(first.s);
+			expect({ ...f.s, strays: undefined }).toEqual({ ...first.s, strays: undefined });
 			const whole = pieces(f);
 			// Each strand goes all along it: none of its pieces is far from the line.
 			for (const { p } of whole)

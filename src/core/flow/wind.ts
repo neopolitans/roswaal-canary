@@ -696,6 +696,27 @@ function clearOf(post: Post, places: { a: number; h: number; off: number }[]): v
 	}
 }
 
+/** How much of a line its strands may stop short of its end by, where its style does not say. */
+const ENDS = 0.34;
+/** `s` for a line through `pts`: none of its strands stops short of what it goes round, within `zones`. */
+export function reaching(
+	s: PathStyle,
+	pts: readonly PathPoint[],
+	zones: Wound["zones"],
+): PathStyle {
+	const last = zones[zones.length - 1]?.[1] ?? 0;
+	if (Math.round(s.locks) < 2 || last === 0) return s;
+	let [far, whole] = [0, 0];
+	for (let i = 1; i < pts.length; i++) {
+		whole += long(sub(pts[i].p, pts[i - 1].p));
+		if (i === last) far = whole;
+	}
+	const most = 0.85 * (1 - far / (whole || 1));
+	const ends = s.strays?.ends ?? (s.abreast ? 0 : ENDS);
+	if (ends <= most) return s;
+	return { ...s, strays: { ...s.strays, ends: Math.floor(most * 1000) / 1000 } };
+}
+
 /** Places of one strand at most: a recipe keeps no more than a few hundred numbers for each. */
 const PLACES = 150;
 
@@ -853,16 +874,25 @@ export function joinedOn(f: PathShape, next: PathShape, before: boolean): PathSh
 	const first = before ? [...a.pts].reverse() : a.pts;
 	const pts = [...first, ...b.pts.slice(1)];
 	const { parted: _, on: __, ...rest } = f;
-	const made: PathShape = { ...rest, pts };
 	const locks = Math.round(f.s.locks);
-	if (locks < 2) return made;
+	if (locks < 2) return { ...rest, pts };
 	const [one, two] = [a, b].map((g) => ({
 		long: lineFrames(g, [0])[0]?.length ?? 0,
 		strands: (g.parted ?? strandsOf(g, []))?.strands,
 	}));
+	const share = one.long / (one.long + two.long || 1);
+	// As far along as they reached: round what either of the two goes round.
+	const ends = Math.min(
+		...[f, next].map(({ s }) => s.strays?.ends ?? (s.abreast ? 0 : ENDS)),
+		(b.s.strays?.ends ?? 1) * (1 - share),
+	);
+	const s =
+		ends < (f.s.strays?.ends ?? (f.s.abreast ? 0 : ENDS))
+			? { ...f.s, strays: { ...f.s.strays, ends: Math.floor(ends * 1000) / 1000 } }
+			: f.s;
+	const made: PathShape = { ...rest, pts, s };
 	const whole = lineFrames(made, [0])[0]?.length;
 	if (!whole || !one.strands || !two.strands) return made;
-	const share = one.long / (one.long + two.long || 1);
 	const wide = Math.max(f.s.w0, f.s.w1, f.s.w2) * SIDE;
 	const studs = [0];
 	for (let i = 1; i < pts.length; i++) studs.push(studs[i - 1] + long(sub(pts[i].p, pts[i - 1].p)));

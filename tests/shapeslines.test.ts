@@ -111,6 +111,13 @@ describe("a line drawn over something", () => {
 		expect(near.filter((z) => Math.abs(z - 10.14) < 0.4).length).toBeGreaterThan(near.length * 0.8);
 	});
 
+	it("goes evenly over rails and what is between them", () => {
+		const { near } = view((x) => (Math.abs(x % 4) < 1 ? 10 : 4))("auto");
+		const steps = near.slice(1).map((z, i) => Math.abs(z - near[i]));
+		expect(Math.min(...near)).toBeGreaterThan(5);
+		expect(Math.max(...steps)).toBeLessThan(2.5);
+	});
+
 	it("does not leap up to something far in front of it", () => {
 		expect(Math.max(...view((x) => (Math.abs(x) < 3 ? 70 : -20))("auto").near)).toBeLessThan(0);
 	});

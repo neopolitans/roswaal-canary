@@ -17,6 +17,7 @@
 import { type Draper, drape, draper, type Ground } from "../../../../core/flow/drape.js";
 import {
 	FLOW_COUNTS,
+	OFF,
 	type PathPoint,
 	type PathShape,
 	type PathStyle,
@@ -25,6 +26,7 @@ import {
 import type { HandEvent } from "./hands.js";
 import {
 	add,
+	between,
 	closes,
 	dot,
 	joinEnds,
@@ -35,6 +37,7 @@ import {
 	type PenChoice,
 	pathOf,
 	Stroke,
+	scaled,
 	sub,
 	unit,
 	type V3,
@@ -124,6 +127,8 @@ export class Drawing {
 	private laid: Draper | null = null;
 	/** Every place of the hand that lies on something, or is in the air: what `drape` takes. */
 	private readonly raw: PathPoint[] = [];
+	/** Which of them are on something else, far off, that the hand chose to go to. */
+	private readonly leaps = new Set<number>();
 	private readonly off: number;
 
 	constructor(
@@ -217,12 +222,14 @@ export class Drawing {
 			stroke.reach = Math.max(0.05, Math.abs(depth(this.at)));
 		}
 		const was = this.at;
-		const hit =
-			this.on && met && this.reaches(was, this.onto(eye, last, met), met, back, told) ? met : null;
+		const goes = this.on && met && this.reaches(was, this.onto(eye, last, met), met, back, told);
+		const hit = goes ? met : null;
 		if (this.on) this.air = hit === null;
 		const end = hit ? this.onto(eye, last, hit) : onPlane(eye, last, was, this.sheet);
 		if (!end) return;
-		const [a, b] = [depth(was), depth(end)];
+		const b = depth(end);
+		const a = goes === "leaps" ? b : depth(was);
+		if (goes === "leaps") this.leaps.add(this.raw.length);
 		for (let i = 0; i < n; i++) {
 			let at: Vec | null = end;
 			// As far off as between the last place and this one, on something; on its sheet in the air.
@@ -253,13 +260,13 @@ export class Drawing {
 	/**
 	 * Whether the line goes on to `to`, on what `met` is, from where it was:
 	 * not where that is far behind an edge it has come to, or far in front.
+	 * "leaps": it does, though it is as far as that.
 	 */
-	private reaches(was: V3, to: V3, met: Hit, back: V3, told: Float64Array): boolean {
+	private reaches(was: V3, to: V3, met: Hit, back: V3, told: Float64Array): boolean | "leaps" {
 		const { reach } = this.stroke;
 		const [x, y] = [told[told.length - SAMPLE], told[told.length - SAMPLE + 1]];
 		const { rest } = this;
 		if (Math.hypot(x - rest.x, y - rest.y) > REST.px) this.rest = { x, y, since: this.now() };
-		if (this.follow === "on") return true;
 		const move = sub(to, was);
 		// Above nothing, further from the camera.
 		const further = -dot(move, back);
@@ -271,9 +278,11 @@ export class Drawing {
 		};
 		const step = Math.max(STEP.studs, reach * STEP.share);
 		const goes = this.air ? 1 : Math.max(1, slope(met.normal), slope(this.faced));
-		if (further <= step + across * goes * SLOPE) return further > -reach * NEARER - across * SLOPE;
+		const behind = further > step + across * goes * SLOPE;
+		if (!behind && further > -reach * NEARER - across * SLOPE) return true;
 		// The hand is at rest over it: that is where the line is to go.
-		return this.now() - this.rest.since > REST.ms;
+		const chosen = this.follow === "on" || (behind && this.now() - this.rest.since > REST.ms);
+		return chosen && "leaps";
 	}
 
 	private onto(eye: V3, dir: V3, hit: Hit): Vec {
@@ -310,7 +319,8 @@ export class Drawing {
 		const s: PathStyle = { ...style, lie: style.lie === "over" ? "over" : "on" };
 		const first = this.raw[0].p;
 		this.laid ??= draper(host.beneath(first, stroke.reach), s);
-		const { raw } = this;
+		const { eye, back } = this.host.look();
+		const raw = levelled(this.raw, eye, back, widest(s) * 2, this.leaps);
 		let pts: PathPoint[];
 		let closed = !!free.closed;
 		if (done && closed) pts = drape(joinEnds(raw), host.beneath(first, stroke.reach), s, true);
@@ -320,33 +330,104 @@ export class Drawing {
 			closed = pts.length > 4 && closes(pts, host.screen);
 			if (closed) pts = joinEnds(pts);
 		}
-		pts = thinned(nearTo(pts, raw, widest(s) + 1));
+		pts = thinned(
+			nearTo(pts, raw, widest(s) * 0.4 + s.thick * 1.5 + (s.lie === "over" ? (s.off ?? OFF) : 0)),
+		);
 		return { type: "path", pts, face: free.face, s, ...(closed ? { closed: true } : {}) };
 	}
 }
 
+/** How much further off a line goes for each stud across the view, in the air. */
+const FALL = 0.8;
+const NONE: ReadonlySet<number> = new Set();
+
 /**
- * `pts` without those further than `most` from the line the hand drew. Among
- * rails and round a floor's edge, the ground has sides enough for a line laid
- * on it to be thrown off its way.
+ * `raw` as a line can lie: never further off than the hand saw, and coming
+ * nearer and going further off no more steeply than the faces it is on, or
+ * than `FALL`. `leaps` are those it may be anywhere from the last at. Drawn over rails, a stair or an edge the hand's places leap
+ * from what is in front to what is behind it, and a line through them would
+ * point at the camera. Those moved are in the air. Faces that differ within
+ * `wide` of each other are met half way.
+ */
+export function levelled(
+	raw: readonly PathPoint[],
+	eye: V3,
+	back: V3,
+	wide: number,
+	leaps: ReadonlySet<number> = NONE,
+): PathPoint[] {
+	const n = raw.length;
+	const off = raw.map(({ p }) => Math.max(1e-3, -dot(sub(p, eye), back)));
+	const steep = raw.map(({ n: face }) => {
+		if (!face) return 0;
+		const c = Math.max(EDGE_ON, Math.abs(dot(face, back)));
+		return Math.sqrt(Math.max(0, 1 - c * c)) / c;
+	});
+	const way = raw.map(({ p }, i) => scaled(sub(p, eye), 1 / off[i]));
+	const across = way.map((d, i) => (i ? length(sub(d, way[i - 1])) : 0));
+	const near = [...off];
+	const reach = (i: number, j: number, step: number) => {
+		const most = across[step] * near[j] * Math.max(FALL, Math.min(steep[i], steep[j]) * 1.15);
+		if (!leaps.has(step) && near[i] > near[j] + most) near[i] = near[j] + most;
+	};
+	for (let i = 1; i < n; i++) reach(i, i - 1, i);
+	for (let i = n - 2; i >= 0; i--) reach(i, i + 1, i + 1);
+	return raw.map((q, i) => {
+		const moved = off[i] - near[i] > 0.02 * wide;
+		let face: V3 = [0, 0, 0];
+		if (q.n && !moved)
+			for (const step of [-1, 1])
+				for (let j = i, far = 0; j >= 0 && j < n; j += step) {
+					if (j !== i) far += across[Math.max(j, j - step)] * near[j];
+					if (far > wide) break;
+					const each = raw[j].n;
+					if (each) face = add(face, each, 1 - far / wide);
+				}
+		const { n: _, ...rest } = q;
+		if (moved) return { ...rest, p: add(eye, way[i], near[i]) };
+		return length(face) > 0.3 ? { ...rest, n: unit(face) } : { ...q };
+	});
+}
+
+/**
+ * `pts`, a line laid on what is under `raw`, with none of it further than
+ * `most` from that: among posts and rails there is ground every way, and it
+ * would be thrown off the hand's own. One further on is drawn in.
  */
 export function nearTo(
-	pts: PathPoint[],
+	pts: readonly PathPoint[],
 	raw: readonly PathPoint[],
 	most: number,
 ): PathPoint[] {
-	const off = (p: V3) => {
+	/** Where along `raw` the last one was: the next is not before it. */
+	let from = 1;
+	const drawn = pts.map(() => false);
+	const out = pts.map((q, j) => {
 		let least = Number.POSITIVE_INFINITY;
-		for (let i = 1; i < raw.length && least > most; i++) {
+		let nearest: Vec = q.p;
+		let far = 0;
+		for (let i = from; i < raw.length && far < most * 8; i++) {
 			const [a, b] = [raw[i - 1].p, raw[i].p];
 			const way = sub(b, a);
-			const k = Math.min(1, Math.max(0, dot(sub(p, a), way) / (dot(way, way) || 1)));
-			least = Math.min(least, length(sub(p, add(a, way, k))));
+			const k = between(dot(sub(q.p, a), way) / (dot(way, way) || 1), 0, 1);
+			const at = add(a, way, k);
+			const d = length(sub(q.p, at));
+			far += length(way);
+			if (d >= least) continue;
+			[least, nearest, from] = [d, at, i];
 		}
-		return least;
-	};
-	const kept = pts.filter(({ p }) => off(p) <= most);
-	return kept.length > 2 ? kept : pts;
+		if (least <= most) return q;
+		drawn[j] = true;
+		return { ...q, p: add(nearest, sub(q.p, nearest), most / least) };
+	});
+	// And evened out there, for the corners that leaves.
+	for (let pass = 0; pass < 3; pass++)
+		for (let j = 1; j < out.length - 1; j++) {
+			if (!(drawn[j - 1] || drawn[j] || drawn[j + 1])) continue;
+			const mid = scaled(add(out[j - 1].p, out[j + 1].p), 0.5);
+			out[j] = { ...out[j], p: add(scaled(out[j].p, 0.5), mid, 0.5) };
+		}
+	return out;
 }
 
 /** No more points than a recipe takes: evenly fewer, its ends and its corners kept. */

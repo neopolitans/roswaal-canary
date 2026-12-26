@@ -50,6 +50,12 @@ export function onFloor(
 	return climbs || (up > 0.5 && Math.abs(high - (was?.[1] ?? y)) < STEP) ? met : floor;
 }
 
+/** Whether a line begun on `met` is on the floor at `y`: on that itself, or on a low step on it. */
+export function beginsOnFloor(eye: V3, dir: V3, y: number, dist: number, met: Hit | null): boolean {
+	if (!met) return floorHit(eye, dir, y, dist) !== null;
+	return met.normal[1] / length(met.normal) > 0.9 && eye[1] + dir[1] * met.t - y < STEP;
+}
+
 /** It as ground to be felt for. */
 export const floorGround =
 	(y: number): Ground =>

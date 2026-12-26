@@ -87,6 +87,25 @@ describe("a brush for the ground", () => {
 		expect(high).toBeLessThan(2);
 	});
 
+	it("goes on to the floor from a low step it is begun on, and stays on a post", () => {
+		const { page } = VIEWS.side;
+		const step: Box = { p: [-10, 0.25, 0], s: [4, 0.5, 8] };
+		const from = page([-10, 0.5, 0]);
+		const to = page([8, 0, 0]);
+		const line = Array.from({ length: 40 }, (_, i): [number, number] => [
+			from[0] + ((to[0] - from[0]) * i) / 39,
+			from[1] + ((to[1] - from[1]) * i) / 39,
+		]);
+		const { pts } = drawn("side", "paving", line, { boxes: [step] });
+		expect(pts[0].p[1]).toBeGreaterThan(0.45);
+		expect(pts[pts.length - 1].p[1]).toBeLessThan(0.4);
+		for (const { n } of pts) expect(n?.[1]).toBeGreaterThan(0.8);
+		const post: Box = { p: [0, 6, 0], s: [6, 12, 6] };
+		const up = [3, 5, 7, 9].map((y) => page([0, y, 3]));
+		const { low } = spread(drawn("side", "moss", up, { boxes: [post] }));
+		expect(low).toBeGreaterThan(2.5);
+	});
+
 	it("is drawn in the air where that is chosen, and where no grid is shown", () => {
 		for (const more of [{ follow: "off" as Follow }, { grid: null }]) {
 			const { low, high } = spread(drawn("side", "paving", across(500, 90), more));

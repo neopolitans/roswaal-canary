@@ -36,7 +36,7 @@ import {
 	type Vec,
 } from "../../../../core/flow/recipe.js";
 import { Clean, type Place } from "./clean.js";
-import { FLOOR, floorGround, floorHit, onFloor, stood, takesFloor } from "./floor.js";
+import { beginsOnFloor, FLOOR, floorGround, onFloor, stood, takesFloor } from "./floor.js";
 import type { HandEvent } from "./hands.js";
 import { Held } from "./held.js";
 import {
@@ -362,8 +362,8 @@ export class Drawing extends Held {
 		const last = rays[n - 1];
 		const depth = (p: V3) => -dot(sub(p, eye), back);
 		const grid = this.host.grid();
-		if (grid !== null && !this.at && !met && takesFloor(this.drawn.brush, this.follow))
-			if (floorHit(eye, last, grid, this.reach)) this.floor = grid;
+		if (grid !== null && !this.at && takesFloor(this.drawn.brush, this.follow))
+			if (beginsOnFloor(eye, last, grid, this.reach, met)) this.floor = grid;
 		const { floor, reach: dist } = this;
 		const floored = (dir: V3, on: Hit | null) =>
 			floor === null

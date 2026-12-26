@@ -160,7 +160,7 @@ export function graphGestures(where: GraphWhere, ask: Ask): Gesture[] {
 					? []
 					: byMods(mac, [{ act: "rightClick" }], (f) =>
 							!picksByPicture(f)
-								? "Add a node"
+								? "Add Node"
 								: where.pictures
 									? "Pick a node by its picture"
 									: null,

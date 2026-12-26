@@ -695,7 +695,7 @@ export function App() {
 	);
 	// Another project's place numbers its instances differently.
 	useEffect(() => setPlacePicked([]), [project?.root, setPlacePicked]);
-	// Add Child…'s spot for a new part, in front of the 3D view's camera while
+	// Add Instance…'s spot for a new part, in front of the 3D view's camera while
 	// the place's view is open, or on what `aim` meets (the view's menu on empty
 	// space); none otherwise, and it is made where a fresh one is.
 	const placeViewOpen = placeDoc !== null;
@@ -4033,7 +4033,7 @@ export function App() {
 			},
 		};
 	})();
-	// Add node, from the graph's tools: the palette, at the middle of the view.
+	// Add Node, from the graph's tools: the palette, at the middle of the view.
 	/** A point on screen, in the graph's own coordinates: where the canvas shows it. */
 	const worldAt = (screen: { x: number; y: number }) => {
 		const view = store.getView();

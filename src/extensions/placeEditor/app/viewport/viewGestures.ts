@@ -147,7 +147,7 @@ function viewKeys(where: ViewWhere, ask: Ask): { near: Gesture[]; quiet: Gesture
 		...key("fit", "Show everything"),
 		...tools,
 		...key("space"),
-		...key("stats", "Stats").map((g) => ({ ...g, rare: true })),
+		...key("stats").map((g) => ({ ...g, rare: true })),
 	];
 	return { near, quiet: quiet.map((g) => ({ ...g, quiet: true })) };
 }

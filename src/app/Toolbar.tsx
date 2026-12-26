@@ -374,7 +374,7 @@ export function ProjectBar(props: ProjectBarProps) {
 											content: mode,
 											entries: [
 												{
-													label: next ? "Build project" : "Compile project",
+													label: "Compile project",
 													icon: "build",
 													disabled: props.busy !== null,
 													run: props.onCompileProject,
@@ -594,7 +594,7 @@ function BuildGroup({
 			<MenuButton
 				label={null}
 				className="icon-only build-more"
-				title="Compile script, Build project, Dynamic or Manual, Export"
+				title="Compile script, Compile project, Dynamic or Manual, Export"
 				align="end"
 				sections={[
 					{
@@ -607,7 +607,7 @@ function BuildGroup({
 								run: state.onCompileScript,
 							},
 							{
-								label: "Build project",
+								label: "Compile project",
 								icon: "folderCode",
 								hint: touch ? "every graph and map" : undefined,
 								disabled: busy !== null,
@@ -695,10 +695,10 @@ export function graphMenuEntries(
 	>,
 ): MenuEntry[] {
 	return [
-		{ label: "Add node", icon: "search", disabled: props.locked, run: props.onAddNode },
+		{ label: "Add Node", icon: "search", disabled: props.locked, run: props.onAddNode },
 		{ label: "Realign", icon: "layout", disabled: props.locked, run: props.onRealign },
 		{ label: "Refactor", icon: "straighten", checked: props.refactorOpen, run: props.onRefactor },
-		{ label: "Preview", icon: "terminal", run: props.onPreview },
+		{ label: "Preview Luau", icon: "terminal", run: props.onPreview },
 	];
 }
 
@@ -707,10 +707,10 @@ export function DocumentBar(props: DocumentBarProps) {
 	const phone = usePhone();
 	const previewTitle =
 		props.selected > 0
-			? "Preview — the Luau these nodes produced, in the generated file (P)"
+			? "Preview Luau — what these nodes produced, in the generated file (P)"
 			: props.inFunction
-				? "Preview — this function's Luau (P)"
-				: "Preview — the whole script's Luau (P)";
+				? "Preview Luau — this function's (P)"
+				: "Preview Luau — the whole script's (P)";
 
 	if (phone) return null;
 
@@ -719,8 +719,8 @@ export function DocumentBar(props: DocumentBarProps) {
 			<button
 				className="tb icon-only"
 				disabled={props.locked}
-				title="Add node — at the centre of the view. Right-clicking the canvas does the same, where you click."
-				aria-label="Add a node"
+				title="Add Node — at the centre of the view. Right-clicking the canvas does the same, where you click."
+				aria-label="Add Node"
 				onClick={props.onAddNode}
 			>
 				<Icon name="search" size={16} />
@@ -739,9 +739,7 @@ export function DocumentBar(props: DocumentBarProps) {
 			<button
 				className="tb icon-only"
 				title={previewTitle}
-				aria-label={
-					props.selected > 0 ? "Preview the selection's Luau" : "Preview the script's Luau"
-				}
+				aria-label="Preview Luau"
 				onClick={props.onPreview}
 			>
 				<Icon name="terminal" size={16} />

@@ -566,7 +566,7 @@ describe("the menu on empty space", () => {
 	const source = (file: string) =>
 		readFileSync(new URL(file, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
-	it("offers Add Part, Add… and Insert model…, each for Workspace at the press", () => {
+	it("offers Add Part, Add Instance… and Insert model…, each for Workspace at the press", () => {
 		const text = source("../src/extensions/placeEditor/app/Viewport.tsx");
 		const menu = text.slice(
 			text.indexOf("function AddMenu("),
@@ -574,7 +574,7 @@ describe("the menu on empty space", () => {
 		);
 		expect([...menu.matchAll(/label: "([^"]+)"/g)].map((m) => m[1])).toEqual([
 			"Add Part",
-			"Add…",
+			"Add Instance…",
 			"Insert model…",
 		]);
 		// And says so, or names the model file it adds to where that is open by itself.

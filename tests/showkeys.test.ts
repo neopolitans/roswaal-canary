@@ -240,7 +240,7 @@ describe("the 3D view's keys, put to the view", () => {
 		"Edit Pivot": ["pivot"],
 		"Put Edit Pivot down": ["pivot"],
 		"Object or world axes": ["space"],
-		Stats: ["stats"],
+		"Stats overlay": ["stats"],
 		"Turn it": ["turn R"],
 		"Tilt it": ["turn T"],
 		"Put it back": ["back"],
@@ -254,7 +254,7 @@ describe("the 3D view's keys, put to the view", () => {
 		"Undo",
 		"Redo",
 		"Save the place",
-		"Add an instance",
+		"Add Instance",
 		"Rename",
 		"Delete",
 	];
@@ -304,7 +304,7 @@ describe("what a graph and a node map say", () => {
 	it("says the canvas's own gestures, for a mouse and a pen", () => {
 		expect(said(graphGestures(graph, ask()), [], 5)).toEqual([
 			"middleDrag: Move the view",
-			"rightClick: Add a node",
+			"rightClick: Add Node",
 			"shift+click a node: Add to the selection",
 			"shift+click a wire: Remove it",
 			"shift+click a pin: Remove its wires",
@@ -353,7 +353,7 @@ describe("what a graph and a node map say", () => {
 		expect(keys({ keys: false, selected: 2 })).toEqual([]);
 		expect(keys({ locked: true, selected: 2, undoes: true }).sort()).toEqual([
 			"Copy",
-			"Preview the Luau",
+			"Preview Luau",
 			"Select everything",
 		]);
 		expect(keys({ logic: true, selected: 2 })).not.toContain("Compile");

@@ -206,7 +206,7 @@ export function CanvasStrip({
 	/** Nodes drawn at the wide width, a preference: the bounds follow it. */
 	wide: boolean;
 	/**
-	 * The 1.2.0 layout: the graph's own tools (Add node, Refactor, Preview)
+	 * The 1.2.0 layout: the graph's own tools (Add Node, Refactor, Preview Luau)
 	 * at the head of the strip, so one bar is the graph's on every device.
 	 * Absent leaves them in the top row.
 	 */

@@ -127,7 +127,7 @@ export function fileMenu(
 				label: entry.script || entry.kind === "nodescript" ? "New graph…" : "New graph here",
 				icon: "newFile",
 			},
-			ctx.holdsGraphs && { action: "newMap", label: "New map here", icon: "map" },
+			ctx.holdsGraphs && { action: "newMap", label: "New node map here", icon: "map" },
 			ctx.canImport &&
 				entry.kind === "luau" &&
 				!entry.generatedFrom &&

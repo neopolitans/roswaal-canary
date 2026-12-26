@@ -1108,8 +1108,8 @@ export function NodeEditor({
 									<button
 										className={cx("tb icon-only", showLuau && "on")}
 										aria-pressed={showLuau}
-										title="Preview — the Luau this logic compiles to, and what the node is saved as"
-										aria-label="Preview the Luau"
+										title="Preview Luau — the Luau this logic compiles to, and what the node is saved as"
+										aria-label="Preview Luau"
 										onClick={() => setShowLuau((was) => !was)}
 									>
 										<Icon name="terminal" size={16} />

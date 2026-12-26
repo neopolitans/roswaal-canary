@@ -207,10 +207,10 @@ export function rojoProjectsPage(): DocPage {
 				steps: [
 					{
 						text:
-							"Press **New map** on the Project panel's Node maps heading, or right-click a " +
-							"folder and choose **New map here**, then name the map.",
+							"Press **New node map** on the Project panel's Node maps heading, or right-click a " +
+							"folder and choose **New node map here**, then name the map.",
 						picture: [PROJECT_TREE_WALLY],
-						point: "New map",
+						point: "New node map",
 					},
 					{
 						text:

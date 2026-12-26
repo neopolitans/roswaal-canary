@@ -39,7 +39,7 @@ export function projectPanelPage(): DocPage {
 					],
 					[
 						"**Node maps**",
-						"Where your files land in your place. A map's row shows the project file it writes, green when written as the map has it, and **Serving** on the one `rojo serve` reads; **Serve** on another swaps it in. Unfold a map for what it syncs; a row opens the map there. **clash** marks two maps writing one file, and neither writes it. **New map** makes one at the top",
+						"Where your files land in your place. A map's row shows the project file it writes, green when written as the map has it, and **Serving** on the one `rojo serve` reads; **Serve** on another swaps it in. Unfold a map for what it syncs; a row opens the map there. **clash** marks two maps writing one file, and neither writes it. **New node map** makes one at the top",
 					],
 					[
 						"**Packages**",
@@ -100,7 +100,7 @@ export function projectPanelPage(): DocPage {
 					"**New graph** and **New folder**. On a folder they make one inside it. On a graph, " +
 					"New graph asks whether inside it, as its child, or beside it, and New folder goes " +
 					"beside it. Pressing one leaves the folder open or shut as it was. On a touch screen " +
-					"they show on the row you tap. New graph, New map and New folder list the graphs' " +
+					"they show on the row you tap. New graph, New node map and New folder list the graphs' " +
 					"folders under the name, starting where you were: go into another to make it there, " +
 					"or press **New folder** in the list to make one first.",
 			},
@@ -119,7 +119,7 @@ export function projectPanelPage(): DocPage {
 				rows: [
 					[
 						"A folder or a file",
-						"**New graph here** and **New map here** under Graphs, **New folder**, **Show in file manager**, **Rename** and **Delete**",
+						"**New graph here** and **New node map here** under Graphs, **New folder**, **Show in file manager**, **Rename** and **Delete**",
 					],
 					[
 						"A graph",

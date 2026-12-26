@@ -1,6 +1,6 @@
 /**
  * Insert Object, as Studio's Ctrl+I: `Ctrl` + `I`, `Cmd` + `I` on a Mac,
- * opens Add Child… under the instance picked, or under Workspace with none
+ * opens Add Instance… under the instance picked, or under Workspace with none
  * picked. A part or a Model made from it goes in front of the 3D view's
  * camera (the Place Editor's insertSpot.ts) rather than at the origin.
  *
@@ -9,7 +9,7 @@
  * editor or a graph. Not on a touch screen, which has the Add buttons.
  * The editor listens, not the tree: from the 3D view with DataModel never
  * opened, the press waits while the tree is brought out and reads the
- * place (`requestInsert`). Add Child… from a row's menu places the same way
+ * place (`requestInsert`). Add Instance… from a row's menu places the same way
  * while the place's 3D view is open. The 3D view's menu on empty space asks
  * the same way, for Workspace, aimed where it was opened (`InsertAsk`).
  *
@@ -84,7 +84,7 @@ export function insertSize(className: string): number[] {
 }
 
 /**
- * Where Add Child… puts a new `className`: for a part or a Model, the spot
+ * Where Add Instance… puts a new `className`: for a part or a Model, the spot
  * `inFront` gives for its size (the 3D view's camera, while the place's
  * view is open); null for anything else, with no view, or where asking fails,
  * and it is made where a fresh one is.
@@ -143,7 +143,7 @@ export interface InsertAsk {
 }
 
 /**
- * Opens Add Child… for Insert Object under the row picked, else under
+ * Opens Add Instance… for Insert Object under the row picked, else under
  * `picked` (the 3D view's pick, the last), else Workspace, or as `ask`
  * says: false where it cannot yet, its place not read.
  */

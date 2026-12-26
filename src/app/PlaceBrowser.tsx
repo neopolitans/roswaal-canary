@@ -552,7 +552,7 @@ export interface PlaceBrowserProps {
 	onPin?: (target: PlaceTarget) => void;
 	/**
 	 * Where a new part of `size` goes in front of the 3D view's camera, for
-	 * Add Child… and Insert Object (`insertObject.ts`), or on what `aim`
+	 * Add Instance… and Insert Object (`insertObject.ts`), or on what `aim`
 	 * meets (the 3D view's menu); null, or none, where the place's view is
 	 * not open.
 	 */
@@ -934,7 +934,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	}, [nodes]);
 
 	const classOf = (i: number) => classes![nodes![i][0]];
-	/** The Roswaal class the instance at `i` is shown as, which Add Child… offers its own under. */
+	/** The Roswaal class the instance at `i` is shown as, which Add Instance… offers its own under. */
 	const shownAt = (i: number) => (place ? roswaalShownAt(place.outline, i, roswaalOn) : undefined);
 	const roswaalOn = useRoswaalObjects();
 
@@ -1611,7 +1611,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	}, [place, selected, showingPage, startRename, showRows]);
 
 	// Insert Object, as Studio's Ctrl+I (Cmd+I on a Mac): the editor hears the
-	// key (insertObject.ts) and this opens Add Child… under the row picked,
+	// key (insertObject.ts) and this opens Add Instance… under the row picked,
 	// else the 3D view's pick, else Workspace. A press made before the place
 	// was read here waits for it.
 	// The 3D view's menu on empty space asks for Workspace, aimed where it was

@@ -136,7 +136,7 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 		on: view.scaleBoth,
 	}),
 	clear: (view) => ({
-		label: "Clear",
+		label: "Clear Selection",
 		icon: "close",
 		title: "Clear the selection (Esc)",
 		disabled: view.picked === 0,
@@ -155,7 +155,7 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 	}),
 	// Not greyed with editing off: the tree asks to turn it on.
 	insert: () => ({
-		label: "Insert",
+		label: "Add Instance",
 		icon: "plus",
 		title: "Add an instance to Workspace, or to what is picked (Ctrl+I)",
 	}),
@@ -174,7 +174,7 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 	tile: (view) =>
 		forPicked(
 			{
-				label: "Tile",
+				label: "Tiled duplicates",
 				icon: "tile",
 				title: "Tile what is picked: a line, a grid, stairs or a ring",
 			},
@@ -202,7 +202,7 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 			view,
 		),
 	pivot: (view) => ({
-		label: "Pivot",
+		label: "Edit Pivot",
 		icon: "vpPivot",
 		title: !view.editable
 			? `Edit Pivot. ${EDITING_OFF}`
@@ -241,7 +241,7 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 		on: view.propertiesShown,
 	}),
 	stats: (view) => ({
-		label: "Stats",
+		label: "Stats overlay",
 		icon: "vpProperties",
 		title: "Show or hide the stats overlay (Shift+F2)",
 		on: view.statsOverlay,

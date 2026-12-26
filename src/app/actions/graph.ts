@@ -28,21 +28,20 @@ export const GRAPH = {
 	...actions("graph", {
 		align: { name: "Align", say: "Line them up", keys: ["A"], loose: ["alt", "shift"] },
 		connect: {
-			name: "Quick Connect Selection",
+			name: "Quick Connect",
 			say: "Wire them in order",
 			keys: ["Shift+Q"],
 			loose: ["alt"],
 		},
 		duplicate: { name: "Duplicate", keys: ["Ctrl+D"], loose: ["alt", "shift"] },
 		comment: { name: "Comment", keys: ["C"], loose: ["alt", "shift"] },
-		preview: { name: "Preview", say: "Preview the Luau", keys: ["P"], loose: ["alt", "shift"] },
+		preview: { name: "Preview Luau", keys: ["P"], loose: ["alt", "shift"] },
 		copy: { name: "Copy", keys: ["Ctrl+C"], loose: ["alt", "shift"] },
 		cut: { name: "Cut", keys: ["Ctrl+X"], loose: ["alt", "shift"] },
 		paste: { name: "Paste", keys: ["Ctrl+V"], loose: ["alt", "shift"] },
 		undo: HISTORY.undo,
 		compile: {
 			name: "Compile script",
-			say: "Compile",
 			keys: ["Ctrl+S"],
 			loose: ["alt", "shift"],
 		},

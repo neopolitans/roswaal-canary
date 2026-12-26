@@ -183,7 +183,7 @@ export function placeEditorMovingPage(): DocPage {
 						"Pick things the view does not draw, such as effects in Lighting",
 						"Pick them in DataModel: what is picked there is picked here, and Properties shows what they share",
 					],
-					["Pick nothing", "`Esc`, or the cross beside what is picked, over the bar"],
+					["Clear the selection", "`Esc`, or the cross beside what is picked, over the bar"],
 					[
 						"Open the menu for what is picked",
 						"Right-click, or hold a finger still and let go. A right-drag still looks round",
@@ -229,7 +229,7 @@ export function placeEditorMovingPage(): DocPage {
 						"Add Part",
 						"Adds a Part in the picked instance the press was on, resting where you pressed, and picks it. With several picked, in the one pressed on",
 					],
-					["Add…", "Opens the class picker for that instance, as **Add Child…** on it does"],
+					["Add Instance…", "Opens the class picker for that instance"],
 					["Insert model…", "Puts a `.rbxm` or `.rbxmx` file in that instance, where you pressed"],
 					[
 						"Copy as JSON",
@@ -279,7 +279,7 @@ export function placeEditorMovingPage(): DocPage {
 				head: ["Entry", "What it does"],
 				rows: [
 					["Add Part", "Adds a Part"],
-					["Add…", "Opens the class picker, as **Add Child…** on Workspace does"],
+					["Add Instance…", "Opens the class picker for Workspace"],
 					["Insert model…", "Puts a `.rbxm` or `.rbxmx` file in Workspace"],
 				],
 			},
@@ -287,7 +287,7 @@ export function placeEditorMovingPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"**Tiled duplicates…** in the menu, or **Tile** over the bar, shows the copies, tinted " +
+					"**Tiled duplicates…** in the menu, or its button over the bar, shows the copies, tinted " +
 					"and outlined, before they are made. Drag an arrow for more of them and the ball for the gap, " +
 					"or press a number to type it. **Make**, or `Enter`, makes them; **Cancel**, or " +
 					"`Esc`, changes nothing.",
@@ -464,7 +464,7 @@ export function placeEditorEditingPage(): DocPage {
 					],
 					[
 						"Add a part in front of the camera",
-						"`Ctrl` + `I`, `Cmd` + `I` on a Mac: Add Child… under what is picked, or Workspace",
+						"`Ctrl` + `I`, `Cmd` + `I` on a Mac: Add Instance… under what is picked, or Workspace",
 					],
 					["Take a drag back", "`Ctrl` + `Z`"],
 					[
@@ -473,7 +473,7 @@ export function placeEditorEditingPage(): DocPage {
 					],
 					[
 						"Move or turn the pivot",
-						"`P`, or **Pivot** in the bar, then Move's arrows or Rotate's rings: a part's PivotOffset, or a model's pivot. Scale waits until Pivot is off, and Select turns it off",
+						"`P`, or **Edit Pivot** in the bar, then Move's arrows or Rotate's rings: a part's PivotOffset, or a model's pivot. Scale waits until it is off, and Select turns it off",
 					],
 					[
 						"Switch Gizmos between Global and Local axes",

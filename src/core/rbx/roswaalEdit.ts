@@ -64,7 +64,7 @@ export function roswaalShown(mark: string | undefined, on: boolean): string | un
 }
 
 /**
- * What Add Child… offers a Roswaal class under: the classes of instances,
+ * What Add Instance… offers a Roswaal class under: the classes of instances,
  * and the Roswaal classes of Roswaal objects (`roswaalHolder`). Only
  * where it is offered: once made it is a Folder, moved anywhere as one, and
  * shown by its class wherever it is. Read here alone, so that a class saying

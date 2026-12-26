@@ -8,7 +8,7 @@ export const PLACE = actions("place", {
 	group: { name: "Group", keys: ["Ctrl+G"] },
 	undo: { name: "Undo", keys: ["Ctrl+Z"] },
 	save: { name: "Save", say: "Save the place", keys: ["Ctrl+S"] },
-	insert: { name: "Insert", say: "Add an instance", keys: ["Ctrl+I"] },
+	insert: { name: "Add Instance", keys: ["Ctrl+I"] },
 	ungroup: { name: "Ungroup", keys: ["Ctrl+U"] },
 	redo: { name: "Redo", keys: ["Ctrl+Shift+Z", "Ctrl+Y"], tip: "Ctrl+Y" },
 	groupFolder: { name: "Group as Folder", keys: ["Ctrl+Alt+G"] },
@@ -29,12 +29,12 @@ export const VIEW = actions("place", {
 	scale: { name: "Scale", keys: ["4"] },
 	shapes: { name: "Sculpt", keys: ["5"] },
 	sketches: { name: "Sketch", keys: ["6"] },
-	pivot: { name: "Pivot", keys: ["P"] },
+	pivot: { name: "Edit Pivot", keys: ["P"] },
 	space: { name: "Object or world axes", keys: ["Ctrl+L"] },
 	focus: { name: "Focus", keys: ["F"], loose: ["alt", "shift"] },
 	fit: { name: "Fit all", keys: ["Home"], loose: ["alt", "shift"] },
 	isolate: { name: "Isolate", keys: ["/"], loose: ["alt"] },
-	clear: { name: "Clear", keys: ["Esc"], loose: ["alt", "shift"] },
+	clear: { name: "Clear Selection", keys: ["Esc"], loose: ["alt", "shift"] },
 	stats: { name: "Stats overlay", keys: ["Shift+F2"] },
 });
 export type ViewKey = keyof typeof VIEW;

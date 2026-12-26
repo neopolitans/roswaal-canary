@@ -66,7 +66,7 @@ export type { SourceDoc } from "./centreDocument.js";
 /**
  * Where the editor's chrome takes the file's controls (canary.333, the
  * concept the author approved on 10 Dec 2026): its tools after the tabs, as
- * a graph has Add node, Refactor and Preview, and its main action at the end
+ * a graph has Add Node, Refactor and Preview Luau, and its main action at the end
  * of the compile group, where a graph has Compile script. With them, the card
  * is all code. Without them, the card has its head and its bars as before.
  */

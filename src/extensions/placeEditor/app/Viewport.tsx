@@ -558,7 +558,7 @@ function AddMenu({
 							run: () => insert("Part"),
 						},
 						{
-							label: "Add…",
+							label: "Add Instance…",
 							icon: "plus",
 							title: "Pick a class to add, where you pressed",
 							run: () => insert(),
@@ -586,7 +586,7 @@ function AddMenu({
  * where a press kept what was picked. Copy as JSON writes within the tap
  * that chose it, as Safari asks.
  *
- * After Properties, the menu on empty space's Add Part, Add… and Insert
+ * After Properties, the menu on empty space's Add Part, Add Instance… and Insert
  * model…, adding in the picked instance the press was on (`menu.under`),
  * where the press was. DataModel's tree adds them, asking to turn on Enable
  * Place Editing where it is off, and picks what it made.
@@ -1278,8 +1278,8 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				<span className="vp-clear">
 					<Tile
 						icon="close"
-						label="Clear"
-						title="Pick nothing (Esc)"
+						label="Clear Selection"
+						title="Clear the selection (Esc)"
 						disabled={!state.picked}
 						onClick={() => controller.clear()}
 					/>
@@ -1331,7 +1331,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				{/* Beside the steps a drag keeps to: how the handles stand, not a tool of their own. */}
 				<Tile
 					icon="vpPivot"
-					label="Pivot"
+					label="Edit Pivot"
 					title={
 						!state.editable
 							? `Edit Pivot. ${EDITING_OFF}`

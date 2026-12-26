@@ -404,7 +404,7 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"Keep Pivot on after Select",
-						"Off by default: choosing Select turns **Pivot** off. On, it carries on when you go back to Move or Rotate. Select never moves a pivot.",
+						"Off by default: choosing Select turns **Edit Pivot** off. On, it carries on when you go back to Move or Rotate. Select never moves a pivot.",
 					],
 					[
 						"Touch controls",

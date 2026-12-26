@@ -27,14 +27,19 @@ import {
 } from "./cut.js";
 import { BALL, BLOCK, CYLINDER, LINING, type PieceWriter, WEDGE } from "./pieces.js";
 import { type CurveStop, type PathShape, WIND } from "./recipe.js";
+import { Pace, shortened, Tapers } from "./taper.js";
 
 /** A bend round pieces may turn by reaching into each other: past this a ball fills the corner. */
 const ELBOW = 50 * RAD;
+/** Past this a taper is blunt: its last cylinder ends flat. */
+const SOFT = 0.75;
 /** Pieces in a turn of strands laid round each other, at least, and in one strand at most. */
 const TURN_PIECES = 12;
 const STRAND_MOST = 2000;
 const LINE_MOST = 260;
 const BEADS_MOST = 4000;
+/** The least a taper leaves of a bead: smaller ones are a crowd of dots. */
+const LEAST_BEAD = 0.3;
 
 /**
  * `n` strands laid round each other in a rope 1 across: how thick each is,
@@ -59,6 +64,10 @@ class Strand {
 	/** How much of the whole line it goes along: a lock may stop short of its end. */
 	short = 1;
 	heart = false;
+	/** The first of its chances: its pieces' are those that follow. */
+	set = 0;
+	/** Whether a round piece at its start and at its end is rounded off. */
+	soft = [false, false];
 	/** `count` + 1 joints, and the two edges of the ribbon at each. For beads, their middles instead. */
 	joints = new Float64Array(0);
 	edges = new Float64Array(0);
@@ -71,6 +80,9 @@ class Strand {
 	width = new Float64Array(0);
 	thick = new Float64Array(0);
 	tip = new Float64Array(0);
+	/** How far along the colours it is, and times how light. */
+	tones = new Float64Array(0);
+	shades = new Float64Array(0);
 
 	room(count: number): void {
 		if (this.at.length > count) return;
@@ -78,7 +90,7 @@ class Strand {
 		for (const key of ["joints", "along", "across", "out"] as const)
 			this[key] = grown(this[key], n * 3);
 		this.edges = grown(this.edges, n * 6);
-		for (const key of ["at", "length", "width", "thick", "tip"] as const)
+		for (const key of ["at", "length", "width", "thick", "tip", "tones", "shades"] as const)
 			this[key] = grown(this[key], n);
 	}
 
@@ -108,6 +120,11 @@ let spins = new Float64Array(0);
 /** How far along its line each joint is. */
 let steps = new Float64Array(0);
 const spot = new Float64Array(3);
+/** The chances of the line being laid: those of its seed. */
+let seed = 0;
+const luck = (i: number, k: number): number => chance(i, k + seed * 7.13);
+/** Where pieces end that are not all as long. */
+const pace = new Pace();
 const never = () => false;
 
 const dot = (A: Float64Array, a: number, B: Float64Array, b: number): number =>
@@ -306,6 +323,8 @@ function edgesOf(s: Strand): void {
 	}
 }
 
+type Own = "w" | "t" | "roll" | "lean" | "thick" | "piece" | "hue";
+
 /** What a path's style comes to at `s` along it: curves where it has them, else its numbers. */
 function readings(f: PathShape, loop: boolean) {
 	const { s } = f;
@@ -319,19 +338,44 @@ function readings(f: PathShape, loop: boolean) {
 	const tip = round(curves.tip);
 	const thick = round(curves.thick);
 	/** What each point has of its own; undefined where none does. */
-	const own = (key: "w" | "t" | "roll" | "lean" | "thick", none: number) =>
-		f.pts.some((q) => q[key] !== undefined) ? ends(f.pts.map((q) => q[key] ?? none)) : undefined;
+	const own = (key: Own, none: number | ((i: number) => number)) =>
+		f.pts.some((q) => q[key] !== undefined)
+			? ends(f.pts.map((q, i) => q[key] ?? (typeof none === "number" ? none : none(i))))
+			: undefined;
 	const press = own("w", 1);
 	const leans = own("t", 0);
 	const rolls = own("roll", 0);
 	const tips = own("lean", 0);
 	const thicks = own("thick", 1);
-	const mine = press ?? leans ?? rolls ?? tips ?? thicks;
+	const longs = own("piece", 1);
+	const hues = own("hue", (i) => i / f.pts.length);
+	const mine = press ?? leans ?? rolls ?? tips ?? thicks ?? longs ?? hues;
+	const { size = 0, colour: stain = 0, turn: about = 0 } = s.strays ?? {};
+	const rolled = s.shape === "rope" ? about : 0;
 	const last = loop ? s.w0 : s.w2;
 	const wide = [s.w0, s.w1, s.w1 * 0.92 + last * 0.08, last];
-	const turn = (at: number, luck: number) =>
+	// A loop has no ends to thin towards.
+	const tapers = s.taper ? new Tapers(s) : undefined;
+	const [thin0, thin2] = loop
+		? [1, 1]
+		: [s.thick0 ?? s.thick, s.thick2 ?? s.thick].map((v) => v / s.thick);
+	const swell =
+		!tapers && (thin0 !== 1 || thin2 !== 1) ? [thin0, 1, 0.92 + thin2 * 0.08, thin2] : undefined;
+	const part = (at: number, start: number, end: number) =>
+		loop || !tapers ? 1 : tapers.times(at, start, end);
+	const widthAt = (at: number, by: number, least = 0) => {
+		const middle = width ? valueAt(width, at, by) : tapers ? s.w1 : ease(wide, at);
+		return tapers ? middle * Math.max(least, part(at, s.w0 / s.w1, s.w2 / s.w1)) : middle;
+	};
+	const thickAt = (at: number, by: number) => {
+		const middle = thick ? Math.max(0.05, valueAt(thick, at, by)) : s.thick;
+		return tapers || swell
+			? Math.max(0.05, middle * (swell ? ease(swell, at) : part(at, thin0, thin2)))
+			: middle;
+	};
+	const turn = (at: number, by: number) =>
 		curves.twist
-			? valueAt(curves.twist, at, luck)
+			? valueAt(curves.twist, at, by)
 			: s.twist * (s.wavy ? Math.sin(at * 9) * 0.35 : at);
 	// Round a loop the twist comes to whole turns, a quarter for a square rope, so that its end is as its start.
 	const whole = s.shape === "rope" ? 90 : 360;
@@ -345,12 +389,17 @@ function readings(f: PathShape, loop: boolean) {
 		return base.through;
 	};
 	return {
+		/** That what follows is asked of a lock `length` studs long. */
+		over: (length: number) => tapers?.over(length),
+		tapered: !!tapers && !loop,
+		/** Whether its pieces are not all as long, and how long one is `at` along, of its usual length. */
+		uneven: (!!tapers && !loop) || !!longs,
+		long: (at: number, short: number) =>
+			(loop || !tapers ? 1 : shortened(part(at, s.w0 / s.w1, s.w2 / s.w1))) *
+			(longs ? ease(longs, pointAt(at * short)) : 1),
 		/** `at` along the strand, `g` along the whole line: a lock may stop short of its end. */
-		width: (at: number, g: number, luck: number) =>
-			Math.max(
-				0.06,
-				(width ? valueAt(width, at, luck) : ease(wide, at)) * (press ? ease(press, pointAt(g)) : 1),
-			),
+		width: (at: number, g: number, by: number, least?: number) =>
+			Math.max(0.06, widthAt(at, by, least) * (press ? ease(press, pointAt(g)) : 1)),
 		/**
 		 * Every piece of `to` at once, `at` known: its width, its tip and its
 		 * thickness, and in `spins` how far it is turned about the line.
@@ -361,21 +410,31 @@ function readings(f: PathShape, loop: boolean) {
 				const p = pointAt(at * short);
 				const z = set + i;
 				to.width[i] =
-					Math.max(
-						0.06,
-						(width ? valueAt(width, at, chance(z, 33)) : ease(wide, at)) *
-							(press ? ease(press, p) : 1),
-					) * part;
+					Math.max(0.06, widthAt(at, luck(z, 33)) * (press ? ease(press, p) : 1)) *
+					part *
+					(size ? 1 + (luck(z, 41) * 2 - 1) * size : 1);
 				to.tip[i] =
-					((tip ? valueAt(tip, at, chance(z, 32)) : s.tip) +
+					((tip ? valueAt(tip, at, luck(z, 32)) : s.tip) +
 						(leans ? ease(leans, p) * 35 : 0) +
 						(tips ? ease(tips, p) : 0)) *
 					RAD;
-				to.thick[i] =
-					(thick ? Math.max(0.05, valueAt(thick, at, chance(z, 34))) : s.thick) *
-					(thicks ? ease(thicks, p) : 1);
-				spins[i] =
-					(turn(at, chance(z, 31)) + mend * at + lean + (rolls ? ease(rolls, p) : 0)) * RAD;
+				to.thick[i] = thickAt(at, luck(z, 34)) * (thicks ? ease(thicks, p) : 1);
+				spins[i] = (turn(at, luck(z, 31)) + mend * at + lean + (rolls ? ease(rolls, p) : 0)) * RAD;
+				if (rolled) spins[i] += (luck(z, 42) * 2 - 1) * rolled * RAD;
+			}
+		},
+		/**
+		 * How far along the colours each piece of `to` is, `at` known, into its
+		 * `tones`, and times how light into its `shades`. All of them are at
+		 * `over` where that is not below 0.
+		 */
+		dyes: (to: Strand, short: number, over: number) => {
+			for (let i = 0; i < to.count; i++) {
+				const z = to.set + i;
+				const at = to.at[i];
+				const tone = over >= 0 ? over : hues ? ease(hues, pointAt(at * short)) : at;
+				to.tones[i] = stain ? clamp(tone + (luck(z, 45) - 0.5) * stain, 0, 1) : tone;
+				to.shades[i] = stain ? 1 + (luck(z, 46) - 0.5) * stain * 0.9 : 1;
 			}
 		},
 		/** How far the first line is turned about itself `g` along it, and how far it is tipped, chance left out: degrees. */
@@ -405,6 +464,7 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 	const { s } = f;
 	const pts = f.pts;
 	const loop = !!f.closed && pts.length > 2;
+	seed = f.seed ?? 0;
 	if (!layBase(f, loop)) return;
 	const m = carryFrame(f, loop);
 	const read = readings(f, loop);
@@ -414,11 +474,17 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 	const laid = laidStrands(strands);
 	const step = Math.max(0.12, s.piece * (1 - s.overlap));
 	strand.loop = loop;
+	const { taper } = s;
+	strand.soft = [taper?.start, taper?.end ?? taper?.start].map(
+		(end) => !loop && !!end && end.shape <= SOFT,
+	);
 	for (let k = 0; k < locks; k++) {
-		const short = locks > 1 && !loop ? 1 - 0.34 * chance(k, 2) : 1;
+		const short = locks > 1 && !loop ? 1 - 0.34 * luck(k, 2) : 1;
 		const line = locks > 1 ? layLock(f, m, k, locks, short, loop) : base;
 		const turns =
 			strands > 1 ? (loop ? Math.round((wind * line.length) / 10) : (wind * line.length) / 10) : 0;
+		read.over(line.length);
+		if (read.uneven) pace.set((at) => read.long(at, short));
 		strand.lock = k;
 		strand.short = short;
 		for (let r = 0; r < strands + (laid.heart ? 1 : 0); r++) {
@@ -430,17 +496,25 @@ function layStrands(f: PathShape, each: (s: Strand) => void): void {
 			const part = heart ? laid.heart : laid.thick;
 			// Each strand has chances of its own; one alone keeps those it had before there were strands.
 			const set = (k * (strands + 1) + r) * 4096;
+			strand.set = set;
 			if (s.shape === "bead") layBeads(own, m, read, part, short, set);
 			else {
-				let count = clamp(Math.round(own.length / step), 2, LINE_MOST);
+				let count = clamp(
+					Math.round((own.length / step) * (read.uneven ? pace.more : 1)),
+					2,
+					LINE_MOST,
+				);
 				if (winds)
 					count = Math.max(count, Math.min(STRAND_MOST, Math.ceil(TURN_PIECES * Math.abs(turns))));
 				count = Math.max(count, own.corners.length + 1);
 				if (loop) count = Math.max(4, 2 * Math.round(count / 2));
-				const lean = locks > 1 ? (chance(k, 1) - 0.5) * 30 : 0;
+				const lean = locks > 1 ? (luck(k, 1) - 0.5) * 30 : 0;
 				layPieces(own, m, read, part, short, count, strands > 1 ? set : k * count, lean);
 				if (s.shape === "plate") edgesOf(strand);
 			}
+			// Colours that go across: from the first lock to the last, or from strand to strand of the only one.
+			const [nth, all] = locks > 1 ? [k, locks] : [heart ? strands / 2 : r, strands];
+			read.dyes(strand, short, s.across && all > 1 ? nth / (all - 1) : -1);
 			each(strand);
 		}
 	}
@@ -457,7 +531,7 @@ function layLock(
 ): Line {
 	const { spread, curl } = f.s;
 	const u = k / (locks - 1) - 0.5;
-	const j = chance(k, 1) - 0.5;
+	const j = luck(k, 1) - 0.5;
 	const points = Math.max(8, Math.min(30, Math.round(base.length / 1.2)));
 	const count = loop ? points : points + 1;
 	for (let i = 0; i < count; i++) {
@@ -528,7 +602,14 @@ function layPieces(
 		steps = new Float64Array(spins.length);
 	}
 	strand.count = count;
-	stepsOn(line.corners, count, steps);
+	if (read.uneven) {
+		stepsOn(
+			line.corners.map((at) => pace.before(at)),
+			count,
+			steps,
+		);
+		pace.spread(steps, count);
+	} else stepsOn(line.corners, count, steps);
 	const { joints, along, across, out, at, length } = strand;
 	line.walk(steps, count, joints);
 	for (let i = 0; i < count; i++) {
@@ -572,12 +653,19 @@ function layBeads(
 	let n = 0;
 	while (n < BEADS_MOST) {
 		strand.room(n + 1);
-		const d = read.width(x / L, (x / L) * short, chance(set + n, 33)) * part;
+		const by = luck(set + n, 33);
+		const was = n > 0 ? strand.width[n - 1] : 0;
+		let d = read.width(x / L, (x / L) * short, by) * part;
+		// In a taper as wide as it says at the bead's own middle, and no less than some of the line's.
+		for (let k = 0; k < 4 && read.tapered; k++) {
+			const at = n > 0 ? Math.min(1, (reach + (was + d) / 2) / L) : 0;
+			d = read.width(at, at * short, by, LEAST_BEAD) * part;
+		}
 		strand.width[n] = d;
 		two = one;
 		one = reach;
 		if (loop) reach += d;
-		else if (n > 0) reach += (strand.width[n - 1] + d) / 2;
+		else if (n > 0) reach += (was + d) / 2;
 		n++;
 		x += d;
 		if (reach >= L && n >= least && !(loop && n % 2)) break;
@@ -647,18 +735,38 @@ function tipped(s: Strand, i: number): void {
 	spin(P, 9, P, 3, -s.tip[i]);
 }
 
+/** How far pieces that lie or stand on the line may turn on it, and leave it. */
+const astray = { turn: 0, place: 0 };
+/** Moves and turns the piece in `P` as its chances have it. */
+function stray(s: Strand, i: number): void {
+	const z = s.set + i;
+	if (astray.place) {
+		const w = s.width[i] * astray.place;
+		const side = (luck(z, 43) * 2 - 1) * w;
+		const on = (luck(z, 44) - 0.5) * Math.min(w, s.length[i]);
+		for (let q = 0; q < 3; q++) P[q] += s.across[i * 3 + q] * side + s.along[i * 3 + q] * on;
+	}
+	if (astray.turn) {
+		const by = (luck(z, 42) * 2 - 1) * astray.turn;
+		spin(P, 3, P, 9, by);
+		spin(P, 6, P, 9, by);
+	}
+}
+
 /** The pieces of a path, added to `out` in its own space. */
 export function pathPieces(f: PathShape, out: PieceWriter): void {
 	/** The first of a strand's pieces, of all there are. */
 	let first = 0;
 	const { shape, close, overlap } = f.s;
+	astray.turn = (f.s.strays?.turn ?? 0) * RAD;
+	astray.place = f.s.strays?.place ?? 0;
 	const colour = colourAt(f.s, !!f.closed && f.pts.length > 2);
 	layStrands(f, (s) => {
 		const by = s.heart ? 0.8 : [1, 0.95, 0.88][s.index % 3];
 		const dye = (i: number, shade: Shade) => {
-			colour(s.at, i, hue);
-			const k = SHADES[shade] * by;
-			for (let q = 0; q < 3; q++) ink[q] = hue[q] * k;
+			colour(s.tones, i, hue);
+			const k = SHADES[shade] * by * s.shades[i];
+			for (let q = 0; q < 3; q++) ink[q] = Math.min(1, hue[q] * k);
 		};
 		if (shape === "plate") {
 			ribbon(s, out, first, overlap, close, dye);
@@ -717,13 +825,16 @@ function cylinder(s: Strand, i: number, out: PieceWriter, close: boolean, dye: D
 	P[14] = w;
 	dye(i, 0);
 	out.add(P, 0, ink, CYLINDER);
-	if (!close || next < 0 || bend(s, i, next) <= ELBOW) return;
-	const d = Math.max(w, s.width[next]);
-	put(0, s.joints, i * 3 + 3);
-	P[12] = d;
-	P[13] = d;
-	P[14] = d;
-	out.add(P, 0, ink, BALL);
+	const knob = (joint: number, d: number) => {
+		put(0, s.joints, joint * 3);
+		P[12] = d;
+		P[13] = d;
+		P[14] = d;
+		out.add(P, 0, ink, BALL);
+	};
+	if (i === 0 && s.soft[0]) knob(0, w);
+	if (i === s.count - 1 && s.soft[1]) knob(s.count, w);
+	if (close && next >= 0 && bend(s, i, next) > ELBOW) knob(i + 1, Math.max(w, s.width[next]));
 }
 
 /** A piece that takes no more than its own place: a fin, a square rope's, or a scale. */
@@ -743,6 +854,7 @@ function single(
 	if (shape === "fin") {
 		// Standing on the line, its tall end behind.
 		middle(s, i, false);
+		stray(s, i);
 		for (let q = 0; q < 3; q++) {
 			const up = P[9 + q];
 			P[q] += (up * w) / 2;
@@ -757,6 +869,7 @@ function single(
 	}
 	middle(s, i, true);
 	if (shape === "scale") {
+		stray(s, i);
 		spin(P, 3, P, 9, 45 * RAD);
 		spin(P, 6, P, 9, 45 * RAD);
 		const d = Math.max(w * 0.76, close ? l * 1.02 : 0);
@@ -824,6 +937,7 @@ function layPlate(s: Strand, i: number, overlap: number, close: boolean): void {
 	P[12] = w;
 	P[13] = Math.max(l / (1 - overlap), l + a0 + a1 + (close ? 0.04 : 0));
 	P[14] = s.thick[i];
+	stray(s, i);
 	plates.set(P, i * PLATE_WORDS);
 }
 

@@ -17,6 +17,8 @@ import {
 	type Placed,
 	type RingsShape,
 	readRecipe,
+	type Taper,
+	type TaperEnd,
 	type Vec,
 } from "./recipe.js";
 import { writeShape } from "./shape.js";
@@ -102,6 +104,12 @@ function scaled<C extends object>(curves: C | undefined, keys: readonly (keyof C
 	return { curves: next };
 }
 
+/** Tapers `by` times as long, where they are in studs. */
+function taperSized({ start, end }: Taper, by: number): Taper {
+	const sized = (one: TaperEnd): TaperEnd => (one.studs ? { ...one, long: one.long * by } : one);
+	return { start: sized(start), ...(end ? { end: sized(end) } : {}) };
+}
+
 /**
  * `f` sized by `by` along its own three axes about `about`. Its pieces keep
  * their size, more or fewer of them, unless it is sized the same every way:
@@ -129,6 +137,9 @@ export function sizeShape<F extends FlowShape>(f: F, by: V, about: V): F {
 						w1: s.w1 * u,
 						w2: s.w2 * u,
 						thick: s.thick * u,
+						...(s.thick0 ? { thick0: s.thick0 * u } : {}),
+						...(s.thick2 ? { thick2: s.thick2 * u } : {}),
+						...(s.taper ? { taper: taperSized(s.taper, u) } : {}),
 						spread: s.spread * u,
 						curl: s.curl * u,
 						...(s.strands && s.strands > 1 ? { wind: (s.wind ?? 2) / u } : {}),

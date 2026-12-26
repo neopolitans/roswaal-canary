@@ -10650,6 +10650,488 @@ select.place-edit-field {
 	}
 }
 
+/* ------------------------------------------------------ gradients and curves
+
+   The editors for a ColorSequence and a NumberSequence (GradientEditor.tsx,
+   CurveEditor.tsx), the card or sheet they open in, and the small picture of
+   one in its row. Sizes are variables of the card, so a restyle is these.
+   Every picture's edge is inset by --seq-inset: room for the marks at 0 and
+   1, and for a finger on them. */
+.seq-card {
+	--seq-width: 336px;
+	--seq-pad: 12px;
+	--seq-gap: 10px;
+	--seq-inset: 11px;
+	--seq-control: 26px;
+	--seq-bar: 40px;
+	--seq-lane: 26px;
+	--seq-stop: 16px;
+	--seq-graph: 168px;
+	--seq-point: 11px;
+	position: fixed;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--seq-gap);
+	width: min(var(--seq-width), calc(100vw - 16px));
+	padding: var(--seq-pad);
+	background: var(--bg-panel);
+	color: var(--fg);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--modal-radius, var(--radius-md));
+	box-shadow: var(--shadow-popover);
+	font-size: var(--text-md);
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+	animation: modal-in 140ms ease-out;
+}
+
+.seq-card.seq-sheet {
+	left: 0;
+	right: 0;
+	width: min(100%, 560px);
+	max-height: 100vh;
+	margin: 0 auto;
+	overflow: auto;
+	overscroll-behavior: contain;
+	padding-bottom: calc(var(--seq-pad) + env(safe-area-inset-bottom, 0px));
+	border-width: 1px 0 0;
+	border-radius: var(--modal-radius) var(--modal-radius) 0 0;
+	box-shadow: var(--shadow-modal);
+	animation-name: modal-sheet-in;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.seq-card,
+	.seq-card.seq-sheet {
+		animation: none;
+	}
+}
+
+.seq-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	touch-action: none;
+}
+
+.seq-card:not(.seq-sheet) > .seq-head {
+	cursor: move;
+}
+
+.seq-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-weight: 650;
+}
+
+.seq-card .tb {
+	min-width: var(--seq-control);
+	min-height: var(--seq-control);
+}
+
+.seq-card .tb.icon-only {
+	flex: none;
+	display: inline-grid;
+	place-items: center;
+	width: var(--seq-control);
+	height: var(--seq-control);
+	padding: 0;
+}
+
+.seq-editor {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--seq-gap);
+}
+
+.seq-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.seq-step {
+	flex: 1;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	min-width: 0;
+}
+
+.seq-count {
+	min-width: 0;
+	padding: 0 4px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.seq-whole {
+	padding-top: var(--seq-gap);
+	border-top: 1px solid var(--border);
+}
+
+.seq-whole > .tb {
+	flex: 1 1 0;
+}
+
+.seq-mixed > span {
+	flex: 1;
+	color: var(--fg-muted);
+}
+
+.seq-fields {
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(0, 1fr);
+	gap: 8px;
+}
+
+.seq-field {
+	display: grid;
+	gap: 3px;
+	min-width: 0;
+}
+
+.seq-field > span {
+	font-weight: 600;
+}
+
+.tb.seq-input {
+	width: 100%;
+	min-width: 0;
+	height: var(--seq-control);
+	padding: 0 8px;
+	cursor: text;
+	font-variant-numeric: tabular-nums;
+	user-select: text;
+	-webkit-user-select: text;
+}
+
+.tb.seq-input:disabled {
+	cursor: default;
+	opacity: 0.6;
+}
+
+.tb.seq-colour {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	height: var(--seq-control);
+	padding: 0 8px 0 4px;
+	font-variant-numeric: tabular-nums;
+}
+
+.seq-colour > i {
+	flex: none;
+	width: 32px;
+	height: calc(var(--seq-control) - 10px);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-xs);
+	background-clip: padding-box;
+}
+
+/* The bar, and the stops hanging from it. */
+.seq-track {
+	padding: 0 var(--seq-inset);
+	touch-action: none;
+}
+
+.seq-bar {
+	height: var(--seq-bar);
+	border: 0;
+	border-radius: var(--radius-xs);
+	box-shadow: 0 0 0 1px var(--border-strong);
+	cursor: copy;
+}
+
+.seq-stops {
+	position: relative;
+	height: var(--seq-lane);
+}
+
+/* A stop: its colour in a drop that points at its time. */
+.seq-stop {
+	position: absolute;
+	top: 7px;
+	width: var(--seq-stop);
+	height: var(--seq-stop);
+	margin-left: calc(var(--seq-stop) / -2);
+	border: 2px solid var(--bg-panel);
+	border-radius: 0 50% 50% 50%;
+	background: var(--stop);
+	box-shadow: 0 0 0 1px var(--fg-muted);
+	transform: rotate(45deg);
+	cursor: ew-resize;
+	outline: none;
+}
+
+.seq-stop.end {
+	cursor: pointer;
+}
+
+.seq-stop.on {
+	z-index: 1;
+	box-shadow: 0 0 0 3px var(--accent);
+}
+
+.seq-stop:focus-visible {
+	box-shadow:
+		0 0 0 3px var(--accent),
+		0 0 0 5px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+/* The graph, with the values it shows down its left. */
+.seq-graph {
+	display: grid;
+	grid-template-columns: 52px minmax(0, 1fr);
+	gap: 6px;
+}
+
+.seq-range {
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	min-width: 0;
+}
+
+.seq-range > .tb {
+	padding-inline: 4px;
+}
+
+.seq-range > .seq-input {
+	text-align: right;
+}
+
+.seq-area {
+	padding: var(--seq-inset);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	background: var(--bg-input);
+	touch-action: none;
+	cursor: copy;
+}
+
+.seq-plot {
+	position: relative;
+	height: var(--seq-graph);
+}
+
+.seq-plot > svg {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	overflow: hidden;
+	box-shadow: 0 0 0 1px var(--border);
+}
+
+.seq-grid,
+.seq-zero,
+.seq-line {
+	fill: none;
+	vector-effect: non-scaling-stroke;
+}
+
+.seq-grid {
+	stroke: var(--border);
+	stroke-width: 1px;
+}
+
+.seq-zero {
+	stroke: var(--fg-faint);
+	stroke-width: 1px;
+}
+
+.seq-line {
+	stroke: var(--accent);
+	stroke-width: 2px;
+	stroke-linejoin: round;
+}
+
+.seq-band {
+	fill: color-mix(in srgb, var(--accent) 24%, transparent);
+	stroke: none;
+}
+
+.seq-point {
+	position: absolute;
+	width: var(--seq-point);
+	height: var(--seq-point);
+	margin: calc(var(--seq-point) / -2) 0 0 calc(var(--seq-point) / -2);
+	border: 2px solid var(--accent);
+	border-radius: 50%;
+	background: var(--bg-input);
+	cursor: move;
+	outline: none;
+}
+
+.seq-point.on {
+	background: var(--accent);
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.seq-point:focus-visible {
+	box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 50%, transparent);
+}
+
+/* The envelope's handle: a bar on a stem from the edge of the band. */
+.seq-envelope {
+	position: absolute;
+	width: 0;
+	height: 0;
+	pointer-events: none;
+}
+
+.seq-envelope::before {
+	content: "";
+	position: absolute;
+	left: -0.5px;
+	width: 1px;
+	height: var(--stand);
+	background: var(--accent);
+}
+
+.seq-envelope > i {
+	position: absolute;
+	left: -9px;
+	width: 18px;
+	height: 6px;
+	box-sizing: border-box;
+	border: 1.5px solid var(--accent);
+	border-radius: 3px;
+	background: var(--bg-input);
+}
+
+.seq-envelope.above::before {
+	bottom: 0;
+}
+
+.seq-envelope.above > i {
+	top: calc(-3px - var(--stand));
+}
+
+.seq-envelope.below > i {
+	top: calc(var(--stand) - 3px);
+}
+
+.seq-envelope.none {
+	opacity: 0;
+}
+
+/* One in its row: the picture is the value, and the button. */
+.seq-open {
+	display: block;
+	flex: 1;
+	min-width: 0;
+	height: 20px;
+	padding: 0;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-xs);
+	background: var(--bg-input);
+	color: var(--fg-muted);
+	overflow: hidden;
+	cursor: pointer;
+	text-align: left;
+}
+
+.seq-open:hover,
+.seq-open[aria-expanded="true"] {
+	border-color: var(--accent);
+}
+
+.seq-open:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+
+.seq-open-mixed {
+	padding: 0 6px;
+}
+
+.seq-mini {
+	display: block;
+	width: 100%;
+	height: 18px;
+}
+
+.seq-open > .seq-mini {
+	height: 100%;
+}
+
+.seq-mini > svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+.seq-mini .seq-line {
+	stroke-width: 1.5px;
+}
+
+/* A finger: 44-point targets, and marks it can see round itself. */
+@media (pointer: coarse) {
+	.seq-card {
+		--seq-width: 372px;
+		--seq-inset: 15px;
+		--seq-control: 44px;
+		--seq-bar: 48px;
+		--seq-lane: 44px;
+		--seq-stop: 24px;
+		--seq-graph: 180px;
+		--seq-point: 16px;
+	}
+
+	.seq-stop {
+		top: 9px;
+	}
+
+	.seq-card .seq-input {
+		font-size: 16px;
+	}
+
+	.seq-range > .seq-input {
+		padding: 0 5px;
+	}
+
+	.seq-open {
+		height: 44px;
+	}
+}
+
+/* A phone on its side: the picture beside what goes with it. */
+@media (max-height: 479px) {
+	.seq-card.seq-sheet {
+		--seq-gap: 6px;
+		--seq-graph: 104px;
+		--seq-pad: 8px;
+		width: min(100%, 760px);
+	}
+
+	.seq-sheet .seq-editor {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		column-gap: 12px;
+		align-items: start;
+	}
+
+	.seq-sheet .seq-track,
+	.seq-sheet .seq-graph {
+		grid-row: 1 / span 3;
+	}
+
+	.seq-sheet .seq-whole {
+		padding-top: 0;
+		border-top: 0;
+	}
+}
+
 .place-empty {
 	color: var(--fg-faint);
 	font-style: italic;

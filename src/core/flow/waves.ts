@@ -1,3 +1,13 @@
+/**
+ * Waves as in a print: a wave rises out of the water along a line, rears up,
+ * throws its lip over a hollow and breaks into claws of foam, and dies away.
+ *
+ * It is a net: stations along the line, and at each an outline of the wave
+ * cut across there, up its back, over its lip and down its front. The pieces
+ * are cut to that, so that nothing shows through between them. A wave cut off
+ * at an end is closed there.
+ */
+
 import { chance, clamp, colourAt, hex, Line, met, RAD, stepsOn, valueAt } from "./along.js";
 import { facet, ink, roomy, skinThick, THICK } from "./cut.js";
 import { facingAt, oneClaw, oneDrop, at as Q, unitAt } from "./foam.js";
@@ -31,113 +41,142 @@ export interface WaveNet {
 /** One station's outline: how far ahead and how high each point is. */
 let ahead = new Float64Array(0);
 let high = new Float64Array(0);
-const SUB = 4;
+/** Steps a lip's turn is followed in, for each length of it that is drawn. */
+const FINE = 4;
+
+/** What a wave is where it is cut across. */
+interface Cut {
+	high: number;
+	base: number;
+	lean: number;
+	curl: number;
+	hollow: number;
+	lip: number;
+	/** How much further than that the very edge of its lip comes over: no two are alike. */
+	uneven: number;
+}
 
 /**
- * The outline of a wave cut across: up its back, round its lip to the tip of
- * it, and back under that down the hollow of its front. Its highest point is
- * over nought. `rows` lengths up the back and round the lip, as many down.
+ * The turn of a lip: from the shoulder, where the way up the back is `up`,
+ * over and down, tighter and tighter. `w` is how much of it is behind.
  */
-function outline(
-	rows: number,
-	H: number,
-	B: number,
-	lean: number,
-	curl: number,
-	hollow: number,
-	lip: number,
-): void {
-	const back = Math.max(2, Math.round(rows * 0.4));
-	const over = rows - back;
-	const turn = Math.max(curl, 1) * RAD;
-	const r0 = H * (0.2 + 0.17 * hollow);
-	const tight = 0.55 * Math.min(1, curl / 220);
-	const foot = -B * lean;
-	const front = B * (1 - lean);
-	let up = 72 * RAD;
-	let sx = 0;
-	let sy = 0;
-	// The way up at the shoulder, where the lip begins to turn, goes by how far it is from the foot, and that by it.
-	for (let k = 0; k < 4; k++) {
-		let x = 0;
-		let y = 0;
-		let top = 0;
-		let topAt = 0;
-		const n = over * SUB;
+class Turn {
+	private readonly turn: number;
+	private readonly wide: number;
+	private readonly tight: number;
+	up = 72 * RAD;
+	/** Where the shoulder is, for the highest of it to be over nought. */
+	x = 0;
+	y = 0;
+
+	constructor(private readonly cut: Cut) {
+		this.turn = Math.max(cut.curl, 1) * RAD;
+		this.wide = cut.high * (0.2 + 0.17 * cut.hollow);
+		this.tight = 0.55 * Math.min(1, cut.curl / 220);
+	}
+
+	/** How far from its middle it goes round at `w`, and which way it goes there. */
+	far = (w: number) => this.wide * (1 - this.tight * w);
+	way = (w: number) => this.up - this.turn * (w + this.cut.uneven * w ** 4);
+
+	/** Goes round it from the shoulder in `n` steps, telling `each` where it is after every one. */
+	follow(n: number, each: (x: number, y: number, step: number) => void): void {
+		let { x, y } = this;
 		for (let i = 0; i < n; i++) {
 			const w = (i + 0.5) / n;
-			const a = up - turn * w;
-			const l = (r0 * (1 - tight * w) * turn) / n;
-			x += Math.cos(a) * l;
-			y += Math.sin(a) * l;
-			if (y > top) {
-				top = y;
-				topAt = x;
-			}
+			const l = (this.far(w) * this.turn) / n;
+			x += Math.cos(this.way(w)) * l;
+			y += Math.sin(this.way(w)) * l;
+			each(x, y, i + 1);
 		}
-		sx = -topAt;
-		sy = H - top;
-		const chord = Math.atan2(Math.max(sy, H * 0.1), Math.max(sx - foot, H * 0.05));
-		up = chord + (Math.PI / 2 - chord) * 0.42;
 	}
-	const cu = Math.cos(up);
-	const su = Math.sin(up);
-	// Up the back, level at the foot.
-	const far = Math.hypot(sx - foot, sy);
-	for (let i = 0; i <= back; i++) {
-		const t = i / back;
+
+	/** Puts the shoulder where the top of it is as high as the wave. The way up there goes by how far it is from the `foot`, and where it is by that. */
+	settle(foot: number, n: number): void {
+		const { high: H } = this.cut;
+		for (let k = 0; k < 4; k++) {
+			this.x = 0;
+			this.y = 0;
+			let top = 0;
+			let at = 0;
+			this.follow(n, (x, y) => {
+				if (y <= top) return;
+				top = y;
+				at = x;
+			});
+			this.x = -at;
+			this.y = H - top;
+			const chord = Math.atan2(Math.max(this.y, H * 0.1), Math.max(this.x - foot, H * 0.05));
+			this.up = chord + (Math.PI / 2 - chord) * 0.42;
+		}
+	}
+}
+
+/** A smooth line from `a` to `d` that sets out for `b` and comes from `c`: `n` lengths of it into the outline from point `from` on. */
+function bow(from: number, n: number, a: V2, b: V2, c: V2, d: V2): void {
+	for (let i = 0; i <= n; i++) {
+		const t = i / n;
 		const m = 1 - t;
-		const w0 = m * m * m;
-		const w1 = 3 * m * m * t;
-		const w2 = 3 * m * t * t;
-		const w3 = t * t * t;
-		ahead[i] = foot * w0 + (foot + far * 0.42) * w1 + (sx - cu * far * 0.36) * w2 + sx * w3;
-		high[i] = 0 * w0 + H * 0.02 * w1 + (sy - su * far * 0.36) * w2 + sy * w3;
+		const [w0, w1, w2, w3] = [m * m * m, 3 * m * m * t, 3 * m * t * t, t * t * t];
+		ahead[from + i] = a[0] * w0 + b[0] * w1 + c[0] * w2 + d[0] * w3;
+		high[from + i] = a[1] * w0 + b[1] * w1 + c[1] * w2 + d[1] * w3;
 	}
-	// Round the lip, and under it the same way, nearer its middle by how thick it is.
-	let x = sx;
-	let y = sy;
-	const n = over * SUB;
+}
+type V2 = readonly [ahead: number, high: number];
+
+/**
+ * The outline of a wave cut across: up its back, round its lip to the edge of
+ * that, and back under it down the hollow of its front. Its highest point is
+ * over nought. `rows` lengths up the back and round the lip, as many down.
+ */
+function outline(rows: number, cut: Cut): void {
+	const { high: H, base, lean, hollow, lip } = cut;
+	const back = Math.max(2, Math.round(rows * 0.4));
+	const over = rows - back;
 	const last = rows * 2;
-	const under = (i: number, a: number, w: number) => {
-		const r = r0 * (1 - tight * w);
-		const t = Math.min(lip, r * 0.7) * (1 - w) ** 0.6;
-		ahead[last - i] = x + Math.sin(a) * t;
-		high[last - i] = y - Math.cos(a) * t;
+	const foot = -base * lean;
+	const front = base * (1 - lean);
+	const turn = new Turn(cut);
+	turn.settle(foot, over * FINE);
+	const { x, y } = turn;
+	const [cu, su] = [Math.cos(turn.up), Math.sin(turn.up)];
+	// Up the back, level at the foot.
+	const far = Math.hypot(x - foot, y);
+	bow(
+		0,
+		back,
+		[foot, 0],
+		[foot + far * 0.42, H * 0.02],
+		[x - cu * far * 0.36, y - su * far * 0.36],
+		[x, y],
+	);
+	// Round the lip, and under it the same way, nearer its middle by how thick it is there.
+	const under = (k: number, px: number, py: number) => {
+		const w = (k - back) / over;
+		const thick = Math.min(lip, turn.far(w) * 0.7) * (1 - w) ** 0.6;
+		ahead[last - k] = px + Math.sin(turn.way(w)) * thick;
+		high[last - k] = py - Math.cos(turn.way(w)) * thick;
 	};
-	under(back, up, 0);
-	for (let i = 0; i < n; i++) {
-		const w = (i + 0.5) / n;
-		const a = up - turn * w;
-		const l = (r0 * (1 - tight * w) * turn) / n;
-		x += Math.cos(a) * l;
-		y += Math.sin(a) * l;
-		if ((i + 1) % SUB) continue;
-		const k = back + (i + 1) / SUB;
-		ahead[k] = x;
-		high[k] = y;
-		if (k < rows) under(k, up - turn * ((i + 1) / n), (i + 1) / n);
-	}
+	under(back, x, y);
+	turn.follow(over * FINE, (px, py, step) => {
+		if (step % FINE) return;
+		const k = back + step / FINE;
+		ahead[k] = px;
+		high[k] = py;
+		if (k < rows) under(k, px, py);
+	});
 	// Down the hollow of the front, and out along the water.
-	const ix = ahead[last - back];
-	const iy = high[last - back];
-	const dx = front - ix;
-	const drop = Math.max(iy, 0);
-	const reach = drop * (0.3 + 0.35 * hollow);
-	for (let i = 1; i <= back; i++) {
-		const t = i / back;
-		const m = 1 - t;
-		const w0 = m * m * m;
-		const w1 = 3 * m * m * t;
-		const w2 = 3 * m * t * t;
-		const w3 = t * t * t;
-		ahead[last - back + i] =
-			ix * w0 +
-			(ix - cu * reach) * w1 +
-			(front - Math.max(dx, B * 0.1) * (0.2 + 0.7 * hollow)) * w2 +
-			front * w3;
-		high[last - back + i] = iy * w0 + (iy - su * reach) * w1 + 0 * w2 + 0 * w3;
-	}
+	const inner: V2 = [ahead[last - back], high[last - back]];
+	const reach = Math.max(inner[1], 0) * (0.3 + 0.35 * hollow);
+	const scoop = Math.max(front - inner[0], base * 0.1) * (0.2 + 0.7 * hollow);
+	bow(
+		last - back,
+		back,
+		inner,
+		[inner[0] - cu * reach, inner[1] - su * reach],
+		[front - scoop, 0],
+		[front, 0],
+	);
 }
 
 const W = new Float64Array(12);
@@ -209,10 +248,7 @@ export function waveNet(f: WaveShape): WaveNet {
 	for (let i = 0; i <= count; i++) {
 		forms[i] = Math.max(0, forms[i]);
 		forms[n + i] = Math.max(0, forms[n + i]);
-		// No two lengths of its lip come as far over, so that its edge is uneven.
-		const own = closed && i === count ? 0 : i;
-		const over = 1 + (chance(own, 48) - 0.5) * 0.3 * s.vary;
-		forms[n * 3 + i] = clamp(forms[n * 3 + i] * over, 0, 300);
+		forms[n * 3 + i] = clamp(forms[n * 3 + i], 0, 300);
 		forms[n * 4 + i] = clamp(forms[n * 4 + i], 0, 1);
 		forms[n * 5 + i] = Math.max(0, forms[n * 5 + i]);
 		grown[i] = clamp(s.high > 0 ? forms[i] / s.high : 0, 0, 1);
@@ -265,15 +301,15 @@ export function waveNet(f: WaveShape): WaveNet {
 		at[o + 6] = -tz * side * wide;
 		at[o + 7] = 0;
 		at[o + 8] = tx * side * wide;
-		outline(
-			rows,
-			forms[j],
-			forms[n + j],
-			forms[n * 2 + j],
-			forms[n * 3 + j],
-			forms[n * 4 + j],
-			forms[n * 5 + j],
-		);
+		outline(rows, {
+			high: forms[j],
+			base: forms[n + j],
+			lean: forms[n * 2 + j],
+			curl: forms[n * 3 + j],
+			hollow: forms[n * 4 + j],
+			lip: forms[n * 5 + j],
+			uneven: (chance(j, 48) - 0.5) * 0.4 * s.vary,
+		});
 		for (let q = 0; q < across; q++) {
 			const p = (i * across + q) * 3;
 			points[p] = at[o] + at[o + 6] * ahead[q];

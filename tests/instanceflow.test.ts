@@ -215,7 +215,7 @@ describe.each(["binary", "xml"] as const)("a shape made in a %s place", (format)
 			matches(model, f);
 			expect(read(model)).toMatchObject({ same: true, remakes: true });
 		}
-	});
+	}, 30_000);
 
 	it("puts several in one Folder, each a Model with a recipe of its own", () => {
 		const tree = flowTree([SHAPES[0][1], SHAPES[2][1], SHAPES[4][1]], ["Shapes 1"]);

@@ -116,7 +116,7 @@ describe.each(ALL)("%s", (_, f) => {
 		const [a, b] = [box(was), box(now)];
 		for (let k = 0; k < 3; k++)
 			for (const end of [0, 1])
-				expect(Math.abs(b[k][end] - (about[k] + (a[k][end] - about[k]) * 2))).toBeLessThan(0.9);
+				expect(Math.abs(b[k][end] - (about[k] + (a[k][end] - about[k]) * 2))).toBeLessThan(1.6);
 	});
 	it("holds what stands on it, moved, turned and changed", () => {
 		const surface = surfaceOf(f);

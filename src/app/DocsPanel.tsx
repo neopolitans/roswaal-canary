@@ -75,7 +75,7 @@ import { RUNTIME_LABEL, RUNTIME_SUMMARY } from "../core/nodes/runtimes.js";
 import type { NodeScript } from "../core/schema.js";
 import { PLACE_EDITOR } from "../extensions/index.js";
 import { DOCS } from "./actions/graph.js";
-import { asks } from "./actions/keys.js";
+import { asks, hint } from "./actions/keys.js";
 import { attachAttributions } from "./attributionsBrowser.js";
 import { DocsSearch } from "./DocsSearch.jsx";
 import { chosenDevice, pickTab, readerDevice, rememberPick } from "./docsDevice.js";
@@ -347,7 +347,7 @@ export function DocsView({
 							</div>
 							<input
 								className="search"
-								placeholder="Search the docs (Ctrl+K)"
+								placeholder={hint(DOCS.find.name, DOCS.find)}
 								value={query}
 								autoFocus
 								onChange={(e) => setQuery(e.target.value)}

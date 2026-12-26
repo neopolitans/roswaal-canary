@@ -63,8 +63,11 @@ export function heard<K extends string>(e: KeyPress, table: Actions<K>, mac = fa
 	return null;
 }
 
+/** The key a button or a menu says for an action. */
+export const keyFor = (action: Action): Key | undefined => action.tip ?? action.keys[0];
+
 /** `words` with the action's key after them, as a button's hint has it. */
 export const hint = (words: string, action: Action): string => {
-	const key = action.tip ?? action.keys[0];
+	const key = keyFor(action);
 	return key ? `${words} (${key})` : words;
 };

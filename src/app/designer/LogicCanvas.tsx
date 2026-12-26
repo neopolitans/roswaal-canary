@@ -39,6 +39,8 @@ import {
 	type LogicShape,
 } from "../../core/nodes/logic.js";
 import type { Literal, NodeConfig, NodeDef, NodeScript, Target } from "../../core/schema.js";
+import { GRAPH } from "../actions/graph.js";
+import { hint, keyFor } from "../actions/keys.js";
 import { Canvas } from "../Canvas.jsx";
 import {
 	addComment,
@@ -397,7 +399,7 @@ export function LogicCanvas({
 						</button>
 						<button
 							className="tb icon-only"
-							title="Realign — lay the logic out along its flow (Ctrl+Shift+L). With several nodes selected, only those move. A aligns the selection."
+							title={`${hint("Realign — lay the logic out along its flow", GRAPH.realign)}. With several nodes selected, only those move. ${keyFor(GRAPH.align)} aligns the selection.`}
 							aria-label="Realign the logic"
 							onClick={realign}
 						>

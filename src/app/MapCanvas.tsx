@@ -57,6 +57,8 @@ import {
 } from "../core/nodemap.js";
 import { TUCKED } from "../core/rbx/browse.js";
 import { normalisePath } from "../core/rojoPaths.js";
+import { MAP } from "./actions/graph.js";
+import { hint, keyFor } from "./actions/keys.js";
 import { api, type PlaceTree } from "./api.js";
 import { freeBox } from "./CanvasStrip.jsx";
 import { mixable } from "./colourChannels.js";
@@ -276,7 +278,7 @@ function addOptions(ed: MapEditing, parent: MapNode): AddOption[] {
 		key: "comment",
 		group: "",
 		name: "Comment",
-		hint: "C",
+		hint: keyFor(MAP.comment) ?? "",
 		make: { comment: true },
 	};
 	if (ed.filesystem) {
@@ -728,7 +730,12 @@ export function MapCanvas({
 			sections: [
 				{
 					entries: [
-						{ label: "Comment here", icon: "pin", hint: "C", run: () => addComment(at) },
+						{
+							label: "Comment here",
+							icon: "pin",
+							hint: keyFor(MAP.comment),
+							run: () => addComment(at),
+						},
 						{ label: "Realign", icon: "straighten", run: realign },
 						{ label: "Fit to the window", icon: "fit", run: () => fitMap(ed) },
 					],
@@ -772,14 +779,14 @@ export function MapCanvas({
 										label: `Delete ${selected.size}`,
 										icon: "remove",
 										danger: true,
-										hint: "Del",
+										hint: keyFor(MAP.delete),
 										run: removeSelected,
 									}
 								: {
 										label: "Delete",
 										icon: "remove",
 										danger: true,
-										hint: "Del",
+										hint: keyFor(MAP.delete),
 										run: () => ed.remove(node.id),
 									}),
 					],
@@ -2275,7 +2282,7 @@ export function MapStrip({ ed }: { ed: MapEditing }) {
 			<button
 				type="button"
 				className="tb icon-only"
-				title="Undo (Ctrl+Z)"
+				title={hint("Undo", MAP.undo)}
 				aria-label="Undo"
 				disabled={!ed.canUndo}
 				onClick={ed.undo}
@@ -2285,7 +2292,7 @@ export function MapStrip({ ed }: { ed: MapEditing }) {
 			<button
 				type="button"
 				className="tb icon-only"
-				title="Redo (Ctrl+Y)"
+				title={hint("Redo", MAP.redo)}
 				aria-label="Redo"
 				disabled={!ed.canRedo}
 				onClick={ed.redo}

@@ -20,6 +20,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createRegistry } from "../core/nodes/index.js";
 import type { NodeDef } from "../core/schema.js";
+import { DOCS } from "./actions/graph.js";
+import { hint } from "./actions/keys.js";
 import { api } from "./api.js";
 import { cx } from "./cx.js";
 import { DocsView } from "./DocsPanel.jsx";
@@ -129,7 +131,7 @@ export function DocsPage() {
 					<ToolGroup className="search-group">
 						<button
 							className="tb docs-search-field"
-							title="Search the docs (Ctrl+K)"
+							title={hint(DOCS.find.name, DOCS.find)}
 							aria-label="Search the docs"
 							onClick={() => {
 								setNavOpen(false);

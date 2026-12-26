@@ -1,5 +1,6 @@
 /** The list of actions, and which one a press asks for. */
 
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { type Action, actions, type Key } from "../src/app/actions/action.js";
 import { DESIGN, DOCS, GRAPH, MAP } from "../src/app/actions/graph.js";
@@ -111,5 +112,35 @@ describe("a hint", () => {
 		expect(hint("Undo", GRAPH.undo)).toBe("Undo (Ctrl+Z)");
 		expect(hint("Redo", GRAPH.redo)).toBe("Redo (Ctrl+Y)");
 		expect(hint("Nothing", { ...GRAPH.undo, keys: [] })).toBe("Nothing");
+	});
+
+	/** Not moved to the list yet: the bars and modes being rebuilt, and the code editor's own keys. */
+	const WAITING = [
+		"app/Toolbar.tsx",
+		"app/SourceView.tsx",
+		"app/CodePanel.tsx",
+		"placeEditor/app/shapes/",
+		"placeEditor/app/sketches/",
+		"placeEditor/app/StatsOverlay.tsx",
+		"placeEditor/app/TileDock.tsx",
+		"placeEditor/app/Viewport.tsx",
+		"placeEditor/app/viewport/viewActions.ts",
+	];
+	it("asks the list for its key, and has none written by hand", () => {
+		const by =
+			/[a-z] \((?:Ctrl|Alt|Shift|F\d|Del|Home|[A-Z\d/])(?:\+\w+)*\)["`.]|(?:hint|keys)[:=] ?"(?:Ctrl\+|Alt\+|Shift\+|Del"|F\d"|[A-Z]")/;
+		const found: string[] = [];
+		for (const root of ["src/app", "src/extensions"])
+			for (const file of readdirSync(root, { recursive: true, encoding: "utf8" })) {
+				const path = `${root}/${file.replaceAll("\\", "/")}`;
+				if (!/\.tsx?$/.test(path) || WAITING.some((one) => path.includes(one))) continue;
+				readFileSync(path, "utf8")
+					.split("\n")
+					.forEach((line, i) => {
+						if (!/^\s*(?:\*|\/[/*])/.test(line) && by.test(line))
+							found.push(`${path}:${i + 1} ${line.trim()}`);
+					});
+			}
+		expect(found).toEqual([]);
 	});
 });

@@ -69,6 +69,8 @@ import { managedNodes, type PackageSync } from "../core/packageSync.js";
 import { isService } from "../core/roblox.js";
 import { mappedPaths, normalisePath } from "../core/rojoPaths.js";
 import type { WallyRealm } from "../core/wally.js";
+import { MAP } from "./actions/graph.js";
+import { hint, keyFor } from "./actions/keys.js";
 import { api, type TreeEntry } from "./api.js";
 import { PanelHead } from "./Cards.jsx";
 import { cx } from "./cx.js";
@@ -944,7 +946,7 @@ export function MapTreeView({ ed }: { ed: MapEditing }) {
 								label: "Delete",
 								icon: "remove",
 								danger: true,
-								hint: "Del",
+								hint: keyFor(MAP.delete),
 								run: () => ed.remove(node.id),
 							},
 					],
@@ -1098,7 +1100,7 @@ export function MapTreeView({ ed }: { ed: MapEditing }) {
 					<button
 						type="button"
 						className="tb icon-only"
-						title="Undo (Ctrl+Z)"
+						title={hint("Undo", MAP.undo)}
 						aria-label="Undo"
 						disabled={!ed.canUndo}
 						onClick={ed.undo}
@@ -1108,7 +1110,7 @@ export function MapTreeView({ ed }: { ed: MapEditing }) {
 					<button
 						type="button"
 						className="tb icon-only"
-						title="Redo (Ctrl+Y)"
+						title={hint("Redo", MAP.redo)}
 						aria-label="Redo"
 						disabled={!ed.canRedo}
 						onClick={ed.redo}

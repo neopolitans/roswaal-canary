@@ -10355,6 +10355,59 @@ select.place-edit-field {
 	cursor: default;
 }
 
+/* Several named colours, each a button that opens the picker (ColourSwatches.tsx). */
+.colour-swatches {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+	gap: 2px 8px;
+	width: 100%;
+}
+
+.colour-swatch {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 26px;
+	padding: 2px 6px;
+	border: 0;
+	border-radius: var(--radius-xs);
+	background: none;
+	color: var(--fg);
+	font: inherit;
+	font-size: var(--text-sm);
+	text-align: start;
+	cursor: pointer;
+}
+
+.colour-swatch:hover {
+	background: var(--bg-hover);
+}
+
+.colour-swatch:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+}
+
+.colour-swatch-chip {
+	flex: none;
+	width: 16px;
+	height: 16px;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-xs);
+	background: var(--swatch);
+}
+
+@media (hover: none) and (pointer: coarse) {
+	.colour-swatch {
+		min-height: 44px;
+	}
+
+	.colour-swatch-chip {
+		width: 24px;
+		height: 24px;
+	}
+}
+
 /* ----------------------------------------------------------- colour picker
 
    Roswaal's own, in place of the browser's (iPadOS Safari's closed Safari,
@@ -25974,21 +26027,23 @@ textarea.tb:where(:disabled) {
 	min-width: 1.5em;
 	padding: 0 4px;
 	border-radius: var(--radius-xs);
-	color: #111;
 	text-align: center;
 }
 
-/* The handles' own colours (controller.ts's AXES). */
+/* The handles' own colours, as Settings has them (gizmoColours.ts). */
 .vp-readout-x {
-	background: rgb(255 82 82);
+	background: var(--gizmo-x);
+	color: var(--gizmo-x-ink);
 }
 
 .vp-readout-y {
-	background: rgb(89 230 89);
+	background: var(--gizmo-y);
+	color: var(--gizmo-y-ink);
 }
 
 .vp-readout-z {
-	background: rgb(77 140 255);
+	background: var(--gizmo-z);
+	color: var(--gizmo-z-ink);
 }
 
 /* The pivot of what is picked: over the canvas, so over every part. */
@@ -26015,7 +26070,6 @@ textarea.tb:where(:disabled) {
 
 /* The tag beside the pivot while a drag holds it. */
 .vp-pivot-tag text {
-	fill: #fff;
 	font-family: inherit;
 	font-size: 11px;
 	font-weight: 600;

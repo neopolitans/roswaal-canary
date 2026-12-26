@@ -11,6 +11,7 @@ import type { ExtensionManifest } from "./manifest.js";
 import { PLACE_EDITOR } from "./placeEditor/manifest.js";
 
 export type {
+	ColourSwatch,
 	ExtensionAddition,
 	ExtensionManifest,
 	ExtensionPage,
@@ -27,6 +28,7 @@ export {
 	type BenchmarkRequest,
 	startBenchmark,
 } from "./placeEditor/benchmarkEvent.js";
+export { gizmoPalette } from "./placeEditor/gizmoColours.js";
 export { PLACE_EDITOR, type PlaceEditorModule } from "./placeEditor/manifest.js";
 export {
 	antialiasSetting,

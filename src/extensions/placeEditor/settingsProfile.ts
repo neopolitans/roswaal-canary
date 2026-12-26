@@ -75,6 +75,7 @@ export type ProfileRead =
 
 /** Whether a setting offers the value, rather than validValue's falling back to its default. */
 function offers(decl: SettingDecl, value: unknown): boolean {
+	if (decl.type === "colours") return decl.valid(value);
 	return decl.type === "boolean"
 		? typeof value === "boolean"
 		: typeof value === "string" && decl.choices.some((c) => c.value === value);

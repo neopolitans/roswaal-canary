@@ -159,6 +159,12 @@ export interface ViewRenderer {
 	 */
 	moveRows?(scene: PlaceScene, ids: ReadonlySet<number>): boolean;
 	/**
+	 * The scene's Beams and ParticleEmitters with other gradients and curves,
+	 * as one is dragged in Properties: nothing else of the scene is given
+	 * again. False where more than those differ, and nothing is changed.
+	 */
+	retuneEffects(effects: PlaceScene["effects"]): boolean;
+	/**
 	 * Another place is given next (setScene): its lighting cells are read at
 	 * once when first filled, not eased over from the last place's (CellEase).
 	 */

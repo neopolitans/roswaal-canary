@@ -360,7 +360,23 @@ export class GlEffects {
 	/** The emitter table, as a texture of RGBA floats TABLE_WIDTH wide: see emitterTable. */
 	private table: WebGLTexture | null = null;
 
+	/** See GpuEffects. */
+	private retuned = false;
+
+	/** See GpuEffects.retuneEffects. */
+	retuneEffects(effects: SceneEffects | undefined): boolean {
+		if (!this.sim.retune(effects)) return false;
+		this.retuned = true;
+		this.makeTable();
+		return true;
+	}
+
 	setEffects(effects: SceneEffects | undefined): void {
+		if (this.retuned && this.retuneEffects(effects)) {
+			this.retuned = false;
+			return;
+		}
+		this.retuned = false;
 		this.sim = new EffectsSim(effects);
 		this.makeTable();
 	}

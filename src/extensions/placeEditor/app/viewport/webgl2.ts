@@ -4931,6 +4931,10 @@ export class WebGl2View implements ViewRenderer {
 		}
 	}
 
+	retuneEffects(effects: PlaceScene["effects"]): boolean {
+		return this.effects?.retuneEffects(effects) ?? false;
+	}
+
 	setScene(scene: PlaceScene, moving = false): void {
 		const gl = this.gl;
 		for (const d of [...this.draws, ...this.clear, ...this.glass, ...this.ghosts]) {

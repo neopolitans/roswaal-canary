@@ -7566,6 +7566,10 @@ export class WebGpuView implements ViewRenderer {
 	/** The handles' buffers, by mesh: see setHandles. */
 	private handleBuffers: (GPUBuffer | undefined)[] = [];
 
+	retuneEffects(effects: PlaceScene["effects"]): boolean {
+		return this.effects?.retuneEffects(effects) ?? false;
+	}
+
 	setScene(scene: PlaceScene, moving = false): void {
 		this.glowHeld = false;
 		this.placeHeld = false;

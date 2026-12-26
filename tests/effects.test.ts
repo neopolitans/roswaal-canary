@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import type { Prop, PropType, RbxInstance } from "../src/core/rbx/dom.js";
+import type { NumberKeypoint, Prop, PropType, RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
 import { writeBinaryPlace } from "../src/core/rbx/serialize.js";
 import {
@@ -28,6 +28,7 @@ import {
 	seeded,
 	sortKey,
 	spreadDirection,
+	withSequence,
 } from "../src/extensions/placeEditor/app/viewport/effects.js";
 import {
 	beamControls,
@@ -803,5 +804,52 @@ describe("a particle's looks, worked out by the shaders", () => {
 			} else close(shape.rect, [0, 0, 1, 1]);
 			close(shape.look, [def.lightEmission, def.lightInfluence, def.brightness, def.orientation]);
 		}
+	});
+});
+
+describe("a gradient or a curve dragged in Properties", () => {
+	const place = (keys: NumberKeypoint[]) => ({
+		beams: [],
+		emitters: [{ ...emitter(), size: keys }],
+	});
+	const flatKeys = (v: number): NumberKeypoint[] => [
+		[0, v, 0],
+		[1, v, 0],
+	];
+	it("is worn by the particles in the air, which carry on", () => {
+		const view = { eye: [0, 5, 30], at: [0, 5, 0], aspect: 1, fov: 1 };
+		const show = { beams: true, particles: true };
+		const run = (sim: EffectsSim, from: number) =>
+			sim.frame(view, from, show, () => true).particles;
+		const [sim, still] = [new EffectsSim(place(flatKeys(1))), new EffectsSim(place(flatKeys(1)))];
+		for (const s of [sim, still]) run(s, 0);
+		expect(
+			sim.retune(
+				withSequence(place(flatKeys(1)), {
+					ids: [emitter().id],
+					property: "Size",
+					keys: flatKeys(4),
+				}),
+			),
+		).toBe(true);
+		expect(run(sim, 0.05)).toBe(run(still, 0.05));
+		expect([...sim.table]).toEqual([...emitterTable(place(flatKeys(4)).emitters)]);
+	});
+
+	it("is not taken where anything else changed", () => {
+		const sim = new EffectsSim(place(flatKeys(1)));
+		const other = place(flatKeys(1));
+		other.emitters[0].rate += 1;
+		expect(sim.retune(other)).toBe(false);
+		expect(sim.retune({ beams: [], emitters: [] })).toBe(false);
+	});
+
+	it("is only on the instances picked, by a property they are drawn by", () => {
+		const was = place(flatKeys(1));
+		const on = (ids: number[], property: string) =>
+			withSequence(was, { ids, property, keys: flatKeys(2) });
+		expect(on([was.emitters[0].id + 1], "Size")).toBe(was);
+		expect(on([was.emitters[0].id], "WidthScale")).toBe(was);
+		expect(on([was.emitters[0].id], "Size")?.emitters[0].size).toEqual(flatKeys(2));
 	});
 });

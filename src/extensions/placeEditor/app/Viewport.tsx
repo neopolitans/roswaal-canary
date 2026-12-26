@@ -23,6 +23,7 @@ import { api } from "../../../app/api.js";
 import { PanelHead } from "../../../app/Cards.jsx";
 import { useCaptureOn } from "../../../app/captureOn.js";
 import { cx } from "../../../app/cx.js";
+import { onEffectPreview } from "../../../app/effectPreview.js";
 import { setEffectsView } from "../../../app/effectsView.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
 import { type InsertAim, type InsertUnder, requestInsert } from "../../../app/insertObject.js";
@@ -281,6 +282,8 @@ export function Viewport({
 	const effects = effectsViewOf(state.backend, state.quality, state.render.features);
 	useEffect(() => setEffectsView(controller, effects));
 	useEffect(() => () => setEffectsView(controller, null), [controller]);
+	// A gradient or a curve dragged in Properties, drawn as it goes.
+	useEffect(() => onEffectPreview((preview) => controller.previewEffect(preview)), [controller]);
 	// The scene drawn, as the host sent it, with its file and outline: an edit
 	// sends what changed since, and its answer carries that (`sceneDrawn.ts`).
 	const drawn = useRef<DrawnIn<ViewportController> | null>(null);

@@ -1145,8 +1145,8 @@
 	color: var(--fg-muted);
 }
 
-/* The slider that is its number: ModeSlider.tsx. */
-.mode-slider {
+/* The slider that is its number: NumberSlider.tsx. */
+.number-slider {
 	display: contents;
 }
 
@@ -1156,7 +1156,7 @@
 }
 
 .shapes-number > :is(.num-field, .vp-num-typed),
-.shapes-number > .mode-slider > .num-field {
+.shapes-number > .number-slider > .num-field {
 	flex: 0 0 auto;
 	width: 58%;
 	height: 24px;
@@ -1166,7 +1166,7 @@
 
 /* With its curve's button beside it, it begins where the others do. */
 .shapes-curved > .shapes-number > .vp-num-typed,
-.shapes-curved > .shapes-number > .mode-slider > .num-field {
+.shapes-curved > .shapes-number > .number-slider > .num-field {
 	width: calc(58% - 15px);
 }
 
@@ -1204,7 +1204,7 @@
 }
 
 .shapes-mode--finger .shapes-number > :is(.num-field, .vp-num-typed),
-.shapes-mode--finger .shapes-number > .mode-slider > .num-field {
+.shapes-mode--finger .shapes-number > .number-slider > .num-field {
 	height: 36px;
 	font-size: 16px;
 }

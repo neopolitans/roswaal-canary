@@ -84,7 +84,6 @@ import {
 	type OpenProjectOn,
 	PREVIEW_SCALE,
 	type Preferences,
-	previewScaleOf,
 	SHOW_KEYS_CHOICES,
 	WHEEL_CHOICES,
 	WIRE_STYLES,
@@ -1509,8 +1508,15 @@ const LUAU_SYNTAX = [
 	off: string;
 }[];
 
+const PICTURE_SIZES = Array.from(
+	{ length: Math.round((PREVIEW_SCALE.max - PREVIEW_SCALE.min) / PREVIEW_SCALE.step) + 1 },
+	(_, i) => {
+		const value = PREVIEW_SCALE.min + i * PREVIEW_SCALE.step;
+		return { value, text: `${Math.round(value * 100)}%` };
+	},
+);
+
 function DocsSettings({ prefs, onPrefs }: SettingsPanelProps) {
-	const percent = Math.round(prefs.docsPreviewScale * 100);
 	return (
 		<Page id="docs" note="How the docs look.">
 			<Group title="Reading">
@@ -1530,20 +1536,12 @@ function DocsSettings({ prefs, onPrefs }: SettingsPanelProps) {
 				</Row>
 
 				<Row label="Picture size" help="Drag a large picture to look around it.">
-					<div className="settings-range">
-						<input
-							type="range"
-							aria-label="Picture size"
-							min={PREVIEW_SCALE.min * 100}
-							max={PREVIEW_SCALE.max * 100}
-							step={PREVIEW_SCALE.step * 100}
-							value={percent}
-							onChange={(e) =>
-								onPrefs({ docsPreviewScale: previewScaleOf(Number(e.target.value) / 100) })
-							}
-						/>
-						<span className="value">{percent}%</span>
-					</div>
+					<StepSlider<number>
+						label="Picture size"
+						stops={PICTURE_SIZES}
+						value={prefs.docsPreviewScale}
+						onChange={(docsPreviewScale) => onPrefs({ docsPreviewScale })}
+					/>
 				</Row>
 			</Group>
 		</Page>

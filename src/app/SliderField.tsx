@@ -17,7 +17,14 @@
  * How the drag moves the value is in `scrub.ts`.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import { cx } from "./cx.js";
 import { Icon, type IconName } from "./icons.jsx";
@@ -76,6 +83,23 @@ export interface Readout {
 	top: number;
 }
 
+/** Heard as a readout comes and goes: what else is said at the hand waits for it. */
+const readers = new Set<() => void>();
+let reading = 0;
+const read = (by: 1 | -1) => {
+	reading += by;
+	for (const heard of readers) heard();
+};
+/** Whether one is over the page now. */
+export const useSliderRead = (): boolean =>
+	useSyncExternalStore(
+		(heard) => {
+			readers.add(heard);
+			return () => readers.delete(heard);
+		},
+		() => reading > 0,
+	);
+
 /** The value over the page while a finger is on what it drags. */
 export function SliderReadout({
 	label,
@@ -86,6 +110,10 @@ export function SliderReadout({
 	at: Readout;
 	box?: React.RefObject<HTMLDivElement | null>;
 }) {
+	useLayoutEffect(() => {
+		read(1);
+		return () => read(-1);
+	}, []);
 	return createPortal(
 		<div ref={box} className="num-readout" style={{ left: at.left, top: at.top }} aria-hidden>
 			<span className="num-readout-name">{label}</span>

@@ -32,7 +32,6 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-
 import { ZOOM } from "../core/canvasLayers.js";
 import {
 	alignMap,
@@ -90,6 +89,7 @@ import type { MenuAnchor } from "./menuPlace.js";
 import { COMMENT_COLORS, COMMENT_DEFAULT_COLOR } from "./palette.js";
 import { trackPointer } from "./pointer.js";
 import type { ActionLabels, ActionRowStyle } from "./preferences.js";
+import { StripZoom } from "./StripZoom.jsx";
 import { Toggle } from "./settingsParts.jsx";
 import type { Ask, Gesture } from "./showkeys/gestures.js";
 import { mapGestures } from "./showkeys/graphGestures.js";
@@ -2273,44 +2273,9 @@ function useMapOffers(ed: MapEditing): void {
 export function MapStrip({ ed }: { ed: MapEditing }) {
 	useMapOffers(ed);
 	const view = useMapView(ed.path);
-	const percent = Math.round(view.zoom * 100);
 	return (
 		<div className="side-strip tool-group" role="toolbar" aria-label="View">
-			<button
-				type="button"
-				className="tb icon-only"
-				title="Zoom in"
-				aria-label="Zoom in"
-				onClick={() => zoomMapTo(ed.path, view.zoom * 1.25)}
-			>
-				<Icon name="plus" size={16} />
-			</button>
-			<input
-				className="strip-zoom"
-				type="range"
-				min={Math.round(ZOOM.min * 100)}
-				max={Math.round(ZOOM.max * 100)}
-				value={percent}
-				aria-label="Zoom"
-				onChange={(e) => zoomMapTo(ed.path, Number(e.target.value) / 100)}
-			/>
-			<button
-				type="button"
-				className="tb icon-only"
-				title="Zoom out"
-				aria-label="Zoom out"
-				onClick={() => zoomMapTo(ed.path, view.zoom / 1.25)}
-			>
-				<Icon name="minus" size={16} />
-			</button>
-			<button
-				type="button"
-				className="strip-percent"
-				title="Back to 100%"
-				onClick={() => zoomMapTo(ed.path, 1)}
-			>
-				{percent}%
-			</button>
+			<StripZoom zoom={view.zoom} zoomTo={(zoom) => zoomMapTo(ed.path, zoom)} />
 			<span className="strip-rule" />
 			<button
 				type="button"

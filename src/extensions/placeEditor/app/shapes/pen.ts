@@ -43,11 +43,25 @@ export function keepPen({ pen, fingers, held }: PenKept): void {
 /** Whether a pen has been seen since the page was opened: a session begun after it knows. */
 export const penSeen = { yes: false };
 
-/** What a pen says whose pressure does not arrive, once; null where it has been said. */
-export function deafWords(): string | null {
-	if (deafSaid) return null;
-	deafSaid = true;
+/** Kept once it has been said: it is not said again in this browser, and the Pen page has it. */
+const DEAF = "roswaal.shapes.pen.deaf";
+/** Whether the last pen's pressure did not arrive, since the page was opened. */
+export const penDeaf = { yes: false };
+
+export const deafNote = (): string => {
 	const windows = typeof navigator !== "undefined" && /Windows/.test(navigator.userAgent);
 	return `This pen's pressure is not reaching the browser.${windows ? " Turn on Windows Ink in the pen's own software." : ""}`;
+};
+/** What is said of a pen whose pressure does not arrive, once; null where it has been said. */
+export function deafWords(): string | null {
+	const said = penDeaf.yes;
+	penDeaf.yes = true;
+	if (said) return null;
+	try {
+		if (localStorage.getItem(DEAF)) return null;
+		localStorage.setItem(DEAF, "said");
+	} catch {
+		// Storage that refuses: once a page.
+	}
+	return deafNote();
 }
-let deafSaid = false;

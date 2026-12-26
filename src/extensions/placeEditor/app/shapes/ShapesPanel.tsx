@@ -15,6 +15,7 @@ import { StepSlider } from "../../../../app/StepSlider.jsx";
 import { fittedRange, gradientCss } from "../../../../app/sequenceMath.js";
 import { REST_TIMES } from "../../../../core/flow/tidy/rest.js";
 import type { ColorKeypoint, NumberKeypoint } from "../../../../core/rbx/dom.js";
+import { deafNote, penDeaf } from "./pen.js";
 import { SettingRow } from "./SettingRow.jsx";
 import type { ShapesSession, ShapesState } from "./session.js";
 import {
@@ -210,6 +211,7 @@ export function PenSettings({
 	return (
 		<div role="group" aria-label="Pen">
 			{seen && tick(press, pen.press, (on) => session.setPen({ press: on }))}
+			{seen && pen.press && penDeaf.yes && <p>{deafNote()}</p>}
 			{seen && pen.press && (
 				<SettingRow
 					label="Soft to firm"

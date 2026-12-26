@@ -1,9 +1,10 @@
 /** A size on its slider, which goes by times, and typed: `sliderRange.ts`, `scrub.ts`, `shapes/sizes.ts`. */
 
 import { describe, expect, it } from "vitest";
+import { typedNumber } from "../src/app/NumberSlider.jsx";
 import { nudged, readoutBy, scrubStep, startScrub } from "../src/app/scrub.js";
 import { fillOf, nudgeStep } from "../src/app/sliderRange.js";
-import { sizeTyped, WIDTHS } from "../src/extensions/placeEditor/app/shapes/sizes.js";
+import { WIDTHS } from "../src/extensions/placeEditor/app/shapes/sizes.js";
 
 const range = { min: WIDTHS[0], max: WIDTHS[1], soft: false, times: true };
 const field = { width: 160, trackY: 50 };
@@ -47,6 +48,10 @@ describe("a size on its slider", () => {
 		expect(nudgeStep(range, 0.3)).toBe(0.01);
 		expect(nudged(range, 2.3, nudgeStep(range, 2.3))).toBe(2.35);
 		expect(nudged(range, 12, nudgeStep(range, 12))).toBe(12.1);
+		// One of whole numbers goes by one at the least, up and down.
+		const pixels = { min: 1, max: 160, soft: false, times: true };
+		expect(nudged(pixels, 4, nudgeStep(pixels, 4), true)).toBe(5);
+		expect(nudged(pixels, 4, -nudgeStep(pixels, 4), true)).toBe(3);
 	});
 });
 
@@ -67,11 +72,11 @@ describe("the value while a finger is on it", () => {
 
 describe("a size typed", () => {
 	it("takes a comma, keeps within what there is, and refuses what is no size", () => {
-		expect(sizeTyped("2,5", WIDTHS)).toBe(2.5);
-		expect(sizeTyped("400", WIDTHS)).toBe(20);
-		expect(sizeTyped("0.001", WIDTHS)).toBe(0.05);
-		expect(sizeTyped("wide", WIDTHS)).toBeNull();
-		expect(sizeTyped("-3", WIDTHS)).toBeNull();
-		expect(sizeTyped("-0.4", [-1, 1])).toBe(-0.4);
+		expect(typedNumber("2,5", WIDTHS)).toBe(2.5);
+		expect(typedNumber("400", WIDTHS)).toBe(20);
+		expect(typedNumber("0.001", WIDTHS)).toBe(0.05);
+		expect(typedNumber("wide", WIDTHS)).toBeNull();
+		expect(typedNumber("-3", WIDTHS)).toBeNull();
+		expect(typedNumber("-0.4", [-1, 1])).toBe(-0.4);
 	});
 });

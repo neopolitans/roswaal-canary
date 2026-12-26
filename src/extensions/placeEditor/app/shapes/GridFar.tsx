@@ -1,7 +1,7 @@
 /** How far off the grid is, to be slid: evenly by how many times further. */
 
+import { NumberSlider } from "../../../../app/NumberSlider.jsx";
 import { REACHES } from "./grid.js";
-import { ModeSlider } from "./ModeSlider.jsx";
 import { studsSaid } from "./overlay.js";
 
 const RANGE = { min: REACHES.least, max: REACHES.most, soft: false, times: true };
@@ -10,7 +10,7 @@ export function GridFar({ far, onFar }: { far: number | null; onFar: (far: numbe
 	return (
 		<div className="shapes-number">
 			<span className="shapes-name">Distance</span>
-			<ModeSlider
+			<NumberSlider
 				label="How far off the grid is"
 				range={RANGE}
 				value={far}

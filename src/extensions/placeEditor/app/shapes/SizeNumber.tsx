@@ -1,12 +1,13 @@
 /**
  * A size in the row, in a card, or standing at the edge of the view: each the
- * same slider (`ModeSlider.tsx`). And the chip of what is in hand, dragged for
+ * same slider (`NumberSlider.tsx`). And the chip of what is in hand, dragged for
  * its size.
  */
 
 import { type PointerEvent, type ReactNode, useRef, useState } from "react";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
+import { NumberSlider } from "../../../../app/NumberSlider.jsx";
 import { type Readout, SliderReadout } from "../../../../app/SliderField.jsx";
 import {
 	fineWords,
@@ -17,7 +18,6 @@ import {
 	startScrub,
 } from "../../../../app/scrub.js";
 import type { SliderRange } from "../../../../app/sliderRange.js";
-import { ModeSlider } from "./ModeSlider.jsx";
 import { useTwoRows } from "./modeForm.js";
 
 export interface SizeOf {
@@ -137,7 +137,7 @@ export function SizeNumber({
 			data-name={glyph ? size.label : undefined}
 		>
 			{glyph ? <Icon name={glyph} size={18} /> : <span className="vp-num-name">{size.label}</span>}
-			<ModeSlider {...sliderOf(size)} keys={keys} />
+			<NumberSlider {...sliderOf(size)} keys={keys} />
 		</span>
 	);
 }
@@ -152,7 +152,7 @@ export function SizeTall({ icon, ...size }: TallSize) {
 	const said = (v: number, decimals?: number) => sizeSaid(size, v, decimals).replace(/ .*/, "");
 	return (
 		<div className="vp-tall">
-			<ModeSlider {...sliderOf(size)} said={said} up={icon} />
+			<NumberSlider {...sliderOf(size)} said={said} up={icon} />
 		</div>
 	);
 }

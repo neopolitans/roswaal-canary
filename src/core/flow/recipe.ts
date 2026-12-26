@@ -109,6 +109,8 @@ export interface PathPoint {
 	hue?: number;
 	/** How far the edges of a flat ribbon come down here from its middle, more than the style's: of its width. */
 	bow?: number;
+	/** What is under strands that part here: degrees a stud it falls away to either side, and how much higher than that it is as far out as they go, to the left and to the right. */
+	beside?: Vec;
 	/** What the pen said here, 0 to 1 each, or -1 for what it did not: its pressure, its tilt and its speed. For another brush to go by. */
 	pen?: Vec;
 }
@@ -1020,6 +1022,10 @@ function pathOf(from: Loose): PathShape {
 				q.thick === undefined ? 1 : number(q.thick, [0.05, 20, STUDS], "A point's thickness");
 			const piece =
 				q.piece === undefined ? 1 : number(q.piece, [0.25, 4, STUDS], "A point's pieces");
+			const beside =
+				q.beside === undefined
+					? undefined
+					: vec(q.beside, [-180, 180, 0.01], "What is beside a point");
 			const bow = q.bow === undefined ? 0 : number(q.bow, BOW, "A point's bend");
 			const pen = q.pen === undefined ? undefined : vec(q.pen, [-1, 1, 0.01], "A point's pen");
 			const hue = q.hue === undefined ? undefined : number(q.hue, T, "A point's colour");
@@ -1035,6 +1041,7 @@ function pathOf(from: Loose): PathShape {
 				...(piece === 1 ? {} : { piece }),
 				...(hue === undefined ? {} : { hue }),
 				...(bow ? { bow } : {}),
+				...(beside?.some((v) => v !== 0) ? { beside } : {}),
 				...(pen ? { pen } : {}),
 			};
 		}),

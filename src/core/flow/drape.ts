@@ -18,6 +18,7 @@
  */
 
 import { clamp, RAD } from "./along.js";
+import { lockReach, onArc } from "./locks.js";
 import { enters, faced } from "./meet.js";
 import { type FlowPiece, PIECE_STRIDE, PieceWriter } from "./pieces.js";
 import {
@@ -273,6 +274,10 @@ interface Step {
 	slope: number;
 	/** How far the edges of a ribbon may come down there, of its width, to lie round what is under its middle. */
 	bow: number;
+	/** What is under strands that part there; null until it is asked for. */
+	beside: Vec | null;
+	/** What a look at those strands found them still to be too low by, to the left and to the right. */
+	raised: [number, number];
 	/** What a look at the finished pieces found it still to be too low by. */
 	extra: number;
 	/** How high it is and how it leans, once those either side have had their say; where that is; and the way its pieces face. */
@@ -334,6 +339,8 @@ export class Draper {
 	/** The line once it is done: its pieces looked at one by one, and it lifted where one still cuts in. With the points again, where they were steadied anew. */
 	done = (points?: readonly DrawnPoint[]): PathPoint[] => {
 		if (points) this.take(points);
+		// How far strands part is of the whole line, which is only now known.
+		for (const one of this.steps) one.beside = null;
 		let line = this.points();
 		const most = this.steps.length > 600 ? 2 : 4;
 		for (let pass = 0; pass < most && this.lift(line); pass++) {
@@ -429,6 +436,8 @@ export class Draper {
 			touch: null,
 			slope: 0,
 			bow: 0,
+			beside: null,
+			raised: [0, 0],
 			extra: 0,
 			high: 0,
 			leans: 0,
@@ -463,7 +472,10 @@ export class Draper {
 		this.drawWay(from, n, m);
 		for (let i = from; i < n; i++) this.feel(i, n, m);
 		this.climb(from, n, m);
-		for (let i = from; i < n; i++) steps[i].q = more(steps[i].b, steps[i].up, steps[i].high);
+		for (let i = from; i < n; i++) {
+			steps[i].q = more(steps[i].b, steps[i].up, steps[i].high);
+			steps[i].beside = null;
+		}
 		for (let i = from; i < n; i++) {
 			const one = steps[i];
 			const along = this.wayAt(i);
@@ -579,7 +591,16 @@ export class Draper {
 			xs.forEach((x, k) => {
 				if (x) down = Math.min(down, (touch + one.slope * x - ys[k]) / (x / half) ** 2);
 			});
-			one.bow = Math.max(0, down) / (2 * half);
+			down = Math.max(0, down);
+			// Bent further than that by its style, its edges are down first and its middle over it.
+			const own = (this.style.bow ?? 0) * 2 * half;
+			if (own > down) {
+				touch = Number.NEGATIVE_INFINITY;
+				xs.forEach((x, k) => {
+					touch = Math.max(touch, ys[k] - one.slope * x + own * (x / half) ** 2);
+				});
+			}
+			one.bow = down / (2 * half);
 		}
 		// Tipped, one end of a piece is lower than its middle.
 		const tip = isRound(this.style) ? 0 : Math.min(80, Math.abs(this.style.tip + one.lean)) * RAD;
@@ -632,7 +653,9 @@ export class Draper {
 				up = Math.max(up, low[j] * (1 - ((j - k) / (m + 1)) ** 2));
 			steps[i].high = high[k] + up;
 			steps[i].leans = leans[k];
-			steps[i].bows = bows ? bows[k] : 0;
+			// What its style bends it by is not to be had twice; one whose edges go up keeps them so.
+			const own = this.style.bow ?? 0;
+			steps[i].bows = bows && own >= 0 ? Math.max(0, bows[k] - own) : 0;
 		}
 	}
 
@@ -680,7 +703,74 @@ export class Draper {
 			this.knots = this.knots.filter((k, i) => i % 2 === 0 || i === last || this.steps[k].sharp);
 			if (this.knots.length > last / 1.5) break;
 		}
-		return this.knots.map((i) => pointAt(this.steps[i]));
+		const points = this.knots.map((i) => pointAt(this.steps[i]));
+		if (this.style.locks > 1) this.lookBeside(points);
+		return points;
+	}
+
+	/** What is under strands that part, to either side of each point. */
+	private lookBeside(points: PathPoint[]): void {
+		const last = Math.max(1, this.steps.length - 1);
+		const found = this.knots.map((i) => {
+			const one = this.steps[i];
+			one.beside ??= this.besideOf(one, i, lockReach(this.style, i / last));
+			return one.beside;
+		});
+		// Each by its neighbours too, so that no strand is thrown about.
+		const evened = [0, 1, 2].map((q) =>
+			blur(
+				blur(
+					found.map((all) => all[q]),
+					1,
+				),
+				1,
+			),
+		);
+		points.forEach((point, k) => {
+			// What is as good as flat is left out.
+			const [turn, left, right] = evened.map((list, q) =>
+				Math.abs(list[k]) < (q ? 0.05 : 0.3) ? 0 : Math.round(list[k] * 100) / 100,
+			);
+			if (turn || left || right) point.beside = [turn, left, right];
+		});
+	}
+
+	/** Goes `reach` over the ground to either side of a step: how much that turns away, as one arc, and how much higher than the arc it is at its ends. */
+	private besideOf(one: Step, i: number, reach: number): Vec {
+		const { rest, thick } = this.size;
+		const along = this.wayAt(i);
+		const across = cross(along, one.out);
+		const paces = clamp(Math.ceil(reach / 0.4), 2, 8);
+		const each = reach / paces;
+		let turned = 0;
+		let gone = 0;
+		for (const side of [-1, 1]) {
+			let p = one.q;
+			let n = one.out;
+			for (let k = 0; k < paces; k++) {
+				const way = unit(more(across, n, -dot(across, n))) ?? across;
+				const over = more(more(p, way, side * each), n, each + thick);
+				const hit = this.ground(over, [-n[0], -n[1], -n[2]], each * 3 + thick + rest);
+				// Off an edge, or up against a wall, is not round.
+				if (!hit || dot(hit.n, n) < 0.3) break;
+				const flat = unit(more(hit.n, along, -dot(hit.n, along)));
+				if (!flat) break;
+				turned += Math.atan2(dot(flat, way) * side, dot(flat, n));
+				gone += each;
+				p = more(hit.p, flat, rest);
+				n = flat;
+			}
+		}
+		const turn = gone > 0 ? clamp(turned / gone, -3, 3) : 0;
+		const off = [-reach, reach].map((side) => {
+			const [x, y, a] = onArc(turn, side);
+			const at = more(more(one.q, across, x), one.out, y);
+			const up = more([0, 0, 0], across, Math.sin(a));
+			const n = more(up, one.out, Math.cos(a));
+			const hit = this.ground(more(at, n, reach), [-n[0], -n[1], -n[2]], reach * 2 + rest);
+			return (hit ? dot(sub(hit.p, at), n) + rest : 0) + one.raised[side < 0 ? 0 : 1];
+		});
+		return [turn / RAD, off[0], off[1]];
 	}
 
 	/** Goes on from the last of `knots`: each next one as far along as a smooth line between the two is `near` the steps it passes. */
@@ -770,7 +860,8 @@ export class Draper {
 			type: "path",
 			pts: points,
 			face: [0, 1, 0],
-			s: this.style,
+			// The line itself is where one strand along it lies; those that part are seen to by `raise`.
+			s: this.style.locks > 1 ? { ...this.style, locks: 1 } : this.style,
 		})) {
 			// A fin is a wedge too, but stands on the ground by its edge.
 			if (piece.lining || (piece.g === 1 && this.style.shape !== "plate")) continue;
@@ -792,6 +883,41 @@ export class Draper {
 			found = true;
 			for (let i = Math.max(0, at - r); i <= Math.min(steps.length - 1, at + r); i++)
 				steps[i].extra = Math.max(steps[i].extra, deep + steps[at].extra * 0.5);
+		}
+		if (this.style.locks > 1 && this.raise(points)) found = true;
+		return found;
+	}
+
+	/** Notes how much too low the strands that part are beside each step. False where none cuts in. */
+	private raise(points: PathPoint[]): boolean {
+		const { steps } = this;
+		const { step, whole, thick } = this.size;
+		const last = Math.max(1, steps.length - 1);
+		const r = Math.ceil(whole / step) + 1;
+		let found = false;
+		const f: PathShape = { type: "path", pts: points, face: [0, 1, 0], s: this.style };
+		for (const piece of shapePieces(f)) {
+			if (piece.lining || piece.g === 1) continue;
+			const deep = Math.min(thick + 0.5, Math.max(...cutsInto(piece, this.ground)));
+			if (deep < 0.02) continue;
+			let at = 0;
+			let least = Number.POSITIVE_INFINITY;
+			for (let i = 0; i < steps.length; i++) {
+				const d = long(sub(steps[i].q, piece.p));
+				if (d >= least) continue;
+				least = d;
+				at = i;
+			}
+			const one = steps[at];
+			const side = dot(sub(piece.p, one.q), cross(this.wayAt(at), one.out));
+			const share = Math.abs(side) / lockReach(this.style, at / last);
+			// One near the middle is not to be raised by raising the furthest.
+			if (share < 0.15) continue;
+			found = true;
+			const k = side < 0 ? 0 : 1;
+			const by = one.raised[k] + deep / clamp(share, 0.5, 1);
+			for (let i = Math.max(0, at - r); i <= Math.min(last, at + r); i++)
+				steps[i].raised[k] = Math.max(steps[i].raised[k], by * (1 - Math.abs(i - at) / (r * 2)));
 		}
 		return found;
 	}
@@ -836,7 +962,8 @@ function pointAt({ q, out, from, to, t, sharp, bows }: Step): PathPoint {
 	const [a, b] = [from, to] as unknown as Record<string, unknown>[];
 	const mix = (x: number, y: number) => Math.round((x + (y - x) * t) * 1e4) / 1e4;
 	for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-		if (key === "p" || key === "n" || key === "sharp" || key === "bow") continue;
+		if (key === "p" || key === "n" || key === "sharp" || key === "bow" || key === "beside")
+			continue;
 		const [x, y] = [a[key] ?? PLAIN[key] ?? b[key], b[key] ?? PLAIN[key] ?? a[key]];
 		if (typeof x === "number" && typeof y === "number") point[key] = mix(x, y);
 		else if (Array.isArray(x) && Array.isArray(y) && x.length === y.length)

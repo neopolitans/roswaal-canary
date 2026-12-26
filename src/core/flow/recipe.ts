@@ -446,6 +446,10 @@ export const SHAPE_NAMES: Readonly<Record<FlowShape["type"], string>> = {
 	path: "Path",
 	rings: "Rings",
 	blocks: "Blocks",
+	wave: "Wave",
+	fall: "Fall",
+	ripples: "Ripples",
+	swell: "Swell",
 };
 
 /** A path as one starts, and a stack of rings. */

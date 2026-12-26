@@ -252,6 +252,7 @@ function made(
 function pieceName(f: FlowShape, kind: number): string {
 	if (kind & LINING) return "Lining";
 	if (f.type === "blocks") return "Block";
+	if (f.type !== "path" && f.type !== "rings") return SHAPE_NAMES[f.type];
 	const shape = f.type === "path" ? f.s.shape : "plate";
 	if (shape === "plate") return (kind & FORM) === WEDGE ? "Wedge" : "Plate";
 	if (shape === "round" && (kind & FORM) === BALL) return "Bend";

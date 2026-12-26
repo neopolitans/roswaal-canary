@@ -16,6 +16,7 @@ import {
 	type ReactNode,
 	useEffect,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 	useSyncExternalStore,
@@ -34,12 +35,14 @@ import { touchScreen } from "../touch.js";
 import { type Corner, over, SnapChip, useAway, useTold } from "./BarChips.jsx";
 import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
 import { ModeTabs } from "./ModeTabs.jsx";
+import { AtHand } from "./shapes/AtHand.jsx";
+import { ModeFormOf } from "./shapes/modeForm.js";
 import {
 	SculptOver,
 	SculptPut,
 	SculptRow,
-	SculptSaid,
 	SculptSteps,
+	SculptTold,
 	SculptTools,
 	SculptView,
 } from "./shapes/SculptBar.jsx";
@@ -48,8 +51,8 @@ import {
 	SketchOver,
 	SketchPut,
 	SketchRow,
-	SketchSaid,
 	SketchSteps,
+	SketchTold,
 	SketchTools,
 	SketchView,
 } from "./sketches/SketchBar.jsx";
@@ -255,7 +258,8 @@ export function useViewTiles({ controller, onTreeWanted, onEditingWanted }: View
 interface ModeChrome {
 	groups: readonly ReactNode[];
 	row: ReactNode;
-	said: ReactNode;
+	/** Says at the hand what the rest shows. */
+	told: ReactNode;
 	view: ReactNode;
 	over: ReactNode;
 }
@@ -273,7 +277,7 @@ function modeChrome(
 				<SketchPut key="put" session={sketching} />,
 			],
 			row: <SketchRow session={sketching} />,
-			said: <SketchSaid session={sketching} />,
+			told: <SketchTold session={sketching} />,
 			view: <SketchView session={sketching} />,
 			over: <SketchOver session={sketching} />,
 		};
@@ -285,9 +289,9 @@ function modeChrome(
 			<SculptPut key="put" session={shaping} />,
 		],
 		row: <SculptRow session={shaping} controller={controller} />,
-		said: <SculptSaid session={shaping} />,
+		told: <SculptTold session={shaping} controller={controller} />,
 		view: <SculptView session={shaping} controller={controller} />,
-		over: <SculptOver session={shaping} />,
+		over: <SculptOver session={shaping} controller={controller} />,
 	};
 }
 
@@ -315,18 +319,20 @@ export function NextViewportBar({
 	const [more, setMore] = useState<Corner | null>(null);
 	const [capturing, setCapturing] = useState(false);
 	const captureOffered = useCaptureOn();
-	// A mouse has the modes in the editor's own chrome; a finger and a small screen, by themselves.
-	const desk = !small && !coarse;
+	// A computer and a tablet on its side have the modes in the editor's own chrome; the rest, by themselves.
+	const desk = !small;
 	const mode = desk ? modeChrome(state, controller) : null;
 	const away = mode !== null;
 	useLayoutEffect(() => {
-		controller.saysKeys(away);
+		// A finger has no keys to be told of.
+		controller.saysKeys(away && !coarse);
 		// The row is as wide as a small window: the panels at the sides stop above it (shapes.css).
 		document.documentElement.toggleAttribute("data-view-mode", away);
 		return () => {
 			document.documentElement.removeAttribute("data-view-mode");
 		};
-	}, [controller, away]);
+	}, [controller, away, coarse]);
+	const form = useMemo(() => ({ finger: coarse, phone: small }), [coarse, small]);
 	const tabs =
 		modesSlot && desk
 			? createPortal(
@@ -378,7 +384,8 @@ export function NextViewportBar({
 	if (state.sketching && !mode) return <SketchesMode session={state.sketching} />;
 
 	return (
-		<>
+		<ModeFormOf.Provider value={form}>
+			<AtHand />
 			{tabs}
 			{mode?.over}
 			<div
@@ -402,7 +409,7 @@ export function NextViewportBar({
 						</div>
 					)}
 				</div>
-				{mode?.said}
+				{mode?.told}
 				{mode ? (
 					<div className="vp-row" role="toolbar" aria-label="What is in hand">
 						{mode.row}
@@ -485,7 +492,7 @@ export function NextViewportBar({
 				finger={coarse}
 				more={mode?.view}
 			/>
-		</>
+		</ModeFormOf.Provider>
 	);
 }
 

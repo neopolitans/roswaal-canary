@@ -1,0 +1,148 @@
+/**
+ * What is said where the hand is. Whoever draws looks at what they draw, and
+ * sees no button come or go grey at an edge (the author, on a pen display,
+ * 26 Dec 2026): so anything that changes what the next touch does, or what
+ * became of the last, is said here as well, in a few words that go by
+ * themselves. One look, for every mode.
+ *
+ * `sayAtHand` is a module's own channel, as `showToast` is: a mode that ends
+ * still has a last word.
+ */
+
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { cx } from "../../../../app/cx.js";
+
+export interface HandWords {
+	words: string;
+	/** A colour in hand, shown before them, as CSS paints it. */
+	paint?: string;
+	/** Something was refused, or is about to be lost. */
+	warns?: boolean;
+	/** How long, in milliseconds; left out, as long as they take to read. */
+	ms?: number;
+}
+
+type Heard = (said: HandWords | null, only?: string) => void;
+const listeners = new Set<Heard>();
+/** Says it, in the place of what was said before. */
+export function sayAtHand(said: HandWords): void {
+	for (const heard of listeners) heard(said);
+}
+/** Those words are over, where nothing else has been said since. */
+export function hushAtHand(words: string): void {
+	for (const heard of listeners) heard(null, words);
+}
+
+/** How long words take to read, at a glance and off the work, in milliseconds. */
+export const readingTime = (words: string): number =>
+	Math.min(6500, Math.max(1500, 900 + words.length * 55));
+
+/** How far off the pointer they stand, in pixels: over a finger and the hand behind it, beside a pen's tip. */
+const OFF = { touch: { x: 0, y: -84 }, other: { x: 22, y: -44 } };
+/** Kept clear of the window's edges. */
+const EDGE = 12;
+
+/** Where words so large go for a hand at `at`: by it, and wholly in the window. */
+export function besideHand(
+	at: { x: number; y: number; touch: boolean },
+	size: { width: number; height: number },
+	page: { width: number; height: number },
+): [left: number, top: number] {
+	const off = at.touch ? OFF.touch : OFF.other;
+	const start = at.touch ? at.x - size.width / 2 : at.x + off.x;
+	// No room on the right of a pen: on its left, off the tip as far.
+	const flipped =
+		!at.touch && start + size.width > page.width - EDGE ? at.x - off.x - size.width : start;
+	const left = Math.max(EDGE, Math.min(page.width - EDGE - size.width, flipped));
+	const over = at.y + off.y - size.height / 2;
+	// None over it: under it.
+	const top = over < EDGE ? at.y + (at.touch ? 60 : 26) : over;
+	return [left, Math.min(page.height - EDGE - size.height, top)];
+}
+
+/** The words, wherever the hand is. Placed once, over the view. */
+export function AtHand() {
+	const [said, setSaid] = useState<(HandWords & { seq: number }) | null>(null);
+	const [shown, setShown] = useState(false);
+	const box = useRef<HTMLDivElement>(null);
+	const hand = useRef<{ x: number; y: number; touch: boolean } | null>(null);
+	useEffect(() => {
+		let seq = 0;
+		let now = "";
+		const heard: Heard = (next, only) => {
+			if (!next) {
+				if (only === now) setShown(false);
+				return;
+			}
+			now = next.words;
+			setSaid({ ...next, seq: ++seq });
+			setShown(true);
+		};
+		listeners.add(heard);
+		return () => void listeners.delete(heard);
+	}, []);
+	useEffect(() => {
+		if (!said) return;
+		const timer = setTimeout(() => setShown(false), said.ms ?? readingTime(said.words));
+		return () => clearTimeout(timer);
+	}, [said]);
+	const place = () => {
+		const el = box.current;
+		if (!el) return;
+		const page = { width: innerWidth, height: innerHeight };
+		// No pointer yet: in the middle, where the eyes are.
+		const at = hand.current ?? { x: page.width / 2, y: page.height / 2, touch: false };
+		const [left, top] = besideHand(at, { width: el.offsetWidth, height: el.offsetHeight }, page);
+		el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+	};
+	const latest = useRef(place);
+	latest.current = place;
+	useEffect(() => {
+		const moved = (e: PointerEvent) => {
+			hand.current = { x: e.clientX, y: e.clientY, touch: e.pointerType === "touch" };
+			latest.current();
+		};
+		const how = { capture: true, passive: true } as const;
+		addEventListener("pointermove", moved, how);
+		addEventListener("pointerdown", moved, how);
+		return () => {
+			removeEventListener("pointermove", moved, how);
+			removeEventListener("pointerdown", moved, how);
+		};
+	}, []);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: other words have another size.
+	useLayoutEffect(() => latest.current(), [said]);
+	return (
+		<div
+			ref={box}
+			className={cx("vp-at-hand", shown && "shown", said?.warns && "warns")}
+			role="status"
+		>
+			{said?.paint && <i style={{ background: said.paint }} />}
+			{said?.words}
+		</div>
+	);
+}
+
+/** What a session says of itself, for as long as it does. */
+export function useSessionSaid(said: string | null): void {
+	const last = useRef<string | null>(null);
+	useEffect(() => {
+		if (last.current && !said) hushAtHand(last.current);
+		last.current = said;
+		// The session's own timer ends it, or the end of the drag it is of.
+		if (said) sayAtHand({ words: said, ms: 30_000 });
+	}, [said]);
+}
+
+/** Says what `value` has become each time it changes, and not what it was to begin with. */
+export function useSaidAtHand<T>(value: T, say: (value: T, was: T) => HandWords | string | null) {
+	const was = useRef(value);
+	useEffect(() => {
+		const before = was.current;
+		if (Object.is(before, value)) return;
+		was.current = value;
+		const words = say(value, before);
+		if (words) sayAtHand(typeof words === "string" ? { words } : words);
+	});
+}

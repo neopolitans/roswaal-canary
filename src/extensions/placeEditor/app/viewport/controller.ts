@@ -109,6 +109,7 @@ import {
 import type { Station, StationVariant } from "../benchmark/stations.js";
 import { placeSceneOnly, placeTerrain, placeTerrainHit } from "../sceneApi.js";
 import type { SceneSteps } from "../sceneSteps.js";
+import { sayAtHand } from "../shapes/AtHand.jsx";
 import { listenHands, listenShapeKeys } from "../shapes/listen.js";
 import { hasSculpture, sculptureOf, writeKept } from "../shapes/sculpture.js";
 import { type ShapeBack, type ShapesHost, ShapesSession, tipPieces } from "../shapes/session.js";
@@ -4108,6 +4109,8 @@ export class ViewportController {
 		const { shapesMade: count, shapesStep: step } = this;
 		this.shapesMade = 0;
 		if (count === 0) return;
+		const words = count === 1 ? "It is in the place" : `${count} shapes are in the place`;
+		sayAtHand({ words });
 		showToast({
 			title: count === 1 ? "The shape is in the place" : `${count} shapes are in the place`,
 			detail: "Press to undo it.",

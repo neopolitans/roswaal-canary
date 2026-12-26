@@ -1,0 +1,54 @@
+/** What is said where the hand is, and when there is a bar at each side. */
+
+import { describe, expect, it } from "vitest";
+import { besideHand, readingTime } from "../src/extensions/placeEditor/app/shapes/AtHand.jsx";
+import { hasSides } from "../src/extensions/placeEditor/app/shapes/modeForm.js";
+
+const page = { width: 1200, height: 800 };
+const size = { width: 200, height: 30 };
+
+describe("words at the hand", () => {
+	it("stand beside a pen's tip, on its other side at the right edge, and under it at the top", () => {
+		const pen = (x: number, y: number) => besideHand({ x, y, touch: false }, size, page);
+		const [left, top] = pen(500, 400);
+		expect(left).toBeGreaterThan(500);
+		expect(top + size.height).toBeLessThan(400);
+		expect(pen(1150, 400)[0] + size.width).toBeLessThan(1150);
+		expect(pen(500, 10)[1]).toBeGreaterThan(10);
+	});
+
+	it("are well over a finger, which hides what is under it, and never off the window", () => {
+		const [left, top] = besideHand({ x: 600, y: 400, touch: true }, size, page);
+		expect(left).toBe(500);
+		expect(top + size.height).toBeLessThan(340);
+		for (const x of [0, 600, 1200])
+			for (const y of [0, 400, 800]) {
+				const [l, t] = besideHand({ x, y, touch: true }, size, page);
+				expect(l).toBeGreaterThanOrEqual(0);
+				expect(t).toBeGreaterThanOrEqual(0);
+				expect(l + size.width).toBeLessThanOrEqual(page.width);
+				expect(t + size.height).toBeLessThanOrEqual(page.height);
+			}
+	});
+
+	it("are there as long as they take to read", () => {
+		expect(readingTime("Rub out")).toBe(1500);
+		expect(readingTime("Not in the place yet. Done puts it there")).toBeGreaterThan(3000);
+		expect(readingTime("x".repeat(400))).toBe(6500);
+	});
+});
+
+describe("a bar at each side", () => {
+	const mouse = { finger: false, phone: false };
+	it("is for a pen, on a computer too, and for a finger", () => {
+		expect(hasSides("auto", mouse, false)).toBe(false);
+		expect(hasSides("auto", mouse, true)).toBe(true);
+		expect(hasSides("auto", { ...mouse, finger: true }, false)).toBe(true);
+	});
+
+	it("is as it was set, but never on a phone", () => {
+		expect(hasSides("sides", mouse, false)).toBe(true);
+		expect(hasSides("row", { ...mouse, finger: true }, true)).toBe(false);
+		expect(hasSides("sides", { finger: true, phone: true }, true)).toBe(false);
+	});
+});

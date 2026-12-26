@@ -1474,7 +1474,9 @@ export class ApiSession {
 	private build(): Record<string, RouteHandler> {
 		const core: Record<string, RouteHandler> = {
 			...this.projectRoutes(),
-			...this.placeRoutes(),
+			...Object.fromEntries(
+				Object.entries(this.placeRoutes()).map(([route, handler]) => [route, inOwnWords(handler)]),
+			),
 			...this.luauRoutes(),
 			...this.packageRoutes(),
 			...this.documentRoutes(),
@@ -3996,6 +3998,26 @@ export class ApiSession {
 
 /** A place's version, as every change to it names one: the file it is of, and its bytes. */
 const placeStamp = (file: string, bytes: Uint8Array): string => `${file}:${fingerprint(bytes)}`;
+
+/** `handler`, a refusal of a request about a model file said of the file: the rules are a place's, and so are their words. */
+function inOwnWords(handler: RouteHandler): RouteHandler {
+	return async (req) => {
+		try {
+			return await handler(req);
+		} catch (err) {
+			const { file, stamp } = {
+				...req.query,
+				...fields<{ file: unknown; stamp: unknown }>(req),
+			} as { file?: unknown; stamp?: unknown };
+			const of = text(file) ?? stampFile(text(stamp) ?? "");
+			if (err instanceof HttpError && isModelFile(of))
+				err.message = err.message
+					.replace(/\b([Tt])he place file\b/g, "$1he file")
+					.replace(/\b([Tt])he place\b/g, "$1he file");
+			throw err;
+		}
+	};
+}
 
 /** `outlinePlace`, of `file`: a model file's says it is one. */
 function outlineOf(file: string, doc: RbxDocument): ReturnType<typeof outlinePlace> {

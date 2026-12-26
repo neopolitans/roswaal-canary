@@ -438,6 +438,12 @@ describe("saving a model file", () => {
 		] as const)
 			await expect(at.post(route, body)).rejects.toMatchObject({ status: 409 });
 		expect(await at.onDisk("models/a.rbxm")).toEqual(PROBE);
+		// Let go, it can be: and keeps its ending where none is typed.
+		await at.post("/place/revert", { file: "models/a.rbxm" });
+		expect(await at.post("/entry/rename", { path: "models/a.rbxm", name: "b" })).toMatchObject({
+			path: "models/b.rbxm",
+		});
+		expect((await at.read("models/b.rbxm")).file).toBe("models/b.rbxm");
 	});
 
 	it("says what is wrong with a file it cannot open", async () => {

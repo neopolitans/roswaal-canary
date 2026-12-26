@@ -1245,6 +1245,7 @@ export class ViewportController {
 			this.images.set(asset, Promise.resolve(image));
 		// Another place's file has nothing isolated; the same one, its tab come back to, still has.
 		if (this.isolation && this.isolatedIn !== this.placeFile) this.endIsolation();
+		const fromModel = this.modelFile;
 		this.modelFile = whole.outline.model === true;
 		// Its bar and its grid went with the last file: this one's are given below.
 		this.gridAt = null;
@@ -1282,9 +1283,11 @@ export class ViewportController {
 			logStep("Scene given to the view");
 			this.firstFrameLog = true;
 		} else void this.start();
-		// A model file each time it comes to the front; where its camera was left, it is put after.
+		// A file each time it comes to the front, a place after a model file too.
+		// Where its camera was moved to and left, it is put after (placeCamera.ts).
+		this.frameSized = this.modelFile && !this.canvas?.clientHeight;
 		if (this.modelFile) this.frameIsolated(false);
-		else if (!this.framed) {
+		else if (!this.framed || fromModel) {
 			this.framed = true;
 			this.startView(place);
 		}
@@ -1343,7 +1346,11 @@ export class ViewportController {
 		if (!again) {
 			// Made, or changed under it: the place as it now is.
 			if (this.state.tiling && !this.state.tiling.getState().making)
-				showToast({ title: "The place changed", detail: "Nothing was tiled.", tone: "warn" });
+				showToast({
+					title: this.modelFile ? "The file changed" : "The place changed",
+					detail: "Nothing was tiled.",
+					tone: "warn",
+				});
 			this.endTile();
 			this.ahead = false;
 			this.aheadOf = null;
@@ -3862,6 +3869,8 @@ export class ViewportController {
 	private get alone(): boolean {
 		return this.modelFile || this.isolation !== null;
 	}
+	/** The model file was framed before there was a canvas to frame it in: it is again once there is. */
+	private frameSized = false;
 	private fileName(): string {
 		return this.placeFile.split("/").pop() ?? "";
 	}
@@ -4710,6 +4719,7 @@ export class ViewportController {
 	/** The camera put at `pose` at once, a turn under way stopped: the Profiler's Go there. */
 	goToPose(pose: CameraPose): void {
 		this.turning++;
+		this.frameSized = false;
 		this.cam.pitch = clampPitch((-pose.rotation[0] * Math.PI) / 180);
 		this.cam.yaw = (pose.rotation[1] * Math.PI) / 180;
 		this.cam.dist = Math.max(0.5, pose.orbit);
@@ -5059,6 +5069,8 @@ export class ViewportController {
 		this.refreshSelection();
 		this.isolatedDrawn(false);
 		this.fit();
+		if (this.frameSized) this.frameIsolated(false);
+		this.frameSized = false;
 		this.shadersAfterStart(view);
 		this.tileWaiting();
 	}

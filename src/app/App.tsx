@@ -828,7 +828,6 @@ export function App() {
 		const drop = (e: DragEvent) => {
 			if (!onView(e)) return;
 			e.preventDefault();
-			e.stopPropagation();
 			const models = modelsAmong(e.dataTransfer?.files);
 			if (models.length === 0 || offerModels(models) === "taken") return;
 			if (dataModelPanelNow) revealPanel("datamodel");
@@ -1173,7 +1172,7 @@ export function App() {
 			try {
 				await placeSettled(placeKey(model), () =>
 					showToast({
-						title: "Waiting for the place's changes",
+						title: `Waiting for the ${model === null ? "place" : "model"}'s changes`,
 						detail: "Saved once they are made.",
 						icon: "save",
 					}),
@@ -2759,13 +2758,17 @@ export function App() {
 	// A model file dropped anywhere but on the 3D view or a row of DataModel's,
 	// which put it in what they show: opened by itself.
 	useEffect(() => {
+		const taken = (e: DragEvent) =>
+			e.defaultPrevented ||
+			!carriesFiles(e.dataTransfer) ||
+			(e.target instanceof Element && e.target.closest(".viewport") !== null);
 		const over = (e: DragEvent) => {
-			if (e.defaultPrevented || !carriesFiles(e.dataTransfer)) return;
+			if (taken(e)) return;
 			e.preventDefault();
 			if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
 		};
 		const drop = (e: DragEvent) => {
-			if (e.defaultPrevented || !carriesFiles(e.dataTransfer)) return;
+			if (taken(e)) return;
 			const files = [...(e.dataTransfer?.files ?? [])].filter((file) => isModelFile(file.name));
 			if (files.length === 0) return;
 			e.preventDefault();

@@ -147,7 +147,7 @@ import {
 } from "./placeActions.js";
 import { deleteInstances, deleteKey, deletePlan, sendInOrder } from "./placeDelete.js";
 import { ABOVE, type Above, duplicateLabel, duplicateTops, sendCopies } from "./placeDuplicate.js";
-import { isFileRow, isVersionOf, modelOf, placeKey, placeKeyAt } from "./placeFile.js";
+import { isFileRow, isVersionOf, modelOf, placeKey, placeKeyAt, stampFile } from "./placeFile.js";
 import {
 	followTrees,
 	madeAfterAll,
@@ -1617,7 +1617,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		const index = parentUnder(under, held.stamp, held.outline.nodes.length);
 		if (index !== "changed") return index;
 		showToast({
-			title: "The place changed",
+			title: model === null ? "The place changed" : "The file changed",
 			detail: "It was changed while the menu was open. Pick it again.",
 			tone: "warn",
 		});
@@ -1927,7 +1927,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		if (!held) return false;
 		if (request.stamp !== held.stamp) {
 			showToast({
-				title: "The place changed",
+				title: model === null ? "The place changed" : "The file changed",
 				detail: "It was changed while the menu was open. Pick it again.",
 				tone: "warn",
 			});
@@ -2328,7 +2328,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			</div>
 			{(stepping || refusal) && (
 				<p className={cx("place-note", refusal && "place-refused")}>
-					{stepping ? "Changing the place…" : refusal}
+					{stepping ? (model === null ? "Changing the place…" : "Changing the file…") : refusal}
 				</p>
 			)}
 
@@ -2522,6 +2522,8 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 	// instance dragged out, and Roblox's page for it, are the Folder's.
 	const shownAs = roswaalShown(target.roswaal, roswaalOn);
 	const shownClass = shownAs ?? target.className;
+	const ofModel = modelOf(stampFile(target.stamp)) !== null;
+	const inFile = ofModel ? "model file" : "place file";
 	const [about, setAbout] = useState(false);
 	// What the panel adds to its card's menu, in the 1.2.0 layout: About and
 	// the docs, then Pin and Stop showing, which leave the heading.
@@ -2780,7 +2782,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 		const answer = await ask({
 			kind: "form",
 			title: "Add an attribute",
-			message: `Added to ${target.name} in the place file, with its default value.`,
+			message: `Added to ${target.name} in the ${inFile}, with its default value.`,
 			fields: [
 				{ id: "name", kind: "text", label: "Name", value: "" },
 				{
@@ -2804,7 +2806,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 			undefined,
 			from,
 		);
-	}, [ask, begin, run, read, target.name]);
+	}, [ask, begin, run, read, target.name, inFile]);
 	const removeAttribute = useCallback(
 		async (name: string) => {
 			const from = read();
@@ -2825,12 +2827,12 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 			kind: "prompt",
 			title: "Add a tag",
 			label: "Tag",
-			hint: `Added to ${target.name} in the place file.`,
+			hint: `Added to ${target.name} in the ${inFile}.`,
 			confirmLabel: "Add",
 		});
 		if (typeof tag === "string")
 			await run(TAGS, (s, index) => api.placeTag(s, index, tag), undefined, from);
-	}, [ask, begin, run, read, target.name]);
+	}, [ask, begin, run, read, target.name, inFile]);
 	const removeTag = useCallback(
 		async (tag: string) => {
 			const from = read();
@@ -2906,8 +2908,12 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 						<span
 							className="heading-drag"
 							data-drag
-							draggable
-							title="Drag onto a graph for an Instance node at this path, or into Code Block"
+							draggable={!ofModel}
+							title={
+								ofModel
+									? undefined
+									: "Drag onto a graph for an Instance node at this path, or into Code Block"
+							}
 							onDragStart={(e) => dragOut(e, { path: target.path, className: target.className })}
 						>
 							<Heading
@@ -2980,8 +2986,12 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 				{!next && (
 					<div
 						className="place-props-head"
-						draggable
-						title="Drag onto a graph for an Instance node at this path, or into Code Block"
+						draggable={!ofModel}
+						title={
+							ofModel
+								? undefined
+								: "Drag onto a graph for an Instance node at this path, or into Code Block"
+						}
 						onDragStart={(e) => dragOut(e, { path: target.path, className: target.className })}
 					>
 						<Ident
@@ -3021,9 +3031,8 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 						)}
 					</div>
 				) : (
-					isScriptClass(target.className) && (
-						<p className="place-summary">No project file writes this script.</p>
-					)
+					isScriptClass(target.className) &&
+					!ofModel && <p className="place-summary">No project file writes this script.</p>
 				)}
 				{editable && target.studio && (
 					<p className="place-summary place-studio">

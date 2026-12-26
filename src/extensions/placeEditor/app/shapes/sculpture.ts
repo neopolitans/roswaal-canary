@@ -94,6 +94,12 @@ export class Sculpture {
 		return this.shapes[this.pick];
 	}
 
+	/** Something of it is not in the place: a shape there is no Model of yet, one that was changed, or one that is to go. */
+	get waits(): boolean {
+		const { shapes, from, opened } = this;
+		return shapes.some((f, i) => from[i]?.shape !== f) || opened.some((own) => !from.includes(own));
+	}
+
 	get canUndo(): boolean {
 		return this.back.length > 0;
 	}
@@ -435,7 +441,7 @@ export function sculptureOf(place: string): Sculpture {
 /** Whether `place` has shapes not made yet, without reading them. */
 export function hasSculpture(place: string): boolean {
 	const had = open.get(place);
-	if (had) return had.shapes.length + had.opened.length > 0;
+	if (had) return had.waits;
 	try {
 		return localStorage.getItem(nameOf(place)) !== null;
 	} catch {

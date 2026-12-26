@@ -20,6 +20,7 @@ import {
 } from "./grips.js";
 import type { HandEvent } from "./hands.js";
 import { type Marked, Marks } from "./marks.js";
+import type { SheetSeen } from "./overlay.js";
 import {
 	dragMark,
 	drawnRing,
@@ -56,6 +57,7 @@ export interface LinesShown {
 	ring?: Marked["still"];
 	/** The points a clean shape is changed by, and which is held. */
 	spots?: readonly V3[];
+	grid?: SheetSeen | null;
 	spot?: number;
 	/** The rubber, and what goes once it is lifted. */
 	rub?: Marked["rub"];
@@ -291,8 +293,8 @@ export class Editing {
 		if (left <= 0) this.flashed = null;
 		// Until it has faded, a frame more each time.
 		else host.redraw();
-		const { ring = null, spots, spot, rub = null, lit = [] } = lines;
-		const some = lines.picked || lines.over || ring || spots || rub || lit.length > 0;
+		const { ring = null, spots, spot, rub = null, lit = [], grid = null } = lines;
+		const some = lines.picked || lines.over || ring || spots || rub || grid || lit.length > 0;
 		if (!shown && left <= 0 && !some) return this.marks.none();
 		this.marks.draw(host.canvas(), host.shot(), {
 			shape: shown ? (picked ?? null) : null,
@@ -310,6 +312,7 @@ export class Editing {
 			still: ring,
 			rub,
 			lit,
+			grid,
 			spots: spots ? { at: spots, held: spot ?? -1 } : null,
 			back: host.look().back,
 		});

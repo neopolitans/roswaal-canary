@@ -6,7 +6,7 @@
 
 import { gizmoCss, shownGizmos } from "../../gizmoColours.js";
 import type { ViewShot } from "../viewport/marquee.js";
-import type { V3 } from "./strokes.js";
+import { add, dot, sub, type V3 } from "./strokes.js";
 
 export const DARK = "rgb(11 13 17 / 0.72)";
 /** The light where something went, and where something came. */
@@ -14,6 +14,37 @@ const GONE = "#ffb3a7";
 const CAME = "#a9d8ff";
 /** How far round the pen's tip, or a finger, the ring that shows it is kept still goes, in pixels. */
 const STILL = { pen: 18, finger: 38 };
+
+/** The flat that is drawn on, round the hand: see `drawSheet`. */
+export interface SheetSeen {
+	/** Where the hand is, on the page and on the flat. */
+	x: number;
+	y: number;
+	at: V3 | null;
+	/** The flat, by a place on it and its two ways; `skin`: what is seen, which is none. */
+	plane: { o: V3; x: V3; y: V3; skin?: boolean };
+	/** How much of it shows, 0 to 1. */
+	light: number;
+	/** What a line there begins and ends on. */
+	touched: readonly { p: V3; built: "corner" | "middle" | "side" | "edge" | null }[];
+	/** How far apart its lines are where a snap has a say, studs. */
+	cell?: number;
+	/** How far off it is, studs, to be written beside the hand. */
+	far?: number | null;
+}
+/** How far round the hand its flat is drawn, how far apart its lines are at least, both in pixels, and the studs that may be. */
+const ROUND = 170;
+const CELL = 26;
+const STEPS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64];
+const MULTIPLES = [1, 2, 5, 10, 20, 50, 100, 200, 500];
+/** Where the words beside the hand are from it, in pixels. */
+const BESIDE = [16, 26] as const;
+
+/** So many studs, as short as says something. */
+export const studsSaid = (far: number): string => {
+	const said = far < 10 ? Math.round(far * 10) / 10 : Math.round(far);
+	return `${said.toLocaleString("en-GB")} ${said === 1 ? "stud" : "studs"}`;
+};
 
 export class Overlay {
 	private canvas: HTMLCanvasElement | null = null;
@@ -155,5 +186,81 @@ export class Overlay {
 			}
 		}
 		pen.globalAlpha = 1;
+	}
+
+	/** The flat has no edge: only what is round the hand of it is drawn. */
+	protected drawSheet(
+		pen: CanvasRenderingContext2D,
+		shot: ViewShot,
+		{ x, y, at, plane, light, touched, cell, far: off }: SheetSeen,
+	): void {
+		const { o, x: right, y: up } = plane;
+		const deep = at ? dot(sub(at, shot.eye), shot.forward) : 0;
+		if (at && deep > 0 && !plane.skin) {
+			const studs = (deep * shot.tan * 2) / shot.height;
+			const steps = cell ? MULTIPLES.map((one) => one * cell) : STEPS;
+			const step = steps.find((one) => one / studs >= CELL) ?? steps[steps.length - 1];
+			const d = sub(at, o);
+			const [u, v] = [dot(d, right), dot(d, up)];
+			const far = ROUND * studs;
+			// Seen aslant it is no denser than this many lines each way.
+			const many = Math.min(14, Math.ceil(far / step));
+			/** Less and less of it, the further from the hand. */
+			const fading = (dye: string, most: number) => {
+				const fade = pen.createRadialGradient(x, y, 8, x, y, ROUND);
+				for (const [to, alpha] of [
+					[0, 1],
+					[0.5, 0.56],
+					[1, 0],
+				] as const)
+					fade.addColorStop(to, `rgb(${dye} / ${alpha * most * light})`);
+				return fade;
+			};
+			const line = (a: V3, b: V3) => {
+				if (!this.put(a)) return;
+				const [fromX, fromY] = this.spot;
+				if (!this.put(b)) return;
+				pen.moveTo(fromX, fromY);
+				pen.lineTo(this.spot[0], this.spot[1]);
+			};
+			const place = (s: number, t: number) => add(add(o, right, s), up, t);
+			pen.beginPath();
+			for (let i = -many; i <= many; i++) {
+				const [s, t] = [(Math.round(u / step) + i) * step, (Math.round(v / step) + i) * step];
+				line(place(s, v - far), place(s, v + far));
+				line(place(u - far, t), place(u + far, t));
+			}
+			// Light on a dark edge, to be seen on wood and on snow.
+			pen.lineWidth = 2.6;
+			pen.strokeStyle = fading("12 24 38", 0.34);
+			pen.stroke();
+			pen.lineWidth = 1.1;
+			pen.strokeStyle = fading("112 186 244", 0.95);
+			pen.stroke();
+		}
+		for (const { p, built } of touched) {
+			if (!this.put(p)) continue;
+			pen.beginPath();
+			pen.arc(this.spot[0], this.spot[1], built === "edge" ? 4 : built ? 6 : 7, 0, Math.PI * 2);
+			if (built) {
+				pen.fillStyle = built === "edge" ? "#cfe5f9" : "#2f8fe0";
+				pen.fill();
+			} else {
+				pen.lineWidth = 4;
+				pen.strokeStyle = DARK;
+				pen.stroke();
+			}
+			pen.lineWidth = 2;
+			pen.strokeStyle = built ? "#fff" : "#ffb454";
+			pen.stroke();
+		}
+		if (!off) return;
+		pen.font = "600 12px system-ui, sans-serif";
+		pen.lineWidth = 3.5;
+		pen.strokeStyle = DARK;
+		pen.fillStyle = "#fff";
+		const said = studsSaid(off);
+		pen.strokeText(said, x + BESIDE[0], y + BESIDE[1]);
+		pen.fillText(said, x + BESIDE[0], y + BESIDE[1]);
 	}
 }

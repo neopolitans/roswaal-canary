@@ -956,7 +956,8 @@ export class Drawing extends Held {
 		if (!f.s.hang) return f;
 		this.around ??= this.felt(this.raw[0].p);
 		const near = grid === null ? this.around : grounds(this.around, floorGround(grid));
-		const hung = hangPath(f, near, seen);
+		// On a sheet put there by hand it is where it was drawn: only what holds it is looked for.
+		const hung = hangPath(this.put ? { ...f, hung: {} } : f, near, seen);
 		if (free) return hung;
 		// Level, some of it may be lower than it was drawn.
 		const up = stood(hung, grid);

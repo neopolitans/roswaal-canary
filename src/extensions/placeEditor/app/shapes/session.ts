@@ -67,9 +67,11 @@ import {
 } from "./drawing.js";
 import { Editing, stepsFor } from "./editing.js";
 import { floorGround, stood } from "./floor.js";
+import { GridHand, type GridState, type Pose } from "./gridHand.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "./hands.js";
 import type { Held } from "./held.js";
 import { LiveRows, rowOfShape, shapeOfRow } from "./liveRows.js";
+import type { SheetSeen } from "./overlay.js";
 import { deafWords, keepPen, keptPen, penSeen } from "./pen.js";
 import {
 	areSharp,
@@ -189,6 +191,8 @@ export interface ShapesHost
 	gizmoSize(): number;
 	/** How high Isolate's grid is; null without one. */
 	grid(): number | null;
+	/** The camera to another place in a moment; answers where it was. */
+	fly(to: Pose): Pose;
 	/** Where a ray meets Terrain; null in a place with none. */
 	ground(eye: V3, dir: V3, most: number): ReturnType<LineHost["terrain"]>;
 	/** Every row of the outermost Model the part `id` is in, itself among them. */
@@ -247,6 +251,8 @@ export interface ShapesState {
 	brush: AnyBrush;
 	brushSize: BrushHand["size"];
 	rubber: Rubber;
+	/** The grid a line is drawn on, while it is out. */
+	grid: GridState | null;
 	/** The last line, kept still at its end and made clean: for a moment it can be changed for another. */
 	tidy: TidyState | null;
 	/** The last line goes over one thing: how it goes by that, for a moment, while it can go another way. */
@@ -310,6 +316,7 @@ const NEXT_LINE: Omit<PathShape, "s"> = {
 export class ShapesSession {
 	readonly hands: Hands;
 	readonly editing: Editing;
+	readonly grid: GridHand;
 	private state: ShapesState;
 	private readonly listeners = new Set<() => void>();
 	private live: FlowShape | null = null;
@@ -376,6 +383,27 @@ export class ShapesSession {
 			if (said !== undefined) this.said = said;
 			this.changed();
 		});
+		this.grid = new GridHand({
+			line: {
+				...this.line,
+				// Where a line there would go on from another's end.
+				from: () => {
+					const { aim } = this;
+					return this.goesOn?.p ?? (aim ? (this.endUnder(aim.x, aim.y, false)?.p ?? null) : null);
+				},
+			},
+			brushes,
+			follow: () => this.follow,
+			stand: () => [sculpture.shapes, host.scene(), host.grid(), this.through, this.aim === null],
+			snap: () => host.snap().move,
+			middle: () => {
+				const box = host.canvas()?.getBoundingClientRect();
+				return box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null;
+			},
+			fly: (to) => host.fly(to),
+			redraw: () => host.redraw(),
+			changed: () => this.changed(),
+		});
 		this.state = this.stateNow();
 		this.relink();
 		sculpture.settling = () => this.wentAlong();
@@ -421,6 +449,7 @@ export class ShapesSession {
 			brush: this.brushes.brush,
 			brushSize: this.brushes.size,
 			rubber: this.rubber,
+			grid: this.grid.state(),
 			tidy: this.tidyState(),
 			round: this.crossed?.way ?? null,
 			teach: this.pen.hold && !this.heldOnce && s.shapes.length > 2,
@@ -490,12 +519,49 @@ export class ShapesSession {
 			ring: this.host.marked() ? this.ring : null,
 			spots: marked ? this.spotsNow() : undefined,
 			spot: this.spot?.i,
+			grid: this.gridNow(),
 		});
+		if (!this.hands.busy && this.grid.saysMore()) this.untold = true;
+		if (this.untold && !this.hands.busy) {
+			this.untold = false;
+			queueMicrotask(() => this.tell());
+		}
 		for (const heard of this.framed) heard();
 		if (this.moved && !this.hands.busy) {
 			this.moved = false;
 			this.host.settled();
 		}
+	}
+
+	/** The grid as it is drawn: where the hand is, and not where it would say nothing true. */
+	private gridNow(): SheetSeen | null {
+		const { grid, drawing, sculpture } = this;
+		if (!grid.on || sculpture.tool !== "draw" || this.making || !this.host.marked()) return null;
+		if (this.hands.look || this.looping || this.tidied?.edit) return null;
+		if (drawing instanceof Drawing || drawing instanceof WetStroke) {
+			const sheet = drawing.sheetNow;
+			// A clean shape lies on all of what is under it, and one that goes round something on no flat at all.
+			if (drawing.clean && sheet?.on) return null;
+			if (drawing instanceof Drawing && drawing.isRound) return null;
+			return this.gridAt(grid.seen({ sheet, x: drawing.last.clientX, y: drawing.last.clientY }));
+		}
+		return this.gridAt(grid.seen(null));
+	}
+	private gridAt(seen: ReturnType<GridHand["seen"]>): SheetSeen | null {
+		if (!seen) return null;
+		const [x, y] = this.onCanvas({ clientX: seen.spot.x, clientY: seen.spot.y });
+		return { ...seen.guide, x, y };
+	}
+	/** The next way the grid faces; false where it is not in hand, and the key is another's. */
+	turnGrid(): boolean {
+		if (!this.grid.on || this.sculpture.tool !== "draw") return false;
+		if (!this.drawing) this.grid.next();
+		return true;
+	}
+	squareGrid(): void {
+		if (this.sculpture.tool !== "draw" || this.drawing) return;
+		this.grid.set(true);
+		this.grid.square();
 	}
 
 	/** The points of a clean shape that may be dragged; or the end of a line that the next may go on from. */
@@ -702,6 +768,7 @@ export class ShapesSession {
 		this.over = true;
 		this.sculpture.settling = null;
 		this.editing.end();
+		this.grid.end();
 		for (const timer of [
 			this.saidTimer,
 			this.peeks,
@@ -759,6 +826,7 @@ export class ShapesSession {
 		if (was) was.even = e.shiftKey || this.beside;
 		d.hear(e);
 		this.wide = e.pointerType === "touch";
+		this.grid.over(e.clientX, e.clientY);
 		if (!was && !d.clean) return;
 		this.dirty = true;
 		this.cleanLaid = false;
@@ -860,6 +928,7 @@ export class ShapesSession {
 	/** What a line is drawn on. */
 	private readonly line: LineHost = {
 		thing: (id, at) => this.thingAt(id, at),
+		sheet: () => this.grid.kept,
 		from: () => this.goesOn?.p ?? null,
 		look: () => this.host.look(),
 		ray: (x, y) => this.host.ray(x, y),
@@ -1542,6 +1611,7 @@ export class ShapesSession {
 	}
 
 	private hover(at: Hover | null): void {
+		if (at) this.grid.over(at.x, at.y);
 		this.aim = at;
 		this.aimed = false;
 		if (at || this.under) this.host.redraw();
@@ -2017,9 +2087,21 @@ export class ShapesSession {
 		if (this.looping) this.loop(false);
 		else if (this.hands.look) this.look(false);
 		else if (this.open) this.setOpen(null);
+		else if (this.tidied?.edit) this.tidyEdit(false);
 		else if (this.sculpture.tool === "edit" && this.editing.out()) this.changed();
+		else if (this.sculpture.pick >= 0) {
+			this.sculpture.choose(-1);
+			this.changed();
+		} else if (this.sculpture.tool !== "draw") this.tool("draw");
 		else return false;
 		return true;
+	}
+	/** Esc: one step out each time. It never leaves with work that is not in the place. */
+	stepOut(): void {
+		if (this.letGo() || this.making) return;
+		if (this.sculpture.waits)
+			this.say("Your shapes are not in the place yet. Done puts them there.");
+		else this.close();
 	}
 
 	close(): void {

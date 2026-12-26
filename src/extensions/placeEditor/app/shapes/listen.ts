@@ -72,13 +72,15 @@ export function listenShapeKeys(session: ShapesSession): () => void {
 		move: () => session.mode("move"),
 		turn: () => session.mode("turn"),
 		size: () => session.mode("size"),
-		pivot: () => session.mode("pivot"),
+		pivot: () => session.turnGrid() || session.mode("pivot"),
 		look: (again) => !again && session.look(!session.getState().looking),
 		rub: () => session.tool("rub"),
 		brush: (again) => !again && session.openNext("brushes"),
 		colour: (again) => !again && session.openNext("colour"),
 		bare: (again) => !again && session.setBare(!session.getState().bare),
 		loop: (again) => !again && session.loop(!session.getState().looping),
+		grid: (again) => !again && session.grid.hold(true),
+		square: (again) => !again && session.squareGrid(),
 		narrower: () => session.wider(1 / WIDER),
 		wider: () => session.wider(WIDER),
 		thinner: () => session.wider(1, 1 / WIDER),
@@ -88,7 +90,7 @@ export function listenShapeKeys(session: ShapesSession): () => void {
 		duplicate: (again) => !again && session.duplicate(),
 		delete: () => session.remove(),
 		make: (again) => !again && void session.make(),
-		back: () => session.letGo() || session.close(),
+		back: (again) => !again && session.stepOut(),
 		hold: () => session.hands.holdSpace(true),
 	});
 }
@@ -102,6 +104,30 @@ interface Keyed {
 	evened(on: boolean): boolean;
 	/** The key that changed a size step by step is let go. */
 	settle(): void;
+	/** What G is held for: a scroll meanwhile moves it. */
+	grid: { readonly holds: boolean; hold(on: boolean): void; push(steps: number): void };
+}
+
+/** So many pixels of a trackpad's scroll are a step; and a scroll of so many is a mouse wheel's notch. */
+const STEP = 36;
+const NOTCH = 80;
+/** What is scrolled in whole steps, away for more than none: a wheel's notch is one, and fingers' ways are added up. */
+export class WheelSteps {
+	private left = 0;
+	read({ deltaX, deltaY, deltaMode }: Pick<WheelEvent, "deltaX" | "deltaY" | "deltaMode">): number {
+		const by = -(deltaY || deltaX);
+		if (deltaMode !== 0 || Math.abs(by) >= NOTCH) {
+			this.left = 0;
+			// Several come as one where the wheel is quick.
+			const notches = deltaMode === 0 ? Math.max(1, Math.round(Math.abs(by) / 110)) : 1;
+			return Math.sign(by) * notches;
+		}
+		if (Math.sign(by) !== Math.sign(this.left)) this.left = 0;
+		this.left += by;
+		const steps = Math.trunc(this.left / STEP);
+		this.left -= steps * STEP;
+		return steps;
+	}
 }
 
 /**
@@ -138,15 +164,29 @@ export function listenKeys<K extends string>(
 	const up = (e: KeyboardEvent) => {
 		if (e.key === " ") session.hands.holdSpace(false);
 		if (e.key === "Shift") session.evened(false);
+		if (e.key.toLowerCase() === "g") session.grid.hold(false);
 		if ("[]{}".includes(e.key)) session.settle();
 	};
-	const lost = () => session.hands.holdSpace(false);
+	const lost = () => {
+		session.hands.holdSpace(false);
+		session.grid.hold(false);
+	};
+	const steps = new WheelSteps();
+	const wheel = (e: WheelEvent) => {
+		if (!session.grid.holds) return;
+		e.preventDefault();
+		e.stopImmediatePropagation();
+		const by = steps.read(e);
+		if (by !== 0) session.grid.push(by);
+	};
 	addEventListener("keydown", down, true);
 	addEventListener("keyup", up, true);
 	addEventListener("blur", lost);
+	addEventListener("wheel", wheel, { capture: true, passive: false });
 	return () => {
 		removeEventListener("keydown", down, true);
 		removeEventListener("keyup", up, true);
 		removeEventListener("blur", lost);
+		removeEventListener("wheel", wheel, true);
 	};
 }

@@ -243,6 +243,35 @@
 	white-space: nowrap;
 }
 
+/* How far off the grid is: a slider among the chips of its row. */
+.shapes-far {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 40px;
+	padding: 0 12px;
+	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+}
+
+.shapes-far > input {
+	width: 116px;
+}
+
+.shapes-far > small {
+	min-width: 56px;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	color: var(--fg);
+	text-align: right;
+}
+
+.shapes-mode--finger .shapes-far > input {
+	height: 40px;
+}
+
 /* The brushes, what one is made of, and the colours: under the tools and out of the way of the hand. */
 .shapes-drawer,
 .shapes-card {

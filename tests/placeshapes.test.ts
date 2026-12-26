@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ShapeRead } from "../src/app/api.js";
 import { FORGET, isShape, shapesStep } from "../src/app/placeShapes.js";
 import type { FlowShape } from "../src/core/flow/recipe.js";
+import { fitted } from "../src/core/flow/recipeFit.js";
 import { shapePieces } from "../src/core/flow/shape.js";
 import { moveShape, spinShape } from "../src/core/flow/transform.js";
 import { blankPlaceBytes, blankPlaceXml } from "../src/core/rbx/blankPlace.js";
@@ -25,7 +26,7 @@ const blank = (format: "binary" | "xml") =>
 	format === "binary" ? blankPlaceBytes() : new TextEncoder().encode(blankPlaceXml());
 
 const placed = <F extends FlowShape>(f: F, by = 1): F =>
-	tidy(moveShape(spinShape(f, [1, 3, 0.4], 50, [0, 0, 0]), [120.5 * by, 14, -87.25]));
+	fitted(tidy(moveShape(spinShape(f, [1, 3, 0.4], 50, [0, 0, 0]), [120.5 * by, 14, -87.25])));
 const PATH = placed(somePath(4));
 const RINGS = placed(someRings(6));
 const ROPE = placed(someLoop(7, { shape: "round", strands: 3 }), 0.5);
@@ -171,7 +172,7 @@ describe.each(["binary", "xml"] as const)("shapes in a %s place", (format) => {
 		// What is in it stays with it, so nothing would be lost.
 		expect(good(read)).toMatchObject({ same: true, changes: [], shape: PATH });
 
-		const next = tidy({ ...PATH, s: { ...PATH.s, w1: PATH.s.w1 * 1.6, c2: "#123456" } });
+		const next = fitted(tidy({ ...PATH, s: { ...PATH.s, w1: PATH.s.w1 * 1.6, c2: "#123456" } }));
 		const step = await change(making(workspace(at), [next], { replaces: [old] }));
 		expect(step.shapes).toEqual([row("Workspace/Garland")]);
 		const after = await on.saved();

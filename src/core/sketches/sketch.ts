@@ -25,6 +25,8 @@ export interface SketchLine {
 	strong: number;
 	/** Its points, `POINT` numbers each: see `line.ts`. */
 	points: Float64Array;
+	/** One drawn in the place's own space: the way out of the flat it lies on, where it was drawn from, and the lines it belongs with, by their number (`planes.ts`). */
+	lies?: { out: Vec; eye: Vec; group: number };
 }
 
 export interface SketchLayer {
@@ -135,6 +137,9 @@ export const stepOf = (wide: number): number => Number((wide / 50).toPrecision(2
 /** And its first place; and its press and lean, as shares of 1. */
 export const FIRST_STEP = 1e4;
 export const PRESS_STEP = 100;
+/** And the way out of its flat, and where it was drawn from. */
+const OUT_STEP = 1e6;
+const EYE_STEP = 1e3;
 
 /**
  * The line as it is kept: its points on the grid the file has, so that what is
@@ -153,7 +158,17 @@ export function keptLine(line: SketchLine): SketchLine {
 				? first[k] + Math.round((from[i] - first[k]) / step) * step
 				: Math.round(Math.min(1, Math.max(0, from[i])) * PRESS_STEP) / PRESS_STEP;
 	}
-	return { ...line, wide, strong: Number(line.strong.toFixed(2)), points };
+	const { lies } = line;
+	const near = (v: Vec, to: number) => v.map((x) => Math.round(x * to) / to || 0) as Vec;
+	return {
+		...line,
+		wide,
+		strong: Number(line.strong.toFixed(2)),
+		points,
+		...(lies
+			? { lies: { ...lies, out: near(lies.out, OUT_STEP), eye: near(lies.eye, EYE_STEP) } }
+			: {}),
+	};
 }
 
 const joints = new WeakMap<SketchLine, Float32Array>();

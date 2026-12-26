@@ -8,11 +8,15 @@
 import { describe, expect, it } from "vitest";
 import { PIECE_STRIDE, PieceWriter } from "../src/core/flow/pieces.js";
 import type { FlowShape } from "../src/core/flow/recipe.js";
+import { fitted } from "../src/core/flow/recipeFit.js";
+import { unpackRecipe } from "../src/core/flow/recipePack.js";
 import { shapePieces, writeShape } from "../src/core/flow/shape.js";
 import { moveShape, spinShape } from "../src/core/flow/transform.js";
+import { encodeAttributes } from "../src/core/rbx/attributes.js";
 import { blankPlaceBytes, blankPlaceXml } from "../src/core/rbx/blankPlace.js";
 import { type CFrameValue, pathOf, type RbxInstance, walk } from "../src/core/rbx/dom.js";
 import { writeProperty } from "../src/core/rbx/edit.js";
+import { recipeOf } from "../src/core/rbx/flowMark.js";
 import { composeFrame, scaledBy } from "../src/core/rbx/frames.js";
 import { readRbx } from "../src/core/rbx/index.js";
 import {
@@ -144,13 +148,13 @@ function matches(model: RbxInstance, f: FlowShape, near = 1e-6): void {
 }
 
 const placed = <F extends FlowShape>(f: F): F =>
-	tidy(moveShape(spinShape(f, [1, 3, 0.4], 50, [0, 0, 0]), [120.5, 14, -87.25]));
+	fitted(tidy(moveShape(spinShape(f, [1, 3, 0.4], 50, [0, 0, 0]), [120.5, 14, -87.25])));
 
 const SHAPES: [string, FlowShape][] = [
 	["a path", placed(somePath(4))],
 	["rings, with curves and colours", placed(varied(someRings(6), 6))],
 	["a rope tied round, of three strands", placed(someLoop(7, { shape: "round", strands: 3 }))],
-	["beads", someLoop(2, { shape: "bead", locks: 1 })],
+	["beads", fitted(tidy(someLoop(2, { shape: "bead", locks: 1 })))],
 	["fins", placed(somePath(3, { shape: "fin" }))],
 	["a wave, seen through", placed(someWave(4, { transparency: 0.35 }))],
 	["a fall and where it lands", placed(someFall(5))],
@@ -399,23 +403,23 @@ describe("a Model with a recipe", () => {
 	it("is none where the attribute is gone, and one it cannot read is said to be", () => {
 		const model = fresh();
 		expect(isFlowModel(model)).toBe(true);
-		const attributes = model.props.get("AttributesSerialize");
+		const kept = recipeOf(model);
 		set(model, "AttributesSerialize", new Uint8Array(0));
 		expect(isFlowModel(model)).toBe(false);
 		expect(readFlow(model)).toBeNull();
-		const text = new TextDecoder().decode(attributes?.value as Uint8Array);
-		expect(text).toContain(FLOW_ATTRIBUTE);
-		// The same length, so that the attribute is whole.
-		for (const [from, to, why] of [
-			['"v":1', '"v":9', /newer/],
-			['"type":"rings"', '"type":"cubes"', /not one Roswaal knows/],
-			['"print"', '"trint"', /not whole/],
+		const held = unpackRecipe(new TextDecoder().decode(kept));
+		for (const [change, why] of [
+			[{ v: 9 }, /newer/],
+			[{ type: "cubes" }, /not one Roswaal knows/],
+			[{ print: undefined }, /not whole/],
 		] as const) {
-			expect(text).toContain(from);
-			set(model, "AttributesSerialize", Uint8Array.from((attributes?.value as Uint8Array).slice()));
-			const bytes = model.props.get("AttributesSerialize")?.value as Uint8Array;
-			const at = Buffer.from(bytes).indexOf(from);
-			bytes.set(utf8.encode(to), at);
+			// As JSON, which the first ones were.
+			const text = utf8.encode(JSON.stringify({ ...held, ...change }));
+			const value = new Uint8Array(4 + text.length);
+			new DataView(value.buffer).setUint32(0, text.length, true);
+			value.set(text, 4);
+			const entry = { name: FLOW_ATTRIBUTE, type: 0x02, value };
+			set(model, "AttributesSerialize", encodeAttributes([entry]));
 			expect(readFlow(model)).toEqual({ problem: expect.stringMatching(why) });
 		}
 	});

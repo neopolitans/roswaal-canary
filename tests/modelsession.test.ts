@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { fitted } from "../src/core/flow/recipeFit.js";
 import { chunkData, readChunks, sealChunk } from "../src/core/rbx/chunks.js";
 import type { RbxDocument, RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
@@ -470,7 +471,7 @@ describe("saving a model file", () => {
 describe("a shape in a model file", () => {
 	it("is made, read back and saved in that file, and not in the place", async () => {
 		const at = await project({ "place.rbxl": PLACE, "a.rbxm": TILES, "b.rbxmx": PROBE_XML });
-		const path = tidy(somePath(4));
+		const path = fitted(tidy(somePath(4)));
 		for (const name of ["a.rbxm", "b.rbxmx"]) {
 			const before = await at.read(name);
 			const made = await at.post<Tree & { shapes: number[] }>("/place/instance", {

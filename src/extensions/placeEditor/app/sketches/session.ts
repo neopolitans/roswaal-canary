@@ -10,15 +10,19 @@
 
 import type { CleanShape } from "../../../../core/flow/tidy/shapes.js";
 import { perfected } from "../../../../core/flow/tidy/shapes.js";
+import { Built, type BuiltBlock } from "../../../../core/sketches/built.js";
 import { JOINT } from "../../../../core/sketches/line.js";
+import { type PlaceView, Planes, planeName, relaid } from "../../../../core/sketches/planes.js";
 import {
 	changedPage,
+	keptLine,
 	lineCount,
 	lineJoints,
 	linesGone,
 	newLayer,
 	onPaper,
 	outOf,
+	type Paper,
 	pageId,
 	SKETCH_MOST,
 	type Sketch,
@@ -31,11 +35,11 @@ import {
 import { type HandEvent, Hands, type HandsHost, type Hover } from "../shapes/hands.js";
 import { deafWords, keepPen, keptPen, penSeen } from "../shapes/pen.js";
 import { between, dot, type PenChoice, scaled, sub, type V3 } from "../shapes/strokes.js";
-import type { DeepShot } from "../viewport/deepShot.js";
+import { DeepShot } from "../viewport/deepShot.js";
 import type { ViewShot } from "../viewport/marquee.js";
 import { LineRows, type PencilLook, type PencilPage } from "../viewport/pencil.js";
 import type { SketchBook } from "./book.js";
-import { SketchMarks } from "./marks.js";
+import { type SketchMarked, SketchMarks } from "./marks.js";
 import {
 	cornersOf,
 	FACING,
@@ -76,14 +80,17 @@ export interface SketchHost
 	redraw(): void;
 	/** What is seen, once it is read back; null where it cannot be. */
 	deep(): Promise<DeepShot | null>;
+	/** The blocks of the place that are large enough on the page to begin and end a line on. */
+	blocks(): readonly BuiltBlock[];
 	/** The camera goes there in a moment; answers where it was. */
 	fly(to: SketchPose): SketchPose;
 	/** The session is over. */
 	over(): void;
 }
 
-/** What a line is drawn on. */
-export type DrawnOn = "paper" | "surface";
+/** What a line is drawn on: the place's own space, a paper, or what is seen there. */
+export type DrawnOn = "air" | "paper" | "surface";
+export const DRAWN_ON: readonly DrawnOn[] = ["air", "paper", "surface"];
 export type SketchOpen = "papers" | "colour" | "pen" | null;
 
 export interface SketchState {
@@ -93,7 +100,9 @@ export interface SketchState {
 	/** The one drawn on. */
 	page: number;
 	hidden: boolean;
-	/** The camera stands square to a paper. */
+	/** The flat the next line in the air lies on, where there is one; `moves`: the last line could be put on it. */
+	flat: { name: string; chosen: boolean; moves: boolean } | null;
+	/** The camera stands square to a paper, or to that flat. */
 	square: boolean;
 	/** The next tap puts a paper on what is tapped. */
 	placing: boolean;
@@ -142,10 +151,10 @@ function keptPencil(): { pencil: Pencil; on: DrawnOn } {
 		if (from && /^#[0-9a-f]{6}$/.test(from.colour)) pencil.colour = from.colour;
 		if (from?.size > 0) pencil.size = between(from.size, ...SIZES);
 		if (from?.strong > 0) pencil.strong = between(from.strong, ...STRENGTHS);
-		return { pencil, on: from?.on === "surface" ? "surface" : "paper" };
+		return { pencil, on: DRAWN_ON.find((on) => on === from?.on) ?? "air" };
 	} catch {
 		// Storage that refuses, or something else's: as it starts.
-		return { pencil, on: "paper" };
+		return { pencil, on: "air" };
 	}
 }
 
@@ -159,6 +168,18 @@ const PEEK = 50;
 const BEFORE = 0.95;
 const CUT_BEFORE = 0.3;
 const seenBy = (eye: V3, back: V3): string => [...eye, ...back].join();
+/** How many pixels round a pen, and round a finger, a line in the air touches a thing. */
+const REACH = { pen: 17, finger: 24 };
+/** The middle of the view, whose nearest is what one looks at where that is nearer than the camera's own middle. */
+const LOOKED_AT = 0.4;
+/** Nothing seen at all: for a line in the air where what is seen cannot be read back. */
+const NOTHING = new DeepShot(
+	{ width: 1, height: 1, depth: new Float32Array(1), studs: () => Number.POSITIVE_INFINITY },
+	[0, 0, 0],
+	() => [0, 0, -1],
+	{ width: 1, height: 1 },
+);
+const NONE: readonly SketchLine[] = [];
 /** The most lines an undo lights. */
 const LIT = 60;
 /** How much of the view a paper looked square at fills, across and up. */
@@ -249,6 +270,7 @@ export class SketchSession {
 			hidden: book.hidden,
 			square: this.square !== null,
 			placing: this.placing,
+			flat: this.flatNow(),
 			looking: hands.look,
 			keys: this.keys,
 			canUndo: book.canUndo,
@@ -292,7 +314,7 @@ export class SketchSession {
 
 	/** The pages as they are now, to the view: a whole frame draws them. */
 	private show(): void {
-		const pages = this.book.pages(this.on === "paper");
+		const pages = this.book.pages(this.on === "surface" ? null : this.on);
 		const { stroke, live } = this;
 		this.host.show({ pages, live: stroke && { page: stroke.page, rows: live }, keeps: true });
 	}
@@ -326,7 +348,9 @@ export class SketchSession {
 		// Until it has faded, a frame more each time.
 		else host.redrawLine();
 		const { hovered } = this;
+		const guide = shown && !this.placing && !this.hands.look ? this.guide() : null;
 		this.marks.draw(host.canvas(), host.shot(), {
+			guide,
 			hover:
 				shown && hovered && !stroke && !this.placing && !this.hands.look
 					? { ...hovered, wide: this.pencil.size }
@@ -353,11 +377,13 @@ export class SketchSession {
 		}
 		const { eye, back } = host.look();
 		const page = this.on === "paper" ? this.sheetFor(e, eye) : this.loosePage();
+		const inAir = this.on === "air";
 		if (!page) return false;
 		const shot = host.shot();
 		if (!shot) return false;
 		if (!page.paper) this.readDeep();
 		book.page = page.id;
+		if (inAir) this.lookAir();
 		const line = new SketchStroke(
 			{
 				eye,
@@ -371,9 +397,16 @@ export class SketchSession {
 			this.pencil,
 			this.pen,
 			e.pointerType === "pen",
+			inAir
+				? { planes: this.planes, reach: e.pointerType === "touch" ? REACH.finger : REACH.pen }
+				: null,
 		);
 		this.live.only([], this.pencil);
-		const own = { paper: page.paper && { ...page.paper, picked: true }, rows: this.live };
+		const own = {
+			paper: page.paper && { ...page.paper, picked: true },
+			air: inAir,
+			rows: this.live,
+		};
 		this.stroke = { line, page: own, id: page.id };
 		this.wide = e.pointerType === "touch";
 		this.show();
@@ -401,7 +434,7 @@ export class SketchSession {
 		if (there) return { ...there, hidden: false };
 		const page: SketchPage = {
 			id: pageId(),
-			name: "On surfaces",
+			name: "In the place",
 			hidden: false,
 			paper: null,
 			layers: [newLayer()],
@@ -448,7 +481,11 @@ export class SketchSession {
 		if (lines.length === 0) return this.nothingThere();
 		book.commit();
 		book.page = id;
-		book.sketch = withLines(book.sketch, id, (all) => [...all, ...lines]);
+		// What was in the air stands where this one does, and looks the same from where it was drawn.
+		book.sketch = withLines(book.sketch, id, (all) => [
+			...all.map((one) => line.moved(one)),
+			...lines,
+		]);
 		book.commit();
 		const clean = line.cleaned();
 		if (clean) {
@@ -496,7 +533,11 @@ export class SketchSession {
 			this.reading = null;
 			this.deep = deep;
 			if (deep) this.host.redrawLine();
-			else {
+			else if (this.on === "air") {
+				this.deep = NOTHING;
+				this.seenFrom = "";
+				this.host.redrawLine();
+			} else {
 				this.seenFrom = "";
 				this.drop();
 				this.say("This cannot be drawn on just now.", 2500);
@@ -506,12 +547,17 @@ export class SketchSession {
 	}
 
 	private lastFrom = "";
-	/** The next line puts a paper before what is seen: that is read once the camera rests. */
+	/** The next line puts a paper before what is seen, or goes by it in the air: it is read once the camera rests. */
 	private lookAhead(): void {
-		if (this.on !== "paper" || this.stroke || this.papers.some(({ hidden }) => !hidden)) return;
+		if (this.stroke || this.on === "surface") return;
+		if (this.on === "paper" && this.papers.some(({ hidden }) => !hidden)) return;
 		const { eye, back } = this.host.look();
 		const from = seenBy(eye, back);
-		if (from === this.lastFrom) this.readDeep();
+		if (from === this.lastFrom) {
+			this.readDeep();
+			// Laid out now, not under the pen as it comes down.
+			if (this.on === "air" && this.lookAir()) this.airView?.view.built();
+		}
 		// Looked at again, though nothing else asks for a frame.
 		else this.host.redrawLine();
 		this.lastFrom = from;
@@ -519,12 +565,152 @@ export class SketchSession {
 
 	/** While the camera stands square to a paper, how far into the view it is seen from: what stands before the paper is cut away. */
 	cut(): number | null {
-		const page = this.square && this.papers.find(({ id }) => id === this.book.page);
-		if (!page || !page.paper) return null;
+		const paper = this.square?.paper;
+		if (!paper) return null;
 		const { eye, back } = this.host.look();
-		const n = outOf(page.paper);
+		const n = outOf(paper);
 		if (dot(back, n) < 0.9995) return null;
-		return dot(sub(eye, page.paper.at), n) - CUT_BEFORE;
+		return dot(sub(eye, paper.at), n) - CUT_BEFORE;
+	}
+
+	// -- in the air: see core/sketches/planes.ts ----------------------------------------------------------
+
+	private readonly planes = new Planes();
+	private airView: { from: string; view: PlaceView } | null = null;
+	/** The page's lines as `planes` is given them: the same list for as long as they are the same. */
+	private readonly loose = new WeakMap<SketchPage["layers"], readonly SketchLine[]>();
+
+	/** The planes asked from the camera as it is now, of the lines as they are now. False where there is no view. */
+	private lookAir(): boolean {
+		const { host, book } = this;
+		const { eye, back, dist } = host.look();
+		const shot = host.shot();
+		const box = host.canvas()?.getBoundingClientRect();
+		if (!shot || !box) return false;
+		const from = [seenBy(eye, back), shot.width, shot.height, box.left, box.top].join();
+		if (this.airView?.from !== from) {
+			let near: { deep: DeepShot; dist: number } | null = null;
+			let built: Built | null = null;
+			const { forward: f, right: r, up: u, tan, width, height } = shot;
+			const k = height / 2 / tan;
+			const session = this;
+			const view: PlaceView = {
+				eye: [eye[0], eye[1], eye[2]],
+				back: [back[0], back[1], back[2]],
+				get dist() {
+					const { deep } = session;
+					if (!deep) return dist;
+					if (near?.deep !== deep)
+						near = { deep, dist: between(deep.nearest(LOOKED_AT), dist * 0.1, dist) };
+					return near.dist;
+				},
+				pixel: 1 / k,
+				left: box.left,
+				top: box.top,
+				width,
+				height,
+				ray: (x, y) => host.ray(x, y),
+				page: (p) => {
+					const d = sub(p, eye);
+					const deep = dot(d, f);
+					const by = k / (Math.abs(deep) < 1e-6 ? 1e-6 : deep);
+					return [
+						box.left + width / 2 + dot(d, r) * by,
+						box.top + height / 2 - dot(d, u) * by,
+						deep,
+					];
+				},
+				seen: (x, y) => this.deep?.spot(x - box.left, y - box.top) ?? null,
+				built: () => {
+					built ??= new Built(host.blocks(), view);
+					return built;
+				},
+			};
+			this.airView = { from, view };
+		}
+		const page = book.sketch.pages.find(({ paper }) => !paper);
+		let lines = page ? this.loose.get(page.layers) : NONE;
+		if (page && !lines) {
+			lines = page.hidden ? NONE : page.layers.flatMap((l) => (l.hidden ? [] : l.lines));
+			this.loose.set(page.layers, lines);
+		}
+		this.planes.look(this.airView.view, lines ?? NONE);
+		return true;
+	}
+
+	/** The last line in the air there is. */
+	private lastAir(): SketchLine | null {
+		const page = this.book.sketch.pages.find(({ paper }) => !paper);
+		return page?.layers.at(-1)?.lines.at(-1) ?? null;
+	}
+
+	private flatNow(): SketchState["flat"] {
+		const { plane } = this.planes;
+		if (this.on !== "air" || !plane) return null;
+		const last = this.lastAir();
+		const moves = plane.chosen && !!last?.lies && Math.abs(dot(last.lies.out, plane.n)) < 0.999;
+		return { name: planeName(plane), chosen: plane.chosen, moves };
+	}
+
+	/** The next flat there is: for the line in hand, or for those to come. */
+	turnFlat(): void {
+		if (this.on !== "air") return;
+		if (this.stroke) this.stroke.line.turnFlat();
+		else if (this.lookAir()) {
+			const joints = this.lastAir()?.lies && lineJoints(this.lastAir() as SketchLine);
+			const at = joints ? joints.length - JOINT : 0;
+			this.planes.next(joints ? [joints[at], joints[at + 1], joints[at + 2]] : null);
+		}
+		this.guided = null;
+		const { plane } = this.planes;
+		if (plane) this.say(planeName(plane), STEP_SAID);
+		this.host.redrawLine();
+	}
+	/** The flat is found by what is drawn again. */
+	freeFlat(): void {
+		this.planes.free();
+		this.guided = null;
+		this.tell();
+		this.host.redrawLine();
+	}
+	/** The last line put on the flat chosen, looking as it did from where it was drawn. */
+	moveLast(): void {
+		const { plane } = this.planes;
+		const last = this.lastAir();
+		const page = this.book.sketch.pages.find(({ paper }) => !paper);
+		if (!plane || !last?.lies || !page) return;
+		const next = keptLine(
+			relaid({ ...last, lies: { ...last.lies, group: plane.group || last.lies.group } }, plane),
+		);
+		this.change((sketch) =>
+			withLines(sketch, page.id, (all) => all.map((line) => (line === last ? next : line))),
+		);
+	}
+
+	private guided: { key: string; guide: ReturnType<Planes["guess"]> } | null = null;
+	/** Where the hand is, the flat it draws on there, and what the line begins and ends on. */
+	private guide(): SketchMarked["guide"] {
+		const { stroke, hovered } = this;
+		if (this.on !== "air") return null;
+		if (stroke) {
+			const { air } = stroke.line;
+			if (!air?.laid || stroke.line.isClean) return null;
+			const { last } = stroke.line;
+			const [x, y] = this.onCanvas(last.x, last.y);
+			const at = this.planes.under(air.laid.plane, last.x, last.y);
+			const touched = [air.start, air.laid.end].flatMap((one) => (one ? [one] : []));
+			return { x, y, at, plane: air.laid.plane, light: 0.5, touched };
+		}
+		// Not until what is seen is known: it would leap once it is.
+		if (!hovered || !this.deep || !this.lookAir()) return null;
+		const box = this.host.canvas()?.getBoundingClientRect();
+		const [x, y] = [hovered.x + (box?.left ?? 0), hovered.y + (box?.top ?? 0)];
+		const key = `${x},${y},${this.airView?.from},${lineCount(this.book.sketch)}`;
+		if (this.guided?.key !== key) this.guided = { key, guide: this.planes.guess(x, y, REACH.pen) };
+		const { plane, start } = this.guided.guide;
+		if (!plane) return null;
+		const at = this.planes.under(plane, x, y);
+		return { ...hovered, at, plane, light: 1, touched: start ? [start] : [] };
 	}
 
 	// -- a line kept still, made clean ------------------------------------------------------------------
@@ -608,7 +794,7 @@ export class SketchSession {
 	// -- papers -------------------------------------------------------------------------------------------
 
 	private placing = false;
-	private square: { from: SketchPose } | null = null;
+	private square: { from: SketchPose; paper: Paper } | null = null;
 
 	private newPage(page: SketchPage): SketchPage {
 		const { book } = this;
@@ -703,10 +889,20 @@ export class SketchSession {
 			this.square = null;
 			return this.tell();
 		}
-		const page = this.papers.find(({ id }) => id === book.page) ?? this.papers.at(-1);
 		const shot = host.shot();
+		if (this.on === "air") {
+			const sheet = this.lookAir() && this.planes.sheet();
+			if (!sheet || !shot) return this.say("Draw a line first.", 2500);
+			const { at, right } = sheet;
+			// Seen from the side one is on.
+			const back = dot(outOf(sheet), sub(host.look().eye, at)) < 0;
+			const paper = back ? { ...sheet, right: scaled(right, -1) } : sheet;
+			this.square = { from: host.fly(squareTo(paper, shot, ROOM)), paper };
+			return this.tell();
+		}
+		const page = this.papers.find(({ id }) => id === book.page) ?? this.papers.at(-1);
 		if (!page?.paper || !shot) return this.say("Add a paper first.", 2500);
-		this.square = { from: host.fly(squareTo(page.paper, shot, ROOM)) };
+		this.square = { from: host.fly(squareTo(page.paper, shot, ROOM)), paper: page.paper };
 		this.pickPage(page.id);
 	}
 
@@ -809,6 +1005,7 @@ export class SketchSession {
 		const { book } = this;
 		const was = book.step(which);
 		if (!was) return;
+		if (this.on === "air") this.lookAir();
 		const now = book.sketch;
 		const [gone, come] = [linesGone(was, now), linesGone(now, was)];
 		const lit = (come.length > 0 ? come : gone).slice(0, LIT).map(({ page, line }) => {

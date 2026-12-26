@@ -364,6 +364,8 @@ const LEAVES_PROJECT = [
 	"POST /place/keep",
 	"POST /place/model",
 	"POST /place/property",
+	// A copy of the place, which nothing of the project is read from.
+	"POST /place/publish",
 	"POST /place/remove-left",
 	"POST /place/revert",
 	"POST /place/save",

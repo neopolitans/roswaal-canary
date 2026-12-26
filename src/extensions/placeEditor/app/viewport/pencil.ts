@@ -146,6 +146,8 @@ export class LineRows {
 
 /** One page of a sketch, as it is drawn. */
 export interface PencilPage {
+	/** Lines are drawn in the air of it just now. */
+	air?: boolean;
 	paper: (Paper & { picked: boolean }) | null;
 	rows: LineRows;
 }
@@ -190,7 +192,7 @@ export interface PencilPart {
 /** The line in hand, over all the rest. */
 export const inHand = ({ live }: PencilLook): PencilPart[] =>
 	live && live.rows.count > 0
-		? [{ page: { paper: live.page.paper, rows: live.rows }, cuts: [], bare: true }]
+		? [{ page: { ...live.page, rows: live.rows }, cuts: [], bare: true }]
 		: [];
 
 const dot3 = (a: readonly number[], b: readonly number[]): number =>
@@ -256,6 +258,8 @@ export const PENCIL_BLOCK = 64;
 /** How much shows, behind what is in front of it, of a line in the place, and of one on the paper drawn on. */
 const FAINT = 0.2;
 const FAINT_OWN = 0.35;
+/** And of those in the place while more are drawn in the air there, which often lie behind things. */
+const FAINT_AIR = 0.55;
 
 /** Its block, into `out` at `at`. */
 export function pencilBlock(
@@ -264,7 +268,7 @@ export function pencilBlock(
 	out: Float32Array,
 	at: number,
 ): void {
-	const { paper } = page;
+	const { paper, air } = page;
 	const { viewProj: vp, eye } = frame;
 	let own: Mat4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 	const n = paper && outOf(paper);
@@ -283,7 +287,7 @@ export function pencilBlock(
 	const away = paper ? Math.hypot(...eye.map((v, a) => v - paper.at[a])) : 1;
 	out.set([eye[0], eye[1], eye[2], paper ? 0 : 1], at + 32);
 	out.set([frame.width, frame.height, frame.deepWidth, frame.deepHeight], at + 36);
-	const faint = paper ? (paper.picked ? FAINT_OWN : 0) : FAINT;
+	const faint = paper ? (paper.picked ? FAINT_OWN : 0) : air ? FAINT_AIR : FAINT;
 	out.set([pixels, faint, paper?.solid ?? 0, faces < 0 ? 0.9 : 1], at + 40);
 	const [wide, high] = paper?.size ?? [0, 0];
 	// How far past its edge a paper's box goes, for the edge itself to be smooth.

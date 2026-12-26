@@ -9,6 +9,8 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlaceInstanceChange, ShapeRead } from "../src/app/api.js";
 import type { FlowShape } from "../src/core/flow/recipe.js";
+import { fitted } from "../src/core/flow/recipeFit.js";
+import { unpackRecipe } from "../src/core/flow/recipePack.js";
 import { shapePieces } from "../src/core/flow/shape.js";
 import { moveShape, spinShape } from "../src/core/flow/transform.js";
 import { attributeEntries, encodeAttributes } from "../src/core/rbx/attributes.js";
@@ -27,7 +29,7 @@ const FORMATS = ["binary", "xml"] as const;
 const blank = (format: (typeof FORMATS)[number]) =>
 	format === "binary" ? blankPlaceBytes() : new TextEncoder().encode(blankPlaceXml());
 const placed = <F extends FlowShape>(f: F): F =>
-	tidy(moveShape(spinShape(f, [1, 3, 0.4], 50, [0, 0, 0]), [120.5, 14, -87.25]));
+	fitted(tidy(moveShape(spinShape(f, [1, 3, 0.4], 50, [0, 0, 0]), [120.5, 14, -87.25])));
 const PATH = placed(somePath(4));
 const RINGS = placed(someRings(6));
 
@@ -81,7 +83,8 @@ async function withRecipe(
 /** A recipe pulled about: whatever it then is. */
 // biome-ignore lint/suspicious/noExplicitAny: it is no longer of any type.
 const altered = (change: (held: Record<string, any>) => void) => (text: string) => {
-	const held = JSON.parse(text);
+	const held = unpackRecipe(text);
+	if (!held) throw new Error("not packed");
 	change(held);
 	return JSON.stringify(held);
 };
@@ -90,10 +93,16 @@ const LONG = JSON.stringify({ ...PATH, note: "x".repeat(2_100_000), base: [0, 0,
 const WRONG: [string, (text: string) => string | Uint8Array, RegExp][] = [
 	["of a newer Roswaal", altered((h) => Object.assign(h, { v: 2 })), /newer Roswaal/],
 	["of a kind there is not", altered((h) => Object.assign(h, { type: "knot" })), /knows/],
-	["cut short", (text) => text.slice(0, 200), /not JSON/],
-	["of bytes that are not text", () => new Uint8Array(300).fill(0xff), /not JSON/],
-	["that is a list", () => "[]", /missing/],
-	["that is nothing", () => "null", /missing/],
+	["cut short", (text) => text.slice(0, -20), /not whole/],
+	[
+		"changed on the way",
+		(text) => `${text.slice(0, 40)}${text[40] === "A" ? "B" : "A"}${text.slice(41)}`,
+		/not whole/,
+	],
+	["of letters that are none", (text) => `${text}!`, /not whole/],
+	["of bytes that are not text", () => new Uint8Array(300).fill(0xff), /not whole/],
+	["that is a list", () => "[]", /not whole/],
+	["that is nothing", () => "null", /not whole/],
 	["with no print", altered((h) => Object.assign(h, { print: undefined })), /not whole/],
 	["with a point that is not one", altered((h) => Object.assign(h.pts[1], { p: [1] })), /three/],
 	["with a print of other numbers", altered((h) => Object.assign(h.print, { n: [1] })), /whole/],

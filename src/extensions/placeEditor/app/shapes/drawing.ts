@@ -789,15 +789,17 @@ export function nearTo(
 	const out = pts.flatMap((q, j): PathPoint[] => {
 		let least = Number.POSITIVE_INFINITY;
 		let nearest: Vec = q.p;
+		// How far past the stretch the last was on: the hand's places may lie further apart than that.
 		let far = 0;
 		let along = on;
-		for (let i = from; i < raw.length && far < most * 8; i++) {
+		const reach = most * 8 + (j ? length(sub(q.p, pts[j - 1].p)) * 2 : 0);
+		for (let i = from; i < raw.length && far < reach; i++) {
 			const [a, b] = [raw[i - 1].p, raw[i].p];
 			const way = sub(b, a);
 			const k = between(dot(sub(q.p, a), way) / (dot(way, way) || 1), 0, 1);
 			const at = add(a, way, k);
 			const d = length(sub(q.p, at));
-			far += length(way);
+			if (i > from) far += length(way);
 			if (d >= least) continue;
 			[least, nearest, from, along] = [d, at, i, i + k];
 		}

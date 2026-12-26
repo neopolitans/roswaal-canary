@@ -319,6 +319,7 @@ function checkExport(value: unknown, wrong: (key: string, kind: string) => UserE
 	one("modify", [true, false], "true or false");
 	one("format", ["rbxl", "rbxlx"], '"rbxl" or "rbxlx"');
 	one("compileFirst", [true, false], "true or false");
+	one("trim", [true, false], "true or false");
 }
 
 export interface InitOptions {

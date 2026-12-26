@@ -24,6 +24,8 @@ const BOOLEAN_FLAGS = new Set([
 	"no-merge",
 	"lune",
 	"no-place",
+	"trim",
+	"no-trim",
 	"help",
 	"version",
 ]);

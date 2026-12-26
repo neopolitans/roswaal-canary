@@ -768,6 +768,12 @@ function ExportingSettings({
 					{pick(false, kept.modify ?? true, "Leave as it is", { modify: false })}
 				</div>
 			</Row>
+			<Row label="Editor data" help="Trimmed, shapes are plain parts, and players load less.">
+				<div className="segmented">
+					{pick(false, kept.trim ?? false, "Keep", { trim: undefined })}
+					{pick(true, kept.trim ?? false, "Trim", { trim: true })}
+				</div>
+			</Row>
 			<Row
 				label="Place file type"
 				help=".rbxlx leaves out a few properties. The Export menu lists them."

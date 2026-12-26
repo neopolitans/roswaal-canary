@@ -35,7 +35,11 @@ function hintOf(state: SketchState, finger: boolean): string {
 	if (state.teach) return "Keep still at the end of a line to make it clean.";
 	if (on === "paper" && !pages.some(({ paper, hidden: away }) => paper && !away))
 		return "Draw, and a paper is put in front of you.";
-	const where = on === "paper" ? "Draw on the paper. " : "Draw on what is here. ";
+	const where = {
+		air: "Draw anywhere, or from a corner. ",
+		paper: "Draw on the paper. ",
+		surface: "Draw on what is here. ",
+	}[on];
 	if (penSeen && !fingersDraw)
 		return (
 			where +
@@ -304,7 +308,7 @@ function ToolRow({
 			{keys && <KeyMark keys={sketchKeyFor(keys)} />}
 		</button>
 	);
-	const { tidy, on, open } = state;
+	const { tidy, on, open, flat } = state;
 	if (tidy)
 		return (
 			<div className="shapes-row" role="toolbar" aria-label="The shape">
@@ -317,6 +321,14 @@ function ToolRow({
 	return (
 		<>
 			<div className="shapes-row" role="toolbar" aria-label="What it is drawn on">
+				{chip(
+					"3D",
+					"Draw in the air, on walls and from corner to corner (G)",
+					() => session.drawOn("air"),
+					{
+						on: on === "air",
+					},
+				)}
 				{chip("Paper", "Draw on a paper (G)", () => session.drawOn("paper"), {
 					on: on === "paper",
 				})}
@@ -327,6 +339,24 @@ function ToolRow({
 					on: open === "pen",
 				})}
 			</div>
+			{on === "air" && flat && (
+				<div className="shapes-row" role="toolbar" aria-label="The plane">
+					{chip(flat.name, "The next plane to draw on", () => session.turnFlat(), {
+						on: flat.chosen,
+						keys: "flat",
+					})}
+					{flat.moves &&
+						chip("Move last line", "Put the last line on this plane", () => session.moveLast())}
+					{flat.chosen &&
+						chip("Automatic", "Find the plane by what you draw", () => session.freeFlat())}
+					{chip(
+						state.square ? "Back" : "Square on",
+						state.square ? "Where you were" : "Look square at the plane",
+						() => session.lookSquare(),
+						{ on: state.square, keys: "square" },
+					)}
+				</div>
+			)}
 			{on === "paper" && (
 				<div className="shapes-row" role="toolbar" aria-label="Papers">
 					{chip("Papers", "Add a paper, or take one", onPapers, { on: open === "papers" })}

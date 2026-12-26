@@ -28,6 +28,7 @@ import { versionQuestion } from "../core/projectVersion.js";
 import { readRbx } from "../core/rbx/index.js";
 import { describePlaceReport } from "../core/rbx/placeExport.js";
 import { planImport, surveyPlace } from "../core/rbx/placeImport.js";
+import { publishName, trimPlace, trimWords } from "../core/rbx/publishCopy.js";
 import { unformattedGroups, unformattedWhat } from "../core/unformatted.js";
 import { createDaemon, DEFAULT_PORT, hasBundledEditor } from "../server/app.js";
 import { errorMessage } from "../server/errors.js";
@@ -377,8 +378,10 @@ async function commandExport(args: Args): Promise<number> {
 	console.log(`${bold("roswaal export")} ${dim(root)}`);
 
 	let written;
+	let project;
 	try {
-		written = await exportPlace(await openProject(root));
+		project = await openProject(root);
+		written = await exportPlace(project);
 	} catch (err) {
 		console.log(red(`  ${errorMessage(err)}`));
 		return 1;
@@ -394,13 +397,23 @@ async function commandExport(args: Args): Promise<number> {
 		console.log(red(`  The place is ${extension}; write it to a ${extension} file.`));
 		return 2;
 	}
+	const trim =
+		args.flags.trim === true || (args.flags["no-trim"] !== true && project.config.export?.trim);
+	if (trim && path.relative(target, path.join(project.root, written.file)) === "") {
+		console.log(
+			red(`  That is the place itself. Name the copy, as in ${publishName(written.file)}.`),
+		);
+		return 2;
+	}
+	const copy = trim ? trimPlace(written.bytes) : null;
 	await fs.mkdir(path.dirname(target), { recursive: true });
-	await fs.writeFile(target, written.bytes);
+	await fs.writeFile(target, copy?.bytes ?? written.bytes);
 
 	const { title, detail } = describePlaceReport(written.file, placeReport(written.update));
 	console.log(`  ${green("wrote   ")} ${target}`);
 	console.log(`  ${title}.`);
 	console.log(dim(`  ${detail}`));
+	if (copy) console.log(`  ${trimWords(copy.what)}`);
 	return 0;
 }
 

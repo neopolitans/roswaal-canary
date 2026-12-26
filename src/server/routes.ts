@@ -117,6 +117,7 @@ import {
 	planPlaceUpdate,
 	sameLeftRow,
 } from "../core/rbx/placeExport.js";
+import { publishName, type Trimmed, trimmable, trimPlace } from "../core/rbx/publishCopy.js";
 import { packPieces, unpackPieces } from "../core/rbx/rawPieces.js";
 import {
 	decodeRaw,
@@ -4090,72 +4091,115 @@ export class ApiSession {
 			 * as read, before any of that: what `POST /place/remove-left` is
 			 * asked with.
 			 *
+			 * `trims` is what only the editor reads of the place as it goes out;
+			 * with `trim`, a copy without it goes with it, named in `publish`
+			 * (`publishCopy.ts`).
+			 *
 			 * `stale` lists the graphs whose Luau is older than the graph, for
 			 * the menu to offer to compile first.
 			 */
-			"GET /export": async (req) => {
+			"GET /export": (req) => this.exported(req),
+
+			/**
+			 * The copy of the place to publish, written beside it: the one
+			 * `GET /export` gives with `trim`. Named after the place, and never
+			 * its own file.
+			 */
+			"POST /place/publish": async (req) => {
+				const { modify, format } = fields<{ modify?: boolean; format?: string }>(req);
+				const { place, binaries } = await this.exported({
+					query: {
+						trim: "1",
+						...(modify ? { place: "modify" } : {}),
+						...(format ? { format } : {}),
+					},
+				});
+				if (!place?.publish) throw new HttpError(404, "The project has no place file.");
 				const project = this.project();
-				const modify = optionalQuery(req, "place", ["modify"]) === "modify";
-				const format = optionalQuery(req, "format", ["rbxl", "rbxlx"]);
-				const binaries = await collectBinaries(project);
-				const placeFile = await findPlaceFile(project.root, project.config);
-				// The place as the editor shows it, unsaved edits and all.
-				const placeRead = placeFile ? await this.placeBytes(project, placeFile) : undefined;
-				const unsaved = placeRead?.edits;
-				// Nor a download: the edits leave the session here as they do at a save.
-				const fast = optionalQuery(req, "fast", ["1"]) === "1";
-				if (placeFile && unsaved) this.heldToKept(project, placeFile, unsaved, "exported", fast);
-				if (placeFile && unsaved) binaries[placeFile] = unsaved.bytes;
-				let place:
-					| {
-							file: string;
-							stamp?: string;
-							report?: PlaceReport;
-							savedAs?: string;
-							leftOut?: [string, number][];
-							convertLoses?: [string, number][];
-					  }
-					| undefined = placeFile ? { file: placeFile, stamp: placeRead?.stamp } : undefined;
-				if (placeFile && modify) {
-					const written = await exportPlace(project, unsaved?.bytes);
-					if (written) {
-						binaries[written.file] = written.bytes;
-						place = {
-							file: written.file,
-							stamp: placeRead?.stamp,
-							report: placeReport(written.update),
-						};
-					}
-				}
-				if (place && binaries[place.file] !== undefined) {
-					const bytes = binaries[place.file]!;
-					const own = placeFormatOf(place.file);
-					try {
-						place.convertLoses = leftOutOf(bytes);
-						if (format && format !== own) {
-							const converted = convertPlace(bytes, format);
-							const savedAs = place.file.replace(/\.rbxlx?$/i, `.${format}`);
-							delete binaries[place.file];
-							binaries[savedAs] = converted.bytes;
-							place.savedAs = savedAs;
-							place.leftOut = converted.leftOut;
-						}
-					} catch (err) {
-						if (!(err instanceof RbxError)) throw err;
-						throw new HttpError(
-							422,
-							`${place.file} could not be saved as .${format}: ${errorMessage(err)}`,
-						);
-					}
-				}
-				return {
-					name: path.posix.basename(toPosix(project.root)) || "project",
-					files: await collectProject(project),
-					binaries,
-					...(place ? { place } : {}),
-					stale: await staleGraphs(project),
-				};
+				const abs = safeJoin(project.root, place.publish);
+				if (await exists(`${abs}.lock`))
+					throw new HttpError(
+						409,
+						`${place.publish} is open in another app. Close it there first.`,
+					);
+				await writeFileAtomically(abs, binaries[place.publish] as Uint8Array);
+				return { file: place.publish, trims: place.trims };
 			},
+		};
+	}
+
+	/** What `GET /export` answers. */
+	private async exported(req: RouteRequest) {
+		const project = this.project();
+		const modify = optionalQuery(req, "place", ["modify"]) === "modify";
+		const format = optionalQuery(req, "format", ["rbxl", "rbxlx"]);
+		const binaries = await collectBinaries(project);
+		const placeFile = await findPlaceFile(project.root, project.config);
+		// The place as the editor shows it, unsaved edits and all.
+		const placeRead = placeFile ? await this.placeBytes(project, placeFile) : undefined;
+		const unsaved = placeRead?.edits;
+		// Nor a download: the edits leave the session here as they do at a save.
+		const fast = optionalQuery(req, "fast", ["1"]) === "1";
+		if (placeFile && unsaved) this.heldToKept(project, placeFile, unsaved, "exported", fast);
+		if (placeFile && unsaved) binaries[placeFile] = unsaved.bytes;
+		let place:
+			| {
+					file: string;
+					stamp?: string;
+					report?: PlaceReport;
+					savedAs?: string;
+					leftOut?: [string, number][];
+					convertLoses?: [string, number][];
+					trims?: Trimmed;
+					publish?: string;
+			  }
+			| undefined = placeFile ? { file: placeFile, stamp: placeRead?.stamp } : undefined;
+		if (placeFile && modify) {
+			const written = await exportPlace(project, unsaved?.bytes);
+			if (written) {
+				binaries[written.file] = written.bytes;
+				place = {
+					file: written.file,
+					stamp: placeRead?.stamp,
+					report: placeReport(written.update),
+				};
+			}
+		}
+		if (place && binaries[place.file] !== undefined) {
+			const bytes = binaries[place.file]!;
+			const own = placeFormatOf(place.file);
+			try {
+				place.convertLoses = leftOutOf(bytes);
+				if (format && format !== own) {
+					const converted = convertPlace(bytes, format);
+					const savedAs = place.file.replace(/\.rbxlx?$/i, `.${format}`);
+					delete binaries[place.file];
+					binaries[savedAs] = converted.bytes;
+					place.savedAs = savedAs;
+					place.leftOut = converted.leftOut;
+				}
+				const out = place.savedAs ?? place.file;
+				const outgoing = binaries[out] as Uint8Array;
+				if (optionalQuery(req, "trim", ["1"]) === "1") {
+					const { bytes: copy, what } = trimPlace(outgoing);
+					place.trims = what;
+					place.publish = publishName(out);
+					binaries[place.publish] = copy;
+				} else place.trims = trimmable(outgoing);
+			} catch (err) {
+				if (!(err instanceof RbxError)) throw err;
+				throw new HttpError(
+					422,
+					`${place.file} could not be saved as .${format}: ${errorMessage(err)}`,
+				);
+			}
+		}
+		return {
+			name: path.posix.basename(toPosix(project.root)) || "project",
+			files: await collectProject(project),
+			binaries,
+			...(place ? { place } : {}),
+			stale: await staleGraphs(project),
 		};
 	}
 

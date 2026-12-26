@@ -22,6 +22,10 @@
  * much it differs from the same number of the point before; the first point's
  * places from `at`, its press and lean from 0. `hidden` and a layer's
  * `strong` are left out where they are false and 1.
+ *
+ * A line drawn in the place's own space has three more: `out`, the way out of
+ * the flat it lies on, `eye`, where it was drawn from, and `group`, a whole
+ * number that lines drawn as one thing share.
  */
 
 import type { Vec } from "../flow/recipe.js";
@@ -52,7 +56,7 @@ const texts = new WeakMap<SketchLine, string>();
 function lineText(line: SketchLine): string {
 	const known = texts.get(line);
 	if (known !== undefined) return known;
-	const { kind, colour, wide, strong, points } = line;
+	const { kind, colour, wide, strong, points, lies } = line;
 	const step = stepOf(wide);
 	const first = [0, 1, 2].map((k) => Math.round(points[k] * FIRST_STEP) / FIRST_STEP);
 	const some = (k: number) => points.some((v, i) => i % POINT === k && v !== 0);
@@ -72,6 +76,7 @@ function lineText(line: SketchLine): string {
 		colour,
 		wide,
 		strong,
+		...(lies ? { out: lies.out, eye: lies.eye, group: lies.group } : {}),
 		at: first.map((v) => v || 0),
 		step,
 		of: has.map((k) => LETTERS[k]).join(""),
@@ -176,7 +181,18 @@ function readLine(from: unknown): SketchLine {
 		}
 		for (let a = 3; a < POINT; a++) points[o + a] = Math.min(1, Math.max(0, now[a] / PRESS_STEP));
 	});
+	const lies =
+		from.group === undefined
+			? {}
+			: {
+					lies: {
+						out: vectorOf(from.out, 1.001, "a line's `out`"),
+						eye: vectorOf(from.eye, FAR, "a line's `eye`"),
+						group: numberOf(from.group, 1, 1e9, "a line's `group`"),
+					},
+				};
 	return {
+		...lies,
 		kind: kind as LineKind,
 		colour,
 		wide: numberOf(from.wide, 1e-6, 1e4, "a line's `wide`"),

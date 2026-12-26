@@ -14,8 +14,10 @@ import { chance, clamp, colourAt, ease, Line, met, RAD, stepsOn, valueAt, wayAt 
 import {
 	allCovered,
 	around,
+	CLEAR,
 	FLAT,
 	FLAT_WORDS,
+	facet,
 	ink,
 	inside,
 	lining,
@@ -765,6 +767,9 @@ function tipped(s: Strand, i: number): void {
 	spin(P, 9, P, 3, -s.tip[i]);
 }
 
+/** Whether what is made is seen through: then no piece reaches into another. */
+let clear = false;
+
 /** How far pieces that lie or stand on the line may turn on it, and leave it. */
 const astray = { turn: 0, place: 0 };
 /** Moves and turns the piece in `P` as its chances have it. */
@@ -787,11 +792,18 @@ function stray(s: Strand, i: number): void {
 export function pathPieces(f: PathShape, out: PieceWriter): void {
 	/** The first of a strand's pieces, of all there are. */
 	let first = 0;
-	const { shape, close, overlap } = f.s;
+	const { shape, close } = f.s;
+	clear = !!f.s.transparency;
+	const overlap = clear ? 0 : f.s.overlap;
 	astray.turn = (f.s.strays?.turn ?? 0) * RAD;
 	astray.place = f.s.strays?.place ?? 0;
 	const colour = colourAt(f.s, !!f.closed && f.pts.length > 2);
 	layStrands(f, (s) => {
+		// What fills the middle of a rope is not for looking at.
+		if (clear && s.heart) {
+			first += s.count;
+			return;
+		}
 		const by = s.heart ? 0.8 : [1, 0.95, 0.88][s.index % 3];
 		const dye = (i: number, shade: Shade) => {
 			colour(s.tones, i, hue);
@@ -835,6 +847,7 @@ function bead(s: Strand, i: number, out: PieceWriter, dye: Dye): void {
 /** How far a cylinder reaches past its joint with piece `j`, so that the two meet all round. */
 function past(s: Strand, i: number, j: number, close: boolean): number {
 	const w = s.width[i];
+	if (clear) return 0;
 	if (!close || j < 0) return w * 0.08;
 	const h = bend(s, i, j);
 	return h <= ELBOW ? Math.max(w * 0.08, (w / 2) * Math.tan(h / 2) * 1.03) : 0;
@@ -855,6 +868,7 @@ function cylinder(s: Strand, i: number, out: PieceWriter, close: boolean, dye: D
 	P[14] = w;
 	dye(i, 0);
 	out.add(P, 0, ink, CYLINDER);
+	if (clear) return;
 	const knob = (joint: number, d: number) => {
 		put(0, s.joints, joint * 3);
 		P[12] = d;
@@ -984,6 +998,18 @@ function ribbon(
 	if (cuts.length < n) {
 		cuts = new Uint8Array(Math.ceil(n * 1.5));
 		plates = new Float64Array(cuts.length * PLATE_WORDS);
+	}
+	if (clear) {
+		// Seen through, no piece may lie behind another: each is cut to its own part of the ribbon.
+		for (let i = 0; i < n; i++) {
+			if (!(s.length[i] > 0)) continue;
+			out.cell = first + i;
+			dye(i, shadeOf(s, i));
+			cornersAt(s, i);
+			ink[THICK] = Math.min(s.thick[i], CLEAR);
+			facet(out, Q, a, b, c, d, BLOCK);
+		}
+		return;
 	}
 	for (let i = 0; i < n; i++) if (s.length[i] > 0) layPlate(s, i, overlap, close);
 	for (let i = 0; i < n; i++) {

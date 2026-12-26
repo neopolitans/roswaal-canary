@@ -16,13 +16,28 @@
  * while a shape is dragged.
  */
 
+import { skinThick } from "./cut.js";
+import { fallNet } from "./falls.js";
 import { enters, faced } from "./meet.js";
 import { pathStrands } from "./paths.js";
 import { PIECE_STRIDE, PieceWriter } from "./pieces.js";
-import type { FlowShape, Frame, PathShape, RingsShape, SurfaceAddress, Vec } from "./recipe.js";
+import type {
+	FallShape,
+	FlowShape,
+	Frame,
+	PathShape,
+	RingsShape,
+	RipplesShape,
+	SurfaceAddress,
+	SwellShape,
+	Vec,
+	WaveShape,
+} from "./recipe.js";
 import { ringNet } from "./rings.js";
 import { writeShape } from "./shape.js";
+import { swellNet } from "./swell.js";
 import { into, outOf, shapeAxes } from "./transform.js";
+import { waveNet } from "./waves.js";
 
 export type { Frame, SurfaceAddress } from "./recipe.js";
 
@@ -212,6 +227,104 @@ function pathSheets(f: PathShape): Sheet[] {
 	});
 }
 
+/** A sheet over `rows` of `cols` places, by shares of it alone: what it is drawn from has no points to go by. */
+const evenly = (rows: number) => {
+	const down = Array.from({ length: rows + 1 }, (_, i) => i / rows);
+	return { rows, down, shares: down, of: 1, rowsMeet: false };
+};
+
+function waveSheet(f: WaveShape): Sheet[] {
+	const { points, stations, across, closed, shares, places } = waveNet(f);
+	if (stations < 2) return [];
+	const [rows, cols] = [stations - 1, across - 1];
+	return [
+		{
+			rows,
+			cols,
+			points: points.slice(0, stations * across * 3),
+			down: places,
+			shares,
+			of: f.pts.length,
+			rowsMeet: closed,
+			colsMeet: false,
+			// Up its back and over, and along it, turns outward or in by the side it breaks to.
+			outside: f.s.breaks === "left" ? -1 : 1,
+			bothSides: false,
+			cell: 0,
+			end: rows * cols,
+			perRow: cols,
+			reach: skinThick(f.s, f.s.thick) * 0.5 + 0.1,
+		},
+	];
+}
+
+function fallSheets(f: FallShape): Sheet[] {
+	const { points, rows, strands, down } = fallNet(f);
+	const from = down[0];
+	const shares = down.map((h) => (h - from) / (1 - from));
+	return Array.from({ length: strands }, (_, j) => ({
+		...evenly(rows),
+		part: [j, 0] as [number, number],
+		cols: 2,
+		points: filled(rows, 2, (i, c) => {
+			const at = (i * strands * 3 + j * 3 + c) * 3;
+			return points.subarray(at, at + 3);
+		}),
+		down: shares,
+		shares,
+		colsMeet: false,
+		outside: -1 as const,
+		bothSides: true,
+		cell: j * 2,
+		end: rows * strands * 2,
+		perRow: strands * 2,
+		reach: mostOf(f.s.thick, f.s.curves?.thick) * 0.5 + 0.1,
+	}));
+}
+
+function swellSheet(f: SwellShape): Sheet {
+	const { points, side } = swellNet(f);
+	return {
+		...evenly(side - 1),
+		cols: side - 1,
+		points: points.slice(0, side * side * 3),
+		colsMeet: false,
+		outside: -1,
+		bothSides: false,
+		cell: 0,
+		end: (side - 1) ** 2,
+		perRow: side - 1,
+		reach: skinThick(f.s, f.s.thick) * 0.5 + 0.1,
+	};
+}
+
+/** Ripples are mostly gaps: what is on them is on the level of the water, out as far as they go. */
+function rippleSheet(f: RipplesShape): Sheet {
+	const { s, pts } = f;
+	const far = s.first + s.gap * (s.rings - 1) + s.width;
+	const y = s.thick / 2;
+	const middle = [0, 1, 2].map((q) => pts.reduce((sum, { p }) => sum + p[q], 0) / pts.length);
+	const out = Math.max(...pts.map(({ p }) => Math.hypot(p[0] - middle[0], p[2] - middle[2]))) + far;
+	const cols = 24;
+	const rows = 4;
+	return {
+		...evenly(rows),
+		cols,
+		points: filled(rows, cols, (i, j) => {
+			const a = (j / cols) * 2 * Math.PI;
+			const r = (out * i) / rows;
+			return [middle[0] + Math.sin(a) * r, middle[1] + y, middle[2] + Math.cos(a) * r];
+		}),
+		colsMeet: true,
+		outside: -1,
+		bothSides: false,
+		cell: -1,
+		end: -1,
+		perRow: 0,
+		reach: 0,
+	};
+}
+
 /** The six sides of a block: which way each looks, and which of its axes are across it and down it. */
 const SIDES = [0, 1, 2].flatMap((axis) => [1, -1].map((way) => ({ axis, way })));
 
@@ -248,6 +361,26 @@ function blockSheets(out: PieceWriter): Sheet[] {
 	}).flat();
 }
 
+/** The sheets of `f`, which is in its own space; `out` has its pieces. */
+function sheetsOf(f: FlowShape, out: PieceWriter): Sheet[] {
+	switch (f.type) {
+		case "path":
+			return pathSheets(f);
+		case "rings":
+			return [ringSheet(f)];
+		case "blocks":
+			return blockSheets(out);
+		case "wave":
+			return waveSheet(f);
+		case "fall":
+			return fallSheets(f);
+		case "ripples":
+			return [rippleSheet(f)];
+		case "swell":
+			return [swellSheet(f)];
+	}
+}
+
 // ---------------------------------------------------------------------------
 // A surface
 // ---------------------------------------------------------------------------
@@ -281,12 +414,7 @@ export class Surface {
 		const own = { ...shape, o: undefined, r: undefined } as FlowShape;
 		this.axes = shapeAxes(shape);
 		writeShape(own, this.out);
-		this.sheets =
-			own.type === "path"
-				? pathSheets(own)
-				: own.type === "rings"
-					? [ringSheet(own)]
-					: blockSheets(this.out);
+		this.sheets = sheetsOf(own, this.out);
 		this.sortPieces();
 		const facets: number[] = [];
 		// In patches, each a group: what is near one another in a sheet is looked at together.
@@ -490,7 +618,7 @@ export class Surface {
 	private over(sheet: Sheet, i: number, j: number, p: Vec, up: Vec): number | null {
 		if (sheet.cell < 0) return null;
 		const { rows, cols, perRow } = sheet;
-		const wide = perRow === cols ? 1 : 0;
+		const wide = perRow > 1 ? 1 : 0;
 		// From further out where that is inside a piece already.
 		for (let k = 0, reach = sheet.reach; k < 5; k++, reach *= 1.7) {
 			const top = more(p, up, reach);
@@ -500,7 +628,7 @@ export class Surface {
 				if (r < 0) continue;
 				for (let b = -wide; b <= wide; b++) {
 					const c = perRow === 1 ? 0 : sheet.colsMeet ? (j + b + cols) % cols : j + b;
-					if (c < 0 || c >= perRow) continue;
+					if (c < 0 || c >= (perRow === 1 ? 1 : cols)) continue;
 					const cell = sheet.cell + r * perRow + c;
 					if (cell >= sheet.end) continue;
 					for (let q = 0; q < this.many[cell]; q++) {
@@ -699,10 +827,16 @@ export const addressOf = (
 
 /** What a shape is drawn from, one after another down or along it, to be told apart from what it was. */
 function drawnFrom(f: FlowShape): string[] {
-	if (f.type === "path") return f.pts.map(({ p }) => JSON.stringify(p));
+	if (f.type === "path" || f.type === "wave") return f.pts.map(({ p }) => JSON.stringify(p));
 	if (f.type === "rings")
 		return [...f.rings].sort((a, b) => b.y - a.y).map((ring) => JSON.stringify(ring));
 	return [];
+}
+
+/** Where what was `u` across or round a line is once that is drawn the other way. */
+function turnedAcross(f: FlowShape, u: number): number {
+	if (f.type === "wave") return u;
+	return f.type === "path" && f.s.shape === "plate" ? 1 - u : (1 - u) % 1;
 }
 
 type Moved = (address: SurfaceAddress) => { address: SurfaceAddress; lost: boolean };
@@ -718,7 +852,7 @@ function matched(before: FlowShape, after: FlowShape): Moved {
 	const now = drawnFrom(after);
 	const same: Moved = (address) => ({ address, lost: false });
 	if (was.length < 2 || now.length < 2) return same;
-	const loop = before.type === "path" && !!before.closed;
+	const loop = (before.type === "path" || before.type === "wave") && !!before.closed;
 	if (was.length === now.length) {
 		// Drawn the other way round: the other end of it is the same spot.
 		const n = was.length;
@@ -729,10 +863,7 @@ function matched(before: FlowShape, after: FlowShape): Moved {
 				...address,
 				v: loop ? (n - 1 - address.v + n) % n : n - 1 - address.v,
 				h: 1 - address.h,
-				u:
-					before.type === "path" && before.s.shape === "plate"
-						? 1 - address.u
-						: (1 - address.u) % 1,
+				u: turnedAcross(before, address.u),
 			},
 			lost: false,
 		});
@@ -775,9 +906,7 @@ function matched(before: FlowShape, after: FlowShape): Moved {
 /** How far down each row of a shape is, in what it is drawn from and as a share of the whole. */
 function surfaceShares(f: FlowShape): { down: number[]; shares: number[] } {
 	const own = { ...f, o: undefined, r: undefined } as FlowShape;
-	const sheet =
-		own.type === "path" ? pathSheets(own)[0] : own.type === "rings" ? ringSheet(own) : undefined;
-	return sheet ?? { down: [0, 1], shares: [0, 1] };
+	return sheetsOf(own, new PieceWriter(1))[0] ?? { down: [0, 1], shares: [0, 1] };
 }
 
 /**

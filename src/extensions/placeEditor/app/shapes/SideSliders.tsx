@@ -11,12 +11,7 @@ import { KeyMark } from "./alone.jsx";
 import { keyFor } from "./gestures.js";
 import { RUBBERS } from "./rubHand.js";
 import type { ShapesSession, ShapesState } from "./session.js";
-import { between } from "./strokes.js";
-
-/** The least and the most each goes to, in studs: as far apart above the middle as under it, in steps of a hand. */
-const WIDTHS: readonly [number, number] = [0.05, 20];
-const ACROSS: readonly [number, number] = [0.1, 100];
-const THICKS: readonly [number, number] = [0.05, 5];
+import { ACROSS, shareOf, sizeAt, THICKS, WIDTHS } from "./sizes.js";
 
 export function SideSliders({ session, state }: { session: ShapesSession; state: ShapesState }) {
 	const { wide, thick, making, looking, shapes, pick } = state;
@@ -88,16 +83,6 @@ export function SideSliders({ session, state }: { session: ShapesSession; state:
 		</div>
 	);
 }
-
-/** Where on its track a value is, 0 at the foot, and what a place there is: evenly by how many times larger. */
-export const shareOf = (v: number, [least, most]: readonly [number, number]): number =>
-	between(Math.log(v / least) / Math.log(most / least), 0, 1);
-export const sizeAt = (k: number, [least, most]: readonly [number, number]): number => {
-	const v = least * (most / least) ** between(k, 0, 1);
-	// To a figure a person would type.
-	const step = v < 1 ? 0.01 : v < 5 ? 0.05 : 0.1;
-	return Math.round(Math.round(v / step) * step * 100) / 100;
-};
 
 /** `shown`: how its value is written, where it is not in studs. */
 export function SizeSlider({

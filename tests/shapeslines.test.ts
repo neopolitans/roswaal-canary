@@ -30,8 +30,8 @@ import {
 	withoutPicked,
 } from "../src/extensions/placeEditor/app/shapes/picking.js";
 import { without } from "../src/extensions/placeEditor/app/shapes/rub.js";
-import { shareOf, sizeAt } from "../src/extensions/placeEditor/app/shapes/SideSliders.jsx";
 import { firstRings } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
+import { shareOf, sizeAt } from "../src/extensions/placeEditor/app/shapes/sizes.js";
 import { PEN } from "../src/extensions/placeEditor/app/shapes/strokes.js";
 
 const LIES: PathStyle = { ...PATH_STYLE, lie: "on" };

@@ -737,6 +737,8 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 				valid: gizmoCustomValid,
 				swatches: gizmoSwatches,
 				picked: gizmoRecoloured,
+				editor: () =>
+					import("./settings/GizmoColours.jsx").then((m) => ({ default: m.GizmoColours })),
 			},
 			{
 				key: "gizmoEdges",

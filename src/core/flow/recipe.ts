@@ -55,6 +55,8 @@ export interface Placed {
 	o?: Vec;
 	r?: [Vec, Vec, Vec];
 	piv?: Vec;
+	/** How many times as large it was made since its pieces were laid out: they are laid out as they were then (`writeShape`). */
+	grain?: number;
 	/** What a path drawn on it names it by, where they are made together. */
 	id?: string;
 	/** The name of the brush it was drawn with, for people: nothing is looked up by it. */
@@ -745,6 +747,9 @@ const OUTLINE_RANGES = {
 	inner: [0.05, 1, SHARE],
 } as const satisfies Record<string, Range>;
 
+/** With a step of its own, so that it is no length. */
+const GRAIN: Range = [0.01, 100, 1e-6];
+
 /** Why a recipe is refused; caught by `readRecipe` alone. */
 class Refused extends Error {}
 const refuse = (why: string): never => {
@@ -753,10 +758,20 @@ const refuse = (why: string): never => {
 
 type Loose = Record<string, unknown>;
 
+/** The grain of the recipe being read, 1 but while one with another is. */
+let grain = 1;
+
 /** `v` to the nearest `step`, inside the range, never -0. Written so that a thousandth is a thousandth. */
-function fit(v: number, [least, most, step]: Range): number {
-	const per = Math.round(1 / step);
-	return Math.min(most, Math.max(least, Math.round(v * per) / per)) || 0;
+function fit(v: number, range: Range): number {
+	const [least, most, step] = range;
+	let per = Math.round(1 / step);
+	if (grain === 1 || (step !== STUDS && range !== PATH_RANGES.curl))
+		return Math.min(most, Math.max(least, Math.round(v * per) / per)) || 0;
+	// A length of a shape made larger or smaller since may be that much more or less, and of a smaller one is finer.
+	const [less, more] = [Math.min(1, grain), Math.max(1, grain)];
+	if (grain < 1) per *= 10;
+	const low = least * (least < 0 ? more : less);
+	return Math.min(most * more, Math.max(low, Math.round(v * per) / per)) || 0;
 }
 
 const number = (v: unknown, range: Range, what: string): number =>
@@ -1432,6 +1447,7 @@ export function readRecipe(
 			if (held.v > RECIPE_VERSION)
 				return { problem: "The recipe was made by a newer Roswaal than this one" };
 		}
+		grain = held.grain === undefined ? 1 : number(held.grain, GRAIN, "Its grain");
 		const type = oneOf(held.type, SHAPE_TYPES, "The shape");
 		const shape: FlowShape = READERS[type](held);
 		const o = held.o === undefined ? undefined : vec(held.o, PLACE, "Its place");
@@ -1440,6 +1456,7 @@ export function readRecipe(
 		if (o?.some((v) => v !== 0)) shape.o = o;
 		if (r && !isStill(r)) shape.r = r;
 		if (piv) shape.piv = piv;
+		if (grain !== 1) shape.grain = grain;
 		const brush = nameOf(held.brush, "");
 		if (brush) shape.brush = brush;
 		if (held.id !== undefined) shape.id = idOf(held.id, "Its name");
@@ -1447,6 +1464,8 @@ export function readRecipe(
 	} catch (e) {
 		if (e instanceof Refused) return { problem: e.message };
 		throw e;
+	} finally {
+		grain = 1;
 	}
 }
 

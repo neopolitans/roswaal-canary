@@ -20,14 +20,13 @@ import {
 	writeRecipe,
 } from "../src/core/flow/recipe.js";
 import { ringNet } from "../src/core/flow/rings.js";
-import { shapePieces, writeShape } from "../src/core/flow/shape.js";
+import { shapeFoot, shapePieces, writeShape } from "../src/core/flow/shape.js";
 import { loopRound } from "../src/core/flow/tie.js";
 import {
 	flipShape,
 	into,
 	moveShape,
 	outOf,
-	shapeFoot,
 	sizeShape,
 	spinShape,
 } from "../src/core/flow/transform.js";

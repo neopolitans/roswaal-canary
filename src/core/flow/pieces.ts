@@ -47,12 +47,16 @@ export class PieceWriter {
 	/** Which part of its shape's surface each was made for, and that part now: -1 for what belongs to none. */
 	cells: Int32Array;
 	cell = -1;
+	/** The stretch of its line each was made for, two shares of it; and that of the piece that follows. All of it for what has no line. */
+	ways: Float32Array;
+	readonly way = new Float64Array([0, 1]);
 	/** Pieces written, and pieces there were: more, where there were over `most`. */
 	count = 0;
 	wanted = 0;
 	/** What a shape's own space is in the world: its origin, then its axes. */
 	private readonly frame = new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
 	private still = true;
+	private by = 1;
 
 	constructor(
 		room = 512,
@@ -61,6 +65,7 @@ export class PieceWriter {
 		this.data = new Float32Array(room * PIECE_STRIDE);
 		this.kinds = new Uint8Array(room);
 		this.cells = new Int32Array(room);
+		this.ways = new Float32Array(room * 2);
 	}
 
 	/** Nothing written, the room kept. */
@@ -68,12 +73,15 @@ export class PieceWriter {
 		this.count = 0;
 		this.wanted = 0;
 		this.cell = -1;
+		this.way[0] = 0;
+		this.way[1] = 1;
 	}
 
-	/** Where the pieces that follow are: in `shape`'s own space. */
-	within({ o, r }: Pick<FlowShape, "o" | "r">): void {
+	/** Where the pieces that follow are: in `shape`'s own space, `by` times as large there as they are given. */
+	within({ o, r }: Pick<FlowShape, "o" | "r">, by = 1): void {
 		const f = this.frame;
-		this.still = !o && !r;
+		this.by = by;
+		this.still = !o && !r && by === 1;
 		for (let i = 0; i < 3; i++) {
 			f[i] = o ? o[i] : 0;
 			const axis = r?.[i];
@@ -103,7 +111,7 @@ export class PieceWriter {
 				d[to + 9 + i] = from[at + i];
 			}
 		else {
-			const f = this.frame;
+			const { frame: f, by } = this;
 			for (let i = 0; i < 3; i++) {
 				const x = f[3 + i];
 				const y = f[6 + i];
@@ -111,14 +119,16 @@ export class PieceWriter {
 				d[to + i] = x * from[at + 3] + y * from[at + 4] + z * from[at + 5];
 				d[to + 3 + i] = x * from[at + 6] + y * from[at + 7] + z * from[at + 8];
 				d[to + 6 + i] = x * from[at + 9] + y * from[at + 10] + z * from[at + 11];
-				d[to + 9 + i] = f[i] + x * from[at] + y * from[at + 1] + z * from[at + 2];
+				d[to + 9 + i] = f[i] + (x * from[at] + y * from[at + 1] + z * from[at + 2]) * by;
 			}
 		}
 		for (let i = 0; i < 3; i++) {
-			d[to + PIECE_SIZE + i] = from[at + 12 + i];
+			d[to + PIECE_SIZE + i] = from[at + 12 + i] * this.by;
 			d[to + PIECE_COLOUR + i] = ink[i];
 		}
 		this.cells[this.count] = this.cell;
+		this.ways[this.count * 2] = this.way[0];
+		this.ways[this.count * 2 + 1] = this.way[1];
 		this.kinds[this.count++] = kind;
 	}
 
@@ -151,5 +161,8 @@ export class PieceWriter {
 		const cells = new Int32Array(room);
 		cells.set(this.cells);
 		this.cells = cells;
+		const ways = new Float32Array(room * 2);
+		ways.set(this.ways);
+		this.ways = ways;
 	}
 }

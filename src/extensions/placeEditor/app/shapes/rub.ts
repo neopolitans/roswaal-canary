@@ -1,10 +1,12 @@
 /**
- * Rubbing out: what is under the hand goes from a line, and what is left of
- * it stays as it looked, each part a line of its own with the widths and the
- * colours it had there.
+ * Rubbing out: the stretches of a line whose pieces the hand touched go from
+ * it, and what is left stays as it looked, each part a line of its own with
+ * the widths and the colours it had there. Which those are is `rubHand.ts`'s.
  */
 
 import { hex } from "../../../../core/flow/along.js";
+import { partedAs } from "../../../../core/flow/partings.js";
+import { lineFrames } from "../../../../core/flow/paths.js";
 import type {
 	ColourStop,
 	CurveStop,
@@ -82,40 +84,105 @@ function styleBetween(f: PathShape, a: number, b: number): PathStyle {
 	};
 }
 
+/** A stretch of a line, as two shares of its length. */
+export type Stretch = readonly [from: number, to: number];
+
+/** What a line has pieces on, past whose end a taper leaves it bare, and how much of it each takes; or for one of copies, where each of those is. */
+export interface Laid {
+	from: number;
+	to: number;
+	each: number;
+	copies?: readonly number[];
+}
+
+/** Shorter than this, in how wide the line is, or with fewer pieces than that, what is left is a scrap and goes too. */
+const SCRAP = { wide: 1.5, pieces: 3 };
+
+/** `gone` in order, those that meet as one. */
+function merged(gone: readonly Stretch[]): [number, number][] {
+	const out: [number, number][] = [];
+	for (const [a, b] of [...gone].sort((p, q) => p[0] - q[0])) {
+		const last = out[out.length - 1];
+		if (last && a <= last[1] + 1e-6) last[1] = Math.max(last[1], b);
+		else out.push([a, b]);
+	}
+	return out;
+}
+
 /**
- * What is left of `f` once everything within `reach` studs of `at` has gone,
- * both of the world: itself where nothing is, one line, two, or none.
+ * What is left of `f` without the stretches `gone`: itself where there are
+ * none, else each part of it that is more than a scrap.
  */
-export function rubbed(f: PathShape, at: V3, reach: number): PathShape[] {
+export function without(
+	f: PathShape,
+	gone: readonly Stretch[],
+	laid: Laid = { from: 0, to: 1, each: 0 },
+): PathShape[] {
+	const cuts = merged(gone);
+	if (cuts.length === 0) return [f];
 	const line = lineThrough(f);
-	const gone = line.map((p) => length(sub(p, at)) < reach);
-	if (!gone.includes(true)) return [f];
 	const far = shares(line);
+	const whole = line.reduce((n, p, i) => n + (i ? length(sub(p, line[i - 1])) : 0), 0);
 	const loop = isClosed(f);
-	const last = line.length - 1;
-	const runs: [from: number, to: number][] = [];
-	for (let i = 0; i <= last; i++) {
-		if (gone[i]) continue;
-		const from = i;
-		while (i < last && !gone[i + 1]) i++;
-		runs.push([from, i]);
+	const runs: [number, number][] = [];
+	let from = 0;
+	for (const [a, b] of [...cuts, [1, 1]]) {
+		if (a > from + 1e-6) runs.push([from, a]);
+		from = Math.max(from, b);
 	}
 	// Round a loop the run at the end goes on into the one at the start.
-	const first = runs[0];
-	const end = runs[runs.length - 1];
-	if (loop && runs.length > 1 && first[0] === 0 && end[1] === last) {
-		runs.pop();
-		runs[0] = [end[0] - last, first[1]];
+	if (loop && runs.length > 0) {
+		const [first, last] = [runs[0], runs[runs.length - 1]];
+		if (first[0] === 0 && last[1] === 1) {
+			runs.pop();
+			if (runs.length > 0) runs[0] = [last[0] - 1, first[1]];
+		}
 	}
-	return runs.flatMap(([from, to]) => {
-		const wide = (far[Math.max(0, to)] ?? 0) - (from < 0 ? far[from + last] - 1 : far[from]);
-		if (to - from < 2 || wide <= 0) return [];
-		const pts = pointsBetween(f, from, to, last);
+	const { w0, w1, w2 } = f.s;
+	const wide = Math.max(w0, w1, w2);
+	return runs.flatMap(([a, b]) => {
+		const long = Math.min(b, laid.to) - Math.max(a, a < 0 ? a : laid.from);
+		const short = long * whole < SCRAP.wide * wide;
+		// Of lamps in a row two may be all that is left, and are no scrap.
+		const few = laid.copies
+			? !laid.copies.some((at) => at > a && at < b)
+			: long < SCRAP.pieces * laid.each - 1e-6;
+		if (short || few) return [];
+		const pts = pointsBetween(f, a, b, far);
 		if (pts.length < 2) return [];
 		const { closed: _, on: __, id: ___, parted: ____, ...rest } = f;
-		const start = from < 0 ? far[from + last] - 1 : far[from];
-		return [{ ...rest, pts, s: loopStyle(f, start, far[to]) }];
+		const part = asLaid(f, { ...rest, pts, s: loopStyle(f, a, b) }, a, b);
+		return [f.s.locks > 1 && !loop ? partedAs(f, part, a, b) : part];
 	});
+}
+
+/** Points of a line that is kept as it was laid are no further apart than this, studs, and no more than so many. */
+const LAID = { apart: 1.5, most: 80 };
+
+/**
+ * `part`, what is left of `f` from `a` to `b`, through where that lay: one that
+ * hangs between its ends or climbs in steps would do so from its new ones.
+ */
+function asLaid(f: PathShape, part: PathShape, a: number, b: number): PathShape {
+	const { sag, ...s } = part.s;
+	if (a < 0 || !(sag || s.tips?.rise)) return part;
+	const [whole] = lineFrames(f, [0]);
+	if (!whole) return part;
+	const n = Math.min(LAID.most, Math.max(2, Math.ceil(((b - a) * whole.length) / LAID.apart)));
+	const frames = lineFrames(
+		f,
+		Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n),
+	);
+	const last = part.pts.length - 1;
+	return {
+		...part,
+		s,
+		pts: frames.map(({ o }, i) => {
+			// What its points have of their own, by the nearest of them.
+			const { sharp: _, ...own } = part.pts[Math.round((i / n) * last)];
+			return { ...own, p: o };
+		}),
+	};
 }
 
 /** As `styleBetween`, for a run that may begin before the start of a loop. */
@@ -125,19 +192,29 @@ function loopStyle(f: PathShape, a: number, b: number): PathStyle {
 	return -a > b ? styleBetween(f, 1 + a, 1) : styleBetween(f, 0, b);
 }
 
-/** The points of `f` from one place of its line to another, with one put at each end. */
-function pointsBetween(f: PathShape, from: number, to: number, last: number): PathPoint[] {
-	const wrap = (i: number) => ((i % last) + last) % last;
+/** The points of `f` from one share of its line to another, with one put at each end; `far`: the share of each place of `lineThrough`. */
+function pointsBetween(f: PathShape, a: number, b: number, far: readonly number[]): PathPoint[] {
+	const last = far.length - 1;
+	const n = f.pts.length;
+	/** Which place of the line a share is, between two of them too: before its start for one under 0. */
+	const placeOf = (share: number): number => {
+		const s = share < 0 ? share + 1 : share;
+		let i = 1;
+		while (i < last && far[i] < s) i++;
+		const k = Math.min(1, Math.max(0, (s - far[i - 1]) / (far[i] - far[i - 1] || 1)));
+		return i - 1 + k - (share < 0 ? last : 0);
+	};
 	const pointAt = (i: number): PathPoint => {
-		const at = i >= 0 && i <= last ? i : wrap(i);
-		const n = f.pts.length;
+		const at = i < 0 ? i + last : i;
 		if (at % LINE_STEPS === 0) return f.pts[(at / LINE_STEPS) % n];
 		const { shape, part } = pointAdded(f, at);
 		return (shape as PathShape).pts[part];
 	};
+	const [from, to] = [placeOf(a), placeOf(b)];
 	const out: PathPoint[] = [pointAt(from)];
-	for (let i = Math.floor(from / LINE_STEPS) * LINE_STEPS + LINE_STEPS; i < to; i += LINE_STEPS)
-		if (i > from) out.push(pointAt(i));
+	// Its own points between, but for one all but at an end.
+	for (let i = Math.ceil(from / LINE_STEPS) * LINE_STEPS; i < to - 0.5; i += LINE_STEPS)
+		if (i > from + 0.5) out.push(pointAt(i));
 	out.push(pointAt(to));
 	return out;
 }

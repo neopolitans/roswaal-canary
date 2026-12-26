@@ -72,7 +72,10 @@ function hintOf(state: ShapesState, finger: boolean): string {
 	const { tool, looping, looking, penSeen, mode, shapes, pick, fingersDraw } = state;
 	if (looking)
 		return finger ? "Drag to turn the view. Two fingers move it." : "Drag to turn the view.";
-	if (tool === "rub") return "Rub over a line to take it away.";
+	if (tool === "rub")
+		return state.rubber.whole
+			? "Touch a shape to take it away."
+			: "Rub over a line. Tap it twice to take all of it.";
 	if (tool === "draw") {
 		if (state.tidy?.edit) return "Drag the points.";
 		if (state.teach) return "Keep still at the end of a line to make it clean.";
@@ -268,7 +271,7 @@ export function ShapesMode({
 						"rub",
 						icon("shapesRub"),
 						"Rub out",
-						"Take away parts of a line",
+						"Take away parts of a line, or a shape",
 						is("rub"),
 						use("rub"),
 					)}
@@ -532,7 +535,22 @@ function ToolRow({
 			{of}
 		</div>
 	);
-	if (tool === "rub" || looking) return null;
+	if (looking) return null;
+	if (tool === "rub")
+		return row(
+			"Rubbing out",
+			(
+				[
+					[false, "Stroke", "What it is on goes. Twice on a line takes all of it"],
+					[true, "Whole", "All of anything it touches goes"],
+				] as const
+			).map(([whole, label, title]) =>
+				chip(null, label, () => session.setRubber({ whole }), {
+					on: state.rubber.whole === whole,
+					title,
+				}),
+			),
+		);
 	if (tool === "draw" && state.tidy) {
 		const { name, also, closed, edit } = state.tidy;
 		const even = chip(null, "Perfect", () => session.tidyTo(null), {

@@ -9,6 +9,7 @@ import { cx } from "../../../../app/cx.js";
 import { Icon } from "../../../../app/icons.jsx";
 import { KeyMark } from "./alone.jsx";
 import { keyFor } from "./gestures.js";
+import { RUBBERS } from "./rubHand.js";
 import type { ShapesSession, ShapesState } from "./session.js";
 import { between } from "./strokes.js";
 
@@ -20,24 +21,40 @@ const THICKS: readonly [number, number] = [0.05, 5];
 export function SideSliders({ session, state }: { session: ShapesSession; state: ShapesState }) {
 	const { wide, thick, making, looking, shapes, pick } = state;
 	const rings = shapes[pick]?.type === "rings";
+	const rubs = state.tool === "rub";
 	return (
-		<div className="shapes-side" role="group" aria-label="The line's size, and undo">
-			<SizeSlider
-				label="Width"
-				value={wide}
-				range={rings ? ACROSS : WIDTHS}
-				disabled={making}
-				onChange={(v) => session.setWide(v)}
-				onEnd={() => session.sizeSet()}
-			/>
-			<SizeSlider
-				label="Thickness"
-				value={thick}
-				range={THICKS}
-				disabled={making}
-				onChange={(v) => session.setThick(v)}
-				onEnd={() => session.sizeSet()}
-			/>
+		<div className="shapes-side" role="group" aria-label="The size in hand, and undo">
+			{rubs && (
+				<SizeSlider
+					label="Size"
+					value={state.rubber.size}
+					range={RUBBERS}
+					unit=" pixels"
+					disabled={making}
+					onChange={(size) => session.setRubber({ size })}
+					onEnd={() => undefined}
+				/>
+			)}
+			{!rubs && (
+				<>
+					<SizeSlider
+						label="Width"
+						value={wide}
+						range={rings ? ACROSS : WIDTHS}
+						disabled={making}
+						onChange={(v) => session.setWide(v)}
+						onEnd={() => session.sizeSet()}
+					/>
+					<SizeSlider
+						label="Thickness"
+						value={thick}
+						range={THICKS}
+						disabled={making}
+						onChange={(v) => session.setThick(v)}
+						onEnd={() => session.sizeSet()}
+					/>
+				</>
+			)}
 			{(
 				[
 					["undo", "Undo", "Undo (Ctrl+Z, or two fingers)", state.canUndo],

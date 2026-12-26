@@ -29,7 +29,7 @@ import {
 	WHOLE,
 	withoutPicked,
 } from "../src/extensions/placeEditor/app/shapes/picking.js";
-import { rubbed } from "../src/extensions/placeEditor/app/shapes/rub.js";
+import { without } from "../src/extensions/placeEditor/app/shapes/rub.js";
 import { shareOf, sizeAt } from "../src/extensions/placeEditor/app/shapes/SideSliders.jsx";
 import { firstRings } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
 import { PEN } from "../src/extensions/placeEditor/app/shapes/strokes.js";
@@ -247,11 +247,11 @@ const LINE: PathShape = {
 
 describe("rubbing out", () => {
 	it("leaves what is either side, as wide and as coloured as it was", () => {
-		const [a, b, ...none] = rubbed(LINE, [20, 0, 0], 3);
+		const [a, b, ...none] = without(LINE, [[0.425, 0.575]]);
 		expect(none).toEqual([]);
 		expect(a.pts[0].p[0]).toBe(0);
-		expect(a.pts.at(-1)?.p[0]).toBeLessThan(17.5);
-		expect(b.pts[0].p[0]).toBeGreaterThan(22.5);
+		expect(a.pts.at(-1)?.p[0]).toBeCloseTo(17, 1);
+		expect(b.pts[0].p[0]).toBeCloseTo(23, 1);
 		expect(b.pts.at(-1)?.p[0]).toBe(40);
 		expect(a.s.c1).toBe(PATH_STYLE.c1);
 		expect(b.s.c2).toBe(PATH_STYLE.c2);
@@ -259,10 +259,19 @@ describe("rubbing out", () => {
 		expect(a.s.curves?.width?.[0].v).toBeCloseTo(PATH_STYLE.w0);
 	});
 
-	it("shortens a line at its end, leaves alone what it does not touch, and all of a short one goes", () => {
-		expect(rubbed(LINE, [40, 0, 0], 4)).toHaveLength(1);
-		expect(rubbed(LINE, [20, 9, 0], 4)).toEqual([LINE]);
-		expect(rubbed(LINE, [20, 0, 0], 60)).toEqual([]);
+	it("shortens a line at its end, and leaves alone what it does not touch", () => {
+		expect(without(LINE, [[0.9, 1]])).toHaveLength(1);
+		expect(without(LINE, [])).toEqual([LINE]);
+		expect(without(LINE, [[0, 1]])).toEqual([]);
+	});
+
+	it("takes what would be a scrap: no longer than it is wide and a half, or of two pieces", () => {
+		// 40 long and a stud or two wide: a twentieth of it is 2.
+		expect(without(LINE, [[0.05, 1]])).toEqual([]);
+		expect(without(LINE, [[0.3, 1]])).toHaveLength(1);
+		expect(without(LINE, [[0.3, 1]], { from: 0, to: 1, each: 0.12 })).toEqual([]);
+		// Past where a taper has ended there is nothing of it.
+		expect(without(LINE, [[0, 0.7]], { from: 0, to: 0.72, each: 0.01 })).toEqual([]);
 	});
 
 	it("opens a loop, and leaves one line of it", () => {
@@ -274,7 +283,7 @@ describe("rubbing out", () => {
 				return { p: [Math.cos(a) * 10, Math.sin(a) * 10, 0] as Vec };
 			}),
 		};
-		const left = rubbed(loop, [-10, 0, 0], 2);
+		const left = without(loop, [[0.45, 0.55]]);
 		expect(left).toHaveLength(1);
 		expect(left[0].closed).toBeUndefined();
 		expect(left[0].pts.length).toBeGreaterThan(7);

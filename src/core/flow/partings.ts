@@ -15,7 +15,7 @@
 import { clamp, RAD } from "./along.js";
 import type { DrawnPoint, Ground } from "./drape.js";
 import { lockLuck, lockOut, lockReach, lockSide } from "./locks.js";
-import { type LineFrame, lineFrames } from "./paths.js";
+import { type LineFrame, type LockPlace, lineFrames, lockLines } from "./paths.js";
 import type { Parted, PathPoint, PathShape, PathStyle, Vec } from "./recipe.js";
 import { restOf } from "./taper.js";
 
@@ -179,6 +179,44 @@ function seen(points: readonly { p: Vec; n: Vec }[], frames: readonly LineFrame[
 			(v, q) => (q ? hundredth(v) : v),
 		);
 	});
+}
+
+/**
+ * What is left of `f` from the share `a` of it to `b`, as the line `part`,
+ * with its strands where they were: they part from where the whole line began,
+ * and would do so anew. One that ended before there is none of it; of one
+ * alone, that is the line.
+ */
+export function partedAs(f: PathShape, part: PathShape, a: number, b: number): PathShape {
+	const [whole] = lineFrames(f, [0]);
+	if (!whole) return part;
+	const long = (b - a) * whole.length;
+	const each = 1 / clamp(Math.ceil(whole.length / 0.4), 12, 400);
+	const strands = lockLines(f, Math.round(1 / each)).flatMap((places) => {
+		const own = places.filter(({ at }) => at > a - each / 2 && at < b + each / 2);
+		if (own.length < 3) return [];
+		const step = Math.ceil(own.length / STRAND_POINTS);
+		return [own.filter((_, i) => i % step === 0 || i === own.length - 1)];
+	});
+	if (strands.length === 0) return part;
+	const s = { ...part.s, locks: strands.length };
+	if (strands.length === 1) {
+		const [only] = strands;
+		const pts = only
+			.filter((_, i) => i % 4 === 0 || i === only.length - 1)
+			.map(({ p, n }): PathPoint => ({ p, n }));
+		return { ...part, pts, s };
+	}
+	const seenFrom = (places: readonly LockPlace[]) =>
+		seen(
+			places,
+			lineFrames(
+				part,
+				places.map(({ at }) => clamp((at - a) / (b - a), 0, 1)),
+			),
+		);
+	const parted = { of: part.pts.length, long, strands: strands.map(seenFrom) };
+	return { ...part, s, parted };
 }
 
 /** Lays a line of one strand on `ground`: what `drape` does. */

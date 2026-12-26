@@ -8,11 +8,11 @@
 
 import { movePicked, scalePicked, turnPicked } from "../../../../core/flow/picked.js";
 import type { FlowShape, Vec } from "../../../../core/flow/recipe.js";
+import { shapeFoot } from "../../../../core/flow/shape.js";
 import {
 	into,
 	moveShape,
 	outOf,
-	shapeFoot,
 	shapeMiddle,
 	sizeShape,
 	spinShape,

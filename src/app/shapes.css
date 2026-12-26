@@ -1648,6 +1648,10 @@
 	border-radius: 4px;
 }
 
+.vp-sample.dark {
+	background: #3b424d;
+}
+
 /* Space, or a pen's button, is held, and what a drag then does: heldView.ts. */
 [data-held="turn"],
 [data-held="turn"] * {

@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { keysFor, withKey } from "../../../../app/actions/keys.js";
 import { SKETCH } from "../../../../app/actions/sculpt.js";
-import { hexOfRgb } from "../../../../app/colourMath.js";
+import { hexOfRgb, luminance, rgbOfHexText } from "../../../../app/colourMath.js";
 import { useColourPrefs } from "../../../../app/colourPrefs.js";
 import { cx } from "../../../../app/cx.js";
 import type { IconName } from "../../../../app/icons.jsx";
@@ -108,7 +108,14 @@ export function SketchSteps({ session }: Of) {
 function PencilFace({ colour, size, strong, kind }: Pencil) {
 	const width = Math.min(12, Math.max(1.5, size / (kind === "wash" ? 8 : 2)));
 	return (
-		<svg className="vp-sample" width="46" height="24" viewBox="0 0 46 24" aria-hidden="true">
+		// A light one on dark paper, or its line would not be seen.
+		<svg
+			className={cx("vp-sample", luminance(rgbOfHexText(colour) ?? []) > 0.55 && "dark")}
+			width="46"
+			height="24"
+			viewBox="0 0 46 24"
+			aria-hidden="true"
+		>
 			<path
 				d="M8 15c4-8 9-9 12-3s7 6 10 0 5-5 8-3"
 				stroke={colour}

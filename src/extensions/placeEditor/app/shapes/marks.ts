@@ -11,7 +11,15 @@ import type { FlowShape } from "../../../../core/flow/recipe.js";
 import { gizmoCss, shownGizmos } from "../../gizmoColours.js";
 import type { ViewShot } from "../viewport/marquee.js";
 import { edgePlace, type Grip, sameGrip } from "./grips.js";
-import { drawnRing, isLined, lineThrough, type Parts, partPlaces, type Target } from "./picking.js";
+import {
+	drawnRing,
+	isLined,
+	linesOf,
+	lineThrough,
+	type Parts,
+	partPlaces,
+	type Target,
+} from "./picking.js";
 import { unit, type V3 } from "./strokes.js";
 
 /** What of a sculpture is marked. */
@@ -29,12 +37,15 @@ export interface Marked {
 	back: V3;
 	/** The shape picked in another tool, and the one under the pointer: their lines, and no marks. */
 	lines: { picked?: FlowShape; over?: FlowShape };
-	/** What an undo or a redo was of, and how much is left of its moment, 1 to 0. */
-	flash: { shapes: readonly FlowShape[]; left: number } | null;
+	/** What an undo or a redo was of, whether it is gone now, and how much is left of its moment, 1 to 0. */
+	flash: { shapes: readonly FlowShape[]; gone: boolean; left: number } | null;
 }
 
 const DARK = "rgb(11 13 17 / 0.72)";
 const EDGE = "#0b0d11";
+/** The light where something went, and where something came. */
+const GONE = "#ffb3a7";
+const CAME = "#a9d8ff";
 /** Words a mark's place on the screen takes, and the most there are: 256 points, or 64 rings and an outline's 64. */
 const PLACE = 2;
 /** Points of a line nearer on the screen than this, in pixels, are not all marked. */
@@ -73,7 +84,7 @@ export class Marks {
 		if (picked) this.drawLines(pen, [picked], 1, 2.6);
 		if (what.shape && what.target) this.drawShape(pen, what.shape, what.target, what);
 		if (what.round) this.drawRound(pen, what.round);
-		if (what.flash) this.drawLines(pen, what.flash.shapes, what.flash.left, 3.5);
+		if (what.flash) this.drawGlow(pen, what.flash);
 	}
 
 	/** Nothing to draw: gone from the view, and nothing there to press. */
@@ -206,6 +217,18 @@ export class Marks {
 		if (keep) line.n = places.length;
 		if (closed) pen.closePath();
 		this.stroke(pen, colour, wide);
+	}
+
+	/** The way through `places`, for a stroke. */
+	private trace(pen: CanvasRenderingContext2D, places: readonly V3[]): void {
+		pen.beginPath();
+		let on = false;
+		for (const p of places) {
+			const seen = this.put(p);
+			if (seen && on) pen.lineTo(this.spot[0], this.spot[1]);
+			else if (seen) pen.moveTo(this.spot[0], this.spot[1]);
+			on = seen;
+		}
 	}
 
 	/** A mark at `p` that a press finds as `grip`: round, or square where it is a corner or a ring's middle. */
@@ -352,6 +375,7 @@ export class Marks {
 		);
 	}
 
+	/** The lines of `shapes`, with no marks: a press finds those of the shape edited alone. */
 	private drawLines(
 		pen: CanvasRenderingContext2D,
 		shapes: readonly FlowShape[],
@@ -360,14 +384,30 @@ export class Marks {
 	): void {
 		pen.globalAlpha = alpha;
 		const colour = gizmoCss(shownGizmos().selection);
-		// The marks a press finds are the picked shape's alone.
-		for (const f of shapes) {
-			if (isLined(f)) this.run(pen, lineThrough(f), colour, wide, false);
-			else if (f.type === "rings")
-				f.rings.forEach((_, i) => {
-					this.run(pen, drawnRing(f, i).line, colour, wide, true);
-				});
-		}
+		for (const f of shapes) for (const line of linesOf(f)) this.run(pen, line, colour, wide, false);
+		pen.globalAlpha = 1;
+	}
+
+	/** Where what an undo was of is, or was: a soft light along it that goes out. */
+	private drawGlow(
+		pen: CanvasRenderingContext2D,
+		{ shapes, left, gone }: NonNullable<Marked["flash"]>,
+	): void {
+		const colour = gone ? GONE : CAME;
+		for (const f of shapes)
+			for (const line of linesOf(f)) {
+				this.trace(pen, line);
+				for (const [wide, dye, alpha] of [
+					[20, colour, 0.22],
+					[9, colour, 0.9],
+					[3, "#fff", 0.9],
+				] as const) {
+					pen.globalAlpha = alpha * left;
+					pen.lineWidth = wide;
+					pen.strokeStyle = dye;
+					pen.stroke();
+				}
+			}
 		pen.globalAlpha = 1;
 	}
 

@@ -26,6 +26,7 @@ import type {
 	RingsShape,
 	Vec,
 } from "../../../../core/flow/recipe.js";
+import { shapePieces } from "../../../../core/flow/shape.js";
 import { into, moveShape, outOf, shapeAxes, shapePivot } from "../../../../core/flow/transform.js";
 import { add, between, dot, length, scaled, sub, unit, type V3 } from "./strokes.js";
 
@@ -218,6 +219,7 @@ interface Drawn {
 	rings: (DrawnRing | undefined)[];
 	places?: Vec[];
 	line?: Vec[];
+	lines?: readonly (readonly Vec[])[];
 }
 const drawn = new WeakMap<FlowShape, Drawn>();
 const drawnOf = (f: FlowShape): Drawn => {
@@ -259,6 +261,45 @@ export function partPlaces(f: FlowShape): readonly Vec[] {
 			? f.rings.map((ring) => outOf(f, [ring.x, ring.y, ring.z]))
 			: [];
 	return has.places;
+}
+
+/**
+ * The lines that say where `f` is, each a run of places in the world: the
+ * line through it, its rings, or the box round what it is made of.
+ */
+export function linesOf(f: FlowShape): readonly (readonly Vec[])[] {
+	const has = drawnOf(f);
+	if (has.lines) return has.lines;
+	const round = (ring: readonly Vec[]) => [...ring, ring[0]];
+	if (isLined(f) && f.pts.length > 1) has.lines = [lineThrough(f)];
+	else if (f.type === "rings") has.lines = f.rings.map((_, i) => round(drawnRing(f, i).line));
+	else {
+		const [low, high] = [
+			[1e9, 1e9, 1e9],
+			[-1e9, -1e9, -1e9],
+		];
+		for (const { p, x, y, z, s } of shapePieces(f))
+			for (let q = 0; q < 3; q++) {
+				const r = (Math.abs(x[q]) * s[0] + Math.abs(y[q]) * s[1] + Math.abs(z[q]) * s[2]) / 2;
+				low[q] = Math.min(low[q], p[q] - r);
+				high[q] = Math.max(high[q], p[q] + r);
+			}
+		const at = (i: number, y: number): Vec => [
+			i === 0 || i === 3 ? low[0] : high[0],
+			y,
+			i < 2 ? low[2] : high[2],
+		];
+		const four = [0, 1, 2, 3];
+		has.lines =
+			low[0] > high[0]
+				? []
+				: [
+						round(four.map((i) => at(i, low[1]))),
+						round(four.map((i) => at(i, high[1]))),
+						...four.map((i) => [at(i, low[1]), at(i, high[1])]),
+					];
+	}
+	return has.lines;
 }
 
 /** Places of a line drawn between two of its points. */
@@ -579,7 +620,9 @@ export function numbersOf(f: FlowShape, at: Parts): PickedNumber[] {
 				label,
 				unit: unit_,
 				value,
-				set: (v) => withParts(f, at.parts, { point: (one) => ({ ...one, ...to(v) }) }),
+				// Set by hand, it no longer goes by what the pen said there.
+				set: (v) =>
+					withParts(f, at.parts, { point: ({ pen: _, ...one }) => ({ ...one, ...to(v) }) }),
 			});
 		put("Width", "%", (q.w ?? 1) * 100, (v) => ({ w: between(v / 100, 0.01, 10) }));
 		put("Thickness", "%", (q.thick ?? 1) * 100, (v) => ({ thick: between(v / 100, 0.05, 20) }));

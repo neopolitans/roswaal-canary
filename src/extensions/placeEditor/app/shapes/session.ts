@@ -10,7 +10,7 @@
  * over the recipes.
  */
 
-import { type Brush, sizedStyle } from "../../../../core/flow/brush.js";
+import { type Brush, restyled, sizedStyle } from "../../../../core/flow/brush.js";
 import { drapePath, type Ground, groundOf } from "../../../../core/flow/drape.js";
 import { type FlowPiece, PieceWriter } from "../../../../core/flow/pieces.js";
 import type { FlowShape, PathShape, PathStyle, Vec } from "../../../../core/flow/recipe.js";
@@ -34,6 +34,7 @@ import { rayHit } from "../viewport/geometry.js";
 import type { HandleBuilder } from "../viewport/handles.js";
 import { screenPoint, type ViewShot } from "../viewport/marquee.js";
 import type { ViewRenderer } from "../viewport/view.js";
+import { type BrushHand, brushHand } from "./brushHand.js";
 import {
 	Drawing,
 	type Eye,
@@ -43,7 +44,7 @@ import {
 	nearTo,
 	strayOf,
 } from "./drawing.js";
-import { Editing } from "./editing.js";
+import { Editing, stepsFor } from "./editing.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "./hands.js";
 import { LiveRows, rowOfShape, shapeOfRow } from "./liveRows.js";
 import { areSharp, makeSharp, type Parts, partsIn, ringAdded, withoutPicked } from "./picking.js";
@@ -55,7 +56,7 @@ import {
 	type SculptTool,
 	type Sculpture,
 } from "./sculpture.js";
-import { isStyled, type Styled } from "./settings.js";
+import { isStyled, nameOfShape, type Styled } from "./settings.js";
 import {
 	add,
 	between,
@@ -66,6 +67,7 @@ import {
 	type PenChoice,
 	scaled,
 	sub,
+	thickest,
 	unit,
 	type V3,
 	widest,
@@ -155,6 +157,10 @@ export interface ShapesState {
 	softly: boolean;
 	reach: number;
 	looping: boolean;
+	/** Every drag turns the view. */
+	looking: boolean;
+	/** A key has been pressed: they are shown on the buttons, for a hand with no mouse too. */
+	keys: boolean;
 	collide: boolean;
 	canUndo: boolean;
 	canRedo: boolean;
@@ -178,8 +184,9 @@ export interface ShapesState {
 	/** Nothing but the drawing is on the screen. */
 	bare: boolean;
 	open: Open;
-	/** The brush chosen last. */
-	brush: string | null;
+	/** The brush in hand, and how many times its own size it is drawn. */
+	brush: Brush;
+	brushSize: BrushHand["size"];
 }
 
 /** What is open over the edge: the brushes, a brush's settings, or the colours. */
@@ -188,6 +195,12 @@ export type Open = "brushes" | "studio" | "colour" | null;
 /** The most pieces a Make takes. */
 export const SHAPES_MOST = FLOW_MOST;
 
+/** How long what an undo did is said, in milliseconds. */
+const STEP_SAID = 1600;
+const plural = (name: string) => {
+	const small = name.toLowerCase();
+	return small.endsWith("s") || small === "swell" ? small : `${small}s`;
+};
 /** How often the counts are said while a hand moves, in milliseconds. */
 const SAY_EVERY = 120;
 /** How long what was made may take to be drawn before the shapes go anyway. */
@@ -252,6 +265,7 @@ export class ShapesSession {
 	constructor(
 		readonly sculpture: Sculpture,
 		private readonly host: ShapesHost,
+		readonly brushes: BrushHand = brushHand(),
 	) {
 		const { pen, fingers } = keptPen();
 		this.pen = pen;
@@ -312,6 +326,8 @@ export class ShapesSession {
 			softly: s.softly,
 			reach: s.reach,
 			looping: this.looping,
+			looking: this.hands.look,
+			keys: this.keys,
 			collide: s.collide,
 			canUndo: s.canUndo,
 			canRedo: s.canRedo,
@@ -328,7 +344,8 @@ export class ShapesSession {
 			asking: this.asking,
 			bare: this.bare,
 			open: this.open,
-			brush: this.brushed,
+			brush: this.brushes.brush,
+			brushSize: this.brushes.size,
 		};
 	}
 
@@ -518,7 +535,7 @@ export class ShapesSession {
 		if (this.drawing?.ended) this.finish();
 		this.drawing = new Drawing(
 			this.line,
-			this.sculpture.styleNow,
+			{ brush: this.brushes.brush, ...this.brushes.size },
 			() => this.pen,
 			this.follow,
 			e.pointerType === "pen",
@@ -601,8 +618,11 @@ export class ShapesSession {
 			sculpture.add(f);
 			const { pts } = f;
 			this.through = pts[pts.length >> 1].p;
+			// The brush stays in hand: what is set is the next line's.
+			sculpture.choose(-1);
 			sculpture.commit();
-			if (d.stroke.deaf && d.stroke.heard > 9 && this.pen.press && !deafSaid) {
+			this.brushes.used();
+			if (d.deaf && d.heard > 9 && this.pen.press && !deafSaid) {
 				deafSaid = true;
 				const windows = typeof navigator !== "undefined" && /Windows/.test(navigator.userAgent);
 				this.say(
@@ -617,6 +637,8 @@ export class ShapesSession {
 	// -- rubbing out: see rub.ts -----------------------------------------------------------------
 
 	private rubbing = false;
+	/** What is left of the lines rubbed at since the hand came down. */
+	private torn: FlowShape[] = [];
 
 	private rubFrom(e: HandEvent): boolean {
 		this.sculpture.commit();
@@ -635,10 +657,12 @@ export class ShapesSession {
 			const i = hit ? shapeOfRow(hit.id) : -1;
 			const f = sculpture.shapes[i];
 			if (!hit || f?.type !== "path") continue;
-			const reach = Math.max(widest(sculpture.styleNow) / 2, widest(f.s) * 0.6);
+			const reach = Math.max(widest(this.brushes.style) / 2, widest(f.s) * 0.6);
 			const left = rubbed(f, add(eye, dir, hit.t), reach);
 			if (left[0] === f) continue;
 			sculpture.swap(i, left);
+			const now = sculpture.shapes.slice(i, i + left.length);
+			this.torn = [...this.torn.filter((one) => one !== f), ...now];
 			// The rows the next ray is asked of.
 			this.build();
 		}
@@ -664,6 +688,10 @@ export class ShapesSession {
 	private release(e: HandEvent, moved: boolean): void {
 		if (this.rubbing) {
 			this.rubbing = false;
+			// Strands that part were laid as the whole line was.
+			for (const f of this.torn)
+				if (f.type === "path" && f.s.locks > 1) this.lay(this.sculpture.shapes.indexOf(f));
+			this.torn = [];
 			this.sculpture.commit();
 			return this.changed();
 		}
@@ -807,7 +835,8 @@ export class ShapesSession {
 	/** Ties the style in hand round the shape, the Model or the part that `id`'s row is of, at the height `y`. */
 	private tie(id: number, y: number): void {
 		const { sculpture, built } = this;
-		const style = sculpture.styleNow;
+		// Tied, it is where it was put: it does not lie down.
+		const style: PathStyle = { ...this.brushes.style, lie: undefined };
 		const i = shapeOfRow(id);
 		const round: Iterable<Standing> =
 			i >= 0 && built[i]
@@ -901,20 +930,30 @@ export class ShapesSession {
 		this.changed();
 	}
 
-	/** A line that lies on something laid on it anew, where what was changed is how high it lies. */
+	/** The line picked laid anew on what it lies on, where more of it was changed than its colours. */
 	private layAgain(): void {
+		const { picked: f, before, pick } = this.sculpture;
+		if (f?.type !== "path" || before?.type !== "path" || f.s === before.s) return;
+		const form = ({ c1: _, c2: __, colours: ___, across: ____, ...s }: PathStyle) =>
+			JSON.stringify(s);
+		if (form(f.s) !== form(before.s)) this.lay(pick);
+	}
+
+	/** The shape at `i`, a line that lies on something, laid there: under way. */
+	private lay(i: number): void {
 		const { sculpture } = this;
-		const { picked: f, before } = sculpture;
-		if (f?.type !== "path" || before?.type !== "path" || !f.s.lie || f.s.lie === "free") return;
-		const same = (["w1", "thick", "shape", "lie", "off"] as const).every(
-			(k) => f.s[k] === before.s[k],
-		);
-		if (same) return;
+		const f = sculpture.shapes[i];
+		if (f?.type !== "path" || !f.s.lie || f.s.lie === "free") return;
+		if (this.dirty) this.build();
 		const at = f.pts[f.pts.length >> 1].p;
 		const reach = Math.max(...f.pts.map(({ p }) => Math.hypot(...sub(p, at))));
-		const laid = drapePath(f, this.beneath(outOf(f, at), reach, sculpture.pick));
-		const pts = nearTo(laid.pts, f.pts, strayOf(f.s), into(f, this.host.look().eye));
-		sculpture.put({ ...laid, pts });
+		const laid = drapePath(f, this.beneath(outOf(f, at), reach, i));
+		const { pts, parted } = laid;
+		const near = nearTo(pts, f.pts, strayOf(f.s), into(f, this.host.look().eye));
+		sculpture.put(
+			{ ...laid, pts: near, ...(parted ? { parted: { ...parted, of: near.length } } : {}) },
+			i,
+		);
 	}
 	/** The change under way taken back. */
 	revert(): void {
@@ -926,7 +965,7 @@ export class ShapesSession {
 	styled(): Styled | null {
 		const f = this.sculpture.picked;
 		if (f) return isStyled(f) ? f : null;
-		return { ...NEXT_LINE, s: this.sculpture.style };
+		return { ...NEXT_LINE, s: this.brushes.brush.s };
 	}
 
 	/** Another style for it: a change under way, until `settle`. */
@@ -936,7 +975,10 @@ export class ShapesSession {
 		const { sculpture } = this;
 		const next = change(f);
 		if (sculpture.picked) sculpture.put(next);
-		else if (next.type === "path") sculpture.style = tidyShape(next).s;
+		else if (next.type === "path") {
+			const { s } = tidyShape(next);
+			this.brushes.change((brush) => ({ ...brush, s }));
+		}
 		this.changed();
 	}
 
@@ -948,16 +990,28 @@ export class ShapesSession {
 	tool(tool: SculptTool): void {
 		if (this.making) return;
 		this.hands.cancel();
+		this.hands.look = false;
 		this.sculpture.tool = tool;
+		if (tool === "edit") this.pickLast();
 		this.open = null;
 		this.looping = false;
 		this.editing.over(null);
 		this.changed();
 	}
 
+	/** Edit is of something: the shape drawn last, where none is picked. */
+	private pickLast(): void {
+		const { sculpture } = this;
+		if (sculpture.picked) return;
+		sculpture.choose(sculpture.shapes.length - 1);
+		sculpture.commit();
+	}
+
 	mode(mode: ArrangeMode): void {
 		this.hands.cancel();
+		this.hands.look = false;
 		this.sculpture.tool = "edit";
+		this.pickLast();
 		this.open = null;
 		this.sculpture.mode = mode;
 		this.looping = false;
@@ -965,35 +1019,64 @@ export class ShapesSession {
 		this.changed();
 	}
 
+	/** Every drag turns the view, for a pen with no key and no button: until it is put away, or a tool is taken. */
+	look(on: boolean): void {
+		this.hands.cancel();
+		this.hands.look = on;
+		this.hover(null);
+		this.tell();
+	}
+
+	keysOut(): void {
+		if (this.keys) return;
+		this.keys = true;
+		this.tell();
+	}
+	private keys = false;
+
 	loop(on: boolean): void {
 		if (on) this.tool("draw");
 		this.looping = on;
 		this.changed();
 	}
 
-	/** How wide and how thick what is in hand is: rings have no one width. */
+	/** How wide and how thick what is in hand is: of rings, the widest of those picked. */
 	private sizeNow(): { wide: number | null; thick: number | null } {
-		const f = this.styled();
-		if (!f) return { wide: null, thick: null };
-		if (f.type === "rings") return { wide: null, thick: f.s.thick };
-		const flat = ["plate", "scale", "fin"].includes(f.s.shape);
-		return { wide: Math.round(widest(f.s) * 100) / 100, thick: flat ? f.s.thick : null };
+		const { picked: f, at } = this.sculpture;
+		const to = (v: number) => Math.round(v * 100) / 100;
+		if (f?.type === "rings") {
+			const rings = at.parts.length > 0 ? at.parts.map((i) => f.rings[i]) : f.rings;
+			return { wide: to(2 * Math.max(...rings.map(({ rx }) => rx))), thick: to(f.s.thick) };
+		}
+		if (f && f.type !== "path") return { wide: null, thick: null };
+		const s = f ? f.s : this.brushes.style;
+		const flat = ["plate", "scale", "fin"].includes(s.shape) && !s.tips;
+		return { wide: to(widest(s)), thick: flat ? to(thickest(s)) : null };
 	}
 
-	/** The line in hand made so wide, or so thick: under way until `sizeSet`, and shown at its size in the view. */
+	/** What is in hand made so wide, or so thick: under way until `sizeSet`, and shown at its size in the view. */
 	setWide(v: number): void {
 		const { wide } = this.sizeNow();
-		this.sizing = v;
-		this.restyle((f) => (f.type === "path" && wide ? { ...f, s: sizedStyle(f.s, v / wide) } : f));
+		if (wide) this.resize(v / wide, 1, v);
 	}
 	setThick(v: number): void {
 		const { thick } = this.sizeNow();
-		this.sizing = v;
-		this.restyle((f) => {
-			if (!thick) return f;
-			if (f.type === "path") return { ...f, s: sizedStyle(f.s, 1, v / thick) };
-			return { ...f, s: { ...f.s, thick: v } };
-		});
+		if (thick) this.resize(1, v / thick, v);
+	}
+	private resize(width: number, thick: number, shown: number | null): void {
+		if (this.making) return;
+		const { sculpture } = this;
+		const { picked: f, at } = sculpture;
+		this.sizing = shown;
+		if (f?.type === "path") sculpture.put({ ...f, s: sizedStyle(f.s, width, thick) });
+		else if (f?.type === "rings") {
+			const all = at.parts.length === 0;
+			const rings = f.rings.map((ring, i) =>
+				all || at.parts.includes(i) ? { ...ring, rx: ring.rx * width, rz: ring.rz * width } : ring,
+			);
+			sculpture.put({ ...f, rings, s: { ...f.s, thick: f.s.thick * thick } });
+		} else if (!f) this.brushes.resize({ width, thick });
+		this.changed();
 	}
 	sizeSet(): void {
 		if (this.sizing === null) return;
@@ -1002,14 +1085,27 @@ export class ShapesSession {
 	}
 	private sizing: number | null = null;
 
-	/** Another brush: for the next line, and for the path in hand. */
-	brush({ id, s }: Pick<Brush, "id" | "s">): void {
-		this.brushed = id;
-		this.restyle((f) => (f.type === "path" ? { ...f, s: { ...s, ...lying(f.s) } } : f));
-		if (this.sculpture.picked?.type !== "path") this.sculpture.style = s;
-		this.settle();
+	/** Something done to the brushes: which is in hand, or what it is. */
+	brushed<T>(change: (brushes: BrushHand) => T): T {
+		const answer = change(this.brushes);
+		this.changed();
+		this.tell();
+		return answer;
 	}
-	private brushed: string | null = null;
+
+	/** Another brush in hand, and on the line picked: what is picked that no brush is for is let go. */
+	takeBrush(id: string): void {
+		if (this.making) return;
+		this.hands.cancel();
+		const { brushes, sculpture } = this;
+		brushes.take(id);
+		const f = sculpture.picked;
+		sculpture.commit();
+		if (f?.type === "path") sculpture.put(restyled(f, brushes.brush, brushes.size));
+		else if (f) sculpture.choose(-1);
+		this.settle();
+		this.tell();
+	}
 
 	/** Every tool put away, or brought back. */
 	setBare(on: boolean): void {
@@ -1049,16 +1145,13 @@ export class ShapesSession {
 		this.tell();
 	}
 
-	/** Every width of the path in hand times `by`: a step once the key is let go (`settle`). */
-	wider(by: number): void {
+	/** What is in hand so many times as wide, or as thick: a step once the key is let go (`settle`). */
+	wider(by: number, thicker = 1): void {
 		if (this.hands.busy || this.making) return;
-		const { sculpture } = this;
-		const s = widened(sculpture.styleNow, by);
-		const f = sculpture.picked;
-		if (f?.type === "path") sculpture.put({ ...f, s });
-		else sculpture.style = s;
-		this.changed();
-		this.say(`Width ${Math.round(widest(s) * 100) / 100}`, 1500);
+		this.resize(by, thicker, null);
+		const { wide, thick } = this.sizeNow();
+		const said = thicker === 1 ? wide && `Width ${wide}` : thick && `Thickness ${thick}`;
+		if (said) this.say(said, 1500);
 	}
 
 	addRings(): void {
@@ -1068,6 +1161,7 @@ export class ShapesSession {
 		const size = between(Math.round((far * 0.25) / 8 / 0.25) * 0.25, 0.25, 8);
 		const at = this.through ?? target;
 		const grid = this.host.grid();
+		this.sculpture.tool = "edit";
 		this.act((s) => s.add(firstRings([at[0], grid ?? at[1] - 4 * size, at[2]], size)));
 	}
 
@@ -1126,6 +1220,11 @@ export class ShapesSession {
 		return [box[0] + x, box[1] + y, box[2] + x, box[3] + y];
 	}
 
+	/** Whether a drag snaps now: Shift the other way than the snaps are. */
+	snaps(other: boolean): boolean {
+		return stepsFor(this.host, other).move > 0;
+	}
+
 	/** Other parts of the shape picked. */
 	pickParts(at: Parts): void {
 		this.sculpture.pickParts(at);
@@ -1152,18 +1251,34 @@ export class ShapesSession {
 		const was = this.sculpture.shapes;
 		if (!this.sculpture.step(which)) return;
 		const now = this.sculpture.shapes;
-		// What came, went or changed shows for a moment where it is.
-		this.editing.flash([
-			...was.filter((f) => !now.includes(f)),
-			...now.filter((f) => !was.includes(f)),
-		]);
+		this.sayStep(
+			was.filter((f) => !now.includes(f)),
+			now.filter((f) => !was.includes(f)),
+			which === "undo",
+		);
 		this.changed();
+	}
+
+	/** What a step did, where it did it and in a few words: `gone` and `come` are the shapes it took and gave. */
+	private sayStep(gone: readonly FlowShape[], come: readonly FlowShape[], back: boolean): void {
+		const more = come.length - gone.length;
+		const some = more < 0 ? gone : come;
+		const names = new Set(some.map(nameOfShape));
+		const [one] = names;
+		const count = Math.abs(more);
+		const what = count > 1 ? `${count} ${names.size > 1 ? "shapes" : plural(one)}` : one;
+		if (some.length > 0) this.editing.flash(come.length > 0 ? come : gone, come.length === 0);
+		if (more < 0) this.say(`${what} ${back ? "undone" : "taken away again"}`, STEP_SAID);
+		else if (more > 0) this.say(`${what} back`, STEP_SAID);
+		else this.say(`Change ${back ? "undone" : "made again"}`, STEP_SAID);
 	}
 
 	/** Esc: a line or a grip let go of, then Loop, then a step out of what is picked. False for none of them. */
 	letGo(): boolean {
 		if (this.hands.cancel()) return true;
 		if (this.looping) this.loop(false);
+		else if (this.hands.look) this.look(false);
+		else if (this.open) this.setOpen(null);
 		else if (this.sculpture.tool === "edit" && this.editing.out()) this.changed();
 		else return false;
 		return true;
@@ -1274,26 +1389,9 @@ export class ShapesSession {
 		if (!at) return;
 		const k = Math.hypot(...sub(eye, at)) * 0.016 * this.host.gizmoSize();
 		const { first, held } = shownGizmos();
-		const wide = Math.max(widest(this.sculpture.styleNow) / 2, k * 0.6);
+		const wide = Math.max(widest(this.brushes.style) / 2, k * 0.6);
 		built.ring(at, [...(met ? met.normal : back)], wide, k * 0.22, [...(met ? first : held)], 40);
 	}
-}
-
-/** `s` with every width times `by`, in what a width may be. */
-export function widened(s: PathStyle, by: number): PathStyle {
-	const to = (v: number) => Math.round(between(v * by, 0.05, 50) * 1000) / 1000;
-	const width = s.curves?.width?.map((q) => ({
-		...q,
-		v: to(q.v),
-		...(q.e ? { e: q.e * by } : {}),
-	}));
-	return {
-		...s,
-		w0: to(s.w0),
-		w1: to(s.w1),
-		w2: to(s.w2),
-		...(width ? { curves: { ...s.curves, width } } : {}),
-	};
 }
 
 /**
@@ -1380,9 +1478,3 @@ function standing(
 		}
 	return out;
 }
-
-/** How a line lies, which another brush does not change. */
-const lying = ({ lie, off }: PathStyle): Pick<PathStyle, "lie" | "off"> => ({
-	...(lie ? { lie } : {}),
-	...(off === undefined ? {} : { off }),
-});

@@ -73,7 +73,7 @@ const path = (test: (s: PathStyle, closed: boolean) => boolean): NumberRow["idle
 };
 
 const PATH: Look = {
-	name: "Path",
+	name: "Line",
 	ends: ["start", "end"],
 	kindKey: "shape",
 	kinds: [

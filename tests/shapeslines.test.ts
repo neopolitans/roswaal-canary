@@ -1,6 +1,7 @@
 /** Where a line goes as it is drawn, what rubbing out leaves of one, and what is picked: `extensions/placeEditor/app/shapes`. */
 
 import { describe, expect, it } from "vitest";
+import { NEW_BRUSH } from "../src/core/flow/brushFile.js";
 import { PATH_STYLE, type PathShape, type RingsShape, type Vec } from "../src/core/flow/recipe.js";
 import {
 	Drawing,
@@ -67,7 +68,7 @@ function view(wall: (x: number) => number | null) {
 	return (follow: "auto" | "on" | "off", rests = false) => {
 		const d = new Drawing(
 			host,
-			PATH_STYLE,
+			{ brush: { ...NEW_BRUSH, s: PATH_STYLE }, width: 1, thick: 1 },
 			() => PEN,
 			follow,
 			false,
@@ -129,6 +130,73 @@ describe("a line drawn over something", () => {
 		expect(near.every((z) => Math.abs(z) < 1e-6)).toBe(true);
 		const late = view((x) => (x < 0 ? null : -30))("auto").near;
 		expect(late.every((z) => Math.abs(z) < 1e-6)).toBe(true);
+	});
+});
+
+describe("a pen", () => {
+	/** A line of 40 studs a pen drew, pressed as `press` says from 0 to 1 along it. */
+	const line = (press: (t: number) => number, { pen = PEN, isPen = true, width = 1 } = {}) => {
+		let now = 0;
+		const host = {
+			look: () => ({ eye: [0, 0, 40], back: [0, 0, 1], target: [0, 0, 0], dist: 40, pitch: 0 }),
+			ray: (x: number) => [x / 40, 0, -1],
+			grid: () => null,
+			through: () => null,
+		} as unknown as LineHost;
+		const drawn = { brush: { ...NEW_BRUSH, s: PATH_STYLE }, width, thick: 1 };
+		const d = new Drawing(
+			host,
+			drawn,
+			() => pen,
+			"off",
+			isPen,
+			() => now,
+		);
+		const at = (x: number, pressure: number) =>
+			({
+				pointerType: isPen ? "pen" : "mouse",
+				pressure,
+				clientX: x,
+				clientY: 0,
+				tiltX: 0,
+				tiltY: 0,
+				timeStamp: now,
+			}) as HandEvent;
+		for (let x = 0; x <= 40; x++) {
+			now += 16;
+			d.hear(at(x, press(x / 40)));
+			d.feed();
+		}
+		d.hear(at(42, 0), true);
+		d.feed();
+		const path = d.path(true) as PathShape;
+		return { d, path, wide: path.pts.map((q) => q.w ?? 1) };
+	};
+
+	it("draws as its brush answers it: harder is wider, unless that is off", () => {
+		const { wide } = line((t) => 0.1 + 0.9 * t);
+		expect(wide[1]).toBeLessThan(0.8);
+		expect(wide.at(-2)).toBeGreaterThan(1.4);
+		const off = line((t) => t, { pen: { ...PEN, press: false } });
+		expect(new Set(off.wide).size).toBe(1);
+	});
+
+	it("is not thin where it lifts, which says nothing of how hard it was pressed", () => {
+		const { wide } = line(() => 0.8 + Math.random() * 0.01);
+		expect(wide.at(-1)).toBeCloseTo(wide[4], 1);
+	});
+
+	it.each([0, 0.5])("that says %s all the time tells nothing, and nor does a mouse", (press) => {
+		const pen = line(() => press);
+		expect(pen.d.deaf).toBe(true);
+		expect(pen.wide.every((w) => w === 1)).toBe(true);
+		const mouse = line(() => press, { isPen: false });
+		expect(mouse.d.deaf).toBe(false);
+		expect(mouse.wide.every((w) => w === 1)).toBe(true);
+	});
+
+	it("draws at the size the brush is set to", () => {
+		expect(line(() => 0.7, { width: 3 }).path.s.w1).toBeCloseTo(PATH_STYLE.w1 * 3);
 	});
 });
 

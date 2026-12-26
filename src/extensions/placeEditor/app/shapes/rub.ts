@@ -112,7 +112,7 @@ export function rubbed(f: PathShape, at: V3, reach: number): PathShape[] {
 		if (to - from < 2 || wide <= 0) return [];
 		const pts = pointsBetween(f, from, to, last);
 		if (pts.length < 2) return [];
-		const { closed: _, on: __, id: ___, ...rest } = f;
+		const { closed: _, on: __, id: ___, parted: ____, ...rest } = f;
 		const start = from < 0 ? far[from + last] - 1 : far[from];
 		return [{ ...rest, pts, s: loopStyle(f, start, far[to]) }];
 	});

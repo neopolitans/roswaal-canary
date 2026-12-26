@@ -72,7 +72,6 @@
 
 .shapes-done,
 .shapes-round,
-.shapes-small,
 .shapes-show,
 .shapes-chip,
 .shapes-tools,
@@ -161,9 +160,8 @@
 	.shapes-tool:hover:not(:disabled),
 	.shapes-chip:hover:not(:disabled),
 	.shapes-round:hover:not(:disabled),
-	.shapes-step:hover:not(:disabled),
-	.shapes-small:hover:not(:disabled) {
-		background: var(--bg-hover);
+	.shapes-step:hover:not(:disabled) {
+		background: color-mix(in srgb, var(--fg) 12%, var(--bg-panel));
 	}
 }
 
@@ -171,6 +169,46 @@
 .shapes-chip.on,
 .shapes-round.on {
 	background: color-mix(in srgb, var(--accent) 24%, var(--bg-panel));
+}
+
+.shapes-tool > canvas {
+	width: 66px;
+	height: 26px;
+}
+
+.shapes-tool > span {
+	max-width: 74px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* The key that does what a button does, small in its corner, while there is one to press. */
+.shapes-tool,
+.shapes-chip,
+.shapes-step {
+	position: relative;
+}
+
+.shapes-key {
+	position: absolute;
+	top: 2px;
+	right: 4px;
+	display: none;
+	font-family: inherit;
+	font-size: 10px;
+	line-height: 12px;
+	color: var(--fg-muted);
+	background: none;
+	border: 0;
+	padding: 0;
+}
+
+.shapes-mode--keyed .shapes-key {
+	display: block;
+}
+
+.on > .shapes-key {
+	color: var(--fg);
 }
 
 .shapes-dye {
@@ -203,52 +241,137 @@
 	white-space: nowrap;
 }
 
-/* The brushes and their settings, under the tools and out of the way of the hand. */
-.shapes-drawer {
-	display: flex;
-	flex: 0 1 auto;
-	flex-direction: column;
-	gap: 8px;
+/* The brushes, what one is made of, and the colours: under the tools and out of the way of the hand. */
+.shapes-drawer,
+.shapes-card {
 	box-sizing: border-box;
-	width: 288px;
-	min-height: 0;
-	padding: 10px;
 	background: var(--bg-panel);
 	border: 1px solid var(--border);
 	border-radius: var(--radius-md);
 	box-shadow: var(--shadow-raised);
 }
 
-.shapes-drawer > .tb {
+.shapes-drawer {
+	display: flex;
+	flex: 0 1 auto;
+	flex-direction: column;
+	gap: 8px;
+	width: 340px;
+	min-height: 0;
+	padding: 10px;
+}
+
+.shapes-drawer > header,
+.shapes-card > header {
+	display: flex;
 	flex: none;
-	min-height: 36px;
+	align-items: center;
+	gap: 6px;
+}
+
+.shapes-drawer > header > b,
+.shapes-card > header > b {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--text-md);
+}
+
+.shapes-mode .tb {
+	min-height: 32px;
+	padding: 0 10px;
 	justify-content: center;
+	background: var(--bg-input);
+	border: 1px solid transparent;
+	border-radius: var(--radius-sm);
+}
+
+.shapes-mode .tb.on {
+	background: color-mix(in srgb, var(--accent) 24%, var(--bg-panel));
+}
+
+.shapes-mode--finger .tb {
+	min-height: 44px;
+}
+
+.shapes-drawer p,
+.shapes-card p {
+	margin: 4px 0;
+	color: var(--fg-muted);
+}
+
+.shapes-find,
+.shapes-paste {
+	flex: none;
+	box-sizing: border-box;
+	width: 100%;
+	min-height: 34px;
+	padding: 4px 10px;
+	font: inherit;
+	color: var(--fg);
+	background: var(--bg-input);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.shapes-paste {
+	resize: none;
 }
 
 .shapes-sets {
 	display: flex;
 	flex: none;
-	flex-wrap: wrap;
 	gap: 4px;
+	overflow-x: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: none;
+	touch-action: pan-x;
 }
 
-.shapes-sets > button {
-	min-height: 28px;
-	padding: 2px 9px;
-	font-size: 12px;
+.shapes-sets > button,
+.shapes-groups > button,
+.shapes-choice > button {
+	flex: none;
+	min-height: 30px;
+	padding: 2px 10px;
+	white-space: nowrap;
 	background: none;
 	border: 1px solid transparent;
 	border-radius: var(--radius-sm);
 }
 
-.shapes-sets > button.on {
+.shapes-groups > button,
+.shapes-choice > button {
+	flex: 1 1 0;
+	min-width: 0;
+	padding: 2px 4px;
+}
+
+.shapes-groups,
+.shapes-choice {
+	display: flex;
+	flex: none;
+	gap: 2px;
+	padding: 2px;
 	background: var(--bg-input);
-	border-color: var(--border);
+	border-radius: var(--radius-sm);
+}
+
+.shapes-sets > button.on,
+.shapes-groups > button.on,
+.shapes-choice > button.on {
+	background: color-mix(in srgb, var(--accent) 24%, var(--bg-panel));
 }
 
 .shapes-brushes {
 	display: grid;
-	gap: 6px;
+	grid-template-columns: 1fr 1fr;
+	align-content: start;
+	gap: 8px;
 	min-height: 0;
 	overflow-y: auto;
 	overscroll-behavior: contain;
@@ -256,26 +379,215 @@
 	touch-action: pan-y;
 }
 
-.shapes-brushes > button {
+.shapes-brush {
+	position: relative;
+	border: 2px solid transparent;
+	border-radius: 8px;
+	/* Light under every brush, as many are dark. */
+	background: #dad7cd;
+}
+
+.shapes-brush.on {
+	border-color: var(--accent);
+}
+
+.shapes-mode .shapes-take {
 	display: grid;
 	gap: 2px;
-	padding: 6px 8px;
+	width: 100%;
+	padding: 4px 6px 6px;
 	text-align: left;
+	color: #1b1e24;
+	background: none;
+	border: 0;
+}
+
+.shapes-take > canvas {
+	width: 100%;
+	height: auto;
+}
+
+.shapes-take > span {
+	min-height: 18px;
+	padding-right: 32px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.shapes-mode .shapes-heart {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	display: grid;
+	place-items: center;
+	width: 36px;
+	height: 32px;
+	padding: 0;
+	color: #5c5f66;
+	background: none;
+	border: 0;
+}
+
+.shapes-heart path {
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linejoin: round;
+}
+
+.shapes-mode .shapes-heart[aria-pressed="true"] {
+	color: #b3263f;
+}
+
+.shapes-heart[aria-pressed="true"] path {
+	fill: currentColor;
+}
+
+.shapes-acts {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.shapes-acts > .tb {
+	flex: 1 0 auto;
+}
+
+.shapes-strip-box {
+	position: relative;
+}
+
+.shapes-strip-box > :is(.tb, small) {
+	position: absolute;
+	right: 6px;
+	bottom: 6px;
+}
+
+.shapes-strip-box > small {
+	color: #5c5f66;
+	pointer-events: none;
+}
+
+.shapes-try {
+	display: block;
+	width: 100%;
+	height: 110px;
+	background: #dad7cd;
+	border-radius: 8px;
+	touch-action: none;
+	cursor: crosshair;
+}
+
+.shapes-ends,
+.shapes-outline {
+	display: block;
+	width: 100%;
+	height: 150px;
+	background: #14171c;
+	border-radius: 8px;
+	touch-action: none;
+	cursor: grab;
+}
+
+/* Beside what is picked: its numbers, what can be done with it, and a ring from above. */
+.shapes-card {
+	position: absolute;
+	display: grid;
+	align-content: start;
+	gap: 8px;
+	width: 296px;
+	max-height: calc(100% - 24px);
+	padding: 10px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	pointer-events: auto;
+}
+
+.shapes-card > header {
+	cursor: move;
+	touch-action: none;
+}
+
+.shapes-numbers {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 6px;
+}
+
+.shapes-numbers > label {
+	display: grid;
+	gap: 2px;
+	min-width: 0;
+	font-size: 12px;
+	color: var(--fg-muted);
+}
+
+.shapes-numbers input {
+	box-sizing: border-box;
+	width: 100%;
+	min-width: 0;
+	height: 32px;
+	padding: 0 7px;
+	font: inherit;
+	font-size: var(--text-sm);
+	font-variant-numeric: tabular-nums;
+	color: var(--fg);
+	background: var(--bg-input);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.shapes-mode--finger .shapes-numbers input {
+	height: 44px;
+	/* Smaller, and Safari zooms the page into it. */
+	font-size: 16px;
+}
+
+.shapes-outline {
+	height: auto;
+	aspect-ratio: 1;
+}
+
+.shapes-outlines {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 6px;
+}
+
+.shapes-outlines > button {
+	display: grid;
+	place-items: center;
+	height: 38px;
+	padding: 0;
 	background: var(--bg-input);
 	border: 1px solid transparent;
 	border-radius: var(--radius-sm);
 }
 
-.shapes-brushes > button.on {
-	border-color: var(--accent);
+.shapes-outlines > button.on {
+	background: color-mix(in srgb, var(--accent) 24%, var(--bg-panel));
 }
 
-.shapes-brushes canvas {
-	max-width: 100%;
+.shapes-outlines path {
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.6;
+	stroke-linejoin: round;
 }
 
-.shapes-mode--finger .shapes-sets > button {
-	min-height: 40px;
+.shapes-card--foot {
+	right: var(--in-right);
+	bottom: calc(var(--in-bottom) + 40px);
+	left: calc(var(--in-left) + 50px);
+	width: auto;
+	max-width: 320px;
+	max-height: min(46%, 360px);
+	margin-left: auto;
 }
 
 /* The line's size, and Undo and Redo, at the other hand's edge. */
@@ -371,13 +683,20 @@
 	left: auto;
 }
 
+.shapes-step.on {
+	background: color-mix(in srgb, var(--accent) 24%, var(--bg-panel));
+}
+
+.shapes-step:not(.on) {
+	background: var(--bg-panel);
+}
+
 .shapes-step {
 	display: grid;
 	place-items: center;
 	width: 52px;
 	height: 52px;
 	padding: 0;
-	background: var(--bg-panel);
 	border: 1px solid var(--border);
 	border-radius: var(--radius-md);
 	box-shadow: var(--shadow-raised);
@@ -418,40 +737,26 @@
 	justify-content: center;
 }
 
-/* Small, and at the foot: what the hand can do, hiding it all, and the side it is on. */
-.shapes-foot {
-	position: absolute;
-	bottom: var(--in-bottom);
-	left: var(--in-left);
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	max-width: calc(100% - var(--gap) * 2);
-}
-
-.shapes-mode--left .shapes-foot {
-	right: var(--in-right);
-	left: auto;
-	flex-direction: row-reverse;
-}
-
-.shapes-small,
 .shapes-show {
 	display: grid;
 	place-items: center;
-	flex: none;
-	width: 34px;
-	height: 34px;
 	padding: 0;
 	pointer-events: auto;
 }
 
+/* What the hand can do, and what was just done, at the foot of the view. */
 .shapes-hint {
-	min-width: 0;
-	padding: 6px 10px;
+	position: absolute;
+	bottom: var(--in-bottom);
+	left: 50%;
+	box-sizing: border-box;
+	max-width: min(520px, calc(100% - 24px));
+	padding: 7px 12px;
+	text-align: center;
 	color: #e8eaed;
 	background: rgb(18 20 24 / 0.72);
 	border-radius: var(--radius-sm);
+	transform: translateX(-50%);
 }
 
 .shapes-hint.said {
@@ -483,13 +788,12 @@
 	height: 44px;
 }
 
-.shapes-mode--finger .shapes-small {
-	width: 44px;
-	height: 44px;
-}
-
 .shapes-mode--finger .shapes-side {
 	top: calc(50% - 60px);
+}
+
+.shapes-mode--finger :is(.shapes-sets, .shapes-groups, .shapes-choice, .shapes-outlines) > button {
+	min-height: 44px;
 }
 
 /* A phone: the tools along the top, by their pictures. */
@@ -548,8 +852,18 @@
 	display: none;
 }
 
+.shapes-mode--phone .shapes-tool > canvas {
+	width: 40px;
+	height: 16px;
+}
+
+.shapes-mode--phone .shapes-hint {
+	width: max-content;
+	max-width: calc(100% - 24px);
+}
+
 .shapes-mode--phone .shapes-drawer {
-	width: min(288px, calc(100vw - 12px));
+	width: min(340px, calc(100vw - 12px));
 }
 
 @media (max-width: 699px) {

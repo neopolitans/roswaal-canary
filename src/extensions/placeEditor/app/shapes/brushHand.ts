@@ -1,0 +1,358 @@
+/**
+ * The brush in hand, and those there are to take: Roswaal's own
+ * (`core/flow/brushes.ts`), and a person's, kept in this browser as a brush
+ * file. What a person changes of one stays with it until it is put back or
+ * saved, so that taking another loses nothing; so do the size each was last
+ * drawn at, the ones used last and the favourites.
+ *
+ * Nothing here knows of a page but for the storage it is given.
+ */
+
+import { type Brush, sizedStyle } from "../../../../core/flow/brush.js";
+import { OWN_BRUSHES } from "../../../../core/flow/brushes.js";
+import {
+	type AnyBrush,
+	BRUSH_LIMITS,
+	type BrushSet,
+	idFrom,
+	NEW_BRUSH,
+	plainText,
+	readBrushes,
+	writeBrushes,
+} from "../../../../core/flow/brushFile.js";
+import type { PathStyle } from "../../../../core/flow/recipe.js";
+import { between } from "./strokes.js";
+
+type Store = Pick<Storage, "getItem" | "setItem">;
+
+const KEPT = "roswaal.shapes.brushes";
+const HAND = "roswaal.shapes.hand";
+/** The brush there is before one is chosen. */
+const FIRST = "silk";
+/** Brushes remembered as used, the last first. */
+const RECENT = 12;
+/** How far a brush is sized from what it is itself. */
+const SIZES = [0.01, 100] as const;
+
+/** Lines are drawn with these. Water has tools of its own. */
+const isLine = (brush: AnyBrush): brush is Brush => !brush.kind;
+export const OWN_SETS: readonly { name: string; brushes: readonly Brush[] }[] = OWN_BRUSHES.map(
+	({ name, brushes }) => ({ name: name ?? "", brushes: brushes.filter(isLine) }),
+).filter(({ brushes }) => brushes.length > 0);
+const OWN = new Map(OWN_SETS.flatMap(({ brushes }) => brushes.map((one) => [one.id, one])));
+
+const RECENTS = "Recent";
+const LIKED = "Favourites";
+const MINE = "Mine";
+
+interface Size {
+	width: number;
+	thick: number;
+}
+const ONE: Size = { width: 1, thick: 1 };
+
+const words = (v: unknown): string[] =>
+	Array.isArray(v) ? v.filter((one) => typeof one === "string") : [];
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+export class BrushHand {
+	/** The one in hand, as it has been changed. */
+	brush: Brush;
+	private kept: AnyBrush[] = [];
+	/** Of a kind this Roswaal does not know: written back with the others. */
+	private others: BrushSet["others"];
+	private edits = new Map<string, Brush>();
+	private sizes = new Map<string, Size>();
+	private recent: string[] = [];
+	private liked: string[] = [];
+	private timer: ReturnType<typeof setTimeout> | undefined;
+
+	/** `refused`: the storage would not keep them. */
+	constructor(
+		private readonly store: Store | null,
+		private readonly refused: () => void = () => undefined,
+	) {
+		let id = FIRST;
+		try {
+			const file = store?.getItem(KEPT);
+			const { set } = file ? readBrushes(file) : {};
+			this.kept = set?.brushes ?? [];
+			this.others = set?.others;
+			const from = JSON.parse(store?.getItem(HAND) ?? "null") ?? {};
+			if (typeof from.id === "string") id = from.id;
+			this.recent = words(from.recent);
+			this.liked = words(from.liked);
+			for (const text of words(from.edits)) {
+				const [one] = readBrushes(text).set?.brushes ?? [];
+				if (one && isLine(one)) this.edits.set(one.id, one);
+			}
+			for (const [of, one] of Object.entries<Partial<Size>>(from.sizes ?? {})) {
+				const [width, thick] = [Number(one?.width), Number(one?.thick)];
+				if (width > 0 && thick > 0) this.sizes.set(of, sizeIn({ width, thick }));
+			}
+		} catch {
+			// Storage that refuses, or something else's: as they start.
+		}
+		this.brush = this.edits.get(id) ?? this.saved(id) ?? (OWN.get(FIRST) as Brush);
+	}
+
+	// -- those there are ------------------------------------------------------------------------
+
+	/** A person's own come first: one of Roswaal's saved over is theirs. */
+	saved(id: string): Brush | undefined {
+		return this.mine.find((one) => one.id === id) ?? OWN.get(id);
+	}
+	get mine(): readonly Brush[] {
+		return this.kept.filter(isLine);
+	}
+
+	/** The sets of the library, the first of them those used last. */
+	get sets(): readonly { name: string; brushes: readonly Brush[] }[] {
+		const of = (ids: readonly string[]) => ids.flatMap((id) => this.saved(id) ?? []);
+		return [
+			{ name: RECENTS, brushes: of(this.recent) },
+			{ name: LIKED, brushes: of(this.liked) },
+			...OWN_SETS.map(({ name, brushes }) => ({
+				name,
+				brushes: brushes.map((one) => this.saved(one.id) ?? one),
+			})),
+			{ name: MINE, brushes: this.mine },
+		].filter(({ brushes }) => brushes.length > 0);
+	}
+
+	/** Those whose name, set or note has `text` in it. */
+	find(text: string): readonly Brush[] {
+		const wanted = text.trim().toLowerCase();
+		const found = new Map<string, Brush>();
+		for (const { name, brushes } of this.sets)
+			for (const one of brushes) {
+				const said = [one.name, one.note ?? "", name === RECENTS || name === LIKED ? "" : name];
+				if (said.join(" ").toLowerCase().includes(wanted)) found.set(one.id, one);
+			}
+		return [...found.values()];
+	}
+
+	isLiked(id: string): boolean {
+		return this.liked.includes(id);
+	}
+	isMine(id: string): boolean {
+		return this.mine.some((one) => one.id === id);
+	}
+	/** It has been changed, and not saved. */
+	isEdited(id: string): boolean {
+		return this.edits.has(id);
+	}
+	/** As it was before a person did anything to it, or saved it, there is another to go back to. */
+	get canPutBack(): boolean {
+		const { id } = this.brush;
+		return this.isEdited(id) || (OWN.has(id) && this.isMine(id)) || this.sizes.has(id);
+	}
+
+	// -- the one in hand ------------------------------------------------------------------------
+
+	get size(): Size {
+		return this.sizes.get(this.brush.id) ?? ONE;
+	}
+	/** What a line drawn with it looks like, at the size it is drawn. */
+	get style(): PathStyle {
+		const { width, thick } = this.size;
+		return sizedStyle(this.brush.s, width, thick);
+	}
+
+	take(id: string): void {
+		this.brush = this.edits.get(id) ?? this.saved(id) ?? this.brush;
+		this.keep();
+	}
+
+	change(to: (brush: Brush) => Brush): void {
+		const { id } = this.brush;
+		this.brush = { ...to(this.brush), id };
+		if (same(this.brush, this.saved(id))) this.edits.delete(id);
+		else this.edits.set(id, this.brush);
+		this.keep();
+	}
+
+	/** Drawn so many times as wide, and as thick, as it is now. */
+	resize({ width = 1, thick = 1 }: Partial<Size>): void {
+		const { size } = this;
+		const next = sizeIn({ width: size.width * width, thick: size.thick * thick });
+		if (same(next, ONE)) this.sizes.delete(this.brush.id);
+		else this.sizes.set(this.brush.id, next);
+		this.keep();
+	}
+
+	/** A line has been drawn with it. */
+	used(): void {
+		const { id } = this.brush;
+		if (this.recent[0] === id) return;
+		this.recent = [id, ...this.recent.filter((one) => one !== id)].slice(0, RECENT);
+		this.keep();
+	}
+
+	like(id: string): void {
+		this.liked = this.isLiked(id) ? this.liked.filter((one) => one !== id) : [id, ...this.liked];
+		this.keep();
+	}
+
+	/** As Roswaal has it, or as it was saved. */
+	putBack(): void {
+		const { id } = this.brush;
+		// Nothing left to undo of a saved one but that it was saved over Roswaal's.
+		if (!this.edits.delete(id) && !this.sizes.has(id) && OWN.has(id)) this.drop(id);
+		this.sizes.delete(id);
+		this.brush = this.saved(id) ?? this.brush;
+		this.keep();
+	}
+
+	// -- a person's own ---------------------------------------------------------------------------
+
+	/** What it now is, in place of what was saved. */
+	saveOver(): void {
+		const { brush } = this;
+		const i = this.kept.findIndex((one) => one.id === brush.id);
+		this.kept = i < 0 ? [...this.kept, brush] : this.kept.map((one, k) => (k === i ? brush : one));
+		this.edits.delete(brush.id);
+		this.keepOwn();
+	}
+
+	/** Kept as another, and taken: the one in hand at the size it is drawn, or a line's style. Answers its name. */
+	saveNew(line?: PathStyle): string {
+		const { brush } = this;
+		const name = this.freeName(line ? "My Brush" : brush.name);
+		const s = line ?? this.style;
+		const from = line ? { ...NEW_BRUSH, pen: brush.pen, steady: brush.steady } : brush;
+		if (!line) this.edits.delete(brush.id);
+		// By way of a file, so that it is what it will be when the page is next opened.
+		const text = writeBrushes({ brushes: [{ ...from, s, name, id: this.freeId(name) }] });
+		const [made] = readBrushes(text).set?.brushes ?? [];
+		if (!made || !isLine(made)) return "";
+		this.kept = [...this.kept, made];
+		this.brush = made;
+		this.keepOwn();
+		return made.name;
+	}
+
+	rename(to: string): void {
+		const name = plainText(to, BRUSH_LIMITS.name);
+		const { id } = this.brush;
+		if (!name || !this.isMine(id)) return;
+		this.kept = this.kept.map((one) => (one.id === id ? { ...one, name } : one));
+		this.brush = { ...this.brush, name };
+		const edited = this.edits.get(id);
+		if (edited) this.edits.set(id, { ...edited, name });
+		this.keepOwn();
+	}
+
+	/** The one in hand is thrown away, and the first is in hand. */
+	remove(): void {
+		const { id } = this.brush;
+		this.drop(id);
+		this.edits.delete(id);
+		this.sizes.delete(id);
+		if (!OWN.has(id)) {
+			this.recent = this.recent.filter((one) => one !== id);
+			this.liked = this.liked.filter((one) => one !== id);
+		}
+		this.brush = this.saved(id) ?? (OWN.get(FIRST) as Brush);
+		this.keepOwn();
+	}
+	private drop(id: string): void {
+		this.kept = this.kept.filter((one) => one.id !== id);
+		this.keepOwn();
+	}
+
+	/** The brushes of files, or of text pasted, added to a person's own. Answers how many, and what there is to say of them. */
+	add(texts: readonly string[]): { added: number; said: string } {
+		let added = 0;
+		let problem = "";
+		for (const text of texts) {
+			const read = readBrushes(text);
+			if (!read.set) {
+				problem = `${read.problem}.`;
+				continue;
+			}
+			for (const one of read.set.brushes) {
+				const taken = OWN.has(one.id) || this.kept.some(({ id }) => id === one.id);
+				const name = taken ? this.freeName(one.name) : one.name;
+				this.kept = [...this.kept, { ...one, name, id: taken ? this.freeId(name) : one.id }];
+				added++;
+			}
+			if (read.set.others) this.others = [...(this.others ?? []), ...read.set.others];
+			if (read.notes.length > 0) problem = `${read.notes[0]}.`;
+		}
+		if (added > 0) this.keepOwn();
+		const how = added === 1 ? "1 brush" : `${added} brushes`;
+		return { added, said: added > 0 ? `${how} added under Mine. ${problem}`.trim() : problem };
+	}
+
+	/** The one in hand as a file, at the size it is drawn. */
+	get text(): string {
+		return writeBrushes({ brushes: [{ ...this.brush, s: this.style }] });
+	}
+
+	private freeName(name: string): string {
+		const taken = new Set([...OWN.values(), ...this.kept].map((one) => one.name));
+		const plain = name.replace(/ \d+$/, "");
+		let free = name;
+		for (let n = 2; taken.has(free); n++) free = `${plain} ${n}`;
+		return free;
+	}
+	private freeId(name: string): string {
+		const id = idFrom(name);
+		let free = id;
+		for (let n = 2; OWN.has(free) || this.kept.some((one) => one.id === free); n++)
+			free = `${id}-${n}`;
+		return free;
+	}
+
+	// -- kept ---------------------------------------------------------------------------------------
+
+	private keepOwn(): void {
+		this.write(KEPT, writeBrushes({ brushes: this.kept, others: this.others }));
+		this.keep();
+	}
+
+	/** Which is in hand and what of it is changed: a moment later, as a slider moves. */
+	private keep(): void {
+		this.timer ??= setTimeout(() => this.writeHand(), 300);
+	}
+	writeHand(): void {
+		clearTimeout(this.timer);
+		this.timer = undefined;
+		const { recent, liked } = this;
+		const edits = [...this.edits.values()].map((one) => writeBrushes({ brushes: [one] }));
+		const sizes = Object.fromEntries(this.sizes);
+		this.write(HAND, JSON.stringify({ id: this.brush.id, recent, liked, edits, sizes }));
+	}
+	private write(key: string, text: string): void {
+		try {
+			this.store?.setItem(key, text);
+		} catch {
+			this.refused();
+		}
+	}
+}
+
+const sizeIn = ({ width, thick }: Size): Size => ({
+	width: Math.round(between(width, ...SIZES) * 1e4) / 1e4,
+	thick: Math.round(between(thick, ...SIZES) * 1e4) / 1e4,
+});
+
+let hand: BrushHand | null = null;
+/** The one hand of the page, whatever place is drawn in. */
+export function brushHand(): BrushHand {
+	if (hand) return hand;
+	let store: Store | null = null;
+	try {
+		store = localStorage;
+	} catch {
+		// Storage that refuses: they last as long as the page.
+	}
+	hand = new BrushHand(store, () => refusal?.());
+	return hand;
+}
+let refusal: (() => void) | null = null;
+/** Heard where the storage would not keep the brushes. */
+export function onBrushesRefused(heard: (() => void) | null): void {
+	refusal = heard;
+}

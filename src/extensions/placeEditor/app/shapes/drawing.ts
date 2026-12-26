@@ -38,6 +38,7 @@ import {
 	sub,
 	unit,
 	type V3,
+	widest,
 } from "./strokes.js";
 
 /** Where a ray meets something: how many of its own lengths along it, the way the face there looks, and whose row it is. */
@@ -90,8 +91,8 @@ const GROUND_REACH = 4000;
 /** Down this steeply with nothing under the pen, a line lies flat; and on Isolate's grid from less. */
 const STEEP = 1.1;
 const STEEP_GRID = 0.6;
-/** A step this deep is followed whatever it is: a stair's, a rail's. In studs, and as a share of how far off it is. */
-const STEP = { studs: 1.5, share: 0.02 };
+/** A step this deep is followed whatever it is: a stair's, or from a rail to the floor behind it. In studs, and as a share of how far off it is. */
+const STEP = { studs: 2, share: 0.12 };
 /** How much further a face is taken to go than it did, and the steepest one is taken to be. */
 const SLOPE = 1.6;
 const EDGE_ON = 0.12;
@@ -319,9 +320,33 @@ export class Drawing {
 			closed = pts.length > 4 && closes(pts, host.screen);
 			if (closed) pts = joinEnds(pts);
 		}
-		pts = thinned(pts);
+		pts = thinned(nearTo(pts, raw, widest(s) + 1));
 		return { type: "path", pts, face: free.face, s, ...(closed ? { closed: true } : {}) };
 	}
+}
+
+/**
+ * `pts` without those further than `most` from the line the hand drew. Among
+ * rails and round a floor's edge, the ground has sides enough for a line laid
+ * on it to be thrown off its way.
+ */
+export function nearTo(
+	pts: PathPoint[],
+	raw: readonly PathPoint[],
+	most: number,
+): PathPoint[] {
+	const off = (p: V3) => {
+		let least = Number.POSITIVE_INFINITY;
+		for (let i = 1; i < raw.length && least > most; i++) {
+			const [a, b] = [raw[i - 1].p, raw[i].p];
+			const way = sub(b, a);
+			const k = Math.min(1, Math.max(0, dot(sub(p, a), way) / (dot(way, way) || 1)));
+			least = Math.min(least, length(sub(p, add(a, way, k))));
+		}
+		return least;
+	};
+	const kept = pts.filter(({ p }) => off(p) <= most);
+	return kept.length > 2 ? kept : pts;
 }
 
 /** No more points than a recipe takes: evenly fewer, its ends and its corners kept. */

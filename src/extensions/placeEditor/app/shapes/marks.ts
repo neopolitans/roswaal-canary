@@ -35,6 +35,8 @@ const DARK = "rgb(11 13 17 / 0.72)";
 const EDGE = "#0b0d11";
 /** Words a mark's place on the screen takes, and the most there are: 256 points, or 64 rings and an outline's 64. */
 const PLACE = 2;
+/** Points of a line nearer on the screen than this, in pixels, are not all marked. */
+const APART = 15;
 const MOST = 640;
 
 export class Marks {
@@ -228,9 +230,16 @@ export class Marks {
 		const is = (grip: Grip) => hot !== null && hot.kind === grip.kind && sameGrip(hot, grip);
 		if (isLined(f)) {
 			this.run(pen, lineThrough(f), own, 2.2, false, true);
+			const last = f.pts.length - 1;
+			let [lx, ly] = [Number.NaN, Number.NaN];
 			partPlaces(f).forEach((p, i) => {
 				const grip: Grip = { kind: "mark", mark: { k: "point", i } };
 				const on = at.parts.includes(i);
+				// Too near the last one to be told from it, or pressed: there from nearer.
+				if (!this.put(p)) return;
+				const [x, y] = this.spot;
+				if (!on && i > 0 && i < last && Math.hypot(x - lx, y - ly) < APART) return;
+				[lx, ly] = [x, y];
 				const q = f.pts[i];
 				this.mark(pen, p, grip, {
 					colour: own,

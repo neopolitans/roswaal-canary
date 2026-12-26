@@ -768,6 +768,7 @@ export class ShapesSession {
 	mode(mode: ArrangeMode): void {
 		this.hands.cancel();
 		this.sculpture.tool = "edit";
+		this.open = null;
 		this.sculpture.mode = mode;
 		this.looping = false;
 		this.editing.over(null);

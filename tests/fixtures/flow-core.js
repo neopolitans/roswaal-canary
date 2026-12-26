@@ -101,8 +101,10 @@ function strands(f){
  if(f.pts.length<2)return all;
  const ends=L=>loop?[...L,L[0]]:L,sharp=f.pts.map(q=>!!q.sharp),base=even(f.pts.map(q=>q.p),sharp,loop),press=ends(f.pts.map(q=>q.w??1)),leans=ends(f.pts.map(q=>q.t??0));
  if(base.L<.2)return all;
+ // where along the line is among its points: at one of them, what that has is had whole
+ const spot=g=>g>=1?1:base.at(g).t;
  if(loop)for(const k of['width','tip','thick'])if(V[k])V[k]=met(V[k]);
- const wide=loop?[o.w0,o.w1,o.w1*.92+o.w0*.08,o.w0]:[o.w0,o.w1,o.w1*.92+o.w2*.08,o.w2],W=(s,g,luck)=>Math.max(.06,(V.width?valueAt(V.width,s,luck):ease(wide,s))*ease(press,g));
+ const wide=loop?[o.w0,o.w1,o.w1*.92+o.w0*.08,o.w0]:[o.w0,o.w1,o.w1*.92+o.w2*.08,o.w2],W=(s,g,luck)=>Math.max(.06,(V.width?valueAt(V.width,s,luck):ease(wide,s))*ease(press,spot(g)));
  // round a loop the twist comes to whole turns, a quarter for a square rope, so that its end is as its start
  const wind=(s,luck)=>V.twist?valueAt(V.twist,s,luck):o.twist*(o.wavy?Math.sin(s*9)*.35:s),whole=shape==='rope'?90:360,over=loop?wind(1,.5)-wind(0,.5):0,mend=loop?Math.round(over/whole)*whole-over:0;
  // a frame carried along the line, so nothing spins that was not asked to; what a loop is left with is spread along it
@@ -140,7 +142,7 @@ function strands(f){
     const s=(at0[i]+at0[i+1])/2,g=s*short,z=R>1?z0*4096+i:k*cnt+i,D=sub(J[i+1],J[i]),l=len(D);if(l<1e-4){S.push(null);continue}
     const T=mul(D,1/l);let N=frameAt(g);N=unit(sub(N,mul(T,dot(N,T))));
     N=turn(N,T,(wind(s,rnd(z,31))+mend*s+(K>1?j*30:0))*rad);
-    S.push({s,l,T,N,X:unit(cross(T,N)),tip:((V.tip?valueAt(V.tip,s,rnd(z,32)):o.tip)+ease(leans,g)*35)*rad,
+    S.push({s,l,T,N,X:unit(cross(T,N)),tip:((V.tip?valueAt(V.tip,s,rnd(z,32)):o.tip)+ease(leans,spot(g))*35)*rad,
      w:W(s,g,rnd(z,33))*part,th:V.thick?Math.max(.05,valueAt(V.thick,s,rnd(z,34))):o.thick})}
    // Across a joint the edge runs half way between the two pieces' own. It reaches out to where their sides would cross
    // on the outside of a bend, though never far, and on the inside stops before the edge would turn back on itself.

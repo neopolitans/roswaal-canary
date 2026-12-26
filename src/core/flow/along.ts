@@ -218,6 +218,14 @@ export class Line {
 		}
 	}
 
+	/** How far along it is what is `t` of the way through the points it is drawn from: `through` the other way round. */
+	shareOf(t: number): number {
+		const x = clamp(t, 0, 1) * this.n;
+		const i = Math.min(this.n - 1, Math.floor(x));
+		const from = this.far[i];
+		return (from + (this.far[i + 1] - from) * (x - i)) / (this.length || 1);
+	}
+
 	/** The point `s` of the way along, 0 to 1, into `out` at `o`. */
 	at(s: number, out: Float64Array, o: number): void {
 		const { far, points } = this;

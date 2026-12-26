@@ -109,6 +109,11 @@ describe("the geometry, against the script it came from", () => {
 		const smooth = <F extends FlowShape>(f: F): F => {
 			for (const one of f.type === "path" ? f.pts : f.type === "rings" ? f.rings : [])
 				one.sharp = undefined;
+			// What a point had of its own went by even steps along the line then, not by where it is.
+			for (const one of f.type === "path" ? f.pts : []) {
+				one.w = undefined;
+				one.t = undefined;
+			}
 			return f;
 		};
 		let most = 0;

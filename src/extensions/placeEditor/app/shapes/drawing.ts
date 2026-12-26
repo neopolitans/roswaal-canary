@@ -318,9 +318,23 @@ export class Drawing extends Held {
 		return this.isPen && this.low === this.high && (this.high === 0 || this.high === 0.5);
 	}
 
+	/** It has all the pieces one shape has: the hand goes on, and it does not. */
+	full = false;
+	/** The last of it taken away again, a little at a time, and nothing more heard. False once there is no more to take. */
+	shorter(): boolean {
+		this.full = true;
+		this.queued = 0;
+		const { raw } = this;
+		if (raw.length < 4) return false;
+		raw.length = Math.floor(raw.length * 0.96);
+		this.at = raw[raw.length - 1].p;
+		this.laid = null;
+		return true;
+	}
+
 	/** One more place of the hand. `lifted`: where it let go, whose pressure is none. */
 	hear(e: HandEvent, lifted = false): void {
-		if (!this.goesOn(e, lifted)) return;
+		if (this.full || !this.goesOn(e, lifted)) return;
 		const o = this.queued * SAMPLE;
 		if (o + SAMPLE > this.queue.length) {
 			const more = new Float64Array(this.queue.length * 2);
@@ -527,7 +541,7 @@ export class Drawing extends Held {
 		return (way) => this.roundIt(found, way);
 	}
 	override get resting(): boolean {
-		return super.resting && !this.wound;
+		return super.resting && !this.wound && !this.full;
 	}
 
 	/** The flat the hand is on now: that of the face it follows, or its own in the air. Null before it is on any. */

@@ -45,7 +45,7 @@ import {
 } from "./ShapesMode.jsx";
 import { PenSettings, ShapesPanel } from "./ShapesPanel.jsx";
 import { SizeNumber, type SizeOf } from "./SizeNumber.jsx";
-import { SHAPES_MOST, type ShapesSession, type ShapesState } from "./session.js";
+import type { ShapesSession, ShapesState } from "./session.js";
 import { colourKeys, colourStops, nameOfShape, withColours } from "./settings.js";
 import { ACROSS, THICKS, WIDTHS } from "./sizes.js";
 import { isWater } from "./water.js";
@@ -550,20 +550,15 @@ function EditRow({
 
 /** There only while something is not in the place yet. */
 function Done({ session, state }: Of & { state: ShapesState }) {
-	const { waits, making, count, shapes } = state;
+	const { waits, making, shapes } = state;
 	if (!waits && !making) return null;
-	const full = count > SHAPES_MOST;
 	const what = shapes.length === 1 ? "the shape" : `the ${shapes.length} shapes`;
 	return (
 		<button
 			type="button"
 			className="vp-chip vp-done"
-			title={
-				full
-					? `That is ${count.toLocaleString("en-GB")} pieces. ${SHAPES_MOST.toLocaleString("en-GB")} is the most`
-					: `Put ${what} in the place, and go back to Build (Enter)`
-			}
-			disabled={making || full}
+			title={`Put ${what} in the place, and go back to Build (Enter)`}
+			disabled={making}
 			onClick={() => void session.make()}
 		>
 			<Icon name="check" size={18} />
@@ -573,15 +568,13 @@ function Done({ session, state }: Of & { state: ShapesState }) {
 	);
 }
 
-/** Over the bar: what was just said, and how many pieces are too many. */
+/** Over the bar: what was just said. */
 export function SculptSaid({ session }: Of) {
-	const { said, count } = useSession(session);
-	const over = count > SHAPES_MOST;
-	if (!said && !over) return null;
+	const { said } = useSession(session);
+	if (!said) return null;
 	return (
 		<div className="vp-mode-said" role="status">
-			{said ??
-				`${count.toLocaleString("en-GB")} pieces. ${SHAPES_MOST.toLocaleString("en-GB")} is the most.`}
+			{said}
 		</div>
 	);
 }

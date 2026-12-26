@@ -5,8 +5,9 @@
  * is, SmoothPlastic as the parts made of them are. Either renderer lights them, shadows them
  * and culls them as it does parts.
  *
- * There is room from the start for as many as one Make takes, so a hand that
- * moves writes rows where they are and the scene is never given again for it.
+ * There is room from the start for a good many, so a hand that moves writes
+ * rows where they are and the scene is not given again for it. Where there are
+ * more, it is given once with twice the room, and so on: `short` says so.
  * The rows not in use have no size and lie far under the place, in chunks of
  * their own that no camera and no light sees. Those of clear shapes are among
  * the see-through parts, which a renderer sorts one by one: there is room for
@@ -31,7 +32,7 @@ import type { Touched } from "../viewport/rowMoves.js";
  */
 const FIRST_ID = 0xfffffffd;
 /** Shapes told from each other by id; those past them share the last's. */
-const SHAPES = 512;
+const SHAPES = 4096;
 const IDS: ReadonlySet<number> = new Set(Array.from({ length: SHAPES }, (_, i) => FIRST_ID - i));
 /** Which shape a row of `id` is of. */
 export const shapeOfRow = (id: number): number => FIRST_ID - id;
@@ -40,7 +41,7 @@ export const rowOfShape = (shape: number): number => FIRST_ID - Math.min(shape, 
 const LOOK = 1;
 /** By a piece's form: block, wedge, cylinder, ball. */
 export const LIVE_KINDS = ["block", "wedge", "cylinder", "ball"] as const;
-/** Rows there is room for, of each kind; and of clear ones as the first of them come. */
+/** Rows there is room for at first, of each kind; and of clear ones as the first of them come. */
 export const LIVE_ROOM = 4096;
 const CLEAR_ROOM = 512;
 /** Lists of rows: one to a kind, and one more for its clear ones. */
@@ -67,18 +68,23 @@ export class LiveRows {
 	private readonly used = new Int32Array(LISTS);
 	private starts = new Int32Array(LISTS * 16);
 	private readonly at = new Int32Array(LISTS);
-	/** Rows of clear shapes that had no room in the last `write`: these rows are to be made again with `clearRoomFor` them. */
+	/** Rows that had no room in the last `write`: these are to be made again with `more`. */
 	short = 0;
+	private readonly shorts = new Int32Array(LISTS);
 
 	constructor(
 		readonly base: PlaceScene,
-		readonly room: number = LIVE_ROOM,
-		readonly clearRoom = 0,
+		/** Rows there is room for, of each kind, or of every one alike; and of each kind's clear ones. */
+		room: number | readonly number[] = LIVE_ROOM,
+		clearRoom: number | readonly number[] = 0,
 	) {
+		const rooms = (of: number | readonly number[]) =>
+			LIVE_KINDS.map((_, k) => (typeof of === "number" ? of : of[k]));
 		const kinds = { ...base.kinds };
 		const translucent = { ...base.translucent };
-		const added = (from: PlaceScene["kinds"], to: PlaceScene["kinds"], room: number) =>
-			LIVE_KINDS.map((kind) => {
+		const added = (from: PlaceScene["kinds"], to: PlaceScene["kinds"], rooms: number[]) =>
+			LIVE_KINDS.map((kind, k) => {
+				const room = rooms[k];
 				const own = from[kind];
 				const start = own.count * SCENE_STRIDE;
 				const data = new Float32Array(start + room * SCENE_STRIDE);
@@ -96,8 +102,8 @@ export class LiveRows {
 				return { data, words, first: own.count, room };
 			});
 		this.rows = [
-			...added(base.kinds, kinds, room),
-			...added(base.translucent, translucent, clearRoom),
+			...added(base.kinds, kinds, rooms(room)),
+			...added(base.translucent, translucent, rooms(clearRoom)),
 		];
 		this.scene = { ...base, kinds, translucent };
 		const own = (lists: LiveRows["rows"]) => {
@@ -116,11 +122,15 @@ export class LiveRows {
 		};
 	}
 
-	/** Room for as many more clear rows as the last `write` had none for. */
-	get clearRoomFor(): number {
-		let room = Math.max(CLEAR_ROOM, this.clearRoom);
-		while (room < this.clearRoom + this.short) room *= 2;
-		return Math.min(LIVE_ROOM, room);
+	/** Rows over `base` with room for as many more as the last `write` had none for. */
+	more(base = this.base): LiveRows {
+		const rooms = this.rows.map(({ room: had }, k) => {
+			const short = this.shorts[k];
+			let room = short > 0 ? Math.max(had, k < CLEAR ? LIVE_ROOM : CLEAR_ROOM) : had;
+			while (room < had + short) room *= 2;
+			return room;
+		});
+		return new LiveRows(base, rooms.slice(0, CLEAR), rooms.slice(CLEAR));
 	}
 
 	/**
@@ -137,8 +147,8 @@ export class LiveRows {
 		}
 		const { starts } = this;
 		for (let k = 0; k < LISTS; k++) at[k] = from > 0 ? starts[from * LISTS + k] : 0;
-		let left = 0;
 		this.short = 0;
+		this.shorts.fill(0);
 		for (let s = from; s < shapes.length; s++) {
 			for (let k = 0; k < LISTS; k++) starts[s * LISTS + k] = at[k];
 			const through = clear[s] ?? 0;
@@ -148,8 +158,8 @@ export class LiveRows {
 			for (let i = 0; i < count; i++) {
 				const k = (kinds[i] & FORM) + (through > 0 ? CLEAR : 0);
 				if (at[k] >= rows[k].room) {
-					left++;
-					if (through > 0) this.short++;
+					this.short++;
+					this.shorts[k]++;
 					continue;
 				}
 				const to = rows[k];
@@ -188,7 +198,7 @@ export class LiveRows {
 				was[1] = rows[k].first + (last > first ? end : first);
 			} else touched[kind] = [rows[k].first + first, rows[k].first + (last > first ? end : first)];
 		}
-		return left;
+		return this.short;
 	}
 
 	/**

@@ -1117,6 +1117,9 @@ const TURN = Math.PI * 2;
 const DEEP_TRIES = 90;
 const sameCamera = ({ eye, at }: Camera): string => [...eye, ...at].join();
 
+/** The places whose shapes, drawn and not in them yet, were said to be there since the page was opened. */
+const keptSaid = new Set<string>();
+
 export class ViewportController {
 	/** The place's Terrain, meshed off the page and handed to the view: see terrain.ts. */
 	private readonly terrain = new TerrainLoader(
@@ -4026,6 +4029,17 @@ export class ViewportController {
 	hasShapes(): boolean {
 		return hasSculpture(this.shapesOf());
 	}
+	/** Those are said to be there: as they are left, and once as the place is opened with some from before. */
+	private sayKept(title: string): void {
+		if (!this.hasShapes()) return;
+		keptSaid.add(this.shapesOf());
+		showToast({
+			title,
+			detail: "They are not in the place yet. Press to go on with them.",
+			icon: "shapes",
+			onClick: () => !this.away && !this.state.shaping && this.act("shapes"),
+		});
+	}
 	private shapesOf(): string {
 		return `${this.placeProject}|${this.placeFile}`;
 	}
@@ -4207,13 +4221,7 @@ export class ViewportController {
 			over: (drawn) => {
 				this.endShapes();
 				this.sayMade();
-				if (this.hasShapes())
-					showToast({
-						title: "Your shapes are waiting",
-						detail: "They are not in the place yet. Press to open them.",
-						icon: "shapes",
-						onClick: () => !this.away && this.act("shapes"),
-					});
+				this.sayKept("Your shapes are kept");
 				// Nothing of the place was shown, and what was is put away.
 				if (this.isolation?.bare && this.isolation.roots.length === 0) this.showWhole();
 				else if (!drawn && this.view && this.place) this.view.setScene(this.place);
@@ -5776,7 +5784,8 @@ export class ViewportController {
 		this.showSketch(view);
 		if (this.sketchOut) this.startSketch();
 		if (this.shapesOut) this.startShapes();
-		else this.state.shaping?.placeDrawn();
+		else if (this.state.shaping) this.state.shaping.placeDrawn();
+		else if (!keptSaid.has(this.shapesOf())) this.sayKept("Shapes from last time are here");
 		this.tally.begin();
 		// The view's shaders first, then the place's assets: compiled while 122
 		// assets decoded, an A12X iPad froze at 72 of them on a start after an

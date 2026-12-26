@@ -14,6 +14,7 @@ import { hangPath } from "../../../../core/flow/above.js";
 import { type Brush, restyled, sizedStyle } from "../../../../core/flow/brush.js";
 import { type AnyBrush, NEW_BRUSH } from "../../../../core/flow/brushFile.js";
 import { drapePath, type Ground, groundOf, grounds } from "../../../../core/flow/drape.js";
+import { countPieces, SHAPE_MOST, withinMost } from "../../../../core/flow/most.js";
 import { type FlowPiece, PieceWriter } from "../../../../core/flow/pieces.js";
 import type {
 	FlowShape,
@@ -44,10 +45,10 @@ import {
 	tiedOn,
 	type Way,
 } from "../../../../core/flow/wind.js";
-import { FLOW_MOST } from "../../../../core/rbx/instanceFlow.js";
 import { sceneBox } from "../../core/isolate.js";
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
 import { shownGizmos } from "../../gizmoColours.js";
+import { lowMemory, touchScreen } from "../../touch.js";
 import { rayHit } from "../viewport/geometry.js";
 import type { HandleBuilder } from "../viewport/handles.js";
 import { screenPoint, type ViewShot } from "../viewport/marquee.js";
@@ -235,6 +236,8 @@ export interface ShapesState {
 	follow: Follow;
 	/** Pieces there are, and those of the shape picked. */
 	count: number;
+	/** They are more than this device bears with ease. */
+	much: boolean;
 	pickCount: number;
 	/** A pen has been seen, what of it is used, and whether fingers draw beside it. */
 	penSeen: boolean;
@@ -277,8 +280,10 @@ export interface TidyState {
 /** What is open over the edge: the brushes, a brush's settings, the colours, or what of the pen is used. */
 export type Open = "brushes" | "studio" | "colour" | "pen" | null;
 
-/** The most pieces a Make takes. */
-export const SHAPES_MOST = FLOW_MOST;
+/** Pieces, all told, that a device shows and makes with no wait to speak of. More are only that: nothing is refused for it. */
+const MUCH = { small: 12_000, large: 40_000 };
+/** A line with this much of what one shape has is not gone on with: the next is a line of its own. */
+const FULL = 0.9;
 
 /** How long what an undo did is said, in milliseconds. */
 const STEP_SAID = 1600;
@@ -419,8 +424,10 @@ export class ShapesSession {
 	};
 	getState = (): ShapesState => this.state;
 
+	private readonly small = touchScreen() || lowMemory();
 	private stateNow(): ShapesState {
 		const { sculpture: s } = this;
+		const count = this.built.reduce((n, { pieces }) => n + pieces.wanted, 0);
 		return {
 			tool: s.tool,
 			mode: s.mode,
@@ -439,7 +446,8 @@ export class ShapesSession {
 			canRedo: s.canRedo,
 			...this.sizeNow(),
 			follow: this.follow,
-			count: this.built.reduce((n, { pieces }) => n + pieces.wanted, 0),
+			count,
+			much: count > (this.small ? MUCH.small : MUCH.large),
 			pickCount: this.built[s.pick]?.pieces.wanted ?? 0,
 			penSeen: this.hands.pen,
 			pen: this.pen,
@@ -496,10 +504,8 @@ export class ShapesSession {
 		if (this.drawing?.feed()) this.dirty = true;
 		this.restSoon();
 		if (this.dirty && this.drawing) {
-			const { clean } = this.drawing;
-			const next = clean ? clean.path(this.cleanLaid) : this.drawing.path();
-			if (this.goesOn) this.putOn(next, this.drawing instanceof Drawing && this.drawing.isRound);
-			else this.live = next && tidyShape(next);
+			this.follows(this.drawing);
+			this.goesNoFurther(this.drawing);
 		}
 		if (this.dirty) this.goAlong();
 		if (this.dirty) this.build();
@@ -536,6 +542,25 @@ export class ShapesSession {
 			this.moved = false;
 			this.host.settled();
 		}
+	}
+
+	/** The line under way as the hand has it now. */
+	private follows(d: Held): void {
+		const next = d.clean ? d.clean.path(this.cleanLaid) : d.path();
+		if (this.goesOn) this.putOn(next, d instanceof Drawing && d.isRound);
+		else this.live = next && tidyShape(next);
+	}
+	/** One that has all the pieces one shape has stays as it was drawn up to there, and says so. */
+	private goesNoFurther(d: Held): void {
+		if (!(d instanceof Drawing) || d.clean || d.full) return;
+		const whole = () => {
+			const f = this.goesOn ? this.sculpture.shapes[this.goesOn.at] : this.live;
+			return !f || withinMost(f) === f;
+		};
+		if (whole()) return;
+		do this.follows(d);
+		while (d.shorter() && (this.follows(d), !whole()));
+		queueMicrotask(() => this.say("That is as long as one line gets. Lift, and draw on.", 5000));
 	}
 
 	/** The grid as it is drawn: where the hand is, and not where it would say nothing true. */
@@ -660,6 +685,8 @@ export class ShapesSession {
 		const { live, built } = this;
 		const n = shapes.length + (live ? 1 : 0);
 		let from = n;
+		/** Whether the one picked, where it was changed, would be more than one shape is. */
+		let fuller: boolean | null = null;
 		for (let i = 0; i < n; i++) {
 			const shape = i < shapes.length ? shapes[i] : (live as FlowShape);
 			if (built[i]?.shape === shape) continue;
@@ -676,6 +703,13 @@ export class ShapesSession {
 				built.splice(i, 0, { shape, pieces: this.spare.pop() ?? new PieceWriter(512, 16384) });
 			else built[i].shape = shape;
 			this.pieces(shape, built[i].pieces);
+			if (i === this.sculpture.pick) fuller = withinMost(shape) !== shape;
+		}
+		if (fuller !== null) {
+			// Once, and not for each number it is given after that.
+			if (fuller && !this.fuller)
+				queueMicrotask(() => this.say("That is as many pieces as one shape has"));
+			this.fuller = fuller;
 		}
 		// The last ones gone: nothing is left to write, and their rows are still in the view.
 		const fewer = built.length > n;
@@ -685,7 +719,7 @@ export class ShapesSession {
 		}
 		let { rows } = this;
 		if (!rows || rows.base !== base) {
-			rows = new LiveRows(base, undefined, rows?.clearRoom);
+			rows = rows ? rows.more(base) : new LiveRows(base);
 			this.rows = rows;
 			this.given = false;
 			from = 0;
@@ -706,9 +740,9 @@ export class ShapesSession {
 			this.clears.push(clearness(shape));
 		}
 		rows.write(this.writers, from, this.clears);
-		if (rows.short > 0 && rows.clearRoom < rows.clearRoomFor) {
-			// The first clear shape, or many more pieces of one: the scene is given once with room for them.
-			this.rows = new LiveRows(base, undefined, rows.clearRoomFor);
+		if (rows.short > 0) {
+			// The first clear shape, or many more pieces: the scene is given once with room for them.
+			this.rows = rows.more();
 			this.given = false;
 			return this.build();
 		}
@@ -718,6 +752,7 @@ export class ShapesSession {
 	}
 	/** The Models the view leaves out, for the shapes taken up from them. */
 	private hidden: readonly Origin[] | null = null;
+	private fuller = false;
 	private readonly writers: PieceWriter[] = [];
 	private readonly clears: number[] = [];
 	private shown = 0;
@@ -742,7 +777,7 @@ export class ShapesSession {
 	private pieces(shape: FlowShape, to: PieceWriter): void {
 		to.clear();
 		try {
-			writeShape(previewed(shape), to);
+			writeShape(withinMost(shape), to);
 		} catch {
 			// One that cannot be worked out has none, and the rest still show.
 			to.clear();
@@ -853,6 +888,7 @@ export class ShapesSession {
 		let found: ShapesSession["goesOn"] = null;
 		shapes.forEach((f, at) => {
 			if (f.type !== "path" || f.closed || f.pts.length < 2) return;
+			if ((this.built[at]?.pieces.wanted ?? 0) > SHAPE_MOST * FULL) return;
 			for (const before of [false, true]) {
 				const p = outOf(f, f.pts[before ? 0 : f.pts.length - 1].p);
 				const spot = this.screen(p);
@@ -2122,11 +2158,15 @@ export class ShapesSession {
 		this.host.over(false);
 	}
 
-	/** Out of it for another mode, what is drawn put in the place first; false where it stays. */
+	/**
+	 * Out of it for another mode, what is drawn put in the place first. Where
+	 * the place would not have it, that was said, and it is kept to go on with:
+	 * nobody is held here for it. False only while it is being made.
+	 */
 	async leave(): Promise<boolean> {
 		if (this.making) return false;
 		if (this.sculpture.waits) await this.make();
-		else this.close();
+		if (!this.over) this.close();
 		return this.over;
 	}
 
@@ -2150,26 +2190,16 @@ export class ShapesSession {
 			({ row }) => row,
 		);
 		if (this.dirty) this.build();
-		const counts = shapes.map((shape) => {
-			const had = this.built.find((one) => one.shape === shape);
-			if (had && previewed(shape) === shape) return had.pieces.wanted;
-			const whole = new PieceWriter(16, SHAPES_MOST);
-			writeShape(shape, whole);
-			return whole.wanted;
-		});
-		const all = counts.reduce((sum, n) => sum + n, 0);
-		if (all > SHAPES_MOST) {
-			this.say(
-				`That is ${all.toLocaleString("en-GB")} pieces. ${SHAPES_MOST.toLocaleString("en-GB")} is the most.`,
-			);
-			return;
-		}
+		const shown = new Map(this.built.map(({ shape, pieces }) => [shape, pieces.wanted]));
+		// As each is shown: with fewer pieces than it asks for, where that is more than one shape has.
+		const made = shapes.map((shape) => withinMost(shape));
+		const counts = shapes.map((shape, i) => shown.get(shape) ?? countPieces(made[i]));
 		this.making = true;
 		this.tell();
 		const real = sculpture.realOf(shapes);
-		const made = await this.host
+		const done = await this.host
 			.make({
-				shapes,
+				shapes: made,
 				counts,
 				collide,
 				...(sculpture.carry ? {} : { carry: false }),
@@ -2177,7 +2207,7 @@ export class ShapesSession {
 				...(replaces.length > 0 ? { replaces } : {}),
 			})
 			.catch(() => false);
-		if (made) {
+		if (done) {
 			this.sculpture.empty();
 			// The parts are in the view before the shapes go from it.
 			if (!this.replaced && !this.over)
@@ -2190,7 +2220,7 @@ export class ShapesSession {
 		}
 		this.making = false;
 		if (this.over) return;
-		if (made) this.host.over(this.replaced);
+		if (done) this.host.over(this.replaced);
 		else if (this.replaced) this.placeDrawn();
 		this.replaced = false;
 		// Refused: its handles and marks are back.
@@ -2240,39 +2270,6 @@ export class ShapesSession {
 		const wide = Math.max(style ? widest(style) / 2 : 0, k * 0.6);
 		built.ring(at, [...(met ? met.normal : back)], wide, k * 0.22, [...(met ? first : held)], 40);
 	}
-}
-
-/**
- * Pieces along its strands past which a shape is shown with fewer of them: a
- * hand must not wait for it. Three times what can be made, so that whatever
- * can be is shown whole.
- */
-const SHOWN_MOST = 12_000;
-
-/** `f` as it is shown while it is far too many pieces to be made: fewer strands of it. */
-export function previewed(f: FlowShape): FlowShape {
-	if (f.type !== "path") return f;
-	const { s, pts } = f;
-	let { locks } = s;
-	let strands = s.strands ?? 1;
-	if (locks * strands < 2) return f;
-	let long = 0;
-	for (let i = 1; i < pts.length; i++) long += Math.hypot(...sub(pts[i].p, pts[i - 1].p));
-	const bead = s.shape === "bead";
-	const about = () => {
-		const step = bead ? Math.min(s.w0, s.w1) : s.piece * (1 - s.overlap);
-		const each = Math.min(bead ? 4000 : 260, long / Math.max(0.03, step));
-		if (strands < 2) return locks * each;
-		const wound = 1.2 * Math.abs(s.wind ?? 2) * long;
-		return locks * (strands + 1) * Math.max(each, Math.min(2000, wound));
-	};
-	while (about() > SHOWN_MOST && (locks > 1 || strands > 1)) {
-		if (locks > 1) locks--;
-		else strands--;
-	}
-	return locks === s.locks && strands === (s.strands ?? 1)
-		? f
-		: { ...f, s: { ...s, locks, strands } };
 }
 
 /** How much is seen through a shape. */

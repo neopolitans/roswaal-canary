@@ -3923,6 +3923,7 @@ export class ViewportController {
 			},
 			steps: () => this.state.snap,
 			world: () => this.state.space === "world",
+			marked: () => !this.hidden("handles"),
 			pointing: (on) => canvas.classList.toggle("vp-canvas-handle", on),
 			gizmoSize: () => this.gizmoSize() * this.lens(),
 			grid: () => (this.isolation && this.gridChoice.on ? (this.gridAt?.[1] ?? null) : null),

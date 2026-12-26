@@ -27,14 +27,14 @@ import { sceneBox } from "../../core/isolate.js";
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
 import { shownGizmos } from "../../gizmoColours.js";
 import { rayHit } from "../viewport/geometry.js";
-import { handleReach } from "../viewport/handleDrag.js";
 import type { HandleBuilder } from "../viewport/handles.js";
 import { screenPoint, type ViewShot } from "../viewport/marquee.js";
 import type { ViewRenderer } from "../viewport/view.js";
-import { drawGrips, type Grip, GripDrag, type GripView, gripAt, sameGrip } from "./grips.js";
+import { Editing } from "./editing.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "./hands.js";
 import { LiveRows, rowOfShape, shapeOfRow } from "./liveRows.js";
 import { type ArrangeMode, firstRings, type SculptTool, type Sculpture } from "./sculpture.js";
+import { type Parts, partsIn, withoutPicked } from "./picking.js";
 import type { Styled } from "./settings.js";
 import {
 	add,
@@ -99,6 +99,8 @@ export interface ShapesHost
 	steps(): { move: number; rotate: number };
 	/** The handles are square to the world. */
 	world(): boolean;
+	/** The editor's marks are drawn: not while a picture of the place is taken. */
+	marked(): boolean;
 	/** The pointer is over a handle, or off it again. */
 	pointing(on: boolean): void;
 	gizmoSize(): number;
@@ -123,8 +125,11 @@ export interface ShapesState {
 	mode: ArrangeMode;
 	shapes: readonly FlowShape[];
 	pick: number;
-	node: number;
-	ring: number;
+	/** What of the shape is picked, whether a tap adds to it, and whether what is near follows, and how near. */
+	at: Parts;
+	several: boolean;
+	softly: boolean;
+	reach: number;
 	looping: boolean;
 	collide: boolean;
 	canUndo: boolean;
@@ -206,6 +211,7 @@ interface Drawing {
 
 export class ShapesSession {
 	readonly hands: Hands;
+	readonly editing: Editing;
 	private state: ShapesState;
 	private readonly listeners = new Set<() => void>();
 	private live: PathShape | null = null;
@@ -253,7 +259,7 @@ export class ShapesSession {
 			draw: (samples) => this.draw(samples),
 			release: (e, moved) => this.release(e, moved),
 			drop: () => this.drop(),
-			tap: (x, y) => this.tap(x, y),
+			tap: (x, y, more) => this.tap(x, y, more),
 			hover: (at) => this.hover(at),
 			penSeen: () => {
 				penWas = true;
@@ -261,6 +267,10 @@ export class ShapesSession {
 			},
 		});
 		this.hands.pen = penWas;
+		this.editing = new Editing(sculpture, host, (said) => {
+			if (said !== undefined) this.said = said;
+			this.changed();
+		});
 		this.state = this.stateNow();
 	}
 
@@ -277,8 +287,10 @@ export class ShapesSession {
 			mode: s.mode,
 			shapes: s.shapes,
 			pick: s.pick,
-			node: s.node,
-			ring: s.ring,
+			at: s.at,
+			several: s.several,
+			softly: s.softly,
+			reach: s.reach,
 			looping: this.looping,
 			collide: s.collide,
 			canUndo: s.canUndo,
@@ -332,11 +344,20 @@ export class ShapesSession {
 			// Not within the frame: React draws its own.
 			queueMicrotask(() => this.tell());
 		}
+		this.editing.draw(this.sculpture.tool === "edit" && !this.making && !this.drawing && this.host.marked());
+		for (const heard of this.framed) heard();
 		if (this.moved && !this.hands.busy) {
 			this.moved = false;
 			this.host.settled();
 		}
 	}
+
+	/** Hears each frame as it is about to be drawn: what stands beside something in the view. */
+	onFrame = (heard: () => void): (() => void) => {
+		this.framed.add(heard);
+		return () => this.framed.delete(heard);
+	};
+	private readonly framed = new Set<() => void>();
 
 	/** The pieces of every shape that is another than it was, and their rows into the view. */
 	private build(): void {
@@ -430,6 +451,7 @@ export class ShapesSession {
 		this.hands.cancel();
 		this.sculpture.commit();
 		this.over = true;
+		this.editing.end();
 		clearTimeout(this.saidTimer);
 		this.rows = null;
 		this.listeners.clear();
@@ -659,75 +681,25 @@ export class ShapesSession {
 
 	// -- grips: see grips.ts ---------------------------------------------------------------
 
-	private gripView(): GripView | null {
-		const shot = this.host.shot();
-		if (!shot) return null;
-		const { eye, back } = this.host.look();
-		return { eye, back, shot, scale: this.host.gizmoSize(), world: this.host.world() };
-	}
-
-	/** The grip at a point of the page; null for none, or with another tool out. */
-	private gripUnder(x: number, y: number, finger: boolean): Grip | null {
-		const { tool, mode, picked } = this.sculpture;
-		const view = tool === "edit" && !this.making ? this.gripView() : null;
+	/** A point of the page as one of the canvas's corner. */
+	private onCanvas({ clientX, clientY }: Pick<HandEvent, "clientX" | "clientY">): [number, number] {
 		const box = this.host.canvas()?.getBoundingClientRect();
-		if (!view || !picked || !box) return null;
-		const reach = handleReach(finger, this.host.gizmoSize());
-		return gripAt(picked, mode, view, [x - box.left, y - box.top], reach);
+		return [clientX - (box?.left ?? 0), clientY - (box?.top ?? 0)];
 	}
 
 	private take(e: HandEvent): boolean {
-		const grip = this.gripUnder(e.clientX, e.clientY, e.pointerType !== "mouse");
-		if (!grip) return false;
-		this.sculpture.commit();
-		this.hot = grip;
-		this.host.redraw();
-		return true;
+		if (this.making) return false;
+		return this.editing.take(...this.onCanvas(e), e);
 	}
 
 	private drag(e: HandEvent, first: boolean): void {
-		const { sculpture, host, hot } = this;
-		const { picked, mode } = sculpture;
-		const box = host.canvas()?.getBoundingClientRect();
-		if (!box || !hot) return;
-		const [x, y] = [e.clientX - box.left, e.clientY - box.top];
-		const ray = host.ray(e.clientX, e.clientY);
-		if (first) {
-			const view = this.gripView();
-			this.held = picked && view ? new GripDrag(hot, picked, mode, view, { x, y, ray }) : null;
-		}
-		// Shift snaps where the snaps are off, and lets go of them where they are on.
-		const snap = host.snap();
-		const steps =
-			e.shiftKey === (snap.move > 0 || snap.rotate > 0)
-				? e.shiftKey
-					? { move: 0, rotate: 0 }
-					: snap
-				: e.shiftKey
-					? host.steps()
-					: snap;
-		const to = this.held?.to(x, y, ray, steps);
-		if (!to) return;
-		sculpture.put(to.shape);
-		this.said = to.said;
-		this.changed();
-	}
-	private hot: Grip | null = null;
-	private held: GripDrag | null = null;
-
-	/** The grip let go: what it did is a step, and its words go. */
-	private letGrip(): void {
-		if (!this.held && !this.hot) return;
-		if (this.held) this.said = null;
-		this.held = null;
-		this.hot = null;
-		this.sculpture.commit();
-		this.changed();
+		this.editing.drag(...this.onCanvas(e), e, first);
 	}
 
 	private release(e: HandEvent, moved: boolean): void {
 		const d = this.drawing;
-		if (!d) return this.letGrip();
+		// A press let go where it was is a tap, which comes next.
+		if (!d) return moved ? this.editing.release(e.shiftKey) : undefined;
 		if (!moved) return this.drop();
 		// Where it lifted, with the last sample's pressure.
 		if (e.type === "pointerup") {
@@ -744,30 +716,29 @@ export class ShapesSession {
 			this.drawing = null;
 			this.live = null;
 		}
-		if (this.held) this.said = null;
-		this.held = null;
-		this.hot = null;
+		this.editing.drop();
+		this.said = null;
 		this.sculpture.revert();
 		this.changed();
 	}
 
 	// -- taps ------------------------------------------------------------------------------
 
-	private tap(x: number, y: number): void {
+	private tap(x: number, y: number, more: boolean): void {
 		const { sculpture } = this;
 		if (this.making) return;
 		const { eye } = this.host.look();
 		const dir = this.host.ray(x, y);
+		const hit = this.ground(eye, dir);
 		if (this.looping && sculpture.tool === "draw") {
-			const hit = this.ground(eye, dir);
 			if (hit) this.tie(hit.id, eye[1] + dir[1] * hit.t);
 			return;
 		}
-		const hit = this.ground(eye, dir);
-		if (!hit) return;
-		const i = shapeOfRow(hit.id);
-		if (i === sculpture.pick || !sculpture.shapes[i]) return;
-		sculpture.choose(i);
+		const shape = hit ? shapeOfRow(hit.id) : -1;
+		const on = hit && sculpture.shapes[shape] ? { shape, at: add(eye, dir, hit.t) } : null;
+		if (sculpture.tool === "edit")
+			this.editing.tap(...this.onCanvas({ clientX: x, clientY: y }), more, on);
+		else if (on) sculpture.choose(shape);
 		sculpture.commit();
 		this.changed();
 	}
@@ -804,13 +775,13 @@ export class ShapesSession {
 	}
 
 	private hover(at: Hover | null): void {
-		const pen = at?.pen && this.sculpture.tool === "draw" && !this.looping ? at : null;
-		const hot = at ? this.gripUnder(at.x, at.y, at.pen) : null;
-		const same = sameGrip(hot, this.hot);
-		if (!pen && !this.hovered && same) return;
+		const { tool } = this.sculpture;
+		const pen = at?.pen && tool === "draw" && !this.looping ? at : null;
+		const [x, y] = at ? this.onCanvas({ clientX: at.x, clientY: at.y }) : [0, 0];
+		const edits = tool === "edit" && !this.making;
+		const other = this.editing.over(at && edits ? { x, y, finger: at.pen } : null);
+		if (!other && !pen && !this.hovered) return;
 		this.hovered = pen;
-		this.hot = hot;
-		if (!same) this.host.pointing(hot !== null);
 		this.host.redraw();
 	}
 
@@ -870,7 +841,7 @@ export class ShapesSession {
 		this.hands.cancel();
 		this.sculpture.tool = tool;
 		this.looping = false;
-		this.hot = null;
+		this.editing.over(null);
 		this.changed();
 	}
 
@@ -879,7 +850,7 @@ export class ShapesSession {
 		this.sculpture.tool = "edit";
 		this.sculpture.mode = mode;
 		this.looping = false;
-		this.hot = null;
+		this.editing.over(null);
 		this.changed();
 	}
 
@@ -922,8 +893,36 @@ export class ShapesSession {
 		this.act((s) => s.add(firstRings([at[0], grid ?? at[1] - 4 * size, at[2]], size)));
 	}
 
+	/** What is picked goes: points of an outline, rings, points of a line, or the whole shape. */
 	remove(): void {
-		if (this.sculpture.picked) this.act((s) => s.remove());
+		const { picked, at } = this.sculpture;
+		if (!picked) return;
+		const without = withoutPicked(picked, at);
+		if (typeof without === "string") return this.say(without);
+		this.act((s) => {
+			if (!without) s.remove();
+			else if (s.put(without)) s.pickOut();
+		});
+	}
+
+	/** Another shape for the one picked, as a step, and what of it is picked then. */
+	replace(shape: FlowShape, at = this.sculpture.at): void {
+		this.act((s) => {
+			if (s.put(shape)) s.pickParts(partsIn(shape, at));
+			else this.say("That is as far as it goes");
+		});
+	}
+
+	/** What a tap picks, and whether what is near it follows, for a hand with no keys. */
+	picks(patch: { several?: boolean; softly?: boolean }): void {
+		Object.assign(this.sculpture, patch);
+		this.changed();
+	}
+
+	/** Other parts of the shape picked. */
+	pickParts(at: Parts): void {
+		this.sculpture.pickParts(at);
+		this.changed();
 	}
 
 	/** A copy of the shape picked, 2 studs along its own X, and picked. */
@@ -946,11 +945,12 @@ export class ShapesSession {
 		if (this.sculpture.step(which)) this.changed();
 	}
 
-	/** Esc: a line or a grip let go of, then Loop. Answers whether there was either. */
+	/** Esc: a line or a grip let go of, then Loop, then a step out of what is picked. False for none of them. */
 	letGo(): boolean {
 		if (this.hands.cancel()) return true;
-		if (!this.looping) return false;
-		this.loop(false);
+		if (this.looping) this.loop(false);
+		else if (this.sculpture.tool === "edit" && this.editing.out()) this.changed();
+		else return false;
 		return true;
 	}
 
@@ -1003,22 +1003,21 @@ export class ShapesSession {
 	private replaced = false;
 	private onReplaced: (() => void) | null = null;
 
-	/** The pivot put in the shape's middle, or under it. */
+	/** The pivot put in the middle of what is picked, or under the shape. */
 	setPivot(at: "middle" | "foot"): void {
-		const f = this.sculpture.picked;
+		const { picked: f, at: parts } = this.sculpture;
+		if (parts.parts.length > 0) {
+			this.sculpture.spot = null;
+			return this.changed();
+		}
 		if (f) this.act((s) => s.put({ ...f, piv: at === "middle" ? undefined : shapeFoot(f) }));
 	}
 
 	/** Its handles among the tools' own; and under a pen held over the view, a ring as wide as its line would be. */
 	draw3d(built: HandleBuilder): void {
 		if (this.over || this.making) return;
-		const { tool, mode, picked } = this.sculpture;
-		if (tool === "edit") {
-			const view = picked && !this.drawing ? this.gripView() : null;
-			if (picked && view)
-				drawGrips(built, picked, mode, view, { hot: this.hot, held: this.held !== null });
-			return;
-		}
+		const { tool } = this.sculpture;
+		if (tool === "edit") return this.editing.draw3d(built);
 		const { hovered } = this;
 		if (!hovered || this.drawing) return;
 		const { eye, back, target } = this.host.look();

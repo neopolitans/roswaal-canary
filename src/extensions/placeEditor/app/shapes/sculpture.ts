@@ -20,8 +20,10 @@ import {
 	RINGS_STYLE,
 	type RingsShape,
 	readRecipe,
+	type Vec,
 } from "../../../../core/flow/recipe.js";
 import { tidyShape } from "../../../../core/flow/transform.js";
+import { outwards, type Parts, partsIn, WHOLE } from "./picking.js";
 import { between } from "./strokes.js";
 
 export type SculptTool = "draw" | "edit";
@@ -30,9 +32,10 @@ export type ArrangeMode = "move" | "turn" | "size" | "pivot";
 interface Kept {
 	readonly shapes: readonly FlowShape[];
 	readonly pick: number;
+	readonly at: Parts;
 }
 
-/** The most steps kept, and the most they may come to, in shapes' points. */
+/** The most steps kept. */
 const STEPS = 200;
 
 export class Sculpture {
@@ -43,12 +46,17 @@ export class Sculpture {
 	style: PathStyle = { ...PATH_STYLE };
 	tool: SculptTool = "draw";
 	mode: ArrangeMode = "move";
-	/** The picked path's point, and the picked rings' ring. */
-	node = -1;
-	ring = 0;
+	/** What of the shape is picked, and where its handles were put: in the shape's own space, null at its middle. */
+	at: Parts = WHOLE;
+	spot: Vec | null = null;
+	/** A tap adds to what is picked. */
+	several = false;
+	/** What is within `reach` studs of what is picked follows it. */
+	softly = false;
+	reach = 5;
 	collide = true;
 
-	private last: Kept = { shapes: this.shapes, pick: this.pick };
+	private last: Kept = { shapes: this.shapes, pick: this.pick, at: this.at };
 	private back: Kept[] = [];
 	private on: Kept[] = [];
 
@@ -71,12 +79,19 @@ export class Sculpture {
 		return this.on.length > 0;
 	}
 
-	/** `f` in place of the shape at `i`: a change under way. Its numbers are rounded as they are made from. */
-	put(f: FlowShape, i = this.pick): void {
-		if (!this.shapes[i]) return;
+	/**
+	 * `f` in place of the shape at `i`: a change under way. Its numbers are
+	 * rounded as they are made from. False, with nothing changed, for one that
+	 * could not be made.
+	 */
+	put(f: FlowShape, i = this.pick): boolean {
+		const { shape } = readRecipe(f);
+		if (!shape || !this.shapes[i]) return false;
 		const next = [...this.shapes];
-		next[i] = tidyShape(f);
+		next[i] = shape;
 		this.shapes = next;
+		if (i === this.pick) this.at = partsIn(shape, this.at);
+		return true;
 	}
 
 	/** `f` after the others, and picked. */
@@ -94,17 +109,32 @@ export class Sculpture {
 	choose(i: number): void {
 		if (i === this.pick) return;
 		this.pick = i;
-		this.node = -1;
-		this.ring = 0;
+		this.pickParts(WHOLE);
+	}
+
+	/** Other parts of the shape picked. */
+	pickParts(at: Parts): void {
+		const same = (a: readonly number[], b: readonly number[]) =>
+			a.length === b.length && a.every((v, i) => v === b[i]);
+		if (same(at.parts, this.at.parts) && same(at.dots, this.at.dots)) return;
+		this.at = at;
+		this.spot = null;
+	}
+
+	/** A step out: from a part to its shape, and from that to none. */
+	pickOut(): void {
+		const next = outwards(this.at);
+		if (next) this.pickParts(next);
+		else this.choose(-1);
 	}
 
 	/** What has changed since the last step, as a step. Answers whether anything had. */
 	commit(): boolean {
 		const { last } = this;
-		const { shapes, pick } = this;
+		const { shapes, pick, at } = this;
 		const f = this.picked;
 		if (f?.type === "path") this.style = f.s;
-		this.last = { shapes, pick };
+		this.last = { shapes, pick, at };
 		if (last.shapes === shapes) return false;
 		this.back.push(last);
 		if (this.back.length > STEPS) this.back.shift();
@@ -116,7 +146,8 @@ export class Sculpture {
 	/** Back to the last step: what a change under way did is gone. */
 	revert(): void {
 		this.shapes = this.last.shapes;
-		if (this.pick !== this.last.pick) this.choose(this.last.pick);
+		this.choose(this.last.pick);
+		this.pickParts(partsIn(this.picked, this.last.at));
 	}
 
 	/** One step back, or on. Answers whether there was one. */
@@ -128,9 +159,7 @@ export class Sculpture {
 		to.push(this.last);
 		this.shapes = kept.shapes;
 		this.choose(kept.pick);
-		const f = this.picked;
-		if (f?.type !== "path" || !f.pts[this.node]) this.node = -1;
-		if (f?.type !== "rings" || !f.rings[this.ring]) this.ring = 0;
+		this.pickParts(partsIn(this.picked, kept.at));
 		this.last = kept;
 		this.keep(this);
 		return true;
@@ -147,7 +176,7 @@ export class Sculpture {
 	open(shapes: readonly FlowShape[], pick: number): void {
 		this.shapes = shapes;
 		this.choose(shapes.length > 0 ? between(pick, 0, shapes.length - 1) : -1);
-		this.last = { shapes: this.shapes, pick: this.pick };
+		this.last = { shapes: this.shapes, pick: this.pick, at: this.at };
 		this.back = [];
 		this.on = [];
 		const f = this.picked;

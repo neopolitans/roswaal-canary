@@ -65,7 +65,8 @@ export interface HandsHost {
 	release(e: HandEvent, moved: boolean): void;
 	/** The line or the grip let go of, and all as it was. */
 	drop(): void;
-	tap(x: number, y: number): void;
+	/** A press let go where it was; `more`: with Shift, which adds. */
+	tap(x: number, y: number, more: boolean): void;
 	/** A pen or a mouse over the view with nothing pressed, or null once it is not. */
 	hover(at: Hover | null): void;
 	penSeen(): void;
@@ -217,10 +218,14 @@ export class Hands {
 			e.button === 2 ||
 			(e.buttons & 2) > 0 ||
 			this.space ||
-			((e.ctrlKey || e.metaKey) && !touch);
+			((e.ctrlKey || e.metaKey) && !touch) ||
+			// Shift moves the view while drawing; with something to pick, it adds.
+			(e.shiftKey && !touch && tool === "draw");
+		// Alt is the camera's in Draw; in Edit it draws a line round several.
+		const alt = e.altKey && tool === "draw";
 		const looks =
 			side ||
-			e.altKey ||
+			alt ||
 			(tool === "draw" && (host.looping() || (touch && this.pen && !host.fingersDraw())));
 		const press: Press = {
 			id: e.pointerId,
@@ -231,7 +236,7 @@ export class Hands {
 			far: false,
 			slop: SLOP[e.pointerType] ?? MOUSE_SLOP,
 			does: "turn",
-			taps: !side && !e.altKey,
+			taps: !side && !alt,
 		};
 		this.press = press;
 		pointers.set(e.pointerId, me);
@@ -241,7 +246,7 @@ export class Hands {
 			} else if (host.take(e)) press.does = "grip";
 		}
 		// The camera's: a finger's drag and a mouse's other buttons are the view's own.
-		const viewHas = touch || (!pen && !this.space && (e.button !== 0 || e.altKey));
+		const viewHas = touch || (!pen && !this.space && (e.button !== 0 || alt));
 		if (press.does === "turn" && viewHas) {
 			press.does = "view";
 			me.view = true;
@@ -342,7 +347,7 @@ export class Hands {
 			}
 			host.release(e, press.far);
 		}
-		if (!gone && !press.far && press.taps) host.tap(e.clientX, e.clientY);
+		if (!gone && !press.far && press.taps) host.tap(e.clientX, e.clientY, e.shiftKey);
 		return !me.view;
 	}
 

@@ -17,8 +17,11 @@ import {
 	groupProperties,
 	outlinePlace,
 	readAttributes,
+	sameOutline,
 	TUCKED,
+	withCamera,
 } from "../src/core/rbx/browse.js";
+import type { RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
 import { planImport, surveyPlace } from "../src/core/rbx/placeImport.js";
 import { writeBinaryPlace } from "../src/core/rbx/serialize.js";
@@ -105,6 +108,39 @@ describe("the outline of a place", () => {
 			"Assets",
 			"Camera",
 		]);
+	});
+
+	it("says which Camera is Workspace's own, by CurrentCamera or else the first", () => {
+		const doc = readRbx(
+			buildPlace([
+				service("Workspace", [
+					folder("Zoom", [], "Camera"),
+					folder("Aerial", [], "Camera"),
+					folder("Baseplate", [], "Part"),
+				]),
+				service("ReplicatedStorage", [folder("Spare", [], "Camera")]),
+			]),
+		);
+		const find = (name: string) => doc.instances.find((inst) => inst.name === name)!;
+		const named = () => {
+			const { outline } = outlinePlace(doc);
+			return outline.nodes[outline.camera!][1];
+		};
+		const point = (value: RbxInstance | null) =>
+			find("Workspace").props.set("CurrentCamera", { type: "Ref", value });
+		// The file's first, not the first by name.
+		expect(named()).toBe("Zoom");
+		const was = outlinePlace(doc).outline;
+		point(find("Aerial"));
+		expect(named()).toBe("Aerial");
+		const now = outlinePlace(doc).outline;
+		expect(sameOutline(was, now)).toBe(false);
+		expect(withCamera(was, outlinePlace(doc).order)).toEqual(now);
+		for (const other of [null, find("Baseplate"), find("Spare")]) {
+			point(other);
+			expect(named()).toBe("Zoom");
+		}
+		expect(outlinePlace(readRbx(place())).outline).not.toHaveProperty("camera");
 	});
 
 	it("lists services in the Explorer's order, then children by name", () => {

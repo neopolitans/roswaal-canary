@@ -181,7 +181,7 @@ export function editingAPlacePage(): DocPage {
 					["Duplicate in place", "The same, exactly where the original is"],
 					[
 						"Group",
-						"Everything picked goes in one new Model, in the nearest instance they are all in. Nothing moves in the world, and links to scripts in it follow. One step to undo. `Ctrl` + `G`, `Cmd` + `G` on a Mac",
+						"Everything picked goes in one new Model, in the nearest instance they are all in. Nothing moves in the world, and links to scripts in it follow. Workspace's own Camera cannot be grouped. One step to undo. `Ctrl` + `G`, `Cmd` + `G` on a Mac",
 					],
 					[
 						"Group as Folder",

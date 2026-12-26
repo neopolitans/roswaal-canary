@@ -29,19 +29,27 @@ import { ApiSession } from "../src/server/routes.js";
 
 const utf8 = new TextEncoder();
 
-/** A blank place, each of its instances with an id of its own as a place of Studio's has. */
+/**
+ * A blank place, each of its instances with an id of its own and Workspace
+ * with a CurrentCamera, naming nothing yet, as a place of Studio's has.
+ */
 function blank(format: "binary" | "xml"): Uint8Array {
 	let n = 0;
 	const id = () => (++n).toString(16).padStart(32, "0");
 	if (format === "xml")
 		return utf8.encode(
-			blankPlaceXml().replace(
-				/<Properties>/g,
-				() => `<Properties><UniqueId name="UniqueId">${id()}</UniqueId>`,
-			),
+			blankPlaceXml()
+				.replace(/<Properties>/g, () => `<Properties><UniqueId name="UniqueId">${id()}</UniqueId>`)
+				.replace(
+					/<Item class="Workspace"[^>]*>\s*<Properties>/,
+					(open) => `${open}<Ref name="CurrentCamera">null</Ref>`,
+				),
 		);
 	const doc = readRbx(blankPlaceBytes());
 	for (const inst of doc.instances) inst.props.set("UniqueId", { type: "UniqueId", value: id() });
+	doc.roots
+		.find((inst) => inst.className === "Workspace")!
+		.props.set("CurrentCamera", { type: "Ref", value: null });
 	return writeBinaryPlace(doc);
 }
 
@@ -340,7 +348,7 @@ for (const format of ["binary", "xml"] as const) {
 					roswaal.change({ kind: "ungroup", targets: [roswaal.ref(one)] }, kept);
 				const part = "Workspace/Hull/B";
 				expect(group(part, "Workspace")).toThrow("A service stays where it is");
-				expect(group(part, "Workspace/View")).toThrow("A Camera stays where it is");
+				expect(group(part, "Workspace/View")).toThrow("Workspace's own Camera stays where it is");
 				expect(group("Workspace/Hull/A/Pin")).toThrow("An Attachment stays in its part");
 				expect(group("Workspace/Hull/A/Joint")).toThrow("A Bone stays in its part");
 				expect(group(part, "Lighting/SSREffect")).toThrow("in different services");
@@ -351,6 +359,89 @@ for (const format of ["binary", "xml"] as const) {
 				expect(ungroup("Workspace")).toThrow("A service stays where it is");
 				expect(ungroup("Lighting/SSREffect")).toThrow("is a Roswaal object, not a group");
 				expect(roswaal.bytes).toBe(bytes);
+			});
+
+			describe("and Cameras", () => {
+				const OWN = "Workspace's own Camera stays where it is";
+				/** Three Cameras beside a part, one in a Model and one in a ViewportFrame. */
+				const cameras = () => {
+					const p = busy();
+					for (const name of ["First", "Second", "Third"]) p.add("Workspace", "Camera", name);
+					p.add("Workspace/Hull", "Camera", "Seat");
+					p.add("StarterGui", "ScreenGui", "Gui");
+					p.add("StarterGui/Gui", "ViewportFrame", "Frame");
+					p.add("StarterGui/Gui/Frame", "Camera", "Lens");
+					return p;
+				};
+				const grouping = (p: ReturnType<typeof busy>, className: "Model" | "Folder") => {
+					return (...paths: string[]) => {
+						const targets = paths.map((one) => p.ref(one));
+						return p.change({ kind: "group", className, targets }, kept);
+					};
+				};
+
+				for (const className of ["Model", "Folder"] as const)
+					it(`keeps the one CurrentCamera names out of a ${className}, and groups every other`, () => {
+						const p = cameras();
+						p.point("Workspace", "CurrentCamera", "Workspace/Second");
+						const { bytes } = p;
+						const was = shape(bytes);
+						const group = grouping(p, className);
+						expect(() => group("Workspace/Second")).toThrow(OWN);
+						expect(() => group("Workspace/Aim", "Workspace/Second")).toThrow(OWN);
+						expect(() => group("Workspace/First", "Workspace/Second")).toThrow(OWN);
+						expect(p.bytes).toBe(bytes);
+						for (const [paths, at] of [
+							[["Workspace/First"], "Workspace"],
+							[["Workspace/First", "Workspace/Third", "Workspace/Aim"], "Workspace"],
+							[["Workspace/Hull/Seat"], "Workspace/Hull"],
+							[["StarterGui/Gui/Frame/Lens"], "StarterGui/Gui/Frame"],
+						] as const) {
+							const undo = group(...paths);
+							const names = p.children(`${at}/${className}`);
+							expect(names.sort()).toEqual(paths.map((one) => one.split("/").at(-1)).sort());
+							const camera = p.at("Workspace").props.get("CurrentCamera")?.value;
+							expect((camera as RbxInstance).name).toBe("Second");
+							const grouped = shape(p.bytes);
+							const redo = p.change(undo, kept);
+							expect(shape(p.bytes)).toEqual(was);
+							const again = p.change(redo, kept);
+							expect(shape(p.bytes)).toEqual(grouped);
+							p.change(again, kept);
+						}
+					});
+
+				it("takes the first in Workspace where CurrentCamera names none in it", () => {
+					const p = cameras();
+					const group = grouping(p, "Model");
+					expect(p.at("Workspace").props.get("CurrentCamera")?.value ?? null).toBeNull();
+					expect(() => group("Workspace/First")).toThrow(OWN);
+					p.change(group("Workspace/Second", "Workspace/Third"), kept);
+					// A Camera, but not one of Workspace's.
+					p.point("Workspace", "CurrentCamera", "StarterGui/Gui/Frame/Lens");
+					expect(() => group("Workspace/First")).toThrow(OWN);
+					group("StarterGui/Gui/Frame/Lens");
+				});
+
+				it("knows it inside a Model, which is grouped with it in", () => {
+					const p = cameras();
+					p.point("Workspace", "CurrentCamera", "Workspace/Hull/Seat");
+					const group = grouping(p, "Folder");
+					expect(() => group("Workspace/Hull/Seat")).toThrow(OWN);
+					group("Workspace/First");
+					group("Workspace/Hull");
+					expect(p.children("Workspace/Folder")).toContain("First");
+					expect(p.at("Workspace").props.get("CurrentCamera")?.value).toMatchObject({
+						name: "Seat",
+					});
+				});
+
+				it("groups the only one there is where it is not directly in Workspace", () => {
+					const p = busy();
+					p.add("Workspace/Hull", "Camera", "Seat");
+					grouping(p, "Model")("Workspace/Hull/Seat");
+					expect(p.children("Workspace/Hull/Model")).toEqual(["Seat"]);
+				});
 			});
 
 			it("refuses an arrange that would leave one nowhere, twice or inside itself", () => {
@@ -437,7 +528,7 @@ describe("grouping through the route", () => {
 
 	type Tree = {
 		stamp: string;
-		outline: { nodes: [number, string, number, number][] };
+		outline: { nodes: [number, string, number, number][]; camera?: number };
 		index?: number;
 		made?: number[];
 		removed?: number[];
@@ -496,7 +587,7 @@ describe("grouping through the route", () => {
 			await session.handle("POST", "/place/save", { body: {} });
 			return new Uint8Array(await readFile(path.join(root, file)));
 		};
-		return { tree, at, send, links, paths, saved, start: p.bytes };
+		return { session, tree, at, send, links, paths, saved, start: p.bytes };
 	}
 
 	for (const file of ["place.rbxl", "place.rbxlx"] as const)
@@ -550,6 +641,47 @@ describe("grouping through the route", () => {
 		const gun = at(out, "Workspace/Gun");
 		await send(out.stamp, { kind: "group", className: "Model", index: gun, items: [gun] });
 		expect((await paths()).sort()).toEqual(["Workspace/Gun/Fire", "Workspace/Model/Gun/Fire"]);
+	});
+
+	it("says which Camera is Workspace's own as CurrentCamera changes, and groups the other", async () => {
+		const { session, tree, at, send, saved } = await open("place.rbxl");
+		let now = tree;
+		const camera = () => (now.outline.camera === undefined ? undefined : names(now.outline.camera));
+		const names = (i: number) => now.outline.nodes[i][1];
+		expect(camera()).toBeUndefined();
+		for (const name of ["Old", "New"])
+			now = await send(now.stamp, {
+				kind: "add",
+				index: at(now, "Workspace"),
+				className: "Camera",
+				name,
+			});
+		expect(camera()).toBe("Old");
+		await session.handle("POST", "/place/property", {
+			body: {
+				stamp: now.stamp,
+				index: at(now, "Workspace"),
+				property: "CurrentCamera",
+				value: at(now, "Workspace/New"),
+			},
+		});
+		// As the editor asks, holding the outline there was.
+		now = (await session.handle("GET", "/place", {
+			query: { known: now.stamp, outline: "held" },
+		})) as Tree;
+		expect(camera()).toBe("New");
+		const group = (name: string) => {
+			const index = at(now, `Workspace/${name}`);
+			return send(now.stamp, { kind: "group", className: "Model", index, items: [index] });
+		};
+		await expect(group("New")).rejects.toMatchObject({
+			status: 422,
+			message: "Workspace's own Camera stays where it is",
+		});
+		now = await group("Old");
+		expect(at(now, "Workspace/Model/Old")).toBeGreaterThan(0);
+		expect(camera()).toBe("New");
+		expect(outlinePlace(readRbx(await saved())).outline).toEqual(now.outline);
 	});
 
 	it("refuses in words, and leaves the place and its links as they were", async () => {

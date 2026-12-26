@@ -2340,6 +2340,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 																		cls,
 																		nodes![i][2] === -1,
 																		classOf(nodes![i][2] === -1 ? i : nodes![i][2]),
+																		place.outline.camera === i,
 																	)
 																: fixed,
 												)),

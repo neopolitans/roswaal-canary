@@ -29,6 +29,7 @@ export const RELEASES_1_1: Release[] = [
 			"A place's last light, image or effect goes from the 3D view as soon as it is turned off.",
 			"Undo and Redo work with DataModel closed. Delete, Duplicate, Group and Insert no longer open it.",
 			"A pivot can no longer be moved with Select out: Select turns Pivot off. Settings › Editing places › Keep Pivot on after Select has it carry on with Move or Rotate.",
+			"A Camera can be grouped or tiled. Only Workspace's own Camera cannot.",
 		],
 	},
 	{

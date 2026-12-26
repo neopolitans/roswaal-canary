@@ -59,6 +59,7 @@ import {
 	propertyEdit,
 	roswaalMark,
 	sameOutline,
+	withCamera,
 	withRoswaalMark,
 } from "../core/rbx/browse.js";
 import { chunkData, readChunks } from "../core/rbx/chunks.js";
@@ -821,7 +822,8 @@ export class ApiSession {
 	 * one: the viewport's scene is kept by this object (`GET /place/scene`), and
 	 * would stay the scene before the edit. The outline is made again only for
 	 * a new Name; a Folder's tags or attributes written change only whether it
-	 * is marked a Roswaal object, and as what (`withRoswaalMark`).
+	 * is marked a Roswaal object, and as what (`withRoswaalMark`), and a
+	 * CurrentCamera which Camera is Workspace's own (`withCamera`).
 	 */
 	private keep(
 		project: OpenProject,
@@ -843,6 +845,7 @@ export class ApiSession {
 			for (const { inst, stored } of written.changes) {
 				const at = stored === "Tags" || stored === "AttributesSerialize" ? index.get(inst) : -1;
 				if (at !== undefined && at >= 0) outline = withRoswaalMark(outline, at, roswaalMark(inst));
+				if (stored === "CurrentCamera") outline = withCamera(outline, order);
 			}
 		// With the changes before this one, for a scene asked for after several:
 		// the last EDIT_RUN of them, as no 3D view may be asking at all.

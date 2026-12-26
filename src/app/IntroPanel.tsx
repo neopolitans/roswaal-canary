@@ -871,6 +871,7 @@ export function IntroPanel(props: IntroPanelProps) {
 										kind={demo.kind}
 										tags={demo.tags}
 										demanding={demo.demanding !== undefined}
+										detail={demo.detail}
 										onOpen={() => {
 											setTrouble(null);
 											setSheet(demo);

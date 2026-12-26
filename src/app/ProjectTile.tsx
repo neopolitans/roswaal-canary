@@ -6,7 +6,7 @@
 
 import type { ReactNode } from "react";
 
-import { DEMANDING } from "../core/demoProjects.js";
+import { DEMANDING, detailSaid } from "../core/demoProjects.js";
 import { KIND_LABEL, type ProjectKind } from "../core/projectKind.js";
 import { cx } from "./cx.js";
 import { Icon } from "./icons.jsx";
@@ -22,6 +22,8 @@ export interface ProjectTileProps {
 	tags?: string[];
 	/** An example that asks for strong hardware: a warning on its picture. */
 	demanding?: boolean;
+	/** How much detail a technical demo draws, said on its picture. */
+	detail?: string;
 	/** The one open now. */
 	current?: boolean;
 	/** Another tab has it open, said across its picture. */
@@ -54,6 +56,7 @@ export function ProjectTile(props: ProjectTileProps) {
 					{!picture && (props.noPicture ?? "No picture yet")}
 					{kind && <span className={cx("project-kind", kind)}>{KIND_LABEL[kind]}</span>}
 					{props.demanding && <DemandingChip />}
+					{props.detail !== undefined && <span className="detail-chip">{props.detail}</span>}
 					{props.elsewhere && (
 						<span className="project-elsewhere">
 							<Icon name="external" size={14} />
@@ -81,6 +84,11 @@ export function DemandingChip() {
 			<span className="visually-hidden">{DEMANDING.spoken}</span>
 		</span>
 	);
+}
+
+/** What a technical demo is, on its sheet: quiet, for it is a name and no warning. */
+export function DetailChip({ detail }: { detail: string }) {
+	return <span className="detail-chip">{detailSaid(detail)}</span>;
 }
 
 export function ProjectTags({ tags }: { tags: string[] }) {

@@ -36,6 +36,8 @@ export interface DemoProject {
 	graphs: number;
 	/** What the website downloads for it, where that is worth saying. */
 	size?: string;
+	/** How much detail a technical demo draws, in two words, so that results from one are not taken for another's. */
+	detail?: string;
 	/** Its place, opened in 3D with it. */
 	place?: string;
 	/** Its first graph, opened with it. */
@@ -60,14 +62,15 @@ export const DEMANDING = {
 
 export const DEMO_PROJECTS: DemoProject[] = [
 	{
-		dir: "cliffside-haven",
-		name: "Cliffside Haven",
-		what: "A mountain house over a lake. Look around it, add rain, or turn it into an oil painting.",
+		dir: "quiet-temple",
+		name: "Quiet Temple",
+		what: "A temple on tall stilts in a mountain lake. Look around it, add rain, or turn it into an oil painting.",
 		target: "roblox",
 		kind: "place",
 		tags: ["Terrain", "Water", "Effects"],
 		graphs: 0,
 		size: "4 MB",
+		detail: "Low detail",
 		place: "place.rbxl",
 	},
 	{
@@ -91,6 +94,9 @@ export const DEMO_PROJECTS: DemoProject[] = [
 		graph: ".roswaal/scripts/fetch-json.nodescript",
 	},
 ];
+
+/** What a technical demo's sheet calls it, whole: "Low detail technical demo". */
+export const detailSaid = (detail: string): string => `${detail} technical demo`;
 
 /** The demo for a runtime, where there is one. */
 export function demoFor(target: Target): DemoProject | undefined {

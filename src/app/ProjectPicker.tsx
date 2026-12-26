@@ -539,6 +539,7 @@ export function ProjectPicker({
 										kind={demo.kind}
 										tags={demo.tags}
 										demanding={demo.demanding !== undefined}
+										detail={demo.detail}
 										disabled={taking !== null || !!busy}
 										title={`${demo.what} Choose where your copy goes.`}
 										onOpen={() => (demo.demanding === undefined ? void take(demo) : setAsked(demo))}

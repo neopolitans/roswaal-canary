@@ -8,7 +8,9 @@
  */
 
 import type { PlaceArranged, PlaceInstanceChange } from "./api.js";
+import type { KeyPress } from "./keys.js";
 import type { InstanceStep } from "./placeHistory.js";
+import { whichKey } from "./whichKey.js";
 
 export type GroupAction = "group" | "groupFolder" | "ungroup";
 
@@ -87,13 +89,10 @@ export interface GroupWhere {
  * keyboard for the Folder's, as Alt has a Mac type another letter. A browser
  * gives Ctrl+G, Ctrl+U and Ctrl+D to a page that takes them.
  */
-export function pickedKey(
-	e: Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">,
-	where: GroupWhere,
-): GroupAction | "duplicate" | null {
+export function pickedKey(e: KeyPress, where: GroupWhere): GroupAction | "duplicate" | null {
 	if (!(e.ctrlKey || e.metaKey) || e.shiftKey) return null;
 	if (!where.keys || !where.picked || where.typing || where.dialog) return null;
 	if (e.altKey) return e.code === "KeyG" ? "groupFolder" : null;
-	const key = e.key.toLowerCase();
+	const key = whichKey(e);
 	return key === "g" ? "group" : key === "u" ? "ungroup" : key === "d" ? "duplicate" : null;
 }

@@ -8,6 +8,8 @@
  */
 
 import type { IconName } from "../../../../app/icons.jsx";
+import type { KeyPress } from "../../../../app/keys.js";
+import { whichKey } from "../../../../app/whichKey.js";
 import { TOOLS, type Tool, toolForKey } from "./tools.js";
 
 export type ViewActionId =
@@ -296,26 +298,25 @@ export function toolOptions(tool: Tool | null): ViewActionId[] {
 
 // -- keys ----------------------------------------------------------------------------
 
-type Press = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">;
-
 /**
  * The view's own action a key press asks for, or null. Undo, Insert and
  * Delete are heard elsewhere, with DataModel's rows. WASD, Q and E fly, and
  * R and T turn a part being dragged: the controller hears those itself.
  */
-export function actionForKey(e: Press): OwnAction | null {
+export function actionForKey(e: KeyPress): OwnAction | null {
+	const key = whichKey(e);
 	// Ctrl+L, Cmd+L on a Mac, as in Studio.
-	if (e.ctrlKey || e.metaKey) return e.code === "KeyL" && !e.altKey && !e.shiftKey ? "space" : null;
+	if (e.ctrlKey || e.metaKey) return key === "l" && !e.altKey && !e.shiftKey ? "space" : null;
 	// Shift+F2, as Studio's render stats.
 	if (e.key === "F2") return e.shiftKey && !e.altKey ? "stats" : null;
-	if (e.key === "f" || e.key === "F") return "focus";
+	if (key === "f") return "focus";
 	if (e.key === "Home") return "fit";
 	// Either slash, a keypad's too.
-	if (e.key === "/") return "isolate";
-	if (e.key === "5" && !e.altKey && !e.shiftKey) return "shapes";
-	if (e.key === "6" && !e.altKey && !e.shiftKey) return "sketches";
-	if ((e.key === "p" || e.key === "P") && !e.altKey && !e.shiftKey) return "pivot";
+	if (key === "/") return "isolate";
+	if (key === "5" && !e.altKey) return "shapes";
+	if (key === "6" && !e.altKey) return "sketches";
+	if (key === "p" && !e.altKey && !e.shiftKey) return "pivot";
 	if (e.key === "Escape") return "clear";
 	// The bar's order. Studio's Ctrl+1 to Ctrl+4 are the browser's, for its own tabs.
-	return e.altKey ? null : (toolForKey(e.key) ?? null);
+	return e.altKey ? null : (toolForKey(key) ?? null);
 }

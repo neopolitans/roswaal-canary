@@ -161,7 +161,7 @@ function viewKeys(where: ViewWhere, ask: Ask): { near: Gesture[]; quiet: Gesture
 		...(picked > 0 && !isolated ? key([], { key: "/" }, "isolate", "Show it alone") : []),
 		...key([], { key: "Home" }, "fit", "Show everything"),
 		...tools,
-		...key([commandMod(ask.mac)], { key: "L", code: "KeyL" }, "space", "Object or world axes"),
+		...key([commandMod(ask.mac)], { key: "L" }, "space", "Object or world axes"),
 		...key(["shift"], { key: "F2" }, "stats", "Stats").map((g) => ({ ...g, rare: true })),
 	];
 	return { near, quiet: quiet.map((g) => ({ ...g, quiet: true })) };

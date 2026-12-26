@@ -38,6 +38,7 @@ import { SettingsPanel } from "./SettingsPanel.jsx";
 import { showToast, Toasts } from "./Toast.jsx";
 import { applyChrome, applyTheme, findTheme } from "./theme.js";
 import { WindowMark } from "./WindowMark.jsx";
+import { whichKey } from "./whichKey.js";
 
 export function DesignerPage() {
 	const [introOpen, setIntroOpen] = useState(false);
@@ -94,7 +95,7 @@ export function DesignerPage() {
 		const onKey = (e: KeyboardEvent) => {
 			if (!showing()) return;
 			const mod = e.ctrlKey || e.metaKey;
-			if (!mod || e.key.toLowerCase() !== "k") return;
+			if (!mod || whichKey(e) !== "k") return;
 			e.preventDefault();
 			setDocsJump(true);
 		};

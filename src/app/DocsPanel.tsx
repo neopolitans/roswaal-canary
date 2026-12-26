@@ -100,6 +100,7 @@ import {
 	wireReleasePages,
 } from "./releaseNotes.js";
 import { attachToolbarLink } from "./toolbarLink.js";
+import { whichKey } from "./whichKey.js";
 
 const BUILTIN_IDS = new Set(BUILTIN_NODES.map((d) => d.id));
 
@@ -301,7 +302,7 @@ export function DocsView({
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			if (!showing()) return;
-			if (e.key !== "k" && e.key !== "K") return;
+			if (whichKey(e) !== "k") return;
 			if (!e.ctrlKey && !e.metaKey) return;
 			e.preventDefault();
 			setPalette(true);

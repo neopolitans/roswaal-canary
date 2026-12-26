@@ -39,7 +39,9 @@ export function controlsPage(): DocPage {
 								t: "p",
 								text:
 									"Keys act on the canvas, and do nothing while you are typing in a field. **Ctrl** is " +
-									"**⌘** on a Mac. **Escape** closes whatever is open — a menu, a panel, the preview.",
+									"**⌘** on a Mac. **Escape** closes whatever is open — a menu, a panel, the preview. " +
+									"A letter is the key that types it. On a keyboard with no Latin letters, it is the " +
+									"key in the same place.",
 							},
 							{
 								t: "table",
@@ -469,7 +471,10 @@ export function controlsPage(): DocPage {
 					],
 					["Drag", "Move it, and the nodes that were inside it when you grabbed it"],
 					["`Ctrl` + `C`", "Copy it, and the nodes it is drawn around"],
-					["Select it", "Its colour, in the Inspector: eight swatches, or **Another** for any colour"],
+					[
+						"Select it",
+						"Its colour, in the Inspector: eight swatches, or **Another** for any colour",
+					],
 					[
 						"Double-click",
 						"Edit the text. Enter adds a line; Esc, Ctrl+Enter or a click away saves",

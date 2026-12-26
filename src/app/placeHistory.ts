@@ -19,6 +19,8 @@
 
 import type { RawProp } from "../core/rbx/rawValue.js";
 import type { PlaceInstanceChange } from "./api.js";
+import type { KeyPress } from "./keys.js";
+import { whichKey } from "./whichKey.js";
 
 /** One property put back as the file held it. */
 export interface PropertyStep {
@@ -439,15 +441,9 @@ export function placeHasKeys(target: EventTarget | null): boolean {
 }
 
 /** Undo or redo, from a key: Ctrl or Cmd with Z, Shift for redo, or Y. */
-export function undoKey(e: {
-	key: string;
-	ctrlKey: boolean;
-	metaKey: boolean;
-	shiftKey: boolean;
-	altKey: boolean;
-}): Direction | null {
+export function undoKey(e: KeyPress): Direction | null {
 	if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
-	const key = e.key.toLowerCase();
+	const key = whichKey(e);
 	if (key === "z") return e.shiftKey ? "redo" : "undo";
 	if (key === "y" && !e.shiftKey) return "redo";
 	return null;

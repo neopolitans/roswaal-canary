@@ -26,6 +26,7 @@ import type { Prop, RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx, walk } from "../src/core/rbx/index.js";
 import { ROSWAAL_CLASS_ATTRIBUTE, ROSWAAL_TAG } from "../src/core/rbx/roswaalObjects.js";
 import { dawnGpu } from "./dawnGpu.js";
+import { heldClock } from "./heldClock.js";
 
 const OUT = process.env.CLOUDFX_OUT;
 const ROOT = process.env.CLOUDFX_SRC ?? "../src";
@@ -567,9 +568,11 @@ describe.skipIf(!found)("Preview GlobalWind and a CloudEffect on Dawn", () => {
 			}
 			const frames: Uint8Array[] = [];
 			for (const t of times) {
-				at(t);
-				await frame(pose);
-				await frame(pose);
+				await heldClock(async () => {
+					at(t);
+					await frame(pose);
+					await frame(pose);
+				});
 				frames.push(await read());
 			}
 			return frames;

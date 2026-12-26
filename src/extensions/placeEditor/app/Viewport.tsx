@@ -19,6 +19,8 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
+import { hint } from "../../../app/actions/keys.js";
+import { PLACE, VIEW } from "../../../app/actions/place.js";
 import { api } from "../../../app/api.js";
 import { PanelHead } from "../../../app/Cards.jsx";
 import { useCaptureOn } from "../../../app/captureOn.js";
@@ -1262,8 +1264,8 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 					label="Sculpt"
 					title={
 						controller.hasShapes()
-							? "Sculpt: go on with the shapes that are not in the place yet (5)"
-							: "Sculpt: draw paths, ropes and rings out of parts (5)"
+							? hint("Sculpt: go on with the shapes that are not in the place yet", VIEW.shapes)
+							: hint("Sculpt: draw paths, ropes and rings out of parts", VIEW.shapes)
 					}
 					className={cx(controller.hasShapes() && "shapes-kept")}
 					onClick={() => controller.act("shapes")}
@@ -1271,7 +1273,10 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				<Tile
 					icon="sketch"
 					label="Sketch"
-					title="Sketch: draw on papers and on what is here. It is never part of the place (6)"
+					title={hint(
+						"Sketch: draw on papers and on what is here. It is never part of the place",
+						VIEW.sketches,
+					)}
 					onClick={() => controller.act("sketches")}
 				/>
 				{/* Esc's job, where a touch screen has no keys. */}
@@ -1279,7 +1284,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 					<Tile
 						icon="close"
 						label="Clear Selection"
-						title="Clear the selection (Esc)"
+						title={hint("Clear the selection", VIEW.clear)}
 						disabled={!state.picked}
 						onClick={() => controller.clear()}
 					/>
@@ -1288,14 +1293,14 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				<Tile
 					icon="undo"
 					label="Undo"
-					title="Undo the last change to the place (Ctrl+Z)"
+					title={hint("Undo the last change to the place", PLACE.undo)}
 					disabled={!canUndo}
 					onClick={() => stepPlace("undo")}
 				/>
 				<Tile
 					icon="redo"
 					label="Redo"
-					title="Redo it (Ctrl+Y)"
+					title={hint("Redo it", PLACE.redo)}
 					disabled={!canRedo}
 					onClick={() => stepPlace("redo")}
 				/>
@@ -1350,7 +1355,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 					label={state.space === "world" ? "Global" : "Object"}
 					title={
 						state.editable
-							? "The handles' axes: the object's own, or the world's (Ctrl+L)"
+							? hint("The handles' axes: the object's own, or the world's", VIEW.space)
 							: `The handles' axes. ${EDITING_OFF}`
 					}
 					disabled={!state.editable}
@@ -1362,13 +1367,13 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				<Tile
 					icon="locate"
 					label="Focus"
-					title="Frame the selection (F)"
+					title={hint("Frame the selection", VIEW.focus)}
 					onClick={() => controller.frameSelection()}
 				/>
 				<Tile
 					icon="fit"
 					label="Fit all"
-					title="Frame the whole place (Home)"
+					title={hint("Frame the whole place", VIEW.fit)}
 					onClick={() => controller.fitAll()}
 				/>
 				<span className="vp-rule" />

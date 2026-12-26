@@ -28,6 +28,7 @@ import { DocsView } from "./DocsPanel.jsx";
 import { ToolGroup } from "./FloatingTools.jsx";
 import { IntroPanel } from "./IntroPanel.jsx";
 import { Icon } from "./icons.jsx";
+import { useKeyboardHere } from "./keyboardHere.js";
 import { MarkMenu } from "./MarkMenu.jsx";
 import { ModeStrip } from "./ModeStrip.jsx";
 import { usePhone } from "./Popout.jsx";
@@ -47,6 +48,7 @@ function slugFromHash(): string | undefined {
 }
 
 export function DocsPage() {
+	const keyed = useKeyboardHere();
 	const [introOpen, setIntroOpen] = useState(false);
 	const [packs, setPacks] = useState<NodeDef[]>([]);
 	const [packsFailed, setPacksFailed] = useState(false);
@@ -140,7 +142,7 @@ export function DocsPage() {
 						>
 							<Icon name="search" size={14} />
 							<span className="docs-search-label">Search the docs</span>
-							<kbd>Ctrl K</kbd>
+							{keyed && <kbd>Ctrl K</kbd>}
 						</button>
 					</ToolGroup>
 					{/* The contents as a drawer, where the window is too narrow to hold

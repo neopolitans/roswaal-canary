@@ -8,6 +8,7 @@
 import type { Action } from "../../../../app/actions/action.js";
 import { capsOf, heard, keysOf } from "../../../../app/actions/keys.js";
 import { SCULPT, type SculptAction } from "../../../../app/actions/sculpt.js";
+import { keyboardHere } from "../../../../app/keyboardHere.js";
 import type { KeyPress } from "../../../../app/keys.js";
 import {
 	type Act,
@@ -132,11 +133,11 @@ export const GESTURES: readonly Gesture[] = [
 	{ keys: ["Ctrl", "L"], does: "Object or world axes", tool: "edit" },
 ];
 
-/** The key that does `key` in `table`, to be written small on its button. */
+/** The key that does `key` in `table`, to be written small on its button: none where there is no keyboard. */
 export const keyOf = <K extends string>(
 	table: readonly Pick<Gesture<K>, "keys" | "key">[],
 	key: K,
-): string => table.find((one) => one.key === key)?.keys.join("+") ?? "";
+): string => (keyboardHere() && table.find((one) => one.key === key)?.keys.join("+")) || "";
 export const keyFor = (key: ShapeKey): string => keyOf(GESTURES, key);
 
 /** Which of them a key pressed is; null for none. */

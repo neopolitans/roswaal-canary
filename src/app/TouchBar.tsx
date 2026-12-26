@@ -11,6 +11,7 @@ import { askFor } from "./actions/ask.js";
 import { GRAPH, type GraphKey } from "./actions/graph.js";
 import { cx } from "./cx.js";
 import { Icon, type IconName } from "./icons.jsx";
+import { keyboardHere } from "./keyboardHere.js";
 import type { ActionLabels, ActionRowStyle } from "./preferences.js";
 import { selectAdding, useSelectAdding } from "./selectAdding.js";
 import { useStore } from "./store.js";
@@ -71,7 +72,7 @@ export function TouchBar({
 			{/* Shift for a finger: taps and the held finger's marquee add to the selection. */}
 			<button
 				className={cx(labels === "icons" ? "tb icon-only" : "tb", adding && "on")}
-				title="Add to selection: taps and a marquee add to what is picked, as Shift does"
+				title={`Add to selection: taps and a marquee add to what is picked${keyboardHere() ? ", as Shift does" : ""}`}
 				aria-label="Add to selection"
 				aria-pressed={adding}
 				onClick={() => selectAdding.set(!adding)}

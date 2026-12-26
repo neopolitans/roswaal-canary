@@ -7,8 +7,8 @@
  * Pure, so it is tested without a page.
  */
 
-import { heard } from "../../../../app/actions/keys.js";
-import { VIEW } from "../../../../app/actions/place.js";
+import { heard, hint } from "../../../../app/actions/keys.js";
+import { PLACE, VIEW } from "../../../../app/actions/place.js";
 import type { IconName } from "../../../../app/icons.jsx";
 import type { KeyPress } from "../../../../app/keys.js";
 import { TOOLS, type Tool } from "./tools.js";
@@ -138,26 +138,26 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 	clear: (view) => ({
 		label: "Clear Selection",
 		icon: "close",
-		title: "Clear the selection (Esc)",
+		title: hint("Clear the selection", VIEW.clear),
 		disabled: view.picked === 0,
 	}),
 	undo: (view) => ({
 		label: "Undo",
 		icon: "undo",
-		title: "Undo the last change to the place (Ctrl+Z)",
+		title: hint("Undo the last change to the place", PLACE.undo),
 		disabled: !view.canUndo,
 	}),
 	redo: (view) => ({
 		label: "Redo",
 		icon: "redo",
-		title: "Redo it (Ctrl+Y)",
+		title: hint("Redo it", PLACE.redo),
 		disabled: !view.canRedo,
 	}),
 	// Not greyed with editing off: the tree asks to turn it on.
 	insert: () => ({
 		label: "Add Instance",
 		icon: "plus",
-		title: "Add an instance to Workspace, or to what is picked (Ctrl+I)",
+		title: hint("Add an instance to Workspace, or to what is picked", PLACE.insert),
 	}),
 	duplicate: (view) =>
 		forPicked(
@@ -166,8 +166,8 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 				icon: "duplicate",
 				title:
 					view.picked > 1
-						? `Duplicate ${view.picked}, the copies above them (Ctrl+D)`
-						: "Duplicate what is picked, the copy above it (Ctrl+D)",
+						? hint(`Duplicate ${view.picked}, the copies above them`, PLACE.duplicate)
+						: hint("Duplicate what is picked, the copy above it", PLACE.duplicate),
 			},
 			view,
 		),
@@ -184,20 +184,26 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 		label: "Sculpt",
 		icon: "shapes",
 		title: view.shapesKept
-			? "Sculpt: go on with the shapes that are not in the place yet (5)"
-			: "Sculpt: draw paths, ropes and rings out of parts (5)",
+			? hint("Sculpt: go on with the shapes that are not in the place yet", VIEW.shapes)
+			: hint("Sculpt: draw paths, ropes and rings out of parts", VIEW.shapes),
 	}),
 	sketches: () => ({
 		label: "Sketch",
 		icon: "sketch",
-		title: "Sketch: draw on papers and on what is here. It is never part of the place (6)",
+		title: hint(
+			"Sketch: draw on papers and on what is here. It is never part of the place",
+			VIEW.sketches,
+		),
 	}),
 	delete: (view) =>
 		forPicked(
 			{
 				label: "Delete",
 				icon: "remove",
-				title: view.picked > 1 ? `Delete ${view.picked} (Del)` : "Delete what is picked (Del)",
+				title:
+					view.picked > 1
+						? hint(`Delete ${view.picked}`, PLACE.delete)
+						: hint("Delete what is picked", PLACE.delete),
 			},
 			view,
 		),
@@ -217,16 +223,16 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 		label: view.space === "world" ? "Global" : "Object",
 		icon: view.space === "world" ? "vpGlobe" : "instance",
 		title: view.editable
-			? "The handles' axes: the object's own, or the world's (Ctrl+L)"
+			? hint("The handles' axes: the object's own, or the world's", VIEW.space)
 			: `The handles' axes. ${EDITING_OFF}`,
 		disabled: !view.editable,
 	}),
-	focus: () => ({ label: "Focus", icon: "locate", title: "Frame the selection (F)" }),
-	fit: () => ({ label: "Fit all", icon: "fit", title: "Frame the whole place (Home)" }),
+	focus: () => ({ label: "Focus", icon: "locate", title: hint("Frame the selection", VIEW.focus) }),
+	fit: () => ({ label: "Fit all", icon: "fit", title: hint("Frame the whole place", VIEW.fit) }),
 	isolate: () => ({
 		label: "Isolate",
 		icon: "isolate",
-		title: "Show only what is picked, on a grid; again for the whole place (/)",
+		title: hint("Show only what is picked, on a grid; again for the whole place", VIEW.isolate),
 	}),
 	datamodel: (view) => ({
 		label: "DataModel",
@@ -243,7 +249,7 @@ const LOOKS: Record<Exclude<ViewActionId, Tool>, (view: ActionView) => Look> = {
 	stats: (view) => ({
 		label: "Stats overlay",
 		icon: "vpProperties",
-		title: "Show or hide the stats overlay (Shift+F2)",
+		title: hint("Show or hide the stats overlay", VIEW.stats),
 		on: view.statsOverlay,
 	}),
 };

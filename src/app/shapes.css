@@ -2049,8 +2049,3 @@
 	height: clamp(46px, calc((100vh - 352px) / 9 - 4px), 58px);
 }
 
-/* A finger has no keys to be told of. */
-.vp-dock--finger .shapes-key,
-.shapes-mode--finger.shapes-mode--desk .shapes-key {
-	display: none;
-}

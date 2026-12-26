@@ -19,6 +19,7 @@ import { installDragTuck } from "./dragTuck.js";
 import { ErrorBoundary } from "./ErrorBoundary.jsx";
 import { rereadExtensions } from "./extensionSettings.js";
 import { loadCapabilities } from "./host.js";
+import { watchKeyboard } from "./keyboardHere.js";
 import { installKeyboardSettle } from "./keyboardSettle.js";
 import { LegalNotice } from "./LegalNotice.jsx";
 import { settleLayoutNotice } from "./layoutSeen.js";
@@ -87,6 +88,9 @@ export function bootEditor(): void {
 	// The page put back where it was after the on-screen keyboard has gone.
 	// See `keyboardSettle.ts`.
 	installKeyboardSettle();
+
+	// Keys are shown where there is a keyboard. See `keyboardHere.ts`.
+	watchKeyboard();
 
 	// Who is new to Roswaal, before this visit stores anything. See
 	// `layoutSeen.ts`.

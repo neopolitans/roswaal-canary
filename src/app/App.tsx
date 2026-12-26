@@ -60,7 +60,7 @@ import {
 import { AddPackageDialog, realmLanding } from "./AddPackageDialog.jsx";
 import { AliasDocument } from "./AliasDocument.jsx";
 import { AnalysisPill } from "./AnalysisPill.jsx";
-import { hint } from "./actions/keys.js";
+import { hint, withKey } from "./actions/keys.js";
 import { PLACE } from "./actions/place.js";
 import { analyseProject, countOf, graphLabel, mergeOutcomes } from "./analysis.js";
 import {
@@ -5374,7 +5374,7 @@ export function App() {
 						<button
 							type="button"
 							className="benchmark-mark"
-							title="Stop the benchmark and go back to Roswaal (Esc)"
+							title={withKey("Stop the benchmark and go back to Roswaal", "Esc")}
 							aria-label="Stop the benchmark and go back to Roswaal"
 							onClick={() => setBenchmark(null)}
 						>

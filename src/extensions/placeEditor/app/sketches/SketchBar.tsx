@@ -4,6 +4,8 @@
  */
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { withKey } from "../../../../app/actions/keys.js";
+import { SKETCH } from "../../../../app/actions/sculpt.js";
 import { hexOfRgb } from "../../../../app/colourMath.js";
 import { useColourPrefs } from "../../../../app/colourPrefs.js";
 import { cx } from "../../../../app/cx.js";
@@ -51,7 +53,7 @@ function ToolTile({ session, of }: Of & { of: (typeof TOOLS)[number] }) {
 		<Tile
 			icon={icon}
 			label={label}
-			title={`${title} (${sketchKeyFor(tool)})`}
+			title={withKey(title, sketchKeyFor(tool))}
 			keys={sketchKeyFor(tool)}
 			on={now === tool}
 			role="radio"
@@ -168,7 +170,7 @@ function TidyChips({ session, tidy }: Of & { tidy: NonNullable<SketchState["tidy
 			</Joined>
 			<RowChip
 				label="Perfect"
-				title="Make it even (Shift while it is held)"
+				title={withKey("Make it even", "Shift while it is held")}
 				onClick={() => session.tidyTo(null)}
 			/>
 		</>
@@ -238,6 +240,7 @@ export function SketchRow({ session }: Of) {
 			<SizeNumber {...size} keys="[ ]" />
 			<SizeNumber {...strength} keys="{ }" />
 			<ColourChips
+				action={SKETCH.colour}
 				anchor={dye}
 				face={pencil.colour}
 				last={last}
@@ -433,6 +436,7 @@ export function SketchOver({ session }: Of) {
 					far={flat.far}
 					put={flat.chosen}
 					square={square}
+					actions={{ next: SKETCH.flat, square: SKETCH.square, away: SKETCH.on }}
 					onNext={() => session.turnFlat()}
 					onFar={(far) => session.setFar(far)}
 					onFree={() => session.freeFlat()}

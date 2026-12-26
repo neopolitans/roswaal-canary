@@ -114,26 +114,14 @@ describe("a hint", () => {
 		expect(hint("Nothing", { ...GRAPH.undo, keys: [] })).toBe("Nothing");
 	});
 
-	/** Not moved to the list yet: the bars and modes being rebuilt, and the code editor's own keys. */
-	const WAITING = [
-		"app/Toolbar.tsx",
-		"app/SourceView.tsx",
-		"app/CodePanel.tsx",
-		"placeEditor/app/shapes/",
-		"placeEditor/app/sketches/",
-		"placeEditor/app/StatsOverlay.tsx",
-		"placeEditor/app/TileDock.tsx",
-		"placeEditor/app/Viewport.tsx",
-		"placeEditor/app/viewport/viewActions.ts",
-	];
-	it("asks the list for its key, and has none written by hand", () => {
+	it("asks for its key, which is there where a keyboard is, and has none written by hand", () => {
 		const by =
 			/[a-z] \((?:Ctrl|Alt|Shift|F\d|Del|Home|[A-Z\d/])(?:\+\w+)*\)["`.]|(?:hint|keys)[:=] ?"(?:Ctrl\+|Alt\+|Shift\+|Del"|F\d"|[A-Z]")/;
 		const found: string[] = [];
 		for (const root of ["src/app", "src/extensions"])
 			for (const file of readdirSync(root, { recursive: true, encoding: "utf8" })) {
 				const path = `${root}/${file.replaceAll("\\", "/")}`;
-				if (!/\.tsx?$/.test(path) || WAITING.some((one) => path.includes(one))) continue;
+				if (!/\.tsx?$/.test(path)) continue;
 				readFileSync(path, "utf8")
 					.split("\n")
 					.forEach((line, i) => {

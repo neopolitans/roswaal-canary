@@ -15,6 +15,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { withKey } from "./actions/keys.js";
 import { mixable } from "./colourChannels.js";
 import { Icon, type IconName } from "./icons.jsx";
 import { keyboardUp } from "./keyboardSettle.js";
@@ -121,7 +122,7 @@ function LongShell({
 						type="button"
 						className="tb icon-only dialog-close"
 						aria-label="Cancel"
-						title="Cancel (Esc)"
+						title={withKey("Cancel", "Esc")}
 						onClick={onClose}
 					>
 						<Icon name="close" size={14} />

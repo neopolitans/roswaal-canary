@@ -36,10 +36,10 @@
 
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-
 import { classIconOf, purposeLabel } from "../core/classIcons.js";
 import { classGlyph, isScriptClass } from "../core/rbx/browse.js";
 import { classChain, classGroup, isInstanceClass } from "../core/roblox.js";
+import { withKey } from "./actions/keys.js";
 import { ClassIcon, iconFor } from "./ClassIcon.jsx";
 import { cx } from "./cx.js";
 import { DeprecatedTag } from "./DeprecatedTag.jsx";
@@ -460,7 +460,7 @@ export function ValuePicker(props: ValuePickerProps) {
 					</span>
 					<button
 						className="tb icon-only dialog-close"
-						title="Close (Esc)"
+						title={withKey("Close", "Esc")}
 						aria-label="Close"
 						onClick={props.onClose}
 					>

@@ -30,8 +30,9 @@
  */
 
 import type { ReactNode } from "react";
-
 import type { RoswaalConfig } from "../core/schema.js";
+import { GRAPH } from "./actions/graph.js";
+import { hint, keyFor } from "./actions/keys.js";
 import { cx } from "./cx.js";
 import { EXPORT_ANCHOR } from "./ExportMenu.jsx";
 import { FloatingTools, ToolGroup } from "./FloatingTools.jsx";
@@ -356,7 +357,10 @@ export function ProjectBar(props: ProjectBarProps) {
 						{!phone && (
 							<button
 								className="tb icon-only"
-								title="Export — the project as a zip, or its place as .rbxl or .rbxlx (Ctrl+Shift+E)"
+								title={hint(
+									"Export — the project as a zip, or its place as .rbxl or .rbxlx",
+									GRAPH.export,
+								)}
 								aria-label="Export"
 								{...{ [EXPORT_ANCHOR]: "" }}
 								onClick={props.onExport}
@@ -449,7 +453,10 @@ export function ProjectBar(props: ProjectBarProps) {
 						)}
 						<button
 							className="tb icon-only"
-							title="Export — the project as a zip, or its place as .rbxl or .rbxlx (Ctrl+Shift+E)"
+							title={hint(
+								"Export — the project as a zip, or its place as .rbxl or .rbxlx",
+								GRAPH.export,
+							)}
 							aria-label="Export"
 							{...{ [EXPORT_ANCHOR]: "" }}
 							onClick={props.onExport}
@@ -552,7 +559,7 @@ function BuildGroup({
 				<button
 					type="button"
 					className="tb primary with-icon"
-					title="Compile script — this graph has changes not compiled yet (Ctrl+S)"
+					title={hint("Compile script — this graph has changes not compiled yet", GRAPH.compile)}
 					disabled={!state.canCompile || busy !== null}
 					onClick={state.onCompileScript}
 				>
@@ -568,8 +575,8 @@ function BuildGroup({
 					className="tb with-icon build-state"
 					title={
 						manual
-							? "Manual — nothing new to compile. Compile it again anyway (Ctrl+S)"
-							: "Dynamic — compiled on every edit. Compile it now anyway (Ctrl+S)"
+							? hint("Manual — nothing new to compile. Compile it again anyway", GRAPH.compile)
+							: hint("Dynamic — compiled on every edit. Compile it now anyway", GRAPH.compile)
 					}
 					disabled={!state.canCompile || busy !== null}
 					onClick={state.onCompileScript}
@@ -602,7 +609,7 @@ function BuildGroup({
 							state.graph && {
 								label: "Compile script",
 								icon: "codeBlocks",
-								hint: touch ? "this graph" : "Ctrl+S",
+								hint: touch ? "this graph" : keyFor(GRAPH.compile),
 								disabled: !state.canCompile || busy !== null,
 								run: state.onCompileScript,
 							},
@@ -640,7 +647,7 @@ function BuildGroup({
 							{
 								label: "Export…",
 								icon: "export",
-								hint: touch ? undefined : "Ctrl+Shift+E",
+								hint: touch ? undefined : keyFor(GRAPH.export),
 								run: onExport,
 							},
 						],
@@ -707,10 +714,10 @@ export function DocumentBar(props: DocumentBarProps) {
 	const phone = usePhone();
 	const previewTitle =
 		props.selected > 0
-			? "Preview Luau — what these nodes produced, in the generated file (P)"
+			? hint("Preview Luau — what these nodes produced, in the generated file", GRAPH.preview)
 			: props.inFunction
-				? "Preview Luau — this function's (P)"
-				: "Preview Luau — the whole script's (P)";
+				? hint("Preview Luau — this function's", GRAPH.preview)
+				: hint("Preview Luau — the whole script's", GRAPH.preview);
 
 	if (phone) return null;
 
@@ -727,7 +734,7 @@ export function DocumentBar(props: DocumentBarProps) {
 			</button>
 			<button
 				className={cx("tb icon-only", props.refactorOpen && "on")}
-				title="Refactor — Realign (Ctrl+Shift+L), Split into rows, and Gets shared or one per reader"
+				title={`Refactor — ${hint("Realign", GRAPH.realign)}, Split into rows, and Gets shared or one per reader`}
 				aria-label="Refactor"
 				aria-pressed={props.refactorOpen}
 				onClick={props.onRefactor}
@@ -773,11 +780,11 @@ export function DocumentAction({
 			title={
 				saves
 					? hasPath
-						? `Save the ${kind}'s changes into its file (Ctrl+S)`
+						? hint(`Save the ${kind}'s changes into its file`, GRAPH.compile)
 						: "No changes to save"
 					: kind === "map"
-						? "Write project file — the Rojo project this map describes (Ctrl+S)"
-						: "Compile script — just this document (Ctrl+S)"
+						? hint("Write project file — the Rojo project this map describes", GRAPH.compile)
+						: hint("Compile script — just this document", GRAPH.compile)
 			}
 			disabled={!hasPath || busy !== null}
 			onClick={onCompile}

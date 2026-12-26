@@ -5,6 +5,9 @@
  */
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { keyFor as actionKey, hint, withKey } from "../../../../app/actions/keys.js";
+import { VIEW } from "../../../../app/actions/place.js";
+import { SCULPT } from "../../../../app/actions/sculpt.js";
 import { rgbOfHexText } from "../../../../app/colourMath.js";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
@@ -76,7 +79,7 @@ export function SculptTools({ session }: Of) {
 		<Tile
 			icon={icon}
 			label={label}
-			title={`${title} (${keyFor(key)})`}
+			title={withKey(title, keyFor(key))}
 			keys={keyFor(key)}
 			on={on}
 			role="radio"
@@ -119,14 +122,14 @@ export function ModeSteps({
 			<Tile
 				icon="undo"
 				label="Undo"
-				title="Undo (Ctrl+Z)"
+				title={hint("Undo", SCULPT.undo)}
 				disabled={!canUndo}
 				onClick={() => step("undo")}
 			/>
 			<Tile
 				icon="redo"
 				label="Redo"
-				title="Redo (Ctrl+Y)"
+				title={hint("Redo", SCULPT.redo)}
 				disabled={!canRedo}
 				onClick={() => step("redo")}
 			/>
@@ -263,7 +266,7 @@ function TidyChips({ session, tidy }: Of & { tidy: NonNullable<ShapesState["tidy
 	const even = (
 		<RowChip
 			label="Perfect"
-			title="Make it even (Shift while it is held)"
+			title={withKey("Make it even", "Shift while it is held")}
 			onClick={() => session.tidyTo(null)}
 		/>
 	);
@@ -346,6 +349,7 @@ function Dyes({ session, state }: Of & { state: ShapesState }) {
 	const { styled, face, last } = useDyes(session);
 	return (
 		<ColourChips
+			action={SCULPT.colour}
 			face={face}
 			last={last}
 			open={state.open === "colour"}
@@ -492,7 +496,7 @@ function EditRow({
 					<button
 						type="button"
 						className="vp-chip"
-						title="Clear the selection (Esc)"
+						title={withKey("Clear the selection", "Esc")}
 						aria-label="Clear"
 						disabled={making}
 						onClick={() => session.act((s) => s.choose(-1))}
@@ -538,13 +542,13 @@ function EditRow({
 					icon={world ? "vpGlobe" : "instance"}
 					label={world ? "Global" : "Object"}
 					title={`${world ? "The world's" : "Its own"} axes`}
-					keys="Ctrl+L"
+					keys={actionKey(VIEW.space)}
 					onClick={() => controller.setSpace(world ? "object" : "world")}
 				/>
 				<RowChip
 					icon="selectAdd"
 					label="Several"
-					title="Each tap adds, and a drag draws round several (Shift)"
+					title={withKey("Each tap adds, and a drag draws round several", "Shift")}
 					on={several}
 					onClick={() => session.picks({ several: !several })}
 				/>
@@ -561,7 +565,7 @@ function EditRow({
 					<RowChip
 						icon="duplicate"
 						label="Duplicate"
-						title="Duplicate (Ctrl+D)"
+						title={hint("Duplicate", SCULPT.duplicate)}
 						named={false}
 						disabled={making}
 						onClick={() => session.duplicate()}
@@ -569,7 +573,7 @@ function EditRow({
 					<RowChip
 						icon="remove"
 						label="Delete"
-						title="Delete (Del)"
+						title={hint("Delete", SCULPT.delete)}
 						named={false}
 						disabled={making}
 						onClick={() => session.remove()}
@@ -585,7 +589,7 @@ function Done({ session, state, side }: Of & { state: ShapesState; side?: boolea
 	const { waits, making, shapes } = state;
 	if (!waits && !making) return null;
 	const what = shapes.length === 1 ? "the shape" : `the ${shapes.length} shapes`;
-	const title = `Put ${what} in the place, and go back to Build (Enter)`;
+	const title = hint(`Put ${what} in the place, and go back to Build`, SCULPT.make);
 	if (side)
 		return (
 			<SideTile
@@ -672,17 +676,17 @@ export function SculptView({ session, controller }: Of & { controller: ViewportC
 			of={[
 				{
 					label: "Only the shapes",
-					keys: "/",
+					keys: actionKey(VIEW.isolate) ?? "",
 					on: isolated !== null && !isolated.file,
 					run: () => controller.act("isolate"),
 				},
 				{
 					label: "Any drag turns the view",
-					keys: "V",
+					keys: keyFor("look"),
 					on: looking,
 					run: () => session.look(!looking),
 				},
-				{ label: "Hide the tools", keys: "H", run: () => session.setBare(true) },
+				{ label: "Hide the tools", keys: keyFor("bare"), run: () => session.setBare(true) },
 			]}
 		/>
 	);
@@ -768,6 +772,7 @@ export function SculptOver({ session, controller }: Of & { controller: ViewportC
 					far={grid.far}
 					put={grid.put}
 					square={grid.square}
+					actions={{ next: SCULPT.pivot, square: SCULPT.square, away: SCULPT.grid }}
 					onNext={() => session.turnGrid()}
 					onFar={(far) => session.grid.setFar(far)}
 					onFree={() => session.grid.free()}
@@ -902,7 +907,7 @@ function SculptSides({
 							<SideTile
 								icon="remove"
 								label="Delete"
-								title="Delete (Del)"
+								title={hint("Delete", SCULPT.delete)}
 								disabled={making}
 								onClick={() => session.remove()}
 							/>

@@ -26,7 +26,6 @@ import type { Completion, CompletionContext, CompletionResult } from "@codemirro
 import { Annotation, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-
 import { docBlockText, docProblems, docSubject, sameDocText } from "../core/docComments.js";
 import { argumentProblems } from "../core/luau/argumentTypes.js";
 import { checkLuau, type LuauFragment } from "../core/luau/check.js";
@@ -41,6 +40,7 @@ import {
 import { nodeTitle, type Registry, resolveNodePins } from "../core/nodes/index.js";
 import { ownTable } from "../core/ownTable.js";
 import type { GraphNode, NodeScript } from "../core/schema.js";
+import { withKey } from "./actions/keys.js";
 import { api } from "./api.js";
 import { PanelHead } from "./Cards.jsx";
 import { cx } from "./cx.js";
@@ -405,7 +405,10 @@ export function CodePanel(props: CodePanelProps) {
 					title={
 						full
 							? "Back to the foot (Ctrl+Shift+Enter, or Esc)"
-							: "Full view: the code over the graph, the side panels kept (Ctrl+Shift+Enter)"
+							: withKey(
+									"Full view: the code over the graph, the side panels kept",
+									"Ctrl+Shift+Enter",
+								)
 					}
 					onClick={props.onToggleFull}
 				>

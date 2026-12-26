@@ -55,6 +55,7 @@ import {
 	type SettingDecl,
 	shownChoices,
 } from "../extensions/index.js";
+import { withKey } from "./actions/keys.js";
 import { ColourSwatches } from "./ColourSwatches.jsx";
 import { PEN_WAYS, setColourPrefs, useColourPrefs, WHEELS } from "./colourPrefs.js";
 import { cx } from "./cx.js";
@@ -371,7 +372,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
 					<button
 						className="tb icon-only settings-close"
 						onClick={props.onClose}
-						title="Close (Esc)"
+						title={withKey("Close", "Esc")}
 					>
 						<Icon name="close" size={15} />
 					</button>

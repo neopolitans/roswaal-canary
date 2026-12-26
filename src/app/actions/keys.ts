@@ -1,5 +1,6 @@
 /** Which action a press asks for, and how its key is written. */
 
+import { keyboardHere } from "../keyboardHere.js";
 import type { KeyPress } from "../keys.js";
 import { whichKey } from "../whichKey.js";
 import type { Action, Actions, Held, Key } from "./action.js";
@@ -76,11 +77,13 @@ export function heard<K extends string>(e: KeyPress, table: Actions<K>, mac = fa
 	return ids.find((id) => asks(e, table[id], mac)) ?? null;
 }
 
-/** The key a button or a menu says for an action. */
-export const keyFor = (action: Action): Key | undefined => action.tip ?? action.keys[0];
+/** The key a button or a menu says for an action: none where there is no keyboard. */
+export const keyFor = (action: Action): Key | undefined =>
+	keyboardHere() ? (action.tip ?? action.keys[0]) : undefined;
+
+/** `words` with a key after them, where there is a keyboard. */
+export const withKey = (words: string, key: Key | undefined): string =>
+	key && keyboardHere() ? `${words} (${key})` : words;
 
 /** `words` with the action's key after them, as a button's hint has it. */
-export const hint = (words: string, action: Action): string => {
-	const key = keyFor(action);
-	return key ? `${words} (${key})` : words;
-};
+export const hint = (words: string, action: Action): string => withKey(words, keyFor(action));

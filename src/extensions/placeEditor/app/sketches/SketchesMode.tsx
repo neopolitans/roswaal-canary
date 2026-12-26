@@ -6,6 +6,8 @@
  */
 
 import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
+import { hint } from "../../../../app/actions/keys.js";
+import { SKETCH } from "../../../../app/actions/sculpt.js";
 import { ColourPicker } from "../../../../app/ColourPicker.jsx";
 import { hexOfRgb, rgbOfHexText } from "../../../../app/colourMath.js";
 import { cx } from "../../../../app/cx.js";
@@ -90,7 +92,7 @@ export function SketchesMode({ session }: { session: SketchSession }) {
 				<button
 					type="button"
 					className="shapes-show"
-					title="Show the tools (H)"
+					title={hint("Show the tools", SKETCH.bare)}
 					aria-label="Show the tools"
 					onClick={() => session.setBare(false)}
 				>
@@ -127,7 +129,7 @@ export function SketchesMode({ session }: { session: SketchSession }) {
 				<button
 					type="button"
 					className="shapes-done"
-					title="Back to the place. The sketches stay (Enter)"
+					title={hint("Back to the place. The sketches stay", SKETCH.done)}
 					onClick={() => session.close()}
 				>
 					<Icon name="check" size={20} />
@@ -136,11 +138,14 @@ export function SketchesMode({ session }: { session: SketchSession }) {
 				{round(
 					hidden ? "eyeOff" : "eye",
 					hidden ? "Show the sketches" : "Hide the sketches",
-					`${hidden ? "Show" : "Hide"} the sketches (I)`,
+					hint(`${hidden ? "Show" : "Hide"} the sketches`, SKETCH.hidden),
 					() => session.hide(!hidden),
 				)}
-				{round("expandContent", "Hide the tools", "Hide everything but the drawing (H)", () =>
-					session.setBare(true),
+				{round(
+					"expandContent",
+					"Hide the tools",
+					hint("Hide everything but the drawing", SKETCH.bare),
+					() => session.setBare(true),
 				)}
 				{round("vpBothSides", "Swap sides", "The tools on the other side", swap)}
 			</div>
@@ -260,7 +265,7 @@ export function SketchesMode({ session }: { session: SketchSession }) {
 				<button
 					type="button"
 					className={cx("shapes-step", looking && "on")}
-					title="Every drag turns the view, until pressed again (V)"
+					title={hint("Every drag turns the view, until pressed again", SKETCH.look)}
 					aria-label="View"
 					aria-pressed={looking}
 					onClick={() => session.look(!looking)}
@@ -352,19 +357,24 @@ function ToolRow({
 			<div className="shapes-row" role="toolbar" aria-label="What it is drawn on">
 				{chip(
 					"3D",
-					"Draw in the air, on walls and from corner to corner (G)",
+					hint("Draw in the air, on walls and from corner to corner", SKETCH.on),
 					() => session.drawOn("air"),
 					{
 						on: on === "air",
 					},
 				)}
-				{chip("Note", "Write: it faces you, and is always seen (G)", () => session.drawOn("note"), {
-					on: on === "note",
-				})}
-				{chip("Paper", "Draw on a paper (G)", () => session.drawOn("paper"), {
+				{chip(
+					"Note",
+					hint("Write: it faces you, and is always seen", SKETCH.on),
+					() => session.drawOn("note"),
+					{
+						on: on === "note",
+					},
+				)}
+				{chip("Paper", hint("Draw on a paper", SKETCH.on), () => session.drawOn("paper"), {
 					on: on === "paper",
 				})}
-				{chip("Surface", "Draw on what is here (G)", () => session.drawOn("surface"), {
+				{chip("Surface", hint("Draw on what is here", SKETCH.on), () => session.drawOn("surface"), {
 					on: on === "surface",
 				})}
 				{chip("Layers", "Its layers, and how far the scene fades", onLayers, {

@@ -127,6 +127,7 @@ import {
 	takePendingInsert,
 } from "./insertObject.js";
 import { asMenuEntries } from "./instanceMenu.js";
+import { keyboardHere } from "./keyboardHere.js";
 import { isTextEntry } from "./keys.js";
 import { Menu } from "./Menu.jsx";
 import type { MenuAnchor } from "./menuPlace.js";
@@ -2235,7 +2236,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				<button
 					type="button"
 					className={cx("tb icon-only place-add-select", addingRows && "on")}
-					title="Add to selection: a tap adds a row to what is picked, or takes it out, as Ctrl does"
+					title={`Add to selection: a tap adds a row to what is picked, or takes it out${keyboardHere() ? ", as Ctrl does" : ""}`}
 					aria-label="Add to selection"
 					aria-pressed={addingRows}
 					onClick={() => selectAdding.set(!addingRows)}
@@ -2402,7 +2403,9 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							{kids && !row.match ? (
 								<span
 									className="place-twist"
-									title="Shift+click to open or close everything inside"
+									title={
+										keyboardHere() ? "Shift+click to open or close everything inside" : undefined
+									}
 									onClick={(e) => {
 										e.stopPropagation();
 										if (e.shiftKey) toggleDeep(i);

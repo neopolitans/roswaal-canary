@@ -10,6 +10,7 @@
  */
 
 import { useState } from "react";
+import { withKey } from "../../../app/actions/keys.js";
 import { cx } from "../../../app/cx.js";
 import { Icon } from "../../../app/icons.jsx";
 import { SAVE_MODEL_ENTRY } from "../../../app/instanceMenu.js";
@@ -124,7 +125,7 @@ export function IsolateBar({
 							<button
 								type="button"
 								className="vp-chip vp-isolate-back"
-								title={`Show the whole ${whole} again (Esc)`}
+								title={withKey(`Show the whole ${whole} again`, "Esc")}
 								aria-label={`Back to the ${whole}`}
 								onClick={() => controller.showWhole()}
 							>

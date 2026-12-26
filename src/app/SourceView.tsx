@@ -44,6 +44,7 @@ import {
 	instanceProblems,
 } from "../core/luau/instances.js";
 import type { Target } from "../core/schema.js";
+import { withKey } from "./actions/keys.js";
 import { api } from "./api.js";
 import type { SourceDoc } from "./centreDocument.js";
 import { cx } from "./cx.js";
@@ -1005,7 +1006,7 @@ export function SourceView({
 								<span className="strip-rule" />
 								<button
 									className="tb icon-only"
-									title="Undo (Ctrl+Z)"
+									title={withKey("Undo", "Ctrl+Z")}
 									aria-label="Undo"
 									disabled={history.undo === 0}
 									onClick={() => run(undo)}
@@ -1014,7 +1015,7 @@ export function SourceView({
 								</button>
 								<button
 									className="tb icon-only"
-									title="Redo (Ctrl+Y)"
+									title={withKey("Redo", "Ctrl+Y")}
 									aria-label="Redo"
 									disabled={history.redo === 0}
 									onClick={() => run(redo)}

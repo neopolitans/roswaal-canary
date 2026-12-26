@@ -5,6 +5,8 @@
  */
 
 import { type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
+import { hint } from "../../../../app/actions/keys.js";
+import { SCULPT } from "../../../../app/actions/sculpt.js";
 import { cx } from "../../../../app/cx.js";
 import { Icon } from "../../../../app/icons.jsx";
 import { KeyMark } from "./alone.jsx";
@@ -71,7 +73,7 @@ export function SideSliders({ session, state }: { session: ShapesSession; state:
 			<button
 				type="button"
 				className={cx("shapes-step", looking && "on")}
-				title="Every drag turns the view, until pressed again (V)"
+				title={hint("Every drag turns the view, until pressed again", SCULPT.look)}
 				aria-label="View"
 				aria-pressed={looking}
 				disabled={making}

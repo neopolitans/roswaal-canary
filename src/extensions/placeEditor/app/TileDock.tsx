@@ -18,6 +18,8 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
+import { hint, withKey } from "../../../app/actions/keys.js";
+import { VIEW } from "../../../app/actions/place.js";
 import { cx } from "../../../app/cx.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
 import { Menu } from "../../../app/Menu.jsx";
@@ -69,7 +71,7 @@ function useTiling({ controller, session }: TilingProps) {
 		axes: {
 			label: world ? "Global" : "Object",
 			icon: (world ? "vpGlobe" : "instance") as IconName,
-			title: "The axes it goes along: its own, or the world's (Ctrl+L)",
+			title: hint("The axes it goes along: its own, or the world's", VIEW.space),
 			disabled: !editable,
 			flip: () => controller.setSpace(world ? "object" : "world"),
 		},
@@ -81,7 +83,9 @@ function useTiling({ controller, session }: TilingProps) {
 		},
 		isolate: {
 			on: only,
-			title: only ? "Show all of it again (/)" : "Show only these, on a grid (/)",
+			title: only
+				? hint("Show all of it again", VIEW.isolate)
+				: hint("Show only these, on a grid", VIEW.isolate),
 			flip: () => controller.act("isolate"),
 		},
 		bend: {
@@ -275,7 +279,7 @@ export function TileDock(props: TilingProps) {
 					<button
 						type="button"
 						className="vp-chip"
-						title="Cancel (Esc)"
+						title={withKey("Cancel", "Esc")}
 						aria-label="Cancel"
 						disabled={making}
 						onClick={() => session.cancel()}
@@ -285,7 +289,7 @@ export function TileDock(props: TilingProps) {
 					<button
 						type="button"
 						className="vp-chip tiled-make"
-						title="Make them (Enter)"
+						title={withKey("Make them", "Enter")}
 						disabled={making}
 						onClick={() => void session.make()}
 					>

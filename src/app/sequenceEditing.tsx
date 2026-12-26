@@ -21,8 +21,8 @@ import {
 	useRef,
 	useState,
 } from "react";
-
 import { MOST_KEYS } from "../core/rbx/sequenceRules.js";
+import { withKey } from "./actions/keys.js";
 import { Icon } from "./icons.jsx";
 import { type Changed, isEnd, type Key, sameKeys, shortNumber } from "./sequenceMath.js";
 
@@ -361,7 +361,7 @@ export function KeyRow({
 				type="button"
 				className="tb"
 				disabled={end}
-				title={end ? "The ends stay" : `Delete this ${lower} (Delete)`}
+				title={end ? "The ends stay" : withKey(`Delete this ${lower}`, "Del")}
 				onClick={onDelete}
 			>
 				Delete

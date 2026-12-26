@@ -1840,14 +1840,12 @@ button.tb.icon-only.panel-float {
 	display: none;
 }
 
-@media (hover: none) and (pointer: coarse) {
-	.node-picker-foot-keys {
-		display: none;
-	}
+:root[data-keyboard="none"] .node-picker-foot-keys {
+	display: none;
+}
 
-	.node-picker-foot-touch {
-		display: flex;
-	}
+:root[data-keyboard="none"] .node-picker-foot-touch {
+	display: flex;
 }
 
 .node-picker-spawn {
@@ -20614,11 +20612,9 @@ p.licence-meta,
 	}
 }
 
-/* Arrow keys, Enter and Escape, on a screen with no keys. */
-@media (hover: none) and (pointer: coarse) {
-	.docs-palette-foot {
-		display: none;
-	}
+/* Arrow keys, Enter and Escape, where there is no keyboard: `keyboardHere.ts`. */
+:root[data-keyboard="none"] :is(.docs-palette-foot, .refactor .refactor-act kbd) {
+	display: none;
 }
 
 /* iOS zooms the page in on any field under 16px when it takes focus, and the
@@ -25308,11 +25304,9 @@ textarea.tb:where(:disabled) {
 	white-space: nowrap;
 }
 
-/* A touch screen has no Enter or Esc to name. */
-@media (hover: none) and (pointer: coarse) {
-	.dialog-keys {
-		visibility: hidden;
-	}
+/* Without a keyboard there is no Enter or Esc to name. */
+:root[data-keyboard="none"] .dialog-keys {
+	visibility: hidden;
 }
 
 @media (max-width: 699px) {

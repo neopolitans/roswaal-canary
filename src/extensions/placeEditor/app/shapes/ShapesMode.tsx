@@ -12,6 +12,9 @@
  */
 
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { hint, withKey } from "../../../../app/actions/keys.js";
+import { VIEW } from "../../../../app/actions/place.js";
+import { SCULPT } from "../../../../app/actions/sculpt.js";
 import { cx } from "../../../../app/cx.js";
 import { GradientEditor } from "../../../../app/GradientEditor.jsx";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
@@ -136,7 +139,7 @@ export function ShapesMode({
 				<button
 					type="button"
 					className="shapes-show"
-					title="Show the tools (H)"
+					title={hint("Show the tools", SCULPT.bare)}
 					aria-label="Show the tools"
 					onClick={() => session.setBare(false)}
 				>
@@ -193,7 +196,7 @@ export function ShapesMode({
 						over
 							? `${SHAPES_MOST.toLocaleString("en-GB")} pieces is the most`
 							: state.some
-								? "Make them parts of the place (Enter)"
+								? hint("Make them parts of the place", SCULPT.make)
 								: "Back to the place"
 					}
 					disabled={making || over}
@@ -205,7 +208,7 @@ export function ShapesMode({
 				<button
 					type="button"
 					className="shapes-round"
-					title="Leave without making. The shapes are kept (Esc)"
+					title={hint("Leave without making. The shapes are kept", SCULPT.back)}
 					aria-label="Leave"
 					disabled={making}
 					onClick={() => session.close()}
@@ -215,7 +218,11 @@ export function ShapesMode({
 				<button
 					type="button"
 					className={cx("shapes-round", only && "on")}
-					title={only ? "Show all of it again (/)" : "Show only the shapes, on a grid (/)"}
+					title={
+						only
+							? hint("Show all of it again", VIEW.isolate)
+							: hint("Show only the shapes, on a grid", VIEW.isolate)
+					}
 					aria-label="Isolate"
 					aria-pressed={only}
 					disabled={making}
@@ -226,7 +233,7 @@ export function ShapesMode({
 				<button
 					type="button"
 					className="shapes-round"
-					title="Hide everything but the drawing (H)"
+					title={hint("Hide everything but the drawing", SCULPT.bare)}
 					aria-label="Hide the tools"
 					onClick={() => session.setBare(true)}
 				>
@@ -557,7 +564,7 @@ function ToolRow({
 		if (!state.tidy) return null;
 		const { name, also, closed, edit } = state.tidy;
 		const even = chip(null, "Perfect", () => session.tidyTo(null), {
-			title: "Make it even (Shift while it is held)",
+			title: withKey("Make it even", "Shift while it is held"),
 		});
 		if (edit) return row("The shape", [even, chip(null, "Done", () => session.tidyEdit(false))]);
 		return row("The shape", [
@@ -577,7 +584,10 @@ function ToolRow({
 		if (!state.grid) return null;
 		const { name, put, far, square } = state.grid;
 		return row("The grid", [
-			chip(null, name, () => session.turnGrid(), { on: put, title: "The next way it faces (P)" }),
+			chip(null, name, () => session.turnGrid(), {
+				on: put,
+				title: hint("The next way it faces", SCULPT.pivot),
+			}),
 			<GridFar key="far" far={far} onFar={(to) => session.grid.setFar(to)} />,
 			chip(null, square ? "Back" : "Square on", () => session.squareGrid(), {
 				on: square,
@@ -653,7 +663,7 @@ function ToolRow({
 				parts &&
 					chip(null, "Several", () => session.picks({ several: !state.several }), {
 						on: state.several,
-						title: "Each tap adds, and a drag draws round several (Shift)",
+						title: withKey("Each tap adds, and a drag draws round several", "Shift"),
 					}),
 				!whole &&
 					chip(null, "Soft", () => session.picks({ softly: !state.softly }), {
@@ -668,7 +678,7 @@ function ToolRow({
 					world ? "vpGlobe" : "instance",
 					world ? "Global" : "Object",
 					() => controller.setSpace(world ? "object" : "world"),
-					{ title: `${world ? "The world's" : "Its own"} axes (Ctrl+L)` },
+					{ title: hint(`${world ? "The world's" : "Its own"} axes`, VIEW.space) },
 				),
 				f &&
 					chip(null, ring ? "Outline" : "Card", () => onCard({ ...card, open: !card.open }), {

@@ -21,9 +21,9 @@ import type { NodeScript } from "../core/schema.js";
 import { askFor } from "./actions/ask.js";
 import { GRAPH } from "./actions/graph.js";
 import { hint } from "./actions/keys.js";
-
 import { fitFree, fitView, graphExtent, type Rect, startView } from "./geometry.js";
 import { Icon } from "./icons.jsx";
+import { keyboardHere } from "./keyboardHere.js";
 import { NODE, ZOOM } from "./layers.js";
 import { readPreferences } from "./preferences.js";
 import { selectAdding, useSelectAdding } from "./selectAdding.js";
@@ -320,7 +320,7 @@ function AddToSelection() {
 	return (
 		<button
 			className={on ? "tb icon-only on" : "tb icon-only"}
-			title="Add to selection: taps and a marquee add to what is picked, as Shift does"
+			title={`Add to selection: taps and a marquee add to what is picked${keyboardHere() ? ", as Shift does" : ""}`}
 			aria-label="Add to selection"
 			aria-pressed={on}
 			onClick={() => selectAdding.set(!on)}

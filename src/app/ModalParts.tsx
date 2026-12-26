@@ -11,6 +11,7 @@
 
 import type { ReactNode } from "react";
 
+import { withKey } from "./actions/keys.js";
 import { Icon, type IconName } from "./icons.jsx";
 
 export function ModalHead({
@@ -46,7 +47,7 @@ export function ModalHead({
 						type="button"
 						className="tb icon-only dialog-close"
 						aria-label={closeLabel}
-						title={`${closeLabel} (Esc)`}
+						title={withKey(`${closeLabel}`, "Esc")}
 						onClick={onClose}
 					>
 						<Icon name="close" size={14} />

@@ -21404,7 +21404,7 @@ select:not(.literal):not([multiple]) {
 
 /* The place editor's modes, in the middle of the window: see ModeTabs.tsx,
    which says how wide the documents' tabs may be before them. */
-.workspace-chrome .view-modes {
+.workspace-chrome .view-modes--mid {
 	position: absolute;
 	left: 50%;
 	transform: translateX(-50%);

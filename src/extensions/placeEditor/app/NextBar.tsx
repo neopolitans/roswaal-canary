@@ -27,6 +27,7 @@ import { cx } from "../../../app/cx.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
 import { requestInsert } from "../../../app/insertObject.js";
 import { Menu } from "../../../app/Menu.jsx";
+import type { MenuEntry } from "../../../app/menuModel.js";
 import { useMedia } from "../../../app/Popout.jsx";
 import { requestTreeAction } from "../../../app/placeActions.js";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
@@ -36,6 +37,7 @@ import { type Corner, over, SnapChip, useAway, useTold } from "./BarChips.jsx";
 import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
 import { ModeTabs } from "./ModeTabs.jsx";
 import { AtHand } from "./shapes/AtHand.jsx";
+import { PHONE } from "./shapes/alone.jsx";
 import { ModeFormOf, WIDE } from "./shapes/modeForm.js";
 import {
 	SculptOver,
@@ -45,8 +47,8 @@ import {
 	SculptTold,
 	SculptTools,
 	SculptView,
+	sculptMore,
 } from "./shapes/SculptBar.jsx";
-import { ShapesMode } from "./shapes/ShapesMode.jsx";
 import {
 	SketchOver,
 	SketchPut,
@@ -55,8 +57,8 @@ import {
 	SketchTold,
 	SketchTools,
 	SketchView,
+	sketchMore,
 } from "./sketches/SketchBar.jsx";
-import { SketchesMode } from "./sketches/SketchesMode.jsx";
 import { TileDock } from "./TileDock.jsx";
 import {
 	AssetCard,
@@ -261,7 +263,7 @@ interface PenSession {
 }
 
 /** The row of a mode. For a pen it looks as it does, and each thing in it takes a press from further round. */
-function ModeRow({ session, children }: { session: PenSession; children: ReactNode }) {
+export function ModeRow({ session, children }: { session: PenSession; children: ReactNode }) {
 	const pen = useSyncExternalStore(session.subscribe, () => session.getState().penSeen);
 	return (
 		<div className={cx("vp-row", pen && "vp-row--pen")} role="toolbar" aria-label="What is in hand">
@@ -290,6 +292,8 @@ interface ModeChrome {
 	groups: readonly ReactNode[];
 	row: ReactNode;
 	session: PenSession;
+	/** What More has of it, where the bar is short. */
+	more: () => MenuEntry[];
 	/** Says at the hand what the rest shows. */
 	told: ReactNode;
 	view: ReactNode;
@@ -297,7 +301,7 @@ interface ModeChrome {
 }
 
 /** The chrome of the mode a view is in; null in Build. */
-function modeChrome(
+export function modeChrome(
 	{ shaping, sketching }: Pick<ViewportState, "shaping" | "sketching">,
 	controller: ViewportController,
 ): ModeChrome | null {
@@ -311,6 +315,7 @@ function modeChrome(
 			row: <SketchRow session={sketching} />,
 			told: <SketchTold session={sketching} />,
 			session: sketching,
+			more: () => sketchMore(sketching),
 			view: <SketchView session={sketching} />,
 			over: <SketchOver session={sketching} />,
 		};
@@ -324,6 +329,7 @@ function modeChrome(
 		row: <SculptRow session={shaping} controller={controller} />,
 		told: <SculptTold session={shaping} controller={controller} />,
 		session: shaping,
+		more: () => sculptMore(shaping),
 		view: <SculptView session={shaping} controller={controller} />,
 		over: <SculptOver session={shaping} controller={controller} />,
 	};
@@ -353,9 +359,7 @@ export function NextViewportBar({
 	const [more, setMore] = useState<Corner | null>(null);
 	const [capturing, setCapturing] = useState(false);
 	const captureOffered = useCaptureOn();
-	// A computer and a tablet on its side have the modes in the editor's own chrome; the rest, by themselves.
-	const desk = !small;
-	const mode = desk ? modeChrome(state, controller) : null;
+	const mode = modeChrome(state, controller);
 	const away = mode !== null;
 	useLayoutEffect(() => {
 		// A finger has no keys to be told of.
@@ -367,19 +371,23 @@ export function NextViewportBar({
 		};
 	}, [controller, away, coarse]);
 	const wide = useWide(controller);
-	const form = useMemo(() => ({ finger: coarse, phone: small, wide }), [coarse, small, wide]);
-	const tabs =
-		modesSlot && desk
-			? createPortal(
-					<ModeTabs
-						mode={modeOf(state)}
-						waits={controller.hasShapes()}
-						disabled={state.tiling !== null || state.profiling !== null}
-						onMode={(mode) => void controller.goTo(mode)}
-					/>,
-					modesSlot,
-				)
-			: null;
+	const phone = useMedia(PHONE);
+	const form = useMemo(
+		() => ({ finger: coarse, phone, rails: false, small, wide }),
+		[coarse, phone, small, wide],
+	);
+	const tabs = modesSlot
+		? createPortal(
+				<ModeTabs
+					form={phone ? "one" : small ? "short" : "full"}
+					mode={modeOf(state)}
+					waits={controller.hasShapes()}
+					disabled={state.tiling !== null || state.profiling !== null}
+					onMode={(mode) => void controller.goTo(mode)}
+				/>,
+				modesSlot,
+			)
+		: null;
 
 	const pick = state.pick;
 	const row = (
@@ -413,10 +421,6 @@ export function NextViewportBar({
 				/>
 			</>
 		);
-
-	// Shapes have the screen until they are made or put away.
-	if (state.shaping && !mode) return <ShapesMode controller={controller} session={state.shaping} />;
-	if (state.sketching && !mode) return <SketchesMode session={state.sketching} />;
 
 	return (
 		<ModeFormOf.Provider value={form}>
@@ -468,15 +472,26 @@ export function NextViewportBar({
 							{mode?.groups[i] ?? group.map(tile)}
 						</span>
 					))}
-					{small && (
+					{/* With no tabs to leave by, in the Legacy Layout. */}
+					{mode && !tabs && (
 						<span className="vp-group">
+							<Tile
+								icon="instance"
+								label="Build"
+								title="Back to Build"
+								onClick={() => void controller.goTo("build")}
+							/>
+						</span>
+					)}
+					{small && (
+						<span className="vp-group vp-more-group">
 							<Tile
 								icon="more"
 								label="More"
 								title="The tools with no room on the bar"
 								on={more !== null}
 								onClick={() => {
-									const at = dock.current?.querySelector(".vp-bar .vp-group:last-of-type");
+									const at = dock.current?.querySelector(".vp-bar .vp-more-group");
 									setMore((was) => (was || !at ? null : over(at)));
 								}}
 							/>
@@ -499,10 +514,15 @@ export function NextViewportBar({
 					onClose={() => setMore(null)}
 					sections={[
 						{
-							entries: moreActions().map((id) => {
-								const { label, icon, title, on, disabled } = viewAction(id, view);
-								return { label, icon, title, disabled, current: on, run: () => run(id) };
-							}),
+							entries: [
+								...(mode?.more() ?? []),
+								...moreActions(tabs !== null || mode !== null)
+									.filter((id) => !mode || id !== "insert")
+									.map((id) => {
+										const { label, icon, title, on, disabled } = viewAction(id, view);
+										return { label, icon, title, disabled, current: on, run: () => run(id) };
+									}),
+							],
 						},
 						{
 							entries: [

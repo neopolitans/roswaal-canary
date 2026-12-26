@@ -9,11 +9,13 @@ import { useColourPrefs } from "../../../../app/colourPrefs.js";
 import { cx } from "../../../../app/cx.js";
 import type { IconName } from "../../../../app/icons.jsx";
 import { Menu } from "../../../../app/Menu.jsx";
+import type { MenuEntry } from "../../../../app/menuModel.js";
 import { type Corner, over } from "../BarChips.jsx";
 import { useSaidAtHand, useSessionSaid } from "../shapes/AtHand.jsx";
 import { useModeForm, useSides } from "../shapes/modeForm.js";
 import {
 	Bare,
+	Choice,
 	ColourChips,
 	FlatChip,
 	HandChip,
@@ -30,7 +32,7 @@ import {
 import { RUBBERS } from "../shapes/rubHand.js";
 import { ModeSteps } from "../shapes/SculptBar.jsx";
 import { PenSettings } from "../shapes/ShapesPanel.jsx";
-import { SizeNumber, type SizeOf } from "../shapes/SizeNumber.jsx";
+import { SizeNumber, type SizeOf, type TallSize } from "../shapes/SizeNumber.jsx";
 import { Tile } from "../Viewport.jsx";
 import { type SketchKey, sketchKeyFor } from "./gestures.js";
 import { Layers } from "./Layers.jsx";
@@ -61,15 +63,38 @@ function ToolTile({ session, of }: Of & { of: (typeof TOOLS)[number] }) {
 		/>
 	);
 }
-/** The bar's first group is what draws; the rubber is the tile past Undo and Redo, which stay where they are. */
-export const SketchTools = ({ session }: Of) =>
-	TOOLS.filter(([tool]) => tool !== "rub").map((of) => (
+/**
+ * The bar's first group is what draws; the rubber is the tile past Undo and
+ * Redo, which stay where they are. Where the bar is short the rubber is among
+ * the four, and a wash is in More: in hand, it is there in the highlighter's place.
+ */
+export function SketchTools({ session }: Of) {
+	const { small } = useModeForm();
+	const { tool: now } = useSession(session);
+	const aside = now === "wash" ? "highlight" : "wash";
+	return TOOLS.filter(([tool]) => (small ? tool !== aside : tool !== "rub")).map((of) => (
 		<ToolTile key={of[0]} session={session} of={of} />
 	));
+}
 export const SketchPut = ({ session }: Of) =>
 	TOOLS.filter(([tool]) => tool === "rub").map((of) => (
 		<ToolTile key={of[0]} session={session} of={of} />
 	));
+
+/** What More has of Sketch's, where the bar has no room for it. */
+export const sketchMore = (session: SketchSession): MenuEntry[] => {
+	const aside = session.getState().tool === "wash" ? "highlight" : "wash";
+	return [
+		...TOOLS.filter(([tool]) => tool === aside).map(([tool, icon, label, title]) => ({
+			label,
+			title,
+			icon,
+			run: () => session.take(tool),
+		})),
+		{ label: "Layers", icon: "layers", run: () => session.setOpen("layers") },
+		{ label: "Pen", icon: "sketchInk", run: () => session.setOpen("pen") },
+	];
+};
 
 export function SketchSteps({ session }: Of) {
 	const { canUndo, canRedo } = useSession(session);
@@ -146,40 +171,38 @@ function useDyes(session: SketchSession, { colour }: Pencil) {
 }
 
 /** For a moment after a line was made clean: what else it may be. */
-function TidyChips({ session, tidy }: Of & { tidy: NonNullable<SketchState["tidy"]> }) {
-	return (
-		<>
-			<Joined label="What it is">
-				<RowChip label={tidy.name} title="What the line was made" on onClick={() => undefined} />
-				{tidy.also.map((other) => (
-					<RowChip
-						key={other}
-						label={other}
-						title="Make it that"
-						on={false}
-						onClick={() => session.tidyTo(other)}
-					/>
-				))}
-				<RowChip
-					label="As drawn"
-					title="The line as you drew it"
-					on={false}
-					onClick={() => session.tidyUndo()}
-				/>
-			</Joined>
-			<RowChip
-				label="Perfect"
-				title="Make it even (Shift while it is held)"
-				onClick={() => session.tidyTo(null)}
-			/>
-		</>
-	);
-}
+const TidyChips = ({ session, tidy }: Of & { tidy: NonNullable<SketchState["tidy"]> }) => (
+	<Choice
+		label="What it is"
+		ways={[
+			{ label: tidy.name, title: "What the line was made", on: true, run: () => undefined },
+			...tidy.also.map((other) => ({
+				label: other,
+				title: "Make it that",
+				on: false,
+				run: () => session.tidyTo(other),
+			})),
+			{
+				label: "As drawn",
+				title: "The line as you drew it",
+				on: false,
+				run: () => session.tidyUndo(),
+			},
+			{
+				label: "Perfect",
+				title: "Make it even (Shift while it is held)",
+				run: () => session.tidyTo(null),
+			},
+		]}
+	/>
+);
 
 export function SketchRow({ session }: Of) {
 	const state = useSession(session);
 	const { tool, pencil, rubber, tidy, on, square, flat, open } = state;
 	const sides = useSides(state.penSeen);
+	const { finger, phone, rails } = useModeForm();
+	const compact = phone || rails;
 	const dye = useRef<HTMLButtonElement>(null);
 	const last = useDyes(session, pencil);
 	const [size, strength] = sizesOf(session, state);
@@ -212,10 +235,10 @@ export function SketchRow({ session }: Of) {
 						onClick={() => session.setRubber({ whole: true })}
 					/>
 				</Joined>
-				<SizeNumber {...size} keys="[ ]" />
+				{!phone && <SizeNumber {...size} keys="[ ]" />}
 				{where}
-				{layers}
-				<PlacesTile />
+				{!compact && layers}
+				{!compact && <PlacesTile />}
 			</>
 		);
 	const hand = (
@@ -230,15 +253,19 @@ export function SketchRow({ session }: Of) {
 	if (tidy)
 		return (
 			<>
-				{hand}
+				{!phone && hand}
 				<TidyChips session={session} tidy={tidy} />
 			</>
 		);
 	return (
 		<>
 			{hand}
-			<SizeNumber {...size} keys="[ ]" />
-			<SizeNumber {...strength} keys="{ }" />
+			{!phone && (
+				<>
+					<SizeNumber {...size} keys="[ ]" />
+					<SizeNumber {...strength} keys="{ }" />
+				</>
+			)}
 			<ColourChips
 				anchor={dye}
 				face={pencil.colour}
@@ -247,18 +274,25 @@ export function SketchRow({ session }: Of) {
 				onOpen={() => session.setOpen(open === "colour" ? null : "colour")}
 			/>
 			{open === "colour" && (
-				<PencilColour session={session} colour={pencil.colour} anchor={dye.current} form="full" />
+				<PencilColour
+					session={session}
+					colour={pencil.colour}
+					anchor={dye.current}
+					form={finger ? "compact" : "full"}
+				/>
 			)}
 			{where}
 			{on === "note" && (
 				<RowChip
+					icon={compact ? "plus" : undefined}
+					named={!compact}
 					label="New note"
 					title="What you write next is by itself"
 					keys={sketchKeyFor("flat")}
 					onClick={() => session.turnFlat()}
 				/>
 			)}
-			{on === "air" && flat && (
+			{on === "air" && flat && !compact && (
 				<RowChip
 					icon="vpAxes"
 					label={flat.name}
@@ -271,6 +305,7 @@ export function SketchRow({ session }: Of) {
 			{(on === "paper" || (on === "air" && flat)) && (
 				<RowChip
 					icon="straighten"
+					named={!compact}
 					label={square ? "Back" : "Square on"}
 					title={square ? "Where you were" : "Look square at it"}
 					keys={sketchKeyFor("square")}
@@ -278,8 +313,8 @@ export function SketchRow({ session }: Of) {
 					onClick={() => session.lookSquare()}
 				/>
 			)}
-			{layers}
-			<PlacesTile />
+			{!compact && layers}
+			{!compact && <PlacesTile />}
 		</>
 	);
 }
@@ -288,13 +323,14 @@ const WHERE: readonly [DrawnOn, string, string, IconName][] = [
 	["air", "In 3D", "In the air, on walls and from corner to corner", "instance"],
 	["note", "Note", "Write anywhere. It faces you, and is always seen", "rename"],
 	["paper", "Paper", "On a paper", "document"],
-	["surface", "Surface", "On what is here", "tile"],
+	["surface", "Surface", "On what is here", "landsOn"],
 ];
 
 /** What the next line is drawn on, and the papers there are. */
 function WhereChip({ session, on, side }: Of & { on: DrawnOn; side?: boolean }) {
 	const [at, setAt] = useState<Corner | null>(null);
 	const [, label, title, icon] = WHERE.find(([id]) => id === on) ?? WHERE[0];
+	const { phone, rails } = useModeForm();
 	const Chip = side ? SideTile : RowChip;
 	return (
 		<>
@@ -303,6 +339,7 @@ function WhereChip({ session, on, side }: Of & { on: DrawnOn; side?: boolean }) 
 				label={label}
 				title={title}
 				more
+				{...(side ? {} : { named: !phone && !rails })}
 				onClick={(e) => setAt(over(e.currentTarget))}
 			/>
 			{at && (
@@ -401,18 +438,19 @@ export function SketchView({ session }: Of) {
 export function SketchOver({ session }: Of) {
 	const state = useSession(session);
 	const { open, bare, on, flat, square } = state;
-	const { finger } = useModeForm();
+	const { finger, phone, rails } = useModeForm();
 	const sides = useSides(state.penSeen);
 	useEffect(() => {
-		session.roomy = true;
+		session.roomy = !phone && !rails;
 		return () => {
 			session.roomy = false;
 		};
-	}, [session]);
+	}, [session, phone, rails]);
 	if (bare) return <Bare onShow={() => session.setBare(false)} />;
 	return (
 		<div className={cx("shapes-mode shapes-mode--desk", finger && "shapes-mode--finger")}>
 			{sides && <SketchSides session={session} state={state} />}
+			{phone && !open && <Sides label="Sizes" sizes={tallOf(session, state)} />}
 			{open && open !== "colour" && (
 				<ModePanel title={SHEETS[open]} onClose={() => session.setOpen(null)}>
 					{open === "papers" && <Papers session={session} state={state} />}
@@ -451,6 +489,12 @@ export function SketchOver({ session }: Of) {
 	);
 }
 
+const tallOf = (session: SketchSession, state: SketchState): TallSize[] =>
+	sizesOf(session, state).map((size) => ({
+		...size,
+		icon: size.percent ? "sizeStrong" : "sizeWidth",
+	}));
+
 /** For a pen or a finger: the sizes at one side, and at the other what is in hand and what it draws on. */
 function SketchSides({ session, state }: Of & { state: SketchState }) {
 	const { tool, pencil, rubber, on, square, flat, open } = state;
@@ -458,18 +502,12 @@ function SketchSides({ session, state }: Of & { state: SketchState }) {
 	const last = useDyes(session, pencil);
 	const drawer = (which: "pen" | "layers") => () => session.setOpen(open === which ? null : which);
 	return (
-		<Sides
-			label="What is in hand"
-			sizes={sizesOf(session, state).map((size) => ({
-				...size,
-				icon: size.percent ? "sizeStrong" : "sizeWidth",
-			}))}
-		>
+		<Sides label="What is in hand" sizes={tallOf(session, state)}>
 			{tool === "rub" ? (
 				(
 					[
-						[false, "cut", "Part of it", "What it is on goes. Twice on a line takes all of it"],
-						[true, "remove", "All of it", "All of any line it touches goes"],
+						[false, "rubPart", "Part of it", "What it is on goes. Twice on a line takes all of it"],
+						[true, "rubAll", "All of it", "All of any line it touches goes"],
 					] as const
 				).map(([whole, icon, label, title]) => (
 					<SideTile

@@ -74,6 +74,80 @@ export function Joined({ label, children }: { label: string; children: ReactNode
 	);
 }
 
+/** One of a choice, or something done beside it. */
+export interface Way {
+	label: string;
+	title: string;
+	icon?: IconName;
+	keys?: string;
+	/** Left out, it does something, and is not one of the choice. */
+	on?: boolean;
+	run: () => void;
+}
+
+/**
+ * A choice in the row: its chips joined, and on a phone one chip with what it
+ * is now, whose menu has them all.
+ */
+export function Choice({
+	label,
+	ways,
+	named = true,
+	disabled,
+}: {
+	label: string;
+	ways: readonly Way[];
+	named?: boolean;
+	disabled?: boolean;
+}) {
+	const { phone, rails } = useModeForm();
+	const [at, setAt] = useState<Corner | null>(null);
+	const now = ways.find(({ on }) => on) ?? ways[0];
+	if (!phone && !rails) {
+		const chips = (of: readonly Way[]) =>
+			of.map(({ run, ...way }) => (
+				<RowChip key={way.label} {...way} named={named} disabled={disabled} onClick={run} />
+			));
+		return (
+			<>
+				<Joined label={label}>{chips(ways.filter(({ on }) => on !== undefined))}</Joined>
+				{chips(ways.filter(({ on }) => on === undefined))}
+			</>
+		);
+	}
+	return (
+		<>
+			<RowChip
+				icon={now.icon}
+				label={now.label}
+				title={label}
+				more
+				disabled={disabled}
+				onClick={(e) => setAt(over(e.currentTarget))}
+			/>
+			{at && (
+				<Menu
+					at={at}
+					label={label}
+					className="vp-context-menu--touch"
+					onClose={() => setAt(null)}
+					sections={[true, false].map((one) => ({
+						entries: ways
+							.filter(({ on }) => (on !== undefined) === one)
+							.map(({ label: name, title, icon, on, run }) => ({
+								label: name,
+								title,
+								icon,
+								current: on,
+								run,
+							})),
+					}))}
+				/>
+			)}
+		</>
+	);
+}
+
 /**
  * One thing in the bar at a side: its glyph alone, as the tablet's bar along
  * the foot has them. Its name is said at the hand that rests on it (AtHand.tsx).
@@ -161,7 +235,8 @@ export function Sides({
 }: {
 	sizes: readonly TallSize[];
 	label: string;
-	children: ReactNode;
+	/** What is in hand; left out where that is in the row. */
+	children?: ReactNode;
 }) {
 	const [hand] = useHand();
 	// What opens stands clear of them.
@@ -186,18 +261,20 @@ export function Sides({
 					</div>
 				</div>
 			)}
-			<div className={cx("vp-side", `vp-side--${handOn}`)}>
-				<div className="vp-side-box">
-					<div
-						className="vp-side-bar"
-						role="toolbar"
-						aria-orientation="vertical"
-						aria-label={label}
-					>
-						{children}
+			{children && (
+				<div className={cx("vp-side", `vp-side--${handOn}`)}>
+					<div className="vp-side-box">
+						<div
+							className="vp-side-bar"
+							role="toolbar"
+							aria-orientation="vertical"
+							aria-label={label}
+						>
+							{children}
+						</div>
 					</div>
 				</div>
-			</div>
+			)}
 		</>
 	);
 }
@@ -273,6 +350,7 @@ export function HandChip({
 	disabled?: boolean;
 	onOpen: () => void;
 }) {
+	const { phone, rails } = useModeForm();
 	const { on, bubble } = useSizeDrag({ ...size, disabled }, 320, onOpen);
 	const said = size.value === null ? name : `${name} · ${sizeSaid(size, size.value).split(" ")[0]}`;
 	return (
@@ -291,7 +369,7 @@ export function HandChip({
 				<span className="vp-hand-face">{face}</span>
 				<span className="vp-pick-said">
 					<b>{said}</b>
-					<small>Drag for size</small>
+					{!phone && !rails && <small>Drag for size</small>}
 				</span>
 				<Icon name="chevron" size={12} />
 			</button>
@@ -372,18 +450,25 @@ export function ModePanel<T extends string>({
 	onClose: () => void;
 	children: ReactNode;
 }) {
-	const { finger, phone } = useModeForm();
+	const { finger, phone, rails } = useModeForm();
 	const [hand] = useHand();
 	const left = (hand === "left") !== (across ?? false);
 	// The View chip and the grid's stand clear of it.
 	useLayoutEffect(() => {
-		if (left || phone) return;
+		// On a phone it has the sticks' room, and what stood there comes back as it shuts.
+		if (phone || rails) {
+			document.documentElement.toggleAttribute("data-mode-sheet", true);
+			return () => {
+				document.documentElement.removeAttribute("data-mode-sheet");
+			};
+		}
+		if (left) return;
 		const { style } = document.documentElement;
 		style.setProperty("--panel-now", `calc(${finger ? "340px" : "300px"} + var(--side-now, 0px))`);
 		return () => {
 			style.removeProperty("--panel-now");
 		};
-	}, [left, finger, phone]);
+	}, [left, finger, phone, rails]);
 	return (
 		<section
 			className={cx("card shapes-drawer mode-panel", left && "mode-panel--left")}
@@ -449,6 +534,7 @@ export function FlatChip({
 	onAway?: () => void;
 	children?: ReactNode;
 }) {
+	const { phone } = useModeForm();
 	const [open, setOpen] = useState(false);
 	const wrap = useRef<HTMLDivElement>(null);
 	useAway(open, wrap, () => setOpen(false));
@@ -461,10 +547,10 @@ export function FlatChip({
 				aria-expanded={open}
 				onClick={() => setOpen(!open)}
 			>
-				<Icon name="tileGrid" size={18} />
+				<Icon name="landsGrid" size={18} />
 				<span>
-					{name}
-					{far !== null && ` · ${studsSaid(far)}`}
+					{!(phone && far !== null) && name}
+					{far !== null && `${phone ? "" : " · "}${studsSaid(far)}`}
 				</span>
 				<Icon name="chevron" size={12} />
 			</button>

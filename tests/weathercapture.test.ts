@@ -250,10 +250,15 @@ function lightingWith(
  * Cliffside Haven: its parts, its terrain meshed as the worker meshes it,
  * and its Lighting with a WeatherEffect of `weather` in place of its own
  * Roswaal objects, its Sky's images left out (nothing downloads them here).
+ * Read, built and meshed once for all the tests here (14 s): none changes it.
  */
+let havenMade: ReturnType<typeof makeHaven> | undefined;
 function haven() {
-	const read = () => readRbx(new Uint8Array(readFileSync(HAVEN)));
-	const doc = read();
+	havenMade ??= makeHaven();
+	return havenMade;
+}
+function makeHaven() {
+	const doc = readRbx(new Uint8Array(readFileSync(HAVEN)));
 	const { order } = outlinePlace(doc);
 	const index = new Map(order.map((inst: RbxInstance, i: number) => [inst, i]));
 	const workspace = doc.roots.find((r) => r.className === "Workspace") as RbxInstance;
@@ -265,9 +270,10 @@ function haven() {
 	// biome-ignore lint/suspicious/noExplicitAny: the mesher's blocks.
 	const blocks = [...mesher.blocks.keys()].flatMap((k: any) => mesher.mesh(k) ?? []);
 	const lightingOf = (weather: Settings): Lighting => {
-		const again = read();
-		const lighting = again.roots.find((r) => r.className === "Lighting") as RbxInstance;
-		lighting.children = lighting.children.filter(
+		// The place's own Lighting is left as it was read: this is a copy, with children of its own.
+		const own = doc.roots.find((r) => r.className === "Lighting") as RbxInstance;
+		const lighting: RbxInstance = { ...own };
+		lighting.children = own.children.filter(
 			(c) =>
 				c.className !== "Sky" &&
 				!new TextDecoder().decode(c.props.get("Tags")?.value as Uint8Array).includes(ROSWAAL_TAG),
@@ -296,15 +302,14 @@ function haven() {
 				],
 			]),
 		});
-		return readLighting(again);
+		return readLighting({ ...doc, roots: doc.roots.map((r) => (r === own ? lighting : r)) });
 	};
 	return { scene, blocks, lightingOf };
 }
 
-/** Where `p` is in a `w` by `h` frame seen from `c`, pixels; null behind the eye. */
-function onScreen(c: Camera, w: number, h: number, p: number[]): [number, number] | null {
+/** Where a point is in a `w` by `h` frame seen from `c`, pixels, put in `at`; false behind the eye. */
+function projector(c: Camera, w: number, h: number) {
 	const sub = (a: number[], b: number[]) => a.map((x, k) => x - b[k]);
-	const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 	const unit = (a: number[]) => a.map((x) => x / Math.hypot(a[0], a[1], a[2]));
 	const cross = (a: number[], b: number[]) => [
 		a[1] * b[2] - a[2] * b[1],
@@ -314,11 +319,50 @@ function onScreen(c: Camera, w: number, h: number, p: number[]): [number, number
 	const f = unit(sub(c.at, c.eye));
 	const r = unit(cross(f, [0, 1, 0]));
 	const u = cross(r, f);
-	const d = sub(p, c.eye);
-	const z = dot(d, f);
-	if (z < 0.1) return null;
+	const [f0, f1, f2] = f;
+	const [r0, r1, r2] = r;
+	const [u0, u1, u2] = u;
+	const [e0, e1, e2] = c.eye;
 	const t = Math.tan(c.fovY / 2);
-	return [((dot(d, r) / z / (t * (w / h))) * 0.5 + 0.5) * w, (0.5 - (dot(d, u) / z / t) * 0.5) * h];
+	const across = t * (w / h);
+	const at = [0, 0];
+	const see = (x: number, y: number, z: number): boolean => {
+		const d0 = x - e0;
+		const d1 = y - e1;
+		const d2 = z - e2;
+		const deep = d0 * f0 + d1 * f1 + d2 * f2;
+		if (deep < 0.1) return false;
+		at[0] = (((d0 * r0 + d1 * r1 + d2 * r2) / deep / across) * 0.5 + 0.5) * w;
+		at[1] = (0.5 - ((d0 * u0 + d1 * u1 + d2 * u2) / deep / t) * 0.5) * h;
+		return true;
+	};
+	return { at, see };
+}
+
+/**
+ * The pixels of a `w` by `h` frame within `px`, across and down, of the
+ * points marked. A point is marked once and spread once at the end, however
+ * many fall on it: the masks here take millions, few pixels each.
+ */
+function spreader(w: number, h: number, px: number) {
+	const wide = w + 2 * px;
+	const marks = new Uint8Array(wide * (h + 2 * px));
+	const mark = (x: number, y: number) => {
+		const mx = Math.round(x) + px;
+		const my = Math.round(y) + px;
+		if (mx >= 0 && mx < wide && my >= 0 && my < h + 2 * px) marks[my * wide + mx] = 1;
+	};
+	const mask = () => {
+		const out = new Uint8Array(w * h);
+		for (let my = 0; my < h + 2 * px; my++)
+			for (let mx = 0; mx < wide; mx++) {
+				if (!marks[my * wide + mx]) continue;
+				for (let y = Math.max(0, my - 2 * px); y <= Math.min(h - 1, my); y++)
+					out.fill(1, y * w + Math.max(0, mx - 2 * px), y * w + Math.min(w - 1, mx) + 1);
+			}
+		return out;
+	};
+	return { mark, mask };
 }
 
 /**
@@ -327,7 +371,8 @@ function onScreen(c: Camera, w: number, h: number, p: number[]): [number, number
  * where its drips fall.
  */
 function underEaves(c: Camera, w: number, h: number, px = 3): Uint8Array {
-	const mask = new Uint8Array(w * h);
+	const { at, see } = projector(c, w, h);
+	const { mark, mask } = spreader(w, h, px);
 	// Each edge: a point on it, the way along it, its length, and the way out from the house.
 	const edges: [number[], number[], number, number[]][] = [
 		[[-15.2, 0, 11], [1, 0, 0], 30.4, [0, 0, 1]],
@@ -339,18 +384,11 @@ function underEaves(c: Camera, w: number, h: number, px = 3): Uint8Array {
 		for (let s = 0; s <= long; s += 0.1)
 			for (let y = -0.6; y <= 13.4; y += 0.1)
 				for (let o = -0.6; o <= 1.0; o += 0.2) {
-					const p = [0, 1, 2].map((k) => from[k] + way[k] * s + out[k] * o + (k === 1 ? y : 0));
-					const at = onScreen(c, w, h, p);
-					if (!at) continue;
-					const [x0, y0] = at.map(Math.round);
-					for (let dy = -px; dy <= px; dy++)
-						for (let dx = -px; dx <= px; dx++) {
-							const x = x0 + dx;
-							const yy = y0 + dy;
-							if (x >= 0 && x < w && yy >= 0 && yy < h) mask[yy * w + x] = 1;
-						}
+					const x = from[0] + way[0] * s + out[0] * o + 0;
+					const z = from[2] + way[2] * s + out[2] * o + 0;
+					if (see(x, from[1] + way[1] * s + out[1] * o + y, z)) mark(at[0], at[1]);
 				}
-	return mask;
+	return mask();
 }
 
 /** The pixels that differ between two frames, as a mask. */
@@ -511,25 +549,23 @@ function overGround(colour: number) {
 	}));
 }
 
+/** boxSeen's answers so far, by what was asked: the same boxes are looked for from the same places. */
+const boxesSeen = new Map<string, Uint8Array>();
 /** The pixels within `px` of a box of the world, from `lo` to `hi`, as `c` sees it, a stud's tenth apart. */
 function boxSeen(c: Camera, w: number, h: number, lo: number[], hi: number[], px = 2): Uint8Array {
-	const mask = new Uint8Array(w * h);
+	const key = JSON.stringify([c, w, h, lo, hi, px]);
+	const seen = boxesSeen.get(key);
+	if (seen) return seen.slice();
+	const { at, see } = projector(c, w, h);
+	const { mark, mask } = spreader(w, h, px);
 	const steps = [0, 1, 2].map((k) => Math.max(1, Math.ceil((hi[k] - lo[k]) / 0.1)));
-	for (let i = 0; i <= steps[0]; i++)
-		for (let j = 0; j <= steps[1]; j++)
-			for (let k = 0; k <= steps[2]; k++) {
-				const p = [i, j, k].map((s, a) => lo[a] + ((hi[a] - lo[a]) * s) / steps[a]);
-				const at = onScreen(c, w, h, p);
-				if (!at) continue;
-				const [x0, y0] = at.map(Math.round);
-				for (let dy = -px; dy <= px; dy++)
-					for (let dx = -px; dx <= px; dx++) {
-						const x = x0 + dx;
-						const y = y0 + dy;
-						if (x >= 0 && x < w && y >= 0 && y < h) mask[y * w + x] = 1;
-					}
-			}
-	return mask;
+	const [xs, ys, zs] = steps.map((n, a) =>
+		Array.from({ length: n + 1 }, (_, s) => lo[a] + ((hi[a] - lo[a]) * s) / n),
+	);
+	for (const x of xs) for (const y of ys) for (const z of zs) if (see(x, y, z)) mark(at[0], at[1]);
+	const out = mask();
+	boxesSeen.set(key, out);
+	return out.slice();
 }
 
 /** Terrain with a shelf of rock out over the ground from a cliff: 12 studs clear under it, 40 deep. */

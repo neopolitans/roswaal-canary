@@ -244,34 +244,6 @@
 }
 
 /* How far off the grid is: a slider among the chips of its row. */
-.shapes-far {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	height: 40px;
-	padding: 0 12px;
-	background: var(--bg-panel);
-	border: 1px solid var(--border);
-	border-radius: var(--radius-md);
-	box-shadow: var(--shadow-raised);
-}
-
-.shapes-far > input {
-	width: 116px;
-}
-
-.shapes-far > small {
-	min-width: 56px;
-	font-size: 12px;
-	font-variant-numeric: tabular-nums;
-	color: var(--fg);
-	text-align: right;
-}
-
-.shapes-mode--finger .shapes-far > input {
-	height: 40px;
-}
-
 /* The brushes, what one is made of, and the colours: under the tools and out of the way of the hand. */
 .shapes-drawer,
 .shapes-card {
@@ -1122,39 +1094,6 @@
 	accent-color: var(--accent);
 }
 
-.shapes-still {
-	display: grid;
-	grid-template-columns: auto 1fr auto;
-	align-items: center;
-	gap: 0 6px;
-	min-height: var(--shapes-row);
-}
-
-.shapes-still > .shapes-name {
-	grid-column: 1 / 3;
-}
-
-.shapes-still > small {
-	text-align: right;
-	font-variant-numeric: tabular-nums;
-}
-
-.shapes-still > input {
-	min-width: 0;
-	margin: 0;
-	accent-color: var(--accent);
-}
-
-.shapes-still > .tb {
-	width: var(--shapes-row);
-	height: var(--shapes-row);
-}
-
-.shapes-mode--finger .shapes-still > .tb {
-	width: 44px;
-	height: 44px;
-}
-
 .shapes-tick--all {
 	padding-top: 6px;
 	border-top: 1px solid var(--border);
@@ -1206,28 +1145,44 @@
 	color: var(--fg-muted);
 }
 
-.shapes-typed {
-	box-sizing: border-box;
-	flex: none;
-	width: 62px;
-	height: 24px;
-	padding: 0 6px;
-	font: inherit;
-	font-variant-numeric: tabular-nums;
-	text-align: right;
-	color: var(--fg);
-	background: var(--bg-input);
-	border: 1px solid transparent;
-	border-radius: var(--radius-xs);
+/* The slider that is its number: ModeSlider.tsx. */
+.mode-slider {
+	display: contents;
 }
 
-.shapes-number > input[type="range"] {
-	flex: 1 0 100%;
-	width: 100%;
-	height: 18px;
+.shapes-number > .shapes-name:first-child {
+	flex: 1 1 72px;
+	min-width: 0;
+}
+
+.shapes-number > :is(.num-field, .vp-num-typed),
+.shapes-number > .mode-slider > .num-field {
+	flex: 0 0 auto;
+	width: 58%;
+	height: 24px;
 	margin: 0;
-	accent-color: var(--accent);
 	touch-action: pan-y;
+}
+
+/* With its curve's button beside it, it begins where the others do. */
+.shapes-curved > .shapes-number > .vp-num-typed,
+.shapes-curved > .shapes-number > .mode-slider > .num-field {
+	width: calc(58% - 15px);
+}
+
+.vp-options-pop > .shapes-number {
+	flex-wrap: nowrap;
+}
+
+.vp-options-pop > .shapes-number > .shapes-name:first-child {
+	flex-basis: auto;
+}
+
+.shapes-number > .vp-num-typed {
+	box-sizing: border-box;
+	min-height: 0;
+	padding: 0 8px;
+	text-align: center;
 }
 
 /* A finger's: 44 points to press, and 16 pixels to type in, or Safari zooms the page. */
@@ -1248,15 +1203,10 @@
 	width: 44px;
 }
 
-.shapes-mode--finger .shapes-panel .shapes-typed {
-	width: 72px;
-	height: 34px;
+.shapes-mode--finger .shapes-number > :is(.num-field, .vp-num-typed),
+.shapes-mode--finger .shapes-number > .mode-slider > .num-field {
+	height: 36px;
 	font-size: 16px;
-}
-
-.shapes-mode--finger .shapes-panel .shapes-number > input[type="range"] {
-	height: 40px;
-	margin: -4px 0;
 }
 
 .shapes-mode--finger .shapes-panel .shapes-tick > input {
@@ -1424,6 +1374,17 @@
 	touch-action: none;
 }
 
+.vp-chip.vp-num.vp-num--glyph {
+	gap: 7px;
+	padding: 0 5px 0 9px;
+}
+
+.vp-num.vp-num--glyph :is(.num-field, .vp-num-typed) {
+	width: 84px;
+	padding: 0 4px;
+	height: 34px;
+}
+
 .vp-num.none .num-field {
 	color: var(--fg-muted);
 	cursor: default;
@@ -1437,36 +1398,6 @@
 	padding: 0 8px;
 	text-align: center;
 	cursor: text;
-}
-
-/* What it is now, over it while it moves. */
-.vp-size-said {
-	position: absolute;
-	bottom: calc(100% + 10px);
-	left: 50%;
-	z-index: 6;
-	display: grid;
-	padding: 5px 12px 7px;
-	line-height: 1.25;
-	white-space: nowrap;
-	color: var(--fg);
-	background: var(--bg-panel);
-	border: 1px solid var(--border);
-	border-radius: var(--radius-md);
-	box-shadow: var(--shadow-popover);
-	transform: translateX(-50%);
-	pointer-events: none;
-}
-
-.vp-size-said > small {
-	font-size: var(--text-sm);
-	color: var(--fg-muted);
-}
-
-.vp-size-said > b {
-	font-size: var(--text-2xl);
-	font-weight: 600;
-	font-variant-numeric: tabular-nums;
 }
 
 .vp-chip.vp-dyes {
@@ -1855,8 +1786,7 @@
 
 /* The number that goes with a hand stands out of it. */
 .vp-side--sizes .vp-side-bar {
-	width: calc(38px + var(--reach) * 2);
-	padding: 8px 0;
+	width: calc(48px + var(--reach) * 2);
 	overflow: visible;
 }
 
@@ -1875,8 +1805,7 @@
 
 .vp-side-tile::before,
 .vp-side-dyes > button::before,
-.vp-side-more::before,
-.vp-tall-slide::before {
+.vp-side-more::before {
 	content: "";
 	position: absolute;
 	inset: 0 calc(var(--reach) * -1 - 4px);
@@ -1950,85 +1879,46 @@
 	border-radius: var(--radius-sm);
 }
 
-/* A size that stands: its glyph, a slim track, and its number. */
+/* A size that stands is the whole width of the bar: theme.css, .num-field-up. */
 .vp-tall {
 	position: relative;
-	width: 38px;
 }
 
 .vp-tall + .vp-tall {
-	margin-top: 6px;
-	padding-top: 8px;
-	border-top: 1px solid var(--border);
+	margin-top: 4px;
 }
 
-.vp-tall-slide {
-	position: relative;
-	display: grid;
-	justify-items: center;
-	gap: 9px;
-	padding: 2px 0;
-	color: var(--fg-muted);
-	border-radius: var(--radius-sm);
-	cursor: ns-resize;
-	touch-action: none;
+.vp-tall .num-field {
+	--long: clamp(110px, calc((100vh - 330px) / 2), 210px);
+	flex: none;
+	height: var(--long);
+	font-size: var(--text-md);
+	overflow: visible;
 }
 
-.vp-tall-slide:focus-visible {
-	outline: 2px solid var(--accent);
+.vp-tall .num-field-fill {
+	border-radius: 0 0 calc(var(--radius-xs) - 1px) calc(var(--radius-xs) - 1px);
 }
 
-.vp-tall-track {
-	position: relative;
-	width: 4px;
-	height: clamp(80px, calc((100vh - 430px) / 2), 180px);
-	background: color-mix(in srgb, var(--fg) 18%, transparent);
-	border-radius: 2px;
+.vp-tall .num-field-full .num-field-fill {
+	border-radius: calc(var(--radius-xs) - 1px);
 }
 
-.shapes-mode--finger .vp-tall-track {
-	height: clamp(70px, calc((100vh - 480px) / 2), 170px);
-}
-
-.vp-tall-track > i {
+/* A press beside it is on it, out to the edge of the screen. */
+.vp-tall .num-field::before {
+	content: "";
 	position: absolute;
-	right: 0;
-	bottom: 0;
-	left: 0;
-	height: calc(var(--num-f) * 100%);
-	background: var(--accent);
-	border-radius: 2px;
+	inset: 0 calc(var(--reach) * -1 - 4px);
 }
 
-.vp-tall-track > b {
-	position: absolute;
-	bottom: calc(var(--num-f) * 100%);
-	left: 50%;
-	width: 14px;
-	height: 14px;
-	background: var(--accent);
-	border: 2px solid var(--bg-panel);
-	border-radius: 50%;
-	box-shadow: 0 0 0 1px var(--accent);
-	box-sizing: border-box;
-	transform: translate(-50%, 50%);
+.shapes-mode--finger .vp-tall .num-field {
+	--long: clamp(96px, calc((100vh - 390px) / 2), 210px);
 }
 
-.vp-tall-said {
-	font-size: 11px;
-	line-height: 12px;
-	font-variant-numeric: tabular-nums;
-}
-
-.vp-tall.held .vp-tall-slide {
-	color: var(--fg);
-}
-
-.vp-tall .vp-size-said,
 .vp-tall-typed.vp-num {
 	bottom: auto;
 	top: 50%;
-	left: calc(100% + 22px);
+	left: calc(100% + 18px);
 	transform: translateY(-50%);
 }
 
@@ -2038,8 +1928,8 @@
 	--vp-row: 36px;
 }
 
-.vp-side--right :is(.vp-tall .vp-size-said, .vp-tall-typed.vp-num) {
-	right: calc(100% + 22px);
+.vp-side--right .vp-tall-typed.vp-num {
+	right: calc(100% + 18px);
 	left: auto;
 }
 
@@ -2135,6 +2025,22 @@
 	white-space: nowrap;
 }
 
+/* A finger has no keys: its colour has no column for one. */
+.vp-dock--finger .vp-dye {
+	grid-template-columns: auto;
+}
+
+.vp-dock--finger .vp-chip.vp-dyes {
+	padding: 0 4px;
+}
+
+/* A tablet held upright: the row is as wide as the view, and the sticks stand over it. */
+@media (min-width: 700px) and (max-width: 1132px) and (hover: none) and (pointer: coarse) {
+	[data-view-mode] .next-layout .vp-touch {
+		bottom: calc(var(--edge) + 122px);
+	}
+}
+
 /* A phone held upright: panels are sheets over the row, in the sticks' place. */
 @media (max-width: 699px) {
 	.mode-panel.shapes-drawer,
@@ -2151,8 +2057,8 @@
 		bottom: 262px;
 	}
 
-	.shapes-mode--finger .vp-tall-track {
-		height: clamp(60px, calc((100vh - 560px) / 2), 150px);
+	.shapes-mode--finger .vp-tall .num-field {
+		--long: clamp(80px, calc((100vh - 480px) / 2), 170px);
 	}
 
 	.vp-flat {

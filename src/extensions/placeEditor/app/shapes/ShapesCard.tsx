@@ -40,6 +40,7 @@ import {
 	tapMark,
 	withOutline,
 } from "./picking.js";
+import { SettingRow } from "./SettingRow.jsx";
 import type { ShapesSession, ShapesState } from "./session.js";
 import { nameOfShape } from "./settings.js";
 import { between } from "./strokes.js";
@@ -484,20 +485,17 @@ function RingOutline({
 				))}
 			</div>
 			{count !== undefined && (
-				<label className="shapes-number">
-					<span className="shapes-name">Points</span>
-					<small>{n}</small>
-					<input
-						type="range"
-						min={3}
-						max={16}
-						value={n}
-						onChange={(e) => set({ ...o, points: Number(e.target.value) }, false)}
-						onPointerUp={() => session.settle()}
-						onPointerCancel={() => session.settle()}
-						onKeyUp={() => session.settle()}
-					/>
-				</label>
+				<SettingRow
+					label="Points"
+					min={3}
+					max={16}
+					step={1}
+					limits={[3, 16]}
+					unit=""
+					value={n}
+					onChange={(points) => set({ ...o, points }, false)}
+					onEnd={() => session.settle()}
+				/>
 			)}
 			<div className="shapes-acts">
 				<button

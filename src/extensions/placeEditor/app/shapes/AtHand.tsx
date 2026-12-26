@@ -129,7 +129,7 @@ export function AtHand() {
 const RESTS = 380;
 const HOLDS = 450;
 /** What has a glyph and no word: the bars at the sides, and a tablet's along the foot. */
-const NAMED = ".vp-side [data-name], .vp-dock--finger .vp-tile";
+const NAMED = ".vp-side [data-name], .vp-dock--finger :is([data-name], .vp-tile)";
 
 /**
  * The name of a glyph, said by the hand that rests over it, or that holds it:

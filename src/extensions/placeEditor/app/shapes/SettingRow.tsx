@@ -1,6 +1,7 @@
-/** One number of the settings: its name, what it is, typed or read, and a slider. */
+/** One number of the settings: its name, and the slider that is its number too. */
 
-import { useState } from "react";
+import { restDecimals } from "../../../../app/sliderRange.js";
+import { ModeSlider } from "./ModeSlider.jsx";
 import { said, type Unit } from "./settings.js";
 
 export interface SettingRowProps {
@@ -14,53 +15,35 @@ export interface SettingRowProps {
 	value: number;
 	/** What is shown of it, where that is not the number. */
 	words?: string;
+	disabled?: boolean;
 	onChange: (v: number) => void;
 	/** The hand has let go of it. */
 	onEnd: () => void;
 }
 
 export function SettingRow(props: SettingRowProps) {
-	const { label, min, max, step, limits, unit, value, words, onChange, onEnd } = props;
-	const [typed, setTyped] = useState<string | null>(null);
-	const by = unit === "%" ? 100 : 1;
-	const take = () => {
-		const n = Number.parseFloat((typed ?? "").replace(",", "."));
-		setTyped(null);
-		if (!Number.isFinite(n)) return;
-		onChange(Math.min(limits[1], Math.max(limits[0], n / by)));
-		onEnd();
-	};
+	const { label, min, max, step, limits, unit, value, words, disabled, onChange, onEnd } = props;
+	const range = { min, max, soft: limits[0] < min || limits[1] > max };
 	return (
 		<div className="shapes-number">
 			<span className="shapes-name">{label}</span>
-			<input
-				className="shapes-typed"
-				inputMode="decimal"
-				autoComplete="off"
-				aria-label={label}
-				value={typed ?? words ?? said(value, unit)}
-				onFocus={(e) => {
-					const field = e.currentTarget;
-					setTyped(String(Math.round(value * by * 1000) / 1000));
-					requestAnimationFrame(() => field.select());
-				}}
-				onChange={(e) => setTyped(e.target.value)}
-				onBlur={take}
-				onKeyDown={(e) => {
-					if (e.key === "Enter") e.currentTarget.blur();
-				}}
-			/>
-			<input
-				type="range"
-				aria-label={`${label}, slider`}
-				min={min}
-				max={max}
-				step={step}
+			<ModeSlider
+				label={label}
+				range={range}
 				value={value}
-				onChange={(e) => onChange(Number(e.target.value))}
-				onPointerUp={onEnd}
-				onPointerCancel={onEnd}
-				onKeyUp={onEnd}
+				whole={step >= 1}
+				percent={unit === "%"}
+				unit={unit}
+				limits={[limits[0], limits[1]]}
+				disabled={disabled}
+				said={(v, decimals) =>
+					words ??
+					(decimals === undefined || unit === "%"
+						? said(v, unit)
+						: `${v.toFixed(Math.min(decimals, restDecimals(range) + 1))}${unit === "°" ? unit : ""}`)
+				}
+				onChange={onChange}
+				onEnd={onEnd}
 			/>
 		</div>
 	);

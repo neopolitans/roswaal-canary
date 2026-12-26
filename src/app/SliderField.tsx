@@ -9,18 +9,24 @@
  * readout over the panel for a finger, while it moves. Each drag, typed value
  * and run of arrow-key presses is one change to undo.
  *
+ * The place editor's modes have the same field for their sizes, where nothing
+ * is written: `onLive` hears each value of a drag, and `said` puts its unit to
+ * it. Upright (`up`) it is the field stood on its end: filled from the foot,
+ * its number at the head, and a drag up makes it more.
+ *
  * How the drag moves the value is in `scrub.ts`.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cx } from "./cx.js";
-import { Icon } from "./icons.jsx";
+import { Icon, type IconName } from "./icons.jsx";
 import {
 	fineWords,
 	gestureOf,
 	keyAction,
 	nudged,
+	readoutBy,
 	readoutTop,
 	refusesTouchMove,
 	restText,
@@ -36,6 +42,9 @@ export type SlideHow = "drag" | "keys";
 /** A touch screen, where every pointer is refined by distance, as a finger is. */
 const TOUCH_LAYOUT = "(hover: none) and (pointer: coarse)";
 
+/** What a field stands in that scrolls, and that its readout is laid over. */
+const PANELS = ".card, .drawer, .place-properties";
+
 let held = false;
 
 /**
@@ -45,6 +54,10 @@ let held = false;
 export function sliderHeld(): boolean {
 	return held;
 }
+
+/** Where a pointer is along the field and across it. */
+const alongOf = (e: { clientX: number; clientY: number }, up: boolean): [number, number] =>
+	up ? [-e.clientY, e.clientX] : [e.clientX, e.clientY];
 
 interface Drag {
 	id: number;
@@ -56,11 +69,31 @@ interface Drag {
 	value: number;
 }
 
-interface Readout {
+export interface Readout {
 	value: string;
 	fine: string;
 	left: number;
 	top: number;
+}
+
+/** The value over the page while a finger is on what it drags. */
+export function SliderReadout({
+	label,
+	at,
+	box,
+}: {
+	label: string;
+	at: Readout;
+	box?: React.RefObject<HTMLDivElement | null>;
+}) {
+	return createPortal(
+		<div ref={box} className="num-readout" style={{ left: at.left, top: at.top }} aria-hidden>
+			<span className="num-readout-name">{label}</span>
+			<span className="num-readout-value">{at.value}</span>
+			<span className="num-readout-fine">{at.fine}</span>
+		</div>,
+		document.body,
+	);
 }
 
 export function SliderField({
@@ -73,6 +106,13 @@ export function SliderField({
 	begin,
 	commit,
 	onType,
+	up = false,
+	glyph,
+	disabled = false,
+	long = 0,
+	keys,
+	said,
+	onLive,
 }: {
 	label: string;
 	range: SliderRange;
@@ -88,6 +128,19 @@ export function SliderField({
 	commit: (value: number, how: SlideHow) => Promise<void>;
 	/** Types over the value in Properties' own field. */
 	onType: () => void;
+	/** Stood on its end. */
+	up?: boolean;
+	/** What it is, at the foot of one that stands: it has no room for its name. */
+	glyph?: IconName;
+	disabled?: boolean;
+	/** The least a drag over the whole range takes, in pixels, where the field is short. */
+	long?: number;
+	/** The keys that change it, for its hint. */
+	keys?: string;
+	/** The value in words, to so many decimals while it is dragged. */
+	said?: (value: number, decimals?: number) => string;
+	/** Hears each value of a drag as it moves. `commit` then has every drag, one taken away as it began. */
+	onLive?: (value: number) => void;
 }) {
 	const field = useRef<HTMLDivElement>(null);
 	const readoutBox = useRef<HTMLDivElement>(null);
@@ -124,11 +177,12 @@ export function SliderField({
 			const d = drag.current;
 			const touch = e.changedTouches[0];
 			if (!d || !touch || !e.cancelable) return;
-			if (refusesTouchMove(touch.clientX - d.x0, touch.clientY - d.y0, d.moved)) e.preventDefault();
+			const [x, y] = alongOf(touch, up);
+			if (refusesTouchMove(x - d.x0, y - d.y0, d.moved)) e.preventDefault();
 		};
 		el.addEventListener("touchmove", keep, { passive: false });
 		return () => el.removeEventListener("touchmove", keep);
-	}, []);
+	}, [up]);
 
 	/** Asks once whether the place may be changed; a refusal asks again next time. */
 	const mayChange = useCallback(() => {
@@ -170,10 +224,11 @@ export function SliderField({
 	const over = shown > range.max;
 	const past = over || shown < range.min;
 	const fill = fillOf(range, shown);
+	const dragged = (v: number, decimals: number) => said?.(v, decimals) ?? v.toFixed(decimals);
 	const words = live
-		? shown.toFixed(live.decimals)
+		? dragged(shown, live.decimals)
 		: local !== null
-			? restText(range, local)
+			? (said?.(local) ?? restText(range, local))
 			: text;
 
 	const end = () => {
@@ -189,14 +244,13 @@ export function SliderField({
 	const placeReadout = (y: number, valueText: string, speed: number) => {
 		const el = field.current;
 		if (!el) return;
-		const panel = (el.closest(".card, .drawer, .place-properties") ?? el).getBoundingClientRect();
 		const height = readoutBox.current?.offsetHeight || 80;
-		setReadout({
-			value: valueText,
-			fine: fineWords(speed),
-			left: panel.left + panel.width / 2,
-			top: readoutTop(panel, y, height),
-		});
+		const width = readoutBox.current?.offsetWidth || 150;
+		const panel = el.closest(PANELS)?.getBoundingClientRect();
+		const at = panel
+			? { left: panel.left + panel.width / 2, top: readoutTop(panel, y, height) }
+			: readoutBy(el.getBoundingClientRect(), { width, height }, up, window.innerWidth);
+		setReadout({ value: valueText, fine: fineWords(speed), ...at });
 	};
 
 	const nudge = (by: number) => {
@@ -213,14 +267,21 @@ export function SliderField({
 				ref={field}
 				className={cx(
 					"num-field",
+					up && "num-field-up",
+					disabled && "num-field-off",
 					fill <= 0 && "num-field-empty",
 					fill >= 1 && "num-field-full",
+					// Its number is at the head: the fill's edge is not drawn through it.
+					up && fill > 0.8 && "num-field-crossed",
 					over && "num-field-over",
 					live && "num-field-dragging",
 				)}
 				style={{ "--num-f": String(fill) } as React.CSSProperties}
-				tabIndex={0}
+				tabIndex={disabled ? -1 : 0}
 				role="slider"
+				aria-orientation={up ? "vertical" : undefined}
+				aria-disabled={disabled || undefined}
+				data-name={glyph && label}
 				draggable={false}
 				aria-label={label}
 				aria-valuemin={range.min}
@@ -230,7 +291,7 @@ export function SliderField({
 				title={
 					past
 						? `${label}: ${words}, past the usual ${range.min} to ${range.max}`
-						: `${label}: ${range.min} to ${range.max}. Drag, or click to type.`
+						: `${label}: ${said?.(range.min) ?? range.min} to ${said?.(range.max) ?? range.max}. Drag, or click to type${keys ? ` (${keys})` : "."}`
 				}
 				onDragStart={(e) => e.preventDefault()}
 				onContextMenu={(e) => {
@@ -239,20 +300,24 @@ export function SliderField({
 				}}
 				onPointerDown={(e) => {
 					if (e.button !== 0 || (e.target as Element).closest(".num-field-step")) return;
+					if (disabled || drag.current) return;
 					const el = e.currentTarget;
 					const r = el.getBoundingClientRect();
 					const finger = e.pointerType !== "mouse" || matchMedia(TOUCH_LAYOUT).matches;
 					const from = local ?? value;
+					const [x, y] = alongOf(e, up);
 					drag.current = {
 						id: e.pointerId,
-						x0: e.clientX,
-						y0: e.clientY,
-						lastX: e.clientX,
+						x0: x,
+						y0: y,
+						lastX: x,
 						moved: false,
 						scrub: startScrub(
 							range,
 							from,
-							{ width: r.width, trackY: r.top + r.height / 2 },
+							up
+								? { width: Math.max(long, r.height), trackY: r.left + r.width / 2 }
+								: { width: Math.max(long, r.width), trackY: r.top + r.height / 2 },
 							finger,
 							whole,
 						),
@@ -274,8 +339,11 @@ export function SliderField({
 				onPointerMove={(e) => {
 					const d = drag.current;
 					if (!d || e.pointerId !== d.id) return;
+					const [x, y] = alongOf(e, up);
 					if (!d.moved) {
-						const gesture = gestureOf(e.clientX - d.x0, e.clientY - d.y0, d.scrub.finger);
+						// In no panel there is nothing to scroll: a hand that sets off askew is still heard.
+						const scrolls = e.currentTarget.closest(PANELS) !== null;
+						const gesture = gestureOf(x - d.x0, scrolls ? y - d.y0 : 0, d.scrub.finger);
 						if (gesture === "wait") return;
 						if (gesture === "scroll") {
 							// Set off up or down: the panel's scroll, which the field leaves alone.
@@ -283,23 +351,25 @@ export function SliderField({
 							return;
 						}
 						d.moved = true;
-						d.lastX = e.clientX;
-						if (!d.scrub.finger) document.documentElement.style.cursor = "ew-resize";
+						d.lastX = x;
+						if (!d.scrub.finger)
+							document.documentElement.style.cursor = up ? "ns-resize" : "ew-resize";
 					}
-					const dx = e.clientX - d.lastX;
-					d.lastX = e.clientX;
+					const dx = x - d.lastX;
+					d.lastX = x;
 					const step = scrubStep(d.scrub, range, {
 						dx,
-						y: e.clientY,
+						y,
 						shift: e.shiftKey,
 						ctrl: e.ctrlKey || e.metaKey,
 					});
 					d.scrub.raw = step.raw;
+					if (step.value !== d.value) onLive?.(step.value);
 					d.value = step.value;
 					setLocal(step.value);
 					setLive({ decimals: step.decimals, mode: step.mode });
 					if (d.scrub.finger)
-						placeReadout(e.clientY, step.value.toFixed(step.decimals), step.speed);
+						placeReadout(e.clientY, dragged(step.value, step.decimals), step.speed);
 				}}
 				onPointerUp={(e) => {
 					const d = drag.current;
@@ -310,7 +380,7 @@ export function SliderField({
 						if (!writing.current) setLocal(null);
 						return;
 					}
-					if (d.value === d.scrub.start) {
+					if (d.value === d.scrub.start && !onLive) {
 						if (!writing.current) setLocal(null);
 						return;
 					}
@@ -320,7 +390,8 @@ export function SliderField({
 				onPointerCancel={() => {
 					// The browser took the gesture, a scroll: the value goes back.
 					if (drag.current?.moved && !writing.current) setLocal(null);
-					end();
+					const d = end();
+					if (d?.moved && onLive) void write(d.scrub.start, "drag");
 				}}
 				onClick={(e) => {
 					if ((e.target as Element).closest(".num-field-step")) return;
@@ -328,11 +399,11 @@ export function SliderField({
 						justDragged.current = false;
 						return;
 					}
-					onType();
+					if (!disabled) onType();
 				}}
 				onKeyDown={(e) => {
 					const act = keyAction(e.key, e.shiftKey, range, local ?? value);
-					if (!act) return;
+					if (!act || disabled) return;
 					if (act === "type") onType();
 					else nudge(act.by);
 					// The keys are the field's, not the view's camera or the graph's.
@@ -343,6 +414,7 @@ export function SliderField({
 				<span className="num-field-fill" />
 				{over && <span className="num-field-past" />}
 				{live?.mode && <span className="num-field-mode">{live.mode}</span>}
+				{glyph && <Icon name={glyph} size={18} />}
 				<span className="num-field-text">{words}</span>
 				{(["down", "up"] as const).map((way) => (
 					<button
@@ -355,28 +427,15 @@ export function SliderField({
 						onPointerDown={(e) => e.stopPropagation()}
 						onClick={(e) => {
 							e.stopPropagation();
-							const by = nudgeStep(range) * (e.shiftKey ? 0.1 : 1);
+							const by = nudgeStep(range, local ?? value) * (e.shiftKey ? 0.1 : 1);
 							nudge(way === "up" ? by : -by);
 						}}
 					>
-						<Icon name="chevron" size={12} rotate={way === "up" ? -90 : 90} />
+						<Icon name="chevron" size={12} rotate={(way === "up" ? -90 : 90) - (up ? 90 : 0)} />
 					</button>
 				))}
 			</div>
-			{readout &&
-				createPortal(
-					<div
-						ref={readoutBox}
-						className="num-readout"
-						style={{ left: readout.left, top: readout.top }}
-						aria-hidden
-					>
-						<span className="num-readout-name">{label}</span>
-						<span className="num-readout-value">{readout.value}</span>
-						<span className="num-readout-fine">{readout.fine}</span>
-					</div>,
-					document.body,
-				)}
+			{readout && <SliderReadout label={label} at={readout} box={readoutBox} />}
 		</>
 	);
 }

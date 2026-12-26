@@ -14,7 +14,15 @@ import { Menu } from "../../../../app/Menu.jsx";
 import { type Corner, over, useAway } from "../BarChips.jsx";
 import { KeyMark, useAlone } from "./alone.jsx";
 import { GridFar } from "./GridFar.jsx";
-import { HANDS, TOOLS_AT, useHand, useModeForm, useToolsAt } from "./modeForm.js";
+import {
+	HANDS,
+	type Hand,
+	TOOLS_AT,
+	useHand,
+	useModeForm,
+	useToolsAt,
+	useTwoRows,
+} from "./modeForm.js";
 import { studsSaid } from "./overlay.js";
 import { type SizeOf, SizeTall, sizeSaid, type TallSize, useSizeDrag } from "./SizeNumber.jsx";
 
@@ -52,6 +60,7 @@ export function RowChip({
 			type="button"
 			className={cx("vp-chip", on && "on")}
 			title={keys ? `${title} (${keys})` : title}
+			data-name={named ? undefined : label}
 			aria-label={label}
 			aria-pressed={menu ? undefined : on}
 			aria-haspopup={menu ? "menu" : undefined}
@@ -354,8 +363,11 @@ export function HandChip({
 	onOpen: () => void;
 }) {
 	const { phone, rails } = useModeForm();
-	const { on, bubble } = useSizeDrag({ ...size, disabled }, 320, onOpen);
-	const said = size.value === null ? name : `${name} · ${sizeSaid(size, size.value).split(" ")[0]}`;
+	const { on, said: dragged } = useSizeDrag({ ...size, disabled }, onOpen);
+	// With its size beside it, its name is enough.
+	const two = useTwoRows();
+	const said =
+		size.value === null || two ? name : `${name} · ${sizeSaid(size, size.value).split(" ")[0]}`;
 	return (
 		<span className="vp-hand">
 			<button
@@ -372,11 +384,11 @@ export function HandChip({
 				<span className="vp-hand-face">{face}</span>
 				<span className="vp-pick-said">
 					<b>{said}</b>
-					{!phone && !rails && <small>Drag for size</small>}
+					{!phone && !rails && !two && <small>Drag for size</small>}
 				</span>
 				<Icon name="chevron" size={12} />
 			</button>
-			{bubble}
+			{dragged}
 		</span>
 	);
 }
@@ -401,6 +413,7 @@ export function ColourChips({
 	anchor?: React.RefObject<HTMLButtonElement | null>;
 	onOpen: () => void;
 }) {
+	const two = useTwoRows();
 	return (
 		// biome-ignore lint/a11y/useSemanticElements: a fieldset is laid out as a block of its own.
 		<span className="vp-chip vp-dyes" role="group" aria-label="Colour">
@@ -418,7 +431,7 @@ export function ColourChips({
 				<i style={{ background: face }} />
 				<KeyMark keys={keyFor(action) ?? ""} />
 			</button>
-			{last.map(({ key, paint, take }) => (
+			{(two ? [] : last).map(({ key, paint, take }) => (
 				<button
 					key={key}
 					type="button"
@@ -442,7 +455,7 @@ export function ModePanel<T extends string>({
 	tabs,
 	tab,
 	onTab,
-	across,
+	at,
 	onClose,
 	children,
 }: {
@@ -451,14 +464,14 @@ export function ModePanel<T extends string>({
 	tabs?: readonly (readonly [T, string])[];
 	tab?: T;
 	onTab?: (tab: T) => void;
-	/** On the side of the hand that does not draw, off what is worked on. */
-	across?: boolean;
+	/** Which side it is at; else that of the hand that draws. */
+	at?: Hand;
 	onClose: () => void;
 	children: ReactNode;
 }) {
 	const { finger, phone, rails } = useModeForm();
 	const [hand] = useHand();
-	const left = (hand === "left") !== (across ?? false);
+	const left = (at ?? hand) === "left";
 	// The View chip and the grid's stand clear of it.
 	useLayoutEffect(() => {
 		// On a phone it has the sticks' room, and what stood there comes back as it shuts.

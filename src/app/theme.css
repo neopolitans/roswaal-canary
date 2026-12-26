@@ -11382,6 +11382,85 @@ select.place-edit-field {
 	}
 }
 
+/* Stood on its end: filled from the foot, what it is at the foot and its
+   number at the head. */
+.num-field.num-field-up {
+	flex-direction: column-reverse;
+	justify-content: space-between;
+	width: 40px;
+	height: 160px;
+	margin: 0;
+	padding: 9px 0;
+	cursor: ns-resize;
+	touch-action: none;
+}
+
+.num-field-up .num-field-fill {
+	inset: auto 0 0;
+	width: auto;
+	height: calc(var(--num-f) * 100%);
+}
+
+.num-field-up .num-field-fill::after {
+	bottom: auto;
+	left: 0;
+	width: auto;
+	height: 2px;
+	background: var(--accent);
+}
+
+.num-field-up.num-field-crossed .num-field-fill::after {
+	background: linear-gradient(90deg, var(--accent) 0 12%, transparent 12% 88%, var(--accent) 88%);
+}
+
+.num-field-up > .icon {
+	position: relative;
+	color: var(--fg-muted);
+	pointer-events: none;
+}
+
+.num-field-up .num-field-mode {
+	top: 26px;
+	right: 0;
+	left: 0;
+	text-align: center;
+	white-space: normal;
+}
+
+.num-field-up .num-field-step {
+	right: 0;
+	left: 0;
+	width: auto;
+	height: 15px;
+}
+
+.num-field-up .num-field-step-up {
+	bottom: auto;
+}
+
+.num-field-up .num-field-step-down {
+	top: auto;
+}
+
+@media (hover: hover) {
+	.num-field.num-field-up {
+		padding: 16px 0;
+	}
+}
+
+.num-field-off {
+	color: var(--fg-muted);
+	cursor: default;
+}
+
+.num-field.num-field-off:hover {
+	border-color: var(--border);
+}
+
+.num-field-off .num-field-step {
+	display: none;
+}
+
 .num-field-dragging .num-field-step {
 	visibility: hidden !important;
 }

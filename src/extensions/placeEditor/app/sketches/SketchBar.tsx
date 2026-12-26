@@ -14,7 +14,7 @@ import { Menu } from "../../../../app/Menu.jsx";
 import type { MenuEntry } from "../../../../app/menuModel.js";
 import { type Corner, over } from "../BarChips.jsx";
 import { useSaidAtHand, useSessionSaid } from "../shapes/AtHand.jsx";
-import { useModeForm, useSides } from "../shapes/modeForm.js";
+import { useModeForm, useSides, useTwoRows } from "../shapes/modeForm.js";
 import {
 	Bare,
 	Choice,
@@ -204,7 +204,8 @@ export function SketchRow({ session }: Of) {
 	const { tool, pencil, rubber, tidy, on, square, flat, open } = state;
 	const sides = useSides(state.penSeen);
 	const { finger, phone, rails } = useModeForm();
-	const compact = phone || rails;
+	const two = useTwoRows();
+	const compact = phone || rails || two;
 	const dye = useRef<HTMLButtonElement>(null);
 	const last = useDyes(session, pencil);
 	const [size, strength] = sizesOf(session, state);
@@ -237,9 +238,11 @@ export function SketchRow({ session }: Of) {
 						onClick={() => session.setRubber({ whole: true })}
 					/>
 				</Joined>
-				{!phone && <SizeNumber {...size} keys={keysFor(SKETCH.smaller, SKETCH.larger)} />}
+				{!phone && (
+					<SizeNumber {...size} icon="sizeWidth" keys={keysFor(SKETCH.smaller, SKETCH.larger)} />
+				)}
 				{where}
-				{!compact && layers}
+				{(!compact || two) && layers}
 				{!compact && <PlacesTile />}
 			</>
 		);
@@ -264,8 +267,12 @@ export function SketchRow({ session }: Of) {
 			{hand}
 			{!phone && (
 				<>
-					<SizeNumber {...size} keys={keysFor(SKETCH.smaller, SKETCH.larger)} />
-					<SizeNumber {...strength} keys={keysFor(SKETCH.lighter, SKETCH.stronger)} />
+					<SizeNumber {...size} icon="sizeWidth" keys={keysFor(SKETCH.smaller, SKETCH.larger)} />
+					<SizeNumber
+						{...strength}
+						icon="sizeStrong"
+						keys={keysFor(SKETCH.lighter, SKETCH.stronger)}
+					/>
 				</>
 			)}
 			<ColourChips
@@ -295,9 +302,10 @@ export function SketchRow({ session }: Of) {
 					onClick={() => session.turnFlat()}
 				/>
 			)}
-			{on === "air" && flat && !compact && (
+			{on === "air" && flat && (!compact || two) && (
 				<RowChip
 					icon="vpAxes"
+					named={!compact}
 					label={flat.name}
 					title="The plane it is on. Press for the next"
 					keys={sketchKeyFor("flat")}
@@ -316,7 +324,7 @@ export function SketchRow({ session }: Of) {
 					onClick={() => session.lookSquare()}
 				/>
 			)}
-			{!compact && layers}
+			{(!compact || two) && layers}
 			{!compact && <PlacesTile />}
 		</>
 	);
@@ -334,6 +342,7 @@ function WhereChip({ session, on, side }: Of & { on: DrawnOn; side?: boolean }) 
 	const [at, setAt] = useState<Corner | null>(null);
 	const [, label, title, icon] = WHERE.find(([id]) => id === on) ?? WHERE[0];
 	const { phone, rails } = useModeForm();
+	const two = useTwoRows();
 	const Chip = side ? SideTile : RowChip;
 	return (
 		<>
@@ -341,8 +350,7 @@ function WhereChip({ session, on, side }: Of & { on: DrawnOn; side?: boolean }) 
 				icon={icon}
 				label={label}
 				title={title}
-				more
-				{...(side ? {} : { named: !phone && !rails })}
+				{...(side ? { more: true } : { named: !phone && !rails && !two, more: !two, menu: true })}
 				onClick={(e) => setAt(over(e.currentTarget))}
 			/>
 			{at && (

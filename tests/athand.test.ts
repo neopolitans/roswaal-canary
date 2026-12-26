@@ -39,7 +39,14 @@ describe("words at the hand", () => {
 });
 
 describe("a bar at each side", () => {
-	const mouse = { finger: false, phone: false, rails: false, small: false, wide: false };
+	const mouse = {
+		finger: false,
+		phone: false,
+		rails: false,
+		small: false,
+		wide: false,
+		tight: false,
+	};
 	it("is for a pen, on a computer too, and for a finger", () => {
 		expect(hasSides("auto", mouse, false)).toBe(false);
 		expect(hasSides("auto", mouse, true)).toBe(true);
@@ -49,6 +56,11 @@ describe("a bar at each side", () => {
 	it("is not there by itself on a display so wide that they are a metre apart", () => {
 		expect(hasSides("auto", { ...mouse, wide: true }, true)).toBe(false);
 		expect(hasSides("sides", { ...mouse, wide: true }, false)).toBe(true);
+	});
+
+	it("is not there by itself where the view is too small for them, and can be set to be", () => {
+		expect(hasSides("auto", { ...mouse, finger: true, tight: true }, false)).toBe(false);
+		expect(hasSides("sides", { ...mouse, finger: true, tight: true }, false)).toBe(true);
 	});
 
 	it("is as it was set, but never on a phone", () => {

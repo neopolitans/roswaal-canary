@@ -12,7 +12,15 @@
  * moving the finger nearer, changes how fast it moves and never where it is.
  */
 
-import { dragLimits, nudgeStep, restDecimals, type SliderRange, snapStep } from "./sliderRange.js";
+import {
+	dragLimits,
+	nudgeStep,
+	restDecimals,
+	restValue,
+	type SliderRange,
+	slidBy,
+	snapStep,
+} from "./sliderRange.js";
 
 /** How far a finger may stray from the row before a drag grows finer. */
 export const NEAR = 24;
@@ -41,9 +49,14 @@ export function fingerSpeed(distance: number): number {
 }
 
 /** Decimals shown at `speed`: one more at half speed, two more at an eighth. */
-export function decimalsAt(range: SliderRange, speed: number, whole = false): number {
+export function decimalsAt(
+	range: SliderRange,
+	speed: number,
+	whole = false,
+	at = range.min,
+): number {
 	if (whole) return 0;
-	return restDecimals(range) + (speed <= 0.125 ? 2 : speed <= 0.5 ? 1 : 0);
+	return restDecimals(range, at) + (speed <= 0.125 ? 2 : speed <= 0.5 ? 1 : 0);
 }
 
 /** "3.7× finer" for the readout, or nothing at full speed. */
@@ -79,11 +92,11 @@ export interface Scrub {
 	raw: number;
 	lo: number;
 	hi: number;
-	/** The field's width, which the whole range spans. */
+	/** The field's width, or its height standing up, which the whole range spans. */
 	width: number;
 	/** A finger or a pen, or any pointer in the touch layout: refined by distance, not keys. */
 	finger: boolean;
-	/** The middle of the row, which a finger's distance is measured from. */
+	/** The middle of the row, or of a field that stands, which a finger's distance is measured from. */
 	trackY: number;
 	/** A whole-number property. */
 	whole: boolean;
@@ -121,8 +134,8 @@ export interface ScrubStep {
 }
 
 /**
- * The drag after a move of `dx` px sideways, the pointer at `y`, with Shift or
- * Ctrl (or Cmd) held. Ctrl rounds what is shown and written, not `raw`, so
+ * The drag after a move of `dx` px along the field, the pointer at `y` across
+ * it, with Shift or Ctrl (or Cmd) held. Ctrl rounds what is shown and written, not `raw`, so
  * letting it go carries on from where the pointer is rather than the step.
  */
 export function scrubStep(
@@ -131,16 +144,16 @@ export function scrubStep(
 	move: { dx: number; y: number; shift: boolean; ctrl: boolean },
 ): ScrubStep {
 	const speed = s.finger ? fingerSpeed(move.y - s.trackY) : move.shift ? 0.1 : 1;
-	const span = range.max - range.min;
-	const raw = clamp(s.raw + (move.dx * span * speed) / s.width, s.lo, s.hi);
+	const raw = clamp(slidBy(range, s.raw, (move.dx * speed) / s.width), s.lo, s.hi);
 	if (!s.finger && move.ctrl) {
-		const snap = snapStep(range);
+		const snap = s.whole ? Math.max(1, snapStep(range, raw)) : snapStep(range, raw);
 		const decimals = Math.max(0, -Math.floor(Math.log10(snap) + 1e-9));
 		const value = clamp(roundTo(Math.round(raw / snap) * snap, decimals), s.lo, s.hi);
 		return { raw, value, decimals, speed, mode: `snap ${snap}` };
 	}
-	const decimals = decimalsAt(range, speed, s.whole);
-	const value = clamp(s.whole ? Math.round(raw) : roundTo(raw, decimals), s.lo, s.hi);
+	const decimals = decimalsAt(range, speed, s.whole, raw);
+	const rest = speed > 0.5 && range.times ? restValue(range, raw) : roundTo(raw, decimals);
+	const value = clamp(s.whole ? Math.round(raw) : rest, s.lo, s.hi);
 	return { raw, value, decimals, speed, mode: !s.finger && move.shift ? "fine" : "" };
 }
 
@@ -163,7 +176,7 @@ export function keyAction(
 	range: SliderRange,
 	from: number,
 ): { by: number } | "type" | null {
-	const nudge = nudgeStep(range) * (shift ? 0.1 : 1);
+	const nudge = nudgeStep(range, from) * (shift ? 0.1 : 1);
 	switch (key) {
 		case "ArrowRight":
 		case "ArrowUp":
@@ -172,9 +185,9 @@ export function keyAction(
 		case "ArrowDown":
 			return { by: -nudge };
 		case "PageUp":
-			return { by: snapStep(range) };
+			return { by: snapStep(range, from) };
 		case "PageDown":
-			return { by: -snapStep(range) };
+			return { by: -snapStep(range, from) };
 		case "Home":
 			return { by: range.min - from };
 		case "End":
@@ -209,6 +222,28 @@ export function readoutTop(
 ): number {
 	const top = fingerY < panel.top + height + 60 ? panel.bottom - height - 10 : panel.top + 8;
 	return Math.max(4, top);
+}
+
+/**
+ * Where the readout goes for a field in no panel: over it, or beside one that
+ * stands, on the side of it with the room. Its left is its middle.
+ */
+export function readoutBy(
+	field: { left: number; right: number; top: number; bottom: number },
+	size: { width: number; height: number },
+	up: boolean,
+	room: number,
+): { left: number; top: number } {
+	const middle = (field.left + field.right) / 2;
+	const half = size.width / 2;
+	if (up) {
+		const left = middle < room / 2 ? field.right + 16 + half : field.left - 16 - half;
+		return { left, top: Math.max(4, (field.top + field.bottom - size.height) / 2) };
+	}
+	return {
+		left: Math.min(room - half - 4, Math.max(half + 4, middle)),
+		top: Math.max(4, field.top - size.height - 14),
+	};
 }
 
 /** The last key press written on a field: which, when, and the version of the place it left. */

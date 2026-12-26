@@ -17,6 +17,8 @@ export interface SliderRange {
 	max: number;
 	/** The usual span rather than a limit: a typed value past it is kept. */
 	soft: boolean;
+	/** Evenly by how many times larger, and not by how much: a size, which goes from fine to very wide. */
+	times?: boolean;
 }
 
 const UNIT: SliderRange = { min: 0, max: 1, soft: false };
@@ -66,19 +68,25 @@ export function sliderRange(className: string, property: string): SliderRange | 
 }
 
 /** The round steps Ctrl holds a drag to: tenths across 0 to 1, fives across an angle, ones otherwise. */
-export function snapStep(range: SliderRange): number {
+export function snapStep(range: SliderRange, at = range.max): number {
+	if (range.times) return at < 1 ? 0.1 : at < 10 ? 0.5 : 1;
 	const span = range.max - range.min;
 	return span <= 1 ? 0.1 : span >= 180 ? 5 : 1;
 }
 
+/** One that goes by times goes to a figure a person would type: 0.16, 2.35, 12.4. */
+const figure = (at: number) => (at < 1 ? 0.01 : at < 5 ? 0.05 : 0.1);
+
 /** Decimals a value is shown to while it is dragged at full speed: two for a small span, none for a wide one. */
-export function restDecimals(range: SliderRange): number {
+export function restDecimals(range: SliderRange, at = range.min): number {
+	if (range.times) return at < 5 ? 2 : 1;
 	const span = range.max - range.min;
 	return span <= 4 ? 2 : span <= 10 ? 1 : 0;
 }
 
 /** What an arrow key adds or takes away: the last decimal shown. */
-export function nudgeStep(range: SliderRange): number {
+export function nudgeStep(range: SliderRange, at = range.max): number {
+	if (range.times) return figure(at);
 	return 10 ** -restDecimals(range);
 }
 
@@ -99,6 +107,19 @@ export function dragLimits(range: SliderRange, start: number): { lo: number; hi:
 
 /** How full the field is drawn for `value`, from 0 to 1. */
 export function fillOf(range: SliderRange, value: number): number {
-	const f = (value - range.min) / (range.max - range.min);
+	const f = range.times
+		? Math.log(value / range.min) / Math.log(range.max / range.min)
+		: (value - range.min) / (range.max - range.min);
 	return Math.min(1, Math.max(0, f));
+}
+
+/** `value` moved by `by` of the field's length, unrounded. */
+export function slidBy(range: SliderRange, value: number, by: number): number {
+	return range.times ? value * (range.max / range.min) ** by : value + by * (range.max - range.min);
+}
+
+/** A value as a drag at full speed leaves it: to the decimals shown, or to a figure. */
+export function restValue(range: SliderRange, v: number): number {
+	const step = range.times ? figure(v) : 10 ** -restDecimals(range);
+	return Number((Math.round(v / step) * step).toFixed(4));
 }

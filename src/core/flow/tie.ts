@@ -10,7 +10,7 @@ import type { PathPoint, Vec } from "./recipe.js";
 
 /** What of a piece is asked: where it is, its axes, its size, and which of the four it is. */
 export type Standing = Pick<FlowPiece, "p" | "x" | "y" | "z" | "s" | "g">;
-type Flat = [x: number, z: number];
+export type Flat = [x: number, z: number];
 
 /** Sides a round piece is taken as having. */
 const SIDES = 24;
@@ -28,7 +28,7 @@ const BLOCK_END: Flat[] = [
 const WEDGE_END = BLOCK_END.slice(0, 3);
 
 /** The corners of what the level `y` cuts from a piece, added to `out`. */
-function cutAt(q: Standing, y: number, out: Flat[]): void {
+export function cutAt(q: Standing, y: number, out: Flat[]): void {
 	if (q.g === 3) {
 		const h = (q.s[0] / 2) ** 2 - (y - q.p[1]) ** 2;
 		if (h > 0)
@@ -56,7 +56,7 @@ function cutAt(q: Standing, y: number, out: Flat[]): void {
 }
 
 /** The least shape with no hollows that holds every point, its corners in order. */
-function hullOf(points: Flat[]): Flat[] {
+export function hullOf(points: Flat[]): Flat[] {
 	const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
 	const half = (list: Flat[]) => {
 		const out: Flat[] = [];

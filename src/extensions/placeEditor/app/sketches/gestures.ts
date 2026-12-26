@@ -9,6 +9,10 @@ import { type Gesture, keyOf, pressedIn, shownOf } from "../shapes/gestures.js";
 
 export type SketchKey =
 	| "pencil"
+	| "ink"
+	| "highlight"
+	| "wash"
+	| "rub"
 	| "on"
 	| "flat"
 	| "square"
@@ -28,6 +32,10 @@ export type SketchKey =
 
 export const SKETCH_GESTURES: readonly Gesture<SketchKey, "draw">[] = [
 	{ keys: ["6"], does: "Pencil", key: "pencil" },
+	{ keys: ["7"], does: "Ink", key: "ink" },
+	{ keys: ["8"], does: "Highlight", key: "highlight" },
+	{ keys: ["9"], does: "Wash", key: "wash" },
+	{ keys: ["X"], does: "Rub out", key: "rub" },
 	{ keys: ["G"], does: "3D, paper or surface", key: "on" },
 	{ keys: ["P"], does: "Next plane, in 3D", key: "flat" },
 	{ keys: ["O"], does: "Look square at it", key: "square" },
@@ -61,4 +69,4 @@ export const SKETCH_GESTURES: readonly Gesture<SketchKey, "draw">[] = [
 export const sketchKeyFor = (key: SketchKey): string => keyOf(SKETCH_GESTURES, key);
 export const sketchKey = (e: KeyboardEvent): SketchKey | null => pressedIn(SKETCH_GESTURES, e);
 export const sketchGestures = (ask: Ask): Shown[] =>
-	shownOf(SKETCH_GESTURES, "draw", ["undo", "on", "flat", "square", "hidden"], ask);
+	shownOf(SKETCH_GESTURES, "draw", ["undo", "rub", "on", "flat", "square", "hidden"], ask);

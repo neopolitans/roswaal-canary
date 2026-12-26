@@ -11,9 +11,11 @@
 import type { Vec } from "../flow/recipe.js";
 import { jointsOf, POINT } from "./line.js";
 
-/** What draws a line. */
-export type LineKind = "pencil";
-export const LINE_KINDS: readonly LineKind[] = ["pencil"];
+/** What draws a line. Their order is what the shaders know them by. */
+export type LineKind = "pencil" | "ink" | "highlight" | "wash";
+export const LINE_KINDS: readonly LineKind[] = ["pencil", "ink", "highlight", "wash"];
+/** Fine enough to begin and end other lines on; the others are laid over things. */
+export const isFine = (kind: LineKind): boolean => kind === "pencil" || kind === "ink";
 
 export interface SketchLine {
 	kind: LineKind;
@@ -27,13 +29,19 @@ export interface SketchLine {
 	points: Float64Array;
 	/** One drawn in the place's own space: the way out of the flat it lies on, where it was drawn from, and the lines it belongs with, by their number (`planes.ts`). */
 	lies?: { out: Vec; eye: Vec; group: number };
+	/** Writing: it shows whole, whatever of the place is before it. */
+	note?: boolean;
 }
 
 export interface SketchLayer {
+	/** Its own while the page is open, and not kept. */
+	id: number;
 	name: string;
 	/** How much of it shows, 0 to 1. */
 	strong: number;
 	hidden: boolean;
+	/** Nothing is drawn on it or taken from it. */
+	locked: boolean;
 	lines: readonly SketchLine[];
 }
 
@@ -72,9 +80,11 @@ let ids = 0;
 export const pageId = (): number => ++ids;
 
 export const newLayer = (lines: readonly SketchLine[] = []): SketchLayer => ({
+	id: pageId(),
 	name: "Lines",
 	strong: 1,
 	hidden: false,
+	locked: false,
 	lines,
 });
 
@@ -106,19 +116,6 @@ export const changedPage = (
 	id: number,
 	change: (page: SketchPage) => SketchPage,
 ): Sketch => ({ pages: sketch.pages.map((page) => (page.id === id ? change(page) : page)) });
-
-/** The last layer's lines of page `id` made other ones. */
-export const withLines = (
-	sketch: Sketch,
-	id: number,
-	change: (lines: readonly SketchLine[]) => readonly SketchLine[],
-): Sketch =>
-	changedPage(sketch, id, (page) => ({
-		...page,
-		layers: page.layers.map((layer, i) =>
-			i === page.layers.length - 1 ? { ...layer, lines: change(layer.lines) } : layer,
-		),
-	}));
 
 /** The lines of `a` that are not in `b`, each with the page it is on. */
 export function linesGone(a: Sketch, b: Sketch): { page: SketchPage; line: SketchLine }[] {
@@ -176,7 +173,7 @@ const joints = new WeakMap<SketchLine, Float32Array>();
 export function lineJoints(line: SketchLine): Float32Array {
 	let made = joints.get(line);
 	if (!made) {
-		made = jointsOf(line.points, line.wide);
+		made = jointsOf(line.points, line.wide, line.kind);
 		joints.set(line, made);
 	}
 	return made;

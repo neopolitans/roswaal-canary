@@ -9,10 +9,19 @@
  */
 
 import {
+	drawnOn,
+	type LayerSet,
+	layerAdded,
+	layerAt,
+	layerMoved,
+	withLayer,
+	withoutLayer,
+} from "../../../../core/sketches/layers.js";
+import {
 	EMPTY_SKETCH,
 	lineCount,
 	type Sketch,
-	type SketchLine,
+	type SketchLayer,
 	type SketchPage,
 } from "../../../../core/sketches/sketch.js";
 import { readSketch, sketchMark, writeSketch } from "../../../../core/sketches/sketchFile.js";
@@ -203,32 +212,71 @@ export class SketchBook {
 		this.soon();
 	}
 
+	// -- layers: see core/sketches/layers.ts ---------------------------------------------------
+
+	/** Which layer of each page is drawn on, by their ids. */
+	private readonly on = new Map<number, number>();
+	/** The one of `page` that is. */
+	layerOf(page: SketchPage): SketchLayer {
+		return drawnOn(page, this.on.get(page.id));
+	}
+	pickLayer(id: number): void {
+		const at = layerAt(this.sketch, id);
+		if (!at) return;
+		this.on.set(at.page.id, id);
+		this.page = at.page.id;
+		this.tell();
+	}
+	/** A layer set otherwise: a step, or `underWay` until `commit`, while a slider moves. */
+	setLayer(id: number, set: LayerSet, underWay = false): void {
+		this.act((sketch) => withLayer(sketch, id, set), underWay);
+	}
+	/** A new one right over `over`, and drawn on. */
+	addLayer(over: number): void {
+		const added = layerAdded(this.sketch, over);
+		if (!added) return;
+		this.act(() => added.sketch);
+		this.pickLayer(added.id);
+	}
+	moveLayer(id: number, to: number): void {
+		this.act((sketch) => layerMoved(sketch, id, to));
+	}
+	removeLayer(id: number): void {
+		this.act((sketch) => withoutLayer(sketch, id));
+	}
+	private act(change: (sketch: Sketch) => Sketch, underWay = false): void {
+		if (!underWay) this.commit();
+		this.sketch = change(this.sketch);
+		if (!underWay) this.commit();
+		this.tell();
+	}
+
 	// -- as it is drawn ----------------------------------------------------------------------
 
+	/** Each layer's, by its id. */
 	private readonly rows = new Map<number, LineRows>();
-	private readonly shown = new WeakMap<SketchPage["layers"], readonly SketchLine[]>();
 
-	/** The pages the view shows, each with its lines' rows; `on`: what is drawn on, a paper whose edge is lit or the air of the place. */
+	/** The pages the view shows, each with its layers' rows; `on`: what is drawn on, a paper whose edge is lit or the air of the place. */
 	pages(on: "paper" | "air" | null = null): PencilPage[] {
 		const { sketch, rows } = this;
-		for (const id of rows.keys()) if (!sketch.pages.some((page) => page.id === id)) rows.delete(id);
+		const there = new Set(sketch.pages.flatMap(({ layers }) => layers.map(({ id }) => id)));
+		for (const id of rows.keys()) if (!there.has(id)) rows.delete(id);
 		if (this.hidden) return [];
 		return sketch.pages.flatMap((page) => {
 			if (page.hidden) return [];
-			let own = rows.get(page.id);
-			if (!own) {
-				own = new LineRows();
-				rows.set(page.id, own);
-			}
-			let lines = this.shown.get(page.layers);
-			if (!lines) {
-				lines = page.layers.flatMap((layer) => (layer.hidden ? [] : layer.lines));
-				this.shown.set(page.layers, lines);
-			}
-			own.set(lines);
+			const layers = page.layers.flatMap(({ id, lines, hidden, strong }) => {
+				if (hidden) return [];
+				let own = rows.get(id);
+				if (!own) {
+					own = new LineRows();
+					rows.set(id, own);
+				}
+				own.set(lines);
+				return [{ rows: own, strong }];
+			});
 			const { paper } = page;
 			const picked = on === "paper" && page.id === this.page;
-			return [{ paper: paper && { ...paper, picked }, air: on === "air", rows: own }];
+			return [{ paper: paper && { ...paper, picked }, air: on === "air", layers }];
 		});
 	}
 }

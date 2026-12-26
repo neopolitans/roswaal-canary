@@ -1,7 +1,16 @@
 /** A sketch as its file (`core/sketches/sketchFile.ts`), and the points of a line (`line.ts`). */
 
 import { describe, expect, it } from "vitest";
+import {
+	layerAdded,
+	layerAt,
+	layerMoved,
+	withLayer,
+	withLinesOf,
+	withoutLayer,
+} from "../src/core/sketches/layers.js";
 import { eased, JOINT, jointsOf, POINT, steadied, thinned } from "../src/core/sketches/line.js";
+import { rubbedLine } from "../src/core/sketches/rubLine.js";
 import {
 	keptLine,
 	linesGone,
@@ -11,7 +20,6 @@ import {
 	pageId,
 	type Sketch,
 	type SketchLine,
-	withLines,
 } from "../src/core/sketches/sketch.js";
 import { readSketch, sketchMark, writeSketch } from "../src/core/sketches/sketchFile.js";
 
@@ -50,7 +58,12 @@ const read = (text: string): Sketch => {
 	if ("problem" in back) throw new Error(back.problem);
 	return back.sketch;
 };
-const plain = ({ pages }: Sketch) => pages.map(({ id: _, ...page }) => page);
+/** Without the ids, which are of the page that is open. */
+const plain = ({ pages }: Sketch) =>
+	pages.map(({ id: _, layers, ...page }) => ({
+		...page,
+		layers: layers.map(({ id: __, ...layer }) => layer),
+	}));
 
 describe("a sketch file", () => {
 	it("is read as it was, and written again the same", () => {
@@ -94,12 +107,84 @@ describe("a sketch file", () => {
 	});
 });
 
+describe("the layers of a page", () => {
+	const names = (of: Sketch) => of.pages[0].layers.map(({ name }) => name);
+
+	it("are added over one, moved, renamed and taken away, and the sketch before stays as it was", () => {
+		const was = sketch(wave(5));
+		const [first] = was.pages[0].layers;
+		const one = layerAdded(was, first.id);
+		const two = one && layerAdded(one.sketch, first.id);
+		if (!one || !two) throw new Error("no layer");
+		// Each right over the one it was asked for.
+		expect(names(two.sketch)).toEqual(["Lines", "Lines 3", "Lines 2"]);
+		expect(names(was)).toEqual(["Lines"]);
+		const moved = layerMoved(two.sketch, first.id, 9);
+		expect(names(moved)).toEqual(["Lines 3", "Lines 2", "Lines"]);
+		expect(layerMoved(moved, first.id, 2)).toBe(moved);
+		const named = withLayer(moved, two.id, { name: "Roof", locked: true });
+		expect(layerAt(named, two.id)?.layer).toMatchObject({ name: "Roof", locked: true });
+		expect(names(withoutLayer(named, two.id))).toEqual(["Lines 2", "Lines"]);
+	});
+	it("are never none: the last one is emptied", () => {
+		const was = sketch(wave(5));
+		const [only] = withoutLayer(was, was.pages[0].layers[0].id).pages[0].layers;
+		expect(only).toMatchObject({ name: "Lines", lines: [] });
+	});
+	it("are read as they were written, with the kinds of line there are", () => {
+		const kinds = ["pencil", "ink", "highlight", "wash"] as const;
+		const was = sketch(
+			...kinds.map((kind) => ({ ...wave(4), kind, ...(kind === "ink" ? { note: true } : {}) })),
+		);
+		const set = withLayer(was, was.pages[0].layers[0].id, { locked: true, strong: 0.4 });
+		const text = writeSketch(set);
+		const read = readSketch(text);
+		if (!("sketch" in read)) throw new Error(read.problem);
+		const [layer] = read.sketch.pages[0].layers;
+		expect(layer).toMatchObject({ locked: true, strong: 0.4 });
+		expect(layer.lines.map(({ kind }) => kind)).toEqual(kinds);
+		expect(layer.lines.map(({ note }) => !!note)).toEqual([false, true, false, false]);
+		expect(writeSketch(read.sketch)).toBe(text);
+	});
+});
+
+describe("a line rubbed out", () => {
+	/** Ten pixels a stud. */
+	const page = (x: number, y: number): [number, number, number] => [x * 10, y * 10, 0.1];
+	const long = keptLine({
+		...wave(2),
+		wide: 0.4,
+		points: new Float64Array([0, 0, 0, 0.5, 0, 40, 0, 0, 0.5, 0]),
+	});
+	const ends = ({ points }: SketchLine) => [points[0], points[points.length - POINT]];
+
+	it("is cut where the spot was, though it has but two points", () => {
+		const left = rubbedLine(long, [200, -30, 200, 30], 14, page);
+		expect(left).toHaveLength(2);
+		expect(ends(left[0])[0]).toBe(0);
+		expect(ends(left[0])[1]).toBeCloseTo(20 - 1.6, 0);
+		expect(ends(left[1])[0]).toBeCloseTo(20 + 1.6, 0);
+		expect(ends(left[1])[1]).toBeCloseTo(40);
+		for (const { points } of left) expect(points.length).toBeLessThan(POINT * 6);
+	});
+	it("is itself where the spot was not on it, and nothing where that was on all of it", () => {
+		expect(rubbedLine(long, [200, 40], 14, page)[0]).toBe(long);
+		expect(rubbedLine(long, [-20, 0, 420, 0], 14, page)).toEqual([]);
+		// What is hardly longer than it is wide goes as well.
+		expect(rubbedLine(long, [18, 0, 420, 0], 14, page)).toEqual([]);
+	});
+	it("is touched at its edge, however wide it is", () => {
+		const wash = keptLine({ ...long, kind: "wash", wide: 8 });
+		expect(rubbedLine(wash, [200, 48], 14, page)).toHaveLength(2);
+	});
+});
+
 describe("a change to a sketch", () => {
 	it("leaves the one before as it was, and says what went", () => {
 		const was = sketch(wave(5));
 		const [page] = was.pages;
 		const line = wave(9);
-		const now = withLines(was, page.id, (lines) => [...lines, line]);
+		const now = withLinesOf(was, page.layers[0].id, (lines) => [...lines, line]);
 		expect(was.pages[0].layers[0].lines).toHaveLength(1);
 		expect(now.pages[1]).toBe(was.pages[1]);
 		expect(linesGone(was, now)).toEqual([]);

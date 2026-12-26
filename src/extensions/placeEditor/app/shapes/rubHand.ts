@@ -28,7 +28,7 @@ export interface Rubber {
 }
 export const RUBBERS: readonly [number, number] = [12, 200];
 /** The least it is under a finger, which hides it. */
-export const FINGER_RUBS = 20;
+const FINGER_RUBS = 20;
 const KEY = "roswaal.shapes.rub";
 export function keptRubber(): Rubber {
 	try {
@@ -39,13 +39,35 @@ export function keptRubber(): Rubber {
 	}
 	return { size: 28, whole: false };
 }
-export function keepRubber(rubber: Rubber): void {
+function keepRubber(rubber: Rubber): void {
 	try {
 		localStorage.setItem(KEY, JSON.stringify(rubber));
 	} catch {
 		// Storage that refuses: it lasts as long as the page.
 	}
 }
+
+/** Half of how far across it is, in pixels: no smaller than a finger hides, and a little more for a pen pressed hard, where that is asked for. */
+export function rubberRound(
+	{ size }: Rubber,
+	{ pointerType, pressure }: { pointerType: string; pressure: number },
+	press: boolean,
+): number {
+	if (pointerType === "touch") return Math.max(FINGER_RUBS, size) / 2;
+	const more = pointerType === "pen" && press ? Math.max(0, pressure - 0.5) * 0.6 : 0;
+	return (size / 2) * (1 + more);
+}
+/** A step up or down by its keys: at least a pixel, or a small one would stay as it is. */
+export const rubberStep = ({ size }: Rubber, by: number): number =>
+	size + (by > 1 ? 1 : -1) * Math.max(1, Math.abs(size * (by - 1)));
+export const rubberSet = (was: Rubber, patch: Partial<Rubber>): Rubber => {
+	const { size, whole } = { ...was, ...patch };
+	const next = { size: between(Math.round(size), ...RUBBERS), whole };
+	keepRubber(next);
+	return next;
+};
+/** Two taps of the rubber so soon after each other, in milliseconds, and so near, in pixels, are one that takes all of a line. */
+export const TWICE = { ms: 400, far: 14 };
 
 /** The parts of one Model in the place that keeps a shape: where the row of each is in its kind's data. */
 export interface MadeParts {

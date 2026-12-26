@@ -14,10 +14,11 @@ export function listenSketchKeys(session: SketchSession): () => void {
 		if (!again) run();
 	};
 	return listenKeys(session, sketchKey, {
-		pencil: once(() => {
-			session.look(false);
-			session.placePaper(false);
-		}),
+		pencil: once(() => session.take("pencil")),
+		ink: once(() => session.take("ink")),
+		highlight: once(() => session.take("highlight")),
+		wash: once(() => session.take("wash")),
+		rub: once(() => session.take("rub")),
 		on: once(() =>
 			session.drawOn(DRAWN_ON[(DRAWN_ON.indexOf(getState().on) + 1) % DRAWN_ON.length]),
 		),

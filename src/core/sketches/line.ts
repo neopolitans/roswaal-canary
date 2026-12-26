@@ -11,6 +11,8 @@
  * each point of the line in hand at each of its moves.
  */
 
+import type { LineKind } from "./sketch.js";
+
 /** Numbers a point: x, y, z, press, lean. */
 export const POINT = 5;
 /** Numbers a joint: x, y, z, half its thickness, strength, lean, and the length so far. */
@@ -20,14 +22,28 @@ const between = (v: number, least: number, most: number): number =>
 	Math.min(most, Math.max(least, v));
 const far = (x: number, y: number, z: number): number => Math.sqrt(x * x + y * y + z * z);
 
-/** Half of how wide a pencil `w` studs wide draws: pressed harder a little wider, laid down much wider. */
-const halfOf = (w: number, press: number, lean: number): number =>
-	(w / 2) * (0.62 + 0.5 * press) * (1 + lean * 7);
-const strengthOf = (press: number, lean: number): number =>
-	between((0.14 + 0.98 * press ** 0.85) * (1 - 0.5 * lean), 0, 1);
+/**
+ * Half of how wide a line `w` studs wide is: a pencil's a little wider pressed
+ * harder and much wider laid down, ink from a hair to all of it, a
+ * highlighter's nearly the same all along.
+ */
+const halfOf = (kind: LineKind, w: number, press: number, lean: number): number => {
+	const half = w / 2;
+	if (kind === "ink") return half * (0.1 + 0.98 * press ** 1.25);
+	if (kind === "highlight") return half * (0.88 + 0.16 * press);
+	if (kind === "wash") return half * (0.55 + 0.55 * press);
+	return half * (0.62 + 0.5 * press) * (1 + lean * 7);
+};
+const strengthOf = (kind: LineKind, press: number, lean: number): number => {
+	if (kind === "wash") return 0.3 + 0.75 * press;
+	if (kind !== "pencil") return 1;
+	return between((0.14 + 0.98 * press ** 0.85) * (1 - 0.5 * lean), 0, 1);
+};
 
 /** The most joints between two points. */
 const FINE = 24;
+/** And where they are to be no further apart than is asked. */
+const LONGEST = 2000;
 
 /** Each gap between the `n` points of `q`, two or more, and the way of the smooth curve at each. */
 function waysOf(q: ArrayLike<number>, n: number): { gap: Float64Array; way: Float64Array } {
@@ -64,20 +80,19 @@ function waysOf(q: ArrayLike<number>, n: number): { gap: Float64Array; way: Floa
 }
 
 /**
- * The joints of a line `w` wide through `q`: a smooth curve through its
- * points, cut as fine as its bends and its width ask, so that it stays round
- * from close by. A sharp corner stays one. No joints for no points.
+ * The smooth curve through `q`, a line `w` wide, its places given to `put` one
+ * after another: cut as fine as its bends and its width ask, so that it stays
+ * round from close by, and into stretches no longer than `most`. A sharp
+ * corner stays one.
  */
-export function jointsOf(q: ArrayLike<number>, w: number): Float32Array {
+function walk(
+	q: ArrayLike<number>,
+	w: number,
+	kind: LineKind,
+	most: number,
+	put: (x: number, y: number, z: number, press: number, lean: number) => void,
+): void {
 	const n = Math.floor(q.length / POINT);
-	if (n === 0) return new Float32Array(0);
-	if (n === 1) {
-		// A dot: two joints that all but meet.
-		const r = halfOf(w, Math.max(q[3], 0.25), q[4]);
-		const s = strengthOf(Math.max(q[3], 0.3), q[4]);
-		const near = [q[0], q[1], q[2], r, s, q[4], 0];
-		return new Float32Array([...near, q[0] + r * 0.02, q[1], q[2], r, s, q[4], r * 0.02]);
-	}
 	const { gap, way } = waysOf(q, n);
 	// How its press changes at each point.
 	const more = new Float64Array(n);
@@ -96,29 +111,6 @@ export function jointsOf(q: ArrayLike<number>, w: number): Float32Array {
 	more[0] = (q[POINT + 3] - q[3]) / gap[0];
 	more[n - 1] = (q[end + 3] - q[end - POINT + 3]) / gap[n - 2];
 
-	let out = new Float32Array(n * 3 * JOINT);
-	let at = 0;
-	let along = 0;
-	const was = [q[0], q[1], q[2]];
-	const put = (x: number, y: number, z: number, press: number, lean: number) => {
-		along += far(x - was[0], y - was[1], z - was[2]);
-		was[0] = x;
-		was[1] = y;
-		was[2] = z;
-		if (at + JOINT > out.length) {
-			const larger = new Float32Array(out.length * 2 + JOINT * FINE);
-			larger.set(out);
-			out = larger;
-		}
-		out[at] = x;
-		out[at + 1] = y;
-		out[at + 2] = z;
-		out[at + 3] = halfOf(w, press, lean);
-		out[at + 4] = strengthOf(press, lean);
-		out[at + 5] = lean;
-		out[at + 6] = along;
-		at += JOINT;
-	};
 	put(q[0], q[1], q[2], q[3], q[4]);
 	for (let i = 0; i < n - 1; i++) {
 		const a = i * POINT;
@@ -127,7 +119,7 @@ export function jointsOf(q: ArrayLike<number>, w: number): Float32Array {
 		const v = u + 3;
 		const h = gap[i];
 		const [p0, p1, l0, l1] = [q[a + 3], q[b + 3], q[a + 4], q[b + 4]];
-		const half = Math.max(1e-4, halfOf(w, p0, l0), halfOf(w, p1, l1));
+		const half = Math.max(1e-4, halfOf(kind, w, p0, l0), halfOf(kind, w, p1, l1));
 		const bend = h * far(way[v] - way[u], way[v + 1] - way[u + 1], way[v + 2] - way[u + 2]);
 		const strays = (k: number) => ((q[b + k] - q[a + k]) / h) * 2 - way[u + k] - way[v + k];
 		const off = h * far(strays(0), strays(1), strays(2));
@@ -136,7 +128,8 @@ export function jointsOf(q: ArrayLike<number>, w: number): Float32Array {
 			Math.abs(more[i + 1] - more[i]) * h +
 			3 * Math.abs((p1 - p0) * 2 - (more[i] + more[i + 1]) * h);
 		const byPress = Math.sqrt(eased * 4) + Math.abs(p1 - p0) * 5;
-		const cuts = between(Math.max(Math.ceil(byBend), Math.ceil(byPress)), 1, FINE);
+		const fine = between(Math.max(Math.ceil(byBend), Math.ceil(byPress)), 1, FINE);
+		const cuts = Math.min(LONGEST, Math.max(fine, Math.ceil(h / most)));
 		for (let s = 1; s <= cuts; s++) {
 			const t = s / cuts;
 			const t2 = t * t;
@@ -154,7 +147,52 @@ export function jointsOf(q: ArrayLike<number>, w: number): Float32Array {
 			);
 		}
 	}
+}
+
+/** The joints of a line `w` wide through `q`: see `walk`. None for no points. */
+export function jointsOf(q: ArrayLike<number>, w: number, kind: LineKind = "pencil"): Float32Array {
+	const n = Math.floor(q.length / POINT);
+	if (n === 0) return new Float32Array(0);
+	if (n === 1) {
+		// A dot: two joints that all but meet.
+		const r = halfOf(kind, w, Math.max(q[3], 0.25), q[4]);
+		const s = strengthOf(kind, Math.max(q[3], 0.3), q[4]);
+		const near = [q[0], q[1], q[2], r, s, q[4], 0];
+		return new Float32Array([...near, q[0] + r * 0.02, q[1], q[2], r, s, q[4], r * 0.02]);
+	}
+	let out = new Float32Array(n * 3 * JOINT);
+	let at = 0;
+	let along = 0;
+	const was = [q[0], q[1], q[2]];
+	const put = (x: number, y: number, z: number, press: number, lean: number) => {
+		along += far(x - was[0], y - was[1], z - was[2]);
+		was[0] = x;
+		was[1] = y;
+		was[2] = z;
+		if (at + JOINT > out.length) {
+			const larger = new Float32Array(out.length * 2 + JOINT * FINE);
+			larger.set(out);
+			out = larger;
+		}
+		out[at] = x;
+		out[at + 1] = y;
+		out[at + 2] = z;
+		out[at + 3] = halfOf(kind, w, press, lean);
+		out[at + 4] = strengthOf(kind, press, lean);
+		out[at + 5] = lean;
+		out[at + 6] = along;
+		at += JOINT;
+	};
+	walk(q, w, kind, Number.POSITIVE_INFINITY, put);
 	return out.subarray(0, at);
+}
+
+/** The points of `q`, a line `w` wide, with more between them on its curve: none further than `most` from the next. */
+export function finePoints(q: Float64Array, w: number, most: number): Float64Array {
+	if (q.length < POINT * 2) return q;
+	const out: number[] = [];
+	walk(q, w, "pencil", most, (...point) => out.push(...point));
+	return new Float64Array(out);
 }
 
 /** One place of the hand: on the page, in pixels; where that lies; and what the pen said. */
@@ -301,9 +339,10 @@ export function thinned(q: Float64Array, off: number): Float64Array {
 
 /**
  * `q` with its ends drawn out thin, for a hand no pen speaks for, over `reach`
- * studs or less of a short line. A line of few points is given some there.
+ * studs or less of a short line, to `least` of its press. A line of few points
+ * is given some there.
  */
-export function eased(q: Float64Array, reach: number): Float64Array {
+export function eased(q: Float64Array, reach: number, least = 0.35): Float64Array {
 	const n = q.length / POINT;
 	if (n < 3) return q;
 	const at = [0];
@@ -327,7 +366,7 @@ export function eased(q: Float64Array, reach: number): Float64Array {
 			const x = between(Math.min(d, long - d) / r, 0, 1);
 			for (let k = 0; k < POINT; k++) {
 				const v = q[a + k] + (q[b + k] - q[a + k]) * t;
-				out.push(k === 3 ? v * (0.35 + 0.65 * x * (2 - x)) : v);
+				out.push(k === 3 ? v * (least + (1 - least) * x * (2 - x)) : v);
 			}
 		}
 	}

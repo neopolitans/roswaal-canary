@@ -7,9 +7,11 @@ import { keptLine, lineJoints, type SketchLine } from "../src/core/sketches/sket
 import { DeepShot } from "../src/extensions/placeEditor/app/viewport/deepShot.js";
 import {
 	inOrder,
+	isOrdered,
 	LineRows,
 	type PencilPage,
 	ROW,
+	stepsOf,
 } from "../src/extensions/placeEditor/app/viewport/pencil.js";
 import { camera } from "./shapeshand.js";
 
@@ -91,7 +93,7 @@ const UP: Vec = [0, 1, 0];
 const paper = (name: string, at: Vec, right = RIGHT, size: [number, number] = [10, 10]) => ({
 	name,
 	paper: { at, right, up: UP, size, solid: 1, picked: false },
-	rows: new LineRows(),
+	layers: [],
 });
 const names = (pages: PencilPage[], eye: Vec) =>
 	inOrder(pages, eye).map(({ page }) => (page as PencilPage & { name: string }).name);
@@ -118,12 +120,57 @@ describe("the order it is drawn in", () => {
 	});
 
 	it("has the lines of the place on both sides of a paper, but where they are on one", () => {
-		const loose = { name: "loose", paper: null, rows: new LineRows() };
-		loose.rows.set([line(0, 3, 4)]);
+		const rows = new LineRows();
+		const loose = { name: "loose", paper: null, layers: [{ rows, strong: 1 }] };
+		rows.set([line(0, 3, 4)]);
 		const sheet = paper("sheet", [0, 0, 0]);
 		expect(names([loose, sheet], [0, 0, 20])).toEqual(["sheet", "loose"]);
-		loose.rows.set([line(0, 3, 4), line(0, 3, -4)]);
+		rows.set([line(0, 3, 4), line(0, 3, -4)]);
 		expect(names([loose, sheet], [0, 0, 20])).toEqual(["loose", "sheet", "loose"]);
+	});
+});
+
+describe("the steps it is drawn in", () => {
+	const rowsOf = (...lines: SketchLine[]) => {
+		const rows = new LineRows();
+		rows.set(lines);
+		return rows;
+	};
+	const wash = keptLine({ ...line(0), kind: "wash" });
+
+	it("are a veil, then each paper and its layers from the lowest up, each after the last in order", () => {
+		const [low, high, none] = [rowsOf(line(0), line(5)), rowsOf(wash), rowsOf()];
+		const page = {
+			...paper("a", [0, 0, 0]),
+			layers: [
+				{ rows: low, strong: 1 },
+				{ rows: none, strong: 1 },
+				{ rows: high, strong: 0.5 },
+			],
+		};
+		const steps = stepsOf(inOrder([page], [0, 0, 20]), 0.4);
+		expect(steps.map(({ draws, strong }) => [draws, strong])).toEqual([
+			["veil", 0.4],
+			["sheet", 1],
+			["lines", 1],
+			["lines", 0.5],
+		]);
+		expect(steps[3].base).toBe(low.order);
+		expect(stepsOf(inOrder([page], [0, 0, 20])).map(({ draws }) => draws)).not.toContain("veil");
+		expect(isOrdered(steps)).toBe(true);
+	});
+
+	it("go by an order only where a line is to be even over itself", () => {
+		const ink = keptLine({ ...line(0), kind: "ink", strong: 1 });
+		expect(rowsOf(line(0), ink).even).toBe(false);
+		expect(rowsOf(line(0), { ...ink, strong: 0.5 }).even).toBe(true);
+		const rows = rowsOf(line(0), wash);
+		expect(rows.even).toBe(true);
+		// Eight times over, all of them one place in the order.
+		expect(rows.count).toBe(joints(line(0)) + 8 * joints(wash));
+		expect(rows.order).toBe(joints(line(0)) + 1);
+		rows.set([line(0)]);
+		expect(rows.even).toBe(false);
 	});
 });
 

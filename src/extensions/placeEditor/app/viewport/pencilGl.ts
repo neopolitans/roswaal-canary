@@ -6,19 +6,23 @@
 import {
 	inHand,
 	inOrder,
+	isOrdered,
 	type LineRows,
 	PENCIL_BLOCK,
 	type PencilFrame,
 	type PencilLook,
-	type PencilPart,
+	type PencilStep,
 	pencilBlock,
 	ROW,
+	rowsIn,
+	stepsOf,
 } from "./pencil.js";
 
-/** The lines' program, the papers' and the kept picture's, as the view links them. */
+/** The lines' program, the papers', the veil's and the kept picture's, as the view links them. */
 export interface PencilPrograms {
 	lines: WebGLProgram;
 	sheets: WebGLProgram;
+	veil: WebGLProgram;
 	under: WebGLProgram;
 	deep: WebGLProgram;
 }
@@ -37,6 +41,9 @@ const READS: readonly (readonly [rows: number, size: number, offset: number])[] 
 	[2, 3, 16],
 	[3, 3, 0],
 ];
+
+/** Where a line's order is read. */
+const ORDER = 8;
 
 interface Held {
 	vao: WebGLVertexArrayObject;
@@ -68,11 +75,10 @@ export class PencilGl {
 		frame: PencilFrame,
 	): void {
 		const { gl } = this;
-		this.parts(programs, depth, logFar, inOrder(look.pages, frame.eye), frame);
+		this.steps(programs, depth, logFar, stepsOf(inOrder(look.pages, frame.eye), look.fade), frame);
 		if (look.keeps) this.keep(frame.width, frame.height);
-		this.parts(programs, depth, logFar, inHand(look), frame);
-		const still = new Set<LineRows>(look.pages.map(({ rows }) => rows));
-		if (look.live) still.add(look.live.rows);
+		this.steps(programs, depth, logFar, stepsOf(inHand(look)), frame);
+		const still = rowsIn(look);
 		for (const [rows, { vao, buffer }] of this.held)
 			if (!still.has(rows)) {
 				gl.deleteVertexArray(vao);
@@ -104,7 +110,7 @@ export class PencilGl {
 		gl.bindVertexArray(null);
 		gl.enable(gl.DEPTH_TEST);
 		gl.enable(gl.CULL_FACE);
-		this.parts(programs, depth, logFar, inHand(look), frame);
+		this.steps(programs, depth, logFar, stepsOf(inHand(look)), frame);
 		return true;
 	}
 
@@ -187,38 +193,62 @@ export class PencilGl {
 		return at;
 	}
 
-	/** Leaves the depth test, depth writes, blending and culling as the view's frames begin with them. */
-	private parts(
-		{ lines, sheets }: PencilPrograms,
+	/**
+	 * Leaves the depth test, depth writes, blending and culling as the view's
+	 * frames begin with them. The canvas's own depth, which nothing after a
+	 * sketch reads, is the order of lines that have a use for one.
+	 */
+	private steps(
+		programs: PencilPrograms,
 		depth: WebGLTexture,
 		logFar: number,
-		parts: readonly PencilPart[],
+		steps: readonly PencilStep[],
 		frame: PencilFrame,
 	): void {
-		if (parts.length === 0) return;
+		if (steps.length === 0) return;
 		const { gl, block } = this;
+		const ordered = isOrdered(steps);
 		gl.activeTexture(gl.TEXTURE0 + DEEP);
 		gl.bindTexture(gl.TEXTURE_2D, depth);
 		gl.activeTexture(gl.TEXTURE0);
 		gl.disable(gl.DEPTH_TEST);
 		gl.disable(gl.CULL_FACE);
+		const func = ordered ? gl.getParameter(gl.DEPTH_FUNC) : 0;
+		if (ordered) {
+			const cleared = gl.getParameter(gl.DEPTH_CLEAR_VALUE);
+			gl.depthMask(true);
+			gl.clearDepth(1);
+			gl.clear(gl.DEPTH_BUFFER_BIT);
+			gl.clearDepth(cleared);
+			gl.depthFunc(gl.LESS);
+		}
 		gl.depthMask(false);
 		gl.enable(gl.BLEND);
 		gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
-		for (const part of parts) {
-			pencilBlock(part, frame, block, 0);
-			const { paper, rows } = part.page;
-			if (paper && !part.bare) {
-				this.use(sheets, logFar);
+		for (const step of steps) {
+			pencilBlock(step, frame, block, 0, ordered);
+			const { draws, rows } = step;
+			if (!rows) {
+				const veil = draws === "veil";
+				this.use(veil ? programs.veil : programs.sheets, logFar);
 				gl.bindVertexArray(this.empty);
-				gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+				gl.drawArrays(veil ? gl.TRIANGLES : gl.TRIANGLE_STRIP, 0, veil ? 3 : 4);
+				continue;
 			}
-			if (rows.count === 0) continue;
 			const vao = this.sent(rows);
-			this.use(lines, logFar);
+			this.use(programs.lines, logFar);
 			gl.bindVertexArray(vao);
+			if (ordered) {
+				gl.enable(gl.DEPTH_TEST);
+				gl.depthMask(true);
+			}
 			gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, rows.count);
+			if (ordered) {
+				gl.disable(gl.DEPTH_TEST);
+				gl.depthMask(false);
+			}
 		}
+		if (ordered) gl.depthFunc(func);
 		gl.bindVertexArray(null);
 		gl.disable(gl.BLEND);
 		gl.depthMask(true);
@@ -257,6 +287,9 @@ export class PencilGl {
 				gl.vertexAttribPointer(i, count, gl.FLOAT, false, STRIDE, on * STRIDE + offset);
 				gl.vertexAttribDivisor(i, 1);
 			});
+			gl.enableVertexAttribArray(ORDER);
+			gl.vertexAttribPointer(ORDER, 1, gl.FLOAT, false, STRIDE, STRIDE + 36);
+			gl.vertexAttribDivisor(ORDER, 1);
 			for (const [i, offset] of [
 				[6, 28],
 				[7, 32],

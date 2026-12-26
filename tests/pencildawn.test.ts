@@ -62,19 +62,25 @@ const at = (x: number, y: number): [number, number] => {
 	return [Math.round(W / 2 + x * k), Math.round(H / 2 - y * k)];
 };
 
-const line = (from: number[], to: number[]): SketchLine =>
+const line = (from: number[], to: number[], more: Partial<SketchLine> = {}): SketchLine =>
 	keptLine({
 		kind: "pencil",
 		colour: "#ff0000",
 		wide: 0.6,
 		strong: 1,
 		points: new Float64Array([...from, 1, 0, ...to, 1, 0]),
+		...more,
 	});
 const rowsOf = (...lines: SketchLine[]) => {
 	const rows = new LineRows();
 	rows.set(lines);
 	return rows;
 };
+/** Lines in the place itself, all on one layer. */
+const looseOf = (...lines: SketchLine[]) => ({
+	paper: null,
+	layers: [{ rows: rowsOf(...lines), strong: 1 }],
+});
 const PAPER: Paper = { at: [0, 0, 0], right: [1, 0, 0], up: [0, 1, 0], size: [8, 6], solid: 1 };
 
 describe.skipIf(!device)("a sketch on Dawn", () => {
@@ -136,8 +142,8 @@ describe.skipIf(!device)("a sketch on Dawn", () => {
 		});
 		return gpu as unknown as PencilGpu;
 	};
-	async function drawn(look: PencilLook, wall: number, samples = 1) {
-		const gpu = await made(samples);
+	async function drawn(look: PencilLook, wall: number, samples = 1, by?: PencilGpu) {
+		const gpu = by ?? (await made(samples));
 		const { depth, colour } = place(wall, samples);
 		d.pushErrorScope("validation");
 		const encoder = d.createCommandEncoder();
@@ -164,7 +170,7 @@ describe.skipIf(!device)("a sketch on Dawn", () => {
 		it(`draws a paper and the line on it before a wall, ${samples} samples a pixel`, async () => {
 			const rows = rowsOf(line([-3, 1, 0], [3, 1, 0]));
 			const look = {
-				pages: [{ paper: { ...PAPER, picked: false }, rows }],
+				pages: [{ paper: { ...PAPER, picked: false }, layers: [{ rows, strong: 1 }] }],
 				live: null,
 				keeps: false,
 			};
@@ -177,8 +183,8 @@ describe.skipIf(!device)("a sketch on Dawn", () => {
 
 	it("draws neither behind the wall, and a line in the place itself faintly", async () => {
 		const rows = rowsOf(line([-3, 1, 0], [3, 1, 0]));
-		const paper = { paper: { ...PAPER, picked: false }, rows };
-		const loose = { paper: null, rows: rowsOf(line([-3, -1, 0], [3, -1, 0])) };
+		const paper = { paper: { ...PAPER, picked: false }, layers: [{ rows, strong: 1 }] };
+		const loose = looseOf(line([-3, -1, 0], [3, -1, 0]));
 		const behind = await drawn({ pages: [paper, loose], live: null, keeps: false }, 5);
 		expect(behind(...at(0, 1))).toEqual([102, 102, 102]);
 		const [r, g] = behind(...at(0, -1));
@@ -189,13 +195,114 @@ describe.skipIf(!device)("a sketch on Dawn", () => {
 		expect(red(before(...at(0, -1)))).toBe(true);
 	});
 
+	it("draws writing whole, whatever is before it", async () => {
+		const page = looseOf(line([-3, -1, 0], [3, -1, 0], { note: true }));
+		const behind = await drawn({ pages: [page], live: null, keeps: false }, 5);
+		expect(red(behind(...at(0, -1)))).toBe(true);
+	});
+
 	it("draws the line in hand over the picture that is kept", async () => {
-		const paper = { paper: { ...PAPER, picked: true }, rows: rowsOf(line([-3, 1, 0], [3, 1, 0])) };
-		const live = { page: paper, rows: rowsOf(line([-3, -1, 0], [3, -1, 0])) };
+		const paper = {
+			paper: { ...PAPER, picked: true },
+			layers: [{ rows: rowsOf(line([-3, 1, 0], [3, 1, 0])), strong: 1 }],
+		};
+		const live = { page: paper, rows: rowsOf(line([-3, -1, 0], [3, -1, 0])), strong: 1 };
 		const look = await drawn({ pages: [paper], live, keeps: true }, 20);
 		expect(red(look(...at(0, 1)))).toBe(true);
 		expect(red(look(...at(0, -1)))).toBe(true);
 		expect(look(...at(5.5, 0))).toEqual([102, 102, 102]);
+	});
+
+	/** Drawn once what goes by an order is built, which is asked for by the first frame that needs it. */
+	async function drawnEven(look: PencilLook, samples = 1) {
+		let built: () => void = () => undefined;
+		const even = new Promise<void>((done) => {
+			built = done;
+		});
+		let times = 0;
+		let gpu: PencilGpu | null = null;
+		await new Promise<void>((ready, failed) => {
+			gpu = new PencilGpu(
+				d,
+				{ format: "rgba8unorm", samples },
+				() => (++times === 1 ? ready() : built()),
+				(why) => failed(new Error(why)),
+			);
+		});
+		const own = gpu as unknown as PencilGpu;
+		await drawn(look, 20, samples, own);
+		await even;
+		return drawn(look, 20, samples, own);
+	}
+	/** A line that crosses itself at 0, 0: across, and back over it from above. */
+	const crossed = (more: Partial<SketchLine>) => {
+		const corners = [
+			[-3, 0],
+			[2.6, 0],
+			[2.6, 2.6],
+			[0, 2.6],
+			[0, -2.6],
+		];
+		// Many to a side, so that it is straight between them.
+		const points = corners.flatMap(([x, y], i) => {
+			const [u, v] = corners[i + 1] ?? [x, y];
+			const n = corners[i + 1] ? 12 : 1;
+			return Array.from({ length: n }, (_, k) => [
+				x + ((u - x) * k) / n,
+				y + ((v - y) * k) / n,
+				0,
+				1,
+				0,
+			]).flat();
+		});
+		return keptLine({
+			...line([0, 0, 0], [0, 0, 0]),
+			points: new Float64Array(points),
+			...more,
+		});
+	};
+
+	it.each([1, 4])(
+		"has a highlighter and a wash no darker where they cross themselves, %i samples",
+		async (samples) => {
+			for (const [kind, wide] of [
+				["highlight", 0.8],
+				["wash", 1.6],
+			] as const) {
+				const look = { pages: [looseOf(crossed({ kind, wide }))], live: null, keeps: false };
+				const on = await drawnEven(look, samples);
+				const [r, g] = on(...at(-1.8, 0));
+				const [r2, g2] = on(...at(0, 0));
+				// It is there, and it is seen through.
+				expect(r, kind).toBeGreaterThan(125);
+				expect(g, kind).toBeGreaterThan(5);
+				expect(g, kind).toBeLessThan(90);
+				expect(Math.abs(r - r2), kind).toBeLessThan(26);
+				expect(Math.abs(g - g2), kind).toBeLessThan(26);
+			}
+		},
+	);
+
+	it("draws ink of one strength from edge to edge, thin where it is pressed lightly", async () => {
+		const points = new Float64Array([-3, 0, 0, 0.05, 0, 3, 0, 0, 1, 0]);
+		const ink = line([0, 0, 0], [0, 0, 0], { kind: "ink", wide: 1, points });
+		const on = await drawn({ pages: [looseOf(ink)], live: null, keeps: false }, 20);
+		expect(on(...at(2.4, 0.3))).toEqual([255, 0, 0]);
+		expect(on(...at(-2.4, 0.3))).toEqual([102, 102, 102]);
+	});
+
+	it("shows as much of a layer as it is strong, and of the place as it is not faded", async () => {
+		const ink = line([-3, 0, 0], [3, 0, 0], { kind: "ink", wide: 1 });
+		const page = { paper: null, layers: [{ rows: rowsOf(ink), strong: 0.5 }] };
+		const half = await drawn({ pages: [page], live: null, keeps: false }, 20);
+		expect(half(...at(0, 0))[0]).toBeGreaterThan(170);
+		expect(half(...at(0, 0))[1]).toBeGreaterThan(45);
+		const faded = await drawn({ pages: [page], live: null, keeps: false, fade: 0.5 }, 20);
+		// Half way from the grey there is to tracing paper.
+		expect(faded(...at(0, 2))[0]).toBeGreaterThan(165);
+		expect(faded(...at(0, 2))[0]).toBeLessThan(175);
+		const none = await drawn({ pages: [], live: null, keeps: false, fade: 0 }, 20);
+		expect(none(...at(0, 2))).toEqual([102, 102, 102]);
 	});
 
 	it("reads back how far off things are", async () => {

@@ -1,0 +1,193 @@
+/**
+ * Writing in a sketch: a hand's own, read back from a recording
+ * (`handwriting.ts`), over a beam with a cliff far behind it, and how letters
+ * in general lie together.
+ */
+
+import { describe, expect, it } from "vitest";
+import type { Vec } from "../src/core/flow/recipe.js";
+import { POINT } from "../src/core/sketches/line.js";
+import type { SketchLine } from "../src/core/sketches/sketch.js";
+import { dot, sub, type V3 } from "../src/core/sketches/ways.js";
+import { block, placeView } from "./airhand.js";
+import { PageHand } from "./cleanhand.js";
+import { SAID } from "./handwriting.js";
+
+/** A place on the recording's page as one of the tests' own, which is 1000 by 800. */
+const placed = ([x, y, ms]: readonly [number, number, number]) =>
+	[500 + (x - 1713) * 0.75, 400 + (y - 720) * 0.75, ms] as const;
+
+const BEAM = block([2, 13.2, 0], [26, 1.2, 1.6]);
+const BLOCKS = [
+	BEAM,
+	block([-4.6, 8, 0], [2, 16, 2]),
+	block([15, 8, 0], [2, 16, 2]),
+	// The deck over them, and what is far behind: a cliff, and the ground at its foot.
+	block([0, 19, -8], [60, 1.4, 20]),
+	block([0, 20, -70], [400, 90, 20]),
+];
+const SEEN = placeView([1, 11, 24], [1, 11, 0], BLOCKS);
+const SKY = placeView([0, 60, 20], [0, 70, -20]);
+
+const places = ({ points }: SketchLine): Vec[] =>
+	Array.from({ length: points.length / POINT }, (_, i) => [
+		points[i * POINT],
+		points[i * POINT + 1],
+		points[i * POINT + 2],
+	]);
+const deep = (view: typeof SEEN, p: V3) => -dot(sub(p, view.eye), view.back);
+/** The least and the most any of it is into the view. */
+const depths = (view: typeof SEEN, lines: readonly SketchLine[]) => {
+	const all = lines.flatMap((line) => places(line).map((p) => deep(view, p)));
+	return [Math.min(...all), Math.max(...all)];
+};
+/** How far from where it was drawn the furthest of it is seen, in pixels. */
+function strays(view: typeof SEEN, line: SketchLine, at: readonly (readonly number[])[]) {
+	return Math.max(
+		...places(line).map((p) => {
+			const [x, y] = view.page(p);
+			return Math.min(...at.map(([u, v]) => Math.hypot(u - x, v - y)));
+		}),
+	);
+}
+
+describe("what a hand wrote beside a beam", () => {
+	const hand = new PageHand(SEEN);
+	const by = new Map<string, SketchLine[]>();
+	const clean: string[] = [];
+	SAID.forEach(({ is, at }, i) => {
+		const line = hand.draw(at.map(placed), { rests: is === "circle" || i % 2 === 0 });
+		if (line.isClean) clean.push(is);
+	});
+	hand.lines.forEach((line, i) => {
+		const name = SAID[i].is;
+		by.set(name, [...(by.get(name) ?? []), line]);
+	});
+	const words = hand.lines.slice(3);
+
+	it("is all there, and no letter is made clean", () => {
+		expect(hand.lines).toHaveLength(SAID.length);
+		// The arrow's point is a corner, kept still: that may be made one.
+		expect(clean.filter((is) => is !== "barbs")).toEqual(["circle"]);
+	});
+
+	it("lies together, the circle round the beam, and the arrow and the words beside it", () => {
+		const [near, far] = depths(SEEN, hand.lines);
+		const beam = deep(SEEN, [1, 13, 0.8]);
+		expect(near).toBeGreaterThan(beam * 0.6);
+		expect(far).toBeLessThan(beam * 1.5);
+	});
+
+	it("has its words on one flat, whole, and where they were written", () => {
+		const { out } = words[0].lies ?? { out: [0, 0, 0] as Vec };
+		const [o] = places(words[0]);
+		for (const line of words) {
+			expect(line.lies?.out).toEqual(out);
+			expect(line.lies?.group).toBe(words[0].lies?.group);
+			for (const p of places(line)) expect(Math.abs(dot(sub(p, o), out))).toBeLessThan(0.02);
+		}
+		// To be read from here: it faces the eye, more or less.
+		expect(Math.abs(dot(out, SEEN.back))).toBeGreaterThan(0.8);
+		hand.lines.slice(1).forEach((line, i) => {
+			const at = SAID[i + 1].at.map(placed);
+			const sure = at.flatMap((q, k) => {
+				const next = at[k + 1] ?? q;
+				return Array.from({ length: 12 }, (_, t) => [
+					q[0] + ((next[0] - q[0]) * t) / 12,
+					q[1] + ((next[1] - q[1]) * t) / 12,
+				]);
+			});
+			expect(strays(SEEN, line, sure), SAID[i + 1].is).toBeLessThan(6);
+		});
+	});
+});
+
+/** The words alone, begun at so many milliseconds, moved on the page and made larger. */
+const words = (since: number, [dx, dy]: readonly [number, number] = [0, 0], by = 1) => {
+	const from = SAID.slice(3);
+	const began = from[0].at[0][2];
+	return from.map(({ at }) =>
+		at.map(placed).map(([x, y, ms]) => {
+			return [500 + (x - 500) * by + dx, 560 + (y - 640) * by + dy, since + ms - began] as const;
+		}),
+	);
+};
+const isOne = (view: typeof SEEN, lines: readonly SketchLine[]) => {
+	const { out, group } = lines[0].lies ?? { out: [0, 0, 0] as Vec, group: 0 };
+	const [o] = places(lines[0]);
+	return lines.every(
+		(line) =>
+			line.lies?.group === group &&
+			places(line).every((p) => Math.abs(dot(sub(p, o), out)) < 0.02) &&
+			Math.abs(dot(out, view.back)) > 0.5,
+	);
+};
+
+describe("writing", () => {
+	const CLIFF = placeView([0, 30, 30], [0, 28, 0], [block([0, 20, -70], [400, 90, 20])]);
+	const WALL = placeView([6, 7, 22], [0, 7, 0], [block([0, 10, -1], [60, 20, 2])]);
+	const POSTS = placeView(
+		[0, 8, 20],
+		[0, 8, 0],
+		[-12, -8, -4, 0, 4, 8, 12].map((x, i) => block([x, 10, i % 2 ? 2 : -4], [1.4, 20, 1.4])),
+	);
+	it.each([
+		["the sky", SKY, 1],
+		["a cliff far off", CLIFF, 1],
+		["a wall", WALL, 1],
+		["posts near and far", POSTS, 1],
+		["the sky, small", SKY, 0.5],
+		["posts, small", POSTS, 0.6],
+	])("over %s lies on one flat, to be read from there, and none of it is lost", (_, view, by) => {
+		const hand = new PageHand(view);
+		const all = words(5000, [0, -120], by);
+		const rested = all.map((at, i) => hand.draw(at, { rests: i > 1 }).isClean);
+		expect(rested).not.toContain(true);
+		expect(hand.lines).toHaveLength(all.length);
+		expect(isOne(view, hand.lines)).toBe(true);
+		const [near, far] = depths(view, hand.lines);
+		expect(near).toBeGreaterThan(view.dist * 0.3);
+		expect(far).toBeLessThan(view.dist * 1.6);
+	});
+
+	it("is whole where posts stand before it, and like any line where nothing does", () => {
+		const [through, free] = [POSTS, SKY].map((view) => {
+			const hand = new PageHand(view);
+			for (const at of words(5000, [0, -120])) hand.draw(at);
+			return hand.lines.map(({ note }) => !!note);
+		});
+		expect(new Set(through)).toEqual(new Set([true]));
+		expect(new Set(free)).toEqual(new Set([false]));
+	});
+
+	it("lies on another flat once it goes on elsewhere, or as something else is looked at", () => {
+		const hand = new PageHand(SKY);
+		const first = words(5000, [-150, -250], 0.6);
+		for (const at of first) hand.draw(at, { note: true });
+		const end = (first.at(-1)?.at(-1)?.[2] ?? 0) + 900;
+		for (const at of words(end, [150, 150], 0.6)) hand.draw(at, { note: true });
+		const [a, b] = [hand.lines.slice(0, first.length), hand.lines.slice(first.length)];
+		expect(isOne(SKY, a)).toBe(true);
+		expect(isOne(SKY, b)).toBe(true);
+		expect(a[0].lies?.group).not.toBe(b[0].lies?.group);
+		const turned = placeView([20, 60, 0], [-20, 70, 0]);
+		hand.from(turned);
+		for (const at of words(end + 30_000)) hand.draw(at, { note: true });
+		expect(isOne(turned, hand.lines.slice(first.length * 2))).toBe(true);
+	});
+
+	it("put down as a note faces the eye from the first stroke on, is always whole, and is touched by nothing", () => {
+		const hand = new PageHand(WALL);
+		for (const at of words(5000, [0, -120])) hand.draw(at, { note: true, rests: true });
+		for (const line of hand.lines) {
+			expect(line.note).toBe(true);
+			expect(Math.abs(dot(line.lies?.out ?? [0, 0, 0], WALL.back))).toBeGreaterThan(0.999);
+		}
+		const [near, far] = depths(WALL, hand.lines);
+		expect(far - near).toBeLessThan(0.05);
+		const { planes } = hand;
+		planes.look(WALL, hand.lines);
+		const [x, y] = WALL.page(places(hand.lines[0])[0]);
+		expect(planes.touch(x, y, 17, null)?.line ?? null).toBeNull();
+	});
+});

@@ -20,7 +20,7 @@ import type {
 import { readRecipe } from "../../../../core/flow/recipe.js";
 import type { WaterBrush } from "../../../../core/flow/waterBrush.js";
 import { Clean, type Place } from "./clean.js";
-import { type LineHost, pressureOf } from "./drawing.js";
+import { type LineHost, pressureOf, type Sheet } from "./drawing.js";
 import { floorGround, floorHit } from "./floor.js";
 import type { HandEvent } from "./hands.js";
 import { Held } from "./held.js";
@@ -49,6 +49,29 @@ function level(v: V3): Vec | null {
 	return long > 1e-3 ? [v[0] / long, 0, v[2] / long] : null;
 }
 
+/** Where water begun along `ray` begins, which is the level of all of it. `met`: what is there. */
+export function wetBegun(
+	host: LineHost,
+	kind: WaterBrush["kind"],
+	{ eye, ray, met }: { eye: V3; ray: V3; met: Vec | null },
+): Vec {
+	const { target, back, dist } = host.look();
+	const through = host.through() ?? target;
+	const seen = (at: Vec | null) => (at && length(sub(at, eye)) < dist * FAR ? at : null);
+	const put = host.sheet?.();
+	const grid = host.grid();
+	const floor = grid === null ? null : floorHit(eye, ray, grid, dist);
+	// With nothing there a fall starts in the air before the camera, and other water lies as high as the last shape did.
+	return (
+		(put ? seen(onPlane(eye, ray, put.p, put.n)) : met) ??
+		(kind === "fall"
+			? onPlane(eye, ray, through, back)
+			: floor
+				? add(eye, ray, floor.t)
+				: seen(onPlane(eye, ray, through, UP))) ?? [through[0], through[1], through[2]]
+	);
+}
+
 export class WetStroke extends Held {
 	private readonly raw: Place[] = [];
 	private readonly queue: HandEvent[] = [];
@@ -56,6 +79,7 @@ export class WetStroke extends Held {
 	/** Where it began, which is the level of all of it, and how the face there looks. */
 	private from: Vec | null = null;
 	private face: V3 | null = null;
+	private met = false;
 	/** How high Terrain is under a fall, where there is any. */
 	private bed: number | null = null;
 	private sounding: Promise<void> | null = null;
@@ -115,6 +139,12 @@ export class WetStroke extends Held {
 		return false;
 	}
 
+	/** The level it is on; null before it has begun. */
+	get sheetNow(): (Sheet & { on: boolean }) | null {
+		const { from, met } = this;
+		return from && { p: from, n: UP, on: met };
+	}
+
 	/** Nothing more is taken until `answer` is there. */
 	private wait(answer: Promise<void>): void {
 		this.asking = true;
@@ -127,22 +157,9 @@ export class WetStroke extends Held {
 
 	private begin(eye: Vec, ray: V3, met: { at: Vec; normal: V3 } | null): void {
 		const { host } = this;
-		const { target, back, dist } = host.look();
-		const through = host.through() ?? target;
-		const grid = host.grid();
-		const floor = grid === null ? null : floorHit(eye, ray, grid, dist);
 		this.face = met && unit(met.normal);
-		const level = onPlane(eye, ray, through, UP);
-		const seen = level && length(sub(level, eye)) < dist * FAR ? level : null;
-		// With nothing there a fall starts in the air before the camera, and other water lies as high as the last shape did.
-		this.from =
-			met?.at ??
-			(this.wet.brush.kind === "fall"
-				? onPlane(eye, ray, through, back)
-				: floor
-					? add(eye, ray, floor.t)
-					: seen) ??
-			([...through] as Vec);
+		this.met = met !== null;
+		this.from = wetBegun(host, this.wet.brush.kind, { eye, ray, met: met?.at ?? null });
 		if (this.wet.brush.kind !== "fall") return;
 		const out = add(this.from, this.way());
 		const down = host.terrain(out, [0, -1, 0], REACH);

@@ -11,11 +11,15 @@
 import type { CleanShape } from "../../../../core/flow/tidy/shapes.js";
 import { perfected } from "../../../../core/flow/tidy/shapes.js";
 import { Built, type BuiltBlock } from "../../../../core/sketches/built.js";
+import { withLayer, withLinesOf } from "../../../../core/sketches/layers.js";
 import { JOINT } from "../../../../core/sketches/line.js";
 import { type PlaceView, Planes, planeName, relaid } from "../../../../core/sketches/planes.js";
+import type { OnPage } from "../../../../core/sketches/rubLine.js";
 import {
 	changedPage,
+	isFine,
 	keptLine,
+	type LineKind,
 	lineCount,
 	lineJoints,
 	linesGone,
@@ -26,14 +30,22 @@ import {
 	pageId,
 	SKETCH_MOST,
 	type Sketch,
+	type SketchLayer,
 	type SketchLine,
 	type SketchPage,
-	withLines,
 	withoutPage,
 	withPage,
 } from "../../../../core/sketches/sketch.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "../shapes/hands.js";
 import { deafWords, keepPen, keptPen, penSeen } from "../shapes/pen.js";
+import {
+	keptRubber,
+	type Rubber,
+	rubberRound,
+	rubberSet,
+	rubberStep,
+	TWICE,
+} from "../shapes/rubHand.js";
 import { between, dot, type PenChoice, scaled, sub, type V3 } from "../shapes/strokes.js";
 import { DeepShot } from "../viewport/deepShot.js";
 import type { ViewShot } from "../viewport/marquee.js";
@@ -51,7 +63,17 @@ import {
 	paperUnder,
 	squareTo,
 } from "./papers.js";
+import { LineRub } from "./rubbing.js";
 import { type CleanLine, namesOf, type Pencil, SketchStroke } from "./stroke.js";
+import {
+	FADES,
+	keepTools,
+	keptTools,
+	type Pencils,
+	SIZES,
+	type SketchTool,
+	STRENGTHS,
+} from "./tools.js";
 
 /** Where the camera is, and what it looks at. */
 export interface SketchPose {
@@ -89,13 +111,22 @@ export interface SketchHost
 }
 
 /** What a line is drawn on: the place's own space, a paper, or what is seen there. */
-export type DrawnOn = "air" | "paper" | "surface";
-export const DRAWN_ON: readonly DrawnOn[] = ["air", "paper", "surface"];
-export type SketchOpen = "papers" | "colour" | "pen" | null;
+export type DrawnOn = "air" | "note" | "paper" | "surface";
+export const DRAWN_ON: readonly DrawnOn[] = ["air", "note", "paper", "surface"];
+/** In the place's own space, on flats that are found. */
+const isAir = (on: DrawnOn): boolean => on === "air" || on === "note";
+export type SketchOpen = "papers" | "layers" | "colour" | "pen" | null;
 
 export interface SketchState {
 	on: DrawnOn;
+	tool: SketchTool;
+	/** What the tool in hand draws with; with the rubber, what the last one did. */
 	pencil: Pencil;
+	rubber: Rubber;
+	/** How far the place steps back behind the sketch, 0 to 1. */
+	fade: number;
+	/** The layer drawn on, by its id. */
+	layer: number;
 	pages: readonly SketchPage[];
 	/** The one drawn on. */
 	page: number;
@@ -124,9 +155,6 @@ export interface SketchState {
 	teach: boolean;
 }
 
-/** The least and the most a line is across, in pixels, and strong. */
-export const SIZES: readonly [number, number] = [1, 160];
-export const STRENGTHS: readonly [number, number] = [0.05, 1];
 /** The colours to start with. */
 export const COLOURS = [
 	"#23282f",
@@ -142,21 +170,6 @@ export const COLOURS = [
 	"#6b59a8",
 	"#c77f9b",
 ] as const;
-
-const PENCIL_KEY = "roswaal.sketches.pencil";
-function keptPencil(): { pencil: Pencil; on: DrawnOn } {
-	const pencil: Pencil = { kind: "pencil", colour: COLOURS[0], size: 4, strong: 1 };
-	try {
-		const from = JSON.parse(localStorage.getItem(PENCIL_KEY) ?? "null");
-		if (from && /^#[0-9a-f]{6}$/.test(from.colour)) pencil.colour = from.colour;
-		if (from?.size > 0) pencil.size = between(from.size, ...SIZES);
-		if (from?.strong > 0) pencil.strong = between(from.strong, ...STRENGTHS);
-		return { pencil, on: DRAWN_ON.find((on) => on === from?.on) ?? "air" };
-	} catch {
-		// Storage that refuses, or something else's: as it starts.
-		return { pencil, on: "air" };
-	}
-}
 
 /** How long a line made clean can be changed for another shape, what an undo did is lit, and that is said, in milliseconds. */
 const TIDY_LASTS = 6000;
@@ -185,14 +198,36 @@ const LIT = 60;
 /** How much of the view a paper looked square at fills, across and up. */
 const ROOM: readonly [number, number] = [0.72, 0.8];
 
+/** Where the joints of a line are in the world. */
+function placesOf(line: SketchLine, paper: Paper | null): V3[] {
+	const joints = lineJoints(line);
+	const out: V3[] = [];
+	for (let i = 0; i < joints.length; i += JOINT)
+		out.push(
+			paper ? onPaper(paper, joints[i], joints[i + 1]) : [joints[i], joints[i + 1], joints[i + 2]],
+		);
+	return out;
+}
+
 export class SketchSession {
 	readonly hands: Hands;
 	private state: SketchState;
 	private readonly listeners = new Set<() => void>();
 	private readonly marks = new SketchMarks();
 	private readonly live = new LineRows();
-	private stroke: { line: SketchStroke; page: PencilPage; id: number } | null = null;
-	private pencil: Pencil;
+	private stroke: {
+		line: SketchStroke;
+		page: PencilPage;
+		id: number;
+		/** The layer it goes on, and how much of that shows. */
+		layer: number;
+		strong: number;
+	} | null = null;
+	private pencils: Pencils;
+	private tool: SketchTool = "pencil";
+	private kind: LineKind = "pencil";
+	private rubber = keptRubber();
+	private fade: number;
 	private on: DrawnOn;
 	private pen: PenChoice;
 	private fingersDraw: boolean;
@@ -208,9 +243,10 @@ export class SketchSession {
 		this.pen = pen;
 		this.fingersDraw = fingers;
 		this.heldOnce = held;
-		const { pencil, on } = keptPencil();
-		this.pencil = pencil;
-		this.on = on;
+		const { pencils, on, fade } = keptTools();
+		this.pencils = pencils;
+		this.fade = fade;
+		this.on = DRAWN_ON.find((one) => one === on) ?? "air";
 		this.hands = new Hands({
 			capture: (id) => host.capture(id),
 			turn: (dx, dy) => {
@@ -231,7 +267,7 @@ export class SketchSession {
 			drag: () => undefined,
 			begin: (e) => this.begin(e),
 			draw: (samples) => this.draw(samples),
-			release: (e) => this.release(e),
+			release: (e, moved) => (this.rub ? this.rubDone(this.rub, moved) : this.release(e)),
 			beside: (on) => this.evened(on),
 			drop: () => this.drop(),
 			tap: (x, y) => this.tap(x, y),
@@ -264,7 +300,11 @@ export class SketchSession {
 		const { book, hands, pen } = this;
 		return {
 			on: this.on,
+			tool: this.tool,
 			pencil: this.pencil,
+			rubber: this.rubber,
+			fade: this.fade,
+			layer: this.drawnLayer()?.id ?? 0,
 			pages: book.sketch.pages,
 			page: book.page,
 			hidden: book.hidden,
@@ -306,6 +346,18 @@ export class SketchSession {
 		this.tell();
 	}
 
+	private get pencil(): Pencil {
+		return this.pencils[this.kind];
+	}
+	/** The layer the next line goes on; null before there is a page for it. */
+	private drawnLayer(): SketchLayer | null {
+		const { book, on } = this;
+		const page = book.sketch.pages.find((one) =>
+			on === "paper" ? one.id === book.page : !one.paper,
+		);
+		return page ? book.layerOf(page) : null;
+	}
+
 	private get papers(): SketchPage[] {
 		return this.book.sketch.pages.filter(({ paper }) => paper);
 	}
@@ -314,9 +366,15 @@ export class SketchSession {
 
 	/** The pages as they are now, to the view: a whole frame draws them. */
 	private show(): void {
-		const pages = this.book.pages(this.on === "surface" ? null : this.on);
+		const pages = this.book.pages(isAir(this.on) ? "air" : this.on === "paper" ? "paper" : null);
 		const { stroke, live } = this;
-		this.host.show({ pages, live: stroke && { page: stroke.page, rows: live }, keeps: true });
+		const { hidden } = this.book;
+		this.host.show({
+			pages,
+			live: stroke && { page: stroke.page, rows: live, strong: stroke.strong },
+			keeps: true,
+			fade: hidden ? 0 : this.fade,
+		});
 	}
 	/** What is shown is another. */
 	private changed(): void {
@@ -348,13 +406,16 @@ export class SketchSession {
 		// Until it has faded, a frame more each time.
 		else host.redrawLine();
 		const { hovered } = this;
-		const guide = shown && !this.placing && !this.hands.look ? this.guide() : null;
+		const guide =
+			shown && !this.placing && !this.hands.look && this.tool !== "rub" ? this.guide() : null;
 		this.marks.draw(host.canvas(), host.shot(), {
 			guide,
 			hover:
-				shown && hovered && !stroke && !this.placing && !this.hands.look
+				shown && hovered && !stroke && !this.placing && !this.hands.look && this.tool !== "rub"
 					? { ...hovered, wide: this.pencil.size }
 					: null,
+			rub: shown && this.tool === "rub" ? this.rubAt : null,
+			lit: this.rub ? this.litNow(this.rub) : [],
 			still: ring,
 			flash: shown && flashed && left > 0 ? { ...flashed, left } : null,
 		});
@@ -371,16 +432,27 @@ export class SketchSession {
 		if (this.open) this.setOpen(null);
 		this.tidied = null;
 		if (book.hidden) book.hide(false);
+		if (this.tool === "rub") return this.rubFrom(e);
 		if (lineCount(book.sketch) >= SKETCH_MOST.lines) {
 			this.say(`${SKETCH_MOST.lines.toLocaleString("en-GB")} lines is the most.`);
 			return true;
 		}
 		const { eye, back } = host.look();
 		const page = this.on === "paper" ? this.sheetFor(e, eye) : this.loosePage();
-		const inAir = this.on === "air";
+		const inAir = isAir(this.on);
 		if (!page) return false;
 		const shot = host.shot();
 		if (!shot) return false;
+		let layer = book.layerOf(page);
+		if (layer.locked) {
+			this.say(`${layer.name} is locked.`, 2500);
+			return true;
+		}
+		if (layer.hidden) {
+			book.sketch = withLayer(book.sketch, layer.id, { hidden: false });
+			book.amend();
+			layer = { ...layer, hidden: false };
+		}
 		if (!page.paper) this.readDeep();
 		book.page = page.id;
 		if (inAir) this.lookAir();
@@ -399,16 +471,21 @@ export class SketchSession {
 			this.pen,
 			e.pointerType === "pen",
 			inAir
-				? { planes: this.planes, reach: e.pointerType === "touch" ? REACH.finger : REACH.pen }
+				? {
+						planes: this.planes,
+						reach: e.pointerType === "touch" ? REACH.finger : REACH.pen,
+						at: e.timeStamp,
+						note: this.on === "note",
+					}
 				: null,
 		);
 		this.live.only([], this.pencil);
 		const own = {
 			paper: page.paper && { ...page.paper, picked: true },
 			air: inAir,
-			rows: this.live,
+			layers: [],
 		};
-		this.stroke = { line, page: own, id: page.id };
+		this.stroke = { line, page: own, id: page.id, layer: layer.id, strong: layer.strong };
 		this.wide = e.pointerType === "touch";
 		this.show();
 		this.untold = true;
@@ -458,6 +535,7 @@ export class SketchSession {
 	}
 
 	private draw(samples: readonly HandEvent[]): void {
+		if (this.rub) return this.rubOn(samples);
 		const { stroke } = this;
 		if (!stroke) return;
 		for (const e of samples) {
@@ -486,7 +564,7 @@ export class SketchSession {
 		this.changed();
 	}
 
-	private put({ line, id }: NonNullable<SketchSession["stroke"]>): void {
+	private put({ line, id, layer }: NonNullable<SketchSession["stroke"]>): void {
 		if (this.over) return;
 		const { book } = this;
 		const lines = line.lines();
@@ -494,10 +572,12 @@ export class SketchSession {
 		book.commit();
 		book.page = id;
 		// What was in the air stands where this one does, and looks the same from where it was drawn.
-		book.sketch = withLines(book.sketch, id, (all) => [
-			...all.map((one) => line.moved(one)),
-			...lines,
-		]);
+		book.sketch = withLinesOf(
+			this.eachLine(id, (one) => line.moved(one)),
+			layer,
+			(all) => [...all, ...lines],
+		);
+		[this.lastDrawn] = lines;
 		book.commit();
 		const clean = line.cleaned();
 		if (clean) {
@@ -513,7 +593,23 @@ export class SketchSession {
 		this.changed();
 	}
 
+	/** The sketch with each line of the page `id` what `to` says of it. */
+	private eachLine(id: number, to: (line: SketchLine) => SketchLine): Sketch {
+		return changedPage(this.book.sketch, id, (page) => ({
+			...page,
+			layers: page.layers.map((layer) => {
+				const lines = layer.lines.map(to);
+				return lines.some((line, i) => line !== layer.lines[i]) ? { ...layer, lines } : layer;
+			}),
+		}));
+	}
+
 	private drop(): void {
+		if (this.rub) {
+			this.rub = null;
+			this.book.revert();
+			return this.changed();
+		}
 		if (!this.stroke) return;
 		this.stroke = null;
 		this.said = null;
@@ -545,7 +641,7 @@ export class SketchSession {
 			this.reading = null;
 			this.deep = deep;
 			if (deep) this.host.redrawLine();
-			else if (this.on === "air") {
+			else if (isAir(this.on)) {
 				this.deep = NOTHING;
 				this.seenFrom = "";
 				this.host.redrawLine();
@@ -568,7 +664,7 @@ export class SketchSession {
 		if (from === this.lastFrom) {
 			this.readDeep();
 			// Laid out now, not under the pen as it comes down.
-			if (this.on === "air" && this.lookAir()) this.airView?.view.built();
+			if (isAir(this.on) && this.lookAir()) this.airView?.view.built();
 		}
 		// Looked at again, though nothing else asks for a frame.
 		else this.host.redrawLine();
@@ -643,17 +739,26 @@ export class SketchSession {
 		const page = book.sketch.pages.find(({ paper }) => !paper);
 		let lines = page ? this.loose.get(page.layers) : NONE;
 		if (page && !lines) {
-			lines = page.hidden ? NONE : page.layers.flatMap((l) => (l.hidden ? [] : l.lines));
+			lines = page.hidden
+				? NONE
+				: page.layers.flatMap((l) =>
+						// What is laid over things is nothing to begin or end on.
+						l.hidden ? [] : l.lines.filter(({ kind }) => isFine(kind)),
+					);
 			this.loose.set(page.layers, lines);
 		}
-		this.planes.look(this.airView.view, lines ?? NONE);
+		this.planes.look(this.airView.view, lines ?? NONE, this.lastAir() ?? undefined);
 		return true;
 	}
 
-	/** The last line in the air there is. */
+	private lastDrawn: SketchLine | undefined;
+	/** The last line in the air there is: the one drawn last, on whichever layer, while it is there. */
 	private lastAir(): SketchLine | null {
 		const page = this.book.sketch.pages.find(({ paper }) => !paper);
-		return page?.layers.at(-1)?.lines.at(-1) ?? null;
+		const { lastDrawn } = this;
+		if (!page) return null;
+		if (lastDrawn && page.layers.some(({ lines }) => lines.includes(lastDrawn))) return lastDrawn;
+		return this.book.layerOf(page).lines.at(-1) ?? null;
 	}
 
 	private flatNow(): SketchState["flat"] {
@@ -666,6 +771,10 @@ export class SketchSession {
 
 	/** The next flat there is: for the line in hand, or for those to come. */
 	turnFlat(): void {
+		if (this.on === "note" && !this.stroke) {
+			this.planes.newNote();
+			return this.say("A new note.", STEP_SAID);
+		}
 		if (this.on !== "air") return;
 		if (this.stroke) this.stroke.line.turnFlat();
 		else if (this.lookAir()) {
@@ -694,9 +803,8 @@ export class SketchSession {
 		const next = keptLine(
 			relaid({ ...last, lies: { ...last.lies, group: plane.group || last.lies.group } }, plane),
 		);
-		this.change((sketch) =>
-			withLines(sketch, page.id, (all) => all.map((line) => (line === last ? next : line))),
-		);
+		this.lastDrawn = next;
+		this.change(() => this.eachLine(page.id, (line) => (line === last ? next : line)));
 	}
 
 	private guided: { key: string; guide: ReturnType<Planes["guess"]> } | null = null;
@@ -706,7 +814,7 @@ export class SketchSession {
 		if (this.on !== "air") return null;
 		if (stroke) {
 			const { air } = stroke.line;
-			if (!air?.laid || stroke.line.isClean) return null;
+			if (!air?.laid || air.laid.writes || stroke.line.isClean) return null;
 			const { last } = stroke.line;
 			const [x, y] = this.onCanvas(last.x, last.y);
 			const at = this.planes.under(air.laid.plane, last.x, last.y);
@@ -718,7 +826,8 @@ export class SketchSession {
 		const box = this.host.canvas()?.getBoundingClientRect();
 		const [x, y] = [hovered.x + (box?.left ?? 0), hovered.y + (box?.top ?? 0)];
 		const key = `${x},${y},${this.airView?.from},${lineCount(this.book.sketch)}`;
-		if (this.guided?.key !== key) this.guided = { key, guide: this.planes.guess(x, y, REACH.pen) };
+		if (this.guided?.key !== key)
+			this.guided = { key, guide: this.planes.guess(x, y, REACH.pen, performance.now()) };
 		const { plane, start } = this.guided.guide;
 		if (!plane) return null;
 		const at = this.planes.under(plane, x, y);
@@ -775,9 +884,8 @@ export class SketchSession {
 		const next = tidied.clean.line(tidied.shape);
 		const was = tidied.line;
 		tidied.line = next;
-		book.sketch = withLines(book.sketch, tidied.id, (all) =>
-			all.map((line) => (line === was ? next : line)),
-		);
+		book.sketch = this.eachLine(tidied.id, (line) => (line === was ? next : line));
+		if (this.lastDrawn === was) this.lastDrawn = next;
 	}
 	private tidyLast(): void {
 		clearTimeout(this.tidyTimer);
@@ -842,6 +950,7 @@ export class SketchSession {
 	private tap(x: number, y: number): void {
 		const { host, book } = this;
 		const { eye, back } = host.look();
+		if (this.tool === "rub" && !this.placing) return;
 		if (!this.placing) {
 			const page = paperUnder(book.sketch, 0, eye, host.ray(x, y));
 			if (page && this.on === "paper") this.pickPage(page.id);
@@ -902,6 +1011,7 @@ export class SketchSession {
 			return this.tell();
 		}
 		const shot = host.shot();
+		if (this.on === "note") return;
 		if (this.on === "air") {
 			const sheet = this.lookAir() && this.planes.sheet();
 			if (!sheet || !shot) return this.say("Draw a line first.", 2500);
@@ -933,13 +1043,42 @@ export class SketchSession {
 		this.keepPencil();
 		this.changed();
 	}
+	/** Another tool in hand. */
+	take(tool: SketchTool): void {
+		this.hands.cancel();
+		this.placing = false;
+		this.hands.look = false;
+		this.tool = tool;
+		if (tool !== "rub") this.kind = tool;
+		if (tool === "rub") this.tidied = null;
+		this.rubAt = null;
+		this.tell();
+		this.host.redrawLine();
+	}
 	setPencil(patch: Partial<Pencil>): void {
-		this.pencil = { ...this.pencil, ...patch };
+		const { kind } = this;
+		this.pencils = { ...this.pencils, [kind]: { ...this.pencil, ...patch, kind } };
 		this.tell();
 		if (this.hovered) this.host.redrawLine();
 	}
+	setRubber(patch: Partial<Rubber>): void {
+		this.rubber = rubberSet(this.rubber, patch);
+		if (this.rubAt) this.rubAt = { ...this.rubAt, r: this.rubber.size / 2 };
+		this.tell();
+		this.host.redrawLine();
+	}
+	/** The place steps back behind the sketch as far as `fade` says, 0 to 1. */
+	setFade(fade: number): void {
+		this.fade = between(fade, 0, FADES);
+		this.changed();
+	}
 	/** A size step by step, by its keys. */
 	wider(by: number, stronger = 1): void {
+		if (this.tool === "rub") {
+			if (stronger !== 1) return;
+			this.setRubber({ size: rubberStep(this.rubber, by) });
+			return this.say(`Size ${this.rubber.size}`, STEP_SAID);
+		}
 		const { size, strong } = this.pencil;
 		this.setPencil({
 			size: between(Math.round(size * by * 10) / 10, ...SIZES),
@@ -957,13 +1096,123 @@ export class SketchSession {
 		this.keepPencil();
 	}
 	private keepPencil(): void {
-		const { colour, size, strong } = this.pencil;
-		try {
-			localStorage.setItem(PENCIL_KEY, JSON.stringify({ colour, size, strong, on: this.on }));
-		} catch {
-			// Storage that refuses: it lasts as long as the page.
+		const { pencils, on, fade } = this;
+		keepTools({ pencils, on, fade });
+	}
+
+	// -- rubbing out: see rubbing.ts -------------------------------------------------------------------------
+
+	private rub: LineRub | null = null;
+	/** The layer it is on, its page, and where a place of that is on the page of the browser. */
+	private rubs: { page: SketchPage; layer: number } | null = null;
+	/** The rubber, from the canvas's corner: under a hand that is down, or a pointer that is not. */
+	private rubAt: { x: number; y: number; r: number } | null = null;
+	private rubWas: readonly [number, number] | null = null;
+	/** The last tap: another there soon after takes what is left of what it cut. */
+	private tapped: { at: number; x: number; y: number; left: readonly SketchLine[] } | null = null;
+
+	/** Where a place of `page` is on the browser's page, and how many studs a pixel is there. */
+	private onPageOf({ paper }: SketchPage): OnPage {
+		const shot = this.host.shot();
+		const { eye, back } = this.host.look();
+		return (x, y, z) => {
+			const p: V3 = paper ? onPaper(paper, x, y) : [x, y, z];
+			const [u, v] = this.pageOf(p);
+			const deep = Math.max(1e-3, -dot(sub(p, eye), back));
+			return [u, v, shot ? (deep * 2 * shot.tan) / shot.height : 1];
+		};
+	}
+
+	private rubFrom(e: HandEvent): boolean {
+		const { book, host } = this;
+		const own =
+			this.on === "paper"
+				? (paperUnder(book.sketch, book.page, host.look().eye, host.ray(e.clientX, e.clientY)) ??
+					this.papers.find(({ id }) => id === book.page))
+				: book.sketch.pages.find(({ paper }) => !paper);
+		book.commit();
+		this.rubWas = null;
+		if (!own || own.hidden) {
+			this.rubs = null;
+			this.rub = new LineRub(() => [0, 0, 1], false);
+			this.draw([e]);
+			return true;
+		}
+		const layer = book.layerOf(own);
+		if (own.paper) book.page = own.id;
+		this.rubs = { page: own, layer: layer.id };
+		this.rub = new LineRub(this.onPageOf(own), this.rubber.whole);
+		if (layer.locked) {
+			this.rubs = null;
+			this.say(`${layer.name} is locked.`, 2500);
+		}
+		this.draw([e]);
+		return true;
+	}
+
+	private rubOn(samples: readonly HandEvent[]): void {
+		const { rub, rubs, book } = this;
+		if (!rub) return;
+		const places = this.rubWas ? [...this.rubWas] : [];
+		for (const { clientX, clientY } of samples) places.push(clientX, clientY);
+		const last = samples[samples.length - 1];
+		const r = rubberRound(this.rubber, last, this.pen.press);
+		this.rubWas = [last.clientX, last.clientY];
+		const [x, y] = this.onCanvas(last.clientX, last.clientY);
+		this.rubAt = { x, y, r };
+		if (rubs) {
+			const was = book.sketch;
+			book.sketch = withLinesOf(was, rubs.layer, (lines) => rub.go(lines, places, r));
+			if (book.sketch !== was) return this.show();
+		}
+		this.host.redrawLine();
+	}
+
+	/** The hand that rubs is up: all it took is one step. */
+	private rubDone(rub: LineRub, moved: boolean): void {
+		const { book, rubs, rubWas, tapped } = this;
+		this.rub = null;
+		if (!rubs) return this.changed();
+		const took = rub.took || rub.lit.size > 0;
+		const now = performance.now();
+		const again =
+			!moved &&
+			tapped &&
+			rubWas &&
+			now - tapped.at < TWICE.ms &&
+			Math.hypot(rubWas[0] - tapped.x, rubWas[1] - tapped.y) < TWICE.far;
+		const gone = new Set<SketchLine>([...rub.lit, ...(again ? [...tapped.left, ...rub.torn] : [])]);
+		if (gone.size > 0)
+			book.sketch = withLinesOf(book.sketch, rubs.layer, (lines) =>
+				lines.filter((line) => !gone.has(line)),
+			);
+		// Of the step the first tap was.
+		if (again) book.amend();
+		else book.commit();
+		this.tapped =
+			!moved && !again && rubWas ? { at: now, x: rubWas[0], y: rubWas[1], left: rub.torn } : null;
+		if (!took && !again) this.elsewhere(rub, rubs.layer);
+		this.changed();
+	}
+	/** Nothing went, though there is a line under the hand: which layer that is on is said. */
+	private elsewhere(rub: LineRub, own: number): void {
+		const r = this.rubber.size / 2;
+		for (const page of this.book.sketch.pages) {
+			if (page.hidden) continue;
+			const other = new LineRub(this.onPageOf(page), false);
+			for (const { id, name, hidden, lines } of [...page.layers].reverse()) {
+				if (id === own || hidden || !lines.some((line) => other.touches(line, rub.way, r)))
+					continue;
+				return this.say(`That is on ${page.id === this.rubs?.page.id ? name : page.name}.`, 3000);
+			}
 		}
 	}
+	/** The lines that go once the hand is up, by their places in the world. */
+	private litNow({ lit }: LineRub): V3[][] {
+		const paper = this.rubs?.page.paper;
+		return [...lit].map((line) => placesOf(line, paper ?? null));
+	}
+
 	setPen(patch: Partial<PenChoice>, fingers = this.fingersDraw): void {
 		this.pen = { ...this.pen, ...patch };
 		this.fingersDraw = fingers;
@@ -999,6 +1248,8 @@ export class SketchSession {
 		if (!at && !this.hovered) return;
 		const [x, y] = at ? this.onCanvas(at.x, at.y) : [0, 0];
 		this.hovered = at && { x, y, pen: at.pen };
+		if (!this.rub)
+			this.rubAt = at && this.tool === "rub" ? { x, y, r: this.rubber.size / 2 } : null;
 		this.host.redrawLine();
 	}
 
@@ -1017,20 +1268,12 @@ export class SketchSession {
 		const { book } = this;
 		const was = book.step(which);
 		if (!was) return;
-		if (this.on === "air") this.lookAir();
+		if (isAir(this.on)) this.lookAir();
 		const now = book.sketch;
 		const [gone, come] = [linesGone(was, now), linesGone(now, was)];
-		const lit = (come.length > 0 ? come : gone).slice(0, LIT).map(({ page, line }) => {
-			const joints = lineJoints(line);
-			const places: V3[] = [];
-			for (let i = 0; i < joints.length; i += JOINT)
-				places.push(
-					page.paper
-						? onPaper(page.paper, joints[i], joints[i + 1])
-						: [joints[i], joints[i + 1], joints[i + 2]],
-				);
-			return places;
-		});
+		const lit = (come.length > 0 ? come : gone)
+			.slice(0, LIT)
+			.map(({ page, line }) => placesOf(line, page.paper));
 		// A paper that came or went, by its edge.
 		const sheets = (a: Sketch, b: Sketch) =>
 			a.pages.filter((page) => page.paper && !b.pages.some(({ id }) => id === page.id));

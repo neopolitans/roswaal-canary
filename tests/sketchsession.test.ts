@@ -197,10 +197,10 @@ describe("a line on a paper", () => {
 		await draw(on, across(400), { lift: false });
 		const { look } = on.shown;
 		expect(look?.live?.rows.count).toBeGreaterThan(5);
-		expect(look?.pages[0].rows.count).toBe(0);
+		expect(look?.pages[0].layers[0].rows.count).toBe(0);
 		on.session.hands.up(event(700, 400, { type: "pointerup" }));
 		expect(on.shown.look?.live).toBeNull();
-		expect(on.shown.look?.pages[0].rows.count).toBeGreaterThan(5);
+		expect(on.shown.look?.pages[0].layers[0].rows.count).toBeGreaterThan(5);
 	});
 
 	it("is dropped by a second finger, and by Esc, as if it never was", async () => {
@@ -368,6 +368,103 @@ describe("a line in the air", () => {
 		on.session.lookSquare();
 		expect(on.shown.flown).toHaveLength(1);
 		expect(on.shown.flown[0].pitch).toBeCloseTo(0);
+	});
+});
+
+describe("tools", () => {
+	it("draw each with a size and a strength of its own", async () => {
+		const on = open();
+		on.session.take("wash");
+		on.session.setPencil({ size: 60 });
+		await draw(on, across(300));
+		on.session.take("ink");
+		expect(on.session.getState().pencil).toMatchObject({ kind: "ink", size: 9 });
+		await draw(on, across(400));
+		on.session.take("wash");
+		expect(on.session.getState().pencil.size).toBe(60);
+		const [wash, ink] = linesOf(on);
+		expect([wash.kind, ink.kind]).toEqual(["wash", "ink"]);
+		expect(wash.wide / ink.wide).toBeCloseTo(60 / 9, 1);
+	});
+
+	it("rub out where they are, as one step, and with Whole or two taps all of a line", async () => {
+		const on = open();
+		await draw(on, across(300));
+		await draw(on, across(500));
+		const was = on.book.sketch;
+		on.session.take("rub");
+		on.session.setRubber({ size: 28, whole: false });
+		const down: [number, number][] = Array.from({ length: 12 }, (_, i) => [500, 260 + i * 25]);
+		await draw(on, down);
+		expect(linesOf(on)).toHaveLength(4);
+		on.session.step("undo");
+		expect(on.book.sketch).toBe(was);
+
+		await draw(on, [[500, 300]]);
+		expect(linesOf(on)).toHaveLength(3);
+		await draw(on, [[500, 300]]);
+		expect(linesOf(on)).toHaveLength(1);
+		on.session.step("undo");
+		expect(on.book.sketch).toBe(was);
+
+		on.session.setRubber({ whole: true });
+		on.session.hands.down(event(500, 280, { type: "pointerdown" }));
+		on.session.hands.move(event(500, 320));
+		// Only lit until the hand is up.
+		expect(linesOf(on)).toHaveLength(2);
+		on.session.hands.up(event(500, 320, { type: "pointerup" }));
+		expect(linesOf(on)).toHaveLength(1);
+	});
+});
+
+describe("layers", () => {
+	it("take what is drawn on them, and only from the one drawn on is anything rubbed out", async () => {
+		const on = open();
+		await draw(on, across(300));
+		const first = on.session.getState().layer;
+		on.book.addLayer(first);
+		const second = on.session.getState().layer;
+		expect(second).not.toBe(first);
+		await draw(on, across(500));
+		const [page] = on.book.sketch.pages;
+		expect(page.layers.map(({ lines }) => lines.length)).toEqual([1, 1]);
+		on.session.take("rub");
+		on.session.setRubber({ whole: true });
+		await draw(on, [[500, 300]]);
+		expect(linesOf(on)).toHaveLength(2);
+		expect(on.session.getState().said).toBe("That is on Lines.");
+		await draw(on, [[500, 500]]);
+		expect(linesOf(on)).toHaveLength(1);
+	});
+
+	it("are not drawn on while they are locked, and are shown by drawing on them", async () => {
+		const on = open();
+		await draw(on, across(300));
+		const { layer } = on.session.getState();
+		on.book.setLayer(layer, { locked: true });
+		await draw(on, across(400));
+		expect(linesOf(on)).toHaveLength(1);
+		expect(on.session.getState().said).toBe("Lines is locked.");
+		on.book.setLayer(layer, { locked: false, hidden: true });
+		expect(on.shown.look?.pages[0].layers).toHaveLength(0);
+		await draw(on, across(400));
+		expect(on.shown.look?.pages[0].layers).toHaveLength(1);
+		expect(linesOf(on)).toHaveLength(2);
+	});
+
+	it("are set by whoever lists them, each a step, and a slider's way one", async () => {
+		const on = open();
+		await draw(on, across(300));
+		const { layer } = on.session.getState();
+		for (const strong of [0.9, 0.7, 0.5]) on.book.setLayer(layer, { strong }, true);
+		on.book.commit();
+		expect(on.shown.look?.pages[0].layers[0].strong).toBe(0.5);
+		on.session.step("undo");
+		expect(on.shown.look?.pages[0].layers[0].strong).toBe(1);
+		on.session.setFade(0.6);
+		expect(on.shown.look?.fade).toBe(0.6);
+		on.session.hide(true);
+		expect(on.shown.look?.fade).toBe(0);
 	});
 });
 

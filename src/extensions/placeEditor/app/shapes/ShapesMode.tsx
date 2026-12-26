@@ -25,6 +25,7 @@ import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { useMedia } from "../../../../app/Popout.jsx";
 import { gradientCss } from "../../../../app/sequenceMath.js";
 import { type AnyBrush, NEW_BRUSH } from "../../../../core/flow/brushFile.js";
+import type { Way } from "../../../../core/flow/wind.js";
 import type { ColorKeypoint } from "../../../../core/rbx/dom.js";
 import { useViewport } from "../Viewport.jsx";
 import type { ViewportController } from "../viewport/controller.js";
@@ -348,6 +349,13 @@ export function ShapesMode({
 	);
 }
 
+const ROUND: readonly (readonly [Way, string, string])[] = [
+	["over", "Over", "In front of it, as you drew it"],
+	["behind", "Behind", "Along the back of it"],
+	["once", "Round once", "Once about it, and on"],
+	["twice", "Round twice", "Twice about it, and on"],
+];
+
 /** What opens under the tools, and the one a press goes on to from it. */
 const SHEETS: Record<NonNullable<Open>, { title: string; next?: NonNullable<Open> }> = {
 	brushes: { title: "Brushes", next: "studio" },
@@ -571,6 +579,15 @@ function ToolRow({
 			chip(null, "As drawn", () => session.tidyUndo(), { title: "The line as you drew it" }),
 		]);
 	};
+	/** For a moment after a line went over a post or a beam: how it goes by that. */
+	const roundRow = () =>
+		state.round &&
+		row(
+			"Round it",
+			ROUND.map(([way, label, title]) =>
+				chip(null, label, () => session.goRound(way), { on: state.round === way, title }),
+			),
+		);
 	if (tool === "draw") {
 		const [says, does, next] = FOLLOW[state.follow];
 		// A brush for the air lies on nothing unless it is told to.
@@ -596,7 +613,7 @@ function ToolRow({
 		return (
 			<>
 				{ways}
-				{shapeRow()}
+				{shapeRow() ?? roundRow()}
 			</>
 		);
 	}

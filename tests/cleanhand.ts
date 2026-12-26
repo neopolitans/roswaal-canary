@@ -2,7 +2,7 @@
 
 import type { Vec } from "../src/core/flow/recipe.js";
 import { JOINT } from "../src/core/sketches/line.js";
-import type { PlaceView, Planes } from "../src/core/sketches/planes.js";
+import { type PlaceView, Planes } from "../src/core/sketches/planes.js";
 import { lineJoints, type SketchLine } from "../src/core/sketches/sketch.js";
 import { PEN } from "../src/extensions/placeEditor/app/shapes/strokes.js";
 import { namesOf, SketchStroke } from "../src/extensions/placeEditor/app/sketches/stroke.js";
@@ -106,7 +106,7 @@ const offLine = ([x, y]: Spot, run: readonly Spot[]): number => {
 	return least;
 };
 
-const strokeOn = (view: PlaceView, planes: Planes) =>
+const strokeOn = (view: PlaceView, planes: Planes, at = 0, note = false) =>
 	new SketchStroke(
 		{
 			eye: view.eye,
@@ -124,7 +124,7 @@ const strokeOn = (view: PlaceView, planes: Planes) =>
 		{ kind: "pencil", colour: "#23282f", size: 4, strong: 1 },
 		PEN,
 		false,
-		{ planes, reach: 17 },
+		{ planes, reach: 17, at, note },
 	);
 
 function madeOf(view: PlaceView, stroke: SketchStroke, hand: readonly Spot[]): Made {
@@ -183,4 +183,41 @@ export function drawnOpen(
 	}
 	stroke.hear(event(...(hand[hand.length - 1] as [number, number]), { type: "pointerup" }), true);
 	return madeOf(view, stroke, hand);
+}
+
+/** A hand that draws one line after another in one place, each where it was on the page and when. */
+export class PageHand {
+	readonly planes = new Planes();
+	lines: SketchLine[] = [];
+
+	constructor(private view: PlaceView) {}
+	from(view: PlaceView): this {
+		this.view = view;
+		return this;
+	}
+
+	/** `rests`: kept still at its end for longer than it takes to be made clean. */
+	draw(at: readonly (readonly [number, number, number])[], { rests = false, note = false } = {}) {
+		const { planes, view } = this;
+		planes.look(view, this.lines);
+		const stroke = strokeOn(view, planes, at[0][2], note);
+		for (const [x, y, ms] of at) {
+			clock.now = ms;
+			stroke.hear(event(x, y));
+			stroke.feed(new LineRows());
+		}
+		const [x, y, end] = at[at.length - 1];
+		for (let i = 0; rests && i < 60 && !stroke.isClean && stroke.resting; i++) {
+			clock.now = end + 16 * (i + 1);
+			stroke.rested(clock.now);
+		}
+		const { isClean } = stroke;
+		if (!isClean) stroke.hear(event(x, y, { type: "pointerup" }), true);
+		const [own] = stroke.lines();
+		if (!own) throw new Error("nothing was drawn");
+		const clean = stroke.cleaned();
+		const line = clean ? clean.line(clean.shape) : own;
+		this.lines = [...this.lines.map((one) => stroke.moved(one)), line];
+		return { line, isClean };
+	}
 }

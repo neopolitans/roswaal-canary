@@ -90,22 +90,6 @@ export class Marks extends Overlay {
 		if (rub) this.drawRubber(pen, rub);
 	}
 
-	/** Light in the middle of a dark ring, to be seen on any ground. */
-	private drawRubber(pen: CanvasRenderingContext2D, { x, y, r }: NonNullable<Marked["rub"]>): void {
-		pen.beginPath();
-		pen.arc(x, y, r, 0, Math.PI * 2);
-		pen.fillStyle = "rgb(255 255 255 / 0.12)";
-		pen.fill();
-		for (const [wide, dye] of [
-			[4, "rgb(11 13 17 / 0.72)"],
-			[1.6, "#fff"],
-		] as const) {
-			pen.lineWidth = wide;
-			pen.strokeStyle = dye;
-			pen.stroke();
-		}
-	}
-
 	private drawSpots(
 		pen: CanvasRenderingContext2D,
 		{ at, held }: NonNullable<Marked["spots"]>,

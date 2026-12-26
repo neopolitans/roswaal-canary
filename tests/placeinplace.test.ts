@@ -167,6 +167,14 @@ function inputFor(edit: PropertyEdit, next: () => number, instances: number): un
 			return next() < 0.3 ? null : whole(instances);
 		case "flags":
 			return whole(1 << edit.fields!.length);
+		case "gradient":
+		case "curve": {
+			// 2 to 20 keypoints, some at one time.
+			const times = Array.from({ length: whole(19) }, () => whole(11) / 10).sort((a, b) => a - b);
+			return [0, ...times, 1].map((t) =>
+				edit.kind === "gradient" ? [t, next(), next(), next(), 0] : [t, real(20), next()],
+			);
+		}
 	}
 }
 

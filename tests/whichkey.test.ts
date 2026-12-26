@@ -186,7 +186,7 @@ describe.each(EVERY)("shortcuts on %s", (_, on) => {
 	});
 
 	it("does Sculpt's and Sketch's", () => {
-		const both = { x: "rub", v: "look", c: "colour", h: "bare", o: "square" };
+		const both = { x: "rub", v: "ring", c: "colour", h: "bare", o: "square" };
 		for (const [letter, does] of Object.entries(both))
 			expect([letter, shapeKey(press(letter)), sketchKey(dom(press(letter)))]).toEqual([
 				letter,

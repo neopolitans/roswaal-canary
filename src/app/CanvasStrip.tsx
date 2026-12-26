@@ -18,6 +18,8 @@ import { nodeBounds } from "../core/nodeBox.js";
 import type { Registry } from "../core/nodes/index.js";
 import { execOuter } from "../core/pinLayout.js";
 import type { NodeScript } from "../core/schema.js";
+import { GRAPH } from "./actions/graph.js";
+import { hint } from "./actions/keys.js";
 
 import { fitFree, fitView, graphExtent, type Rect, startView } from "./geometry.js";
 import { Icon } from "./icons.jsx";
@@ -252,7 +254,7 @@ export function CanvasStrip({
 		<>
 			<button
 				className="tb icon-only"
-				title="Undo (Ctrl+Z). On a touch screen, tap with two fingers."
+				title={`${hint("Undo", GRAPH.undo)}. On a touch screen, tap with two fingers.`}
 				aria-label="Undo"
 				disabled={!store.canUndo()}
 				onClick={() => press("z")}
@@ -261,7 +263,7 @@ export function CanvasStrip({
 			</button>
 			<button
 				className="tb icon-only"
-				title="Redo (Ctrl+Y). On a touch screen, tap with three fingers."
+				title={`${hint("Redo", GRAPH.redo)}. On a touch screen, tap with three fingers.`}
 				aria-label="Redo"
 				disabled={!store.canRedo()}
 				onClick={() => press("y")}

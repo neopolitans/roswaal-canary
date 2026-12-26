@@ -8,6 +8,8 @@
  * no surface; it picks from what it is given.
  */
 
+import type { Key } from "../actions/action.js";
+import { readKey } from "../actions/keys.js";
 import { type HeldMove, heldMove } from "../heldView.js";
 import { type WhichKey, whichKey } from "../whichKey.js";
 
@@ -83,6 +85,16 @@ export function flagsOf(mods: readonly Mod[]): {
 		altKey: mods.includes("alt"),
 		metaKey: mods.includes("meta"),
 	};
+}
+
+/** A key of the list (`actions/`), as it is held and pressed. */
+export function pressOf(
+	written: Key,
+	mac: boolean,
+): { mods: readonly Mod[]; cap: { key: string; code?: string } } {
+	const { held, key, code } = readKey(written);
+	const mods = held.map((one): Mod => (one === "ctrl" ? commandMod(mac) : one));
+	return { mods, cap: { key: key.length === 1 ? key.toUpperCase() : key, ...(code && { code }) } };
 }
 
 const BUTTON: Partial<Record<Act, number>> = { drag: 1, rightDrag: 2, middleDrag: 4 };

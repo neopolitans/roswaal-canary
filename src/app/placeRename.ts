@@ -8,6 +8,10 @@
  * without a page.
  */
 
+import { asks } from "./actions/keys.js";
+import { PLACE } from "./actions/place.js";
+import type { KeyPress } from "./keys.js";
+
 /**
  * Why a row cannot be renamed, or undefined if it can. `topLevel` is for one
  * at the top of the place: a service's Name is the service, and Properties
@@ -75,11 +79,8 @@ export interface RenameWhere {
  * renamed picked and the rows having the keys. With a modifier it is
  * something else's: Shift+F2 is the 3D view's stats overlay.
  */
-export function renameKey(
-	e: { key: string; shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean },
-	where: RenameWhere,
-): boolean {
-	if (e.key !== "F2" || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return false;
+export function renameKey(e: KeyPress, where: RenameWhere): boolean {
+	if (!asks(e, PLACE.rename)) return false;
 	if (!where.inTree || where.typing || where.dialog) return false;
 	return where.row !== null && renameProblem(where.row.topLevel) === undefined;
 }

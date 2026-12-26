@@ -7,10 +7,11 @@
  * Pure, so it is tested without a page.
  */
 
+import { heard } from "../../../../app/actions/keys.js";
+import { VIEW } from "../../../../app/actions/place.js";
 import type { IconName } from "../../../../app/icons.jsx";
 import type { KeyPress } from "../../../../app/keys.js";
-import { whichKey } from "../../../../app/whichKey.js";
-import { TOOLS, type Tool, toolForKey } from "./tools.js";
+import { TOOLS, type Tool } from "./tools.js";
 
 export type ViewActionId =
 	| Tool
@@ -303,20 +304,4 @@ export function toolOptions(tool: Tool | null): ViewActionId[] {
  * Delete are heard elsewhere, with DataModel's rows. WASD, Q and E fly, and
  * R and T turn a part being dragged: the controller hears those itself.
  */
-export function actionForKey(e: KeyPress): OwnAction | null {
-	const key = whichKey(e);
-	// Ctrl+L, Cmd+L on a Mac, as in Studio.
-	if (e.ctrlKey || e.metaKey) return key === "l" && !e.altKey && !e.shiftKey ? "space" : null;
-	// Shift+F2, as Studio's render stats.
-	if (e.key === "F2") return e.shiftKey && !e.altKey ? "stats" : null;
-	if (key === "f") return "focus";
-	if (e.key === "Home") return "fit";
-	// Either slash, a keypad's too.
-	if (key === "/") return "isolate";
-	if (key === "5" && !e.altKey) return "shapes";
-	if (key === "6" && !e.altKey) return "sketches";
-	if (key === "p" && !e.altKey && !e.shiftKey) return "pivot";
-	if (e.key === "Escape") return "clear";
-	// The bar's order. Studio's Ctrl+1 to Ctrl+4 are the browser's, for its own tabs.
-	return e.altKey ? null : (toolForKey(key) ?? null);
-}
+export const actionForKey = (e: KeyPress): OwnAction | null => heard(e, VIEW);

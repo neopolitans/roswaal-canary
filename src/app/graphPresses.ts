@@ -7,8 +7,9 @@
  * thing and the canvas do another. Nothing here changes a graph.
  */
 
+import { GRAPH, type GraphKey, MAP, type MapKey } from "./actions/graph.js";
+import { heard } from "./actions/keys.js";
 import type { KeyPress } from "./keys.js";
-import { whichKey } from "./whichKey.js";
 
 /** The modifiers a pointer or wheel event carries. */
 export type Modifiers = Pick<KeyPress, "shiftKey" | "ctrlKey" | "altKey" | "metaKey">;
@@ -83,62 +84,8 @@ export function wheelZooms(e: Modifiers, wheel: "zoom" | "pan", dx: number): boo
 	return e.ctrlKey || e.metaKey || (wheel === "zoom" && dx === 0);
 }
 
-/** What a key asks of a graph. Whether there is anything to do it to is the handler's. */
-export type GraphKey =
-	| "undo"
-	| "redo"
-	| "compile"
-	| "docs"
-	| "export"
-	| "realign"
-	| "selectAll"
-	| "copy"
-	| "cut"
-	| "paste"
-	| "duplicate"
-	| "delete"
-	| "connect"
-	| "align"
-	| "comment"
-	| "preview";
-
-/** The graph's key map: the editor's canvas, and Node Design's for the part it takes. */
-export function graphKey(e: KeyPress): GraphKey | null {
-	const key = whichKey(e);
-	if (e.key === "Delete" || e.key === "Backspace") return "delete";
-	if (e.ctrlKey || e.metaKey) {
-		if (key === "z") return e.shiftKey ? "redo" : "undo";
-		if (e.shiftKey && key === "e") return "export";
-		if (e.shiftKey && key === "l") return "realign";
-		return WITH_CTRL[key] ?? null;
-	}
-	if (key === "q") return e.shiftKey ? "connect" : null;
-	return ALONE[key] ?? null;
-}
-
-const WITH_CTRL: Readonly<Record<string, GraphKey>> = {
-	y: "redo",
-	s: "compile",
-	k: "docs",
-	a: "selectAll",
-	c: "copy",
-	x: "cut",
-	v: "paste",
-	d: "duplicate",
-};
-
-const ALONE: Readonly<Record<string, GraphKey>> = { a: "align", c: "comment", p: "preview" };
+/** What a key asks of a graph: the editor's canvas, and Node Design's for the part it takes. */
+export const graphKey = (e: KeyPress): GraphKey | null => heard(e, GRAPH);
 
 /** What a key asks of a node map, which has fewer. */
-export function mapKey(e: KeyPress): GraphKey | null {
-	const key = whichKey(e);
-	if (e.key === "Delete" || e.key === "Backspace") return "delete";
-	if (e.ctrlKey || e.metaKey) {
-		if (key === "z") return e.shiftKey ? "redo" : "undo";
-		if (key === "y") return "redo";
-		if (key === "a") return "selectAll";
-		return e.shiftKey && key === "l" ? "realign" : null;
-	}
-	if (e.altKey) return null;
-	return key === "a" ? "align" : key === "c" ? "comment" : null;
-}
+export const mapKey = (e: KeyPress): MapKey | null => heard(e, MAP);

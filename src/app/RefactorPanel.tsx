@@ -13,6 +13,8 @@ import { useMemo } from "react";
 import type { GraphId } from "../core/functionGraph.js";
 import { refactorCounts } from "../core/refactor.js";
 import type { NodeScript } from "../core/schema.js";
+import { GRAPH } from "./actions/graph.js";
+import { keyFor } from "./actions/keys.js";
 import { PanelHead } from "./Cards.jsx";
 import { cx } from "./cx.js";
 import { Icon, type IconName } from "./icons.jsx";
@@ -65,9 +67,9 @@ export function RefactorPanel(props: RefactorPanelProps) {
 			<div className="inspector-body">
 				<Action
 					icon="layout"
-					label="Realign"
+					label={GRAPH.realign.name}
 					hint="Lay out along the flow; pinned nodes stay put"
-					keys="Ctrl+Shift+L"
+					keys={keyFor(GRAPH.realign)}
 					disabled={props.locked}
 					onClick={props.onRealign}
 				/>

@@ -4,20 +4,15 @@
  * no tool the view only moves the camera.
  */
 
+import { VIEW } from "../../../../app/actions/place.js";
+
 import { heldMove } from "../../../../app/heldView.js";
 
-export const TOOLS = [
-	["select", "Select", "1"],
-	["move", "Move", "2"],
-	["rotate", "Rotate", "3"],
-	["scale", "Scale", "4"],
-] as const;
-export type Tool = (typeof TOOLS)[number][0];
-
-/** The tool a key chooses, by the bar's order, or undefined. */
-export function toolForKey(key: string): Tool | undefined {
-	return TOOLS.find(([, , k]) => k === key)?.[0];
-}
+export type Tool = "select" | "move" | "rotate" | "scale";
+/** Each with its name and its key. */
+export const TOOLS = (["select", "move", "rotate", "scale"] as const).map(
+	(id) => [id, VIEW[id].name, VIEW[id].keys[0]] as const,
+);
 
 /**
  * The tool left active when `chosen` is chosen, by its key or its button:

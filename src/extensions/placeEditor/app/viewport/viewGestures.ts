@@ -1,19 +1,21 @@
 /**
  * The 3D view's gestures, as Show keys says them: made by asking the
  * functions the controller asks (`dragMode`, `clickAdds`, `clickReach`,
- * `wheelScroll`, `actionForKey`), with each button and each modifier.
+ * `wheelScroll`), with each button and each modifier; and its keys from the
+ * list the controller hears them by.
  */
 
+import { VIEW, type ViewKey } from "../../../../app/actions/place.js";
 import { refPicking } from "../../../../app/refPick.js";
 import {
 	type Ask,
 	byMods,
 	type Cap,
 	commandMod,
-	flagsOf,
+	type flagsOf,
 	type Gesture,
 	heldGestures,
-	type Mod,
+	pressOf,
 } from "../../../../app/showkeys/gestures.js";
 import { type PlaceWhere, placeKeys, placeNow } from "../../../../app/showkeys/placeGestures.js";
 import { touchScreen } from "../../touch.js";
@@ -29,7 +31,6 @@ import {
 	type Tool,
 	wheelScroll,
 } from "./tools.js";
-import { actionForKey, type OwnAction } from "./viewActions.js";
 
 /** What the view is doing, as its gestures are asked for. */
 export interface ViewWhere extends PlaceWhere {
@@ -122,49 +123,31 @@ const letter = (code: string) => ({ key: code.slice(3), code });
 const across = ["KeyW", "KeyA", "KeyS", "KeyD"].filter((c) => FLY_KEYS[c]).map(letter);
 const upDown = ["KeyQ", "KeyE"].filter((c) => FLY_KEYS[c]).map(letter);
 
-/** A key of the view's own, kept only while it asks for what is said. */
-function key(
-	mods: readonly Mod[],
-	cap: { key: string; code?: string },
-	id: OwnAction,
-	say: string,
-): Gesture[] {
-	const press = { key: cap.key, code: cap.code ?? "", ...flagsOf(mods) };
-	return actionForKey(press) === id ? [{ mods, caps: [cap], say }] : [];
-}
-
 function viewKeys(where: ViewWhere, ask: Ask): { near: Gesture[]; quiet: Gesture[] } {
 	const { picked, tiling, isolated } = where;
+	const key = (id: ViewKey, say = VIEW[id].name): Gesture[] => {
+		const { mods, cap } = pressOf(VIEW[id].keys[0], ask.mac);
+		return [{ mods, caps: [cap], say }];
+	};
 	const near = [
-		...(picked > 0 && !tiling ? key([], { key: "F" }, "focus", "Bring it near") : []),
-		...(isolated ? key([], { key: "/" }, "isolate", "Show the whole place") : []),
+		...(picked > 0 && !tiling ? key("focus", "Bring it near") : []),
+		...(isolated ? key("isolate", "Show the whole place") : []),
 	];
 	const tools = tiling
 		? []
 		: [
-				...key([], { key: "1" }, "select", where.tool === "select" ? "Put Select down" : "Select"),
-				...(where.editable
-					? [
-							...key([], { key: "2" }, "move", "Move"),
-							...key([], { key: "3" }, "rotate", "Rotate"),
-							...key([], { key: "4" }, "scale", "Scale"),
-						]
-					: []),
+				...key("select", where.tool === "select" ? "Put Select down" : "Select"),
+				...(where.editable ? [...key("move"), ...key("rotate"), ...key("scale")] : []),
 				...(where.pivot
-					? key(
-							[],
-							{ key: "P" },
-							"pivot",
-							where.pivot === "on" ? "Put Edit Pivot down" : "Edit Pivot",
-						)
+					? key("pivot", where.pivot === "on" ? "Put Edit Pivot down" : "Edit Pivot")
 					: []),
 			];
 	const quiet = [
-		...(picked > 0 && !isolated ? key([], { key: "/" }, "isolate", "Show it alone") : []),
-		...key([], { key: "Home" }, "fit", "Show everything"),
+		...(picked > 0 && !isolated ? key("isolate", "Show it alone") : []),
+		...key("fit", "Show everything"),
 		...tools,
-		...key([commandMod(ask.mac)], { key: "L" }, "space", "Object or world axes"),
-		...key(["shift"], { key: "F2" }, "stats", "Stats").map((g) => ({ ...g, rare: true })),
+		...key("space"),
+		...key("stats", "Stats").map((g) => ({ ...g, rare: true })),
 	];
 	return { near, quiet: quiet.map((g) => ({ ...g, quiet: true })) };
 }

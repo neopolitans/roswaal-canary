@@ -60,6 +60,8 @@ import {
 import { AddPackageDialog, realmLanding } from "./AddPackageDialog.jsx";
 import { AliasDocument } from "./AliasDocument.jsx";
 import { AnalysisPill } from "./AnalysisPill.jsx";
+import { hint } from "./actions/keys.js";
+import { PLACE } from "./actions/place.js";
 import { analyseProject, countOf, graphLabel, mergeOutcomes } from "./analysis.js";
 import {
 	api,
@@ -1342,7 +1344,7 @@ export function App() {
 				kind: "confirm",
 				title: "Enable place editing?",
 				message:
-					`Changes to ${file} show at once and reach the file when you save (Ctrl+S). A ` +
+					`Changes to ${file} show at once and reach the file when you ${hint("save", PLACE.save)}. A ` +
 					"copy of the file as it was goes in .roswaal/backups first.",
 				points: [
 					...(isModelFile(file)

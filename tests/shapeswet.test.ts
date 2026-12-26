@@ -146,6 +146,8 @@ describe("a brush of water", () => {
 		expect(notes).toEqual([]);
 		expect(set.brushes).toEqual(OWN_WATER.brushes);
 		for (const one of OWN_WATER.brushes) expect(waterShape(one), one.id).toBeDefined();
+		const shown = ["rings-on-water", "wake"].map((id) => waterShape(brush(id)));
+		expect(shown.map((f) => f?.type === "ripples" && f.pts.length)).toEqual([1, 4]);
 	});
 
 	it("is taken, sized, changed and kept as any other", () => {
@@ -235,6 +237,23 @@ describe("in a session", () => {
 		session.setWide(4.4);
 		session.sizeSet();
 		expect(sculpture.shapes[0]).toMatchObject({ s: { gap: 4.4 } });
+		// A tap on it with water in hand picks it, and one beside it puts more there.
+		session.tool("draw");
+		sculpture.choose(-1);
+		const tap = (at_: [number, number]) => {
+			session.hands.down(event(...at_, { type: "pointerdown" }));
+			session.frame();
+			session.hands.up(event(...at_, { type: "pointerup" }));
+			session.frame();
+		};
+		const ring = shapePieces(sculpture.shapes[0]).find(({ s }) => s[0] > 0.3);
+		if (!ring) throw new Error("no ring");
+		tap(SEE.page(ring.p));
+		expect([sculpture.shapes.length, sculpture.pick]).toEqual([1, 0]);
+		tap(at(30, 0, 0));
+		expect([sculpture.shapes.length, sculpture.pick]).toEqual([2, -1]);
+		session.step("undo");
+		session.act((s) => s.choose(0));
 		session.takeBrush("wake");
 		expect(sculpture.shapes[0]).toMatchObject({ brush: "Wake", s: { gap: 4.5 } });
 		// Not one that makes something else: it is for the next stroke.

@@ -13,7 +13,7 @@
  * is steadied: `core/flow/brush.ts`, which has the steadied line laid.
  *
  * A brush that is for the air goes from what it begins on to what it ends on,
- * post to post, on an upright plane through the two.
+ * post to post, and round or along what is between: see `air.ts`.
  *
  * Where a grid is shown it is the floor: see `floor.ts`.
  *
@@ -35,6 +35,7 @@ import {
 	SEEDS,
 	type Vec,
 } from "../../../../core/flow/recipe.js";
+import { type Aired, aired, clearOf, hangsDown, type Seen, standOff } from "./air.js";
 import { Clean, type Place } from "./clean.js";
 import { beginsOnFloor, FLOOR, floorGround, onFloor, stood, takesFloor } from "./floor.js";
 import type { HandEvent } from "./hands.js";
@@ -140,10 +141,8 @@ export class Drawing extends Held {
 	private air = false;
 	/** Where it is, how the face there looked, and the sheet it is drawn on in the air. */
 	private at: Vec | null = null;
-	/** The brush is for the air: where on something its line began, and where the hand is on something now. */
+	/** The brush is for the air. */
 	private readonly hangs: boolean;
-	private hung: Vec | null = null;
-	private under: Vec | null = null;
 	private seed: number | null = null;
 	private faced: V3 = [0, 0, 1];
 	private sheet: Vec = [0, 0, 1];
@@ -214,31 +213,48 @@ export class Drawing extends Held {
 		const look = host.look();
 		const eye: V3 = [...look.eye];
 		const back: V3 = [...look.back];
-		const hanging = this.hanging(raw, eye, back);
 		let ground: Ground | null = null;
 		const lie = !on ? undefined : style.lie === "over" ? "over" : "on";
 		return {
 			brush: drawn.brush,
 			style: { ...style, lie } as PathStyle,
-			places: hanging?.points ?? raw,
+			places: raw,
 			on,
 			floor: this.floor,
-			sheet: hanging?.face ?? this.sheet,
+			sheet: this.sheet,
 			reach,
 			eye,
 			back,
 			seed: seed ?? seedAt(raw[0].p),
-			hung: this.hung && ([this.hung, this.under] as const),
 			ray: (x: number, y: number) => host.ray(x, y),
 			from: () => host.look().eye,
-			under: (x: number, y: number) => {
-				const from = host.look().eye;
-				const ray = host.ray(x, y);
-				const met = host.ground(from, ray);
-				const at = met && add(add(from, ray, met.t), unit(met.normal), TIED);
-				const far = at && this.hung ? hangsAt(at, this.hung, eye, back) : 0;
-				return far > HANGS[0] && far < HANGS[1] ? at : null;
-			},
+			air: this.airs
+				? (pts: readonly PathPoint[], closed: boolean, own: boolean) => {
+						const known = raw.flatMap(({ seen }) => (seen === undefined ? [] : [seen]));
+						const ends = own && known.length > 0 && [known[0], known[known.length - 1]];
+						const out = aired(pts, {
+							eye,
+							back,
+							clear: clearOf(style),
+							closed,
+							bends: true,
+							seen: (place, share) =>
+								this.behind(sub(place, eye), eye) ??
+								(ends && share === 0 ? ends[0] : ends && share === 1 ? ends[1] : null),
+						});
+						// Made level or upright on the page it is a little off what it was drawn to.
+						const { points } = out;
+						const last = points.length - 1;
+						if (ends && !closed)
+							for (const [i, one] of [
+								[0, ends[0]],
+								[last, ends[1]],
+							] as const)
+								if (one && length(sub(one.p, points[i].p)) < widest(style) * 2 + reach * 0.03)
+									points[i] = { ...points[i], p: [...one.p] as Vec };
+						return out;
+					}
+				: null,
 			over: (rays: readonly Vec[], at: Ground) => this.walked(rays, at, eye, back),
 			ground: () => {
 				ground ??= this.felt(raw[0].p);
@@ -249,6 +265,20 @@ export class Drawing extends Held {
 				nearTo(laid, from, strayOf(style), eye),
 			learn: (rays: readonly Vec[]) => this.learn(rays, eye),
 		};
+	}
+
+	/** It is for the air, and on a sheet before the camera, not the level one it has from above with nothing there. */
+	private get airs(): boolean {
+		return this.hangs && this.sheet[1] !== 1;
+	}
+
+	/** What a ray from `eye` meets, with Terrain as far as it has been met; null for nothing. */
+	private behind(ray: V3, eye: V3): Seen | null {
+		const way = unit(ray);
+		const met = this.host.ground(eye, way);
+		const earth = this.earth([...eye] as Vec, way, met?.t ?? GROUND_REACH);
+		if (earth) return tiedTo(earth.p, earth.n);
+		return met && tiedTo(add(eye, way, met.t), unit(met.normal));
 	}
 
 	/** The places a hand would have given going over `rays`, which of them each is of in its `x`: from the first that meets something, both ways. */
@@ -330,7 +360,7 @@ export class Drawing extends Held {
 		const met = this.follow === "off" ? null : host.ground(from, dir);
 		const long = length(dir);
 		const asked =
-			this.follow === "off" || (this.at && !this.on && !this.hung)
+			this.follow === "off" || (this.at && !this.on && !this.hangs)
 				? null
 				: host.terrain(from, unit(dir), met ? met.t * long : GROUND_REACH);
 		if (!asked) {
@@ -370,10 +400,11 @@ export class Drawing extends Held {
 				? on
 				: onFloor({ eye, dir, y: floor, dist }, on, this.at, this.follow === "on");
 		met = floored(last, met);
-		this.under = met && add(add(eye, last, met.t), unit(met.normal), TIED);
-		if (!this.at && this.hangs && this.under) {
-			this.at = this.hung = this.under;
-			this.sheet = upright(back);
+		if (!this.at && this.hangs) {
+			const at = met && add(add(eye, last, met.t), unit(met.normal), TIED);
+			this.sheet = [back[0], back[1], back[2]];
+			this.at = at ?? this.sheetAt(eye, rays[0]);
+			if (this.airs && hangsDown(this.style)) this.sheet = upright(back);
 			this.face = this.sheet;
 			this.reach = Math.max(0.05, Math.abs(depth(this.at)));
 		}
@@ -405,13 +436,25 @@ export class Drawing extends Held {
 				at = hit
 					? add(eye, rays[i], (a + ((b - a) * (i + 1)) / n) / -dot(rays[i], back))
 					: onPlane(eye, rays[i], was, this.sheet);
-			if (at) this.keep(at, told, i, hit, goes === "leaps" && i === 0);
+			if (!at) continue;
+			// One ray is asked for all of them: what is behind the last alone is known.
+			const seen =
+				!this.hangs || i < n - 1
+					? undefined
+					: met && tiedTo(add(eye, last, met.t), unit(met.normal));
+			this.keep(at, told, i, hit, { leap: goes === "leaps" && i === 0, seen });
 		}
 		this.at = end;
 		if (hit) this.faced = hit.normal;
 	}
 
-	private keep(at: Vec, told: Float64Array, i: number, hit: Hit | null, leap: boolean): void {
+	private keep(
+		at: Vec,
+		told: Float64Array,
+		i: number,
+		hit: Hit | null,
+		{ leap, seen }: { leap: boolean; seen: Seen | null | undefined },
+	): void {
 		const { raw } = this;
 		const [x, y, pressure, leant, ms] = told.subarray(i * SAMPLE, (i + 1) * SAMPLE);
 		const lifted = pressure < 0;
@@ -433,6 +476,7 @@ export class Drawing extends Held {
 			...(this.isPen && pen.press ? { press: lifted ? last?.press : firm } : {}),
 			...(this.isPen && pen.tilt ? { tilt: lifted ? last?.tilt : leant } : {}),
 			...(leap ? { leap } : {}),
+			...(seen === undefined ? {} : { seen }),
 		});
 	}
 
@@ -538,25 +582,27 @@ export class Drawing extends Held {
 					to(Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791));
 	}
 
-	/** A line for the air that began on something, on the upright plane through there and what is under the hand now. */
-	private hanging(raw: readonly Place[], eye: V3, back: V3) {
-		const { hung, under } = this;
-		if (!hung) return null;
-		// What is far behind, or right in front of the camera, is not what it is hung on.
-		const far = under ? hangsAt(under, hung, eye, back) : 0;
-		const way = under && far > HANGS[0] && far < HANGS[1] ? sub(under, hung) : null;
-		const across = way && unit([way[2], 0, -way[0]]);
-		// Seen edge on, a plane is no sheet to draw on.
-		const faces = across ? dot(across, back) : 0;
-		const plane = across && Math.abs(faces) > EDGE_ON ? scaled(across, Math.sign(faces)) : null;
-		const face: Vec = plane ?? upright(back);
-		const points = raw.flatMap((q, i): Place[] => {
-			if (i === 0) return [{ ...q, p: hung }];
-			if (i === raw.length - 1 && plane && under) return [{ ...q, p: under }];
-			const p = onPlane(eye, this.host.ray(q.x, q.y), hung, face);
-			return p ? [{ ...q, p }] : [];
+	/** A line for the air as it goes among what is there, by what was behind the hand at each place. */
+	private hanging(raw: readonly Place[], eye: V3, back: V3): Aired<Place> | null {
+		if (!this.airs) return null;
+		const known = raw.flatMap((q, i) => (q.seen === undefined ? [] : [i]));
+		const far = [0];
+		for (let i = 1; i < raw.length; i++) far.push(far[i - 1] + length(sub(raw[i].p, raw[i - 1].p)));
+		const whole = far[far.length - 1];
+		let k = 0;
+		return aired(raw, {
+			eye,
+			back,
+			clear: clearOf(this.style),
+			closed: closes(raw),
+			// Asked from the first place on: the nearest to each that is known is a little after the last one's.
+			seen: (_, share) => {
+				const at = share * whole;
+				const off = (j: number) => Math.abs(far[known[j]] - at);
+				while (k < known.length - 1 && off(k + 1) <= off(k)) k++;
+				return raw[known[k]]?.seen ?? null;
+			},
 		});
-		return { points, face };
 	}
 
 	/** The path it makes so far; null while it is too short to be one. `done`: at its best, now that it is over. */
@@ -586,13 +632,14 @@ export class Drawing extends Held {
 			{
 				points: hanging?.points ?? (on ? levelled(raw, eye, back, widest(s) * 2) : raw),
 				reach,
-				face: hanging?.face ?? face,
+				face,
 				seed: this.seed,
 				...(closes(raw) ? { closed: true } : {}),
 			},
 			{ live: !done, width, thick, ...(on ? { lay } : {}) },
 		);
-		return path && this.stands(path);
+		const wall = hanging?.wall;
+		return path && this.stands(wall ? standOff(path, wall) : path);
 	}
 
 	/** What is near `at`, Terrain as the hand has met it, and the floor it is on, to be felt for. */
@@ -651,10 +698,7 @@ export function kept(
 
 /** How far off what it is hung on a line's end is, studs. */
 const TIED = 0.05;
-/** How many times as far off as where it began a line may end on something. */
-const HANGS = [0.4, 2.2] as const;
-const hangsAt = (p: V3, hung: V3, eye: V3, back: V3): number =>
-	dot(sub(p, eye), back) / dot(sub(hung, eye), back);
+const tiedTo = (p: Vec, n: Vec): Seen => ({ p: add(p, n, TIED), n });
 
 /** Whether a brush is for the air: its lines hang from what they begin and end on, and lie on nothing. */
 export const isForAir = ({ s }: Pick<Brush, "s">): boolean => !s.lie || s.lie === "free";
@@ -662,7 +706,7 @@ export const isForAir = ({ s }: Pick<Brush, "s">): boolean => !s.lie || s.lie ==
 /** The way an upright sheet faces, for a camera so far `back` from it. */
 function upright(back: V3): Vec {
 	// From straight above there is no such way that is seen.
-	if (Math.hypot(back[0], back[2]) < EDGE_ON) return unit(back);
+	if (Math.hypot(back[0], back[2]) < 0.6) return unit(back);
 	return unit([back[0], 0, back[2]]);
 }
 

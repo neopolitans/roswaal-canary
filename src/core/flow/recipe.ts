@@ -188,6 +188,8 @@ export interface Tips {
 	upright?: true;
 	/** How much higher than the last each stands at least, in studs, from the line's lower end: steps. Round a loop there is none. */
 	rise?: number;
+	/** They are made of the parts they were taken from, materials, meshes and all, and not of plain ones: what those are kept under. */
+	real?: string;
 }
 
 export const LINE_LIES = ["free", "on", "over"] as const;
@@ -990,6 +992,7 @@ function tipsOf(v: unknown): Tips {
 		...(at === "foot" ? {} : { at }),
 		...(flag(from.upright, false, "Upright") ? { upright: true as const } : {}),
 		...(rise ? { rise } : {}),
+		...(from.real === undefined ? {} : { real: idOf(from.real, "What tips are made of") }),
 	};
 }
 

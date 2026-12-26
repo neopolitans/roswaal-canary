@@ -22,6 +22,7 @@ import {
 	flowModels,
 	flowName,
 	flowTree,
+	type RealModels,
 	readFlow,
 } from "./instanceFlow.js";
 import type { InstanceChange, InstanceRef } from "./instances.js";
@@ -41,6 +42,8 @@ export interface ShapesAsked {
 	carry: boolean;
 	/** Every instance of the place. */
 	all: readonly RbxInstance[];
+	/** The parts of brushes, as the page has them; those of what is replaced are read from that. */
+	real?: RealModels;
 }
 
 export interface ShapesMade {
@@ -57,6 +60,8 @@ export interface ShapesMade {
 /** What a new Model has of its own, and what Studio works out from the parts it had. */
 const NOT_KEPT =
 	/^(Name|UniqueId|HistoryId|WorldPivotData|ScaleFactor|NeedsPivotMigration|ModelMesh.*|Slim.*)$/;
+
+const isDressed = (f: FlowShape): boolean => f.type === "path" && !!f.s.tips?.real;
 
 /** Whether `name` is one a shape called `word` was given for that, as `flowName` does. */
 const isPlain = (name: string, word: string): boolean =>
@@ -103,7 +108,7 @@ const rounded = ({ position, rotation }: CFrameValue): CFrameValue => ({
  */
 export function shapesChange(
 	parent: RbxInstance,
-	{ shapes: asked, counts, collide, replaces, carry, all }: ShapesAsked,
+	{ shapes: asked, counts, collide, replaces, carry, all, real }: ShapesAsked,
 ): ShapesMade {
 	if (asked.length === 0) throw new RbxError("There is nothing to make");
 	const shapes = asked.map((one): FlowShape => {
@@ -118,7 +123,7 @@ export function shapesChange(
 	};
 	if (replaces.length === 0) {
 		const siblings = parent.children.map((child) => child.name);
-		const tree = flowTree(shapes, siblings, collide);
+		const tree = flowTree(shapes, siblings, collide, real);
 		const models = checked(tree.className === "Folder" ? [...tree.children] : [tree]);
 		return {
 			change: { kind: "restore", fresh: true, parent: parent.ref as InstanceRef, tree },
@@ -139,7 +144,12 @@ export function shapesChange(
 			if (gone.has(up)) throw new RbxError(`${old.name} is in ${up.name}: edit one at a time`);
 		return was;
 	});
-	const models = checked(flowModels(shapes, [], collide));
+	const known = new Map(real);
+	for (const { shape, real: own } of were) {
+		const name = shape.type === "path" ? shape.s.tips?.real : undefined;
+		if (own && name && !known.has(name)) known.set(name, own.tips);
+	}
+	const models = checked(flowModels(shapes, [], collide, known));
 	// Each under the name of the one before it, but for a name it had for its kind or its brush, which is another now.
 	const taken = new Map<RbxInstance, Set<string>>();
 	const homes = models.map((_, i) => replaces[Math.min(i, replaces.length - 1)]);
@@ -160,8 +170,17 @@ export function shapesChange(
 		names.add(model.name);
 	});
 	const along = models.slice(0, replaces.length).map((model, made): CarriedAlong => {
-		const { shape: before, pieces, own } = were[made];
-		const remade = { before, after: shapes[made], pieces, own, model, made };
+		const { shape: before, pieces, own, real: theirs } = were[made];
+		const remade = {
+			before,
+			after: shapes[made],
+			pieces,
+			own,
+			// Made of plain parts from now on, what is in them is still somebody's.
+			...(theirs && isDressed(shapes[made]) ? { theirs: theirs.own } : {}),
+			model,
+			made,
+		};
 		const on = carriedAlong(remade, all, carry);
 		const instead = new Map(on.instead.map(({ was, at }) => [was, model.children[(at ?? 1) - 1]]));
 		keepOn(model, replaces[made], were[made], instead);

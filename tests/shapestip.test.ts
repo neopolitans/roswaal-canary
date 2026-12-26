@@ -1,6 +1,7 @@
 /** A part or a Model picked in the place, as what a brush lays along a line: `shapes/tipFrom.ts`. */
 
 import { describe, expect, it } from "vitest";
+import { readBrushes } from "../src/core/flow/brushFile.js";
 import type { Vec } from "../src/core/flow/recipe.js";
 import { shapePieces } from "../src/core/flow/shape.js";
 import { BrushHand } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
@@ -11,6 +12,7 @@ import {
 	tipPieces,
 } from "../src/extensions/placeEditor/app/shapes/session.js";
 import {
+	nameOfReal,
 	styleOfTips,
 	type TipThing,
 	tipFrom,
@@ -24,7 +26,16 @@ import {
 const X: Vec = [1, 0, 0];
 const Y: Vec = [0, 1, 0];
 const Z: Vec = [0, 0, 1];
-const block = (p: Vec, s: Vec, c = "#804020") => ({ p, s, c, x: X, y: Y, z: Z, g: 0 as const });
+const block = (p: Vec, s: Vec, c = "#804020") => ({
+	p,
+	s,
+	c,
+	x: X,
+	y: Y,
+	z: Z,
+	g: 0 as const,
+	row: 0,
+});
 const POST: TipThing = {
 	name: "Post",
 	pieces: [block([100, 5, 0], [1, 10, 1]), block([100, 11, 0], [2, 2, 3], "#ffffff")],
@@ -118,11 +129,21 @@ describe("what the place has", () => {
 		expect(hand.style?.tips?.list[0].parts).toHaveLength(2);
 		expect(session.getState()).toMatchObject({
 			tool: "draw",
-			said: "Lantern is in hand, and kept under Mine. 1 of its parts is drawn as its box.",
+			said: "Lantern is in hand, and kept under Mine. Its parts are made plain.",
+		});
+		// With the parts themselves, those go with what is drawn, and to the host as it is made.
+		session.useAsTip([{ name: "Lamp", pieces, axes: [X, Y, Z] }], "QUJD");
+		expect(session.getState().said).toMatch(/drawn as its box until you press Done/);
+		const real = hand.style?.tips?.real as string;
+		expect(real).toBe(nameOfReal("QUJD"));
+		expect(nameOfReal("QUJE")).not.toBe(real);
+		expect(readBrushes(hand.text).set?.brushes[0]).toMatchObject({
+			model: "QUJD",
+			s: { tips: { real } },
 		});
 		session.useAsTip([{ name: "Script", pieces: [], axes: [X, Y, Z] }]);
 		expect(session.getState().said).toBe("Script has no parts that are seen.");
-		expect(hand.brush.name).toBe("Lantern");
+		expect(hand.brush.name).toBe("Lamp");
 		session.end();
 	});
 });

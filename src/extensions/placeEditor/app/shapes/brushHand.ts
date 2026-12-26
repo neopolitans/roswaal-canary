@@ -245,7 +245,7 @@ export class BrushHand {
 
 	/** Kept as another, and taken: the one in hand at the size it is drawn, or one of the look of a shape. Answers its name. */
 	saveNew(
-		of?: Pick<AnyBrush, "kind" | "s"> & Partial<Pick<AnyBrush, "pen">>,
+		of?: Pick<AnyBrush, "kind" | "s"> & Partial<Pick<Brush, "pen" | "model">>,
 		called = "My Brush",
 	): string {
 		const { brush } = this;

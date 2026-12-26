@@ -27,6 +27,8 @@ export interface ShapesMake {
 	replaces?: readonly number[];
 	/** Left out, what was put on those moves with their surface. */
 	carry?: boolean;
+	/** The parts of brushes that have real ones, by what the recipes call them. */
+	real?: Record<string, string>;
 	/** The row of what they go in: Workspace, where it is left out. */
 	parent?: number;
 }
@@ -50,7 +52,7 @@ type ShapesChange = Extract<PlaceInstanceChange, { kind: "shapes" }>;
 
 /** That as `POST /place/instance` takes it. */
 export function shapesChange(made: ShapesMake, outline: PlaceOutline): ShapesChange {
-	const { shapes, counts, collide, replaces, carry } = made;
+	const { shapes, counts, collide, replaces, carry, real } = made;
 	const old = replaces?.[0];
 	return {
 		kind: "shapes",
@@ -60,6 +62,7 @@ export function shapesChange(made: ShapesMake, outline: PlaceOutline): ShapesCha
 		...(collide === false ? { collide } : {}),
 		...(replaces?.length ? { replaces: [...replaces] } : {}),
 		...(carry === false ? { carry } : {}),
+		...(real ? { real } : {}),
 	};
 }
 
@@ -112,6 +115,10 @@ export const readShapes = async (
 	stamp: string,
 	indexes: readonly number[],
 ): Promise<(ShapeRead | null)[]> => (await api.placeShapes(stamp, indexes)).shapes;
+
+/** Parts of the place as a brush keeps them, and where and how large each is: see `POST /place/tips`. */
+export const readTips = (stamp: string, tips: readonly (readonly number[])[]) =>
+	api.placeTips(stamp, tips);
 
 /** Forgets the shape the Model at `index` was made from: its parts stay, and it is a Model like any other. */
 export const forgetShape = (stamp: string, index: number, wanted?: () => void): Promise<boolean> =>

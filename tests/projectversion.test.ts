@@ -371,6 +371,7 @@ const LEAVES_PROJECT = [
 	"POST /place/shapes",
 	"POST /place/steps",
 	"POST /place/tag",
+	"POST /place/tips",
 	"POST /project/browse",
 	"POST /project/init",
 	"POST /project/new",

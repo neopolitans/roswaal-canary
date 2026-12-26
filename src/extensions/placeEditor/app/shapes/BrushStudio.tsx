@@ -49,6 +49,7 @@ import {
 	TIP_ROWS,
 	withLayer,
 } from "./studio.js";
+import { nameOfReal } from "./tipFrom.js";
 import { WaterStudio } from "./WaterStudio.jsx";
 import { isWater } from "./water.js";
 
@@ -202,6 +203,13 @@ function LineStudio({ session, state }: StudioOf) {
 								onPick={(order) => now((was) => ({ ...was, tips: { ...tips, order } }))}
 							/>
 						)}
+						{(tips.real || (!line && pens?.model)) &&
+							tick("Real parts, with their materials", !!tips.real, (on) => {
+								const { real: _, ...rest } = tips;
+								const model = line ? undefined : pens?.model;
+								const real = on && model ? nameOfReal(model) : undefined;
+								now((was) => ({ ...was, tips: real ? { ...rest, real } : rest }));
+							})}
 						{tick("Keeps upright", !!tips.upright, (on) => {
 							const { upright: _, ...rest } = tips;
 							now((was) => ({ ...was, tips: on ? { ...rest, upright: true } : rest }));

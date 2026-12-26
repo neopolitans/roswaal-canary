@@ -94,7 +94,7 @@ import {
 	type V3,
 	widest,
 } from "./strokes.js";
-import { styleOfTips, type TipPiece, type TipThing } from "./tipFrom.js";
+import { nameOfReal, REAL_MOST, styleOfTips, type TipPiece, type TipThing } from "./tipFrom.js";
 import { isWater, waterSize, waterSized } from "./water.js";
 import { WetStroke } from "./wet.js";
 
@@ -105,12 +105,21 @@ export interface ShapesMade {
 	collide: boolean;
 	/** What was put on those stays where it is. */
 	carry?: false;
+	/** The parts of brushes that have real ones, by what the recipes call them. */
+	real?: Record<string, string>;
 	replaces?: number[];
 }
 
 /** A shape made before, as it is read back from its Model: see `ShapeRead` (`src/app/api.ts`). */
 export type ShapeBack =
-	| { shape: FlowShape; same: boolean; changes: readonly string[]; collide: boolean }
+	| {
+			shape: FlowShape;
+			same: boolean;
+			changes: readonly string[];
+			collide: boolean;
+			/** The real parts its brush lays, as a model file in base64. */
+			real?: string;
+	  }
 	| { problem: string }
 	| null;
 
@@ -950,7 +959,8 @@ export class ShapesSession {
 	private pieceAt(eye: number[], dir: number[]) {
 		const { rows, live } = this;
 		if (!rows || rows.count === 0) return null;
-		const mine = live ? rowOfShape(this.sculpture.shapes.length) : -1;
+		const own = live ? this.sculpture.shapes.length : this.skipped;
+		const mine = own < 0 ? -1 : rowOfShape(own);
 		return rayHit(rows.own, eye, dir, (id) => id === mine);
 	}
 
@@ -971,6 +981,7 @@ export class ShapesSession {
 		if (d.clean) this.said = null;
 		const { sculpture } = this;
 		if (f) {
+			this.keepReal();
 			sculpture.commit();
 			sculpture.add(f);
 			this.through = f.type === "path" ? outOf(f, f.pts[f.pts.length >> 1].p) : shapePivot(f);
@@ -1056,9 +1067,10 @@ export class ShapesSession {
 		// A press let go where it was is a tap, which comes next.
 		if (this.spot) return this.spotSet();
 		if (!d) return moved ? this.editing.release(e.shiftKey) : undefined;
-		// Rings on water, a fall and a patch of sea are put where they are pressed.
+		// Rings on water, a fall and a patch of sea are put where they are pressed, but for on a shape, which is picked.
 		const { kind } = this.brushes.brush;
-		this.placed = !moved && kind !== undefined && kind !== "wave" && e.type === "pointerup";
+		const puts = !moved && kind !== undefined && kind !== "wave" && e.type === "pointerup";
+		this.placed = puts && !this.pickable(e.clientX, e.clientY);
 		if (!moved && !this.placed) return this.drop();
 		// Where it lifted, with the last sample's pressure.
 		if (e.type === "pointerup") d.hear(e, true);
@@ -1133,6 +1145,9 @@ export class ShapesSession {
 			const name = host.nameOf(row);
 			if ("problem" in back) return this.say(`${name}: ${back.problem}`);
 			if (first) sculpture.collide = back.collide;
+			const { real } = back;
+			const of = back.shape.type === "path" ? back.shape.s.tips?.real : undefined;
+			if (real && of && !sculpture.real.has(of)) sculpture.real.set(of, real);
 			if (back.same) this.takeBack(row, name, back.shape);
 			else asking ??= { row, name, changes: back.changes, shape: back.shape };
 		});
@@ -1504,6 +1519,7 @@ export class ShapesSession {
 		const f = sculpture.picked;
 		sculpture.commit();
 		const { brush, sized } = brushes;
+		this.keepReal();
 		if (f?.type === "path" && isLine(brush)) sculpture.put(restyled(f, brush, brushes.size));
 		else if (f && sized.kind && f.type === sized.kind)
 			// A fall goes on down as far as it did.
@@ -1517,17 +1533,35 @@ export class ShapesSession {
 		this.tell();
 	}
 
-	/** A brush that lays `things` along its lines, one after another, kept among a person's own and in hand. */
-	useAsTip(things: readonly TipThing[]): void {
-		const s = styleOfTips(things);
+	/** The real parts the brush in hand lays, kept with what is drawn: the brush may be thrown away before that is made. */
+	private keepReal(): void {
+		const { brush } = this.brushes;
+		const of = isLine(brush) ? brush.s.tips?.real : undefined;
+		if (isLine(brush) && of && brush.model) this.sculpture.real.set(of, brush.model);
+	}
+
+	/**
+	 * A brush that lays `things` along its lines, one after another, kept among
+	 * a person's own and in hand. `model`: the parts themselves, as a file.
+	 */
+	useAsTip(things: readonly TipThing[], model?: string): void {
+		if (this.over) return;
+		const real = model && model.length <= REAL_MOST ? model : undefined;
+		const s = styleOfTips(things, real && nameOfReal(real));
 		if (typeof s === "string") return this.say(`${s}.`);
 		const name = things.length === 1 ? things[0].name : `${things[0].name} and others`;
 		this.sculpture.choose(-1);
 		this.tool("draw");
-		const kept = this.brushed((all) => all.saveNew({ s, pen: {} }, name));
+		const kept = this.brushed((all) =>
+			all.saveNew({ s, pen: {}, ...(real ? { model: real } : {}) }, name),
+		);
 		const boxes = things.reduce((sum, { pieces }) => sum + pieces.filter((q) => q.box).length, 0);
 		const are = boxes === 1 ? "is drawn as its box" : "are drawn as their boxes";
-		const rest = boxes > 0 ? ` ${boxes} of its parts ${are}.` : "";
+		const rest = !real
+			? " Its parts are made plain."
+			: boxes > 0
+				? ` ${boxes} of its parts ${are} until you press Done.`
+				: "";
 		if (kept) this.say(`${kept} is in hand, and kept under Mine.${rest}`, 9000);
 	}
 
@@ -1763,12 +1797,14 @@ export class ShapesSession {
 		}
 		this.making = true;
 		this.tell();
+		const real = sculpture.realOf(shapes);
 		const made = await this.host
 			.make({
 				shapes,
 				counts,
 				collide,
 				...(sculpture.carry ? {} : { carry: false }),
+				...(real ? { real } : {}),
 				...(replaces.length > 0 ? { replaces } : {}),
 			})
 			.catch(() => false);
@@ -1893,8 +1929,9 @@ export const tipPieces = (scene: PlaceScene | null, ids: ReadonlySet<number>): T
 	standing(
 		scene,
 		(_, o, words) => ids.has(words[o + 13]),
-		(one, kind, colour): TipPiece => ({
+		(one, kind, colour, id): TipPiece => ({
 			...one,
+			row: id,
 			c: `#${[colour, colour >>> 8, colour >>> 16].map((v) => (v & 255).toString(16).padStart(2, "0")).join("")}`,
 			...(kind === "block" || FORMS[kind] !== undefined ? {} : { box: true }),
 		}),
@@ -1907,7 +1944,9 @@ export const standingIn = (scene: PlaceScene | null, ids: ReadonlySet<number>): 
 function standing<T extends Standing = Standing>(
 	scene: PlaceScene | null,
 	is: (data: Float32Array, o: number, words: Uint32Array) => boolean,
-	as: (one: Standing, kind: (typeof SCENE_KINDS)[number], colour: number) => T = (one) => one as T,
+	as: (one: Standing, kind: (typeof SCENE_KINDS)[number], colour: number, id: number) => T = (
+		one,
+	) => one as T,
 ): T[] {
 	const out: T[] = [];
 	if (!scene) return out;
@@ -1933,7 +1972,7 @@ function standing<T extends Standing = Standing>(
 					s: [long[0], long[1], long[2]],
 					g: FORMS[kind] ?? 0,
 				};
-				out.push(as(one, kind, words[o + 12]));
+				out.push(as(one, kind, words[o + 12], words[o + 13]));
 			}
 		}
 	return out;

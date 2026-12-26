@@ -276,9 +276,10 @@ function tipsIn(v: Loose): Loose {
 		at: v.heldBy,
 		upright: v.upright,
 		rise: v.rise,
+		real: v.realParts,
 	};
 }
-function tipsOut({ list, at, ...rest }: Tips): Loose {
+function tipsOut({ list, at, real, ...rest }: Tips): Loose {
 	const part = ({ g = 0, p, r, s, c, box, down }: TipPart) => ({
 		form: FORMS[g],
 		place: p,
@@ -294,7 +295,12 @@ function tipsOut({ list, at, ...rest }: Tips): Loose {
 		...(often === undefined ? {} : { often }),
 		parts: parts.map(part),
 	});
-	return { ...rest, ...(at ? { heldBy: at } : {}), list: list.map(tip) };
+	return {
+		...rest,
+		...(at ? { heldBy: at } : {}),
+		...(real ? { realParts: real } : {}),
+		list: list.map(tip),
+	};
 }
 
 const three = (v: number) => Math.round(v * 1000) / 1000;

@@ -1,7 +1,8 @@
 /** A line kept still at its end, made the clean shape it was meant to be: `shapes/clean.ts`, `drawing.ts` and `session.ts`. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PathShape, Vec } from "../src/core/flow/recipe.js";
+import { groundOf } from "../src/core/flow/drape.js";
+import type { PathShape } from "../src/core/flow/recipe.js";
 import { shapePieces } from "../src/core/flow/shape.js";
 import { BrushHand } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
 import { Drawing } from "../src/extensions/placeEditor/app/shapes/drawing.js";
@@ -26,6 +27,7 @@ import {
 	hostOf,
 	made,
 	middle,
+	piece,
 	round,
 	uneven,
 } from "./shapeshand.js";
@@ -62,15 +64,70 @@ describe("a line kept still", () => {
 		}
 	});
 
-	it("goes over what stands on that floor", () => {
-		const see = camera([0, 24, 30], [0, 0, 0]);
-		const floor = { p: [0, -1, 0] as Vec, s: [200, 2, 200] as Vec };
-		const step = { p: [6, 0.5, 0] as Vec, s: [6, 1, 40] as Vec };
-		const path = made(held(hostOf([floor, step], see), round(500, 400, 150)));
+	const FLOOR: Box = { p: [0, -1, 0], s: [200, 2, 200] };
+	const ABOVE = camera([0, 24, 30], [0, 0, 0]);
+
+	it("lies over what is hardly higher than the rest", () => {
+		const step: Box = { p: [6, 0.15, 0], s: [6, 0.3, 40] };
+		const path = made(held(hostOf([FLOOR, step], ABOVE), round(500, 400, 150)));
+		expect(path.s.lie).toBe("on");
 		const on = path.pts.filter((q) => q.p[0] > 4 && q.p[0] < 8);
 		expect(on.length).toBeGreaterThan(0);
-		for (const q of on) expect(q.p[1]).toBeGreaterThan(0.95);
-		expect(path.pts.filter((q) => q.p[0] < 0).every((q) => q.p[1] < 0.4)).toBe(true);
+		for (const q of on) expect(q.p[1]).toBeGreaterThan(0.25);
+		expect(path.pts.filter((q) => q.p[0] < 0).every((q) => q.p[1] < 0.25)).toBe(true);
+	});
+
+	it.each<[string, Box[]]>([
+		["a rail", [FLOOR, { p: [3, 1.2, 0], s: [0.4, 2.4, 60] }]],
+		[
+			"steps",
+			[1, 2, 3, 4].map((i): Box => ({ p: [4 + i * 1.5, i / 2, 0], s: [1.5, i, 40] })).concat(FLOOR),
+		],
+		["an edge, and the open air past it", [{ p: [50, -1, 0], s: [104, 2, 200] }]],
+		[
+			"an edge, and ground far under it",
+			[
+				{ p: [50, -1, 0], s: [104, 2, 200] },
+				{ p: [0, -30, 0], s: [400, 2, 400] },
+			],
+		],
+	])("keeps its form over %s: on one plane, clear of it", (_, boxes) => {
+		const line = held(hostOf(boxes, ABOVE), round(500, 400, 150, 0.8));
+		const path = made(line);
+		expect(path.closed).toBe(true);
+		expect(uneven(path)).toBeLessThan(1.05);
+		const { p, n } = path.pts[0];
+		expect(n?.[1]).toBeCloseTo(1, 3);
+		for (const q of path.pts) expect(q.p[1]).toBeCloseTo(p[1], 3);
+		// Nothing of it is in what is there.
+		const ground = groundOf(boxes.map(piece));
+		for (const one of shapePieces(path)) {
+			const hit = ground([one.p[0], 40, one.p[2]], [0, -1, 0], 100);
+			expect(one.p[1] - one.s[2] / 2).toBeGreaterThan((hit?.p[1] ?? -99) - 0.02);
+		}
+		// The line as it was drawn is still laid on all of it.
+		expect(line.path(true)?.s.lie).toBe("on");
+	});
+
+	it("is laid round a pillar, and on ground that rises and falls", () => {
+		const pillar = Array.from({ length: 24 }, (_, i): Box & { turn: number } => ({
+			p: [0, 0, 0],
+			s: [1.6, 60, 12],
+			turn: (i / 24) * Math.PI,
+		}));
+		const see = camera([0, 6, 40], [0, 0, 0]);
+		const across = Array.from({ length: 50 }, (_, i): [number, number] => [
+			410 + i * 3.7,
+			400 + Math.sin(i * 0.4) * 2,
+		]);
+		const path = made(held(hostOf(pillar, see), across));
+		expect(path.s.lie).toBe("on");
+		for (const { p } of path.pts) expect(Math.hypot(p[0], p[2])).toBeCloseTo(6.1, 0);
+		const hills = Array.from({ length: 80 }, (_, i): Box => {
+			const x = i * 0.5 - 20;
+			return { p: [x, Math.sin(x * 0.35) * 0.9 - 5, 0], s: [0.5, 10, 80] };
+		});
+		expect(made(held(hostOf(hills, ABOVE), round(500, 400, 150))).s.lie).toBe("on");
 	});
 
 	it("keeps the corners of a rectangle, and sides with no more points than it takes", () => {

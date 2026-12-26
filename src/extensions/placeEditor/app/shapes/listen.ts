@@ -1,0 +1,121 @@
+/**
+ * The page's side of a session: its pointers, heard before the view's own,
+ * and its keys, before anyone's. Nothing is heard but while one is out.
+ */
+
+import { type ShapeKey, shapeKey } from "./gestures.js";
+import type { HandEvent } from "./hands.js";
+import { writeKept } from "./sculpture.js";
+import type { ShapesSession } from "./session.js";
+
+const POINTERS = [
+	"pointerdown",
+	"pointermove",
+	"pointerup",
+	"pointercancel",
+	"lostpointercapture",
+] as const;
+
+/**
+ * The pointers over `canvas`, heard on the way down to it: those that are the
+ * session's never reach the view. Until the returned function.
+ */
+export function listenHands(session: ShapesSession, canvas: HTMLElement): () => void {
+	const { hands } = session;
+	const around = canvas.parentElement ?? canvas;
+	const heard = (e: PointerEvent) => {
+		if (e.target !== canvas) return;
+		const event = e as unknown as HandEvent;
+		const mine =
+			e.type === "pointerdown"
+				? hands.down(event)
+				: e.type === "pointermove"
+					? hands.move(event)
+					: hands.up(event);
+		if (!mine) return;
+		e.stopPropagation();
+		if (e.type !== "pointerdown") return;
+		// The press's own default goes, and with it a field's giving up the keyboard.
+		e.preventDefault();
+		const field = document.activeElement;
+		if (field instanceof HTMLElement && field.matches("input, textarea")) field.blur();
+	};
+	const left = (e: PointerEvent) => hands.leave(e as unknown as HandEvent);
+	// A finger or a pen held down: Safari selects or zooms unless the touch itself is refused.
+	const still = (e: Event) => e.preventDefault();
+	const away = () => {
+		if (document.visibilityState !== "hidden") return;
+		session.sculpture.commit();
+		writeKept();
+	};
+	for (const type of POINTERS) around.addEventListener(type, heard, true);
+	canvas.addEventListener("pointerleave", left);
+	for (const type of ["touchstart", "touchmove"] as const)
+		canvas.addEventListener(type, still, { passive: false });
+	document.addEventListener("visibilitychange", away);
+	addEventListener("pagehide", writeKept);
+	return () => {
+		for (const type of POINTERS) around.removeEventListener(type, heard, true);
+		canvas.removeEventListener("pointerleave", left);
+		for (const type of ["touchstart", "touchmove"] as const)
+			canvas.removeEventListener(type, still);
+		document.removeEventListener("visibilitychange", away);
+		removeEventListener("pagehide", writeKept);
+	};
+}
+
+/** A key's share of a width each time it is heard. */
+const WIDER = 1.08;
+
+/**
+ * The keys, by `gestures.ts`. The camera's go on to the view, and those that
+ * would change the place wait. Until the returned function.
+ */
+export function listenShapeKeys(session: ShapesSession): () => void {
+	const run: Record<ShapeKey, (again: boolean) => void> = {
+		draw: () => session.tool("draw"),
+		move: () => session.mode("move"),
+		turn: () => session.mode("turn"),
+		size: () => session.mode("size"),
+		loop: (again) => !again && session.loop(!session.getState().looping),
+		narrower: () => session.wider(1 / WIDER),
+		wider: () => session.wider(WIDER),
+		undo: () => session.step("undo"),
+		redo: () => session.step("redo"),
+		duplicate: (again) => !again && session.duplicate(),
+		delete: () => session.remove(),
+		make: (again) => !again && void session.make(),
+		back: () => session.letGo() || session.close(),
+		hold: () => session.hands.holdSpace(true),
+	};
+	const down = (e: KeyboardEvent) => {
+		const target = e.target instanceof Element ? e.target : null;
+		if (document.querySelector('[role="dialog"], [role="menu"], dialog[open]')) return;
+		const field = target?.closest("input, textarea, select, [contenteditable]");
+		// A slider and a tick take no letters: only their own keys are left to them.
+		const typed = field && !field.matches("input[type=range], input[type=checkbox]");
+		if (typed) return;
+		const key = shapeKey(e);
+		const presses = target?.matches("button:focus-visible") || field;
+		if ((key === "hold" || key === "make") && presses) return;
+		// Group, Ungroup and Insert would change the place under the shapes.
+		const waits = (e.ctrlKey || e.metaKey) && ["g", "u", "i"].includes(e.key.toLowerCase());
+		if (!key && !waits) return;
+		if (key) run[key](e.repeat);
+		e.preventDefault();
+		e.stopImmediatePropagation();
+	};
+	const up = (e: KeyboardEvent) => {
+		if (e.key === " ") session.hands.holdSpace(false);
+		if (e.key === "[" || e.key === "]") session.settle();
+	};
+	const lost = () => session.hands.holdSpace(false);
+	addEventListener("keydown", down, true);
+	addEventListener("keyup", up, true);
+	addEventListener("blur", lost);
+	return () => {
+		removeEventListener("keydown", down, true);
+		removeEventListener("keyup", up, true);
+		removeEventListener("blur", lost);
+	};
+}

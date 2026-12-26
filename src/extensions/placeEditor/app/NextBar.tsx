@@ -3,7 +3,7 @@
  * one row above it for what is picked and the tool's options, and the View
  * chip at the top right for the camera's axes, readout and speed.
  *
- * Eleven tiles where there is room, named with a mouse and icons alone for a
+ * Twelve tiles where there is room, named with a mouse and icons alone for a
  * finger; the six most used and More on a small screen, whose More holds the
  * rest. A phone held sideways has the same tiles and chips on two rails:
  * SideRails.tsx. The Legacy Layout's bar is `ViewportBar`.
@@ -29,6 +29,7 @@ import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.j
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { touchScreen } from "../touch.js";
 import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
+import { ShapesDock } from "./shapes/ShapesDock.jsx";
 import { TileDock } from "./TileDock.jsx";
 import {
 	AssetCard,
@@ -51,7 +52,7 @@ import {
 	viewAction,
 } from "./viewport/viewActions.js";
 
-/** Too narrow for eleven tiles between two touch sticks: an iPad Mini held upright, and under. */
+/** Too narrow for twelve tiles between two touch sticks: an iPad Mini held upright, and under. */
 export const SMALL = "(max-width: 979px)";
 /**
  * Too narrow for a tool's options in the row, between the touch sticks and
@@ -94,6 +95,7 @@ export function useViewTiles({ controller, onTreeWanted, onEditingWanted }: View
 		canUndo: undoCount !== "0",
 		canRedo: redoCount !== "0",
 		statsOverlay: state.statsOverlay,
+		shapesKept: controller.hasShapes(),
 		dataModelShown: cards.cardShown("datamodel"),
 		propertiesShown: cards.cardShown("properties"),
 	};
@@ -163,6 +165,7 @@ export function useViewTiles({ controller, onTreeWanted, onEditingWanted }: View
 				on={shown.on}
 				disabled={shown.disabled}
 				onClick={() => press(id, shown.needsEditing)}
+				className={cx(id === "shapes" && view.shapesKept && "shapes-kept")}
 				{...(tool
 					? { role: "radio", "aria-checked": shown.on }
 					: id === "datamodel" || id === "properties"
@@ -308,6 +311,20 @@ export function NextViewportBar({
 		return (
 			<>
 				<TileDock controller={controller} session={state.tiling} />
+				<ViewChip
+					controller={controller}
+					speed={state.speed}
+					render={state.render}
+					finger={coarse}
+				/>
+			</>
+		);
+
+	// And the shapes' dock, until they are made or put away.
+	if (state.shaping)
+		return (
+			<>
+				<ShapesDock controller={controller} session={state.shaping} />
 				<ViewChip
 					controller={controller}
 					speed={state.speed}

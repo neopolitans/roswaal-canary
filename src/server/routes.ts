@@ -61,6 +61,7 @@ import {
 	sameOutline,
 	withCamera,
 	withRoswaalMark,
+	withShapeMark,
 } from "../core/rbx/browse.js";
 import { chunkData, readChunks } from "../core/rbx/chunks.js";
 import { documentDifference } from "../core/rbx/compare.js";
@@ -94,7 +95,9 @@ import {
 	walk,
 } from "../core/rbx/index.js";
 import type { Made } from "../core/rbx/instanceArrange.js";
+import { readFlow } from "../core/rbx/instanceFlow.js";
 import { changeInstances, takeInstanceNote } from "../core/rbx/instanceNote.js";
+import { ShapesDiffer, type ShapesMade, shapesChange } from "../core/rbx/instanceShapes.js";
 import {
 	changeProblem,
 	type InstanceChange,
@@ -117,6 +120,7 @@ import {
 	planPlaceUpdate,
 	sameLeftRow,
 } from "../core/rbx/placeExport.js";
+import { packPieces, unpackPieces } from "../core/rbx/rawPieces.js";
 import {
 	decodeRaw,
 	decodeTree,
@@ -821,8 +825,9 @@ export class ApiSession {
 	 * A new `LoadedPlace` each time, though the document inside is the same
 	 * one: the viewport's scene is kept by this object (`GET /place/scene`), and
 	 * would stay the scene before the edit. The outline is made again only for
-	 * a new Name; a Folder's tags or attributes written change only whether it
-	 * is marked a Roswaal object, and as what (`withRoswaalMark`), and a
+	 * a new Name; an instance's tags or attributes written change only whether
+	 * it is marked a Roswaal object, and as what (`withRoswaalMark`), or a
+	 * shape (`withShapeMark`), and a
 	 * CurrentCamera which Camera is Workspace's own (`withCamera`).
 	 */
 	private keep(
@@ -844,7 +849,10 @@ export class ApiSession {
 		if (!applied.renamed)
 			for (const { inst, stored } of written.changes) {
 				const at = stored === "Tags" || stored === "AttributesSerialize" ? index.get(inst) : -1;
-				if (at !== undefined && at >= 0) outline = withRoswaalMark(outline, at, roswaalMark(inst));
+				if (at !== undefined && at >= 0) {
+					outline = withRoswaalMark(outline, at, roswaalMark(inst));
+					outline = withShapeMark(outline, at, inst);
+				}
 				if (stored === "CurrentCamera") outline = withCamera(outline, order);
 			}
 		// With the changes before this one, for a scene asked for after several:
@@ -977,6 +985,27 @@ export class ApiSession {
 		const edits = this.unsaved.get(path.join(project.root, file));
 		if (!edits) return {};
 		return edits.base === edits.seen ? { unsaved: true } : { unsaved: true, diskChanged: true };
+	}
+
+	/**
+	 * Refuses a change that would take a script the project's files write out of
+	 * the place with `pieces`: it is a person's own, put in a piece of a shape.
+	 */
+	private async scriptsStay(
+		project: OpenProject,
+		loaded: LoadedPlace,
+		pieces: readonly RbxInstance[],
+	): Promise<void> {
+		const scripts = new Set(
+			[...walk(pieces)].filter((inst) => isSubclassOf(inst.className, "LuaSourceContainer")),
+		);
+		if (scripts.size === 0) return;
+		const found: string[] = [];
+		planPlaceUpdate(loaded.doc, await placeEntries(project), (script, owner) => {
+			if (scripts.has(script))
+				found.push(`${script.name} is in one of its pieces, and ${owner} writes it`);
+		});
+		if (found.length) throw new HttpError(422, `${found[0]}. Move the script out first.`);
 	}
 
 	/**
@@ -1884,6 +1913,16 @@ export class ApiSession {
 			 * is, with a copy of them all at each of `places`, a CFrame the world
 			 * is turned and moved by: tiled duplicates (`instanceTile.ts`). The
 			 * originals are not moved. One change, answered and undone as a group's.
+			 *
+			 * A `shapes` makes each of `shapes`, a recipe where it is in the world
+			 * (`flow/recipe.ts`), a Model of anchored parts that keeps it: last in
+			 * the instance at `index`, several in one Folder. `counts` is the pieces
+			 * the page showed of each, and other pieces here are a 409 with code
+			 * `shapes-differ`. `collide` false lets things pass through them. With
+			 * `replaces`, rows of shapes made before, each takes the place of the one
+			 * of its number: under its name, with what was put in it, and with what
+			 * pointed at it (`instanceShapes.ts`). Answered as a restore, or with
+			 * `replaces` as a group, and with `shapes`, where each one's Model is.
 			 */
 			"POST /place/instance": async (req) => {
 				const body = fields<{
@@ -1913,6 +1952,10 @@ export class ApiSession {
 					makes?: unknown;
 					puts?: unknown;
 					removes?: unknown;
+					shapes?: unknown;
+					counts?: unknown;
+					collide?: boolean;
+					replaces?: unknown;
 				}>(req);
 				const project = this.project();
 				this.reportDrift(project);
@@ -1944,6 +1987,7 @@ export class ApiSession {
 				let leftOut: string[] = [];
 				// How far a copy is set from its original.
 				let by: number[] | null = null;
+				let shapes: ShapesMade | undefined;
 				switch (body.kind) {
 					case "add":
 						if (body.roswaal !== undefined) {
@@ -1994,7 +2038,7 @@ export class ApiSession {
 						let tree: RbxInstance;
 						let repoint: { holder: InstanceRef; prop: string; target: RbxInstance }[];
 						try {
-							tree = decodeTree(body.tree, (index) => ({ outside: at(index).ref! }));
+							tree = decodeTree(body.tree, (index) => ({ outside: at(index).ref! }), unpackPieces);
 							const members = [...walk([tree])];
 							repoint = (Array.isArray(body.repoint) ? body.repoint : []).map((r) => {
 								const { holder, prop, target } = r as {
@@ -2046,6 +2090,27 @@ export class ApiSession {
 							places: body.places,
 						};
 						break;
+					case "shapes": {
+						const { shapes: asked, counts, replaces = [] } = body;
+						if (!Array.isArray(asked) || !Array.isArray(counts) || !Array.isArray(replaces))
+							throw new HttpError(400, "Shapes take `shapes`, `counts` and perhaps `replaces`.");
+						try {
+							shapes = shapesChange(inst, {
+								shapes: asked,
+								counts,
+								collide: body.collide !== false,
+								replaces: replaces.map(at),
+							});
+						} catch (err) {
+							if (err instanceof ShapesDiffer)
+								throw new HttpError(409, errorMessage(err), { code: "shapes-differ" });
+							if (err instanceof RbxError) throw new HttpError(422, errorMessage(err));
+							throw err;
+						}
+						change = shapes.change;
+						await this.scriptsStay(project, loaded, shapes.pieces);
+						break;
+					}
 					case "arrange":
 						try {
 							change = arrangeFrom(body, (index) => at(index).ref!);
@@ -2075,7 +2140,7 @@ export class ApiSession {
 					default:
 						throw new HttpError(
 							400,
-							"`kind` is add, delete, move, duplicate, group, ungroup, tile, arrange, restore, model, transform or frames.",
+							"`kind` is add, delete, move, duplicate, group, ungroup, tile, shapes, arrange, restore, model, transform or frames.",
 						);
 				}
 
@@ -2198,6 +2263,7 @@ export class ApiSession {
 					...(await this.placeAnswer(project, file, now)),
 					...(index === -1 ? {} : { index }),
 					...(arranged ?? {}),
+					...(shapes ? { shapes: shapes.models.map((made) => indexOf.get(made.ref) ?? -1) } : {}),
 					...(undo ? { undo } : {}),
 					...(by ? { by } : {}),
 					...(leftOut.length ? { leftOut } : {}),
@@ -2234,6 +2300,36 @@ export class ApiSession {
 					if (err instanceof RbxError) throw new HttpError(422, `${errorMessage(err)}.`);
 					throw err;
 				}
+			},
+
+			/**
+			 * The shapes the Models at `indexes` were made from, in their order,
+			 * each where its Model now is in the world: moved, turned or scaled
+			 * since. `same` says making it again loses nothing done by hand, and
+			 * `changes` what it would lose, in words. A `problem` in words for a
+			 * recipe that cannot be read, and null for an instance with none. A
+			 * 409 when the place has changed since `stamp`.
+			 */
+			"POST /place/shapes": async (req) => {
+				const { stamp, indexes } = fields<{ stamp: string; indexes: unknown }>(req);
+				const project = this.project();
+				const file = await findPlaceFile(project.root, project.config);
+				if (!file) throw new HttpError(404, "The project has no place file.");
+				const loaded = await this.loadPlace(project, file);
+				if (stamp !== loaded.stamp)
+					throw new HttpError(409, "The place file has changed. Reload it.");
+				if (!Array.isArray(indexes)) throw new HttpError(400, "Pass the instances as `indexes`.");
+				return {
+					shapes: indexes.map((index) => {
+						const inst = typeof index === "number" ? loaded.order[index] : undefined;
+						if (!inst) throw new HttpError(404, `No instance ${index} in the place.`);
+						const made = readFlow(inst);
+						if (!made) return null;
+						if ("problem" in made) return { index, problem: made.problem };
+						const { shape, same, changes, collide } = made;
+						return { index, shape, same, changes, collide };
+					}),
+				};
 			},
 
 			/**
@@ -3817,7 +3913,7 @@ function undoBody(
 				kind: "restore",
 				index,
 				...next,
-				tree: encodeTree(undo.tree, indexOf),
+				tree: encodeTree(undo.tree, indexOf, packPieces),
 				...(repoint.length ? { repoint } : {}),
 				...(links.length ? { links } : {}),
 			};
@@ -3846,7 +3942,7 @@ function undoBody(
 				kind: "arrange",
 				// An instance of the place it is against, as every change names one.
 				index: puts.flat().find((n) => n >= 0) ?? 0,
-				makes: undo.makes.map((tree) => encodeTree(tree, indexOf)),
+				makes: undo.makes.map((tree) => encodeTree(tree, indexOf, packPieces)),
 				puts,
 				removes,
 				...(repoint.length ? { repoint } : {}),
@@ -3866,7 +3962,9 @@ function arrangeFrom(
 	const { makes: trees, puts, removes, repoint } = body;
 	if (!Array.isArray(trees) || !Array.isArray(puts) || !Array.isArray(removes))
 		throw new Error("what is made, put and taken out");
-	const makes = trees.map((tree) => decodeTree(tree, (index) => ({ outside: refOf(index) })));
+	const makes = trees.map((tree) =>
+		decodeTree(tree, (index) => ({ outside: refOf(index) }), unpackPieces),
+	);
 	const one = (index: unknown): InstanceRef | Made =>
 		typeof index === "number" && index < 0 ? { made: -1 - index } : refOf(index);
 	return {

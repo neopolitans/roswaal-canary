@@ -234,6 +234,7 @@ import {
 	primaryOf,
 	type RowSelection,
 } from "./placeSelection.js";
+import { FORGET, type ShapesMake, shapesChange, shapesLabel, shapesStep } from "./placeShapes.js";
 import { requestTile, type TileMade, tileChange, tileLabel } from "./placeTile.js";
 import { isMac, readPreferences } from "./preferences.js";
 import {
@@ -1822,6 +1823,69 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	};
 
 	/**
+	 * Shapes drawn in the 3D view made, or made again in place of others, once
+	 * editing is on: one change and one step to undo, their Models picked
+	 * (placeShapes.ts). Answers whether it was.
+	 */
+	const makeShapes = async (made: ShapesMake, read: Loaded): Promise<boolean> => {
+		if (!(await begin())) return false;
+		setRefusal(null);
+		const label = shapesLabel(made);
+		const body = shapesChange(made, read.outline);
+		try {
+			await queueTreeChange(historyKey(), read.stamp, async (against) => {
+				const answer = await api.placeChange(against, body);
+				writtenStamps.add(answer.stamp);
+				treeChanges.add(answer.stamp);
+				return {
+					stamp: answer.stamp,
+					step: shapesStep(answer, body, label),
+					after: () => {
+						show(answer, [madeBy(body, answer)]);
+						const picked = answer.shapes ?? [];
+						pickRows(picked, answer);
+						const last = picked.at(-1);
+						if (last !== undefined) onInspect(targetIn(answer, last), false);
+						onChanged?.(answer.stamp);
+					},
+				};
+			});
+			return true;
+		} catch (err) {
+			// Said over the view, where they were drawn.
+			showToast({ title: "Nothing was made", detail: refusalText(err), tone: "warn" });
+			return false;
+		}
+	};
+
+	/** The shape the Model at `index` was made from forgotten, its parts left: an attribute taken off it. */
+	const forgetShape = async (index: number, read: Loaded): Promise<boolean> => {
+		if (!(await begin())) return false;
+		setRefusal(null);
+		const name = read.outline.nodes[index][1];
+		try {
+			await queueChange(historyKey(), {
+				at: read.stamp,
+				send: async (against) => {
+					const answer = await api.placeAttribute(against, index, FORGET);
+					writtenStamps.add(answer.stamp);
+					return {
+						stamp: answer.stamp,
+						step: answer.undo
+							? { kind: "property", index, ...answer.undo, label: `Forget ${name}’s shape` }
+							: null,
+						after: () => onChanged?.(answer.stamp),
+					};
+				},
+			});
+			return true;
+		} catch (err) {
+			showToast({ title: "The shape was not forgotten", detail: refusalText(err), tone: "warn" });
+			return false;
+		}
+	};
+
+	/**
 	 * What is in, or above, `items` picked in their place, from Hierarchy in
 	 * either menu (hierarchySelect.ts). Nothing is changed, so nothing is
 	 * asked, and there is no step to undo.
@@ -1899,6 +1963,11 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			request.done?.(false);
 			return true;
 		}
+		if (request.action === "shapes") {
+			const made = request.shapes && makeShapes(request.shapes, held);
+			void made?.then((was) => request.done?.(was));
+			return true;
+		}
 		const items = request.indexes.filter((i) => held.outline.nodes[i] !== undefined);
 		if (items.length === 0) {
 			request.done?.(false);
@@ -1918,6 +1987,10 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		}
 		if (request.action === "tile") {
 			if (request.tile) void tile(request.tile, held).then((made) => request.done?.(made));
+			return true;
+		}
+		if (request.action === "forgetShape") {
+			void forgetShape(items[0], held).then((was) => request.done?.(was));
 			return true;
 		}
 		if (request.action === "duplicate" || request.action === "duplicateInPlace") {
@@ -3417,6 +3490,8 @@ function changeLabel(
 			return `Duplicate ${name}`;
 		case "tile":
 			return `Tile ${name}`;
+		case "shapes":
+			return shapesLabel(body);
 		case "group":
 		case "ungroup":
 			return groupLabel(

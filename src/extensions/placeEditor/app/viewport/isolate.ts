@@ -116,6 +116,8 @@ export class Isolation {
 	roots: number[];
 	/** Every row shown. */
 	ids: ReadonlySet<number>;
+	/** Begun with nothing of the place in it. */
+	readonly bare: boolean;
 	/** What only a scene of them alone says: see `needsModelScene`. */
 	extras: ModelExtras = {};
 	/** The last numbering followed for certain, and the roots by it. */
@@ -125,8 +127,10 @@ export class Isolation {
 	/** The names of roots deleted while others stayed: one put back by an undo is shown again. */
 	private lost: string[] = [];
 
+	/** `items` none: nothing of the place, for the shapes drawn before they are made to be seen alone. */
 	constructor(nodes: Nodes, items: readonly number[]) {
 		this.nodes = nodes;
+		this.bare = items.length === 0;
 		this.roots = modelRoots(nodes, items);
 		this.sure = { nodes, roots: this.roots };
 		this.ids = rowsWithin(nodes, this.roots);
@@ -164,7 +168,7 @@ export class Isolation {
 		const ids = rowsWithin(nodes, roots);
 		const same = ids.size === this.ids.size && [...ids].every((id) => this.ids.has(id));
 		this.ids = ids;
-		return roots.length === 0 ? "gone" : same ? "same" : "other";
+		return roots.length === 0 && !this.bare ? "gone" : same ? "same" : "other";
 	}
 
 	/** Whether another word on where they went could change what is shown. */
@@ -176,6 +180,7 @@ export class Isolation {
 	name(): string {
 		const { nodes } = this;
 		const tops = modelRoots(nodes, this.roots);
+		if (tops.length === 0) return "Shapes";
 		return tops.length === 1 ? nodes[tops[0]][1] : `${tops.length} instances`;
 	}
 
@@ -191,6 +196,7 @@ export class Isolation {
 
 	/** Whether the host is to be asked for the scene of them alone as well. */
 	asks(scene: PlaceScene, workspace: number): boolean {
+		if (this.roots.length === 0) return false;
 		return !this.inWorkspace(workspace) || needsModelScene(scene, this.ids);
 	}
 }

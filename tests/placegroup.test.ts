@@ -111,6 +111,7 @@ function asRefs(undo: InstanceChange<RbxInstance>): InstanceChange {
 		})),
 		removes: undo.removes.map((inst) => inst.ref!),
 		repoint: undo.repoint?.map((r) => ({ ...r, holder: r.holder.ref! })),
+		inPlaceOf: undefined,
 	};
 }
 

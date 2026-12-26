@@ -15,6 +15,7 @@ import { fields, query, type RouteRequest, text } from "../../../server/request.
 import type { RobloxAccount } from "../../../server/roblox/signin.js";
 import type { LoadedPlace } from "../../../server/routes.js";
 import type { ExtensionContext } from "../../server.js";
+import { modelScene } from "../core/isolate.js";
 import { readLighting } from "../core/lighting.js";
 import { type PlaceScene, SCENE_KINDS } from "../core/scene.js";
 import { type TerrainChunks, terrainChunks, terrainRayHit } from "../core/terrainRay.js";
@@ -82,19 +83,22 @@ export const PLACE_EDITS = [
 ] as const;
 
 /**
+ * Each kind's rows as they stand: sent as binary (`src/core/wire.ts`), and
+ * still the scene's own here, which is kept for the next change.
+ */
+function encode(from: PlaceScene["kinds"]) {
+	const out: Record<string, { data: Float32Array; count: number }> = {};
+	for (const k of SCENE_KINDS) out[k] = { data: from[k].data, count: from[k].count };
+	return out;
+}
+
+/**
  * What `GET /place/scene` answers for `loaded`, to a viewer holding the
  * scene of the version `since` names. `patched` says whether it is that
  * scene's changes under the same outline, so the viewer needs no other.
  */
 function sceneAnswer(scenes: PlaceScenes, loaded: LoadedPlace, since: string) {
 	const { scene, patch, tree } = scenes.answer(loaded, since);
-	// Each kind's rows as they stand: sent as binary (`src/core/wire.ts`), and
-	// still the scene's own here, which is kept for the next change.
-	const encode = (from: PlaceScene["kinds"]) => {
-		const out: Record<string, { data: Float32Array; count: number }> = {};
-		for (const k of SCENE_KINDS) out[k] = { data: from[k].data, count: from[k].count };
-		return out;
-	};
 	if (patch) {
 		return {
 			patched: true,
@@ -237,6 +241,35 @@ export function placeEditorRoutes(
 			if (query(req, "stamp") !== loaded.stamp)
 				throw new HttpError(409, "The place file has changed. Reload it.");
 			return sceneAnswer(scenes, loaded, text(req.query?.since) ?? "").answer;
+		},
+
+		/**
+		 * The scene of the instances at `indexes` alone, from anywhere in the
+		 * place, as the model file `POST /place/model` makes of them would be
+		 * drawn (`../core/isolate.ts`), each by its own number. Read only: a
+		 * POST for the length of its list. A 409 when the place has changed
+		 * since `stamp`.
+		 */
+		"POST /place/scene/only": async (req) => {
+			const { stamp, indexes } = fields<{ stamp: string; indexes: unknown }>(req);
+			const project = ctx.project();
+			const file = await findPlaceFile(project.root, project.config);
+			if (!file) throw new HttpError(404, "The project has no place file.");
+			const loaded = await ctx.loadPlace(project, file);
+			if (stamp !== loaded.stamp)
+				throw new HttpError(409, "The place file has changed. Reload it.");
+			const picked = (Array.isArray(indexes) ? indexes : []).map((index) => {
+				const inst = typeof index === "number" ? loaded.order[index] : undefined;
+				if (!inst) throw new HttpError(404, `No instance ${index} in the place.`);
+				return inst;
+			});
+			const scene = modelScene(picked, (inst) => loaded.index.get(inst));
+			return {
+				...scene,
+				kinds: encode(scene.kinds),
+				translucent: encode(scene.translucent),
+				...(scene.ghosts ? { ghosts: encode(scene.ghosts) } : {}),
+			};
 		},
 
 		/**

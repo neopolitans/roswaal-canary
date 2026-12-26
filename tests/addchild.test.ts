@@ -210,7 +210,8 @@ describe("a row's menu", () => {
 			"Group",
 			"Group as Folder",
 			"Insert model…",
-			"Save as model…",
+			"Isolate",
+			"Save as RBXM…",
 			"Copy as JSON",
 			"Delete",
 		]);
@@ -224,7 +225,8 @@ describe("a row's menu", () => {
 			"Group",
 			"Group as Folder",
 			"Insert model…",
-			"Save as model…",
+			"Isolate",
+			"Save as RBXM…",
 			"Copy as JSON",
 			"Delete",
 		]);

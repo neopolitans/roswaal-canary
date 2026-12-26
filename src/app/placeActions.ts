@@ -2,7 +2,7 @@
  * What is done to instances picked in the place, from DataModel's row
  * menu or the 3D view's: the menus share these entries and these actions.
  *
- * Copy as JSON and Save as model need only the place's version and the
+ * Copy as JSON and Save as RBXM need only the place's version and the
  * instances' numbers, so either menu runs them itself. Delete, Duplicate, the
  * Groups, Hierarchy's and Properties are the tree's: it asks before a
  * deletion, sends a change through the queue as one step to undo, holds what

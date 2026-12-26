@@ -145,7 +145,14 @@ import {
 } from "./placeActions.js";
 import { deleteInstances, deleteKey, deletePlan, sendInOrder } from "./placeDelete.js";
 import { ABOVE, type Above, duplicateLabel, duplicateTops, sendCopies } from "./placeDuplicate.js";
-import { followTrees, madeAfterAll, type TreeChangeMade } from "./placeFollow.js";
+import {
+	followTrees,
+	madeAfterAll,
+	noteFollowed,
+	renumber,
+	rowsMade,
+	type TreeChangeMade,
+} from "./placeFollow.js";
 import {
 	type GroupAction,
 	groupChange,
@@ -173,6 +180,7 @@ import {
 	setPlaceStepper,
 	undoKey,
 } from "./placeHistory.js";
+import { requestIsolate } from "./placeIsolate.js";
 import {
 	type ManyWrite,
 	MIXED,
@@ -435,72 +443,6 @@ const READ_ONLY =
 
 /** Said on an undo or redo while Enable Place Editing is off. */
 const TURN_ON = "Turn on Enable Place Editing in Settings › Editing places to change the place.";
-
-/** Each node's path, names from the service down, as one key. */
-function pathKeys(nodes: readonly [number, string, number, number][]): string[] {
-	const keys: string[] = [];
-	nodes.forEach(([, name, parent], i) => {
-		keys[i] = parent < 0 ? name : `${keys[parent]}\0${name}`;
-	});
-	return keys;
-}
-
-/**
- * Indices in an old outline, as the same instances' in a new one: by path,
- * and through a rename, so what was open stays open and the selection stays
- * on what was selected though a new name sorts it elsewhere.
- *
- * Siblings of one name are told apart by their order among themselves: by
- * path alone, an edit to the second "Part" in a folder moved the selection to
- * the first (the author, 16 Dec 2026). An edit that leaves every name and
- * parent where it was, as a property's does, leaves every index as it was.
- */
-export function renumber(
-	before: readonly [number, string, number, number][],
-	after: readonly [number, string, number, number][],
-	rename: { from: string[]; to: string[] } | undefined,
-): (index: number) => number | undefined {
-	if (!rename && sameTree(before, after))
-		return (index) => (index >= 0 && index < after.length ? index : undefined);
-	const old = pathKeys(before);
-	const oldNth = nthKeys(old);
-	const first = new Map<string, number>();
-	const now = new Map<string, number>();
-	const afterKeys = pathKeys(after);
-	nthKeys(afterKeys).forEach((key, i) => {
-		now.set(key, i);
-		if (!first.has(afterKeys[i])) first.set(afterKeys[i], i);
-	});
-	const from = rename?.from.join("\0");
-	const to = rename?.to.join("\0");
-	return (index) => {
-		const key = old[index];
-		if (key === undefined) return undefined;
-		if (from !== undefined && to !== undefined && (key === from || key.startsWith(`${from}\0`)))
-			return first.get(to + key.slice(from.length));
-		return now.get(oldNth[index]) ?? first.get(key);
-	};
-}
-
-/** Whether two outlines hold the same names under the same parents, in the same order. */
-function sameTree(
-	a: readonly [number, string, number, number][],
-	b: readonly [number, string, number, number][],
-): boolean {
-	if (a.length !== b.length) return false;
-	for (let i = 0; i < a.length; i++) if (a[i][1] !== b[i][1] || a[i][2] !== b[i][2]) return false;
-	return true;
-}
-
-/** Each path key with how many came before it: the second "Part" in a folder is `…Part#1`. */
-function nthKeys(keys: readonly string[]): string[] {
-	const seen = new Map<string, number>();
-	return keys.map((key) => {
-		const n = seen.get(key) ?? 0;
-		seen.set(key, n + 1);
-		return `${key}\0#${n}`;
-	});
-}
 
 /** An instance the Properties panel is showing, by the version of the place it is in. */
 export interface PlaceTarget {
@@ -783,6 +725,13 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				const map =
 					(changes && followTrees(previous.outline.nodes, changes)) ??
 					renumber(previous.outline.nodes, answer.outline.nodes, renamedAt.get(answer.stamp));
+				// And for what else holds rows of it: what the 3D view isolates.
+				noteFollowed({
+					before: previous.outline.nodes,
+					after: answer.outline.nodes,
+					to: map,
+					made: rowsMade(changes ?? []),
+				});
 				const each = (set: ReadonlySet<number>) =>
 					new Set([...set].map(map).filter((i): i is number => i !== undefined));
 				setOpen(each);
@@ -2277,7 +2226,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								<button
 									type="button"
 									className="tb icon-only place-more-button"
-									title="Add a child, insert or save a model, copy as JSON, rename, duplicate, group, delete"
+									title="Add a child, insert or save a model, isolate, copy as JSON, rename, duplicate, group, delete"
 									aria-label={`More for ${name}`}
 									onClick={(e) => {
 										e.stopPropagation();
@@ -2361,6 +2310,11 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								if (requestTile({ stamp: place.stamp, items: many }) === "waiting")
 									props.onOpenPlace?.();
 							},
+							// Alone in the 3D view, opened for it where it is not.
+							isolate: () => {
+								if (requestIsolate({ stamp: place.stamp, items: many }) === "waiting")
+									props.onOpenPlace?.();
+							},
 							delete: () => void remove(many, place.stamp),
 							// Not in a row's menu: a double-click does it.
 							properties: () => reveal(i, true),
@@ -2370,12 +2324,12 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							selectAncestors: () => selectFrom("selectAncestors", many, place),
 						};
 						const entryOf = (action: RowMenuEntry["action"]) => ({
-							// Pinning, picking, saving and copying change nothing, so they are there with editing off.
+							// Pinning, picking, isolating, saving and copying change nothing, so they are there with editing off.
 							...(action === "pin" || action === "copyJson"
 								? {}
 								: isHierarchyAction(action)
 									? off(hierarchyProblem(nodes!, many, action))
-									: action === "save"
+									: action === "save" || action === "isolate"
 										? fixed
 											? { disabled: true, title: "A service is not a model" }
 											: {}

@@ -18,6 +18,7 @@ import {
 	GROUP_ENTRY,
 	GROUP_FOLDER_ENTRY,
 	HIERARCHY_ENTRY,
+	ISOLATE_ENTRY,
 	RENAME_ENTRY,
 	SAVE_MODEL_ENTRY,
 	UNGROUP_ENTRY,
@@ -103,8 +104,9 @@ describe("what the menu is for", () => {
 			"Group",
 			"Group as Folder",
 			"Ungroup",
+			"Isolate",
+			"Save as RBXM…",
 			"Copy as JSON",
-			"Save as model…",
 			"Delete",
 		]);
 		const row = rowMenu(false, true).flat();
@@ -117,6 +119,7 @@ describe("what the menu is for", () => {
 			GROUP_ENTRY,
 			GROUP_FOLDER_ENTRY,
 			UNGROUP_ENTRY,
+			ISOLATE_ENTRY,
 			COPY_JSON_ENTRY,
 			SAVE_MODEL_ENTRY,
 			DELETE_ENTRY,

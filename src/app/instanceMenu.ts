@@ -18,6 +18,7 @@ export type InstanceAction =
 	| "groupFolder"
 	| "ungroup"
 	| "copyJson"
+	| "isolate"
 	| "save"
 	| "delete"
 	| HierarchyAction;
@@ -149,12 +150,19 @@ export const COPY_JSON_ENTRY: InstanceActionEntry = {
 	action: "copyJson",
 	title: "Copy it as JSON, to paste into another place",
 };
+/** The picked instances alone in the 3D view, as their .rbxm would hold them: see `placeIsolate.ts`. */
+export const ISOLATE_ENTRY: InstanceActionEntry = {
+	label: "Isolate",
+	icon: "isolate",
+	action: "isolate",
+	title: "Show only this, on a grid (/)",
+};
 /** The picked instances as a .rbxm, downloaded. */
 export const SAVE_MODEL_ENTRY: InstanceActionEntry = {
-	label: "Save as model…",
+	label: "Save as RBXM…",
 	icon: "save",
 	action: "save",
-	title: "Save it, and everything in it, as a .rbxm file",
+	title: "Save it, and everything in it, as a model file (.rbxm)",
 };
 export const DELETE_ENTRY: InstanceActionEntry = {
 	label: "Delete",
@@ -176,7 +184,7 @@ export function viewMenu(
 		one ? [PROPERTIES_ENTRY, RENAME_ENTRY] : [PROPERTIES_ENTRY],
 		[DUPLICATE_ENTRY, DUPLICATE_IN_PLACE_ENTRY, TILE_ENTRY],
 		[HIERARCHY_ENTRY, ...groupEntries(ungroups)],
-		[COPY_JSON_ENTRY, SAVE_MODEL_ENTRY],
+		[ISOLATE_ENTRY, SAVE_MODEL_ENTRY, COPY_JSON_ENTRY],
 		[DELETE_ENTRY],
 	];
 }

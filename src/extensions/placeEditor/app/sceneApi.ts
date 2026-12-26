@@ -5,6 +5,7 @@
  */
 
 import { apiRequest } from "../../../app/api.js";
+import { isolateLight } from "../core/isolate.js";
 import type { LightingParams } from "../core/lighting.js";
 import { type PlaceScene, SCENE_KINDS } from "../core/scene.js";
 import { applyScenePatch, type ScenePatch } from "../core/sceneDiff.js";
@@ -56,6 +57,18 @@ export async function placeScene(
 		}`,
 	);
 	return sceneOf(wire, since);
+}
+
+/** The scene of the instances at `indexes` alone, as their model file would be drawn (`../core/isolate.ts`). */
+export async function placeSceneOnly(
+	stamp: string,
+	indexes: readonly number[],
+): Promise<PlaceScene> {
+	const wire = await apiRequest<Omit<SceneAnswer, "lighting">>("/api/place/scene/only", {
+		method: "POST",
+		body: JSON.stringify({ stamp, indexes }),
+	});
+	return sceneOf({ ...wire, lighting: isolateLight() });
 }
 
 /**

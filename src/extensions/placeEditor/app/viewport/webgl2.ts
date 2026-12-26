@@ -45,6 +45,8 @@ import {
 import { type TerrainBlock, terrainRow } from "../../core/terrainScene.js";
 import { WATER_VERTEX, type WaterBlock, type WaterLook } from "../../core/terrainWater.js";
 import { ADORN_GLSL_FRAGMENT, ADORN_GLSL_VERTEX, adornDraws, adornMesh } from "./adornments.js";
+import { GRID_VS_GLSL, type GridLook, gridFsGlsl, MARK_VS_GLSL, markFsGlsl } from "./alignGrid.js";
+import { GridGl } from "./alignGridGl.js";
 import {
 	AA_GLSL,
 	AA_VS,
@@ -5704,6 +5706,36 @@ export class WebGl2View implements ViewRenderer {
 		}
 	}
 
+	/** Isolate's grid, and what draws it, made the first time one is given: see alignGrid.ts. */
+	private grid: GridLook | null = null;
+	private gridGl: GridGl | null = null;
+	private gridPlane: Program | null = null;
+	private gridMark: Program | null = null;
+	/** Drawn this frame, into the place's target before its composite, as the adornments are. */
+	private gridDrawn = false;
+
+	setGrid(grid: GridLook | null): void {
+		this.grid = grid;
+	}
+
+	/** The grid, against the place's depth, once its programs are linked. */
+	private drawGrid(camera: Camera): void {
+		this.gridPlane ??= this.linkSoon(GRID_VS_GLSL, gridFsGlsl(LOG_DEPTH));
+		this.gridMark ??= this.linkSoon(MARK_VS_GLSL, markFsGlsl(LOG_DEPTH));
+		const { gridPlane: plane, gridMark: mark } = this;
+		if (!this.grid || !plane || !mark) return;
+		this.gridGl ??= new GridGl(this.gl);
+		const { width, height } = this;
+		this.gridGl.draw(
+			{ plane: plane.program, mark: mark.program },
+			this.grid,
+			this.nearer,
+			this.viewProj(camera),
+			camera,
+			{ width, height, pixel: width / (this.canvas?.clientWidth || width) },
+		);
+	}
+
 	setOverlay(lines: Float32Array): void {
 		const gl = this.gl;
 		if (this.overlay) {
@@ -7713,10 +7745,12 @@ void main() {
 		// cost every one of their draws a second time. Without a composite,
 		// with the rest of what marks the place.
 		this.adornDepthDrawn = composite && this.adornDepth;
-		if (this.adornDepthDrawn) {
+		this.gridDrawn = composite && this.grid !== null;
+		if (this.adornDepthDrawn || this.gridDrawn) {
 			gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
 			gl.viewport(0, 0, this.width, this.height);
-			this.drawAdornments(camera, false);
+			if (this.gridDrawn) this.drawGrid(camera);
+			if (this.adornDepthDrawn) this.drawAdornments(camera, false);
 		}
 		// Highlight instances' mask, and Outline Silhouette's, against the place's depth before it is let go.
 		if (this.silhouette) {
@@ -8190,6 +8224,7 @@ void main() {
 	/** What marks the place, over it: its adornments, the selection, the handles, the overlay. */
 	private drawMarks(camera: Camera): void {
 		const gl = this.gl;
+		if (this.grid && !this.gridDrawn) this.drawGrid(camera);
 		if (this.adornList.length > 0)
 			this.drawAdornments(camera, this.adornDepthDrawn ? true : undefined);
 		if (this.selection) {

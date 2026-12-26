@@ -180,6 +180,9 @@ export const ICONS = {
 	plus: "M480-200V-760M200-480H760",
 	minus: "M200-480H760",
 	fit: "M160-640V-800H320M640-800H800V-640M800-320V-160H640M320-160H160V-320",
+	/* One thing alone, over its ground. */
+	isolate:
+		"M480-840L680-740V-520L480-420L280-520V-740ZM280-740L480-640L680-740M480-640V-420M160-380L80-340L480-140L880-340L800-380",
 	/*
 	 * The two side cards: a window with the card's side filled in, so the
 	 * glyph says which side as well as what. Cut by the even-odd rule.
@@ -322,6 +325,7 @@ export const STROKED: Partial<Record<string, number>> = {
 	plus: 72,
 	minus: 72,
 	fit: 72,
+	isolate: 60,
 	locate: 72,
 	vpSelect: 64,
 	selectAdd: 64,

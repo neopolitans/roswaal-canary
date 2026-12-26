@@ -95,11 +95,19 @@ export interface LineHost {
 	grid(): number | null;
 	/** A place to draw as far off as, with nothing under the hand. */
 	through(): V3 | null;
+	/** The sheet that was put there by hand to be drawn on, whatever else is there; null for none. */
+	sheet?(): Sheet | null;
 	screen(p: V3): readonly [number, number] | null;
 	/** Terrain has answered: the line has more in it. */
 	redraw(): void;
 	/** And it was ended while that was asked. */
 	ended(): void;
+}
+
+/** A flat with no edge: a place on it, and the way it faces, 1 long. */
+export interface Sheet {
+	p: Vec;
+	n: Vec;
 }
 
 /** Numbers a queued sample has: its place on the page, its pressure, its lean and when. */
@@ -133,6 +141,102 @@ export interface Drawn {
 const named = (i: number, j: number, k: number) =>
 	Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791);
 
+/** What a line is drawn with, as far as where it goes depends on it. */
+export interface Drawer {
+	brush: Brush;
+	/** The brush at the size it is drawn. */
+	style: PathStyle;
+	follow: Follow;
+}
+
+/** Where a line begins, and what it goes on: see `begun`. */
+export interface Begun {
+	/** Where its middle is, off what it lies on by its own thickness. */
+	at: Vec;
+	/** What it is on, and follows; null in the air. */
+	on: Hit | null;
+	/** What it hangs from, or will: where a line for the air begins on something. */
+	tied: Vec | null;
+	/** Its sheet in the air, and the one the brush faces along. */
+	sheet: Vec;
+	face: Vec;
+	/** It hangs from what is there. */
+	hangs: boolean;
+	/** It keeps to a sheet put there by hand. */
+	put: boolean;
+	floor: number | null;
+}
+
+/** How a sheet there is seen: facing the eye. */
+const facing = ({ p, n }: Sheet, eye: V3): Vec => (dot(sub(eye, p), n) < 0 ? scaled(n, -1) : n);
+
+/**
+ * Where a line begun along `dir` begins, and the sheet it is on: what the
+ * line itself asks (`Drawing.place`), and the grid that shows it before
+ * there is one. `met`: what the ray meets first. Null where a sheet put there
+ * by hand is not seen along it.
+ */
+export function begun(
+	host: LineHost,
+	{ brush, style, follow }: Drawer,
+	{ eye, back, dir, met }: { eye: V3; back: V3; dir: V3; met: Hit | null },
+): Begun | null {
+	const put = host.sheet?.() ?? null;
+	if (put) {
+		const at = onPlane(eye, dir, put.p, put.n);
+		const n = facing(put, eye);
+		const none = { on: null, tied: null, hangs: false, floor: null };
+		return at && { ...none, at, sheet: n, face: n, put: true };
+	}
+	const { dist } = host.look();
+	const grid = host.grid();
+	const floor =
+		grid !== null && takesFloor(brush, follow) && beginsOnFloor(eye, dir, grid, dist, met)
+			? grid
+			: null;
+	const on =
+		floor === null ? met : onFloor({ eye, dir, y: floor, dist }, met, null, follow === "on");
+	const facesYou: Vec = [back[0], back[1], back[2]];
+	const own = { floor, put: false };
+	if (follow === "auto" && isForAir(brush)) {
+		const tied = on && add(add(eye, dir, on.t), unit(on.normal), TIED);
+		const free = tied ? { at: tied, sheet: facesYou } : inAir(host, eye, dir, lieOff(style));
+		const upon = free.sheet[1] !== 1 && hangsDown(style) ? upright(back) : free.sheet;
+		return { ...own, at: free.at, on: null, tied, sheet: upon, face: upon, hangs: true };
+	}
+	if (on) {
+		const n = unit(on.normal);
+		const at = add(add(eye, dir, on.t), n, lieOff(style));
+		return { ...own, at, on, tied: null, sheet: facesYou, face: n, hangs: false };
+	}
+	const free = inAir(host, eye, dir, lieOff(style));
+	return { ...own, ...free, on: null, tied: null, face: unit(back), hangs: false };
+}
+
+/** Where a line with nothing under it begins, and the way the sheet it is drawn on faces. `off`: how far over a floor its middle is. */
+function inAir(host: LineHost, eye: V3, dir: V3, off: number): { at: Vec; sheet: Vec } {
+	const { target, pitch, back, dist } = host.look();
+	const flat = (through: V3) => {
+		const at = onPlane(eye, dir, through, [0, 1, 0]);
+		return at && { at, sheet: [0, 1, 0] as Vec };
+	};
+	const sheet: Vec = [back[0], back[1], back[2]];
+	const grid = host.grid();
+	if (grid !== null && pitch > STEEP) {
+		const on = flat([0, grid + off, 0]);
+		if (on) return on;
+	}
+	const near = host.through();
+	const far = near ? -dot(sub(near, eye), back) : 0;
+	const through = near && far > dist * 0.1 && far < dist * 4 ? near : target;
+	return (
+		(pitch > STEEP ? flat(through) : null) ?? {
+			at: onPlane(eye, dir, through, back) ?? [through[0], through[1], through[2]],
+			sheet,
+		}
+	);
+}
+
 export class Drawing extends Held {
 	private low = 2;
 	private high = -1;
@@ -146,7 +250,9 @@ export class Drawing extends Held {
 	/** Where it is, how the face there looked, and the sheet it is drawn on in the air. */
 	private at: Vec | null = null;
 	/** The brush is for the air. */
-	private readonly hangs: boolean;
+	private hangs: boolean;
+	/** It keeps to a sheet put there by hand. */
+	private put = false;
 	private seed: number | null = null;
 	private faced: V3 = [0, 0, 1];
 	private sheet: Vec = [0, 0, 1];
@@ -271,6 +377,14 @@ export class Drawing extends Held {
 		};
 	}
 
+	/** The flat the hand is on now: that of the face it follows, or its own in the air. Null before it is on any. */
+	get sheetNow(): (Sheet & { on: boolean }) | null {
+		const { at, on, air, off, sheet } = this;
+		if (!at) return null;
+		const n = unit(this.faced);
+		return on && !air ? { p: add(at, n, -off), n, on: true } : { p: at, n: sheet, on: false };
+	}
+
 	/** It is for the air, and on a sheet before the camera, not the level one it has from above with nothing there. */
 	private get airs(): boolean {
 		return this.hangs && this.sheet[1] !== 1;
@@ -361,10 +475,11 @@ export class Drawing extends Held {
 		const dir = rays[n - 1];
 		const from: V3 = [...eye];
 		const facing: V3 = [...back];
-		const met = this.follow === "off" ? null : host.ground(from, dir);
+		const free = this.follow === "off" || this.put || !!(!this.at && host.sheet?.());
+		const met = free ? null : host.ground(from, dir);
 		const long = length(dir);
 		const asked =
-			this.follow === "off" || (this.at && !this.on && !this.hangs)
+			free || (this.at && !this.on && !this.hangs)
 				? null
 				: host.terrain(from, unit(dir), met ? met.t * long : GROUND_REACH);
 		if (!asked) {
@@ -395,31 +510,25 @@ export class Drawing extends Held {
 		const n = rays.length;
 		const last = rays[n - 1];
 		const depth = (p: V3) => -dot(sub(p, eye), back);
-		const grid = this.host.grid();
-		if (grid !== null && !this.at && takesFloor(this.drawn.brush, this.follow))
-			if (beginsOnFloor(eye, last, grid, this.reach, met)) this.floor = grid;
+		if (!this.at) {
+			const { brush } = this.drawn;
+			const { style, follow, host } = this;
+			const how = { eye, back, dir: last, met };
+			const first = begun(host, { brush, style, follow }, how);
+			// Not on the sheet it is to keep to yet.
+			if (!first) return;
+			const { on, sheet, face, hangs, put, floor } = first;
+			Object.assign(this, { on: on !== null, sheet, face, hangs, put, floor });
+			this.faced = face;
+			this.at = first.at;
+			this.reach = Math.max(0.05, Math.abs(depth(this.at)));
+		}
 		const { floor, reach: dist } = this;
 		const floored = (dir: V3, on: Hit | null) =>
 			floor === null
 				? on
 				: onFloor({ eye, dir, y: floor, dist }, on, this.at, this.follow === "on");
 		met = floored(last, met);
-		if (!this.at && this.hangs) {
-			const at = met && add(add(eye, last, met.t), unit(met.normal), TIED);
-			this.sheet = [back[0], back[1], back[2]];
-			this.at = at ?? this.sheetAt(eye, rays[0]);
-			if (this.airs && hangsDown(this.style)) this.sheet = upright(back);
-			this.face = this.sheet;
-			this.reach = Math.max(0.05, Math.abs(depth(this.at)));
-		}
-		if (!this.at) {
-			this.on = met !== null && !this.hangs;
-			this.sheet = [back[0], back[1], back[2]];
-			this.face = unit(met ? met.normal : back);
-			this.faced = this.face;
-			this.at = met ? this.onto(eye, last, met) : this.sheetAt(eye, rays[0]);
-			this.reach = Math.max(0.05, Math.abs(depth(this.at)));
-		}
 		const was = this.at;
 		const goes =
 			this.on &&
@@ -514,28 +623,6 @@ export class Drawing extends Held {
 
 	private onto(eye: V3, dir: V3, hit: Hit): Vec {
 		return add(add(eye, dir, hit.t), unit(hit.normal), this.off);
-	}
-
-	/** Where a line with nothing under it begins, and the sheet it is drawn on: `sheet`, the way that faces. */
-	private sheetAt(eye: V3, dir: V3): Vec {
-		const { target, pitch, back, dist } = this.host.look();
-		const flat = (through: V3): Vec | null => {
-			const on = onPlane(eye, dir, through, [0, 1, 0]);
-			if (on) this.sheet = [0, 1, 0];
-			return on;
-		};
-		const grid = this.host.grid();
-		if (grid !== null && pitch > STEEP) {
-			const on = flat([0, grid + this.off, 0]);
-			if (on) return on;
-		}
-		const near = this.host.through();
-		const far = near ? -dot(sub(near, eye), back) : 0;
-		const through = near && far > dist * 0.1 && far < dist * 4 ? near : target;
-		return (
-			(pitch > STEEP ? flat(through) : null) ??
-			onPlane(eye, dir, through, back) ?? [through[0], through[1], through[2]]
-		);
 	}
 
 	/** Terrain as the hand has met it: flat round each place that was on it. */
@@ -674,7 +761,7 @@ export class Drawing extends Held {
 	/** `f` with none of it under the floor, unless it is to be drawn in the air whatever is there. */
 	private stands(f: PathShape): PathShape {
 		const grid = this.host.grid();
-		return grid === null || this.follow === "off" ? f : stood(f, grid);
+		return grid === null || this.put || this.follow === "off" ? f : stood(f, grid);
 	}
 }
 

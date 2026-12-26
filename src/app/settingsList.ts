@@ -721,6 +721,39 @@ export const DOCS_PAGE = {
 	],
 } as const satisfies ListedPage;
 
+export const EXPERIMENTAL = {
+	id: "experimental",
+	note: "New, and still changing.",
+	groups: [
+		{
+			title: "Places",
+			settings: {
+				roswaalObjects: {
+					title: "Roswaal objects",
+					help: "Roswaal's own effects, such as SSREffect. Off, they show as Folders.",
+					words: ["effects", "weather", "clouds", "reflections"],
+				},
+				sketchbookEffect: {
+					title: "Sketchbook effect",
+					help: "Draws a place's SketchbookEffect. Needs Roswaal objects.",
+					words: ["drawing", "paper", "painterly", "cartoon", "style"],
+				},
+				capture: {
+					title: "Capture",
+					help: "Take pictures and videos of your place.",
+					asked: "Capture pictures and videos",
+					words: ["screenshot", "record", "camera", "photo"],
+				},
+				previewGlobalWind: {
+					title: "Preview GlobalWind",
+					help: "Moves clouds and grass with Workspace.GlobalWind.",
+					words: ["wind", "clouds", "grass"],
+				},
+			},
+		},
+	],
+} as const satisfies ListedPage;
+
 /** The editor's own pages that are drawn from here, in Settings' order. */
 export const LISTED: readonly ListedPage[] = [
 	COMPILING,
@@ -731,6 +764,7 @@ export const LISTED: readonly ListedPage[] = [
 	EDITING,
 	THEMES,
 	DOCS_PAGE,
+	EXPERIMENTAL,
 ];
 
 /** The setting that `id` comes under, for while it is not drawn itself. */

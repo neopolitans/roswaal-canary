@@ -96,6 +96,7 @@ import {
 	COMPILING,
 	DOCS_PAGE,
 	EDITING,
+	EXPERIMENTAL,
 	extensionsFor,
 	type Keeper,
 	NODES,
@@ -686,44 +687,25 @@ function NodeSettings({ prefs, onPrefs }: SettingsPanelProps) {
 /** What is still being tried: a switch leaves for its own page once it is settled. */
 function ExperimentalSettings({ prefs, onPrefs }: SettingsPanelProps) {
 	return (
-		<Page id="experimental" note="New, and still changing.">
-			<Group title="Places">
-				<Row
-					label="Roswaal objects"
-					help="Roswaal's own effects, such as SSREffect. Off, they show as Folders."
-				>
-					<Toggle
-						on={prefs.roswaalObjects}
-						onChange={(on) => onPrefs({ roswaalObjects: on })}
-						label={prefs.roswaalObjects ? "On" : "Off"}
-					/>
-				</Row>
-				<Row
-					label="Sketchbook effect"
-					help="Draws a place's SketchbookEffect. Needs Roswaal objects."
-				>
-					<Toggle
-						on={prefs.sketchbookEffect && prefs.roswaalObjects}
-						onChange={(on) => onPrefs({ sketchbookEffect: on })}
-						label={prefs.sketchbookEffect && prefs.roswaalObjects ? "On" : "Off"}
-						disabled={!prefs.roswaalObjects}
-					/>
-				</Row>
-				<Row label="Capture" help="Take pictures and videos of your place.">
-					<Toggle
-						on={prefs.capture}
-						onChange={(on) => onPrefs({ capture: on })}
-						label={prefs.capture ? "On" : "Off"}
-					/>
-				</Row>
-				<Row label="Preview GlobalWind" help="Moves clouds and grass with Workspace.GlobalWind.">
-					<Toggle
-						on={prefs.previewGlobalWind}
-						onChange={(on) => onPrefs({ previewGlobalWind: on })}
-						label={prefs.previewGlobalWind ? "On" : "Off"}
-					/>
-				</Row>
-			</Group>
+		<Page id={EXPERIMENTAL.id} note={EXPERIMENTAL.note}>
+			<ListedGroups
+				page={EXPERIMENTAL}
+				controls={{
+					roswaalObjects: onOff(prefs.roswaalObjects, (roswaalObjects) =>
+						onPrefs({ roswaalObjects }),
+					),
+					sketchbookEffect: onOff(
+						prefs.sketchbookEffect && prefs.roswaalObjects,
+						(sketchbookEffect) => onPrefs({ sketchbookEffect }),
+						undefined,
+						!prefs.roswaalObjects,
+					),
+					capture: onOff(prefs.capture, (capture) => onPrefs({ capture })),
+					previewGlobalWind: onOff(prefs.previewGlobalWind, (previewGlobalWind) =>
+						onPrefs({ previewGlobalWind }),
+					),
+				}}
+			/>
 		</Page>
 	);
 }

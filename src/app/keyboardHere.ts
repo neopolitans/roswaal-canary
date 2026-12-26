@@ -61,10 +61,13 @@ export function watchKeyboard(): void {
 	show();
 }
 
-const subscribe = (on: () => void) => {
+/** Hears it change, until the returned function: for what is not drawn by React. */
+export function onKeyboardHere(on: () => void): () => void {
 	heard.add(on);
-	return () => heard.delete(on);
-};
+	return () => {
+		heard.delete(on);
+	};
+}
 /** Whether there is a keyboard, drawn again as one is first pressed. */
 export const useKeyboardHere = (): boolean =>
-	useSyncExternalStore(subscribe, keyboardHere, () => true);
+	useSyncExternalStore(onKeyboardHere, keyboardHere, () => true);

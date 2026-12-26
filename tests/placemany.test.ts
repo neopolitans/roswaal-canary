@@ -30,6 +30,7 @@ import {
 import { clickMode, clickRow, type RowSelection } from "../src/app/placeSelection.js";
 import type { PlaceInstanceInfo, PlaceProperty } from "../src/core/rbx/browse.js";
 import { ROSWAAL_CLASS_ATTRIBUTE, ROSWAAL_TAG } from "../src/core/rbx/roswaalObjects.js";
+import { clickAdds, clickReach } from "../src/extensions/placeEditor/app/viewport/tools.js";
 import { ApiSession } from "../src/server/routes.js";
 import { buildPlace, service } from "./rbxfixture.js";
 
@@ -470,12 +471,23 @@ describe("picking several in the 3D view", () => {
 
 	it("adds or takes out with Ctrl, Cmd or Shift, as Studio's viewport does", () => {
 		expect(view).toMatch(
-			/this\.reachFor\(e\.altKey, e\.ctrlKey \|\| e\.metaKey\),\n(\t+\/\/.*\n)*\t+e\.ctrlKey \|\| e\.metaKey \|\| e\.shiftKey \|\| \(e\.pointerType !== "mouse" && this\.state\.boxSelect\),/,
+			/this\.reachFor\(e\.altKey, e\.ctrlKey \|\| e\.metaKey\),\n(\t+\/\/.*\n)*\t+clickAdds\(e, this\.state\.boxSelect\),/,
 		);
+		const held = { shiftKey: false, ctrlKey: false, metaKey: false };
+		const mouse = { pointerType: "mouse", ...held };
+		expect(clickAdds(mouse)).toBe(false);
+		for (const key of ["shiftKey", "ctrlKey", "metaKey"] as const)
+			expect(clickAdds({ ...mouse, [key]: true })).toBe(true);
+		// Box is a finger's Ctrl, and no mouse's.
+		expect(clickAdds(mouse, true)).toBe(false);
+		expect(clickAdds({ pointerType: "touch", ...held }, true)).toBe(true);
 		// Shift no longer reaches the part: Alt does, and Ctrl with Alt even where Alt steps in.
-		expect(view).toMatch(
-			/private reachFor\(alt: boolean, ctrl = false\): Reach \{\n\t\tif \(alt\) return this\.options\.altClickSteps && !ctrl \? "down" : "part";\n\t\treturn "top";/,
-		);
+		expect(view).toContain("return clickReach(alt, ctrl, this.options.altClickSteps);");
+		expect([clickReach(false, true, true), clickReach(true, false, false)]).toEqual([
+			"top",
+			"part",
+		]);
+		expect([clickReach(true, false, true), clickReach(true, true, true)]).toEqual(["down", "part"]);
 		expect(view).not.toMatch(/reachFor\([^)]*shift/i);
 		// The click, the right-click's menu and the hover outline all read Ctrl or Cmd with Alt.
 		expect(view.split("this.reachFor(e.altKey, e.ctrlKey || e.metaKey)").length - 1).toBe(2);

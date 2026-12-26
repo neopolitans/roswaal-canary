@@ -14,15 +14,16 @@ import {
 	ColourPickerPanel,
 	type ColourPickerPanelProps,
 	closeOnce,
+	isStray,
 	type PickState,
 	pickedHsv,
 	pickedRgb,
 	pickStateOf,
-	placeBeside,
 	typedHex,
 } from "../src/app/ColourPicker.jsx";
 import type { Rgb } from "../src/app/colourMath.js";
 import { namedColour } from "../src/app/colourNames.js";
+import { placeBeside } from "../src/app/colourPlace.js";
 import { typedValue } from "../src/app/colourText.js";
 import { COLOUR_NODES } from "../src/app/InspectorSections.jsx";
 import { ColourEdit } from "../src/app/PickColour.jsx";
@@ -263,6 +264,25 @@ describe("where the picker opens", () => {
 		expect(placeBeside(row(200, 1000, 100), picker, view)!.top).toBe(152);
 		expect(placeBeside(row(200, 1000, 700), picker, view)!.top).toBe(700 - 8 - 510);
 		expect(placeBeside(row(200, 1000, 400), picker, view)).toBeNull();
+	});
+});
+
+describe("a press outside the picker", () => {
+	const box = { left: 100, right: 400, top: 300, bottom: 800 };
+	const by = (pointerType: string, clientX: number, clientY: number) => ({
+		pointerType,
+		clientX,
+		clientY,
+	});
+
+	it("does not shut it where a finger or a pen only missed its edge", () => {
+		for (const type of ["touch", "pen"]) {
+			expect(isStray(by(type, 90, 500), box)).toBe(true);
+			expect(isStray(by(type, 250, 275), box)).toBe(true);
+			expect(isStray(by(type, 50, 500), box)).toBe(false);
+			expect(isStray(by(type, 250, 200), box)).toBe(false);
+		}
+		expect(isStray(by("mouse", 98, 500), box)).toBe(false);
 	});
 });
 

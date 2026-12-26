@@ -456,7 +456,7 @@ export function ColourSlider({
 	const by = (n: number) => onSlide(clamp(at + n));
 	const said = useStill({ now: Math.round(at * 100), text }, held);
 	return (
-		<div className="cp-slide">
+		<div className="cp-slide" data-cp-row="">
 			<div className="cp-slide-head">
 				<span>{label}</span>
 				{children}

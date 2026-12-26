@@ -233,6 +233,13 @@
 	flex: none;
 }
 
+/* More of it below: shaded where it is cut, until it is scrolled to its end. */
+.cp > .cp-body--more {
+	background:
+		linear-gradient(var(--bg-panel) 40%, transparent) bottom / 100% 24px no-repeat local,
+		linear-gradient(transparent, rgb(0 0 0 / 22%)) bottom / 100% 8px no-repeat scroll;
+}
+
 /* -- The wheel -- */
 .cp-wheel {
 	position: relative;
@@ -673,6 +680,11 @@
 	overflow-wrap: anywhere;
 }
 
+.cp-kept > small {
+	display: block;
+	font-size: inherit;
+}
+
 .cp-kept--note {
 	color: var(--fg);
 }
@@ -928,7 +940,10 @@
 
 .cp-over-page--sheet .cp {
 	--cp-width: 100%;
-	--cp-room: min(72vh, 560px);
+	--cp-room: min(58vh, 474px);
+	--cp-wheel: 152px;
+	--cp-gap: 6px;
+	--cp-pad: 10px;
 	padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
 	border-width: 1px 0 0;
 	border-radius: 16px 16px 0 0;

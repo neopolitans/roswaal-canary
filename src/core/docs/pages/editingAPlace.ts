@@ -154,7 +154,7 @@ export function editingAPlacePage(): DocPage {
 				t: "p",
 				text:
 					"With the same setting on, an instance's menu in DataModel adds a child, renames it, " +
-					"duplicates it, groups it, deletes it, copies it as JSON, or takes a model in or out of it. Right-click it, or pick it and press its **⋯**. Drag an instance onto " +
+					"duplicates it, groups it, deletes it, copies it as JSON, takes a model in or out of it, or picks what is inside or above it. Right-click it, or pick it and press its **⋯**. Drag an instance onto " +
 					"another to move it there. The 3D view has the same menu for what is picked: see " +
 					"[Moving and picking](place-editor-moving).",
 			},
@@ -179,6 +179,16 @@ export function editingAPlacePage(): DocPage {
 						"A copy of it, or of every one picked, as one step to undo. In Workspace it goes to the nearest clear space straight above the original, within 10 studs, or else on top of it, kept to the Move snap. It has new ids, and references inside it point into it. `Ctrl` + `D`, `Cmd` + `D` on a Mac",
 					],
 					["Duplicate in place", "The same, exactly where the original is"],
+					[
+						"Hierarchy › Select Children",
+						"Picks everything directly inside the instance, or inside every one picked, in place of what was picked. All four Hierarchy entries work with editing off",
+					],
+					["Hierarchy › Select All Descendants", "Picks everything inside, at any depth"],
+					["Hierarchy › Select Parent", "Picks what it is in, or what each one picked is in"],
+					[
+						"Hierarchy › Select All Ancestors",
+						"Picks everything it is in, up to and including the service",
+					],
 					[
 						"Group",
 						"Everything picked goes in one new Model, in the nearest instance they are all in. Nothing moves in the world, and links to scripts in it follow. Workspace's own Camera cannot be grouped. One step to undo. `Ctrl` + `G`, `Cmd` + `G` on a Mac",

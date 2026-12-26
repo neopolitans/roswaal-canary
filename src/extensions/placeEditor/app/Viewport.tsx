@@ -24,9 +24,10 @@ import { PanelHead } from "../../../app/Cards.jsx";
 import { useCaptureOn } from "../../../app/captureOn.js";
 import { cx } from "../../../app/cx.js";
 import { setEffectsView } from "../../../app/effectsView.js";
+import { isHierarchyAction } from "../../../app/hierarchySelect.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
 import { type InsertAim, type InsertUnder, requestInsert } from "../../../app/insertObject.js";
-import { type InstanceAction, viewMenu } from "../../../app/instanceMenu.js";
+import { asMenuEntries, type InstanceAction, viewMenu } from "../../../app/instanceMenu.js";
 import { keyboardInset } from "../../../app/keyboardSettle.js";
 import { SIDE_SHEET } from "../../../app/MarkMenu.jsx";
 import { Menu, type MenuSheet } from "../../../app/Menu.jsx";
@@ -548,6 +549,14 @@ function PickedMenuView({
 		copyJson: () => void copyPlaceJson(stamp, indexes),
 		save: () => void saveModelFile(stamp, indexes),
 		delete: () => tree("delete"),
+		selectChildren: () => tree("selectChildren"),
+		selectDescendants: () => tree("selectDescendants"),
+		selectParent: () => tree("selectParent"),
+		selectAncestors: () => tree("selectAncestors"),
+	};
+	const entryOf = (action: InstanceAction) => {
+		const problem = isHierarchyAction(action) && controller.hierarchyProblem(items, action);
+		return { run: runs[action], ...(problem ? { disabled: true, title: problem } : {}) };
 	};
 	const under = { index: menu.under.index, stamp };
 	const insert = (className?: string) => {
@@ -578,7 +587,7 @@ function PickedMenuView({
 						},
 					]
 				: []),
-			...entries.map(({ action, ...entry }) => ({ ...entry, run: runs[action] })),
+			...asMenuEntries(entries, entryOf),
 		],
 	}));
 	const sections = [

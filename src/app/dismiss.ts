@@ -21,11 +21,15 @@ export interface DismissOptions {
 	enabled?: boolean;
 	/** Escape closes it too. For menus; a field inside may want Escape for itself. */
 	escape?: boolean;
+	/** What Escape does instead of closing it: a submenu open is shut first. */
+	onEscape?: () => void;
 	/**
 	 * Elsewhere that counts as inside: a menu portalled to the body, which
 	 * the DOM does not place under the element that opened it.
 	 */
 	also?: RefObject<Element | null>;
+	/** And a submenu of it, portalled beside it. */
+	beside?: RefObject<Element | null>;
 }
 
 /**
@@ -37,20 +41,26 @@ export interface DismissOptions {
 export function useDismiss(
 	ref: RefObject<Element | null>,
 	onClose: () => void,
-	{ enabled = true, escape = false, also }: DismissOptions = {},
+	{ enabled = true, escape = false, onEscape, also, beside }: DismissOptions = {},
 ): void {
 	const close = useRef(onClose);
 	close.current = onClose;
+	const back = useRef(onEscape);
+	back.current = onEscape;
 
 	useEffect(() => {
 		if (!enabled) return;
 		const away = (e: PointerEvent) => {
 			// A pointer event dispatched to the page always targets a Node.
 			const target = e.target as Node;
-			if (!ref.current?.contains(target) && !also?.current?.contains(target)) close.current();
+			if (![ref, also, beside].some((inside) => inside?.current?.contains(target))) close.current();
 		};
 		const key = (e: KeyboardEvent) => {
-			if (e.key === "Escape") close.current();
+			if (e.key !== "Escape") return;
+			if (!back.current) return close.current();
+			// Only that: the 3D view's own Escape lets go of what is picked, and its menu with it.
+			e.stopPropagation();
+			back.current();
 		};
 		window.addEventListener("pointerdown", away, true);
 		if (escape) window.addEventListener("keydown", key, true);
@@ -58,5 +68,5 @@ export function useDismiss(
 			window.removeEventListener("pointerdown", away, true);
 			window.removeEventListener("keydown", key, true);
 		};
-	}, [ref, enabled, escape, also]);
+	}, [ref, enabled, escape, also, beside]);
 }

@@ -18,6 +18,7 @@ import {
 	MIXED,
 	manyFields,
 	manyHeading,
+	nothingShared,
 	ownValue,
 	readInTurn,
 	setOnEvery,
@@ -490,20 +491,41 @@ describe("picking several in the 3D view", () => {
 });
 
 describe("many instances read for Properties", () => {
-	it("are read a few at a time in their order, and no further once nobody waits", async () => {
-		const items = Array.from({ length: 100 }, (_, i) => i);
+	it("are read some at a time in their order, and no further once nobody waits", async () => {
+		const items = Array.from({ length: 1000 }, (_, i) => i);
 		let [now, most, asked] = [0, 0, 0];
-		const read = async (i: number) => {
-			asked++;
-			most = Math.max(most, ++now);
+		const read = async (some: readonly number[]) => {
+			asked += some.length;
+			most = Math.max(most, (now += some.length));
 			await Promise.resolve();
-			now--;
-			return i * 2;
+			now -= some.length;
+			return some.map((i) => i * 2);
 		};
 		expect(await readInTurn(items, read, () => true)).toEqual(items.map((i) => i * 2));
 		expect(most).toBeLessThan(items.length / 2);
 		asked = 0;
 		expect(await readInTurn(items, read, () => asked === 0)).toBeNull();
 		expect(asked).toBe(most);
+	});
+
+	it("are read no further once those read share nothing, as then all of them share nothing", async () => {
+		const place = [
+			...Array.from({ length: 150 }, (_, i) => info(i, "Part", [bool("Locked", false)])),
+			info(150, "Folder", []),
+			...Array.from({ length: 5000 }, (_, i) => info(151 + i, "Part", [bool("Locked", false)])),
+		];
+		const all = place.map((_, i) => i);
+		const shared = (infos: PlaceInstanceInfo[]) =>
+			sharedRows(infos.map((one) => manyFields(one, true)));
+		const read = async (some: readonly number[]) => some.map((i) => place[i]);
+		const got = await readInTurn(all, read, () => true, nothingShared(true));
+		expect(got!.length).toBeLessThan(400);
+		expect(shared(got!)).toEqual([]);
+		expect(shared(place)).toEqual([]);
+		// With a row in common, every one is read: a value set is set on them all.
+		const parts = all.filter((i) => i !== 150);
+		const whole = await readInTurn(parts, read, () => true, nothingShared(true));
+		expect(whole).toHaveLength(parts.length);
+		expect(shared(whole!).map((row) => row.name)).toEqual(["Locked"]);
 	});
 });

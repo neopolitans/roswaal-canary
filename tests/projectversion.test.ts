@@ -358,6 +358,7 @@ const LEAVES_PROJECT = [
 	"POST /packs/export",
 	"POST /place/attribute",
 	"POST /place/instance",
+	"POST /place/instances",
 	"POST /place/json",
 	"POST /place/keep",
 	"POST /place/model",

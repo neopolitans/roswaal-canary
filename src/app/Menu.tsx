@@ -16,6 +16,10 @@
  * - **The keyboard works**: Up and Down move and wrap, Home and End jump,
  *   Enter or Space chooses, Tab leaves. Entries that cannot be chosen are
  *   passed over.
+ * - **An entry may hold a submenu**, which opens beside its row: with a mouse
+ *   as the pointer rests on it, by a click or a tap, or by Right or Enter.
+ *   Left and Escape shut it alone. In a sheet, or with room on neither side,
+ *   it takes the menu's place, under a row that goes back.
  * - **One look**, with a divider between sections that both have entries.
  *
  * `MenuSurface` is the first three on their own, for the node palette, whose
@@ -30,7 +34,9 @@ import {
 	type MouseEvent,
 	type PointerEvent,
 	type ReactNode,
+	type RefObject,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -46,9 +52,17 @@ import {
 	type MenuEntry,
 	type MenuSection,
 	nextEntry,
+	type ShownSection,
 	shownSections,
+	submenuKey,
 } from "./menuModel.js";
-import { type ButtonAnchor, type MenuAnchor, usePlacement } from "./menuPlace.js";
+import {
+	type ButtonAnchor,
+	besideRow,
+	type MenuAnchor,
+	type Point,
+	usePlacement,
+} from "./menuPlace.js";
 
 /** The edge a menu's sheet comes from: the foot, the left side, or the right. */
 export type MenuSheet = "bottom" | "side" | "end";
@@ -60,6 +74,10 @@ interface MenuSurfaceProps {
 	className?: string;
 	/** Escape closes it. Off where a field inside keeps Escape for itself. */
 	escape?: boolean;
+	/** What Escape does instead: a submenu open is shut first. */
+	onEscape?: () => void;
+	/** A submenu drawn beside it: a press there is not a press elsewhere. */
+	beside?: RefObject<Element | null>;
 	/**
 	 * Drawn as a sheet on the screen's edge rather than at `at`, over a scrim
 	 * that takes the press closing it, so nothing under it is pressed as well.
@@ -76,6 +94,8 @@ export function MenuSurface({
 	label,
 	className,
 	escape = true,
+	onEscape,
+	beside,
 	sheet,
 	onClose,
 	onKeyDown,
@@ -89,7 +109,7 @@ export function MenuSurface({
 	const scrim = useRef<HTMLDivElement>(null);
 	const hung = useMemo(() => ({ current: opener }), [opener]);
 	const also = sheet ? scrim : hung;
-	useDismiss(root, onClose, { escape, also });
+	useDismiss(root, onClose, { escape, onEscape, also, beside });
 	const place = usePlacement(root, at);
 
 	// Where focus was before the menu: read on the first render, ahead of
@@ -149,6 +169,27 @@ interface MenuProps {
 	onClose: () => void;
 }
 
+/** How long the pointer rests on an entry before its submenu opens, in milliseconds. */
+const OPENS_AFTER = 120;
+/** And how long off it before that shuts: the way to the submenu crosses other entries. */
+const SHUTS_AFTER = 300;
+
+/** What opened a submenu: the pointer resting on its entry, a click or a tap, or a key. */
+type OpenedBy = "hover" | "press" | "key";
+
+/** The submenu that is open. */
+interface OpenSubmenu {
+	/** Its entry, by `keyOf`. */
+	key: string;
+	by: OpenedBy;
+	/** Its entry's row, which it opens beside. */
+	row: HTMLElement;
+	/** In the menu's own place, not beside it. */
+	inPlace: boolean;
+}
+
+const keyOf = (entry: MenuEntry): string => entry.key ?? entry.label;
+
 export function Menu({
 	at,
 	label,
@@ -168,61 +209,309 @@ export function Menu({
 	const body = useRef<HTMLDivElement>(null);
 
 	useEffect(() => {
-		if (!focusFirst) return;
-		const entries = entriesIn(body.current);
-		const first = nextEntry(-1, entries.map(isChoosable), "ArrowDown");
-		if (first >= 0) entries[first].focus({ preventScroll: true });
+		if (focusFirst) focusFirstIn(body.current);
 	}, [focusFirst]);
 
-	const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+	const [opened, setOpened] = useState<OpenSubmenu | null>(null);
+	const submenu = useRef<HTMLDivElement>(null);
+	const holder = opened && shown.flatMap((s) => s.entries).find((e) => keyOf(e) === opened.key);
+	const inside = holder?.submenu && !holder.disabled ? shownSections(holder.submenu) : null;
+	const inPlace = inside !== null && opened?.inPlace === true;
+	/** A submenu found no room beside: the pointer resting on its entry opens none. */
+	const noRoom = useRef(false);
+	/** How far the menu was scrolled when a submenu took its place. */
+	const scrolled = useRef(0);
+
+	/** The submenu just shut that had the menu's place. */
+	const shutFrom = useRef<OpenSubmenu | null>(null);
+
+	// The submenu the resting pointer is about to open, or null to shut the one open.
+	const waiting = useRef<{ key: string | null; timer: ReturnType<typeof setTimeout> } | null>(null);
+	const stay = () => {
+		clearTimeout(waiting.current?.timer);
+		waiting.current = null;
+	};
+	useEffect(() => () => clearTimeout(waiting.current?.timer), []);
+
+	const open = (entry: MenuEntry, by: OpenedBy, row: HTMLElement) => {
+		stay();
+		scrolled.current = body.current?.scrollTop ?? 0;
+		setOpened({ key: keyOf(entry), by, row, inPlace: sheet !== undefined });
+	};
+	/** The mouse over an entry: its submenu opens, and another's shuts, once it rests. */
+	const over = (entry: MenuEntry, row: HTMLElement) => {
+		if (inPlace) return;
+		const key = entry.submenu && !entry.disabled ? keyOf(entry) : null;
+		if (key === (opened?.key ?? null)) return stay();
+		if (waiting.current && waiting.current.key === key) return;
+		stay();
+		if (key !== null && (noRoom.current || sheet)) return;
+		const timer = setTimeout(
+			() => {
+				stay();
+				if (key === null) setOpened(null);
+				else open(entry, "hover", row);
+			},
+			opened ? SHUTS_AFTER : OPENS_AFTER,
+		);
+		waiting.current = { key, timer };
+	};
+	const shut = () => {
+		stay();
+		// The row is drawn again, not the one that opened it, once the menu has its place back.
+		if (inPlace) shutFrom.current = opened;
+		else opened?.row.focus({ preventScroll: true });
+		setOpened(null);
+	};
+
+	// A submenu in the menu's place: focus goes into it, and back to its row after.
+	const by = opened?.by;
+	useLayoutEffect(() => {
+		const from = shutFrom.current;
+		shutFrom.current = null;
+		if (!inPlace && !from) return;
+		const list = body.current;
+		if (list) list.scrollTop = inPlace ? 0 : scrolled.current;
+		if (inPlace ? by === "key" : from?.by === "key") {
+			// The first entry, under the row that goes back; or the row it was opened from.
+			if (inPlace) focusFirstIn(list, 1);
+			else
+				entriesIn(list)
+					.find((row) => row.dataset.submenu === from?.key)
+					?.focus({ preventScroll: true });
+		} else list?.closest<HTMLElement>(".menu")?.focus({ preventScroll: true });
+	}, [inPlace, by]);
+
+	const onKeyDown = (e: KeyboardEvent<HTMLDivElement>, list: HTMLElement | null) => {
 		if (e.key === "Tab") {
 			onClose();
 			return;
 		}
+		const entries = entriesIn(list);
+		const from = entries.indexOf(document.activeElement as HTMLElement);
+		const named = entries[from]?.dataset.submenu;
+		const entry = shown.flatMap((s) => s.entries).find((one) => keyOf(one) === named);
+		const way = submenuKey(e.key, {
+			on: entry?.submenu !== undefined && !entry.disabled,
+			inside: inPlace || (list !== null && list === submenu.current),
+		});
+		if (way) {
+			e.preventDefault();
+			if (way === "back") shut();
+			else if (entry) open(entry, "key", entries[from]);
+			return;
+		}
 		if (!isMenuKey(e.key)) return;
 		e.preventDefault();
-		const entries = entriesIn(body.current);
-		const to = nextEntry(
-			entries.indexOf(document.activeElement as HTMLElement),
-			entries.map(isChoosable),
-			e.key,
-		);
-		if (to >= 0) entries[to].focus({ preventScroll: true });
+		const to = nextEntry(from, entries.map(isChoosable), e.key);
+		if (to < 0) return;
+		entries[to].focus({ preventScroll: true });
+		// Moved on from the row whose submenu is open beside it.
+		if (opened && !inPlace && list === body.current) {
+			stay();
+			setOpened(null);
+		}
 	};
 
 	return (
-		<MenuSurface
-			at={at}
-			label={label}
-			className={cx("menu--list", className)}
-			sheet={sheet}
-			onClose={onClose}
-			onKeyDown={onKeyDown}
-		>
-			{head}
-			<div className="menu-body" ref={body}>
-				{shown.map((section, i) => (
-					<Fragment key={section.label ?? i}>
-						{i > 0 && <div className="menu-sep" role="separator" />}
-						<div className="menu-section" role="group" aria-label={section.label}>
-							{section.label && <div className="menu-label">{section.label}</div>}
-							{section.content}
-							{section.entries.map((entry) => (
-								<Entry
-									key={entry.key ?? entry.label}
-									entry={entry}
-									gutter={gutter}
-									onClose={onClose}
-								/>
-							))}
-						</div>
-					</Fragment>
-				))}
-				{shown.length === 0 && empty && <div className="menu-empty">{empty}</div>}
-			</div>
-			{foot}
-		</MenuSurface>
+		<>
+			<MenuSurface
+				at={at}
+				label={inPlace && holder ? holder.label : label}
+				className={cx("menu--list", className)}
+				sheet={sheet}
+				onEscape={inside ? shut : undefined}
+				beside={submenu}
+				onClose={onClose}
+				onKeyDown={(e) => onKeyDown(e, body.current)}
+			>
+				{!inPlace && head}
+				<div
+					className="menu-body"
+					ref={body}
+					// Its row has moved from beside it.
+					onScroll={() => opened && !inPlace && setOpened(null)}
+				>
+					{inPlace && holder ? (
+						<>
+							<button
+								type="button"
+								role="menuitem"
+								className="menu-item menu-back"
+								aria-label={`${holder.label}, back`}
+								tabIndex={-1}
+								onClick={shut}
+							>
+								<Icon name="chevron" size={15} rotate={90} className="menu-icon" />
+								<span className="menu-text">{holder.label}</span>
+							</button>
+							<div className="menu-sep" role="separator" />
+							<Sections sections={inside} gutter onClose={onClose} />
+						</>
+					) : (
+						<Sections
+							sections={shown}
+							gutter={gutter}
+							onClose={onClose}
+							opened={inside ? opened?.key : undefined}
+							onOpen={open}
+							onOver={over}
+						/>
+					)}
+					{shown.length === 0 && empty && <div className="menu-empty">{empty}</div>}
+				</div>
+				{!inPlace && foot}
+			</MenuSurface>
+			{opened && holder && inside && !inPlace && (
+				<Submenu
+					list={submenu}
+					opened={opened}
+					menu={body}
+					label={holder.label}
+					className={className}
+					sections={inside}
+					onClose={onClose}
+					onStay={stay}
+					onKeyDown={(e) => onKeyDown(e, submenu.current)}
+					onNoRoom={() => {
+						noRoom.current = true;
+						setOpened(opened.by === "hover" ? null : { ...opened, inPlace: true });
+					}}
+				/>
+			)}
+		</>
 	);
+}
+
+interface SubmenuProps {
+	list: RefObject<HTMLDivElement | null>;
+	opened: OpenSubmenu;
+	/** Something in the menu it is of, for that menu's box. */
+	menu: RefObject<HTMLElement | null>;
+	label: string;
+	/** The menu's own, whose row height it has. */
+	className?: string;
+	sections: ShownSection[];
+	onClose: () => void;
+	/** The pointer is on it: it is not shut for having left its row. */
+	onStay: () => void;
+	onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => void;
+	/** There is no room for it on either side of the menu. */
+	onNoRoom: () => void;
+}
+
+/** A submenu beside its row: measured before it is painted, as a menu is. */
+function Submenu({
+	list,
+	opened,
+	menu,
+	label,
+	className,
+	sections,
+	onClose,
+	onStay,
+	onKeyDown,
+	onNoRoom,
+}: SubmenuProps) {
+	const [place, setPlace] = useState<Point | null>(null);
+	const without = useRef(onNoRoom);
+	without.current = onNoRoom;
+	const { row } = opened;
+	useLayoutEffect(() => {
+		const measure = () => {
+			const box = list.current;
+			const beside = menu.current?.closest(".menu")?.getBoundingClientRect();
+			if (!box || !beside) return;
+			const at = besideRow(
+				row.getBoundingClientRect(),
+				beside,
+				{ width: box.offsetWidth, height: box.offsetHeight },
+				{ width: innerWidth, height: innerHeight },
+			);
+			if (at) setPlace(at);
+			else without.current();
+		};
+		measure();
+		addEventListener("resize", measure);
+		return () => removeEventListener("resize", measure);
+	}, [list, menu, row]);
+	// Asked for by a key, again too where the pointer had opened it: focus goes in.
+	const placed = place !== null;
+	useEffect(() => {
+		if (placed && opened.by === "key") focusFirstIn(list.current);
+	}, [placed, opened, list]);
+
+	return createPortal(
+		<div
+			ref={list}
+			className={cx("menu menu--list", className)}
+			role="menu"
+			aria-label={label}
+			tabIndex={-1}
+			style={{
+				left: place?.x ?? 0,
+				top: place?.y ?? 0,
+				zIndex: LAYER.menu,
+				...(placed ? {} : { visibility: "hidden" }),
+			}}
+			onKeyDown={onKeyDown}
+			onPointerMove={onStay}
+		>
+			<div className="menu-body">
+				<Sections
+					sections={sections}
+					gutter={sections.some((s) => s.entries.some((e) => e.icon || e.swatch || e.glyph))}
+					onClose={onClose}
+				/>
+			</div>
+		</div>,
+		document.body,
+	);
+}
+
+interface SectionsProps {
+	sections: ShownSection[];
+	gutter: boolean;
+	onClose: () => void;
+	/** The entry whose submenu is open, by `keyOf`. */
+	opened?: string;
+	/** Opens an entry's submenu; without it, the entries are a submenu's own. */
+	onOpen?: (entry: MenuEntry, by: OpenedBy, row: HTMLElement) => void;
+	/** The mouse, or a pen held over the screen, moved over an entry. */
+	onOver?: (entry: MenuEntry, row: HTMLElement) => void;
+}
+
+/** A menu's sections, or a submenu's, with a divider between each two. */
+function Sections({ sections, gutter, onClose, opened, onOpen, onOver }: SectionsProps) {
+	return sections.map((section, i) => (
+		<Fragment key={section.label ?? i}>
+			{i > 0 && <div className="menu-sep" role="separator" />}
+			<div className="menu-section" role="group" aria-label={section.label}>
+				{section.label && <div className="menu-label">{section.label}</div>}
+				{section.content}
+				{section.entries.map((entry) => (
+					<Entry
+						key={keyOf(entry)}
+						entry={entry}
+						gutter={gutter}
+						open={opened === keyOf(entry)}
+						onClose={onClose}
+						onOpen={onOpen}
+						onOver={onOver}
+					/>
+				))}
+			</div>
+		</Fragment>
+	));
+}
+
+/** Puts focus on the first entry that can be chosen, past the first `skip` of them. */
+function focusFirstIn(list: HTMLElement | null, skip = 0): void {
+	const entries = entriesIn(list).slice(skip);
+	const first = nextEntry(-1, entries.map(isChoosable), "ArrowDown");
+	// None can be: on the menu itself, where the keys that leave it are still heard.
+	const to = first >= 0 ? entries[first] : list?.closest<HTMLElement>(".menu");
+	to?.focus({ preventScroll: true });
 }
 
 /** The entries drawn in a menu's body, in the order the keyboard moves through them. */
@@ -243,10 +532,15 @@ interface EntryProps {
 	entry: MenuEntry;
 	/** Keep the icon's space when this entry has none. */
 	gutter: boolean;
+	/** Its submenu is open. */
+	open: boolean;
 	onClose: () => void;
+	onOpen?: SectionsProps["onOpen"];
+	onOver?: SectionsProps["onOver"];
 }
 
-function Entry({ entry, gutter, onClose }: EntryProps) {
+function Entry({ entry, gutter, open, onClose, onOpen, onOver }: EntryProps) {
+	const holds = entry.submenu !== undefined && onOpen !== undefined;
 	const glyph = entry.icon ? (
 		<Icon name={entry.icon} size={15} className="menu-icon" />
 	) : entry.swatch ? (
@@ -265,6 +559,9 @@ function Entry({ entry, gutter, onClose }: EntryProps) {
 		"aria-checked": entry.checked,
 		"aria-current": entry.current || undefined,
 		"aria-disabled": entry.disabled || undefined,
+		"aria-haspopup": holds ? ("menu" as const) : undefined,
+		"aria-expanded": holds ? open : undefined,
+		"data-submenu": holds ? keyOf(entry) : undefined,
 		title: entry.title,
 		tabIndex: -1,
 		// The pointer moves focus, as it moves the highlight in a native menu,
@@ -273,10 +570,15 @@ function Entry({ entry, gutter, onClose }: EntryProps) {
 			if (!entry.disabled && document.activeElement !== e.currentTarget) {
 				e.currentTarget.focus({ preventScroll: true });
 			}
+			if (e.pointerType !== "touch") onOver?.(entry, e.currentTarget);
 		},
 		onClick: (e: MouseEvent<HTMLElement>) => {
 			if (entry.disabled) {
 				e.preventDefault();
+				return;
+			}
+			if (holds) {
+				onOpen(entry, e.detail === 0 ? "key" : "press", e.currentTarget);
 				return;
 			}
 			entry.run?.(e);
@@ -288,6 +590,7 @@ function Entry({ entry, gutter, onClose }: EntryProps) {
 			{glyph}
 			<span className="menu-text">{entry.label}</span>
 			{entry.hint !== undefined && <span className="menu-hint">{entry.hint}</span>}
+			{holds && <Icon name="chevron" size={14} rotate={-90} className="menu-more" />}
 		</>
 	);
 	return entry.link ? (

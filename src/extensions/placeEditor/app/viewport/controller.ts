@@ -5,6 +5,7 @@
  * `Viewport` component lends it a canvas while the tab is in front.
  */
 
+import { type HierarchyAction, hierarchyProblem } from "../../../../app/hierarchySelect.js";
 import { INSERT_WAIT, type InsertAim } from "../../../../app/insertObject.js";
 import {
 	dropTreeAction,
@@ -766,6 +767,15 @@ const BASE_SPEED = 24;
 const LONG_PRESS = 500;
 /** How fast the look stick turns the camera at its rim, in the right-drag's pixels a second. */
 const LOOK_RATE = 320;
+
+/** Two runs of scene rows as one. */
+function joined(a: Float32Array, b: Float32Array): Float32Array {
+	const out = new Float32Array(a.length + b.length);
+	out.set(a);
+	out.set(b, a.length);
+	return out;
+}
+
 const MOVES: Record<string, number[]> = {
 	KeyW: [0, 0, 1],
 	KeyS: [0, 0, -1],
@@ -1329,6 +1339,7 @@ export class ViewportController {
 			}
 		this.pivots = place.pivots ?? {};
 		this.boxesMoved();
+		this.itemsKept = null;
 		const { nodes, classes } = place.outline;
 		this.kids = nodes.map(() => []);
 		this.workspace = -1;
@@ -1422,6 +1433,11 @@ export class ViewportController {
 	/** Whether the menu for `items` offers Ungroup. */
 	ungroups(items: readonly number[]): boolean {
 		return this.place !== null && ungroups(this.place.outline, items);
+	}
+
+	/** Why one of Hierarchy's entries has nothing to pick for `items`; undefined where it has. */
+	hierarchyProblem(items: readonly number[], action: HierarchyAction): string | undefined {
+		return hierarchyProblem(this.place?.outline.nodes ?? [], items, action);
 	}
 
 	/** Picks nothing: the bar's Clear, and Esc. */
@@ -1527,7 +1543,7 @@ export class ViewportController {
 			this.outlines(),
 			this.pickedParts(),
 			this.hidden("selection") || silhouette
-				? this.boxesOf(this.selection, PICKED_ALPHA)
+				? this.pickedBoxes("own", () => this.boxesOf(this.selection, PICKED_ALPHA))
 				: undefined,
 		);
 		this.view?.setSilhouette?.(silhouette ? this.silhouette() : null);
@@ -1548,14 +1564,17 @@ export class ViewportController {
 		const parts = this.silhouetteParts(picked, "picked");
 		const hover = over === null ? EMPTY_IDS : this.silhouetteParts([over], "hover");
 		if (parts.size === 0 && hover.size === 0) return null;
-		const boxes = [
-			...picked.filter((i) => this.drawsParts(i)),
-			...(over !== null && hover.size > 0 ? [over] : []),
-		];
+		const drawn = () =>
+			this.boxesOf(
+				picked.filter((i) => this.drawsParts(i)),
+				PICKED_ALPHA,
+			);
+		const boxes = picked === this.selection ? this.pickedBoxes("drawn", drawn) : drawn();
+		const under = this.boxesOf(over !== null && hover.size > 0 ? [over] : [], PICKED_ALPHA);
 		return {
 			picked: parts,
 			hover,
-			bounds: boundsOf(this.boxesOf(boxes, PICKED_ALPHA)),
+			bounds: boundsOf(joined(boxes, under)),
 			alpha: [PICKED_ALPHA / 255, HOVER_ALPHA / 255],
 		};
 	}
@@ -1624,12 +1643,24 @@ export class ViewportController {
 		const over = this.hovered();
 		const faint =
 			over === null ? new Float32Array(0) : this.boxesOf(boxed([over]), HOVER_ALPHA, true);
-		const solid = this.boxesOf(boxed(picked), PICKED_ALPHA, true);
-		const out = new Float32Array(solid.length + faint.length);
-		out.set(solid);
-		out.set(faint, solid.length);
-		return out;
+		const lined = () => this.boxesOf(boxed(picked), PICKED_ALPHA, true);
+		const solid = picked === this.selection ? this.pickedBoxes(this.outlineMode(), lined) : lined();
+		return joined(solid, faint);
 	}
+
+	/**
+	 * Boxes round what is picked, made once and kept until it or the parts
+	 * change: the pointer passing over the view asks for them each time, and
+	 * thousands may be picked. `kind` tells one set of them from another.
+	 */
+	private pickedBoxes(kind: OutlineMode | "own" | "drawn", make: () => Float32Array): Float32Array {
+		const kept = this.boxesKept.get(kind);
+		if (kept?.of === this.selection) return kept.boxes;
+		const boxes = make();
+		this.boxesKept.set(kind, { of: this.selection, boxes });
+		return boxes;
+	}
+	private boxesKept = new Map<string, { of: readonly number[]; boxes: Float32Array }>();
 
 	/** What the pointer is over, outlined faintly: not when it is picked, or hidden. */
 	private hovered(): number | null {
@@ -2403,6 +2434,7 @@ export class ViewportController {
 		if (uses.length === 0) return;
 		for (const use of uses) this.words.set(use.id, unionOutline(use));
 		this.boxesMoved();
+		this.itemsKept = null;
 		const waiting = unionsWaiting(place);
 		const fresh = waiting.filter((asset) => !this.unionModels.has(asset));
 		for (const asset of waiting) this.tally.want(`union:${asset}`, !this.unionModels.has(asset));
@@ -2546,15 +2578,23 @@ export class ViewportController {
 	/** The selection's box, until it or the parts change: see boxRound and boxesMoved. */
 	private boxKept: { of: readonly number[]; box: Float32Array } | null = null;
 
+	/** The same square to the world: see worldBox. */
+	private worldKept: { of: readonly number[]; box: Float32Array } | null = null;
+
 	/** The parts' boxes or pivots changed: the selection's is worked out again. */
 	private boxesMoved(): void {
 		this.boxKept = null;
+		this.worldKept = null;
+		this.boxesKept.clear();
 		this.partsKept = null;
 	}
 
 	/** The box round these, square to the world: the handles' in global space. */
 	private worldBox(indices: readonly number[]): Float32Array {
-		return boxAround(this.rowsOf(indices));
+		if (this.worldKept?.of === indices) return this.worldKept.box;
+		const box = boxAround(this.rowsOf(indices));
+		if (indices === this.selection) this.worldKept = { of: indices, box };
+		return box;
 	}
 
 	/** Every drawn part in these and in what they hold. */
@@ -2645,6 +2685,8 @@ export class ViewportController {
 	 * picked Folder's contents. Each once, in the order met.
 	 */
 	private transformItems(from: readonly number[] = this.selection): number[] {
+		// The selection's, kept: the handles ask on every frame, and thousands may be picked.
+		if (this.itemsKept?.of === from) return this.itemsKept.items;
 		const out: number[] = [];
 		const seen = new Set<number>();
 		const take = (i: number) => {
@@ -2655,8 +2697,10 @@ export class ViewportController {
 			else if (!this.isService(i)) for (const k of this.kids[i] ?? []) take(k);
 		};
 		for (const i of from) take(i);
+		if (from === this.selection) this.itemsKept = { of: from, items: out };
 		return out;
 	}
+	private itemsKept: { of: readonly number[]; items: number[] } | null = null;
 
 	/** Whether `index` is Workspace or another service: a root of the place's tree. */
 	private isService(index: number): boolean {
@@ -2722,10 +2766,12 @@ export class ViewportController {
 	}
 
 	/** Whether `part`, or anything holding it, is picked. */
-	private insidePicked(part: number): boolean {
+	private insidePicked(
+		part: number,
+		picked: ReadonlySet<number> = new Set(this.selection),
+	): boolean {
 		const nodes = this.place?.outline.nodes;
-		if (!nodes || this.selection.length === 0) return false;
-		const picked = new Set(this.selection);
+		if (!nodes || picked.size === 0) return false;
 		for (let p = part; p >= 0; p = nodes[p]?.[2] ?? -1) if (picked.has(p)) return true;
 		return false;
 	}
@@ -3253,8 +3299,8 @@ export class ViewportController {
 			return;
 		}
 		// Picked already, or inside what is (a picked Folder's parts): picked as it is.
-		if (!grip.items.every((i) => this.selection.includes(i) || this.insidePicked(i)))
-			this.pickHere(grip.items);
+		const picked = new Set(this.selection);
+		if (!grip.items.every((i) => this.insidePicked(i, picked))) this.pickHere(grip.items);
 		const { items } = grip;
 		const ids = this.rowsUnder(items);
 		const one = items.length === 1;

@@ -2498,6 +2498,27 @@ export class ApiSession {
 			},
 
 			/**
+			 * Several instances described as `GET /place/instance` does one, in
+			 * the order of `indexes`: for Properties with thousands picked. A 409
+			 * when the place has changed since `stamp`.
+			 */
+			"POST /place/instances": async (req) => {
+				const { stamp, indexes } = fields<{ stamp: string; indexes: unknown }>(req);
+				const project = this.project();
+				const file = await findPlaceFile(project.root, project.config);
+				if (!file) throw new HttpError(404, "The project has no place file.");
+				const loaded = await this.loadPlace(project, file);
+				if (stamp !== loaded.stamp)
+					throw new HttpError(409, "The place file has changed. Reload it.");
+				if (!Array.isArray(indexes)) throw new HttpError(400, "Pass the instances as `indexes`.");
+				return indexes.map((index) => {
+					const inst = typeof index === "number" ? loaded.order[index] : undefined;
+					if (!inst) throw new HttpError(404, `No instance ${index} in the place.`);
+					return describeInstance(inst, index, (other) => loaded.index.get(other), loaded.doc);
+				});
+			},
+
+			/**
 			 * The DataModel as the project knows it: the place's instances and
 			 * what the node maps' files add, for instance-aware lint, hover and
 			 * completion. Answers without a place too, from the files alone.

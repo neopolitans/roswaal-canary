@@ -4732,6 +4732,23 @@ button.tb.doc-error-remove:focus-visible {
 	color: var(--fg-faint);
 }
 
+/* An entry that opens a submenu, and lit while it is open, as the pointer or
+   the keys are then in the submenu. */
+.menu-more {
+	flex: none;
+	margin-left: auto;
+	color: var(--fg-faint);
+}
+
+.menu-item[aria-expanded="true"] {
+	background: var(--bg-active);
+}
+
+/* The row that goes back, where a submenu has the menu's place. */
+.menu-back {
+	font-weight: 600;
+}
+
 .menu-item--danger,
 .menu-item--danger .menu-icon {
 	color: var(--danger);

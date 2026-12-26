@@ -12,7 +12,7 @@
  */
 
 import { clamp } from "./along.js";
-import type { PathStyle, TaperEnd } from "./recipe.js";
+import type { PathStyle, Taper, TaperEnd } from "./recipe.js";
 
 /** How short pieces get in a taper, of those along the middle: they thin with it, down to this. */
 const SHORT = 0.5;
@@ -29,6 +29,27 @@ export function taperAt(u: number, shape: number): number {
 	return (1 - (1 - u) ** bow) ** (1 / root);
 }
 
+/** Whether pieces are as high as they are thick, not as they are wide; and whether they stand on their line. */
+const isFlat = (s: PathStyle): boolean =>
+	(s.strands ?? 1) < 2 && (s.shape === "plate" || s.shape === "scale");
+const stands = (s: PathStyle): boolean => (s.strands ?? 1) < 2 && s.shape === "fin";
+
+/** How far over what it lies on a line runs, for its pieces to lie on that along its middle. */
+export const restOf = (s: PathStyle): number => (stands(s) ? 0 : (isFlat(s) ? s.thick : s.w1) / 2);
+
+/** How much further than that where it is `width` wide and `thick` thick: down onto it, where that is less. */
+export const restMore = (s: PathStyle, width: number, thick: number): number =>
+	stands(s) ? 0 : (isFlat(s) ? thick : width) / 2 - restOf(s);
+
+/** How much of a line `length` studs long each of its tapers takes. Two that would run into each other meet instead. */
+export function taperShares({ start, end = start }: Taper, length: number): [number, number] {
+	const share = ({ long, studs }: TaperEnd) => clamp(studs ? long / length : long, 0, 1);
+	const from = share(start);
+	const to = share(end);
+	const both = Math.max(1, from + to);
+	return [from / both, to / both];
+}
+
 /** The two tapers of one line, or none. */
 export class Tapers {
 	/** How much of the line each takes. */
@@ -43,16 +64,9 @@ export class Tapers {
 	over(length: number): void {
 		const { taper } = this.s;
 		if (!taper) return;
-		const end = taper.end ?? taper.start;
-		const share = ({ long, studs }: TaperEnd) => clamp(studs ? long / length : long, 0, 1);
-		this.from = share(taper.start);
-		this.to = share(end);
-		// Two that would run into each other meet instead.
-		const both = Math.max(1, this.from + this.to);
-		this.from /= both;
-		this.to /= both;
+		[this.from, this.to] = taperShares(taper, length);
 		this.shape0 = taper.start.shape;
-		this.shape2 = end.shape;
+		this.shape2 = (taper.end ?? taper.start).shape;
 	}
 
 	/** What is times the middle `at` along, 0 to 1: `start` of it at one end and `end` at the other. */

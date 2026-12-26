@@ -20,9 +20,9 @@
 import { clamp, RAD } from "./along.js";
 import { enters, faced } from "./meet.js";
 import { type FlowPiece, PIECE_STRIDE, PieceWriter } from "./pieces.js";
-import type { PathPoint, PathShape, PathStyle, Vec } from "./recipe.js";
+import { OFF, type PathPoint, type PathShape, type PathStyle, type Vec } from "./recipe.js";
 import { shapePieces } from "./shape.js";
-import { Tapers } from "./taper.js";
+import { restOf, Tapers } from "./taper.js";
 import { into, outOf, shapeAxes } from "./transform.js";
 
 /** What lies beneath, in the world: the first thing a ray meets within `far` studs, and which way that faces. */
@@ -177,12 +177,6 @@ export const grounds =
 
 const isRound = (s: PathStyle) => s.shape === "round" || s.shape === "bead";
 
-/** How far over the ground a line of this style runs: half as thick as its pieces are in the middle, and nothing for what stands on it. */
-export function restOf(s: PathStyle): number {
-	if (s.shape === "fin") return 0;
-	return (isRound(s) || s.shape === "rope" ? s.w1 : s.thick) / 2;
-}
-
 const mostOf = (own: readonly number[], stops: readonly { v: number; e?: number }[] | undefined) =>
 	stops ? Math.max(...stops.map(({ v, e }) => v + (e ?? 0))) : Math.max(...own);
 
@@ -200,7 +194,7 @@ function sizesOf(s: PathStyle) {
 		thick,
 		whole,
 		step,
-		rest: restOf(s) + (s.lie === "over" ? (s.off ?? 1) : 0),
+		rest: restOf(s) + (s.lie === "over" ? (s.off ?? OFF) : 0),
 		/** How far either way of a step has a say in where the smooth way goes. */
 		smooth: Math.max(each, wide * 0.6, step * 4),
 		/** How round an arc over something is, and how far off that is begun. */

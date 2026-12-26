@@ -11,7 +11,7 @@ import {
 	writeRecipe,
 } from "../src/core/flow/recipe.js";
 import { shapePieces } from "../src/core/flow/shape.js";
-import { taperAt } from "../src/core/flow/taper.js";
+import { restOf, taperAt } from "../src/core/flow/taper.js";
 import { sizeShape } from "../src/core/flow/transform.js";
 import { someLoop, somePath, tapered, tidy } from "./flowshapes.js";
 
@@ -117,6 +117,37 @@ describe("a taper", () => {
 		a.forEach((q, i) => {
 			for (let k = 0; k < 3; k++) expect(b[i].s[k]).toBeCloseTo(q.s[k] * 2, 1);
 		});
+	});
+});
+
+describe("a line that lies on something", () => {
+	/** How far over the ground the underside of each piece is, that being at 0 and the line as high over it as `restOf` says. */
+	const under = (s: Partial<PathStyle>, own: (i: number) => object = () => ({})) => {
+		const f = line({ tip: 0, ...s }, own);
+		const up = restOf(f.s);
+		f.pts = f.pts.map((q) => ({ ...q, p: [q.p[0], up, 0] }));
+		return shapePieces(tidy(f)).map((q) => {
+			if (q.g === 3) return q.p[1] - q.s[0] / 2;
+			const [x, y, z] = [q.x, q.y, q.z].map((axis, i) => (Math.abs(axis[1]) * q.s[i]) / 2);
+			return q.g === 2
+				? q.p[1] - (Math.sqrt(1 - q.x[1] ** 2) * q.s[1]) / 2 - x
+				: q.p[1] - x - y - z;
+		});
+	};
+	it.each(["plate", "scale", "rope", "round", "bead"] as const)(
+		"has its %s pieces down on it to its very ends, pressed or not",
+		(shape) => {
+			const s = { shape, taper: ends(0.4, 0.4), thick: 0.6, thick0: 0.1, thick2: 0.1 };
+			const press = (i: number) => ({ w: 1 + Math.sin(i) * 0.4, thick: 1 + Math.cos(i) * 0.4 });
+			const off = Math.max(...under({ ...s, lie: "on" }, press).map(Math.abs));
+			// Half the step from one piece to the next, and the hair every second one is off by.
+			expect(off).toBeLessThan(shape === "plate" || shape === "scale" ? 0.09 : 0.21);
+			expect(Math.max(...under(s, press))).toBeGreaterThan(0.18);
+		},
+	);
+	it("is where it was where it is in the air", () => {
+		const s = { taper: ends(0.4, 0.4), thick0: 0.1 };
+		expect(shapePieces(line({ ...s, lie: "free" }))).toEqual(shapePieces(line(s)));
 	});
 });
 

@@ -276,6 +276,26 @@ describe("a line laid on the ground", () => {
 		expect(cut(line, on, s).deepest).toBeLessThan(0.12);
 		expect(gaps(line, on, s)[0]).toBeLessThan(0.15);
 	});
+	it("lies down to its thin ends, and is lifted clear where it is wide", () => {
+		const [on, points] = overRibbon();
+		const end = { long: 0.4, shape: 0 };
+		const s: PathStyle = {
+			...style,
+			w0: 0.1,
+			w1: 2.4,
+			w2: 0.1,
+			thick: 0.5,
+			thick0: 0.1,
+			taper: { start: end },
+		};
+		const line = drape(points, on, s);
+		expect(cut(line, on, s).deepest).toBeLessThan(0.05);
+		const plates = lying(drawn(line, s));
+		for (const q of [plates[0], plates[plates.length - 1]]) {
+			const under = add(q.p, q.z, -q.s[2] / 2);
+			expect(under[1]).toBeLessThan(0.12);
+		}
+	});
 	it("carries every number its points had, straight from one to the next", () => {
 		const points: DrawnPoint[] = [
 			{ p: [-6, 0, 0], n: UP, w: 0.5, t: 0.1, thick: 2, roll: 10, hue: 0 },

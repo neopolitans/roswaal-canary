@@ -4,6 +4,7 @@ import type { EditorSide } from "../../../../app/secondView/editorSide.js";
 import type { PicksTold } from "../../../../app/secondView/messages.js";
 import { EMPTY_SKETCH, type Sketch } from "../../../../core/sketches/sketch.js";
 import type { ViewportController } from "../viewport/controller.js";
+import { onEye, othersOf } from "./others.js";
 import { ShapesTeller } from "./shapesTold.js";
 import { sketchTold } from "./sketchTold.js";
 
@@ -59,8 +60,18 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 		if (told) side.tell("shapes", told, true);
 	});
 
+	const others = othersOf(controller).watch({
+		name: "Second View",
+		list: side.watching,
+		subscribe: side.subscribe,
+		onMoved: (heard) => side.onMoved(heard),
+	});
+
 	const wasAsked = { sketch: false, shapes: false };
 	const over = [
+		others,
+		side.offer("eye", () => controller.eyeNow()),
+		onEye(controller, (eye) => side.tell("eye", eye)),
 		side.offer("picks", () => controller.picksNow() ?? undefined),
 		side.offer("sketch", () => {
 			// Nobody was told of it for a while: from here on it is told from what it is now.
@@ -84,6 +95,8 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 	];
 	return () => {
 		for (const one of over) one();
+		// Another tab is in front there: its camera is nowhere.
+		side.tell("eye", null);
 		tellSketch.stop();
 		tellShapes.stop();
 	};

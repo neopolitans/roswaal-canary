@@ -25,6 +25,7 @@ import { ifKeyed } from "../../../app/keyboardHere.js";
 import { roomChanged } from "../../../app/room.js";
 import { useAway, useTold } from "./BarChips.jsx";
 import { type Tool, ToolTile } from "./rooms/Tool.jsx";
+import { useOtherTools } from "./second/otherTools.js";
 import { sayAtHand } from "./shapes/AtHand.jsx";
 import { GIZMO, RenderBadge, SpeedField } from "./Viewport.jsx";
 import type { ViewportController } from "./viewport/controller.js";
@@ -301,9 +302,10 @@ export function ViewBall({
 		},
 		...(mode?.viewTools() ?? []),
 	];
+	const others = useOtherTools(controller);
 	// Another button of the mode's is another height.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: it is asked for its place again.
-	useLayoutEffect(roomChanged, [all.length, bare]);
+	useLayoutEffect(roomChanged, [all.length, others.length, bare]);
 	return (
 		<div
 			className={cx(
@@ -344,12 +346,15 @@ export function ViewBall({
 						))}
 					</>
 				)}
+				{others.map((tool) => (
+					<ToolTile key={tool.id} tool={tool} className="vp-side-other" />
+				))}
 				<button
 					type="button"
 					className={cx(
 						"vp-side-tile vp-view-button",
 						open && "on",
-						(bare || all.length % 2 === 0) && "vp-view-button--wide",
+						(bare || (all.length + others.length) % 2 === 0) && "vp-view-button--wide",
 					)}
 					data-name="View"
 					title="The camera's speed, where it is, and more"

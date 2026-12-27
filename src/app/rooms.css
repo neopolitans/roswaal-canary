@@ -136,3 +136,93 @@
 .vp-view--ball.open > .vp-view-card {
 	background: var(--bg-panel);
 }
+
+/* -- another window's camera: second/otherCamera.ts -- */
+.vp-other {
+	--other: #b388ff;
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 1;
+	width: 0;
+	height: 0;
+	pointer-events: none;
+}
+
+.vp-other > svg {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: visible;
+}
+
+.vp-other path {
+	stroke-linejoin: round;
+	stroke-linecap: round;
+}
+
+.vp-other-fill {
+	fill: var(--other);
+	fill-opacity: 0.1;
+}
+
+.vp-other-edge {
+	fill: none;
+	stroke: #0c0f14;
+	stroke-opacity: 0.6;
+	stroke-width: calc(4.5px * var(--by, 1));
+}
+
+.vp-other-line {
+	fill: none;
+	stroke: var(--other);
+	stroke-width: calc(2px * var(--by, 1));
+}
+
+/* The orb is small, and what a hand presses is not. */
+.vp-other-orb {
+	position: absolute;
+	top: -18px;
+	left: -18px;
+	display: grid;
+	place-items: center;
+	width: 36px;
+	height: 36px;
+	padding: 0;
+	background: none;
+	border: 0;
+	border-radius: 50%;
+	cursor: pointer;
+	pointer-events: auto;
+}
+
+@media (pointer: coarse) {
+	.vp-other-orb {
+		top: -22px;
+		left: -22px;
+		width: 44px;
+		height: 44px;
+	}
+}
+
+.vp-other-orb:disabled {
+	pointer-events: none;
+}
+
+.vp-other-orb > i {
+	width: calc(17px * var(--by, 1));
+	height: calc(17px * var(--by, 1));
+	background: radial-gradient(circle at 34% 30%, #fff 0 8%, var(--other) 40%, #6f42cf);
+	border: 1.5px solid #0c0f14;
+	border-radius: 50%;
+	transition: transform 0.12s;
+}
+
+.vp-other-orb:hover > i,
+.vp-other-orb:focus-visible > i {
+	transform: scale(1.35);
+}
+
+.vp-view-box > .vp-side-other {
+	color: #a274f5;
+}

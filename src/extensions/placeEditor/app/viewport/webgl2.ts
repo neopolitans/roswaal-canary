@@ -223,6 +223,7 @@ import {
 	fingerprint,
 	GLASS_BEHIND,
 	GLASS_BEHIND_SHOWN,
+	GLASS_GLOW,
 	GLASS_LIT,
 	GLASS_MIRROR,
 	GLASS_SHINE,
@@ -2223,6 +2224,11 @@ void main() {
 	// A hair nearer than the place's own, which it is tested against: see drawGlowSources.
 	gl_FragDepth = logDepth() - 1e-6;
 #endif
+	// See-through Glass over what glows behind it, as WebGpuView's fsGlowGlass.
+	if (seen > 1.5) {
+		o = vec4(vec3(pow(min(2.0 - 2.0 * vAlpha, 1.0), ${GLASS_GLOW.toFixed(1)})), 1.0);
+		return;
+	}
 	int row = int(vLook & 255u);
 	vec4 b = M[row * 3 + 1];
 	vec4 tex = M[row * 3 + 2];
@@ -6313,7 +6319,7 @@ export class WebGl2View implements ViewRenderer {
 	 *
 	 * In two: the solid parts that glow here, from drawPlace once the solid
 	 * parts are drawn and before the glass's depth, so what glows inside or
-	 * behind glass still does, as before; the rest in glowRest. Leaves the
+	 * behind glass is there for it to be laid over; the rest in glowRest. Leaves the
 	 * place's own target bound, as the place goes on drawing into it.
 	 */
 	private glowSolids(camera: Camera): void {
@@ -6376,6 +6382,17 @@ export class WebGl2View implements ViewRenderer {
 		gl.depthFunc(this.nearerOrEqual);
 		gl.depthMask(false);
 		gl.enable(gl.BLEND);
+		// See-through Glass over what glows behind it, at the depth it left.
+		if (seeThrough && this.glass.length > 0) {
+			const nearer = this.clipControl ? 1 : -1;
+			gl.enable(gl.POLYGON_OFFSET_FILL);
+			gl.polygonOffset(nearer, nearer * 4);
+			gl.uniform1f(seen, 2);
+			gl.blendFuncSeparate(gl.DST_COLOR, gl.ZERO, gl.ZERO, gl.ONE);
+			this.solids(this.glass);
+			gl.disable(gl.POLYGON_OFFSET_FILL);
+			gl.uniform1f(seen, 0);
+		}
 		// A see-through part over what glows behind it dims it, or glows itself.
 		gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
 		if (seeThrough && this.clear.length > 0) {

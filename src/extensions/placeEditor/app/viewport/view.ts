@@ -2117,6 +2117,14 @@ export function glassShown(
 	});
 }
 
+/**
+ * How much of the glow of what is behind it a see-through Glass part leaves:
+ * what it does not cover (glassBody) to this power. In Studio's captures
+ * (27 Dec 2026) a Neon part glowed as much through Glass at a Transparency of
+ * 0.5 as beside it, tinted no less, and not at all through Glass at 0.2.
+ */
+export const GLASS_GLOW = 4;
+
 /** How much of what is behind a see-through Glass part it covers. */
 export function glassBody(transparency: number): number {
 	return Math.max(0, Math.min(1, 1 - 2 * transparency));

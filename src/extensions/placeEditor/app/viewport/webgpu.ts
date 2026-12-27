@@ -125,6 +125,7 @@ import {
 	glowPlaces,
 	glowSpheres,
 	meshFor,
+	rowsGlow,
 	sceneGlows,
 	sceneGrainy,
 } from "./geometry.js";
@@ -328,6 +329,7 @@ import {
 	fingerprint,
 	GLASS_BEHIND,
 	GLASS_BEHIND_SHOWN,
+	GLASS_GLOW,
 	GLASS_LIT,
 	GLASS_MIRROR,
 	GLASS_SHINE,
@@ -4328,6 +4330,10 @@ fn glowSeen(i: VOut) -> vec4f {
 	return vec4f(glassTint(glassLets(i.colour, i.alpha)), 1.0);
 }
 @fragment fn fsNothing() -> @location(0) vec4f { return vec4f(0.0); }
+// See-through Glass over the glow's source: what it leaves of the glow behind it. See view.ts's GLASS_GLOW.
+@fragment fn fsGlowGlass(i: VOut) -> @location(0) vec4f {
+	return vec4f(vec3f(pow(min(2.0 - 2.0 * i.alpha, 1.0), ${GLASS_GLOW.toFixed(1)})), 1.0);
+}
 ${VIEWS_WGSL}
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
 	// The heatmaps: a share in red, added up and coloured by the composite.
@@ -4922,6 +4928,11 @@ export class WebGpuView implements ViewRenderer {
 	private glassDepth!: GPURenderPipeline;
 	private glassTint: GPURenderPipeline | null = null;
 	private glassBlended?: GPURenderPipeline;
+	/** See-through Glass over the glow's source, writing its depth and not: see fsGlowGlass. */
+	private glowGlass: GPURenderPipeline | null = null;
+	private glowGlassOn: GPURenderPipeline | null = null;
+	/** Whether a see-through part can glow: see drawGlowGlass. */
+	private clearGlows = false;
 	// The glow: what gives light drawn small, blurred, and added over the
 	// finished frame, which is drawn into its own texture first for it.
 	private glowing = false;
@@ -7186,6 +7197,44 @@ export class WebGpuView implements ViewRenderer {
 			multisample: { count: this.samples },
 		});
 		if (this.glass.length > 0) this.wantPipelines("glassTint");
+		// See-through Glass over the glow's source: into its own depth too
+		// (glowGlass), so a see-through Neon part behind it gives no glow, as it
+		// is not drawn; over the place's (glowGlassOn), as what is nearest there
+		// is still to be the solid parts'.
+		this.glowGlass = this.glowGlassOn = null;
+		for (const own of [true, false]) {
+			this.deferPipeline(
+				own ? "glowGlass" : "glowGlassOn",
+				(p) => {
+					if (own) this.glowGlass = p;
+					else this.glowGlassOn = p;
+					this.glowHeld = false;
+				},
+				{
+					layout: pipelineLayout,
+					vertex: { module, entryPoint: "vs", buffers },
+					fragment: {
+						module,
+						entryPoint: "fsGlowGlass",
+						targets: [
+							{
+								format: this.glowSourceFormat(),
+								blend: {
+									color: { srcFactor: "dst", dstFactor: "zero" },
+									alpha: { srcFactor: "zero", dstFactor: "one" },
+								},
+							},
+						],
+					},
+					primitive: { topology: "triangle-list", cullMode: "back" },
+					depthStencil: {
+						format: "depth32float",
+						depthWriteEnabled: own,
+						depthCompare: "greater",
+					},
+				},
+			);
+		}
 		this.litPipeline(
 			(p) => (this.glassBlended = p),
 			this.lit("glassBlended", {
@@ -7661,6 +7710,7 @@ export class WebGpuView implements ViewRenderer {
 		this.draws = [];
 		this.clear = [];
 		this.glass = [];
+		this.clearGlows = false;
 		this.glowDraws = [];
 		this.clearEye = null;
 		this.moved = null;
@@ -7718,6 +7768,7 @@ export class WebGpuView implements ViewRenderer {
 				};
 				this.draws.push(drawn);
 			}
+			if (seen) this.clearGlows ||= rowsGlow(seen);
 			if (seen)
 				this.clear.push({
 					...shape(),
@@ -10089,6 +10140,7 @@ fn at(c: vec2i) -> u32 {
 			pass.setPipeline(pipes.solid);
 			this.solids(pass, this.glowDraws, true);
 			this.drawLavaGlow(pass, "glowSolid");
+			this.drawGlowGlass(pass, true);
 			if (this.clear.length > 0) {
 				pass.setPipeline(pipes.seen);
 				this.solids(pass, this.clear);
@@ -10096,6 +10148,20 @@ fn at(c: vec2i) -> u32 {
 			this.veilImages(pass);
 		}
 		pass.end();
+	}
+
+	/**
+	 * See-through Glass over what glows behind it; `own`, into the glow's own
+	 * depth, for the see-through parts after it to be hidden by. The pipeline is
+	 * built the first time a place has both, and until then none is dimmed.
+	 */
+	private drawGlowGlass(pass: GPURenderPassEncoder, own: boolean): void {
+		if (this.glass.length === 0 || !passesOf(this.render.features).seeThrough) return;
+		this.wantPipelines(own ? "glowGlass" : "glowGlassOn");
+		const pipe = own ? this.glowGlass : this.glowGlassOn;
+		if (!pipe) return;
+		pass.setPipeline(pipe);
+		this.solids(pass, this.glass);
 	}
 
 	/**
@@ -10163,6 +10229,7 @@ fn at(c: vec2i) -> u32 {
 		pass.setPipeline(pipes.onDepth);
 		this.solids(pass, this.glowDraws, true);
 		this.drawLavaGlow(pass, "glowOnDepth");
+		this.drawGlowGlass(pass, false);
 		if (this.clear.length > 0) {
 			pass.setPipeline(pipes.seen);
 			this.solids(pass, this.clear);
@@ -12483,6 +12550,9 @@ fn at(c: vec2i) -> u32 {
 			!lean &&
 			this.samples === 1 &&
 			!!glowPipes?.onDepth &&
+			// A see-through Neon part behind Glass is hidden by it, which the
+			// place's own depth cannot hold yet: see drawGlowGlass.
+			!(this.clearGlows && this.glass.length > 0) &&
 			mode !== "overdraw" &&
 			mode !== "density";
 		if (glowFirst) {
@@ -12542,7 +12612,7 @@ fn at(c: vec2i) -> u32 {
 		// read it with its test switch on (dofDepthTest), loaded as before without.
 		const depthLater = dofTests.depth ? depthPast : depthAfter;
 		// The glow's source is drawn against the solid parts' depth alone, as it
-		// was when it drew them itself, Glass hides no glow, and a Texture over
+		// was when it drew them itself, and Glass laid over it (drawGlowGlass); a Texture over
 		// Neon is laid over its glow after (veilImages), its part a lift behind
 		// it. So with either to draw, the place's pass ends once the solid parts
 		// are in and is taken up again, its samples kept between (see glowBeforeCovers).

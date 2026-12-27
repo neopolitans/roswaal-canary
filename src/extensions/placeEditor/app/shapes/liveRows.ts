@@ -47,8 +47,11 @@ const CLEAR_ROOM = 512;
 /** Lists of rows: one to a kind, and one more for its clear ones. */
 const LISTS = LIVE_KINDS.length * 2;
 const CLEAR = LIVE_KINDS.length;
-/** How far down a row not in use is. */
-const AWAY = -1e7;
+/**
+ * Where a row not in use lies: far under the place, and as far to the side,
+ * so that not even a map of the sky from straight above has it under it.
+ */
+const AWAY = [-1.3e7, -1e7, 0.7e7] as const;
 const NONE = new Float32Array(0);
 const SOLID: readonly number[] = [];
 
@@ -93,7 +96,7 @@ export class LiveRows {
 				words.set(new Uint32Array(own.data.buffer, own.data.byteOffset, start));
 				for (let i = 0; i < room; i++) {
 					const o = start + i * SCENE_STRIDE;
-					data[o + 10] = AWAY;
+					data.set(AWAY, o + 9);
 					words[o + 12] = 0xffffffff;
 					words[o + 13] = FIRST_ID;
 					words[o + 14] = LOOK;
@@ -214,9 +217,7 @@ export class LiveRows {
 			const o = (first + i) * SCENE_STRIDE;
 			data.fill(0, o, o + 9);
 			const near = i < shared;
-			data[o + 9] = near ? data[beside + 9] : 0;
-			data[o + 10] = near ? data[beside + 10] : AWAY;
-			data[o + 11] = near ? data[beside + 11] : 0;
+			for (let a = 0; a < 3; a++) data[o + 9 + a] = near ? data[beside + 9 + a] : AWAY[a];
 		}
 	}
 

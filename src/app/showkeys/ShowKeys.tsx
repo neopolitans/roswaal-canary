@@ -16,6 +16,7 @@ import { cx } from "../cx.js";
 import { TOUCH_SCREEN } from "../insertObject.js";
 import { isTextEntry } from "../keys.js";
 import { isMac, onPreferencesWritten, readPreferences, SHOW_KEYS_CHOICES } from "../preferences.js";
+import { onRoomChanged } from "../room.js";
 import { codeGestures } from "./codeGestures.js";
 import type { Act, Hand } from "./gestures.js";
 import { type CapView, type HintView, type KeysView, KeysWatch } from "./keysWatch.js";
@@ -34,6 +35,9 @@ const COVERS = [
 	".vp-dock:not(.vp-dock--next)",
 	".vp-rail",
 	".vp-view",
+	".vp-flat",
+	".vp-side",
+	".mode-panel",
 	".vp-stick",
 	".vp-rise",
 	".vp-isolate-row > *",
@@ -444,6 +448,7 @@ function listen(to: {
 	addEventListener("resize", place, { signal });
 	document.addEventListener("visibilitychange", onHidden, { signal });
 	const closeSurfaces = onKeySurfaces(hear);
+	const closeRoom = onRoomChanged(place);
 	void keys.layout
 		.ask(navigator as Parameters<typeof keys.layout.ask>[0])
 		.then((known) => known && update());
@@ -453,6 +458,7 @@ function listen(to: {
 		stop: () => {
 			off.abort();
 			closeSurfaces();
+			closeRoom();
 			for (const stop of deaf) stop();
 			clearTimeout(soon);
 			clearTimeout(placing);

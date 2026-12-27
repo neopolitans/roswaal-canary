@@ -1083,11 +1083,8 @@
 .mode-panel.shapes-drawer {
 	position: absolute;
 	top: var(--chrome-top);
-	/* Beside Properties where that is open. */
-	right: calc(
-		var(--edge) + var(--right-w, 0px) + min(var(--edge), var(--right-w, 0px)) +
-			var(--side-now, 0px) + env(safe-area-inset-right, 0px)
-	);
+	/* Clear of the panels and of the bar at its side: barRoom.ts. */
+	right: calc(var(--stand-off, var(--edge)) + env(safe-area-inset-right, 0px));
 	width: 300px;
 	max-height: calc(100% - var(--chrome-top) - 128px);
 	padding: 0 0 10px;
@@ -1146,10 +1143,7 @@
 .vp-flat {
 	position: absolute;
 	top: var(--chrome-top);
-	right: calc(
-		var(--edge) * 2 + 44px + var(--right-w, 0px) + var(--panel-now, 0px) +
-			min(var(--edge), var(--right-w, 0px), var(--panel-now, 0px))
-	);
+	right: calc(var(--clear-right, var(--edge)) + 44px + var(--edge));
 	--vp-row: 36px;
 	pointer-events: auto;
 }
@@ -1422,11 +1416,12 @@
 }
 
 /* A bar at each side, for a pen or a finger: modeParts.tsx. Between the View
-   chip and the foot; with sticks, over them. */
+   chip and the foot; with sticks, over them. At the edge itself, or beside a
+   panel that leaves it no room there: barRoom.ts. */
 .vp-side {
 	position: absolute;
-	top: calc(var(--chrome-top) + 56px);
-	bottom: 76px;
+	top: var(--stand-y, calc(var(--chrome-top) + 56px));
+	height: var(--stand-h, calc(100% - var(--chrome-top) - 132px));
 	display: flex;
 	align-items: center;
 	pointer-events: none;
@@ -1434,22 +1429,16 @@
 
 /* Down to the sticks: nine glyphs on the shortest tablet. */
 .shapes-mode--finger .vp-side {
-	bottom: 204px;
+	height: var(--stand-h, calc(100% - var(--chrome-top) - 260px));
 	align-items: flex-start;
 }
 
 .vp-side--left {
-	left: calc(
-		var(--edge) + var(--left-w, 0px) + min(var(--edge), var(--left-w, 0px)) +
-			env(safe-area-inset-left, 0px)
-	);
+	left: calc(var(--stand-off, var(--edge)) + env(safe-area-inset-left, 0px));
 }
 
 .vp-side--right {
-	right: calc(
-		var(--edge) + var(--right-w, 0px) + min(var(--edge), var(--right-w, 0px)) +
-			env(safe-area-inset-right, 0px)
-	);
+	right: calc(var(--stand-off, var(--edge)) + env(safe-area-inset-right, 0px));
 }
 
 /* As the tablet's bar along the foot stands on its end: glyphs alone. What
@@ -1673,10 +1662,7 @@
 /* The other hand's panel. */
 .mode-panel.mode-panel--left {
 	right: auto;
-	left: calc(
-		var(--edge) + var(--left-w, 0px) + min(var(--edge), var(--left-w, 0px)) +
-			var(--side-now, 0px) + env(safe-area-inset-left, 0px)
-	);
+	left: calc(var(--stand-off, var(--edge)) + env(safe-area-inset-left, 0px));
 }
 
 .shapes-mode--finger .mode-panel {
@@ -1785,7 +1771,7 @@
 	}
 
 	.shapes-mode--finger .vp-side {
-		bottom: 262px;
+		height: var(--stand-h, calc(100% - var(--chrome-top) - 318px));
 	}
 
 	.shapes-mode--finger .vp-tall .num-field {

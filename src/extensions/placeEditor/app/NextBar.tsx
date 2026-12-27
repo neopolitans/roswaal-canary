@@ -34,6 +34,7 @@ import { Moves } from "../../../app/motionHooks.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
 import { requestTreeAction } from "../../../app/placeActions.js";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
+import { roomChanged } from "../../../app/room.js";
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { touchScreen } from "../touch.js";
 import { type Corner, over, SnapChip, useAway, useTold } from "./BarChips.jsx";
@@ -732,6 +733,9 @@ export function ViewChip({
 	const [axes, keepAxes] = useKept("axes");
 	const [byCamera, keepByCamera] = useKept("rise");
 	useEffect(() => controller.setRiseBy(byCamera ? "camera" : "vertical"), [controller, byCamera]);
+	// Its card is another size: what is about it is asked for its place again.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: each of them is a card more or less.
+	useLayoutEffect(roomChanged, [open, readout, axes]);
 	const wrap = useRef<HTMLDivElement>(null);
 	const gizmo = useRef<HTMLDivElement>(null);
 	const rotation = useRef<HTMLSpanElement>(null);

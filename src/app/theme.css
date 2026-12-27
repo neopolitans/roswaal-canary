@@ -27226,7 +27226,7 @@ textarea.tb:where(:disabled) {
 .vp-stats {
 	position: absolute;
 	top: var(--chrome-top);
-	left: calc(var(--edge) * 2 + var(--strip-w, 0px) + var(--left-w, 0px));
+	left: var(--clear-left, calc(var(--edge) * 2 + var(--strip-w, 0px) + var(--left-w, 0px)));
 	z-index: 4;
 	display: grid;
 	gap: 3px;
@@ -27411,7 +27411,7 @@ textarea.tb:where(:disabled) {
 .vp-view-key {
 	position: absolute;
 	top: var(--chrome-top);
-	right: calc(var(--edge) * 2 + var(--right-w, 0px));
+	right: var(--clear-right, calc(var(--edge) * 2 + var(--right-w, 0px)));
 	z-index: 4;
 	display: grid;
 	gap: 2px;
@@ -28047,11 +28047,8 @@ textarea.tb:where(:disabled) {
 .vp-view {
 	position: absolute;
 	top: var(--chrome-top);
-	/* --panel-now: how wide a mode's panel at the right is, while one is open. */
-	right: calc(
-		var(--edge) * 2 + var(--right-w, 0px) + var(--panel-now, 0px) +
-			min(var(--edge), var(--right-w, 0px), var(--panel-now, 0px)) + env(safe-area-inset-right, 0px)
-	);
+	/* Clear of a panel and of a mode's card: barRoom.ts, as are --stand-… and --clear-left. */
+	right: calc(var(--clear-right, var(--edge)) + env(safe-area-inset-right, 0px));
 	z-index: 4;
 	--vp-row: 44px;
 }
@@ -28070,7 +28067,8 @@ textarea.tb:where(:disabled) {
 .vp-view-card {
 	position: absolute;
 	top: calc(100% + 8px);
-	right: 0;
+	/* Off a bar at that side: barRoom.ts. */
+	right: var(--card-off, 0px);
 	display: none;
 	justify-items: center;
 	gap: 4px;

@@ -38,6 +38,9 @@ const MOST_LINES = 3;
 /** A line more is worth going this much further from the corner. */
 const LINE_COST = 60;
 
+/** Its foot is in this part of the view from its top on: rather fewer hints there than all of them amid the work. */
+const LOWEST = 0.62;
+
 /** And this much is worth staying where it was. */
 const STAYS = 200;
 
@@ -91,7 +94,7 @@ export function placeKeys(
 	const floor = area.y + area.h - MARGIN;
 	// On the page's own floor, or just over something that stands on it.
 	const bottoms = [...new Set([floor, ...covers.map((c) => c.y - MARGIN)])].filter(
-		(b) => b <= floor && b > area.y + area.h * 0.35,
+		(b) => b <= floor && b > area.y + area.h * LOWEST,
 	);
 	const least = sizes.widths.length > 0 ? 1 : 0;
 	for (let count = sizes.widths.length; count >= least; count--) {

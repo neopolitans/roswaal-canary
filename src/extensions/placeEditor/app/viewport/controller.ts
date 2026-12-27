@@ -547,7 +547,8 @@ import { shaderFingerprint, WebGpuView } from "./webgpu.js";
 
 export { TOOLS, type Tool } from "./tools.js";
 
-import { GesturePinch, wheelScroll, zoomThrough, zoomTowards } from "./tools.js";
+import { GesturePinch, wheelScroll, zoomThrough } from "./tools.js";
+import { STOPS, ZoomOn } from "./zoomOn.js";
 
 /** What the bar and Properties show, for React. */
 export interface ViewportState {
@@ -5575,33 +5576,32 @@ export class ViewportController {
 
 	/**
 	 * Zooms by `factor` towards what is at `x`, `y` of the canvas, which stays
-	 * where it is in the picture. `begins`: a new zoom, whose way ahead is found:
-	 * to the part there, else as far off as what is looked at.
+	 * where it is in the picture, and stops before it: see zoomOn.ts. `begins`:
+	 * a new zoom, whose way ahead is found: to the part or the ground there,
+	 * else as far off as what is looked at.
 	 */
 	private zoomTo(factor: number, x: number, y: number, begins: boolean): void {
 		const box = this.canvas?.getBoundingClientRect();
 		if (!box || !this.place) return this.zoom(factor);
 		const eye = this.eye();
 		const back = this.back();
-		if (begins || !this.zoomedOn) {
+		if (begins || !this.zooming) {
 			const ray = this.rayAt(x, y, box);
-			const hit = rayHit(this.place, eye, ray);
+			const part = rayHit(this.place, eye, ray);
+			const met = this.landHit(eye, ray, part?.t ?? LAND_REACH) ?? part;
 			const ahead = -(ray[0] * back[0] + ray[1] * back[1] + ray[2] * back[2]);
-			const far = hit?.t ?? this.cam.dist / Math.max(0.1, ahead);
-			this.zoomedOn = eye.map((v, a) => v + ray[a] * far);
+			const far = met?.t ?? this.cam.dist / Math.max(0.1, ahead);
+			const to = eye.map((v, a) => v + ray[a] * far);
+			// What is isolated may be no larger than a hand.
+			this.zooming = this.alone
+				? new ZoomOn(eye, to, met !== null, Math.min(STOPS, this.cam.dist * 0.1), 0.05)
+				: new ZoomOn(eye, to, met !== null);
 		}
-		const cam = { eye, back, dist: this.cam.dist };
-		const { to, target, dist } = zoomTowards(
-			cam,
-			this.zoomedOn,
-			factor,
-			this.alone ? 0.05 : undefined,
-		);
-		this.zoomedOn = to;
+		const { target, dist } = this.zooming.by(factor, { eye, back, dist: this.cam.dist });
 		this.cam.target = target;
 		this.cam.dist = dist;
 	}
-	private zoomedOn: number[] | null = null;
+	private zooming: ZoomOn | null = null;
 
 	private pan(dx: number, dy: number): void {
 		const { yaw, pitch, dist } = this.cam;

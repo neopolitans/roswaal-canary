@@ -382,6 +382,7 @@ const OVER_LAND = 40;
 const FAR_OFF = 4000;
 
 const TAP_ON = "Tap on, point by point. Tap twice to end.";
+const DAB_ON = "Each tap is a dab. Enter ends them.";
 
 /** One of the points a line is put down by: its place, the way out of what it is on, and how a line begun there faces. */
 interface Tapped {
@@ -739,6 +740,7 @@ export class ShapesSession {
 		if (this.sculpture.tool !== "draw" || this.looping || this.hands.look) return undefined;
 		const [x, y] = aim ? this.onCanvas({ clientX: aim.x, clientY: aim.y }) : [0, 0];
 		const isOn = (p: V3) => !!aim && this.farFrom(p, x, y) < SPOT.pen;
+		if (chain && this.dabs) return [];
 		if (chain) {
 			const { pts } = chain;
 			const last = pts[pts.length - 1].p;
@@ -1262,7 +1264,8 @@ export class ShapesSession {
 	/** The end that a hand which draws in the middle of tapping goes on from: the pen has the next stretch at it, and that is what is drawn. */
 	private chainEnd(): ShapesSession["goesOn"] {
 		const { chain, sculpture } = this;
-		if (!chain) return null;
+		// What is drawn among dabs is a line of its own.
+		if (!chain || this.dabs) return null;
 		const { on, at, pts } = chain;
 		const f = sculpture.shapes[at] ?? on?.f;
 		if (f?.type !== "path") return null;
@@ -1281,12 +1284,12 @@ export class ShapesSession {
 			Math.hypot(x - tappedAt.x, y - tappedAt.y) < TWO_TAPS[finger ? "finger" : "pen"];
 		this.tappedAt = twice ? null : { ms, x, y };
 		if (this.tapping) await this.tapping;
-		const { chain } = this;
-		if (twice) return this.ends();
+		const { chain, dabs } = this;
+		if (twice && !dabs) return this.ends();
 		const [u, v] = this.onCanvas({ clientX: x, clientY: y });
 		const on = (one: Tapped) => this.farFrom(one.p, u, v) < (finger ? SPOT.finger : SPOT.pen);
-		if (chain && on(chain.pts[chain.pts.length - 1])) return this.ends();
-		if (chain && this.closes(chain) && on(chain.pts[0])) {
+		if (chain && !dabs && on(chain.pts[chain.pts.length - 1])) return this.ends();
+		if (chain && !dabs && this.closes(chain) && on(chain.pts[0])) {
 			this.putChain(chain.pts, true);
 			return this.ends();
 		}
@@ -1302,7 +1305,12 @@ export class ShapesSession {
 			if (!one) return;
 			if (chain) return this.putChain([...chain.pts, one]);
 			this.chainTo({ on: null, pts: [one], at: -1, step: false, edits: false });
-			this.say(TAP_ON, 5000);
+			this.say(dabs ? DAB_ON : TAP_ON, 5000);
+			if (dabs) {
+				this.putChain([one]);
+				// The first of them is a step like any after it.
+				this.chainWas = [];
+			}
 			this.changed();
 		};
 		if (!asked) return put(null);
@@ -1334,10 +1342,16 @@ export class ShapesSession {
 		const at = begun(this.line, { brush, style, follow: this.follow }, { eye, back, dir, met });
 		return at && { p: at.tied ?? at.at, n: at.on ? at.face : null, hangs: at.hangs, face: at.face };
 	}
+	/** Taps are patches of the brush in hand, and no points of a line: `core/flow/dabs.ts`. */
+	private get dabs(): boolean {
+		const { brush } = this.brushes;
+		return isLine(brush) && !!brush.dabs && !this.chain?.on;
+	}
 	/** The line through `pts`: from post to post where it is one that hangs, a corner at each; else smooth. */
 	private chained(pts: readonly Tapped[], closed = false): PathShape | null {
 		const { brush, style } = this.chainBrush;
-		if (!isLine(brush) || !style || pts.length < 2) return null;
+		const { dabs } = this;
+		if (!isLine(brush) || !style || pts.length < (dabs ? 1 : 2)) return null;
 		const [{ hangs, n, face }] = pts;
 		const lie = hangs || !n ? undefined : style.lie === "over" ? "over" : "on";
 		const last = pts.length - 1;
@@ -1346,8 +1360,9 @@ export class ShapesSession {
 			pts: pts.map(({ p, n: out }, i) => ({
 				p,
 				...(out ? { n: out } : {}),
-				...(hangs && (closed || (i > 0 && i < last)) ? { sharp: true } : {}),
+				...(hangs && !dabs && (closed || (i > 0 && i < last)) ? { sharp: true } : {}),
 			})),
+			...(dabs ? { dabs: true as const } : {}),
 			face,
 			seed: seedAt(pts[0].p),
 			brush: brush.name,
@@ -1377,7 +1392,7 @@ export class ShapesSession {
 			this.brushes.used();
 		} else sculpture.put(f, at);
 		this.dirty = true;
-		if (!on) this.lay(at);
+		if (!on && !this.dabs) this.lay(at);
 		this.hangAgain(at);
 		sculpture.commit();
 		this.chainTo({ ...chain, pts, at, step: true });
@@ -1398,7 +1413,8 @@ export class ShapesSession {
 			this.through = next.pts[next.pts.length - 1].p;
 		}
 		this.live = null;
-		this.say(back ? "A point back" : "The point again", STEP_SAID);
+		const what = this.dabs ? "dab" : "point";
+		this.say(back ? `A ${what} back` : `The ${what} again`, STEP_SAID);
 		this.changed();
 		return true;
 	}
@@ -1419,7 +1435,7 @@ export class ShapesSession {
 		const { eye, back } = this.host.look();
 		const next =
 			key && aim && this.pointAt(eye, back, this.host.ray(aim.x, aim.y), this.metAt(aim.x, aim.y));
-		this.live = (last && next && this.chained([last, next])) || null;
+		this.live = (last && next && this.chained(this.dabs ? [next] : [last, next])) || null;
 		this.dirty = true;
 	}
 	private aheadOf = "";

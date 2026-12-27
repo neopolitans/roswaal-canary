@@ -114,6 +114,7 @@ import { saveFile } from "./saveFile.js";
 import { placeScene } from "./sceneApi.js";
 import { type DrawnIn, drawnIn } from "./sceneDrawn.js";
 import { KeyMark } from "./shapes/alone.jsx";
+import { isLine } from "./shapes/brushHand.js";
 import { shapeGestures } from "./shapes/gestures.js";
 import { hasSculpture } from "./shapes/keeping.js";
 import { sketchGestures } from "./sketches/gestures.js";
@@ -348,8 +349,9 @@ export function Viewport({
 				gestures: (ask) => {
 					const { shaping, sketching } = controller.getState();
 					if (shaping) {
-						const { tool, points } = shaping.getState();
-						return shapeGestures(tool, ask, controller.keysSaid, points);
+						const { tool, points, brush } = shaping.getState();
+						const dabs = isLine(brush) && !!brush.dabs;
+						return shapeGestures(tool, ask, controller.keysSaid, points, dabs);
 					}
 					if (sketching) return sketchGestures(ask, controller.keysSaid);
 					return viewGestures(viewWhere(controller), ask);

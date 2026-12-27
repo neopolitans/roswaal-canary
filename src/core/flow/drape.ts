@@ -1045,7 +1045,8 @@ function nearestTo(all: readonly PathPoint[], p: V, off: (at: number) => number)
 /** A finished path laid on `ground`, in its own space. As it is, where its style has it lie free. */
 export function drapePath(path: PathShape, ground: Ground): PathShape {
 	const { s } = path;
-	if (!s.lie || s.lie === "free") return path;
+	// A patch lies at the point it was put, as that faces.
+	if (!s.lie || s.lie === "free" || path.dabs) return path;
 	const [x, y, z] = shapeAxes(path);
 	const out = (v: V): Vec => more(more(more([0, 0, 0], x, v[0]), y, v[1]), z, v[2]);
 	const points = path.pts.map((q) => ({

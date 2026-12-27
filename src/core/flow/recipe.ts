@@ -356,6 +356,8 @@ export interface PathShape extends Placed {
 	pts: PathPoint[];
 	/** Its end runs on into its start. For three points or more. */
 	closed?: boolean;
+	/** It is no line: each of its points is a patch of its brush by itself (`dabs.ts`). One is enough. */
+	dabs?: true;
 	/** The way its pieces face as it starts, where its points do not say. */
 	face: Vec;
 	/** Which of the many ways its chances may fall it has. 0 where left out. */
@@ -1284,9 +1286,11 @@ function partedOf(v: unknown): Parted {
 function pathOf(from: Loose): PathShape {
 	const seed = from.seed === undefined ? 0 : number(from.seed, [0, SEEDS - 1, 1], "The seed");
 	const face = from.face === undefined ? ([0, 0, 1] as Vec) : vec(from.face, AXIS, "The facing");
-	const pts = list(from.pts, FLOW_COUNTS.points, "Points");
+	const dabs = flag(from.dabs, false, "Dabs");
+	const pts = list(from.pts, [dabs ? 1 : FLOW_COUNTS.points[0], FLOW_COUNTS.points[1]], "Points");
 	return {
 		type: "path",
+		...(dabs ? { dabs: true as const } : {}),
 		pts: pts.map((one) => {
 			const q = object(one, "A point");
 			const n = q.n === undefined ? undefined : vec(q.n, AXIS, "A point's facing");
@@ -1317,7 +1321,7 @@ function pathOf(from: Loose): PathShape {
 				...(pen ? { pen } : {}),
 			};
 		}),
-		...(flag(from.closed, false, "Closed") ? { closed: true } : {}),
+		...(flag(from.closed, false, "Closed") && !dabs ? { closed: true } : {}),
 		face: face.every((v) => Math.abs(v) < 1e-3) ? [0, 0, 1] : face,
 		...(seed ? { seed } : {}),
 		...(from.parted === undefined ? {} : { parted: partedOf(from.parted) }),

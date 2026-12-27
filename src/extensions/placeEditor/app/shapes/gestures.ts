@@ -216,17 +216,34 @@ export const shapeGestures = (
 	marked = false,
 	/** How many points of a line have been tapped: what the next press does to it is all there is to know. */
 	points = 0,
+	/** Taps are dabs of the brush in hand, and no points of a line. */
+	dabs = false,
 ): Shown[] =>
 	points > 0
-		? shownOf(
-				TAPPED.filter(({ from }) => points >= from),
-				tool,
-				[],
-				ask,
-				true,
-			)
-		: shownOf(GESTURES, tool, FIRST[tool], ask, marked);
+		? shownOf(dabs ? DABBED : TAPPED.filter(({ from }) => points >= from), tool, [], ask, true)
+		: shownOf(dabs ? WITH_DABS : GESTURES, tool, FIRST[tool], ask, marked);
 
+const WITH_DABS: readonly Gesture[] = GESTURES.map((one) =>
+	one.does === "Set points" ? { ...one, does: "Put a dab" } : one,
+);
+const DABBED: readonly Gesture<never>[] = [
+	{ keys: [], beside: "tap", does: "Another dab", rest: true },
+	{
+		get keys() {
+			return capsOf(keysOf(SCULPT.make)[0]);
+		},
+		does: "End",
+		rest: true,
+	},
+	{ keys: [], beside: "drag", does: "Draw a line of it", rest: true },
+	{
+		get keys() {
+			return capsOf(keysOf(SCULPT.undo)[0]);
+		},
+		does: "A dab back",
+		rest: true,
+	},
+];
 const TAPPED: readonly (Gesture<never> & { from: number })[] = [
 	{ keys: [], beside: "tap", does: "The next point", rest: true, from: 1 },
 	{

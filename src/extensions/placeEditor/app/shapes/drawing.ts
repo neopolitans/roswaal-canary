@@ -31,6 +31,7 @@
 import { type Hanged, hangPath } from "../../../../core/flow/above.js";
 import { type Brush, type LinePoints, sizedStyle, styleOf } from "../../../../core/flow/brush.js";
 import { type Draper, draper, type Ground, grounds } from "../../../../core/flow/drape.js";
+import { thrownOver } from "../../../../core/flow/over.js";
 import {
 	OFF,
 	type PathPoint,
@@ -977,6 +978,11 @@ export class Drawing extends Held {
 	private stands(own: PathShape, seen: Hanged = {}): PathShape {
 		const grid = this.host.grid();
 		const free = grid === null || this.put || this.follow === "off";
+		if (this.drawn.brush.folds && !this.put && this.follow !== "off") {
+			this.around ??= this.felt(this.raw[0].p);
+			const over = thrownOver(own, this.around);
+			if (over) return over;
+		}
 		const f = free ? own : stood(own, grid);
 		if (!f.s.hang) return f;
 		this.around ??= this.felt(this.raw[0].p);

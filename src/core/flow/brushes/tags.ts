@@ -169,6 +169,22 @@ export const FOUND_BY: Readonly<Record<string, readonly [tags: string, note?: st
 	chalk: ["drawing board white dusty line"],
 };
 
+/** Cloth, which is thrown over a rail it is drawn across. */
+export const FOLDS: ReadonlySet<string> = new Set(
+	"silk banner pleats sash torn-cloth patched-cloth quilt".split(" "),
+);
+
+/** Loose things: a tap puts down a patch of them. */
+export const DABS: ReadonlySet<string> = new Set(
+	[
+		"foam spray drops",
+		"fallen-leaves loose-leaves maple-leaves petals moss",
+		"mushrooms shells",
+		"clouds smoke embers crystal",
+		"rubble ink-dots",
+	].flatMap((ids) => ids.split(" ")),
+);
+
 /** Those that lie on the floor where they are begun on it, by set. */
 export const ON_THE_GROUND: ReadonlySet<string> = new Set(
 	[

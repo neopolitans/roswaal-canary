@@ -9,7 +9,7 @@
  * at all and answers a recipe the geometry can use, or why there is none.
  */
 
-import { isPacked, unpackRecipe } from "./recipePack.js";
+import { NEWER, readText } from "./recipePack.js";
 
 /** A recipe's version: raised when an older Roswaal could not read a newer one's. */
 export const RECIPE_VERSION = 1;
@@ -57,6 +57,8 @@ export interface Placed {
 	piv?: Vec;
 	/** How many times as large it was made since its pieces were laid out: they are laid out as they were then (`writeShape`). */
 	grain?: number;
+	/** Which way of making its pieces it is made with, of those there have been for its kind (`WAYS`); left out for the first. */
+	made?: number;
 	/** What a path drawn on it names it by, where they are made together. */
 	id?: string;
 	/** The name of the brush it was drawn with, for people: nothing is looked up by it. */
@@ -1587,6 +1589,22 @@ function axesOf(v: unknown): [Vec, Vec, Vec] {
 /** Every kind of shape there is. */
 export const SHAPE_TYPES = ["path", "rings", "blocks", "wave", "fall", "ripples", "swell"] as const;
 
+/**
+ * How many ways there have been of making each kind into pieces. A new way is
+ * one more here and one more of its `MAKERS` (`shape.ts`), and the ways before
+ * it stay: a shape is made the way it was first made until somebody asks for
+ * the new one, so that opening a place changes nothing in it.
+ */
+export const WAYS: Readonly<Record<FlowShape["type"], number>> = {
+	path: 1,
+	rings: 1,
+	blocks: 1,
+	wave: 1,
+	fall: 1,
+	ripples: 1,
+	swell: 1,
+};
+
 const isStill = (r: readonly Vec[]) =>
 	r.every((axis, i) => axis.every((v, j) => v === (i === j ? 1 : 0)));
 
@@ -1611,20 +1629,22 @@ export function readRecipe(
 	try {
 		let from = value;
 		if (typeof value === "string") {
-			try {
-				from = isPacked(value) ? unpackRecipe(value) : JSON.parse(value);
-			} catch {
-				return { problem: "The recipe is not JSON" };
-			}
+			const read = readText(value, (held) => readRecipe(held).problem === undefined);
+			if (!read.held) return read;
+			from = read.held;
 		}
 		const held = object(from, "The recipe");
 		if (held.v !== undefined) {
 			if (typeof held.v !== "number") return { problem: "The recipe's version is not a number" };
-			if (held.v > RECIPE_VERSION)
-				return { problem: "The recipe was made by a newer Roswaal than this one" };
+			if (held.v > RECIPE_VERSION) return { problem: NEWER };
 		}
 		grain = held.grain === undefined ? 1 : number(held.grain, GRAIN, "Its grain");
 		const type = oneOf(held.type, SHAPE_TYPES, "The shape");
+		const made = held.made ?? 1;
+		if (typeof made !== "number" || !(made >= 1) || made % 1)
+			return { problem: "The way it is made is not a whole number" };
+		// Made as an older way would, it would be another shape.
+		if (made > WAYS[type]) return { problem: NEWER };
 		const shape: FlowShape = READERS[type](held);
 		const o = held.o === undefined ? undefined : vec(held.o, PLACE, "Its place");
 		const r = held.r === undefined ? undefined : axesOf(held.r);
@@ -1633,6 +1653,7 @@ export function readRecipe(
 		if (r && !isStill(r)) shape.r = r;
 		if (piv) shape.piv = piv;
 		if (grain !== 1) shape.grain = grain;
+		if (made > 1) shape.made = made;
 		const brush = nameOf(held.brush, "");
 		if (brush) shape.brush = brush;
 		if (held.id !== undefined) shape.id = idOf(held.id, "Its name");

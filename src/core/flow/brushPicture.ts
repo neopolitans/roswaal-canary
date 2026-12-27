@@ -66,17 +66,9 @@ export function pictureOf(
 	return drawPieces(out, width, height, view);
 }
 
-/** `brush` as a picture. The same one gives the same dots. */
-export function brushPicture(
-	brush: AnyBrush,
-	width: number,
-	height: number,
-	view: PictureView = {},
-): Uint8ClampedArray<ArrayBuffer> {
-	if (brush.kind) {
-		const water = waterShape(brush);
-		return pictureOf(water ? [water] : [], width, height, view);
-	}
+/** What a brush is shown by: one shape drawn with it, always the same. */
+export function brushSample(brush: AnyBrush): { shape?: FlowShape; hangs: boolean } {
+	if (brush.kind) return { shape: waterShape(brush), hangs: false };
 	const { s } = brush;
 	const wide = Math.max(s.w0, s.w1, s.w2, ...(s.curves?.width ?? []).map((q) => q.v));
 	// Copies are as long as they are: some of each are to be seen.
@@ -84,9 +76,19 @@ export function brushPicture(
 	const long = Math.min(LONG[1], Math.max(LONG[0], wide * 10, each));
 	const hangs = (s.lie ?? "free") === "free" || !!s.hang;
 	const line = styleOf(brush, sampleStroke(long, hangs));
-	const { shape } = readRecipe(line && hangPath(line, roomFor(long, s.hang?.long ?? 0)));
+	return { ...readRecipe(line && hangPath(line, roomFor(long, s.hang?.long ?? 0))), hangs };
+}
+
+/** `brush` as a picture. The same one gives the same dots. */
+export function brushPicture(
+	brush: AnyBrush,
+	width: number,
+	height: number,
+	view: PictureView = {},
+): Uint8ClampedArray<ArrayBuffer> {
+	const { shape, hangs } = brushSample(brush);
 	return pictureOf(shape ? [shape] : [], width, height, {
-		to: hangs ? [0.1, 0.25, 1] : [0.12, 1, 0.9],
+		...(brush.kind ? {} : { to: hangs ? [0.1, 0.25, 1] : [0.12, 1, 0.9] }),
 		...view,
 	});
 }

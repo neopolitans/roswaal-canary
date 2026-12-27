@@ -10,6 +10,7 @@
  * part 4 studs from another stays a multiple of 4 from it.
  */
 
+import { MAX_SIZE, MIN_SIZE } from "../../../../core/rbx/modelScale.js";
 import { IDENTITY, type Rigid } from "./drag.js";
 import { screenPoint, type ViewShot } from "./marquee.js";
 
@@ -28,9 +29,7 @@ const unit = (a: V) => {
 	return [a[0] / n, a[1] / n, a[2] / n];
 };
 
-/** The smallest and largest a part's side may be, in studs, as Roblox keeps them. */
-export const MIN_SIZE = 0.001;
-export const MAX_SIZE = 2048;
+export { MAX_SIZE, MIN_SIZE };
 
 /** How near a handle a press takes it, in CSS pixels: a finger's 44 across, a mouse's less. */
 export const TOUCH_REACH = 22;

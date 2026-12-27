@@ -386,7 +386,10 @@ describe("a Model with a recipe", () => {
 		const shape = tidy(moveShape(someRings(9, { skin: "loose", close: false }), [10, 5, 3]));
 		const model = fresh(shape);
 		const about = [30, 0, -7];
-		for (const { inst, stored, value } of scaledBy([model], about, 1.6))
+		// As a place scaled by Roswaal 1.0 has it: without the factor.
+		for (const { inst, stored, value } of scaledBy([model], about, 1.6).filter(
+			(w) => w.stored !== "ScaleFactor",
+		))
 			set(
 				inst,
 				stored,

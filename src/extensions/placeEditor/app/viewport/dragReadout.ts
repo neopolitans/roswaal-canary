@@ -2,8 +2,9 @@
  * How far a handle has gone while it is dragged, shown by the pointer: "+12 X"
  * studs for Move and Edit Pivot's arrows, "+45° Z" for a ring, "+2 X" studs
  * of size for Scale on a part, "×1.50" for a model or several things scaled
- * whole. Signed along the axis whose handle it is, in the snapped amount
- * the drag makes, the axis letter in the handle's colour. Above a finger,
+ * whole, with the Scale one Model comes to beside it. Signed along the axis
+ * whose handle it is, in the snapped amount the drag makes, the axis letter
+ * in the handle's colour. Above a finger,
  * which would hide it, and below and right of a mouse's pointer.
  *
  * Apart from the controller, so the words and where they go are tested
@@ -18,14 +19,16 @@ export type ReadoutAmount =
 	| { kind: "turn"; axis: number; radians: number }
 	/** One side of a part made longer or shorter, in studs. */
 	| { kind: "size"; axis: number; studs: number }
-	/** A model, or several things, grown by a factor. */
-	| { kind: "factor"; factor: number };
+	/** A model, or several things, grown by a factor; for one Model, `was` is its Scale before. */
+	| { kind: "factor"; factor: number; was?: number };
 
 /** The readout's words: the amount, and the axis's letter apart, to be coloured as its handle. */
 export interface ReadoutWords {
 	amount: string;
 	/** 0 X, 1 Y, 2 Z; null where it is not along one (a factor). */
 	axis: number | null;
+	/** For one Model scaled whole: the Scale it comes to. */
+	scale?: string;
 	/** What a screen reader says: the amount and the axis. */
 	label: string;
 }
@@ -52,7 +55,10 @@ export function signed(v: number, places = 3): string {
 export function readoutWords(what: ReadoutAmount): ReadoutWords {
 	if (what.kind === "factor") {
 		const amount = `×${what.factor.toFixed(2)}`;
-		return { amount, axis: null, label: `Scaled ${amount}` };
+		if (what.was === undefined) return { amount, axis: null, label: `Scaled ${amount}` };
+		const now = what.was * what.factor;
+		const scale = `Scale ${now.toFixed(now < 0.1 ? 3 : 2)}`;
+		return { amount, axis: null, scale, label: `Scaled ${amount}, ${scale}` };
 	}
 	const letter = LETTERS[what.axis] ?? "";
 	if (what.kind === "turn") {
@@ -69,6 +75,9 @@ export function readoutWords(what: ReadoutAmount): ReadoutWords {
 export function axisLetter(axis: number): string {
 	return LETTERS[axis] ?? "";
 }
+
+/** The narrowest view that has room for a Model's Scale beside the factor, in CSS pixels. */
+export const SCALE_ROOM = 280;
 
 /** How far the readout stands from a finger, above it, in CSS pixels: clear of a fingertip's 44. */
 export const FINGER_CLEARANCE = 64;

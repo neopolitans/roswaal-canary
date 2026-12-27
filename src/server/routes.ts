@@ -66,7 +66,7 @@ import {
 	withShapeMark,
 } from "../core/rbx/browse.js";
 import { chunkData, readChunks } from "../core/rbx/chunks.js";
-import { documentDifference, sameBytes } from "../core/rbx/compare.js";
+import { documentDifference, sameAsWritten, sameBytes } from "../core/rbx/compare.js";
 import {
 	ADDED_IF_MISSING,
 	applyChecked,
@@ -81,11 +81,20 @@ import {
 	writeProperty,
 } from "../core/rbx/edit.js";
 import {
+	changesWhatIsStored,
+	heldValue,
+	UNSTORED,
+	unstoredDefault,
+	writeValues,
+} from "../core/rbx/editValues.js";
+import {
 	framesOf,
 	isFrame,
 	isVector3,
 	movedBy,
+	sameKind,
 	scaledBy,
+	scaledTo,
 	VALUE_PROPERTIES,
 } from "../core/rbx/frames.js";
 import {
@@ -1354,9 +1363,11 @@ export class ApiSession {
 	/**
 	 * A `scale` or `values` change to the place: see `POST /place/instance`.
 	 * A scale grows parts and Models about a point, as Studio's Scale does a
-	 * model (`scaledBy`); values put frames and vectors back exactly, which is
+	 * model (`scaledBy`), or Models to a Scale of `to` (`scaledTo`); values put
+	 * each one back exactly, null for one the place did not store, which is
 	 * what a scale's undo is. Every value is written in one pass, and the
-	 * answer's `undo` puts each back as it was.
+	 * answer's `undo` puts each back as it was. A scale that leaves everything
+	 * as it is changes nothing, and has none.
 	 */
 	private async writeValues(
 		project: OpenProject,
@@ -1364,11 +1375,22 @@ export class ApiSession {
 		read: PlaceRead,
 		loaded: LoadedPlace,
 		at: (index: unknown) => RbxInstance,
-		body: { kind?: string; items?: unknown; about?: unknown; factor?: unknown; sets?: unknown },
+		body: {
+			kind?: string;
+			items?: unknown;
+			about?: unknown;
+			factor?: unknown;
+			to?: unknown;
+			sets?: unknown;
+		},
 	) {
 		let writes: PropertyWrite[];
 		try {
-			if (body.kind === "scale") {
+			if (body.kind === "scale" && body.to !== undefined) {
+				if (!Array.isArray(body.items) || typeof body.to !== "number")
+					throw new HttpError(400, "A scale takes `items`, and `to` is a number.");
+				writes = scaledTo(body.items.map(at), body.to);
+			} else if (body.kind === "scale") {
 				const factor = body.factor;
 				if (!Array.isArray(body.items) || !isVector3(body.about))
 					throw new HttpError(400, "A scale takes `items`, a point `about` and a `factor`.");
@@ -1380,11 +1402,10 @@ export class ApiSession {
 				writes = body.sets.map((s) => {
 					const { index, property, value } = (s ?? {}) as Record<string, unknown>;
 					const inst = at(index);
-					const now = typeof property === "string" ? inst.props.get(property)?.value : undefined;
-					const fits =
-						typeof property === "string" &&
-						VALUE_PROPERTIES.has(property) &&
-						(isFrame(now) ? isFrame(value) : isVector3(now) && isVector3(value));
+					const known = typeof property === "string" && VALUE_PROPERTIES.has(property);
+					if (known && value === null && unstoredDefault(inst.className, property))
+						return { inst, stored: property, value: UNSTORED };
+					const fits = known && sameKind(heldValue(inst, property), value);
 					if (!fits)
 						throw new HttpError(
 							409,
@@ -1397,24 +1418,33 @@ export class ApiSession {
 			if (err instanceof RbxError) throw new HttpError(422, errorMessage(err));
 			throw err;
 		}
-		if (writes.length === 0) throw new HttpError(422, "Nothing there scales.");
+		// Models at the Scale asked for have nothing to write, which is no fault.
+		if (writes.length === 0 && body.to === undefined)
+			throw new HttpError(422, "Nothing there scales.");
 		const was = writes.map((w) => ({ ...w, value: w.inst.props.get(w.stored)?.value }));
+		if (body.kind === "scale" && writes.every((w, i) => sameAsWritten(w.value, was[i].value)))
+			return this.placeAnswer(project, file, loaded);
+		// Given to every instance of a class, or taken from them: each may be drawn otherwise.
+		const classes = new Set(changesWhatIsStored(writes).map((w) => w.inst.className));
 		let after: Uint8Array;
 		try {
-			after = writeProperties(read.bytes, loaded.doc, writes);
+			after = writeValues(read.bytes, loaded.doc, writes);
 		} catch (err) {
 			if (err instanceof RbxError) throw new HttpError(422, errorMessage(err));
 			throw err;
 		}
 		const now = await this.stage(project, file, read, after, {
-			instances: writes.map((w) => w.inst),
+			instances: [
+				...new Set([
+					...writes.map((w) => w.inst),
+					...loaded.doc.instances.filter((inst) => classes.has(inst.className)),
+				]),
+			],
 		});
 		const indexOf = new Map(now.order.map((other, i) => [other.ref, i]));
-		const copy = (v: unknown) =>
-			isFrame(v) ? { position: [...v.position], rotation: [...v.rotation] } : [...(v as number[])];
 		const sets = was.flatMap((w) => {
 			const index = indexOf.get(w.inst.ref);
-			return index === undefined ? [] : [{ index, property: w.stored, value: copy(w.value) }];
+			return index === undefined ? [] : [{ index, property: w.stored, value: copied(w.value) }];
 		});
 		return {
 			...(await this.placeAnswer(project, file, now)),
@@ -2219,6 +2249,13 @@ export class ApiSession {
 			 * a `frames`'s, is a `frames` putting each back exactly: `sets` of
 			 * an index, a property and a position and rotation.
 			 *
+			 * A `scale` grows `items` by `factor` about the point `about`, as the
+			 * Scale tool does, or, with `to` in their place, Models to that Scale
+			 * about each one's pivot, as Studio's `Model:ScaleTo` does; a Model's
+			 * `ScaleFactor` goes with it. Its undo, and a `values`'s, is a `values`
+			 * putting each back exactly: `sets` of an index, a property and a
+			 * value, null where the place stored none.
+			 *
 			 * A `group` puts `items` in one new `className`, a Model or a Folder,
 			 * last in the nearest instance they are all in; one inside another goes
 			 * along with it. An `ungroup` takes each Model or Folder of `items` out,
@@ -2274,6 +2311,7 @@ export class ApiSession {
 					sets?: unknown;
 					about?: unknown;
 					factor?: unknown;
+					to?: unknown;
 					places?: unknown;
 					makes?: unknown;
 					puts?: unknown;
@@ -4746,6 +4784,12 @@ function restored(inst: RbxInstance, loaded: LoadedPlace, property: string, raw:
 	return value;
 }
 
+/** A frame, a vector or a number, as an undo has it; null where the place stores none. */
+function copied(v: unknown): unknown {
+	if (isFrame(v)) return { position: [...v.position], rotation: [...v.rotation] };
+	return Array.isArray(v) ? [...v] : (v ?? null);
+}
+
 /** One of several steps, as `POST /place/steps` takes it and answers it. */
 type TogetherStep =
 	| { index: number; property: string; raw: RawProp }
@@ -4797,6 +4841,9 @@ function stepsTogether(
 			const { index, property } = set;
 			const inst = at(index);
 			const was = typeof property === "string" ? valueOf(inst, property) : undefined;
+			// One the place does not store, or is not to: see `writeValues`.
+			if (kind === "values" && (set.value === null || was === undefined))
+				throw singly(`${property} is changed on its own.`);
 			const value =
 				kind === "frames" ? { position: set.position, rotation: set.rotation } : set.value;
 			const fits =
@@ -4804,14 +4851,12 @@ function stepsTogether(
 				(kind === "frames"
 					? property === "CFrame" || property === "WorldPivotData"
 					: VALUE_PROPERTIES.has(property)) &&
-				(isFrame(was) ? isFrame(value) : kind === "values" && isVector3(was) && isVector3(value));
+				sameKind(was, value);
 			if (!fits)
 				throw new HttpError(409, `${inst.name}.${property} is not as it was. Reload the place.`);
 			write(inst, property, value);
-			const copied = isFrame(was)
-				? { position: [...was.position], rotation: [...was.rotation] }
-				: [...(was as number[])];
-			return { index, property, ...(kind === "frames" ? copied : { value: copied }) };
+			const held = copied(was);
+			return { index, property, ...(kind === "frames" ? (held as object) : { value: held }) };
 		});
 		return { kind, index: sets[0].index as number, sets };
 	});

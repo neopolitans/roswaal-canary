@@ -355,6 +355,8 @@ async function replace(run: Run): Promise<void> {
 }
 
 const FRAMES = new Set(["CFrame", "WorldPivotData", "size", "PivotOffset", "Scale", "Offset"]);
+/** A Model's Scale: a binary place without one has it for every Model once one is scaled. */
+const SCALE = "ScaleFactor";
 const isPlaced = (i: RbxInstance) => /^(Part|WedgePart|MeshPart)$/.test(i.className);
 
 const OTHERS: ((run: Run) => Promise<unknown>)[] = [
@@ -385,7 +387,7 @@ const OTHERS: ((run: Run) => Promise<unknown>)[] = [
 		const at = run.row(one);
 		const body = { kind: "scale", index: at, items: [at], about: [1, 2, 3], factor: 0.7 + run.r() };
 		await run.edit("scale", "/place/instance", body, () => ({
-			edited: (inst, prop) => all.has(inst) && FRAMES.has(prop),
+			edited: (inst, prop) => prop === SCALE || (all.has(inst) && FRAMES.has(prop)),
 		}));
 	},
 	async (run) => {

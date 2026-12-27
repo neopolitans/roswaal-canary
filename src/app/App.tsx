@@ -1434,6 +1434,12 @@ export function App() {
 				return null;
 			}
 		});
+		// For the readout of a Model's scale by the handles: the Scale it has.
+		viewport.setScaleOf(async (stamp, index) => {
+			const { properties } = await api.placeInstance(stamp, index);
+			const edit = properties.find((p) => p.edit?.scales)?.edit;
+			return edit ? (edit.value as number) : null;
+		});
 		// A model, or several things, scaled whole by Scale's handles: one change, one step.
 		viewport.setScaler(async ({ stamp, items, picked, about, factor, label }) => {
 			if (!prefs.modifyDataModel || !(await confirmPlaceEdit({}))) return null;
@@ -1476,6 +1482,7 @@ export function App() {
 			viewport.setMover(null);
 			viewport.setEditor(null);
 			viewport.setScaler(null);
+			viewport.setScaleOf(null);
 			setPlacePredictor(null);
 		};
 	}, [viewport, prefs.modifyDataModel, confirmPlaceEdit, onPlaceWritten]);

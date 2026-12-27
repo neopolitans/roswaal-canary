@@ -486,6 +486,7 @@ describe("the scale change", () => {
 		const writes = scaledBy([named(doc, "Cart")], [5, 0, 0], 2);
 		expect(writes.map((w) => `${w.inst.name}.${w.stored}`)).toEqual([
 			"Cart.WorldPivotData",
+			"Cart.ScaleFactor",
 			"Body.size",
 			"Body.CFrame",
 			"Wheel.size",
@@ -531,7 +532,7 @@ describe("the scale change", () => {
 			expect(named(now, "Body").props.get("size")?.value).toEqual([3, 3, 3]);
 			close(cframe(now, "Wheel").position, [6.5, 0.75, 1.5]);
 			expect(scaled.undo?.kind).toBe("values");
-			expect(scaled.undo?.sets).toHaveLength(5);
+			expect(scaled.undo?.sets).toHaveLength(6);
 			await post({ stamp: scaled.stamp, ...scaled.undo });
 			const back = await bytes();
 			expect(named(back, "Body").props.get("size")?.value).toEqual([2, 2, 2]);

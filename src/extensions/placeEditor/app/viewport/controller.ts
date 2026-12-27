@@ -198,7 +198,13 @@ import {
 	turnedBy,
 	undone,
 } from "./drag.js";
-import { axisLetter, type ReadoutAmount, readoutSpot, readoutWords } from "./dragReadout.js";
+import {
+	axisLetter,
+	type ReadoutAmount,
+	readoutSpot,
+	readoutWords,
+	SCALE_ROOM,
+} from "./dragReadout.js";
 import type { LandHit } from "./drawnLand.js";
 import {
 	DYNAMIC_STEPS,
@@ -828,6 +834,8 @@ interface HandleDragging extends HandlePress {
 	extent?: { along: number; smallest: number; largest: number };
 	/** A model's scale now: the factor, and the point it grows about. */
 	grown?: { factor: number; about: number[] };
+	/** One Model's scale: the Scale it had, once the host has said. */
+	scaleWas?: number;
 	/** Edit Pivot's turn now, in radians. */
 	turned?: number;
 	/** An arrow's slide now, snapped, in studs along `dir`: the readout's. */
@@ -3298,6 +3306,12 @@ export class ViewportController {
 	/** Writes a model's scale into the place: App's, as `editor`. */
 	private scaler: ((scale: PlaceScale) => Promise<string | null>) | null = null;
 
+	/** Says a Model's Scale, for the readout alone: a drag does not wait for it. */
+	private scaleOf: ((stamp: string, index: number) => Promise<number | null>) | null = null;
+	setScaleOf(scaleOf: ((stamp: string, index: number) => Promise<number | null>) | null): void {
+		this.scaleOf = scaleOf;
+	}
+
 	setScaler(scaler: ((scale: PlaceScale) => Promise<string | null>) | null): void {
 		this.scaler = scaler;
 	}
@@ -3528,6 +3542,18 @@ export class ViewportController {
 			const along = 2 * frame.half[hit.axis];
 			if (!(along > 0)) return;
 			extent = { along, smallest: Number.isFinite(smallest) ? smallest : 0, largest };
+			const one = this.selection.length === 1 && this.selection[0] === items[0];
+			if (one && place.stamp)
+				void this.scaleOf?.(place.stamp, items[0]).then(
+					(was) => {
+						const held = this.drag?.handle;
+						if (was === null || !held?.extent || this.drag?.items !== items) return;
+						held.scaleWas = was;
+						this.drawReadout();
+					},
+					// The readout does without it.
+					() => {},
+				);
 		} else if (use === "scale") {
 			const w = this.words.get(items[0]);
 			if (!w) return;
@@ -9776,7 +9802,7 @@ export class ViewportController {
 		// Signed along the axis, whichever of its two arrows is dragged.
 		if (h.use === "move" || h.use === "pivot")
 			return { kind: "move", axis, studs: (h.slid ?? 0) * h.hit.sign };
-		if (h.extent) return { kind: "factor", factor: h.grown?.factor ?? 1 };
+		if (h.extent) return { kind: "factor", factor: h.grown?.factor ?? 1, was: h.scaleWas };
 		return { kind: "size", axis, studs: h.sized - h.size };
 	}
 
@@ -9803,7 +9829,9 @@ export class ViewportController {
 			const amount = document.createElement("span");
 			amount.className = "vp-readout-amount";
 			const letter = document.createElement("span");
-			el.append(amount, letter);
+			const scale = document.createElement("span");
+			scale.className = "vp-readout-scale";
+			el.append(amount, letter, scale);
 			holder.append(el);
 			this.readout = el;
 		}
@@ -9812,7 +9840,7 @@ export class ViewportController {
 		el.classList.toggle("vp-readout--touch", this.dragFinger);
 		el.classList.toggle("vp-readout--factor", words.axis === null);
 		el.setAttribute("aria-label", words.label);
-		const [amount, letter] = [...el.children] as HTMLElement[];
+		const [amount, letter, scale] = [...el.children] as HTMLElement[];
 		amount.textContent = words.amount;
 		letter.textContent = words.axis === null ? "" : axisLetter(words.axis);
 		letter.className =
@@ -9820,6 +9848,7 @@ export class ViewportController {
 				? ""
 				: `vp-readout-axis vp-readout-${axisLetter(words.axis).toLowerCase()}`;
 		const box = canvas.getBoundingClientRect();
+		scale.textContent = box.width >= SCALE_ROOM ? (words.scale ?? "") : "";
 		const spot = readoutSpot(
 			drag.at.x - box.left,
 			drag.at.y - box.top,

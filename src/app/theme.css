@@ -26487,6 +26487,11 @@ textarea.tb:where(:disabled) {
 	padding-right: 8px;
 }
 
+.vp-readout-scale {
+	color: var(--fg-muted);
+	font-weight: 500;
+}
+
 /* Read from arm's length on a tablet. */
 .vp-readout--touch {
 	padding: 5px 6px 5px 11px;

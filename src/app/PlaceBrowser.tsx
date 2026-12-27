@@ -39,6 +39,7 @@ import {
 } from "../core/rbx/browse.js";
 import type { CFrameEdit, PropertyEdit } from "../core/rbx/edit.js";
 import { groupedProblem, parentProblem, targetProblem } from "../core/rbx/instanceRules.js";
+import { scaleProblem } from "../core/rbx/modelScale.js";
 import { notDrawnText, objectNotDrawn } from "../core/rbx/roswaalDrawn.js";
 import {
 	appliesInHolder,
@@ -612,7 +613,7 @@ type Loaded = Extract<PlaceTree, { stamp: string }>;
  * One change to the place, written against the version `stamp` names, to
  * the instance numbered `index` in the version the change was begun at.
  */
-type Write = (stamp: string, index: number) => Promise<PlaceWritten>;
+type Write = (stamp: string, index: number) => Promise<Written>;
 
 export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps) {
 	const { file, refreshKey, onInspect, inspecting, reveal: revealRequest, written } = props;
@@ -2836,7 +2837,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 					// A Name set sorts the instance elsewhere, and others with it.
 					renumbers: writes.some((w) => w.label === "Name"),
 					send: async (against) => {
-						const answers: PlaceWritten[] = [];
+						const answers: Written[] = [];
 						for (const w of writes) {
 							try {
 								answers.push(await w.write(answers.at(-1)?.stamp ?? against, from.index));
@@ -2847,19 +2848,26 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 						}
 						const answer = answers.at(-1);
 						if (!answer) throw failed;
-						const step = grouped(
-							answers.map((a, i) =>
-								a.undo
-									? {
-											kind: "property" as const,
-											index: a.instance.index,
-											...a.undo,
-											label: what(writes[i].label),
-										}
-									: null,
-							),
-							what(label),
-						);
+						const step: PlaceStep | null = answer.change
+							? {
+									kind: "instance",
+									change: answer.change,
+									label: what(label),
+									moved: [from.index],
+								}
+							: grouped(
+									answers.map((a, i) =>
+										a.undo
+											? {
+													kind: "property" as const,
+													index: a.instance.index,
+													...a.undo,
+													label: what(writes[i].label),
+												}
+											: null,
+									),
+									what(label),
+								);
 						for (const a of answers) writtenStamps.add(a.stamp);
 						// What the next change of this panel is sent against and joins,
 						// set before the queue sends it: it may be waiting already.
@@ -2894,8 +2902,8 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 					onRefused?.(
 						`${target.name}.${label} was not changed`,
 						refusal?.behind
-							? `${message} It is back as it was, and ${refusal.behind}.`
-							: `${message} It is back as it was.`,
+							? `${stopped(message)} It is back as it was, and ${refusal.behind}.`
+							: `${stopped(message)} It is back as it was.`,
 					);
 			} finally {
 				setShown(null);
@@ -2948,7 +2956,9 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 				(s, index) =>
 					edit.attribute
 						? api.placeAttribute(s, index, { name: edit.stored, value })
-						: api.placeProperty(s, index, edit.stored, value),
+						: edit.scales && info
+							? scaleTo(s, index, value as number, info)
+							: api.placeProperty(s, index, edit.stored, value),
 				how === "keys" ? `${read().index}:${property.name}` : undefined,
 			);
 		},
@@ -3309,6 +3319,24 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 	);
 });
 
+/** `text` with a full stop, where more is said after it. */
+const stopped = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+
+/** What a write in Properties answers; `change` where a change to the place undoes it, as a Scale's does. */
+type Written = PlaceWritten & { change?: PlaceInstanceChange };
+
+/** A Model scaled to `to`. `was` is what is shown of it, until the panel reads it again. */
+async function scaleTo(
+	stamp: string,
+	index: number,
+	to: number,
+	was: PlaceInstanceInfo,
+): Promise<Written> {
+	const made = await api.placeChange(stamp, { kind: "scale", index, items: [index], to });
+	const instance = await api.placeInstance(made.stamp, index).catch(() => was);
+	return { stamp: made.stamp, instance, ...(made.undo ? { change: made.undo } : {}) };
+}
+
 /** Sends one of several picked's changes: a property, an attribute, or a Roswaal object's setting. */
 function sendManyWrite(stamp: string, index: number, w: ManyWrite): Promise<PlaceWritten> {
 	if (w.kind === "property") return api.placeProperty(stamp, index, w.property, w.value);
@@ -3413,6 +3441,21 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 				await queueChange(placeKeyAt(target.stamp), {
 					at: target.stamp,
 					send: async (against) => {
+						// Each Model to that Scale, in one change of them all.
+						if (row.property.edit?.scales) {
+							const { stamp, undo } = await api.placeChange(against, {
+								kind: "scale",
+								index: items[0],
+								items: [...items],
+								to: writes[0].value as number,
+							});
+							writtenStamps.add(stamp);
+							return {
+								stamp,
+								step: undo ? { kind: "instance", change: undo, label, moved: [...items] } : null,
+								after: () => onWritten?.(stamp),
+							};
+						}
 						const done = await writeMany(items, writes, against, sendManyWrite, label);
 						failed = done.failed;
 						const answers = done.answers as PlaceWritten[];
@@ -3436,7 +3479,10 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 				previewColour(null);
 				const refusal = err instanceof PlaceRefusal ? err : null;
 				if (refusal?.reason !== "behind")
-					onRefused?.(`${label} was not changed`, `${message} What was not written is as it was.`);
+					onRefused?.(
+						`${label} was not changed`,
+						`${stopped(message)} What was not written is as it was.`,
+					);
 			} finally {
 				setBusy(null);
 			}
@@ -4866,7 +4912,8 @@ export function parseField(
 			if (t === "" || !Number.isFinite(n)) return { why: `${name} is a number` };
 			if (edit.kind !== "number" && !Number.isInteger(n))
 				return { why: `${name} is a whole number` };
-			return { value: n };
+			const why = edit.scales && scaleProblem(n);
+			return why ? { why } : { value: n };
 		}
 	}
 }

@@ -444,6 +444,10 @@ export function placeEditorEditingPage(): DocPage {
 						"Scale: drag a ball. Everything grows together, from the far side, or from the middle with both sides",
 					],
 					[
+						"Set a model's Scale",
+						"**Scale** in Properties, under Pivot: the same number as in Roblox Studio. The model grows about its pivot, and its joints with it",
+					],
+					[
 						"Move a part or a model onto a surface",
 						"Drag it, with any tool: it rests on what is under the pointer, Terrain too, and turns flush with a sloped part. A finger drags only what is picked",
 					],
@@ -489,7 +493,7 @@ export function placeEditorEditingPage(): DocPage {
 					"together, about their middle; it has no pivot to edit. **Settings › Place Editor › Gizmos › " +
 					"Gizmo size** draws them larger or smaller. A Locked part stays put. While a " +
 					"handle is dragged, how far it has gone shows by the pointer, above a finger: " +
-					"`+12 X` studs, `+45° Z`, a part's change of size, or `×1.50` for a model scaled whole.",
+					"`+12 X` studs, `+45° Z`, a part's change of size, or `×1.50` and the new Scale for a model.",
 			},
 			{
 				t: "p",

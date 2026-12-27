@@ -27,6 +27,7 @@ export const RELEASES_1_1: Release[] = [
 			"**Hierarchy**, in DataModel's menu and the 3D view's: Select Children, Select All Descendants, Select Parent and Select All Ancestors.",
 			"**Isolate**, in the menu of anything in a place or on `/`: only what is picked, in plain grey on an alignment grid, with its size in studs. Every tool works on it there. `Esc` or **Back to the place** leaves.",
 			"**With its notes**, in Save as RBXM: the notes and drawings by a model go into its file, Roblox Studio shows them, and they are in your sketch again when you put it in a place. Off unless you turn it on.",
+			"**Scale** in a model's Properties, the same number as in Roblox Studio. The Scale tool writes it too, and its hint shows it. A rig's joints now grow with it, so it holds together in the game.",
 			"Isolated and looked at straight along an axis, a piece is drawn flat, with the grid behind it.",
 			"Tiled duplicates has an **Isolate** button: the piece and its copies alone, each in its cell.",
 			"**Show keys**: hold a key and a row in the corner shows what it does with the mouse or pen there. `?` shows them all the time. Settings › Workspace › Show keys.",

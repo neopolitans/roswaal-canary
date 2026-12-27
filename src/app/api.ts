@@ -442,10 +442,21 @@ export type PlaceInstanceChange =
 			factor: number;
 	  }
 	| {
-			/** Frames and vectors put back exactly: what a scale's undo is. */
+			/** Models scaled to a Scale of `to`, each about its own pivot, as Studio's Model:ScaleTo does. */
+			kind: "scale";
+			index: number;
+			items: number[];
+			to: number;
+	  }
+	| {
+			/** Values put back exactly: what a scale's undo is. Null: one the place did not store. */
 			kind: "values";
 			index: number;
-			sets: { index: number; property: string; value: PlaceFrame | number[] }[];
+			sets: {
+				index: number;
+				property: string;
+				value: PlaceFrame | number[] | number | null;
+			}[];
 	  }
 	| {
 			/** Frames put back exactly: what a transform's undo is. */

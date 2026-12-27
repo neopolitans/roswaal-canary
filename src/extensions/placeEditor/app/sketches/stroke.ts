@@ -46,6 +46,7 @@ import {
 	SKETCH_MOST,
 	type SketchLine,
 } from "../../../../core/sketches/sketch.js";
+import { isStepped, stepAt } from "../shapes/feel.js";
 import type { HandEvent } from "../shapes/hands.js";
 import {
 	add,
@@ -84,6 +85,8 @@ export interface StrokeView {
 	pixel: number;
 	/** What is seen, for a line on a surface: null until it is read back. */
 	deep(): DeepShot | null;
+	/** What the gap is in that one sees through there, as if it went on over that, and how far into the view; null for none. */
+	before?(x: number, y: number): { p: V3; n: V3; far: number } | null;
 	/** Where a place is on the page. */
 	page(p: V3): Spot;
 	/** A point of the page as one of the view's corner. */
@@ -356,6 +359,33 @@ export class SketchStroke {
 		return { p: [dot(d, paper.right), dot(d, paper.up), 0], n: null, leaps: false };
 	}
 
+	/** What the gap is in that it was begun in, and whether the hand has come over that. */
+	private gap: { far: number } | null = null;
+	private over = false;
+	/** Through a gap in what it is on it does not go: on over that, as far off. */
+	private overGap(x: number, y: number, deeper: boolean): Pick<Placed, "p" | "n" | "leaps"> | null {
+		const front = deeper ? this.view.before?.(x, y) : null;
+		if (!front || Math.abs(front.far - this.far) > Math.max(LEAP.studs, this.far * LEAP.share) * 2)
+			return null;
+		return { p: add(front.p, front.n, CLEAR), n: front.n, leaps: false };
+	}
+	/** Begun in a gap and come over what that is in, all of it so far is on that. */
+	private comesOver(far: number): void {
+		const { gap, raw, view } = this;
+		if (!gap || this.over) return;
+		const behind = -dot(sub(raw[0].p, view.eye), view.back);
+		if (far < gap.far * 0.8 || far > gap.far + (behind - gap.far) * 0.25) return;
+		this.over = true;
+		for (const q of raw) {
+			const front = view.before?.(q.x, q.y);
+			q.p = add(view.eye, view.ray(q.x, q.y), front?.far ?? gap.far);
+			q.n = front?.n ?? null;
+			q.leaps = false;
+		}
+		this.far = gap.far;
+		this.px = gap.far * view.pixel;
+	}
+
 	/** On what is seen there; and off its edge, on in the air as far off as it was. */
 	private onSeen(
 		deep: DeepShot,
@@ -363,8 +393,30 @@ export class SketchStroke {
 		y: number,
 		was: Placed | undefined,
 	): Pick<Placed, "p" | "n" | "leaps"> | null {
-		const there = this.seenAt(deep, x, y, was);
-		if (!was || !(there === null || there.leaps)) return there;
+		let there = this.seenAt(deep, x, y, was);
+		if (!was) {
+			this.gap = this.view.before?.(x, y) ?? null;
+			return there;
+		}
+		const deeper = !there || -dot(sub(there.p, this.view.eye), this.view.back) > this.far;
+		// Also where the side of a bar seen edge on would lead to what is behind it.
+		if (there && deeper && !there.leaps) {
+			const { corner } = this.view;
+			const far = (u: number, v: number) => deep.far(u, v);
+			const from = corner(was.x, was.y);
+			// It was over a gap already, or comes to one.
+			const isOver = far(...from) > this.far + stepAt(this.far);
+			if (!isOver && !isStepped(far, from, corner(x, y))) return there;
+			return this.overGap(x, y, true) ?? there;
+		}
+		if (!(there === null || there.leaps)) return there;
+		if (this.gap && there && !this.over) {
+			this.comesOver(-dot(sub(there.p, this.view.eye), this.view.back));
+			if (this.over) there = this.seenAt(deep, x, y, this.raw[this.raw.length - 1]);
+			if (there && !there.leaps) return there;
+		}
+		const on = this.overGap(x, y, deeper);
+		if (on) return on;
 		// Seen through a gap no wider than this: it goes on over that, as far off as beside it.
 		const { eye, ray, back } = this.view;
 		let best: ReturnType<SketchStroke["seenAt"]> = null;

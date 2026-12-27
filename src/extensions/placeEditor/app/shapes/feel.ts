@@ -116,7 +116,11 @@ export function beginsOn(met: Hit | null, all: readonly Hit[], deep: (t: number)
 /** Round where a line begins: so many ways, a place every so many pixels, as far as that. */
 const WAYS = 8;
 const APART = 4;
+/** And so many where that is only looked up. */
+const SEEN = 2;
 const FAR = 56;
+/** One side of a gap may be this much further off than the other, a railing being seen aslant: a share of how far off that is. */
+const ASLANT = 0.08;
 /** A gap this wide is one for any brush, in pixels. */
 const GAP = { pen: 64, finger: 80 };
 /** Nor is a brush put through one that it only just fits, so many times as wide as it is. */
@@ -202,6 +206,53 @@ export function feltRound(host: LineHost, { x, y, finger, wide, gaps }: Tip): Fe
 	};
 }
 
+interface Side {
+	off: number;
+	far: number;
+}
+/** The narrowest gap that `sides` are of, each way round, by the nearer of its two; null for none that `fits`, which is given how wide it is and how far off. */
+function gapIn<S extends Side>(
+	sides: readonly (S | null)[],
+	fits: (across: number, far: number) => boolean,
+): S | null {
+	let best: { side: S; across: number } | null = null;
+	for (let way = 0; way < WAYS / 2; way++) {
+		const [a, b] = [sides[way], sides[way + WAYS / 2]];
+		if (!a || !b) continue;
+		const far = Math.min(a.far, b.far);
+		if (Math.abs(a.far - b.far) > Math.max(stepAt(far) * 2, far * ASLANT)) continue;
+		const across = a.off + b.off;
+		if (!fits(across, far) || (best && across >= best.across)) continue;
+		best = { side: a.off <= b.off ? a : b, across };
+	}
+	return best?.side ?? null;
+}
+
+/**
+ * What the gap is in that one sees through at `x`, `y`, a place of it on the
+ * page and how far off that is; null where there is none. For a line that is
+ * thin. `far`: how far off what is seen at a place is, along the view.
+ */
+export function seenThrough(
+	far: (x: number, y: number) => number,
+	x: number,
+	y: number,
+	finger: boolean,
+): { x: number; y: number; far: number } | null {
+	const own = far(x, y);
+	const any = finger ? GAP.finger : GAP.pen;
+	const sides = Array.from({ length: WAYS }, (_, way) => {
+		const a = (way / WAYS) * Math.PI * 2;
+		for (let off = SEEN; off <= FAR; off += SEEN) {
+			const at = { x: x + Math.cos(a) * off, y: y + Math.sin(a) * off };
+			const there = far(at.x, at.y);
+			if (there + stepAt(there) < own) return { ...at, off, far: there };
+		}
+		return null;
+	});
+	return gapIn(sides, (across) => across <= any);
+}
+
 /** What a line begins on, `met` being what is right under the tip. */
 export function startsOn(felt: Felt | null, met: Hit | null): Hit | null {
 	if (!felt) return met;
@@ -217,17 +268,11 @@ export function startsOn(felt: Felt | null, met: Hit | null): Hit | null {
 		return hit ? { hit, off: (i + 1) * APART, far: deep(hit.t) } : null;
 	});
 	const isLast = (far: number) => last !== null && Math.abs(far - last) <= stepAt(last) * 2;
-	let best: { hit: Hit; across: number } | null = null;
-	for (let way = 0; way < WAYS / 2; way++) {
-		const [a, b] = [sides[way], sides[way + WAYS / 2]];
-		if (!a || !b) continue;
-		const far = Math.min(a.far, b.far);
-		if (Math.abs(a.far - b.far) > stepAt(far) * 2) continue;
-		const across = a.off + b.off;
-		if (across > Math.max(any, broad(far) * ROOM) && !isLast(far)) continue;
-		if (!best || across < best.across) best = { hit: (a.off <= b.off ? a : b).hit, across };
-	}
-	if (best) return first && first !== met && first.t < best.hit.t ? first : best.hit;
+	const gap = gapIn(
+		sides,
+		(across, far) => across <= Math.max(any, broad(far) * ROOM) || isLast(far),
+	);
+	if (gap) return first && first !== met && first.t < gap.hit.t ? first : gap.hit;
 	if (first !== met) return first;
 	const beside = sides.filter(
 		(one) =>
@@ -236,6 +281,22 @@ export function startsOn(felt: Felt | null, met: Hit | null): Hit | null {
 			(isLast(one.far) || one.off <= broad(one.far) * BESIDE.share),
 	);
 	return beside.reduce((a, b) => (a && b && b.off < a.off ? b : a), beside[0])?.hit ?? met;
+}
+
+/** Whether there is an edge with a drop behind it from `a` to `b` of the page, as far as `far`, which is by the pixel, can tell: a floor that goes away is none. */
+export function isStepped(
+	far: (x: number, y: number) => number,
+	a: readonly [number, number],
+	b: readonly [number, number],
+): boolean {
+	let [p, q, from, to] = [a, b, far(...a), far(...b)];
+	while (Math.hypot(q[0] - p[0], q[1] - p[1]) > 1) {
+		const mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] as const;
+		const one = far(...mid);
+		if (Math.abs(to - one) > Math.abs(one - from)) [p, from] = [mid, one];
+		else [q, to] = [mid, one];
+	}
+	return Math.abs(to - from) > stepAt(Math.min(to, from));
 }
 
 /** Two places of the page closer than this are one, in pixels: the steepest slope is no step then. */

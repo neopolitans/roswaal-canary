@@ -1290,7 +1290,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	 * a drag undone moves in the 3D view before its answer.
 	 */
 	const step = useCallback(
-		(which: Direction) => {
+		(which: Direction, whole = false) => {
 			const key = historyKey();
 			if (!placeRef.current || !stepWaits(key, which)) return;
 			if (!editable) {
@@ -1301,6 +1301,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			// The parts a drag moved were picked as the view showed them moved.
 			let pickedAhead = false;
 			queueStep(key, which, {
+				whole,
 				stamp: () => placeRef.current?.stamp ?? null,
 				shown: (s) => {
 					const now = placeRef.current;

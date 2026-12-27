@@ -72,7 +72,7 @@ import { FolderPicker } from "./FolderPicker.jsx";
 import { GridLayer } from "./GridLayer.jsx";
 import { type WireStyle, wireBounds, wirePath } from "./geometry.js";
 import { addsToMap, mapDrag, mapKey, wheelZooms } from "./graphPresses.js";
-import { attachHeldView } from "./heldView.js";
+import { attachHeldView, type HeldView } from "./heldView.js";
 import { Icon, type IconName } from "./icons.jsx";
 import {
 	filesText,
@@ -628,7 +628,7 @@ export function MapCanvas({
 			const v = viewOf(path);
 			setMapView(path, { ...v, x: v.x + dx, y: v.y + dy });
 		};
-		const unheld = attachHeldView(el, {
+		const held = attachHeldView(el, {
 			on: () => true,
 			button: "held",
 			turn: slide,
@@ -638,12 +638,13 @@ export function MapCanvas({
 				zoomAbout(x - r.left, y - r.top, 1 / factor);
 			},
 		});
+		heldView.current = held;
 		el.addEventListener("wheel", onWheel, { passive: false });
 		el.addEventListener("gesturestart", onGestureStart);
 		el.addEventListener("gesturechange", onGestureChange);
 		el.addEventListener("gestureend", onGestureEnd);
 		return () => {
-			unheld();
+			held();
 			el.removeEventListener("wheel", onWheel);
 			el.removeEventListener("gesturestart", onGestureStart);
 			el.removeEventListener("gesturechange", onGestureChange);
@@ -724,6 +725,7 @@ export function MapCanvas({
 	// -- pointers -----------------------------------------------------------
 
 	const touches = useRef(new Map<number, { x: number; y: number }>());
+	const heldView = useRef<HeldView | null>(null);
 	const gesture = useRef<"pan" | "pinch" | null>(null);
 
 	function canvasMenu(clientX: number, clientY: number) {
@@ -808,7 +810,7 @@ export function MapCanvas({
 
 	/**
 	 * A press on the empty canvas, as on a graph: a mouse draws a marquee (Shift
-	 * or Ctrl adds to the selection), the middle button or Alt pans. A finger
+	 * adds to the selection), Ctrl zooms, the middle button or Alt pans. A finger
 	 * pans and two pinch; a finger held still then dragged draws a marquee, and
 	 * held and lifted opens the menu.
 	 */
@@ -819,6 +821,10 @@ export function MapCanvas({
 		const finger = e.pointerType !== "mouse";
 		const drag = mapDrag(e);
 		if (!drag) return;
+		if (drag === "zoom") {
+			heldView.current?.take(e.nativeEvent);
+			return;
+		}
 		const sx = e.clientX;
 		const sy = e.clientY;
 		if (drag !== "pan") {

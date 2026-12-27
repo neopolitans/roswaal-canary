@@ -21,19 +21,24 @@ export interface CanvasPress extends Modifiers {
 }
 
 /** What a drag from empty canvas does; null for a press it leaves alone. */
-export type SurfaceDrag = "pan" | "box" | "addBox" | null;
+export type SurfaceDrag = "pan" | "zoom" | "box" | "addBox" | null;
 
-/** Shift or Ctrl adds what is pressed, or a box, to the selection. */
+/** Shift or Ctrl adds what is pressed to the selection. */
 export function addsToGraph(e: Modifiers): boolean {
 	return e.shiftKey || e.ctrlKey;
 }
 
-/** A drag from empty canvas on a graph: the middle button, Alt or a finger pans. */
+/** Ctrl or Cmd and a drag from empty canvas zooms, as in the 3D view, but for a finger. */
+const zooms = (press: CanvasPress): boolean =>
+	press.button === 0 && press.pointerType !== "touch" && (press.ctrlKey || press.metaKey);
+
+/** A drag from empty canvas on a graph: the middle button, Alt or a finger pans, and Shift's box adds. */
 export function graphDrag(press: CanvasPress): SurfaceDrag {
 	if (press.button === 1) return "pan";
 	if (press.button !== 0) return null;
+	if (zooms(press)) return "zoom";
 	if (press.altKey || press.pointerType === "touch") return "pan";
-	return addsToGraph(press) ? "addBox" : "box";
+	return press.shiftKey ? "addBox" : "box";
 }
 
 /** On a node map Cmd adds as well, and a pen pans as a finger does. */
@@ -43,11 +48,12 @@ export function addsToMap(e: Modifiers): boolean {
 
 /** A drag from empty canvas on a node map. */
 export function mapDrag(press: CanvasPress): SurfaceDrag {
+	if (zooms(press)) return "zoom";
 	if (press.pointerType !== "mouse") return "pan";
 	if (press.button === 1) return "pan";
 	if (press.button !== 0) return null;
 	if (press.altKey) return "pan";
-	return addsToMap(press) ? "addBox" : "box";
+	return press.shiftKey ? "addBox" : "box";
 }
 
 /** Shift, as a node is dragged, keeps it to the grid. */

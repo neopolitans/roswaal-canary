@@ -44,6 +44,7 @@ export interface GraphWhere {
 
 const DRAGS: Record<Exclude<SurfaceDrag, null>, string> = {
 	pan: "Move the view",
+	zoom: "Zoom",
 	box: "Select in a box",
 	addBox: "Add with a box",
 };
@@ -64,7 +65,11 @@ function canvasDrags(ask: Ask, drag: (p: CanvasPress) => SurfaceDrag): Gesture[]
 	const left = byMods(ask.mac, [{ act: "drag" }], say(0));
 	// Moving the view is what is hardest to find: ahead of the boxes.
 	const pans = left.filter((g) => g.say === DRAGS.pan);
-	const does = { turn: DRAGS.pan, move: DRAGS.pan, zoom: "Zoom" };
+	// A mouse has its wheel for it.
+	const nears = left
+		.filter((g) => g.say === DRAGS.zoom)
+		.map((g) => (ask.hand === "pen" ? g : { ...g, quiet: true }));
+	const does = { turn: DRAGS.pan, move: DRAGS.pan, zoom: DRAGS.zoom };
 	const held = heldGestures(ask, does);
 	// A pen's button is held as Space is.
 	const button =
@@ -74,10 +79,10 @@ function canvasDrags(ask: Ask, drag: (p: CanvasPress) => SurfaceDrag): Gesture[]
 					quiet: true,
 				}))
 			: [];
-	const boxes = left.filter((g) => g.say !== DRAGS.pan);
+	const boxes = left.filter((g) => g.say !== DRAGS.pan && g.say !== DRAGS.zoom);
 	return ask.hand === "pen"
-		? [...held, ...pans, ...button, ...boxes]
-		: [...middle, ...pans, ...held, ...boxes];
+		? [...nears, ...held, ...pans, ...button, ...boxes]
+		: [...middle, ...pans, ...nears, ...held, ...boxes];
 }
 
 /** What moves the view, one way for each, and the rest after everything else. */

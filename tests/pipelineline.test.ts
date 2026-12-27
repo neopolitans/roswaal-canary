@@ -4,7 +4,10 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { linedDevice } from "../src/extensions/placeEditor/app/viewport/pipelineLine.js";
+import {
+	linedDevice,
+	secondLines,
+} from "../src/extensions/placeEditor/app/viewport/pipelineLine.js";
 
 /** A device whose builds take `ms` each, counting how many are under way at once. */
 function fakeDevice(ms: number) {
@@ -42,6 +45,20 @@ describe("an Apple GPU's pipelines in a line", () => {
 		expect(built).toEqual(["a", "b", "c", "d", "e", "f"]);
 		expect(f.most()).toBe(1);
 		expect(f.order).toEqual(["a", "b", "c", "d", "e", "f"]);
+	});
+
+	it("has several lines for a second view, none longer than another needs to be", async () => {
+		const f = fakeDevice(4);
+		const d = linedDevice(f.device, 0, 3);
+		const labels = Array.from({ length: 20 }, (_, i) => String(i));
+		const built = await Promise.all(
+			labels.map((label) =>
+				d.createRenderPipelineAsync({ label } as unknown as GPURenderPipelineDescriptor),
+			),
+		);
+		expect(built).toEqual(labels);
+		expect(f.most()).toBe(3);
+		expect([1, 4, 8, 12, 24, 64].map(secondLines)).toEqual([1, 1, 2, 3, 6, 6]);
 	});
 
 	it("goes on after a build that fails, and leaves the rest of the device alone", async () => {

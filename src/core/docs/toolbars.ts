@@ -3654,10 +3654,10 @@ export const EXPORT_PANEL: ToolbarSpec = {
 					label: "Before",
 					control: "segmented",
 					value: "",
-					options: ["Build first", "Export as it is"],
+					options: ["Compile first", "Export as it is"],
 					on: 0,
 					note: "Lobby changed since it was built; built first.",
-					name: "Build first | Export as it is",
+					name: "Compile first | Export as it is",
 					what: "Offered when a graph has changed since it was built. Without it, the old Luau is exported.",
 				},
 				{ t: "formSection", text: "Place file · place.rbxl" },
@@ -3690,7 +3690,7 @@ export const EXPORT_PANEL: ToolbarSpec = {
 					control: "switch",
 					value: "Start with these choices for this project",
 					on: 1,
-					note: "Kept in roswaal.json. Settings › Compiling › Exporting has them too.",
+					note: "Kept in roswaal.json. Settings › This Project › Exporting has them too.",
 					name: "Start with these choices",
 					what: "On, the menu opens with the same choices next time, for everyone who opens the project.",
 				},
@@ -3742,7 +3742,7 @@ export const ACTION_ROW: ToolbarSpec = {
 	id: "action-row",
 	title: "The action row",
 	summary:
-		"Along the bottom of the graph on a phone or a tablet, and of Node Design's logic. On a phone the Project and Inspector buttons are at its two ends. Icons or words with **Settings → Workspace → Action buttons**; separate buttons or one bar with **Action row**.",
+		"Along the bottom of the graph on a phone or a tablet, and of Node Design's logic. On a phone the Project and Inspector buttons are at its two ends. Icons or words with **Settings → Controls → Mouse, Pen and Touch → Action buttons**; separate buttons or one bar with **Action row**.",
 	chrome: "float",
 	groups: [
 		{

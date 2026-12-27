@@ -10,6 +10,7 @@ import type { PlaceInstanceInfo, PlaceOutline } from "../core/rbx/browse.js";
 import type { LeftRow, PlaceReport } from "../core/rbx/placeExport.js";
 import type { Trimmed } from "../core/rbx/publishCopy.js";
 import type { RawItem, RawPacked, RawProp } from "../core/rbx/rawValue.js";
+import type { NearCount } from "../core/sketches/near.js";
 import type { StudioCounts } from "../core/sketches/toStudio.js";
 import { frame, handOver, type Packed, pack, unframe, WIRE_TYPE, WireError } from "../core/wire.js";
 import { notePlaceRequest, placeRequestLabel, placeRequestsHeard } from "./editTimings.js";
@@ -416,7 +417,15 @@ export type PlaceInstanceChange =
 			links?: { file: string; instances: { path: string[]; id?: string }[] }[];
 	  }
 	/** What a model file holds, put in the instance at `index`. Its bytes are given up as it is sent. */
-	| { kind: "model"; index: number; fileName: string; data: Uint8Array; at?: number[] }
+	/** `notes`: those in it are for the project's sketch, and answered as `sketch`, not put in the place. */
+	| {
+			kind: "model";
+			index: number;
+			fileName: string;
+			data: Uint8Array;
+			at?: number[];
+			notes?: true;
+	  }
 	| {
 			/** Parts and Models moved whole by `by`, as the place editor's drag moves them. */
 			kind: "transform";
@@ -433,10 +442,21 @@ export type PlaceInstanceChange =
 			factor: number;
 	  }
 	| {
-			/** Frames and vectors put back exactly: what a scale's undo is. */
+			/** Models scaled to a Scale of `to`, each about its own pivot, as Studio's Model:ScaleTo does. */
+			kind: "scale";
+			index: number;
+			items: number[];
+			to: number;
+	  }
+	| {
+			/** Values put back exactly: what a scale's undo is. Null: one the place did not store. */
 			kind: "values";
 			index: number;
-			sets: { index: number; property: string; value: PlaceFrame | number[] }[];
+			sets: {
+				index: number;
+				property: string;
+				value: PlaceFrame | number[] | number | null;
+			}[];
 	  }
 	| {
 			/** Frames put back exactly: what a transform's undo is. */
@@ -488,6 +508,13 @@ export interface PlaceWritten {
 	/** Edits are waiting for a save. */
 	unsaved?: boolean;
 	diskChanged?: boolean;
+}
+
+const stampsHeard = new Set<(stamp: string) => void>();
+/** Hears the version of a place that each answer about one is of, or left: a second view goes by it. */
+export function onPlaceStamp(heard: (stamp: string) => void): () => void {
+	stampsHeard.add(heard);
+	return () => stampsHeard.delete(heard);
 }
 
 /** An answer about the place, read for whether the file it is of has edits waiting, and handed on. */
@@ -576,6 +603,15 @@ export function useTransport(next: { request: Transport; events: () => EventStre
 	openStream = next.events;
 }
 
+/** What asks the host from now on, made of what did: a second view's asks for readings alone. */
+export function throughTransport(wrap: (now: Transport) => Transport): void {
+	transport = wrap(transport);
+}
+
+let sentKey: string | null = null;
+/** The daemon's key as this window was given it, for a second view of it; null on the website. */
+export const daemonKey = (): string | null => sentKey;
+
 /**
  * Sends the daemon's key with every call, in its header, the event stream
  * included: that is read with `fetch` rather than `EventSource`, which cannot
@@ -583,6 +619,7 @@ export function useTransport(next: { request: Transport; events: () => EventStre
  * build's entry point. See `server/token.ts`.
  */
 export function sendDaemonKey(key: string): void {
+	sentKey = key;
 	transport = (url, init) => {
 		const sent = fetchInit(init);
 		return fetch(url, {
@@ -663,6 +700,9 @@ async function sendRequest<T>(url: string, init?: ApiInit): Promise<T> {
 		// The code goes with it, for a caller that answers one refusal differently.
 		throw Object.assign(new Error(body.error ?? "Request failed"), { code: body.code });
 	}
+	const { stamp } = (payload ?? {}) as { stamp?: unknown };
+	if (typeof stamp === "string" && url.startsWith("/api/place"))
+		for (const heard of stampsHeard) heard(stamp);
 	return payload as T;
 }
 
@@ -903,7 +943,7 @@ export const api = {
 	placeSave: (overwrite = false) =>
 		post<Extract<PlaceTree, { stamp: string }> & { backup?: string }>("/api/place/save", {
 			overwrite,
-			// Settings › DataModel › Fast Export.
+			// Settings › General › Opening and Saving › Save places faster.
 			fast: readPreferences().fastExport,
 		}).then(filed(true)),
 	/**
@@ -958,14 +998,20 @@ export const api = {
 					by?: number[];
 					/** Kinds of property in a model that are not read, so not in the place. */
 					leftOut?: string[];
+					/** What was sketched on a model put in with `notes`, where that stands, as a sketch's file. */
+					sketch?: string;
 				}
 		>("/api/place/instance", { stamp, ...made }).then(noted),
-	/** The instances at `indexes` and everything in them, as a `.rbxm`'s bytes. */
-	placeModel: (stamp: string, indexes: number[]) =>
+	/** The instances at `indexes` and everything in them, as a `.rbxm`'s bytes; with `notes`, what is sketched by them too. */
+	placeModel: (stamp: string, indexes: number[], notes = false) =>
 		post<{ name: string; data: Uint8Array<ArrayBuffer>; leftOut: string[] }>("/api/place/model", {
 			stamp,
 			indexes,
+			...(notes ? { notes } : {}),
 		}),
+	/** How much that is. */
+	placeModelNotes: (stamp: string, indexes: number[]) =>
+		post<NearCount>("/api/place/model/notes", { stamp, indexes }),
 	/** The shapes the Models at `indexes` were made from, each as it now stands. */
 	/** Parts of the place as a brush keeps them: a model file in base64. */
 	placeTips: (stamp: string, tips: readonly (readonly number[])[]) =>

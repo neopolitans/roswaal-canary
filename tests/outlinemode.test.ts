@@ -1,5 +1,5 @@
 /**
- * Settings › Editing places › Outline Mode (1.1.0-rc.27): its declaration
+ * Settings › Place Editor › Editing › Outline shape (1.1.0-rc.27): its declaration
  * and defaults, Hidden edges now off by default, the boxes each box mode
  * draws round a picked thing, and what Outline Silhouette tells a view.
  */

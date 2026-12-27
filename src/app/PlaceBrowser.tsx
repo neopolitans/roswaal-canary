@@ -39,6 +39,7 @@ import {
 } from "../core/rbx/browse.js";
 import type { CFrameEdit, PropertyEdit } from "../core/rbx/edit.js";
 import { groupedProblem, parentProblem, targetProblem } from "../core/rbx/instanceRules.js";
+import { scaleProblem } from "../core/rbx/modelScale.js";
 import { notDrawnText, objectNotDrawn } from "../core/rbx/roswaalDrawn.js";
 import {
 	appliesInHolder,
@@ -132,6 +133,7 @@ import { isTextEntry } from "./keys.js";
 import { Menu } from "./Menu.jsx";
 import type { MenuAnchor } from "./menuPlace.js";
 import { useNextLayout } from "./nextLayout.js";
+import { heldBy, useNumberFit } from "./numberFit.js";
 import {
 	AboutBox,
 	AddButton,
@@ -291,6 +293,7 @@ import {
 import type { Ask, Gesture } from "./showkeys/gestures.js";
 import { placeNow, treeGestures } from "./showkeys/placeGestures.js";
 import { offerKeySurface } from "./showkeys/surfaces.js";
+import { sketchKeeper } from "./sketchKeeping.js";
 import { type SliderRange, sliderRange, typedValue } from "./sliderRange.js";
 import { showToast } from "./Toast.jsx";
 import type { Dialogs } from "./useDialogs.js";
@@ -351,6 +354,9 @@ const renamedAt = new Map<string, { from: string[]; to: string[] }>();
 const treeChanges = new Set<string>();
 
 /** The history a change to the project's place goes on. */
+/** Model files put in since the page was opened. */
+let modelsPut = 0;
+
 const historyKey = () => placeKey(null);
 
 /** A change written here, at `stamp`, with what undoes it or nothing to. */
@@ -463,10 +469,11 @@ const TERRAIN_NOTE = "Drawn in the 3D view. Terrain can't be picked or edited th
 
 /** Properties, while Enable Place Editing is off. */
 const READ_ONLY =
-	"Read-only. Settings › Editing places › Enable Place Editing lets you change values.";
+	"Read-only. Settings › Place Editor › Editing › Enable Place Editing lets you change values.";
 
 /** Said on an undo or redo while Enable Place Editing is off. */
-const TURN_ON = "Turn on Enable Place Editing in Settings › Editing places to change the place.";
+const TURN_ON =
+	"Turn on Enable Place Editing in Settings › Place Editor › Editing to change the place.";
 
 /** An instance the Properties panel is showing, by the version of the place it is in. */
 export interface PlaceTarget {
@@ -541,7 +548,7 @@ export interface PlaceBrowserProps {
 	written?: string | null;
 	/** Enable Place Editing is on: instances are added, deleted, moved and duplicated here. */
 	editable?: boolean;
-	/** Settings › Editing places › Ask before deleting. */
+	/** Settings › Place Editor › Editing › Ask before deleting. */
 	askBeforeDelete?: boolean;
 	/** Asks before the first change to the place; resolves to whether to go on. */
 	confirmEdit?: (studio: boolean) => Promise<boolean>;
@@ -606,7 +613,7 @@ type Loaded = Extract<PlaceTree, { stamp: string }>;
  * One change to the place, written against the version `stamp` names, to
  * the instance numbered `index` in the version the change was begun at.
  */
-type Write = (stamp: string, index: number) => Promise<PlaceWritten>;
+type Write = (stamp: string, index: number) => Promise<Written>;
 
 export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps) {
 	const { file, refreshKey, onInspect, inspecting, reveal: revealRequest, written } = props;
@@ -1247,6 +1254,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		async (body: PlaceInstanceChange, read: Loaded, moved?: { from: string[]; to: string[] }) => {
 			setRefusal(null);
 			const label = changeLabel(body, read.outline.nodes);
+			// What is sketched on a model goes and comes again with it.
+			const by = body.kind === "model" ? `model ${++modelsPut}` : undefined;
 			try {
 				await queueTreeChange(historyKey(), read.stamp, async (against) => {
 					const answer = await api.placeChange(against, body);
@@ -1257,9 +1266,20 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 									kind: "instance",
 									change: answer.undo,
 									label,
+									...(by ? { by } : {}),
 								}
 							: null,
 						after: () => {
+							if (by && answer.sketch) {
+								const of = stampFile(answer.stamp);
+								const root = api.projectRoot() ?? "";
+								if ((sketchKeeper()?.take(root, of, answer.sketch, by) ?? 0) > 0)
+									showToast({
+										title: "It came with notes",
+										detail: "They are in your sketch now.",
+										icon: "sketch",
+									});
+							}
 							followChange(answer, [madeBy(body, answer)], moved);
 							onChanged?.(answer.stamp);
 							if (answer.leftOut?.length)
@@ -1712,7 +1732,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						? await modelSpot(data, file.name, spot && ((size) => spot(size, aim)))
 						: null;
 				await change(
-					{ kind: "model", index: parent, fileName: file.name, data, ...(at ? { at } : {}) },
+					{
+						kind: "model",
+						index: parent,
+						fileName: file.name,
+						data,
+						...(at ? { at } : {}),
+						// With nobody to take them they stay in the model, for the view to find.
+						...(sketchKeeper() ? { notes: true } : {}),
+					},
 					now,
 				);
 				// The next is read from the rows this one makes, once they are drawn.
@@ -2809,7 +2837,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 					// A Name set sorts the instance elsewhere, and others with it.
 					renumbers: writes.some((w) => w.label === "Name"),
 					send: async (against) => {
-						const answers: PlaceWritten[] = [];
+						const answers: Written[] = [];
 						for (const w of writes) {
 							try {
 								answers.push(await w.write(answers.at(-1)?.stamp ?? against, from.index));
@@ -2820,19 +2848,26 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 						}
 						const answer = answers.at(-1);
 						if (!answer) throw failed;
-						const step = grouped(
-							answers.map((a, i) =>
-								a.undo
-									? {
-											kind: "property" as const,
-											index: a.instance.index,
-											...a.undo,
-											label: what(writes[i].label),
-										}
-									: null,
-							),
-							what(label),
-						);
+						const step: PlaceStep | null = answer.change
+							? {
+									kind: "instance",
+									change: answer.change,
+									label: what(label),
+									moved: [from.index],
+								}
+							: grouped(
+									answers.map((a, i) =>
+										a.undo
+											? {
+													kind: "property" as const,
+													index: a.instance.index,
+													...a.undo,
+													label: what(writes[i].label),
+												}
+											: null,
+									),
+									what(label),
+								);
 						for (const a of answers) writtenStamps.add(a.stamp);
 						// What the next change of this panel is sent against and joins,
 						// set before the queue sends it: it may be waiting already.
@@ -2867,8 +2902,8 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 					onRefused?.(
 						`${target.name}.${label} was not changed`,
 						refusal?.behind
-							? `${message} It is back as it was, and ${refusal.behind}.`
-							: `${message} It is back as it was.`,
+							? `${stopped(message)} It is back as it was, and ${refusal.behind}.`
+							: `${stopped(message)} It is back as it was.`,
 					);
 			} finally {
 				setShown(null);
@@ -2921,7 +2956,9 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 				(s, index) =>
 					edit.attribute
 						? api.placeAttribute(s, index, { name: edit.stored, value })
-						: api.placeProperty(s, index, edit.stored, value),
+						: edit.scales && info
+							? scaleTo(s, index, value as number, info)
+							: api.placeProperty(s, index, edit.stored, value),
 				how === "keys" ? `${read().index}:${property.name}` : undefined,
 			);
 		},
@@ -3282,6 +3319,24 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 	);
 });
 
+/** `text` with a full stop, where more is said after it. */
+const stopped = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+
+/** What a write in Properties answers; `change` where a change to the place undoes it, as a Scale's does. */
+type Written = PlaceWritten & { change?: PlaceInstanceChange };
+
+/** A Model scaled to `to`. `was` is what is shown of it, until the panel reads it again. */
+async function scaleTo(
+	stamp: string,
+	index: number,
+	to: number,
+	was: PlaceInstanceInfo,
+): Promise<Written> {
+	const made = await api.placeChange(stamp, { kind: "scale", index, items: [index], to });
+	const instance = await api.placeInstance(made.stamp, index).catch(() => was);
+	return { stamp: made.stamp, instance, ...(made.undo ? { change: made.undo } : {}) };
+}
+
 /** Sends one of several picked's changes: a property, an attribute, or a Roswaal object's setting. */
 function sendManyWrite(stamp: string, index: number, w: ManyWrite): Promise<PlaceWritten> {
 	if (w.kind === "property") return api.placeProperty(stamp, index, w.property, w.value);
@@ -3386,6 +3441,21 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 				await queueChange(placeKeyAt(target.stamp), {
 					at: target.stamp,
 					send: async (against) => {
+						// Each Model to that Scale, in one change of them all.
+						if (row.property.edit?.scales) {
+							const { stamp, undo } = await api.placeChange(against, {
+								kind: "scale",
+								index: items[0],
+								items: [...items],
+								to: writes[0].value as number,
+							});
+							writtenStamps.add(stamp);
+							return {
+								stamp,
+								step: undo ? { kind: "instance", change: undo, label, moved: [...items] } : null,
+								after: () => onWritten?.(stamp),
+							};
+						}
 						const done = await writeMany(items, writes, against, sendManyWrite, label);
 						failed = done.failed;
 						const answers = done.answers as PlaceWritten[];
@@ -3409,7 +3479,10 @@ export const PlaceManyProperties = memo(function PlaceManyProperties(
 				previewColour(null);
 				const refusal = err instanceof PlaceRefusal ? err : null;
 				if (refusal?.reason !== "behind")
-					onRefused?.(`${label} was not changed`, `${message} What was not written is as it was.`);
+					onRefused?.(
+						`${label} was not changed`,
+						`${stopped(message)} What was not written is as it was.`,
+					);
 			} finally {
 				setBusy(null);
 			}
@@ -4839,7 +4912,8 @@ export function parseField(
 			if (t === "" || !Number.isFinite(n)) return { why: `${name} is a number` };
 			if (edit.kind !== "number" && !Number.isInteger(n))
 				return { why: `${name} is a whole number` };
-			return { value: n };
+			const why = edit.scales && scaleProblem(n);
+			return why ? { why } : { value: n };
 		}
 	}
 }
@@ -4932,14 +5006,15 @@ function FieldsEditor({
 	if (mixedParts) row.texts = row.texts.map((t, i) => (mixedParts[i] ? "" : t));
 	const label = cf ? (turning ? "Orientation" : "Position") : undefined;
 	const inputs = () => [...(group.current?.querySelectorAll("input") ?? [])];
+	const asWas = useNumberFit(group, row.texts);
 	const putBack = () => {
-		for (const [i, input] of inputs().entries()) input.value = row.texts[i];
+		asWas();
 		sent.current = null;
 		setWhy(null);
 	};
 
 	const finish = async () => {
-		const texts = inputs().map((input) => input.value.trim());
+		const texts = inputs().map((input, i) => heldBy(input, row.texts[i]).trim());
 		const key = texts.join("\n");
 		if (texts.every((t, i) => t === row.texts[i]) || key === sent.current) return;
 		const numbers: (number | null)[] = [];
@@ -5646,9 +5721,17 @@ function TextEditor({
 	// The text last sent: the blur that follows an Enter does not send it again.
 	const sent = useRef<string | null>(null);
 	const initial = mixed ? "" : fieldText(edit, property.type);
+	const box = useRef<HTMLSpanElement>(null);
+	const number = edit.kind !== "string";
+	const asWas = useNumberFit(box, number ? [initial] : []);
+
+	const putBack = (input: HTMLInputElement) => {
+		if (number) asWas();
+		else input.value = initial;
+	};
 
 	const finish = async (input: HTMLInputElement) => {
-		const text = input.value;
+		const text = number ? heldBy(input, initial) : input.value;
 		if (text === initial || text === sent.current) return onDone?.();
 		const parsed = parseField(edit, property.name, text);
 		if ("why" in parsed) return setWhy(parsed.why);
@@ -5658,40 +5741,44 @@ function TextEditor({
 		if (range && value === edit.value) return;
 		sent.current = text;
 		if (!(await write(value))) {
-			input.value = initial;
+			putBack(input);
 			sent.current = null;
 		}
 	};
 	return (
 		<>
-			<input
-				className="tb place-edit-field"
-				autoFocus={autoFocus}
-				defaultValue={initial}
-				readOnly={busy}
-				placeholder={mixed ? MIXED : edit.kind === "string" ? "empty" : undefined}
-				inputMode={edit.kind === "string" ? "text" : edit.kind === "number" ? "decimal" : "numeric"}
-				spellCheck={false}
-				aria-label={property.name}
-				aria-invalid={why ? true : undefined}
-				title={why ?? undefined}
-				onFocus={(e) => e.currentTarget.select()}
-				onChange={() => {
-					sent.current = null;
-					setWhy(null);
-				}}
-				onKeyDown={(e) => {
-					if (e.key === "Enter") void finish(e.currentTarget);
-					else if (e.key === "Escape") {
-						e.currentTarget.value = initial;
+			<span ref={box} className="place-text">
+				<input
+					className="tb place-edit-field"
+					autoFocus={autoFocus}
+					defaultValue={initial}
+					readOnly={busy}
+					placeholder={mixed ? MIXED : edit.kind === "string" ? "empty" : undefined}
+					inputMode={
+						edit.kind === "string" ? "text" : edit.kind === "number" ? "decimal" : "numeric"
+					}
+					spellCheck={false}
+					aria-label={property.name}
+					aria-invalid={why ? true : undefined}
+					{...(why ? { title: why } : {})}
+					onFocus={(e) => e.currentTarget.select()}
+					onChange={() => {
 						sent.current = null;
 						setWhy(null);
-						if (onDone) onDone();
-						else e.currentTarget.select();
-					}
-				}}
-				onBlur={(e) => void finish(e.currentTarget)}
-			/>
+					}}
+					onKeyDown={(e) => {
+						if (e.key === "Enter") void finish(e.currentTarget);
+						else if (e.key === "Escape") {
+							putBack(e.currentTarget);
+							sent.current = null;
+							setWhy(null);
+							if (onDone) onDone();
+							else e.currentTarget.select();
+						}
+					}}
+					onBlur={(e) => void finish(e.currentTarget)}
+				/>
+			</span>
 			{why && <span className="place-prop-refused">{why}</span>}
 		</>
 	);

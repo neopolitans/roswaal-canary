@@ -70,12 +70,14 @@ const plain = (model: RbxInstance) => JSON.stringify(encodeTree(model, () => und
 const set = (inst: RbxInstance, prop: string, value: unknown) =>
 	inst.props.set(prop, { type: inst.props.get(prop)?.type ?? "Bool", value });
 const rounded = (value: unknown, near: (v: number) => number) =>
-	Array.isArray(value)
-		? value.map(near)
-		: {
-				position: (value as CFrameValue).position.map(near),
-				rotation: (value as CFrameValue).rotation.map(near),
-			};
+	typeof value === "number"
+		? near(value)
+		: Array.isArray(value)
+			? value.map(near)
+			: {
+					position: (value as CFrameValue).position.map(near),
+					rotation: (value as CFrameValue).rotation.map(near),
+				};
 
 const SHAPES: [string, FlowShape][] = [
 	["a path", placed(somePath(4))],

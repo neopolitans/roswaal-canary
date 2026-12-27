@@ -2,17 +2,20 @@
 
 import type { SettingWords } from "../../manifest.js";
 
-/** Settings › Editing places. */
+/** Settings › Place Editor › Drawing, and Controls › Mouse, Pen and Touch. */
 export const DRAWING = {
-	drawingTools: {
-		title: "Sculpt and Sketch tools",
-		help: "Automatic puts them at the sides for a pen or a finger.",
-		words: ["bars", "toolbar", "where the tools are", "sides", "above the bar", "layout"],
+	room: {
+		title: "Room",
+		help: "Where the tools stand in Sculpt and Sketch.",
+		words: [
+			...["Sculpt and Sketch tools", "bars", "toolbar", "where the tools are", "sides"],
+			...["above the bar", "layout", "desk", "scene", "table", "shelf"],
+		],
 		needs: ["nextLayout"],
 	},
 	drawingHand: {
 		title: "Drawing hand",
-		help: "The brush and colour are at its side, the sizes at the other.",
+		help: "The brush and colour are at its side, the tools and sizes at the other.",
 		words: ["left handed", "right handed", "lefty", "pen", "stylus"],
 		needs: ["nextLayout"],
 	},
@@ -24,19 +27,20 @@ export const DRAWING = {
 	},
 } as const satisfies Readonly<Record<string, SettingWords>>;
 
-/** Settings › Graphics, below what is declared. */
+/** Settings › Place Editor › Graphics; and Roblox Account, for the first. */
 export const GRAPHICS = {
 	downloadedAssets: {
 		title: "Downloaded assets",
 		help: "Meshes and images fetched from Roblox. Any not used for 30 days are deleted by themselves.",
 		words: ["clear", "downloads", "delete", "cache", "meshes", "images", "storage"],
+		needs: ["roblox"],
+		beside: "robloxAccount",
 	},
 	shadersNow: {
-		title: "This browser",
+		title: "Build shaders now",
 		help: "The shaders this browser keeps, and building them now.",
 		detail:
 			"The browser keeps the shaders it builds, so only the first start after an update that changes them is slower. Build now builds every quality level's for the open place, so changing level waits for none. WebGPU only.",
-		asked: "Build the shaders now",
 		words: ["compile shaders", "cache", "first start", "stutter"],
 	},
 	shadersAhead: {
@@ -52,9 +56,22 @@ export const GRAPHICS = {
 		asked: "Memory in use",
 		words: ["ram", "in use", "total", "gpu", "breakdown"],
 	},
+	profileImport: {
+		title: "Open a settings file",
+		help: "Graphics set from a profile file, as a test asks.",
+		detail:
+			"A profile file, such as one sent for a test, sets the Graphics settings it names; the rest stay as they are. A setting this version does not have, or a value it does not offer, is left out and said.",
+		words: ["graphics", "import a profile", "load"],
+	},
+	profileExport: {
+		title: "Save as a file",
+		help: "These Graphics settings, as a file to keep or send.",
+		asked: "Save Graphics settings as a file",
+		words: ["graphics", "export a profile", "settings file", "share"],
+	},
 } as const satisfies Readonly<Record<string, SettingWords>>;
 
-/** Settings › Benchmark. */
+/** Settings › Place Editor › Benchmark. */
 export const BENCHMARK = {
 	benchmarkRun: {
 		title: "Roswaal Benchmark 5",
@@ -102,19 +119,5 @@ export const BENCHMARK = {
 			"The earlier file is taken as before. The change across all stations, as a warmer or cooler device makes it, is taken out of each, and what is within the noise is said. A Smoothness run compares only with another.",
 		asked: "Compare two benchmark results",
 		words: ["benchmark", "before", "after", "files"],
-	},
-	profileImport: {
-		title: "Import a profile",
-		help: "Graphics set from a profile file, as a test asks.",
-		detail:
-			"A profile file, such as one sent for a test, sets the Graphics settings it names; the rest stay as they are. A setting this version does not have, or a value it does not offer, is left out and said.",
-		asked: "Import a Graphics profile",
-		words: ["graphics", "settings file", "load"],
-	},
-	profileExport: {
-		title: "Export a profile",
-		help: "These Graphics settings, as a file to keep or send.",
-		asked: "Export a Graphics profile",
-		words: ["graphics", "settings file", "save", "share"],
 	},
 } as const satisfies Readonly<Record<string, SettingWords>>;

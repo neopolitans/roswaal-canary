@@ -1,14 +1,21 @@
-/** The settings a window has now, for the search for an action. */
+/** The settings a window has now, for the search for an action and for Settings' own. */
 
-import { readExtension } from "./extensionSettings.js";
 import { touchScreenNow } from "./menuRow.js";
 import type { Preferences } from "./preferences.js";
-import { type ListedSetting, type SettingsScope, settingsIn } from "./settingsList.js";
+import { robloxSignedIn } from "./robloxAccount.js";
+import {
+	type ListedSetting,
+	type SettingsNow,
+	type SettingsScope,
+	settingsIn,
+} from "./settingsList.js";
+
+export const settingsNow = (hasProject: boolean, prefs: Preferences): SettingsNow => ({
+	hasProject,
+	prefs,
+	touch: touchScreenNow(),
+	roblox: robloxSignedIn(),
+});
 
 export const settingsHere = (scope: SettingsScope, prefs: Preferences): ListedSetting[] =>
-	settingsIn(scope, {
-		hasProject: scope === "editor",
-		prefs,
-		touch: touchScreenNow(),
-		on: (manifest) => readExtension(manifest).on,
-	});
+	settingsIn(scope, settingsNow(scope === "editor", prefs));

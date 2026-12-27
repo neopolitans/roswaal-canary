@@ -42,6 +42,7 @@ import type { WireStyle } from "./geometry.js";
 import { menuRowOf, treeRowOf } from "./menuRow.js";
 import { OVERSHOOT, OVERSHOOTS, SPEEDS } from "./motion.js";
 import { DEFAULT_LAYOUT, type Layout, readLayout } from "./panels.js";
+import { DRAW_MODES, type DrawingLayouts } from "./panelsAside.js";
 
 /**
  * What the node menu can be narrowed to.
@@ -327,7 +328,7 @@ export interface Preferences {
 	askBeforeDelete: boolean;
 	/**
 	 * The New Layout, of the graph editor and the place editor: Settings ›
-	 * Workspace. On by default in every build from 1.1.0-rc.28; off is the
+	 * Appearance › Layout and Size. On by default in every build from 1.1.0-rc.28; off is the
 	 * Legacy Layout. What a stored value means is `layoutOf`'s.
 	 */
 	nextLayout: boolean;
@@ -396,6 +397,8 @@ export interface Preferences {
 	 * that grows every time somebody opens a repository once.
 	 */
 	layout: Layout;
+	/** What was opened in Sculpt or in Sketch, where the panels step aside: `panelsAside.ts`. */
+	drawingLayouts: DrawingLayouts;
 }
 
 export const AUTOSAVE_CHOICES = [
@@ -636,6 +639,7 @@ export const DEFAULTS: Preferences = {
 	nodeFilter: null,
 	docsPreviewScale: 1,
 	layout: DEFAULT_LAYOUT,
+	drawingLayouts: {},
 };
 
 /** Script analysis's dragged size, in CSS pixels. */
@@ -886,6 +890,12 @@ export function readPreferences(): Preferences {
 		// field, so a layout written by an older version loses only what it got
 		// wrong rather than being thrown away whole.
 		layout: readLayout(stored.layout),
+		drawingLayouts: Object.fromEntries(
+			DRAW_MODES.flatMap((mode) => {
+				const kept = (stored.drawingLayouts as DrawingLayouts | undefined)?.[mode];
+				return kept ? [[mode, readLayout(kept)]] : [];
+			}),
+		),
 	};
 	return prefs;
 }

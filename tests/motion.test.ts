@@ -556,9 +556,9 @@ describe("Reduced UX Animations", () => {
 			hasProject: true,
 			prefs: DEFAULTS,
 			touch: false,
-			on: () => true,
+			roblox: false,
 		});
-		expect(all.find(({ id }) => id === "lessMotion")).toMatchObject({ tab: "workspace" });
+		expect(all.find(({ id }) => id === "lessMotion")).toMatchObject({ tab: "motion" });
 		for (const text of ["bounce", "spring", "click"])
 			expect(findSettings(all, text)[0].setting.id, text).toBe("overshoot");
 	});

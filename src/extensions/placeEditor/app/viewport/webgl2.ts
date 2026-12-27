@@ -1850,6 +1850,12 @@ void main() {
 			vec3 haze = display(L[10].rgb);
 			o.rgb = pow(min(s.rgb + pow(haze, vec3(2.2)) * (1.0 - left), vec3(1.0)), vec3(1.0 / 2.2));
 		}
+		// Hidden by the water's fog, as WebGpuView's fs.
+		if (L[8].z > 1.5 && (clearGlass || (shade > 0.5 && shade < 1.5))) {
+			float hidden = clamp(length(L[6].xyz - vWorld) / L[8].y, 0.0, 1.0);
+			o.rgb = mix(o.rgb, display(L[9].rgb), hidden);
+			if (clearGlass) o.a = mix(o.a, 1.0, hidden);
+		}
 		// The Shadow maps view: tinted by the sun's map that shades it. The views
 		// after it are WebGPU's alone: here the picture as ever.
 		if (R.w > 2.5 && R.w < 3.5) o.rgb = sunMapTint(o.rgb, vWorld);
@@ -2249,6 +2255,8 @@ void main() {
 	else if (!has(${FEATURE_BIT.lavaHalo})) e = vec3(0.0);
 	else if ((uint(tex.z + 0.5) & 1u) == 1u && layer >= 0) e = min(lavaLight(texture(looks, vec3(uv / tex.x, float(layer))).g), vec3(1.0)) * 0.2;
 	else if (int(b.z) == 14) e = min(lavaLight(pattern(14, uv, b.x).z), vec3(1.0)) * 0.2;
+	// Under water, gone where its fog ends, as WebGpuView's glowSource.
+	if (L[8].z > 1.5) e *= 1.0 - clamp(length(L[6].xyz - vWorld) / L[8].y, 0.0, 1.0);
 	// A see-through part over what glows behind it, as WebGpuView's fsGlowSeen.
 	bool neon = b.y > 0.5 && b.y < 1.5;
 	float a = neon ? neonAlpha(vAlpha) : vAlpha;
@@ -3431,7 +3439,7 @@ export class WebGl2View implements ViewRenderer {
 			camera,
 			this.width,
 			this.height,
-			this.lighting,
+			this.lighting && this.water.underLight(this.lighting, camera.eye),
 			this.render,
 			on,
 			performance.now() / 1000,
@@ -7715,6 +7723,8 @@ void main() {
 		// A MistEffect reads the place's depth: the place drawn into a frame of its own (drawMist).
 		const mistOn =
 			mistShown(this.lighting?.mist) &&
+			// None under water, as WebGpuView's.
+			!this.water.isUnder(camera.eye) &&
 			(mode === "lit" || mode === "glowArea") &&
 			!heat &&
 			!wire &&

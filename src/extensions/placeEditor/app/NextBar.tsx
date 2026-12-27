@@ -12,7 +12,6 @@
  */
 
 import {
-	type CSSProperties,
 	type ReactNode,
 	useEffect,
 	useLayoutEffect,
@@ -25,59 +24,32 @@ import { createPortal } from "react-dom";
 import { useOffers } from "../../../app/actions/useOffers.js";
 import { useCaptureOn } from "../../../app/captureOn.js";
 import { cx } from "../../../app/cx.js";
+import { useRoom } from "../../../app/drawRoom.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
 import { requestInsert } from "../../../app/insertObject.js";
 import { Menu } from "../../../app/Menu.jsx";
-import type { MenuEntry } from "../../../app/menuModel.js";
+import { MENU_TOUCH } from "../../../app/menuRow.js";
 import { knownAs } from "../../../app/motion.js";
-import { Moves } from "../../../app/motionHooks.jsx";
+import { Moves, useComes } from "../../../app/motionHooks.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
 import { requestTreeAction } from "../../../app/placeActions.js";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
-import { roomChanged } from "../../../app/room.js";
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { touchScreen } from "../touch.js";
-import { type Corner, over, SnapChip, useAway, useTold } from "./BarChips.jsx";
-import { useBarRoom } from "./barRoom.js";
+import { type Corner, over, SnapChip, useAway } from "./BarChips.jsx";
 import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
 import { ModeTabs } from "./ModeTabs.jsx";
 import { placeOffers } from "./placeOffers.js";
+import { Dock } from "./rooms/Dock.jsx";
+import { ModeRoom } from "./rooms/ModeRoom.jsx";
+import { WithMode } from "./rooms/WithMode.jsx";
 import { AtHand } from "./shapes/AtHand.jsx";
 import { PHONE } from "./shapes/alone.jsx";
-import { ModeFormOf, ROOMY, ROOMY_FOR_A_FINGER, WIDE } from "./shapes/modeForm.js";
-import {
-	SculptOver,
-	SculptPut,
-	SculptRow,
-	SculptSteps,
-	SculptTold,
-	SculptTools,
-	SculptView,
-	sculptMore,
-} from "./shapes/SculptBar.jsx";
-import {
-	SketchOver,
-	SketchPut,
-	SketchRow,
-	SketchSteps,
-	SketchTold,
-	SketchTools,
-	SketchView,
-	sketchMore,
-} from "./sketches/SketchBar.jsx";
+import { ModeFormOf } from "./shapes/modeForm.js";
 import { TileDock } from "./TileDock.jsx";
-import {
-	AssetCard,
-	GIZMO,
-	RenderBadge,
-	SnapFields,
-	SpeedField,
-	Tile,
-	useKeyboardOver,
-	useViewport,
-} from "./Viewport.jsx";
-import type { ViewportController, ViewportState } from "./viewport/controller.js";
-import type { RenderSettings } from "./viewport/view.js";
+import { ViewBall } from "./ViewBall.jsx";
+import { SnapFields, Tile, useViewport } from "./Viewport.jsx";
+import type { ViewportController } from "./viewport/controller.js";
 import {
 	type ActionView,
 	barGroups,
@@ -265,98 +237,14 @@ export function useViewTiles({ controller, onTreeWanted, onEditingWanted }: View
 	return { state, view, cards, run, tile, chip, toolOut, picked, toolRow };
 }
 
-/** What either mode's session says of a pen. */
-interface PenSession {
-	subscribe: (heard: () => void) => () => void;
-	getState: () => { penSeen: boolean };
-}
-
-/** The row of a mode. For a pen it looks as it does, and each thing in it takes a press from further round. */
-export function ModeRow({ session, children }: { session: PenSession; children: ReactNode }) {
-	const pen = useSyncExternalStore(session.subscribe, () => session.getState().penSeen);
-	return (
-		<div className={cx("vp-row", pen && "vp-row--pen")} role="toolbar" aria-label="What is in hand">
-			{children}
-		</div>
-	);
-}
-
-/** Whether the view is so wide that bars at its sides are far from a hand, or too small for them. */
-function useViewSize(
-	controller: ViewportController,
-	finger: boolean,
-): { wide: boolean; tight: boolean } {
-	const [size, setSize] = useState({ wide: false, tight: false });
-	useEffect(() => {
-		const host = controller.captureHost();
-		if (!host || typeof ResizeObserver === "undefined") return;
-		const measure = () => {
-			const { clientWidth: across, clientHeight: down } = host;
-			const wide = across > WIDE;
-			const least = finger ? ROOMY_FOR_A_FINGER : ROOMY;
-			const tight = across < least.width || down < least.height;
-			setSize((was) => (was.wide === wide && was.tight === tight ? was : { wide, tight }));
-		};
-		measure();
-		const watch = new ResizeObserver(measure);
-		watch.observe(host);
-		return () => watch.disconnect();
-	}, [controller, finger]);
-	return size;
-}
-
-/** What a mode has in the place of Build's: the bar's first three groups, the row, and what is over the view. */
-interface ModeChrome {
-	groups: readonly ReactNode[];
-	row: ReactNode;
-	session: PenSession;
-	/** What More has of it, where the bar is short. */
-	more: () => MenuEntry[];
-	/** Says at the hand what the rest shows. */
-	told: ReactNode;
-	view: ReactNode;
-	over: ReactNode;
-}
-
-/** A tile by its name alone, whatever key is written on it: Undo is the same one in every mode. */
+/** A tile by its name alone, whatever key is written on it: Undo is the same one whatever is out. */
 const tileKnownAs = (el: HTMLElement): string =>
 	el.querySelector(".vp-tile-label")?.textContent ?? knownAs(el);
 
-/** The chrome of the mode a view is in; null in Build. */
-export function modeChrome(
-	{ shaping, sketching }: Pick<ViewportState, "shaping" | "sketching">,
-	controller: ViewportController,
-): ModeChrome | null {
-	if (sketching)
-		return {
-			groups: [
-				<SketchTools key="tools" session={sketching} />,
-				<SketchSteps key="steps" session={sketching} />,
-				<SketchPut key="put" session={sketching} />,
-			],
-			row: <SketchRow session={sketching} />,
-			told: <SketchTold session={sketching} />,
-			session: sketching,
-			more: () => sketchMore(sketching),
-			view: <SketchView session={sketching} />,
-			over: <SketchOver session={sketching} />,
-		};
-	if (!shaping) return null;
-	return {
-		groups: [
-			<SculptTools key="tools" session={shaping} />,
-			<SculptSteps key="steps" session={shaping} />,
-			<SculptPut key="put" session={shaping} />,
-		],
-		row: <SculptRow session={shaping} controller={controller} />,
-		told: <SculptTold session={shaping} controller={controller} />,
-		session: shaping,
-		more: () => sculptMore(shaping),
-		view: <SculptView session={shaping} controller={controller} />,
-		over: <SculptOver session={shaping} controller={controller} />,
-	};
-}
-
+/**
+ * All that stands round the view: in Build its bar at the foot and the ball,
+ * and in Sculpt and Sketch the room they are drawn in.
+ */
 export function NextViewportBar({
 	captureSlot,
 	modesSlot,
@@ -364,49 +252,40 @@ export function NextViewportBar({
 }: ViewTilesProps & {
 	/** Where Capture goes in the top row; without it, it is at the bar's end. */
 	captureSlot?: HTMLElement | null;
-	/** Where the modes' tabs go in the top row; without it, they are tiles of the bar. */
+	/** Where the modes' tabs go in the top row; without it, they are among the tools. */
 	modesSlot?: HTMLElement | null;
 }) {
 	const { controller } = props;
 	const little = useMedia(SMALL);
-	const tight = useMedia(TIGHT);
 	// A finger is how it is pointed at: tiles of 44 points, with icons alone.
-	const coarse = useMedia("(hover: none) and (pointer: coarse)");
-	// Any screen that takes a finger, for Box: a laptop's, or an iPad with a trackpad attached.
-	const finger =
-		touchScreen() || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0);
-	const { state, view, run, tile, chip, toolOut, picked, toolRow } = useViewTiles(props);
-	const dock = useRef<HTMLDivElement>(null);
-	const bar = useRef<HTMLDivElement>(null);
-	// A small window, or one with little room between its panels: the rest is in More.
-	const few = useBarRoom(dock, !coarse);
-	const small = little || few;
-	const keyboard = useKeyboardOver(dock);
-	const [more, setMore] = useState<Corner | null>(null);
+	const coarse = useMedia(MENU_TOUCH);
+	const phone = useMedia(PHONE);
+	const [room] = useRoom();
+	const tiles = useViewTiles(props);
+	const { state } = tiles;
 	const [capturing, setCapturing] = useState(false);
 	const captureOffered = useCaptureOn();
-	const mode = modeChrome(state, controller);
-	const away = mode !== null;
+	const now = modeOf(state);
+	const away = now !== "build";
 	useLayoutEffect(() => {
 		// A finger has no keys to be told of.
 		controller.saysKeys(!coarse);
-		// The row is as wide as a small window: the panels at the sides stop above it (shapes.css).
-		document.documentElement.toggleAttribute("data-view-mode", away);
+		const { dataset } = document.documentElement;
+		if (!away) return;
+		dataset.viewMode = now;
+		dataset.drawRoom = room;
 		return () => {
-			document.documentElement.removeAttribute("data-view-mode");
+			delete dataset.viewMode;
+			delete dataset.drawRoom;
 		};
-	}, [controller, away, coarse]);
-	const size = useViewSize(controller, coarse);
-	const phone = useMedia(PHONE);
-	const form = useMemo(
-		() => ({ finger: coarse, phone, rails: false, small, ...size }),
-		[coarse, phone, small, size],
-	);
+	}, [controller, away, now, room, coarse]);
+	const form = useMemo(() => ({ finger: coarse, phone, rails: false }), [coarse, phone]);
 	const tabs = modesSlot
 		? createPortal(
 				<ModeTabs
 					form={phone ? "one" : little ? "short" : "full"}
-					mode={modeOf(state)}
+					first={room === "desk"}
+					mode={now}
 					waits={controller.hasShapes()}
 					disabled={state.tiling !== null || state.profiling !== null}
 					onMode={(mode) => void controller.goTo(mode)}
@@ -414,9 +293,131 @@ export function NextViewportBar({
 				modesSlot,
 			)
 		: null;
+	const bare = coarse;
+	const ball = (
+		<ViewBall
+			controller={controller}
+			speed={state.speed}
+			render={state.render}
+			finger={coarse}
+			bare={bare}
+		/>
+	);
 
+	// Tiling's numbers have the bar's place until it is made or cancelled.
+	if (state.tiling)
+		return (
+			<>
+				{tabs}
+				<TileDock controller={controller} session={state.tiling} />
+				{ball}
+			</>
+		);
+	const capture = {
+		id: "capture",
+		icon: "vpCapture" as const,
+		label: "Capture…",
+		title: "A screenshot or a video of the place",
+		run: () => setCapturing(true),
+	};
+	const hasSlot = captureSlot && !little;
+	return (
+		<ModeFormOf.Provider value={form}>
+			<AtHand />
+			{tabs}
+			{away ? (
+				<WithMode of={state} controller={controller}>
+					{(mode) => (
+						<ModeRoom
+							controller={controller}
+							state={state}
+							room={room}
+							{...mode}
+							more={captureOffered && !hasSlot && state.capture === null ? [capture] : []}
+							// With no tabs to go by, in the Legacy Layout.
+							modes={
+								tabs
+									? undefined
+									: VIEW_MODES.map(({ id, icon, label, title }) => ({
+											...{ id: `mode.${id}`, icon, label, title, on: id === now },
+											run: () => id !== now && void controller.goTo(id),
+										}))
+							}
+						>
+							{mode.over}
+						</ModeRoom>
+					)}
+				</WithMode>
+			) : (
+				<>
+					<BuildBar
+						{...{ tiles, little, coarse, tabs: tabs !== null, framed: !bare }}
+						onCapture={captureOffered && state.capture === null ? capture.run : undefined}
+						end={(small) =>
+							hasSlot || small ? null : (
+								<CaptureTile
+									controller={controller}
+									offered={captureOffered}
+									open={capturing}
+									setOpen={setCapturing}
+								/>
+							)
+						}
+					/>
+					{ball}
+				</>
+			)}
+			{(hasSlot || away || little) && (
+				<CaptureTile
+					controller={controller}
+					offered={captureOffered && !!hasSlot}
+					bare={!hasSlot}
+					open={capturing}
+					setOpen={setCapturing}
+					slot={hasSlot ? captureSlot : null}
+				/>
+			)}
+		</ModeFormOf.Provider>
+	);
+}
+
+/** Build's bar along the foot, and the row over it for what is picked and the tool that is out. */
+function BuildBar({
+	tiles,
+	little,
+	coarse,
+	tabs,
+	framed,
+	onCapture,
+	end,
+}: {
+	tiles: ReturnType<typeof useViewTiles>;
+	/** A small window: the bar is short, and More has the rest. */
+	little: boolean;
+	coarse: boolean;
+	/** The modes are tabs in the top row. */
+	tabs: boolean;
+	/** Focus and Fit All are under the view's ball. */
+	framed: boolean;
+	/** Offers Capture in More, where the bar is short. */
+	onCapture?: () => void;
+	end: (small: boolean) => ReactNode;
+}) {
+	const { state, view, run, tile, chip, toolOut, picked, toolRow } = tiles;
+	const tight = useMedia(TIGHT);
+	// Any screen that takes a finger, for Box: a laptop's, or an iPad with a trackpad attached.
+	const finger =
+		touchScreen() || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0);
+	const bar = useRef<HTMLDivElement>(null);
+	const dock = useRef<HTMLDivElement>(null);
+	// A small window, or one with little room between its panels: the rest is in More.
+	const [few, setFew] = useState(false);
+	const small = little || few;
+	const [more, setMore] = useState<Corner | null>(null);
+	useComes(bar, "bar", { from: "bottom" });
 	const pick = state.pick;
-	const row = (
+	const rowShown = pick !== null || toolOut || small || (state.tool === "select" && finger);
+	const row = rowShown && (
 		<>
 			{picked(coarse)}
 			{toolOut && (small || tight ? <SnapChip state={state}>{toolRow}</SnapChip> : toolRow)}
@@ -431,98 +432,34 @@ export function NextViewportBar({
 			{state.tool === "select" && finger && chip("box", !small)}
 		</>
 	);
-	const rowShown = pick !== null || toolOut || small || (state.tool === "select" && finger);
-
-	// Tiling's numbers have the bar's place until it is made or cancelled.
-	if (state.tiling)
-		return (
-			<>
-				{tabs}
-				<TileDock controller={controller} session={state.tiling} />
-				<ViewChip
-					controller={controller}
-					speed={state.speed}
-					render={state.render}
-					finger={coarse}
-				/>
-			</>
-		);
-
 	return (
-		<ModeFormOf.Provider value={form}>
-			<AtHand />
-			{tabs}
-			{mode?.over}
-			<Moves
-				inside={bar}
-				of=".vp-tile"
-				when={`${modeOf(state)} ${toolOut}`}
-				by={tileKnownAs}
-				onOne
-			/>
-			<Moves inside={dock} of=".vp-bar, .vp-row > *" when={`${modeOf(state)} ${toolOut}`} />
-			<div
-				className={cx(
-					"vp-dock vp-dock--next",
-					coarse && "vp-dock--finger",
-					toolOut && "vp-dock--tool",
-				)}
-				ref={dock}
-				style={keyboard > 0 ? ({ "--vp-keyboard": `${keyboard}px` } as CSSProperties) : undefined}
+		<>
+			<Moves inside={bar} of=".vp-tile" when={`${toolOut}`} by={tileKnownAs} onOne />
+			<Moves inside={dock} of=".vp-bar, .vp-row > *" when={`${toolOut}`} />
+			<Dock
+				at={dock}
+				state={state}
+				tool={toolOut}
+				fits={!coarse}
+				onFew={setFew}
+				moment={row}
+				label="What is picked, and the tool"
 			>
-				<div className="vp-said">
-					<AssetCard assets={state.assets} boxed={state.summary?.unionBoxes ?? 0} />
-					{/* How it is drawn is in the View card; over the view, only what is not the picture itself. */}
-					{(state.render.mode !== "lit" || state.render.freezeShadows) && (
-						<RenderBadge render={state.render} />
-					)}
-					{state.handleNote && (
-						<div className="vp-render-badge vp-handle-note" role="status">
-							{state.handleNote}
-						</div>
-					)}
-				</div>
-				{mode?.told}
-				{mode ? (
-					<ModeRow session={mode.session}>{mode.row}</ModeRow>
-				) : (
-					rowShown && (
-						<div className="vp-row" role="toolbar" aria-label="What is picked, and the tool">
-							{row}
-						</div>
-					)
-				)}
 				<div
 					ref={bar}
 					className="side-strip tool-group vp-bar vp-bar--next"
 					role="toolbar"
 					aria-label="Tools"
 				>
-					{barGroups(small, tabs !== null).map((group, i) => (
+					{barGroups(small, tabs, framed).map((group) => (
 						<span
 							key={group[0]}
 							className="vp-group"
 							{...(group[0] === "select" ? { role: "radiogroup", "aria-label": "Tool" } : {})}
 						>
-							{mode?.groups[i] ?? group.map(tile)}
+							{group.map(tile)}
 						</span>
 					))}
-					{/* With no tabs to go by, in the Legacy Layout: the other two modes. */}
-					{mode && !tabs && (
-						<span className="vp-group">
-							{VIEW_MODES.filter(({ id }) => id !== modeOf(state)).map(
-								({ id, icon, label, title }) => (
-									<Tile
-										key={id}
-										icon={icon}
-										label={label}
-										title={title}
-										onClick={() => void controller.goTo(id)}
-									/>
-								),
-							)}
-						</span>
-					)}
 					{small && (
 						<span className="vp-group vp-more-group">
 							<Tile
@@ -531,21 +468,15 @@ export function NextViewportBar({
 								title="The tools with no room on the bar"
 								on={more !== null}
 								onClick={() => {
-									const at = dock.current?.querySelector(".vp-bar .vp-more-group");
+									const at = bar.current?.querySelector(".vp-more-group");
 									setMore((was) => (was || !at ? null : over(at)));
 								}}
 							/>
 						</span>
 					)}
-					<CaptureTile
-						controller={controller}
-						offered={captureOffered && !small}
-						open={capturing}
-						setOpen={setCapturing}
-						slot={small ? null : captureSlot}
-					/>
+					{end(small)}
 				</div>
-			</div>
+			</Dock>
 			{more && (
 				<Menu
 					at={more}
@@ -554,66 +485,26 @@ export function NextViewportBar({
 					onClose={() => setMore(null)}
 					sections={[
 						{
-							entries: [
-								...(mode?.more() ?? []),
-								...moreActions(tabs !== null || mode !== null)
-									.filter((id) => !mode || id !== "insert")
-									.map((id) => {
-										const { label, icon, title, on, disabled } = viewAction(id, view);
-										return { label, icon, title, disabled, current: on, run: () => run(id) };
-									}),
-							],
+							entries: moreActions(tabs, framed).map((id) => {
+								const { label, icon, title, on, disabled } = viewAction(id, view);
+								return { label, icon, title, disabled, current: on, run: () => run(id) };
+							}),
 						},
 						{
 							entries: [
-								captureOffered &&
-									state.capture === null && {
-										label: "Capture…",
-										icon: "vpCapture",
-										title: "A screenshot or a video of the place",
-										run: () => setCapturing(true),
-									},
+								onCapture && {
+									label: "Capture…",
+									icon: "vpCapture",
+									title: "A screenshot or a video of the place",
+									run: onCapture,
+								},
 							],
 						},
 					]}
 				/>
 			)}
-			<ViewChip
-				controller={controller}
-				speed={state.speed}
-				render={state.render}
-				finger={coarse}
-				more={mode?.view}
-			/>
-		</ModeFormOf.Provider>
+		</>
 	);
-}
-
-/** What stays on screen while the View card is shut: each kept in this browser, off until asked for. */
-const KEEP = {
-	readout: "roswaal.view.readout",
-	axes: "roswaal.view.axes",
-	/** Up and Down along the camera's own up, and not the world's. */
-	rise: "roswaal.view.rise",
-} as const;
-
-function useKept(which: keyof typeof KEEP): [boolean, (on: boolean) => void] {
-	const [on, setOn] = useState(() => {
-		try {
-			return localStorage.getItem(KEEP[which]) === "on";
-		} catch {
-			return false;
-		}
-	});
-	const keep = (next: boolean) => {
-		setOn(next);
-		try {
-			localStorage.setItem(KEEP[which], next ? "on" : "off");
-		} catch {
-			// Storage that refuses: it lasts as long as the page.
-		}
-	};
-	return [on, keep];
 }
 
 /**
@@ -706,138 +597,4 @@ export function CaptureTile({
 		</span>
 	);
 	return slot ? createPortal(shown, slot) : shown;
-}
-
-/**
- * The camera's axes, readout and speed, at the view's top right and off the
- * touch sticks: one button that opens them all, with a mouse as for a finger.
- * The axes and the readout can each stay on screen while it is shut, with
- * nothing behind them.
- *
- * The readout stays mounted while it is shut: the controller writes to it.
- */
-export function ViewChip({
-	controller,
-	speed,
-	render,
-	finger,
-	more,
-	onOpen,
-}: {
-	controller: ViewportController;
-	speed: number;
-	render: RenderSettings;
-	finger: boolean;
-	/** What the mode it is in has of the view. */
-	more?: ReactNode;
-	onOpen?: (open: boolean) => void;
-}) {
-	const [open, setOpen] = useState(false);
-	const [readout, keepReadout] = useKept("readout");
-	const [axes, keepAxes] = useKept("axes");
-	const [byCamera, keepByCamera] = useKept("rise");
-	useEffect(() => controller.setRiseBy(byCamera ? "camera" : "vertical"), [controller, byCamera]);
-	// Its card is another size: what is about it is asked for its place again.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: each of them is a card more or less.
-	useLayoutEffect(roomChanged, [open, readout, axes]);
-	const wrap = useRef<HTMLDivElement>(null);
-	const gizmo = useRef<HTMLDivElement>(null);
-	const rotation = useRef<HTMLSpanElement>(null);
-	const position = useRef<HTMLSpanElement>(null);
-	const rate = useRef<HTMLSpanElement>(null);
-	useAway(open, wrap, () => setOpen(false));
-	useTold(open, onOpen);
-	useEffect(() => {
-		if (!gizmo.current || !rotation.current || !rate.current) return;
-		return controller.mountCorner({
-			gizmo: gizmo.current,
-			rotation: rotation.current,
-			position: position.current ?? undefined,
-			rate: rate.current,
-		});
-	}, [controller]);
-	return (
-		<div
-			className={cx(
-				"vp-view",
-				finger && "vp-view--finger",
-				open && "open",
-				readout && "keep-readout",
-				axes && "keep-axes",
-			)}
-			ref={wrap}
-		>
-			<button
-				type="button"
-				className={cx("vp-chip vp-view-button", open && "on")}
-				title="View: axes, position and camera speed"
-				aria-label="View"
-				aria-expanded={open}
-				onClick={() => setOpen((was) => !was)}
-			>
-				<Icon name="vpAxes" size={finger ? 24 : 20} />
-			</button>
-			<div className="vp-view-card">
-				<div className="vp-gizmo" ref={gizmo}>
-					<svg
-						width={GIZMO}
-						height={GIZMO}
-						viewBox={`${-GIZMO / 2} ${-GIZMO / 2} ${GIZMO} ${GIZMO}`}
-						aria-label="View axes: click an end to look along it, drag to orbit"
-					/>
-				</div>
-				<span
-					className="vp-view-rate"
-					ref={rate}
-					title="Frames a second while the view moves, and what draws it. Nothing is drawn while nothing changes."
-				/>
-				<div className="vp-view-more">
-					<span ref={rotation} title="The camera's rotation, X, Y, Z, in degrees" />
-					<span ref={position} title="Where the camera is, X, Y, Z, in studs" />
-					{byCamera && <span>Up: Camera</span>}
-					<RenderBadge render={render} />
-				</div>
-				<div className="vp-view-controls">
-					<SpeedField speed={speed} controller={controller} />
-					<div
-						className="vp-view-set"
-						role="group"
-						aria-label="Up and Down"
-						title="Straight up and down, or along the camera's own up"
-					>
-						<span>{finger ? "Up and Down" : "Up and Down (E, Q)"}</span>
-						<div className="vp-two">
-							{(
-								[
-									["Vertical", false],
-									["Camera", true],
-								] as const
-							).map(([label, camera]) => (
-								<button
-									key={label}
-									type="button"
-									aria-pressed={byCamera === camera}
-									onClick={() => keepByCamera(camera)}
-								>
-									{label}
-								</button>
-							))}
-						</div>
-					</div>
-					{(
-						[
-							["Keep axes on screen", axes, keepAxes],
-							["Keep readout on screen", readout, keepReadout],
-						] as const
-					).map(([label, on, keep]) => (
-						<label key={label} className="vp-snap">
-							<input type="checkbox" checked={on} onChange={(e) => keep(e.target.checked)} />
-							<span>{label}</span>
-						</label>
-					))}
-				</div>
-				{more}
-			</div>
-		</div>
-	);
 }

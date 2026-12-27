@@ -80,7 +80,7 @@ export interface ShownAction {
 
 /** Said by an editing action while Enable Place Editing is off. */
 export const EDITING_OFF =
-	"Editing is off: turn on Enable Place Editing in Settings › Editing places";
+	"Editing is off: turn on Enable Place Editing in Settings › Place Editor › Editing";
 
 /** What each editing tool's handles do, for its button's hint. */
 const TOOL_HINT: Record<Exclude<Tool, "select">, string> = {
@@ -278,9 +278,9 @@ export function viewAction(id: ViewActionId, view: ActionView): ShownAction {
 /**
  * The main bar's tiles, in groups: thirteen where there is room, and the most
  * used where there is not. `tabs`: the modes are tabs in the top row, and have
- * no tiles here.
+ * no tiles here. `framed`: Focus and Fit All are under the view's ball.
  */
-export function barGroups(small: boolean, tabs = false): ViewActionId[][] {
+export function barGroups(small: boolean, tabs = false, framed = false): ViewActionId[][] {
 	const tools: ViewActionId[] = TOOLS.map(([id]) => id);
 	return small
 		? [tools, ["undo", "redo"]]
@@ -288,15 +288,15 @@ export function barGroups(small: boolean, tabs = false): ViewActionId[][] {
 				tools,
 				["undo", "redo"],
 				tabs ? ["insert"] : ["insert", "shapes", "sketches"],
-				["focus", "fit"],
+				...(framed ? [] : [["focus", "fit"] satisfies ViewActionId[]]),
 				["datamodel", "properties"],
 			];
 }
 
 /** What More holds on a small screen: the wide bar's tiles that the small one leaves out. */
-export function moreActions(tabs = false): ViewActionId[] {
+export function moreActions(tabs = false, framed = false): ViewActionId[] {
 	const small = barGroups(true).flat();
-	return barGroups(false, tabs)
+	return barGroups(false, tabs, framed)
 		.flat()
 		.filter((id) => !small.includes(id));
 }

@@ -15,10 +15,11 @@ const HOLDS = 450;
 
 /** Where the labels are ours: all that stands in the view. */
 const OURS =
-	".vp-dock--next, .vp-side, .shapes-mode, .vp-view, .vp-flat, .vp-isolate, .vp-rail, .tiled";
+	".vp-dock--next, .vp-col, .shapes-mode, .vp-view, .vp-flat, .vp-isolate, .vp-rail, .tiled";
 const SAYS = "[data-name], [title], [data-title]";
 /** What has a glyph and no word, for a finger that holds it: the bars at the sides, and a tablet's along the foot. */
-const NAMED = ".vp-side [data-name], .vp-dock--finger :is([data-name], .vp-tile)";
+const NAMED =
+	":is(.vp-col, .vp-view--ball, .vp-shelf, .vp-rail) [data-name], .vp-dock--finger :is([data-name], .vp-tile)";
 
 export interface Label {
 	/** What it is called, where that is not written on it; with its key. */

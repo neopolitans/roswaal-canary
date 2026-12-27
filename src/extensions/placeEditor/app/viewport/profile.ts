@@ -1066,7 +1066,7 @@ export function readProfileFile(text: string): { result: ProfileResult } | { err
 					: f?.kind === "roswaal-ab"
 						? "It is an A/B's results, not a profile's: its report is in the file."
 						: f?.kind === "roswaal-settings-profile"
-							? "It is a settings profile: import it from Settings › Benchmark."
+							? "It is a settings profile: import it from Settings › Place Editor › Benchmark."
 							: "It is not a Roswaal profile.",
 		};
 	const r = f.result;

@@ -180,6 +180,23 @@ export function recordedEach(
 	return steps.reduce((now, step) => recorded(now, step, stamp), h);
 }
 
+/** Whether two steps put back the same values: of one property, or all that a scale of one Model changed. */
+function sameValues(a: PlaceStep, b: PlaceStep): boolean {
+	if (a.kind === "property" && b.kind === "property")
+		return a.index === b.index && a.property === b.property;
+	if (a.kind !== "instance" || b.kind !== "instance") return false;
+	const [one, other] = [a.change, b.change];
+	return (
+		one.kind === "values" &&
+		other.kind === "values" &&
+		one.sets.length === other.sets.length &&
+		one.sets.every(
+			({ index, property }, i) =>
+				index === other.sets[i].index && property === other.sets[i].property,
+		)
+	);
+}
+
 /**
  * A change that carries on the step on top, made at `stamp`: the next key
  * press in a run on one property. The step on top already undoes back to
@@ -188,14 +205,7 @@ export function recordedEach(
  */
 export function continued(h: PlaceHistory, step: PlaceStep | null, stamp: string): PlaceHistory {
 	const top = h.undo[h.undo.length - 1];
-	if (
-		!step ||
-		step.kind !== "property" ||
-		top?.kind !== "property" ||
-		top.index !== step.index ||
-		top.property !== step.property
-	)
-		return recorded(h, step, stamp);
+	if (!step || !top || !sameValues(top, step)) return recorded(h, step, stamp);
 	stepped(top);
 	return { undo: h.undo, redo: [], stamp, known: new Set(h.known).add(stamp) };
 }

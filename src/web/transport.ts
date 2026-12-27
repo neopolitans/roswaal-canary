@@ -14,7 +14,7 @@
  * (`src/core/wire.ts`), and binary in an answer arrives as buffers.
  */
 
-import type { Answered, EventStream, Transport } from "../app/api.js";
+import type { Answered, ApiInit, EventStream, Transport } from "../app/api.js";
 import { askToLeave, askToTakeOver, type KeptShelf } from "../app/host.js";
 import { versionErrorOf } from "../app/projectVersion.js";
 
@@ -73,6 +73,8 @@ export interface WorkerTransport {
 		placeFile: string,
 		place: Uint8Array,
 	) => Promise<{ root: string }>;
+	/** The worker answers the readings of this window's second views: see `looked.ts`. */
+	lookedAt: (editor: string) => Promise<void>;
 }
 
 export function workerTransport(worker: Worker): WorkerTransport {
@@ -98,30 +100,7 @@ export function workerTransport(worker: Worker): WorkerTransport {
 	});
 
 	const request: Transport = (url, init) => {
-		const parsed = new URL(url, self.location.origin);
-		const query: Record<string, string> = {};
-		parsed.searchParams.forEach((value, key) => {
-			query[key] = value;
-		});
-
-		// The body as text is read by the worker; one with binary has its
-		// buffers moved there with the message.
-		let body: WireMessage | undefined;
-		let transfer: ArrayBuffer[] = [];
-		if (typeof init.body === "string") body = { wire: WIRE_VERSION, json: init.body };
-		else if (init.body) ({ message: body, transfer } = messageOf(init.body));
-
-		const message: ApiRequestMessage = {
-			kind: "request",
-			id: nextId++,
-			method: init.method ?? "GET",
-			// The route table is keyed on the path below `/api`, which is what the
-			// daemon's own guard reads too.
-			path: parsed.pathname.replace(/^\/api/, ""),
-			query,
-			...(body ? { body } : {}),
-		};
-
+		const { message, transfer } = requestOf(nextId++, url, init);
 		return new Promise<Answered>((resolve) => {
 			pending.set(message.id, (reply) => resolve(answered(reply)));
 			worker.postMessage(message, transfer);
@@ -181,7 +160,7 @@ export function workerTransport(worker: Worker): WorkerTransport {
 						reject,
 					);
 				} else if (payload.code === "open-elsewhere" && message.kind === "kept" && !message.here) {
-					void askToTakeOver().then(
+					void askToTakeOver(payload.root).then(
 						(yes) =>
 							yes
 								? call({ ...message, here: true }).then(resolve, reject)
@@ -267,7 +246,48 @@ export function workerTransport(worker: Worker): WorkerTransport {
 	});
 	window.addEventListener("pagehide", flush);
 
-	return { request, events, mount, importProject, importPlace, newProject, kept };
+	const lookedAt = (editor: string) =>
+		new Promise<void>((resolve, reject) => {
+			const id = nextId++;
+			pending.set(id, ({ status }) =>
+				status === 200 ? resolve() : reject(new Error("It is open in another tab now.")),
+			);
+			worker.postMessage({ kind: "lookedAt", id, editor } satisfies ToWorker);
+		});
+
+	return { request, events, mount, importProject, importPlace, newProject, kept, lookedAt };
+}
+
+/** A request as a worker takes it, and the buffers to move with it. */
+export function requestOf(
+	id: number,
+	url: string,
+	init: ApiInit,
+): { message: ApiRequestMessage; transfer: ArrayBuffer[] } {
+	const parsed = new URL(url, self.location.origin);
+	const query: Record<string, string> = {};
+	parsed.searchParams.forEach((value, key) => {
+		query[key] = value;
+	});
+
+	// The body as text is read by the worker; one with binary has its
+	// buffers moved there with the message.
+	let body: WireMessage | undefined;
+	let transfer: ArrayBuffer[] = [];
+	if (typeof init.body === "string") body = { wire: WIRE_VERSION, json: init.body };
+	else if (init.body) ({ message: body, transfer } = messageOf(init.body));
+
+	const message: ApiRequestMessage = {
+		kind: "request",
+		id,
+		method: init.method ?? "GET",
+		// The route table is keyed on the path below `/api`, which is what the
+		// daemon's own guard reads too.
+		path: parsed.pathname.replace(/^\/api/, ""),
+		query,
+		...(body ? { body } : {}),
+	};
+	return { message, transfer };
 }
 
 /**

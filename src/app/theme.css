@@ -829,7 +829,7 @@ select optgroup {
 	background: currentColor;
 }
 
-.tool-group .build-more {
+.tool-group :is(.build-more, .panels-more) {
 	padding-inline: 6px;
 }
 
@@ -1182,7 +1182,7 @@ select optgroup {
 
 /* ---------------------------------------------------------------------------
    Class icons: every engine class and Roblox datatype, in its purpose's
-   colour. The markup holds filled and outline both; Settings › Class icons
+   colour. The markup holds filled and outline both; Settings › Appearance › Layout and Size › Class icons
    picks which shows, by a root attribute `applyChrome` sets. See classIcons.ts.
    ------------------------------------------------------------------------- */
 
@@ -2216,7 +2216,7 @@ button.tb.primary:hover:not(:disabled) {
 	color: var(--fg-muted);
 }
 
-/* Settings › Wally packages: the place, and a path typed in for somewhere else. */
+/* Settings › This Project › Packages and Node Packs › Wally Packages: the place, and a path typed in for somewhere else. */
 .package-sync-field {
 	display: grid;
 	gap: 6px;
@@ -2796,7 +2796,7 @@ button.tb.primary:hover:not(:disabled) {
 
 /* Class icons on nodes: the class a node names, in its header's text colour
    so it never reads as a category. A value shows it where its glyph was; the
-   glyph comes back when Settings › Nodes turns them off. The docs' pictures
+   glyph comes back when Settings › Appearance › Layout and Size turns them off. The docs' pictures
    carry the same classes. See nodeClass.ts. */
 .node .head .node-class {
 	flex: none;
@@ -2831,7 +2831,7 @@ button.tb.primary:hover:not(:disabled) {
 	display: inline;
 }
 
-/* A class picker's icon, off unless Settings › Nodes turns it on. */
+/* A class picker's icon, off unless Settings › Appearance › Layout and Size turns it on. */
 .literal.picker .picker-class {
 	display: none;
 	flex: none;
@@ -4637,7 +4637,7 @@ button.tb.doc-error-remove:focus-visible {
 }
 
 /* DataModel's rows, all one height, the picked one with its menu button
-   included: Settings › Workspace › DataModel row height (menuRow.ts). */
+   included: Settings › Appearance › Layout and Size › DataModel row height (menuRow.ts). */
 :root {
 	--tree-row: 24px;
 }
@@ -11002,6 +11002,68 @@ select.place-edit-field {
 	text-overflow: ellipsis;
 }
 
+/* A number is never cut at the edge of its field: numberFit.ts gives its
+   letters' size, the room beside them and, where that is not enough, a row
+   of the fields' own under the name. */
+.place-text {
+	display: flex;
+	flex: 1 1 auto;
+	width: 100%;
+	min-width: 0;
+}
+
+.place-prop :is(.place-field, .place-text) > input.place-edit-field {
+	padding-inline: var(--number-pad, 5px);
+	font-size: var(--number-size, var(--text-md));
+	text-overflow: ellipsis;
+}
+
+/* The one pressed has all of its number, over those beside it. */
+.place-prop :is(.place-field, .place-text) > input.place-edit-field[data-over] {
+	position: relative;
+	z-index: 1;
+	min-width: 0;
+	max-width: none;
+	background: var(--bg-input);
+}
+
+.place-number-probe {
+	position: absolute;
+	visibility: hidden;
+	white-space: pre;
+	pointer-events: none;
+}
+
+.place-prop[data-own-row] {
+	grid-template-columns: minmax(0, 1fr);
+	row-gap: 1px;
+	padding-bottom: 4px;
+}
+
+.place-prop[data-own-row].place-prop--removable {
+	grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.place-prop[data-own-row] .place-prop-value {
+	grid-column: 1 / -1;
+}
+
+.place-prop-sub[data-own-row] .place-prop-value {
+	padding-left: 14px;
+}
+
+.place-prop[data-own-row] .place-prop-remove {
+	grid-row: 1;
+	grid-column: 2;
+}
+
+@media (pointer: coarse) {
+	/* iOS zooms the page onto a field under 16px when it takes focus. */
+	.place-prop :is(.place-field, .place-text) > input.place-edit-field {
+		font-size: var(--number-size, 16px);
+	}
+}
+
 /* Why a change was not made, under the row it was made in. */
 .place-prop-refused {
 	grid-column: 1 / -1;
@@ -15607,7 +15669,7 @@ a.docs-minor-row .aside {
 	color: var(--fg-muted);
 }
 
-/* The reader's chosen face for the docs, from Settings → Docs → Font. Headings and
+/* The reader's chosen face for the docs, from Settings → Appearance → Layout and Size → Font. Headings and
    prose follow it; code keeps its own monospace, which it sets for itself.
    Stacks of fonts an operating system already has — the docs run offline. */
 :root[data-docs-font="serif"] .docs-article {
@@ -16499,47 +16561,6 @@ a.docs-minor-row .aside {
 	font-weight: 600;
 }
 
-/* A page an extension adds, under the extension's own, on a thread. */
-.settings-link.sub {
-	position: relative;
-	padding-left: 26px;
-}
-
-.settings-link.sub::before {
-	content: "";
-	position: absolute;
-	left: 15px;
-	top: 6px;
-	bottom: 6px;
-	border-left: 1px solid var(--border);
-}
-
-.settings-link .ext-state {
-	margin-left: 6px;
-	font-size: var(--text-sm);
-	font-weight: 400;
-	color: var(--fg-faint);
-}
-
-/* An extension's version and maturity, beside its name. */
-.ext-badge {
-	display: inline-block;
-	margin-left: 8px;
-	padding: 1px 6px;
-	border: 1px solid var(--border-strong);
-	border-radius: 999px;
-	color: var(--fg-muted);
-	font-size: var(--text-sm);
-	font-weight: 600;
-	font-variant-numeric: tabular-nums;
-	vertical-align: 3px;
-}
-
-.ext-badge.preview {
-	border-color: var(--accent);
-	color: var(--accent);
-}
-
 /* The docs' note on where the rest is. */
 .settings-elsewhere {
 	margin: auto 4px 0;
@@ -16630,7 +16651,12 @@ a.docs-minor-row .aside {
 	margin: 0 calc(var(--settings-side) * -1);
 	padding: 0 var(--settings-strip) 0 var(--settings-side);
 	background: var(--settings-ground);
+	/* As a page's, in a panel too, whose own headings are small capitals. */
+	color: var(--fg);
 	font-size: var(--text-xl);
+	letter-spacing: normal;
+	text-transform: none;
+	cursor: default;
 }
 
 .settings-page-head .settings-note {
@@ -17187,34 +17213,7 @@ a.docs-minor-row .aside {
 	min-height: 14px;
 }
 
-.role-table {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-	gap: 2px 16px;
-}
-
-.role {
-	display: grid;
-	grid-template-columns: 14px 118px 1fr;
-	gap: 8px;
-	align-items: center;
-	padding: 3px 0;
-}
-
-.role .chip {
-	width: 14px;
-	height: 14px;
-	border-radius: var(--radius-xs);
-	border: 1px solid var(--border-strong);
-}
-
-.role span:last-child {
-	color: var(--fg-faint);
-}
-
-/* -------------------------------------------------------------- licences */
-
-/* Settings › Licences: one row per licence, opening to its text. See
+/* Settings › About: one row per licence, opening to its text. See
    `LicenceView.tsx`, which the Attributions page in the docs shares. */
 .settings-box > .licence-row {
 	display: block;
@@ -22015,7 +22014,7 @@ select:not(.literal):not([multiple]) {
 
 /* ------------------------------------------------- wires under nodes */
 
-/* Settings › Canvas › Wires under nodes, Hidden: the dashed stretch of a wire
+/* Settings › Graph Editor › Wires under nodes, Hidden: the dashed stretch of a wire
    across a node it passes under is left out, on the canvas (svg.wires-over)
    and in the docs' graphs (g.wire-over). The cut round the node stays. */
 [data-underpass="off"] .wires-over,
@@ -25455,6 +25454,26 @@ textarea.tb:where(:disabled) {
 	white-space: nowrap;
 }
 
+/* A finger's target is larger than what it sees: a dialog's buttons and its
+   switches look the same, and are pressed from round them. */
+@media (pointer: coarse) {
+	.dialog-panel .dialog-actions .tb,
+	.dialog .settings-toggle {
+		position: relative;
+	}
+
+	.dialog-panel .dialog-actions .tb::after,
+	.dialog .settings-toggle::after {
+		content: "";
+		position: absolute;
+		inset: -8px -4px;
+	}
+
+	.dialog .settings-toggle::after {
+		inset: -12px;
+	}
+}
+
 /* Without a keyboard there is no Enter or Esc to name. */
 :root[data-keyboard="none"] .dialog-keys {
 	visibility: hidden;
@@ -25901,7 +25920,7 @@ textarea.tb:where(:disabled) {
 
 /* ------------------------------------------------------------ the empty place
 
-   After the last scheme in Settings › Themes, a place left empty for a scheme
+   After the last scheme in Settings › Appearance › Themes, a place left empty for a scheme
    still to be found (`hidden` in its file). It looks like nothing; held, a disk
    goes in. What is found is told in the colours it comes in, whatever scheme
    the page is in. */
@@ -26466,6 +26485,11 @@ textarea.tb:where(:disabled) {
 
 .vp-readout.vp-readout--factor {
 	padding-right: 8px;
+}
+
+.vp-readout-scale {
+	color: var(--fg-muted);
+	font-weight: 500;
 }
 
 /* Read from arm's length on a tablet. */
@@ -27972,16 +27996,12 @@ textarea.tb:where(:disabled) {
 	display: none;
 }
 
-.vp-num-icon {
-	display: none;
-}
-
 /* The row's chips keep their widths, and what is picked gives way. */
 .vp-dock[data-row] > .vp-row > * {
 	flex: none;
 }
 
-.vp-dock[data-row] > .vp-row > :is(.vp-picked, .vp-hand) {
+.vp-dock[data-row] > .vp-row > .vp-picked {
 	flex: 0 1 auto;
 	min-width: min(140px, 100%);
 }
@@ -27990,7 +28010,7 @@ textarea.tb:where(:disabled) {
 	gap: 6px;
 }
 
-.vp-dock:is([data-row="snug"], [data-row="glyphs"], [data-row="lines"]) .vp-row :is(.vp-chip, .vp-snap):not(.vp-num, .vp-dyes) {
+.vp-dock:is([data-row="snug"], [data-row="glyphs"], [data-row="lines"]) .vp-row :is(.vp-chip, .vp-snap):not(.vp-num) {
 	gap: 6px;
 	padding-inline: 8px;
 }
@@ -28001,19 +28021,6 @@ textarea.tb:where(:disabled) {
 
 .vp-dock:is([data-row="snug"], [data-row="glyphs"], [data-row="lines"]) .vp-pick {
 	max-width: 150px;
-}
-
-.vp-dock:is([data-row="glyphs"], [data-row="lines"]) .vp-num-icon {
-	display: block;
-}
-
-.vp-dock:is([data-row="glyphs"], [data-row="lines"]) .vp-row > .vp-hand.vp-gives {
-	min-width: 0;
-}
-
-.vp-dock:is([data-row="glyphs"], [data-row="lines"]) :is(.vp-gives .vp-pick-said, .vp-chip.vp-gives > span:not(.shapes-key)),
-.vp-dock:is([data-row="glyphs"], [data-row="lines"]) :is(.vp-num-icon + .vp-num-name, .vp-dye-last) {
-	display: none;
 }
 
 .vp-dock[data-row="lines"] > .vp-row {
@@ -28080,7 +28087,6 @@ textarea.tb:where(:disabled) {
 }
 
 .vp-view.open .vp-view-card,
-.vp-view.keep-axes .vp-view-card,
 .vp-view.keep-readout .vp-view-card {
 	display: grid;
 }
@@ -28092,7 +28098,7 @@ textarea.tb:where(:disabled) {
 	pointer-events: auto;
 }
 
-.vp-view:not(.open):not(.keep-axes) .vp-gizmo,
+.vp-view:not(.open, .vp-view--ball) .vp-gizmo,
 .vp-view:not(.open):not(.keep-readout) .vp-view-rate,
 .vp-view:not(.open):not(.keep-readout) .vp-view-more {
 	display: none;

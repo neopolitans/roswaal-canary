@@ -447,14 +447,15 @@ export function askToLeave(name: string, why: string): Promise<boolean> {
 }
 
 /** Asked before a project is taken from another tab that has it open. */
-let taking: (() => Promise<boolean>) | null = null;
+let taking: ((root: string | undefined) => Promise<boolean>) | null = null;
 
 export function installTakeOverQuestion(ask: typeof taking): void {
 	taking = ask;
 }
 
-export function askToTakeOver(): Promise<boolean> {
-	return taking ? taking() : Promise.resolve(false);
+/** `root`: where it is open there, for a second view of it, which is the other answer. */
+export function askToTakeOver(root?: string): Promise<boolean> {
+	return taking ? taking(root) : Promise.resolve(false);
 }
 
 /** `canOpenDirectory`, for a component that should redraw when it is installed. */

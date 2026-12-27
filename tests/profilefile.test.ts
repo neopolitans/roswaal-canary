@@ -192,7 +192,7 @@ describe("results files", () => {
 		});
 		expect(readProfileFile("{}")).toEqual({ error: "It is not a Roswaal profile." });
 		expect(readProfileFile('{"kind": "roswaal-settings-profile", "values": {}}')).toEqual({
-			error: "It is a settings profile: import it from Settings › Benchmark.",
+			error: "It is a settings profile: import it from Settings › Place Editor › Benchmark.",
 		});
 		expect(readProfileFile('{"kind": "roswaal-profile", "result": {}}')).toEqual({
 			error: "The profile in it is not whole.",

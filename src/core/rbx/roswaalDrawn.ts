@@ -197,7 +197,7 @@ export interface EffectsView {
 	cloudLayers?: number;
 }
 
-/** Settings › Experimental's switches for Roswaal's own objects. */
+/** Settings › Place Editor › Graphics' switches for Roswaal's own objects. */
 export interface EffectSwitches {
 	roswaalObjects: boolean;
 	sketchbookEffect: boolean;

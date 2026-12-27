@@ -19,12 +19,10 @@ export const keptByHost = (root: string, file: string): BookKeeping => {
 	};
 };
 
-/** The sketch the place itself has, from an export of it (`core/sketches/fromStudio.ts`); null for none. */
-export const sketchInPlace = async (
-	stamp: string,
-): Promise<{ text: string; lost: number } | null> =>
-	(
-		await apiRequest<{ found: { text: string; lost: number } | null }>(
-			`/api/place/sketches/found?stamp=${encodeURIComponent(stamp)}`,
-		)
-	).found;
+interface InPlace {
+	found: { text: string; lost: number } | null;
+	within: string | null;
+}
+/** The sketch the place itself has, from an export of it (`core/sketches/fromStudio.ts`), and what is `within` Models of it; null for none. */
+export const sketchInPlace = (stamp: string): Promise<InPlace> =>
+	apiRequest<InPlace>(`/api/place/sketches/found?stamp=${encodeURIComponent(stamp)}`);

@@ -1,22 +1,26 @@
-/** Settings › Editing places: where Sculpt's and Sketch's tools stand, and which hand draws. The bars' own ⋯ has the same two. */
+/** Settings' two for Sculpt and Sketch: the room they are drawn in, and which hand draws. */
 
 import { cx } from "../../../app/cx.js";
+import { ROOMS, useRoom } from "../../../app/drawRoom.js";
 import { useNextLayout } from "../../../app/nextLayout.js";
+import { usePhone } from "../../../app/Popout.jsx";
+import { noteChanged } from "../../../app/settingsChanged.js";
 import { Row } from "../../../app/settingsParts.jsx";
-import { HANDS, TOOLS_AT, useHand, useToolsAt } from "../app/shapes/modeForm.js";
+import { HANDS, useHand } from "../app/shapes/modeForm.js";
 import { DRAWING } from "./ownWords.js";
-import { TouchControlsRow } from "./TouchControls.jsx";
 
 function Ways<T extends string>({
 	label,
 	ways,
 	now,
 	set,
+	disabled,
 }: {
 	label: string;
 	ways: readonly (readonly [T, string])[];
 	now: T;
 	set: (to: T) => void;
+	disabled?: boolean;
 }) {
 	return (
 		<div className="segmented drawing-ways" role="radiogroup" aria-label={label}>
@@ -27,6 +31,7 @@ function Ways<T extends string>({
 					role="radio"
 					aria-checked={id === now}
 					className={cx(id === now && "on")}
+					disabled={disabled}
 					onClick={() => set(id)}
 				>
 					{name}
@@ -36,38 +41,37 @@ function Ways<T extends string>({
 	);
 }
 
-function DrawingToolsRows() {
-	const [at, setAt] = useToolsAt();
-	const [hand, setHand] = useHand();
+const noted =
+	<T,>(id: string, set: (to: T) => void) =>
+	(to: T) => {
+		set(to);
+		noteChanged(id);
+	};
+
+export function RoomRow() {
+	const [room, setRoom] = useRoom();
+	const phone = usePhone();
 	if (!useNextLayout()) return null;
+	const { title, help, words } = DRAWING.room;
 	return (
-		<>
-			<Row
-				label={DRAWING.drawingTools.title}
-				setting="drawingTools"
-				help={DRAWING.drawingTools.help}
-				words={DRAWING.drawingTools.words}
-			>
-				<Ways label={DRAWING.drawingTools.title} ways={TOOLS_AT} now={at} set={setAt} />
-			</Row>
-			<Row
-				label={DRAWING.drawingHand.title}
-				setting="drawingHand"
-				help={DRAWING.drawingHand.help}
-				words={DRAWING.drawingHand.words}
-			>
-				<Ways label={DRAWING.drawingHand.title} ways={HANDS} now={hand} set={setHand} />
-			</Row>
-		</>
+		<Row
+			label={title}
+			setting="room"
+			help={phone ? "A phone has room for Table alone." : help}
+			words={words}
+		>
+			<Ways label={title} ways={ROOMS} now={room} set={noted("room", setRoom)} disabled={phone} />
+		</Row>
 	);
 }
 
-/** What the page has of the place editor's own, besides what is declared. */
-export function PlaceEditingRows({ onClose }: { onClose: () => void }) {
+export function HandRow() {
+	const [hand, setHand] = useHand();
+	if (!useNextLayout()) return null;
+	const { title, help, words } = DRAWING.drawingHand;
 	return (
-		<>
-			<DrawingToolsRows />
-			<TouchControlsRow onClose={onClose} />
-		</>
+		<Row label={title} setting="drawingHand" help={help} words={words}>
+			<Ways label={title} ways={HANDS} now={hand} set={noted("drawingHand", setHand)} />
+		</Row>
 	);
 }

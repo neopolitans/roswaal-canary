@@ -9,8 +9,9 @@
  */
 
 import { isModelFile, stampFile } from "../../../core/rbx/modelName.js";
-import { sketchFromStudio } from "../../../core/sketches/fromStudio.js";
-import { readSketch, sketchMark } from "../../../core/sketches/sketchFile.js";
+import { isPlacesOwn, sketchFolders } from "../../../core/rbx/sketchPlace.js";
+import { sketchesFromStudio, sketchFromStudio } from "../../../core/sketches/fromStudio.js";
+import { readSketch, sketchMark, writeSketch } from "../../../core/sketches/sketchFile.js";
 import { handOver } from "../../../core/wire.js";
 import { HttpError, UserError } from "../../../server/errors.js";
 import { fields, query, type RouteRequest, text } from "../../../server/request.js";
@@ -110,11 +111,12 @@ function lightOf(loaded: LoadedPlace): LightingParams {
  * scene of the version `since` names. `patched` says whether it is that
  * scene's changes under the same outline, so the viewer needs no other.
  */
-function sceneAnswer(scenes: PlaceScenes, loaded: LoadedPlace, since: string) {
+function sceneAnswer(scenes: PlaceScenes, loaded: LoadedPlace, since: string, viewer?: string) {
 	// Another file's scene is nothing to say what changed since.
 	const { scene, patch, tree } = scenes.answer(
 		loaded,
 		stampFile(since) === loaded.file ? since : "",
+		viewer,
 	);
 	if (patch) {
 		return {
@@ -246,6 +248,9 @@ export function placeEditorRoutes(
 		 * says in `tree` where each id went (`sceneTree.ts`); the scene is
 		 * sent whole where that is not much more to send.
 		 *
+		 * `viewer` names the second view that asks (`src/app/secondView/`), whose
+		 * last scene is held for it however many edits ago that was.
+		 *
 		 * After an edit made here the scene is not built again: the one
 		 * before is changed where the place was. See `scenes.ts`. And the
 		 * edit's own answer carries this one, asked with `scene`: see `carrying`.
@@ -257,7 +262,8 @@ export function placeEditorRoutes(
 			const loaded = await ctx.loadPlace(project, file);
 			if (query(req, "stamp") !== loaded.stamp)
 				throw new HttpError(409, "The place file has changed. Reload it.");
-			return sceneAnswer(scenes, loaded, text(req.query?.since) ?? "").answer;
+			const { since, viewer } = req.query ?? {};
+			return sceneAnswer(scenes, loaded, text(since) ?? "", text(viewer)).answer;
 		},
 
 		/**
@@ -327,13 +333,20 @@ export function placeEditorRoutes(
 
 		/**
 		 * The sketch in the place itself, in the Folder an export put it in
-		 * (`core/sketches/fromStudio.ts`), as a file; null for none.
+		 * (`core/sketches/fromStudio.ts`), as a file; null for none. And
+		 * `within`, those in Models, saved with their notes, all in one.
 		 */
 		"GET /place/sketches/found": async (req) => {
 			const project = ctx.project();
 			const file = await ctx.placeFile(project, { stamp: req.query?.stamp });
 			if (!file) throw new HttpError(404, "The project has no place file.");
-			return { found: sketchFromStudio((await ctx.loadPlace(project, file)).doc) };
+			const { doc } = await ctx.loadPlace(project, file);
+			const inModels = sketchesFromStudio(sketchFolders(doc).filter((one) => !isPlacesOwn(one)));
+			const pages = inModels.flatMap(({ sketch }) => sketch.pages);
+			return {
+				found: sketchFromStudio({ ...doc, instances: doc.instances.filter(isPlacesOwn) }),
+				within: pages.length > 0 ? writeSketch({ pages }) : null,
+			};
 		},
 
 		/**

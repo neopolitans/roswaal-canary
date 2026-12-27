@@ -14,7 +14,7 @@
 
 import { brickColorRgb } from "../../../core/rbx/brickColors.js";
 import type { RbxInstance } from "../../../core/rbx/dom.js";
-import { attachmentFrame, type EffectFrame } from "./effects.js";
+import { attachmentFrame, type EffectFrame, isAttachment } from "./effects.js";
 
 export interface SceneAttachment {
 	/** The Attachment's row in the DataModel browser. */
@@ -133,9 +133,6 @@ function apply(frame: EffectFrame, p: readonly number[]): number[] {
 		(i) => frame.position[i] + r[i * 3] * p[0] + r[i * 3 + 1] * p[1] + r[i * 3 + 2] * p[2],
 	);
 }
-
-const isAttachment = (inst: RbxInstance | undefined): inst is RbxInstance =>
-	inst?.className === "Attachment" || inst?.className === "Bone";
 
 /** The rows of `of`, each once, in their order: those the outline lists. */
 function rows(

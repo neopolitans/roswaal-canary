@@ -1,6 +1,6 @@
 /**
  * Whether Roswaal's own objects are shown as what they are (Settings ›
- * Workspace › Roswaal objects): on by default. Off shows such a Folder as
+ * Place Editor › Graphics › Roswaal objects): on by default. Off shows such a Folder as
  * the Folder it is.
  *
  * Kept here and told by the app as the setting changes, so the DataModel
@@ -45,8 +45,8 @@ export function useRoswaalObjects(): boolean {
 }
 
 /**
- * Whether a SketchbookEffect is drawn (Settings › Experimental › Sketchbook
- * effect): its own setting, on by default, told and asked as the one above
+ * Whether a SketchbookEffect is drawn (Settings › Place Editor › Graphics ›
+ * Sketchbook effect): its own setting, on by default, told and asked as the one above
  * is, so the 3D view follows it at once.
  */
 let sketchbookOn: boolean | undefined;

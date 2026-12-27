@@ -20,9 +20,9 @@ import type { LightingParams } from "../../core/lighting.js";
 import type { PlaceScene } from "../../core/scene.js";
 import type { TerrainBlock } from "../../core/terrainBlocks.js";
 import {
-	underWater,
 	type WaterBlock,
 	type WaterLook,
+	waterOver,
 	waveSlopeMaps,
 } from "../../core/terrainWater.js";
 import { WATER_STYLES, type WaterEffectSettings } from "../../core/waterEffect.js";
@@ -80,7 +80,7 @@ export class WaterState {
 	blocks: readonly WaterBlock[] = [];
 	look: WaterLook | null = null;
 	private underAt: number[] | null = null;
-	private under = false;
+	private over: number | null = null;
 	private readonly start = typeof performance === "undefined" ? 0 : performance.now();
 	/** Set for a capture: the time, seconds, the waves are drawn at. */
 	clock: number | null = null;
@@ -142,10 +142,10 @@ export class WaterState {
 	isUnder(eye: readonly number[]): boolean {
 		if (!this.on) return false;
 		const a = this.underAt;
-		if (a && a[0] === eye[0] && a[1] === eye[1] && a[2] === eye[2]) return this.under;
+		if (a && a[0] === eye[0] && a[1] === eye[1] && a[2] === eye[2]) return this.over !== null;
 		this.underAt = [...eye];
-		this.under = underWater(this.blocks, eye);
-		return this.under;
+		this.over = waterOver(this.blocks, eye);
+		return this.over !== null;
 	}
 
 	/** Seconds since this view began, or the capture's. */
@@ -188,8 +188,10 @@ export class WaterState {
 	/**
 	 * The lighting block (lighting.ts's lightingBlock, at `at` in `block`)
 	 * with the camera under the water: Lighting's fog in the water's colour,
-	 * from the eye to underwaterFogEnd, and flagged (2) so the sky is drawn
-	 * in it too. Nothing where the eye is not under.
+	 * from the eye to underwaterFogEnd, and flagged (2, and how deep the eye
+	 * is) so the sky is drawn in it too, and what gives light of its own, and
+	 * clouds show only through the surface near over it. Nothing where the eye
+	 * is not under.
 	 */
 	underFog(
 		block: Float32Array,
@@ -197,7 +199,31 @@ export class WaterState {
 		lighting: LightingParams,
 		eye: readonly number[],
 	): void {
-		if (!this.look || !this.isUnder(eye)) return;
+		const fog = this.fogUnder(lighting, eye);
+		if (!fog) return;
+		block[at] = fog.start;
+		block[at + 1] = fog.end;
+		block[at + 2] = 2 + (this.over ?? 0);
+		block.set(fog.colour, at + 4);
+	}
+
+	/** Whether the water over `eye` is so deep that its fog ends before its surface: nothing of the sky shows. */
+	hidesSky(eye: readonly number[]): boolean {
+		return (
+			!!this.look &&
+			this.isUnder(eye) &&
+			(this.over ?? 0) >= underwaterFogEnd(this.look.transparency)
+		);
+	}
+
+	/** `lighting` as beams and particles are drawn in it: with that fog, where the eye is under; else itself. */
+	underLight(lighting: LightingParams, eye: readonly number[]): LightingParams {
+		const fog = this.fogUnder(lighting, eye);
+		return fog ? { ...lighting, fog } : lighting;
+	}
+
+	private fogUnder(lighting: LightingParams, eye: readonly number[]): LightingParams["fog"] | null {
+		if (!this.look || !this.isUnder(eye)) return null;
 		const light = Math.min(
 			2,
 			Math.max(
@@ -205,13 +231,13 @@ export class WaterState {
 				0.15 + lum(lighting.ambient) + 0.5 * lum(lighting.sunColour) * Math.max(lighting.sun[1], 0),
 			),
 		);
-		block[at] = 0;
-		block[at + 1] = underwaterFogEnd(this.look.transparency);
-		block[at + 2] = 2;
-		const c = this.look.colour.map((v) => lin(v) * light);
-		block[at + 4] = c[0];
-		block[at + 5] = c[1];
-		block[at + 6] = c[2];
+		return {
+			start: 0,
+			end: underwaterFogEnd(this.look.transparency),
+			colour: this.look.colour.map((v) => lin(v) * light),
+			on: true,
+			under: true,
+		};
 	}
 }
 

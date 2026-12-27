@@ -48,6 +48,8 @@ const RANGES: readonly (readonly [className: string, property: string, range: Sl
 	["Light", "Range", REACH],
 	["SpotLight", "Angle", ANGLE],
 	["SurfaceLight", "Angle", ANGLE],
+	// From a tenth of its size to ten times it, 1 in the middle.
+	["Model", "Scale", { min: 0.1, max: 10, soft: true, times: true }],
 	["Clouds", "Cover", UNIT],
 	["Clouds", "Density", UNIT],
 	["Terrain", "WaterTransparency", UNIT],

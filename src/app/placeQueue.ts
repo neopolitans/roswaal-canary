@@ -684,7 +684,8 @@ async function pump(project: string): Promise<void> {
 					if (q.last !== null && q.same.has(job.how.at)) chained = q.last;
 					else q.same = new Set([job.how.at]);
 				} else if (!q.same.has(job.how.at)) throw new Unsent();
-				const sent = await job.how.send(chained ?? job.how.at);
+				const against = chained ?? job.how.at;
+				const sent = await job.how.send(against);
 				answeredAt(q, sent.stamp, job.makes.renumbers);
 				chained = sent.stamp;
 				if (sent.step && job.makes.kept !== undefined) keptBy.set(sent.step, job.makes.kept);
@@ -695,7 +696,9 @@ async function pump(project: string): Promise<void> {
 				const under = sent.joins ? historyOf(project).undo.at(-1) : undefined;
 				const first = under && versionsBy.get(under);
 				const record = sent.joins ? continued : recorded;
-				setWorked(project, record(historyOf(project), sent.step, sent.stamp), job.at);
+				// Asked for what the place holds already: nothing changed, and nothing to undo.
+				if (!sent.step && sent.stamp === against) stepsChanged();
+				else setWorked(project, record(historyOf(project), sent.step, sent.stamp), job.at);
 				if (sent.step && historyOf(project).undo.at(-1) === sent.step) stepped(sent.step, job.at);
 				const top = sent.step && historyOf(project).undo.at(-1);
 				if (top && made) {

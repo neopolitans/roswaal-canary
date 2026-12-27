@@ -66,7 +66,7 @@ import {
 	withShapeMark,
 } from "../core/rbx/browse.js";
 import { chunkData, readChunks } from "../core/rbx/chunks.js";
-import { documentDifference, sameBytes } from "../core/rbx/compare.js";
+import { documentDifference, sameAsWritten, sameBytes } from "../core/rbx/compare.js";
 import {
 	ADDED_IF_MISSING,
 	applyChecked,
@@ -81,11 +81,20 @@ import {
 	writeProperty,
 } from "../core/rbx/edit.js";
 import {
+	changesWhatIsStored,
+	heldValue,
+	UNSTORED,
+	unstoredDefault,
+	writeValues,
+} from "../core/rbx/editValues.js";
+import {
 	framesOf,
 	isFrame,
 	isVector3,
 	movedBy,
+	sameKind,
 	scaledBy,
+	scaledTo,
 	VALUE_PROPERTIES,
 } from "../core/rbx/frames.js";
 import {
@@ -99,6 +108,7 @@ import {
 import type { Made } from "../core/rbx/instanceArrange.js";
 import { readFlow } from "../core/rbx/instanceFlow.js";
 import { changeInstances, takeInstanceNote } from "../core/rbx/instanceNote.js";
+import { parentProblem } from "../core/rbx/instanceRules.js";
 import { ShapesDiffer, type ShapesMade, shapesChange } from "../core/rbx/instanceShapes.js";
 import {
 	changeProblem,
@@ -108,7 +118,15 @@ import {
 	placedAt,
 } from "../core/rbx/instances.js";
 import { isPart, partFrame, type RealTips, readTips, writeTips } from "../core/rbx/instanceTips.js";
-import { aboveBy, inWorkspace, placeModel, readModel, writeModel } from "../core/rbx/model.js";
+import {
+	aboveBy,
+	inWorkspace,
+	modelBox,
+	modelTops,
+	placeModel,
+	readModel,
+	writeModel,
+} from "../core/rbx/model.js";
 import { isModelFile, stampFile } from "../core/rbx/modelName.js";
 import { modelFileOf, openModelFile } from "../core/rbx/modelPlace.js";
 import {
@@ -131,14 +149,17 @@ import {
 import { newRoswaalObject, withEverySetting } from "../core/rbx/roswaalEdit.js";
 import { roswaalHolder } from "../core/rbx/roswaalObjects.js";
 import { convertPlace, leftOutOf, placeFormatOf, writeBinaryPlace } from "../core/rbx/serialize.js";
-import { withSketchFolder } from "../core/rbx/sketchPlace.js";
+import { othersIn } from "../core/rbx/sketchFolder.js";
+import { isPlacesOwn, withSketchesIn, withSketchFolder } from "../core/rbx/sketchPlace.js";
 import { studioJson } from "../core/rbx/studioJson.js";
 import { legacyBinaryUniqueId } from "../core/rbx/uniqueId.js";
 import { isSubclassOf } from "../core/roblox.js";
 import { emptyScript, type NodeDef, type NodeScript, type Target } from "../core/schema.js";
 import { servicesUsed } from "../core/servicesUsed.js";
+import { sketchesFromStudio } from "../core/sketches/fromStudio.js";
+import { sketchBeside, sketchNear } from "../core/sketches/near.js";
 import { lineCount, type Sketch } from "../core/sketches/sketch.js";
-import { readSketch } from "../core/sketches/sketchFile.js";
+import { readSketch, writeSketch } from "../core/sketches/sketchFile.js";
 import { countsInStudio, type StudioCounts, sketchInStudio } from "../core/sketches/toStudio.js";
 import { splitDraft, syncbackDraft } from "../core/syncback.js";
 import {
@@ -427,6 +448,8 @@ export const SAVES_PROJECT: ReadonlySet<string> = new Set([
 
 /** How many versions' outlines are held for an asker to be told its own still stands. */
 const OUTLINES_HELD = 4;
+/** And how many versions they are found by. */
+const OUTLINES_NAMED = 256;
 /** How many files are held as they were read: the place, and the model files last worked in. */
 const PLACES_HELD = 3;
 /** How many versions of model files are held as the places they open as: their bytes alone. */
@@ -1340,9 +1363,11 @@ export class ApiSession {
 	/**
 	 * A `scale` or `values` change to the place: see `POST /place/instance`.
 	 * A scale grows parts and Models about a point, as Studio's Scale does a
-	 * model (`scaledBy`); values put frames and vectors back exactly, which is
+	 * model (`scaledBy`), or Models to a Scale of `to` (`scaledTo`); values put
+	 * each one back exactly, null for one the place did not store, which is
 	 * what a scale's undo is. Every value is written in one pass, and the
-	 * answer's `undo` puts each back as it was.
+	 * answer's `undo` puts each back as it was. A scale that leaves everything
+	 * as it is changes nothing, and has none.
 	 */
 	private async writeValues(
 		project: OpenProject,
@@ -1350,11 +1375,22 @@ export class ApiSession {
 		read: PlaceRead,
 		loaded: LoadedPlace,
 		at: (index: unknown) => RbxInstance,
-		body: { kind?: string; items?: unknown; about?: unknown; factor?: unknown; sets?: unknown },
+		body: {
+			kind?: string;
+			items?: unknown;
+			about?: unknown;
+			factor?: unknown;
+			to?: unknown;
+			sets?: unknown;
+		},
 	) {
 		let writes: PropertyWrite[];
 		try {
-			if (body.kind === "scale") {
+			if (body.kind === "scale" && body.to !== undefined) {
+				if (!Array.isArray(body.items) || typeof body.to !== "number")
+					throw new HttpError(400, "A scale takes `items`, and `to` is a number.");
+				writes = scaledTo(body.items.map(at), body.to);
+			} else if (body.kind === "scale") {
 				const factor = body.factor;
 				if (!Array.isArray(body.items) || !isVector3(body.about))
 					throw new HttpError(400, "A scale takes `items`, a point `about` and a `factor`.");
@@ -1366,11 +1402,10 @@ export class ApiSession {
 				writes = body.sets.map((s) => {
 					const { index, property, value } = (s ?? {}) as Record<string, unknown>;
 					const inst = at(index);
-					const now = typeof property === "string" ? inst.props.get(property)?.value : undefined;
-					const fits =
-						typeof property === "string" &&
-						VALUE_PROPERTIES.has(property) &&
-						(isFrame(now) ? isFrame(value) : isVector3(now) && isVector3(value));
+					const known = typeof property === "string" && VALUE_PROPERTIES.has(property);
+					if (known && value === null && unstoredDefault(inst.className, property))
+						return { inst, stored: property, value: UNSTORED };
+					const fits = known && sameKind(heldValue(inst, property), value);
 					if (!fits)
 						throw new HttpError(
 							409,
@@ -1383,24 +1418,33 @@ export class ApiSession {
 			if (err instanceof RbxError) throw new HttpError(422, errorMessage(err));
 			throw err;
 		}
-		if (writes.length === 0) throw new HttpError(422, "Nothing there scales.");
+		// Models at the Scale asked for have nothing to write, which is no fault.
+		if (writes.length === 0 && body.to === undefined)
+			throw new HttpError(422, "Nothing there scales.");
 		const was = writes.map((w) => ({ ...w, value: w.inst.props.get(w.stored)?.value }));
+		if (body.kind === "scale" && writes.every((w, i) => sameAsWritten(w.value, was[i].value)))
+			return this.placeAnswer(project, file, loaded);
+		// Given to every instance of a class, or taken from them: each may be drawn otherwise.
+		const classes = new Set(changesWhatIsStored(writes).map((w) => w.inst.className));
 		let after: Uint8Array;
 		try {
-			after = writeProperties(read.bytes, loaded.doc, writes);
+			after = writeValues(read.bytes, loaded.doc, writes);
 		} catch (err) {
 			if (err instanceof RbxError) throw new HttpError(422, errorMessage(err));
 			throw err;
 		}
 		const now = await this.stage(project, file, read, after, {
-			instances: writes.map((w) => w.inst),
+			instances: [
+				...new Set([
+					...writes.map((w) => w.inst),
+					...loaded.doc.instances.filter((inst) => classes.has(inst.className)),
+				]),
+			],
 		});
 		const indexOf = new Map(now.order.map((other, i) => [other.ref, i]));
-		const copy = (v: unknown) =>
-			isFrame(v) ? { position: [...v.position], rotation: [...v.rotation] } : [...(v as number[])];
 		const sets = was.flatMap((w) => {
 			const index = indexOf.get(w.inst.ref);
-			return index === undefined ? [] : [{ index, property: w.stored, value: copy(w.value) }];
+			return index === undefined ? [] : [{ index, property: w.stored, value: copied(w.value) }];
 		});
 		return {
 			...(await this.placeAnswer(project, file, now)),
@@ -1525,9 +1569,12 @@ export class ApiSession {
 		const key = `${project.root}\0${stamp}`;
 		this.outlines.delete(key);
 		this.outlines.set(key, held.outline);
-		for (const old of this.outlines.keys()) {
-			if (this.outlines.size <= OUTLINES_HELD) break;
+		// Versions with the same outline hold it once: many of those, and few outlines.
+		let apart = new Set(this.outlines.values()).size;
+		for (const [old, outline] of this.outlines) {
+			if (apart <= OUTLINES_HELD && this.outlines.size <= OUTLINES_NAMED) break;
 			this.outlines.delete(old);
+			if (![...this.outlines.values()].includes(outline)) apart--;
 		}
 		return held;
 	}
@@ -2202,6 +2249,13 @@ export class ApiSession {
 			 * a `frames`'s, is a `frames` putting each back exactly: `sets` of
 			 * an index, a property and a position and rotation.
 			 *
+			 * A `scale` grows `items` by `factor` about the point `about`, as the
+			 * Scale tool does, or, with `to` in their place, Models to that Scale
+			 * about each one's pivot, as Studio's `Model:ScaleTo` does; a Model's
+			 * `ScaleFactor` goes with it. Its undo, and a `values`'s, is a `values`
+			 * putting each back exactly: `sets` of an index, a property and a
+			 * value, null where the place stored none.
+			 *
 			 * A `group` puts `items` in one new `className`, a Model or a Folder,
 			 * last in the nearest instance they are all in; one inside another goes
 			 * along with it. An `ungroup` takes each Model or Folder of `items` out,
@@ -2251,11 +2305,13 @@ export class ApiSession {
 					repoint?: unknown;
 					links?: unknown;
 					data?: unknown;
+					notes?: unknown;
 					fileName?: string;
 					items?: unknown;
 					sets?: unknown;
 					about?: unknown;
 					factor?: unknown;
+					to?: unknown;
 					places?: unknown;
 					makes?: unknown;
 					puts?: unknown;
@@ -2289,12 +2345,14 @@ export class ApiSession {
 					return this.writeValues(project, file, read, loaded, at, body);
 				const inst = at(body.index);
 				const sibling = body.before === undefined ? {} : { before: at(body.before).ref! };
-				// Settings › DataModel › Number repeated names.
+				// Settings › Place Editor › Editing › Number repeated names.
 				const numbered = body.numbered === true ? { numbered: true } : {};
 				let change: InstanceChange;
 				let links: LostLinks = [];
 				// Kinds of property in a model that are not read, so not brought in.
 				let leftOut: string[] = [];
+				// What is sketched on a model brought in, for the project's own sketch.
+				let sketch: string | undefined;
 				// How far a copy is set from its original.
 				let by: number[] | null = null;
 				let shapes: ShapesMade | undefined;
@@ -2445,6 +2503,7 @@ export class ApiSession {
 							const spot = body.at;
 							if (Array.isArray(spot) && spot.length === 3 && spot.every(Number.isFinite))
 								placeModel(model.tree, spot);
+							if (body.notes === true) sketch = sketchOutOf(model.tree);
 							change = { kind: "restore", fresh: true, parent: inst.ref!, tree: model.tree };
 						} catch (err) {
 							throw new HttpError(422, `${name} could not be read: ${errorMessage(err)}.`);
@@ -2605,6 +2664,7 @@ export class ApiSession {
 					...(undo ? { undo } : {}),
 					...(by ? { by } : {}),
 					...(leftOut.length ? { leftOut } : {}),
+					...(sketch ? { sketch } : {}),
 				};
 			},
 
@@ -2612,32 +2672,42 @@ export class ApiSession {
 			 * The instances at `indexes`, and everything inside each, as a model
 			 * file's bytes: unsaved edits and all, the place left as it is. A
 			 * reference to something outside the file is written as nil. A 422 for
-			 * a service, and a 409 when the place has changed since `stamp`.
+			 * a service, and a 409 when the place has changed since `stamp`. With
+			 * `notes`, what is sketched on each or by it (`core/sketches/near.ts`)
+			 * is in it, as an export has a sketch; without, the file is the same
+			 * as if nothing were.
 			 */
 			"POST /place/model": async (req) => {
-				const { stamp, indexes } = fields<{ stamp: string; indexes: unknown }>(req);
-				const project = this.project();
-				const file = await this.fileNamed(project, { stamp });
-				if (!file) throw new HttpError(404, "The project has no place file.");
-				const loaded = await this.loadPlace(project, file);
-				if (stamp !== loaded.stamp)
-					throw new HttpError(409, "The place file has changed. Reload it.");
-				const picked = (Array.isArray(indexes) ? indexes : []).map((index) => {
-					const inst = typeof index === "number" ? loaded.order[index] : undefined;
-					if (!inst) throw new HttpError(404, `No instance ${index} in the place.`);
-					return inst;
-				});
-				if (picked.length === 0) throw new HttpError(400, "Pass the instances as `indexes`.");
+				const { project, file, loaded, picked } = await this.pickedFor(req);
+				const { notes } = fields<{ notes: unknown }>(req);
 				try {
+					let data = writeModel(picked);
+					const sketch = notes === true ? await this.sketchOf(project, file) : null;
+					if (sketch) {
+						const tops = modelTops(picked);
+						const edge = project.config.export?.sketchEdge === true;
+						const folders = sketchNear(sketch, tops.map(modelBox)).own.map(
+							(own) => own && sketchInStudio(own, { shown: true, notes: true, edge }),
+						);
+						data = withSketchesIn(data, folders, (one) => isTaken(one, sketch));
+					}
 					return {
 						name: picked[0].name,
-						data: writeModel(picked),
+						data,
 						leftOut: [...loaded.doc.undecoded.keys()].sort(),
 					};
 				} catch (err) {
 					if (err instanceof RbxError) throw new HttpError(422, `${errorMessage(err)}.`);
 					throw err;
 				}
+			},
+
+			/** How many notes and drawings `POST /place/model` with `notes` would put in the file. */
+			"POST /place/model/notes": async (req) => {
+				const { project, file, picked } = await this.pickedFor(req);
+				const sketch = await this.sketchOf(project, file);
+				if (!sketch) return { notes: 0, drawings: 0, dots: 0 };
+				return sketchNear(sketch, modelTops(picked).map(modelBox)).count;
 			},
 
 			/**
@@ -4203,12 +4273,13 @@ export class ApiSession {
 			const own = placeFormatOf(place.file);
 			try {
 				if (sketch && layers) {
+					const own = (one: RbxInstance) => isPlacesOwn(one) || isTaken(one, sketch);
 					const folder = sketchInStudio(sketch, {
 						shown: layers === "shown",
 						notes: optionalQuery(req, "notes", ["0"]) !== "0",
 						edge: optionalQuery(req, "edge", ["1"]) === "1",
 					});
-					binaries[place.file] = withSketchFolder(binaries[place.file]!, folder);
+					binaries[place.file] = withSketchFolder(binaries[place.file]!, folder, own);
 				}
 				const bytes = binaries[place.file]!;
 				place.convertLoses = leftOutOf(bytes);
@@ -4245,6 +4316,23 @@ export class ApiSession {
 		};
 	}
 
+	/** The instances a request names by `indexes`, in the place or model of its `stamp`. */
+	private async pickedFor(req: RouteRequest) {
+		const { stamp, indexes } = fields<{ stamp: string; indexes: unknown }>(req);
+		const project = this.project();
+		const file = await this.fileNamed(project, { stamp });
+		if (!file) throw new HttpError(404, "The project has no place file.");
+		const loaded = await this.loadPlace(project, file);
+		if (stamp !== loaded.stamp) throw new HttpError(409, "The place file has changed. Reload it.");
+		const picked = (Array.isArray(indexes) ? indexes : []).map((index) => {
+			const inst = typeof index === "number" ? loaded.order[index] : undefined;
+			if (!inst) throw new HttpError(404, `No instance ${index} in the place.`);
+			return inst;
+		});
+		if (picked.length === 0) throw new HttpError(400, "Pass the instances as `indexes`.");
+		return { project, file, loaded, picked };
+	}
+
 	/** What is sketched in the place `file`; null for nothing, or a sketch that cannot be read here. */
 	private async sketchOf(project: OpenProject, file: string): Promise<Sketch | null> {
 		const text = await readSketches(project.root, file);
@@ -4271,6 +4359,37 @@ export class ApiSession {
 		if (project) await this.noteSave(project);
 		return answer;
 	}
+}
+
+/** Whether the sketch in a Folder of one is in `sketch` too, every line. */
+function isTaken(folder: RbxInstance, sketch: Sketch): boolean {
+	const [found] = sketchesFromStudio([folder]);
+	return !!found && found.lost === 0 && sketchBeside(found.sketch, sketch) === null;
+}
+
+/**
+ * The sketch that a model file has in it, taken out of its `tree` for the
+ * project to go on with where the model now stands, as a file; undefined for
+ * none. One that cannot be read whole stays where it is, and so does what
+ * somebody put with it.
+ */
+function sketchOutOf(tree: RbxInstance): string | undefined {
+	const found = sketchesFromStudio(walk([tree])).filter(
+		({ folder, lost }) => folder !== tree && lost === 0,
+	);
+	const pages = found.flatMap(({ sketch }) => sketch.pages);
+	const text = pages.length > 0 ? writeSketch({ pages }) : undefined;
+	if (text === undefined || "problem" in readSketch(text)) return undefined;
+	for (const { folder } of found) {
+		const { parent } = folder;
+		if (!parent) continue;
+		const others = othersIn(folder).filter(
+			({ className }) => !parentProblem(className, parent.className),
+		);
+		parent.children = [...parent.children.filter((one) => one !== folder), ...others];
+		for (const one of others) one.parent = parent;
+	}
+	return text;
 }
 
 /** A place's version, as every change to it names one: the file it is of, and its bytes. */
@@ -4665,6 +4784,12 @@ function restored(inst: RbxInstance, loaded: LoadedPlace, property: string, raw:
 	return value;
 }
 
+/** A frame, a vector or a number, as an undo has it; null where the place stores none. */
+function copied(v: unknown): unknown {
+	if (isFrame(v)) return { position: [...v.position], rotation: [...v.rotation] };
+	return Array.isArray(v) ? [...v] : (v ?? null);
+}
+
 /** One of several steps, as `POST /place/steps` takes it and answers it. */
 type TogetherStep =
 	| { index: number; property: string; raw: RawProp }
@@ -4716,6 +4841,9 @@ function stepsTogether(
 			const { index, property } = set;
 			const inst = at(index);
 			const was = typeof property === "string" ? valueOf(inst, property) : undefined;
+			// One the place does not store, or is not to: see `writeValues`.
+			if (kind === "values" && (set.value === null || was === undefined))
+				throw singly(`${property} is changed on its own.`);
 			const value =
 				kind === "frames" ? { position: set.position, rotation: set.rotation } : set.value;
 			const fits =
@@ -4723,14 +4851,12 @@ function stepsTogether(
 				(kind === "frames"
 					? property === "CFrame" || property === "WorldPivotData"
 					: VALUE_PROPERTIES.has(property)) &&
-				(isFrame(was) ? isFrame(value) : kind === "values" && isVector3(was) && isVector3(value));
+				sameKind(was, value);
 			if (!fits)
 				throw new HttpError(409, `${inst.name}.${property} is not as it was. Reload the place.`);
 			write(inst, property, value);
-			const copied = isFrame(was)
-				? { position: [...was.position], rotation: [...was.rotation] }
-				: [...(was as number[])];
-			return { index, property, ...(kind === "frames" ? copied : { value: copied }) };
+			const held = copied(was);
+			return { index, property, ...(kind === "frames" ? (held as object) : { value: held }) };
 		});
 		return { kind, index: sets[0].index as number, sets };
 	});

@@ -164,7 +164,7 @@ describe("the docs' Export panel", () => {
 		);
 		expect(html).toContain('class="settings-toggle"');
 		expect(html).toContain("<kbd>Enter</kbd> exports");
-		expect(html).toContain("Settings › Compiling › Exporting");
+		expect(html).toContain("Settings › This Project › Exporting");
 		expect(html).not.toContain("→");
 	});
 });

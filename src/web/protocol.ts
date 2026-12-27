@@ -159,8 +159,16 @@ export type KeptMessage = { kind: "kept"; id: number } & (
 	| { do: "delete"; project: string }
 );
 
+/** A second view looks at this window, `editor`: its readings are answered from here on (`looked.ts`). */
+export interface LookedAtMessage {
+	kind: "lookedAt";
+	id: number;
+	editor: string;
+}
+
 export type ToWorker =
 	| ApiRequestMessage
+	| LookedAtMessage
 	| FlushMessage
 	| MountMessage
 	| ImportMessage

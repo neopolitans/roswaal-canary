@@ -1,0 +1,221 @@
+/**
+ * The editor's side of its second views (`messages.ts`): who looks, and what
+ * they are told. With nobody looking it sends nothing and makes nothing.
+ */
+
+import {
+	type Eye,
+	type FromEditor,
+	type FromView,
+	GONE_AFTER,
+	SECOND_VIEW_CHANNEL,
+	type SecondViewMessage,
+	type Topic,
+	windowName,
+} from "./messages.js";
+
+/** A second view that looks here. */
+export interface Viewer {
+	id: string;
+	/** Its camera, once it has said. */
+	eye: Eye | null;
+	heard: number;
+}
+
+/** The little of a `BroadcastChannel` this needs. */
+export type Wire = Pick<BroadcastChannel, "postMessage" | "close"> & {
+	onmessage: ((event: MessageEvent) => void) | null;
+};
+
+/** Opens the channel, or null in a browser without one. */
+export const openWire = (name = SECOND_VIEW_CHANNEL): Wire | null =>
+	typeof BroadcastChannel === "function" ? (new BroadcastChannel(name) as Wire) : null;
+
+/** What one topic is, whole, as it is now; undefined where there is nothing to tell. */
+type Whole = () => unknown;
+
+export class EditorSide {
+	readonly id = windowName();
+	private readonly wire: Wire | null;
+	private readonly viewers = new Map<string, Viewer>();
+	/** Those being let in: the host is told first, that their readings may come. */
+	private readonly coming = new Set<string>();
+	private readonly topics = new Map<Topic, Whole>();
+	private readonly told = new Map<Topic, number>();
+	private readonly listeners = new Set<() => void>();
+	private list: readonly Viewer[] = [];
+	private root: string | null = null;
+	private timer: ReturnType<typeof setInterval> | null = null;
+
+	constructor(
+		open: () => Wire | null = openWire,
+		/** Lets the readings of a second view through to the host, where that needs doing. */
+		public admit: (editor: string) => Promise<void> = async () => undefined,
+		private readonly now: () => number = () => Date.now(),
+	) {
+		this.wire = open();
+		if (this.wire) this.wire.onmessage = ({ data }) => this.hear(data as SecondViewMessage);
+	}
+
+	/** The project that is open here; null for none. */
+	open(root: string | null): void {
+		if (root === this.root) return;
+		this.root = root;
+		// Its views come along to another project; with none they are left as they are.
+		if (root === null) return;
+		for (const { id } of this.viewers.values()) {
+			this.send({ t: "here", editor: this.id, view: id, root });
+			this.tellAll(id);
+		}
+	}
+
+	/** The second views that look here now: the same list until it is another. */
+	watching = (): readonly Viewer[] => this.list;
+	subscribe = (heard: () => void): (() => void) => {
+		this.listeners.add(heard);
+		return () => this.listeners.delete(heard);
+	};
+
+	/** Whether anybody looks: what is dear to make is made only then. */
+	get looked(): boolean {
+		return this.viewers.size > 0;
+	}
+
+	/** What a view that comes is told of `topic`, until the function answered. */
+	offer(topic: Topic, whole: Whole): () => void {
+		this.topics.set(topic, whole);
+		if (this.looked) this.tell(topic, whole());
+		return () => {
+			if (this.topics.get(topic) === whole) this.topics.delete(topic);
+		};
+	}
+
+	/** `topic` is another now. `change`: only what changed since it was last told. */
+	tell(topic: Topic, data: unknown, change = false): void {
+		if (!this.looked || data === undefined) return;
+		const n = (this.told.get(topic) ?? 0) + 1;
+		this.told.set(topic, n);
+		this.send({ t: "told", editor: this.id, topic, n, whole: !change, data });
+	}
+
+	private shut = false;
+	/** This window is back after all, as a page gone back to is. */
+	wake(): void {
+		this.shut = false;
+	}
+	/** This window is closed. */
+	close(): void {
+		this.leave();
+		this.shut = true;
+	}
+	/** Its project is another tab's now: its views look for that one, as the host here lets none of them in again. */
+	leave(): void {
+		if (this.looked) this.send({ t: "closed", editor: this.id });
+		this.viewers.clear();
+		this.changed();
+	}
+
+	private send(message: FromEditor): void {
+		this.wire?.postMessage(message);
+	}
+
+	private hear(message: SecondViewMessage): void {
+		if (message?.t === "look") return void this.lookedAt(message);
+		if (message?.t !== "away" && message?.t !== "again" && message?.t !== "seen") return;
+		const viewer = this.viewers.get(message.view);
+		if (!viewer) return;
+		if (message.t === "away") {
+			this.viewers.delete(viewer.id);
+			return this.changed();
+		}
+		if (message.editor !== this.id) return;
+		viewer.heard = this.now();
+		if (message.t === "again") return this.tellOne(message.topic, viewer.id);
+		// In place, and those who draw it are told: it is as often as its camera moves.
+		viewer.eye = message.eye;
+		for (const heard of this.moved) heard();
+	}
+
+	private async lookedAt({
+		view,
+		root,
+		editor,
+		eye,
+	}: Extract<FromView, { t: "look" }>): Promise<void> {
+		// Another's by now, as this one was closed, or slept.
+		if (editor !== null && editor !== this.id) {
+			if (this.viewers.delete(view)) this.changed();
+			return;
+		}
+		if (this.shut || this.root === null || (editor === null && root !== this.root)) return;
+		const known = this.viewers.get(view);
+		if (!known) {
+			if (this.coming.has(view)) return;
+			this.coming.add(view);
+			try {
+				await this.admit(this.id);
+			} catch {
+				// Nothing it asked would be answered: it goes on asking who is there.
+				return;
+			} finally {
+				this.coming.delete(view);
+			}
+			if (this.shut || this.root === null) return;
+			this.viewers.set(view, { id: view, eye, heard: this.now() });
+			this.timer ??= setInterval(() => this.sweep(), GONE_AFTER / 3);
+		} else known.heard = this.now();
+		this.send({ t: "here", editor: this.id, view, root: this.root });
+		if (known) return;
+		this.tellAll(view);
+		this.changed();
+	}
+
+	private tellAll(view: string): void {
+		for (const topic of this.topics.keys()) this.tellOne(topic, view);
+	}
+	private tellOne(topic: Topic, view: string): void {
+		const data = this.topics.get(topic)?.();
+		if (data === undefined) return;
+		const n = this.told.get(topic) ?? 0;
+		this.send({ t: "told", editor: this.id, view, topic, n, whole: true, data });
+	}
+
+	/** Those not heard of for a while are gone: a window lost says nothing. */
+	private sweep(): void {
+		const since = this.now() - GONE_AFTER;
+		let gone = false;
+		for (const [id, { heard }] of this.viewers)
+			if (heard < since) gone = this.viewers.delete(id) || gone;
+		if (gone) this.changed();
+	}
+
+	private changed(): void {
+		this.list = [...this.viewers.values()];
+		if (!this.looked && this.timer) {
+			clearInterval(this.timer);
+			this.timer = null;
+		}
+		for (const heard of this.listeners) heard();
+	}
+
+	/** Hears a second view's camera move: apart from `subscribe`, as it is many times a second. */
+	private readonly moved = new Set<() => void>();
+	onMoved(heard: () => void): () => void {
+		this.moved.add(heard);
+		return () => this.moved.delete(heard);
+	}
+}
+
+let side: EditorSide | null = null;
+/** This window's, made as it is first asked for. */
+export function editorSide(): EditorSide {
+	if (!side) {
+		side = new EditorSide();
+		const own = side;
+		if (typeof addEventListener === "function") {
+			addEventListener("pagehide", () => own.close());
+			addEventListener("pageshow", () => own.wake());
+		}
+	}
+	return side;
+}

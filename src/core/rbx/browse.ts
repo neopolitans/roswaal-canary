@@ -33,6 +33,8 @@ import {
 	unstoredValue,
 } from "./edit.js";
 import { isFlowModel } from "./flowMark.js";
+import { isModel, scaleOf } from "./frames.js";
+import { SCALE_FACTOR } from "./modelScale.js";
 import {
 	drawnCloudLayers,
 	drawnEffects,
@@ -473,6 +475,7 @@ const RENAMED: Record<string, string> = ownTable({
 	formFactorRaw: "FormFactor",
 	MaterialVariantSerialized: "MaterialVariant",
 	WorldPivotData: "WorldPivot",
+	ScaleFactor: "Scale",
 	// Fire's and Smoke's, as a place file stores them.
 	heat_xml: "Heat",
 	size_xml: "Size",
@@ -831,7 +834,11 @@ export function describeInstance(
 		// which LightingStyle replaced, and the like. Kept in the file as it is.
 		if (engine?.deprecated) continue;
 		const name = engine?.name ?? RENAMED[stored] ?? stored;
-		const plain = fixedName(inst, stored) ? undefined : editFor(stored, prop, engine);
+		const plain = fixedName(inst, stored)
+			? undefined
+			: stored === SCALE_FACTOR && isModel(inst)
+				? { stored, kind: "number" as const, value: scaleOf(inst), scales: true as const }
+				: editFor(stored, prop, engine);
 		const edit =
 			plain && stored === "MaterialVariantSerialized" && plain.kind === "string"
 				? { ...plain, variants: doc ? materialVariants(doc) : [] }

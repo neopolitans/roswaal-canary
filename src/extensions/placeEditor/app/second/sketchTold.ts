@@ -1,0 +1,112 @@
+/**
+ * A sketch as an editor tells a second view of it: whole once, and after that
+ * as what changed. Nothing in a sketch is ever written into
+ * (`core/sketches/sketch.ts`), so what changed is told by what is another
+ * object, and a line drawn costs that line, however many there are.
+ */
+
+import type {
+	Sketch,
+	SketchLayer,
+	SketchLine,
+	SketchPage,
+} from "../../../../core/sketches/sketch.js";
+import type { Dye, PencilPage } from "../viewport/pencil.js";
+
+/** A layer's lines: all but `gone` of them from `from` on, where `put` go. */
+interface LinesTold {
+	from: number;
+	gone: number;
+	put: readonly SketchLine[];
+}
+type LayerTold = Omit<SketchLayer, "lines"> & { lines: LinesTold | null };
+/** The line a hand is drawing: its joints as they are now, and what it is drawn on. */
+export interface LineUnderWay {
+	runs: readonly Float32Array[];
+	line: Dye;
+	paper: PencilPage["paper"];
+	air: boolean;
+	strong: number;
+}
+
+/** `layers` null: the page is as it was, all of it. */
+type PageTold = Omit<SketchPage, "layers"> & { layers: readonly LayerTold[] | null };
+
+export interface SketchTold {
+	/** None of it is shown. */
+	hidden: boolean;
+	pages: readonly PageTold[];
+	/** With the pages, so that it goes from over them just as it is one of theirs. */
+	hand: LineUnderWay | null;
+}
+
+const NONE: readonly SketchLine[] = [];
+
+function linesTold(was: readonly SketchLine[], now: readonly SketchLine[]): LinesTold | null {
+	if (was === now) return null;
+	let from = 0;
+	while (from < was.length && from < now.length && was[from] === now[from]) from++;
+	let end = 0;
+	while (
+		end < was.length - from &&
+		end < now.length - from &&
+		was[was.length - 1 - end] === now[now.length - 1 - end]
+	)
+		end++;
+	return { from, gone: was.length - from - end, put: now.slice(from, now.length - end) };
+}
+
+/** What makes `was` into `now`; `was` null: all of it. */
+export function sketchTold(
+	was: Sketch | null,
+	now: Sketch,
+	hidden: boolean,
+	hand: LineUnderWay | null = null,
+): SketchTold {
+	const pages = new Map(was?.pages.map((page) => [page.id, page]));
+	return {
+		hidden,
+		hand,
+		pages: now.pages.map((page) => {
+			const old = pages.get(page.id);
+			if (old === page) return { ...page, layers: null };
+			const layers = new Map(old?.layers.map((layer) => [layer.id, layer.lines]));
+			return {
+				...page,
+				layers: page.layers.map(({ lines, ...layer }) => ({
+					...layer,
+					// One that has just been made has none to go by, though it may have none itself.
+					lines: linesTold(layers.get(layer.id) ?? NONE, lines),
+				})),
+			};
+		}),
+	};
+}
+
+/** `was` as `told` says it is now; null where that is of another sketch than `was`. */
+export function sketchHeard(was: Sketch, { pages }: SketchTold): Sketch | null {
+	const known = new Map(was.pages.map((page) => [page.id, page]));
+	const out: SketchPage[] = [];
+	for (const { layers, ...page } of pages) {
+		const old = known.get(page.id);
+		if (!layers) {
+			if (!old) return null;
+			out.push(old);
+			continue;
+		}
+		const had = new Map(old?.layers.map((layer) => [layer.id, layer.lines]));
+		const now: SketchLayer[] = [];
+		for (const { lines, ...layer } of layers) {
+			const own = had.get(layer.id) ?? NONE;
+			if (lines && lines.from + lines.gone > own.length) return null;
+			now.push({
+				...layer,
+				lines: lines
+					? [...own.slice(0, lines.from), ...lines.put, ...own.slice(lines.from + lines.gone)]
+					: own,
+			});
+		}
+		out.push({ ...page, layers: now });
+	}
+	return { pages: out };
+}

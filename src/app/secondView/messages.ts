@@ -1,0 +1,103 @@
+/**
+ * What an editor and a second view of it say to each other.
+ *
+ * A second view is a window that looks at the place another window works on,
+ * from a camera of its own, and changes nothing. Both are Roswaal in one
+ * browser, so they talk over a `BroadcastChannel`: the second view says that
+ * it looks every few seconds, and an editor with nobody looking says nothing
+ * at all.
+ *
+ * What the editor has to tell is by topic: the version its place is at, its
+ * camera, what is picked, the sketch, shapes not made yet. A topic is told
+ * whole to a view that has just come, and after that as what changed since the
+ * last time, each numbered; a view that finds one missing asks for the whole.
+ * The place itself is not sent here: the view asks the host for it, as the
+ * editor's own 3D view does, and is sent what changed since the version it
+ * has (`GET /place/scene`).
+ */
+
+import type { CameraPose } from "../placeCamera.js";
+
+export const SECOND_VIEW_CHANNEL = "roswaal-second-view";
+/** The website's worker answers a second view's readings here, one channel to an editor. */
+export const readsChannel = (editor: string): string => `roswaal-second-view-reads:${editor}`;
+/** And the view hears them here, so that no other window is handed a place. */
+export const answersChannel = (view: string): string => `roswaal-second-view-answers:${view}`;
+
+/** Where a window's camera stands, which way it looks, and how much it takes in. */
+export interface Eye {
+	pose: CameraPose;
+	/** Up the picture, in radians. */
+	fov: number;
+	/** The picture's width over its height. */
+	aspect: number;
+}
+
+export type Topic = "place" | "eye" | "picks" | "sketch" | "shapes" | "assets";
+
+/** From a second view. */
+export type FromView =
+	/** It looks, at the project `root`: at `editor`'s, where it has found one; and from where, once it draws. */
+	| { t: "look"; view: string; root: string; editor: string | null; eye: Eye | null }
+	/** Its camera. */
+	| { t: "seen"; view: string; editor: string; eye: Eye }
+	/** It missed something of a topic. */
+	| { t: "again"; view: string; editor: string; topic: Topic }
+	/** It is closed, or nobody sees it now. */
+	| { t: "away"; view: string };
+
+/** From an editor. */
+export type FromEditor =
+	/** It is there, with this project, for the view that asked. */
+	| { t: "here"; editor: string; view: string; root: string }
+	/** `view`: for that one alone. `whole`: it stands by itself. */
+	| {
+			t: "told";
+			editor: string;
+			view?: string;
+			topic: Topic;
+			n: number;
+			whole: boolean;
+			data: unknown;
+	  }
+	| { t: "closed"; editor: string };
+
+export type SecondViewMessage = FromView | FromEditor;
+
+/** How often a second view says that it looks, in milliseconds; sooner while it has found nobody. */
+export const LOOK_EVERY = 2500;
+export const LOOK_SOON = 600;
+/** How long after its last word the other is taken to be gone. */
+export const GONE_AFTER = 9000;
+
+/** The version the editor's place is at, and which file it is: a model file opened by itself, or null for the project's place. */
+export interface PlaceTold {
+	stamp: string | null;
+	model: string | null;
+}
+/** What is picked, by its numbers in the version `stamp`. */
+export interface PicksTold {
+	stamp: string;
+	items: readonly number[];
+}
+
+/** A window's own name, for as long as it is open. */
+export const windowName = (): string =>
+	`${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+
+// -- the address of one -----------------------------------------------------------------
+
+/** After the `#`, which a browser sends nowhere: a project's name is nobody else's. */
+const LOOKS = /(?:^#|&)look=([^&]*)/;
+
+/** The project this window is a second view of, by its address; null for an editor. */
+export function looksAt(hash: string = globalThis.location?.hash ?? ""): string | null {
+	const found = LOOKS.exec(hash)?.[1];
+	if (!found) return null;
+	try {
+		return decodeURIComponent(found);
+	} catch {
+		return null;
+	}
+}
+export const lookHash = (root: string): string => `look=${encodeURIComponent(root)}`;

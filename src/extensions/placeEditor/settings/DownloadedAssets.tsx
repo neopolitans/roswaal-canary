@@ -1,30 +1,22 @@
 /**
- * Settings › Graphics' Downloaded assets: what the open project holds from
- * Sign in with Roblox, and a way to delete it. Shown while signed in.
+ * Settings › General › Roblox Account › Downloaded assets: what the open
+ * project holds from Sign in with Roblox, and a way to delete it. Unused
+ * assets go by themselves after 30 days. Shown while signed in.
  */
 
 import { useCallback, useEffect, useState } from "react";
 
 import { useRobloxStatus } from "../../../app/robloxAccount.js";
-import { Group, Row, rowOf } from "../../../app/settingsParts.jsx";
+import { Row, rowOf } from "../../../app/settingsParts.jsx";
 import { robloxApi } from "../app/robloxApi.js";
 import { GRAPHICS } from "./ownWords.js";
 
-export function DownloadedAssetsSection() {
+export function DownloadedAssetsRow() {
 	const status = useRobloxStatus();
-	if (!status.available || !status.signedIn) return null;
-	return (
-		<Group title="Roblox">
-			<DownloadedAssetsRow />
-		</Group>
-	);
+	return status.available && status.signedIn ? <Held /> : null;
 }
 
-/**
- * What the open project holds from Sign in with Roblox, and a way to delete it.
- * Unused assets go by themselves after 30 days.
- */
-function DownloadedAssetsRow() {
+function Held() {
 	const [held, setHeld] = useState<{
 		kept?: "project" | "browser";
 		count: number;

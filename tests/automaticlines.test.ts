@@ -81,7 +81,7 @@ describe("Automatic's choices", () => {
 	it("says light objects were set, or that there are none", () => {
 		expect(lines({ lamps: { lights: 100, mode: "half" } })["Light objects"]).toMatchObject({
 			value: "Half",
-			detail: "Set in Settings › Graphics, not measured.",
+			detail: "Set in Settings › Place Editor › Graphics, not measured.",
 		});
 		expect(lines({})["Light objects"].value).toBe("None in this place");
 	});

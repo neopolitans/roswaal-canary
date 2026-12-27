@@ -18,6 +18,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useCaptureOn } from "../../../app/captureOn.js";
 import { cx } from "../../../app/cx.js";
 import { TabIcon, tabLabel } from "../../../app/GraphTabs.jsx";
@@ -28,18 +29,17 @@ import type { OpenDocument } from "../../../app/store.js";
 import { type OpenPanels, panelMenuEntries } from "../../../app/Toolbar.jsx";
 import { SnapChip } from "./BarChips.jsx";
 import { modeSection } from "./ModeTabs.jsx";
-import {
-	CaptureTile,
-	ModeRow,
-	modeChrome,
-	useViewTiles,
-	ViewChip,
-	type ViewTilesProps,
-} from "./NextBar.jsx";
+import { CaptureTile, useViewTiles, type ViewTilesProps } from "./NextBar.jsx";
+import { Shelf } from "./rooms/Blocks.jsx";
+import { arrangeRails } from "./rooms/parts.js";
+import { ToolTile } from "./rooms/Tool.jsx";
+import { WithMode } from "./rooms/WithMode.jsx";
 import { AtHand } from "./shapes/AtHand.jsx";
+import { HandTools } from "./shapes/HandTools.jsx";
 import { ModeFormOf } from "./shapes/modeForm.js";
 import { TileRails } from "./TileDock.jsx";
 import { useRailRise } from "./TouchLayout.jsx";
+import { ViewChip } from "./ViewBall.jsx";
 import {
 	AssetCard,
 	RenderBadge,
@@ -80,7 +80,7 @@ export interface RailApp {
 	onSettings: () => void;
 }
 
-const RAILS = { finger: true, phone: false, rails: true, small: true, wide: false, tight: true };
+const RAILS = { finger: true, phone: false, rails: true };
 
 const NONE_HELD: Record<Stick, boolean> = { move: false, look: false };
 
@@ -106,7 +106,7 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 	}, [keyboard]);
 	const shut = () => setOpen(null);
 
-	const mode = modeChrome(state, controller);
+	const mode = modeOf(state) !== "build";
 	const own: Record<RailOwn, () => ReactNode> = {
 		mark: () => app.mark,
 		more: () => (
@@ -150,7 +150,7 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 					label={`Mode: ${now.label}`}
 					title="The mode, and the open tabs"
 					className={cx(!state.shaping && controller.hasShapes() && "shapes-kept")}
-					on={open === "modes" || mode !== null}
+					on={open === "modes" || mode}
 					onClick={() => setOpen("modes")}
 					aria-haspopup="menu"
 					aria-expanded={open === "modes"}
@@ -167,16 +167,25 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 				onClick={app.onSave}
 			/>
 		),
-		view: () => (
-			<ViewChip
-				controller={controller}
-				speed={state.speed}
-				render={state.render}
-				finger
-				more={mode?.view}
-				onOpen={cardIs("view")}
-			/>
-		),
+		view: () => {
+			const chip = (tools?: ReturnType<typeof arrangeRails>["card"]) => (
+				<ViewChip
+					controller={controller}
+					speed={state.speed}
+					render={state.render}
+					finger
+					card={tools}
+					onOpen={cardIs("view")}
+				/>
+			);
+			return mode ? (
+				<WithMode of={state} controller={controller}>
+					{({ parts }) => chip(arrangeRails(parts).card)}
+				</WithMode>
+			) : (
+				chip()
+			);
+		},
 	};
 	const item = (id: RailItem) => (
 		<Fragment key={id}>{id in own ? own[id as RailOwn]() : tile(id as ViewActionId)}</Fragment>
@@ -198,7 +207,17 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 			>
 				{head.map(item)}
 				{head.length > 0 && foot.length > 0 && <span className="spacer" />}
-				{mode ? mode.groups[side === "left" ? 0 : 1] : foot.map(item)}
+				{mode ? (
+					<WithMode of={state} controller={controller}>
+						{({ parts }) =>
+							(side === "left" ? parts.tools : parts.steps).map((tool) => (
+								<ToolTile key={tool.id} tool={tool} />
+							))
+						}
+					</WithMode>
+				) : (
+					foot.map(item)
+				)}
 			</div>
 		);
 	};
@@ -240,8 +259,6 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 					covered={card !== null}
 				/>
 				<AtHand />
-				{mode?.told}
-				{mode?.over}
 				{!state.tiling && rail("left", "Tools")}
 				{!state.tiling && rail("right", "The place, and its history")}
 				<div className="vp-said">
@@ -260,7 +277,24 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 				) : (
 					<div className="vp-dock vp-dock--next vp-dock--finger">
 						{mode ? (
-							<ModeRow session={mode.session}>{mode.row}</ModeRow>
+							<WithMode of={state} controller={controller}>
+								{({ parts, moment, menus, over, bare }) => {
+									const { ring, shelf } = arrangeRails(parts);
+									return (
+										<>
+											{createPortal(over, root.current ?? document.body)}
+											{!bare && (
+												<>
+													<div className="vp-row">{moment}</div>
+													<Shelf blocks={shelf} finger />
+													<HandTools rings={ring} sizes={parts.sizes} />
+													{menus}
+												</>
+											)}
+										</>
+									);
+								}}
+							</WithMode>
 						) : (
 							<div className="vp-row" role="toolbar" aria-label="What is picked, and the tool">
 								{row}
@@ -285,7 +319,6 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 						sections={[
 							{
 								entries: [
-									...(mode?.more() ?? []),
 									...railMore()
 										.filter((id) => !mode || id !== "insert")
 										.map((id) => {

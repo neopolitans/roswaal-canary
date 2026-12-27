@@ -1,5 +1,5 @@
 /**
- * Settings › Workspace › Menus and lists: what sets Row height, a stepped slider from
+ * Settings › Appearance › Layout and Size › Size of Rows: what sets Row height, a stepped slider from
  * 20 pixels to 64 (menuRow.ts), and DataModel's own. Every row follows it as
  * it moves.
  */

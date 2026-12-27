@@ -1,0 +1,100 @@
+/** One tool as every room has it: what it is called, its glyph, and what a press does. */
+
+import { type ReactNode, useRef } from "react";
+import { cx } from "../../../../app/cx.js";
+import { Icon, type IconName } from "../../../../app/icons.jsx";
+import { usePops } from "../../../../app/motionHooks.jsx";
+import { askHand, HOLDS } from "../shapes/handAsks.js";
+
+export interface Tool {
+	/** Its own in its mode: a tool is the same one wherever it stands. */
+	id: string;
+	icon?: IconName;
+	/** In the place of an icon. */
+	face?: ReactNode;
+	label: string;
+	/** In the ring, where its name is under its glyph; left out, its label. */
+	short?: string;
+	title: string;
+	keys?: string;
+	/** Left out, it is a press and not a switch. */
+	on?: boolean;
+	/** It opens something. */
+	more?: boolean;
+	/** The way out, filled. */
+	done?: boolean;
+	/** Held down, it is for the ring of tools. */
+	holds?: boolean;
+	disabled?: boolean;
+	/** `from`: the button that was pressed, for what opens beside it; none for a part of the ring. */
+	run: (from?: HTMLElement) => void;
+}
+
+type Grip = Pick<
+	React.DOMAttributes<HTMLButtonElement>,
+	| "onPointerDown"
+	| "onPointerMove"
+	| "onPointerUp"
+	| "onPointerCancel"
+	| "onPointerLeave"
+	| "onLostPointerCapture"
+>;
+
+/** A tool as a button: its glyph alone. Its name is said at the hand that rests on it (AtHand.tsx). */
+export function ToolTile({
+	tool,
+	className,
+	grip,
+	glyph = false,
+}: {
+	tool: Tool;
+	/** Its icon and not its face, where it stands among others that have theirs. */
+	glyph?: boolean;
+	className?: string;
+	/** What a pointer does to it besides a press. */
+	grip?: Grip;
+}) {
+	const { icon, face, label, title, keys, on, more, done, holds, disabled, run } = tool;
+	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+	const held = useRef(false);
+	const self = useRef<HTMLButtonElement>(null);
+	usePops(self, done === true);
+	const over = () => clearTimeout(timer.current);
+	return (
+		<button
+			ref={self}
+			type="button"
+			data-tool={tool.id}
+			{...(holds && {
+				"data-holds": "",
+				onPointerDown: (e: React.PointerEvent) => {
+					held.current = false;
+					const { pointerId: id, clientX: x, clientY: y } = e;
+					timer.current = setTimeout(() => {
+						held.current = true;
+						askHand({ what: "ring", held: { id, x, y } });
+					}, HOLDS);
+				},
+				onPointerUp: over,
+				onPointerCancel: over,
+				onPointerLeave: over,
+			})}
+			{...grip}
+			className={cx("vp-side-tile", on && "on", done && "vp-side-done", className)}
+			data-name={label}
+			title={keys ? `${title} (${keys})` : title}
+			aria-label={label}
+			aria-pressed={more ? undefined : on}
+			aria-haspopup={more ? "menu" : undefined}
+			aria-keyshortcuts={keys}
+			disabled={disabled}
+			onClick={(e) => !held.current && run(e.currentTarget)}
+		>
+			{(glyph && icon ? null : face) ?? (icon && <Icon name={icon} size={22} />)}
+		</button>
+	);
+}
+
+/** The button of a tool wherever its room has it, for what opens beside it; none where it is in the ring. */
+export const toolButton = (id: string): HTMLElement | null =>
+	document.querySelector<HTMLElement>(`:is(.vp-room, .vp-sideways) [data-tool="${id}"]`);

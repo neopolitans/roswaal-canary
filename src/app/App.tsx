@@ -43,19 +43,17 @@ import {
 } from "../core/schema.js";
 import { unformattedGroups, unformattedMessage, unformattedWhat } from "../core/unformatted.js";
 import {
-	antialiasSetting,
 	BENCHMARK_EVENT,
 	BENCHMARK_KINDS,
 	type BenchmarkRequest,
 	EXTENSIONS,
 	gizmoPalette,
-	gizmoScale,
-	OUTLINE_WIDTHS,
 	PLACE_EDITOR,
 	type PlaceEditorModule,
 	type PlaceEditorSettings,
 	reportShaders,
 	SHADER_EVENT,
+	viewOptionsOf,
 } from "../extensions/index.js";
 import { AddPackageDialog, realmLanding } from "./AddPackageDialog.jsx";
 import { AliasDocument } from "./AliasDocument.jsx";
@@ -95,6 +93,7 @@ import { Dialog, type FormAnswers } from "./Dialog.jsx";
 import { previewFor } from "./DocsPanel.jsx";
 import { DocsSearch } from "./DocsSearch.jsx";
 import { draftDialog } from "./draftPreview.js";
+import { useRoom } from "./drawRoom.js";
 import { ExportMenu } from "./ExportMenu.jsx";
 import { keepSession, keptSession, takeSession } from "./editorSession.js";
 import {
@@ -187,10 +186,12 @@ import {
 	reopenPanel,
 	showTab,
 } from "./panels.js";
+import { allOrNone, anyOut, type DrawMode, layoutIn } from "./panelsAside.js";
 import {
 	hasPlaceActor,
 	openModelFiles,
 	requestTreeAction,
+	setModelAsker,
 	setModelOpener,
 	takePendingTreeAction,
 } from "./placeActions.js";
@@ -254,6 +255,9 @@ import { SettingsPanel } from "./SettingsPanel.jsx";
 import { type FileProblem, forgetDraft, type LiveResult, SourceView } from "./SourceView.jsx";
 import { type MapProblem, StatusPanel, type StatusPanelProps } from "./StatusPanel.jsx";
 import { SaveQueue } from "./saveQueue.js";
+import { editorSide } from "./secondView/editorSide.js";
+import { becomeSecondView, openSecondView } from "./secondView/open.js";
+import { useSecondViews } from "./secondView/useSecondViews.js";
 import { settingsHere } from "./settingsHere.js";
 import type { SettingsAt } from "./settingsList.js";
 import { isStaleBuild, STALE_BUILD_MESSAGE } from "./staleBuild.js";
@@ -442,6 +446,8 @@ export function App() {
 		onDockResizeEnd,
 		onDockToggle,
 		onLayout,
+		onBuildLayout,
+		drawing: drawingNow,
 		onFramePanel,
 		onFramePanelEnd,
 	} = useLayoutPrefs();
@@ -481,12 +487,12 @@ export function App() {
 	// Ctrl+Z undoes the place while its tab is in front, or Explorer or Properties was last clicked.
 	useEffect(() => setPlaceInFront(placeDoc !== null), [placeDoc]);
 	useEffect(() => watchPlaceFocus(), []);
-	// Settings › Experimental › Roswaal objects, for DataModel and Properties.
+	// Settings › Place Editor › Graphics › Roswaal objects, for DataModel and Properties.
 	useEffect(() => setRoswaalObjectsOn(prefs.roswaalObjects), [prefs.roswaalObjects]);
 	useEffect(() => setSketchbookEffectOn(prefs.sketchbookEffect), [prefs.sketchbookEffect]);
-	// Settings › Experimental › Capture, for the 3D view's bar.
+	// Settings › Place Editor › Editing › Capture, for the 3D view's bar.
 	useEffect(() => setCaptureOn(prefs.capture), [prefs.capture]);
-	// Settings › Experimental › Preview GlobalWind, for the 3D view.
+	// Settings › Place Editor › Graphics › Preview GlobalWind, for the 3D view.
 	useEffect(() => setPreviewGlobalWindOn(prefs.previewGlobalWind), [prefs.previewGlobalWind]);
 	const layout = prefs.layout;
 	/**
@@ -654,9 +660,8 @@ export function App() {
 	 * picked rows. Another project's place is a new view.
 	 */
 	//
-	// An extension: loaded the first time a place's tab opens with it
-	// on, and never while it is off, so a browser that does not want it pays
-	// for none of it.
+	// Loaded the first time a place's tab opens, and never while places are not
+	// shown in 3D, so a browser that does not want it pays for none of it.
 	const placeEditor = useExtension(PLACE_EDITOR);
 	const sceneView = placeEditor.values as unknown as PlaceEditorSettings;
 	const [viewer, setViewer] = useState<PlaceEditorModule | null>(null);
@@ -741,6 +746,7 @@ export function App() {
 	}, []);
 	/** The file the place's panels are of: the model file in front, else the project's place. */
 	const frontFile = frontModel ?? project?.place ?? null;
+	useSecondViews(project?.root ?? null, frontModel);
 	const hasPlace = frontFile !== null;
 	// Another file in front: what was asked of the last one, and waits for its
 	// tree, is let go, and so is a reference being picked in it.
@@ -906,102 +912,8 @@ export function App() {
 	);
 	// Settings' say in how the place is drawn: the editor's view's, and a benchmark's.
 	const viewOptions = useMemo(
-		() =>
-			({
-				renderer: sceneView.renderer,
-				outlineWidth: OUTLINE_WIDTHS[sceneView.outlineWidth],
-				outlineMode: sceneView.outlineMode,
-				hideBehind: !sceneView.outlineThrough,
-				glassHides: sceneView.glassHides,
-				postEffects: sceneView.postEffects,
-				editable: prefs.modifyDataModel,
-				frameRate:
-					sceneView.frameRate === "vsync" ||
-					sceneView.frameRate === "unlimited" ||
-					sceneView.frameRate === "steady"
-						? sceneView.frameRate
-						: Number(sceneView.frameRate),
-				altClickSteps: sceneView.altClickSteps,
-				gizmoSize: gizmoScale(sceneView.gizmoSize),
-				gizmoColours: gizmos,
-				keepPivotEdit: sceneView.keepPivotEdit === true,
-				fitTerrain: sceneView.fitTerrain !== false,
-				renderScale:
-					sceneView.renderScale === undefined || sceneView.renderScale === "native"
-						? "native"
-						: sceneView.renderScale === "dynamic"
-							? "dynamic"
-							: Number(sceneView.renderScale) / 100,
-				upscale:
-					sceneView.upscale === "still" || sceneView.upscale === "always"
-						? sceneView.upscale
-						: "off",
-				antialias: antialiasSetting(sceneView.antialiasing),
-				dynamicOptimization: sceneView.dynamicOptimization === true,
-				motionResolution: sceneView.motionResolution === true,
-				// Automatic until 1.1.0-canary.120, which reads as Full: see lampMode.
-				lampResolution:
-					sceneView.lampResolution === "half" || sceneView.lampResolution === "quarter"
-						? sceneView.lampResolution
-						: "full",
-				lightGrid: sceneView.lightGrid ?? "auto",
-				bloomResolution: sceneView.bloomResolution ?? "auto",
-				shadowMapSize:
-					sceneView.shadowMapSize === undefined || sceneView.shadowMapSize === "auto"
-						? "auto"
-						: Number(sceneView.shadowMapSize),
-				textureResolution: sceneView.textureResolution ?? "full",
-				textureCompression: sceneView.textureCompression ?? "auto",
-				depthPath: sceneView.depthPath ?? "auto",
-				skyResolution: sceneView.skyResolution ?? "full",
-				sunShadowResolution: sceneView.sunShadowResolution ?? "full",
-				skyMapPrecision: sceneView.skyMapPrecision ?? "auto",
-				ambientLighting: sceneView.ambientLighting ?? "auto",
-				skyReach: sceneView.skyReach ?? "auto",
-				reflectionUpdates: sceneView.reflectionUpdates ?? "auto",
-				stillFrames: sceneView.stillFrames ?? "auto",
-				particleResolution: sceneView.particleResolution ?? "full",
-				quality:
-					sceneView.quality === "auto" || sceneView.quality === undefined
-						? "auto"
-						: Number(sceneView.quality),
-			}) as const,
-		[
-			sceneView.renderer,
-			sceneView.outlineWidth,
-			sceneView.outlineMode,
-			sceneView.outlineThrough,
-			sceneView.glassHides,
-			sceneView.postEffects,
-			prefs.modifyDataModel,
-			sceneView.frameRate,
-			sceneView.altClickSteps,
-			sceneView.gizmoSize,
-			gizmos,
-			sceneView.fitTerrain,
-			sceneView.keepPivotEdit,
-			sceneView.renderScale,
-			sceneView.upscale,
-			sceneView.antialiasing,
-			sceneView.quality,
-			sceneView.dynamicOptimization,
-			sceneView.motionResolution,
-			sceneView.lampResolution,
-			sceneView.lightGrid,
-			sceneView.bloomResolution,
-			sceneView.shadowMapSize,
-			sceneView.textureResolution,
-			sceneView.textureCompression,
-			sceneView.depthPath,
-			sceneView.skyResolution,
-			sceneView.sunShadowResolution,
-			sceneView.skyMapPrecision,
-			sceneView.ambientLighting,
-			sceneView.skyReach,
-			sceneView.reflectionUpdates,
-			sceneView.stillFrames,
-			sceneView.particleResolution,
-		],
+		() => viewOptionsOf(sceneView, gizmos, prefs.modifyDataModel),
+		[sceneView, gizmos, prefs.modifyDataModel],
 	);
 	useEffect(() => viewport?.setOptions(viewOptions), [viewport, viewOptions]);
 	// Roswaal Benchmark: asked for from Settings or the Rendering panel. The
@@ -1133,6 +1045,14 @@ export function App() {
 		viewport?.subscribe ?? NEVER,
 		() => viewport?.getState().shapesWait ?? false,
 	);
+	/** Sculpt or Sketch, where the panels step aside; on a tablet or a phone they are drawers already. */
+	const drawMode = useSyncExternalStore(viewport?.subscribe ?? NEVER, (): DrawMode | null => {
+		const { shaping, sketching } = viewport?.getState() ?? {};
+		return shaping ? "sculpt" : sketching ? "sketch" : null;
+	});
+	const [room] = useRoom();
+	const drawing = placeDoc && prefs.nextLayout && !compact ? drawMode : null;
+	drawingNow.current = drawing;
 	const placeUnsaved = usePlaceSave().unsaved;
 	const modelsUnsaved = useUnsavedModels();
 	const [placeSaving, setPlaceSaving] = useState(false);
@@ -1364,7 +1284,7 @@ export function App() {
 									? "Roblox Studio has this place open. Its next save puts back the old values, so close it first."
 									: "If Roblox Studio has this place open, its next save puts back the old values.",
 							]),
-					"Settings › Editing places › Enable Place Editing turns it off again.",
+					"Settings › Place Editor › Editing › Enable Place Editing turns it off again.",
 				],
 				confirmLabel: "Enable Place Editing",
 			});
@@ -1515,6 +1435,12 @@ export function App() {
 				return null;
 			}
 		});
+		// For the readout of a Model's scale by the handles: the Scale it has.
+		viewport.setScaleOf(async (stamp, index) => {
+			const { properties } = await api.placeInstance(stamp, index);
+			const edit = properties.find((p) => p.edit?.scales)?.edit;
+			return edit ? (edit.value as number) : null;
+		});
 		// A model, or several things, scaled whole by Scale's handles: one change, one step.
 		viewport.setScaler(async ({ stamp, items, picked, about, factor, label }) => {
 			if (!prefs.modifyDataModel || !(await confirmPlaceEdit({}))) return null;
@@ -1557,6 +1483,7 @@ export function App() {
 			viewport.setMover(null);
 			viewport.setEditor(null);
 			viewport.setScaler(null);
+			viewport.setScaleOf(null);
 			setPlacePredictor(null);
 		};
 	}, [viewport, prefs.modifyDataModel, confirmPlaceEdit, onPlaceWritten]);
@@ -1587,7 +1514,7 @@ export function App() {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: an instance opening or closing is the change.
 	useEffect(() => {
 		if (!prefs.nextLayout || compact) return;
-		onLayout((l) => {
+		onBuildLayout((l) => {
 			const head = cardOf(l, "inspector");
 			if (head === cardOf(l, "properties")) return l;
 			if (instanceOpen && !l.panels[head].folded) {
@@ -2061,10 +1988,10 @@ export function App() {
 	 */
 	const firstViewFor = useRef<string | null>(null);
 	/**
-	 * Settings › Workspace › Open a project on (`firstView.ts`): the place in
+	 * Settings › General › Opening and Saving › Open projects in (`firstView.ts`): the place in
 	 * its tab, as the Project panel's Open shows it, when nothing is open and a
-	 * kept session has no tabs to put back. With the Place Editor off, the tab
-	 * says so and offers to turn it on, and DataModel shows the place.
+	 * kept session has no tabs to put back. With places not shown in 3D, the
+	 * tab says so and offers to show them, and DataModel shows the place.
 	 */
 	const showFirstView = useCallback((info: ProjectInfo, picked = false) => {
 		if (firstViewFor.current === info.root) return;
@@ -2449,16 +2376,20 @@ export function App() {
 					danger: true,
 				})) === true,
 		);
-		installTakeOverQuestion(
-			async () =>
-				(await ask({
-					kind: "confirm",
-					title: "Open it in this tab?",
-					message:
-						"It is open in another tab, which saves nothing more once it is open here. A place changed there and not saved loses those changes.",
-					confirmLabel: "Open it here",
-				})) === true,
-		);
+		installTakeOverQuestion(async (root) => {
+			const choice = await ask({
+				kind: "choice",
+				title: "It is open in another tab",
+				message:
+					"Second View shows its place here, live, from another camera, and changes nothing. Take Over opens it here: the other tab saves nothing more, and a place changed there and not saved loses those changes.",
+				choices: [
+					{ value: "here", label: "Take Over" },
+					...(root ? [{ value: "look", label: "Second View", primary: true }] : []),
+				],
+			});
+			if (choice === "look" && root) becomeSecondView(root);
+			return choice === "here";
+		});
 		return () => {
 			installLeaveQuestion(null);
 			installTakeOverQuestion(null);
@@ -2590,6 +2521,7 @@ export function App() {
 				taken?: boolean;
 			};
 			if (taken) {
+				editorSide().leave();
 				void ask({
 					kind: "confirm",
 					title: "Open in another tab",
@@ -2674,7 +2606,7 @@ export function App() {
 			const answer = await ask({
 				kind: "form",
 				title: "Import a place",
-				message: `${picked.name} becomes the project's place. With View and Edit, Properties and DataModel can change it, with a backup first; Settings › Editing places changes this later.`,
+				message: `${picked.name} becomes the project's place. With View and Edit, Properties and DataModel can change it, with a backup first; Settings › Place Editor › Editing changes this later.`,
 				fields: [dataModelField(prefs.modifyDataModel)],
 				confirmLabel: "Import",
 			});
@@ -2790,6 +2722,7 @@ export function App() {
 		[notify, refreshTree, showModel],
 	);
 	useEffect(() => setModelOpener((files) => void openModels(files)), [openModels]);
+	useEffect(() => setModelAsker(ask), [ask]);
 	const modelInput = useRef<HTMLInputElement>(null);
 	// A model file dropped anywhere but on the 3D view or a row of DataModel's,
 	// which put it in what they show: opened by itself.
@@ -3863,7 +3796,7 @@ export function App() {
 	const dataModelOn = prefs.nextLayout && project?.config.target === "roblox";
 	useEffect(() => {
 		if (!dataModelOn || prefs.dataModelOffered) return;
-		onLayout((l) => {
+		onBuildLayout((l) => {
 			const tree = l.panels.tree;
 			return {
 				...l,
@@ -4029,6 +3962,7 @@ export function App() {
 	 * they share a column and neither floats.
 	 */
 	const shownLayout = (() => {
+		const layout = layoutIn(prefs, drawing);
 		if (!dataModelPanel || !placeDoc) return layout;
 		const tree = layout.panels.tree;
 		const dm = layout.panels.datamodel;
@@ -4180,7 +4114,7 @@ export function App() {
 			else setPlaceSeen(true);
 		},
 	});
-	/** Where the person is, for Settings › Keys to begin with. */
+	/** Where the person is, for Settings › Controls › Keys to begin with. */
 	const keysFrom = (): Where => {
 		if (!placeDoc) return mapDoc ? "map" : "graph";
 		const { shaping, sketching } = viewport?.getState() ?? {};
@@ -4206,6 +4140,7 @@ export function App() {
 			},
 		}),
 		...offersOf(APP, {
+			secondView: project.place ? { run: () => openSecondView(project.root) } : undefined,
 			refresh: { run: () => void refreshTree() },
 			newGraph: { run: () => void createGraphIn(inDir(targetDir)) },
 			newMap: { run: () => void createMapIn(inDir(targetDir)) },
@@ -4295,7 +4230,7 @@ export function App() {
 							if (introAtStart && api.projectRoot() === project.root) showFirstView(project, true);
 						}}
 						onSettings={() => {
-							setSettingsAt({ tab: "workspace", mark: "showLastProject" });
+							setSettingsAt({ mark: "showLastProject" });
 							setSettingsOpen(true);
 						}}
 						onBack={introAtStart ? () => void openHome() : undefined}
@@ -4424,6 +4359,14 @@ export function App() {
 							busy={busy}
 							place={placeDoc !== null}
 							{...barPanels}
+							aside={
+								drawing
+									? {
+											out: anyOut(shownLayout, panelChoices),
+											toggle: () => onLayout(() => allOrNone(prefs, drawing, panelChoices)),
+										}
+									: undefined
+							}
 							panelButtons={prefs.barPanelButtons}
 							document={
 								<>
@@ -4564,6 +4507,7 @@ export function App() {
 									<span ref={setCaptureSlot} className="source-slot" />
 								) : undefined
 							}
+							placeModesFirst={room === "desk"}
 							placeModes={
 								placeDoc && prefs.nextLayout ? (
 									<span ref={setModesSlot} className="source-slot" />
@@ -5334,7 +5278,7 @@ export function App() {
 						prefs={prefs}
 						covered={introOpen || settingsOpen || dialog !== null || benchmark !== null}
 						onOpenSetting={() => {
-							setSettingsAt({ tab: "workspace", mark: "nextLayout" });
+							setSettingsAt({ mark: "nextLayout" });
 							setSettingsOpen(true);
 						}}
 					/>

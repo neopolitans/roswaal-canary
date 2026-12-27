@@ -1,12 +1,13 @@
 /**
- * Settings › Graphics' Shaders: whether an update changed them, and
- * building them for every quality level ahead, so changing level later waits
- * for none. See shaderEvent.ts.
+ * Settings › Place Editor › Graphics › Renderer and Shaders: whether an update
+ * changed the shaders, and building them for every quality level ahead, so
+ * changing level later waits for none. See shaderEvent.ts.
  */
 
 import { useEffect, useState } from "react";
 
-import { Group, Row, rowOf, Toggle } from "../../../app/settingsParts.jsx";
+import { noteChanged } from "../../../app/settingsChanged.js";
+import { Row, rowOf, Toggle } from "../../../app/settingsParts.jsx";
 import {
 	askBuildShaders,
 	autoBuildWanted,
@@ -47,7 +48,7 @@ function progressText(p: ShaderProgress): string {
 	}
 }
 
-export function ShaderSection() {
+export function ShaderRows() {
 	const [auto, setAuto] = useState(autoBuildWanted);
 	const [progress, setProgress] = useState<ShaderProgress | null>(null);
 	const [record, setRecord] = useState(recordText);
@@ -62,7 +63,18 @@ export function ShaderSection() {
 	}, []);
 	const building = progress?.state === "building";
 	return (
-		<Group title="Shaders">
+		<>
+			<Row {...rowOf("shadersAhead", GRAPHICS.shadersAhead)}>
+				<Toggle
+					on={auto}
+					onChange={(on) => {
+						setAutoBuild(on);
+						setAuto(on);
+						noteChanged("shadersAhead");
+					}}
+					label={auto ? "Built ahead" : "When first needed"}
+				/>
+			</Row>
 			{/* The state is the line under the row's name, so the control holds
 			    the button alone: beside a wrapped note, the control stretched the
 			    button to the note's height. */}
@@ -74,16 +86,6 @@ export function ShaderSection() {
 					{building ? "Building…" : "Build now"}
 				</button>
 			</Row>
-			<Row {...rowOf("shadersAhead", GRAPHICS.shadersAhead)}>
-				<Toggle
-					on={auto}
-					onChange={(on) => {
-						setAutoBuild(on);
-						setAuto(on);
-					}}
-					label={auto ? "Built ahead" : "When first needed"}
-				/>
-			</Row>
-		</Group>
+		</>
 	);
 }

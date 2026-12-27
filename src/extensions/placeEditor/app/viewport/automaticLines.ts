@@ -105,7 +105,7 @@ export function automaticLines(
 			: {
 					label: "Light objects",
 					value: cap(lamps.mode),
-					detail: "Set in Settings › Graphics, not measured.",
+					detail: "Set in Settings › Place Editor › Graphics, not measured.",
 				},
 	);
 

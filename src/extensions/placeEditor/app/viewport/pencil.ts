@@ -46,7 +46,7 @@ const NEXT = 4;
 /** It is not hidden by what is before it. */
 const OVER = 8;
 
-type Dye = Pick<SketchLine, "kind" | "colour" | "strong" | "note">;
+export type Dye = Pick<SketchLine, "kind" | "colour" | "strong" | "note">;
 
 /** How many times over a line is drawn for it to be even where it crosses itself: once for one that may darken there. */
 const timesOf = ({ kind, strong }: Dye): number =>
@@ -77,6 +77,8 @@ export class LineRows {
 	/** Half of the thickest of it, studs: it reaches so far past those. */
 	half = 0;
 	private lines: readonly SketchLine[] = [];
+	/** What it holds alone, as it was given: a line under way, for a second view to be told of. */
+	alone: { runs: readonly Float32Array[]; line: Dye } | null = null;
 	/** Where each of them starts, in joints, and where the next would; and in order. */
 	private starts = [0];
 	private orders = [0];
@@ -151,6 +153,7 @@ export class LineRows {
 
 	/** Holds one line alone, by its joints: the one a hand is drawing. */
 	only(runs: readonly Float32Array[], line: Dye): void {
+		this.alone = { runs, line };
 		this.lines = [];
 		this.starts = [0];
 		this.orders = [0];

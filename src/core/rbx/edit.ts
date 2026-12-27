@@ -164,6 +164,8 @@ export interface PropertyEdit {
 	variants?: MaterialVariantChoice[];
 	/** An attribute rather than a property: `stored` is its name, and the change goes to `AttributesSerialize`. */
 	attribute?: true;
+	/** A Model's Scale: the change is a `scale` of the Model `to` it, and not of this one value. */
+	scales?: true;
 }
 
 /**
@@ -999,7 +1001,7 @@ export function unstoredValue(inst: RbxInstance, stored: string): Prop | undefin
  * what it set, where Studio's keeps every property of a class. The one value
  * wanted is then written over it as any other is. In a binary place this is
  * one new `PROP` chunk, the rest of the file as it was; in an XML place, one
- * element in each instance's properties.
+ * element in each instance's properties, or with `only` in those named alone.
  */
 export function withProperty(
 	given: Uint8Array,
@@ -1007,6 +1009,7 @@ export function withProperty(
 	className: string,
 	stored: string,
 	prop: Prop,
+	only?: ReadonlySet<RbxInstance["ref"]>,
 ): Uint8Array {
 	const type = prop.type;
 	if (doc.format === "binary") {
@@ -1080,7 +1083,9 @@ export function withProperty(
 	const visit = (el: XmlElement) => {
 		if (el.name === "Item" && el.attrs.class === className) {
 			const props = el.children.find((c) => c.name === "Properties");
-			if (props && !props.children.some((c) => c.attrs.name === stored)) at.push(props.end);
+			const asked = !only || only.has(el.attrs.referent);
+			if (asked && props && !props.children.some((c) => c.attrs.name === stored))
+				at.push(props.end);
 		}
 		el.children.forEach(visit);
 	};
@@ -1088,6 +1093,63 @@ export function withProperty(
 	let out = source;
 	for (const end of at.sort((a, b) => b - a))
 		out = `${out.slice(0, end)}${element}${out.slice(end)}`;
+	return utf8.encode(out);
+}
+
+/**
+ * The place without property `stored` of `className`: what `withProperty`
+ * added, taken out. In a binary place its `PROP` chunk goes, which is every
+ * instance's of the class; in an XML place the element goes from the
+ * instances of `refs`. Whoever asks has seen that nothing is lost by it.
+ */
+export function withoutProperty(
+	given: Uint8Array,
+	doc: RbxDocument,
+	className: string,
+	stored: string,
+	refs: ReadonlySet<RbxInstance["ref"]>,
+): Uint8Array {
+	if (doc.format === "binary") {
+		const parts: Uint8Array[] = [given.subarray(0, FIRST_CHUNK)];
+		let classId: number | undefined;
+		for (const chunk of readChunks(given)) {
+			if (chunk.name === "INST" || chunk.name === "PROP") {
+				const data = chunkData(chunk);
+				const name = new TextDecoder().decode(data.subarray(8, 8 + u32(data, 4)));
+				if (chunk.name === "INST" && name === className) classId = u32(data, 0);
+				if (chunk.name === "PROP" && name === stored && u32(data, 0) === classId) continue;
+			}
+			parts.push(chunk.whole);
+		}
+		const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+		let o = 0;
+		for (const part of parts) {
+			out.set(part, o);
+			o += part.length;
+		}
+		return out;
+	}
+	const source = new TextDecoder().decode(given);
+	const gone: [number, number][] = [];
+	const visit = (el: XmlElement) => {
+		if (el.name === "Item" && el.attrs.class === className && refs.has(el.attrs.referent)) {
+			const props = el.children.find((c) => c.name === "Properties");
+			// From the tag that opens it, which has no `<` in it but its own, to the end of the one that closes it.
+			for (const c of props?.children ?? [])
+				if (c.attrs.name === stored) {
+					const closed = c.start === c.end && source.startsWith("/>", c.end - 2);
+					gone.push([
+						source.lastIndexOf("<", c.start - 1),
+						closed ? c.end : source.indexOf(">", c.end) + 1,
+					]);
+				}
+		}
+		el.children.forEach(visit);
+	};
+	visit(parseXml(source));
+	let out = source;
+	for (const [start, end] of gone.sort((a, b) => b[0] - a[0]))
+		out = out.slice(0, start) + out.slice(end);
 	return utf8.encode(out);
 }
 

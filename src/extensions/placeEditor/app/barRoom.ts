@@ -2,9 +2,9 @@
  * Puts the 3D view's bars, chips and cards in the room the panels leave
  * (`src/app/room.ts`): measured, and set as custom properties that theme.css
  * and shapes.css place them by. The bar and its row first, in the middle for
- * as long as that is clear; then the bars at the sides, a mode's card beside
- * those, and the View chip beside that card. Show Keys comes last of all, and
- * goes round every one of them.
+ * as long as that is clear; then the view's ball at the top right, the bars at
+ * the sides under and beside it, and a mode's card beside those. Show Keys
+ * comes last of all, and goes round every one of them.
  *
  * Where the bar has not the room, its tiles stand closer, then are glyphs
  * alone, as a finger's are; and where not even those fit, it is a small
@@ -34,6 +34,14 @@ const ROOMS = ["full", "snug", "glyphs"] as const;
 const LEAST = 360;
 /** The bar stays where it was for so few pixels. */
 const STAYS = 12;
+/** A slider of a column: as long as it gets, long enough to be drawn at with a hand, and the least. */
+const LONG = 170;
+const LONG_ENOUGH = 100;
+const SHORT = 56;
+/** How many times what is in hand may give way: rooms.css, `data-fit`. */
+const HAND_FITS = 5;
+/** What the touch sticks have of the foot. */
+const STICKS = 204;
 
 /**
  * How far from the middle of `view` something so `wide` stands, to be clear
@@ -61,14 +69,19 @@ const WINDOWS = ".float-layer > .card";
 
 /** What is seen to go to its new place, each one surface: the bar and its row go together, chip by chip. */
 const GOES = [
-	".vp-side-box",
-	".vp-dock--next > .vp-bar",
+	".vp-col-in",
+	".vp-dock--next > :is(.vp-bar, .vp-shelf)",
 	".vp-dock--next > .vp-row > *",
 	".mode-panel",
-	".vp-view > .vp-chip",
+	".vp-view--ball > .vp-gizmo",
+	".vp-view--ball > .vp-view-box",
 	".vp-flat > .vp-chip",
 	".vp-isolate-row > *",
 ].join(", ");
+
+/** Whether something of a column is out of its box's sight. */
+const isCut = (column: HTMLElement): boolean =>
+	[...column.querySelectorAll(".vp-box")].some((box) => box.scrollHeight > box.clientHeight + 1);
 
 const px = (value: number) => `${Math.round(value)}px`;
 
@@ -127,7 +140,7 @@ class Placing {
 		const going =
 			this.same && !this.first
 				? this.all(GOES)
-						.filter((el) => !this.fresh.has(el.closest(".vp-side") ?? el) && el.offsetWidth > 0)
+						.filter((el) => !this.fresh.has(el.closest(".vp-col") ?? el) && el.offsetWidth > 0)
 						.map((el) => ({ el, from: placeOf(el) }))
 				: [];
 		for (const write of this.writes) write();
@@ -163,7 +176,7 @@ class Placing {
 
 	/** The bar and its row, where they are to be `fitted`. Answers how wide the bar would be, and its room. */
 	bar(dock: HTMLElement, fitted: boolean): { tiles: number; free: number; stands: Box[] } {
-		const bar = dock.querySelector<HTMLElement>(":scope > .vp-bar");
+		const bar = dock.querySelector<HTMLElement>(":scope > :is(.vp-bar, .vp-shelf)");
 		const row = dock.querySelector<HTMLElement>(":scope > .vp-row");
 		const { w } = this.size;
 		let [left, right] = [0, 0];
@@ -217,50 +230,71 @@ class Placing {
 		return { x, y: to.y, w: how.w, h: to.h };
 	}
 
-	/** The bars at the sides, a mode's cards beside them, and what hangs at the top. */
-	sides(beside: readonly Box[]): void {
+	/**
+	 * As much of a column as there is room for between `from` and `to`: first
+	 * its sliders give way, or what is beside what is in hand; then its tools
+	 * stand two by two. Answers how tall it is then.
+	 */
+	private fitted(el: HTMLElement, room: number): number {
+		const inside = el.firstElementChild as HTMLElement;
+		const tall = () => inside.offsetHeight;
+		const long = (px: number) => el.style.setProperty("--long", `${Math.round(px)}px`);
+		const sliders = el.querySelectorAll(".vp-tall").length;
+		el.style.setProperty("--most", `${Math.max(0, Math.floor(room))}px`);
+		for (let fit = 0; fit <= (el.dataset.col === "tools" ? 1 : HAND_FITS); fit++) {
+			el.dataset.fit = `${fit}`;
+			long(LONG);
+			const over = tall() - room;
+			if (over <= 0) break;
+			if (sliders === 0) continue;
+			const left = LONG - Math.ceil(over / sliders);
+			long(Math.max(SHORT, left));
+			if (left >= (fit === 0 ? LONG_ENOUGH : SHORT)) break;
+		}
+		return Math.min(tall(), room);
+	}
+
+	/** The ball, the columns at the sides, a mode's cards beside them, and what hangs at the top. */
+	sides(foot: readonly Box[]): void {
 		const { size, top } = this;
-		const finger = this.all(".shapes-mode--finger").length > 0;
+		const clear = (side: Side, w: number, h: number, covers: readonly Box[]) =>
+			stand(size, covers, { side, w, h, from: top, to: top + h, wish: top }).off;
+		// The ball first, as nothing takes its place: at the edge, or beside a panel there.
+		const [ball] = this.all(".vp-view");
+		const [w, h] = [ball?.offsetWidth ?? 0, ball?.offsetHeight ?? 0];
+		const right = clear("right", w, h, this.cards);
+		const round: Box = { x: size.w - right - w, y: top, w, h };
 		const bars: Box[] = [];
-		for (const el of this.all(".vp-side")) {
-			const inside = el.querySelector(".vp-side-bar");
-			if (!inside) continue;
-			// All that is in it, however much of that it shows now, and its border.
-			const h = inside.scrollHeight + 2;
-			const from = top + 56;
-			// A finger's stops above the sticks, which a phone held upright has higher.
-			const foot = finger ? (size.w < 700 ? 262 : 204) : 76;
-			const to = Math.max(from + 60, size.h - foot);
-			const side: Side = el.classList.contains("vp-side--left") ? "left" : "right";
-			const wish = finger ? from : Math.max(from, (from + to - h) / 2);
-			bars.push(this.stand(el, { side, w: el.offsetWidth, h, from, to, wish }, beside));
+		const sticks = this.all(".vp-touch").some((el) => el.offsetHeight > 0);
+		for (const el of this.all(".vp-col")) {
+			const side: Side = el.classList.contains("vp-col--left") ? "left" : "right";
+			// Under the ball where that is at its edge, and there is enough under it for most of it.
+			const under = side === "right" && el.dataset.col === "hand" ? h + GAP : 0;
+			const to = size.h - (sticks ? STICKS : GAP);
+			let tall = this.fitted(el, to - top - under);
+			// Cut short under the ball, it goes beside it, where it has the whole height.
+			if (under > 0 && isCut(el)) tall = this.fitted(el, to - top);
+			const wish = el.dataset.middle === undefined ? top : (size.h - tall) / 2;
+			const how = { side, w: el.offsetWidth, h: tall, from: top, to, wish };
+			bars.push(this.stand(el, how, [...foot, round, ...bars]));
 		}
 		const open = this.all(".mode-panel.shapes-drawer").map((el) => {
 			// As tall as it may ever be: another tab of it is no other place.
-			const h = Math.max(120, size.h - top - 128);
+			const h = Math.max(120, (foot[0]?.y ?? size.h) - top - GAP);
+			this.set(el, { "--panel-most": px(h) });
 			const side: Side = el.classList.contains("mode-panel--left") ? "left" : "right";
 			const how = { side, w: el.offsetWidth, h, from: top, to: top + h, wish: top };
-			return this.stand(el, how, bars);
+			return this.stand(el, how, [...bars, round]);
 		});
-		const w = 44;
-		const chip = this.all(".vp-view-button")[0]?.offsetHeight ?? w;
-		const clear = (side: Side) =>
-			stand(size, [...this.cards, ...open], {
-				...{ side, w, h: w, from: top, to: top + w, wish: top },
-			}).off;
-		const [left, right] = [clear("left"), clear("right")];
-		this.set(this.view, { "--clear-left": px(left), "--clear-right": px(right) });
-		// Under the View chip, what is kept of its card or all of it: off a bar or a card that begins there.
-		const [card] = this.all(".vp-view-card");
-		if (card && card.offsetHeight > 0) {
-			const from = top + chip + 8;
-			const how = { w: card.offsetWidth, h: card.offsetHeight, from, wish: from };
-			const { off } = stand(size, [...this.cards, ...open, ...bars], {
-				...{ ...how, side: "right", to: from + how.h },
-			});
-			this.set(this.view, { "--card-off": px(Math.max(0, off - right)) });
-		}
-		// What is isolated has its bar there, between a panel and the View chip.
+		const left = clear("left", 44, 44, [...this.cards, ...open]);
+		// The plane that is drawn on is said at the top, beside the ball or a card that is open.
+		const flat = clear("right", 200, 44, [...this.cards, ...open, ...bars, round]);
+		this.set(this.view, {
+			"--clear-left": px(left),
+			"--clear-right": px(right),
+			"--flat-right": px(flat),
+		});
+		// What is isolated has its bar there, between a panel and the ball.
 		const [alone] = this.all(".vp-isolate");
 		const row = alone?.querySelector(".vp-isolate-row");
 		if (!alone || !row) return;

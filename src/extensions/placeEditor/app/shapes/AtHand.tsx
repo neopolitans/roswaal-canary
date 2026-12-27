@@ -151,7 +151,7 @@ export function AtHand() {
 		const at = hand.current ?? { x: page.width / 2, y: page.height / 2, touch: false };
 		const size = { width: el.offsetWidth, height: el.offsetHeight };
 		const by = said?.by?.isConnected ? said.by : null;
-		const bar = by?.closest(".vp-side") ?? null;
+		const bar = by?.closest(".vp-col, .vp-view--ball, .vp-rail") ?? null;
 		const [left, top] = by
 			? besideThing(by.getBoundingClientRect(), bar && bar.getBoundingClientRect(), size, page)
 			: besideHand(at, size, page);

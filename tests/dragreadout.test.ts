@@ -6,7 +6,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-
+import { ViewportController } from "../src/extensions/placeEditor/app/viewport/controller.js";
 import {
 	FINGER_CLEARANCE,
 	MOUSE_OFFSET,
@@ -14,7 +14,6 @@ import {
 	readoutWords,
 	signed,
 } from "../src/extensions/placeEditor/app/viewport/dragReadout.js";
-import { ViewportController } from "../src/extensions/placeEditor/app/viewport/controller.js";
 
 describe("the readout's words", () => {
 	it("signs each amount, with a true minus, and none at nought", () => {
@@ -196,7 +195,7 @@ describe("the readout as a handle is dragged", () => {
 		inside.dragTo(300, 200);
 		expect(inside.readoutNow()).toEqual({ kind: "move", axis: 0, studs: -8 });
 		const readout = holder.children.find((kid) => kid.className.includes("vp-readout"));
-		expect(readout?.children.map((kid) => kid.textContent)).toEqual(["\u22128", "X"]);
+		expect(readout?.children.map((kid) => kid.textContent)).toEqual(["\u22128", "X", ""]);
 		expect(readout?.children[1].className).toBe("vp-readout-axis vp-readout-x");
 		expect(readout?.attrs.get("aria-label")).toBe("Moved \u22128 studs along X");
 		// A mouse's: below and right of the pointer.
@@ -243,7 +242,7 @@ describe("the readout as a handle is dragged", () => {
 		model.inside.dragTo(10, 10);
 		expect(model.inside.readoutNow()).toEqual({ kind: "factor", factor: 1.5 });
 		const readout = model.holder.children.find((kid) => kid.className.includes("vp-readout"));
-		expect(readout?.children.map((kid) => kid.textContent)).toEqual(["×1.50", ""]);
+		expect(readout?.children.map((kid) => kid.textContent)).toEqual(["×1.50", "", ""]);
 	});
 
 	it("goes when the drag is let go or put back", () => {

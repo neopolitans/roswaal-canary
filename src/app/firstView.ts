@@ -1,7 +1,7 @@
 /**
  * What a project opens on: its place in the 3D Place Editor, or its graphs.
  *
- * Settings › Workspace › Open a project on. Somebody who mostly builds wants
+ * Settings › General › Opening and Saving › Open projects in. Somebody who mostly builds wants
  * to start in the place and bring scripting in slowly; somebody who mostly
  * scripts wants the graphs, as Roswaal has always opened on.
  *

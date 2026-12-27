@@ -178,15 +178,21 @@ function frameOf(inst: RbxInstance | null | undefined): EffectFrame | undefined 
 	return cf && Array.isArray(cf.rotation) && Array.isArray(cf.position) ? cf : undefined;
 }
 
+/** An Attachment, or a Bone, which is one as well: each has its frame in what it is in. */
+export const isAttachment = (
+	inst: RbxInstance | null | undefined,
+): inst is RbxInstance & { className: "Attachment" | "Bone" } =>
+	inst?.className === "Attachment" || inst?.className === "Bone";
+
 /**
  * An Attachment's frame in the world: its CFrame in the part it is in, or in
  * the world where what it is in has none (Terrain's). One in another
- * Attachment goes by that one's, as in Studio.
+ * Attachment goes by that one's, as in Studio, and so on down a chain of Bones.
  */
 export function attachmentFrame(attachment: RbxInstance): EffectFrame | undefined {
 	const own = frameOf(attachment) ?? { rotation: IDENTITY, position: [0, 0, 0] };
 	const { parent } = attachment;
-	const holder = parent?.className === "Attachment" ? attachmentFrame(parent) : frameOf(parent);
+	const holder = isAttachment(parent) ? attachmentFrame(parent) : frameOf(parent);
 	return holder ? compose(holder, own) : own;
 }
 
@@ -271,7 +277,7 @@ export function emitterOf(inst: RbxInstance, id: number | undefined): SceneEmitt
 	if (rate <= 0 || Math.max(lifetime[0], lifetime[1]) <= 0) return undefined;
 	let frame: EffectFrame | undefined;
 	let size: number[] | undefined;
-	if (holder.className === "Attachment") frame = attachmentFrame(holder);
+	if (isAttachment(holder)) frame = attachmentFrame(holder);
 	else {
 		frame = frameOf(holder);
 		size = vec3(holder, "size") ?? vec3(holder, "Size");

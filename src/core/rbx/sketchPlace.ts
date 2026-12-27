@@ -19,11 +19,16 @@ export function sketchFolders(doc: RbxDocument): RbxInstance[] {
  * `bytes` with `folder` last in Workspace and no other Folder of a sketch, or
  * with null just without those. What somebody put in one of them themselves is
  * kept, where that Folder was. Nothing else of the place is changed. Throws
- * `RbxError` where it cannot be written so.
+ * `RbxError` where it cannot be written so. `goes`: which of the others do,
+ * where not all of them.
  */
-export function withSketchFolder(bytes: Uint8Array, folder: RbxInstance | null): Uint8Array {
+export function withSketchFolder(
+	bytes: Uint8Array,
+	folder: RbxInstance | null,
+	goes: (other: RbxInstance) => boolean = () => true,
+): Uint8Array {
 	const doc = readRbx(bytes);
-	const old = sketchFolders(doc);
+	const old = sketchFolders(doc).filter(goes);
 	const workspace = doc.roots.find(({ className }) => className === "Workspace");
 	const makes = folder && workspace ? [folder] : [];
 	if (old.length === 0 && makes.length === 0) return bytes;
@@ -46,3 +51,44 @@ export function withSketchFolder(bytes: Uint8Array, folder: RbxInstance | null):
 		{ doc },
 	).bytes;
 }
+
+/** Whether the Folder is the place's own sketch, and not one in a Model. */
+export const isPlacesOwn = ({ parent }: RbxInstance): boolean => parent?.className === "Workspace";
+
+/** `bytes`, a model file, with each of `folders` in the instance at its place among those at the top, null for none there. */
+export function withSketchesIn(
+	bytes: Uint8Array,
+	folders: readonly (RbxInstance | null)[],
+	goes: (other: RbxInstance) => boolean,
+): Uint8Array {
+	let out = bytes;
+	folders.forEach((folder, i) => {
+		if (!folder) return;
+		const doc = readRbx(out);
+		const top = doc.roots[i];
+		const old = sketchFolders(doc).filter((one) => isIn(one, top) && goes(one));
+		out = changeInstances(
+			out,
+			{
+				kind: "arrange",
+				makes: [folder],
+				puts: [
+					...old.flatMap((one) =>
+						othersIn(one).flatMap((inst) =>
+							parentProblem(inst.className, one.parent!.className)
+								? []
+								: [{ item: inst.ref!, parent: one.parent!.ref! }],
+						),
+					),
+					{ item: { made: 0 }, parent: top.ref! },
+				],
+				removes: old.map(({ ref }) => ref!),
+				fresh: true,
+			},
+			{ doc },
+		).bytes;
+	});
+	return out;
+}
+const isIn = (inst: RbxInstance, top: RbxInstance): boolean =>
+	inst.parent !== null && (inst.parent === top || isIn(inst.parent, top));

@@ -51,8 +51,8 @@ function notDrawnRows(): string[][] {
 	const within = ROSWAAL_CLASSES.SketchbookEffect.appliesWithin;
 	const from = DOCS_EFFECTS_FROM_LEVEL;
 	const reasons: [string, NotDrawn][] = [
-		["Settings › Experimental › Roswaal objects is on", { why: "roswaalObjects" }],
-		["Settings › Experimental › Sketchbook effect is on", { why: "sketchbookEffect" }],
+		["Settings › Place Editor › Graphics › Roswaal objects is on", { why: "roswaalObjects" }],
+		["Settings › Place Editor › Graphics › Sketchbook effect is on", { why: "sketchbookEffect" }],
 		["Its Enabled is on", { why: "enabled" }],
 		[`It is inside ${within}, at any depth`, { why: "outside", within }],
 		["It is the first enabled one", { why: "second", first: [within, effect] }],

@@ -69,6 +69,8 @@ export interface ProjectBarProps {
 	 * so the Panels menu opens it rather than greying it out.
 	 */
 	onOpenPanel?: Partial<Record<PanelId, () => void>>;
+	/** While somebody draws the panels stand aside: one press for all of them, and the menu beside it for each. */
+	aside?: { out: boolean; toggle: () => void };
 	/** The left and right column buttons in the bar, as well as in the Panels menu. */
 	panelButtons: boolean;
 	/** The open document's primary action, at the end of the compile group. */
@@ -105,11 +107,13 @@ export interface ProjectBarProps {
 	placeTools?: ReactNode;
 	/** In the middle of the row where it has room: the place editor's modes, in the New Layout. */
 	placeModes?: ReactNode;
+	/** They are beside the mark instead: `drawRoom.ts`. */
+	placeModesFirst?: boolean;
 	/** New project…, in the 1.2.0 layout's menu from the mark. */
 	onNewProject: () => void;
 }
 
-/** The project's Live Sync, as Settings › Compiling has it. */
+/** The project's Live Sync, as Settings › This Project › Compiling has it. */
 export interface LiveSyncToggle {
 	on: boolean;
 	onChange: (on: boolean) => void;
@@ -117,7 +121,7 @@ export interface LiveSyncToggle {
 
 /**
  * Live Sync, under the compile modes in their menu, in the code editor only
- * (the author, 18 Dec 2026): the same setting as Settings › Compiling's.
+ * (the author, 18 Dec 2026): the same setting as Settings › This Project › Compiling's.
  */
 export function liveSyncSections(toggle: LiveSyncToggle | undefined): MenuSection[] {
 	if (!toggle) return [];
@@ -198,7 +202,7 @@ export function ProjectBar(props: ProjectBarProps) {
 		: scripting
 			? "Inspector — the selected node, or the graph's own settings"
 			: "Properties — the picked instance, or the place";
-	// The Project and Inspector buttons, where Settings › Column buttons says
+	// The Project and Inspector buttons, where Settings › Appearance › Layout and Size › Panel buttons says
 	// so. On a tablet the columns are drawers, and the Panels menu's Left and
 	// Right column slide them out as these would, so Hidden holds there too.
 	// A phone has its own at the ends of the bottom bar.
@@ -302,6 +306,7 @@ export function ProjectBar(props: ProjectBarProps) {
 					<WindowMark window="editor" onOpen={props.onOpenIntro} />
 				)}
 			</ToolGroup>
+			{!phone && props.placeModesFirst && props.placeModes}
 			{/* Editor, Design and Docs: which window this is, and the way to the
 			    others. Not on a phone, where More has them, nor in the 1.2.0
 			    layout, where the mark's menu does. */}
@@ -309,7 +314,19 @@ export function ProjectBar(props: ProjectBarProps) {
 
 			{!phone && (
 				<ToolGroup>
-					{columnButtons && (
+					{props.aside && (
+						<button
+							type="button"
+							className={cx("tb icon-only", props.aside.out && "on")}
+							title={props.aside.out ? "Put the panels aside" : "Bring back the panels"}
+							aria-label="Panels"
+							aria-pressed={props.aside.out}
+							onClick={props.aside.toggle}
+						>
+							<Icon name="layout" size={16} />
+						</button>
+					)}
+					{columnButtons && !props.aside && (
 						<button
 							className={cx("tb icon-only", cards.isOpen("left") && "on")}
 							title={leftTitle}
@@ -327,14 +344,15 @@ export function ProjectBar(props: ProjectBarProps) {
 					    map are on each folder in the Project panel, where they say
 					    where they make it. */}
 					<MenuButton
-						label={<Icon name="layout" size={16} />}
+						label={props.aside ? null : <Icon name="layout" size={16} />}
+						className={props.aside && "icon-only panels-more"}
 						title="Panels — show or hide each one, or a whole column"
 						sections={[
 							{ label: "Columns", entries: columnEntries },
 							{ label: "Panels", entries: panelEntries },
 						]}
 					/>
-					{!narrow && (
+					{!narrow && !props.aside && (
 						<>
 							<button
 								className="tb icon-only"
@@ -351,11 +369,11 @@ export function ProjectBar(props: ProjectBarProps) {
 
 			{props.document}
 
-			{(phone || narrow) && props.placeModes}
+			{(phone || (narrow && !props.placeModesFirst)) && props.placeModes}
 
 			<span className="spacer" />
 
-			{!phone && !narrow && props.placeModes}
+			{!phone && !narrow && !props.placeModesFirst && props.placeModes}
 
 			{phone || narrow ? (
 				<>
@@ -366,7 +384,7 @@ export function ProjectBar(props: ProjectBarProps) {
 						props.action && <ToolGroup>{props.action}</ToolGroup>
 					)}
 					<ToolGroup>
-						{!phone && columnButtons && (
+						{!phone && columnButtons && !props.aside && (
 							<button
 								className={cx("tb icon-only", cards.isOpen("right") && "on")}
 								title={rightTitle}
@@ -460,7 +478,7 @@ export function ProjectBar(props: ProjectBarProps) {
 					{/* The place's Save, alone: there is nothing to compile while it is in front. */}
 					{!scripting && props.action && <ToolGroup>{props.action}</ToolGroup>}
 					<ToolGroup>
-						{columnButtons && (
+						{columnButtons && !props.aside && (
 							<>
 								<button
 									className={cx("tb icon-only", cards.isOpen("right") && "on")}

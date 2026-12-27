@@ -34,6 +34,8 @@ import {
 import { pageBroken, watchBuild } from "../app/newBuild.js";
 import { IS_BACKUP } from "../app/pages.js";
 import { askingVersion, ProjectVersionError } from "../app/projectVersion.js";
+import { editorSide } from "../app/secondView/editorSide.js";
+import { looksAt } from "../app/secondView/messages.js";
 import { unzip } from "../app/unzip.js";
 import { readRbx } from "../core/rbx/index.js";
 import { planImport, surveyPlace } from "../core/rbx/placeImport.js";
@@ -41,6 +43,7 @@ import { planImport, surveyPlace } from "../core/rbx/placeImport.js";
 import { canOpenDirectory } from "./directoryFs.js";
 import { folderOffers } from "./folderOffers.js";
 import { keepEntry, projectFromZip, projectName } from "./importZip.js";
+import { lookTransport } from "./lookTransport.js";
 import {
 	askPermissionFor,
 	carriesOnInFolder,
@@ -50,26 +53,33 @@ import {
 	rememberedFolders,
 	rememberFolder,
 } from "./remember.js";
-import { workerTransport } from "./transport.js";
+import { type WorkerTransport, workerTransport } from "./transport.js";
 
-const worker = new Worker(new URL("./worker.js", import.meta.url), {
-	type: "module",
-	name: "roswaal-project",
-});
+/** The project this window is a second view of: it has none itself, nor a worker, and asks the editor's. */
+const looking = looksAt();
+let transport!: WorkerTransport;
 
-// A worker that never loaded says nothing but this: an old page kept by the
-// browser, whose worker the site no longer has. One that ran and failed is another matter.
-let workerSpoke = false;
-worker.addEventListener("message", () => {
-	workerSpoke = true;
-});
-worker.addEventListener("error", (event) => {
-	if (!workerSpoke && !event.message) pageBroken();
-});
-watchBuild();
+if (looking === null) {
+	const worker = new Worker(new URL("./worker.js", import.meta.url), {
+		type: "module",
+		name: "roswaal-project",
+	});
 
-const transport = workerTransport(worker);
-useTransport(transport);
+	// A worker that never loaded says nothing but this: an old page kept by the
+	// browser, whose worker the site no longer has. One that ran and failed is another matter.
+	let workerSpoke = false;
+	worker.addEventListener("message", () => {
+		workerSpoke = true;
+	});
+	worker.addEventListener("error", (event) => {
+		if (!workerSpoke && !event.message) pageBroken();
+	});
+	watchBuild();
+
+	transport = workerTransport(worker);
+	useTransport(transport);
+	editorSide().admit = transport.lookedAt;
+}
 
 /** A folder is open: remembered, and what a refresh carries on in. */
 async function tookFolder(handle: FileSystemDirectoryHandle): Promise<void> {
@@ -334,4 +344,8 @@ async function start(): Promise<void> {
 	bootEditor();
 }
 
-void start();
+if (looking === null) void start();
+else
+	void import("../app/secondView/boot.jsx").then(({ bootSecondView }) =>
+		bootSecondView(looking, lookTransport),
+	);

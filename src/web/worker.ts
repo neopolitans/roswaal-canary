@@ -42,6 +42,7 @@ import { pruneBackups } from "./backups.js";
 import { DirectoryFs, mountFor } from "./directoryFs.js";
 import { useFilesystem, usingVolume, volume } from "./host.js";
 import { freeName, keptProjects, newKeptId, OLD_ID, TAKEN } from "./kept.js";
+import { answerLooks } from "./looked.js";
 import { type Persistence, persistence } from "./persist.js";
 import type {
 	ApiRequestMessage,
@@ -416,7 +417,11 @@ async function mountFolder(message: MountMessage): Promise<Reply> {
 }
 
 /** Raised for a project another tab has open, which can be taken over. */
-class OpenElsewhere extends Error {}
+class OpenElsewhere extends Error {
+	constructor(readonly root?: string) {
+		super("It is open in another tab.");
+	}
+}
 
 /** Raised where leaving the project in memory would lose what the browser will not keep. */
 class NotKept extends Error {}
@@ -518,7 +523,10 @@ async function openKept(id: string, leave?: boolean, here?: boolean): Promise<Re
 	}
 	await settleKept(leave);
 	if (!(await tabs.take(id))) {
-		if (!here) throw new OpenElsewhere("It is open in another tab.");
+		if (!here) {
+			const others = await kept.list().catch(() => []);
+			throw new OpenElsewhere(others.find((one) => one.id === id)?.root);
+		}
 		await tabs.takeOver(id);
 	}
 	await kept.claim(id).catch(() => undefined);
@@ -585,7 +593,10 @@ async function keptAnswer(message: KeptMessage): Promise<Reply> {
 /** `answer`, with a code for a project the browser would not keep, which the editor asks about. */
 function refusal(err: unknown): Reply {
 	if (err instanceof OpenElsewhere)
-		return { status: 409, payload: { error: err.message, code: "open-elsewhere" } };
+		return {
+			status: 409,
+			payload: { error: err.message, code: "open-elsewhere", root: err.root },
+		};
 	if (!(err instanceof NotKept)) return answer(err);
 	const payload: ErrorBody = {
 		error: err.message,
@@ -661,8 +672,14 @@ async function newProject(message: NewProjectMessage): Promise<Reply> {
 	}
 }
 
+/** A second view's reading, among what the page asks: see `looked.ts`. */
+interface LookMessage {
+	kind: "look";
+	work: () => Promise<void>;
+}
+
 /** One message, handled. Requests answer themselves; the rest answer here. */
-async function receive(message: ToWorker): Promise<void> {
+async function receive(message: ToWorker | LookMessage): Promise<void> {
 	switch (message.kind) {
 		case "request":
 			return request(message);
@@ -676,10 +693,26 @@ async function receive(message: ToWorker): Promise<void> {
 			return post({ kind: "response", id: message.id, ...(await newProject(message)) });
 		case "kept":
 			return post({ kind: "response", id: message.id, ...(await keptAnswer(message)) });
+		case "lookedAt":
+			await ready;
+			// Another tab's now, and what is here goes on no more.
+			if (handedOver && usingVolume())
+				return post({ kind: "response", id: message.id, status: 409 });
+			looks ??= answerLooks(message.editor, {
+				handle: (method, path, req) => session.handle(method, path, req),
+				root: () => session.current?.root ?? null,
+				inTurn: (work) => take({ kind: "look", work }),
+			});
+			return post({ kind: "response", id: message.id, status: 200 });
+		case "look":
+			return message.work();
 		case "flush":
 			return store.flush();
 	}
 }
+
+/** This window's second views are answered: from the first of them on. */
+let looks: (() => void) | null = null;
 
 /**
  * Messages are handled one at a time, in the order they came, but for
@@ -692,7 +725,7 @@ async function receive(message: ToWorker): Promise<void> {
  * Every handler answers its own errors; `failed` is for a bug in one, which
  * must not stop the queue for every message after it.
  */
-const take = messageQueue(receive, (err: unknown) => {
+const take = messageQueue<ToWorker | LookMessage>(receive, (err: unknown) => {
 	console.error("Roswaal worker:", err);
 });
 

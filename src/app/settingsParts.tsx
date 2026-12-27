@@ -6,12 +6,12 @@
  * editor's, and read the same while searching.
  */
 
-import { createContext, Fragment, type ReactNode, useContext, useId, useState } from "react";
+import { createContext, type ReactNode, useContext, useId, useState } from "react";
 
 import type { SettingWords } from "../extensions/index.js";
 import { Icon } from "./icons.jsx";
 import { useKeyboardHere, wordsHere } from "./keyboardHere.js";
-import { type IdsOf, type ListedPage, matches } from "./settingsList.js";
+import { matches, stoodAt } from "./settingsList.js";
 
 /**
  * What the search box holds, and whether the page being drawn matched it by
@@ -19,12 +19,26 @@ import { type IdsOf, type ListedPage, matches } from "./settingsList.js";
  */
 export const Search = createContext<{ query: string; page: boolean }>({ query: "", page: false });
 
-/** Rows that belong together, under a small heading, in one box. */
-export function Group({ title, children }: { title: string; children: ReactNode }) {
+/** Rows that belong together, under a small heading, in one box. While searching, one found by its heading shows them all. */
+export function Group({
+	title,
+	note,
+	children,
+}: {
+	title: string;
+	/** A line over its rows. */
+	note?: string;
+	children: ReactNode;
+}) {
+	const { query, page } = useContext(Search);
+	const whole = page || (query !== "" && matches(query, title));
 	return (
 		<div className="settings-group">
 			<h3>{title}</h3>
-			<div className="settings-box">{children}</div>
+			<div className="settings-box">
+				{note && !query && <p className="settings-note">{note}</p>}
+				<Search.Provider value={{ query, page: whole }}>{children}</Search.Provider>
+			</div>
 		</div>
 	);
 }
@@ -76,6 +90,7 @@ export function Row({
 	resetTitle,
 	setting,
 	words = [],
+	isNew,
 }: {
 	label: string;
 	help: string;
@@ -83,6 +98,8 @@ export function Row({
 	setting?: string;
 	/** What else it may be looked for by. */
 	words?: readonly string[];
+	/** Still changing, and marked so. */
+	isNew?: boolean;
 	detail?: string;
 	children?: ReactNode;
 	changed?: boolean;
@@ -96,12 +113,16 @@ export function Row({
 	useKeyboardHere();
 	const help = wordsHere(helpWritten);
 	const detail = detailWritten && wordsHere(detailWritten);
-	if (query && !page && !matches(query, label, help, detail ?? "", ...words)) return null;
+	const own = !query || matches(query, label, help, detail ?? "", ...words);
+	// Looked for by where it stood once: found, and told so.
+	const stood = stoodAt(setting);
+	if (!own && !page && !(stood && matches(query, label, stood))) return null;
 	return (
 		<div className={changed ? "setting is-changed" : "setting"} data-setting={setting}>
 			<div className="setting-label">
 				<span className="setting-name">
 					<strong>{label}</strong>
+					{isNew && <span className="setting-new">Experimental</span>}
 					{detail && (
 						<InfoButton
 							label={label}
@@ -112,6 +133,7 @@ export function Row({
 					)}
 				</span>
 				<span>{help}</span>
+				{!own && !page && <span className="setting-stood">Was in {stood}</span>}
 				{detail && open && (
 					<span className="setting-detail" id={detailId}>
 						{detail}
@@ -163,7 +185,7 @@ export function Toggle({
 	);
 }
 
-// -- a page drawn from the list -----------------------------------------------------
+// -- what a setting is set with ------------------------------------------------------
 
 /** What a listed setting is set with, and what its line says now where that goes by it. */
 export interface Control {
@@ -178,39 +200,7 @@ export interface Control {
 	after?: ReactNode;
 }
 
-/** A page's groups as `settingsList.ts` has them, each setting with its control: none can be left out. */
-export function ListedGroups<P extends ListedPage>({
-	page,
-	controls,
-}: {
-	page: P;
-	/** Null for one that is not there now. */
-	controls: Readonly<Record<IdsOf<P>, Control | null>>;
-}) {
-	const by: Readonly<Record<string, Control | null>> = controls;
-	return page.groups.map((group) => {
-		const rows = Object.entries(group.settings).filter(([id]) => by[id]);
-		if (rows.length === 0) return null;
-		return (
-			<Group key={group.title} title={group.title}>
-				{group.note && <p className="settings-note">{group.note}</p>}
-				{rows.map(([id, words]) => {
-					const { control, after, help = words.help, detail = words.detail, ...now } = by[id]!;
-					return (
-						<Fragment key={id}>
-							<Row {...rowOf(id, words)} {...now} help={help} detail={detail}>
-								{control}
-							</Row>
-							{after}
-						</Fragment>
-					);
-				})}
-			</Group>
-		);
-	});
-}
-
-/** A row's words as the list has them, for one drawn by itself. */
+/** A row's words as the list has them. */
 export const rowOf = (id: string, { title, help, detail, words }: SettingWords) => ({
 	setting: id,
 	label: title,

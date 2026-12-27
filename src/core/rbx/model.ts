@@ -18,6 +18,7 @@ import {
 import { worldFrames } from "./frames.js";
 import { readRbx } from "./index.js";
 import { convertPlace, writeBinaryPlace } from "./serialize.js";
+import { isSketchFolder } from "./sketchFolder.js";
 
 export { isModelFile } from "./modelName.js";
 
@@ -61,18 +62,23 @@ export function readModel(
 	return { tree, leftOut };
 }
 
-/**
- * `picked` and everything inside each as a `.rbxm`, one after another at its
- * top. One inside another that is picked too is in it already. A reference to
- * something outside the file is written as nil.
- */
-export function writeModel(picked: readonly RbxInstance[]): Uint8Array {
+/** Those of `picked` at the top of the file they make, in its order: one inside another that is picked too is in it already. */
+export function modelTops(picked: readonly RbxInstance[]): RbxInstance[] {
 	const all = new Set(picked);
 	const inside = (inst: RbxInstance) => {
 		for (let at = inst.parent; at; at = at.parent) if (all.has(at)) return true;
 		return false;
 	};
-	const roots = [...all].filter((inst) => !inside(inst));
+	return [...all].filter((inst) => !inside(inst));
+}
+
+/**
+ * `picked` and everything inside each as a `.rbxm`, one after another at its
+ * top (`modelTops`). A reference to something outside the file is written as
+ * nil.
+ */
+export function writeModel(picked: readonly RbxInstance[]): Uint8Array {
+	const roots = modelTops(picked);
 	for (const inst of roots)
 		if (inst.service || !inst.parent)
 			throw new RbxError(`${inst.name} is a service, and a service is not a model`);
@@ -84,9 +90,14 @@ export function writeModel(picked: readonly RbxInstance[]): Uint8Array {
 	});
 }
 
-/** The box round every part in `tree`, square to the world, or null with none. */
+/** The box round every part in `tree`, square to the world, or null with none. Notes in it are none of its parts. */
 export function modelBox(tree: RbxInstance): { centre: number[]; size: number[] } | null {
-	return boxRound(walk([tree]));
+	return boxRound(withoutSketch(tree));
+}
+function* withoutSketch(inst: RbxInstance): Generator<RbxInstance> {
+	if (isSketchFolder(inst)) return;
+	yield inst;
+	for (const child of inst.children) yield* withoutSketch(child);
 }
 
 /** The box round those of `parts` that are parts. */

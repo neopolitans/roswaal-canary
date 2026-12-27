@@ -73,6 +73,9 @@ export interface Sketch {
 	pages: readonly SketchPage[];
 }
 
+/** How much of a used line shows as it stands back. */
+export const FADED = 0.22;
+
 export const EMPTY_SKETCH: Sketch = { pages: [] };
 
 /** The most there may be of each: past it a line is not added, and a file is not read. */

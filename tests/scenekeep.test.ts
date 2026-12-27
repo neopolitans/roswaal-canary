@@ -37,6 +37,7 @@ import {
 	wholeScene,
 	workspaceOf,
 } from "./sceneplaces.js";
+import { put } from "./somesketch.js";
 
 const EXAMPLE = path.join(import.meta.dirname, "..", "examples", "m103");
 const PLACES: Record<string, () => RbxDocument> = {
@@ -45,6 +46,7 @@ const PLACES: Record<string, () => RbxDocument> = {
 	"the place Studio saved again": () =>
 		readRbx(new Uint8Array(readFileSync(path.join(EXAMPLE, "native", "place.rbxl")))),
 	"a blank place": () => readRbx(blankPlaceBytes()),
+	"a place with a sketch in it": () => readRbx(put(blankPlaceBytes())),
 	"a place with Highlights": () => readRbx(writeBinaryPlace(richPlace({ highlight: true }))),
 };
 

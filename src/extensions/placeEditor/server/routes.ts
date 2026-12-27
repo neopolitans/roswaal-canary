@@ -9,6 +9,7 @@
  */
 
 import { isModelFile, stampFile } from "../../../core/rbx/modelName.js";
+import { sketchFromStudio } from "../../../core/sketches/fromStudio.js";
 import { readSketch, sketchMark } from "../../../core/sketches/sketchFile.js";
 import { handOver } from "../../../core/wire.js";
 import { HttpError, UserError } from "../../../server/errors.js";
@@ -323,6 +324,17 @@ export function placeEditorRoutes(
 		"GET /place/sketches": async (req) => ({
 			text: await readSketches(ctx.project().root, query(req, "file")),
 		}),
+
+		/**
+		 * The sketch in the place itself, in the Folder an export put it in
+		 * (`core/sketches/fromStudio.ts`), as a file; null for none.
+		 */
+		"GET /place/sketches/found": async (req) => {
+			const project = ctx.project();
+			const file = await ctx.placeFile(project, { stamp: req.query?.stamp });
+			if (!file) throw new HttpError(404, "The project has no place file.");
+			return { found: sketchFromStudio((await ctx.loadPlace(project, file)).doc) };
+		},
 
 		/**
 		 * Keeps `text` as that, or with null has it gone. `was` is what the

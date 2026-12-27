@@ -548,6 +548,22 @@ function CompilingSettings({ config, onConfig }: ProjectProps) {
 					exportTrim: either(["Keep", "Trim"], !(kept.trim ?? false), (whole) =>
 						keep({ trim: whole ? undefined : true }),
 					),
+					exportSketches: segments([
+						["Leave out", !kept.sketches, () => keep({ sketches: undefined })],
+						["All Layers", kept.sketches === "all", () => keep({ sketches: "all" })],
+						["Layers Shown", kept.sketches === "shown", () => keep({ sketches: "shown" })],
+					]),
+					exportSketchNotes: kept.sketches
+						? onOff(kept.sketchNotes ?? true, (on) => keep({ sketchNotes: on ? undefined : false }))
+						: null,
+					exportSketchEdge: kept.sketches
+						? onOff(
+								kept.sketchEdge ?? false,
+								(on) => keep({ sketchEdge: on ? true : undefined }),
+								undefined,
+								kept.sketchNotes === false,
+							)
+						: null,
 					exportFormat: segments([
 						["Same as now", kept.format === undefined, () => keep({ format: undefined })],
 						[".rbxl", kept.format === "rbxl", () => keep({ format: "rbxl" })],

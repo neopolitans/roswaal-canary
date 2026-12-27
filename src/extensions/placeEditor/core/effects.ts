@@ -180,11 +180,13 @@ function frameOf(inst: RbxInstance | null | undefined): EffectFrame | undefined 
 
 /**
  * An Attachment's frame in the world: its CFrame in the part it is in, or in
- * the world where what it is in has none (Terrain's).
+ * the world where what it is in has none (Terrain's). One in another
+ * Attachment goes by that one's, as in Studio.
  */
 export function attachmentFrame(attachment: RbxInstance): EffectFrame | undefined {
 	const own = frameOf(attachment) ?? { rotation: IDENTITY, position: [0, 0, 0] };
-	const holder = frameOf(attachment.parent);
+	const { parent } = attachment;
+	const holder = parent?.className === "Attachment" ? attachmentFrame(parent) : frameOf(parent);
 	return holder ? compose(holder, own) : own;
 }
 

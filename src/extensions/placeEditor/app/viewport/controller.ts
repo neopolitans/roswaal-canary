@@ -58,11 +58,13 @@ import { offerRefPick, refPicking } from "../../../../app/refPick.js";
 import { showToast } from "../../../../app/Toast.jsx";
 import { RELEASES } from "../../../../core/docs/releases.js";
 import type { HeldMemory } from "../../../../core/heldMemory.js";
-import type { PlaceOutline } from "../../../../core/rbx/browse.js";
+import { type PlaceOutline, SKETCHED } from "../../../../core/rbx/browse.js";
 import { isDefaultSkyImage } from "../../../../core/rbx/defaultSky.js";
 import type { RbxInstance } from "../../../../core/rbx/dom.js";
 import { orientationOf, rotationOf } from "../../../../core/rbx/edit.js";
 import { isSubclassOf } from "../../../../core/roblox.js";
+import { lineCount } from "../../../../core/sketches/sketch.js";
+import { readSketch } from "../../../../core/sketches/sketchFile.js";
 import { effectTextures } from "../../core/effects.js";
 import {
 	isolateLight,
@@ -73,6 +75,7 @@ import {
 	rowsWithin,
 	rowsWithout,
 	sceneBox,
+	sceneWithout,
 	sizeSaid,
 } from "../../core/isolate.js";
 import { type LightingParams, SKY_FACES, skyImagesMean } from "../../core/lighting.js";
@@ -129,7 +132,7 @@ import { seenBlocks } from "../sketches/blocks.js";
 import { bookOf, keepBooks, type SketchBook } from "../sketches/book.js";
 import { listenSketchKeys } from "../sketches/listen.js";
 import { type SketchHost, type SketchPose, SketchSession } from "../sketches/session.js";
-import { keptByHost } from "../sketches/sketchApi.js";
+import { keptByHost, sketchInPlace } from "../sketches/sketchApi.js";
 import {
 	AB_FRAMES,
 	AB_ROUNDS,
@@ -1157,6 +1160,21 @@ const sketchTold = {
 /** How far into the view Terrain is asked for, studs. */
 const LAND_REACH = 6000;
 const recovered = new Set<string>();
+/** The places whose own sketch was offered since the page was opened. */
+const sketchesOffered = new Set<string>();
+
+/** The rows of the Folders a sketch is in for Studio. */
+function sketchRows({ nodes }: PlaceOutline): ReadonlySet<number> {
+	return rowsWithin(
+		nodes,
+		nodes.flatMap(([, , , flags], i) => (flags & SKETCHED ? i : [])),
+	);
+}
+const hasLines = (book: SketchBook | null): boolean => !!book && lineCount(book.sketch) > 0;
+function sansSketch(whole: ViewportPlace): ViewportPlace {
+	const rows = sketchRows(whole.outline);
+	return rows.size > 0 ? sceneWithout(whole, rows) : whole;
+}
 
 export class ViewportController {
 	/** The place's Terrain, meshed off the page and handed to the view: see terrain.ts. */
@@ -1347,6 +1365,7 @@ export class ViewportController {
 		// Its bar and its grid went with the last file: this one's are given below.
 		this.gridAt = null;
 		if (this.state.isolated && !this.isolation) this.set({ isolated: null });
+		this.sketchHidden = hasLines(this.bookHere());
 		const place = this.seen(whole);
 		// A drag under way was of the place as it was: what is read now stands.
 		this.drag = null;
@@ -4529,12 +4548,16 @@ export class ViewportController {
 	private sketchOver: (() => void) | null = null;
 	private sketchOut = false;
 
+	private bookHere(): SketchBook | null {
+		const { placeProject, placeFile } = this;
+		return placeFile ? bookOf(placeProject, placeFile, keptByHost, sketchTold) : null;
+	}
+
 	/** The place that is out is another, or is out again: what is sketched in it is read. */
 	private bookIn = "";
 	private openBook(): void {
-		const file = this.placeFile;
 		this.bookIn = this.shapesOf();
-		const book = file ? bookOf(this.placeProject, file, keptByHost, sketchTold) : null;
+		const book = this.bookHere();
 		if (book === this.book) {
 			book?.resume();
 			// A view made since has not been given it.
@@ -4544,9 +4567,54 @@ export class ViewportController {
 		this.endSketch();
 		this.bookHeard?.();
 		this.book = book;
-		this.bookHeard = book?.subscribe(() => this.showSketch()) ?? null;
+		this.bookHeard =
+			book?.subscribe(() => {
+				this.showSketch();
+				this.sketchTwice();
+				this.offerSketch();
+			}) ?? null;
 		book?.resume();
 		this.showSketch();
+		this.sketchTwice();
+		this.offerSketch();
+	}
+
+	/**
+	 * The place has a sketch in it, from an export to see it in Studio, and
+	 * the project has one: that is the one drawn, and the place's own is not.
+	 */
+	private sketchHidden = false;
+	private sketchTwice(): void {
+		const hides = hasLines(this.book);
+		if (hides === this.sketchHidden) return;
+		this.sketchHidden = hides;
+		const whole = this.wholePlace();
+		if (whole && sketchRows(whole.outline).size > 0) this.drawAgain();
+	}
+
+	/** The place has a sketch in it and the project has none: whether to go on with that one, asked once, and `again` as one begins to draw. */
+	private offerSketch(again = false): void {
+		const { book, host, placeFile } = this;
+		const { stamp, outline } = host ?? {};
+		if (!book?.ready || book.problem || lineCount(book.sketch) > 0 || !stamp || !outline) return;
+		const key = this.shapesOf();
+		if ((sketchesOffered.has(key) && !again) || sketchRows(outline).size === 0) return;
+		sketchesOffered.add(key);
+		showToast({
+			title: "There is a sketch in this place",
+			detail: "Press to go on with it here.",
+			icon: "sketch",
+			onClick: async () => {
+				const at = this.host?.stamp;
+				const found =
+					at && this.placeFile === placeFile ? await sketchInPlace(at).catch(() => null) : null;
+				const read = found && readSketch(found.text);
+				if (!found || !read || "problem" in read || this.book !== book)
+					return showToast({ title: "The sketch could not be read", tone: "warn" });
+				if (found.lost > 0) sketchTold.lost(found.lost);
+				book.takeUp(read.sketch);
+			},
+		});
 	}
 
 	/** The sketch to the view, or that there is none: with nothing shown, nothing is drawn for it. */
@@ -4596,6 +4664,7 @@ export class ViewportController {
 		if (!this.view?.setPencil || !canvas || !this.place || !book) return;
 		if (this.state.tiling || this.away || this.state.profiling) return;
 		this.sketchOut = false;
+		this.offerSketch(true);
 		this.closeMenu();
 		this.setHover(null);
 		const { tool, boxSelect } = this.state;
@@ -4628,7 +4697,7 @@ export class ViewportController {
 		const deaf = [
 			listenHands(session.hands, canvas, () => {
 				session.keepNow();
-				keepBooks();
+				void keepBooks();
 			}),
 			listenSketchKeys(session),
 			onPlaceSteps(() => session.placeStepped()),
@@ -4897,7 +4966,7 @@ export class ViewportController {
 	/** What the view is given of the place `whole`: all of it, or what is isolated. */
 	private seen(whole: ViewportPlace): ViewportPlace {
 		const { isolation } = this;
-		if (!isolation) return whole;
+		if (!isolation) return this.sketchHidden ? sansSketch(whole) : whole;
 		if (isolation.follow(whole.outline.nodes) === "gone") {
 			const pose = this.wholePose;
 			this.endIsolation();
@@ -4908,7 +4977,7 @@ export class ViewportController {
 			if (pose) this.goToPose(pose);
 			// Given to the view once this scene is.
 			queueMicrotask(() => this.terrain.reshow());
-			return whole;
+			return this.sketchHidden ? sansSketch(whole) : whole;
 		}
 		const shown = isolation.inWorkspace(workspaceOf(whole))
 			? isolation.of(whole)

@@ -193,6 +193,9 @@ function linesText(lines: readonly SketchLine[], known?: ReadonlyMap<SketchLine,
 	return out.join(",\n");
 }
 
+/** `lines` as a layer's `lines` has them in the file. */
+export const linesAsText = (lines: readonly SketchLine[]): string => linesText(lines);
+
 /**
  * The file of `sketch`. With `known`, the lines of another by their number in
  * `linesIn` it, it is no file but what differs from that one: short, however

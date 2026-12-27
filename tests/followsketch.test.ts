@@ -20,6 +20,7 @@ import type { PathShape, Vec } from "../src/core/flow/recipe.js";
 import { tidyShape } from "../src/core/flow/transform.js";
 import { hangingFrom, mainsIn } from "../src/core/sketches/details.js";
 import {
+	FADED,
 	keptLine,
 	newLayer,
 	type Paper,
@@ -38,7 +39,7 @@ import {
 } from "../src/extensions/placeEditor/app/shapes/session.js";
 import { setUses, usesOfAll } from "../src/extensions/placeEditor/app/shapes/usedBy.js";
 import { SketchBook } from "../src/extensions/placeEditor/app/sketches/book.js";
-import { FADED, setAfterUse, shownUsed } from "../src/extensions/placeEditor/app/sketches/used.js";
+import { setAfterUse, shownUsed } from "../src/extensions/placeEditor/app/sketches/used.js";
 import {
 	instanceData,
 	type PlaceScene,

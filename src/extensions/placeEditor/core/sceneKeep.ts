@@ -17,7 +17,7 @@
  *
  * - a part reads the mesh modifier, Decals and Textures directly inside it;
  * - a light, a ParticleEmitter and an Attachment read what they are in, and
- *   the first two, in an Attachment, what that is in;
+ *   in an Attachment what that is in, one in another too;
  * - a Model reads its PrimaryPart; a Beam and a constraint their two
  *   Attachments and what each is in; a weld its two parts.
  *
@@ -1005,16 +1005,18 @@ export class KeptScene {
 		const readers = (inst: RbxInstance) => {
 			for (const slot of this.readers.get(inst) ?? []) out.add(slot);
 		};
+		const within = (inst: RbxInstance) => {
+			for (const child of inst.children) {
+				readers(child);
+				if (READS_HOLDER.has(child.className)) add(child);
+				if (child.className === "Attachment") within(child);
+			}
+		};
 		for (const inst of changed) {
 			add(inst);
 			add(inst.parent);
 			readers(inst);
-			for (const child of inst.children) {
-				readers(child);
-				if (READS_HOLDER.has(child.className)) add(child);
-				if (child.className !== "Attachment") continue;
-				for (const inner of child.children) if (READS_HOLDER.has(inner.className)) add(inner);
-			}
+			within(inst);
 		}
 		return out;
 	}

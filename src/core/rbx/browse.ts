@@ -51,6 +51,7 @@ import {
 	roswaalHolder,
 	roswaalObject,
 } from "./roswaalObjects.js";
+import { isSketchFolder } from "./sketchFolder.js";
 
 /** Enum.FontWeight's names, by value. */
 const FONT_WEIGHTS: Record<number, string> = {
@@ -93,6 +94,8 @@ export interface PlaceOutline {
 export const TUCKED = 1;
 /** A Model that keeps the recipe of the shape it is (`instanceFlow.ts`). 2 and 4 are `luau/instances.ts`'s. */
 export const SHAPE = 8;
+/** The Folder a sketch is in for Studio to show (`sketchFolder.ts`). */
+export const SKETCHED = 16;
 
 /** The services Studio's Explorer shows, in its order. */
 const EXPLORER_SERVICES = [
@@ -193,7 +196,7 @@ export function outlinePlace(doc: RbxDocument): { outline: PlaceOutline; order: 
 		}
 		const index = nodes.push([cls, inst.name, parent, flags]) - 1;
 		order.push(inst);
-		if (isFlowModel(inst)) nodes[index][3] |= SHAPE;
+		nodes[index][3] |= keepsOwn(inst);
 		const own = roswaalMark(inst);
 		if (own !== undefined) roswaal[index] = own;
 		const children = [...inst.children].sort(
@@ -219,6 +222,10 @@ export function withCamera(outline: PlaceOutline, order: readonly RbxInstance[])
 	const { camera: _was, ...rest } = outline;
 	return own ? { ...rest, camera: order.indexOf(own) } : rest;
 }
+
+/** The flag of what Roswaal keeps on `inst` of its own, by its attribute. */
+const keepsOwn = (inst: RbxInstance): number =>
+	isFlowModel(inst) ? SHAPE : isSketchFolder(inst) ? SKETCHED : 0;
 
 /**
  * What the outline says of `inst` as a Roswaal object: the `RoswaalClass` it
@@ -247,8 +254,8 @@ export function withRoswaalMark(
 }
 
 /**
- * `outline` with the instance at `index`, `inst`, marked as a shape or not as
- * it now is: the same outline where it was marked so already.
+ * `outline` with the instance at `index`, `inst`, marked as a shape, or as
+ * the sketch's Folder, or not, as it now is: the same outline where it was marked so already.
  */
 export function withShapeMark(
 	outline: PlaceOutline,
@@ -256,7 +263,7 @@ export function withShapeMark(
 	inst: RbxInstance,
 ): PlaceOutline {
 	const [cls, name, parent, flags] = outline.nodes[index];
-	const now = isFlowModel(inst) ? flags | SHAPE : flags & ~SHAPE;
+	const now = (flags & ~(SHAPE | SKETCHED)) | keepsOwn(inst);
 	if (now === flags) return outline;
 	const nodes = [...outline.nodes];
 	nodes[index] = [cls, name, parent, now];

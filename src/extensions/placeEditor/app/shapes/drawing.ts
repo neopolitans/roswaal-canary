@@ -127,6 +127,8 @@ export interface LineHost {
 	land?(eye: V3, dir: V3, most: number): Pick<Hit, "t" | "normal"> | null;
 	/** The ground near `at`, to be felt for many times over. */
 	beneath(at: V3, reach: number): Ground;
+	/** The colour of the water here; null in a place with none. */
+	waterColour?(): string | null;
 	/** How high Isolate's grid is; null without one. */
 	grid(): number | null;
 	/** Where the last line comes nearest to a place of the page, and how many pixels off that is. */

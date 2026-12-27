@@ -40,11 +40,11 @@ const at = (x: number, y: number, z: number) => SEE.page([x, y, z]);
 function drawn(
 	id: string,
 	points: readonly (readonly [number, number])[],
-	{ boxes = [] as Box[], more = {} as Partial<HandEvent>, still = false } = {},
+	{ boxes = [] as Box[], more = {} as Partial<HandEvent>, still = false, width = 1 } = {},
 ): { line: WetStroke; shape: FlowShape | null } {
 	const line = new WetStroke(
 		hostOf(boxes, SEE, 0),
-		{ brush: brush(id), width: 1, thick: 1 },
+		{ brush: brush(id), width, thick: 1 },
 		() => PEN,
 		more.pointerType === "pen",
 		() => clock.now,
@@ -132,6 +132,42 @@ describe("water drawn", () => {
 		expect(wide(0.9)).toBeGreaterThan(wide(0.2) * 2);
 	});
 
+	const foamOf = (shape: FlowShape | null) => {
+		if (shape?.type !== "foam") throw new Error("no foam");
+		return shape;
+	};
+	it("is foam laid along the wall beside it, on the side the water is", () => {
+		const wall: Box = { p: [0, 2, -6], s: [60, 6, 4] };
+		for (const [from, to, side] of [
+			[[-12, 0, -2], [12, 0, -1.5], "right"],
+			[[12, 0, -1.5], [-12, 0, -2], "left"],
+		] as const) {
+			const edge = foamOf(drawn("foam-edge", way([...from], [...to]), { boxes: [wall] }).shape);
+			for (const { p } of edge.pts) expect(Math.abs(p[2] + 4)).toBeLessThan(0.2);
+			expect(edge.s.side).toBe(side);
+			// All of it is out in the water.
+			for (const q of shapePieces(edge)) expect(q.p[2]).toBeGreaterThan(-4.2);
+		}
+		// With nothing beside it, it stays where it was drawn.
+		const free = foamOf(drawn("foam-edge", way([-12, 0, -2], [12, 0, -2])).shape);
+		for (const { p } of free.pts) expect(p[2]).toBeCloseTo(-2, 1);
+	});
+	it("is rings round the post beside a tap, and foam in the corner it was pressed in", () => {
+		const post: Box = { p: [3, 4, 0], s: [3, 10, 3] };
+		const rings = foamOf(drawn("foam-rings", [at(0.5, 0, 1)], { boxes: [post] }).shape);
+		expect(rings.pts[0].p[0]).toBeCloseTo(3, 1);
+		expect(rings.pts[0].p[2]).toBeCloseTo(0, 1);
+		expect(rings.s.size).toBeCloseTo(1.5, 1);
+		const walls: Box[] = [
+			{ p: [-8, 2, 0], s: [2, 6, 40] },
+			{ p: [0, 2, -8], s: [40, 6, 2] },
+		];
+		const { pts } = foamOf(drawn("corner-foam", [at(-5, 0, -5)], { boxes: walls }).shape);
+		expect(pts[0].p[0]).toBeCloseTo(-7, 1);
+		expect(pts[0].p[2]).toBeCloseTo(-7, 1);
+		expect(pts[1].p[0]).toBeGreaterThan(-4);
+		expect(pts[1].p[2]).toBeGreaterThan(-4);
+	});
 	it("is a patch of sea as far as it is drawn out", () => {
 		const { shape } = drawn("open-water", way([0, 0, 0], [9, 0, 0]));
 		expect(shape).toMatchObject({ type: "swell", rx: expect.closeTo(9, 0) });
@@ -170,7 +206,7 @@ describe("a brush of water", () => {
 			expect(new Set(rows.map(({ key }) => key))).toEqual(
 				new Set([
 					...Object.keys(ranges).filter((key) => key !== "thick"),
-					...(kind === "wave" ? ["detail"] : []),
+					...(kind === "wave" || kind === "foam" ? ["detail"] : []),
 				]),
 			);
 			for (const { key, min, max } of rows) {

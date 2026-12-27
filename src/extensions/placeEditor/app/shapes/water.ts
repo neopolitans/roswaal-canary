@@ -10,6 +10,7 @@ import {
 	FALL_RANGES,
 	type FallStyle,
 	type FlowShape,
+	FOAM_RANGES,
 	RIPPLES_RANGES,
 	SWELL_RANGES,
 	WAVE_CURVES,
@@ -18,11 +19,11 @@ import {
 	type WaveStyle,
 } from "../../../../core/flow/recipe.js";
 import { CURLS_OVER, SPILLS } from "../../../../core/flow/sea/breaker.js";
-import type { WaterKind } from "../../../../core/flow/waterBrush.js";
+import { WATER_KINDS, type WaterKind } from "../../../../core/flow/waterBrush.js";
 import type { CurveLook, NumberRow, Unit } from "./settings.js";
 
 export const isWater = (f: FlowShape): f is WaterShape =>
-	f.type === "wave" || f.type === "fall" || f.type === "ripples" || f.type === "swell";
+	WATER_KINDS.some((kind) => kind === f.type);
 
 type Limits = Record<string, readonly [number, number, number]>;
 
@@ -99,7 +100,7 @@ export const WATER_LOOKS: Readonly<Record<WaterKind, WaterLook>> = {
 		sized: ["high", "base", "lip", "claw", "piece"],
 		groups: {
 			Shape: WAVE_SHAPE,
-			Foam: [FOAM_FROM, ...CLAWS, DROPS, VARY],
+			Foam: [FOAM_FROM, ...CLAWS, DROPS, row("Stripes", "lines", [0, 6, 1]), VARY],
 			Pieces: [DETAIL_ROW],
 		},
 		was: {
@@ -175,6 +176,22 @@ export const WATER_LOOKS: Readonly<Record<WaterKind, WaterLook>> = {
 		},
 		curves: {},
 		ranges: RIPPLES_RANGES,
+	},
+	foam: {
+		main: "size",
+		sized: ["size"],
+		groups: {
+			Shape: [
+				row("Size", "size", [0.1, 12, 0.05], "studs"),
+				row("Spreads", "spread", [0.2, 3, 0.01], "%"),
+				row("How much", "much", [0.2, 3, 0.01], "%"),
+				row("Raised", "raised", [0, 2, 0.01], "%"),
+				VARY,
+			],
+			Pieces: [DETAIL_ROW],
+		},
+		curves: {},
+		ranges: FOAM_RANGES,
 	},
 	swell: {
 		main: "high",

@@ -9,7 +9,7 @@
  */
 
 import { type Brush, sizedStyle } from "../../../../core/flow/brush.js";
-import { OWN_WATER } from "../../../../core/flow/brushes/waves.js";
+import { waterSets } from "../../../../core/flow/brushes/waves.js";
 import { OWN_BRUSHES } from "../../../../core/flow/brushes.js";
 import {
 	type AnyBrush,
@@ -38,13 +38,17 @@ const SIZES = [0.01, 100] as const;
 
 /** Whether lines are drawn with it, and not water. */
 export const isLine = (brush: AnyBrush): brush is Brush => !brush.kind;
-export const OWN_SETS: readonly {
+interface OwnSet {
 	name: string;
 	/** Words they are found by. */
 	tags: readonly string[];
 	brushes: readonly AnyBrush[];
-}[] = OWN_BRUSHES.flatMap((set) => (set.name === "Water" ? [OWN_WATER, set] : [set])).map(
-	({ name = "", tags = [], brushes }) => ({ name, tags, brushes }),
+	/** The larger set it is one part of. */
+	within?: string;
+}
+export const OWN_SETS: readonly OwnSet[] = OWN_BRUSHES.flatMap(
+	({ name = "", tags = [], brushes }): OwnSet[] =>
+		name === "Water" ? waterSets(brushes) : [{ name, tags, brushes }],
 );
 const OWN: ReadonlyMap<string, AnyBrush> = new Map(
 	OWN_SETS.flatMap(({ brushes }) => brushes.map((one) => [one.id, one])),

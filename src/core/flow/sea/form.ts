@@ -61,9 +61,20 @@ const FALLEN: Section = [
 	[1.3, 0.62], [-0.05, 1.1], [-0.08, 0.45],
 	[-0.05, 0.1], [0.4, 0], [1.45, 0],
 ];
-const SECTIONS = [ROLLS, REARS, CURLS, FALLEN];
-/** How far over a wave can go: 0 it rolls, 1 it rears up, 2 it curls over, 3 what it throws has come down. */
+/** What was thrown has filled what was under it: its lip and its foot are one line on the water. */
+// biome-ignore format: a curve a line
+const LANDED: Section = [
+	[-2.6, 0], [-1.25, 0], [-0.78, 1], [0, 1],
+	[0.48, 1], [1, 0.75], [1.44, 0],
+	[1.45, 0], [1.46, 0], [1.47, 0],
+	[1.5, 0], [1.55, 0], [1.6, 0],
+];
+const SECTIONS = [ROLLS, REARS, CURLS, FALLEN, LANDED];
+/** How far over a wave can go: 0 it rolls, 1 it rears up, 2 it curls over, 3 what it throws has come down, 4 nothing is hollow any more. */
 export const FALLS = SECTIONS.length - 1;
+
+/** And from where on its lip is shut on the water. */
+const SHUT = 3.2;
 
 /** What a wave is at `u`, 0 to 1 along its line. */
 export interface Along {
@@ -240,7 +251,9 @@ function stretches(f: WaveForm, u: number): Stretch[] {
 		}
 		return a;
 	};
-	const [s0, s4] = [edge(0), edge(4)];
+	const s0 = edge(0);
+	// Where its lip is on the water, that is what it ends with: what is behind it goes on to its foot all the same.
+	const s4 = f.look.along(u).over > 2.2 ? Math.max(edge(4), 3.3) : edge(4);
 	const lip = Math.min(2, 1 + (s4 - 1) / 2.3);
 	const deep = Math.min(3, 1 + ((s4 - 1) * 2) / 2.3);
 	// Foam ends on a row of its own, above the edge of its lip and under it: a curve like the others.
@@ -319,7 +332,9 @@ function places(f: WaveForm, { turn, wide, most }: Fine): number[] {
 	let crest = f.at(at(0), 1);
 	for (let k = 1; k <= n; k++) {
 		const now = ways(at(k));
-		const turns = Math.max(...now.all.map((v, i) => between(was.all[i], v)));
+		// What is under a lip that has come down to the water is hardly seen.
+		const seen = along(at(k)).over > 2.9 ? 5 : LOOKS.length;
+		const turns = Math.max(...now.all.slice(0, seen).map((v, i) => between(was.all[i], v)));
 		const next = f.at(at(k), 1);
 		far.push(
 			far[k - 1] +
@@ -396,7 +411,11 @@ export function cutOf(f: WaveForm, fine: Fine): WaveCut {
 	const crest = counts[0];
 	const lip = of.indexOf(foamy ? 3 : 2);
 	const deep = of.indexOf(foamy ? 5 : 3);
-	for (const one of columns) tuck(f, one, crest, lip, deep);
+	for (const one of columns) {
+		// Where its lip has closed into the water, there is nothing under it to see: all of that is at its edge.
+		if (f.look.along(one.u).over > SHUT) one.p = one.p.map((p, k) => (k > lip ? one.p[lip] : p));
+		else tuck(f, one, crest, lip, deep);
+	}
 	return { columns, of };
 }
 

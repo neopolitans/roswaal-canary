@@ -136,7 +136,7 @@ describe("a wave of a brush", () => {
 		for (const id of ["wave", "great-wave", "surf"]) {
 			const n = countPieces(usual({}, id));
 			expect(n, id).toBeGreaterThan(400);
-			expect(n, id).toBeLessThan(1050);
+			expect(n, id).toBeLessThan(1150);
 		}
 		expect(countPieces(usual())).toBeGreaterThan(650);
 		expect(countPieces(usual())).toBeLessThan(900);

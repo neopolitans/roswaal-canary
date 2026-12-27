@@ -30,6 +30,31 @@ const CLEAR: NumberRow = {
 /** The group shown last, for as long as the page is open. */
 let lastGroup = "Shape";
 
+/** The colours a shape has beside those along it. Of foam it is only what it is made in that has any others. */
+const dyesOf = (f: WaterShape): (readonly ["foam" | "c1" | "c2", string])[] => {
+	if (
+		f.type !== "foam" ||
+		(f.s.kind !== "bubbles" && f.s.kind !== "corner" && f.s.kind !== "splash")
+	)
+		return [["foam", "Foam"]];
+	if (f.s.kind !== "splash")
+		return [
+			["foam", "Foam"],
+			["c1", "Water in it"],
+		];
+	return [
+		["foam", "Foam"],
+		["c2", "Shade"],
+		["c1", "Outline"],
+	];
+};
+const SIDES = [
+	["left", "To the left"],
+	["right", "To the right"],
+] as const;
+/** Foam that lies on one side of its line. */
+const SIDED: readonly string[] = ["edge", "scallops", "fingers", "dots", "swirl"];
+
 const BREAKS = [
 	["left", "Breaks left"],
 	["right", "Breaks right"],
@@ -78,25 +103,31 @@ export function WaterStudio({
 			setting
 		);
 	};
+	const dyes = dyesOf(f);
 	const colours = () => (
 		<>
-			<GradientEditor
-				key={line ? state.pick : brush.id}
-				label="Colours"
-				value={colourKeys(f)}
-				onChange={(keys: ColorKeypoint[]) =>
-					session.restyle((was) => withColours(was, colourStops(keys)))
-				}
-				onCommit={(keys: ColorKeypoint[]) => {
-					session.restyle((was) => withColours(was, colourStops(keys)));
-					end();
-				}}
-			/>
+			{f.type !== "foam" && (
+				<GradientEditor
+					key={line ? state.pick : brush.id}
+					label="Colours"
+					value={colourKeys(f)}
+					onChange={(keys: ColorKeypoint[]) =>
+						session.restyle((was) => withColours(was, colourStops(keys)))
+					}
+					onCommit={(keys: ColorKeypoint[]) => {
+						session.restyle((was) => withColours(was, colourStops(keys)));
+						end();
+					}}
+				/>
+			)}
 			<ColourSwatches
-				swatches={[{ label: "Foam", rgb: rgbOfHexText(f.s.foam) ?? [255, 255, 255] }]}
-				onShow={(_, rgb) => change({ foam: hexOfRgb(rgb) })}
-				onPick={(_, rgb) => {
-					change({ foam: hexOfRgb(rgb) });
+				swatches={dyes.map(([key, label]) => ({
+					label,
+					rgb: rgbOfHexText(f.s[key]) ?? [255, 255, 255],
+				}))}
+				onShow={(i, rgb) => change({ [dyes[i][0]]: hexOfRgb(rgb) })}
+				onPick={(i, rgb) => {
+					change({ [dyes[i][0]]: hexOfRgb(rgb) });
 					end();
 				}}
 			/>
@@ -143,6 +174,17 @@ export function WaterStudio({
 						now={f.s.breaks}
 						onPick={(breaks) => {
 							change({ breaks });
+							end();
+						}}
+					/>
+				)}
+				{group === "Shape" && f.type === "foam" && SIDED.includes(f.s.kind) && (
+					<Choice
+						label="The side it goes to"
+						all={SIDES}
+						now={f.s.side}
+						onPick={(side) => {
+							change({ side });
 							end();
 						}}
 					/>

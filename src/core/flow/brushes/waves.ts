@@ -1,8 +1,9 @@
 /** Brushes that make water itself, waves, falls, ripples and swell: `waterBrush.ts` says what each is. */
 
-import type { BrushSet } from "../brushFile.js";
+import type { AnyBrush, BrushSet } from "../brushFile.js";
 import { CURLS_OVER } from "../sea/breaker.js";
 import { WAKE, WATER_STYLES, type WaterBrush, type WaterKind } from "../waterBrush.js";
+import { FOAMS } from "./foams.js";
 
 type StyleOf<K extends WaterKind> = (typeof WATER_STYLES)[K];
 
@@ -27,7 +28,7 @@ function water<K extends WaterKind>(
 	} as WaterBrush;
 }
 
-export const OWN_WATER: Omit<BrushSet, "brushes"> & { brushes: WaterBrush[] } = {
+const MADE: Omit<BrushSet, "brushes"> & { brushes: WaterBrush[] } = {
 	name: "Waves and Falls",
 	tags: ["water", "sea", "river"],
 	brushes: [
@@ -46,8 +47,8 @@ export const OWN_WATER: Omit<BrushSet, "brushes"> & { brushes: WaterBrush[] } = 
 				piece: 2.3,
 				rows: 10,
 				thick: 0.1,
-				foamAt: 0.88,
-				detail: 0.25,
+				foamAt: 0.93,
+				detail: 0.2,
 				claws: 22,
 				claw: 5.6,
 				hook: 95,
@@ -59,8 +60,8 @@ export const OWN_WATER: Omit<BrushSet, "brushes"> & { brushes: WaterBrush[] } = 
 					{ t: 0, c: "#16324a" },
 					{ t: 0.3, c: "#1f5672" },
 					{ t: 0.55, c: "#3b7f99" },
-					{ t: 0.8, c: "#8cc3cf" },
-					{ t: 1, c: "#d8ebe8" },
+					{ t: 0.8, c: "#6aa9ba" },
+					{ t: 1, c: "#9ccad2" },
 				],
 				curves: {
 					high: [
@@ -91,6 +92,7 @@ export const OWN_WATER: Omit<BrushSet, "brushes"> & { brushes: WaterBrush[] } = 
 			{
 				curl: CURLS_OVER,
 				claw: 4.3,
+				lines: 0,
 				drops: 12,
 				thick: 0.1,
 				foam: "#f0f7f5",
@@ -112,7 +114,7 @@ export const OWN_WATER: Omit<BrushSet, "brushes"> & { brushes: WaterBrush[] } = 
 			curl: 140,
 			claws: 0,
 			drops: 0,
-			lines: 2,
+			lines: 0,
 			piece: 1.4,
 			rows: 6,
 		}),
@@ -192,3 +194,34 @@ export const OWN_WATER: Omit<BrushSet, "brushes"> & { brushes: WaterBrush[] } = 
 		),
 	],
 };
+
+/** Every brush that makes water itself. */
+export const OWN_WATER: typeof MADE = {
+	...MADE,
+	name: "Water",
+	brushes: [...MADE.brushes, ...FOAMS],
+};
+
+const WAVES = ["wave", "great-wave", "surf", "open-water"];
+const made = (ids: readonly string[]) =>
+	ids.flatMap((id) => MADE.brushes.filter((one) => one.id === id));
+/** Its lines of drops and froth, which lie with the foam. */
+const FROTH = ["foam", "spray", "drops"];
+/** The sets water is in, all of them within one, with its brushes that draw lines, `lines`. */
+export const waterSets = (lines: readonly AnyBrush[]) =>
+	[
+		{ name: "Waves", tags: ["sea", "ocean"], brushes: made(WAVES) },
+		{
+			name: "Foam",
+			tags: ["sea", "ocean", "river"],
+			brushes: [...FOAMS, ...lines.filter(({ id }) => FROTH.includes(id))],
+		},
+		{
+			name: "Flowing",
+			tags: ["river", "waterfall"],
+			brushes: [
+				...MADE.brushes.filter(({ id }) => !WAVES.includes(id)),
+				...lines.filter(({ id }) => !FROTH.includes(id)),
+			],
+		},
+	].map((one) => ({ ...one, tags: ["water", ...one.tags], within: "Water" }));

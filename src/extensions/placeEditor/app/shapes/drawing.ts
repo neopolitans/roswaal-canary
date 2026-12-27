@@ -54,7 +54,7 @@ import {
 } from "../../../../core/flow/wind.js";
 import { type Aired, aired, clearOf, hangsDown, type Seen, standOff } from "./air.js";
 import { Clean, type Place } from "./clean.js";
-import { beginsOn, ROUND, SPOTS, spotsRound, stepAt, under } from "./feel.js";
+import { feltRound, isParted, ROUND, SPOTS, spotsRound, startsOn, stepAt, under } from "./feel.js";
 import { beginsOnFloor, FLOOR, floorGround, onFloor, stood, takesFloor } from "./floor.js";
 import type { HandEvent } from "./hands.js";
 import { Held } from "./held.js";
@@ -117,6 +117,8 @@ export interface LineHost {
 	beneath(at: V3, reach: number): Ground;
 	/** How high Isolate's grid is; null without one. */
 	grid(): number | null;
+	/** Where the last line comes nearest to a place of the page, and how many pixels off that is. */
+	last?(x: number, y: number): { p: V3; off: number } | null;
 	/** A place to draw as far off as, with nothing under the hand. */
 	through(): V3 | null;
 	/** What a line can be wound round of which the row `id` is, near `at`; null for a wall, a floor and the like. */
@@ -285,6 +287,8 @@ export class Drawing extends Held {
 	private on = false;
 	/** It has gone off an edge, and is in the air. */
 	private air = false;
+	/** Where on the page it was when that was last looked at. */
+	private tip: readonly [number, number] = [0, 0];
 	/** Where it is, how the face there looked, and the sheet it is drawn on in the air. */
 	private at: Vec | null = null;
 	/** The brush is for the air. */
@@ -692,14 +696,23 @@ export class Drawing extends Held {
 			if (by && !this.passed.has(by.id)) this.passed.set(by.id, add(from, mid, by.t));
 		}
 		const [x, y] = told.subarray((n - 1) * SAMPLE);
-		const near = free ? [] : this.beside(from, x, y);
+		const { finger } = this;
+		const felt =
+			free || this.at || this.follow === "on"
+				? null
+				: feltRound(host, { x, y, finger, wide: widest(this.style) });
+		const near = free || !this.at ? [] : this.beside(from, x, y);
+		const was = this.tip;
+		this.tip = [x, y];
+		const on = (best: Hit | null) =>
+			this.at ? this.onWhat(best, near, from, dir, facing, [was, [x, y]]) : startsOn(felt, best);
 		const long = length(dir);
 		const asked =
 			free || (this.at && !this.on && !this.hangs)
 				? null
 				: host.terrain(from, unit(dir), met ? met.t * long : GROUND_REACH);
 		if (!asked) {
-			this.place(told, rays, from, facing, this.onWhat(met, near, from, dir, facing));
+			this.place(told, rays, from, facing, on(met));
 			return true;
 		}
 		this.asking = true;
@@ -708,7 +721,7 @@ export class Drawing extends Held {
 			.then((hit) => {
 				this.asking = false;
 				const best = hit ? { t: hit.t / long, normal: hit.normal, id: TERRAIN } : met;
-				this.place(told, rays, from, facing, this.onWhat(best, near, from, dir, facing));
+				this.place(told, rays, from, facing, on(best));
 				if (this.ended && this.queued === 0) host.ended();
 				else host.redraw();
 			});
@@ -726,9 +739,10 @@ export class Drawing extends Held {
 	}
 	/**
 	 * What the hand is on: what is right under it, but for where that is behind
-	 * something it is beside. A line begins on the nearest there; and one that
-	 * is on something, or is to end on something, goes by what is as far off as
-	 * it is. In the air only what is right under the tip has a say.
+	 * something it is beside. One that is on something, or is to end on
+	 * something, goes by what is as far off as it is. In the air only what is
+	 * right under the tip has a say. Null: nothing it would go on to, as a quick
+	 * hand is through a gap and on what is behind it from one frame to the next.
 	 */
 	private onWhat(
 		met: Hit | null,
@@ -736,12 +750,12 @@ export class Drawing extends Held {
 		eye: V3,
 		dir: V3,
 		back: V3,
+		[from, to]: readonly (readonly [number, number])[],
 	): Hit | null {
-		if (near.length === 0 || this.follow === "on") return met;
+		if (!this.at || this.follow === "on") return met;
 		const own = met?.t ?? Number.POSITIVE_INFINITY;
 		const deep = (t: number) => t * -dot(dir, back);
 		const all = near.map(({ hit, dir: way }) => under(hit, way, dir));
-		if (!this.at) return beginsOn(met, all, deep);
 		if (this.air || !(this.on || this.hangs)) return met;
 		const was = this.hangs ? this.held : -dot(sub(this.at, eye), back);
 		const off = (one: Hit) => Math.abs(deep(one.t) - was);
@@ -750,13 +764,26 @@ export class Drawing extends Held {
 			return one;
 		};
 		if (met && off(met) <= stepAt(was)) return goesOn(met);
-		const best = all.reduce((a, b) => (off(b) < off(a) ? b : a));
-		if (off(best) <= stepAt(was)) return goesOn(best);
-		if (!this.hangs || !met || deep(own) < was) return met;
+		const best = all.length > 0 && all.reduce((a, b) => (off(b) < off(a) ? b : a));
+		if (best && off(best) <= stepAt(was)) return goesOn(best);
+		if (!met || deep(own) < was) return met;
+		// Terrain that answers later cannot be asked what is between.
+		if (!this.hangs)
+			return met.id !== TERRAIN && isParted(this.farAt(eye, back), from, to) ? null : met;
+		if (all.length === 0) return met;
 		// Seen through what is before it, and hardly there: nothing to hang a line on.
 		const same = all.filter((one) => Math.abs(deep(one.t) - deep(own)) < stepAt(deep(own))).length;
 		const most = deep(own) < was * NEXT ? PLAIN.next : PLAIN.behind;
 		return same >= SPOTS * most ? met : null;
+	}
+
+	/** How far off what is seen at a place of the page is, along the view. */
+	private farAt(eye: V3, back: V3) {
+		return (x: number, y: number) => {
+			const dir = this.host.ray(x, y);
+			const hit = this.host.ground(eye, dir);
+			return hit && { far: hit.t * -dot(dir, back), n: hit.normal, p: add(eye, dir, hit.t) };
+		};
 	}
 
 	/** Each of the samples in `told` where it is in the world. */

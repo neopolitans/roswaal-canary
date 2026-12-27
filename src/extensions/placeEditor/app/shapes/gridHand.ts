@@ -10,6 +10,7 @@ import type { Vec } from "../../../../core/flow/recipe.js";
 import type { BrushHand } from "./brushHand.js";
 import { isLine } from "./brushHand.js";
 import { begun, type Follow, type Hit, type LineHost, type Sheet } from "./drawing.js";
+import { feltRound, startsOn } from "./feel.js";
 import {
 	type Along,
 	countedFrom,
@@ -24,7 +25,7 @@ import {
 	squareOn,
 } from "./grid.js";
 import type { SheetSeen } from "./overlay.js";
-import { add, dot, length, lieOff, unit, type V3 } from "./strokes.js";
+import { add, dot, length, lieOff, unit, type V3, widest } from "./strokes.js";
 import { wetBegun } from "./wet.js";
 
 /** Where the camera is, and what it looks at. */
@@ -165,10 +166,15 @@ export class GridHand {
 		if (this.asking) return asked?.shown ?? null;
 		const free = put !== null || (isLine(brush) && host.follow() === "off");
 		const met = free ? null : host.line.ground(eye, dir);
+		const wide = isLine(brush) ? widest(sizedStyle(brush.s, size.width, size.thick)) : 0;
+		const felt =
+			free || !isLine(brush) || host.follow() === "on"
+				? null
+				: feltRound(host.line, { x, y, finger: false, wide });
 		const long = length(dir);
 		const terrain = free ? null : host.line.terrain(eye, unit(dir), met ? met.t * long : REACH);
 		if (!terrain) {
-			this.asked = { by, shown: this.begins(along, met) };
+			this.asked = { by, shown: this.begins(along, startsOn(felt, met)) };
 			return this.asked.shown;
 		}
 		this.asking = true;
@@ -177,7 +183,7 @@ export class GridHand {
 			.then((hit) => {
 				this.asking = false;
 				const best = hit ? { t: hit.t / long, normal: hit.normal, id: -1 } : met;
-				this.asked = { by, shown: this.begins(along, best) };
+				this.asked = { by, shown: this.begins(along, startsOn(felt, best)) };
 				host.redraw();
 			});
 		return asked?.shown ?? null;

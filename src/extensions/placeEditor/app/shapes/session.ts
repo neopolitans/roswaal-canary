@@ -78,14 +78,14 @@ import {
 	TERRAIN,
 } from "./drawing.js";
 import { Editing, stepsFor } from "./editing.js";
-import { beginsOn, ROUND, rowsAlong, spotsRound, under } from "./feel.js";
+import { feltRound, hitsAlong, isParted, startsOn, stepAt } from "./feel.js";
 import { floorGround, stood } from "./floor.js";
 import { GridHand, type GridState, type Pose } from "./gridHand.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "./hands.js";
 import type { Held } from "./held.js";
 import { endsOf, isOfBrush, type LineEnd, PlaceLines, wayOut } from "./lineEnds.js";
 import { LiveRows, rowOfShape, shapeOfRow } from "./liveRows.js";
-import type { SheetSeen, Tell } from "./overlay.js";
+import { type SheetSeen, studsSaid, type Tell } from "./overlay.js";
 import { Patches } from "./patches.js";
 import { deafWords, keepPen, keptPen, penSeen } from "./pen.js";
 import {
@@ -419,6 +419,9 @@ const NEXT_LINE: Omit<PathShape, "s"> = {
 	pts: [{ p: [0, 0, 0] }, { p: [1, 0, 0] }],
 	face: [0, 0, 1],
 };
+
+/** Lines no further from each other than this on the page are drawn beside each other, in pixels. */
+const SIDE_BY_SIDE = 160;
 
 export class ShapesSession {
 	readonly hands: Hands;
@@ -758,6 +761,40 @@ export class ShapesSession {
 		}));
 	}
 	/** How far `p` is from a point of the canvas, in pixels. */
+	/** Where a line of the shapes comes nearest to a place of the page, and how many pixels off that is. */
+	private nearestOf(f: FlowShape | undefined, x: number, y: number) {
+		if (f?.type !== "path") return null;
+		const [u, v] = this.onCanvas({ clientX: x, clientY: y });
+		let best: { p: Vec; off: number } | null = null;
+		for (const p of lineThrough(f)) {
+			const off = this.farFrom(p, u, v);
+			if (!best || off < best.off) best = { p, off };
+		}
+		return best;
+	}
+	/**
+	 * How much further off `f` begins than the line `was` does right beside it,
+	 * studs, where the one is behind an edge of what the other is on: 0 for all
+	 * else. The hand sees the two side by side.
+	 */
+	private farBehind(f: FlowShape, was: FlowShape | undefined): number {
+		const from = f.type === "path" ? lineThrough(f)[0] : null;
+		const at = from && this.toClient(from);
+		const by = at && this.nearestOf(was, ...at);
+		const to = by && this.toClient(by.p);
+		if (!from || !at || !by || !to || by.off > SIDE_BY_SIDE) return 0;
+		const { eye, back } = this.host.look();
+		const deep = (p: V3) => -dot(sub(p, eye), back);
+		const more = deep(from) - deep(by.p);
+		if (more <= stepAt(deep(by.p)) * 2) return 0;
+		const seen = (x: number, y: number) => {
+			const dir = this.host.ray(x, y);
+			const hit = this.seen(eye, dir);
+			return hit && { far: hit.t * -dot(dir, back), n: hit.normal, p: add(eye, dir, hit.t) };
+		};
+		return isParted(seen, at, to, more / 2) ? more : 0;
+	}
+
 	private farFrom(p: V3, x: number, y: number): number {
 		const at = this.screen(p);
 		return at ? Math.hypot(at[0] - x, at[1] - y) : Number.POSITIVE_INFINITY;
@@ -1311,16 +1348,13 @@ export class ShapesSession {
 		await tapping;
 		if (this.tapping === tapping) this.tapping = null;
 	}
+	/** What a line begun there would be on: see feel.ts. */
 	private metAt(x: number, y: number, finger = false): Hit | null {
-		const { eye, back } = this.host.look();
-		const dir = this.host.ray(x, y);
-		const round = spotsRound(x, y, finger ? ROUND.finger : ROUND.pen).map(([u, v]) =>
-			this.host.ray(u, v),
-		);
-		const near = this.feel(eye, round).flatMap((hit, i) =>
-			hit ? [under(hit, round[i], dir)] : [],
-		);
-		return beginsOn(this.seen(eye, dir), near, (t) => t * -dot(dir, back));
+		const { eye } = this.host.look();
+		const met = this.seen(eye, this.host.ray(x, y));
+		if (this.follow === "on") return met;
+		const { style } = this.chainBrush;
+		return startsOn(feltRound(this.line, { x, y, finger, wide: style ? widest(style) : 0 }), met);
 	}
 	/** What the line put down by taps is drawn with: the brush in hand, or the line's own that it goes on with. */
 	private get chainBrush() {
@@ -1472,6 +1506,10 @@ export class ShapesSession {
 		feel: (eye, dirs) => this.feel(eye, dirs),
 		terrain: (eye, dir, most) => this.host.ground(eye, dir, most),
 		land: undefined,
+		last: (x, y) => {
+			const { shapes } = this.sculpture;
+			return this.nearestOf(shapes[shapes.length - 1], x, y);
+		},
 		beneath: (at, reach) => this.beneath(at, reach),
 		grid: () => this.host.grid(),
 		through: () => {
@@ -1751,10 +1789,8 @@ export class ShapesSession {
 
 	/** The same for several rays that are close together. */
 	private feel(eye: V3, dirs: readonly V3[]): (Hit | null)[] {
-		const base = this.host.scene();
-		const [parts, own] = [base, this.rows?.own].map((of) => of && rowsAlong(of, eye, dirs));
 		const o = [...eye];
-		return dirs.map((dir) => {
+		return hitsAlong([this.host.scene(), this.rows?.own], eye, dirs, ([parts, own], dir) => {
 			const d = [...dir];
 			const part = parts ? rayHit(parts, o, d) : null;
 			const piece = own ? this.pieceAt(o, d, own) : null;
@@ -1827,7 +1863,11 @@ export class ShapesSession {
 			}
 			this.brushes.used();
 			const deaf = d.deaf && d.heard > 9 && this.pen.press && deafWords();
-			if (deaf) this.say(deaf, 12_000);
+			const { shapes } = sculpture;
+			const behind = this.farBehind(f, shapes[shapes.length - 2]);
+			if (behind > 0)
+				this.say(`${studsSaid(Math.round(behind))} behind the last one. Undo takes it back.`, 7000);
+			else if (deaf) this.say(deaf, 12_000);
 		}
 		this.changed();
 	}
@@ -1973,6 +2013,11 @@ export class ShapesSession {
 	// -- grips: see grips.ts ---------------------------------------------------------------
 
 	/** A point of the page as one of the canvas's corner. */
+	private toClient(p: V3): [number, number] | null {
+		const at = this.screen(p);
+		const box = this.host.canvas()?.getBoundingClientRect();
+		return at && [at[0] + (box?.left ?? 0), at[1] + (box?.top ?? 0)];
+	}
 	private onCanvas({ clientX, clientY }: Pick<HandEvent, "clientX" | "clientY">): [number, number] {
 		const box = this.host.canvas()?.getBoundingClientRect();
 		return [clientX - (box?.left ?? 0), clientY - (box?.top ?? 0)];

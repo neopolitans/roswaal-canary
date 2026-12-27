@@ -70,8 +70,11 @@ export interface Shown {
 	on: boolean;
 	/** What a line there hangs from. */
 	tied: Vec | null;
+	is?: "land" | "water";
 }
 
+/** What a line lies on where that is what is there. */
+const NAMES = { land: "Land", water: "Water", thing: "Surface" };
 /** Terrain is looked for as far as a line looks, studs. */
 const REACH = 4000;
 /** How long the camera takes to be square to it, in milliseconds. */
@@ -193,7 +196,8 @@ export class GridHand {
 		if (!from) return null;
 		const { at, on, face, sheet, tied } = from;
 		if (!on) return { sheet: { p: at, n: sheet }, on: false, tied };
-		return { sheet: { p: add(at, face, -lieOff(style)), n: face }, on: true, tied: null };
+		const sheetOn = { p: add(at, face, -lieOff(style)), n: face };
+		return { sheet: sheetOn, on: true, tied: null, is: on.is };
 	}
 
 	/** It put where it is shown, by `how`; as it was where that is nowhere. */
@@ -215,18 +219,30 @@ export class GridHand {
 	setFar(far: number): void {
 		this.move((sheet, along) => sheetAt(sheet, along, far, this.host.snap()));
 	}
-	/** The next way it may face, through where the hand is. */
+	/** The next way it may face, through where the hand is. On the land it is put there first, as that slopes. */
 	next(): void {
-		const face = this.put ? null : (this.shown()?.on && this.shown()?.sheet.n) || null;
+		const shown = this.put ? null : this.shown();
+		if (shown?.is) {
+			this.slope = shown.sheet.n;
+			return void this.move((sheet) => sheet);
+		}
+		const face = this.put ? this.slope : (shown?.on && shown.sheet.n) || null;
 		this.move((sheet, along) => {
 			const far = farOf(sheet, along);
 			const p = far === null ? sheet.p : add(along.eye, unit(along.dir), far);
 			return nextSheet({ p, n: sheet.n }, { ...along, face });
 		});
 	}
+	/** How the land it was put on slopes: one of the ways it may face. */
+	private slope: Vec | null = null;
+	/** What is there is asked again. */
+	again(): void {
+		this.another();
+	}
 	/** Wherever a line would be by itself again. */
 	free(): void {
 		this.put = null;
+		this.slope = null;
 		this.another();
 	}
 	/** The camera square to it, and back to where it was. */
@@ -293,7 +309,11 @@ export class GridHand {
 		const sheet = put ?? found?.sheet;
 		return {
 			name:
-				!put && found?.on ? "Surface" : sheet && along ? sheetName(sheet.n, along.back) : "Grid",
+				!put && found?.on
+					? NAMES[found.is ?? "thing"]
+					: sheet && along
+						? sheetName(sheet.n, along.back)
+						: "Grid",
 			put: put !== null,
 			far: sheet && along ? farOf(sheet, along) : null,
 			square: this.isSquare(),

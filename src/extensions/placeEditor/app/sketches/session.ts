@@ -57,6 +57,7 @@ import {
 	TWICE,
 } from "../shapes/rubHand.js";
 import { between, dot, type PenChoice, scaled, sub, type V3 } from "../shapes/strokes.js";
+import { setThroughWater, throughWater } from "../shapes/throughWater.js";
 import { DeepShot } from "../viewport/deepShot.js";
 import type { ViewShot } from "../viewport/marquee.js";
 import { LineRows, type PencilLook, type PencilPage } from "../viewport/pencil.js";
@@ -121,6 +122,8 @@ export interface SketchHost
 	fly(to: SketchPose): SketchPose;
 	/** The step of the snap, studs; 0 for none. */
 	snap(): number;
+	/** There is water here. */
+	water?(): boolean;
 	/** The place's own steps, where they can be taken from here. */
 	place?: PlaceSteps;
 	/** The session is over. */
@@ -151,6 +154,8 @@ export interface SketchState {
 	/** The flat the next line in the air lies on, where there is one; `moves`: the last line could be put on it. */
 	/** The flat drawn on, and how far off it is where the hand is, studs. */
 	flat: { name: string; chosen: boolean; moves: boolean; far: number | null } | null;
+	/** Lines go through water, or lie on it; null where there is none. */
+	through: boolean | null;
 	/** The camera stands square to a paper, or to that flat. */
 	square: boolean;
 	/** The next tap puts a paper on what is tapped. */
@@ -334,6 +339,7 @@ export class SketchSession {
 			square: this.square !== null,
 			placing: this.placing,
 			flat: this.flatNow(),
+			through: this.host.water?.() ? throughWater() : null,
 			looking: hands.look,
 			keys: this.keys,
 			canUndo: book.canUndo || !!this.host.place?.next("undo"),
@@ -816,6 +822,16 @@ export class SketchSession {
 		return { name: planeName(plane), chosen: plane.chosen, moves, far: this.flatFar(plane) };
 	}
 
+	/** Lines go through water to what is under it, or lie on it. */
+	throughWater(on: boolean): void {
+		setThroughWater(on);
+		// What is seen there is another, though the camera is where it was.
+		this.airView = null;
+		this.guided = null;
+		this.tell();
+		this.host.redrawLine();
+	}
+
 	/** The next flat there is: for the line in hand, or for those to come. */
 	turnFlat(): void {
 		if (this.on === "note" && !this.stroke) {
@@ -825,9 +841,19 @@ export class SketchSession {
 		if (this.on !== "air") return;
 		if (this.stroke) this.stroke.line.turnFlat();
 		else if (this.lookAir()) {
-			const joints = this.lastAir()?.lies && lineJoints(this.lastAir() as SketchLine);
-			const at = joints ? joints.length - JOINT : 0;
-			this.planes.next(joints ? [joints[at], joints[at + 1], joints[at + 2]] : null);
+			const { planes, spot } = this;
+			const { plane: own } = planes;
+			const there =
+				!own?.chosen && spot && this.deep && planes.guess(spot.x, spot.y, REACH.pen, undefined);
+			// On the land, or the water, it is put where the hand is, as that slopes.
+			if (there && there.plane && there.start?.is) planes.puts(there.plane, there.start.p);
+			else {
+				const joints = this.lastAir()?.lies && lineJoints(this.lastAir() as SketchLine);
+				const at = joints ? joints.length - JOINT : 0;
+				// One that nothing was drawn on yet turns where it was put.
+				const stays = own?.chosen && !own.used;
+				planes.next(joints && !stays ? [joints[at], joints[at + 1], joints[at + 2]] : null);
+			}
 		}
 		this.guided = null;
 		const { plane } = this.planes;

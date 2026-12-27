@@ -592,6 +592,8 @@ export function FlatChip({
 	onFree,
 	onSquare,
 	onAway,
+	through,
+	onThrough,
 	children,
 }: {
 	name: string;
@@ -607,6 +609,9 @@ export function FlatChip({
 	onSquare: () => void;
 	/** Puts it away, where it can be. */
 	onAway?: () => void;
+	/** Lines go through water; null where there is none. */
+	through: boolean | null;
+	onThrough: (on: boolean) => void;
 	children?: ReactNode;
 }) {
 	const { phone } = useModeForm();
@@ -654,6 +659,14 @@ export function FlatChip({
 							/>
 						)}
 						{children}
+						{through !== null && (
+							<RowChip
+								label="Through the water"
+								title={through ? "Lines lie on what is under the water" : "Lines lie on the water"}
+								on={through}
+								onClick={() => onThrough(!through)}
+							/>
+						)}
 						{onAway && (
 							<RowChip
 								label="Put away"

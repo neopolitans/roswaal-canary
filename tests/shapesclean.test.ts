@@ -278,11 +278,10 @@ describe("over Terrain", () => {
 		const see = camera([30, 16, 60], [-20, 0, -40]);
 		const line = held(slope(see, 200), round(500, 420, 180, 0.7), { still: false });
 		type Place = { p: Vec; n: Vec };
-		const { earth, places, wide } = line as unknown as {
-			earth: Ground;
-			places: Place[];
-			wide: number;
+		const { patches } = line as unknown as {
+			patches: { ground: Ground; places: Place[]; wide: number };
 		};
+		const { ground: earth, places, wide } = patches;
 		// The near ones are walked to, and a far ray is asked of the list.
 		const NEAR = 90;
 		expect(places.length).toBeGreaterThan(NEAR / wide);

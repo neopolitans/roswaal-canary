@@ -18,7 +18,17 @@ export interface DeepRead {
 export interface DeepSpot {
 	p: [number, number, number];
 	n: [number, number, number];
+	/** It is Terrain's own, or the water's surface. */
+	is?: "land" | "water";
 }
+/**
+ * Terrain and its water as they are drawn, asked along `dir`: how many of its
+ * lengths off, and the way out of it there. `over`: how far off the water is
+ * that this is under, and is seen through.
+ */
+export type LandSeen = (
+	dir: readonly number[],
+) => { t: number; normal: [number, number, number]; water: boolean; over?: number } | null;
 
 type V3 = readonly number[];
 
@@ -26,6 +36,12 @@ type V3 = readonly number[];
 const STEP = 0.02;
 /** How far round a pixel its face is looked at, in pixels. */
 const ROUND = 2;
+/** What is seen is Terrain where that is so far off as well: a share of it, and studs. */
+const SAME = { share: 0.012, studs: 0.4 };
+/** And where grass before it is what is seen, no further off than this. */
+const GRASS = { studs: 5, share: 0.06 };
+/** The middle of the view is asked for water so many times each way: it may be no part of what was read back. */
+const ASKED = 6;
 
 export class DeepShot {
 	/**
@@ -37,6 +53,9 @@ export class DeepShot {
 		private readonly eye: V3,
 		private readonly ray: (x: number, y: number) => V3,
 		private readonly size: { width: number; height: number },
+		private readonly land: LandSeen = () => null,
+		/** Whether nothing but Terrain and what grows on it is along `dir` within `most` of its lengths. */
+		private readonly bare: (dir: readonly number[], most: number) => boolean = () => false,
 	) {}
 
 	/** How far into the view it is at a pixel of the read; Infinity for nothing. */
@@ -77,6 +96,13 @@ export class DeepShot {
 		// Every other pixel each way: nothing worth the name is thinner.
 		for (let j = j0; j < height - j0; j += 2)
 			for (let i = i0; i < width - i0; i += 2) least = Math.min(least, this.at(i, j));
+		const { width: w, height: h } = this.size;
+		for (let j = 0; j < ASKED; j++)
+			for (let i = 0; i < ASKED; i++) {
+				const [u, v] = [i, j].map((k) => 0.5 + share * ((k + 0.5) / ASKED - 0.5));
+				const hit = this.land(this.ray(w * u, h * v));
+				if (hit?.water) least = Math.min(least, hit.t);
+			}
 		return least;
 	}
 
@@ -88,6 +114,18 @@ export class DeepShot {
 	/** What is seen at a point of the view; null for nothing. */
 	spot(x: number, y: number): DeepSpot | null {
 		const far = this.far(x, y);
+		const land = this.land(this.ray(x, y));
+		// By its own faces, and not by pixels. Water may be what was read back there, or what is seen through it.
+		const isAt = (t: number) => Math.abs(t - far) < SAME.studs + far * SAME.share;
+		// Grass stands before the ground it is on: a line is drawn on that, and not on a blade.
+		const isGrass = (t: number) =>
+			t > far && t - far < GRASS.studs + far * GRASS.share && this.bare(this.ray(x, y), t);
+		if (land && (isAt(land.over ?? land.t) || (land.water ? land.t < far : isGrass(land.t))))
+			return {
+				p: this.place(x, y, land.t),
+				n: land.normal,
+				is: land.water ? "water" : "land",
+			};
 		if (!Number.isFinite(far)) return null;
 		const p = this.place(x, y, far);
 		// The way its face runs each way across, from the side that is of the same face.

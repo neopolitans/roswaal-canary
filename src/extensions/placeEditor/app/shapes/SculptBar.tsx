@@ -477,6 +477,20 @@ function LandsChip({ session, state, side }: Of & { state: ShapesState; side?: b
 								},
 							],
 						},
+						...(state.through === null
+							? []
+							: [
+									{
+										entries: [
+											{
+												label: "Through the water",
+												title: "Lines lie on what is under it",
+												current: state.through,
+												run: () => session.throughWater(!state.through),
+											},
+										],
+									},
+								]),
 					]}
 				/>
 			)}
@@ -923,6 +937,8 @@ export function SculptOver({ session, controller }: Of & { controller: ViewportC
 					onFree={() => session.grid.free()}
 					onSquare={() => session.squareGrid()}
 					onAway={() => session.grid.set(false)}
+					through={state.through}
+					onThrough={(on) => session.throughWater(on)}
 				/>
 			)}
 			{/* What its Brush or Colour opened is in its place until that is shut: both would cover the line. */}

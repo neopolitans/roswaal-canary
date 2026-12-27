@@ -120,6 +120,7 @@ import { sayAtHand } from "../shapes/AtHand.jsx";
 import { hasSculpture, onKeepRefused, recover, sculptureOf, writeKept } from "../shapes/keeping.js";
 import { listenHands, listenShapeKeys } from "../shapes/listen.js";
 import { type ShapeBack, type ShapesHost, ShapesSession, tipPieces } from "../shapes/session.js";
+import { throughWater } from "../shapes/throughWater.js";
 import { asPlaced, type TipThing } from "../shapes/tipFrom.js";
 import { seenBlocks } from "../sketches/blocks.js";
 import { bookOf, keepBooks, type SketchBook } from "../sketches/book.js";
@@ -186,6 +187,7 @@ import {
 	undone,
 } from "./drag.js";
 import { axisLetter, type ReadoutAmount, readoutSpot, readoutWords } from "./dragReadout.js";
+import type { LandHit } from "./drawnLand.js";
 import {
 	DYNAMIC_STEPS,
 	type DynamicSaving,
@@ -1135,6 +1137,8 @@ const noRoomToSketch = () =>
 		warns: true,
 		stays: true,
 	});
+/** How far into the view Terrain is asked for, studs. */
+const LAND_REACH = 6000;
 const recovered = new Set<string>();
 
 export class ViewportController {
@@ -4247,9 +4251,13 @@ export class ViewportController {
 			},
 			gizmoSize: () => this.gizmoSize() * this.lens(),
 			grid: () => (this.alone && this.gridChoice.on ? (this.gridAt?.[1] ?? null) : null),
+			land: (eye, dir, most) => this.landHit(eye, dir, most),
+			water: () => !this.alone && this.terrain.land.hasWater,
 			ground: (eye, dir, most) => {
 				const { terrain, stamp } = this.place ?? {};
 				if (terrain?.kind !== "voxels" || !stamp || this.alone) return null;
+				// As it is drawn, once it is: `land` has it.
+				if (this.terrain.land.some) return null;
 				return placeTerrainHit(stamp, eye, dir, most);
 			},
 			around: (id) => this.rowsUnder([this.clickTarget(id, "top")]),
@@ -4504,6 +4512,7 @@ export class ViewportController {
 			redrawLine: () => this.redrawLine(),
 			behind: (at) => this.brightness(at),
 			deep: () => this.readDeep(),
+			water: () => !this.alone && this.terrain.land.hasWater,
 			blocks: () => {
 				const shot = this.shot(canvas.getBoundingClientRect());
 				return this.place && shot ? seenBlocks(this.place, shot) : [];
@@ -4547,6 +4556,19 @@ export class ViewportController {
 		if (!stays) this.drawHandles();
 	}
 
+	/** What a ray meets of Terrain as it is drawn, and of its water unless lines go through that; null where neither is shown. */
+	private landHit(eye: readonly number[], dir: readonly number[], most: number): LandHit | null {
+		return this.alone ? null : this.terrain.land.hit(eye, dir, most, throughWater());
+	}
+
+	/** The same for what was read back of a frame, where water covers what a line lies on. */
+	private landSeen(eye: readonly number[], dir: readonly number[]) {
+		const hit = this.landHit(eye, dir, LAND_REACH);
+		if (!hit || !throughWater()) return hit;
+		const top = this.terrain.land.hit(eye, dir, hit.t);
+		return top?.water ? { ...hit, over: top.t } : hit;
+	}
+
 	/** What the last frame shows and how far off it is, once a frame of the camera as it is now has been drawn. */
 	private async readDeep(): Promise<DeepShot | null> {
 		const { canvas, view } = this;
@@ -4563,7 +4585,18 @@ export class ViewportController {
 			const eye = this.eye();
 			const read = await view.readDeep(width, height);
 			const ray = (x: number, y: number) => this.rayAt(x, y, box);
-			if (read) return new DeepShot(read, eye, ray, { width, height });
+			if (read)
+				return new DeepShot(
+					read,
+					eye,
+					ray,
+					{ width, height },
+					(dir) => this.landSeen(eye, dir),
+					(dir, most) => {
+						const hit = this.place && rayHit(this.place, [...eye], [...dir]);
+						return !hit || hit.t > most;
+					},
+				);
 			this.redraw();
 			await new Promise((r) => requestAnimationFrame(r));
 		}

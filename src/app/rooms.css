@@ -675,3 +675,10 @@
 	width: 24px;
 	height: 24px;
 }
+
+/* Table's few are where a toast would be on a narrow screen: it is under them, between the sliders and the ball. */
+@media (max-width: 1179px) {
+	:root[data-draw-room="table"] .toast-layer {
+		top: calc(var(--chrome-top) + 62px + env(safe-area-inset-top, 0px));
+	}
+}

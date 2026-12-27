@@ -1,12 +1,20 @@
 /** The points of a line, by hand: put down one by one, and picked, pulled and drawn over once they are there. */
 
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PathShape, Vec } from "../src/core/flow/recipe.js";
+import { PATH_STYLE, type PathShape, type Vec } from "../src/core/flow/recipe.js";
+import { fitted } from "../src/core/flow/recipeFit.js";
+import { packRecipe, unpackRecipe } from "../src/core/flow/recipePack.js";
 import { BrushHand } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
 import type { HandEvent } from "../src/extensions/placeEditor/app/shapes/hands.js";
 import {
+	apart,
+	pointPut,
+	pointTaken,
+} from "../src/extensions/placeEditor/app/shapes/linePoints.js";
+import {
 	lineThrough,
 	lowsOf,
+	seenPlaces,
 	shownPoints,
 } from "../src/extensions/placeEditor/app/shapes/picking.js";
 import { Sculpture } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
@@ -22,6 +30,7 @@ import {
 	SCENE_KINDS,
 	SCENE_STRIDE,
 } from "../src/extensions/placeEditor/core/scene.js";
+import { tidy } from "./flowshapes.js";
 import { type Box, camera, clock, event } from "./shapeshand.js";
 
 const see = camera([0, 14, 60], [0, 10, 0]);
@@ -442,6 +451,55 @@ describe("the last point of a line put down by taps", () => {
 	});
 });
 
+describe("a point put on a line, and taken away", () => {
+	const FORMS: Record<string, Vec[]> = {
+		"two points": [
+			[0, 0, 0],
+			[20, 3, 0],
+		],
+		three: [
+			[0, 0, 0],
+			[10, 10, 0],
+			[20, 0, 0],
+		],
+		"four, not evenly": [
+			[0, 0, 0],
+			[2, 3, 0],
+			[30, 3, 0],
+			[31, 9, 0],
+		],
+		"a hand's": Array.from({ length: 30 }, (_, i) => [i * 1.2, Math.sin(i * 0.4) * 5, 0] as Vec),
+	};
+	const cases = Object.keys(FORMS).flatMap((form) =>
+		[false, true].flatMap((closed) => [undefined, 0.15].map((sag) => ({ form, closed, sag }))),
+	);
+	it.each(cases)(
+		"leaves a line of $form as it went, closed $closed, hanging $sag",
+		({ form, closed, sag }) => {
+			const pts = FORMS[form];
+			if (closed && pts.length < 3) return;
+			const f = tidy({
+				type: "path",
+				pts: pts.map((p) => ({ p })),
+				face: [0, 0, 1],
+				s: { ...PATH_STYLE, ...(sag ? { sag } : {}) },
+				...(closed ? { closed: true } : {}),
+			} as PathShape) as PathShape;
+			const way = lineThrough(f);
+			for (const share of [0.07, 0.3, 0.44, 0.77]) {
+				const at = Math.round((way.length - 1) * share);
+				const { shape, part } = pointPut(f, at);
+				expect(apart(f, shape)).toBeLessThan(0.051);
+				expect(length(sub(seenPlaces(shape)[part], way[at]))).toBeLessThan(0.8);
+				expect(shownPoints(shape, false, [])).toContain(part);
+				if (shape === f) continue;
+				const gone = pointTaken(shape, part);
+				expect(typeof gone === "object" && apart(f, gone)).toBeLessThan(0.051);
+			}
+		},
+	);
+});
+
 describe("a string that is picked", () => {
 	beforeEach(() => {
 		session.brushes.take("lantern-string");
@@ -485,6 +543,80 @@ describe("a string that is picked", () => {
 		expect(sculpture.pick).toBe(0);
 		await tap([u, v + 160]);
 		expect(sculpture.pick).toBe(-1);
+	});
+	const twice = async (at: readonly number[], slide = 0) => {
+		for (const by of [0, 3]) {
+			press([at[0] + by, at[1]]);
+			if (slide) goes([at[0] + by + slide, at[1]]);
+			clock.now += 30;
+			lift([at[0] + by + slide, at[1]]);
+			await Promise.resolve();
+			session.frame();
+			clock.now += 110;
+		}
+	};
+	it.each([0, 8])(
+		"has a point more where it is tapped twice, and goes as it went: a pen that slides %s pixels",
+		async (slide) => {
+			const was = line();
+			const at = Math.round((lineThrough(was).length - 1) * 0.3);
+			const spot = lineThrough(was)[at];
+			await twice(seen(at), slide);
+			expect(shownPoints(line(), false, [])).toHaveLength(3);
+			expect(apart(was, line())).toBeLessThan(0.06);
+			const [i] = sculpture.at.parts;
+			expect(length(sub(seenPlaces(line())[i], spot))).toBeLessThan(0.4);
+			expect(told().said).toMatch(/A point more/);
+			// It is there still with nothing picked, and in the place.
+			const kept = fitted(line());
+			expect(kept.pts.filter(({ put }) => put)).toHaveLength(1);
+			expect(unpackRecipe(packRecipe(kept) ?? "")).toEqual(kept);
+			// Moved, the ends stay.
+			clock.now += 1000;
+			const [x, y] = see.page(seenPlaces(line())[i]);
+			drags([x, y], [x + 4, y - 60]);
+			expect(line().pts[0].p).toEqual(was.pts[0].p);
+			expect(apart(was, line())).toBeGreaterThan(2);
+			session.step("undo");
+			session.step("undo");
+			expect(line()).toEqual(was);
+		},
+	);
+	it.each(["pick", "move"] as const)(
+		"has it at its lowest place too, and tapping on does no more: %s",
+		async (mode) => {
+			session.mode(mode);
+			session.frame();
+			const at = see.page(low().p);
+			await twice(at);
+			const now = line();
+			expect(shownPoints(now, false, [])).toHaveLength(3);
+			await twice(at);
+			expect(line()).toEqual(now);
+		},
+	);
+	it("loses a point that is tapped twice, and never an end", async () => {
+		const was = line();
+		const at = Math.round((lineThrough(was).length - 1) * 0.3);
+		await twice(seen(at));
+		clock.now += 1000;
+		const [i] = sculpture.at.parts;
+		const [x, y] = see.page(seenPlaces(line())[i]);
+		drags([x, y], [x, y - 60]);
+		clock.now += 1000;
+		await twice(see.page(seenPlaces(line())[i]));
+		expect(told().said).toMatch(/The point is gone/);
+		expect(shownPoints(line(), false, [])).toHaveLength(2);
+		expect(apart(was, line())).toBeLessThan(2.5);
+		session.step("undo");
+		expect(shownPoints(line(), false, [])).toHaveLength(3);
+		session.step("undo");
+		session.step("undo");
+		session.frame();
+		clock.now += 1000;
+		await twice(see.page(seenPlaces(was)[0]));
+		expect(line()).toEqual(was);
+		expect(told().said).toMatch(/An end stays/);
 	});
 	it("is pulled lower by its lowest place, as far as the hand goes", () => {
 		const was = low().p;

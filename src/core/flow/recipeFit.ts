@@ -125,7 +125,7 @@ function spare({ pts, closed }: PathShape): Set<number> {
 	if (closed) return out;
 	for (let i = 2; i < pts.length - 2; i++) {
 		// One set by hand is somebody's to take hold of again.
-		if (!pts[i].pen || pts[i].sharp || out.has(i - 1)) continue;
+		if (!pts[i].pen || pts[i].sharp || pts[i].put || out.has(i - 1)) continue;
 		const [a, b, c, d] = [pts[i - 2].p, pts[i - 1].p, pts[i + 1].p, pts[i + 2].p];
 		const off = Math.hypot(
 			...[0, 1, 2].map((k) => (9 * (b[k] + c[k]) - a[k] - d[k]) / 16 - pts[i].p[k]),

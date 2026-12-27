@@ -552,6 +552,11 @@ export const WORKSPACE = {
 						"instant",
 					],
 				},
+				motionSpeed: {
+					title: "Animation speed",
+					help: "How fast tools and panels come and go.",
+					words: ["animation", "animations", "motion", "slower", "faster", "slow", "fast"],
+				},
 			},
 		},
 		{

@@ -13,6 +13,7 @@
  */
 
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { placeOf, travel } from "../../../app/motion.js";
 import {
 	across,
 	type Box,
@@ -54,26 +55,20 @@ function rowWidth(row: Element): number {
 	return Math.floor(wide.reduce((all, one) => all + one, 0) + gap * Math.max(0, wide.length - 1));
 }
 
-/** Where `el` is laid out in `root`, whatever it is moved by meanwhile. */
-function boxIn(el: HTMLElement, root: HTMLElement): Box {
-	let x = 0;
-	let y = 0;
-	let at: Element | null = el;
-	while (at instanceof HTMLElement && at !== root) {
-		x += at.offsetLeft;
-		y += at.offsetTop;
-		at = at.offsetParent;
-		if (at instanceof HTMLElement && at !== root) {
-			x += at.clientLeft;
-			y += at.clientTop;
-		}
-	}
-	return { x, y, w: el.offsetWidth, h: el.offsetHeight };
-}
-
 /** The panels, folded to a title or not, and those dragged out as windows. */
 const CARDS = ".dock:not(.drawer) > .card";
 const WINDOWS = ".float-layer > .card";
+
+/** What is seen to go to its new place, each one surface: the bar and its row go together, chip by chip. */
+const GOES = [
+	".vp-side-box",
+	".vp-dock--next > .vp-bar",
+	".vp-dock--next > .vp-row > *",
+	".mode-panel",
+	".vp-view > .vp-chip",
+	".vp-flat > .vp-chip",
+	".vp-isolate-row > *",
+].join(", ");
 
 const px = (value: number) => `${Math.round(value)}px`;
 
@@ -92,6 +87,9 @@ class Placing {
 	/** The view is as large as it was: things may stay. In another size of it all go along. */
 	private readonly same: boolean;
 	private readonly writes: (() => void)[] = [];
+	/** It is placed for the first time: it comes, and does not go there from anywhere. */
+	private readonly fresh = new Set<Element>();
+	private readonly first: boolean;
 
 	constructor(
 		private readonly view: HTMLElement,
@@ -100,24 +98,40 @@ class Placing {
 	) {
 		this.size = { w: view.clientWidth, h: view.clientHeight };
 		const size = `${this.size.w} ${this.size.h}`;
+		this.first = kept.size === "";
 		this.same = kept.size === size;
 		kept.size = size;
-		const from = boxIn(view, workspace);
+		// Where each is laid out, whatever it is on its way from.
+		const { left, top } = view.getBoundingClientRect();
 		const boxes = (which: string) =>
 			[...workspace.querySelectorAll<HTMLElement>(which)]
 				.filter((el) => !el.closest(".motion-gone") && el.offsetWidth > 0)
-				.map((el) => boxIn(el, workspace))
-				.map((box) => ({ ...box, x: box.x - from.x, y: box.y - from.y }));
+				.map(placeOf)
+				.map((at) => ({
+					x: at.left - left,
+					y: at.top - top,
+					w: at.right - at.left,
+					h: at.bottom - at.top,
+				}));
 		this.cards = boxes(CARDS);
 		this.windows = boxes(WINDOWS);
 	}
 
 	/**
-	 * All that was found, written at once: a thing leaves here and is there, and
-	 * is never seen to pass over what is between.
+	 * All that was found, written at once, and each seen to go to its place: past
+	 * nothing, which is `travel`'s to know. In another size of the view they are
+	 * there with it.
 	 */
 	done(): void {
+		if (this.writes.length === 0) return;
+		const going =
+			this.same && !this.first
+				? this.all(GOES)
+						.filter((el) => !this.fresh.has(el.closest(".vp-side") ?? el) && el.offsetWidth > 0)
+						.map((el) => ({ el, from: placeOf(el) }))
+				: [];
 		for (const write of this.writes) write();
+		travel(going.map(({ el, from }) => ({ el, from, to: placeOf(el) })));
 	}
 
 	private set(el: HTMLElement, vars: Record<string, string>): void {
@@ -192,6 +206,7 @@ class Placing {
 	/** Stands `el` at a side, clear of the panels and of `beside`. */
 	private stand(el: HTMLElement, how: Standing, beside: readonly Box[]): Box {
 		const { size, cards, windows, kept } = this;
+		if (!kept.stood.has(el)) this.fresh.add(el);
 		const was = this.same ? (kept.stood.get(el) ?? null) : null;
 		let to = stand(size, [...cards, ...windows, ...beside], how, was);
 		// A window over the view goes over it, rather than what is there being cut short.

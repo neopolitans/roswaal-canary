@@ -20171,9 +20171,9 @@ p.licence-meta,
 	border-radius: var(--radius-md);
 	box-shadow: var(--shadow-popover);
 	overflow: auto;
+	/* Solid, and from its own edge: motion.ts has why. */
 	transition:
 		transform var(--motion-usual) var(--come),
-		opacity var(--motion-leave) linear,
 		visibility 0s;
 }
 
@@ -20187,20 +20187,18 @@ p.licence-meta,
 
 .dock.drawer:not(.drawer-open) {
 	visibility: hidden;
-	opacity: 0;
 	box-shadow: none;
 	transition:
 		transform var(--motion-leave) var(--go),
-		opacity var(--motion-leave) var(--go),
 		visibility 0s var(--motion-leave);
 }
 
 .dock.drawer.left:not(.drawer-open) {
-	transform: translateX(-16px);
+	transform: translateX(calc(-100% - 24px));
 }
 
 .dock.drawer.right:not(.drawer-open) {
-	transform: translateX(16px);
+	transform: translateX(calc(100% + 24px));
 }
 
 /* The drawer is the card, so the panel in it is not another one. */
@@ -20402,7 +20400,7 @@ p.licence-meta,
 
 	.dock.drawer.left:not(.drawer-open),
 	.dock.drawer.right:not(.drawer-open) {
-		transform: translateY(24px);
+		transform: translateY(calc(100% + 24px));
 	}
 
 	/* The graph's name is in its tab at the top; in the corner it sat under
@@ -28570,11 +28568,11 @@ textarea.tb:where(:disabled) {
 }
 
 .app.rails-up .workspace.compact .dock.drawer.left:not(.drawer-open) {
-	transform: translateX(-24px);
+	transform: translateX(calc(-100% - 24px));
 }
 
 .app.rails-up .workspace.compact .dock.drawer.right:not(.drawer-open) {
-	transform: translateX(24px);
+	transform: translateX(calc(100% + 24px));
 }
 
 .app.rails-up .workspace.compact .dock.drawer.right > .panel {
@@ -29096,7 +29094,6 @@ textarea.tb:where(:disabled) {
 		transition:
 			height var(--motion-far) var(--come),
 			transform var(--motion-usual) var(--come),
-			opacity var(--motion-leave) linear,
 			visibility var(--motion-usual);
 	}
 
@@ -29110,7 +29107,7 @@ textarea.tb:where(:disabled) {
 
 	.dock.drawer.left:has(> .panel-render:not(.panel-away)):not(.drawer-open),
 	.dock.drawer.right:has(> .panel-render:not(.panel-away)):not(.drawer-open) {
-		transform: translateY(24px);
+		transform: translateY(calc(100% + 24px));
 	}
 
 	.dock.drawer .render-grab {
@@ -30151,6 +30148,31 @@ button.heading-tile.on {
 }
 
 /* 1.2.0: the setting a Read-only button opened Settings at. */
+/* Animation speed's own example, beside its slider: MotionSpeed.tsx. */
+.motion-speed {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.motion-sample {
+	display: flex;
+	justify-content: flex-end;
+	flex: none;
+	width: 56px;
+	overflow: hidden;
+	border-radius: var(--radius-sm);
+	background: var(--bg-input);
+}
+
+.motion-sample > span {
+	width: 14px;
+	height: 14px;
+	margin: 3px;
+	border-radius: 3px;
+	background: var(--accent);
+}
+
 .setting.setting-marked {
 	outline: 2px solid var(--accent);
 	outline-offset: 4px;

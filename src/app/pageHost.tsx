@@ -39,7 +39,7 @@ import {
 } from "react";
 import type { DemoProject } from "../core/demoProjects.js";
 
-import { motionReduced } from "./motion.js";
+import { motionReduced, motionTime } from "./motion.js";
 import {
 	currentPage,
 	mayLeaveTab,
@@ -337,7 +337,7 @@ export function PageHost({ render }: { render: (page: Page) => ReactNode }) {
 		if (!change?.fading) return;
 		const done = window.setTimeout(() => {
 			if (switching === change) finish();
-		}, SLIDE_MS + 40);
+		}, motionTime(SLIDE_MS) + 40);
 		return () => window.clearTimeout(done);
 	}, [change]);
 

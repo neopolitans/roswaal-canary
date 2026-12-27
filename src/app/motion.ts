@@ -5,46 +5,81 @@
  * and all of it in a quarter. It says where a thing came from and where it
  * went, and nothing moves for its own sake (the author, 27 Dec 2026).
  *
- * - **What comes can be used from its first frame.** It is in its place, and
- *   only drawn elsewhere for a moment: transform and opacity, nothing else.
+ * - **Nothing lies over another because of a motion.** Neighbours push, what
+ *   is new opens where there is room, and what cannot come cleanly is there at
+ *   once. It is worked out before anything moves (`motionPlan.ts`), against
+ *   everything named in `SURFACES`: nobody who asks for a motion has to know
+ *   what it might meet. What lies over things by nature says `over`.
+ * - **What comes can be used from its first frame**: it is in its place, and
+ *   drawn a little off it, or not all of it, for a moment.
  * - **It turns round where it is.** Asked for the other way halfway, it goes
  *   on from what is seen.
  * - **What goes takes no press**, from the first frame of its going, and nor
  *   does anything in it.
  * - **No press is lost.** What is pressed while it moves holds still until it
- *   is let go of. A press anywhere else puts everything in its place at once,
- *   and nothing starts to move while a pen or a finger is down.
+ *   is let go of, with all that moves with it. A press anywhere else puts
+ *   everything in its place at once, and nothing starts to move while a pen or
+ *   a finger is down.
  *
  * `before` is for a change of place, `come` and `go` for one thing by itself.
- * React's ways to them are in `motionHooks.tsx`. The same times and curves are
- * in theme.css as `--motion-…`, `--come` and `--go`, for what CSS moves.
+ * React's ways to them are in `motionHooks.tsx`.
  *
- * Reduced UX Animations (Settings › Workspace) is `data-motion` on the page:
- * what comes then fades in, and all else is in its place at once.
+ * Reduced UX Animations and Animation speed (Settings › Workspace) are heard
+ * here, for these and for what the stylesheets move.
  */
 
-/** One of many on its way out, whose place another takes: gone before that is read. */
-const GIVES_WAY = 60;
+import {
+	type Box,
+	between,
+	cross,
+	type Edge,
+	outside,
+	settled,
+	shutAt,
+	stack,
+	swept,
+	type Track,
+} from "./motionPlan.js";
 
-/** Milliseconds: a menu, a tool, what crosses half a screen, anything on its way out, and a fade alone. */
-export const MOTION = { quick: 120, usual: 180, far: 240, leave: 100, fade: 80 } as const;
+/** Milliseconds: a menu, a tool, what crosses half a screen, and anything on its way out. */
+export const MOTION = { quick: 120, usual: 180, far: 240, leave: 100 } as const;
 /** Arriving: at its quickest as it starts, and it settles without going past. */
 export const COME = "cubic-bezier(0.16, 1, 0.3, 1)";
 /** Leaving: slow for a moment, and away. */
 export const GO = "cubic-bezier(0.4, 0, 1, 1)";
 
-export type Edge = "left" | "right" | "top" | "bottom";
-/** Where a thing comes from: an edge it slides out of, or a point of the page it grows from. */
+/**
+ * Everything solid that stands over the canvas, for a motion to keep clear of.
+ * A new one is added here, or says so itself with `data-surface`. One larger
+ * than it looks says by how much at its sides: `data-surface="10"`.
+ */
+export const SURFACES = [
+	".dock:not(.drawer) > .card",
+	".float-layer > .card",
+	".floating-tools > .tool-group",
+	".vp-dock--next > .vp-bar",
+	".vp-dock--next > .vp-row > *",
+	".vp-dock--next > .vp-said > *",
+	".vp-view > .vp-chip",
+	".vp-flat > .vp-chip",
+	".vp-isolate-row > *",
+	".mode-panel",
+	".show-keys",
+	"[data-surface]",
+].join(", ");
+
+export type { Edge };
+/** Where a thing comes from: a side, or for one that lies over the rest a point it grows from. */
 export type From = Edge | { x: number; y: number };
 
 export interface Way {
 	from: From;
-	/** Only a little way, and not all of its own size: for one of many. */
-	near?: boolean;
+	/** It lies over the rest by nature, as a menu does: solid from its first frame, it grows. */
+	over?: boolean;
 	ms?: number;
 }
 
-// -- less of it -------------------------------------------------------------------
+// -- less of it, and how fast ---------------------------------------------------------
 
 const ASKS_LESS = "(prefers-reduced-motion: reduce)";
 const systemReduces = (): boolean =>
@@ -52,13 +87,21 @@ const systemReduces = (): boolean =>
 
 let chosen: boolean | null = null;
 let watching = false;
+/** How many times as fast as it is written: 0.1 to 2. */
+let speed = 1;
 
 /** Whether things are in their place at once now. */
 export const motionReduced = (): boolean => chosen ?? systemReduces();
+/** How long `ms` takes at the speed that is set, for what waits for a motion by the clock. */
+export const motionTime = (ms: number): number => (motionReduced() ? 0 : ms / speed);
 
-/** Reduced UX Animations as chosen, or null to follow the system, written on the page. */
-export function applyMotion(pref: boolean | null): void {
+/** Animation speed's steps, in per cent. */
+export const SPEEDS: readonly number[] = Array.from({ length: 20 }, (_, i) => (i + 1) * 10);
+
+/** Reduced UX Animations as chosen, or null to follow the system, and Animation speed in per cent. */
+export function applyMotion(pref: boolean | null, percent = 100): void {
 	chosen = pref;
+	speed = percent / 100;
 	const write = () => {
 		document.documentElement.dataset.motion = motionReduced() ? "reduced" : "full";
 	};
@@ -67,12 +110,38 @@ export function applyMotion(pref: boolean | null): void {
 	watching = true;
 	matchMedia(ASKS_LESS).addEventListener("change", write);
 	watchPresses();
+	watchStyles();
 }
 
-let rate = 1;
-/** Every motion so many times as quick, for looking at one slowly: 0.25 is a quarter. */
-export function setMotionRate(to: number): void {
-	rate = to;
+/** Turned for as long as they are there, or once a second by the clock: at their own speed. */
+const BY_THEMSELVES = [
+	"status-spin",
+	"walk-here",
+	"walk-here-window",
+	"vp-countdown-in",
+	"theme-slot-in",
+];
+/** What a transition changes that is seen to move, or to come and go. A colour under the pointer is not. */
+const MOVES =
+	/^(?:transform|translate|scale|rotate|opacity|visibility|left|right|top|bottom|width|height|max-height|clip-path)$/;
+
+/** What the stylesheets move, at the speed that is set, as each of them starts. */
+function watchStyles(): void {
+	const at = (e: AnimationEvent | TransitionEvent) => {
+		if (speed === 1 || !(e.target instanceof Element)) return;
+		if ("animationName" in e && BY_THEMSELVES.includes(e.animationName)) return;
+		if ("propertyName" in e && !MOVES.test(e.propertyName)) return;
+		for (const one of e.target.getAnimations({ subtree: e.pseudoElement !== "" })) {
+			const of = one as Partial<CSSAnimation & CSSTransition>;
+			const mine =
+				"animationName" in e
+					? of.animationName === e.animationName
+					: of.transitionProperty === e.propertyName;
+			if (mine) one.playbackRate = speed;
+		}
+	};
+	document.addEventListener("animationstart", at, true);
+	document.addEventListener("transitionrun", at, true);
 }
 
 // -- what is under way ------------------------------------------------------------
@@ -80,8 +149,16 @@ export function setMotionRate(to: number): void {
 interface Run {
 	el: HTMLElement;
 	motion: Animation;
+	/** Where it goes, by which it is known where it is; none for one that only grows. */
+	track?: Track;
+	/** Those that move together: held together, and home together. */
+	with: Set<Run>;
+	/** It keeps still, and is uncovered. */
+	keep?: boolean;
 	/** On its way out, by the name it left by. */
 	gone?: { name?: string };
+	/** Puts back what was changed of it for as long as it moves. */
+	undo?: () => void;
 }
 const runs = new Map<HTMLElement, Run>();
 /** Pointers that are down. */
@@ -92,9 +169,12 @@ const held = new Set<Run>();
 function end(run: Run): void {
 	if (runs.get(run.el) === run) runs.delete(run.el);
 	held.delete(run);
-	if (!run.gone) return;
-	// It was held at nothing to the end: whoever has it still may put it back.
+	run.with.delete(run);
+	run.motion.onfinish = null;
+	// One that left is held at its end: whoever has it still may put it back.
 	run.motion.cancel();
+	run.undo?.();
+	if (!run.gone) return;
 	// And the likenesses it stood in, once nothing stands in them.
 	let like = run.el.parentElement;
 	run.el.remove();
@@ -107,16 +187,9 @@ function end(run: Run): void {
 	}
 }
 
-function finish(run: Run): void {
-	run.motion.onfinish = null;
-	run.motion.finish();
-	run.motion.cancel();
-	end(run);
-}
-
 /** Everything in its place now. */
 export function settleMotion(): void {
-	for (const run of [...runs.values()]) finish(run);
+	for (const run of [...runs.values()]) end(run);
 }
 
 /** Whether anything moves. */
@@ -125,22 +198,40 @@ export const inMotion = (): boolean => runs.size > 0;
 /** A pointer goes down on `on`: exported for its test. */
 export function pressDown(id: number, on: Node | null): void {
 	pressed.add(id);
+	const seen = new Set<Run>();
 	for (const run of [...runs.values()]) {
-		if (on && !run.gone && run.el.contains(on)) {
-			run.motion.pause();
-			held.add(run);
-		} else finish(run);
+		if (seen.has(run)) continue;
+		const all = [...run.with];
+		for (const one of all) seen.add(one);
+		if (on && all.some((one) => !one.gone && one.el.contains(on)))
+			for (const one of all) {
+				one.motion.pause();
+				held.add(one);
+			}
+		else for (const one of all) end(one);
 	}
 }
 
 /** And up again. What was held goes on once the click of that press has been heard. */
 export function pressUp(id: number): void {
-	pressed.delete(id);
-	if (pressed.size > 0 || held.size === 0) return;
+	if (!pressed.delete(id) || pressed.size > 0) return;
 	setTimeout(() => {
 		for (const run of held) run.motion.play();
 		held.clear();
+		for (const wait of [...waits]) wait();
+		waits.clear();
 	});
+}
+
+const waits = new Set<() => void>();
+/** Runs `then` now, or as soon as nothing is held down: a drag of a slider is over. */
+export function whenLetGo(then: () => void): () => void {
+	if (pressed.size === 0) {
+		then();
+		return () => undefined;
+	}
+	waits.add(then);
+	return () => waits.delete(then);
 }
 
 function watchPresses(): void {
@@ -161,119 +252,239 @@ function watchPresses(): void {
 /** Nothing is to travel now: less motion is asked for, or something is under a hand. */
 const still = (): boolean => motionReduced() || pressed.size > 0;
 
-// -- one thing --------------------------------------------------------------------
+// -- one thing on the page --------------------------------------------------------------
 
-interface Seen {
-	/** Its transform, whole. */
-	transform: string;
-	opacity: number;
+/** Its box as it is seen, less what it is larger than it looks. */
+function boxOf(el: HTMLElement): Box {
+	const { left, top, right, bottom } = el.getBoundingClientRect();
+	const by = Number(el.dataset.surface) || 0;
+	return { left: left + by, top, right: right - by, bottom };
+}
+const drawn = ({ left, right, top, bottom }: Box): boolean => right > left && bottom > top;
+
+const ownOf = (el: HTMLElement): string => {
+	const { transform } = getComputedStyle(el);
+	return transform === "none" ? "" : transform;
+};
+
+/** How far of its way a run is, as its curve has it. */
+const shareOf = (run: Run): number => run.motion.effect?.getComputedTiming().progress ?? 1;
+
+/** Where it is seen now: on its way, or where it stands. */
+function seenBox(el: HTMLElement): Box {
+	const run = runs.get(el);
+	return run?.track ? between(run.track.from, run.track.to, shareOf(run)) : boxOf(el);
 }
 
-function seenOf(el: HTMLElement): Seen {
-	const { transform, opacity } = getComputedStyle(el);
-	return { transform: transform === "none" ? "" : transform, opacity: Number(opacity) };
+/** Where it stands once nothing moves it: its place in the page as it is laid out now. */
+export function placeOf(el: HTMLElement): Box {
+	const at = boxOf(el);
+	const run = runs.get(el);
+	if (!run?.track || run.gone) return at;
+	const { to } = run.track;
+	const seen = seenBox(el);
+	const [x, y] = run.keep ? [0, 0] : [seen.left - to.left, seen.top - to.top];
+	return {
+		left: at.left - x,
+		top: at.top - y,
+		right: at.right - x,
+		bottom: run.undo ? to.bottom : at.bottom - y,
+	};
 }
 
-/** Its motion stopped, so that it is where it belongs. */
+/** Its motion over, so that it is where it belongs. */
 function stop(el: HTMLElement): void {
 	const run = runs.get(el);
-	if (!run) return;
-	run.motion.onfinish = null;
-	run.motion.cancel();
-	end(run);
+	if (run) end(run);
+}
+
+/** Room round what is shown of a thing, for its shadow. */
+const SHADE = 24;
+
+/**
+ * A track as frames: `natural` is the box the element has by itself. It goes
+ * with its upper left corner, unless it is to keep `still` and be uncovered.
+ * What of it is outside the track's box is cut away, edge by edge. One that is
+ * nowhere cut is moved by the graphics card alone, whatever else the page is
+ * doing; `along` keeps it at the page's own pace, with neighbours that are cut.
+ */
+export function framesOf(
+	{ from, to }: Pick<Track, "from" | "to">,
+	natural: Box,
+	{
+		own = "",
+		keep = false,
+		round = 0,
+		along = false,
+	}: { own?: string; keep?: boolean; round?: number; along?: boolean } = {},
+): Keyframe[] {
+	const ends = [from, to].map((at) => {
+		const [x, y] = keep ? [0, 0] : [at.left - natural.left, at.top - natural.top];
+		return {
+			x,
+			y,
+			cut: [
+				at.top - natural.top - y,
+				natural.right + x - at.right,
+				natural.bottom + y - at.bottom,
+				at.left - natural.left - x,
+			],
+		};
+	});
+	// An edge that is nowhere cut has its shadow the whole way.
+	const cuts = [0, 1, 2, 3].map((i) => ends.some(({ cut }) => cut[i] > 0.75));
+	const px = (n: number) => `${Math.round(n * 100) / 100}px`;
+	const clip = along || cuts.some(Boolean);
+	return ends.map(({ x, y, cut }) => ({
+		transform: x || y || own ? `translate(${px(x)}, ${px(y)}) ${own}`.trim() : "none",
+		...(clip
+			? {
+					clipPath: `inset(${cut.map((by, i) => (cuts[i] ? px(by) : px(-SHADE))).join(" ")}${round ? ` round ${px(round)}` : ""})`,
+				}
+			: {}),
+	}));
+}
+
+interface Play {
+	ms: number;
+	easing: string;
+	group: Set<Run>;
 }
 
 function start(
 	el: HTMLElement,
 	frames: Keyframe[],
-	duration: number,
-	easing: string,
-	gone?: Run["gone"],
+	{ ms, easing, group }: Play,
+	more: Pick<Run, "track" | "keep" | "gone" | "undo"> = {},
 ): void {
-	const motion = el.animate(frames, { duration, easing, fill: gone ? "forwards" : "none" });
-	if (rate !== 1) motion.playbackRate = rate;
-	const run: Run = { el, motion, gone };
+	const motion = el.animate(frames, {
+		duration: ms,
+		easing,
+		fill: more.gone ? "forwards" : "none",
+	});
+	// All that move together are at the same share of their way in every frame.
+	const { currentTime } = document.timeline;
+	if (currentTime !== null) motion.startTime = currentTime;
+	if (speed !== 1) motion.playbackRate = speed;
+	const run: Run = { el, motion, with: group, ...more };
+	group.add(run);
 	runs.set(el, run);
 	motion.onfinish = () => end(run);
 }
 
-/** How far beyond its own size a thing stands before it comes, and how far one of many does. */
-const OUT = 14;
-/** What a thing grows from, of its own size. */
-const SMALL = 0.7;
+const roundOf = (el: HTMLElement): number =>
+	Number.parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
 
-type Box = Pick<DOMRect, "left" | "top" | "width" | "height">;
+// -- what stands about it ----------------------------------------------------------------
 
-/** Where `box` is drawn as it sets out: beside its place, or smaller and about a point. */
-export function away(box: Box, from: From, near = false): string {
-	if (typeof from === "object") {
-		const x = (from.x - (box.left + box.width / 2)) * (1 - SMALL);
-		const y = (from.y - (box.top + box.height / 2)) * (1 - SMALL);
-		return `translate(${Math.round(x)}px, ${Math.round(y)}px) scale(${SMALL})`;
+/**
+ * Where every surface stands that is not one of `mine`, nor in or about one.
+ * What is on its way elsewhere is where it is going, once it is out of the
+ * way: what leaves gives way at once to `tracks`, and so is no hindrance.
+ */
+function standing(mine: readonly HTMLElement[], tracks: readonly Track[]): Box[] {
+	for (const run of [...runs.values()]) {
+		if (!run.gone || !run.track || mine.includes(run.el)) continue;
+		const at = swept(run.track);
+		if (tracks.some((track) => cross(at, swept(track)))) end(run);
 	}
-	const wide = Math.round(near ? OUT : box.width + OUT);
-	const tall = Math.round(near ? OUT : box.height + OUT);
-	const [x, y] = { left: [-wide, 0], right: [wide, 0], top: [0, -tall], bottom: [0, tall] }[from];
-	return `translate(${x}px, ${y}px)`;
+	const out: Box[] = [];
+	for (const el of document.querySelectorAll<HTMLElement>(SURFACES)) {
+		if (mine.some((one) => one === el || one.contains(el) || el.contains(one))) continue;
+		if (el.closest(".motion-gone")) continue;
+		const run = runs.get(el);
+		const at = run?.track ? swept({ from: seenBox(el), to: run.track.to }) : boxOf(el);
+		if (drawn(at) && getComputedStyle(el).visibility !== "hidden") out.push(at);
+	}
+	return out;
 }
 
-const fadeIn = (el: HTMLElement, from: number): void =>
-	start(el, [{ opacity: from }, { opacity: 1 }], MOTION.fade, "linear");
-
-function arrive(el: HTMLElement, box: Box, { from, near, ms }: Way, seen: Seen | null): void {
-	if (still()) return fadeIn(el, seen?.opacity ?? 0);
-	const own = seenOf(el).transform;
-	// Moved over the page, and made small about its own middle, whatever it is moved by already.
-	const [move, ...small] = away(box, from, near).split(/ (?=scale)/);
-	start(
-		el,
-		[
-			{
-				transform: seen ? seen.transform || "none" : [move, own, ...small].join(" ").trim(),
-				opacity: seen?.opacity ?? 0,
-			},
-			// Seen whole well before it has settled.
-			{ opacity: 1, offset: 0.35 },
-			{ transform: own || "none", opacity: 1 },
-		],
-		ms ?? MOTION.usual,
-		COME,
-	);
+/** Those that find their own place beside the rest, as the keys shown do. */
+const placers = new Set<() => void>();
+/**
+ * Has `place` run in each change of place, before anything is measured: what
+ * finds itself room among the others is then out of their way as they come.
+ */
+export function onPlaces(place: () => void): () => void {
+	placers.add(place);
+	return () => placers.delete(place);
 }
 
-/** Of what is on its way out, the one that left by `name`: how it is seen, and it goes. */
-function takeBack(name: string | undefined): Seen | null {
+/** What of its own size a thing over the rest grows from, and a thing in its own place. */
+const SMALL = 0.5;
+const NEARLY = 0.92;
+
+/** Grows out of a point, solid: for what lies over the rest. */
+export function outOf(box: Box, from: From): string {
+	if (typeof from === "string") {
+		const [x, y] = { left: [-8, 0], right: [8, 0], top: [0, -8], bottom: [0, 8] }[from];
+		return `translate(${x}px, ${y}px) scale(0.96)`;
+	}
+	const x = (from.x - (box.left + box.right) / 2) * (1 - SMALL);
+	const y = (from.y - (box.top + box.bottom) / 2) * (1 - SMALL);
+	return `translate(${Math.round(x)}px, ${Math.round(y)}px) scale(${SMALL})`;
+}
+
+/** Which ways there are for a thing by itself, the best first: out of its edge, or opened from it. */
+const waysFrom = (box: Box, edge: Edge): { far: Box; keep: boolean }[] => [
+	{ far: outside(box, edge), keep: false },
+	{ far: shutAt(box, edge), keep: true },
+];
+
+/** Of what is on its way out, the one that left by `name`: where it is seen, and it goes. */
+function takeBack(name: string | undefined): Box | null {
 	const run = name ? [...runs.values()].find((one) => one.gone?.name === name) : undefined;
 	if (!run) return null;
-	const seen = seenOf(run.el);
-	stop(run.el);
-	return seen;
+	const at = seenBox(run.el);
+	end(run);
+	return at;
 }
 
 /** Brings in what is in the page already. By the name it left by, it turns round where it is. */
-export function come(el: HTMLElement, way: Way, name?: string): void {
-	const seen = takeBack(name) ?? (runs.has(el) ? seenOf(el) : null);
+export function come(el: HTMLElement, { from, over, ms = MOTION.usual }: Way, name?: string): void {
+	const seen = takeBack(name) ?? (runs.get(el)?.track ? seenBox(el) : null);
 	stop(el);
-	arrive(el, el.getBoundingClientRect(), way, seen);
+	if (!over) for (const place of placers) place();
+	if (still()) return;
+	const box = boxOf(el);
+	const play: Play = { ms, easing: COME, group: new Set() };
+	if (over || typeof from !== "string") {
+		const own = ownOf(el);
+		start(
+			el,
+			[{ transform: `${outOf(box, from)} ${own}`.trim() }, { transform: own || "none" }],
+			play,
+		);
+		return;
+	}
+	for (const { far, keep } of waysFrom(box, from)) {
+		const track: Track = { from: far, to: box, is: "new" };
+		if (settled([track], standing([el], [track])).size === 0) continue;
+		// Turned round, from where it was; if that is not on this way, from the start of it.
+		const on = seen && keep === inside(seen, box) ? { ...track, from: seen } : track;
+		start(el, framesOf(on, box, { own: ownOf(el), keep, round: roundOf(el) }), play, {
+			track: on,
+			keep,
+		});
+		return;
+	}
 }
+
+const inside = (a: Box, b: Box): boolean =>
+	a.left >= b.left - 1 && a.top >= b.top - 1 && a.right <= b.right + 1 && a.bottom <= b.bottom + 1;
 
 /** What is needed of a thing before it is taken out of the page, for it to be seen going. */
 export interface Leaving {
 	el: HTMLElement;
+	/** Where it is seen. */
 	box: Box;
 	/** All it stands in, the nearest first. */
 	within: readonly HTMLElement[];
-	seen: Seen | null;
 }
 export function leaving(el: HTMLElement): Leaving {
 	const within: HTMLElement[] = [];
 	for (let at = el.parentElement; at; at = at.parentElement) within.push(at);
-	return {
-		el,
-		box: el.getBoundingClientRect(),
-		within,
-		seen: runs.has(el) ? seenOf(el) : null,
-	};
+	return { el, box: seenBox(el), within };
 }
 
 /**
@@ -283,67 +494,68 @@ export function leaving(el: HTMLElement): Leaving {
  *
  * It stands in empty likenesses of what it stood in, for the styles it has
  * from them, and beside the real ones, so that they count no more children.
- * What stood in the same one shares its likeness: `likes`, by the real one.
  */
-function putBack(
-	{ el, box, within }: Leaving,
-	likes = new Map<HTMLElement, HTMLElement>(),
-): boolean {
-	if (el.isConnected || box.width === 0) return false;
-	stop(el);
+function putBack({ el, box, within }: Leaving, size: { width: number; height: number }): boolean {
+	if (el.isConnected || !drawn(box)) return false;
 	const near = within.findIndex((one) => one.isConnected);
 	const home = within[near]?.parentElement;
 	if (!home) return false;
-	const shared = likes.get(within[0]);
 	let all: HTMLElement = el;
-	for (const one of shared ? [] : within.slice(0, near + 1)) {
+	for (const one of within.slice(0, near + 1)) {
 		const like = one.cloneNode(false) as HTMLElement;
 		like.removeAttribute("id");
 		like.style.cssText = "display: contents !important";
 		like.append(all);
 		all = like;
 	}
+	// From this first frame on it takes no press, nor does anything in it.
+	all.inert = true;
+	all.classList.add("motion-gone");
+	all.setAttribute("aria-hidden", "true");
 	Object.assign(el.style, {
 		position: "fixed",
 		inset: "0 auto auto 0",
-		width: `${box.width}px`,
-		height: `${box.height}px`,
+		width: `${size.width}px`,
+		height: `${size.height}px`,
 		margin: "0",
 		boxSizing: "border-box",
 		transform: "none",
 	});
-	if (shared) shared.append(el);
-	else {
-		// From this first frame on it takes no press, nor does anything in it.
-		all.inert = true;
-		all.classList.add("motion-gone");
-		all.setAttribute("aria-hidden", "true");
-		likes.set(within[0], el.parentElement!);
-		home.append(all);
-	}
+	home.append(all);
 	return true;
 }
 
+const sizeOf = ({ left, top, right, bottom }: Box) => ({
+	width: right - left,
+	height: bottom - top,
+});
+
 /** `at`: where it stands now that it is put back; fixed to the page, or to what about it is moved. */
-function sendOff({ el, box, seen }: Leaving, at: Box, way: Way, name?: string) {
+function standAt({ el, box }: Leaving, at: Box): void {
+	const by = Number(el.dataset.surface) || 0;
+	el.style.width = `${box.right - box.left + by * 2}px`;
 	el.style.left = `${box.left - at.left}px`;
 	el.style.top = `${box.top - at.top}px`;
-	start(
-		el,
-		[
-			{ transform: "none", opacity: seen?.opacity ?? 1 },
-			{ transform: way.near ? "none" : away(box, way.from), opacity: 0 },
-		],
-		way.ms ?? (way.near ? GIVES_WAY : MOTION.leave),
-		GO,
-		{ name },
-	);
 }
 
 /** Sends off what was `leaving`, once it is out of the page: `from` is where it goes to. */
-export function go(what: Leaving, way: Way, name?: string): void {
-	if (still()) return stop(what.el);
-	if (putBack(what)) sendOff(what, what.el.getBoundingClientRect(), way, name);
+export function go(what: Leaving, { from, over, ms = MOTION.leave }: Way, name?: string): void {
+	const { el, box } = what;
+	stop(el);
+	if (still()) return;
+	const play: Play = { ms, easing: GO, group: new Set() };
+	const send = (frames: () => Keyframe[], track?: Track) => {
+		if (!putBack(what, sizeOf(box))) return;
+		standAt(what, boxOf(el));
+		start(el, frames(), play, { track, gone: { name } });
+	};
+	if (over || typeof from !== "string")
+		return send(() => [{ transform: "none" }, { transform: outOf(box, from) }]);
+	for (const { far, keep } of waysFrom(box, from)) {
+		const track: Track = { from: box, to: far, is: "gone" };
+		if (settled([track], standing([el], [])).size === 0) continue;
+		return send(() => framesOf(track, box, { keep, round: roundOf(el) }), track);
+	}
 }
 
 // -- several, that change place ------------------------------------------------------
@@ -353,80 +565,395 @@ export const knownAs = (el: HTMLElement): string =>
 	el.dataset.card ?? el.dataset.name ?? el.getAttribute("aria-label") ?? el.textContent ?? "";
 
 export interface Moving {
-	/** Which edge each comes from and goes to; from under its place, unless said. */
-	edge?: (el: HTMLElement) => From;
-	/** All of its own size, and not a little way: panels. */
-	whole?: boolean;
 	/** What each is known by. */
 	by?: (el: HTMLElement) => string;
+	/**
+	 * Which of them stand under one another in what they are in, and push: one
+	 * that comes opens between the others, and one that goes shuts.
+	 */
+	stacked?: string;
+	/** Where a whole column of them comes from, and goes to. */
+	edge?: (el: HTMLElement) => Edge;
+	/** What of a stacked one is hidden as it is folded, and shown until it is. */
+	keeps?: string;
+	/** They are what stands on `root`, one solid surface, and none of them is one itself: tiles of a bar. */
+	onOne?: boolean;
 }
 
 /** Less than this is no change of place, in pixels; and more than this is far. */
 const STILL = 1.5;
 const FAR = 320;
 
+interface Was extends Leaving {
+	/** The column it stands in. */
+	column: Element | null;
+	/** What of it is shown that folding hides, and how. */
+	shown: { el: HTMLElement; display: string }[];
+	stacked: boolean;
+	edge: Edge;
+}
+
 /**
  * Call before a change, make it, and call what this answers with. What is
  * there both times goes from where it was seen to where it is; what is new
- * comes in, and what is there no more goes. `of`: which of what is in `root`;
- * without it, `root` itself. The page is laid out once for all of them.
+ * comes in, and what is there no more goes, if it can be done with nothing
+ * lying over another. `of`: which of what is in `root`; without it, `root`
+ * itself.
  */
 export function before(
 	root: HTMLElement | null,
 	of?: string,
-	{ edge = () => "bottom", whole, by = knownAs }: Moving = {},
+	{ by = knownAs, stacked, edge = () => "bottom", keeps, onOne }: Moving = {},
 ): () => void {
 	// With less motion asked for, nothing is even read.
 	if (!root || motionReduced()) return settleMotion;
 	const all = (): HTMLElement[] =>
-		of
-			? [...root.querySelectorAll<HTMLElement>(of)].filter((el) => !el.closest(".motion-gone"))
-			: [root];
-	const were = new Map(all().map((el) => [by(el), { ...leaving(el), from: edge(el) }]));
+		(of ? [...root.querySelectorAll<HTMLElement>(of)] : [root]).filter(
+			(el) => !el.closest(".motion-gone"),
+		);
+	const ground = onOne ? boxOf(root) : null;
+	const were = new Map<string, Was>();
+	for (const el of all()) {
+		const what = leaving(el);
+		if (!drawn(what.box)) continue;
+		const isStacked = stacked !== undefined && el.matches(stacked);
+		were.set(by(el), {
+			...what,
+			column: el.parentElement,
+			stacked: isStacked,
+			edge: isStacked ? edge(el) : "bottom",
+			shown:
+				isStacked && keeps
+					? [...el.querySelectorAll<HTMLElement>(keeps)].flatMap((one) => {
+							const { display } = getComputedStyle(one);
+							return display === "none" ? [] : [{ el: one, display }];
+						})
+					: [],
+		});
+	}
 	return () => {
 		const now = all();
-		// Each where it belongs, before any is read; and what goes put back among them.
 		for (const el of now) stop(el);
+		for (const { el } of were.values()) stop(el);
+		for (const place of placers) place();
 		if (still()) return;
-		const here = new Set(now.map(by));
-		const likes = new Map<HTMLElement, HTMLElement>();
-		const going = [...were].filter(([key, was]) => !here.has(key) && putBack(was, likes));
-		const places = now.map((el) => ({ el, key: by(el), box: el.getBoundingClientRect() }));
-		const stood = going.map(([, was]) => was.el.getBoundingClientRect());
-
-		going.forEach(([key, was], i) => {
-			sendOff(was, stood[i], { from: was.from, near: !whole }, key);
-		});
-		for (const { el, key, box } of places) {
-			if (box.width === 0) continue;
-			const was = were.get(key);
-			if (!was || was.box.width === 0) {
-				arrive(el, box, { from: edge(el), near: !whole }, takeBack(key));
-				continue;
-			}
-			glide(el, was, box);
-		}
+		const here = new Map(now.map((el) => [by(el), el] as const));
+		if (ground) return tilesMove(root, ground, were, here);
+		surfacesMove(were, here, stacked, edge);
 	};
 }
 
-/** From where it was seen to where it is. */
-function glide(el: HTMLElement, { box: was, seen }: Leaving, box: Box): void {
-	const x = was.left - box.left;
-	const y = was.top - box.top;
-	const dim = seen !== null && seen.opacity < 0.99;
-	const far = Math.hypot(x, y);
-	if (far < STILL && !dim) return;
-	const own = seenOf(el).transform;
-	start(
+/** What stands on one surface: what was there goes to its new place on it, and what is new comes to be seen. */
+function tilesMove(
+	root: HTMLElement,
+	ground: Box,
+	were: ReadonlyMap<string, Was>,
+	here: ReadonlyMap<string, HTMLElement>,
+): void {
+	const play: Play = { ms: MOTION.usual, easing: COME, group: new Set() };
+	const at = boxOf(root);
+	const places = [...here].map(([key, el]) => ({
 		el,
-		[
-			{
-				transform: `translate(${x}px, ${y}px) ${own}`.trim(),
-				...(dim ? { opacity: seen.opacity } : {}),
-			},
-			{ transform: own || "none", ...(dim ? { opacity: 1 } : {}) },
-		],
-		far > FAR ? MOTION.far : MOTION.usual,
-		COME,
+		was: were.get(key),
+		box: boxOf(el),
+		own: ownOf(el),
+	}));
+	for (const { el, was, box, own } of places) {
+		if (!drawn(box)) continue;
+		if (!was) {
+			start(el, [{ opacity: 0 }, { opacity: 1 }], { ...play, ms: MOTION.leave, easing: "linear" });
+			continue;
+		}
+		const x = was.box.left - ground.left - (box.left - at.left);
+		const y = was.box.top - ground.top - (box.top - at.top);
+		if (Math.hypot(x, y) < STILL) continue;
+		start(
+			el,
+			[{ transform: `translate(${x}px, ${y}px) ${own}`.trim() }, { transform: own || "none" }],
+			play,
+		);
+	}
+}
+
+interface Going extends Track {
+	el: HTMLElement;
+	was?: Was;
+	/** One by itself, that grows where it stands. */
+	grows?: boolean;
+	/** It keeps still, and is uncovered. */
+	keep?: boolean;
+	/** It stands in a column, whose others it pushes. */
+	column?: boolean;
+	key: string;
+}
+
+function surfacesMove(
+	were: ReadonlyMap<string, Was>,
+	here: ReadonlyMap<string, HTMLElement>,
+	stacked: string | undefined,
+	edge: (el: HTMLElement) => Edge,
+): void {
+	const now = new Map([...here].map(([key, el]) => [key, { el, box: boxOf(el) }] as const));
+	for (const [key, { box }] of now) if (!drawn(box)) now.delete(key);
+	const tracks: Going[] = [];
+	const columns = new Map<Element, string[]>();
+	const into = (column: Element | null, key: string, after?: string) => {
+		if (!column) return;
+		const keys = columns.get(column) ?? [];
+		columns.set(column, keys);
+		if (keys.includes(key)) return;
+		keys.splice(after === undefined ? 0 : keys.indexOf(after) + 1, 0, key);
+	};
+	for (const [key, { el, box }] of now) {
+		const was = were.get(key);
+		if (stacked !== undefined && el.matches(stacked) && (!was || was.column === el.parentElement)) {
+			const keys = columns.get(el.parentElement!) ?? [];
+			into(el.parentElement, key, keys.at(-1));
+		} else if (was) {
+			// Only as large as it is now: a thing that is smaller is so at once.
+			const { width, height } = sizeOf(box);
+			const { left, top, right, bottom } = was.box;
+			tracks.push({
+				key,
+				el,
+				was,
+				is: "moved",
+				from: {
+					left,
+					top,
+					right: Math.min(right, left + width),
+					bottom: Math.min(bottom, top + height),
+				},
+				to: box,
+			});
+		} else tracks.push({ key, el, is: "new", from: box, to: box, grows: true });
+	}
+	// What has gone stands where it stood among the others: after the one it was after.
+	const last = new Map<Element, string>();
+	for (const [key, was] of were) {
+		if (!was.stacked || !was.column) continue;
+		if (!now.has(key)) into(was.column, key, last.get(was.column));
+		last.set(was.column, key);
+	}
+	for (const [, keys] of columns) {
+		const first = now.get(keys[0])?.el;
+		const column = keys.map((key) => ({ key, was: were.get(key)?.box, now: now.get(key)?.box }));
+		const side = were.get(keys[0])?.edge ?? (first ? edge(first) : "bottom");
+		stack(column, side).forEach((track, i) => {
+			const { key } = column[i];
+			tracks.push({
+				...track,
+				key,
+				el: now.get(key)?.el ?? were.get(key)!.el,
+				was: were.get(key),
+				column: true,
+			});
+		});
+	}
+	setOff(tracks);
+}
+
+/**
+ * Sends each to its place, as far as none of them comes to lie over another or
+ * over what stands. One that would, on its way, is not seen to go: it opens
+ * where it is now, or is there at once.
+ */
+function setOff(tracks: readonly Going[]): void {
+	const going = tracks.filter(({ from, to, grows }) => grows || farthest(from, to) >= STILL);
+	const others = standing(
+		tracks.map(({ el }) => el),
+		going,
 	);
+	const may = settled(going, others);
+	for (const one of going) {
+		if (may.has(one) || one.is !== "moved") continue;
+		const { from, to } = one;
+		const across = Math.abs(to.left - from.left) >= Math.abs(to.top - from.top);
+		const edge: Edge = across
+			? to.left > from.left
+				? "right"
+				: "left"
+			: to.top > from.top
+				? "bottom"
+				: "top";
+		// From the side it was going to: what it went round is on the other.
+		const opens: Going = { ...one, is: "new", from: shutAt(to, edge), was: undefined, keep: true };
+		const all = [...may, opens];
+		const stay = going.filter((it) => it !== one && !may.has(it) && it.is !== "gone");
+		if (settled(all, [...others, ...stay.map(({ to }) => to)]).size === all.length) may.add(opens);
+	}
+
+	const back = [...may].filter(
+		({ is, was }) => is === "gone" && was && putBack(was, sizeOf(was.box)),
+	);
+	const stood = back.map(({ el }) => boxOf(el));
+	back.forEach(({ was }, i) => {
+		standAt(was!, stood[i]);
+	});
+	const far = Math.max(0, ...[...may].map(({ from, to }) => farthest(from, to)));
+	const play: Play = {
+		ms: far > FAR ? MOTION.far : MOTION.usual,
+		easing: COME,
+		group: new Set(),
+	};
+	// All that is read is read before the first of them moves, which would have it worked out anew each time.
+	const looks = new Map([...may].map(({ el }) => [el, { own: ownOf(el), round: roundOf(el) }]));
+	const pushes = [...may].some(
+		({ from, to, column }) =>
+			column && Math.abs(from.bottom - from.top - (to.bottom - to.top)) > STILL,
+	);
+	for (const one of may) {
+		const { el, from, to, is, was, key, keep, column } = one;
+		const { own, round } = looks.get(el)!;
+		const along = pushes && column;
+		if (is === "gone") {
+			if (!el.isConnected) continue;
+			start(el, framesOf(one, was!.box, { round, along }), play, {
+				track: { from, to, is },
+				gone: { name: key },
+			});
+			continue;
+		}
+		if (one.grows) {
+			start(
+				el,
+				[
+					{ transform: `scale(${NEARLY}) ${own}`.trim(), opacity: 0 },
+					{ transform: own || "none", opacity: 1 },
+				],
+				{ ...play, ms: MOTION.quick },
+			);
+			continue;
+		}
+		// Folding, it is as tall as it was until its lower edge has come up, and what was in it is seen till then.
+		const tall = column && was ? from.bottom - from.top - (to.bottom - to.top) : 0;
+		const undo = was && tall > STILL ? standTall(el, was, tall) : undefined;
+		const natural = undo ? { ...to, bottom: to.bottom + tall } : to;
+		start(el, framesOf(one, natural, { own, keep, round, along }), play, {
+			track: { from, to, is },
+			keep,
+			undo,
+		});
+	}
+}
+
+/**
+ * For one who sets places and knows them all already: `el` was seen at `from`
+ * and is now at `to`, boxes of the page. As `before`, with nothing read twice.
+ */
+export function travel(moves: readonly { el: HTMLElement; from: Box; to: Box }[]): void {
+	// One that is on its way goes on from where it is seen.
+	const all = moves.map(({ el, from, to }) => ({
+		el,
+		from: runs.get(el)?.track ? seenBox(el) : from,
+		to,
+	}));
+	for (const { el } of all) stop(el);
+	if (still()) return;
+	setOff(all.map((one) => ({ ...one, is: "moved" as const, key: knownAs(one.el) })));
+}
+
+const farthest = (a: Box, b: Box): number =>
+	Math.max(
+		Math.abs(a.left - b.left),
+		Math.abs(a.top - b.top),
+		Math.abs(a.right - b.right),
+		Math.abs(a.bottom - b.bottom),
+	);
+
+/** Makes `el` taller by `by`, and takes up no more room for it; answers with what puts it back. */
+function standTall(el: HTMLElement, { shown, box }: Was, by: number): () => void {
+	const kept = el.getAttribute("style");
+	el.style.setProperty("height", `${box.bottom - box.top}px`, "important");
+	el.style.setProperty("max-height", "none", "important");
+	el.style.setProperty("flex", "none", "important");
+	el.style.setProperty("margin-bottom", `${-by}px`, "important");
+	const were = shown.map((one) => [one.el, one.el.getAttribute("style")] as const);
+	for (const one of shown) one.el.style.setProperty("display", one.display, "important");
+	const back = (one: HTMLElement, style: string | null) =>
+		style === null ? one.removeAttribute("style") : one.setAttribute("style", style);
+	return () => {
+		back(el, kept);
+		for (const [one, style] of were) back(one, style);
+	};
+}
+
+// -- a flower, that opens about its middle ----------------------------------------------
+
+export interface Flower {
+	/** What it is all in: its middle is the middle of each petal's own box. */
+	root: HTMLElement;
+	petals: readonly HTMLElement[];
+	middle: HTMLElement;
+	/** Their words, which come once there is room to read them. */
+	words: readonly HTMLElement[];
+	/** The middle's size as a share of the room the open petals leave for it. */
+	fills: number;
+}
+
+/** How large the petals are as they set out, of their own size. */
+export const BUD = 0.24;
+
+/**
+ * How the petals and the middle grow. All petals are made larger about the one
+ * middle, so each stays in its own slice of the circle, with the same share of
+ * a gap to the next. The middle is as large as the room they leave it, until
+ * it is of its own size: so it opens first, and nothing ever lies over it.
+ */
+export function bloomFrames(fills: number, own = ""): { petal: Keyframe[]; middle: Keyframe[] } {
+	const scaled = (by: number, of = "") => ({ transform: `${of} scale(${by})`.trim() });
+	const full = Math.min(1, Math.max(0, (fills - BUD) / (1 - BUD)));
+	return {
+		petal: [scaled(BUD), scaled(1)],
+		middle: [
+			scaled(Math.min(1, BUD / fills), own),
+			...(full > 0 ? [{ ...scaled(1, own), offset: full }] : []),
+			scaled(1, own),
+		],
+	};
+}
+
+/** Opens it, all at once. Not even a pen that is down waits for it: it opens about the pen, not under it. */
+export function bloom({ petals, middle, words, fills }: Flower): void {
+	for (const el of [...petals, middle, ...words]) stop(el);
+	if (motionReduced()) return;
+	const play: Play = { ms: MOTION.usual, easing: COME, group: new Set() };
+	const frames = bloomFrames(fills, ownOf(middle));
+	for (const petal of petals) start(petal, frames.petal, play);
+	start(middle, frames.middle, play);
+	const read = [{ opacity: 0 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }];
+	for (const word of words) start(word, read, { ...play, easing: "linear" });
+}
+
+/** The one chosen stays for as long as this once the rest have gone. */
+const BREATH = 110;
+
+/**
+ * Shuts it once it is out of the page: back into its middle, or where one was
+ * `chosen`, all but that one gone at once, and that one a moment after.
+ */
+export function wilt(what: Leaving, { root, petals, middle, fills }: Flower, chosen = -1): void {
+	for (const el of [root, ...petals, middle]) stop(el);
+	if (motionReduced() || !putBack(what, sizeOf(what.box))) return;
+	standAt(what, boxOf(root));
+	const play: Play = {
+		ms: chosen < 0 ? MOTION.leave : BREATH,
+		easing: chosen < 0 ? GO : "linear",
+		group: new Set(),
+	};
+	// The whole of it is what goes: it stands as it is, for as long as they take.
+	start(root, [{ transform: "none" }, { transform: "none" }], play, { gone: {} });
+	if (chosen >= 0) {
+		for (const [i, el] of [...petals, middle].entries())
+			if (i !== chosen) el.style.visibility = "hidden";
+		return;
+	}
+	const frames = bloomFrames(fills, ownOf(middle));
+	const back = (all: Keyframe[]) =>
+		[...all].reverse().map((one) => ({
+			...one,
+			...(typeof one.offset === "number" ? { offset: 1 - one.offset } : {}),
+		}));
+	for (const petal of petals) start(petal, back(frames.petal), play);
+	start(middle, back(frames.middle), play);
 }

@@ -18,7 +18,7 @@
  * round it first, and only what is under the pen by its points.
  */
 
-import { onPlaceSteps, stepsMadeBy } from "../../../../app/placeHistory.js";
+import { onPlaceSteps, partsMadeBy, stepsMadeBy } from "../../../../app/placeHistory.js";
 import { stepTime } from "../../../../app/stepOrder.js";
 import {
 	alongSketch,
@@ -40,6 +40,7 @@ import { isLine } from "./brushHand.js";
 import type { LineEnd } from "./lineEnds.js";
 import type { Sculpture } from "./sculpture.js";
 import { cross, dot, sub, unit, type V3 } from "./strokes.js";
+import { type Points, setUses, usesOf, usesOfAll } from "./usedBy.js";
 
 /** How near counts, in pixels: for a pen or a mouse, and for a finger, which hides what it is on. */
 const NEAR = { pen: 15, finger: 26 };
@@ -124,10 +125,18 @@ export class SketchFollow {
 	private key = "";
 	private byKey = false;
 	private readonly since = stepTime();
-	/** What was used on this visit. */
-	private readonly fresh = new Set<Float64Array>();
 
-	constructor(private readonly host: FollowHost) {}
+	constructor(
+		private readonly host: FollowHost,
+		private readonly sculpture: Sculpture,
+	) {
+		sculpture.wentTo = (was, now) => {
+			const book = host.book();
+			const there = usesOfAll(now);
+			book?.use(without(usesOfAll(was), there), false);
+			book?.use(there, true);
+		};
+	}
 
 	set(on: boolean): void {
 		this.on = on;
@@ -348,38 +357,19 @@ export class SketchFollow {
 
 	// -- what goes with what was made ----------------------------------------------------------
 
-	/** Something was made along `all`, as the last step of `sculpture`: their sketch is used, and goes with that step. */
-	used(all: readonly Lit[], sculpture: Sculpture): void {
-		const book = this.host.book();
-		const points = new Set(
-			all.flatMap(({ line, details }) =>
-				[line, ...details].flatMap((one) => (one.used ? [] : one.points)),
-			),
-		);
-		if (!book || points.size === 0) return;
-		for (const one of points) this.fresh.add(one);
-		book.use(points, true);
-		sculpture.goesWith((on) => book.use(points, on));
+	/** `f` was made along `lit`: the sketch there is used for as long as it stands, and an Undo takes back both. */
+	used(f: FlowShape, { line, details }: Lit): void {
+		const points = new Set([line, ...details].map((one) => one.points));
+		setUses(f, points);
+		this.host.book()?.use(points, true);
 	}
 
-	/** The shapes were put in the place as `id`: from then on the sketch goes with that step of the place, wherever it is undone. */
-	put(id: string, sculpture: Sculpture): void {
+	/** `shapes` were put in the place as `id`: from then on the sketch goes with that step of the place, wherever it is undone. */
+	put(id: string, shapes: readonly FlowShape[]): void {
 		const book = this.host.book();
-		if (!book || this.fresh.size === 0) return;
-		const points = new Set(
-			this.sketchLines(book).flatMap(({ points, used }) =>
-				used && this.fresh.has(points) ? [points] : [],
-			),
-		);
-		this.fresh.clear();
-		if (points.size === 0) return;
-		// Undone in Sculpt, they are shapes in hand again: the sketch stays used.
-		sculpture.goesWith(() => book.use(points, true));
+		if (!book || !shapes.some(usesOf)) return;
 		hear();
-		puts.set(id, { book, points, sculpture, on: true });
-	}
-	private sketchLines({ sketch }: SketchBook): SketchLine[] {
-		return sketch.pages.flatMap(({ layers }) => layers.flatMap(({ lines }) => lines));
+		puts.set(id, { book, shapes, sculpture: this.sculpture, there: shapes.length });
 	}
 
 	/** When the sketch's own step was done, or undone, that `which` would take; -1 for one from before this visit, or none. */
@@ -389,10 +379,13 @@ export class SketchFollow {
 	}
 }
 
-/** What is in the place along sketched lines, by the step that put it there. */
+const without = (all: Points, some: Points): Set<Float64Array> =>
+	new Set([...all].filter((one) => !some.has(one)));
+
+/** What was put in the place along sketched lines, by the step that did it, and how many of its shapes stand there: they are undone one by one, the last first. */
 const puts = new Map<
 	string,
-	{ book: SketchBook; points: ReadonlySet<Float64Array>; sculpture: Sculpture; on: boolean }
+	{ book: SketchBook; shapes: readonly FlowShape[]; sculpture: Sculpture; there: number }
 >();
 let hears = false;
 function hear(): void {
@@ -400,15 +393,17 @@ function hear(): void {
 	hears = true;
 	onPlaceSteps(() => {
 		for (const [id, one] of puts) {
+			const { sculpture, book, shapes } = one;
 			const now = stepsMadeBy(id);
 			if (!now) continue;
-			const on = now === "undo";
-			if (on === one.on) continue;
-			const { sculpture, book, points } = one;
-			one.on = on;
+			const there = partsMadeBy(id)?.there ?? (now === "undo" ? shapes.length : 0);
+			if (there === one.there) continue;
+			one.there = there;
 			// Taken back in Sculpt: the shapes are in hand, and what is done to them says the rest.
-			if (!on && sculpture.placed !== id && sculpture.puts.has(id)) continue;
-			book.use(points, on);
+			if (sculpture.placed !== id && sculpture.puts.has(id)) continue;
+			const stand = usesOfAll(shapes.slice(0, there));
+			book.use(without(usesOfAll(shapes), stand), false);
+			book.use(stand, true);
 		}
 	});
 }

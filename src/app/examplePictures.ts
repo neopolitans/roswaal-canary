@@ -3,10 +3,10 @@
 const at = (file: URL) => file.href;
 
 export const EXAMPLE_PICTURES: Record<string, string[]> = {
-	"quiet-temple": [
-		at(new URL("./examples/quiet-temple.jpg", import.meta.url)),
-		at(new URL("./examples/quiet-temple-oil.jpg", import.meta.url)),
-		at(new URL("./examples/quiet-temple-rain.jpg", import.meta.url)),
+	"quiet-shrine": [
+		at(new URL("./examples/quiet-shrine.jpg", import.meta.url)),
+		at(new URL("./examples/quiet-shrine-oil.jpg", import.meta.url)),
+		at(new URL("./examples/quiet-shrine-rain.jpg", import.meta.url)),
 	],
 	// Not offered any more: the tile of a project that was started from it.
 	"cliffside-haven": [at(new URL("./examples/cliffside-haven.jpg", import.meta.url))],

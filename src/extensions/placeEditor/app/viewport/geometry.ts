@@ -159,6 +159,27 @@ export function rayHit(
 	return { id: found.id, t: best, normal: n.map((v) => v / len) };
 }
 
+/**
+ * What a press takes hold of: the part a ray meets, or, where the view has
+ * said which it is that is `seen` there (-1 for none), that one, and where the
+ * ray meets it. The two differ where parts meet or lie in each other, and for
+ * a mesh, which to a ray is its box.
+ */
+export function partUnder(
+	scene: PlaceScene,
+	o: number[],
+	d: number[],
+	seen?: number,
+): Pick<RayHit, "id" | "t"> | null {
+	if (seen === undefined) return rayHit(scene, o, d);
+	if (seen < 0) return null;
+	const own = rayHit(scene, o, d, (id) => id !== seen);
+	if (own) return own;
+	// By the edge of its pixel: as far off as what is beside it.
+	const by = rayHit(scene, o, d);
+	return by && { id: seen, t: by.t };
+}
+
 /** Whether anything in the place gives light of its own -- Neon, CrackedLava -- for the glow. */
 /**
  * Whether any part's material has grain or a pattern: a place of Plastic and

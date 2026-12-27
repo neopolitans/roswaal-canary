@@ -82,7 +82,7 @@ export function alongSketch(
 }
 
 /** As many as were drawn, where that is about as many as the brush would hang: of so few or so many times that it is only an idea of them. */
-const ABOUT = [0.45, 2.2] as const;
+const ABOUT = [0.45, 1.7] as const;
 /** The widest gap between two tips, of one's own length. */
 const WIDEST = 8;
 

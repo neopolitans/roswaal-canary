@@ -30,8 +30,9 @@ import {
 	type PlaceStep,
 	placeNext,
 	placeStepStands,
+	redoMadeBy,
 	stepPlace,
-	stepsMadeBy,
+	undoMadeBy,
 } from "../../../../app/placeHistory.js";
 import { type IsolateAsked, setIsolator, takeIsolateAsked } from "../../../../app/placeIsolate.js";
 import { placeRenamer } from "../../../../app/placeRename.js";
@@ -201,7 +202,7 @@ import {
 import { withSequence } from "./effects.js";
 import { type Box, boxesTogether, fitDistance } from "./fitBox.js";
 import { FRAME_RUN, FrameHistory, frameInterval, gpuTotal } from "./frameGraph.js";
-import { rayHit, rayPick, sceneGlows } from "./geometry.js";
+import { partUnder, rayHit, rayPick, sceneGlows } from "./geometry.js";
 import { gizmoCell, Lines, lightGizmoLines } from "./gizmos.js";
 import {
 	alongAxis,
@@ -546,7 +547,8 @@ import { shaderFingerprint, WebGpuView } from "./webgpu.js";
 
 export { TOOLS, type Tool } from "./tools.js";
 
-import { GesturePinch, wheelScroll, zoomThrough, zoomTowards } from "./tools.js";
+import { GesturePinch, wheelScroll, zoomThrough } from "./tools.js";
+import { STOPS, ZoomOn } from "./zoomOn.js";
 
 /** What the bar and Properties show, for React. */
 export interface ViewportState {
@@ -3091,6 +3093,8 @@ export class ViewportController {
 	 * else the part under it -- everything picked when that is picked, else
 	 * what a click there picks. Null with editing off, or nothing to drag.
 	 * `onlyPicked` leaves alone what is not picked: a finger orbits over it.
+	 * `seen`: the part the view says is there, -1 for none, as a tap is told
+	 * (`pickId`); left out, a ray says, which cannot tell two that meet there.
 	 */
 	private gripAt(
 		x: number,
@@ -3098,6 +3102,7 @@ export class ViewportController {
 		box: DOMRect,
 		reach: Reach,
 		onlyPicked: boolean,
+		seen?: number,
 	): Grip | null {
 		if (!this.state.editable || !this.mover || !this.place?.stamp || !picks(this.state.tool))
 			return null;
@@ -3106,7 +3111,7 @@ export class ViewportController {
 		const d = this.rayAt(x, y, box);
 		const pivot = this.pivotGrip(x, y, box);
 		if (pivot) return { items: [pivot.index], grab: pivot.at, byPivot: true };
-		const hit = rayHit(this.place, eye, d);
+		const hit = partUnder(this.place, eye, d, seen);
 		// A Locked part stays put, as in Studio: the press draws a box over it instead.
 		if (!hit || this.place.locked?.includes(hit.id)) return null;
 		const target = this.clickTarget(hit.id, reach);
@@ -4233,7 +4238,7 @@ export class ViewportController {
 		sayAtHand({ words });
 		showToast({
 			title: count === 1 ? "The shape is in the place" : `${count} shapes are in the place`,
-			detail: "Undo takes it back.",
+			detail: count === 1 ? "Undo takes it back." : "Undo takes back the last one.",
 			icon: "shapes",
 			tone: "ok",
 			// That one, and not a change made since.
@@ -4327,16 +4332,8 @@ export class ViewportController {
 					this.treeWanted?.();
 				return true;
 			},
-			unmake: (id) => {
-				if (placeNext("undo")?.by === id) stepPlace("undo");
-				else if (stepsMadeBy(id) === "undo") return false;
-				return true;
-			},
-			remake: (id) => {
-				if (placeNext("redo")?.by !== id) return false;
-				stepPlace("redo");
-				return true;
-			},
+			unmake: undoMadeBy,
+			remake: redoMadeBy,
 			place: { next: placeNext, step: stepPlace },
 			settled: () => this.alone && this.giveGrid(),
 			over: (drawn) => {
@@ -5583,33 +5580,32 @@ export class ViewportController {
 
 	/**
 	 * Zooms by `factor` towards what is at `x`, `y` of the canvas, which stays
-	 * where it is in the picture. `begins`: a new zoom, whose way ahead is found:
-	 * to the part there, else as far off as what is looked at.
+	 * where it is in the picture, and stops before it: see zoomOn.ts. `begins`:
+	 * a new zoom, whose way ahead is found: to the part or the ground there,
+	 * else as far off as what is looked at.
 	 */
 	private zoomTo(factor: number, x: number, y: number, begins: boolean): void {
 		const box = this.canvas?.getBoundingClientRect();
 		if (!box || !this.place) return this.zoom(factor);
 		const eye = this.eye();
 		const back = this.back();
-		if (begins || !this.zoomedOn) {
+		if (begins || !this.zooming) {
 			const ray = this.rayAt(x, y, box);
-			const hit = rayHit(this.place, eye, ray);
+			const part = rayHit(this.place, eye, ray);
+			const met = this.landHit(eye, ray, part?.t ?? LAND_REACH) ?? part;
 			const ahead = -(ray[0] * back[0] + ray[1] * back[1] + ray[2] * back[2]);
-			const far = hit?.t ?? this.cam.dist / Math.max(0.1, ahead);
-			this.zoomedOn = eye.map((v, a) => v + ray[a] * far);
+			const far = met?.t ?? this.cam.dist / Math.max(0.1, ahead);
+			const to = eye.map((v, a) => v + ray[a] * far);
+			// What is isolated may be no larger than a hand.
+			this.zooming = this.alone
+				? new ZoomOn(eye, to, met !== null, Math.min(STOPS, this.cam.dist * 0.1), 0.05)
+				: new ZoomOn(eye, to, met !== null);
 		}
-		const cam = { eye, back, dist: this.cam.dist };
-		const { to, target, dist } = zoomTowards(
-			cam,
-			this.zoomedOn,
-			factor,
-			this.alone ? 0.05 : undefined,
-		);
-		this.zoomedOn = to;
+		const { target, dist } = this.zooming.by(factor, { eye, back, dist: this.cam.dist });
 		this.cam.target = target;
 		this.cam.dist = dist;
 	}
-	private zoomedOn: number[] | null = null;
+	private zooming: ZoomOn | null = null;
 
 	private pan(dx: number, dy: number): void {
 		const { yaw, pitch, dist } = this.cam;
@@ -10301,6 +10297,8 @@ export class ViewportController {
 		const drags = new DragResampler();
 		// What a press on a part or its pivot holds, and whether it has moved far enough to drag it.
 		let grip: Grip | null = null;
+		// A press whose part the view is still being asked for: a drag of it waits, and `up` is where it was let go meanwhile.
+		let asked: { up: { x: number; y: number } | null } | null = null;
 		let dragging = false;
 		/** The box from where the drag started to the pointer, in CSS pixels from the canvas's corner. */
 		const boxTo = (from: { x: number; y: number }, e: PointerEvent) => {
@@ -10577,6 +10575,7 @@ export class ViewportController {
 				}
 				pointers.clear();
 				this.thumbs.clear();
+				asked = null;
 				grip = null;
 				dragging = false;
 				start = null;
@@ -10598,6 +10597,52 @@ export class ViewportController {
 			},
 			take,
 		});
+		let another = () => undefined as void;
+		/** A drag of what is in hand begun, from where the pointer is. */
+		const dragOn = (at: { x: number; y: number }, finger: boolean) => {
+			if (!grip) return;
+			dragging = true;
+			this.dragFinger = finger;
+			this.beginDrag(grip, at);
+		};
+		/**
+		 * Which part a press is on, asked of the view as a tap asks it: a ray
+		 * takes one of two that meet there, and the drag would move the
+		 * neighbour of what a tap picks. A frame or two, less than a press takes
+		 * to be a drag; one that is quicker waits for it.
+		 */
+		const askWhich = (e: PointerEvent, gripOf: (seen: number) => Grip | null) => {
+			const own: NonNullable<typeof asked> = { up: null };
+			asked = own;
+			const { numbering } = this;
+			const finger = e.pointerType !== "mouse";
+			const answered = (seen: number | null) => {
+				if (asked !== own) return;
+				asked = null;
+				const was = grip;
+				// Not told, or of a place that is another by now: as the ray has it.
+				const now = seen === null || numbering !== this.numbering ? was : gripOf(seen);
+				const { up } = own;
+				if (up) {
+					grip = now;
+					if (now) {
+						dragOn(up, finger);
+						if (this.drag) this.dragTo(up.x, up.y);
+						void this.endDrag();
+					}
+					grip = null;
+					dragging = false;
+					return;
+				}
+				// The camera is on its way already.
+				if (!was && moved > DRAG && mode !== "box") return;
+				grip = now;
+				if (!was !== !now) another();
+				const at = pointers.get(e.pointerId);
+				if (now && moved > DRAG && at) dragOn(at, finger);
+			};
+			idAt(e.clientX, e.clientY).then(answered, () => answered(null));
+		};
 		el.addEventListener("pointerdown", (e) => {
 			if (this.thumbs.has(e.pointerId)) return;
 			// The gesture so far, finished as it was: a finger joining an orbit turns it into a pinch.
@@ -10611,13 +10656,15 @@ export class ViewportController {
 			// The menu closes at a press anywhere else, this one included, before
 			// it reaches here: that press picks nothing. A drag from it still moves the camera.
 			if (pointers.size === 1) closing = performance.now() - this.menuShut < 100;
+			asked = null;
 			// A second finger pinches and pans, Box or not.
 			// A pen with its button held may say its tip is what is down.
 			const button = e.pointerType === "pen" && (e.buttons & 2) > 0 ? 2 : e.button;
-			mode =
+			const does = () =>
 				pointers.size > 1 && e.pointerType !== "mouse"
 					? "orbit"
 					: dragMode(held(e, button), this.state.tool, this.state.boxSelect);
+			mode = does();
 			// A handle pressed drags it; a part pressed, with editing on, drags rather
 			// than drawing a box, whatever the tool, as in Studio. A finger drags only
 			// what is picked, and orbits (or with Box, draws a box) over the rest, as
@@ -10642,29 +10689,43 @@ export class ViewportController {
 				if (finger) this.setHandleHover(grip);
 				// Ctrl, Cmd or Shift on a part adds it or takes it out, as in Studio: no drag.
 				const plain = !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
-				if (!grip && button === 0 && plain && holds)
-					grip = this.gripAt(x, y, r, this.reachFor(false), finger);
+				if (!grip && button === 0 && plain && holds) {
+					const reach = this.reachFor(false);
+					grip = this.gripAt(x, y, r, reach, finger);
+					if (this.state.editable && picks(this.state.tool) && !grip?.byPivot)
+						askWhich(e, (seen) => this.gripAt(x, y, r, reach, finger, seen));
+				}
 			} else if (grip && !dragging) grip = null;
-			if (grip) mode = "none";
-			const at = { x: e.clientX, y: e.clientY };
-			keyed = grip || pointers.size > 1 ? null : KeyedDrag.of(held(e, button), mode, at);
-			if (keyed) ({ mode } = keyed);
-			// Drawn every frame only while the camera can move. A box is drawn over
-			// the view and changes nothing in it: held, a box redrew the whole place
-			// each frame for nothing, and a large place stalled as the drag began.
-			if ((mode !== "box" && mode !== "none") || pointers.size > 1) {
-				holding.add(e.pointerId);
-				this.hold(true);
-			}
-			// A finger's box adds to what is picked, as Box's taps do.
-			start =
-				mode === "box"
-					? {
-							x: e.clientX,
-							y: e.clientY,
-							adding: e.shiftKey || e.ctrlKey || e.metaKey || e.pointerType !== "mouse",
-						}
-					: null;
+			const begins = () => {
+				if (grip) mode = "none";
+				const at = { x: e.clientX, y: e.clientY };
+				keyed = grip || pointers.size > 1 ? null : KeyedDrag.of(held(e, button), mode, at);
+				if (keyed) ({ mode } = keyed);
+				// Drawn every frame only while the camera can move. A box is drawn over
+				// the view and changes nothing in it: held, a box redrew the whole place
+				// each frame for nothing, and a large place stalled as the drag began.
+				const moves = (mode !== "box" && mode !== "none") || pointers.size > 1;
+				if (moves && !holding.has(e.pointerId)) {
+					holding.add(e.pointerId);
+					this.hold(true);
+				} else if (!moves && holding.delete(e.pointerId)) this.hold(false);
+				// A finger's box adds to what is picked, as Box's taps do.
+				start =
+					mode === "box"
+						? {
+								x: e.clientX,
+								y: e.clientY,
+								adding: e.shiftKey || e.ctrlKey || e.metaKey || e.pointerType !== "mouse",
+							}
+						: null;
+			};
+			begins();
+			// The part is another than the ray said: the press is of that, or of none.
+			another = () => {
+				drags.skip();
+				mode = does();
+				begins();
+			};
 			this.hideMarquee();
 			unpress();
 			// A pen held still with a key down is about to move the view by it.
@@ -10706,12 +10767,10 @@ export class ViewportController {
 			if (moved > DRAG) unpress();
 			pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 			drags.move(e.pointerId, samplesOf(e));
+			if (asked && moved > DRAG && (grip || mode === "box")) return;
 			if (grip) {
-				if (!dragging && moved > DRAG) {
-					dragging = true;
-					this.dragFinger = e.pointerType !== "mouse";
-					this.beginDrag(grip, { x: e.clientX, y: e.clientY });
-				}
+				if (!dragging && moved > DRAG)
+					dragOn({ x: e.clientX, y: e.clientY }, e.pointerType !== "mouse");
 				// Esc may have put it back already: then the press does nothing more.
 				if (dragging && this.drag) this.dragTo(e.clientX, e.clientY);
 				else if (dragging) this.state.tiling?.dragTo(e.clientX, e.clientY);
@@ -10736,6 +10795,12 @@ export class ViewportController {
 			unpress();
 			this.hideMarquee();
 			if (e.pointerType !== "mouse") this.setHandleHover(null);
+			if (asked && grip && moved > DRAG && pointers.size === 0) {
+				asked.up = { x: e.clientX, y: e.clientY };
+				grip = null;
+				return;
+			}
+			asked = null;
 			if (grip && pointers.size === 0) {
 				const was = dragging;
 				const onHandle = grip.handle !== undefined || grip.tile !== undefined;
@@ -10797,6 +10862,7 @@ export class ViewportController {
 			start = null;
 			if (dragging) this.cancelDrag();
 			this.setHandleHover(null);
+			asked = null;
 			grip = null;
 			dragging = false;
 			pointers.delete(e.pointerId);

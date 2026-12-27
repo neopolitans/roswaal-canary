@@ -6,6 +6,7 @@
  */
 
 import { beforeEach, describe, expect, it } from "vitest";
+import { EMPTY, type PlaceStep, setHistory } from "../src/app/placeHistory.js";
 import { lineOf, StepLine } from "../src/app/stepOrder.js";
 import {
 	alongSketch,
@@ -35,6 +36,7 @@ import {
 	type ShapesHost,
 	ShapesSession,
 } from "../src/extensions/placeEditor/app/shapes/session.js";
+import { setUses, usesOfAll } from "../src/extensions/placeEditor/app/shapes/usedBy.js";
 import { SketchBook } from "../src/extensions/placeEditor/app/sketches/book.js";
 import { FADED, setAfterUse, shownUsed } from "../src/extensions/placeEditor/app/sketches/used.js";
 import {
@@ -507,16 +509,57 @@ describe("a sketched line under a pen", () => {
 	});
 });
 
-it("what goes with a step goes with a change of mind right after it too", () => {
+it("comes back with each shape that is undone in the place, one by one, and goes again as that is redone", async () => {
+	const on = open(sketchOf([string(-9), string(0), flag(1, 11.6)]));
+	await on.press([-5, 11, 0]);
+	await on.press(MID);
+	expect(on.book.used).toBe(3);
+	const shapes = on.sculpture.shapes;
+	on.session.sketched.put("shapes-7", shapes);
+	on.sculpture.empty("shapes-7");
+	const one = {
+		kind: "instance",
+		change: {},
+		label: "Make",
+		by: "shapes-7",
+		of: 2,
+	} as unknown as PlaceStep;
+	const place = (there: number) => {
+		const undo = Array.from({ length: there }, () => ({ ...one }));
+		const redo = Array.from({ length: 2 - there }, () => ({ ...one }));
+		setHistory("one-by-one", { ...EMPTY, undo, redo });
+	};
+	const used = () => linesIn(on.book.sketch).map((line) => !!line.used);
+	place(2);
+	expect(used()).toEqual([true, true, true]);
+	place(1);
+	expect(used()).toEqual([true, false, false]);
+	place(0);
+	expect(used()).toEqual([false, false, false]);
+	place(1);
+	expect(used()).toEqual([true, false, false]);
+	place(2);
+	expect(used()).toEqual([true, true, true]);
+	setHistory("one-by-one", EMPTY);
+	on.session.end();
+});
+
+it("goes from a shape to what that is changed into, and is not lost with the shapes that Done puts in the place", () => {
 	const sculpture = new Sculpture(undefined, new StepLine());
-	const told: boolean[] = [];
+	const told: string[] = [];
+	const points = new Set([string(0).points]);
+	sculpture.wentTo = (was, now) => told.push(`${usesOfAll(was).size}>${usesOfAll(now).size}`);
 	const made = alongSketch(brush("silk"), string(0), { level: false }) as PathShape;
 	sculpture.add(made);
+	setUses(sculpture.shapes[0], points);
 	sculpture.commit();
-	sculpture.goesWith((on) => told.push(on));
 	sculpture.put({ ...made, seed: 4 }, 0);
-	sculpture.amend();
+	sculpture.commit();
+	sculpture.step("undo");
 	sculpture.step("undo");
 	sculpture.step("redo");
-	expect(told).toEqual([false, true]);
+	sculpture.empty("shapes-1");
+	sculpture.step("undo");
+	sculpture.step("redo");
+	expect(told).toEqual(["1>1", "1>0", "0>1", "0>1", "1>1"]);
 });

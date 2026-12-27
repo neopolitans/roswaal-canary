@@ -62,9 +62,9 @@ export const DEMANDING = {
 
 export const DEMO_PROJECTS: DemoProject[] = [
 	{
-		dir: "quiet-temple",
-		name: "Quiet Temple",
-		what: "A temple on tall stilts in a mountain lake. Look around it, add rain, or turn it into an oil painting.",
+		dir: "quiet-shrine",
+		name: "Quiet Shrine",
+		what: "A shrine on tall stilts in a mountain lake. Look around it, add rain, or turn it into an oil painting.",
 		target: "roblox",
 		kind: "place",
 		tags: ["Terrain", "Water", "Effects"],

@@ -230,10 +230,10 @@ export interface ShapesHost
 	redraw(): void;
 	/** Sends it; answers whether it was made. With no shapes, those it replaces only go. */
 	make(made: ShapesMade): Promise<boolean>;
-	/** What was made as `id` taken out of the place again; false where it is in it still, with other changes after it. */
-	unmake(id: string): boolean;
-	/** And put in it again; false where it cannot be. */
-	remake(id: string): boolean;
+	/** What was made as `id` taken out of the place again; false where it is in it still, with other changes after it. A number: so many shapes of it were still there, the others undone one by one. */
+	unmake(id: string): boolean | number;
+	/** And put in it again, `count` shapes; false where it cannot be. */
+	remake(id: string, count: number): boolean;
 	/** What is sketched in the place, whose lines a brush may follow. */
 	sketch?(): SketchBook | null;
 	/** The place's own steps, where they can be taken from here. */
@@ -470,19 +470,22 @@ export class ShapesSession {
 		readonly brushes: BrushHand = brushHand(),
 	) {
 		this.placeLines = new PlaceLines(host);
-		this.sketched = new SketchFollow({
-			book: () => host.sketch?.() ?? null,
-			eye: () => host.look().eye,
-			ray: (x, y) => host.ray(x, y),
-			page: (p) => this.toClient(p),
-			isHidden: (p) => this.isHidden(p),
-			upon: (eye, p) => this.uponAt(eye, p),
-			brush: () => ({ brush: brushes.brush, ...brushes.size }),
-			hangs: () =>
-				this.follow === "off" || (this.follow === "auto" && isForAir(brushes.brush as Brush)),
-			shapes: () => sculpture.shapes,
-			placed: () => this.placeLines.all(new Set(sculpture.opened.map(({ row }) => row))),
-		});
+		this.sketched = new SketchFollow(
+			{
+				book: () => host.sketch?.() ?? null,
+				eye: () => host.look().eye,
+				ray: (x, y) => host.ray(x, y),
+				page: (p) => this.toClient(p),
+				isHidden: (p) => this.isHidden(p),
+				upon: (eye, p) => this.uponAt(eye, p),
+				brush: () => ({ brush: brushes.brush, ...brushes.size }),
+				hangs: () =>
+					this.follow === "off" || (this.follow === "auto" && isForAir(brushes.brush as Brush)),
+				shapes: () => sculpture.shapes,
+				placed: () => this.placeLines.all(new Set(sculpture.opened.map(({ row }) => row))),
+			},
+			sculpture,
+		);
 		const { land } = host;
 		if (land) this.line.land = (eye, dir, most) => land(eye, dir, most);
 		const { pen, fingers, held } = keptPen();
@@ -1582,12 +1585,12 @@ export class ShapesSession {
 			this.lay(at);
 			this.hangAgain(at);
 			this.through = shape.pts[shape.pts.length >> 1].p;
+			sketched.used(sculpture.shapes[at], lit);
 			made.push(lit);
 		}
 		sculpture.choose(-1);
 		sketched.clear();
 		if (made.length > 0 && sculpture.commit()) {
-			sketched.used(made, sculpture);
 			this.brushes.used();
 			const { name } = this.brushes.brush;
 			this.say(
@@ -3027,12 +3030,18 @@ export class ShapesSession {
 		const { host, sculpture } = this;
 		const was = sculpture.shapes;
 		const { placed, places } = sculpture;
-		if (which === "undo" && placed !== null && !host.unmake(placed))
+		const there = which === "undo" && placed !== null ? host.unmake(placed) : null;
+		if (there === false)
 			return this.say("Your last shapes are in the place. Edit picks them up again.");
-		if (which === "redo" && places !== null && !host.remake(places))
+		if (which === "redo" && places !== null && !host.remake(places, was.length))
 			return this.say("Nothing to redo", STEP_SAID);
 		if (!this.sculpture.step(which))
 			return this.say(which === "undo" ? "Nothing more to undo" : "Nothing to redo", STEP_SAID);
+		// Those that Undo in Build took out one by one are undone here too.
+		if (typeof there === "number" && there < sculpture.shapes.length) {
+			sculpture.only(there);
+			if (there === 0) return this.step(which);
+		}
 		const now = this.sculpture.shapes;
 		this.sayStep(
 			was.filter((f) => !now.includes(f)),
@@ -3046,7 +3055,10 @@ export class ShapesSession {
 	private placeNext(which: "undo" | "redo"): PlaceNext | null {
 		const { sculpture } = this;
 		const next = this.host.place?.next(which) ?? null;
-		if (!next || (next.by !== undefined && sculpture.puts.has(next.by))) return null;
+		if (!next) return null;
+		// What Undo in Build took out of what was made here goes back there.
+		if (which === "redo" && next.by !== undefined && next.by === sculpture.placed) return next;
+		if (next.by !== undefined && sculpture.puts.has(next.by)) return null;
 		// Models taken up are known by their rows, which a step back would move.
 		if (which === "undo" && sculpture.origins.size > 0) return null;
 		return next;
@@ -3197,7 +3209,7 @@ export class ShapesSession {
 		if (done) {
 			// Kept until the place is saved: see keeping.ts.
 			this.sculpture.empty(id);
-			this.sketched.put(id, this.sculpture);
+			this.sketched.put(id, shapes);
 			// The parts are in the view before the shapes go from it.
 			if (!this.replaced && !this.over)
 				await Promise.race([

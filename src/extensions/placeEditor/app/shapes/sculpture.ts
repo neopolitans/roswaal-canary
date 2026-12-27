@@ -23,6 +23,7 @@ import {
 import { tidyShape } from "../../../../core/flow/transform.js";
 import { outwards, type Parts, partsIn, WHOLE } from "./picking.js";
 import { between } from "./strokes.js";
+import { carryUses } from "./usedBy.js";
 
 export type SculptTool = "draw" | "edit" | "rub";
 /** What the handles do; "pick" has none, and its marks still move. */
@@ -146,6 +147,7 @@ export class Sculpture {
 		const { shape } = readRecipe(f);
 		if (!shape || !this.shapes[i]) return false;
 		const next = [...this.shapes];
+		carryUses(this.shapes[i], shape);
 		next[i] = shape;
 		this.shapes = next;
 		if (i === this.pick) this.at = partsIn(shape, this.at);
@@ -260,8 +262,6 @@ export class Sculpture {
 	/** What has changed since the last step, as part of it: a change of mind right after. */
 	amend(): void {
 		if (this.last.shapes === this.shapes) return;
-		const beside = this.beside.get(this.last.shapes);
-		if (beside) this.beside.set(this.shapes, beside);
 		this.last = this.now();
 		this.on = [];
 		this.keep(this);
@@ -287,22 +287,18 @@ export class Sculpture {
 		const kept = from.pop();
 		if (!kept) return false;
 		to.push(stepped(this.last));
-		const beside = this.beside.get((which === "undo" ? this.last : kept).shapes);
+		const was = this.last.shapes;
 		this.hold(kept);
 		this.choose(kept.pick);
 		this.pickParts(partsIn(this.picked, kept.at));
 		this.last = kept;
 		this.keep(this);
-		beside?.(which === "redo");
+		// Those that Done put in the place are not gone.
+		this.wentTo?.(was, this.emptied.has(kept.shapes) ? was : kept.shapes);
 		return true;
 	}
-
-	/** What goes with the last step, though it is kept elsewhere: told `false` as that is undone, and `true` as it is done again. */
-	goesWith(beside: (on: boolean) => void): void {
-		this.beside.set(this.last.shapes, beside);
-	}
-	/** By the shapes there were once the step was done. */
-	private readonly beside = new WeakMap<readonly FlowShape[], (on: boolean) => void>();
+	/** Hears which shapes there were before a step back or on, and which there are now: for what goes with them elsewhere. */
+	wentTo: ((was: readonly FlowShape[], now: readonly FlowShape[]) => void) | null = null;
 
 	/** What was put in the place and is not in its file. */
 	made: Made[] = [];
@@ -318,6 +314,28 @@ export class Sculpture {
 	}
 	/** Each time it was emptied so, by the shapes there were then: none, and no two the same none. */
 	private readonly emptied = new WeakMap<readonly FlowShape[], string>();
+
+	/**
+	 * Only the first `count` of its shapes, those after them having been undone
+	 * in the place one by one: and so goes a step back from here, a shape each.
+	 */
+	only(count: number): void {
+		const { shapes, from, opened } = this.last;
+		const own = this.back.map((one) => one.shapes.length === 0).lastIndexOf(true);
+		const none: Kept = { ...this.last, shapes: [], from: [], opened: [], pick: -1, at: WHOLE };
+		const upTo = (n: number): Kept =>
+			n === 0
+				? (this.back[own] ?? none)
+				: { ...none, shapes: shapes.slice(0, n), from: from.slice(0, n), opened };
+		const at = steppedAt(this.back.at(-1));
+		const states = Array.from({ length: count }, (_, n) => stepped({ ...upTo(n) }, at));
+		this.back = [...this.back.slice(0, Math.max(0, own)), ...states].slice(-STEPS);
+		this.last = upTo(count);
+		if (count === 0) this.on = [];
+		this.hold(this.last);
+		this.choose(-1);
+		this.keep(this);
+	}
 
 	/** The last step put them in the place, by this name: to undo it, they are taken from there. */
 	get placed(): string | null {

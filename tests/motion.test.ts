@@ -9,9 +9,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	applyMotion,
 	before,
+	bloom,
 	bloomFrames,
 	COME,
 	come,
+	type Flower,
 	framesOf,
 	GO,
 	go,
@@ -524,6 +526,26 @@ describe("Animation speed", () => {
 });
 
 describe("the ring, which opens as a flower does", () => {
+	it("opens all at once, about a pen that is down as well; with less motion it is there", () => {
+		const root = new Fake("ring");
+		const petals = Array.from({ length: 8 }, (_, i) => new Fake(`chip ${i}`));
+		const [middle, word] = [new Fake("dot"), new Fake("Draw")];
+		for (const one of [...petals, middle, word]) root.append(one);
+		page.append(root);
+		const flower = { root, petals, middle, words: [word], fills: 0.4 } as unknown as Flower;
+		pressDown(1, null);
+		bloom(flower);
+		for (const one of petals)
+			expect(one.now).toMatchObject({ duration: petals[0].now?.duration, state: "running" });
+		// The names once there is room to read them; the chips themselves are solid.
+		expect(word.now?.frames.map(({ opacity }) => opacity)).toEqual([0, 0, 1]);
+		expect(JSON.stringify(petals[0].now?.frames)).not.toContain("opacity");
+		settleMotion();
+		applyMotion(true);
+		bloom(flower);
+		expect(inMotion()).toBe(false);
+	});
+
 	it("keeps its chips off the dot in the middle, and each in its own slice, at every moment", () => {
 		for (const words of [
 			{ width: 52, height: 40 },

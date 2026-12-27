@@ -104,6 +104,7 @@ export function applyMotion(pref: boolean | null, percent = 100): void {
 	speed = percent / 100;
 	const write = () => {
 		document.documentElement.dataset.motion = motionReduced() ? "reduced" : "full";
+		document.documentElement.dataset.motionSpeed = `${Math.round(speed * 100)}`;
 	};
 	write();
 	if (watching || typeof matchMedia !== "function") return;

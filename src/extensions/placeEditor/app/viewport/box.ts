@@ -21,7 +21,7 @@ export function boxAround(
 	const lo = [Infinity, Infinity, Infinity];
 	const hi = [-Infinity, -Infinity, -Infinity];
 	// Along each axis, a part's middle and as far either way as its own three
-	// axes reach: nothing made for a part, as a statue is 200,000 of them.
+	// axes reach: nothing made for a part, as a Model may hold 200,000 of them.
 	for (const w of rows)
 		for (let j = 0; j < 3; j++) {
 			const x = r[j];

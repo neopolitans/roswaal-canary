@@ -73,7 +73,7 @@ const CROWD = 8000;
 /**
  * An index's boxes for cells `size` studs a side whose edges lie on multiples
  * of it: one for all that are in the same cells, from the first to the last of
- * them. A statue of 200,000 parts is in a tenth as many, and which cells are
+ * them. 200,000 small parts are in a tenth as many, and which cells are
  * worth filling is asked again and again as the camera moves.
  */
 function byCells(index: BoxIndex, size: number): BoxIndex {

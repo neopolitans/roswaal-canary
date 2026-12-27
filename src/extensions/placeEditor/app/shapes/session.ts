@@ -21,6 +21,7 @@ import { hangPath } from "../../../../core/flow/above.js";
 import { byItsEnds, pointsOf } from "../../../../core/flow/alongSketch.js";
 import { type Brush, restyled, sizedStyle } from "../../../../core/flow/brush.js";
 import { type AnyBrush, NEW_BRUSH } from "../../../../core/flow/brushFile.js";
+import { dabRadius } from "../../../../core/flow/dabs.js";
 import { drapePath, type Ground, groundOf, grounds } from "../../../../core/flow/drape.js";
 import { countPieces, withinMost } from "../../../../core/flow/most.js";
 import { type FlowPiece, PieceWriter } from "../../../../core/flow/pieces.js";
@@ -89,6 +90,7 @@ import { followable, type Lit, SketchFollow } from "./followSketch.js";
 import { GridHand, type GridState, type Pose } from "./gridHand.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "./hands.js";
 import type { Held } from "./held.js";
+import { HOVER_CLEAR, HOVER_MOST, HoverBrush } from "./hoverBrush.js";
 import { endsOf, isOfBrush, type LineEnd, PlaceLines, wayOut } from "./lineEnds.js";
 import { LiveRows, rowOfShape, shapeOfRow } from "./liveRows.js";
 import { type SheetSeen, studsSaid, type Tell } from "./overlay.js";
@@ -125,9 +127,12 @@ import {
 } from "./sculpture.js";
 import { type Dyed, isDyed, nameOfShape } from "./settings.js";
 import {
+	acrossOf,
 	add,
 	between,
+	cross,
 	dot,
+	lean,
 	length,
 	lieOff,
 	onPlane,
@@ -653,6 +658,7 @@ export class ShapesSession {
 			this.goesNoFurther(this.drawing);
 		}
 		if (this.dirty) this.goAlong();
+		this.showsNext();
 		if (this.dirty) this.build();
 		this.lookUnder();
 		if (this.sculpture.tool === "draw") this.placeLines.look();
@@ -691,6 +697,47 @@ export class ShapesSession {
 			this.host.settled();
 			this.shadeSoon();
 		}
+	}
+
+	// -- the next stroke, before it is drawn: see hoverBrush.ts -------------------------------------
+
+	private readonly ghost = new HoverBrush();
+	/** It is among the rows the view has. */
+	private ghosted = false;
+	/** Where the pen is over the place, what is there, and the camera and the hand it was found for. */
+	private tip: { of: string; at: Hover; met: Hit | null } | null = null;
+	private tipAt(at: Hover): Hit | null {
+		const { eye, back } = this.host.look();
+		const of = [...eye, ...back].join();
+		if (this.tip?.at !== at || this.tip.of !== of)
+			this.tip = { of, at, met: this.metAt(at.x, at.y) };
+		return this.tip.met;
+	}
+	/** A little of the brush where the pen would begin, where nothing else is shown there. */
+	private showsNext(): void {
+		const { hovered: at, brushes, host } = this;
+		const { tool } = this.sculpture;
+		const shows =
+			!!at &&
+			this.pen.before === "brush" &&
+			tool === "draw" &&
+			host.marked() &&
+			!(this.drawing || this.live || this.chain || this.sketched.lit) &&
+			!(this.making || this.hands.busy || this.hands.look || this.sizing !== null);
+		if (!shows || !at) {
+			if (this.ghosted) this.dirty = true;
+			this.ghosted = false;
+			return;
+		}
+		const { eye, back, target } = host.look();
+		const dir = host.ray(at.x, at.y);
+		const met = this.tipAt(at);
+		const p = met ? add(eye, dir, met.t) : onPlane(eye, dir, this.through ?? target, back);
+		if (!p) return;
+		this.ghost.take(brushes.brush, brushes.size, at.by ? lean(at.by, this.pen) : 0);
+		this.ghost.put({ p, n: met?.normal ?? back, far: length(sub(p, eye)) });
+		this.ghosted = true;
+		this.dirty = true;
 	}
 
 	/** What waits casts its shadow and takes the light as parts do, once the hands have rested. */
@@ -957,7 +1004,8 @@ export class ShapesSession {
 		}
 		let { rows } = this;
 		if (!rows || rows.base !== base) {
-			rows = rows ? rows.more(base) : new LiveRows(base);
+			// Room for the little of the brush under a pen from the start: the scene is not given again for it.
+			rows = rows ? rows.more(base) : new LiveRows(base, undefined, HOVER_MOST);
 			this.rows = rows;
 			this.given = false;
 			from = 0;
@@ -970,12 +1018,18 @@ export class ShapesSession {
 			this.given = true;
 			from = 0;
 		}
-		if (from >= n && !fewer && rows.count === this.shown) return;
+		const { ghosted } = this;
+		const same = from >= n && !fewer;
+		if (same && !ghosted && !this.ghostGiven && rows.count === this.shown) return;
 		this.writers.length = 0;
 		this.clears.length = 0;
 		for (const { shape, pieces } of built) {
 			this.writers.push(pieces);
 			this.clears.push(clearness(shape));
+		}
+		if (ghosted) {
+			this.writers.push(this.ghost.pieces);
+			this.clears.push(HOVER_CLEAR);
 		}
 		rows.write(this.writers, from, this.clears);
 		if (rows.short > 0) {
@@ -985,7 +1039,9 @@ export class ShapesSession {
 			return this.build();
 		}
 		this.shown = rows.count;
-		this.moved = true;
+		this.ghostGiven = ghosted;
+		// What is only under the pen casts no shadow, and is no change to what there is.
+		if (!same) this.moved = true;
 		if (!view.moveRows?.(rows.scene, rows.ids, rows.touched)) view.setScene(rows.scene, true);
 	}
 	/** The Models the view leaves out, for the shapes taken up from them. */
@@ -994,11 +1050,17 @@ export class ShapesSession {
 	private readonly writers: PieceWriter[] = [];
 	private readonly clears: number[] = [];
 	private shown = 0;
+	private ghostGiven = false;
 	/** The rows are others since the shapes last came to rest. */
 	private moved = false;
 
 	/** The box round every piece; null with none. */
 	box(): { low: number[]; high: number[] } | null {
+		// What is only shown under the pen is none of it.
+		if (this.ghostGiven) {
+			this.ghosted = false;
+			this.build();
+		}
 		return this.rows && this.rows.count > 0 ? sceneBox(this.rows.own) : null;
 	}
 
@@ -1401,7 +1463,7 @@ export class ShapesSession {
 		const met = this.seen(eye, this.host.ray(x, y));
 		if (this.follow === "on") return met;
 		const { brush, style } = this.chainBrush;
-		const wide = style ? widest(style) : 0;
+		const wide = style ? acrossOf(style) : 0;
 		const gaps = isLine(brush) ? gapsOf(brush) : "none";
 		return startsOn(feltRound(this.line, { x, y, finger, wide, gaps }), met);
 	}
@@ -2003,9 +2065,12 @@ export class ShapesSession {
 	private pieceAt(eye: number[], dir: number[], of?: PlaceScene) {
 		const { rows, live } = this;
 		if (!rows || rows.count === 0) return null;
-		const own = live ? this.sculpture.shapes.length : (this.goesOn?.at ?? this.skipped);
+		const next = this.sculpture.shapes.length;
+		const own = live ? next : (this.goesOn?.at ?? this.skipped);
 		const mine = own < 0 ? -1 : rowOfShape(own);
-		return rayHit(of ?? rows.own, eye, dir, (id) => id === mine);
+		// Nor what is only shown under the pen.
+		const ghost = this.ghostGiven ? rowOfShape(next) : -1;
+		return rayHit(of ?? rows.own, eye, dir, (id) => id === mine || id === ghost);
 	}
 
 	private readonly screen = (p: V3): readonly [number, number] | null => {
@@ -2544,11 +2609,16 @@ export class ShapesSession {
 			const [x, y] = at ? this.onCanvas({ clientX: at.x, clientY: at.y }) : [0, 0];
 			this.rubAt = at && tool === "rub" ? { x, y, r: this.rubber.size / 2 } : null;
 		}
-		const pen = at?.pen && tool === "draw" && !this.looping ? at : null;
+		const shown = this.pen.before !== "off" || !!at?.pen;
+		const pen = at && shown && tool === "draw" && !this.looping ? at : null;
 		const [x, y] = at ? this.onCanvas({ clientX: at.x, clientY: at.y }) : [0, 0];
 		const edits = tool === "edit" && !this.making;
 		const other = this.editing.over(at && edits ? { x, y, by: at.pen ? "pen" : "mouse" } : null);
 		if (!other && !pen && !this.hovered) return;
+		if (pen && !this.hovered) {
+			const { back } = this.host.look();
+			this.ghost.begin(unit(cross([0, 1, 0], back)));
+		}
 		this.hovered = pen;
 		this.host.redraw();
 	}
@@ -3282,18 +3352,24 @@ export class ShapesSession {
 			]);
 			return;
 		}
-		if (!hovered || this.drawing) return;
+		if (!hovered || this.drawing || this.pen.before === "off") return;
 		const dir = this.host.ray(hovered.x, hovered.y);
-		const met = this.metAt(hovered.x, hovered.y);
+		const met = this.tipAt(hovered);
 		const at = met
 			? add(add(eye, dir, met.t), met.normal, 0.05)
 			: onPlane(eye, dir, this.through ?? target, back);
 		if (!at) return;
 		const k = Math.hypot(...sub(eye, at)) * 0.016 * this.host.gizmoSize();
 		const { first, held } = shownGizmos();
-		const { style } = this.brushes;
-		const wide = Math.max(style ? widest(style) / 2 : 0, k * 0.6);
-		built.ring(at, [...(met ? met.normal : back)], wide, k * 0.22, [...(met ? first : held)], 40);
+		const { brush, style, size } = this.brushes;
+		// Of a dab the patch it is, and of water how large that is.
+		const own = isLine(brush)
+			? style && (brush.dabs ? dabRadius(style) : 0) + acrossOf(style) / 2
+			: waterSize(brush.kind, waterSized(brush.kind, brush.s, size.width, size.thick)) / 2;
+		const wide = Math.max(own ?? 0, k * 0.6);
+		// Water lies level, whatever it is begun on.
+		const n = brush.kind && brush.kind !== "fall" ? [0, 1, 0] : [...(met ? met.normal : back)];
+		built.ring(at, n, wide, k * 0.22, [...(met ? first : held)], 40);
 	}
 }
 

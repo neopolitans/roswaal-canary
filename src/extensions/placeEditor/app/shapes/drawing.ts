@@ -72,6 +72,7 @@ import type { HandEvent } from "./hands.js";
 import { Held } from "./held.js";
 import { Patches } from "./patches.js";
 import {
+	acrossOf,
 	add,
 	between,
 	closes,
@@ -714,7 +715,7 @@ export class Drawing extends Held {
 		const felt =
 			free || this.at || this.follow === "on"
 				? null
-				: feltRound(host, { x, y, finger, wide: widest(this.style), gaps: this.gaps });
+				: feltRound(host, { x, y, finger, wide: acrossOf(this.style), gaps: this.gaps });
 		const near = free || !this.at ? [] : this.beside(from, x, y);
 		const was = this.tip;
 		this.tip = [x, y];

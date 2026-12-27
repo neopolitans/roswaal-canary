@@ -454,7 +454,7 @@ export class SketchSession {
 			guide,
 			hover:
 				shown && hovered && !stroke && !this.placing && !this.hands.look && this.tool !== "rub"
-					? { ...hovered, wide: this.pencil.size }
+					? this.nextNow(hovered)
 					: null,
 			rub: shown && this.tool === "rub" ? this.rubAt : null,
 			lit: this.rub ? this.litNow(this.rub) : [],
@@ -1422,10 +1422,27 @@ export class SketchSession {
 	}
 
 	private hovered: Hover | null = null;
+	/** The way the hand goes over the page with nothing pressed, 1 long. */
+	private going: [number, number] = [1, 0];
+	/** What of the next line is shown under it before it is drawn; null for nothing. */
+	private nextNow({ x, y }: Hover) {
+		const { before } = this.pen;
+		if (before === "off") return null;
+		const { size: wide, colour } = this.pencil;
+		return { x, y, wide, ...(before === "brush" ? { dye: colour, way: this.going } : {}) };
+	}
 	private hover(at: Hover | null): void {
 		if (!at && !this.hovered) return;
 		if (at) this.spot = { x: at.x, y: at.y };
 		const [x, y] = at ? this.onCanvas(at.x, at.y) : [0, 0];
+		const { hovered: was, going } = this;
+		if (at && was) {
+			const [dx, dy] = [x - was.x, y - was.y];
+			const went = Math.hypot(dx, dy);
+			const now = [going[0] * 3 + dx / (went || 1), going[1] * 3 + dy / (went || 1)];
+			const l = Math.hypot(...now);
+			if (went > 0.5 && l > 0.01) this.going = [now[0] / l, now[1] / l];
+		}
 		this.hovered = at && { x, y, pen: at.pen };
 		if (!this.rub)
 			this.rubAt = at && this.tool === "rub" ? { x, y, r: this.rubber.size / 2 } : null;

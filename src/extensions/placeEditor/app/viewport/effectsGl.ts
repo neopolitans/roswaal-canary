@@ -222,6 +222,8 @@ void main() {
 	float added = clamp(vLook.x, 0.0, 1.0);
 	if (FX[5].w > 2.5) { o = vec4(pow(min(albedo, vec3(1.0)), vec3(1.0 / 2.2)) * a, a * (1.0 - added)); return; }
 	vec4 air = fxAir(length(FX[4].xyz - vWorld), vWorld.y);
+	// Under water it fades out, as WebGpuView's fsFx.
+	if (FX[6].z > 1.5) { a *= 1.0 - air.a; air.a = 0.0; }
 	// A beam's light is scaled by its opacity before the curve; a particle's
 	// after it (see FX_CURVE), so that faint ones laid one over another add up.
 	bool particle = vParticle > 0.5;

@@ -742,8 +742,15 @@ fn cloudOf(t: vec4f, fine: f32) -> f32 {
 // The sky with the cloud layer over it: fsSky's own (skyShownOf, see
 // webgpu.ts's cloudShader), the layer laid over it on the display's scale.
 @fragment fn fsSkyClouds(i: SOut) -> @location(0) vec4f {
-	let c = textureSampleLevel(cloudLayer, cloudEdge, vec2f(i.ndc.x * 0.5 + 0.5, 0.5 - i.ndc.y * 0.5), 0.0);
+	var c = textureSampleLevel(cloudLayer, cloudEdge, vec2f(i.ndc.x * 0.5 + 0.5, 0.5 - i.ndc.y * 0.5), 0.0);
 	let s = skyShownOf(i);
+	// Under water (fog.z 2 and how deep the eye is), through its surface over
+	// the eye alone: none where that is met past the water's fog, nor below.
+	if (u.fog.z > 1.5) {
+		let far = u.invViewProj * vec4f(i.ndc, 1.0, 1.0);
+		let up = normalize(far.xyz / far.w - u.camPos.xyz).y;
+		c = c * (1.0 - smoothstep(0.6, 1.0, (u.fog.z - 2.0) / max(up, 1e-4) / u.fog.y)) * step(0.0, up);
+	}
 	return vec4f(s.rgb * (1.0 - c.a) + c.rgb, 1.0);
 }
 `;

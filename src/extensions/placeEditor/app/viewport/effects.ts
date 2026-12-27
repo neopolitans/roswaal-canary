@@ -1231,7 +1231,7 @@ export const EFFECT_BLOCK = 16 + 4 * 7;
 /**
  * The block the effects' shaders read: the view's matrix; the camera and
  * 2 to the ExposureCompensation; the light a lit effect is drawn in and the
- * Rendering panel's mode; Lighting's fog (start, end, on) and the haze's
+ * Rendering panel's mode; Lighting's fog (start, end, on; 2, water's) and the haze's
  * density; the fog's colour and whether haze is drawn; the haze's colour and
  * a pixel's share of the render heatmap; the view's right and up, for the
  * particles the shader turns to face the camera.
@@ -1248,7 +1248,7 @@ export function effectBlock(
 		exposure: number;
 		hazeDensity: number;
 		hazeColour: number[];
-		fog: { start: number; end: number; colour: number[]; on: boolean };
+		fog: { start: number; end: number; colour: number[]; on: boolean; under?: boolean };
 	},
 	mode: number,
 	haze: boolean,
@@ -1259,8 +1259,9 @@ export function effectBlock(
 	out.set(viewProj, 0);
 	out.set([eye[0], eye[1], eye[2], l.exposure], 16);
 	out.set([...effectLight(l), mode], 20);
-	out.set([l.fog.start, l.fog.end, l.fog.on ? 1 : 0, l.hazeDensity], 24);
-	out.set([...l.fog.colour, haze ? 1 : 0], 28);
+	const fog = l.fog.under ? 2 : l.fog.on ? 1 : 0;
+	out.set([l.fog.start, l.fog.end, fog, l.hazeDensity], 24);
+	out.set([...l.fog.colour, haze || l.fog.under ? 1 : 0], 28);
 	out.set([...l.hazeColour, costShare], 32);
 	out.set([...axes.right, 0], 36);
 	out.set([...axes.up, 0], 40);

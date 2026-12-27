@@ -481,12 +481,12 @@ export function App() {
 	// Ctrl+Z undoes the place while its tab is in front, or Explorer or Properties was last clicked.
 	useEffect(() => setPlaceInFront(placeDoc !== null), [placeDoc]);
 	useEffect(() => watchPlaceFocus(), []);
-	// Settings › Experimental › Roswaal objects, for DataModel and Properties.
+	// Settings › Place Editor › Graphics › Roswaal objects, for DataModel and Properties.
 	useEffect(() => setRoswaalObjectsOn(prefs.roswaalObjects), [prefs.roswaalObjects]);
 	useEffect(() => setSketchbookEffectOn(prefs.sketchbookEffect), [prefs.sketchbookEffect]);
-	// Settings › Experimental › Capture, for the 3D view's bar.
+	// Settings › Place Editor › Editing › Capture, for the 3D view's bar.
 	useEffect(() => setCaptureOn(prefs.capture), [prefs.capture]);
-	// Settings › Experimental › Preview GlobalWind, for the 3D view.
+	// Settings › Place Editor › Graphics › Preview GlobalWind, for the 3D view.
 	useEffect(() => setPreviewGlobalWindOn(prefs.previewGlobalWind), [prefs.previewGlobalWind]);
 	const layout = prefs.layout;
 	/**
@@ -654,9 +654,8 @@ export function App() {
 	 * picked rows. Another project's place is a new view.
 	 */
 	//
-	// An extension: loaded the first time a place's tab opens with it
-	// on, and never while it is off, so a browser that does not want it pays
-	// for none of it.
+	// Loaded the first time a place's tab opens, and never while places are not
+	// shown in 3D, so a browser that does not want it pays for none of it.
 	const placeEditor = useExtension(PLACE_EDITOR);
 	const sceneView = placeEditor.values as unknown as PlaceEditorSettings;
 	const [viewer, setViewer] = useState<PlaceEditorModule | null>(null);
@@ -1364,7 +1363,7 @@ export function App() {
 									? "Roblox Studio has this place open. Its next save puts back the old values, so close it first."
 									: "If Roblox Studio has this place open, its next save puts back the old values.",
 							]),
-					"Settings › Editing places › Enable Place Editing turns it off again.",
+					"Settings › Place Editor › Editing › Enable Place Editing turns it off again.",
 				],
 				confirmLabel: "Enable Place Editing",
 			});
@@ -2061,10 +2060,10 @@ export function App() {
 	 */
 	const firstViewFor = useRef<string | null>(null);
 	/**
-	 * Settings › Workspace › Open a project on (`firstView.ts`): the place in
+	 * Settings › General › Opening and Saving › Open projects in (`firstView.ts`): the place in
 	 * its tab, as the Project panel's Open shows it, when nothing is open and a
-	 * kept session has no tabs to put back. With the Place Editor off, the tab
-	 * says so and offers to turn it on, and DataModel shows the place.
+	 * kept session has no tabs to put back. With places not shown in 3D, the
+	 * tab says so and offers to show them, and DataModel shows the place.
 	 */
 	const showFirstView = useCallback((info: ProjectInfo, picked = false) => {
 		if (firstViewFor.current === info.root) return;
@@ -2674,7 +2673,7 @@ export function App() {
 			const answer = await ask({
 				kind: "form",
 				title: "Import a place",
-				message: `${picked.name} becomes the project's place. With View and Edit, Properties and DataModel can change it, with a backup first; Settings › Editing places changes this later.`,
+				message: `${picked.name} becomes the project's place. With View and Edit, Properties and DataModel can change it, with a backup first; Settings › Place Editor › Editing changes this later.`,
 				fields: [dataModelField(prefs.modifyDataModel)],
 				confirmLabel: "Import",
 			});
@@ -4180,7 +4179,7 @@ export function App() {
 			else setPlaceSeen(true);
 		},
 	});
-	/** Where the person is, for Settings › Keys to begin with. */
+	/** Where the person is, for Settings › Controls › Keys to begin with. */
 	const keysFrom = (): Where => {
 		if (!placeDoc) return mapDoc ? "map" : "graph";
 		const { shaping, sketching } = viewport?.getState() ?? {};
@@ -4295,7 +4294,7 @@ export function App() {
 							if (introAtStart && api.projectRoot() === project.root) showFirstView(project, true);
 						}}
 						onSettings={() => {
-							setSettingsAt({ tab: "workspace", mark: "showLastProject" });
+							setSettingsAt({ mark: "showLastProject" });
 							setSettingsOpen(true);
 						}}
 						onBack={introAtStart ? () => void openHome() : undefined}
@@ -5334,7 +5333,7 @@ export function App() {
 						prefs={prefs}
 						covered={introOpen || settingsOpen || dialog !== null || benchmark !== null}
 						onOpenSetting={() => {
-							setSettingsAt({ tab: "workspace", mark: "nextLayout" });
+							setSettingsAt({ mark: "nextLayout" });
 							setSettingsOpen(true);
 						}}
 					/>

@@ -45,7 +45,6 @@ import { contributingPage } from "./pages/contributing.js";
 import { controlsPage } from "./pages/controls.js";
 import { creatingCustomNodesPage } from "./pages/creatingCustomNodes.js";
 import { editingAPlacePage } from "./pages/editingAPlace.js";
-import { extensionsPage } from "./pages/extensions.js";
 import { functionsPage } from "./pages/functions.js";
 import { gettingStartedPage } from "./pages/gettingStarted.js";
 import { handWrittenLuauPage } from "./pages/handWrittenLuau.js";
@@ -583,13 +582,6 @@ export interface DocSection {
 	 * category is finding out too late.
 	 */
 	group: string;
-	/**
-	 * The extension the section documents, by its id: `placeEditor`. The
-	 * contents leave the section out while that extension is off, in the
-	 * editor's Docs window and on the site alike. Its pages are still built,
-	 * so a link to one still lands.
-	 */
-	extension?: string;
 }
 
 export const GROUPS = {
@@ -763,8 +755,6 @@ export function buildSite(registry: Registry, builtinIds: ReadonlySet<string>): 
 		readingLuauPage,
 		robloxDemosPage,
 	]);
-	// The Place Editor extension's pages: a section of their own, which the
-	// contents leave out while the extension is off.
 	const placeEditor = shelf([
 		placeIn3dPage,
 		placeEditorMovingPage,
@@ -775,7 +765,7 @@ export function buildSite(registry: Registry, builtinIds: ReadonlySet<string>): 
 		placeEditorMeshDebugPage,
 	]);
 	const forLune = shelf([luneLibraryPage, aliasesPage, compilingForLunePage, luneDemosPage]);
-	const theTool = shelf([settingsPage, extensionsPage, creatingCustomNodesPage, commandLinePage]);
+	const theTool = shelf([settingsPage, creatingCustomNodesPage, commandLinePage]);
 	const guides = [...writingGraphs, ...forRoblox, ...placeEditor, ...forLune, ...theTool];
 	const attributions = attributionsPage();
 	const contributing = contributingPage();
@@ -799,7 +789,6 @@ export function buildSite(registry: Registry, builtinIds: ReadonlySet<string>): 
 				slug: "guides-place-editor",
 				group: GROUPS.learn,
 				pages: placeEditor,
-				extension: "placeEditor",
 			},
 			{ title: "For Lune", slug: "guides-lune", group: GROUPS.learn, pages: forLune },
 			{ title: "The tool", slug: "guides-tool", group: GROUPS.learn, pages: theTool },

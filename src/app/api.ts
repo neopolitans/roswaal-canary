@@ -903,7 +903,7 @@ export const api = {
 	placeSave: (overwrite = false) =>
 		post<Extract<PlaceTree, { stamp: string }> & { backup?: string }>("/api/place/save", {
 			overwrite,
-			// Settings › DataModel › Fast Export.
+			// Settings › General › Opening and Saving › Save places faster.
 			fast: readPreferences().fastExport,
 		}).then(filed(true)),
 	/**

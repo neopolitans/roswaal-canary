@@ -1,142 +1,82 @@
 /**
- * Settings.
+ * Settings: seven categories by what a person comes to do, their pages, and a
+ * search over all of them.
  *
  * Two kinds of setting, kept visibly apart because they behave differently and
- * confusing them is expensive. **Project** settings are `roswaal.json`: they are
+ * confusing them is expensive. **This Project**'s are `roswaal.json`: they are
  * committed, every developer on the repository shares them, and changing one
- * changes what the compiler does. **Preferences** are this browser's, stored
- * locally, and nobody else ever sees them.
+ * changes what the compiler does. The rest are this browser's, stored locally,
+ * and nobody else ever sees them. The list says which over each kind, and each
+ * page says it again under its title.
  *
- * The panel says which is which at the top of each section rather than relying
- * on the reader to infer it, because the single most likely mistake here is
- * putting a personal colour scheme into a file that ends up in a pull request.
+ * One category is open at a time, so the list never outgrows its window. On a
+ * phone the list is a screen of its own, and a page has the way back to it.
  *
- * Modelled on the Docs window — a nav down the left, one section at a time —
- * for the ordinary reason that a second overlay in a third shape is one shape
- * too many.
+ * What each setting says is `settingWords.ts`'s, where it stands is
+ * `settingsSorting.ts`'s, and what it is set with is `settingsControls.tsx`'s.
  */
 
 import {
 	type ComponentType,
+	createContext,
 	Fragment,
 	lazy,
 	type ReactNode,
 	Suspense,
-	useCallback,
 	useContext,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
-import { CARRIED_LICENCES } from "../core/licenceData.js";
-import { LIVE_SYNC_PAUSES, liveSyncPause } from "../core/liveSync.js";
+import type { RoswaalConfig } from "../core/schema.js";
 import {
-	NAME_STYLE_LABELS,
-	NAME_STYLES,
-	type NameCategory,
-	type NamingConfig,
-	SAME_AS_VARIABLES,
-} from "../core/naming.js";
-import { PACKAGE_SYNC_PLACES } from "../core/packageSync.js";
-import {
-	INDENT_WIDTHS,
-	type RoswaalConfig,
-	type Target,
-	writesConditionalBindings,
-} from "../core/schema.js";
-import { CODE_ROLES, ROLES, type Theme } from "../core/theme.js";
-import {
-	type ColourSetProps,
 	EXTENSIONS,
 	type ExtensionManifest,
-	type ExtensionPage,
+	type ExtensionRows,
 	NEGATIVE_IMPACT_KEY,
-	type SettingDecl,
-	shownChoices,
+	PLACE_EDITOR,
 } from "../extensions/index.js";
 import type { Where } from "./actions/action.js";
 import { withKey } from "./actions/keys.js";
-import { ColourSwatches } from "./ColourSwatches.jsx";
-import { PEN_WAYS, setColourPrefs, useColourPrefs, WHEELS } from "./colourPrefs.js";
 import { cx } from "./cx.js";
+import { DeclaredSetting } from "./DeclaredSetting.jsx";
 import { ErrorBoundary } from "./ErrorBoundary.jsx";
-import { isChanged, type SettingValue, useExtension } from "./extensionSettings.js";
+import { type ExtensionControls, useExtension } from "./extensionSettings.js";
 import { Icon } from "./icons.jsx";
-import { KeysPage } from "./KeysPage.jsx";
+import { EveryKey, KeysFile, KeysHands, KeysLayout } from "./KeysPage.jsx";
 import { useKeyboardHere } from "./keyboardHere.js";
-import { BundledNotices, LicenceDetail } from "./LicenceView.jsx";
 import { LAYER } from "./layers.js";
-import { useMenuRows } from "./MenuRowSetting.jsx";
-import { motionControl } from "./MotionSpeed.jsx";
-import { motionReduced } from "./motion.js";
-import { nodeColor, pinColor } from "./palette.js";
-import { floatPanel } from "./panels.js";
-import {
-	ACTION_LABEL_CHOICES,
-	ACTION_ROW_CHOICES,
-	AUTOSAVE_CHOICES,
-	CLASS_GROUPS,
-	CLASS_ICON_STYLES,
-	DOCS_FONTS,
-	FUNCTION_TAB_CHOICES,
-	GRID_CONTRASTS,
-	GRID_PATTERNS,
-	OPEN_PROJECT_ON_CHOICES,
-	type OpenProjectOn,
-	PREVIEW_SCALE,
-	type Preferences,
-	SHOW_KEYS_CHOICES,
-	WHEEL_CHOICES,
-	WIRE_STYLES,
-} from "./preferences.js";
-import { RobloxAccountPage } from "./RobloxAccountPage.jsx";
-import { StepSlider } from "./StepSlider.jsx";
+import { useMedia } from "./Popout.jsx";
+import type { Preferences } from "./preferences.js";
+import { RobloxAccountRow } from "./RobloxAccountRow.jsx";
+import { useRobloxStatus } from "./robloxAccount.js";
+import { SettingsIndex } from "./SettingsIndex.jsx";
+import { SettingsNav } from "./SettingsNav.jsx";
+import { noteChanged } from "./settingsChanged.js";
+import { type Controls, useControls } from "./settingsControls.jsx";
+import { settingsNow } from "./settingsHere.js";
 import {
 	besideOf,
-	CANVAS,
-	COMPILING,
-	DOCS_PAGE,
-	EDITING,
-	EXPERIMENTAL,
-	extensionsFor,
-	type Keeper,
+	categoriesFor,
+	declOf,
+	isThere,
 	matches,
-	NODES,
 	openingPage,
-	PACKS,
-	PAGES,
-	type PageId,
-	ROBLOX,
+	type PlacedPage,
+	pagesIn,
+	pageWith,
+	type SettingsNow,
 	type SettingsScope,
-	settingsPages,
-	type TabId,
-	THEMES,
-	WORKSPACE,
+	settingsIn,
+	wordsFor,
 } from "./settingsList.js";
 import { readSettingsPage, rememberSettingsPage } from "./settingsPageKept.js";
-import {
-	type Control,
-	choice,
-	either,
-	Group,
-	ListedGroups,
-	oneOf,
-	onOff,
-	Row,
-	Search,
-	SHOWN,
-	segments,
-	Toggle,
-} from "./settingsParts.jsx";
-import { BUILTIN_THEMES } from "./theme.js";
-
-/** What the list of pages says over each group of them. */
-const KEEPERS: Record<Keeper, { title: string; sub?: string }> = {
-	project: { title: "This project", sub: "roswaal.json" },
-	browser: { title: "This browser" },
-	about: { title: "About" },
-};
+import { About, ThemeCards } from "./settingsPages.jsx";
+import { Group, Row, rowOf, Search } from "./settingsParts.jsx";
+import type { Kept, SortedGroup } from "./settingsSorting.js";
+import "./settings.css";
 
 export interface SettingsPanelProps {
 	/**
@@ -150,11 +90,11 @@ export interface SettingsPanelProps {
 	onConfig?: (patch: Partial<RoswaalConfig>) => void;
 	onPrefs: (patch: Partial<Preferences>) => void;
 	onClose: () => void;
-	/** Which page to open on. The one last open in this browser, otherwise. */
+	/** Which page to open on, by any id it ever had. The one last open in this browser, otherwise. */
 	initialTab?: string;
 	/**
-	 * A setting to open at and mark, by its Row's `setting`: what a Read-only
-	 * button points to. It stays open until the user taps out of it.
+	 * A setting to open at and mark, by its id: what a Read-only button points
+	 * to. Its page is looked up. It stays open until the user taps out of it.
 	 */
 	mark?: string;
 	/** What it opens with looked for, as its search has it. */
@@ -169,100 +109,98 @@ export interface SettingsPanelProps {
 
 const storage = typeof localStorage === "undefined" ? undefined : localStorage;
 
+/** So narrow that the list is a screen of its own: settings.css has the same. */
+const NARROW = "(max-width: 640px)";
+
+/** What every page is drawn with. */
+interface Drawn {
+	now: SettingsNow;
+	controls: Controls;
+	place: ExtensionControls;
+	/** The groups under In Detail that are open, by their titles. */
+	unfolded: ReadonlySet<string>;
+	onFold: (title: string) => void;
+	panel: SettingsPanelProps;
+}
+const DrawnWith = createContext<Drawn | null>(null);
+/** Only ever drawn inside the panel, which gives it. */
+const useDrawn = (): Drawn => useContext(DrawnWith) as Drawn;
+
 export function SettingsPanel(props: SettingsPanelProps) {
-	const { config, onConfig } = props;
+	const { config, prefs } = props;
 	const scope = props.scope ?? "editor";
-	const offered = settingsPages(scope, config !== undefined, useKeyboardHere());
-	const extensions = extensionsFor(scope);
-	const [tab, setTab] = useState<TabId>(() =>
-		openingPage(scope, config !== undefined, props.initialTab, readSettingsPage(storage)),
-	);
+	const keyboard = useKeyboardHere();
+	const narrow = useMedia(NARROW);
+	useRobloxStatus();
+	const now = settingsNow(config !== undefined, prefs);
+	const categories = categoriesFor(scope, now.hasProject, keyboard);
+	const pages = pagesIn(categories);
+
+	const [opened] = useState(() => {
+		const last = readSettingsPage(storage);
+		return {
+			page: openingPage(pages, { tab: props.initialTab, mark: props.mark }, last),
+			/** Nothing says where: on a phone, the list. */
+			anew: !props.initialTab && !props.mark && !props.look && last === null,
+		};
+	});
+	const [tab, setTab] = useState(opened.page.id);
+	const [listed, setListed] = useState(opened.anew);
 	const [query, setQuery] = useState(props.look ?? "");
+	/** The search box is open with nothing in it: every setting is listed. */
+	const [finding, setFinding] = useState(false);
+	const [marked, setMarked] = useState({ id: props.mark, seq: 0 });
+	const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(
+		() => new Set(foldOf(opened.page, props.mark)),
+	);
 	const searching = query.trim() !== "";
 	const panel = useRef<HTMLDivElement>(null);
+	const current = pages.find((page) => page.id === tab) ?? pages[0];
 
-	// A page asked for or picked, never one fallen back to. The docs' sheet
+	// A page picked here: opening Settings writes nothing. The docs' sheet
 	// always opens on its own page, and leaves the editor's alone.
-	const keep = (id: TabId) => {
+	const keep = (id: string) => {
 		if (scope !== "docs") rememberSettingsPage(storage, id);
 	};
-	const show = (id: TabId) => {
+	const show = (page: PlacedPage, mark?: string) => {
 		setQuery("");
-		setTab(id);
-		keep(id);
+		setFinding(false);
+		setListed(false);
+		setTab(page.id);
+		keep(page.id);
+		if (mark) setUnfolded((was) => new Set([...was, ...foldOf(page, mark)]));
+		setMarked(({ seq }) => ({ id: mark, seq: seq + 1 }));
 	};
 
-	useEffect(() => {
-		panel.current?.focus();
-		if (tab === props.initialTab) keep(tab);
-		// The list may be longer than the sheet, or run off a phone's side.
-		panel.current
-			?.querySelector('.settings-link[aria-current="page"]')
-			?.scrollIntoView({ block: "nearest", inline: "nearest" });
-		return props.mark && panel.current ? markSetting(panel.current, props.mark) : undefined;
-		// biome-ignore lint/correctness/useExhaustiveDependencies: on opening only.
-	}, []);
-
-	const pageOf = (id: TabId) => {
-		if (id.startsWith("ext:")) {
-			const [, extId, pageId] = id.split(":");
-			const manifest = extensions.find((m) => m.id === extId);
-			if (!manifest) return null;
-			const page = manifest.pages.find((p) => p.id === pageId);
-			return page ? (
-				<ExtensionSubPage manifest={manifest} page={page} />
-			) : (
-				<ExtensionOwnPage manifest={manifest} />
-			);
-		}
-		switch (id as PageId) {
-			case "compiling":
-				return config && onConfig ? (
-					<CompilingSettings config={config} onConfig={onConfig} />
-				) : null;
-			case "packs":
-				return config && onConfig ? <NodePackSettings config={config} onConfig={onConfig} /> : null;
-			case "roblox":
-				return (
-					<Page id={ROBLOX.id} note={ROBLOX.note}>
-						<RobloxAccountPage />
-					</Page>
-				);
-			case "keys":
-				return (
-					<KeysPage
-						from={props.keysFrom ?? (scope === "designer" ? "design" : undefined)}
-						mark={props.mark}
-					/>
-				);
-			case "canvas":
-				return <CanvasSettings {...props} />;
-			case "nodes":
-				return <NodeSettings {...props} />;
-			case "workspace":
-				return <WorkspaceSettings {...props} />;
-			case "placeEditor":
-				return <PlaceEditorSettings {...props} />;
-			case "themes":
-				return <ThemeSettings {...props} />;
-			case "docs":
-				return <DocsSettings {...props} />;
-			case "experimental":
-				return <ExperimentalSettings {...props} />;
-			case "made":
-				return <Made />;
-			case "licences":
-				return <Licences />;
-		}
-	};
-	const keepers = (["project", "browser", "about"] as const).filter((keeper) =>
-		offered.some((page) => page.keeper === keeper),
+	useEffect(() => panel.current?.focus(), []);
+	useEffect(
+		() => (marked.id && panel.current ? markSetting(panel.current, marked.id) : undefined),
+		[marked],
 	);
+
+	const drawn: Drawn = {
+		now,
+		controls: useControls(props),
+		place: useExtension(PLACE_EDITOR),
+		unfolded,
+		onFold: (title) =>
+			setUnfolded(
+				(was) => new Set(was.has(title) ? [...was].filter((t) => t !== title) : [...was, title]),
+			),
+		panel: props,
+	};
+	/** Which of its screens a phone is on. */
+	const screen = searching || finding ? "at-find" : listed ? "at-list" : "at-page";
+	const toList = () => {
+		setQuery("");
+		setFinding(false);
+		setListed(true);
+	};
 
 	return (
 		<div className="docs-backdrop" style={{ zIndex: LAYER.menu + 1 }} onPointerDown={props.onClose}>
 			<div
-				className="settings-sheet"
+				className={cx("settings-sheet settings-sorted", narrow && screen)}
 				role="dialog"
 				aria-modal="true"
 				aria-label="Settings"
@@ -273,113 +211,86 @@ export function SettingsPanel(props: SettingsPanelProps) {
 					if (e.key !== "Escape") return;
 					e.preventDefault();
 					// Esc clears a search first, then closes.
-					if (searching) setQuery("");
-					else props.onClose();
+					if (searching || finding) {
+						setQuery("");
+						setFinding(false);
+						panel.current?.focus();
+					} else props.onClose();
 				}}
 			>
-				<nav className="settings-nav" aria-label="Settings pages">
-					<div className="settings-brand">
-						<Icon name="settings" size={17} />
-						<strong>Settings</strong>
-					</div>
-					<label className="settings-search">
-						<Icon name="search" size={14} />
-						<input
-							type="search"
-							value={query}
-							placeholder="Search settings"
-							aria-label="Search settings"
-							spellCheck={false}
-							onChange={(e) => setQuery(e.target.value)}
-						/>
-					</label>
-					{keepers.map((keeper) => (
-						<Fragment key={keeper}>
-							{keeper === "about" && extensions.length > 0 && (
-								<div className="settings-keeper keeper-extensions">
-									<div className="settings-keeper-head">Extensions</div>
-									{extensions.map((manifest) => (
-										<ExtensionLinks
-											key={manifest.id}
-											manifest={manifest}
-											current={searching ? null : tab}
-											go={show}
-										/>
-									))}
-								</div>
-							)}
-							<div className={cx("settings-keeper", `keeper-${keeper}`)}>
-								{keeper !== "about" && (
-									<div className="settings-keeper-head">
-										{KEEPERS[keeper].title}
-										{KEEPERS[keeper].sub && <code>{KEEPERS[keeper].sub}</code>}
-									</div>
-								)}
-								{offered
-									.filter((page) => page.keeper === keeper)
-									.map((page) => (
-										<button
-											key={page.id}
-											className={cx("settings-link", !searching && tab === page.id && "on")}
-											aria-current={!searching && tab === page.id ? "page" : undefined}
-											onClick={() => show(page.id)}
-										>
-											{page.title}
-										</button>
-									))}
-							</div>
-						</Fragment>
-					))}
+				<SettingsNav
+					categories={categories}
+					current={searching || finding ? null : current}
+					near={current.category.id}
+					alone={narrow}
+					query={query}
+					onQuery={(text) => {
+						setQuery(text);
+						setFinding(true);
+					}}
+					onFind={() => setFinding(true)}
+					onBack={toList}
+					onClose={props.onClose}
+					onShow={(id) => {
+						const page = pages.find((one) => one.id === id);
+						if (page) show(page);
+					}}
+				>
 					{scope === "docs" && (
 						<p className="settings-elsewhere">
-							The Settings for your Project and Canvas Style are in Editor Mode.{" "}
+							The Settings for your Project and the Editors are in Editor Mode.{" "}
 							{props.editorHref && <a href={props.editorHref}>Switch to Editor Mode</a>}
 						</p>
 					)}
-				</nav>
+				</SettingsNav>
 
 				<div className="settings-main">
 					<button
+						type="button"
 						className="tb icon-only settings-close"
 						onClick={props.onClose}
 						title={withKey("Close", "Esc")}
+						aria-label="Close"
 					>
 						<Icon name="close" size={15} />
 					</button>
-					{searching ? (
-						<div className="settings-results">
-							{/* In the list's order: the editor's pages, the extensions', then About. */}
-							{([false, true] as const).map((about) => (
-								<Fragment key={String(about)}>
-									{offered
-										.filter((page) => page.id !== "licences" && (page.keeper === "about") === about)
-										.map((page) => (
-											<Search.Provider
-												key={page.id}
-												value={{ query, page: matches(query, page.title) }}
-											>
-												{pageOf(page.id)}
-											</Search.Provider>
-										))}
-									{!about &&
-										extensions.map((manifest) => (
-											<ExtensionResults key={manifest.id} manifest={manifest} query={query} />
-										))}
-								</Fragment>
-							))}
-							<p className="settings-empty">Nothing in Settings matches “{query.trim()}”.</p>
-						</div>
-					) : (
-						// By its page, so that each opens at its top.
-						<div key={tab} className="settings-current">
-							{pageOf(tab)}
-						</div>
-					)}
+					<DrawnWith.Provider value={drawn}>
+						{searching ? (
+							<div className="settings-results">
+								{pages.map((page) => (
+									<Search.Provider
+										key={page.id}
+										value={{ query, page: matches(query, page.title) }}
+									>
+										<Page page={page} />
+									</Search.Provider>
+								))}
+								<p className="settings-empty">Nothing in Settings matches “{query.trim()}”.</p>
+							</div>
+						) : finding ? (
+							<SettingsIndex
+								settings={settingsIn(scope, now).filter(({ id }) => id !== "")}
+								onPick={(id) => {
+									const page = pageWith(pages, id);
+									if (page) show(page, id);
+								}}
+							/>
+						) : (
+							// By its page, so that each opens at its top.
+							<div key={tab} className="settings-current">
+								<Page page={current} onBack={toList} onShow={show} />
+							</div>
+						)}
+					</DrawnWith.Provider>
 				</div>
 			</div>
 		</div>
 	);
 }
+
+/** The group `mark` is folded away in, by its title. */
+const foldOf = ({ groups }: PlacedPage, mark: string | undefined): string[] =>
+	mark ? groups.flatMap(({ title, ids, folds }) => (folds && ids.includes(mark) ? title : [])) : [];
 
 /** How long a page's own rows may take to load and still be marked, in milliseconds. */
 const MARK_WITHIN_MS = 4000;
@@ -405,1410 +316,285 @@ function markSetting(panel: HTMLElement, id: string): () => void {
 	};
 }
 
+// -- a page --------------------------------------------------------------------------
+
+const KEPT: Record<Kept, { icon: "vpGlobe" | "vpPerformance" | "folder"; says: ReactNode }> = {
+	browser: { icon: "vpGlobe", says: "Kept in this browser" },
+	device: { icon: "vpPerformance", says: "For this device, kept in this browser" },
+	project: {
+		icon: "folder",
+		says: (
+			<>
+				Shared by everyone on the project, in <code>roswaal.json</code>
+			</>
+		),
+	},
+};
+
 /**
- * One page: its title and what it is for, then its groups. While searching,
- * one section of the results -- shown only when something in it matched.
+ * One page: its title and whose it is, then its groups. While searching, one
+ * section of the results, shown only when something in it matched.
  */
 function Page({
-	id,
-	title,
-	note,
-	children,
+	page,
+	onBack,
+	onShow,
 }: {
-	id: TabId;
-	/** The heading: the page's own title, unless given. */
-	title?: ReactNode;
-	note: ReactNode;
-	children: ReactNode;
+	page: PlacedPage;
+	/** To the list, on a phone; absent while searching, as `onShow` is. */
+	onBack?: () => void;
+	/** To another page of its category, on a phone. */
+	onShow?: (page: PlacedPage) => void;
 }) {
-	const { query, page } = useContext(Search);
-	const heading = title ?? PAGES.find((p) => p.id === id)?.title ?? "";
+	const { query, page: whole } = useContext(Search);
+	const { category, title, kept, groups } = page;
+	const shown = groups.filter(({ folds }) => !folds);
+	const deep = groups.filter(({ folds }) => folds);
+	/** In Detail stands where the first of what it holds does. */
+	const before = groups.findIndex(({ folds }) => folds);
 	return (
-		<section className={cx("settings-section", query && page && "matched")} data-page={id}>
+		<section className={cx("settings-section", query && whole && "matched")} data-page={page.id}>
 			<header className="settings-page-head">
-				<h2>{heading}</h2>
-				<p className="settings-note">{note}</p>
+				<h2>
+					{onBack && (
+						<button
+							type="button"
+							className="settings-back"
+							aria-label="All settings"
+							onClick={onBack}
+						>
+							<Icon name="back" size={18} />
+						</button>
+					)}
+					{category.title !== title && <span className="settings-path">{category.title}</span>}
+					{title}
+				</h2>
+				{onShow && category.pages.length > 1 && (
+					<div className="settings-near">
+						{category.pages.map((one) => (
+							<button
+								key={one.id}
+								type="button"
+								aria-current={one.id === page.id ? "page" : undefined}
+								className={cx(one.id === page.id && "on")}
+								onClick={() => onShow({ ...one, category })}
+							>
+								{one.title}
+							</button>
+						))}
+					</div>
+				)}
+				{kept && !query && (
+					<p className={cx("settings-note settings-kept", kept)}>
+						<Icon name={KEPT[kept].icon} size={16} />
+						<span>{KEPT[kept].says}</span>
+					</p>
+				)}
 			</header>
-			{children}
+			{!query && <OnThisPage />}
+			{page.id === "about" && <About />}
+			{shown.slice(0, before < 0 ? undefined : before).map(groupOf)}
+			{deep.length > 0 &&
+				(query ? (
+					deep.map(groupOf)
+				) : (
+					<div className="settings-group">
+						<h3>In Detail</h3>
+						{deep.map((group) => (
+							<Folded key={group.title} group={group} />
+						))}
+					</div>
+				))}
+			{before >= 0 && shown.slice(before).map(groupOf)}
 		</section>
 	);
 }
+const groupOf = (group: SortedGroup) => <Sorted key={group.title || group.ids[0]} group={group} />;
 
-/** What the project's pages say they write to. */
-const PROJECT_NOTE = (
-	<>
-		Saved in <code>roswaal.json</code> and committed, so everyone on the project shares them.
-	</>
-);
-
-/** What a page of the project's settings goes by. */
-interface ProjectProps {
-	config: RoswaalConfig;
-	onConfig: (patch: Partial<RoswaalConfig>) => void;
-}
-
-function CompilingSettings({ config, onConfig }: ProjectProps) {
-	const syntax = writesConditionalBindings(config);
-	const spaces = config.indentStyle === "space";
-	const kept = config.export ?? {};
-	const keep = (patch: Partial<NonNullable<RoswaalConfig["export"]>>) =>
-		onConfig({ export: stated({ ...kept, ...patch }) });
-	return (
-		<Page id={COMPILING.id} note={PROJECT_NOTE}>
-			<ListedGroups
-				page={COMPILING}
-				controls={{
-					target: oneOf<Target>(
-						[
-							{ value: "roblox", label: "Roblox" },
-							{ value: "lune", label: "Lune (experimental)" },
-						],
-						config.target,
-						(target) => onConfig({ target }),
-					),
-					sourceDir: {
-						control: (
-							<TextSetting value={config.sourceDir} onCommit={(v) => onConfig({ sourceDir: v })} />
-						),
-					},
-					outDir: {
-						control: (
-							<TextSetting value={config.outDir} onCommit={(v) => onConfig({ outDir: v })} />
-						),
-					},
-					compileMode: segments([
-						["Manual", config.compileMode === "manual", () => onConfig({ compileMode: "manual" })],
-						["Dynamic", config.compileMode === "hot", () => onConfig({ compileMode: "hot" })],
-					]),
-					format: onOff(config.format, (format) => onConfig({ format })),
-					comments: onOff(config.comments, (comments) => onConfig({ comments })),
-					castsByHierarchy: onOff(config.castsByHierarchy === true, (castsByHierarchy) =>
-						onConfig({ castsByHierarchy }),
-					),
-					liveSync: {
-						...onOff(config.liveSync === true, (liveSync) => onConfig({ liveSync })),
-						after: config.liveSync && (
-							<div className="settings-warn" role="note">
-								The graph changes with no preview. Undo from the graph.
-							</div>
-						),
-					},
-					liveSyncPauseMs: {
-						control: (
-							<StepSlider
-								label="Wait before applying"
-								disabled={!config.liveSync}
-								stops={LIVE_SYNC_PAUSES.map((ms) => ({ value: ms, text: `${ms / 1000} s` }))}
-								value={liveSyncPause(config)}
-								onChange={(ms) => onConfig({ liveSyncPauseMs: ms })}
-							/>
-						),
-					},
-					liveSyncLarge: onOff(
-						config.liveSyncLarge === true,
-						(liveSyncLarge) => onConfig({ liveSyncLarge }),
-						["Apply them too", "Ask first"],
-						!config.liveSync,
-					),
-					...namingControls({ config, onConfig }),
-					indentStyle: either(["Tab", "Spaces"], !spaces, (tab) =>
-						onConfig({ indentStyle: tab ? "tab" : "space" }),
-					),
-					indentWidth: spaces
-						? oneOf(
-								INDENT_WIDTHS.map((width) => ({ value: width, label: String(width) })),
-								config.indentWidth,
-								(indentWidth) => onConfig({ indentWidth }),
-							)
-						: null,
-					packagesShared: packages("shared", { config, onConfig }),
-					packagesServer: packages("server", { config, onConfig }),
-					packagesDev: packages("dev", { config, onConfig }),
-					flattenEmptyScripts: onOff(config.flattenEmptyScripts === true, (flattenEmptyScripts) =>
-						onConfig({ flattenEmptyScripts }),
-					),
-					conditionalBindings: onOff(syntax, (conditionalBindings) =>
-						onConfig({ conditionalBindings }),
-					),
-					// What the Export menu starts with: the same choices it keeps when "Start with
-					// these choices for this project" is ticked, so they are not only in the menu.
-					exportShape: either(
-						["Project (.zip)", "Place only"],
-						(kept.shape ?? "zip") === "zip",
-						(zip) => keep({ shape: zip ? "zip" : "place" }),
-					),
-					exportCompile: either(
-						["Build first", "Export as it is"],
-						kept.compileFirst ?? true,
-						(compileFirst) => keep({ compileFirst }),
-					),
-					exportScripts: either(["Add scripts", "Leave as it is"], kept.modify ?? true, (modify) =>
-						keep({ modify }),
-					),
-					exportTrim: either(["Keep", "Trim"], !(kept.trim ?? false), (whole) =>
-						keep({ trim: whole ? undefined : true }),
-					),
-					exportSketches: segments([
-						["Leave out", !kept.sketches, () => keep({ sketches: undefined })],
-						["All Layers", kept.sketches === "all", () => keep({ sketches: "all" })],
-						["Layers Shown", kept.sketches === "shown", () => keep({ sketches: "shown" })],
-					]),
-					exportSketchNotes: kept.sketches
-						? onOff(kept.sketchNotes ?? true, (on) => keep({ sketchNotes: on ? undefined : false }))
-						: null,
-					exportSketchEdge: kept.sketches
-						? onOff(
-								kept.sketchEdge ?? false,
-								(on) => keep({ sketchEdge: on ? true : undefined }),
-								undefined,
-								kept.sketchNotes === false,
-							)
-						: null,
-					exportFormat: segments([
-						["Same as now", kept.format === undefined, () => keep({ format: undefined })],
-						[".rbxl", kept.format === "rbxl", () => keep({ format: "rbxl" })],
-						[".rbxlx (older)", kept.format === "rbxlx", () => keep({ format: "rbxlx" })],
-					]),
-				}}
-			/>
-		</Page>
-	);
-}
-
-/** `values` without those undefined: what is left as it comes is not in the project's file. */
-function stated<T extends object>(values: T): T {
-	return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as T;
-}
-
-/**
- * Naming conventions (GitHub issue #1): the case each kind of name takes as
- * it is entered. Every style As typed, nothing changes.
- */
-function namingControls({ config, onConfig }: ProjectProps) {
-	const naming = config.naming ?? {};
-	const set = (patch: Partial<NamingConfig>) =>
-		onConfig({ naming: stated({ ...naming, ...patch }) });
-	const styled = (key: NameCategory, label: string): Control => {
-		// As typed, or Same as Variables, is left out of the file.
-		const follows = key === "parameters" || key === "loopVariables";
-		const own = follows ? SAME_AS_VARIABLES : "asTyped";
-		return oneOf<string>(
-			[
-				...(follows ? [{ value: SAME_AS_VARIABLES, label: "Same as Variables" }] : []),
-				...NAME_STYLES.map((style) => ({ value: style, label: NAME_STYLE_LABELS[style] })),
-			],
-			naming[key] ?? own,
-			(chosen) => set({ [key]: chosen === own ? undefined : chosen }),
-			label,
-		);
-	};
-	return {
-		constants: styled("constants", "Constants"),
-		services: styled("services", "Services"),
-		modules: styled("modules", "Modules"),
-		variables: styled("variables", "Variables"),
-		functions: styled("functions", "Functions"),
-		parameters: styled("parameters", "Parameters"),
-		loopVariables: styled("loopVariables", "Loop variables"),
-		flowConstants: onOff(
-			naming.flowConstants === true,
-			(on) => set({ flowConstants: on ? true : undefined }),
-			["Like constants", "Like variables"],
-		),
-	};
-}
-
-function NodePackSettings({ config, onConfig }: ProjectProps) {
-	return (
-		<Page id={PACKS.id} note={PACKS.note}>
-			<ListedGroups
-				page={PACKS}
-				controls={{
-					nodePaths: {
-						control: (
-							<PathList
-								paths={config.nodePaths}
-								onChange={(nodePaths) => onConfig({ nodePaths })}
-							/>
-						),
-					},
-				}}
-			/>
-		</Page>
-	);
-}
-
-// ---------------------------------------------------------------------------
-// Editor
-// ---------------------------------------------------------------------------
-
-function CanvasSettings({ prefs, onPrefs }: SettingsPanelProps) {
-	return (
-		<Page id={CANVAS.id} note={CANVAS.note}>
-			<ListedGroups
-				page={CANVAS}
-				controls={{
-					gridPattern: choice(GRID_PATTERNS, prefs.gridPattern, (gridPattern) =>
-						onPrefs({ gridPattern }),
-					),
-					gridContrast: choice(GRID_CONTRASTS, prefs.gridContrast, (gridContrast) =>
-						onPrefs({ gridContrast }),
-					),
-					wireStyle: choice(WIRE_STYLES, prefs.wireStyle, (wireStyle) => onPrefs({ wireStyle })),
-					underpassShown: {
-						...either(["Dashed", "Hidden"], prefs.underpassShown, (underpassShown) =>
-							onPrefs({ underpassShown }),
-						),
-						help: prefs.underpassShown
-							? "Shown faint and dashed."
-							: "Hidden where a node covers them.",
-					},
-					roundedNodes: either(["Rounded", "Square"], prefs.roundedNodes, (roundedNodes) =>
-						onPrefs({ roundedNodes }),
-					),
-					wheel: choice(WHEEL_CHOICES, prefs.wheel, (wheel) => onPrefs({ wheel })),
-					flipOrbitX: onOff(prefs.flipOrbitX, (flipOrbitX) => onPrefs({ flipOrbitX })),
-					flipOrbitY: onOff(prefs.flipOrbitY, (flipOrbitY) => onPrefs({ flipOrbitY })),
-				}}
-			/>
-		</Page>
-	);
-}
-
-function NodeSettings({ prefs, onPrefs }: SettingsPanelProps) {
-	return (
-		<Page id={NODES.id} note={NODES.note}>
-			<ListedGroups
-				page={NODES}
-				controls={{
-					wideNodes: either(["Shorten", "Widen"], !prefs.wideNodes, (shorten) =>
-						onPrefs({ wideNodes: !shorten }),
-					),
-					nodeClassIcons: onOff(
-						prefs.nodeClassIcons,
-						(nodeClassIcons) => onPrefs({ nodeClassIcons }),
-						SHOWN,
-					),
-					pickerClassIcons: onOff(
-						prefs.pickerClassIcons,
-						(pickerClassIcons) => onPrefs({ pickerClassIcons }),
-						SHOWN,
-					),
-					logicParens: either(["None", "Brackets"], !prefs.logicParens, (none) =>
-						onPrefs({ logicParens: !none }),
-					),
-					castNames: either(["::", "Name"], !prefs.castNames, (sign) =>
-						onPrefs({ castNames: !sign }),
-					),
-					concatInterpolate: either(["With ..", "As `{text}`"], !prefs.concatInterpolate, (dots) =>
-						onPrefs({ concatInterpolate: !dots }),
-					),
-				}}
-			/>
-		</Page>
-	);
-}
-
-/** What is still being tried: a switch leaves for its own page once it is settled. */
-function ExperimentalSettings({ prefs, onPrefs }: SettingsPanelProps) {
-	return (
-		<Page id={EXPERIMENTAL.id} note={EXPERIMENTAL.note}>
-			<ListedGroups
-				page={EXPERIMENTAL}
-				controls={{
-					roswaalObjects: onOff(prefs.roswaalObjects, (roswaalObjects) =>
-						onPrefs({ roswaalObjects }),
-					),
-					sketchbookEffect: onOff(
-						prefs.sketchbookEffect && prefs.roswaalObjects,
-						(sketchbookEffect) => onPrefs({ sketchbookEffect }),
-						undefined,
-						!prefs.roswaalObjects,
-					),
-					capture: onOff(prefs.capture, (capture) => onPrefs({ capture })),
-					previewGlobalWind: onOff(prefs.previewGlobalWind, (previewGlobalWind) =>
-						onPrefs({ previewGlobalWind }),
-					),
-				}}
-			/>
-		</Page>
-	);
-}
-
-function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
-	const keyed = useKeyboardHere();
-	return (
-		<Page id={WORKSPACE.id} note={WORKSPACE.note}>
-			<ListedGroups
-				page={WORKSPACE}
-				controls={{
-					nextLayout: onOff(prefs.nextLayout, (nextLayout) =>
-						onPrefs({ nextLayout, layoutChosen: true }),
-					),
-					lessMotion: {
-						...onOff(prefs.lessMotion ?? motionReduced(), (lessMotion) => onPrefs({ lessMotion })),
-						help:
-							prefs.lessMotion === null
-								? "Tools and panels are in their place at once. Follows your system until you choose."
-								: undefined,
-						changed: prefs.lessMotion !== null,
-						onReset: () => onPrefs({ lessMotion: null }),
-						resetTitle: "Follow your system",
-					},
-					motionSpeed: motionControl("motionSpeed", { prefs, onPrefs }),
-					overshoot: motionControl("overshoot", { prefs, onPrefs }),
-					showKeys: keyed
-						? choice(SHOW_KEYS_CHOICES, prefs.showKeys, (showKeys) => onPrefs({ showKeys }))
-						: null,
-					showKeysSide:
-						keyed && prefs.showKeys !== "off"
-							? either(["Left", "Right"], prefs.showKeysSide === "left", (left) =>
-									onPrefs({ showKeysSide: left ? "left" : "right" }),
-								)
-							: null,
-					autosaveMs: oneOf(
-						AUTOSAVE_CHOICES.map(({ ms, label }) => ({ value: ms, label })),
-						prefs.autosaveMs,
-						(autosaveMs) => onPrefs({ autosaveMs }),
-					),
-					variablesFloat: either(
-						["Docked", "Window"],
-						!prefs.layout.panels.variables.floating,
-						(docked) => onPrefs({ layout: floatPanel(prefs.layout, "variables", !docked) }),
-					),
-					barPanelButtons: onOff(
-						prefs.barPanelButtons,
-						(barPanelButtons) => onPrefs({ barPanelButtons }),
-						SHOWN,
-					),
-					functionTabs: {
-						...choice(FUNCTION_TAB_CHOICES, prefs.functionTabs, (functionTabs) =>
-							onPrefs({ functionTabs }),
-						),
-						help: undefined,
-					},
-					...useMenuRows({ prefs, onPrefs }),
-					actionLabels: choice(
-						ACTION_LABEL_CHOICES,
-						prefs.actionLabels,
-						(actionLabels) => onPrefs({ actionLabels }),
-						false,
-					),
-					actionRow: choice(
-						ACTION_ROW_CHOICES,
-						prefs.actionRow,
-						(actionRow) => onPrefs({ actionRow }),
-						false,
-					),
-					classIcons: choice(
-						CLASS_ICON_STYLES,
-						prefs.classIcons,
-						(classIcons) => onPrefs({ classIcons }),
-						false,
-					),
-					classGroups: choice(
-						CLASS_GROUPS,
-						prefs.classGroups,
-						(classGroups) => onPrefs({ classGroups }),
-						false,
-					),
-					showLastProject: onOff(prefs.showLastProject, (showLastProject) =>
-						onPrefs({ showLastProject }),
-					),
-					openProjectOn: {
-						...oneOf<OpenProjectOn>(OPEN_PROJECT_ON_CHOICES, prefs.openProjectOn, (openProjectOn) =>
-							onPrefs({ openProjectOn }),
-						),
-						help: OPEN_PROJECT_ON_CHOICES.find((c) => c.value === prefs.openProjectOn)?.what,
-					},
-				}}
-			/>
-		</Page>
-	);
-}
-
-// ---------------------------------------------------------------------------
-// Editing places
-// ---------------------------------------------------------------------------
-
-/**
- * Editing a place, apart from how it is drawn: whether it may change at all
- * and how what is added is named (Workspace's until 1.1.0-rc.25), what an
- * export checks, and how the 3D view picks and draws its handles (Graphics'
- * until then, declared by the Place Editor extension and kept under its
- * keys). The 3D view's are there while the extension is on.
- */
-function PlaceEditorSettings({ prefs, onPrefs, onClose }: SettingsPanelProps) {
-	return (
-		<Page id={EDITING.id} note={EDITING.note}>
-			<ListedGroups
-				page={EDITING}
-				controls={{
-					modifyDataModel: onOff(prefs.modifyDataModel, (modifyDataModel) =>
-						onPrefs({ modifyDataModel }),
-					),
-					numberRepeatedNames: onOff(prefs.numberRepeatedNames, (numberRepeatedNames) =>
-						onPrefs({ numberRepeatedNames }),
-					),
-					askBeforeDelete: onOff(prefs.askBeforeDelete, (askBeforeDelete) =>
-						onPrefs({ askBeforeDelete }),
-					),
-					fastExport: onOff(prefs.fastExport, (fastExport) => onPrefs({ fastExport })),
-				}}
-			/>
-			{EXTENSIONS.filter((manifest) => manifest.placeEditing).map((manifest) => (
-				<ExtensionEditing key={manifest.id} manifest={manifest} onClose={onClose} />
-			))}
-		</Page>
-	);
-}
-
-/**
- * An extension's settings for editing a place (`placeEditing`), under one
- * heading, In the 3D view; while it is off, its switch, so they can be had back.
- */
-function ExtensionEditing({
-	manifest,
-	onClose,
-}: {
-	manifest: ExtensionManifest;
-	onClose: () => void;
-}) {
-	const extension = useExtension(manifest);
-	const Rows = useMemo(
-		() => (manifest.placeEditingRows ? lazy(manifest.placeEditingRows) : null),
-		[manifest],
-	);
-	if (!extension.on)
+/** A group as it stands: a box of rows under its heading, or what draws itself. */
+function Sorted({ group }: { group: SortedGroup }) {
+	const { now, panel } = useDrawn();
+	const { query, page } = useContext(Search);
+	const { title, note, ids, bare } = group;
+	if (title === "Every Key") {
+		if (query && !page && !matches(query, "every key keyboard shortcuts")) return null;
 		return (
-			<Group title="In the 3D view">
-				<Row
-					label={manifest.name}
-					help={`Selection and handles are the ${manifest.name}'s: turn it on for them. ${manifest.offNote}`}
-				>
-					<Toggle on={false} label="Off" onChange={extension.setOn} />
-				</Row>
-			</Group>
+			<div className="settings-group">
+				<h3>{title}</h3>
+				<EveryKey from={panel.keysFrom ?? (panel.scope === "designer" ? "design" : undefined)} />
+			</div>
 		);
-	return (
-		<Group title="In the 3D view">
-			{manifest.placeEditing?.flatMap((group) =>
-				group.settings.map((decl) => (
-					<DeclaredSetting
-						key={decl.key}
-						decl={decl}
-						value={extension.values[decl.key]}
-						values={extension.values}
-						onChange={(value, key = decl.key) => extension.set(key, value)}
-						onReset={() => extension.reset(decl.key)}
-					/>
-				)),
-			)}
-			{Rows && (
-				<ErrorBoundary what={manifest.name}>
-					<Suspense fallback={null}>
-						<Rows onClose={onClose} />
-					</Suspense>
-				</ErrorBoundary>
-			)}
+	}
+	const there = ids.filter((id) => isThere(id, now));
+	if (there.length === 0) return null;
+	const rows = <Rows ids={there} />;
+	return bare ? (
+		rows
+	) : (
+		<Group title={title} note={note}>
+			{rows}
 		</Group>
 	);
 }
 
-// ---------------------------------------------------------------------------
-// Docs
-// ---------------------------------------------------------------------------
-
-const PICTURE_SIZES = Array.from(
-	{ length: Math.round((PREVIEW_SCALE.max - PREVIEW_SCALE.min) / PREVIEW_SCALE.step) + 1 },
-	(_, i) => {
-		const value = PREVIEW_SCALE.min + i * PREVIEW_SCALE.step;
-		return { value, text: `${Math.round(value * 100)}%` };
-	},
-);
-
-function DocsSettings({ prefs, onPrefs }: SettingsPanelProps) {
+/** A group few come for, shut until it is pressed: its heading says what is in it. */
+function Folded({ group: { title, ids } }: { group: SortedGroup }) {
+	const { unfolded, onFold } = useDrawn();
+	const open = unfolded.has(title);
 	return (
-		<Page id={DOCS_PAGE.id} note={DOCS_PAGE.note}>
-			<ListedGroups
-				page={DOCS_PAGE}
-				controls={{
-					docsFont: choice(DOCS_FONTS, prefs.docsFont, (docsFont) => onPrefs({ docsFont })),
-					docsPreviewScale: {
-						control: (
-							<StepSlider<number>
-								label="Picture size"
-								stops={PICTURE_SIZES}
-								value={prefs.docsPreviewScale}
-								onChange={(docsPreviewScale) => onPrefs({ docsPreviewScale })}
-							/>
-						),
-					},
-				}}
-			/>
-		</Page>
-	);
-}
-
-// ---------------------------------------------------------------------------
-// Themes
-// ---------------------------------------------------------------------------
-
-/** How long the empty place in the grid is held before what is behind it shows. */
-const HOLD_TO_FIND_MS = 1200;
-
-function ThemeSettings({ prefs, onPrefs }: SettingsPanelProps) {
-	const schemes = useMemo(
-		() =>
-			BUILTIN_THEMES.filter((t) => !t.hidden || prefs.foundThemes.includes(t.name)).sort(
-				(a, b) => a.order - b.order || a.name.localeCompare(b.name),
-			),
-		[prefs.foundThemes],
-	);
-	const chosen = schemes.find((t) => t.name === prefs.theme);
-	// A scheme kept as a surprise, still to be found: the grid's next place is
-	// left empty for it, and holding that place, or Shift + Alt + F1 while
-	// this page is open, finds it.
-	const unfound = BUILTIN_THEMES.find((t) => t.hidden && !prefs.foundThemes.includes(t.name));
-	const [holding, setHolding] = useState(false);
-	const [found, setFound] = useState<string | null>(null);
-	const hold = useRef<number | null>(null);
-	const find = useCallback(() => {
-		if (!unfound) return;
-		onPrefs({ foundThemes: [...prefs.foundThemes, unfound.name] });
-		setFound(unfound.name);
-		setHolding(false);
-	}, [unfound, prefs.foundThemes, onPrefs]);
-	const letGo = useCallback(() => {
-		if (hold.current !== null) window.clearTimeout(hold.current);
-		hold.current = null;
-		setHolding(false);
-	}, []);
-	useEffect(() => {
-		if (!unfound) return;
-		const onKey = (e: KeyboardEvent) => {
-			if (e.key !== "F1" || !e.shiftKey || !e.altKey) return;
-			// F1 is the browser's help otherwise.
-			e.preventDefault();
-			find();
-		};
-		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
-	}, [unfound, find]);
-	useEffect(() => letGo, [letGo]);
-
-	return (
-		<Page id={THEMES.id} note={THEMES.note}>
-			<div className="theme-grid" data-setting="theme">
-				<button
-					className={cx("theme-card", prefs.theme === null && "on")}
-					onClick={() => onPrefs({ theme: null })}
-				>
-					<SystemSwatch />
-					<span className="theme-name">Follow the system</span>
-					<span className="theme-credit">Light or dark, whichever your OS is set to</span>
-				</button>
-
-				{schemes.map((theme) => (
-					<button
-						key={theme.name}
-						className={cx("theme-card", prefs.theme === theme.name && "on")}
-						onClick={() => onPrefs({ theme: theme.name })}
-					>
-						<ThemeSwatch theme={theme} />
-						<span className="theme-name">{theme.name}</span>
-						<span className="theme-credit">{theme.credit ?? " "}</span>
-					</button>
-				))}
-				{unfound && (
-					<div
-						className={cx("theme-slot", holding && "holding")}
-						aria-hidden
-						onPointerDown={(e) => {
-							if (e.button !== 0) return;
-							setHolding(true);
-							hold.current = window.setTimeout(find, HOLD_TO_FIND_MS);
-						}}
-						onPointerUp={letGo}
-						onPointerLeave={letGo}
-						onPointerCancel={letGo}
-						onContextMenu={(e) => e.preventDefault()}
-					>
-						{holding && <DiskGlyph />}
-					</div>
-				)}
-			</div>
-
-			{found && (
-				<div className="theme-found" role="status">
-					<div className="theme-found-title">{found}</div>
-					<p>A theme was in the empty place all along.</p>
-					<div className="theme-found-actions">
-						<button
-							className="on"
-							onClick={() => {
-								onPrefs({ theme: found });
-								setFound(null);
-							}}
-						>
-							Use it
-						</button>
-						<button onClick={() => setFound(null)}>Not now</button>
-					</div>
-				</div>
-			)}
-
-			{chosen?.source && (
-				<p className="settings-note">
-					<strong>{chosen.name}</strong> comes from{" "}
-					<a href={chosen.source} target="_blank" rel="noreferrer">
-						{chosen.source.replace(/^https:\/\//, "")}
-					</a>
-					{chosen.licence
-						? ` and is ${chosen.licence.spdx}. Its licence is under Licences, in full.`
-						: "."}
-				</p>
-			)}
-
-			<ColourPickerSettings />
-
-			<h3>What a theme sets</h3>
-			<p className="settings-note">
-				Every scheme names all of these. There is no inheritance, so a palette cannot half-apply by
-				quietly borrowing another one's colours.
-			</p>
-			<RoleTable theme={chosen ?? schemes[0]} />
-
-			<h3>What it does not</h3>
-			<p className="settings-note">
-				Node category colours and pin type colours are fixed and no theme changes them. Red is a
-				boolean, green is a number, gold is a vector — that mapping is most of what makes a Roswaal
-				graph readable at a glance, and a scheme that moved it would be trading the one thing the
-				colours are for against a matter of taste.
-			</p>
-			<p className="settings-note">
-				Grid, hover and shadow are not authored either. They are overlays, computed from whether the
-				scheme is dark, so a palette cannot ship a hover state that is invisible on its own
-				background.
-			</p>
-		</Page>
-	);
-}
-
-/** The colour picker's wheel and how a Pencil drags it: the picker's own menu has both too. */
-function ColourPickerSettings() {
-	const { prefs } = useColourPrefs();
-	const named = <T extends string>(all: readonly (readonly [T, string])[]) =>
-		all.map(([value, label]) => ({ value, label }));
-	return (
-		<ListedGroups
-			page={THEMES}
-			controls={{
-				colourWheel: oneOf(
-					named(WHEELS),
-					prefs.wheel,
-					(wheel) => setColourPrefs({ wheel }),
-					"Colour wheel",
-				),
-				colourPencil: oneOf(named(PEN_WAYS), prefs.pen, (pen) => setColourPrefs({ pen }), "Pencil"),
-			}}
-		/>
-	);
-}
-
-/**
- * A miniature of the thing being themed.
- *
- * A row of swatches tells you the colours; it does not tell you what the editor
- * will look like, which is the actual question. So this draws the smallest
- * honest version of the canvas — ground, one node, both kinds of wire — using
- * the scheme's own values directly rather than through the custom properties,
- * which is what lets seven of them sit on one page at once.
- *
- * The node header is a category colour from `palette.ts` and deliberately does
- * not vary between cards: it is showing the reader the part a theme leaves
- * alone.
- */
-function ThemeSwatch({ theme }: { theme: Theme }) {
-	const c = theme.colors;
-	const header = nodeColor({ category: "Roblox" });
-	return (
-		<svg className="theme-swatch" viewBox="0 0 160 78" role="img" aria-hidden>
-			<rect x="0" y="0" width="160" height="78" fill={c.canvas} />
-			<rect x="0" y="0" width="160" height="14" fill={c.panel} />
-			<rect x="0" y="13.5" width="160" height="0.5" fill={c.border} />
-			<circle cx="8" cy="7" r="3" fill={c.accent} />
-			<rect x="16" y="5" width="26" height="4" rx="2" fill={c.subText} />
-			<rect x="46" y="5" width="16" height="4" rx="2" fill={c.dimText} />
-
-			{/* An execution wire into the node, and a data wire out of it. */}
-			<path d="M4 40 C 22 40, 24 34, 38 34" stroke={c.wireExec} strokeWidth="2" fill="none" />
-			<path
-				d="M110 46 C 126 46, 128 56, 150 56"
-				stroke={pinColor("number", "data")}
-				strokeWidth="1.5"
-				fill="none"
-			/>
-
-			<g>
-				<rect x="38" y="24" width="72" height="34" rx="4" fill={c.nodeBody} stroke={c.nodeBorder} />
-				<path d="M38 28 a4 4 0 0 1 4 -4 h64 a4 4 0 0 1 4 4 v6 h-72 z" fill={header} />
-				<rect x="44" y="27" width="30" height="4" rx="2" fill="#ffffff" opacity="0.8" />
-				<rect x="44" y="40" width="22" height="3" rx="1.5" fill={c.subText} />
-				<rect x="44" y="48" width="16" height="3" rx="1.5" fill={c.dimText} />
-				<circle cx="110" cy="46" r="3" fill={pinColor("Instance", "data")} />
-			</g>
-
-			<rect x="0" y="64" width="160" height="14" fill={c.app} />
-			<rect x="6" y="69" width="40" height="4" rx="2" fill={c.text} />
-			<rect x="50" y="69" width="14" height="4" rx="2" fill={c.ok} />
-			<rect x="68" y="69" width="14" height="4" rx="2" fill={c.danger} />
-		</svg>
-	);
-}
-
-/** A disk going in, drawn while the empty place is held. */
-function DiskGlyph() {
-	return (
-		<svg className="theme-slot-disk" viewBox="0 0 32 32" aria-hidden>
-			<rect x="4" y="3" width="24" height="26" fill="#ffffff" stroke="#000022" strokeWidth="1.5" />
-			<rect x="9" y="3" width="14" height="9" fill="#000022" />
-			<rect x="17" y="5" width="3" height="5" fill="#ffffff" />
-			<rect x="8" y="16" width="16" height="10" fill="#ff8800" />
-		</svg>
-	);
-}
-
-/** The one card that cannot draw a palette, because it has two. */
-function SystemSwatch() {
-	const light = BUILTIN_THEMES.find((t) => !t.dark) ?? BUILTIN_THEMES[0];
-	const dark = BUILTIN_THEMES.find((t) => t.dark) ?? BUILTIN_THEMES[0];
-	return (
-		<span className="theme-swatch-pair">
-			<span className="half">
-				<ThemeSwatch theme={light} />
-			</span>
-			<span className="half right">
-				<ThemeSwatch theme={dark} />
-			</span>
-		</span>
-	);
-}
-
-function RoleTable({ theme }: { theme: Theme }) {
-	return (
-		<div className="role-table">
-			{ROLES.map((r) => (
-				<div className="role" key={r.role}>
-					<span className="chip" style={{ background: theme.colors[r.role] }} />
-					<code>{r.role}</code>
-					<span>{r.what}</span>
-				</div>
-			))}
-			{CODE_ROLES.map((r) => (
-				<div className="role" key={`code-${r.role}`}>
-					<span className="chip" style={{ background: theme.code[r.role] }} />
-					<code>code.{r.role}</code>
-					<span>{r.what}</span>
-				</div>
-			))}
-		</div>
-	);
-}
-
-// ---------------------------------------------------------------------------
-// Licences
-// ---------------------------------------------------------------------------
-
-/**
- * Everything of other people's that Roswaal carries, each licence in full.
- *
- * The licences kept by hand are compiled in (`src/core/licenceData.ts`); the
- * packages a build bundles are in the notices file beside that build, which
- * `BundledNotices` reads, so this page shows what this copy really carries.
- * One open at a time: a licence is read one at a time, and the page stays a
- * list to find yours in. The same list as the notices file and the docs, the
- * Luau logo's included: its row says what the logo is for.
- */
-function Licences() {
-	const { query, page } = useContext(Search);
-	const [open, setOpen] = useState<string | null>(null);
-	const shown = (...texts: string[]) => !query || page || matches(query, ...texts);
-	const toggle = (key: string) => setOpen((was) => (was === key ? null : key));
-
-	const row = (key: string, name: string, spdx: string, holder: string, body: ReactNode) => (
-		<div className="setting licence-row" key={key}>
+		<>
 			<button
 				type="button"
-				className="licence-head"
-				aria-expanded={open === key}
-				onClick={() => toggle(key)}
+				className="settings-fold"
+				aria-expanded={open}
+				onClick={() => onFold(title)}
 			>
-				<Icon name="chevron" size={14} rotate={open === key ? 0 : -90} />
-				<span className="licence-name">{name}</span>
-				<span className="spdx">{spdx}</span>
-				<span className="licence-holder">{holder}</span>
+				<b>{title}</b>
+				<span>{ids.map((id) => wordsFor(id).title).join(", ")}</span>
+				<Icon name="chevron" size={14} rotate={open ? 0 : -90} />
 			</button>
-			{open === key && body}
-		</div>
-	);
-
-	return (
-		<Page
-			id="licences"
-			note="Roswaal is 0BSD. What it carries of other people's, with each licence exactly as it was published."
-		>
-			<Group title="Kept with Roswaal">
-				{CARRIED_LICENCES.filter((licence) =>
-					shown(licence.name, licence.holder, licence.spdx, licence.covers),
-				).map((licence) =>
-					row(
-						licence.file,
-						licence.name,
-						licence.spdx,
-						licence.holder,
-						<LicenceDetail licence={licence} />,
-					),
-				)}
-			</Group>
-			<Group title="Bundled packages">
-				{shown("packages", "notices", "React", "CodeMirror", "MIT", "ISC", "BSD") &&
-					row(
-						"notices",
-						"Third-party notices",
-						"MIT · ISC · BSD",
-						"Every package in this build",
-						<BundledNotices />,
-					)}
-			</Group>
-			<p className="settings-note">
-				The schemes credited to <strong>neopolitans</strong> are the maintainer's own and carry no
-				third-party claim. Who made what, and how Roswaal uses it, is on the Attributions page in
-				the docs, and in <code>ATTRIBUTIONS.md</code>.
-			</p>
-		</Page>
-	);
-}
-
-/**
- * How Roswaal is made: a disclosure, not an attribution. Nothing of
- * Anthropic's is in Roswaal and no licence asks for this; it is said because
- * a reader is owed it. The same two sentences are under the attributions list
- * in the docs and in the README.
- */
-/** Found by the names it holds, as a setting is by its own words. */
-const MADE_WORDS = "How Roswaal is made maintainer Claude Anthropic AI";
-
-function Made() {
-	const { query, page } = useContext(Search);
-	if (query && !page && !matches(query, MADE_WORDS)) return null;
-	return (
-		<Page id="made" note="Who makes Roswaal, and with what.">
-			<Group title="How Roswaal is made">
-				<div className="setting made-note">
-					<p>
-						Roswaal is designed and directed by its maintainer, and much of its code is written with
-						Claude, Anthropic's AI model. The commits Claude helped write credit it as a co-author.
-					</p>
-					<p>
-						Nothing of Anthropic's is in Roswaal, and Roswaal is not affiliated with or endorsed by
-						Anthropic.
-					</p>
+			{open && (
+				<div className="settings-box">
+					<Rows ids={ids} />
 				</div>
-			</Group>
-		</Page>
-	);
-}
-
-// ---------------------------------------------------------------------------
-// Pieces
-// ---------------------------------------------------------------------------
-
-/**
- * A text setting that commits on blur or Enter, not per keystroke.
- *
- * Every one of these writes `roswaal.json` through the daemon, and typing
- * `src` into the output directory would otherwise write the file three times —
- * once for `s`, once for `sr`, once for the answer — with a recompile behind
- * each. Escape puts the field back rather than leaving a half-typed path
- * looking like it was accepted.
- */
-function TextSetting({
-	value,
-	placeholder,
-	onCommit,
-}: {
-	value: string;
-	placeholder?: string;
-	onCommit: (value: string) => void;
-}) {
-	const [draft, setDraft] = useState(value);
-	useEffect(() => setDraft(value), [value]);
-
-	const commit = () => {
-		const next = draft.trim();
-		if (next !== value) onCommit(next);
-		else setDraft(value);
-	};
-
-	return (
-		<input
-			className="tb"
-			value={draft}
-			placeholder={placeholder}
-			spellCheck={false}
-			onChange={(e) => setDraft(e.target.value)}
-			onBlur={commit}
-			onKeyDown={(e) => {
-				if (e.key === "Enter") {
-					e.preventDefault();
-					e.currentTarget.blur();
-				}
-				if (e.key === "Escape") {
-					e.preventDefault();
-					setDraft(value);
-					e.currentTarget.blur();
-				}
-			}}
-		/>
-	);
-}
-
-/** The node-path list: rows of directories, with the last row adding one. */
-function PathList({ paths, onChange }: { paths: string[]; onChange: (paths: string[]) => void }) {
-	const [adding, setAdding] = useState("");
-
-	return (
-		<div className="path-list">
-			{paths.map((p, i) => (
-				<div className="path-row" key={`${p}-${i}`}>
-					<TextSetting
-						value={p}
-						onCommit={(v) => {
-							const next = [...paths];
-							if (v === "") next.splice(i, 1);
-							else next[i] = v;
-							onChange(next);
-						}}
-					/>
-					<button
-						className="tb"
-						title="Stop scanning this directory. The pack itself is not touched."
-						onClick={() => onChange(paths.filter((_, j) => j !== i))}
-					>
-						<Icon name="close" size={14} />
-					</button>
-				</div>
-			))}
-			<div className="path-row">
-				<input
-					className="tb"
-					value={adding}
-					placeholder="Add a directory…"
-					spellCheck={false}
-					onChange={(e) => setAdding(e.target.value)}
-					onKeyDown={(e) => {
-						if (e.key !== "Enter") return;
-						e.preventDefault();
-						const v = adding.trim();
-						if (v === "" || paths.includes(v)) return;
-						onChange([...paths, v]);
-						setAdding("");
-					}}
-				/>
-				<button
-					className="tb"
-					disabled={adding.trim() === "" || paths.includes(adding.trim())}
-					onClick={() => {
-						onChange([...paths, adding.trim()]);
-						setAdding("");
-					}}
-				>
-					Add
-				</button>
-			</div>
-		</div>
-	);
-}
-
-// ---------------------------------------------------------------------------
-// Extensions
-// ---------------------------------------------------------------------------
-
-/** An extension in the list: its own page, then, while it is on, the pages it adds. */
-function ExtensionLinks({
-	manifest,
-	current,
-	go,
-}: {
-	manifest: ExtensionManifest;
-	/** The page shown, or null while searching. */
-	current: TabId | null;
-	go: (id: TabId) => void;
-}) {
-	const extension = useExtension(manifest);
-	const own: TabId = `ext:${manifest.id}`;
-	const link = (id: TabId, title: string, sub: boolean, off?: boolean) => (
-		<button
-			key={id}
-			className={cx("settings-link", sub && "sub", current === id && "on")}
-			aria-current={current === id ? "page" : undefined}
-			onClick={() => go(id)}
-		>
-			{title}
-			{off && <span className="ext-state">Off</span>}
-		</button>
-	);
-	return (
-		<>
-			{link(own, manifest.name, false, !extension.on)}
-			{extension.on && manifest.pages.map((page) => link(`${own}:${page.id}`, page.title, true))}
+			)}
 		</>
 	);
 }
 
-/**
- * An extension's own page: what it is, its version, its switch, what it adds
- * and its release notes. Listed whether it is on or off, so it can be turned
- * back on.
- */
-function ExtensionOwnPage({ manifest }: { manifest: ExtensionManifest }) {
-	const extension = useExtension(manifest);
-	return (
-		<Page
-			id={`ext:${manifest.id}`}
-			title={
-				<>
-					{manifest.name}
-					<span className="ext-badge">{manifest.version}</span>
-					<span className={cx("ext-badge", manifest.maturity)}>
-						{manifest.maturity === "preview" ? "Preview" : "Stable"}
-					</span>
-				</>
-			}
-			note={`${manifest.description} An extension: kept in this browser.`}
-		>
-			<Group title="Extension">
-				<Row label={manifest.name} help={manifest.offNote} setting={manifest.id}>
-					<Toggle
-						on={extension.on}
-						label={extension.on ? "On" : "Off"}
-						onChange={extension.setOn}
-					/>
+// -- its rows ---------------------------------------------------------------------------
+
+/** What draws itself, by the first setting it has. */
+const OWN: Readonly<Record<string, ComponentType>> = {
+	robloxAccount: RobloxAccountRow,
+	keysHands: KeysHands,
+	keysLayout: KeysLayout,
+	keysFile: KeysFile,
+};
+const OWN_ROWS: readonly { manifest: ExtensionManifest; rows: ExtensionRows }[] =
+	EXTENSIONS.flatMap((manifest) => manifest.rows.map((rows) => ({ manifest, rows })));
+
+/** Each setting's row, by whatever draws it. */
+function Rows({ ids }: { ids: readonly string[] }) {
+	const { controls, place, panel } = useDrawn();
+	const { query } = useContext(Search);
+	return ids.map((id, i) => {
+		if (id === "theme") return <ThemeCards key={id} prefs={panel.prefs} onPrefs={panel.onPrefs} />;
+		const Own = OWN[id];
+		if (Own) return <Own key={id} />;
+		const decl = declOf(id);
+		if (decl)
+			return (
+				<DeclaredSetting
+					key={id}
+					decl={decl}
+					showNegative={place.values[NEGATIVE_IMPACT_KEY] === true}
+					value={place.values[id]}
+					values={place.values}
+					onChange={(value, key = id) => {
+						if (place.values[key] !== value) noteChanged(id);
+						place.set(key, value);
+					}}
+					onReset={() => {
+						noteChanged(id);
+						place.reset(id);
+					}}
+				/>
+			);
+		const theirs = OWN_ROWS.find(({ rows }) => rows.ids.includes(id));
+		if (theirs)
+			// Several of one drawing are drawn at the first of them.
+			return i > 0 && theirs.rows.ids.includes(ids[i - 1]) ? null : (
+				<TheirRows key={id} {...theirs} onClose={panel.onClose} />
+			);
+		const set = controls[id];
+		if (!set) return null;
+		const words = wordsFor(id);
+		const { control, after, help = words.help, detail = words.detail, ...rest } = set;
+		return (
+			<Fragment key={id}>
+				<Row {...rowOf(id, words)} {...rest} help={help} detail={detail} isNew={NEW_YET.has(id)}>
+					{control}
 				</Row>
-			</Group>
-			<Group title="What it adds">
-				{manifest.adds.map((addition) => (
-					<Row key={addition.title} label={addition.title} help={addition.what}>
-						<span className="settings-aside">{addition.kind}</span>
-					</Row>
-				))}
-			</Group>
-			<Group title="Release notes">
-				{manifest.releases.map((release) => (
-					<Row key={release.version} label={release.version} help={release.text}>
-						<span className="settings-aside">
-							Roswaal {release.roswaal} · {release.date}
-						</span>
-					</Row>
-				))}
-			</Group>
-		</Page>
-	);
+				{!query && after}
+			</Fragment>
+		);
+	});
 }
+/** Still changing: marked, so that one need not move once it is settled. */
+const NEW_YET: ReadonlySet<string> = new Set([
+	"roswaalObjects",
+	"sketchbookEffect",
+	"capture",
+	"previewGlobalWind",
+]);
 
-/**
- * A page an extension adds: its declared settings, drawn here, or its own
- * controls, loaded when the page is. Shows the extension's own page instead
- * while it is off.
- */
-function ExtensionSubPage({
+/** Rows drawn by the 3D view's own code, in a chunk of their own. */
+function TheirRows({
 	manifest,
-	page,
+	rows,
+	onClose,
 }: {
 	manifest: ExtensionManifest;
-	page: ExtensionPage;
+	rows: ExtensionRows;
+	onClose: () => void;
 }) {
-	const extension = useExtension(manifest);
-	const Own = useMemo(() => (page.component ? lazy(page.component) : null), [page]);
-	if (!extension.on) return <ExtensionOwnPage manifest={manifest} />;
+	const Theirs = useMemo(() => lazy(rows.load), [rows]);
 	return (
-		<Page id={`ext:${manifest.id}:${page.id}`} title={page.title} note={page.note}>
-			{page.groups?.map((group) => (
-				<Group key={group.title} title={group.title}>
-					{group.settings.map((decl) => (
-						<DeclaredSetting
-							key={decl.key}
-							decl={decl}
-							showNegative={extension.values[NEGATIVE_IMPACT_KEY] === true}
-							value={extension.values[decl.key]}
-							values={extension.values}
-							onChange={(value, key = decl.key) => extension.set(key, value)}
-							onReset={() => extension.reset(decl.key)}
-						/>
-					))}
-				</Group>
-			))}
-			{Own && (
-				// Its own boundary: a page that will not load stops itself, not Settings.
-				<ErrorBoundary what={page.title}>
-					<Suspense fallback={null}>
-						<Own />
-					</Suspense>
-				</ErrorBoundary>
-			)}
-		</Page>
+		// Their own boundary: rows that will not load stop themselves, not Settings.
+		<ErrorBoundary what={manifest.name}>
+			<Suspense fallback={null}>
+				<Theirs onClose={onClose} />
+			</Suspense>
+		</ErrorBoundary>
 	);
 }
 
-/** An extension's pages while searching, each matched by its own title. */
-function ExtensionResults({ manifest, query }: { manifest: ExtensionManifest; query: string }) {
-	const extension = useExtension(manifest);
+// -- what is on the page -------------------------------------------------------------------
+
+/** How much longer than its window a page is before it says what is on it. */
+const LONGER = 1.12;
+
+/** The page's headings under its title, each to be gone to: only where the page is longer than its window. */
+function OnThisPage() {
+	const here = useRef<HTMLElement>(null);
+	const [heads, setHeads] = useState<readonly string[]>([]);
+	useLayoutEffect(() => {
+		const nav = here.current;
+		const section = nav?.closest<HTMLElement>(".settings-section");
+		const page = nav?.closest<HTMLElement>(".settings-current");
+		if (!nav || !section || !page) return;
+		const look = () => {
+			const titles = [...section.querySelectorAll(".settings-group > h3")].map(
+				(head) => head.textContent ?? "",
+			);
+			const long = page.scrollHeight - nav.offsetHeight > page.clientHeight * LONGER;
+			const next = long && titles.length > 1 ? titles : [];
+			setHeads((was) => (was.join("\n") === next.join("\n") ? was : next));
+		};
+		look();
+		// Some rows load after their page, and a fold makes it longer.
+		const watch = new ResizeObserver(look);
+		watch.observe(section);
+		watch.observe(page);
+		return () => watch.disconnect();
+	}, []);
 	return (
-		<>
-			<Search.Provider value={{ query, page: matches(query, manifest.name) }}>
-				<ExtensionOwnPage manifest={manifest} />
-			</Search.Provider>
-			{extension.on &&
-				manifest.pages.map((page) => (
-					<Search.Provider key={page.id} value={{ query, page: matches(query, page.title) }}>
-						<ExtensionSubPage manifest={manifest} page={page} />
-					</Search.Provider>
-				))}
-		</>
-	);
-}
-
-/** Several colours with an editor of their own, across the page; searched for by its name as a row is. */
-function ColourSetting({
-	decl,
-	load,
-	...editor
-}: ColourSetProps & {
-	decl: SettingDecl;
-	load: () => Promise<{ default: ComponentType<ColourSetProps> }>;
-}) {
-	const { query, page } = useContext(Search);
-	const Editor = useMemo(() => lazy(load), [load]);
-	if (query && !page && !matches(query, decl.title, decl.help, ...(decl.words ?? []))) return null;
-	return (
-		<div className="setting setting--colours" data-setting={decl.key}>
-			<ErrorBoundary what={decl.title}>
-				<Suspense fallback={null}>
-					<Editor {...editor} />
-				</Suspense>
-			</ErrorBoundary>
-		</div>
-	);
-}
-
-/**
- * A setting an extension declared: a switch for a boolean; for a choice,
- * buttons side by side when there are four or fewer, a dropdown when more. One
- * not at its default is marked, with a way back.
- */
-function DeclaredSetting({
-	decl,
-	value,
-	values,
-	showNegative = false,
-	onChange,
-	onReset,
-}: {
-	decl: SettingDecl;
-	value: SettingValue;
-	/** Every setting of the extension's, for one that goes by another. */
-	values: Readonly<Record<string, SettingValue>>;
-	/** Choices marked as slowing tested devices shown: see NEGATIVE_IMPACT_KEY. */
-	showNegative?: boolean;
-	/** This setting's, or `key`'s. */
-	onChange: (value: SettingValue, key?: string) => void;
-	onReset: () => void;
-}) {
-	if (decl.type === "colours" && decl.editor)
-		return (
-			<ColourSetting
-				decl={decl}
-				load={decl.editor}
-				values={values}
-				onSet={(next) => {
-					for (const [key, one] of Object.entries(next)) onChange(one, key);
-				}}
-			/>
-		);
-	if (decl.type === "colours")
-		return (
-			<Row
-				label={decl.title}
-				help={decl.help}
-				detail={decl.detail}
-				setting={decl.key}
-				words={decl.words}
-			>
-				<ColourSwatches
-					dropper={false}
-					swatches={decl.swatches(values)}
-					onPick={(index, rgb) => {
-						for (const [key, next] of Object.entries(decl.picked(values, index, rgb)))
-							onChange(next, key);
-					}}
-				/>
-			</Row>
-		);
-	// What a choice comes to here, where the extension works that out as Settings draws.
-	const shown = decl.type === "choice" ? (decl.labels?.() ?? {}) : {};
-	const labelOf = (choice: { value: string; label: string }) => shown[choice.value] ?? choice.label;
-	const choices = decl.type === "choice" ? shownChoices(decl.choices, showNegative, value) : [];
-	// Each marked choice shown, and what it did on the devices tested.
-	const warnings = choices
-		.filter((c) => c.negative)
-		.map((c) => `${labelOf(c)}: ${c.negative}`)
-		.join(" ");
-	const detail = warnings ? [decl.detail, warnings].filter(Boolean).join(" ") : decl.detail;
-	const resetTo =
-		decl.type === "boolean"
-			? decl.default
-				? decl.on
-				: decl.off
-			: (decl.choices.map(labelOf).at(decl.choices.findIndex((c) => c.value === decl.default)) ??
-				decl.default);
-	return (
-		<Row
-			label={decl.title}
-			help={decl.help}
-			detail={detail}
-			setting={decl.key}
-			words={decl.words}
-			changed={isChanged(decl, value)}
-			onReset={onReset}
-			resetTitle={`Reset to ${resetTo}`}
-		>
-			{decl.type === "boolean" ? (
-				<Toggle
-					on={value === true}
-					label={value === true ? decl.on : decl.off}
-					onChange={(on) => onChange(on)}
-				/>
-			) : decl.slider ? (
-				<StepSlider
-					label={decl.title}
-					stops={choices.map((choice) => ({ value: choice.value, text: labelOf(choice) }))}
-					value={String(value)}
-					onChange={(next) => onChange(next)}
-				/>
-			) : choices.length <= 4 ? (
-				<div className="segmented">
-					{choices.map((choice) => (
-						<button
-							key={choice.value}
-							type="button"
-							className={cx(value === choice.value && "on", choice.negative && "negative-choice")}
-							title={choice.negative}
-							onClick={() => onChange(choice.value)}
-						>
-							{choice.negative && <Icon name="warning" size={12} />}
-							{labelOf(choice)}
-						</button>
-					))}
-				</div>
-			) : (
-				<select
-					className="tb"
-					value={String(value)}
-					aria-label={decl.title}
-					onChange={(e) => onChange(e.target.value)}
-				>
-					{choices.map((choice) => (
-						<option key={choice.value} value={choice.value}>
-							{choice.negative ? `${labelOf(choice)} (slowed tested devices)` : labelOf(choice)}
-						</option>
-					))}
-				</select>
-			)}
-		</Row>
-	);
-}
-
-/** Each Wally realm, and the folder its packages are in. */
-const PACKAGE_REALMS = {
-	shared: "Packages",
-	server: "ServerPackages",
-	dev: "DevPackages",
-} as const;
-
-function packages(realm: keyof typeof PACKAGE_REALMS, { config, onConfig }: ProjectProps): Control {
-	return {
-		control: (
-			<PackageSyncField
-				folder={PACKAGE_REALMS[realm]}
-				value={config.packageSync?.[realm]}
-				onChange={(at) => {
-					const next = { ...(config.packageSync ?? {}) };
-					if (at) next[realm] = at;
-					else delete next[realm];
-					onConfig({ packageSync: next });
-				}}
-			/>
-		),
-	};
-}
-
-/**
- * Where one Wally realm's folder is kept synced in the served map: off, one
- * of the usual services, or a DataModel path typed in.
- */
-function PackageSyncField({
-	folder,
-	value,
-	onChange,
-}: {
-	folder: string;
-	value: string | undefined;
-	onChange: (at: string | null) => void;
-}) {
-	const presets = PACKAGE_SYNC_PLACES.map((service) => `${service}.${folder}`);
-	const custom = value !== undefined && !presets.includes(value);
-	const [draft, setDraft] = useState(value ?? "");
-	const [typing, setTyping] = useState(custom);
-	const parts = draft.split(".").map((part) => part.trim());
-	const valid = parts.length >= 2 && parts.every(Boolean);
-	return (
-		<span className="package-sync-field">
-			<select
-				className="tb"
-				value={typing || custom ? "custom" : (value ?? "")}
-				onChange={(e) => {
-					const picked = e.target.value;
-					if (picked === "custom") {
-						setTyping(true);
-						setDraft(value ?? `ReplicatedStorage.${folder}`);
-						return;
+		<nav ref={here} className="settings-on" aria-label="On this page" hidden={heads.length === 0}>
+			{heads.map((title, i) => (
+				<button
+					key={title}
+					type="button"
+					onClick={() =>
+						here.current
+							?.closest(".settings-section")
+							?.querySelectorAll(".settings-group > h3")
+							[i]?.scrollIntoView({ block: "start" })
 					}
-					setTyping(false);
-					onChange(picked === "" ? null : picked);
-				}}
-			>
-				<option value="">Off</option>
-				{presets.map((at) => (
-					<option key={at} value={at}>
-						{at.replace(/\./g, " › ")}
-					</option>
-				))}
-				<option value="custom">Somewhere else…</option>
-			</select>
-			{(typing || custom) && (
-				<input
-					className={valid ? "tb" : "tb invalid"}
-					aria-label={`Where ${folder}/ is kept`}
-					placeholder="ReplicatedStorage.Shared.Packages"
-					value={draft}
-					onChange={(e) => setDraft(e.target.value)}
-					onBlur={() => valid && draft !== value && onChange(parts.join("."))}
-					onKeyDown={(e) => {
-						if (e.key === "Enter" && valid) onChange(parts.join("."));
-					}}
-				/>
-			)}
-		</span>
+				>
+					{title}
+				</button>
+			))}
+		</nav>
 	);
 }

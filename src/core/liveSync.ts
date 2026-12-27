@@ -3,7 +3,7 @@
  * into in the code editor, at each pause in the typing.
  *
  * The author's decisions, 9 Dec 2026: off by default, behind a warning, in
- * Settings > Compiling; project-wide, never per graph; a pause of 0.8 s by
+ * Settings › This Project › Compiling; project-wide, never per graph; a pause of 0.8 s by
  * default, on a slider stepped at 0.5, 0.8, 1, 1.5, 2, 3, 4 and 5 s; an edit that would
  * take 10 or more nodes out of the graph, rebuild it, or re-import the whole
  * file and lose something worth asking about (a large edit), waits for Apply

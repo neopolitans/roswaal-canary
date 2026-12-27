@@ -118,7 +118,7 @@ descriptions from Lune's type definitions (MPL-2.0) in `src/core/luneApi.ts`.
 
 Every one of those licences travels with Roswaal: in `notices/upstream/`, in
 the `THIRD-PARTY-NOTICES.txt` written beside each build and zipped with each
-release, and in full under **Settings → Licences**. Who made what is in
+release, and in full under **Settings → About**. Who made what is in
 [ATTRIBUTIONS.md](ATTRIBUTIONS.md).
 
 Roblox, Luau and the names of the engine's classes and services belong to

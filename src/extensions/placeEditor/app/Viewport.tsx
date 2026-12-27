@@ -253,7 +253,7 @@ const TOOL_HINT: Record<Tool, string> = {
 		"drag a ball to resize: one part along its side, a model or several parts all together; {{Ctrl or }}Both Sides moves both sides at once",
 };
 /** Said by an editing tool while Enable Place Editing is off. */
-const EDITING_OFF = "Editing is off: turn on Enable Place Editing in Settings › Editing places";
+const EDITING_OFF = "Editing is off: turn on Enable Place Editing in Settings › Place Editor › Editing";
 
 export function useViewport(controller: ViewportController) {
 	return useSyncExternalStore(controller.subscribe, controller.getState);
@@ -3232,7 +3232,7 @@ function SoakSection({
 	);
 }
 
-/** Benchmark: Roswaal's own test scenes, each run started here; the rest are in Settings › Benchmark. */
+/** Benchmark: Roswaal's own test scenes, each run started here; the rest are in Settings › Place Editor › Benchmark. */
 function BenchmarkTab({ busy }: { busy: boolean }) {
 	const runs: [string, () => void, string][] = [
 		["Current settings", () => startBenchmark("current"), "About 2 minutes."],
@@ -3257,7 +3257,7 @@ function BenchmarkTab({ busy }: { busy: boolean }) {
 				))}
 			</div>
 			<p className="place-summary">
-				A/B a switch, Warm pass and Compare are in Settings › Benchmark.
+				A/B a switch, Warm pass and Compare are in Settings › Place Editor › Benchmark.
 			</p>
 		</div>
 	);

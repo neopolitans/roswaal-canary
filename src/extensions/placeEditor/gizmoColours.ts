@@ -2,7 +2,7 @@
  * The colours of everything drawn over a place to work with: the tools'
  * handles, the outline round what is picked, Tiled Duplicates' handles and
  * copies, Attachments, the saved camera and the probe's mark. One palette is
- * in use at a time (Settings › Editing places › Gizmo colours), handed down
+ * in use at a time (Settings › Place Editor › Gizmos › Gizmo colours), handed down
  * from here to the view, the corner's axes and the drag's readout, so an axis
  * is one colour wherever it is shown by colour.
  *

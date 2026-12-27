@@ -80,7 +80,7 @@ export interface ShownAction {
 
 /** Said by an editing action while Enable Place Editing is off. */
 export const EDITING_OFF =
-	"Editing is off: turn on Enable Place Editing in Settings › Editing places";
+	"Editing is off: turn on Enable Place Editing in Settings › Place Editor › Editing";
 
 /** What each editing tool's handles do, for its button's hint. */
 const TOOL_HINT: Record<Exclude<Tool, "select">, string> = {

@@ -1,9 +1,11 @@
 /**
- * Each extension's switch and settings, kept in this browser.
+ * The settings of what is kept apart from the rest (`src/extensions/`), as
+ * this browser keeps them: the Place Editor's, and whether places are shown
+ * in 3D, which was its switch.
  *
- * One localStorage key per extension (`roswaal.ext.placeEditor`), apart from
- * the editor's own `Preferences`, so turning an extension off or removing one
- * never touches anything else, and its settings stay for when it is back.
+ * One localStorage key for each (`roswaal.ext.placeEditor`), apart from the
+ * editor's own `Preferences`. The key is what people's settings are under, and
+ * stays as it is whatever Settings calls them.
  *
  * Read through the extension's declarations every time: a value the
  * extension does not declare, or one it does not offer, falls back to the
@@ -26,12 +28,9 @@ export interface ExtensionState {
 
 const keyOf = (id: string) => `roswaal.ext.${id}`;
 
-/** Every setting an extension declares, across its pages. */
+/** Every setting an extension declares. */
 export function declaredSettings(manifest: ExtensionManifest): SettingDecl[] {
-	return [
-		...manifest.pages.flatMap((page) => page.groups ?? []),
-		...(manifest.placeEditing ?? []),
-	].flatMap((group) => group.settings);
+	return manifest.groups.flatMap((group) => [...group.settings]);
 }
 
 /** A stored value if the setting offers it, otherwise its default. */
@@ -96,7 +95,7 @@ export function readExtension(
 	const values: Record<string, SettingValue> = {};
 	for (const decl of declaredSettings(manifest))
 		values[decl.key] = validValue(decl, raw.values[decl.key]);
-	return { on: typeof raw.on === "boolean" ? raw.on : manifest.defaultOn, values };
+	return { on: typeof raw.on === "boolean" ? raw.on : true, values };
 }
 
 export function writeExtension(

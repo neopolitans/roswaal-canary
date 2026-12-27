@@ -1,15 +1,14 @@
 /**
  * Settings are named in more places than Settings: the Profiler's Device
- * rows, the docs' settings page, and every "Settings › Page › Name" in the
- * docs. Each name must be one Settings has, so a renamed setting is caught
- * where the old name is left behind.
+ * rows, and the docs' settings page. Each name must be one Settings has, so a
+ * renamed setting is caught where the old name is left behind. The paths to
+ * them are settingssorting.test.ts's.
  */
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { buildSite } from "../src/core/docs/site.js";
-import { createRegistry } from "../src/core/nodes/index.js";
+import { CATEGORIES } from "../src/app/settingsSorting.js";
 import {
 	benchmarkSettings,
 	PROFILE_SETTINGS,
@@ -43,39 +42,14 @@ describe("the Profiler's settings", () => {
 });
 
 describe("the docs", () => {
-	const site = buildSite(createRegistry(), new Set());
-	// Release notes keep the names their version had.
-	const text = JSON.stringify(
-		site.sections.flatMap((s) => s.pages).filter((page) => !page.slug.startsWith("release-notes")),
-	);
+	const page = readFileSync(new URL("../src/core/docs/pages/settings.ts", import.meta.url), "utf8");
 
-	it("describe every Graphics and Place Editor setting by its title", () => {
-		const page = readFileSync(
-			new URL("../src/core/docs/pages/settings.ts", import.meta.url),
-			"utf8",
-		);
+	it("describe every one of the 3D view's settings by its title", () => {
 		for (const decl of declared) expect(page, decl.key).toContain(`"${decl.title}"`);
 	});
 
-	it("name only settings that Settings has", () => {
-		const panel = ["SettingsPanel.tsx", "settingsList.ts", "MenuRowSetting.tsx"]
-			.map((file) => readFileSync(new URL(`../src/app/${file}`, import.meta.url), "utf8"))
-			.join("\n");
-		const names = [
-			...declared.map((decl) => decl.title),
-			...[...panel.matchAll(/(?:label|title)[=:] ?"([^"]+)"/g)].map((m) => m[1]),
-			"Touch controls",
-		];
-		const pages =
-			"Compiling|Node packs|Canvas|Nodes|Workspace|Editing places|Experimental|Graphics|Docs";
-		const said = [
-			...text.matchAll(new RegExp(`Settings [›→] (?:${pages}) [›→] ([^"]{1,60})`, "g")),
-		];
-		expect(said.length).toBeGreaterThan(10);
-		for (const [whole, rest] of said)
-			expect(
-				names.some((name) => rest.startsWith(name)),
-				whole,
-			).toBe(true);
+	it("have a heading or a row for every category and page", () => {
+		for (const { title, pages } of CATEGORIES)
+			for (const one of [title, ...pages.map((page) => page.title)]) expect(page).toContain(one);
 	});
 });

@@ -2,7 +2,7 @@
  * An engine class's or a Roblox datatype's icon, in its purpose's colour.
  *
  * The shapes and colours are `core/classIcons.ts`; this draws one. Filled or
- * outline follows Settings › Class icons through the stylesheet, so nothing
+ * outline follows Settings › Appearance › Layout and Size › Class icons through the stylesheet, so nothing
  * here needs telling when it changes.
  */
 

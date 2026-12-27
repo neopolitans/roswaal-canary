@@ -35,7 +35,7 @@ export function projectPanelPage(): DocPage {
 				rows: [
 					[
 						"**Graphs**",
-						"Your graphs, from the services down. The folder they live in is a setting, Settings › Compiling › Graphs folder, so it is not a row. **New Graph** makes one at the top",
+						"Your graphs, from the services down. The folder they live in is a setting, Settings › This Project › Compiling › Graphs folder, so it is not a row. **New Graph** makes one at the top",
 					],
 					[
 						"**Node maps**",
@@ -43,7 +43,7 @@ export function projectPanelPage(): DocPage {
 					],
 					[
 						"**Packages**",
-						"What `wally.toml` depends on, by realm: Shared is `Packages/`, Server `ServerPackages/`, Dev `DevPackages/`, each with where a map lands it. Each package is a ModuleScript with the package mark and its version; **+1 dependency** opens what Wally installed with it, **vendored** is code from a zip or GitHub, and **not installed** has **Install** on its menu. **Add** opens Add a package: from Wally, a zip or GitHub. **sync…** on a realm turns on autosync, which keeps its folder synced in the served map, in a service or a path you give; a realm listed but not installed is mapped as optional, which needs Rojo 7.1 or later. **Settings › Compiling › Wally packages** sets all three.",
+						"What `wally.toml` depends on, by realm: Shared is `Packages/`, Server `ServerPackages/`, Dev `DevPackages/`, each with where a map lands it. Each package is a ModuleScript with the package mark and its version; **+1 dependency** opens what Wally installed with it, **vendored** is code from a zip or GitHub, and **not installed** has **Install** on its menu. **Add** opens Add a package: from Wally, a zip or GitHub. **sync…** on a realm turns on autosync, which keeps its folder synced in the served map, in a service or a path you give; a realm listed but not installed is mapped as optional, which needs Rojo 7.1 or later. **Settings › This Project › Packages and Node Packs › Wally Packages** sets all three.",
 					],
 					[
 						"**Place**",
@@ -51,7 +51,7 @@ export function projectPanelPage(): DocPage {
 					],
 					[
 						"**Output**",
-						"What Roswaal writes, and code it did not, from inside `src` as Graphs is from inside its folder, then `place/` and `.luaurc`. A folder of generated Luau folds to a count. What needs a look is marked: **stale** (its graph is gone; Recover graph or Remove on its menu), **hand-written**, **imported** and **place**, and the heading counts those. Generated Luau opens as a draft for Apply to graph, or with **Live Sync** on (Settings → Compiling) is applied as you pause, stale Luau with Recover graph and Delete, and hand-written Luau to edit, saved as you type",
+						"What Roswaal writes, and code it did not, from inside `src` as Graphs is from inside its folder, then `place/` and `.luaurc`. A folder of generated Luau folds to a count. What needs a look is marked: **stale** (its graph is gone; Recover graph or Remove on its menu), **hand-written**, **imported** and **place**, and the heading counts those. Generated Luau opens as a draft for Apply to graph, or with **Live Sync** on (Settings → This Project → Compiling) is applied as you pause, stale Luau with Recover graph and Delete, and hand-written Luau to edit, saved as you type",
 					],
 					[
 						"**Node packs**",
@@ -159,7 +159,7 @@ export function projectPanelPage(): DocPage {
 				t: "p",
 				text:
 					"Deleting a graph deletes the Luau Roswaal wrote for it. A script whose last child " +
-					"goes stays in its folder, unless **Settings › Compiling › Tidy empty script folders** " +
+					"goes stays in its folder, unless **Settings › This Project › Compiling › Tidy empty script folders** " +
 					"is on.",
 			},
 			{

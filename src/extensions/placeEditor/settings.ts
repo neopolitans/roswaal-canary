@@ -354,7 +354,7 @@ export function gizmoScale(value: string | undefined): number {
 	return value !== undefined && GIZMO_SIZES.includes(value) ? Number(value) : 1;
 }
 
-/** Settings › Graphics (Scene view until 1.1.0-canary.119). */
+/** Settings › Place Editor › Graphics: how a place is drawn. */
 export const SCENE_VIEW: readonly SettingGroup[] = [
 	{
 		title: "Renderer",
@@ -664,12 +664,7 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 	},
 ];
 
-/**
- * Settings' Editing places page: what concerns editing a place in the 3D
- * view, which was under Graphics until 1.1.0-rc.25 (the author found Gizmo
- * size lost there). Declared by the extension, stored under the same keys,
- * drawn beside Enable Place Editing (`ExtensionManifest.placeEditing`).
- */
+/** What concerns editing a place in the 3D view: Settings › Place Editor › Editing, and Gizmos. */
 export const PLACE_EDITING: readonly SettingGroup[] = [
 	{
 		title: "Selection",
@@ -744,9 +739,9 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 		settings: [
 			{
 				key: "gizmoSize",
-				title: "Handle size",
+				title: "Gizmo size",
 				help: "For Move, Rotate, Scale and Pivot.",
-				words: ["gizmo size", "arrows", "bigger handles"],
+				words: ["handle size", "arrows", "bigger handles"],
 				detail: "Larger handles are easier to grab.",
 				type: "choice",
 				slider: true,

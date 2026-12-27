@@ -6,7 +6,7 @@
  * `Instance` itself, so the type picker's family headings would put each one
  * under its own name. Their class icons' purposes do group them -- Lighting
  * under Lighting and sky, Players and Teams under Players, teams and chat --
- * and those are the headings Settings › Group classes › By purpose shows.
+ * and those are the headings Settings › Appearance › Layout and Size › Sort classes › By purpose shows.
  */
 
 import { classIconOf, PURPOSE_ORDER, purposeLabel } from "../core/classIcons.js";

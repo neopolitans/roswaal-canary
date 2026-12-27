@@ -90,7 +90,7 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
-					"Turn on **Settings → Editing places → Enable Place Editing**, or say yes when a change asks, and Properties changes " +
+					"Turn on **Settings → Place Editor → Editing → Enable Place Editing**, or say yes when a change asks, and Properties changes " +
 					"values as well as showing them. Click a value to type over it, tick a box, pick from a " +
 					"list, or pick a colour from its swatch.{{ `Enter` writes it; `Esc` puts it back.}} A " +
 					"value with a lock is read-only.",
@@ -281,7 +281,7 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
-					"On by default, and turned off under **Settings → Experimental → Roswaal objects**. A " +
+					"On by default, and turned off under **Settings → Place Editor → Graphics → Roswaal objects**. A " +
 					"Roswaal object is an effect Roblox has no class for, such as **SSREffect** or " +
 					"**SketchbookEffect**. In the place file it is a Folder tagged `RoswaalInstance`, so the place opens anywhere, and it is kept as a Folder. Add one with **Insert…** on Lighting, under " +
 					"Lighting and sky, and a **SketchbookStyle** on a part, a Model or clouds. " +
@@ -444,8 +444,8 @@ export function editingAPlacePage(): DocPage {
 					"**Save as** writes the place as `.rbxl`, or as the older `.rbxlx`, whichever the project " +
 					"keeps. A place saved in the other format leaves out the kinds of property Roswaal " +
 					"cannot write yet, and the menu names them first. When a graph has changed since it was " +
-					"compiled, **Build first** builds it before the export. Ticked, **Start with these " +
-					"choices** keeps them in `roswaal.json`, and Settings → Compiling → Exporting shows them.",
+					"compiled, **Compile first** compiles it before the export. Ticked, **Start with these " +
+					"choices** keeps them in `roswaal.json`, and Settings → This Project → Exporting shows them.",
 			},
 			{ t: "toolbar", bar: EXPORT_PANEL },
 			{

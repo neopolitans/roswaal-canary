@@ -1,6 +1,6 @@
 /**
  * A setting says what it is in one line, and the rest behind an "i": the
- * Graphics' and the Place Editor page's texts, and the Settings row that
+ * 3D view's texts, and the Settings row that
  * shows them.
  */
 
@@ -9,12 +9,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { InfoButton, Row } from "../src/app/settingsParts.jsx";
-import { ShaderSection } from "../src/extensions/placeEditor/settings/ShaderSection.jsx";
+import { ShaderRows } from "../src/extensions/placeEditor/settings/ShaderRows.jsx";
 import { PLACE_EDITING, SCENE_VIEW } from "../src/extensions/placeEditor/settings.js";
 
 const declared = [...SCENE_VIEW, ...PLACE_EDITING].flatMap((group) => group.settings);
 
-describe("the Graphics and Place Editor pages' texts", () => {
+describe("the 3D view's texts", () => {
 	/** Short enough for one line in Settings, or two on a narrow panel. */
 	it("say what each setting is in one short line", () => {
 		for (const decl of declared) {
@@ -79,24 +79,22 @@ describe("the i", () => {
 	});
 });
 
-describe("the Shaders group", () => {
-	const html = renderToStaticMarkup(createElement(ShaderSection));
+describe("the shaders' rows", () => {
+	const html = renderToStaticMarkup(createElement(ShaderRows));
 
-	/** The group is Shaders already: the row is named for what it shows. */
-	it("does not name its first row after itself", () => {
-		expect(html).toContain("<h3>Shaders</h3>");
-		expect(html).not.toContain("<strong>Shaders</strong>");
-		expect(html).toContain("<strong>This browser</strong>");
+	it("are named for what each does", () => {
+		expect(html).toContain("<strong>Build every shader</strong>");
+		expect(html).toContain("<strong>Build shaders now</strong>");
 	});
 
-	it("keeps each row's rest behind an i, as the other rows do", () => {
-		expect(html).toContain('aria-label="More about This browser"');
+	it("keep the rest behind an i, as the other rows do", () => {
+		expect(html).toContain('aria-label="More about Build shaders now"');
 		expect(html).toContain('aria-label="More about Build every shader"');
 		expect(html).not.toContain("The browser keeps the shaders it builds");
 	});
 
 	/** Alone in the control, Build now is a button's height, not a wrapped note's. */
-	it("holds only the button in Build now's control", () => {
+	it("hold only the button in Build now's control", () => {
 		expect(html).toMatch(/<div class="setting-control"><button type="button" class="tb">Build now/);
 	});
 });

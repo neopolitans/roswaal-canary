@@ -1,5 +1,5 @@
 /**
- * Outline Silhouette (Settings › Editing places › Outline Mode): a line
+ * Outline Silhouette (Settings › Place Editor › Editing › Outline shape): a line
  * round what is picked as it shows on the screen, following meshes and
  * slopes rather than a box.
  *

@@ -1,4 +1,4 @@
-/** Settings › Workspace › Animation speed and Overshoot: their sliders, and a small tile that shows what each comes to. */
+/** Settings › Appearance › Motion › Animation speed and Overshoot: their sliders, and a small tile that shows what each comes to. */
 
 import { useEffect, useRef } from "react";
 import { clicksInto, motionReduced, OVERSHOOT, OVERSHOOTS, SPEEDS, whenLetGo } from "./motion.js";

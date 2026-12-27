@@ -327,7 +327,7 @@ export interface Preferences {
 	askBeforeDelete: boolean;
 	/**
 	 * The New Layout, of the graph editor and the place editor: Settings ›
-	 * Workspace. On by default in every build from 1.1.0-rc.28; off is the
+	 * Appearance › Layout and Size. On by default in every build from 1.1.0-rc.28; off is the
 	 * Legacy Layout. What a stored value means is `layoutOf`'s.
 	 */
 	nextLayout: boolean;

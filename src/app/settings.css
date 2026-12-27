@@ -1,0 +1,474 @@
+/* Settings by its categories (SettingsPanel.tsx, SettingsNav.tsx,
+   SettingsIndex.tsx). The sheet, its groups and its rows are theme.css's,
+   which the published docs' own small Settings has too. */
+
+/* The list: categories, and the pages of the one that is out. Row height sets
+   both. */
+.settings-category {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: max(var(--menu-row), min(var(--menu-row) + 8px, 44px));
+	padding: 3px 10px;
+	border: 0;
+	border-radius: 7px;
+	background: transparent;
+	color: var(--fg);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.settings-category > .icon {
+	flex: none;
+	color: var(--fg-muted);
+}
+
+.settings-category > span {
+	flex: 1;
+	min-width: 0;
+}
+
+.settings-category small {
+	display: none;
+}
+
+.settings-category.at {
+	font-weight: 600;
+}
+
+.settings-category.at > .icon:first-child {
+	color: var(--accent);
+}
+
+.settings-category > .settings-more {
+	opacity: 0.6;
+}
+
+.settings-more.alone {
+	display: none;
+}
+
+.settings-page {
+	position: relative;
+	min-height: max(var(--menu-row), min(var(--menu-row) + 4px, 40px));
+	padding: 3px 10px 3px 36px;
+	border: 0;
+	border-radius: 7px;
+	background: transparent;
+	color: var(--fg);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.settings-page::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 17px;
+	border-left: 1px solid var(--border);
+}
+
+@media (hover: hover) {
+	.settings-category:hover,
+	.settings-page:hover {
+		background: var(--bg-hover);
+	}
+}
+
+.settings-category.on,
+.settings-page.on {
+	background: color-mix(in srgb, var(--accent) 16%, transparent);
+	font-weight: 600;
+}
+
+.settings-shared {
+	margin-top: 8px;
+}
+
+/* About, at the foot of the list. */
+.settings-foot {
+	display: flex;
+	flex-direction: column;
+	margin-top: auto;
+	padding-top: 8px;
+}
+
+.settings-foot::before {
+	content: "";
+	margin: 0 10px 8px;
+	border-top: 1px solid var(--border);
+}
+
+/* A page's head: the category it is in, whose it is, and what is on it. */
+.settings-path {
+	color: var(--fg-faint);
+	font-weight: 400;
+}
+
+.settings-path::after {
+	content: "›";
+	margin: 0 8px;
+}
+
+.settings-kept {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+}
+
+.settings-kept > .icon {
+	flex: none;
+	color: var(--fg-faint);
+}
+
+.settings-kept.project,
+.settings-kept.project > .icon {
+	color: var(--warning);
+}
+
+.settings-on:not([hidden]) {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 12px;
+}
+
+.settings-on > button,
+.settings-near > button {
+	min-height: 28px;
+	padding: 3px 11px;
+	border: 1px solid var(--border-strong);
+	border-radius: 999px;
+	background: transparent;
+	color: var(--fg);
+	font: inherit;
+	font-size: var(--text-sm);
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.settings-on > button:hover {
+	background: var(--bg-hover);
+}
+
+/* The page's edge is the title's strip: a heading gone to stops under it. */
+.settings-sorted .settings-group > h3 {
+	scroll-margin-top: 4px;
+}
+
+/* In Detail: a group shut, with what is in it. */
+.settings-fold {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	min-height: 48px;
+	padding: 8px 16px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--bg-input);
+	color: var(--fg);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.settings-fold ~ .settings-fold {
+	margin-top: 8px;
+}
+
+.settings-fold > b {
+	flex: none;
+	font-weight: 600;
+}
+
+.settings-fold > span {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--fg-faint);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.settings-fold > .icon {
+	flex: none;
+}
+
+.settings-fold[aria-expanded="true"] {
+	border-radius: 10px 10px 0 0;
+}
+
+.settings-fold + .settings-box {
+	border-top: 0;
+	border-radius: 0 0 10px 10px;
+}
+
+.setting-new {
+	margin-left: 8px;
+	padding: 1px 7px;
+	border: 1px solid var(--accent);
+	border-radius: 999px;
+	color: var(--accent);
+	font-size: var(--text-xs);
+	font-weight: 600;
+}
+
+.setting-label > .setting-stood {
+	color: var(--accent);
+	font-size: var(--text-sm);
+}
+
+/* Every setting, A to Z. */
+.settings-index {
+	font-size: var(--row-text);
+}
+
+.settings-index button {
+	border: 0;
+	background: transparent;
+	color: var(--fg);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.settings-lately {
+	overflow: hidden;
+}
+
+.settings-lately > button {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	width: 100%;
+	min-height: calc(var(--menu-row) + 10px);
+	padding: 4px 16px;
+}
+
+.settings-lately > button + button {
+	border-top: 1px solid var(--border);
+}
+
+.settings-lately > button > span {
+	min-width: 0;
+	overflow: hidden;
+	color: var(--fg-faint);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.settings-letters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin-bottom: 6px;
+}
+
+.settings-letters > button {
+	display: grid;
+	place-items: center;
+	width: max(32px, var(--menu-row));
+	height: max(32px, var(--menu-row));
+	border: 1px solid var(--border);
+	border-radius: 7px;
+	background: var(--bg-input);
+}
+
+.settings-names {
+	columns: 3 190px;
+	column-gap: 14px;
+}
+
+.settings-names h4 {
+	margin: 0;
+	padding: 8px 8px 2px;
+	color: var(--accent);
+	font-size: var(--text-sm);
+	break-after: avoid;
+}
+
+.settings-names button {
+	display: block;
+	width: 100%;
+	min-height: var(--menu-row);
+	padding: 2px 8px;
+	border-radius: 6px;
+	break-inside: avoid;
+}
+
+.settings-names small {
+	color: var(--fg-faint);
+	font-size: calc(var(--row-text) - 1px);
+}
+
+@media (hover: hover) {
+	.settings-index button:hover {
+		background: var(--bg-hover);
+	}
+}
+
+/* The ways about on a phone, there alone. */
+.settings-back,
+.settings-shut,
+.settings-near {
+	display: none;
+}
+
+@media (pointer: coarse) {
+	.settings-on > button {
+		min-height: 36px;
+		padding: 5px 14px;
+	}
+}
+
+/* A phone: the list is a screen, and a page is another with the way back
+   (SettingsPanel.tsx's NARROW). */
+@media (max-width: 640px) {
+	.settings-sheet.settings-sorted {
+		grid-template-rows: minmax(0, 1fr);
+	}
+
+	.settings-sheet.settings-sorted.at-find {
+		grid-template-rows: auto minmax(0, 1fr);
+	}
+
+	/* The search alone, over what it finds. */
+	.settings-sorted.at-find > .settings-nav > :not(.settings-back, .settings-search) {
+		display: none;
+	}
+
+	.settings-sorted.at-list > .settings-main,
+	.settings-sorted.at-page > .settings-nav {
+		display: none;
+	}
+
+	.settings-sorted > .settings-nav {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 2px;
+		padding: 12px;
+		border: 0;
+	}
+
+	.settings-sorted.at-list .settings-brand {
+		display: flex;
+		min-height: 44px;
+		padding: 0 6px 4px;
+	}
+
+	.settings-sorted.at-list .settings-keeper-head {
+		display: flex;
+	}
+
+	.settings-sorted.at-find > .settings-nav {
+		flex-direction: row;
+		align-items: center;
+		padding: 8px;
+		border-bottom: 1px solid var(--border);
+	}
+
+	.settings-sorted.at-list > .settings-nav > .settings-back {
+		display: none;
+	}
+
+	.settings-sorted > .settings-nav > .settings-search {
+		flex: 1;
+		width: auto;
+		min-height: 44px;
+	}
+
+	.settings-sorted.at-list > .settings-nav > .settings-search {
+		flex: none;
+		margin-bottom: 8px;
+	}
+
+	/* 16 pixels: under it, a phone zooms in on what is typed. */
+	.settings-sorted .settings-search input {
+		font-size: max(16px, 1em);
+	}
+
+	.settings-category {
+		gap: 14px;
+		min-height: max(var(--menu-row), 54px);
+		padding: 6px 10px;
+	}
+
+	.settings-category small {
+		display: block;
+		color: var(--fg-faint);
+		font-size: var(--text-sm);
+		font-weight: 400;
+	}
+
+	.settings-category > .settings-more,
+	.settings-more.alone {
+		display: block;
+		transform: rotate(-90deg) !important;
+	}
+
+	/* A category goes to its first page, which has the others over it. */
+	.settings-sorted > .settings-nav > .settings-page {
+		display: none;
+	}
+
+	.settings-path {
+		display: none;
+	}
+
+	.settings-back,
+	.settings-shut {
+		display: inline-grid;
+		flex: none;
+		place-items: center;
+		width: 44px;
+		height: 44px;
+		margin: 0 2px 0 -12px;
+		border: 0;
+		background: transparent;
+		color: var(--fg);
+		cursor: pointer;
+	}
+
+	.settings-shut {
+		margin: 0 -6px 0 auto;
+		color: var(--fg-muted);
+	}
+
+	.settings-nav > .settings-back {
+		margin: 0;
+	}
+
+	.settings-near {
+		display: flex;
+		gap: 6px;
+		margin: 0 calc(var(--settings-side) * -1) 6px;
+		padding: 0 var(--settings-side) 4px;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+
+	.settings-near::-webkit-scrollbar {
+		display: none;
+	}
+
+	.settings-near > button {
+		flex: none;
+		min-height: 40px;
+		padding: 5px 13px;
+		font-size: inherit;
+	}
+
+	.settings-near > button.on {
+		border-color: var(--accent);
+		background: color-mix(in srgb, var(--accent) 16%, transparent);
+		font-weight: 600;
+	}
+
+	.settings-names {
+		columns: 1;
+	}
+}

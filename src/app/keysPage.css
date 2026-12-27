@@ -1,17 +1,4 @@
-/* Settings › Keys (KeysPage.tsx). Rows are Row height's, thin and all alike. */
-.segmented.keys-tabs {
-	display: flex;
-	width: 100%;
-	max-width: none;
-	margin-bottom: 14px;
-}
-
-.segmented.keys-tabs button {
-	flex: 1;
-	min-height: clamp(30px, var(--menu-row), 44px);
-	white-space: nowrap;
-}
-
+/* Settings › Controls › Keys (KeysPage.tsx). Rows are Row height's, thin and all alike. */
 .keys-find {
 	display: flex;
 	flex-wrap: wrap;
@@ -222,9 +209,20 @@
 }
 
 .keys-status {
-	min-height: 1.5em;
 	margin: 10px 2px 0;
 	color: var(--fg-muted);
+}
+
+/* Under a box's rows: as far in as they are. */
+.settings-box > .keys-status {
+	margin: 0;
+	padding: 0 16px 14px;
+}
+
+.keys-status:empty,
+.settings-box > .keys-status:empty {
+	margin: 0;
+	padding: 0;
 }
 
 /* Pressed and let go, and waiting for its key (`oneAtATime.ts`). */

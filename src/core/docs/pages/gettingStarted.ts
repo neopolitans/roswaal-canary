@@ -205,7 +205,7 @@ export function gettingStartedPage(): DocPage {
 										"a `roswaal.json` and a `.roswaal/` folder, and nothing else.",
 									"Run `roswaal serve` in the project, and open the editor address it prints. " +
 										"It opens on that project: on its place if it has one and no graphs, and on its " +
-										"graphs otherwise; Settings › Workspace › Open projects in changes this. " +
+										"graphs otherwise; Settings › General › Opening and Saving › Open projects in changes this. " +
 										"The address holds the daemon's key, which is new " +
 										"each start, so open it from there rather than typing `127.0.0.1:4471`.",
 								],
@@ -427,7 +427,7 @@ export function gettingStartedPage(): DocPage {
 				t: "p",
 				text:
 					"That is the whole loop: edit the graph, compile, Rojo syncs. Set **Settings › " +
-					"Compiling › Build** to **Dynamic** to build as you edit.",
+					"This Project › Compiling › Compile** to **Dynamic** to compile as you edit.",
 			},
 		],
 	};

@@ -76,7 +76,7 @@ export interface ProjectActionsContext {
  */
 /**
  * Whether the place is to be edited here, asked as a project's place comes in:
- * Enable Place Editing, which Settings › Editing places changes later.
+ * Enable Place Editing, which Settings › Place Editor › Editing changes later.
  */
 export function dataModelField(on: boolean): FormField {
 	return {

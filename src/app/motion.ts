@@ -27,7 +27,7 @@
  * `before` is for a change of place, `come` and `go` for one thing by itself.
  * React's ways to them are in `motionHooks.tsx`.
  *
- * Reduced UX Animations and Animation speed (Settings › Workspace) are heard
+ * Reduced UX Animations and Animation speed (Settings › Appearance › Motion) are heard
  * here, for these and for what the stylesheets move.
  */
 

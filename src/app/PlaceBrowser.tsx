@@ -463,10 +463,10 @@ const TERRAIN_NOTE = "Drawn in the 3D view. Terrain can't be picked or edited th
 
 /** Properties, while Enable Place Editing is off. */
 const READ_ONLY =
-	"Read-only. Settings › Editing places › Enable Place Editing lets you change values.";
+	"Read-only. Settings › Place Editor › Editing › Enable Place Editing lets you change values.";
 
 /** Said on an undo or redo while Enable Place Editing is off. */
-const TURN_ON = "Turn on Enable Place Editing in Settings › Editing places to change the place.";
+const TURN_ON = "Turn on Enable Place Editing in Settings › Place Editor › Editing to change the place.";
 
 /** An instance the Properties panel is showing, by the version of the place it is in. */
 export interface PlaceTarget {
@@ -541,7 +541,7 @@ export interface PlaceBrowserProps {
 	written?: string | null;
 	/** Enable Place Editing is on: instances are added, deleted, moved and duplicated here. */
 	editable?: boolean;
-	/** Settings › Editing places › Ask before deleting. */
+	/** Settings › Place Editor › Editing › Ask before deleting. */
 	askBeforeDelete?: boolean;
 	/** Asks before the first change to the place; resolves to whether to go on. */
 	confirmEdit?: (studio: boolean) => Promise<boolean>;

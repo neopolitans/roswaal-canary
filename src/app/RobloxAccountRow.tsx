@@ -1,7 +1,7 @@
 /**
- * Settings › Roblox account: Sign in with Roblox. Roswaal's own, first under
- * This browser, so whatever fetches from Roblox can use it: today the Place
- * Editor's meshes and images, whose downloads it lists on its Graphics page.
+ * Settings › General › Roblox Account: Sign in with Roblox. Roswaal's own, so
+ * whatever fetches from Roblox can use it: today the Place Editor's meshes and
+ * images, whose downloads are listed under it.
  *
  * Before Roblox's own page, what is asked for, where it is kept, how to
  * remove it, and a word for anyone under 18 -- the screen the sign-in research
@@ -17,9 +17,13 @@ import {
 	startRobloxSignIn,
 	useRobloxStatus,
 } from "./robloxAccount.js";
-import { Group, Row } from "./settingsParts.jsx";
+import { Row } from "./settingsParts.jsx";
+import { WORDS } from "./settingWords.js";
 
-export function RobloxAccountPage() {
+/** What it is looked for by, whatever its row says now. */
+const FOUND_BY = [WORDS.robloxAccount.title, ...WORDS.robloxAccount.words];
+
+export function RobloxAccountRow() {
 	const status = useRobloxStatus();
 	const [explaining, setExplaining] = useState(false);
 	const [busy, setBusy] = useState(false);
@@ -43,35 +47,35 @@ export function RobloxAccountPage() {
 
 	if (!status.available) {
 		return (
-			<Group title="Sign in with Roblox">
-				<Row
-					setting="robloxAccount"
-					label="Not offered here"
-					help={
-						"This copy of Roswaal could not reach Sign in with Roblox. Meshes and images are drawn as stand-ins." +
-						(status.reason ? ` What it said: ${status.reason}` : "")
-					}
+			<Row
+				setting="robloxAccount"
+				words={FOUND_BY}
+				label="Not offered here"
+				help={
+					"This copy of Roswaal could not reach Sign in with Roblox. Meshes and images are drawn as stand-ins." +
+					(status.reason ? ` What it said: ${status.reason}` : "")
+				}
+			>
+				<button
+					type="button"
+					className="tb"
+					disabled={busy}
+					onClick={() => void run(refreshRobloxStatus)}
 				>
-					<button
-						type="button"
-						className="tb"
-						disabled={busy}
-						onClick={() => void run(refreshRobloxStatus)}
-					>
-						Try again
-					</button>
-				</Row>
-			</Group>
+					Try again
+				</button>
+			</Row>
 		);
 	}
 
 	const browser = status.keptIn === "browser";
 
 	return (
-		<Group title="Sign in with Roblox">
+		<>
 			{status.signedIn ? (
 				<Row
 					setting="robloxAccount"
+					words={FOUND_BY}
 					label={`Signed in as Roblox user ${status.userId ?? ""}`}
 					help="Signing out ends the sign-in on Roblox and deletes everything downloaded with it."
 				>
@@ -159,6 +163,7 @@ export function RobloxAccountPage() {
 			) : (
 				<Row
 					setting="robloxAccount"
+					words={FOUND_BY}
 					label={status.signingIn ? "Waiting for Roblox" : "Not signed in"}
 					help={
 						status.signingIn
@@ -172,6 +177,6 @@ export function RobloxAccountPage() {
 				</Row>
 			)}
 			{(error ?? status.failed) && <p className="settings-note">{error ?? status.failed}</p>}
-		</Group>
+		</>
 	);
 }

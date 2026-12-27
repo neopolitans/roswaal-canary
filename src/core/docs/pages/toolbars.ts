@@ -91,7 +91,7 @@ export function toolbarsPage(): DocPage {
 				kind: "info",
 				text:
 					"**The editor is drawn here in the Legacy Layout.** The New Layout is on by default; " +
-					"switch between them in **Settings › Workspace**.",
+					"switch between them in **Settings › Appearance › Layout and Size**.",
 			},
 			{
 				t: "tabs",
@@ -294,7 +294,7 @@ export function toolbarsPage(): DocPage {
 				text:
 					"Settings in Node Design and the docs has no project pages. Project settings are " +
 					"changed from the editor, which has the project open; the docs' Settings has only " +
-					"Themes and Docs.",
+					"Themes and The Docs.",
 			},
 			{ t: "h", level: 2, text: "Only on a touch screen" },
 			{

@@ -1,4 +1,4 @@
-/** Settings › Editing places › Touch controls: opens the 3D view's arranging mode. */
+/** Settings › Controls › Mouse, Pen and Touch › Touch controls: opens the 3D view's arranging mode. */
 
 import { useSyncExternalStore } from "react";
 import { useNextLayout } from "../../../app/nextLayout.js";

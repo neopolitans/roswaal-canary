@@ -69,7 +69,7 @@ function castingBlocks(registry: Registry): Block[] {
 			text:
 				"**Shows**, in the Inspector, swaps the `::` for the node's name where that reads " +
 				"better — `::` is Luau's own and is the one symbol here nobody arrives already " +
-				"knowing. It is stored on the node. **Settings → Nodes → Cast** sets what a new " +
+				"knowing. It is stored on the node. **Settings → Graph Editor → Cast** sets what a new " +
 				"Cast shows.",
 		},
 		{
@@ -196,7 +196,7 @@ function castingBlocks(registry: Registry): Block[] {
 			kind: "info",
 			text:
 				"The match must be **exact**: the branch's classes and the cast's must be the same " +
-				"set, or the cast is written. **Settings → Compiling → Skip unnecessary casts** also " +
+				"set, or the cast is written. **Settings → This Project → Luau Style → Skip unnecessary casts** also " +
 				'leaves one out when the branch proved a derived class — `IsA("Part")` for a ' +
 				"cast to `BasePart`.",
 		},

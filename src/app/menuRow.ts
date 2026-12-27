@@ -6,7 +6,7 @@
  *
  * By itself it goes by what points and by the room: a mouse has short rows,
  * shorter in a small window and taller on a large monitor; a pen and a finger
- * never have less than 44. Settings › Workspace › Row height sets it. Its live
+ * never have less than 44. Settings › Appearance › Layout and Size › Row height sets it. Its live
  * half is `rowNow.ts`; this is plain answers.
  */
 

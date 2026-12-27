@@ -1,139 +1,77 @@
 /**
- * Settings, since 0.156.0: its pages listed under where they are kept, and a
- * search across all of them.
+ * Settings: the page it opens on, what it says of a setting found by where it
+ * stood once, and what a browser has of the 3D view's settings read as it was.
+ * Where each setting stands is settingssorting.test.ts's.
  */
 
 import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { declaredSettings, readExtension } from "../src/app/extensionSettings.js";
 import {
-	EDITING,
-	type ListedPage,
+	categoriesFor,
 	matches,
 	openingPage,
-	settingsPages,
-	WORKSPACE,
+	pagesIn,
+	type SettingsScope,
+	wordsFor,
 } from "../src/app/settingsList.js";
+import { Group, Row, rowOf, Search } from "../src/app/settingsParts.jsx";
 import { PLACE_EDITOR } from "../src/extensions/index.js";
 
-const titles = (pages: { title: string }[]) => pages.map((page) => page.title);
-
-describe("the pages Settings offers", () => {
-	it("in the editor, every page of its own, the project's first; extensions list theirs", () => {
-		expect(titles(settingsPages("editor", true))).toEqual([
-			"Compiling",
-			"Node packs",
-			// Roswaal's own, first of the browser's, for whatever fetches from Roblox.
-			"Roblox account",
-			"Keys",
-			"Canvas",
-			"Nodes",
-			"Workspace",
-			// Editing a place, from 1.1.0-rc.25: Workspace's DataModel switches and Graphics' Selection.
-			"Editing places",
-			"Themes",
-			"Docs",
-			"Experimental",
-			"How Roswaal is made",
-			"Licences",
-		]);
-	});
-
-	it("leaves the project's pages out where there is no project", () => {
-		expect(titles(settingsPages("editor", false))).not.toContain("Compiling");
-		expect(titles(settingsPages("designer", true))).toEqual([
-			"Keys",
-			"Canvas",
-			"Nodes",
-			"Workspace",
-			"Themes",
-			"Docs",
-			"Experimental",
-			"How Roswaal is made",
-			"Licences",
-		]);
-	});
-
-	/** The rest belongs to the editor, and the docs' sheet says so. */
-	it("in the docs, only what changes how they read", () => {
-		expect(titles(settingsPages("docs", true))).toEqual([
-			"Themes",
-			"Docs",
-			"How Roswaal is made",
-			"Licences",
-		]);
-	});
-});
+const pages = (scope: SettingsScope, project = true) =>
+	pagesIn(categoriesFor(scope, project, true));
+const opens = (
+	scope: SettingsScope,
+	at: Parameters<typeof openingPage>[1],
+	last: string | null,
+	project = true,
+) => openingPage(pages(scope, project), at, last).id;
 
 describe("the page Settings opens on", () => {
-	it("is the one last open, or the first where none was", () => {
-		expect(openingPage("editor", true, undefined, null)).toBe("compiling");
-		expect(openingPage("editor", true, undefined, "themes")).toBe("themes");
-		expect(openingPage("editor", true, undefined, "ext:placeEditor:scene")).toBe(
-			"ext:placeEditor:scene",
-		);
+	it("is the one last open, or General's first where none was", () => {
+		expect(opens("editor", {}, null)).toBe("opening");
+		expect(opens("editor", {}, "themes")).toBe("themes");
+		expect(opens("editor", {}, "gizmos")).toBe("gizmos");
 	});
 
 	it("is the one a link asks for, whatever was last open", () => {
-		expect(openingPage("editor", true, "workspace", "themes")).toBe("workspace");
-		expect(openingPage("docs", false, "docs", "themes")).toBe("docs");
+		expect(opens("editor", { mark: "nextLayout" }, "themes")).toBe("layout");
+		expect(opens("editor", { tab: "keys" }, "themes")).toBe("keys");
+		expect(opens("docs", { tab: "docs" }, "themes", false)).toBe("layout");
 	});
 
-	it("passes over a page this window does not offer", () => {
-		expect(openingPage("designer", false, undefined, "compiling")).toBe("canvas");
-		expect(openingPage("designer", false, undefined, "ext:placeEditor:scene")).toBe("canvas");
-		expect(openingPage("editor", true, undefined, "ext:placeEditor:gone")).toBe("compiling");
-		expect(openingPage("editor", true, "gone", "nodes")).toBe("nodes");
+	it("is that of what a setting comes under, where the window has not the setting", () => {
+		const signedOut = pages("editor");
+		expect(openingPage(signedOut, { mark: "downloadedAssets" }, null).id).toBe("account");
+	});
+
+	it("passes over a page this window does not have", () => {
+		expect(opens("designer", {}, "compiling")).toBe("opening");
+		expect(opens("designer", {}, "ext:placeEditor:scene")).toBe("opening");
+		expect(opens("editor", {}, "ext:placeEditor:gone")).toBe("opening");
+		expect(opens("editor", { tab: "gone" }, "motion")).toBe("motion");
+		expect(opens("editor", {}, "compiling", false)).toBe("opening");
 	});
 });
+
+const source = (file: string) =>
+	readFileSync(new URL(`../src/app/${file}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
 describe("the New Layout's setting", () => {
-	const source = readFileSync(
-		new URL("../src/app/SettingsPanel.tsx", import.meta.url),
-		"utf8",
-	).replace(/\r\n/g, "\n");
-
-	it("is on Workspace in every build, where the notice links to, and marks the choice", () => {
-		const page = source.slice(source.indexOf("function WorkspaceSettings(")).split("\n}\n")[0];
-		expect(page).toContain("page={WORKSPACE}");
-		expect(Object.keys(WORKSPACE.groups[0].settings)).toEqual(["nextLayout"]);
-		expect(page).toContain("onPrefs({ nextLayout, layoutChosen: true })");
-		expect(source).not.toContain("IS_CANARY");
+	it("marks the choice, in every build, and is what the notice links to", () => {
+		expect(source("settingsControls.tsx")).toContain("onPrefs({ nextLayout, layoutChosen: true })");
+		expect(source("settingsControls.tsx")).not.toContain("IS_CANARY");
+		expect(source("App.tsx")).toContain('setSettingsAt({ mark: "nextLayout" })');
 	});
 });
 
-describe("the Place Editor page", () => {
-	const keys = (groups: readonly { settings: readonly { key: string }[] }[] = []) =>
-		groups.flatMap((group) => group.settings.map((decl) => decl.key));
-	const source = readFileSync(
-		new URL("../src/app/SettingsPanel.tsx", import.meta.url),
-		"utf8",
-	).replace(/\r\n/g, "\n");
-	const page = (name: string) =>
-		source.slice(source.indexOf(`function ${name}(`)).split("\n}\n")[0];
-
-	it("has the 3D view's selection and handles, no longer under Graphics", () => {
-		expect(keys(PLACE_EDITOR.placeEditing)).toEqual([
-			"outlineWidth",
-			"outlineMode",
-			"outlineThrough",
-			"altClickSteps",
-			"fitTerrain",
-			"gizmoSize",
-			"gizmoColours",
-			"gizmoCustom",
-			"gizmoEdges",
-			"keepPivotEdit",
-		]);
-		const graphics = PLACE_EDITOR.pages.find((p) => p.id === "scene");
-		for (const key of keys(PLACE_EDITOR.placeEditing))
-			expect(keys(graphics?.groups)).not.toContain(key);
-	});
-
-	it("keeps what a user set, under the same keys", () => {
+describe("the 3D view's settings", () => {
+	it("are read as they were kept, under the same keys", () => {
 		const declared = declaredSettings(PLACE_EDITOR).map((decl) => decl.key);
-		for (const key of keys(PLACE_EDITOR.placeEditing)) expect(declared).toContain(key);
+		expect(declared).toEqual(expect.arrayContaining(["gizmoSize", "altClickSteps", "quality"]));
 		const stored = JSON.stringify({ on: true, values: { gizmoSize: "2.5", altClickSteps: true } });
 		const state = readExtension(PLACE_EDITOR, {
 			getItem: (key) => (key === "roswaal.ext.placeEditor" ? stored : null),
@@ -141,13 +79,15 @@ describe("the Place Editor page", () => {
 		expect(state.values).toMatchObject({ gizmoSize: "2.5", altClickSteps: true });
 	});
 
-	it("has Enable Place Editing and DataModel's switches, which Workspace no longer has", () => {
-		const idsOf = (of: ListedPage) => of.groups.flatMap(({ settings }) => Object.keys(settings));
-		expect(page("PlaceEditorSettings")).toContain("page={EDITING}");
-		for (const setting of ["modifyDataModel", "numberRepeatedNames", "fastExport"]) {
-			expect(idsOf(EDITING)).toContain(setting);
-			expect(idsOf(WORKSPACE)).not.toContain(setting);
-		}
+	it("keep places out of 3D for whoever had the editor for them off", () => {
+		const kept = (key: string, value: unknown) =>
+			readExtension(PLACE_EDITOR, {
+				getItem: (one) => (one === key ? JSON.stringify(value) : null),
+			}).on;
+		expect(kept("roswaal.ext.placeEditor", { on: false, values: {} })).toBe(false);
+		expect(kept("roswaal.ext.placeViewer", { on: false, values: {} })).toBe(false);
+		expect(kept("roswaal.preferences", { placeViewer: false })).toBe(false);
+		expect(kept("roswaal.other", {})).toBe(true);
 	});
 });
 
@@ -156,5 +96,31 @@ describe("searching settings", () => {
 		expect(matches("grid", "Grid contrast", "How strongly the grid draws.")).toBe(true);
 		expect(matches("GRID strong", "Grid contrast", "Light, and Strong when asked.")).toBe(true);
 		expect(matches("grid wires", "Grid contrast", "How strongly the grid draws.")).toBe(false);
+	});
+
+	const found = (query: string, id: string, group = "Any") =>
+		renderToStaticMarkup(
+			createElement(
+				Search.Provider,
+				{ value: { query, page: false } },
+				createElement(
+					Group,
+					{ title: group, children: null },
+					createElement(Row, rowOf(id, wordsFor(id))),
+				),
+			),
+		);
+
+	it("finds one by where it stood, and says so", () => {
+		expect(found("workspace", "showLastProject")).toContain("Was in Workspace › Starting");
+		expect(found("workspace last project", "showLastProject")).toContain("Was in");
+		// By its own words there is nothing to be told.
+		expect(found("last project", "showLastProject")).not.toContain("Was in");
+		expect(found("workspace", "quality")).not.toContain("Quality");
+	});
+
+	it("shows all of a group found by its heading", () => {
+		expect(found("size of rows", "treeRow", "Size of Rows")).toContain("DataModel");
+		expect(found("size of rows", "treeRow", "Layout")).not.toContain("<strong>");
 	});
 });

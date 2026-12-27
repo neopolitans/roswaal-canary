@@ -1,21 +1,18 @@
 /**
- * Settings as a list (`settingsList.ts`): the panel's pages are drawn from it,
- * and Find an Action finds a setting by its title or a person's own words,
- * after the actions, and opens Settings at it.
+ * Settings as a list (`settingsList.ts`): the panel is drawn from it, and Find
+ * an Action finds a setting by its title or a person's own words, after the
+ * actions, and opens Settings at it.
  */
 
 import { readFileSync } from "node:fs";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { findAll, findSettings } from "../src/app/actions/find.js";
 import { ACTIONS } from "../src/app/actions/list.js";
 import type { Offer } from "../src/app/actions/offers.js";
 import { windowOffers } from "../src/app/actions/windowOffers.js";
 import { DEFAULTS } from "../src/app/preferences.js";
-import * as list from "../src/app/settingsList.js";
-import { LISTED, type SettingsAt, settingsIn } from "../src/app/settingsList.js";
-import { type Control, ListedGroups } from "../src/app/settingsParts.jsx";
+import { declOf, type SettingsAt, settingsIn } from "../src/app/settingsList.js";
+import { WORDS } from "../src/app/settingWords.js";
 import { EXTENSIONS, PLACE_EDITOR } from "../src/extensions/index.js";
 
 const source = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
@@ -24,14 +21,15 @@ const everything = {
 	hasProject: true,
 	prefs: { ...DEFAULTS, nextLayout: true },
 	touch: true,
-	on: () => true,
+	roblox: true,
+	keyboard: true,
 };
 const ALL = settingsIn("editor", everything);
 const found = (text: string) => findSettings(ALL, text).map(({ setting }) => setting.id);
 
 describe("the list of settings", () => {
 	it("has each once, with a title, a line and words to find it by", () => {
-		expect(ALL.length).toBeGreaterThan(45);
+		expect(ALL.length).toBeGreaterThan(130);
 		expect(new Set(ALL.map(({ tab, id }) => `${tab} ${id}`)).size).toBe(ALL.length);
 		for (const one of ALL) {
 			expect(one.title, one.id).not.toBe("");
@@ -46,21 +44,13 @@ describe("the list of settings", () => {
 
 	it("has all that an extension declares", () => {
 		const ids = new Set(ALL.map(({ id }) => id));
-		const groups = [
-			...PLACE_EDITOR.pages.flatMap((page) => page.groups ?? []),
-			...(PLACE_EDITOR.placeEditing ?? []),
-		];
-		for (const { settings } of groups)
+		for (const { settings } of PLACE_EDITOR.groups)
 			for (const { key } of settings) expect(ids.has(key), key).toBe(true);
 		for (const id of ["drawingHand", "drawingTools", "touchControls"])
 			expect(ids.has(id), id).toBe(true);
 	});
 
 	it("leaves out what a window has not", () => {
-		const none = settingsIn("editor", { ...everything, on: () => false });
-		expect(none.some(({ id }) => id === "quality" || id === "gizmoSize")).toBe(false);
-		// But its switch, so it can be had back.
-		expect(none.some(({ id }) => id === "placeEditor")).toBe(true);
 		const legacy = settingsIn("editor", {
 			...everything,
 			prefs: { ...DEFAULTS, nextLayout: false },
@@ -69,52 +59,31 @@ describe("the list of settings", () => {
 		const mouse = settingsIn("editor", { ...everything, touch: false }).map(({ id }) => id);
 		expect(mouse).toContain("drawingHand");
 		expect(mouse).not.toContain("touchControls");
-		expect(settingsIn("docs", everything).some(({ tab }) => tab === "canvas")).toBe(false);
+		expect(settingsIn("docs", everything).some(({ tab }) => tab === "graphs")).toBe(false);
 		const designer = settingsIn("designer", everything).map(({ tab }) => tab);
-		expect(designer).toContain("canvas");
-		expect(designer.some((tab) => tab.startsWith("ext:"))).toBe(false);
+		expect(designer).toContain("graphs");
+		expect(designer).not.toContain("graphics");
 	});
 
-	it("draws the pages it has: a row for each, marked by its id, and no other", () => {
-		const panel = source("app/SettingsPanel.tsx");
-		for (const page of LISTED) {
-			const controls: Record<string, Control> = {};
-			for (const group of page.groups)
-				for (const id of Object.keys(group.settings)) controls[id] = { control: `for ${id}` };
-			const html = renderToStaticMarkup(createElement(ListedGroups, { page, controls }));
-			expect([...html.matchAll(/data-setting="(\w+)"/g)].map((m) => m[1])).toEqual(
-				Object.keys(controls),
-			);
-			const name = Object.entries(list).find(([, one]) => one === page)![0];
-			if (page.groups.length === 0) {
-				// Drawn by a file of its own.
-				const file = source(`app/${page.id === "keys" ? "KeysPage" : "RobloxAccountPage"}.tsx`);
-				expect(file).not.toMatch(/<Row\s+label=/);
-				for (const id of Object.keys(page.drawn ?? {})) expect(file).toContain(`"${id}"`);
-				continue;
-			}
-			const at = panel.indexOf(`<Page id={${name}.id}`);
-			expect(at, page.id).toBeGreaterThan(0);
-			const drawn = panel.slice(at, panel.indexOf("</Page>", at));
-			// Themes' two rows are a part of the page by themselves.
-			expect(panel).toContain(`page={${name}}`);
-			for (const id of Object.keys(page.drawn ?? {}))
-				expect(drawn).toContain(`data-setting="${id}"`);
-			expect(drawn).not.toContain("<Row");
-		}
+	it("has something to set each with, and nothing for one that is not there", () => {
+		const controls = source("app/settingsControls.tsx");
+		const drawn = ["SettingsPanel", "KeysPage", "MenuRowSetting"].reduce(
+			(all, file) => all + source(`app/${file}.tsx`),
+			controls,
+		);
+		for (const id of Object.keys(WORDS)) expect(drawn, id).toMatch(new RegExp(`\\b${id}\\b`));
+		for (const { settings } of PLACE_EDITOR.groups)
+			for (const { key } of settings) expect(declOf(key)?.key).toBe(key);
 	});
 
-	it("is what an extension's own rows are drawn from", () => {
-		const drawn = ["DrawingTools", "TouchControls", "BenchmarkSection", "ShaderSection"]
+	it("is what the 3D view's own rows are drawn from", () => {
+		const drawn = ["DrawingTools", "TouchControls", "BenchmarkRows", "ShaderRows", "ProfileRows"]
 			.concat("DownloadedAssets", "MemorySection")
 			.map((file) => source(`extensions/placeEditor/settings/${file}.tsx`))
 			.join("\n");
 		expect(drawn).not.toMatch(/<Row\s+label="/);
-		for (const { placeEditingOwn, pages } of EXTENSIONS)
-			for (const id of [placeEditingOwn, ...pages.map(({ own }) => own)].flatMap((own) =>
-				Object.keys(own ?? {}),
-			))
-				expect(drawn, id).toMatch(new RegExp(`["(]${id}"`));
+		for (const { own } of EXTENSIONS)
+			for (const id of Object.keys(own)) expect(drawn, id).toMatch(new RegExp(`["(]${id}"`));
 	});
 });
 
@@ -216,12 +185,20 @@ describe("a setting in the search", () => {
 		}
 	});
 
-	it("may be a whole page", () => {
-		expect(findSettings(ALL, "licences")[0].setting).toMatchObject({ id: "", tab: "licences" });
-		expect(findSettings(ALL, "graphics")[0].setting.tab).toBe("ext:placeEditor:scene");
+	it("may be a whole page, by its name or one it had", () => {
+		expect(findSettings(ALL, "licences")[0].setting).toMatchObject({ id: "", tab: "about" });
+		expect(findSettings(ALL, "graphics")[0].setting).toMatchObject({ id: "", tab: "graphics" });
+		for (const [text, tab] of [
+			["workspace", "opening"],
+			["canvas", "graphs"],
+			["editing places", "editing"],
+			["experimental", "graphics"],
+			["node packs", "packages"],
+		])
+			expect(findSettings(ALL, text)[0].setting.tab, text).toBe(tab);
 	});
 
-	it("opens Settings at its page, marked", () => {
+	it("opens Settings at it, and leaves its page to be looked up", () => {
 		const opened: (SettingsAt | undefined)[] = [];
 		const settings = windowOffers("editor", {
 			onSettings: (at) => opened.push(at),
@@ -236,8 +213,8 @@ describe("a setting in the search", () => {
 		settings.run({ text: "zoom" });
 		settings.run({});
 		expect(opened).toEqual([
-			{ tab: "canvas", mark: "wireStyle" },
-			{ tab: "ext:placeEditor:scene", mark: "quality" },
+			{ mark: "wireStyle" },
+			{ mark: "quality" },
 			{ look: "zoom" },
 			undefined,
 		]);

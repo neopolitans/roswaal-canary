@@ -1792,8 +1792,8 @@ function BindValue({ node, def }: SectionProps) {
 				className="check-row"
 				title={
 					loop
-						? "Keeps each pass's value in a local and hands it to the body as a pin. Settings › Compiling writes it as while local."
-						: "Keeps the value in a local and hands it to the True side as a pin. Settings › Compiling writes it as if local."
+						? "Keeps each pass's value in a local and hands it to the body as a pin. Settings › This Project › Luau Style writes it as while local."
+						: "Keeps the value in a local and hands it to the True side as a pin. Settings › This Project › Luau Style writes it as if local."
 				}
 			>
 				<input

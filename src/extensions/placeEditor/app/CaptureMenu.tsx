@@ -6,7 +6,7 @@
  * frames are the controller's (`captureScreenshot`, `armRecording`,
  * `startRecording`).
  *
- * Settings › Experimental › Capture turns it off.
+ * Settings › Place Editor › Editing › Capture turns it off.
  */
 
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";

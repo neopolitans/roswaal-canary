@@ -716,7 +716,7 @@ export const NAME_NOTICE = {
 /**
  * How Roswaal is made: a disclosure, not an attribution. Nothing of
  * Anthropic's is in Roswaal and no licence asks for it. The same two sentences
- * are in Settings › How Roswaal is made and in the README.
+ * are in Settings › About › How Roswaal Is Made and in the README.
  */
 export const HOW_IT_IS_MADE = [
 	"Roswaal is designed and directed by its maintainer, and much of its code is written with " +

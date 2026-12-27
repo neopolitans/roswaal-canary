@@ -2289,7 +2289,7 @@ export class ApiSession {
 					return this.writeValues(project, file, read, loaded, at, body);
 				const inst = at(body.index);
 				const sibling = body.before === undefined ? {} : { before: at(body.before).ref! };
-				// Settings › DataModel › Number repeated names.
+				// Settings › Place Editor › Editing › Number repeated names.
 				const numbered = body.numbered === true ? { numbered: true } : {};
 				let change: InstanceChange;
 				let links: LostLinks = [];

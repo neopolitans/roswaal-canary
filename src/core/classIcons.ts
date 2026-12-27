@@ -9,7 +9,7 @@
  * ## Filled and outline at once
  *
  * The markup holds both, as `.ci-f` and `.ci-o`, and the stylesheet shows the
- * one Settings › Class icons asks for. The setting is then a root attribute
+ * one Settings › Appearance › Layout and Size › Class icons asks for. The setting is then a root attribute
  * rather than something every list has to be told, and a docs page drawn
  * before the reader changed it still follows it.
  *

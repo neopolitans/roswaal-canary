@@ -18,7 +18,7 @@ import { keptByBrowser, writtenKey } from "../src/app/actions/writtenKey.js";
 import { graphKey } from "../src/app/graphPresses.js";
 import type { KeyPress } from "../src/app/keys.js";
 import { undoKey } from "../src/app/placeHistory.js";
-import { openingPage, settingsPages } from "../src/app/settingsList.js";
+import { categoriesFor, openingPage, pagesIn } from "../src/app/settingsList.js";
 import { shapeKey } from "../src/extensions/placeEditor/app/shapes/gestures.js";
 import { sketchKey } from "../src/extensions/placeEditor/app/sketches/gestures.js";
 import { actionForKey } from "../src/extensions/placeEditor/app/viewport/viewActions.js";
@@ -302,9 +302,11 @@ describe("a key pressed to be set", () => {
 describe("Settings", () => {
 	it("has Keys only with a keyboard", () => {
 		const pages = (keyboard: boolean) =>
-			settingsPages("editor", true, keyboard).map((page) => page.id);
+			pagesIn(categoriesFor("editor", true, keyboard)).map((page) => page.id);
 		expect(pages(true)).toContain("keys");
 		expect(pages(false)).not.toContain("keys");
-		expect(openingPage("editor", true, "keys", null)).toBe("keys");
+		expect(
+			openingPage(pagesIn(categoriesFor("editor", true, true)), { tab: "keys" }, null).id,
+		).toBe("keys");
 	});
 });

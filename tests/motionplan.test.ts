@@ -7,11 +7,16 @@ import { describe, expect, it } from "vitest";
 import {
 	type Box,
 	between,
+	CLICK,
 	clash,
+	clicked,
+	clickedBox,
 	cross,
 	outside,
+	roomToClick,
 	type Stacked,
 	settled,
+	shifted,
 	shutAt,
 	stack,
 	type Track,
@@ -139,6 +144,61 @@ describe("two that move", () => {
 						if (a.one.is === "gone" || !cross(a.one.to, b))
 							expect(cross(a.at, b), `${i} at ${share}`).toBe(false);
 				}
+			}
+		}
+	});
+});
+
+describe("a tool that clicks in", () => {
+	const VIEW = box(0, 0, 1280, 760);
+
+	it("goes past its place once, at about two thirds of its time, and is home at the end", () => {
+		const way = Array.from({ length: 201 }, (_, i) => clicked(0, 1.06, 1, i / 200));
+		expect(way[0]).toBeCloseTo(0, 6);
+		expect(way.at(-1)).toBeCloseTo(1, 6);
+		const top = way.indexOf(Math.max(...way)) / 200;
+		expect(top).toBeGreaterThanOrEqual(0.6);
+		expect(top).toBeLessThanOrEqual(0.7);
+		expect(CLICK.at).toBeCloseTo(top, 1);
+		// Up all the way to there, and down all the way from there: no wobble.
+		const peak = way.indexOf(Math.max(...way));
+		way.slice(1, peak + 1).forEach((at, i) => {
+			expect(at).toBeGreaterThanOrEqual(way[i] - 1e-9);
+		});
+		way.slice(peak + 1).forEach((at, i) => {
+			expect(at).toBeLessThanOrEqual(way[peak + i] + 1e-9);
+			expect(at).toBeGreaterThanOrEqual(1 - 1e-6);
+		});
+	});
+
+	it("goes no farther than the room there is: all, half, or not at all", () => {
+		const to = box(100, 100, 50, 40);
+		const track = (peak: Box): Track => ({ from: box(20, 100, 50, 40), to, is: "moved", peak });
+		const past = (standing: Box[], view = VIEW) =>
+			roomToClick([track(shifted(to, 8, 0))], standing, view)[0].peak?.left;
+		expect(past([])).toBe(108);
+		expect(past([box(156, 100, 60, 40)])).toBe(104);
+		expect(past([box(152, 100, 60, 40)])).toBeUndefined();
+		expect(past([], box(0, 0, 155, 760))).toBe(104);
+		expect(past([], box(0, 0, 151, 760))).toBeUndefined();
+	});
+
+	it("keeps chips of a row off each other as they all grow past their size", () => {
+		const row = [0, 1, 2].map((i) => box(100 + i * 146, 650, 140, 36));
+		const swollen = (one: Box, by: number) => ({
+			...one,
+			left: one.left - by,
+			right: one.right + by,
+		});
+		for (const by of [2, 3.5, 9]) {
+			const all = roomToClick(
+				row.map((to): Track => ({ from: swollen(to, -5), to, is: "new", peak: swollen(to, by) })),
+				[],
+				VIEW,
+			);
+			for (let i = 0; i <= 20; i++) {
+				const at = all.map((one) => clickedBox(one, i / 20));
+				expect(cross(at[0], at[1]) || cross(at[1], at[2]), `${by} at ${i}`).toBe(false);
 			}
 		}
 	});

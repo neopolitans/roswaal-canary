@@ -21,13 +21,16 @@ import {
 	leaving,
 	MOTION,
 	motionTime,
+	OVERSHOOT,
 	pressDown,
 	pressUp,
 	SPEEDS,
+	setOvershoot,
 	settleMotion,
 	travel,
 	whenLetGo,
 } from "../src/app/motion.js";
+import { clicked } from "../src/app/motionPlan.js";
 import { DEFAULTS } from "../src/app/preferences.js";
 import { settingsIn } from "../src/app/settingsList.js";
 import { MIDDLE, ringSize } from "../src/extensions/placeEditor/app/shapes/ringPlace.js";
@@ -166,6 +169,8 @@ let surfaces: Fake[] = [];
 let bar: Fake;
 beforeEach(() => {
 	vi.stubGlobal("getComputedStyle", (one: Fake) => one.look);
+	vi.stubGlobal("innerWidth", 1280);
+	vi.stubGlobal("innerHeight", 760);
 	surfaces = [];
 	vi.stubGlobal("document", {
 		documentElement: { dataset: {} },
@@ -214,12 +219,14 @@ describe("a thing that comes and goes", () => {
 		come(el(one), { from: "left" });
 		expect(one.now?.duration).toBe(MOTION.usual);
 		expect(shown(one, one.now!.frames[0]).right).toBeLessThan(280);
-		expect(shown(one, one.now!.frames[1])).toEqual({
+		expect(shown(one, one.now!.frames.at(-1)!)).toEqual({
 			left: 280,
 			top: 200,
 			right: 332,
 			bottom: 500,
 		});
+		// A few pixels past it, and in, in the same time.
+		expect(shown(one, one.now!.frames[1]).left).toBe(285);
 		one.over();
 		expect(inMotion()).toBe(false);
 	});
@@ -358,7 +365,8 @@ describe("several that change place", () => {
 		play();
 		expect(undo.now?.frames[0].transform).toBe("translate(40px, 0px)");
 		expect(focus.played).toEqual([]);
-		expect(fresh.now?.frames).toEqual([{ opacity: 0 }, { opacity: 1 }]);
+		expect(fresh.now?.frames[0]).toMatchObject({ opacity: 0, transform: "scale(0.86)" });
+		expect(fresh.now?.frames.at(-1)).toMatchObject({ opacity: 1, transform: "none" });
 		expect(old.isConnected).toBe(false);
 		expect(old.played).toEqual([]);
 	});
@@ -387,7 +395,7 @@ describe("several that change place", () => {
 		travel([{ el: el(one), from: at(280), to: at(10) }]);
 		expect(one.now?.frames[0].transform).toBe("none");
 		expect(shown(one, one.now!.frames[0])).toMatchObject({ left: 10, right: 10 });
-		expect(shown(one, one.now!.frames[1])).toMatchObject({ left: 10, right: 62 });
+		expect(shown(one, one.now!.frames.at(-1)!)).toMatchObject({ left: 10, right: 62 });
 	});
 
 	it("read the page once before and once after, however many they are", () => {
@@ -420,6 +428,59 @@ describe("several that change place", () => {
 		applyMotion(true);
 		change();
 		expect(inMotion()).toBe(false);
+	});
+});
+
+describe("a click into its place", () => {
+	const click = (one: Fake) => one.now?.frames.length === 3;
+
+	it("is for tools, and not for panels, nor for what goes with them", () => {
+		const panel = new Fake("panel", { left: 10, top: 58, width: 260, height: 254 });
+		panel.dataset.tool = "yes";
+		panel.dataset.stacked = "yes";
+		const size = tool("Size", 100);
+		for (const one of [panel, size]) bar.append(one);
+		const all = { stacked: "stacked", edge: () => "left" as const };
+		const both = before(el(bar), "*", all);
+		panel.size = { ...panel.size, height: 300 };
+		place(size, 160);
+		both();
+		expect(click(size)).toBe(false);
+		settleMotion();
+		panel.remove();
+		const alone = before(el(bar), "*", all);
+		place(size, 300);
+		alone();
+		expect(click(size)).toBe(true);
+		expect(shown(size, size.now!.frames[1]).left).toBe(304);
+	});
+
+	it("is not for what goes, nor for what lies over the rest", () => {
+		const one = tool("Menu", 100);
+		bar.append(one);
+		come(el(one), { from: "top", over: true });
+		expect(click(one)).toBe(false);
+		const what = leaving(el(one));
+		one.remove();
+		go(what, { from: "left" });
+		expect(click(one)).toBe(false);
+	});
+
+	it("is as large as it is set, and in no more time", () => {
+		const past = (share: number) => {
+			setOvershoot(share);
+			const one = new Fake("side", { left: 280, top: 200, width: 52, height: 300 });
+			bar.append(one);
+			come(el(one), { from: "left" });
+			const { duration, frames } = one.now!;
+			settleMotion();
+			one.remove();
+			return [duration, frames.length === 3 ? shown(one, frames[1]).left - 280 : 0];
+		};
+		expect(past(OVERSHOOT)).toEqual([MOTION.usual, 5]);
+		expect(past(OVERSHOOT * 2)).toEqual([MOTION.usual, 10]);
+		expect(past(0)).toEqual([MOTION.usual, 0]);
+		setOvershoot(OVERSHOOT);
 	});
 });
 
@@ -554,25 +615,18 @@ describe("the ring, which opens as a flower does", () => {
 		]) {
 			const { r0 } = ringSize(words, 700);
 			const fills = (MIDDLE / 2 + 2) / r0;
-			const frames = bloomFrames(fills, "translate(-50%, -50%)");
-			const scale = (at: Keyframe) => Number(/scale\(([\d.]+)\)/.exec(String(at.transform))![1]);
-			const dot = frames.middle.map((at, i, all) => [
-				typeof at.offset === "number" ? at.offset : i === all.length - 1 ? 1 : 0,
-				scale(at),
-			]);
-			for (let i = 0; i <= 10; i++) {
-				const share = i / 10;
-				const petal = scale(frames.petal[0]) + (1 - scale(frames.petal[0])) * share;
-				const k = Math.max(
-					1,
-					dot.findIndex(([at]) => at >= share),
-				);
-				const [[a, from], [b, to]] = [dot[k - 1], dot[k]];
-				const middle = b === a ? to : from + ((to - from) * (share - a)) / (b - a);
-				expect((MIDDLE / 2) * middle, `${share}`).toBeLessThan(r0 * petal);
+			const frames = bloomFrames(fills, "translate(-50%, -50%)", 0.12);
+			const scale = (at: Keyframe) =>
+				Number(/scale\(([\d.]+)\)/.exec(String(at.transform))?.[1] ?? 1);
+			const [bud, past, open] = frames.petal.map(scale);
+			expect([past, open]).toEqual([1.12, 1]);
+			for (const at of frames.middle) {
+				const petal = clicked(bud, past, open, Number(at.offset));
+				expect((MIDDLE / 2) * scale(at), `${at.offset}`).toBeLessThan(r0 * petal);
 			}
+			expect(scale(frames.middle.at(-1)!)).toBe(1);
 			// All about the one middle: nothing of a chip goes sideways, into its neighbour's slice.
-			for (const at of frames.petal) expect(at.transform).toMatch(/^scale\([\d.]+\)$/);
+			for (const at of frames.petal) expect(at.transform).toMatch(/^(?:scale\([\d.]+\)|none)$/);
 		}
 	});
 });

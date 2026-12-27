@@ -1,7 +1,7 @@
 /** React's ways to motion (`motion.ts`): a thing that is drawn and is not any more, and several that change place. */
 
 import { Component, type RefObject, useLayoutEffect, useRef } from "react";
-import { before, come, go, leaving, type Moving, motionReduced, type Way } from "./motion.js";
+import { before, come, go, leaving, type Moving, motionReduced, pop, type Way } from "./motion.js";
 
 /**
  * Brings `ref`'s element in as its component is first drawn, and sends it off
@@ -27,6 +27,14 @@ export function useComes(ref: RefObject<HTMLElement | null>, name: string, way: 
 			});
 		};
 	}, [ref, name, waits]);
+}
+
+/** Clicks `ref`'s element in where it stands, as its component is first drawn; `is` it to be. */
+export function usePops(ref: RefObject<HTMLElement | null>, is = true): void {
+	useLayoutEffect(() => {
+		// Once all about it has its place.
+		if (is) queueMicrotask(() => ref.current && pop(ref.current));
+	}, [ref, is]);
 }
 
 interface MovesProps extends Moving {

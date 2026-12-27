@@ -24,6 +24,8 @@ export interface Track {
 	to: Box;
 	/** What it is to the change: there before and after, new, or on its way out. */
 	is: "moved" | "new" | "gone";
+	/** A little past its place, where it is before it clicks back into it. */
+	peak?: Box;
 }
 
 /** The box `share` of the way from one to the other: 0 to 1. */
@@ -156,4 +158,109 @@ export function stack(column: readonly Stacked[], edge: Edge): Track[] {
 			return [{ from: was, to: stays ? squeezed(i, "now", was) : outside(was, edge), is: "gone" }];
 		return [];
 	});
+}
+
+// -- a little past its place, and a click into it -----------------------------------------
+
+export type Curve = readonly [x1: number, y1: number, x2: number, y2: number];
+
+/**
+ * How a tool clicks in: quick and past its place, then back with a short, firm
+ * stop, as a drawer catches. Once only, and in the time it had without.
+ */
+export const CLICK: { at: number; past: Curve; back: Curve } = {
+	at: 0.64,
+	past: [0.2, 0.72, 0.36, 1],
+	back: [0.55, 0, 0.3, 1],
+};
+export const curveOf = (curve: Curve): string => `cubic-bezier(${curve.join(", ")})`;
+
+/** How far along a curve is at `time`, both from 0 to 1. */
+export function curveAt([x1, y1, x2, y2]: Curve, time: number): number {
+	const on = (a: number, b: number, t: number) =>
+		3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
+	let [low, high] = [0, 1];
+	for (let i = 0; i < 30; i++) {
+		const mid = (low + high) / 2;
+		if (on(x1, x2, mid) < time) low = mid;
+		else high = mid;
+	}
+	return on(y1, y2, (low + high) / 2);
+}
+
+/** `from`, then `past`, then `to`, as something that clicks in has them at `time`. */
+export const clicked = (from: number, past: number, to: number, time: number): number =>
+	time < CLICK.at
+		? from + (past - from) * curveAt(CLICK.past, time / CLICK.at)
+		: past + (to - past) * curveAt(CLICK.back, (time - CLICK.at) / (1 - CLICK.at));
+
+/** Where a track with a `peak` is seen at `time`, from 0 to 1. */
+export const clickedBox = ({ from, to, peak = to }: Track, time: number): Box => ({
+	left: clicked(from.left, peak.left, to.left, time),
+	top: clicked(from.top, peak.top, to.top, time),
+	right: clicked(from.right, peak.right, to.right, time),
+	bottom: clicked(from.bottom, peak.bottom, to.bottom, time),
+});
+
+export const shifted = (box: Box, x: number, y: number): Box => ({
+	left: box.left + x,
+	top: box.top + y,
+	right: box.right + x,
+	bottom: box.bottom + y,
+});
+
+const within = (box: Box, view: Box): boolean =>
+	box.left >= view.left &&
+	box.top >= view.top &&
+	box.right <= view.right &&
+	box.bottom <= view.bottom;
+
+/**
+ * `tracks` as far past their places as there is room for: all of what each
+ * asks for, or half of it, or none. Past its place none comes to lie over
+ * another, or over what stands, or out of `view`; and nor does any on its way.
+ */
+export function roomToClick<T extends Track>(
+	tracks: readonly T[],
+	standing: readonly Box[],
+	view: Box,
+): T[] {
+	const out = tracks.map((one) => ({ ...one }));
+	const free = (i: number): boolean => {
+		const { peak, to } = out[i];
+		if (!peak || (peak.left === to.left && peak.right === to.right && peak.top === to.top))
+			return true;
+		return (
+			(within(peak, view) || !within(to, view)) &&
+			standing.every((at) => cross(to, at) || !cross(peak, at)) &&
+			out.every(
+				(other, k) =>
+					k === i ||
+					cross(to, other.to) ||
+					!(cross(peak, other.to) || (other.peak && cross(peak, other.peak))),
+			)
+		);
+	};
+	for (let again = true; again; ) {
+		again = false;
+		for (const [i, one] of out.entries()) {
+			if (!one.peak || free(i)) continue;
+			// From all of it to half, and from half to none.
+			const whole = tracks[i].peak!;
+			const half = between(one.to, whole, 0.5);
+			one.peak =
+				Math.abs(one.peak.left - whole.left) + Math.abs(one.peak.top - whole.top) < 1e-6
+					? half
+					: undefined;
+			again = true;
+		}
+	}
+	// Those that go farther on for it must not meet on the way either.
+	const legs = out.map(({ from, to, peak = to, is }): Track => ({ from, to: peak, is }));
+	const meets = legs.some(
+		(a, i) =>
+			standing.some((at) => !cross(out[i].to, at) && clash(a, { from: at, to: at, is: "moved" })) ||
+			legs.some((b, k) => k > i && !cross(out[i].to, out[k].to) && clash(a, b)),
+	);
+	return meets ? tracks.map((one) => ({ ...one, peak: undefined })) : out;
 }

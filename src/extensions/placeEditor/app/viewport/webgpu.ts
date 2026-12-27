@@ -450,6 +450,7 @@ import {
 	sharesView,
 	skyBlock,
 	skyBoxed,
+	skyBoxNear,
 	skyReachAt,
 	skyReachMoved,
 	splitByMesh,
@@ -8889,7 +8890,16 @@ fn at(c: vec2i) -> u32 {
 		// levels of detail only (swap): what the cells keep follows the ground,
 		// not its triangles. What parts fill is the parts' alone.
 		this.box = this.placeBounds();
-		this.skyDirty = true;
+		// Only the ground's detail: the sky's maps one at a time (landBegins).
+		if (
+			swap &&
+			this.nearCentre &&
+			!this.skyDirty &&
+			!featureOn(this.render.features, "skyAtOnceTest") &&
+			skyBoxNear(this.placeBox, this.box)
+		)
+			this.land.due = true;
+		else this.skyDirty = true;
 		if (!swap) {
 			this.spreadAt = null;
 			this.gridRefill = Array(LIGHT_GRID_CASCADES).fill(true);
@@ -12129,6 +12139,10 @@ fn at(c: vec2i) -> u32 {
 		// Images and meshes arriving, a step further in: before any pass draws them.
 		this.stepFades();
 		this.cellNow = this.cellClock();
+		// Terrain drawn at other levels of detail (landBegins), and nothing else of the sky's to do at once.
+		const { land } = this;
+		if (land.due && this.sunDirty) this.skyDirty = true;
+		const landMoved = land.due && !this.skyDirty && !this.render.freezeShadows;
 		const partsMoved = this.skyDirty;
 		const sunMoved = this.sunDirty;
 		const centre = nearSkyCentre(
@@ -12176,12 +12190,13 @@ fn at(c: vec2i) -> u32 {
 		// face of the reflection cube, a whole light grid), the rest the
 		// frames after. Several in one frame were what a tablet paid for in
 		// a new area (the author, 25 Nov 2026).
-		const nearDue = !mapsDue && !!(nearMoved || this.nearFill || this.nearAgain);
+		const nearDue = !mapsDue && !landMoved && !!(nearMoved || this.nearFill || this.nearAgain);
 		// The far sky maps' box round the camera (SKY_FAR_BOX): moved on with
 		// it, a map a frame (farFillStep). Between the whole place and a box the
 		// eight share one scale, so all are drawn at once: only as the camera
 		// first comes within the box's reach of a part, or leaves every one.
 		const frozen = this.render.freezeShadows;
+		if (landMoved) this.landBegins();
 		if (partsMoved || this.placeBox === undefined) {
 			this.placeBox = this.placeBounds();
 			this.farAsked = null;
@@ -12190,8 +12205,14 @@ fn at(c: vec2i) -> u32 {
 		const farWant = this.farCentreFor(camera.eye);
 		const farNow = this.farFill ? this.farFill.centre : this.farCentre;
 		const farMoved = !sameCentre(farWant, farNow);
-		const farKind = !mapsDue && !frozen && farMoved && (farWant === null) !== (farNow === null);
-		const farDue = !mapsDue && !frozen && !farKind && (farMoved || !!this.farFill || farReachMoved);
+		const farKind =
+			!mapsDue && !landMoved && !frozen && farMoved && (farWant === null) !== (farNow === null);
+		const farDue =
+			!mapsDue &&
+			!landMoved &&
+			!frozen &&
+			!farKind &&
+			(farMoved || !!this.farFill || farReachMoved || (land.far && !this.wholeNext()));
 		// The far maps in use do not reach the lighting cells' box (the camera
 		// jumped): they are drawn first, as the near maps' cells are found from
 		// them at their edges, and at Levels 1 to 12 everywhere.
@@ -12219,7 +12240,7 @@ fn at(c: vec2i) -> u32 {
 		budget.begin(cameraMoved && !forced && !frozen);
 		// The sun's maps the view's slices need first, never held back: a stale
 		// one is a shadow cut off. Charged, so the rest fit round them.
-		const sunStep = this.planCascades(camera, partsMoved || everyMap);
+		const sunStep = this.planCascades(camera, partsMoved || landMoved || everyMap);
 		if (sunStep && sunStep.maps > 0) budget.charge("sun", sunStep.maps * MOTION_COST.sunMap);
 		// While the eye moves, a step every other frame (NEAR_MOVING_EVERY);
 		// a frame passed over draws the next. Under the budget, as it allows,
@@ -12238,6 +12259,14 @@ fn at(c: vec2i) -> u32 {
 		if (nearDue && !nearStep) this.onRedraw?.();
 		if (nearStep) encoder = this.nearFillStep(encoder, centre, eyeY);
 		if (mapsDue && !spread) this.nearFill = null;
+		// The sun's map of the whole place at once, as its cascades are.
+		if (landMoved) {
+			const which = { far: false, sun: true, near: false };
+			encoder = this.drawSkyMaps(encoder, which, centre, farWant, eyeY);
+			// One of these frames after another does not have the maps wait from the start.
+			budget.pass("far");
+			this.onRedraw?.();
+		}
 		if (mapsDue || farKind)
 			encoder = this.drawSkyMaps(
 				encoder,
@@ -12266,7 +12295,15 @@ fn at(c: vec2i) -> u32 {
 		if (farStep) encoder = this.farFillStep(encoder, farWant, eyeY);
 		// A large place's whole maps past the far box, a map a frame once the
 		// eye has gone past their slack: drawn whole only as the parts change.
-		if (!frozen && !mapsDue) encoder = this.wholeReachStep(encoder, eyeY);
+		if (!frozen && !mapsDue && !landMoved) {
+			// For terrain's detail, only in a frame that draws no other of the sky's maps.
+			const may = () => {
+				if (budget.on && nearStep) budget.pass("far");
+				return !nearStep && !farDue && (!budget.on || budget.take("far", MOTION_COST.skyMap, true));
+			};
+			encoder = this.wholeReachStep(encoder, eyeY, may);
+			this.landEnds();
+		}
 		// The coarse cells are found from the far maps: after them.
 		const farPending = !sameCentre(farWant, this.farCentre) || !!this.farFill;
 		this.drawCascades(encoder, sunStep);
@@ -20173,6 +20210,63 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		return encoder;
 	}
 
+	/** `count` of wholeBlock's floats from `from`, told to the shaders. */
+	private writeWhole(from: number, count: number): void {
+		const block = this.wholeBlock;
+		if (!block) return;
+		for (const b of [this.skyUniform, this.skyUniformNext])
+			this.device.queue.writeBuffer(b, SKY_BLOCK * 4 + 96 + from * 4, block, from, count);
+	}
+
+	/**
+	 * What is left to draw again since terrain changed its levels of detail,
+	 * the same ground in more triangles or fewer. All of it was drawn in that
+	 * frame, as for parts moved: seventeen maps of the whole place, 30 million
+	 * triangles at 200,000 parts, now and then as the camera flew. The sun's
+	 * are, still, as the ground near the camera is drawn from them. The near
+	 * maps go into their other set (nearFillStep), the far ones and the whole
+	 * place's a map a frame, and the near ones and their cells once more after
+	 * those, as the cells are found from the far maps at their edges.
+	 * `due`: the next frame begins. What changes while a set is under way has
+	 * it drawn again once it is done, never from its start, so flying on over
+	 * the ground does not keep it from ending.
+	 */
+	private readonly land = {
+		due: false,
+		far: false,
+		whole: false,
+		near: false,
+		cube: false,
+		/** The far maps have had their turn: the whole place's before those again. */
+		turn: false,
+	};
+	private wholeNext(): boolean {
+		return this.land.turn && (this.land.whole || !!this.wholeStep?.land);
+	}
+
+	private landBegins(): void {
+		const { land } = this;
+		land.due = false;
+		this.placeBox = this.placeBounds();
+		this.farAsked = null;
+		land.far = true;
+		land.whole = this.wholeDrawn;
+		land.near = true;
+		if (this.nearFill) this.nearFill.again = true;
+		else this.nearAgain = true;
+	}
+
+	private landEnds(): void {
+		const { land } = this;
+		if (!land.near || land.far || this.farFill || land.whole || this.wholeStep?.land) return;
+		land.near = false;
+		land.cube = true;
+		this.coarseStale = true;
+		if (this.nearFill) this.nearFill.again = true;
+		else this.nearAgain = true;
+		this.onRedraw?.();
+	}
+
 	/** The whole place's map k, its view from wholeBlock, the parts under `reach` (skyReachAt). */
 	private drawWholeMap(encoder: GPUCommandEncoder, k: number, reach: number): void {
 		const block = this.wholeBlock;
@@ -20204,17 +20298,40 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 	 * maps drawn again for the reach where it is, a map a frame: all eight in a
 	 * frame are the whole place drawn eight times over.
 	 */
-	private wholeReachStep(encoder: GPUCommandEncoder, eyeY: number): GPUCommandEncoder {
-		if (!this.wholeDrawn || !this.wholeBlock) return encoder;
+	private wholeReachStep(
+		encoder: GPUCommandEncoder,
+		eyeY: number,
+		may: () => boolean,
+	): GPUCommandEncoder {
+		const { land } = this;
+		if (!this.wholeDrawn || !this.wholeBlock) {
+			land.whole = false;
+			return encoder;
+		}
 		if (this.wholeStep === null) {
-			if (!skyReachMoved(this.wholeReach, eyeY, SKY_REACH_SLACK.whole)) return encoder;
-			this.wholeStep = { k: 0, reach: skyReachAt(eyeY) };
+			if (!land.whole && !skyReachMoved(this.wholeReach, eyeY, SKY_REACH_SLACK.whole))
+				return encoder;
+			this.wholeStep = { k: 0, reach: skyReachAt(eyeY), land: land.whole };
+			// Over the box as terrain now has it, each map read with its own view as it is drawn.
+			if (land.whole && this.placeBox) {
+				this.wholeBlock = wholeSkyBlock(this.placeBox, true);
+				this.writeWhole(SKY_VIEWS * 16, 4);
+			}
+			land.whole = false;
 		}
 		const step = this.wholeStep;
+		if (step.land) {
+			if (!may()) {
+				this.onRedraw?.();
+				return encoder;
+			}
+			this.writeWhole(step.k * 16, 16);
+		}
 		this.drawWholeMap(encoder, step.k, step.reach);
 		step.k++;
 		this.onRedraw?.();
 		if (step.k >= SKY_VIEWS) {
+			if (step.land) this.land.turn = false;
 			this.wholeStep = null;
 			this.wholeReach = step.reach;
 		}
@@ -20224,7 +20341,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 	/** The whole place's maps' views (wholeSkyBlock) as last drawn: see drawWholeMap. */
 	private wholeBlock: Float32Array | null = null;
 	/** The whole maps being drawn again for the reach, a map a frame: see wholeReachStep. */
-	private wholeStep: { k: number; reach: number } | null = null;
+	private wholeStep: { k: number; reach: number; land: boolean } | null = null;
 	/**
 	 * The reach (skyReachAt) each set of sky maps read was drawn with: the
 	 * near maps, the far maps and the whole place's past the far box. Null,
@@ -20307,6 +20424,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 				step: 0,
 				reach: skyReachAt(eyeY),
 			};
+			this.land.far = false;
 		}
 		const fill = this.farFill;
 		const k = fill.step;
@@ -20331,6 +20449,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		fill.step++;
 		this.onRedraw?.();
 		if (fill.step < SKY_VIEWS) return this.cut(encoder, "skyMaps");
+		this.land.turn = true;
 		// All drawn: the box they hold told to the shaders, and the coarse cells found again.
 		this.farCentre = fill.centre;
 		this.farReach = fill.reach;
@@ -20478,7 +20597,8 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		// Not on the reflection grid, whose cubes are to be there rather than
 		// exact: the near maps follow the camera, and redrawing for them threw
 		// away every kept cube each time it moved on.
-		if (this.reflGrid === null) this.reflStale();
+		if (this.reflGrid === null || (this.land.cube && !this.nearAgain)) this.reflStale();
+		if (!this.nearAgain) this.land.cube = false;
 		return at;
 	}
 
@@ -20504,11 +20624,16 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		const box = this.placeBounds();
 		this.placeBox = box;
 		const reach = skyReachAt(eyeY);
-		if (partsChanged) this.wholeDrawn = false;
+		if (partsChanged) {
+			this.wholeDrawn = false;
+			this.wholeStep = null;
+			Object.assign(this.land, { due: false, far: false, whole: false, near: false });
+		}
 		if (box && !this.wholeDrawn && skyBoxed(box)) encoder = this.drawWholeMaps(encoder, box, eyeY);
 		if (which.far) {
 			this.farCentre = farWant;
 			this.farFill = null;
+			this.land.far = false;
 			this.coarseStale = true;
 		}
 		const block = skyBlock(box, this.lighting?.sun ?? [0, 1, 0], true, this.farCentre);

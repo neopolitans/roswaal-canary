@@ -11002,6 +11002,68 @@ select.place-edit-field {
 	text-overflow: ellipsis;
 }
 
+/* A number is never cut at the edge of its field: numberFit.ts gives its
+   letters' size, the room beside them and, where that is not enough, a row
+   of the fields' own under the name. */
+.place-text {
+	display: flex;
+	flex: 1 1 auto;
+	width: 100%;
+	min-width: 0;
+}
+
+.place-prop :is(.place-field, .place-text) > input.place-edit-field {
+	padding-inline: var(--number-pad, 5px);
+	font-size: var(--number-size, var(--text-md));
+	text-overflow: ellipsis;
+}
+
+/* The one pressed has all of its number, over those beside it. */
+.place-prop :is(.place-field, .place-text) > input.place-edit-field[data-over] {
+	position: relative;
+	z-index: 1;
+	min-width: 0;
+	max-width: none;
+	background: var(--bg-input);
+}
+
+.place-number-probe {
+	position: absolute;
+	visibility: hidden;
+	white-space: pre;
+	pointer-events: none;
+}
+
+.place-prop[data-own-row] {
+	grid-template-columns: minmax(0, 1fr);
+	row-gap: 1px;
+	padding-bottom: 4px;
+}
+
+.place-prop[data-own-row].place-prop--removable {
+	grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.place-prop[data-own-row] .place-prop-value {
+	grid-column: 1 / -1;
+}
+
+.place-prop-sub[data-own-row] .place-prop-value {
+	padding-left: 14px;
+}
+
+.place-prop[data-own-row] .place-prop-remove {
+	grid-row: 1;
+	grid-column: 2;
+}
+
+@media (pointer: coarse) {
+	/* iOS zooms the page onto a field under 16px when it takes focus. */
+	.place-prop :is(.place-field, .place-text) > input.place-edit-field {
+		font-size: var(--number-size, 16px);
+	}
+}
+
 /* Why a change was not made, under the row it was made in. */
 .place-prop-refused {
 	grid-column: 1 / -1;

@@ -59,7 +59,8 @@ class Water {
 		this.skin = {
 			out,
 			ink: this.ink,
-			thick: s.transparency ? Math.min(s.thick, CLEAR) : s.thick,
+			// Small, it is thin too, or its pieces would stand out of one another.
+			thick: Math.min(s.thick, 0.012 * s.size + 0.02, s.transparency ? CLEAR : 100),
 			inwards: 0,
 			give: 0.012 * s.size,
 			grow: 0.0008 * s.size,

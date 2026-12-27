@@ -415,13 +415,15 @@ export class WetStroke extends Held {
 		);
 		const side = found ? (found.side === "left" ? "right" : "left") : f.s.side;
 		const pts = found ? found.pts.map((p) => ({ p })) : f.pts;
-		const rise = climbs(
+		const beach = climbs(
 			pts.map(({ p }) => p),
 			side,
 			size * 0.6,
 			this.feel,
 		);
-		return { ...f, pts, s: { ...f.s, side, rise: rise ?? f.s.rise } };
+		if (!beach) return { ...f, pts, s: { ...f.s, side } };
+		const over = pts.map(({ p, ...q }) => ({ ...q, p: add(p, UP, beach.up) }));
+		return { ...f, pts: over, s: { ...f.s, side, rise: beach.rise } };
 	}
 	/** Foam along a line, laid along the shore or the wall beside that where it is of a kind that lies there. */
 	private against(f: FoamShape): FoamShape {

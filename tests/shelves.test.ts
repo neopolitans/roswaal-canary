@@ -52,7 +52,8 @@ describe("the sets", () => {
 		const water = own.find(({ name }) => name === "Water");
 		expect(water?.parts.map(({ name }) => name)).toEqual(["Waves and Falls", "Flowing"]);
 		// And found by that word too.
-		expect(ids(new BrushHand(null).find("water great"))).toContain("great-wave");
+		const found = new BrushHand(null).find("water").map(({ id }) => id);
+		expect(water?.brushes.filter(({ id }) => !found.includes(id))).toEqual([]);
 	});
 });
 

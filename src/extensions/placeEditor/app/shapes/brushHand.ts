@@ -155,8 +155,8 @@ export class BrushHand {
 			if (!wanted.every((word) => said.includes(word)) || found.has(one.id)) return;
 			found.set(one.id, { one, named: wanted.some((word) => name.includes(word)) });
 		};
-		for (const { name, tags, brushes } of OWN_SETS)
-			for (const one of brushes) look(this.saved(one.id) ?? one, [name, ...tags]);
+		for (const { name, within = name, tags, brushes } of OWN_SETS)
+			for (const one of brushes) look(this.saved(one.id) ?? one, [name, within, ...tags]);
 		for (const one of this.mine) look(one, [MINE]);
 		const all = [...found.values()];
 		return [...all.filter(({ named }) => named), ...all.filter(({ named }) => !named)].map(

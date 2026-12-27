@@ -192,6 +192,14 @@ export class ChunkCache {
 		}
 		return chunk;
 	}
+
+	/** Bytes the chunks kept unpacked take. */
+	bytes(): number {
+		let n = 0;
+		for (const { material, occupancy } of this.kept.values())
+			n += (material?.byteLength ?? 0) + (occupancy?.byteLength ?? 0);
+		return n;
+	}
 }
 
 /**

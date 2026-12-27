@@ -65,6 +65,7 @@ const SAMPLES: [
 ][] = [
 	["GET /health", () => ({})],
 	["GET /system/memory", () => ({ on: "win32" })],
+	["GET /system/held", () => ({})],
 	["GET /roblox", () => ({})],
 	["GET /roblox/assets", () => ({})],
 	["GET /roblox/asset", () => ({ id: "1" })],

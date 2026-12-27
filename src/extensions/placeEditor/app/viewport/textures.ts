@@ -17,6 +17,9 @@ export const TEXTURE_SIZE = touchScreen() ? 256 : 512;
 /** Its mip levels, down to one pixel. */
 export const TEXTURE_LEVELS = Math.log2(TEXTURE_SIZE) + 1;
 
+/** What one map and its levels take, kept as canvases. */
+export const LOOK_BYTES = (TEXTURE_SIZE * TEXTURE_SIZE * 4 * 4) / 3;
+
 /** Each detail map as the bundler serves it, by material. */
 const URLS: Record<string, string> = {
 	Brick: new URL("./textures/Brick.jpg", import.meta.url).href,

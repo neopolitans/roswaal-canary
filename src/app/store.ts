@@ -59,6 +59,7 @@ import {
 	graphOf,
 	positionIn,
 } from "../core/functionGraph.js";
+import { NODE_BYTES } from "../core/heldMemory.js";
 import { syncNamedResultRefs } from "../core/namedResults.js";
 import type { NameRefusal, NamingConfig } from "../core/naming.js";
 import type { Registry } from "../core/nodes/index.js";
@@ -68,6 +69,7 @@ import { adoptWiredSignatures, syncScriptCalls } from "../core/scriptCalls.js";
 import { type MapDocument, type SideDocument, sideName, sidePath } from "./centreDocument.js";
 import { convertEnteredNames } from "./enteredNames.js";
 import type { View } from "./geometry.js";
+import { holdsMemory } from "./heldMemory.js";
 import { functionNameOf } from "./nodeConfig.js";
 import { setGraphPaths, syncModuleCallsFor } from "./projectTypes.js";
 import { realmOfLuau, realmOfScript, type ScriptRealm } from "./ScriptIcon.jsx";
@@ -266,6 +268,13 @@ export class Store {
 	getSnapshot = (): EditorState => this.snapshot;
 
 	getTabs = (): OpenDocument[] => this.tabs;
+
+	/** How many nodes the open files have. */
+	nodeCount(): number {
+		let n = 0;
+		for (const { script } of this.docs.values()) n += script.nodes.length;
+		return n;
+	}
 
 	getSides = (): SideDocument[] => this.sides;
 
@@ -1176,6 +1185,8 @@ function prune(selection: ReadonlySet<string>, script: NodeScript): Set<string> 
 
 /** The editor's store: the project's open graphs and tabs. */
 export const store = new Store();
+/** The graphs open, for the memory bar: by their nodes. Their steps back share most of theirs. */
+holdsMemory("graphs", () => ({ graphs: store.nodeCount() * NODE_BYTES }));
 
 /**
  * The store the canvas under it edits: the editor's, unless a page gives its

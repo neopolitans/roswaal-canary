@@ -14,7 +14,7 @@ export function MemorySection() {
 	return (
 		// `setting`: found by a search, as a row is.
 		<div className="settings-memory setting" data-setting="memoryUsage">
-			<MemoryUsage notes />
+			<MemoryUsage open />
 		</div>
 	);
 }

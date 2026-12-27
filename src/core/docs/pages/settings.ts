@@ -449,7 +449,11 @@ export function settingsPage(): DocPage {
 			},
 			{
 				t: "p",
-				text: "The **Memory** bar at the foot of the page shows the memory in use, about how much the 3D view uses, and the total. In a browser without Roswaal running on your computer, it shows the 3D view's part, and a rough total where the browser gives one.",
+				text: "The **Memory** bar at the foot of the page shows what Roswaal holds in memory, split by what it is for. The list under it names each part, the largest first: press the bar to close or open it. Plain parts are the 3D view's, striped ones everything else. The line below says about how much the 3D view uses and how much memory there is in total, and with Roswaal running on your computer, how much is in use.",
+			},
+			{
+				t: "p",
+				text: "The amounts are Roswaal's own count, and most are close guesses. Your browser uses more for itself, which it doesn't tell a page.",
 			},
 			{
 				t: "table",

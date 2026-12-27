@@ -56,6 +56,7 @@ import { type StepVersions, sameVersion } from "../../../../app/placeVersions.js
 import { offerRefPick, refPicking } from "../../../../app/refPick.js";
 import { showToast } from "../../../../app/Toast.jsx";
 import { RELEASES } from "../../../../core/docs/releases.js";
+import type { HeldMemory } from "../../../../core/heldMemory.js";
 import type { PlaceOutline } from "../../../../core/rbx/browse.js";
 import { isDefaultSkyImage } from "../../../../core/rbx/defaultSky.js";
 import type { RbxInstance } from "../../../../core/rbx/dom.js";
@@ -327,7 +328,7 @@ import {
 } from "./statsOverlay.js";
 import { ringAngleNear, SWEEP_ALPHA, sweepLayers, wedgePoints } from "./sweep.js";
 import { TerrainLoader, type TerrainState, terrainAtLevel } from "./terrain.js";
-import { layersUsed, loadLayer } from "./textures.js";
+import { LOOK_BYTES, layersUsed, loadLayer } from "./textures.js";
 import { listenTile, type TileHandle, type TileHost, TileSession, tilePiece } from "./tiling.js";
 import {
 	cameraUp,
@@ -2088,6 +2089,34 @@ export class ViewportController {
 		this.redraw();
 	}
 
+	/**
+	 * What the page itself holds for the view, for the memory bar, beside what
+	 * is on the graphics card: the scene's rows, as they were sent and as they
+	 * are drawn; Terrain; and the pictures and models of Roblox's and the
+	 * materials', kept so that nothing is asked for twice. Every one a list of
+	 * numbers or a picture, whose size is known; what is small is left out.
+	 */
+	heldMemory(): HeldMemory {
+		const scenes = new Set<ArrayBufferLike>();
+		for (const place of [this.place, this.host])
+			if (place)
+				for (const set of [place.kinds, place.translucent, place.ghosts])
+					if (set) for (const k of SCENE_KINDS) scenes.add(set[k].data.buffer);
+		// Each part's words again, by its row: 14 of them in a list of its own.
+		let place = this.words.size * 200;
+		for (const { byteLength } of scenes) place += byteLength;
+		let pictures = this.looks.size * LOOK_BYTES;
+		for (const bytes of this.imageBytes.values()) pictures += bytes;
+		for (const { positions, normals, uvs, indices } of this.meshesRead.values())
+			pictures += positions.byteLength + normals.byteLength + uvs.byteLength + indices.byteLength;
+		return { place, pictures, terrain: this.terrain.held() };
+	}
+	/** The bytes of each picture held, by its asset, four a pixel. */
+	private imageBytes = new Map<string, number>();
+	private weighImage(asset: string, image: ImageBitmap | null): void {
+		if (image) this.imageBytes.set(asset, image.width * image.height * 4);
+	}
+
 	/** What the last frame cost, for the Performance panel; null with no view. */
 	renderStats(): RenderStats | null {
 		return this.view?.stats() ?? null;
@@ -2398,7 +2427,10 @@ export class ViewportController {
 			this.images.set(asset, new Promise((resolve) => settled.set(asset, resolve)));
 		}
 		if (fresh.length > 0) {
-			void loadImages(fresh, (asset, image) => settled.get(asset)?.(image))
+			void loadImages(fresh, (asset, image) => {
+				this.weighImage(asset, image);
+				settled.get(asset)?.(image);
+			})
 				.then((why) => {
 					if (why) for (const asset of fresh) this.tally.notAsked(`image:${asset}`, why);
 				})
@@ -2481,7 +2513,10 @@ export class ViewportController {
 		for (const k of keys) this.tally.want(k, this.sky?.key !== key);
 		if (this.sky?.key !== key) {
 			const got = new Map<string, ImageBitmap>();
-			const faces = loadImages(ids, (asset, image) => got.set(asset, image))
+			const faces = loadImages(ids, (asset, image) => {
+				this.weighImage(asset, image);
+				got.set(asset, image);
+			})
 				.then(async (why) => {
 					if (why)
 						for (const k of keys)

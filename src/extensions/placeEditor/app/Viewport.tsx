@@ -28,6 +28,7 @@ import { offerColours } from "../../../app/colourSource.js";
 import { cx } from "../../../app/cx.js";
 import { onColourPreview, onEffectPreview } from "../../../app/effectPreview.js";
 import { setEffectsView } from "../../../app/effectsView.js";
+import { holdsMemory } from "../../../app/heldMemory.js";
 import { isHierarchyAction } from "../../../app/hierarchySelect.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
 import { type InsertAim, type InsertUnder, requestInsert } from "../../../app/insertObject.js";
@@ -356,8 +357,9 @@ export function Viewport({
 			}),
 		[controller],
 	);
+	useEffect(() => offerViewMemory(() => controller.renderStats()?.memory ?? null), [controller]);
 	useEffect(
-		() => offerViewMemory(() => controller.renderStats()?.memory?.total ?? null),
+		() => holdsMemory("the 3D view's page side", () => controller.heldMemory()),
 		[controller],
 	);
 	useEffect(() => {
@@ -4010,19 +4012,20 @@ export function RenderPanel({
 					)}
 				</div>
 			</div>
-			<div className="render-memory">
-				<MemoryUsage />
-			</div>
 			<div className="render-foot">
-				<span>{presetLine(render)}</span>
-				<button
-					type="button"
-					className="tb"
-					disabled={changed === 0}
-					onClick={() => choose(base.id)}
-				>
-					Reset
-				</button>
+				<MemoryUsage
+					before={<span>{presetLine(render)}</span>}
+					after={
+						<button
+							type="button"
+							className="tb"
+							disabled={changed === 0}
+							onClick={() => choose(base.id)}
+						>
+							Reset
+						</button>
+					}
+				/>
 			</div>
 		</div>
 	);

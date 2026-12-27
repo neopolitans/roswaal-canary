@@ -17,10 +17,12 @@
  * click was in Explorer's DataModel view, Properties, or the place's view.
  */
 
+import { STEP_LETTER } from "../core/heldMemory.js";
 import type { RawProp } from "../core/rbx/rawValue.js";
 import { heard } from "./actions/keys.js";
 import { PLACE } from "./actions/place.js";
 import type { PlaceInstanceChange } from "./api.js";
+import { holdsMemory } from "./heldMemory.js";
 import type { KeyPress } from "./keys.js";
 import { stepped, steppedAt, stepTime } from "./stepOrder.js";
 
@@ -302,6 +304,13 @@ export function seen(h: PlaceHistory, stamp: string): PlaceHistory {
 // -- one history per project ---------------------------------------------------
 
 const histories = new Map<string, PlaceHistory>();
+/** Every step kept, for the memory bar: each measured once, as it is pushed. */
+holdsMemory("the place's steps", () => {
+	let letters = 0;
+	for (const { undo, redo } of histories.values())
+		for (const list of [undo, redo]) for (const step of list) letters += sizeOf(step);
+	return { steps: letters * STEP_LETTER };
+});
 
 export function historyOf(project: string): PlaceHistory {
 	return histories.get(project) ?? EMPTY;

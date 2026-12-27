@@ -14,6 +14,7 @@
  * large one is written less often, and never while a hand draws.
  */
 
+import { holdsMemory } from "../../../../app/heldMemory.js";
 import { IS_STATIC_HOST } from "../../../../app/pages.js";
 import { insteadOf, stepped, steppedAt } from "../../../../app/stepOrder.js";
 import {
@@ -370,6 +371,14 @@ export class SketchBook {
 	/** Each layer's rows, by its id. */
 	private readonly rows = new Map<number, LayerRows>();
 
+	/** What it takes: its lines, each list of them by `weigh`, and their rows. */
+	bytes(weigh: (lines: readonly SketchLine[]) => number): number {
+		let n = 0;
+		for (const { layers } of this.sketch.pages) for (const { lines } of layers) n += weigh(lines);
+		for (const layer of this.rows.values()) for (const own of layer.rows) n += own.held;
+		return n;
+	}
+
 	/** The pages the view shows, each with its layers' rows; `on`: what is drawn on, a paper whose edge is lit or the air of the place. */
 	pages(on: "paper" | "air" | null = null): PencilPage[] {
 		const { sketch, rows } = this;
@@ -396,6 +405,27 @@ export class SketchBook {
 }
 
 const books = new Map<string, SketchBook>();
+/** Each layer's lines in bytes: a layer drawn on has another list. */
+const weighed = new WeakMap<readonly SketchLine[], number>();
+function weigh(lines: readonly SketchLine[]): number {
+	let bytes = weighed.get(lines);
+	if (bytes === undefined) {
+		// Its numbers, and its colour, its width and the rest beside them.
+		bytes = lines.reduce((n, { points }) => n + points.byteLength + 250, 0);
+		weighed.set(lines, bytes);
+	}
+	return bytes;
+}
+/**
+ * What the sketches open take, for the memory bar: every line as it is now,
+ * and its rows as the view draws them. Not the lines rubbed out that Undo
+ * could bring back: less than there is by those.
+ */
+holdsMemory("sketches", () => {
+	let bytes = 0;
+	for (const book of books.values()) bytes += book.bytes(weigh);
+	return { drawings: bytes };
+});
 /** The one of the place `file` in the project `root`: the same for as long as the page is open. */
 export function bookOf(
 	root: string,

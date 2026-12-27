@@ -1,15 +1,25 @@
 /**
- * The memory bar: what it says of the memory in use, the 3D view's part and
- * the total, when each is known, rough or not known; whose memory it may show;
- * and the daemon's route behind it, which the website does not have.
+ * The memory bar: its line, with the 3D view's part, what is in use and the
+ * total as far as each is known; its parts, and who says how much each holds;
+ * whose memory it may show; and the routes behind it.
  */
 
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { heldBy, heldHere, holdsMemory } from "../src/app/heldMemory.js";
+import { HELD_PARTS } from "../src/core/heldMemory.js";
+import { readRbx } from "../src/core/rbx/index.js";
+import {
+	MEMORY_KINDS,
+	type MemoryKind,
+} from "../src/extensions/placeEditor/app/viewport/gpuMemory.js";
 import { MemoryFace } from "../src/extensions/placeEditor/MemoryUsage.js";
 import {
+	aboutText,
+	COUNTED,
 	gbText,
 	type MemoryFacts,
 	memoryFigures,
@@ -17,43 +27,57 @@ import {
 	roughMemory,
 	roughText,
 	sameMachine,
-	viewText,
+	VIEW_PARTS,
 } from "../src/extensions/placeEditor/memoryFigures.js";
 import { offerViewMemory, viewMemory } from "../src/extensions/placeEditor/viewMemory.js";
 import { createDaemon } from "../src/server/app.js";
+import { heldPlaces, readPlaceBytes } from "../src/server/held.js";
 import { ApiSession } from "../src/server/routes.js";
 import { startedOverSsh, systemMemory } from "../src/server/systemMemory.js";
+import { Volume } from "../src/web/volume.js";
 
 const GB = 1024 ** 3;
+const MB = 1024 ** 2;
+type Kinds = Partial<Record<MemoryKind, number>>;
+/** A view that holds so many bytes of each kind. */
+const view = (kinds: Kinds): MemoryFacts["view"] => ({
+	total: Object.values(kinds).reduce((n, b) => n + b, 0),
+	kinds: Object.entries(kinds).map(([kind, bytes]) => ({
+		kind: kind as MemoryKind,
+		bytes,
+		count: 1,
+	})),
+});
 const facts = (given: Partial<MemoryFacts>) =>
-	memoryFigures({ system: null, rough: null, view: null, ...given });
+	memoryFigures({ system: null, rough: null, view: null, held: {}, ...given });
 const said = (given: Partial<MemoryFacts>) =>
-	facts(given).parts.map((p) => `${p.label} ${p.value}`);
-const html = (given: Partial<MemoryFacts>, notes = false) =>
-	renderToStaticMarkup(createElement(MemoryFace, { figures: facts(given), notes }));
+	facts(given)
+		.line.map((p) => `${p.label} (${p.value})`)
+		.join(", ");
+const html = (given: Partial<MemoryFacts>, open = false) =>
+	renderToStaticMarkup(createElement(MemoryFace, { figures: facts(given), open }));
 
-describe("the memory bar's words", () => {
+describe("the memory line's words", () => {
 	it("rounds to one place, and drops a zero", () => {
 		expect(gbText(17.54 * GB)).toBe("17.5 GB");
 		expect(gbText(16 * GB)).toBe("16 GB");
 		expect(gbText(0)).toBe("0 GB");
 	});
 
-	it("says the view's part as an estimate, and when no view is open", () => {
-		expect(viewText(0.42 * GB)).toBe("about 430 MB");
-		expect(viewText(0.01 * GB)).toBe("about 10 MB");
-		expect(viewText(1.26 * GB)).toBe("about 1.3 GB");
-		expect(viewText(0.99 * GB)).toBe("about 1 GB");
-		expect(viewText(0)).toBe("under 10 MB");
-		expect(viewText(null)).toBe("closed");
+	it("marks an estimate as one, and rounds it as one", () => {
+		expect(aboutText(0.42 * GB)).toBe("~430 MB");
+		expect(aboutText(1.26 * GB)).toBe("~1.3 GB");
+		expect(aboutText(0.99 * GB)).toBe("~1 GB");
+		expect(aboutText(23.4 * MB)).toBe("~23 MB");
+		expect(aboutText(0)).toBe("under 1 MB");
 	});
 
 	it("says a browser's total as rough, and as a floor where the browser may stop counting", () => {
-		expect(roughText(4)).toBe("about 4 GB");
-		expect(roughText(8)).toBe("8 GB or more");
-		expect(roughText(16)).toBe("about 16 GB");
-		expect(roughText(32)).toBe("32 GB or more");
-		expect(roughText(null)).toBe("not known");
+		expect(roughText(4)).toBe("~4 GB");
+		expect(roughText(8)).toBe("8 GB+");
+		expect(roughText(16)).toBe("~16 GB");
+		expect(roughText(32)).toBe("32 GB+");
+		expect(roughText(null)).toBe("");
 	});
 
 	it("reads the browser's figure only where it is one", () => {
@@ -63,73 +87,153 @@ describe("the memory bar's words", () => {
 	});
 });
 
-describe("the memory bar's figures", () => {
+describe("the memory line", () => {
 	const system = { total: 32 * GB, used: 16 * GB };
+	const some = view({ images: 350 * MB });
 
-	it("shows the use, the view as a part of it, and the total", () => {
-		const given = { system, view: 0.8 * GB, rough: 8 };
-		expect(said(given)).toEqual(["In use 16 GB", "Roswaal's 3D view about 820 MB", "Total 32 GB"]);
-		expect(facts(given).bar).toEqual({ used: 0.5, view: 0.8 / 32 });
-		expect(facts(given).state).toBe("50% in use");
-		expect(facts(given).spoken).toBe("16 GB of 32 GB in use");
+	it("is short in a browser, and in full to a screen reader", () => {
+		expect(said({ rough: 32, view: some })).toBe("3D View (~350 MB), Total (32 GB+)");
+		expect(facts({ rough: 32, view: some }).spoken).toBe(
+			"Memory. The 3D view uses about 350 MB. This device has 32 GB or more in total.",
+		);
+		expect(said({ rough: 4 })).toBe("3D View (closed), Total (~4 GB)");
+	});
+
+	it("says what is in use where the daemon knows", () => {
+		expect(said({ system, view: some })).toBe("3D View (~350 MB), In Use (16 GB), Total (32 GB)");
+		expect(facts({ system }).spoken).toBe(
+			"Memory. The 3D view is closed. 16 GB of 32 GB is in use.",
+		);
 	});
 
 	it("says in words when it is nearly full", () => {
 		expect(facts({ system: { total: 10 * GB, used: 8.9 * GB } }).full).toBe(false);
-		const full = facts({ system: { total: 10 * GB, used: 9 * GB } });
-		expect(full.state).toBe("Nearly full");
-		expect(full.spoken).toBe("Nearly full: 9 GB of 10 GB in use");
+		const given = { system: { total: 10 * GB, used: 9 * GB } };
+		expect(facts(given).full).toBe(true);
+		expect(said(given)).toContain("In Use (9 GB, nearly full)");
 	});
 
-	it("never fills past the end, nor shows more of the view than is in use", () => {
-		const over = facts({ system: { total: 8 * GB, used: 9 * GB }, view: 20 * GB });
-		expect(over.bar).toEqual({ used: 1, view: 1 });
-		expect(over.parts[0].value).toBe("8 GB");
-		expect(facts({ system: { total: 8 * GB, used: 1 * GB }, view: 4 * GB }).bar).toEqual({
-			used: 0.125,
-			view: 0.125,
-		});
-		expect(facts({ system: { total: 8 * GB, used: -1 }, view: 0 }).bar).toEqual({
-			used: 0,
-			view: 0,
-		});
-	});
-
-	it("draws no bar where the use is not known", () => {
-		expect(facts({ rough: 8, view: 0.4 * GB }).bar).toBeNull();
-		expect(said({ rough: 8, view: 0.4 * GB })).toEqual([
-			"Roswaal's 3D view about 410 MB",
-			"Total 8 GB or more",
-		]);
-		expect(said({})).toEqual(["Roswaal's 3D view closed", "Total not known"]);
+	it("leaves out what is not known, or still asked for", () => {
+		expect(said({})).toBe("3D View (closed)");
+		expect(said({ system: undefined, rough: 8 })).toBe("3D View (closed)");
 		// A Mac's total, exact, without its use.
-		expect(said({ system: { total: 16 * GB, used: null }, rough: 8 })).toEqual([
-			"Roswaal's 3D view closed",
-			"Total 16 GB",
-		]);
-	});
-
-	it("claims nothing while it is asking", () => {
-		const asking = facts({ system: undefined, rough: 8 });
-		expect(asking.state).toBe("");
-		expect(asking.parts.map((p) => p.value)).toEqual(["checking", "closed", "checking"]);
+		expect(said({ system: { total: 16 * GB, used: null }, rough: 8 })).toBe(
+			"3D View (closed), Total (16 GB)",
+		);
+		expect(said({ system: { total: 8 * GB, used: 9 * GB } })).toContain("In Use (8 GB");
 	});
 });
 
-describe("the memory bar as drawn", () => {
-	it("is a meter with its value in words, and nothing that speaks as it changes", () => {
-		const drawn = html({ system: { total: 32 * GB, used: 16 * GB }, view: GB }, true);
-		expect(drawn).toContain('role="meter"');
-		expect(drawn).toContain('aria-valuenow="50"');
-		expect(drawn).toContain('aria-valuetext="16 GB of 32 GB in use"');
-		expect(drawn).not.toContain("aria-live");
-		expect(drawn).toContain("may use the card&#x27;s memory instead");
+describe("the memory bar", () => {
+	const given = {
+		view: view({ frame: 30 * MB, canvas: 10 * MB, buffers: 10 * MB, reflections: 50 * MB }),
+		held: { own: 60 * MB, place: 40 * MB, steps: 0 },
+	};
+
+	it("gathers the view's kinds, and is shares of what Roswaal holds and of nothing else", () => {
+		const { parts, sum } = facts({ ...given, system: { total: 32 * GB, used: 16 * GB } });
+		expect(parts.map(({ id, share }) => [id, share])).toEqual([
+			["frame", 0.25],
+			["shadows", 0.25],
+			["place", 0.2],
+			["own", 0.3],
+		]);
+		expect(sum).toBe("~200 MB");
 	});
 
-	it("has no meter on the website", () => {
-		const drawn = html({ rough: 8, view: GB }, true);
-		expect(drawn).not.toContain("meter");
-		expect(drawn).toContain("isn&#x27;t known here");
+	it("has a place for every kind the view counts", () => {
+		const all = Object.fromEntries(Object.keys(MEMORY_KINDS).map((kind) => [kind, MB]));
+		const { parts } = facts({ view: view(all) });
+		expect(parts.reduce((n, { share }) => n + share, 0)).toBeCloseTo(1);
+	});
+
+	it("keeps its order as amounts change, and lists the largest first", () => {
+		const order = (held: MemoryFacts["held"]) => facts({ ...given, held }).parts.map((p) => p.id);
+		expect(order({ own: MB, place: 900 * MB })).toEqual(order({ own: 900 * MB, place: MB }));
+		expect(facts(given).largest).toEqual(["own", "frame", "shadows", "place"]);
+	});
+
+	it("takes no number that is not one", () => {
+		const { parts } = facts({ held: { place: Number.NaN, own: MB, terrain: -4 } });
+		expect(parts.map(({ id }) => id)).toEqual(["own"]);
+	});
+
+	it("shows the bar and the line, and the list and what it leaves out once opened", () => {
+		const shut = html(given);
+		expect(shut).toContain('aria-expanded="false"');
+		expect(shut).toContain('data-part="own"');
+		expect(shut).not.toContain(COUNTED);
+		expect(shut).not.toContain("aria-live");
+		const open = html(given, true);
+		expect(open).toContain('aria-expanded="true"');
+		expect(open).toContain("Shadows and Reflections");
+		expect(open).toContain(COUNTED);
+	});
+
+	it("tells the 3D view's parts from the rest by more than their colour", () => {
+		const open = html(given, true);
+		expect(open).toMatch(/data-part="own" data-held="true"/);
+		expect(open).not.toMatch(/data-part="frame" data-held/);
+	});
+
+	it("has a colour for every part", () => {
+		const css = readFileSync(new URL("../src/app/theme.css", import.meta.url), "utf8");
+		for (const id of [...Object.keys(VIEW_PARTS), ...Object.keys(HELD_PARTS)])
+			expect(css, id).toContain(`.memory-usage [data-part="${id}"]`);
+	});
+});
+
+describe("who holds memory", () => {
+	it("is asked for its size each time, and no more once it has let go", () => {
+		let size = 3;
+		const before = heldHere().terrain ?? 0;
+		const end = holdsMemory("a test", () => ({ terrain: size }));
+		expect(heldHere().terrain).toBe(before + 3);
+		size = 5;
+		expect(heldHere().terrain).toBe(before + 5);
+		expect(heldBy().map(({ name }) => name)).toContain("a test");
+		end();
+		expect(heldHere().terrain ?? 0).toBe(before);
+	});
+
+	it("counts a project's files in memory as they come and go", async () => {
+		const volume = new Volume({ "/p/place.rbxl": new Uint8Array(500), "/p/a.luau": "12345" });
+		expect(volume.held).toEqual({ place: 500, graphs: 5 });
+		await volume.writeFile("/p/a.luau", "12", "utf8");
+		expect(volume.held.graphs).toBe(2);
+		await volume.rename("/p/place.rbxl", "/p/other.rbxl");
+		expect(volume.held.place).toBe(500);
+		await volume.rm("/p", { recursive: true });
+		expect(volume.held).toEqual({ place: 0, graphs: 0 });
+	});
+
+	it("goes through a place once, and by its count after an edit", () => {
+		const doc = readRbx(
+			new Uint8Array(readFileSync(new URL("./fixtures/terrain-region.rbxl", import.meta.url))),
+		);
+		const first = readPlaceBytes(doc);
+		expect(first).toBeGreaterThan(doc.instances.length * 1000);
+		// A property gone since is not looked for.
+		for (const { props } of doc.instances) props.clear();
+		expect(readPlaceBytes(doc)).toBe(first);
+		doc.instances.push(...doc.instances);
+		expect(readPlaceBytes(doc)).toBeCloseTo(first * 2);
+	});
+
+	it("counts a place read, and its file once however many hold it", () => {
+		const bytes = new Uint8Array(
+			readFileSync(new URL("./fixtures/terrain-region.rbxl", import.meta.url)),
+		);
+		const doc = readRbx(bytes);
+		expect(heldPlaces([doc, doc], [bytes, bytes]).place).toBe(
+			readPlaceBytes(doc) + bytes.buffer.byteLength,
+		);
+	});
+
+	it("is answered by every host, with what it adds of its own", async () => {
+		expect(await new ApiSession().handle("GET", "/system/held")).toEqual({ held: { place: 0 } });
+		const host = new ApiSession({ held: () => ({ own: 7, place: 2 }) });
+		expect(await host.handle("GET", "/system/held")).toEqual({ held: { own: 7, place: 2 } });
 	});
 });
 
@@ -227,10 +331,11 @@ describe("GET /system/memory", () => {
 describe("the open view's figure", () => {
 	it("is the last view's offered, and gone when it closes", () => {
 		expect(viewMemory()).toBeNull();
-		const first = offerViewMemory(() => 1);
-		const second = offerViewMemory(() => 2);
+		const [one, two] = [1, 2].map((total) => ({ total, kinds: [] }));
+		const first = offerViewMemory(() => one);
+		const second = offerViewMemory(() => two);
 		first();
-		expect(viewMemory()).toBe(2);
+		expect(viewMemory()).toBe(two);
 		second();
 		expect(viewMemory()).toBeNull();
 	});

@@ -176,6 +176,9 @@ class PageMesher {
 			out.push(this.mesher?.fill(chunks[i], chunks[i + 1], chunks[i + 2]) ?? 0);
 		return out;
 	}
+	async held(): Promise<number> {
+		return (this.mesher?.bytes ?? 0) + (this.water?.pyramidBytes ?? 0);
+	}
 	stop() {
 		this.mesher = null;
 		this.water = null;
@@ -226,6 +229,11 @@ class WorkerMesher {
 		if ("failed" in a) throw new Error(a.failed);
 		if (a.type !== "fill") throw new Error("the terrain worker answered out of turn");
 		return a.fills;
+	}
+	/** The bytes the worker holds, once it is free to say. */
+	async held(): Promise<number> {
+		const a = await this.ask({ id: ++this.jobs, type: "held" });
+		return "bytes" in a ? a.bytes : 0;
 	}
 	stop() {
 		this.worker.terminate();
@@ -426,6 +434,26 @@ export class TerrainLoader {
 	}
 
 	/** Everything let go: the view's nodes too. */
+	/**
+	 * The bytes held for it, here and by its mesher: the meshes kept, counted
+	 * as they come and go, and what the mesher last said, asked again each
+	 * time for the next.
+	 */
+	held(): number {
+		const { mesher } = this;
+		if (mesher && !this.asking) {
+			this.asking = true;
+			void mesher.held().then((bytes) => {
+				this.asking = false;
+				if (this.mesher === mesher) this.mesherHolds = bytes;
+			});
+		}
+		return this.kept + this.water.kept + (mesher ? this.mesherHolds : 0);
+	}
+	private asking = false;
+	/** What the mesher said it holds. */
+	private mesherHolds = 0;
+
 	stop(): void {
 		this.run++;
 		this.mesher?.stop();

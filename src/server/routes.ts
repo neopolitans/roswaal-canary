@@ -25,6 +25,7 @@
 import { VERSION } from "../cli/version.js";
 import { fromBase64, toBase64 } from "../core/base64.js";
 import { foldToBlock, foldToExpression } from "../core/fold.js";
+import { addHeld, type HeldMemory } from "../core/heldMemory.js";
 import { graphNameOf, importLuau, LARGEST_IMPORT } from "../core/import/fromLuau.js";
 import type { ImportMode, Rewrites, TopLevelLocals } from "../core/import/modes.js";
 import { NEW_PLACE_FILE } from "../core/newProject.js";
@@ -143,6 +144,7 @@ import {
 } from "../extensions/server.js";
 import { errorMessage, HttpError, UserError } from "./errors.js";
 import { exists, walkFiles, writeFileAtomically } from "./files.js";
+import { heldPlaces } from "./held.js";
 import { fs, path } from "./host.js";
 import { makeGraphFolders, makeMapGraphFolders } from "./mapFolders.js";
 import { createProject } from "./newProject.js";
@@ -330,6 +332,8 @@ export interface SessionHooks {
 	 * reloaded because its packs moved", which is nobody else's business.
 	 */
 	projectChanged?(project: OpenProject, info: { switched: boolean }): void;
+	/** What the host itself holds in memory beside the session: see `GET /system/held`. */
+	held?(): HeldMemory;
 	/** One file's turn in a whole-project compile, while it is still running. */
 	compileStep?(step: CompileStep): void;
 	/**
@@ -1617,6 +1621,21 @@ export class ApiSession {
 				if (!on) throw new HttpError(400, 'Say what the page is on: pass "on".');
 				return { memory: this.ability("memory")(on) };
 			},
+
+			/**
+			 * What this host holds in memory, in bytes by part, for the memory bar
+			 * (`src/core/heldMemory.ts`): the session's places, and what the host
+			 * adds of its own.
+			 */
+			"GET /system/held": async () => ({
+				held: addHeld(
+					heldPlaces(
+						[...this.places.values()].map(({ doc }) => doc),
+						[...this.unsaved.values(), ...this.models.values()].map(({ bytes }) => bytes),
+					),
+					this.hooks.held?.() ?? {},
+				),
+			}),
 
 			/**
 			 * The project the host already has open. `roswaal serve` opens one

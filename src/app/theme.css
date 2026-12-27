@@ -29176,15 +29176,28 @@ textarea.tb:where(:disabled) {
 	white-space: nowrap;
 }
 
-/* The memory bar: above the Rendering panel's foot, and at the foot of
-   Settings' Graphics page. A slim bar as GPU memory's is (.place-memory-bar),
-   the free part its track; each part is named with its amount under it. */
+/* The memory bar: the Rendering panel's foot, and at the foot of Settings'
+   Graphics page. A slim bar as GPU memory's is (.place-memory-bar) and in its
+   colours: the 3D view's parts plain, first; what is held outside it striped,
+   so neither the two nor two parts side by side are told apart by hue alone.
+   Their order was checked for colour-blind readers in each theme, with those
+   that may be missing in and out (27 Dec 2026); each part's name and amount
+   are in the list. */
 .memory-usage {
-	--mem-view: #257de0;
-	--mem-used: #7d8592;
-	--mem-full: #b45309;
+	--mem-frame: #257de0;
+	--mem-shadows: #f47230;
+	--mem-images: #f2a600;
+	--mem-meshes: #ee7fac;
+	--mem-place: #6a4ce2;
+	--mem-steps: #f2a600;
+	--mem-graphs: #ee7fac;
+	--mem-terrain: #008a17;
+	--mem-pictures: #257de0;
+	--mem-drawings: #f47230;
+	--mem-own: #7d8592;
+	--mem-stripe: rgb(255 255 255 / 0.5);
 	display: grid;
-	gap: 4px;
+	min-width: 0;
 	font-size: var(--text-sm);
 	line-height: 1.4;
 	color: var(--fg-muted);
@@ -29193,101 +29206,211 @@ textarea.tb:where(:disabled) {
 
 @media (prefers-color-scheme: dark) {
 	.memory-usage {
-		--mem-view: #338ced;
-		--mem-used: #8b93a1;
-		--mem-full: #d8a83a;
+		--mem-frame: #338ced;
+		--mem-shadows: #e76624;
+		--mem-images: #d28e05;
+		--mem-meshes: #e24d8b;
+		--mem-place: #9887ef;
+		--mem-steps: #d28e05;
+		--mem-graphs: #e24d8b;
+		--mem-terrain: #0aac23;
+		--mem-pictures: #338ced;
+		--mem-drawings: #e76624;
+		--mem-own: #8b93a1;
+		--mem-stripe: rgb(0 0 0 / 0.42);
 	}
 }
 
-.memory-usage-head {
+/* The bar is thin; what is pressed is as tall as its row, and for a finger
+   as tall as a finger needs, over the edges of what is above and below. */
+@media (pointer: coarse) {
+	.memory-usage-open::after {
+		content: "";
+		position: absolute;
+		inset: -10px 0 -12px;
+	}
+}
+
+.memory-usage-open {
+	position: relative;
 	display: flex;
-	justify-content: space-between;
-	gap: 8px;
+	align-items: center;
+	gap: 6px;
+	width: 100%;
+	height: 22px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--fg-muted);
+	cursor: pointer;
 }
 
-.memory-usage-head strong {
-	font-weight: 600;
-	color: var(--fg);
-}
-
-.memory-usage-full {
-	font-weight: 600;
+.memory-usage-open:hover {
 	color: var(--fg);
 }
 
 .memory-usage-bar {
 	display: flex;
+	flex: 1;
 	gap: 2px;
 	height: 8px;
+	min-width: 0;
 	border-radius: 4px;
 	overflow: hidden;
 	background: var(--bg-active);
+	/* As its parts glide, nothing else is laid out again. */
+	contain: strict;
 }
 
 .memory-usage-part {
+	flex: 0 1 0;
+	min-width: 2px;
+	transition:
+		flex-grow var(--motion-usual) var(--come),
+		opacity var(--motion-quick) linear;
+}
+
+.memory-usage-list li {
+	transition: opacity var(--motion-quick) linear;
+}
+
+.memory-usage [data-dim] {
+	opacity: 0.35;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:root:not([data-motion="full"]) .memory-usage-part,
+	:root:not([data-motion="full"]) .memory-usage-list li {
+		transition: none;
+	}
+}
+
+.memory-usage-fold {
 	flex: none;
+	transform: rotate(180deg);
 }
 
-/* A small view still shows on a computer with a lot of memory. */
-.memory-usage-part[data-part="view"] {
-	min-width: 3px;
+.memory-usage-open[aria-expanded="true"] .memory-usage-fold {
+	transform: none;
 }
 
-.memory-usage [data-part="view"] {
-	background: var(--mem-view);
+.memory-usage [data-part="frame"] {
+	background-color: var(--mem-frame);
+}
+.memory-usage [data-part="shadows"] {
+	background-color: var(--mem-shadows);
+}
+.memory-usage [data-part="images"] {
+	background-color: var(--mem-images);
+}
+.memory-usage [data-part="meshes"] {
+	background-color: var(--mem-meshes);
+}
+.memory-usage [data-part="place"] {
+	background-color: var(--mem-place);
+}
+.memory-usage [data-part="steps"] {
+	background-color: var(--mem-steps);
+}
+.memory-usage [data-part="graphs"] {
+	background-color: var(--mem-graphs);
+}
+.memory-usage [data-part="terrain"] {
+	background-color: var(--mem-terrain);
+}
+.memory-usage [data-part="pictures"] {
+	background-color: var(--mem-pictures);
+}
+.memory-usage [data-part="drawings"] {
+	background-color: var(--mem-drawings);
+}
+.memory-usage [data-part="own"] {
+	background-color: var(--mem-own);
+}
+.memory-usage [data-held] {
+	background-image: repeating-linear-gradient(
+		135deg,
+		transparent 0 2.5px,
+		var(--mem-stripe) 2.5px 4px
+	);
 }
 
-.memory-usage [data-part="used"] {
-	background: var(--mem-used);
+.memory-usage-more {
+	padding: 2px 0 6px;
 }
 
-.memory-usage [data-part="used"][data-full] {
-	background: var(--mem-full);
-}
-
-.memory-usage-parts {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0 14px;
+/* As many columns as there is room for. */
+.memory-usage-list {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+	gap: 0 20px;
 	margin: 0;
 	padding: 0;
 	list-style: none;
 }
 
-.memory-usage-parts li {
+.memory-usage-list li {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	min-width: 0;
+	min-height: 20px;
+}
+
+.memory-usage-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.memory-usage-parts b {
+.memory-usage-list b {
+	font-weight: 600;
+	color: var(--fg);
+	white-space: nowrap;
+}
+
+.memory-usage-key {
+	flex: none;
+	width: 10px;
+	height: 10px;
+	border-radius: 3px;
+}
+
+.memory-usage-note {
+	margin: 4px 0 0;
+}
+
+/* The line under its bar, with what else is on it: one row, and two where it must. */
+.memory-usage-foot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 2px 8px;
+}
+
+.memory-usage-beside {
+	display: flex;
+	flex: 1 0 auto;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.memory-usage-line.full {
 	font-weight: 600;
 	color: var(--fg);
 }
 
-.memory-usage-key {
-	display: inline-block;
-	box-sizing: border-box;
-	width: 8px;
-	height: 8px;
-	margin-right: 5px;
-	border-radius: 50%;
-}
-
-.memory-usage-key[data-part="total"] {
-	border: 1.5px solid var(--fg-muted);
-}
-
-.memory-usage-note {
-	margin: 0;
-}
-
-.render-memory {
-	flex: none;
-	padding: 6px 12px;
-	border-top: 1px solid var(--border);
+.memory-usage-figure {
+	white-space: nowrap;
 }
 
 /* A touch screen's drawer scrolls whole: the bar keeps to its foot. */
-.dock.drawer .render-memory {
+.dock.drawer .render-foot {
 	position: sticky;
 	bottom: 0;
 	z-index: 2;
@@ -29313,25 +29436,18 @@ textarea.tb:where(:disabled) {
 	padding: 10px 4px;
 }
 
-/* A phone sideways: the figures alone, as the settings need the height. */
-@media (max-height: 480px) {
+/* A phone, whichever way up: the open list is as tall as a few settings, so
+   it is at the page's end and not over them. */
+@media (max-width: 699px), (max-height: 480px) {
 	.settings-memory.setting {
-		padding-block: 6px;
-	}
-
-	.settings-memory .memory-usage-note {
-		display: none;
+		position: static;
 	}
 }
 
 /* The preset and how many switches are changed from it, with Reset. */
 .render-foot {
 	flex: none;
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
-	padding: 6px 12px 8px;
+	padding: 4px 12px 8px;
 	border-top: 1px solid var(--border);
 	font-size: var(--text-sm);
 	color: var(--fg-muted);

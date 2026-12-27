@@ -3,7 +3,8 @@
  * left: the change `instances.ts` writes. Put in Workspace, new ones go in its
  * one Folder for them, `Shapes`, which is made where there is none of that name
  * right in Workspace; put in anything else, they go in that. A Folder named or
- * put otherwise since is somebody's own, and is not looked for. Those that take the place of others are one
+ * put otherwise since is somebody's own, and is not looked for. A model file
+ * has none: they are at its top, as who inserts it wants them. Those that take the place of others are one
  * `Arrange`: each new Model goes where the old one was among its siblings,
  * under its name, holding what a person had put in it and set on it, and what
  * pointed at the old one points at it. What was put on it goes with the
@@ -43,6 +44,8 @@ export interface ShapesAsked {
 	replaces: readonly RbxInstance[];
 	/** Whether what is on them moves with their surface: else it stays where it is in the world. */
 	carry: boolean;
+	/** The file is a model's: what stands for Workspace in it is its top, and holds them as they are. */
+	model?: boolean;
 	/** Every instance of the place. */
 	all: readonly RbxInstance[];
 	/** The parts of brushes, as the page has them; those of what is replaced are read from that. */
@@ -119,7 +122,7 @@ const rounded = ({ position, rotation }: CFrameValue): CFrameValue => ({
  */
 export function shapesChange(
 	parent: RbxInstance,
-	{ shapes: asked, counts, collide, replaces, carry, all, real }: ShapesAsked,
+	{ shapes: asked, counts, collide, replaces, carry, model: isModel, all, real }: ShapesAsked,
 ): ShapesMade {
 	if (asked.length === 0) throw new RbxError("There is nothing to make");
 	const shapes = asked.map((one): FlowShape => {
@@ -127,7 +130,7 @@ export function shapesChange(
 		if (!shape) throw new RbxError(problem);
 		return shape;
 	});
-	const home = homeIn(parent);
+	const home = isModel ? parent : homeIn(parent);
 	const checked = (models: RbxInstance[]): RbxInstance[] => {
 		if (counts.length !== models.length || models.some((m, i) => m.children.length !== counts[i]))
 			throw new ShapesDiffer("The shape came out differently here, so nothing was made");

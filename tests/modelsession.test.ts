@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { shapesParent } from "../src/app/placeShapes.js";
 import { fitted } from "../src/core/flow/recipeFit.js";
 import { chunkData, readChunks, sealChunk } from "../src/core/rbx/chunks.js";
 import type { RbxDocument, RbxInstance } from "../src/core/rbx/dom.js";
@@ -492,6 +493,55 @@ describe("a shape in a model file", () => {
 		}
 		expect((await at.read()).unsaved).toBeUndefined();
 		expect(await at.onDisk("place.rbxl")).toEqual(PLACE);
+	});
+
+	it("is at its top, one or many, with no Folder round them but one that was picked", async () => {
+		const at = await project({ "place.rbxl": PLACE, "a.rbxm": TILES, "b.rbxmx": PROBE_XML });
+		const [path, rope] = [4, 7].map((seed) => fitted(tidy(somePath(seed))));
+		type Made = Tree & { shapes: number[] };
+		for (const name of ["a.rbxm", "b.rbxmx"]) {
+			const first = await at.read(name);
+			const send = (stamp: string, body: object) =>
+				at.post<Made>("/place/instance", { ...body, stamp });
+			/** Each of what was made, and what it is in. */
+			const where = ({ shapes, outline: { nodes } }: Made) =>
+				shapes.map((row) => [nodes[row][1], nodes[row][2]]);
+			const two = await send(first.stamp, making(0, [path, rope]));
+			expect(where(two)).toEqual([
+				["Path 1", 0],
+				["Path 2", 0],
+			]);
+			await at.post("/place/save", { file: name, stamp: two.stamp });
+			const roots = readRbx(await at.onDisk(name)).roots;
+			expect(roots.slice(-2).map((inst) => [inst.className, inst.name])).toEqual([
+				["Model", "Path 1"],
+				["Model", "Path 2"],
+			]);
+			// One of them made again, with another drawn beside it.
+			const more = await send(two.stamp, making(0, [path, rope], { replaces: [two.shapes[0]] }));
+			expect(where(more)).toEqual([
+				["Path 1", 0],
+				["Path 3", 0],
+			]);
+			let last = await send(more.stamp, more.undo as object);
+			expect(last.outline).toEqual(two.outline);
+			last = await send(last.stamp, two.undo as object);
+			expect(last.outline).toEqual(first.outline);
+			// A Folder in it that is picked has them.
+			const added = await send(last.stamp, {
+				kind: "add",
+				index: 0,
+				className: "Folder",
+				name: "Garden",
+			});
+			const garden = added.index as number;
+			expect(shapesParent(added.outline as never, [garden])).toBe(garden);
+			expect(shapesParent(added.outline as never, [0])).toBeUndefined();
+			const inside = await send(added.stamp, making(garden, [path, rope]));
+			const { nodes } = inside.outline;
+			expect(where(inside).map(([, up]) => nodes[up as number][1])).toEqual(["Garden", "Garden"]);
+			expect(nodes.some(([, own]) => own === "Shapes")).toBe(false);
+		}
 	});
 });
 

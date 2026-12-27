@@ -5748,7 +5748,7 @@ export class WebGl2View implements ViewRenderer {
 		if (!pencil || !marksDepth || !this.marksDepthNow) return;
 		const programs = this.pencilPrograms();
 		if (!programs) return;
-		this.pencilGl ??= new PencilGl(gl);
+		this.pencilGl ??= new PencilGl(gl, { test: this.nearer, clear: this.farDepth });
 		const logFar = 1 / Math.log2(camera.far + 1);
 		const frame: PencilFrame = {
 			viewProj: this.viewProj(camera),

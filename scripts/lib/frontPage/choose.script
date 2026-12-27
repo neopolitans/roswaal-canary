@@ -100,7 +100,7 @@ function film(F,fromLive){document.body.classList.add('filmed');if(!fromLive)sti
  function show(name,o={}){const mine=++token,v=ready.get(name)||make(name),old=cur;ready.delete(name);v.loop=!!o.loop;v.onended=()=>{if(mine===token&&o.then)o.then()};let begun=false;const fail=()=>{if(mine===token&&!begun&&o.fail)o.fail()};v.onerror=fail;if(o.fail&&o.wait!==0)setTimeout(fail,o.wait||1600);
   const start=()=>{if(mine!==token){if(v!==cur)done(v);return}const go=()=>{if(mine!==token){if(v!==cur)done(v);return}v.play().then(()=>{if(mine!==token){if(v!==cur)done(v);return}begun=true;
      if(!begunOnce){begunOnce=true;if(fromLive){v.classList.add('first');setTimeout(()=>{endLive();v.classList.remove('first')},950)}}
-     if(askedAt){took.push(Math.round(performance.now()-askedAt));askedAt=0}document.body.classList.add('rolling');v.classList.remove('warm');v.getBoundingClientRect();v.classList.add('showing');cur=v;if(old&&old!==v){old.classList.remove('showing');setTimeout(()=>{if(old!==cur)done(old)},340)}if(o.playing)o.playing(v,mine)}).catch(()=>{if(!begunOnce)giveUp('the film was not let play');else{refused=true;document.body.classList.remove('rolling','turning')}})};
+     if(askedAt){took.push(`${name} ${Math.round(performance.now()-askedAt)}`);askedAt=0}document.body.classList.add('rolling');v.classList.remove('warm');v.getBoundingClientRect();v.classList.add('showing');cur=v;if(old&&old!==v){old.classList.remove('showing');setTimeout(()=>{if(old!==cur)done(old)},340)}if(o.playing)o.playing(v,mine)}).catch(()=>{if(!begunOnce)giveUp('the film was not let play');else{refused=true;document.body.classList.remove('rolling','turning')}})};
    if(o.from){v.addEventListener('seeked',go,{once:true});v.currentTime=o.from}else go()};
   if(v.readyState>=3)start();else v.addEventListener('canplay',start,{once:true})}
  // at rest: the loop plays, and the legs to both neighbours are made ready. The words are this stop's once its loop shows.
@@ -116,14 +116,16 @@ function film(F,fromLive){document.body.classList.add('filmed');if(!fromLive)sti
   show(back?'lead-ccw':'lead-cw',{from,then:()=>rest(0),fail:()=>rest(0),wait:0,playing:(v,mine)=>{const tick=()=>{if(mine!==token)return;place(-1+smooth((v.currentTime-from)/(4-from)));if(!v.ended)requestAnimationFrame(tick)};tick()}})}
  function turnTo(a,b){const A=a<0?WAY[0].th+(cur&&cur.dataset.name==='spin'?cur.currentTime%SPIN/SPIN*TAU:0):WAY[a].th,B=WAY[Math.max(0,b)].th;let d=((B-A)%TAU+TAU)%TAU;const cw=d<=Math.PI;if(!cw)d=TAU-d;const from=((((cw?A-SEAM:SEAM-A)%TAU)+TAU)%TAU)/TAU*4,secs=d/TAU*4;leg=null;document.body.classList.add('turning');keep([loopOf(b)]);
   show(cw?'turn-cw':'turn-ccw',{loop:true,from,fail:()=>rest(b),playing:(v,mine)=>{v.playbackRate=Math.max(1,secs/1.7);let gone=0,last=v.currentTime;const tick=()=>{if(mine!==token)return;const t=v.currentTime;gone+=((t-last)%4+4)%4;last=t;if(gone>=secs-.3*v.playbackRate)rest(b);else requestAnimationFrame(tick)};requestAnimationFrame(tick)}})}
- function go(i){if(i===at)return;at=i;if(refused)return;
+ function go(i){if(i===at)return;at=i;if(refused)return;askedAt=performance.now();
   // turned round while a leg travels: the leg back, from the same place on the road
   if(leg&&cur&&cur.dataset.name===`leg-${leg.a}-${leg.b}`&&(i===leg.a||i===leg.b)){const L=leg,t=cur.currentTime;if(i===L.a&&t>.3&&t<L.travel){const back=travelOf(L.b,L.a);home=L.b;step(L.b,L.a,back*(1-t/L.travel));return}if(i===L.b)return}
   if(i===home)rest(i);else if(home<0&&i===0)leadOut();else if(i<0&&home===0)rest(-1);else if(Math.abs(i-home)===1)step(home,i);else turnTo(home,i)}
  // The page's scrolling: a leg is asked for as it begins to move, not when it has arrived; where it comes to rest decides the end.
- let settle=0;
- const scrolled=()=>{const w=where();if(at===home&&!leg&&Math.abs(w-home)>.03&&Math.abs(w-home)<1.25){askedAt=performance.now();go(clamp(home+Math.sign(w-home),-1,N-1))}else if(Math.abs(w-at)>1.25)go(Math.round(w));
-  clearTimeout(settle);settle=setTimeout(()=>{askedAt=askedAt||performance.now();go(Math.round(where()))},180);if(filmAt!==null)words()};
+ let settle=0,peak=0;
+ const scrolled=()=>{const w=where();if(at===home&&!leg&&Math.abs(w-home)>.03&&Math.abs(w-home)<1.25){peak=0;go(clamp(home+Math.sign(w-home),-1,N-1))}else if(Math.abs(w-at)>1.25)go(Math.round(w));
+  // turned round while a leg travels: seen as the page begins to scroll back, not when it has come to rest
+  else if(leg&&at===leg.b){const on=(w-leg.a)/(leg.b-leg.a);peak=Math.max(peak,on);if(peak-on>.05){peak=0;go(leg.a)}}
+  clearTimeout(settle);settle=setTimeout(()=>go(Math.round(where())),180);if(filmAt!==null)words()};
  // rest: a hidden tab plays nothing; an untouched page stops on the picture it is at, and goes on at the first touch
  const still=()=>{if(cur)cur.pause()},again=()=>{if(!refused&&!document.hidden&&!resting&&begunOnce&&cur)cur.play().catch(()=>{})};
  const touch=()=>{touched=performance.now();if(resting){resting=false;ROOT.dataset.resting='';again()}};

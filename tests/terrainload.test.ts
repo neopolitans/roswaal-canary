@@ -120,6 +120,40 @@ describe("the terrain loader", () => {
 		expect(t.l.now()).toMatchObject({ overBudget: false, busy: false });
 	});
 
+	it("gives the view nothing where only nodes with no surface come and go", async () => {
+		// Solid through the lower chunks: their nodes are chosen, and hold no surface.
+		const grid = gridOf([0, -3, 0], [7, 0, 0], (x, y, z) =>
+			y < 12 + 6 * Math.sin(x / 9) + 4 * Math.cos(z / 7) ? { m: 2, q: 255 } : { m: AIR, q: 0 },
+		);
+		const given: { keys: string; swap: boolean | undefined }[] = [];
+		const l = new TerrainLoader(
+			() => ({
+				setTerrain: (blocks, swap) => given.push({ keys: blocks.map((b) => b.key).join(), swap }),
+			}),
+			async () => ({ key: "k", grid: grid.slice(), colors: null, materials: null }),
+			() => undefined,
+			1e9,
+		);
+		const settle = async () => {
+			for (let i = 0; i < 400 && (l.now()?.busy ?? true); i++)
+				await new Promise((r) => setTimeout(r, 5));
+			await new Promise((r) => setTimeout(r, 40));
+		};
+		l.show(summary, "s", [0, 40, 0]);
+		await settle();
+		const from = given.length;
+		for (const x of [120, 260, 400, 640, 900, 500, 0]) {
+			l.look([x, 40, 0]);
+			await settle();
+		}
+		const later = given.slice(from);
+		expect(later.length).toBeGreaterThan(2);
+		for (const [i, g] of later.entries()) {
+			expect(g.swap).toBe(true);
+			expect(g.keys).not.toBe(given[from + i - 1].keys);
+		}
+	});
+
 	it("draws finer ground farther out at Levels 22 to 25, and as it was to Level 21", async () => {
 		expect(terrainAtLevel(1)).toEqual(terrainAtLevel(21));
 		expect(terrainAtLevel(21)).toEqual({ reach: 1.5, scale: 1 });

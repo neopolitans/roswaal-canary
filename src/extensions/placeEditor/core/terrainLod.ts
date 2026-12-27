@@ -634,15 +634,20 @@ export function heldNodes(
 
 /**
  * Whether `next` draws the same ground as `was`, at other levels only: each
- * node of either has itself, a node over it or one under it in the other.
+ * node of either has itself, a node over it or one under it in the other. One
+ * that is `bare`, with no surface in it, is no ground come or gone.
  */
-export function sameGround(was: ReadonlySet<string>, next: ReadonlySet<string>): boolean {
+export function sameGround(
+	was: ReadonlySet<string>,
+	next: ReadonlySet<string>,
+	bare: (key: string) => boolean = () => false,
+): boolean {
 	if (was.size === 0 || next.size === 0) return was.size === next.size;
 	const covers = (a: ReadonlySet<string>, b: ReadonlySet<string>) => {
 		const over = new Set<string>();
 		for (const k of a) for (const up of ancestorKeys(k)) over.add(up);
 		for (const k of b) {
-			if (a.has(k) || over.has(k)) continue;
+			if (a.has(k) || over.has(k) || bare(k)) continue;
 			if (!ancestorKeys(k).some((up) => a.has(up))) return false;
 		}
 		return true;

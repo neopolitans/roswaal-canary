@@ -292,6 +292,11 @@ describe("choosing the levels", () => {
 		expect(sameGround(new Set([parent]), new Set(kids))).toBe(true);
 		expect(sameGround(new Set([parent]), new Set([nodeKey(0, 5, 0, 5)]))).toBe(false);
 		expect(sameGround(new Set(), new Set(kids))).toBe(false);
+		// One with nothing in it is no ground.
+		const apart = nodeKey(0, 5, 0, 5);
+		const next = new Set([...kids, apart]);
+		expect(sameGround(new Set([parent]), next, (k) => k === apart)).toBe(true);
+		expect(sameGround(next, new Set([parent]), (k) => k === apart)).toBe(true);
 	});
 });
 

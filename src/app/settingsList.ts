@@ -536,6 +536,25 @@ export const WORKSPACE = {
 			},
 		},
 		{
+			title: "Motion",
+			settings: {
+				lessMotion: {
+					title: "Reduced UX Animations",
+					help: "Tools and panels are in their place at once.",
+					words: [
+						"animation",
+						"animations",
+						"motion",
+						"dizzy",
+						"motion sickness",
+						"movement",
+						"transitions",
+						"instant",
+					],
+				},
+			},
+		},
+		{
 			title: "Show Keys",
 			settings: {
 				showKeys: {

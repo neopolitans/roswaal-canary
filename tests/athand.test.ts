@@ -1,8 +1,13 @@
 /** What is said where the hand is, and when there is a bar at each side. */
 
 import { describe, expect, it, vi } from "vitest";
-import { besideHand, readingTime } from "../src/extensions/placeEditor/app/shapes/AtHand.jsx";
+import {
+	besideHand,
+	besideThing,
+	readingTime,
+} from "../src/extensions/placeEditor/app/shapes/AtHand.jsx";
 import { hasSides } from "../src/extensions/placeEditor/app/shapes/modeForm.js";
+import { labelOf } from "../src/extensions/placeEditor/app/shapes/names.js";
 import { deafWords, penDeaf } from "../src/extensions/placeEditor/app/shapes/pen.js";
 
 const page = { width: 1200, height: 800 };
@@ -36,6 +41,49 @@ describe("words at the hand", () => {
 		expect(readingTime("Rub out")).toBe(1500);
 		expect(readingTime("Not in the place yet. Done puts it there")).toBeGreaterThan(3000);
 		expect(readingTime("x".repeat(400))).toBe(6500);
+	});
+});
+
+describe("the label of a button", () => {
+	const tile = (left: number, top: number) => ({ left, top, width: 44, height: 44 });
+
+	it("is beside a bar at a side, and covers nothing of it", () => {
+		const right = besideThing(tile(1144, 300), { left: 1138, width: 52 }, size, page);
+		expect(right[0] + size.width).toBeLessThan(1138);
+		expect(right[1] + size.height / 2).toBe(322);
+		const [left] = besideThing(tile(14, 300), { left: 10, width: 48 }, size, page);
+		expect(left).toBeGreaterThan(58);
+	});
+
+	it("is over any other, under one at the top, and always whole in the window", () => {
+		expect(besideThing(tile(500, 740), null, size, page)).toEqual([422, 700]);
+		expect(besideThing(tile(500, 10), null, size, page)[1]).toBeGreaterThan(54);
+		for (const [x, y] of [
+			[0, 0],
+			[1170, 0],
+			[0, 770],
+			[1170, 770],
+		])
+			for (const bar of [null, { left: x, width: 52 }]) {
+				const [l, t] = besideThing(tile(x, y), bar, size, page);
+				expect(l).toBeGreaterThanOrEqual(0);
+				expect(t).toBeGreaterThanOrEqual(0);
+				expect(l + size.width).toBeLessThanOrEqual(page.width);
+				expect(t + size.height).toBeLessThanOrEqual(page.height);
+			}
+	});
+
+	it("says the name, its key once, and what it does", () => {
+		const title = "Put the shape in the place, and go back to Build (Enter)";
+		expect(labelOf({ name: "Done", title, keys: "Enter" })).toEqual({
+			name: "Done · Enter",
+			does: "Put the shape in the place, and go back to Build",
+		});
+		expect(labelOf({ name: null, title: "Undo (Ctrl+Z)", keys: null })).toEqual({
+			name: "",
+			does: "Undo (Ctrl+Z)",
+		});
+		expect(labelOf({ name: "Layers", title: "layers", keys: null }).does).toBe("");
 	});
 });
 

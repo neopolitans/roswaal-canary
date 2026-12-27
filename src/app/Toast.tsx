@@ -15,7 +15,7 @@
  * apart. One notice at a time: a newer one replaces the last.
  */
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { cx } from "./cx.js";
 import { Icon, type IconName } from "./icons.jsx";
@@ -32,6 +32,19 @@ export interface Toast {
 	onClick?: () => void;
 }
 
+interface Spot {
+	x: number;
+	y: number;
+}
+/**
+ * Whether a click on a notice is meant for it: seen whole, and pressed where
+ * it was let go of. From the moment it begins to go it takes none, as a hand
+ * that writes there does not see it; and a stroke over it is no press.
+ * `keyed`: a key's click, which has no place.
+ */
+export const isForNotice = (shown: boolean, down: Spot, up: Spot, keyed: boolean): boolean =>
+	shown && (keyed || Math.hypot(up.x - down.x, up.y - down.y) <= STROKE);
+
 type Listener = (toast: Toast | null) => void;
 const listeners = new Set<Listener>();
 
@@ -39,6 +52,10 @@ const listeners = new Set<Listener>();
 const SHOWN_FOR = 3200;
 /** One that can be clicked stays long enough to be clicked. */
 const CLICKABLE_FOR = 6500;
+/** It is out of the page once it has faded: theme.css. */
+const FADES = 300;
+/** A press that goes further than this over a notice is a stroke, and not for it. */
+const STROKE = 6;
 
 export function showToast(toast: Toast): void {
 	for (const listener of listeners) listener(toast);
@@ -85,15 +102,25 @@ export function Toasts({ children }: { children?: ReactNode }) {
 			window.clearTimeout(timer);
 		};
 	}, [toast]);
+	const seen = useRef(false);
+	useEffect(() => {
+		if (shown) seen.current = true;
+		if (shown || !toast || !seen.current) return;
+		seen.current = false;
+		const gone = window.setTimeout(() => setToast((now) => (now === toast ? null : now)), FADES);
+		return () => window.clearTimeout(gone);
+	}, [shown, toast]);
+	const pressed = useRef({ x: 0, y: 0 });
 
 	if (!toast) return children ? <div className="toast-layer">{children}</div> : null;
 	const { title, detail, icon, tone, onClick } = toast.toast;
-	const open = onClick
-		? () => {
-				setShown(false);
-				onClick();
-			}
-		: undefined;
+	const open =
+		onClick && shown
+			? () => {
+					setShown(false);
+					onClick();
+				}
+			: undefined;
 	return (
 		<div className="toast-layer">
 			{children}
@@ -102,7 +129,12 @@ export function Toasts({ children }: { children?: ReactNode }) {
 				role={open ? "button" : "status"}
 				aria-live="polite"
 				tabIndex={open ? 0 : undefined}
-				onClick={open}
+				onPointerDown={({ clientX: x, clientY: y }) => {
+					pressed.current = { x, y };
+				}}
+				onClick={({ detail, clientX: x, clientY: y }) => {
+					if (isForNotice(shown, pressed.current, { x, y }, detail === 0)) open?.();
+				}}
 				onKeyDown={(e) => {
 					if (open && (e.key === "Enter" || e.key === " ")) open();
 				}}

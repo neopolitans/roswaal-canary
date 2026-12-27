@@ -8,6 +8,8 @@
  * alone again, and not the place under it (`SketchHost.redrawLine`).
  */
 
+import { beforeSaid, type PlaceSteps, placeStepSaid } from "../../../../app/placeHistory.js";
+import { ASK_WAITS, StepAsk } from "../../../../app/stepOrder.js";
 import type { CleanShape } from "../../../../core/flow/tidy/shapes.js";
 import { perfected } from "../../../../core/flow/tidy/shapes.js";
 import { Built, type BuiltBlock } from "../../../../core/sketches/built.js";
@@ -119,6 +121,8 @@ export interface SketchHost
 	fly(to: SketchPose): SketchPose;
 	/** The step of the snap, studs; 0 for none. */
 	snap(): number;
+	/** The place's own steps, where they can be taken from here. */
+	place?: PlaceSteps;
 	/** The session is over. */
 	over(): void;
 }
@@ -264,7 +268,8 @@ export class SketchSession {
 		this.pencils = pencils;
 		this.firstSeen();
 		this.fade = fade;
-		this.on = DRAWN_ON.find((one) => one === on) ?? "air";
+		// The first time, what is written anywhere and faces whoever reads it.
+		this.on = DRAWN_ON.find((one) => one === on) ?? "note";
 		this.hands = new Hands({
 			capture: (id) => host.capture(id),
 			turn: (dx, dy) => {
@@ -331,8 +336,8 @@ export class SketchSession {
 			flat: this.flatNow(),
 			looking: hands.look,
 			keys: this.keys,
-			canUndo: book.canUndo,
-			canRedo: book.canRedo,
+			canUndo: book.canUndo || !!this.host.place?.next("undo"),
+			canRedo: book.canRedo || !!this.host.place?.next("redo"),
 			penSeen: hands.pen,
 			pen,
 			fingersDraw: this.fingersDraw,
@@ -1380,10 +1385,26 @@ export class SketchSession {
 
 	private flashed: { lines: V3[][]; gone: boolean; since: number } | null = null;
 
+	private readonly asks = new StepAsk();
 	step(which: "undo" | "redo"): void {
 		if (this.hands.cancel()) return;
 		this.tidied = null;
-		const { book } = this;
+		const { book, host } = this;
+		// What was done last, or undone last, be it in the place.
+		const next = host.place?.next(which);
+		const own = book.steppedAt(which);
+		const place = !!next && next.at > own;
+		if (which === "undo" && (place || own >= 0)) {
+			const { asks } = this;
+			// What leaving Sculpt put in the place is this visit's too.
+			const before = place ? next.by === undefined && !asks.here(next.at) : !asks.here(own);
+			if (asks.waits(before))
+				return this.say(beforeSaid(place ? next.label : "what was drawn before"), ASK_WAITS);
+		}
+		if (place) {
+			host.place?.step(which);
+			return this.say(placeStepSaid(which, next), STEP_SAID);
+		}
 		const was = book.step(which);
 		if (!was)
 			return this.say(which === "undo" ? "Nothing more to undo" : "Nothing to redo", STEP_SAID);
@@ -1423,6 +1444,11 @@ export class SketchSession {
 							: `Change ${which === "undo" ? "undone" : "made again"}`;
 		this.show();
 		this.say(did, STEP_SAID);
+	}
+
+	/** The place has other steps than it had: Undo and Redo may have something to do, or nothing. */
+	placeStepped(): void {
+		this.tell();
 	}
 
 	/** Esc: a line let go of, then what is out. False for none of them. */

@@ -11,6 +11,7 @@ import { SCULPT } from "../../../../app/actions/sculpt.js";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { Menu } from "../../../../app/Menu.jsx";
+import { useComes } from "../../../../app/motionHooks.jsx";
 import { type Corner, over, useAway } from "../BarChips.jsx";
 import { KeyMark, useAlone } from "./alone.jsx";
 import { GridFar } from "./GridFar.jsx";
@@ -38,6 +39,7 @@ export function RowChip({
 	named = true,
 	more,
 	menu = more,
+	gives,
 	disabled,
 	onClick,
 }: {
@@ -53,13 +55,15 @@ export function RowChip({
 	more?: boolean;
 	/** It opens something, and its icon says that. */
 	menu?: boolean;
+	/** Its name is the first to go where the row is short of room: `barRoom.ts`. */
+	gives?: boolean;
 	disabled?: boolean;
 	onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
 	return (
 		<button
 			type="button"
-			className={cx("vp-chip", on && "on")}
+			className={cx("vp-chip", on && "on", gives && "vp-gives")}
 			title={keys ? `${title} (${keys})` : title}
 			data-name={named ? undefined : label}
 			aria-label={label}
@@ -177,6 +181,7 @@ export function SideTile({
 	disabled,
 	anchor,
 	holds,
+	named,
 	onClick,
 }: {
 	icon?: IconName;
@@ -194,6 +199,8 @@ export function SideTile({
 	anchor?: React.RefObject<HTMLButtonElement | null>;
 	/** Held down, it is for the ring of tools. */
 	holds?: boolean;
+	/** Its name is under its glyph: for what somebody new to it looks for first. */
+	named?: boolean;
 	onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -217,8 +224,8 @@ export function SideTile({
 				onPointerCancel: over,
 				onPointerLeave: over,
 			})}
-			className={cx("vp-side-tile", on && "on", done && "vp-side-done")}
-			data-name={label}
+			className={cx("vp-side-tile", on && "on", done && "vp-side-done", named && "vp-side-named")}
+			data-name={named ? undefined : label}
 			title={keys ? `${title} (${keys})` : title}
 			aria-label={label}
 			aria-pressed={more ? undefined : on}
@@ -227,7 +234,8 @@ export function SideTile({
 			disabled={disabled}
 			onClick={(e) => !held.current && onClick(e)}
 		>
-			{face ?? (icon && <Icon name={icon} size={22} />)}
+			{face ?? (icon && <Icon name={icon} size={named ? 19 : 22} />)}
+			{named && <span>{label}</span>}
 		</button>
 	);
 }
@@ -260,6 +268,17 @@ export function SideDyes({
 	);
 }
 
+/** One bar at a side: it comes in from its edge, and goes back to it. */
+function SideBar({ at, sizes, children }: { at: Hand; sizes?: boolean; children: ReactNode }) {
+	const bar = useRef<HTMLDivElement>(null);
+	useComes(bar, `side-${at}`, { from: at });
+	return (
+		<div ref={bar} className={cx("vp-side", sizes && "vp-side--sizes", `vp-side--${at}`)}>
+			<div className="vp-side-box">{children}</div>
+		</div>
+	);
+}
+
 /** The bars at the sides: the sizes under the hand that does not draw, and what is in hand under the one that does. */
 export function Sides({
 	sizes,
@@ -280,33 +299,29 @@ export function Sides({
 			style.removeProperty("--side-now");
 		};
 	}, []);
-	const [sizesOn, handOn] = hand === "right" ? ["left", "right"] : ["right", "left"];
+	const [sizesOn, handOn]: [Hand, Hand] = hand === "right" ? ["left", "right"] : ["right", "left"];
 	return (
 		<>
 			{sizes.length > 0 && (
-				<div className={cx("vp-side vp-side--sizes", `vp-side--${sizesOn}`)}>
-					<div className="vp-side-box">
-						<div className="vp-side-bar">
-							{sizes.map((size) => (
-								<SizeTall key={size.label} {...size} />
-							))}
-						</div>
+				<SideBar key={sizesOn} at={sizesOn} sizes>
+					<div className="vp-side-bar">
+						{sizes.map((size) => (
+							<SizeTall key={size.label} {...size} />
+						))}
 					</div>
-				</div>
+				</SideBar>
 			)}
 			{children && (
-				<div className={cx("vp-side", `vp-side--${handOn}`)}>
-					<div className="vp-side-box">
-						<div
-							className="vp-side-bar"
-							role="toolbar"
-							aria-orientation="vertical"
-							aria-label={label}
-						>
-							{children}
-						</div>
+				<SideBar key={handOn} at={handOn}>
+					<div
+						className="vp-side-bar"
+						role="toolbar"
+						aria-orientation="vertical"
+						aria-label={label}
+					>
+						{children}
 					</div>
-				</div>
+				</SideBar>
 			)}
 		</>
 	);
@@ -373,6 +388,7 @@ export function HandChip({
 	face,
 	size,
 	open,
+	gives,
 	disabled,
 	onOpen,
 }: {
@@ -380,6 +396,8 @@ export function HandChip({
 	face: ReactNode;
 	size: SizeOf;
 	open: boolean;
+	/** Its name is the first to go where the row is short of room, as its line says it. */
+	gives?: boolean;
 	disabled?: boolean;
 	onOpen: () => void;
 }) {
@@ -390,7 +408,7 @@ export function HandChip({
 	const said =
 		size.value === null || two ? name : `${name} · ${sizeSaid(size, size.value).split(" ")[0]}`;
 	return (
-		<span className="vp-hand">
+		<span className={cx("vp-hand", gives && "vp-gives")}>
 			<button
 				type="button"
 				className={cx("vp-chip vp-pick", open && "on")}
@@ -477,6 +495,7 @@ export function ModePanel<T extends string>({
 	tab,
 	onTab,
 	at,
+	pin,
 	onClose,
 	children,
 }: {
@@ -487,6 +506,8 @@ export function ModePanel<T extends string>({
 	onTab?: (tab: T) => void;
 	/** Which side it is at; else that of the hand that draws. */
 	at?: Hand;
+	/** It goes as a line is begun, unless it is pinned. */
+	pin?: { on: boolean; set: (on: boolean) => void };
 	onClose: () => void;
 	children: ReactNode;
 }) {
@@ -517,6 +538,18 @@ export function ModePanel<T extends string>({
 			<header className="card-head">
 				<span className="card-title">{title}</span>
 				<span className="card-slot">{sub && <span className="card-sub">{sub}</span>}</span>
+				{pin && (
+					<button
+						type="button"
+						className={cx("tb icon-only", pin.on && "on")}
+						title="Keep it open while you draw"
+						aria-label="Pin"
+						aria-pressed={pin.on}
+						onClick={() => pin.set(!pin.on)}
+					>
+						<Icon name="pin" size={14} />
+					</button>
+				)}
 				<button
 					type="button"
 					className="tb icon-only"

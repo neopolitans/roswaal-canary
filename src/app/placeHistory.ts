@@ -22,6 +22,7 @@ import { heard } from "./actions/keys.js";
 import { PLACE } from "./actions/place.js";
 import type { PlaceInstanceChange } from "./api.js";
 import type { KeyPress } from "./keys.js";
+import { stepped, steppedAt, stepTime } from "./stepOrder.js";
 
 /** One property put back as the file held it. */
 export interface PropertyStep {
@@ -132,7 +133,7 @@ export function setStepsBudget(chars: number): void {
 
 /** `list` with `step` on top, the oldest let go past LIMIT or the budget. */
 function pushed(list: readonly PlaceStep[], step: PlaceStep): PlaceStep[] {
-	const all = [...list, step].slice(-LIMIT);
+	const all = [...list, stepped(step)].slice(-LIMIT);
 	let total = 0;
 	let from = all.length;
 	while (from > 0) {
@@ -181,6 +182,7 @@ export function continued(h: PlaceHistory, step: PlaceStep | null, stamp: string
 		top.property !== step.property
 	)
 		return recorded(h, step, stamp);
+	stepped(top);
 	return { undo: h.undo, redo: [], stamp, known: new Set(h.known).add(stamp) };
 }
 
@@ -334,8 +336,11 @@ export function setPlaceStepper(given: typeof stepper): () => void {
 
 /** Undoes or redoes the place's last change, as Ctrl+Z would. */
 export function stepPlace(which: Direction): void {
+	asked[which === "undo" ? "redo" : "undo"] = stepTime();
 	stepper?.step(which);
 }
+/** When what is not answered yet was asked for, by the stack it goes on. */
+const asked: Record<Direction, number> = { undo: 0, redo: 0 };
 
 /**
  * How many steps each way a project has once those asked for and not yet
@@ -360,6 +365,47 @@ export function placeSteps(): string {
 	const h = historyOf(project);
 	const [undo, redo] = stepsAhead?.(project) ?? [h.undo.length, h.redo.length];
 	return `${undo}|${redo}`;
+}
+
+/** What the place would undo or redo next, and when it was done, or undone: see stepOrder.ts. */
+export interface PlaceNext {
+	at: number;
+	label: string;
+	by?: string;
+}
+/** The place's steps, for a mode over it that has steps of its own. */
+export interface PlaceSteps {
+	next(which: Direction): PlaceNext | null;
+	step(which: Direction): void;
+}
+/** What is said at the hand as the mode takes one. */
+export const placeStepSaid = (which: Direction, { label }: PlaceNext): string =>
+	`${which === "undo" ? "Undone" : "Redone"}: ${label}`;
+
+/** And before it takes one from before the mode was gone into: see StepAsk. */
+export const beforeSaid = (what: string): string => `That's all here. Undo again for ${what}`;
+
+/** What made `step`, or a part of it. */
+const madeBy = (step: PlaceStep): string | undefined =>
+	step.kind === "instances"
+		? step.steps.find(({ by }) => by !== undefined)?.by
+		: step.kind === "instance"
+			? step.by
+			: undefined;
+
+/** Null for nothing. One asked for and not answered yet counts as done, as for `placeSteps`. */
+export function placeNext(which: Direction): PlaceNext | null {
+	const [undo, redo] = placeSteps().split("|").map(Number);
+	const count = which === "undo" ? undo : redo;
+	if (!stepper || count === 0) return null;
+	const h = historyOf(stepper.project());
+	const [list, other] = which === "undo" ? [h.undo, h.redo] : [h.redo, h.undo];
+	const under = count - list.length;
+	const step = under > 0 ? other[other.length - under] : list[count - 1];
+	if (!step) return null;
+	const by = madeBy(step);
+	const at = under > 0 ? asked[which] : steppedAt(step);
+	return { at, label: step.label, ...(by === undefined ? {} : { by }) };
 }
 
 /** The last step there is to undo; null for none. */

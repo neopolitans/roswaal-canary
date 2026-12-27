@@ -1,6 +1,41 @@
 /* Roswaal editor styling. Light and dark are the same layout with swapped
    tokens; only the palette lives in the media query. */
 
+/* Motion: motion.ts, which has the same times and curves. A menu, a tool, what
+   crosses half a screen, and what is on its way out. */
+:root {
+	--motion-quick: 120ms;
+	--motion-usual: 180ms;
+	--motion-far: 240ms;
+	--motion-leave: 100ms;
+	--come: cubic-bezier(0.16, 1, 0.3, 1);
+	--go: cubic-bezier(0.4, 0, 1, 1);
+}
+
+/* What is on its way out takes no press, whatever is in it: what motion.ts
+   sends off, and what fades where it stands. tests/motion.test.ts has every
+   rule that makes a thing unseen be one of these, or say so itself. */
+.motion-gone,
+.motion-gone *,
+.toast:not(.shown),
+.toast:not(.shown) *,
+.vp-assets-fading,
+.vp-assets-fading * {
+	pointer-events: none !important;
+}
+
+/* Reduced UX Animations, chosen here or by the system: all in its place at once. */
+:root[data-motion="reduced"],
+:root[data-motion="reduced"] *,
+:root[data-motion="reduced"] *::before,
+:root[data-motion="reduced"] *::after {
+	animation-duration: 0s !important;
+	animation-delay: 0s !important;
+	transition-duration: 0s !important;
+	transition-delay: 0s !important;
+	scroll-behavior: auto !important;
+}
+
 :root {
 	color-scheme: light dark;
 
@@ -799,7 +834,7 @@ select optgroup {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.tool-group .build-spin {
+	:root:not([data-motion="full"]) .tool-group .build-spin {
 		animation: none;
 	}
 }
@@ -4850,7 +4885,7 @@ button.tb.doc-error-remove:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.menu.menu--list.menu-sheet {
+	:root:not([data-motion="full"]) .menu.menu--list.menu-sheet {
 		animation: none;
 	}
 }
@@ -5839,11 +5874,11 @@ button.tb.doc-error-remove:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.status :is(.status-fold, .group-chev) {
+	:root:not([data-motion="full"]) .status :is(.status-fold, .group-chev) {
 		transition: none;
 	}
 
-	.status .status-check.spin svg {
+	:root:not([data-motion="full"]) .status .status-check.spin svg {
 		animation: none;
 	}
 }
@@ -6344,7 +6379,7 @@ button.start-tile:disabled {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.start-tile-acts {
+	:root:not([data-motion="full"]) .start-tile-acts {
 		transition: none;
 	}
 }
@@ -9007,8 +9042,8 @@ button.pathchip:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.node .add-row,
-	.node.node--operator .operator-grow {
+	:root:not([data-motion="full"]) .node .add-row,
+	:root:not([data-motion="full"]) .node.node--operator .operator-grow {
 		animation: none;
 	}
 }
@@ -10493,8 +10528,8 @@ select.place-edit-field {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.seq-card,
-	.seq-card.seq-sheet {
+	:root:not([data-motion="full"]) .seq-card,
+	:root:not([data-motion="full"]) .seq-card.seq-sheet {
 		animation: none;
 	}
 }
@@ -11187,8 +11222,8 @@ select.place-edit-field {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.place-instance-groups .place-bool.place-edit > i,
-	.place-instance-groups .place-bool.place-edit > i::after {
+	:root:not([data-motion="full"]) .place-instance-groups .place-bool.place-edit > i,
+	:root:not([data-motion="full"]) .place-instance-groups .place-bool.place-edit > i::after {
 		transition: none;
 	}
 }
@@ -12064,7 +12099,7 @@ button.tb.icon-only.on {
 .docs-section-head[aria-expanded="true"] .icon { transform: none; }
 
 @media (prefers-reduced-motion: reduce) {
-	.docs-section-head .icon { transition: none; }
+	:root:not([data-motion="full"]) .docs-section-head .icon { transition: none; }
 }
 
 .docs-section-head .count {
@@ -14301,7 +14336,7 @@ select.doc-target.lune {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.tb.packs-fold svg {
+	:root:not([data-motion="full"]) .tb.packs-fold svg {
 		transition: none;
 	}
 }
@@ -15805,7 +15840,7 @@ a.docs-minor-row .aside {
 .docs-static details[open] > .docs-section-head::before { transform: rotate(90deg); }
 
 @media (prefers-reduced-motion: reduce) {
-	.docs-static .docs-section-head::before { transition: none; }
+	:root:not([data-motion="full"]) .docs-static .docs-section-head::before { transition: none; }
 }
 
 .docs-static .docs-page-head .logo { text-decoration: none; color: inherit; }
@@ -15907,12 +15942,15 @@ a.docs-minor-row .aside {
 	opacity: 0;
 	transform: translateY(-10px) scale(0.96);
 	transition:
-		opacity 160ms ease,
-		transform 260ms cubic-bezier(0.2, 0.9, 0.3, 1.25);
+		opacity var(--motion-leave) var(--go),
+		transform var(--motion-leave) var(--go);
 }
 
 .toast.shown {
 	opacity: 1;
+	transition:
+		opacity var(--motion-quick) linear,
+		transform var(--motion-usual) var(--come);
 	transform: none;
 }
 
@@ -15961,7 +15999,7 @@ a.docs-minor-row .aside {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.toast {
+	:root:not([data-motion="full"]) .toast {
 		transition: opacity 120ms ease;
 		transform: none;
 	}
@@ -15975,6 +16013,25 @@ a.docs-minor-row .aside {
 
 .toast.toast-clickable:hover {
 	border-color: var(--border-strong);
+}
+
+/* While somebody draws (Sculpt, Sketch) it is in the top row, beside the modes'
+   tabs, where no line can be. With no room there it is under them, and a line
+   goes through it: but for one that says what went wrong. */
+@media (min-width: 1180px) {
+	:root[data-view-mode] .toast-layer {
+		top: calc(var(--edge) + env(safe-area-inset-top, 0px));
+		left: calc(50% + 140px);
+		right: 230px;
+		align-items: flex-start;
+		padding: 0;
+	}
+}
+
+@media (max-width: 1179px) {
+	:root[data-view-mode] .toast.toast-clickable:not(.warn) {
+		pointer-events: none;
+	}
 }
 
 /* One with answers: it stays until one is taken. See LayoutNotice.tsx. */
@@ -16319,7 +16376,7 @@ a.docs-minor-row .aside {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.docs-preview.graph .graph-viewport.interactive::after { transition: none; }
+	:root:not([data-motion="full"]) .docs-preview.graph .graph-viewport.interactive::after { transition: none; }
 }
 
 /* ------------------------------------------------------------- settings */
@@ -20029,7 +20086,7 @@ p.licence-meta,
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.canvas-hold { animation: none; }
+	:root:not([data-motion="full"]) .canvas-hold { animation: none; }
 }
 
 /* Dragging by touch: see `touch.ts`. Held long enough, the item lifts to say
@@ -20115,9 +20172,9 @@ p.licence-meta,
 	box-shadow: var(--shadow-popover);
 	overflow: auto;
 	transition:
-		transform 200ms cubic-bezier(0.2, 0.9, 0.3, 1),
-		opacity 160ms ease,
-		visibility 200ms;
+		transform var(--motion-usual) var(--come),
+		opacity var(--motion-leave) linear,
+		visibility 0s;
 }
 
 .dock.drawer.left {
@@ -20132,6 +20189,10 @@ p.licence-meta,
 	visibility: hidden;
 	opacity: 0;
 	box-shadow: none;
+	transition:
+		transform var(--motion-leave) var(--go),
+		opacity var(--motion-leave) var(--go),
+		visibility 0s var(--motion-leave);
 }
 
 .dock.drawer.left:not(.drawer-open) {
@@ -20352,7 +20413,7 @@ p.licence-meta,
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.dock.drawer {
+	:root:not([data-motion="full"]) .dock.drawer {
 		transition: none;
 	}
 }
@@ -20386,8 +20447,8 @@ p.licence-meta,
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.float-panel,
-	.drawer-backdrop {
+	:root:not([data-motion="full"]) .float-panel,
+	:root:not([data-motion="full"]) .drawer-backdrop {
 		transition: none;
 	}
 }
@@ -20467,7 +20528,7 @@ p.licence-meta,
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.pack-view.compact .pack-nodes.drawer { transition: none; }
+	:root:not([data-motion="full"]) .pack-view.compact .pack-nodes.drawer { transition: none; }
 }
 
 /* Node Design's node and its logic, one at a time on a phone or a tablet:
@@ -21266,7 +21327,7 @@ select:not(.literal):not([multiple]) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.docs-walk-frame .walk-here {
+	:root:not([data-motion="full"]) .docs-walk-frame .walk-here {
 		animation: none;
 	}
 }
@@ -21643,8 +21704,8 @@ select:not(.literal):not([multiple]) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.page-layer[data-entering][data-fading],
-	.mode-flight .mode-box {
+	:root:not([data-motion="full"]) .page-layer[data-entering][data-fading],
+	:root:not([data-motion="full"]) .mode-flight .mode-box {
 		transition: none;
 	}
 }
@@ -21669,9 +21730,9 @@ select:not(.literal):not([multiple]) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.app.arriving .centre-body,
-	.app.arriving .dock,
-	.app.arriving .float-layer {
+	:root:not([data-motion="full"]) .app.arriving .centre-body,
+	:root:not([data-motion="full"]) .app.arriving .dock,
+	:root:not([data-motion="full"]) .app.arriving .float-layer {
 		animation: none;
 	}
 }
@@ -21759,9 +21820,9 @@ select:not(.literal):not([multiple]) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	::view-transition-group(*),
-	::view-transition-old(*),
-	::view-transition-new(*) {
+	:root:not([data-motion="full"])::view-transition-group(*),
+	:root:not([data-motion="full"])::view-transition-old(*),
+	:root:not([data-motion="full"])::view-transition-new(*) {
 		animation: none !important;
 	}
 }
@@ -24825,8 +24886,8 @@ html {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.drop-preview,
-	.card-split.live::after {
+	:root:not([data-motion="full"]) .drop-preview,
+	:root:not([data-motion="full"]) .card-split.live::after {
 		transition: none;
 	}
 }
@@ -24842,7 +24903,7 @@ html {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.docs-static .docs-card-fold svg {
+	:root:not([data-motion="full"]) .docs-static .docs-card-fold svg {
 		transition: none;
 	}
 }
@@ -24954,8 +25015,8 @@ button.pane-toggle:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.pane-fold,
-	.status .status-fold {
+	:root:not([data-motion="full"]) .pane-fold,
+	:root:not([data-motion="full"]) .status .status-fold {
 		transition: none;
 	}
 }
@@ -25107,8 +25168,8 @@ textarea.tb:where(:disabled) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	input.tb,
-	textarea.tb {
+	:root:not([data-motion="full"]) input.tb,
+	:root:not([data-motion="full"]) textarea.tb {
 		transition: none;
 	}
 }
@@ -25474,15 +25535,15 @@ textarea.tb:where(:disabled) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.dialog,
-	.docs,
-	.settings-sheet,
-	.code-modal,
-	.value-picker,
-	.docs-palette,
-	.pack-import,
-	.attr-dialog,
-	.example-sheet {
+	:root:not([data-motion="full"]) .dialog,
+	:root:not([data-motion="full"]) .docs,
+	:root:not([data-motion="full"]) .settings-sheet,
+	:root:not([data-motion="full"]) .code-modal,
+	:root:not([data-motion="full"]) .value-picker,
+	:root:not([data-motion="full"]) .docs-palette,
+	:root:not([data-motion="full"]) .pack-import,
+	:root:not([data-motion="full"]) .attr-dialog,
+	:root:not([data-motion="full"]) .example-sheet {
 		animation: none;
 	}
 }
@@ -26574,6 +26635,7 @@ textarea.tb:where(:disabled) {
 }
 
 .vp-assets.vp-assets-fading {
+	pointer-events: none;
 	opacity: 0;
 }
 
@@ -27142,7 +27204,7 @@ textarea.tb:where(:disabled) {
 
 /* Reduced motion: the numbers change, and nothing moves or fades. */
 @media (prefers-reduced-motion: reduce) {
-	.vp-countdown-number {
+	:root:not([data-motion="full"]) .vp-countdown-number {
 		animation: none;
 	}
 }
@@ -27472,8 +27534,8 @@ textarea.tb:where(:disabled) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.vp-stick.vp-faded,
-	.vp-rise.vp-faded {
+	:root:not([data-motion="full"]) .vp-stick.vp-faded,
+	:root:not([data-motion="full"]) .vp-rise.vp-faded {
 		transition: none;
 	}
 }
@@ -27947,6 +28009,11 @@ textarea.tb:where(:disabled) {
 	display: block;
 }
 
+.vp-dock:is([data-row="glyphs"], [data-row="lines"]) .vp-row > .vp-hand.vp-gives {
+	min-width: 0;
+}
+
+.vp-dock:is([data-row="glyphs"], [data-row="lines"]) :is(.vp-gives .vp-pick-said, .vp-chip.vp-gives > span:not(.shapes-key)),
 .vp-dock:is([data-row="glyphs"], [data-row="lines"]) :is(.vp-num-icon + .vp-num-name, .vp-dye-last) {
 	display: none;
 }
@@ -28517,7 +28584,7 @@ textarea.tb:where(:disabled) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.vp-zone {
+	:root:not([data-motion="full"]) .vp-zone {
 		transition: none;
 	}
 }
@@ -29029,10 +29096,10 @@ textarea.tb:where(:disabled) {
 		border-radius: 18px 18px var(--radius-md) var(--radius-md);
 		box-shadow: var(--shadow-modal);
 		transition:
-			height 220ms cubic-bezier(0.2, 0.9, 0.3, 1),
-			transform 200ms cubic-bezier(0.2, 0.9, 0.3, 1),
-			opacity 160ms ease,
-			visibility 200ms;
+			height var(--motion-far) var(--come),
+			transform var(--motion-usual) var(--come),
+			opacity var(--motion-leave) linear,
+			visibility var(--motion-usual);
 	}
 
 	.dock.drawer:has(> .panel-render:not(.panel-away) .render-panel[data-detent="peek"]) {
@@ -29066,7 +29133,7 @@ textarea.tb:where(:disabled) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.dock.drawer:has(> .panel-render) {
+	:root:not([data-motion="full"]) .dock.drawer:has(> .panel-render) {
 		transition: none;
 	}
 }

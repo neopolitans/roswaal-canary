@@ -305,7 +305,7 @@ export function rojoProjectsPage(): DocPage {
 					"opens the map on the canvas: the DataModel on the left, and a wire from each node to " +
 					"what it holds. Pan, zoom and move nodes as on a graph. Their places are kept in the " +
 					"`.nodemap`, and **Realign** lays them out again. Selecting works as on a graph: " +
-					"drag on empty canvas for a marquee{{, Shift or Ctrl to add, `Ctrl` + `A` for " +
+					"drag on empty canvas for a marquee{{, Shift to add, `Ctrl` + drag to zoom, `Ctrl` + `A` for " +
 					"everything, `A` to line it up, and Delete for the selection. `Ctrl` + `Z` undoes and " +
 					"`Ctrl` + `Y` redoes, in either}}. **List** draws rows, " +
 					"with the switch that reads them from either end.",

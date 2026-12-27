@@ -296,4 +296,31 @@ describe("in a session", () => {
 		expect(session.getState()).toMatchObject({ tool: "edit", open: "colour", ofPick: true });
 		session.end();
 	});
+
+	it("puts the brushes away as a line is begun beside them, unless they are pinned", async () => {
+		const session = new ShapesSession(new Sculpture(), host, new BrushHand(null));
+		session.roomy = true;
+		const draw = async () => {
+			const [x, y] = at(0, 0, 0);
+			session.hands.down(event(x, y, { type: "pointerdown" }));
+			session.frame();
+			await Promise.resolve();
+			const { open } = session.getState();
+			session.hands.up(event(x, y, { type: "pointerup" }));
+			session.frame();
+			return open;
+		};
+		session.setOpen("brushes");
+		session.takeBrush("rings-on-water");
+		expect(await draw()).toBeNull();
+		// A brush is tried again and again while it is set.
+		session.setOpen("studio");
+		expect(await draw()).toBe("studio");
+		session.pin(true);
+		session.setOpen("brushes");
+		expect(await draw()).toBe("brushes");
+		session.pin(false);
+		expect(await draw()).toBeNull();
+		session.end();
+	});
 });

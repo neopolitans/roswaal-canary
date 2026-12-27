@@ -10,6 +10,13 @@
  * over the recipes.
  */
 
+import {
+	beforeSaid,
+	type PlaceNext,
+	type PlaceSteps,
+	placeStepSaid,
+} from "../../../../app/placeHistory.js";
+import { ASK_WAITS, StepAsk } from "../../../../app/stepOrder.js";
 import { hangPath } from "../../../../core/flow/above.js";
 import { type Brush, restyled, sizedStyle } from "../../../../core/flow/brush.js";
 import { type AnyBrush, NEW_BRUSH } from "../../../../core/flow/brushFile.js";
@@ -212,8 +219,12 @@ export interface ShapesHost
 	redraw(): void;
 	/** Sends it; answers whether it was made. With no shapes, those it replaces only go. */
 	make(made: ShapesMade): Promise<boolean>;
-	/** What was made last taken out of the place again; false where it is in it still, with other changes after it. */
-	unmake(): boolean;
+	/** What was made as `id` taken out of the place again; false where it is in it still, with other changes after it. */
+	unmake(id: string): boolean;
+	/** And put in it again; false where it cannot be. */
+	remake(id: string): boolean;
+	/** The place's own steps, where they can be taken from here. */
+	place?: PlaceSteps;
 	/** The shapes came to rest: what follows their size does. */
 	settled(): void;
 	/** Made, or put away: the session is over. `drawn`: the view has the place without them already. */
@@ -271,6 +282,8 @@ export interface ShapesState {
 	/** Nothing but the drawing is on the screen. */
 	bare: boolean;
 	open: Open;
+	/** The brushes stay out while a line is drawn. */
+	pinned: boolean;
 	/** The brush in hand, and how many times its own size it is drawn. */
 	brush: AnyBrush;
 	brushSize: BrushHand["size"];
@@ -295,6 +308,22 @@ export interface TidyState {
 }
 
 /** What is open over the edge: the brushes, a brush's settings, the colours, or what of the pen is used. */
+const PINNED = "roswaal.shapes.pinned";
+function keptPinned(): boolean {
+	try {
+		return localStorage.getItem(PINNED) === "on";
+	} catch {
+		return false;
+	}
+}
+function keepPinned(on: boolean): void {
+	try {
+		localStorage.setItem(PINNED, on ? "on" : "off");
+	} catch {
+		// Storage that refuses: it lasts as long as the page.
+	}
+}
+
 export type Open = "brushes" | "studio" | "colour" | "pen" | "picked" | null;
 
 /** Pieces, all told, that a device shows and makes with no wait to speak of. More are only that: nothing is refused for it. */
@@ -500,8 +529,8 @@ export class ShapesSession {
 			keys: this.keys,
 			collide: s.collide,
 			carry: s.carry,
-			canUndo: s.canUndo,
-			canRedo: s.canRedo,
+			canUndo: s.canUndo || this.placeNext("undo") !== null,
+			canRedo: s.canRedo || this.placeNext("redo") !== null,
 			...this.sizeNow(),
 			follow: this.follow,
 			count,
@@ -517,6 +546,7 @@ export class ShapesSession {
 			asking: this.asking,
 			bare: this.bare,
 			open: this.open,
+			pinned: this.pinned,
 			brush: this.brushes.brush,
 			brushSize: this.brushes.size,
 			rubber: this.rubber,
@@ -916,6 +946,7 @@ export class ShapesSession {
 		// Out of the way while the hand is at work.
 		if (this.open && !this.roomy) this.setOpen(null);
 		if (this.sculpture.tool === "rub") return this.rubFrom(e);
+		if (this.open === "brushes" && !this.pinned) this.setOpen(null);
 		if (this.drawing?.ended) this.finish();
 		this.draws = true;
 		this.live = null;
@@ -2490,8 +2521,15 @@ export class ShapesSession {
 	private open: Open = null;
 	private ofPick = false;
 	private isOfPick = (): boolean => this.ofPick && !!this.sculpture.picked;
-	/** What is open is beside what is drawn, and stays while a hand is at work. */
+	/** What is open is beside what is drawn, and stays while a hand is at work: but for the brushes, which are for choosing one. */
 	roomy = false;
+	/** Those stay as well. */
+	private pinned = keptPinned();
+	pin(on: boolean): void {
+		this.pinned = on;
+		keepPinned(on);
+		this.tell();
+	}
 
 	/** Whether the next line lies on what is under it. */
 	setFollow(follow: Follow): void {
@@ -2627,9 +2665,14 @@ export class ShapesSession {
 		if (this.hands.cancel()) return this.changed();
 		if (this.stepChain(which)) return;
 		this.ends();
-		const was = this.sculpture.shapes;
-		if (which === "undo" && this.sculpture.placed && !this.host.unmake())
+		if (this.stepPlace(which)) return;
+		const { host, sculpture } = this;
+		const was = sculpture.shapes;
+		const { placed, places } = sculpture;
+		if (which === "undo" && placed !== null && !host.unmake(placed))
 			return this.say("Your last shapes are in the place. Edit picks them up again.");
+		if (which === "redo" && places !== null && !host.remake(places))
+			return this.say("Nothing to redo", STEP_SAID);
 		if (!this.sculpture.step(which))
 			return this.say(which === "undo" ? "Nothing more to undo" : "Nothing to redo", STEP_SAID);
 		const now = this.sculpture.shapes;
@@ -2639,6 +2682,38 @@ export class ShapesSession {
 			which === "undo",
 		);
 		this.changed();
+	}
+
+	/** What `which` would do to the place itself, where that is nothing of what is made here. */
+	private placeNext(which: "undo" | "redo"): PlaceNext | null {
+		const { sculpture } = this;
+		const next = this.host.place?.next(which) ?? null;
+		if (!next || (next.by !== undefined && sculpture.puts.has(next.by))) return null;
+		// Models taken up are known by their rows, which a step back would move.
+		if (which === "undo" && sculpture.origins.size > 0) return null;
+		return next;
+	}
+	private readonly asks = new StepAsk();
+	/** The place's step, where that was done, or undone, after the last one here. */
+	private stepPlace(which: "undo" | "redo"): boolean {
+		const next = this.placeNext(which);
+		if (!next || next.at < this.sculpture.steppedAt(which)) {
+			// What is made here is this visit's, whenever it was.
+			if (which === "undo") this.asks.waits(false);
+			return false;
+		}
+		const before = next.by === undefined && !this.asks.here(next.at);
+		if (which === "undo" && this.asks.waits(before)) {
+			this.say(beforeSaid(next.label), ASK_WAITS);
+			return true;
+		}
+		this.host.place?.step(which);
+		this.say(placeStepSaid(which, next), STEP_SAID);
+		return true;
+	}
+	/** The place has other steps than it had: Undo and Redo may have something to do, or nothing. */
+	placeStepped(): void {
+		this.tell();
 	}
 
 	/** What a step did, where it did it and in a few words: `gone` and `come` are the shapes it took and gave. */

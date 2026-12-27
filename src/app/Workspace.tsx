@@ -46,12 +46,13 @@ import {
 	useRef,
 	useState,
 } from "react";
-
 import { CardView, HEADLESS, PanelBody, PanelMenus, PanelOf } from "./Cards.jsx";
 import { cx } from "./cx.js";
 import { Icon } from "./icons.jsx";
 import { Menu } from "./Menu.jsx";
 import type { MenuEntry, MenuSection } from "./menuModel.js";
+import type { From } from "./motion.js";
+import { Moves } from "./motionHooks.jsx";
 import { usePhone } from "./Popout.jsx";
 import {
 	type Card,
@@ -442,12 +443,30 @@ export function Workspace({
 	const menuFor = onLayout && !compact ? openMenu : undefined;
 	const openMenuItems = menu ? menuItems(menu.panel) : null;
 
+	/** Which cards there are and where; not how large, as that is dragged. */
+	const placed = compact
+		? "drawers"
+		: PANEL_IDS.map((id) => {
+				const { dock, order, open, folded, floating } = effective.panels[id];
+				const seen = open && (floating || dockVisible(effective, dock));
+				return seen
+					? `${id} ${cardOf(effective, id)} ${floating ? "window" : dock} ${order} ${folded}`
+					: "";
+			}).join();
+
 	const floats = compact ? [] : floatingCards(effective, shown);
 	const floatFront = focus !== null && floats.some((card) => card.tabs.includes(focus));
 
 	return (
 		<PanelMenus.Provider value={menuRegistry}>
 			<WorkspaceControls.Provider value={controls}>
+				<Moves
+					inside={surface}
+					of=".dock:not(.drawer) > .card, .float-layer > .card"
+					when={placed}
+					edge={edgeOf}
+					whole
+				/>
 				<div
 					className={cx(
 						"workspace",
@@ -1114,6 +1133,15 @@ function useContentHeights(column: RefObject<HTMLDivElement | null>, heads: Pane
  * card sharing the column is no taller than what it shows either: what it
  * does not need goes to the others (`useContentHeights`).
  */
+/** Where a card comes from: the side its column is on, or its own middle for a window. */
+function edgeOf(card: HTMLElement): From {
+	const { classList } = card.parentElement ?? card;
+	const side = (["left", "right", "bottom"] as const).find((one) => classList.contains(one));
+	if (side) return side;
+	const { left, top, width, height } = card.getBoundingClientRect();
+	return { x: left + width / 2, y: top + height / 2 };
+}
+
 function DockCards({
 	side,
 	layout,

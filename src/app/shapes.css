@@ -1111,6 +1111,10 @@
 	background: transparent;
 }
 
+.shapes-mode .mode-panel .card-head > .tb.icon-only.on {
+	color: var(--accent);
+}
+
 .segmented.mode-tabs {
 	flex: none;
 	display: flex;
@@ -1368,11 +1372,11 @@
 	position: fixed;
 	top: 0;
 	left: 0;
-	z-index: 68;
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	max-width: 340px;
+	max-width: min(340px, calc(100vw - 24px));
+	box-sizing: border-box;
 	padding: 6px 11px;
 	font-size: var(--text-md);
 	font-weight: 600;
@@ -1396,6 +1400,13 @@
 	opacity: 1;
 	visibility: visible;
 	transition: opacity 80ms;
+}
+
+.vp-at-hand small {
+	display: block;
+	font-size: var(--text-sm);
+	font-weight: 400;
+	color: #c4cad3;
 }
 
 .vp-at-hand.warns {
@@ -1509,6 +1520,17 @@
 	inset: 0 calc(var(--reach) * -1 - 4px);
 }
 
+.vp-side-tile.vp-side-named {
+	align-content: center;
+	gap: 1px;
+}
+
+.vp-side-named > span {
+	font-size: 10px;
+	line-height: 1.1;
+	white-space: nowrap;
+}
+
 .vp-side-tile > canvas {
 	width: 36px;
 	height: 14px;
@@ -1524,13 +1546,24 @@
 	background: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
-/* Done is as quiet as the rest, in blue; and in sight where the bar is longer than its room. */
-.shapes-mode .vp-side-tile.vp-side-done {
+/* Filled in blue as Done is in the row, and no larger than the rest: it is
+   looked for by its colour. In sight where the bar is longer than its room. */
+.shapes-mode .vp-side-tile.vp-side-done,
+.shapes-mode .vp-side-tile.vp-side-done:hover:not(:disabled) {
 	position: sticky;
 	bottom: 0;
 	z-index: 1;
-	color: var(--accent);
-	background: var(--bg-panel);
+	color: #fff;
+	background: var(--accent);
+}
+
+.shapes-mode .vp-side-tile.vp-side-done:hover:not(:disabled) {
+	filter: brightness(1.08);
+}
+
+:root[data-look="four-colours"] .shapes-mode .vp-side-tile.vp-side-done {
+	color: var(--four-black);
+	background: var(--four-orange);
 }
 
 .vp-side-paint,

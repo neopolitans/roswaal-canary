@@ -39,6 +39,7 @@ import {
 } from "react";
 import type { DemoProject } from "../core/demoProjects.js";
 
+import { motionReduced } from "./motion.js";
 import {
 	currentPage,
 	mayLeaveTab,
@@ -318,10 +319,7 @@ export function PageHost({ render }: { render: (page: Page) => ReactNode }) {
 	// page has been drawn at nothing and the fade has somewhere to start.
 	useEffect(() => {
 		if (!change || change.fading || !isReady) return;
-		const reduced =
-			typeof window.matchMedia === "function" &&
-			window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-		if (reduced) {
+		if (motionReduced()) {
 			finish();
 			return;
 		}

@@ -1,6 +1,8 @@
 /** Out of Sculpt: what is drawn goes into the place first, and Undo afterwards takes it from there. */
 
 import { beforeEach, describe, expect, it } from "vitest";
+import type { PlaceNext } from "../src/app/placeHistory.js";
+import { stepTime } from "../src/app/stepOrder.js";
 import { PATH_STYLE, type PathShape, type Vec } from "../src/core/flow/recipe.js";
 import { BrushHand } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
 import { Sculpture } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
@@ -21,6 +23,10 @@ let answers = true;
 /** Where what was made is: in the place, the last thing done to it, and other things done since. */
 let taken = true;
 let made = 0;
+/** What the place was asked for, the name of what was made last, and what it would do next. */
+let log: string[] = [];
+let last = "";
+let place: Record<"undo" | "redo", PlaceNext | null> = { undo: null, redo: null };
 let session: ShapesSession;
 let sculpture: Sculpture;
 const host = {
@@ -38,9 +44,21 @@ const host = {
 	redraw: () => undefined,
 	settled: () => undefined,
 	over: () => session.end(),
-	unmake: () => taken,
-	make: async () => {
+	unmake: (id: string) => {
+		if (taken) log.push(`undo ${id === last ? "it" : "another"}`);
+		return taken;
+	},
+	remake: (id: string) => {
+		if (taken) log.push(`redo ${id === last ? "it" : "another"}`);
+		return taken;
+	},
+	place: {
+		next: (which: "undo" | "redo") => place[which],
+		step: (which: "undo" | "redo") => log.push(`place ${which}`),
+	},
+	make: async ({ id }: { id: string }) => {
 		made++;
+		if (answers) last = id;
 		if (answers) session.placeDrawn();
 		return answers;
 	},
@@ -48,6 +66,7 @@ const host = {
 
 beforeEach(() => {
 	[answers, taken, made] = [true, true, 0];
+	[log, last, place] = [[], "", { undo: null, redo: null }];
 	sculpture = new Sculpture();
 	session = new ShapesSession(sculpture, host, new BrushHand(null));
 });
@@ -79,13 +98,78 @@ describe("leaving Sculpt", () => {
 	const again = () => {
 		session = new ShapesSession(sculpture, host, new BrushHand(null));
 	};
-	it("is undone in Sculpt by taking it from the place, and not made again by Redo", async () => {
+	it("is undone in Sculpt by taking it from the place, and put there again by Redo", async () => {
 		session.act((s) => s.add(line(0)));
 		await session.leave();
 		again();
 		session.step("undo");
 		expect(sculpture.shapes).toHaveLength(1);
+		expect(session.getState().canRedo).toBe(true);
 		session.step("redo");
+		expect(sculpture.shapes).toHaveLength(0);
+		session.step("undo");
+		expect(sculpture.shapes).toHaveLength(1);
+		expect(log).toEqual(["undo it", "redo it", "undo it"]);
+	});
+
+	it("is taken out each in its turn, where it was done twice", async () => {
+		for (const x of [0, 20]) {
+			session.act((s) => s.add(line(x)));
+			await session.leave();
+			again();
+		}
+		for (let i = 0; i < 4; i++) session.step("undo");
+		expect(sculpture.shapes).toHaveLength(0);
+		for (let i = 0; i < 4; i++) session.step("redo");
+		expect(sculpture.shapes).toHaveLength(0);
+		expect(log).toEqual(["undo it", "undo another", "redo another", "redo it"]);
+	});
+
+	it("is not put there again once the place has let go of it", async () => {
+		session.act((s) => s.add(line(0)));
+		await session.leave();
+		again();
+		session.step("undo");
+		taken = false;
+		session.step("redo");
+		expect(sculpture.shapes).toHaveLength(1);
+		expect(session.getState().said).toBe("Nothing to redo");
+	});
+
+	it("goes by what was done last, here or to the place, both ways", () => {
+		session.act((s) => s.add(line(0)));
+		place = { undo: { at: stepTime(), label: "Move Lamp" }, redo: null };
+		session.step("undo");
+		expect(log).toEqual(["place undo"]);
+		expect(session.getState().said).toBe("Undone: Move Lamp");
+		expect(sculpture.shapes).toHaveLength(1);
+		place = { undo: null, redo: { at: stepTime(), label: "Move Lamp" } };
+		session.step("undo");
+		expect(sculpture.shapes).toHaveLength(0);
+		// The line was undone last: it comes back first.
+		session.step("redo");
+		expect(sculpture.shapes).toHaveLength(1);
+		session.step("redo");
+		expect(log).toEqual(["place undo", "place redo"]);
+	});
+
+	it("asks before it goes on into what was done in Build", () => {
+		place = { undo: { at: 0, label: "Move Lamp" }, redo: null };
+		session.act((s) => s.add(line(0)));
+		session.step("undo");
+		expect(sculpture.shapes).toHaveLength(0);
+		session.step("undo");
+		expect(log).toEqual([]);
+		expect(session.getState().said).toBe("That's all here. Undo again for Move Lamp");
+	});
+
+	it("leaves the place's step alone that is one of its own", async () => {
+		session.act((s) => s.add(line(0)));
+		await session.leave();
+		again();
+		place = { undo: { at: stepTime(), label: "Make Line", by: last }, redo: null };
+		session.step("undo");
+		expect(log).toEqual(["undo it"]);
 		expect(sculpture.shapes).toHaveLength(1);
 	});
 

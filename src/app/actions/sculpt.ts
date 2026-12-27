@@ -109,6 +109,13 @@ export const SKETCH = actions(
 		highlight: { name: "Highlight", icon: "sketchHighlight", words: ["marker"], keys: ["8"] },
 		wash: { name: "Wash", icon: "sketchWash", words: ["watercolour", "paint"], keys: ["9"] },
 		rub: SHARED.rub,
+		note: {
+			name: "Note",
+			say: "Write a note",
+			icon: "note",
+			words: ["write", "text", "comment", "sticky note"],
+			keys: ["N"],
+		},
 		on: {
 			name: "3D, Paper or Surface",
 			icon: "layers",

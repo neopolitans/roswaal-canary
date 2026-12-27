@@ -1,6 +1,8 @@
 /** Drawing in a place (`placeEditor/app/sketches`): on a paper, on what is seen, kept still, and its steps. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlaceNext } from "../src/app/placeHistory.js";
+import { stepTime } from "../src/app/stepOrder.js";
 import { POINT } from "../src/core/sketches/line.js";
 import { newLayer, type SketchLine, type SketchPage } from "../src/core/sketches/sketch.js";
 import { readSketch, sketchMark, writeSketch } from "../src/core/sketches/sketchFile.js";
@@ -202,7 +204,12 @@ describe("a page that goes before its sketch is written", () => {
 	});
 });
 
-function open(text: string | null = null, on: DrawnOn = "paper", behind?: SketchHost["behind"]) {
+function open(
+	text: string | null = null,
+	on: DrawnOn = "paper",
+	behind?: SketchHost["behind"],
+	place?: SketchHost["place"],
+) {
 	const { kept, book } = file(text);
 	const shown: { look: PencilLook | null; frames: number; flown: SketchPose[]; over: boolean } = {
 		look: null,
@@ -252,6 +259,7 @@ function open(text: string | null = null, on: DrawnOn = "paper", behind?: Sketch
 		give: () => undefined,
 		onStick: () => false,
 		snap: () => 0,
+		...(place ? { place } : {}),
 	};
 	const session = new SketchSession(book, host);
 	// Its overlay is a canvas of the page's.
@@ -828,5 +836,53 @@ describe("the first colour, which nobody has picked", () => {
 		await draw(on, across(300));
 		expect(colours(on)).toEqual([DARK]);
 		expect(open(null, "air", () => 0.02).session.getState().pencil.colour).toBe(DARK);
+	});
+});
+
+describe("the place's own steps, from Sketch", () => {
+	it("are taken in the order all was done, and back in the order it was undone", async () => {
+		const asked: string[] = [];
+		const next: Record<"undo" | "redo", PlaceNext | null> = { undo: null, redo: null };
+		const on = open(null, "air", undefined, {
+			next: (which) => next[which],
+			step: (which) => {
+				asked.push(which);
+				const back = which === "undo" ? "redo" : "undo";
+				next[back] = { label: next[which]?.label ?? "", at: stepTime() };
+				next[which] = null;
+			},
+		});
+		await draw(on, across(300));
+		const [first] = linesOf(on);
+		next.undo = { label: "Make Curtain", at: stepTime() };
+		await draw(on, across(400));
+		on.session.step("undo");
+		expect(linesOf(on)).toEqual([first]);
+		// The curtain, by the notice or by Undo: and then the line before it.
+		on.session.step("undo");
+		expect(asked).toEqual(["undo"]);
+		expect(on.session.getState().said).toBe("Undone: Make Curtain");
+		on.session.step("undo");
+		expect(linesOf(on)).toEqual([]);
+		expect(on.session.getState().canRedo).toBe(true);
+		on.session.step("redo");
+		expect(asked).toEqual(["undo"]);
+		on.session.step("redo");
+		expect(asked).toEqual(["undo", "redo"]);
+		expect(on.session.getState().said).toBe("Redone: Make Curtain");
+		on.session.step("redo");
+		expect(linesOf(on)).toHaveLength(2);
+		on.session.step("redo");
+		expect(on.session.getState().said).toBe("Nothing to redo");
+	});
+
+	it("are there to redo with nothing sketched at all", () => {
+		const next = { undo: null, redo: { label: "Make Curtain", at: 1 } };
+		const on = open(null, "air", undefined, {
+			next: (which) => next[which],
+			step: () => undefined,
+		});
+		on.session.placeStepped();
+		expect(on.session.getState()).toMatchObject({ canUndo: false, canRedo: true });
 	});
 });

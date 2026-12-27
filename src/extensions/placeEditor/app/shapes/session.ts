@@ -10,6 +10,7 @@
  * over the recipes.
  */
 
+import { type PlaceNext, type PlaceSteps, placeStepSaid } from "../../../../app/placeHistory.js";
 import { hangPath } from "../../../../core/flow/above.js";
 import { type Brush, restyled, sizedStyle } from "../../../../core/flow/brush.js";
 import { type AnyBrush, NEW_BRUSH } from "../../../../core/flow/brushFile.js";
@@ -211,8 +212,12 @@ export interface ShapesHost
 	redraw(): void;
 	/** Sends it; answers whether it was made. With no shapes, those it replaces only go. */
 	make(made: ShapesMade): Promise<boolean>;
-	/** What was made last taken out of the place again; false where it is in it still, with other changes after it. */
-	unmake(): boolean;
+	/** What was made as `id` taken out of the place again; false where it is in it still, with other changes after it. */
+	unmake(id: string): boolean;
+	/** And put in it again; false where it cannot be. */
+	remake(id: string): boolean;
+	/** The place's own steps, where they can be taken from here. */
+	place?: PlaceSteps;
 	/** The shapes came to rest: what follows their size does. */
 	settled(): void;
 	/** Made, or put away: the session is over. `drawn`: the view has the place without them already. */
@@ -473,8 +478,8 @@ export class ShapesSession {
 			keys: this.keys,
 			collide: s.collide,
 			carry: s.carry,
-			canUndo: s.canUndo,
-			canRedo: s.canRedo,
+			canUndo: s.canUndo || this.placeNext("undo") !== null,
+			canRedo: s.canRedo || this.placeNext("redo") !== null,
 			...this.sizeNow(),
 			follow: this.follow,
 			count,
@@ -2411,9 +2416,14 @@ export class ShapesSession {
 		if (this.hands.cancel()) return this.changed();
 		if (this.stepChain(which)) return;
 		this.ends();
-		const was = this.sculpture.shapes;
-		if (which === "undo" && this.sculpture.placed && !this.host.unmake())
+		if (this.stepPlace(which)) return;
+		const { host, sculpture } = this;
+		const was = sculpture.shapes;
+		const { placed, places } = sculpture;
+		if (which === "undo" && placed !== null && !host.unmake(placed))
 			return this.say("Your last shapes are in the place. Edit picks them up again.");
+		if (which === "redo" && places !== null && !host.remake(places))
+			return this.say("Nothing to redo", STEP_SAID);
 		if (!this.sculpture.step(which))
 			return this.say(which === "undo" ? "Nothing more to undo" : "Nothing to redo", STEP_SAID);
 		const now = this.sculpture.shapes;
@@ -2423,6 +2433,28 @@ export class ShapesSession {
 			which === "undo",
 		);
 		this.changed();
+	}
+
+	/** What `which` would do to the place itself, where that is nothing of what is made here. */
+	private placeNext(which: "undo" | "redo"): PlaceNext | null {
+		const { sculpture } = this;
+		const next = this.host.place?.next(which) ?? null;
+		if (!next || (next.by !== undefined && sculpture.puts.has(next.by))) return null;
+		// Models taken up are known by their rows, which a step back would move.
+		if (which === "undo" && sculpture.origins.size > 0) return null;
+		return next;
+	}
+	/** The place's step, where that was done, or undone, after the last one here. */
+	private stepPlace(which: "undo" | "redo"): boolean {
+		const next = this.placeNext(which);
+		if (!next || next.at < this.sculpture.steppedAt(which)) return false;
+		this.host.place?.step(which);
+		this.say(placeStepSaid(which, next), STEP_SAID);
+		return true;
+	}
+	/** The place has other steps than it had: Undo and Redo may have something to do, or nothing. */
+	placeStepped(): void {
+		this.tell();
 	}
 
 	/** What a step did, where it did it and in a few words: `gone` and `come` are the shapes it took and gave. */

@@ -12,8 +12,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { useTransport } from "../src/app/api.js";
 import { noteFollowed } from "../src/app/placeFollow.js";
 import { requestIsolate, setIsolator, takeIsolateAsked } from "../src/app/placeIsolate.js";
+import { EditorSide } from "../src/app/secondView/editorSide.js";
 import type { PlaceOutline } from "../src/core/rbx/browse.js";
 import { writeBinaryPlace } from "../src/core/rbx/serialize.js";
+import { tellViews } from "../src/extensions/placeEditor/app/second/tells.js";
 import type { GridLook } from "../src/extensions/placeEditor/app/viewport/alignGrid.js";
 import {
 	ViewportController,
@@ -176,6 +178,43 @@ async function editor() {
 		unsaved: async () => ((await session.handle("GET", "/place")) as { unsaved?: boolean }).unsaved,
 	};
 }
+
+describe("with a second view open", () => {
+	it("tells it nothing of what is alone: it goes on with the whole place, and its camera is away here until that is back", async () => {
+		const e = await editor();
+		const told: { topic?: string; data?: unknown }[] = [];
+		const wire = { onmessage: null as ((e: MessageEvent) => void) | null };
+		const side = new EditorSide(() =>
+			Object.assign(wire, {
+				postMessage: (message: object) => void told.push(message),
+				close: () => undefined,
+			}),
+		);
+		const eye = { pose: e.controller.cameraPose(), fov: 1, aspect: 1.5 };
+		side.open("/city");
+		const stop = tellViews(e.controller, side);
+		const look = { t: "look", view: "v", root: "/city", editor: null, eye };
+		wire.onmessage?.({ data: look } as MessageEvent);
+		await e.settle();
+		expect(side.watching().map(({ id }) => id)).toEqual(["v"]);
+
+		// The view's size, which the page has and a test has not.
+		const canvas = { clientWidth: 900, clientHeight: 600, width: 900, height: 600 };
+		Object.assign(e.inside, { canvas, els: { holder: {} } });
+		expect(e.controller.frameNow()).not.toBeNull();
+		e.controller.select([e.at("Rig")]);
+		told.length = 0;
+		e.controller.isolate();
+		await e.settle();
+		expect(e.controller.frameNow()).toBeNull();
+		expect(told.filter(({ topic }) => topic !== "eye")).toEqual([]);
+		e.controller.showWhole();
+		await e.settle();
+		expect(e.controller.frameNow()).not.toBeNull();
+		expect(told.filter(({ topic }) => topic !== "eye")).toEqual([]);
+		stop();
+	});
+});
 
 describe("into it and out again", () => {
 	it("gives the view what is picked, the neutral light and a grid, then the place as it was", async () => {

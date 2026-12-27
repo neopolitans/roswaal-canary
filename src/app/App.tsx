@@ -255,7 +255,8 @@ import { SettingsPanel } from "./SettingsPanel.jsx";
 import { type FileProblem, forgetDraft, type LiveResult, SourceView } from "./SourceView.jsx";
 import { type MapProblem, StatusPanel, type StatusPanelProps } from "./StatusPanel.jsx";
 import { SaveQueue } from "./saveQueue.js";
-import { openSecondView } from "./secondView/open.js";
+import { editorSide } from "./secondView/editorSide.js";
+import { becomeSecondView, openSecondView } from "./secondView/open.js";
 import { useSecondViews } from "./secondView/useSecondViews.js";
 import { settingsHere } from "./settingsHere.js";
 import type { SettingsAt } from "./settingsList.js";
@@ -2375,16 +2376,20 @@ export function App() {
 					danger: true,
 				})) === true,
 		);
-		installTakeOverQuestion(
-			async () =>
-				(await ask({
-					kind: "confirm",
-					title: "Open it in this tab?",
-					message:
-						"It is open in another tab, which saves nothing more once it is open here. A place changed there and not saved loses those changes.",
-					confirmLabel: "Open it here",
-				})) === true,
-		);
+		installTakeOverQuestion(async (root) => {
+			const choice = await ask({
+				kind: "choice",
+				title: "It is open in another tab",
+				message:
+					"Second View shows its place here, live, from another camera, and changes nothing. Take Over opens it here: the other tab saves nothing more, and a place changed there and not saved loses those changes.",
+				choices: [
+					{ value: "here", label: "Take Over" },
+					...(root ? [{ value: "look", label: "Second View", primary: true }] : []),
+				],
+			});
+			if (choice === "look" && root) becomeSecondView(root);
+			return choice === "here";
+		});
 		return () => {
 			installLeaveQuestion(null);
 			installTakeOverQuestion(null);
@@ -2516,6 +2521,7 @@ export function App() {
 				taken?: boolean;
 			};
 			if (taken) {
+				editorSide().leave();
 				void ask({
 					kind: "confirm",
 					title: "Open in another tab",

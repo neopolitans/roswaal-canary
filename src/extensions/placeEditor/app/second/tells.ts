@@ -1,5 +1,6 @@
 /** What the 3D view tells its second views, while there are any: what is picked, its sketch, and shapes not made yet. */
 
+import { sameItems } from "../../../../app/placeSelection.js";
 import type { EditorSide } from "../../../../app/secondView/editorSide.js";
 import type { PicksTold } from "../../../../app/secondView/messages.js";
 import { EMPTY_SKETCH } from "../../../../core/sketches/sketch.js";
@@ -38,7 +39,7 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 	const tellPicks = () => {
 		if (!side.looked) return;
 		const now = controller.picksNow();
-		if (!now || (now.items === picks?.items && now.stamp === picks.stamp)) return;
+		if (!now || (picks && now.stamp === picks.stamp && sameItems(now.items, picks.items))) return;
 		const none = now.items.length === 0 && picks?.items.length === 0;
 		picks = now;
 		if (!none) side.tell("picks", now);
@@ -61,6 +62,13 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 		side.tell("sketch", sketchTold(sketch.sketch, now.sketch, now.hidden, hand), true);
 		sketch = now;
 	});
+	// Images and meshes that came to the editor since a view asked for them.
+	let arrived = 0;
+	const tellAssets = paced(() => {
+		const now = controller.getState().assets?.arrived ?? 0;
+		if (now > arrived) side.tell("assets", now);
+		arrived = now;
+	}, 1000);
 	const shapes = new ShapesTeller();
 	const tellShapes = paced(() => {
 		if (!side.looked) return;
@@ -95,7 +103,10 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 		side.subscribe(() => {
 			if (!side.looked) wasAsked.sketch = wasAsked.shapes = false;
 		}),
-		controller.subscribe(tellPicks),
+		controller.subscribe(() => {
+			tellPicks();
+			if (side.looked && (controller.getState().assets?.arrived ?? 0) !== arrived) tellAssets();
+		}),
 		controller.onOver(() => {
 			tellSketch();
 			tellShapes();
@@ -107,5 +118,6 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 		side.tell("eye", null);
 		tellSketch.stop();
 		tellShapes.stop();
+		tellAssets.stop();
 	};
 }

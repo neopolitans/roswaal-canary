@@ -198,7 +198,7 @@ import { paintMoving, paintSteps } from "./paintTime.js";
 import { ParticleAuto } from "./particleAuto.js";
 import type { PencilFrame, PencilLook } from "./pencil.js";
 import { PencilGpu } from "./pencilGpu.js";
-import { linedDevice } from "./pipelineLine.js";
+import { linedDevice, secondLines } from "./pipelineLine.js";
 import { lightGridFor } from "./prepare.js";
 import {
 	type Probe,
@@ -6324,6 +6324,8 @@ export class WebGpuView implements ViewRenderer {
 	 * start (6 Dec 2026). Set before init.
 	 */
 	buildCatchAll = true;
+	/** It opens beside another window that is worked in, which comes first: see pipelineLine.ts. */
+	beside = false;
 
 	/** One of init's lit pipelines: described always, built only with buildCatchAll. */
 	private litPipeline(
@@ -6742,6 +6744,7 @@ export class WebGpuView implements ViewRenderer {
 		this.device = trackedDevice(gpu.device, this.memory, this.shaderLog);
 		// An Apple GPU's pipelines compiled one at a time, from wherever asked: see pipelineLine.ts.
 		if (/apple/i.test(this.gpuName)) this.device = linedDevice(this.device, WARM_PAUSE_MS);
+		else if (this.beside) this.device = linedDevice(this.device, 0, secondLines());
 		gpu.device.addEventListener("uncapturederror", this.onGpuError);
 		if (timed) {
 			const n = WebGpuView.STAMPS;

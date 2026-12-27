@@ -74,3 +74,8 @@
 		width: 44px;
 	}
 }
+
+/* Over the picture that is not ready yet, and the other camera in it. */
+.sv > .vp-cover {
+	z-index: 2;
+}

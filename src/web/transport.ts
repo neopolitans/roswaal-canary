@@ -160,7 +160,7 @@ export function workerTransport(worker: Worker): WorkerTransport {
 						reject,
 					);
 				} else if (payload.code === "open-elsewhere" && message.kind === "kept" && !message.here) {
-					void askToTakeOver().then(
+					void askToTakeOver(payload.root).then(
 						(yes) =>
 							yes
 								? call({ ...message, here: true }).then(resolve, reject)
@@ -247,9 +247,11 @@ export function workerTransport(worker: Worker): WorkerTransport {
 	window.addEventListener("pagehide", flush);
 
 	const lookedAt = (editor: string) =>
-		new Promise<void>((resolve) => {
+		new Promise<void>((resolve, reject) => {
 			const id = nextId++;
-			pending.set(id, () => resolve());
+			pending.set(id, ({ status }) =>
+				status === 200 ? resolve() : reject(new Error("It is open in another tab now.")),
+			);
 			worker.postMessage({ kind: "lookedAt", id, editor } satisfies ToWorker);
 		});
 

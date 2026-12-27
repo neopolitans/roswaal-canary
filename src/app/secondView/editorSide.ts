@@ -105,7 +105,11 @@ export class EditorSide {
 	}
 	/** This window is closed. */
 	close(): void {
+		this.leave();
 		this.shut = true;
+	}
+	/** Its project is another tab's now: its views look for that one, as the host here lets none of them in again. */
+	leave(): void {
 		if (this.looked) this.send({ t: "closed", editor: this.id });
 		this.viewers.clear();
 		this.changed();

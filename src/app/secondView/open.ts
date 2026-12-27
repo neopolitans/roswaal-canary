@@ -10,6 +10,12 @@ export function secondViewHref(root: string): string {
 	return `${pageHref("editor")}#${key ? `token=${key}&` : ""}${lookHash(root)}`;
 }
 
+/** This tab is a second view from here on: a page of its own, begun anew. */
+export function becomeSecondView(root: string): void {
+	history.replaceState(null, "", secondViewHref(root));
+	location.reload();
+}
+
 /**
  * Opens one. `noopener`, so that the browser may give it a process of its own:
  * on this window's it would draw on the same thread, and each would slow the

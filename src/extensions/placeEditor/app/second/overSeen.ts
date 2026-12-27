@@ -32,6 +32,7 @@ export function followOver(side: ViewSide, controller: ViewportController): () =
 		book.tell();
 	});
 
+	side.on("assets", () => controller.assetsAgain());
 	side.on<PicksTold>("picks", ({ stamp, items }) => controller.pickAllAt(stamp, items));
 
 	const shapes = new ShapesHearer();

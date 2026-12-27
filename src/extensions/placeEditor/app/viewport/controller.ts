@@ -985,6 +985,8 @@ export interface ViewportElements {
 	looksOnly?: boolean;
 }
 
+/** How long a second view rests between two things it makes as it opens, in milliseconds. */
+const REST_MS = 24;
 /** What a second view's keys do, beside flying. */
 const LOOKS: readonly OwnAction[] = ["focus", "fit", "stats"];
 
@@ -2376,7 +2378,7 @@ export class ViewportController {
 			let levels = this.looks.get(layer);
 			this.tally.want(key, !levels);
 			if (!levels) {
-				levels = loadLayer(layer);
+				levels = this.looksOnly ? this.inTurn(() => loadLayer(layer)) : loadLayer(layer);
 				this.looks.set(layer, levels);
 				// A failed fetch is tried again by the next place or tab.
 				levels.catch(() => this.looks.delete(layer));
@@ -2408,6 +2410,22 @@ export class ViewportController {
 			);
 		}
 	}
+
+	/**
+	 * What a second view makes as it opens, one thing after another and with a
+	 * rest between. All its materials' textures at once were 300 drawings for
+	 * the browser's one GPU thread, which the editor's frames wait for too: it
+	 * stood still for them, 0.08 s on a fast computer (27 Dec 2026).
+	 */
+	private inTurn<T>(make: () => Promise<T>): Promise<T> {
+		const made = this.turns.then(make);
+		this.turns = made.then(
+			() => new Promise((rested) => setTimeout(rested, REST_MS)),
+			() => undefined,
+		);
+		return made;
+	}
+	private turns: Promise<unknown> = Promise.resolve();
 
 	/** Textures go to the GPU a few a frame: see `trickle`. */
 	private uploads = trickle();
@@ -6330,7 +6348,8 @@ export class ViewportController {
 			gpu.compressImages = this.options.textureCompression !== "off";
 			// Settings' "Build every shader": off, a start builds only the lit
 			// pipelines for its own switches (see WebGpuView.buildCatchAll).
-			gpu.buildCatchAll = autoBuildWanted();
+			gpu.buildCatchAll = autoBuildWanted() && !this.looksOnly;
+			gpu.beside = this.looksOnly;
 			gpu.traceShaders = takeShaderTrace();
 			view = gpu;
 		}
@@ -7058,6 +7077,20 @@ export class ViewportController {
 		}
 		await this.viewSettled();
 		return true;
+	}
+
+	/**
+	 * Done once there is a picture of the place to see: the view is there and
+	 * has the shaders its first frame is drawn with, or after `most`
+	 * milliseconds, as a picture without some of it is better than none.
+	 */
+	async firstPicture(most = 12_000): Promise<void> {
+		const until = performance.now() + most;
+		while ((!this.view || this.starting) && !this.state.error && performance.now() < until)
+			await new Promise((r) => setTimeout(r, 30));
+		const late = new Promise((r) => setTimeout(r, Math.max(0, until - performance.now())));
+		await Promise.race([this.view?.pipelinesReady(), late]);
+		await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 	}
 
 	/** The camera where a station's pose puts it: at `eye`, looking at `at`. */

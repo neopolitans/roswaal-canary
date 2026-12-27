@@ -758,7 +758,10 @@
 .vp-other-orb > i {
 	width: calc(17px * var(--by, 1));
 	height: calc(17px * var(--by, 1));
-	background: radial-gradient(circle at 34% 30%, #fff 0 8%, var(--other) 40%, #6f42cf);
+	/* Plain colours: the browser compiles a shader of its own for a gradient the
+	   first time one is painted, and every window stands still for it, 0.3 s on
+	   a fast computer (27 Dec 2026). */
+	background: var(--other);
 	border: 1.5px solid #0c0f14;
 	border-radius: 50%;
 	transition: transform 0.12s;

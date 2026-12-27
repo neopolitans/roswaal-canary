@@ -34,6 +34,16 @@ export function SecondView({ side }: { side: ViewSide }) {
 	const [controller] = useState(() => new ViewportController(() => undefined));
 	const [problem, setProblem] = useState<string | null>(null);
 	const [file, setFile] = useState<string | null>(null);
+	/** There is a picture: until then it is said that it comes, and nothing half drawn is shown. */
+	const [seen, setSeen] = useState(false);
+	useEffect(() => {
+		if (!file) return;
+		let live = true;
+		void controller.firstPicture().then(() => live && setSeen(true));
+		return () => {
+			live = false;
+		};
+	}, [file, controller]);
 	const [scene, setScene] = useOwnSettings();
 	const holder = useRef<HTMLDivElement>(null);
 	const { error } = useViewport(controller);
@@ -94,7 +104,7 @@ export function SecondView({ side }: { side: ViewSide }) {
 		<div className={cx("viewport sv", rests && "sv--rests")}>
 			<div className="vp-holder" ref={holder} />
 			{shown && <p className="vp-problem">{shown}</p>}
-			{!file && !shown && (
+			{!seen && !shown && (
 				<div className="vp-cover" role="status">
 					<p>
 						{link.is === "with"
@@ -103,7 +113,7 @@ export function SecondView({ side }: { side: ViewSide }) {
 					</p>
 				</div>
 			)}
-			<Said alone={link.is === "alone"} drawn={file !== null} />
+			<Said alone={link.is === "alone"} drawn={seen} />
 			<Chrome controller={controller} full={full} bare={bare} onBare={() => setBare(!bare)}>
 				<RenderPanel
 					controller={controller}

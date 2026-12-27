@@ -341,7 +341,7 @@ const drawnDips = (f: Lined): number[] =>
 	f.pts.length < 2 ? [0] : stretches(f, tautLine(f)).map(([a, b]) => drawnDip(f, a, b));
 /** Whether `f` was made an older way, and would be seen to be another the newest way. */
 export const canUpdate = (f: Lined): boolean =>
-	isMadeOld(f) && Math.max(...drawnDips(madeNew(f))) > 0.005;
+	isMadeOld(f) && (f.type !== "path" || Math.max(...drawnDips(madeNew(f))) > 0.005);
 /** The stretch of a line that hangs which the place `at` of it is in. */
 const stretchAt = (f: Lined, line: readonly Vec[], at: number): [number, number] =>
 	stretches(f, line).find(([, to]) => at <= to) ?? [0, line.length - 1];

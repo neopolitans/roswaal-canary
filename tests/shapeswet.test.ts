@@ -165,12 +165,16 @@ describe("a brush of water", () => {
 
 	it("has every number of its kind among its settings, each within what a recipe takes", () => {
 		for (const { kind, s } of OWN_WATER.brushes) {
-			const { groups, ranges, curves } = WATER_LOOKS[kind];
-			const rows = Object.values(groups).flat();
+			const { groups, was, ranges, curves } = WATER_LOOKS[kind];
+			const rows = [groups, was ?? {}].flatMap((all) => Object.values(all).flat());
 			expect(new Set(rows.map(({ key }) => key))).toEqual(
-				new Set(Object.keys(ranges).filter((key) => key !== "thick")),
+				new Set([
+					...Object.keys(ranges).filter((key) => key !== "thick"),
+					...(kind === "wave" ? ["detail"] : []),
+				]),
 			);
 			for (const { key, min, max } of rows) {
+				if (key === "detail") continue;
 				expect(min, key).toBeGreaterThanOrEqual(ranges[key][0]);
 				expect(max, key).toBeLessThanOrEqual(ranges[key][1]);
 			}

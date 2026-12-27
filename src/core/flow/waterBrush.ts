@@ -8,6 +8,7 @@ import {
 	FALL_STYLE,
 	type FallStyle,
 	type FlowShape,
+	madeNew,
 	RIPPLES_STYLE,
 	type RipplesStyle,
 	readRecipe,
@@ -77,8 +78,21 @@ export const WAKE = "wake";
 export function waterShape({ kind, s, tags }: WaterBrush): FlowShape | undefined {
 	const sample = waterSample(kind, s) as object;
 	const way = [-14, -5, 5, 14].map((x, i) => ({ p: [x, 0, [3, -1, -1, 2][i]] }));
-	return readRecipe(kind === "ripples" && tags?.includes(WAKE) ? { ...sample, pts: way } : sample)
-		.shape;
+	const { shape } = readRecipe(
+		kind === "ripples" && tags?.includes(WAKE) ? { ...sample, pts: way } : sample,
+	);
+	return shape && madeNew(shape);
+}
+
+/** A wave as long as people draw them, of its height. */
+const USUAL = 6;
+/** Water made with `brush` by a stroke of usual length: to say how many pieces that is. */
+export function usualWater(brush: WaterBrush): FlowShape | undefined {
+	const f = waterShape(brush);
+	if (f?.type !== "wave") return f;
+	const high = Math.max(...(f.s.curves?.high ?? [{ v: f.s.high }]).map(({ v }) => v));
+	const long = (USUAL * high) / 32;
+	return { ...f, pts: f.pts.map(({ p }) => ({ p: [p[0] * long, p[1], p[2]] })) };
 }
 
 /** What each field of a style is called in a file. */
@@ -106,6 +120,7 @@ const FIELDS: { readonly [K in WaterKind]: readonly (readonly [string, keyof Wat
 			["lines", "lines"],
 			["drops", "drops"],
 			["vary", "vary"],
+			["detail", "detail"],
 		],
 		fall: [
 			["width", "width"],

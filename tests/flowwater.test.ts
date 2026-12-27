@@ -35,6 +35,7 @@ import {
 	cross,
 	dot,
 	length,
+	someBreaker,
 	someFall,
 	someSwell,
 	someWake,
@@ -58,6 +59,8 @@ const drops = tidy({
 const ALL: [string, FlowShape][] = [
 	["a wave", someWave(3)],
 	["a wave round something", someWave(6)],
+	["a wave as they are made now", someBreaker(3)],
+	["such a wave round something", someBreaker(6)],
 	["a fall from an edge", someFall(2)],
 	["a fall from a point", someFall(1)],
 	["ripples", drops],

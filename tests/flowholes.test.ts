@@ -18,6 +18,7 @@ import type {
 	WaveShape,
 } from "../src/core/flow/recipe.js";
 import { ringNet } from "../src/core/flow/rings.js";
+import { breakerNet } from "../src/core/flow/sea/breaker.js";
 import { shapePieces } from "../src/core/flow/shape.js";
 import { swellNet } from "../src/core/flow/swell.js";
 import { waveNet } from "../src/core/flow/waves.js";
@@ -31,6 +32,7 @@ import {
 	mix,
 	posed,
 	random,
+	someBreaker,
 	someFall,
 	someLoop,
 	somePath,
@@ -71,7 +73,7 @@ function facets(
 /** The surface a shape's pieces stand for, as triangles: the cloth between its rings, the ribbon along its line, or its water. */
 function surfaceOf(f: Closed): V[][] {
 	if (f.type === "wave") {
-		const { points, stations, across } = waveNet(f);
+		const { points, stations, across } = f.made === 2 ? breakerNet(f) : waveNet(f);
 		return facets(points, stations - 1, across - 1, across);
 	}
 	if (f.type === "fall") {
@@ -302,6 +304,16 @@ describe("water shows nothing through it", () => {
 		const found = nothing();
 		for (let seed = 0; seed < MANY; seed++) look(someWave(seed), seed, found);
 		closed(found);
+	});
+	it("in waves as they are made now, however finely they are cut", () => {
+		const found = nothing();
+		for (let seed = 0; seed < 60; seed++)
+			look(someBreaker(seed, { detail: (seed % 9) / 10 }), seed, found, 60);
+		// A piece may lie a hundredth of the wave's height beside its surface: a point there is in none, and nothing shows through.
+		expect(found.rays).toBeGreaterThan(3000);
+		expect(found.holes).toBe(0);
+		// Few enough pieces, and four corners off a plane are parted here the one way and there the other.
+		expect(found.pockets).toBeLessThan(5);
 	});
 	it("falling, but between strands that part", () => {
 		const found = nothing();

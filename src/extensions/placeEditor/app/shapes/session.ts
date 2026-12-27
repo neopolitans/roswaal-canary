@@ -24,12 +24,13 @@ import { type AnyBrush, NEW_BRUSH } from "../../../../core/flow/brushFile.js";
 import { drapePath, type Ground, groundOf, grounds } from "../../../../core/flow/drape.js";
 import { countPieces, withinMost } from "../../../../core/flow/most.js";
 import { type FlowPiece, PieceWriter } from "../../../../core/flow/pieces.js";
-import type {
-	FlowShape,
-	PathShape,
-	PathStyle,
-	Vec,
-	WaterShape,
+import {
+	type FlowShape,
+	hasDetail,
+	type PathShape,
+	type PathStyle,
+	type Vec,
+	type WaterShape,
 } from "../../../../core/flow/recipe.js";
 import { drawnOver } from "../../../../core/flow/redraw.js";
 import { shapeFoot, writeShape } from "../../../../core/flow/shape.js";
@@ -2648,6 +2649,25 @@ export class ShapesSession {
 			this.brushes.change((brush) => ({ ...brush, s }) as AnyBrush);
 		}
 		this.changed();
+	}
+
+	/** How finely the water picked is cut, or with `all` every one there is that has that: a change under way. */
+	detail(detail: number, all: boolean): void {
+		const { sculpture } = this;
+		if (!all || !sculpture.picked)
+			return this.restyle((was) => ({ ...was, s: { ...was.s, detail } }) as Dyed);
+		if (this.making) return;
+		sculpture.shapes.forEach((f, i) => {
+			if (hasDetail(f)) sculpture.put({ ...f, s: { ...f.s, detail } }, i);
+		});
+		this.changed();
+	}
+	/** Pieces of every shape whose detail can be set. */
+	detailed(): number {
+		return this.built.reduce(
+			(n, { shape, pieces }) => n + (hasDetail(shape) ? pieces.wanted : 0),
+			0,
+		);
 	}
 
 	/** Whether what lies on a shape goes along as that is changed. */

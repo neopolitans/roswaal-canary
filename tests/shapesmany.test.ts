@@ -21,6 +21,7 @@ import {
 	ShapesSession,
 } from "../src/extensions/placeEditor/app/shapes/session.js";
 import {
+	someBreaker,
 	someFall,
 	someLoop,
 	somePath,
@@ -47,6 +48,7 @@ describe("a shape that would be more than one is made of", () => {
 		["a loop", larger(someLoop(4, { ...dense, locks: 12, wavy: true }), 30)],
 		["rings", someRings(5, { sides: 64, rows: 128, turn: 900 })],
 		["a wave", someWave(6, { piece: 0.2, rows: 24, claws: 80, drops: 100, lines: 6 })],
+		["a wave as they are made now", someBreaker(6, { detail: 1, claws: 80, drops: 100, high: 30 })],
 		["a fall", someFall(7, { strands: 24, rows: 60, splash: 80, ripples: 8 })],
 		["ripples", tidy({ ...wake, s: { ...wake.s, piece: 0.2, rings: 24, gap: 20 } })],
 		["a swell", someSwell(8, { piece: 0.2 })],

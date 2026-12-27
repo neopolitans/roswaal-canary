@@ -34,6 +34,7 @@ import type {
 	WaveShape,
 } from "./recipe.js";
 import { ringNet } from "./rings.js";
+import { breakerNet } from "./sea/breaker.js";
 import { writeShape } from "./shape.js";
 import { swellNet } from "./swell.js";
 import { into, outOf, shapeAxes } from "./transform.js";
@@ -237,7 +238,8 @@ const evenly = (rows: number) => {
 };
 
 function waveSheet(f: WaveShape): Sheet[] {
-	const { points, stations, across, closed, shares, places } = waveNet(f);
+	const { points, stations, across, closed, shares, places } =
+		(f.made ?? 1) > 1 ? breakerNet(f) : waveNet(f);
 	if (stations < 2) return [];
 	const [rows, cols] = [stations - 1, across - 1];
 	return [

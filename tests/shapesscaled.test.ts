@@ -12,6 +12,7 @@ import type { CFrameValue, RbxInstance } from "../src/core/rbx/dom.js";
 import { composeFrame } from "../src/core/rbx/frames.js";
 import { type FlowMade, flowModel, readFlow } from "../src/core/rbx/instanceFlow.js";
 import {
+	someBreaker,
 	someFall,
 	someLoop,
 	somePath,
@@ -86,6 +87,7 @@ const SHAPES: [string, FlowShape][] = [
 	["fall 3", someFall(3)],
 	["swell", someSwell(0)],
 	["wave", someWave(1)],
+	["wave as they are made now", someBreaker(1)],
 	["wake", someWake()],
 ];
 

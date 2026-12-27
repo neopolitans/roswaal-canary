@@ -12,6 +12,7 @@ import {
 	type FallShape,
 	type FallStyle,
 	type FlowShape,
+	madeNew,
 	OUTLINE_KINDS,
 	type Outline,
 	type PathPoint,
@@ -335,6 +336,10 @@ export function someWave(seed: number, style: Partial<WaveStyle> = {}): WaveShap
 		},
 	});
 }
+
+/** The same made the way waves are now. */
+export const someBreaker = (seed: number, style: Partial<WaveStyle> = {}): WaveShape =>
+	tidy(madeNew(someWave(seed, style)));
 
 /** Water going over an edge, or from a point. */
 export function someFall(seed: number, style: Partial<FallStyle> = {}): FallShape {

@@ -33,6 +33,7 @@ import { changeInstances, type InstanceChange } from "../src/core/rbx/instances.
 import { readModel, writeModel } from "../src/core/rbx/model.js";
 import { encodeRaw } from "../src/core/rbx/rawValue.js";
 import {
+	someBreaker,
 	someFall,
 	someLoop,
 	somePath,
@@ -156,6 +157,7 @@ const SHAPES: [string, FlowShape][] = [
 	["a rope tied round, of three strands", placed(someLoop(7, { shape: "round", strands: 3 }))],
 	["beads", fitted(tidy(someLoop(2, { shape: "bead", locks: 1 })))],
 	["fins", placed(somePath(3, { shape: "fin" }))],
+	["a wave as they are made now", placed(someBreaker(5, { detail: 0.7 }))],
 	["a wave, seen through", placed(someWave(4, { transparency: 0.35 }))],
 	["a fall and where it lands", placed(someFall(5))],
 	["a wake", placed(someWake())],

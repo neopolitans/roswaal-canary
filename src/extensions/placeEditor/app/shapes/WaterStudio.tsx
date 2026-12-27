@@ -8,14 +8,15 @@ import { ColourSwatches } from "../../../../app/ColourSwatches.jsx";
 import { hexOfRgb, rgbOfHexText } from "../../../../app/colourMath.js";
 import { cx } from "../../../../app/cx.js";
 import { GradientEditor } from "../../../../app/GradientEditor.jsx";
-import type { WaterShape } from "../../../../core/flow/recipe.js";
+import { WAYS, type WaterShape } from "../../../../core/flow/recipe.js";
 import type { ColorKeypoint } from "../../../../core/rbx/dom.js";
 import { BrushName, Choice, Keep, Strip } from "./BrushStudio.jsx";
+import { DetailRow } from "./DetailRow.jsx";
 import { SettingRow } from "./SettingRow.jsx";
 import { Collisions, CurveRow } from "./ShapesPanel.jsx";
 import type { ShapesSession, ShapesState } from "./session.js";
 import { colourKeys, colourStops, type Dyed, type NumberRow, withColours } from "./settings.js";
-import { WATER_LOOKS } from "./water.js";
+import { DETAIL_ROW, OVERS, overOf, WATER_LOOKS } from "./water.js";
 
 const COLOUR = "Colour";
 const CLEAR: NumberRow = {
@@ -44,7 +45,8 @@ export function WaterStudio({
 	f: WaterShape;
 }) {
 	const [chosen, setGroup] = useState(lastGroup);
-	const { groups, ranges } = WATER_LOOKS[f.type];
+	const { groups: now, was: before, ranges } = WATER_LOOKS[f.type];
+	const groups = before && (f.made ?? 1) < WAYS[f.type] ? before : now;
 	const names = [...Object.keys(groups), COLOUR];
 	const group = names.includes(chosen) ? chosen : names[0];
 	const { brush } = state;
@@ -55,6 +57,8 @@ export function WaterStudio({
 	const style = f.s as unknown as Record<string, number>;
 
 	const number = (row: NumberRow): ReactNode => {
+		if (row === DETAIL_ROW)
+			return <DetailRow key="detail" session={session} state={state} line={line} brush={brush} />;
 		const { key, curve, idle: _, ...look } = row;
 		const setting = (
 			<SettingRow
@@ -121,6 +125,17 @@ export function WaterStudio({
 				))}
 			</div>
 			<div className="shapes-panel shapes-body">
+				{group === "Shape" && f.type === "wave" && !f.s.curves?.curl && (
+					<Choice
+						label="What kind of wave it is"
+						all={OVERS.map(([name]) => [name, name] as const)}
+						now={overOf(f.s.curl)}
+						onPick={(name) => {
+							change({ curl: OVERS.find(([one]) => one === name)?.[1] });
+							end();
+						}}
+					/>
+				)}
 				{group === "Shape" && f.type === "wave" && (
 					<Choice
 						label="The side it breaks to"

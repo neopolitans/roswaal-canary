@@ -1,6 +1,7 @@
 /** Brushes that make water itself, waves, falls, ripples and swell: `waterBrush.ts` says what each is. */
 
 import type { BrushSet } from "../brushFile.js";
+import { CURLS_OVER } from "../sea/breaker.js";
 import { WAKE, WATER_STYLES, type WaterBrush, type WaterKind } from "../waterBrush.js";
 
 type StyleOf<K extends WaterKind> = (typeof WATER_STYLES)[K];
@@ -44,6 +45,9 @@ export const OWN_WATER: Omit<BrushSet, "brushes"> & { brushes: WaterBrush[] } = 
 				lip: 1.3,
 				piece: 2.3,
 				rows: 10,
+				thick: 0.1,
+				foamAt: 0.88,
+				detail: 0.25,
 				claws: 22,
 				claw: 5.6,
 				hook: 95,
@@ -79,11 +83,32 @@ export const OWN_WATER: Omit<BrushSet, "brushes"> & { brushes: WaterBrush[] } = 
 			},
 			"Draw along where its crest stands",
 		),
-		water("wave", "wave", "Wave", "ocean surf breaking", {}, "Draw along where its crest stands"),
+		water(
+			"wave",
+			"wave",
+			"Wave",
+			"ocean surf breaking",
+			{
+				curl: CURLS_OVER,
+				claw: 4.3,
+				drops: 12,
+				thick: 0.1,
+				foam: "#f0f7f5",
+				colours: [
+					{ t: 0, c: "#123647" },
+					{ t: 0.25, c: "#1f566a" },
+					{ t: 0.5, c: "#3a8593" },
+					{ t: 0.75, c: "#74b9bd" },
+					{ t: 1, c: "#a9dad6" },
+				],
+			},
+			"Draw along where its crest stands",
+		),
 		water("wave", "surf", "Surf", "ocean beach shore low", {
 			high: 3,
 			base: 5,
 			lip: 0.6,
+			thick: 0.1,
 			curl: 140,
 			claws: 0,
 			drops: 0,

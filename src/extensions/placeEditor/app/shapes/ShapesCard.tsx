@@ -16,9 +16,15 @@ import {
 } from "react";
 import { cx } from "../../../../app/cx.js";
 import { Icon } from "../../../../app/icons.jsx";
-import { madeNew, type OutlineKind, type RingsShape } from "../../../../core/flow/recipe.js";
+import {
+	hasDetail,
+	madeNew,
+	type OutlineKind,
+	type RingsShape,
+} from "../../../../core/flow/recipe.js";
 import { gizmoCss, shownGizmos } from "../../gizmoColours.js";
 import { PHONE } from "./alone.jsx";
+import { DetailRow } from "./DetailRow.jsx";
 import {
 	DOTS_MOST,
 	dotsInside,
@@ -32,6 +38,7 @@ import {
 	areSharp,
 	canUpdate,
 	dotAdded,
+	isLined,
 	joined,
 	levelOf,
 	numbersOf,
@@ -199,6 +206,9 @@ export function PickedBody({
 					<NumberBox key={number.label} number={number} session={session} />
 				))}
 			</div>
+			{hasDetail(f) && at.dots.length + at.parts.length === 0 && (
+				<DetailRow session={session} state={state} line={f} brush={state.brush} />
+			)}
 			{children}
 			{state.shapes.length > 1 && (
 				<label className="shapes-tick" title="What lies on this shape goes along as it is changed">
@@ -362,7 +372,7 @@ function Acts({ session, state }: { session: ShapesSession; state: ShapesState }
 			] as const),
 		f.type === "rings" && level !== "dot" && (["Add ring", () => session.addRing()] as const),
 		whole &&
-			f.type === "path" &&
+			isLined(f) &&
 			canUpdate(f) &&
 			([
 				"Update",
@@ -371,7 +381,9 @@ function Acts({ session, state }: { session: ShapesSession; state: ShapesState }
 					session.settle();
 				},
 				false,
-				"Drawn before now. It then hangs as it was drawn",
+				f.type === "wave"
+					? "Made before now. It then has a smooth surface, and Detail"
+					: "Drawn before now. It then hangs as it was drawn",
 			] as const),
 		whole && (["Duplicate", () => session.duplicate()] as const),
 		whole && (["Mirror", () => session.mirror()] as const),

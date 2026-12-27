@@ -8,7 +8,15 @@
  */
 
 import { PieceWriter } from "./pieces.js";
-import { type FlowShape, type PathShape, RINGS_RANGES, readRecipe, WAVE_STYLE } from "./recipe.js";
+import {
+	DETAIL,
+	type FlowShape,
+	hasDetail,
+	type PathShape,
+	RINGS_RANGES,
+	readRecipe,
+	WAVE_STYLE,
+} from "./recipe.js";
 import { writeShape } from "./shape.js";
 
 export const SHAPE_MOST = 4000;
@@ -55,7 +63,10 @@ function coarser(f: FlowShape, by: number): FlowShape {
 			};
 		}
 		case "wave": {
-			const { piece, rows, claws, drops, lines } = f.s;
+			const { piece, rows, claws, drops, lines, detail = DETAIL } = f.s;
+			// The same wave cut less finely, and only then one with less foam.
+			if (hasDetail(f) && detail > 0)
+				return { ...f, s: { ...f.s, detail: Math.max(0, detail - 0.1 * Math.max(1, by - 1)) } };
 			const least = Math.min(rows, WAVE_STYLE.rows);
 			return {
 				...f,

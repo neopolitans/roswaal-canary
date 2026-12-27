@@ -24,6 +24,7 @@ import { recipeOf } from "../src/core/rbx/flowMark.js";
 import { flowModel, readFlow } from "../src/core/rbx/instanceFlow.js";
 import {
 	posed,
+	someBreaker,
 	someFall,
 	someLoop,
 	somePath,
@@ -46,6 +47,7 @@ vi.setConfig({ testTimeout: 60_000 });
 const KEPT: Readonly<Record<string, string>> = {
 	"r0-for-studio.json": "7eacc4ffc2ff063d",
 	"r1-1.1.0-drawn-hanging.json": "b502b2cff3b077f1",
+	"r1-1.1.0-waves.json": "4c1cb773e84824f3",
 	"r1-1.1.0.json": "9477ad653284c483",
 	"r1-for-studio.json": "89794b096acde180",
 };
@@ -64,6 +66,7 @@ const samples = (): [string, FlowShape][] => [
 		[`Loop ${i}`, someLoop(i)],
 		[`Rings ${i}`, posed(varied(someRings(i), i), i)],
 		[`Wave ${i}`, someWave(i)],
+		[`Wave with detail ${i}`, someBreaker(i + 3, { detail: i / 4 })],
 		[`Falls ${i}`, someFall(i)],
 		[`Water ${i}`, someSwell(i)],
 	]),

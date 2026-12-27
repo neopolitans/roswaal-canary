@@ -84,6 +84,7 @@ import {
 	showTab,
 } from "./panels.js";
 import { trackPointer } from "./pointer.js";
+import { roomChanged } from "./room.js";
 
 export interface WorkspaceProps {
 	layout: Layout;
@@ -240,6 +241,8 @@ export function Workspace({
 	onCollapse,
 }: WorkspaceProps) {
 	const surface = useRef<HTMLDivElement>(null);
+	// Drawn anew, a panel may have come, gone, folded or moved: what stands between them asks again.
+	useLayoutEffect(roomChanged);
 	// A card being dragged: the frame it would take as a window. See `floatFrame`.
 	const floatSize = useRef<{ head: PanelId; frame: PanelFrame } | null>(null);
 	// The centre, which a window's coordinates are measured from.

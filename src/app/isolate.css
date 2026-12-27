@@ -4,15 +4,15 @@
 .vp-isolate {
 	position: absolute;
 	top: calc(var(--chrome-top) + env(safe-area-inset-top, 0px));
-	left: 50%;
+	/* Between a panel and the View chip: barRoom.ts. */
+	left: calc(50% + var(--top-shift, 0px));
 	transform: translateX(-50%);
 	z-index: 4;
 	display: grid;
 	justify-items: center;
 	gap: 6px;
 	width: max-content;
-	/* Clear of the View chip, and the same on the other side. */
-	max-width: calc(100% - 132px);
+	max-width: var(--top-free, calc(100% - 132px));
 	pointer-events: none;
 	--vp-row: 36px;
 }

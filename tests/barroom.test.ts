@@ -1,7 +1,10 @@
 /** Where the 3D view's bar stands between the panels (`barRoom.ts`). */
 
 import { describe, expect, it } from "vitest";
-import { barShift, sideTaken } from "../src/extensions/placeEditor/app/barRoom.js";
+import { barShift } from "../src/extensions/placeEditor/app/barRoom.js";
+
+/** How much of a side a panel of `size` takes, with the gaps beside it. */
+const sideTaken = (size: number): number => (size > 0 ? size + 20 : 10);
 
 describe("the bar between the panels", () => {
 	it("is in the middle of the view while that is clear of both", () => {
@@ -27,6 +30,13 @@ describe("the bar between the panels", () => {
 						expect(middle - wide / 2).toBeGreaterThanOrEqual(l);
 						expect(middle + wide / 2).toBeLessThanOrEqual(view - r);
 					}
+	});
+
+	it("stays where it was for a few pixels, while that is clear", () => {
+		expect(barShift(680, 1280, 280, 310, -18)).toBe(-18);
+		expect(barShift(680, 1280, 280, 310, -25)).toBe(-10);
+		expect(barShift(600, 1500, 10, 10, -10)).toBe(-10);
+		expect(barShift(600, 1500, 10, 10, -40)).toBe(0);
 	});
 
 	it("is in the middle of what there is where nothing fits", () => {

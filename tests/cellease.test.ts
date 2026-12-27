@@ -168,12 +168,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			107680,
-			"4a804cf52d81c5f62abddf6f0ebe7b0b0d015675aa0644af1e6abe3b292fb54f",
+			108207,
+			"8dc7898d7042758e77ed5edc093bde5d74960136b4bcac354e6fa16c9183c5fc",
 		]);
 		expect(hash(true)).toEqual([
-			107696,
-			"c237289c7ba23aa24a8c16141734ede82ee70e55aeca521b493d3682472e9021",
+			108223,
+			"9a0b0ae9e48c8e48d719b01b6e8c98569f0fcaef7f09e1e7c561011d75d0066e",
 		]);
 	});
 });

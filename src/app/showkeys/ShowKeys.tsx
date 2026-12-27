@@ -116,7 +116,7 @@ function KeysRow({ always, side, watchRef }: KeysRowProps) {
 
 	useEffect(() => {
 		const watch = listen({
-			always: () => alwaysNow.current || (mainSurface()?.stays?.() ?? false),
+			always: (hand) => alwaysNow.current || (mainSurface()?.stays?.(hand) ?? false),
 			show: setView,
 			moved: setMoved,
 			row,
@@ -271,7 +271,7 @@ function settle(el: HTMLElement, side: "left" | "right", was: Placed | null): Pl
 
 /** The page's events to a `KeysWatch`, until `stop`. */
 function listen(to: {
-	always: () => boolean;
+	always: (hand: Hand) => boolean;
 	show: (view: KeysView | null) => void;
 	moved: (at: number) => void;
 	row: { current: HTMLElement | null };

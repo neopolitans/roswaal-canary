@@ -387,7 +387,7 @@ export function NextViewportBar({
 	const away = mode !== null;
 	useLayoutEffect(() => {
 		// A finger has no keys to be told of.
-		controller.saysKeys(away && !coarse);
+		controller.saysKeys(!coarse);
 		// The row is as wide as a small window: the panels at the sides stop above it (shapes.css).
 		document.documentElement.toggleAttribute("data-view-mode", away);
 		return () => {

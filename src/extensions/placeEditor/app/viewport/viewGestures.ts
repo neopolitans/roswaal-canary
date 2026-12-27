@@ -200,11 +200,15 @@ export function viewGestures(where: ViewWhere, ask: Ask): Gesture[] {
 	const move = [...middle, ...main, ...second].filter((g) => g.say === DRAGS.pan);
 	const looks = second.filter((g) => g.say === DRAGS.look);
 	const orbits = main.filter((g) => g.say === DRAGS.orbit);
-	const boxes = main.filter((g) => g.say !== DRAGS.orbit && g.say !== DRAGS.pan);
+	const nears = main.filter((g) => g.say === DRAGS.zoom);
+	const boxes = main.filter((g) => ![DRAGS.orbit, DRAGS.pan, DRAGS.zoom].includes(g.say));
 	const zooms = second.filter((g) => g.say === DRAGS.zoom).map((g) => ({ ...g, quiet: true }));
 	const held = heldGestures(ask, { turn: "Orbit", move: "Move the view", zoom: "Zoom" });
 	const camera = [
-		...(hand === "mouse" ? [...looks, ...move, ...orbits] : [...move, ...orbits, ...looks]),
+		// A hand with no wheel looks for the zoom first of all.
+		...(hand === "mouse"
+			? [...looks, ...move, ...orbits, ...nears]
+			: [...nears, ...move, ...orbits, ...looks]),
 		...held,
 		...zooms,
 	];

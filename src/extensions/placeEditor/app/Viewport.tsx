@@ -336,9 +336,12 @@ export function Viewport({
 				main: true,
 				subscribe: controller.subscribe,
 				doing: () => controller.keysNow().dragging !== null,
-				stays: () => {
-					const { shaping, sketching } = controller.getState();
-					return controller.keysSaid && !(shaping ?? sketching)?.getState().bare;
+				stays: (hand) => {
+					const { shaping, sketching, profiling } = controller.getState();
+					const mode = shaping ?? sketching;
+					// In Build a pen's, which has no wheel; a mouse is told while a key is held.
+					if (!mode && hand !== "pen") return false;
+					return controller.keysSaid && !(mode?.getState().bare ?? profiling !== null);
 				},
 				gestures: (ask) => {
 					const { shaping, sketching } = controller.getState();

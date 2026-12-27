@@ -1,8 +1,11 @@
 /**
- * Which of several undo histories was added to last. The place has one, a
- * sketch another and what is sculpted a third; while a hand is in one of the
- * last two, Undo takes back what was done last and Redo brings back what was
- * undone last, whichever of them it was.
+ * One line of steps, kept in several histories: the place has one, a sketch
+ * of it another and what is sculpted in it a third. While a hand is in one of
+ * the last two, Undo takes back what was done last and Redo brings back what
+ * was undone last, whichever of them it was. And as in any one history,
+ * **new work leaves nothing to redo**, in any of them: what was undone before
+ * a stroke belongs to a place there is no more (the author's redo brought a
+ * drag back that was undone long before, 27 Dec 2026).
  */
 
 let clock = 0;
@@ -11,10 +14,41 @@ const steps = new WeakMap<object, number>();
 /** Now, later than all before it. */
 export const stepTime = (): number => ++clock;
 
-/** `step` goes onto a stack, done or undone just now. */
-export function stepped<T extends object>(step: T): T {
-	steps.set(step, stepTime());
+/** `step` goes onto a stack, done or undone just now, or as it was asked for `at`. */
+export function stepped<T extends object>(step: T, at = stepTime()): T {
+	steps.set(step, at);
 	return step;
+}
+
+/** The histories of one place. */
+export class StepLine {
+	/** When something new was last done. */
+	worked = 0;
+	private readonly holders = new Set<(work: number) => void>();
+
+	/** A history is on this line: `empty` lets go of all it would redo that was undone before `work`. */
+	hold(empty: (work: number) => void): void {
+		this.holders.add(empty);
+	}
+	/** Something new was done, or asked for `at`, in whichever of them: not a step back, nor one on again. */
+	work(at = stepTime()): void {
+		this.worked = Math.max(this.worked, at);
+		for (const empty of [...this.holders]) empty(at);
+	}
+}
+/** What of `redo` was undone after `work`. */
+export const undoneSince = <T extends object>(redo: readonly T[], work: number): T[] =>
+	redo.filter((step) => steppedAt(step) > work);
+
+const lines = new Map<string, StepLine>();
+/** That of a place, by the key its own history has (`placeKey`). */
+export function lineOf(place: string): StepLine {
+	let line = lines.get(place);
+	if (!line) {
+		line = new StepLine();
+		lines.set(place, line);
+	}
+	return line;
 }
 
 /** `step` has the place that `was` had: the same one, written another way. */

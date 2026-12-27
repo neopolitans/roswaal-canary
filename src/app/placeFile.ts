@@ -22,7 +22,10 @@ export const modelOf = (file: string | null | undefined): string | null =>
 
 /** What `file`'s history and queue go by: the project, for its place, and the project and the file for a model. */
 export function placeKey(file: string | null | undefined): string {
-	const root = api.projectRoot() ?? "";
+	return placeKeyIn(api.projectRoot() ?? "", file);
+}
+/** The same in the project `root`, whichever is open. */
+export function placeKeyIn(root: string, file: string | null | undefined): string {
 	const model = modelOf(file);
 	return model === null ? root : `${root}\0${model}`;
 }

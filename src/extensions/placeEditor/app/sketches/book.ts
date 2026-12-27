@@ -16,7 +16,15 @@
 
 import { holdsMemory } from "../../../../app/heldMemory.js";
 import { IS_STATIC_HOST } from "../../../../app/pages.js";
-import { insteadOf, stepped, steppedAt } from "../../../../app/stepOrder.js";
+import { placeKeyIn } from "../../../../app/placeFile.js";
+import {
+	insteadOf,
+	lineOf,
+	StepLine,
+	stepped,
+	steppedAt,
+	undoneSince,
+} from "../../../../app/stepOrder.js";
 import {
 	drawnOn,
 	type LayerSet,
@@ -113,7 +121,15 @@ export class SketchBook {
 	constructor(
 		private readonly keeping: BookKeeping,
 		private readonly near: BookNear = NOWHERE,
+		/** The steps of the place it is of, among which its own are. */
+		private readonly line = new StepLine(),
 	) {
+		line.hold((work) => {
+			const redos = undoneSince(this.redos, work);
+			if (redos.length === this.redos.length) return;
+			this.redos = redos;
+			this.tell();
+		});
 		void this.open();
 	}
 
@@ -235,6 +251,7 @@ export class SketchBook {
 		if (this.undos.length > STEPS) this.undos.shift();
 		this.redos = [];
 		this.last = { sketch: this.sketch, page: this.page };
+		this.line.work();
 		this.soon();
 	}
 	/** It is of the last step still: a change of mind right after it. */
@@ -437,12 +454,13 @@ export function bookOf(
 	let book = books.get(key);
 	if (!book) {
 		const name = `roswaal.sketches.of:${key}`;
-		book = new SketchBook(keeping(root, file), {
+		const near: BookNear = {
 			get: () => getKept(name),
 			put: (text) => putKept(name, text),
 			alone: IS_STATIC_HOST,
 			...told,
-		});
+		};
+		book = new SketchBook(keeping(root, file), near, lineOf(placeKeyIn(root, file)));
 		books.set(key, book);
 	}
 	return book;

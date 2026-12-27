@@ -186,6 +186,7 @@ import {
 	sendInstances,
 	setHistory,
 	setPlaceStepper,
+	setWorked,
 	undoKey,
 } from "./placeHistory.js";
 import { requestIsolate } from "./placeIsolate.js";
@@ -354,7 +355,7 @@ const historyKey = () => placeKey(null);
 
 /** A change written here, at `stamp`, with what undoes it or nothing to. */
 function remember(step: PlaceStep | null, stamp: string): void {
-	setHistory(historyKey(), recorded(historyOf(historyKey()), step, stamp));
+	setWorked(historyKey(), recorded(historyOf(historyKey()), step, stamp));
 }
 
 /**
@@ -375,7 +376,7 @@ export function viewerWrote(stamp: string): void {
 export function rememberRemoval(steps: readonly (PlaceStep | null)[], stamp: string): void {
 	writtenStamps.add(stamp);
 	treeChanges.add(stamp);
-	setHistory(historyKey(), recordedEach(historyOf(historyKey()), steps, stamp));
+	setWorked(historyKey(), recordedEach(historyOf(historyKey()), steps, stamp));
 }
 
 /**

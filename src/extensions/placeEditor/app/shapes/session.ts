@@ -2141,7 +2141,8 @@ export class ShapesSession {
 			else asking ??= { row, name, changes: back.changes, shape: back.shape };
 		});
 		this.asking = asking;
-		sculpture.commit();
+		// Nothing is done to them by that.
+		sculpture.commit(false);
 		this.changed();
 		this.tell();
 	}

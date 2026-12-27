@@ -9,7 +9,7 @@
  */
 
 import { type Inline, isPageLink, parseInline } from "./markup.js";
-import { currentSlug } from "./moved.js";
+import { currentSlug, leftFor } from "./moved.js";
 
 export function escapeHtml(text: string): string {
 	// Text from a pack or a graph is typed as a string, not checked as one:
@@ -45,12 +45,16 @@ export function inlineHtml(text: string, pageHref: (slug: string) => string): st
 			}
 			case "em":
 				return `<em>${body}</em>`;
-			case "link":
+			case "link": {
 				// Another page of these docs is a file beside this one; written
 				// as its bare slug, it resolved to an address that did not exist.
-				return isPageLink(run.href)
-					? `<a href="${escapeHtml(pageHref(run.href))}" data-doc-slug="${escapeHtml(currentSlug(run.href))}">${body}</a>`
-					: `<a href="${escapeHtml(run.href)}" rel="noreferrer noopener">${body}</a>`;
+				// One that left them (`leftFor`) is a link out, where `pageHref` says so.
+				const page = isPageLink(run.href);
+				const to = page ? pageHref(run.href) : run.href;
+				return page && to !== leftFor(run.href)
+					? `<a href="${escapeHtml(to)}" data-doc-slug="${escapeHtml(currentSlug(run.href))}">${body}</a>`
+					: `<a href="${escapeHtml(to)}" rel="noreferrer noopener">${body}</a>`;
+			}
 		}
 	};
 	return parseInline(text)

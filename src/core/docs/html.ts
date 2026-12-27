@@ -27,7 +27,7 @@ import { layoutHtml, listedRegions } from "./layouts.js";
 import { FEEDBACK_REPOSITORY, SOURCE_REPOSITORY } from "./links.js";
 import { mapFigure, mapFigureHtml, walkMapHtml } from "./mapFigure.js";
 import { allKeyed, rowKeyed } from "./markup.js";
-import { MOVED_PAGES } from "./moved.js";
+import { LEFT_PAGES, leftFor, MOVED_PAGES } from "./moved.js";
 import { nodeCodeHtml } from "./nodeCode.js";
 import { noteHeadHtml } from "./notes.js";
 import { graphSvg, type PreviewOptions, previewSvg } from "./preview.js";
@@ -162,7 +162,7 @@ export type Up = string | ((slug: string) => string);
 
 /** A page's address, from the page being written. */
 function linkTo(up: Up, slug: string): string {
-	return typeof up === "function" ? up(slug) : up + pagePath(slug);
+	return typeof up === "function" ? up(slug) : (leftFor(slug) ?? up + pagePath(slug));
 }
 
 /** `up` climbs from the page being written to the site root, for page links. */
@@ -1044,8 +1044,11 @@ export function renderSite(site: DocSite, options: RenderOptions): RenderedFile[
 	}));
 
 	// A page at each old address, sending the reader to where its content is now.
-	for (const [old, now] of Object.entries(MOVED_PAGES)) {
-		const target = pagePath(now);
+	const forwards = [
+		...Object.entries(MOVED_PAGES).map(([old, now]) => [old, pagePath(now)]),
+		...Object.entries(LEFT_PAGES),
+	];
+	for (const [old, target] of forwards) {
 		// The old address itself: pagePath would follow the move, and write this
 		// over the page it points at.
 		files.push({

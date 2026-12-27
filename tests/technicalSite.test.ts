@@ -10,7 +10,9 @@ import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { GROUPS } from "../src/core/docs/site.js";
+import { inlineHtml, pagePath } from "../src/core/docs/inlineHtml.js";
+import { LEFT_PAGES, leftFor } from "../src/core/docs/moved.js";
+import { allPages, buildSite, GROUPS } from "../src/core/docs/site.js";
 import { technicalSections } from "../src/core/docs/technical/index.js";
 import { linkedSources } from "../src/core/docs/technical/source.js";
 import { SPEC_DRAFT } from "../src/core/docs/technical/spec.js";
@@ -71,6 +73,29 @@ const SPEC_PAGES = [
 	"process/",
 	"requirements/",
 ];
+
+describe("the specification, out of the docs", () => {
+	const docs = allPages(buildSite(registry, new Set()));
+
+	it("is on Roswaal Technical alone, and each page's old address leads to it there", () => {
+		const where = technicalPaths(sections);
+		const inDocs = new Set(docs.map((page) => page.slug));
+		const left = sections.flatMap((s) => s.pages).filter((page) => !inDocs.has(page.slug));
+		expect(docs.some((page) => page.spec)).toBe(false);
+		expect(Object.keys(LEFT_PAGES).sort()).toEqual(left.map((page) => page.slug).sort());
+		for (const { slug } of left)
+			expect(leftFor(slug)).toBe(`https://technical.roswaal.app/${where.get(slug)}`);
+	});
+
+	it("is linked where an old page names it, with the place on the page kept", () => {
+		const html = inlineHtml(
+			"[a](technical/types#r-6-3-r1) [b](technical/architecture)",
+			(slug) => leftFor(slug) ?? pagePath(slug),
+		);
+		expect(html).toContain('href="https://technical.roswaal.app/specification/types/#r-6-3-r1"');
+		expect(html).toContain('href="technical/architecture.html"');
+	});
+});
 
 describe("Roswaal Technical's site", () => {
 	it("writes a page for every page of the Docs panel's technical group, and a search index", () => {

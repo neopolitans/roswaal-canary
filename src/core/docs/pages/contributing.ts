@@ -48,6 +48,11 @@ export function contributingPage(): DocPage {
 					`,
 			},
 
+			{
+				t: "p",
+				text: "Building another editor, or a tool that reads Roswaal's files? The specification is on [Roswaal Technical](https://technical.roswaal.app/specification/).",
+			},
+
 			{ t: "h", level: 2, text: "What a change brings with it" },
 			{
 				t: "ul",

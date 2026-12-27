@@ -80,7 +80,7 @@ import { wallyPackagesPage } from "./pages/wallyPackages.js";
 import { wiresAndPinsPage } from "./pages/wiresAndPins.js";
 import type { NodePreview } from "./preview.js";
 import { type Review, reviewOf } from "./reviews.js";
-import { technicalSections } from "./technical/index.js";
+import { technicalArticles } from "./technical/index.js";
 import type { SpecStatus } from "./technical/spec.js";
 import type { ToolbarSpec } from "./toolbars.js";
 
@@ -615,11 +615,9 @@ export const GROUPS = {
 	conversions: "Conversions",
 	project: "Project nodes",
 	/**
-	 * Roswaal Technical: how Roswaal works, the concepts behind it, and the
-	 * specification, Roswaal's design written as a standard another
-	 * implementation can follow. A heading of its own, after the guides and
-	 * before the node reference, because it is read by a different person for
-	 * a different reason: someone building on Roswaal or beside it, not using it.
+	 * How Roswaal works and the concepts behind it. A heading of its own, after
+	 * the guides and before the node reference. The specification, for somebody
+	 * building another editor, is on Roswaal Technical alone (`moved.ts`).
 	 */
 	technical: "Technical",
 	/**
@@ -812,7 +810,7 @@ export function buildSite(registry: Registry, builtinIds: ReadonlySet<string>): 
 				pages: releaseNotesPages(titles),
 			},
 			{ title: "Contributing", slug: "contributing", group: GROUPS.learn, pages: [contributing] },
-			...technicalSections(GROUPS.technical, ctx),
+			...technicalArticles(GROUPS.technical, ctx),
 			...reference(GROUPS.builtin, false),
 			...engineTypeSections(),
 			...conversionSections(),

@@ -248,7 +248,7 @@ describe("ranking a docs search", () => {
 	it("puts what explains it before the technical pages that mention it", () => {
 		const found = hits("undo").map((hit) => hit.entry.slug);
 		const technical = found.findIndex((slug) => slug.startsWith("technical"));
-		expect(technical).toBeGreaterThan(2);
+		expect(technical === -1 || technical > 2, found.join(", ")).toBe(true);
 		expect(hits("my place")[0].entry.slug).toBe("editing-a-place");
 	});
 

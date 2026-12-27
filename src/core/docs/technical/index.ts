@@ -2,7 +2,8 @@
  * Roswaal Technical, as sections of the documentation: a home, How Roswaal
  * works, Concepts, and the specification's front page and its fourteen
  * chapters in three parts. `buildSite` places them under their own heading in
- * the contents, and `technicalSite.ts` builds technical.roswaal.app from them.
+ * the contents, but for the home and the specification, and `technicalSite.ts`
+ * builds technical.roswaal.app from them all.
  */
 
 import type { DocPage, DocSection, PageContext } from "../site.js";
@@ -34,6 +35,13 @@ export const CONCEPTS = "technical-concepts";
 /** How Roswaal works, in reading order. */
 function howItWorksPages(): DocPage[] {
 	return [architecturePage(), placeFileObjectsPage(), sketchbookPage()];
+}
+
+/** What of Roswaal Technical the documentation has too: all but the specification, and the home that leads to it. */
+export function technicalArticles(group: string, ctx: PageContext): DocSection[] {
+	return technicalSections(group, ctx).filter(
+		({ slug }) => slug === HOW_IT_WORKS || slug === CONCEPTS,
+	);
 }
 
 export function technicalSections(group: string, ctx: PageContext): DocSection[] {

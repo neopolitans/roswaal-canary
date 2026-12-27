@@ -30,6 +30,7 @@ import { keywordStrength } from "../core/docs/inlineHtml.js";
 import { type LayoutSpec, layoutHtml, listedRegions } from "../core/docs/layouts.js";
 import { mapFigure, mapFigureHtml, walkMapHtml } from "../core/docs/mapFigure.js";
 import { allKeyed, rowKeyed } from "../core/docs/markup.js";
+import { leftFor } from "../core/docs/moved.js";
 import { nodeCodeHtml } from "../core/docs/nodeCode.js";
 import type { PinDoc } from "../core/docs/nodeReference.js";
 import { noteHeadHtml } from "../core/docs/notes.js";
@@ -1224,7 +1225,9 @@ function ReleaseBlock({ block }: { block: ReleaseBlockData }) {
 			ref={self}
 			style={{ display: "contents" }}
 			// biome-ignore lint/security/noDangerouslySetInnerHtml: core's markup, escaped there
-			dangerouslySetInnerHTML={{ __html: releaseBlockHtml(block, (slug) => `#${slug}`) }}
+			dangerouslySetInnerHTML={{
+				__html: releaseBlockHtml(block, (slug) => leftFor(slug) ?? `#${slug}`),
+			}}
 		/>
 	);
 }
@@ -1685,7 +1688,7 @@ function Run({ run }: { run: Inline }) {
 		case "link":
 			// Another page of these docs opens here. As a plain link it opened a
 			// new tab at the slug, which is not an address the daemon serves.
-			return isPageLink(run.href) ? (
+			return isPageLink(run.href) && !leftFor(run.href) ? (
 				<a
 					href={`#${run.href}`}
 					onClick={(e) => {
@@ -1696,7 +1699,7 @@ function Run({ run }: { run: Inline }) {
 					{run.text}
 				</a>
 			) : (
-				<a href={run.href} target="_blank" rel="noreferrer noopener">
+				<a href={leftFor(run.href) ?? run.href} target="_blank" rel="noreferrer noopener">
 					{run.text}
 				</a>
 			);

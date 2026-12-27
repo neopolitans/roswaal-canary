@@ -99,7 +99,7 @@ export const WATER_LOOKS: Readonly<Record<WaterKind, WaterLook>> = {
 		sized: ["high", "base", "lip", "claw", "piece"],
 		groups: {
 			Shape: WAVE_SHAPE,
-			Foam: [FOAM_FROM, ...CLAWS, DROPS, VARY],
+			Foam: [FOAM_FROM, ...CLAWS, DROPS, row("Stripes", "lines", [0, 6, 1]), VARY],
 			Pieces: [DETAIL_ROW],
 		},
 		was: {

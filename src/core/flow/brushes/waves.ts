@@ -46,8 +46,8 @@ export const OWN_WATER: Omit<BrushSet, "brushes"> & { brushes: WaterBrush[] } = 
 				piece: 2.3,
 				rows: 10,
 				thick: 0.1,
-				foamAt: 0.88,
-				detail: 0.25,
+				foamAt: 0.93,
+				detail: 0.2,
 				claws: 22,
 				claw: 5.6,
 				hook: 95,
@@ -59,8 +59,8 @@ export const OWN_WATER: Omit<BrushSet, "brushes"> & { brushes: WaterBrush[] } = 
 					{ t: 0, c: "#16324a" },
 					{ t: 0.3, c: "#1f5672" },
 					{ t: 0.55, c: "#3b7f99" },
-					{ t: 0.8, c: "#8cc3cf" },
-					{ t: 1, c: "#d8ebe8" },
+					{ t: 0.8, c: "#6aa9ba" },
+					{ t: 1, c: "#9ccad2" },
 				],
 				curves: {
 					high: [
@@ -91,6 +91,7 @@ export const OWN_WATER: Omit<BrushSet, "brushes"> & { brushes: WaterBrush[] } = 
 			{
 				curl: CURLS_OVER,
 				claw: 4.3,
+				lines: 0,
 				drops: 12,
 				thick: 0.1,
 				foam: "#f0f7f5",
@@ -112,7 +113,7 @@ export const OWN_WATER: Omit<BrushSet, "brushes"> & { brushes: WaterBrush[] } = 
 			curl: 140,
 			claws: 0,
 			drops: 0,
-			lines: 2,
+			lines: 0,
 			piece: 1.4,
 			rows: 6,
 		}),

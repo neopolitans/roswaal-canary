@@ -10,7 +10,7 @@ import { BALL, type PieceWriter } from "../pieces.js";
 import { type CurveStop, DETAIL, type WaveShape } from "../recipe.js";
 import { type Along, cutOf, type Fine, thinness, type WaveCut, WaveForm } from "./form.js";
 import { four, type Skin, three } from "./skin.js";
-import { add, cross, soft, sub, turned, unit, type V } from "./vec.js";
+import { add, cross, mix, soft, sub, turned, unit, type V } from "./vec.js";
 
 /** How finely water is cut, from its few pieces to its many: degrees between one and the next, and the most columns. */
 export function fineness(detail = DETAIL): Fine {
@@ -99,7 +99,9 @@ function breakerOf(f: WaveShape): Breaker | null {
 		const up = u >= first ? soft(Math.min(1, ((1 - u) / last) * 1.05)) : 1;
 		const falls = soft((1 - u) / Math.min(1, last * 1.43));
 		const low = Math.min(1, more);
-		return k * up * (1 - low) + low * 2.95 * falls + Math.max(0, more - 1);
+		// Where it begins, its lip closes into the water.
+		const lands = 1.05 * soft((0.62 - u / first) / 0.42);
+		return k * up * (1 - low) + low * (2.95 * falls + lands) + Math.max(0, more - 1);
 	};
 	const along = (u: number): Along => {
 		const r = rise(u);
@@ -198,7 +200,8 @@ export function breakerPieces(f: WaveShape, out: PieceWriter): void {
 			if (light && form.look.foam)
 				for (let q = 0; q < 3; q++) ink[q] = foam[q] * (of[k] === 2 ? 1 : 0.94);
 			else {
-				const t = tint(v);
+				// Under its stripes its face stays light enough for them to be seen.
+				const t = s.lines && v > 3 ? 0.42 + 0.1 * soft(v - 3) : tint(v);
 				// Where it sinks into the water it has the colour of that.
 				level[0] = t + (0.36 - t) * melt * 0.9;
 				colour(level, 0, hue);
@@ -211,8 +214,91 @@ export function breakerPieces(f: WaveShape, out: PieceWriter): void {
 		}
 	});
 	out.cell = -1;
+	stripes(f, one, cut, skin, colour);
 	if (!closed) for (const c of [columns[0], columns[columns.length - 1]]) shut(skin, colour, c);
 	if (form.look.foam) fingers(f, one, skin);
+}
+
+/** Where `u` is among a net's columns: which it comes after, and how far to the next. */
+function columnAt({ columns }: WaveCut, u: number): [i: number, t: number] {
+	let i = 0;
+	while (i < columns.length - 2 && columns[i + 1].u < u) i++;
+	const [a, b] = [columns[i].u, columns[i + 1].u];
+	return [i, clamp((u - a) / (b - a || 1), 0, 1)];
+}
+/** A place on the net itself, and not on the surface that stands for: at `u`, on row `k` or between two. */
+function onNet(cut: WaveCut, u: number, k: number): V {
+	const [i, t] = columnAt(cut, u);
+	const [A, B] = [cut.columns[i].p, cut.columns[i + 1].p];
+	const r = Math.min(A.length - 2, Math.floor(k));
+	return mix(mix(A[r], B[r], t), mix(A[r + 1], B[r + 1], t), k - r);
+}
+
+/** Stripes in its deepest colours, up its back and over, and up its face: each runs with the water, and out in a point at both its ends. */
+function stripes(
+	f: WaveShape,
+	one: Breaker,
+	cut: WaveCut,
+	skin: Skin,
+	colour: ReturnType<typeof colourAt>,
+): void {
+	const n = Math.round(f.s.lines) * 3;
+	const { columns } = cut;
+	const { form, reach } = one;
+	const { high: H, side, line, along } = form.look;
+	level[0] = 0.12;
+	colour(level, 0, hue);
+	skin.ink.set(hue);
+	skin.thick = 0.034 * H;
+	// Its outer face just off the skin, and the rest of it in that.
+	skin.inwards = skin.thick / 2 - 0.011 * H;
+	const put = (...c: V[]) => {
+		if (side > 0) c.reverse();
+		if (c.length > 3) four(skin, ...(c as [V, V, V, V]));
+		else three(skin, ...(c as [V, V, V]));
+	};
+	for (let i = 0; i < n; i++) {
+		const u = (i + 0.5 + (chance(i, 431) - 0.5) * 0.6 * f.s.vary) / n;
+		const { rise, over } = along(u);
+		if (rise < 0.25 || over > 3.2) continue;
+		const wide = H * rise * (0.045 + 0.055 * chance(i, 432));
+		const top = 1 + (1 - reach(u)[0]) * (0.35 + 0.6 * chance(i, 433));
+		const runs: [from: number, to: number][] = [[0.1 + 0.4 * chance(i, 434), top]];
+		if (over > 0.5) runs.push([2.25 + 0.4 * chance(i, 435), 3.5 + 0.4 * chance(i, 436)]);
+		const [c, t] = columnAt(cut, u);
+		const rows = columns[c].s.map((v, k) => v + (columns[c + 1].s[k] - v) * t);
+		const rowOf = (s: number) => {
+			let k = 0;
+			while (k < rows.length - 2 && rows[k + 1] < s) k++;
+			return k + clamp((s - rows[k]) / (rows[k + 1] - rows[k] || 1), 0, 1);
+		};
+		for (const run of runs) {
+			const [from, to] = run.map(rowOf);
+			// A step at each row, where the skin bends, and a few more where there are few.
+			const inner = rows.map((_, k) => k).filter((k) => k > from + 0.15 && k < to - 0.15);
+			const ends = [from, ...inner, to];
+			const steps =
+				ends.length > 4 ? ends : ends.flatMap((k, j) => (j ? [(k + ends[j - 1]) / 2, k] : [k]));
+			const far = steps.map((k) => (k - from) / (to - from || 1));
+			const half = far.map(
+				(v) => ((wide / 2) * Math.sin(Math.PI * clamp(v, 0, 1) ** 0.8) ** 0.8 || 0) / line.length,
+			);
+			for (let j = 0; j + 1 < steps.length; j++) {
+				// And parted where it goes over from one column to the next.
+				const across = columns
+					.map((one) => one.u)
+					.filter((v) => Math.abs(v - u) < Math.min(half[j] || 1, half[j + 1] || 1) * 0.8);
+				const at = (k: number) =>
+					[u - half[k], ...across, u + half[k]].map((v) => onNet(cut, v, steps[k]));
+				const [low, high] = [at(j), at(j + 1)];
+				for (let q = 0; q + 1 < low.length; q++) {
+					if (j === 0) put(low[0], high[q + 1], high[q]);
+					else if (j + 2 === steps.length) put(low[q], low[q + 1], high[0]);
+					else put(low[q], low[q + 1], high[q + 1], high[q]);
+				}
+			}
+		}
+	}
 }
 
 /** An end that is cut off, closed: from its back across to its front. */
@@ -249,9 +335,12 @@ function fingers(f: WaveShape, one: Breaker, skin: Skin): void {
 	const { turn } = fineness(s.detail);
 	const n = 120;
 	const far = [0];
+	/** How far its lip is off the water, 0 to 1. */
+	const clear = (u: number) => soft((form.at(u, 2)[1] - form.level(u)) / (0.6 * form.look.high));
 	const most = (u: number) => {
 		const { rise, over } = along(u);
-		return over > 0.85 ? soft((rise - 0.55) / 0.2) * foams(u) : 0;
+		// Fewer towards where it is low, and where its lip comes down to the water.
+		return over > 0.85 ? soft((rise - 0.55) / 0.2) * foams(u) * clear(u) : 0;
 	};
 	for (let i = 0; i < n; i++) far.push(far[i] + most((i + 0.5) / n));
 	const all = far[n];
@@ -312,7 +401,7 @@ function fingers(f: WaveShape, one: Breaker, skin: Skin): void {
 	const tips: { tip: V; way: V }[] = [];
 	for (let k = 0; k < large; k++) {
 		const u = place(k, large, 410, 0.8);
-		const by = clamp(along(u).over - 0.6, 0.35, 1);
+		const by = clamp(along(u).over - 0.6, 0.35, 1) * (0.45 + 0.55 * clear(u));
 		tips.push(finger(u, by * L * (0.75 + 0.5 * chance(k, 411)), by * L * 0.62, k));
 	}
 	for (let k = 0; k < middle; k++)

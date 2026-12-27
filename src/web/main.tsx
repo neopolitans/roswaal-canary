@@ -23,7 +23,6 @@ import {
 	installKeptProjects,
 	type NewProjectRequest,
 	type PlacePreview,
-	type RememberedFolder,
 	setRememberedFolders,
 	useDirectoryOpener,
 	useFolderForgetter,
@@ -40,6 +39,7 @@ import { readRbx } from "../core/rbx/index.js";
 import { planImport, surveyPlace } from "../core/rbx/placeImport.js";
 
 import { canOpenDirectory } from "./directoryFs.js";
+import { folderOffers } from "./folderOffers.js";
 import { keepEntry, projectFromZip, projectName } from "./importZip.js";
 import {
 	askPermissionFor,
@@ -75,12 +75,17 @@ useTransport(transport);
 async function tookFolder(handle: FileSystemDirectoryHandle): Promise<void> {
 	nowIn("folder");
 	await rememberFolder(handle);
+	void offers.refresh(handle);
 }
 
 /** `opening`, and once it has opened a project of the browser's, a refresh carries on in that. */
 async function inBrowser<T extends object>(opening: Promise<T>): Promise<T> {
 	const opened = await opening;
-	if ("root" in opened) nowIn("browser");
+	if ("root" in opened) {
+		nowIn("browser");
+		// The folder that was open is one to go back to now.
+		if (!IS_BACKUP && canOpenDirectory()) void offers.refresh(null);
+	}
 	return opened;
 }
 
@@ -239,6 +244,16 @@ async function makeNewProject(request: NewProjectRequest): Promise<{ root: strin
 	return made;
 }
 
+/** The folders to go back to, as the gallery offers them. */
+const offers = folderOffers({
+	kept: rememberedFolders,
+	permission: permissionFor,
+	ask: askPermissionFor,
+	open: openFolder,
+	forget: forgetFolder,
+	show: setRememberedFolders,
+});
+
 async function start(): Promise<void> {
 	useZipImporter(readProjectZip);
 	usePlaceImporter(readProjectPlace);
@@ -295,39 +310,9 @@ async function start(): Promise<void> {
 		return;
 	}
 
-	/** Every folder still worth offering, with what it would take to open it. */
-	const offer: RememberedFolder[] = [];
 	/** The newest one whose permission outlived the session, if any and if it was what was open. */
-	let carryOn: FileSystemDirectoryHandle | null = null;
-
-	for (const one of stored) {
-		const permission = await permissionFor(one.handle);
-		// Denied is not "ask again later": the developer said no to this folder,
-		// and offering it every session would be asking them to say it again.
-		if (permission === "denied") {
-			await forgetFolder(one.id);
-			continue;
-		}
-		if (permission === "granted" && carryOn === null && carriesOnInFolder()) carryOn = one.handle;
-
-		offer.push({
-			id: one.id,
-			name: one.name,
-			granted: permission === "granted",
-			open: async () => {
-				// Asked straight away, within the click: a query first could take
-				// the click's moment, and requestPermission answers "granted"
-				// without a prompt where the permission is still held.
-				if ((await askPermissionFor(one.handle)) !== "granted") return null;
-				return openFolder(one.handle);
-			},
-			forget: async () => {
-				await forgetFolder(one.id);
-				setRememberedFolders(offer.filter((other) => other.id !== one.id));
-			},
-		});
-	}
-	setRememberedFolders(offer);
+	const granted = await offers.refresh(null);
+	const carryOn = carriesOnInFolder() ? (granted[0]?.handle ?? null) : null;
 
 	if (carryOn) {
 		// A folder that has since been deleted or moved fails here rather than
@@ -342,6 +327,7 @@ async function start(): Promise<void> {
 		if (!asks && (!opened || !("root" in opened))) {
 			const lost = stored.find((one) => one.handle === carryOn);
 			if (lost) await forgetFolder(lost.id);
+			await offers.refresh(null);
 		}
 	}
 

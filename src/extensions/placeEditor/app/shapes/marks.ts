@@ -57,6 +57,8 @@ export interface Marked {
 	spots: { at: readonly V3[]; held: number } | null;
 	/** What a press on a place does, said there. */
 	tells: readonly Tell[];
+	/** The sketched line that a tap follows: see followSketch.ts. */
+	followed: { line: readonly V3[]; details: readonly (readonly V3[])[] } | null;
 }
 
 const EDGE = "#0b0d11";
@@ -88,7 +90,7 @@ export class Marks extends Overlay {
 		this.line.n = 0;
 		const { picked, over } = what?.lines ?? {};
 		if (!view || !shot || !what) return this.clear();
-		const { shape, round, flash, still, spots, rub, lit, grid, tells } = what;
+		const { shape, round, flash, still, spots, rub, lit, grid, tells, followed } = what;
 		if (
 			!(
 				grid ||
@@ -101,6 +103,7 @@ export class Marks extends Overlay {
 				over ||
 				rub ||
 				lit.length ||
+				followed ||
 				tells.length
 			)
 		)
@@ -114,6 +117,7 @@ export class Marks extends Overlay {
 		if (round) this.drawRound(pen, round);
 		if (flash) this.drawGlow(pen, { ...flash, lines: flash.shapes.flatMap(linesOf) });
 		if (spots) this.drawSpots(pen, spots);
+		if (followed) this.drawFollowed(pen, followed);
 		for (const tell of tells) this.drawTell(pen, tell);
 		if (still) this.drawStill(pen, still);
 		if (lit.length > 0) this.drawGlow(pen, { lines: lit.flatMap(linesOf), gone: true, left: 1 });

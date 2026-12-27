@@ -75,10 +75,17 @@ export class PlaceLines {
 				// One changed by hand since is asked about first: see `takeUp`.
 				if (!back || !("shape" in back) || !back.same || back.shape.type !== "path") return;
 				const { shape: f } = back;
-				const ends = endsOf(f, countPieces(f));
-				if (ends.length > 0) this.lines.push({ f, made: { row, stamp, back }, ends });
+				this.lines.push({ f, made: { row, stamp, back }, ends: endsOf(f, countPieces(f)) });
 			});
 		}
+	}
+
+	/** Every line there is, whatever brush it was drawn with, but for those of the Models `without`. */
+	*all(without: ReadonlySet<number>): Generator<LineEnd> {
+		if (this.stamp !== this.host.stamp()) return;
+		for (const { f, made } of this.lines)
+			if (!without.has(made.row))
+				yield { f, at: -1, before: false, p: outOf(f, f.pts[f.pts.length - 1].p), made };
 	}
 
 	/** The ends there are of lines drawn with the brush `name`, but for those of the Models `without`. */

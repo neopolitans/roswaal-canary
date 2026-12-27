@@ -29,6 +29,7 @@
  * the flat they lie on, `eye`, where they were drawn from, and `group`, a
  * whole number that lines drawn as one thing share. Ones that are writing have
  * `note`, true: they are shown whole, whatever of the place stands before them.
+ * Ones that something was made along since have `used`, true.
  *
  * **Every version is read for good.** Opening a file writes nothing: it is
  * written again, as the newest version, once what is in it has changed. One
@@ -96,18 +97,19 @@ function textOf(line: SketchLine): LineText {
 	return known;
 }
 type Shared = Omit<SketchLine, "wide" | "points">;
-const headOf = ({ kind, colour, strong, lies, note }: Shared): string =>
+const headOf = ({ kind, colour, strong, lies, note, used }: Shared): string =>
 	JSON.stringify({
 		kind,
 		colour,
 		...(strong === 1 ? {} : { strong }),
 		...(note ? { note } : {}),
+		...(used ? { used } : {}),
 		...(lies ? { out: lies.out, eye: lies.eye, group: lies.group } : {}),
 	});
 
 /** One line by itself, its numbers as they are. */
 function loneText(line: SketchLine): string {
-	const { kind, colour, wide, strong, points, lies, note } = line;
+	const { kind, colour, wide, strong, points, lies, note, used } = line;
 	const step = stepOf(wide);
 	const first = [0, 1, 2].map((k) => Math.round(points[k] * FIRST_STEP) / FIRST_STEP);
 	const some = (k: number) => points.some((v, i) => i % POINT === k && v !== 0);
@@ -129,11 +131,25 @@ function loneText(line: SketchLine): string {
 		strong,
 		...(lies ? { out: lies.out, eye: lies.eye, group: lies.group } : {}),
 		...(note ? { note } : {}),
+		...(used ? { used } : {}),
 		at: first.map((v) => v || 0),
 		step,
 		of: has.map((k) => LETTERS[k]).join(""),
 		points: out,
 	});
+}
+
+/** `line` as one that is used, or is not: written as it was but for that, its points never packed anew. */
+export function asUsed(line: SketchLine, on: boolean): SketchLine {
+	if (!!line.used === on) return line;
+	const { used: _, ...rest } = line;
+	const next: SketchLine = on ? { ...rest, used: true } : rest;
+	const alone = own.get(line);
+	const { used: __, ...from } = alone ? (JSON.parse(alone) as Loose) : {};
+	if (alone) own.set(next, JSON.stringify(on ? { ...from, used: true } : from));
+	const known = texts.get(line);
+	if (known?.head) texts.set(next, { head: headOf(next), text: known.text });
+	return next;
 }
 
 const rounded = (v: readonly number[], to: number) => v.map((x) => Math.round(x * to) / to || 0);
@@ -266,6 +282,7 @@ function readHead(from: Loose): Shared {
 	return {
 		...lies,
 		...(from.note === true ? { note: true } : {}),
+		...(from.used === true ? { used: true } : {}),
 		kind: kind as LineKind,
 		colour,
 		strong: numberOf(from.strong ?? 1, 0, 1, "a line's `strong`"),

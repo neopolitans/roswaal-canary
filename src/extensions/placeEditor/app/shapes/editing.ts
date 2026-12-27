@@ -72,6 +72,8 @@ export interface LinesShown {
 	grid?: SheetSeen | null;
 	spot?: number;
 	tells?: readonly Tell[];
+	/** The sketched line that a tap follows, and its details. */
+	followed?: Marked["followed"];
 	/** The rubber, and what goes once it is lifted. */
 	rub?: Marked["rub"];
 	lit?: readonly FlowShape[];
@@ -424,8 +426,16 @@ export class Editing {
 		// Until it has faded, a frame more each time.
 		else host.redraw();
 		const { ring = null, spots, spot, rub = null, lit = [], grid = null, tells = [] } = lines;
+		const { followed = null } = lines;
 		const some =
-			lines.picked || lines.over || ring || spots || rub || grid || lit.length + tells.length > 0;
+			lines.picked ||
+			lines.over ||
+			ring ||
+			spots ||
+			rub ||
+			grid ||
+			followed ||
+			lit.length + tells.length > 0;
 		if (!shown && left <= 0 && !some) return this.marks.none();
 		this.marks.draw(host.canvas(), host.shot(), {
 			shape: shown ? (picked ?? null) : null,
@@ -447,6 +457,7 @@ export class Editing {
 			grid,
 			spots: spots ? { at: spots, held: spot ?? -1 } : null,
 			tells,
+			followed,
 			back: host.look().back,
 		});
 	}

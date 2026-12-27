@@ -493,7 +493,7 @@ export function stepsMadeBy(by: string): Direction | null {
 }
 
 /** Of what `by` put there at once and is undone one by one, how many there were and how many still are; null for none such. */
-function partsMadeBy(by: string): { of: number; there: number } | null {
+export function partsMadeBy(by: string): { of: number; there: number } | null {
 	const own = (steps: readonly PlaceStep[]) =>
 		steps.flatMap((step) =>
 			step.kind === "instance" && step.by === by && step.of !== undefined ? step.of : [],

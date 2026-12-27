@@ -23,6 +23,7 @@ import {
 import { tidyShape } from "../../../../core/flow/transform.js";
 import { outwards, type Parts, partsIn, WHOLE } from "./picking.js";
 import { between } from "./strokes.js";
+import { carryUses } from "./usedBy.js";
 
 export type SculptTool = "draw" | "edit" | "rub";
 /** What the handles do; "pick" has none, and its marks still move. */
@@ -146,6 +147,7 @@ export class Sculpture {
 		const { shape } = readRecipe(f);
 		if (!shape || !this.shapes[i]) return false;
 		const next = [...this.shapes];
+		carryUses(this.shapes[i], shape);
 		next[i] = shape;
 		this.shapes = next;
 		if (i === this.pick) this.at = partsIn(shape, this.at);
@@ -285,13 +287,18 @@ export class Sculpture {
 		const kept = from.pop();
 		if (!kept) return false;
 		to.push(stepped(this.last));
+		const was = this.last.shapes;
 		this.hold(kept);
 		this.choose(kept.pick);
 		this.pickParts(partsIn(this.picked, kept.at));
 		this.last = kept;
 		this.keep(this);
+		// Those that Done put in the place are not gone.
+		this.wentTo?.(was, this.emptied.has(kept.shapes) ? was : kept.shapes);
 		return true;
 	}
+	/** Hears which shapes there were before a step back or on, and which there are now: for what goes with them elsewhere. */
+	wentTo: ((was: readonly FlowShape[], now: readonly FlowShape[]) => void) | null = null;
 
 	/** What was put in the place and is not in its file. */
 	made: Made[] = [];

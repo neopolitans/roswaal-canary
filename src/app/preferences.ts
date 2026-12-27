@@ -40,7 +40,7 @@ import { RUNTIME_LABEL, RUNTIME_SUMMARY, RUNTIMES, type Runtime } from "../core/
 import { IS_CANARY } from "./channel.js";
 import type { WireStyle } from "./geometry.js";
 import { menuRowOf, treeRowOf } from "./menuRow.js";
-import { SPEEDS } from "./motion.js";
+import { OVERSHOOT, OVERSHOOTS, SPEEDS } from "./motion.js";
 import { DEFAULT_LAYOUT, type Layout, readLayout } from "./panels.js";
 
 /**
@@ -176,6 +176,8 @@ export interface Preferences {
 	lessMotion: boolean | null;
 	/** Animation speed, in per cent of what it is written as: one of `SPEEDS` (motion.ts). */
 	motionSpeed: number;
+	/** How far past their place tools go before they click in, in per cent: one of `OVERSHOOTS`. */
+	overshoot: number;
 	/** DataModel row height, in pixels: one of `TREE_ROWS` (menuRow.ts), or null for this screen's own. */
 	treeRow: number | null;
 	/**
@@ -593,6 +595,7 @@ export const DEFAULTS: Preferences = {
 	menuRow: null,
 	lessMotion: null,
 	motionSpeed: 100,
+	overshoot: OVERSHOOT,
 	treeRow: null,
 	wheel: "auto",
 	showKeys: "held",
@@ -779,6 +782,9 @@ export function readPreferences(): Preferences {
 			? (stored.classGroups as ClassGroups)
 			: DEFAULTS.classGroups,
 		menuRow: menuRowOf(stored.menuRow),
+		overshoot: OVERSHOOTS.includes(stored.overshoot as number)
+			? (stored.overshoot as number)
+			: DEFAULTS.overshoot,
 		motionSpeed: SPEEDS.includes(stored.motionSpeed as number)
 			? (stored.motionSpeed as number)
 			: DEFAULTS.motionSpeed,

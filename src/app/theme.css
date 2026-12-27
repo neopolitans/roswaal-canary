@@ -30155,11 +30155,16 @@ button.heading-tile.on {
 	gap: 10px;
 }
 
+/* As wide with its Reset beside it as without: it is not to change under the pen. */
+.motion-speed .num-field.step-slider {
+	flex-basis: 150px;
+}
+
 .motion-sample {
 	display: flex;
 	justify-content: flex-end;
 	flex: none;
-	width: 56px;
+	width: 60px;
 	overflow: hidden;
 	border-radius: var(--radius-sm);
 	background: var(--bg-input);
@@ -30169,6 +30174,8 @@ button.heading-tile.on {
 	width: 14px;
 	height: 14px;
 	margin: 3px;
+	/* With room past its place, for the most it may go. */
+	margin-right: 9px;
 	border-radius: 3px;
 	background: var(--accent);
 }

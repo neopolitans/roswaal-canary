@@ -557,6 +557,11 @@ export const WORKSPACE = {
 					help: "How fast tools and panels come and go.",
 					words: ["animation", "animations", "motion", "slower", "faster", "slow", "fast"],
 				},
+				overshoot: {
+					title: "Overshoot",
+					help: "How far past their place tools go before they click in.",
+					words: ["bounce", "click", "spring", "animation", "motion", "wobble"],
+				},
 			},
 		},
 		{

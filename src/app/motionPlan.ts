@@ -215,52 +215,59 @@ const within = (box: Box, view: Box): boolean =>
 	box.right <= view.right &&
 	box.bottom <= view.bottom;
 
+/** How finely the room for a click is tried: so many steps from all of it to none. */
+const TRIES = 16;
+
 /**
- * `tracks` as far past their places as there is room for: all of what each
- * asks for, or half of it, or none. Past its place none comes to lie over
- * another, or over what stands, or out of `view`; and nor does any on its way.
+ * `tracks` as far past their places as there is room for, and all by the same
+ * share of what each asks for, so that a change clicks as one: as far as the
+ * one with the least room can go, or not at all. Past their places none comes
+ * to lie over another, or over what stands, or out of `view`; and nor does any
+ * on its way.
  */
 export function roomToClick<T extends Track>(
 	tracks: readonly T[],
 	standing: readonly Box[],
 	view: Box,
 ): T[] {
-	const out = tracks.map((one) => ({ ...one }));
-	const free = (i: number): boolean => {
-		const { peak, to } = out[i];
-		if (!peak || (peak.left === to.left && peak.right === to.right && peak.top === to.top))
-			return true;
-		return (
-			(within(peak, view) || !within(to, view)) &&
-			standing.every((at) => cross(to, at) || !cross(peak, at)) &&
-			out.every(
-				(other, k) =>
-					k === i ||
-					cross(to, other.to) ||
-					!(cross(peak, other.to) || (other.peak && cross(peak, other.peak))),
-			)
-		);
-	};
-	for (let again = true; again; ) {
-		again = false;
-		for (const [i, one] of out.entries()) {
-			if (!one.peak || free(i)) continue;
-			// From all of it to half, and from half to none.
-			const whole = tracks[i].peak!;
-			const half = between(one.to, whole, 0.5);
-			one.peak =
-				Math.abs(one.peak.left - whole.left) + Math.abs(one.peak.top - whole.top) < 1e-6
-					? half
-					: undefined;
-			again = true;
-		}
+	const asks = tracks.some(({ peak, to }) => peak && !same(peak, to));
+	for (let left = TRIES; asks && left > 0; left--) {
+		const out = tracks.map((one) => ({
+			...one,
+			peak: one.peak && between(one.to, one.peak, left / TRIES),
+		}));
+		if (clicksFree(out, standing, view)) return out;
 	}
-	// Those that go farther on for it must not meet on the way either.
-	const legs = out.map(({ from, to, peak = to, is }): Track => ({ from, to: peak, is }));
-	const meets = legs.some(
-		(a, i) =>
-			standing.some((at) => !cross(out[i].to, at) && clash(a, { from: at, to: at, is: "moved" })) ||
-			legs.some((b, k) => k > i && !cross(out[i].to, out[k].to) && clash(a, b)),
-	);
-	return meets ? tracks.map((one) => ({ ...one, peak: undefined })) : out;
+	return tracks.map((one) => ({ ...one, peak: undefined }));
+}
+
+const same = (a: Box, b: Box): boolean =>
+	a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom;
+
+function clicksFree(tracks: readonly Track[], standing: readonly Box[], view: Box): boolean {
+	// The whole of each way, as far as its peak: those that go farther must not meet on it either.
+	const legs = tracks.map(({ from, to, peak = to, is }): Track => ({ from, to: peak, is }));
+	return tracks.every(({ to, peak = to }, i) => {
+		if (!within(peak, view) && within(to, view)) return false;
+		const a = legs[i];
+		if (
+			standing.some(
+				(at) => !cross(to, at) && (cross(peak, at) || clash(a, { from: at, to: at, is: "moved" })),
+			)
+		)
+			return false;
+		return tracks.every(
+			(other, k) =>
+				k <= i ||
+				cross(to, other.to) ||
+				!(
+					cross(peak, other.to) ||
+					cross(to, other.peak ?? other.to) ||
+					cross(peak, other.peak ?? other.to) ||
+					// Two that pass each other do so without a click as well: tiles of one bar.
+					(clash(a, legs[k]) &&
+						!clash({ ...tracks[i], peak: undefined }, { ...other, peak: undefined }))
+				),
+		);
+	});
 }

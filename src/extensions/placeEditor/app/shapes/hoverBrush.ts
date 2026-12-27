@@ -21,6 +21,7 @@ import {
 	readRecipe,
 	type Vec,
 } from "../../../../core/flow/recipe.js";
+import { FOAM_PLACED } from "../../../../core/flow/sea/foam.js";
 import { writeShape } from "../../../../core/flow/shape.js";
 import { isForAir } from "./drawing.js";
 import { cross, dot, length, lieOff, scaled, sub, unit, type V3, widest } from "./strokes.js";
@@ -107,7 +108,7 @@ const ceiling = (from: Vec, way: Vec, far: number) => {
 		: null;
 };
 
-/** The first of a wave, a fall no longer than it is wide, two rings, or a swell or two. */
+/** The first of a wave, a fall no longer than it is wide, two rings, a little foam, or a swell or two. */
 function waterBit(brush: Extract<AnyBrush, { kind: string }>, width: number, thick: number) {
 	const s = waterSized(brush.kind, brush.s, width, thick) as unknown as Record<string, number>;
 	const at = (x: number) => ({ p: [x, 0, 0] });
@@ -127,7 +128,18 @@ function waterBit(brush: Extract<AnyBrush, { kind: string }>, width: number, thi
 					}
 				: brush.kind === "ripples"
 					? { type: "ripples", pts: [at(0)], s: { ...s, rings: Math.min(2, s.rings) } }
-					: { type: "swell", rx: s.long, rz: s.long / 2, s };
+					: brush.kind === "foam"
+						? {
+								type: "foam",
+								// What lies where it is pressed is one of it; the rest a short line.
+								pts:
+									FOAM_PLACED[brush.s.kind] === "at"
+										? [at(0)]
+										: [0, 2, 4, 6].map((k) => at(k * s.size)),
+								seed: SEED,
+								s: { ...s, detail: 0 },
+							}
+						: { type: "swell", rx: s.long, rz: s.long / 2, s };
 	const { shape } = readRecipe(own);
 	return shape ? { shape: withinMost(shape, HOVER_MOST), up: true } : null;
 }

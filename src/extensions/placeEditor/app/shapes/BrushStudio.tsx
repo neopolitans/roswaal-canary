@@ -13,6 +13,7 @@ import { type Brush, type PenPoint, styleOf } from "../../../../core/flow/brush.
 import type { AnyBrush } from "../../../../core/flow/brushFile.js";
 import { brushPicture, pictureOf } from "../../../../core/flow/brushPicture.js";
 import {
+	madeAs,
 	OFF,
 	type PathShape,
 	type PathStyle,
@@ -25,6 +26,7 @@ import { saveFile } from "../saveFile.js";
 import { isLine } from "./brushHand.js";
 import { EndsEditor } from "./EndsEditor.jsx";
 import { HangStudio } from "./HangStudio.jsx";
+import { drawnLeast } from "./picking.js";
 import { SettingRow } from "./SettingRow.jsx";
 import { Collisions, CurveRow, type Styling } from "./ShapesPanel.jsx";
 import type { ShapesSession, ShapesState } from "./session.js";
@@ -91,7 +93,9 @@ function LineStudio({ session, state }: StudioOf) {
 			session.restyle((was) => {
 				if (was.type !== "path") return was;
 				const next = to({ ...was, s: layersOf(was.s)[at] });
-				return next.type === "path" ? { ...next, s: withLayer(was.s, at, next.s) } : was;
+				return next.type === "path"
+					? madeAs(was, { ...next, s: withLayer(was.s, at, next.s) })
+					: was;
 			}),
 		settle: () => session.settle(),
 	};
@@ -101,7 +105,7 @@ function LineStudio({ session, state }: StudioOf) {
 	const end = () => session.settle();
 	/** The same of the whole, whichever of its lines is set. */
 	const wholeTo = (to: (s: PathStyle) => PathStyle) =>
-		session.restyle((was) => (was.type === "path" ? { ...was, s: to(was.s) } : was));
+		session.restyle((was) => (was.type === "path" ? madeAs(was, { ...was, s: to(was.s) }) : was));
 	const allTo = (to: (s: PathStyle) => PathStyle) => {
 		wholeTo(to);
 		end();
@@ -224,7 +228,9 @@ function LineStudio({ session, state }: StudioOf) {
 				<Collisions session={session} state={state} />
 			</>
 		),
-		Hang: () => <HangStudio s={whole.s} change={wholeTo} onEnd={end} />,
+		Hang: () => (
+			<HangStudio s={whole.s} drawn={line ? drawnLeast(line) : 0} change={wholeTo} onEnd={end} />
+		),
 		Pen: () => (
 			<>
 				{line || !pens ? (

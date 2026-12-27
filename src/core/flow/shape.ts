@@ -48,7 +48,7 @@ type Maker<F> = (f: F, out: PieceWriter) => void;
 export const MAKERS: {
 	readonly [K in FlowShape["type"]]: readonly Maker<Extract<FlowShape, { type: K }>>[];
 } = {
-	path: [pathPieces],
+	path: [pathPieces, pathPieces],
 	rings: [ringPieces],
 	blocks: [blockPieces],
 	wave: [wavePieces],

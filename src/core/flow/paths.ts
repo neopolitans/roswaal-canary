@@ -628,7 +628,7 @@ function readings(f: PathShape, loop: boolean) {
 type Readings = ReturnType<typeof readings>;
 
 /** Draws `base` through the points of `f`; whether that is long enough to lay anything along. */
-function layBase({ pts, r, s, climbs }: Climbing, loop: boolean): boolean {
+function layBase({ pts, r, s, climbs, made = 1, under = 0 }: Laid, loop: boolean): boolean {
 	if (pts.length < 2) return false;
 	if (through.length < Math.max(31, pts.length) * 3)
 		through = new Float64Array(Math.max(31, pts.length) * 3);
@@ -640,6 +640,7 @@ function layBase({ pts, r, s, climbs }: Climbing, loop: boolean): boolean {
 		base.sag(
 			upOf({ r }).map((v) => -v),
 			s.sag,
+			made === 1 ? undefined : under,
 		);
 	const steps = loop ? undefined : (climbs ?? stepsOf(s));
 	lifts = steps ? base.climb(upOf({ r }), ...steps) : undefined;
@@ -647,8 +648,8 @@ function layBase({ pts, r, s, climbs }: Climbing, loop: boolean): boolean {
 }
 /** How high and how long the steps are that a line climbs in. */
 type Steps = [rise: number, pitch: number];
-/** A path laid along with steps, which goes up with them. */
-type Climbing = PathShape & { climbs?: Steps };
+/** A path laid along with another: with its steps, which it goes up with, and hanging so much `under` it, of how far apart its ends are. */
+type Laid = PathShape & { climbs?: Steps; under?: number };
 /** How far up the line was lifted for its steps, at even places through its points; none where it has none. */
 let lifts: number[] | undefined;
 function stepsOf({ tips, w1 }: PathStyle): Steps | undefined {
@@ -1346,16 +1347,19 @@ export function alsoOf(f: PathShape): PathShape[] {
 	const { also = [], lie = "free" } = f.s;
 	// What is laid along steps goes up with them.
 	const climbs = stepsOf(f.s);
-	return also.map((s): Climbing => {
+	return also.map((s): Laid => {
 		const { parted: _, hung: __, ...rest } = f;
 		// What is held by its middle or its head is strung on the line; all else lies where that does.
 		const strung = s.tips && s.tips.at && s.tips.at !== "foot";
 		const up = lie === "free" || strung ? 0 : restOf(s) - restOf(f.s);
 		const [across, out] = s.shift ?? [0, 0];
-		const sag = s.sag ?? f.s.sag;
+		// By its own way of making, what the first is drawn as is where both hang from.
+		const by = (f.made ?? 1) > 1 && f.s.sag !== undefined && s.sag !== undefined;
+		const sag = by ? f.s.sag : (s.sag ?? f.s.sag);
 		return {
 			...rest,
 			...(climbs ? { climbs } : {}),
+			...(by ? { under: (s.sag ?? 0) - (f.s.sag ?? 0) } : {}),
 			s: {
 				...s,
 				lie: strung ? "free" : lie,

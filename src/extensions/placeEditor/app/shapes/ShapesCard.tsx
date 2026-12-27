@@ -16,7 +16,7 @@ import {
 } from "react";
 import { cx } from "../../../../app/cx.js";
 import { Icon } from "../../../../app/icons.jsx";
-import type { OutlineKind, RingsShape } from "../../../../core/flow/recipe.js";
+import { madeNew, type OutlineKind, type RingsShape } from "../../../../core/flow/recipe.js";
 import { gizmoCss, shownGizmos } from "../../gizmoColours.js";
 import { PHONE } from "./alone.jsx";
 import {
@@ -30,6 +30,7 @@ import {
 } from "./outlineView.js";
 import {
 	areSharp,
+	canUpdate,
 	dotAdded,
 	joined,
 	levelOf,
@@ -360,6 +361,18 @@ function Acts({ session, state }: { session: ShapesSession; state: ShapesState }
 				f.pts.length < 3,
 			] as const),
 		f.type === "rings" && level !== "dot" && (["Add ring", () => session.addRing()] as const),
+		whole &&
+			f.type === "path" &&
+			canUpdate(f) &&
+			([
+				"Update",
+				() => {
+					session.restyle((was) => madeNew(was));
+					session.settle();
+				},
+				false,
+				"Drawn before now. It then hangs as it was drawn",
+			] as const),
 		whole && (["Duplicate", () => session.duplicate()] as const),
 		whole && (["Mirror", () => session.mirror()] as const),
 		["Delete", () => session.remove()] as const,
@@ -372,6 +385,7 @@ function Acts({ session, state }: { session: ShapesSession; state: ShapesState }
 						<button
 							key={act[0]}
 							type="button"
+							title={act[3]}
 							className="tb"
 							disabled={state.making || act[2]}
 							onClick={act[1]}

@@ -9,11 +9,14 @@ import { HANG_ROWS, HANGS, HUNG_ROWS, hungBy, hungHow, MOUNTS } from "./studio.j
 
 export function HangStudio({
 	s,
+	drawn,
 	change,
 	onEnd,
 }: {
 	/** The style of the whole, not of one of the lines laid along it. */
 	s: PathStyle;
+	/** How far it was drawn hanging, of how far apart what holds it is: it hangs no less. */
+	drawn: number;
 	/** Another style, as a hand moves; and once it has let go. */
 	change: (to: (s: PathStyle) => PathStyle) => void;
 	onEnd: () => void;
@@ -61,7 +64,7 @@ export function HangStudio({
 				<SettingRow
 					key={row.label}
 					{...row}
-					value={read(s)}
+					value={row.label === "Sag" ? Math.max(drawn, read(s)) : read(s)}
 					onChange={(v) => change((was) => into(was, v))}
 					onEnd={onEnd}
 				/>

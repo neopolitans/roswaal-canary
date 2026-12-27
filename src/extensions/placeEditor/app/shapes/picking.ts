@@ -7,7 +7,7 @@
  * The geometry is `core/flow/picked.ts`'s. Nothing here knows of a page.
  */
 
-import { Bend } from "../../../../core/flow/along.js";
+import { Bend, dipOf } from "../../../../core/flow/along.js";
 import { keyPoints } from "../../../../core/flow/handles.js";
 import { outlineAt } from "../../../../core/flow/outline.js";
 import {
@@ -18,14 +18,16 @@ import {
 	type Picked,
 	ringLine,
 } from "../../../../core/flow/picked.js";
-import type {
-	FlowShape,
-	Outline,
-	OutlineKind,
-	PathPoint,
-	Ring,
-	RingsShape,
-	Vec,
+import {
+	type FlowShape,
+	isMadeOld,
+	madeNew,
+	type Outline,
+	type OutlineKind,
+	type PathPoint,
+	type Ring,
+	type RingsShape,
+	type Vec,
 } from "../../../../core/flow/recipe.js";
 import { shapePieces } from "../../../../core/flow/shape.js";
 import { into, moveShape, outOf, shapeAxes, shapePivot } from "../../../../core/flow/transform.js";
@@ -307,13 +309,15 @@ export interface Low {
 	p: Vec;
 	/** How far down it goes there for all the sag there is, studs. */
 	deep: number;
+	/** The places it hangs between. */
+	over: readonly [number, number];
 }
 export function lowsOf(f: FlowShape): readonly Low[] {
 	if (f.type !== "path" || f.s.sag === undefined || f.pts.length < 2) return [];
 	const has = drawnOf(f);
 	has.lows ??= stretches(f, tautLine(f)).map(([a, b]) => {
 		const at = Math.round((a + b) / 2);
-		return { at, p: lineThrough(f)[at], deep: sagsBy(f, at) };
+		return { at, p: lineThrough(f)[at], deep: sagsBy(f, at), over: [a, b] };
 	});
 	return has.lows;
 }
@@ -328,10 +332,25 @@ function stretches(f: Lined, line: readonly Vec[]): [number, number][] {
 	const marks = [0, ...inner, last];
 	return marks.slice(1).map((b, k) => [marks[k], b]);
 }
+/** The least any stretch of `f` was drawn hanging: that far all of it hangs whatever its style says. */
+export const drawnLeast = (f: Lined): number => Math.min(...drawnDips(f));
+const drawnDips = (f: Lined): number[] =>
+	f.pts.length < 2 ? [0] : stretches(f, tautLine(f)).map(([a, b]) => drawnDip(f, a, b));
+/** Whether `f` was made an older way, and would be seen to be another the newest way. */
+export const canUpdate = (f: Lined): boolean =>
+	isMadeOld(f) && Math.max(...drawnDips(madeNew(f))) > 0.005;
+/** The stretch of a line that hangs which the place `at` of it is in. */
+const stretchAt = (f: Lined, line: readonly Vec[], at: number): [number, number] =>
+	stretches(f, line).find(([, to]) => at <= to) ?? [0, line.length - 1];
+/** How far it hangs there by now, of how far apart what holds it is: by its style, or as it was drawn where that is further. */
+export function hangsBy(f: Lined, at: number): number {
+	const by = f.type === "path" ? (f.s.sag ?? 0) : 0;
+	return Math.max(by, drawnDip(f, ...stretchAt(f, tautLine(f), at)));
+}
 /** How far down a line that hangs goes at the place `at` of it, studs, where its sag is 1. */
 export function sagsBy(f: Lined, at: number): number {
 	const line = tautLine(f);
-	const [a, b] = stretches(f, line).find(([, to]) => at <= to) ?? [0, line.length - 1];
+	const [a, b] = stretchAt(f, line, at);
 	const far = [0];
 	for (let i = a + 1; i <= b; i++)
 		far.push(far[far.length - 1] + length(sub(line[i], line[i - 1])));
@@ -390,12 +409,19 @@ export function lineThrough(f: Lined): readonly Vec[] {
 	return has.line;
 }
 
+/** How far `f` hangs between the places `a` and `b` of its line as that was drawn, of how far apart they are; none where that makes no difference to how it is made. */
+export function drawnDip(f: Lined, a: number, b: number): number {
+	const line = tautLine(f);
+	return f.type === "path" && (f.made ?? 1) > 1 ? dipOf((i, q) => line[i][q], a, b, [0, -1, 0]) : 0;
+}
+
 /** `line` hanging down between its ends and its corners, as `Line.sag` (`core/flow/along.ts`) has it. */
 function hung(f: Lined, line: readonly Vec[]): Vec[] {
-	const sag = f.type === "path" ? (f.s.sag ?? 0) : 0;
+	const by = f.type === "path" ? (f.s.sag ?? 0) : 0;
 	const out = line.map((p): Vec => [...p]);
-	if (f.type !== "path" || !sag) return out;
+	if (f.type !== "path" || !by) return out;
 	for (const [a, b] of stretches(f, line)) {
+		const sag = Math.max(0, by - drawnDip(f, a, b));
 		const far = [0];
 		for (let i = a + 1; i <= b; i++)
 			far.push(far[far.length - 1] + length(sub(line[i], line[i - 1])));

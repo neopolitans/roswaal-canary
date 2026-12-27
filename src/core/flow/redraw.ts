@@ -35,7 +35,54 @@ export function drawnOver(
 	own: readonly PathPoint[],
 	{ from, to }: DrawnOver,
 	/** How much higher the line itself is at such a place of it than where it was seen: one that hangs is drawn over as it hangs. */
-	lift: (u: number) => Vec = () => [0, 0, 0],
+	lift?: (u: number) => Vec,
+): PathShape {
+	if (lift && f.s.sag && (f.made ?? 1) > 1) return drawnOver(...asSeen(f, { from, to }, own, lift));
+	return overDrawn(f, own, { from, to }, lift ?? (() => [0, 0, 0]));
+}
+
+/** With fewer points than this a line that hangs is not where they are between them. */
+const FEW = 9;
+/**
+ * One that hangs no further than it is drawn to: through where it is seen, so
+ * that what is drawn over it stays where the hand put it.
+ */
+function asSeen(
+	f: PathShape,
+	{ from, to }: DrawnOver,
+	own: readonly PathPoint[],
+	lift: (u: number) => Vec,
+): Parameters<typeof drawnOver> {
+	const n = f.pts.length;
+	const loop = !!f.closed && n > 2;
+	const top = loop ? n : n - 1;
+	const by = n < FEW ? 4 : 1;
+	const bend = new Bend();
+	const count = loop ? top * by : top * by + 1;
+	const pts = Array.from({ length: count }, (_, i): PathPoint => {
+		const u = i / by;
+		const { a, b, c, d, wa, wb, wc, wd } = bend.at(n, u / top, (k) => !!f.pts[k].sharp, loop);
+		const p = [0, 1, 2].map(
+			(q) => f.pts[a].p[q] * wa + f.pts[b].p[q] * wb + f.pts[c].p[q] * wc + f.pts[d].p[q] * wd,
+		) as Vec;
+		const { sharp, put, pen, ...near } = f.pts[Math.round(u) % n];
+		const itself = i % by === 0;
+		return {
+			...near,
+			...(itself && sharp ? { sharp } : {}),
+			...(itself && put ? { put } : {}),
+			...(itself && pen ? { pen } : {}),
+			p: add(p, lift(u), -1),
+		};
+	});
+	return [{ ...f, pts }, own, { from: from * by, to: to === null ? null : to * by }];
+}
+
+function overDrawn(
+	f: PathShape,
+	own: readonly PathPoint[],
+	{ from, to }: DrawnOver,
+	lift: (u: number) => Vec,
 ): PathShape {
 	const { pts } = f;
 	const n = pts.length;

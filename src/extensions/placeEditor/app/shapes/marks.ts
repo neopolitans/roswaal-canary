@@ -11,7 +11,7 @@ import type { FlowShape } from "../../../../core/flow/recipe.js";
 import { gizmoCss, shownGizmos } from "../../gizmoColours.js";
 import type { ViewShot } from "../viewport/marquee.js";
 import { edgePlace, type Grip, sameGrip } from "./grips.js";
-import { DARK, Overlay, type SheetSeen } from "./overlay.js";
+import { DARK, Overlay, type SheetSeen, type Tell } from "./overlay.js";
 import {
 	drawnRing,
 	isLined,
@@ -54,6 +54,8 @@ export interface Marked {
 	lit: readonly FlowShape[];
 	/** The points a clean shape is changed by, and which of them is held. */
 	spots: { at: readonly V3[]; held: number } | null;
+	/** What a press on a place does, said there. */
+	tells: readonly Tell[];
 }
 
 const EDGE = "#0b0d11";
@@ -64,6 +66,8 @@ const APART = 15;
 const MOST = 640;
 /** A line that hangs has no mark to pull it by where it is no longer than so many pixels from what holds it to what holds it. */
 const LEAST_SPAN = 60;
+/** The plus beyond an end: how far off that, how large, how much of the line says which way it leaves, and how far it keeps from the edge, all in pixels. */
+const MORE = { off: 44, size: 8, back: 24, edge: 22 };
 
 export class Marks extends Overlay {
 	/** Where each grip was drawn, and which it is. */
@@ -83,8 +87,22 @@ export class Marks extends Overlay {
 		this.line.n = 0;
 		const { picked, over } = what?.lines ?? {};
 		if (!view || !shot || !what) return this.clear();
-		const { shape, round, flash, still, spots, rub, lit, grid } = what;
-		if (!(grid || shape || round || flash || still || spots || picked || over || rub || lit.length))
+		const { shape, round, flash, still, spots, rub, lit, grid, tells } = what;
+		if (
+			!(
+				grid ||
+				shape ||
+				round ||
+				flash ||
+				still ||
+				spots ||
+				picked ||
+				over ||
+				rub ||
+				lit.length ||
+				tells.length
+			)
+		)
 			return this.clear();
 		const pen = this.over(view, shot);
 		if (!pen) return;
@@ -95,6 +113,7 @@ export class Marks extends Overlay {
 		if (round) this.drawRound(pen, round);
 		if (flash) this.drawGlow(pen, { ...flash, lines: flash.shapes.flatMap(linesOf) });
 		if (spots) this.drawSpots(pen, spots);
+		for (const tell of tells) this.drawTell(pen, tell);
 		if (still) this.drawStill(pen, still);
 		if (lit.length > 0) this.drawGlow(pen, { lines: lit.flatMap(linesOf), gone: true, left: 1 });
 		if (rub) this.drawRubber(pen, rub);
@@ -256,6 +275,9 @@ export class Marks extends Overlay {
 					hot: is(grip),
 				});
 			}
+			if (f.type === "path" && !f.closed && !held)
+				for (const before of [true, false])
+					this.drawMore(pen, f, before, is({ kind: "more", before }));
 			for (const low of lowsOf(f)) {
 				if (this.pixelsOf(low) < LEAST_SPAN) continue;
 				const grip: Grip = { kind: "sag", at: low.at };
@@ -319,6 +341,53 @@ export class Marks extends Overlay {
 			});
 		if (reach > 0 && target.level !== "shape" && !(held && hot?.kind === "mark"))
 			this.drawReach(pen, target.at, reach, is({ kind: "reach" }));
+	}
+
+	/** Beyond an end of the line a plus, on a stalk from it: no point, and pressed or dragged from the line goes on there. */
+	private drawMore(
+		pen: CanvasRenderingContext2D,
+		f: Extract<FlowShape, { type: "path" }>,
+		before: boolean,
+		hot: boolean,
+	): void {
+		const line = lineThrough(f);
+		const last = line.length - 1;
+		if (last < 1 || this.count >= MOST || !this.put(line[before ? 0 : last])) return;
+		const [x, y] = this.spot;
+		// The way it leaves by, as it is seen: from far enough back in it to be one.
+		let [dx, dy] = [before ? -1 : 1, 0];
+		for (let i = 1; i <= last; i++) {
+			if (!this.put(line[before ? i : last - i])) continue;
+			const [u, v] = [x - this.spot[0], y - this.spot[1]];
+			const far = Math.hypot(u, v);
+			if (far < MORE.back && i < last) continue;
+			if (far > 1) [dx, dy] = [u / far, v / far];
+			break;
+		}
+		const { width, height, left = 0, top = 0 } = this.shot as ViewShot;
+		const inside = (v: number, low: number, high: number) =>
+			Math.max(low + MORE.edge, Math.min(high - MORE.edge, v));
+		const at = [
+			inside(x + dx * MORE.off, left, left + width),
+			inside(y + dy * MORE.off, top, top + height),
+		];
+		this.places[this.count * PLACE] = at[0];
+		this.places[this.count * PLACE + 1] = at[1];
+		this.grips[this.count++] = { kind: "more", before };
+		const r = MORE.size + (hot ? 2 : 0);
+		pen.beginPath();
+		pen.setLineDash([4, 4]);
+		pen.moveTo(x + dx * 12, y + dy * 12);
+		pen.lineTo(at[0] - dx * (r + 5), at[1] - dy * (r + 5));
+		this.stroke(pen, "#fff", 1.6);
+		pen.setLineDash([]);
+		pen.beginPath();
+		pen.moveTo(at[0] - r, at[1]);
+		pen.lineTo(at[0] + r, at[1]);
+		pen.moveTo(at[0], at[1] - r);
+		pen.lineTo(at[0], at[1] + r);
+		this.stroke(pen, hot ? gizmoCss(shownGizmos().first) : "#fff", hot ? 5 : 4);
+		if (hot) this.drawSaid(pen, "Go on from here", at[0] + r + 14, at[1]);
 	}
 
 	/** How long the stretch a line hangs over is on the screen. */

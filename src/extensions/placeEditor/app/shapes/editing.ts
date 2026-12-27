@@ -20,7 +20,7 @@ import {
 } from "./grips.js";
 import type { HandEvent } from "./hands.js";
 import { type Marked, Marks } from "./marks.js";
-import type { SheetSeen } from "./overlay.js";
+import type { SheetSeen, Tell } from "./overlay.js";
 import {
 	dragMark,
 	drawnRing,
@@ -70,6 +70,7 @@ export interface LinesShown {
 	spots?: readonly V3[];
 	grid?: SheetSeen | null;
 	spot?: number;
+	tells?: readonly Tell[];
 	/** The rubber, and what goes once it is lifted. */
 	rub?: Marked["rub"];
 	lit?: readonly FlowShape[];
@@ -194,6 +195,14 @@ export class Editing {
 		if (performance.now() - this.since >= HELD) return null;
 		this.drop();
 		return pressed.at;
+	}
+
+	/** The plus beyond an end of the line picked is what is pressed: `before` its start. Let go of, as it is the session's from here. Null for anything else. */
+	goesFrom(): { before: boolean } | null {
+		const { pressed } = this;
+		if (pressed?.kind !== "more") return null;
+		this.drop();
+		return { before: pressed.before };
 	}
 
 	/** The hand has moved to `x`, `y` with what it holds; `first`: only now enough to mean it. */
@@ -356,8 +365,9 @@ export class Editing {
 		if (left <= 0) this.flashed = null;
 		// Until it has faded, a frame more each time.
 		else host.redraw();
-		const { ring = null, spots, spot, rub = null, lit = [], grid = null } = lines;
-		const some = lines.picked || lines.over || ring || spots || rub || grid || lit.length > 0;
+		const { ring = null, spots, spot, rub = null, lit = [], grid = null, tells = [] } = lines;
+		const some =
+			lines.picked || lines.over || ring || spots || rub || grid || lit.length + tells.length > 0;
 		if (!shown && left <= 0 && !some) return this.marks.none();
 		this.marks.draw(host.canvas(), host.shot(), {
 			shape: shown ? (picked ?? null) : null,
@@ -378,6 +388,7 @@ export class Editing {
 			lit,
 			grid,
 			spots: spots ? { at: spots, held: spot ?? -1 } : null,
+			tells,
 			back: host.look().back,
 		});
 	}

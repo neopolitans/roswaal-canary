@@ -232,10 +232,12 @@ const TAPPED: readonly (Gesture<never> & { from: number })[] = [
 		get keys() {
 			return capsOf(keysOf(SCULPT.make)[0]);
 		},
-		does: "End, or tap the last",
+		does: "End",
 		rest: true,
 		from: 2,
 	},
+	{ keys: ["Twice"], beside: "tap", does: "The last point", rest: true, from: 1 },
+	{ keys: [], beside: "drag", does: "Draw the next stretch", rest: true, from: 2 },
 	{ keys: [], beside: "tap", does: "Close it, on the first", rest: true, from: 3 },
 	{
 		get keys() {

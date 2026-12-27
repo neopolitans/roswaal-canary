@@ -735,17 +735,20 @@ export function SculptTold({ session, controller }: Of & { controller: ViewportC
 	useSaidAtHand(paintOf(session), (paint) => (paint ? { words: "Colour", paint, ms: 900 } : null));
 	useSaidAtHand(brush.id, () => ({ words: brush.name, paint: paintOf(session) }));
 	useSaidAtHand(looping ? "loop" : tool, (now) =>
-		now === "loop"
-			? "Tap what to tie it round"
-			: now === "rub"
-				? rubber.whole
-					? "Rub out: all of what it touches"
-					: "Rub out"
-				: now === "edit"
-					? state.shapes.length > 0
-						? "Edit"
-						: "Edit: nothing is drawn yet"
-					: { words: `Draw: ${brush.name}`, paint: paintOf(session) },
+		// Taken up to go on with a line: that is said already.
+		now === "draw" && state.points > 0
+			? null
+			: now === "loop"
+				? "Tap what to tie it round"
+				: now === "rub"
+					? rubber.whole
+						? "Rub out: all of what it touches"
+						: "Rub out"
+					: now === "edit"
+						? state.shapes.length > 0
+							? "Edit"
+							: "Edit: nothing is drawn yet"
+						: { words: `Draw: ${brush.name}`, paint: paintOf(session) },
 	);
 	useSaidAtHand(follow, (now) => LANDS.find(([id]) => id === now)?.[2] ?? null);
 	useSaidAtHand(grid !== null, (on) =>

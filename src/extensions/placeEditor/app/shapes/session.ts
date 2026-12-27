@@ -14,7 +14,7 @@ import { hangPath } from "../../../../core/flow/above.js";
 import { type Brush, restyled, sizedStyle } from "../../../../core/flow/brush.js";
 import { type AnyBrush, NEW_BRUSH } from "../../../../core/flow/brushFile.js";
 import { drapePath, type Ground, groundOf, grounds } from "../../../../core/flow/drape.js";
-import { countPieces, SHAPE_MOST, withinMost } from "../../../../core/flow/most.js";
+import { countPieces, withinMost } from "../../../../core/flow/most.js";
 import { type FlowPiece, PieceWriter } from "../../../../core/flow/pieces.js";
 import type {
 	FlowShape,
@@ -76,8 +76,9 @@ import { floorGround, stood } from "./floor.js";
 import { GridHand, type GridState, type Pose } from "./gridHand.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "./hands.js";
 import type { Held } from "./held.js";
+import { endsOf, isOfBrush, type LineEnd, PlaceLines, wayOut } from "./lineEnds.js";
 import { LiveRows, rowOfShape, shapeOfRow } from "./liveRows.js";
-import type { SheetSeen } from "./overlay.js";
+import type { SheetSeen, Tell } from "./overlay.js";
 import { deafWords, keepPen, keptPen, penSeen } from "./pen.js";
 import {
 	areSharp,
@@ -298,8 +299,6 @@ export type Open = "brushes" | "studio" | "colour" | "pen" | "picked" | null;
 
 /** Pieces, all told, that a device shows and makes with no wait to speak of. More are only that: nothing is refused for it. */
 const MUCH = { small: 12_000, large: 40_000 };
-/** A line with this much of what one shape has is not gone on with: the next is a line of its own. */
-const FULL = 0.9;
 
 /** How long what an undo did is said, in milliseconds. */
 const STEP_SAID = 1600;
@@ -320,13 +319,25 @@ const PEEK = 50;
 /** A line no further off the grid than this, studs, lies on it. */
 const ON_FLOOR = 2;
 /** How near the end of a line one begins that goes on with it, in pixels. */
-const ENDS = { pen: 11, finger: 22 };
+const ENDS = { pen: 16, finger: 26 };
+/** And how near one shows itself, before that. */
+const NEARS = 60;
+/** What a post or a beam covers of an end that is on it, studs, and a share of how far off that is. */
+const COVERS = { studs: 1.5, share: 0.02 };
+/** Two taps this close together, in milliseconds and in pixels, are one of two: the last point of a line. */
+const TWO_TAPS = { ms: 420, pen: 14, finger: 26 };
 /** And how near a line that is drawn over the hand is back on it. */
 const OVER = { pen: 14, finger: 24 };
 /** How near a point of it a press is, in pixels. */
 const SPOT = { mouse: 20, pen: 16, finger: 30 };
+/** A press that has gone so far, in pixels, is of a hand that draws. */
+const STIRS = 5;
+/** While a line is put down by taps, one that went no further than this and was no longer is a tap all the same. */
+const DAB = { far: 12, ms: 260 };
 /** How far Terrain is looked for under a tap, studs. */
 const FAR_OFF = 4000;
+
+const TAP_ON = "Tap on, point by point. Tap twice to end.";
 
 /** One of the points a line is put down by: its place, the way out of what it is on, and how a line begun there faces. */
 interface Tapped {
@@ -334,6 +345,21 @@ interface Tapped {
 	n: Vec | null;
 	hangs: boolean;
 	face: Vec;
+}
+
+/**
+ * A line being put down by taps, as one of its steps left it. `on`: the end of
+ * a line that was there, which it goes on from; `pts` begins with that.
+ */
+interface Chain {
+	on: LineEnd | null;
+	pts: readonly Tapped[];
+	/** Which of the shapes it is; -1 before it is one. */
+	at: number;
+	/** To come to this was a step of the sculpture's. */
+	step: boolean;
+	/** Edit is what it was begun from, and what is come back to. */
+	edits: boolean;
 }
 
 /** What else a clean shape may be, the likelier first, as it is offered. */
@@ -381,6 +407,7 @@ export class ShapesSession {
 		private readonly host: ShapesHost,
 		readonly brushes: BrushHand = brushHand(),
 	) {
+		this.placeLines = new PlaceLines(host);
 		const { pen, fingers, held } = keptPen();
 		this.pen = pen;
 		this.heldOnce = held;
@@ -542,6 +569,7 @@ export class ShapesSession {
 		if (this.dirty) this.goAlong();
 		if (this.dirty) this.build();
 		this.lookUnder();
+		if (this.sculpture.tool === "draw") this.placeLines.look();
 		if (this.untold && (!this.hands.busy || performance.now() - this.toldAt > SAY_EVERY)) {
 			this.untold = false;
 			// Not within the frame: React draws its own.
@@ -561,6 +589,7 @@ export class ShapesSession {
 			lit: this.rub ? this.litNow(this.rub) : undefined,
 			ring: this.host.marked() ? this.ring : null,
 			spots: marked ? this.spotsNow() : undefined,
+			tells: marked ? this.tellsNow() : undefined,
 			spot: this.spot?.i,
 			grid: this.gridNow(),
 		});
@@ -579,8 +608,9 @@ export class ShapesSession {
 	/** The line under way as the hand has it now. */
 	private follows(d: Held): void {
 		const next = d.clean ? d.clean.path(this.cleanLaid) : d.path();
-		if (this.goesOn) this.putOn(next, d instanceof Drawing && d.isRound);
-		else this.live = next && tidyShape(next);
+		if (this.goesOn) {
+			if (this.goesOn.at >= 0) this.putOn(next, d instanceof Drawing && d.isRound);
+		} else this.live = next && tidyShape(next);
 	}
 	/** One that has all the pieces one shape has stays as it was drawn up to there, and says so. */
 	private goesNoFurther(d: Held): void {
@@ -626,14 +656,39 @@ export class ShapesSession {
 		this.grid.square();
 	}
 
-	/** The points of a clean shape that may be dragged; or the end of a line that the next may go on from. */
+	/** The points of a clean shape that may be dragged, or of a line put down by taps. */
 	private spotsNow(): readonly V3[] | undefined {
 		if (this.tidied?.edit) return this.tidied.clean.points();
-		if (this.chain) return this.chain.pts.map(({ p }) => p);
-		const { aim } = this;
-		if (!aim || this.sculpture.tool !== "draw" || this.looping || this.hands.look) return undefined;
-		const end = this.endUnder(aim.x, aim.y, false);
-		return end ? [end.p] : undefined;
+		return this.chain?.pts.map(({ p }) => p);
+	}
+	/** What the next press does where it is not a point, or a line, like any other: it says so itself. */
+	private tellsNow(): readonly Tell[] | undefined {
+		const { chain, aim } = this;
+		if (this.sculpture.tool !== "draw" || this.looping || this.hands.look) return undefined;
+		const [x, y] = aim ? this.onCanvas({ clientX: aim.x, clientY: aim.y }) : [0, 0];
+		const isOn = (p: V3) => !!aim && this.farFrom(p, x, y) < SPOT.pen;
+		if (chain) {
+			const { pts } = chain;
+			const last = pts[pts.length - 1].p;
+			const tells: Tell[] = [];
+			if (this.closes(chain) && isOn(pts[0].p) && !isOn(last))
+				tells.push({ p: pts[0].p, is: "end", hot: true, said: "Close it" });
+			if (chain.at >= 0 || chain.on)
+				tells.push({ p: last, is: "check", hot: isOn(last), said: "End here" });
+			return tells;
+		}
+		if (!aim) return undefined;
+		return this.endsNear(aim.x, aim.y, NEARS).map(({ p }, i) => ({
+			p,
+			is: "end",
+			hot: i === 0 && this.farFrom(p, x, y) < ENDS.pen,
+			said: "Go on from here",
+		}));
+	}
+	/** How far `p` is from a point of the canvas, in pixels. */
+	private farFrom(p: V3, x: number, y: number): number {
+		const at = this.screen(p);
+		return at ? Math.hypot(at[0] - x, at[1] - y) : Number.POSITIVE_INFINITY;
 	}
 
 	private litNow({ lit }: Rub): FlowShape[] {
@@ -872,18 +927,12 @@ export class ShapesSession {
 		const pen = () => this.pen;
 		const isPen = e.pointerType === "pen";
 		const finger = e.pointerType === "touch";
-		this.goesOn = this.endUnder(e.clientX, e.clientY, finger);
+		this.pressedAt = e;
+		this.pressedMs = performance.now();
+		this.goesOn = this.chainEnd() ?? this.endUnder(e.clientX, e.clientY, finger);
 		const { goesOn } = this;
 		this.drawing = goesOn
-			? new Drawing(
-					this.line,
-					{ brush: this.brushOf(goesOn.f), width: 1, thick: 1 },
-					() => ({ ...this.pen, hold: false }),
-					this.follow,
-					isPen,
-					undefined,
-					finger,
-				)
+			? this.moreOf(goesOn.f, e)
 			: isLine(brush)
 				? new Drawing(this.line, { brush, ...size }, pen, this.follow, isPen, undefined, finger)
 				: new WetStroke(this.line, { brush, ...size }, pen, isPen);
@@ -907,6 +956,7 @@ export class ShapesSession {
 		this.handAt = e;
 		this.wide = e.pointerType === "touch";
 		this.grid.over(e.clientX, e.clientY);
+		if (this.goesOn && this.goesOn.at < 0 && this.isFar(e)) this.takeEnd(this.goesOn);
 		if (!was && !d.clean) return;
 		this.dirty = true;
 		this.cleanLaid = false;
@@ -917,35 +967,79 @@ export class ShapesSession {
 
 	// -- on from the end of a line there is -------------------------------------------------------
 
-	/** The line that is gone on with, as it was, which of the shapes that is, and whether it is from its start. */
-	private goesOn: {
-		f: PathShape;
-		at: number;
-		before: boolean;
-		p: Vec;
-		/** It is drawn over, from this place of it on, counted in its points: not on from its end. */
-		over?: number;
-	} | null = null;
+	/** The line that is gone on with, as it was, and the end of it that is from. */
+	private goesOn:
+		| (LineEnd & {
+				/** It is drawn over, from this place of it on, counted in its points: not on from its end. */
+				over?: number;
+				/** The hand began beside the end: on whatever is there, and not as far off as that is. */
+				beside?: boolean;
+		  })
+		| null = null;
+	private readonly placeLines: PlaceLines;
 
-	/** The end of a line at that point of the page, where it is seen. */
-	private endUnder(x: number, y: number, finger: boolean): ShapesSession["goesOn"] {
-		const { shapes } = this.sculpture;
+	/** The ends of lines of the brush in hand within `most` pixels of a point of the page, where they are seen: the nearest first. */
+	private endsNear(x: number, y: number, most: number): LineEnd[] {
+		const { shapes, opened } = this.sculpture;
+		const { brush } = this.brushes;
+		if (!isLine(brush)) return [];
 		const [u, v] = this.onCanvas({ clientX: x, clientY: y });
-		let near = finger ? ENDS.finger : ENDS.pen;
-		let found: ShapesSession["goesOn"] = null;
+		const found: [far: number, end: LineEnd][] = [];
+		const look = (end: LineEnd) => {
+			const far = this.farFrom(end.p, u, v);
+			if (far < most && !this.isHidden(end.p, COVERS)) found.push([far, end]);
+		};
 		shapes.forEach((f, at) => {
-			if (f.type !== "path" || f.closed || f.pts.length < 2) return;
-			if ((this.built[at]?.pieces.wanted ?? 0) > SHAPE_MOST * FULL) return;
-			for (const before of [false, true]) {
-				const p = outOf(f, f.pts[before ? 0 : f.pts.length - 1].p);
-				const spot = this.screen(p);
-				const far = spot ? Math.hypot(spot[0] - u, spot[1] - v) : near;
-				if (far >= near || this.isHidden(p)) continue;
-				near = far;
-				found = { f, at, before, p };
-			}
+			if (f.type !== "path" || !isOfBrush(f, brush.name)) return;
+			for (const end of endsOf(f, this.built[at]?.pieces.wanted ?? 0)) look({ ...end, f, at });
 		});
-		return found;
+		const taken = new Set(opened.map(({ row }) => row));
+		for (const end of this.placeLines.ends(brush.name, taken)) look(end);
+		return found.sort(([a], [b]) => a - b).map(([, end]) => end);
+	}
+	private endUnder(x: number, y: number, finger: boolean): LineEnd | null {
+		return this.endsNear(x, y, finger ? ENDS.finger : ENDS.pen)[0] ?? null;
+	}
+	/** The line of the place that `end` is of taken up, for it to go on: under way, so that what goes on and that are one step. False where it is not there any more. */
+	private takeEnd(end: LineEnd): boolean {
+		const { made } = end;
+		if (end.at >= 0) return true;
+		if (!made || made.stamp !== this.host.stamp()) return false;
+		const { sculpture } = this;
+		const n = sculpture.shapes.length;
+		sculpture.commit();
+		if (n === 0) sculpture.collide = made.back.collide;
+		this.hasReal(made.back);
+		const { pick } = sculpture;
+		this.takeBack(made.row, this.host.nameOf(made.row), made.back.shape);
+		if (sculpture.shapes.length === n) return false;
+		sculpture.choose(pick);
+		end.at = n;
+		end.f = sculpture.shapes[n] as PathShape;
+		return true;
+	}
+	/** The press under way has gone far enough to be no tap. */
+	private isFar({ clientX, clientY }: HandEvent): boolean {
+		const { pressedAt: from } = this;
+		return !!from && Math.hypot(clientX - from.clientX, clientY - from.clientY) > STIRS;
+	}
+	/** In the middle of tapping: a pen that slid a little as it touched, and has drawn nothing. */
+	private isDab({ clientX, clientY }: HandEvent): boolean {
+		const { pressedAt: from } = this;
+		const far = from ? Math.hypot(clientX - from.clientX, clientY - from.clientY) : 0;
+		return far < DAB.far && performance.now() - this.pressedMs < DAB.ms;
+	}
+	/** A hand that draws more of the line `f`, as that is drawn. */
+	private moreOf(f: PathShape, e: HandEvent): Drawing {
+		return new Drawing(
+			this.line,
+			{ brush: this.brushOf(f), width: 1, thick: 1 },
+			() => ({ ...this.pen, hold: false }),
+			this.follow,
+			e.pointerType === "pen",
+			undefined,
+			e.pointerType === "touch",
+		);
 	}
 	/** What `f` was drawn with, as far as it is known: to go on as it does. */
 	private brushOf({ s, brush: name }: PathShape): Brush {
@@ -953,19 +1047,28 @@ export class ShapesSession {
 		const own = isLine(brush) ? brush : NEW_BRUSH;
 		return { ...own, name: name ?? own.name, ground: undefined, s };
 	}
+	/** `next`, in the world, as more of `f`: on from its end, or before its start. */
+	private withMore(f: PathShape, next: PathShape, before: boolean, round = false): PathShape {
+		const [x, y, z] = shapeAxes(f);
+		const turned = (n: Vec): Vec => [dot(x, n), dot(y, n), dot(z, n)];
+		const pts = next.pts.map((q) => ({
+			...q,
+			p: into(f, q.p),
+			...(q.n ? { n: turned(q.n) } : {}),
+		}));
+		// What held its end up holds it there still.
+		const holds = !round && (f.s.hang || (f.s.sag ?? 0) > 0);
+		const own = holds && !before ? [{ ...f.pts[f.pts.length - 1], sharp: true as const }] : [];
+		if (holds && before) pts[0] = { ...pts[0], sharp: true };
+		const was = own.length > 0 ? { ...f, pts: [...f.pts.slice(0, -1), ...own] } : f;
+		return joinedOn(was, { ...next, pts }, before, round);
+	}
 	/** `next` as more of the line it goes on from: under way, and no step yet. */
 	private putOn(next: FlowShape | null, round: boolean): void {
 		const { goesOn, sculpture } = this;
 		if (!goesOn || next?.type !== "path") return;
 		const { f, at, before, over } = goesOn;
-		const inOwn = (p: Vec) => into(f, p);
-		const [x, y, z] = shapeAxes(f);
-		const turned = (n: Vec): Vec => [dot(x, n), dot(y, n), dot(z, n)];
-		const own: PathShape = {
-			...next,
-			pts: next.pts.map((q) => ({ ...q, p: inOwn(q.p), ...(q.n ? { n: turned(q.n) } : {}) })),
-		};
-		if (over === undefined) sculpture.put(tidyShape(joinedOn(f, own, before, round)), at);
+		if (over === undefined) sculpture.put(tidyShape(this.withMore(f, next, before, round)), at);
 		else {
 			const [taut, seen] = [tautLine(f), lineThrough(f)];
 			const last = seen.length - 1;
@@ -973,7 +1076,8 @@ export class ShapesSession {
 				const i = ((Math.round(u * LINE_STEPS) % last) + last) % last || (u > 0 ? last : 0);
 				return sub(into(f, taut[i]), into(f, seen[i]));
 			};
-			const made = drawnOver(f, own.pts, { from: over, to: this.backOn(f) }, lift);
+			const own = next.pts.map((q) => ({ ...q, p: into(f, q.p) }));
+			const made = drawnOver(f, own, { from: over, to: this.backOn(f) }, lift);
 			sculpture.put(tidyShape(made), at);
 		}
 	}
@@ -995,16 +1099,19 @@ export class ShapesSession {
 		const { pick, picked: f } = this.sculpture;
 		if (f?.type !== "path") return;
 		this.goesOn = { f, at: pick, before: false, p: lineThrough(f)[at], over: at / LINE_STEPS };
-		this.drawing = new Drawing(
-			this.line,
-			{ brush: this.brushOf(f), width: 1, thick: 1 },
-			() => ({ ...this.pen, hold: false }),
-			this.follow,
-			e.pointerType === "pen",
-			undefined,
-			e.pointerType === "touch",
-		);
+		this.drawing = this.moreOf(f, e);
 		this.draw([e]);
+	}
+	/** The end that the plus pressed in Edit is beyond. */
+	private moreEnd(): LineEnd | null {
+		const more = this.editing.goesFrom();
+		return more && this.endOf(more.before);
+	}
+	/** An end of the line picked. */
+	private endOf(before: boolean): LineEnd | null {
+		const { pick, picked: f } = this.sculpture;
+		const p = f?.type === "path" && endsOf(f, 0).find((end) => end.before === before)?.p;
+		return p ? { f, at: pick, before, p } : null;
 	}
 
 	/** What a line may be wound round of which the row `id` is, near `at`. */
@@ -1026,30 +1133,84 @@ export class ShapesSession {
 	 * Taps, one after another, with a line's brush in hand: each is a point on
 	 * what is under it, and the line goes through them all. From the second on
 	 * it is one of the shapes, and each point a step, so that it is kept and
-	 * undone as any other is. `at`: which of them; -1 before that.
+	 * undone as any other is. A tap on the end of a line goes on with that.
 	 */
-	private chain: { pts: Tapped[]; at: number; back: Tapped[] } | null = null;
+	private chain: Chain | null = null;
+	/** What it was before each of its steps, and what was undone of it. */
+	private chainWas: Chain[] = [];
+	private chainOn: Chain[] = [];
 	/** The press under way is one that draws: let go where it was, it puts a point. */
 	private draws = false;
+	/** The last tap, while a second there says that it was the last. */
+	private tappedAt: { ms: number; x: number; y: number } | null = null;
+	/** Terrain is asked what is under a tap. */
+	private tapping: Promise<void> | null = null;
 
+	/** All of it is there, as far as it was tapped. */
 	private ends(): void {
-		if (!this.chain) return;
+		const { chain, sculpture } = this;
+		if (!chain) return;
 		this.chain = null;
+		this.chainWas = [];
+		this.chainOn = [];
 		this.live = null;
+		if (chain.edits) {
+			sculpture.tool = "edit";
+			sculpture.choose(chain.at);
+		}
 		this.changed();
+	}
+	/** Its next step. */
+	private chainTo(next: Chain): void {
+		if (this.chain) this.chainWas.push(this.chain);
+		this.chainOn = [];
+		this.chain = next;
+		this.through = next.pts[next.pts.length - 1].p;
+	}
+	private closes({ on, pts }: Chain): boolean {
+		return !on && pts.length > 2;
+	}
+	/** Taps go on from `end`; `edits`: of the line picked in Edit. */
+	private chainFrom(end: LineEnd, edits = false): void {
+		const { f, before, p } = end;
+		const { n } = f.pts[before ? 0 : f.pts.length - 1];
+		const hangs = this.follow === "auto" && isForAir(this.brushOf(f));
+		const from = { p, n: !hangs && n ? wayOut(f, n) : null, hangs, face: wayOut(f, f.face) };
+		this.sculpture.choose(-1);
+		this.sculpture.tool = "draw";
+		this.chainTo({ on: end, pts: [from], at: end.at, step: false, edits });
+		this.say(TAP_ON, 5000);
+		this.changed();
+	}
+	/** The end that a hand which draws in the middle of tapping goes on from: the pen has the next stretch at it, and that is what is drawn. */
+	private chainEnd(): ShapesSession["goesOn"] {
+		const { chain, sculpture } = this;
+		if (!chain) return null;
+		const { on, at, pts } = chain;
+		const f = sculpture.shapes[at] ?? on?.f;
+		if (f?.type !== "path") return null;
+		const { p } = pts[pts.length - 1];
+		this.through = p;
+		return { ...on, f, at, before: on?.before ?? false, p, beside: true };
 	}
 
 	/** A tap at a point of the page, as the next of them. */
 	private async tapPoint(x: number, y: number): Promise<void> {
-		const { chain, sculpture, wide: finger } = this;
+		const { sculpture, wide: finger, tappedAt } = this;
+		const ms = performance.now();
+		const twice =
+			tappedAt &&
+			ms - tappedAt.ms < TWO_TAPS.ms &&
+			Math.hypot(x - tappedAt.x, y - tappedAt.y) < TWO_TAPS[finger ? "finger" : "pen"];
+		this.tappedAt = twice ? null : { ms, x, y };
+		if (this.tapping) await this.tapping;
+		const { chain } = this;
+		if (twice) return this.ends();
 		const [u, v] = this.onCanvas({ clientX: x, clientY: y });
-		const on = (one: Tapped | undefined) => {
-			const at = one && this.screen(one.p);
-			return !!at && Math.hypot(at[0] - u, at[1] - v) < (finger ? SPOT.finger : SPOT.pen);
-		};
+		const on = (one: Tapped) => this.farFrom(one.p, u, v) < (finger ? SPOT.finger : SPOT.pen);
 		if (chain && on(chain.pts[chain.pts.length - 1])) return this.ends();
-		if (chain && chain.pts.length > 2 && on(chain.pts[0])) {
-			this.putChain(chain, true);
+		if (chain && this.closes(chain) && on(chain.pts[0])) {
+			this.putChain(chain.pts, true);
 			return this.ends();
 		}
 		const { eye, back } = this.host.look();
@@ -1057,21 +1218,21 @@ export class ShapesSession {
 		const met = this.metAt(x, y, finger);
 		const long = Math.hypot(...dir);
 		const asked = this.host.ground(eye, unit(dir), met ? met.t * long : FAR_OFF);
-		const earth = asked && (await asked.catch(() => null));
-		if (this.over || this.making || this.chain !== chain || sculpture.tool !== "draw") return;
-		const hit = earth ? { t: earth.t / long, normal: earth.normal, id: TERRAIN } : met;
-		const one = this.pointAt([...eye], [...back], dir, hit);
-		if (!one) return;
-		if (!chain) {
-			this.chain = { pts: [one], at: -1, back: [] };
-			this.through = one.p;
-			this.say("Tap on, point by point. Tap the last one to end.", 5000);
-			return this.changed();
-		}
-		chain.pts.push(one);
-		chain.back = [];
-		this.through = one.p;
-		this.putChain(chain);
+		const put = (earth: Pick<Hit, "t" | "normal"> | null) => {
+			if (this.over || this.making || this.chain !== chain || sculpture.tool !== "draw") return;
+			const hit = earth ? { t: earth.t / long, normal: earth.normal, id: TERRAIN } : met;
+			const one = this.pointAt([...eye], [...back], dir, hit);
+			if (!one) return;
+			if (chain) return this.putChain([...chain.pts, one]);
+			this.chainTo({ on: null, pts: [one], at: -1, step: false, edits: false });
+			this.say(TAP_ON, 5000);
+			this.changed();
+		};
+		if (!asked) return put(null);
+		const tapping = asked.then(put, () => put(null));
+		this.tapping = tapping;
+		await tapping;
+		if (this.tapping === tapping) this.tapping = null;
 	}
 	private metAt(x: number, y: number, finger = false): Hit | null {
 		const { eye, back } = this.host.look();
@@ -1084,16 +1245,21 @@ export class ShapesSession {
 		);
 		return beginsOn(this.ground(eye, dir), near, (t) => t * -dot(dir, back));
 	}
+	/** What the line put down by taps is drawn with: the brush in hand, or the line's own that it goes on with. */
+	private get chainBrush() {
+		const { brush, style } = this.brushes;
+		const f = this.chain?.on?.f;
+		return f ? { brush: this.brushOf(f), style: f.s } : { brush, style };
+	}
 	private pointAt(eye: V3, back: V3, dir: V3, met: Hit | null): Tapped | null {
-		const { brush } = this.brushes;
-		const { style } = this.brushes;
+		const { brush, style } = this.chainBrush;
 		if (!isLine(brush) || !style) return null;
 		const at = begun(this.line, { brush, style, follow: this.follow }, { eye, back, dir, met });
 		return at && { p: at.tied ?? at.at, n: at.on ? at.face : null, hangs: at.hangs, face: at.face };
 	}
 	/** The line through `pts`: from post to post where it is one that hangs, a corner at each; else smooth. */
 	private chained(pts: readonly Tapped[], closed = false): PathShape | null {
-		const { brush, style } = this.brushes;
+		const { brush, style } = this.chainBrush;
 		if (!isLine(brush) || !style || pts.length < 2) return null;
 		const [{ hangs, n, face }] = pts;
 		const lie = hangs || !n ? undefined : style.lie === "over" ? "over" : "on";
@@ -1112,40 +1278,50 @@ export class ShapesSession {
 			...(closed ? { closed: true } : {}),
 		} satisfies PathShape);
 	}
-	private putChain(chain: NonNullable<ShapesSession["chain"]>, closed = false): void {
-		const { sculpture } = this;
-		const f = this.chained(chain.pts, closed);
-		if (!f) return;
+	/** The line through `pts` in the place of what it was: a step. */
+	private putChain(pts: readonly Tapped[], closed = false): void {
+		const { sculpture, chain } = this;
+		const f = this.chained(pts, closed);
+		if (!chain || !f) return;
 		this.live = null;
+		let { at } = chain;
+		const { on } = chain;
 		sculpture.commit();
-		if (chain.at < 0) {
+		if (on) {
+			const from = { ...on, at };
+			if (!this.takeEnd(from)) return this.ends();
+			at = from.at;
+			sculpture.put(tidyShape(this.withMore(on.f, this.laidOn(f, at) ?? f, on.before)), at);
+		} else if (at < 0) {
 			this.keepReal();
 			sculpture.add(f);
-			chain.at = sculpture.shapes.length - 1;
+			at = sculpture.shapes.length - 1;
 			sculpture.choose(-1);
 			this.brushes.used();
-		} else sculpture.put(f, chain.at);
+		} else sculpture.put(f, at);
 		this.dirty = true;
-		this.lay(chain.at);
-		this.hangAgain(chain.at);
+		if (!on) this.lay(at);
+		this.hangAgain(at);
 		sculpture.commit();
+		this.chainTo({ ...chain, pts, at, step: true });
 		this.changed();
 	}
 	/** Undo and Redo while a line is put down so: a point back, or on again. False where that is not theirs. */
 	private stepChain(which: "undo" | "redo"): boolean {
-		const { chain, sculpture } = this;
+		const { chain, sculpture, chainWas, chainOn } = this;
 		if (!chain) return false;
-		const [from, to] = which === "undo" ? [chain.pts, chain.back] : [chain.back, chain.pts];
-		const one = from.pop();
-		if (!one) return false;
-		to.push(one);
-		if (which === "undo" ? chain.pts.length > 0 : chain.pts.length > 1) sculpture.step(which);
-		if (chain.pts.length < 2) chain.at = -1;
-		else if (chain.at < 0) chain.at = sculpture.shapes.length - 1;
-		if (chain.pts.length === 0) this.chain = null;
-		else this.through = chain.pts[chain.pts.length - 1].p;
+		const back = which === "undo";
+		const next = (back ? chainWas : chainOn).pop();
+		if (!back && !next) return false;
+		(back ? chainOn : chainWas).push(chain);
+		if ((back ? chain : next)?.step) sculpture.step(which);
+		if (!next) this.ends();
+		else {
+			this.chain = next;
+			this.through = next.pts[next.pts.length - 1].p;
+		}
 		this.live = null;
-		this.say(which === "undo" ? "A point back" : "The point again", STEP_SAID);
+		this.say(back ? "A point back" : "The point again", STEP_SAID);
 		this.changed();
 		return true;
 	}
@@ -1153,13 +1329,20 @@ export class ShapesSession {
 	private ahead(): void {
 		const { chain, aim } = this;
 		if (this.drawing || (!chain && !this.aheadOf)) return;
-		const key = chain && aim && !this.hands.busy ? `${aim.x},${aim.y},${chain.pts.length}` : "";
+		const last = chain?.pts[chain.pts.length - 1];
+		// Not over the last point: a tap there is the end, and nothing hangs from it.
+		const isOn = () => {
+			const [x, y] = aim ? this.onCanvas({ clientX: aim.x, clientY: aim.y }) : [0, 0];
+			return !!last && this.farFrom(last.p, x, y) < SPOT.pen;
+		};
+		const key =
+			chain && aim && !this.hands.busy && !isOn() ? `${aim.x},${aim.y},${chain.pts.length}` : "";
 		if (key === this.aheadOf) return;
 		this.aheadOf = key;
 		const { eye, back } = this.host.look();
 		const next =
 			key && aim && this.pointAt(eye, back, this.host.ray(aim.x, aim.y), this.metAt(aim.x, aim.y));
-		this.live = (chain && next && this.chained([chain.pts[chain.pts.length - 1], next])) || null;
+		this.live = (last && next && this.chained([last, next])) || null;
 		this.dirty = true;
 	}
 	private aheadOf = "";
@@ -1205,7 +1388,7 @@ export class ShapesSession {
 	private readonly line: LineHost = {
 		thing: (id, at) => this.thingAt(id, at),
 		sheet: () => this.grid.kept,
-		from: () => this.goesOn?.p ?? null,
+		from: () => (this.goesOn && !this.goesOn.beside ? this.goesOn.p : null),
 		look: () => this.host.look(),
 		ray: (x, y) => this.host.ray(x, y),
 		ground: (eye, dir) => this.ground(eye, dir),
@@ -1491,17 +1674,29 @@ export class ShapesSession {
 		if (d.clean) this.said = null;
 		const { sculpture, goesOn } = this;
 		if (goesOn) {
-			this.chain = null;
-			if (f?.type === "path") {
-				this.putOn(f, d instanceof Drawing && d.isRound);
-				sculpture.commit();
-				this.through = outOf(f, f.pts[f.pts.length - 1].p);
-			} else sculpture.revert();
 			this.goesOn = null;
+			const { chain } = this;
+			const last = f?.type === "path" ? f.pts[f.pts.length - 1] : null;
+			if (last && f?.type === "path" && this.takeEnd(goesOn)) {
+				this.goesOn = goesOn;
+				this.putOn(f, d instanceof Drawing && d.isRound);
+				this.goesOn = null;
+				sculpture.commit();
+				const p = outOf(f, last.p);
+				this.through = p;
+				const now = sculpture.shapes[goesOn.at];
+				if (chain && now?.type === "path") {
+					// The taps go on from where it was drawn to.
+					const n = last.n ? wayOut(f, last.n) : null;
+					const { hangs, face } = chain.pts[chain.pts.length - 1];
+					const on = { f: now, at: goesOn.at, before: goesOn.before, p };
+					this.chainTo({ ...chain, on, pts: [{ p, n, hangs, face }], at: on.at, step: true });
+				}
+			} else sculpture.revert();
 			return this.changed();
 		}
 		// A line drawn is not one of its points: that line is all there.
-		if (f) this.chain = null;
+		if (f) this.ends();
 		if (f) {
 			this.keepReal();
 			sculpture.commit();
@@ -1582,13 +1777,13 @@ export class ShapesSession {
 	}
 
 	/** Something of the place is before `p`, which is a piece's middle. */
-	private isHidden(p: V3): boolean {
+	private isHidden(p: V3, covers = { studs: 0.75, share: 0.01 }): boolean {
 		const scene = this.host.scene();
 		const { eye } = this.host.look();
 		const way = sub(p, eye);
 		const far = length(way);
 		// A piece lies on things, and partly in them.
-		const most = 1 - (0.75 + far * 0.01) / far;
+		const most = 1 - (covers.studs + far * covers.share) / far;
 		const hit = scene && rayHit(scene, [...eye], way);
 		return !!hit && hit.t < most && this.host.madeAt(hit.id) < 0;
 	}
@@ -1678,11 +1873,18 @@ export class ShapesSession {
 	}
 
 	private pressedAt: HandEvent | null = null;
+	private pressedMs = 0;
 	private handAt: HandEvent | null = null;
 
 	private drag(e: HandEvent, first: boolean): void {
-		const over = first ? this.editing.drawsOver() : null;
-		if (over !== null) this.drawOver(this.pressedAt ?? e, over);
+		const from = first ? this.moreEnd() : null;
+		const over = first && !from ? this.editing.drawsOver() : null;
+		if (from) {
+			this.goesOn = { ...from, beside: true };
+			this.through = from.p;
+			this.drawing = this.moreOf(from.f, e);
+			this.draw([this.pressedAt ?? e]);
+		} else if (over !== null) this.drawOver(this.pressedAt ?? e, over);
 		if (this.drawing) return this.draw([e]);
 		this.editing.drag(...this.onCanvas(e), e, first);
 	}
@@ -1693,6 +1895,11 @@ export class ShapesSession {
 		// A press let go where it was is a tap, which comes next.
 		if (this.spot) return this.spotSet();
 		if (!d) return moved ? this.editing.release(e.shiftKey) : undefined;
+		if (moved && this.chain && this.isDab(e)) {
+			const { clientX: x, clientY: y } = this.pressedAt ?? e;
+			this.drop();
+			return void this.tapPoint(x, y);
+		}
 		// Rings on water, a fall and a patch of sea are put where they are pressed, but for on a shape, which is picked.
 		const { kind } = this.brushes.brush;
 		const puts = !moved && kind !== undefined && kind !== "wave" && e.type === "pointerup";
@@ -1744,6 +1951,12 @@ export class ShapesSession {
 		const on = hit && sculpture.shapes[shape] ? { shape, at: add(eye, dir, hit.t) } : null;
 		// What the rubber touched went as it was let go.
 		if (sculpture.tool === "rub") return;
+		const end =
+			tool === "edit" ? this.moreEnd() : draws && !this.chain && this.endUnder(x, y, this.wide);
+		if (end) {
+			this.tappedAt = { ms: performance.now(), x, y };
+			return this.chainFrom(end, tool === "edit");
+		}
 		const isMade = !on && hit && this.host.madeAt(hit.id) >= 0;
 		if (tool === "draw" && draws && isLine(this.brushes.brush) && (this.chain || !(on || isMade))) {
 			if (!this.chain) sculpture.choose(-1);
@@ -1787,9 +2000,7 @@ export class ShapesSession {
 			const name = host.nameOf(row);
 			if ("problem" in back) return this.say(`${name}: ${back.problem}`);
 			if (first) sculpture.collide = back.collide;
-			const { real } = back;
-			const of = back.shape.type === "path" ? back.shape.s.tips?.real : undefined;
-			if (real && of && !sculpture.real.has(of)) sculpture.real.set(of, real);
+			this.hasReal(back);
 			if (back.same) this.takeBack(row, name, back.shape);
 			else asking ??= { row, name, changes: back.changes, shape: back.shape };
 		});
@@ -1797,6 +2008,10 @@ export class ShapesSession {
 		sculpture.commit();
 		this.changed();
 		this.tell();
+	}
+	private hasReal({ shape, real }: Extract<ShapeBack, { shape: unknown }>): void {
+		const of = shape.type === "path" ? shape.s.tips?.real : undefined;
+		if (real && of && !this.sculpture.real.has(of)) this.sculpture.real.set(of, real);
 	}
 	private asking: Asking | null = null;
 
@@ -1983,8 +2198,12 @@ export class ShapesSession {
 	/** The shape at `i`, a line that lies on something, laid there: under way. */
 	private lay(i: number): void {
 		const { sculpture } = this;
-		const f = sculpture.shapes[i];
-		if (f?.type !== "path" || !f.s.lie || f.s.lie === "free") return;
+		const laid = this.laidOn(sculpture.shapes[i], i);
+		if (laid) sculpture.put(laid, i);
+	}
+	/** `f` laid on what is there but for the shape at `i`; null for one that lies on nothing. */
+	private laidOn(f: FlowShape | undefined, i: number): PathShape | null {
+		if (f?.type !== "path" || !f.s.lie || f.s.lie === "free") return null;
 		if (this.dirty) this.build();
 		const at = f.pts[f.pts.length >> 1].p;
 		const reach = Math.max(...f.pts.map(({ p }) => Math.hypot(...sub(p, at))));
@@ -2000,14 +2219,11 @@ export class ShapesSession {
 			strayOf(f.s),
 			into(f, this.host.look().eye),
 		);
-		sculpture.put(
-			this.stands({
-				...laid,
-				pts: near,
-				...(parted ? { parted: { ...parted, of: near.length } } : {}),
-			}),
-			i,
-		);
+		return this.stands({
+			...laid,
+			pts: near,
+			...(parted ? { parted: { ...parted, of: near.length } } : {}),
+		});
 	}
 	/** `f` with none of it under the grid, where one is shown. */
 	private stands<F extends FlowShape>(f: F): F {

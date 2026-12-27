@@ -5174,12 +5174,10 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
 		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
 		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
-		const { glassHazeLeft, hazePerStud, neonInHaze } = await import(
+		const { hazePerStud, neonInHaze } = await import(
 			"../src/extensions/placeEditor/core/lighting.js"
 		);
-		const { GLASS_MIRROR, glassTint } = await import(
-			"../src/extensions/placeEditor/app/viewport/view.js"
-		);
+		const { glassShown } = await import("../src/extensions/placeEditor/app/viewport/view.js");
 		const view = new WebGpuView("off");
 		const { canvas, current } = standInCanvas();
 		const { scene, lighting } = m103();
@@ -5240,25 +5238,6 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 					for (let k = 0; k < 3; k++) sum += got[(y * WIDTH + x) * 4 + k];
 			return sum / 48;
 		};
-		// The view's display curve for a grey, and a display value back to light: see the shaders' display.
-		const display = (x: number) =>
-			Math.min(
-				1,
-				Math.max(
-					0,
-					(x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.432951) + 0.238081),
-				),
-			) **
-			(1 / 2.2);
-		const light = (value: number) => {
-			let [lo, hi] = [0, 50];
-			for (let i = 0; i < 50; i++) {
-				const mid = (lo + hi) / 2;
-				if (display(mid) < value / 255) lo = mid;
-				else hi = mid;
-			}
-			return lo;
-		};
 		const air = { ...lighting, fog: { ...lighting.fog, on: false }, hazeColour: [0, 0, 0] };
 		const rate = hazePerStud(0.26);
 		const left = Math.exp(-1000 * rate);
@@ -5287,23 +5266,17 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		// A grey wall, bare and then behind Glass at half its distance.
 		view.setScene(walls([["SmoothPlastic", 128, 255, 1000]]));
 		const [wall, wallHazed] = await both();
-		// What the Glass leaves of it: its tint (view.ts's glassTint), less its mirror square on.
-		const mirror = GLASS_MIRROR[0];
-		const through = glassTint(128 / 255, 0.6) * (1 - mirror);
-		expect(through).toBeLessThan(0.9);
 		view.setScene(walls([["SmoothPlastic", 128, 255, 1000]], [["Glass", 128, 102, 500]]));
 		const [glass, glassHazed] = await both();
 		expect(wall).toBeGreaterThan(40);
-		// What it reflects, from the frame with no haze, then dimmed as any part 500 studs off.
-		const face = (glass - wall * through) / mirror;
-		expect(face).toBeGreaterThan(0);
-		expect(face).toBeLessThan(255);
-		const faceHazed = 255 * display(light(face) * Math.exp(-500 * rate));
-		const k = glassHazeLeft(Math.exp(-500 * rate));
-		expect(k).toBeLessThan(0.9);
-		expect(Math.abs(glassHazed - (faceHazed * mirror + wallHazed * through * k))).toBeLessThan(2);
-		// Darker than the wall dimmed once.
-		expect(glassHazed).toBeLessThan(faceHazed * mirror + wallHazed * through - 3);
+		// What the Glass leaves of it (view.ts's glassShown), then as the haze on
+		// the way to the Glass dims that again.
+		const through = (shown: number, left: number) =>
+			255 *
+			glassShown([shown / 255, shown / 255, shown / 255], [0, 0, 0], [0.5, 0.5, 0.5], 0.6, left)[0];
+		expect(Math.abs(glass - through(wall, 1))).toBeLessThan(2);
+		expect(Math.abs(glassHazed - through(wallHazed, Math.exp(-500 * rate)))).toBeLessThan(2);
+		expect(glassHazed).toBeLessThan(through(wallHazed, 1) - 1.5);
 		await view.gone();
 		expect(view.gpuErrors()).toEqual([]);
 		view.destroy();

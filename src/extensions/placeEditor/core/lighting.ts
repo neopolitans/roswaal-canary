@@ -452,7 +452,8 @@ export function neonInHaze(face: number, colour: number, transparency: number, l
  * kept (0.60 and 0.18 for 0.77 and 0.44), and a wall 600 studs behind the
  * Glass what it kept bare times what the Glass's distance leaves: the haze
  * dims what shows through Glass again, by the Glass's own distance. Plastic
- * at a Transparency of 0.5 did not: it kept what a bare wall kept.
+ * at a Transparency of 0.5 did not: it kept what a bare wall kept. The shaders
+ * take it in light, where it is `left` as it is (webgpu.ts's glassOver).
  */
 export function glassHazeLeft(left: number): number {
 	return Math.max(0, Math.min(1, left)) ** (1 / 2.2);

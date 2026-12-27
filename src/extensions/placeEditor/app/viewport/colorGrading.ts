@@ -36,6 +36,13 @@ const TOE = 0.01;
 /** The light Retro shows as white: a white part's under an Ambient of 1, near enough. */
 const WHITE = 1.4;
 
+/** What the display curve shows a channel of light as, 0 to 1: webgpu.ts's display at an exposure of 0. */
+export function shownLight(v: number): number {
+	const x = Math.max(v, 0);
+	const y = (x * (x + A) - B) / (x * (C * x + E) + F);
+	return Math.min(1, Math.max(0, y)) ** (1 / 2.2);
+}
+
 /** A display value, 0 to 1, as Retro shows it: the same arithmetic as RETRO_WGSL and RETRO_GLSL, for tests. */
 export function retroGrade(d: number): number {
 	const y = Math.min(Math.max(d, 0) ** 2.2, TOP);

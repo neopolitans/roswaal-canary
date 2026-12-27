@@ -326,8 +326,11 @@ import {
 	fadeShare,
 	farSkyCentre,
 	fingerprint,
-	GLASS_BODY,
+	GLASS_BEHIND,
+	GLASS_BEHIND_SHOWN,
+	GLASS_LIT,
 	GLASS_MIRROR,
+	GLASS_SHINE,
 	GLASS_TINT,
 	GLOW_AREA_EDGE,
 	GLOW_AREA_WIDTH,
@@ -3606,24 +3609,36 @@ fn aces(colour: vec3f) -> vec3f {
 	let b = v * (0.983729 * v + 0.4329510) + 0.238081;
 	return vec3f(clamp(a / b, hv3(0.0), hv3(1.0)));
 }
-// How far see-through Glass tints what is behind it, for its opacity: view.ts's glassTint.
-fn glassTinted(alpha: f32) -> f32 {
-	return min(${GLASS_TINT[0].toFixed(2)} * pow(clamp(alpha, 1e-6, 1.0), ${GLASS_TINT[1].toFixed(2)}), 1.0);
+// What see-through Glass multiplies the light behind it by, for its colour and
+// opacity: view.ts's glassTint.
+fn glassLets(colour: vec3f, alpha: f32) -> vec3f {
+	return 1.0 - (1.0 - pow(max(colour, vec3f(0.0)), vec3f(${(GLASS_TINT / 2.2).toFixed(4)}))) * min(2.0 * alpha, 1.0);
 }
-// Glass drawn among the other see-through parts (GLASS_MIXED) has no pass to
-// multiply what is behind it: it covers it by the most its tint takes of a
-// channel, with its own lit colour's share of the others, which comes to the
-// tint where what is behind it is about as bright as it is lit.
-fn glassCover(colour: vec3f, alpha: f32, body: f32) -> f32 {
-	let t = pow(max(colour, vec3f(0.0)), vec3f(1.0 / 2.2));
-	return body + (1.0 - body) * glassTinted(alpha) * (1.0 - min(t.r, min(t.g, t.b)));
+// What see-through Glass shows, its own light \`light\` over what fsGlassTint
+// left of what is behind it, as colour and cover on the display scale: right
+// for things behind it as bright as either of GLASS_BEHIND, and between them
+// near it. \`took\`: how much it covers, before its tint. \`left\`: what the
+// haze leaves at the Glass. Among the other see-through parts (GLASS_MIXED)
+// there is no tint pass: the cover takes the tint's mean, the colour the rest.
+fn glassOver(light: vec3f, took: f32, colour: vec3f, alpha: f32, left: f32) -> vec4f {
+	let lets = glassLets(colour, alpha);
+	let keep = lets * ((1.0 - took) * left / max(u.zenith.w, 1e-3));
+	let dark = display(light + keep * ${GLASS_BEHIND[0].toFixed(3)});
+	let bright = display(light + keep * ${GLASS_BEHIND[1].toFixed(3)});
+	// The line through both, which starts no lower than black.
+	let start = max(dark - (bright - dark) * ${(GLASS_BEHIND_SHOWN[0] / (GLASS_BEHIND_SHOWN[1] - GLASS_BEHIND_SHOWN[0])).toFixed(4)}, vec3f(0.0));
+	let slope = (bright - start) * ${(1 / GLASS_BEHIND_SHOWN[1]).toFixed(4)};
+	var tint = vec3f(1.0);
+	if (!GLASS_MIXED) { tint = glassTint(lets); }
+	let through = clamp(dot(slope / max(tint, vec3f(1e-3)), vec3f(1.0 / 3.0)), 0.0, 1.0);
+	let shown = max(start + (slope - tint * through) * 0.5, vec3f(0.0));
+	if (!GLASS_MIXED) { return vec4f(shown, 1.0 - through); }
+	let cover = clamp(max(1.0 - through, max(shown.r, max(shown.g, shown.b))), 1e-3, 1.0);
+	return vec4f(shown / cover, cover);
 }
-fn glassMixed(lit: vec3f, colour: vec3f, alpha: f32, body: f32) -> vec3f {
-	let t = pow(max(colour, vec3f(0.0)), vec3f(1.0 / 2.2));
-	let least = min(t.r, min(t.g, t.b));
-	let hue = pow((t - least) / max(1.0 - least, 1e-3), vec3f(2.2)) / max(colour, vec3f(1e-3));
-	let whole = glassCover(colour, alpha, body);
-	return lit * mix(hue, vec3f(1.0), body / max(whole, 1e-4));
+// Its tint on the display scale, as fsGlassTint multiplies it in: for what lets \`lets\` of the light through.
+fn glassTint(lets: vec3f) -> vec3f {
+	return pow(aces(lets * ${GLASS_BEHIND[1].toFixed(3)}), vec3f(1.0 / 2.2)) * ${(1 / GLASS_BEHIND_SHOWN[1]).toFixed(4)};
 }
 // No lift: in Studio's captures of a dark room its blacks reach 0.
 fn display(c: vec3f) -> vec3f {
@@ -4021,6 +4036,13 @@ fn surface(i: VOut) -> vec4f {
 		let h = normalize(l + v);
 		var spec = 0.0;
 		if (has(${FEATURE_BIT.highlights}u)) { spec = pow(max(dot(n, h), 0.0), a.y * select(1.0, ${METAL_SUN_GLOSS.toFixed(2)}, a.z > 0.5)) * a.x * pat.y; }
+		// Glass's is sharp, with a long tail: see GLASS_SHINE.
+		let glass = b.y > 1.5;
+		if (glass && has(${FEATURE_BIT.highlights}u)) {
+			let nh = max(dot(n, h), 0.0);
+			let off = 1.0 + (1.0 - nh * nh) * ${(1 / GLASS_SHINE[1]).toFixed(1)};
+			spec = ${GLASS_SHINE[0].toFixed(2)} / (off * off) * pat.y;
+		}
 		// A metal's sun highlight, whatever its Reflectance: see METAL_SUN_SHINE.
 		if (a.z > 0.5) { spec = spec * ${METAL_SUN_SHINE.toFixed(2)}; }
 		// Ambient everywhere, OutdoorAmbient and the sky as far as the sky
@@ -4043,23 +4065,32 @@ fn surface(i: VOut) -> vec4f {
 		// less blue than a black part beside them, which shows the sheen alone
 		// (22 Dec 2026).
 		c = albedo * ((1.0 - metalShare * ${METAL_DIFFUSE_CUT.toFixed(2)}) * lit + (1.0 - metalShare * ${METAL_LAMP_CUT.toFixed(2)}) * lamps.diffuse) + mix(albedo, plain, metalShare) * (1.0 - metalShare * ${METAL_FILL_CUT.toFixed(2)}) * fill + select(1.0 - metalShare, 0.0, blade) * max(vis, ${SKY_SEEN_LEAST}) * u.sheen.rgb + mix(vec3f(1.0), albedo, metalShare) * (spec * lit + lamps.spec * a.x * pat.y * 4.6 * lampShine * tex.w);
+		// See-through Glass's own light by how much of it is not see-through,
+		// its highlights whole: see GLASS_TINT. Its colour is premultiplied from
+		// here, and its alpha what it takes of what is behind it, before its tint.
+		let clearGlass = glass && alpha < 0.999;
+		let body = max(2.0 * alpha - 1.0, 0.0);
+		var glint = vec3f(0.0);
+		if (clearGlass) {
+			glint = spec * lit + lamps.spec * a.x * pat.y * 4.6 * lampShine * tex.w;
+			c = (c - glint) * pow(max(body, 1e-6), ${GLASS_LIT.toFixed(2)}) + glint;
+		}
 		if (has(${FEATURE_BIT.reflections}u)) {
 			// Reflectance as the material shows it (materials.ts's
 			// reflectanceShown; a metal mixes in none), and Glass's own, stronger
-			// at a glancing angle. See-through, Glass shows only what it reflects
+			// at a glancing angle. See-through, Glass shows less of both (GLASS_TINT),
 			// and a Plastic lets more through the more it reflects: see GLASS_MIRROR.
 			var mirror = select(shine, 0.0, a.z > 0.5);
-			if (b.y > 1.5) {
+			if (glass) {
 				let edge = 1.0 - abs(dot(n, v));
 				let own = ${GLASS_MIRROR[0].toFixed(2)} + ${GLASS_MIRROR[1].toFixed(2)} * pow(max(edge, 1e-6), ${GLASS_MIRROR[2].toFixed(2)});
-				if (alpha < 0.999) {
-					// Its reflection over its own lit colour, over what fsGlassTint left.
-					let body = 1.0 - smoothstep(${GLASS_BODY[0].toFixed(2)}, ${GLASS_BODY[1].toFixed(2)}, 1.0 - alpha);
-					let seen = own * u.page.w;
-					if (GLASS_MIXED) { c = glassMixed(c, colour, alpha, body); }
-					let cover = select(body, glassCover(colour, alpha, body), GLASS_MIXED);
-					alpha = 1.0 - (1.0 - cover) * (1.0 - seen);
-					mirror = own / max(alpha, 1e-4);
+				// Its light stays whole beside what it mirrors, where it is see-through.
+				if (clearGlass) {
+					let seen = (own - ${GLASS_MIRROR[0].toFixed(2)}) * alpha * alpha * u.page.w;
+					c = c - (c - glint) * min(shine * u.page.w, 1.0);
+					mirror = min(seen + mirror * body, 0.98);
+					c = c / max(1.0 - mirror * u.page.w, 0.02);
+					alpha = 1.0 - (1.0 - body) * (1.0 - seen);
 				} else {
 					mirror = own + (1.0 - own) * mirror;
 				}
@@ -4090,12 +4121,7 @@ fn surface(i: VOut) -> vec4f {
 				if (noted) { reflSeen = 1.0 + mix(max(reflSeen - 1.0, 0.0), 1.0, mirror); }
 			}
 		}
-		else if (b.y > 1.5 && alpha < 0.999) {
-			// No reflections: its own lit colour alone over its tint.
-			let body = 1.0 - smoothstep(${GLASS_BODY[0].toFixed(2)}, ${GLASS_BODY[1].toFixed(2)}, 1.0 - alpha);
-			if (GLASS_MIXED) { c = glassMixed(c, colour, alpha, body); }
-			alpha = select(body, glassCover(colour, alpha, body), GLASS_MIXED);
-		}
+		else if (clearGlass) { alpha = body; }
 		if (has(${FEATURE_BIT.lava}u)) { c = c + lavaLight(pat.z) * 2.2; }
 	}
 	if (!faded) { c = air(c, d, i.world.y); }
@@ -4299,7 +4325,7 @@ fn glowSeen(i: VOut) -> vec4f {
 // it): what is behind it multiplied by its colour, on the display scale the
 // frame is blended on. See view.ts's glassTint.
 @fragment fn fsGlassTint(i: VOut) -> @location(0) vec4f {
-	return vec4f(1.0 - (1.0 - pow(max(i.colour, vec3f(0.0)), vec3f(1.0 / 2.2))) * glassTinted(i.alpha), 1.0);
+	return vec4f(glassTint(glassLets(i.colour, i.alpha)), 1.0);
 }
 @fragment fn fsNothing() -> @location(0) vec4f { return vec4f(0.0); }
 ${VIEWS_WGSL}
@@ -4314,35 +4340,35 @@ ${VIEWS_WGSL}
 	if (neon) { shown = pow(min(s.rgb, vec3f(1.0)), vec3f(1.0 / 2.2)); }
 	else { shown = display(s.rgb); }
 	var alpha = s.a;
-	// The Atmosphere's haze over Neon and over see-through Glass, both on the
-	// display scale as the frame is blended. Neon (faded by neonAir) takes the
-	// haze's colour by what the haze took. Glass dims what shows through it
-	// again, by its own distance, as Studio's screen captures have it (see
-	// lighting.ts's glassHazeLeft): it covers more of what is behind it, and
-	// what it covers with is the haze's colour.
-	let hazedNeon = neon && has(${FEATURE_BIT.neon}u);
-	let hazedGlass = shade > 1.5 && shade < 2.5 && s.a < 1.0;
-	if (hazy() && (hazedNeon || hazedGlass)) {
+	// The Atmosphere's haze over Neon, on the display scale as the frame is
+	// blended: Neon (faded by neonAir) takes the haze's colour by what the haze
+	// took. Over see-through Glass, whose own colour is hazed as any part's: it
+	// dims what shows through it again, by its own distance, as Studio's
+	// screen captures have it (see lighting.ts's glassHazeLeft).
+	let clearGlass = shade > 1.5 && shade < 2.5 && i.alpha < 0.999;
+	if (clearGlass && has(${FEATURE_BIT.unlit}u)) {
+		if (!GLASS_MIXED) { shown = shown * alpha; }
+	} else if (clearGlass) {
+		var left = 1.0;
+		if (hazy()) { left = exp(-distance(i.world, u.camPos.xyz) * u.horizon.w); }
+		let over = glassOver(s.rgb, s.a, i.colour, i.alpha, left);
+		shown = over.rgb;
+		alpha = over.a;
+	} else if (neon && hazy() && has(${FEATURE_BIT.neon}u)) {
 		let left = exp(-distance(i.world, u.camPos.xyz) * u.horizon.w);
 		let haze = display(u.hazeColour.rgb);
-		if (hazedNeon) {
-			shown = pow(min(s.rgb + pow(haze, vec3f(2.2)) * (1.0 - left), vec3f(1.0)), vec3f(1.0 / 2.2));
-		} else {
-			let k = pow(left, 1.0 / 2.2);
-			let through = (1.0 - s.a) * k;
-			shown = (shown * s.a + haze * (1.0 - s.a) * (1.0 - k)) / max(1.0 - through, 1e-4);
-			alpha = 1.0 - through;
-		}
+		shown = pow(min(s.rgb + pow(haze, vec3f(2.2)) * (1.0 - left), vec3f(1.0)), vec3f(1.0 / 2.2));
 	}
 	// Sky light path, Reflections and Atmosphere haze: tinted by what this
 	// pixel's way here noted (viewTint); Glow area leaves it as it is.
-	if (VIEWS && u.debug.w > 3.5) { return vec4f(viewTint(shown), alpha); }
+	let pre = select(1.0, max(alpha, 1e-3), clearGlass && !GLASS_MIXED);
+	if (VIEWS && u.debug.w > 3.5) { return vec4f(viewTint(shown / pre) * pre, alpha); }
 	// The Shadow maps view: the near sky maps' box edge, found only for it. Its
 	// test reads a uniform, so the derivative is taken in uniform control flow.
 	if (VIEWS && u.debug.w > 2.5) {
 		let edge = nearEdge(i.world);
 		let wide = fwidth(edge);
-		return vec4f(sunMapTint(shown, i.world, edge, wide), alpha);
+		return vec4f(sunMapTint(shown / pre, i.world, edge, wide) * pre, alpha);
 	}
 	return vec4f(shown, alpha);
 }
@@ -7172,7 +7198,8 @@ export class WebGpuView implements ViewRenderer {
 						{
 							format: this.format,
 							blend: {
-								color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
+								// Its colour is premultiplied: see glassOver.
+								color: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
 								alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
 							},
 						},
@@ -12515,7 +12542,7 @@ fn at(c: vec2i) -> u32 {
 		// read it with its test switch on (dofDepthTest), loaded as before without.
 		const depthLater = dofTests.depth ? depthPast : depthAfter;
 		// The glow's source is drawn against the solid parts' depth alone, as it
-		// was when it drew them itself: Glass hides no glow, and a Texture over
+		// was when it drew them itself, Glass hides no glow, and a Texture over
 		// Neon is laid over its glow after (veilImages), its part a lift behind
 		// it. So with either to draw, the place's pass ends once the solid parts
 		// are in and is taken up again, its samples kept between (see glowBeforeCovers).

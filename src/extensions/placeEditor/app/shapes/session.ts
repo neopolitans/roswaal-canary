@@ -69,6 +69,7 @@ import {
 	Drawing,
 	type Eye,
 	type Follow,
+	gapsOf,
 	type Hit,
 	isForAir,
 	type LineHost,
@@ -1361,8 +1362,10 @@ export class ShapesSession {
 		const { eye } = this.host.look();
 		const met = this.seen(eye, this.host.ray(x, y));
 		if (this.follow === "on") return met;
-		const { style } = this.chainBrush;
-		return startsOn(feltRound(this.line, { x, y, finger, wide: style ? widest(style) : 0 }), met);
+		const { brush, style } = this.chainBrush;
+		const wide = style ? widest(style) : 0;
+		const gaps = isLine(brush) ? gapsOf(brush) : "none";
+		return startsOn(feltRound(this.line, { x, y, finger, wide, gaps }), met);
 	}
 	/** What the line put down by taps is drawn with: the brush in hand, or the line's own that it goes on with. */
 	private get chainBrush() {

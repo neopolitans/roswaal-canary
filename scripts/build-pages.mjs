@@ -6,7 +6,10 @@
  * other, and neither should — this puts them in one tree and writes the page
  * that sits in front of them:
  *
- *     index.html      the holding page, until the landing page exists
+ *     index.html      the front page: one picture in 3D, walked round by scrolling
+ *     front/          its script, what it draws, its still pictures; and its
+ *                     film, where the machine that builds has it
+ *     classic.html    the page that was in front before, kept until it is retired
  *     404.html        so a mistyped path goes somewhere rather than to GitHub
  *     terms.html, privacy.html, attributions.html
  *                     short addresses, /terms, /privacy and /attributions, on to
@@ -31,10 +34,12 @@
  * build rather than believed.
  */
 
+import { execFileSync } from "node:child_process";
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { FRONT_SCRIPT, filmSets, frontPage } from "./lib/frontPage.mjs";
 import { landingPage } from "./lib/landing.mjs";
 import { notFoundPage } from "./lib/notFound.mjs";
 import { CALLBACK_SCRIPT, callbackPage } from "./lib/oauthCallback.mjs";
@@ -111,7 +116,31 @@ async function main() {
 	// point: `npm run build:social` makes them. See `src/core/siteMeta.ts`.
 	await cp(join(root, "site"), out, { recursive: true });
 
-	await writeFile(join(out, "index.html"), landingPage(version), "utf8");
+	// The front page. Its film is not in the repository: it is copied in where
+	// this machine has it, and the page is told which films there are.
+	const film = await filmFolder();
+	const films = filmSets(film);
+	for (const [set, to] of [
+		["full", "film"],
+		["small", "film-small"],
+	]) {
+		if (!films.includes(set)) continue;
+		// The small film lies in `s/` beside the clips it is the lesser of.
+		for (const shape of await readdir(join(film, to), { withFileTypes: true })) {
+			if (!shape.isDirectory()) continue;
+			const into = join(out, "front", "film", shape.name, ...(set === "small" ? ["s"] : []));
+			await mkdir(into, { recursive: true });
+			for (const clip of await readdir(join(film, to, shape.name))) {
+				if (/\.(mp4|webm)$/.test(clip))
+					await cp(join(film, to, shape.name, clip), join(into, clip));
+			}
+		}
+	}
+	const local = !process.env.CI && !process.env.GITHUB_ACTIONS;
+	await writeFile(join(out, "index.html"), frontPage(version, { films, local }), "utf8");
+	await writeFile(join(out, "front", "front.js"), FRONT_SCRIPT, "utf8");
+	// The page that was in front before it, until the word comes to retire it.
+	await writeFile(join(out, "classic.html"), landingPage(version), "utf8");
 	// What makes the tour's demonstrations answer: the page's only script.
 	await writeFile(join(out, "landing.js"), TOUR_SCRIPT, "utf8");
 	await writeFile(join(out, "404.html"), notFoundPage(base, version), "utf8");
@@ -175,8 +204,40 @@ async function main() {
 
 	const pages = (await readdir(join(out, "docs", "node")).catch(() => [])).length;
 	console.log(
-		`site: ${base} -> dist-pages/ (editor, ${pages} node pages, docs; ${policed} pages with the policy)`,
+		`site: ${base} -> dist-pages/ (editor, ${pages} node pages, docs; ${policed} pages with the policy; ` +
+			`front page ${films.length ? `with its film (${films.join(", ")})` : "without its film"})`,
 	);
+}
+
+/**
+ * Where the front page's film is on this machine, or null: `ROSWAAL_FRONT_FILM`
+ * (a folder holding `film/` and `film-small/`, or `none`), else the page's
+ * draft among the working documents, of this checkout or of the one a
+ * worktree belongs to. The film is hundreds of megabytes, so it is never in
+ * the repository.
+ */
+async function filmFolder() {
+	const asked = process.env.ROSWAAL_FRONT_FILM;
+	if (asked === "none") return null;
+	const draft = ["docs", "design", "front-page", "hands"];
+	const places = asked ? [asked] : [join(root, ...draft)];
+	if (!asked) {
+		try {
+			const common = execFileSync(
+				"git",
+				["rev-parse", "--path-format=absolute", "--git-common-dir"],
+				{
+					cwd: root,
+					encoding: "utf8",
+				},
+			).trim();
+			places.push(join(dirname(common), ...draft));
+		} catch {
+			// Not a checkout, or no git: only the first place is looked in.
+		}
+	}
+	for (const place of places) if (filmSets(place).length > 0) return place;
+	return null;
 }
 
 /** A short address on to a docs page, relative so it holds under any base. */

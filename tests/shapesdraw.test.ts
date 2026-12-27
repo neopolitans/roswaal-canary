@@ -1,6 +1,6 @@
 /** Lines, the sculpture they go in, and its rows in the view: `extensions/placeEditor/app/shapes`. */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { pick } from "../src/app/showkeys/gestures.js";
 import { SHAPE_MOST, withinMost } from "../src/core/flow/most.js";
 import { PIECE_SIZE, PieceWriter } from "../src/core/flow/pieces.js";
@@ -36,6 +36,7 @@ import {
 	Sculpture,
 } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
 import {
+	SHADE_REST,
 	type ShapesHost,
 	ShapesSession,
 	standingIn,
@@ -314,6 +315,55 @@ describe("the rows of the shapes", () => {
 			expect(shown()).toBe(rows);
 		}
 		session.end();
+	});
+
+	it("cast their shadow once the hands have rested, and not between two strokes", () => {
+		vi.useFakeTimers();
+		try {
+			let shaded = 0;
+			const view = { setScene: () => true, moveRows: () => true, castersMoved: () => shaded++ };
+			const host = {
+				scene: () => place(1),
+				view: () => view,
+				canvas: () => null,
+				shot: () => null,
+				look: () => ({ eye: [0, 0, 60], back: [0, 0, 1], target: [0, 0, 0], dist: 60, pitch: 0 }),
+				marked: () => true,
+				stamp: () => "s1",
+				without: () => undefined,
+				shapeRows: () => [],
+				outline: () => undefined,
+				redraw: () => undefined,
+				letGo: () => undefined,
+				settled: () => undefined,
+			} as unknown as ShapesHost;
+			const sculpture = new Sculpture();
+			const session = new ShapesSession(sculpture, host, new BrushHand(null));
+			const drawn = (z: number) => {
+				sculpture.add(straight(20, {}, z));
+				sculpture.commit();
+				session.placeDrawn();
+				session.frame();
+			};
+			// Sculpt alone, with nothing drawn, asks for nothing.
+			session.frame();
+			vi.advanceTimersByTime(SHADE_REST * 2);
+			expect(shaded).toBe(0);
+			drawn(0);
+			vi.advanceTimersByTime(SHADE_REST - 50);
+			drawn(9);
+			vi.advanceTimersByTime(SHADE_REST - 50);
+			expect(shaded).toBe(0);
+			vi.advanceTimersByTime(100);
+			expect(shaded).toBe(1);
+			// None is asked for once it is over.
+			drawn(18);
+			session.end();
+			vi.advanceTimersByTime(SHADE_REST * 2);
+			expect(shaded).toBe(1);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("are in the very next frame after anything that changes them", async () => {

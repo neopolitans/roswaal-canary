@@ -337,6 +337,11 @@ const plural = (name: string) => {
 };
 /** How often the counts are said while a hand moves, in milliseconds. */
 const SAY_EVERY = 120;
+/**
+ * How long the hands rest before what is drawn casts its shadow, in ms: the
+ * maps are the whole place's, and are not drawn again between two strokes.
+ */
+export const SHADE_REST = 600;
 /** How long what was made may take to be drawn before the shapes go anyway. */
 const MADE_WAIT = 4000;
 
@@ -632,8 +637,25 @@ export class ShapesSession {
 		if (this.moved && !this.hands.busy) {
 			this.moved = false;
 			this.host.settled();
+			this.shadeSoon();
 		}
 	}
+
+	/** What waits casts its shadow and takes the light as parts do, once the hands have rested. */
+	private shadeSoon(): void {
+		clearTimeout(this.shadeTimer);
+		this.shadeTimer = setTimeout(() => {
+			if (this.over) return;
+			// At work again: when they next rest.
+			if (this.hands.busy) {
+				this.moved = true;
+				return;
+			}
+			this.host.view()?.castersMoved?.();
+			this.host.redraw();
+		}, SHADE_REST);
+	}
+	private shadeTimer: ReturnType<typeof setTimeout> | undefined;
 
 	/** The line under way as the hand has it now. */
 	private follows(d: Held): void {
@@ -933,6 +955,7 @@ export class ShapesSession {
 			this.laying,
 			this.tidyTimer,
 			this.crossedTimer,
+			this.shadeTimer,
 		])
 			clearTimeout(timer);
 		this.rows = null;

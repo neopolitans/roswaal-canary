@@ -87,6 +87,16 @@ export const SCENE_STRIDE = 15;
 const FIRST_WORD = 12;
 
 /**
+ * Whether the row at `o` of `data` is of no size: room kept for one that may
+ * come (shapes being drawn, a tiling's copies), wherever it lies meanwhile.
+ * Nothing that measures the place counts it.
+ */
+export function sizeless(data: ArrayLike<number>, o: number): boolean {
+	for (let i = o; i < o + 9; i++) if (data[i] !== 0) return false;
+	return true;
+}
+
+/**
  * Rows of numbers as the renderers read them: the transform as floats, and the
  * whole numbers as the bits they are. Those must not pass through a float on
  * the way, as JS numbers: an opaque colour with a lot of blue is a NaN as a

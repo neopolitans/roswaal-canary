@@ -5,6 +5,8 @@
  */
 
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { asks, hint } from "../../../../app/actions/keys.js";
+import { SCULPT } from "../../../../app/actions/sculpt.js";
 import { cx } from "../../../../app/cx.js";
 import { useMedia } from "../../../../app/Popout.jsx";
 import type { ViewSide } from "../../../../app/secondView/viewSide.js";
@@ -15,13 +17,15 @@ import { AtHand } from "../shapes/AtHand.jsx";
 import { ViewBall } from "../ViewBall.jsx";
 import { RenderPanel, useViewport } from "../Viewport.jsx";
 import { ViewportController } from "../viewport/controller.js";
+import { seeEditor } from "./editorSeen.js";
 import { followOver } from "./overSeen.js";
 import { useOwnSettings } from "./ownSettings.js";
 import { followPlace } from "./placeSeen.js";
 import "./second.css";
 
-/** How long what is over the picture stays in full screen once the pointer rests, in milliseconds. */
+/** How long what is over the picture stays once the pointer rests, in milliseconds; and how far it moves to bring it back, in pixels. */
 const RESTS_AFTER = 2500;
+const BRINGS_BACK = 16;
 /** How long it is said that this window only looks. */
 const SAID_FOR = 6000;
 
@@ -41,7 +45,11 @@ export function SecondView({ side }: { side: ViewSide }) {
 	);
 	const settings = JSON.stringify(scene);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `settings` is what `scene` holds, made anew each time.
-	const options = useMemo(() => viewOptionsOf(scene, gizmos, false), [settings, gizmos]);
+	const options = useMemo(
+		// The shaders of every level are the editor's to build, and not beside it.
+		() => ({ ...viewOptionsOf(scene, gizmos, false), buildShaders: false }),
+		[settings, gizmos],
+	);
 	useEffect(() => controller.setOptions(options), [controller, options]);
 
 	useEffect(() => {
@@ -50,7 +58,7 @@ export function SecondView({ side }: { side: ViewSide }) {
 	}, [controller]);
 	useEffect(() => {
 		followPlace(side, controller, { problem: setProblem, drawn: setFile });
-		const over = followOver(side, controller);
+		const over = [followOver(side, controller), seeEditor(side, controller)];
 		// Told nothing while nobody sees it, and all it missed as somebody does.
 		const seen = () => (document.hidden ? side.rest() : side.start());
 		const away = () => side.rest();
@@ -58,7 +66,7 @@ export function SecondView({ side }: { side: ViewSide }) {
 		document.addEventListener("visibilitychange", seen);
 		addEventListener("pagehide", away);
 		return () => {
-			over();
+			for (const one of over) one();
 			document.removeEventListener("visibilitychange", seen);
 			removeEventListener("pagehide", away);
 		};
@@ -70,7 +78,17 @@ export function SecondView({ side }: { side: ViewSide }) {
 	}, [name]);
 
 	const full = useFull();
-	const rests = useResting(full);
+	const [bare, setBare] = useState(false);
+	const rests = useResting(full || bare);
+	useEffect(() => {
+		const key = (e: KeyboardEvent) => {
+			if (e.repeat || !asks(e, SCULPT.bare)) return;
+			if (!(e.target as Element | null)?.closest?.("input, textarea, select"))
+				setBare((was) => !was);
+		};
+		addEventListener("keydown", key);
+		return () => removeEventListener("keydown", key);
+	}, []);
 	const shown = problem ?? error;
 	return (
 		<div className={cx("viewport sv", rests && "sv--rests")}>
@@ -86,7 +104,7 @@ export function SecondView({ side }: { side: ViewSide }) {
 				</div>
 			)}
 			<Said alone={link.is === "alone"} drawn={file !== null} />
-			<Chrome controller={controller} full={full}>
+			<Chrome controller={controller} full={full} bare={bare} onBare={() => setBare(!bare)}>
 				<RenderPanel
 					controller={controller}
 					onQuality={(quality) => setScene("quality", quality)}
@@ -115,9 +133,12 @@ function Said({ alone, drawn }: { alone: boolean; drawn: boolean }) {
 			: told
 				? null
 				: "This window only looks. Work in the editor's.";
+	// They stay in it while it fades.
+	const last = useRef<string | null>(null);
+	last.current = words ?? last.current;
 	return (
 		<p className={cx("sv-said", words && "sv-said--on")} role="status">
-			{words}
+			{last.current}
 		</p>
 	);
 }
@@ -134,29 +155,39 @@ function useFull(): boolean {
 	return own || browsers;
 }
 
-/** In full screen, whether the pointer has rested a while: there is only the picture then. */
-function useResting(full: boolean): boolean {
+/**
+ * Whether there is only the picture: once `on`, at once, and again whenever
+ * the pointer has rested a while. A pointer that moves over the view brings
+ * the buttons back; one that is down moves the view, and does not.
+ */
+function useResting(on: boolean): boolean {
 	const [rests, setRests] = useState(false);
 	useEffect(() => {
-		if (!full) return setRests(false);
+		setRests(on);
+		if (!on) return;
 		let timer: ReturnType<typeof setTimeout>;
-		const moved = () => {
+		let far = 0;
+		const soon = () => {
 			clearTimeout(timer);
-			setRests(false);
 			timer = setTimeout(() => {
+				far = 0;
 				// Not from under a hand that is on it.
-				if (document.querySelector(".sv-side:hover, .sv-panel")) moved();
+				if (document.querySelector(".sv-side:hover, .sv-panel")) soon();
 				else setRests(true);
 			}, RESTS_AFTER);
 		};
-		moved();
-		for (const type of ["pointermove", "pointerdown", "keydown"]) addEventListener(type, moved);
+		const moved = (e: PointerEvent) => {
+			far += e.buttons === 0 ? Math.abs(e.movementX) + Math.abs(e.movementY) : 0;
+			// A desk that is knocked is no hand.
+			if (far > BRINGS_BACK) setRests(false);
+			soon();
+		};
+		addEventListener("pointermove", moved);
 		return () => {
 			clearTimeout(timer);
-			for (const type of ["pointermove", "pointerdown", "keydown"])
-				removeEventListener(type, moved);
+			removeEventListener("pointermove", moved);
 		};
-	}, [full]);
+	}, [on]);
 	return rests;
 }
 
@@ -164,10 +195,14 @@ function useResting(full: boolean): boolean {
 function Chrome({
 	controller,
 	full,
+	bare,
+	onBare,
 	children,
 }: {
 	controller: ViewportController;
 	full: boolean;
+	bare: boolean;
+	onBare: () => void;
 	children: ReactNode;
 }) {
 	const { speed, render } = useViewport(controller);
@@ -191,6 +226,14 @@ function Chrome({
 				if (document.fullscreenElement) void document.exitFullscreen();
 				else void document.documentElement.requestFullscreen?.().catch(() => undefined);
 			},
+		},
+		{
+			id: "second.bare",
+			icon: "eyeOff",
+			label: bare ? "Show the Tools" : SCULPT.bare.name,
+			title: hint("Only the picture, but while the pointer moves over it", SCULPT.bare),
+			on: bare,
+			run: onBare,
 		},
 	];
 	return (

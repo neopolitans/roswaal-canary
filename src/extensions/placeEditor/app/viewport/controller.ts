@@ -126,6 +126,7 @@ import { placeSceneOnly, placeTerrain, placeTerrainHit } from "../sceneApi.js";
 import type { SceneSteps } from "../sceneSteps.js";
 import { ShapesSeen } from "../second/shapesSeen.js";
 import type { ShapesOut } from "../second/shapesTold.js";
+import type { LineUnderWay } from "../second/sketchTold.js";
 import { sayAtHand } from "../shapes/AtHand.jsx";
 import { hasSculpture, onKeepRefused, recover, sculptureOf, writeKept } from "../shapes/keeping.js";
 import { listenHands, listenShapeKeys } from "../shapes/listen.js";
@@ -262,7 +263,7 @@ import { loadMeshes } from "./meshes.js";
 import { MOTION_HOLD_MS, MOTION_SCALE, MotionDrop } from "./motionScale.js";
 import { FrameCap, GpuQueue, paintRests, RefreshMeter, SteadyVsync } from "./pacing.js";
 import { painterlyNotes } from "./painterly.js";
-import { isDrawn, type PencilLook } from "./pencil.js";
+import { isDrawn, LineRows, type PencilLook } from "./pencil.js";
 import { PenTaps } from "./penTaps.js";
 import { type ProbeResult, probeAt } from "./probe.js";
 import {
@@ -4644,7 +4645,8 @@ export class ViewportController {
 		let look = this.sketchLook;
 		if (!look && this.book) {
 			const pages = this.book.pages().filter((page) => page.paper || isDrawn(page));
-			if (pages.length > 0) look = { pages, live: null, keeps: false };
+			const live = this.handSeen;
+			if (pages.length > 0 || live) look = { pages, live, keeps: false };
 		}
 		if (this.hidden("overlay")) look = null;
 		if (!look && !this.sketchShown) return;
@@ -4672,6 +4674,7 @@ export class ViewportController {
 			const { sketching } = this.state;
 			if (this.pending || !sketching) return;
 			sketching.frame();
+			for (const heard of this.overHeard) heard();
 			if (!this.pending && !this.view?.drawPencil?.()) this.redraw();
 		});
 	}
@@ -5906,9 +5909,25 @@ export class ViewportController {
 	}
 
 	/** What lies over the place here, for a second view to be told of: the sketch, and shapes not made yet. */
-	sketchNow(): { sketch: Sketch; hidden: boolean } {
+	sketchNow(): { sketch: Sketch; hidden: boolean; hand: LineUnderWay | null } {
 		const { sketch = EMPTY_SKETCH, hidden = false } = this.book ?? {};
-		return { sketch, hidden };
+		const { page, rows, strong } = this.sketchLook?.live ?? {};
+		const { runs = [], line } = rows?.alone ?? {};
+		if (!page || !line || strong === undefined || runs.length === 0)
+			return { sketch, hidden, hand: null };
+		const { paper, air = false } = page;
+		return { sketch, hidden, hand: { runs, line, paper, air, strong } };
+	}
+	/** The line under way in the editor, in a second view: shown with the sketch the next time that is. */
+	private handSeen: PencilLook["live"] = null;
+	private readonly handRows = new LineRows();
+	seeHand(hand: LineUnderWay | null): void {
+		if (hand) this.handRows.only(hand.runs, hand.line);
+		this.handSeen = hand && {
+			page: { paper: hand.paper, air: hand.air, layers: [] },
+			rows: this.handRows,
+			strong: hand.strong,
+		};
 	}
 	shapesNow(): ShapesOut {
 		return (
@@ -8312,6 +8331,7 @@ export class ViewportController {
 		const { tool, pivotEdit, tiling, shaping, sketching } = this.state;
 		shaping?.frame();
 		sketching?.frame();
+		if (sketching) for (const heard of this.overHeard) heard();
 		// Tiling's too, which kept the size they had as the camera came nearer.
 		if (tiling || shaping || ((showsHandles(tool) || pivotEdit) && this.selection.length > 0))
 			this.drawHandles(camera.eye);

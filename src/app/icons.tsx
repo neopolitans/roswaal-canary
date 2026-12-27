@@ -286,6 +286,11 @@ export const ICONS = {
 	tileSpot: "M300-660H660V-300H300ZM480-900A420 420 0 0 1 900-480M900-480L800-560M900-480L960-600",
 	tileBend: "M120-200H300M390-230L540-330M600-400L690-560M720-650V-830",
 	/** Up or Down along the camera's own up: a chevron in a view's frame. */
+	/* Another window's camera, an orb with what it sees before it; going to it; and going along with it. */
+	otherCamera: "M300-480A80 80 0 1 1 140-480A80 80 0 1 1 300-480M290-520L780-760V-200L290-440",
+	otherGo: "M100-480H600M460-620L600-480L460-340M640-780H840V-180H640",
+	otherFollow:
+		"M320-600A90 90 0 1 1 140-600A90 90 0 1 1 320-600M820-360A90 90 0 1 1 640-360A90 90 0 1 1 820-360M230-440V-360H560M480-440L560-360L480-280",
 	vpRiseCamera:
 		"M340-400L480-540L620-400M130-650V-830H310M650-830H830V-650M830-310V-130H650M310-130H130V-310",
 	/** Edit Pivot: the pivot's ring, with its three axes going out from it. */
@@ -421,5 +426,8 @@ export const STROKED: Partial<Record<string, number>> = {
 	tileRing: 100,
 	tileSpot: 64,
 	tileBend: 110,
+	otherCamera: 64,
+	otherGo: 72,
+	otherFollow: 64,
 	vpRiseCamera: 76,
 };

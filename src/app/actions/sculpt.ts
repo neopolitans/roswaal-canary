@@ -77,7 +77,7 @@ export const SCULPT = actions(
 			name: "Next Sketched Line",
 			say: "Light the next sketched line",
 			icon: "sketch",
-			words: ["follow a sketch", "trace", "along"],
+			words: ["trace"],
 			keys: ["N"],
 		},
 		followSketch: {

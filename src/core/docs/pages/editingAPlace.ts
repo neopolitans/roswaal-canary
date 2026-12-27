@@ -237,7 +237,7 @@ export function editingAPlacePage(): DocPage {
 					],
 					[
 						"Insert Model…",
-						"Puts a `.rbxm` or `.rbxmx` in the instance. Dragging the file onto its row does the same, and onto the 3D view puts it in Workspace. In Workspace it goes in front of the camera, moved by whole studs; anywhere else it stays where the file has it. Several instances at the file's top come in a Folder",
+						"Puts a `.rbxm` or `.rbxmx` in the instance. Dragging the file onto its row does the same, and onto the 3D view puts it in Workspace. In Workspace it goes in front of the camera, moved by whole studs; anywhere else it stays where the file has it. Several instances at the file's top come in a Folder. Notes saved with it become part of your sketch",
 					],
 					[
 						"Isolate",
@@ -245,7 +245,7 @@ export function editingAPlacePage(): DocPage {
 					],
 					[
 						"Save as RBXM…",
-						"Downloads the instance, or every one picked, as a model file (`.rbxm`) with everything inside. The place is unchanged",
+						"Downloads the instance, or every one picked, as a model file (`.rbxm`) with everything inside. The place is unchanged. With notes or drawings by it, **With its notes** puts those in too, for Roblox Studio to show. Off unless you turn it on",
 					],
 					[
 						"Copy as JSON",

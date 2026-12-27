@@ -342,7 +342,10 @@ export function placeEditorMovingPage(): DocPage {
 						"Tile",
 						"**Isolate** over the numbers shows the piece and its copies alone, each in its cell",
 					],
-					["Save as RBXM", "Saves what is shown"],
+					[
+						"Save as RBXM",
+						"Saves what is shown. With notes or drawings by it, **With its notes** puts those in the file too",
+					],
 				],
 			},
 			{

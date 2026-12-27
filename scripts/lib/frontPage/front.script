@@ -421,7 +421,7 @@ if(FILM)document.documentElement.classList.add('film');
 function size(){W=view.clientWidth;Hh=view.clientHeight;const full=FILM?devicePixelRatio||1:Math.min(devicePixelRatio||1,2,Math.sqrt(2.6e6/Math.max(1,W*Hh))),w=Math.max(1,Math.round(view.clientWidth*full*fine)),h=Math.max(1,Math.round(view.clientHeight*full*fine));if(view.width!==w||view.height!==h){view.width=w;view.height=h}}
 // The words follow the page's scrolling alone, so they come in whatever the picture does.
 // While the picture is drawn they come in with the view, so that they never stand over her before it has turned.
-function words(){const s=live&&!lagging&&!document.hidden?sNow:where();stops.forEach((el,i)=>{const d=Math.abs(s-i),w=el.querySelector('.words');w.style.opacity=!live||d<(i===N-1?.03:.12)?'':String(i===N-1?clamp(1.3-d*10,0,1):clamp(1.25-d*2.1,0,1))});if(!live||lagging){veil(s);badge(s)}}
+function words(){const s=filmAt!==null?filmAt:live&&!lagging&&!document.hidden?sNow:where();stops.forEach((el,i)=>{const d=Math.abs(s-i),w=el.querySelector('.words');w.style.opacity=!live&&filmAt===null||d<(i===N-1?.03:.12)?'':String(i===N-1?clamp(1.3-d*10,0,1):clamp(1.25-d*2.1,0,1))});if(!live||lagging){veil(s);badge(s)}}
 // the dark behind the words goes with the picture: with the view while it is drawn, else with the page
 function veil(s){let l=0,r=0;stops.forEach((el,i)=>{const w=smooth(clamp(1.5-3*Math.abs(s-i),0,1));if(el.classList.contains('r'))r=Math.max(r,w);else l=Math.max(l,w);});for(const[el,w]of[[veils[0],l],[veils[1],r]]){el.style.transform=`scale(${(.25+.75*w).toFixed(3)})`;el.style.opacity=w.toFixed(3)}duskEl.style.opacity=smooth((s-(N-1.3))/.3).toFixed(3)}
 const duskEl=document.getElementById('dusk');
@@ -444,7 +444,7 @@ function badge(s){badgeEl.classList.toggle('ink',inkAt(Math.round(s)));document.
 // and at most about sixty a second by the clock, whatever the screen's own rate. If one takes far too long, the view jumps to the stop
 // and its still picture is shown until the card has caught up.
 const STALL=+ARG.get('stall')||0,RATE=ARG.has('uncapped')?0:15.5,GATE=!ARG.has('uncapped');
-let fence=null,sent=0,lagging=0,goodSince=0,watch=null,judged=null,onLag=null;
+let fence=null,sent=0,lagging=0,goodSince=0,watch=null,judged=null,onLag=null,filmAt=null;
 function lag(t){if(watch)return;if(reel)reelEnd();if(!lagging){perf.lags++;document.body.classList.remove('live');stills();if(onLag)onLag()}lagging=t;goodSince=0;sNow=where();fine=Math.min(fine,.7);mirrors=false}
 function frame(t){asked=false;if(!live||document.hidden||fixed!==null)return;const now=performance.now();
  if(fence){const st=gl.clientWaitSync(fence,0,0);if(st===gl.TIMEOUT_EXPIRED){if(now-sent>150)lag(now);wake();return}

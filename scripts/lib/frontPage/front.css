@@ -38,7 +38,7 @@ h1,h2{margin:0;font-weight:900;line-height:1.02;text-wrap:balance;letter-spacing
 .veil{position:fixed;z-index:0;inset:0;pointer-events:none;display:none;opacity:0;transform:scale(0);transition:transform .28s ease-out,opacity .28s ease-out}
 .vl{background:radial-gradient(ellipse calc(var(--pad) + min(33rem,38vw)*1.9) 112% at 0% 100%,#06182ef0 0%,#06182ed8 26%,#06182ea4 46%,#06182e60 64%,#06182e28 80%,#06182e00 100%);transform-origin:0 100%}
 .vr{background:radial-gradient(ellipse calc(var(--pad) + min(33rem,38vw)*1.9) 112% at 100% 100%,#06182ef0 0%,#06182ed8 26%,#06182ea4 46%,#06182e60 64%,#06182e28 80%,#06182e00 100%);transform-origin:100% 100%}
-.live .veil{display:block}.live .stop::before{display:none}
+.live .veil,.filmed .veil{display:block}.live .stop::before,.filmed .stop::before{display:none}
 .dip{position:fixed;z-index:0;inset:0;pointer-events:none;opacity:0;background:linear-gradient(180deg,#d9eef2,#9fcbd8 55%,#5f9fb6);transition:opacity .26s ease-in-out}.dip.on{opacity:1}
 .draft button{font:inherit;margin-left:14px;padding:1px 10px;border:1.5px solid #0b2a35;border-radius:99px;background:none;color:inherit;cursor:pointer}.draft button[aria-pressed=true]{background:#0b2a35;color:var(--jade)}.draft button[hidden]{display:none}
 .writing [data-w]{outline:1.5px dashed #a9d9cf99;outline-offset:3px;border-radius:3px;cursor:text;min-width:2ch}.writing [data-w]:focus{outline:2px solid var(--jade)}
@@ -62,7 +62,7 @@ h1,h2{margin:0;font-weight:900;line-height:1.02;text-wrap:balance;letter-spacing
 .noshade *{text-shadow:none!important}
 /* as a film: the clips lie where the picture does; a far jump hides the words while the view turns round her */
 .fv{position:fixed;z-index:0;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s linear;pointer-events:none}.fv.showing{opacity:1}.rolling .still{opacity:0}
-.filmed .words,.filmed .stop::before{transition:opacity .3s}.filmed.turning .words,.filmed.turning .stop::before{opacity:0}
+.filmed.turning .words{opacity:0!important}
 /* upright: she above, words below */
 @media (max-aspect-ratio:4/5){
  :root{--top:58svh}
@@ -70,7 +70,7 @@ h1,h2{margin:0;font-weight:900;line-height:1.02;text-wrap:balance;letter-spacing
  .still{height:var(--top)}
  .stop{align-items:flex-start}
  .stop::before,.stop.r::before,.vl{background:linear-gradient(180deg,#08203b00 0,#08203b00 calc(var(--top) - 70px),#08203b var(--top),#08203b 100%)}
- .live .vl{opacity:1!important;transform:none!important}.vr,.phone{display:none!important}
+ .live .vl,.filmed .vl{opacity:1!important;transform:none!important}.vr,.phone{display:none!important}
  .words,.r .words{width:auto;margin:calc(var(--top) + 6px) var(--pad) 0}
  .words h1{font-size:clamp(42px,13vw,64px)}.words h2{font-size:clamp(34px,10.5vw,52px)}
  .words p{margin-top:10px;font-size:17px;max-width:34ch}.words .of{margin-top:10px;font-size:14px}.num{margin-bottom:8px}.tag{margin-top:10px}.go{margin-top:14px;min-height:50px}.on{margin-top:0;min-height:36px}.words .of{font-size:13px;margin-top:4px;line-height:1.35}.small{margin-top:12px!important;font-size:12px!important}
@@ -122,5 +122,6 @@ h1,h2{margin:0;font-weight:900;line-height:1.02;text-wrap:balance;letter-spacing
 .strip{position:fixed;z-index:6;top:0;left:0;right:0;margin:0;padding:3px var(--pad);font-size:12px;font-weight:600;text-align:center;color:#231a00;background:#f0c24b}.strip a{color:inherit}
 #shows{position:fixed;z-index:6;right:8px;bottom:4px;margin:0;padding:1px 7px;border-radius:4px;font:11px/1.5 ui-monospace,Consolas,monospace;color:#d3e4ec;background:#06182ecc;pointer-events:none}#shows[hidden]{display:none}
 .fv.first{transition:opacity .9s linear}
+.fv.warm{visibility:hidden}
 /* while the live view is being measured the still stays in front: nobody sees it tried */
-.measuring #view{opacity:0!important}.measuring .still{opacity:1!important}.measuring .veil{display:none!important}.measuring .stop::before{display:block!important}
+.measuring #view{opacity:0!important}.measuring .still{opacity:1!important}.measuring:not(.filmed) .veil{display:none!important}.measuring:not(.filmed) .stop::before{display:block!important}

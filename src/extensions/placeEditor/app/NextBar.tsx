@@ -34,6 +34,7 @@ import { Moves } from "../../../app/motionHooks.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
 import { requestTreeAction } from "../../../app/placeActions.js";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
+import { roomChanged } from "../../../app/room.js";
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { touchScreen } from "../touch.js";
 import { type Corner, over, SnapChip, useAway, useTold } from "./BarChips.jsx";
@@ -376,6 +377,7 @@ export function NextViewportBar({
 		touchScreen() || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0);
 	const { state, view, run, tile, chip, toolOut, picked, toolRow } = useViewTiles(props);
 	const dock = useRef<HTMLDivElement>(null);
+	const bar = useRef<HTMLDivElement>(null);
 	// A small window, or one with little room between its panels: the rest is in More.
 	const few = useBarRoom(dock, !coarse);
 	const small = little || few;
@@ -452,11 +454,13 @@ export function NextViewportBar({
 			{tabs}
 			{mode?.over}
 			<Moves
-				inside={dock}
-				of=".vp-bar .vp-tile, .vp-row > *"
+				inside={bar}
+				of=".vp-tile"
 				when={`${modeOf(state)} ${toolOut}`}
 				by={tileKnownAs}
+				onOne
 			/>
+			<Moves inside={dock} of=".vp-bar, .vp-row > *" when={`${modeOf(state)} ${toolOut}`} />
 			<div
 				className={cx(
 					"vp-dock vp-dock--next",
@@ -489,6 +493,7 @@ export function NextViewportBar({
 					)
 				)}
 				<div
+					ref={bar}
 					className="side-strip tool-group vp-bar vp-bar--next"
 					role="toolbar"
 					aria-label="Tools"
@@ -732,6 +737,9 @@ export function ViewChip({
 	const [axes, keepAxes] = useKept("axes");
 	const [byCamera, keepByCamera] = useKept("rise");
 	useEffect(() => controller.setRiseBy(byCamera ? "camera" : "vertical"), [controller, byCamera]);
+	// Its card is another size: what is about it is asked for its place again.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: each of them is a card more or less.
+	useLayoutEffect(roomChanged, [open, readout, axes]);
 	const wrap = useRef<HTMLDivElement>(null);
 	const gizmo = useRef<HTMLDivElement>(null);
 	const rotation = useRef<HTMLSpanElement>(null);

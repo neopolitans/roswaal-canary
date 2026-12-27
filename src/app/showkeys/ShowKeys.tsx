@@ -10,12 +10,15 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { asks } from "../actions/keys.js";
 import { APP } from "../actions/more.js";
 import { cx } from "../cx.js";
 import { TOUCH_SCREEN } from "../insertObject.js";
 import { isTextEntry } from "../keys.js";
+import { onPlaces, placeOf } from "../motion.js";
 import { isMac, onPreferencesWritten, readPreferences, SHOW_KEYS_CHOICES } from "../preferences.js";
+import { onRoomChanged } from "../room.js";
 import { codeGestures } from "./codeGestures.js";
 import type { Act, Hand } from "./gestures.js";
 import { type CapView, type HintView, type KeysView, KeysWatch } from "./keysWatch.js";
@@ -34,6 +37,9 @@ const COVERS = [
 	".vp-dock:not(.vp-dock--next)",
 	".vp-rail",
 	".vp-view",
+	".vp-flat",
+	".vp-side",
+	".mode-panel",
 	".vp-stick",
 	".vp-rise",
 	".vp-isolate-row > *",
@@ -232,9 +238,13 @@ function settle(el: HTMLElement, side: "left" | "right", was: Placed | null): Pl
 		w: Math.min(innerWidth, at.x + at.w) - Math.max(0, at.x),
 		h: Math.min(innerHeight, at.y + at.h) - Math.max(0, at.y),
 	};
-	const covers = [...page.querySelectorAll(COVERS)]
+	// Where each stands once it has come, not where it is seen on its way.
+	const covers = [...page.querySelectorAll<HTMLElement>(COVERS)]
 		.filter((c) => !c.contains(work) && getComputedStyle(c).visibility !== "hidden")
-		.map(rectOf)
+		.map((c) => {
+			const { left, top, right, bottom } = placeOf(c);
+			return { x: left, y: top, w: right - left, h: bottom - top };
+		})
 		.filter((r) => r.w > 0 && r.h > 0);
 	const hints = [...el.querySelectorAll<HTMLElement>(".show-keys-hint")];
 	for (const hint of hints) hint.hidden = false;
@@ -326,6 +336,20 @@ function listen(to: {
 			update();
 		}, 320);
 	};
+
+	/** As they move, and not after: out of the way of a panel that opens where this stands. */
+	const placeNow = () => {
+		if (to.row.current) flushSync(() => to.moved(performance.now()));
+	};
+	// One that has just come finds its own height some frames later.
+	const grown = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(placeNow);
+	const unplace = onPlaces(() => {
+		placeNow();
+		grown?.disconnect();
+		for (const card of document.querySelectorAll(".workspace > .dock > .card"))
+			grown?.observe(card);
+		place();
+	});
 
 	const onKeyDown = (e: KeyboardEvent) => {
 		if (!e.isTrusted) return;
@@ -444,6 +468,7 @@ function listen(to: {
 	addEventListener("resize", place, { signal });
 	document.addEventListener("visibilitychange", onHidden, { signal });
 	const closeSurfaces = onKeySurfaces(hear);
+	const closeRoom = onRoomChanged(place);
 	void keys.layout
 		.ask(navigator as Parameters<typeof keys.layout.ask>[0])
 		.then((known) => known && update());
@@ -453,9 +478,12 @@ function listen(to: {
 		stop: () => {
 			off.abort();
 			closeSurfaces();
+			closeRoom();
 			for (const stop of deaf) stop();
 			clearTimeout(soon);
 			clearTimeout(placing);
+			unplace();
+			grown?.disconnect();
 			keys.stop();
 		},
 	};

@@ -68,6 +68,7 @@ import { useKeyboardHere } from "./keyboardHere.js";
 import { BundledNotices, LicenceDetail } from "./LicenceView.jsx";
 import { LAYER } from "./layers.js";
 import { useMenuRows } from "./MenuRowSetting.jsx";
+import { motionSpeedControl } from "./MotionSpeed.jsx";
 import { motionReduced } from "./motion.js";
 import { nodeColor, pinColor } from "./palette.js";
 import { floatPanel } from "./panels.js";
@@ -735,6 +736,7 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 						onReset: () => onPrefs({ lessMotion: null }),
 						resetTitle: "Follow your system",
 					},
+					motionSpeed: motionSpeedControl({ prefs, onPrefs }),
 					showKeys: keyed
 						? choice(SHOW_KEYS_CHOICES, prefs.showKeys, (showKeys) => onPrefs({ showKeys }))
 						: null,

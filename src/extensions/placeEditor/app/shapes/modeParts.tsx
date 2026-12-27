@@ -12,6 +12,7 @@ import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { Menu } from "../../../../app/Menu.jsx";
 import { useComes } from "../../../../app/motionHooks.jsx";
+import { roomChanged, roomLater } from "../../../../app/room.js";
 import { type Corner, over, useAway } from "../BarChips.jsx";
 import { KeyMark, useAlone } from "./alone.jsx";
 import { GridFar } from "./GridFar.jsx";
@@ -271,10 +272,15 @@ export function SideDyes({
 /** One bar at a side: it comes in from its edge, and goes back to it. */
 function SideBar({ at, sizes, children }: { at: Hand; sizes?: boolean; children: ReactNode }) {
 	const bar = useRef<HTMLDivElement>(null);
+	// In its place before it is seen to come to it.
+	useLayoutEffect(roomChanged, []);
 	useComes(bar, `side-${at}`, { from: at });
 	return (
-		<div ref={bar} className={cx("vp-side", sizes && "vp-side--sizes", `vp-side--${at}`)}>
-			<div className="vp-side-box">{children}</div>
+		<div className={cx("vp-side", sizes && "vp-side--sizes", `vp-side--${at}`)}>
+			{/* What takes a press is 10 more at each side than what is seen (`--reach`). */}
+			<div ref={bar} className="vp-side-box" data-name={`side-${at}`} data-surface="10">
+				{children}
+			</div>
 		</div>
 	);
 }
@@ -291,14 +297,9 @@ export function Sides({
 	children?: ReactNode;
 }) {
 	const [hand] = useHand();
-	// What opens stands clear of them.
-	useLayoutEffect(() => {
-		const { style } = document.documentElement;
-		style.setProperty("--side-now", "62px");
-		return () => {
-			style.removeProperty("--side-now");
-		};
-	}, []);
+	// Each time they are drawn, as what is in them may be another height; and as they go.
+	useLayoutEffect(roomChanged);
+	useLayoutEffect(() => roomLater, []);
 	const [sizesOn, handOn]: [Hand, Hand] = hand === "right" ? ["left", "right"] : ["right", "left"];
 	return (
 		<>
@@ -511,10 +512,9 @@ export function ModePanel<T extends string>({
 	onClose: () => void;
 	children: ReactNode;
 }) {
-	const { finger, phone, rails } = useModeForm();
+	const { phone, rails } = useModeForm();
 	const [hand] = useHand();
 	const left = (at ?? hand) === "left";
-	// The View chip and the grid's stand clear of it.
 	useLayoutEffect(() => {
 		// On a phone it has the sticks' room, and what stood there comes back as it shuts.
 		if (phone || rails) {
@@ -523,13 +523,10 @@ export function ModePanel<T extends string>({
 				document.documentElement.removeAttribute("data-mode-sheet");
 			};
 		}
-		if (left) return;
-		const { style } = document.documentElement;
-		style.setProperty("--panel-now", `calc(${finger ? "340px" : "300px"} + var(--side-now, 0px))`);
-		return () => {
-			style.removeProperty("--panel-now");
-		};
-	}, [left, finger, phone, rails]);
+		// It stands clear of the bars, and the View chip and the grid's of it.
+		roomChanged();
+		return roomLater;
+	}, [phone, rails]);
 	return (
 		<section
 			className={cx("card shapes-drawer mode-panel", left && "mode-panel--left")}

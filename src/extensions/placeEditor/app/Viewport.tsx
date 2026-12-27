@@ -36,6 +36,7 @@ import { ifKeyed, wordsHere } from "../../../app/keyboardHere.js";
 import { keyboardInset } from "../../../app/keyboardSettle.js";
 import { SIDE_SHEET } from "../../../app/MarkMenu.jsx";
 import { Menu, type MenuSheet } from "../../../app/Menu.jsx";
+import { motionTime } from "../../../app/motion.js";
 import { useNextLayout } from "../../../app/nextLayout.js";
 import { Ident, SectionHead, useFold } from "../../../app/PanelParts.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
@@ -1676,7 +1677,7 @@ export function AssetCard({ assets, boxed }: { assets: AssetProgress | null; box
 		setPhase("shown");
 		const hold = missing > 0 ? ASSETS_HOLD_MISSING : ASSETS_HOLD;
 		const fade = setTimeout(() => setPhase("fading"), hold);
-		const hide = setTimeout(() => setPhase("hidden"), hold + ASSETS_FADE);
+		const hide = setTimeout(() => setPhase("hidden"), hold + motionTime(ASSETS_FADE));
 		return () => {
 			clearTimeout(fade);
 			clearTimeout(hide);

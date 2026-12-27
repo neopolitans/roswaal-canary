@@ -495,6 +495,7 @@ export function ModePanel<T extends string>({
 	tab,
 	onTab,
 	at,
+	pin,
 	onClose,
 	children,
 }: {
@@ -505,6 +506,8 @@ export function ModePanel<T extends string>({
 	onTab?: (tab: T) => void;
 	/** Which side it is at; else that of the hand that draws. */
 	at?: Hand;
+	/** It goes as a line is begun, unless it is pinned. */
+	pin?: { on: boolean; set: (on: boolean) => void };
 	onClose: () => void;
 	children: ReactNode;
 }) {
@@ -535,6 +538,18 @@ export function ModePanel<T extends string>({
 			<header className="card-head">
 				<span className="card-title">{title}</span>
 				<span className="card-slot">{sub && <span className="card-sub">{sub}</span>}</span>
+				{pin && (
+					<button
+						type="button"
+						className={cx("tb icon-only", pin.on && "on")}
+						title="Keep it open while you draw"
+						aria-label="Pin"
+						aria-pressed={pin.on}
+						onClick={() => pin.set(!pin.on)}
+					>
+						<Icon name="pin" size={14} />
+					</button>
+				)}
 				<button
 					type="button"
 					className="tb icon-only"

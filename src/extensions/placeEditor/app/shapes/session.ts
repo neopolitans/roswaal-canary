@@ -281,6 +281,8 @@ export interface ShapesState {
 	/** Nothing but the drawing is on the screen. */
 	bare: boolean;
 	open: Open;
+	/** The brushes stay out while a line is drawn. */
+	pinned: boolean;
 	/** The brush in hand, and how many times its own size it is drawn. */
 	brush: AnyBrush;
 	brushSize: BrushHand["size"];
@@ -305,6 +307,22 @@ export interface TidyState {
 }
 
 /** What is open over the edge: the brushes, a brush's settings, the colours, or what of the pen is used. */
+const PINNED = "roswaal.shapes.pinned";
+function keptPinned(): boolean {
+	try {
+		return localStorage.getItem(PINNED) === "on";
+	} catch {
+		return false;
+	}
+}
+function keepPinned(on: boolean): void {
+	try {
+		localStorage.setItem(PINNED, on ? "on" : "off");
+	} catch {
+		// Storage that refuses: it lasts as long as the page.
+	}
+}
+
 export type Open = "brushes" | "studio" | "colour" | "pen" | "picked" | null;
 
 /** Pieces, all told, that a device shows and makes with no wait to speak of. More are only that: nothing is refused for it. */
@@ -501,6 +519,7 @@ export class ShapesSession {
 			asking: this.asking,
 			bare: this.bare,
 			open: this.open,
+			pinned: this.pinned,
 			brush: this.brushes.brush,
 			brushSize: this.brushes.size,
 			rubber: this.rubber,
@@ -872,6 +891,7 @@ export class ShapesSession {
 		// Out of the way while the hand is at work.
 		if (this.open && !this.roomy) this.setOpen(null);
 		if (this.sculpture.tool === "rub") return this.rubFrom(e);
+		if (this.open === "brushes" && !this.pinned) this.setOpen(null);
 		if (this.drawing?.ended) this.finish();
 		this.draws = true;
 		this.live = null;
@@ -2285,8 +2305,15 @@ export class ShapesSession {
 	private open: Open = null;
 	private ofPick = false;
 	private isOfPick = (): boolean => this.ofPick && !!this.sculpture.picked;
-	/** What is open is beside what is drawn, and stays while a hand is at work. */
+	/** What is open is beside what is drawn, and stays while a hand is at work: but for the brushes, which are for choosing one. */
 	roomy = false;
+	/** Those stay as well. */
+	private pinned = keptPinned();
+	pin(on: boolean): void {
+		this.pinned = on;
+		keepPinned(on);
+		this.tell();
+	}
 
 	/** Whether the next line lies on what is under it. */
 	setFollow(follow: Follow): void {

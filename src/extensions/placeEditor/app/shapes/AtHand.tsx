@@ -10,11 +10,18 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { cx } from "../../../../app/cx.js";
+import { LAYER } from "../../../../app/layers.js";
 import { useSliderRead } from "../../../../app/SliderField.jsx";
+import { useNames } from "./names.js";
 
 export interface HandWords {
 	words: string;
+	/** What else there is to say of it, under them. */
+	more?: string;
+	/** What they are of, and stand beside; left out, they go with the hand. */
+	by?: Element;
 	/** A colour in hand, shown before them, as CSS paints it. */
 	paint?: string;
 	/** Something was refused, or is about to be lost. */
@@ -63,7 +70,35 @@ export function besideHand(
 	return [left, Math.min(page.height - EDGE - size.height, top)];
 }
 
-/** The words, wherever the hand is. Placed once, over the view. */
+/** Between a label and what it is of, in pixels. */
+const BESIDE = 10;
+
+/**
+ * Where the label of something at `of` goes: over it, or under it at the top
+ * of the page. In a bar at a side, whose box is `bar`, it is beside that, and
+ * covers no other button of it.
+ */
+export function besideThing(
+	of: Pick<DOMRect, "left" | "top" | "width" | "height">,
+	bar: Pick<DOMRect, "left" | "width"> | null,
+	size: { width: number; height: number },
+	page: { width: number; height: number },
+): [left: number, top: number] {
+	const middle = of.top + of.height / 2;
+	let left = of.left + of.width / 2 - size.width / 2;
+	let top = of.top - BESIDE - size.height;
+	if (bar) {
+		const right = bar.left + bar.width / 2 > page.width / 2;
+		left = right ? bar.left - BESIDE - size.width : bar.left + bar.width + BESIDE;
+		top = middle - size.height / 2;
+	} else if (top < EDGE) top = of.top + of.height + BESIDE;
+	return [
+		Math.max(EDGE, Math.min(page.width - EDGE - size.width, left)),
+		Math.max(EDGE, Math.min(page.height - EDGE - size.height, top)),
+	];
+}
+
+/** The words, wherever the hand is. Placed once, and over all else on the page. */
 export function AtHand() {
 	const [said, setSaid] = useState<(HandWords & { seq: number }) | null>(null);
 	const [shown, setShown] = useState(false);
@@ -114,7 +149,12 @@ export function AtHand() {
 		const page = { width: innerWidth, height: innerHeight };
 		// No pointer yet: in the middle, where the eyes are.
 		const at = hand.current ?? { x: page.width / 2, y: page.height / 2, touch: false };
-		const [left, top] = besideHand(at, { width: el.offsetWidth, height: el.offsetHeight }, page);
+		const size = { width: el.offsetWidth, height: el.offsetHeight };
+		const by = said?.by?.isConnected ? said.by : null;
+		const bar = by?.closest(".vp-side") ?? null;
+		const [left, top] = by
+			? besideThing(by.getBoundingClientRect(), bar && bar.getBoundingClientRect(), size, page)
+			: besideHand(at, size, page);
 		el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
 	};
 	const latest = useRef(place);
@@ -135,82 +175,25 @@ export function AtHand() {
 	useNames();
 	// biome-ignore lint/correctness/useExhaustiveDependencies: other words have another size.
 	useLayoutEffect(() => latest.current(), [said]);
-	return (
+	return createPortal(
 		<div
 			ref={box}
+			style={{ zIndex: LAYER.menu + 2 }}
 			className={cx("vp-at-hand", shown && !waits && "shown", said?.warns && "warns")}
 			role="status"
 		>
 			{said?.paint && <i style={{ background: said.paint }} />}
-			{said?.words}
-		</div>
+			{said?.more ? (
+				<span>
+					{said.words}
+					<small>{said.more}</small>
+				</span>
+			) : (
+				said?.words
+			)}
+		</div>,
+		document.body,
 	);
-}
-
-/** How long a hand rests on a glyph before its name is said, and a finger holds one, in milliseconds. */
-const RESTS = 380;
-const HOLDS = 450;
-/** What has a glyph and no word: the bars at the sides, and a tablet's along the foot. */
-const NAMED = ".vp-side [data-name], .vp-dock--finger :is([data-name], .vp-tile)";
-
-/**
- * The name of a glyph, said by the hand that rests over it, or that holds it:
- * a finger that held one to know it has not pressed it.
- */
-function useNames(): void {
-	useEffect(() => {
-		let on: Element | null = null;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		let held = false;
-		let said = "";
-		const name = (el: Element) => {
-			const words = el.getAttribute("data-name") ?? el.getAttribute("aria-label");
-			const keys = el.getAttribute("aria-keyshortcuts");
-			if (!words) return;
-			said = keys ? `${words} · ${keys}` : words;
-			sayAtHand({ words: said, ms: 1600 });
-		};
-		const at = (e: PointerEvent) => (e.target instanceof Element ? e.target.closest(NAMED) : null);
-		const over = (e: PointerEvent) => {
-			const el = at(e);
-			if (e.pointerType === "touch" || el === on || e.buttons !== 0) return;
-			on = el;
-			clearTimeout(timer);
-			if (el) timer = setTimeout(() => name(el), RESTS);
-		};
-		const down = (e: PointerEvent) => {
-			clearTimeout(timer);
-			held = false;
-			// Pressed, what it does is said, and not what it is called.
-			hushAtHand(said);
-			const el = at(e);
-			// A slider held is a slider moved.
-			if (e.pointerType !== "touch" || !el || el.matches("[role=slider], [data-holds]")) return;
-			timer = setTimeout(() => {
-				held = true;
-				name(el);
-			}, HOLDS);
-		};
-		const up = () => clearTimeout(timer);
-		const click = (e: Event) => {
-			if (!held) return;
-			held = false;
-			e.preventDefault();
-			e.stopPropagation();
-		};
-		const heard = [
-			["pointerover", over],
-			["pointerdown", down],
-			["pointerup", up],
-			["pointercancel", up],
-			["click", click],
-		] as const;
-		for (const [type, run] of heard) addEventListener(type, run as EventListener, true);
-		return () => {
-			clearTimeout(timer);
-			for (const [type, run] of heard) removeEventListener(type, run as EventListener, true);
-		};
-	}, []);
 }
 
 /** What a session says of itself, for as long as it does. */

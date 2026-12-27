@@ -439,6 +439,7 @@ function Where({ session, on, side }: Of & { on: DrawnOn; side?: boolean }) {
 export function SketchTold({ session }: Of) {
 	const state = useSession(session);
 	const { tool, pencil, rubber, on, square, hidden, looking, placing, problem, pages } = state;
+	const { open } = state;
 	useSessionSaid(state.said);
 	useSaidAtHand(tool, (now) =>
 		now === "rub"
@@ -448,7 +449,7 @@ export function SketchTold({ session }: Of) {
 			: { words: TOOLS.find(([id]) => id === now)?.[2] ?? "", paint: pencil.colour },
 	);
 	useSaidAtHand(`${tool}/${pencil.colour}`, (now, was) =>
-		now.split("/")[0] === was.split("/")[0] && tool !== "rub"
+		now.split("/")[0] === was.split("/")[0] && tool !== "rub" && !open
 			? { words: "Colour", paint: pencil.colour, ms: 900 }
 			: null,
 	);

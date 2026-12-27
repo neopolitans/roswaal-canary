@@ -1,56 +1,123 @@
-/* The place editor's own, round the scene: the view's ball and what is under
-   it (ViewBall.tsx). Where each stands is worked out in barRoom.ts. */
+/* What stands round the scene in the place editor: the view's ball
+   (ViewBall.tsx), and in Sculpt and Sketch the room they are drawn in
+   (rooms/). Where each stands, and how much of it there is room for, is worked
+   out in barRoom.ts. */
 
 /* -- a tool as a glyph alone, wherever it stands: rooms/Tool.tsx -- */
-.vp-view-box {
-	--tile: 40px;
+
+/* As tall as Settings' Row height, and 40 until that is set; a finger's never less than 44. */
+.vp-room,
+.vp-view--ball,
+.vp-sideways {
+	--tile: var(--tool-tile, 40px);
+	--wide: 40px;
 }
 
-.vp-view-box .vp-side-tile {
-	position: relative;
-	display: grid;
-	place-items: center;
-	box-sizing: border-box;
-	width: 40px;
-	height: var(--tile);
-	padding: 0;
+:is(.vp-room--finger, .vp-view--finger, .vp-sideways) {
+	--tile: max(44px, var(--tool-tile, 44px));
+	--wide: 44px;
+}
+
+:is(.vp-col, .vp-view--ball, .vp-shelf, .vp-rail) :is(.vp-side-tile, .vp-kin, .vp-dot, .vp-brush-card),
+.vp-layer-rows > button {
 	font: inherit;
 	color: var(--fg);
-	background: none;
-	border: 0;
-	border-radius: var(--radius-sm);
 	cursor: pointer;
 	touch-action: manipulation;
+	-webkit-user-select: none;
+	user-select: none;
 }
 
-.vp-view-box .vp-side-tile:disabled {
-	opacity: 0.38;
-	cursor: default;
-}
-
-.vp-view-box .vp-side-tile:focus-visible {
+:is(.vp-col, .vp-view--ball, .vp-shelf, .vp-rail) :is(.vp-side-tile, .vp-kin, .vp-dot, .vp-brush-card):focus-visible,
+.vp-layer-rows > button:focus-visible {
 	outline: 2px solid var(--accent);
 	outline-offset: -2px;
 }
 
+.vp-side-tile {
+	position: relative;
+	display: grid;
+	flex: none;
+	place-items: center;
+	box-sizing: border-box;
+	width: var(--wide);
+	height: var(--tile);
+	padding: 0;
+	background: none;
+	border: 0;
+	border-radius: var(--radius-sm);
+}
+
+.vp-side-tile > .icon {
+	width: min(22px, calc(var(--tile) - 4px));
+	height: min(22px, calc(var(--tile) - 4px));
+}
+
+.vp-side-tile:disabled {
+	opacity: 0.38;
+	cursor: default;
+}
+
+.vp-side-tile > canvas {
+	width: 34px;
+	height: auto;
+	max-height: calc(var(--tile) - 4px);
+}
+
 @media (hover: hover) {
-	.vp-view-box .vp-side-tile:hover:not(:disabled) {
+	.vp-side-tile:hover:not(:disabled) {
 		background: var(--bg-hover);
 	}
 }
 
-.vp-view-box .vp-side-tile.on {
+.vp-side-tile.on,
+.vp-side-tile.on:hover:not(:disabled) {
 	background: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
+/* Filled in blue, and no larger than the rest: it is looked for by its colour. In sight where its column is longer than its room. */
+.vp-side-tile.vp-side-done,
+.vp-side-tile.vp-side-done:hover:not(:disabled) {
+	position: sticky;
+	bottom: 0;
+	z-index: 1;
+	color: #fff;
+	background: var(--accent);
+}
+
+.vp-side-tile.vp-side-done:hover:not(:disabled) {
+	filter: brightness(1.08);
+}
+
+:root[data-look="four-colours"] .vp-side-tile.vp-side-done {
+	color: var(--four-black);
+	background: var(--four-orange);
+}
+
+.vp-side-paint {
+	box-sizing: border-box;
+	width: min(24px, calc(var(--tile) - 4px));
+	aspect-ratio: 1;
+	border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent);
+	border-radius: 50%;
+}
+
 /* It is dragged, and no page scrolls by it. */
-.vp-view-box .vp-side-drag {
+.vp-side-tile.vp-side-drag {
 	cursor: move;
 	touch-action: none;
 }
 
-.vp-view-box .vp-side-drag--zoom {
+.vp-side-tile.vp-side-drag--zoom {
 	cursor: zoom-in;
+}
+
+.vp-side-line {
+	justify-self: center;
+	width: 26px;
+	height: 1px;
+	margin: 3px 0;
+	background: var(--border);
 }
 
 /* -- the ball -- */
@@ -76,15 +143,20 @@
 	height: 100%;
 }
 
+.vp-box,
 .vp-view-box {
+	box-sizing: border-box;
 	display: grid;
-	grid-template-columns: repeat(2, 40px);
 	padding: 4px;
 	background: var(--bg-panel);
 	border: 1px solid var(--border);
 	border-radius: var(--radius-md);
 	box-shadow: var(--shadow-raised);
 	pointer-events: auto;
+}
+
+.vp-view-box {
+	grid-template-columns: repeat(2, var(--wide));
 }
 
 /* The rest of the view's, which is seldom wanted: a line of its own under an even number. */
@@ -121,10 +193,40 @@
 	min-height: 32px;
 }
 
+/* A finger's is 44, whatever is seen of it. */
+.vp-view--bare > .vp-view-box > .vp-side-tile.vp-view-button::before {
+	content: "";
+	position: absolute;
+	inset: -6px 0;
+}
+
 /* Beside it: over nothing that is used with it. */
 .vp-view--ball > .vp-view-card {
 	top: 0;
 	right: calc(100% + 10px);
+}
+
+.vp-view--ball.open > .vp-view-card {
+	max-height: calc(100vh - var(--chrome-top) - 20px);
+	overflow-y: auto;
+	background: var(--bg-panel);
+}
+
+/* No room beside it on a phone: under it. */
+@media (max-width: 699px) {
+	.vp-view--ball > .vp-view-card {
+		top: calc(100% + 8px);
+		right: 0;
+	}
+
+	.vp-view--ball.open > .vp-view-card {
+		max-height: 52vh;
+	}
+}
+
+.vp-view-mode .menu-item > .icon {
+	flex: none;
+	color: var(--fg-muted);
 }
 
 @media (max-height: 799px) {
@@ -133,6 +235,450 @@
 	}
 }
 
-.vp-view--ball.open > .vp-view-card {
+/* Table's few, over the ball at its right. */
+.vp-view--ball:has(> .vp-near) {
+	justify-items: end;
+}
+
+.vp-near .vp-block {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+}
+
+.vp-view--ball > .vp-box.vp-near {
+	display: flex;
+	max-width: min(calc(100vw - 20px), 260px);
+}
+
+.vp-near .vp-side-line {
+	display: none;
+}
+
+.vp-near .vp-side-tile {
+	width: max(44px, var(--wide));
+}
+
+/* -- the columns -- */
+.vp-room,
+.vp-col {
+	pointer-events: none;
+}
+
+.vp-col {
+	position: absolute;
+	top: var(--stand-y, var(--chrome-top));
+	z-index: 4;
+}
+
+.vp-col--left {
+	left: calc(var(--stand-off, var(--edge)) + env(safe-area-inset-left, 0px));
+}
+
+.vp-col--right {
+	right: calc(var(--stand-off, var(--edge)) + env(safe-area-inset-right, 0px));
+}
+
+.vp-col-in {
+	display: grid;
+	justify-items: start;
+	gap: 8px;
+	width: max-content;
+}
+
+.vp-col--right > .vp-col-in {
+	justify-items: end;
+}
+
+.vp-col .vp-block {
+	display: grid;
+	justify-items: center;
+}
+
+.vp-col .vp-block--sizes {
+	gap: 4px;
+	width: var(--wide);
+}
+
+/* What takes a press is more than what is seen of it: out to the edge of the screen. */
+.vp-col .vp-side-tile::before {
+	content: "";
+	position: absolute;
+	inset: 0 -4px;
+}
+
+.vp-col--left .vp-side-tile::before {
+	left: -16px;
+}
+
+.vp-col--right .vp-side-tile::before {
+	right: -16px;
+}
+
+/* A size that stands is the whole width of its box: theme.css, .num-field-up. */
+.vp-tall {
+	position: relative;
+	width: calc(var(--wide) - 2px);
+}
+
+.vp-tall .num-field.num-field-up {
+	flex: none;
+	width: 100%;
+	height: var(--long, 160px);
+	padding: 12px 0;
+	font-size: var(--text-md);
+	overflow: visible;
+}
+
+.vp-tall .num-field-fill {
+	border-radius: 0 0 calc(var(--radius-xs) - 1px) calc(var(--radius-xs) - 1px);
+}
+
+.vp-tall .num-field-full .num-field-fill {
+	border-radius: calc(var(--radius-xs) - 1px);
+}
+
+.vp-tall .num-field::before {
+	content: "";
+	position: absolute;
+	inset: 0 -5px;
+}
+
+.vp-col--left .vp-tall .num-field::before {
+	left: -17px;
+}
+
+.vp-col--right .vp-tall .num-field::before {
+	right: -17px;
+}
+
+/* A brush one likes, one press away. */
+.vp-kin {
+	display: block;
+	box-sizing: border-box;
+	width: 40px;
+	height: 30px;
+	margin: 2px 0;
+	padding: 0;
+	overflow: hidden;
+	background: #dad7cd;
+	border: 2px solid transparent;
+	border-radius: 6px;
+}
+
+/* The middle of its picture: there it is as wide as it gets. */
+.vp-kin > canvas {
+	display: block;
+	width: 170%;
+	margin: 3px 0 0 -35%;
+}
+
+.vp-dyes-in {
+	display: grid;
+}
+
+.vp-dot {
+	display: grid;
+	place-items: center;
+	width: var(--wide);
+	height: 26px;
+	padding: 0;
+	background: none;
+	border: 0;
+}
+
+.vp-room--finger .vp-dot {
+	height: 34px;
+}
+
+.vp-dot > i {
+	box-sizing: border-box;
+	width: 18px;
+	height: 18px;
+	border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent);
+	border-radius: 50%;
+}
+
+@media (hover: hover) {
+	.vp-dot:hover > i {
+		outline: 2px solid var(--fg-muted);
+		outline-offset: 1px;
+	}
+}
+
+/* Short of room, one after another: the colours side by side, fewer brushes, and all of it two by two. */
+.vp-col[data-col="hand"]:not([data-fit="0"]) .vp-dyes-in {
+	grid-template-columns: 1fr 1fr;
+	width: var(--wide);
+}
+
+.vp-col[data-col="hand"]:not([data-fit="0"]) .vp-dot {
+	width: calc(var(--wide) / 2);
+}
+
+.vp-col:is([data-fit="2"], [data-fit="3"], [data-fit="4"], [data-fit="5"]) .vp-kin:nth-of-type(n + 4),
+.vp-col:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .vp-kin:nth-of-type(n + 3),
+.vp-col:is([data-fit="4"], [data-fit="5"]) .vp-kin {
+	display: none;
+}
+
+.vp-col:is([data-col="tools"][data-fit="1"], [data-fit="5"]) .vp-box:not(:has(> .vp-block--sizes)) {
+	grid-template-columns: repeat(2, var(--wide));
+	justify-items: center;
+}
+
+.vp-col:is([data-col="tools"][data-fit="1"], [data-fit="5"]) .vp-block:not(.vp-block--sizes) {
+	display: contents;
+}
+
+.vp-col:is([data-col="tools"][data-fit="1"], [data-fit="5"]) .vp-side-line {
+	grid-column: 1 / -1;
+}
+
+/* And with room for not even that, what is in hand scrolls, with Done in sight. */
+.vp-col[data-fit="5"] .vp-box {
+	max-height: var(--most);
+	overflow: hidden auto;
+	scrollbar-width: none;
+}
+
+/* A phone's sheet has the foot, and the sliders and steps are back as it shuts. */
+:root[data-mode-sheet] .vp-col {
+	display: none;
+}
+
+/* -- the shelf -- */
+.vp-shelf {
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	max-width: var(--vp-free, 100%);
+	padding: 5px 9px;
 	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+	pointer-events: auto;
+}
+
+.vp-group-in {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 2px;
+}
+
+.vp-shelf:not(.vp-shelf--lines) > .vp-group-in + .vp-group-in {
+	padding-left: 10px;
+	border-left: 1px solid var(--border);
+}
+
+.vp-shelf--lines {
+	flex-wrap: wrap;
+	gap: 6px 14px;
+}
+
+.vp-shelf--lines > .vp-group-in {
+	flex-wrap: wrap;
+	max-width: 100%;
+}
+
+/* The brushes under the tools, the sizes and the colours. */
+.vp-shelf--lines > .vp-group-in--colours {
+	order: 0;
+}
+
+.vp-shelf--lines > .vp-group-in--brushes,
+.vp-shelf--lines > .vp-group-in--brushes ~ .vp-group-in--tools {
+	order: 1;
+}
+
+.vp-group-in--sizes {
+	display: grid;
+	gap: 4px;
+}
+
+.vp-flat-size {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--fg-muted);
+}
+
+.vp-flat-size :is(.num-field, .vp-num-typed) {
+	box-sizing: border-box;
+	flex: none;
+	width: 126px;
+	height: max(22px, calc(var(--tile) * 0.65));
+	min-height: 0;
+	margin: 0;
+	padding: 0 8px;
+	font-size: var(--text-md);
+	text-align: center;
+	color: var(--fg);
+	touch-action: none;
+}
+
+/* A finger has 44 for each, side by side. */
+.vp-group-in--sizes:has(> .vp-flat-size--finger) {
+	display: flex;
+	gap: 10px;
+}
+
+.vp-flat-size--finger :is(.num-field, .vp-num-typed) {
+	width: 104px;
+	height: 36px;
+	font-size: 16px;
+	overflow: visible;
+}
+
+.vp-flat-size--finger .num-field::before {
+	content: "";
+	position: absolute;
+	inset: -4px 0;
+}
+
+.vp-brush-cards {
+	display: flex;
+	gap: 6px;
+}
+
+.vp-brush-card {
+	display: grid;
+	box-sizing: border-box;
+	width: 92px;
+	padding: 0;
+	overflow: hidden;
+	background: #dad7cd;
+	border: 2px solid transparent;
+	border-radius: 8px;
+}
+
+:is(.vp-brush-card, .vp-kin).on {
+	border-color: var(--accent);
+}
+
+.vp-brush-card > canvas {
+	display: block;
+	width: 100%;
+	height: 34px;
+	object-fit: cover;
+}
+
+.vp-shelf .vp-brush-card > span {
+	padding: 1px 6px 3px;
+	overflow: hidden;
+	font-size: 11px;
+	line-height: 1.3;
+	text-align: left;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: #1b1e24;
+}
+
+.vp-heart > path {
+	fill: #e0526a;
+}
+
+.vp-shelf .vp-group-in--colours > .vp-dyes-in {
+	grid-template-rows: repeat(2, auto);
+	grid-auto-flow: column;
+}
+
+.vp-shelf .vp-dot {
+	width: 26px;
+	height: 26px;
+}
+
+.vp-room--finger .vp-shelf .vp-dot,
+.vp-sideways .vp-shelf .vp-dot {
+	width: 32px;
+	height: 28px;
+}
+
+.vp-layer-rows {
+	display: grid;
+	gap: 2px;
+}
+
+.vp-layer-rows > button {
+	min-width: 90px;
+	max-width: 130px;
+	min-height: 20px;
+	padding: 1px 8px;
+	overflow: hidden;
+	font-size: 12px;
+	text-align: left;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	background: none;
+	border: 0;
+	border-radius: 5px;
+}
+
+.vp-room--finger .vp-layer-rows {
+	display: flex;
+}
+
+.vp-room--finger .vp-layer-rows > button {
+	min-width: 44px;
+	min-height: 44px;
+}
+
+.vp-layer-rows > button.on {
+	background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+/* A panel opens over the shelf, and beside the ball. */
+:root[data-draw-room="scene"] .mode-panel.shapes-drawer {
+	top: auto;
+	bottom: calc(100% - var(--chrome-top) - var(--panel-most, 60%));
+}
+
+/* -- a finger's sticks: Desk and Scene have tools where they would be, and two fingers fly there -- */
+:root:is([data-draw-room="desk"], [data-draw-room="scene"]) .vp-touch {
+	display: none;
+}
+
+/* Nothing is at the foot in Table: they are as low as they go. */
+:root[data-draw-room="table"] .next-layout .vp-touch:not(.vp-touch--placed) {
+	bottom: calc(var(--edge) + env(safe-area-inset-bottom, 0px) + 10px);
+}
+
+/* Sculpt's colour: the wheel for all of a line, and its stops under that. */
+.sculpt-colours {
+	gap: 12px;
+	overflow-x: hidden;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+}
+
+.sculpt-colours .cp--inline {
+	padding: 0;
+	background: none;
+	border: 0;
+}
+
+.sculpt-colours > .vp-dyes-in {
+	display: flex;
+	flex-wrap: wrap;
+}
+
+.sculpt-colours > .vp-dyes-in > .vp-dot {
+	width: 36px;
+	height: 36px;
+}
+
+.sculpt-colours > .vp-dyes-in i {
+	width: 24px;
+	height: 24px;
+}
+
+/* Table's few are where a toast would be on a narrow screen: it is under them, between the sliders and the ball. */
+@media (max-width: 1179px) {
+	:root[data-draw-room="table"] .toast-layer {
+		top: calc(var(--chrome-top) + 62px + env(safe-area-inset-top, 0px));
+	}
 }

@@ -38,7 +38,7 @@ const COVERS = [
 	".vp-rail",
 	".vp-view",
 	".vp-flat",
-	".vp-side",
+	".vp-col",
 	".mode-panel",
 	".vp-stick",
 	".vp-rise",

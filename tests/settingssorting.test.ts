@@ -41,7 +41,7 @@ Appearance
  Motion
   Motion: lessMotion motionSpeed overshoot
  Layout and Size
-  Layout: nextLayout variablesFloat barPanelButtons
+  Layout: nextLayout room variablesFloat barPanelButtons
   Size of Rows: menuRow treeRow
   Classes: classIcons nodeClassIcons pickerClassIcons classGroups
   The Docs: docsFont docsPreviewScale
@@ -71,7 +71,7 @@ Place Editor
   Handles: gizmoSize keepPivotEdit
   Colours: gizmoColours gizmoCustom gizmoEdges
  Drawing
-  Sculpt and Sketch: drawingTools drawingHand
+  Sculpt and Sketch: drawingHand
  Graphics
   Picture: quality renderScale frameRate antialiasing
   When It Is Slow: dynamicOptimization motionResolution upscale

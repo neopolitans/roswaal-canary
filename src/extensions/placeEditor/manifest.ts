@@ -15,8 +15,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	own: { ...DRAWING, ...GRAPHICS, ...BENCHMARK },
 	rows: [
 		{
-			ids: ["drawingTools", "drawingHand"],
-			load: () => import("./settings/DrawingTools.jsx").then((m) => ({ default: m.DrawingRows })),
+			ids: ["room"],
+			load: () => import("./settings/DrawingTools.jsx").then((m) => ({ default: m.RoomRow })),
+		},
+		{
+			ids: ["drawingHand"],
+			load: () => import("./settings/DrawingTools.jsx").then((m) => ({ default: m.HandRow })),
 		},
 		{
 			ids: ["touchControls"],

@@ -1,6 +1,7 @@
 /** What Sculpt's bars and panels are made of: its modes, the brush in hand and its colours, and what is asked. */
 
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { ColourPicker } from "../../../../app/ColourPicker.jsx";
 import { GradientEditor } from "../../../../app/GradientEditor.jsx";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { type AnyBrush, NEW_BRUSH } from "../../../../core/flow/brushFile.js";
@@ -50,22 +51,49 @@ export function BrushFace({ session, state }: { session: ShapesSession; state: S
 }
 
 /** The colours by themselves, of what is picked or the brush. */
-export function Colours({ session, state }: { session: ShapesSession; state: ShapesState }) {
+export function Colours({
+	session,
+	state,
+	children,
+}: {
+	session: ShapesSession;
+	state: ShapesState;
+	/** The colours used before, between the wheel and the stops. */
+	children?: ReactNode;
+}) {
 	const styled = session.styled();
 	if (!styled) return <p>This has no colours to set.</p>;
+	const keys = colourKeys(styled);
+	const put = (to: readonly ColorKeypoint[]) =>
+		session.restyle((was) => withColours(was, colourStops(to)));
+	const whose = state.pick < 0 ? state.brush.id : state.pick;
 	return (
-		<GradientEditor
-			key={state.pick < 0 ? state.brush.id : state.pick}
-			label="Colours"
-			value={colourKeys(styled)}
-			onChange={(keys: ColorKeypoint[]) =>
-				session.restyle((was) => withColours(was, colourStops(keys)))
-			}
-			onCommit={(keys: ColorKeypoint[]) => {
-				session.restyle((was) => withColours(was, colourStops(keys)));
-				session.settle();
-			}}
-		/>
+		<div className="mode-body sculpt-colours">
+			<ColourPicker
+				key={`all-${whose}`}
+				inline
+				live
+				form="compact"
+				label="All of it"
+				value={keys[keys.length >> 1].slice(1, 4).map((c) => c * 255)}
+				onChange={([r, g, b]) =>
+					put(keys.map(([t]): ColorKeypoint => [t, r / 255, g / 255, b / 255, 0]))
+				}
+				onCommit={() => session.settle()}
+				onCancel={() => session.setOpen(null)}
+			/>
+			{children}
+			<GradientEditor
+				key={whose}
+				label="Along the line"
+				value={keys}
+				onChange={put}
+				onCommit={(to: ColorKeypoint[]) => {
+					put(to);
+					session.settle();
+				}}
+			/>
+		</div>
 	);
 }
 

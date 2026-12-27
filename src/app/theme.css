@@ -27909,16 +27909,12 @@ textarea.tb:where(:disabled) {
 	display: none;
 }
 
-.vp-num-icon {
-	display: none;
-}
-
 /* The row's chips keep their widths, and what is picked gives way. */
 .vp-dock[data-row] > .vp-row > * {
 	flex: none;
 }
 
-.vp-dock[data-row] > .vp-row > :is(.vp-picked, .vp-hand) {
+.vp-dock[data-row] > .vp-row > .vp-picked {
 	flex: 0 1 auto;
 	min-width: min(140px, 100%);
 }
@@ -27927,7 +27923,7 @@ textarea.tb:where(:disabled) {
 	gap: 6px;
 }
 
-.vp-dock:is([data-row="snug"], [data-row="glyphs"], [data-row="lines"]) .vp-row :is(.vp-chip, .vp-snap):not(.vp-num, .vp-dyes) {
+.vp-dock:is([data-row="snug"], [data-row="glyphs"], [data-row="lines"]) .vp-row :is(.vp-chip, .vp-snap):not(.vp-num) {
 	gap: 6px;
 	padding-inline: 8px;
 }
@@ -27938,19 +27934,6 @@ textarea.tb:where(:disabled) {
 
 .vp-dock:is([data-row="snug"], [data-row="glyphs"], [data-row="lines"]) .vp-pick {
 	max-width: 150px;
-}
-
-.vp-dock:is([data-row="glyphs"], [data-row="lines"]) .vp-num-icon {
-	display: block;
-}
-
-.vp-dock:is([data-row="glyphs"], [data-row="lines"]) .vp-row > .vp-hand.vp-gives {
-	min-width: 0;
-}
-
-.vp-dock:is([data-row="glyphs"], [data-row="lines"]) :is(.vp-gives .vp-pick-said, .vp-chip.vp-gives > span:not(.shapes-key)),
-.vp-dock:is([data-row="glyphs"], [data-row="lines"]) :is(.vp-num-icon + .vp-num-name, .vp-dye-last) {
-	display: none;
 }
 
 .vp-dock[data-row="lines"] > .vp-row {

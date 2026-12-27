@@ -19,7 +19,6 @@ import {
 } from "../../../../app/scrub.js";
 import type { SliderRange } from "../../../../app/sliderRange.js";
 import { askHand, HOLDS } from "./handAsks.js";
-import { useTwoRows } from "./modeForm.js";
 
 export interface SizeOf {
 	label: string;
@@ -131,31 +130,11 @@ const sliderOf = (size: SizeOf) => ({
 	said: (v: number, decimals?: number) => sizeSaid(size, v, decimals),
 });
 
-export function SizeNumber({
-	keys,
-	icon,
-	...size
-}: SizeOf & {
-	keys: string;
-	/** What it is, where the row has no room for its name. */
-	icon?: IconName;
-}) {
+export function SizeNumber({ keys, ...size }: SizeOf & { keys: string }) {
 	const none = size.value === null || size.disabled;
-	const glyph = useTwoRows() && icon;
 	return (
-		<span
-			className={cx("vp-chip vp-num", none && "none", glyph && "vp-num--glyph")}
-			data-name={glyph ? size.label : undefined}
-		>
-			{glyph ? (
-				<Icon name={glyph} size={18} />
-			) : (
-				<>
-					{/* In the place of its name where the row is short of room: `barRoom.ts`. */}
-					{icon && <Icon name={icon} size={16} className="vp-num-icon" />}
-					<span className="vp-num-name">{size.label}</span>
-				</>
-			)}
+		<span className={cx("vp-chip vp-num", none && "none")}>
+			<span className="vp-num-name">{size.label}</span>
 			<NumberSlider {...sliderOf(size)} keys={keys} />
 		</span>
 	);
@@ -164,6 +143,17 @@ export function SizeNumber({
 export interface TallSize extends SizeOf {
 	/** What it is, at its foot. */
 	icon: IconName;
+}
+
+/** The same field on the shelf: what it is, by its glyph, and the field beside it. */
+export function SizeFlat({ icon, finger, ...size }: TallSize & { finger: boolean }) {
+	const said = (v: number, decimals?: number) => sizeSaid(size, v, decimals).replace(/ .*/, "");
+	return (
+		<span className={cx("vp-flat-size", finger && "vp-flat-size--finger")} data-name={size.label}>
+			<Icon name={icon} size={16} />
+			<NumberSlider {...sliderOf(size)} said={said} />
+		</span>
+	);
 }
 
 /** The same field stood on its end, at the edge of the view: its number at its head. */

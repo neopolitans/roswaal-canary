@@ -6116,6 +6116,8 @@ export class ViewportController {
 		showGizmoColours(this.palette);
 		this.attachGizmo(corner.gizmo);
 		const rate = setInterval(() => this.showRate(), 250);
+		// Another corner is empty, whichever way the last one was turned.
+		this.cornerTurn = "";
 		this.showRotation();
 		return () => {
 			clearInterval(rate);

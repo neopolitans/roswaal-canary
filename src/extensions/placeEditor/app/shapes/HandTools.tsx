@@ -15,7 +15,8 @@ import { LAYER } from "../../../../app/layers.js";
 import { bloom, type Flower, leaving, wilt } from "../../../../app/motion.js";
 import { type Readout, SliderReadout } from "../../../../app/SliderField.jsx";
 import { fineWords, scrubStep, startScrub } from "../../../../app/scrub.js";
-import { type HandAsk, onHandAsk } from "./handAsks.js";
+import type { Tool } from "../rooms/Tool.jsx";
+import { type HandAsk, handAt, handWas, onHandAsk } from "./handAsks.js";
 import {
 	FLICK,
 	MIDDLE,
@@ -28,7 +29,8 @@ import {
 } from "./ringPlace.js";
 import { isWhole, LONG, rangeOf, type SizeOf, sizeSaid } from "./SizeNumber.jsx";
 
-export interface RingPart {
+/** A part of the ring. `opens`: another ring, in the same place. */
+interface RingPart {
 	icon: IconName;
 	label: string;
 	on?: boolean;
@@ -39,20 +41,18 @@ interface At {
 	y: number;
 }
 
-/** `sizes`: what its two keys change, the width first. */
+/** `rings`: each opens from the last part of the one before it. `sizes`: what its two keys change, the width first. */
 export function HandTools({
-	parts,
+	rings,
 	sizes,
 }: {
-	parts: readonly RingPart[];
+	rings: readonly (readonly Tool[])[];
 	sizes: readonly SizeOf[];
 }) {
-	const [open, setOpen] = useState<HandAsk | null>(null);
-	const hand = useRef<At>({ x: innerWidth / 2, y: innerHeight / 2 });
+	const [open, setOpen] = useState<(HandAsk & { nth?: number; at?: At }) | null>(null);
 	useEffect(() => {
-		const moved = (e: PointerEvent) => {
-			hand.current = { x: e.clientX, y: e.clientY };
-		};
+		handWas({ x: innerWidth / 2, y: innerHeight / 2 });
+		const moved = (e: PointerEvent) => handWas({ x: e.clientX, y: e.clientY });
 		const how = { capture: true, passive: true } as const;
 		addEventListener("pointermove", moved, how);
 		addEventListener("pointerdown", moved, how);
@@ -66,13 +66,26 @@ export function HandTools({
 	}, []);
 	if (!open) return null;
 	const close = () => setOpen(null);
-	if (open.what === "ring")
-		return (
-			<ToolRing parts={parts} held={open.held} from={open.held ?? hand.current} onClose={close} />
-		);
+	if (open.what === "ring") {
+		const { nth = 0, held } = open;
+		const from = open.at ?? held ?? handAt();
+		const parts: RingPart[] = (rings[nth] ?? []).map(({ icon, label, short, on, run }) => ({
+			icon: icon ?? "more",
+			label: short ?? label,
+			on,
+			run: () => run(),
+		}));
+		if (rings[nth + 1])
+			parts.push({
+				icon: "more",
+				label: "More",
+				run: () => setOpen({ what: "ring", nth: nth + 1, at: from }),
+			});
+		return <ToolRing key={nth} parts={parts} held={held} from={from} onClose={close} />;
+	}
 	const size = sizes[open.what === "size" ? 0 : 1];
 	return size && size.value !== null && !size.disabled ? (
-		<SizeByHand key={open.what} size={size} from={hand.current} onClose={close} />
+		<SizeByHand key={open.what} size={size} from={handAt()} onClose={close} />
 	) : null;
 }
 

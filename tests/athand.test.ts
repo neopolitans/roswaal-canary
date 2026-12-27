@@ -6,7 +6,6 @@ import {
 	besideThing,
 	readingTime,
 } from "../src/extensions/placeEditor/app/shapes/AtHand.jsx";
-import { hasSides } from "../src/extensions/placeEditor/app/shapes/modeForm.js";
 import { labelOf } from "../src/extensions/placeEditor/app/shapes/names.js";
 import { deafWords, penDeaf } from "../src/extensions/placeEditor/app/shapes/pen.js";
 
@@ -84,38 +83,6 @@ describe("the label of a button", () => {
 			does: "Undo (Ctrl+Z)",
 		});
 		expect(labelOf({ name: "Layers", title: "layers", keys: null }).does).toBe("");
-	});
-});
-
-describe("a bar at each side", () => {
-	const mouse = {
-		finger: false,
-		phone: false,
-		rails: false,
-		small: false,
-		wide: false,
-		tight: false,
-	};
-	it("is for a pen, on a computer too, and for a finger", () => {
-		expect(hasSides("auto", mouse, false)).toBe(false);
-		expect(hasSides("auto", mouse, true)).toBe(true);
-		expect(hasSides("auto", { ...mouse, finger: true }, false)).toBe(true);
-	});
-
-	it("is not there by itself on a display so wide that they are a metre apart", () => {
-		expect(hasSides("auto", { ...mouse, wide: true }, true)).toBe(false);
-		expect(hasSides("sides", { ...mouse, wide: true }, false)).toBe(true);
-	});
-
-	it("is not there by itself where the view is too small for them, and can be set to be", () => {
-		expect(hasSides("auto", { ...mouse, finger: true, tight: true }, false)).toBe(false);
-		expect(hasSides("sides", { ...mouse, finger: true, tight: true }, false)).toBe(true);
-	});
-
-	it("is as it was set, but never on a phone", () => {
-		expect(hasSides("sides", mouse, false)).toBe(true);
-		expect(hasSides("row", { ...mouse, finger: true }, true)).toBe(false);
-		expect(hasSides("sides", { ...mouse, finger: true, phone: true }, true)).toBe(false);
 	});
 });
 

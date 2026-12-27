@@ -26,3 +26,6 @@ src/core/themeData.ts linguist-generated=true
 
 # What Studio's Copy as JSON put on the clipboard, kept as it came: CRLF and all.
 tests/fixtures/studio-json/*.json -text
+
+# Sketch files as they were written once: read byte for byte.
+tests/fixtures/sketches/*.sketches -text

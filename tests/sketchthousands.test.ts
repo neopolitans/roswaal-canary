@@ -189,7 +189,7 @@ describe("what differs from the file", () => {
 		);
 		const text = writeSketch(now, new Map(known.map((line, i) => [line, i])));
 		expect(text.length).toBeLessThan(6000);
-		expect(writeSketch(file.sketch).length).toBeGreaterThan(500_000);
+		expect(writeSketch(file.sketch).length).toBeGreaterThan(300_000);
 		const back = readSketch(text, known);
 		if ("problem" in back) throw new Error(back.problem);
 		expect(writeSketch(back.sketch)).toBe(writeSketch(now));

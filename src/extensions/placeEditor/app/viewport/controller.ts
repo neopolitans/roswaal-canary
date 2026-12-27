@@ -1130,13 +1130,21 @@ const DEEP_TRIES = 90;
 const sameCamera = ({ eye, at }: Camera): string => [...eye, ...at].join();
 
 /** The places whose shapes from another time were looked for since the page was opened. */
-/** The browser refused a sketch that nothing else has: said where it is drawn. */
-const noRoomToSketch = () =>
-	sayAtHand({
-		words: "This browser has no room to keep your sketch. Export the project to keep it.",
-		warns: true,
-		stays: true,
-	});
+const sketchTold = {
+	/** The browser refused a sketch that nothing else has: said where it is drawn. */
+	unkept: () =>
+		sayAtHand({
+			words: "This browser has no room to keep your sketch. Export the project to keep it.",
+			warns: true,
+			stays: true,
+		}),
+	lost: (lines: number) =>
+		showToast({
+			title: `${lines === 1 ? "A line" : `${lines} lines`} of the sketches could not be read`,
+			detail: "Damaged in the file. All the others are here.",
+			tone: "warn",
+		}),
+};
 /** How far into the view Terrain is asked for, studs. */
 const LAND_REACH = 6000;
 const recovered = new Set<string>();
@@ -4438,7 +4446,7 @@ export class ViewportController {
 	/** The place that is out is another, or is out again: what is sketched in it is read. */
 	private openBook(): void {
 		const file = this.placeFile;
-		const book = file ? bookOf(this.placeProject, file, keptByHost, noRoomToSketch) : null;
+		const book = file ? bookOf(this.placeProject, file, keptByHost, sketchTold) : null;
 		if (book === this.book) return book?.resume();
 		this.bookHeard?.();
 		this.book = book;

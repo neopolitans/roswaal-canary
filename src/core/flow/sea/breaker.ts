@@ -165,7 +165,60 @@ const tint = (s: number): number =>
 const level = new Float64Array(1);
 const hue = new Float64Array(3);
 
-export function breakerPieces(f: WaveShape, out: PieceWriter): void {
+/** The pieces of a wave, and of those that follow it, added to `out` in its own space. */
+export function wavesPieces(f: WaveShape, out: PieceWriter): void {
+	breakerPieces(f, out);
+	const { sets = 0, apart = SET_APART * f.s.high, detail = DETAIL } = f.s;
+	if (f.closed || f.pts.length < 2) return;
+	const n = f.pts.length;
+	const [a, b] = [f.pts[0].p, f.pts[n - 1].p];
+	const way = unit([b[0] - a[0], 0, b[2] - a[2]]);
+	const back = f.s.breaks === "left" ? -1 : 1;
+	const middle = [0, 1, 2].map((q) => f.pts.reduce((sum, { p }) => sum + p[q], 0) / n) as V;
+	for (let i = 1; i <= sets; i++) {
+		// Each longer than the one before it and less far over, as they are on their way in.
+		const wide = 1 + 0.3 * i;
+		const by = 1 - (0.35 * i) / sets;
+		const pts = f.pts.map(({ p }, k) => {
+			const x = (p[0] - middle[0]) * way[0] + (p[2] - middle[2]) * way[2];
+			const go = x * (wide - 1) + apart * 0.2 * (chance(i, 441) - 0.5);
+			const off = apart * i + 0.12 * apart * (chance(i * 7 + k, 442) - 0.5);
+			return {
+				p: [
+					p[0] + way[0] * go + way[2] * off * back,
+					p[1],
+					p[2] + way[2] * go - way[0] * off * back,
+				] as V,
+			};
+		});
+		const { curves: _, ...s } = f.s;
+		breakerPieces(
+			{
+				...f,
+				pts,
+				s: {
+					...s,
+					high: s.high * (0.86 + 0.2 * chance(i, 443)),
+					curl: Math.min(s.curl, SPILLS) * by ** 2,
+					claws: 0,
+					drops: 0,
+					detail: detail * (1 - (0.5 * i) / sets),
+				},
+			},
+			out,
+			{ apart: true },
+		);
+	}
+}
+/** How far waves that follow one another are apart where that is not said, of their height. */
+export const SET_APART = 3.6;
+
+/** `apart`: another shape's cells are not to be taken for this one's. */
+export function breakerPieces(
+	f: WaveShape,
+	out: PieceWriter,
+	{ apart }: { apart?: boolean } = {},
+): void {
 	const { s } = f;
 	const one = breakerOf(f);
 	if (!one) return;
@@ -209,7 +262,7 @@ export function breakerPieces(f: WaveShape, out: PieceWriter): void {
 			}
 			skin.thick = Math.min(thick, Math.max(0.05, thin * 0.3));
 			skin.inwards = skin.thick / 2;
-			out.cell = i * rows + k;
+			out.cell = apart ? -1 : i * rows + k;
 			four(skin, ...((flip ? c.reverse() : c) as [V, V, V, V]), m);
 		}
 	});

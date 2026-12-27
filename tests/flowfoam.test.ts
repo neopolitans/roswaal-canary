@@ -1,7 +1,7 @@
 /** Foam on the water (src/core/flow/sea/foam.ts): every kind is few pieces, lies on the water, and goes by its settings. */
 
 import { describe, expect, it } from "vitest";
-import { FOAMS } from "../src/core/flow/brushes/foams.js";
+import { CURRENTS, FOAMS } from "../src/core/flow/brushes/foams.js";
 import { waterSets } from "../src/core/flow/brushes/waves.js";
 import { OWN_BRUSHES } from "../src/core/flow/brushes.js";
 import { countPieces, SHAPE_MOST, withinMost } from "../src/core/flow/most.js";
@@ -19,16 +19,17 @@ import { flowModel, readFlow } from "../src/core/rbx/instanceFlow.js";
 import { OWN_SETS } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
 import { cross, dot, tidy } from "./flowshapes.js";
 
+const ALL = [...FOAMS, CURRENTS];
 /** A usual stroke of one. */
 const foam = (kind: FoamStyle["kind"], s: Partial<FoamStyle> = {}): FoamShape => {
-	const brush = FOAMS.find((one) => one.kind === "foam" && one.s.kind === kind);
+	const brush = ALL.find((one) => one.kind === "foam" && one.s.kind === kind);
 	const f = brush && (waterShape(brush) as FoamShape);
 	if (!f) throw new Error(kind);
 	return tidy({ ...f, s: { ...f.s, ...s } });
 };
 
 it("there is a brush for every kind", () => {
-	expect(FOAMS.map(({ s }) => (s as FoamStyle).kind).sort()).toEqual([...FOAM_KINDS].sort());
+	expect(ALL.map(({ s }) => (s as FoamStyle).kind).sort()).toEqual([...FOAM_KINDS].sort());
 });
 
 describe.each(FOAM_KINDS)("foam: %s", (kind) => {
@@ -36,7 +37,7 @@ describe.each(FOAM_KINDS)("foam: %s", (kind) => {
 	it("is whole pieces, the same every time, and under 300 of them", () => {
 		const pieces = shapePieces(f);
 		expect(pieces.length).toBeGreaterThan(15);
-		expect(pieces.length).toBeLessThan(300);
+		expect(pieces.length).toBeLessThan(kind === "lace" ? 400 : 300);
 		expect(shapePieces(JSON.parse(JSON.stringify(f)))).toEqual(pieces);
 		for (const q of pieces) {
 			expect([...q.p, ...q.s, ...q.c].every(Number.isFinite)).toBe(true);
@@ -94,6 +95,13 @@ describe.each(FOAM_KINDS)("foam: %s", (kind) => {
 		expect(countPieces(less)).toBeLessThanOrEqual(SHAPE_MOST);
 		expect(countPieces(less)).toBeGreaterThan(10);
 	});
+	it("can be put down at one place, as a patch of it", () => {
+		const patch = tidy({ ...f, pts: [{ p: [4, 2, -3] }], seed: 9 } as FoamShape);
+		const pieces = shapePieces(patch);
+		expect(pieces.length).toBeGreaterThan(3);
+		const far = Math.max(...pieces.map((q) => Math.hypot(q.p[0] - 4, q.p[2] + 3)));
+		expect(far).toBeLessThan(f.s.size * 9);
+	});
 	it("is another for another stroke", () => {
 		expect(shapePieces({ ...f, seed: 77 })).not.toEqual(shapePieces(f));
 	});
@@ -112,7 +120,7 @@ it("all the water is in sets within one, each brush once", () => {
 	expect(new Set(ids).size).toBe(ids.length);
 	for (const { id } of lines) expect(ids).toContain(id);
 	const own = OWN_SETS.filter(({ within }) => within === "Water");
-	expect(own.map(({ name }) => name)).toEqual(["Waves", "Foam", "Flowing"]);
+	expect(own.map(({ name }) => name)).toEqual(["Waves", "Foam", "Flowing", "Stylised"]);
 	const all = OWN_SETS.flatMap(({ brushes }) => brushes.map(({ id }) => id));
 	expect(new Set(all).size).toBe(all.length);
 });

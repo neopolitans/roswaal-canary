@@ -14,6 +14,8 @@ import {
 	RIPPLES_STYLE,
 	type RipplesStyle,
 	readRecipe,
+	SEA_STYLE,
+	type SeaStyle,
 	SWELL_STYLE,
 	type SwellStyle,
 	WAVE_STYLE,
@@ -22,8 +24,9 @@ import {
 } from "./recipe.js";
 
 import { FOAM_PLACED } from "./sea/foam.js";
+import { SEA_PLACED } from "./sea/seas.js";
 
-export const WATER_KINDS = ["wave", "fall", "ripples", "swell", "foam"] as const;
+export const WATER_KINDS = ["wave", "fall", "ripples", "swell", "foam", "sea"] as const;
 export type WaterKind = (typeof WATER_KINDS)[number];
 
 interface WaterStyles {
@@ -32,6 +35,7 @@ interface WaterStyles {
 	ripples: RipplesStyle;
 	swell: SwellStyle;
 	foam: FoamStyle;
+	sea: SeaStyle;
 }
 /** How each kind of water starts. */
 export const WATER_STYLES: Readonly<WaterStyles> = {
@@ -40,6 +44,7 @@ export const WATER_STYLES: Readonly<WaterStyles> = {
 	ripples: RIPPLES_STYLE,
 	swell: SWELL_STYLE,
 	foam: FOAM_STYLE,
+	sea: SEA_STYLE,
 };
 
 interface WaterBrushOf<K extends WaterKind> {
@@ -58,11 +63,36 @@ interface WaterBrushOf<K extends WaterKind> {
 }
 export type WaterBrush = { [K in WaterKind]: WaterBrushOf<K> }[WaterKind];
 
+/** Half of how long a usual stroke of each is, of its size. */
+const SEA_LONG = {
+	chop: 9,
+	spray: 1.6,
+	wash: 1.7,
+	burst: 1,
+	whirl: 1,
+	ribbon: 1.1,
+	paper: 3.4,
+	scales: 3.5,
+} as const satisfies Record<SeaStyle["kind"], number>;
+
 /** Water of `kind` with `s`, about as large as it is: to show a brush by, and to read a style with. */
 export function waterSample(kind: WaterKind, s: object): unknown {
 	const at = (x: number, y: number, z: number) => ({ p: [x, y, z] });
 	if (kind === "wave")
 		return { type: kind, pts: [at(-16, 0, 5), at(-6, 0, 0), at(6, 0, -1), at(16, 0, 4)], s };
+	if (kind === "sea") {
+		const { kind: of = SEA_STYLE.kind, size = SEA_STYLE.size } = s as Partial<SeaStyle>;
+		const long = size * SEA_LONG[of];
+		const pts = SEA_PLACED[of]
+			? [at(0, 0, 0)]
+			: [
+					at(-long, 0, long * 0.14),
+					at(-long / 3, 0, 0),
+					at(long / 3, 0, 0),
+					at(long, 0, long * 0.1),
+				];
+		return { type: kind, pts, seed: 1, s };
+	}
 	if (kind === "foam") {
 		const { kind: of = FOAM_STYLE.kind, size = FOAM_STYLE.size } = s as Partial<FoamStyle>;
 		const by = size / FOAM_STYLE.size;
@@ -122,6 +152,7 @@ export function usualWater(brush: WaterBrush): FlowShape | undefined {
 const LOOKS = [
 	["thickness", "thick"],
 	["clear", "transparency"],
+	["detail", "detail"],
 ] as const;
 const FIELDS: { readonly [K in WaterKind]: readonly (readonly [string, keyof WaterStyles[K]])[] } =
 	{
@@ -143,7 +174,8 @@ const FIELDS: { readonly [K in WaterKind]: readonly (readonly [string, keyof Wat
 			["lines", "lines"],
 			["drops", "drops"],
 			["vary", "vary"],
-			["detail", "detail"],
+			["wavesBehind", "sets"],
+			["wavesApart", "apart"],
 		],
 		fall: [
 			["width", "width"],
@@ -172,6 +204,15 @@ const FIELDS: { readonly [K in WaterKind]: readonly (readonly [string, keyof Wat
 			["pieceLength", "piece"],
 			["vary", "vary"],
 		],
+		sea: [
+			["kind", "kind"],
+			["size", "size"],
+			["spread", "spread"],
+			["amount", "much"],
+			["climbs", "rise"],
+			["side", "side"],
+			["vary", "vary"],
+		],
 		foam: [
 			["kind", "kind"],
 			["size", "size"],
@@ -180,7 +221,6 @@ const FIELDS: { readonly [K in WaterKind]: readonly (readonly [string, keyof Wat
 			["raised", "raised"],
 			["side", "side"],
 			["vary", "vary"],
-			["detail", "detail"],
 		],
 		swell: [
 			["height", "high"],
@@ -215,4 +255,5 @@ export const WATER_CURVES: Readonly<Record<WaterKind, readonly (readonly [string
 	ripples: [],
 	swell: [],
 	foam: [],
+	sea: [],
 };

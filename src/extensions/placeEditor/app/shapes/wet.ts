@@ -14,19 +14,21 @@ import type {
 	FlowShape,
 	FoamShape,
 	PathShape,
+	SeaShape,
 	Vec,
 	WaterPoint,
 	WaterShape,
 } from "../../../../core/flow/recipe.js";
 import { FOAM_STYLE, madeNew, readRecipe } from "../../../../core/flow/recipe.js";
 import { FOAM_PLACED } from "../../../../core/flow/sea/foam.js";
+import { SEA_PLACED } from "../../../../core/flow/sea/seas.js";
 import type { WaterBrush } from "../../../../core/flow/waterBrush.js";
 import { Clean, type Place } from "./clean.js";
 import { type LineHost, pressureOf, type Sheet } from "./drawing.js";
 import { floorGround, floorHit } from "./floor.js";
 import type { HandEvent } from "./hands.js";
 import { Held } from "./held.js";
-import { alongShore, cornerBy, type Feel, postBy } from "./shore.js";
+import { alongShore, climbs, cornerBy, type Feel, postBy } from "./shore.js";
 import {
 	add,
 	between,
@@ -111,7 +113,7 @@ export class WetStroke extends Held {
 	private sounding: Promise<void> | null = null;
 	private near: Ground | null = null;
 	/** Foam as it lies against what is beside it: found once, when the hand is up. */
-	private lain: FoamShape | null = null;
+	private lain: FoamShape | SeaShape | null = null;
 	/** How hard the pen has pressed, all told. */
 	private pressed = 0;
 
@@ -129,7 +131,8 @@ export class WetStroke extends Held {
 			now,
 			brush.kind === "wave" ||
 				brush.kind === "ripples" ||
-				(brush.kind === "foam" && !FOAM_PLACED[brush.s.kind]),
+				(brush.kind === "foam" && !FOAM_PLACED[brush.s.kind]) ||
+				(brush.kind === "sea" && !SEA_PLACED[brush.s.kind]),
 		);
 	}
 
@@ -195,7 +198,7 @@ export class WetStroke extends Held {
 		this.face = met && unit(met.normal);
 		this.met = met !== null;
 		this.from = wetBegun(host, this.wet.brush.kind, { eye, ray, met: met?.at ?? null });
-		if (this.wet.brush.kind === "foam" && met)
+		if ((this.wet.brush.kind === "foam" || this.wet.brush.kind === "sea") && met && !this.onCrest)
 			this.from = this.onWater(this.from, unit(met.normal));
 		if (this.wet.brush.kind !== "fall") return;
 		const out = add(this.from, this.way());
@@ -226,7 +229,11 @@ export class WetStroke extends Held {
 		const { eye, dist } = host.look();
 		for (const e of this.queue.splice(0)) {
 			const p =
-				raw.length === 0 ? from : from && onPlane(eye, host.ray(e.clientX, e.clientY), from, UP);
+				raw.length === 0
+					? from
+					: from &&
+						((this.onCrest ? this.crestAt(eye, e) : null) ??
+							onPlane(eye, host.ray(e.clientX, e.clientY), from, UP));
 			if (!p || length(sub(p, eye)) > dist * FAR) continue;
 			const press = pressureOf(e);
 			if (press > 0) {
@@ -235,6 +242,13 @@ export class WetStroke extends Held {
 			}
 			raw.push({ p, x: e.clientX, y: e.clientY, ms: e.timeStamp });
 		}
+	}
+
+	/** What stands out of the water under the pen; null for none. */
+	private crestAt(eye: V3, e: HandEvent): Vec | null {
+		const ray = this.host.ray(e.clientX, e.clientY);
+		const hit = this.host.ground(eye, ray);
+		return hit && !hit.is ? add(eye, ray, hit.t) : null;
 	}
 
 	/** The way a fall goes: the way it was drawn, out of the wall it starts on, or towards the camera. */
@@ -275,7 +289,7 @@ export class WetStroke extends Held {
 				seed: 0,
 			},
 		);
-		return path && path.pts.map(({ p }) => ({ p: [p[0], from[1], p[2]] }));
+		return path && path.pts.map(({ p }) => ({ p: [p[0], this.onCrest ? p[1] : from[1], p[2]] }));
 	}
 
 	/** The water `f` is, by the name of its brush; null for what cannot be made. */
@@ -308,9 +322,11 @@ export class WetStroke extends Held {
 					s: waterSized("ripples", brush.s, width, thick),
 				});
 			}
-			case "foam": {
+			case "foam":
+			case "sea": {
 				if (this.ended && this.lain) return this.named(this.lain);
-				const f = this.foam(wide > SMALL, far);
+				const drawn = wide > SMALL;
+				const f = brush.kind === "foam" ? this.foam(drawn, far) : this.sea(drawn, far);
 				if (this.ended && f) this.lain = f;
 				return f && this.named(f);
 			}
@@ -367,7 +383,45 @@ export class WetStroke extends Held {
 			return with_([{ p: from }, { p: drawn ? last : add(from, this.way(), long) }]);
 		}
 		const pts = drawn ? this.line() : null;
-		return pts && this.against(with_(pts));
+		return pts ? this.against(with_(pts)) : with_([{ p: from }]);
+	}
+	/** Spray is drawn along the crest of what is there, and not on one level. */
+	private get onCrest(): boolean {
+		const { brush } = this.wet;
+		return brush.kind === "sea" && brush.s.kind === "spray";
+	}
+	/** Water of the sea as it was drawn; and once the hand is up, up the beach beside it. */
+	private sea(drawn: boolean, far: number): SeaShape | null {
+		const { from, raw, wet, seed } = this;
+		if (wet.brush.kind !== "sea" || !from) return null;
+		const s = waterSized("sea", wet.brush.s, wet.width, wet.thick);
+		const placed = SEA_PLACED[s.kind];
+		if (placed === "at")
+			return { type: "sea", seed, pts: [{ p: from }], s: drawn ? { ...s, size: far } : s };
+		if (placed) {
+			const to = raw[raw.length - 1].p;
+			return { type: "sea", seed, pts: [{ p: from }, ...(drawn ? [{ p: to }] : [])], s };
+		}
+		const pts = drawn ? this.line() : null;
+		return pts && this.upBeach({ type: "sea", seed, pts, s });
+	}
+	private upBeach(f: SeaShape): SeaShape {
+		const { size, kind } = f.s;
+		if (!this.ended || kind !== "wash") return f;
+		const found = alongShore(
+			f.pts.map(({ p }) => p),
+			size,
+			this.feel,
+		);
+		const side = found ? (found.side === "left" ? "right" : "left") : f.s.side;
+		const pts = found ? found.pts.map((p) => ({ p })) : f.pts;
+		const rise = climbs(
+			pts.map(({ p }) => p),
+			side,
+			size * 0.6,
+			this.feel,
+		);
+		return { ...f, pts, s: { ...f.s, side, rise: rise ?? f.s.rise } };
 	}
 	/** Foam along a line, laid along the shore or the wall beside that where it is of a kind that lies there. */
 	private against(f: FoamShape): FoamShape {
@@ -454,6 +508,15 @@ export class WetStroke extends Held {
 					...shut,
 					seed: this.seed,
 					s: this.dyed(waterSized("foam", brush.s, width, thick)),
+				}),
+			);
+		if (brush.kind === "sea")
+			return this.named(
+				this.upBeach({
+					type: "sea",
+					pts: at,
+					seed: this.seed,
+					s: waterSized("sea", brush.s, width, thick),
 				}),
 			);
 		if (brush.kind !== "ripples") return null;

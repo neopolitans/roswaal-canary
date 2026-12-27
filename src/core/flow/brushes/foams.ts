@@ -24,6 +24,9 @@ const foam = (
 
 const FINDS = "It finds the shore or the wall beside it.";
 export const FOAMS: WaterBrush[] = [
+	foam("lace", "foam-lace", "Foam Lace", "net web torn drift", "Draw where it drifts.", {
+		size: 1.5,
+	}),
 	foam(
 		"edge",
 		"foam-edge",
@@ -136,3 +139,19 @@ export const FOAMS: WaterBrush[] = [
 		{ size: 1.4, c1: "#1c4a63" },
 	),
 ];
+
+export const CURRENTS = foam(
+	"currents",
+	"current-lines",
+	"Current Lines",
+	"river sea flow lines eddy",
+	"Draw the way the water goes.",
+	{
+		size: 2,
+		colours: [
+			{ t: 0, c: "#1f5570" },
+			{ t: 0.5, c: "#a9d5da" },
+			{ t: 1, c: "#eef6f4" },
+		],
+	},
+);

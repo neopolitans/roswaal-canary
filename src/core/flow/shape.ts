@@ -14,8 +14,9 @@ import {
 import type { BlocksShape, FlowShape, Vec } from "./recipe.js";
 import { ringPieces } from "./rings.js";
 import { ripplePieces } from "./ripples.js";
-import { breakerPieces } from "./sea/breaker.js";
+import { wavesPieces } from "./sea/breaker.js";
 import { foamPieces } from "./sea/foam.js";
+import { seaPieces } from "./sea/seas.js";
 import { swellPieces } from "./swell.js";
 import { shapeMiddle, sizeShape } from "./transform.js";
 import { wavePieces } from "./waves.js";
@@ -53,11 +54,12 @@ export const MAKERS: {
 	path: [pathPieces, pathPieces],
 	rings: [ringPieces],
 	blocks: [blockPieces],
-	wave: [wavePieces, breakerPieces],
+	wave: [wavePieces, wavesPieces],
 	fall: [fallPieces],
 	ripples: [ripplePieces],
 	swell: [swellPieces],
 	foam: [foamPieces],
+	sea: [seaPieces],
 };
 
 function write(f: FlowShape, out: PieceWriter): void {

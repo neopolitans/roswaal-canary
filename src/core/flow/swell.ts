@@ -8,7 +8,7 @@ import { chance, clamp, colourAt, hex, RAD } from "./along.js";
 import { facet, ink, roomy, skinThick, THICK } from "./cut.js";
 import { layOutline, outlineSteps } from "./outline.js";
 import { BLOCK, type PieceWriter } from "./pieces.js";
-import type { SwellShape } from "./recipe.js";
+import { finer, type SwellShape } from "./recipe.js";
 
 /** `side` rows of as many points, and how high each stands: 0 in a trough and 1 on a crest. */
 export interface SwellNet {
@@ -30,7 +30,7 @@ function roundAt(a: number, b: number, ring: number): number {
 export function swellNet(f: SwellShape): SwellNet {
 	const { s } = f;
 	const steps = outlineSteps(f.edge);
-	let n = clamp(Math.round(Math.max(f.rx, f.rz) / Math.max(0.2, s.piece)), 1, 40);
+	let n = clamp(Math.round(Math.max(f.rx, f.rz) / Math.max(0.2, s.piece / finer(s))), 1, 40);
 	// As many points round its edge as keep the outline's corners.
 	for (let k = 0; k < steps && (n * 8) % steps; k++) n++;
 	const side = n * 2 + 1;

@@ -12,6 +12,7 @@ import {
 	type FlowShape,
 	FOAM_RANGES,
 	RIPPLES_RANGES,
+	SEA_RANGES,
 	SWELL_RANGES,
 	WAVE_CURVES,
 	WAVE_RANGES,
@@ -87,6 +88,11 @@ const WAVE_SHAPE = [
 	curved("Lip", "lip", [0, 8, 0.05], "studs"),
 	row("Ends die away", "ends", [0, 0.5, 0.01], "%"),
 ];
+/** And of those that follow it. */
+const BEHIND = [
+	row("Waves behind", "sets", [0, 8, 1]),
+	row("Apart", "apart", [1, 120, 0.5], "studs"),
+];
 const CLAWS = [
 	row("Claws", "claws", [0, 60, 1]),
 	row("Claw length", "claw", [0.05, 12, 0.05], "studs"),
@@ -97,9 +103,9 @@ const DROPS = row("Drops", "drops", [0, 80, 1]);
 export const WATER_LOOKS: Readonly<Record<WaterKind, WaterLook>> = {
 	wave: {
 		main: "high",
-		sized: ["high", "base", "lip", "claw", "piece"],
+		sized: ["high", "base", "lip", "claw", "piece", "apart"],
 		groups: {
-			Shape: WAVE_SHAPE,
+			Shape: [...WAVE_SHAPE, ...BEHIND],
 			Foam: [FOAM_FROM, ...CLAWS, DROPS, row("Stripes", "lines", [0, 6, 1]), VARY],
 			Pieces: [DETAIL_ROW],
 		},
@@ -143,7 +149,7 @@ export const WATER_LOOKS: Readonly<Record<WaterKind, WaterLook>> = {
 				row("Strands", "strands", [1, 24, 1]),
 				row("Parting", "part", [0, 1, 0.01], "%"),
 				row("Folds", "fold", [0, 2, 0.01], "%"),
-				row("Rows", "rows", [3, 40, 1]),
+				DETAIL_ROW,
 				VARY,
 			],
 		},
@@ -172,10 +178,26 @@ export const WATER_LOOKS: Readonly<Record<WaterKind, WaterLook>> = {
 				row("Broken", "broken", [0, 0.95, 0.01], "%"),
 				row("A wake opens", "open", [0, 80, 1], "°"),
 			],
-			Pieces: [row("Length", "piece", [0.2, 8, 0.05], "studs"), VARY],
+			Pieces: [DETAIL_ROW, VARY],
 		},
 		curves: {},
 		ranges: RIPPLES_RANGES,
+	},
+	sea: {
+		main: "size",
+		sized: ["size"],
+		groups: {
+			Shape: [
+				row("Size", "size", [0.5, 60, 0.1], "studs"),
+				row("Spreads", "spread", [0.2, 3, 0.01], "%"),
+				row("How much", "much", [0.2, 3, 0.01], "%"),
+				row("Beach climbs", "rise", [0, 1, 0.01], "%"),
+				VARY,
+			],
+			Pieces: [DETAIL_ROW],
+		},
+		curves: {},
+		ranges: SEA_RANGES,
 	},
 	foam: {
 		main: "size",
@@ -205,7 +227,7 @@ export const WATER_LOOKS: Readonly<Record<WaterKind, WaterLook>> = {
 				VARY,
 			],
 			Foam: [FOAM_FROM],
-			Pieces: [row("Length", "piece", [0.5, 10, 0.1], "studs")],
+			Pieces: [DETAIL_ROW],
 		},
 		curves: {},
 		ranges: SWELL_RANGES,
@@ -231,7 +253,9 @@ export function waterSized<S extends Style>(kind: WaterKind, s: S, width = 1, th
 	const curves = "curves" in s ? (s.curves as Record<string, CurveStop[]> | undefined) : undefined;
 	return {
 		...s,
-		...Object.fromEntries(sized.map((key) => [key, numbers[key] * width])),
+		...Object.fromEntries(
+			sized.filter((key) => numbers[key] !== undefined).map((key) => [key, numbers[key] * width]),
+		),
 		thick: s.thick * thick,
 		...(curves && kind === "wave"
 			? {

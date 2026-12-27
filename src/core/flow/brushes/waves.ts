@@ -3,7 +3,8 @@
 import type { AnyBrush, BrushSet } from "../brushFile.js";
 import { CURLS_OVER } from "../sea/breaker.js";
 import { WAKE, WATER_STYLES, type WaterBrush, type WaterKind } from "../waterBrush.js";
-import { FOAMS } from "./foams.js";
+import { CURRENTS, FOAMS } from "./foams.js";
+import { SEAS } from "./seas.js";
 
 type StyleOf<K extends WaterKind> = (typeof WATER_STYLES)[K];
 
@@ -106,6 +107,64 @@ const MADE: Omit<BrushSet, "brushes"> & { brushes: WaterBrush[] } = {
 			},
 			"Draw along where its crest stands",
 		),
+		water(
+			"wave",
+			"print-wave",
+			"Print Wave",
+			"ocean woodblock tall claws ink",
+			{
+				high: 18,
+				base: 20,
+				lean: 0.7,
+				curl: 235,
+				hollow: 0.8,
+				lip: 1.6,
+				thick: 0.1,
+				foamAt: 0.95,
+				detail: 0.15,
+				claws: 30,
+				claw: 7,
+				hook: 130,
+				vary: 0.9,
+				lines: 6,
+				drops: 34,
+				foam: "#f4f1e6",
+				colours: [
+					{ t: 0, c: "#1b2f52" },
+					{ t: 0.35, c: "#27497a" },
+					{ t: 0.7, c: "#4a7ba3" },
+					{ t: 1, c: "#9db9c6" },
+				],
+			},
+			"Draw along where its crest stands",
+		),
+		water(
+			"wave",
+			"wave-sets",
+			"Wave Sets",
+			"ocean rows swell surf several",
+			{
+				high: 7,
+				base: 9,
+				curl: 170,
+				claw: 2.4,
+				claws: 12,
+				drops: 8,
+				lines: 0,
+				thick: 0.1,
+				detail: 0.25,
+				sets: 3,
+				apart: 26,
+				foam: "#f0f7f5",
+				colours: [
+					{ t: 0, c: "#17404f" },
+					{ t: 0.4, c: "#255e6c" },
+					{ t: 0.75, c: "#438a94" },
+					{ t: 1, c: "#a9dad6" },
+				],
+			},
+			"Draw the front one. The rest follow it in",
+		),
 		water("wave", "surf", "Surf", "ocean beach shore low", {
 			high: 3,
 			base: 5,
@@ -195,33 +254,40 @@ const MADE: Omit<BrushSet, "brushes"> & { brushes: WaterBrush[] } = {
 	],
 };
 
+const ALL: readonly WaterBrush[] = [...MADE.brushes, ...SEAS, ...FOAMS, CURRENTS];
 /** Every brush that makes water itself. */
-export const OWN_WATER: typeof MADE = {
-	...MADE,
-	name: "Water",
-	brushes: [...MADE.brushes, ...FOAMS],
-};
+export const OWN_WATER: typeof MADE = { ...MADE, name: "Water", brushes: [...ALL] };
 
-const WAVES = ["wave", "great-wave", "surf", "open-water"];
-const made = (ids: readonly string[]) =>
-	ids.flatMap((id) => MADE.brushes.filter((one) => one.id === id));
-/** Its lines of drops and froth, which lie with the foam. */
-const FROTH = ["foam", "spray", "drops"];
-/** The sets water is in, all of them within one, with its brushes that draw lines, `lines`. */
-export const waterSets = (lines: readonly AnyBrush[]) =>
+/** The sets water is in, each brush by its name in the one it is looked for in. */
+const SETS: readonly (readonly [name: string, tags: string, ids: string])[] = [
 	[
-		{ name: "Waves", tags: ["sea", "ocean"], brushes: made(WAVES) },
-		{
-			name: "Foam",
-			tags: ["sea", "ocean", "river"],
-			brushes: [...FOAMS, ...lines.filter(({ id }) => FROTH.includes(id))],
-		},
-		{
-			name: "Flowing",
-			tags: ["river", "waterfall"],
-			brushes: [
-				...MADE.brushes.filter(({ id }) => !WAVES.includes(id)),
-				...lines.filter(({ id }) => !FROTH.includes(id)),
-			],
-		},
-	].map((one) => ({ ...one, tags: ["water", ...one.tags], within: "Water" }));
+		"Waves",
+		"sea ocean",
+		"wave wave-sets surf beach-wash rock-splash choppy-sea wind-spray open-water",
+	],
+	[
+		"Foam",
+		"sea ocean river",
+		"foam-edge foam-rings bubble-cluster foam-cells foam-lace foam-patch corner-foam broken-arcs foam-streaks foam-crescents beach-scallops foam-fingers foam-swirl foam-dots foam-trail foam spray drops",
+	],
+	["Flowing", "river waterfall", "falls thin-stream whirlpool current-lines rings-on-water wake"],
+	[
+		"Stylised",
+		"sea picture",
+		"great-wave print-wave ribbon-wave paper-waves comic-splash sparkles",
+	],
+];
+/** Those sets, all of them within one, with its brushes that draw lines, `lines`: what no other names is with what flows. */
+export function waterSets(lines: readonly AnyBrush[]) {
+	const all: readonly AnyBrush[] = [...ALL, ...lines];
+	const named = new Set(SETS.flatMap(([, , ids]) => ids.split(" ")));
+	return SETS.map(([name, tags, ids]) => ({
+		name,
+		tags: ["water", ...tags.split(" ")],
+		brushes: [
+			...ids.split(" ").flatMap((id) => all.find((one) => one.id === id) ?? []),
+			...(name === "Flowing" ? all.filter(({ id }) => !named.has(id)) : []),
+		],
+		within: "Water",
+	}));
+}

@@ -205,12 +205,19 @@ describe("a brush of water", () => {
 			const rows = [groups, was ?? {}].flatMap((all) => Object.values(all).flat());
 			expect(new Set(rows.map(({ key }) => key))).toEqual(
 				new Set([
-					...Object.keys(ranges).filter((key) => key !== "thick"),
-					...(kind === "wave" || kind === "foam" ? ["detail"] : []),
+					// Its own numbers for how finely it is cut are behind Detail.
+					...Object.keys(ranges).filter(
+						(key) =>
+							key !== "thick" &&
+							!((kind === "ripples" || kind === "swell") && key === "piece") &&
+							!(kind === "fall" && key === "rows"),
+					),
+					"detail",
+					...(kind === "wave" ? ["sets", "apart"] : []),
 				]),
 			);
 			for (const { key, min, max } of rows) {
-				if (key === "detail") continue;
+				if (!ranges[key]) continue;
 				expect(min, key).toBeGreaterThanOrEqual(ranges[key][0]);
 				expect(max, key).toBeLessThanOrEqual(ranges[key][1]);
 			}

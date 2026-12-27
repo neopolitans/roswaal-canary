@@ -68,6 +68,25 @@ export function alongShore(
 	};
 }
 
+/** How much what is beside a line climbs, for each stud in: so far in from it, to its `side`. Null where nothing is there. */
+export function climbs(
+	pts: readonly V3[],
+	side: "left" | "right",
+	far: number,
+	feel: Feel,
+): number | null {
+	const to = side === "left" ? -1 : 1;
+	const all = [0.2, 0.35, 0.5, 0.65, 0.8].flatMap((t) => {
+		const i = Math.max(1, Math.min(pts.length - 1, Math.round(t * (pts.length - 1))));
+		const way = level(sub(pts[i], pts[i - 1]));
+		if (!way) return [];
+		const at = add(pts[i], [-way[2] * to, 0, way[0] * to], far);
+		const hit = feel(add(at, [0, 1, 0], far), [0, -1, 0], far);
+		return hit ? [(far - hit.t) / far] : [];
+	});
+	return all.length > 0 ? all.sort((a, b) => a - b)[all.length >> 1] : null;
+}
+
 /** Rays round a place. */
 const ROUND = 20;
 const roundFrom = (p: V3, reach: number, feel: Feel) =>

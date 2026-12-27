@@ -470,6 +470,8 @@ interface WaterLook {
 	thick: number;
 	/** 0 not at all, 1 altogether. */
 	transparency?: number;
+	/** How finely it is cut, from few pieces at 0 to many at 1. It is the same water either way. `DETAIL` where it does not say. */
+	detail?: number;
 }
 
 export interface WaveCurves {
@@ -507,8 +509,9 @@ export interface WaveStyle extends WaterLook {
 	/** Light lines along each side, and loose drops. */
 	lines: number;
 	drops: number;
-	/** How finely it is cut, from few pieces at 0 to many at 1. It is the same wave either way. `DETAIL` where it does not say. */
-	detail?: number;
+	/** How many more waves follow it, and how far apart they are, studs. None where it does not say. */
+	sets?: number;
+	apart?: number;
 	curves?: WaveCurves;
 }
 
@@ -628,6 +631,8 @@ export const FOAM_KINDS = [
 	"trail",
 	"sparkles",
 	"splash",
+	"lace",
+	"currents",
 ] as const;
 export type FoamKind = (typeof FOAM_KINDS)[number];
 
@@ -645,8 +650,6 @@ export interface FoamStyle extends WaterLook {
 	raised: number;
 	/** The side of its line it goes to, seen the way that was drawn. */
 	side: "left" | "right";
-	/** How finely it is cut, 0 to 1: the smallest of it goes first. `DETAIL` where it does not say. */
-	detail?: number;
 }
 
 export interface FoamShape extends Placed {
@@ -659,7 +662,40 @@ export interface FoamShape extends Placed {
 	s: FoamStyle;
 }
 
-export type WaterShape = WaveShape | FallShape | RipplesShape | SwellShape | FoamShape;
+/** Water that is no single wave: `sea/seas.ts` says what each is. */
+export const SEA_KINDS = [
+	"chop",
+	"spray",
+	"wash",
+	"burst",
+	"whirl",
+	"ribbon",
+	"paper",
+	"scales",
+] as const;
+export type SeaKind = (typeof SEA_KINDS)[number];
+
+export interface SeaStyle extends WaterLook {
+	kind: SeaKind;
+	/** The one size all of it goes by, studs: how high, how far or how wide it is, by its kind. */
+	size: number;
+	/** As foam's. */
+	spread: number;
+	much: number;
+	vary: number;
+	/** How much a beach it runs up climbs, for each stud in. */
+	rise: number;
+	side: "left" | "right";
+}
+
+export interface SeaShape extends Placed {
+	type: "sea";
+	pts: WaterPoint[];
+	seed?: number;
+	s: SeaStyle;
+}
+
+export type WaterShape = WaveShape | FallShape | RipplesShape | SwellShape | FoamShape | SeaShape;
 export type FlowShape = PathShape | RingsShape | BlocksShape | WaterShape;
 
 /** What each kind is called: in the place, "Path 1", and in what an undo says. */
@@ -672,6 +708,7 @@ export const SHAPE_NAMES: Readonly<Record<FlowShape["type"], string>> = {
 	ripples: "Ripples",
 	swell: "Swell",
 	foam: "Foam",
+	sea: "Water",
 };
 
 /** What `f` is called: by its brush, where it says one. */
@@ -718,9 +755,13 @@ export const WIND = 2;
 
 /** How finely water is cut where a recipe does not say. Never changed: recipes that leave it out go by it. */
 export const DETAIL = 0.4;
-/** Whether `f` is cut as finely as its `detail` says: what is made in an older way has other numbers for that. */
-export const hasDetail = (f: FlowShape): f is WaveShape | FoamShape =>
-	f.type === "foam" || (f.type === "wave" && (f.made ?? 1) > 1);
+/** How many times as finely as its own numbers say a fall, ripples or swell is cut: once where nothing is said. */
+export const finer = ({ detail = DETAIL }: { detail?: number }): number => 4 ** (detail - DETAIL);
+/** Kinds whose `detail` says how finely they are cut. Of falls, ripples and swell it is beside their own numbers for that, which hold where it says nothing. */
+export const DETAILED = ["wave", "fall", "ripples", "swell", "foam", "sea"] as const;
+/** Whether `f` is one of them: a wave made in the older way has other numbers for it. */
+export const hasDetail = (f: FlowShape): f is WaterShape =>
+	DETAILED.some((type) => type === f.type) && (f.type !== "wave" || (f.made ?? 1) > 1);
 
 /** A wave as one starts. */
 export const WAVE_STYLE: WaveStyle = {
@@ -767,6 +808,19 @@ export const FALL_STYLE: FallStyle = {
 	c1: "#80bac8",
 	c2: "#cfe4e4",
 	foam: "#ecf4f2",
+};
+export const SEA_STYLE: SeaStyle = {
+	kind: "chop",
+	size: 3,
+	spread: 1,
+	much: 1,
+	vary: 0.6,
+	rise: 0.12,
+	thick: 0.12,
+	side: "right",
+	c1: "#1d4a5b",
+	c2: "#a9dad6",
+	foam: "#f0f7f5",
 };
 export const FOAM_STYLE: FoamStyle = {
 	kind: "edge",
@@ -1561,6 +1615,14 @@ export const SWELL_RANGES = {
 	foamAt: [0, 1, SHARE],
 } as const satisfies Record<string, Range>;
 
+export const SEA_RANGES = {
+	size: [0.2, 1000, STUDS],
+	spread: [0.1, 6, SHARE],
+	much: [0.1, 4, SHARE],
+	vary: [0, 1, SHARE],
+	rise: [0, 2, SHARE],
+	thick: [0.02, 100, STUDS],
+} as const satisfies Record<string, Range>;
 export const FOAM_RANGES = {
 	size: [0.05, 200, STUDS],
 	spread: [0.1, 6, SHARE],
@@ -1576,6 +1638,7 @@ function waterLook(s: Loose, start: WaterLook) {
 		...dyes(s, start),
 		foam: s.foam === undefined ? start.foam : colour(s.foam, "The foam's colour"),
 		...clearness(s),
+		...finely(s),
 	};
 }
 
@@ -1616,7 +1679,10 @@ function waveOf(from: Loose): WaveShape {
 					? WAVE_STYLE.breaks
 					: oneOf(s.breaks, ["left", "right"], "The side it breaks to"),
 			...waterLook(s, WAVE_STYLE),
-			...finely(s),
+			...(s.sets ? { sets: number(s.sets, [0, 8, 1], "How many follow it") } : {}),
+			...(s.apart === undefined
+				? {}
+				: { apart: number(s.apart, [0.5, 5000, STUDS], "How far apart they are") }),
 			...(curves ? { curves } : {}),
 		},
 	};
@@ -1679,7 +1745,27 @@ function foamOf(from: Loose): FoamShape {
 					? FOAM_STYLE.side
 					: oneOf(s.side, ["left", "right"], "The side it goes to"),
 			...waterLook(s, FOAM_STYLE),
-			...finely(s),
+		},
+	};
+}
+
+function seaOf(from: Loose): SeaShape {
+	const s = object(from.s ?? {}, "The style");
+	const kind =
+		s.kind === undefined ? SEA_STYLE.kind : oneOf(s.kind, SEA_KINDS, "The kind of water");
+	const seed = from.seed === undefined ? 0 : number(from.seed, [0, SEEDS - 1, 1], "The seed");
+	return {
+		type: "sea",
+		pts: waterPoints(from.pts, 1),
+		...(seed ? { seed } : {}),
+		s: {
+			kind,
+			...numbersOf(s, SEA_RANGES, SEA_STYLE),
+			side:
+				s.side === undefined
+					? SEA_STYLE.side
+					: oneOf(s.side, ["left", "right"], "The side it goes to"),
+			...waterLook(s, SEA_STYLE),
 		},
 	};
 }
@@ -1710,6 +1796,7 @@ export const SHAPE_TYPES = [
 	"ripples",
 	"swell",
 	"foam",
+	"sea",
 ] as const;
 
 /**
@@ -1729,6 +1816,7 @@ export const WAYS: Readonly<Record<FlowShape["type"], number>> = {
 	ripples: 1,
 	swell: 1,
 	foam: 1,
+	sea: 1,
 };
 
 /** Whether the newest way of making `f` can make anything else of it than those before. */
@@ -1759,6 +1847,7 @@ const READERS: { [K in FlowShape["type"]]: (from: Loose) => Extract<FlowShape, {
 	ripples: ripplesOf,
 	swell: swellOf,
 	foam: foamOf,
+	sea: seaOf,
 };
 
 /**

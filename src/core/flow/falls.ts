@@ -10,7 +10,7 @@ import { facet, ink, roomy, skinThick, THICK } from "./cut.js";
 import type { Ground } from "./drape.js";
 import { facingAt, oneClaw, oneDrop, at as Q, unitAt } from "./foam.js";
 import { BLOCK, type PieceWriter } from "./pieces.js";
-import type { FallShape, FallStyle, Vec } from "./recipe.js";
+import { type FallShape, type FallStyle, finer, type Vec } from "./recipe.js";
 import { ripplePieces } from "./ripples.js";
 import { outOf, shapeAxes } from "./transform.js";
 
@@ -94,7 +94,7 @@ export function fallNet(f: FallShape): FallNet {
 	// Which end of the edge is on the right goes by the way the water goes over it, not by how it was drawn.
 	const [p0, p1] = [pts[0].p, pts[pts.length - 1].p];
 	const turned = long && (p1[0] - p0[0]) * right[0] + (p1[2] - p0[2]) * right[2] < 0;
-	const falls = Math.max(3, Math.round(s.rows));
+	const falls = Math.max(3, Math.round(s.rows * finer(s)));
 	net.down = s.run > 0 ? [-1] : [];
 	for (let i = 0; i <= falls; i++) net.down.push((i / falls) ** 1.7);
 	net.rows = net.down.length - 1;

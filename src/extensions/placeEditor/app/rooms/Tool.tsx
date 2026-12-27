@@ -13,6 +13,8 @@ export interface Tool {
 	/** In the place of an icon. */
 	face?: ReactNode;
 	label: string;
+	/** In the ring, where its name is under its glyph; left out, its label. */
+	short?: string;
 	title: string;
 	keys?: string;
 	/** Left out, it is a press and not a switch. */
@@ -43,13 +45,14 @@ export function ToolTile({
 	tool,
 	className,
 	grip,
-	anchor,
+	glyph = false,
 }: {
 	tool: Tool;
+	/** Its icon and not its face, where it stands among others that have theirs. */
+	glyph?: boolean;
 	className?: string;
 	/** What a pointer does to it besides a press. */
 	grip?: Grip;
-	anchor?: React.RefObject<HTMLButtonElement | null>;
 }) {
 	const { icon, face, label, title, keys, on, more, done, holds, disabled, run } = tool;
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -59,7 +62,7 @@ export function ToolTile({
 	const over = () => clearTimeout(timer.current);
 	return (
 		<button
-			ref={anchor ?? self}
+			ref={self}
 			type="button"
 			data-tool={tool.id}
 			{...(holds && {
@@ -87,7 +90,11 @@ export function ToolTile({
 			disabled={disabled}
 			onClick={(e) => !held.current && run(e.currentTarget)}
 		>
-			{face ?? (icon && <Icon name={icon} size={22} />)}
+			{(glyph && icon ? null : face) ?? (icon && <Icon name={icon} size={22} />)}
 		</button>
 	);
 }
+
+/** The button of a tool wherever its room has it, for what opens beside it; none where it is in the ring. */
+export const toolButton = (id: string): HTMLElement | null =>
+	document.querySelector<HTMLElement>(`:is(.vp-room, .vp-sideways) [data-tool="${id}"]`);

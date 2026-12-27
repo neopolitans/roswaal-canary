@@ -25,11 +25,27 @@ export const MARGIN = 8;
  */
 export function besideFrom(anchor: HTMLElement): Box {
 	const own = anchor.getBoundingClientRect();
-	const panel = anchor.closest(PANELS)?.getBoundingClientRect() ?? own;
+	const panel = anchor.closest(PANELS)?.getBoundingClientRect() ?? columnOf(anchor) ?? own;
 	return { left: panel.left, right: panel.right, top: own.top, bottom: own.bottom };
 }
 const PANELS =
 	".card, .drawer, .place-properties, .seq-card, .shapes-card, .shapes-drawer, .shapes-hand";
+
+/** A column of tools over the 3D view, and the view's ball at that side with it: neither is covered. */
+function columnOf(anchor: HTMLElement): Pick<Box, "left" | "right"> | null {
+	const column = anchor.closest(".vp-col, .vp-view--ball");
+	if (!column) return null;
+	const own = column.getBoundingClientRect();
+	const all = [
+		own,
+		...[...document.querySelectorAll(".vp-view--ball")].map((one) => one.getBoundingClientRect()),
+	];
+	const side = all.filter(({ left, right }) => left < own.right && right > own.left);
+	return {
+		left: Math.min(...side.map(({ left }) => left)),
+		right: Math.max(...side.map(({ right }) => right)),
+	};
+}
 
 /** A place along the window, moved to where all of the picker is in it. */
 const held = (n: number, size: number, room: number): number =>
@@ -101,6 +117,8 @@ export function placeOverRow(
 /** How far it stays off what is drawn. */
 const CLEAR = 16;
 
+/** What lies along the foot of the view. */
+const ROWS = ".vp-row, .vp-shelf";
 /** The least height the picker is of use at, over a row: its page scrolls. */
 const LEAST = 380;
 /** How tall the picker may be for what opened it: from the row up, or the window. */
@@ -109,8 +127,8 @@ export const heightFor = (anchor: HTMLElement | null | undefined, view: Size): n
 /** How far down it may go: a mode's row and bar are not covered from the row, nor from a panel over it. */
 function footFor(anchor: HTMLElement | null | undefined, view: Size): number {
 	const row =
-		anchor?.closest(".vp-row") ??
-		(anchor?.closest(".mode-panel") ? document.querySelector(".vp-dock .vp-row") : null);
+		anchor?.closest(ROWS) ??
+		(anchor?.closest(".mode-panel") ? document.querySelector(`.vp-dock :is(${ROWS})`) : null);
 	const box = row?.getBoundingClientRect();
 	const foot = box && box.height > 0 ? Math.floor(box.top) : 0;
 	return foot >= LEAST ? foot : view.height;
@@ -122,7 +140,7 @@ export function placeFrom(
 	picker: Size,
 	view: Size,
 ): { left: number; top: number } | null {
-	const row = anchor.closest(".vp-row")?.getBoundingClientRect();
+	const row = anchor.closest(ROWS)?.getBoundingClientRect();
 	if (row) {
 		const room: [number, number] = [0, view.width];
 		for (const dock of document.querySelectorAll(".workspace > .dock")) {

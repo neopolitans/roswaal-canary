@@ -62,3 +62,15 @@
 .sv-said--on {
 	opacity: 1;
 }
+
+/* A finger's own size, where it is a tablet that looks. */
+@media (pointer: coarse) {
+	.sv .vp-view-box {
+		--tile: 44px;
+		grid-template-columns: repeat(2, 44px);
+	}
+
+	.sv .vp-view-box .vp-side-tile:not(.vp-view-button) {
+		width: 44px;
+	}
+}

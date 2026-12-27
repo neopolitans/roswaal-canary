@@ -16,6 +16,10 @@ import { placeScene } from "../sceneApi.js";
 import { DrawnScenes } from "../sceneDrawn.js";
 import type { ViewportController } from "../viewport/controller.js";
 
+/** How often a reading that failed is made again before it is said, and how long after, times the try, in milliseconds. */
+const TRIES = 6;
+const AGAIN = 40;
+
 export function followPlace(
 	side: ViewSide,
 	controller: ViewportController,
@@ -32,7 +36,9 @@ export function followPlace(
 		else controller.setPlace(place);
 		say.drawn(next.file);
 		say.problem(null);
+		tries = 0;
 	};
+	let tries = 0;
 	const reader = hostReader({
 		project: () => "",
 		busy: () => side.getState().is !== "with",
@@ -44,7 +50,10 @@ export function followPlace(
 		placeScene,
 		setProblem: (words) => {
 			// The editor went as it was asked: that is said where it is found again.
-			if (side.getState().is === "with") say.problem(words);
+			if (side.getState().is !== "with") return;
+			// Most often the place went on between two questions about it: asked again, it is there.
+			if (++tries > TRIES) return say.problem(words);
+			setTimeout(() => reader.run("changed", null), AGAIN * tries);
 		},
 	});
 	side.on<PlaceTold>("place", (told) => {

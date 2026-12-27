@@ -4,15 +4,18 @@ import type { SettingWords } from "../../manifest.js";
 
 /** Settings › Place Editor › Drawing, and Controls › Mouse, Pen and Touch. */
 export const DRAWING = {
-	drawingTools: {
-		title: "Sculpt and Sketch tools",
-		help: "Automatic puts them at the sides for a pen or a finger.",
-		words: ["bars", "toolbar", "where the tools are", "sides", "above the bar", "layout"],
+	room: {
+		title: "Room",
+		help: "Where the tools stand in Sculpt and Sketch.",
+		words: [
+			...["Sculpt and Sketch tools", "bars", "toolbar", "where the tools are", "sides"],
+			...["above the bar", "layout", "desk", "scene", "table", "shelf"],
+		],
 		needs: ["nextLayout"],
 	},
 	drawingHand: {
 		title: "Drawing hand",
-		help: "The brush and colour are at its side, the sizes at the other.",
+		help: "The brush and colour are at its side, the tools and sizes at the other.",
 		words: ["left handed", "right handed", "lefty", "pen", "stylus"],
 		needs: ["nextLayout"],
 	},

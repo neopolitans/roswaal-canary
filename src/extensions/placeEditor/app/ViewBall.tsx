@@ -14,7 +14,6 @@ import {
 	useLayoutEffect,
 	useRef,
 	useState,
-	useSyncExternalStore,
 } from "react";
 import { hint } from "../../../app/actions/keys.js";
 import { VIEW } from "../../../app/actions/place.js";
@@ -25,6 +24,7 @@ import { ifKeyed } from "../../../app/keyboardHere.js";
 import { roomChanged } from "../../../app/room.js";
 import { useAway, useTold } from "./BarChips.jsx";
 import { type Tool, ToolTile } from "./rooms/Tool.jsx";
+import { useOtherTools } from "./second/otherTools.js";
 import { sayAtHand } from "./shapes/AtHand.jsx";
 import { GIZMO, RenderBadge, SpeedField } from "./Viewport.jsx";
 import type { ViewportController } from "./viewport/controller.js";
@@ -61,8 +61,8 @@ interface CameraProps {
 	speed: number;
 	render: RenderSettings;
 	finger: boolean;
-	/** What the mode it is in has of the view. */
-	more?: ReactNode;
+	/** What the mode it is in has of the view, seldom wanted. */
+	card?: readonly Tool[];
 	onOpen?: (open: boolean) => void;
 }
 
@@ -121,7 +121,7 @@ function Card({
 	of: Camera;
 	children?: ReactNode;
 }) {
-	const { controller, speed, render, finger, more } = props;
+	const { controller, speed, render, finger, card } = props;
 	const { rotation, position, rate, byCamera, keepByCamera, readout, keepReadout } = of;
 	return (
 		<div className="vp-view-card">
@@ -173,7 +173,25 @@ function Card({
 					<span>Keep readout on screen</span>
 				</label>
 			</div>
-			{more}
+			{card && (
+				<div className="vp-view-mode" role="group" aria-label="In this mode">
+					{card.map(({ id, icon, label, title, keys, on, run }) => (
+						<button
+							key={id}
+							type="button"
+							className={cx("menu-item", on && "on")}
+							title={title}
+							data-tool={id}
+							aria-pressed={on}
+							onClick={() => run()}
+						>
+							{icon && <Icon name={icon} size={16} />}
+							<span className="menu-text">{label}</span>
+							<span className="menu-hint">{keys}</span>
+						</button>
+					))}
+				</div>
+			)}
 		</div>
 	);
 }
@@ -262,28 +280,23 @@ function DragTile({
 	);
 }
 
-/** What a mode has of the view, as it is now. */
-export interface ModeView {
-	session: { subscribe: (heard: () => void) => () => void; getState: () => unknown };
-	viewTools: () => readonly Tool[];
-}
-const NEVER = () => () => undefined;
-const NOTHING = () => null;
-
 /** The ball in sight, and what is under it. */
 export function ViewBall({
-	mode,
+	tools = [],
 	bare = false,
+	children,
 	...props
 }: CameraProps & {
-	mode?: ModeView | null;
+	/** The mode's own, pressed all day. */
+	tools?: readonly Tool[];
+	/** What stands over the ball, in the same column. */
+	children?: ReactNode;
 	/** The ball and the dots alone: fingers move and zoom a view by themselves. */
 	bare?: boolean;
 }) {
 	const { controller, finger } = props;
 	const of = useCamera(props);
 	const { open, setOpen, readout, wrap } = of;
-	useSyncExternalStore(mode?.session.subscribe ?? NEVER, mode?.session.getState ?? NOTHING);
 	const all: Tool[] = [
 		{
 			id: "focus",
@@ -299,11 +312,12 @@ export function ViewBall({
 			title: hint("See all of the place", VIEW.fit),
 			run: () => controller.act("fit"),
 		},
-		...(mode?.viewTools() ?? []),
+		...tools,
 	];
+	const others = useOtherTools(controller);
 	// Another button of the mode's is another height.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: it is asked for its place again.
-	useLayoutEffect(roomChanged, [all.length, bare]);
+	useLayoutEffect(roomChanged, [all.length, others.length, bare, children]);
 	return (
 		<div
 			className={cx(
@@ -315,6 +329,7 @@ export function ViewBall({
 			)}
 			ref={wrap}
 		>
+			{children}
 			<Ball at={of.gizmo} name="Drag to turn, press an end to look along it" />
 			<div className="vp-view-box" role="toolbar" aria-label="The view" data-surface="0">
 				{!bare && (
@@ -344,12 +359,15 @@ export function ViewBall({
 						))}
 					</>
 				)}
+				{others.map((tool) => (
+					<ToolTile key={tool.id} tool={tool} className="vp-side-other" />
+				))}
 				<button
 					type="button"
 					className={cx(
 						"vp-side-tile vp-view-button",
 						open && "on",
-						(bare || all.length % 2 === 0) && "vp-view-button--wide",
+						(bare || (all.length + others.length) % 2 === 0) && "vp-view-button--wide",
 					)}
 					data-name="View"
 					title="The camera's speed, where it is, and more"

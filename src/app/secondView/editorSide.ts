@@ -132,7 +132,12 @@ export class EditorSide {
 		for (const heard of this.moved) heard();
 	}
 
-	private async lookedAt({ view, root, editor }: Extract<FromView, { t: "look" }>): Promise<void> {
+	private async lookedAt({
+		view,
+		root,
+		editor,
+		eye,
+	}: Extract<FromView, { t: "look" }>): Promise<void> {
 		// Another's by now, as this one was closed, or slept.
 		if (editor !== null && editor !== this.id) {
 			if (this.viewers.delete(view)) this.changed();
@@ -152,7 +157,7 @@ export class EditorSide {
 				this.coming.delete(view);
 			}
 			if (this.shut || this.root === null) return;
-			this.viewers.set(view, { id: view, eye: null, heard: this.now() });
+			this.viewers.set(view, { id: view, eye, heard: this.now() });
 			this.timer ??= setInterval(() => this.sweep(), GONE_AFTER / 3);
 		} else known.heard = this.now();
 		this.send({ t: "here", editor: this.id, view, root: this.root });

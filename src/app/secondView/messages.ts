@@ -37,8 +37,8 @@ export type Topic = "place" | "eye" | "picks" | "sketch" | "shapes" | "assets";
 
 /** From a second view. */
 export type FromView =
-	/** It looks, at the project `root`: at `editor`'s, where it has found one. */
-	| { t: "look"; view: string; root: string; editor: string | null }
+	/** It looks, at the project `root`: at `editor`'s, where it has found one; and from where, once it draws. */
+	| { t: "look"; view: string; root: string; editor: string | null; eye: Eye | null }
 	/** Its camera. */
 	| { t: "seen"; view: string; editor: string; eye: Eye }
 	/** It missed something of a topic. */

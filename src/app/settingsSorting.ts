@@ -89,7 +89,7 @@ export const CATEGORIES: readonly Category[] = [
 				title: "Layout and Size",
 				kept: "browser",
 				groups: [
-					{ title: "Layout", ids: ["nextLayout", "variablesFloat", "barPanelButtons"] },
+					{ title: "Layout", ids: ["nextLayout", "room", "variablesFloat", "barPanelButtons"] },
 					{ title: "Size of Rows", ids: ["menuRow", "treeRow"] },
 					{
 						title: "Classes",
@@ -184,7 +184,7 @@ export const CATEGORIES: readonly Category[] = [
 				id: "drawing",
 				title: "Drawing",
 				kept: "browser",
-				groups: [{ title: "Sculpt and Sketch", ids: ["drawingTools", "drawingHand"] }],
+				groups: [{ title: "Sculpt and Sketch", ids: ["drawingHand"] }],
 			},
 			{
 				id: "graphics",
@@ -376,7 +376,7 @@ export const STOOD: Readonly<Record<string, readonly string[]>> = {
 		"gizmoColours",
 		"gizmoCustom",
 		"gizmoEdges",
-		"drawingTools",
+		"room",
 		"drawingHand",
 	],
 	"Workspace › On a phone or a tablet": ["actionLabels", "actionRow"],

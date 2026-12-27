@@ -41,6 +41,7 @@ export class ViewSide {
 	private last = 0;
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private resting = false;
+	private eye: Eye | null = null;
 
 	constructor(
 		private root: string,
@@ -75,6 +76,7 @@ export class ViewSide {
 
 	/** Its camera, told as it moves. */
 	tellEye(eye: Eye): void {
+		this.eye = eye;
 		const { is, editor } = this.state;
 		if (is === "with" && editor && !this.resting)
 			this.send({ t: "seen", view: this.id, editor: editor.id, eye });
@@ -97,7 +99,7 @@ export class ViewSide {
 			({ is, editor } = this.state);
 		}
 		const found = is === "with" && editor ? editor.id : null;
-		this.send({ t: "look", view: this.id, root: this.root, editor: found });
+		this.send({ t: "look", view: this.id, root: this.root, editor: found, eye: this.eye });
 		this.timer = setTimeout(this.look, found ? LOOK_EVERY : LOOK_SOON);
 	};
 

@@ -16,11 +16,14 @@ export function ModeTabs({
 	waits,
 	disabled,
 	form,
+	first,
 	onMode,
 }: {
 	mode: ViewMode;
 	/** In the middle of the window; beside the documents with the mode's name alone; or one button, whose menu has them. */
 	form: "full" | "short" | "one";
+	/** Beside the mark, before the documents, and not in the middle. */
+	first: boolean;
 	/** Shapes drawn before are not in the place yet: Sculpt says so. */
 	waits: boolean;
 	disabled?: boolean;
@@ -30,10 +33,11 @@ export function ModeTabs({
 	const [at, setAt] = useState<Corner | null>(null);
 	// In the middle of the window whatever stands at either side: how wide the
 	// documents' tabs may be is what is left before it.
+	const mid = form === "full" && !first;
 	useLayoutEffect(() => {
 		const el = pill.current;
 		const row = el?.closest<HTMLElement>(".floating-tools");
-		if (!el || !row || form !== "full") return;
+		if (!el || !row || !mid) return;
 		const place = () => {
 			const tabs = row.querySelector(".graph-tabs");
 			if (!tabs) return;
@@ -48,7 +52,7 @@ export function ModeTabs({
 			watch?.disconnect();
 			row.style.removeProperty("--tabs-most");
 		};
-	}, [form]);
+	}, [mid]);
 	if (form === "one") {
 		const now = VIEW_MODES.find(({ id }) => id === mode) ?? VIEW_MODES[0];
 		return (
@@ -80,7 +84,7 @@ export function ModeTabs({
 	return (
 		<div
 			ref={pill}
-			className={cx("tool-group view-modes", form === "full" && "view-modes--mid")}
+			className={cx("tool-group view-modes", mid && "view-modes--mid")}
 			role="radiogroup"
 			aria-label="Mode"
 		>

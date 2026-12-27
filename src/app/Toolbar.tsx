@@ -107,6 +107,8 @@ export interface ProjectBarProps {
 	placeTools?: ReactNode;
 	/** In the middle of the row where it has room: the place editor's modes, in the New Layout. */
 	placeModes?: ReactNode;
+	/** They are beside the mark instead: `drawRoom.ts`. */
+	placeModesFirst?: boolean;
 	/** New project…, in the 1.2.0 layout's menu from the mark. */
 	onNewProject: () => void;
 }
@@ -304,6 +306,7 @@ export function ProjectBar(props: ProjectBarProps) {
 					<WindowMark window="editor" onOpen={props.onOpenIntro} />
 				)}
 			</ToolGroup>
+			{!phone && props.placeModesFirst && props.placeModes}
 			{/* Editor, Design and Docs: which window this is, and the way to the
 			    others. Not on a phone, where More has them, nor in the 1.2.0
 			    layout, where the mark's menu does. */}
@@ -366,11 +369,11 @@ export function ProjectBar(props: ProjectBarProps) {
 
 			{props.document}
 
-			{(phone || narrow) && props.placeModes}
+			{(phone || (narrow && !props.placeModesFirst)) && props.placeModes}
 
 			<span className="spacer" />
 
-			{!phone && !narrow && props.placeModes}
+			{!phone && !narrow && !props.placeModesFirst && props.placeModes}
 
 			{phone || narrow ? (
 				<>

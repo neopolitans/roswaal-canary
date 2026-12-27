@@ -11,6 +11,7 @@ import type {
 	SketchLine,
 	SketchPage,
 } from "../../../../core/sketches/sketch.js";
+import type { Dye, PencilPage } from "../viewport/pencil.js";
 
 /** A layer's lines: all but `gone` of them from `from` on, where `put` go. */
 interface LinesTold {
@@ -19,6 +20,15 @@ interface LinesTold {
 	put: readonly SketchLine[];
 }
 type LayerTold = Omit<SketchLayer, "lines"> & { lines: LinesTold | null };
+/** The line a hand is drawing: its joints as they are now, and what it is drawn on. */
+export interface LineUnderWay {
+	runs: readonly Float32Array[];
+	line: Dye;
+	paper: PencilPage["paper"];
+	air: boolean;
+	strong: number;
+}
+
 /** `layers` null: the page is as it was, all of it. */
 type PageTold = Omit<SketchPage, "layers"> & { layers: readonly LayerTold[] | null };
 
@@ -26,6 +36,8 @@ export interface SketchTold {
 	/** None of it is shown. */
 	hidden: boolean;
 	pages: readonly PageTold[];
+	/** With the pages, so that it goes from over them just as it is one of theirs. */
+	hand: LineUnderWay | null;
 }
 
 const NONE: readonly SketchLine[] = [];
@@ -45,10 +57,16 @@ function linesTold(was: readonly SketchLine[], now: readonly SketchLine[]): Line
 }
 
 /** What makes `was` into `now`; `was` null: all of it. */
-export function sketchTold(was: Sketch | null, now: Sketch, hidden: boolean): SketchTold {
+export function sketchTold(
+	was: Sketch | null,
+	now: Sketch,
+	hidden: boolean,
+	hand: LineUnderWay | null = null,
+): SketchTold {
 	const pages = new Map(was?.pages.map((page) => [page.id, page]));
 	return {
 		hidden,
+		hand,
 		pages: now.pages.map((page) => {
 			const old = pages.get(page.id);
 			if (old === page) return { ...page, layers: null };

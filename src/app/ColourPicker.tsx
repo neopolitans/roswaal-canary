@@ -128,6 +128,11 @@ export interface ColourPickerProps {
 	form?: "full" | "compact";
 	/** Drawn where it is written, not over the page. */
 	inline?: boolean;
+	/**
+	 * With `inline`: each colour is kept as it is come to, and there is no Done.
+	 * `onCommit` hears one each time the hand lets go.
+	 */
+	live?: boolean;
 	/** False where the 3D view is not to be seen, so there is nothing to take a colour from. */
 	dropper?: boolean;
 }
@@ -474,6 +479,7 @@ export function ColourPickerPanel({
 	swatches,
 	compact = false,
 	inline = false,
+	live = false,
 	dropper = true,
 	onState,
 	onDone,
@@ -767,29 +773,31 @@ export function ColourPickerPanel({
 				</button>
 			)}
 
-			<div className="cp-foot">
-				<span className={cx("cp-kept", note && "cp-kept--note")}>
-					{note && <Icon name="warning" size={12} />}
-					{note ||
-						(stores &&
-							page !== "values" &&
-							`Stores ${asBrick ? asBrick.n : keptText(rgb, keeps)}${
-								alpha !== undefined && alpha < 1 ? `, ${percent(alpha)}` : ""
-							}`)}
-					{!inline && !sameRgb(kept, was) && <small>Press outside to keep it</small>}
-				</span>
-				<button type="button" className="tb" onClick={onCancel}>
-					Cancel
-				</button>
-				<button
-					type="button"
-					className="tb primary"
-					title={inline ? undefined : "Done (Enter). A press outside keeps it too."}
-					onClick={onDone}
-				>
-					Done
-				</button>
-			</div>
+			{!live && (
+				<div className="cp-foot">
+					<span className={cx("cp-kept", note && "cp-kept--note")}>
+						{note && <Icon name="warning" size={12} />}
+						{note ||
+							(stores &&
+								page !== "values" &&
+								`Stores ${asBrick ? asBrick.n : keptText(rgb, keeps)}${
+									alpha !== undefined && alpha < 1 ? `, ${percent(alpha)}` : ""
+								}`)}
+						{!inline && !sameRgb(kept, was) && <small>Press outside to keep it</small>}
+					</span>
+					<button type="button" className="tb" onClick={onCancel}>
+						Cancel
+					</button>
+					<button
+						type="button"
+						className="tb primary"
+						title={inline ? undefined : "Done (Enter). A press outside keeps it too."}
+						onClick={onDone}
+					>
+						Done
+					</button>
+				</div>
+			)}
 			<span className="visually-hidden" role="status">
 				{say}
 			</span>
@@ -835,7 +843,7 @@ function keepTab(e: KeyboardEvent<HTMLElement>): void {
 /** The picker: over the page beside `anchor`, or, `inline`, here. Unmount it once either callback is heard. */
 export function ColourPicker(props: ColourPickerProps) {
 	const { value, onChange, onCommit, onCancel, anchor, keeps = "bytes", brick, opacity } = props;
-	const { form = "full", inline = false } = props;
+	const { form = "full", inline = false, live = false } = props;
 	const [state, setState] = useState(() => pickStateOf(value));
 	const [alpha, setAlpha] = useState(opacity);
 	const [dropping, setDropping] = useState(false);
@@ -879,6 +887,8 @@ export function ColourPicker(props: ColourPickerProps) {
 		[],
 	);
 	const done = () => door.commit(...picked(state));
+	const latest = useRef(() => picked(state));
+	latest.current = () => picked(state);
 	const cancel = useCallback(() => door.cancel(), [door]);
 	const show = (next: PickState, a = alpha) => {
 		setState(next);
@@ -941,12 +951,15 @@ export function ColourPicker(props: ColourPickerProps) {
 			onDrop={() => setDropping(true)}
 		/>
 	);
-	if (inline)
+	if (inline) {
+		// Kept once the hand is off it, and once what it pressed has been done.
+		const settles = () => live && setTimeout(() => calls.current.onCommit(...latest.current()));
 		return (
-			<div ref={panel} className="cp-inline">
+			<div ref={panel} className="cp-inline" onPointerUp={settles} onKeyUp={settles}>
 				{contents}
 			</div>
 		);
+	}
 	const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 	const dropped = (next?: PickState) => {
 		if (next) show(next);

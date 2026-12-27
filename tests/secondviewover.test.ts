@@ -76,6 +76,16 @@ describe("a sketch told to a second view", () => {
 		);
 	});
 
+	it("has the line under way with it, until that is one of its own", () => {
+		const hand = {
+			...{ runs: [new Float32Array([1, 2, 3])], paper: null, air: true, strong: 0.5 },
+			line: { kind: "ink", colour: "#ff0000", strong: 1 } as const,
+		};
+		const told = structuredClone(sketchTold(EMPTY_SKETCH, EMPTY_SKETCH, false, hand));
+		expect(told.hand).toEqual(hand);
+		expect(sketchTold(EMPTY_SKETCH, EMPTY_SKETCH, false).hand).toBeNull();
+	});
+
 	it("costs a line for a line, and is known for another's where it is", () => {
 		const many = Array.from({ length: 5000 }, line);
 		const layer = newLayer(many);

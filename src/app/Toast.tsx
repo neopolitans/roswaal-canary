@@ -19,6 +19,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { cx } from "./cx.js";
 import { Icon, type IconName } from "./icons.jsx";
+import { motionTime } from "./motion.js";
 
 export interface Toast {
 	/** What happened. `**name**` is drawn bold, as on the documentation pages. */
@@ -94,7 +95,10 @@ export function Toasts({ children }: { children?: ReactNode }) {
 		if (shown) seen.current = true;
 		if (shown || !toast || !seen.current) return;
 		seen.current = false;
-		const gone = window.setTimeout(() => setToast((now) => (now === toast ? null : now)), FADES);
+		const gone = window.setTimeout(
+			() => setToast((now) => (now === toast ? null : now)),
+			motionTime(FADES),
+		);
 		return () => window.clearTimeout(gone);
 	}, [shown, toast]);
 	const pressed = useRef({ x: 0, y: 0 });

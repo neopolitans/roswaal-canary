@@ -12,8 +12,7 @@ import { createPortal } from "react-dom";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { LAYER } from "../../../../app/layers.js";
-import { MOTION } from "../../../../app/motion.js";
-import { useComes } from "../../../../app/motionHooks.jsx";
+import { bloom, type Flower, leaving, wilt } from "../../../../app/motion.js";
 import { type Readout, SliderReadout } from "../../../../app/SliderField.jsx";
 import { fineWords, scrubStep, startScrub } from "../../../../app/scrub.js";
 import { type HandAsk, onHandAsk } from "./handAsks.js";
@@ -115,6 +114,7 @@ function ToolRing({
 		ring.current?.focus({ preventScroll: true });
 		const pick = (i: number) => {
 			const { parts, onClose } = latest.current;
+			chosen.current = i;
 			onClose();
 			parts[i]?.run();
 		};
@@ -170,8 +170,27 @@ function ToolRing({
 		};
 	}, [held, start]);
 
-	// Out of the pen, and back into it.
-	useComes(ring, "tool-ring", size ? { from: start, ms: MOTION.quick } : null);
+	// Its chips come out of the dot at the pen as it opens, all at once, and go back into it.
+	const chosen = useRef(-1);
+	useLayoutEffect(() => {
+		const el = ring.current;
+		if (!el || !size) return;
+		const flower: Flower = {
+			root: el,
+			petals: [...el.querySelectorAll<HTMLElement>(".tool-ring-part")],
+			middle: el.querySelector<HTMLElement>(".tool-ring-off")!,
+			words: [...el.querySelectorAll<HTMLElement>(".tool-ring-said > span")],
+			// The dot, and a little room about it.
+			fills: (MIDDLE / 2 + 2) / size.r0,
+		};
+		bloom(flower);
+		return () => {
+			const what = leaving(el);
+			queueMicrotask(() => {
+				if (!el.isConnected) wilt(what, flower, chosen.current);
+			});
+		};
+	}, [size]);
 
 	const r = size ? Math.ceil(size.r1) + 1 : 0;
 	// Over the thumb that holds the brush at the foot of the view.
@@ -216,6 +235,7 @@ function ToolRing({
 							aria-label={label}
 							style={path ? { clipPath: `path('${path}')` } : undefined}
 							onClick={() => {
+								chosen.current = i;
 								onClose();
 								run();
 							}}

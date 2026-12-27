@@ -40,6 +40,7 @@ import { RUNTIME_LABEL, RUNTIME_SUMMARY, RUNTIMES, type Runtime } from "../core/
 import { IS_CANARY } from "./channel.js";
 import type { WireStyle } from "./geometry.js";
 import { menuRowOf, treeRowOf } from "./menuRow.js";
+import { SPEEDS } from "./motion.js";
 import { DEFAULT_LAYOUT, type Layout, readLayout } from "./panels.js";
 
 /**
@@ -173,6 +174,8 @@ export interface Preferences {
 	menuRow: number | null;
 	/** Reduced UX Animations (motion.ts): on, off, or null for what the system asks for. */
 	lessMotion: boolean | null;
+	/** Animation speed, in per cent of what it is written as: one of `SPEEDS` (motion.ts). */
+	motionSpeed: number;
 	/** DataModel row height, in pixels: one of `TREE_ROWS` (menuRow.ts), or null for this screen's own. */
 	treeRow: number | null;
 	/**
@@ -589,6 +592,7 @@ export const DEFAULTS: Preferences = {
 	classGroups: "purpose",
 	menuRow: null,
 	lessMotion: null,
+	motionSpeed: 100,
 	treeRow: null,
 	wheel: "auto",
 	showKeys: "held",
@@ -775,6 +779,9 @@ export function readPreferences(): Preferences {
 			? (stored.classGroups as ClassGroups)
 			: DEFAULTS.classGroups,
 		menuRow: menuRowOf(stored.menuRow),
+		motionSpeed: SPEEDS.includes(stored.motionSpeed as number)
+			? (stored.motionSpeed as number)
+			: DEFAULTS.motionSpeed,
 		lessMotion: typeof stored.lessMotion === "boolean" ? stored.lessMotion : null,
 		treeRow: treeRowOf(stored.treeRow),
 		actionLabels: ACTION_LABEL_CHOICES.some((c) => c.value === stored.actionLabels)

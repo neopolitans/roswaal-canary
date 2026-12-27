@@ -136,6 +136,7 @@ export const CHROME_PREFERENCES: readonly (keyof Preferences)[] = [
 	"menuRow",
 	"treeRow",
 	"lessMotion",
+	"motionSpeed",
 ];
 
 export function applyChrome(prefs: Preferences): void {
@@ -164,7 +165,7 @@ export function applyChrome(prefs: Preferences): void {
 	keepRows(prefs.menuRow);
 	applyTreeRow(document.documentElement, prefs.treeRow);
 	// How tools and panels come and go: see motion.ts.
-	applyMotion(prefs.lessMotion);
+	applyMotion(prefs.lessMotion, prefs.motionSpeed);
 }
 
 /**

@@ -376,6 +376,7 @@ export function NextViewportBar({
 		touchScreen() || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0);
 	const { state, view, run, tile, chip, toolOut, picked, toolRow } = useViewTiles(props);
 	const dock = useRef<HTMLDivElement>(null);
+	const bar = useRef<HTMLDivElement>(null);
 	// A small window, or one with little room between its panels: the rest is in More.
 	const few = useBarRoom(dock, !coarse);
 	const small = little || few;
@@ -452,11 +453,13 @@ export function NextViewportBar({
 			{tabs}
 			{mode?.over}
 			<Moves
-				inside={dock}
-				of=".vp-bar .vp-tile, .vp-row > *"
+				inside={bar}
+				of=".vp-tile"
 				when={`${modeOf(state)} ${toolOut}`}
 				by={tileKnownAs}
+				onOne
 			/>
+			<Moves inside={dock} of=".vp-bar, .vp-row > *" when={`${modeOf(state)} ${toolOut}`} />
 			<div
 				className={cx(
 					"vp-dock vp-dock--next",
@@ -489,6 +492,7 @@ export function NextViewportBar({
 					)
 				)}
 				<div
+					ref={bar}
 					className="side-strip tool-group vp-bar vp-bar--next"
 					role="toolbar"
 					aria-label="Tools"

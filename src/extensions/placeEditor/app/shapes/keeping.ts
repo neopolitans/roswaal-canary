@@ -12,8 +12,10 @@
 
 import type { ShapeRead } from "../../../../app/api.js";
 import { holdsMemory } from "../../../../app/heldMemory.js";
+import { placeKeyIn } from "../../../../app/placeFile.js";
 import { onPlaceSteps, stepsMadeBy } from "../../../../app/placeHistory.js";
 import { onPlaceWritten } from "../../../../app/placeSave.js";
+import { lineOf } from "../../../../app/stepOrder.js";
 import { withinMost } from "../../../../core/flow/most.js";
 import { PIECE_MIDDLE, PIECE_STRIDE, PieceWriter } from "../../../../core/flow/pieces.js";
 import type { FlowShape } from "../../../../core/flow/recipe.js";
@@ -130,7 +132,9 @@ export function sculptureOf(place: string): Sculpture {
 	begin();
 	let own = open.get(place);
 	if (!own) {
-		own = new Sculpture((sculpture) => keep(place, sculpture));
+		const cut = place.lastIndexOf("|");
+		const line = lineOf(placeKeyIn(place.slice(0, cut), place.slice(cut + 1)));
+		own = new Sculpture((sculpture) => keep(place, sculpture), line);
 		open.set(place, own);
 	}
 	return own;

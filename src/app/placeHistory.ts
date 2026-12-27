@@ -24,7 +24,7 @@ import { PLACE } from "./actions/place.js";
 import type { PlaceInstanceChange } from "./api.js";
 import { holdsMemory } from "./heldMemory.js";
 import type { KeyPress } from "./keys.js";
-import { stepped, steppedAt, stepTime } from "./stepOrder.js";
+import { lineOf, stepped, steppedAt, stepTime, undoneSince } from "./stepOrder.js";
 
 /** One property put back as the file held it. */
 export interface PropertyStep {
@@ -134,8 +134,8 @@ export function setStepsBudget(chars: number): void {
 }
 
 /** `list` with `step` on top, the oldest let go past LIMIT or the budget. */
-function pushed(list: readonly PlaceStep[], step: PlaceStep): PlaceStep[] {
-	const all = [...list, stepped(step)].slice(-LIMIT);
+function pushed(list: readonly PlaceStep[], step: PlaceStep, at?: number): PlaceStep[] {
+	const all = [...list, stepped(step, at)].slice(-LIMIT);
 	let total = 0;
 	let from = all.length;
 	while (from > 0) {
@@ -202,19 +202,21 @@ export function taken(
 /**
  * The history after a step taken from `which` was written, at `stamp`: what
  * undoes it on the other stack. Without one, the other stack empties, since
- * what is under it no longer meets the place it expects.
+ * what is under it no longer meets the place it expects. `at`: when it was
+ * asked for, which may be a while before the place answered.
  */
 export function applied(
 	rest: PlaceHistory,
 	which: Direction,
 	inverse: PlaceStep | null,
 	stamp: string,
+	at?: number,
 ): PlaceHistory {
 	const other: Direction = which === "undo" ? "redo" : "undo";
 	const known = new Set(rest.known).add(stamp);
 	return {
 		...rest,
-		[other]: inverse ? pushed(rest[other], inverse) : [],
+		[other]: inverse ? pushed(rest[other], inverse, at) : [],
 		stamp,
 		known,
 	};
@@ -317,8 +319,28 @@ export function historyOf(project: string): PlaceHistory {
 }
 
 export function setHistory(project: string, h: PlaceHistory): void {
+	if (!histories.has(project)) lineOf(project).hold((work) => leaveRedo(project, work));
 	histories.set(project, h);
 	for (const heard of listeners) heard();
+}
+
+/** `h` for `project` after something new was done to the place, as it was asked for `at`, which leaves nothing to redo in its other histories. */
+export function setWorked(project: string, h: PlaceHistory, at?: number): void {
+	lineOf(project).work(at);
+	setHistory(project, h);
+}
+
+/** How many redos of a project are asked for and not yet answered: they were pressed before what is new now. */
+let redosWaiting: ((project: string) => number) | null = null;
+export function setRedosWaiting(count: typeof redosWaiting): void {
+	redosWaiting = count;
+}
+/** Something new was done, here or in another history of the place. */
+function leaveRedo(project: string, work: number): void {
+	const h = historyOf(project);
+	const waiting = redosWaiting?.(project) ?? 0;
+	const from = h.redo.length - Math.max(waiting, undoneSince(h.redo, work).length);
+	if (from > 0) setHistory(project, { ...h, redo: h.redo.slice(from) });
 }
 
 // -- the buttons: the viewport bar's Undo and Redo ------------------------------

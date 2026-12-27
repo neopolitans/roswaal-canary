@@ -35,12 +35,15 @@ import {
 	type PlaceStep,
 	recorded,
 	setHistory,
+	setRedosWaiting,
 	setStepsAhead,
+	setWorked,
 	stepsChanged,
 	taken,
 	undoSteps,
 } from "./placeHistory.js";
 import { joinVersions, newVersion, type StepVersions } from "./placeVersions.js";
+import { lineOf, stepped, stepTime } from "./stepOrder.js";
 
 /** Whether a step moves parts and Models whole: a drag, or one put back. */
 export function isMove(step: PlaceStep): boolean {
@@ -249,7 +252,16 @@ interface Slot {
 }
 
 type Job =
-	| { kind: "step"; which: Direction; takes: Slot; makes: Slot; shown: boolean; how: StepHow }
+	| {
+			kind: "step";
+			which: Direction;
+			takes: Slot;
+			makes: Slot;
+			shown: boolean;
+			how: StepHow;
+			/** When it was asked for: see stepOrder.ts. */
+			at: number;
+	  }
 	| {
 			kind: "change";
 			makes: Slot;
@@ -261,6 +273,8 @@ type Job =
 			/** On screen in the 3D view already: a drag. */
 			shown: boolean;
 			how: ChangeHow;
+			/** When it was asked for: see stepOrder.ts. */
+			at: number;
 			settle: (stamp: string) => void;
 			fail: (err: PlaceRefusal) => void;
 	  };
@@ -354,6 +368,11 @@ function shownNow(slot: Slot, sure: boolean): { back?: unknown } | null {
 	return slot.versions && predictor.step?.(slot.versions) ? {} : null;
 }
 
+setRedosWaiting(
+	(project) =>
+		queues.get(project)?.jobs.filter((job) => job.kind === "step" && job.which === "redo").length ??
+		0,
+);
 setStepsAhead((project) => {
 	const h = historyOf(project);
 	let undo = h.undo.length;
@@ -538,7 +557,7 @@ export function queueStep(project: string, which: Direction, how: StepHow): bool
 		notePlaceShown(which, performance.now() - from);
 	} else if (takes.move && takes.kept !== undefined && predictor)
 		makes.kept = predictor.back(takes.kept);
-	q.jobs.push({ kind: "step", which, takes, makes, shown, how });
+	q.jobs.push({ kind: "step", which, takes, makes, shown, how, at: stepTime() });
 	q.asked++;
 	stepsChanged();
 	if (shown && takes.step) how.shown?.(takes.step);
@@ -582,6 +601,7 @@ export function queueChange(project: string, how: ChangeHow): Promise<string> {
 			},
 			shown: drag,
 			how,
+			at: stepTime(),
 			settle,
 			fail,
 		});
@@ -629,7 +649,9 @@ function stepMade(project: string, q: Queue, inverse: PlaceStep | null, stamp: s
 	job.makes.step = inverse;
 	if (inverse && job.makes.kept !== undefined) keptBy.set(inverse, job.makes.kept);
 	if (inverse && job.makes.versions) versionsBy.set(inverse, job.makes.versions);
-	setHistory(project, applied(next.rest, job.which, inverse, stamp));
+	// Something new was done since it was asked for: that leaves nothing to redo.
+	const late = job.which === "undo" && lineOf(project).worked > job.at;
+	setHistory(project, applied(next.rest, job.which, late ? null : inverse, stamp, job.at));
 }
 
 async function pump(project: string): Promise<void> {
@@ -662,7 +684,8 @@ async function pump(project: string): Promise<void> {
 				const under = sent.joins ? historyOf(project).undo.at(-1) : undefined;
 				const first = under && versionsBy.get(under);
 				const record = sent.joins ? continued : recorded;
-				setHistory(project, record(historyOf(project), sent.step, sent.stamp));
+				setWorked(project, record(historyOf(project), sent.step, sent.stamp), job.at);
+				if (sent.step && historyOf(project).undo.at(-1) === sent.step) stepped(sent.step, job.at);
 				const top = sent.step && historyOf(project).undo.at(-1);
 				if (top && made) {
 					if (top !== under) versionsBy.set(top, made);

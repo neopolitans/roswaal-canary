@@ -11,7 +11,7 @@
  * browser's storage for the next time it is: see `keeping.ts`.
  */
 
-import { stepped, steppedAt } from "../../../../app/stepOrder.js";
+import { StepLine, stepped, steppedAt, undoneSince } from "../../../../app/stepOrder.js";
 import { met } from "../../../../core/flow/along.js";
 import {
 	type FlowShape,
@@ -105,7 +105,15 @@ export class Sculpture {
 	private back: Kept[] = [];
 	private on: Kept[] = [];
 
-	constructor(private readonly keep: (sculpture: Sculpture) => void = () => undefined) {}
+	constructor(
+		private readonly keep: (sculpture: Sculpture) => void = () => undefined,
+		/** The steps of the place it is of, among which its own are. */
+		private readonly line = new StepLine(),
+	) {
+		line.hold((work) => {
+			this.on = undoneSince(this.on, work);
+		});
+	}
 
 	private now(): Kept {
 		const { shapes, from, opened, pick, at } = this;
@@ -176,7 +184,7 @@ export class Sculpture {
 		this.opened = this.opened.filter((own) => !same.has(own));
 		this.pick = picked ? this.shapes.indexOf(picked) : -1;
 		this.pickParts(partsIn(this.picked, this.at));
-		this.commit();
+		this.commit(false);
 	}
 
 	/** Every Model that a step here has taken up, whichever is the last. */
@@ -232,8 +240,11 @@ export class Sculpture {
 		else this.choose(-1);
 	}
 
-	/** What has changed since the last step, as a step. Answers whether anything had. */
-	commit(): boolean {
+	/**
+	 * What has changed since the last step, as a step. Answers whether anything
+	 * had. `work`: something new is made by it, and not only taken up or put away.
+	 */
+	commit(work = true): boolean {
 		const { last } = this;
 		if (last.shapes !== this.shapes) this.settling?.();
 		this.last = this.now();
@@ -241,6 +252,7 @@ export class Sculpture {
 		this.back.push(stepped(last));
 		if (this.back.length > STEPS) this.back.shift();
 		this.on = [];
+		if (work) this.line.work();
 		this.keep(this);
 		return true;
 	}
@@ -290,7 +302,7 @@ export class Sculpture {
 			this.made.push({ ...this.lot(), id, undone: false, inFile: false });
 		this.hold({ ...this.last, shapes: [], from: [], opened: [] });
 		this.choose(-1);
-		this.commit();
+		this.commit(false);
 		this.emptied.set(this.shapes, id ?? "");
 	}
 	/** Each time it was emptied so, by the shapes there were then: none, and no two the same none. */
@@ -381,7 +393,7 @@ export class Sculpture {
 			this.carry = lots.every(({ carry }) => carry);
 		}
 		const steps = this.back.length + this.on.length > 0;
-		if (steps) this.commit();
+		if (steps) this.commit(false);
 		const [shapes, from, opened] = [[...this.shapes], [...this.from], [...this.opened]];
 		for (const lot of lots) {
 			this.has(lot);
@@ -392,7 +404,7 @@ export class Sculpture {
 		}
 		if (!steps) return this.open(shapes, this.pick, from, opened);
 		this.hold({ ...this.last, shapes, from, opened });
-		this.commit();
+		this.commit(false);
 	}
 }
 

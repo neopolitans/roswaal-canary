@@ -677,6 +677,10 @@ interface Going extends Track {
 	was?: Was;
 	/** One by itself, that grows where it stands. */
 	grows?: boolean;
+	/** It keeps still, and is uncovered. */
+	keep?: boolean;
+	/** It stands in a column, whose others it pushes. */
+	column?: boolean;
 	key: string;
 }
 
@@ -734,17 +738,47 @@ function surfacesMove(
 		const side = were.get(keys[0])?.edge ?? (first ? edge(first) : "bottom");
 		stack(column, side).forEach((track, i) => {
 			const { key } = column[i];
-			tracks.push({ ...track, key, el: now.get(key)?.el ?? were.get(key)!.el, was: were.get(key) });
+			tracks.push({
+				...track,
+				key,
+				el: now.get(key)?.el ?? were.get(key)!.el,
+				was: were.get(key),
+				column: true,
+			});
 		});
 	}
+	setOff(tracks);
+}
+
+/**
+ * Sends each to its place, as far as none of them comes to lie over another or
+ * over what stands. One that would, on its way, is not seen to go: it opens
+ * where it is now, or is there at once.
+ */
+function setOff(tracks: readonly Going[]): void {
 	const going = tracks.filter(({ from, to, grows }) => grows || farthest(from, to) >= STILL);
-	const may = settled(
+	const others = standing(
+		tracks.map(({ el }) => el),
 		going,
-		standing(
-			tracks.map(({ el }) => el),
-			going,
-		),
 	);
+	const may = settled(going, others);
+	for (const one of going) {
+		if (may.has(one) || one.is !== "moved") continue;
+		const { from, to } = one;
+		const across = Math.abs(to.left - from.left) >= Math.abs(to.top - from.top);
+		const edge: Edge = across
+			? to.left > from.left
+				? "right"
+				: "left"
+			: to.top > from.top
+				? "bottom"
+				: "top";
+		// From the side it was going to: what it went round is on the other.
+		const opens: Going = { ...one, is: "new", from: shutAt(to, edge), was: undefined, keep: true };
+		const all = [...may, opens];
+		const stay = going.filter((it) => it !== one && !may.has(it) && it.is !== "gone");
+		if (settled(all, [...others, ...stay.map(({ to }) => to)]).size === all.length) may.add(opens);
+	}
 
 	const back = [...may].filter(
 		({ is, was }) => is === "gone" && was && putBack(was, sizeOf(was.box)),
@@ -762,14 +796,13 @@ function surfacesMove(
 	// All that is read is read before the first of them moves, which would have it worked out anew each time.
 	const looks = new Map([...may].map(({ el }) => [el, { own: ownOf(el), round: roundOf(el) }]));
 	const pushes = [...may].some(
-		({ from, to, was, el }) =>
-			(was?.stacked || (stacked !== undefined && el.matches(stacked))) &&
-			Math.abs(from.bottom - from.top - (to.bottom - to.top)) > STILL,
+		({ from, to, column }) =>
+			column && Math.abs(from.bottom - from.top - (to.bottom - to.top)) > STILL,
 	);
 	for (const one of may) {
-		const { el, from, to, is, was, key } = one;
+		const { el, from, to, is, was, key, keep, column } = one;
 		const { own, round } = looks.get(el)!;
-		const along = pushes && (was?.stacked || (stacked !== undefined && el.matches(stacked)));
+		const along = pushes && column;
 		if (is === "gone") {
 			if (!el.isConnected) continue;
 			start(el, framesOf(one, was!.box, { round, along }), play, {
@@ -790,14 +823,31 @@ function surfacesMove(
 			continue;
 		}
 		// Folding, it is as tall as it was until its lower edge has come up, and what was in it is seen till then.
-		const tall = was ? from.bottom - from.top - (to.bottom - to.top) : 0;
-		const undo = tall > STILL && was?.stacked ? standTall(el, was, tall) : undefined;
+		const tall = column && was ? from.bottom - from.top - (to.bottom - to.top) : 0;
+		const undo = was && tall > STILL ? standTall(el, was, tall) : undefined;
 		const natural = undo ? { ...to, bottom: to.bottom + tall } : to;
-		start(el, framesOf(one, natural, { own, round, along }), play, {
+		start(el, framesOf(one, natural, { own, keep, round, along }), play, {
 			track: { from, to, is },
+			keep,
 			undo,
 		});
 	}
+}
+
+/**
+ * For one who sets places and knows them all already: `el` was seen at `from`
+ * and is now at `to`, boxes of the page. As `before`, with nothing read twice.
+ */
+export function travel(moves: readonly { el: HTMLElement; from: Box; to: Box }[]): void {
+	// One that is on its way goes on from where it is seen.
+	const all = moves.map(({ el, from, to }) => ({
+		el,
+		from: runs.get(el)?.track ? seenBox(el) : from,
+		to,
+	}));
+	for (const { el } of all) stop(el);
+	if (still()) return;
+	setOff(all.map((one) => ({ ...one, is: "moved" as const, key: knownAs(one.el) })));
 }
 
 const farthest = (a: Box, b: Box): number =>

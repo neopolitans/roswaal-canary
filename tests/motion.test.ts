@@ -23,6 +23,7 @@ import {
 	pressUp,
 	SPEEDS,
 	settleMotion,
+	travel,
 	whenLetGo,
 } from "../src/app/motion.js";
 import { DEFAULTS } from "../src/app/preferences.js";
@@ -370,6 +371,21 @@ describe("several that change place", () => {
 		expect(size.isConnected).toBe(false);
 		expect(width.now?.frames[0]).toMatchObject({ opacity: 0 });
 		expect(width.now?.frames[0].transform).not.toContain("translate");
+	});
+
+	it("open where they go when the way there is not free: from beside a panel to the edge it left", () => {
+		const at = (left: number) => ({ left, top: 200, right: left + 52, bottom: 500 });
+		const one = new Fake("side", { left: 10, top: 200, width: 52, height: 300 });
+		page.append(one);
+		travel([{ el: el(one), from: at(280), to: at(10) }]);
+		expect(one.now?.frames[0].transform).toBe("translate(270px, 0px)");
+		settleMotion();
+		// A panel that stands between: it is seen neither over it nor under it.
+		surfaces = [new Fake("Project", { left: 80, top: 58, width: 180, height: 500 })];
+		travel([{ el: el(one), from: at(280), to: at(10) }]);
+		expect(one.now?.frames[0].transform).toBe("none");
+		expect(shown(one, one.now!.frames[0])).toMatchObject({ left: 10, right: 10 });
+		expect(shown(one, one.now!.frames[1])).toMatchObject({ left: 10, right: 62 });
 	});
 
 	it("read the page once before and once after, however many they are", () => {

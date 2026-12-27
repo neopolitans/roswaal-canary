@@ -51,7 +51,7 @@ import { cx } from "./cx.js";
 import { Icon } from "./icons.jsx";
 import { Menu } from "./Menu.jsx";
 import type { MenuEntry, MenuSection } from "./menuModel.js";
-import type { From } from "./motion.js";
+import { type Edge, SURFACES } from "./motion.js";
 import { Moves } from "./motionHooks.jsx";
 import { usePhone } from "./Popout.jsx";
 import {
@@ -465,10 +465,11 @@ export function Workspace({
 			<WorkspaceControls.Provider value={controls}>
 				<Moves
 					inside={surface}
-					of=".dock:not(.drawer) > .card, .float-layer > .card"
+					of={SURFACES}
 					when={placed}
+					stacked=".dock > .card"
 					edge={edgeOf}
-					whole
+					keeps=".card-body"
 				/>
 				<div
 					className={cx(
@@ -1136,14 +1137,10 @@ function useContentHeights(column: RefObject<HTMLDivElement | null>, heads: Pane
  * card sharing the column is no taller than what it shows either: what it
  * does not need goes to the others (`useContentHeights`).
  */
-/** Where a card comes from: the side its column is on, or its own middle for a window. */
-function edgeOf(card: HTMLElement): From {
-	const { classList } = card.parentElement ?? card;
-	const side = (["left", "right", "bottom"] as const).find((one) => classList.contains(one));
-	if (side) return side;
-	const { left, top, width, height } = card.getBoundingClientRect();
-	return { x: left + width / 2, y: top + height / 2 };
-}
+/** Where a column of cards comes from: the side it is on. */
+const edgeOf = (card: HTMLElement): Edge =>
+	(["left", "right"] as const).find((one) => card.parentElement?.classList.contains(one)) ??
+	"bottom";
 
 function DockCards({
 	side,

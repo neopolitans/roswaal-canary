@@ -274,8 +274,11 @@ function SideBar({ at, sizes, children }: { at: Hand; sizes?: boolean; children:
 	const bar = useRef<HTMLDivElement>(null);
 	useComes(bar, `side-${at}`, { from: at });
 	return (
-		<div ref={bar} className={cx("vp-side", sizes && "vp-side--sizes", `vp-side--${at}`)}>
-			<div className="vp-side-box">{children}</div>
+		<div className={cx("vp-side", sizes && "vp-side--sizes", `vp-side--${at}`)}>
+			{/* What takes a press is 10 more at each side than what is seen (`--reach`). */}
+			<div ref={bar} className="vp-side-box" data-name={`side-${at}`} data-surface="10">
+				{children}
+			</div>
 		</div>
 	);
 }

@@ -8,21 +8,27 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	applyMotion,
-	away,
 	before,
+	bloomFrames,
 	COME,
 	come,
+	framesOf,
 	GO,
 	go,
 	inMotion,
 	leaving,
 	MOTION,
+	motionTime,
 	pressDown,
 	pressUp,
+	SPEEDS,
 	settleMotion,
+	travel,
+	whenLetGo,
 } from "../src/app/motion.js";
 import { DEFAULTS } from "../src/app/preferences.js";
 import { settingsIn } from "../src/app/settingsList.js";
+import { MIDDLE, ringSize } from "../src/extensions/placeEditor/app/shapes/ringPlace.js";
 
 const css = readFileSync(new URL("../src/app/theme.css", import.meta.url), "utf8").replace(
 	/\r\n/g,
@@ -41,6 +47,13 @@ let layouts = 0;
 let dirty = false;
 class Fake {
 	style: Record<string, string> = {};
+	private styled() {
+		Object.defineProperty(this.style, "setProperty", {
+			value: (name: string, to: string) => {
+				this.style[name] = to;
+			},
+		});
+	}
 	dataset: Record<string, string> = {};
 	classes = new Set<string>();
 	classList = {
@@ -50,14 +63,17 @@ class Fake {
 	children: Fake[] = [];
 	parentElement: Fake | null = null;
 	played: Played[] = [];
-	look = { transform: "none", opacity: "1" };
+	look = { transform: "none", opacity: "1", visibility: "visible", borderTopLeftRadius: "8px" };
 	root = false;
 	inert = false;
+	/** How far of its way it is said to be. */
+	share = 0.5;
 	constructor(
 		readonly name: string,
-		public box = { left: 0, top: 0, width: 40, height: 40 },
+		public size = { left: 0, top: 0, width: 40, height: 40 },
 	) {
 		this.dataset.name = name;
+		this.styled();
 	}
 	get firstElementChild(): Fake | null {
 		return this.children[0] ?? null;
@@ -77,10 +93,14 @@ class Fake {
 		this.parentElement = null;
 	}
 	cloneNode(): Fake {
-		return new Fake(`like ${this.name}`, this.box);
+		return new Fake(`like ${this.name}`, this.size);
 	}
 	setAttribute(): void {}
-	removeAttribute(): void {}
+	removeAttribute(name: string): void {
+		if (name !== "style") return;
+		this.style = {};
+		this.styled();
+	}
 	getAttribute(): null {
 		return null;
 	}
@@ -96,7 +116,11 @@ class Fake {
 	getBoundingClientRect() {
 		if (dirty) layouts++;
 		dirty = false;
-		return this.box;
+		const { left, top, width, height } = this.size;
+		return { left, top, right: left + width, bottom: top + height };
+	}
+	matches(of: string): boolean {
+		return of === "stacked" && this.dataset.stacked !== undefined;
 	}
 	animate(frames: Keyframe[], { duration }: { duration: number }) {
 		const one: Played & Record<string, unknown> = {
@@ -104,6 +128,7 @@ class Fake {
 			duration,
 			state: "running",
 			onfinish: null,
+			effect: { getComputedTiming: () => ({ progress: this.share }) },
 			pause: () => (one.state = "paused"),
 			play: () => (one.state = "running"),
 			cancel: () => (one.state = "over"),
@@ -129,15 +154,23 @@ const tool = (name: string, left: number) => {
 	return one;
 };
 const place = (one: Fake, left: number) => {
-	one.box = { ...one.box, left };
+	one.size = { ...one.size, left };
 	dirty = true;
 };
 
 let page: Fake;
+/** All that stands over the canvas, as `SURFACES` would find it. */
+let surfaces: Fake[] = [];
 let bar: Fake;
 beforeEach(() => {
 	vi.stubGlobal("getComputedStyle", (one: Fake) => one.look);
-	vi.stubGlobal("document", { documentElement: { dataset: {} } });
+	surfaces = [];
+	vi.stubGlobal("document", {
+		documentElement: { dataset: {} },
+		timeline: { currentTime: 0 },
+		querySelectorAll: () => surfaces,
+		addEventListener: () => undefined,
+	});
 	page = new Fake("page");
 	page.root = true;
 	bar = new Fake("bar");
@@ -150,36 +183,78 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
+/** What of a thing is shown in a frame: its box, moved and cut as the frame has it. */
+const shown = (one: Fake, { transform, clipPath }: Keyframe) => {
+	const { left, top, width, height } = one.size;
+	const [x = 0, y = 0] = [...String(transform ?? "").matchAll(/(-?[\d.]+)px/g)].map((m) =>
+		Number(m[1]),
+	);
+	const [t = 0, r = 0, b = 0, l = 0] = [...String(clipPath ?? "").matchAll(/(-?[\d.]+)px/g)].map(
+		(m) => Math.max(0, Number(m[1])),
+	);
+	return {
+		left: left + x + l,
+		top: top + y + t,
+		right: left + width + x - r,
+		bottom: top + height + y - b,
+	};
+};
+
 describe("a thing that comes and goes", () => {
-	it("slides out of its edge by all of its size, or a little way as one of many", () => {
-		const box = { left: 0, top: 100, width: 60, height: 300 };
-		expect(away(box, "left")).toBe("translate(-74px, 0px)");
-		expect(away(box, "bottom")).toBe("translate(0px, 314px)");
-		expect(away(box, "bottom", true)).toBe("translate(0px, 14px)");
-	});
-
-	it("grows from a point, which stays where it is", () => {
-		const box = { left: 100, top: 100, width: 200, height: 200 };
-		// The pen is 100 to the left of the middle: at 0.7 of its size, 30 of that are made up.
-		expect(away(box, { x: 100, y: 200 })).toBe("translate(-30px, 0px) scale(0.7)");
-	});
-
-	it("comes in its own place, quick, and is over in time", () => {
-		const one = tool("Draw", 0);
+	const side = () => {
+		const one = new Fake("side", { left: 280, top: 200, width: 52, height: 300 });
 		bar.append(one);
+		return one;
+	};
+
+	it("slides in from an edge that is free, quick, to its own place", () => {
+		const one = side();
 		come(el(one), { from: "left" });
 		expect(one.now?.duration).toBe(MOTION.usual);
-		expect(one.now?.frames.at(-1)).toEqual({ transform: "none", opacity: 1 });
+		expect(shown(one, one.now!.frames[0]).right).toBeLessThan(280);
+		expect(shown(one, one.now!.frames[1])).toEqual({
+			left: 280,
+			top: 200,
+			right: 332,
+			bottom: 500,
+		});
 		one.over();
 		expect(inMotion()).toBe(false);
 	});
 
+	it("opens in its own place beside a panel, and goes neither under it nor over it", () => {
+		surfaces = [new Fake("DataModel", { left: 10, top: 58, width: 260, height: 500 })];
+		const one = side();
+		come(el(one), { from: "left" });
+		expect(one.now?.frames[0].transform).toBe("none");
+		expect(shown(one, one.now!.frames[0])).toMatchObject({ left: 280, right: 280 });
+	});
+
+	it("is there at once where there is no clean way for it", () => {
+		// Something it lies over at neither end, but would on the way.
+		surfaces = [new Fake("notice", { left: 285, top: 20, width: 40, height: 60 })];
+		const one = side();
+		come(el(one), { from: "top" });
+		expect(one.now?.frames[0].transform).toBe("none");
+		surfaces = [];
+		settleMotion();
+		pressDown(1, null);
+		come(el(one), { from: "left" });
+		expect(inMotion()).toBe(false);
+	});
+
+	it("grows solid from its first frame where it lies over the rest by nature", () => {
+		const one = side();
+		come(el(one), { from: { x: 0, y: 0 }, over: true });
+		expect(one.now?.frames[0].transform).toMatch(/scale\(0\.5\)$/);
+		expect(JSON.stringify(one.now?.frames)).not.toContain("opacity");
+	});
+
 	it("leaves out of every layout, and out of the page when it has gone", () => {
-		const one = tool("Draw", 0);
-		bar.append(one);
+		const one = side();
 		const what = leaving(el(one));
 		one.remove();
-		go(what, { from: "left" }, "draw");
+		go(what, { from: "left" }, "side");
 		expect(one.isConnected).toBe(true);
 		expect(bar.children).toEqual([]);
 		expect(one.style).toMatchObject({ position: "fixed" });
@@ -189,9 +264,8 @@ describe("a thing that comes and goes", () => {
 	});
 
 	it("takes no press from its first frame on, and nor does what is in it", () => {
-		const one = tool("Notice", 0);
+		const one = side();
 		one.append(new Fake("Open"));
-		bar.append(one);
 		const what = leaving(el(one));
 		one.remove();
 		go(what, { from: "bottom" });
@@ -206,76 +280,143 @@ describe("a thing that comes and goes", () => {
 	});
 
 	it("turns round from where it is seen", () => {
-		const one = tool("Draw", 0);
-		bar.append(one);
+		surfaces = [new Fake("DataModel", { left: 10, top: 58, width: 260, height: 500 })];
+		const one = side();
 		const what = leaving(el(one));
 		one.remove();
-		go(what, { from: "left" }, "draw");
-		one.look = { transform: "matrix(1, 0, 0, 1, -20, 0)", opacity: "0.6" };
-		const again = tool("Draw", 0);
-		bar.append(again);
-		come(el(again), { from: "left" }, "draw");
+		go(what, { from: "left" }, "side");
+		const again = side();
+		come(el(again), { from: "left" }, "side");
 		expect(one.isConnected).toBe(false);
-		expect(again.now?.frames[0]).toEqual({
-			transform: "matrix(1, 0, 0, 1, -20, 0)",
-			opacity: 0.6,
-		});
+		// Half shut when it was asked for again.
+		expect(shown(again, again.now!.frames[0])).toMatchObject({ left: 280, right: 306 });
 	});
 });
 
 describe("several that change place", () => {
-	const change = () => {
-		const [undo, move, old] = [tool("Undo", 100), tool("Focus", 200), tool("Move", 0)];
-		for (const one of [old, undo, move]) bar.append(one);
-		bar.getBoundingClientRect();
-		const play = before(el(bar), ".vp-tile");
+	/** A column of panels, each the height given; with one missing, the rest move up. */
+	const column = (...heights: number[]) => {
+		let top = 58;
+		return heights.map((height, i) => {
+			const one = new Fake(`panel ${i}`, { left: 10, top, width: 260, height });
+			top += height + 8;
+			one.dataset.tool = "yes";
+			one.dataset.stacked = "yes";
+			bar.append(one);
+			return one;
+		});
+	};
+	const cards = { stacked: "stacked", edge: () => "left" as const, keeps: ".card-body" };
+	const to = (one: Fake, top: number, height: number) => {
+		one.size = { ...one.size, top, height };
+		dirty = true;
+	};
+
+	it("push: folding, the lower edge of one and the upper edge of the next keep their gap", () => {
+		const [first, next] = column(254, 290);
+		const play = before(el(bar), ".card", cards);
+		to(first, 58, 30);
+		to(next, 96, 290);
+		play();
+		// It stands as tall as it was, and what is under its edge is cut away.
+		expect(first.style.height).toBe("254px");
+		to(first, 58, 254);
+		for (const k of [0, 1]) {
+			const above = shown(first, first.now!.frames[k]);
+			const below = shown(next, next.now!.frames[k]);
+			expect(below.top - above.bottom).toBe(8);
+		}
+		first.over();
+		expect(first.style.height).toBeUndefined();
+	});
+
+	it("shut one that has gone between the others, all at the same pace", () => {
+		const [first, next] = column(254, 290);
+		const play = before(el(bar), ".card", cards);
+		first.remove();
+		to(next, 58, 290);
+		play();
+		expect(first.now?.duration).toBe(next.now?.duration);
+		first.size = { left: 10, top: 58, width: 260, height: 254 };
+		expect(shown(next, next.now!.frames[0]).top - shown(first, first.now!.frames[0]).bottom).toBe(
+			8,
+		);
+		first.over();
+		expect(page.children).toEqual([bar]);
+	});
+
+	it("on one surface go to their places, and the new come to be seen; nothing goes", () => {
+		const [undo, focus, old] = [tool("Undo", 100), tool("Focus", 200), tool("Move", 0)];
+		for (const one of [old, undo, focus]) bar.append(one);
+		const play = before(el(bar), ".vp-tile", { onOne: true });
 		old.remove();
 		place(undo, 60);
 		const fresh = tool("Draw", 0);
 		bar.append(fresh);
-		return { undo, move, old, fresh, play };
-	};
-
-	it("go from where they were; the new come and the old go; the still are left alone", () => {
-		const { undo, move, old, fresh, play } = change();
 		play();
 		expect(undo.now?.frames[0].transform).toBe("translate(40px, 0px)");
-		expect(move.played).toEqual([]);
-		expect(fresh.now?.frames[0]).toEqual({ transform: "translate(0px, 14px)", opacity: 0 });
-		expect(old.now?.frames.at(-1)?.opacity).toBe(0);
-		expect(bar.children).not.toContain(old);
+		expect(focus.played).toEqual([]);
+		expect(fresh.now?.frames).toEqual([{ opacity: 0 }, { opacity: 1 }]);
+		expect(old.isConnected).toBe(false);
+		expect(old.played).toEqual([]);
 	});
 
-	it("share one likeness of what they stood in, which goes with the last of them", () => {
-		const both = [tool("Move", 0), tool("Scale", 50)];
-		for (const one of both) bar.append(one);
-		const play = before(el(bar), ".vp-tile");
-		for (const one of both) one.remove();
+	it("take no other's place before it is gone: a new row stands where the old one was", () => {
+		const [size, width] = [tool("Size", 0), tool("Width", 50)];
+		bar.append(size);
+		const play = before(el(bar), ".vp-row > *");
+		size.remove();
+		bar.append(width);
 		play();
-		expect(page.children.length).toBe(2);
-		both[0].over();
-		expect(page.children.length).toBe(2);
-		both[1].over();
-		expect(page.children).toEqual([bar]);
+		expect(size.isConnected).toBe(false);
+		expect(width.now?.frames[0]).toMatchObject({ opacity: 0 });
+		expect(width.now?.frames[0].transform).not.toContain("translate");
+	});
+
+	it("open where they go when the way there is not free: from beside a panel to the edge it left", () => {
+		const at = (left: number) => ({ left, top: 200, right: left + 52, bottom: 500 });
+		const one = new Fake("side", { left: 10, top: 200, width: 52, height: 300 });
+		page.append(one);
+		travel([{ el: el(one), from: at(280), to: at(10) }]);
+		expect(one.now?.frames[0].transform).toBe("translate(270px, 0px)");
+		settleMotion();
+		// A panel that stands between: it is seen neither over it nor under it.
+		surfaces = [new Fake("Project", { left: 80, top: 58, width: 180, height: 500 })];
+		travel([{ el: el(one), from: at(280), to: at(10) }]);
+		expect(one.now?.frames[0].transform).toBe("none");
+		expect(shown(one, one.now!.frames[0])).toMatchObject({ left: 10, right: 10 });
+		expect(shown(one, one.now!.frames[1])).toMatchObject({ left: 10, right: 62 });
 	});
 
 	it("read the page once before and once after, however many they are", () => {
+		const all = column(254, 290, 100);
+		bar.getBoundingClientRect();
 		layouts = 0;
-		const { play } = change();
-		const first = layouts;
-		expect(first).toBeLessThanOrEqual(1);
+		const play = before(el(bar), ".card", cards);
+		expect(layouts).toBeLessThanOrEqual(1);
+		layouts = 0;
+		to(all[0], 58, 30);
+		to(all[1], 96, 290);
+		to(all[2], 394, 100);
 		play();
-		expect(layouts - first).toBe(1);
+		expect(layouts).toBe(1);
 	});
 
 	it("are in their places at once while a pen is down, or with less motion asked for", () => {
-		const down = change();
+		const change = () => {
+			const one = tool("Undo", 0);
+			bar.append(one);
+			const play = before(el(bar), ".vp-tile");
+			place(one, 90);
+			play();
+			one.remove();
+		};
 		pressDown(1, null);
-		down.play();
+		change();
 		expect(inMotion()).toBe(false);
 		pressUp(1);
 		applyMotion(true);
-		change().play();
+		change();
 		expect(inMotion()).toBe(false);
 	});
 });
@@ -286,8 +427,8 @@ describe("a press while something moves", () => {
 		const [one, other] = [tool("Draw", 0), tool("Edit", 50)];
 		bar.append(one);
 		bar.append(other);
-		come(el(one), { from: "left" });
-		come(el(other), { from: "left" });
+		come(el(one), { from: "top" });
+		come(el(other), { from: "top" });
 		pressDown(1, el(one));
 		expect(one.now?.state).toBe("paused");
 		expect(other.now).toBeUndefined();
@@ -315,13 +456,13 @@ describe("Reduced UX Animations", () => {
 		expect([said(null), said(false), said(true)]).toEqual(["full", "full", "reduced"]);
 	});
 
-	it("lets what comes fade in for a moment, and moves nothing", () => {
+	it("moves nothing", () => {
 		applyMotion(true);
 		const one = tool("Draw", 0);
 		bar.append(one);
 		come(el(one), { from: "left" });
-		expect(one.now?.duration).toBeLessThanOrEqual(80);
-		expect(JSON.stringify(one.now?.frames)).not.toContain("transform");
+		expect(inMotion()).toBe(false);
+		expect(motionTime(200)).toBe(0);
 	});
 
 	it("is found by the search", () => {
@@ -343,6 +484,84 @@ describe("Reduced UX Animations", () => {
 				for (const [, rule] of block.matchAll(/(?:^|\n)\t([^\t}][^{]*)\{/g))
 					expect(rule, file).toMatch(/^:root:not\(\[data-motion="full"\]\)/);
 		}
+	});
+});
+
+describe("Animation speed", () => {
+	it("is 10% to 200% in tens, and as it is written to begin with", () => {
+		expect(SPEEDS).toEqual(Array.from({ length: 20 }, (_, i) => (i + 1) * 10));
+		expect(DEFAULTS.motionSpeed).toBe(100);
+	});
+
+	it("is twice as fast at 200%, and ten times slower at 10%", () => {
+		const played = (percent: number) => {
+			applyMotion(false, percent);
+			const one = tool("Draw", 0);
+			bar.append(one);
+			come(el(one), { from: "left" });
+			const { playbackRate = 1 } = one.now as unknown as { playbackRate?: number };
+			settleMotion();
+			return [playbackRate, motionTime(180)];
+		};
+		expect(played(200)).toEqual([2, 90]);
+		expect(played(100)).toEqual([1, 180]);
+		expect(played(10)).toEqual([0.1, 1800]);
+	});
+
+	it("is shown once a drag of its slider is let go of", () => {
+		vi.useFakeTimers();
+		const shows = vi.fn();
+		whenLetGo(shows);
+		expect(shows).toHaveBeenCalledTimes(1);
+		pressDown(1, null);
+		whenLetGo(shows);
+		expect(shows).toHaveBeenCalledTimes(1);
+		pressUp(1);
+		vi.runAllTimers();
+		expect(shows).toHaveBeenCalledTimes(2);
+		vi.useRealTimers();
+	});
+});
+
+describe("the ring, which opens as a flower does", () => {
+	it("keeps its chips off the dot in the middle, and each in its own slice, at every moment", () => {
+		for (const words of [
+			{ width: 52, height: 40 },
+			{ width: 90, height: 60 },
+			{ width: 400, height: 90 },
+		]) {
+			const { r0 } = ringSize(words, 700);
+			const fills = (MIDDLE / 2 + 2) / r0;
+			const frames = bloomFrames(fills, "translate(-50%, -50%)");
+			const scale = (at: Keyframe) => Number(/scale\(([\d.]+)\)/.exec(String(at.transform))![1]);
+			const dot = frames.middle.map((at, i, all) => [
+				typeof at.offset === "number" ? at.offset : i === all.length - 1 ? 1 : 0,
+				scale(at),
+			]);
+			for (let i = 0; i <= 10; i++) {
+				const share = i / 10;
+				const petal = scale(frames.petal[0]) + (1 - scale(frames.petal[0])) * share;
+				const k = Math.max(
+					1,
+					dot.findIndex(([at]) => at >= share),
+				);
+				const [[a, from], [b, to]] = [dot[k - 1], dot[k]];
+				const middle = b === a ? to : from + ((to - from) * (share - a)) / (b - a);
+				expect((MIDDLE / 2) * middle, `${share}`).toBeLessThan(r0 * petal);
+			}
+			// All about the one middle: nothing of a chip goes sideways, into its neighbour's slice.
+			for (const at of frames.petal) expect(at.transform).toMatch(/^scale\([\d.]+\)$/);
+		}
+	});
+});
+
+describe("a frame", () => {
+	it("cuts an edge only where something is cut, and leaves the others their shadow", () => {
+		const natural = { left: 0, top: 0, right: 100, bottom: 200 };
+		const [first] = framesOf({ from: { ...natural, bottom: 50 }, to: natural }, natural, {
+			round: 8,
+		});
+		expect(first.clipPath).toBe("inset(-24px -24px 150px -24px round 8px)");
 	});
 });
 

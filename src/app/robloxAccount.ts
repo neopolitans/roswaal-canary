@@ -1,6 +1,6 @@
 /**
- * Sign in with Roblox as the editor knows it: Roswaal's own, not an
- * extension's, so whatever fetches from Roblox can use it (today, the Place
+ * Sign in with Roblox as the editor knows it: Roswaal's own, so
+ * whatever fetches from Roblox can use it (today, the Place
  * Editor's meshes and images). Asked of the host once, and kept current by
  * its `roblox` event, which App passes on here. Never a token: the host holds
  * those and the editor never sees one.
@@ -62,6 +62,9 @@ export async function refreshRobloxStatus(): Promise<void> {
 		set({ available: false, reason: errorMessage(err) });
 	}
 }
+
+/** Whether somebody is signed in, as far as the host has said. */
+export const robloxSignedIn = (): boolean => status.available && status.signedIn === true;
 
 export function useRobloxStatus(): RobloxStatus {
 	if (!asked) {

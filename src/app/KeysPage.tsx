@@ -1,17 +1,11 @@
 /**
- * Settings › Keys: what each action is on, and changing it; and, on its other
- * tab, which hand is on the keyboard, keys pressed one at a time, the layout
- * and the keys as a file. There only with a keyboard (`keyboardHere.ts`).
+ * What Settings › Controls › Keys has of its own: what each action is on, and
+ * changing it; which hand is on the keyboard, keys pressed one at a time, the
+ * layout, and the keys as a file. There only with a keyboard
+ * (`keyboardHere.ts`).
  */
 
-import {
-	type ReactNode,
-	useContext,
-	useEffect,
-	useRef,
-	useState,
-	useSyncExternalStore,
-} from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Action, Key, Where } from "./actions/action.js";
 import { type Bound, boundFile, boundNow, onBound, openedFile, setBound } from "./actions/bound.js";
 import { findActions } from "./actions/find.js";
@@ -25,8 +19,9 @@ import { Icon } from "./icons.jsx";
 import { isMac } from "./preferences.js";
 import { LAYOUTS, type LayoutId, layoutFound } from "./printed.js";
 import { useRowScreen } from "./rowNow.js";
-import { KEYS_PAGE, matches } from "./settingsList.js";
-import { Group, Row, rowOf, Search, Toggle } from "./settingsParts.jsx";
+import { noteChanged } from "./settingsChanged.js";
+import { Row, rowOf, Toggle } from "./settingsParts.jsx";
+import { WORDS } from "./settingWords.js";
 import { download } from "./zip.js";
 import "./keysPage.css";
 
@@ -58,57 +53,21 @@ const keysNow = (action: Action) => keysOf(action, isMac());
 const takenBy = (of: Action, key: Key): Action[] =>
 	ACTIONS.filter((one) => one !== of && meets(one, of) && keysNow(one).includes(key));
 
-export function KeysPage({ from, mark }: { from?: Where; mark?: string }) {
-	const { query, page } = useContext(Search);
-	const [tab, setTab] = useState<"actions" | "hands">(
-		// What Settings is opened at here is all under Hands.
-		mark && mark in KEYS_PAGE.drawn ? "hands" : "actions",
-	);
+/** What was just done, said under it. */
+const Said = ({ said }: { said: string }) => (
+	<p className="keys-status" role="status">
+		{said}
+	</p>
+);
+
+/** Every action's key, by the place it is in: `from` first. */
+export function EveryKey({ from = "place" }: { from?: Where }) {
 	const [said, setSaid] = useState("");
-	useBound();
-	// Found by the search of Settings by its name, or by what is on it.
-	if (
-		query &&
-		!page &&
-		!matches(query, "keys keyboard shortcuts hands left right one at a time layout")
-	)
-		return null;
 	return (
-		<section className="settings-section keys-page">
-			<header className="settings-page-head">
-				<h2>Keys</h2>
-			</header>
-			<div className="segmented keys-tabs" role="tablist" aria-label="Keys">
-				{(
-					[
-						["actions", "Actions"],
-						["hands", "Keyboard and hands"],
-					] as const
-				).map(([id, label]) => (
-					<button
-						key={id}
-						type="button"
-						role="tab"
-						aria-selected={tab === id}
-						className={cx(tab === id && "on")}
-						onClick={() => {
-							setTab(id);
-							setSaid("");
-						}}
-					>
-						{label}
-					</button>
-				))}
-			</div>
-			{tab === "actions" ? (
-				<Actions from={from ?? "place"} onSay={setSaid} />
-			) : (
-				<Hands onSay={setSaid} />
-			)}
-			<p className="keys-status" role="status">
-				{said}
-			</p>
-		</section>
+		<div className="keys-page">
+			<Actions from={from} onSay={setSaid} />
+			<Said said={said} />
+		</div>
 	);
 }
 
@@ -503,17 +462,80 @@ function Choice<T extends string>({
 	);
 }
 
-function Hands({ onSay }: { onSay: (text: string) => void }) {
-	const { hands, own, oneAtATime, layout } = useBound();
+/** Which hand is on the keyboard, and keys pressed one at a time. */
+export function KeysHands() {
+	const { hands, oneAtATime } = useBound();
+	const [said, setSaid] = useState("");
+	return (
+		<>
+			<Row {...rowOf("keysHands", WORDS.keysHands)}>
+				<Choice
+					of={[
+						["both", "Both"],
+						["left", "Left"],
+						["right", "Right"],
+					]}
+					value={hands}
+					onChange={(to) => {
+						setBound({ hands: to });
+						noteChanged("keysHands");
+						setSaid(to === "both" ? "Keys for both hands." : `Every key is under your ${to} hand.`);
+					}}
+				/>
+			</Row>
+			<Row {...rowOf("keysOneAtATime", WORDS.keysOneAtATime)}>
+				<Toggle
+					on={oneAtATime}
+					label={oneAtATime ? "On" : "Off"}
+					onChange={(on) => {
+						setBound({ oneAtATime: on });
+						noteChanged("keysOneAtATime");
+					}}
+				/>
+			</Row>
+			<Said said={said} />
+		</>
+	);
+}
+
+export function KeysLayout() {
+	const { layout } = useBound();
+	const found = layoutFound();
+	return (
+		<Row {...rowOf("keysLayout", WORDS.keysLayout)}>
+			<select
+				className="tb"
+				aria-label="Keyboard layout"
+				value={layout ?? ""}
+				onChange={(e) => {
+					setBound({ layout: e.target.value || null });
+					noteChanged("keysLayout");
+				}}
+			>
+				<option value="">Automatic{found ? `: ${LAYOUTS[found].name}` : ""}</option>
+				{(Object.keys(LAYOUTS) as LayoutId[]).map((id) => (
+					<option key={id} value={id}>
+						{LAYOUTS[id].name}
+					</option>
+				))}
+			</select>
+		</Row>
+	);
+}
+
+/** One's own keys as a file, and all of them put back. */
+export function KeysFile() {
+	const { own } = useBound();
+	const [said, setSaid] = useState("");
 	const file = useRef<HTMLInputElement>(null);
 	const changed = Object.keys(own).length;
-	const found = layoutFound();
 	const open = async (from: File) => {
 		const read = openedFile(await from.text(), (id) => actionOf(id) !== undefined);
-		if (!read) return onSay("That is not a file of keys. Nothing changed.");
+		if (!read) return setSaid("That is not a file of keys. Nothing changed.");
 		setBound({ hands: read.hands, own: read.own });
+		noteChanged("keysFile");
 		const n = Object.keys(read.own).length;
-		onSay(
+		setSaid(
 			`${n === 1 ? "1 key" : `${n} keys`} read.${
 				read.left > 0
 					? ` ${read.left} left out: this Roswaal has no such ${read.left === 1 ? "action" : "actions"}.`
@@ -523,89 +545,50 @@ function Hands({ onSay }: { onSay: (text: string) => void }) {
 	};
 	return (
 		<>
-			<Group title="Hands">
-				<Row {...rowOf("keysHands", KEYS_PAGE.drawn.keysHands)}>
-					<Choice
-						of={[
-							["both", "Both"],
-							["left", "Left"],
-							["right", "Right"],
-						]}
-						value={hands}
-						onChange={(to) => {
-							setBound({ hands: to });
-							onSay(to === "both" ? "Keys for both hands." : `Every key is under your ${to} hand.`);
+			<Row
+				{...rowOf("keysFile", WORDS.keysFile)}
+				label={changed === 0 ? "None changed" : `${changed} changed`}
+				words={[WORDS.keysFile.title, ...WORDS.keysFile.words]}
+			>
+				<div className="keys-files">
+					<button
+						type="button"
+						className="tb"
+						onClick={() =>
+							download(new Blob([boundFile()], { type: "application/json" }), "roswaal-keys.json")
+						}
+					>
+						Save…
+					</button>
+					<button type="button" className="tb" onClick={() => file.current?.click()}>
+						Open…
+					</button>
+					<button
+						type="button"
+						className="tb"
+						disabled={changed === 0}
+						onClick={() => {
+							setBound({ own: {} });
+							noteChanged("keysFile");
+							setSaid("Every key is as it was.");
+						}}
+					>
+						Reset all
+					</button>
+					<input
+						ref={file}
+						type="file"
+						accept=".json,application/json"
+						hidden
+						onChange={(e) => {
+							const from = e.target.files?.[0];
+							e.target.value = "";
+							if (from) void open(from);
 						}}
 					/>
-				</Row>
-				<Row {...rowOf("keysOneAtATime", KEYS_PAGE.drawn.keysOneAtATime)}>
-					<Toggle
-						on={oneAtATime}
-						label={oneAtATime ? "On" : "Off"}
-						onChange={(on) => setBound({ oneAtATime: on })}
-					/>
-				</Row>
-			</Group>
-			<Group title="Keyboard">
-				<Row {...rowOf("keysLayout", KEYS_PAGE.drawn.keysLayout)}>
-					<select
-						className="tb"
-						aria-label="Layout"
-						value={layout ?? ""}
-						onChange={(e) => setBound({ layout: e.target.value || null })}
-					>
-						<option value="">Automatic{found ? `: ${LAYOUTS[found].name}` : ""}</option>
-						{(Object.keys(LAYOUTS) as LayoutId[]).map((id) => (
-							<option key={id} value={id}>
-								{LAYOUTS[id].name}
-							</option>
-						))}
-					</select>
-				</Row>
-			</Group>
-			<Group title="Your keys">
-				<Row
-					{...rowOf("keysFile", KEYS_PAGE.drawn.keysFile)}
-					label={changed === 0 ? "None changed" : `${changed} changed`}
-				>
-					<div className="keys-files">
-						<button
-							type="button"
-							className="tb"
-							onClick={() =>
-								download(new Blob([boundFile()], { type: "application/json" }), "roswaal-keys.json")
-							}
-						>
-							Save…
-						</button>
-						<button type="button" className="tb" onClick={() => file.current?.click()}>
-							Open…
-						</button>
-						<button
-							type="button"
-							className="tb"
-							disabled={changed === 0}
-							onClick={() => {
-								setBound({ own: {} });
-								onSay("Every key is as it was.");
-							}}
-						>
-							Reset all
-						</button>
-						<input
-							ref={file}
-							type="file"
-							accept=".json,application/json"
-							hidden
-							onChange={(e) => {
-								const from = e.target.files?.[0];
-								e.target.value = "";
-								if (from) void open(from);
-							}}
-						/>
-					</div>
-				</Row>
-			</Group>
+				</div>
+			</Row>
+			<Said said={said} />
 		</>
 	);
 }

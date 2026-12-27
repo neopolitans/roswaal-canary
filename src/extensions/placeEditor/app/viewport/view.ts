@@ -289,7 +289,7 @@ export interface ViewRenderer {
 	 */
 	setTerrainFill?(fill: TerrainFill | null): void;
 	terrainFillChanged?(): void;
-	/** Whether the place's post effects are drawn: Settings › Graphics. */
+	/** Whether the place's post effects are drawn: Settings › Place Editor › Graphics. */
 	setPostEffects(on: boolean): void;
 	/** The quality level's render distance and sun shadows: see quality.ts. */
 	setQuality(quality: ViewQuality): void;

@@ -1,6 +1,6 @@
 /**
  * The touch controls where the user put them, and the arranging mode that
- * puts them there: opened by Settings › Editing places › Touch controls, over
+ * puts them there: opened by Settings › Controls › Mouse, Pen and Touch › Touch controls, over
  * the live view, in the New Layout. The sticks, and Up and Down as a pair,
  * are dragged, or picked and moved a step at a time by the arrows.
  *

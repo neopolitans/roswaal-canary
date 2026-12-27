@@ -109,7 +109,7 @@ export interface ProjectBarProps {
 	onNewProject: () => void;
 }
 
-/** The project's Live Sync, as Settings › Compiling has it. */
+/** The project's Live Sync, as Settings › This Project › Compiling has it. */
 export interface LiveSyncToggle {
 	on: boolean;
 	onChange: (on: boolean) => void;
@@ -117,7 +117,7 @@ export interface LiveSyncToggle {
 
 /**
  * Live Sync, under the compile modes in their menu, in the code editor only
- * (the author, 18 Dec 2026): the same setting as Settings › Compiling's.
+ * (the author, 18 Dec 2026): the same setting as Settings › This Project › Compiling's.
  */
 export function liveSyncSections(toggle: LiveSyncToggle | undefined): MenuSection[] {
 	if (!toggle) return [];
@@ -198,7 +198,7 @@ export function ProjectBar(props: ProjectBarProps) {
 		: scripting
 			? "Inspector — the selected node, or the graph's own settings"
 			: "Properties — the picked instance, or the place";
-	// The Project and Inspector buttons, where Settings › Column buttons says
+	// The Project and Inspector buttons, where Settings › Appearance › Layout and Size › Panel buttons says
 	// so. On a tablet the columns are drawers, and the Panels menu's Left and
 	// Right column slide them out as these would, so Hidden holds there too.
 	// A phone has its own at the ends of the bottom bar.

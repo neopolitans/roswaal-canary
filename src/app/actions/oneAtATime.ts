@@ -1,6 +1,6 @@
 /**
  * Shift, Ctrl and Alt pressed and let go, and then the key: for a hand, a
- * finger or a stick that presses one key at a time. Settings › Keys turns it
+ * finger or a stick that presses one key at a time. Settings › Controls › Keys turns it
  * on. Pressed again before the key, it is let go of.
  */
 

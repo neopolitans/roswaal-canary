@@ -471,7 +471,7 @@ export function ExportMenu({
 									{stale.length ? (
 										<>
 											<span className="segmented" role="group" aria-label="Before exporting">
-												{choice(true, compileFirst, setCompileFirst, "Build first")}
+												{choice(true, compileFirst, setCompileFirst, "Compile first")}
 												{choice(false, compileFirst, setCompileFirst, "Export as it is")}
 											</span>
 											<span className="export-menu-note">
@@ -645,7 +645,7 @@ export function ExportMenu({
 										onChange={setRemember}
 									/>
 									<span className="export-menu-note">
-										Kept in roswaal.json. Settings › Compiling › Exporting has them too.
+										Kept in roswaal.json. Settings › This Project › Exporting has them too.
 									</span>
 								</span>
 							</div>

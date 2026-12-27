@@ -1,4 +1,4 @@
-/** Settings › Graphics' memory bar: held at the page's foot, so it is seen to move as settings change. */
+/** Settings › Place Editor › Graphics' memory bar: held at the page's foot, so it is seen to move as settings change. */
 
 import { useContext } from "react";
 

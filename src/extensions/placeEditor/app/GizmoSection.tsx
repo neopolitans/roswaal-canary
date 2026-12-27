@@ -2,7 +2,7 @@
  * Gizmos: the Rendering panel's switches for what `visualGizmos.ts` draws
  * over the view -- Attachments, constraints, welds, and what is picked. A
  * group of its own, for the panel to mount; the view's alone, for the session.
- * And their colours and edges, which are Settings' own (Editing places).
+ * And their colours and edges, which are Settings' own (Place Editor › Gizmos).
  */
 
 import { useRef, useSyncExternalStore } from "react";

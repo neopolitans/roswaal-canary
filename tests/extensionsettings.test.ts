@@ -1,7 +1,7 @@
 /**
- * An extension's switch and settings, as this browser keeps them: one key per
- * extension, read through its declarations, with what `Preferences` held
- * before the extension existed carried over.
+ * The 3D view's settings, and whether places are shown in 3D, as this browser
+ * keeps them: under a key of their own, read through its declarations, with
+ * what `Preferences` held before there was one carried over.
  */
 
 import { describe, expect, it } from "vitest";
@@ -14,7 +14,6 @@ import {
 	writeExtension,
 } from "../src/app/extensionSettings.js";
 import { PREFERENCES_KEY } from "../src/app/preferences.js";
-import { parseVersion } from "../src/core/version.js";
 import { EXTENSIONS, PLACE_EDITOR } from "../src/extensions/index.js";
 import { GIZMO_CUSTOM_DEFAULT } from "../src/extensions/placeEditor/gizmoColours.js";
 
@@ -154,15 +153,14 @@ describe("an extension's settings", () => {
 });
 
 describe("every extension's manifest", () => {
-	it("has a unique id, a version of its own, and releases Roswaal shipped", () => {
+	it("has a unique id", () => {
 		const ids = EXTENSIONS.map((m) => m.id);
 		expect(new Set(ids).size).toBe(ids.length);
-		for (const manifest of EXTENSIONS) {
-			expect(manifest.version, manifest.id).toMatch(/^\d+\.\d+\.\d+$/);
-			expect(manifest.releases[0]?.version, manifest.id).toBe(manifest.version);
-			for (const release of manifest.releases)
-				expect(parseVersion(release.roswaal), release.roswaal).toBeDefined();
-		}
+	});
+
+	it("has rows for all it draws itself, each once", () => {
+		for (const { own, rows } of EXTENSIONS)
+			expect(rows.flatMap(({ ids }) => [...ids]).sort()).toEqual(Object.keys(own).sort());
 	});
 
 	it("declares each setting once, with a default it offers", () => {
@@ -171,10 +169,6 @@ describe("every extension's manifest", () => {
 			const keys = decls.map((d) => d.key);
 			expect(new Set(keys).size, manifest.id).toBe(keys.length);
 			for (const decl of decls) expect(validValue(decl, decl.default), decl.key).toBe(decl.default);
-			const pages = manifest.pages.map((p) => p.id);
-			expect(new Set(pages).size, manifest.id).toBe(pages.length);
-			for (const page of manifest.pages)
-				expect(Boolean(page.groups) || Boolean(page.component), page.id).toBe(true);
 		}
 	});
 });

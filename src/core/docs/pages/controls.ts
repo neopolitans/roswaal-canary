@@ -137,7 +137,7 @@ export function controlsPage(): DocPage {
 									],
 									[
 										"**Align**, **Copy**, **Cut**, **Duplicate**, **Delete**, **Paste**, along the bottom",
-										"What their shortcuts do, to the selection. Node Design's logic graph has the same bar. Icons or words: **Settings → Workspace → Action buttons**",
+										"What their shortcuts do, to the selection. Node Design's logic graph has the same bar. Icons or words: **Settings → Controls → Mouse, Pen and Touch → Action buttons**",
 									],
 									[
 										"**Preview** and **Logic**, in Node Design on a phone",
@@ -187,7 +187,7 @@ export function controlsPage(): DocPage {
 				head: ["Press", "What it does"],
 				rows: [
 					["`?`, or **Show Keys** in Roswaal's menu", "Shows them all the time, or as before"],
-					["**Settings → Workspace → Show Keys**", "Off, While held or Always, and which corner"],
+					["**Settings → Controls → Keys → Show Keys**", "Off, While held or Always, and which corner"],
 				],
 			},
 			{ t: "h", level: 2, text: "Aligning" },
@@ -271,7 +271,7 @@ export function controlsPage(): DocPage {
 				rows: [
 					[
 						"Scroll",
-						"Zoom towards the pointer, or pan on a Mac, iPad or Chromebook. **Settings → Canvas → Scrolling** changes it",
+						"Zoom towards the pointer, or pan on a Mac, iPad or Chromebook. **Settings → Controls → Mouse, Pen and Touch → Scrolling** changes it",
 					],
 					["Pinch{{, or `Ctrl` + scroll}}", "Zoom, towards the pointer"],
 					["Scroll sideways", "Pan"],

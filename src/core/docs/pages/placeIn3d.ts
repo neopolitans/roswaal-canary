@@ -1,12 +1,10 @@
 /**
- * The Place Editor's pages of the documentation: the extension that draws the
- * place in 3D. `buildSite` gathers them into a section of their own, which
- * the contents leave out while the extension is off.
+ * The Place Editor's pages of the documentation: what draws the
+ * place in 3D. `buildSite` gathers them into a section of their own.
  *
  * One page per task rather than one page of everything: what it is, moving
  * round and picking, editing, what it draws, and one page for each of its
- * three panels. Editing the DataModel is Roswaal's own, on *Editing a place*,
- * and works with the extension off.
+ * three panels. Editing the DataModel is on *Editing a place*.
  */
 
 import type { DocPage } from "../site.js";
@@ -17,14 +15,14 @@ export function placeIn3dPage(): DocPage {
 		slug: "place-in-3d",
 		narrow: true,
 		title: "The Place Editor",
-		summary: "Your place drawn in 3D, in a tab of its own: an extension you can turn off.",
+		summary: "Your place drawn in 3D, in a tab of its own.",
 		blocks: [
 			{
 				t: "p",
 				text:
-					"The **Place Editor** draws the place in 3D, in a tab of its own. It is an " +
-					"[extension](extensions), with its own version. Browsing and editing the place's " +
-					"instances, on [Editing a place](editing-a-place), works without it.",
+					"The **Place Editor** draws the place in 3D, in a tab of its own. " +
+					"Browsing and editing the place's instances is on " +
+					"[Editing a place](editing-a-place).",
 			},
 			{ t: "h", level: 2, text: "Opening the place" },
 			{
@@ -68,7 +66,7 @@ export function placeIn3dPage(): DocPage {
 			{
 				t: "note",
 				kind: "info",
-				text: "Capture is on by default. **Settings › Experimental › Capture** turns it off.",
+				text: "Capture is on by default. **Settings › Place Editor › Editing › Capture** turns it off.",
 			},
 			{
 				t: "p",
@@ -135,13 +133,12 @@ export function placeIn3dPage(): DocPage {
 				kind: "info",
 				text: "A larger size needs more GPU memory: if one fails, try a smaller. Video sizes other than the view's need the WebGPU renderer.",
 			},
-			{ t: "h", level: 2, text: "Turning it off" },
+			{ t: "h", level: 2, text: "Without the 3D" },
 			{
 				t: "p",
 				text:
-					"**Settings › Place Editor** turns it off to save memory. The place's tab then says so, " +
-					"and the DataModel tree and Properties still work. While it is off, this section " +
-					"leaves the docs' contents.",
+					"**Settings › Place Editor › Graphics › Show places in 3D**, turned off, saves memory. " +
+					"The place's tab then says so, and the DataModel tree and Properties still work.",
 			},
 		],
 	};
@@ -163,7 +160,7 @@ export function placeEditorMovingPage(): DocPage {
 					["Pick the part itself", "{{`Alt` + click, or }}hold a finger on it"],
 					[
 						"Pick one Model further in each time",
-						"{{`Alt` + click, or }}hold a finger on it, with **Settings › Editing places › Step into Models** on",
+						"{{`Alt` + click, or }}hold a finger on it, with **Settings › Place Editor › Editing › Step into Models** on",
 					],
 					[
 						"Add to what is picked, or take out",
@@ -198,7 +195,7 @@ export function placeEditorMovingPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"What is picked is outlined by a box that turns with it. **Settings › Editing places › " +
+					"What is picked is outlined by a box that turns with it. **Settings › Place Editor › Editing › " +
 					"Outline shape** keeps the box square to the world, or traces the edge of what is " +
 					"picked. Parts in front hide the outline unless **See outline through parts** is on, " +
 					"which shows it fainter there. " +
@@ -384,7 +381,7 @@ export function placeEditorMovingPage(): DocPage {
 					],
 					[
 						"Move the touch controls",
-						"**Settings › Editing places › Touch controls › Arrange…**: move the sticks and buttons, then Save. Upright and sideways are saved apart. On a phone held sideways, Up and Down alone move",
+						"**Settings › Controls › Mouse, Pen and Touch › Touch controls › Arrange…**: move the sticks and buttons, then Save. Upright and sideways are saved apart. On a phone held sideways, Up and Down alone move",
 					],
 					["Frame what is picked, or everything", "{{`F`, or `Home`}}"],
 					["Look along an axis", "Click its end on the axes, bottom right"],
@@ -394,8 +391,8 @@ export function placeEditorMovingPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"With **Settings › Canvas › Scrolling** on Automatic or Pan, two fingers move " +
-					"the camera, on a Windows laptop too. A mouse wheel's notch still zooms. **Settings › Canvas › Flip horizontal camera controls** and **Flip vertical camera controls** each turn it the other way.",
+					"With **Settings › Controls › Mouse, Pen and Touch › Scrolling** on Automatic or Pan, two fingers move " +
+					"the camera, on a Windows laptop too. A mouse wheel's notch still zooms. **Settings › Controls › Mouse, Pen and Touch › Flip horizontal camera controls** and **Flip vertical camera controls** each turn it the other way.",
 			},
 			{
 				t: "table",
@@ -421,7 +418,7 @@ export function placeEditorEditingPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"The editing tools need **Settings › Editing places › Enable Place Editing** on. " +
+					"The editing tools need **Settings › Place Editor › Editing › Enable Place Editing** on. " +
 					"Importing a place, or a Rojo project with one, asks whether to view it only or to " +
 					"view and edit it.",
 			},
@@ -486,8 +483,8 @@ export function placeEditorEditingPage(): DocPage {
 					"pivot, or to the world with **Global**. Each drag is one step to undo. A finger " +
 					"takes a handle from 22 pixels away. Handles that cannot drag are grey, and the " +
 					"view says why. A picked Folder moves, turns and scales the parts and models in it " +
-					"together, about their middle; it has no pivot to edit. **Settings › Editing places › " +
-					"Handle size** draws them larger or smaller. A Locked part stays put. While a " +
+					"together, about their middle; it has no pivot to edit. **Settings › Place Editor › Gizmos › " +
+					"Gizmo size** draws them larger or smaller. A Locked part stays put. While a " +
 					"handle is dragged, how far it has gone shows by the pointer, above a finger: " +
 					"`+12 X` studs, `+45° Z`, a part's change of size, or `×1.50` for a model scaled whole.",
 			},
@@ -502,7 +499,7 @@ export function placeEditorEditingPage(): DocPage {
 				t: "p",
 				text:
 					"**Gizmo colours** sets the colours of handles, outlines, axes, Attachments and copies " +
-					"not made yet. It is in **Settings › Editing places**, and in the Rendering panel under " +
+					"not made yet. It is in **Settings › Place Editor › Gizmos**, and in the Rendering panel under " +
 					"**Gizmos**. Changes show at once.",
 			},
 			{
@@ -555,7 +552,7 @@ export function placeEditorDrawingPage(): DocPage {
 					["Neon", "Glowing; the place's Bloom sets how much"],
 					[
 						"Glass",
-						"Glass hides see-through parts behind it. **Settings › Graphics › Glass hides " +
+						"Glass hides see-through parts behind it. **Settings › Place Editor › Graphics › Glass hides " +
 							"see-through parts** can let them show",
 					],
 					[
@@ -571,9 +568,12 @@ export function placeEditorDrawingPage(): DocPage {
 					["The sun and sky", "The sun casts shadows; Ambient lights where the sky cannot reach"],
 					[
 						"Clouds",
-						"Terrain's Clouds: Cover, Density and Color, lit by the sun. Still, unless **Settings › Experimental › Preview GlobalWind** is on, which drifts them with GlobalWind. A [CloudEffect](roswaal-objects) adds more, and its CloudLayers more layers of other types, each as see-through as its Transparency. Below Level 10, drawn smaller and lit more simply",
+						"Terrain's Clouds: Cover, Density and Color, lit by the sun. Still, unless **Settings › Place Editor › Graphics › Preview GlobalWind** is on, which drifts them with GlobalWind. A [CloudEffect](roswaal-objects) adds more, and its CloudLayers more layers of other types, each as see-through as its Transparency. Below Level 10, drawn smaller and lit more simply",
 					],
-					["ColorCorrection and Blur", "Drawn; **Settings › Graphics** can turn them off"],
+					[
+						"ColorCorrection and Blur",
+						"Drawn; **Settings › Place Editor › Graphics** can turn them off",
+					],
 					["ColorGrading", "TonemapperPreset Retro: the brighter, flatter look from before 2019"],
 					[
 						"Beams and ParticleEmitters",
@@ -600,7 +600,7 @@ export function placeEditorDrawingPage(): DocPage {
 				t: "p",
 				text:
 					"It draws with WebGPU, or WebGL2 where the browser has no WebGPU. **Settings › " +
-					"Graphics › Renderer** chooses.",
+					"Place Editor › Graphics › Renderer** chooses.",
 			},
 			{ t: "h", level: 2, text: "Devices" },
 			{
@@ -984,7 +984,7 @@ export function placeEditorPerformancePage(): DocPage {
 				text:
 					"**Roswaal Benchmark 5** draws seventeen test scenes that Roswaal makes for itself, the same on " +
 					"every device, and times each on the GPU and the CPU. With WebGPU the GPU is kept busy, two frames in " +
-					"flight, so a GPU that slows itself when lightly worked runs at full speed; WebGL2, which has no GPU timers, waits for each frame. Start it from Settings › Benchmark or " +
+					"flight, so a GPU that slows itself when lightly worked runs at full speed; WebGL2, which has no GPU timers, waits for each frame. Start it from Settings › Place Editor › Benchmark or " +
 					"the Profiler's Benchmark tab: **Current settings** runs the view as it is set, about 2 minutes; " +
 					"**Full sweep** runs every quality level at Native, then every render scale at the level the view was at, about 45 minutes. " +
 					"**Smoothness** draws the same scenes and movements paced by the display, as in use, with nothing on the GPU timed, and says the frames that reached the screen each second, the longest gap between two and the refreshes that showed no new frame: how smooth it looks, where the others say what it costs. The editor is hidden while it runs. " +

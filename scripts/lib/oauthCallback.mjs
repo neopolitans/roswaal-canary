@@ -27,7 +27,7 @@ export const CALLBACK_SCRIPT = `(() => {
 	const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
 	const channel = new BroadcastChannel(${JSON.stringify(SIGN_IN_CHANNEL)});
 	const late = setTimeout(() => {
-		say("No Roswaal tab was waiting for this sign-in. Start it again from Settings, Roblox account, in the tab where Roswaal is open.");
+		say("No Roswaal tab was waiting for this sign-in. Start it again from Settings, General, Roblox Account, in the tab where Roswaal is open.");
 		channel.close();
 	}, 20000);
 	channel.onmessage = (event) => {

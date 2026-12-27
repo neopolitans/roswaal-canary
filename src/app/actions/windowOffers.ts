@@ -32,7 +32,9 @@ export function windowOffers(
 				run: ({ text, setting }) =>
 					does.onSettings(
 						setting
-							? { tab: setting.tab, mark: setting.id || undefined }
+							? setting.id
+								? { mark: setting.id }
+								: { tab: setting.tab }
 							: text
 								? { look: text }
 								: undefined,

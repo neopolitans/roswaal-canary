@@ -1,6 +1,6 @@
 /**
- * Roswaal's extensions, as the editor knows them: parts of the tool that can
- * be turned off, each with its own version.
+ * What is kept apart from the rest of Roswaal, as the editor knows it: today
+ * the Place Editor, whose code is a chunk of its own.
  *
  * The one place the editor may import from `src/extensions/` (the server's are
  * `server.ts` and `daemon.ts`). A test holds that line, so an extension's
@@ -13,10 +13,8 @@ import { PLACE_EDITOR } from "./placeEditor/manifest.js";
 export type {
 	ColourSetProps,
 	ColourSwatch,
-	ExtensionAddition,
 	ExtensionManifest,
-	ExtensionPage,
-	ExtensionRelease,
+	ExtensionRows,
 	SettingChoice,
 	SettingDecl,
 	SettingGroup,
@@ -43,5 +41,5 @@ export {
 } from "./placeEditor/settings.js";
 export { reportShaders, SHADER_EVENT } from "./placeEditor/shaderEvent.js";
 
-/** Every extension, in the order Settings lists them. */
+/** All there are. */
 export const EXTENSIONS: readonly ExtensionManifest[] = [PLACE_EDITOR];

@@ -1,5 +1,5 @@
 /**
- * Settings › Workspace › Open a project on: what a project opens on, its
+ * Settings › General › Opening and Saving › Open projects in: what a project opens on, its
  * place or its graphs (`src/app/firstView.ts`), and how App applies it.
  */
 

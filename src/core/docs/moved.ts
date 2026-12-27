@@ -11,6 +11,8 @@ export const MOVED_PAGES: Readonly<Record<string, string>> = {
 	"places-and-rojo": "editing-a-place",
 	// Split the same day: compiling stayed, node maps went to Rojo projects.
 	"building-and-rojo": "compiling-for-roblox",
+	// There was one, the Place Editor, which is a part of Roswaal like any other.
+	extensions: "place-in-3d",
 };
 
 /** Where Roswaal Technical is published. */

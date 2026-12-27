@@ -1,7 +1,7 @@
 /**
  * A licence, exactly as Roswaal carries it.
  *
- * Settings › Licences and the Attributions page in the editor's docs both show
+ * Settings › About and the Attributions page in the editor's docs both show
  * licences through this, so a holder checking their notice sees the same thing
  * wherever they look: the text as it was published, read-only, with line
  * numbers to cite, where it was copied from and when, and its SHA-256 so the

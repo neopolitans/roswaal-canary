@@ -52,7 +52,7 @@ export function theInterfacePage(): DocPage {
 				kind: "info",
 				text:
 					"**The editor is drawn here in the Legacy Layout.** The New Layout is on by default; " +
-					"switch between them in **Settings › Workspace**.",
+					"switch between them in **Settings › Appearance › Layout and Size**.",
 			},
 			{
 				t: "tabs",

@@ -759,7 +759,7 @@ describe("edits leaving the session, for the file or a download", () => {
 		}
 	});
 
-	/** Settings › DataModel › Fast Export: whole, not compared. */
+	/** Settings › General › Opening and Saving › Save places faster: whole, not compared. */
 	it("are only held to being whole with Fast Export, and still refused when not", async () => {
 		// A release build's document that is not the place, saved with Fast Export: written as it is.
 		const { post, change, bytesNow } = await drifted(false);

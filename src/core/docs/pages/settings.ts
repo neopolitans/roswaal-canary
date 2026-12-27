@@ -32,54 +32,59 @@ export function settingsPage(): DocPage {
 			},
 			{
 				t: "table",
-				head: ["Page", "Kept in", "What is on it"],
+				head: ["Category", "Page", "What is on it"],
 				rows: [
 					[
-						"**Compiling**",
-						"`roswaal.json`",
-						"Folders, building, Live Sync, naming, indentation, Wally packages, Luau syntax and exporting",
-					],
-					["**Node packs**", "`roswaal.json`", "Folders to add nodes from"],
-					[
-						"**Roblox account**",
-						"This computer, or this browser on the website",
-						"Signing in, to load images and meshes from Roblox",
-					],
-					["**Canvas**", "This browser", "The grid, wires, node corners, and scrolling"],
-					["**Nodes**", "This browser", "Long names, class icons, and how new nodes start"],
-					[
-						"**Workspace**",
-						"This browser",
-						"The layout, saving, panels, menus, and what opens first",
+						"**General**",
+						"Opening and Saving",
+						"What opens first, and how soon and how carefully your work is saved",
 					],
 					[
-						"**Editing places**",
-						"This browser",
-						"How your place can be changed and saved, the outline and handles, and Touch controls on a touch screen",
+						"",
+						"Roblox Account",
+						"Signing in, to load images and meshes from Roblox, and what it downloaded",
 					],
-					["**Themes**", "This browser", "The colour scheme"],
-					["**Docs**", "This browser", "The docs' font and picture size"],
-					["**Experimental**", "This browser", "What is new, and still changing"],
+					["**Appearance**", "Themes", "The colour scheme"],
+					["", "Motion", "How tools and panels come and go"],
 					[
-						"**Place Editor**, under Extensions",
-						"This browser",
-						"Its version, its switch, what it adds and its release notes",
-					],
-					[
-						"**Graphics**, under Place Editor",
-						"This browser",
-						"How your place is drawn, and the shaders and downloads it keeps",
+						"",
+						"Layout and Size",
+						"The layout, row heights, class icons, and the docs' font and picture size",
 					],
 					[
-						"**Benchmark**, under Place Editor",
-						"This browser",
-						"How fast this device draws, two results compared, and the Graphics settings as a file",
+						"**Controls**",
+						"Keys",
+						"Show Keys, what each action is on, and any key you would rather have",
 					],
+					[
+						"",
+						"Mouse, Pen and Touch",
+						"Scrolling, the camera's way round, the colour picker, and the buttons on a phone or a tablet",
+					],
+					["**Graph Editor**", "", "The grid, wires, long names, and how new nodes start"],
+					[
+						"**Place Editor**",
+						"Editing",
+						"Whether your place can be changed, and how things are selected",
+					],
+					["", "Gizmos", "The handles' size and every colour drawn over a place"],
+					["", "Drawing", "Where Sculpt's and Sketch's tools are, and which hand draws"],
+					["", "Graphics", "How your place is drawn on this device"],
+					["", "Benchmark", "How fast this device draws, and two results compared"],
+					["**This Project**", "Compiling", "Folders, when to compile, and Live Sync"],
+					["", "Luau Style", "How Luau is written, and naming conventions"],
+					["", "Packages and Node Packs", "Where Wally packages go, and folders to add nodes from"],
+					["", "Exporting", "What the Export menu starts with"],
+					["**About**", "", "How Roswaal is made, and every licence in full"],
 				],
 			},
 			{
 				t: "p",
-				text: "**Search settings**, at the top of the list, finds a setting by its name or what it does. Esc clears it, and Esc again closes Settings. Node Design's Settings leaves out the project pages, and the docs' has only Themes and Docs.",
+				text: "**This Project** is `roswaal.json`. Everything else is kept in this browser, but for the sign-in to Roblox, which is on this computer with the daemon.",
+			},
+			{
+				t: "p",
+				text: "Press **Search settings** and every setting is listed, A to Z, with those you changed last at the top. Type to narrow it to a name, or to what a setting does. Esc clears it, and Esc again closes Settings. Node Design's Settings has no project or place pages, and the docs' has only Themes and The Docs.",
 			},
 
 			{ t: "h", level: 2, text: "Project settings" },
@@ -93,7 +98,7 @@ export function settingsPage(): DocPage {
 				rows: [
 					[
 						"`target`",
-						"Builds for",
+						"Compiles for",
 						`\`${defaults.target}\``,
 						"Where your Luau runs. New graphs start with this. `lune` is **experimental**, and leaves out Roblox's globals and nodes.",
 					],
@@ -107,19 +112,19 @@ export function settingsPage(): DocPage {
 						"`outDir`",
 						"Luau folder",
 						`\`${defaults.outDir}\``,
-						"Where built Luau is saved. Rojo syncs this folder.",
+						"Where compiled Luau is saved. Rojo syncs this folder.",
 					],
 					[
 						"`compileMode`",
-						"Build",
+						"Compile",
 						`\`${defaults.compileMode}\``,
-						"`hot`, **Dynamic** in Settings, builds as you edit. `manual` waits for you.",
+						"`hot`, **Dynamic** in Settings, compiles as you edit. `manual` waits for you.",
 					],
 					[
 						"`format`",
 						"Format with stylua",
 						`\`${defaults.format}\``,
-						"Formats built Luau, if stylua is installed.",
+						"Formats compiled Luau, if stylua is installed.",
 					],
 					[
 						"`comments`",
@@ -191,7 +196,7 @@ export function settingsPage(): DocPage {
 						"`export`",
 						"Exporting",
 						"unset",
-						"What the Export menu starts with: a zip or the place, building first, adding scripts to the place, and the place's file type.",
+						"What the Export menu starts with: a zip or the place, compiling first, adding scripts to the place, and the place's file type.",
 					],
 					[
 						"`nodePaths`",
@@ -221,11 +226,96 @@ export function settingsPage(): DocPage {
 				],
 			},
 
-			{ t: "h", level: 2, text: "Preferences" },
+			{ t: "h", level: 2, text: "General" },
 			{
-				t: "p",
-				text: "Kept in this browser. They do not follow you to another browser or device.",
+				t: "table",
+				head: ["Setting", "What it does"],
+				rows: [
+					["Start with the last project", "Off by default: Roswaal starts at your projects."],
+					[
+						"Open projects in",
+						"**Automatic**, the default, opens a project's graphs, or its place if it has none. **Place Editor** opens its place, if it has one. **Graph Editor** always opens its graphs.",
+					],
+					[
+						"Save graphs",
+						"How soon after an edit: **Immediately**, **After a moment**, the default, or after two or five seconds.",
+					],
+					[
+						"Save places faster",
+						"Off by default. On, saving skips the final check that the file matches what you see. Quicker on large places, but a mistake by Roswaal could go unnoticed.",
+					],
+					[
+						"Roblox account",
+						"Sign in to load images and meshes from Roblox. Signing out deletes what it downloaded.",
+					],
+					[
+						"Downloaded assets",
+						"How much was downloaded, and **Clear**. There while you are signed in.",
+					],
+				],
 			},
+			{ t: "h", level: 2, text: "Appearance" },
+			{
+				t: "table",
+				head: ["Setting", "What it does"],
+				rows: [
+					[
+						"Theme",
+						"The colour scheme. **Follow the system** changes with your device's light and dark.",
+					],
+					[
+						"Reduced UX Animations",
+						"Follows your system until you choose. On, tools and panels are in their place at once.",
+					],
+					[
+						"Animation speed",
+						"10% to 200%, and 100% by default: how fast tools and panels come and go.",
+					],
+					[
+						"Overshoot",
+						"1% to 16%, and 8% by default: how far past their place tools go before they click in.",
+					],
+					["New Layout", "On by default. Off brings back the Legacy Layout."],
+					[
+						"Variables panel",
+						"**Docked** beside the graph, the default, or in its own **Window**.",
+					],
+					[
+						"Panel buttons",
+						"Hidden by default. Shown, Project and Inspector have buttons in the top bar. The Panels menu has both either way.",
+					],
+					[
+						"Row height",
+						"How tall each entry is in every menu and list of actions, 20 to 64 pixels. Until set, it fits the window and what you use: at least 44 for a pen or a finger. A finger never has less.",
+					],
+					[
+						"DataModel row height",
+						"How tall each row is in DataModel, 24 to 48 pixels. Until set, 36 on a touch screen and 24 with a mouse.",
+					],
+					["Class icons", "**Filled**, the default, or **Outline**."],
+					[
+						"Class icons on nodes",
+						"Shown by default, on nodes that name a class, such as Get Service.",
+					],
+					[
+						"Class icons in class pickers",
+						"Hidden by default. Shown, each class's name has its icon beside it.",
+					],
+					[
+						"Sort classes",
+						"**By purpose**, the default, puts sounds together and interface together. **By family** sorts by the class each one comes from.",
+					],
+					[
+						"Font",
+						"**System**, the default, **Serif**, **Wide** or **Mono**, for the docs. Code keeps its own.",
+					],
+					[
+						"Picture size",
+						"How large the docs draw nodes and graphs, 50% to 300%. Drag a large picture to look around it.",
+					],
+				],
+			},
+			{ t: "h", level: 2, text: "Controls" },
 			{ t: "h", level: 3, text: "Keys" },
 			{
 				t: "p",
@@ -238,7 +328,12 @@ export function settingsPage(): DocPage {
 				head: ["Setting", "What it does"],
 				rows: [
 					[
-						"Actions",
+						"Show Keys",
+						"The keys and gestures that work now, over the graph or the place. **While held**, the default, shows them as you hold a key. **Always** shows them all the time. `?` turns it on and off. See [Controls](controls).",
+					],
+					["Corner", "Which side Show Keys is on: **Left**, the default, or **Right**."],
+					[
+						"Every Key",
 						"Press an action's key to change it. **By its key** shows what a key does. A key already used says what for, and **Use it here** takes it from there.",
 					],
 					[
@@ -250,13 +345,49 @@ export function settingsPage(): DocPage {
 						"Off by default. On, press Shift, Ctrl or Alt and let go, then the key.",
 					],
 					[
-						"Layout",
+						"Keyboard layout",
 						"Your keyboard's, so keys are shown as it has them printed. Found by itself until you choose.",
 					],
 					["Your keys", "**Save** them as a file, **Open** one, or **Reset all**."],
 				],
 			},
-			{ t: "h", level: 3, text: "Canvas" },
+			{ t: "h", level: 3, text: "Mouse, Pen and Touch" },
+			{
+				t: "table",
+				head: ["Setting", "What it does"],
+				rows: [
+					[
+						"Scrolling",
+						"**Automatic**, the default, pans on a Mac, iPad or Chromebook and zooms elsewhere. **Pan** zooms with a pinch, or Ctrl or ⌘ held. **Zoom** pans when you scroll sideways.",
+					],
+					[
+						"Flip horizontal camera controls",
+						"Off by default. On, swiping sideways on a trackpad turns the 3D view's camera the other way.",
+					],
+					[
+						"Flip vertical camera controls",
+						"Off by default. On, swiping up or down tilts it the other way.",
+					],
+					[
+						"Colour wheel",
+						"**Disc**, the default, **Ring + triangle** or **Square + sliders**. The colour picker's own menu has it too.",
+					],
+					[
+						"Pencil",
+						"How a Pencil drags in the colour picker. **Light is fine**, the default, moves slowly while you press lightly. **Always fine** always does, and **Direct** never.",
+					],
+					[
+						"Touch controls",
+						"On a touch screen, **Arrange…** moves the sticks and buttons to suit your thumbs. Upright and sideways are kept apart.",
+					],
+					[
+						"Action buttons",
+						"**Icons**, the default, or **Text**, on a phone or a tablet. Hold an icon to see its name.",
+					],
+					["Action row", "**Separate** buttons, the default, or **Unified**, all in one bar."],
+				],
+			},
+			{ t: "h", level: 2, text: "Graph Editor" },
 			{
 				t: "table",
 				head: ["Setting", "What it does"],
@@ -282,35 +413,12 @@ export function settingsPage(): DocPage {
 						"Rounded, the default, or square. Getters and reroutes keep their own shape.",
 					],
 					[
-						"Scrolling",
-						"**Automatic**, the default, pans on a Mac, iPad or Chromebook and zooms elsewhere. **Pan** zooms with a pinch, or Ctrl or ⌘ held. **Zoom** pans when you scroll sideways.",
-					],
-					[
-						"Flip horizontal camera controls",
-						"Off by default. On, swiping sideways on a trackpad turns the 3D view's camera the other way.",
-					],
-					[
-						"Flip vertical camera controls",
-						"Off by default. On, swiping up or down tilts it the other way.",
-					],
-				],
-			},
-			{ t: "h", level: 3, text: "Nodes" },
-			{
-				t: "table",
-				head: ["Setting", "What it does"],
-				rows: [
-					[
 						"Long names",
 						"**Shorten**, the default, cuts a long name short, with all of it in the tooltip. **Widen** makes the node wide enough.",
 					],
 					[
-						"Class icons › On nodes",
-						"Shown by default, on nodes that name a class, such as Get Service.",
-					],
-					[
-						"Class icons › In class pickers",
-						"Hidden by default. Shown, each class's name has its icon beside it.",
+						"Shorten function tabs",
+						"**None**, the default, keeps both names, as in `ƒ hide (Occupancy)`. **Function name** and **Script name** keep one. The tooltip has both.",
 					],
 					[
 						"New nodes › Logic",
@@ -323,59 +431,13 @@ export function settingsPage(): DocPage {
 					],
 				],
 			},
-			{ t: "h", level: 3, text: "Workspace" },
 			{
-				t: "table",
-				head: ["Setting", "What it does"],
-				rows: [
-					["New Layout", "On by default. Off brings back the Legacy Layout."],
-					[
-						"Show Keys",
-						"The keys and gestures that work now, over the graph or the place. **While held**, the default, shows them as you hold a key. **Always** shows them all the time. `?` turns it on and off. See [Controls](controls).",
-					],
-					["Corner", "Which side Show Keys is on: **Left**, the default, or **Right**."],
-					[
-						"Save graphs",
-						"How soon after an edit: **Immediately**, **After a moment**, the default, or after two or five seconds.",
-					],
-					[
-						"Variables panel",
-						"**Docked** beside the graph, the default, or in its own **Window**.",
-					],
-					[
-						"Panel buttons",
-						"Hidden by default. Shown, Project and Inspector have buttons in the top bar. The Panels menu has both either way.",
-					],
-					[
-						"Shorten function tabs",
-						"**None**, the default, keeps both names, as in `ƒ hide (Occupancy)`. **Function name** and **Script name** keep one. The tooltip has both.",
-					],
-					[
-						"Row height",
-						"How tall each entry is in every menu and list of actions, 20 to 64 pixels. Until set, it fits the window and what you use: at least 44 for a pen or a finger. A finger never has less.",
-					],
-					[
-						"DataModel row height",
-						"How tall each row is in DataModel, 24 to 48 pixels. Until set, 36 on a touch screen and 24 with a mouse.",
-					],
-					[
-						"Action buttons",
-						"**Icons**, the default, or **Text**, on a phone or a tablet. Hold an icon to see its name.",
-					],
-					["Action row", "**Separate** buttons, the default, or **Unified**, all in one bar."],
-					["Class icons", "**Filled**, the default, or **Outline**."],
-					[
-						"Sort classes",
-						"**By purpose**, the default, puts sounds together and interface together. **By family** sorts by the class each one comes from.",
-					],
-					["Start with the last project", "Off by default: Roswaal starts at your projects."],
-					[
-						"Open projects in",
-						"**Automatic**, the default, opens a project's graphs, or its place if it has none. **Place Editor** opens its place, if it has one. **Graph Editor** always opens its graphs.",
-					],
-				],
+				t: "note",
+				kind: "info",
+				text: "**These change how a graph looks, never what it compiles to.** What a new node starts as is kept with the node.",
 			},
-			{ t: "h", level: 3, text: "Editing places" },
+			{ t: "h", level: 2, text: "Place Editor" },
+			{ t: "h", level: 3, text: "Editing" },
 			{
 				t: "table",
 				head: ["Setting", "What it does"],
@@ -393,8 +455,8 @@ export function settingsPage(): DocPage {
 						"Off by default. Undo brings back what you delete either way. Scripts linked to your project always ask.",
 					],
 					[
-						"Faster saving",
-						"Off by default. On, saving skips the final check that the file matches what you see. Quicker on large places, but a mistake by Roswaal could go unnoticed.",
+						"Step into Models",
+						"Off by default: a long press{{ or an Alt-click}} selects the part. On, each one goes one Model deeper.{{ `Ctrl` + `Alt` + click (`Cmd` + `Option` on a Mac) always adds the part.}}",
 					],
 					[
 						"Outline width",
@@ -409,16 +471,27 @@ export function settingsPage(): DocPage {
 						"Off by default. On, the outline shows behind other parts.",
 					],
 					[
-						"Step into Models",
-						"Off by default: a long press{{ or an Alt-click}} selects the part. On, each one goes one Model deeper.{{ `Ctrl` + `Alt` + click (`Cmd` + `Option` on a Mac) always adds the part.}}",
-					],
-					[
 						"Fit All includes Terrain",
 						"On by default: **Fit All**{{ (`Home`)}} frames the Terrain and its water with your parts. Off, your parts alone.",
 					],
 					[
-						"Handle size",
+						"Capture",
+						"On by default. Take pictures and videos of your place, from the 3D view's bar.",
+					],
+				],
+			},
+			{ t: "h", level: 3, text: "Gizmos" },
+			{
+				t: "table",
+				head: ["Setting", "What it does"],
+				rows: [
+					[
+						"Gizmo size",
 						"0.1× to 10×, and 1× by default, for Move, Rotate, Scale and Pivot. Larger handles are easier to grab.",
+					],
+					[
+						"Keep Pivot on after Select",
+						"Off by default: choosing Select turns **Edit Pivot** off. On, it carries on when you go back to Move or Rotate. Select never moves a pivot.",
 					],
 					[
 						"Gizmo colours",
@@ -432,13 +505,20 @@ export function settingsPage(): DocPage {
 						"Gizmo edges",
 						"The thin line round handles, outlines and other marks: **Dark**, the default, **Light** or **None**. On Light, white and pale marks keep a dark edge, and so does High contrast. A white held handle has one on **None** too.",
 					],
+				],
+			},
+			{ t: "h", level: 3, text: "Drawing" },
+			{
+				t: "table",
+				head: ["Setting", "What it does"],
+				rows: [
 					[
-						"Keep Pivot on after Select",
-						"Off by default: choosing Select turns **Edit Pivot** off. On, it carries on when you go back to Move or Rotate. Select never moves a pivot.",
+						"Sculpt and Sketch tools",
+						"**Automatic**, the default, puts them at the sides for a pen or a finger, and above the bar for a mouse. **At the sides** and **Above the bar** keep them there.",
 					],
 					[
-						"Touch controls",
-						"On a touch screen, **Arrange…** moves the sticks and buttons to suit your thumbs. Upright and sideways are kept apart.",
+						"Drawing hand",
+						"**Right**, the default, or **Left**. The brush and the colour are at its side, the sizes at the other.",
 					],
 				],
 			},
@@ -460,44 +540,67 @@ export function settingsPage(): DocPage {
 				head: ["Setting", "What it does"],
 				rows: [
 					[
-						"Show slower choices",
-						"Off by default. On, adds choices that ran slower on devices we tested: **Half** Sun shadow detail and **Full** Bloom detail. Each one says what it did. Yours may differ.",
-					],
-					[
-						"Renderer",
-						"**Automatic**, the default, uses **WebGPU** if your browser has it, or **WebGL2**. WebGPU is faster and draws more effects.",
-					],
-					[
 						"Quality",
 						"**Automatic**, the default, follows how fast your device draws, up to Level 21. It starts at 5 on a phone, 10 on a tablet, 15 on a laptop's built-in GPU, 6 on a computer with four threads or fewer, and 21 on others. **Level 1** to **21** set distance, shadows and effects together. **Level 22** to **25** add extra detail.",
-					],
-					[
-						"Frame rate limit",
-						"**VSync**, the default, matches your screen. **Steady** drops to an even slower rate if your device can't keep up. **24** to **240** set a limit. **Unlimited** has none, and uses the most power.",
 					],
 					[
 						"Render scale",
 						"**Native**, the default, uses every pixel your screen has. **Dynamic** lowers it when your device can't keep up, and is the default with 4 GB of memory or less and on Windows laptops with Arm processors. **50%** to **150%** fix it: lower is faster and softer.",
 					],
 					[
-						"Upscaling",
-						"Off by default. Sharpens the picture when Render scale is below Native: **When still**, once you stop moving, or **Always**. Needs WebGPU.",
+						"Frame rate limit",
+						"**VSync**, the default, matches your screen. **Steady** drops to an even slower rate if your device can't keep up. **24** to **240** set a limit. **Unlimited** has none, and uses the most power.",
 					],
 					[
-						"Lower resolution while moving",
-						"Off by default. On, fast moves are softer, and sharp again once you slow down. Keeps tablets cooler. Needs WebGPU.",
+						"Antialiasing",
+						"Smooths jagged edges. **FXAA** is fastest and softest, **SMAA** is sharper, and **MSAA** costs the most (4× only on WebGPU). **Still-frame TAA** smooths only once you stop moving. **Automatic**, the default, follows Quality: off below Level 10, FXAA to 12, then SMAA.",
 					],
 					[
 						"Dynamic optimization",
 						"Off by default. On, lights, sky light and bloom soften when your device can't keep up, and come back when there is room. Needs WebGPU.",
 					],
 					[
-						"Light detail",
-						"**Full**, the default, **Half** or **Quarter**, for PointLights, SpotLights and SurfaceLights. Lower helps where many lights overlap. Only used when Light grid is Off.",
+						"Lower resolution while moving",
+						"Off by default. On, fast moves are softer, and sharp again once you slow down. Keeps tablets cooler. Needs WebGPU.",
 					],
+					[
+						"Upscaling",
+						"Off by default. Sharpens the picture when Render scale is below Native: **When still**, once you stop moving, or **Always**. Needs WebGPU.",
+					],
+					[
+						"Post effects",
+						"On by default. Off leaves out the place's own ColorCorrection and Blur.",
+					],
+					["Glass hides see-through parts", "On by default. Off, they show through it."],
+					[
+						"Roswaal objects",
+						"On by default. Roswaal's own effects, such as SSREffect. Off, they show as Folders. See [Roswaal objects](roswaal-objects).",
+					],
+					[
+						"Sketchbook effect",
+						"On by default. Draws a place's SketchbookEffect. Needs Roswaal objects.",
+					],
+					[
+						"Preview GlobalWind",
+						"Off by default. Moves clouds and grass with Workspace.GlobalWind.",
+					],
+				],
+			},
+			{
+				t: "p",
+				text: "The rest are under **In Detail**, each group shut until you press it.",
+			},
+			{
+				t: "table",
+				head: ["Setting", "What it does"],
+				rows: [
 					[
 						"Light grid",
 						"Works lights out in blocks of **4**, **8**, **16** or **32 studs**. Faster with many lights, and sharper with smaller blocks. **Off** is sharpest, and slowest. **Automatic**, the default, is 4 studs where the place's LightingStyle is Soft, on a touch screen, and with 4 GB of memory or less. It is Off elsewhere, and from Level 23.",
+					],
+					[
+						"Light detail",
+						"**Full**, the default, **Half** or **Quarter**, for PointLights, SpotLights and SurfaceLights. Lower helps where many lights overlap. Only used when Light grid is Off.",
 					],
 					[
 						"Ambient lighting",
@@ -516,28 +619,28 @@ export function settingsPage(): DocPage {
 						"**Full**, the default, is sharpest. **Half**, one of the slower choices, makes shadow edges a little softer. Needs WebGPU.",
 					],
 					[
+						"Sun shadow sharpness",
+						"**512** to **4,096**. Larger is sharper, and uses more memory: 4,096 uses about 192 MB. **Automatic**, the default, follows Quality: 512 to Level 9, 1,024 to 12, then 2,048, or 1,024 with 4 GB of memory or less.",
+					],
+					[
 						"Shadow map precision",
 						"**Half** uses half the memory for shadows, about 75 MB less. Shadows may shift slightly in very large places. **Automatic**, the default, is Half on a touch screen or with 4 GB of memory or less, and **Full** elsewhere. Changing it restarts the view.",
+					],
+					[
+						"Reflection accuracy",
+						"**Exact** follows the camera, and costs the most. A **32**, **64** or **128-stud grid** updates less often. **Automatic**, the default, is Exact on a computer and from Level 22, and 64 studs on a touch screen or with 4 GB of memory or less.",
 					],
 					[
 						"Bloom detail",
 						"For Neon's glow and BloomEffect. **Automatic**, the default, follows Quality. **Quarter** is a little softer than **Half**, and fastest. **Full** is one of the slower choices.",
 					],
 					[
-						"Sun shadow sharpness",
-						"**512** to **4,096**. Larger is sharper, and uses more memory: 4,096 uses about 192 MB. **Automatic**, the default, follows Quality: 512 to Level 9, 1,024 to 12, then 2,048, or 1,024 with 4 GB of memory or less.",
-					],
-					[
-						"Particle animation rate",
-						"How smoothly effects move while the camera is still: **Full**, **Half**, **Third** or **Quarter**. Lower keeps tablets cooler. **Automatic**, the default, is Half on a touch screen, and Full on a computer.",
-					],
-					[
 						"Particle detail",
 						"For particles and beams. **Full** is the default. **Half** is faster when smoke or sparks fill the screen, and **Automatic** uses it only then.",
 					],
 					[
-						"Reflection accuracy",
-						"**Exact** follows the camera, and costs the most. A **32**, **64** or **128-stud grid** updates less often. **Automatic**, the default, is Exact on a computer and from Level 22, and 64 studs on a touch screen or with 4 GB of memory or less.",
+						"Particle animation rate",
+						"How smoothly effects move while the camera is still: **Full**, **Half**, **Third** or **Quarter**. Lower keeps tablets cooler. **Automatic**, the default, is Half on a touch screen, and Full on a computer.",
 					],
 					[
 						"Texture detail",
@@ -548,76 +651,40 @@ export function settingsPage(): DocPage {
 						"**Automatic**, the default, uses a quarter of the memory for Decals and Textures on devices that support it, such as Apple's. **Off** never compresses them. Needs WebGPU. Changing it restarts the view.",
 					],
 					[
+						"Renderer",
+						"**Automatic**, the default, uses **WebGPU** if your browser has it, or **WebGL2**. WebGPU is faster and draws more effects.",
+					],
+					[
+						"Build every shader, Build shaders now",
+						"**Build now** builds every quality level's shaders, so changing level waits for none. **Build every shader** does it by itself after an update. It is on by default with a mouse. On older tablets it makes loading much longer. WebGPU only.",
+					],
+					[
 						"Depth path (test)",
 						"For testing. Leave on **Automatic**, which times both ways on your device and keeps the faster. Needs WebGPU.",
 					],
 					[
-						"Antialiasing",
-						"Smooths jagged edges. **FXAA** is fastest and softest, **SMAA** is sharper, and **MSAA** costs the most (4× only on WebGPU). **Still-frame TAA** smooths only once you stop moving. **Automatic**, the default, follows Quality: off below Level 10, FXAA to 12, then SMAA.",
-					],
-					["Glass hides see-through parts", "On by default. Off, they show through it."],
-					[
-						"Post effects",
-						"On by default. Off leaves out the place's own ColorCorrection and Blur.",
+						"Show slower choices",
+						"Off by default. On, adds choices that ran slower on devices we tested: **Half** Sun shadow detail and **Full** Bloom detail. Each one says what it did. Yours may differ.",
 					],
 					[
-						"Shaders",
-						"**Build now** builds every quality level's shaders, so changing level waits for none. **Build every shader** does it by itself after an update. It is on by default with a mouse. On older tablets it makes loading much longer. WebGPU only.",
+						"Open a settings file, Save as a file",
+						"These Graphics settings as a file, to keep or send, and from one: a test may ask for exact settings.",
 					],
 				],
 			},
-			{ t: "h", level: 3, text: "Themes and Docs" },
 			{
 				t: "table",
 				head: ["Setting", "What it does"],
 				rows: [
 					[
-						"Theme",
-						"The colour scheme. **Follow the system** changes with your device's light and dark.",
-					],
-					[
-						"Font",
-						"**System**, the default, **Serif**, **Wide** or **Mono**, for the docs. Code keeps its own.",
-					],
-					[
-						"Picture size",
-						"How large the docs draw nodes and graphs, 50% to 300%. Drag a large picture to look around it.",
+						"Show places in 3D",
+						"On by default. Off, the 3D view is not loaded, which saves memory. DataModel and Properties still work, and every setting is kept.",
 					],
 				],
 			},
-
-			{
-				t: "note",
-				kind: "info",
-				text: "**Canvas settings change how a graph looks, never what it builds.**",
-			},
-
-			{ t: "h", level: 2, text: "Experimental" },
 			{
 				t: "p",
-				text: "New, and still changing. Kept in this browser. A setting moves to its own page once it is settled.",
-			},
-			{
-				t: "table",
-				head: ["Setting", "What it does"],
-				rows: [
-					[
-						"Roswaal objects",
-						"On by default. Roswaal's own effects, such as SSREffect. Off, they show as Folders. See [Roswaal objects](roswaal-objects).",
-					],
-					[
-						"Sketchbook effect",
-						"On by default. Draws a place's SketchbookEffect. Needs Roswaal objects.",
-					],
-					[
-						"Capture",
-						"On by default. Take pictures and videos of your place, from the 3D view's bar.",
-					],
-					[
-						"Preview GlobalWind",
-						"Off by default. Moves clouds and grass with Workspace.GlobalWind.",
-					],
-				],
+				text: "**Experimental** beside a setting marks what is new, and still changing.",
 			},
 
 			{ t: "h", level: 2, text: "Themes" },
@@ -636,7 +703,7 @@ export function settingsPage(): DocPage {
 						t.name,
 						t.credit ?? "—",
 						t.licence
-							? `${t.licence.spdx}, in full under Settings → Licences`
+							? `${t.licence.spdx}, in full under Settings → About`
 							: "0BSD, with the repository",
 					]),
 			},

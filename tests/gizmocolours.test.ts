@@ -217,8 +217,8 @@ describe("Custom gizmo colours", () => {
 	});
 
 	it("are kept, checked and carried in a settings profile as the settings beside them", () => {
-		const decl = PLACE_EDITOR.placeEditing
-			?.flatMap((g) => g.settings)
+		const decl = PLACE_EDITOR.groups
+			.flatMap((g) => g.settings)
 			.find((d) => d.key === "gizmoCustom");
 		if (!decl) throw new Error("no gizmoCustom");
 		const { gizmoCustom } = gizmoRecoloured({}, 0, [9, 9, 9]);

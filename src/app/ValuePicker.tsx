@@ -93,7 +93,7 @@ export interface ValuePickerProps {
 	subOf?: (value: string) => string | undefined;
 	/**
 	 * The values are classes and types: each with an icon has it beside it, and
-	 * the classes are grouped as Settings › Group classes says.
+	 * the classes are grouped as Settings › Appearance › Layout and Size › Sort classes says.
 	 */
 	classes?: boolean;
 	/**

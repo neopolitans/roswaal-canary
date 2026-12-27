@@ -1,11 +1,11 @@
-/** Settings › Editing places: where Sculpt's and Sketch's tools stand, and which hand draws. The bars' own ⋯ has the same two. */
+/** Settings › Place Editor › Drawing: where Sculpt's and Sketch's tools stand, and which hand draws. The bars' own ⋯ has the same two. */
 
 import { cx } from "../../../app/cx.js";
 import { useNextLayout } from "../../../app/nextLayout.js";
+import { noteChanged } from "../../../app/settingsChanged.js";
 import { Row } from "../../../app/settingsParts.jsx";
 import { HANDS, TOOLS_AT, useHand, useToolsAt } from "../app/shapes/modeForm.js";
 import { DRAWING } from "./ownWords.js";
-import { TouchControlsRow } from "./TouchControls.jsx";
 
 function Ways<T extends string>({
 	label,
@@ -36,7 +36,14 @@ function Ways<T extends string>({
 	);
 }
 
-function DrawingToolsRows() {
+const noted =
+	<T,>(id: string, set: (to: T) => void) =>
+	(to: T) => {
+		set(to);
+		noteChanged(id);
+	};
+
+export function DrawingRows() {
 	const [at, setAt] = useToolsAt();
 	const [hand, setHand] = useHand();
 	if (!useNextLayout()) return null;
@@ -48,7 +55,12 @@ function DrawingToolsRows() {
 				help={DRAWING.drawingTools.help}
 				words={DRAWING.drawingTools.words}
 			>
-				<Ways label={DRAWING.drawingTools.title} ways={TOOLS_AT} now={at} set={setAt} />
+				<Ways
+					label={DRAWING.drawingTools.title}
+					ways={TOOLS_AT}
+					now={at}
+					set={noted("drawingTools", setAt)}
+				/>
 			</Row>
 			<Row
 				label={DRAWING.drawingHand.title}
@@ -56,18 +68,13 @@ function DrawingToolsRows() {
 				help={DRAWING.drawingHand.help}
 				words={DRAWING.drawingHand.words}
 			>
-				<Ways label={DRAWING.drawingHand.title} ways={HANDS} now={hand} set={setHand} />
+				<Ways
+					label={DRAWING.drawingHand.title}
+					ways={HANDS}
+					now={hand}
+					set={noted("drawingHand", setHand)}
+				/>
 			</Row>
-		</>
-	);
-}
-
-/** What the page has of the place editor's own, besides what is declared. */
-export function PlaceEditingRows({ onClose }: { onClose: () => void }) {
-	return (
-		<>
-			<DrawingToolsRows />
-			<TouchControlsRow onClose={onClose} />
 		</>
 	);
 }

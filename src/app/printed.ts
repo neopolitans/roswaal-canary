@@ -1,7 +1,7 @@
 /**
  * What is printed on this keyboard's keys, for the keys that are shown: found
  * where the browser says, or by what each types as it is pressed, or as it was
- * chosen in Settings › Keys.
+ * chosen in Settings › Controls › Keys.
  */
 
 import { boundNow, onBound } from "./actions/bound.js";

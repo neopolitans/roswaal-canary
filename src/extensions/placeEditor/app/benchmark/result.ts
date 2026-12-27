@@ -183,7 +183,7 @@ export interface BenchmarkResult {
 	/** The render switches that were off for the run, by their names in the Rendering panel. */
 	switchedOff?: string[];
 	/**
-	 * Settings › Graphics as the run found it, by name: the quality level,
+	 * Settings › Place Editor › Graphics as the run found it, by name: the quality level,
 	 * render scale and each effect's resolution ("Automatic" where unset).
 	 * Since 1.1.0-canary.111; absent before.
 	 */

@@ -39,8 +39,7 @@ describe("negative-impact choices", () => {
 	});
 
 	it("are shown by a setting the Place Editor declares, off by default", () => {
-		const decl = PLACE_EDITOR.pages
-			.flatMap((p) => p.groups ?? [])
+		const decl = PLACE_EDITOR.groups
 			.flatMap((g) => g.settings)
 			.find((d) => d.key === NEGATIVE_IMPACT_KEY);
 		expect(decl).toMatchObject({

@@ -1,4 +1,4 @@
-/** Settings › Editing places › Each colour: the gizmos' colours, with what they colour beside them. */
+/** Settings › Place Editor › Gizmos › Each colour: the gizmos' colours, with what they colour beside them. */
 
 import { ColourSet } from "../../../app/ColourSet.jsx";
 import type { ColourSetProps } from "../../manifest.js";

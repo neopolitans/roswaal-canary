@@ -25454,6 +25454,26 @@ textarea.tb:where(:disabled) {
 	white-space: nowrap;
 }
 
+/* A finger's target is larger than what it sees: a dialog's buttons and its
+   switches look the same, and are pressed from round them. */
+@media (pointer: coarse) {
+	.dialog-panel .dialog-actions .tb,
+	.dialog .settings-toggle {
+		position: relative;
+	}
+
+	.dialog-panel .dialog-actions .tb::after,
+	.dialog .settings-toggle::after {
+		content: "";
+		position: absolute;
+		inset: -8px -4px;
+	}
+
+	.dialog .settings-toggle::after {
+		inset: -12px;
+	}
+}
+
 /* Without a keyboard there is no Enter or Esc to name. */
 :root[data-keyboard="none"] .dialog-keys {
 	visibility: hidden;

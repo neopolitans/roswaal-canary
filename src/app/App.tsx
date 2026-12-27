@@ -191,6 +191,7 @@ import {
 	hasPlaceActor,
 	openModelFiles,
 	requestTreeAction,
+	setModelAsker,
 	setModelOpener,
 	takePendingTreeAction,
 } from "./placeActions.js";
@@ -2708,6 +2709,7 @@ export function App() {
 		[notify, refreshTree, showModel],
 	);
 	useEffect(() => setModelOpener((files) => void openModels(files)), [openModels]);
+	useEffect(() => setModelAsker(ask), [ask]);
 	const modelInput = useRef<HTMLInputElement>(null);
 	// A model file dropped anywhere but on the 3D view or a row of DataModel's,
 	// which put it in what they show: opened by itself.

@@ -99,6 +99,7 @@ import {
 import type { Made } from "../core/rbx/instanceArrange.js";
 import { readFlow } from "../core/rbx/instanceFlow.js";
 import { changeInstances, takeInstanceNote } from "../core/rbx/instanceNote.js";
+import { parentProblem } from "../core/rbx/instanceRules.js";
 import { ShapesDiffer, type ShapesMade, shapesChange } from "../core/rbx/instanceShapes.js";
 import {
 	changeProblem,
@@ -108,7 +109,15 @@ import {
 	placedAt,
 } from "../core/rbx/instances.js";
 import { isPart, partFrame, type RealTips, readTips, writeTips } from "../core/rbx/instanceTips.js";
-import { aboveBy, inWorkspace, placeModel, readModel, writeModel } from "../core/rbx/model.js";
+import {
+	aboveBy,
+	inWorkspace,
+	modelBox,
+	modelTops,
+	placeModel,
+	readModel,
+	writeModel,
+} from "../core/rbx/model.js";
 import { isModelFile, stampFile } from "../core/rbx/modelName.js";
 import { modelFileOf, openModelFile } from "../core/rbx/modelPlace.js";
 import {
@@ -131,14 +140,17 @@ import {
 import { newRoswaalObject, withEverySetting } from "../core/rbx/roswaalEdit.js";
 import { roswaalHolder } from "../core/rbx/roswaalObjects.js";
 import { convertPlace, leftOutOf, placeFormatOf, writeBinaryPlace } from "../core/rbx/serialize.js";
-import { withSketchFolder } from "../core/rbx/sketchPlace.js";
+import { othersIn } from "../core/rbx/sketchFolder.js";
+import { isPlacesOwn, withSketchesIn, withSketchFolder } from "../core/rbx/sketchPlace.js";
 import { studioJson } from "../core/rbx/studioJson.js";
 import { legacyBinaryUniqueId } from "../core/rbx/uniqueId.js";
 import { isSubclassOf } from "../core/roblox.js";
 import { emptyScript, type NodeDef, type NodeScript, type Target } from "../core/schema.js";
 import { servicesUsed } from "../core/servicesUsed.js";
+import { sketchesFromStudio } from "../core/sketches/fromStudio.js";
+import { sketchBeside, sketchNear } from "../core/sketches/near.js";
 import { lineCount, type Sketch } from "../core/sketches/sketch.js";
-import { readSketch } from "../core/sketches/sketchFile.js";
+import { readSketch, writeSketch } from "../core/sketches/sketchFile.js";
 import { countsInStudio, type StudioCounts, sketchInStudio } from "../core/sketches/toStudio.js";
 import { splitDraft, syncbackDraft } from "../core/syncback.js";
 import {
@@ -2256,6 +2268,7 @@ export class ApiSession {
 					repoint?: unknown;
 					links?: unknown;
 					data?: unknown;
+					notes?: unknown;
 					fileName?: string;
 					items?: unknown;
 					sets?: unknown;
@@ -2300,6 +2313,8 @@ export class ApiSession {
 				let links: LostLinks = [];
 				// Kinds of property in a model that are not read, so not brought in.
 				let leftOut: string[] = [];
+				// What is sketched on a model brought in, for the project's own sketch.
+				let sketch: string | undefined;
 				// How far a copy is set from its original.
 				let by: number[] | null = null;
 				let shapes: ShapesMade | undefined;
@@ -2450,6 +2465,7 @@ export class ApiSession {
 							const spot = body.at;
 							if (Array.isArray(spot) && spot.length === 3 && spot.every(Number.isFinite))
 								placeModel(model.tree, spot);
+							if (body.notes === true) sketch = sketchOutOf(model.tree);
 							change = { kind: "restore", fresh: true, parent: inst.ref!, tree: model.tree };
 						} catch (err) {
 							throw new HttpError(422, `${name} could not be read: ${errorMessage(err)}.`);
@@ -2610,6 +2626,7 @@ export class ApiSession {
 					...(undo ? { undo } : {}),
 					...(by ? { by } : {}),
 					...(leftOut.length ? { leftOut } : {}),
+					...(sketch ? { sketch } : {}),
 				};
 			},
 
@@ -2617,32 +2634,42 @@ export class ApiSession {
 			 * The instances at `indexes`, and everything inside each, as a model
 			 * file's bytes: unsaved edits and all, the place left as it is. A
 			 * reference to something outside the file is written as nil. A 422 for
-			 * a service, and a 409 when the place has changed since `stamp`.
+			 * a service, and a 409 when the place has changed since `stamp`. With
+			 * `notes`, what is sketched on each or by it (`core/sketches/near.ts`)
+			 * is in it, as an export has a sketch; without, the file is the same
+			 * as if nothing were.
 			 */
 			"POST /place/model": async (req) => {
-				const { stamp, indexes } = fields<{ stamp: string; indexes: unknown }>(req);
-				const project = this.project();
-				const file = await this.fileNamed(project, { stamp });
-				if (!file) throw new HttpError(404, "The project has no place file.");
-				const loaded = await this.loadPlace(project, file);
-				if (stamp !== loaded.stamp)
-					throw new HttpError(409, "The place file has changed. Reload it.");
-				const picked = (Array.isArray(indexes) ? indexes : []).map((index) => {
-					const inst = typeof index === "number" ? loaded.order[index] : undefined;
-					if (!inst) throw new HttpError(404, `No instance ${index} in the place.`);
-					return inst;
-				});
-				if (picked.length === 0) throw new HttpError(400, "Pass the instances as `indexes`.");
+				const { project, file, loaded, picked } = await this.pickedFor(req);
+				const { notes } = fields<{ notes: unknown }>(req);
 				try {
+					let data = writeModel(picked);
+					const sketch = notes === true ? await this.sketchOf(project, file) : null;
+					if (sketch) {
+						const tops = modelTops(picked);
+						const edge = project.config.export?.sketchEdge === true;
+						const folders = sketchNear(sketch, tops.map(modelBox)).own.map(
+							(own) => own && sketchInStudio(own, { shown: true, notes: true, edge }),
+						);
+						data = withSketchesIn(data, folders, (one) => isTaken(one, sketch));
+					}
 					return {
 						name: picked[0].name,
-						data: writeModel(picked),
+						data,
 						leftOut: [...loaded.doc.undecoded.keys()].sort(),
 					};
 				} catch (err) {
 					if (err instanceof RbxError) throw new HttpError(422, `${errorMessage(err)}.`);
 					throw err;
 				}
+			},
+
+			/** How many notes and drawings `POST /place/model` with `notes` would put in the file. */
+			"POST /place/model/notes": async (req) => {
+				const { project, file, picked } = await this.pickedFor(req);
+				const sketch = await this.sketchOf(project, file);
+				if (!sketch) return { notes: 0, drawings: 0, dots: 0 };
+				return sketchNear(sketch, modelTops(picked).map(modelBox)).count;
 			},
 
 			/**
@@ -4208,12 +4235,13 @@ export class ApiSession {
 			const own = placeFormatOf(place.file);
 			try {
 				if (sketch && layers) {
+					const own = (one: RbxInstance) => isPlacesOwn(one) || isTaken(one, sketch);
 					const folder = sketchInStudio(sketch, {
 						shown: layers === "shown",
 						notes: optionalQuery(req, "notes", ["0"]) !== "0",
 						edge: optionalQuery(req, "edge", ["1"]) === "1",
 					});
-					binaries[place.file] = withSketchFolder(binaries[place.file]!, folder);
+					binaries[place.file] = withSketchFolder(binaries[place.file]!, folder, own);
 				}
 				const bytes = binaries[place.file]!;
 				place.convertLoses = leftOutOf(bytes);
@@ -4250,6 +4278,23 @@ export class ApiSession {
 		};
 	}
 
+	/** The instances a request names by `indexes`, in the place or model of its `stamp`. */
+	private async pickedFor(req: RouteRequest) {
+		const { stamp, indexes } = fields<{ stamp: string; indexes: unknown }>(req);
+		const project = this.project();
+		const file = await this.fileNamed(project, { stamp });
+		if (!file) throw new HttpError(404, "The project has no place file.");
+		const loaded = await this.loadPlace(project, file);
+		if (stamp !== loaded.stamp) throw new HttpError(409, "The place file has changed. Reload it.");
+		const picked = (Array.isArray(indexes) ? indexes : []).map((index) => {
+			const inst = typeof index === "number" ? loaded.order[index] : undefined;
+			if (!inst) throw new HttpError(404, `No instance ${index} in the place.`);
+			return inst;
+		});
+		if (picked.length === 0) throw new HttpError(400, "Pass the instances as `indexes`.");
+		return { project, file, loaded, picked };
+	}
+
 	/** What is sketched in the place `file`; null for nothing, or a sketch that cannot be read here. */
 	private async sketchOf(project: OpenProject, file: string): Promise<Sketch | null> {
 		const text = await readSketches(project.root, file);
@@ -4276,6 +4321,37 @@ export class ApiSession {
 		if (project) await this.noteSave(project);
 		return answer;
 	}
+}
+
+/** Whether the sketch in a Folder of one is in `sketch` too, every line. */
+function isTaken(folder: RbxInstance, sketch: Sketch): boolean {
+	const [found] = sketchesFromStudio([folder]);
+	return !!found && found.lost === 0 && sketchBeside(found.sketch, sketch) === null;
+}
+
+/**
+ * The sketch that a model file has in it, taken out of its `tree` for the
+ * project to go on with where the model now stands, as a file; undefined for
+ * none. One that cannot be read whole stays where it is, and so does what
+ * somebody put with it.
+ */
+function sketchOutOf(tree: RbxInstance): string | undefined {
+	const found = sketchesFromStudio(walk([tree])).filter(
+		({ folder, lost }) => folder !== tree && lost === 0,
+	);
+	const pages = found.flatMap(({ sketch }) => sketch.pages);
+	const text = pages.length > 0 ? writeSketch({ pages }) : undefined;
+	if (text === undefined || "problem" in readSketch(text)) return undefined;
+	for (const { folder } of found) {
+		const { parent } = folder;
+		if (!parent) continue;
+		const others = othersIn(folder).filter(
+			({ className }) => !parentProblem(className, parent.className),
+		);
+		parent.children = [...parent.children.filter((one) => one !== folder), ...others];
+		for (const one of others) one.parent = parent;
+	}
+	return text;
 }
 
 /** A place's version, as every change to it names one: the file it is of, and its bytes. */

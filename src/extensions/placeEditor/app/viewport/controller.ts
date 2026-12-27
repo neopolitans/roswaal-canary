@@ -65,6 +65,7 @@ import { isDefaultSkyImage } from "../../../../core/rbx/defaultSky.js";
 import type { RbxInstance } from "../../../../core/rbx/dom.js";
 import { orientationOf, rotationOf } from "../../../../core/rbx/edit.js";
 import { isSubclassOf } from "../../../../core/roblox.js";
+import { sketchBeside } from "../../../../core/sketches/near.js";
 import { EMPTY_SKETCH, lineCount, type Sketch } from "../../../../core/sketches/sketch.js";
 import { readSketch } from "../../../../core/sketches/sketchFile.js";
 import { effectTextures } from "../../core/effects.js";
@@ -1177,18 +1178,28 @@ const LAND_REACH = 6000;
 const recovered = new Set<string>();
 /** The places whose own sketch was offered since the page was opened. */
 const sketchesOffered = new Set<string>();
+/** And those whose Models have notes with them. */
+const withinOffered = new Set<string>();
 
 /** The rows of the Folders a sketch is in for Studio. */
-function sketchRows({ nodes }: PlaceOutline): ReadonlySet<number> {
+function sketchRows(
+	{ nodes, classes }: PlaceOutline,
+	which: "own" | "within",
+): ReadonlySet<number> {
 	return rowsWithin(
 		nodes,
-		nodes.flatMap(([, , , flags], i) => (flags & SKETCHED ? i : [])),
+		nodes.flatMap(([, , parent, flags], i) => {
+			if (!(flags & SKETCHED)) return [];
+			// The place's own is in Workspace itself: any other came with a Model.
+			const own = nodes[parent]?.[2] === -1 && classes[nodes[parent][0]] === "Workspace";
+			return own === (which === "own") ? i : [];
+		}),
 	);
 }
 const hasLines = (book: SketchBook | null): boolean => !!book && lineCount(book.sketch) > 0;
-function sansSketch(whole: ViewportPlace): ViewportPlace {
-	const rows = sketchRows(whole.outline);
-	return rows.size > 0 ? sceneWithout(whole, rows) : whole;
+function sansSketch(whole: ViewportPlace, scene: ViewportPlace, which: "own" | "within") {
+	const rows = sketchRows(whole.outline, which);
+	return rows.size > 0 ? sceneWithout(scene, rows) : scene;
 }
 
 export class ViewportController {
@@ -4592,11 +4603,14 @@ export class ViewportController {
 				this.showSketch();
 				this.sketchTwice();
 				this.offerSketch();
+				this.offerWithin();
 			}) ?? null;
 		book?.resume();
 		this.showSketch();
+		this.within = null;
 		this.sketchTwice();
 		this.offerSketch();
+		this.offerWithin();
 	}
 
 	/**
@@ -4606,10 +4620,56 @@ export class ViewportController {
 	private sketchHidden = false;
 	private sketchTwice(): void {
 		const hides = hasLines(this.book);
-		if (hides === this.sketchHidden) return;
+		const within = this.withinTaken();
+		if (hides === this.sketchHidden && within === this.withinHidden) return;
+		const [own, inside] = [hides !== this.sketchHidden, within !== this.withinHidden];
 		this.sketchHidden = hides;
-		const whole = this.wholePlace();
-		if (whole && sketchRows(whole.outline).size > 0) this.drawAgain();
+		this.withinHidden = within;
+		const outline = this.wholePlace()?.outline;
+		if (!outline) return;
+		const some = (which: "own" | "within") => sketchRows(outline, which).size > 0;
+		if ((own && some("own")) || (inside && some("within"))) this.drawAgain();
+	}
+
+	/** What is sketched on Models of the place, saved with their notes; null until it was asked for, or for none. */
+	private within: Sketch | null = null;
+	private withinHidden = false;
+	/** Some of that is in the project's sketch: all of it was, and there it is drawn. */
+	private withinTaken(): boolean {
+		const { within, book } = this;
+		if (!within || !book) return false;
+		const left = sketchBeside(within, book.sketch);
+		return left === null || lineCount(left) < lineCount(within);
+	}
+
+	/** A Model of the place has notes with it, as a file opened by itself may: whether to go on with them, asked once. */
+	private offerWithin(): void {
+		if (this.looksOnly || this.within) return;
+		const { book, host } = this;
+		const { stamp, outline } = host ?? {};
+		const key = this.shapesOf();
+		if (!book?.ready || book.problem || !stamp || !outline || withinOffered.has(key)) return;
+		if (sketchRows(outline, "within").size === 0) return;
+		withinOffered.add(key);
+		void sketchInPlace(stamp).then(
+			({ within }) => {
+				const read = within === null ? null : readSketch(within);
+				if (!read || "problem" in read || this.book !== book) {
+					withinOffered.delete(key);
+					return;
+				}
+				this.within = read.sketch;
+				this.sketchTwice();
+				if (this.withinHidden) return;
+				showToast({
+					title: this.modelFile ? "This model has notes with it" : "A model here has notes with it",
+					detail: "Press to go on with them.",
+					icon: "sketch",
+					onClick: () => this.book === book && book.takeUp(read.sketch, true),
+				});
+			},
+			() => void withinOffered.delete(key),
+		);
 	}
 
 	/** The place has a sketch in it and the project has none: whether to go on with that one, asked once, and `again` as one begins to draw. */
@@ -4619,7 +4679,7 @@ export class ViewportController {
 		const { stamp, outline } = host ?? {};
 		if (!book?.ready || book.problem || lineCount(book.sketch) > 0 || !stamp || !outline) return;
 		const key = this.shapesOf();
-		if ((sketchesOffered.has(key) && !again) || sketchRows(outline).size === 0) return;
+		if ((sketchesOffered.has(key) && !again) || sketchRows(outline, "own").size === 0) return;
 		sketchesOffered.add(key);
 		showToast({
 			title: "There is a sketch in this place",
@@ -4628,7 +4688,9 @@ export class ViewportController {
 			onClick: async () => {
 				const at = this.host?.stamp;
 				const found =
-					at && this.placeFile === placeFile ? await sketchInPlace(at).catch(() => null) : null;
+					at && this.placeFile === placeFile
+						? ((await sketchInPlace(at).catch(() => null))?.found ?? null)
+						: null;
 				const read = found && readSketch(found.text);
 				if (!found || !read || "problem" in read || this.book !== book)
 					return showToast({ title: "The sketch could not be read", tone: "warn" });
@@ -4990,7 +5052,7 @@ export class ViewportController {
 	/** What the view is given of the place `whole`: all of it, or what is isolated. */
 	private seen(whole: ViewportPlace): ViewportPlace {
 		const { isolation } = this;
-		if (!isolation) return this.sketchHidden ? sansSketch(whole) : whole;
+		if (!isolation) return this.unsketched(whole);
 		if (isolation.follow(whole.outline.nodes) === "gone") {
 			const pose = this.wholePose;
 			this.endIsolation();
@@ -5001,13 +5063,18 @@ export class ViewportController {
 			if (pose) this.goToPose(pose);
 			// Given to the view once this scene is.
 			queueMicrotask(() => this.terrain.reshow());
-			return this.sketchHidden ? sansSketch(whole) : whole;
+			return this.unsketched(whole);
 		}
 		const shown = isolation.inWorkspace(workspaceOf(whole))
 			? isolation.of(whole)
 			: this.elsewhere(whole);
 		const { stamp, outline } = whole;
-		return { ...shown, lighting: this.isolateLit, outline, stamp };
+		return this.unsketched(whole, { ...shown, lighting: this.isolateLit, outline, stamp });
+	}
+	/** `scene`, of the place `whole`, without what of a sketch in it is drawn as the project's own. */
+	private unsketched(whole: ViewportPlace, scene = whole): ViewportPlace {
+		const own = this.sketchHidden ? sansSketch(whole, scene, "own") : scene;
+		return this.withinHidden ? sansSketch(whole, own, "within") : own;
 	}
 	/** One object, so a place given again has the light it had. */
 	private readonly isolateLit = isolateLight();

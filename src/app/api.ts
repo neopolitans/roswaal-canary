@@ -10,6 +10,7 @@ import type { PlaceInstanceInfo, PlaceOutline } from "../core/rbx/browse.js";
 import type { LeftRow, PlaceReport } from "../core/rbx/placeExport.js";
 import type { Trimmed } from "../core/rbx/publishCopy.js";
 import type { RawItem, RawPacked, RawProp } from "../core/rbx/rawValue.js";
+import type { NearCount } from "../core/sketches/near.js";
 import type { StudioCounts } from "../core/sketches/toStudio.js";
 import { frame, handOver, type Packed, pack, unframe, WIRE_TYPE, WireError } from "../core/wire.js";
 import { notePlaceRequest, placeRequestLabel, placeRequestsHeard } from "./editTimings.js";
@@ -416,7 +417,15 @@ export type PlaceInstanceChange =
 			links?: { file: string; instances: { path: string[]; id?: string }[] }[];
 	  }
 	/** What a model file holds, put in the instance at `index`. Its bytes are given up as it is sent. */
-	| { kind: "model"; index: number; fileName: string; data: Uint8Array; at?: number[] }
+	/** `notes`: those in it are for the project's sketch, and answered as `sketch`, not put in the place. */
+	| {
+			kind: "model";
+			index: number;
+			fileName: string;
+			data: Uint8Array;
+			at?: number[];
+			notes?: true;
+	  }
 	| {
 			/** Parts and Models moved whole by `by`, as the place editor's drag moves them. */
 			kind: "transform";
@@ -978,14 +987,20 @@ export const api = {
 					by?: number[];
 					/** Kinds of property in a model that are not read, so not in the place. */
 					leftOut?: string[];
+					/** What was sketched on a model put in with `notes`, where that stands, as a sketch's file. */
+					sketch?: string;
 				}
 		>("/api/place/instance", { stamp, ...made }).then(noted),
-	/** The instances at `indexes` and everything in them, as a `.rbxm`'s bytes. */
-	placeModel: (stamp: string, indexes: number[]) =>
+	/** The instances at `indexes` and everything in them, as a `.rbxm`'s bytes; with `notes`, what is sketched by them too. */
+	placeModel: (stamp: string, indexes: number[], notes = false) =>
 		post<{ name: string; data: Uint8Array<ArrayBuffer>; leftOut: string[] }>("/api/place/model", {
 			stamp,
 			indexes,
+			...(notes ? { notes } : {}),
 		}),
+	/** How much that is. */
+	placeModelNotes: (stamp: string, indexes: number[]) =>
+		post<NearCount>("/api/place/model/notes", { stamp, indexes }),
 	/** The shapes the Models at `indexes` were made from, each as it now stands. */
 	/** Parts of the place as a brush keeps them: a model file in base64. */
 	placeTips: (stamp: string, tips: readonly (readonly number[])[]) =>

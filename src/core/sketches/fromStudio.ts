@@ -32,16 +32,22 @@ import { readSketch, writeSketch } from "./sketchFile.js";
 import { paperFrame } from "./toStudio.js";
 import { add, type V3 } from "./ways.js";
 
+/** The sketch in each such Folder of `all`, those that can be read, and how many lines of it are damaged. */
+export function sketchesFromStudio(
+	all: Iterable<RbxInstance>,
+): { folder: RbxInstance; sketch: Sketch; lost: number }[] {
+	return [...all].flatMap((folder) => {
+		const found = isSketchFolder(folder) ? readFolder(folder) : null;
+		return found && found.sketch.pages.length > 0 ? [{ folder, ...found }] : [];
+	});
+}
+
 /** The sketch in the first such Folder of `doc`, as its file, and how many lines of it are damaged; null for none that can be read. */
 export function sketchFromStudio(doc: RbxDocument): { text: string; lost: number } | null {
-	for (const inst of doc.instances) {
-		if (!isSketchFolder(inst)) continue;
-		const found = readFolder(inst);
-		if (found && found.sketch.pages.length > 0) {
-			// Read as any file is, so that what is kept is one that can be.
-			const text = writeSketch(found.sketch);
-			if (!("problem" in readSketch(text))) return { text, lost: found.lost };
-		}
+	for (const { sketch, lost } of sketchesFromStudio(doc.instances)) {
+		// Read as any file is, so that what is kept is one that can be.
+		const text = writeSketch(sketch);
+		if (!("problem" in readSketch(text))) return { text, lost };
 	}
 	return null;
 }

@@ -9,8 +9,9 @@
  */
 
 import { isModelFile, stampFile } from "../../../core/rbx/modelName.js";
-import { sketchFromStudio } from "../../../core/sketches/fromStudio.js";
-import { readSketch, sketchMark } from "../../../core/sketches/sketchFile.js";
+import { isPlacesOwn, sketchFolders } from "../../../core/rbx/sketchPlace.js";
+import { sketchesFromStudio, sketchFromStudio } from "../../../core/sketches/fromStudio.js";
+import { readSketch, sketchMark, writeSketch } from "../../../core/sketches/sketchFile.js";
 import { handOver } from "../../../core/wire.js";
 import { HttpError, UserError } from "../../../server/errors.js";
 import { fields, query, type RouteRequest, text } from "../../../server/request.js";
@@ -332,13 +333,20 @@ export function placeEditorRoutes(
 
 		/**
 		 * The sketch in the place itself, in the Folder an export put it in
-		 * (`core/sketches/fromStudio.ts`), as a file; null for none.
+		 * (`core/sketches/fromStudio.ts`), as a file; null for none. And
+		 * `within`, those in Models, saved with their notes, all in one.
 		 */
 		"GET /place/sketches/found": async (req) => {
 			const project = ctx.project();
 			const file = await ctx.placeFile(project, { stamp: req.query?.stamp });
 			if (!file) throw new HttpError(404, "The project has no place file.");
-			return { found: sketchFromStudio((await ctx.loadPlace(project, file)).doc) };
+			const { doc } = await ctx.loadPlace(project, file);
+			const inModels = sketchesFromStudio(sketchFolders(doc).filter((one) => !isPlacesOwn(one)));
+			const pages = inModels.flatMap(({ sketch }) => sketch.pages);
+			return {
+				found: sketchFromStudio({ ...doc, instances: doc.instances.filter(isPlacesOwn) }),
+				within: pages.length > 0 ? writeSketch({ pages }) : null,
+			};
 		},
 
 		/**

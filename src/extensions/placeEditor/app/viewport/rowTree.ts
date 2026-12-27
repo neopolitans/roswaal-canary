@@ -34,6 +34,8 @@ export interface RowTree {
 	loose: Uint32Array;
 }
 
+type Rows = { data: Float32Array; count: number };
+
 const kept = new WeakMap<Float32Array, RowTree>();
 
 /** The tree over a list's rows, where there is one. */
@@ -176,48 +178,49 @@ function parted(
 	}
 }
 
+const wordsOf = ({ data, count }: Rows) =>
+	new Uint32Array(data.buffer, data.byteOffset, count * SCENE_STRIDE);
+/** Whether row `r` of `a` lies as row `q` of `b` does, whatever its colour. */
+function sameRow(a: Uint32Array, r: number, b: Uint32Array, q: number): boolean {
+	const o = r * SCENE_STRIDE;
+	const p = q * SCENE_STRIDE;
+	for (let i = 0; i < 12; i++) if (a[o + i] !== b[p + i]) return false;
+	return true;
+}
+
 /**
  * The tree of a list an edit was made to, from the one of the list it was:
  * the rows between the first that differs and the last are asked every time,
  * and the rest are where they were. Null where those are too many.
  */
-export function treeAfter(
-	tree: RowTree,
-	was: { data: Float32Array; count: number },
-	now: { data: Float32Array; count: number },
-): RowTree | null {
+export function treeAfter(tree: RowTree, was: Rows, now: Rows): RowTree | null {
 	const most = Math.min(was.count, now.count);
 	const by = now.count - was.count;
 	if (Math.abs(by) > LOOSE_MOST) return null;
-	const a = was.data;
-	const b = now.data;
-	const same = (o: number, p: number) => {
-		for (let i = 0; i < 12; i++) if (a[o + i] !== b[p + i]) return false;
-		return true;
-	};
+	const a = wordsOf(was);
+	const b = wordsOf(now);
 	const loose: number[] = [];
-	const gone = new Set<number>(tree.loose);
+	// By row: whether it is where the tree has it no more.
+	const gone = new Uint8Array(was.count);
+	for (const r of tree.loose) gone[r] = 1;
 	// Moved where they are, any of them; or some made or taken away together.
 	let first = 0;
 	let end = most;
 	if (by === 0) {
 		for (let r = 0; r < most; r++) {
-			if (same(r * SCENE_STRIDE, r * SCENE_STRIDE)) continue;
+			if (sameRow(a, r, b, r)) continue;
 			loose.push(r);
-			gone.add(r);
+			gone[r] = 1;
 			if (loose.length > LOOSE_MOST) return null;
 		}
 	} else {
-		while (first < most && same(first * SCENE_STRIDE, first * SCENE_STRIDE)) first++;
-		while (
-			end > first &&
-			same((end - 1 + was.count - most) * SCENE_STRIDE, (end - 1 + now.count - most) * SCENE_STRIDE)
-		)
+		while (first < most && sameRow(a, first, b, first)) first++;
+		while (end > first && sameRow(a, end - 1 + was.count - most, b, end - 1 + now.count - most))
 			end--;
 		const ends = [end + was.count - most, end + now.count - most];
 		if (ends[0] - first > LOOSE_MOST || ends[1] - first > LOOSE_MOST) return null;
 		for (let r = first; r < ends[1]; r++) loose.push(r);
-		for (let r = first; r < ends[0]; r++) gone.add(r);
+		for (let r = first; r < ends[0]; r++) gone[r] = 1;
 		end = ends[0];
 	}
 	const shifted = (r: number) => (by !== 0 && r >= end ? r + by : r);
@@ -228,14 +231,11 @@ export function treeAfter(
 		if (!taken.has(shifted(r))) loose.push(shifted(r));
 	}
 	if (loose.length > LOOSE_MOST) return null;
-	let order = tree.order;
-	if (gone.size > 0 || by !== 0) {
-		order = tree.order.slice();
-		for (let i = 0; i < order.length; i++) {
-			const r = order[i];
-			if (r === GONE) continue;
-			order[i] = gone.has(r) ? GONE : shifted(r);
-		}
+	const order = tree.order.slice();
+	for (let i = 0; i < order.length; i++) {
+		const r = order[i];
+		if (r === GONE) continue;
+		order[i] = gone[r] ? GONE : by !== 0 && r >= end ? r + by : r;
 	}
 	return { ...tree, order, loose: Uint32Array.from(loose) };
 }
@@ -313,8 +313,6 @@ function cut(n: number, depth: number, k: number): number {
 	}
 	return from;
 }
-
-type Rows = { data: Float32Array; count: number };
 
 /**
  * The trees of the scenes a ray is asked of, made as they are followed: from

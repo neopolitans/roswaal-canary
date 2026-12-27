@@ -325,6 +325,8 @@ function newProps(doc: RbxDocument, className: string, name: string, ids: Ids): 
 	return props;
 }
 
+const isBytes = (type: Prop["type"]): boolean => type === "String" || type === "SharedString";
+
 /**
  * Makes new trees `doc`'s own: see a restore's `fresh`. A binary place
  * keeps one column for each property of a class, so a property only the model
@@ -349,8 +351,13 @@ function freshen(doc: RbxDocument, trees: readonly RbxInstance[], ids: Ids): voi
 			return held?.type === type ? held : { type, value: blank(type) };
 		};
 		for (const inst of list) {
-			for (const [key, type] of types)
-				if (inst.props.get(key)?.type !== type) inst.props.set(key, given(key, type));
+			for (const [key, type] of types) {
+				const own = inst.props.get(key);
+				if (own?.type === type) continue;
+				// The same bytes, kept another way: a place may have its Tags as shared strings.
+				const same = own && isBytes(own.type) && isBytes(type) && own.value instanceof Uint8Array;
+				inst.props.set(key, same ? { type, value: own.value } : given(key, type));
+			}
 			inst.props.set("Name", { type: types.get("Name")!, value: utf8.encode(inst.name) });
 			renew(inst.props, ids);
 		}

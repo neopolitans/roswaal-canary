@@ -1,5 +1,5 @@
 /**
- * The places Show keys can speak of. Each, while it is mounted, offers where
+ * The places Show Keys can speak of. Each, while it is mounted, offers where
  * it is on the page and what its gestures are now; nothing is asked of any of
  * them while the setting is off.
  */

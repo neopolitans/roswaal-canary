@@ -8,7 +8,7 @@
 import { useState } from "react";
 
 import { useExtension, writeExtension } from "../../../app/extensionSettings.js";
-import { Group, Row } from "../../../app/settingsParts.jsx";
+import { Group, Row, rowOf } from "../../../app/settingsParts.jsx";
 import { RELEASES } from "../../../core/docs/releases.js";
 import { CompareView, readResultFiles } from "../app/benchmark/CompareView.jsx";
 import type { BenchmarkResult } from "../app/benchmark/result.js";
@@ -18,6 +18,7 @@ import { FEATURES } from "../app/viewport/renderFeatures.js";
 import { setTwiceWanted, startBenchmark, twiceWanted } from "../benchmarkEvent.js";
 import { PLACE_EDITOR } from "../manifest.js";
 import { applyProfile, profileFileName, profileOf } from "../settingsProfile.js";
+import { BENCHMARK } from "./ownWords.js";
 
 export function BenchmarkSection() {
 	const [twice, setTwice] = useState(twiceWanted);
@@ -29,11 +30,7 @@ export function BenchmarkSection() {
 	return (
 		<>
 			<Group title="Run">
-				<Row
-					label="Roswaal Benchmark 5"
-					help="What each of seventeen test scenes costs the GPU and the CPU."
-					detail="The scenes are made by Roswaal, the same on every device. With WebGPU the GPU is kept busy, two frames in flight, so it runs at full speed; WebGL2, which has no GPU timers, waits for each frame. The editor is hidden while it runs; the Roswaal logo or Esc stops it. Current settings takes about 2 minutes. Full sweep runs every quality level at Native, then every render scale at the level the view was at, about 45 minutes."
-				>
+				<Row {...rowOf("benchmarkRun", BENCHMARK.benchmarkRun)}>
 					<button type="button" className="tb" onClick={() => startBenchmark("current")}>
 						Current settings
 					</button>
@@ -41,20 +38,12 @@ export function BenchmarkSection() {
 						Full sweep
 					</button>
 				</Row>
-				<Row
-					label="Smoothness"
-					help="How smooth the same scenes look: the frames that reach the screen."
-					detail="The same scenes and movements, paced by the display as in use, with nothing on the GPU timed. Each says the frames shown a second, the longest gap between two, and the refreshes that showed no new frame, against the display's own refresh. Where the benchmark says what a frame costs, this says how it looks. Its results compare only with another Smoothness run's. About 2 minutes."
-				>
+				<Row {...rowOf("benchmarkSmoothness", BENCHMARK.benchmarkSmoothness)}>
 					<button type="button" className="tb" onClick={() => startBenchmark("smooth", 1)}>
 						Run Smoothness
 					</button>
 				</Row>
-				<Row
-					label="A/B a switch"
-					help="What one Rendering panel switch saves or costs."
-					detail="Every station is measured with the switch on, off, on and off, back to back, so a warming device slows both alike, and each says what the switch saves or costs there. About 3 minutes."
-				>
+				<Row {...rowOf("benchmarkSwitch", BENCHMARK.benchmarkSwitch)}>
 					<select
 						className="tb"
 						value={abKey}
@@ -71,20 +60,12 @@ export function BenchmarkSection() {
 						Run A/B
 					</button>
 				</Row>
-				<Row
-					label="Pixel cost"
-					help="What a frame costs at each render scale, and what each pixel adds."
-					detail="Every station is measured at each render scale this screen has, from 50% to Native, shaded and as the parts' depth alone. Each says what a frame costs however few pixels it has and what each pixel adds, by GPU stage. About 10 minutes."
-				>
+				<Row {...rowOf("benchmarkPixels", BENCHMARK.benchmarkPixels)}>
 					<button type="button" className="tb" onClick={() => startBenchmark("pixels", 1)}>
 						Run Pixel cost
 					</button>
 				</Row>
-				<Row
-					label="Warm pass"
-					help="Every station again once the device has warmed up."
-					detail="After the whole first pass, every station is measured again and shows how much slower it is warm. Scores and comparisons stay the first pass's. A run takes twice as long."
-				>
+				<Row {...rowOf("benchmarkWarm", BENCHMARK.benchmarkWarm)}>
 					<button
 						type="button"
 						className={twice ? "tb primary" : "tb"}
@@ -99,11 +80,7 @@ export function BenchmarkSection() {
 				</Row>
 			</Group>
 			<Group title="Results">
-				<Row
-					label="Compare two results"
-					help="Two downloaded results files, side by side, station by station."
-					detail="The earlier file is taken as before. The change across all stations, as a warmer or cooler device makes it, is taken out of each, and what is within the noise is said. A Smoothness run compares only with another."
-				>
+				<Row {...rowOf("benchmarkCompare", BENCHMARK.benchmarkCompare)}>
 					<FileButton
 						label="Choose two files…"
 						accept=".json,application/json"
@@ -127,11 +104,7 @@ export function BenchmarkSection() {
 				{pair && <CompareView before={pair[0]} after={pair[1]} />}
 			</Group>
 			<Group title="Settings profile">
-				<Row
-					label="Import a profile"
-					help="Graphics set from a profile file, as a test asks."
-					detail="A profile file, such as one sent for a test, sets the Graphics settings it names; the rest stay as they are. A setting this version does not have, or a value it does not offer, is left out and said."
-				>
+				<Row {...rowOf("profileImport", BENCHMARK.profileImport)}>
 					<FileButton
 						label="Choose a file…"
 						accept=".json,application/json"
@@ -150,7 +123,7 @@ export function BenchmarkSection() {
 						}}
 					/>
 				</Row>
-				<Row label="Export a profile" help="These Graphics settings, as a file to keep or send.">
+				<Row {...rowOf("profileExport", BENCHMARK.profileExport)}>
 					<button
 						type="button"
 						className="tb"

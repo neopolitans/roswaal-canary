@@ -79,7 +79,7 @@ function useTiling({ controller, session }: TilingProps) {
 		snap: {
 			on: snaps,
 			label: snaps ? `Snap ${snap.move}` : "Snap off",
-			title: `Move snap ${snap.move}, Rotate snap ${snap.rotate}°, bends 5°`,
+			title: `Move Snap ${snap.move}, Rotate Snap ${snap.rotate}°, bends 5°`,
 			flip: () => controller.setSnap({ moveOn: !snaps, rotateOn: !snaps }),
 		},
 		isolate: {
@@ -292,7 +292,7 @@ export function TileDock(props: TilingProps) {
 					<button
 						type="button"
 						className="vp-chip tiled-make"
-						title={withKey("Make them", "Enter")}
+						title={withKey("Make Them", "Enter")}
 						disabled={making}
 						onClick={() => void session.make()}
 					>
@@ -466,7 +466,7 @@ export function TileRails({
 					key="make"
 					type="button"
 					className="vp-tile tiled-make"
-					title="Make them"
+					title="Make Them"
 					aria-label={`Make ${state.total - 1}`}
 					disabled={making}
 					onClick={() => void session.make()}

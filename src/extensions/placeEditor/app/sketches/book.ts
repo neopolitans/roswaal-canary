@@ -14,6 +14,7 @@
  * large one is written less often, and never while a hand draws.
  */
 
+import { IS_STATIC_HOST } from "../../../../app/pages.js";
 import {
 	drawnOn,
 	type LayerSet,
@@ -50,7 +51,12 @@ export interface BookKeeping {
 /** What the browser has of a sketch that is not written yet. */
 export interface BookNear {
 	get(): Promise<string | null>;
-	put(text: string | null): void;
+	/** Answers false, now or later, where there was no room for it. */
+	put(text: string | null): unknown;
+	/** The project itself is in this browser too, and is as short of room. */
+	alone?: boolean;
+	/** Nothing has the last step but the page. Told once. */
+	unkept?(): void;
 }
 const NOWHERE: BookNear = { get: async () => null, put: () => undefined };
 /** A sketch that takes longer than this to be put there, in milliseconds, is not with every step, but as the page goes. */
@@ -174,9 +180,21 @@ export class SketchBook {
 			this.numbered = { of: kept, lines: new Map(linesIn(kept).map((line, i) => [line, i])) };
 		const from = performance.now();
 		const sketch = writeSketch(last.sketch, this.numbered.lines);
-		this.near.put(JSON.stringify({ over: mark, sketch }));
+		const put = this.near.put(JSON.stringify({ over: mark, sketch }));
 		this.isNear = true;
 		this.took = performance.now() - from;
+		void Promise.resolve(put).then((kept) => {
+			this.noRoom = kept === false;
+			if (this.near.alone) this.sayUnkept();
+		});
+	}
+	/** The browser had no room for the last step, which the project may have all the same. */
+	private noRoom = false;
+	private toldUnkept = false;
+	private sayUnkept(): void {
+		if (!this.noRoom || this.toldUnkept) return;
+		this.toldUnkept = true;
+		this.near.unkept?.();
 	}
 
 	hide(on: boolean): void {
@@ -281,7 +299,10 @@ export class SketchBook {
 					if (err.code === "sketches-stay") {
 						this.problem = `${err.message} What you draw now is not kept.`;
 						this.tell();
-					} else this.soon(AGAIN);
+					} else {
+						this.sayUnkept();
+						this.soon(AGAIN);
+					}
 				},
 			)
 			.finally(() => {
@@ -370,6 +391,7 @@ export function bookOf(
 	root: string,
 	file: string,
 	keeping: (root: string, file: string) => BookKeeping,
+	unkept?: () => void,
 ): SketchBook {
 	const key = `${root}|${file}`;
 	let book = books.get(key);
@@ -377,7 +399,9 @@ export function bookOf(
 		const name = `roswaal.sketches.of:${key}`;
 		book = new SketchBook(keeping(root, file), {
 			get: () => getKept(name),
-			put: (text) => void putKept(name, text),
+			put: (text) => putKept(name, text),
+			alone: IS_STATIC_HOST,
+			unkept,
 		});
 		books.set(key, book);
 	}

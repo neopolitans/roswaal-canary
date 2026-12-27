@@ -9,7 +9,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { type Found, findActions, lately, readAsked, valueOf } from "./actions/find.js";
+import { type Found, findAll, lately, readAsked, valueOf } from "./actions/find.js";
 import { keyFor, keysOf } from "./actions/keys.js";
 import { ACTIONS } from "./actions/list.js";
 import { type Given, type Offer, offered } from "./actions/offers.js";
@@ -22,11 +22,17 @@ import { LAYER } from "./layers.js";
 import { rowsIn } from "./menuRow.js";
 import { isMac } from "./preferences.js";
 import { useRow, useRowScreen } from "./rowNow.js";
+import { says } from "./settingsList.js";
 import "./findAction.css";
 
 /** Rows there are at most: more would be a list to read through. */
 const MOST = 7;
 const LATELY = 5;
+
+/** What looks a thing up in the docs. */
+const LOOK = "docs.find";
+/** What opens Settings, and has the settings there are. */
+const SETTINGS = "any.settings";
 
 const RECENT = "roswaal.actions.recent";
 function recentActions(): string[] {
@@ -77,7 +83,8 @@ function useSeen(): { top: number; height: number } {
 
 function Finder() {
 	const [text, setText] = useState("");
-	const [at, setAt] = useState(0);
+	/** The row gone to; until one is, the first that can be done. */
+	const [to, setAt] = useState<number | null>(null);
 	/** A number being given, in the row of the action that takes it. */
 	const [giving, setGiving] = useState<{ id: string; text: string } | null>(null);
 	const field = useRef<HTMLInputElement>(null);
@@ -98,21 +105,30 @@ function Finder() {
 	const top = phone ? 8 : Math.min(150, Math.round(seen.height * 0.14));
 	const typed = text.trim() !== "";
 	const most = rowsIn(seen.height - top - (row + 12) - 22, row, typed ? MOST : LATELY);
-	const rows = useMemo<Found[]>(
+	const opens = offers.get(SETTINGS);
+	const among = useMemo(() => opens?.among?.() ?? [], [opens]);
+	const { actions: rows, settings } = useMemo(
 		() =>
 			typed
-				? findActions(ACTIONS, offers, text, most)
-				: lately(ACTIONS, offers, recentActions(), most),
-		[typed, text, offers, most],
+				? findAll(ACTIONS, offers, among, text, most)
+				: { actions: lately(ACTIONS, offers, recentActions(), most), settings: [] },
+		[typed, text, offers, among, most],
 	);
-	const looks = typed
-		? (["docs.find", "any.settings"] as const).filter(
-				(id) => offers.get(id)?.why === undefined && offers.has(id),
-			)
-		: [];
-	/** With nothing by that name: where else to look. */
-	const elsewhere = rows.length === 0 ? looks : [];
-	const count = rows.length + elsewhere.length;
+	/** With nothing by that name: where else to look, Settings only where it has something to show. */
+	const elsewhere =
+		typed && rows.length + settings.length === 0
+			? (
+					[
+						["Settings", "settings", among.some((one) => says(one, text)) ? opens : undefined],
+						["the docs", "document", offers.get(LOOK)],
+					] as const
+				).flatMap(([where, icon, by]) =>
+					by && by.why === undefined ? [{ where, icon, run: by.run }] : [],
+				)
+			: [];
+	const count = rows.length + settings.length + elsewhere.length;
+	const can = [...rows.map((found) => found.can), ...settings.map(() => true)];
+	const at = to ?? Math.max(0, can.indexOf(true));
 	const now = rows[at];
 
 	/** Shut, with the keyboard back where it was, so what is done is done there. */
@@ -132,10 +148,16 @@ function Finder() {
 	const choose = (i: number) => {
 		const found = rows[i];
 		if (!found) {
-			const id = elsewhere[i - rows.length];
-			if (!id) return;
+			const setting = settings[i - rows.length];
+			if (setting) {
+				shut();
+				opens?.run({ setting });
+				return;
+			}
+			const look = elsewhere[i];
+			if (!look) return;
 			shut();
-			offers.get(id)?.run({ text: text.trim() });
+			look.run({ text: text.trim() });
 			return;
 		}
 		if (!found.can) return;
@@ -184,7 +206,7 @@ function Finder() {
 						enterKeyHint="go"
 						onChange={(e) => {
 							setText(e.target.value);
-							setAt(0);
+							setAt(null);
 							setGiving(null);
 						}}
 						onKeyDown={(e) => {
@@ -208,7 +230,7 @@ function Finder() {
 							onClick={() => {
 								if (!text) return shut();
 								setText("");
-								setAt(0);
+								setAt(null);
 								setGiving(null);
 								field.current?.focus();
 							}}
@@ -265,32 +287,49 @@ function Finder() {
 							</li>
 						);
 					})}
-					{elsewhere.map((id, k) => {
+					{settings.map((setting, k) => {
 						const i = rows.length + k;
 						return (
 							<li
-								key={id}
+								key={`${setting.tab} ${setting.id}`}
 								id={`find-${i}`}
 								role="option"
 								aria-selected={i === at}
 								className={cx("find-row", i === at && "on")}
-								onPointerMove={() => i !== at && setAt(i)}
+								onPointerMove={() => i !== at && !giving && setAt(i)}
 								onClick={() => choose(i)}
 							>
-								<Icon name={id === "docs.find" ? "document" : "settings"} size={16} />
+								<Icon name="settings" size={16} />
 								<span className="find-name">
-									<b>
-										Look for “{text.trim()}” in {id === "docs.find" ? "the docs" : "Settings"}
-									</b>
+									<b>{setting.asked ?? setting.title}</b>
+									<small>in Settings</small>
 								</span>
 							</li>
 						);
 					})}
+					{elsewhere.map(({ where, icon }, i) => (
+						<li
+							key={where}
+							id={`find-${i}`}
+							role="option"
+							aria-selected={i === at}
+							className={cx("find-row", i === at && "on")}
+							onPointerMove={() => i !== at && setAt(i)}
+							onClick={() => choose(i)}
+						>
+							<Icon name={icon} size={16} />
+							<span className="find-name">
+								<b>
+									Look for “{text.trim()}” in {where}
+								</b>
+							</span>
+						</li>
+					))}
 				</ul>
 				{typed && count === 0 && <p className="find-none">No action is called that.</p>}
 				<span className="visually-hidden" role="status">
 					{typed
-						? `${rows.length} found.${now ? ` ${now.name}${now.note ? `, ${now.note}` : ""}` : ""}`
+						? `${rows.length + settings.length} found.${now ? ` ${now.name}${now.note ? `, ${now.note}` : ""}` : ""}`
 						: ""}
 				</span>
 			</section>

@@ -54,13 +54,13 @@ export function openModel(bytes: Uint8Array): (IsolatedScene & { outline: PlaceO
 	return scene && { ...scene, outline };
 }
 
-/** What a person has set of the grid: whether it is drawn, and its step, or null to keep to the Move snap's. */
+/** What a person has set of the grid: whether it is drawn, and its step, or null to keep to the Move Snap's. */
 export interface GridChoice {
 	on: boolean;
 	step: number | null;
 }
 
-/** The steps the grid's menu offers, beside the Move snap's own. */
+/** The steps the grid's menu offers, beside the Move Snap's own. */
 export const GRID_STEPS = [0.1, 0.25, 0.5, 1, 2, 4, 8, 16] as const;
 
 /** The grid under `box`. `origin`: where its axis lines cross, kept while the piece moves about on it. */

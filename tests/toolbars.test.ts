@@ -167,7 +167,7 @@ describe("the toolbar specs", () => {
 				bar.id,
 			).toBe(false);
 		}
-		expect(order(DOCS_SITE_BAR)).toContain("Search the docs");
+		expect(order(DOCS_SITE_BAR)).toContain("Search the Docs");
 		const touch = order(DOCS_SITE_BAR_TOUCH);
 		expect(touch.indexOf("Search")).toBeLessThan(touch.indexOf("Contents"));
 		const phone = order(DOCS_SITE_BAR_PHONE);
@@ -406,7 +406,9 @@ describe("the documentation's toolbar linker", () => {
 	});
 
 	it("defines every transpiler helper it calls", () => {
-		const called = new Set([...linker.matchAll(/\b(__[A-Za-z]\w*)\s*\(/g)].map((found) => found[1]));
+		const called = new Set(
+			[...linker.matchAll(/\b(__[A-Za-z]\w*)\s*\(/g)].map((found) => found[1]),
+		);
 		const undeclared = [...called].filter(
 			(name) => !new RegExp(String.raw`(?:var|let|const|function)\s+${name}\b`).test(linker),
 		);

@@ -2,16 +2,18 @@
 
 import { useContext } from "react";
 
-import { matches, Search } from "../../../app/settingsParts.jsx";
+import { matches } from "../../../app/settingsList.js";
+import { Search } from "../../../app/settingsParts.jsx";
 import { MemoryUsage } from "../MemoryUsage.jsx";
+import { GRAPHICS } from "./ownWords.js";
 
 export function MemorySection() {
 	const { query, page } = useContext(Search);
-	if (query && !page && !matches(query, "Memory usage in use total RAM Roswaal's 3D view"))
-		return null;
+	const { title, help, words } = GRAPHICS.memoryUsage;
+	if (query && !page && !matches(query, title, help, ...words)) return null;
 	return (
 		// `setting`: found by a search, as a row is.
-		<div className="settings-memory setting">
+		<div className="settings-memory setting" data-setting="memoryUsage">
 			<MemoryUsage notes />
 		</div>
 	);

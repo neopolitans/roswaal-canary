@@ -202,7 +202,7 @@ export function editingAPlacePage(): DocPage {
 					],
 					[
 						"{{`Ctrl` + `I`, `Cmd` + `I` on a Mac}}",
-						"Insert… under the instance picked, or Workspace with none picked, from DataModel or the 3D view. A part or a Model goes in front of the camera, on a part or Terrain if one is near, kept to the Move snap",
+						"Insert… under the instance picked, or Workspace with none picked, from DataModel or the 3D view. A part or a Model goes in front of the camera, on a part or Terrain if one is near, kept to the Move Snap",
 					],
 					[
 						"Rename",
@@ -210,7 +210,7 @@ export function editingAPlacePage(): DocPage {
 					],
 					[
 						"Duplicate",
-						"A copy of it, or of every one picked, as one step to undo. In Workspace it goes to the nearest clear space straight above the original, within 10 studs, or else on top of it, kept to the Move snap. It has new ids, and references inside it point into it.{{ `Ctrl` + `D`, `Cmd` + `D` on a Mac}}",
+						"A copy of it, or of every one picked, as one step to undo. In Workspace it goes to the nearest clear space straight above the original, within 10 studs, or else on top of it, kept to the Move Snap. It has new ids, and references inside it point into it.{{ `Ctrl` + `D`, `Cmd` + `D` on a Mac}}",
 					],
 					["Duplicate in Place", "The same, exactly where the original is"],
 					[

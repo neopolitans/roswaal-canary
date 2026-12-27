@@ -1,6 +1,6 @@
 /**
- * Words about keys in the docs, `{{, or `Ctrl` + `S`}}`: a phone's reader is
- * not shown them, and what is left still reads as a sentence.
+ * Words about keys in the docs, `{{, or `Ctrl` + `S`}}`: a reader with no
+ * keyboard is not shown them, and what is left still reads as a sentence.
  */
 
 import { readFileSync } from "node:fs";
@@ -112,7 +112,7 @@ describe("the words about keys", () => {
 		expect(html).not.toMatch(/\{\{|\}\}/);
 		const css = readFileSync(new URL("../src/app/theme.css", import.meta.url), "utf8");
 		expect(css).toMatch(
-			/:root\[data-docs-device="phone"\]:not\(\[data-keyboard="here"\]\) \.docs-keyed \{\s*display: none/,
+			/:root\[data-keyboard="none"\]:is\(\[data-docs-device="phone"\], \[data-docs-device="tablet"\]\) \.docs-keyed \{\s*display: none/,
 		);
 	});
 });

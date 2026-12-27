@@ -4,6 +4,7 @@
  * what cannot says why, and what is elsewhere says where.
  */
 
+import type { ListedSetting } from "../settingsList.js";
 import type { Action } from "./action.js";
 import { WHERE_SAID } from "./list.js";
 import type { Offer } from "./offers.js";
@@ -19,7 +20,7 @@ export interface Asked {
 
 /** Words that say nothing of which action it is. */
 const FILL = new Set(
-	"the a an it its my this that to of in at please can i do how make let me set want need is be with for by and some put go get degrees degree studs stud times".split(
+	"the a an it its my this that to of in at please can i do how make let me set want need is be change with for by and some put go get degrees degree studs stud times".split(
 		" ",
 	),
 );
@@ -76,11 +77,13 @@ function slip(a: string, b: string): boolean {
 /** How well a word typed fits one of an action's. */
 function fit(typed: string, own: string): number {
 	if (own === typed) return 10;
+	// One of a thing, or several.
+	if (typed.length > 2 && own.length > 2 && (`${own}s` === typed || `${typed}s` === own)) return 9;
 	if (own.startsWith(typed)) return 7;
 	if (typed.length < 4) return 0;
 	if (own.length > 3 && typed.startsWith(own)) return 6;
-	if (own.endsWith(typed)) return 5;
-	if (slip(typed, own)) return 4;
+	if (slip(typed, own)) return typed.length > 4 ? 6.5 : 5;
+	// In the middle of another word, or at its end: "sign" of "design".
 	return own.includes(typed) ? 3 : 0;
 }
 
@@ -92,12 +95,27 @@ const plain = (text: string): string[] =>
 /** All of its name typed: ahead of the rest, but not so far that they are not shown. */
 const WHOLE = 40;
 
-export function score(action: Action, asked: Asked, switches: boolean): number {
+/**
+ * What the words come to at least, and the best of them alone: under it a word
+ * is only touched in passing, and nothing is a better answer than that is.
+ */
+const WEAK = 9.3;
+const WEAK_WORD = 7.5;
+
+/** What scores less than this share of the best is not what was meant. */
+const CLOSE = 0.42;
+
+export function score(
+	action: Pick<Action, "name" | "words" | "number">,
+	asked: Asked,
+	switches: boolean,
+): number {
 	const name = plain(action.name);
 	const others = (action.words ?? []).map(plain);
 	if (asked.whole && name.join(" ") === asked.whole) return WHOLE;
 	if (asked.words.length === 0) return 0;
 	let sum = 0;
+	let top = 0;
 	let missed = 0;
 	for (const word of asked.words) {
 		const best = Math.max(
@@ -108,12 +126,14 @@ export function score(action: Action, asked: Asked, switches: boolean): number {
 		// One word of several that fits nothing is let go by: people say more than the name.
 		if (best === 0 && (++missed > 1 || asked.words.length < 2)) return 0;
 		sum += best;
+		top = Math.max(top, best);
 	}
-	if (missed) sum *= 0.5;
+	if (missed) sum *= 0.45;
 	const said = asked.words.join(" ");
 	if (name.join(" ") === said) sum += 14;
 	else if (name.join(" ").startsWith(said)) sum += 3;
-	if (others.some((of) => of.join(" ") === said)) sum += 9;
+	if (others.some((of) => [said, asked.whole].includes(of.join(" ")))) sum += 9;
+	if (sum < WEAK || top < WEAK_WORD) return 0;
 	if (asked.number !== null) sum += action.number ? 16 : -4;
 	if (asked.on !== null) sum += switches ? 10 : -3;
 	return sum - name.length * 0.3;
@@ -182,7 +202,7 @@ export function findActions(
 	const best = Math.max(0, ...hits.map((h) => h.score));
 	const seen = new Set<string>();
 	return hits
-		.filter((h) => h.score > best * 0.42)
+		.filter((h) => h.score > best * CLOSE)
 		.sort(
 			(a, b) =>
 				Number(b.row.offer !== null && !b.row.offer.why) -
@@ -199,6 +219,49 @@ export function findActions(
 			return true;
 		})
 		.slice(0, most);
+}
+
+/** How many settings are shown at least, where there are some, however many actions fit as well. */
+const SETTINGS_KEPT = 2;
+
+/** The settings `text` could mean, the best first: the title counts as an action's name does. */
+export function findSettings(
+	all: readonly ListedSetting[],
+	text: string,
+): { setting: ListedSetting; score: number }[] {
+	// On, off and a number say what to set it to, and not which it is.
+	const asked: Asked = { ...readAsked(text), on: null, number: null };
+	return all
+		.map((setting) => {
+			const by = (name: string) => score({ name, words: setting.words }, asked, false);
+			return { setting, score: Math.max(by(setting.title), by(setting.asked ?? setting.title)) };
+		})
+		.filter((h) => h.score > 0)
+		.sort((a, b) => b.score - a.score);
+}
+
+/**
+ * The rows for `text`, `most` of them: what can be done, and after it what can
+ * be set. One of either that is plainly meant leaves out what only might be.
+ */
+export function findAll(
+	all: readonly Action[],
+	offers: ReadonlyMap<string, Offer>,
+	settings: readonly ListedSetting[],
+	text: string,
+	most: number,
+): { actions: Found[]; settings: ListedSetting[] } {
+	const asked = readAsked(text);
+	const hits = findActions(all, offers, text, most).map((row) => ({
+		row,
+		score: score(row.action, asked, row.on !== undefined),
+	}));
+	const set = findSettings(settings, text);
+	const best = Math.max(0, ...hits.map((h) => h.score), ...set.map((h) => h.score));
+	const actions = hits.filter((h) => h.score > best * CLOSE).map((h) => h.row);
+	const found = set.filter((h) => h.score > best * CLOSE).map((h) => h.setting);
+	const kept = Math.min(found.length, Math.max(SETTINGS_KEPT, most - actions.length), most);
+	return { actions: actions.slice(0, most - kept), settings: found.slice(0, kept) };
 }
 
 /** With nothing typed: what was done lately, then what is done most, of what can be done here. */

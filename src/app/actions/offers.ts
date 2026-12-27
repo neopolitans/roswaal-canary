@@ -4,6 +4,7 @@
  * offers is somewhere else.
  */
 
+import type { ListedSetting } from "../settingsList.js";
 import type { Action } from "./action.js";
 
 /** What is given with an action asked for: a number, or which way to switch. */
@@ -12,6 +13,8 @@ export interface Given {
 	on?: boolean;
 	/** What was typed, for one that looks something up. */
 	text?: string;
+	/** The setting to open at. */
+	setting?: ListedSetting;
 }
 
 export interface Offer {
@@ -19,6 +22,8 @@ export interface Offer {
 	why?: string;
 	/** Whether it is on, for one that switches. */
 	on?: boolean;
+	/** What is found by its own name and is this action's to open: a setting. */
+	among?: () => readonly ListedSetting[];
 	run: (given: Given) => void;
 }
 

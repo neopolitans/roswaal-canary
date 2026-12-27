@@ -6,7 +6,7 @@
  * author, on an M2 iPad, 23 Dec 2026). So there are two. Duplicate in place
  * does that. Duplicate lifts the copy to the nearest clear space straight
  * above, on top of the original where that is free, as most editors do (the
- * author, 24 Dec); it went to one side before. The Move snap keeps it to
+ * author, 24 Dec); it went to one side before. The Move Snap keeps it to
  * whole steps. Several go as one, keeping their places among themselves. The
  * copies end up picked, so a second press carries on from them, in a stack.
  * What is outside Workspace, or holds no part, has no above, and is
@@ -21,7 +21,7 @@ import { groupedInstances, type InstanceStep, type PlaceStep } from "./placeHist
 /** An outline's nodes: a class, a name, the parent's index and flags. */
 type Nodes = readonly (readonly [number, string, number, number])[];
 
-/** What a copy above keeps to: the Move snap's step, or 0 for none. */
+/** What a copy above keeps to: the Move Snap's step, or 0 for none. */
 export interface Above {
 	step: number;
 }

@@ -1,5 +1,5 @@
 /**
- * Show keys: a small row over the work with the keys, buttons and gestures
+ * Show Keys: a small row over the work with the keys, buttons and gestures
  * that do something now, lit as they are held. For anybody whose keyboard is
  * out of sight, and for finding what nothing on the page gives away.
  *
@@ -86,7 +86,7 @@ export function ShowKeys() {
 			const label = SHOW_KEYS_CHOICES.find((c) => c.value === next)?.label ?? "";
 			// Once what it turned on is listening; Off has nothing to say it with.
 			setTimeout(() =>
-				watch.current?.say({ mods: [], caps: [{ key: "?" }], say: `Show keys: ${label}` }),
+				watch.current?.say({ mods: [], caps: [{ key: "?" }], say: `Show Keys: ${label}` }),
 			);
 		};
 		addEventListener("keydown", onKey);

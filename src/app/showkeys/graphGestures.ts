@@ -95,7 +95,7 @@ const RARE: ReadonlySet<GraphKey> = new Set(["redo", "export", "docs", "paste", 
 /** The keys said at rest, where there is what they need; the others wait for Ctrl or Shift. */
 const AT_REST: ReadonlySet<GraphKey> = new Set(["align", "connect", "duplicate", "comment"]);
 
-/** The keys of `table` that work now, each as Show keys says it. */
+/** The keys of `table` that work now, each as Show Keys says it. */
 function keyGestures<K extends GraphKey>(
 	ask: Ask,
 	table: Actions<K>,

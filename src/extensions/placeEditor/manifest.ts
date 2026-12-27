@@ -1,6 +1,7 @@
 /** The Place Editor: a place drawn in 3D, in a tab of its own. */
 
 import type { ExtensionManifest } from "../manifest.js";
+import { BENCHMARK, DRAWING, GRAPHICS } from "./settings/ownWords.js";
 import { PLACE_EDITING, SCENE_VIEW } from "./settings.js";
 
 export type PlaceEditorModule = typeof import("./app/placeEditorModule.js");
@@ -35,6 +36,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	placeEditing: PLACE_EDITING,
+	placeEditingOwn: DRAWING,
 	placeEditingRows: () =>
 		import("./settings/DrawingTools.jsx").then((m) => ({ default: m.PlaceEditingRows })),
 	pages: [
@@ -46,6 +48,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 			groups: SCENE_VIEW,
 			component: () =>
 				import("./settings/SceneViewSections.jsx").then((m) => ({ default: m.SceneViewSections })),
+			own: GRAPHICS,
 		},
 		{
 			id: "benchmark",
@@ -53,6 +56,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 			note: "Test how fast this device draws.",
 			component: () =>
 				import("./settings/BenchmarkSection.jsx").then((m) => ({ default: m.BenchmarkSection })),
+			own: BENCHMARK,
 		},
 	],
 	releases: [

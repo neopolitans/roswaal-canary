@@ -15,11 +15,11 @@ export const APP = actions("any", {
 	keys: {
 		name: "Keys",
 		icon: "keyboard",
-		words: ["shortcuts", "change a key", "keybindings", "hotkeys"],
+		words: ["shortcuts", "keyboard", "change a key", "keybindings", "hotkeys"],
 		keys: [],
 	},
 	showKeys: {
-		name: "Show keys",
+		name: "Show Keys",
 		icon: "keyboard",
 		words: ["shortcuts", "hints", "what can I press"],
 		keys: ["?"],
@@ -126,18 +126,18 @@ export const PLACE_MORE = actions("place", {
 		number: { of: "Transparency", min: 0, max: 1, first: 0.5, percent: true },
 	},
 	moveSnap: {
-		name: "Move snap",
+		name: "Move Snap",
 		icon: "vpSnap",
 		words: ["grid size", "increment", "studs"],
 		keys: [],
-		number: { of: "Move snap, in studs", min: 0.001, max: 1000, first: 1 },
+		number: { of: "Move Snap, in studs", min: 0.001, max: 1000, first: 1 },
 	},
 	turnSnap: {
-		name: "Rotate snap",
+		name: "Rotate Snap",
 		icon: "vpSnap",
 		words: ["angle", "degrees", "increment"],
 		keys: [],
-		number: { of: "Rotate snap, in degrees", min: 0.1, max: 180, first: 15 },
+		number: { of: "Rotate Snap, in degrees", min: 0.1, max: 180, first: 15 },
 	},
 	anchored: { name: "Anchored", icon: "vpAnchor", words: ["anchor", "fall", "stay put"], keys: [] },
 	canCollide: {

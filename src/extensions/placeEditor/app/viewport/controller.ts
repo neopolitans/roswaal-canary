@@ -1124,6 +1124,13 @@ const DEEP_TRIES = 90;
 const sameCamera = ({ eye, at }: Camera): string => [...eye, ...at].join();
 
 /** The places whose shapes from another time were looked for since the page was opened. */
+/** The browser refused a sketch that nothing else has: said where it is drawn. */
+const noRoomToSketch = () =>
+	sayAtHand({
+		words: "This browser has no room to keep your sketch. Export the project to keep it.",
+		warns: true,
+		stays: true,
+	});
 const recovered = new Set<string>();
 
 export class ViewportController {
@@ -2940,7 +2947,7 @@ export class ViewportController {
 		return clickReach(alt, ctrl, this.options.altClickSteps);
 	}
 
-	/** What Show keys asks of the view, besides its state: see viewGestures.ts. */
+	/** What Show Keys asks of the view, besides its state: see viewGestures.ts. */
 	keysNow(): {
 		dragging: "part" | "handle" | null;
 		altSteps: boolean;
@@ -4061,11 +4068,10 @@ export class ViewportController {
 		if (recovered.has(key) || !stamp) return;
 		recovered.add(key);
 		onKeepRefused(() =>
-			showToast({
-				title: "This browser has no room for your shapes",
-				detail: "Press Done, and save the place.",
-				icon: "shapes",
-				tone: "warn",
+			sayAtHand({
+				words: "This browser has no room to keep your shapes. Press Done, and save the place.",
+				warns: true,
+				stays: true,
 			}),
 		);
 		const model = this.modelFile ? this.placeFile : null;
@@ -4413,7 +4419,7 @@ export class ViewportController {
 	/** The place that is out is another, or is out again: what is sketched in it is read. */
 	private openBook(): void {
 		const file = this.placeFile;
-		const book = file ? bookOf(this.placeProject, file, keptByHost) : null;
+		const book = file ? bookOf(this.placeProject, file, keptByHost, noRoomToSketch) : null;
 		if (book === this.book) return book?.resume();
 		this.bookHeard?.();
 		this.book = book;
@@ -4852,7 +4858,7 @@ export class ViewportController {
 		this.redraw();
 	}
 
-	/** The grid shown or hidden, or another step for it; null keeps to the Move snap's. */
+	/** The grid shown or hidden, or another step for it; null keeps to the Move Snap's. */
 	chooseGrid(patch: Partial<GridChoice>): void {
 		this.gridChoice = { ...this.gridChoice, ...patch };
 		if (patch.step !== undefined) this.gridAt = null;
@@ -5336,7 +5342,7 @@ export class ViewportController {
 
 	setSnap(patch: Partial<Snap>): void {
 		this.set({ snap: { ...this.state.snap, ...patch } });
-		// The grid keeps to the Move snap's step.
+		// The grid keeps to the Move Snap's step.
 		if (this.alone && patch.move !== undefined) this.isolatedDrawn(false);
 	}
 
@@ -5374,7 +5380,7 @@ export class ViewportController {
 	/**
 	 * Where Insert Object puts a new part of `size`: in front of the camera,
 	 * on the first part or Terrain the centre ray meets if it is near, kept
-	 * to the Move snap where that is on (insertSpot.ts). With `aim`, the ray
+	 * to the Move Snap where that is on (insertSpot.ts). With `aim`, the ray
 	 * a press opened the view's menu on: on what it meets however far, out
 	 * to AIMED_REACH. Terrain is asked of the host, which holds the grid
 	 * (`GET /place/terrain/hit`); without an answer the parts alone are. Null
@@ -5403,7 +5409,7 @@ export class ViewportController {
 		return insertSpot(eye, forward, nearerHit(part, ground), size, moveOn ? move : 0, reach);
 	}
 
-	/** What Duplicate's copy above keeps to: the Move snap's step. */
+	/** What Duplicate's copy above keeps to: the Move Snap's step. */
 	copyAbove(): Above {
 		const { move, moveOn } = this.state.snap;
 		return { step: moveOn ? move : 0 };

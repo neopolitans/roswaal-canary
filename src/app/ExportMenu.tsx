@@ -106,17 +106,19 @@ function leftOutLine(to: Format, kinds: readonly [string, number][]): string {
 	);
 }
 
-/** What the sketch adds to the place, and that a copy to publish has none of it. */
+/** What the sketch adds to the place, and that a copy to publish has none of it: `alone`, where nothing but that goes out. */
 export function sketchLine(
 	{ noted, plain, strokes }: StudioCount,
 	{ notes, edge }: { notes: boolean; edge: boolean },
-	trim: boolean,
+	trim: false | "beside" | "alone",
 ): string {
+	if (trim === "alone") return NOT_PUBLISHED;
 	const objects = notes ? noted + (edge ? strokes : 0) : plain;
 	if (objects === 0) return "Nothing of it would be in the place.";
 	const adds = `Adds a Folder to Workspace, ${objects.toLocaleString("en-GB")} objects in all.`;
-	return trim ? `${adds} The copy to publish has none of it.` : adds;
+	return trim ? `${adds} ${NOT_PUBLISHED}` : adds;
 }
+const NOT_PUBLISHED = "The copy to publish has none of it.";
 
 export function ExportMenu({
 	onClose,
@@ -598,7 +600,11 @@ export function ExportMenu({
 													<Toggle on={sketchEdge} label="Dark Edge" onChange={setSketchEdge} />
 												)}
 												<span className="export-menu-note">
-													{sketchLine(drawn, { notes: sketchNotes, edge: sketchEdge }, trim)}
+													{sketchLine(
+														drawn,
+														{ notes: sketchNotes, edge: sketchEdge },
+														trim && (shape === "zip" ? "beside" : "alone"),
+													)}
 												</span>
 											</>
 										)}

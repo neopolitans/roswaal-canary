@@ -452,8 +452,10 @@ export class SketchBook {
 	}
 	/** One found in the place itself (`core/sketches/fromStudio.ts`) is this one from here on: a step, and only where there is none. */
 	takeUp(found: Sketch): void {
-		if (lineCount(this.sketch) === 0)
-			this.act(({ pages }) => ({ pages: [...found.pages, ...pages] }));
+		if (lineCount(this.sketch) > 0) return;
+		this.act(({ pages }) => ({ pages: [...found.pages, ...pages] }));
+		// Asked for, it is to be seen.
+		this.hide(false);
 	}
 	private act(change: (sketch: Sketch) => Sketch, underWay = false): void {
 		if (!underWay) this.commit();

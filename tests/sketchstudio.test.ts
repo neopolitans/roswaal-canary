@@ -2,7 +2,7 @@
 
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { sketchLine } from "../src/app/ExportMenu.jsx";
 import type { Vec } from "../src/core/flow/recipe.js";
 import { blankPlaceBytes, blankPlaceXml } from "../src/core/rbx/blankPlace.js";
@@ -19,70 +19,20 @@ import { isSketchFolder } from "../src/core/rbx/sketchFolder.js";
 import { withSketchFolder } from "../src/core/rbx/sketchPlace.js";
 import { alongCubic, curvesThrough, onCubic, piecesOf } from "../src/core/sketches/curves.js";
 import { sketchFromStudio } from "../src/core/sketches/fromStudio.js";
-import { keptLine, newLayer, type Sketch, type SketchLine } from "../src/core/sketches/sketch.js";
+import { lineCount } from "../src/core/sketches/sketch.js";
 import { readSketch, writeSketch } from "../src/core/sketches/sketchFile.js";
 import { countsInStudio, sketchInStudio } from "../src/core/sketches/toStudio.js";
 import { apart, dot, sub, unit } from "../src/core/sketches/ways.js";
+import { SketchBook } from "../src/extensions/placeEditor/app/sketches/book.js";
 import { rowsWithin, sceneWithout } from "../src/extensions/placeEditor/core/isolate.js";
 import { buildPlaceScene, SCENE_KINDS } from "../src/extensions/placeEditor/core/scene.js";
 import { type Opened, opened } from "./shapeplaces.js";
+import { put, some } from "./somesketch.js";
 
 const FORMATS = ["binary", "xml"] as const;
 const blankOf = (format: (typeof FORMATS)[number]) =>
 	format === "binary" ? blankPlaceBytes() : new TextEncoder().encode(blankPlaceXml());
 
-/** A bending line of `n` points on the flat z = `z`, from `x`. */
-function line(x: number, z: number, more: Partial<SketchLine> = {}, n = 30): SketchLine {
-	const points = new Float64Array(n * 5);
-	for (let i = 0; i < n; i++) {
-		const t = i / Math.max(1, n - 1);
-		points.set([x + t * 6, 8 + Math.sin(t * 7) * 1.5, z, 0.35 + 0.5 * Math.sin(t * 3), 0], i * 5);
-	}
-	const lies = { out: [0, 0, 1] as Vec, eye: [x + 3, 8, z + 12] as Vec, group: 1 };
-	return keptLine({
-		kind: "pencil",
-		colour: "#e8e4da",
-		wide: 0.3,
-		strong: 1,
-		points,
-		lies,
-		...more,
-	});
-}
-const at = (group: number) => ({ out: [0, 0, 1] as Vec, eye: [0, 8, 30] as Vec, group });
-/** One of each: a drawing of two lines, a note of two, a dot, a paper with a line, and a hidden layer. */
-function some(): Sketch {
-	const flat = line(-2, 0, { kind: "ink", lies: undefined, wide: 0.2 });
-	const dot = line(0, 5, { note: true, wide: 0.05, lies: at(3) }, 1);
-	const page = { id: 1, name: "In the place", hidden: false, paper: null };
-	return {
-		pages: [
-			{
-				...page,
-				layers: [
-					newLayer([
-						line(0, 0),
-						line(1, 0),
-						line(0, 5, { note: true, wide: 0.05, colour: "#2fd5ff", lies: at(2) }),
-						line(1, 5, { note: true, wide: 0.05, colour: "#2fd5ff", lies: at(2) }),
-						dot,
-						line(0, 9, { used: true, lies: at(4) }),
-					]),
-					{ ...newLayer([line(20, 0, { lies: at(5) })]), name: "Later", hidden: true, strong: 0.5 },
-				],
-			},
-			{
-				id: 2,
-				name: "Front",
-				hidden: false,
-				paper: { at: [0, 9, -4], right: [1, 0, 0], up: [0, 1, 0], size: [18, 13], solid: 0.86 },
-				layers: [newLayer([flat])],
-			},
-		],
-	};
-}
-const put = (bytes: Uint8Array, sketch = some(), choices = { notes: true }) =>
-	withSketchFolder(bytes, sketchInStudio(sketch, choices));
 const folderOf = (bytes: Uint8Array) => readRbx(bytes).instances.filter(isSketchFolder);
 const inside = (inst: RbxInstance): RbxInstance[] => [inst, ...inst.children.flatMap(inside)];
 const tally = (inst: RbxInstance) => {
@@ -203,8 +153,11 @@ describe("a sketch as instances", () => {
 		expect(sketchLine(all, { notes: true, edge: true }, false)).toBe(
 			`Adds a Folder to Workspace, ${total({ notes: true, edge: true })} objects in all.`,
 		);
-		expect(sketchLine(all, { notes: false, edge: true }, true)).toMatch(
-			/The copy to publish has none of it\.$/,
+		expect(sketchLine(all, { notes: false, edge: true }, "beside")).toMatch(
+			/^Adds .* The copy to publish has none of it\.$/,
+		);
+		expect(sketchLine(all, { notes: true, edge: true }, "alone")).toBe(
+			"The copy to publish has none of it.",
 		);
 	});
 	it("only writes on a note what is on it, its points where they were drawn", () => {
@@ -343,12 +296,34 @@ it("the view leaves the place's own out where the project's is drawn, and nothin
 	const scene = buildPlaceScene(workspace, (inst) => index.get(inst));
 	const count = ({ kinds, translucent }: typeof scene) =>
 		SCENE_KINDS.reduce((n, kind) => n + kinds[kind].count + translucent[kind].count, 0);
+	// Each begins where its line was drawn, though its Attachment is in another.
+	const { points } = some().pages[0].layers[0].lines[0];
+	expect(
+		Math.min(...scene.effects!.beams.map(({ from }) => apart(from.position, [...points]))),
+	).toBeLessThan(0.001);
 	const without = sceneWithout(scene, rowsWithin(outline.nodes, [folder]));
 	expect(scene.effects!.beams.length).toBeGreaterThan(3);
 	expect(without.effects!.beams).toEqual([]);
 	expect(without.gizmos!.attachments).toEqual([]);
 	// The paper.
 	expect(count(scene) - count(without)).toBe(1);
+});
+
+it("one found in the place is gone on with as a step, shown, and never over what is drawn already", async () => {
+	const book = new SketchBook({ read: async () => null, write: async () => "" });
+	await vi.waitFor(() => expect(book.ready).toBe(true));
+	book.hide(true);
+	book.takeUp(some());
+	expect([lineCount(book.sketch), book.hidden, book.canUndo]).toEqual([
+		lineCount(some()),
+		false,
+		true,
+	]);
+	const { sketch } = book;
+	book.takeUp(some());
+	expect(book.sketch).toBe(sketch);
+	book.step("undo");
+	expect(lineCount(book.sketch)).toBe(0);
 });
 
 describe("the export", () => {

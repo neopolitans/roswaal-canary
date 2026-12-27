@@ -14,7 +14,8 @@ import { PATH_STYLE, type PathShape } from "../src/core/flow/recipe.js";
 import { writeShape } from "../src/core/flow/shape.js";
 import { LiveRows } from "../src/extensions/placeEditor/app/shapes/liveRows.js";
 import { boxesOf, sceneBoxes } from "../src/extensions/placeEditor/app/viewport/cellSpans.js";
-import { sceneBox } from "../src/extensions/placeEditor/app/viewport/view.js";
+import { GhostScene, ghostPiece } from "../src/extensions/placeEditor/app/viewport/tileGhosts.js";
+import { sceneBox, skyDirections } from "../src/extensions/placeEditor/app/viewport/view.js";
 import type { PlaceScene } from "../src/extensions/placeEditor/core/scene.js";
 import { SCENE_KINDS, SCENE_STRIDE } from "../src/extensions/placeEditor/core/scene.js";
 import { asBrowser, camera, found, lightingWith, savePng, sceneOf, viewOf } from "./sketchView.js";
@@ -69,6 +70,14 @@ describe("rows kept for shapes", () => {
 		const rows = new LiveRows(place, 512, 512);
 		expect(sceneBox(rows.scene)).toEqual(sceneBox(place));
 		expect(sceneBoxes(rows.scene)).toEqual(sceneBoxes(place));
+		// Nor under it in any map of the sky or the sun, straight down among them.
+		const { data, count } = rows.scene.kinds.ball;
+		const spare = data.subarray((count - 1) * SCENE_STRIDE + 9, (count - 1) * SCENE_STRIDE + 12);
+		for (const dir of [...skyDirections(), [0.6, 0.8, 0], [-0.3, 0.9, 0.31], [0, 1, 0]]) {
+			const along = spare.reduce((sum, v, k) => sum + v * dir[k], 0);
+			const aside = Math.hypot(...[...spare].map((v, k) => v - along * dir[k]));
+			expect(aside).toBeGreaterThan(1e6);
+		}
 		// Those in use are.
 		rows.write([pieces()]);
 		expect(sceneBox(rows.scene)).toEqual(sceneBox(made(place)));
@@ -145,5 +154,37 @@ describe.skipIf(!found)("a shape that waits, on Dawn", () => {
 		expect(apart(await shot("gone"), bare).most).toBeLessThanOrEqual(1);
 		expect(v.view.gpuErrors()).toEqual([]);
 		v.view.destroy();
+	}, 300_000);
+
+	it("is drawn, as the copies of a tiling are, under a SketchbookEffect that has a look for its material, or lines of their own", async () => {
+		const [w, h] = [320, 180];
+		const pose = camera([-15, 5, -15], [6, 3, 24]);
+		const place = PLACE();
+		const rows = new LiveRows(place);
+		rows.write([pieces()]);
+		const ids = new Set([new Uint32Array(place.kinds.block.data.buffer)[13]]);
+		const copies = new GhostScene(place, ghostPiece(place, ids), 4).scene;
+		const pencil = { SmoothPlastic: { lineStyle: "Pencil" } };
+		for (const [name, scene, page, materials] of [
+			["lines", rows.scene, { LineOvershoot: 1 }, undefined],
+			["material", rows.scene, {}, pencil],
+			["copies, lines", copies, { LineOvershoot: 1 }, undefined],
+			["copies, material", copies, {}, pencil],
+		] as const) {
+			const v = await viewOf(w, h, place);
+			v.view.setScene(scene);
+			const lighting = lightingWith(page, { cover: 0 });
+			if (materials) lighting.post.sketchbook.materials = materials;
+			await v.frame(lighting, pose);
+			const { slotsGpu: slots } = v.view as unknown as {
+				slotsGpu: { strokedParts: number; rows: GPUBuffer } | null;
+			};
+			// The parts there are and the pieces or copies, and none of the rows kept for more.
+			expect(slots?.strokedParts, name).toBeLessThan(6 + 4 * ids.size + rows.count + 60);
+			// A table by the parts' own ids, and not one as long as a shape's id is high.
+			expect(slots?.rows.size ?? 0, name).toBeLessThan(100_000);
+			expect(v.view.gpuErrors(), name).toEqual([]);
+			v.view.destroy();
+		}
 	}, 300_000);
 });

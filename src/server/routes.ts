@@ -427,6 +427,8 @@ export const SAVES_PROJECT: ReadonlySet<string> = new Set([
 
 /** How many versions' outlines are held for an asker to be told its own still stands. */
 const OUTLINES_HELD = 4;
+/** And how many versions they are found by. */
+const OUTLINES_NAMED = 256;
 /** How many files are held as they were read: the place, and the model files last worked in. */
 const PLACES_HELD = 3;
 /** How many versions of model files are held as the places they open as: their bytes alone. */
@@ -1525,9 +1527,12 @@ export class ApiSession {
 		const key = `${project.root}\0${stamp}`;
 		this.outlines.delete(key);
 		this.outlines.set(key, held.outline);
-		for (const old of this.outlines.keys()) {
-			if (this.outlines.size <= OUTLINES_HELD) break;
+		// Versions with the same outline hold it once: many of those, and few outlines.
+		let apart = new Set(this.outlines.values()).size;
+		for (const [old, outline] of this.outlines) {
+			if (apart <= OUTLINES_HELD && this.outlines.size <= OUTLINES_NAMED) break;
 			this.outlines.delete(old);
+			if (![...this.outlines.values()].includes(outline)) apart--;
 		}
 		return held;
 	}

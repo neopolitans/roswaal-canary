@@ -17,6 +17,7 @@ import {
 	hierarchyProblem,
 } from "../../../../app/hierarchySelect.js";
 import { INSERT_WAIT, type InsertAim } from "../../../../app/insertObject.js";
+import { motionReduced } from "../../../../app/motion.js";
 import {
 	dropTreeAction,
 	requestTreeAction,
@@ -57,13 +58,14 @@ import { type StepVersions, sameVersion } from "../../../../app/placeVersions.js
 import { offerRefPick, refPicking } from "../../../../app/refPick.js";
 import { showToast } from "../../../../app/Toast.jsx";
 import { RELEASES } from "../../../../core/docs/releases.js";
+import type { FlowShape } from "../../../../core/flow/recipe.js";
 import type { HeldMemory } from "../../../../core/heldMemory.js";
 import { type PlaceOutline, SKETCHED } from "../../../../core/rbx/browse.js";
 import { isDefaultSkyImage } from "../../../../core/rbx/defaultSky.js";
 import type { RbxInstance } from "../../../../core/rbx/dom.js";
 import { orientationOf, rotationOf } from "../../../../core/rbx/edit.js";
 import { isSubclassOf } from "../../../../core/roblox.js";
-import { lineCount } from "../../../../core/sketches/sketch.js";
+import { EMPTY_SKETCH, lineCount, type Sketch } from "../../../../core/sketches/sketch.js";
 import { readSketch } from "../../../../core/sketches/sketchFile.js";
 import { effectTextures } from "../../core/effects.js";
 import {
@@ -122,6 +124,8 @@ import {
 import type { Station, StationVariant } from "../benchmark/stations.js";
 import { placeSceneOnly, placeTerrain, placeTerrainHit } from "../sceneApi.js";
 import type { SceneSteps } from "../sceneSteps.js";
+import { ShapesSeen } from "../second/shapesSeen.js";
+import type { ShapesOut } from "../second/shapesTold.js";
 import { sayAtHand } from "../shapes/AtHand.jsx";
 import { hasSculpture, onKeepRefused, recover, sculptureOf, writeKept } from "../shapes/keeping.js";
 import { listenHands, listenShapeKeys } from "../shapes/listen.js";
@@ -534,6 +538,7 @@ const PICKED_ALPHA = 255;
 const HOVER_ALPHA = 190;
 const COPY_ALPHA = 215;
 const EMPTY_IDS: ReadonlySet<number> = new Set();
+const NO_ITEMS: readonly number[] = [];
 
 /** Outline Silhouette's parts for what is picked and what the pointer is over, each kept by its list. */
 interface ControllerSilhouetteKept {
@@ -962,7 +967,16 @@ export interface ViewportElements {
 	 * anything. The benchmark's view, whose runs a stray drag would spoil.
 	 */
 	watchOnly?: boolean;
+	/**
+	 * A second view (`../second/`): the camera is all there is to it. Nothing
+	 * is picked, no tool is out, and what is kept with a place (shapes not made
+	 * yet, its sketches) is neither read nor written here.
+	 */
+	looksOnly?: boolean;
 }
+
+/** What a second view's keys do, beside flying. */
+const LOOKS: readonly OwnAction[] = ["focus", "fit", "stats"];
 
 /** The axes and the readout over them, which stand on the bar rather than in the view. */
 export interface CornerElements {
@@ -1593,6 +1607,7 @@ export class ViewportController {
 		this.refreshSelection();
 		if (again) this.state.tiling?.placeDrawn();
 		this.state.shaping?.placeDrawn();
+		this.shapesSeen?.placeDrawn();
 		this.tileWaiting();
 	}
 
@@ -1637,7 +1652,7 @@ export class ViewportController {
 			this.toPick = null;
 		}
 		if (this.pickLater && place.stamp === this.pickLater.stamp) {
-			this.selection = [this.pickLater.index];
+			this.selection = this.pickLater.items;
 			this.pickLater = null;
 		}
 		this.selection = this.selection.filter((i) => i < nodes.length);
@@ -4184,6 +4199,7 @@ export class ViewportController {
 	}
 	/** Shapes that a window closed or lost had for this place, or had put in it and not saved: here again, once. */
 	private async recoverShapes(): Promise<void> {
+		if (this.looksOnly) return;
 		const key = this.shapesOf();
 		const { stamp } = this.place ?? {};
 		if (recovered.has(key) || !stamp) return;
@@ -4403,6 +4419,7 @@ export class ViewportController {
 			unmake: undoMadeBy,
 			remake: redoMadeBy,
 			place: { next: placeNext, step: stepPlace },
+			built: () => this.overHeard.forEach((heard) => heard()),
 			settled: () => this.alone && this.giveGrid(),
 			over: (drawn) => {
 				this.endShapes();
@@ -4527,6 +4544,7 @@ export class ViewportController {
 		this.set({ shaping: null, shapesWait: false });
 		this.shapesOver?.();
 		this.shapesOver = null;
+		for (const heard of this.overHeard) heard();
 		if (!stays) this.drawHandles();
 	}
 
@@ -4549,6 +4567,7 @@ export class ViewportController {
 	private sketchOut = false;
 
 	private bookHere(): SketchBook | null {
+		if (this.looksOnly) return this.bookSeen;
 		const { placeProject, placeFile } = this;
 		return placeFile ? bookOf(placeProject, placeFile, keptByHost, sketchTold) : null;
 	}
@@ -4594,6 +4613,7 @@ export class ViewportController {
 
 	/** The place has a sketch in it and the project has none: whether to go on with that one, asked once, and `again` as one begins to draw. */
 	private offerSketch(again = false): void {
+		if (this.looksOnly) return;
 		const { book, host, placeFile } = this;
 		const { stamp, outline } = host ?? {};
 		if (!book?.ready || book.problem || lineCount(book.sketch) > 0 || !stamp || !outline) return;
@@ -4619,6 +4639,7 @@ export class ViewportController {
 
 	/** The sketch to the view, or that there is none: with nothing shown, nothing is drawn for it. */
 	private showSketch(view = this.view): void {
+		for (const heard of this.overHeard) heard();
 		if (!view?.setPencil) return;
 		let look = this.sketchLook;
 		if (!look && this.book) {
@@ -5584,10 +5605,21 @@ export class ViewportController {
 
 	/** Picks `index` as the place at `stamp` numbers it: now, or once that version is drawn. */
 	pickAt(stamp: string, index: number): void {
-		if (this.place?.stamp === stamp) this.select([index]);
-		else this.pickLater = { stamp, index };
+		this.pickAllAt(stamp, [index]);
 	}
-	private pickLater: { stamp: string; index: number } | null = null;
+	/** And the same for `items`. */
+	pickAllAt(stamp: string, items: readonly number[]): void {
+		this.pickLater = null;
+		if (this.place?.stamp === stamp) this.select(items);
+		else this.pickLater = { stamp, items };
+	}
+	private pickLater: { stamp: string; items: readonly number[] } | null = null;
+
+	/** The list picked, as it is kept: another list is another pick. None while it has no outline here. */
+	picksNow(): { stamp: string; items: readonly number[] } | null {
+		const stamp = this.place?.stamp;
+		return stamp === undefined ? null : { stamp, items: this.away ? NO_ITEMS : this.selection };
+	}
 
 	/** Everything picked, numbered as the place drawn, whose version it is: null with nothing picked. */
 	pickedIn(): { stamp: string; items: number[] } | null {
@@ -5810,6 +5842,96 @@ export class ViewportController {
 	/** The camera put at `pose` at once, a turn under way stopped: the Profiler's Go there. */
 	goToPose(pose: CameraPose): void {
 		this.turning++;
+		this.putAt(pose);
+	}
+
+	/** The camera flown to `pose` in a moment, the short way round. */
+	flyToPose({ position, rotation, orbit }: CameraPose): void {
+		if (motionReduced()) return this.goToPose({ position, rotation, orbit });
+		const [pitch, yaw] = [(-rotation[0] * Math.PI) / 180, (rotation[1] * Math.PI) / 180];
+		const back = [
+			Math.cos(pitch) * Math.sin(yaw),
+			Math.sin(pitch),
+			Math.cos(pitch) * Math.cos(yaw),
+		];
+		this.flyTo({
+			target: position.map((v, a) => v - orbit * back[a]) as [number, number, number],
+			...{ yaw, pitch, dist: orbit },
+		});
+	}
+
+	/** Where the camera stands and how much it takes in: what another window shows of this one. */
+	eyeNow(): { pose: CameraPose; fov: number; aspect: number } | null {
+		const { clientWidth: w = 0, clientHeight: h = 0 } = this.canvas ?? {};
+		return this.view && h > 0 ? { pose: this.cameraPose(), fov: this.fovY(), aspect: w / h } : null;
+	}
+
+	/** The view as its last frame was drawn, for what lies over it: `hidden`, while a picture is taken. */
+	frameNow(): { holder: HTMLElement; shot: ViewShot; hidden: boolean } | null {
+		const { canvas, els } = this;
+		if (!canvas || !els || !this.view || this.alone) return null;
+		const box = { width: canvas.clientWidth, height: canvas.clientHeight };
+		return { holder: els.holder, shot: this.shot(box), hidden: this.clean };
+	}
+	/** Hears each frame that is drawn, and the marks put away for a picture or back. */
+	onFrame(heard: () => void): () => void {
+		this.frameHeard.add(heard);
+		return () => this.frameHeard.delete(heard);
+	}
+	private readonly frameHeard = new Set<() => void>();
+
+	/** This is a second view, and what is sketched in the place as the editor tells it. */
+	private looksOnly = false;
+	private bookSeen: SketchBook | null = null;
+	seeBook(book: SketchBook): void {
+		this.bookSeen = book;
+		if (this.place) this.openBook();
+	}
+
+	/** What Sculpt has out that is not in the place yet, as the editor tells it. */
+	private shapesSeen: ShapesSeen | null = null;
+	seeShapes(shapes: readonly FlowShape[], taken: readonly number[], stamp: string): void {
+		if (!this.shapesSeen && shapes.length + taken.length === 0) return;
+		this.shapesSeen ??= new ShapesSeen({
+			view: () => this.view,
+			scene: (rows) => {
+				if (rows !== this.shapesTaken) this.shapesBase = null;
+				this.shapesTaken = rows;
+				return this.shapesScene();
+			},
+			stamp: () => this.place?.stamp ?? "",
+			redraw: () => this.redraw(),
+		});
+		this.shapesSeen.show(shapes, taken, stamp);
+	}
+
+	/** What lies over the place here, for a second view to be told of: the sketch, and shapes not made yet. */
+	sketchNow(): { sketch: Sketch; hidden: boolean } {
+		const { sketch = EMPTY_SKETCH, hidden = false } = this.book ?? {};
+		return { sketch, hidden };
+	}
+	shapesNow(): ShapesOut {
+		return (
+			this.state.shaping?.outNow() ?? { shapes: [], taken: [], stamp: this.place?.stamp ?? "" }
+		);
+	}
+	/** Hears that either may be another. */
+	onOver(heard: () => void): () => void {
+		this.overHeard.add(heard);
+		return () => this.overHeard.delete(heard);
+	}
+	private readonly overHeard = new Set<() => void>();
+
+	/** What did not come of the place's images and meshes is asked for again: the editor has more of them now. */
+	assetsAgain(): void {
+		const { view, place } = this;
+		if (!view || !place) return;
+		this.loadImages(view, place);
+		if ((place.meshes ?? []).some(({ made, asset }) => !made && !this.meshCache.has(asset)))
+			this.loadMeshes(view, place);
+	}
+
+	private putAt(pose: CameraPose): void {
 		this.frameSized = false;
 		this.cam.pitch = clampPitch((-pose.rotation[0] * Math.PI) / 180);
 		this.cam.yaw = (pose.rotation[1] * Math.PI) / 180;
@@ -5905,6 +6027,8 @@ export class ViewportController {
 		this.cornerTurn = "";
 		const keys = this.keys();
 		const listen = !els.watchOnly;
+		this.looksOnly = els.looksOnly === true;
+		if (this.looksOnly) this.set({ tool: null });
 		if (listen) {
 			addEventListener("keydown", keys.first, true);
 			addEventListener("keydown", keys.down);
@@ -5913,14 +6037,15 @@ export class ViewportController {
 		}
 		const resize = new ResizeObserver(() => this.fit());
 		resize.observe(els.holder);
-		const deaf = listen
-			? [
-					setTileStarter(this.tileAsked),
-					setIsolator(this.isolateAsked),
-					setShapeEditor(this.editShapes),
-					onFollowed(() => this.isolationFollowed()),
-				]
-			: [];
+		const deaf =
+			listen && !this.looksOnly
+				? [
+						setTileStarter(this.tileAsked),
+						setIsolator(this.isolateAsked),
+						setShapeEditor(this.editShapes),
+						onFollowed(() => this.isolationFollowed()),
+					]
+				: [];
 		// A pen's button with the pen down is the view's own: a press of it opens the menu.
 		if (listen)
 			deaf.push(
@@ -6167,6 +6292,7 @@ export class ViewportController {
 		if (this.sketchOut) this.startSketch();
 		if (this.shapesOut) this.startShapes();
 		else if (this.state.shaping) this.state.shaping.placeDrawn();
+		this.shapesSeen?.placeDrawn();
 		void this.recoverShapes();
 		this.tally.begin();
 		// The view's shaders first, then the place's assets: compiled while 122
@@ -8198,6 +8324,7 @@ export class ViewportController {
 		const pivot = performance.now();
 		this.drawPivot();
 		if (this.alone || this.sizesMark) this.drawSizes();
+		for (const heard of this.frameHeard) heard();
 		this.overlayMs += performance.now() - pivot;
 		this.frames.push(now);
 		this.drawnCount++;
@@ -9628,7 +9755,11 @@ export class ViewportController {
 		const canvas = this.canvas;
 		const holder = canvas?.parentElement;
 		const pivot =
-			this.selection.length === 1 && !this.hidden("pivot") && !this.state.tiling && !this.away
+			this.selection.length === 1 &&
+			!this.hidden("pivot") &&
+			!this.state.tiling &&
+			!this.away &&
+			!this.looksOnly
 				? this.pivotOf(this.selection[0])
 				: null;
 		if (!canvas || !holder || !pivot) {
@@ -9857,6 +9988,7 @@ export class ViewportController {
 		this.giveGrid();
 		this.showSketch();
 		if (this.sizesMark) this.drawSizes();
+		for (const heard of this.frameHeard) heard();
 		this.redraw();
 	}
 
@@ -10388,6 +10520,7 @@ export class ViewportController {
 				if (typing(e)) return;
 				// The view's own keys are the actions' (viewActions.ts).
 				const action = actionForKey(e);
+				if (action && this.looksOnly && !LOOKS.includes(action)) return;
 				// Esc first closes a menu, then lets go of what else is picked, then shows the whole place.
 				if (action === "clear" && this.isolation && !this.drag) {
 					if (menuOpen) return;
@@ -10858,10 +10991,12 @@ export class ViewportController {
 			// A second finger pinches and pans, Box or not.
 			// A pen with its button held may say its tip is what is down.
 			const button = e.pointerType === "pen" && (e.buttons & 2) > 0 ? 2 : e.button;
-			const does = () =>
-				pointers.size > 1 && e.pointerType !== "mouse"
-					? "orbit"
-					: dragMode(held(e, button), this.state.tool, this.state.boxSelect);
+			const does = (): DragMode => {
+				if (pointers.size > 1 && e.pointerType !== "mouse") return "orbit";
+				const drag = dragMode(held(e, button), this.state.tool, this.state.boxSelect);
+				// Nothing is picked in a second view: a mouse's own drag turns it.
+				return this.looksOnly && drag === "none" ? (e.shiftKey ? "pan" : "orbit") : drag;
+			};
 			mode = does();
 			pinches = true;
 			// A handle pressed drags it; a part pressed, with editing on, drags rather

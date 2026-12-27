@@ -490,6 +490,13 @@ export interface PlaceWritten {
 	diskChanged?: boolean;
 }
 
+const stampsHeard = new Set<(stamp: string) => void>();
+/** Hears the version of a place that each answer about one is of, or left: a second view goes by it. */
+export function onPlaceStamp(heard: (stamp: string) => void): () => void {
+	stampsHeard.add(heard);
+	return () => stampsHeard.delete(heard);
+}
+
 /** An answer about the place, read for whether the file it is of has edits waiting, and handed on. */
 function noted<T extends object>(answer: T): T {
 	const { stamp } = answer as { stamp?: unknown };
@@ -576,6 +583,15 @@ export function useTransport(next: { request: Transport; events: () => EventStre
 	openStream = next.events;
 }
 
+/** What asks the host from now on, made of what did: a second view's asks for readings alone. */
+export function throughTransport(wrap: (now: Transport) => Transport): void {
+	transport = wrap(transport);
+}
+
+let sentKey: string | null = null;
+/** The daemon's key as this window was given it, for a second view of it; null on the website. */
+export const daemonKey = (): string | null => sentKey;
+
 /**
  * Sends the daemon's key with every call, in its header, the event stream
  * included: that is read with `fetch` rather than `EventSource`, which cannot
@@ -583,6 +599,7 @@ export function useTransport(next: { request: Transport; events: () => EventStre
  * build's entry point. See `server/token.ts`.
  */
 export function sendDaemonKey(key: string): void {
+	sentKey = key;
 	transport = (url, init) => {
 		const sent = fetchInit(init);
 		return fetch(url, {
@@ -663,6 +680,9 @@ async function sendRequest<T>(url: string, init?: ApiInit): Promise<T> {
 		// The code goes with it, for a caller that answers one refusal differently.
 		throw Object.assign(new Error(body.error ?? "Request failed"), { code: body.code });
 	}
+	const { stamp } = (payload ?? {}) as { stamp?: unknown };
+	if (typeof stamp === "string" && url.startsWith("/api/place"))
+		for (const heard of stampsHeard) heard(stamp);
 	return payload as T;
 }
 

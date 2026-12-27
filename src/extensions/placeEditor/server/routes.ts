@@ -110,11 +110,12 @@ function lightOf(loaded: LoadedPlace): LightingParams {
  * scene of the version `since` names. `patched` says whether it is that
  * scene's changes under the same outline, so the viewer needs no other.
  */
-function sceneAnswer(scenes: PlaceScenes, loaded: LoadedPlace, since: string) {
+function sceneAnswer(scenes: PlaceScenes, loaded: LoadedPlace, since: string, viewer?: string) {
 	// Another file's scene is nothing to say what changed since.
 	const { scene, patch, tree } = scenes.answer(
 		loaded,
 		stampFile(since) === loaded.file ? since : "",
+		viewer,
 	);
 	if (patch) {
 		return {
@@ -246,6 +247,9 @@ export function placeEditorRoutes(
 		 * says in `tree` where each id went (`sceneTree.ts`); the scene is
 		 * sent whole where that is not much more to send.
 		 *
+		 * `viewer` names the second view that asks (`src/app/secondView/`), whose
+		 * last scene is held for it however many edits ago that was.
+		 *
 		 * After an edit made here the scene is not built again: the one
 		 * before is changed where the place was. See `scenes.ts`. And the
 		 * edit's own answer carries this one, asked with `scene`: see `carrying`.
@@ -257,7 +261,8 @@ export function placeEditorRoutes(
 			const loaded = await ctx.loadPlace(project, file);
 			if (query(req, "stamp") !== loaded.stamp)
 				throw new HttpError(409, "The place file has changed. Reload it.");
-			return sceneAnswer(scenes, loaded, text(req.query?.since) ?? "").answer;
+			const { since, viewer } = req.query ?? {};
+			return sceneAnswer(scenes, loaded, text(since) ?? "", text(viewer)).answer;
 		},
 
 		/**

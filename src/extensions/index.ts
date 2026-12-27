@@ -31,15 +31,13 @@ export {
 export { gizmoPalette } from "./placeEditor/gizmoColours.js";
 export { PLACE_EDITOR, type PlaceEditorModule } from "./placeEditor/manifest.js";
 export {
-	antialiasSetting,
-	gizmoScale,
-	OUTLINE_WIDTHS,
 	type OutlineWidth,
 	type PlaceEditorSettings,
 	type ViewportFrameRate,
 	type ViewportRenderer,
 } from "./placeEditor/settings.js";
 export { reportShaders, SHADER_EVENT } from "./placeEditor/shaderEvent.js";
+export { viewOptionsOf } from "./placeEditor/viewOptions.js";
 
 /** All there are. */
 export const EXTENSIONS: readonly ExtensionManifest[] = [PLACE_EDITOR];

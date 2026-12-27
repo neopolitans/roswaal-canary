@@ -9,6 +9,8 @@
  *   only drawn elsewhere for a moment: transform and opacity, nothing else.
  * - **It turns round where it is.** Asked for the other way halfway, it goes
  *   on from what is seen.
+ * - **What goes takes no press**, from the first frame of its going, and nor
+ *   does anything in it.
  * - **No press is lost.** What is pressed while it moves holds still until it
  *   is let go of. A press anywhere else puts everything in its place at once,
  *   and nothing starts to move while a pen or a finger is down.
@@ -307,10 +309,11 @@ function putBack(
 		margin: "0",
 		boxSizing: "border-box",
 		transform: "none",
-		pointerEvents: "none",
 	});
 	if (shared) shared.append(el);
 	else {
+		// From this first frame on it takes no press, nor does anything in it.
+		all.inert = true;
 		all.classList.add("motion-gone");
 		all.setAttribute("aria-hidden", "true");
 		likes.set(within[0], el.parentElement!);

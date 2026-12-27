@@ -96,6 +96,16 @@ function onEdge(p: Point): Point {
 	return best;
 }
 
+/**
+ * How large the ring's mark is, of its own size: at a vivid colour the
+ * triangle's stands on it, and it is a ring round that one.
+ */
+export function ringMark(hsv: Hsv): number {
+	const [a, b] = [pointOf("hue", hsv), pointOf("triangle", hsv)];
+	const apart = Math.hypot(a[0] - b[0], a[1] - b[1]);
+	return 1 + 0.45 * clamp((0.2 - apart) / 0.12);
+}
+
 /** What of a wheel a press is on. */
 export type WheelPart = "disc" | "hue" | "triangle" | "square";
 
@@ -413,6 +423,12 @@ export function ColourWheel({
 							left: `${x * 100}%`,
 							top: `${y * 100}%`,
 							background: part === "hue" ? "var(--cp-hue)" : css(rgb),
+							...(part === "hue"
+								? {
+										width: `calc(var(--cp-thumb) * ${ringMark(hsv)})`,
+										height: `calc(var(--cp-thumb) * ${ringMark(hsv)})`,
+									}
+								: {}),
 						}}
 						role="slider"
 						tabIndex={0}

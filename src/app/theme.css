@@ -12,6 +12,18 @@
 	--go: cubic-bezier(0.4, 0, 1, 1);
 }
 
+/* What is on its way out takes no press, whatever is in it: what motion.ts
+   sends off, and what fades where it stands. tests/motion.test.ts has every
+   rule that makes a thing unseen be one of these, or say so itself. */
+.motion-gone,
+.motion-gone *,
+.toast:not(.shown),
+.toast:not(.shown) *,
+.vp-assets-fading,
+.vp-assets-fading * {
+	pointer-events: none !important;
+}
+
 /* Reduced UX Animations, chosen here or by the system: all in its place at once. */
 :root[data-motion="reduced"],
 :root[data-motion="reduced"] *,
@@ -15930,12 +15942,15 @@ a.docs-minor-row .aside {
 	opacity: 0;
 	transform: translateY(-10px) scale(0.96);
 	transition:
-		opacity 160ms ease,
-		transform 260ms cubic-bezier(0.2, 0.9, 0.3, 1.25);
+		opacity var(--motion-leave) var(--go),
+		transform var(--motion-leave) var(--go);
 }
 
 .toast.shown {
 	opacity: 1;
+	transition:
+		opacity var(--motion-quick) linear,
+		transform var(--motion-usual) var(--come);
 	transform: none;
 }
 

@@ -52,6 +52,7 @@ class Fake {
 	played: Played[] = [];
 	look = { transform: "none", opacity: "1" };
 	root = false;
+	inert = false;
 	constructor(
 		readonly name: string,
 		public box = { left: 0, top: 0, width: 40, height: 40 },
@@ -181,10 +182,27 @@ describe("a thing that comes and goes", () => {
 		go(what, { from: "left" }, "draw");
 		expect(one.isConnected).toBe(true);
 		expect(bar.children).toEqual([]);
-		expect(one.style).toMatchObject({ position: "fixed", pointerEvents: "none" });
+		expect(one.style).toMatchObject({ position: "fixed" });
 		one.over();
 		expect(one.isConnected).toBe(false);
 		expect(page.children).toEqual([bar]);
+	});
+
+	it("takes no press from its first frame on, and nor does what is in it", () => {
+		const one = tool("Notice", 0);
+		one.append(new Fake("Open"));
+		bar.append(one);
+		const what = leaving(el(one));
+		one.remove();
+		go(what, { from: "bottom" });
+		const [, like] = page.children;
+		expect(like.contains(one)).toBe(true);
+		expect(like.inert).toBe(true);
+		expect(like.classes.has("motion-gone")).toBe(true);
+		// And where a browser has no `inert`, whatever a child says for itself.
+		expect(css).toMatch(
+			/\.motion-gone,\n\.motion-gone \*,[^{]*\{\n\tpointer-events: none !important;/,
+		);
 	});
 
 	it("turns round from where it is seen", () => {
@@ -325,6 +343,47 @@ describe("Reduced UX Animations", () => {
 				for (const [, rule] of block.matchAll(/(?:^|\n)\t([^\t}][^{]*)\{/g))
 					expect(rule, file).toMatch(/^:root:not\(\[data-motion="full"\]\)/);
 		}
+	});
+});
+
+describe("what is not seen", () => {
+	/** Shown under the pointer or with the keyboard on it, so seen by whoever presses it; or no more than drawn. */
+	const SEEN = [
+		".start-tile-acts",
+		".tb.project-forget",
+		// The picture of a sequence with nothing in it, in a button that says so.
+		".seq-envelope.none",
+		// The next page, over the one it takes the place of.
+		".page-layer[data-entering]",
+		".vp-gizmo .vp-gizmo-neg text",
+		// Where a thumb starts a stick, whether it is seen or not.
+		".vp-zone.away",
+	];
+
+	it("takes no press, in any stylesheet", () => {
+		const faults: string[] = [];
+		const deaf = /\.motion-gone,([^{]*)\{\n\tpointer-events: none !important;/.exec(css)![1];
+		const files = ["theme", "shapes", "tiled", "colourPicker", "findAction", "keysPage"];
+		for (const file of [...files, "showkeys/showkeys"]) {
+			const text = readFileSync(new URL(`../src/app/${file}.css`, import.meta.url), "utf8")
+				.replace(/\/\*[\s\S]*?\*\//g, "")
+				.replace(/@keyframes [^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
+			const rules = [...text.matchAll(/([^{};]+)\{([^{}]*)\}/g)].map(
+				([, selector, body]) => [selector.trim().replace(/\s+/g, " "), body] as const,
+			);
+			const safe = new Set(
+				rules
+					.filter(([, body]) => /pointer-events: none|visibility: hidden|display: none/.test(body))
+					.map(([name]) => name),
+			);
+			for (const [name, body] of rules) {
+				if (!/(?:^|\s)opacity: 0;/.test(body) || safe.has(name)) continue;
+				const last = name.split(/(?=\.)/).at(-1)!;
+				if (name.includes("::") || SEEN.includes(name) || deaf.includes(last)) continue;
+				faults.push(`${file}: ${name}`);
+			}
+		}
+		expect(faults).toEqual([]);
 	});
 });
 

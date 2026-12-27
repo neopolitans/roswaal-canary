@@ -277,6 +277,10 @@ export function settingsPage(): DocPage {
 					],
 					["New Layout", "On by default. Off brings back the Legacy Layout."],
 					[
+						"Room",
+						"Where the tools stand in Sculpt and Sketch. **Desk**, the default on a computer: the tools at one side, the brush and colours at the other. **Scene**: everything on a shelf under the scene. **Table**, the default on a tablet: a few tools, and the rest in the ring. A phone has Table.",
+					],
+					[
 						"Variables panel",
 						"**Docked** beside the graph, the default, or in its own **Window**.",
 					],
@@ -513,12 +517,8 @@ export function settingsPage(): DocPage {
 				head: ["Setting", "What it does"],
 				rows: [
 					[
-						"Sculpt and Sketch tools",
-						"**Automatic**, the default, puts them at the sides for a pen or a finger, and above the bar for a mouse. **At the sides** and **Above the bar** keep them there.",
-					],
-					[
 						"Drawing hand",
-						"**Right**, the default, or **Left**. The brush and the colour are at its side, the sizes at the other.",
+						"**Right**, the default, or **Left**. The brush and the colour are at its side, the tools and sizes at the other.",
 					],
 				],
 			},

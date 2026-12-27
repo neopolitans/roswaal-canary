@@ -4148,7 +4148,10 @@ fn surface(i: VOut) -> vec4f {
 fn glowSource(i: VOut) -> vec3f {
 	let away = distance(i.world, u.camPos.xyz);
 	let dim = select(1.0, exp(-0.5 * away * u.horizon.w), hazy());
-	return glowNear(i, dim) * (1.0 - smoothstep(${GLOW_NEAR}.0, ${GLOW_FAR}.0, away));
+	var left = 1.0 - smoothstep(${GLOW_NEAR}.0, ${GLOW_FAR}.0, away);
+	// Under water, gone where its fog ends.
+	if (u.fog.z > 1.5) { left = left * (1.0 - clamp(away / u.fog.y, 0.0, 1.0)); }
+	return glowNear(i, dim) * left;
 }
 fn glowNear(i: VOut, dim: f32) -> vec3f {
 	let row = i.look & 255u;
@@ -4366,6 +4369,13 @@ ${VIEWS_WGSL}
 		let left = exp(-distance(i.world, u.camPos.xyz) * u.horizon.w);
 		let haze = display(u.hazeColour.rgb);
 		shown = pow(min(s.rgb + pow(haze, vec3f(2.2)) * (1.0 - left), vec3f(1.0)), vec3f(1.0 / 2.2));
+	}
+	// Under water its fog hides them as it does all else: Neon's light is off
+	// the display curve the fog is on, and Glass lets through what is behind it.
+	if (u.fog.z > 1.5 && (neon || clearGlass)) {
+		let hidden = clamp(distance(i.world, u.camPos.xyz) / u.fog.y, 0.0, 1.0);
+		shown = mix(shown, display(u.fogColour.rgb), hidden);
+		if (clearGlass) { alpha = mix(alpha, 1.0, hidden); }
 	}
 	// Sky light path, Reflections and Atmosphere haze: tinted by what this
 	// pixel's way here noted (viewTint); Glow area leaves it as it is.
@@ -11661,6 +11671,8 @@ fn at(c: vec2i) -> u32 {
 		const clouds = this.lighting?.clouds;
 		const from = this.clouds;
 		const laid = from?.laid;
+		// Under water they are only what light comes down through its surface: no lines round them.
+		if (this.water.isUnder(eye)) return null;
 		if (!gpu?.clouds || !this.cloudsLaid || !cloudsShown(clouds) || !from || !laid || !this.frameVp)
 			return null;
 		const sheets = cloudInkSheets(clouds, laid.order, gpu.clouds, page);
@@ -12687,7 +12699,14 @@ fn at(c: vec2i) -> u32 {
 		// ended for it, its samples kept, and taken up again (mistOver), which
 		// on a tiled GPU stores and loads the frame once more.
 		const mistPipe =
-			asLit && !heat && !wire && !tinted && !this.probe && mistShown(this.lighting?.mist)
+			asLit &&
+			!heat &&
+			!wire &&
+			!tinted &&
+			!this.probe &&
+			mistShown(this.lighting?.mist) &&
+			// None under water: it lies on the ground in the open.
+			!this.water.isUnder(camera.eye)
 				? this.mistPipeNow()
 				: null;
 		const mistNow = !!mistPipe && !!this.frameVp;
@@ -12766,7 +12785,7 @@ fn at(c: vec2i) -> u32 {
 		if (!placeHeld && !capture) this.placeHeld = false;
 		// Terrain's Clouds: their layer drawn before the place's pass, for its sky to lay over.
 		const cloudOver =
-			!placeHeld && show.sky && show.clouds && !heat && !wire
+			!placeHeld && show.sky && show.clouds && !heat && !wire && !this.water.hidesSky(camera.eye)
 				? this.cloudLayer(encoder, show.cloudDetail)
 				: null;
 		if (!placeHeld) this.cloudsLaid = !!cloudOver;
@@ -13495,7 +13514,7 @@ fn at(c: vec2i) -> u32 {
 			camera,
 			this.width,
 			this.height,
-			this.lighting,
+			this.lighting && this.water.underLight(this.lighting, camera.eye),
 			this.render,
 			on,
 			performance.now() / 1000,

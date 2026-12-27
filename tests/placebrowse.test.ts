@@ -414,17 +414,26 @@ describe("the place routes", () => {
 		const back = await ask(renamed.stamp);
 		expect(back.stamp).toBe(undone.stamp);
 		expect(back.sameOutline).toBe(true);
-		// A version never held, and one held too long ago, are sent the outline.
+		// A version never held is sent the outline.
 		expect((await ask("place.rbxl:never")).outline).toBeDefined();
-		let stamp = undone.stamp;
-		for (let i = 0; i < 5; i++)
-			stamp = (
-				await post("/place/property", stamp, {
-					index: at(now, "Keel"),
-					property: "Transparency",
-					value: i / 10,
-				})
-			).stamp;
+		const set5 = async (stamp: string, property: string, value: (i: number) => unknown) => {
+			let last = stamp;
+			for (let i = 0; i < 5; i++)
+				last = (
+					await post("/place/property", last, {
+						index: at(now, "Keel"),
+						property,
+						value: value(i),
+					})
+				).stamp;
+			return last;
+		};
+		// Many versions with one outline hold it once, so an old one still knows it:
+		// another window that looks along is not sent it anew after a few edits.
+		const valued = await set5(undone.stamp, "Transparency", (i) => i / 10);
+		expect((await ask(undone.stamp)).sameOutline).toBe(true);
+		// Of outlines that differ few are held: one from too long ago is sent it.
+		await set5(valued, "Name", (i) => `Keel ${i}`);
 		expect((await ask(undone.stamp)).outline).toBeDefined();
 	});
 

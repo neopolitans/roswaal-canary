@@ -244,7 +244,7 @@ function Chrome({
 					speed={speed}
 					render={render}
 					finger={finger}
-					mode={{ session: STILL, viewTools: () => tools }}
+					tools={tools}
 				/>
 			</div>
 			{drawing && <div className="sv-panel">{children}</div>}
@@ -252,5 +252,3 @@ function Chrome({
 		</>
 	);
 }
-/** The tools are made anew as this is drawn, and nothing else has to be heard. */
-const STILL = { subscribe: () => () => undefined, getState: () => null };

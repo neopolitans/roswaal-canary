@@ -127,6 +127,8 @@ interface PageRoot {
 /** Writes the height rows have now onto the page, and the person's text size, which their words keep. */
 export function applyMenuRow(root: PageRoot, pref: number | null, screen: RowScreen): void {
 	root.style.setProperty("--menu-row-set", `${shownMenuRow(pref, screen)}px`);
+	// The tools of a room (rooms.css) are as tall where it is set, and as they come until then.
+	root.style.setProperty("--tool-tile", pref === null ? "" : `${pref}px`);
 	root.style.setProperty("--row-text-size", String(screen.text));
 	root.dataset.menuRow = "set";
 }

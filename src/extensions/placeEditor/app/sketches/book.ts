@@ -15,6 +15,7 @@
  */
 
 import { IS_STATIC_HOST } from "../../../../app/pages.js";
+import { stepped, steppedAt } from "../../../../app/stepOrder.js";
 import {
 	drawnOn,
 	type LayerSet,
@@ -217,10 +218,16 @@ export class SketchBook {
 		return this.redos.length > 0;
 	}
 
+	/** When the step that `which` would take was done, or undone. */
+	steppedAt(which: "undo" | "redo"): number {
+		this.commit();
+		return steppedAt((which === "undo" ? this.undos : this.redos).at(-1));
+	}
+
 	/** What has changed since the last step is a step, to go back over. */
 	commit(): void {
 		if (this.sketch === this.last.sketch) return;
-		this.undos.push(this.last);
+		this.undos.push(stepped(this.last));
 		if (this.undos.length > STEPS) this.undos.shift();
 		this.redos = [];
 		this.last = { sketch: this.sketch, page: this.page };
@@ -245,7 +252,7 @@ export class SketchBook {
 		if (!next) return null;
 		const was = this.sketch;
 		// To the page the change is on, so that it is seen.
-		to.push({ sketch: was, page: this.page });
+		to.push(stepped({ sketch: was, page: this.page }));
 		this.sketch = next.sketch;
 		this.page = next.sketch.pages.some(({ id }) => id === next.page) ? next.page : 0;
 		this.last = { sketch: this.sketch, page: this.page };

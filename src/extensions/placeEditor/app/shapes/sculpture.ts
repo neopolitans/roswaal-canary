@@ -11,6 +11,7 @@
  * browser's storage for the next time it is: see `keeping.ts`.
  */
 
+import { stepped, steppedAt } from "../../../../app/stepOrder.js";
 import { met } from "../../../../core/flow/along.js";
 import {
 	type FlowShape,
@@ -237,7 +238,7 @@ export class Sculpture {
 		if (last.shapes !== this.shapes) this.settling?.();
 		this.last = this.now();
 		if (last.shapes === this.shapes) return false;
-		this.back.push(last);
+		this.back.push(stepped(last));
 		if (this.back.length > STEPS) this.back.shift();
 		this.on = [];
 		this.keep(this);
@@ -269,12 +270,9 @@ export class Sculpture {
 	step(which: "undo" | "redo"): boolean {
 		this.commit();
 		const [from, to] = which === "undo" ? [this.back, this.on] : [this.on, this.back];
-		const { placed } = this;
 		const kept = from.pop();
 		if (!kept) return false;
-		to.push(this.last);
-		// Not made again but by Make.
-		if (placed) this.on = [];
+		to.push(stepped(this.last));
 		this.hold(kept);
 		this.choose(kept.pick);
 		this.pickParts(partsIn(this.picked, kept.at));
@@ -293,12 +291,29 @@ export class Sculpture {
 		this.hold({ ...this.last, shapes: [], from: [], opened: [] });
 		this.choose(-1);
 		this.commit();
-		this.emptied = this.shapes;
+		this.emptied.set(this.shapes, id ?? "");
 	}
-	private emptied: readonly FlowShape[] | null = null;
-	/** The last step put them in the place: to undo it, they are taken from there. */
-	get placed(): boolean {
-		return this.last.shapes === this.emptied;
+	/** Each time it was emptied so, by the shapes there were then: none, and no two the same none. */
+	private readonly emptied = new WeakMap<readonly FlowShape[], string>();
+
+	/** The last step put them in the place, by this name: to undo it, they are taken from there. */
+	get placed(): string | null {
+		return this.emptied.get(this.last.shapes) ?? null;
+	}
+	/** Redo would put them there again, by this name. */
+	get places(): string | null {
+		return this.emptied.get(this.on.at(-1)?.shapes ?? []) ?? null;
+	}
+	/** Every step of the place that is one of these steps too. */
+	get puts(): Set<string> {
+		const all = [this.last, ...this.back, ...this.on];
+		return new Set(all.flatMap(({ shapes }) => this.emptied.get(shapes) ?? []));
+	}
+
+	/** When the step that `which` would take was done, or undone. */
+	steppedAt(which: "undo" | "redo"): number {
+		this.commit();
+		return steppedAt((which === "undo" ? this.back : this.on).at(-1));
 	}
 
 	/** Begins with `shapes`, and no steps. */

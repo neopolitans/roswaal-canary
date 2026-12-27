@@ -26,9 +26,12 @@ import type { Above } from "../../../../app/placeDuplicate.js";
 import { onFollowed, sameNumbers } from "../../../../app/placeFollow.js";
 import {
 	lastPlaceStep,
+	onPlaceSteps,
 	type PlaceStep,
+	placeNext,
 	placeStepStands,
 	stepPlace,
+	stepsMadeBy,
 } from "../../../../app/placeHistory.js";
 import { type IsolateAsked, setIsolator, takeIsolateAsked } from "../../../../app/placeIsolate.js";
 import { placeRenamer } from "../../../../app/placeRename.js";
@@ -4181,7 +4184,7 @@ export class ViewportController {
 		sayAtHand({ words });
 		showToast({
 			title: count === 1 ? "The shape is in the place" : `${count} shapes are in the place`,
-			detail: "Press to undo it.",
+			detail: "Undo takes it back.",
 			icon: "shapes",
 			tone: "ok",
 			// That one, and not a change made since.
@@ -4268,11 +4271,17 @@ export class ViewportController {
 					this.treeWanted?.();
 				return true;
 			},
-			unmake: () => {
-				const stands = this.shapesStep ? placeStepStands(this.shapesStep) : "gone";
-				if (stands === "last") stepPlace("undo");
-				return stands !== "under";
+			unmake: (id) => {
+				if (placeNext("undo")?.by === id) stepPlace("undo");
+				else if (stepsMadeBy(id) === "undo") return false;
+				return true;
 			},
+			remake: (id) => {
+				if (placeNext("redo")?.by !== id) return false;
+				stepPlace("redo");
+				return true;
+			},
+			place: { next: placeNext, step: stepPlace },
 			settled: () => this.alone && this.giveGrid(),
 			over: (drawn) => {
 				this.endShapes();
@@ -4291,6 +4300,7 @@ export class ViewportController {
 				void writeKept();
 			}),
 			listenShapeKeys(session),
+			onPlaceSteps(() => session.placeStepped()),
 		];
 		this.shapesOver = () => {
 			for (const stop of deaf) stop();
@@ -4500,6 +4510,7 @@ export class ViewportController {
 			},
 			fly: (to) => this.flyTo(to),
 			snap: () => (this.state.snap.moveOn ? this.state.snap.move : 0),
+			place: { next: placeNext, step: stepPlace },
 			over: () => this.endSketch(),
 		};
 		const session = new SketchSession(book, host);
@@ -4509,6 +4520,7 @@ export class ViewportController {
 				keepBooks();
 			}),
 			listenSketchKeys(session),
+			onPlaceSteps(() => session.placeStepped()),
 		];
 		this.sketchOver = () => {
 			for (const stop of deaf) stop();

@@ -13,6 +13,7 @@ import {
 	onPlaceSteps,
 	type PlaceStep,
 	placeHasKeys,
+	placeNext,
 	placeSteps,
 	recorded,
 	STEPS_BUDGET,
@@ -20,11 +21,13 @@ import {
 	setHistory,
 	setPlaceInFront,
 	setPlaceStepper,
+	setStepsAhead,
 	setStepsBudget,
 	stepPlace,
 	taken,
 	undoKey,
 } from "../src/app/placeHistory.js";
+import { stepTime } from "../src/app/stepOrder.js";
 
 const step = (label: string): PlaceStep => ({
 	kind: "property",
@@ -158,6 +161,25 @@ describe("the bar's Undo and Redo", () => {
 		const step = { kind: "property", index: 1, property: "Name", raw: null, label: "x" } as never;
 		setHistory("opened-after", recorded(historyOf("opened-after"), step, "s1"));
 		expect(placeSteps()).toBe("1|0");
+		setPlaceStepper(null);
+	});
+
+	it("say what is next each way, when it was done, and what is asked for and not answered yet", () => {
+		setPlaceStepper({ project: () => "next-test", step: () => undefined });
+		expect(placeNext("undo")).toBeNull();
+		setHistory("next-test", recorded(EMPTY, step("a"), "v1"));
+		const between = stepTime();
+		setHistory("next-test", recorded(historyOf("next-test"), step("b"), "v2"));
+		expect(placeNext("undo")?.label).toBe("b");
+		expect(placeNext("undo")?.at).toBeGreaterThan(between);
+		// Asked for: the queue counts it as undone before the place has answered.
+		stepPlace("undo");
+		const asked = stepTime();
+		setStepsAhead(() => [1, 1]);
+		expect(placeNext("undo")?.label).toBe("a");
+		expect(placeNext("undo")?.at).toBeLessThan(between);
+		expect(placeNext("redo")).toMatchObject({ label: "b", at: asked - 1 });
+		setStepsAhead(null);
 		setPlaceStepper(null);
 	});
 

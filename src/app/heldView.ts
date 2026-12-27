@@ -75,6 +75,8 @@ export class HeldPointer {
 		way: number;
 		/** It has not gone far enough yet to be meant. */
 		still: boolean;
+		/** Down, it is a press until it has gone as far as a drag. */
+		waits: boolean;
 	} | null = null;
 
 	constructor(private readonly host: HeldHost) {}
@@ -112,13 +114,34 @@ export class HeldPointer {
 		return true;
 	}
 
+	/**
+	 * A press the view has found to be this one's: with Ctrl, where nothing of
+	 * its own is under it. One that stays where it is does nothing.
+	 */
+	take(e: HeldEvent): void {
+		this.theirs = null;
+		this.begin(e, false, false);
+		if (this.now) this.now.waits = true;
+	}
+
 	private begin(
 		{ pointerId: id, clientX: x, clientY: y, shiftKey }: HeldEvent,
 		air: boolean,
 		barrel: boolean,
 	) {
 		const still = air && !barrel && shiftKey;
-		this.now = { id, x, y, air, barrel, does: null, at: { x, y }, way: 0, still };
+		this.now = {
+			id,
+			x,
+			y,
+			air,
+			barrel,
+			does: null,
+			at: { x, y },
+			way: 0,
+			still,
+			waits: barrel && !air,
+		};
 	}
 
 	move(e: HeldEvent): boolean {
@@ -141,7 +164,7 @@ export class HeldPointer {
 			now.at = { x: now.x, y: now.y };
 		}
 		// A press with the button that stays where it is, is one for the menu.
-		if (now.barrel && !now.air && now.way < SLOP) return true;
+		if (now.waits && now.way < SLOP) return true;
 		const does = heldMove(e);
 		const begins = does !== now.does;
 		if (begins && now.does !== null) now.at = { x: now.x, y: now.y };
@@ -239,19 +262,22 @@ export function listenSpace(claims: (e: KeyboardEvent) => boolean, set: (on: boo
 	};
 }
 
+/** Stops the view being moved so. */
+export type HeldView = (() => void) & { take(e: PointerEvent): void };
+
 /** How long after its press a pen's button may still bring the browser's own menu, in milliseconds. */
 const MENU_LATE = 400;
 
 /**
  * Moves the view in `area` by `host`, heard before whatever is in it. `is`:
  * the target is the view, and not something laid over it. Until the returned
- * function.
+ * function, whose `take` gives it a press the view has heard (`HeldPointer`).
  */
 export function attachHeldView(
 	area: HTMLElement,
 	host: HeldHost,
 	is: (target: Element) => boolean = () => true,
-): () => void {
+): HeldView {
 	const held = new HeldPointer(host);
 	const show = () => {
 		const does = held.does ?? (held.space ? "turn" : null);
@@ -273,6 +299,12 @@ export function attachHeldView(
 		const field = document.activeElement;
 		if (field instanceof HTMLElement && field.matches(TYPED)) field.blur();
 		mine(e);
+	};
+	const take = (e: PointerEvent) => {
+		if (!host.on()) return;
+		held.take(e);
+		area.setPointerCapture(e.pointerId);
+		show();
 	};
 	const move = (e: PointerEvent) => {
 		over = true;
@@ -334,10 +366,11 @@ export function attachHeldView(
 	] as const;
 	for (const [type, run] of heard) area.addEventListener(type, run as EventListener, true);
 	area.addEventListener("pointerleave", left);
-	return () => {
+	const stop = () => {
 		deaf();
 		for (const [type, run] of heard) area.removeEventListener(type, run as EventListener, true);
 		area.removeEventListener("pointerleave", left);
 		delete area.dataset.held;
 	};
+	return Object.assign(stop, { take });
 }

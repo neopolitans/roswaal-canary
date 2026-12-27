@@ -16015,6 +16015,25 @@ a.docs-minor-row .aside {
 	border-color: var(--border-strong);
 }
 
+/* While somebody draws (Sculpt, Sketch) it is in the top row, beside the modes'
+   tabs, where no line can be. With no room there it is under them, and a line
+   goes through it: but for one that says what went wrong. */
+@media (min-width: 1180px) {
+	:root[data-view-mode] .toast-layer {
+		top: calc(var(--edge) + env(safe-area-inset-top, 0px));
+		left: calc(50% + 140px);
+		right: 230px;
+		align-items: flex-start;
+		padding: 0;
+	}
+}
+
+@media (max-width: 1179px) {
+	:root[data-view-mode] .toast.toast-clickable:not(.warn) {
+		pointer-events: none;
+	}
+}
+
 /* One with answers: it stays until one is taken. See LayoutNotice.tsx. */
 .toast.layout-notice {
 	padding-right: 7px;
@@ -26616,6 +26635,7 @@ textarea.tb:where(:disabled) {
 }
 
 .vp-assets.vp-assets-fading {
+	pointer-events: none;
 	opacity: 0;
 }
 

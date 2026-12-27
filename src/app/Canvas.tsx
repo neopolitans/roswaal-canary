@@ -101,7 +101,7 @@ import {
 	snapsMove,
 	wheelZooms,
 } from "./graphPresses.js";
-import { attachHeldView } from "./heldView.js";
+import { attachHeldView, type HeldView } from "./heldView.js";
 import { InstanceBrowser } from "./InstanceBrowser.jsx";
 import { Icon } from "./icons.jsx";
 import { ifKeyed } from "./keyboardHere.js";
@@ -637,6 +637,7 @@ export function Canvas({
 	// A mouse has one, so this never mattered. Fingers are several, and without
 	// it the second finger of a pinch moved whatever the first had grabbed.
 	const activePointer = useRef<number | null>(null);
+	const heldView = useRef<HeldView | null>(null);
 
 	useEffect(() => {
 		const element = surface.current;
@@ -721,7 +722,7 @@ export function Canvas({
 			const current = store.getView();
 			store.setView({ ...current, x: current.x + dx, y: current.y + dy });
 		};
-		const unheld = attachHeldView(element, {
+		const held = attachHeldView(element, {
 			on: () => true,
 			button: "held",
 			turn: slide,
@@ -731,13 +732,14 @@ export function Canvas({
 				zoomAbout(x - box.left, y - box.top, 1 / factor);
 			},
 		});
+		heldView.current = held;
 
 		element.addEventListener("wheel", onWheel, { passive: false });
 		element.addEventListener("gesturestart", onGestureStart);
 		element.addEventListener("gesturechange", onGestureChange);
 		element.addEventListener("gestureend", onGestureEnd);
 		return () => {
-			unheld();
+			held();
 			element.removeEventListener("wheel", onWheel);
 			element.removeEventListener("gesturestart", onGestureStart);
 			element.removeEventListener("gesturechange", onGestureChange);
@@ -1129,6 +1131,10 @@ export function Canvas({
 			return;
 		}
 		if (!drag) return;
+		if (drag === "zoom") {
+			heldView.current?.take(e.nativeEvent);
+			return;
+		}
 		const additive = drag === "addBox" || selectAdding.get();
 		if (!additive) store.clearSelection();
 		gesture.current = { kind: "marquee", origin: toWorld(e.clientX, e.clientY), additive };

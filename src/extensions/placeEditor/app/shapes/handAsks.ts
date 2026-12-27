@@ -16,5 +16,12 @@ export function onHandAsk(heard: (ask: HandAsk) => void): () => void {
 	return () => void listeners.delete(heard);
 }
 
+/** Where the hand was last, for what it opens with no button of its own. */
+let hand = { x: 0, y: 0 };
+export const handAt = (): { x: number; y: number } => hand;
+export const handWas = (at: { x: number; y: number }): void => {
+	hand = at;
+};
+
 /** How long a press is held before it is for the ring, in milliseconds. */
 export const HOLDS = 380;

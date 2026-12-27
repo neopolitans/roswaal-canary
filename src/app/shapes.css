@@ -1074,30 +1074,6 @@
 	border-radius: var(--radius-md);
 }
 
-/* What is in hand: a line of it, its name and its size. */
-.vp-hand {
-	position: relative;
-	display: inline-flex;
-	min-width: 0;
-}
-
-.vp-hand > .vp-pick {
-	border-radius: var(--radius-md);
-	cursor: ew-resize;
-	touch-action: none;
-}
-
-.vp-hand-face {
-	flex: none;
-	display: grid;
-	place-items: center;
-}
-
-.vp-hand-face > canvas {
-	width: 46px;
-	height: 18px;
-}
-
 /* A number in the row, which is its own slider: SizeNumber.tsx. */
 .vp-chip.vp-num {
 	padding: 0 6px 0 10px;
@@ -1121,17 +1097,6 @@
 	touch-action: none;
 }
 
-.vp-chip.vp-num.vp-num--glyph {
-	gap: 7px;
-	padding: 0 5px 0 9px;
-}
-
-.vp-num.vp-num--glyph :is(.num-field, .vp-num-typed) {
-	width: 84px;
-	padding: 0 4px;
-	height: 34px;
-}
-
 .vp-num.none .num-field {
 	color: var(--fg-muted);
 	cursor: default;
@@ -1147,99 +1112,6 @@
 	cursor: text;
 }
 
-.vp-chip.vp-dyes {
-	gap: 4px;
-	padding: 0 8px 0 4px;
-	cursor: default;
-}
-
-.vp-chip.vp-dyes:hover {
-	background: var(--bg-panel);
-}
-
-.vp-dye,
-.vp-dye-last {
-	position: relative;
-	display: grid;
-	place-items: center;
-	padding: 0;
-	background: none;
-	border: 0;
-	border-radius: var(--radius-sm);
-	cursor: pointer;
-}
-
-.vp-dye {
-	grid-template-columns: auto 10px;
-	padding: 2px;
-}
-
-.vp-dye > i {
-	width: 44px;
-	height: 24px;
-	box-sizing: border-box;
-	border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent);
-	border-radius: var(--radius-sm);
-}
-
-.vp-dye.on > i,
-.vp-dye:hover:not(:disabled) > i {
-	outline: 2px solid var(--accent);
-	outline-offset: 1px;
-}
-
-.vp-dye > .shapes-key {
-	position: static;
-	align-self: start;
-	font-size: 9px;
-}
-
-.vp-dye-last {
-	width: 26px;
-	height: 28px;
-}
-
-.vp-dye-last > i {
-	width: 20px;
-	height: 20px;
-	box-sizing: border-box;
-	border: 1px solid color-mix(in srgb, var(--fg) 30%, transparent);
-	border-radius: 50%;
-}
-
-.vp-dye-last:hover:not(:disabled) > i {
-	outline: 2px solid var(--fg-muted);
-	outline-offset: 1px;
-}
-
-/* There while work waits: the row's one filled button. */
-.vp-chip.vp-done,
-.vp-chip.vp-done:hover:not(:disabled) {
-	padding-right: 18px;
-	font-weight: 600;
-	color: #fff;
-	background: var(--accent);
-	border-color: var(--accent);
-}
-
-.vp-chip.vp-done:hover:not(:disabled) {
-	filter: brightness(1.08);
-}
-
-.vp-chip.vp-done:disabled {
-	opacity: 0.6;
-}
-
-.vp-done > .shapes-key {
-	color: inherit;
-}
-
-:root[data-look="four-colours"] .vp-chip.vp-done {
-	color: var(--four-black);
-	background: var(--four-orange);
-	border-color: var(--four-black);
-}
-
 /* Over the view and under the bar, whose popovers open over it. */
 .shapes-mode--desk {
 	z-index: 4;
@@ -1251,7 +1123,7 @@
 	/* Clear of the panels and of the bar at its side: barRoom.ts. */
 	right: calc(var(--stand-off, var(--edge)) + env(safe-area-inset-right, 0px));
 	width: 300px;
-	max-height: calc(100% - var(--chrome-top) - 128px);
+	max-height: var(--panel-most, calc(100% - var(--chrome-top) - 10px));
 	padding: 0 0 10px;
 	overflow: hidden;
 	pointer-events: auto;
@@ -1357,10 +1229,6 @@
 	.vp-num .vp-num-typed {
 		width: 92px;
 	}
-
-	.vp-dye-last {
-		display: none;
-	}
 }
 
 /* The sizes on the card: their names in a column, the numbers beside them. */
@@ -1373,18 +1241,6 @@
 
 .shapes-card > .vp-num :is(.num-field, .vp-num-typed) {
 	width: 180px;
-}
-
-/* A line of the pencil in hand, on paper. */
-.vp-sample {
-	display: block;
-	fill: none;
-	background: #ece9e0;
-	border-radius: 4px;
-}
-
-.vp-sample.dark {
-	background: #3b424d;
 }
 
 /* The ring of tools: HandTools.tsx, and its sizes ringPlace.ts. */
@@ -1503,12 +1359,6 @@
 	display: none;
 }
 
-/* How many pieces there are, once that is a lot for the device. */
-.vp-chip.vp-much {
-	color: var(--warning);
-	cursor: default;
-}
-
 /* Space, or a pen's button, is held, and what a drag then does: heldView.ts. */
 [data-held="turn"],
 [data-held="turn"] * {
@@ -1580,226 +1430,6 @@
 	border-radius: 4px;
 }
 
-/* A bar at each side, for a pen or a finger: modeParts.tsx. Between the View
-   chip and the foot; with sticks, over them. At the edge itself, or beside a
-   panel that leaves it no room there: barRoom.ts. */
-.vp-side {
-	position: absolute;
-	top: var(--stand-y, calc(var(--chrome-top) + 56px));
-	height: var(--stand-h, calc(100% - var(--chrome-top) - 132px));
-	display: flex;
-	align-items: center;
-	pointer-events: none;
-}
-
-/* Down to the sticks: nine glyphs on the shortest tablet. */
-.shapes-mode--finger .vp-side {
-	height: var(--stand-h, calc(100% - var(--chrome-top) - 260px));
-	align-items: flex-start;
-}
-
-.vp-side--left {
-	left: calc(var(--stand-off, var(--edge)) + env(safe-area-inset-left, 0px));
-}
-
-.vp-side--right {
-	right: calc(var(--stand-off, var(--edge)) + env(safe-area-inset-right, 0px));
-}
-
-/* As the tablet's bar along the foot stands on its end: glyphs alone. What
-   takes a press is more than what is seen of it, by --reach at each side: out
-   to the edge of the screen, and a little inwards. */
-.vp-side-box {
-	--reach: 10px;
-	position: relative;
-	display: grid;
-	grid-template-rows: minmax(0, 1fr);
-	max-height: 100%;
-	margin: 0 calc(var(--reach) * -1);
-	pointer-events: none;
-}
-
-.vp-side-box::before {
-	content: "";
-	position: absolute;
-	inset: 0 var(--reach);
-	background: var(--bg-panel);
-	border: 1px solid var(--border);
-	border-radius: var(--radius-md);
-	box-shadow: var(--shadow-raised);
-	pointer-events: auto;
-}
-
-.vp-side-bar {
-	position: relative;
-	box-sizing: border-box;
-	display: grid;
-	justify-items: center;
-	width: calc(52px + var(--reach) * 2);
-	min-height: 0;
-	padding: 4px 0;
-	overflow: hidden auto;
-	scrollbar-width: none;
-	pointer-events: none;
-}
-
-.vp-side-bar > * {
-	pointer-events: auto;
-}
-
-/* The number that goes with a hand stands out of it. */
-.vp-side--sizes .vp-side-bar {
-	width: calc(48px + var(--reach) * 2);
-	overflow: visible;
-}
-
-.shapes-mode .vp-side-tile,
-.vp-side-dyes > button {
-	position: relative;
-	display: grid;
-	place-items: center;
-	width: 44px;
-	height: 44px;
-	padding: 0;
-	background: none;
-	border: 0;
-	border-radius: var(--radius-sm);
-}
-
-.vp-side-tile::before,
-.vp-side-dyes > button::before,
-.vp-side-more::before {
-	content: "";
-	position: absolute;
-	inset: 0 calc(var(--reach) * -1 - 4px);
-}
-
-.vp-side-tile.vp-side-named {
-	align-content: center;
-	gap: 1px;
-}
-
-.vp-side-named > span {
-	font-size: 10px;
-	line-height: 1.1;
-	white-space: nowrap;
-}
-
-.vp-side-tile > canvas {
-	width: 36px;
-	height: 14px;
-}
-
-@media (hover: hover) {
-	.shapes-mode .vp-side-tile:hover:not(:disabled) {
-		background: var(--bg-hover);
-	}
-}
-
-.shapes-mode .vp-side-tile.on {
-	background: color-mix(in srgb, var(--accent) 20%, transparent);
-}
-
-/* Filled in blue as Done is in the row, and no larger than the rest: it is
-   looked for by its colour. In sight where the bar is longer than its room. */
-.shapes-mode .vp-side-tile.vp-side-done,
-.shapes-mode .vp-side-tile.vp-side-done:hover:not(:disabled) {
-	position: sticky;
-	bottom: 0;
-	z-index: 1;
-	color: #fff;
-	background: var(--accent);
-}
-
-.shapes-mode .vp-side-tile.vp-side-done:hover:not(:disabled) {
-	filter: brightness(1.08);
-}
-
-:root[data-look="four-colours"] .shapes-mode .vp-side-tile.vp-side-done {
-	color: var(--four-black);
-	background: var(--four-orange);
-}
-
-.vp-side-paint,
-.vp-side-dyes i {
-	box-sizing: border-box;
-	width: 24px;
-	height: 24px;
-	border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent);
-	border-radius: 50%;
-}
-
-.vp-side-dyes i {
-	width: 16px;
-	height: 16px;
-}
-
-.vp-side-dyes {
-	display: grid;
-}
-
-.vp-side-dyes > button:hover i {
-	outline: 2px solid var(--fg-muted);
-	outline-offset: 1px;
-}
-
-.vp-side-line {
-	width: 26px;
-	height: 1px;
-	margin: 3px 0;
-	background: var(--border);
-}
-
-/* Where the tools stand: seldom wanted, and slimmer than the rest. */
-.shapes-mode .vp-side-more {
-	position: relative;
-	display: grid;
-	place-items: center;
-	width: 44px;
-	height: 32px;
-	padding: 0;
-	color: var(--fg-muted);
-	background: none;
-	border: 0;
-	border-radius: var(--radius-sm);
-}
-
-/* A size that stands is the whole width of the bar: theme.css, .num-field-up. */
-.vp-tall {
-	position: relative;
-}
-
-.vp-tall + .vp-tall {
-	margin-top: 4px;
-}
-
-.vp-tall .num-field {
-	--long: clamp(110px, calc((100vh - 330px) / 2), 210px);
-	flex: none;
-	height: var(--long);
-	font-size: var(--text-md);
-	overflow: visible;
-}
-
-.vp-tall .num-field-fill {
-	border-radius: 0 0 calc(var(--radius-xs) - 1px) calc(var(--radius-xs) - 1px);
-}
-
-.vp-tall .num-field-full .num-field-fill {
-	border-radius: calc(var(--radius-xs) - 1px);
-}
-
-/* A press beside it is on it, out to the edge of the screen. */
-.vp-tall .num-field::before {
-	content: "";
-	position: absolute;
-	inset: 0 calc(var(--reach) * -1 - 4px);
-}
-
-.shapes-mode--finger .vp-tall .num-field {
-	--long: clamp(96px, calc((100vh - 390px) / 2), 210px);
-}
-
 .vp-tall-typed.vp-num {
 	bottom: auto;
 	top: 50%;
@@ -1813,8 +1443,8 @@
 	--vp-row: 36px;
 }
 
-.vp-side--right .vp-tall-typed.vp-num {
-	right: calc(100% + 18px);
+.vp-col--right .vp-tall-typed.vp-num {
+	right: calc(100% + 14px);
 	left: auto;
 }
 
@@ -1867,36 +1497,6 @@
 	display: none;
 }
 
-/* The row for a pen is the mouse's to look at. What takes a press is 44. */
-.vp-row--pen .vp-chip:not(.vp-num, .vp-dyes)::before,
-.vp-row--pen .vp-num .num-field::before,
-.vp-row--pen :is(.vp-dye, .vp-dye-last)::before {
-	content: "";
-	position: absolute;
-	inset: -4px;
-}
-
-.vp-row--pen .vp-num .num-field {
-	overflow: visible;
-}
-
-.vp-row--pen .vp-num .num-field::before,
-.vp-row--pen :is(.vp-dye, .vp-dye-last)::before {
-	inset: -10px 0;
-}
-
-.vp-row--pen .vp-joined > .vp-chip {
-	min-width: 44px;
-}
-
-.vp-row--pen .vp-joined > .vp-chip::before {
-	inset: -4px 0;
-}
-
-.vp-row--pen .vp-dye-last {
-	width: 36px;
-}
-
 /* What a finger presses in a panel is 44, seen as slim as elsewhere. */
 .shapes-mode--finger .segmented.mode-tabs > button {
 	position: relative;
@@ -1915,15 +1515,6 @@
 	white-space: nowrap;
 }
 
-/* A finger has no keys: its colour has no column for one. */
-.vp-dock--finger .vp-dye {
-	grid-template-columns: auto;
-}
-
-.vp-dock--finger .vp-chip.vp-dyes {
-	padding: 0 4px;
-}
-
 /* A tablet held upright: the row is as wide as the view, and the sticks stand over it. */
 @media (min-width: 700px) and (max-width: 1132px) and (hover: none) and (pointer: coarse) {
 	[data-view-mode] .next-layout .vp-touch {
@@ -1937,18 +1528,10 @@
 	.shapes-mode--finger .mode-panel.shapes-drawer {
 		top: auto;
 		right: 8px;
-		bottom: calc(var(--edge) + env(safe-area-inset-bottom, 0px) + 118px);
+		bottom: calc(var(--edge) + env(safe-area-inset-bottom, 0px));
 		left: 8px;
 		width: auto;
 		max-height: min(46%, 400px);
-	}
-
-	.shapes-mode--finger .vp-side {
-		height: var(--stand-h, calc(100% - var(--chrome-top) - 318px));
-	}
-
-	.shapes-mode--finger .vp-tall .num-field {
-		--long: clamp(80px, calc((100vh - 480px) / 2), 170px);
 	}
 
 	.vp-flat {
@@ -1969,7 +1552,7 @@
 .vp-sideways .mode-panel.shapes-drawer {
 	top: 6px;
 	right: 66px;
-	bottom: 58px;
+	bottom: 70px;
 	left: auto;
 	width: 320px;
 	max-height: none;
@@ -1984,18 +1567,4 @@
 	top: 6px;
 	right: 66px;
 	--vp-row: 44px;
-}
-
-.vp-sideways .vp-row .vp-num .vp-num-name {
-	display: none;
-}
-
-.vp-sideways .vp-row .vp-chip.vp-num {
-	padding: 0 5px;
-}
-
-.vp-sideways .vp-row .vp-num :is(.num-field, .vp-num-typed) {
-	width: 84px;
-	padding: 0 4px;
-	font-size: 13px;
 }

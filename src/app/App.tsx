@@ -95,6 +95,7 @@ import { Dialog, type FormAnswers } from "./Dialog.jsx";
 import { previewFor } from "./DocsPanel.jsx";
 import { DocsSearch } from "./DocsSearch.jsx";
 import { draftDialog } from "./draftPreview.js";
+import { useRoom } from "./drawRoom.js";
 import { ExportMenu } from "./ExportMenu.jsx";
 import { keepSession, keptSession, takeSession } from "./editorSession.js";
 import {
@@ -1140,6 +1141,7 @@ export function App() {
 		const { shaping, sketching } = viewport?.getState() ?? {};
 		return shaping ? "sculpt" : sketching ? "sketch" : null;
 	});
+	const [room] = useRoom();
 	const drawing = placeDoc && prefs.nextLayout && !compact ? drawMode : null;
 	drawingNow.current = drawing;
 	const placeUnsaved = usePlaceSave().unsaved;
@@ -4582,6 +4584,7 @@ export function App() {
 									<span ref={setCaptureSlot} className="source-slot" />
 								) : undefined
 							}
+							placeModesFirst={room === "desk"}
 							placeModes={
 								placeDoc && prefs.nextLayout ? (
 									<span ref={setModesSlot} className="source-slot" />

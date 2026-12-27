@@ -1,6 +1,6 @@
 /**
  * A recipe as short text, for a place to keep: every attribute of a place goes
- * to everybody who plays it. Text begins with how it is written, `r1:`, in
+ * to everybody who plays it. Text begins with how it is written, `r2:`, in
  * plain sight: an `r`, a whole number and a colon.
  *
  * Every way there has been has a reader of its own, in `recipes/`, that is
@@ -10,7 +10,8 @@
  * which counts as 0.
  */
 
-import { fieldsOfR1, readR1, writeR1 } from "./recipes/r1.js";
+import { readR1, writeR1 } from "./recipes/r1.js";
+import { fieldsOfR2, readR2, writeR2 } from "./recipes/r2.js";
 
 export type Held = Record<string, unknown>;
 
@@ -29,6 +30,8 @@ export interface Encoding {
 const ENCODINGS: readonly Encoding[] = [
 	// The JSON had the same fields.
 	{ mark: 1, read: readR1, write: writeR1, up: (held) => held },
+	// What r1 kept as JSON is in its tables, under the same names.
+	{ mark: 2, read: readR2, write: writeR2, up: (held) => held },
 ];
 
 const MARKED = /^r([1-9]\d*):/;
@@ -103,9 +106,8 @@ export const unpackRecipe = (text: string): Held | null =>
 	isPacked(text) ? (readText(text, () => false).held ?? null) : null;
 
 /** Known, and not in the newest table, so that what was packed before them reads as it did. */
-const SINCE = ["grain", "hung", "made", "dabs"];
-const SINCE_IN_STYLE = ["hang", "detail"];
+const SINCE = ["hung"];
 
 /** The fields a recipe of the kind `type` is known to have, or its style. */
 export const knownFields = (type: unknown, of?: "s"): ReadonlySet<string> =>
-	new Set([...(of ? SINCE_IN_STYLE : SINCE), ...fieldsOfR1(type, of)]);
+	new Set([...(of ? [] : SINCE), ...fieldsOfR2(type, of)]);

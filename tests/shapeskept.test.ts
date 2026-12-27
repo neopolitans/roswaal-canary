@@ -104,8 +104,8 @@ const altered = (change: (held: Record<string, any>) => void) => (text: string) 
 const LONG = JSON.stringify({ ...PATH, note: "x".repeat(2_100_000), base: [0, 0, 0], print: {} });
 const WRONG: [string, (text: string) => string | Uint8Array, RegExp][] = [
 	["of a newer Roswaal", altered((h) => Object.assign(h, { v: 2 })), /newer Roswaal/],
-	["written by a newer Roswaal", (text) => text.replace("r1:", "r9:"), /newer Roswaal/],
-	["written by a far newer one", (text) => text.replace("r1:", "r1204:"), /newer Roswaal/],
+	["written by a newer Roswaal", (text) => text.replace(/^r\d+:/, "r9:"), /newer Roswaal/],
+	["written by a far newer one", (text) => text.replace(/^r\d+:/, "r1204:"), /newer Roswaal/],
 	["of a newer one, and long", () => `r12:${"x".repeat(2_100_000)}`, /newer Roswaal/],
 	[
 		"made in a way there is not yet",
@@ -275,7 +275,7 @@ describe.each(FORMATS)("recipes in a %s place", (format) => {
 		const ways: ((text: string) => string)[] = [
 			(text) => text,
 			altered(() => undefined),
-			(text) => text.replace("r1:", "r7:"),
+			(text) => text.replace(/^r\d+:/, "r7:"),
 			(text) => text.slice(3),
 			(text) => text.slice(0, -9),
 			altered((h) => Object.assign(h, { glow: 0.123456789 })),
@@ -318,7 +318,7 @@ describe.each(FORMATS)("recipes in a %s place", (format) => {
 		const after = texts(await on.saved());
 		expect(after.slice(1)).toEqual(was.slice(1));
 		expect(after[0]).not.toBe(was[0]);
-		expect(after[0]).toMatch(/ r1:/);
+		expect(after[0]).toMatch(/ r2:/);
 	});
 });
 

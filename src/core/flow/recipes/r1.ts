@@ -4,7 +4,8 @@
  * need next goes in an `r2.ts` beside this one, with a step that brings these
  * up to it (`../recipePack.ts`); `tests/recipes` holds some of every kind to
  * what they were. Programs that are not ours read these by a description of
- * just this, so it is the format and not only our way of reading it.
+ * just this, so it is the format and not only our way of reading it. What is
+ * exported is for `r2.ts`, which goes on from these tables.
  *
  * After the mark come bits, as the letters of URL-safe base64 with no padding.
  * What a recipe has is known by a table, `RECIPE` below: a field is a bit that
@@ -26,7 +27,7 @@
 import { fromBase64, toBase64 } from "../../base64.js";
 
 /** The text is no recipe: caught by `readR1` alone. */
-class Damaged extends Error {}
+export class Damaged extends Error {}
 const damaged = (): never => {
 	throw new Damaged();
 };
@@ -46,7 +47,7 @@ function common(a: number, b: number): number {
 	return a;
 }
 
-class BitWriter {
+export class BitWriter {
 	private bytes: number[] = [];
 	private byte = 0;
 	private free = 8;
@@ -130,7 +131,7 @@ function guess(list: readonly number[], i: number, how: number, lag: number): nu
 /** The most of anything there may be in one, so that no text takes long. */
 const MOST = 200_000;
 
-class BitReader {
+export class BitReader {
 	private at = 0;
 	private left = MOST;
 	constructor(private readonly bytes: Uint8Array) {}
@@ -177,14 +178,17 @@ class BitReader {
 
 // -- what there is to write --------------------------------------------------------------------
 
-type Loose = Record<string, unknown>;
-const isObject = (v: unknown): v is Loose =>
+export type Loose = Record<string, unknown>;
+export const isObject = (v: unknown): v is Loose =>
 	typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** One kind of value: many of it are written together. `lag`: how far back one like it may be. */
-interface Kind {
+export interface Kind {
 	/** An object's fields. */
 	known?: ReadonlySet<string>;
+	/** Its fields again, and what a list is of: for the tables that go on from these. */
+	fields?: readonly Field[];
+	of?: Kind;
 	/** Parts what of `v` it can write from what it cannot, which is undefined for nothing. */
 	split(v: unknown): { own?: unknown; rest?: unknown };
 	put(to: BitWriter, all: readonly unknown[], lag: number): void;
@@ -203,7 +207,7 @@ const isWhole = (v: unknown, per: number): boolean =>
 	typeof v === "number" && Math.abs(v) * per < 2 ** 48 && Math.round(v * per) / per === v;
 
 /** A whole number of `1 / per`. */
-const number = (per: number): Kind =>
+export const number = (per: number): Kind =>
 	leaf(
 		(v) => isWhole(v, per),
 		(to, all, lag) =>
@@ -235,7 +239,7 @@ function numbers(n: number, per: number): Kind {
 }
 
 /** Yes: what says no is left out. */
-const YES = leaf(
+export const YES = leaf(
 	(v) => v === true,
 	() => undefined,
 	(_, n) => Array.from({ length: n }, () => true),
@@ -248,7 +252,7 @@ const EITHER = leaf(
 	},
 	(from, n) => Array.from({ length: n }, () => from.bit() === 1),
 );
-const COLOUR = leaf(
+export const COLOUR = leaf(
 	(v) => typeof v === "string" && /^#[0-9a-f]{6}$/.test(v),
 	(to, all) => {
 		for (const v of all) to.bits(Number.parseInt((v as string).slice(1), 16), 24);
@@ -258,16 +262,16 @@ const COLOUR = leaf(
 
 const utf8 = new TextEncoder();
 const fromUtf8 = new TextDecoder();
-function putText(to: BitWriter, text: string): void {
+export function putText(to: BitWriter, text: string): void {
 	const bytes = utf8.encode(text);
 	to.count(bytes.length);
 	for (const byte of bytes) to.bits(byte, 8);
 }
-function getText(from: BitReader): string {
+export function getText(from: BitReader): string {
 	const n = from.take(from.count());
 	return fromUtf8.decode(Uint8Array.from({ length: n }, () => from.bits(8)));
 }
-const TEXT = leaf(
+export const TEXT = leaf(
 	(v) => typeof v === "string" && fromUtf8.decode(utf8.encode(v)) === v,
 	(to, all) => {
 		for (const v of all) putText(to, v as string);
@@ -276,7 +280,7 @@ const TEXT = leaf(
 );
 
 /** One of a few words, by where it is among them: words are only ever added at the end. */
-const oneOf = (...words: readonly string[]): Kind =>
+export const oneOf = (...words: readonly string[]): Kind =>
 	leaf(
 		(v) => words.includes(v as string),
 		(to, all, lag) =>
@@ -293,7 +297,7 @@ const third = ([x, y]: readonly Three[]): Three => {
 	const at = (a: number, b: number) => Math.round((x[a] * y[b] - x[b] * y[a]) * 1e7) / 1e7 || 0;
 	return [at(1, 2), at(2, 0), at(0, 1)];
 };
-const AXIS = numbers(3, 1e7);
+export const AXIS = numbers(3, 1e7);
 const AXES: Kind = leaf(
 	(v) => Array.isArray(v) && v.length === 3 && v.every((one) => AXIS.split(one).rest === undefined),
 	(to, all, lag) => {
@@ -322,15 +326,16 @@ const AXES: Kind = leaf(
 	},
 );
 
-type Field = readonly [key: string, kind: Kind, otherwise?: unknown];
+export type Field = readonly [key: string, kind: Kind, otherwise?: unknown];
 const same = (a: unknown, b: unknown): boolean =>
 	a === b || (typeof a === "object" && JSON.stringify(a) === JSON.stringify(b));
 
 /** An object, by its fields in their order. One that has what a field has `otherwise` leaves it out. */
-function object(fields: readonly Field[]): Kind {
+export function object(fields: readonly Field[]): Kind {
 	const known = new Set(fields.map(([key]) => key));
 	return {
 		known,
+		fields,
 		split(v) {
 			if (!isObject(v)) return { rest: v };
 			const own: Loose = {};
@@ -387,12 +392,13 @@ function object(fields: readonly Field[]): Kind {
 }
 
 /** Lists of one kind, all that is in them together. One that is just as the last is said to be that. */
-function list(of: Kind): Kind {
+export function list(of: Kind): Kind {
 	const spread = (all: readonly unknown[][]) => ({
 		counts: all.map((one) => one.length),
 		lag: all.length > 1 && all.every((one) => one.length === all[0].length) ? all[0].length : 0,
 	});
 	return {
+		of,
 		split(v) {
 			if (!Array.isArray(v)) return { rest: v };
 			const parts = v.map((one) => of.split(one));
@@ -463,12 +469,12 @@ function turns(kinds: readonly Kind[]): Kind {
 // -- the table: what a recipe has, as of r1 ---------------------------------------------------
 
 /** Whole numbers, and of thousandths of a stud, of ten-thousandths and hundredths. */
-const COUNT = number(1);
-const STUDS = number(1e3);
-const SHARE = number(1e4);
+export const COUNT = number(1);
+export const STUDS = number(1e3);
+export const SHARE = number(1e4);
 const FINE = number(1e2);
 const EXACT = number(1e6);
-const PLACE = numbers(3, 1e3);
+export const PLACE = numbers(3, 1e3);
 
 const STOPS = (value: Kind) =>
 	list(
@@ -478,7 +484,7 @@ const STOPS = (value: Kind) =>
 			["e", value],
 		]),
 	);
-const COLOURS = list(
+export const COLOURS = list(
 	object([
 		["t", SHARE],
 		["c", COLOUR],
@@ -606,13 +612,13 @@ const OUTLINE = object([
 	],
 	["front", COUNT],
 ]);
-const WATER_POINTS = list(
+export const WATER_POINTS = list(
 	object([
 		["p", PLACE],
 		["sharp", YES],
 	]),
 );
-const LOOK = (c1: string, c2: string): readonly Field[] => [
+export const LOOK = (c1: string, c2: string): readonly Field[] => [
 	["c1", COLOUR, c1],
 	["c2", COLOUR, c2],
 	["colours", COLOURS],
@@ -621,7 +627,7 @@ const LOOK = (c1: string, c2: string): readonly Field[] => [
 ];
 
 /** What every kind of shape may have, and what a Model's has beside it (`rbx/instanceFlow.ts`). */
-const EVERY: readonly Field[] = [
+export const EVERY: readonly Field[] = [
 	["v", COUNT, 1],
 	["o", PLACE],
 	["r", AXES],
@@ -649,7 +655,7 @@ const EVERY: readonly Field[] = [
 	["collide", EITHER],
 ];
 
-const KINDS: Readonly<Record<string, readonly Field[]>> = {
+export const KINDS: Readonly<Record<string, readonly Field[]>> = {
 	path: [
 		[
 			"pts",
@@ -898,7 +904,7 @@ export function fieldsOfR1(type: unknown, of?: "s"): string[] {
 // -- the text ------------------------------------------------------------------------------------
 
 /** Two bytes that tell these from others. */
-function sumOf(bytes: Uint8Array): [number, number] {
+export function sumOf(bytes: Uint8Array): [number, number] {
 	let [a, b] = [1, 0];
 	for (const byte of bytes) {
 		a = (a + byte) % 251;
@@ -926,7 +932,7 @@ export function writeR1(held: object): string | null {
 }
 
 /** `rest` put back into `own`. What is null there was left out. */
-function rejoined(own: unknown, rest: unknown): unknown {
+export function rejoined(own: unknown, rest: unknown): unknown {
 	if (!isObject(rest) || typeof own !== "object" || own === null) return rest;
 	const into = own as Loose;
 	for (const key of Object.keys(rest)) {

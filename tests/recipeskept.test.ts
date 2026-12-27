@@ -26,9 +26,11 @@ import {
 	posed,
 	someBreaker,
 	someFall,
+	someFoam,
 	someLoop,
 	somePath,
 	someRings,
+	someSea,
 	someSwell,
 	someWake,
 	someWave,
@@ -50,6 +52,7 @@ const KEPT: Readonly<Record<string, string>> = {
 	"r1-1.1.0-waves.json": "89eff7fd545124de",
 	"r1-1.1.0.json": "9477ad653284c483",
 	"r1-for-studio.json": "89794b096acde180",
+	"r2-1.1.0.json": "cc137aed11b64dfb",
 };
 
 /** One of every brush, and a few of every kind with all sorts of settings. */
@@ -69,6 +72,8 @@ const samples = (): [string, FlowShape][] => [
 		[`Wave with detail ${i}`, someBreaker(i + 3, { detail: i / 4 })],
 		[`Falls ${i}`, someFall(i)],
 		[`Water ${i}`, someSwell(i)],
+		[`Foam ${i}`, someFoam(i * 3 + 13)],
+		[`Sea ${i}`, someSea(i * 3 + 13)],
 	]),
 	["Wake", someWake()],
 	[
@@ -131,8 +136,11 @@ describe("recipes from before", () => {
 				}),
 			),
 		);
-		// Foam came after r1, which has no words for it: it is written plain until there is an r2.
-		for (const type of SHAPE_TYPES) if (type !== "foam") expect(seen).toContain(`r1 ${type}`);
+		for (const type of SHAPE_TYPES) {
+			expect(seen).toContain(`r2 ${type}`);
+			// These came after r1, which has no words for them.
+			if (type !== "foam" && type !== "sea") expect(seen).toContain(`r1 ${type}`);
+		}
 	});
 
 	it("make a Model again that is as it was made", () => {

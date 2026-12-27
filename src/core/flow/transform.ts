@@ -299,6 +299,8 @@ function sizeWater(shape: WaterShape, by: V, at: (p: V) => Vec, same: boolean): 
 		};
 	}
 	const pts = shape.pts.map((q) => ({ ...q, p: at(q.p) }));
+	if (shape.type === "sea")
+		return { ...shape, pts, s: same ? times(shape.s, ["size", "thick"], u) : shape.s };
 	if (shape.type === "foam")
 		return { ...shape, pts, s: same ? times(shape.s, ["size", "thick"], u) : shape.s };
 	if (shape.type === "ripples")
@@ -315,6 +317,7 @@ function sizeWater(shape: WaterShape, by: V, at: (p: V) => Vec, same: boolean): 
 			pts,
 			s: {
 				...times(s, ["base", "lip", "piece", "thick", "claw"], u),
+				...(s.apart ? { apart: s.apart * u } : {}),
 				...scaled(s.curves, ["base", "lip"], u),
 			},
 		};
@@ -414,6 +417,8 @@ function flipWater(shape: WaterShape, m: (x: number) => number): WaterShape {
 		};
 	const pts = shape.pts.map((q) => ({ ...q, p: [m(q.p[0]), q.p[1], q.p[2]] as Vec }));
 	if (shape.type === "ripples") return { ...shape, pts };
+	if (shape.type === "sea")
+		return { ...shape, pts, s: { ...shape.s, side: shape.s.side === "left" ? "right" : "left" } };
 	if (shape.type === "foam")
 		return { ...shape, pts, s: { ...shape.s, side: shape.s.side === "left" ? "right" : "left" } };
 	if (shape.type === "fall")

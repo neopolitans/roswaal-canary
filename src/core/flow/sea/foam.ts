@@ -9,7 +9,7 @@
  * smaller one on it where it is large. A ball would be seen under the water.
  */
 
-import { chance, clamp, hex, Line, RAD } from "../along.js";
+import { chance, clamp, colourAt, hex, Line, RAD } from "../along.js";
 import { BALL, BLOCK, CYLINDER, type PieceWriter } from "../pieces.js";
 import { DETAIL, type FoamKind, type FoamShape } from "../recipe.js";
 import { four, type Skin, three } from "./skin.js";
@@ -45,6 +45,7 @@ class Laid {
 	private readonly thick: number;
 	private readonly line = new Line();
 	private readonly room = new Float64Array(9);
+	private readonly colour: ReturnType<typeof colourAt>;
 	readonly long: number;
 	readonly closed: boolean;
 
@@ -55,6 +56,7 @@ class Laid {
 		const { s, pts } = f;
 		const tones = [s.foam, s.c2, s.c1].map((c) => new Float64Array([...hex(c)]));
 		[this.foam, this.shade, this.under] = tones;
+		this.colour = colourAt(s);
 		this.size = s.size;
 		this.spread = s.spread;
 		this.much = s.much;
@@ -74,6 +76,13 @@ class Laid {
 				this.closed,
 			);
 		this.long = pts.length > 1 ? this.line.length : 0;
+	}
+
+	/** Its colours at `t`, 0 to 1. */
+	tone(t: number): Float64Array {
+		const ink = new Float64Array(3);
+		this.colour(new Float64Array([t]), 0, ink);
+		return ink;
 	}
 
 	/** A chance for `k`, about the middle where nothing varies. */
@@ -124,7 +133,7 @@ class Laid {
 	round(p: V, r: number, layer = 1, ink = this.foam): void {
 		if (r < Math.max(0.03, this.least)) return;
 		const { raised } = this;
-		if (raised > 0 && layer > 0 && ink === this.foam) {
+		if (raised > 0 && layer > 0 && ink !== this.under && ink !== this.shade) {
 			const tall = Math.max(this.thick, clamp(r * 0.42, 0.14, 0.3 * this.size) * raised);
 			const up = tall + layer * 0.02;
 			this.lies(p, 0, up, r, ink);
@@ -136,7 +145,7 @@ class Laid {
 	/** Three or four corners, flat on the water. */
 	flat(corners: readonly V[], layer = 1, ink = this.foam): void {
 		const { skin, raised, thick, size } = this;
-		const tall = raised > 0 && ink === this.foam ? Math.max(thick, 0.22 * size * raised) : thick;
+		const tall = raised > 0 && ink !== this.under ? Math.max(thick, 0.22 * size * raised) : thick;
 		const high = tall > thick ? tall / 2 : this.high(layer) + thick / 2;
 		skin.ink = ink;
 		skin.thick = tall;
@@ -150,7 +159,7 @@ class Laid {
 		if (long < 0.02 || w < 0.03) return;
 		const { raised, thick } = this;
 		const x: V = [way[0] / long, 0, way[2] / long];
-		const tall = raised > 0 && ink === this.foam ? Math.max(thick, w * 0.45 * raised) : thick;
+		const tall = raised > 0 && ink !== this.under ? Math.max(thick, w * 0.45 * raised) : thick;
 		const high = tall > thick ? 0 : this.high(layer);
 		one.set([(a[0] + b[0]) / 2, a[1] + high + tall / 2, (a[2] + b[2]) / 2]);
 		one.set([...x, 0, 1, 0, -x[2], 0, x[0], long, tall, w], 3);
@@ -333,17 +342,21 @@ function nearer(
 	return out;
 }
 
-/** Cells: holes of many sides and sizes, side by side, whose walls are shared: thicker where three meet, and open round the outside. */
-const cells: Foam = (L) => {
-	const { size, long, spread } = L;
-	const wide = size * 2.8 * spread;
+/** A net of foam: its holes `stretch` times as long as they are wide, and its walls `wall` wide, of how large its holes are: `hole`, of its size. */
+function web(L: Laid, stretch: number, wall: number, hole = 1): void {
+	const { spread } = L;
+	const size = L.size * hole;
+	const long = L.long / stretch;
+	const wide = L.size * 2.8 * spread;
 	// Along the line and across it, so that the net bends as that does. There are some past its edge too, for those within it to border on.
 	const seeds: { p: P2; in: boolean }[] = [];
 	const past = size * 2.6;
 	/** How far out of the patch a place is: less than 1 is in it. */
 	const out = ([x, z]: P2) =>
 		Math.hypot(Math.max(0, Math.abs(x / long - 0.5) - 0.2) / 0.28, z / wide);
-	for (let k = 0; k < 900 && seeds.length < 130; k++) {
+	// As many tries as fill it, however long it is.
+	const tries = clamp(((long + past * 2) * (wide + past) * L.much * 5) / size ** 2, 300, 9000);
+	for (let k = 0; k < tries && seeds.length < 420; k++) {
 		const p: P2 = [
 			(long + past * 2) * L.even(k, 31) - past,
 			(wide + past) * (2 * L.even(k, 32) - 1),
@@ -353,7 +366,7 @@ const cells: Foam = (L) => {
 			seeds.push({ p, in: out(p) < 0.8 + 0.3 * L.luck(k, 36) });
 	}
 	const far = size * 4;
-	const w = size * 0.2;
+	const w = size * wall;
 	const place = ([x, z]: P2) => L.at(x / long, z);
 	const met = new Map<string, { p: P2; n: number }>();
 	seeds.forEach(({ p: a, in: inner }, i) => {
@@ -387,6 +400,50 @@ const cells: Foam = (L) => {
 		});
 	});
 	for (const { p, n } of met.values()) if (n > 1) L.round(place(p), w * 1.15, 2);
+}
+
+/** Cells: holes of many sides and sizes, side by side, whose walls are shared: thicker where three meet, and open round the outside. */
+const cells: Foam = (L) => web(L, 1, 0.2);
+
+/** Lace: a finer net whose holes lie long with the stroke, torn at its edges. */
+const lace: Foam = (L) => web(L, 1.8, 0.17, 0.62);
+
+/** Long lines of water going one way, meeting and parting round the same eddies, some with a curl where they stop. */
+const currents: Foam = (L) => {
+	const { size, long, spread } = L;
+	const n = L.some(20);
+	const wide = size * 5 * spread;
+	for (let k = 0; k < n; k++) {
+		const lane = ((k + 0.5) / n) * 2 - 1;
+		const run = 0.25 + 0.55 * L.luck(k, 291);
+		const from = (1 - run) * L.even(k, 292);
+		const off = (u: number) => {
+			// All of them give way to the same eddies, more the nearer they are to one.
+			const x = (u * long) / size;
+			const sway = Math.sin(x * 0.36 + lane * 1.2) * 0.16 + Math.sin(x * 0.73 - lane * 2) * 0.07;
+			return (lane * (0.72 + 0.28 * Math.cos(u * 7.5 + 1)) + sway) * wide;
+		};
+		const pts = L.along(50, (t) => L.at(from + run * t, off(from + run * t)));
+		if (k % 4 === 1) {
+			// It ends in a curl.
+			const way = unit(sub(pts[50], pts[49]));
+			const to = lane > 0 ? 1 : -1;
+			const r = wide * (0.08 + 0.07 * L.luck(k, 293));
+			const side = cross(way, UP);
+			const c = add(pts[50], side, r * to);
+			for (let i = 1; i <= 24; i++) {
+				const a = i * 0.27;
+				const q = r * (1 - i / 30);
+				pts.push(add(add(c, side, -Math.cos(a) * q * to), way, Math.sin(a) * q));
+			}
+		}
+		const w = size * (0.12 + 0.24 * L.luck(k, 295) ** 2);
+		L.stroke(pts, (t) => w * dash(t, 0.02) ** 0.6, {
+			ink: L.tone(L.even(k, 294)),
+			taper: 0.7,
+			layer: k % 3,
+		});
+	}
 };
 
 /** Bubbles packed together, large ones among small, and a few that got away. */
@@ -708,12 +765,14 @@ const KINDS: Readonly<Record<FoamKind, Foam>> = {
 	trail,
 	sparkles,
 	splash,
+	lace,
+	currents,
 };
 
 /** The pieces of foam, added to `out` in its own space. */
 export function foamPieces(f: FoamShape, out: PieceWriter): void {
-	const L = new Laid(f, out);
 	const { kind } = f.s;
+	const L = new Laid(FOAM_PLACED[kind] ? f : asLine(f), out);
 	// One that goes along a line has to have one.
 	if (!FOAM_PLACED[kind] && L.long < 0.2) return;
 	KINDS[kind](
@@ -721,6 +780,17 @@ export function foamPieces(f: FoamShape, out: PieceWriter): void {
 		f.pts.map(({ p }) => [p[0], p[1], p[2]]),
 	);
 }
+
+/** Foam that goes along a line, put down at one place: a patch of it about there, lying whichever way chance has it. */
+function asLine(f: FoamShape): FoamShape {
+	if (f.pts.length > 1) return f;
+	const [{ p }] = f.pts;
+	const a = chance(f.seed ?? 0, 7) * ROUND;
+	const half = f.s.size * PATCH;
+	return { ...f, pts: [-1, 1].map((to) => ({ p: round(p, a, half * to) })) };
+}
+/** How long such a patch is, half of it, of its size. */
+const PATCH = 2.6;
 
 /** Those that lie round one point, and those that go from one to another: all others go along a line. */
 export const FOAM_PLACED: Readonly<Partial<Record<FoamKind, "at" | "from">>> = {

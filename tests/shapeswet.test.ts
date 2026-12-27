@@ -168,6 +168,17 @@ describe("water drawn", () => {
 		expect(pts[1].p[0]).toBeGreaterThan(-4);
 		expect(pts[1].p[2]).toBeGreaterThan(-4);
 	});
+	it("runs up the beach beside it, and over what it begins on", () => {
+		const step: Box = { p: [0, 0, -12], s: [60, 3, 20] };
+		const { shape } = drawn("beach-wash", way([-14, 0, -0.5], [14, 0, -0.5]), { boxes: [step] });
+		if (shape?.type !== "sea") throw new Error("no wash");
+		expect(shape.s.side).toBe("left");
+		expect(shape.s.rise).toBeCloseTo(0, 2);
+		// On the top of it, and not in it.
+		for (const { p } of shape.pts) expect(p[1]).toBeCloseTo(1.5, 1);
+		const all = shapePieces(shape);
+		expect(Math.min(...all.map((q) => q.p[2]))).toBeLessThan(-8);
+	});
 	it("is a patch of sea as far as it is drawn out", () => {
 		const { shape } = drawn("open-water", way([0, 0, 0], [9, 0, 0]));
 		expect(shape).toMatchObject({ type: "swell", rx: expect.closeTo(9, 0) });
@@ -205,12 +216,19 @@ describe("a brush of water", () => {
 			const rows = [groups, was ?? {}].flatMap((all) => Object.values(all).flat());
 			expect(new Set(rows.map(({ key }) => key))).toEqual(
 				new Set([
-					...Object.keys(ranges).filter((key) => key !== "thick"),
-					...(kind === "wave" || kind === "foam" ? ["detail"] : []),
+					// Its own numbers for how finely it is cut are behind Detail.
+					...Object.keys(ranges).filter(
+						(key) =>
+							key !== "thick" &&
+							!((kind === "ripples" || kind === "swell") && key === "piece") &&
+							!(kind === "fall" && key === "rows"),
+					),
+					"detail",
+					...(kind === "wave" ? ["sets", "apart"] : []),
 				]),
 			);
 			for (const { key, min, max } of rows) {
-				if (key === "detail") continue;
+				if (!ranges[key]) continue;
 				expect(min, key).toBeGreaterThanOrEqual(ranges[key][0]);
 				expect(max, key).toBeLessThanOrEqual(ranges[key][1]);
 			}

@@ -12,6 +12,9 @@ import {
 	type FallShape,
 	type FallStyle,
 	type FlowShape,
+	FOAM_KINDS,
+	FOAM_STYLE,
+	type FoamShape,
 	madeNew,
 	OUTLINE_KINDS,
 	type Outline,
@@ -24,6 +27,9 @@ import {
 	type RipplesShape,
 	type RipplesStyle,
 	readRecipe,
+	SEA_KINDS,
+	SEA_STYLE,
+	type SeaShape,
 	SWELL_STYLE,
 	type SwellShape,
 	type SwellStyle,
@@ -340,6 +346,41 @@ export function someWave(seed: number, style: Partial<WaveStyle> = {}): WaveShap
 /** The same made the way waves are now. */
 export const someBreaker = (seed: number, style: Partial<WaveStyle> = {}): WaveShape =>
 	tidy(madeNew(someWave(seed, style)));
+
+/** Foam, and water of the sea: a kind of it for each seed. */
+export const someFoam = (seed: number): FoamShape => {
+	const { pts } = someWave(seed);
+	const r = random(seed + 77);
+	return tidy({
+		type: "foam",
+		pts: seed % 5 ? pts : pts.slice(0, 1),
+		seed: seed + 1,
+		s: {
+			...FOAM_STYLE,
+			kind: FOAM_KINDS[seed % FOAM_KINDS.length],
+			size: 0.6 + r() * 2,
+			raised: r() < 0.5 ? 0 : r(),
+			side: r() < 0.5 ? "left" : "right",
+			detail: Math.round(r() * 100) / 100,
+		},
+	});
+};
+export const someSea = (seed: number): SeaShape => {
+	const r = random(seed + 99);
+	return tidy({
+		type: "sea",
+		pts: someWave(seed).pts,
+		seed: seed + 1,
+		s: {
+			...SEA_STYLE,
+			kind: SEA_KINDS[seed % SEA_KINDS.length],
+			size: 4 + r() * 9,
+			vary: r(),
+			spread: 0.6 + r(),
+			detail: Math.round(r() * 100) / 100,
+		},
+	});
+};
 
 /** Water going over an edge, or from a point. */
 export function someFall(seed: number, style: Partial<FallStyle> = {}): FallShape {

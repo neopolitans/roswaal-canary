@@ -16,6 +16,7 @@ import {
 	type PathShape,
 	RINGS_RANGES,
 	readRecipe,
+	SEA_RANGES,
 	WAVE_STYLE,
 } from "./recipe.js";
 import { writeShape } from "./shape.js";
@@ -102,6 +103,12 @@ function coarser(f: FlowShape, by: number): FlowShape {
 			return f.s.much > FOAM_RANGES.much[0]
 				? { ...f, s: { ...f.s, much: f.s.much / by } }
 				: { ...f, s: { ...f.s, size: f.s.size * by } };
+		case "sea":
+			return (f.s.detail ?? DETAIL) > 0
+				? { ...f, s: { ...f.s, detail: Math.max(0, (f.s.detail ?? DETAIL) - 0.1) } }
+				: f.s.much > SEA_RANGES.much[0]
+					? { ...f, s: { ...f.s, much: f.s.much / by } }
+					: { ...f, s: { ...f.s, size: f.s.size * by } };
 		// There are never so many of them.
 		case "blocks":
 			return f;

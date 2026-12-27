@@ -8,11 +8,13 @@ import { PieceWriter } from "../src/core/flow/pieces.js";
 import {
 	FALL_STYLE,
 	type FlowShape,
+	FOAM_STYLE,
 	PATH_STYLE,
 	type PathShape,
 	RINGS_STYLE,
 	RIPPLES_STYLE,
 	readRecipe,
+	SEA_STYLE,
 	SWELL_STYLE,
 	WAVE_STYLE,
 } from "../src/core/flow/recipe.js";
@@ -24,10 +26,13 @@ import { flowModel, RECIPE_MOST, readFlow } from "../src/core/rbx/instanceFlow.j
 import {
 	posed,
 	random,
+	someBreaker,
 	someFall,
+	someFoam,
 	someLoop,
 	somePath,
 	someRings,
+	someSea,
 	someSwell,
 	someWake,
 	someWave,
@@ -58,6 +63,9 @@ const SHAPES: FlowShape[] = [
 		someWave(i),
 		someFall(i),
 		someSwell(i),
+		someBreaker(i, { detail: i / 12, sets: i % 3 || undefined }),
+		someFoam(i),
+		someSea(i),
 	]).flat(),
 	someWake(),
 	{
@@ -135,7 +143,7 @@ describe("a packed recipe", () => {
 		let [was, now] = [0, 0];
 		for (const f of SHAPES) {
 			const text = packed({ v: 1, ...f });
-			expect(text).toMatch(/^r1:[\w-]+$/);
+			expect(text).toMatch(/^r2:[\w-]+$/);
 			expect(unpackRecipe(text)).toEqual(JSON.parse(JSON.stringify({ v: 1, ...f })));
 			expect(readRecipe(text).shape).toEqual(f);
 			expect(packed(unpackRecipe(text) as object)).toBe(text);
@@ -158,11 +166,13 @@ describe("a packed recipe", () => {
 			fall: FALL_STYLE,
 			ripples: RIPPLES_STYLE,
 			swell: SWELL_STYLE,
+			foam: FOAM_STYLE,
+			sea: SEA_STYLE,
 		};
-		// As one starts: its settings are a bit each. Another start would have those before it read otherwise.
+		// As one starts: its settings are a bit each, and r2 has a few more of them than r1. Another start would have those before it read otherwise.
 		const ways = { path: { face: [0, 0, 1] }, fall: { way: [0, 0, 1] } } as Record<string, object>;
 		for (const [type, s] of Object.entries(styles))
-			expect(packed({ v: 1, type, s, ...ways[type] }).length).toBeLessThan(16);
+			expect(packed({ v: 1, type, s, ...ways[type] }).length, type).toBeLessThan(18);
 	});
 
 	it("keeps what it does not know where it was", () => {
@@ -176,7 +186,26 @@ describe("a packed recipe", () => {
 			s: { ...f.s, piece: 1.23456789, shape: "lace", knots: [1, 2, 3] },
 		};
 		expect(unpackRecipe(packed(later))).toEqual(JSON.parse(JSON.stringify(later)));
-		expect(packRecipe({ type: "knot" })).toBeNull();
+		expect(packRecipe({ s: {} })).toBeNull();
+	});
+
+	it("has room for a kind there is no table for: its points are as short as any", () => {
+		const paint = {
+			v: 1,
+			type: "paint",
+			pts: Array.from({ length: 30 }, (_, i) => ({
+				p: [i / 4, 0.5, Math.round(Math.sin(i / 4) * 1000) / 1000],
+				n: [0, 1, 0],
+				press: 0.5,
+				tries: 4,
+			})),
+			seed: 12,
+			with: { brush: "Foam", size: 2.2 },
+		};
+		const text = packed(paint);
+		expect(unpackRecipe(text)).toEqual(paint);
+		expect(text.length).toBeLessThan(JSON.stringify(paint).length / 5);
+		expect(readRecipe(text).problem).toMatch(/not one Roswaal knows/);
 	});
 
 	it("is no recipe where it is damaged, and never throws or takes long", () => {
@@ -193,14 +222,14 @@ describe("a packed recipe", () => {
 					? text.slice(0, at)
 					: n % 3 === 1
 						? text.slice(0, at) + letter + text.slice(at + 1)
-						: `r1:${Array.from({ length: 60 }, () => "ABCDEFgh01_-"[Math.floor(r() * 12)]).join("")}`;
+						: `r${1 + (n % 2)}:${Array.from({ length: 60 }, () => "ABCDEFgh01_-"[Math.floor(r() * 12)]).join("")}`;
 			const got = unpackRecipe(now);
 			if (got && now !== text) read++;
 			readRecipe(now);
 		}
 		// Two bytes of sum: one in some tens of thousands is not seen by them, and is some shape or other.
 		expect(read).toBeLessThan(40);
-		for (const text of ["", "r1:", "r1:A", "r2:AAAA", "r1:////"])
+		for (const text of ["", "r1:", "r1:A", "r2:AAAA", "r3:AAAA", "r1:////"])
 			expect(unpackRecipe(text)).toBeNull();
 		expect(performance.now() - from).toBeLessThan(5000);
 	});

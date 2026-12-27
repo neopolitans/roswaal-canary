@@ -7,7 +7,7 @@
 import { chance, clamp, colourAt, Line, RAD } from "./along.js";
 import { facet, ink, LEAST, roomy, skinThick, THICK, triangle } from "./cut.js";
 import { BLOCK, type PieceWriter } from "./pieces.js";
-import type { RipplesShape, RipplesStyle } from "./recipe.js";
+import { finer, type RipplesShape, type RipplesStyle } from "./recipe.js";
 
 const base = new Line();
 const line = new Line();
@@ -58,7 +58,7 @@ function dash(
 	}
 }
 
-type Broken = Pick<RipplesStyle, "broken" | "vary" | "piece">;
+type Broken = Pick<RipplesStyle, "broken" | "vary" | "piece" | "detail">;
 
 /** `line` in dashes, `broken` of it left out; `wide` at a share of the way along it. */
 function dashes(
@@ -71,7 +71,7 @@ function dashes(
 	const L = line.length;
 	if (L < 0.2) return;
 	if (s.broken <= 0 && closed) {
-		dash(out, 0, L, wide(0), s.piece, false);
+		dash(out, 0, L, wide(0), s.piece / finer(s), false);
 		return;
 	}
 	const whole = clamp(Math.round(L / (s.piece * 6)), 1, 40);
@@ -85,7 +85,7 @@ function dashes(
 		const end = to - (to - from) * gone;
 		const w = wide((from + end) / 2 / L);
 		if (end - from > Math.max(w * 1.5, 0.3) && w > LEAST)
-			dash(out, start + from, start + end, w, s.piece, true);
+			dash(out, start + from, start + end, w, s.piece / finer(s), true);
 		from = to;
 	}
 }

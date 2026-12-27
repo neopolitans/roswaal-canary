@@ -9,6 +9,7 @@ import { hexOfRgb, rgbOfHexText } from "../../../../app/colourMath.js";
 import { cx } from "../../../../app/cx.js";
 import { GradientEditor } from "../../../../app/GradientEditor.jsx";
 import { WAYS, type WaterShape } from "../../../../core/flow/recipe.js";
+import { SET_APART } from "../../../../core/flow/sea/breaker.js";
 import type { ColorKeypoint } from "../../../../core/rbx/dom.js";
 import { BrushName, Choice, Keep, Strip } from "./BrushStudio.jsx";
 import { DetailRow } from "./DetailRow.jsx";
@@ -53,7 +54,22 @@ const SIDES = [
 	["right", "To the right"],
 ] as const;
 /** Foam that lies on one side of its line. */
-const SIDED: readonly string[] = ["edge", "scallops", "fingers", "dots", "swirl"];
+const SIDED: readonly string[] = [
+	"edge",
+	"scallops",
+	"fingers",
+	"dots",
+	"swirl",
+	"chop",
+	"spray",
+	"wash",
+	"whirl",
+];
+/** What waves cut from card may be. */
+const CARDS = [
+	["paper", "Curls"],
+	["scales", "Scales"],
+] as const;
 
 const BREAKS = [
 	["left", "Breaks left"],
@@ -82,6 +98,9 @@ export function WaterStudio({
 	const style = f.s as unknown as Record<string, number>;
 
 	const number = (row: NumberRow): ReactNode => {
+		// Only a beach climbs, and only waves with some behind them are so far apart.
+		if (row.key === "rise" && !(f.type === "sea" && f.s.kind === "wash")) return null;
+		if (row.key === "apart" && !style.sets) return null;
 		if (row === DETAIL_ROW)
 			return <DetailRow key="detail" session={session} state={state} line={line} brush={brush} />;
 		const { key, curve, idle: _, ...look } = row;
@@ -89,8 +108,8 @@ export function WaterStudio({
 			<SettingRow
 				key={key}
 				{...look}
-				limits={ranges[key] ?? [0, 1]}
-				value={style[key] ?? 0}
+				limits={ranges[key] ?? [row.min, row.max]}
+				value={style[key] ?? (key === "apart" ? style.high * SET_APART : 0)}
 				onChange={(v) => change({ [key]: v })}
 				onEnd={end}
 			/>
@@ -178,17 +197,30 @@ export function WaterStudio({
 						}}
 					/>
 				)}
-				{group === "Shape" && f.type === "foam" && SIDED.includes(f.s.kind) && (
+				{group === "Shape" && f.type === "sea" && CARDS.some(([kind]) => kind === f.s.kind) && (
 					<Choice
-						label="The side it goes to"
-						all={SIDES}
-						now={f.s.side}
-						onPick={(side) => {
-							change({ side });
+						label="How it is cut"
+						all={CARDS}
+						now={f.s.kind as "paper" | "scales"}
+						onPick={(kind) => {
+							change({ kind });
 							end();
 						}}
 					/>
 				)}
+				{group === "Shape" &&
+					(f.type === "foam" || f.type === "sea") &&
+					SIDED.includes(f.s.kind) && (
+						<Choice
+							label="The side it goes to"
+							all={SIDES}
+							now={f.s.side}
+							onPick={(side) => {
+								change({ side });
+								end();
+							}}
+						/>
+					)}
 				{group === COLOUR ? colours() : groups[group].map(number)}
 				{group === "Pieces" && <Collisions session={session} state={state} />}
 			</div>

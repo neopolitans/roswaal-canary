@@ -132,6 +132,33 @@ describe("a pointer with Space held", () => {
 	});
 });
 
+describe("a press the view hands over", () => {
+	const CTRL = { ctrlKey: true };
+
+	it("does nothing until it is a drag, then zooms towards where it was pressed", () => {
+		expect(held.down(at(50, 50, CTRL))).toBe(false);
+		held.take(at(50, 50, CTRL));
+		for (let i = 0; i < 20; i++) held.move(at(50 + (i % 2) * 3, 50 - (i % 3), CTRL));
+		expect(did()).toEqual([]);
+		held.move(at(50, 40, CTRL));
+		held.move(at(50, 30, CTRL));
+		expect(did()).toEqual(["zoom in 50,50 begins", "zoom in 50,50"]);
+		// Ctrl let go of in the middle of it: the drag goes on as one with Space.
+		held.move(at(60, 30));
+		held.move(at(60, 20, { shiftKey: true }));
+		expect(held.up({ pointerId: 1 })).toEqual({ pressed: false });
+		expect(did()).toEqual(["turn 10,0", "move 0,-10"]);
+	});
+
+	it("opens no menu where it stays, and the next press is the view's again", () => {
+		held.take(at(50, 50, CTRL));
+		expect(held.up({ pointerId: 1 })).toEqual({ pressed: false });
+		expect(held.down(at(50, 50))).toBe(false);
+		expect(held.move(at(80, 50))).toBe(false);
+		expect(did()).toEqual([]);
+	});
+});
+
 describe("a pen's button", () => {
 	it("is held as Space is, and is a press for the menu where it stays", () => {
 		expect(held.down(at(0, 0, BARREL))).toBe(true);

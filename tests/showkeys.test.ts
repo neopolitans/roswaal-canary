@@ -317,13 +317,28 @@ describe("what a graph and a node map say", () => {
 			"shift+click a pin: Remove its wires",
 		]);
 		expect(said(graphGestures(graph, ask({ hand: "pen" })), [], 2)).toEqual([
+			"ctrl+drag: Zoom",
 			" +drag: Move the view",
-			"ctrl+ +drag: Zoom",
 		]);
 		const pen = { button: 0, pointerType: "pen", ...flagsOf([]) };
 		expect([graphDrag(pen), graphDrag({ ...pen, altKey: true })]).toEqual(["box", "pan"]);
 		// A map's pen is a finger: it moves the map, and Shift changes nothing.
 		expect(mapDrag({ ...pen, shiftKey: true })).toBe("pan");
+	});
+
+	it("zooms with Ctrl or Cmd and a drag, and adds a box with Shift, on both", () => {
+		for (const drag of [graphDrag, mapDrag])
+			for (const pointerType of ["mouse", "pen"])
+				for (const mod of ["ctrl", "meta"] as const) {
+					const press = { button: 0, pointerType, ...flagsOf([mod]) };
+					expect(drag(press)).toBe("zoom");
+					expect(drag({ ...press, altKey: true })).toBe("zoom");
+					expect(drag({ ...press, button: 1, pointerType: "mouse" })).toBe("pan");
+				}
+		const shift = { button: 0, pointerType: "mouse", ...flagsOf(["shift"]) };
+		expect([graphDrag(shift), mapDrag(shift)]).toEqual(["addBox", "addBox"]);
+		const finger = { button: 0, pointerType: "touch", ...flagsOf(["ctrl"]) };
+		expect([graphDrag(finger), mapDrag(finger)]).toEqual(["pan", "pan"]);
 	});
 
 	it("says what Shift does to a node being dragged, and Ctrl to a wire", () => {

@@ -44,6 +44,7 @@ import {
 	WaterMesher,
 } from "../../core/terrainWater.js";
 import { lowMemory, touchScreen } from "../../touch.js";
+import { DrawnLand } from "./drawnLand.js";
 import { type Box, boxesTogether } from "./fitBox.js";
 import { type ChunkFill, TerrainFill } from "./terrainFill.js";
 import type { TerrainAnswer, TerrainJob } from "./terrainWorker.js";
@@ -314,6 +315,8 @@ const emptyWater = (): WaterNodes => ({
  * camera is (`look`), it keeps the view's nodes as they should be.
  */
 export class TerrainLoader {
+	/** What is drawn of it, for a ray to be asked of. */
+	readonly land = new DrawnLand();
 	private key: string | null = null;
 	private run = 0;
 	private mesher: Mesher | null = null;
@@ -444,6 +447,8 @@ export class TerrainLoader {
 		this.target()?.setTerrain?.([]);
 		this.target()?.setTerrainFill?.(null);
 		this.target()?.setWater?.([]);
+		this.land.setGround([]);
+		this.land.setWater([]);
 	}
 
 	/** Everything taken out of `view` and kept here, for `reshow`: something is shown without it. */
@@ -751,6 +756,7 @@ export class TerrainLoader {
 		if (same) return;
 		water.given = given;
 		this.target()?.setWater?.(given);
+		this.land.setWater(given);
 		if (this.state) this.tell({ ...this.state });
 	}
 
@@ -788,7 +794,9 @@ export class TerrainLoader {
 			this.meshes.delete(k);
 			this.meshes.set(k, b);
 		}
-		this.target()?.setTerrain?.(this.blocksShown(), swap);
+		const shown = this.blocksShown();
+		this.target()?.setTerrain?.(shown, swap);
+		this.land.setGround(shown);
 	}
 
 	/** The nodes for the camera where it is: the nearest missing meshed, then drawn in place of what stood for them. */

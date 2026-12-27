@@ -55,10 +55,13 @@ export interface PlaceView {
 	/** Where a place is on the page, and how far into the view. */
 	page(p: V3): readonly [number, number, number];
 	/** What is seen there, and the way out of it. */
-	seen(x: number, y: number): { p: Vec; n: Vec } | null;
+	seen(x: number, y: number): { p: Vec; n: Vec; is?: Land } | null;
 	/** What is built, to begin and end on. */
 	built(): Built | null;
 }
+
+/** Of what is seen, what is Terrain's own, and what is its water. */
+export type Land = "land" | "water";
 
 /** A flat a line may lie on. It has no edge. */
 export interface Plane {
@@ -79,6 +82,8 @@ export interface Plane {
 	/** It is a wall that is there; or, not flat at all, the line follows what is seen. */
 	wall?: boolean;
 	skin?: boolean;
+	/** It is the land's own slope there, or the water's surface. */
+	is?: Land;
 	/** Chosen by hand, the ways there are to choose from, and which of them it is. */
 	ways?: readonly Vec[];
 	way?: number;
@@ -98,6 +103,8 @@ export interface Touch {
 	line: SketchLine | null;
 	/** "on": anywhere on what is seen under the hand. */
 	built: "corner" | "middle" | "side" | "edge" | "on" | null;
+	/** That is the land, or the water. */
+	is?: Land;
 }
 
 export interface PagePoint {
@@ -111,6 +118,7 @@ interface Hit {
 	n: Vec;
 	/** From the camera, studs. */
 	far: number;
+	is?: Land;
 }
 
 /** A line under way: what it began on, and the flat it lies on for now. */
@@ -232,18 +240,22 @@ const joined = (a: Box, b: ArrayLike<number>) => {
 	a[3] = Math.max(a[3], b[3]);
 };
 
-export const planeName = ({ n, way }: Plane): string =>
+export const planeName = ({ n, way, is, chosen }: Plane): string =>
 	way === 3
 		? "Facing you"
-		: isLevel(n)
-			? "Level"
-			: Math.abs(n[1]) > 0.2
-				? "Slope"
-				: Math.abs(n[2]) > 0.97
-					? "Front"
-					: Math.abs(n[0]) > 0.97
-						? "Side"
-						: "Upright";
+		: is === "water"
+			? "Water"
+			: is === "land" && !chosen
+				? "Land"
+				: isLevel(n)
+					? "Level"
+					: Math.abs(n[1]) > 0.2
+						? "Slope"
+						: Math.abs(n[2]) > 0.97
+							? "Front"
+							: Math.abs(n[0]) > 0.97
+								? "Side"
+								: "Upright";
 
 const boxOf = (raw: readonly PagePoint[]): Box => {
 	const box = NOWHERE();
@@ -271,6 +283,14 @@ function turnsOf(raw: readonly PagePoint[], far: number): number {
 }
 /** What is so many times as far off as what one looks at is behind all of it, and nothing a line is begun on. */
 const BEHIND = 2.3;
+/**
+ * The land and the water are begun on as far off as this, studs, whatever else
+ * is looked at. A line is on them where all but so much of it is, with no leap
+ * from one place to the next of so many times how far the hand went there; and
+ * on one flat of the land where that is no further off it than this, studs or
+ * a share of how far the line goes.
+ */
+const LAND = { far: 1500, most: 0.96, leap: 14, flat: 0.5, share: 0.03 };
 /** What a hand goes along runs on by so many pixels at least, and so much of how far the hand went; so much of the way there is on it, within so many studs, and so much of its length; it is asked so many pixels apart, and may be so many off a straight line on the page. */
 const RUN = { least: 44, of: 0.3, share: 0.72, studs: 0.6, off: 0.05, apart: 6, aside: 4 };
 /** So much of a line has to have a place on its flat. */
@@ -541,9 +561,10 @@ export class Planes {
 	private seenAt(q: PagePoint): Touch | null {
 		const { dist, target = 0 } = this.view;
 		const h = this.hit(q);
-		if (!h || h.far > Math.max(dist * BEHIND, target)) return null;
+		if (!h || h.far > Math.max(dist * BEHIND, target, h.is ? LAND.far : 0)) return null;
 		const p = add(h.p, h.n, 0.02);
-		return { p, n: h.n, at: this.view.page(p), score: 0, end: false, line: null, built: "on" };
+		const on = { p, n: h.n, at: this.view.page(p), score: 0, end: false, line: null };
+		return { ...on, built: "on", is: h.is };
 	}
 	/**
 	 * What a line begins on at `q`, of the `touch` found near it there. What is
@@ -816,6 +837,8 @@ export class Planes {
 	/** The flat of a line begun on what is seen under the hand, which is through that place whatever comes after. */
 	private upon(start: Touch, raw: readonly PagePoint[], way: Way): Plane {
 		const { p, n } = start;
+		const land = this.onLand(start, raw, way);
+		if (land) return land;
 		// All of it on that one side, or round it: there.
 		const first = this.first(raw, way);
 		if (first.skin || (first.held && this.on(first, p))) return first;
@@ -829,6 +852,48 @@ export class Planes {
 		// Begun on the ground and drawn on below that, on the page: it stands where it is lowest.
 		return this.isGround(start, raw) ? this.over(plane, raw) : plane;
 	}
+	/**
+	 * Begun on the land or the water, and all of it seen there with no leap to
+	 * what is further back: it lies there. On water that is level, however far
+	 * it goes; on land the slope there is, or all its ups and downs. Null for one
+	 * that stands on it.
+	 */
+	private onLand({ p, n, is }: Touch, raw: readonly PagePoint[], way: Way): Plane | null {
+		if (!is || !n) return null;
+		const hits: { h: Hit | null; x: number; y: number }[] = [];
+		for (const q of raw) {
+			const last = hits[hits.length - 1];
+			if (!last || Math.hypot(q.x - last.x, q.y - last.y) > 6)
+				hits.push({ h: this.hit(q), x: q.x, y: q.y });
+		}
+		const on = hits.flatMap(({ h, x, y }) => (h?.is === is ? { ...h, x, y } : []));
+		if (on.length < hits.length * LAND.most) return null;
+		// A fall is as steep as it is.
+		if (is === "water") return this.at(p, isLevel(n) ? UP : n, { held: true, is });
+		if (n[1] > 0.9 && raw.length > 1) {
+			// A tall line on level ground stands there; so does a round one that would be a long streak.
+			if (way.straight && this.askew(way.dir, p, UP) < 16) return null;
+			const ahead = level(this.view.back) ?? [0, 0, 1];
+			const wide = (u: V3) => {
+				const all = on.map((h) => dot(h.p, u));
+				return Math.max(...all) - Math.min(...all);
+			};
+			if (!way.straight && wide(ahead) > wide(cross(ahead, UP)) * 4) return null;
+		}
+		const leaps = on.some((h, i) => {
+			const was = on[i - 1];
+			if (!was) return false;
+			const went = Math.hypot(h.x - was.x, h.y - was.y) * this.studs(h.p);
+			return apart(h.p, was.p) > Math.max(2, went * LAND.leap);
+		});
+		if (leaps) return null;
+		const out = unit(on.reduce<Vec>((sum, h) => add(sum, h.n), [0, 0, 0]));
+		const far = Math.max(...on.map((h) => apart(h.p, p)));
+		const off = Math.max(...on.map((h) => Math.abs(dot(sub(h.p, p), out))));
+		if (off <= Math.max(LAND.flat, far * LAND.share)) return this.at(p, out, { held: true, is });
+		return this.at(p, out, { skin: true, is });
+	}
+
 	/** Whether it is begun on the ground that all of it is seen before. */
 	private isGround({ p, n }: Touch, raw: readonly PagePoint[]): boolean {
 		const foot = n && n[1] > 0.9 && this.foot(raw);
@@ -1141,7 +1206,7 @@ export class Planes {
 				return h && add(h.p, h.n, 0.02);
 			}
 			const p = this.under(plane, q.x + a[0] * s + b[0] * t, q.y + a[1] * s + b[1] * t);
-			return p && apart(p, this.view.eye) < most ? p : null;
+			return p && (plane.is === "water" || apart(p, this.view.eye) < most) ? p : null;
 		};
 		const there = raw.map(place);
 		if (there.filter((p) => p).length > n * MOST_OF) return there;
@@ -1186,7 +1251,7 @@ export class Planes {
 	flatsFor({ raw, laid }: AirLine): { plane: Plane; said: number }[] {
 		if (!laid) return [];
 		const own = laid.plane;
-		if (own.chosen || own.wall) return [{ plane: own, said: 0 }];
+		if (own.chosen || own.wall || own.is === "water") return [{ plane: own, said: 0 }];
 		const { start } = laid;
 		// Along a rail, say: the flats that all of that is on come first, where it is a shape on one of
 		// them. Drawn square to the eye instead it is that, and what it was begun on it goes through.
@@ -1422,6 +1487,12 @@ export class Planes {
 			skin: false,
 			from,
 		};
+	}
+	/** One that is there, chosen by hand: from then on it turns about that place, between how it slopes there, upright and level. */
+	puts(plane: Plane, at: Vec): void {
+		this.moved(plane, at);
+		const own = this.plane;
+		if (own) this.plane = { ...own, ways: isLevel(own.n) ? undefined : [own.n, own.x, UP] };
 	}
 	/** It is found by what is drawn again. */
 	free(): void {

@@ -86,6 +86,7 @@ import type { Held } from "./held.js";
 import { endsOf, isOfBrush, type LineEnd, PlaceLines, wayOut } from "./lineEnds.js";
 import { LiveRows, rowOfShape, shapeOfRow } from "./liveRows.js";
 import type { SheetSeen, Tell } from "./overlay.js";
+import { Patches } from "./patches.js";
 import { deafWords, keepPen, keptPen, penSeen } from "./pen.js";
 import {
 	areSharp,
@@ -134,6 +135,7 @@ import {
 	widest,
 } from "./strokes.js";
 import { heapThing, partThing, shapeThing } from "./things.js";
+import { setThroughWater, throughWater } from "./throughWater.js";
 import { nameOfReal, REAL_MOST, styleOfTips, type TipPiece, type TipThing } from "./tipFrom.js";
 import { isWater, waterSize, waterSized } from "./water.js";
 import { WetStroke } from "./wet.js";
@@ -212,7 +214,11 @@ export interface ShapesHost
 	grid(): number | null;
 	/** The camera to another place in a moment; answers where it was. */
 	fly(to: Pose): Pose;
-	/** Where a ray meets Terrain; null in a place with none. */
+	/** Where a ray meets Terrain as it is drawn, or its water; null for neither within `most` of its lengths. */
+	land?(eye: V3, dir: V3, most: number): (Pick<Hit, "t" | "normal"> & { water: boolean }) | null;
+	/** There is water here. */
+	water?(): boolean;
+	/** Where a ray meets Terrain, asked of the place; null in one with none, and where `land` has it. */
 	ground(eye: V3, dir: V3, most: number): ReturnType<LineHost["terrain"]>;
 	/** Every row of the outermost Model the part `id` is in, itself among them. */
 	around(id: number): ReadonlySet<number>;
@@ -290,6 +296,8 @@ export interface ShapesState {
 	rubber: Rubber;
 	/** The grid a line is drawn on, while it is out. */
 	grid: GridState | null;
+	/** Lines go through water, or lie on it; null where there is none. */
+	through: boolean | null;
 	/** The last line, kept still at its end and made clean: for a moment it can be changed for another. */
 	tidy: TidyState | null;
 	/** The last line goes over one thing: how it goes by that, for a moment, while it can go another way. */
@@ -368,6 +376,8 @@ const SPOT = { mouse: 20, pen: 16, finger: 30 };
 const STIRS = 5;
 /** While a line is put down by taps, and on a line's points in Edit, one that went no further than this and was no longer is a tap all the same. */
 const DAB = { far: 12, ms: 260 };
+/** How far over a line that is put down point by point, and under it, the land may be, studs. */
+const OVER_LAND = 40;
 /** How far Terrain is looked for under a tap, studs. */
 const FAR_OFF = 4000;
 
@@ -442,6 +452,8 @@ export class ShapesSession {
 		readonly brushes: BrushHand = brushHand(),
 	) {
 		this.placeLines = new PlaceLines(host);
+		const { land } = host;
+		if (land) this.line.land = (eye, dir, most) => land(eye, dir, most);
 		const { pen, fingers, held } = keptPen();
 		this.pen = pen;
 		this.heldOnce = held;
@@ -556,6 +568,7 @@ export class ShapesSession {
 			brushSize: this.brushes.size,
 			rubber: this.rubber,
 			grid: this.grid.state(),
+			through: this.host.water?.() ? throughWater() : null,
 			tidy: this.tidyState(),
 			round: this.crossed?.way ?? null,
 			teach: this.pen.hold && !this.heldOnce && s.shapes.length > 2,
@@ -696,6 +709,13 @@ export class ShapesSession {
 		const [x, y] = this.onCanvas({ clientX: seen.spot.x, clientY: seen.spot.y });
 		return { ...seen.guide, x, y };
 	}
+	/** Lines go through water to what is under it, or lie on it. */
+	throughWater(on: boolean): void {
+		setThroughWater(on);
+		this.grid.again();
+		this.changed();
+		this.tell();
+	}
 	/** The next way the grid faces; false where it is not in hand. */
 	turnGrid(): boolean {
 		if (!this.grid.on || this.sculpture.tool !== "draw") return false;
@@ -802,7 +822,10 @@ export class ShapesSession {
 		const reach = Math.max(...f.pts.map(({ p }) => Math.hypot(...sub(p, at))));
 		const grid = this.host.grid();
 		const floor = grid === null ? [] : [floorGround(grid)];
-		sculpture.put(hangPath(f, grounds(this.beneath(outOf(f, at), reach, i), ...floor)), i);
+		sculpture.put(
+			hangPath(f, grounds(this.beneath(outOf(f, at), reach, i), ...this.landBy(f), ...floor)),
+			i,
+		);
 	}
 
 	/** The pieces of every shape that is another than it was, and their rows into the view. */
@@ -1297,7 +1320,7 @@ export class ShapesSession {
 		const near = this.feel(eye, round).flatMap((hit, i) =>
 			hit ? [under(hit, round[i], dir)] : [],
 		);
-		return beginsOn(this.ground(eye, dir), near, (t) => t * -dot(dir, back));
+		return beginsOn(this.seen(eye, dir), near, (t) => t * -dot(dir, back));
 	}
 	/** What the line put down by taps is drawn with: the brush in hand, or the line's own that it goes on with. */
 	private get chainBrush() {
@@ -1445,9 +1468,10 @@ export class ShapesSession {
 		from: () => (this.goesOn && !this.goesOn.beside ? this.goesOn.p : null),
 		look: () => this.host.look(),
 		ray: (x, y) => this.host.ray(x, y),
-		ground: (eye, dir) => this.ground(eye, dir),
+		ground: (eye, dir) => this.seen(eye, dir),
 		feel: (eye, dirs) => this.feel(eye, dirs),
 		terrain: (eye, dir, most) => this.host.ground(eye, dir, most),
+		land: undefined,
 		beneath: (at, reach) => this.beneath(at, reach),
 		grid: () => this.host.grid(),
 		through: () => {
@@ -1676,10 +1700,45 @@ export class ShapesSession {
 		});
 		return groundOf(pieces);
 	}
+	/** Terrain along the line `f`, and under its ends: for one that no hand went over it with. */
+	private landBy(f: PathShape): Ground[] {
+		const { land } = this.host;
+		if (!land) return [];
+		const line = lineThrough(f);
+		const wide = Math.max(widest(f.s), 1);
+		const patches = new Patches(() => wide * 1.5);
+		const ask = (from: Vec, way: Vec, far: number) => {
+			const hit = land(from, way, far);
+			if (hit) patches.meet(add(from, way, hit.t), unit(hit.normal));
+		};
+		if (f.s.lie && f.s.lie !== "free") {
+			const n = f.pts.length;
+			let left = 0;
+			line.forEach((p, i) => {
+				left -= i > 0 ? length(sub(p, line[i - 1])) : 0;
+				if (left > 0 && i < line.length - 1) return;
+				left = wide;
+				// Down on it, the way the point before this faces: between two it may be well over the line, or under.
+				const own = f.pts[Math.min(n - 1, Math.floor(i / LINE_STEPS))].n;
+				const out = own ? wayOut(f, own) : ([0, 1, 0] as Vec);
+				ask(add(p, out, OVER_LAND), scaled(out, -1), OVER_LAND * 2);
+			});
+		}
+		for (const p of [line[0], line[line.length - 1]]) ask(p, [0, -1, 0], f.s.hang?.reach ?? wide);
+		return [patches.ground];
+	}
+
+	/** What a ray meets first of all that is there: what is drawn on. */
+	private seen(eye: V3, dir: V3): Hit | null {
+		const met = this.ground(eye, dir);
+		const land = this.host.land?.(eye, dir, met?.t ?? FAR_OFF / length(dir));
+		if (!land) return met;
+		return { t: land.t, normal: land.normal, id: TERRAIN, is: land.water ? "water" : "land" };
+	}
 
 	/**
 	 * What a ray meets first: a part, or a piece of a shape but the one being
-	 * drawn. Terrain is not among them: the host has it (`host.ground`).
+	 * drawn. Terrain is not among them: see `seen`.
 	 */
 	ground(eye: V3, dir: V3): Hit | null {
 		const base = this.host.scene();
@@ -2288,7 +2347,7 @@ export class ShapesSession {
 		const grid = this.host.grid();
 		const low = Math.min(...f.pts.map(({ p }) => outOf(f, p)[1]));
 		const floor = grid !== null && low - grid < ON_FLOOR ? [floorGround(grid)] : [];
-		const laid = drapePath(f, grounds(beneath, ...floor));
+		const laid = drapePath(f, grounds(beneath, ...this.landBy(f), ...floor));
 		const { pts, parted } = laid;
 		const near = nearTo(
 			pts,

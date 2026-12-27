@@ -7,9 +7,11 @@
  * window wrote is never written over, nor is a file that cannot be read here:
  * then nothing more is kept, and `problem` says so.
  *
- * Until it is written the browser itself has it (`../shapes/keepStore.ts`), as
- * a page that goes may not see a writing done. The next time that is taken up
- * where the file is still the one it was drawn over.
+ * Until it is written the browser itself has what differs from the file
+ * (`../shapes/keepStore.ts`), as a page that goes may not see a writing done.
+ * The next time that is taken up where the file is still the one it was drawn
+ * over. That is quick for a sketch of any size; the file is all of it, so a
+ * large one is written less often, and never while a hand draws.
  */
 
 import { IS_STATIC_HOST } from "../../../../app/pages.js";
@@ -27,11 +29,17 @@ import {
 	lineCount,
 	type Sketch,
 	type SketchLayer,
+	type SketchLine,
 	type SketchPage,
 } from "../../../../core/sketches/sketch.js";
-import { readSketch, sketchMark, writeSketch } from "../../../../core/sketches/sketchFile.js";
+import {
+	linesIn,
+	readSketch,
+	sketchMark,
+	writeSketch,
+} from "../../../../core/sketches/sketchFile.js";
 import { getKept, putKept } from "../shapes/keepStore.js";
-import { LineRows, type PencilPage } from "../viewport/pencil.js";
+import { LayerRows, type PencilPage } from "../viewport/pencil.js";
 
 /** Where a book is read from and written to. */
 export interface BookKeeping {
@@ -58,6 +66,9 @@ const SLOW = 12;
 const STEPS = 300;
 /** How long after a step it is written, in milliseconds. */
 const SOON = 400;
+/** One that takes a while is written so much less often than it takes, and no later than this after a step. */
+const RARER = 25;
+const LATEST = 20_000;
 /** And how long after one that could not be. */
 const AGAIN = 5000;
 
@@ -146,7 +157,7 @@ export class SketchBook {
 			this.isNear = text !== null;
 			const from = JSON.parse(text ?? "null");
 			if (!from || from.over !== this.mark || typeof from.sketch !== "string") return null;
-			const read = readSketch(from.sketch);
+			const read = readSketch(from.sketch, linesIn(this.kept));
 			return "problem" in read ? null : read.sketch;
 		} catch {
 			return null;
@@ -154,6 +165,8 @@ export class SketchBook {
 	}
 	private took = 0;
 	private isNear = false;
+	/** The number of each line of what the file has. */
+	private numbered: { of: Sketch; lines: ReadonlyMap<SketchLine, number> } | null = null;
 	/** Into the browser until it is written; `going`: the page may be, so however long that takes. */
 	toNear(going = false): void {
 		const { last, kept, mark } = this;
@@ -163,8 +176,11 @@ export class SketchBook {
 			this.isNear = false;
 			return;
 		}
+		if (this.numbered?.of !== kept)
+			this.numbered = { of: kept, lines: new Map(linesIn(kept).map((line, i) => [line, i])) };
 		const from = performance.now();
-		const put = this.near.put(JSON.stringify({ over: mark, sketch: writeSketch(last.sketch) }));
+		const sketch = writeSketch(last.sketch, this.numbered.lines);
+		const put = this.near.put(JSON.stringify({ over: mark, sketch }));
 		this.isNear = true;
 		this.took = performance.now() - from;
 		void Promise.resolve(put).then((kept) => {
@@ -239,11 +255,26 @@ export class SketchBook {
 
 	// -- keeping ---------------------------------------------------------------------------
 
-	private soon(after = SOON): void {
+	private soon(after = Math.min(LATEST, Math.max(SOON, this.wrote * RARER))): void {
 		clearTimeout(this.timer);
 		this.toNear();
-		if (this.sketch === this.kept || this.problem || !this.ready) return;
-		this.timer = setTimeout(() => void this.keep(), after);
+		if (this.sketch === this.kept || this.problem || !this.ready) {
+			this.due = 0;
+			return;
+		}
+		const now = performance.now();
+		// Step after step does not put it off for ever.
+		this.due = this.due > 0 && after > SOON ? Math.min(this.due, now + after) : now + after;
+		this.timer = setTimeout(() => this.keepOnce(), Math.max(0, this.due - now));
+	}
+	/** When it is to be written, and how long that took the last time, in milliseconds. */
+	private due = 0;
+	private wrote = 0;
+	/** A hand draws or rubs: it is not written under it. */
+	busy = false;
+	private keepOnce(): void {
+		if (this.busy) this.timer = setTimeout(() => this.keepOnce(), SOON);
+		else void this.keep();
 	}
 
 	/** Written now, where it has changed since it was. */
@@ -252,11 +283,14 @@ export class SketchBook {
 		while (this.writing) await this.writing;
 		const { last, kept, mark } = this;
 		if (!this.ready || this.problem || last.sketch === kept) return;
+		this.due = 0;
+		const from = performance.now();
 		const some = lineCount(last.sketch) > 0 || last.sketch.pages.some(({ paper }) => paper);
 		this.writing = this.keeping
 			.write(some ? writeSketch(last.sketch) : null, mark)
 			.then(
 				(now) => {
+					this.wrote = performance.now() - from;
 					this.mark = now;
 					this.kept = last.sketch;
 					this.toNear();
@@ -323,8 +357,8 @@ export class SketchBook {
 
 	// -- as it is drawn ----------------------------------------------------------------------
 
-	/** Each layer's, by its id. */
-	private readonly rows = new Map<number, LineRows>();
+	/** Each layer's rows, by its id. */
+	private readonly rows = new Map<number, LayerRows>();
 
 	/** The pages the view shows, each with its layers' rows; `on`: what is drawn on, a paper whose edge is lit or the air of the place. */
 	pages(on: "paper" | "air" | null = null): PencilPage[] {
@@ -338,11 +372,11 @@ export class SketchBook {
 				if (hidden) return [];
 				let own = rows.get(id);
 				if (!own) {
-					own = new LineRows();
+					own = new LayerRows();
 					rows.set(id, own);
 				}
 				own.set(lines);
-				return [{ rows: own, strong }];
+				return own.rows.map((rows) => ({ rows, strong }));
 			});
 			const { paper } = page;
 			const picked = on === "paper" && page.id === this.page;

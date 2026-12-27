@@ -91,8 +91,39 @@ function lineText(line: SketchLine): string {
 
 const rounded = (v: readonly number[], to: number) => v.map((x) => Math.round(x * to) / to || 0);
 
-/** The file of `sketch`. */
-export function writeSketch(sketch: Sketch): string {
+/** Every line of a sketch, in the order its file has them. */
+export const linesIn = ({ pages }: Sketch): SketchLine[] =>
+	pages.flatMap(({ layers }) => layers.flatMap(({ lines }) => lines));
+
+/**
+ * The lines of a layer as text; those `known` has a number for as `[first,
+ * how many]`, each run of them in turn.
+ */
+function linesText(lines: readonly SketchLine[], known?: ReadonlyMap<SketchLine, number>): string {
+	if (!known) return lines.map(lineText).join(",\n");
+	const out: string[] = [];
+	for (let i = 0; i < lines.length; i++) {
+		const first = known.get(lines[i]);
+		if (first === undefined) {
+			out.push(lineText(lines[i]));
+			continue;
+		}
+		let many = 1;
+		while (i + 1 < lines.length && known.get(lines[i + 1]) === first + many) {
+			many++;
+			i++;
+		}
+		out.push(`[${first},${many}]`);
+	}
+	return out.join(",\n");
+}
+
+/**
+ * The file of `sketch`. With `known`, the lines of another by their number in
+ * `linesIn` it, it is no file but what differs from that one: short, however
+ * many lines both have. `readSketch` takes it back with the same lines.
+ */
+export function writeSketch(sketch: Sketch, known?: ReadonlyMap<SketchLine, number>): string {
 	const layer = ({ name, strong, hidden, locked, lines }: SketchLayer) => {
 		const head = JSON.stringify({
 			name,
@@ -100,7 +131,7 @@ export function writeSketch(sketch: Sketch): string {
 			...(hidden ? { hidden } : {}),
 			...(locked ? { locked } : {}),
 		});
-		return `${head.slice(0, -1)},"lines":[\n${lines.map(lineText).join(",\n")}\n]}`;
+		return `${head.slice(0, -1)},"lines":[\n${linesText(lines, known)}\n]}`;
 	};
 	const page = ({ name, hidden, paper, layers }: SketchPage) => {
 		const head = JSON.stringify({
@@ -224,8 +255,19 @@ function readPaper(from: unknown): Paper {
 	};
 }
 
-/** The sketch in `text`; or, in words, why it cannot be read here. */
-export function readSketch(text: string): { sketch: Sketch } | { problem: string } {
+/** The run of `known` that `from` names. */
+function runOf(from: unknown, known: readonly SketchLine[]): readonly SketchLine[] {
+	const [first, many] = listOf(from, 2, "runs of lines");
+	numberOf(first, 0, known.length, "a run's first line");
+	numberOf(many, 1, known.length - (first as number), "a run's length");
+	return known.slice(first as number, (first as number) + (many as number));
+}
+
+/** The sketch in `text`; or, in words, why it cannot be read here. `known`: the lines it was written beside. */
+export function readSketch(
+	text: string,
+	known?: readonly SketchLine[],
+): { sketch: Sketch } | { problem: string } {
 	try {
 		let from: unknown;
 		try {
@@ -241,8 +283,11 @@ export function readSketch(text: string): { sketch: Sketch } | { problem: string
 			if (!isObject(page)) return refuse("a page is no object");
 			const layers = listOf(page.layers ?? [], SKETCH_MOST.layers, "layers").map((layer) => {
 				if (!isObject(layer)) return refuse("a layer is no object");
-				const lines = listOf(layer.lines ?? [], left, "lines").map(readLine);
+				const lines = listOf(layer.lines ?? [], left, "lines").flatMap((line) =>
+					known && Array.isArray(line) ? runOf(line, known) : readLine(line),
+				);
 				left -= lines.length;
+				if (left < 0) return refuse("its lines are too many");
 				return {
 					id: pageId(),
 					name: nameOf(layer.name) || "Lines",

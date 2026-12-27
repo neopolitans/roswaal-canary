@@ -15,12 +15,14 @@ import {
 } from "../src/core/sketches/sketch.js";
 import { lookAt, multiply, perspective } from "../src/extensions/placeEditor/app/viewport/math.js";
 import {
+	LayerRows,
 	LineRows,
 	type PencilFrame,
 	type PencilLook,
 } from "../src/extensions/placeEditor/app/viewport/pencil.js";
 import { PencilGpu } from "../src/extensions/placeEditor/app/viewport/pencilGpu.js";
 import { dawnGpu } from "./dawnGpu.js";
+import { manyLines } from "./manylines.js";
 
 /** Dawn's GPU objects, held for the module's life: collected, Dawn's binding can crash the process. */
 const held: unknown[] = [];
@@ -282,6 +284,47 @@ describe.skipIf(!device)("a sketch on Dawn", () => {
 			}
 		},
 	);
+
+	it("draws a layer in many lists as it draws one of them all, to the last pixel", async () => {
+		// Washes and highlighters over each other and over the edges, with papers that part them.
+		const lines = manyLines(420, 21);
+		const own = new LayerRows();
+		// As a hand would come to them: some more, some rubbed, some put back.
+		own.set(lines.slice(0, 300));
+		own.set(lines.filter((_, i) => i % 37 !== 5));
+		own.set(lines);
+		expect(own.rows.length).toBeGreaterThan(2);
+		const papers = (strong: number) => [
+			{ paper: { ...PAPER, solid: 0.5, picked: false }, layers: [] },
+			{
+				paper: { ...PAPER, right: [0, 0, -1] as const, solid: 0.4, picked: false },
+				layers: [{ rows: rowsOf(...manyLines(40, 6)), strong }],
+			},
+		];
+		for (const strong of [1, 0.6]) {
+			const lookOf = (rows: readonly LineRows[]): PencilLook => ({
+				pages: [
+					{ paper: null, layers: rows.map((one) => ({ rows: one, strong })) },
+					...(papers(strong) as PencilLook["pages"]),
+				],
+				live: null,
+				keeps: false,
+			});
+			const [one, many] = [
+				await drawnEven(lookOf([rowsOf(...lines)])),
+				await drawnEven(lookOf(own.rows)),
+			];
+			let [others, drawn_] = [0, 0];
+			for (let y = 0; y < H; y++)
+				for (let x = 0; x < W; x++) {
+					const [p, q] = [one(x, y), many(x, y)];
+					if (p.some((v, i) => v !== q[i])) others++;
+					if (p.some((v) => v !== 102)) drawn_++;
+				}
+			expect(others).toBe(0);
+			expect(drawn_).toBeGreaterThan(W * H * 0.3);
+		}
+	});
 
 	it("draws ink of one strength from edge to edge, thin where it is pressed lightly", async () => {
 		const points = new Float64Array([-3, 0, 0, 0.05, 0, 3, 0, 0, 1, 0]);

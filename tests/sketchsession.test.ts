@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POINT } from "../src/core/sketches/line.js";
-import type { SketchLine, SketchPage } from "../src/core/sketches/sketch.js";
+import { newLayer, type SketchLine, type SketchPage } from "../src/core/sketches/sketch.js";
 import { readSketch, sketchMark, writeSketch } from "../src/core/sketches/sketchFile.js";
 import type { HandEvent } from "../src/extensions/placeEditor/app/shapes/hands.js";
 import { type BookKeeping, SketchBook } from "../src/extensions/placeEditor/app/sketches/book.js";
@@ -15,6 +15,7 @@ import {
 } from "../src/extensions/placeEditor/app/sketches/session.js";
 import { DeepShot } from "../src/extensions/placeEditor/app/viewport/deepShot.js";
 import type { PencilLook } from "../src/extensions/placeEditor/app/viewport/pencil.js";
+import { manyLines } from "./manylines.js";
 import { camera, clock, event, round } from "./shapeshand.js";
 
 const see = camera([0, 5, 20], [0, 5, 0]);
@@ -94,6 +95,67 @@ describe("a page that goes before its sketch is written", () => {
 		two.sketch = { pages: [page("Mine"), page("More")] };
 		two.commit();
 		expect((await ready(there.book())).sketch.pages).toHaveLength(2);
+	});
+	it("leaves only what differs from a file of many lines, and that is all of it for the next", async () => {
+		const all = { ...page("Full"), layers: [newLayer(manyLines(600, 4))] };
+		const there = drawnOver(writeSketch({ pages: [all] }));
+		const one = await ready(there.book());
+		const [own] = one.sketch.pages;
+		const [{ lines, ...layer }] = own.layers;
+		const now = [...lines.slice(0, 200), ...lines.slice(203), ...manyLines(3, 5)];
+		one.sketch = {
+			pages: [{ ...own, layers: [{ ...layer, lines: now }, newLayer(manyLines(1, 6))] }],
+		};
+		one.commit();
+		expect(there.near.text?.length).toBeLessThan(5000);
+		const two = await ready(there.book());
+		expect(writeSketch(two.sketch)).toBe(writeSketch(one.sketch));
+	});
+	it("writes a file that takes long less often, never under a hand, and has each step near meanwhile", async () => {
+		const later = async (ms: number) => {
+			for (let t = 0; t < ms; t += 20) {
+				clock.now += 20;
+				await vi.advanceTimersByTimeAsync(20);
+			}
+		};
+		const [near, writes] = [{ text: null as string | null }, [] as number[]];
+		const book = new SketchBook(
+			{
+				read: async () => null,
+				write: async (text) => {
+					clock.now += 200;
+					writes.push(performance.now());
+					return sketchMark(text);
+				},
+			},
+			{ get: async () => null, put: (text) => (near.text = text) },
+		);
+		await later(20);
+		expect(book.ready).toBe(true);
+		const step = (name: string) => {
+			book.sketch = { pages: [...book.sketch.pages, page(name)] };
+			book.commit();
+		};
+		step("One");
+		await later(700);
+		expect(writes).toHaveLength(1);
+		expect(near.text).toBeNull();
+		// Step after step: each is near at once, and all are written once.
+		const from = performance.now();
+		for (let i = 0; i < 12; i++) {
+			step(`More ${i}`);
+			expect(near.text).toContain(`More ${i}`);
+			await later(400);
+		}
+		expect(writes).toHaveLength(1);
+		book.busy = true;
+		await later(2000);
+		expect(writes).toHaveLength(1);
+		book.busy = false;
+		await later(700);
+		expect(writes).toHaveLength(2);
+		expect(writes[1] - from).toBeGreaterThan(5000);
+		expect(near.text).toBeNull();
 	});
 	it("says once where neither the browser nor the project has it, and not where one does", async () => {
 		const drawn = async (near: { full: boolean; alone: boolean }, written: boolean) => {
@@ -287,7 +349,7 @@ describe("a line on a paper", () => {
 		await draw(on, across(400), { lift: false });
 		const { look } = on.shown;
 		expect(look?.live?.rows.count).toBeGreaterThan(5);
-		expect(look?.pages[0].layers[0].rows.count).toBe(0);
+		expect(look?.pages[0].layers).toEqual([]);
 		on.session.hands.up(event(700, 400, { type: "pointerup" }));
 		expect(on.shown.look?.live).toBeNull();
 		expect(on.shown.look?.pages[0].layers[0].rows.count).toBeGreaterThan(5);

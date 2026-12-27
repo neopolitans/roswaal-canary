@@ -397,6 +397,7 @@ export class SketchSession {
 	/** What is shown is another. */
 	private changed(): void {
 		if (this.over) return;
+		this.book.busy = !!this.stroke || !!this.rub;
 		this.show();
 		this.tell();
 	}
@@ -410,6 +411,7 @@ export class SketchSession {
 	frame(): void {
 		if (this.over) return;
 		const { stroke, live, host } = this;
+		this.book.busy = !!stroke || !!this.rub;
 		let ring: Parameters<SketchMarks["draw"]>[2]["still"] = null;
 		if (stroke) {
 			const { line } = stroke;
@@ -692,7 +694,7 @@ export class SketchSession {
 	private lastFrom = "";
 	/** The next line puts a paper before what is seen, or goes by it in the air: it is read once the camera rests. */
 	private lookAhead(): void {
-		if (this.stroke || this.on === "surface") return;
+		if (this.stroke || this.rub || this.on === "surface") return;
 		if (this.on === "paper" && this.papers.some(({ hidden }) => !hidden)) return;
 		const { eye, back } = this.host.look();
 		const from = seenBy(eye, back);
@@ -1212,12 +1214,27 @@ export class SketchSession {
 	/** Where a place of `page` is on the browser's page, and how many studs a pixel is there. */
 	private onPageOf({ paper }: SketchPage): OnPage {
 		const shot = this.host.shot();
-		const { eye, back } = this.host.look();
+		const { eye: from, back } = this.host.look();
+		const box = this.host.canvas()?.getBoundingClientRect();
+		if (!shot || !box) return () => [0, 0, 1];
+		// Asked of each joint of each line that is rubbed near: nothing is asked of the page there, and little made.
+		const { eye, forward: f, right: r, up: u, tan, width, height } = shot;
+		const k = height / 2 / tan;
+		const [left, top] = [box.left + width / 2, box.top + height / 2];
 		return (x, y, z) => {
 			const p: V3 = paper ? onPaper(paper, x, y) : [x, y, z];
-			const [u, v] = this.pageOf(p);
-			const deep = Math.max(1e-3, -dot(sub(p, eye), back));
-			return [u, v, shot ? (deep * 2 * shot.tan) / shot.height : 1];
+			const [dx, dy, dz] = [p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]];
+			const by = k / Math.max(1e-6, dx * f[0] + dy * f[1] + dz * f[2]);
+			const deep = -(
+				(p[0] - from[0]) * back[0] +
+				(p[1] - from[1]) * back[1] +
+				(p[2] - from[2]) * back[2]
+			);
+			return [
+				left + (dx * r[0] + dy * r[1] + dz * r[2]) * by,
+				top - (dx * u[0] + dy * u[1] + dz * u[2]) * by,
+				(Math.max(1e-3, deep) * 2 * tan) / height,
+			];
 		};
 	}
 
@@ -1429,6 +1446,7 @@ export class SketchSession {
 		if (this.over) return;
 		this.hands.cancel();
 		this.book.commit();
+		this.book.busy = false;
 		void this.book.keep();
 		this.over = true;
 		this.unhear();

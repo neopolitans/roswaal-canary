@@ -9,6 +9,7 @@ import {
 	inHand,
 	inOrder,
 	isOrdered,
+	isOut,
 	KEPT_WGSL,
 	type LineRows,
 	PENCIL_BLOCK,
@@ -402,6 +403,7 @@ export class PencilGpu {
 			steps.length * PENCIL_BLOCK,
 		);
 		steps.forEach(({ draws, rows }, i) => {
+			if (rows && isOut(rows, blocks.data, i * PENCIL_BLOCK, frame)) return;
 			pass.setBindGroup(0, blocks.group, [i * BLOCK]);
 			pass.setPipeline(by[draws]);
 			if (!rows) return pass.draw(draws === "veil" ? 3 : 4);

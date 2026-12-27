@@ -6,7 +6,22 @@
 
 import { JOINT } from "../../../../core/sketches/line.js";
 import { type OnPage, offWay, rubbedLine } from "../../../../core/sketches/rubLine.js";
-import { lineJoints, type SketchLine } from "../../../../core/sketches/sketch.js";
+import { lineBox, lineJoints, type SketchLine } from "../../../../core/sketches/sketch.js";
+
+/** Studs a pixel there, less than which a place is at the camera. */
+const NEAREST = 1e-5;
+
+/** The box round the places of a way, x and y of each in turn. */
+function boxRound(places: readonly number[]): number[] {
+	const box = [1e9, 1e9, -1e9, -1e9];
+	for (let i = 0; i < places.length; i += 2) {
+		if (places[i] < box[0]) box[0] = places[i];
+		if (places[i + 1] < box[1]) box[1] = places[i + 1];
+		if (places[i] > box[2]) box[2] = places[i];
+		if (places[i + 1] > box[3]) box[3] = places[i + 1];
+	}
+	return box;
+}
 
 export class LineRub {
 	/** The box on the page round each line, its width and all: the camera is still while a hand rubs. */
@@ -23,6 +38,34 @@ export class LineRub {
 		private readonly page: OnPage,
 		private readonly whole: boolean,
 	) {}
+
+	/** The boxes on the page that hold at the least all of each line, by the corners of the box it is in. */
+	private readonly rough = new Map<SketchLine, readonly number[] | null>();
+
+	/**
+	 * Whether the way comes near where `line` is at all, by the eight corners
+	 * of its box alone: of thousands of lines nearly all are far off, and each
+	 * has a hundred joints. Never false for one it is on.
+	 */
+	protected isNear(line: SketchLine, [x0, y0, x1, y1]: readonly number[], r: number): boolean {
+		let own = this.rough.get(line);
+		if (own === undefined) {
+			const box = lineBox(line);
+			const on: number[] = [];
+			let half = 0;
+			for (let k = 0; k < 8; k++) {
+				const [x, y, studs] = this.page(box[k & 1 ? 3 : 0], box[k & 2 ? 4 : 1], box[k & 4 ? 5 : 2]);
+				// A corner is behind the camera, or right at it: that says nothing of where the rest is.
+				if (studs < NEAREST) break;
+				half = Math.max(half, box[6] / studs + 1);
+				on.push(x, y);
+			}
+			const [a, b, c, d] = boxRound(on);
+			own = on.length < 16 ? null : [a - half, b - half, c + half, d + half];
+			this.rough.set(line, own);
+		}
+		return !own || (x1 + r >= own[0] && x0 - r <= own[2] && y1 + r >= own[1] && y0 - r <= own[3]);
+	}
 
 	private boxOf(line: SketchLine): readonly number[] {
 		let box = this.boxes.get(line);
@@ -44,7 +87,13 @@ export class LineRub {
 	}
 
 	/** Whether the way through `places`, `r` round, comes on `line` at all. */
-	touches(line: SketchLine, places: readonly number[], r: number): boolean {
+	touches(
+		line: SketchLine,
+		places: readonly number[],
+		r: number,
+		round = boxRound(places),
+	): boolean {
+		if (!this.isNear(line, round, r)) return false;
 		const box = this.boxOf(line);
 		let near = false;
 		for (let i = 0; i < places.length && !near; i += 2) {
@@ -75,19 +124,26 @@ export class LineRub {
 	/** The spot went through `places`, x and y of each in turn: what is left of `lines`, themselves where nothing is another. */
 	go(lines: readonly SketchLine[], places: readonly number[], r: number): readonly SketchLine[] {
 		this.way.push(...(this.way.length > 0 ? places.slice(2) : places));
-		let changed = false;
-		const next = lines.flatMap((line) => {
-			if (this.lit.has(line) || !this.touches(line, places, r)) return [line];
-			if (this.whole) {
-				this.lit.add(line);
-				return [line];
+		const round = boxRound(places);
+		/** Copied from the first line that is another. */
+		let next: SketchLine[] | null = null;
+		for (let i = 0; i < lines.length; i++) {
+			const line = lines[i];
+			if (this.lit.has(line) || !this.touches(line, places, r, round)) {
+				next?.push(line);
+				continue;
 			}
-			const left = rubbedLine(line, places, r, this.page);
-			if (left[0] === line) return [line];
-			changed = this.took = true;
+			const left = this.whole ? null : rubbedLine(line, places, r, this.page);
+			if (!left || left[0] === line) {
+				if (!left) this.lit.add(line);
+				next?.push(line);
+				continue;
+			}
+			this.took = true;
 			this.torn = [...this.torn.filter((one) => one !== line), ...left];
-			return [...left];
-		});
-		return changed ? next : lines;
+			next ??= lines.slice(0, i);
+			next.push(...left);
+		}
+		return next ?? lines;
 	}
 }

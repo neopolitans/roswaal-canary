@@ -7,6 +7,7 @@ import {
 	inHand,
 	inOrder,
 	isOrdered,
+	isOut,
 	type LineRows,
 	PENCIL_BLOCK,
 	type PencilFrame,
@@ -59,7 +60,11 @@ export class PencilGl {
 	private readonly block = new Float32Array(PENCIL_BLOCK);
 	private kept: { texture: WebGLTexture; width: number; height: number } | null = null;
 
-	constructor(private readonly gl: WebGL2RenderingContext) {
+	/** `depth`: the test and the clear the view's frames go by, to leave them as they were. To ask the context for them waits for all it has been given. */
+	constructor(
+		private readonly gl: WebGL2RenderingContext,
+		private readonly depth: { readonly test: number; readonly clear: number },
+	) {
 		this.empty = gl.createVertexArray() as WebGLVertexArrayObject;
 	}
 
@@ -213,13 +218,11 @@ export class PencilGl {
 		gl.activeTexture(gl.TEXTURE0);
 		gl.disable(gl.DEPTH_TEST);
 		gl.disable(gl.CULL_FACE);
-		const func = ordered ? gl.getParameter(gl.DEPTH_FUNC) : 0;
 		if (ordered) {
-			const cleared = gl.getParameter(gl.DEPTH_CLEAR_VALUE);
 			gl.depthMask(true);
 			gl.clearDepth(1);
 			gl.clear(gl.DEPTH_BUFFER_BIT);
-			gl.clearDepth(cleared);
+			gl.clearDepth(this.depth.clear);
 			gl.depthFunc(gl.LESS);
 		}
 		gl.depthMask(false);
@@ -235,6 +238,7 @@ export class PencilGl {
 				gl.drawArrays(veil ? gl.TRIANGLES : gl.TRIANGLE_STRIP, 0, veil ? 3 : 4);
 				continue;
 			}
+			if (isOut(rows, block, 0, frame)) continue;
 			const vao = this.sent(rows);
 			this.use(programs.lines, logFar);
 			gl.bindVertexArray(vao);
@@ -248,7 +252,7 @@ export class PencilGl {
 				gl.depthMask(false);
 			}
 		}
-		if (ordered) gl.depthFunc(func);
+		if (ordered) gl.depthFunc(this.depth.test);
 		gl.bindVertexArray(null);
 		gl.disable(gl.BLEND);
 		gl.depthMask(true);

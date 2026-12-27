@@ -74,33 +74,54 @@ async function pickFilm(){const AV1='video/webm; codecs="av01.0.08M.08"',H264='v
  * The page as a film: no WebGL and none of her pieces. Clips play behind the same words, layout and buttons: a loop at each stop, a
  * leg to a neighbour (it ends on the next loop's first picture), and for a far jump one calm turn round her, entered at the angle of
  * the stop left and left at the angle of the stop reached. `fromLive`: the first clip fades in over the live picture, which then ends.
- * It lets the machine rest: nothing plays in a hidden tab, or once nobody has touched the page for as long as the loop takes twice
- * over and more (30 s).
+ *
+ * A leg begins as the page begins to scroll, cut in from wherever the loop is by a short cross-fade: the legs to both neighbours
+ * are held ready beside the loop that plays. The words and the dark beside them follow the picture, not the scrolling (`filmAt`):
+ * the new stop's come as the leg arrives, and while a clip is not ready they wait with it.
+ *
+ * It lets the machine rest: nothing plays in a hidden tab, or once nobody has touched the page for 30 s.
  */
 function film(F,fromLive){document.body.classList.add('filmed');if(!fromLive)stills();if(!WAY.length)lay();
- const V=[0,1].map(()=>{const v=document.createElement('video');v.className='fv';v.muted=true;v.playsInline=true;v.preload='auto';v.setAttribute('aria-hidden','true');view.after(v);return v});
- const src=n=>`front/film/${filmShape()}/${F.dir}${n}${F.ext}`,had=new Set(),SEAM=39*Math.PI/180,TAU=2*Math.PI,REST=(+ARG.get('rest')||30)*1000;let at=Math.round(where()),home=at,front=0,token=0,refused=false,begunOnce=false,resting=false,touched=performance.now();
- const giveUp=reason=>{if(begunOnce)return;refused=true;document.body.classList.remove('rolling','turning','filmed');for(const v of V){v.removeAttribute('src');v.load();v.remove()}say('stills',`${ROOT.dataset.why}; ${reason}`);if(fromLive)endLive()};
- // only what comes next is asked for ahead: the loop there and the leg to it
- const ahead=n=>{if(refused||had.has(n))return;had.add(n);fetch(src(n)).catch(()=>{})},near=i=>{if(i+1<N){ahead(`leg-${i}-${i+1}`);ahead('loop-'+(i+1))}};
- function show(name,o={}){const mine=++token,v=V[1-front],old=V[front];v.src=src(name);v.loop=!!o.loop;v.playbackRate=1;v.onended=()=>{if(mine===token&&o.then)o.then()};let begun=false;const fail=()=>{if(mine===token&&!begun&&o.fail)o.fail()};v.onerror=fail;if(o.fail)setTimeout(fail,o.wait||1600);v.load();
-  const start=()=>{if(mine!==token)return;const go=()=>{if(mine!==token)return;v.play().then(()=>{if(mine!==token)return;begun=true;
+ const src=n=>`front/film/${filmShape()}/${F.dir}${n}${F.ext}`,SEAM=39*Math.PI/180,TAU=2*Math.PI,REST=(+ARG.get('rest')||30)*1000,LATE=(+ARG.get('late')||0)*1000;
+ let at=Math.round(where()),home=at,cur=null,token=0,refused=false,begunOnce=false,resting=false,touched=performance.now(),leg=null;
+ // clips held ready, by name; and those done with, to be used again
+ // (a clip made later lies over those made before it, so each new one fades in over the one that plays)
+ const ready=new Map(),spare=[];
+ const make=name=>{const v=spare.pop()||(()=>{const e=document.createElement('video');e.muted=true;e.playsInline=true;e.preload='auto';e.setAttribute('aria-hidden','true');return e})();v.className='fv warm';v.loop=false;v.playbackRate=1;v.onended=v.onerror=null;v.dataset.name=name;
+  if(LATE){const t=performance.now();v.dataset.late=String(t+LATE);setTimeout(()=>{if(v.dataset.name===name){v.src=src(name);v.load()}},LATE)}else{v.src=src(name);v.load()}([...document.querySelectorAll('.fv')].pop()||view).after(v);return v};
+ const done=v=>{v.pause();v.className='fv warm';v.onended=v.onerror=null;v.removeAttribute('src');v.load();v.dataset.name='';v.remove();if(spare.length<3)spare.push(v)};
+ const warm=name=>{if(!refused&&!ready.has(name))ready.set(name,make(name))};
+ /** Only these stay ready; the rest are let go. */
+ const keep=names=>{for(const[n,v]of ready)if(!names.includes(n)){ready.delete(n);done(v)}for(const n of names)warm(n)};
+ const place=s=>{filmAt=s;words()};
+ const giveUp=reason=>{if(begunOnce)return;refused=true;filmAt=null;document.body.classList.remove('rolling','turning','filmed');keep([]);say('stills',`${ROOT.dataset.why}; ${reason}`);words();if(fromLive)endLive()};
+ function show(name,o={}){const mine=++token,v=ready.get(name)||make(name),old=cur;ready.delete(name);v.loop=!!o.loop;v.onended=()=>{if(mine===token&&o.then)o.then()};let begun=false;const fail=()=>{if(mine===token&&!begun&&o.fail)o.fail()};v.onerror=fail;if(o.fail&&o.wait!==0)setTimeout(fail,o.wait||1600);
+  const start=()=>{if(mine!==token){if(v!==cur)done(v);return}const go=()=>{if(mine!==token){if(v!==cur)done(v);return}v.play().then(()=>{if(mine!==token){if(v!==cur)done(v);return}begun=true;
      if(!begunOnce){begunOnce=true;if(fromLive){v.classList.add('first');setTimeout(()=>{endLive();v.classList.remove('first')},950)}}
-     document.body.classList.add('rolling');v.classList.add('showing');old.classList.remove('showing');front=1-front;setTimeout(()=>{if(!old.classList.contains('showing'))old.pause()},340);if(o.playing)o.playing(v,mine)}).catch(()=>{if(!begunOnce)giveUp('the film was not let play');else{refused=true;document.body.classList.remove('rolling','turning')}})};
+     if(askedAt){took.push(Math.round(performance.now()-askedAt));askedAt=0}document.body.classList.add('rolling');v.classList.remove('warm');v.getBoundingClientRect();v.classList.add('showing');cur=v;if(old&&old!==v){old.classList.remove('showing');setTimeout(()=>{if(old!==cur)done(old)},340)}if(o.playing)o.playing(v,mine)}).catch(()=>{if(!begunOnce)giveUp('the film was not let play');else{refused=true;document.body.classList.remove('rolling','turning')}})};
    if(o.from){v.addEventListener('seeked',go,{once:true});v.currentTime=o.from}else go()};
   if(v.readyState>=3)start();else v.addEventListener('canplay',start,{once:true})}
- const rest=i=>{home=i;document.body.classList.remove('turning');show('loop-'+i,begunOnce?{loop:true}:{loop:true,wait:8000,fail:()=>giveUp('the film did not come')});near(i)};
- function turnTo(a,b){const A=WAY[a].th,B=WAY[b].th;let d=((B-A)%TAU+TAU)%TAU;const cw=d<=Math.PI;if(!cw)d=TAU-d;const from=((((cw?A-SEAM:SEAM-A)%TAU)+TAU)%TAU)/TAU*4,secs=d/TAU*4;document.body.classList.add('turning');
+ // at rest: the loop plays, and the legs to both neighbours are made ready. The words are this stop's once its loop shows.
+ const rest=i=>{home=i;leg=null;if(!begunOnce)place(i);show('loop-'+i,begunOnce?{loop:true,playing:()=>{document.body.classList.remove('turning');place(i)}}:{loop:true,wait:8000,fail:()=>giveUp('the film did not come'),playing:()=>place(i)});keep([i+1,i-1].filter(b=>b>=0&&b<N).map(b=>`leg-${i}-${b}`))};
+ let askedAt=0,took=[];
+ // a leg: the view travels first (2.2 s; to her hands 6.4, and 2.8 back), and the words follow it
+ function step(a,b){const travel=a===N-2&&b===N-1?6.4:a===N-1&&b===N-2?2.8:2.2;document.body.classList.remove('turning');leg={a,b};const on=b+(b-a);keep(['loop-'+b,...(on>=0&&on<N?[`leg-${b}-${on}`]:[])]); // the loop it ends on, and the leg onward, are made ready meanwhile
+  show(`leg-${a}-${b}`,{then:()=>rest(b),fail:()=>rest(b),wait:0,playing:(v,mine)=>{const tick=()=>{if(mine!==token)return;place(a+(b-a)*smooth(v.currentTime/travel));if(v.currentTime<travel&&!v.ended)requestAnimationFrame(tick)};tick()}})}
+ function turnTo(a,b){const A=WAY[a].th,B=WAY[b].th;let d=((B-A)%TAU+TAU)%TAU;const cw=d<=Math.PI;if(!cw)d=TAU-d;const from=((((cw?A-SEAM:SEAM-A)%TAU)+TAU)%TAU)/TAU*4,secs=d/TAU*4;leg=null;document.body.classList.add('turning');keep(['loop-'+b]);
   show(cw?'turn-cw':'turn-ccw',{loop:true,from,fail:()=>rest(b),playing:(v,mine)=>{v.playbackRate=Math.max(1,secs/1.7);let gone=0,last=v.currentTime;const tick=()=>{if(mine!==token)return;const t=v.currentTime;gone+=((t-last)%4+4)%4;last=t;if(gone>=secs-.3*v.playbackRate)rest(b);else requestAnimationFrame(tick)};requestAnimationFrame(tick)}})}
- function go(i){if(i===at)return;at=i;if(refused)return;if(i===home)rest(i);else if(Math.abs(i-home)===1){document.body.classList.remove('turning');show(`leg-${home}-${i}`,{then:()=>rest(i),fail:()=>rest(i)})}else turnTo(home,i)}
+ function go(i){if(i===at)return;at=i;if(refused)return;if(i===home)rest(i);else if(Math.abs(i-home)===1)step(home,i);else turnTo(home,i)}
+ // The page's scrolling: a leg is asked for as it begins to move, not when it has arrived; where it comes to rest decides the end.
+ let settle=0;
+ const scrolled=()=>{const w=where();if(at===home&&!leg&&Math.abs(w-home)>.03&&Math.abs(w-home)<1.25){askedAt=performance.now();go(clamp(home+Math.sign(w-home),0,N-1))}else if(Math.abs(w-at)>1.25)go(Math.round(w));
+  clearTimeout(settle);settle=setTimeout(()=>go(Math.round(where())),180);if(filmAt!==null)words()};
  // rest: a hidden tab plays nothing; an untouched page stops on the picture it is at, and goes on at the first touch
- const still=()=>{for(const v of V)v.pause()},again=()=>{if(!refused&&!document.hidden&&!resting&&begunOnce)V[front].play().catch(()=>{})};
+ const still=()=>{if(cur)cur.pause()},again=()=>{if(!refused&&!document.hidden&&!resting&&begunOnce&&cur)cur.play().catch(()=>{})};
  const touch=()=>{touched=performance.now();if(resting){resting=false;ROOT.dataset.resting='';again()}};
  for(const e of['scroll','pointermove','pointerdown','keydown','touchstart','wheel'])addEventListener(e,touch,{passive:true});
  document.addEventListener('visibilitychange',()=>{if(document.hidden)still();else{touched=performance.now();again()}});
- setInterval(()=>{if(!resting&&!document.hidden&&begunOnce&&performance.now()-touched>REST&&V[front].loop){resting=true;ROOT.dataset.resting='yes';still()}},1000);
- rest(at);addEventListener('scroll',()=>go(Math.round(where())),{passive:true});
- window.__film=()=>({at,home,src:(V[front].currentSrc||'').split('/').slice(-3).join('/'),playing:!V[front].paused,t:+V[front].currentTime.toFixed(2),refused,resting,turning:document.body.classList.contains('turning')})}
+ setInterval(()=>{if(!resting&&!document.hidden&&begunOnce&&cur&&performance.now()-touched>REST&&cur.loop){resting=true;ROOT.dataset.resting='yes';still()}},1000);
+ rest(at);addEventListener('scroll',scrolled,{passive:true});
+ window.__film=()=>({at,home,filmAt,src:cur?(cur.currentSrc||'').split('/').slice(-3).join('/'):'',playing:!!cur&&!cur.paused,t:cur?+cur.currentTime.toFixed(2):0,refused,resting,ready:[...ready.keys()],took,turning:document.body.classList.contains('turning')})}
 
 // ---- begin: the first picture is a still; what comes after it is chosen here
 (async()=>{const asked=ARG.has('live')||ARG.has('3d')?'live':ARG.has('film')||ARG.has('filmed')?'film':ARG.has('stills')||ARG.has('still')?'stills':'',saving=!!(navigator.connection&&navigator.connection.saveData);

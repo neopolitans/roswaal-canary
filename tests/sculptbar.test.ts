@@ -5,7 +5,7 @@ import { shapeGestures } from "../src/extensions/placeEditor/app/shapes/gestures
 import { dyeAdded, readDyes } from "../src/extensions/placeEditor/app/shapes/lastDyes.js";
 import { besideOf } from "../src/extensions/placeEditor/app/shapes/ShapesCard.jsx";
 import { sketchGestures } from "../src/extensions/placeEditor/app/sketches/gestures.js";
-import { barGroups } from "../src/extensions/placeEditor/app/viewport/viewActions.js";
+import { barGroups, moreActions } from "../src/extensions/placeEditor/app/viewport/viewActions.js";
 
 const red = [
 	{ t: 0, c: "#ff0000" },
@@ -81,5 +81,12 @@ describe("the bar", () => {
 		expect(steps).toEqual(["undo", "redo"]);
 		expect(frame).toEqual(["focus", "fit"]);
 		expect(panels).toEqual(["datamodel", "properties"]);
+	});
+
+	it("leaves Focus and Fit All to the view's ball where that has them, and loses nothing else", () => {
+		const under = ["focus", "fit"];
+		const [with_, without] = [barGroups(false, true), barGroups(false, true, true)];
+		expect(without.flat()).toEqual(with_.flat().filter((id) => !under.includes(id)));
+		expect(moreActions(true, true)).toEqual(moreActions(true).filter((id) => !under.includes(id)));
 	});
 });

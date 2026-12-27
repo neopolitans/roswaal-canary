@@ -28,18 +28,12 @@ import type { OpenDocument } from "../../../app/store.js";
 import { type OpenPanels, panelMenuEntries } from "../../../app/Toolbar.jsx";
 import { SnapChip } from "./BarChips.jsx";
 import { modeSection } from "./ModeTabs.jsx";
-import {
-	CaptureTile,
-	ModeRow,
-	modeChrome,
-	useViewTiles,
-	ViewChip,
-	type ViewTilesProps,
-} from "./NextBar.jsx";
+import { CaptureTile, ModeRow, modeChrome, useViewTiles, type ViewTilesProps } from "./NextBar.jsx";
 import { AtHand } from "./shapes/AtHand.jsx";
 import { ModeFormOf } from "./shapes/modeForm.js";
 import { TileRails } from "./TileDock.jsx";
 import { useRailRise } from "./TouchLayout.jsx";
+import { ViewChip } from "./ViewBall.jsx";
 import {
 	AssetCard,
 	RenderBadge,

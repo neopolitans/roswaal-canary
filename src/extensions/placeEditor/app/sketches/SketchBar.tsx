@@ -14,6 +14,7 @@ import { Menu } from "../../../../app/Menu.jsx";
 import type { MenuEntry } from "../../../../app/menuModel.js";
 import { useMedia } from "../../../../app/Popout.jsx";
 import { type Corner, over } from "../BarChips.jsx";
+import type { Tool } from "../rooms/Tool.jsx";
 import { useSaidAtHand, useSessionSaid } from "../shapes/AtHand.jsx";
 import { useDrawnBox } from "../shapes/drawnBox.js";
 import { HandTools, type RingPart } from "../shapes/HandTools.jsx";
@@ -492,6 +493,23 @@ export function SketchView({ session }: Of) {
 			]}
 		/>
 	);
+}
+
+/** Square on to what is drawn on: under the view's ball. */
+export function sketchViewTools(session: SketchSession): Tool[] {
+	const { on, flat, square } = session.getState();
+	return [
+		{
+			id: "square",
+			icon: "straighten",
+			label: "Square on",
+			title: square ? "Back to where you were" : "Look square at what you draw on",
+			keys: sketchKeyFor("square"),
+			on: square,
+			disabled: on !== "paper" && !(on === "air" && flat),
+			run: () => session.lookSquare(),
+		},
+	];
 }
 
 export function SketchOver({ session }: Of) {

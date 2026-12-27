@@ -2,9 +2,9 @@
  * Puts the 3D view's bars, chips and cards in the room the panels leave
  * (`src/app/room.ts`): measured, and set as custom properties that theme.css
  * and shapes.css place them by. The bar and its row first, in the middle for
- * as long as that is clear; then the bars at the sides, a mode's card beside
- * those, and the View chip beside that card. Show Keys comes last of all, and
- * goes round every one of them.
+ * as long as that is clear; then the view's ball at the top right, the bars at
+ * the sides under and beside it, and a mode's card beside those. Show Keys
+ * comes last of all, and goes round every one of them.
  *
  * Where the bar has not the room, its tiles stand closer, then are glyphs
  * alone, as a finger's are; and where not even those fit, it is a small
@@ -65,7 +65,8 @@ const GOES = [
 	".vp-dock--next > .vp-bar",
 	".vp-dock--next > .vp-row > *",
 	".mode-panel",
-	".vp-view > .vp-chip",
+	".vp-view--ball > .vp-gizmo",
+	".vp-view--ball > .vp-view-box",
 	".vp-flat > .vp-chip",
 	".vp-isolate-row > *",
 ].join(", ");
@@ -218,19 +219,27 @@ class Placing {
 	}
 
 	/** The bars at the sides, a mode's cards beside them, and what hangs at the top. */
-	sides(beside: readonly Box[]): void {
+	sides(foot: readonly Box[]): void {
 		const { size, top } = this;
 		const finger = this.all(".shapes-mode--finger").length > 0;
+		const clear = (side: Side, w: number, h: number, covers: readonly Box[]) =>
+			stand(size, covers, { side, w, h, from: top, to: top + h, wish: top }).off;
+		// The ball first, as nothing takes its place: at the edge, or beside a panel there.
+		const [ball] = this.all(".vp-view");
+		const [w, h] = [ball?.offsetWidth ?? 0, ball?.offsetHeight ?? 0];
+		const right = clear("right", w, h, this.cards);
+		const round: Box = { x: size.w - right - w, y: top, w, h };
+		const beside = [...foot, round];
 		const bars: Box[] = [];
 		for (const el of this.all(".vp-side")) {
 			const inside = el.querySelector(".vp-side-bar");
 			if (!inside) continue;
 			// All that is in it, however much of that it shows now, and its border.
 			const h = inside.scrollHeight + 2;
-			const from = top + 56;
+			const from = top;
 			// A finger's stops above the sticks, which a phone held upright has higher.
-			const foot = finger ? (size.w < 700 ? 262 : 204) : 76;
-			const to = Math.max(from + 60, size.h - foot);
+			const under = finger ? (size.w < 700 ? 262 : 204) : 76;
+			const to = Math.max(from + 60, size.h - under);
 			const side: Side = el.classList.contains("vp-side--left") ? "left" : "right";
 			const wish = finger ? from : Math.max(from, (from + to - h) / 2);
 			bars.push(this.stand(el, { side, w: el.offsetWidth, h, from, to, wish }, beside));
@@ -240,27 +249,17 @@ class Placing {
 			const h = Math.max(120, size.h - top - 128);
 			const side: Side = el.classList.contains("mode-panel--left") ? "left" : "right";
 			const how = { side, w: el.offsetWidth, h, from: top, to: top + h, wish: top };
-			return this.stand(el, how, bars);
+			return this.stand(el, how, [...bars, round]);
 		});
-		const w = 44;
-		const chip = this.all(".vp-view-button")[0]?.offsetHeight ?? w;
-		const clear = (side: Side) =>
-			stand(size, [...this.cards, ...open], {
-				...{ side, w, h: w, from: top, to: top + w, wish: top },
-			}).off;
-		const [left, right] = [clear("left"), clear("right")];
-		this.set(this.view, { "--clear-left": px(left), "--clear-right": px(right) });
-		// Under the View chip, what is kept of its card or all of it: off a bar or a card that begins there.
-		const [card] = this.all(".vp-view-card");
-		if (card && card.offsetHeight > 0) {
-			const from = top + chip + 8;
-			const how = { w: card.offsetWidth, h: card.offsetHeight, from, wish: from };
-			const { off } = stand(size, [...this.cards, ...open, ...bars], {
-				...{ ...how, side: "right", to: from + how.h },
-			});
-			this.set(this.view, { "--card-off": px(Math.max(0, off - right)) });
-		}
-		// What is isolated has its bar there, between a panel and the View chip.
+		const left = clear("left", 44, 44, [...this.cards, ...open]);
+		// The plane that is drawn on is said at the top, beside the ball or a card that is open.
+		const flat = clear("right", 200, 44, [...this.cards, ...open, ...bars, round]);
+		this.set(this.view, {
+			"--clear-left": px(left),
+			"--clear-right": px(right),
+			"--flat-right": px(flat),
+		});
+		// What is isolated has its bar there, between a panel and the ball.
 		const [alone] = this.all(".vp-isolate");
 		const row = alone?.querySelector(".vp-isolate-row");
 		if (!alone || !row) return;

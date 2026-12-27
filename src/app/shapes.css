@@ -1308,7 +1308,7 @@
 .vp-flat {
 	position: absolute;
 	top: var(--chrome-top);
-	right: calc(var(--clear-right, var(--edge)) + 44px + var(--edge));
+	right: calc(var(--flat-right, 120px) + env(safe-area-inset-right, 0px));
 	--vp-row: 36px;
 	pointer-events: auto;
 }

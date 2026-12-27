@@ -28080,7 +28080,6 @@ textarea.tb:where(:disabled) {
 }
 
 .vp-view.open .vp-view-card,
-.vp-view.keep-axes .vp-view-card,
 .vp-view.keep-readout .vp-view-card {
 	display: grid;
 }
@@ -28092,7 +28091,7 @@ textarea.tb:where(:disabled) {
 	pointer-events: auto;
 }
 
-.vp-view:not(.open):not(.keep-axes) .vp-gizmo,
+.vp-view:not(.open, .vp-view--ball) .vp-gizmo,
 .vp-view:not(.open):not(.keep-readout) .vp-view-rate,
 .vp-view:not(.open):not(.keep-readout) .vp-view-more {
 	display: none;

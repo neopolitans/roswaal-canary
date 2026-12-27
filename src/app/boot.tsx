@@ -41,6 +41,7 @@ import "./theme.css";
 import "./tiled.css";
 import "./isolate.css";
 import "./shapes.css";
+import "./rooms.css";
 import "./colourPicker.css";
 import "./showkeys/showkeys.css";
 

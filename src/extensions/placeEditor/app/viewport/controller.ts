@@ -1419,6 +1419,8 @@ export class ViewportController {
 			this.setPlace(place);
 			return;
 		}
+		// A file of the same name in another project has sketches of its own.
+		if (this.bookIn !== this.shapesOf()) this.openBook();
 		const ahead = this.aheadOf;
 		this.host = place;
 		if (
@@ -4495,10 +4497,18 @@ export class ViewportController {
 	private sketchOut = false;
 
 	/** The place that is out is another, or is out again: what is sketched in it is read. */
+	private bookIn = "";
 	private openBook(): void {
 		const file = this.placeFile;
+		this.bookIn = this.shapesOf();
 		const book = file ? bookOf(this.placeProject, file, keptByHost, sketchTold) : null;
-		if (book === this.book) return book?.resume();
+		if (book === this.book) {
+			book?.resume();
+			// A view made since has not been given it.
+			return this.showSketch();
+		}
+		// What is drawn from now on is not the last one's.
+		this.endSketch();
 		this.bookHeard?.();
 		this.book = book;
 		this.bookHeard = book?.subscribe(() => this.showSketch()) ?? null;
@@ -7823,9 +7833,17 @@ export class ViewportController {
 	 * the view's own animation asked (still-frame TAA's average, beams), so
 	 * the frame shows what the last did.
 	 */
+	/** A frame was asked for while none was drawn but a measurement's or a screenshot's. */
+	private missed = false;
 	private redraw(still = false): void {
 		if (!still) this.stillNext = false;
-		if (this.pending || !this.view || this.suspended || this.ownFrames || this.stillShot) return;
+		if (this.pending || !this.view) return;
+		if (this.suspended || this.ownFrames || this.stillShot) {
+			// Drawn once those are done: what asked may ask no more, as a pipeline that is ready.
+			this.missed ||= !still;
+			return;
+		}
+		this.missed = false;
 		this.pending = true;
 		this.stillNext = still;
 		this.wantedAt = performance.now();
@@ -7833,6 +7851,7 @@ export class ViewportController {
 			// No view, or a profile drawing its own frames (waitedFrames), or a screenshot its: not drawn.
 			if (!this.view || this.ownFrames || this.stillShot) {
 				this.pending = false;
+				this.missed ||= !this.stillNext;
 				return;
 			}
 			// The sticks and keys, stepped for this frame: see flyStep.
@@ -8110,6 +8129,8 @@ export class ViewportController {
 			}
 		} finally {
 			this.ownFrames = false;
+			// Between a profile's frames none is drawn: it draws the view as it was at its end.
+			if (this.missed && !this.state.profiling) this.redraw();
 		}
 		return times;
 	}

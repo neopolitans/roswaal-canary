@@ -38,7 +38,9 @@ import {
 import type { HandleBuilder } from "../viewport/handles.js";
 import { screenPoint, type ViewShot } from "../viewport/marquee.js";
 import {
+	drawnDip,
 	drawnRing,
+	hangsBy,
 	isLined,
 	lineThrough,
 	lowsOf,
@@ -318,11 +320,12 @@ export class GripDrag {
 		this.from ??= now;
 		const deep = sagsBy(shape, at);
 		if (deep < 1e-3) return null;
-		const was = shape.s.sag ?? 0;
+		// One drawn hanging is taken from there: no tauter than it was drawn, and lower at once.
+		const was = hangsBy(shape, at);
 		const sag = between(was + snapStep(now - this.from, step) / deep, 0, 1);
 		return {
 			shape: { ...shape, s: { ...shape.s, sag } },
-			said: `Hangs ${studs(sag * Math.max(...lowsOf(shape).map((low) => low.deep)))} studs`,
+			said: `Hangs ${studs(Math.max(...lowsOf(shape).map((low) => Math.max(sag, drawnDip(shape, ...low.over)) * low.deep)))} studs`,
 		};
 	}
 

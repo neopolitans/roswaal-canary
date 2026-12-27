@@ -1596,7 +1596,8 @@ export const SHAPE_TYPES = ["path", "rings", "blocks", "wave", "fall", "ripples"
  * the new one, so that opening a place changes nothing in it.
  */
 export const WAYS: Readonly<Record<FlowShape["type"], number>> = {
-	path: 1,
+	// 2: a line that was drawn hanging does not hang by its style as well.
+	path: 2,
 	rings: 1,
 	blocks: 1,
 	wave: 1,
@@ -1604,6 +1605,22 @@ export const WAYS: Readonly<Record<FlowShape["type"], number>> = {
 	ripples: 1,
 	swell: 1,
 };
+
+/** Whether the newest way of making `f` can make anything else of it than those before. */
+const isMadeOtherwise = (f: FlowShape): boolean =>
+	f.type === "path" && [f.s, ...(f.s.also ?? [])].some(({ sag }) => sag);
+
+/** `f` to be made the newest way, as whatever is drawn now is. It says so only where that is another. */
+export function madeNew<F extends FlowShape>(f: F): F {
+	const { made: _, ...own } = f;
+	return (WAYS[f.type] > 1 && isMadeOtherwise(f) ? { ...own, made: WAYS[f.type] } : own) as F;
+}
+/** Whether it is made an older way, and would be another shape the newest way. */
+export const isMadeOld = (f: FlowShape): boolean =>
+	(f.made ?? 1) < WAYS[f.type] && isMadeOtherwise(f);
+/** `next`, which `was` is changed to: a line that hung by nothing and now does is made as one drawn now. */
+export const madeAs = <F extends FlowShape>(was: FlowShape, next: F): F =>
+	isMadeOtherwise(was) ? next : madeNew(next);
 
 const isStill = (r: readonly Vec[]) =>
 	r.every((axis, i) => axis.every((v, j) => v === (i === j ? 1 : 0)));

@@ -8,7 +8,8 @@
  *
  *   KEEP_RECIPES=1.2.0 npx vitest run tests/recipeskept.test.ts
  *
- * and then its sum goes in `KEPT` below, by hand.
+ * which has those that no file there has yet, and then its sum goes in `KEPT`
+ * below, by hand.
  */
 
 import { createHash } from "node:crypto";
@@ -41,6 +42,7 @@ const fileOf = (name: string) => new URL(name, FOLDER);
 /** Every file there is, and its sum: one that is changed is seen. */
 const KEPT: Readonly<Record<string, string>> = {
 	"r0-for-studio.json": "7eacc4ffc2ff063d",
+	"r1-1.1.0-drawn-hanging.json": "b502b2cff3b077f1",
 	"r1-1.1.0.json": "9477ad653284c483",
 	"r1-for-studio.json": "89794b096acde180",
 };
@@ -78,9 +80,15 @@ const samples = (): [string, FlowShape][] => [
 
 const release = process.env.KEEP_RECIPES;
 it.runIf(release)("keeps what this build makes in a file of its own", () => {
-	const recipes = samples().map(([name, f]) =>
-		kept(name, new TextDecoder().decode(recipeOf(flowModel(tidy(f), "One")))),
+	const had = new Set(
+		readdirSync(FOLDER).flatMap((name) =>
+			(JSON.parse(readFileSync(fileOf(name), "utf8")) as Kept[]).map(({ text }) => text),
+		),
 	);
+	const recipes = samples()
+		.map(([name, f]) => kept(name, new TextDecoder().decode(recipeOf(flowModel(tidy(f), "One")))))
+		.filter(({ text }) => !had.has(text));
+	expect(recipes.length, "Nothing is new").toBeGreaterThan(0);
 	const file = fileOf(`r${markOf(recipes[0].text)}-${release}.json`);
 	expect(existsSync(file), `${file.pathname} is there, and is not written over`).toBe(false);
 	writeFileSync(file, `[\n${recipes.map((one) => JSON.stringify(one)).join(",\n")}\n]\n`);

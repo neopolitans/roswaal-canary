@@ -109,7 +109,7 @@ const WRONG: [string, (text: string) => string | Uint8Array, RegExp][] = [
 	["of a newer one, and long", () => `r12:${"x".repeat(2_100_000)}`, /newer Roswaal/],
 	[
 		"made in a way there is not yet",
-		altered((h) => Object.assign(h, { made: 2 })),
+		altered((h) => Object.assign(h, { made: 99 })),
 		/newer Roswaal/,
 	],
 	["of a kind there is not", altered((h) => Object.assign(h, { type: "knot" })), /knows/],

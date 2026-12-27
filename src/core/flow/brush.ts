@@ -13,6 +13,7 @@
 import { chance, clamp, valueAt } from "./along.js";
 import {
 	type CurveStop,
+	madeNew,
 	type Parted,
 	type PathPoint,
 	type PathShape,
@@ -349,7 +350,7 @@ export function styleOf(brush: Brush, stroke: Stroke, drawing: Drawing = {}): Pa
 		const last = laid.pop() as PathPoint;
 		laid[0] = { ...laid[0], p: laid[0].p.map((v, k) => (v + last.p[k]) / 2) as Vec };
 	}
-	return {
+	return madeNew<PathShape>({
 		type: "path",
 		pts: [...laid],
 		...(laid.parted && !stroke.closed ? { parted: laid.parted } : {}),
@@ -358,7 +359,7 @@ export function styleOf(brush: Brush, stroke: Stroke, drawing: Drawing = {}): Pa
 		seed,
 		brush: brush.name,
 		s,
-	};
+	});
 }
 
 /** A way out one long, or the one a line has that says none. */
@@ -377,7 +378,7 @@ export function restyled(
 	brush: Brush,
 	{ width, thick }: Pick<Drawing, "width" | "thick"> = {},
 ): PathShape {
-	return {
+	return madeNew({
 		...path,
 		pts: path.pts.map((q) => {
 			if (!q.pen) return q;
@@ -393,5 +394,5 @@ export function restyled(
 		}),
 		brush: brush.name,
 		s: sizedStyle(brush.s, width, thick),
-	};
+	});
 }

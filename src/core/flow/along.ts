@@ -141,6 +141,39 @@ export class Bend {
 	}
 }
 
+/**
+ * How far a stretch of a line already hangs under the straight way between its
+ * ends, of how far apart those are: 0 for one that is straight, or goes over
+ * it. `at` is a place of it by its number, from `a` to `b`, and `down` the way
+ * things fall.
+ */
+export function dipOf(
+	at: (i: number, q: number) => number,
+	a: number,
+	b: number,
+	down: readonly number[],
+): number {
+	const way = [0, 1, 2].map((q) => at(b, q) - at(a, q));
+	const wide = Math.hypot(...way);
+	if (wide < 1e-6) return 0;
+	const falls = way.reduce((sum, v, q) => sum + v * down[q], 0) / wide;
+	// Straight down from the way between them, as far as that is on its slant; one that goes straight down hangs under nothing.
+	const slant = 1 - falls * falls;
+	if (slant < 0.03) return 0;
+	let most = 0;
+	for (let i = a + 1; i < b; i++) {
+		let along = 0;
+		let low = 0;
+		for (let q = 0; q < 3; q++) {
+			const v = at(i, q) - at(a, q);
+			along += (v * way[q]) / wide;
+			low += v * down[q];
+		}
+		most = Math.max(most, (low - along * falls) / slant);
+	}
+	return most / wide;
+}
+
 /** As steep as this is a wall, and not a slope to go up. */
 const SHEER = 2.5;
 
@@ -157,8 +190,13 @@ export class Line {
 	/** How far through the points it is drawn from `at` last was, 0 to 1: those are evenly apart in this, whatever they are in studs. */
 	through = 0;
 
-	/** Lets it hang `much` down in the middle of each stretch between two corners, of how far apart those are, the way `down`. */
-	sag(down: readonly number[], much: number): void {
+	/**
+	 * Lets it hang `much` down in the middle of each stretch between two
+	 * corners, of how far apart those are, the way `down`. With `lower`, that is
+	 * how far each is to hang with what it already does: one drawn hanging as
+	 * far or further stays as it was drawn. All of it is then `lower` more.
+	 */
+	sag(down: readonly number[], much: number, lower?: number): void {
 		const { points, far, n } = this;
 		const marks = [0, ...this.corners.map((share) => Math.round(this.indexOf(share))), n];
 		for (let k = 1; k < marks.length; k++) {
@@ -166,8 +204,12 @@ export class Line {
 			const long = far[b] - far[a];
 			let wide = 0;
 			for (let q = 0; q < 3; q++) wide += (points[b * 3 + q] - points[a * 3 + q]) ** 2;
+			const more =
+				lower === undefined
+					? much
+					: Math.max(0, much - dipOf((i, q) => points[i * 3 + q], a, b, down)) + lower;
 			// A loop's one stretch ends where it began: by half of how far it is round.
-			const deep = Math.max(Math.sqrt(wide), this.loop ? long / 2 : 0) * much;
+			const deep = Math.max(Math.sqrt(wide), this.loop ? long / 2 : 0) * more;
 			for (let i = a; i <= b; i++) {
 				const t = (far[i] - far[a]) / (long || 1);
 				const by = 4 * t * (1 - t) * deep;

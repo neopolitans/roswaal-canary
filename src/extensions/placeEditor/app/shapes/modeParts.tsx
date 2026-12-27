@@ -39,6 +39,7 @@ export function RowChip({
 	named = true,
 	more,
 	menu = more,
+	gives,
 	disabled,
 	onClick,
 }: {
@@ -54,13 +55,15 @@ export function RowChip({
 	more?: boolean;
 	/** It opens something, and its icon says that. */
 	menu?: boolean;
+	/** Its name is the first to go where the row is short of room: `barRoom.ts`. */
+	gives?: boolean;
 	disabled?: boolean;
 	onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
 	return (
 		<button
 			type="button"
-			className={cx("vp-chip", on && "on")}
+			className={cx("vp-chip", on && "on", gives && "vp-gives")}
 			title={keys ? `${title} (${keys})` : title}
 			data-name={named ? undefined : label}
 			aria-label={label}
@@ -178,6 +181,7 @@ export function SideTile({
 	disabled,
 	anchor,
 	holds,
+	named,
 	onClick,
 }: {
 	icon?: IconName;
@@ -195,6 +199,8 @@ export function SideTile({
 	anchor?: React.RefObject<HTMLButtonElement | null>;
 	/** Held down, it is for the ring of tools. */
 	holds?: boolean;
+	/** Its name is under its glyph: for what somebody new to it looks for first. */
+	named?: boolean;
 	onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -218,8 +224,8 @@ export function SideTile({
 				onPointerCancel: over,
 				onPointerLeave: over,
 			})}
-			className={cx("vp-side-tile", on && "on", done && "vp-side-done")}
-			data-name={label}
+			className={cx("vp-side-tile", on && "on", done && "vp-side-done", named && "vp-side-named")}
+			data-name={named ? undefined : label}
 			title={keys ? `${title} (${keys})` : title}
 			aria-label={label}
 			aria-pressed={more ? undefined : on}
@@ -228,7 +234,8 @@ export function SideTile({
 			disabled={disabled}
 			onClick={(e) => !held.current && onClick(e)}
 		>
-			{face ?? (icon && <Icon name={icon} size={22} />)}
+			{face ?? (icon && <Icon name={icon} size={named ? 19 : 22} />)}
+			{named && <span>{label}</span>}
 		</button>
 	);
 }
@@ -381,6 +388,7 @@ export function HandChip({
 	face,
 	size,
 	open,
+	gives,
 	disabled,
 	onOpen,
 }: {
@@ -388,6 +396,8 @@ export function HandChip({
 	face: ReactNode;
 	size: SizeOf;
 	open: boolean;
+	/** Its name is the first to go where the row is short of room, as its line says it. */
+	gives?: boolean;
 	disabled?: boolean;
 	onOpen: () => void;
 }) {
@@ -398,7 +408,7 @@ export function HandChip({
 	const said =
 		size.value === null || two ? name : `${name} · ${sizeSaid(size, size.value).split(" ")[0]}`;
 	return (
-		<span className="vp-hand">
+		<span className={cx("vp-hand", gives && "vp-gives")}>
 			<button
 				type="button"
 				className={cx("vp-chip vp-pick", open && "on")}

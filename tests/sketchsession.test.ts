@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlaceNext } from "../src/app/placeHistory.js";
-import { stepTime } from "../src/app/stepOrder.js";
+import { ASK_WAITS, stepTime } from "../src/app/stepOrder.js";
 import { POINT } from "../src/core/sketches/line.js";
 import { newLayer, type SketchLine, type SketchPage } from "../src/core/sketches/sketch.js";
 import { readSketch, sketchMark, writeSketch } from "../src/core/sketches/sketchFile.js";
@@ -211,6 +211,15 @@ function open(
 	place?: SketchHost["place"],
 ) {
 	const { kept, book } = file(text);
+	return { kept, ...opened(book, place, on, behind) };
+}
+/** A visit to Sketch with `book`. */
+function opened(
+	book: SketchBook,
+	place?: SketchHost["place"],
+	on: DrawnOn = "air",
+	behind?: SketchHost["behind"],
+) {
 	const shown: { look: PencilLook | null; frames: number; flown: SketchPose[]; over: boolean } = {
 		look: null,
 		frames: 0,
@@ -267,10 +276,11 @@ function open(
 		draw: () => undefined,
 		remove: () => undefined,
 	};
+	const first = session.getState().on;
 	session.drawOn(on);
-	return { session, book, kept, shown };
+	return { session, book, shown, first };
 }
-type Sketching = ReturnType<typeof open>;
+type Sketching = ReturnType<typeof opened>;
 
 /** A line through `points` of the page; kept still at its end for `still` milliseconds. */
 async function draw(
@@ -778,6 +788,12 @@ describe("its keeping", () => {
 });
 
 describe("the keys", () => {
+	it("have one for a note, which is what somebody new begins with, and back to 3D", () => {
+		const on = open(null, "surface");
+		expect(on.first).toBe("note");
+		expect(sketchKey({ key: "n", code: "KeyN" } as KeyboardEvent)).toBe("note");
+	});
+
 	it("are each one thing's, and none is one that flies the camera or turns a part", () => {
 		const own = SKETCH_GESTURES.filter(({ key }) => key).map(({ keys }) => keys.join("+"));
 		expect(new Set(own).size).toBe(own.length);
@@ -874,6 +890,60 @@ describe("the place's own steps, from Sketch", () => {
 		expect(linesOf(on)).toHaveLength(2);
 		on.session.step("redo");
 		expect(on.session.getState().said).toBe("Nothing to redo");
+	});
+
+	it("ask first where they are from before this visit, and then go on", async () => {
+		const asked: string[] = [];
+		const before = [1, 2, 3].map((n) => ({ label: `Move ${n} Parts`, at: stepTime() }));
+		const on = open(null, "air", undefined, {
+			next: (which) => (which === "undo" ? (before.at(-1) ?? null) : null),
+			step: () => asked.push(before.pop()?.label ?? ""),
+		});
+		const undo = (after: number) => {
+			clock.now += after;
+			on.session.step("undo");
+		};
+		await draw(on, across(300));
+		// One go at it: the line is gone, and none of the rest of it goes into Build's.
+		for (let i = 0; i < 6; i++) undo(i === 0 ? 1000 : 120);
+		expect(linesOf(on)).toEqual([]);
+		expect(asked).toEqual([]);
+		expect(on.session.getState().said).toBe("That's all here. Undo again for Move 3 Parts");
+		undo(900);
+		undo(200);
+		expect(asked).toEqual(["Move 3 Parts", "Move 2 Parts"]);
+		// Paused, it asks again.
+		undo(ASK_WAITS + 1);
+		expect(asked).toHaveLength(2);
+		undo(800);
+		expect(asked).toHaveLength(3);
+	});
+
+	it("go without asking where they are what Sculpt put there, and lines of another visit do not", async () => {
+		const asked: string[] = [];
+		const { book } = file();
+		const first = opened(book);
+		await draw(first, across(300));
+		const curtain = { label: "Make Curtain", by: "shapes-1", at: stepTime() };
+		let next: PlaceNext | null = curtain;
+		const again = opened(book, {
+			next: (which) => (which === "undo" ? next : null),
+			step: () => {
+				asked.push("curtain");
+				next = null;
+			},
+		});
+		again.session.step("undo");
+		expect(asked).toEqual(["curtain"]);
+		clock.now += 1000;
+		again.session.step("undo");
+		expect(linesOf(again)).toHaveLength(1);
+		expect(again.session.getState().said).toBe(
+			"That's all here. Undo again for what was drawn before",
+		);
+		clock.now += 1000;
+		again.session.step("undo");
+		expect(linesOf(again)).toHaveLength(0);
 	});
 
 	it("are there to redo with nothing sketched at all", () => {

@@ -32,6 +32,19 @@ export interface Toast {
 	onClick?: () => void;
 }
 
+interface Spot {
+	x: number;
+	y: number;
+}
+/**
+ * Whether a click on a notice is meant for it: seen whole, and pressed where
+ * it was let go of. From the moment it begins to go it takes none, as a hand
+ * that writes there does not see it; and a stroke over it is no press.
+ * `keyed`: a key's click, which has no place.
+ */
+export const isForNotice = (shown: boolean, down: Spot, up: Spot, keyed: boolean): boolean =>
+	shown && (keyed || Math.hypot(up.x - down.x, up.y - down.y) <= STROKE);
+
 type Listener = (toast: Toast | null) => void;
 const listeners = new Set<Listener>();
 
@@ -101,7 +114,6 @@ export function Toasts({ children }: { children?: ReactNode }) {
 
 	if (!toast) return children ? <div className="toast-layer">{children}</div> : null;
 	const { title, detail, icon, tone, onClick } = toast.toast;
-	// From the moment it begins to go it takes no press: a hand that writes there does not see it.
 	const open =
 		onClick && shown
 			? () => {
@@ -120,9 +132,8 @@ export function Toasts({ children }: { children?: ReactNode }) {
 				onPointerDown={({ clientX: x, clientY: y }) => {
 					pressed.current = { x, y };
 				}}
-				onClick={({ detail, clientX, clientY }) => {
-					const { x, y } = pressed.current;
-					if (detail === 0 || Math.hypot(clientX - x, clientY - y) <= STROKE) open?.();
+				onClick={({ detail, clientX: x, clientY: y }) => {
+					if (isForNotice(shown, pressed.current, { x, y }, detail === 0)) open?.();
 				}}
 				onKeyDown={(e) => {
 					if (open && (e.key === "Enter" || e.key === " ")) open();

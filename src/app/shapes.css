@@ -1509,6 +1509,17 @@
 	inset: 0 calc(var(--reach) * -1 - 4px);
 }
 
+.vp-side-tile.vp-side-named {
+	align-content: center;
+	gap: 1px;
+}
+
+.vp-side-named > span {
+	font-size: 10px;
+	line-height: 1.1;
+	white-space: nowrap;
+}
+
 .vp-side-tile > canvas {
 	width: 36px;
 	height: 14px;

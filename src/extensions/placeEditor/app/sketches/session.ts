@@ -8,7 +8,8 @@
  * alone again, and not the place under it (`SketchHost.redrawLine`).
  */
 
-import { type PlaceSteps, placeStepSaid } from "../../../../app/placeHistory.js";
+import { beforeSaid, type PlaceSteps, placeStepSaid } from "../../../../app/placeHistory.js";
+import { ASK_WAITS, StepAsk } from "../../../../app/stepOrder.js";
 import type { CleanShape } from "../../../../core/flow/tidy/shapes.js";
 import { perfected } from "../../../../core/flow/tidy/shapes.js";
 import { Built, type BuiltBlock } from "../../../../core/sketches/built.js";
@@ -267,7 +268,8 @@ export class SketchSession {
 		this.pencils = pencils;
 		this.firstSeen();
 		this.fade = fade;
-		this.on = DRAWN_ON.find((one) => one === on) ?? "air";
+		// The first time, what is written anywhere and faces whoever reads it.
+		this.on = DRAWN_ON.find((one) => one === on) ?? "note";
 		this.hands = new Hands({
 			capture: (id) => host.capture(id),
 			turn: (dx, dy) => {
@@ -1383,13 +1385,23 @@ export class SketchSession {
 
 	private flashed: { lines: V3[][]; gone: boolean; since: number } | null = null;
 
+	private readonly asks = new StepAsk();
 	step(which: "undo" | "redo"): void {
 		if (this.hands.cancel()) return;
 		this.tidied = null;
 		const { book, host } = this;
 		// What was done last, or undone last, be it in the place.
 		const next = host.place?.next(which);
-		if (next && next.at > book.steppedAt(which)) {
+		const own = book.steppedAt(which);
+		const place = !!next && next.at > own;
+		if (which === "undo" && (place || own >= 0)) {
+			const { asks } = this;
+			// What leaving Sculpt put in the place is this visit's too.
+			const before = place ? next.by === undefined && !asks.here(next.at) : !asks.here(own);
+			if (asks.waits(before))
+				return this.say(beforeSaid(place ? next.label : "what was drawn before"), ASK_WAITS);
+		}
+		if (place) {
 			host.place?.step(which);
 			return this.say(placeStepSaid(which, next), STEP_SAID);
 		}

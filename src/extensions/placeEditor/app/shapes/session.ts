@@ -10,7 +10,13 @@
  * over the recipes.
  */
 
-import { type PlaceNext, type PlaceSteps, placeStepSaid } from "../../../../app/placeHistory.js";
+import {
+	beforeSaid,
+	type PlaceNext,
+	type PlaceSteps,
+	placeStepSaid,
+} from "../../../../app/placeHistory.js";
+import { ASK_WAITS, StepAsk } from "../../../../app/stepOrder.js";
 import { hangPath } from "../../../../core/flow/above.js";
 import { type Brush, restyled, sizedStyle } from "../../../../core/flow/brush.js";
 import { type AnyBrush, NEW_BRUSH } from "../../../../core/flow/brushFile.js";
@@ -2444,10 +2450,20 @@ export class ShapesSession {
 		if (which === "undo" && sculpture.origins.size > 0) return null;
 		return next;
 	}
+	private readonly asks = new StepAsk();
 	/** The place's step, where that was done, or undone, after the last one here. */
 	private stepPlace(which: "undo" | "redo"): boolean {
 		const next = this.placeNext(which);
-		if (!next || next.at < this.sculpture.steppedAt(which)) return false;
+		if (!next || next.at < this.sculpture.steppedAt(which)) {
+			// What is made here is this visit's, whenever it was.
+			if (which === "undo") this.asks.waits(false);
+			return false;
+		}
+		const before = next.by === undefined && !this.asks.here(next.at);
+		if (which === "undo" && this.asks.waits(before)) {
+			this.say(beforeSaid(next.label), ASK_WAITS);
+			return true;
+		}
 		this.host.place?.step(which);
 		this.say(placeStepSaid(which, next), STEP_SAID);
 		return true;

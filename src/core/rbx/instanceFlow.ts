@@ -368,21 +368,20 @@ function dress(model: RbxInstance, f: FlowShape, real: RealModels, clear: boolea
 	});
 }
 
-/**
- * Several shapes made together: each a Model of its own, in one Folder where
- * there is more than one. `siblings` are the names already where it goes.
- */
+/** What the Folder is called that shapes go in where nobody has said otherwise: one in Workspace, for all of them. */
+export const SHAPES_FOLDER = "Shapes";
+
+/** That Folder with `shapes` in it, each a Model of its own. */
 export function flowTree(
 	shapes: readonly FlowShape[],
-	siblings: Iterable<string>,
 	collide = true,
 	real: RealModels = NONE,
 ): RbxInstance {
-	if (shapes.length === 0) throw new RbxError("There is nothing to make");
-	if (shapes.length === 1)
-		return flowModel(shapes[0], flowName(shapes[0], siblings), collide, real);
-	const folder = made("Folder", nextFreeName("Shapes 1", siblings), null, []);
-	for (const model of flowModels(shapes, [], collide, real)) {
+	return flowFolder(flowModels(shapes, [], collide, real));
+}
+export function flowFolder(models: readonly RbxInstance[]): RbxInstance {
+	const folder = made("Folder", SHAPES_FOLDER, null, []);
+	for (const model of models) {
 		model.parent = folder;
 		folder.children.push(model);
 	}

@@ -2197,7 +2197,8 @@ export class ApiSession {
 			 *
 			 * A `shapes` makes each of `shapes`, a recipe where it is in the world
 			 * (`flow/recipe.ts`), a Model of anchored parts that keeps it: last in
-			 * the instance at `index`, several in one Folder. `counts` is the pieces
+			 * the instance at `index`, or for Workspace in its Folder `Shapes`, which
+			 * is made where there is none. `counts` is the pieces
 			 * the page showed of each, and other pieces here are a 409 with code
 			 * `shapes-differ`. `collide` false lets things pass through them. With
 			 * `replaces`, rows of shapes made before, each takes the place of the one

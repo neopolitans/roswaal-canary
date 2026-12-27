@@ -754,7 +754,7 @@ describe("its keeping", () => {
 	});
 
 	it("never writes over a file it cannot read, or that another window wrote", async () => {
-		const newer = writeSketch({ pages: [] }).replace('"version":1', '"version":9');
+		const newer = writeSketch({ pages: [] }).replace('"version":2', '"version":9');
 		expect(readSketch(newer)).toHaveProperty("problem");
 		const on = open(newer);
 		await settled();

@@ -171,7 +171,7 @@ describe.each(["binary", "xml"] as const)("real parts in a %s place", (format) =
 		const step = await on.send(now.stamp, making(workspace, [f], { real: { lantern: real } }));
 		expect(stamp).not.toBe(step.stamp);
 		const saved = await on.saved();
-		const model = find(saved, "Workspace/Lantern 1");
+		const model = find(saved, "Workspace/Shapes/Lantern 1");
 		const pieces = shapePieces(f);
 		expect(model.children).toHaveLength(pieces.length);
 		model.children.forEach((part, i) => {
@@ -206,7 +206,7 @@ describe.each(["binary", "xml"] as const)("real parts in a %s place", (format) =
 		const now = await on.tree();
 		const f = line(24, { w0: 4, w1: 4, w2: 4 });
 		await on.send(now.stamp, making(workspace, [f], { real: { lantern: real } }));
-		const [shade, cap] = find(await on.saved(), "Workspace/Lantern 1").children;
+		const [shade, cap] = find(await on.saved(), "Workspace/Shapes/Lantern 1").children;
 		expect((value(shade, "size") as Vec).map((v) => Math.round(v * 100) / 100)).toEqual([4, 6, 4]);
 		const mesh = cap.children[0];
 		(value(mesh, "Scale") as Vec).forEach((v, q) => expect(v).toBeCloseTo([2, 4, 6][q], 3));
@@ -226,7 +226,7 @@ describe.each(["binary", "xml"] as const)("real parts in a %s place", (format) =
 		const [row] = made_.shapes as number[];
 		await send({ kind: "add", index: row + 1, className: "Decal", name: "Mine" });
 		const again = await send(making(workspace, [line(20)], { replaces: [row] }));
-		const model = find(await on.saved(), "Workspace/Lantern 1");
+		const model = find(await on.saved(), "Workspace/Shapes/Lantern 1");
 		expect(model.children).toHaveLength(shapePieces(line(20)).length);
 		for (const [i, part] of model.children.entries())
 			expect(sorted(part).filter((name) => name !== "Decal")).toEqual(
@@ -240,7 +240,7 @@ describe.each(["binary", "xml"] as const)("real parts in a %s place", (format) =
 		// Of plain parts again, where that is chosen.
 		const [shape] = again.shapes as number[];
 		await send(making(workspace, [line(20, {}, { real: undefined })], { replaces: [shape] }));
-		const plain = find(await on.saved(), "Workspace/Lantern 1");
+		const plain = find(await on.saved(), "Workspace/Shapes/Lantern 1");
 		expect(new Set(plain.children.map(({ className }) => className))).toEqual(new Set(["Part"]));
 	});
 

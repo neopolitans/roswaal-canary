@@ -3,6 +3,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PATH_STYLE, type PathShape, type Vec } from "../src/core/flow/recipe.js";
 import { fitted } from "../src/core/flow/recipeFit.js";
+import { packRecipe, unpackRecipe } from "../src/core/flow/recipePack.js";
 import { BrushHand } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
 import type { HandEvent } from "../src/extensions/placeEditor/app/shapes/hands.js";
 import {
@@ -567,7 +568,9 @@ describe("a string that is picked", () => {
 			expect(length(sub(seenPlaces(line())[i], spot))).toBeLessThan(0.4);
 			expect(told().said).toMatch(/A point more/);
 			// It is there still with nothing picked, and in the place.
-			expect(fitted(line()).pts.filter(({ put }) => put)).toHaveLength(1);
+			const kept = fitted(line());
+			expect(kept.pts.filter(({ put }) => put)).toHaveLength(1);
+			expect(unpackRecipe(packRecipe(kept) ?? "")).toEqual(kept);
 			// Moved, the ends stay.
 			clock.now += 1000;
 			const [x, y] = see.page(seenPlaces(line())[i]);

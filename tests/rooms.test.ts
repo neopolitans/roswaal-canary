@@ -1,5 +1,6 @@
 /** The rooms of Sculpt and Sketch: the same tools in each, said in one place, and what each has room for. */
 
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ROOMS, type Room, roomBefore, roomFor } from "../src/app/drawRoom.js";
 import { shelfFits } from "../src/extensions/placeEditor/app/rooms/Blocks.jsx";
@@ -13,6 +14,7 @@ import {
 	toolsOf,
 } from "../src/extensions/placeEditor/app/rooms/parts.js";
 import type { Tool } from "../src/extensions/placeEditor/app/rooms/Tool.jsx";
+import { handBefore } from "../src/extensions/placeEditor/app/shapes/modeForm.js";
 import { brushCards } from "../src/extensions/placeEditor/app/shapes/SculptBar.jsx";
 import type { TallSize } from "../src/extensions/placeEditor/app/shapes/SizeNumber.jsx";
 
@@ -157,6 +159,21 @@ describe("which room", () => {
 		expect(roomBefore("sides")).toBe("desk");
 		expect(roomBefore("row")).toBe("scene");
 		for (const none of ["auto", null, "x"]) expect(roomBefore(none)).toBe("");
+	});
+});
+
+describe("which hand draws", () => {
+	it("is not kept where the brushes are, and is still found there from before", () => {
+		const own = (file: string) =>
+			readFileSync(`src/extensions/placeEditor/app/shapes/${file}`, "utf8");
+		const [, brushes] = own("brushHand.ts").match(/const HAND = "([^"]+)"/) ?? [];
+		const [, hand] = own("modeForm.ts").match(/kept<Hand>\("([^"]+)"/) ?? [];
+		expect(brushes).toBeTruthy();
+		expect(hand).toBeTruthy();
+		expect(hand).not.toBe(brushes);
+		expect(handBefore("left")).toBe("left");
+		for (const other of [null, "right", '{"id":"silk","liked":[]}'])
+			expect(handBefore(other)).toBe("right");
 	});
 });
 

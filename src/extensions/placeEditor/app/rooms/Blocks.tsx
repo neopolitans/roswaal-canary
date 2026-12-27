@@ -5,7 +5,8 @@ import { cx } from "../../../../app/cx.js";
 import { Icon } from "../../../../app/icons.jsx";
 import { onRoomChanged } from "../../../../app/room.js";
 import { SizeFlat, SizeTall } from "../shapes/SizeNumber.jsx";
-import type { Block, BrushCard, Dye } from "./parts.js";
+import { Dyes } from "./Dyes.jsx";
+import type { Block, BrushCard } from "./parts.js";
 import { type Tool, ToolTile } from "./Tool.jsx";
 
 /** The most of each beside what is in hand, in a column; barRoom.ts takes some away where it is low. */
@@ -13,26 +14,6 @@ const KIN = 3;
 const DYES = 4;
 
 const Line = () => <span className="vp-side-line" aria-hidden="true" />;
-
-/** Colours used before, each taken again with a press. */
-const Dyes = ({ last }: { last: readonly Dye[] }) =>
-	last.length > 0 && (
-		<span className="vp-dyes-in">
-			{last.map(({ key, paint, take }) => (
-				<button
-					key={key}
-					type="button"
-					className="vp-dot"
-					title="Used before"
-					data-name="Used before"
-					aria-label={`Colour used before, ${key}`}
-					onClick={take}
-				>
-					<i style={{ background: paint }} />
-				</button>
-			))}
-		</span>
-	);
 
 const Card = ({ card, className }: { card: BrushCard; className: string }) => (
 	<button

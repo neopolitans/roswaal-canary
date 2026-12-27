@@ -660,3 +660,18 @@
 	background: none;
 	border: 0;
 }
+
+.sculpt-colours > .vp-dyes-in {
+	display: flex;
+	flex-wrap: wrap;
+}
+
+.sculpt-colours > .vp-dyes-in > .vp-dot {
+	width: 36px;
+	height: 36px;
+}
+
+.sculpt-colours > .vp-dyes-in i {
+	width: 24px;
+	height: 24px;
+}

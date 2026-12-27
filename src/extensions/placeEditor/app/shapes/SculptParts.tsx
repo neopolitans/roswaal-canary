@@ -1,6 +1,6 @@
 /** What Sculpt's bars and panels are made of: its modes, the brush in hand and its colours, and what is asked. */
 
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { ColourPicker } from "../../../../app/ColourPicker.jsx";
 import { GradientEditor } from "../../../../app/GradientEditor.jsx";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
@@ -51,7 +51,16 @@ export function BrushFace({ session, state }: { session: ShapesSession; state: S
 }
 
 /** The colours by themselves, of what is picked or the brush. */
-export function Colours({ session, state }: { session: ShapesSession; state: ShapesState }) {
+export function Colours({
+	session,
+	state,
+	children,
+}: {
+	session: ShapesSession;
+	state: ShapesState;
+	/** The colours used before, between the wheel and the stops. */
+	children?: ReactNode;
+}) {
 	const styled = session.styled();
 	if (!styled) return <p>This has no colours to set.</p>;
 	const keys = colourKeys(styled);
@@ -73,6 +82,7 @@ export function Colours({ session, state }: { session: ShapesSession; state: Sha
 				onCommit={() => session.settle()}
 				onCancel={() => session.setOpen(null)}
 			/>
+			{children}
 			<GradientEditor
 				key={whose}
 				label="Along the line"

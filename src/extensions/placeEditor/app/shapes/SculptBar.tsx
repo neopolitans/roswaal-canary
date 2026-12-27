@@ -15,6 +15,7 @@ import type { MenuSection } from "../../../../app/menuModel.js";
 import { gradientCss } from "../../../../app/sequenceMath.js";
 import type { AnyBrush } from "../../../../core/flow/brushFile.js";
 import type { ColourStop } from "../../../../core/flow/recipe.js";
+import { Dyes } from "../rooms/Dyes.jsx";
 import type { ModeParts } from "../rooms/parts.js";
 import { bareTool, lookTool, modeSteps } from "../rooms/shared.js";
 import type { Tool } from "../rooms/Tool.jsx";
@@ -714,6 +715,7 @@ export function SculptOver({ session }: Of) {
 	const [card, putCard] = useCardPlace();
 	const { finger, phone, rails } = useModeForm();
 	const beside = useBeside(state);
+	const { last } = useDyes(session);
 	const [hand] = useHand();
 	// Its numbers open away from what they are of, and stay there while it moves.
 	const showsPicked = open === "picked";
@@ -760,7 +762,9 @@ export function SculptOver({ session }: Of) {
 					sub={ofPick ? undefined : "Along the line"}
 					onClose={() => session.setOpen(null)}
 				>
-					<Colours session={session} state={state} />
+					<Colours session={session} state={state}>
+						<Dyes last={last} />
+					</Colours>
 				</ModePanel>
 			) : (
 				open && (

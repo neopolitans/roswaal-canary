@@ -260,6 +260,8 @@ export class Sculpture {
 	/** What has changed since the last step, as part of it: a change of mind right after. */
 	amend(): void {
 		if (this.last.shapes === this.shapes) return;
+		const beside = this.beside.get(this.last.shapes);
+		if (beside) this.beside.set(this.shapes, beside);
 		this.last = this.now();
 		this.on = [];
 		this.keep(this);
@@ -285,13 +287,22 @@ export class Sculpture {
 		const kept = from.pop();
 		if (!kept) return false;
 		to.push(stepped(this.last));
+		const beside = this.beside.get((which === "undo" ? this.last : kept).shapes);
 		this.hold(kept);
 		this.choose(kept.pick);
 		this.pickParts(partsIn(this.picked, kept.at));
 		this.last = kept;
 		this.keep(this);
+		beside?.(which === "redo");
 		return true;
 	}
+
+	/** What goes with the last step, though it is kept elsewhere: told `false` as that is undone, and `true` as it is done again. */
+	goesWith(beside: (on: boolean) => void): void {
+		this.beside.set(this.last.shapes, beside);
+	}
+	/** By the shapes there were once the step was done. */
+	private readonly beside = new WeakMap<readonly FlowShape[], (on: boolean) => void>();
 
 	/** What was put in the place and is not in its file. */
 	made: Made[] = [];

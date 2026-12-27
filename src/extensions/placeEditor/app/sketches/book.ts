@@ -32,6 +32,7 @@ import {
 	layerAt,
 	layerMoved,
 	withLayer,
+	withLines,
 	withoutLayer,
 } from "../../../../core/sketches/layers.js";
 import {
@@ -43,6 +44,7 @@ import {
 	type SketchPage,
 } from "../../../../core/sketches/sketch.js";
 import {
+	asUsed,
 	linesIn,
 	readSketch,
 	sketchMark,
@@ -50,6 +52,7 @@ import {
 } from "../../../../core/sketches/sketchFile.js";
 import { getKept, putKept } from "../shapes/keepStore.js";
 import { LayerRows, type PencilPage } from "../viewport/pencil.js";
+import { onAfterUse, shownUsed } from "./used.js";
 
 /** Where a book is read from and written to. */
 export interface BookKeeping {
@@ -227,6 +230,76 @@ export class SketchBook {
 			// Storage that refuses: it lasts as long as the page.
 		}
 		this.tell();
+	}
+
+	// -- lines that something was made along ----------------------------------------------------
+
+	/**
+	 * Those with these `points` are used, or are not any more: in what is there
+	 * now and in every step of it, as this is no step of the sketch. It goes
+	 * with what was made along them, and is undone and redone with that.
+	 */
+	use(points: ReadonlySet<Float64Array>, on: boolean): void {
+		if (points.size === 0) return;
+		// One that several steps have is the same one in all of them still.
+		const known = new Map<SketchLine, SketchLine>();
+		const one = (line: SketchLine): SketchLine => {
+			if (!points.has(line.points)) return line;
+			let next = known.get(line);
+			if (!next) {
+				next = asUsed(line, on);
+				known.set(line, next);
+			}
+			return next;
+		};
+		const layers = new Map<readonly SketchLine[], readonly SketchLine[]>();
+		const lines = (was: readonly SketchLine[]): readonly SketchLine[] => {
+			let next = layers.get(was);
+			if (!next) {
+				const now = was.map(one);
+				next = now.some((line, i) => line !== was[i]) ? now : was;
+				layers.set(was, next);
+			}
+			return next;
+		};
+		const sketches = new Map<Sketch, Sketch>();
+		const to = (was: Sketch): Sketch => {
+			let next = sketches.get(was);
+			if (!next) {
+				next = withLines(was, lines);
+				sketches.set(was, next);
+			}
+			return next;
+		};
+		const step = (was: BookStep): BookStep => ({ ...was, sketch: to(was.sketch) });
+		const { sketch } = this;
+		this.sketch = to(sketch);
+		this.last = step(this.last);
+		this.undos = this.undos.map((was) => insteadOf(was, step(was)));
+		this.redos = this.redos.map((was) => insteadOf(was, step(was)));
+		if (this.sketch === sketch) return;
+		this.soon();
+		this.tell();
+	}
+
+	/** How many lines are used, of those that may be changed. */
+	get used(): number {
+		let n = 0;
+		for (const page of this.sketch.pages)
+			for (const { lines, locked } of page.layers)
+				if (!locked) for (const { used } of lines) if (used) n++;
+		return n;
+	}
+	/** All that are used taken away, but for those on a locked layer: a step. Answers how many. */
+	clearUsed(): number {
+		const { used } = this;
+		if (used > 0)
+			this.act((sketch) =>
+				withLines(sketch, (lines, { locked }) =>
+					locked || !lines.some((line) => line.used) ? lines : lines.filter((line) => !line.used),
+				),
+			);
+		return used;
 	}
 
 	// -- steps -----------------------------------------------------------------------------
@@ -411,7 +484,7 @@ export class SketchBook {
 					own = new LayerRows();
 					rows.set(id, own);
 				}
-				own.set(lines);
+				own.set(shownUsed(lines));
 				return own.rows.map((rows) => ({ rows, strong }));
 			});
 			const { paper } = page;
@@ -422,6 +495,10 @@ export class SketchBook {
 }
 
 const books = new Map<string, SketchBook>();
+// What becomes of used lines is one choice for every sketch.
+onAfterUse(() => {
+	for (const book of books.values()) book.tell();
+});
 /** Each layer's lines in bytes: a layer drawn on has another list. */
 const weighed = new WeakMap<readonly SketchLine[], number>();
 function weigh(lines: readonly SketchLine[]): number {

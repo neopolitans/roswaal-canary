@@ -293,8 +293,14 @@ export class Hands {
 			by: null,
 			at: { x: e.clientX, y: e.clientY },
 			held: this.space || this.look || (e.buttons & 2) > 0,
-			// A click with Ctrl adds, as in the place: only a drag of it zooms.
-			taps: !alt && (!side || (e.button === 0 && !this.space && !this.look && tool === "edit")),
+			// A click with Ctrl adds, as in the place, and one with Shift where lines are drawn takes more: only a drag of it moves the view.
+			taps:
+				!alt &&
+				(!side ||
+					(e.button === 0 &&
+						!this.space &&
+						!this.look &&
+						(tool === "edit" || (tool === "draw" && e.shiftKey && !e.ctrlKey && !e.metaKey)))),
 		};
 		this.press = press;
 		pointers.set(e.pointerId, me);

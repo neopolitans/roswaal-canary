@@ -18,6 +18,7 @@ import {
 } from "../../../../app/placeHistory.js";
 import { ASK_WAITS, StepAsk } from "../../../../app/stepOrder.js";
 import { hangPath } from "../../../../core/flow/above.js";
+import { byItsEnds, pointsOf } from "../../../../core/flow/alongSketch.js";
 import { type Brush, restyled, sizedStyle } from "../../../../core/flow/brush.js";
 import { type AnyBrush, NEW_BRUSH } from "../../../../core/flow/brushFile.js";
 import { drapePath, type Ground, groundOf, grounds } from "../../../../core/flow/drape.js";
@@ -57,6 +58,8 @@ import { sceneBox } from "../../core/isolate.js";
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
 import { shownGizmos } from "../../gizmoColours.js";
 import { lowMemory, touchScreen } from "../../touch.js";
+import type { SketchBook } from "../sketches/book.js";
+import { type AfterUse, afterUse, setAfterUse } from "../sketches/used.js";
 import { rayHit } from "../viewport/geometry.js";
 import type { HandleBuilder } from "../viewport/handles.js";
 import { screenPoint, type ViewShot } from "../viewport/marquee.js";
@@ -81,6 +84,7 @@ import {
 import { Editing, stepsFor } from "./editing.js";
 import { feltRound, hitsAlong, isParted, startsOn, stepAt } from "./feel.js";
 import { floorGround, stood } from "./floor.js";
+import { followable, type Lit, SketchFollow } from "./followSketch.js";
 import { GridHand, type GridState, type Pose } from "./gridHand.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "./hands.js";
 import type { Held } from "./held.js";
@@ -230,6 +234,8 @@ export interface ShapesHost
 	unmake(id: string): boolean;
 	/** And put in it again; false where it cannot be. */
 	remake(id: string): boolean;
+	/** What is sketched in the place, whose lines a brush may follow. */
+	sketch?(): SketchBook | null;
 	/** The place's own steps, where they can be taken from here. */
 	place?: PlaceSteps;
 	/** The shapes came to rest: what follows their size does. */
@@ -297,6 +303,10 @@ export interface ShapesState {
 	rubber: Rubber;
 	/** The grid a line is drawn on, while it is out. */
 	grid: GridState | null;
+	/** One of them is lit: a tap follows it. */
+	follows: boolean;
+	/** Lines are sketched here that a brush may follow: whether it does, what becomes of them then, and how many are used; null for none. */
+	sketched: { follow: boolean; after: AfterUse; used: number } | null;
 	/** Lines go through water, or lie on it; null where there is none. */
 	through: boolean | null;
 	/** The last line, kept still at its end and made clean: for a moment it can be changed for another. */
@@ -422,6 +432,9 @@ const NEXT_LINE: Omit<PathShape, "s"> = {
 	face: [0, 0, 1],
 };
 
+/** How far a sketched line may be off what it was drawn on, studs, and be on it. */
+const ON_IT = 0.35;
+
 /** Lines no further from each other than this on the page are drawn beside each other, in pixels. */
 const SIDE_BY_SIDE = 160;
 
@@ -457,6 +470,19 @@ export class ShapesSession {
 		readonly brushes: BrushHand = brushHand(),
 	) {
 		this.placeLines = new PlaceLines(host);
+		this.sketched = new SketchFollow({
+			book: () => host.sketch?.() ?? null,
+			eye: () => host.look().eye,
+			ray: (x, y) => host.ray(x, y),
+			page: (p) => this.toClient(p),
+			isHidden: (p) => this.isHidden(p),
+			upon: (eye, p) => this.uponAt(eye, p),
+			brush: () => ({ brush: brushes.brush, ...brushes.size }),
+			hangs: () =>
+				this.follow === "off" || (this.follow === "auto" && isForAir(brushes.brush as Brush)),
+			shapes: () => sculpture.shapes,
+			placed: () => this.placeLines.all(new Set(sculpture.opened.map(({ row }) => row))),
+		});
 		const { land } = host;
 		if (land) this.line.land = (eye, dir, most) => land(eye, dir, most);
 		const { pen, fingers, held } = keptPen();
@@ -551,8 +577,8 @@ export class ShapesSession {
 			keys: this.keys,
 			collide: s.collide,
 			carry: s.carry,
-			canUndo: s.canUndo || this.placeNext("undo") !== null,
-			canRedo: s.canRedo || this.placeNext("redo") !== null,
+			canUndo: s.canUndo || this.sketched.steppedAt("undo") >= 0 || this.placeNext("undo") !== null,
+			canRedo: s.canRedo || this.sketched.steppedAt("redo") >= 0 || this.placeNext("redo") !== null,
 			...this.sizeNow(),
 			follow: this.follow,
 			count,
@@ -573,6 +599,8 @@ export class ShapesSession {
 			brushSize: this.brushes.size,
 			rubber: this.rubber,
 			grid: this.grid.state(),
+			follows: this.sketched.lit !== null,
+			sketched: this.sketchedNow(),
 			through: this.host.water?.() ? throughWater() : null,
 			tidy: this.tidyState(),
 			round: this.crossed?.way ?? null,
@@ -614,6 +642,7 @@ export class ShapesSession {
 		if (this.over) return;
 		if (this.drawing?.feed()) this.dirty = true;
 		this.ahead();
+		this.lookSketched();
 		this.restSoon();
 		if (this.dirty && this.drawing) {
 			this.follows(this.drawing);
@@ -643,6 +672,7 @@ export class ShapesSession {
 			ring: this.host.marked() ? this.ring : null,
 			spots: marked ? this.spotsNow() : undefined,
 			tells: marked ? this.tellsNow() : undefined,
+			followed: this.host.marked() ? this.followedNow() : undefined,
 			spot: this.spot?.i,
 			grid: this.gridNow(),
 		});
@@ -680,7 +710,7 @@ export class ShapesSession {
 		const next = d.clean ? d.clean.path(this.cleanLaid) : d.path();
 		if (this.goesOn) {
 			if (this.goesOn.at >= 0) this.putOn(next, d instanceof Drawing && d.isRound);
-		} else this.live = next && tidyShape(next);
+		} else this.live = next ? tidyShape(next) : this.sketched.preview;
 	}
 	/** One that has all the pieces one shape has stays as it was drawn up to there, and says so. */
 	private goesNoFurther(d: Held): void {
@@ -755,6 +785,8 @@ export class ShapesSession {
 				tells.push({ p: last, is: "check", hot: isOn(last), said: "End here" });
 			return tells;
 		}
+		const { lit } = this.sketched;
+		if (lit) return [{ p: lit.near, is: "end", hot: true, said: this.sketchSaid(lit) }];
 		if (!aim) return undefined;
 		return this.endsNear(aim.x, aim.y, NEARS).map(({ p }, i) => ({
 			p,
@@ -862,10 +894,9 @@ export class ShapesSession {
 		const reach = Math.max(...f.pts.map(({ p }) => Math.hypot(...sub(p, at))));
 		const grid = this.host.grid();
 		const floor = grid === null ? [] : [floorGround(grid)];
-		sculpture.put(
-			hangPath(f, grounds(this.beneath(outOf(f, at), reach, i), ...this.landBy(f), ...floor)),
-			i,
-		);
+		const beneath = grounds(this.beneath(outOf(f, at), reach, i), ...this.landBy(f), ...floor);
+		const hung = hangPath(f, beneath);
+		sculpture.put(this.sketched.isAlong(hung) ? byItsEnds(hung) : hung, i);
 	}
 
 	/** The pieces of every shape that is another than it was, and their rows into the view. */
@@ -1048,6 +1079,8 @@ export class ShapesSession {
 		this.pressedMs = performance.now();
 		this.goesOn = this.chainEnd() ?? this.endUnder(e.clientX, e.clientY, finger);
 		const { goesOn } = this;
+		// A tap there follows what is sketched; a line drawn from there does not, and goes on from an end as ever.
+		if (!this.chain && !this.looping) this.sketched.look({ x: e.clientX, y: e.clientY }, finger);
 		this.drawing = goesOn
 			? this.moreOf(goesOn.f, e)
 			: isLine(brush)
@@ -1073,6 +1106,7 @@ export class ShapesSession {
 		this.handAt = e;
 		this.wide = e.pointerType === "touch";
 		this.grid.over(e.clientX, e.clientY);
+		if (this.sketched.lit && this.isFar(e)) this.dirty = this.sketched.clear();
 		if (this.goesOn && this.goesOn.at < 0 && this.isFar(e)) this.takeEnd(this.goesOn);
 		if (!was && !d.clean) return;
 		this.dirty = true;
@@ -1478,8 +1512,153 @@ export class ShapesSession {
 	private aheadOf = "";
 	/** Enter: a line put down point by point is all there; else all of it is made. */
 	enter(): void {
+		const lit = this.sketched.keyed;
 		if (this.chain) this.ends();
+		else if (lit) this.followSketched([lit]);
 		else void this.make();
+	}
+
+	// -- along what is sketched: see followSketch.ts ------------------------------------------------
+
+	readonly sketched: SketchFollow;
+	private sketchedNow(): ShapesState["sketched"] {
+		const book = this.host.sketch?.();
+		if (!book || followable(book.sketch).length + book.used === 0) return null;
+		return { follow: this.sketched.on, after: afterUse(), used: book.used };
+	}
+	/** Which sketched line the pointer is by, and what the brush would make of it. */
+	private lookSketched(): void {
+		if (this.hands.busy || this.drawing) return;
+		const { tool } = this.sculpture;
+		const may = tool === "draw" && !this.chain && !this.looping && !this.hands.look && !this.making;
+		const changed = may ? this.sketched.look(this.aim) : this.sketched.clear();
+		if (!changed || this.chain) return;
+		// What the keys say a tap does.
+		if (this.state.follows !== (this.sketched.lit !== null)) this.untold = true;
+		const { preview } = this.sketched;
+		if (this.live === preview) return;
+		this.live = preview;
+		this.dirty = true;
+	}
+	private followedNow() {
+		const { lit } = this.sketched;
+		return lit ? { line: pointsOf(lit.line), details: lit.details.map(pointsOf) } : undefined;
+	}
+	private sketchSaid(lit: Lit): string {
+		const { name } = this.brushes.brush;
+		const others = this.keys && !lit.had ? this.sketched.all(lit).length : 1;
+		const all = others > 1 ? `. With Shift, all ${others}` : "";
+		return lit.had?.f.brush && lit.had.f.brush !== name
+			? `${name} in place of ${lit.had.f.brush}`
+			: `${name} along it${all}`;
+	}
+	/** What `p`, drawn from `eye`, lies on; null in the air. */
+	private uponAt(eye: V3, p: Vec): Vec | null {
+		const way = sub(p, eye);
+		const far = length(way);
+		const hit = far > 0 ? this.seen(eye, way) : null;
+		return hit && Math.abs(hit.t - 1) * far < ON_IT + far * 0.004 ? unit(hit.normal) : null;
+	}
+	/** What the brush makes along each of `all`, and what is sketched there used with it: one step. */
+	private followSketched(all: readonly Lit[]): void {
+		const { sculpture, sketched } = this;
+		const made: Lit[] = [];
+		this.live = null;
+		sculpture.commit();
+		this.keepReal();
+		for (const lit of all) {
+			const { had, shape } = lit;
+			let at = had ? sculpture.shapes.indexOf(had.f) : -1;
+			if (had?.end) {
+				if (!this.takeEnd(had.end)) continue;
+				at = had.end.at;
+			}
+			if (at >= 0) sculpture.put(shape, at);
+			else {
+				sculpture.add(shape);
+				at = sculpture.shapes.length - 1;
+			}
+			this.dirty = true;
+			this.lay(at);
+			this.hangAgain(at);
+			this.through = shape.pts[shape.pts.length >> 1].p;
+			made.push(lit);
+		}
+		sculpture.choose(-1);
+		sketched.clear();
+		if (made.length > 0 && sculpture.commit()) {
+			sketched.used(made, sculpture);
+			this.brushes.used();
+			const { name } = this.brushes.brush;
+			this.say(
+				made.length > 1
+					? `${name} along ${made.length} sketched lines`
+					: made[0].had?.f.brush && made[0].had.f.brush !== name
+						? `${name} in place of ${made[0].had.f.brush}`
+						: `${name} along the sketched line`,
+				STEP_SAID,
+			);
+		} else if (all.length > 0) this.say("That line has changed. Tap it again.", STEP_SAID);
+		this.aimed = false;
+		this.changed();
+	}
+	/** The next sketched line in view, lit by a key: Enter follows it. */
+	nextSketched(): void {
+		if (this.making || this.hands.busy) return;
+		this.ends();
+		if (this.sculpture.tool !== "draw") this.tool("draw");
+		const next = this.sketched.next();
+		const { lit } = this.sketched;
+		this.live = this.sketched.preview;
+		const { name } = this.brushes.brush;
+		if (next && lit) {
+			const n = lit.details.length;
+			this.say(
+				`Sketched line ${next.nth} of ${next.of}${n > 0 ? `, with ${n} ${n === 1 ? "detail" : "details"}` : ""}. Enter: ${name} along it.`,
+				9000,
+			);
+		} else this.say("No sketched line here is left to follow", STEP_SAID);
+		this.changed();
+	}
+	followSketch(on: boolean): void {
+		this.sketched.set(on);
+		this.live = null;
+		this.changed();
+		this.tell();
+	}
+	/** What becomes of sketched lines once they are used. */
+	afterSketch(to: AfterUse): void {
+		setAfterUse(to);
+		this.changed();
+		this.tell();
+	}
+	/** The sketched lines that are used go from the sketch: a step of it, which Undo here takes back too. */
+	clearSketched(): void {
+		if (this.making) return;
+		this.ends();
+		this.sculpture.commit();
+		const gone = this.host.sketch?.()?.clearUsed() ?? 0;
+		this.sketched.clear();
+		this.say(
+			gone === 0
+				? "No sketched line is used yet"
+				: `${gone} used ${gone === 1 ? "line" : "lines"} cleared from the sketch`,
+			STEP_SAID,
+		);
+		this.changed();
+		this.tell();
+	}
+	/** The sketch's own step, where that was done here, or undone, after everything else that is. */
+	private stepSketched(which: "undo" | "redo"): boolean {
+		const at = this.sketched.steppedAt(which);
+		if (at < 0 || at < this.sculpture.steppedAt(which) || at < (this.placeNext(which)?.at ?? -1))
+			return false;
+		this.host.sketch?.()?.step(which);
+		this.host.sketch?.()?.tell();
+		this.say(which === "undo" ? "Sketched lines back" : "Sketched lines cleared again", STEP_SAID);
+		this.changed();
+		this.tell();
+		return true;
 	}
 
 	// -- a line that goes over one thing: over it, behind it, or round it ----------------------------
@@ -2139,6 +2318,12 @@ export class ShapesSession {
 		this.placed = false;
 		this.draws = false;
 		if (this.making || placed) return;
+		if (more && tool === "draw" && !draws) {
+			// With Shift it draws nothing: all that is sketched there, or none.
+			const lit = this.chain || this.looping ? null : this.sketched.at(x, y, this.wide);
+			if (lit) this.followSketched(this.sketched.all(lit));
+			return;
+		}
 		const { eye } = this.host.look();
 		const dir = this.host.ray(x, y);
 		const hit = this.ground(eye, dir);
@@ -2150,6 +2335,8 @@ export class ShapesSession {
 		const on = hit && sculpture.shapes[shape] ? { shape, at: add(eye, dir, hit.t) } : null;
 		// What the rubber touched went as it was let go.
 		if (sculpture.tool === "rub") return;
+		const lit = tool === "draw" && draws && !this.chain ? this.sketched.at(x, y, this.wide) : null;
+		if (lit) return this.followSketched([lit]);
 		const end =
 			tool === "edit" ? this.moreEnd() : draws && !this.chain && this.endUnder(x, y, this.wide);
 		if (end) {
@@ -2835,6 +3022,7 @@ export class ShapesSession {
 		if (this.hands.cancel()) return this.changed();
 		if (this.stepChain(which)) return;
 		this.ends();
+		if (this.stepSketched(which)) return;
 		if (this.stepPlace(which)) return;
 		const { host, sculpture } = this;
 		const was = sculpture.shapes;
@@ -2906,7 +3094,11 @@ export class ShapesSession {
 	/** Esc: a line or a grip let go of, then Loop, then a step out of what is picked. False for none of them. */
 	letGo(): boolean {
 		if (this.hands.cancel()) return true;
-		if (this.chain) this.ends();
+		if (this.sketched.keyed) {
+			this.sketched.clear();
+			this.live = null;
+			this.changed();
+		} else if (this.chain) this.ends();
 		else if (this.looping) this.loop(false);
 		else if (this.hands.look) this.look(false);
 		else if (this.open) this.setOpen(null);
@@ -3005,6 +3197,7 @@ export class ShapesSession {
 		if (done) {
 			// Kept until the place is saved: see keeping.ts.
 			this.sculpture.empty(id);
+			this.sketched.put(id, this.sculpture);
 			// The parts are in the view before the shapes go from it.
 			if (!this.replaced && !this.over)
 				await Promise.race([

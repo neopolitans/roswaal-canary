@@ -10,7 +10,7 @@ import { LEAVES, SEA, TREES } from "./brushes/plants.js";
 import { ROPE } from "./brushes/rope.js";
 import { SKY } from "./brushes/sky.js";
 import { STONE } from "./brushes/stone.js";
-import { FOLDS, FOUND_BY, ON_THE_GROUND } from "./brushes/tags.js";
+import { DABS, FOLDS, FOUND_BY, ON_THE_GROUND } from "./brushes/tags.js";
 import { WATER } from "./brushes/water.js";
 import type { BrushSet } from "./brushFile.js";
 
@@ -26,6 +26,7 @@ const set = (name: string, brushes: readonly Brush[]) => ({
 			...(tags ? { tags: tags.split(" ") } : {}),
 			...(ON_THE_GROUND.has(id) ? { ground: true } : {}),
 			...(FOLDS.has(id) ? { folds: true } : {}),
+			...(DABS.has(id) ? { dabs: true } : {}),
 			s,
 			...brush,
 		};

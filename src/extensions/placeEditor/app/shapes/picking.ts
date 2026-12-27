@@ -50,6 +50,9 @@ export const isLined = (f: FlowShape): f is Lined => "pts" in f;
 export const isClosed = (f: FlowShape): boolean =>
 	isLined(f) && "closed" in f && !!f.closed && f.pts.length > 2;
 
+/** A patch at each of its points, and no line between them. */
+export const isDabs = (f: FlowShape): boolean => f.type === "path" && !!f.dabs;
+
 /** How many rings or points there are to pick from. */
 export const partCount = (f: FlowShape | undefined): number =>
 	!f ? 0 : isLined(f) ? f.pts.length : f.type === "rings" ? f.rings.length : 0;
@@ -297,7 +300,7 @@ export function shownPoints(
 	picked: readonly number[],
 ): readonly number[] {
 	const has = drawnOf(f);
-	const all = f.type !== "path" || every;
+	const all = f.type !== "path" || every || !!f.dabs;
 	const keys = all ? f.pts.map((_, i) => i) : (has.keys ??= keyPoints(f));
 	const more = picked.filter((i) => i < f.pts.length && !keys.includes(i));
 	return more.length > 0 ? [...keys, ...more].sort((a, b) => a - b) : keys;
@@ -367,7 +370,7 @@ export function linesOf(f: FlowShape): readonly (readonly Vec[])[] {
 	const has = drawnOf(f);
 	if (has.lines) return has.lines;
 	const round = (ring: readonly Vec[]) => [...ring, ring[0]];
-	if (isLined(f) && f.pts.length > 1) has.lines = [lineThrough(f)];
+	if (isLined(f) && f.pts.length > 1 && !isDabs(f)) has.lines = [lineThrough(f)];
 	else if (f.type === "rings") has.lines = f.rings.map((_, i) => round(drawnRing(f, i).line));
 	else {
 		const [low, high] = [

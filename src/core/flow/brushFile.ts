@@ -161,6 +161,7 @@ const KNOWN = new Set([
 	"tags",
 	"ground",
 	"folds",
+	"dabs",
 	"id",
 	"name",
 	"note",
@@ -566,7 +567,7 @@ function lineIn(v: Loose, notes: string[]): Brush {
 			pen[says] = { ...pen[says], [key]: answer };
 		}
 	const penEnds = at(v, "taper.pen");
-	const either = (key: "ground" | "folds") => {
+	const either = (key: "ground" | "folds" | "dabs") => {
 		const said = v[key];
 		if (said !== undefined && typeof said !== "boolean") wrong(`${key} is not true or false`);
 		return typeof said === "boolean" ? { [key]: said } : {};
@@ -581,6 +582,7 @@ function lineIn(v: Loose, notes: string[]): Brush {
 		...head,
 		...either("ground"),
 		...either("folds"),
+		...either("dabs"),
 		s,
 		pen: at(v, "pen") === undefined ? NEW_BRUSH.pen : pen,
 		penEnds: penEnds !== false,
@@ -635,13 +637,15 @@ function lookOut(s: PathStyle, out: Loose): Loose {
 }
 
 function lineOut(brush: Brush): Loose {
-	const { id, name, note, by, tags, ground, folds, s, pen, penEnds, steady, model, extra } = brush;
+	const { id, name, note, by, tags, ground, folds, dabs, s, pen, penEnds, steady, model, extra } =
+		brush;
 	const out: Loose = { id, name };
 	put(out, "note", note);
 	put(out, "by", by);
 	put(out, "tags", tags);
 	put(out, "ground", ground);
 	put(out, "folds", folds);
+	put(out, "dabs", dabs);
 	lookOut(s, out);
 	if (s.taper || !penEnds) put(out, "taper.pen", penEnds);
 	out.pen = {};

@@ -6,6 +6,7 @@
 
 import { hungBetween } from "../../../../core/flow/above.js";
 import { hex } from "../../../../core/flow/along.js";
+import { dabsWithout } from "../../../../core/flow/dabs.js";
 import { partedAs } from "../../../../core/flow/partings.js";
 import { lineFrames } from "../../../../core/flow/paths.js";
 import type {
@@ -121,6 +122,10 @@ export function without(
 ): PathShape[] {
 	const cuts = merged(gone);
 	if (cuts.length === 0) return [f];
+	if (f.dabs) {
+		const left = dabsWithout(f, gone);
+		return left ? [left] : [];
+	}
 	const line = lineThrough(f);
 	const far = shares(line);
 	const whole = line.reduce((n, p, i) => n + (i ? length(sub(p, line[i - 1])) : 0), 0);

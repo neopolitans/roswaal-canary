@@ -55,6 +55,8 @@ export interface Brush {
 	ground?: boolean;
 	/** It is cloth: drawn down over a rail it is thrown over that (`over.ts`). */
 	folds?: boolean;
+	/** It is of loose things: a tap is a patch of them (`dabs.ts`), and no point of a line. */
+	dabs?: boolean;
 	s: PathStyle;
 	pen: PenAnswers;
 	/** The pen counts in a taper too; else a line ends as softly however the pen left it. */

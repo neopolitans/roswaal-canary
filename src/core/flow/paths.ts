@@ -27,6 +27,7 @@ import {
 	twoTriangles,
 	WHOLE,
 } from "./cut.js";
+import { dabAt } from "./dabs.js";
 import { type Hanging, hangCopy, hangsEach, writeHung } from "./hang.js";
 import { lockLuck, lockOut, lockSide, luckOf } from "./locks.js";
 import { BALL, BLOCK, CYLINDER, LINING, type PieceWriter, WEDGE } from "./pieces.js";
@@ -1270,6 +1271,7 @@ function deepen(up: Vec, short: number): void {
 
 /** Where each copy of a path's tips is, in the path's own space, in the order its pieces are written. None for a path with none. */
 export function tipCopies(f: PathShape): TipCopy[] {
+	if (f.dabs) return f.pts.flatMap((_, i) => tipCopies(dabAt(f, i)));
 	const all: TipCopy[] = [];
 	if (f.s.tips)
 		layStrands(f, (s) => {
@@ -1372,8 +1374,22 @@ export function alsoOf(f: PathShape): PathShape[] {
 
 /** The pieces of a path, added to `out` in its own space. */
 export function pathPieces(f: PathShape, out: PieceWriter): void {
+	if (f.dabs) return dabPieces(f, out);
 	const first = onePath(f, out, 0);
 	alsoOf(f).reduce((from, one) => onePath(one, out, from), first);
+}
+
+/** Those of each of its patches, all of one said to be for that patch's share of the way. */
+function dabPieces(f: PathShape, out: PieceWriter): void {
+	const n = f.pts.length;
+	for (let i = 0; i < n; i++) {
+		const from = out.count;
+		pathPieces(dabAt(f, i), out);
+		for (let k = from; k < out.count; k++) {
+			out.ways[k * 2] = i / n;
+			out.ways[k * 2 + 1] = (i + 1) / n;
+		}
+	}
 }
 
 /** Says of the piece that follows, `i` of `s`, which stretch of the line it is made for: between its joints, or half way to those beside it. */

@@ -120,9 +120,9 @@ const TRIES: readonly (readonly [Rounding, readonly number[]])[] = [
 const NEAR = 0.004;
 
 /** Which points of a line a pen left that it would run as it does without: no two next to each other. */
-function spare({ pts, closed }: PathShape): Set<number> {
+function spare({ pts, closed, dabs }: PathShape): Set<number> {
 	const out = new Set<number>();
-	if (closed) return out;
+	if (closed || dabs) return out;
 	for (let i = 2; i < pts.length - 2; i++) {
 		// One set by hand is somebody's to take hold of again.
 		if (!pts[i].pen || pts[i].sharp || pts[i].put || out.has(i - 1)) continue;

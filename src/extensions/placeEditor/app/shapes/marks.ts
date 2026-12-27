@@ -14,6 +14,7 @@ import { edgePlace, type Grip, sameGrip } from "./grips.js";
 import { DARK, Overlay, type SheetSeen, type Tell } from "./overlay.js";
 import {
 	drawnRing,
+	isDabs,
 	isLined,
 	type Low,
 	linesOf,
@@ -253,7 +254,8 @@ export class Marks extends Overlay {
 		const wide = gizmoCss(palette.selection);
 		const is = (grip: Grip) => hot !== null && hot.kind === grip.kind && sameGrip(hot, grip);
 		if (isLined(f)) {
-			this.run(pen, lineThrough(f), own, 2.2, false, true);
+			// Of patches there is no line, to see or to take hold of.
+			this.run(pen, isDabs(f) ? [] : lineThrough(f), own, 2.2, false, true);
 			const last = f.pts.length - 1;
 			let [lx, ly] = [Number.NaN, Number.NaN];
 			const places = seenPlaces(f);
@@ -275,7 +277,7 @@ export class Marks extends Overlay {
 					hot: is(grip),
 				});
 			}
-			if (f.type === "path" && !f.closed && !held)
+			if (f.type === "path" && !f.closed && !f.dabs && !held)
 				for (const before of [true, false])
 					this.drawMore(pen, f, before, is({ kind: "more", before }));
 			for (const low of lowsOf(f)) {

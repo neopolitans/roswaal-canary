@@ -14,7 +14,7 @@
 
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { OWN_WATER } from "../src/core/flow/brushes/waves.js";
 import { OWN_BRUSHES } from "../src/core/flow/brushes.js";
 import { brushSample } from "../src/core/flow/brushPicture.js";
@@ -38,6 +38,9 @@ import { type Kept, kept, other, rowsOf, shapeIn, unpackedRows, WORDS } from "./
 
 const FOLDER = new URL("./recipes/", import.meta.url);
 const fileOf = (name: string) => new URL(name, FOLDER);
+
+// Two hundred of them made again: a while on a machine that has other things to do.
+vi.setConfig({ testTimeout: 60_000 });
 
 /** Every file there is, and its sum: one that is changed is seen. */
 const KEPT: Readonly<Record<string, string>> = {

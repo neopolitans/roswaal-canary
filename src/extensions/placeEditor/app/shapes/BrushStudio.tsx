@@ -253,6 +253,9 @@ function LineStudio({ session, state }: StudioOf) {
 								onEnd={() => undefined}
 							/>
 						))}
+						{tick("A tap is a dab", !!pens.dabs, (dabs) =>
+							brushTo((was) => ({ ...was, dabs: dabs || undefined })),
+						)}
 						{tick("Press counts at the ends too", pens.penEnds, (penEnds) =>
 							brushTo((was) => ({ ...was, penEnds })),
 						)}

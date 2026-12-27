@@ -1,10 +1,14 @@
 /** The points of a line, by hand: put down one by one, and picked, pulled and drawn over once they are there. */
 
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { PATH_STYLE, type PathShape, type Vec } from "../src/core/flow/recipe.js";
+import { OWN_BRUSHES } from "../src/core/flow/brushes.js";
+import { PATH_STYLE, type PathShape, readRecipe, type Vec } from "../src/core/flow/recipe.js";
 import { fitted } from "../src/core/flow/recipeFit.js";
 import { packRecipe, unpackRecipe } from "../src/core/flow/recipePack.js";
+import { shapePieces } from "../src/core/flow/shape.js";
+import { flowModel, readFlow } from "../src/core/rbx/instanceFlow.js";
 import { BrushHand } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
+import { shapeGestures } from "../src/extensions/placeEditor/app/shapes/gestures.js";
 import type { HandEvent } from "../src/extensions/placeEditor/app/shapes/hands.js";
 import {
 	apart,
@@ -17,6 +21,7 @@ import {
 	seenPlaces,
 	shownPoints,
 } from "../src/extensions/placeEditor/app/shapes/picking.js";
+import { without } from "../src/extensions/placeEditor/app/shapes/rub.js";
 import { Sculpture } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
 import {
 	type ShapeBack,
@@ -222,6 +227,107 @@ describe("taps with a line's brush in hand", () => {
 		drags(see.page([-8, 0, 30]), see.page([8, 0, 30]));
 		expect(sculpture.shapes).toHaveLength(1);
 		expect(line().pts[0].p[0]).toBeCloseTo(-8, 0);
+	});
+});
+
+describe("taps with a brush of loose things", () => {
+	const floor = (x: number, z: number) => see.page([x, 0, z]);
+	it("are dabs, all of one shape and an Undo each, with nothing between them", async () => {
+		session.brushes.take("foam");
+		const at = [floor(-10, 20), floor(8, 24), floor(0, 34)];
+		for (const [i, one] of at.entries()) {
+			await tap(one);
+			expect(sculpture.shapes).toHaveLength(1);
+			expect(line()).toMatchObject({ dabs: true, brush: "Foam" });
+			expect(line().pts).toHaveLength(i + 1);
+		}
+		const [a, b] = line().pts;
+		expect(length(sub(a.p, [-10, 0, 20]))).toBeLessThan(0.6);
+		const far = shapePieces(line()).map(({ p }) =>
+			Math.min(...line().pts.map((q) => length(sub(p, q.p)))),
+		);
+		expect(Math.max(...far)).toBeLessThan(length(sub(a.p, b.p)) / 3);
+		expect(told().points).toBe(3);
+		session.step("undo");
+		expect(line().pts).toHaveLength(2);
+		session.step("redo");
+		expect(line().pts).toHaveLength(3);
+		for (let i = 0; i < 3; i++) session.step("undo");
+		expect(sculpture.shapes).toHaveLength(0);
+		expect(told().waits).toBe(false);
+	});
+	it("go on as quickly as a hand taps, on the same spot too, till Enter", async () => {
+		session.brushes.take("petals");
+		for (let i = 0; i < 4; i++) {
+			await tap(floor(2, 25));
+			clock.now -= 430;
+		}
+		expect(sculpture.shapes).toHaveLength(1);
+		expect(line().pts).toHaveLength(4);
+		session.enter();
+		await tap(floor(2, 25));
+		expect(sculpture.shapes).toHaveLength(2);
+		// A line that is drawn is a line still, and a shape of its own.
+		drags(floor(-8, 30), floor(8, 30));
+		expect(sculpture.shapes).toHaveLength(3);
+		expect(line().dabs).toBeUndefined();
+	});
+	it("are rubbed out one by one, and are the same once they are read back", async () => {
+		session.brushes.take("foam");
+		for (const x of [-12, 0, 12]) await tap(floor(x, 24));
+		session.enter();
+		const f = line();
+		const back = readRecipe(packRecipe({ v: 1, ...f }) ?? "").shape;
+		expect(back).toEqual(tidy(f));
+		expect(readFlow(flowModel(f, "Foam 1"))).toMatchObject({ same: true, remakes: true });
+		expect(fitted(f).pts).toHaveLength(3);
+		const [left] = without(f, [[0.4, 0.6]]);
+		expect(left.pts.map(({ p }) => Math.round(p[0] / 12))).toEqual([-1, 1]);
+		expect(without(f, [[0, 1]])).toEqual([]);
+		expect(readRecipe({ ...f, dabs: undefined, pts: f.pts.slice(0, 1) }).shape).toBeUndefined();
+		expect(shapePieces({ ...f, pts: f.pts.slice(0, 1) }).length).toBeGreaterThan(4);
+	});
+	it("are said to be dabs at the hand, and points where they are points", () => {
+		const holding = {
+			mods: new Set<never>(),
+			codes: new Set<string>(),
+			typed: new Set<string>(),
+			buttons: 0,
+		};
+		const ask = {
+			hand: "pen" as const,
+			mac: false,
+			holding,
+			dropping: null,
+			typing: false,
+		} as never;
+		const says = (points: number, dabs: boolean) =>
+			shapeGestures("draw", ask, true, points, dabs).map(({ say }) => say);
+		expect(says(0, true)).toContain("Put a dab");
+		expect(says(0, false)).toContain("Set points");
+		expect(says(2, true)).toEqual(expect.arrayContaining(["Another dab", "A dab back"]));
+		expect(says(2, true)).not.toContain("The next point");
+	});
+	it("are of the brushes that are of loose things, and of no line, cloth or fence", () => {
+		const all = OWN_BRUSHES.flatMap(({ brushes }) => brushes);
+		const names = all.filter(({ dabs }) => dabs).map(({ name }) => name);
+		expect(names).toHaveLength(16);
+		expect(all.filter(({ dabs, s, folds }) => dabs && (s.hang || s.sag || folds))).toEqual([]);
+		// Each is a patch by itself: no more pieces than a stroke, and near where it is put.
+		for (const brush of all.filter(({ dabs }) => dabs)) {
+			const f = tidy({
+				type: "path",
+				dabs: true,
+				pts: [{ p: [0, 0, 0], n: [0, 1, 0] }],
+				face: [0, 1, 0],
+				seed: 7,
+				brush: brush.name,
+				s: brush.s,
+			}) as PathShape;
+			const pieces = shapePieces(f);
+			expect(pieces.length, brush.name).toBeGreaterThan(1);
+			expect(pieces.length, brush.name).toBeLessThan(150);
+		}
 	});
 });
 

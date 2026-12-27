@@ -38,7 +38,7 @@ export const isOfBrush = (f: PathShape, name: string): boolean =>
 
 /** The two ends of `f`; none for one that is closed, or that has as much as a shape has. */
 export function endsOf(f: PathShape, pieces: number): Pick<LineEnd, "before" | "p">[] {
-	if (f.closed || f.pts.length < 2 || pieces > SHAPE_MOST * FULL) return [];
+	if (f.closed || f.dabs || f.pts.length < 2 || pieces > SHAPE_MOST * FULL) return [];
 	return [false, true].map((before) => ({
 		before,
 		p: outOf(f, f.pts[before ? 0 : f.pts.length - 1].p),

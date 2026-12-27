@@ -4,7 +4,7 @@
  * them while the setting is off.
  */
 
-import type { Ask, Gesture } from "./gestures.js";
+import type { Ask, Gesture, Hand } from "./gestures.js";
 
 export interface KeySurface {
 	/** What the pointer is over when it is over this. */
@@ -13,8 +13,8 @@ export interface KeySurface {
 	gestures: (ask: Ask) => readonly Gesture[];
 	/** The pointer has hold of something here that a key changes. */
 	doing?: () => boolean;
-	/** Its first gestures are said while nothing is held either: a mode that is used now and then. */
-	stays?: () => boolean;
+	/** Its first gestures are said while nothing is held either: a mode that is used now and then, or a pen, which has no wheel. */
+	stays?: (hand: Hand) => boolean;
 	/**
 	 * Work the page is about, which speaks while the pointer is elsewhere: the
 	 * canvas in front. DataModel is not, and speaks only under the pointer.

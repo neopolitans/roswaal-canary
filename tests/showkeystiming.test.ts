@@ -86,16 +86,16 @@ describe("what is shown, and when", () => {
 	];
 	let shown: KeysView | null;
 	let shows: number;
-	let host: { always: boolean; touch: boolean; doing: boolean; blocked: boolean };
+	let host: { always: boolean; pen: boolean; touch: boolean; doing: boolean; blocked: boolean };
 	let watch: KeysWatch;
 	const says = () => shown?.hints.map((h) => h.say) ?? null;
 	beforeEach(() => {
 		vi.useFakeTimers();
 		shown = null;
 		shows = 0;
-		host = { always: false, touch: false, doing: false, blocked: false };
+		host = { always: false, pen: false, touch: false, doing: false, blocked: false };
 		const asked: KeysHost = {
-			always: () => host.always,
+			always: (hand) => host.always || (host.pen && hand === "pen"),
 			mac: false,
 			touch: () => host.touch,
 			gestures: () => (host.blocked ? null : { list, doing: host.doing }),
@@ -163,6 +163,21 @@ describe("what is shown, and when", () => {
 		expect(press({ buttons: 0 })).toBe(false);
 		host.doing = true;
 		expect(press({ buttons: 1 })).toBe(true);
+	});
+
+	it("says a pen's at rest where a view asks for that, and not a mouse's", () => {
+		host.pen = true;
+		const over = (pointerType: string) =>
+			watch.inputs.pointer(pointer({ pointerType, buttons: 0 }));
+		over("mouse");
+		watch.update();
+		expect(shown).toBeNull();
+		over("pen");
+		watch.update();
+		expect(says()).toEqual(["Move the view", "Orbit"]);
+		over("mouse");
+		watch.update();
+		expect(shown).toBeNull();
 	});
 
 	it("with Always, lights what is down, and a short press a moment longer", () => {

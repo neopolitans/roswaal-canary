@@ -48,7 +48,7 @@ export interface KeysView {
 /** What the watch asks of the page. */
 export interface KeysHost {
 	/** Always, rather than only while something is held. */
-	always: () => boolean;
+	always: (hand: Hand) => boolean;
 	mac: boolean;
 	/** A touch screen, which has no keys until one is pressed. */
 	touch: () => boolean;
@@ -192,7 +192,7 @@ export class KeysWatch {
 		const { holding, hand } = inputs;
 		const side = hand === "pen" && (holding.buttons & 2) !== 0;
 		const busy = inputs.any || holding.buttons !== 0 || this.dropping !== null;
-		if (!host.always() && !busy && !this.pressed) {
+		if (!host.always(hand) && !busy && !this.pressed) {
 			this.activeSince = null;
 			return null;
 		}
@@ -208,7 +208,7 @@ export class KeysWatch {
 		if (!active) this.activeSince = null;
 		else this.activeSince ??= now;
 		const held = this.activeSince !== null && now - this.activeSince >= HOLD_MS;
-		if (!host.always() && !held) {
+		if (!host.always(hand) && !held) {
 			return this.pressed ? { lead: [], hints: [this.done(this.pressed.gesture)], hand } : null;
 		}
 

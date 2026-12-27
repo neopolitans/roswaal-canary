@@ -49,6 +49,7 @@ import {
 	readShapes,
 	readTips,
 	SHAPE_CLASS,
+	shapesParent,
 } from "../../../../app/placeShapes.js";
 import { setTileStarter, type TileAsked, takeTileAsked } from "../../../../app/placeTile.js";
 import { type StepVersions, sameVersion } from "../../../../app/placeVersions.js";
@@ -4271,10 +4272,12 @@ export class ViewportController {
 			around: (id) => this.rowsUnder([this.clickTarget(id, "top")]),
 			fly: (to) => this.flyTo(to),
 			make: async (made) => {
-				const { stamp } = this.place ?? {};
-				if (!stamp) return false;
+				const { stamp, outline } = this.place ?? {};
+				if (!stamp || !outline) return false;
 				if (made.shapes.length > 0) {
-					const done = await makeShapes(stamp, made, () => this.treeWanted?.());
+					const parent = shapesParent(outline, this.selection);
+					const all = { ...made, ...(parent === undefined ? {} : { parent }) };
+					const done = await makeShapes(stamp, all, () => this.treeWanted?.());
 					if (done) {
 						this.shapesMade = made.shapes.length;
 						this.shapesStep = lastPlaceStep();

@@ -136,10 +136,10 @@ describe.each(FORMATS)("a recipe in a %s place", (format) => {
 		const pieces = shapePieces(RINGS).length;
 		const again = shapePieces(read.shape).length;
 		expect(again).not.toBe(pieces);
-		expect(find(bytes, "Workspace/Rings 1").children).toHaveLength(pieces + 1);
+		expect(find(bytes, "Workspace/Shapes/Rings 1").children).toHaveLength(pieces + 1);
 
 		const made = await on.send(now.stamp, making(row, [read.shape], { replaces: [row] }));
-		const after = find(await on.saved(), "Workspace/Rings 1").children;
+		const after = find(await on.saved(), "Workspace/Shapes/Rings 1").children;
 		expect(after).toHaveLength(again + 1);
 		expect(after.at(-1)?.name).toBe("Mine");
 		expect(good((await on.read(made.stamp, made.shapes as number[]))[0])).toMatchObject({
@@ -217,7 +217,8 @@ describe.each(FORMATS)("a recipe in a %s place", (format) => {
 		const made = await on.send(now.stamp, making(rowOf(now.outline, "Workspace"), [PATH]));
 		const row = made.shapes?.[0] as number;
 		const pivot = async () =>
-			find(await on.saved(), "Workspace/Path 1").props.get("WorldPivotData")?.value as CFrameValue;
+			find(await on.saved(), "Workspace/Shapes/Path 1").props.get("WorldPivotData")
+				?.value as CFrameValue;
 		const was = await pivot();
 		const position = was.position.map((v, i) => v + [2, 5, -1][i]);
 		const at = await on.send((await on.tree()).stamp, {
@@ -281,7 +282,7 @@ it("keeps a script the project writes with its file, and does not take one out u
 	expect(done.outline.nodes[fire?.[2] ?? -1][2]).toBe(done.shapes?.[0]);
 	const names = await linked();
 	expect(names).toHaveLength(5);
-	expect([...names.slice(0, 3), names[4]]).toEqual(["Workspace", "Shapes 1", "Path 1", "Fire"]);
+	expect([...names.slice(0, 3), names[4]]).toEqual(["Workspace", "Shapes", "Path 1", "Fire"]);
 	await on.send(done.stamp, done.undo);
 	expect(await linked()).toEqual(link.path);
 	expect(whole(await on.saved())).toEqual(whole(new Uint8Array(before)));

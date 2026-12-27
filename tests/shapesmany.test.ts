@@ -196,7 +196,9 @@ describe("what is more than is sent at once", () => {
 			const heard = () => undefined;
 			const { answer, step, picked } = await sendShapes({ shapes: many, counts }, now, heard);
 			expect(sent).toHaveBeenCalledTimes(3);
-			expect(picked.map((row) => answer.outline.nodes[row][1])).toHaveLength(45);
+			// In the order they were drawn, though each part's went in among the others.
+			const named = picked.map((row) => answer.outline.nodes[row][1]);
+			expect(named).toEqual(many.map((_, i) => `Path ${i + 1}`));
 			for (const row of picked)
 				expect(answer.outline.classes[answer.outline.nodes[row][0]]).toBe("Model");
 			expect(new Set(picked).size).toBe(45);

@@ -98,7 +98,9 @@ async function place(format: (typeof FORMATS)[number], f: FlowShape) {
 	};
 	await change(making(row("Workspace"), [f]));
 	const SHAPE =
-		at.outline.nodes[at.index as number][1] === "Path 1" ? "Workspace/Path 1" : "Workspace/Rings 1";
+		at.outline.nodes[at.shapes?.[0] as number][1] === "Path 1"
+			? "Workspace/Shapes/Path 1"
+			: "Workspace/Shapes/Rings 1";
 	return { ...hand, SHAPE };
 }
 

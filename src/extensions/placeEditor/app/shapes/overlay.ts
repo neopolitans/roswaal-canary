@@ -37,6 +37,17 @@ export interface SheetSeen {
 	far?: number | null;
 	air?: boolean;
 }
+/** What a press on a place does, said by that place: a line goes on from an end, or ends at its last point. */
+export interface Tell {
+	p: V3;
+	is: "end" | "check";
+	/** The hand is on it. */
+	hot: boolean;
+	said: string;
+}
+/** How large they are, in pixels: an end as it comes near, one that the hand is on, and the check. */
+const TELLS = { near: 5, end: 10, check: 13 };
+
 /** How far round the hand the ring on what a line begins on goes, in pixels. */
 const ON = 11;
 /** How far round the hand its flat is drawn, how far apart its lines are at least, both in pixels, and the studs that may be. */
@@ -171,6 +182,53 @@ export class Overlay {
 			pen.strokeStyle = dye;
 			pen.stroke();
 		}
+	}
+
+	/** What the next press does where it stands: its words are there once the hand is. */
+	protected drawTell(pen: CanvasRenderingContext2D, { p, is, hot, said }: Tell): void {
+		if (!this.put(p)) return;
+		const [x, y] = this.spot;
+		const own = gizmoCss(shownGizmos().first);
+		const r = is === "check" ? TELLS.check + (hot ? 3 : 0) : hot ? TELLS.end : TELLS.near;
+		if (hot) {
+			pen.beginPath();
+			pen.arc(x, y, r + 6, 0, Math.PI * 2);
+			pen.fillStyle = "rgb(255 255 255 / 0.28)";
+			pen.fill();
+		}
+		pen.beginPath();
+		pen.arc(x, y, r, 0, Math.PI * 2);
+		pen.fillStyle = hot && is === "end" ? "#fff" : own;
+		pen.fill();
+		pen.lineWidth = hot ? 3 : 2;
+		pen.strokeStyle = hot && is === "end" ? own : "#0b0d11";
+		pen.stroke();
+		if (is === "check") {
+			pen.beginPath();
+			pen.moveTo(x - r * 0.46, y + r * 0.04);
+			pen.lineTo(x - r * 0.1, y + r * 0.4);
+			pen.lineTo(x + r * 0.5, y - r * 0.36);
+			pen.lineWidth = 3;
+			pen.strokeStyle = "#0b0d11";
+			pen.stroke();
+		}
+		if (hot) this.drawSaid(pen, said, x + r + 12, y);
+	}
+	/** Words from `x` on, their middle at `y`, to be read on any ground. */
+	protected drawSaid(pen: CanvasRenderingContext2D, said: string, x: number, y: number): void {
+		pen.font = "600 13px system-ui, sans-serif";
+		const wide = pen.measureText(said)?.width ?? 0;
+		// On its other side where there is no room.
+		const most = (this.shot?.width ?? 0) + (this.shot?.left ?? 0);
+		const at = x + wide + 14 > most ? x - wide - 64 : x;
+		pen.beginPath();
+		pen.roundRect?.(at - 8, y - 13, wide + 16, 26, 6);
+		pen.fillStyle = "rgb(17 22 30 / 0.92)";
+		pen.fill();
+		pen.fillStyle = "#fff";
+		pen.textBaseline = "middle";
+		pen.fillText(said, at, y + 0.5);
+		pen.textBaseline = "alphabetic";
 	}
 
 	/** Where what an undo was of is, or with `gone` was: a soft light along it that goes out as `left` goes from 1 to 0. */

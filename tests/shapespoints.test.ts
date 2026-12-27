@@ -11,6 +11,7 @@ import {
 } from "../src/extensions/placeEditor/app/shapes/picking.js";
 import { Sculpture } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
 import {
+	type ShapeBack,
 	type ShapesHost,
 	ShapesSession,
 } from "../src/extensions/placeEditor/app/shapes/session.js";
@@ -72,10 +73,15 @@ const canvas = {
 	getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 800 }),
 };
 
+/** The Models in the place, and what Terrain answers a tap with. */
+let models: Map<number, ShapeBack>;
+let earth: () => Promise<null> | null;
 let session: ShapesSession;
 let sculpture: Sculpture;
 beforeEach(() => {
 	clock.now = 1000;
+	models = new Map();
+	earth = () => null;
 	vi.stubGlobal("document", { createElement: paper });
 	vi.stubGlobal("devicePixelRatio", 1);
 	vi.spyOn(performance, "now").mockImplementation(() => clock.now);
@@ -87,9 +93,11 @@ beforeEach(() => {
 		view: () => null,
 		canvas: () => canvas,
 		shot: () => shot,
-		shapeRows: () => [],
+		shapeRows: () => [...models.keys()],
+		read: async (rows: readonly number[]) => rows.map((row) => models.get(row) ?? null),
+		nameOf: () => "Line",
 		madeAt: () => -1,
-		ground: () => null,
+		ground: () => earth(),
 		without: () => undefined,
 		stamp: () => "a",
 		marked: () => true,
@@ -142,6 +150,11 @@ const drags = (...way: (readonly number[])[]) => {
 	lift(way[way.length - 1]);
 	session.frame();
 };
+/** What the bars are told, once they are. */
+const told = () => {
+	(session as unknown as { tell: () => void }).tell();
+	return session.getState();
+};
 const post = (x: number, y: number) => see.page([x, y, 0.8]);
 const line = () => sculpture.shapes.at(-1) as PathShape;
 
@@ -169,7 +182,7 @@ describe("taps with a line's brush in hand", () => {
 		await tap(post(0, 7));
 		expect(sculpture.shapes).toHaveLength(1);
 		for (let i = 0; i < 2; i++) session.step("undo");
-		expect(session.getState().waits).toBe(false);
+		expect(told().waits).toBe(false);
 	});
 	it("end at a tap on the last, with Enter and with Esc, and close at a tap on the first", async () => {
 		session.brushes.take("silk");
@@ -200,6 +213,232 @@ describe("taps with a line's brush in hand", () => {
 		drags(see.page([-8, 0, 30]), see.page([8, 0, 30]));
 		expect(sculpture.shapes).toHaveLength(1);
 		expect(line().pts[0].p[0]).toBeCloseTo(-8, 0);
+	});
+});
+
+describe("the end of a line there is", () => {
+	const settled = async () => {
+		for (let i = 0; i < 4; i++) await Promise.resolve();
+		session.frame();
+	};
+	const string = async () => {
+		session.brushes.take("lantern-string");
+		await tap(post(-14, 16));
+		await tap(post(0, 8));
+		session.enter();
+		return line();
+	};
+	it("goes on with taps: the same line, a step each, held where it was", async () => {
+		const was = await string();
+		await tap(post(0, 8));
+		expect(line()).toBe(was);
+		expect(told().points).toBe(1);
+		await tap(post(14, 16));
+		expect(sculpture.shapes).toHaveLength(1);
+		expect(line().pts[0].p).toEqual(was.pts[0].p);
+		expect(line().pts.some(({ p, sharp }) => sharp && Math.abs(p[0]) < 1)).toBe(true);
+		expect(line().pts.at(-1)?.p[0]).toBeCloseTo(14, 0);
+		session.step("undo");
+		expect(line()).toEqual(was);
+		session.step("redo");
+		expect(line().pts.at(-1)?.p[0]).toBeCloseTo(14, 0);
+		session.enter();
+		// From its start as well, and that is one more line of the same.
+		await tap(post(-14, 16));
+		await tap(see.page([-6, 0, 20]));
+		expect(sculpture.shapes).toHaveLength(1);
+		expect(line().pts[0].p[0]).toBeCloseTo(-6, 0);
+		expect(line().pts.at(-1)?.p[0]).toBeCloseTo(14, 0);
+	});
+	it("goes on with a stroke, and not for another brush", async () => {
+		const was = await string();
+		const [x, y] = post(0, 8);
+		drags([x + 6, y - 4], [x + 100, y + 40], post(14, 16));
+		expect(sculpture.shapes).toHaveLength(1);
+		expect(line().pts.length).toBeGreaterThan(was.pts.length);
+		expect(line().pts.at(-1)?.p[0]).toBeCloseTo(14, 0);
+		session.step("undo");
+		expect(line()).toEqual(was);
+		session.brushes.take("bunting");
+		drags([x, y], [x + 100, y + 40], post(14, 16));
+		expect(sculpture.shapes).toHaveLength(2);
+		expect(sculpture.shapes[0]).toEqual(was);
+	});
+	it.each(["taps", "a stroke"])(
+		"goes on with %s where the line is in the place, which one undo gives back",
+		async (by) => {
+			const shape = await string();
+			sculpture.open([], -1);
+			models.set(7, { shape, same: true, changes: [], collide: false });
+			models.set(9, {
+				shape: {
+					...shape,
+					pts: shape.pts.map(({ p, ...q }) => ({ ...q, p: [p[0], p[1] - 4, p[2]] as Vec })),
+				},
+				same: false,
+				changes: ["1 part was moved"],
+				collide: true,
+			});
+			session.placeDrawn();
+			// Another version of the place, so that it is read.
+			const { host } = session as unknown as { host: { stamp: () => string } };
+			host.stamp = () => "b";
+			session.frame();
+			await settled();
+			if (by === "taps") {
+				await tap(post(0, 8));
+				expect(sculpture.shapes).toHaveLength(0);
+				await tap(post(14, 16));
+			} else drags(post(0, 8), post(14, 16));
+			expect(sculpture.shapes).toHaveLength(1);
+			expect(sculpture.opened.map(({ row }) => row)).toEqual([7]);
+			expect(line().pts.at(-1)?.p[0]).toBeCloseTo(14, 0);
+			expect(sculpture.waits).toBe(true);
+			session.step("undo");
+			expect(sculpture.shapes).toHaveLength(0);
+			expect(sculpture.opened).toHaveLength(0);
+			expect(told().waits).toBe(false);
+		},
+	);
+	it("of one that was changed by hand in the place is not gone on with", async () => {
+		const shape = await string();
+		sculpture.open([], -1);
+		models.set(7, { shape, same: false, changes: ["1 part was moved"], collide: true });
+		(session as unknown as { host: { stamp: () => string } }).host.stamp = () => "b";
+		session.frame();
+		await settled();
+		await tap(post(0, 8));
+		await tap(post(14, 16));
+		expect(sculpture.opened).toHaveLength(0);
+	});
+});
+
+describe("the last point of a line put down by taps", () => {
+	const two = async () => {
+		session.brushes.take("silk");
+		await tap(see.page([-10, 0, 30]));
+		await tap(see.page([12, 0, 26]));
+	};
+	/** What is shown at the pen, and is no part of the line. */
+	const hanging = () => (session as unknown as { live: unknown }).live;
+	const hovers = (at: readonly number[] | null) => {
+		clock.now += 12;
+		if (at) session.hands.move(event(at[0], at[1], { ...PEN, buttons: 0 }));
+		else session.hands.leave(event(0, 0, { ...PEN, buttons: 0 }));
+		session.frame();
+	};
+	it.each([false, true])(
+		"is put, and is the last, by two taps there: with Terrain asked %s",
+		async (slow) => {
+			let answer: (() => void)[] = [];
+			if (slow) earth = () => new Promise((done) => answer.push(() => done(null)));
+			const answers = async () => {
+				for (let i = 0; i < 6; i++) {
+					for (const one of answer.splice(0)) one();
+					await Promise.resolve();
+				}
+			};
+			session.brushes.take("silk");
+			await tap(see.page([-10, 0, 30]));
+			await answers();
+			const [x, y] = see.page([12, 0, 26]);
+			for (const by of [0, 6]) {
+				press([x + by, y]);
+				clock.now += 40;
+				lift([x + by, y]);
+				clock.now += 120;
+			}
+			await answers();
+			answer = [];
+			expect(line().pts.at(-1)?.p[0]).toBeCloseTo(12, 0);
+			expect(told().points).toBe(0);
+			expect(sculpture.shapes).toHaveLength(1);
+		},
+	);
+	it("has the next stretch at the pen, but over itself, away from the view and in another tool", async () => {
+		await two();
+		const was = line();
+		const ways = [
+			() => hovers(see.page([12, 0, 26])),
+			() => hovers(null),
+			() => session.tool("rub"),
+		];
+		for (const away of ways) {
+			hovers(see.page([0, 0, 40]));
+			expect(hanging()).not.toBeNull();
+			away();
+			session.frame();
+			expect(hanging()).toBeNull();
+			expect(line()).toBe(was);
+		}
+		expect(told().points).toBe(0);
+	});
+	it("is put by a pen that slides a little as it touches, and ended by one", async () => {
+		await two();
+		const n = line().pts.length;
+		const at = see.page([10, 0, 8]);
+		const dab = async () => {
+			press(at);
+			for (const by of [4, 9]) goes([at[0] + by, at[1]]);
+			lift([at[0] + 9, at[1]]);
+			await Promise.resolve();
+			session.frame();
+			clock.now += 100;
+		};
+		await dab();
+		expect(told().points).toBe(3);
+		expect(line().pts.length).toBeGreaterThan(n);
+		const put = line();
+		await dab();
+		expect(told().points).toBe(0);
+		expect(line()).toEqual(put);
+	});
+	it("is where a hand that draws goes on from, and the taps after it", async () => {
+		await two();
+		const was = line();
+		drags(see.page([14, 0, 20]), see.page([10, 0, 8]));
+		expect(sculpture.shapes).toHaveLength(1);
+		expect(line().pts.at(-1)?.p[2]).toBeCloseTo(8, 0);
+		const drawn = line();
+		await tap(see.page([-8, 0, 8]));
+		expect(sculpture.shapes).toHaveLength(1);
+		expect(line().pts.at(-1)?.p[0]).toBeCloseTo(-8, 0);
+		session.step("undo");
+		expect(line()).toEqual(drawn);
+		session.step("undo");
+		expect(line()).toEqual(was);
+		session.step("redo");
+		expect(line()).toEqual(drawn);
+	});
+	it("goes on in Edit from the plus beyond an end, by a drag or by taps, and it is Edit again after", async () => {
+		await two();
+		session.tool("edit");
+		session.frame();
+		const was = line();
+		// 44 pixels beyond it, the way it is seen to leave.
+		const seen = lineThrough(was).map((p) => see.page(p));
+		const end = seen[seen.length - 1];
+		const off = ([x, y]: readonly number[]) => Math.hypot(end[0] - x, end[1] - y);
+		const near = [...seen].reverse().find((one) => off(one) > 24) as [number, number];
+		const plus = [0, 1].map((q) => end[q] + ((end[q] - near[q]) / off(near)) * 44);
+		drags(plus, see.page([10, 0, 8]));
+		expect(sculpture.tool).toBe("edit");
+		expect(line().pts[0].p).toEqual(was.pts[0].p);
+		expect(line().pts.at(-1)?.p[2]).toBeCloseTo(8, 0);
+		session.step("undo");
+		session.frame();
+		await tap(plus);
+		expect(line()).toEqual(was);
+		await tap(see.page([10, 0, 8]));
+		expect(line().pts.at(-1)?.p[2]).toBeCloseTo(8, 0);
+		session.enter();
+		expect(sculpture.tool).toBe("edit");
+		expect(sculpture.pick).toBe(0);
+		// An end itself is moved by a drag, as ever.
+		session.frame();
+		const at = see.page(line().pts[0].p);
+		drags(at, [at[0] - 40, at[1]]);
+		expect(length(sub(line().pts[0].p, was.pts[0].p))).toBeGreaterThan(1);
 	});
 });
 

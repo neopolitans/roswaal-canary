@@ -255,6 +255,7 @@ import { MOTION_HOLD_MS, MOTION_SCALE, MotionDrop } from "./motionScale.js";
 import { FrameCap, GpuQueue, paintRests, RefreshMeter, SteadyVsync } from "./pacing.js";
 import { painterlyNotes } from "./painterly.js";
 import { isDrawn, type PencilLook } from "./pencil.js";
+import { PenTaps } from "./penTaps.js";
 import { type ProbeResult, probeAt } from "./probe.js";
 import {
 	type CameraPose,
@@ -10292,6 +10293,7 @@ export class ViewportController {
 		let mode: DragMode = "orbit";
 		// A drag of the camera by a mouse's button or a pen: what it does is by the keys as it goes on.
 		let keyed: KeyedDrag | null = null;
+		const taps = new PenTaps();
 		// Where a left-drag's box started, and whether it adds to what is picked.
 		let start: { x: number; y: number; adding: boolean } | null = null;
 		// Every pressed pointer's samples, which move the camera once a frame: see resample.ts.
@@ -10617,8 +10619,10 @@ export class ViewportController {
 					: dragMode(held(e, button), this.state.tool, this.state.boxSelect);
 			// A handle pressed drags it; a part pressed, with editing on, drags rather
 			// than drawing a box, whatever the tool, as in Studio. A finger drags only
-			// what is picked, and orbits (or with Box, draws a box) over the rest. A
-			// second finger lets go of a drag not yet begun.
+			// what is picked, and orbits (or with Box, draws a box) over the rest, as
+			// does a pen, and that not what it picked a moment ago. A second finger
+			// lets go of a drag not yet begun.
+			const holds = e.pointerType !== "pen" || taps.holds(e.timeStamp, this.selection);
 			if (pointers.size === 1) {
 				dragging = false;
 				const r = el.getBoundingClientRect();
@@ -10626,7 +10630,7 @@ export class ViewportController {
 				const y = e.clientY - r.top;
 				const finger = e.pointerType !== "mouse";
 				grip =
-					button === 0 && !e.altKey
+					button === 0 && !e.altKey && holds
 						? this.handleGrip(x, y, r, finger, {
 								x: e.clientX,
 								y: e.clientY,
@@ -10636,7 +10640,8 @@ export class ViewportController {
 				// A finger has no hover: the handle it took says so from the press.
 				if (finger) this.setHandleHover(grip);
 				// Ctrl, Cmd or Shift on a part adds it or takes it out, as in Studio: no drag.
-				if (!grip && button === 0 && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey)
+				const plain = !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+				if (!grip && button === 0 && plain && holds)
 					grip = this.gripAt(x, y, r, this.reachFor(false), finger);
 			} else if (grip && !dragging) grip = null;
 			if (grip) mode = "none";
@@ -10770,6 +10775,7 @@ export class ViewportController {
 				return;
 			}
 			if (closing || pointers.size > 0 || moved > DRAG || e.button !== 0) return;
+			if (e.pointerType === "pen") taps.tapped(e.timeStamp, this.selection);
 			void pickAt(
 				e.clientX,
 				e.clientY,

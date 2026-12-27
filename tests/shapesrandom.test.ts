@@ -243,9 +243,18 @@ async function make(run: Run): Promise<void> {
 	if (!home) return;
 	const collide = r() < 0.7;
 	const body = making(run.row(home), shapes, collide ? {} : { collide });
-	const now = await run.edit("make", "/place/instance", body, (after, now) => ({
-		made: inside(outlinePlace(after).order[now.index as number]),
-	}));
+	/** Put in Workspace, they are in its one Folder of them. */
+	const isFolder = (i: RbxInstance) =>
+		i.className === "Folder" && i.name === "Shapes" && i.parent?.className === "Workspace";
+	const had = run.order.some(isFolder);
+	const now = await run.edit("make", "/place/instance", body, (after, now) => {
+		const { order } = outlinePlace(after);
+		const models = (now.shapes ?? []).map((row) => order[row]);
+		const [into] = models.map((model) => model.parent as RbxInstance);
+		if (home.className === "Workspace") expect(isFolder(into)).toBe(true);
+		const fresh = home.className === "Workspace" && !had;
+		return { made: new Set([...walk(models), ...(fresh ? [into] : [])]) };
+	});
 	holds(run, now, shapes, collide);
 }
 

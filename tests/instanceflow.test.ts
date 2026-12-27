@@ -222,10 +222,9 @@ describe.each(["binary", "xml"] as const)("a shape made in a %s place", (format)
 	}, 30_000);
 
 	it("puts several in one Folder, each a Model with a recipe of its own", () => {
-		const tree = flowTree([SHAPES[0][1], SHAPES[2][1], SHAPES[4][1]], ["Shapes 1"]);
-		expect(tree.name).toBe("Shapes 2");
+		const tree = flowTree([SHAPES[0][1], SHAPES[2][1], SHAPES[4][1]]);
 		const { bytes } = insert(start, tree);
-		const { inst: folder } = find(bytes, "Workspace/Shapes 2");
+		const { inst: folder } = find(bytes, "Workspace/Shapes");
 		expect(folder.className).toBe("Folder");
 		expect(folder.children.map((m) => m.name)).toEqual(["Path 1", "Path 2", "Path 3"]);
 		for (const model of folder.children) expect(read(model).same).toBe(true);
@@ -434,7 +433,7 @@ describe("a Model with a recipe", () => {
 		const n = shapePieces(half).length;
 		expect(n).toBeLessThan(FLOW_MOST);
 		const several = Math.ceil(FLOW_MOST / n) + 1;
-		expect(flowTree(Array(several).fill(half), []).children).toHaveLength(several);
+		expect(flowTree(Array(several).fill(half)).children).toHaveLength(several);
 		expect(flowName(half, ["Rings 1", "Rings 2"])).toBe("Rings 3");
 	});
 	it("keeps its recipe short", () => {

@@ -372,7 +372,7 @@ export type PlaceInstanceChange =
 	| {
 			/**
 			 * Shapes made into Models of parts, where each is in the world: last in
-			 * the instance at `index`, several in one Folder. `counts` is the pieces
+			 * the instance at `index`; in Workspace, in its Folder of them. `counts` is the pieces
 			 * shown of each. With `replaces`, each in place of the shape of its number.
 			 */
 			kind: "shapes";

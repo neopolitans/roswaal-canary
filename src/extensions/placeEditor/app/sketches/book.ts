@@ -59,6 +59,8 @@ export interface BookNear {
 	alone?: boolean;
 	/** Nothing has the last step but the page. Told once. */
 	unkept?(): void;
+	/** So many lines of the file are damaged, and left out. */
+	lost?(lines: number): void;
 }
 const NOWHERE: BookNear = { get: async () => null, put: () => undefined };
 /** A sketch that takes longer than this to be put there, in milliseconds, is not with every step, but as the page goes. */
@@ -132,6 +134,7 @@ export class SketchBook {
 			if ("problem" in read)
 				this.problem = `The sketches here could not be read: ${read.problem}. What you draw is not kept.`;
 			else {
+				if ("lost" in read && read.lost > 0) this.near.lost?.(read.lost);
 				this.kept = read.sketch;
 				const kept = (await this.unwritten()) ?? read.sketch;
 				// Something was drawn before it came: that lies over what was kept, and so did each step to it.
@@ -428,7 +431,7 @@ export function bookOf(
 	root: string,
 	file: string,
 	keeping: (root: string, file: string) => BookKeeping,
-	unkept?: () => void,
+	told: Pick<BookNear, "unkept" | "lost"> = {},
 ): SketchBook {
 	const key = `${root}|${file}`;
 	let book = books.get(key);
@@ -438,7 +441,7 @@ export function bookOf(
 			get: () => getKept(name),
 			put: (text) => putKept(name, text),
 			alone: IS_STATIC_HOST,
-			unkept,
+			...told,
 		});
 		books.set(key, book);
 	}

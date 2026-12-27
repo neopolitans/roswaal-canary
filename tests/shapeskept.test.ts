@@ -16,8 +16,9 @@ import { moveShape, spinShape } from "../src/core/flow/transform.js";
 import { attributeEntries, encodeAttributes } from "../src/core/rbx/attributes.js";
 import { blankPlaceBytes, blankPlaceXml } from "../src/core/rbx/blankPlace.js";
 import { SHAPE } from "../src/core/rbx/browse.js";
-import { type CFrameValue, pathOf } from "../src/core/rbx/dom.js";
+import { type CFrameValue, pathOf, type RbxInstance } from "../src/core/rbx/dom.js";
 import { writeProperty } from "../src/core/rbx/edit.js";
+import { recipeOf } from "../src/core/rbx/flowMark.js";
 import { readRbx } from "../src/core/rbx/index.js";
 import { FLOW_ATTRIBUTE } from "../src/core/rbx/instanceFlow.js";
 import { somePath, someRings, tidy } from "./flowshapes.js";
@@ -48,6 +49,27 @@ const good = (read: ShapeRead | null) => {
 	return read;
 };
 
+/** The text of the recipe `model` keeps. */
+const textIn = (model: RbxInstance) => new TextDecoder().decode(recipeOf(model));
+
+/** The recipe's text in the attributes of `model`, changed. */
+function attributesWith(
+	model: RbxInstance,
+	change: (text: string) => string | Uint8Array,
+): Uint8Array {
+	const entries = attributeEntries(model.props.get("AttributesSerialize")?.value as Uint8Array);
+	const next = (entries ?? []).map((entry) => {
+		if (entry.name !== FLOW_ATTRIBUTE) return entry;
+		const now = change(new TextDecoder().decode(entry.value.subarray(4)));
+		const text = typeof now === "string" ? new TextEncoder().encode(now) : now;
+		const value = new Uint8Array(4 + text.length);
+		new DataView(value.buffer).setUint32(0, text.length, true);
+		value.set(text, 4);
+		return { ...entry, value };
+	});
+	return encodeAttributes(next);
+}
+
 /** A place with `f` made in Workspace, a part of a person's own in it, and `change` made to its recipe's text. */
 async function withRecipe(
 	format: (typeof FORMATS)[number],
@@ -67,17 +89,7 @@ async function withRecipe(
 	const doc = readRbx(bytes);
 	const model = doc.instances.find((i) => i.className === "Model");
 	if (!model) throw new Error("no Model");
-	const entries = attributeEntries(model.props.get("AttributesSerialize")?.value as Uint8Array);
-	const next = (entries ?? []).map((entry) => {
-		if (entry.name !== FLOW_ATTRIBUTE) return entry;
-		const now = change(new TextDecoder().decode(entry.value.subarray(4)));
-		const text = typeof now === "string" ? new TextEncoder().encode(now) : now;
-		const value = new Uint8Array(4 + text.length);
-		new DataView(value.buffer).setUint32(0, text.length, true);
-		value.set(text, 4);
-		return { ...entry, value };
-	});
-	return writeProperty(bytes, doc, model, "AttributesSerialize", encodeAttributes(next));
+	return writeProperty(bytes, doc, model, "AttributesSerialize", attributesWith(model, change));
 }
 
 /** A recipe pulled about: whatever it then is. */
@@ -92,6 +104,14 @@ const altered = (change: (held: Record<string, any>) => void) => (text: string) 
 const LONG = JSON.stringify({ ...PATH, note: "x".repeat(2_100_000), base: [0, 0, 0], print: {} });
 const WRONG: [string, (text: string) => string | Uint8Array, RegExp][] = [
 	["of a newer Roswaal", altered((h) => Object.assign(h, { v: 2 })), /newer Roswaal/],
+	["written by a newer Roswaal", (text) => text.replace("r1:", "r9:"), /newer Roswaal/],
+	["written by a far newer one", (text) => text.replace("r1:", "r1204:"), /newer Roswaal/],
+	["of a newer one, and long", () => `r12:${"x".repeat(2_100_000)}`, /newer Roswaal/],
+	[
+		"made in a way there is not yet",
+		altered((h) => Object.assign(h, { made: 2 })),
+		/newer Roswaal/,
+	],
 	["of a kind there is not", altered((h) => Object.assign(h, { type: "knot" })), /knows/],
 	["cut short", (text) => text.slice(0, -20), /not whole/],
 	[
@@ -136,10 +156,10 @@ describe.each(FORMATS)("a recipe in a %s place", (format) => {
 		const pieces = shapePieces(RINGS).length;
 		const again = shapePieces(read.shape).length;
 		expect(again).not.toBe(pieces);
-		expect(find(bytes, "Workspace/Rings 1").children).toHaveLength(pieces + 1);
+		expect(find(bytes, "Workspace/Shapes/Rings 1").children).toHaveLength(pieces + 1);
 
 		const made = await on.send(now.stamp, making(row, [read.shape], { replaces: [row] }));
-		const after = find(await on.saved(), "Workspace/Rings 1").children;
+		const after = find(await on.saved(), "Workspace/Shapes/Rings 1").children;
 		expect(after).toHaveLength(again + 1);
 		expect(after.at(-1)?.name).toBe("Mine");
 		expect(good((await on.read(made.stamp, made.shapes as number[]))[0])).toMatchObject({
@@ -217,7 +237,8 @@ describe.each(FORMATS)("a recipe in a %s place", (format) => {
 		const made = await on.send(now.stamp, making(rowOf(now.outline, "Workspace"), [PATH]));
 		const row = made.shapes?.[0] as number;
 		const pivot = async () =>
-			find(await on.saved(), "Workspace/Path 1").props.get("WorldPivotData")?.value as CFrameValue;
+			find(await on.saved(), "Workspace/Shapes/Path 1").props.get("WorldPivotData")
+				?.value as CFrameValue;
 		const was = await pivot();
 		const position = was.position.map((v, i) => v + [2, 5, -1][i]);
 		const at = await on.send((await on.tree()).stamp, {
@@ -240,6 +261,64 @@ describe.each(FORMATS)("a recipe in a %s place", (format) => {
 			});
 			await on.send((await on.tree()).stamp, done.undo);
 		}
+	});
+});
+
+describe.each(FORMATS)("recipes in a %s place", (format) => {
+	it("stays as it was written, to the letter, where another shape is what is changed", async () => {
+		const start = await place(blank(format));
+		const first = await start.tree();
+		const kinds = Array.from({ length: 6 }, () => PATH);
+		await start.send(first.stamp, making(rowOf(first.outline, "Workspace"), kinds));
+		let bytes: Uint8Array<ArrayBufferLike> = await start.saved();
+		// As the first ones were written, by a newer one, with its mark lost, damaged, and with a field of a newer one's.
+		const ways: ((text: string) => string)[] = [
+			(text) => text,
+			altered(() => undefined),
+			(text) => text.replace("r1:", "r7:"),
+			(text) => text.slice(3),
+			(text) => text.slice(0, -9),
+			altered((h) => Object.assign(h, { glow: 0.123456789 })),
+		];
+		ways.forEach((change, i) => {
+			const doc = readRbx(bytes);
+			const model = doc.instances.filter((inst) => inst.className === "Model")[i];
+			const now = attributesWith(model, change);
+			bytes = writeProperty(bytes, doc, model, "AttributesSerialize", now);
+		});
+		const texts = (from: Uint8Array) =>
+			readRbx(from)
+				.instances.flatMap((inst) =>
+					inst.className === "Model" ? [`${inst.name} ${textIn(inst)}`] : [],
+				)
+				.sort();
+		const was = texts(bytes);
+		const on = await place(bytes);
+		const now = await on.tree();
+		const rows = now.outline.nodes.flatMap((node, i) => (node[3] & SHAPE ? [i] : []));
+		const read = await on.read(now.stamp, rows);
+		expect(read.map((one) => one?.problem ?? "")).toEqual([
+			"",
+			"",
+			expect.stringMatching(/newer Roswaal/),
+			"",
+			expect.stringMatching(/not whole/),
+			"",
+		]);
+		expect(Buffer.compare(await on.saved(), bytes)).toBe(0);
+		// The first is edited, and only that is written anew.
+		const next = tidy({ ...PATH, s: { ...PATH.s, c1: "#ff0000" } });
+		const made = await on.send(now.stamp, making(rows[0], [next], { replaces: [rows[0]] }));
+		await on.send(made.stamp, {
+			kind: "add",
+			index: rowOf(made.outline, "Workspace"),
+			className: "Part",
+			name: "Other",
+		});
+		const after = texts(await on.saved());
+		expect(after.slice(1)).toEqual(was.slice(1));
+		expect(after[0]).not.toBe(was[0]);
+		expect(after[0]).toMatch(/ r1:/);
 	});
 });
 
@@ -281,7 +360,7 @@ it("keeps a script the project writes with its file, and does not take one out u
 	expect(done.outline.nodes[fire?.[2] ?? -1][2]).toBe(done.shapes?.[0]);
 	const names = await linked();
 	expect(names).toHaveLength(5);
-	expect([...names.slice(0, 3), names[4]]).toEqual(["Workspace", "Shapes 1", "Path 1", "Fire"]);
+	expect([...names.slice(0, 3), names[4]]).toEqual(["Workspace", "Shapes", "Path 1", "Fire"]);
 	await on.send(done.stamp, done.undo);
 	expect(await linked()).toEqual(link.path);
 	expect(whole(await on.saved())).toEqual(whole(new Uint8Array(before)));

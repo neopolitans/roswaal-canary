@@ -29,7 +29,7 @@ export interface ShapesMake {
 	carry?: boolean;
 	/** The parts of brushes that have real ones, by what the recipes call them. */
 	real?: Record<string, string>;
-	/** The row of what they go in: Workspace, where it is left out. */
+	/** The row of what new ones go in: Workspace's Folder of shapes, or a model file's top, where it is left out. */
 	parent?: number;
 	/** What the step that undoes it is known by: `stepsMadeBy`. */
 	id?: string;
@@ -45,6 +45,22 @@ export const isShape = (outline: Pick<PlaceOutline, "nodes">, index: number): bo
 /** Whether an instance of `className` may be laid along a line: a part, or a Model of them. */
 export const isTip = (className: string): boolean =>
 	className === "Model" || isSubclassOf(className, "BasePart");
+
+/**
+ * What shapes go in, of what is `picked`: a Folder in Workspace, picked by
+ * itself. That is only ever done in DataModel, and meant; a Model is picked by
+ * every press on a part of it, and whatever was looked at last would have what
+ * is drawn next. Undefined for none: they go in Workspace's own Folder of them,
+ * or at the top of a model file.
+ */
+export function shapesParent(outline: PlaceOutline, picked: readonly number[]): number | undefined {
+	const [at] = picked;
+	const classOf = (row: number) => outline.classes[outline.nodes[row]?.[0]];
+	if (picked.length !== 1 || classOf(at) !== "Folder") return undefined;
+	let top = at;
+	while (outline.nodes[top][2] !== -1) top = outline.nodes[top][2];
+	return classOf(top) === "Workspace" ? at : undefined;
+}
 
 /** Workspace's row. */
 const workspaceOf = ({ classes, nodes }: PlaceOutline): number =>
@@ -80,17 +96,31 @@ export function shapesParts(made: ShapesMake, most = AT_ONCE): ShapesMake[] {
 	return parts.map((part, i) => ({ ...how, ...part, ...(i === 0 && old ? { replaces } : {}) }));
 }
 
-/** `rows` of the place as they are once `added` more rows went in at `from`. */
-export const pushedOn = (rows: readonly number[], from: number, added: number): number[] =>
-	rows.map((row) => (row >= from ? row + added : row));
+/**
+ * `rows` of the place as they are once the trees at `added` went in, which are
+ * the rows of `nodes`, as it is with them: among the others, by their names.
+ */
+export function pushedOn(
+	rows: readonly number[],
+	added: readonly number[],
+	nodes: PlaceOutline["nodes"],
+): number[] {
+	const trees = [...added]
+		.sort((a, b) => a - b)
+		.map((at) => {
+			let end = at + 1;
+			while (end < nodes.length && nodes[end][2] >= at) end++;
+			return [at, end - at];
+		});
+	return rows.map((row) => trees.reduce((now, [at, many]) => (now >= at ? now + many : now), row));
+}
 
 /** That as `POST /place/instance` takes it. */
 export function shapesChange(made: ShapesMake, outline: PlaceOutline): ShapesChange {
 	const { shapes, counts, collide, replaces, carry, real } = made;
-	const old = replaces?.[0];
 	return {
 		kind: "shapes",
-		index: made.parent ?? (old === undefined ? workspaceOf(outline) : outline.nodes[old][2]),
+		index: made.parent ?? workspaceOf(outline),
 		shapes: [...shapes],
 		counts: [...counts],
 		...(collide === false ? { collide } : {}),
@@ -160,10 +190,10 @@ export async function sendShapes(
 		const shapes = answer.shapes ?? [];
 		const { nodes } = answer.outline;
 		if (steps.length > 0 && shapes.length > 0) {
-			// After everything else in Workspace, in a Folder of their own where they are several.
-			const top = shapes.length > 1 ? nodes[shapes[0]][2] : shapes[0];
-			const more = nodes.length - now.nodes.length;
-			[picked, lost] = [pushedOn(picked, top, more), pushedOn(lost, top, more)];
+			// The Folder of them too, where this part is the first that needed it.
+			const home = nodes[shapes[0]][2];
+			const all = pushedOn([now.nodes.length], shapes, nodes)[0] === nodes.length ? shapes : [home];
+			[picked, lost] = [pushedOn(picked, all, nodes), pushedOn(lost, all, nodes)];
 		}
 		picked = [...picked, ...shapes];
 		lost = [...lost, ...(answer.carried?.lost ?? [])];

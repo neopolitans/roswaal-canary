@@ -43,14 +43,22 @@ export function writeShape(f: FlowShape, out: PieceWriter): void {
 	write(sizeShape({ ...as, o: undefined } as FlowShape, [by, by, by], [0, 0, 0]), out);
 }
 
+type Maker<F> = (f: F, out: PieceWriter) => void;
+/** Every way each kind has been made in, the first first: a shape's `made` says which. One that was released is never changed, and never taken out. */
+export const MAKERS: {
+	readonly [K in FlowShape["type"]]: readonly Maker<Extract<FlowShape, { type: K }>>[];
+} = {
+	path: [pathPieces],
+	rings: [ringPieces],
+	blocks: [blockPieces],
+	wave: [wavePieces],
+	fall: [fallPieces],
+	ripples: [ripplePieces],
+	swell: [swellPieces],
+};
+
 function write(f: FlowShape, out: PieceWriter): void {
-	if (f.type === "path") pathPieces(f, out);
-	else if (f.type === "rings") ringPieces(f, out);
-	else if (f.type === "wave") wavePieces(f, out);
-	else if (f.type === "fall") fallPieces(f, out);
-	else if (f.type === "ripples") ripplePieces(f, out);
-	else if (f.type === "swell") swellPieces(f, out);
-	else blockPieces(f, out);
+	(MAKERS[f.type][(f.made ?? 1) - 1] as Maker<FlowShape>)(f, out);
 }
 
 const own = new PieceWriter();

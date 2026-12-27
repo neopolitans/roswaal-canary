@@ -1,7 +1,10 @@
 /**
  * Shapes made in a place, and made again in place of what an earlier Make
- * left: the change `instances.ts` writes. New ones go in as a model does, a
- * `restore` with `fresh`. Those that take the place of others are one
+ * left: the change `instances.ts` writes. Put in Workspace, new ones go in its
+ * one Folder for them, `Shapes`, which is made where there is none of that name
+ * right in Workspace; put in anything else, they go in that. A Folder named or
+ * put otherwise since is somebody's own, and is not looked for. A model file
+ * has none: they are at its top, as who inserts it wants them. Those that take the place of others are one
  * `Arrange`: each new Model goes where the old one was among its siblings,
  * under its name, holding what a person had put in it and set on it, and what
  * pointed at the old one points at it. What was put on it goes with the
@@ -19,11 +22,12 @@ import { type CarriedAlong, carriedAlong } from "./instanceCarry.js";
 import {
 	FLOW_ATTRIBUTE,
 	type FlowMade,
+	flowFolder,
 	flowModels,
 	flowName,
-	flowTree,
 	type RealModels,
 	readFlow,
+	SHAPES_FOLDER,
 } from "./instanceFlow.js";
 import type { InstanceChange, InstanceRef } from "./instances.js";
 
@@ -40,6 +44,8 @@ export interface ShapesAsked {
 	replaces: readonly RbxInstance[];
 	/** Whether what is on them moves with their surface: else it stays where it is in the world. */
 	carry: boolean;
+	/** The file is a model's: what stands for Workspace in it is its top, and holds them as they are. */
+	model?: boolean;
 	/** Every instance of the place. */
 	all: readonly RbxInstance[];
 	/** The parts of brushes, as the page has them; those of what is replaced are read from that. */
@@ -96,19 +102,27 @@ function keepOn(
 		});
 }
 
+/** Where new shapes go that are put in `parent`: null for Workspace's Folder of them where it has none. */
+const homeIn = (parent: RbxInstance): RbxInstance | null =>
+	parent.className !== "Workspace"
+		? parent
+		: (parent.children.find((c) => c.className === "Folder" && c.name === SHAPES_FOLDER) ?? null);
+const namesIn = (home: RbxInstance | null): string[] => home?.children.map((c) => c.name) ?? [];
+
 const rounded = ({ position, rotation }: CFrameValue): CFrameValue => ({
 	position: position.map((v) => Math.fround(v)) as CFrameValue["position"],
 	rotation: rotation.map((v) => Math.fround(v)),
 });
 
 /**
- * The change that makes `shapes` in `parent`, or in place of `replaces`.
+ * The change that makes `shapes` in `parent`, or in place of `replaces`: any
+ * more of them than those are new, and go in `parent` too.
  * Throws `RbxError` for what cannot be made, and `ShapesDiffer` where the
  * pieces are not those counted.
  */
 export function shapesChange(
 	parent: RbxInstance,
-	{ shapes: asked, counts, collide, replaces, carry, all, real }: ShapesAsked,
+	{ shapes: asked, counts, collide, replaces, carry, model: isModel, all, real }: ShapesAsked,
 ): ShapesMade {
 	if (asked.length === 0) throw new RbxError("There is nothing to make");
 	const shapes = asked.map((one): FlowShape => {
@@ -116,21 +130,32 @@ export function shapesChange(
 		if (!shape) throw new RbxError(problem);
 		return shape;
 	});
+	const home = isModel ? parent : homeIn(parent);
 	const checked = (models: RbxInstance[]): RbxInstance[] => {
 		if (counts.length !== models.length || models.some((m, i) => m.children.length !== counts[i]))
 			throw new ShapesDiffer("The shape came out differently here, so nothing was made");
 		return models;
 	};
 	if (replaces.length === 0) {
-		const siblings = parent.children.map((child) => child.name);
-		const tree = flowTree(shapes, siblings, collide, real);
-		const models = checked(tree.className === "Folder" ? [...tree.children] : [tree]);
+		const models = checked(flowModels(shapes, namesIn(home), collide, real));
+		const made = { models, pieces: [], moved: [], lost: [] };
+		const fresh = (into: RbxInstance, tree: RbxInstance): ShapesMade => ({
+			change: { kind: "restore", fresh: true, parent: into.ref as InstanceRef, tree },
+			...made,
+		});
+		if (!home) return fresh(parent, flowFolder(models));
+		if (models.length === 1) return fresh(home, models[0]);
 		return {
-			change: { kind: "restore", fresh: true, parent: parent.ref as InstanceRef, tree },
-			models,
-			pieces: [],
-			moved: [],
-			lost: [],
+			change: {
+				kind: "arrange",
+				fresh: true,
+				makes: models,
+				puts: models.map((_, i) => ({ item: { made: i }, parent: home.ref as InstanceRef })),
+				removes: [],
+				inPlaceOf: [],
+				sets: [],
+			},
+			...made,
 		};
 	}
 
@@ -156,18 +181,19 @@ export function shapesChange(
 	const models = checked(flowModels(shapes, [], collide, known, unknown));
 	// Each under the name of the one before it, but for a name it had for its kind or its brush, which is another now.
 	const taken = new Map<RbxInstance, Set<string>>();
-	const homes = models.map((_, i) => replaces[Math.min(i, replaces.length - 1)]);
-	const nameIn = (home: RbxInstance) => {
-		let names = taken.get(home);
+	/** The Folder new ones go in, where there is none yet. */
+	const folder = home || models.length <= replaces.length ? null : flowFolder([]);
+	const nameIn = (into: RbxInstance) => {
+		let names = taken.get(into);
 		if (!names) {
-			names = new Set(home.children.filter((c) => !gone.has(c)).map((c) => c.name));
-			taken.set(home, names);
+			names = new Set(into.children.filter((c) => !gone.has(c)).map((c) => c.name));
+			taken.set(into, names);
 		}
 		return names;
 	};
 	models.forEach((model, i) => {
 		const old: RbxInstance | undefined = replaces[i];
-		const names = nameIn(homes[i].parent as RbxInstance);
+		const names = nameIn((old ? old.parent : (home ?? folder)) as RbxInstance);
 		const was = old && shapeName(were[i].shape);
 		const kept = old && (was === shapeName(shapes[i]) || !isPlain(old.name, was as string));
 		model.name = kept ? old.name : flowName(shapes[i], names);
@@ -202,11 +228,11 @@ export function shapesChange(
 		}
 	}
 	const puts: (Put<InstanceRef> & { at: number })[] = [];
-	models.forEach((_, i) => {
-		const { at, before } = after.get(homes[i]) as { at: number; before?: InstanceRef };
+	replaces.slice(0, models.length).forEach((old, i) => {
+		const { at, before } = after.get(old) as { at: number; before?: InstanceRef };
 		puts.push({
 			item: { made: i },
-			parent: homes[i].parent?.ref as InstanceRef,
+			parent: old.parent?.ref as InstanceRef,
 			...(before === undefined ? {} : { before }),
 			at,
 		});
@@ -230,12 +256,20 @@ export function shapesChange(
 		})),
 		...into.map(({ item, parent }) => ({ item: item.ref as InstanceRef, parent })),
 	]);
+	// What was drawn beside them is new, and goes where new ones go.
+	const inFolder = home ? (home.ref as InstanceRef) : { made: models.length };
+	const added: Put<InstanceRef>[] = [
+		...(folder ? [{ item: { made: models.length }, parent: parent.ref as InstanceRef }] : []),
+		...models
+			.slice(replaces.length)
+			.map((_, i) => ({ item: { made: replaces.length + i }, parent: inFolder })),
+	];
 	return {
 		change: {
 			kind: "arrange",
 			fresh: true,
-			makes: models,
-			puts: [...puts.map(({ at: _, ...put }) => put), ...inside],
+			makes: folder ? [...models, folder] : models,
+			puts: [...puts.map(({ at: _, ...put }) => put), ...inside, ...added],
 			removes: replaces.map((old) => old.ref as InstanceRef),
 			inPlaceOf: [
 				...replaces.slice(0, models.length).map((old, made) => ({ was: old, made })),

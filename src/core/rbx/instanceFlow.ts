@@ -36,7 +36,7 @@ import {
 	type Vec,
 } from "../flow/recipe.js";
 import { fitted } from "../flow/recipeFit.js";
-import { isPacked, knownFields, packRecipe, unpackRecipe } from "../flow/recipePack.js";
+import { knownFields, NEWER, NOT_WHOLE, packRecipe, readText } from "../flow/recipePack.js";
 import { shapeFoot, writeShape } from "../flow/shape.js";
 import { into, outOf, shapeAxes, sizeShape } from "../flow/transform.js";
 import { encodeAttributes } from "./attributes.js";
@@ -368,21 +368,20 @@ function dress(model: RbxInstance, f: FlowShape, real: RealModels, clear: boolea
 	});
 }
 
-/**
- * Several shapes made together: each a Model of its own, in one Folder where
- * there is more than one. `siblings` are the names already where it goes.
- */
+/** What the Folder is called that shapes go in where nobody has said otherwise: one in Workspace, for all of them. */
+export const SHAPES_FOLDER = "Shapes";
+
+/** That Folder with `shapes` in it, each a Model of its own. */
 export function flowTree(
 	shapes: readonly FlowShape[],
-	siblings: Iterable<string>,
 	collide = true,
 	real: RealModels = NONE,
 ): RbxInstance {
-	if (shapes.length === 0) throw new RbxError("There is nothing to make");
-	if (shapes.length === 1)
-		return flowModel(shapes[0], flowName(shapes[0], siblings), collide, real);
-	const folder = made("Folder", nextFreeName("Shapes 1", siblings), null, []);
-	for (const model of flowModels(shapes, [], collide, real)) {
+	return flowFolder(flowModels(shapes, [], collide, real));
+}
+export function flowFolder(models: readonly RbxInstance[]): RbxInstance {
+	const folder = made("Folder", SHAPES_FOLDER, null, []);
+	for (const model of models) {
 		model.parent = folder;
 		folder.children.push(model);
 	}
@@ -717,16 +716,9 @@ function toldByPrint(
 	};
 }
 
-/** What a Model keeps, from its text: packed, or as JSON, as the first ones were. Null where it is neither. */
-function heldIn(text: string): Record<string, unknown> | null {
-	if (isPacked(text)) return unpackRecipe(text);
-	try {
-		const held = JSON.parse(text);
-		return typeof held === "object" && !Array.isArray(held) ? held : null;
-	} catch {
-		return null;
-	}
-}
+/** Whether `held` is all of what a Model keeps: a recipe, and where and what its pieces were. */
+const isWhole = (held: Record<string, unknown>): boolean =>
+	numbers(held.base, 3) && printIn(held.print) !== null && readRecipe(held).problem === undefined;
 
 /** What of a recipe is a Model's, beside the shape. */
 const BESIDE = new Set(["v", "base", "print", "at", "collide"]);
@@ -757,13 +749,17 @@ function withUnknown(f: FlowShape, unknown: object | undefined): object {
 export function readFlow(model: RbxInstance): FlowMade | { problem: string } | null {
 	const bytes = recipeOf(model);
 	if (bytes === undefined) return null;
-	if (bytes.length > TEXT_MOST) return { problem: "The recipe is too large" };
-	const held = heldIn(fromUtf8.decode(bytes));
-	if (!held) return { problem: "The recipe is not whole" };
+	if (bytes.length > TEXT_MOST) {
+		// What a later Roswaal wrote may be longer than any of ours: how it is written is in its first few letters.
+		const { problem } = readText(fromUtf8.decode(bytes.subarray(0, 24)), () => false);
+		return { problem: problem === NEWER ? problem : "The recipe is too large" };
+	}
+	const { held, problem: unread } = readText(fromUtf8.decode(bytes), isWhole);
+	if (!held) return { problem: unread };
 	const { shape: own, problem } = readRecipe(held);
 	if (!own) return { problem };
 	const print = printIn(held.print);
-	if (!numbers(held.base, 3) || !print) return { problem: "The recipe is not whole" };
+	if (!numbers(held.base, 3) || !print) return { problem: NOT_WHOLE };
 	const base = held.base as Vec;
 	const pivot = model.props.get("WorldPivotData")?.value as CFrameValue | null | undefined;
 	const factor = model.props.get("ScaleFactor")?.value;

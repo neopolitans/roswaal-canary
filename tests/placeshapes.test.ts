@@ -7,7 +7,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import type { ShapeRead } from "../src/app/api.js";
-import { FORGET, isShape, shapesStep } from "../src/app/placeShapes.js";
+import { FORGET, isShape, shapesParent, shapesStep } from "../src/app/placeShapes.js";
 import type { FlowShape } from "../src/core/flow/recipe.js";
 import { fitted } from "../src/core/flow/recipeFit.js";
 import { shapePieces } from "../src/core/flow/shape.js";
@@ -65,7 +65,6 @@ describe.each(["binary", "xml"] as const)("shapes in a %s place", (format) => {
 		expect(now.outline.nodes.some((node) => node[3] & SHAPE)).toBe(false);
 		const made = await on.send(now.stamp, making(workspace(now), [PATH]));
 		const [row] = made.shapes ?? [];
-		expect(made.index).toBe(row);
 		expect(made.outline.nodes[row][1]).toBe("Path 1");
 		expect(made.outline.nodes.flatMap((_, i) => (isShape(made.outline, i) ? [i] : []))).toEqual([
 			row,
@@ -73,14 +72,14 @@ describe.each(["binary", "xml"] as const)("shapes in a %s place", (format) => {
 		const [read, none] = await on.read(made.stamp, [row, workspace(made)]);
 		expect(none).toBeNull();
 		expect(read).toEqual({ index: row, shape: PATH, same: true, changes: [], collide: true });
-		piecesMatch(find(await on.saved(), "Workspace/Path 1"), PATH);
+		piecesMatch(find(await on.saved(), "Workspace/Shapes/Path 1"), PATH);
 	});
 
 	it("calls a line by its brush, and again by another it is given", async () => {
 		const { on, now } = await open(blank(format));
 		const line = (brush?: string) => ({ ...PATH, ...(brush ? { brush } : {}) });
 		let at = await on.send(now.stamp, making(workspace(now), [line("Silk")]));
-		const row = at.index as number;
+		const [row] = at.shapes as number[];
 		const name = () => at.outline.nodes[row][1];
 		expect(name()).toBe("Silk 1");
 		expect(good((await on.read(at.stamp, [row]))[0]).shape).toEqual(line("Silk"));
@@ -106,7 +105,7 @@ describe.each(["binary", "xml"] as const)("shapes in a %s place", (format) => {
 			now.stamp,
 			making(workspace(now), [PATH, RINGS, ROPE], { collide: false }),
 		);
-		expect(made.outline.nodes[made.index as number][1]).toBe("Shapes 1");
+		expect(made.outline.nodes[made.index as number][1]).toBe("Shapes");
 		expect(made.shapes?.map((i) => made.outline.nodes[i][1])).toEqual([
 			"Path 1",
 			"Rings 1",
@@ -117,7 +116,7 @@ describe.each(["binary", "xml"] as const)("shapes in a %s place", (format) => {
 			expect(good(one)).toMatchObject({ same: true, collide: false });
 			expect(good(one).shape).toEqual([PATH, RINGS, ROPE][i]);
 		});
-		const folder = find(await on.saved(), "Workspace/Shapes 1");
+		const folder = find(await on.saved(), "Workspace/Shapes");
 		for (const model of folder.children)
 			for (const part of model.children) expect(part.props.get("CanCollide")?.value).toBe(false);
 		// Taken out by its undo, the place is as it was.
@@ -140,43 +139,43 @@ describe.each(["binary", "xml"] as const)("shapes in a %s place", (format) => {
 		await change(making(workspace(at), [PATH, RINGS].slice(0, 1)));
 		await change({ kind: "add", index: workspace(at), className: "Part", name: "After" });
 		await set("/place/property", {
-			index: row("Workspace/Path 1"),
+			index: row("Workspace/Shapes/Path 1"),
 			property: "Name",
 			value: "Garland",
 		});
 		const own = async (className: string, name: string) =>
-			change({ kind: "add", index: row("Workspace/Garland"), className, name });
+			change({ kind: "add", index: row("Workspace/Shapes/Garland"), className, name });
 		await own("Script", "Sway");
 		await own("Part", "Hook");
-		await set("/place/tag", { index: row("Workspace/Garland"), tag: "Festive" });
+		await set("/place/tag", { index: row("Workspace/Shapes/Garland"), tag: "Festive" });
 		await set("/place/attribute", {
-			index: row("Workspace/Garland"),
+			index: row("Workspace/Shapes/Garland"),
 			name: "Speed",
 			set: "number",
 			value: 3,
 		});
 		await set("/place/property", {
-			index: row("Workspace/Garland"),
+			index: row("Workspace/Shapes/Garland"),
 			property: "PrimaryPart",
-			value: row("Workspace/Garland/Hook"),
+			value: row("Workspace/Shapes/Garland/Hook"),
 		});
 		await change({ kind: "add", index: workspace(at), className: "ObjectValue", name: "Watcher" });
 		await set("/place/property", {
 			index: row("Workspace/Watcher"),
 			property: "Value",
-			value: row("Workspace/Garland"),
+			value: row("Workspace/Shapes/Garland"),
 		});
 		const before = await on.saved();
-		const old = row("Workspace/Garland");
+		const old = row("Workspace/Shapes/Garland");
 		const [read] = await on.read(at.stamp, [old]);
 		// What is in it stays with it, so nothing would be lost.
 		expect(good(read)).toMatchObject({ same: true, changes: [], shape: PATH });
 
 		const next = fitted(tidy({ ...PATH, s: { ...PATH.s, w1: PATH.s.w1 * 1.6, c2: "#123456" } }));
 		const step = await change(making(workspace(at), [next], { replaces: [old] }));
-		expect(step.shapes).toEqual([row("Workspace/Garland")]);
+		expect(step.shapes).toEqual([row("Workspace/Shapes/Garland")]);
 		const after = await on.saved();
-		const model = find(after, "Workspace/Garland");
+		const model = find(after, "Workspace/Shapes/Garland");
 		const names = (bytes: Uint8Array) =>
 			find(bytes, "Workspace").children.map((child) => child.name);
 		expect(names(after)).toEqual(names(before));
@@ -189,7 +188,7 @@ describe.each(["binary", "xml"] as const)("shapes in a %s place", (format) => {
 		expect(watcher.children).toHaveLength(model.children.length);
 		const info = await on.post<{ properties: { name: string; value: string }[] }[]>(
 			"/place/instances",
-			{ stamp: at.stamp, indexes: [row("Workspace/Garland")] },
+			{ stamp: at.stamp, indexes: [row("Workspace/Shapes/Garland")] },
 		);
 		const said = JSON.stringify(info);
 		expect(said).toContain("Festive");
@@ -212,7 +211,7 @@ describe.each(["binary", "xml"] as const)("shapes in a %s place", (format) => {
 		const { on, now } = await open(blank(format));
 		const made = await on.send(now.stamp, making(workspace(now), [PATH]));
 		const [row] = made.shapes as number[];
-		const parts = find(await on.saved(), "Workspace/Path 1").children.length;
+		const parts = find(await on.saved(), "Workspace/Shapes/Path 1").children.length;
 		const done = await on.post<{ stamp: string; undo: object }>("/place/attribute", {
 			stamp: made.stamp,
 			index: row,
@@ -221,7 +220,7 @@ describe.each(["binary", "xml"] as const)("shapes in a %s place", (format) => {
 		const forgot = await on.tree();
 		expect(isShape(forgot.outline, row)).toBe(false);
 		expect(await on.read(done.stamp, [row])).toEqual([null]);
-		expect(find(await on.saved(), "Workspace/Path 1").children).toHaveLength(parts);
+		expect(find(await on.saved(), "Workspace/Shapes/Path 1").children).toHaveLength(parts);
 		const back = await on.post<{ stamp: string }>("/place/property", {
 			stamp: done.stamp,
 			index: row,
@@ -325,6 +324,120 @@ it("leaves the parts there are as they were, where one added brings a property",
 	});
 	const floor = readRbx(bytes).instances.find((i) => i.name === "Floor")!;
 	expect(floor.props.get("CanCollide")?.value).toBe(true);
+});
+
+describe("where shapes go", () => {
+	const names = ({ outline }: Answer, folder: string) => {
+		const at = rowOf(outline, folder);
+		return outline.nodes.filter(([, , parent]) => parent === at).map(([, name]) => name);
+	};
+
+	it("is one Folder in Workspace, however often some are made, and it goes with the first of them", async () => {
+		const { on, now } = await open(blankPlaceBytes());
+		const at = workspace(now);
+		const steps = [now];
+		for (const shapes of [[PATH], [PATH, RINGS], [RINGS]])
+			steps.push(await on.send(steps[steps.length - 1].stamp, making(at, shapes)));
+		const all = ["Path 1", "Path 2", "Rings 1", "Rings 2"];
+		expect(names(steps[3], "Workspace/Shapes")).toEqual(all);
+		const { nodes } = steps[3].outline;
+		expect(nodes.filter(([, name]) => name.startsWith("Shapes"))).toHaveLength(1);
+		expect(steps.map(({ shapes }) => shapes?.map((i) => nodes[i][1]))).toEqual([
+			undefined,
+			["Path 1"],
+			["Path 2", "Rings 1"],
+			["Rings 2"],
+		]);
+		// Back a press at a time, and on again.
+		const redo: Answer[] = [];
+		let last = steps[3];
+		for (const step of steps.slice(1).reverse()) {
+			last = await on.send(last.stamp, step.undo);
+			redo.push(last);
+		}
+		expect(last.outline.nodes).toEqual(now.outline.nodes);
+		for (const step of redo.reverse()) last = await on.send(last.stamp, step.undo);
+		expect(last.outline.nodes).toEqual(nodes);
+		await on.saved();
+	});
+
+	it("is another once that has another name or place, and never one that is in something", async () => {
+		const { on, now } = await open(blankPlaceBytes());
+		const at = workspace(now);
+		let last = await on.send(now.stamp, making(at, [PATH]));
+		const rename = { index: rowOf(last.outline, "Workspace/Shapes"), property: "Name" };
+		await on.post("/place/property", { stamp: last.stamp, ...rename, value: "Temple" });
+		last = await on.tree();
+		last = await on.send(last.stamp, {
+			kind: "add",
+			index: rowOf(last.outline, "Workspace/Temple"),
+			className: "Folder",
+			name: "Shapes",
+		});
+		last = await on.send(last.stamp, making(at, [RINGS]));
+		expect(names(last, "Workspace/Shapes")).toEqual(["Rings 1"]);
+		expect(names(last, "Workspace/Temple")).toEqual(["Path 1", "Shapes"]);
+	});
+
+	it("leaves those of before as they are, and what is no Folder", async () => {
+		const { on, now } = await open(blankPlaceBytes());
+		const at = workspace(now);
+		let last = now;
+		for (const [className, name] of [
+			["Folder", "Shapes 1"],
+			["Model", "Shapes"],
+		])
+			last = await on.send(last.stamp, { kind: "add", index: at, className, name });
+		last = await on.send(last.stamp, making(at, [PATH]));
+		const { nodes } = last.outline;
+		expect(nodes[nodes[last.shapes?.[0] ?? -1][2]][1]).toBe("Shapes");
+		expect(names(last, "Workspace/Shapes 1")).toEqual([]);
+		expect(names(last, "Workspace").filter((name) => name.startsWith("Shapes"))).toEqual([
+			"Shapes",
+			"Shapes",
+			"Shapes 1",
+		]);
+	});
+
+	it("is what was picked for them, just as it is, new ones beside an edited one too", async () => {
+		const { on, now } = await open(blankPlaceBytes());
+		const at = workspace(now);
+		let last = await on.send(now.stamp, {
+			kind: "add",
+			index: at,
+			className: "Folder",
+			name: "Garden",
+		});
+		const garden = last.index as number;
+		last = await on.send(last.stamp, making(garden, [PATH, RINGS]));
+		expect(names(last, "Workspace/Garden")).toEqual(["Path 1", "Rings 1"]);
+		// One taken up again and one drawn beside it: it stays where it is, and that is new.
+		const before = last.outline.nodes;
+		const [old] = last.shapes as number[];
+		last = await on.send(last.stamp, making(at, [PATH, ROPE], { replaces: [old] }));
+		expect(names(last, "Workspace/Garden")).toEqual(["Path 1", "Rings 1"]);
+		expect(names(last, "Workspace/Shapes")).toEqual(["Path 1"]);
+		last = await on.send(last.stamp, last.undo);
+		expect(last.outline.nodes).toEqual(before);
+		await on.saved();
+	});
+
+	it("is a Folder in Workspace, picked by itself, and not whatever is picked", () => {
+		const outline = {
+			classes: ["Workspace", "Folder", "Model", "Part", "ReplicatedStorage"],
+			nodes: [
+				[0, "Workspace", -1, 0],
+				[1, "Garden", 0, 0],
+				[2, "Lantern", 1, 0],
+				[3, "Post", 2, 0],
+				[4, "ReplicatedStorage", -1, 0],
+				[1, "Kept", 4, 0],
+			],
+		} as unknown as Answer["outline"];
+		expect(shapesParent(outline, [1])).toBe(1);
+		for (const picked of [[], [0], [2], [3], [5], [1, 2], [99]])
+			expect(shapesParent(outline, picked)).toBeUndefined();
+	});
 });
 
 it("steps back to what it took the place of, and on to what it made", () => {

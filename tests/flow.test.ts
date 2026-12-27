@@ -304,7 +304,7 @@ describe("a recipe", () => {
 	});
 	it.each([
 		["nothing", null, /missing/],
-		["not JSON", "{", /not JSON/],
+		["not JSON", "{", /not whole/],
 		["a newer one", { v: 2, type: "path" }, /newer/],
 		["another shape", { type: "cube" }, /not one Roswaal knows/],
 		["one point", { type: "path", pts: [{ p: [0, 0, 0] }] }, /2 to 256/],

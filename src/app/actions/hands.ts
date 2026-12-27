@@ -44,6 +44,7 @@ const LEFT: Set = {
 	"sketch.ink": ["2"],
 	"sketch.highlight": ["3"],
 	"sketch.wash": ["4"],
+	"sketch.note": ["B"],
 	"sketch.flat": ["T"],
 	"sketch.square": ["Shift+E"],
 	"sketch.strength": ["Shift+T"],

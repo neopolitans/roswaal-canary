@@ -27967,6 +27967,11 @@ textarea.tb:where(:disabled) {
 	display: block;
 }
 
+.vp-dock:is([data-row="glyphs"], [data-row="lines"]) .vp-row > .vp-hand.vp-gives {
+	min-width: 0;
+}
+
+.vp-dock:is([data-row="glyphs"], [data-row="lines"]) :is(.vp-gives .vp-pick-said, .vp-chip.vp-gives > span:not(.shapes-key)),
 .vp-dock:is([data-row="glyphs"], [data-row="lines"]) :is(.vp-num-icon + .vp-num-name, .vp-dye-last) {
 	display: none;
 }

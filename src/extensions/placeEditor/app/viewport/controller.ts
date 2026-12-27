@@ -202,7 +202,7 @@ import {
 import { withSequence } from "./effects.js";
 import { type Box, boxesTogether, fitDistance } from "./fitBox.js";
 import { FRAME_RUN, FrameHistory, frameInterval, gpuTotal } from "./frameGraph.js";
-import { partUnder, rayHit, rayPick, sceneGlows } from "./geometry.js";
+import { isBehind, partUnder, rayHit, sceneGlows } from "./geometry.js";
 import { gizmoCell, Lines, lightGizmoLines } from "./gizmos.js";
 import {
 	alongAxis,
@@ -547,7 +547,8 @@ import { shaderFingerprint, WebGpuView } from "./webgpu.js";
 
 export { TOOLS, type Tool } from "./tools.js";
 
-import { GesturePinch, wheelScroll, zoomThrough } from "./tools.js";
+import { GesturePinch, MIN_DIST, wheelScroll, zoomThrough } from "./tools.js";
+import { ZoomAhead } from "./zoomAhead.js";
 import { STOPS, ZoomOn } from "./zoomOn.js";
 
 /** What the bar and Properties show, for React. */
@@ -883,6 +884,8 @@ const BASE_SPEED = 24;
 const EMPTY_MODEL: Box = { low: [-8, 0, -8], high: [8, 1, 8] };
 /** How long a touch holds still before it picks as Alt and a click do. */
 const LONG_PRESS = 500;
+/** A wheel still for this long is turned anew, in milliseconds. */
+const TURNS_ON = 350;
 /** How fast the look stick turns the camera at its rim, in the right-drag's pixels a second. */
 const LOOK_RATE = 320;
 
@@ -1416,6 +1419,8 @@ export class ViewportController {
 			this.setPlace(place);
 			return;
 		}
+		// A file of the same name in another project has sketches of its own.
+		if (this.bookIn !== this.shapesOf()) this.openBook();
 		const ahead = this.aheadOf;
 		this.host = place;
 		if (
@@ -3111,7 +3116,7 @@ export class ViewportController {
 		const d = this.rayAt(x, y, box);
 		const pivot = this.pivotGrip(x, y, box);
 		if (pivot) return { items: [pivot.index], grab: pivot.at, byPivot: true };
-		const hit = partUnder(this.place, eye, d, seen);
+		const hit = this.partAlong(eye, d, seen);
 		// A Locked part stays put, as in Studio: the press draws a box over it instead.
 		if (!hit || this.place.locked?.includes(hit.id)) return null;
 		const target = this.clickTarget(hit.id, reach);
@@ -3122,6 +3127,18 @@ export class ViewportController {
 		const items = this.transformItems(picked ? this.selection : [target]);
 		if (items.length === 0) return null;
 		return { items, grab: eye.map((v, a) => v + d[a] * hit.t), byPivot: false };
+	}
+
+	/**
+	 * The part a press along `d` is on, and where: what `partUnder` says, but
+	 * for one that Terrain stands before. Water is seen through.
+	 */
+	private partAlong(eye: number[], d: number[], seen?: number): { id: number; t: number } | null {
+		const { place } = this;
+		const hit = place && partUnder(place, eye, d, seen);
+		if (!hit || this.alone) return hit;
+		const land = (most: number) => this.terrain.land.hit(eye, d, most, true) !== null;
+		return isBehind(hit.t, d, land) ? null : hit;
 	}
 
 	/** Whether `part`, or anything holding it, is picked. */
@@ -4481,10 +4498,18 @@ export class ViewportController {
 	private sketchOut = false;
 
 	/** The place that is out is another, or is out again: what is sketched in it is read. */
+	private bookIn = "";
 	private openBook(): void {
 		const file = this.placeFile;
+		this.bookIn = this.shapesOf();
 		const book = file ? bookOf(this.placeProject, file, keptByHost, sketchTold) : null;
-		if (book === this.book) return book?.resume();
+		if (book === this.book) {
+			book?.resume();
+			// A view made since has not been given it.
+			return this.showSketch();
+		}
+		// What is drawn from now on is not the last one's.
+		this.endSketch();
 		this.bookHeard?.();
 		this.book = book;
 		this.bookHeard = book?.subscribe(() => this.showSketch()) ?? null;
@@ -5579,6 +5604,46 @@ export class ViewportController {
 	}
 
 	/**
+	 * A pinch or a wheel, along the middle of the view: it stops before what
+	 * stands there, and goes through that: see zoomAhead.ts. `begins`: another
+	 * pinch, or the wheel turned again after a pause.
+	 */
+	private zoomBy(factor: number, by: "hand" | "wheel", begins: boolean): void {
+		const { alone, cam, place } = this;
+		if (!place) return this.zoom(factor);
+		const least = alone ? 0.05 : undefined;
+		if (begins || !this.zoomsAhead) this.zoomsAhead = new ZoomAhead(cam.dist, by, least);
+		const back = this.back();
+		const eye = this.eye();
+		const met = this.metAlong(
+			eye,
+			back.map((v) => -v),
+		);
+		const goes = this.zoomsAhead.goes(factor, cam.dist, met?.t ?? null, met?.stops);
+		const near = Math.min(cam.dist, least ?? MIN_DIST);
+		// Nearer to what is looked at, or that goes on ahead: see zoomThrough.
+		const on = Math.max(0, near - (cam.dist - goes));
+		cam.dist = Math.max(near, cam.dist - goes);
+		for (let a = 0; a < 3; a++) cam.target[a] -= back[a] * on;
+	}
+	private zoomsAhead: ZoomAhead | null = null;
+
+	/** What a zoom along `d` comes to, a part, the ground or the water, and how near it stops: nearer to a small thing. Null for nothing. */
+	private metAlong(eye: number[], d: number[]): { t: number; stops: number } | null {
+		const part = this.place && rayHit(this.place, eye, d);
+		const land = this.landHit(eye, d, part?.t ?? LAND_REACH);
+		const met = land ?? part;
+		if (!met) return null;
+		const row = !land && part ? this.words.get(part.id) : undefined;
+		const size = row
+			? Math.max(...[0, 3, 6].map((a) => Math.hypot(row[a], row[a + 1], row[a + 2])))
+			: Number.POSITIVE_INFINITY;
+		const stops = Math.max(STOPS * 0.25, Math.min(STOPS, size * 0.6));
+		// What is isolated may be no larger than a hand.
+		return { t: met.t, stops: this.alone ? Math.min(stops, this.cam.dist * 0.1) : stops };
+	}
+
+	/**
 	 * Zooms by `factor` towards what is at `x`, `y` of the canvas, which stays
 	 * where it is in the picture, and stops before it: see zoomOn.ts. `begins`:
 	 * a new zoom, whose way ahead is found: to the part or the ground there,
@@ -5591,15 +5656,11 @@ export class ViewportController {
 		const back = this.back();
 		if (begins || !this.zooming) {
 			const ray = this.rayAt(x, y, box);
-			const part = rayHit(this.place, eye, ray);
-			const met = this.landHit(eye, ray, part?.t ?? LAND_REACH) ?? part;
+			const met = this.metAlong(eye, ray);
 			const ahead = -(ray[0] * back[0] + ray[1] * back[1] + ray[2] * back[2]);
 			const far = met?.t ?? this.cam.dist / Math.max(0.1, ahead);
 			const to = eye.map((v, a) => v + ray[a] * far);
-			// What is isolated may be no larger than a hand.
-			this.zooming = this.alone
-				? new ZoomOn(eye, to, met !== null, Math.min(STOPS, this.cam.dist * 0.1), 0.05)
-				: new ZoomOn(eye, to, met !== null);
+			this.zooming = new ZoomOn(eye, to, met !== null, met?.stops, this.alone ? 0.05 : undefined);
 		}
 		const { target, dist } = this.zooming.by(factor, { eye, back, dist: this.cam.dist });
 		this.cam.target = target;
@@ -7773,9 +7834,17 @@ export class ViewportController {
 	 * the view's own animation asked (still-frame TAA's average, beams), so
 	 * the frame shows what the last did.
 	 */
+	/** A frame was asked for while none was drawn but a measurement's or a screenshot's. */
+	private missed = false;
 	private redraw(still = false): void {
 		if (!still) this.stillNext = false;
-		if (this.pending || !this.view || this.suspended || this.ownFrames || this.stillShot) return;
+		if (this.pending || !this.view) return;
+		if (this.suspended || this.ownFrames || this.stillShot) {
+			// Drawn once those are done: what asked may ask no more, as a pipeline that is ready.
+			this.missed ||= !still;
+			return;
+		}
+		this.missed = false;
 		this.pending = true;
 		this.stillNext = still;
 		this.wantedAt = performance.now();
@@ -7783,6 +7852,7 @@ export class ViewportController {
 			// No view, or a profile drawing its own frames (waitedFrames), or a screenshot its: not drawn.
 			if (!this.view || this.ownFrames || this.stillShot) {
 				this.pending = false;
+				this.missed ||= !this.stillNext;
 				return;
 			}
 			// The sticks and keys, stepped for this frame: see flyStep.
@@ -8060,6 +8130,8 @@ export class ViewportController {
 			}
 		} finally {
 			this.ownFrames = false;
+			// Between a profile's frames none is drawn: it draws the view as it was at its end.
+			if (this.missed && !this.state.profiling) this.redraw();
 		}
 		return times;
 	}
@@ -10291,6 +10363,8 @@ export class ViewportController {
 		// A drag of the camera by a mouse's button or a pen: what it does is by the keys as it goes on.
 		let keyed: KeyedDrag | null = null;
 		const taps = new PenTaps();
+		/** The next step of two fingers is the first of a pinch. */
+		let pinches = true;
 		// Where a left-drag's box started, and whether it adds to what is picked.
 		let start: { x: number; y: number; adding: boolean } | null = null;
 		// Every pressed pointer's samples, which move the camera once a frame: see resample.ts.
@@ -10357,7 +10431,12 @@ export class ViewportController {
 			const box = el.getBoundingClientRect();
 			// The pixel of what is drawn: the canvas's, or a video's frame's.
 			const at = viewPixel(x - box.left, y - box.top, box, el, this.recSize);
-			return at ? this.pickId(at[0], at[1]) : Promise.resolve(-1);
+			if (!at) return Promise.resolve(-1);
+			// By the camera as it is now, which may have moved by the answer.
+			const [eye, d] = [this.eye(), this.rayAt(x - box.left, y - box.top, box)];
+			return this.pickId(at[0], at[1]).then((id) =>
+				id < 0 || this.partAlong(eye, d, id) ? id : -1,
+			);
 		};
 		// The mouse over the view outlines, faintly, what a click there would pick:
 		// a ray against the parts' own shapes, once a frame while it moves.
@@ -10451,7 +10530,8 @@ export class ViewportController {
 				const [a, b] = steps;
 				const was = Math.hypot(a.from.x - b.from.x, a.from.y - b.from.y);
 				const now = Math.hypot(a.to.x - b.to.x, a.to.y - b.to.y);
-				if (was > 0 && now > 0) this.zoom(was / now);
+				if (was > 0 && now > 0) this.zoomBy(was / now, "hand", pinches);
+				pinches = false;
 				this.pan(
 					(a.to.x - a.from.x + b.to.x - b.from.x) / 2,
 					(a.to.y - a.from.y + b.to.y - b.from.y) / 2,
@@ -10529,7 +10609,7 @@ export class ViewportController {
 				const box = el.getBoundingClientRect();
 				const [x, y] = [aim.x - box.left, aim.y - box.top];
 				aimed = this.onPicture(x, y, box)
-					? rayPick(this.place, this.eye(), this.rayAt(x, y, box))
+					? (this.partAlong(this.eye(), this.rayAt(x, y, box))?.id ?? -1)
 					: -1;
 				aimedIn = this.numbering;
 				hoverAimed();
@@ -10553,7 +10633,7 @@ export class ViewportController {
 				return;
 			const box = el.getBoundingClientRect();
 			const ray = this.rayAt(e.clientX - box.left, e.clientY - box.top, box);
-			const hit = rayHit(this.place, this.eye(), ray);
+			const hit = this.partAlong(this.eye(), ray);
 			const row = hit ? this.shapeOver(hit.id) : -1;
 			if (row >= 0) this.editShapes({ stamp: this.place.stamp, items: [row] });
 		});
@@ -10665,6 +10745,7 @@ export class ViewportController {
 					? "orbit"
 					: dragMode(held(e, button), this.state.tool, this.state.boxSelect);
 			mode = does();
+			pinches = true;
 			// A handle pressed drags it; a part pressed, with editing on, drags rather
 			// than drawing a box, whatever the tool, as in Studio. A finger drags only
 			// what is picked, and orbits (or with Box, draws a box) over the rest, as
@@ -10872,6 +10953,8 @@ export class ViewportController {
 		// read again after a pause.
 		let scrollAt = Number.NEGATIVE_INFINITY;
 		let scrollPans = false;
+		/** The last of them zoomed. */
+		let turned = false;
 		// Automatic, on a machine whose wheel zooms: a trackpad's fingers still orbit.
 		let senses = false;
 		const trackpad = new TrackpadSense();
@@ -10887,13 +10970,15 @@ export class ViewportController {
 			e.preventDefault();
 			if (pointers.size > 0) pinch.end();
 			else pinch.start((e as SafariGesture).scale);
+			pinches = true;
 		});
 		el.addEventListener("gesturechange", (e) => {
 			e.preventDefault();
 			if (pointers.size > 0) return;
 			const factor = pinch.change((e as SafariGesture).scale);
 			if (factor === 1) return;
-			this.zoom(factor);
+			this.zoomBy(factor, "hand", pinches);
+			pinches = false;
 			this.redraw();
 		});
 		el.addEventListener("gestureend", (e) => {
@@ -10912,6 +10997,7 @@ export class ViewportController {
 					senses = prefs.wheel === "auto" && !scrollPans;
 					flips = { flipX: prefs.flipOrbitX, flipY: prefs.flipOrbitY };
 				}
+				const again = e.timeStamp - scrollAt > TURNS_ON;
 				scrollAt = e.timeStamp;
 				const fingers = trackpad.read(e) && senses;
 				const way = { ...flips, mac, fingers };
@@ -10924,9 +11010,11 @@ export class ViewportController {
 						this.setSpeed(this.state.speed * (scroll.d > 0 ? 1 / SPEED_NOTCH : SPEED_NOTCH));
 					return;
 				}
-				if (scroll.kind === "zoom") this.zoom(scroll.factor);
+				if (scroll.kind === "zoom")
+					this.zoomBy(scroll.factor, scroll.pinch ? "hand" : "wheel", again || !turned);
 				else if (scroll.kind === "pan") this.pan(scroll.dx, scroll.dy);
 				else this.orbit(scroll.dx, scroll.dy);
+				turned = scroll.kind === "zoom";
 				this.redraw();
 			},
 			{ passive: false },

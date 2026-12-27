@@ -1215,6 +1215,20 @@ export function terrainBox(
 	return box;
 }
 
+const boxKept = new WeakMap<PlaceScene, { min: number[]; max: number[] } | null>();
+
+/** sceneBox, worked out once for a scene a view was given: asked on every frame the camera's lighting follows it. */
+export function keptSceneBox(scene: PlaceScene): { min: number[]; max: number[] } | null {
+	let box = boxKept.get(scene);
+	if (box === undefined) boxKept.set(scene, (box = sceneBox(scene)));
+	return box;
+}
+
+/** `scene`'s rows were written where they are. */
+export function forgetSceneBox(scene: PlaceScene): void {
+	boxKept.delete(scene);
+}
+
 export function sceneBox(scene: PlaceScene): { min: number[]; max: number[] } | null {
 	const min = [Infinity, Infinity, Infinity];
 	const max = [-Infinity, -Infinity, -Infinity];

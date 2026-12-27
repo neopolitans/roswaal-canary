@@ -153,6 +153,16 @@ describe("leaving Sculpt", () => {
 		expect(log).toEqual(["place undo", "place redo"]);
 	});
 
+	it("asks before it goes on into what was done in Build", () => {
+		place = { undo: { at: 0, label: "Move Lamp" }, redo: null };
+		session.act((s) => s.add(line(0)));
+		session.step("undo");
+		expect(sculpture.shapes).toHaveLength(0);
+		session.step("undo");
+		expect(log).toEqual([]);
+		expect(session.getState().said).toBe("That's all here. Undo again for Move Lamp");
+	});
+
 	it("leaves the place's step alone that is one of its own", async () => {
 		session.act((s) => s.add(line(0)));
 		await session.leave();

@@ -15,7 +15,7 @@
  */
 
 import { IS_STATIC_HOST } from "../../../../app/pages.js";
-import { stepped, steppedAt } from "../../../../app/stepOrder.js";
+import { insteadOf, stepped, steppedAt } from "../../../../app/stepOrder.js";
 import {
 	drawnOn,
 	type LayerSet,
@@ -140,8 +140,8 @@ export class SketchBook {
 				const { sketch, last } = this;
 				this.last = step(last);
 				this.sketch = sketch === last.sketch ? this.last.sketch : under(sketch);
-				this.undos = this.undos.map(step);
-				this.redos = this.redos.map(step);
+				this.undos = this.undos.map((was) => insteadOf(was, step(was)));
+				this.redos = this.redos.map((was) => insteadOf(was, step(was)));
 			}
 		} catch {
 			this.problem = "The sketches here could not be read. What you draw is not kept.";

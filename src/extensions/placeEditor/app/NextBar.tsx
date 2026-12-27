@@ -34,14 +34,14 @@ import { Moves } from "../../../app/motionHooks.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
 import { requestTreeAction } from "../../../app/placeActions.js";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
-import { roomChanged } from "../../../app/room.js";
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { touchScreen } from "../touch.js";
-import { type Corner, over, SnapChip, useAway, useTold } from "./BarChips.jsx";
+import { type Corner, over, SnapChip, useAway } from "./BarChips.jsx";
 import { useBarRoom } from "./barRoom.js";
 import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
 import { ModeTabs } from "./ModeTabs.jsx";
 import { placeOffers } from "./placeOffers.js";
+import type { Tool } from "./rooms/Tool.jsx";
 import { AtHand } from "./shapes/AtHand.jsx";
 import { PHONE } from "./shapes/alone.jsx";
 import { ModeFormOf, ROOMY, ROOMY_FOR_A_FINGER, WIDE } from "./shapes/modeForm.js";
@@ -54,6 +54,7 @@ import {
 	SculptTools,
 	SculptView,
 	sculptMore,
+	sculptViewTools,
 } from "./shapes/SculptBar.jsx";
 import {
 	SketchOver,
@@ -64,20 +65,19 @@ import {
 	SketchTools,
 	SketchView,
 	sketchMore,
+	sketchViewTools,
 } from "./sketches/SketchBar.jsx";
 import { TileDock } from "./TileDock.jsx";
+import { ViewBall } from "./ViewBall.jsx";
 import {
 	AssetCard,
-	GIZMO,
 	RenderBadge,
 	SnapFields,
-	SpeedField,
 	Tile,
 	useKeyboardOver,
 	useViewport,
 } from "./Viewport.jsx";
 import type { ViewportController, ViewportState } from "./viewport/controller.js";
-import type { RenderSettings } from "./viewport/view.js";
 import {
 	type ActionView,
 	barGroups,
@@ -315,6 +315,8 @@ interface ModeChrome {
 	/** Says at the hand what the rest shows. */
 	told: ReactNode;
 	view: ReactNode;
+	/** What it has of the view that is pressed all day, under the ball. */
+	viewTools: () => readonly Tool[];
 	over: ReactNode;
 }
 
@@ -339,6 +341,7 @@ export function modeChrome(
 			session: sketching,
 			more: () => sketchMore(sketching),
 			view: <SketchView session={sketching} />,
+			viewTools: () => sketchViewTools(sketching),
 			over: <SketchOver session={sketching} />,
 		};
 	if (!shaping) return null;
@@ -353,6 +356,7 @@ export function modeChrome(
 		session: shaping,
 		more: () => sculptMore(shaping),
 		view: <SculptView session={shaping} controller={controller} />,
+		viewTools: () => sculptViewTools(shaping),
 		over: <SculptOver session={shaping} controller={controller} />,
 	};
 }
@@ -433,18 +437,27 @@ export function NextViewportBar({
 	);
 	const rowShown = pick !== null || toolOut || small || (state.tool === "select" && finger);
 
+	// Fingers move and zoom a view by themselves, and the bar has Focus and Fit All for them.
+	const framed = !coarse;
+	const ball = (
+		<ViewBall
+			key="ball"
+			controller={controller}
+			speed={state.speed}
+			render={state.render}
+			finger={coarse}
+			bare={!framed}
+			mode={mode}
+			more={mode?.view}
+		/>
+	);
 	// Tiling's numbers have the bar's place until it is made or cancelled.
 	if (state.tiling)
 		return (
 			<>
 				{tabs}
 				<TileDock controller={controller} session={state.tiling} />
-				<ViewChip
-					controller={controller}
-					speed={state.speed}
-					render={state.render}
-					finger={coarse}
-				/>
+				{ball}
 			</>
 		);
 
@@ -498,7 +511,7 @@ export function NextViewportBar({
 					role="toolbar"
 					aria-label="Tools"
 				>
-					{barGroups(small, tabs !== null).map((group, i) => (
+					{barGroups(small, tabs !== null, framed).map((group, i) => (
 						<span
 							key={group[0]}
 							className="vp-group"
@@ -556,7 +569,7 @@ export function NextViewportBar({
 						{
 							entries: [
 								...(mode?.more() ?? []),
-								...moreActions(tabs !== null || mode !== null)
+								...moreActions(tabs !== null || mode !== null, framed)
 									.filter((id) => !mode || id !== "insert")
 									.map((id) => {
 										const { label, icon, title, on, disabled } = viewAction(id, view);
@@ -578,42 +591,9 @@ export function NextViewportBar({
 					]}
 				/>
 			)}
-			<ViewChip
-				controller={controller}
-				speed={state.speed}
-				render={state.render}
-				finger={coarse}
-				more={mode?.view}
-			/>
+			{ball}
 		</ModeFormOf.Provider>
 	);
-}
-
-/** What stays on screen while the View card is shut: each kept in this browser, off until asked for. */
-const KEEP = {
-	readout: "roswaal.view.readout",
-	axes: "roswaal.view.axes",
-	/** Up and Down along the camera's own up, and not the world's. */
-	rise: "roswaal.view.rise",
-} as const;
-
-function useKept(which: keyof typeof KEEP): [boolean, (on: boolean) => void] {
-	const [on, setOn] = useState(() => {
-		try {
-			return localStorage.getItem(KEEP[which]) === "on";
-		} catch {
-			return false;
-		}
-	});
-	const keep = (next: boolean) => {
-		setOn(next);
-		try {
-			localStorage.setItem(KEEP[which], next ? "on" : "off");
-		} catch {
-			// Storage that refuses: it lasts as long as the page.
-		}
-	};
-	return [on, keep];
 }
 
 /**
@@ -706,138 +686,4 @@ export function CaptureTile({
 		</span>
 	);
 	return slot ? createPortal(shown, slot) : shown;
-}
-
-/**
- * The camera's axes, readout and speed, at the view's top right and off the
- * touch sticks: one button that opens them all, with a mouse as for a finger.
- * The axes and the readout can each stay on screen while it is shut, with
- * nothing behind them.
- *
- * The readout stays mounted while it is shut: the controller writes to it.
- */
-export function ViewChip({
-	controller,
-	speed,
-	render,
-	finger,
-	more,
-	onOpen,
-}: {
-	controller: ViewportController;
-	speed: number;
-	render: RenderSettings;
-	finger: boolean;
-	/** What the mode it is in has of the view. */
-	more?: ReactNode;
-	onOpen?: (open: boolean) => void;
-}) {
-	const [open, setOpen] = useState(false);
-	const [readout, keepReadout] = useKept("readout");
-	const [axes, keepAxes] = useKept("axes");
-	const [byCamera, keepByCamera] = useKept("rise");
-	useEffect(() => controller.setRiseBy(byCamera ? "camera" : "vertical"), [controller, byCamera]);
-	// Its card is another size: what is about it is asked for its place again.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: each of them is a card more or less.
-	useLayoutEffect(roomChanged, [open, readout, axes]);
-	const wrap = useRef<HTMLDivElement>(null);
-	const gizmo = useRef<HTMLDivElement>(null);
-	const rotation = useRef<HTMLSpanElement>(null);
-	const position = useRef<HTMLSpanElement>(null);
-	const rate = useRef<HTMLSpanElement>(null);
-	useAway(open, wrap, () => setOpen(false));
-	useTold(open, onOpen);
-	useEffect(() => {
-		if (!gizmo.current || !rotation.current || !rate.current) return;
-		return controller.mountCorner({
-			gizmo: gizmo.current,
-			rotation: rotation.current,
-			position: position.current ?? undefined,
-			rate: rate.current,
-		});
-	}, [controller]);
-	return (
-		<div
-			className={cx(
-				"vp-view",
-				finger && "vp-view--finger",
-				open && "open",
-				readout && "keep-readout",
-				axes && "keep-axes",
-			)}
-			ref={wrap}
-		>
-			<button
-				type="button"
-				className={cx("vp-chip vp-view-button", open && "on")}
-				title="View: axes, position and camera speed"
-				aria-label="View"
-				aria-expanded={open}
-				onClick={() => setOpen((was) => !was)}
-			>
-				<Icon name="vpAxes" size={finger ? 24 : 20} />
-			</button>
-			<div className="vp-view-card">
-				<div className="vp-gizmo" ref={gizmo}>
-					<svg
-						width={GIZMO}
-						height={GIZMO}
-						viewBox={`${-GIZMO / 2} ${-GIZMO / 2} ${GIZMO} ${GIZMO}`}
-						aria-label="View axes: click an end to look along it, drag to orbit"
-					/>
-				</div>
-				<span
-					className="vp-view-rate"
-					ref={rate}
-					title="Frames a second while the view moves, and what draws it. Nothing is drawn while nothing changes."
-				/>
-				<div className="vp-view-more">
-					<span ref={rotation} title="The camera's rotation, X, Y, Z, in degrees" />
-					<span ref={position} title="Where the camera is, X, Y, Z, in studs" />
-					{byCamera && <span>Up: Camera</span>}
-					<RenderBadge render={render} />
-				</div>
-				<div className="vp-view-controls">
-					<SpeedField speed={speed} controller={controller} />
-					<div
-						className="vp-view-set"
-						role="group"
-						aria-label="Up and Down"
-						title="Straight up and down, or along the camera's own up"
-					>
-						<span>{finger ? "Up and Down" : "Up and Down (E, Q)"}</span>
-						<div className="vp-two">
-							{(
-								[
-									["Vertical", false],
-									["Camera", true],
-								] as const
-							).map(([label, camera]) => (
-								<button
-									key={label}
-									type="button"
-									aria-pressed={byCamera === camera}
-									onClick={() => keepByCamera(camera)}
-								>
-									{label}
-								</button>
-							))}
-						</div>
-					</div>
-					{(
-						[
-							["Keep axes on screen", axes, keepAxes],
-							["Keep readout on screen", readout, keepReadout],
-						] as const
-					).map(([label, on, keep]) => (
-						<label key={label} className="vp-snap">
-							<input type="checkbox" checked={on} onChange={(e) => keep(e.target.checked)} />
-							<span>{label}</span>
-						</label>
-					))}
-				</div>
-				{more}
-			</div>
-		</div>
-	);
 }

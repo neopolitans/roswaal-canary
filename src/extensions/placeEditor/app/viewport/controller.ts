@@ -5771,6 +5771,21 @@ export class ViewportController {
 	}
 	private zooming: ZoomOn | null = null;
 
+	/** A button of the view's own is dragged, from its press to its end. */
+	steering(on: boolean): void {
+		this.hold(on);
+	}
+	/** So far along with the hand, as with Shift and a drag in the view. */
+	steerBy(dx: number, dy: number): void {
+		this.pan(dx, dy);
+		this.redraw();
+	}
+	/** So many times as far off, along the middle of the view: `begins` with each drag. */
+	steerNearer(factor: number, begins: boolean): void {
+		this.zoomBy(factor, "hand", begins);
+		this.redraw();
+	}
+
 	private pan(dx: number, dy: number): void {
 		const { yaw, pitch, dist } = this.cam;
 		const s = (dist * 0.0016 * 1.6) / Math.min(2, devicePixelRatio || 1);

@@ -17,6 +17,7 @@ import { usePops } from "../../../../app/motionHooks.jsx";
 import { gradientCss } from "../../../../app/sequenceMath.js";
 import type { ColourStop } from "../../../../core/flow/recipe.js";
 import { type Corner, over, SnapChip } from "../BarChips.jsx";
+import type { Tool } from "../rooms/Tool.jsx";
 import { AFTER_USE, type AfterUse } from "../sketches/used.js";
 import { SnapFields, Tile, useViewport } from "../Viewport.jsx";
 import type { ViewportController } from "../viewport/controller.js";
@@ -866,6 +867,32 @@ export function SculptView({ session, controller }: Of & { controller: ViewportC
 			]}
 		/>
 	);
+}
+
+/** The grid, and square on to it: under the view's ball. */
+export function sculptViewTools(session: ShapesSession): Tool[] {
+	const { grid, tool } = session.getState();
+	return [
+		{
+			id: "grid",
+			icon: "landsGrid",
+			label: "Grid",
+			title: grid ? "Put the grid away" : "Draw on a flat you can turn and move",
+			keys: keyFor("grid"),
+			on: grid !== null,
+			run: () => session.grid.set(!grid),
+		},
+		{
+			id: "square",
+			icon: "straighten",
+			label: "Square on",
+			title: grid?.square ? "Back to where you were" : "Look square at the grid",
+			keys: actionKey(SCULPT.square),
+			on: grid?.square ?? false,
+			disabled: tool !== "draw",
+			run: () => session.squareGrid(),
+		},
+	];
 }
 
 const TABS = [

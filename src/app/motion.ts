@@ -69,7 +69,7 @@ export const SURFACES = [
 	".vp-dock--next > .vp-bar",
 	".vp-dock--next > .vp-row > *",
 	".vp-dock--next > .vp-said > *",
-	".vp-view > .vp-chip",
+	".vp-view--ball > .vp-gizmo",
 	".vp-flat > .vp-chip",
 	".vp-isolate-row > *",
 	".mode-panel",

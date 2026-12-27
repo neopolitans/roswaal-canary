@@ -1,0 +1,138 @@
+/* The place editor's own, round the scene: the view's ball and what is under
+   it (ViewBall.tsx). Where each stands is worked out in barRoom.ts. */
+
+/* -- a tool as a glyph alone, wherever it stands: rooms/Tool.tsx -- */
+.vp-view-box {
+	--tile: 40px;
+}
+
+.vp-view-box .vp-side-tile {
+	position: relative;
+	display: grid;
+	place-items: center;
+	box-sizing: border-box;
+	width: 40px;
+	height: var(--tile);
+	padding: 0;
+	font: inherit;
+	color: var(--fg);
+	background: none;
+	border: 0;
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+	touch-action: manipulation;
+}
+
+.vp-view-box .vp-side-tile:disabled {
+	opacity: 0.38;
+	cursor: default;
+}
+
+.vp-view-box .vp-side-tile:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+}
+
+@media (hover: hover) {
+	.vp-view-box .vp-side-tile:hover:not(:disabled) {
+		background: var(--bg-hover);
+	}
+}
+
+.vp-view-box .vp-side-tile.on {
+	background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+/* It is dragged, and no page scrolls by it. */
+.vp-view-box .vp-side-drag {
+	cursor: move;
+	touch-action: none;
+}
+
+.vp-view-box .vp-side-drag--zoom {
+	cursor: zoom-in;
+}
+
+/* -- the ball -- */
+.vp-view--ball {
+	--ball: 92px;
+	display: grid;
+	justify-items: center;
+	gap: 6px;
+	width: max-content;
+	pointer-events: none;
+}
+
+.vp-view--ball > .vp-gizmo {
+	width: var(--ball);
+	height: var(--ball);
+	background: rgb(16 18 22 / 0.38);
+	border-radius: 50%;
+}
+
+.vp-view--ball > .vp-gizmo > svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+.vp-view-box {
+	display: grid;
+	grid-template-columns: repeat(2, 40px);
+	padding: 4px;
+	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+	pointer-events: auto;
+}
+
+/* The rest of the view's, which is seldom wanted: a line of its own under an even number. */
+.vp-view-box > .vp-side-tile.vp-view-button {
+	width: auto;
+	height: auto;
+	min-height: 24px;
+	color: var(--fg-muted);
+	background: none;
+	border: 0;
+	box-shadow: none;
+}
+
+.vp-view-box > .vp-side-tile.vp-view-button--wide {
+	grid-column: 1 / -1;
+}
+
+.vp-view-box > .vp-side-tile.vp-view-button.on {
+	color: var(--fg);
+	background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.vp-view--bare {
+	--ball: 72px;
+}
+
+.vp-view--bare > .vp-view-box {
+	grid-template-columns: 1fr;
+	width: 52px;
+	padding: 0;
+}
+
+.vp-view--bare > .vp-view-box > .vp-side-tile.vp-view-button {
+	min-height: 32px;
+}
+
+/* Beside it: over nothing that is used with it. */
+.vp-view--ball > .vp-view-card {
+	top: 0;
+	right: calc(100% + 10px);
+}
+
+@media (max-height: 799px) {
+	.vp-view--ball:not(.vp-view--bare) {
+		--ball: 78px;
+	}
+}
+
+.vp-view--ball.open > .vp-view-card {
+	background: var(--bg-panel);
+}

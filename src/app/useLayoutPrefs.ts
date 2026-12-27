@@ -8,7 +8,7 @@
  */
 
 import type React from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
 	COMPACT_QUERY,
@@ -26,6 +26,14 @@ import {
 	showTab,
 	toggleDock,
 } from "./panels.js";
+import {
+	columnBack,
+	columnEmpty,
+	DRAW_MODES,
+	type DrawMode,
+	layoutIn,
+	withLayout,
+} from "./panelsAside.js";
 import { usePreferenceSync } from "./preferenceSync.js";
 import { type Preferences, readPreferences, writePreferences } from "./preferences.js";
 import { applyChrome, applyTheme, CHROME_PREFERENCES, findTheme } from "./theme.js";
@@ -48,7 +56,25 @@ export interface LayoutPrefs {
 	 * unless `persist` is false for a stream, which `onDockResizeEnd` writes.
 	 */
 	onLayout: (change: (layout: Layout) => Layout, persist?: boolean) => void;
+	/** The same to Build's own arrangement, whatever mode the 3D view is in. */
+	onBuildLayout: (change: (layout: Layout) => Layout) => void;
+	/**
+	 * The mode the 3D view is drawn in, set as the editor is drawn: every
+	 * change here is to that mode's arrangement (`panelsAside.ts`).
+	 */
+	drawing: React.RefObject<DrawMode | null>;
 }
+
+/** `prefs` with the arrangement in use changed. */
+const changed = (
+	prefs: Preferences,
+	mode: DrawMode | null,
+	change: (layout: Layout) => Layout,
+): Preferences => {
+	const was = layoutIn(prefs, mode);
+	const next = change(was);
+	return next === was ? prefs : withLayout(prefs, mode, next);
+};
 
 export function useLayoutPrefs(): LayoutPrefs {
 	/**
@@ -60,6 +86,7 @@ export function useLayoutPrefs(): LayoutPrefs {
 	 * this is the copy that keeps it applied as it changes.
 	 */
 	const [prefs, setPrefs] = useState<Preferences>(readPreferences);
+	const drawing = useRef<DrawMode | null>(null);
 
 	/**
 	 * The window got smaller, so the docks give way.
@@ -77,21 +104,19 @@ export function useLayoutPrefs(): LayoutPrefs {
 	 */
 	useEffect(() => {
 		const onResize = () =>
-			setPrefs((current) =>
+			setPrefs((current) => {
 				// A phone draws the docks as drawers, so there is nothing to make
 				// room for -- and clamping would shrink the sizes kept for a
 				// wider window down to what fits beside a 320px graph. Its
 				// windows still come back on screen.
-				window.matchMedia(COMPACT_QUERY).matches
-					? {
-							...current,
-							layout: clampFrames(current.layout, window.innerWidth, window.innerHeight),
-						}
-					: {
-							...current,
-							layout: clampLayout(current.layout, window.innerWidth, window.innerHeight),
-						},
-			);
+				const clamp = window.matchMedia(COMPACT_QUERY).matches ? clampFrames : clampLayout;
+				const inside = (layout: Layout) => clamp(layout, window.innerWidth, window.innerHeight);
+				const next = { ...current, layout: inside(current.layout) };
+				return DRAW_MODES.filter((mode) => next.drawingLayouts[mode]).reduce(
+					(all, mode) => changed(all, mode, inside),
+					next,
+				);
+			});
 		onResize();
 		window.addEventListener("resize", onResize);
 		return () => window.removeEventListener("resize", onResize);
@@ -106,10 +131,11 @@ export function useLayoutPrefs(): LayoutPrefs {
 	 * value that is about to be replaced.
 	 */
 	const onDockResize = useCallback((side: DockSide, size: number) => {
-		setPrefs((current) => ({
-			...current,
-			layout: resizeDock(current.layout, side, size, window.innerWidth, window.innerHeight),
-		}));
+		setPrefs((current) =>
+			changed(current, drawing.current, (layout) =>
+				resizeDock(layout, side, size, window.innerWidth, window.innerHeight),
+			),
+		);
 	}, []);
 
 	/** The drag finished, so the size somebody chose is worth keeping. */
@@ -127,7 +153,9 @@ export function useLayoutPrefs(): LayoutPrefs {
 	 * `writePreferences` serialises the whole blob synchronously.
 	 */
 	const onFramePanel = useCallback((panel: PanelId, frame: PanelFrame) => {
-		setPrefs((current) => ({ ...current, layout: framePanel(current.layout, panel, frame) }));
+		setPrefs((current) =>
+			changed(current, drawing.current, (layout) => framePanel(layout, panel, frame)),
+		);
 	}, []);
 
 	/** The window was let go, so where it is now is worth keeping. */
@@ -141,7 +169,7 @@ export function useLayoutPrefs(): LayoutPrefs {
 	/** One decision, so it is written at once. */
 	const onFloatPanel = useCallback((panel: PanelId, floating: boolean) => {
 		setPrefs((current) => {
-			const next = { ...current, layout: floatPanel(current.layout, panel, floating) };
+			const next = changed(current, drawing.current, (l) => floatPanel(l, panel, floating));
 			writePreferences(next);
 			return next;
 		});
@@ -150,7 +178,7 @@ export function useLayoutPrefs(): LayoutPrefs {
 	/** A panel dropped into another dock. One decision, so it is written at once. */
 	const onMovePanel = useCallback((panel: PanelId, side: DockSide) => {
 		setPrefs((current) => {
-			const next = { ...current, layout: movePanel(current.layout, panel, side) };
+			const next = changed(current, drawing.current, (l) => movePanel(l, panel, side));
 			writePreferences(next);
 			return next;
 		});
@@ -158,8 +186,15 @@ export function useLayoutPrefs(): LayoutPrefs {
 
 	const onLayout = useCallback((change: (layout: Layout) => Layout, persist = true) => {
 		setPrefs((current) => {
-			const next = { ...current, layout: change(current.layout) };
+			const next = changed(current, drawing.current, change);
 			if (persist) writePreferences(next);
+			return next;
+		});
+	}, []);
+	const onBuildLayout = useCallback((change: (layout: Layout) => Layout) => {
+		setPrefs((current) => {
+			const next = changed(current, null, change);
+			writePreferences(next);
 			return next;
 		});
 	}, []);
@@ -167,7 +202,10 @@ export function useLayoutPrefs(): LayoutPrefs {
 	/** Collapsing is one decision rather than a stream, so it is written at once. */
 	const onDockToggle = useCallback((side: DockSide) => {
 		setPrefs((current) => {
-			const next = { ...current, layout: toggleDock(current.layout, side) };
+			const { current: mode } = drawing;
+			const next = changed(current, mode, (l) =>
+				mode && columnEmpty(l, side) ? columnBack(current, mode, side) : toggleDock(l, side),
+			);
 			writePreferences(next);
 			return next;
 		});
@@ -198,16 +236,17 @@ export function useLayoutPrefs(): LayoutPrefs {
 	 */
 	const revealPanel = useCallback((id: PanelId) => {
 		setPrefs((current) => {
-			const panel = current.layout.panels[id];
-			let layout = current.layout;
+			const was = layoutIn(current, drawing.current);
+			const panel = was.panels[id];
+			let layout = was;
 			if (!panel.open) layout = reopenPanel(layout, id);
 			// A tab in a card is shown by showing its tab.
 			const head = layout.panels[id].tabOf;
 			if (head !== undefined && layout.panels[head].active !== id) layout = showTab(layout, id);
 			if (!panel.floating && !layout.docks[panel.dock].open)
 				layout = toggleDock(layout, panel.dock);
-			if (layout === current.layout) return current;
-			const next = { ...current, layout };
+			if (layout === was) return current;
+			const next = withLayout(current, drawing.current, layout);
 			writePreferences(next);
 			return next;
 		});
@@ -226,5 +265,7 @@ export function useLayoutPrefs(): LayoutPrefs {
 		onFramePanelEnd,
 		onMovePanel,
 		onLayout,
+		onBuildLayout,
+		drawing,
 	};
 }

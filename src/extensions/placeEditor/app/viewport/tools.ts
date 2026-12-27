@@ -35,27 +35,26 @@ export function picks(tool: Tool | null): boolean {
 
 export type DragMode = "orbit" | "look" | "pan" | "zoom" | "box" | "none";
 
+export interface ViewPress {
+	button: number;
+	pointerType: string;
+	shiftKey: boolean;
+	altKey: boolean;
+	ctrlKey?: boolean;
+	metaKey?: boolean;
+}
+
 /**
- * What a press drags. A mouse's left-drag draws a box, or orbits with Alt,
+ * What a press drags. Ctrl or Cmd zooms, for a hand with no wheel, whatever
+ * else is held. A mouse's left-drag draws a box, or orbits with Alt,
  * and pans with Alt and Shift, for a trackpad whose two-finger press Windows
- * often takes for a left one; with no tool it does nothing but Alt's. Right-drag looks, as
- * does a drag with a pen's button held; middle-drag or Shift and a right-drag pans; Ctrl or Alt and a right-drag
- * zooms, for a hand with no wheel; and a finger orbits, or pans with Shift.
- * With `boxSelect` (the bar's Box, for a finger) a finger draws a box
- * instead, where a tool picks.
+ * often takes for a left one; with no tool it draws none. Right-drag looks, as
+ * does a drag with a pen's button held; middle-drag or Shift and a right-drag
+ * pans, and Alt and one zooms too; and a finger or a pen orbits, or pans with
+ * Shift. With `boxSelect` (the bar's Box, for a finger) those draw a box
+ * instead, where a tool picks: a pen not with Alt, which turns the view.
  */
-export function dragMode(
-	press: {
-		button: number;
-		pointerType: string;
-		shiftKey: boolean;
-		altKey: boolean;
-		ctrlKey?: boolean;
-		metaKey?: boolean;
-	},
-	tool: Tool | null,
-	boxSelect = false,
-): DragMode {
+export function dragMode(press: ViewPress, tool: Tool | null, boxSelect = false): DragMode {
 	if (press.button === 1) return "pan";
 	if (press.button === 2) {
 		const { ctrlKey = false, metaKey = false, shiftKey, altKey } = press;
@@ -63,8 +62,11 @@ export function dragMode(
 		if (does !== "turn") return does === "move" ? "pan" : "zoom";
 		return "look";
 	}
+	const touch = press.pointerType === "touch";
+	if (!touch && (press.ctrlKey || press.metaKey)) return "zoom";
 	if (press.pointerType !== "mouse") {
 		if (press.shiftKey) return "pan";
+		if (press.altKey && !touch) return "orbit";
 		return boxSelect && picks(tool) ? "box" : "orbit";
 	}
 	if (press.altKey) return press.shiftKey ? "pan" : "orbit";

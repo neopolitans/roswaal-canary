@@ -108,10 +108,10 @@ const said = (list: readonly Gesture[], mods: Mod[] = [], most = 6) => {
 describe("what the 3D view says", () => {
 	it("tells a pen how to move the view, first of all", () => {
 		expect(said(viewGestures(view, ask({ hand: "pen" })), [], 5)).toEqual([
+			"ctrl+drag: Zoom",
 			"shift+drag: Move the view",
 			"drag: Orbit",
 			"rightDrag: Look around",
-			"ctrl+ +drag: Zoom",
 			"W+A+S+D: Fly",
 		]);
 		const press = { pointerType: "pen", shiftKey: true, altKey: false };
@@ -123,8 +123,15 @@ describe("what the 3D view says", () => {
 			"rightDrag: Look around",
 			"middleDrag: Move the view",
 			"alt+drag: Orbit",
-			"W+A+S+D: Fly",
+			"ctrl+drag: Zoom",
 		]);
+	});
+
+	it("says Ctrl zooms and Shift draws the box that adds", () => {
+		const held = (mod: Mod) => said(viewGestures(view, ask({ mods: [mod] })), [mod]);
+		expect(held("ctrl")).toContain("drag: Zoom");
+		expect(held("ctrl").join()).not.toContain("box");
+		expect(held("shift")).toContain("drag: Add with a box");
 	});
 
 	it("says what a held modifier changes, then what one more would", () => {

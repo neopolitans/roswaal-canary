@@ -233,6 +233,7 @@ import {
 } from "./insertSpot.js";
 import { framing, type GridChoice, gridUnder, Isolation } from "./isolate.js";
 import { drawSizes } from "./isolateSizes.js";
+import { KeyedDrag } from "./keyedDrag.js";
 import {
 	boxTargets,
 	outermostModel,
@@ -4152,7 +4153,7 @@ export class ViewportController {
 		if (mode === "sketch") this.startSketch();
 	}
 
-	/** The keys of the mode it is in are said while a hand rests, and not only as one is held: see ShowKeys.tsx. */
+	/** The keys of the mode it is in, Build as well, are said while a hand rests, and not only as one is held: see ShowKeys.tsx. */
 	saysKeys(on: boolean): void {
 		if (on === this.keysSaid) return;
 		this.keysSaid = on;
@@ -10198,9 +10199,8 @@ export class ViewportController {
 		const holding = new Set<number>();
 		let moved = 0;
 		let mode: DragMode = "orbit";
-		// The right button's drag, or a pen's: what it does is by the keys as it goes on. Where it was
-		// as its zoom began, and whether one step of that has been taken.
-		let keyed: { x: number; y: number; begun: boolean } | null = null;
+		// A drag of the camera by a mouse's button or a pen: what it does is by the keys as it goes on.
+		let keyed: KeyedDrag | null = null;
 		// Where a left-drag's box started, and whether it adds to what is picked.
 		let start: { x: number; y: number; adding: boolean } | null = null;
 		// Every pressed pointer's samples, which move the camera once a frame: see resample.ts.
@@ -10375,7 +10375,7 @@ export class ViewportController {
 			if (mode === "pan") this.pan(dx, dy);
 			else if (mode === "zoom" && keyed) {
 				const r = el.getBoundingClientRect();
-				this.zoomTo(heldZoom(dx, dy), keyed.x - r.left, keyed.y - r.top, !keyed.begun);
+				this.zoomTo(heldZoom(dx, dy), keyed.at.x - r.left, keyed.at.y - r.top, !keyed.begun);
 				keyed.begun = true;
 			} else if (mode === "look") this.look(dx, dy);
 			else this.orbit(dx, dy);
@@ -10524,8 +10524,6 @@ export class ViewportController {
 				pointers.size > 1 && e.pointerType !== "mouse"
 					? "orbit"
 					: dragMode(held(e, button), this.state.tool, this.state.boxSelect);
-			keyed =
-				button === 2 && pointers.size === 1 ? { x: e.clientX, y: e.clientY, begun: false } : null;
 			// A handle pressed drags it; a part pressed, with editing on, drags rather
 			// than drawing a box, whatever the tool, as in Studio. A finger drags only
 			// what is picked, and orbits (or with Box, draws a box) over the rest. A
@@ -10551,6 +10549,9 @@ export class ViewportController {
 					grip = this.gripAt(x, y, r, this.reachFor(false), finger);
 			} else if (grip && !dragging) grip = null;
 			if (grip) mode = "none";
+			const at = { x: e.clientX, y: e.clientY };
+			keyed = grip || pointers.size > 1 ? null : KeyedDrag.of(held(e, button), mode, at);
+			if (keyed) ({ mode } = keyed);
 			// Drawn every frame only while the camera can move. A box is drawn over
 			// the view and changes nothing in it: held, a box redrew the whole place
 			// each frame for nothing, and a large place stalled as the drag began.
@@ -10569,7 +10570,11 @@ export class ViewportController {
 					: null;
 			this.hideMarquee();
 			unpress();
-			if (pointers.size === 1 && e.pointerType !== "mouse" && picks(this.state.tool) && !closing) {
+			// A pen held still with a key down is about to move the view by it.
+			const waits =
+				e.pointerType === "touch" ||
+				(e.pointerType === "pen" && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey));
+			if (pointers.size === 1 && waits && picks(this.state.tool) && !closing) {
 				const { clientX: x, clientY: y } = e;
 				press = setTimeout(() => {
 					press = undefined;
@@ -10586,14 +10591,22 @@ export class ViewportController {
 			const dx = e.clientX - last.x;
 			const dy = e.clientY - last.y;
 			moved += Math.abs(dx) + Math.abs(dy);
-			if (moved > DRAG) unpress();
-			const does = keyed && !grip && dragMode(held(e, 2), this.state.tool);
-			if (does && does !== mode) {
+			// Pressed with Ctrl, it is a click until it has gone as far as a drag, and then no more.
+			const waited = keyed?.waits ?? false;
+			if (waited) moved = 0;
+			const now = { x: e.clientX, y: e.clientY };
+			if (keyed?.goes(held(e, keyed.button), last, now, DRAG)) {
 				// As far as it had come, by what it did; and from there the other.
 				flush();
-				mode = does;
-				keyed = { ...last, begun: false };
+				({ mode } = keyed);
+				if (waited) moved = DRAG + 1;
+				// The camera is drawn as it moves from here: see pointerdown.
+				if (!holding.has(e.pointerId)) {
+					holding.add(e.pointerId);
+					this.hold(true);
+				}
 			}
+			if (moved > DRAG) unpress();
 			pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 			drags.move(e.pointerId, samplesOf(e));
 			if (grip) {

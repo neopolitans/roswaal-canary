@@ -43,7 +43,11 @@ const corner = (degrees: number): Point => [
 	0.5 + CORNER * Math.cos((degrees * Math.PI) / 180),
 	0.5 + CORNER * Math.sin((degrees * Math.PI) / 180),
 ];
-/** The triangle's corners: the hue itself at the top, black at the left, white at the right. */
+/**
+ * The triangle's corners at red, whose mark on the ring is at the top: the hue
+ * itself there, white at the right, black at the left. The whole of it turns
+ * with the hue, so that its corner of full colour is always at the ring's mark.
+ */
 const HUE = corner(-90);
 const BLACK = corner(150);
 const WHITE = corner(30);
@@ -51,6 +55,13 @@ const WHITE = corner(30);
 /** The hue at a point round the middle: red at the top, clockwise. */
 const hueAt = ([x, y]: Point): number =>
 	((Math.atan2(y - 0.5, x - 0.5) * 180) / Math.PI + 90 + 360) % 360;
+
+/** A point as it is with the triangle turned from red to hue `by`; turned back, with less than none. */
+function turned([x, y]: Point, by: number): Point {
+	const a = (by * Math.PI) / 180;
+	const [dx, dy] = [x - 0.5, y - 0.5];
+	return [0.5 + dx * Math.cos(a) - dy * Math.sin(a), 0.5 + dx * Math.sin(a) + dy * Math.cos(a)];
+}
 
 /** How much of each corner a point is, adding up to 1; less than 0 outside. */
 function shares([x, y]: Point): [number, number, number] {
@@ -99,8 +110,9 @@ export function hsvAt(part: WheelPart, p: Point, was: Hsv): Hsv {
 		const d = Math.hypot(p[0] - 0.5, p[1] - 0.5);
 		return { h: d > 0.004 ? hueAt(p) : was.h, s: clamp(d / 0.5), v: was.v };
 	}
-	let of = shares(p);
-	if (of.some((share) => share < 0)) of = shares(onEdge(p));
+	const at = turned(p, -was.h);
+	let of = shares(at);
+	if (of.some((share) => share < 0)) of = shares(onEdge(at));
 	const v = clamp(of[0] + of[1]);
 	return { h: was.h, s: v > 1e-4 ? clamp(of[0] / v) : was.s, v };
 }
@@ -114,10 +126,11 @@ export function pointOf(part: WheelPart, { h, s, v }: Hsv): Point {
 	if (part === "disc") return round(clamp(s) * 0.5);
 	if (part === "square") return [clamp(s), 1 - value];
 	const [hue, white, black] = [clamp(s) * value, (1 - clamp(s)) * value, 1 - value];
-	return [
+	const at: Point = [
 		hue * HUE[0] + white * WHITE[0] + black * BLACK[0],
 		hue * HUE[1] + white * WHITE[1] + black * BLACK[1],
 	];
+	return turned(at, h);
 }
 
 // -- Drags -------------------------------------------------------------------
@@ -270,7 +283,7 @@ const turn = (h: number): number => ((h % 360) + 360) % 360;
 
 // -- The wheel ---------------------------------------------------------------
 
-/** The triangle, drawn as it is: so much of the hue and so much of white, added up. */
+/** The triangle, drawn as it is, so much of the hue and so much of white, added up; and turned to its hue. */
 function Triangle({ hue }: { hue: number }) {
 	const canvas = useRef<HTMLCanvasElement>(null);
 	useEffect(() => {
@@ -301,7 +314,14 @@ function Triangle({ hue }: { hue: number }) {
 		pen.fill();
 	}, [hue]);
 	return (
-		<canvas ref={canvas} width={560} height={560} className="cp-triangle" aria-hidden="true" />
+		<canvas
+			ref={canvas}
+			width={560}
+			height={560}
+			className="cp-triangle"
+			style={{ transform: `rotate(${hue}deg)` }}
+			aria-hidden="true"
+		/>
 	);
 }
 

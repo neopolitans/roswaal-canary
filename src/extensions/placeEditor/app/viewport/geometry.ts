@@ -5,6 +5,7 @@
 
 import { MATERIAL_SHADE, MATERIALS } from "../../core/materials.js";
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE, type SceneKind } from "../../core/scene.js";
+import { alongRay, treeOf } from "./rowTree.js";
 
 /**
  * The nearest part a ray from `o` along `d` meets, by its id, or -1: each
@@ -38,13 +39,15 @@ export function rayHit(
 	skip?: (id: number) => boolean,
 ): RayHit | null {
 	let best = Infinity;
-	let found: { id: number; at: number; data: Float32Array; local: number[] } | null = null;
+	let found = null as { id: number; at: number; data: Float32Array; local: number[] } | null;
 	const dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
 	for (const set of [scene.kinds, scene.translucent])
 		for (const kind of SCENE_KINDS) {
 			const { data, count } = set[kind];
+			if (count === 0) continue;
 			const words = new Uint32Array(data.buffer, data.byteOffset, data.length);
-			for (let i = 0; i < count; i++) {
+			// Asks row `i`, and answers how far off the nearest met so far is.
+			const meet = (i: number): number => {
 				const at = i * SCENE_STRIDE;
 				const ox = o[0] - data[at + 9];
 				const oy = o[1] - data[at + 10];
@@ -60,8 +63,8 @@ export function rayHit(
 					);
 				reach = reach * 0.5005 + 0.001;
 				const along = ox * d[0] + oy * d[1] + oz * d[2];
-				if (ox * ox + oy * oy + oz * oz - (along * along) / dd > reach * reach) continue;
-				if (skip?.(words[at + 13])) continue;
+				if (ox * ox + oy * oy + oz * oz - (along * along) / dd > reach * reach) return best;
+				if (skip?.(words[at + 13])) return best;
 				// Into the part's unit space: each column's share, over its length squared.
 				const lo = [0, 0, 0];
 				const ld = [0, 0, 0];
@@ -133,8 +136,9 @@ export function rayHit(
 						else enter(-f0 / f1, [0, 1, -1]);
 					}
 				}
-				if (near > far || far <= 0 || near <= 0) continue;
-				if (near < best) {
+				if (near > far || far <= 0 || near <= 0) return best;
+				// Of two as near, the first in the list, whichever way they are gone through.
+				if (near < best || (near === best && found?.data === data && at < found.at)) {
 					best = near;
 					// A round face looks out from the middle (a cylinder's, from its axis).
 					const local =
@@ -142,7 +146,11 @@ export function rayHit(
 						lo.map((v, a) => (kind === "cylinder" && a === 0 ? 0 : v + ld[a] * near));
 					found = { id: words[at + 13], at, data, local };
 				}
-			}
+				return best;
+			};
+			const tree = treeOf(data);
+			if (tree) alongRay(tree, o, d, best, meet);
+			else for (let i = 0; i < count; i++) meet(i);
 		}
 	if (!found) return null;
 	// Back to the world: a unit-space gradient through each column over its length squared.

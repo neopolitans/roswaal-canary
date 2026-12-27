@@ -20,21 +20,21 @@ export function boxAround(
 	const r = turn ?? IDENTITY;
 	const lo = [Infinity, Infinity, Infinity];
 	const hi = [-Infinity, -Infinity, -Infinity];
-	// Nothing made for a corner: the picked model's box is worked out again on
-	// every frame of a drag, eight corners a part.
+	// Along each axis, a part's middle and as far either way as its own three
+	// axes reach: nothing made for a part, as a statue is 200,000 of them.
 	for (const w of rows)
-		for (let c = 0; c < 8; c++) {
-			const s0 = c & 1 ? 0.5 : -0.5;
-			const s1 = c & 2 ? 0.5 : -0.5;
-			const s2 = c & 4 ? 0.5 : -0.5;
-			const v0 = w[9] + w[0] * s0 + w[3] * s1 + w[6] * s2;
-			const v1 = w[10] + w[1] * s0 + w[4] * s1 + w[7] * s2;
-			const v2 = w[11] + w[2] * s0 + w[5] * s1 + w[8] * s2;
-			for (let j = 0; j < 3; j++) {
-				const along = v0 * r[j] + v1 * r[3 + j] + v2 * r[6 + j];
-				lo[j] = Math.min(lo[j], along);
-				hi[j] = Math.max(hi[j], along);
-			}
+		for (let j = 0; j < 3; j++) {
+			const x = r[j];
+			const y = r[3 + j];
+			const z = r[6 + j];
+			const mid = w[9] * x + w[10] * y + w[11] * z;
+			const half =
+				0.5 *
+				(Math.abs(w[0] * x + w[1] * y + w[2] * z) +
+					Math.abs(w[3] * x + w[4] * y + w[5] * z) +
+					Math.abs(w[6] * x + w[7] * y + w[8] * z));
+			lo[j] = Math.min(lo[j], mid - half);
+			hi[j] = Math.max(hi[j], mid + half);
 		}
 	if (lo[0] === Infinity) return new Float32Array();
 	const mid = [0, 1, 2].map((j) => (lo[j] + hi[j]) / 2);

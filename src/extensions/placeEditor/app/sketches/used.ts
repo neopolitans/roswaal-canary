@@ -4,7 +4,7 @@
  * shown: the line is there, and is whole again when what was made is undone.
  */
 
-import type { SketchLine } from "../../../../core/sketches/sketch.js";
+import { FADED, type SketchLine } from "../../../../core/sketches/sketch.js";
 
 export const AFTER_USE = ["fades", "stays", "goes"] as const;
 export type AfterUse = (typeof AFTER_USE)[number];
@@ -38,8 +38,6 @@ export function onAfterUse(hears: () => void): () => void {
 	return () => heard.delete(hears);
 }
 
-/** How much of a used line shows as it stands back. */
-export const FADED = 0.22;
 const faint = new WeakMap<SketchLine, SketchLine>();
 const lists = new WeakMap<
 	readonly SketchLine[],

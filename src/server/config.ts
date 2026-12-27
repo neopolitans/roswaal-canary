@@ -320,6 +320,9 @@ function checkExport(value: unknown, wrong: (key: string, kind: string) => UserE
 	one("format", ["rbxl", "rbxlx"], '"rbxl" or "rbxlx"');
 	one("compileFirst", [true, false], "true or false");
 	one("trim", [true, false], "true or false");
+	one("sketches", ["all", "shown"], '"all" or "shown"');
+	one("sketchNotes", [true, false], "true or false");
+	one("sketchEdge", [true, false], "true or false");
 }
 
 export interface InitOptions {

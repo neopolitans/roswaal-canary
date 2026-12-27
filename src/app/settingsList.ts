@@ -493,6 +493,22 @@ export const COMPILING = {
 					asked: "Editor data in an exported place",
 					words: ["trim", "smaller file", "shapes"],
 				},
+				exportSketches: {
+					title: "Sketches in Studio",
+					help: "Puts your sketch in the exported place, for Studio to show.",
+					words: ["export", "layers", "beams"],
+				},
+				exportSketchNotes: {
+					title: "Notes in Studio",
+					help: "The writing in your sketch goes too.",
+					words: ["export", "sketches", "writing"],
+				},
+				exportSketchEdge: {
+					title: "Dark Edge",
+					help: "A dark line round the notes, easier to read.",
+					asked: "Dark Edge on notes in Studio",
+					words: ["export", "sketches", "outline"],
+				},
 				exportFormat: {
 					title: "Place file type",
 					help: ".rbxlx leaves out a few properties. The Export menu lists them.",

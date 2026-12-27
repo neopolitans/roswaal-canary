@@ -10,6 +10,7 @@ import type { PlaceInstanceInfo, PlaceOutline } from "../core/rbx/browse.js";
 import type { LeftRow, PlaceReport } from "../core/rbx/placeExport.js";
 import type { Trimmed } from "../core/rbx/publishCopy.js";
 import type { RawItem, RawPacked, RawProp } from "../core/rbx/rawValue.js";
+import type { StudioCounts } from "../core/sketches/toStudio.js";
 import { frame, handOver, type Packed, pack, unframe, WIRE_TYPE, WireError } from "../core/wire.js";
 import { notePlaceRequest, placeRequestLabel, placeRequestsHeard } from "./editTimings.js";
 import { readPreferences } from "./preferences.js";
@@ -1124,13 +1125,22 @@ export const api = {
 	clearDownloads: () => post<{ ok: boolean }>("/api/roblox/assets/clear", {}),
 	/**
 	 * The whole project, for `zip.ts` to turn into a download. With `modify`,
-	 * its place holds the project's scripts.
+	 * its place holds the project's scripts; with `sketch`, its sketch for
+	 * Studio to show.
 	 */
-	exportProject: (modify = false, format?: "rbxl" | "rbxlx", trim = false) => {
+	exportProject: (
+		modify = false,
+		format?: "rbxl" | "rbxlx",
+		trim = false,
+		sketch?: { layers: "all" | "shown"; notes: boolean; edge: boolean },
+	) => {
 		const query = [
 			modify ? "place=modify" : "",
 			format ? `format=${format}` : "",
 			trim ? "trim=1" : "",
+			sketch ? `sketches=${sketch.layers}` : "",
+			sketch && !sketch.notes ? "notes=0" : "",
+			sketch?.edge ? "edge=1" : "",
 			readPreferences().fastExport ? "fast=1" : "",
 		].filter(Boolean);
 		return request<{
@@ -1152,6 +1162,8 @@ export const api = {
 				/** What only the editor reads of it; and in `binaries`, the copy without that, where it was asked for. */
 				trims?: Trimmed;
 				publish?: string;
+				/** What its sketch would come to in it, where it has one. */
+				sketch?: StudioCounts;
 			};
 			/** Graphs whose Luau is older than the graph. */
 			stale?: string[];

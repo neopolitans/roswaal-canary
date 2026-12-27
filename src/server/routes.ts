@@ -131,11 +131,15 @@ import {
 import { newRoswaalObject, withEverySetting } from "../core/rbx/roswaalEdit.js";
 import { roswaalHolder } from "../core/rbx/roswaalObjects.js";
 import { convertPlace, leftOutOf, placeFormatOf, writeBinaryPlace } from "../core/rbx/serialize.js";
+import { withSketchFolder } from "../core/rbx/sketchPlace.js";
 import { studioJson } from "../core/rbx/studioJson.js";
 import { legacyBinaryUniqueId } from "../core/rbx/uniqueId.js";
 import { isSubclassOf } from "../core/roblox.js";
 import { emptyScript, type NodeDef, type NodeScript, type Target } from "../core/schema.js";
 import { servicesUsed } from "../core/servicesUsed.js";
+import { lineCount, type Sketch } from "../core/sketches/sketch.js";
+import { readSketch } from "../core/sketches/sketchFile.js";
+import { countsInStudio, type StudioCounts, sketchInStudio } from "../core/sketches/toStudio.js";
 import { splitDraft, syncbackDraft } from "../core/syncback.js";
 import {
 	type ExtensionCapabilities,
@@ -247,7 +251,7 @@ import {
 	moveMetaFile,
 	outputsOf,
 } from "./reshape.js";
-import { followSketches } from "./sketches.js";
+import { followSketches, readSketches } from "./sketches.js";
 import { addFromWally, installGithub, installZip, packageUses, removePackage } from "./wally.js";
 
 export { type ErrorBody, errorResponse, HttpError, UserError } from "./errors.js";
@@ -4116,6 +4120,11 @@ export class ApiSession {
 			 * with `trim`, a copy without it goes with it, named in `publish`
 			 * (`publishCopy.ts`).
 			 *
+			 * `sketches`, `all` or `shown`, puts the place's sketch in it for
+			 * Studio to show, without its writing at `notes=0` and with a dark
+			 * edge to that at `edge=1` (`core/sketches/toStudio.ts`); `sketch`
+			 * says how many instances each of those would come to.
+			 *
 			 * `stale` lists the graphs whose Luau is older than the graph, for
 			 * the menu to offer to compile first.
 			 */
@@ -4173,6 +4182,7 @@ export class ApiSession {
 					convertLoses?: [string, number][];
 					trims?: Trimmed;
 					publish?: string;
+					sketch?: StudioCounts;
 			  }
 			| undefined = placeFile ? { file: placeFile, stamp: placeRead?.stamp } : undefined;
 		if (placeFile && modify) {
@@ -4186,10 +4196,21 @@ export class ApiSession {
 				};
 			}
 		}
+		const layers = optionalQuery(req, "sketches", ["all", "shown"]);
+		const sketch = placeFile ? await this.sketchOf(project, placeFile) : null;
+		if (place && sketch) place.sketch = countsInStudio(sketch);
 		if (place && binaries[place.file] !== undefined) {
-			const bytes = binaries[place.file]!;
 			const own = placeFormatOf(place.file);
 			try {
+				if (sketch && layers) {
+					const folder = sketchInStudio(sketch, {
+						shown: layers === "shown",
+						notes: optionalQuery(req, "notes", ["0"]) !== "0",
+						edge: optionalQuery(req, "edge", ["1"]) === "1",
+					});
+					binaries[place.file] = withSketchFolder(binaries[place.file]!, folder);
+				}
+				const bytes = binaries[place.file]!;
 				place.convertLoses = leftOutOf(bytes);
 				if (format && format !== own) {
 					const converted = convertPlace(bytes, format);
@@ -4211,7 +4232,7 @@ export class ApiSession {
 				if (!(err instanceof RbxError)) throw err;
 				throw new HttpError(
 					422,
-					`${place.file} could not be saved as .${format}: ${errorMessage(err)}`,
+					`${place.file} could not be saved${format ? ` as .${format}` : ""}: ${errorMessage(err)}`,
 				);
 			}
 		}
@@ -4222,6 +4243,13 @@ export class ApiSession {
 			...(place ? { place } : {}),
 			stale: await staleGraphs(project),
 		};
+	}
+
+	/** What is sketched in the place `file`; null for nothing, or a sketch that cannot be read here. */
+	private async sketchOf(project: OpenProject, file: string): Promise<Sketch | null> {
+		const text = await readSketches(project.root, file);
+		const read = text === null ? null : readSketch(text);
+		return read && "sketch" in read && lineCount(read.sketch) > 0 ? read.sketch : null;
 	}
 
 	/**

@@ -806,6 +806,8 @@ const BINARY_STRINGS = new Set([
 	"PhysicsGrid",
 	"MaterialColors",
 	"CollisionGroupData",
+	// A Path2D's points.
+	"PropertiesSerialize",
 ]);
 
 const escapeXml = (s: string) =>

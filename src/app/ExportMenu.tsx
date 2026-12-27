@@ -19,6 +19,7 @@ import { errorMessage } from "../core/errorMessage.js";
 import { describePlaceReport, type PlaceReport } from "../core/rbx/placeExport.js";
 import { publishName, trimWords } from "../core/rbx/publishCopy.js";
 import type { ExportChoices, RoswaalConfig } from "../core/schema.js";
+import type { StudioCount } from "../core/sketches/toStudio.js";
 import { graphLabel } from "./analysis.js";
 import { api } from "./api.js";
 import { cx } from "./cx.js";
@@ -32,6 +33,7 @@ import type { PlaceStep } from "./placeHistory.js";
 import { placeSettled, settledStamp } from "./placeQueue.js";
 import { usePlaceSave } from "./placeSave.js";
 import { Toggle } from "./settingsParts.jsx";
+import { keepSketches } from "./sketchKeeping.js";
 import { showToast } from "./Toast.jsx";
 import { download, zip } from "./zip.js";
 
@@ -104,6 +106,18 @@ function leftOutLine(to: Format, kinds: readonly [string, number][]): string {
 	);
 }
 
+/** What the sketch adds to the place, and that a copy to publish has none of it. */
+export function sketchLine(
+	{ noted, plain, strokes }: StudioCount,
+	{ notes, edge }: { notes: boolean; edge: boolean },
+	trim: boolean,
+): string {
+	const objects = notes ? noted + (edge ? strokes : 0) : plain;
+	if (objects === 0) return "Nothing of it would be in the place.";
+	const adds = `Adds a Folder to Workspace, ${objects.toLocaleString("en-GB")} objects in all.`;
+	return trim ? `${adds} The copy to publish has none of it.` : adds;
+}
+
 export function ExportMenu({
 	onClose,
 	onError,
@@ -124,6 +138,10 @@ export function ExportMenu({
 	const [format, setFormat] = useState<Format | null>(kept.format ?? null);
 	const [compileFirst, setCompileFirst] = useState(kept.compileFirst ?? true);
 	const [trim, setTrim] = useState(kept.trim ?? false);
+	/** The sketch in the place for Studio to show: which layers of it, or null for not. */
+	const [sketches, setSketches] = useState<"all" | "shown" | null>(kept.sketches ?? null);
+	const [sketchNotes, setSketchNotes] = useState(kept.sketchNotes ?? true);
+	const [sketchEdge, setSketchEdge] = useState(kept.sketchEdge ?? false);
 	const [remember, setRemember] = useState(true);
 	const [name, setName] = useState("");
 	const [busy, setBusy] = useState<
@@ -147,6 +165,8 @@ export function ExportMenu({
 		// The place as the screen shows it: after any change still on its way.
 		const settled = placeSettled(api.projectRoot() ?? "");
 		settled
+			// And with what was drawn a moment ago in its sketch's file.
+			.then(keepSketches)
 			.then(() => api.exportProject(true))
 			.then(
 				(result) => {
@@ -177,6 +197,8 @@ export function ExportMenu({
 
 	const place = dry?.place;
 	const report = place?.report;
+	/** What of its sketch would go in, where it has one. */
+	const drawn = place?.sketch?.[sketches ?? "all"];
 	const own = place ? formatOf(place.file) : "rbxl";
 	const chosen: Format = format ?? own;
 	const extension = `.${chosen}`;
@@ -273,12 +295,20 @@ export function ExportMenu({
 			}
 			// A change to the place still on its way goes out with the rest.
 			await placeSettled(api.projectRoot() ?? "", () => setBusy("waiting"));
+			await keepSketches();
 			setBusy("exporting");
 			// Asked again: a compile, or a choice made since, changes what goes out.
 			const saved = beside ? await api.publishPlace(modify, chosen) : null;
 			const exported = saved
 				? null
-				: await api.exportProject(!!place && modify, place ? chosen : undefined, !!place && trim);
+				: await api.exportProject(
+						!!place && modify,
+						place ? chosen : undefined,
+						!!place && trim,
+						drawn && sketches
+							? { layers: sketches, notes: sketchNotes, edge: sketchNotes && sketchEdge }
+							: undefined,
+					);
 			const bytesOf = (path: string) => exported?.binaries?.[path] ?? new Uint8Array(0);
 			const base = name.trim() || "roswaal-project";
 			const copy = exported?.place?.publish;
@@ -316,6 +346,9 @@ export function ExportMenu({
 					...(place ? { format: chosen } : {}),
 					compileFirst,
 					...(trim ? { trim } : {}),
+					...(sketches ? { sketches } : {}),
+					...(sketchNotes ? {} : { sketchNotes }),
+					...(sketchEdge ? { sketchEdge } : {}),
 				};
 				if (JSON.stringify(choices) !== JSON.stringify(config.export ?? {}))
 					void onConfig({ export: choices });
@@ -541,6 +574,36 @@ export function ExportMenu({
 										</span>
 									</div>
 								</>
+							)}
+
+							{drawn && (
+								<div className="export-menu-row">
+									<span className="export-menu-label">Sketch</span>
+									<span className="export-menu-control">
+										<Toggle
+											on={sketches !== null}
+											label="Sketches in Studio"
+											onChange={(on) => setSketches(on ? "all" : null)}
+										/>
+										{sketches && (
+											<>
+												<span className="segmented" role="group" aria-label="Which layers">
+													{choice<"all" | "shown">("all", sketches, setSketches, "All Layers")}
+													{choice<"all" | "shown">("shown", sketches, setSketches, "Layers Shown")}
+												</span>
+												{drawn.strokes > 0 && (
+													<Toggle on={sketchNotes} label="Notes" onChange={setSketchNotes} />
+												)}
+												{drawn.strokes > 0 && sketchNotes && (
+													<Toggle on={sketchEdge} label="Dark Edge" onChange={setSketchEdge} />
+												)}
+												<span className="export-menu-note">
+													{sketchLine(drawn, { notes: sketchNotes, edge: sketchEdge }, trim)}
+												</span>
+											</>
+										)}
+									</span>
+								</div>
 							)}
 
 							{place && (

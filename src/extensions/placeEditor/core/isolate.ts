@@ -104,6 +104,16 @@ export function rowsWithout<S extends PlaceScene>(scene: S, ids: ReadonlySet<num
 	return { ...scene, kinds: rows(scene.kinds), translucent: rows(scene.translucent) };
 }
 
+/** `scene` without anything of `ids`, its parts, its Beams and what stands for its Attachments; else as it is. */
+export function sceneWithout<S extends PlaceScene>(scene: S, ids: ReadonlySet<number>): S {
+	const out = rowsWithout(scene, ids);
+	const { effects, gizmos } = scene;
+	const others = <T extends { id: number }>(list: T[]) => list.filter(({ id }) => !ids.has(id));
+	if (effects) out.effects = { ...effects, beams: others(effects.beams) };
+	if (gizmos) out.gizmos = { ...gizmos, attachments: others(gizmos.attachments) };
+	return out;
+}
+
 /** `scene` with the rows of `ids` and no others: no Terrain, no camera, and of lights those of its parts. */
 export function onlyRows(
 	scene: PlaceScene,

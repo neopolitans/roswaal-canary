@@ -3,17 +3,19 @@
  * published: every attribute of a place is sent to everybody who plays it.
  *
  * What goes is the recipe a shape is kept as, after which its Model is a Model
- * of plain parts, and the view an example opens on. A person's own attributes
+ * of plain parts, and the view an example opens on; and the whole Folder a
+ * sketch is in for Studio (`sketchFolder.ts`). A person's own attributes
  * and tags stay, and so do Roswaal objects whole: their settings are there for
  * scripts to read (`roswaalEdit.ts`). Nothing else in the file is touched, and
  * the place it is a copy of never is.
  */
 
 import { attributeEntries, encodeAttributes } from "./attributes.js";
-import type { RbxDocument, RbxInstance } from "./dom.js";
+import { type RbxDocument, type RbxInstance, walk } from "./dom.js";
 import { type PropertyWrite, writeProperties } from "./edit.js";
 import { FLOW_ATTRIBUTE, isFlowModel } from "./flowMark.js";
 import { readRbx } from "./index.js";
+import { sketchFolders, withSketchFolder } from "./sketchPlace.js";
 
 /** The Camera's attribute that starts the view on it: see `PlaceScene.camera`. */
 export const START_ORBIT = "RoswaalStartOrbit";
@@ -24,6 +26,8 @@ export interface Trimmed {
 	shapes: number;
 	/** Bytes of attributes less, as everybody who plays it is sent them. */
 	bytes: number;
+	/** Its sketch goes, which it has only where it was exported with it. */
+	sketch?: true;
 }
 
 /** What `inst` has of the editor's own. */
@@ -44,6 +48,12 @@ function planned(doc: RbxDocument): { writes: PropertyWrite[]; what: Trimmed } {
 		what.bytes += blob.length - value.length;
 		return [{ inst, stored: "AttributesSerialize", value }];
 	});
+	const folders = sketchFolders(doc);
+	if (folders.length > 0) what.sketch = true;
+	for (const inst of walk(folders)) {
+		const blob = inst.props.get("AttributesSerialize")?.value;
+		if (blob instanceof Uint8Array) what.bytes += blob.length;
+	}
 	return { writes, what };
 }
 
@@ -54,7 +64,10 @@ export const trimmable = (bytes: Uint8Array): Trimmed => planned(readRbx(bytes))
 export function trimPlace(bytes: Uint8Array): { bytes: Uint8Array; what: Trimmed } {
 	const doc = readRbx(bytes);
 	const { writes, what } = planned(doc);
-	return { bytes: writeProperties(bytes, doc, writes, { whole: true }), what };
+	if (!what.sketch) return { bytes: writeProperties(bytes, doc, writes, { whole: true }), what };
+	const bare = withSketchFolder(bytes, null);
+	const left = readRbx(bare);
+	return { bytes: writeProperties(bare, left, planned(left).writes, { whole: true }), what };
 }
 
 const PUBLISH = /\.publish(\.rbxlx?)$/i;
@@ -70,13 +83,13 @@ const sized = (bytes: number): string =>
 		: `${(bytes / 1000).toLocaleString("en-GB", { maximumFractionDigits: bytes < 10_000 ? 1 : 0 })} KB`;
 
 /** What goes, in a line. */
-export function trimWords({ shapes, bytes }: Trimmed): string {
-	if (bytes === 0) return "Nothing to trim: there is no editor data in this place.";
+export function trimWords({ shapes, bytes, sketch }: Trimmed): string {
+	if (bytes === 0 && !sketch) return "Nothing to trim: there is no editor data in this place.";
 	const plain =
 		shapes === 0
 			? ""
 			: shapes === 1
 				? "1 shape becomes plain parts in this copy. "
 				: `${shapes.toLocaleString("en-GB")} shapes become plain parts in this copy. `;
-	return `${plain}${sized(bytes)} less for every player.`;
+	return `${plain}${sketch ? "The sketches are left out. " : ""}${sized(bytes)} less for every player.`;
 }

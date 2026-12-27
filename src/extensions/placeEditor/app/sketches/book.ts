@@ -17,6 +17,7 @@
 import { holdsMemory } from "../../../../app/heldMemory.js";
 import { IS_STATIC_HOST } from "../../../../app/pages.js";
 import { placeKeyIn } from "../../../../app/placeFile.js";
+import { onKeepSketches } from "../../../../app/sketchKeeping.js";
 import {
 	insteadOf,
 	lineOf,
@@ -449,6 +450,11 @@ export class SketchBook {
 	removeLayer(id: number): void {
 		this.act((sketch) => withoutLayer(sketch, id));
 	}
+	/** One found in the place itself (`core/sketches/fromStudio.ts`) is this one from here on: a step, and only where there is none. */
+	takeUp(found: Sketch): void {
+		if (lineCount(this.sketch) === 0)
+			this.act(({ pages }) => ({ pages: [...found.pages, ...pages] }));
+	}
 	private act(change: (sketch: Sketch) => Sketch, underWay = false): void {
 		if (!underWay) this.commit();
 		this.sketch = change(this.sketch);
@@ -542,10 +548,13 @@ export function bookOf(
 	}
 	return book;
 }
-/** All of them written now: the page may be going. */
-export function keepBooks(): void {
-	for (const book of books.values()) {
-		book.toNear(true);
-		void book.keep();
-	}
+/** All of them written now: the page may be going, or what is written is about to be read. */
+export async function keepBooks(): Promise<void> {
+	await Promise.all(
+		[...books.values()].map((book) => {
+			book.toNear(true);
+			return book.keep();
+		}),
+	);
 }
+onKeepSketches(keepBooks);

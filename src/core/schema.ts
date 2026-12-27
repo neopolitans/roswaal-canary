@@ -854,6 +854,12 @@ export interface ExportChoices {
 	compileFirst?: boolean;
 	/** The place without what only the editor reads, as a copy to publish. Default: no. */
 	trim?: boolean;
+	/** The sketch in the place too, for Studio to show: all its layers, or those shown. Default: not in it. */
+	sketches?: "all" | "shown";
+	/** With its writing. Default: yes. */
+	sketchNotes?: boolean;
+	/** A thicker dark line under the writing. Default: no. */
+	sketchEdge?: boolean;
 }
 
 export type IndentStyle = "tab" | "space";

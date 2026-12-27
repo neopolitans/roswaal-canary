@@ -268,8 +268,8 @@ export interface Hung {
 	gone?: { of: number; at: number[] };
 	start?: Grip;
 	end?: Grip;
-	/** Where between its ends it lies on something: `e`, `at` of its way along. */
-	ties?: (Grip & { e: Vec; at: number })[];
+	/** Where between its ends it lies on something: `e`, `at` of its way along. `own`: at a corner that somebody put there, which stays one. */
+	ties?: (Grip & { e: Vec; at: number; own?: true })[];
 }
 
 export const LINE_LIES = ["free", "on", "over"] as const;
@@ -1183,6 +1183,7 @@ function hungOf(v: unknown): Hung {
 							...gripOf(tie),
 							e: vec(tie.e, PLACE, "A tie"),
 							at: number(tie.at, T, "A tie"),
+							...(flag(tie.own, false, "A tie") ? { own: true as const } : {}),
 						};
 					}),
 				}),

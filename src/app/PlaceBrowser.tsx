@@ -292,6 +292,7 @@ import {
 import type { Ask, Gesture } from "./showkeys/gestures.js";
 import { placeNow, treeGestures } from "./showkeys/placeGestures.js";
 import { offerKeySurface } from "./showkeys/surfaces.js";
+import { sketchKeeper } from "./sketchKeeping.js";
 import { type SliderRange, sliderRange, typedValue } from "./sliderRange.js";
 import { showToast } from "./Toast.jsx";
 import type { Dialogs } from "./useDialogs.js";
@@ -352,6 +353,9 @@ const renamedAt = new Map<string, { from: string[]; to: string[] }>();
 const treeChanges = new Set<string>();
 
 /** The history a change to the project's place goes on. */
+/** Model files put in since the page was opened. */
+let modelsPut = 0;
+
 const historyKey = () => placeKey(null);
 
 /** A change written here, at `stamp`, with what undoes it or nothing to. */
@@ -1249,6 +1253,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		async (body: PlaceInstanceChange, read: Loaded, moved?: { from: string[]; to: string[] }) => {
 			setRefusal(null);
 			const label = changeLabel(body, read.outline.nodes);
+			// What is sketched on a model goes and comes again with it.
+			const by = body.kind === "model" ? `model ${++modelsPut}` : undefined;
 			try {
 				await queueTreeChange(historyKey(), read.stamp, async (against) => {
 					const answer = await api.placeChange(against, body);
@@ -1259,9 +1265,20 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 									kind: "instance",
 									change: answer.undo,
 									label,
+									...(by ? { by } : {}),
 								}
 							: null,
 						after: () => {
+							if (by && answer.sketch) {
+								const of = stampFile(answer.stamp);
+								const root = api.projectRoot() ?? "";
+								if ((sketchKeeper()?.take(root, of, answer.sketch, by) ?? 0) > 0)
+									showToast({
+										title: "It came with notes",
+										detail: "They are in your sketch now.",
+										icon: "sketch",
+									});
+							}
 							followChange(answer, [madeBy(body, answer)], moved);
 							onChanged?.(answer.stamp);
 							if (answer.leftOut?.length)
@@ -1714,7 +1731,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						? await modelSpot(data, file.name, spot && ((size) => spot(size, aim)))
 						: null;
 				await change(
-					{ kind: "model", index: parent, fileName: file.name, data, ...(at ? { at } : {}) },
+					{
+						kind: "model",
+						index: parent,
+						fileName: file.name,
+						data,
+						...(at ? { at } : {}),
+						// With nobody to take them they stay in the model, for the view to find.
+						...(sketchKeeper() ? { notes: true } : {}),
+					},
 					now,
 				);
 				// The next is read from the rows this one makes, once they are drawn.

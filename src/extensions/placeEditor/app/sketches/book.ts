@@ -17,7 +17,8 @@
 import { holdsMemory } from "../../../../app/heldMemory.js";
 import { IS_STATIC_HOST } from "../../../../app/pages.js";
 import { placeKeyIn } from "../../../../app/placeFile.js";
-import { onKeepSketches } from "../../../../app/sketchKeeping.js";
+import { onPlaceSteps, stepsMadeBy } from "../../../../app/placeHistory.js";
+import { setSketchKeeper } from "../../../../app/sketchKeeping.js";
 import {
 	insteadOf,
 	lineOf,
@@ -36,6 +37,7 @@ import {
 	withLines,
 	withoutLayer,
 } from "../../../../core/sketches/layers.js";
+import { sketchBeside } from "../../../../core/sketches/near.js";
 import {
 	EMPTY_SKETCH,
 	lineCount,
@@ -53,6 +55,7 @@ import {
 } from "../../../../core/sketches/sketchFile.js";
 import { getKept, putKept } from "../shapes/keepStore.js";
 import { LayerRows, type PencilPage } from "../viewport/pencil.js";
+import { keptByHost } from "./sketchApi.js";
 import { onAfterUse, shownUsed } from "./used.js";
 
 /** Where a book is read from and written to. */
@@ -272,6 +275,11 @@ export class SketchBook {
 			}
 			return next;
 		};
+		this.everywhere(to);
+	}
+
+	/** What is there now, and every step of it, as `to` makes them: no step of the sketch itself. */
+	private everywhere(to: (sketch: Sketch) => Sketch): void {
 		const step = (was: BookStep): BookStep => ({ ...was, sketch: to(was.sketch) });
 		const { sketch } = this;
 		this.sketch = to(sketch);
@@ -281,6 +289,39 @@ export class SketchBook {
 		if (this.sketch === sketch) return;
 		this.soon();
 		this.tell();
+	}
+
+	/**
+	 * `found`, that a model put in the place had with it, among what is here:
+	 * on the layer of its name, or one of its own under the others. As with
+	 * the lines that are used it is no step here: it goes with the model.
+	 * Answers what it is here, without what there is already.
+	 */
+	join(found: Sketch): Sketch | null {
+		const beside = sketchBeside(found, this.sketch);
+		if (!beside) return null;
+		// Lines drawn as one thing are known by a number: not one that others have.
+		const last = linesIn(this.sketch).reduce((n, { lies }) => Math.max(n, lies?.group ?? 0), 0);
+		const own = withLines(beside, (lines) =>
+			lines.map((line) =>
+				line.lies ? { ...line, lies: { ...line.lies, group: line.lies.group + last } } : line,
+			),
+		);
+		this.put(own, true);
+		return own;
+	}
+	/** `own`, once joined, put in again or taken out, as the model it came with is. */
+	put(own: Sketch, on: boolean): void {
+		const lines = new Set(linesIn(own).map(({ points }) => points));
+		const known = new Map<Sketch, Sketch>();
+		this.everywhere((was) => {
+			let next = known.get(was);
+			if (!next) {
+				next = on ? joined(was, own) : parted(was, own, lines);
+				known.set(was, next);
+			}
+			return next;
+		});
 	}
 
 	/** How many lines are used, of those that may be changed. */
@@ -450,10 +491,11 @@ export class SketchBook {
 	removeLayer(id: number): void {
 		this.act((sketch) => withoutLayer(sketch, id));
 	}
-	/** One found in the place itself (`core/sketches/fromStudio.ts`) is this one from here on: a step, and only where there is none. */
-	takeUp(found: Sketch): void {
-		if (lineCount(this.sketch) > 0) return;
-		this.act(({ pages }) => ({ pages: [...found.pages, ...pages] }));
+	/** One found in the place itself (`core/sketches/fromStudio.ts`) is this one from here on: a step, and only where there is none, or `beside` what there is. */
+	takeUp(found: Sketch, beside = false): void {
+		if (beside) this.act((sketch) => joined(sketch, found));
+		else if (lineCount(this.sketch) > 0) return;
+		else this.act(({ pages }) => ({ pages: [...found.pages, ...pages] }));
 		// Asked for, it is to be seen.
 		this.hide(false);
 	}
@@ -500,6 +542,43 @@ export class SketchBook {
 			return [{ paper: paper && { ...paper, picked }, air: on === "air", layers }];
 		});
 	}
+}
+
+/** `own` in `sketch`: a paper beside its papers, and what lies in the place on the layers of the same name. */
+function joined(sketch: Sketch, own: Sketch): Sketch {
+	const pages = [...sketch.pages];
+	for (const page of own.pages) {
+		const at = page.paper ? -1 : pages.findIndex(({ paper }) => !paper);
+		if (at < 0) {
+			pages.push(page);
+			continue;
+		}
+		const layers = [...pages[at].layers];
+		for (const layer of page.layers) {
+			const on = layers.findIndex(
+				({ name, locked, hidden }) => name === layer.name && !locked && !hidden,
+			);
+			if (on < 0) layers.unshift(layer);
+			else layers[on] = { ...layers[on], lines: [...layers[on].lines, ...layer.lines] };
+		}
+		pages[at] = { ...pages[at], layers };
+	}
+	return { pages };
+}
+/** And without it: its `lines`, and its papers and layers where nothing else is on them. */
+function parted(sketch: Sketch, own: Sketch, lines: ReadonlySet<Float64Array>): Sketch {
+	const ids = new Set(own.pages.flatMap((page) => [page.id, ...page.layers.map(({ id }) => id)]));
+	return {
+		pages: sketch.pages.flatMap((page) => {
+			const layers = page.layers.flatMap((layer) => {
+				if (!layer.lines.some(({ points }) => lines.has(points))) return [layer];
+				const left = layer.lines.filter(({ points }) => !lines.has(points));
+				return left.length === 0 && ids.has(layer.id) ? [] : [{ ...layer, lines: left }];
+			});
+			const gone = ids.has(page.id) && layers.every((layer) => layer.lines.length === 0);
+			return gone ? [] : [{ ...page, layers }];
+		}),
+	};
 }
 
 const books = new Map<string, SketchBook>();
@@ -559,4 +638,31 @@ export async function keepBooks(): Promise<void> {
 		}),
 	);
 }
-onKeepSketches(keepBooks);
+
+/** What came with each model put in, by the step that did it, and whether it is there. */
+const came = new Map<string, { book: SketchBook; own: Sketch; there: boolean }>();
+let hears = false;
+setSketchKeeper({
+	keep: keepBooks,
+	hidden: keptHidden,
+	take(project, file, text, by) {
+		const read = readSketch(text);
+		if ("problem" in read) return 0;
+		const book = bookOf(project, file, keptByHost);
+		const own = book.join(read.sketch);
+		if (!own) return 0;
+		came.set(by, { book, own, there: true });
+		if (!hears) {
+			hears = true;
+			onPlaceSteps(() => {
+				for (const [id, one] of came) {
+					const now = stepsMadeBy(id);
+					if (!now || (now === "undo") === one.there) continue;
+					one.there = !one.there;
+					one.book.put(one.own, one.there);
+				}
+			});
+		}
+		return lineCount(own);
+	},
+});

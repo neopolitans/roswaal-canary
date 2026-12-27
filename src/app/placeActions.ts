@@ -13,11 +13,14 @@
 
 import { errorMessage } from "../core/errorMessage.js";
 import { api } from "./api.js";
+import type { DialogRequest, DialogResult } from "./Dialog.jsx";
 import type { HierarchyAction } from "./hierarchySelect.js";
 import { INSERT_WAIT } from "./insertObject.js";
+import { hasNotes, notesAnswer, notesRequest } from "./modelNotes.js";
 import type { GroupAction } from "./placeGroup.js";
 import type { ShapesMake } from "./placeShapes.js";
 import type { TileMade } from "./placeTile.js";
+import { sketchKeeper } from "./sketchKeeping.js";
 import { showToast } from "./Toast.jsx";
 import { download } from "./zip.js";
 
@@ -70,10 +73,32 @@ export async function editAsModel(stamp: string, indexes: number[]): Promise<voi
 	}
 }
 
+type Ask = (request: DialogRequest) => Promise<DialogResult>;
+let asker: Ask | null = null;
+/** The editor's own dialog, for what a model is saved with. */
+export function setModelAsker(ask: Ask): () => void {
+	asker = ask;
+	return () => {
+		if (asker === ask) asker = null;
+	};
+}
+
+/** Whether what is sketched by the rows at `indexes` is saved with them: asked where something is; null where it was called off. */
+async function withNotes(stamp: string, indexes: number[]): Promise<boolean | null> {
+	const keeper = sketchKeeper();
+	if (!asker || keeper?.hidden()) return false;
+	await keeper?.keep();
+	// Not to be told is no reason not to save.
+	const count = await api.placeModelNotes(stamp, indexes).catch(() => null);
+	return count && hasNotes(count) ? notesAnswer(await asker(notesRequest(count))) : false;
+}
+
 /** The rows at `indexes` as a model file, downloaded. */
 export async function saveModelFile(stamp: string, indexes: number[]): Promise<void> {
 	try {
-		const made = await api.placeModel(stamp, indexes);
+		const notes = await withNotes(stamp, indexes);
+		if (notes === null) return;
+		const made = await api.placeModel(stamp, indexes, notes);
 		const file = modelFileName(made.name);
 		download(new Blob([made.data]), file);
 		if (made.leftOut.length)

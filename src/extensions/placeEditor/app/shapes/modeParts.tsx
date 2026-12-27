@@ -499,6 +499,7 @@ export function ModePanel<T extends string>({
 	onTab,
 	at,
 	pin,
+	wide,
 	onClose,
 	children,
 }: {
@@ -511,12 +512,15 @@ export function ModePanel<T extends string>({
 	at?: Hand;
 	/** It goes as a line is begun, unless it is pinned. */
 	pin?: { on: boolean; set: (on: boolean) => void };
+	/** It has more room where the window is large. */
+	wide?: boolean;
 	onClose: () => void;
 	children: ReactNode;
 }) {
 	const { phone, rails } = useModeForm();
 	const [hand] = useHand();
 	const left = (at ?? hand) === "left";
+	// biome-ignore lint/correctness/useExhaustiveDependencies: as wide as it is, it leaves the bars more or less room
 	useLayoutEffect(() => {
 		// On a phone it has the sticks' room, and what stood there comes back as it shuts.
 		if (phone || rails) {
@@ -528,10 +532,14 @@ export function ModePanel<T extends string>({
 		// It stands clear of the bars, and the View chip and the grid's of it.
 		roomChanged();
 		return roomLater;
-	}, [phone, rails]);
+	}, [phone, rails, wide]);
 	return (
 		<section
-			className={cx("card shapes-drawer mode-panel", left && "mode-panel--left")}
+			className={cx(
+				"card shapes-drawer mode-panel",
+				left && "mode-panel--left",
+				wide && "mode-panel--wide",
+			)}
 			aria-label={title}
 		>
 			<header className="card-head">

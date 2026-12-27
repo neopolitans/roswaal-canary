@@ -181,17 +181,183 @@
 	resize: none;
 }
 
-.shapes-sets {
+/* The library: what is always there, the sets, and the brushes in the rest of it. */
+.shapes-library {
 	display: flex;
-	flex: none;
-	gap: 4px;
-	overflow-x: auto;
-	overscroll-behavior: contain;
-	scrollbar-width: none;
-	touch-action: pan-x;
+	flex: 0 1 auto;
+	flex-direction: column;
+	gap: 8px;
+	min-height: 0;
 }
 
-.shapes-sets > button,
+.shapes-over {
+	display: grid;
+	flex: none;
+	gap: 8px;
+}
+
+.shapes-seek {
+	display: flex;
+	gap: 6px;
+}
+
+.shapes-search {
+	position: relative;
+	display: block;
+	flex: 1;
+	min-width: 0;
+	color: var(--fg-muted);
+}
+
+.shapes-search > svg {
+	position: absolute;
+	top: 50%;
+	left: 9px;
+	transform: translateY(-50%);
+	pointer-events: none;
+}
+
+.shapes-search > .shapes-find {
+	min-height: max(34px, var(--menu-row));
+	padding-left: 32px;
+}
+
+/* Those used last and the favourites: a press each, whatever set is open. */
+.shapes-yours {
+	display: grid;
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+	gap: 5px;
+}
+
+.shapes-library[data-wide] .shapes-yours {
+	grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+
+.shapes-mode .shapes-yours > button {
+	position: relative;
+	min-width: 0;
+	height: max(38px, var(--menu-row));
+	padding: 0;
+	overflow: hidden;
+	background: #dad7cd;
+	border: 2px solid transparent;
+	border-radius: 6px;
+}
+
+.shapes-mode .shapes-yours > button.on {
+	border-color: var(--accent);
+}
+
+/* The middle of its picture: there it is as wide as it gets. */
+.shapes-yours > button > canvas {
+	display: block;
+	width: 170%;
+	margin-left: -35%;
+}
+
+.shapes-yours > button > svg {
+	position: absolute;
+	right: 1px;
+	bottom: 1px;
+	width: 11px;
+	height: 11px;
+	fill: #b3263f;
+}
+
+.shapes-mode .shapes-yours > button:last-child {
+	color: var(--fg);
+	background: var(--bg-input);
+}
+
+.shapes-mode .shapes-yours > button:last-child.on {
+	background: color-mix(in srgb, var(--accent) 24%, var(--bg-panel));
+}
+
+/* Every set, seen at once and one press away. */
+.shapes-shelves {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	gap: 0 2px;
+}
+
+.shapes-shelves[data-laid="side"] {
+	flex-direction: column;
+	flex-wrap: nowrap;
+	width: 128px;
+}
+
+.shapes-mode :is(.shapes-shelves > button, .shapes-fold) {
+	flex: none;
+	min-height: max(28px, var(--menu-row));
+	padding: 2px 8px;
+	white-space: nowrap;
+	text-align: left;
+	color: var(--fg);
+	background: none;
+	border: 1px solid transparent;
+	border-radius: var(--radius-sm);
+}
+
+.shapes-mode .shapes-shelves > button:hover {
+	background: var(--bg-hover);
+}
+
+.shapes-mode .shapes-shelves > button.on {
+	background: color-mix(in srgb, var(--accent) 24%, var(--bg-panel));
+}
+
+/* The parts of a set are a line of their own, tied to what is under them. */
+.shapes-parts {
+	padding-left: 6px;
+	border-left: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+/* On a short window the sets are one line, which opens over the brushes. */
+.shapes-mode .shapes-fold {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	max-width: 55%;
+	background: var(--bg-input);
+}
+
+.shapes-fold > span {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.shapes-fold[aria-expanded="true"] > svg {
+	transform: rotate(180deg);
+}
+
+.shapes-opened {
+	display: flex;
+	flex: 0 1 auto;
+	flex-direction: column;
+	gap: 8px;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.shapes-beside {
+	display: flex;
+	flex: 0 1 auto;
+	gap: 10px;
+	min-height: 0;
+}
+
+.shapes-shelf {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	min-height: 0;
+}
+
 .shapes-groups > button,
 .shapes-choice > button {
 	flex: none;
@@ -220,7 +386,6 @@
 	border-radius: var(--radius-sm);
 }
 
-.shapes-sets > button.on,
 .shapes-groups > button.on,
 .shapes-choice > button.on {
 	background: color-mix(in srgb, var(--accent) 24%, var(--bg-panel));
@@ -520,7 +685,7 @@
 	--track: 130px;
 }
 
-.shapes-mode--finger :is(.shapes-sets, .shapes-groups, .shapes-choice, .shapes-outlines) > button {
+.shapes-mode--finger :is(.shapes-groups, .shapes-choice, .shapes-outlines) > button {
 	min-height: 44px;
 }
 
@@ -1667,6 +1832,14 @@
 
 .shapes-mode--finger .mode-panel {
 	width: 340px;
+}
+
+/* The brushes have more room where the window has, and stand narrow where they stay out. */
+@media (min-width: 1100px) {
+	.mode-panel.mode-panel--wide,
+	.shapes-mode--finger .mode-panel.mode-panel--wide {
+		width: 460px;
+	}
 }
 
 .mode-body {

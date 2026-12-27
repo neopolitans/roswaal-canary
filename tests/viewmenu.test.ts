@@ -190,6 +190,7 @@ function driven(part = 3, tool: "select" | null = "select") {
 		workspace: number;
 		attach(el: unknown): void;
 		pickId(x: number, y: number): Promise<number>;
+		partAlong(eye: number[], d: number[], seen: number): { id: number; t: number } | null;
 		drawHandles(): void;
 		showSelection(): void;
 		redraw(): void;

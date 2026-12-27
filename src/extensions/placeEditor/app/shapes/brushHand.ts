@@ -40,11 +40,11 @@ const SIZES = [0.01, 100] as const;
 export const isLine = (brush: AnyBrush): brush is Brush => !brush.kind;
 interface OwnSet {
 	name: string;
+	/** The larger set it is a part of. */
+	within?: string;
 	/** Words they are found by. */
 	tags: readonly string[];
 	brushes: readonly AnyBrush[];
-	/** The larger set it is one part of. */
-	within?: string;
 }
 export const OWN_SETS: readonly OwnSet[] = OWN_BRUSHES.flatMap(
 	({ name = "", tags = [], brushes }): OwnSet[] =>
@@ -54,9 +54,8 @@ const OWN: ReadonlyMap<string, AnyBrush> = new Map(
 	OWN_SETS.flatMap(({ brushes }) => brushes.map((one) => [one.id, one])),
 );
 
-const RECENTS = "Recent";
-const LIKED = "Favourites";
-const MINE = "Mine";
+/** The set of a person's own. */
+export const MINE = "Mine";
 
 interface Size {
 	width: number;
@@ -76,8 +75,8 @@ export class BrushHand {
 	private others: BrushSet["others"];
 	private edits = new Map<string, AnyBrush>();
 	private sizes = new Map<string, Size>();
-	private recent: string[] = [];
-	private liked: string[] = [];
+	private usedLast: string[] = [];
+	private likes: string[] = [];
 	private timer: ReturnType<typeof setTimeout> | undefined;
 
 	/** `refused`: the storage would not keep them. */
@@ -93,8 +92,8 @@ export class BrushHand {
 			this.others = set?.others;
 			const from = JSON.parse(store?.getItem(HAND) ?? "null") ?? {};
 			if (typeof from.id === "string") id = from.id;
-			this.recent = words(from.recent);
-			this.liked = words(from.liked);
+			this.usedLast = words(from.recent);
+			this.likes = words(from.liked);
 			for (const text of words(from.edits)) {
 				const [one] = readBrushes(text).set?.brushes ?? [];
 				if (one) this.edits.set(one.id, one);
@@ -119,18 +118,25 @@ export class BrushHand {
 		return this.kept;
 	}
 
-	/** The sets of the library, the first of them those used last. */
-	get sets(): readonly { name: string; brushes: readonly AnyBrush[] }[] {
-		const of = (ids: readonly string[]) => ids.flatMap((id) => this.saved(id) ?? []);
+	/** Every set there is, and a person's own last. */
+	get sets(): readonly { name: string; within?: string; brushes: readonly AnyBrush[] }[] {
 		return [
-			{ name: RECENTS, brushes: of(this.recent) },
-			{ name: LIKED, brushes: of(this.liked) },
-			...OWN_SETS.map(({ name, brushes }) => ({
-				name,
-				brushes: brushes.map((one) => this.saved(one.id) ?? one),
+			...OWN_SETS.map(({ brushes, ...set }) => ({
+				...set,
+				brushes: this.those(brushes.map(({ id }) => id)),
 			})),
-			{ name: MINE, brushes: this.mine },
-		].filter(({ brushes }) => brushes.length > 0);
+			...(this.mine.length > 0 ? [{ name: MINE, brushes: this.mine }] : []),
+		];
+	}
+	/** The brushes used last, the last first; and the favourites. */
+	get recent(): readonly AnyBrush[] {
+		return this.those(this.usedLast);
+	}
+	get liked(): readonly AnyBrush[] {
+		return this.those(this.likes);
+	}
+	private those(ids: readonly string[]): AnyBrush[] {
+		return ids.flatMap((id) => this.saved(id) ?? []);
 	}
 
 	/** Those that every word of `text` is said of: by name, words of their own, their set or their note. Those so named come first. */
@@ -143,8 +149,8 @@ export class BrushHand {
 			if (!wanted.every((word) => said.includes(word)) || found.has(one.id)) return;
 			found.set(one.id, { one, named: wanted.some((word) => name.includes(word)) });
 		};
-		for (const { name, tags, brushes } of OWN_SETS)
-			for (const one of brushes) look(this.saved(one.id) ?? one, [name, ...tags]);
+		for (const { name, within = name, tags, brushes } of OWN_SETS)
+			for (const one of brushes) look(this.saved(one.id) ?? one, [name, within, ...tags]);
 		for (const one of this.mine) look(one, [MINE]);
 		const all = [...found.values()];
 		return [...all.filter(({ named }) => named), ...all.filter(({ named }) => !named)].map(
@@ -153,7 +159,7 @@ export class BrushHand {
 	}
 
 	isLiked(id: string): boolean {
-		return this.liked.includes(id);
+		return this.likes.includes(id);
 	}
 	isMine(id: string): boolean {
 		return this.mine.some((one) => one.id === id);
@@ -216,13 +222,13 @@ export class BrushHand {
 	/** A line has been drawn with it. */
 	used(): void {
 		const { id } = this.brush;
-		if (this.recent[0] === id) return;
-		this.recent = [id, ...this.recent.filter((one) => one !== id)].slice(0, RECENT);
+		if (this.usedLast[0] === id) return;
+		this.usedLast = [id, ...this.usedLast.filter((one) => one !== id)].slice(0, RECENT);
 		this.keep();
 	}
 
 	like(id: string): void {
-		this.liked = this.isLiked(id) ? this.liked.filter((one) => one !== id) : [id, ...this.liked];
+		this.likes = this.isLiked(id) ? this.likes.filter((one) => one !== id) : [id, ...this.likes];
 		this.keep();
 	}
 
@@ -287,8 +293,8 @@ export class BrushHand {
 		this.edits.delete(id);
 		this.sizes.delete(id);
 		if (!OWN.has(id)) {
-			this.recent = this.recent.filter((one) => one !== id);
-			this.liked = this.liked.filter((one) => one !== id);
+			this.usedLast = this.usedLast.filter((one) => one !== id);
+			this.likes = this.likes.filter((one) => one !== id);
 		}
 		this.brush = this.saved(id) ?? (OWN.get(FIRST) as AnyBrush);
 		this.keepOwn();
@@ -356,7 +362,7 @@ export class BrushHand {
 	writeHand(): void {
 		clearTimeout(this.timer);
 		this.timer = undefined;
-		const { recent, liked } = this;
+		const { usedLast: recent, likes: liked } = this;
 		const edits = [...this.edits.values()].map((one) => writeBrushes({ brushes: [one] }));
 		const sizes = Object.fromEntries(this.sizes);
 		this.write(HAND, JSON.stringify({ id: this.brush.id, recent, liked, edits, sizes }));

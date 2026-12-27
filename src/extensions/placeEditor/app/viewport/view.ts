@@ -191,6 +191,13 @@ export interface ViewRenderer {
 	 */
 	moveRows?(scene: PlaceScene, ids: ReadonlySet<number>, touched?: Touched): boolean;
 	/**
+	 * What `moveRows` moved has come to rest and stays in the view as it is,
+	 * as shapes waiting to be put in the place do: the sun's and the sky's
+	 * maps, the lighting cells and the light grid are drawn again with it, as
+	 * `setScene` has them drawn for parts that are another.
+	 */
+	castersMoved?(): void;
+	/**
 	 * The scene's Beams and ParticleEmitters with other gradients and curves,
 	 * as one is dragged in Properties: nothing else of the scene is given
 	 * again. False where more than those differ, and nothing is changed.

@@ -99,6 +99,12 @@ export function boxesOf(scene: PlaceScene): BoxIndex {
 
 const withKept = new WeakMap<PlaceScene, { extra: Float32Array; index: BoxIndex }>();
 
+/** `scene`'s rows were written where they are: its boxes are worked out again when next asked for. */
+export function forgetBoxes(scene: PlaceScene): void {
+	indexKept.delete(scene);
+	withKept.delete(scene);
+}
+
 /**
  * A scene's boxes and `extra` boxes (six numbers each: terrain's drawn
  * nodes), in buckets, worked out once for each pair; the scene's alone

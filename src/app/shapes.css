@@ -1524,13 +1524,24 @@
 	background: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
-/* Done is as quiet as the rest, in blue; and in sight where the bar is longer than its room. */
-.shapes-mode .vp-side-tile.vp-side-done {
+/* Filled in blue as Done is in the row, and no larger than the rest: it is
+   looked for by its colour. In sight where the bar is longer than its room. */
+.shapes-mode .vp-side-tile.vp-side-done,
+.shapes-mode .vp-side-tile.vp-side-done:hover:not(:disabled) {
 	position: sticky;
 	bottom: 0;
 	z-index: 1;
-	color: var(--accent);
-	background: var(--bg-panel);
+	color: #fff;
+	background: var(--accent);
+}
+
+.shapes-mode .vp-side-tile.vp-side-done:hover:not(:disabled) {
+	filter: brightness(1.08);
+}
+
+:root[data-look="four-colours"] .shapes-mode .vp-side-tile.vp-side-done {
+	color: var(--four-black);
+	background: var(--four-orange);
 }
 
 .vp-side-paint,

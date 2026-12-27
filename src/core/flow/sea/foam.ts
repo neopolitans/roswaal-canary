@@ -194,8 +194,14 @@ class Laid {
 				this.flat([add(root, side, w / 2), add(root, side, -w / 2), tip], layer, ink);
 			} else {
 				const long = unit(sub(b, a));
-				const lap = Math.min(0.04, w0 * 0.2);
-				this.bar(add(a, long, -lap), add(b, long, lap), (w0 + w1) / 2, layer, ink);
+				const w = (w0 + w1) / 2;
+				// On past where it bends by as much as closes the outside of that.
+				const lap = (i: number) => {
+					if (i < 1 || i >= n) return 0;
+					const half = bent(way(i - 1), way(i)) + bent(long, j === i ? way(i - 1) : way(i));
+					return Math.min(w * 0.4, 0.02 + (w / 2) * Math.tan((Math.min(half, 90) / 2) * RAD));
+				};
+				this.bar(add(a, long, -lap(j)), add(b, long, lap(e)), w, layer, ink);
 			}
 			j = e;
 		}

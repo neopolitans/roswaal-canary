@@ -132,8 +132,7 @@ describe("recipes from before", () => {
 			),
 		);
 		// Foam came after r1, which has no words for it: it is written plain until there is an r2.
-		for (const type of SHAPE_TYPES)
-			if (type !== "foam") expect(seen).toContain(`r1 ${type}`);
+		for (const type of SHAPE_TYPES) if (type !== "foam") expect(seen).toContain(`r1 ${type}`);
 	});
 
 	it("make a Model again that is as it was made", () => {

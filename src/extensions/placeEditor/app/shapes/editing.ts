@@ -19,8 +19,9 @@ import {
 	sameGrip,
 } from "./grips.js";
 import type { HandEvent } from "./hands.js";
+import { pointPut, pointTaken } from "./linePoints.js";
 import { type Marked, Marks } from "./marks.js";
-import type { SheetSeen } from "./overlay.js";
+import type { SheetSeen, Tell } from "./overlay.js";
 import {
 	dragMark,
 	drawnRing,
@@ -29,13 +30,13 @@ import {
 	linesOf,
 	lowsOf,
 	outwards,
-	pointAdded,
 	shownPoints,
 	type Target,
 	tapInside,
 	tapMark,
 	tapRound,
 	targetOf,
+	WHOLE,
 } from "./picking.js";
 import type { Sculpture } from "./sculpture.js";
 import type { ShapesHost } from "./session.js";
@@ -54,8 +55,8 @@ const MISSED = 2;
 const HELD = 260;
 /** How much nearer than a mark a handle counts as, as it stands among them. */
 const HANDLE_FIRST = 4;
-/** Two taps on the line this close together, in milliseconds, put a point there. */
-const TWICE = 400;
+/** Two taps in one place this close together, in milliseconds and in pixels, put a point on the line there, or take away the one there is. */
+const TWICE = { ms: 420, mouse: 8, pen: 14, touch: 26 };
 /** How long what an undo was of shows, in milliseconds, and the most shapes that do. */
 const FLASH = 420;
 const FLASHED = 12;
@@ -70,10 +71,15 @@ export interface LinesShown {
 	spots?: readonly V3[];
 	grid?: SheetSeen | null;
 	spot?: number;
+	tells?: readonly Tell[];
 	/** The rubber, and what goes once it is lifted. */
 	rub?: Marked["rub"];
 	lit?: readonly FlowShape[];
 }
+
+/** The line itself, or where it hangs lowest: a place of it. */
+const isOnLine = (grip: Grip | null): grip is Extract<Grip, { at: number }> =>
+	grip?.kind === "line" || grip?.kind === "sag";
 
 export class Editing {
 	private readonly marks = new Marks();
@@ -83,7 +89,10 @@ export class Editing {
 	/** A grip has been pressed, and not moved yet: a tap on it, where it is let go. */
 	private pressed: Grip | null = null;
 	private round: [number, number][] | null = null;
-	private lineTap = Number.NEGATIVE_INFINITY;
+	/** The last tap, and what was tapped of the line picked: a second there is one of two. */
+	private tapped: { ms: number; x: number; y: number; on: string } | null = null;
+	/** Till when a tap is still one of those that did something: a hand that taps on and on does it once. */
+	private quiet = Number.NEGATIVE_INFINITY;
 	/** Since when the line itself is pressed, in milliseconds, and what says that it is pulled from now on. */
 	private since = 0;
 	private holding: ReturnType<typeof setTimeout> | undefined;
@@ -196,6 +205,50 @@ export class Editing {
 		return pressed.at;
 	}
 
+	/** What is pressed may still be tapped, by a hand that slides a little as it touches: a mark, the line or the plus, and no handle. */
+	get mayTap(): boolean {
+		const { pressed } = this;
+		return pressed !== null && ["mark", "line", "sag", "more"].includes(pressed.kind);
+	}
+	/** Whether a tap on `what` of the line picked is the second of two. The next is a first again. */
+	private isTwice(what: string, x: number, y: number): boolean {
+		const { tapped: was, by } = this;
+		const ms = performance.now();
+		const twice =
+			was?.on === what && ms - was.ms < TWICE.ms && Math.hypot(x - was.x, y - was.y) < TWICE[by];
+		if (twice) this.quiet = ms + TWICE.ms;
+		this.tapped = ms < this.quiet ? null : { ms, x, y, on: what };
+		return twice;
+	}
+	/** A point on the line picked at the place `at` of it, picked to be moved. */
+	private putPoint(at: number): string | undefined {
+		const { sculpture } = this;
+		const { picked: f } = sculpture;
+		if (f?.type !== "path") return undefined;
+		const { shape, part } = pointPut(f, at);
+		if (shape !== f && !sculpture.put(shape)) return "That is as many points as a line has";
+		sculpture.pickParts({ parts: [part], dots: [] });
+		return shape === f ? undefined : "A point more. Drag it";
+	}
+	private takePoint(i: number): string | undefined {
+		const { sculpture } = this;
+		const { picked: f } = sculpture;
+		if (f?.type !== "path") return undefined;
+		const without = pointTaken(f, i);
+		if (typeof without === "string") return without;
+		if (!sculpture.put(without)) return undefined;
+		sculpture.pickParts(WHOLE);
+		return "The point is gone. Undo brings it back";
+	}
+
+	/** The plus beyond an end of the line picked is what is pressed: `before` its start. Let go of, as it is the session's from here. Null for anything else. */
+	goesFrom(): { before: boolean } | null {
+		const { pressed } = this;
+		if (pressed?.kind !== "more") return null;
+		this.drop();
+		return { before: pressed.before };
+	}
+
 	/** The hand has moved to `x`, `y` with what it holds; `first`: only now enough to mean it. */
 	drag(x: number, y: number, e: HandEvent, first: boolean): void {
 		const { sculpture, host } = this;
@@ -224,8 +277,8 @@ export class Editing {
 		if (grip.kind === "line" && this.pulls) this.hot = { kind: "sag", at: grip.at };
 		else if (grip.kind === "line") {
 			// Pulled: a point there, and that is what is held.
-			if (!isLined(f)) return;
-			const { shape, part } = pointAdded(f, grip.at);
+			if (f.type !== "path") return;
+			const { shape, part } = pointPut(f, grip.at);
 			if (!sculpture.put(shape)) return;
 			sculpture.pickParts({ parts: [part], dots: [] });
 			this.hot = { kind: "mark", mark: { k: "point", i: part } };
@@ -275,9 +328,16 @@ export class Editing {
 	/**
 	 * A press let go where it was, at `x`, `y`: inwards on the shape picked,
 	 * outwards beside it, or another shape. `hit`: the shape there, and where
-	 * in the world; null for none.
+	 * in the world; null for none. A second tap in the same place puts a point
+	 * on the line there, or takes away the one that is. Answers what is to be
+	 * said of it.
 	 */
-	tap(x: number, y: number, more: boolean, hit: { shape: number; at: V3 } | null): void {
+	tap(
+		x: number,
+		y: number,
+		more: boolean,
+		hit: { shape: number; at: V3 } | null,
+	): string | undefined {
 		const { sculpture, pressed } = this;
 		clearTimeout(this.holding);
 		const round = this.round !== null;
@@ -286,23 +346,29 @@ export class Editing {
 		const all = more || sculpture.several;
 		const f = sculpture.picked;
 		const mark = pressed && markOf(pressed);
-		if (mark) return sculpture.pickParts(tapMark(sculpture.at, mark, all));
-		if (pressed?.kind === "line" && f && isLined(f)) {
-			const now = performance.now();
-			const twice = now - this.lineTap < TWICE;
-			this.lineTap = now;
-			if (twice) {
-				const { shape, part } = pointAdded(f, pressed.at);
-				if (sculpture.put(shape)) sculpture.pickParts({ parts: [part], dots: [] });
-				return;
-			}
-		} else if (pressed) return;
+		if (mark) {
+			const twice = this.isTwice(`${mark.k} ${mark.i}`, x, y);
+			if (twice && !all && mark.k === "point" && f?.type === "path") return this.takePoint(mark.i);
+			sculpture.pickParts(tapMark(sculpture.at, mark, all));
+			return undefined;
+		}
+		// On the line, under a handle or not; or anywhere on what lies along it.
+		const near = pressed ? LINES[this.by] : Number.POSITIVE_INFINITY;
+		const isOwn = pressed !== null || hit?.shape === sculpture.pick;
+		const at = isOnLine(pressed) ? pressed.at : isOwn ? this.marks.lineAt(x, y, near) : -1;
+		if (f?.type === "path" && !all && at >= 0) {
+			if (this.isTwice("line", x, y)) return this.putPoint(at);
+		} else this.tapped = null;
+		if (pressed) return undefined;
 		if (!hit) {
 			// Beside it: a step out. Not where several are being added to, nor for one that just missed.
 			if (!all && !round && !this.justMissed(x, y)) sculpture.pickOut();
-			return;
+			return undefined;
 		}
-		if (hit.shape !== sculpture.pick) return sculpture.choose(hit.shape);
+		if (hit.shape !== sculpture.pick) {
+			sculpture.choose(hit.shape);
+			return undefined;
+		}
 		if (f)
 			sculpture.pickParts(
 				tapInside(f, sculpture.at, hit.at, this.screen, {
@@ -312,6 +378,7 @@ export class Editing {
 					every: sculpture.every,
 				}),
 			);
+		return undefined;
 	}
 
 	/** Whether a tap at `x`, `y` is so near a mark, a handle or the line that it was meant for one of them. */
@@ -356,8 +423,9 @@ export class Editing {
 		if (left <= 0) this.flashed = null;
 		// Until it has faded, a frame more each time.
 		else host.redraw();
-		const { ring = null, spots, spot, rub = null, lit = [], grid = null } = lines;
-		const some = lines.picked || lines.over || ring || spots || rub || grid || lit.length > 0;
+		const { ring = null, spots, spot, rub = null, lit = [], grid = null, tells = [] } = lines;
+		const some =
+			lines.picked || lines.over || ring || spots || rub || grid || lit.length + tells.length > 0;
 		if (!shown && left <= 0 && !some) return this.marks.none();
 		this.marks.draw(host.canvas(), host.shot(), {
 			shape: shown ? (picked ?? null) : null,
@@ -378,6 +446,7 @@ export class Editing {
 			lit,
 			grid,
 			spots: spots ? { at: spots, held: spot ?? -1 } : null,
+			tells,
 			back: host.look().back,
 		});
 	}

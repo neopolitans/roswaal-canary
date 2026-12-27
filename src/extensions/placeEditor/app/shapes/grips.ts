@@ -60,6 +60,8 @@ export type Grip =
 	| { kind: "edge"; ring: number; axis: 0 | 2 }
 	/** How far off what is not picked follows. */
 	| { kind: "reach" }
+	/** The plus beyond an end of a line, `before` its start: the line goes on from there. */
+	| { kind: "more"; before: boolean }
 	/** The line itself, at a place of `lineThrough`: pulled, it has a point there. */
 	| { kind: "line"; at: number }
 	/** A line that hangs, at such a place of it: pulled up or down it hangs less, or more. */
@@ -293,6 +295,7 @@ export class GripDrag {
 			case "reach":
 				return this.reached(to);
 			case "line":
+			case "more":
 				return null;
 			case "sag":
 				return this.sagged(to, step.move, grip.at);

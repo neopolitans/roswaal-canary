@@ -291,6 +291,31 @@ describe("by its ends", () => {
 			expect(again.pts, id).toHaveLength(path.pts.length);
 		}
 	});
+	it("keeps the corners that somebody put in it, though it is hung again and again", () => {
+		const boxes = [FLOOR, { p: [0, 12.9, -4], s: [60, 1, 16] } as Box];
+		const ground = groundOf(boxes.map(piece));
+		const xs = [-20, -4, 12, 24];
+		const f = {
+			type: "path",
+			pts: xs.map((x, i) => ({
+				p: [x, 12.3, -2] as Vec,
+				...(i > 0 && i < 3 ? { sharp: true } : {}),
+			})),
+			face: [0, 0, 1],
+			s: named("lantern-string").s,
+		} as PathShape;
+		let path = tidy(f) as PathShape;
+		for (let i = 0; i < 3; i++) {
+			path = tidy(hangPath(path, ground)) as PathShape;
+			expect(path.pts.map(({ p }) => p[0])).toEqual(xs);
+			expect(path.pts.map(({ sharp }) => !!sharp)).toEqual([false, true, true, false]);
+			expect(path.hung?.ties?.map(({ own }) => own)).toEqual([true, true]);
+			const kept = unpackRecipe(packRecipe(path) ?? "");
+			expect(kept).toEqual(path);
+		}
+		const free = hangPath(path, groundOf([FLOOR].map(piece)));
+		expect(free.pts.filter(({ sharp }) => sharp)).toHaveLength(2);
+	});
 	it("only by its start, where the rest is for the wind", () => {
 		const { path } = drawn("paper-streamers", "from post to post");
 		expect(path.hung?.start).toBeDefined();

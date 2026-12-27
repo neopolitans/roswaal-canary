@@ -129,6 +129,7 @@ export const GESTURES: readonly Gesture[] = [
 	{ keys: ["Shift"], beside: "drag", does: "Move the view", tool: "draw", rest: true },
 	{ keys: ["Hold still"], does: "Make it clean", tool: "draw", rest: true },
 	{ keys: [], beside: "tap", does: "Set points", tool: "draw", rest: true },
+	{ keys: ["Twice"], beside: "tap", does: "A point more, or one less", tool: "edit", rest: true },
 	{ keys: [], beside: "drag", does: "Draw it anew, on the line", tool: "edit", rest: true },
 	{ keys: ["Hold still"], beside: "drag", does: "Pull it", tool: "edit", rest: true },
 	{ keys: ["Shift"], beside: "let go", does: "Perfect shape, once it is clean", tool: "draw" },
@@ -232,10 +233,12 @@ const TAPPED: readonly (Gesture<never> & { from: number })[] = [
 		get keys() {
 			return capsOf(keysOf(SCULPT.make)[0]);
 		},
-		does: "End, or tap the last",
+		does: "End",
 		rest: true,
 		from: 2,
 	},
+	{ keys: ["Twice"], beside: "tap", does: "The last point", rest: true, from: 1 },
+	{ keys: [], beside: "drag", does: "Draw the next stretch", rest: true, from: 2 },
 	{ keys: [], beside: "tap", does: "Close it, on the first", rest: true, from: 3 },
 	{
 		get keys() {

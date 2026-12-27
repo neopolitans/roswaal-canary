@@ -50,7 +50,7 @@ describe("the sets", () => {
 			OWN_SETS.flatMap(({ brushes }) => brushes.map(({ id }) => id)).sort(),
 		);
 		const water = own.find(({ name }) => name === "Water");
-		expect(water?.parts.map(({ name }) => name)).toEqual(["Waves", "Foam", "Flowing"]);
+		expect(water?.parts.map(({ name }) => name)).toEqual(["Waves", "Foam", "Flowing", "Stylised"]);
 		// And found by that word too.
 		const found = new BrushHand(null).find("water").map(({ id }) => id);
 		expect(water?.brushes.filter(({ id }) => !found.includes(id))).toEqual([]);

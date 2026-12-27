@@ -6,6 +6,7 @@
 
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { findSettings } from "../src/app/actions/find.js";
 import {
 	applyMotion,
 	before,
@@ -22,10 +23,10 @@ import {
 	MOTION,
 	motionTime,
 	OVERSHOOT,
+	OVERSHOOTS,
 	pressDown,
 	pressUp,
 	SPEEDS,
-	setOvershoot,
 	settleMotion,
 	travel,
 	whenLetGo,
@@ -226,7 +227,7 @@ describe("a thing that comes and goes", () => {
 			bottom: 500,
 		});
 		// A few pixels past it, and in, in the same time.
-		expect(shown(one, one.now!.frames[1]).left).toBe(285);
+		expect(shown(one, one.now!.frames[1]).left).toBeCloseTo(286.6, 1);
 		one.over();
 		expect(inMotion()).toBe(false);
 	});
@@ -452,7 +453,7 @@ describe("a click into its place", () => {
 		place(size, 300);
 		alone();
 		expect(click(size)).toBe(true);
-		expect(shown(size, size.now!.frames[1]).left).toBe(304);
+		expect(shown(size, size.now!.frames[1]).left).toBeCloseTo(305.4, 1);
 	});
 
 	it("is not for what goes, nor for what lies over the rest", () => {
@@ -467,20 +468,42 @@ describe("a click into its place", () => {
 	});
 
 	it("is as large as it is set, and in no more time", () => {
-		const past = (share: number) => {
-			setOvershoot(share);
+		const past = (percent: number) => {
+			applyMotion(false, 100, percent);
 			const one = new Fake("side", { left: 280, top: 200, width: 52, height: 300 });
 			bar.append(one);
 			come(el(one), { from: "left" });
 			const { duration, frames } = one.now!;
 			settleMotion();
 			one.remove();
-			return [duration, frames.length === 3 ? shown(one, frames[1]).left - 280 : 0];
+			return [duration, Math.round((shown(one, frames[1]).left - 280) * 10) / 10];
 		};
-		expect(past(OVERSHOOT)).toEqual([MOTION.usual, 5]);
-		expect(past(OVERSHOOT * 2)).toEqual([MOTION.usual, 10]);
-		expect(past(0)).toEqual([MOTION.usual, 0]);
-		setOvershoot(OVERSHOOT);
+		expect(past(OVERSHOOT)).toEqual([MOTION.usual, 6.6]);
+		expect(past(OVERSHOOT * 2)).toEqual([MOTION.usual, 13.3]);
+		expect(past(1)).toEqual([MOTION.usual, 0.8]);
+	});
+
+	it("is 1% to 16% by ones, and 8% until it is chosen", () => {
+		expect(OVERSHOOTS).toEqual(Array.from({ length: 16 }, (_, i) => i + 1));
+		expect(DEFAULTS.overshoot).toBe(8);
+	});
+
+	it("is as far for every tile of a bar, though one alone has little room", () => {
+		applyMotion(false, 100, 16);
+		bar.size = { left: 0, top: 0, width: 400, height: 56 };
+		const play = before(el(bar), ".vp-tile", { onOne: true });
+		// The last is a pixel from the end of the bar.
+		const fresh = [40, 160, 359].map((left, i) => tool(`Tile ${i}`, left));
+		for (const one of fresh) {
+			one.size = { ...one.size, top: 8 };
+			bar.append(one);
+		}
+		play();
+		const sizes = fresh.map((one) => one.now!.frames[2].transform);
+		expect(new Set(sizes).size).toBe(1);
+		const [, by] = /scale\(([\d.]+)\)/.exec(String(sizes[0]))!;
+		expect(Number(by)).toBeGreaterThan(1);
+		expect(359 + 40 + 20 * (Number(by) - 1)).toBeLessThanOrEqual(400);
 	});
 });
 
@@ -536,6 +559,8 @@ describe("Reduced UX Animations", () => {
 			on: () => true,
 		});
 		expect(all.find(({ id }) => id === "lessMotion")).toMatchObject({ tab: "workspace" });
+		for (const text of ["bounce", "spring", "click"])
+			expect(findSettings(all, text)[0].setting.id, text).toBe("overshoot");
 	});
 
 	it("has the last word over the system in every stylesheet", () => {

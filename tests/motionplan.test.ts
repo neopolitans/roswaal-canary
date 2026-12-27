@@ -171,16 +171,48 @@ describe("a tool that clicks in", () => {
 		});
 	});
 
-	it("goes no farther than the room there is: all, half, or not at all", () => {
+	it("goes no farther than the room there is, and not at all where there is none", () => {
 		const to = box(100, 100, 50, 40);
 		const track = (peak: Box): Track => ({ from: box(20, 100, 50, 40), to, is: "moved", peak });
 		const past = (standing: Box[], view = VIEW) =>
-			roomToClick([track(shifted(to, 8, 0))], standing, view)[0].peak?.left;
-		expect(past([])).toBe(108);
-		expect(past([box(156, 100, 60, 40)])).toBe(104);
-		expect(past([box(152, 100, 60, 40)])).toBeUndefined();
-		expect(past([], box(0, 0, 155, 760))).toBe(104);
-		expect(past([], box(0, 0, 151, 760))).toBeUndefined();
+			(roomToClick([track(shifted(to, 8, 0))], standing, view)[0].peak?.left ?? 100) - 100;
+		expect(past([])).toBe(8);
+		for (const gap of [1, 3, 6]) {
+			for (const by of [past([box(150 + gap, 100, 60, 40)]), past([], box(0, 0, 150 + gap, 760))]) {
+				expect(by).toBeGreaterThan(gap - 1);
+				expect(by).toBeLessThanOrEqual(gap + 0.75);
+			}
+		}
+		expect(past([], box(0, 0, 150, 760))).toBe(0);
+	});
+
+	it("takes a change as one: all as far as the one with the least room", () => {
+		const tos = [box(100, 100, 50, 40), box(400, 100, 50, 40), box(700, 100, 50, 40)];
+		const all = roomToClick(
+			tos.map(
+				(to): Track => ({ from: shifted(to, -80, 0), to, is: "moved", peak: shifted(to, 10, 0) }),
+			),
+			[box(455, 100, 60, 40)],
+			VIEW,
+		);
+		const past = all.map(({ peak, to }) => peak!.left - to.left);
+		expect(new Set(past).size).toBe(1);
+		expect(past[0]).toBeGreaterThan(4);
+		expect(past[0]).toBeLessThanOrEqual(5.75);
+	});
+
+	it("clicks though two pass each other on their way, as tiles of one bar do", () => {
+		const to = box(100, 100, 40, 40);
+		const stays = box(160, 100, 40, 40);
+		const all = roomToClick(
+			[
+				{ from: box(220, 100, 40, 40), to, is: "moved", peak: shifted(to, -5, 0) },
+				{ from: stays, to: stays, is: "new", peak: box(158, 98, 44, 44) },
+			],
+			[],
+			VIEW,
+		);
+		expect(all.map(({ peak }) => peak?.left)).toEqual([95, 158]);
 	});
 
 	it("keeps chips of a row off each other as they all grow past their size", () => {
@@ -190,7 +222,7 @@ describe("a tool that clicks in", () => {
 			left: one.left - by,
 			right: one.right + by,
 		});
-		for (const by of [2, 3.5, 9]) {
+		for (const by of [2, 3.5, 9, 14]) {
 			const all = roomToClick(
 				row.map((to): Track => ({ from: swollen(to, -5), to, is: "new", peak: swollen(to, by) })),
 				[],

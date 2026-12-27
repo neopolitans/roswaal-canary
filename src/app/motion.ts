@@ -97,19 +97,20 @@ const systemReduces = (): boolean =>
 let chosen: boolean | null = null;
 let watching = false;
 
-/** How far past its place a tool goes before it clicks in: the ring by this share of its size. */
-export const OVERSHOOT = 0.06;
-let past = OVERSHOOT;
-/** Another, for trying it out. */
-export function setOvershoot(share: number): void {
-	past = share;
-}
-/** What `most` is of it, in pixels or as a share, at the overshoot that is set. */
-const further = (most: number): number => (most * past) / OVERSHOOT;
-/** A bar and a chip go this far past, at the most; a chip that grows, this much larger; and a tile of a bar. */
-const PAST = { bar: 5, chip: 4, grown: 0.03, tile: 0.06 } as const;
 /** How many times as fast as it is written: 0.1 to 2. */
 let speed = 1;
+
+/** Overshoot's steps, in per cent, and what it is until it is chosen (the author, 27 Dec 2026). */
+export const OVERSHOOTS: readonly number[] = Array.from({ length: 16 }, (_, i) => i + 1);
+export const OVERSHOOT = 8;
+/** How far past its place a tool goes before it clicks in: the ring by this share of its size. */
+let past = OVERSHOOT / 100;
+/**
+ * And the rest for each per cent of it: a bar from the side and one that goes
+ * along by so many pixels at the most, and what grows by this share of its size.
+ */
+const PAST = { bar: 0.83, chip: 0.67, grown: 0.005, tile: 0.01 } as const;
+const further = (each: number): number => each * past * 100;
 
 /** Whether things are in their place at once now. */
 export const motionReduced = (): boolean => chosen ?? systemReduces();
@@ -119,13 +120,18 @@ export const motionTime = (ms: number): number => (motionReduced() ? 0 : ms / sp
 /** Animation speed's steps, in per cent. */
 export const SPEEDS: readonly number[] = Array.from({ length: 20 }, (_, i) => (i + 1) * 10);
 
-/** Reduced UX Animations as chosen, or null to follow the system, and Animation speed in per cent. */
-export function applyMotion(pref: boolean | null, percent = 100): void {
+/**
+ * Reduced UX Animations as chosen, or null to follow the system; Animation
+ * speed and Overshoot in per cent.
+ */
+export function applyMotion(pref: boolean | null, percent = 100, overshoot = OVERSHOOT): void {
 	chosen = pref;
 	speed = percent / 100;
+	past = overshoot / 100;
 	const write = () => {
 		document.documentElement.dataset.motion = motionReduced() ? "reduced" : "full";
 		document.documentElement.dataset.motionSpeed = `${Math.round(speed * 100)}`;
+		document.documentElement.dataset.overshoot = `${Math.round(past * 100)}`;
 	};
 	write();
 	if (watching || typeof matchMedia !== "function") return;
@@ -718,33 +724,71 @@ function tilesMove(
 ): void {
 	const play: Play = { ms: MOTION.usual, easing: "linear", group: new Set() };
 	const at = boxOf(root);
-	const places = [...here].map(([key, el]) => ({
-		el,
-		was: were.get(key),
-		box: boxOf(el),
-		own: ownOf(el),
-	}));
-	for (const { el, was, box, own } of places) {
-		if (!drawn(box)) continue;
+	const places = [...here].flatMap(([key, el]) => {
+		const box = boxOf(el);
+		if (!drawn(box)) return [];
+		const was = were.get(key);
+		const x = was ? was.box.left - ground.left - (box.left - at.left) : 0;
+		const y = was ? was.box.top - ground.top - (box.top - at.top) : 0;
+		return [{ el, was, box, ink: inkOf(el, box), own: ownOf(el), x, y, far: Math.hypot(x, y) }];
+	});
+	// What is to be seen of each keeps to its own place on the bar, and all of them click as far.
+	const tracks = places.map(({ was, box, ink, x, y, far }): Track => {
+		if (!was)
+			return { from: ink, to: ink, peak: swollenIn(ink, box, further(PAST.tile)), is: "new" };
+		if (far < STILL) return { from: ink, to: ink, is: "moved" };
+		const by = Math.min(further(PAST.chip) / far, past);
+		return { from: shifted(ink, x, y), to: ink, peak: shifted(ink, -x * by, -y * by), is: "moved" };
+	});
+	const clicking = roomToClick(tracks, [], at);
+	for (const [i, { el, was, box, own, ink, x, y, far }] of places.entries()) {
+		const { peak } = clicking[i];
 		if (!was) {
-			start(el, seenGrowing(own, TILE, further(PAST.tile)), play);
+			// Its share of the room, by how much larger what is seen of it became.
+			const by = peak ? (ink.left - peak.left) / Math.max(1, middleOf(box) - ink.left) : 0;
+			start(el, seenGrowing(own, TILE, by), play);
 			continue;
 		}
-		const x = was.box.left - ground.left - (box.left - at.left);
-		const y = was.box.top - ground.top - (box.top - at.top);
-		if (Math.hypot(x, y) < STILL) continue;
+		if (far < STILL) continue;
 		// They stand on one surface and go the same way together: a few pixels farther, and in.
-		const onward = -Math.min(further(PAST.chip) / Math.hypot(x, y), past);
+		const [ax, ay] = peak ? [peak.left - ink.left, peak.top - ink.top] : [0, 0];
+		const to = (dx: number, dy: number) =>
+			dx || dy ? `translate(${dx}px, ${dy}px) ${own}`.trim() : own || "none";
 		start(
 			el,
-			[1, onward, 0].map((by, i) => ({
-				...clicks(3)[i],
-				transform: by === 0 ? own || "none" : `translate(${x * by}px, ${y * by}px) ${own}`.trim(),
-			})),
+			[to(x, y), to(ax, ay), to(0, 0)].map((transform, k) => ({ ...clicks(3)[k], transform })),
 			play,
 		);
 	}
 }
+
+const middleOf = ({ left, right }: Box): number => (left + right) / 2;
+
+/** What of a tile is seen: all of it while it is the one chosen, or else its glyph and its name. */
+function inkOf(el: HTMLElement, box: Box): Box {
+	const { backgroundColor } = getComputedStyle(el);
+	if (!/^(?:transparent|rgba\(0, 0, 0, 0\))$/.test(backgroundColor ?? "")) return box;
+	const parts = [...el.children].map((one) => one.getBoundingClientRect());
+	const seen = parts.filter(({ width }) => width > 0);
+	if (seen.length === 0) return box;
+	return {
+		left: Math.min(...seen.map(({ left }) => left)),
+		top: Math.min(...seen.map(({ top }) => top)),
+		right: Math.max(...seen.map(({ right }) => right)),
+		bottom: Math.max(...seen.map(({ bottom }) => bottom)),
+	};
+}
+
+/** `ink` as `box`, which it is in, is made larger about its own middle. */
+const swollenIn = (ink: Box, box: Box, by: number): Box => {
+	const [x, y] = [middleOf(box), (box.top + box.bottom) / 2];
+	return {
+		left: ink.left + (ink.left - x) * by,
+		top: ink.top + (ink.top - y) * by,
+		right: ink.right + (ink.right - x) * by,
+		bottom: ink.bottom + (ink.bottom - y) * by,
+	};
+};
 
 /** What a tile grows from. */
 const TILE = 0.86;
@@ -1088,5 +1132,18 @@ export function wilt(what: Leaving, { root, petals, middle, fills }: Flower, cho
 		middle,
 		[size(1, own), { ...size(1, own), offset: full }, size(Math.min(1, BUD / fills), own)],
 		play,
+	);
+}
+
+/** `el` goes `far` pixels to where it stands, and clicks in by the ring's own share of that way: an example. */
+export function clicksInto(el: HTMLElement, far: number): void {
+	stop(el);
+	start(
+		el,
+		[-far, far * past, 0].map((x, i) => ({
+			...clicks(3)[i],
+			transform: x === 0 ? "none" : `translateX(${x}px)`,
+		})),
+		{ ms: MOTION.usual, easing: "linear", group: new Set() },
 	);
 }

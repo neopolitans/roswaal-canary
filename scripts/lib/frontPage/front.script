@@ -445,7 +445,7 @@ function badge(s){badgeEl.classList.toggle('ink',inkAt(Math.round(s)));document.
 // and its still picture is shown until the card has caught up.
 const STALL=+ARG.get('stall')||0,RATE=ARG.has('uncapped')?0:15.5,GATE=!ARG.has('uncapped');
 let fence=null,sent=0,lagging=0,goodSince=0,watch=null,judged=null,onLag=null;
-function lag(t){if(reel)reelEnd();if(!lagging){perf.lags++;document.body.classList.remove('live');stills();if(onLag)onLag()}lagging=t;goodSince=0;sNow=where();fine=Math.min(fine,.7);mirrors=false}
+function lag(t){if(watch)return;if(reel)reelEnd();if(!lagging){perf.lags++;document.body.classList.remove('live');stills();if(onLag)onLag()}lagging=t;goodSince=0;sNow=where();fine=Math.min(fine,.7);mirrors=false}
 function frame(t){asked=false;if(!live||document.hidden||fixed!==null)return;const now=performance.now();
  if(fence){const st=gl.clientWaitSync(fence,0,0);if(st===gl.TIMEOUT_EXPIRED){if(now-sent>150)lag(now);wake();return}
   gl.deleteSync(fence);fence=null;const took=now-sent;perf.gpu.push(took);if(took>150)lag(now);else if(lagging){goodSince=goodSince||now;if(now-goodSince>900&&now-lagging>1500){lagging=0;mirrors=true;document.body.classList.add('live')}}}

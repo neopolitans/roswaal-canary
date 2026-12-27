@@ -28,28 +28,29 @@ function plainlyWeak(g){let name='';try{const x=g.getExtension('WEBGL_debug_rend
  return''}
 
 /**
- * The live view, measured as it begins. Every frame is drawn for the first 36 frames or two seconds (the first three are left out:
- * they hold the shaders' making), and the film takes over at once if the middle frame took over 50 ms or three took over 100: under
+ * The live view, measured as it begins, behind the still picture: nobody sees it tried. Every frame is drawn for the first 36
+ * frames or two seconds (the first three are left out: they hold the shaders' making), and the film takes over at once if the
+ * middle frame took over 50 ms or as soon as three took over 100: under
  * twenty a second, where the page's coarser picture (a quarter of the dots, no mirror in the sea) cannot bring back thirty. After
  * that the page makes its own picture coarser as it does; the film takes over if it is at its coarsest and the middle frame of two
  * rounds of 24 is still over 33 ms, or if the drawing has stalled three times in the visit.
  */
-function measure(){const gaps=[];let skip=3,spent=0,stalls=0,slowRounds=0;
+function measure(){const gaps=[];let skip=3,spent=0,stalls=0,slowRounds=0;document.body.classList.add('measuring');
  const middle=list=>{const s=list.slice().sort((a,b)=>a-b);return s[s.length>>1]||0};
- watch=gap=>{if(skip-->0)return;gaps.push(Math.min(gap,1000));spent+=Math.min(gap,1000);if(gaps.length<36&&spent<2000)return;watch=null;
+ watch=gap=>{if(skip-->0)return;gaps.push(Math.min(gap,1000));spent+=Math.min(gap,1000);if(gaps.length<36&&spent<2000&&gaps.filter(g=>g>100).length<3)return;watch=null;
   const m=middle(gaps),over=gaps.filter(g=>g>100).length,rate=Math.round(1000/Math.max(1,m));
-  if(m>50||over>=3)toFilm(`this device drew ${rate} frames a second`);else say('live',`this device draws ${rate} frames a second`)};
+  if(m>50||over>=3)toFilm(`this device drew ${rate} frames a second`);else{document.body.classList.remove('measuring');say('live',`this device draws ${rate} frames a second`)}};
  judged=()=>{if(shows!=='live'||fine>.56||mirrors){slowRounds=0;return}const m=middle(perf.list.slice(-24));slowRounds=m>33?slowRounds+1:0;
   if(slowRounds>=2)toFilm(`this device drew ${Math.round(1000/m)} frames a second with the picture at its coarsest`)};
  onLag=()=>{if(++stalls>=3)toFilm(`the drawing stalled ${stalls} times`)}}
 
 /** The live view let go: nothing more is drawn, and the card is given back. */
-function endLive(){watch=judged=onLag=null;if(reel)reelEnd();const had=gl;live=false;document.body.classList.remove('live');stills();words();try{had&&had.getExtension('WEBGL_lose_context')?.loseContext()}catch{}}
+function endLive(){watch=judged=onLag=null;document.body.classList.remove('measuring');if(reel)reelEnd();const had=gl;live=false;document.body.classList.remove('live');stills();words();try{had&&had.getExtension('WEBGL_lose_context')?.loseContext()}catch{}}
 
 /** From the live view to the film, once. With no film in this build the live view stays, as coarse as it has made itself. */
 let leaving=false;
 async function toFilm(reason){if(leaving||shows==='film'||shows==='stills')return;watch=judged=onLag=null;
- if(!FILMS.length){say('live',`${reason}; there is no film in this build`);return}leaving=true;
+ if(!FILMS.length){document.body.classList.remove('measuring');say('live',`${reason}; there is no film in this build`);return}leaving=true;
  const F=await pickFilm();if(!F){say('stills',`${reason}; no film this browser can play`);endLive();return}
  remember('film',reason);say('film',`${reason} (${F.label})`);film(F,true)}
 

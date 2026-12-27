@@ -3537,19 +3537,54 @@ export function backToFront(
 	out: Float32Array,
 ): void {
 	const stride = SCENE_STRIDE;
-	const order = Array.from({ length: count }, (_, i) => i);
-	const away = new Float32Array(count);
+	if (sorting.away.length < count) {
+		const room = Math.ceil(count * 1.25);
+		sorting = {
+			away: new Float32Array(room),
+			order: new Uint32Array(room),
+			spare: new Uint32Array(room),
+		};
+	}
+	const { away } = sorting;
+	const [x, y, z] = eye;
 	for (let i = 0; i < count; i++) {
-		const dx = from[i * stride + 9] - eye[0];
-		const dy = from[i * stride + 10] - eye[1];
-		const dz = from[i * stride + 11] - eye[2];
+		const dx = from[i * stride + 9] - x;
+		const dy = from[i * stride + 10] - y;
+		const dz = from[i * stride + 11] - z;
 		away[i] = dx * dx + dy * dy + dz * dz;
 	}
-	order.sort((a, b) => away[b] - away[a]);
-	order.forEach((from_, to) => {
-		out.set(from.subarray(from_ * stride, (from_ + 1) * stride), to * stride);
-	});
+	// By the distances' bits, which are in their order as none is below nought:
+	// a share of them at a time, those as far off as each other left in turn.
+	const bits = new Uint32Array(away.buffer);
+	let { order, spare } = sorting;
+	for (let i = 0; i < count; i++) order[i] = i;
+	for (const shift of [0, 11, 22]) {
+		places.fill(0);
+		for (let i = 0; i < count; i++) places[(bits[i] >>> shift) & 2047]++;
+		let at = 0;
+		for (let d = 2047; d >= 0; d--) {
+			const n = places[d];
+			places[d] = at;
+			at += n;
+		}
+		for (let i = 0; i < count; i++) {
+			const row = order[i];
+			spare[places[(bits[row] >>> shift) & 2047]++] = row;
+		}
+		[order, spare] = [spare, order];
+	}
+	// As words, so a colour that reads as a NaN float is not changed on the way.
+	const own = new Uint32Array(from.buffer, from.byteOffset, count * stride);
+	const to = new Uint32Array(out.buffer, out.byteOffset, count * stride);
+	for (let i = 0; i < count; i++) {
+		const a = order[i] * stride;
+		const b = i * stride;
+		for (let w = 0; w < stride; w++) to[b + w] = own[a + w];
+	}
 }
+/** What backToFront works in, kept from one sort to the next: 60,000 parts are sorted on every frame a camera moves. */
+let sorting = { away: new Float32Array(0), order: new Uint32Array(0), spare: new Uint32Array(0) };
+const places = new Uint32Array(2048);
 
 /** Rows, and which row of the set they were taken from each was: none, the set's own, in its order. */
 type Instances = { data: Float32Array; count: number; rows?: Uint32Array };

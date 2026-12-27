@@ -1,0 +1,90 @@
+/** What the 3D view tells its second views, while there are any: what is picked, its sketch, and shapes not made yet. */
+
+import type { EditorSide } from "../../../../app/secondView/editorSide.js";
+import type { PicksTold } from "../../../../app/secondView/messages.js";
+import { EMPTY_SKETCH, type Sketch } from "../../../../core/sketches/sketch.js";
+import type { ViewportController } from "../viewport/controller.js";
+import { ShapesTeller } from "./shapesTold.js";
+import { sketchTold } from "./sketchTold.js";
+
+/** What a hand has under way is told no more often than this, in milliseconds. */
+const EVERY = 60;
+
+/** Calls `run` at once, and again no sooner than `ms` after, however often it is asked. */
+export function paced(run: () => void, ms = EVERY): { (): void; stop: () => void } {
+	let timer: ReturnType<typeof setTimeout> | null = null;
+	let again = false;
+	const ask = () => {
+		if (timer !== null) {
+			again = true;
+			return;
+		}
+		again = false;
+		timer = setTimeout(() => {
+			timer = null;
+			if (again) ask();
+		}, ms);
+		run();
+	};
+	ask.stop = () => {
+		if (timer !== null) clearTimeout(timer);
+	};
+	return ask;
+}
+
+export function tellViews(controller: ViewportController, side: EditorSide): () => void {
+	let picks: PicksTold | null = null;
+	const tellPicks = () => {
+		if (!side.looked) return;
+		const now = controller.picksNow();
+		if (!now || (now.items === picks?.items && now.stamp === picks.stamp)) return;
+		const none = now.items.length === 0 && picks?.items.length === 0;
+		picks = now;
+		if (!none) side.tell("picks", now);
+	};
+
+	// What the views have, which what changed is told from.
+	let sketch: { sketch: Sketch; hidden: boolean } = { sketch: EMPTY_SKETCH, hidden: false };
+	const tellSketch = paced(() => {
+		if (!side.looked) return;
+		const now = controller.sketchNow();
+		if (now.sketch === sketch.sketch && now.hidden === sketch.hidden) return;
+		side.tell("sketch", sketchTold(sketch.sketch, now.sketch, now.hidden), true);
+		sketch = now;
+	});
+	const shapes = new ShapesTeller();
+	const tellShapes = paced(() => {
+		if (!side.looked) return;
+		const told = shapes.next(controller.shapesNow());
+		if (told) side.tell("shapes", told, true);
+	});
+
+	const wasAsked = { sketch: false, shapes: false };
+	const over = [
+		side.offer("picks", () => controller.picksNow() ?? undefined),
+		side.offer("sketch", () => {
+			// Nobody was told of it for a while: from here on it is told from what it is now.
+			if (!wasAsked.sketch) sketch = controller.sketchNow();
+			wasAsked.sketch = true;
+			return sketchTold(null, sketch.sketch, sketch.hidden);
+		}),
+		side.offer("shapes", () => {
+			if (!wasAsked.shapes) shapes.next(controller.shapesNow());
+			wasAsked.shapes = true;
+			return shapes.whole();
+		}),
+		side.subscribe(() => {
+			if (!side.looked) wasAsked.sketch = wasAsked.shapes = false;
+		}),
+		controller.subscribe(tellPicks),
+		controller.onOver(() => {
+			tellSketch();
+			tellShapes();
+		}),
+	];
+	return () => {
+		for (const one of over) one();
+		tellSketch.stop();
+		tellShapes.stop();
+	};
+}

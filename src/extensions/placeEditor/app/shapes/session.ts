@@ -246,6 +246,8 @@ export interface ShapesHost
 	sketch?(): SketchBook | null;
 	/** The place's own steps, where they can be taken from here. */
 	place?: PlaceSteps;
+	/** What there is to be seen of them is another. */
+	built?(): void;
 	/** The shapes came to rest: what follows their size does. */
 	settled(): void;
 	/** Made, or put away: the session is over. `drawn`: the view has the place without them already. */
@@ -971,6 +973,7 @@ export class ShapesSession {
 		this.untold = true;
 		const { shapes } = this.sculpture;
 		const { live, built } = this;
+		this.host.built?.();
 		const n = shapes.length + (live ? 1 : 0);
 		let from = n;
 		/** Whether the one picked, where it was changed, would be more than one shape is. */
@@ -1046,6 +1049,16 @@ export class ShapesSession {
 		// What is only under the pen casts no shadow, and is no change to what there is.
 		if (!same) this.moved = true;
 		if (!view.moveRows?.(rows.scene, rows.ids, rows.touched)) view.setScene(rows.scene, true);
+	}
+	/** What is seen of them: every shape and the one being drawn, and the Models left out for them. */
+	outNow(): { shapes: readonly FlowShape[]; taken: readonly number[]; stamp: string } {
+		const { shapes, opened } = this.sculpture;
+		const stamp = this.host.stamp();
+		return {
+			shapes: this.live ? [...shapes, this.live] : shapes,
+			taken: opened.flatMap((own) => (own.stamp === stamp && own.row >= 0 ? own.row : [])),
+			stamp,
+		};
 	}
 	/** The Models the view leaves out, for the shapes taken up from them. */
 	private hidden: readonly Origin[] | null = null;
@@ -3377,7 +3390,7 @@ export class ShapesSession {
 }
 
 /** How much is seen through a shape. */
-const clearness = (f: FlowShape): number => (isDyed(f) ? (f.s.transparency ?? 0) : 0);
+export const clearness = (f: FlowShape): number => (isDyed(f) ? (f.s.transparency ?? 0) : 0);
 
 /** By a scene's kinds: what of the four a part is taken as. A corner wedge and a mesh are their boxes. */
 const FORMS: Partial<Record<(typeof SCENE_KINDS)[number], FlowPiece["g"]>> = {

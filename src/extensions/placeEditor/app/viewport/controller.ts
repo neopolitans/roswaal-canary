@@ -58,13 +58,14 @@ import { type StepVersions, sameVersion } from "../../../../app/placeVersions.js
 import { offerRefPick, refPicking } from "../../../../app/refPick.js";
 import { showToast } from "../../../../app/Toast.jsx";
 import { RELEASES } from "../../../../core/docs/releases.js";
+import type { FlowShape } from "../../../../core/flow/recipe.js";
 import type { HeldMemory } from "../../../../core/heldMemory.js";
 import { type PlaceOutline, SKETCHED } from "../../../../core/rbx/browse.js";
 import { isDefaultSkyImage } from "../../../../core/rbx/defaultSky.js";
 import type { RbxInstance } from "../../../../core/rbx/dom.js";
 import { orientationOf, rotationOf } from "../../../../core/rbx/edit.js";
 import { isSubclassOf } from "../../../../core/roblox.js";
-import { lineCount } from "../../../../core/sketches/sketch.js";
+import { EMPTY_SKETCH, lineCount, type Sketch } from "../../../../core/sketches/sketch.js";
 import { readSketch } from "../../../../core/sketches/sketchFile.js";
 import { effectTextures } from "../../core/effects.js";
 import {
@@ -123,6 +124,8 @@ import {
 import type { Station, StationVariant } from "../benchmark/stations.js";
 import { placeSceneOnly, placeTerrain, placeTerrainHit } from "../sceneApi.js";
 import type { SceneSteps } from "../sceneSteps.js";
+import { ShapesSeen } from "../second/shapesSeen.js";
+import type { ShapesOut } from "../second/shapesTold.js";
 import { sayAtHand } from "../shapes/AtHand.jsx";
 import { hasSculpture, onKeepRefused, recover, sculptureOf, writeKept } from "../shapes/keeping.js";
 import { listenHands, listenShapeKeys } from "../shapes/listen.js";
@@ -535,6 +538,7 @@ const PICKED_ALPHA = 255;
 const HOVER_ALPHA = 190;
 const COPY_ALPHA = 215;
 const EMPTY_IDS: ReadonlySet<number> = new Set();
+const NO_ITEMS: readonly number[] = [];
 
 /** Outline Silhouette's parts for what is picked and what the pointer is over, each kept by its list. */
 interface ControllerSilhouetteKept {
@@ -1603,6 +1607,7 @@ export class ViewportController {
 		this.refreshSelection();
 		if (again) this.state.tiling?.placeDrawn();
 		this.state.shaping?.placeDrawn();
+		this.shapesSeen?.placeDrawn();
 		this.tileWaiting();
 	}
 
@@ -4414,6 +4419,7 @@ export class ViewportController {
 			unmake: undoMadeBy,
 			remake: redoMadeBy,
 			place: { next: placeNext, step: stepPlace },
+			built: () => this.overHeard.forEach((heard) => heard()),
 			settled: () => this.alone && this.giveGrid(),
 			over: (drawn) => {
 				this.endShapes();
@@ -4538,6 +4544,7 @@ export class ViewportController {
 		this.set({ shaping: null, shapesWait: false });
 		this.shapesOver?.();
 		this.shapesOver = null;
+		for (const heard of this.overHeard) heard();
 		if (!stays) this.drawHandles();
 	}
 
@@ -4632,6 +4639,7 @@ export class ViewportController {
 
 	/** The sketch to the view, or that there is none: with nothing shown, nothing is drawn for it. */
 	private showSketch(view = this.view): void {
+		for (const heard of this.overHeard) heard();
 		if (!view?.setPencil) return;
 		let look = this.sketchLook;
 		if (!look && this.book) {
@@ -5607,10 +5615,10 @@ export class ViewportController {
 	}
 	private pickLater: { stamp: string; items: readonly number[] } | null = null;
 
-	/** The list picked, as it is kept: another list is another pick. */
+	/** The list picked, as it is kept: another list is another pick. None while it has no outline here. */
 	picksNow(): { stamp: string; items: readonly number[] } | null {
 		const stamp = this.place?.stamp;
-		return stamp === undefined ? null : { stamp, items: this.selection };
+		return stamp === undefined ? null : { stamp, items: this.away ? NO_ITEMS : this.selection };
 	}
 
 	/** Everything picked, numbered as the place drawn, whose version it is: null with nothing picked. */
@@ -5879,6 +5887,40 @@ export class ViewportController {
 		this.bookSeen = book;
 		if (this.place) this.openBook();
 	}
+
+	/** What Sculpt has out that is not in the place yet, as the editor tells it. */
+	private shapesSeen: ShapesSeen | null = null;
+	seeShapes(shapes: readonly FlowShape[], taken: readonly number[], stamp: string): void {
+		if (!this.shapesSeen && shapes.length + taken.length === 0) return;
+		this.shapesSeen ??= new ShapesSeen({
+			view: () => this.view,
+			scene: (rows) => {
+				if (rows !== this.shapesTaken) this.shapesBase = null;
+				this.shapesTaken = rows;
+				return this.shapesScene();
+			},
+			stamp: () => this.place?.stamp ?? "",
+			redraw: () => this.redraw(),
+		});
+		this.shapesSeen.show(shapes, taken, stamp);
+	}
+
+	/** What lies over the place here, for a second view to be told of: the sketch, and shapes not made yet. */
+	sketchNow(): { sketch: Sketch; hidden: boolean } {
+		const { sketch = EMPTY_SKETCH, hidden = false } = this.book ?? {};
+		return { sketch, hidden };
+	}
+	shapesNow(): ShapesOut {
+		return (
+			this.state.shaping?.outNow() ?? { shapes: [], taken: [], stamp: this.place?.stamp ?? "" }
+		);
+	}
+	/** Hears that either may be another. */
+	onOver(heard: () => void): () => void {
+		this.overHeard.add(heard);
+		return () => this.overHeard.delete(heard);
+	}
+	private readonly overHeard = new Set<() => void>();
 
 	/** What did not come of the place's images and meshes is asked for again: the editor has more of them now. */
 	assetsAgain(): void {
@@ -6250,6 +6292,7 @@ export class ViewportController {
 		if (this.sketchOut) this.startSketch();
 		if (this.shapesOut) this.startShapes();
 		else if (this.state.shaping) this.state.shaping.placeDrawn();
+		this.shapesSeen?.placeDrawn();
 		void this.recoverShapes();
 		this.tally.begin();
 		// The view's shaders first, then the place's assets: compiled while 122

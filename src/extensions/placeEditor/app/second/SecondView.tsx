@@ -15,6 +15,7 @@ import { AtHand } from "../shapes/AtHand.jsx";
 import { ViewBall } from "../ViewBall.jsx";
 import { RenderPanel, useViewport } from "../Viewport.jsx";
 import { ViewportController } from "../viewport/controller.js";
+import { followOver } from "./overSeen.js";
 import { useOwnSettings } from "./ownSettings.js";
 import { followPlace } from "./placeSeen.js";
 import "./second.css";
@@ -49,6 +50,7 @@ export function SecondView({ side }: { side: ViewSide }) {
 	}, [controller]);
 	useEffect(() => {
 		followPlace(side, controller, { problem: setProblem, drawn: setFile });
+		const over = followOver(side, controller);
 		// Told nothing while nobody sees it, and all it missed as somebody does.
 		const seen = () => (document.hidden ? side.rest() : side.start());
 		const away = () => side.rest();
@@ -56,6 +58,7 @@ export function SecondView({ side }: { side: ViewSide }) {
 		document.addEventListener("visibilitychange", seen);
 		addEventListener("pagehide", away);
 		return () => {
+			over();
 			document.removeEventListener("visibilitychange", seen);
 			removeEventListener("pagehide", away);
 		};

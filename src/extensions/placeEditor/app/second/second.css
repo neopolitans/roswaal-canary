@@ -1,0 +1,64 @@
+/* A second view: the scene, and the ball with a few tools at the top right (ViewBall.tsx). */
+
+.sv {
+	background: #14171c;
+}
+
+.sv--rests {
+	cursor: none;
+}
+
+.sv-side,
+.sv-said,
+.sv-panel {
+	position: absolute;
+	z-index: 2;
+	transition: opacity 0.2s;
+}
+
+.sv--rests :is(.sv-side, .sv-said, .sv-panel) {
+	opacity: 0;
+	pointer-events: none;
+}
+
+.sv--rests .sv-side * {
+	pointer-events: none;
+}
+
+.sv-side {
+	top: var(--edge);
+	right: var(--edge);
+}
+
+.sv-panel,
+.sv-said {
+	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+}
+
+.sv-panel {
+	top: var(--edge);
+	right: calc(var(--edge) * 2 + 104px);
+	width: 330px;
+	max-width: calc(100vw - 104px - var(--edge) * 3);
+	max-height: calc(100% - var(--edge) * 2);
+	overflow: auto;
+}
+
+.sv-said {
+	top: var(--edge);
+	left: 50%;
+	margin: 0;
+	padding: 8px 14px;
+	font-size: var(--text-md);
+	color: var(--fg);
+	transform: translateX(-50%);
+	opacity: 0;
+	pointer-events: none;
+}
+
+.sv-said--on {
+	opacity: 1;
+}

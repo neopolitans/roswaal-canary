@@ -43,19 +43,17 @@ import {
 } from "../core/schema.js";
 import { unformattedGroups, unformattedMessage, unformattedWhat } from "../core/unformatted.js";
 import {
-	antialiasSetting,
 	BENCHMARK_EVENT,
 	BENCHMARK_KINDS,
 	type BenchmarkRequest,
 	EXTENSIONS,
 	gizmoPalette,
-	gizmoScale,
-	OUTLINE_WIDTHS,
 	PLACE_EDITOR,
 	type PlaceEditorModule,
 	type PlaceEditorSettings,
 	reportShaders,
 	SHADER_EVENT,
+	viewOptionsOf,
 } from "../extensions/index.js";
 import { AddPackageDialog, realmLanding } from "./AddPackageDialog.jsx";
 import { AliasDocument } from "./AliasDocument.jsx";
@@ -256,6 +254,8 @@ import { SettingsPanel } from "./SettingsPanel.jsx";
 import { type FileProblem, forgetDraft, type LiveResult, SourceView } from "./SourceView.jsx";
 import { type MapProblem, StatusPanel, type StatusPanelProps } from "./StatusPanel.jsx";
 import { SaveQueue } from "./saveQueue.js";
+import { openSecondView } from "./secondView/open.js";
+import { useSecondViews } from "./secondView/useSecondViews.js";
 import { settingsHere } from "./settingsHere.js";
 import type { SettingsAt } from "./settingsList.js";
 import { isStaleBuild, STALE_BUILD_MESSAGE } from "./staleBuild.js";
@@ -744,6 +744,7 @@ export function App() {
 	}, []);
 	/** The file the place's panels are of: the model file in front, else the project's place. */
 	const frontFile = frontModel ?? project?.place ?? null;
+	useSecondViews(project?.root ?? null, frontModel);
 	const hasPlace = frontFile !== null;
 	// Another file in front: what was asked of the last one, and waits for its
 	// tree, is let go, and so is a reference being picked in it.
@@ -909,102 +910,8 @@ export function App() {
 	);
 	// Settings' say in how the place is drawn: the editor's view's, and a benchmark's.
 	const viewOptions = useMemo(
-		() =>
-			({
-				renderer: sceneView.renderer,
-				outlineWidth: OUTLINE_WIDTHS[sceneView.outlineWidth],
-				outlineMode: sceneView.outlineMode,
-				hideBehind: !sceneView.outlineThrough,
-				glassHides: sceneView.glassHides,
-				postEffects: sceneView.postEffects,
-				editable: prefs.modifyDataModel,
-				frameRate:
-					sceneView.frameRate === "vsync" ||
-					sceneView.frameRate === "unlimited" ||
-					sceneView.frameRate === "steady"
-						? sceneView.frameRate
-						: Number(sceneView.frameRate),
-				altClickSteps: sceneView.altClickSteps,
-				gizmoSize: gizmoScale(sceneView.gizmoSize),
-				gizmoColours: gizmos,
-				keepPivotEdit: sceneView.keepPivotEdit === true,
-				fitTerrain: sceneView.fitTerrain !== false,
-				renderScale:
-					sceneView.renderScale === undefined || sceneView.renderScale === "native"
-						? "native"
-						: sceneView.renderScale === "dynamic"
-							? "dynamic"
-							: Number(sceneView.renderScale) / 100,
-				upscale:
-					sceneView.upscale === "still" || sceneView.upscale === "always"
-						? sceneView.upscale
-						: "off",
-				antialias: antialiasSetting(sceneView.antialiasing),
-				dynamicOptimization: sceneView.dynamicOptimization === true,
-				motionResolution: sceneView.motionResolution === true,
-				// Automatic until 1.1.0-canary.120, which reads as Full: see lampMode.
-				lampResolution:
-					sceneView.lampResolution === "half" || sceneView.lampResolution === "quarter"
-						? sceneView.lampResolution
-						: "full",
-				lightGrid: sceneView.lightGrid ?? "auto",
-				bloomResolution: sceneView.bloomResolution ?? "auto",
-				shadowMapSize:
-					sceneView.shadowMapSize === undefined || sceneView.shadowMapSize === "auto"
-						? "auto"
-						: Number(sceneView.shadowMapSize),
-				textureResolution: sceneView.textureResolution ?? "full",
-				textureCompression: sceneView.textureCompression ?? "auto",
-				depthPath: sceneView.depthPath ?? "auto",
-				skyResolution: sceneView.skyResolution ?? "full",
-				sunShadowResolution: sceneView.sunShadowResolution ?? "full",
-				skyMapPrecision: sceneView.skyMapPrecision ?? "auto",
-				ambientLighting: sceneView.ambientLighting ?? "auto",
-				skyReach: sceneView.skyReach ?? "auto",
-				reflectionUpdates: sceneView.reflectionUpdates ?? "auto",
-				stillFrames: sceneView.stillFrames ?? "auto",
-				particleResolution: sceneView.particleResolution ?? "full",
-				quality:
-					sceneView.quality === "auto" || sceneView.quality === undefined
-						? "auto"
-						: Number(sceneView.quality),
-			}) as const,
-		[
-			sceneView.renderer,
-			sceneView.outlineWidth,
-			sceneView.outlineMode,
-			sceneView.outlineThrough,
-			sceneView.glassHides,
-			sceneView.postEffects,
-			prefs.modifyDataModel,
-			sceneView.frameRate,
-			sceneView.altClickSteps,
-			sceneView.gizmoSize,
-			gizmos,
-			sceneView.fitTerrain,
-			sceneView.keepPivotEdit,
-			sceneView.renderScale,
-			sceneView.upscale,
-			sceneView.antialiasing,
-			sceneView.quality,
-			sceneView.dynamicOptimization,
-			sceneView.motionResolution,
-			sceneView.lampResolution,
-			sceneView.lightGrid,
-			sceneView.bloomResolution,
-			sceneView.shadowMapSize,
-			sceneView.textureResolution,
-			sceneView.textureCompression,
-			sceneView.depthPath,
-			sceneView.skyResolution,
-			sceneView.sunShadowResolution,
-			sceneView.skyMapPrecision,
-			sceneView.ambientLighting,
-			sceneView.skyReach,
-			sceneView.reflectionUpdates,
-			sceneView.stillFrames,
-			sceneView.particleResolution,
-		],
+		() => viewOptionsOf(sceneView, gizmos, prefs.modifyDataModel),
+		[sceneView, gizmos, prefs.modifyDataModel],
 	);
 	useEffect(() => viewport?.setOptions(viewOptions), [viewport, viewOptions]);
 	// Roswaal Benchmark: asked for from Settings or the Rendering panel. The
@@ -4218,6 +4125,7 @@ export function App() {
 			},
 		}),
 		...offersOf(APP, {
+			secondView: project.place ? { run: () => openSecondView(project.root) } : undefined,
 			refresh: { run: () => void refreshTree() },
 			newGraph: { run: () => void createGraphIn(inDir(targetDir)) },
 			newMap: { run: () => void createMapIn(inDir(targetDir)) },

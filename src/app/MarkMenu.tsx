@@ -44,6 +44,8 @@ export interface MarkMenuActions {
 	finds?: boolean;
 	/** Show Keys, on or off. Absent where there is no work to show them over, or no keys. */
 	keys?: { shown: boolean; toggle: () => void };
+	/** A window that looks at the same place from a camera of its own. Absent where nobody offers one: with no place open. */
+	onSecondView?: () => void;
 	/** Before a window is gone to, the one in front included: the gallery closes. */
 	onLeave?: (to: Page) => void;
 }
@@ -66,19 +68,32 @@ export function markSections(current: Page, actions: MarkMenuActions): MenuSecti
 		{
 			label: "Windows",
 			// Links, as the strip's were: Ctrl-click still opens a tab.
-			entries: MODES.map((page) => ({
-				label: WINDOW_NAME[page],
-				icon: MODE_GLYPH[page],
-				current: page === current,
-				hint: page === current ? <Icon name="check" size={16} className="menu-tick" /> : undefined,
-				link: { href: pageHref(page) },
-				run: (e: MouseEvent) => {
-					if (!isPlainClick(e)) return;
-					e.preventDefault();
-					actions.onLeave?.(page);
-					void switchMode(page);
-				},
-			})),
+			entries: [
+				...MODES.map((page) => ({
+					label: WINDOW_NAME[page],
+					icon: MODE_GLYPH[page],
+					current: page === current,
+					hint:
+						page === current ? <Icon name="check" size={16} className="menu-tick" /> : undefined,
+					link: { href: pageHref(page) },
+					run: (e: MouseEvent) => {
+						if (!isPlainClick(e)) return;
+						e.preventDefault();
+						actions.onLeave?.(page);
+						void switchMode(page);
+					},
+				})),
+				...(actions.onSecondView
+					? [
+							{
+								label: APP.secondView.name,
+								icon: APP.secondView.icon,
+								title: "The same place from another camera, in a window for another screen",
+								run: actions.onSecondView,
+							},
+						]
+					: []),
+			],
 		},
 		{
 			entries: [
@@ -195,6 +210,7 @@ export function MarkMenu({ window: current, children, height = 17, ...actions }:
 					focusFirst={open.byKey}
 					sections={markSections(current, {
 						...actions,
+						onSecondView: offered().get(APP.secondView.id)?.run as (() => void) | undefined,
 						finds: actions.onProjects !== undefined && offered().size > 0,
 						...(hasKeys ? { keys: { shown: showsAlways(), toggle: toggleShowKeys } } : {}),
 					})}

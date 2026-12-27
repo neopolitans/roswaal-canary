@@ -252,7 +252,7 @@ fn fxCurve(x: vec3f) -> vec3f {
 	let t = textureSample(image, imageSampler, i.uv);
 	// The render heatmap: the pixel's share, added to what is behind.
 	if (fx.light.w > 4.5) { return vec4f(fx.hazeColour.w, 0.0, 0.0, 0.0); }
-	let a = t.a * i.colour.a;
+	var a = t.a * i.colour.a;
 	let albedo = pow(t.rgb * i.colour.rgb, vec3f(2.2));
 	let added = clamp(i.look.x, 0.0, 1.0);
 	if (fx.light.w > 2.5) { return vec4f(pow(min(albedo, vec3f(1.0)), vec3f(1.0 / 2.2)) * a, a * (1.0 - added)); }
@@ -261,6 +261,9 @@ fn fxCurve(x: vec3f) -> vec3f {
 	// inside an engine's exhaust (canary.309), the screen covered many times.
 	var air = i.air;
 	if (air < 0.0) { air = fxAirShare(length(fx.camPos.xyz - i.world)); }
+	// Under water it fades out rather than into the fog's colour, which its
+	// light would add to what is behind it.
+	if (fx.fog.z > 1.5) { a = a * (1.0 - air); air = 0.0; }
 	let airColour = select(fx.hazeColour.rgb, fx.fogColour.rgb, fx.fog.z > 0.5);
 	// Its own light (Brightness, as its square root) or the place's, then the
 	// air. A beam's is scaled by its opacity before the curve; a particle's

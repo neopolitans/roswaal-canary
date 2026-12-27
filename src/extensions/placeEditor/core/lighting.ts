@@ -77,8 +77,8 @@ export interface LightingParams {
 	 * controller's loadSky): what parts fade into under them, in hazeColour's place.
 	 */
 	skyMean?: number[];
-	/** Lighting's own fog, used when there is no Atmosphere. */
-	fog: { start: number; end: number; colour: number[]; on: boolean };
+	/** Lighting's own fog, used when there is no Atmosphere; `under`, water's round a camera in it (water.ts). */
+	fog: { start: number; end: number; colour: number[]; on: boolean; under?: boolean };
 	glare: number;
 	/**
 	 * A Sky's own sun image, as an asset id, and how wide it is drawn across

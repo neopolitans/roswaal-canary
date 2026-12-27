@@ -43,6 +43,9 @@ const MOVES: ReadonlySet<string> = new Set(["move", "group", "ungroup", "arrange
 
 /** How many scenes are held for a viewer to ask what changed since. */
 const HELD = 4;
+/** And of how many second views what they were sent last, however many edits ago. */
+const VIEWERS = 3;
+const VIEWER_MS = 60_000;
 
 type Refs = RbxInstance["ref"][];
 
@@ -58,6 +61,11 @@ export class PlaceScenes {
 	 * made on the same document, and may give them others.
 	 */
 	private readonly refs = new WeakMap<RbxInstance[], Refs>();
+	/**
+	 * What each second view was sent last: held for it past HELD, as one asks
+	 * less often than a held key undoes, and would be sent the whole place.
+	 */
+	private readonly sentTo = new Map<string, { at: string; when: number }>();
 	/** Each parsed place's scene, built the first time it is asked for. */
 	private readonly built = new WeakMap<LoadedPlace, PlaceScene>();
 	private kept: Kept | null = null;
@@ -106,6 +114,7 @@ export class PlaceScenes {
 		this.pendingCheck = null;
 		for (const key of [...this.held.keys()])
 			if (!key.startsWith(`${root}\0`)) this.held.delete(key);
+		this.sentTo.clear();
 	}
 
 	/**
@@ -117,6 +126,8 @@ export class PlaceScenes {
 	answer(
 		loaded: LoadedPlace,
 		since: string,
+		/** The second view that asks, by its name. */
+		viewer?: string,
 	): { scene: PlaceScene; patch?: ScenePatch; tree?: TreePatch } {
 		let scene = this.built.get(loaded);
 		if (!scene) {
@@ -132,11 +143,18 @@ export class PlaceScenes {
 			this.refs.set(loaded.order, refs);
 		}
 		this.held.set(key(loaded.stamp), { scene, outline: loaded.outline, refs });
-		// The last few, for the viewer to ask what changed since.
-		for (const old of this.held.keys()) {
-			if (this.held.size <= HELD) break;
-			this.held.delete(old);
+		if (viewer !== undefined) {
+			this.sentTo.delete(viewer);
+			this.sentTo.set(viewer, { at: key(loaded.stamp), when: Date.now() });
+			for (const gone of [...this.sentTo.keys()].slice(0, -VIEWERS)) this.sentTo.delete(gone);
 		}
+		// One not heard of for a while may be closed: the last few versions do for it.
+		for (const [name, { when }] of this.sentTo)
+			if (Date.now() - when > VIEWER_MS) this.sentTo.delete(name);
+		// The last few, for the viewer to ask what changed since.
+		const sent = new Set([...this.sentTo.values()].map(({ at }) => at));
+		const others = [...this.held.keys()].filter((at) => !sent.has(at));
+		for (const old of others.slice(0, Math.max(0, others.length - HELD))) this.held.delete(old);
 		if (!was) return { scene };
 		if (!sameOutline(was.outline, loaded.outline)) {
 			const tree = treePatch(was.scene, was.refs, scene, refs);

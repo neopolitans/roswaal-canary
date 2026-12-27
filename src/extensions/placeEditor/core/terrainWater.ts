@@ -1274,6 +1274,11 @@ export const WATER_BLOCK_STUDS = BLOCK_STUDS;
  * Only blocks over the eye are looked at.
  */
 export function underWater(blocks: Iterable<WaterBlock>, eye: readonly number[]): boolean {
+	return waterOver(blocks, eye) !== null;
+}
+
+/** How many studs of water are over `eye`, up to that surface; null where it is not under water. */
+export function waterOver(blocks: Iterable<WaterBlock>, eye: readonly number[]): number | null {
 	const [ex, ey, ez] = eye;
 	let nearest = Infinity;
 	let up = false;
@@ -1307,7 +1312,7 @@ export function underWater(blocks: Iterable<WaterBlock>, eye: readonly number[])
 			up = e1[2] * e2[0] - e1[0] * e2[2] > 0;
 		}
 	}
-	return up;
+	return up ? nearest - ey : null;
 }
 
 /**

@@ -29,7 +29,7 @@ export interface ShapesMake {
 	carry?: boolean;
 	/** The parts of brushes that have real ones, by what the recipes call them. */
 	real?: Record<string, string>;
-	/** The row of what new ones go in: Workspace's Folder of shapes, where it is left out. */
+	/** The row of what new ones go in: Workspace's Folder of shapes, or a model file's top, where it is left out. */
 	parent?: number;
 	/** What the step that undoes it is known by: `stepsMadeBy`. */
 	id?: string;
@@ -50,7 +50,8 @@ export const isTip = (className: string): boolean =>
  * What shapes go in, of what is `picked`: a Folder in Workspace, picked by
  * itself. That is only ever done in DataModel, and meant; a Model is picked by
  * every press on a part of it, and whatever was looked at last would have what
- * is drawn next. Undefined for none: they go in Workspace's own Folder of them.
+ * is drawn next. Undefined for none: they go in Workspace's own Folder of them,
+ * or at the top of a model file.
  */
 export function shapesParent(outline: PlaceOutline, picked: readonly number[]): number | undefined {
 	const [at] = picked;

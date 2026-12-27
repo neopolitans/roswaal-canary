@@ -308,6 +308,28 @@ export class Sculpture {
 	/** Each time it was emptied so, by the shapes there were then: none, and no two the same none. */
 	private readonly emptied = new WeakMap<readonly FlowShape[], string>();
 
+	/**
+	 * Only the first `count` of its shapes, those after them having been undone
+	 * in the place one by one: and so goes a step back from here, a shape each.
+	 */
+	only(count: number): void {
+		const { shapes, from, opened } = this.last;
+		const own = this.back.map((one) => one.shapes.length === 0).lastIndexOf(true);
+		const none: Kept = { ...this.last, shapes: [], from: [], opened: [], pick: -1, at: WHOLE };
+		const upTo = (n: number): Kept =>
+			n === 0
+				? (this.back[own] ?? none)
+				: { ...none, shapes: shapes.slice(0, n), from: from.slice(0, n), opened };
+		const at = steppedAt(this.back.at(-1));
+		const states = Array.from({ length: count }, (_, n) => stepped({ ...upTo(n) }, at));
+		this.back = [...this.back.slice(0, Math.max(0, own)), ...states].slice(-STEPS);
+		this.last = upTo(count);
+		if (count === 0) this.on = [];
+		this.hold(this.last);
+		this.choose(-1);
+		this.keep(this);
+	}
+
 	/** The last step put them in the place, by this name: to undo it, they are taken from there. */
 	get placed(): string | null {
 		return this.emptied.get(this.last.shapes) ?? null;

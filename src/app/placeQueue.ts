@@ -41,6 +41,7 @@ import {
 	stepsChanged,
 	taken,
 	undoSteps,
+	unfolded,
 } from "./placeHistory.js";
 import { joinVersions, newVersion, type StepVersions } from "./placeVersions.js";
 import { lineOf, stepped, stepTime } from "./stepOrder.js";
@@ -120,6 +121,8 @@ export interface StepSent {
 }
 
 export interface StepHow {
+	/** All that was put in the place at once is undone at once, and not the last of it alone: see `InParts`. */
+	whole?: boolean;
 	/** The place's version as the asker has it, for a history that holds none. */
 	stamp: () => string | null;
 	/** Sends `step` against `stamp`. */
@@ -531,6 +534,13 @@ function cancelled(q: Queue, which: Direction): boolean {
 	return true;
 }
 
+/** What is on top of `project`'s undo stack as the steps it is of. Answers whether it was several. */
+function unfold(project: string): boolean {
+	const history = unfolded(historyOf(project));
+	if (history) setHistory(project, history);
+	return history !== null;
+}
+
 /**
  * Takes the step on top of `which` stack: shown at once where it is a move
  * the view kept, and sent in its turn. False with no step to take.
@@ -538,6 +548,7 @@ function cancelled(q: Queue, which: Direction): boolean {
 export function queueStep(project: string, which: Direction, how: StepHow): boolean {
 	const q = queueOf(project);
 	if (cancelled(q, which)) return true;
+	if (which === "undo" && !how.whole && q.jobs.length === 0) unfold(project);
 	const takes = ahead(project)[which].at(-1);
 	if (!takes) return false;
 	const makes: Slot = {
@@ -701,10 +712,15 @@ async function pump(project: string): Promise<void> {
 					job.settle(sent.stamp);
 				};
 			} else {
-				const history = historyOf(project);
-				const next = taken(history, job.which);
-				if (!next || (job.takes.step !== undefined && next.step !== job.takes.step))
+				const met = taken(historyOf(project), job.which);
+				if (!met || (job.takes.step !== undefined && met.step !== job.takes.step))
 					throw new Outdated();
+				// Asked for before what it takes was answered: only now is that seen to be several.
+				if (job.which === "undo" && !job.how.whole && unfold(project))
+					for (const each of q.jobs)
+						if (each.kind === "step" && each.which === "undo") each.takes.step = undefined;
+				const history = historyOf(project);
+				const next = taken(history, job.which) ?? met;
 				const stamp: string | null = chained ?? history.stamp ?? job.how.stamp();
 				if (!stamp) throw new Error("The place is not open.");
 				if (chained === null && stamp !== q.last) q.same = new Set([stamp]);

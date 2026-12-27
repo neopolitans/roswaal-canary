@@ -30,8 +30,9 @@ import {
 	type PlaceStep,
 	placeNext,
 	placeStepStands,
+	redoMadeBy,
 	stepPlace,
-	stepsMadeBy,
+	undoMadeBy,
 } from "../../../../app/placeHistory.js";
 import { type IsolateAsked, setIsolator, takeIsolateAsked } from "../../../../app/placeIsolate.js";
 import { placeRenamer } from "../../../../app/placeRename.js";
@@ -4233,7 +4234,7 @@ export class ViewportController {
 		sayAtHand({ words });
 		showToast({
 			title: count === 1 ? "The shape is in the place" : `${count} shapes are in the place`,
-			detail: "Undo takes it back.",
+			detail: count === 1 ? "Undo takes it back." : "Undo takes back the last one.",
 			icon: "shapes",
 			tone: "ok",
 			// That one, and not a change made since.
@@ -4326,16 +4327,8 @@ export class ViewportController {
 					this.treeWanted?.();
 				return true;
 			},
-			unmake: (id) => {
-				if (placeNext("undo")?.by === id) stepPlace("undo");
-				else if (stepsMadeBy(id) === "undo") return false;
-				return true;
-			},
-			remake: (id) => {
-				if (placeNext("redo")?.by !== id) return false;
-				stepPlace("redo");
-				return true;
-			},
+			unmake: undoMadeBy,
+			remake: redoMadeBy,
 			place: { next: placeNext, step: stepPlace },
 			settled: () => this.alone && this.giveGrid(),
 			over: (drawn) => {

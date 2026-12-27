@@ -108,9 +108,7 @@ export function pushedOn(
 	const trees = [...added]
 		.sort((a, b) => a - b)
 		.map((at) => {
-			let end = at + 1;
-			while (end < nodes.length && nodes[end][2] >= at) end++;
-			return [at, end - at];
+			return [at, sizeAt(nodes, at)];
 		});
 	return rows.map((row) => trees.reduce((now, [at, many]) => (now >= at ? now + many : now), row));
 }
@@ -153,11 +151,49 @@ export function shapesStep(
 	};
 }
 
+/** So many shapes made at once are one step: a thousand presses are no way back. */
+const ONE_BY_ONE = 200;
+
+/** How many rows of `nodes` the tree at `at` is. */
+function sizeAt(nodes: PlaceOutline["nodes"], at: number): number {
+	let end = at + 1;
+	while (end < nodes.length && nodes[end][2] >= at) end++;
+	return end - at;
+}
+
+/**
+ * The step that undoes making the shapes at `made`, the rows of `nodes` they
+ * are in the order they were drawn, as one for each of them: the last is
+ * undone first, and by then those after a shape are gone.
+ */
+export function shapesEach(
+	step: InstanceStep,
+	made: readonly number[],
+	nodes: PlaceOutline["nodes"],
+): InstanceStep[] {
+	const { change, by, picks } = step;
+	/** Its row while none after it is there. */
+	const rowAt = (i: number) =>
+		made.slice(i + 1).reduce((n, row) => n - (row < made[i] ? sizeAt(nodes, row) : 0), made[i]);
+	return made.map((row, i): InstanceStep => {
+		const own = rowAt(i);
+		// The Folder of them goes with the first, where it was made for that.
+		const isFolder = i === 0 && change.kind === "delete" && change.index !== row;
+		return {
+			kind: "instance",
+			change: isFolder ? change : { kind: "delete", index: own },
+			label: `Make ${nodes[row][1]}`,
+			...(by === undefined ? {} : { by }),
+			picks: { to: i > 0 ? [rowAt(i - 1)] : [...(picks?.to ?? [])], from: [own] },
+		};
+	});
+}
+
 type ShapesAnswer = Awaited<ReturnType<typeof api.placeChange>>;
 
 /**
  * `made` sent in its parts, each to the place the one before left, as one step
- * to undo. Where one is refused, those before it are taken out again, and the
+ * to undo, which for new shapes says what undoes each of them. Where one is refused, those before it are taken out again, and the
  * place is as it was. `heard` has each answer as it comes, `picked` the rows
  * of all that was made as they are after the last.
  */
@@ -172,6 +208,7 @@ export async function sendShapes(
 	let [at, now] = [stamp, outline];
 	let picked: number[] = [];
 	let lost: number[] = [];
+	const each: InstanceStep[] = [];
 	let answer: ShapesAnswer | null = null;
 	const send = async (body: PlaceInstanceChange) => {
 		const one = await api.placeChange(at, body);
@@ -197,10 +234,16 @@ export async function sendShapes(
 		}
 		picked = [...picked, ...shapes];
 		lost = [...lost, ...(answer.carried?.lost ?? [])];
-		steps.push(shapesStep(answer, body, label, made.id));
+		const step = shapesStep(answer, body, label, made.id);
+		steps.push(step);
+		if (step) each.push(...shapesEach(step, shapes, nodes));
 		now = answer.outline;
 	}
-	return { answer: answer as ShapesAnswer, step: groupedInstances(steps, label), picked, lost };
+	const all = groupedInstances(steps, label);
+	const several = !made.replaces?.length && each.length > 1 && each.length <= ONE_BY_ONE;
+	const step =
+		all && several ? { ...all, each: each.map((one) => ({ ...one, of: each.length })) } : all;
+	return { answer: answer as ShapesAnswer, step, picked, lost };
 }
 
 /** Asks the tree for `request`: resolves to whether it was made. `wanted` brings a tree out where there is none. */

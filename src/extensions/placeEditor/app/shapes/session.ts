@@ -361,7 +361,7 @@ const OVER = { pen: 14, finger: 24 };
 const SPOT = { mouse: 20, pen: 16, finger: 30 };
 /** A press that has gone so far, in pixels, is of a hand that draws. */
 const STIRS = 5;
-/** While a line is put down by taps, one that went no further than this and was no longer is a tap all the same. */
+/** While a line is put down by taps, and on a line's points in Edit, one that went no further than this and was no longer is a tap all the same. */
 const DAB = { far: 12, ms: 260 };
 /** How far Terrain is looked for under a tap, studs. */
 const FAR_OFF = 4000;
@@ -1054,7 +1054,7 @@ export class ShapesSession {
 		const { pressedAt: from } = this;
 		return !!from && Math.hypot(clientX - from.clientX, clientY - from.clientY) > STIRS;
 	}
-	/** In the middle of tapping: a pen that slid a little as it touched, and has drawn nothing. */
+	/** A pen that slid a little as it touched: in the middle of tapping it has drawn nothing, and in Edit it has moved nothing. */
 	private isDab({ clientX, clientY }: HandEvent): boolean {
 		const { pressedAt: from } = this;
 		const far = from ? Math.hypot(clientX - from.clientX, clientY - from.clientY) : 0;
@@ -1900,14 +1900,24 @@ export class ShapesSession {
 		if (this.making) return false;
 		if (this.drawing?.ended) this.finish();
 		this.pressedAt = e;
-		return this.editing.take(...this.onCanvas(e), e);
+		this.pressedMs = performance.now();
+		this.maySlide = this.editing.take(...this.onCanvas(e), e) && this.editing.mayTap;
+		return this.maySlide || this.editing.holds;
 	}
+	/** What is pressed in Edit may still come to a tap: see `isDab`. */
+	private maySlide = false;
 
 	private pressedAt: HandEvent | null = null;
 	private pressedMs = 0;
 	private handAt: HandEvent | null = null;
 
-	private drag(e: HandEvent, first: boolean): void {
+	private drag(e: HandEvent, begins: boolean): void {
+		let first = begins;
+		if (this.maySlide) {
+			if (this.isDab(e)) return;
+			this.maySlide = false;
+			first = true;
+		}
 		const from = first ? this.moreEnd() : null;
 		const over = first && !from ? this.editing.drawsOver() : null;
 		if (from) {
@@ -1917,6 +1927,11 @@ export class ShapesSession {
 			this.draw([this.pressedAt ?? e]);
 		} else if (over !== null) this.drawOver(this.pressedAt ?? e, over);
 		if (this.drawing) return this.draw([e]);
+		// From where it was pressed, however late that is known to be a drag.
+		if (first && !begins && this.pressedAt) {
+			this.editing.drag(...this.onCanvas(this.pressedAt), this.pressedAt, true);
+			first = false;
+		}
 		this.editing.drag(...this.onCanvas(e), e, first);
 	}
 
@@ -1925,6 +1940,12 @@ export class ShapesSession {
 		const d = this.drawing;
 		// A press let go where it was is a tap, which comes next.
 		if (this.spot) return this.spotSet();
+		if (this.maySlide) {
+			this.maySlide = false;
+			// It slid a little as it touched: a tap all the same, where it was pressed.
+			const { clientX: x, clientY: y } = this.pressedAt ?? e;
+			return moved ? this.tap(x, y, e.shiftKey || e.ctrlKey || e.metaKey) : undefined;
+		}
 		if (!d) return moved ? this.editing.release(e.shiftKey) : undefined;
 		if (moved && this.chain && this.isDab(e)) {
 			const { clientX: x, clientY: y } = this.pressedAt ?? e;
@@ -1946,6 +1967,7 @@ export class ShapesSession {
 	}
 
 	private drop(): void {
+		this.maySlide = false;
 		this.drawing = null;
 		this.live = null;
 		this.cleanLaid = false;
@@ -2001,9 +2023,10 @@ export class ShapesSession {
 		if (!on && hit && !missed && !this.editing.holds && this.host.madeAt(hit.id) >= 0) {
 			void this.takeUp([this.host.madeAt(hit.id)]);
 			return;
-		} else if (sculpture.tool === "edit")
-			this.editing.tap(...this.onCanvas({ clientX: x, clientY: y }), more, on);
-		else sculpture.choose(on ? shape : -1);
+		} else if (sculpture.tool === "edit") {
+			const said = this.editing.tap(...this.onCanvas({ clientX: x, clientY: y }), more, on);
+			if (said) this.say(said, 2200);
+		} else sculpture.choose(on ? shape : -1);
 		sculpture.commit();
 		this.changed();
 	}

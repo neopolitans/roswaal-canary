@@ -104,6 +104,8 @@ export interface PathPoint {
 	n?: Vec;
 	/** The line turns a corner here. */
 	sharp?: boolean;
+	/** Somebody put it here to change the line by, though that goes on as it would without. */
+	put?: true;
 	/** Times the width here, as a pencil was pressed or it was pulled wider, and how far that leaned, 0 to 1. */
 	w?: number;
 	t?: number;
@@ -1301,6 +1303,7 @@ function pathOf(from: Loose): PathShape {
 				p: vec(q.p, PLACE, "A point"),
 				...(n?.some((x) => Math.abs(x) > 1e-3) ? { n } : {}),
 				...(flag(q.sharp, false, "A corner") ? { sharp: true } : {}),
+				...(flag(q.put, false, "A point") ? { put: true as const } : {}),
 				...(w === 1 ? {} : { w }),
 				...(t === 0 ? {} : { t }),
 				...(roll ? { roll } : {}),

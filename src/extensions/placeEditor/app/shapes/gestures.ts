@@ -129,6 +129,7 @@ export const GESTURES: readonly Gesture[] = [
 	{ keys: ["Shift"], beside: "drag", does: "Move the view", tool: "draw", rest: true },
 	{ keys: ["Hold still"], does: "Make it clean", tool: "draw", rest: true },
 	{ keys: [], beside: "tap", does: "Set points", tool: "draw", rest: true },
+	{ keys: ["Twice"], beside: "tap", does: "A point more, or one less", tool: "edit", rest: true },
 	{ keys: [], beside: "drag", does: "Draw it anew, on the line", tool: "edit", rest: true },
 	{ keys: ["Hold still"], beside: "drag", does: "Pull it", tool: "edit", rest: true },
 	{ keys: ["Shift"], beside: "let go", does: "Perfect shape, once it is clean", tool: "draw" },

@@ -2,8 +2,9 @@
  * Which points of a line a hand is given to change it by. A line that was
  * drawn has as many as it takes to be the one the hand drew, a dozen or more
  * for a string between two posts. What matters of it is where it begins and
- * ends, its corners, and the places it bends round: the rest go along with
- * those that are moved, less the nearer they are to one that is not.
+ * ends, its corners, the places it bends round, and any that somebody put
+ * there: the rest go along with those that are moved, less the nearer they are
+ * to one that is not.
  */
 
 import type { PathShape, Vec } from "./recipe.js";
@@ -36,7 +37,7 @@ export function keyPoints(f: Pick<PathShape, "pts" | "closed">): number[] {
 	const low = [0, 1, 2].map((q) => Math.min(...pts.map(({ p }) => p[q])));
 	const high = [0, 1, 2].map((q) => Math.max(...pts.map(({ p }) => p[q])));
 	const large = long(sub(high, low));
-	const keys = new Set(pts.flatMap(({ sharp }, i) => (sharp ? [i] : [])));
+	const keys = new Set(pts.flatMap(({ sharp, put }, i) => (sharp || put ? [i] : [])));
 	const corners = keys.size;
 	if (loop) {
 		// Round one there is no end to begin at: the point furthest from another, and that.

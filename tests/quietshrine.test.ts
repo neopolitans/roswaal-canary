@@ -1,5 +1,5 @@
 /**
- * Quiet Temple, the example that took Cliffside Haven's place: its chip, and
+ * Quiet Shrine, the example that took Cliffside Haven's place: its chip, and
  * that a project made from the old one is as it was.
  */
 
@@ -13,30 +13,30 @@ import { ProjectTile } from "../src/app/ProjectTile.jsx";
 import { DEMO_PROJECTS, type DemoProject, detailSaid } from "../src/core/demoProjects.js";
 import { layoutHtml, WALK_WINDOWS } from "../src/core/docs/layouts.js";
 
-const temple = DEMO_PROJECTS.find((one) => one.dir === "quiet-temple") as DemoProject;
+const shrine = DEMO_PROJECTS.find((one) => one.dir === "quiet-shrine") as DemoProject;
 
 describe("what a technical demo is", () => {
 	const tile = (detail?: string) =>
 		renderToStaticMarkup(
-			createElement(ProjectTile, { name: temple.name, kind: "place", detail, onOpen: vi.fn() }),
+			createElement(ProjectTile, { name: shrine.name, kind: "place", detail, onOpen: vi.fn() }),
 		);
 
 	it("is said on its tile in two words, and not on another's", () => {
-		expect(tile(temple.detail)).toContain('<span class="detail-chip">Low detail</span>');
+		expect(tile(shrine.detail)).toContain('<span class="detail-chip">Low detail</span>');
 		expect(tile()).not.toContain("detail-chip");
 	});
 
 	it("is said whole on its sheet", () => {
 		const html = renderToStaticMarkup(
 			createElement(ExampleSheet, {
-				demo: temple,
+				demo: shrine,
 				busy: false,
 				trouble: null,
 				onOpen: vi.fn(),
 				onClose: vi.fn(),
 			}),
 		);
-		expect(html).toContain(detailSaid(temple.detail ?? ""));
+		expect(html).toContain(detailSaid(shrine.detail ?? ""));
 		expect(html).toContain("Low detail technical demo");
 	});
 

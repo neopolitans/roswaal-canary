@@ -172,31 +172,6 @@ export function zoomThrough(
 }
 
 /**
- * A zoom by `factor` from `eye` towards the place `to`, which keeps its place
- * in the picture: the camera goes along the way to it, as `zoomThrough` has it,
- * and looks the way it did. Answers what it is towards after that, which goes
- * ahead of a camera that reaches it, and what the camera is round and how far
- * from. `back`: the way from what is looked at to the camera, at length 1.
- */
-export function zoomTowards(
-	{ eye, back, dist }: { eye: readonly number[]; back: readonly number[]; dist: number },
-	to: readonly number[],
-	factor: number,
-	min = MIN_DIST,
-): { to: number[]; target: number[]; dist: number } {
-	const way = to.map((v, a) => v - eye[a]);
-	const far = Math.max(1e-6, Math.hypot(...way));
-	const next = zoomThrough(far, factor, min);
-	const along = (by: number) => to.map((v, a) => v + (way[a] / far) * by);
-	const round = zoomThrough(dist, factor, min).dist;
-	return {
-		to: along(next.advance),
-		target: along(next.advance - next.dist).map((v, a) => v - back[a] * round),
-		dist: round,
-	};
-}
-
-/**
  * What a wheel event does in the 3D view.
  *
  * A mouse wheel zooms, and Shift with it changes the flying speed, as before.

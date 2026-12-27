@@ -11,11 +11,8 @@ import {
 	heldZoom,
 	viewMoves,
 } from "../src/app/heldView.js";
-import {
-	dragMode,
-	MIN_DIST,
-	zoomTowards,
-} from "../src/extensions/placeEditor/app/viewport/tools.js";
+import { dragMode, MIN_DIST } from "../src/extensions/placeEditor/app/viewport/tools.js";
+import { STOPS, ZoomOn } from "../src/extensions/placeEditor/app/viewport/zoomOn.js";
 
 const NO_KEYS = { shiftKey: false, ctrlKey: false, metaKey: false, altKey: false };
 let log: string[] = [];
@@ -194,35 +191,65 @@ describe("a pen's button", () => {
 describe("a zoom towards a place", () => {
 	const cam = { eye: [0, 0, 100], back: [0, 0, 1], dist: 100 };
 	const aside = [30, 20, 40];
-	const eyeOf = ({ target, dist }: { target: number[]; dist: number }) =>
-		target.map((v, a) => v + cam.back[a] * dist);
+	type Cam = typeof cam;
+	/** The camera after each of `factors`, one drag. */
+	const zoomed = (on: ZoomOn, factors: readonly number[], from: Cam = cam): Cam =>
+		factors.reduce((now, factor) => {
+			const { target, dist } = on.by(factor, now);
+			return { ...now, eye: target.map((v, a) => v + now.back[a] * dist), dist };
+		}, from);
+	const times = (n: number, factor: number) => Array.from({ length: n }, () => factor);
+	const off = ({ eye }: Cam) => Math.hypot(...eye.map((v, a) => v - aside[a]));
 	/** Which way it is from the camera, as the picture has it. */
 	const seen = (eye: readonly number[]) =>
 		[0, 1].map((a) => (aside[a] - eye[a]) / (eye[2] - aside[2]));
 
 	it("keeps it where it is in the picture, nearer and further", () => {
-		for (const factor of [0.5, 0.9, 1.7]) {
-			const eye = eyeOf(zoomTowards(cam, aside, factor));
-			seen(eye).forEach((v, a) => expect(v).toBeCloseTo(seen(cam.eye)[a]));
+		for (const thing of [true, false])
+			for (const factor of [0.5, 0.9, 1.7]) {
+				const { eye } = zoomed(new ZoomOn(cam.eye, aside, thing), [factor, factor]);
+				seen(eye).forEach((v, a) => expect(v).toBeCloseTo(seen(cam.eye)[a]));
+			}
+	});
+
+	it("is undone by the same drag back, from however near", () => {
+		for (const thing of [true, false]) {
+			const back = zoomed(new ZoomOn(cam.eye, aside, thing), [0.5, 0.6, 2, 1 / 0.6]);
+			back.eye.forEach((v, a) => expect(v).toBeCloseTo(cam.eye[a]));
+			expect(back.dist).toBeCloseTo(cam.dist);
 		}
+		const near = new ZoomOn(cam.eye, aside, true);
+		const back = zoomed(near, [...times(30, 0.8), ...times(30, 1 / 0.8)]);
+		back.eye.forEach((v, a) => expect(v).toBeCloseTo(cam.eye[a]));
 	});
 
-	it("is undone by the same drag back", () => {
-		const near = zoomTowards(cam, aside, 0.5);
-		const back = zoomTowards({ ...cam, eye: eyeOf(near), dist: near.dist }, near.to, 2);
-		eyeOf(back).forEach((v, a) => expect(v).toBeCloseTo(cam.eye[a]));
-		expect(back.dist).toBeCloseTo(cam.dist);
+	it("slows down as a thing comes near, and stops before it however far the drag goes", () => {
+		const on = new ZoomOn(cam.eye, aside, true);
+		let now = cam;
+		let step = Number.POSITIVE_INFINITY;
+		for (let i = 0; i < 200; i++) {
+			const next = zoomed(on, [0.9], now);
+			const went = off(now) - off(next);
+			expect(went).toBeLessThan(step + 1e-9);
+			expect(off(next)).toBeGreaterThan(STOPS - 1e-6);
+			[now, step] = [next, went];
+		}
+		expect(off(now)).toBeLessThan(STOPS * 1.1);
 	});
 
-	it("goes on past it where it is reached, and never stops", () => {
-		let now = { ...cam };
-		let to = [...aside];
+	it("goes on through it with another drag", () => {
+		const near = zoomed(new ZoomOn(cam.eye, aside, true), times(60, 0.9));
+		const past = zoomed(new ZoomOn(near.eye, aside, true), times(20, 0.9), near);
+		expect(past.eye[2]).toBeLessThan(aside[2]);
+	});
+
+	it("goes on for ever with nothing there", () => {
+		const on = new ZoomOn(cam.eye, aside, false);
+		let now = cam;
 		for (let i = 0; i < 40; i++) {
-			const next = zoomTowards(now, to, 0.8);
-			const eye = eyeOf(next);
-			expect(Math.hypot(...eye.map((v, a) => v - now.eye[a]))).toBeGreaterThan(0.3);
-			now = { ...cam, eye, dist: next.dist };
-			to = next.to;
+			const next = zoomed(on, [0.8], now);
+			expect(Math.hypot(...next.eye.map((v, a) => v - now.eye[a]))).toBeGreaterThan(0.3);
+			now = next;
 		}
 		expect(now.eye[2]).toBeLessThan(aside[2]);
 		expect(now.dist).toBe(MIN_DIST);

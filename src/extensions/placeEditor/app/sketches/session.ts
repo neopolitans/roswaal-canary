@@ -10,6 +10,7 @@
 
 import { beforeSaid, type PlaceSteps, placeStepSaid } from "../../../../app/placeHistory.js";
 import { ASK_WAITS, StepAsk } from "../../../../app/stepOrder.js";
+import type { Vec } from "../../../../core/flow/recipe.js";
 import type { CleanShape } from "../../../../core/flow/tidy/shapes.js";
 import { perfected } from "../../../../core/flow/tidy/shapes.js";
 import { Built, type BuiltBlock } from "../../../../core/sketches/built.js";
@@ -45,6 +46,7 @@ import {
 	withPage,
 } from "../../../../core/sketches/sketch.js";
 import type { Sheet } from "../shapes/drawing.js";
+import { seenThrough } from "../shapes/feel.js";
 import { type Along, farOf, pushed, sheetAt } from "../shapes/grid.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "../shapes/hands.js";
 import { deafWords, keepPen, keptPen, penSeen } from "../shapes/pen.js";
@@ -56,7 +58,16 @@ import {
 	rubberStep,
 	TWICE,
 } from "../shapes/rubHand.js";
-import { between, dot, type PenChoice, scaled, sub, type V3 } from "../shapes/strokes.js";
+import {
+	add,
+	between,
+	dot,
+	onPlane,
+	type PenChoice,
+	scaled,
+	sub,
+	type V3,
+} from "../shapes/strokes.js";
 import { setThroughWater, throughWater } from "../shapes/throughWater.js";
 import { DeepShot } from "../viewport/deepShot.js";
 import type { ViewShot } from "../viewport/marquee.js";
@@ -499,6 +510,7 @@ export class SketchSession {
 				ray: (x, y) => host.ray(x, y),
 				pixel: (2 * shot.tan) / shot.height,
 				deep: () => this.deep,
+				before: (x, y) => this.beforeAt(x, y),
 				page: (p) => this.pageOf(p),
 				corner: (x, y) => this.onCanvas(x, y),
 			},
@@ -778,6 +790,7 @@ export class SketchSession {
 					];
 				},
 				seen: (x, y) => this.deep?.spot(x - box.left, y - box.top) ?? null,
+				before: (x, y) => this.beforeAt(x, y),
 				built: () => {
 					built ??= new Built(host.blocks(), view);
 					return built;
@@ -798,6 +811,23 @@ export class SketchSession {
 		}
 		this.planes.look(this.airView.view, lines ?? NONE, this.lastAir() ?? undefined);
 		return true;
+	}
+
+	/** What the gap is in that one sees through there: see shapes/feel.ts. */
+	private beforeAt(x: number, y: number): { p: Vec; n: Vec; far: number } | null {
+		const { deep, host } = this;
+		if (!deep) return null;
+		const [u, v] = this.onCanvas(x, y);
+		const at = seenThrough((a, b) => deep.far(a, b), u, v, this.wide);
+		const spot = at && deep.spot(at.x, at.y);
+		if (!at || !spot) return null;
+		const { eye, back } = host.look();
+		const ray = host.ray(x, y);
+		// Where its face would be there, unless that is seen edge on.
+		const on = onPlane(eye, ray, spot.p, spot.n);
+		const deeper = on ? -dot(sub(on, eye), back) : at.far;
+		const far = Math.abs(deeper - at.far) < at.far * 0.05 ? deeper : at.far;
+		return { p: add(eye, ray, far), n: spot.n, far };
 	}
 
 	private lastDrawn: SketchLine | undefined;

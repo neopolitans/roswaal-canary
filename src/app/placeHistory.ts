@@ -46,10 +46,20 @@ export type PlaceStep =
 	| PropertyStep
 	| InstanceStep
 	| { kind: "group"; steps: PropertyStep[]; label: string }
-	| { kind: "instances"; steps: InstanceStep[]; label: string };
+	| ({ kind: "instances"; steps: InstanceStep[]; label: string } & InParts);
+
+/**
+ * Several things put in the place at once that were made one after another:
+ * what undoes the last of them alone, and then the one before it, in the order
+ * they were made. An undo takes the last (`unfolded`), where what asks for it
+ * does not want all of them back.
+ */
+export interface InParts {
+	each?: readonly InstanceStep[];
+}
 
 /** One change to the tree, put back or made again. */
-export interface InstanceStep {
+export interface InstanceStep extends InParts {
 	kind: "instance";
 	change: PlaceInstanceChange;
 	label: string;
@@ -73,6 +83,8 @@ export interface InstanceStep {
 	picks?: { to: readonly number[]; from: readonly number[] };
 	/** What made it, by a name of its own, which the step that undoes it has too: `stepsMadeBy`. */
 	by?: string;
+	/** It undoes one of so many put there at once, by `by`: see `InParts`. */
+	of?: number;
 }
 
 /** `step`, sent, as the step that undoes it: `change` is what its answer gave. */
@@ -188,6 +200,14 @@ export function continued(h: PlaceHistory, step: PlaceStep | null, stamp: string
 	return { undo: h.undo, redo: [], stamp, known: new Set(h.known).add(stamp) };
 }
 
+/** `h` with what is on top as the steps it is of, to be undone one by one; null where it is one. */
+export function unfolded(h: PlaceHistory): PlaceHistory | null {
+	const top = h.undo[h.undo.length - 1];
+	if (!top || !("each" in top) || !top.each) return null;
+	const at = steppedAt(top);
+	return { ...h, undo: [...h.undo.slice(0, -1), ...top.each.map((one) => stepped(one, at))] };
+}
+
 /** The step an undo or redo takes, and the history without it; null with nothing to take. */
 export function taken(
 	h: PlaceHistory,
@@ -294,7 +314,9 @@ export async function sendInstances<A extends { stamp: string }>(
 		inverses.push(inverse);
 	}
 	const inverse = groupedInstances(inverses, group.label);
-	return { stamp: now, inverse: inverse && { ...inverse, label: group.label }, answers };
+	const { label, each } = group;
+	const all = each ? { label, each } : { label };
+	return { stamp: now, inverse: inverse && { ...inverse, ...all }, answers };
 }
 
 /** The history once the place is seen at `stamp`: emptied if something else wrote that version. */
@@ -351,7 +373,10 @@ function leaveRedo(project: string, work: number): void {
  * holds the history's requests, gives its step here while it is open. The
  * project is asked for each time: the view may be up before its project is.
  */
-let stepper: { project: () => string; step: (which: Direction) => void } | null = null;
+let stepper: {
+	project: () => string;
+	step: (which: Direction, whole?: boolean) => void;
+} | null = null;
 const listeners = new Set<() => void>();
 
 /** Set until the returned function, which leaves another's set since. */
@@ -365,10 +390,10 @@ export function setPlaceStepper(given: typeof stepper): () => void {
 	};
 }
 
-/** Undoes or redoes the place's last change, as Ctrl+Z would. */
-export function stepPlace(which: Direction): void {
+/** Undoes or redoes the place's last change, as Ctrl+Z would; `whole`: all that was put there at once. */
+export function stepPlace(which: Direction, whole = false): void {
 	asked[which === "undo" ? "redo" : "undo"] = stepTime();
-	stepper?.step(which);
+	stepper?.step(which, whole);
 }
 /** When what is not answered yet was asked for, by the stack it goes on. */
 const asked: Record<Direction, number> = { undo: 0, redo: 0 };
@@ -403,6 +428,8 @@ export interface PlaceNext {
 	at: number;
 	label: string;
 	by?: string;
+	/** One of so many: see `InstanceStep`. */
+	of?: number;
 }
 /** The place's steps, for a mode over it that has steps of its own. */
 export interface PlaceSteps {
@@ -436,7 +463,12 @@ export function placeNext(which: Direction): PlaceNext | null {
 	if (!step) return null;
 	const by = madeBy(step);
 	const at = under > 0 ? asked[which] : steppedAt(step);
-	return { at, label: step.label, ...(by === undefined ? {} : { by }) };
+	const of = step.kind === "instance" ? step.of : undefined;
+	return {
+		...{ at, label: step.label },
+		...(by === undefined ? {} : { by }),
+		...(of === undefined ? {} : { of }),
+	};
 }
 
 /** The last step there is to undo; null for none. */
@@ -458,6 +490,45 @@ export function stepsMadeBy(by: string): Direction | null {
 		if (redo.some(has)) return "redo";
 	}
 	return null;
+}
+
+/** Of what `by` put there at once and is undone one by one, how many there were and how many still are; null for none such. */
+function partsMadeBy(by: string): { of: number; there: number } | null {
+	const own = (steps: readonly PlaceStep[]) =>
+		steps.flatMap((step) =>
+			step.kind === "instance" && step.by === by && step.of !== undefined ? step.of : [],
+		);
+	for (const { undo, redo } of histories.values()) {
+		const [there, gone] = [own(undo), own(redo)];
+		if (there.length + gone.length > 0)
+			return { of: (there[0] ?? gone[0]) as number, there: there.length };
+	}
+	return null;
+}
+
+/**
+ * All that `by` put there taken out again. False where it is there still, with
+ * other changes after it; a number where some of it had been undone before,
+ * one by one: how many were there still.
+ */
+export function undoMadeBy(by: string): boolean | number {
+	const parts = partsMadeBy(by);
+	const isNext = () => placeNext("undo")?.by === by;
+	if (!isNext() && stepsMadeBy(by) === "undo") return false;
+	while (isNext()) {
+		stepPlace("undo", true);
+		if (!parts) break;
+	}
+	return !parts || parts.there === parts.of || parts.there;
+}
+/** And put there again, `count` of it where that goes one by one; false where it cannot be. */
+export function redoMadeBy(by: string, count: number): boolean {
+	const next = placeNext("redo");
+	if (next?.by !== by) return false;
+	stepPlace("redo");
+	for (let i = 1; next.of !== undefined && i < count && placeNext("redo")?.by === by; i++)
+		stepPlace("redo");
+	return true;
 }
 
 /** Hears every change to a history or to who holds the step. */

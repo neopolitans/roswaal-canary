@@ -1,6 +1,6 @@
 # Cliffside tiles
 
-`CliffsideTiles.rbxm` is the set of 107 tiles that Quiet Temple is built
+`CliffsideTiles.rbxm` is the set of 107 tiles that Quiet Shrine is built
 from: stilts, decks, railings, stairs, walls, transoms, blinds and a veranda.
 Insert it in Roswaal with **Insert model…**, or in Roblox Studio with **Insert
 from File**.

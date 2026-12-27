@@ -829,7 +829,7 @@ select optgroup {
 	background: currentColor;
 }
 
-.tool-group .build-more {
+.tool-group :is(.build-more, .panels-more) {
 	padding-inline: 6px;
 }
 

@@ -69,6 +69,8 @@ export interface ProjectBarProps {
 	 * so the Panels menu opens it rather than greying it out.
 	 */
 	onOpenPanel?: Partial<Record<PanelId, () => void>>;
+	/** While somebody draws the panels stand aside: one press for all of them, and the menu beside it for each. */
+	aside?: { out: boolean; toggle: () => void };
 	/** The left and right column buttons in the bar, as well as in the Panels menu. */
 	panelButtons: boolean;
 	/** The open document's primary action, at the end of the compile group. */
@@ -309,7 +311,19 @@ export function ProjectBar(props: ProjectBarProps) {
 
 			{!phone && (
 				<ToolGroup>
-					{columnButtons && (
+					{props.aside && (
+						<button
+							type="button"
+							className={cx("tb icon-only", props.aside.out && "on")}
+							title={props.aside.out ? "Put the panels aside" : "Bring back the panels"}
+							aria-label="Panels"
+							aria-pressed={props.aside.out}
+							onClick={props.aside.toggle}
+						>
+							<Icon name="layout" size={16} />
+						</button>
+					)}
+					{columnButtons && !props.aside && (
 						<button
 							className={cx("tb icon-only", cards.isOpen("left") && "on")}
 							title={leftTitle}
@@ -327,14 +341,15 @@ export function ProjectBar(props: ProjectBarProps) {
 					    map are on each folder in the Project panel, where they say
 					    where they make it. */}
 					<MenuButton
-						label={<Icon name="layout" size={16} />}
+						label={props.aside ? null : <Icon name="layout" size={16} />}
+						className={props.aside && "icon-only panels-more"}
 						title="Panels — show or hide each one, or a whole column"
 						sections={[
 							{ label: "Columns", entries: columnEntries },
 							{ label: "Panels", entries: panelEntries },
 						]}
 					/>
-					{!narrow && (
+					{!narrow && !props.aside && (
 						<>
 							<button
 								className="tb icon-only"
@@ -366,7 +381,7 @@ export function ProjectBar(props: ProjectBarProps) {
 						props.action && <ToolGroup>{props.action}</ToolGroup>
 					)}
 					<ToolGroup>
-						{!phone && columnButtons && (
+						{!phone && columnButtons && !props.aside && (
 							<button
 								className={cx("tb icon-only", cards.isOpen("right") && "on")}
 								title={rightTitle}
@@ -460,7 +475,7 @@ export function ProjectBar(props: ProjectBarProps) {
 					{/* The place's Save, alone: there is nothing to compile while it is in front. */}
 					{!scripting && props.action && <ToolGroup>{props.action}</ToolGroup>}
 					<ToolGroup>
-						{columnButtons && (
+						{columnButtons && !props.aside && (
 							<>
 								<button
 									className={cx("tb icon-only", cards.isOpen("right") && "on")}

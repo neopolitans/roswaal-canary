@@ -187,6 +187,7 @@ import {
 	reopenPanel,
 	showTab,
 } from "./panels.js";
+import { allOrNone, anyOut, type DrawMode, layoutIn } from "./panelsAside.js";
 import {
 	hasPlaceActor,
 	openModelFiles,
@@ -442,6 +443,8 @@ export function App() {
 		onDockResizeEnd,
 		onDockToggle,
 		onLayout,
+		onBuildLayout,
+		drawing: drawingNow,
 		onFramePanel,
 		onFramePanelEnd,
 	} = useLayoutPrefs();
@@ -1133,6 +1136,13 @@ export function App() {
 		viewport?.subscribe ?? NEVER,
 		() => viewport?.getState().shapesWait ?? false,
 	);
+	/** Sculpt or Sketch, where the panels step aside; on a tablet or a phone they are drawers already. */
+	const drawMode = useSyncExternalStore(viewport?.subscribe ?? NEVER, (): DrawMode | null => {
+		const { shaping, sketching } = viewport?.getState() ?? {};
+		return shaping ? "sculpt" : sketching ? "sketch" : null;
+	});
+	const drawing = placeDoc && prefs.nextLayout && !compact ? drawMode : null;
+	drawingNow.current = drawing;
 	const placeUnsaved = usePlaceSave().unsaved;
 	const modelsUnsaved = useUnsavedModels();
 	const [placeSaving, setPlaceSaving] = useState(false);
@@ -1587,7 +1597,7 @@ export function App() {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: an instance opening or closing is the change.
 	useEffect(() => {
 		if (!prefs.nextLayout || compact) return;
-		onLayout((l) => {
+		onBuildLayout((l) => {
 			const head = cardOf(l, "inspector");
 			if (head === cardOf(l, "properties")) return l;
 			if (instanceOpen && !l.panels[head].folded) {
@@ -3863,7 +3873,7 @@ export function App() {
 	const dataModelOn = prefs.nextLayout && project?.config.target === "roblox";
 	useEffect(() => {
 		if (!dataModelOn || prefs.dataModelOffered) return;
-		onLayout((l) => {
+		onBuildLayout((l) => {
 			const tree = l.panels.tree;
 			return {
 				...l,
@@ -4029,6 +4039,7 @@ export function App() {
 	 * they share a column and neither floats.
 	 */
 	const shownLayout = (() => {
+		const layout = layoutIn(prefs, drawing);
 		if (!dataModelPanel || !placeDoc) return layout;
 		const tree = layout.panels.tree;
 		const dm = layout.panels.datamodel;
@@ -4424,6 +4435,14 @@ export function App() {
 							busy={busy}
 							place={placeDoc !== null}
 							{...barPanels}
+							aside={
+								drawing
+									? {
+											out: anyOut(shownLayout, panelChoices),
+											toggle: () => onLayout(() => allOrNone(prefs, drawing, panelChoices)),
+										}
+									: undefined
+							}
 							panelButtons={prefs.barPanelButtons}
 							document={
 								<>

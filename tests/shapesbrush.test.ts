@@ -107,9 +107,8 @@ describe("the brush in hand", () => {
 		hand.used();
 		hand.like("curls");
 		const next = again();
-		const [recent, liked] = next.sets;
-		expect(recent.brushes.map(({ id }) => id)).toEqual(["silk", "braid"]);
-		expect([liked.name, liked.brushes[0].id]).toEqual(["Favourites", "curls"]);
+		expect(next.recent.map(({ id }) => id)).toEqual(["silk", "braid"]);
+		expect(next.liked.map(({ id }) => id)).toEqual(["curls"]);
 		expect(next.find("brai").map(({ id }) => id)).toContain("braid");
 		// Every word counts, in whatever of its words it is.
 		const tagged = OWN_SETS.flatMap(({ brushes }) => brushes).find(({ tags }) => tags?.length);

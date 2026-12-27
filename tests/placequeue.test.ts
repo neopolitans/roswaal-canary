@@ -1369,7 +1369,8 @@ describe("the place's queue of changes", () => {
 		before(app, "await write()", "const savePlace = useCallback(");
 		before(app, "placeSaveState(model).unsaved", "const settleFile = useCallback(");
 		const menu = read("../src/app/ExportMenu.tsx");
-		before(menu, "api.exportProject(!!place && modify", "async function run()");
+		before(menu, "!!place && modify,", "async function run()");
+		before(menu, "await api.exportProject(", "async function run()");
 		before(menu, "api.exportProject(true)", "let live = true;");
 	});
 

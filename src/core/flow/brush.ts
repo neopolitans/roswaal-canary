@@ -53,6 +53,8 @@ export interface Brush {
 	tags?: string[];
 	/** Begun on the floor, it lies on the floor: a path, a fence, fallen leaves. */
 	ground?: boolean;
+	/** It is cloth: drawn down over a rail it is thrown over that (`over.ts`). */
+	folds?: boolean;
 	s: PathStyle;
 	pen: PenAnswers;
 	/** The pen counts in a taper too; else a line ends as softly however the pen left it. */

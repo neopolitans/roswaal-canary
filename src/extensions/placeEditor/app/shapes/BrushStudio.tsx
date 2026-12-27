@@ -229,7 +229,14 @@ function LineStudio({ session, state }: StudioOf) {
 			</>
 		),
 		Hang: () => (
-			<HangStudio s={whole.s} drawn={line ? drawnLeast(line) : 0} change={wholeTo} onEnd={end} />
+			<>
+				<HangStudio s={whole.s} drawn={line ? drawnLeast(line) : 0} change={wholeTo} onEnd={end} />
+				{!line &&
+					pens &&
+					tick("Folds over a rail", !!pens.folds, (folds) =>
+						brushTo((was) => ({ ...was, folds: folds || undefined })),
+					)}
+			</>
 		),
 		Pen: () => (
 			<>

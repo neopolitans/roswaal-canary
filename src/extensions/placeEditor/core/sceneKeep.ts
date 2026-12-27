@@ -46,7 +46,7 @@
 
 import type { RbxInstance } from "../../../core/rbx/dom.js";
 import { ADORN_CLASSES, type SceneAdornments, sceneAdornments } from "./adornments.js";
-import { beamOf, emitterOf, type SceneBeam, type SceneEmitter } from "./effects.js";
+import { beamOf, emitterOf, isAttachment, type SceneBeam, type SceneEmitter } from "./effects.js";
 import { gizmoOf, type SceneAttachment, type SceneJoint } from "./gizmos.js";
 import { LEGACY_EFFECTS, legacyEmitters } from "./legacyEffects.js";
 import {
@@ -1009,7 +1009,7 @@ export class KeptScene {
 			for (const child of inst.children) {
 				readers(child);
 				if (READS_HOLDER.has(child.className)) add(child);
-				if (child.className === "Attachment") within(child);
+				if (isAttachment(child)) within(child);
 			}
 		};
 		for (const inst of changed) {

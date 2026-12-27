@@ -19,7 +19,7 @@
  */
 
 import type { ColorKeypoint, NumberKeypoint, RbxInstance } from "../../../core/rbx/dom.js";
-import { attachmentFrame, type EffectFrame, type SceneEmitter } from "./effects.js";
+import { attachmentFrame, type EffectFrame, isAttachment, type SceneEmitter } from "./effects.js";
 
 /** The classes drawn here. */
 export const LEGACY_EFFECTS: ReadonlySet<string> = new Set(["Fire", "Smoke", "Sparkles"]);
@@ -77,7 +77,7 @@ const flat = (c: readonly number[]): ColorKeypoint[] => [
 function holderOf(inst: RbxInstance): { frame: EffectFrame; size?: number[] } | undefined {
 	const holder = inst.parent;
 	if (!holder) return undefined;
-	if (holder.className === "Attachment") {
+	if (isAttachment(holder)) {
 		const f = attachmentFrame(holder);
 		return f ? { frame: { rotation: IDENTITY, position: [...f.position] } } : undefined;
 	}

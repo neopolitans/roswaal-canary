@@ -73,7 +73,7 @@ import {
 	STYLE_HOSTS,
 } from "../../../core/rbx/roswaalObjects.js";
 import { type SceneAdornments, sceneAdornments } from "./adornments.js";
-import { type SceneEffects, sceneEffects } from "./effects.js";
+import { attachmentFrame, isAttachment, type SceneEffects, sceneEffects } from "./effects.js";
 import { type SceneGizmos, sceneGizmos } from "./gizmos.js";
 import { MATERIAL_SHADE, MATERIALS, materialIndex, reflectanceShown } from "./materials.js";
 import { type SceneTerrain, sceneTerrain } from "./terrainScene.js";
@@ -482,9 +482,12 @@ export function sceneLights(
 	return out;
 }
 
-/** The part a light that `lightOf` has is in, round the Attachment it may be in. */
-export const lightPart = (light: RbxInstance): RbxInstance | null =>
-	light.parent?.className === "Attachment" ? light.parent.parent : light.parent;
+/** The part a light that `lightOf` has is in, round the Attachment it may be in, or the chain of them. */
+export function lightPart(light: RbxInstance): RbxInstance | null {
+	let up = light.parent;
+	while (isAttachment(up)) up = up.parent;
+	return up;
+}
 
 /**
  * One light's five vec4s, as `sceneLights` lists them; none for a light that
@@ -506,14 +509,9 @@ export function lightOf(inst: RbxInstance): number[] | undefined {
 	const brightness = numberProp(inst, "Brightness", 1);
 	const range = Math.min(numberProp(inst, "Range", 8), 60);
 	if (brightness <= 0 || range <= 0) return undefined;
-	// The part it is in, and an Attachment's offset in that part.
-	let part = holder;
-	let offset = [0, 0, 0];
-	if (holder.className === "Attachment" && holder.parent) {
-		part = holder.parent;
-		const at = holder.props.get("CFrame")?.value as { position: number[] } | undefined;
-		offset = at?.position ?? [0, 0, 0];
-	}
+	// The part it is in, and where that or its Attachment is.
+	const part = lightPart(inst);
+	if (!part) return undefined;
 	const cf = part.props.get("CFrame")?.value as
 		| { position: number[]; rotation: number[] }
 		| undefined;
@@ -521,10 +519,7 @@ export function lightOf(inst: RbxInstance): number[] | undefined {
 	const r = cf.rotation;
 	const axis = (a: number) => [r[a], r[3 + a], r[6 + a]];
 	const size = vec3(part, "size") ?? vec3(part, "Size") ?? [4, 1, 2];
-	const centre = [0, 1, 2].map(
-		(i) =>
-			cf.position[i] + r[i * 3] * offset[0] + r[i * 3 + 1] * offset[1] + r[i * 3 + 2] * offset[2],
-	);
+	const centre = [...((isAttachment(holder) && attachmentFrame(holder)?.position) || cf.position)];
 	// Brightness to the 1.25, as Studio's captures of 0.25, 1 and 2 show.
 	const colour = (vec3(inst, "Color") ?? [1, 1, 1]).map((c) => c ** 2.2 * brightness ** 1.25);
 	const half = (Math.min(Math.max(numberProp(inst, "Angle", 90), 0), 180) * Math.PI) / 360;

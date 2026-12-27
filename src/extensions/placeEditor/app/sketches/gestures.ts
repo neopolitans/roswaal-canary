@@ -17,6 +17,7 @@ export type SketchKey =
 	| "highlight"
 	| "wash"
 	| "rub"
+	| "note"
 	| "on"
 	| "flat"
 	| "square"
@@ -43,6 +44,7 @@ export const SKETCH_GESTURES: readonly Gesture<SketchKey, "draw">[] = [
 	own(SKETCH.highlight, "highlight"),
 	own(SKETCH.wash, "wash"),
 	own(SKETCH.rub, "rub"),
+	own(SKETCH.note, "note"),
 	own(SKETCH.on, "on"),
 	own(SKETCH.flat, "flat"),
 	own(SKETCH.square, "square"),
@@ -100,4 +102,10 @@ export const SKETCH_GESTURES: readonly Gesture<SketchKey, "draw">[] = [
 export const sketchKeyFor = (key: SketchKey): string => keyOf(SKETCH_GESTURES, key);
 export const sketchKey = (e: KeyPress): SketchAction | null => heard(e, SKETCH);
 export const sketchGestures = (ask: Ask, marked = false): Shown[] =>
-	shownOf(SKETCH_GESTURES, "draw", ["undo", "rub", "on", "flat", "square", "hidden"], ask, marked);
+	shownOf(
+		SKETCH_GESTURES,
+		"draw",
+		["undo", "rub", "note", "on", "flat", "square", "hidden"],
+		ask,
+		marked,
+	);

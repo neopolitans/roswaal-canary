@@ -104,6 +104,8 @@ export interface PathPoint {
 	n?: Vec;
 	/** The line turns a corner here. */
 	sharp?: boolean;
+	/** Somebody put it here to change the line by, though that goes on as it would without. */
+	put?: true;
 	/** Times the width here, as a pencil was pressed or it was pulled wider, and how far that leaned, 0 to 1. */
 	w?: number;
 	t?: number;
@@ -268,8 +270,8 @@ export interface Hung {
 	gone?: { of: number; at: number[] };
 	start?: Grip;
 	end?: Grip;
-	/** Where between its ends it lies on something: `e`, `at` of its way along. */
-	ties?: (Grip & { e: Vec; at: number })[];
+	/** Where between its ends it lies on something: `e`, `at` of its way along. `own`: at a corner that somebody put there, which stays one. */
+	ties?: (Grip & { e: Vec; at: number; own?: true })[];
 }
 
 export const LINE_LIES = ["free", "on", "over"] as const;
@@ -1183,6 +1185,7 @@ function hungOf(v: unknown): Hung {
 							...gripOf(tie),
 							e: vec(tie.e, PLACE, "A tie"),
 							at: number(tie.at, T, "A tie"),
+							...(flag(tie.own, false, "A tie") ? { own: true as const } : {}),
 						};
 					}),
 				}),
@@ -1300,6 +1303,7 @@ function pathOf(from: Loose): PathShape {
 				p: vec(q.p, PLACE, "A point"),
 				...(n?.some((x) => Math.abs(x) > 1e-3) ? { n } : {}),
 				...(flag(q.sharp, false, "A corner") ? { sharp: true } : {}),
+				...(flag(q.put, false, "A point") ? { put: true as const } : {}),
 				...(w === 1 ? {} : { w }),
 				...(t === 0 ? {} : { t }),
 				...(roll ? { roll } : {}),

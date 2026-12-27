@@ -554,7 +554,7 @@ function tied(path: PathShape, ground: Ground, hang: Hang, places: Places) {
 	// The corners its ties made the last time are no one's own.
 	const were = path.hung?.ties ?? [];
 	const pts: PathPoint[] = path.pts.map((q) => {
-		if (!q.sharp || !were.some(({ e }) => length(sub(e, q.p)) < 0.01)) return q;
+		if (!q.sharp || !were.some(({ e, own }) => !own && length(sub(e, q.p)) < 0.01)) return q;
 		const { sharp: _, ...rest } = q;
 		return rest;
 	});
@@ -565,8 +565,9 @@ function tied(path: PathShape, ground: Ground, hang: Hang, places: Places) {
 	const ties: NonNullable<Hung["ties"]> = [];
 	/** It is tied there, and hangs from there anew. */
 	const tie = (i: number, grip: Grip) => {
+		const own = pts[i].sharp ? { own: true as const } : {};
 		pts[i] = { ...pts[i], sharp: true };
-		ties.push({ ...gripIn(places, mounted(ground, hang, grip)), e: pts[i].p, at: 0 });
+		ties.push({ ...gripIn(places, mounted(ground, hang, grip)), e: pts[i].p, at: 0, ...own });
 	};
 	const far = farAlong(spots);
 	const whole = far[last];

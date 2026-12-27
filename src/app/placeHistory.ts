@@ -382,6 +382,9 @@ export interface PlaceSteps {
 export const placeStepSaid = (which: Direction, { label }: PlaceNext): string =>
 	`${which === "undo" ? "Undone" : "Redone"}: ${label}`;
 
+/** And before it takes one from before the mode was gone into: see StepAsk. */
+export const beforeSaid = (what: string): string => `That's all here. Undo again for ${what}`;
+
 /** What made `step`, or a part of it. */
 const madeBy = (step: PlaceStep): string | undefined =>
 	step.kind === "instances"

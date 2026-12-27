@@ -72,6 +72,7 @@ import {
 	CELL_PAD,
 	COARSE_PAD,
 	cellBlock,
+	forgetBoxes,
 	innerSpans,
 	lightKeepBits,
 	unionSpan,
@@ -7621,14 +7622,7 @@ export class WebGpuView implements ViewRenderer {
 		const key = sceneFingerprint(scene);
 		if (!moving && key !== this.skyKey) {
 			this.skyKey = key;
-			this.skyDirty = true;
-			this.box = this.placeBounds();
-			// What parts fill, again, and every cascade with it, as which of their
-			// cells are filled follows the parts: not while a drag moves them.
-			this.occ = null;
-			this.occAt = null;
-			this.spreadAt = null;
-			this.gridRefill = Array(LIGHT_GRID_CASCADES).fill(true);
+			this.partsAnother();
 		}
 		this.sceneLights = scene.lights;
 		this.setLights(this.kindLights());
@@ -7930,6 +7924,28 @@ export class WebGpuView implements ViewRenderer {
 	} | null = null;
 	/** How many times moveRows has moved rows: an occlusion image read back from before the last is not used. */
 	private rowMoves = 0;
+
+	/** The parts are others: every map and cell found from them, again. */
+	private partsAnother(): void {
+		this.skyDirty = true;
+		this.box = this.placeBounds();
+		// What parts fill, again, and every cascade with it, as which of their
+		// cells are filled follows the parts: not while a drag moves them.
+		this.occ = null;
+		this.occAt = null;
+		this.spreadAt = null;
+		this.gridRefill = Array(LIGHT_GRID_CASCADES).fill(true);
+	}
+
+	castersMoved(): void {
+		if (!this.scene) return;
+		forgetBoxes(this.scene);
+		// No scene's: the next one given has the maps drawn without what they have now.
+		this.skyKey = -1;
+		this.partsAnother();
+		this.glowHeld = false;
+		this.placeHeld = false;
+	}
 
 	moveRows(scene: PlaceScene, ids: ReadonlySet<number>, touched?: Touched): boolean {
 		const was = this.scene;

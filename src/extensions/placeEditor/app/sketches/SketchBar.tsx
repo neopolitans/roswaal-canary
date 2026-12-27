@@ -12,6 +12,7 @@ import { cx } from "../../../../app/cx.js";
 import type { IconName } from "../../../../app/icons.jsx";
 import { Menu } from "../../../../app/Menu.jsx";
 import type { MenuEntry } from "../../../../app/menuModel.js";
+import { useMedia } from "../../../../app/Popout.jsx";
 import { type Corner, over } from "../BarChips.jsx";
 import { useSaidAtHand, useSessionSaid } from "../shapes/AtHand.jsx";
 import { useDrawnBox } from "../shapes/drawnBox.js";
@@ -219,7 +220,7 @@ export function SketchRow({ session }: Of) {
 	const last = useDyes(session, pencil);
 	const [size, strength] = sizesOf(session, state);
 	if (sides) return tidy && tool !== "rub" ? <TidyChips session={session} tidy={tidy} /> : null;
-	const where = <WhereChip session={session} on={on} />;
+	const where = <Where session={session} on={on} />;
 	const layers = (
 		<RowChip
 			icon="layers"
@@ -233,6 +234,7 @@ export function SketchRow({ session }: Of) {
 	if (tool === "rub")
 		return (
 			<>
+				{where}
 				<Joined label="What goes">
 					<RowChip
 						label="Part of it"
@@ -250,7 +252,6 @@ export function SketchRow({ session }: Of) {
 				{!phone && (
 					<SizeNumber {...size} icon="sizeWidth" keys={keysFor(SKETCH.smaller, SKETCH.larger)} />
 				)}
-				{where}
 				{(!compact || two) && layers}
 				{!compact && <PlacesTile />}
 			</>
@@ -261,6 +262,7 @@ export function SketchRow({ session }: Of) {
 			face={<PencilFace {...pencil} />}
 			size={size}
 			open={open === "pen"}
+			gives
 			onOpen={() => session.setOpen(open === "pen" ? null : "pen")}
 		/>
 	);
@@ -273,6 +275,7 @@ export function SketchRow({ session }: Of) {
 		);
 	return (
 		<>
+			{where}
 			{hand}
 			{!phone && (
 				<>
@@ -300,11 +303,11 @@ export function SketchRow({ session }: Of) {
 					form={finger ? "compact" : "full"}
 				/>
 			)}
-			{where}
 			{on === "note" && (
 				<RowChip
-					icon={compact ? "plus" : undefined}
+					icon="plus"
 					named={!compact}
+					gives
 					label="New note"
 					title="What you write next is by itself"
 					keys={sketchKeyFor("flat")}
@@ -340,28 +343,63 @@ export function SketchRow({ session }: Of) {
 }
 
 const WHERE: readonly [DrawnOn, string, string, IconName][] = [
+	["note", "Note", "Write anywhere. It faces you, and is always seen", "note"],
 	["air", "In 3D", "In the air, on walls and from corner to corner", "instance"],
-	["note", "Note", "Write anywhere. It faces you, and is always seen", "rename"],
 	["paper", "Paper", "On a paper", "document"],
 	["surface", "Surface", "On what is here", "landsOn"],
 ];
 
-/** What the next line is drawn on, and the papers there are. */
-function WhereChip({ session, on, side }: Of & { on: DrawnOn; side?: boolean }) {
+/** What the next line is drawn on: a note or 3D a press away, and behind them a paper, a surface and the papers there are. */
+function Where({ session, on, side }: Of & { on: DrawnOn; side?: boolean }) {
 	const [at, setAt] = useState<Corner | null>(null);
-	const [, label, title, icon] = WHERE.find(([id]) => id === on) ?? WHERE[0];
 	const { phone, rails } = useModeForm();
-	const two = useTwoRows();
-	const Chip = side ? SideTile : RowChip;
+	const rest = WHERE.slice(2);
+	const other = rest.find(([id]) => id === on);
+	const named = !phone && !rails;
+	const chips = (
+		<>
+			{WHERE.slice(0, 2).map(([id, label, title, icon]) => {
+				const what = {
+					label,
+					title,
+					icon,
+					on: id === on,
+					onClick: () => session.drawOn(id),
+					...(id === "note" ? { keys: sketchKeyFor("note") } : {}),
+				};
+				return side ? (
+					<SideTile key={id} {...what} named />
+				) : (
+					<RowChip key={id} {...what} named={named} gives={id !== on} />
+				);
+			})}
+			{side ? (
+				<SideTile
+					icon={other?.[3] ?? "document"}
+					label={other?.[1] ?? "Paper or Surface"}
+					title={other?.[2] ?? "On a paper, or on what is here"}
+					more
+					named={!!other}
+					on={!!other}
+					onClick={(e) => setAt(over(e.currentTarget))}
+				/>
+			) : (
+				<RowChip
+					icon={other?.[3] ?? "document"}
+					label={other?.[1] ?? "Paper or Surface"}
+					title={other?.[2] ?? "On a paper, or on what is here"}
+					named={named && !!other}
+					more={named}
+					menu
+					on={!!other}
+					onClick={(e) => setAt(over(e.currentTarget))}
+				/>
+			)}
+		</>
+	);
 	return (
 		<>
-			<Chip
-				icon={icon}
-				label={label}
-				title={title}
-				{...(side ? { more: true } : { named: !phone && !rails && !two, more: !two, menu: true })}
-				onClick={(e) => setAt(over(e.currentTarget))}
-			/>
+			{side ? chips : <Joined label="What it is drawn on">{chips}</Joined>}
 			{at && (
 				<Menu
 					at={at}
@@ -369,7 +407,7 @@ function WhereChip({ session, on, side }: Of & { on: DrawnOn; side?: boolean }) 
 					onClose={() => setAt(null)}
 					sections={[
 						{
-							entries: WHERE.map(([id, name, does, face]) => ({
+							entries: rest.map(([id, name, does, face]) => ({
 								label: name,
 								title: does,
 								icon: face,
@@ -401,6 +439,7 @@ function WhereChip({ session, on, side }: Of & { on: DrawnOn; side?: boolean }) 
 export function SketchTold({ session }: Of) {
 	const state = useSession(session);
 	const { tool, pencil, rubber, on, square, hidden, looking, placing, problem, pages } = state;
+	const { open } = state;
 	useSessionSaid(state.said);
 	useSaidAtHand(tool, (now) =>
 		now === "rub"
@@ -410,7 +449,7 @@ export function SketchTold({ session }: Of) {
 			: { words: TOOLS.find(([id]) => id === now)?.[2] ?? "", paint: pencil.colour },
 	);
 	useSaidAtHand(`${tool}/${pencil.colour}`, (now, was) =>
-		now.split("/")[0] === was.split("/")[0] && tool !== "rub"
+		now.split("/")[0] === was.split("/")[0] && tool !== "rub" && !open
 			? { words: "Colour", paint: pencil.colour, ms: 900 }
 			: null,
 	);
@@ -483,7 +522,7 @@ export function SketchOver({ session }: Of) {
 		...of("ink"),
 		{ icon: "palette", label: "Colour", run: () => session.setOpen("colour") },
 		...of("highlight"),
-		{ icon: "straighten", label: "Square on", on: square, run: () => session.lookSquare() },
+		{ icon: "note", label: "Note", on: on === "note", run: () => session.drawOn("note") },
 		...of("wash"),
 		{ icon: "panToolAlt", label: "Turn view", on: looking, run: () => session.look(!looking) },
 	];
@@ -537,14 +576,21 @@ const tallOf = (session: SketchSession, state: SketchState): TallSize[] =>
 		icon: size.percent ? "sizeStrong" : "sizeWidth",
 	}));
 
+/** A tablet's view too low for the bar with all the last colours over the sticks. */
+const LOW = "(max-height: 814px)";
+
 /** For a pen or a finger: the sizes at one side, and at the other what is in hand and what it draws on. */
 function SketchSides({ session, state }: Of & { state: SketchState }) {
 	const { tool, pencil, rubber, on, square, flat, open } = state;
+	const { finger } = useModeForm();
 	const dye = useRef<HTMLButtonElement>(null);
-	const last = useDyes(session, pencil);
+	const low = useMedia(LOW);
+	const last = useDyes(session, pencil).slice(0, finger && low ? 1 : DYES);
 	const drawer = (which: "pen" | "layers") => () => session.setOpen(open === which ? null : which);
 	return (
 		<Sides label="What is in hand" sizes={tallOf(session, state)}>
+			<Where session={session} on={on} side />
+			<SideLine />
 			{tool === "rub" ? (
 				(
 					[
@@ -580,7 +626,6 @@ function SketchSides({ session, state }: Of & { state: SketchState }) {
 				</>
 			)}
 			<SideLine />
-			<WhereChip session={session} on={on} side />
 			{on === "note" && tool !== "rub" && (
 				<SideTile
 					icon="plus"

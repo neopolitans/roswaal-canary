@@ -12,6 +12,7 @@ import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { Menu } from "../../../../app/Menu.jsx";
 import { useComes } from "../../../../app/motionHooks.jsx";
+import { roomChanged, roomLater } from "../../../../app/room.js";
 import { type Corner, over, useAway } from "../BarChips.jsx";
 import { KeyMark, useAlone } from "./alone.jsx";
 import { GridFar } from "./GridFar.jsx";
@@ -39,6 +40,7 @@ export function RowChip({
 	named = true,
 	more,
 	menu = more,
+	gives,
 	disabled,
 	onClick,
 }: {
@@ -54,13 +56,15 @@ export function RowChip({
 	more?: boolean;
 	/** It opens something, and its icon says that. */
 	menu?: boolean;
+	/** Its name is the first to go where the row is short of room: `barRoom.ts`. */
+	gives?: boolean;
 	disabled?: boolean;
 	onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
 	return (
 		<button
 			type="button"
-			className={cx("vp-chip", on && "on")}
+			className={cx("vp-chip", on && "on", gives && "vp-gives")}
 			title={keys ? `${title} (${keys})` : title}
 			data-name={named ? undefined : label}
 			aria-label={label}
@@ -178,6 +182,7 @@ export function SideTile({
 	disabled,
 	anchor,
 	holds,
+	named,
 	onClick,
 }: {
 	icon?: IconName;
@@ -195,6 +200,8 @@ export function SideTile({
 	anchor?: React.RefObject<HTMLButtonElement | null>;
 	/** Held down, it is for the ring of tools. */
 	holds?: boolean;
+	/** Its name is under its glyph: for what somebody new to it looks for first. */
+	named?: boolean;
 	onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -218,8 +225,8 @@ export function SideTile({
 				onPointerCancel: over,
 				onPointerLeave: over,
 			})}
-			className={cx("vp-side-tile", on && "on", done && "vp-side-done")}
-			data-name={label}
+			className={cx("vp-side-tile", on && "on", done && "vp-side-done", named && "vp-side-named")}
+			data-name={named ? undefined : label}
 			title={keys ? `${title} (${keys})` : title}
 			aria-label={label}
 			aria-pressed={more ? undefined : on}
@@ -228,7 +235,8 @@ export function SideTile({
 			disabled={disabled}
 			onClick={(e) => !held.current && onClick(e)}
 		>
-			{face ?? (icon && <Icon name={icon} size={22} />)}
+			{face ?? (icon && <Icon name={icon} size={named ? 19 : 22} />)}
+			{named && <span>{label}</span>}
 		</button>
 	);
 }
@@ -264,6 +272,8 @@ export function SideDyes({
 /** One bar at a side: it comes in from its edge, and goes back to it. */
 function SideBar({ at, sizes, children }: { at: Hand; sizes?: boolean; children: ReactNode }) {
 	const bar = useRef<HTMLDivElement>(null);
+	// In its place before it is seen to come to it.
+	useLayoutEffect(roomChanged, []);
 	useComes(bar, `side-${at}`, { from: at });
 	return (
 		<div className={cx("vp-side", sizes && "vp-side--sizes", `vp-side--${at}`)}>
@@ -287,14 +297,9 @@ export function Sides({
 	children?: ReactNode;
 }) {
 	const [hand] = useHand();
-	// What opens stands clear of them.
-	useLayoutEffect(() => {
-		const { style } = document.documentElement;
-		style.setProperty("--side-now", "62px");
-		return () => {
-			style.removeProperty("--side-now");
-		};
-	}, []);
+	// Each time they are drawn, as what is in them may be another height; and as they go.
+	useLayoutEffect(roomChanged);
+	useLayoutEffect(() => roomLater, []);
 	const [sizesOn, handOn]: [Hand, Hand] = hand === "right" ? ["left", "right"] : ["right", "left"];
 	return (
 		<>
@@ -384,6 +389,7 @@ export function HandChip({
 	face,
 	size,
 	open,
+	gives,
 	disabled,
 	onOpen,
 }: {
@@ -391,6 +397,8 @@ export function HandChip({
 	face: ReactNode;
 	size: SizeOf;
 	open: boolean;
+	/** Its name is the first to go where the row is short of room, as its line says it. */
+	gives?: boolean;
 	disabled?: boolean;
 	onOpen: () => void;
 }) {
@@ -401,7 +409,7 @@ export function HandChip({
 	const said =
 		size.value === null || two ? name : `${name} · ${sizeSaid(size, size.value).split(" ")[0]}`;
 	return (
-		<span className="vp-hand">
+		<span className={cx("vp-hand", gives && "vp-gives")}>
 			<button
 				type="button"
 				className={cx("vp-chip vp-pick", open && "on")}
@@ -488,6 +496,7 @@ export function ModePanel<T extends string>({
 	tab,
 	onTab,
 	at,
+	pin,
 	onClose,
 	children,
 }: {
@@ -498,13 +507,14 @@ export function ModePanel<T extends string>({
 	onTab?: (tab: T) => void;
 	/** Which side it is at; else that of the hand that draws. */
 	at?: Hand;
+	/** It goes as a line is begun, unless it is pinned. */
+	pin?: { on: boolean; set: (on: boolean) => void };
 	onClose: () => void;
 	children: ReactNode;
 }) {
-	const { finger, phone, rails } = useModeForm();
+	const { phone, rails } = useModeForm();
 	const [hand] = useHand();
 	const left = (at ?? hand) === "left";
-	// The View chip and the grid's stand clear of it.
 	useLayoutEffect(() => {
 		// On a phone it has the sticks' room, and what stood there comes back as it shuts.
 		if (phone || rails) {
@@ -513,13 +523,10 @@ export function ModePanel<T extends string>({
 				document.documentElement.removeAttribute("data-mode-sheet");
 			};
 		}
-		if (left) return;
-		const { style } = document.documentElement;
-		style.setProperty("--panel-now", `calc(${finger ? "340px" : "300px"} + var(--side-now, 0px))`);
-		return () => {
-			style.removeProperty("--panel-now");
-		};
-	}, [left, finger, phone, rails]);
+		// It stands clear of the bars, and the View chip and the grid's of it.
+		roomChanged();
+		return roomLater;
+	}, [phone, rails]);
 	return (
 		<section
 			className={cx("card shapes-drawer mode-panel", left && "mode-panel--left")}
@@ -528,6 +535,18 @@ export function ModePanel<T extends string>({
 			<header className="card-head">
 				<span className="card-title">{title}</span>
 				<span className="card-slot">{sub && <span className="card-sub">{sub}</span>}</span>
+				{pin && (
+					<button
+						type="button"
+						className={cx("tb icon-only", pin.on && "on")}
+						title="Keep it open while you draw"
+						aria-label="Pin"
+						aria-pressed={pin.on}
+						onClick={() => pin.set(!pin.on)}
+					>
+						<Icon name="pin" size={14} />
+					</button>
+				)}
 				<button
 					type="button"
 					className="tb icon-only"

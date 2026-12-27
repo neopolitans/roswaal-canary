@@ -48,6 +48,24 @@ const onLayers = (
 		: changedPage(sketch, at.page.id, (page) => ({ ...page, layers }));
 };
 
+/** Every layer's lines made other ones by `change`; the same sketch where that changes none. */
+export function withLines(
+	sketch: Sketch,
+	change: (lines: readonly SketchLine[], layer: SketchLayer) => readonly SketchLine[],
+): Sketch {
+	let another = false;
+	const pages = sketch.pages.map((page) => {
+		const layers = page.layers.map((layer) => {
+			const lines = change(layer.lines, layer);
+			return lines === layer.lines ? layer : { ...layer, lines };
+		});
+		if (layers.every((layer, i) => layer === page.layers[i])) return page;
+		another = true;
+		return { ...page, layers };
+	});
+	return another ? { ...sketch, pages } : sketch;
+}
+
 /** The layer `id` set otherwise. */
 export const withLayer = (sketch: Sketch, id: number, set: LayerSet): Sketch =>
 	onLayers(sketch, id, (layers, i) =>

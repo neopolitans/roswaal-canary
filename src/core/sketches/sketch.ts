@@ -31,6 +31,8 @@ export interface SketchLine {
 	lies?: { out: Vec; eye: Vec; group: number };
 	/** Writing: it shows whole, whatever of the place is before it. */
 	note?: boolean;
+	/** Something was made along it, or along the line it is a detail of: it has done its work, and may stand back. */
+	used?: true;
 }
 
 export interface SketchLayer {

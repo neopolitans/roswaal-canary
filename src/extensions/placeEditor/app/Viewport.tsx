@@ -349,9 +349,9 @@ export function Viewport({
 				gestures: (ask) => {
 					const { shaping, sketching } = controller.getState();
 					if (shaping) {
-						const { tool, points, brush } = shaping.getState();
+						const { tool, points, brush, follows } = shaping.getState();
 						const dabs = isLine(brush) && !!brush.dabs;
-						return shapeGestures(tool, ask, controller.keysSaid, points, dabs);
+						return shapeGestures(tool, ask, controller.keysSaid, points, dabs, follows);
 					}
 					if (sketching) return sketchGestures(ask, controller.keysSaid);
 					return viewGestures(viewWhere(controller), ask);

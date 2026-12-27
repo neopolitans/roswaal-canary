@@ -218,11 +218,21 @@ export const shapeGestures = (
 	points = 0,
 	/** Taps are dabs of the brush in hand, and no points of a line. */
 	dabs = false,
+	/** A sketched line is lit, which a tap follows. */
+	follows = false,
 ): Shown[] =>
 	points > 0
 		? shownOf(dabs ? DABBED : TAPPED.filter(({ from }) => points >= from), tool, [], ask, true)
-		: shownOf(dabs ? WITH_DABS : GESTURES, tool, FIRST[tool], ask, marked);
+		: shownOf(follows ? FOLLOWED : dabs ? WITH_DABS : GESTURES, tool, FIRST[tool], ask, marked);
 
+const FOLLOWED: readonly Gesture[] = GESTURES.flatMap((one): Gesture[] =>
+	one.does === "Set points"
+		? [
+				{ ...one, does: "Follow the sketched line" },
+				{ keys: ["Shift"], beside: "tap", does: "And all drawn with it", tool: "draw" },
+			]
+		: [one],
+);
 const WITH_DABS: readonly Gesture[] = GESTURES.map((one) =>
 	one.does === "Set points" ? { ...one, does: "Put a dab" } : one,
 );

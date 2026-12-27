@@ -32,7 +32,10 @@ export const viewMoved = (): void => {
 };
 
 export type HeldEvent = Keys &
-	Pick<PointerEvent, "pointerId" | "pointerType" | "clientX" | "clientY" | "button" | "buttons">;
+	Pick<
+		PointerEvent,
+		"pointerId" | "pointerType" | "clientX" | "clientY" | "button" | "buttons" | "timeStamp"
+	>;
 
 export interface HeldHost {
 	/** False while the view is another's to move. */
@@ -57,6 +60,12 @@ const SLOP = 5;
  * hand that holds a pen over the view is never quite still.
  */
 export const AIR_SLOP = 6;
+/**
+ * And how long they are held before it does, in milliseconds: pressing them
+ * with one hand moves the pen in the other by more than that. Let go of
+ * sooner they open the search, however far the pen went.
+ */
+export const AIR_WAIT = 250;
 /** The button of a pen, in `buttons`. */
 const BARREL = 2;
 
@@ -73,8 +82,9 @@ export class HeldPointer {
 		does: HeldMove | null;
 		at: { x: number; y: number };
 		way: number;
-		/** It has not gone far enough yet to be meant. */
+		/** It has not gone far enough yet to be meant, nor been held long enough. */
 		still: boolean;
+		since: number;
 		/** Down, it is a press until it has gone as far as a drag. */
 		waits: boolean;
 	} | null = null;
@@ -125,7 +135,7 @@ export class HeldPointer {
 	}
 
 	private begin(
-		{ pointerId: id, clientX: x, clientY: y, shiftKey }: HeldEvent,
+		{ pointerId: id, clientX: x, clientY: y, shiftKey, timeStamp: since }: HeldEvent,
 		air: boolean,
 		barrel: boolean,
 	) {
@@ -140,6 +150,7 @@ export class HeldPointer {
 			at: { x, y },
 			way: 0,
 			still,
+			since,
 			waits: barrel && !air,
 		};
 	}
@@ -160,6 +171,12 @@ export class HeldPointer {
 		now.way = Math.max(now.way, Math.hypot(e.clientX - now.at.x, e.clientY - now.at.y));
 		if (now.still) {
 			if (now.way < AIR_SLOP) return true;
+			if (heldMove(e) === "move" && e.timeStamp - now.since < AIR_WAIT) {
+				// From where it is by then: the view does not jump to make up for it.
+				now.x = e.clientX;
+				now.y = e.clientY;
+				return true;
+			}
 			now.still = false;
 			now.at = { x: now.x, y: now.y };
 		}

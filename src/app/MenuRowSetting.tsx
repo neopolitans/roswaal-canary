@@ -35,7 +35,7 @@ export function useMenuRows({
 				prefs.menuRow === null
 					? "In menus and lists of actions. Fits your screen, and a pen or a finger."
 					: prefs.menuRow < shown
-						? `${ROW_TARGET} px while you use a pen or a finger.`
+						? `${ROW_TARGET} px while you use a finger.`
 						: "In menus and lists of actions.",
 			changed: prefs.menuRow !== null,
 			onReset: () => onPrefs({ menuRow: null }),

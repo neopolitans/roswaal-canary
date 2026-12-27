@@ -231,6 +231,26 @@ export class Overlay {
 		pen.textBaseline = "alphabetic";
 	}
 
+	/** A sketched line that a tap follows, and more thinly what of the sketch is used with it. */
+	protected drawFollowed(
+		pen: CanvasRenderingContext2D,
+		{ line, details }: { line: readonly V3[]; details: readonly (readonly V3[])[] },
+	): void {
+		const own = gizmoCss(shownGizmos().first);
+		pen.strokeStyle = own;
+		for (const [at, wide, alpha] of [
+			...details.map((one) => [one, 2, 0.75] as const),
+			[line, 16, 0.24],
+			[line, 3, 1],
+		] as const) {
+			this.trace(pen, at);
+			pen.globalAlpha = alpha;
+			pen.lineWidth = wide;
+			pen.stroke();
+		}
+		pen.globalAlpha = 1;
+	}
+
 	/** Where what an undo was of is, or with `gone` was: a soft light along it that goes out as `left` goes from 1 to 0. */
 	protected drawGlow(
 		pen: CanvasRenderingContext2D,

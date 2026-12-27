@@ -73,6 +73,26 @@ export const SCULPT = actions(
 			words: ["front", "straight on"],
 			keys: ["O"],
 		},
+		nextSketched: {
+			name: "Next Sketched Line",
+			say: "Light the next sketched line",
+			icon: "sketch",
+			words: ["trace"],
+			keys: ["N"],
+		},
+		followSketch: {
+			name: "Follow Sketched Lines",
+			icon: "sketch",
+			words: ["sketch", "trace", "along"],
+			keys: [],
+		},
+		clearSketched: {
+			name: "Clear Used Lines",
+			say: "Clear used sketched lines",
+			icon: "remove",
+			words: ["sketch", "tidy", "clean up"],
+			keys: [],
+		},
 		bare: SHARED.bare,
 		width: {
 			name: "Set Width",

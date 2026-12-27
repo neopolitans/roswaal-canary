@@ -12,11 +12,12 @@ import { rgbOfHexText } from "../../../../app/colourMath.js";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { Menu } from "../../../../app/Menu.jsx";
-import type { MenuEntry } from "../../../../app/menuModel.js";
+import type { MenuEntry, MenuSection } from "../../../../app/menuModel.js";
 import { usePops } from "../../../../app/motionHooks.jsx";
 import { gradientCss } from "../../../../app/sequenceMath.js";
 import type { ColourStop } from "../../../../core/flow/recipe.js";
 import { type Corner, over, SnapChip } from "../BarChips.jsx";
+import { AFTER_USE, type AfterUse } from "../sketches/used.js";
 import { SnapFields, Tile, useViewport } from "../Viewport.jsx";
 import type { ViewportController } from "../viewport/controller.js";
 import { useSaidAtHand, useSessionSaid } from "./AtHand.jsx";
@@ -421,6 +422,57 @@ const LANDS: readonly [Follow, string, string, IconName][] = [
 	["off", "In the air", "A line faces you, and lies on nothing", "landsAir"],
 ];
 
+const AFTER: Readonly<Record<AfterUse, readonly [string, string]>> = {
+	fades: ["Fades Back", "Under what was made along it"],
+	stays: ["Stays", "As it was drawn"],
+	goes: ["Goes", "Undo brings it back with what was made"],
+};
+/** Whether taps follow what is sketched here, and what becomes of that. */
+const sketchedMenu = (session: ShapesSession, { sketched }: ShapesState): MenuSection[] =>
+	sketched
+		? [
+				{
+					entries: [
+						{
+							label: "Sketched Lines",
+							icon: "sketch",
+							submenu: [
+								{
+									entries: [
+										{
+											label: SCULPT.followSketch.name,
+											title: "A tap on one makes the brush along it",
+											checked: sketched.follow,
+											run: () => session.followSketch(!sketched.follow),
+										},
+									],
+								},
+								{
+									label: "Once used",
+									entries: [
+										...AFTER_USE.map((id) => ({
+											label: AFTER[id][0],
+											title: AFTER[id][1],
+											current: sketched.after === id,
+											run: () => session.afterSketch(id),
+										})),
+										{
+											label:
+												sketched.used > 0
+													? `${SCULPT.clearSketched.name} (${sketched.used})`
+													: SCULPT.clearSketched.name,
+											disabled: sketched.used === 0,
+											run: () => session.clearSketched(),
+										},
+									],
+								},
+							],
+						},
+					],
+				},
+			]
+		: [];
+
 /** What the next line lies on: what is there, nothing, or the grid. */
 function LandsChip({ session, state, side }: Of & { state: ShapesState; side?: boolean }) {
 	const [at, setAt] = useState<Corner | null>(null);
@@ -477,6 +529,7 @@ function LandsChip({ session, state, side }: Of & { state: ShapesState; side?: b
 								},
 							],
 						},
+						...sketchedMenu(session, state),
 						...(state.through === null
 							? []
 							: [

@@ -114,7 +114,9 @@ describe("the setting", () => {
 
 	it("is what a mouse has, and at least 44 with a pen or a finger", () => {
 		expect(shownMenuRow(20, screen("mouse", 1440, 800))).toBe(20);
-		expect(shownMenuRow(20, screen("pen", 1440, 800))).toBe(44);
+		// A pen has what was set, as a mouse has; by itself it starts at 44.
+		expect(shownMenuRow(20, screen("pen", 1440, 800))).toBe(20);
+		expect(shownMenuRow(null, screen("pen", 1440, 800))).toBe(44);
 		expect(shownMenuRow(24, screen("touch", 390, 760))).toBe(44);
 		expect(shownMenuRow(64, screen("touch", 390, 760))).toBe(64);
 		expect(shownMenuRow(null, screen("touch", 390, 760))).toBe(48);

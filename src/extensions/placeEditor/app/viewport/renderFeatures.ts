@@ -61,6 +61,7 @@ export interface RenderFeatures {
 	waterSwitchesTest: boolean;
 	glowInViewTest: boolean;
 	smallPartsTest: boolean;
+	skyAtOnceTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -265,6 +266,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Leave out parts under a pixel (test)",
 				0,
 				"On trial: parts whose longest side is under a pixel are not drawn, Neon and CrackedLava aside. They still cast shadows and can be picked. Far detail may thin out a little as the camera moves away. Off at every level. With Frustum culling on.",
+				undefined,
+				false,
+				true,
+			),
+			f(
+				"skyAtOnceTest",
+				"Sky maps at once as terrain changes (test)",
+				0,
+				"As before 1.1.0's spread: where terrain changes its level of detail, every map of the sky is drawn in that frame, not one a frame. The same picture a moment later. Off at every level. WebGPU.",
 				undefined,
 				false,
 				true,

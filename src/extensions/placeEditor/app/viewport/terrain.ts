@@ -822,7 +822,8 @@ export class TerrainLoader {
 		);
 		// Only those with a surface are drawn; those with none stand ready all the same.
 		if (next.size === this.shown.size && [...next].every((k) => this.shown.has(k))) return;
-		const swap = sameGround(this.shown, next);
+		const swap = sameGround(this.shown, next, (k) => this.meshes.get(k) === null);
+		const before = new Set(this.blocksShown());
 		this.shown = next;
 		// Most lately used last: drawn ones are the last let go.
 		for (const k of next) {
@@ -832,6 +833,9 @@ export class TerrainLoader {
 			this.meshes.set(k, b);
 		}
 		const shown = this.blocksShown();
+		// Only nodes with nothing in them came or went, as they do under a sea's bed: nothing to draw anew.
+		if (before.size > 0 && shown.length === before.size && shown.every((b) => before.has(b)))
+			return;
 		this.target()?.setTerrain?.(shown, swap);
 		this.land.setGround(shown);
 	}

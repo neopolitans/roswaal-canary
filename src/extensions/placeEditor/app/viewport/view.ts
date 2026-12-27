@@ -1100,6 +1100,21 @@ export function skyBoxed(box: { min: number[]; max: number[] } | null): boolean 
 }
 
 /**
+ * Whether a place's box is, for the sky's maps, as good as the one they were
+ * drawn over: drawn a map a frame, they share one scale, and a coarser hill
+ * is a stud lower. Any more than a fiftieth, and all are drawn at once.
+ */
+export function skyBoxNear(
+	was: { min: number[]; max: number[] } | null | undefined,
+	now: { min: number[]; max: number[] } | null,
+): boolean {
+	if (!was || !now || skyBoxed(was) !== skyBoxed(now)) return false;
+	const long = (b: { min: number[]; max: number[] }) =>
+		Math.hypot(...b.max.map((v, a) => v - b.min[a])) / 2 + 1;
+	return Math.abs(long(now) / long(was) - 1) < 0.02;
+}
+
+/**
  * The whole place's maps past the far box: each sky direction's view of the
  * whole place, and their vec4 (a texel's width in studs, depth a stud, a
  * texel, drawn), at SKY_WHOLE_MAP texels.

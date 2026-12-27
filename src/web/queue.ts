@@ -14,7 +14,7 @@ import type { ToWorker } from "./protocol.js";
 export const ALONGSIDE: ReadonlySet<string> = new Set(["POST /roblox/assets"]);
 
 /** Whether a message is answered beside the queue rather than in it. */
-export function runsAlongside(message: ToWorker): boolean {
+export function runsAlongside(message: ToWorker | { kind: "look" }): boolean {
 	return (
 		message.kind === "request" && ALONGSIDE.has(`${message.method.toUpperCase()} ${message.path}`)
 	);
@@ -24,10 +24,10 @@ export function runsAlongside(message: ToWorker): boolean {
  * Hands each message to `handle`: in turn, or at once for one that runs
  * alongside. `failed` hears a handler's bug, which must not stop the queue.
  */
-export function messageQueue(
-	handle: (message: ToWorker) => Promise<void>,
+export function messageQueue<Message extends Parameters<typeof runsAlongside>[0] = ToWorker>(
+	handle: (message: Message) => Promise<void>,
 	failed: (err: unknown) => void,
-): (message: ToWorker) => void {
+): (message: Message) => void {
 	let queue: Promise<void> = Promise.resolve();
 	return (message) => {
 		if (runsAlongside(message)) {

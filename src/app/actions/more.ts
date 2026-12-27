@@ -34,6 +34,12 @@ export const APP = actions("any", {
 		keys: [],
 	},
 	docs: { name: "Docs", icon: "document", words: ["help", "manual", "documentation"], keys: [] },
+	secondView: {
+		name: "Open Second View",
+		icon: "external",
+		words: ["another window", "two cameras", "second monitor", "split", "look", "tab"],
+		keys: [],
+	},
 	refresh: { name: "Refresh", icon: "refresh", words: ["reload", "read again"], keys: [] },
 	newGraph: { name: "New Graph", icon: "newFile", words: ["script", "create"], keys: [] },
 	newMap: { name: "New Node Map", icon: "map", words: ["New map", "rojo", "create"], keys: [] },

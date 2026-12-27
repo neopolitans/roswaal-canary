@@ -14,6 +14,7 @@
 import "./browserFloor.js";
 import { sendDaemonKey } from "./api.js";
 import { bootEditor } from "./boot.jsx";
+import { looksAt } from "./secondView/messages.js";
 
 const IN_ADDRESS = /(^#|&)token=([0-9a-f]{64})(?=&|$)/;
 const KEPT = "roswaal.daemonKey";
@@ -60,4 +61,7 @@ addEventListener("hashchange", () => {
 	}
 });
 
-bootEditor();
+// A second view of an editor of this daemon's: another client, that only reads.
+const looking = looksAt();
+if (looking === null) bootEditor();
+else void import("./secondView/boot.jsx").then(({ bootSecondView }) => bootSecondView(looking));

@@ -42,6 +42,7 @@ import { pruneBackups } from "./backups.js";
 import { DirectoryFs, mountFor } from "./directoryFs.js";
 import { useFilesystem, usingVolume, volume } from "./host.js";
 import { freeName, keptProjects, newKeptId, OLD_ID, TAKEN } from "./kept.js";
+import { answerLooks } from "./looked.js";
 import { type Persistence, persistence } from "./persist.js";
 import type {
 	ApiRequestMessage,
@@ -661,8 +662,14 @@ async function newProject(message: NewProjectMessage): Promise<Reply> {
 	}
 }
 
+/** A second view's reading, among what the page asks: see `looked.ts`. */
+interface LookMessage {
+	kind: "look";
+	work: () => Promise<void>;
+}
+
 /** One message, handled. Requests answer themselves; the rest answer here. */
-async function receive(message: ToWorker): Promise<void> {
+async function receive(message: ToWorker | LookMessage): Promise<void> {
 	switch (message.kind) {
 		case "request":
 			return request(message);
@@ -676,10 +683,23 @@ async function receive(message: ToWorker): Promise<void> {
 			return post({ kind: "response", id: message.id, ...(await newProject(message)) });
 		case "kept":
 			return post({ kind: "response", id: message.id, ...(await keptAnswer(message)) });
+		case "lookedAt":
+			await ready;
+			looks ??= answerLooks(message.editor, {
+				handle: (method, path, req) => session.handle(method, path, req),
+				root: () => session.current?.root ?? null,
+				inTurn: (work) => take({ kind: "look", work }),
+			});
+			return post({ kind: "response", id: message.id, status: 200 });
+		case "look":
+			return message.work();
 		case "flush":
 			return store.flush();
 	}
 }
+
+/** This window's second views are answered: from the first of them on. */
+let looks: (() => void) | null = null;
 
 /**
  * Messages are handled one at a time, in the order they came, but for
@@ -692,7 +712,7 @@ async function receive(message: ToWorker): Promise<void> {
  * Every handler answers its own errors; `failed` is for a bug in one, which
  * must not stop the queue for every message after it.
  */
-const take = messageQueue(receive, (err: unknown) => {
+const take = messageQueue<ToWorker | LookMessage>(receive, (err: unknown) => {
 	console.error("Roswaal worker:", err);
 });
 

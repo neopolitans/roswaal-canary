@@ -507,6 +507,8 @@ export interface WaveStyle extends WaterLook {
 	/** Light lines along each side, and loose drops. */
 	lines: number;
 	drops: number;
+	/** How finely it is cut, from few pieces at 0 to many at 1. It is the same wave either way. `DETAIL` where it does not say. */
+	detail?: number;
 	curves?: WaveCurves;
 }
 
@@ -663,6 +665,11 @@ export const OFF = 1;
 
 /** Turns in ten studs of strands laid round each other, where a recipe does not say. */
 export const WIND = 2;
+
+/** How finely water is cut where a recipe does not say. Never changed: recipes that leave it out go by it. */
+export const DETAIL = 0.4;
+/** Whether `f` is cut as finely as its `detail` says: what is made in an older way has other numbers for that. */
+export const hasDetail = (f: FlowShape): f is WaveShape => f.type === "wave" && (f.made ?? 1) > 1;
 
 /** A wave as one starts. */
 export const WAVE_STYLE: WaveStyle = {
@@ -1499,6 +1506,12 @@ function waterLook(s: Loose, start: WaterLook) {
 	};
 }
 
+/** How finely it is cut, where it says. */
+function finely(s: Loose): { detail?: number } {
+	const v = s.detail === undefined ? DETAIL : number(s.detail, T, "Its detail");
+	return v === DETAIL ? {} : { detail: v };
+}
+
 /** How much is seen through a shape, where it says. */
 function clearness(s: Loose): { transparency?: number } {
 	const v = s.transparency === undefined ? 0 : number(s.transparency, T, "How clear it is");
@@ -1530,6 +1543,7 @@ function waveOf(from: Loose): WaveShape {
 					? WAVE_STYLE.breaks
 					: oneOf(s.breaks, ["left", "right"], "The side it breaks to"),
 			...waterLook(s, WAVE_STYLE),
+			...finely(s),
 			...(curves ? { curves } : {}),
 		},
 	};
@@ -1604,7 +1618,8 @@ export const WAYS: Readonly<Record<FlowShape["type"], number>> = {
 	path: 2,
 	rings: 1,
 	blocks: 1,
-	wave: 1,
+	// 2: one smooth surface, cut as finely as its `detail` says.
+	wave: 2,
 	fall: 1,
 	ripples: 1,
 	swell: 1,
@@ -1612,7 +1627,7 @@ export const WAYS: Readonly<Record<FlowShape["type"], number>> = {
 
 /** Whether the newest way of making `f` can make anything else of it than those before. */
 const isMadeOtherwise = (f: FlowShape): boolean =>
-	f.type === "path" && [f.s, ...(f.s.also ?? [])].some(({ sag }) => sag);
+	f.type === "wave" || (f.type === "path" && [f.s, ...(f.s.also ?? [])].some(({ sag }) => sag));
 
 /** `f` to be made the newest way, as whatever is drawn now is. It says so only where that is another. */
 export function madeNew<F extends FlowShape>(f: F): F {

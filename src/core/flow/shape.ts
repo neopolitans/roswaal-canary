@@ -14,6 +14,7 @@ import {
 import type { BlocksShape, FlowShape, Vec } from "./recipe.js";
 import { ringPieces } from "./rings.js";
 import { ripplePieces } from "./ripples.js";
+import { breakerPieces } from "./sea/breaker.js";
 import { swellPieces } from "./swell.js";
 import { shapeMiddle, sizeShape } from "./transform.js";
 import { wavePieces } from "./waves.js";
@@ -51,7 +52,7 @@ export const MAKERS: {
 	path: [pathPieces, pathPieces],
 	rings: [ringPieces],
 	blocks: [blockPieces],
-	wave: [wavePieces],
+	wave: [wavePieces, breakerPieces],
 	fall: [fallPieces],
 	ripples: [ripplePieces],
 	swell: [swellPieces],

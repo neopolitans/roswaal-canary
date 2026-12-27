@@ -17,7 +17,7 @@ import type {
 	WaterPoint,
 	WaterShape,
 } from "../../../../core/flow/recipe.js";
-import { readRecipe } from "../../../../core/flow/recipe.js";
+import { madeNew, readRecipe } from "../../../../core/flow/recipe.js";
 import type { WaterBrush } from "../../../../core/flow/waterBrush.js";
 import { Clean, type Place } from "./clean.js";
 import { type LineHost, pressureOf, type Sheet } from "./drawing.js";
@@ -235,7 +235,8 @@ export class WetStroke extends Held {
 
 	/** The water `f` is, by the name of its brush; null for what cannot be made. */
 	private named(f: WaterShape): FlowShape | null {
-		return readRecipe({ ...f, brush: this.wet.brush.name }).shape ?? null;
+		const { shape } = readRecipe({ ...f, brush: this.wet.brush.name });
+		return shape ? madeNew(shape) : null;
 	}
 
 	path(): FlowShape | null {

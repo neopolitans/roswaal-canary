@@ -26,6 +26,7 @@ import { convertPlace } from "../src/core/rbx/serialize.js";
 import { classChain } from "../src/core/roblox.js";
 import {
 	random,
+	someBreaker,
 	someFall,
 	someLoop,
 	somePath,
@@ -221,6 +222,7 @@ const anew = (r: () => number): FlowShape => {
 		() => someRings(seed),
 		() => somePath(seed, { shape: "bead" }),
 		() => someWave(seed, { transparency: 0.3 }),
+		() => someBreaker(seed, { detail: r() }),
 		() => someFall(seed),
 		() => someSwell(seed, { transparency: 0.15 }),
 	];

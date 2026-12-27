@@ -103,7 +103,9 @@ describe("a page that goes before its sketch is written", () => {
 		const [own] = one.sketch.pages;
 		const [{ lines, ...layer }] = own.layers;
 		const now = [...lines.slice(0, 200), ...lines.slice(203), ...manyLines(3, 5)];
-		one.sketch = { pages: [{ ...own, layers: [{ ...layer, lines: now }] }, page("Mine")] };
+		one.sketch = {
+			pages: [{ ...own, layers: [{ ...layer, lines: now }, newLayer(manyLines(1, 6))] }],
+		};
 		one.commit();
 		expect(there.near.text?.length).toBeLessThan(5000);
 		const two = await ready(there.book());

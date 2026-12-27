@@ -1027,7 +1027,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.cp {
+	:root:not([data-motion="full"]) .cp {
 		animation: none;
 	}
 }

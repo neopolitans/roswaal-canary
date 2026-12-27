@@ -219,7 +219,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.find {
+	:root:not([data-motion="full"]) .find {
 		animation: none;
 	}
 }

@@ -29,6 +29,7 @@ import { BUILTIN_THEMES } from "../core/themeData.js";
 import { mixable } from "./colourChannels.js";
 import { NODE } from "./layers.js";
 import { applyTreeRow } from "./menuRow.js";
+import { applyMotion } from "./motion.js";
 import type { Preferences } from "./preferences.js";
 import { keepRows } from "./rowNow.js";
 
@@ -134,6 +135,7 @@ export const CHROME_PREFERENCES: readonly (keyof Preferences)[] = [
 	"pickerClassIcons",
 	"menuRow",
 	"treeRow",
+	"lessMotion",
 ];
 
 export function applyChrome(prefs: Preferences): void {
@@ -161,6 +163,8 @@ export function applyChrome(prefs: Preferences): void {
 	// The height of every row that is pressed: see menuRow.ts.
 	keepRows(prefs.menuRow);
 	applyTreeRow(document.documentElement, prefs.treeRow);
+	// How tools and panels come and go: see motion.ts.
+	applyMotion(prefs.lessMotion);
 }
 
 /**

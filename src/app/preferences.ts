@@ -171,6 +171,8 @@ export interface Preferences {
 	 * `MENU_ROWS` (menuRow.ts), or null, by itself: by what points and the room.
 	 */
 	menuRow: number | null;
+	/** Reduced UX Animations (motion.ts): on, off, or null for what the system asks for. */
+	lessMotion: boolean | null;
 	/** DataModel row height, in pixels: one of `TREE_ROWS` (menuRow.ts), or null for this screen's own. */
 	treeRow: number | null;
 	/**
@@ -586,6 +588,7 @@ export const DEFAULTS: Preferences = {
 	classIcons: "filled",
 	classGroups: "purpose",
 	menuRow: null,
+	lessMotion: null,
 	treeRow: null,
 	wheel: "auto",
 	showKeys: "held",
@@ -772,6 +775,7 @@ export function readPreferences(): Preferences {
 			? (stored.classGroups as ClassGroups)
 			: DEFAULTS.classGroups,
 		menuRow: menuRowOf(stored.menuRow),
+		lessMotion: typeof stored.lessMotion === "boolean" ? stored.lessMotion : null,
 		treeRow: treeRowOf(stored.treeRow),
 		actionLabels: ACTION_LABEL_CHOICES.some((c) => c.value === stored.actionLabels)
 			? (stored.actionLabels as ActionLabels)

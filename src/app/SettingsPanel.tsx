@@ -68,6 +68,7 @@ import { useKeyboardHere } from "./keyboardHere.js";
 import { BundledNotices, LicenceDetail } from "./LicenceView.jsx";
 import { LAYER } from "./layers.js";
 import { useMenuRows } from "./MenuRowSetting.jsx";
+import { motionReduced } from "./motion.js";
 import { nodeColor, pinColor } from "./palette.js";
 import { floatPanel } from "./panels.js";
 import {
@@ -724,6 +725,16 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 					nextLayout: onOff(prefs.nextLayout, (nextLayout) =>
 						onPrefs({ nextLayout, layoutChosen: true }),
 					),
+					lessMotion: {
+						...onOff(prefs.lessMotion ?? motionReduced(), (lessMotion) => onPrefs({ lessMotion })),
+						help:
+							prefs.lessMotion === null
+								? "Tools and panels are in their place at once. Follows your system until you choose."
+								: undefined,
+						changed: prefs.lessMotion !== null,
+						onReset: () => onPrefs({ lessMotion: null }),
+						resetTitle: "Follow your system",
+					},
 					showKeys: keyed
 						? choice(SHOW_KEYS_CHOICES, prefs.showKeys, (showKeys) => onPrefs({ showKeys }))
 						: null,

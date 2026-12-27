@@ -12,6 +12,8 @@ import { createPortal } from "react-dom";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { LAYER } from "../../../../app/layers.js";
+import { MOTION } from "../../../../app/motion.js";
+import { useComes } from "../../../../app/motionHooks.jsx";
 import { type Readout, SliderReadout } from "../../../../app/SliderField.jsx";
 import { fineWords, scrubStep, startScrub } from "../../../../app/scrub.js";
 import { type HandAsk, onHandAsk } from "./handAsks.js";
@@ -167,6 +169,9 @@ function ToolRing({
 			if (opener?.isConnected) opener.focus({ preventScroll: true });
 		};
 	}, [held, start]);
+
+	// Out of the pen, and back into it.
+	useComes(ring, "tool-ring", size ? { from: start, ms: MOTION.quick } : null);
 
 	const r = size ? Math.ceil(size.r1) + 1 : 0;
 	// Over the thumb that holds the brush at the foot of the view.

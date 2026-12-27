@@ -11,6 +11,7 @@ import { SCULPT } from "../../../../app/actions/sculpt.js";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { Menu } from "../../../../app/Menu.jsx";
+import { useComes } from "../../../../app/motionHooks.jsx";
 import { type Corner, over, useAway } from "../BarChips.jsx";
 import { KeyMark, useAlone } from "./alone.jsx";
 import { GridFar } from "./GridFar.jsx";
@@ -260,6 +261,17 @@ export function SideDyes({
 	);
 }
 
+/** One bar at a side: it comes in from its edge, and goes back to it. */
+function SideBar({ at, sizes, children }: { at: Hand; sizes?: boolean; children: ReactNode }) {
+	const bar = useRef<HTMLDivElement>(null);
+	useComes(bar, `side-${at}`, { from: at });
+	return (
+		<div ref={bar} className={cx("vp-side", sizes && "vp-side--sizes", `vp-side--${at}`)}>
+			<div className="vp-side-box">{children}</div>
+		</div>
+	);
+}
+
 /** The bars at the sides: the sizes under the hand that does not draw, and what is in hand under the one that does. */
 export function Sides({
 	sizes,
@@ -280,33 +292,29 @@ export function Sides({
 			style.removeProperty("--side-now");
 		};
 	}, []);
-	const [sizesOn, handOn] = hand === "right" ? ["left", "right"] : ["right", "left"];
+	const [sizesOn, handOn]: [Hand, Hand] = hand === "right" ? ["left", "right"] : ["right", "left"];
 	return (
 		<>
 			{sizes.length > 0 && (
-				<div className={cx("vp-side vp-side--sizes", `vp-side--${sizesOn}`)}>
-					<div className="vp-side-box">
-						<div className="vp-side-bar">
-							{sizes.map((size) => (
-								<SizeTall key={size.label} {...size} />
-							))}
-						</div>
+				<SideBar key={sizesOn} at={sizesOn} sizes>
+					<div className="vp-side-bar">
+						{sizes.map((size) => (
+							<SizeTall key={size.label} {...size} />
+						))}
 					</div>
-				</div>
+				</SideBar>
 			)}
 			{children && (
-				<div className={cx("vp-side", `vp-side--${handOn}`)}>
-					<div className="vp-side-box">
-						<div
-							className="vp-side-bar"
-							role="toolbar"
-							aria-orientation="vertical"
-							aria-label={label}
-						>
-							{children}
-						</div>
+				<SideBar key={handOn} at={handOn}>
+					<div
+						className="vp-side-bar"
+						role="toolbar"
+						aria-orientation="vertical"
+						aria-label={label}
+					>
+						{children}
 					</div>
-				</div>
+				</SideBar>
 			)}
 		</>
 	);

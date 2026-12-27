@@ -91,6 +91,7 @@ import { DocsLicences, LicenceDialog, noticesUrl } from "./LicenceView.jsx";
 import { NODE, ZOOM } from "./layers.js";
 import { logoMarkup } from "./logo.jsx";
 import { attachMapPanel } from "./mapPanel.js";
+import { motionReduced } from "./motion.js";
 import { PageEditor } from "./PageEditor.jsx";
 import { useShowing } from "./pageHost.jsx";
 import { IS_STATIC_HOST } from "./pages.js";
@@ -536,7 +537,7 @@ function PageOutline({
 							e.preventDefault();
 							document
 								.getElementById(headingId(h.text))
-								?.scrollIntoView({ behavior: "smooth", block: "start" });
+								?.scrollIntoView({ behavior: motionReduced() ? "auto" : "smooth", block: "start" });
 						}}
 					>
 						{h.text}

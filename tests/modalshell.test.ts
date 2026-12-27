@@ -144,7 +144,7 @@ describe("the modal shell", () => {
 
 	it("stops moving for a reader who asks for less motion", () => {
 		expect(css).toMatch(
-			/@media \(prefers-reduced-motion: reduce\) \{\s*\.dialog,[^{]*\{\s*animation: none;/,
+			/@media \(prefers-reduced-motion: reduce\) \{\s*:root:not\(\[data-motion="full"\]\) \.dialog,[^{]*\{\s*animation: none;/,
 		);
 	});
 });

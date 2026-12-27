@@ -29,6 +29,8 @@ import { Icon, type IconName } from "../../../app/icons.jsx";
 import { requestInsert } from "../../../app/insertObject.js";
 import { Menu } from "../../../app/Menu.jsx";
 import type { MenuEntry } from "../../../app/menuModel.js";
+import { knownAs } from "../../../app/motion.js";
+import { Moves } from "../../../app/motionHooks.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
 import { requestTreeAction } from "../../../app/placeActions.js";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
@@ -315,6 +317,10 @@ interface ModeChrome {
 	over: ReactNode;
 }
 
+/** A tile by its name alone, whatever key is written on it: Undo is the same one in every mode. */
+const tileKnownAs = (el: HTMLElement): string =>
+	el.querySelector(".vp-tile-label")?.textContent ?? knownAs(el);
+
 /** The chrome of the mode a view is in; null in Build. */
 export function modeChrome(
 	{ shaping, sketching }: Pick<ViewportState, "shaping" | "sketching">,
@@ -445,6 +451,12 @@ export function NextViewportBar({
 			<AtHand />
 			{tabs}
 			{mode?.over}
+			<Moves
+				inside={dock}
+				of=".vp-bar .vp-tile, .vp-row > *"
+				when={`${modeOf(state)} ${toolOut}`}
+				by={tileKnownAs}
+			/>
 			<div
 				className={cx(
 					"vp-dock vp-dock--next",

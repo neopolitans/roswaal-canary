@@ -16,6 +16,7 @@ import { type MouseEvent, useLayoutEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "./icons.jsx";
 import { ifKeyed } from "./keyboardHere.js";
 import { Menu } from "./Menu.jsx";
+import { motionReduced } from "./motion.js";
 import { usePhone } from "./Popout.jsx";
 import { loadSlide, MODES, SLIDE_MS, switchMode } from "./pageHost.jsx";
 import { type Page, pageHref } from "./pages.js";
@@ -65,7 +66,7 @@ export function ModeStrip({ current }: { current: Page }) {
 		const was = strip.current?.querySelector<HTMLElement>(`[data-mode="${slide?.from}"]`);
 		const is = strip.current?.querySelector<HTMLElement>(`[data-mode="${current}"]`);
 		if (!slide || !box || !was || !is || typeof box.animate !== "function") return;
-		if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+		if (motionReduced()) return;
 		const elapsed = performance.now() - slide.at;
 		if (elapsed >= SLIDE_MS) return;
 		const shift = was.offsetLeft - is.offsetLeft;

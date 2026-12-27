@@ -4,7 +4,14 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { dragRate, hsvAt, partAt, pointOf, type WheelPart } from "../src/app/ColourWheel.jsx";
+import {
+	dragRate,
+	hsvAt,
+	partAt,
+	pointOf,
+	ringMark,
+	type WheelPart,
+} from "../src/app/ColourWheel.jsx";
 import { hsvToFloat } from "../src/app/colourMath.js";
 import {
 	colourOfRow,
@@ -102,6 +109,11 @@ describe("every wheel", () => {
 				expect(d).toBeCloseTo(first[i], 9);
 			});
 		}
+	});
+
+	it("has the ring's mark round the triangle's where they meet, and as large as it elsewhere", () => {
+		expect(ringMark({ h: 80, s: 1, v: 1 })).toBeCloseTo(1.45, 2);
+		expect(ringMark({ h: 80, s: 0.5, v: 0.6 })).toBe(1);
 	});
 
 	it("tells the ring from the triangle in it", () => {

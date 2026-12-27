@@ -174,7 +174,7 @@ export function placeEditorMovingPage(): DocPage {
 						"{{`Ctrl` + `Alt` + click, `Cmd` + `Option` on a Mac, whether or not Step into Models is on}}",
 					],
 					["Pick every part in a box", "Drag a box: a part is in when its centre is"],
-					["Add a box's parts", "{{`Shift` or `Ctrl` + drag a box}}"],
+					["Add a box's parts", "{{`Shift` + drag a box}}"],
 					[
 						"Pick in a box on a touch screen",
 						"**Box** in the bar, then drag a finger: it adds what the box takes in, and a tap adds or takes out",
@@ -375,7 +375,7 @@ export function placeEditorMovingPage(): DocPage {
 					],
 					[
 						"Zoom with no wheel",
-						"{{`Space` + `Ctrl` + drag, `Ctrl` + right-drag, or `Ctrl` + drag a pen with its side button held: up or right is nearer, towards where the drag began. `Alt` does the same}}",
+						"{{`Ctrl` + drag, `Cmd` on a Mac, with a mouse or a pen: up or right is nearer, towards where the drag began. `Space` + `Alt` + drag does the same}}",
 					],
 					["Fly", "{{`W` `A` `S` `D`, `Q` down and `E` up; `Shift` + scroll sets the speed}}"],
 					[

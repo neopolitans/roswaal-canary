@@ -1,17 +1,18 @@
 /**
  * Recipes written as `r1:`. NOTHING HERE CHANGES: places are full of these,
- * and one table with one more field reads all of them wrongly. What recipes
+ * and a table with one more field would read all of them wrongly. What recipes
  * need next goes in an `r2.ts` beside this one, with a step that brings these
  * up to it (`../recipePack.ts`); `tests/recipes` holds some of every kind to
- * what they were. `docs/design/shapes-ux/recipe-r1.md` says it all in words.
+ * what they were. Programs that are not ours read these by a description of
+ * just this, so it is the format and not only our way of reading it.
  *
  * After the mark come bits, as the letters of URL-safe base64 with no padding.
  * What a recipe has is known by a table, `RECIPE` below: a field is a bit that
- * says it is there, and
- * is left out where it is what the table has for it. A list of points is
- * written a field at a time, all the X and then all the Y, each number as how
- * far it is from where the ones before it lead (`BitWriter.ints`). Every
- * number is a whole one of the field's step, so nothing is lost by it.
+ * says it is there, and is left out where it is what the table has for it. A
+ * list of points is written a field at a time, all the X and then all the Y,
+ * each number as how far it is from where the ones before it lead
+ * (`BitWriter.ints`). Every number is a whole one of the field's step, so
+ * nothing is lost by it.
  *
  * What the table does not know, or has as something else, goes after all that
  * as JSON, and comes back where it was: a recipe with a field from a newer

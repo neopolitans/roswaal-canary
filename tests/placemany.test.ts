@@ -505,7 +505,7 @@ describe("picking several in the 3D view", () => {
 		expect(view).toContain("this.reachFor(aim.alt, aim.ctrl)");
 		// A press with Shift, as with Ctrl, adds or draws a box that adds, rather than dragging the part.
 		expect(view).toMatch(
-			/!e\.altKey && !e\.ctrlKey && !e\.metaKey && !e\.shiftKey\)\n\t+grip = this\.gripAt/,
+			/const plain = !e\.altKey && !e\.ctrlKey && !e\.metaKey && !e\.shiftKey;\n\t+if \(!grip && button === 0 && plain && holds\) \{\n[^}]*?grip = this\.gripAt/,
 		);
 		expect(view).toMatch(
 			/adding: e\.shiftKey \|\| e\.ctrlKey \|\| e\.metaKey \|\| e\.pointerType !== "mouse",/,

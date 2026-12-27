@@ -363,6 +363,8 @@ const LEAVES_PROJECT = [
 	"POST /place/json",
 	"POST /place/keep",
 	"POST /place/model",
+	// Counts the notes by a model, and writes nothing.
+	"POST /place/model/notes",
 	"POST /place/property",
 	// A copy of the place, which nothing of the project is read from.
 	"POST /place/publish",

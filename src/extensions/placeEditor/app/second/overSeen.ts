@@ -28,6 +28,7 @@ export function followOver(side: ViewSide, controller: ViewportController): () =
 		sketch = now;
 		book.sketch = now;
 		book.hidden = told.hidden;
+		controller.seeHand(told.hand);
 		book.tell();
 	});
 

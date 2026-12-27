@@ -2,14 +2,14 @@
 
 import type { EditorSide } from "../../../../app/secondView/editorSide.js";
 import type { PicksTold } from "../../../../app/secondView/messages.js";
-import { EMPTY_SKETCH, type Sketch } from "../../../../core/sketches/sketch.js";
+import { EMPTY_SKETCH } from "../../../../core/sketches/sketch.js";
 import type { ViewportController } from "../viewport/controller.js";
 import { onEye, othersOf } from "./others.js";
 import { ShapesTeller } from "./shapesTold.js";
 import { sketchTold } from "./sketchTold.js";
 
 /** What a hand has under way is told no more often than this, in milliseconds. */
-const EVERY = 60;
+const EVERY = 33;
 
 /** Calls `run` at once, and again no sooner than `ms` after, however often it is asked. */
 export function paced(run: () => void, ms = EVERY): { (): void; stop: () => void } {
@@ -45,12 +45,20 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 	};
 
 	// What the views have, which what changed is told from.
-	let sketch: { sketch: Sketch; hidden: boolean } = { sketch: EMPTY_SKETCH, hidden: false };
+	let sketch: ReturnType<ViewportController["sketchNow"]> = {
+		...{ sketch: EMPTY_SKETCH, hidden: false, hand: null },
+	};
 	const tellSketch = paced(() => {
 		if (!side.looked) return;
 		const now = controller.sketchNow();
-		if (now.sketch === sketch.sketch && now.hidden === sketch.hidden) return;
-		side.tell("sketch", sketchTold(sketch.sketch, now.sketch, now.hidden), true);
+		const { hand } = now;
+		if (
+			now.sketch === sketch.sketch &&
+			now.hidden === sketch.hidden &&
+			hand?.runs === sketch.hand?.runs
+		)
+			return;
+		side.tell("sketch", sketchTold(sketch.sketch, now.sketch, now.hidden, hand), true);
 		sketch = now;
 	});
 	const shapes = new ShapesTeller();
@@ -77,7 +85,7 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 			// Nobody was told of it for a while: from here on it is told from what it is now.
 			if (!wasAsked.sketch) sketch = controller.sketchNow();
 			wasAsked.sketch = true;
-			return sketchTold(null, sketch.sketch, sketch.hidden);
+			return sketchTold(null, sketch.sketch, sketch.hidden, sketch.hand);
 		}),
 		side.offer("shapes", () => {
 			if (!wasAsked.shapes) shapes.next(controller.shapesNow());

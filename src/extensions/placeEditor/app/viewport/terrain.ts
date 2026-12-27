@@ -538,8 +538,10 @@ export class TerrainLoader {
 			const shown = this.target()?.grassShown?.();
 			state = { ...state, grass: shown ?? "off" };
 		}
+		// Chosen again as the camera moves, to the same nodes most often: the page is not drawn again for that.
+		const same = JSON.stringify(state) === JSON.stringify(this.state);
 		this.state = state;
-		this.told(state);
+		if (!same) this.told(state);
 	}
 
 	/** Terrain's grass as the view was last given it. */

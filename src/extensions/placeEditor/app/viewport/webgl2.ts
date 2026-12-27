@@ -221,6 +221,7 @@ import {
 	FOV,
 	FULL_QUALITY,
 	fingerprint,
+	forgetSceneBox,
 	GLASS_BEHIND,
 	GLASS_BEHIND_SHOWN,
 	GLASS_GLOW,
@@ -244,6 +245,7 @@ import {
 	type ImageQuad,
 	imageOrder,
 	imageQuads,
+	keptSceneBox,
 	LIGHT_AT,
 	LIGHT_CELL,
 	LIGHT_CHANGES_MOST,
@@ -312,7 +314,6 @@ import {
 	type StudBox,
 	SUN_CASCADES,
 	SUN_GAIN,
-	sceneBox,
 	sceneFingerprint,
 	sharesComposite,
 	sharesView,
@@ -4953,6 +4954,7 @@ export class WebGl2View implements ViewRenderer {
 		}
 		for (const b of this.sceneBuffers) gl.deleteBuffer(b);
 		this.scene = scene;
+		forgetSceneBox(scene);
 		// The sky's maps again only when the parts moved, not for an edit to Lighting,
 		// and not while a drag is moving them: once, when it is let go.
 		const key = sceneFingerprint(scene);
@@ -5143,6 +5145,7 @@ export class WebGl2View implements ViewRenderer {
 	castersMoved(): void {
 		if (!this.scene) return;
 		forgetBoxes(this.scene);
+		forgetSceneBox(this.scene);
 		// No scene's: the next one given has the maps drawn without what they have now.
 		this.skyKey = -1;
 		this.partsAnother();
@@ -5179,6 +5182,7 @@ export class WebGl2View implements ViewRenderer {
 			this.moved = moved;
 		}
 		this.scene = scene;
+		forgetSceneBox(scene);
 		// Occlusion's image is of the parts where they were: none until one of
 		// them as they now are is read back, as WebGpuView's moveRows.
 		this.rowMoves++;
@@ -8430,7 +8434,7 @@ void main() {
 
 	/** The place's box, its parts' and its terrain's. */
 	private placeBounds(): { min: number[]; max: number[] } | null {
-		return unionBox(this.scene ? sceneBox(this.scene) : null, this.terrainBounds);
+		return unionBox(this.scene ? keptSceneBox(this.scene) : null, this.terrainBounds);
 	}
 
 	setTerrain(blocks: readonly TerrainBlock[], swap = false): void {

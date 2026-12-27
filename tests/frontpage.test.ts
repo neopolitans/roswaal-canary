@@ -1,0 +1,67 @@
+/**
+ * The new front page as the site builds it (`scripts/lib/frontPage.mjs`): what it must carry that the page before it did, and
+ * that nothing in it runs but its one script file, as the site's policy asks.
+ */
+import { describe, expect, it } from "vitest";
+
+// @ts-expect-error -- build tooling, plain JS, no declarations to import.
+import { FRONT_SCRIPT, filmSets, frontPage } from "../scripts/lib/frontPage.mjs";
+import { withCspMeta } from "../src/core/csp.js";
+
+const html: string = frontPage("9.9.9", { canary: false, backup: false });
+
+describe("the front page", () => {
+	it("has no script of its own in the page, and no handler in its markup", () => {
+		const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+		for (const [, attrs, body] of scripts) {
+			if (attrs.includes("application/ld+json")) continue;
+			expect(attrs).toContain('src="front/front.js?v=9.9.9"');
+			expect(body).toBe("");
+		}
+		expect(html).not.toMatch(/\son[a-z]+="/);
+		expect(withCspMeta(html)).toContain("Content-Security-Policy");
+	});
+
+	it("leads to the editor, the docs and the notices", () => {
+		expect(html).toContain('<a class="go" href="try.html"');
+		expect(html).toContain('href="docs/"');
+		expect(html).toContain('href="docs/attributions.html"');
+		expect(html).toContain("Roswaal 9.9.9");
+		expect(html).toContain("not affiliated with, endorsed by or approved by any of them");
+		expect(html).toContain('rel="icon"');
+		expect(html).toContain('property="og:image"');
+	});
+
+	it("has nothing of the draft's tools", () => {
+		expect(html).not.toContain("Private draft");
+		expect(html).not.toContain('id="tools"');
+		expect(FRONT_SCRIPT).not.toContain("localStorage");
+	});
+
+	it("is kept from search on the canary and the backup, and says which it is", () => {
+		expect(html).not.toContain('name="robots"');
+		const canary: string = frontPage("9.9.9", { canary: true, backup: false });
+		expect(canary).toContain('<meta name="robots" content="noindex" />');
+		expect(canary).toContain("This is the canary");
+		expect(frontPage("9.9.9", { canary: false, backup: true })).toContain('content="noindex"');
+	});
+
+	it("is told which films the build has, and says what it shows only in a local build", () => {
+		expect(html).not.toContain("data-film");
+		expect(html).not.toContain("data-local");
+		const local: string = frontPage("9.9.9", {
+			canary: false,
+			films: ["full", "small"],
+			local: true,
+		});
+		expect(local).toContain('data-film="full small"');
+		expect(local).toContain(" data-local");
+		expect(filmSets(null)).toEqual([]);
+	});
+
+	it("asks for the film and for her pieces only where each is shown", () => {
+		expect(FRONT_SCRIPT).toContain("front/film/");
+		expect(FRONT_SCRIPT).toContain("front/data-");
+		expect(FRONT_SCRIPT).toContain("mediaCapabilities");
+	});
+});

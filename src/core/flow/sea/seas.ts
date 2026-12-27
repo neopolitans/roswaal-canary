@@ -184,58 +184,75 @@ class Water {
 
 type Sea = (w: Water, pts: readonly V[]) => void;
 
-/** Many small waves, most going one way and some across them, large among small, and smaller to every side: each a ridge with a steep front, and a light edge. */
+/**
+ * A sea of many small waves: long rows that go one way, each rising and
+ * sinking along its length, so that a wave has no beginning but where it comes
+ * out of the water; and lower rows between them that go a little across.
+ */
 const chop: Sea = (w) => {
 	const { size, long, spread, skin } = w;
-	const wide = size * 5 * spread;
-	const rows = Math.max(2, Math.round((wide * 2) / (size * 2.3)));
-	const cols = Math.max(1, Math.round((long / (size * 5)) * w.much));
-	const n = w.steps(5, 4);
+	const wide = size * 5.2 * spread;
+	const apart = (size * 2.55) / Math.sqrt(w.much);
+	const rows = Math.max(2, Math.round((wide * 2) / apart));
+	const n = w.steps(clamp((long / size) * 1.05, 6, 160), 6);
+	/** How far down its feet go: only just under the water, which is clear enough to see more of them by. */
+	const deep = 0.045 * size;
 	skin.inwards = skin.thick / 2;
-	// Across it, from the foot of its back to that of its front: how far ahead and how high, and the colour up to the next.
+	// Across a row, from the foot of its back to that of its front: how far ahead and how high, and the colour up to the next.
 	const cut = [
-		[-2.5, 0, 0.3],
-		[-1.05, 0.5, 0.62],
-		[-0.3, 0.93, -1],
-		[0.06, 1, 0.42],
-		[0.16, 0.5, 0.2],
-		[1.15, 0, 0],
+		[-2.2, 0, 0.2],
+		[-1, 0.5, 0.42],
+		[-0.28, 0.94, -1],
+		[0.08, 1, 0.14],
+		[0.26, 0.45, 0.22],
+		[0.85, 0, 0],
 	] as const;
-	for (let k = 0; k < rows * cols; k++) {
-		const j = k % rows;
-		const u =
-			(Math.floor(k / rows) + 0.5 + (j % 2 ? 0.25 : -0.25) + (w.luck(k, 261) - 0.5) * 0.7) / cols;
-		const lane = ((j + 0.5 + (w.luck(k, 262) - 0.5) * 0.7) / rows) * 2 - 1;
-		const near = Math.min(1, (1.2 - Math.abs(lane)) * 1.7, 0.3 + Math.min(u, 1 - u) * 4);
-		const high = size * (0.3 + 0.75 * w.luck(k, 265) ** 1.4) * near;
-		if (high < 0.14 * size) continue;
-		const { way, side } = w.frame(clamp(u, 0, 1));
-		const a = (w.even(k, 263) < 0.25 ? 0.8 : 0) + (w.luck(k, 264) - 0.5) * 0.7;
-		const along = unit(add([way[0] * Math.cos(a), 0, way[2] * Math.cos(a)], side, Math.sin(a)));
-		const ahead: V = [-along[2] * w.side, 0, along[0] * w.side];
-		const half = high * (3.4 + 2 * w.luck(k, 266));
-		const p = w.at(clamp(u, 0, 1), lane * wide);
-		const top = 0.36 + 0.28 * w.luck(k, 267);
-		// Down the wave, the same places across it in each.
-		const lines = cut.map(([x, y]) =>
-			Array.from({ length: n + 1 }, (_, i) => {
-				const t = i / n;
-				const r = soft(t < top ? t / top : (1 - t) / (1 - top)) ** 0.8;
-				const o = add(add(p, along, half * (t * 2 - 1)), ahead, high * 1.1 * (r - 1));
-				return add(
-					add(o, ahead, x * high * (0.3 + 0.7 * r)),
-					UP,
-					y * high * r - 0.06 * high * (y ? 1 - r : 1),
-				);
-			}),
-		);
-		const shade = 0.12 * (w.luck(k, 268) - 0.5);
-		net(skin, w.side > 0 ? [...lines].reverse() : lines, (i) => {
-			const tone = cut[w.side > 0 ? cut.length - 2 - i : i][2];
-			if (tone < 0) w.foam();
-			else w.dye(tone + shade);
+	const last = cut.length - 1;
+	const row = (lane: number, tall: number, across: number, k: number) => {
+		// Fewer and lower to the sides and the ends of it all.
+		const near = clamp((1.15 - Math.abs(lane)) * 1.8, 0.25, 1);
+		const all = Array.from({ length: n + 1 }, (_, i) => {
+			const u = i / n;
+			const x = (u * long) / size;
+			// Each row stands high where the one before it is low, only not to the letter.
+			const turn = (x / 5.6 + (k % 2) * 0.5 + 1.1 * (w.drift(x / 5 + k * 9, 261) - 0.5)) * ROUND;
+			const swell = 0.5 + 0.36 * Math.sin(turn) + 0.34 * (w.drift(x / 1.6 + k * 5, 262) - 0.5);
+			const ends = soft(Math.min(u, 1 - u) * 5);
+			// Above nought is out of the water.
+			const h = size * tall * near * (1.4 * swell * ends - 0.26);
+			const high = Math.max(0, h);
+			const o =
+				lane * wide +
+				across * (u - 0.5) * long +
+				size * 1.1 * (w.drift(x / 3.1 + k * 7, 263) - 0.5);
+			// What stands higher is further on its way, so its crest is bowed.
+			const on = o + 0.45 * high;
+			// Where it sinks it narrows, and goes under in a point: no edge of it is left lying there.
+			const through = 0.42 * size * tall * soft(high / (0.32 * size)) + 0.55 * high;
+			return cut.map(([a, y]) =>
+				w.at(u, on + a * through, y * high - deep * (1 - y * soft(high / (0.12 * size)))),
+			);
+		});
+		const lines = cut.map((_, j) => all.map((one) => one[j]));
+		const [c0] = w.f.pts;
+		const under = (p: V) => p[1] - c0.p[1] < 0;
+		const ordered = w.side > 0 ? [...lines].reverse() : lines;
+		net(skin, ordered, (i, j) => {
+			// What is all under water is not made, nor what would only join two waves there.
+			const four = [ordered[i][j], ordered[i][j + 1], ordered[i + 1][j], ordered[i + 1][j + 1]];
+			if (four.every(under)) return false;
+			const tone = cut[w.side > 0 ? last - 1 - i : i][2];
+			const top = Math.min(lines[3][j][1], lines[3][j + 1][1]) - c0.p[1];
+			if (tone < 0 && top > 0.36 * size) w.foam();
+			else w.dye((tone < 0 ? 0.55 : tone) + clamp(top / size, 0, 0.5) * 0.3);
 			return true;
 		});
+	};
+	for (let k = 0; k < rows; k++) {
+		const lane = ((k + 0.5 + (w.luck(k, 264) - 0.5) * 0.35) / rows) * 2 - 1;
+		row(lane, 0.8 + 0.4 * w.luck(k, 265), 0.12 * (w.luck(k, 266) - 0.5), k);
+		if (k + 1 < rows)
+			row(lane + 1 / rows, 0.42 + 0.16 * w.luck(k, 267), 0.3 * (w.luck(k, 268) - 0.5), k + 40);
 	}
 };
 

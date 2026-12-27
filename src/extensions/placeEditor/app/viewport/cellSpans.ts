@@ -61,28 +61,98 @@ export interface BoxIndex {
 	buckets: Map<string, number[]>;
 	/** Boxes too large to list by bucket. */
 	wide: number[];
+	/** Terrain's, apart: they change as the camera moves, and the parts' do not (boxesWith). */
+	more?: BoxIndex;
+	/** The boxes by the cells they are in, for cells of a size: see byCells. */
+	cells: Map<number, BoxIndex>;
+}
+
+/** So many boxes, and those in the same cells as another are left out before cells are marked. */
+const CROWD = 8000;
+
+/**
+ * An index's boxes for cells `size` studs a side whose edges lie on multiples
+ * of it: one for all that are in the same cells, from the first to the last of
+ * them. 200,000 small parts are in a tenth as many, and which cells are
+ * worth filling is asked again and again as the camera moves.
+ */
+function byCells(index: BoxIndex, size: number): BoxIndex {
+	if (index.boxes.length < CROWD * 6) return index;
+	const had = index.cells.get(size);
+	if (had) return had;
+	const { boxes } = index;
+	const out = new Float32Array(boxes.length);
+	let n = 0;
+	// Where in `out` a box is, plus one, by its cells: the next free place on, where others are.
+	let bits = 1;
+	while (2 ** bits < boxes.length / 3) bits++;
+	const table = new Int32Array(2 ** bits);
+	const at = [0, 0, 0, 0, 0, 0];
+	for (let i = 0; i < boxes.length; i += 6) {
+		let hash = 0;
+		for (let a = 0; a < 6; a++) {
+			at[a] = Math.floor(boxes[i + a] / size) * size;
+			hash = Math.imul(hash ^ at[a], 0x9e3779b1);
+			hash ^= hash >>> 15;
+		}
+		let slot = hash >>> (32 - bits);
+		for (; ; slot = (slot + 1) & (table.length - 1)) {
+			const o = table[slot] - 1;
+			if (o < 0) {
+				out.set(at, n);
+				table[slot] = n + 1;
+				n += 6;
+				break;
+			}
+			let same = true;
+			for (let a = 0; a < 6 && same; a++) same = out[o + a] === at[a];
+			if (same) break;
+		}
+	}
+	const made = boxIndex(out.slice(0, n));
+	index.cells.set(size, made);
+	return made;
 }
 
 export function boxIndex(boxes: Float32Array): BoxIndex {
 	const buckets = new Map<string, number[]>();
 	const wide: number[] = [];
+	const lo = [0, 0, 0];
+	const hi = [0, 0, 0];
+	// Parts next to each other in a place lie by each other too: the last one's bucket, most often.
+	const at = [Number.NaN, 0, 0];
+	let list: number[] = [];
 	for (let i = 0; i < boxes.length; i += 6) {
-		const lo = [0, 1, 2].map((a) => Math.floor(boxes[i + a] / BUCKET));
-		const hi = [0, 1, 2].map((a) => Math.floor(boxes[i + 3 + a] / BUCKET));
-		if (hi.some((h, a) => h - lo[a] >= WIDE)) {
+		let far = false;
+		let one = true;
+		for (let a = 0; a < 3; a++) {
+			lo[a] = Math.floor(boxes[i + a] / BUCKET);
+			hi[a] = Math.floor(boxes[i + 3 + a] / BUCKET);
+			if (hi[a] - lo[a] >= WIDE) far = true;
+			if (hi[a] !== lo[a] || lo[a] !== at[a]) one = false;
+		}
+		if (far) {
 			wide.push(i);
+			continue;
+		}
+		if (one) {
+			list.push(i);
 			continue;
 		}
 		for (let x = lo[0]; x <= hi[0]; x++)
 			for (let y = lo[1]; y <= hi[1]; y++)
 				for (let z = lo[2]; z <= hi[2]; z++) {
 					const key = `${x},${y},${z}`;
-					const list = buckets.get(key);
-					if (list) list.push(i);
-					else buckets.set(key, [i]);
+					const had = buckets.get(key);
+					if (had) list = had;
+					else buckets.set(key, (list = []));
+					list.push(i);
+					at[0] = x;
+					at[1] = y;
+					at[2] = z;
 				}
 	}
-	return { boxes, buckets, wide };
+	return { boxes, buckets, wide, cells: new Map() };
 }
 
 const indexKept = new WeakMap<PlaceScene, BoxIndex>();
@@ -114,11 +184,7 @@ export function boxesWith(scene: PlaceScene, extra: Float32Array | null): BoxInd
 	if (!extra || extra.length === 0) return boxesOf(scene);
 	const had = withKept.get(scene);
 	if (had && had.extra === extra) return had.index;
-	const own = boxesOf(scene).boxes;
-	const all = new Float32Array(own.length + extra.length);
-	all.set(own);
-	all.set(extra, own.length);
-	const index = boxIndex(all);
+	const index = { ...boxesOf(scene), more: boxIndex(extra) };
 	withKept.set(scene, { extra, index });
 	return index;
 }
@@ -133,6 +199,7 @@ export function anyBoxIn(index: BoxIndex, min: readonly number[], max: readonly 
 		b[i + 4] >= min[1] &&
 		b[i + 2] <= max[2] &&
 		b[i + 5] >= min[2];
+	if (index.more && anyBoxIn(index.more, min, max)) return true;
 	for (const i of index.wide) if (hits(i)) return true;
 	const lo = min.map((v) => Math.floor(v / BUCKET));
 	const hi = max.map((v) => Math.floor(v / BUCKET));
@@ -174,49 +241,166 @@ export function cellBlock(
 ): CellBlock {
 	const cell = typeof size === "number" ? [size, size, size] : size;
 	const [nx, ny, nz] = dims;
-	const mask = new Uint8Array(nx * ny * nz);
-	const spans: (CellSpan | null)[] = Array.from({ length: ny }, () => null);
 	const reach = (a: number) => origin[a] + dims[a] * cell[a];
-	// The boxes that may reach the block: its buckets', and the wide ones.
-	const seen = new Set<number>(index.wide);
+	// The boxes that may reach the block: its buckets', and the wide ones. One in several, more than once.
+	const near: Near[] = [];
 	const lo = [0, 1, 2].map((a) => Math.floor((origin[a] - pad * cell[a]) / BUCKET));
 	const hi = [0, 1, 2].map((a) => Math.floor((reach(a) + pad * cell[a]) / BUCKET));
-	for (let x = lo[0]; x <= hi[0]; x++)
-		for (let y = lo[1]; y <= hi[1]; y++)
-			for (let z = lo[2]; z <= hi[2]; z++)
-				for (const i of index.buckets.get(`${x},${y},${z}`) ?? []) seen.add(i);
-	const b = index.boxes;
+	const level = cell.every((side, a) => side === cell[0] && Number.isInteger(origin[a] / side));
+	for (let whole: BoxIndex | undefined = index; whole; whole = whole.more) {
+		const of = level ? byCells(whole, cell[0]) : whole;
+		const { boxes: b, buckets } = of;
+		near.push({ b, list: of.wide });
+		for (let x = lo[0]; x <= hi[0]; x++)
+			for (let y = lo[1]; y <= hi[1]; y++)
+				for (let z = lo[2]; z <= hi[2]; z++) {
+					const list = buckets.get(`${x},${y},${z}`);
+					if (list) near.push({ b, list });
+				}
+	}
+	if (near.reduce((sum, { list }) => sum + list.length, 0) > MANY)
+		return spreadBlock(near, origin, dims, cell, pad);
+	const mask = new Uint8Array(nx * ny * nz);
+	const spans: (CellSpan | null)[] = Array.from({ length: ny }, () => null);
 	const from = [0, 0, 0];
 	const to = [0, 0, 0];
 	let marked = 0;
-	for (const i of seen) {
-		let inside = true;
-		for (let a = 0; a < 3; a++) {
-			from[a] = Math.max(0, Math.floor((b[i + a] - origin[a]) / cell[a]) - pad);
-			to[a] = Math.min(dims[a] - 1, Math.floor((b[i + 3 + a] - origin[a]) / cell[a]) + pad);
-			if (from[a] > to[a]) inside = false;
-		}
-		if (!inside) continue;
-		for (let y = from[1]; y <= to[1]; y++) {
-			for (let z = from[2]; z <= to[2]; z++) {
-				const row = (y * nz + z) * nx;
-				for (let x = from[0]; x <= to[0]; x++) {
-					if (mask[row + x] === 0) {
-						mask[row + x] = 1;
-						marked++;
+	for (const { b, list } of near)
+		for (const i of list) {
+			let inside = true;
+			for (let a = 0; a < 3; a++) {
+				from[a] = Math.max(0, Math.floor((b[i + a] - origin[a]) / cell[a]) - pad);
+				to[a] = Math.min(dims[a] - 1, Math.floor((b[i + 3 + a] - origin[a]) / cell[a]) + pad);
+				if (from[a] > to[a]) inside = false;
+			}
+			if (!inside) continue;
+			for (let y = from[1]; y <= to[1]; y++) {
+				for (let z = from[2]; z <= to[2]; z++) {
+					const row = (y * nz + z) * nx;
+					for (let x = from[0]; x <= to[0]; x++) {
+						if (mask[row + x] === 0) {
+							mask[row + x] = 1;
+							marked++;
+						}
 					}
 				}
-			}
-			const s = spans[y];
-			if (!s) spans[y] = { x0: from[0], z0: from[2], x1: to[0], z1: to[2] };
-			else {
-				if (from[0] < s.x0) s.x0 = from[0];
-				if (from[2] < s.z0) s.z0 = from[2];
-				if (to[0] > s.x1) s.x1 = to[0];
-				if (to[2] > s.z1) s.z1 = to[2];
+				const s = spans[y];
+				if (!s) spans[y] = { x0: from[0], z0: from[2], x1: to[0], z1: to[2] };
+				else {
+					if (from[0] < s.x0) s.x0 = from[0];
+					if (from[2] < s.z0) s.z0 = from[2];
+					if (to[0] > s.x1) s.x1 = to[0];
+					if (to[2] > s.z1) s.z1 = to[2];
+				}
 			}
 		}
+	return { mask, spans, marked };
+}
+
+/** So many boxes, and each cell a box is in is marked once, and the cells round all of them together. */
+const MANY = 2000;
+/** Some of `b`'s boxes, by where each begins. */
+interface Near {
+	b: Float32Array;
+	list: readonly number[];
+}
+
+/**
+ * As cellBlock, for many boxes: 200,000 small ones each marked the 343 cells
+ * round them, most of them marked already. A bit a cell here, a row of x in
+ * `wide` words: the cells the boxes are in, and then those `pad` cells round
+ * them, along x, z and y one after another.
+ */
+function spreadBlock(
+	near: readonly Near[],
+	origin: readonly number[],
+	dims: readonly [number, number, number],
+	cell: readonly number[],
+	pad: number,
+): CellBlock {
+	const [nx, ny, nz] = dims;
+	// With `pad` cells more on every side: a box out there reaches in.
+	const [mx, my, mz] = dims.map((n) => n + 2 * pad);
+	const wide = Math.ceil(mx / 32);
+	let bits = new Uint32Array(wide * my * mz);
+	const [ox, oy, oz] = origin;
+	const [cx, cy, cz] = cell;
+	for (const { b, list } of near)
+		for (let k = 0; k < list.length; k++) {
+			const i = list[k];
+			const x0 = Math.max(0, Math.floor((b[i] - ox) / cx) + pad);
+			const x1 = Math.min(mx - 1, Math.floor((b[i + 3] - ox) / cx) + pad);
+			if (x0 > x1) continue;
+			const y0 = Math.max(0, Math.floor((b[i + 1] - oy) / cy) + pad);
+			const y1 = Math.min(my - 1, Math.floor((b[i + 4] - oy) / cy) + pad);
+			if (y0 > y1) continue;
+			const z0 = Math.max(0, Math.floor((b[i + 2] - oz) / cz) + pad);
+			const z1 = Math.min(mz - 1, Math.floor((b[i + 5] - oz) / cz) + pad);
+			for (let y = y0; y <= y1; y++)
+				for (let z = z0; z <= z1; z++) {
+					const row = (y * mz + z) * wide;
+					for (let w = x0 >> 5; w <= x1 >> 5; w++) {
+						const low = w === x0 >> 5 ? -1 << (x0 & 31) : -1;
+						const high = w === x1 >> 5 ? -1 >>> (31 - (x1 & 31)) : -1;
+						bits[row + w] |= low & high;
+					}
+				}
+		}
+	// Along x, within a row's words.
+	for (let step = 0; step < pad; step++) {
+		const next = bits.slice();
+		for (let r = 0; r < bits.length; r += wide)
+			for (let w = 0; w < wide; w++) {
+				const own = bits[r + w];
+				next[r + w] |=
+					(own << 1) |
+					(own >>> 1) |
+					(w > 0 ? bits[r + w - 1] >>> 31 : 0) |
+					(w + 1 < wide ? bits[r + w + 1] << 31 : 0);
+			}
+		bits = next;
 	}
+	// Along z, and along y.
+	for (const [by, n, count] of [
+		[wide, mz, my],
+		[wide * mz, my, 1],
+	]) {
+		const next = bits.slice();
+		for (let c = 0; c < count; c++)
+			for (let r = 0; r < n; r++)
+				for (let p = Math.max(0, r - pad); p <= Math.min(n - 1, r + pad); p++) {
+					if (p === r) continue;
+					const out = c * n * by + r * by;
+					const at = c * n * by + p * by;
+					for (let w = 0; w < by; w++) next[out + w] |= bits[at + w];
+				}
+		bits = next;
+	}
+	const mask = new Uint8Array(nx * ny * nz);
+	const spans: (CellSpan | null)[] = Array.from({ length: ny }, () => null);
+	let marked = 0;
+	for (let y = 0; y < ny; y++)
+		for (let z = 0; z < nz; z++) {
+			const row = ((y + pad) * mz + z + pad) * wide;
+			const out = (y * nz + z) * nx;
+			let [x0, x1] = [-1, -1];
+			for (let x = 0; x < nx; x++) {
+				const at = x + pad;
+				if (!((bits[row + (at >> 5)] >>> (at & 31)) & 1)) continue;
+				mask[out + x] = 1;
+				marked++;
+				if (x0 < 0) x0 = x;
+				x1 = x;
+			}
+			if (x0 < 0) continue;
+			const s = spans[y];
+			if (!s) spans[y] = { x0, z0: z, x1, z1: z };
+			else {
+				s.x0 = Math.min(s.x0, x0);
+				s.x1 = Math.max(s.x1, x1);
+				s.z1 = z;
+			}
+		}
 	return { mask, spans, marked };
 }
 

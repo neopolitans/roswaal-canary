@@ -327,6 +327,7 @@ import {
 	fadeShare,
 	farSkyCentre,
 	fingerprint,
+	forgetSceneBox,
 	GLASS_BEHIND,
 	GLASS_BEHIND_SHOWN,
 	GLASS_GLOW,
@@ -355,6 +356,7 @@ import {
 	imageOrder,
 	imageOrderInto,
 	imageQuads,
+	keptSceneBox,
 	LIGHT_AT,
 	LIGHT_BOUNDS_STRIDE,
 	LIGHT_CELL,
@@ -443,7 +445,6 @@ import {
 	type StudBox,
 	SUN_CASCADES,
 	SUN_GAIN,
-	sceneBox,
 	sceneFingerprint,
 	sharesComposite,
 	sharesView,
@@ -7695,6 +7696,7 @@ export class WebGpuView implements ViewRenderer {
 		// Another place, or the same one edited: no mesh it had is still coming.
 		if (scene !== this.scene) this.meshFades.clear();
 		this.scene = scene;
+		forgetSceneBox(scene);
 		// The sky's maps again only when the parts moved, not for an edit to Lighting,
 		// and not while a drag is moving them: once, when it is let go.
 		const key = sceneFingerprint(scene);
@@ -8020,6 +8022,7 @@ export class WebGpuView implements ViewRenderer {
 	castersMoved(): void {
 		if (!this.scene) return;
 		forgetBoxes(this.scene);
+		forgetSceneBox(this.scene);
 		// No scene's: the next one given has the maps drawn without what they have now.
 		this.skyKey = -1;
 		this.partsAnother();
@@ -8059,6 +8062,7 @@ export class WebGpuView implements ViewRenderer {
 		this.glowHeld = false;
 		this.placeHeld = false;
 		this.scene = scene;
+		forgetSceneBox(scene);
 		// Occlusion's image is of the parts where they were: a moved part hidden
 		// behind where another had been stayed out of the picture until
 		// something else drew it again. None until one of them as they now are
@@ -8830,7 +8834,7 @@ fn at(c: vec2i) -> u32 {
 
 	/** The place's box, its parts' and its terrain's. */
 	private placeBounds(): { min: number[]; max: number[] } | null {
-		return unionBox(this.scene ? sceneBox(this.scene) : null, this.terrainBounds);
+		return unionBox(this.scene ? keptSceneBox(this.scene) : null, this.terrainBounds);
 	}
 
 	setTerrain(blocks: readonly TerrainBlock[], swap = false): void {

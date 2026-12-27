@@ -1,0 +1,508 @@
+"use strict";
+// The tool's name, in one place: {tool} in the words below, and every .tool in the page, follow it.
+const TOOL='Roswaal';
+for(const el of document.querySelectorAll('.tool'))el.textContent=TOOL;
+// All the words, in one list, by stop. The author's own (written with "Write" in the draft bar) go here.
+const WORDS=[
+ {"h": "{tool}", "p": "Sketch, Sculpt, Build, Script.\n\nIn the palms of your hands.", "of": "Aemoria, The Goddess of Divine Water.\n\nShe bestows her divine springs unto the people. Beautifully sculpted at about 200,000 Roblox parts, every one a block or a wedge.", "on": "Explore"},
+ {"num": "1 of 8", "h": "Sketch in Space", "p": "Draw what you see, how you see it and where you see it should be. In full 3D.", "tag": "In Progress"},
+ {"num": "2 of 8", "h": "Sculpt Freely", "p": "Sculpt the elements of nature, reshape them and refine them. With a stylus, mouse or touch.", "tag": "In Progress"},
+ {"num": "3 of 8", "h": "Define Brushes", "p": "Ivy, lanterns, ropes, hair and more, in a single stroke. Or make your own from parts.", "tag": "In Progress"},
+ {"num": "4 of 8", "h": "Draw Water", "p": "Tides, ripples, falls and breaking waves. The goddess' own element.", "tag": "In Progress"},
+ {"num": "5 of 8", "h": "Build Places", "p": "Edit your experiences and see them as your players will. Capture their beauty with all-new Effects."},
+ {"num": "6 of 8", "h": "Edit Models", "p": "Work on models where they stand, or isolate them for finer detailing. All while never leaving your project.", "tag": "In Progress"},
+ {"num": "7 of 8", "h": "Script", "p": "Bring experiences to life with graphs of nodes, or the Luau you know. All in specially designed editors for any form."},
+ {"num": "8 of 8", "h": "Everywhere", "p": "Tested and fit manually to a fleet of real hardware and real peripherals. Tablets, Phones, Laptops, Desktops. Styluses, Mice, Trackpads and Touchscreens."},
+ {"h": "And it's yours.", "p": "Free forever and 0BSD. No account or price, ever.", "go": "Open {tool}", "small": "Roblox and Roblox Studio belong to Roblox Corporation. {tool} is an independent open source project, not affiliated with, endorsed or approved by it."}
+];
+const $=i=>document.getElementById(i),view=$('view'),ARG=new URLSearchParams(location.search);if(ARG.has('noshade'))document.documentElement.classList.add('noshade');
+const stops=[...document.querySelectorAll('.stop')],marks=[...document.querySelectorAll('.marks a')],N=stops.length;
+const upright=matchMedia('(max-aspect-ratio:4/5)'),calm=matchMedia('(prefers-reduced-motion:reduce)');
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x)),lerp=(a,b,t)=>a+(b-a)*t,smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]],sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],mul=(a,s)=>[a[0]*s,a[1]*s,a[2]*s],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>{const l=Math.hypot(a[0],a[1],a[2])||1;return[a[0]/l,a[1]/l,a[2]/l]},mix3=(a,b,t)=>[lerp(a[0],b[0],t),lerp(a[1],b[1],t),lerp(a[2],b[2],t)];
+
+// ---- where one is: the page's own scrolling. A stop is one screen; arrows, the marks, a swipe and the wheel all scroll.
+const pitch=()=>stops[1].offsetTop-stops[0].offsetTop||innerHeight,where=()=>clamp(scrollY/pitch(),0,N-1);
+let at=-1;
+function mark(){const i=Math.round(where());if(i===at)return;at=i;marks.forEach((a,k)=>k===i?a.setAttribute('aria-current','step'):a.removeAttribute('aria-current'))}
+// To a neighbour the view flows. Further away it does not run through every view between: the picture dips into the water's light,
+// and comes up at the new stop. A change of mind on the way only changes where it comes up.
+// To a neighbour the view flows along its leg. Further away it does not run through the stops between: it makes one calm turn round her,
+// the shorter way, on a ring of one height and distance with her in the middle, easing off the stop onto the ring and off the ring onto
+// the new stop. What stood at the old stop sinks or fades as the turn begins; only the new stop's things come up as it ends.
+// A change of mind on the way bends the turn towards the new place.
+const RING={r:255,y:80,at:[0,58,0],fov:40};let turn=null,hush=0;
+const jump=i=>scrollTo({top:stops[i].offsetTop,behavior:'instant'});
+function startTurn(i){if(!live||lagging||calm.matches){jump(i);return}if(turn&&turn.to===i)return;const now=performance.now(),from=turn?turnView(now):viewAt(sNow),a=Math.atan2(from.eye[0]-AXIS[0],from.eye[2]-AXIS[1]);
+ let d=WAY[i].th-a;d=((d+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;
+ turn={from,a,d,to:i,was:turn?turn.was:sNow,t0:now,u0:turn?.14:0,jumped:false,dur:1000*clamp(.4+Math.abs(d)/Math.PI*1.6,1.1,2.1)};wake()}
+function turnView(now){const T=turn,u=clamp(T.u0+(now-T.t0)/T.dur*(1-T.u0),0,1),e=u*u*u*(u*(u*6-15)+10),B=viewAt(T.to),on=Math.min(smooth(u/.3),smooth((1-u)/.3)),th=T.a+T.d*e;
+ const R=[AXIS[0]+Math.sin(th)*RING.r,RING.y,AXIS[1]+Math.cos(th)*RING.r],L=mix3(T.from.eye,B.eye,e);
+ return{eye:mix3(L,R,on),at:mix3(mix3(T.from.at,B.at,e),RING.at,on),fov:lerp(lerp(T.from.fov,B.fov,e),RING.fov,on),x:lerp(T.from.x,B.x,e)*(1-on),y:lerp(T.from.y,B.y,e)*(1-on),u,e}}
+const to=i=>{i=clamp(i,0,N-1);if(turn||Math.abs(i-where())>1.25)startTurn(i);else stops[i].scrollIntoView({behavior:calm.matches?'auto':'smooth',block:'start'})};
+addEventListener('click',e=>{const a=e.target.closest('a[href^="#s"]');if(!a||document.body.classList.contains('writing'))return;e.preventDefault();const i=+a.getAttribute('href').slice(2);to(i);history.replaceState(null,'','#s'+i)});
+addEventListener('scroll',()=>{mark();words();wake()},{passive:true});
+addEventListener('keydown',e=>{if(e.altKey||e.ctrlKey||e.metaKey||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)||e.target.isContentEditable)return;const i=turn?turn.to:Math.round(where()),k=e.key;const on=['ArrowDown','ArrowRight','PageDown'].includes(k)||k===' '&&!e.shiftKey,back=['ArrowUp','ArrowLeft','PageUp'].includes(k)||k===' '&&e.shiftKey,go=on?i+1:back?i-1:k==='Home'?0:k==='End'?N-1:null;if(go===null||k===' '&&e.target.closest('a,button'))return;e.preventDefault();to(go)});
+mark();
+
+// ---- the words, from the one list
+[...document.querySelectorAll('.marks a')].forEach((a,i)=>{if(i)a.setAttribute('aria-label',WORDS[i].h.replaceAll('{tool}',TOOL).replace(/\s+/g,' '))});
+for(const el of document.querySelectorAll('[data-w]'))el.textContent=String(WORDS[+el.closest('.words').dataset.stop][el.dataset.w]).replaceAll('{tool}',TOOL);
+const shape=()=>upright.matches?'tall':'wide';
+
+// ---- still pictures: with less motion asked for, without WebGL2, or until her pieces have come
+let pictures=false;
+function stills(){pictures=true;const p=upright.matches?'p':'';for(const im of document.querySelectorAll('.still')){const src=`front/still-${im.dataset.n}${p}.jpg`;if(im.getAttribute('src')!==src){if(im.dataset.n!=='0')im.loading='lazy';im.src=src}}}
+upright.addEventListener('change',()=>{if(pictures)stills();else if(upright.matches)$('s0').querySelector('.still').src='front/still-0p.jpg'});
+if(upright.matches)$('s0').querySelector('.still').src='front/still-0p.jpg';
+
+// ---- the journey: where the eye is at each stop, what it looks at, how wide, and which third she stands in (x: -1 left edge, 1 right edge)
+// In her own measure: studs, the sea at y 0, x to her left, z to her front. `p` is the same stop on an upright screen.
+const HANDS=[{"palm":[44.03,127.16,-10.22],"lip":[44.03,127.16,-10.22],"flat":[0.99,0,0.14],"land":[70.33,0,-6.37]},{"palm":[77.43,93.39,-17.63],"lip":[77.43,93.39,-17.63],"flat":[0.99,0,-0.1],"land":[104.96,0,-20.43]},{"palm":[66.58,69.08,-59.93],"lip":[66.58,69.08,-59.93],"flat":[0.74,0,-0.67],"land":[87.6,0,-79.1]},{"palm":[22.05,63.56,-66.76],"lip":[22.05,63.56,-66.76],"flat":[0.21,0,-0.98],"land":[28.24,0,-95.77]},{"palm":[-22.49,63.32,-66.71],"lip":[-22.49,63.32,-66.71],"flat":[-0.19,0,-0.98],"land":[-28.02,0,-95.73]},{"palm":[-66.13,69.95,-60.15],"lip":[-66.13,69.95,-60.15],"flat":[-0.75,0,-0.66],"land":[-87.72,0,-78.92]},{"palm":[-77.48,92.82,-17.34],"lip":[-77.48,92.82,-17.34],"flat":[-0.99,0,-0.12],"land":[-104.85,0,-20.61]},{"palm":[-43.98,127.36,-9.77],"lip":[-43.98,127.36,-9.77],"flat":[-0.99,0,0.14],"land":[-70.32,0,-6.17]}];
+// A hand's view is given from where its water lands: the eye `far` studs out to sea, `side` to the right, `up` high; it looks at a point `ao` out, `au` right, `ay` high.
+const hv=(i,v)=>{const h=HANDS[i-1],o=h.flat,t=[o[2],0,-o[0]],q={far:100,side:0,up:30,ao:0,au:0,ay:30,fov:46,x:0,...v};return{eye:add(add(h.land,mul(o,q.far)),add(mul(t,q.side),[0,q.up,0])),at:add(add(h.land,mul(o,q.ao)),add(mul(t,q.au),[0,q.ay,0])),fov:q.fov,x:q.x,y:q.y||0,p:q.p,xmax:q.xmax,back:q.back,fit:q.fit}};
+const VIEWS=[
+ {eye:[-44,34,215],at:[0,60,0],fov:36,x:.3},
+ hv(1,{far:162,side:-30,up:37,ao:10,au:-36,ay:58,fov:54,x:-.3}),ARG.get('sculpt')==='wide'?hv(2,{far:132,side:72,up:34,ay:46,fov:50,x:.3,back:.95}):ARG.get('sculpt')==='near'?hv(2,{far:86,side:48,up:32,ao:4,ay:31,fov:42,x:.24,back:1}):hv(2,{far:142,side:66,up:35,ay:53,fov:50,x:.32,back:1}),hv(3,{far:108,side:-18,up:27,ay:45,x:-.3,xmax:1.2,back:1.28,p:{y:.22}}),hv(4,{far:118,side:40,up:27,ay:32,x:.3}),
+ {eye:[2.13,9,-357],at:[0,36,-150],fov:56,x:-.12,back:1,xmax:1.6},hv(6,{far:138,side:30,up:30,ay:42,x:0}),hv(7,{far:400,side:0,up:64,ao:40,ay:50,fov:34,x:-.1,xmax:1,fit:true}),hv(8,{far:142,side:24,up:35,ao:38,au:2,ay:19,fov:44,x:.3,xmax:1.7}),
+ {eye:[2.1,86.5,48.5],at:[2.1,61.4,32.4],fov:27,x:0,xmax:1,p:{y:-.04,back:1.15}},
+];
+const AXIS=[0,-12];let WAY=[];
+// A narrower screen sees less to each side, so the eye stands further back; upright, she is in the middle.
+const WIDE0=2.05; // from this shape on, the first page has her in the middle and the two texts about her at the right
+function lay(){const tall=upright.matches,a=(view.clientWidth||innerWidth)/(view.clientHeight||innerHeight),back=tall?1.3:clamp(1.74/a,1,1.7);WAY=VIEWS.map((v,i)=>{v={...v,...(tall?{x:0,y:0,...v.p}:null)};if(!tall)v.x*=clamp(1+(1.78-a)*1.1,1,v.xmax||1.5);if(i===7&&!tall)v.x=lerp(-.1,-.5,clamp((2.4-a)/1,0,1));if(i===6&&!tall)v.x=lerp(0,.3,clamp((1.9-a)/.6,0,1));if(i===0&&!tall){if(a>=WIDE0){v.x=.09;v.back=1.2}else{v.x*=1.24;v.back=back*1.1*1.16}}v.eye=add(v.at,mul(sub(v.eye,v.at),v.fit&&!tall?clamp(1.74/a,.78,1.7):v.back||back*1.1));v.eye[1]=Math.max(v.eye[1],6);const dx=v.eye[0]-AXIS[0],dz=v.eye[2]-AXIS[1];return{...v,y:v.y||0,th:Math.atan2(dx,dz),r:Math.hypot(dx,dz)}});
+ for(let i=1;i<WAY.length;i++){const a=WAY[i-1].th;let b=WAY[i].th;while(b<a-Math.PI*.6)b+=2*Math.PI;while(b>a+Math.PI*1.4)b-=2*Math.PI;WAY[i].th=b}
+ if(!tall){const Wd=view.clientWidth||innerWidth,pad=Math.max(.05*Wd,20),free=1-(pad+Math.min(528,.38*Wd))/Wd-.03,mid=Math.min(.5,Math.max(free/2,free-(.3*(view.clientHeight||innerHeight)/Wd+.05)));WAY[N-1].x=2*(mid-.5);document.documentElement.style.setProperty('--hx',(mid*100).toFixed(1)+'%')}
+ const f=FACE,dx=f.eye[0]-AXIS[0],dz=f.eye[2]-AXIS[1];let th=Math.atan2(dx,dz);while(th<WAY[N-2].th)th+=2*Math.PI;FACEW={...f,x:tall?0:f.x,y:0,th,r:Math.hypot(dx,dz)};WAY[N-1].th=th+Math.atan2(WAY[N-1].eye[0]-AXIS[0],WAY[N-1].eye[2]-AXIS[1])-Math.atan2(dx,dz)}
+// To her hands (the last step): round to her face and close, a breath there, then the gaze sinks along her to her hands and rests on the
+// paper boat. The eye stays in front of her and the picture never rolls: she holds it out to whoever is looking.
+const FACE={eye:[-.5,91,61],at:[-.5,89.6,9],fov:31,x:0};let FACEW=null;const ease5=f=>f*f*f*(f*(f*6-15)+10);
+const HANDS_SECS=6.4,HANDS_BACK=2.8;
+function toHands(f){const A=WAY[N-2],F=FACEW,B=WAY[N-1];if(f<.344){const e=ease5(f/.344),th=lerp(A.th,F.th,e),r=lerp(A.r,F.r,e**.8);return{eye:[AXIS[0]+Math.sin(th)*r,lerp(A.eye[1],F.eye[1],e),AXIS[1]+Math.cos(th)*r],at:mix3(A.at,F.at,e**.7),fov:lerp(A.fov,F.fov,e),x:lerp(A.x,F.x,e),y:lerp(A.y,F.y,e)}}
+ const e=ease5(clamp((f-.531)/.469,0,1));return{eye:mix3(F.eye,B.eye,e),at:mix3(F.at,B.at,e),fov:lerp(F.fov,B.fov,e),x:lerp(F.x,B.x,e),y:lerp(F.y,B.y,e)}}
+function viewAt(s){s=clamp(s,0,N-1);if(s>N-2&&FACEW)return toHands(s-(N-2));const i=Math.min(Math.floor(s),N-2),f=s-i,g=f*f*f*(f*(f*6-15)+10),e=lerp(f,g,.8),A=WAY[i],B=WAY[i+1],th=lerp(A.th,B.th,e),r=lerp(A.r,B.r,B.inR?e**B.inR:e); // to her own hands: up first, over her, and in only at the end
+ return{eye:[AXIS[0]+Math.sin(th)*r,lerp(A.eye[1],B.eye[1],B.inY?e**B.inY:e),AXIS[1]+Math.cos(th)*r],at:mix3(A.at,B.at,e),fov:lerp(A.fov,B.fov,e),x:lerp(A.x,B.x,e),y:lerp(A.y,B.y,e)}}
+
+// ---- her pieces (made by make/: extract.luau, arms.mjs, works.mjs, then pack.mjs; stills.mjs for the pictures). A record is 52 bytes (make/lib.mjs): middle, turn, size, colour, clearness, shape, kind, group, when it appears.
+const K={solid:0,herWater:1,waves:2,pool:3,boat:4,fall:5,mist:6,armFall:7,light:8,work:9,workWater:10,glow:11},F=20;
+const got={},need=['goddess','works','pics'];
+// she herself comes gzipped: unpacked by the browser, then all begins
+window.DATA=async(name,value)=>{if(name==='goddess'){try{const u=Uint8Array.from(atob(value),c=>c.charCodeAt(0));value=new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())}catch(e){console.error(e);window.__failed=String(e);stills();return}}got[name]=value;if(need.every(n=>n in got))begin()};
+function read(b64,groupBy=0){const s=atob(b64),n=s.length/52,u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);const d=new DataView(u.buffer),o=new Float32Array(n*F);
+ for(let i=0;i<n;i++){const a=i*52,k=i*F,f=j=>d.getFloat32(a+j*4,true),x=f(3),y=f(4),z=f(5),w=f(6),hx=f(7)/2,hy=f(8)/2,hz=f(9)/2;
+  o[k]=(1-2*(y*y+z*z))*hx;o[k+1]=2*(x*y+z*w)*hx;o[k+2]=2*(x*z-y*w)*hx;o[k+3]=u[a+40]/255;
+  o[k+4]=2*(x*y-z*w)*hy;o[k+5]=(1-2*(x*x+z*z))*hy;o[k+6]=2*(y*z+x*w)*hy;o[k+7]=u[a+41]/255;
+  o[k+8]=2*(x*z+y*w)*hz;o[k+9]=2*(y*z-x*w)*hz;o[k+10]=(1-2*(x*x+y*y))*hz;o[k+11]=u[a+42]/255;
+  o[k+12]=f(0);o[k+13]=f(1);o[k+14]=f(2);o[k+15]=1-u[a+43]/255;o[k+16]=u[a+44];o[k+17]=u[a+45];o[k+18]=u[a+46]+groupBy;o[k+19]=f(12)}
+ return o}
+// she herself comes in pieces of 24 bytes (make/her.mjs)
+function read24(u){const n=u.length/24,d=new DataView(u.buffer,u.byteOffset,u.length),o=new Float32Array(n*F),q=[0,0,0,0],K=Math.SQRT1_2/32767/.999;
+ for(let i=0;i<n;i++){const a=i*24,k=i*F,t=u[a+22],big=t>>2&3;let c=0,sum=0;for(let j=0;j<4;j++)if(j!==big){q[j]=d.getInt16(a+6+c++*2,true)*K;sum+=q[j]*q[j]}q[big]=Math.sqrt(Math.max(0,1-sum));const[x,y,z,w]=q,hx=d.getUint16(a+12,true)/512,hy=d.getUint16(a+14,true)/512,hz=d.getUint16(a+16,true)/512;
+  o[k]=(1-2*(y*y+z*z))*hx;o[k+1]=2*(x*y+z*w)*hx;o[k+2]=2*(x*z-y*w)*hx;o[k+3]=u[a+18]/255;
+  o[k+4]=2*(x*y-z*w)*hy;o[k+5]=(1-2*(x*x+z*z))*hy;o[k+6]=2*(y*z+x*w)*hy;o[k+7]=u[a+19]/255;
+  o[k+8]=2*(x*z+y*w)*hz;o[k+9]=2*(y*z-x*w)*hz;o[k+10]=(1-2*(x*x+y*y))*hz;o[k+11]=u[a+20]/255;
+  o[k+12]=d.getInt16(a,true)/64;o[k+13]=d.getInt16(a+2,true)/64;o[k+14]=d.getInt16(a+4,true)/64;o[k+15]=1-u[a+21]/255;o[k+16]=t&3;o[k+17]=t>>4;o[k+18]=u[a+23];o[k+19]=0}
+ return o}
+// She herself comes as welded surfaces (make/hermesh.mjs): per piece its corners and faces, a colour a face.
+function readMesh(u){const d=new DataView(u.buffer,u.byteOffset,u.length),n=d.getUint32(0,true),Q=4096;let o=4,faces=0;const P=[];
+ for(let i=0;i<n;i++){const alpha=u[o]/255,kind=u[o+1],wide=u[o+2]&1,far=u[o+2]>>1&1,np=d.getUint32(o+4,true),nt=d.getUint32(o+8,true);P.push({alpha,kind,wide,far,np,nt,at:o+12,first:faces});faces+=nt;const len=np*(far?12:6)+nt*3*(wide?4:2)+nt*3;o+=12+len+(4-len%4)%4}
+ const pos=new Float32Array(faces*9),col=new Uint8Array(faces*12);
+ for(const p of P){const xyz=new Float32Array(p.np*3);let a=p.at,q=[0,0,0];for(let k=0;k<p.np*3;k++){q[k%3]+=p.far?d.getInt32(a+k*4,true):d.getInt16(a+k*2,true);xyz[k]=q[k%3]/Q}a+=p.np*(p.far?12:6);const step=p.wide?4:2,rd=k=>p.wide?d.getInt32(a+k*4,true):d.getInt16(a+k*2,true),ca=a+p.nt*3*step;let last=0,lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];
+  for(let t=0;t<p.nt;t++){const i0=last+rd(t*3),ix=[i0,i0+rd(t*3+1),i0+rd(t*3+2)];last=i0;const w=(p.first+t)*9,c=(p.first+t)*12;for(let v=0;v<3;v++){for(let e=0;e<3;e++){const x=xyz[ix[v]*3+e];pos[w+v*3+e]=x;if(x<lo[e])lo[e]=x;if(x>hi[e])hi[e]=x}col[c+v*4]=u[ca+t*3];col[c+v*4+1]=u[ca+t*3+1];col[c+v*4+2]=u[ca+t*3+2];col[c+v*4+3]=Math.round(p.alpha*255)}}
+  p.mid=[(lo[0]+hi[0])/2,(lo[1]+hi[1])/2,(lo[2]+hi[2])/2]}
+ return{pos,col,pieces:P,solid:P.filter(p=>p.alpha>=.985).reduce((n,p)=>n+p.nt,0)}}
+const pick=(sets,test)=>{let n=0;for(const o of sets)for(let k=0;k<o.length;k+=F)if(test(o,k))n++;const out=new Float32Array(n*F);n=0;for(const o of sets)for(let k=0;k<o.length;k+=F)if(test(o,k)){out.set(o.subarray(k,k+F),n);n+=F}return out};
+
+// ---- drawing
+const SKY=`uniform vec3 sun;uniform float time;
+float hsh(float n){return fract(sin(n*12.9898)*43758.5453);}
+float ridge(float a,float n,float seed){float x=(a/6.2831853+.5)*n,i=floor(x),k=x-i;return mix(hsh(mod(i,n)+seed),hsh(mod(i+1.,n)+seed),k);}
+float tent(float a,float n,float seed){float x=(a/6.2831853+.5)*n,i=mod(floor(x),n),f=fract(x),h=hsh(i+seed),c=.3+.4*hsh(i+seed+7.3);return h*max(0.,1.-abs(f-c)/(f<c?c:1.-c));}
+float vn(vec2 p,float per){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);float a=hsh(mod(i.x,per)+i.y*57.),b=hsh(mod(i.x+1.,per)+i.y*57.),c=hsh(mod(i.x,per)+(i.y+1.)*57.),d=hsh(mod(i.x+1.,per)+(i.y+1.)*57.);return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);}
+const vec3 ZEN=vec3(.09,.31,.62),HOR=vec3(.78,.90,.93),WARM=vec3(1.,.80,.60);
+vec3 sky(vec3 d,float soft){float y=d.y/max(length(d.xz),1e-4),up=max(d.y,0.);
+ vec3 c=mix(ZEN,HOR,pow(1.-up,3.4));float sd=max(dot(d,sun),0.),az=dot(normalize(d.xz+vec2(1e-5)),normalize(sun.xz))*.5+.5;
+ c=mix(c,WARM,.42*pow(1.-up,7.)*az*az);
+ float a=atan(d.x,d.z);
+ float cl=vn(vec2((a/6.2831853+.5)*26.,y*13.),26.)*.65+vn(vec2((a/6.2831853+.5)*52.,y*30.+3.),52.)*.35;
+ c=mix(c,vec3(1.,.97,.93),smoothstep(.54,.74,cl)*.62*smoothstep(.07,.3,y)*(1.-smoothstep(.75,1.5,y)));
+ c+=WARM*(.22*pow(sd,10.)+.5*pow(sd,90.))+vec3(1.,.95,.85)*2.5*smoothstep(.9992,.9997,sd);
+ float h1=.026+.15*max(tent(a,34.,3.),tent(a+.11,19.,11.)*.85)+.01*ridge(a,90.,4.),h2=.014+.085*max(tent(a+.5,23.,21.),tent(a,13.,31.)*.9)+.008*ridge(a,70.,6.),h3=.004+.04*tent(a+1.,9.,40.)+.012*ridge(a,17.,5.);
+ vec3 m1=mix(HOR,vec3(.34,.52,.68),.6);m1=mix(m1,vec3(.95,.98,1.),smoothstep(-soft,soft,y-.108-.014*ridge(a,140.,2.))*.85);
+ c=mix(c,m1,1.-smoothstep(-soft,soft,y-h1));
+ c=mix(c,mix(HOR,vec3(.25,.47,.60),.74),1.-smoothstep(-soft,soft,y-h2));
+ c=mix(c,mix(HOR,vec3(.12,.35,.43),.88),1.-smoothstep(-soft,soft,y-h3));
+ return c;}
+vec3 tone(vec3 c){c*=1.06;c=sqrt(c/(1.+c*.22));c=mix(c,c*c*(3.-2.*c),.42);float l=dot(c,vec3(.3,.55,.15));return clamp(mix(vec3(l),c,1.16),0.,1.);}`;
+const LIGHT=`uniform highp sampler2DShadow sm;float shade(vec4 l,float nl){if(nl<=0.)return 0.;vec3 q=l.xyz/l.w*.5+.5;if(q.x<0.||q.y<0.||q.x>1.||q.y>1.||q.z>1.)return 1.;float b=.0016+.004*(1.-nl),s=0.;for(int x=0;x<2;x++)for(int y=0;y<2;y++)s+=texture(sm,vec3(q.xy+(vec2(x,y)-.5)/1024.,q.z-b));return s/4.;}`;
+const PIECE_V=`layout(location=0)in vec3 v0;layout(location=1)in vec3 n0;layout(location=2)in vec3 v1;layout(location=3)in vec3 n1;layout(location=4)in vec4 ix;layout(location=5)in vec4 iy;layout(location=6)in vec4 iz;layout(location=7)in vec4 ip;layout(location=8)in vec4 ie;
+uniform mat4 vp,lm;uniform float sink[40],drawn[40];uniform vec4 turn,mv;uniform vec2 growy;uniform float mvy;uniform vec3 slide;uniform float vtime;out vec3 N,C,W,Q,H,B;out vec4 L;out float A;flat out vec3 E;
+void main(){float sh=min(ie.x,1.);vec3 v=mix(v0,v1,sh),n=mix(n0,n1,sh);int g=int(ie.z);
+ W=ip.xyz+ix.xyz*v.x+iy.xyz*v.y+iz.xyz*v.z;W.y-=sink[g];
+ if(ie.w>0.&&(ie.y==9.||ie.y==10.)){float x=clamp((drawn[g]-ie.w)/.09,0.,1.),up=1.-exp(-5.*x)*cos(7.5*x);W.y-=(1.-up)*(g==13?11.:g==12?2.2:7.)+step(x,0.)*(g==12?400.:30.);if(g==13||g==12)W.y+=(g==12?.12:.28)*sin(vtime*1.5708+ie.w*14.)*x;}
+ N=normalize(ix.xyz*n.x/dot(ix.xyz,ix.xyz)+iy.xyz*n.y/dot(iy.xyz,iy.xyz)+iz.xyz*n.z/dot(iz.xyz,iz.xyz));
+ if(g==23)W.xz+=slide.xy;if(float(g)==mv.x){W.xz+=mv.yz;W.y+=mvy;}if(float(g)==growy.x)W.y*=growy.y;
+ if(float(g)==turn.x){float c=cos(turn.w),s=sin(turn.w);W.xz=turn.yz+mat2(c,-s,s,c)*(W.xz-turn.yz);N.xz=mat2(c,-s,s,c)*N.xz;}
+ C=vec3(ix.w,iy.w,iz.w);H=vec3(length(ix.xyz),length(iy.xyz),length(iz.xyz));Q=v*H;B=abs(n);A=ip.w;
+ E=vec3(ie.x,ie.y,clamp((drawn[g]*1.06-ie.w)/.05,0.,1.));L=lm*vec4(W,1.);gl_Position=vp*vec4(W,1.);}`;
+const PIECE_F=SKY+LIGHT+`in vec3 N,C,W,Q,H,B;in vec4 L;in float A;flat in vec3 E;uniform vec3 eye;uniform float mirror,edges,fill;uniform vec4 lamp;out vec4 o;
+void main(){if(mirror>0.&&W.y<0.)discard;vec3 n=normalize(N),e=normalize(eye-W);float k=E.y,a=A;vec3 r;
+ if(k==8.){if(E.z<=0.)discard;r=C*C*(1.15+1.5*a);a=E.z*a;}else if(k==11.){r=mix(C*C*.45,(C*C*1.45+vec3(.24,.08,0.))*(1.05-.42*Q.y/H.y),E.z);}
+ else{float nl=max(dot(n,sun),0.),s=shade(L,nl);vec3 c=C*C,amb=mix(vec3(.13,.21,.30),vec3(.36,.49,.64),.5+.5*n.y),sc=vec3(1.75,1.46,1.14);
+  r=c*(amb+sc*nl*s+vec3(.78,.74,.66)*pow(.5+.5*dot(n,e),1.6)*(1.-nl*s)*fill);r+=sc*.07*pow(max(dot(n,normalize(sun+e)),0.),26.)*s;
+  if(lamp.w>0.&&k==9.){vec3 dl=lamp.xyz-W;r+=c*vec3(1.6,.9,.36)*lamp.w*exp(-dot(dl,dl)/420.)*(.35+.65*max(dot(n,normalize(dl)),0.));}
+  float wet=float(k==1.||k==3.||k==5.||k==7.||k==10.),rim=pow(1.-abs(dot(n,e)),2.);
+  if(k==10.){r=mix(r,vec3(.8,1.,1.05),.35*rim);}else if(wet>0.){float b=.5+.5*sin(W.y*.42+time*3.1416+W.x*.9+W.z*.7);r=mix(r,vec3(1.05,1.1,1.12),.16*b+.3*rim);a=min(1.,a*(.8+.3*b)+.25*rim);}
+  if(k==6.){r=mix(r,vec3(.92,1.,1.04),.3+.45*rim);a=min(1.,a+.5*rim*a);}
+  else if(edges>0.&&E.x<1.5){vec3 d=H-abs(Q)+B*99.;float m=E.x>.5?(B.x>.5?(Q.z/H.z-Q.y/H.y)/length(vec2(1./H.z,1./H.y)):B.y>.5&&B.z>.5?99.:d.x):min(d.x,min(d.y,d.z));float w=fwidth(m),mid=H.x+H.y+H.z-max(H.x,max(H.y,H.z))-min(H.x,min(H.y,H.z));r*=1.-edges*(1.-smoothstep(0.,.03+w,m))*clamp(1.4-w*9.,0.,1.)*smoothstep(.3,1.,mid);}
+  float far=1.-exp(-length(eye-W)*.0011);r=mix(r,HOR*.9,far*.55);}
+ o=vec4(mirror>0.?min(r,vec3(4.))*.25:tone(r),a);}`;
+const SKY_V=`uniform vec4 lens;uniform vec2 shift;out vec2 P;void main(){vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*4.-1.;P=(q+shift)*lens.xy;gl_Position=vec4(q,1.,1.);}`;
+const SKY_F=SKY+`in vec2 P;uniform mat3 cam;out vec4 o;void main(){vec3 d=normalize(cam*vec3(P,-1.));o=vec4(tone(sky(d,fwidth(d.y)*1.2)),1.);}`;
+const SEA_V=`uniform mat4 vp,lm;uniform vec3 eye;out vec3 W;out vec4 L;void main(){vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;W=vec3(eye.x+q.x*6000.,0.,eye.z+q.y*6000.);L=lm*vec4(W,1.);gl_Position=vp*vec4(W,1.);}`;
+const SEA_F=SKY+LIGHT+`in vec3 W;in vec4 L;uniform vec3 eye;uniform sampler2D refl,lrefl,graph;uniform vec2 res;uniform vec4 grect,doorl;uniform vec3 pulses[4];uniform float gfade,gasp;uniform vec3 lands[12];uniform float mirrors;out vec4 o;
+void main(){vec3 v=eye-W;float dist=length(v);v/=dist;vec2 p=W.xz,g=vec2(0.);float fp=max(fwidth(p.x),fwidth(p.y));
+ for(int i=0;i<7;i++){float fi=float(i),k=.11*pow(1.72,fi),an=fi*2.39996+.6;vec2 D=vec2(cos(an),sin(an));float w=clamp(1.-k*fp*.9,0.,1.);g+=D*cos(dot(p,D)*k+time*.7854*ceil((.5+.33*fi)/.7854)+fi*1.7)*w*(.055+.018*fi);}
+ for(int i=0;i<12;i++){vec2 d=p-lands[i].xy;float r=length(d);g+=d/max(r,.01)*cos(r*.62-time*2.3562)*lands[i].z*exp(-r*.028)*smoothstep(0.,3.,r)*clamp(1.-.62*fp*.9,0.,1.);}
+ vec3 n=normalize(vec3(-g.x,1.,-g.y)),r=reflect(-v,n);r.y=abs(r.y)+.004;r=normalize(r);
+ float fr=.03+.97*pow(1.-max(dot(n,v),0.),5.),s=shade(L,1.);
+ vec3 sk=sky(r,.004);vec4 m=texture(refl,gl_FragCoord.xy/res+n.xz*vec2(.6,.25)*clamp(60./dist,.05,1.)*.12);
+ vec3 rf=sk*(1.-m.a*mirrors)+m.rgb*4.*mirrors;
+ vec3 body=mix(vec3(.008,.07,.14),vec3(.02,.2,.27),clamp(1.-dot(n,v),0.,1.))*(.55+.45*s);
+ vec3 c=mix(body,rf,fr*(.74+.14*s));
+ c+=vec3(1.5,1.3,1.05)*(pow(max(dot(r,sun),0.),520.)*5.+pow(max(dot(r,sun),0.),40.)*.08)*s;
+ c=mix(c,HOR*.95,(1.-exp(-dist*.0011))*.6);vec3 T=tone(c);
+ // the room's warm light on the water as the door opens
+ T+=vec3(1.,.62,.24)*doorl.z*(.75*exp(-dot(p-doorl.xy,p-doorl.xy)/700.)+.25*exp(-dot(p-doorl.xy,p-doorl.xy)/5000.));
+ if(gfade>0.){vec2 s0=gl_FragCoord.xy/res,qc=(s0-grect.xy)/(grect.zw-grect.xy);float calm=mix(.35,1.,smoothstep(.2,.5,max(abs(qc.x-.5),abs(qc.y-.5))))*(1.+1.1*smoothstep(.4,0.,s0.y))*(1.+3.*(1.-gfade));
+  vec2 q=(s0+n.xz*vec2(.5,.9)*.011*calm-grect.xy)/(grect.zw-grect.xy);if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.){vec4 G=texture(graph,vec2(q.x,1.-q.y));float e=smoothstep(0.,.05,q.x)*smoothstep(0.,.16,1.-q.x)*smoothstep(0.,.06,min(q.y,1.-q.y));
+   float lum=dot(G.rgb,vec3(.3,.55,.15));vec3 A=mix(vec3(lum),G.rgb,1.35)*(1.2+.45*smoothstep(.25,.7,lum))*G.a+G.a*vec3(.06,.15,.2)*(1.-smoothstep(.12,.3,lum));
+   for(int i=0;i<4;i++){vec2 d=(q-pulses[i].xy)*vec2(gasp,1.);A+=vec3(1.,.96,.82)*pulses[i].z*(exp(-dot(d,d)*2600.)*1.6+exp(-dot(d,d)*260.)*.35);}
+   A*=e*gfade*(.86+.14*s);T=1.-(1.-T)*(1.-clamp(A,0.,1.));}}
+ o=vec4(T+texture(lrefl,gl_FragCoord.xy/res+n.xz*vec2(.6,.25)*clamp(60./dist,.05,1.)*.05).rgb*.5*mirrors,1.);}`;
+const PIC_V=`uniform mat4 vp;uniform vec3 pc,pu,pv;out vec2 U;out vec3 W;void main(){vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;U=q*.5+.5;W=pc+pu*q.x+pv*q.y;gl_Position=vp*vec4(W,1.);}`;
+// The Script stop: the app's own picture of the real graph, lying in the water: dark cards, true colours. The swell moves it mostly
+// sideways, hardly up and down, so that titles read; a spark runs along the real wires; the sun's glints pass over it.
+const PIC_F=SKY+`in vec2 U;in vec3 W;uniform sampler2D pic;uniform float fade,stir,gasp,lie;uniform vec3 eye,pulses[4];uniform vec2 land;out vec4 o;
+void main(){vec2 p=W.xz,g=vec2(0.),lo=vec2(0.);for(int i=0;i<7;i++){float fi=float(i),k=.11*pow(1.72,fi),an=fi*2.39996+.6;vec2 D=vec2(cos(an),sin(an)),w=D*cos(dot(p,D)*k+time*.7854*ceil((.5+.33*fi)/.7854)+fi*1.7)*(.055+.018*fi);g+=w;if(i<3)lo+=w;}
+ vec2 uv=U+vec2((lo.x+lo.y)*.016+(g.x+g.y)*.002,(lo.y-lo.x)*.004)*(.6*lie+stir*5.);vec2 e=min(uv,1.-uv);float m=smoothstep(0.,.025,e.x)*smoothstep(0.,.07,e.y);
+ vec4 c=texture(pic,vec2(uv.x,1.-uv.y));vec3 n=normalize(vec3(-g.x,1.,-g.y)),v=normalize(eye-W),rr=reflect(-v,n);float gl=pow(max(dot(rr,sun),0.),520.)*5.*min(lie,1.),sh=.94+.4*(g.x+g.y)*min(lie,1.);
+ float spark=0.;vec3 A=c.rgb*1.42*sh;for(int i=0;i<4;i++){vec2 d=(uv-pulses[i].xy)*vec2(gasp,1.);float sp=pulses[i].z*(exp(-dot(d,d)*260.)*1.5+exp(-dot(d,d)*40.)*.25);A+=vec3(1.,.93,.75)*sp;spark+=sp;}
+ o=vec4(A+vec3(1.,.95,.85)*gl,clamp(c.a*m*.9+gl*.6+spark*.8,0.,1.)*fade);}`;
+// A line of light: one core of even width with round ends, one soft halo. They are gathered on a sheet of their own where
+// the brightest wins, so that lines that meet or cross never add up, and the sheet is then laid over the picture.
+const LINE_V=`layout(location=0)in vec4 A;layout(location=1)in vec4 B;layout(location=2)in vec4 Cg;layout(location=3)in vec4 Wn;uniform mat4 view,proj;uniform float drawn[40],px,pulse,dim;out vec2 Q;out float L,Wd,I;out vec3 C;
+void main(){vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1);vec3 a=(view*vec4(A.xyz,1.)).xyz,b=(view*vec4(B.xyz,1.)).xyz;vec2 d=b.xy-a.xy;float l=length(d);d=l>1e-5?d/l:vec2(1.,0.);vec2 p=vec2(-d.y,d.x);
+ vec3 P=mix(a,b,c.x);float w=max(A.w,1.25*(-P.z)/px),R=w*4.2;P.xy+=d*(c.x*2.-1.)*R+p*(c.y*2.-1.)*R;Q=vec2(mix(-R,l+R,c.x),(c.y*2.-1.)*R);L=l;Wd=w;C=Cg.rgb;
+ float run=Wn.y>0.&&Wn.y<1.5?exp(-pow((fract(pulse)-Wn.x)*30.,2.))*1.6:0.,seen=Wn.y>1.5?clamp((drawn[int(Cg.w)]-Wn.x)/.03,0.,1.)*(1.-smoothstep(Wn.x+.2,Wn.x+.27,drawn[int(Cg.w)])):Wn.y>0.?step(.5,drawn[int(Cg.w)]):clamp((drawn[int(Cg.w)]*1.06-Wn.x)/.05,0.,1.);I=(B.w+run)*seen*dim*step(a.z,-3.)*step(b.z,-3.);gl_Position=proj*vec4(P,1.);}`;
+const LINE_F=`in vec2 Q;in float L,Wd,I;in vec3 C;out vec4 o;void main(){float d=length(vec2(max(max(-Q.x,Q.x-L),0.),Q.y))/Wd,core=smoothstep(1.05,.6,d),v=max(core,.3*exp(-d*d*.3))*I;if(v<.004)discard;o=vec4(mix(C,vec3(1.),.3*core)*v,v);}`;
+const SHEET_F=`uniform sampler2D sheet;out vec4 o;void main(){o=texelFetch(sheet,ivec2(gl_FragCoord.xy),0);}`;
+const SCREEN_F=`in vec2 U;in vec3 W;uniform sampler2D pic;uniform float mirror;uniform vec4 cell;out vec4 o;vec3 at(float i){vec2 q=(vec2(mod(i,cell.x),floor(i/cell.x))+clamp(vec2(U.x,1.-U.y),.004,.996))/cell.xy;return texture(pic,q).rgb;}void main(){if(mirror>0.&&W.y<0.)discard;vec3 c=cell.x>1.?mix(at(cell.z),at(mod(cell.z+1.,cell.x*cell.y)),cell.w):texture(pic,vec2(U.x,1.-U.y)).rgb;o=mirror>0.?vec4(c*c*.4,1.):vec4(c*1.4+.035,1.);}`;
+const MESH_V=`layout(location=0)in vec3 p;layout(location=1)in vec4 c;uniform mat4 vp,lm;uniform vec3 nudge;out vec3 W,C;out vec4 L;out float A;void main(){W=p;C=c.rgb;A=c.a;L=lm*vec4(p,1.);gl_Position=vp*vec4(p,1.);gl_Position.xyz+=nudge*gl_Position.w;}`;
+const MESH_F=SKY+LIGHT+`in vec3 W,C;in vec4 L;in float A;uniform vec3 eye;uniform float mirror,fill,kind;out vec4 o;
+void main(){if(mirror>0.&&W.y<0.)discard;vec3 e=normalize(eye-W),n=normalize(cross(dFdx(W),dFdy(W)));if(dot(n,e)<0.)n=-n;float a=A,nl=max(dot(n,sun),0.),s=shade(L,nl);
+ vec3 c=C*C,amb=mix(vec3(.13,.21,.30),vec3(.36,.49,.64),.5+.5*n.y),sc=vec3(1.75,1.46,1.14),r=c*(amb+sc*nl*s+vec3(.78,.74,.66)*pow(.5+.5*dot(n,e),1.6)*(1.-nl*s)*fill);r+=sc*.07*pow(max(dot(n,normalize(sun+e)),0.),26.)*s;
+ float rim=pow(1.-abs(dot(n,e)),2.);if(kind>0.){float b=.5+.5*sin(W.y*.42+time*3.1416+W.x*.9+W.z*.7);r=mix(r,vec3(1.05,1.1,1.12),.14*b+.3*rim);a=min(1.,a*(.85+.25*b)+.25*rim*a);}
+ float far=1.-exp(-length(eye-W)*.0011);r=mix(r,HOR*.9,far*.55);o=vec4(mirror>0.?min(r,vec3(4.))*.25:tone(r),a);}`;
+const SHADOW_V=`layout(location=0)in vec3 v0;layout(location=2)in vec3 v1;layout(location=4)in vec4 ix;layout(location=5)in vec4 iy;layout(location=6)in vec4 iz;layout(location=7)in vec4 ip;layout(location=8)in vec4 ie;uniform mat4 lm;void main(){vec3 v=mix(v0,v1,min(ie.x,1.));gl_Position=lm*vec4(ip.xyz+ix.xyz*v.x+iy.xyz*v.y+iz.xyz*v.z,1.);}`;
+
+const m4=(a,b)=>{const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)for(let k=0;k<4;k++)o[c*4+r]+=a[k*4+r]*b[c*4+k];return o};
+const look=(e,x,y,z)=>new Float32Array([x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,e),-dot(y,e),-dot(z,e),1]);
+const SUN=unit([-.5,.46,.73]);
+let gl=null,G=null,sets=null;
+function setup(){
+ const prog=(v,f)=>{const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){const h=gl.createShader(t);gl.shaderSource(h,'#version 300 es\nprecision highp float;\n'+s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h)+s);gl.attachShader(p,h)}gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));const u={},n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);for(let i=0;i<n;i++){const a=gl.getActiveUniform(p,i).name;u[a.replace('[0]','')]=gl.getUniformLocation(p,a)}return{p,u}};
+ // a block and a wedge share one list of corners, so that they can be drawn in any order together
+ const cube=[];for(let a=0;a<3;a++)for(const s of[-1,1]){const u=(a+1)%3,w=(a+2)%3,q=[[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]];if(s<0)q.reverse();for(const[i,j]of q){const p=[0,0,0],n=[0,0,0];p[a]=s;p[u]=i;p[w]=j;n[a]=s;cube.push([p,n])}}
+ const slab=[],A=[-1,-1],B=[-1,1],C=[1,1],f=(n,...P)=>{for(const p of P)slab.push([p,n])},v=(x,q)=>[x,q[0],q[1]];
+ f([1,0,0],v(1,A),v(1,C),v(1,B));f([-1,0,0],v(-1,A),v(-1,B),v(-1,C));f([0,-1,0],v(-1,A),v(1,A),v(1,B),v(-1,A),v(1,B),v(-1,B));f([0,0,1],v(-1,B),v(1,B),v(1,C),v(-1,B),v(1,C),v(-1,C));f([0,1,-1],v(1,A),v(-1,A),v(-1,C),v(1,A),v(-1,C),v(1,C));
+ while(slab.length<36)slab.push([[0,0,0],[0,1,0]]);
+ const both=new Float32Array(cube.flatMap((c,i)=>[...c[0],...c[1],...slab[i][0],...slab[i][1]]));
+ const tube=[],ball=[];{const n=12,p=i=>[Math.cos(i/n*2*Math.PI),Math.sin(i/n*2*Math.PI)],V=tube;for(let i=0;i<n;i++){const a=p(i),b=p(i+1),t=(x,q)=>V.push(x,...q,0,...q);t(-1,a);t(1,b);t(1,a);t(-1,a);t(-1,b);t(1,b);for(const s of[1,-1])V.push(s,0,0,s,0,0,s,...(s>0?a:b),s,0,0,s,...(s>0?b:a),s,0,0)}}
+ {const n=12,m=7,p=(i,j)=>{const a=i/n*2*Math.PI,b=j/m*Math.PI;return[Math.sin(b)*Math.cos(a),Math.cos(b),Math.sin(b)*Math.sin(a)]},t=q=>ball.push(...q,...q);for(let i=0;i<n;i++)for(let j=0;j<m;j++){const a=p(i,j),b=p(i+1,j),c=p(i+1,j+1),d=p(i,j+1);if(j)[a,b,c].forEach(t);if(j<m-1)[a,c,d].forEach(t)}}
+ const shape=(data,two)=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data instanceof Float32Array?data:new Float32Array(data),gl.STATIC_DRAW);return{b,two,n:data.length/(two?12:6)}};
+ const SH={both:shape(both,true),tube:shape(tube),ball:shape(ball)};
+ // one lot of pieces of one shape
+ const lot=(sh,data,live)=>{const a=gl.createVertexArray(),ib=gl.createBuffer();gl.bindVertexArray(a);gl.bindBuffer(gl.ARRAY_BUFFER,sh.b);const st=sh.two?48:24;for(let i=0;i<4;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3,gl.FLOAT,false,st,sh.two?i*12:(i%2)*12)}
+  gl.bindBuffer(gl.ARRAY_BUFFER,ib);gl.bufferData(gl.ARRAY_BUFFER,data,live?gl.DYNAMIC_DRAW:gl.STATIC_DRAW);for(let i=0;i<5;i++){gl.enableVertexAttribArray(4+i);gl.vertexAttribPointer(4+i,4,gl.FLOAT,false,F*4,i*16);gl.vertexAttribDivisor(4+i,1)}gl.bindVertexArray(null);return{a,ib,n:sh.n,c:data.length/F,data}};
+ const S=sets,is=(o,k,...kinds)=>kinds.includes(o[k+17]),clear=(o,k)=>o[k+15]<.985||is(o,k,K.mist,K.armFall);
+ const firm=lot(SH.both,pick([S.goddess,S.arms],(o,k)=>!clear(o,k)&&o[k+16]<2)),
+  thin=lot(SH.both,pick([S.goddess,S.arms],(o,k)=>clear(o,k)&&o[k+16]<2),true),
+  made=lot(SH.both,pick([S.works],(o,k)=>o[k+16]<2&&!is(o,k,K.light))),madeTube=lot(SH.tube,pick([S.works],(o,k)=>o[k+16]===2)),madeBall=lot(SH.ball,pick([S.works],(o,k)=>o[k+16]===3)),
+  lit=lot(SH.both,pick([S.works],(o,k)=>o[k+16]<2&&is(o,k,K.light)));
+ const SM=2048,st=gl.createTexture(),sf=gl.createFramebuffer();gl.bindTexture(gl.TEXTURE_2D,st);gl.texStorage2D(gl.TEXTURE_2D,1,gl.DEPTH_COMPONENT24,SM,SM);for(const[k,v]of[[gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE],[gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL],[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);gl.bindFramebuffer(gl.FRAMEBUFFER,sf);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,st,0);
+ const rt=gl.createTexture(),rf=gl.createFramebuffer(),rd=gl.createRenderbuffer();gl.bindTexture(gl.TEXTURE_2D,rt);for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+ return{mesh:prog(MESH_V,MESH_F),gz:prog(GZ_V,GZ_F),meshShadow:prog('layout(location=0)in vec3 p;uniform mat4 lm;void main(){gl_Position=lm*vec4(p,1.);}','void main(){}'),her:herLot(S.her),line:prog(LINE_V,LINE_F),lay:prog(SKY_V,SHEET_F),lines:lines(S.works),lt:gl.createTexture(),lf:gl.createFramebuffer(),mt:gl.createTexture(),mf:gl.createFramebuffer(),lw:0,piece:prog(PIECE_V,PIECE_F),shadow:prog(SHADOW_V,'void main(){}'),screen:prog(PIC_V,SCREEN_F),shots:screens(),sky:prog(SKY_V,SKY_F),sea:prog(SEA_V,SEA_F),pic:prog(PIC_V,PIC_F),pt:picture(),none:gl.createVertexArray(),firm,thin,made,madeTube,madeBall,lit,st,sf,rt,rf,rd,rw:0,rh:0,shaded:false,
+  order:new Uint32Array(thin.c),keys:new Float32Array(thin.c),sorted:new Float32Array(thin.data.length)}}
+
+// a picture of the place, to lie in the water as a reflection
+// The Script stop. The sea mirrors the app's own picture of a real graph: whole nodes cut out of the real capture (never redrawn) and set
+// facing the viewer, where the water is. `sheet()` lays the pieces out for a wide or an upright screen.
+function screens(){return(got.pics.devices||[]).map(d=>{const t=gl.createTexture(),im=new Image();t.ready=false;im.onload=()=>{gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,im);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);const x=gl.getExtension('EXT_texture_filter_anisotropic');if(x)gl.texParameterf(gl.TEXTURE_2D,x.TEXTURE_MAX_ANISOTROPY_EXT,8);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);t.ready=true;wake()};im.src=got.pics.screens[d.pic];return{t,d}})}
+function shown(mirror){if(sink[18]>40)return;const u=G.screen.u;gl.useProgram(G.screen.p);gl.uniformMatrix4fv(u.vp,false,mirror?E.vpm:E.vp);gl.uniform1f(u.mirror,mirror?1:0);gl.uniform1i(u.pic,5);gl.activeTexture(gl.TEXTURE5);gl.bindVertexArray(G.none);gl.disable(gl.CULL_FACE);for(const{t,d}of G.shots){if(!t.ready)continue;gl.bindTexture(gl.TEXTURE_2D,t);const w=DEV_WHEN[d.group],x=clamp((drawn[d.group]-w)/.09,0,1),pop=(1-(1-Math.exp(-5*x)*Math.cos(7.5*x)))*7+(x<=0?30:0),F=got.pics.frames&&got.pics.frames[d.pic];if(F)gl.uniform4f(u.cell,F[0],F[1],CELL[2],CELL[3]);else gl.uniform4f(u.cell,1,1,0,0);gl.uniform3f(u.pc,d.c[0],d.c[1]-sink[d.group]-pop,d.c[2]);gl.uniform3fv(u.pu,d.u);gl.uniform3fv(u.pv,d.v);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}gl.enable(gl.CULL_FACE)}
+function picture(){const t=gl.createTexture(),im=new Image();t.ready=false;t.im=im;im.onload=()=>{sheet(t);wake()};if(got.pics.graph)im.src=got.pics.graph;return t}
+function sheet(t){const S=got.pics.script,L=S.layouts[picTall()?'tall':'wide'],k=t.im.naturalWidth/S.src.width,c=document.createElement('canvas');c.width=Math.round(L.W*k);c.height=Math.round(L.H*k);const x=c.getContext('2d');
+ for(const q of L.tiles)x.drawImage(t.im,q.sx*k,q.sy*k,q.sw*k,q.sh*k,q.dx*k,q.dy*k,q.sw*k,q.sh*k);
+ gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);t.ready=true;t.L=L;t.tall=upright.matches}
+// where on the screen it lies (shares of the picture, from the bottom left), and the door beyond it (the same numbers as DOOR in make/works.mjs)
+const picTall=()=>upright.matches||(view.clientWidth||innerWidth)/(view.clientHeight||innerHeight)<1.5; // upright, or a screen too narrow for the row of five: the two-card sheet
+const PIC={stop:7,loop:8,out:104,side:0,wide:100,tallWide:60,midWide:58,tilt:58,slope:20.5,door:{out:-30,side:88,k:2.3}},PULSES=new Float32Array(12),GRECT=new Float32Array(4),DOORL=new Float32Array(4);
+function herLot(h){const a=gl.createVertexArray();gl.bindVertexArray(a);for(const[i,data,n,type,norm]of[[0,h.pos,3,gl.FLOAT,false],[1,h.col,4,gl.UNSIGNED_BYTE,true]]){gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,type,norm,0,0)}gl.bindVertexArray(null);return{a,solid:h.solid,clear:h.pieces.filter(p=>p.alpha<.985)}}
+function lines(o){let n=0;for(let k=0;k<o.length;k+=F)if(o[k+16]===4)n++;const d=new Float32Array(n*16);n=0;for(let k=0;k<o.length;k+=F)if(o[k+16]===4){const q=n++*16;for(let j=0;j<3;j++){d[q+j]=o[k+12+j]-o[k+8+j];d[q+4+j]=o[k+12+j]+o[k+8+j]}d[q+3]=2*Math.hypot(o[k],o[k+1],o[k+2]);d[q+7]=o[k+15];d[q+8]=o[k+3];d[q+9]=o[k+7];d[q+10]=o[k+11];d[q+11]=o[k+18];d[q+12]=o[k+19];d[q+13]=o[k+17]===12?1:o[k+17]===13?2:0}
+ const a=gl.createVertexArray(),b=gl.createBuffer();gl.bindVertexArray(a);gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW);for(let i=0;i<4;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,4,gl.FLOAT,false,64,i*16);gl.vertexAttribDivisor(i,1)}gl.bindVertexArray(null);return{a,c:n}}
+// the sun's one shadow map, drawn once: she does not move
+const LM=(()=>{const z=SUN,x=unit(cross([0,1,0],z)),y=cross(z,x),R=118,e=add([0,56,-18],mul(z,300));return m4(new Float32Array([1/R,0,0,0,0,1/R,0,0,0,0,-2/600,0,0,0,-1,1]),look(e,x,y,z))})();
+let E={},W=1,Hh=1;
+function camera(v){const z=unit(sub(v.eye,v.at)),x=unit(cross([0,1,0],z)),y=cross(z,x),a=W/Hh,f=1/Math.tan(v.fov*Math.PI/360),n=2,r=9000,sx=-v.x,sy=-v.y;
+ const pr=new Float32Array([f/a,0,0,0,0,f,0,0,sx,sy,(r+n)/(n-r),-1,0,0,2*r*n/(n-r),0]),vw=look(v.eye,x,y,z),flip=new Float32Array([1,0,0,0,0,-1,0,0,0,0,1,0,0,0,0,1]);
+ E={pr,vw,vwm:m4(vw,flip),fill:clamp(.5-.5*dot(z,SUN),0,1),eye:v.eye,x,y,z,f,a,sx,sy,vp:m4(pr,vw),vpm:m4(pr,m4(vw,flip))}}
+// clear pieces are drawn from the far side to the near
+function sortThin(){const{thin,order,keys,sorted}=G,d=thin.data,n=thin.c,[zx,zy,zz]=E.z,NB=4096,cnt=G.cnt||(G.cnt=new Uint32Array(NB+1));let lo=1e9,hi=-1e9;for(let i=0;i<n;i++){const k=d[i*F+12]*zx+d[i*F+13]*zy+d[i*F+14]*zz;keys[i]=k;if(k<lo)lo=k;if(k>hi)hi=k}
+ const sc=(NB-1)/Math.max(1e-6,hi-lo);cnt.fill(0);for(let i=0;i<n;i++)cnt[((keys[i]-lo)*sc|0)+1]++;for(let b=1;b<=NB;b++)cnt[b]+=cnt[b-1];for(let i=0;i<n;i++)order[cnt[(keys[i]-lo)*sc|0]++]=i;
+ for(let i=0;i<n;i++){const a=order[i]*F,b=i*F;for(let q=0;q<F;q++)sorted[b+q]=d[a+q]}gl.bindBuffer(gl.ARRAY_BUFFER,thin.ib);gl.bufferSubData(gl.ARRAY_BUFFER,0,sorted)}
+const sink=new Float32Array(40),drawn=new Float32Array(40),DEEP=[0,70,0,48,64,0,44,34,44,0];
+const LANDS=new Float32Array([...HANDS.flatMap(h=>[h.land[0],h.land[2],.3]),1,45,.36,0,0,0,0,0,0,0,0,0]),TURN=new Float32Array(4),SLIDE=new Float32Array(3),DOOR={k:2.3,by:3.1};
+let mirrors=true,time=0,sAt=0,GFADE=0,GASP=1;
+function paint(){const{piece,sky,sea,shadow,none,firm,thin,made,madeTube,madeBall,lit}=G;
+ const draw=q=>{if(!q.c)return;gl.bindVertexArray(q.a);gl.drawArraysInstanced(gl.TRIANGLES,0,q.n,q.c)};
+ gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);gl.depthFunc(gl.LEQUAL);gl.disable(gl.BLEND);gl.depthMask(true);
+ if(!G.shaded){G.shaded=true;gl.bindFramebuffer(gl.FRAMEBUFFER,G.sf);gl.viewport(0,0,2048,2048);gl.clear(gl.DEPTH_BUFFER_BIT);gl.useProgram(shadow.p);gl.uniformMatrix4fv(shadow.u.lm,false,LM);gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.5,2);draw(firm);gl.useProgram(G.meshShadow.p);gl.uniformMatrix4fv(G.meshShadow.u.lm,false,LM);gl.bindVertexArray(G.her.a);gl.disable(gl.CULL_FACE);gl.drawArrays(gl.TRIANGLES,0,G.her.solid*3);gl.enable(gl.CULL_FACE);gl.disable(gl.POLYGON_OFFSET_FILL)}
+ gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,G.st);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,G.rt);
+ const hers=(mirror,clear)=>{const m=G.mesh,u=m.u;gl.useProgram(m.p);gl.uniformMatrix4fv(u.vp,false,mirror?E.vpm:E.vp);gl.uniformMatrix4fv(u.lm,false,LM);gl.uniform3fv(u.sun,SUN);gl.uniform3fv(u.eye,mirror?[E.eye[0],-E.eye[1],E.eye[2]]:E.eye);gl.uniform1f(u.time,time);gl.uniform1f(u.mirror,mirror?1:0);gl.uniform1f(u.fill,E.fill);gl.uniform1i(u.sm,0);gl.bindVertexArray(G.her.a);gl.disable(gl.CULL_FACE);
+  if(!clear){gl.uniform1f(u.kind,0);gl.drawArrays(gl.TRIANGLES,0,G.her.solid*3);if(!mirror&&!location.search.includes("plain")){const vw=gl.getParameter(gl.VIEWPORT);for(const[x,y]of[[1,0],[0,1]]){gl.uniform3f(u.nudge,2*x/vw[2],2*y/vw[3],2e-5);gl.drawArrays(gl.TRIANGLES,0,G.her.solid*3)}gl.uniform3f(u.nudge,0,0,0)}}else{const z=E.z,L=G.her.clear;for(const p of L)p.key=p.mid[0]*z[0]+p.mid[1]*z[1]*(mirror?-1:1)+p.mid[2]*z[2];L.sort((a,b)=>a.key-b.key);for(const p of L){gl.uniform1f(u.kind,p.kind);gl.drawArrays(gl.TRIANGLES,p.first*3,p.nt*3)}}gl.enable(gl.CULL_FACE)};
+ const pieces=(mirror)=>{hers(mirror,false);gl.useProgram(piece.p);const u=piece.u;gl.uniformMatrix4fv(u.vp,false,mirror?E.vpm:E.vp);gl.uniformMatrix4fv(u.lm,false,LM);gl.uniform3fv(u.sun,SUN);gl.uniform3fv(u.eye,mirror?[E.eye[0],-E.eye[1],E.eye[2]]:E.eye);gl.uniform1f(u.time,time);gl.uniform1f(u.mirror,mirror?1:0);gl.uniform1f(u.edges,mirror?0:.16);gl.uniform1f(u.fill,E.fill);gl.uniform1i(u.sm,0);gl.uniform1fv(u.sink,sink);gl.uniform1fv(u.drawn,drawn);gl.uniform4fv(u.turn,TURN);gl.uniform1f(u.vtime,time);gl.uniform4f(u.lamp,DOORL[0],9,DOORL[1],DOORL[2]);gl.uniform3fv(u.slide,SLIDE);gl.uniform4fv(u.mv,MV);gl.uniform1f(u.mvy,MVY);gl.uniform2fv(u.growy,GROW);
+  gl.frontFace(mirror?gl.CW:gl.CCW);draw(firm);draw(made);draw(madeTube);draw(madeBall);shown(mirror)};
+ const clears=(mirror)=>{gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);hers(mirror,true);gl.useProgram(piece.p);draw(thin);gl.disable(gl.BLEND);gl.depthMask(true);gl.frontFace(gl.CCW)};
+ // the lines of light, on their sheets: as seen, and as the sea mirrors them
+ let lit_=false;for(let g=11;g<40;g++)if(drawn[g]>0)lit_=true;
+ {const w=view.width,h=view.height;if(G.lw!==w+'x'+h){G.lw=w+'x'+h;for(const[t,f,k]of[[G.lt,G.lf,1],[G.mt,G.mf,2]]){gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,Math.max(1,w/k|0),Math.max(1,h/k|0),0,gl.RGBA,gl.UNSIGNED_BYTE,null);for(const q of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,q,gl.LINEAR);for(const q of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,q,gl.CLAMP_TO_EDGE);gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0)}}
+  gl.disable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);gl.blendEquation(gl.MAX);gl.blendFunc(gl.ONE,gl.ONE);gl.useProgram(G.line.p);const u=G.line.u;gl.uniformMatrix4fv(u.proj,false,E.pr);gl.uniform1fv(u.drawn,drawn);gl.uniform1f(u.pulse,time/PIC.loop);gl.uniform1f(u.dim,1-hush);gl.bindVertexArray(G.lines.a);
+  for(const[f,k,m]of[[G.lf,1,E.vw],[G.mf,2,E.vwm]]){gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.viewport(0,0,Math.max(1,w/k|0),Math.max(1,h/k|0));gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);if(lit_&&(k===1||mirrors)){gl.uniformMatrix4fv(u.view,false,m);gl.uniform1f(u.px,E.f*h/k/2);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,G.lines.c)}}
+  gl.blendEquation(gl.FUNC_ADD);gl.disable(gl.BLEND);gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE)}
+ // what the sea mirrors, at half size
+ if(mirrors){const w=view.width>>(FILM?0:1),h=view.height>>(FILM?0:1);if(G.rw!==w||G.rh!==h){G.rw=w;G.rh=h;gl.bindTexture(gl.TEXTURE_2D,G.rt);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);gl.bindRenderbuffer(gl.RENDERBUFFER,G.rd);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,w,h);gl.bindFramebuffer(gl.FRAMEBUFFER,G.rf);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,G.rt,0);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,G.rd)}
+  gl.bindFramebuffer(gl.FRAMEBUFFER,G.rf);gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);pieces(true);clears(true)}
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,view.width,view.height);gl.clear(gl.DEPTH_BUFFER_BIT);
+ pieces(false);
+ gl.bindVertexArray(none);
+ gl.useProgram(sky.p);gl.uniform3fv(sky.u.sun,SUN);gl.uniform1f(sky.u.time,time);gl.uniform4f(sky.u.lens,E.a/E.f,1/E.f,0,0);gl.uniform2f(sky.u.shift,E.sx,E.sy);gl.uniformMatrix3fv(sky.u.cam,false,[...E.x,...E.y,...E.z]);gl.drawArrays(gl.TRIANGLES,0,3);
+ gl.useProgram(sea.p);gl.disable(gl.CULL_FACE);gl.uniformMatrix4fv(sea.u.vp,false,E.vp);gl.uniformMatrix4fv(sea.u.lm,false,LM);gl.uniform3fv(sea.u.sun,SUN);gl.uniform3fv(sea.u.eye,E.eye);gl.uniform1f(sea.u.time,time);gl.uniform1i(sea.u.sm,0);gl.uniform1i(sea.u.refl,1);gl.uniform2f(sea.u.res,view.width,view.height);gl.uniform3fv(sea.u.lands,LANDS);gl.uniform1f(sea.u.mirrors,mirrors?1:0);gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,G.mt);gl.uniform1i(sea.u.lrefl,4);gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,G.pt);gl.uniform1i(sea.u.graph,2);gl.uniform4fv(sea.u.grect,GRECT);gl.uniform4fv(sea.u.doorl,DOORL);gl.uniform3fv(sea.u.pulses,PULSES);gl.uniform1f(sea.u.gfade,0);gl.uniform1f(sea.u.gasp,GASP);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.enable(gl.CULL_FACE);
+ if(G.pt.ready&&GFADE>0){const h=HANDS[PIC.stop-1],o=h.flat,t=[o[2],0,-o[0]],u=G.pic.u,hw=picTall()?(upright.matches?PIC.tallWide:PIC.midWide):PIC.wide*clamp((W/Hh-.2)/1.58,.84,1),hh=hw/GASP,th=PIC.tilt*Math.PI/180,pvn=add(mul(o,-Math.cos(th)),[0,Math.sin(th),0]),base=add(add(add(h.land,mul(o,PIC.out)),mul(t,PIC.side)),[0,.3,0]);gl.useProgram(G.pic.p);gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,G.pt);gl.uniform1i(u.pic,2);gl.uniformMatrix4fv(u.vp,false,E.vp);gl.uniform3fv(u.pu,mul(t,hw));gl.uniform1f(u.stir,1-GFADE);gl.uniform1f(u.gasp,GASP);gl.uniform3fv(u.pulses,PULSES);gl.uniform3fv(u.eye,E.eye);gl.uniform3fv(u.sun,SUN);gl.uniform1f(u.time,time);gl.bindVertexArray(none);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);for(const m of[1,0]){const v=m?[pvn[0],-pvn[1],pvn[2]]:pvn,c=add(base,mul(v,hh));if(m)c[1]-=.5;gl.uniform3fv(u.pc,c);gl.uniform3fv(u.pv,mul(v,hh));gl.uniform1f(u.fade,GFADE*(m?.34:1));gl.uniform1f(u.lie,m?1.5:.1);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}gl.depthMask(true);gl.disable(gl.BLEND);gl.enable(gl.CULL_FACE)}
+ clears(false);
+ if(lit_){gl.useProgram(G.lay.p);gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,G.lt);gl.uniform1i(G.lay.u.sheet,3);gl.bindVertexArray(none);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.drawArrays(gl.TRIANGLES,0,3);gl.disable(gl.BLEND);gl.enable(gl.DEPTH_TEST)}gizmos()}
+
+// ---- The editor's own handles, at "Build Places" and "Edit Models": Move's arrows with cones, Rotate's three rings, Scale's arrows with
+// balls, and the picked thing's box. Shapes, proportions and colours are the place editor's (handleDrag.ts handleShapes, controller.ts,
+// gizmoColours.ts Standard): k is the eye's distance times 0.016, so they keep their size on the screen; a shaft is 0.36k across and runs
+// from 0.8k to 6.5k beyond the box, a cone 1.6k across ends at 9k, a ball 2.1k across sits at 7.3k, a ring's radius is the box's reach
+// times 1.05 (6k to 16k); X ff5252, Y 59e659, Z 4d8cff, the held one white, the selection 0d99ff, each with the near-black edge. One tool to
+// a house: it is picked, a handle is taken, the house moves, turns or grows with it and is let go, like somebody editing. All of it comes
+// round in the water's 8 seconds.
+const GZ_V=`layout(location=0)in vec3 p;layout(location=1)in vec3 n;uniform mat4 vp;uniform vec3 c0,c1,c2,at;uniform float grow;out vec3 N;void main(){N=normalize(c0*n.x/dot(c0,c0)+c1*n.y/dot(c1,c1)+c2*n.z/dot(c2,c2));gl_Position=vp*vec4(at+c0*p.x+c1*p.y+c2*p.z+N*grow,1.);}`,GZ_F=`in vec3 N;uniform vec4 col;out vec4 o;void main(){o=vec4(col.rgb*(.9+.1*clamp(N.y*.7+.5,0.,1.)),col.a);}`;
+const GZ_COL={x:[1,.322,.322],y:[.349,.902,.349],z:[.302,.549,1],held:[1,1,1],sel:[.051,.6,1],edge:[.03,.04,.06]},MV=new Float32Array(4),GROW=new Float32Array([-1,1]);let GZ=null,gzList=[],gzAlpha=0;
+function gzMesh(kind){const v=[],S=16,ring=i=>[Math.cos(i/S*2*Math.PI)*.5,Math.sin(i/S*2*Math.PI)*.5],tri=(...q)=>{for(const[p,n]of q)v.push(...p,...n)};
+ if(kind==='ball'){const R=10;const P=(a,b)=>{const t=a/R*Math.PI,f=b/S*2*Math.PI,q=[Math.cos(t),Math.sin(t)*Math.cos(f),Math.sin(t)*Math.sin(f)];return[q.map(x=>x*.5),q]};for(let a=0;a<R;a++)for(let b=0;b<S;b++){tri(P(a,b),P(a+1,b),P(a+1,b+1));tri(P(a,b),P(a+1,b+1),P(a,b+1))}}
+ else for(let i=0;i<S;i++){const[y0,z0]=ring(i),[y1,z1]=ring(i+1),n0=[0,y0*2,z0*2],n1=[0,y1*2,z1*2];
+  if(kind==='cone'){const s=[.37,0,0];tri([[-.5,y0,z0],add(n0,s)],[[-.5,y1,z1],add(n1,s)],[[.5,0,0],[1,0,0]]);tri([[-.5,0,0],[-1,0,0]],[[-.5,y1,z1],[-1,0,0]],[[-.5,y0,z0],[-1,0,0]])}
+  else{tri([[-.5,y0,z0],n0],[[-.5,y1,z1],n1],[[.5,y1,z1],n1]);tri([[-.5,y0,z0],n0],[[.5,y1,z1],n1],[[.5,y0,z0],n0]);tri([[-.5,0,0],[-1,0,0]],[[-.5,y1,z1],[-1,0,0]],[[-.5,y0,z0],[-1,0,0]]);tri([[.5,0,0],[1,0,0]],[[.5,y0,z0],[1,0,0]],[[.5,y1,z1],[1,0,0]])}}
+ const a=gl.createVertexArray();gl.bindVertexArray(a);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);for(const i of[0,1]){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3,gl.FLOAT,false,24,i*12)}gl.bindVertexArray(null);return{a,n:v.length/6}}
+const perp=d=>{const u=unit(cross(d,Math.abs(d[1])<.9?[0,1,0]:[1,0,0]));return[u,unit(cross(d,u))]};
+const gzAlong=(kind,from,to,wide,rgb,a=1)=>{const d=sub(to,from),[u,v]=perp(d);gzList.push({kind,c0:d,c1:mul(u,wide),c2:mul(v,wide),at:mul(add(from,to),.5),rgb,a})},gzBall=(at,wide,rgb,a=1)=>gzList.push({kind:'ball',c0:[wide,0,0],c1:[0,wide,0],c2:[0,0,wide],at,rgb,a});
+// one tool round a frame {c,axes,half}: what it is, which handle is held (axis, sign) if any, and how much of it shows
+// where a point of the world falls in the picture (-1 to 1 each way), or null behind the eye
+const seenAt=p=>{const m=E.vp,w=m[3]*p[0]+m[7]*p[1]+m[11]*p[2]+m[15];return w>.1?[(m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12])/w,(m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13])/w]:null};
+// the part of the picture the handles may use: all of it but a margin, and never the words' column
+function gzRoom(right){const tall=upright.matches,col=tall?0:2*(Math.max(.05*W,20)+Math.min(528,.38*W))/W+.04;return[right||tall?-.95:-1+col,right&&!tall?1-col:.95,-.9,.84]}
+function gzTool(tool,F,held,show,room){const dist=Math.hypot(...sub(E.eye,F.c)),ringOf=k=>Math.min(Math.max(Math.max(F.half[0],F.half[2])*1.12,k*6),k*16);let k=dist*.016;
+ // handles sized for the frame: where the editor's own size would leave the picture or lie under the words, they are made smaller until all of them are whole
+ if(room)for(let n=0;n<9;n++){const pts=[];F.axes.forEach((axis,a)=>{if(tool==='rotate'){const[u,v]=perp(axis),r=ringOf(k);for(let i=0;i<20;i++)pts.push(add(F.c,add(mul(u,Math.cos(i/20*2*Math.PI)*r),mul(v,Math.sin(i/20*2*Math.PI)*r))))}else for(const q of[1,-1])pts.push(add(F.c,mul(axis,q*(Math.min(F.half[a],k*12)+k*9.4))))});
+  if(pts.every(p=>{const q=seenAt(p);return q&&q[0]>room[0]&&q[0]<room[1]&&q[1]>room[2]&&q[1]<room[3]}))break;k*=.86}
+ const out=a=>Math.min(F.half[a],k*12),px=2*dist/(E.f*view.height)*(view.height/Hh),thick=(a,s)=>!held?1:held[0]===a&&held[1]===s?1.45:.6,colour=(a,s)=>held&&held[0]===a&&held[1]===s?GZ_COL.held:[GZ_COL.x,GZ_COL.y,GZ_COL.z][a];
+ // the picked thing's box, a line 1.75 pixels wide
+ const c=(i,j,l)=>add(add(add(F.c,mul(F.axes[0],i*F.half[0])),mul(F.axes[1],j*F.half[1])),mul(F.axes[2],l*F.half[2])),w=px*1.75;
+ for(const i of[-1,1])for(const j of[-1,1]){gzAlong('cylinder',c(-1,i,j),c(1,i,j),w,GZ_COL.sel,show);gzAlong('cylinder',c(i,-1,j),c(i,1,j),w,GZ_COL.sel,show);gzAlong('cylinder',c(i,j,-1),c(i,j,1),w,GZ_COL.sel,show)}
+ F.axes.forEach((axis,a)=>{
+  if(tool==='rotate'){const r=ringOf(k),[u,v]=perp(axis),T=thick(a,0),n=56,P=i=>add(F.c,add(mul(u,Math.cos(i/n*2*Math.PI)*r),mul(v,Math.sin(i/n*2*Math.PI)*r)));for(let i=0;i<n;i++)gzAlong('cylinder',P(i),P(i+1),k*.36*T,held&&held[0]===a?GZ_COL.held:[GZ_COL.x,GZ_COL.y,GZ_COL.z][a],show);return}
+  for(const s of[1,-1]){const dir=mul(axis,s),at=d=>add(F.c,mul(dir,d)),T=thick(a,s),col=colour(a,s);gzAlong('cylinder',at(out(a)+k*.8),at(out(a)+k*6.5),k*.36*T,col,show);
+   if(tool==='move')gzAlong('cone',at(out(a)+k*6.5),at(out(a)+k*9),k*1.6*T,col,show);else gzBall(at(out(a)+k*7.3),k*2.1*(T>1?1.3:T<1?.8:1),col,show)}})}
+// what is being edited now: sets how the houses (and the lamp) stand, and lists the handles to draw
+let fullAt={};function edits(s,t){gzList=[];MV[0]=-1;GROW[0]=-1;GROW[1]=1;if(document.body.classList.contains('reeling')){TURN[3]=0;return}const pics=got.pics,act=(u)=>({show:Math.min(smooth(u/.1),1-smooth((u-.9)/.1)),held:u>.2&&u<.86,go:smooth((u-.24)/.26)*(1-smooth((u-.6)/.24))});
+ const near5=1-smooth((Math.abs(s-5)-.15)/.3),near6=1-smooth((Math.abs(s-6)-.15)/.3);
+ // the round of 8 seconds. In the street it begins when the first house that is edited has come up (the third on the left: it and the
+ // next stand whole in the picture with all their handles, at every size, and clear of the words); Move, then Rotate, then Scale
+ const round=(g,rise)=>{if(drawn[g]<1){delete fullAt[g];return(5.6+drawn[g]*rise)%8}if(!(g in fullAt))fullAt[g]=t;return(((t-fullAt[g]+5.6+rise)%8)+8)%8};
+ if(drawn[5]<=0)delete fullAt.street;
+ if(near5>0&&drawn[5]>0&&pics.street){const H=pics.street.houses;if(!('street' in fullAt)&&(sink[H[5].group]<12||drawn[5]>=1))fullAt.street=drawn[5]>=1?t-2.4:t;const ph=('street' in fullAt)?(((5.6+t-fullAt.street)%8)+8)%8:5.6,seg=ph>=5.3333?0:ph<2.6667?1:2,A=act((ph-[5.3333,0,2.6667][seg])/2.6667),h=H[[5,7,5][seg]],f=h.frame,up=sink[h.group],F={c:[f.c[0],f.c[1]-up,f.c[2]],axes:[f.x,[0,1,0],f.z],half:f.half.slice()},tool=['move','rotate','scale'][seg],show=A.show*near5*(1-smooth((up-10)/14));
+  if(tool==='move'){const d=mul(f.x,2.6*A.go);MV[0]=h.group;MV[1]=d[0];MV[2]=d[2];F.c=add(F.c,d)}
+  else if(tool==='rotate'){TURN[0]=h.group;TURN[1]=f.c[0];TURN[2]=f.c[2];TURN[3]=drawn[5]<1?TURN[3]:.11*A.go;const c=Math.cos(-TURN[3]),q=Math.sin(-TURN[3]),r=v=>[v[0]*c+v[2]*q,0,-v[0]*q+v[2]*c];F.axes=[r(f.x),[0,1,0],r(f.z)]}
+  else{GROW[0]=h.group;GROW[1]=1+.07*A.go;F.half[1]*=GROW[1];F.c[1]*=GROW[1]}
+  if(show>0)gzTool(tool,F,A.held?(tool==='move'?[0,1]:tool==='rotate'?[1,0]:[1,1]):null,show,gzRoom(true))}
+ if(near6>0&&drawn[6]>.12&&pics.lamp){const ph=(round(6,2.6)+2)%8,L=pics.lamp,A=act(clamp((ph-1)/5.5,0,1)),d=mul(L.x,5*A.go),F={c:add(L.c,d),axes:[L.x,[0,1,0],L.z],half:L.half};MV[0]=16;MV[1]=d[0];MV[2]=d[2];
+  // the grid as the editor draws it: thin lines of light over the scene, a fine one every 5 studs, every fifth stronger, the two
+  // middle ones in X's red and Z's blue; no glow. (The editor's own strengths are 0.17 and 0.62 over its grey; on this bright water they are 0.4 and 0.9.) It is laid over the water and behind the lamp.
+  const G5=25,y=.32,px=2*Math.hypot(...sub(E.eye,L.c))/(E.f*Hh),at=(u,v)=>[L.c[0]+L.x[0]*u+L.z[0]*v,y,L.c[2]+L.x[2]*u+L.z[2]*v],show=near6*smooth((drawn[6]-.12)/.3);
+  for(let i=-G5;i<=G5;i+=5){const a=i===0?1:i%25===0?.8:.56;gzList.push({grid:1,...gzLine(at(i,-G5),at(i,G5),px*(i?1.3:1.8)),rgb:i?[1,1,1]:GZ_COL.z,a:a*show});gzList.push({grid:1,...gzLine(at(-G5,i),at(G5,i),px*(i?1.3:1.8)),rgb:i?[1,1,1]:GZ_COL.x,a:a*show})}
+  gzTool('move',F,A.held?[0,1]:null,near6*smooth((drawn[6]-.12)/.3),gzRoom(false))}}
+const gzLine=(from,to,wide)=>{const d=sub(to,from),[u,v]=perp(d);return{kind:'cylinder',c0:d,c1:mul(u,wide),c2:mul(v,wide),at:mul(add(from,to),.5)}};
+function gizmos(){if(!gzList.length)return;GZ=GZ||{p:G.gz,cylinder:gzMesh('cylinder'),cone:gzMesh('cone'),ball:gzMesh('ball')};const P=GZ.p,u=P.u,px=2/(E.f*view.height);
+ gl.useProgram(P.p);gl.uniformMatrix4fv(u.vp,false,E.vp);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+ // the grid first, against the scene's own depth, so that what stands on it hides it
+ gl.enable(gl.DEPTH_TEST);gl.depthMask(false);gl.uniform1f(u.grow,0);for(const g of gzList)if(g.grid){const M=GZ[g.kind];gl.bindVertexArray(M.a);gl.uniform3fv(u.c0,g.c0);gl.uniform3fv(u.c1,g.c1);gl.uniform3fv(u.c2,g.c2);gl.uniform3fv(u.at,g.at);gl.uniform4f(u.col,...g.rgb,g.a);gl.drawArrays(gl.TRIANGLES,0,M.n)}gl.depthMask(true);gl.clear(gl.DEPTH_BUFFER_BIT);
+ // the dark edge first, each shape grown by three quarters of a pixel and laid under all of them; then the shapes themselves
+ for(const edge of[true,false]){gl.depthMask(!edge);if(edge)gl.disable(gl.DEPTH_TEST);else gl.enable(gl.DEPTH_TEST);for(const g of gzList){if(g.grid)continue;const M=GZ[g.kind],d=Math.hypot(...sub(E.eye,g.at));gl.bindVertexArray(M.a);gl.uniform3fv(u.c0,g.c0);gl.uniform3fv(u.c1,g.c1);gl.uniform3fv(u.c2,g.c2);gl.uniform3fv(u.at,g.at);gl.uniform1f(u.grow,edge?px*d*.75*(view.height/Hh):0);gl.uniform4f(u.col,...(edge?GZ_COL.edge:g.rgb),g.a*(edge?.8:1));gl.drawArrays(gl.TRIANGLES,0,M.n)}}
+ gl.depthMask(true);gl.disable(gl.BLEND);gl.enable(gl.CULL_FACE);gl.bindVertexArray(null)}
+
+// ---- "Everywhere": the devices are alive. They come up one after another, left to right; then, every 8 seconds, each in turn dips, hops
+// a little out of the water and lands, the sea ringing where it does (its mirror image goes with it, being drawn from the same pieces).
+// The pen draws the temple on the tablet in light, line after line, lifts, and begins again; the laptop's view turns (twelve real pictures
+// of the editor, each melting into the next); the phone keeps its graph. All of it comes round in the water's 8 seconds.
+const DEV_WHEN={35:.06,36:.3,37:.54},DEV_HOP=[6.2,6.8,7.4],CELL=new Float32Array([1,1,0,0]);let MVY=0;
+const hopAt=u=>u<=0||u>=1?0:u<.18?-.7*smooth(u/.18):u<.55?-.7+4.1*Math.sin((u-.18)/.37*Math.PI/2):u<.84?3.4-4*((u-.55)/.29)**2:-.6*(1-smooth((u-.84)/.16));
+function penAt(q){const P=got.pics.pen.path;let i=1;while(i<P.length-1&&P[i][0]<q)i++;const a=P[i-1],b=P[i],f=clamp((q-a[0])/Math.max(1e-5,b[0]-a[0]),0,1),p=[lerp(a[1],b[1],f),lerp(a[2],b[2],f),lerp(a[3],b[3],f)],gap=Math.hypot(b[1]-a[1],b[2]-a[2],b[3]-a[3])>1&&(b[0]-a[0])<.02?Math.sin(Math.PI*f)*1.1:0;return add(p,mul(got.pics.pen.up,gap))}
+function devices(s,t){MVY=0;const near=1-smooth((Math.abs(s-8)-.2)/.3),d8=drawn[8],ph=(t%8+8)%8,pen=got.pics.pen,alive=near>0&&d8>=1;
+ for(let i=0;i<3;i++){const g=35+i,u=alive?((ph-DEV_HOP[i]+8)%8)/.8:0,hop=hopAt(u);drawn[g]=d8;sink[g]=sink[18]-hop;
+  if(near>0){const d=got.pics.devices[i],v=(ph-(DEV_HOP[i]+.66)+8)%8;LANDS[27+i*3]=d.foot[0];LANDS[28+i*3]=d.foot[1];LANDS[29+i*3]=alive&&v<2.6?.5*Math.exp(-v*1.5)*near:0}}
+ // the pen and its drawing: group 38
+ sink[38]=d8<.5?60:sink[36];const q=!alive?0:ph<.9?0:ph<5.3?smooth((ph-.9)/4.4)*.5+(ph-.9)/4.4*.5:ph<5.9?1:Math.max(0,1-(ph-5.9)/.25);drawn[38]=q;
+ if(near>0&&pen){const lift=!alive?2.5:ph<.9?2.5*(1-smooth((ph-.5)/.4)):ph<5.3?0:2.5*smooth((ph-5.3)/.5),p=ph>=5.3||!alive?mix3(penAt(1),penAt(0),alive?smooth((ph-5.6)/2.2):1):penAt(ph<.9?0:q),d=sub(add(p,mul(pen.up,lift)),pen.tip);MV[0]=38;MV[1]=d[0];MV[2]=d[2];MVY=d[1]}
+ const f=ph/8*12;CELL[2]=Math.floor(f)%12;CELL[3]=smooth(f%1)}
+
+// ---- The idle reel. After half a minute with no movement, scroll, key or touch (and no control in focus), the words, buttons and dots fade
+// back and the eye goes slowly through a round of long shots of her and of the made things, each melting into the next: one slow move in
+// one direction a shot. The first touch, move, scroll or key only wakes the page: everything is back where it was in half a second, the
+// words first, and that touch presses nothing. Not with less motion asked for, not while the page is hidden, behind, written in, or on a
+// low battery; after two rounds it comes to rest on her, still. Nothing of it passes through her, and no shot cuts her face with its frame:
+// either her whole face is in it, or none of it. (?reel=5 starts it after 5 seconds, for a look; ?noreel never.)
+const REEL_AFTER=ARG.has('reel')?+ARG.get('reel')*1000:30000,REEL_ROUNDS=2,MELT=1.4;let reel=null,lastInput=performance.now(),battery=null,swallow=0;
+if(navigator.getBattery)navigator.getBattery().then(b=>{battery=b}).catch(()=>{});
+const ringAt=(deg,r,y)=>[AXIS[0]+Math.sin(deg*Math.PI/180)*r,y,AXIS[1]+Math.cos(deg*Math.PI/180)*r];
+// the reel's own views of the silk and the lamp: as those steps stood when the reel was approved, whatever the steps' cameras do since
+const wayOf=v=>{const back=upright.matches?1.3:clamp(1.74/((view.clientWidth||innerWidth)/(view.clientHeight||innerHeight)),1,1.7),e=add(v.at,mul(sub(v.eye,v.at),v.back||back*1.1));e[1]=Math.max(e[1],6);return{...v,eye:e}},REEL_VIEW={2:()=>wayOf(hv(2,{far:86,side:48,up:32,ao:4,ay:31,fov:42,x:.24,back:1})),6:()=>wayOf(hv(6,{far:122,side:38.4,up:27,ay:32,x:.36}))};
+function reelShots(){const H=HANDS[3],P=H.palm,rad=Math.hypot(P[0]-AXIS[0],P[2]-AXIS[1]),out=[(P[0]-AXIS[0])/rad,0,(P[2]-AXIS[1])/rad],thP=Math.atan2(P[0]-AXIS[0],P[2]-AXIS[1])*180/Math.PI;
+ const drift=(i,near,turnBy,lift)=>{const V=REEL_VIEW[i](),d=sub(V.eye,V.at),c=Math.cos(turnBy),s=Math.sin(turnBy),e=add(V.at,mul(d,near));return{s:i,secs:9,a:{eye:e,at:V.at,fov:V.fov},b:{eye:add(V.at,add(mul([d[0]*c+d[2]*s,d[1],-d[0]*s+d[2]*c],near),[0,lift,0])),at:V.at,fov:V.fov}}};
+ return[
+  {s:0,secs:11,a:{eye:ringAt(-28,250,76),at:[0,58,0],fov:40},b:{eye:ringAt(16,250,82),at:[0,58,0],fov:40}},
+  {s:0,secs:9,a:{eye:ringAt(thP+34,rad+95,P[1]+4),at:P,fov:30},b:{eye:ringAt(thP+20,rad+95,P[1]-22),at:mix3(P,H.land,.3),fov:30}},
+  {s:0,secs:8,a:{eye:[-12,93,60],at:[-.5,90.4,8],fov:30},b:{eye:[11,93,60],at:[-.5,90.4,8],fov:30}},
+  drift(2,.94,.16,4),
+  {s:0,secs:9,a:{eye:ringAt(150,122,74),at:[0,64,-8],fov:34},b:{eye:ringAt(186,122,70),at:[0,64,-8],fov:34}},
+  {s:5,secs:10,a:{eye:[13,30,-340],at:[-3,26,-180],fov:50},b:{eye:[-11,37,-320],at:[-3,26,-180],fov:50}},
+  {s:0,secs:9,a:{eye:ringAt(250,126,20),at:[0,14,0],fov:36},b:{eye:ringAt(286,126,25),at:[0,14,0],fov:36}},
+  drift(6,.9,-.14,3),
+  {s:0,secs:8,a:{eye:ringAt(326,84,30),at:[0,27,4],fov:30},b:{eye:ringAt(350,84,34),at:[0,27,4],fov:30}},
+  {s:0,secs:10,a:{eye:[2.1,74,58],at:[2.1,61.4,32.4],fov:30},b:{eye:[2.1,86.5,48.5],at:[2.1,61.4,32.4],fov:27}}]}
+const REST={eye:ringAt(0,250,80),at:[0,58,0],fov:40,x:0,y:0};
+const meltEl=document.createElement('canvas');meltEl.id='melt';meltEl.setAttribute('aria-hidden','true');view.after(meltEl);
+// the picture as it is now is laid over the view and let go slowly, so that one shot melts into the next
+function melt(secs){try{meltEl.width=view.width;meltEl.height=view.height;meltEl.getContext('2d').drawImage(view,0,0)}catch{return}meltEl.style.transition='none';meltEl.style.opacity='1';meltEl.getBoundingClientRect();meltEl.style.transition=`opacity ${secs}s ease-in-out`;meltEl.style.opacity='0'}
+function reelMay(now){return live&&!lagging&&(fine>=1||perf.lags===1&&fine>=.7)&&mirrors&&!calm.matches&&!document.hidden&&!turn&&fixed===null&&!ARG.has('noreel')&&!document.body.classList.contains('writing')&&(!document.activeElement||document.activeElement===document.body)&&!(battery&&!battery.charging&&battery.level<.3)&&now-lastInput>REEL_AFTER}
+function reelStart(now){fine=1;/* one hitch, as in loading, is forgiven; a second ends the reel */document.body.classList.toggle('atfirst',sNow<.5);reel={t0:now,shots:reelShots(),at:-1,home:sNow,was:[...drawn],total:0,last:null,change:MELT,secs:now/1000};reel.total=reel.shots.reduce((a,q)=>a+q.secs,0);document.body.classList.add('reeling');addEventListener('wheel',reelBlock,{capture:true,passive:false});addEventListener('touchstart',reelBlock,{capture:true,passive:false})}
+// the picture last shown is drawn once more and kept over the view, to melt into what comes
+function reelSnap(R,secs,melting){if(R.last){for(let g=1;g<=8;g++)drawn[g]=g===R.last.s?1:0;draw(R.last.s,secs,true,R.last.v)}else draw(R.home,secs,false);melt(melting)}
+function reelEnd(){if(!reel)return;const R=reel;reel=null;reelSnap(R,R.secs,.5);for(let g=0;g<40;g++)drawn[g]=R.was[g]||0;sNow=R.home;document.body.classList.remove('reeling','atfirst');removeEventListener('wheel',reelBlock,{capture:true});removeEventListener('touchstart',reelBlock,{capture:true});swallow=performance.now()+450;lastDraw=0;wake()}
+const reelBlock=e=>{if(reel){e.preventDefault();e.stopPropagation()}};
+// one picture of the reel: which shot, how far along, and what stands in the water for it
+function reelView(now){const R=reel,all=(now-R.t0)/1000,round=Math.floor(all/R.total);if(round>=REEL_ROUNDS){if(R.at!==-2){R.at=-2;R.change=MELT*1.5}return{s:0,v:REST}}
+ let u=all-round*R.total,i=0;while(u>R.shots[i].secs){u-=R.shots[i].secs;i++}const q=R.shots[i],f=u/q.secs,e=lerp(f,smooth(f),.35);if(R.at!==i){if(R.at!==-1)R.change=MELT;R.at=i}
+ return{s:q.s,v:{eye:mix3(q.a.eye,q.b.eye,e),at:mix3(q.a.at,q.b.at,e),fov:lerp(q.a.fov,q.b.fov,e),x:0,y:0}}}
+for(const n of['pointermove','pointerdown','keydown','scroll','wheel','touchstart','focusin'])addEventListener(n,e=>{lastInput=performance.now();if(reel){if(n==='pointerdown'||n==='keydown'){e.preventDefault();e.stopPropagation()}reelEnd()}},{capture:true,passive:n!=='pointerdown'&&n!=='keydown'});
+addEventListener('click',e=>{if(performance.now()<swallow){e.preventDefault();e.stopPropagation()}},true);
+document.addEventListener('visibilitychange',()=>{lastInput=performance.now();reelEnd()});
+window.__reel=(i,f)=>{if(!live)return'not live';const q=reelShots()[i],e=lerp(f,smooth(f),.35);turn=null;hush=0;fixed=3+f*q.secs;for(let g=1;g<=8;g++)drawn[g]=g===q.s?1:0;document.body.classList.add('reeling','atfirst');draw(q.s,0,false,{eye:mix3(q.a.eye,q.b.eye,e),at:mix3(q.a.at,q.b.at,e),fov:lerp(q.a.fov,q.b.fov,e),x:0,y:0});return reelShots().length};
+// how near the eye ever comes to her, over all the shots (for the check that nothing passes through her)
+window.__reelClear=()=>{const P=sets.her.pos,out=[];for(const q of reelShots()){let best=1e9;for(let k=0;k<=24;k++){const e=mix3(q.a.eye,q.b.eye,k/24);for(let i=0;i<P.length;i+=3*7){const d=Math.hypot(P[i]-e[0],P[i+1]-e[1],P[i+2]-e[2]);if(d<best)best=d}}out.push(+best.toFixed(1))}return out};
+
+// ---- the frame. Nothing is drawn when the page is hidden; at rest only the slow water, a few times a second.
+let live=false,sNow=0,asked=false,lastT=0,lastDraw=0,sortedAt=[9,9,9],fine=1,slow=0,quick=0,fixed=null;const perf={n:0,sum:0,max:0,first:0,list:[],work:0,worst:0,gpu:[],lags:0};
+function wake(){if(live&&!asked&&!document.hidden){asked=true;requestAnimationFrame(frame)}}
+const FILM=ARG.has('filming'); // the page as the machine that makes the film: every pixel, a full-size mirror, nothing else on the screen
+if(FILM)document.documentElement.classList.add('film');
+function size(){W=view.clientWidth;Hh=view.clientHeight;const full=FILM?devicePixelRatio||1:Math.min(devicePixelRatio||1,2,Math.sqrt(2.6e6/Math.max(1,W*Hh))),w=Math.max(1,Math.round(view.clientWidth*full*fine)),h=Math.max(1,Math.round(view.clientHeight*full*fine));if(view.width!==w||view.height!==h){view.width=w;view.height=h}}
+// The words follow the page's scrolling alone, so they come in whatever the picture does.
+// While the picture is drawn they come in with the view, so that they never stand over her before it has turned.
+function words(){const s=live&&!lagging&&!document.hidden?sNow:where();stops.forEach((el,i)=>{const d=Math.abs(s-i),w=el.querySelector('.words');w.style.opacity=!live||d<(i===N-1?.03:.12)?'':String(i===N-1?clamp(1.3-d*10,0,1):clamp(1.25-d*2.1,0,1))});if(!live||lagging){veil(s);badge(s)}}
+// the dark behind the words goes with the picture: with the view while it is drawn, else with the page
+function veil(s){let l=0,r=0;stops.forEach((el,i)=>{const w=smooth(clamp(1.5-3*Math.abs(s-i),0,1));if(el.classList.contains('r'))r=Math.max(r,w);else l=Math.max(l,w);});for(const[el,w]of[[veils[0],l],[veils[1],r]]){el.style.transform=`scale(${(.25+.75*w).toFixed(3)})`;el.style.opacity=w.toFixed(3)}duskEl.style.opacity=smooth((s-(N-1.3))/.3).toFixed(3)}
+const duskEl=document.getElementById('dusk');
+const veils=document.querySelectorAll('.veil');
+// The mark: on the first page it is large, logo and name together; on leaving it glides and shrinks into the badge at the top left,
+// and back on return. With less motion asked for, or with still pictures, the badge simply fades in.
+const badgeEl=document.querySelector('.name'),h0=document.getElementById('h0');let rects=null;
+const INK=new Set([1,2,3,4,6,7,8]); // the stops where the badge lies on bright sky or pale sea, and is drawn in its dark form
+const INKSEEN={};addEventListener('resize',()=>{for(const k in INKSEEN)delete INKSEEN[k]});
+const inkAt=i=>i in INKSEEN?INKSEEN[i]:INK.has(i);
+// Once on coming to rest at a stop, the picture under the badge is looked at (a few pixels read back from the drawing just made): mostly
+// bright there, the dark form; else the light one. Until then, and with still pictures or the film, the list above holds.
+function probe(){const i=Math.round(sNow);if(i<1||i in INKSEEN||Math.abs(sNow-i)>.002||!gl||ARG.has('noprobe'))return;const r=badgeEl.getBoundingClientRect(),k=view.width/Math.max(1,view.clientWidth),w=Math.max(1,Math.round(r.width*k)),h=Math.max(1,Math.round(r.height*k)),px=new Uint8Array(w*h*4);if(r.width<4)return;
+ gl.readPixels(Math.round(r.left*k),view.height-Math.round(r.bottom*k),w,h,gl.RGBA,gl.UNSIGNED_BYTE,px);let L=0;for(let q=0;q<px.length;q+=4)if(.2126*(px[q]/255)**2.2+.7152*(px[q+1]/255)**2.2+.0722*(px[q+2]/255)**2.2>.3)L++;INKSEEN[i]=L/(w*h)>.5;badge(sNow)}
+function badge(s){badgeEl.classList.toggle('ink',inkAt(Math.round(s)));document.body.classList.toggle('inky',inkAt(Math.round(s)));const t=smooth(clamp(s,0,1)),cs=getComputedStyle(h0);badgeEl.style.setProperty('font-size',cs.fontSize,'important');badgeEl.style.fontWeight=cs.fontWeight;const ks=20/parseFloat(cs.fontSize);
+ if(!live||lagging||calm.matches||document.body.classList.contains('writing')){h0.style.opacity='';badgeEl.style.transform=`scale(${ks.toFixed(4)})`;badgeEl.style.opacity=clamp((s-.45)*5,0,1).toFixed(2);return}
+ if(!rects){const was=badgeEl.style.transform;badgeEl.style.transform='';const o=badgeEl.getBoundingClientRect(),h=h0.getBoundingClientRect();badgeEl.style.transform=was;rects={x:h.left-o.left,y:h.top+scrollY-o.top}}
+ h0.style.opacity='0';badgeEl.style.opacity='1';badgeEl.style.transform=`translate(${(rects.x*(1-t)).toFixed(1)}px,${(rects.y*(1-t)).toFixed(1)}px) scale(${(1-t+ks*t).toFixed(4)})`}
+// One picture at a time: a new one is never handed to the graphics card while the last is not done (a fence, asked and never waited on),
+// and at most about sixty a second by the clock, whatever the screen's own rate. If one takes far too long, the view jumps to the stop
+// and its still picture is shown until the card has caught up.
+const STALL=+ARG.get('stall')||0,RATE=ARG.has('uncapped')?0:15.5,GATE=!ARG.has('uncapped');
+let fence=null,sent=0,lagging=0,goodSince=0,watch=null,judged=null,onLag=null;
+function lag(t){if(watch)return;if(reel)reelEnd();if(!lagging){perf.lags++;document.body.classList.remove('live');stills();if(onLag)onLag()}lagging=t;goodSince=0;sNow=where();fine=Math.min(fine,.7);mirrors=false}
+function frame(t){asked=false;if(!live||document.hidden||fixed!==null)return;const now=performance.now();
+ if(fence){const st=gl.clientWaitSync(fence,0,0);if(st===gl.TIMEOUT_EXPIRED){if(now-sent>150)lag(now);wake();return}
+  gl.deleteSync(fence);fence=null;const took=now-sent;perf.gpu.push(took);if(took>150)lag(now);else if(lagging){goodSince=goodSince||now;if(now-goodSince>900&&now-lagging>1500){lagging=0;mirrors=true;document.body.classList.add('live')}}}
+ if(t-lastT<RATE){wake();return}
+ const dt=Math.min(.1,(t-lastT)/1000)||.016,gap=t-lastT;lastT=t;if(watch)watch(gap);
+ const goal=where();
+ if(turn){const v=turnView(now),T=turn,al=v.u<.5?1-smooth(v.u/.16):smooth((v.u-.8)/.2),at_=T.jumped?T.to:Math.round(T.was);if(!T.jumped&&v.u>.17){jump(T.to);T.jumped=true;mark()}
+  hush=Math.max(hush,smooth(v.u/.16));lastT=t;draw(T.jumped?T.to:T.was,t/1000,true,v);lastDraw=t;stops.forEach((el,k)=>{el.querySelector('.words').style.opacity=k===at_?al.toFixed(3):'0'});veil(at_+(1-al)*.5);badge(lerp(Math.min(1,T.was),Math.min(1,T.to),v.e));
+  if(v.u>=1){sNow=T.to;turn=null;for(let g=1;g<=8;g++)drawn[g]=0}if(GATE){fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();sent=performance.now()}wake();return}
+ if(reel||reelMay(now)&&Math.abs(goal-sNow)<.0006){if(!reel)reelStart(now);if(t-lastDraw<30){wake();return}const R=reel,r=reelView(now);R.secs=t/1000;if(R.change){reelSnap(R,t/1000,R.change);R.change=0}for(let g=1;g<=8;g++)drawn[g]=g===r.s?1:0;lastT=t;draw(r.s,t/1000,true,r.v);R.last=r;lastDraw=t;if(GATE){fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();sent=performance.now()}wake();return}
+ if(Math.abs(goal-sNow)>1.3&&!lagging){startTurn(Math.round(goal));wake();return}
+ const moving=Math.abs(goal-sNow)>.0006;
+ if(busyLast&&gap>150&&gap<3000)lag(now);
+ if(moving&&!lagging){if(sNow>=N-2&&goal>sNow)sNow=Math.min(goal,sNow+dt/HANDS_SECS);else if(sNow>N-2&&goal<sNow)sNow=Math.max(goal,N-2-.0001,sNow-dt/HANDS_BACK);else sNow+=(goal-sNow)*(1-Math.exp(-dt*3.4))}else sNow=goal;
+ if(hush>0)hush=Math.max(0,hush-dt/.5);
+ let busy=moving&&!lagging||hush>0||!!watch;// one piece at a time: on leaving a step its piece goes quickly and softly, and the next begins only when it has gone
+ let others=0;for(let g=1;g<=8;g++)if(Math.abs(sNow-g)>=.4)others=Math.max(others,drawn[g]);
+ for(let g=1;g<=8;g++){const d=Math.abs(sNow-g),near=d<.4,was=drawn[g];drawn[g]=near?(lagging?1:was===0&&others>.001?0:Math.min(1,was+dt/(g===5?10:g===2?3.6:2.6))):Math.max(0,was-dt/.3);if(drawn[g]<.004&&!near)drawn[g]=0;if(drawn[g]!==was)busy=true}
+ busyLast=busy;
+ // where something is being edited or the devices are alive, every picture is drawn
+ if([5,6,8].some(g=>Math.abs(sNow-g)<.4))busy=true;
+ if(!busy&&t-lastDraw<(lagging?250:90)){wake();return}
+ // behind: fewer pixels first, then no mirror in the sea
+ if(busy&&gap<200){perf.n++;perf.sum+=gap;perf.max=Math.max(perf.max,gap);perf.list.push(gap);if(gap>21)slow++;else quick++;if(slow+quick>=24){if(slow>11){if(fine>.56)fine*=.8;else mirrors=false}else if(slow<2&&fine<1&&quick>22&&!lagging)fine=Math.min(1,fine/.9);slow=quick=0;if(judged)judged()}}
+ const t0=performance.now();draw(sNow,t/1000,busy);lastDraw=t;if(!moving&&!turn)probe();if(STALL&&sNow>3.1&&sNow<4.9)while(performance.now()-t0<STALL); // ?stall=300 plays a card that cannot keep up, between stops 3 and 5
+if(busy){const w=performance.now()-t0;perf.work+=w;perf.worst=Math.max(perf.worst,w)}
+ if(GATE){fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();sent=performance.now()}wake()}
+let busyLast=false;
+function draw(s,secs,busy,view){sAt=s;size();time=fixed??secs;camera(view||viewAt(s));for(let g=1;g<=8;g++)sink[10+g]=DEEP[g]*smooth((Math.abs(s-g)-.22)/.5),drawn[10+g]=drawn[g];
+ // Build a place: the street rises out of the sea from the nearest house to the furthest, like a wave running away, the sea ringing where
+ // each comes up; the paving comes up between them last; one house turns a few degrees into place
+ {const p=drawn[5],away=smooth((Math.abs(s-5)-.3)/.3),ST=got.pics.street,best=[];const RISE=[2,3,4,5,6,0,7,1,8,9];ST.houses.forEach((h,j)=>{const x=clamp((p-RISE[j]*.07)/.26,0,1),up=1-Math.exp(-5*x)*Math.cos(7*x)*(1-x*x*x);sink[h.group]=away>0?(h.tall+4)*Math.max(1-up,away):(h.tall+4)*(1-up);drawn[h.group]=p;best.push([Math.sin(Math.PI*x)*(1-away),h]);if(h.turns){TURN[0]=h.group;TURN[1]=h.at[0];TURN[2]=h.at[1];TURN[3]=.14*(1-smooth((p-.06)/.17))}});
+  best.sort((a,b)=>b[0]-a[0]);for(let k=0;k<3;k++){LANDS[27+k*3]=best[k][1].at[0];LANDS[28+k*3]=best[k][1].at[1];LANDS[29+k*3]=.55*best[k][0]}
+  sink[ST.pave]=away>=1?40:8*away;drawn[ST.pave]=clamp((p-.58)/.4,0,1);
+  // the Script stop: the light runs along the real wires; when it reaches Play Tween the temple's door slides (1.4 s, sine, in and out),
+  // waits, and slides shut; the room's warm light falls on the water
+  {const S=got.pics.script,dt=(time%S.loop+S.loop)%S.loop,ez=x=>(1-Math.cos(Math.PI*clamp(x,0,1)))/2,kk=ez((dt-S.opens[0])/(S.opens[1]-S.opens[0]))-ez((dt-S.shuts[0])/(S.shuts[1]-S.shuts[0])),h=HANDS[6],o7=h.flat,t7=[o7[2],0,-o7[0]],D=PIC.door;
+   SLIDE[0]=t7[0]*DOOR.by*D.k*kk;SLIDE[1]=t7[2]*DOOR.by*D.k*kk;drawn[19]=drawn[7]>.3?kk:0;if(upright.matches)sink[17]=90;sink[19]=sink[17];sink[23]=sink[17]; // upright there is no room for the doorway beside the cards
+   drawn[23]=drawn[7];
+   const dp=add(add(h.land,mul(o7,D.out+16)),mul(t7,D.side));DOORL[0]=dp[0];DOORL[1]=dp[2];DOORL[2]=kk*(1-smooth((Math.abs(s-7)-.2)/.4));
+   GFADE=1-smooth((Math.abs(s-7)-.12)/.5);const tall=picTall(),pt=G&&G.pt;if(pt&&pt.ready){if(pt.tall!==tall)sheet(pt);GASP=pt.L.W/pt.L.H;
+    S.pulses.forEach((q,i)=>{const P=q.on[tall?'tall':'wide'],x=(dt-q.t0)/(q.t1-q.t0),at=x>=0&&x<=1?P[Math.min(P.length-1,Math.round(x*(P.length-1)))]:null;PULSES[i*3]=at?at[0]:-9;PULSES[i*3+1]=at?1-at[1]:-9;PULSES[i*3+2]=at?1:0})}}
+}
+ if(hush>0){for(let g=11;g<40;g++)sink[g]+=95*hush;GFADE*=1-hush;DOORL[2]*=1-hush}
+ edits(s,time);devices(s,time);
+ const z=E.z;if(!busy||Math.hypot(z[0]-sortedAt[0],z[1]-sortedAt[1],z[2]-sortedAt[2])>.2){sortThin();sortedAt=z}
+ paint();if(!view){veil(s);words();badge(s)}}
+function begin(){try{sets={goddess:new Float32Array(0),arms:new Float32Array(0),works:read(got.works,10),her:readMesh(got.goddess)};G=setup();GZ={p:G.gz,cylinder:gzMesh('cylinder'),cone:gzMesh('cone'),ball:gzMesh('ball')};size();sNow=where();gzList=[];draw(sNow,0,false);{gzAlong('cone',[0,-900,0],[0,-899,0],.1,[0,0,0],0);gizmos();gzList=[]}const e=gl.getError();if(e)throw Error('gl '+e)}catch(e){console.error(e);window.__failed=String(e);stills();return}
+ live=true;perf.first=performance.now();document.body.classList.add('live');words();wake()}
+addEventListener('resize',()=>{rects=null;lay();words();wake()});upright.addEventListener('change',lay);document.addEventListener('visibilitychange',()=>{busyLast=false;wake()});
+view.addEventListener('webglcontextlost',e=>{e.preventDefault();live=false;fence=null;document.body.classList.remove('live');stills();words()});
+lay();
+// for looking at it from a script: __go(3) stands at a stop with everything drawn; __perf() says how the frames went
+window.__go=(s,o={})=>{if(!live)return'not live';turn=null;hush=0;fixed=o.time??7.3;if(o.view)Object.assign(VIEWS[Math.round(s)],o.view),lay();if(o.hv)VIEWS[Math.round(s)]=hv(Math.round(s),o.hv),lay();if(o.pic)Object.assign(PIC,o.pic);for(let g=1;g<=8;g++)drawn[g]=Math.abs(s-g)<.4?(o.drawn??1):0;sNow=s;fine=o.fine??1;draw(s,0,false);gl.finish();return JSON.stringify({s,W,Hh,px:[view.width,view.height]})};
+window.__frame=(s,t,d)=>{if(!live)return'not live';turn=null;hush=0;fixed=t;fine=1;mirrors=true;for(let g=1;g<=8;g++)drawn[g]=d&&d[g]||0;sNow=s;draw(s,0,false);gl.finish();return view.width+'x'+view.height};
+window.__ths=()=>WAY.map(v=>+v.th.toFixed(4));
+window.__ring=(th,t)=>{if(!live)return'not live';turn=null;hush=0;fixed=t;fine=1;mirrors=true;for(let g=1;g<=8;g++)drawn[g]=0;sNow=0;draw(0,0,false,{eye:[AXIS[0]+Math.sin(th)*RING.r,RING.y,AXIS[1]+Math.cos(th)*RING.r],at:RING.at,fov:RING.fov,x:0,y:0});gl.finish();return 1};
+window.__perf=()=>{const L=perf.list.slice().sort((a,b)=>a-b),r={frames:perf.n,mean:+(perf.sum/Math.max(1,perf.n)).toFixed(1),p95:+(L[Math.floor(L.length*.95)]||0).toFixed(1),max:+perf.max.toFixed(1),fine:+fine.toFixed(2),mirrors,first:Math.round(perf.first),px:[view.width,view.height],work:+(perf.work/Math.max(1,perf.n)).toFixed(2),worst:+perf.worst.toFixed(1),gpu:+(perf.gpu.reduce((a,b)=>a+b,0)/Math.max(1,perf.gpu.length)).toFixed(1),gpuWorst:+Math.max(0,...perf.gpu).toFixed(0),lags:perf.lags,lagging:!!lagging,cam:+sNow.toFixed(2),turning:turn?turn.to:-1,eye:E.eye?[Math.round(Math.hypot(E.eye[0]-AXIS[0],E.eye[2]-AXIS[1])),Math.round(E.eye[1]),Math.round(Math.atan2(E.eye[0]-AXIS[0],E.eye[2]-AXIS[1])*180/Math.PI)]:null};perf.gpu=[];perf.lags=0;perf.n=perf.sum=perf.max=perf.work=perf.worst=0;perf.list=[];return r};
+
+

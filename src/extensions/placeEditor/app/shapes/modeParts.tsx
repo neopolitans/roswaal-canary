@@ -11,7 +11,7 @@ import { SCULPT } from "../../../../app/actions/sculpt.js";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { Menu } from "../../../../app/Menu.jsx";
-import { useComes } from "../../../../app/motionHooks.jsx";
+import { useComes, usePops } from "../../../../app/motionHooks.jsx";
 import { roomChanged, roomLater } from "../../../../app/room.js";
 import { type Corner, over, useAway } from "../BarChips.jsx";
 import { KeyMark, useAlone } from "./alone.jsx";
@@ -206,10 +206,12 @@ export function SideTile({
 }) {
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 	const held = useRef(false);
+	const self = useRef<HTMLButtonElement>(null);
+	usePops(self, done === true);
 	const over = () => clearTimeout(timer.current);
 	return (
 		<button
-			ref={anchor}
+			ref={anchor ?? self}
 			type="button"
 			{...(holds && {
 				"data-holds": "",

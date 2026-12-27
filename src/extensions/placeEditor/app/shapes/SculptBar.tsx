@@ -13,6 +13,7 @@ import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { Menu } from "../../../../app/Menu.jsx";
 import type { MenuEntry } from "../../../../app/menuModel.js";
+import { usePops } from "../../../../app/motionHooks.jsx";
 import { gradientCss } from "../../../../app/sequenceMath.js";
 import type { ColourStop } from "../../../../core/flow/recipe.js";
 import { type Corner, over, SnapChip } from "../BarChips.jsx";
@@ -686,6 +687,8 @@ const MUCH = "A lot for this device: it may be slow";
 function Done({ session, state, side }: Of & { state: ShapesState; side?: boolean }) {
 	const { waits, making, shapes, points } = state;
 	const { phone, rails, finger } = useModeForm();
+	const chip = useRef<HTMLButtonElement>(null);
+	usePops(chip, (waits || making) && !side);
 	if (!waits && !making) return null;
 	const what = shapes.length === 1 ? "the shape" : `the ${shapes.length} shapes`;
 	const title = hint(`Put ${what} in the place, and go back to Build`, SCULPT.make);
@@ -702,6 +705,7 @@ function Done({ session, state, side }: Of & { state: ShapesState; side?: boolea
 		);
 	return (
 		<button
+			ref={chip}
 			type="button"
 			className="vp-chip vp-done"
 			aria-label={making ? "Making…" : "Done"}

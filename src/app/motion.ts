@@ -12,6 +12,9 @@
  *   what it might meet. What lies over things by nature says `over`.
  * - **What comes can be used from its first frame**: it is in its place, and
  *   drawn a little off it, or not all of it, for a moment.
+ * - **A tool clicks into its place**: a little past it and back, once, in the
+ *   same time (`CLICK`). A panel, a menu and what goes do not, and nor does
+ *   what has no room to.
  * - **It turns round where it is.** Asked for the other way halfway, it goes
  *   on from what is seen.
  * - **What goes takes no press**, from the first frame of its going, and nor
@@ -31,10 +34,16 @@
 import {
 	type Box,
 	between,
+	CLICK,
+	clicked,
+	clickedBox,
 	cross,
+	curveOf,
 	type Edge,
 	outside,
+	roomToClick,
 	settled,
+	shifted,
 	shutAt,
 	stack,
 	swept,
@@ -87,6 +96,18 @@ const systemReduces = (): boolean =>
 
 let chosen: boolean | null = null;
 let watching = false;
+
+/** How far past its place a tool goes before it clicks in: the ring by this share of its size. */
+export const OVERSHOOT = 0.06;
+let past = OVERSHOOT;
+/** Another, for trying it out. */
+export function setOvershoot(share: number): void {
+	past = share;
+}
+/** What `most` is of it, in pixels or as a share, at the overshoot that is set. */
+const further = (most: number): number => (most * past) / OVERSHOOT;
+/** A bar and a chip go this far past, at the most; a chip that grows, this much larger; and a tile of a bar. */
+const PAST = { bar: 5, chip: 4, grown: 0.03, tile: 0.06 } as const;
 /** How many times as fast as it is written: 0.1 to 2. */
 let speed = 1;
 
@@ -268,13 +289,16 @@ const ownOf = (el: HTMLElement): string => {
 	return transform === "none" ? "" : transform;
 };
 
-/** How far of its way a run is, as its curve has it. */
-const shareOf = (run: Run): number => run.motion.effect?.getComputedTiming().progress ?? 1;
+/** Where a run has got to: by its curve, or for one that clicks in by the time. */
+function trackAt({ motion, track }: Run & { track: Track }): Box {
+	const share = motion.effect?.getComputedTiming().progress ?? 1;
+	return track.peak ? clickedBox(track, share) : between(track.from, track.to, share);
+}
 
 /** Where it is seen now: on its way, or where it stands. */
 function seenBox(el: HTMLElement): Box {
 	const run = runs.get(el);
-	return run?.track ? between(run.track.from, run.track.to, shareOf(run)) : boxOf(el);
+	return run?.track ? trackAt({ ...run, track: run.track }) : boxOf(el);
 }
 
 /** Where it stands once nothing moves it: its place in the page as it is laid out now. */
@@ -302,6 +326,32 @@ function stop(el: HTMLElement): void {
 /** Room round what is shown of a thing, for its shadow. */
 const SHADE = 24;
 
+/** When each of three frames is, and how the next is come to; two have nothing to say. */
+const clicks = (frames: number): Keyframe[] =>
+	frames < 3
+		? [{}, {}]
+		: [{ easing: curveOf(CLICK.past) }, { offset: CLICK.at, easing: curveOf(CLICK.back) }, {}];
+
+/** Grows to its own size in its own place, and to `by` more of it before it clicks in. */
+function grown(own: string, from: number, by: number): Keyframe[] {
+	const sizes = [from, 1 + by, 1];
+	return sizes.map((size, i) => ({
+		...clicks(3)[i],
+		transform: size === 1 ? own || "none" : `${own} scale(${size})`.trim(),
+	}));
+}
+
+/** The window, which nothing goes out of for the sake of a click. */
+const viewBox = (): Box => ({ left: 0, top: 0, right: innerWidth, bottom: innerHeight });
+
+/** `to` and as much farther on the way from `from`: a share of that way, and no more than `most`. */
+function beyond(from: Box, to: Box, most: number): Box {
+	const [x, y] = [to.left - from.left, to.top - from.top];
+	const far = Math.hypot(x, y);
+	const by = far < STILL ? 0 : Math.min(further(most), far * past);
+	return by === 0 ? to : shifted(to, (x / far) * by, (y / far) * by);
+}
+
 /**
  * A track as frames: `natural` is the box the element has by itself. It goes
  * with its upper left corner, unless it is to keep `still` and be uncovered.
@@ -310,7 +360,7 @@ const SHADE = 24;
  * doing; `along` keeps it at the page's own pace, with neighbours that are cut.
  */
 export function framesOf(
-	{ from, to }: Pick<Track, "from" | "to">,
+	{ from, to, peak }: Pick<Track, "from" | "to" | "peak">,
 	natural: Box,
 	{
 		own = "",
@@ -319,8 +369,10 @@ export function framesOf(
 		along = false,
 	}: { own?: string; keep?: boolean; round?: number; along?: boolean } = {},
 ): Keyframe[] {
-	const ends = [from, to].map((at) => {
-		const [x, y] = keep ? [0, 0] : [at.left - natural.left, at.top - natural.top];
+	const ends = (peak ? [from, peak, to] : [from, to]).map((at) => {
+		// One that keeps still is only moved for the little it goes past its place.
+		const stays = keep && at !== peak;
+		const [x, y] = stays ? [0, 0] : [at.left - natural.left, at.top - natural.top];
 		return {
 			x,
 			y,
@@ -336,7 +388,9 @@ export function framesOf(
 	const cuts = [0, 1, 2, 3].map((i) => ends.some(({ cut }) => cut[i] > 0.75));
 	const px = (n: number) => `${Math.round(n * 100) / 100}px`;
 	const clip = along || cuts.some(Boolean);
-	return ends.map(({ x, y, cut }) => ({
+	const beats = clicks(ends.length);
+	return ends.map(({ x, y, cut }, i) => ({
+		...beats[i],
 		transform: x || y || own ? `translate(${px(x)}, ${px(y)}) ${own}`.trim() : "none",
 		...(clip
 			? {
@@ -462,11 +516,22 @@ export function come(el: HTMLElement, { from, over, ms = MOTION.usual }: Way, na
 		const track: Track = { from: far, to: box, is: "new" };
 		if (settled([track], standing([el], [track])).size === 0) continue;
 		// Turned round, from where it was; if that is not on this way, from the start of it.
-		const on = seen && keep === inside(seen, box) ? { ...track, from: seen } : track;
-		start(el, framesOf(on, box, { own: ownOf(el), keep, round: roundOf(el) }), play, {
-			track: on,
-			keep,
-		});
+		const way: Track = seen && keep === inside(seen, box) ? { ...track, from: seen } : track;
+		// A little farther the way it comes, and in: off the edge or the panel it came from.
+		const by = further(PAST.bar);
+		const [x, y] = { left: [by, 0], right: [-by, 0], top: [0, by], bottom: [0, -by] }[from];
+		const [on] = roomToClick(
+			[{ ...way, peak: shifted(box, x, y) }],
+			standing([el], [way]),
+			viewBox(),
+		);
+		const clicksIn = on.peak !== undefined;
+		start(
+			el,
+			framesOf(on, box, { own: ownOf(el), keep, round: roundOf(el) }),
+			clicksIn ? { ...play, easing: "linear" } : play,
+			{ track: on, keep },
+		);
 		return;
 	}
 }
@@ -651,7 +716,7 @@ function tilesMove(
 	were: ReadonlyMap<string, Was>,
 	here: ReadonlyMap<string, HTMLElement>,
 ): void {
-	const play: Play = { ms: MOTION.usual, easing: COME, group: new Set() };
+	const play: Play = { ms: MOTION.usual, easing: "linear", group: new Set() };
 	const at = boxOf(root);
 	const places = [...here].map(([key, el]) => ({
 		el,
@@ -662,19 +727,58 @@ function tilesMove(
 	for (const { el, was, box, own } of places) {
 		if (!drawn(box)) continue;
 		if (!was) {
-			start(el, [{ opacity: 0 }, { opacity: 1 }], { ...play, ms: MOTION.leave, easing: "linear" });
+			start(el, seenGrowing(own, TILE, further(PAST.tile)), play);
 			continue;
 		}
 		const x = was.box.left - ground.left - (box.left - at.left);
 		const y = was.box.top - ground.top - (box.top - at.top);
 		if (Math.hypot(x, y) < STILL) continue;
+		// They stand on one surface and go the same way together: a few pixels farther, and in.
+		const onward = -Math.min(further(PAST.chip) / Math.hypot(x, y), past);
 		start(
 			el,
-			[{ transform: `translate(${x}px, ${y}px) ${own}`.trim() }, { transform: own || "none" }],
+			[1, onward, 0].map((by, i) => ({
+				...clicks(3)[i],
+				transform: by === 0 ? own || "none" : `translate(${x * by}px, ${y * by}px) ${own}`.trim(),
+			})),
 			play,
 		);
 	}
 }
+
+/** What a tile grows from. */
+const TILE = 0.86;
+
+/** Seen as it grows, and clicks in. */
+const seenGrowing = (own: string, from: number, by: number): Keyframe[] => {
+	const sizes = grown(own, from, by);
+	return [
+		{ ...sizes[0], opacity: 0 },
+		{ opacity: 1, offset: 0.3 },
+		{ ...sizes[1], opacity: 1 },
+		{ ...sizes[2], opacity: 1 },
+	];
+};
+
+/** One that has just come among others that stay: a button there is now something to press for. */
+export function pop(el: HTMLElement): void {
+	stop(el);
+	if (still()) return;
+	const box = boxOf(el);
+	const track: Track = { from: box, to: box, peak: swollen(box, further(PAST.tile)), is: "new" };
+	const [{ peak }] = roomToClick([track], standing([el], [track]), viewBox());
+	start(
+		el,
+		seenGrowing(ownOf(el), TILE, peak ? (peak.right - peak.left) / (box.right - box.left) - 1 : 0),
+		{ ms: MOTION.usual, easing: "linear", group: new Set() },
+	);
+}
+
+/** `box` larger by `by` of its size, about its middle. */
+const swollen = ({ left, top, right, bottom }: Box, by: number): Box => {
+	const [x, y] = [((right - left) * by) / 2, ((bottom - top) * by) / 2];
+	return { left: left - x, top: top - y, right: right + x, bottom: bottom + y };
+};
 
 interface Going extends Track {
 	el: HTMLElement;
@@ -784,6 +888,22 @@ function setOff(tracks: readonly Going[]): void {
 		if (settled(all, [...others, ...stay.map(({ to }) => to)]).size === all.length) may.add(opens);
 	}
 
+	// Panels push to where they stand, and all that goes with them; tools by themselves click in.
+	if (!tracks.some(({ column }) => column)) {
+		const all = [...may].map((one) => ({
+			...one,
+			peak: one.grows
+				? swollen(one.to, further(PAST.grown))
+				: one.keep
+					? undefined
+					: beyond(one.from, one.to, PAST.chip),
+		}));
+		may.clear();
+		const stay = tracks.filter(({ el, is }) => is !== "gone" && !all.some((one) => one.el === el));
+		for (const one of roomToClick(all, [...others, ...stay.map(({ to }) => to)], viewBox()))
+			may.add(one);
+	}
+
 	const back = [...may].filter(
 		({ is, was }) => is === "gone" && was && putBack(was, sizeOf(was.box)),
 	);
@@ -792,9 +912,10 @@ function setOff(tracks: readonly Going[]): void {
 		standAt(was!, stood[i]);
 	});
 	const far = Math.max(0, ...[...may].map(({ from, to }) => farthest(from, to)));
+	const clicksIn = [...may].some(({ peak }) => peak);
 	const play: Play = {
 		ms: far > FAR ? MOTION.far : MOTION.usual,
-		easing: COME,
+		easing: clicksIn ? "linear" : COME,
 		group: new Set(),
 	};
 	// All that is read is read before the first of them moves, which would have it worked out anew each time.
@@ -805,6 +926,8 @@ function setOff(tracks: readonly Going[]): void {
 	);
 	for (const one of may) {
 		const { el, from, to, is, was, key, keep, column } = one;
+		// Together, one with no room to go past its place still keeps the others' time.
+		const peak = clicksIn ? (one.peak ?? to) : undefined;
 		const { own, round } = looks.get(el)!;
 		const along = pushes && column;
 		if (is === "gone") {
@@ -816,22 +939,16 @@ function setOff(tracks: readonly Going[]): void {
 			continue;
 		}
 		if (one.grows) {
-			start(
-				el,
-				[
-					{ transform: `scale(${NEARLY}) ${own}`.trim(), opacity: 0 },
-					{ transform: own || "none", opacity: 1 },
-				],
-				{ ...play, ms: MOTION.quick },
-			);
+			const by = peak ? (peak.right - peak.left) / (to.right - to.left) - 1 : 0;
+			start(el, seenGrowing(own, NEARLY, by), { ...play, easing: "linear" });
 			continue;
 		}
 		// Folding, it is as tall as it was until its lower edge has come up, and what was in it is seen till then.
 		const tall = column && was ? from.bottom - from.top - (to.bottom - to.top) : 0;
 		const undo = was && tall > STILL ? standTall(el, was, tall) : undefined;
 		const natural = undo ? { ...to, bottom: to.bottom + tall } : to;
-		start(el, framesOf(one, natural, { own, keep, round, along }), play, {
-			track: { from, to, is },
+		start(el, framesOf({ from, to, peak }, natural, { own, keep, round, along }), play, {
+			track: { from, to, is, peak },
 			keep,
 			undo,
 		});
@@ -895,31 +1012,44 @@ export interface Flower {
 /** How large the petals are as they set out, of their own size. */
 export const BUD = 0.24;
 
+/** How often the middle is worked out on its way, which no one curve describes. */
+const STEPS = 24;
+
 /**
  * How the petals and the middle grow. All petals are made larger about the one
  * middle, so each stays in its own slice of the circle, with the same share of
- * a gap to the next. The middle is as large as the room they leave it, until
- * it is of its own size: so it opens first, and nothing ever lies over it.
+ * a gap to the next: past their size by `by`, and in. The middle is as large
+ * as the room they leave it, until it is of its own size: so it opens first,
+ * and nothing ever lies over it. As they click in, it answers with a beat.
  */
-export function bloomFrames(fills: number, own = ""): { petal: Keyframe[]; middle: Keyframe[] } {
-	const scaled = (by: number, of = "") => ({ transform: `${of} scale(${by})`.trim() });
-	const full = Math.min(1, Math.max(0, (fills - BUD) / (1 - BUD)));
+export function bloomFrames(
+	fills: number,
+	own = "",
+	by = 0,
+): { petal: Keyframe[]; middle: Keyframe[] } {
+	const scaled = (size: number) => ({ transform: `${own} scale(${size.toFixed(4)})`.trim() });
 	return {
-		petal: [scaled(BUD), scaled(1)],
-		middle: [
-			scaled(Math.min(1, BUD / fills), own),
-			...(full > 0 ? [{ ...scaled(1, own), offset: full }] : []),
-			scaled(1, own),
-		],
+		petal: grown("", BUD, by),
+		middle: Array.from({ length: STEPS + 1 }, (_, i) => {
+			const time = i / STEPS;
+			const opens = Math.min(1, clicked(BUD, 1 + by, 1, time) / fills);
+			const beat = time <= CLICK.at ? 0 : Math.sin(((time - CLICK.at) / (1 - CLICK.at)) * Math.PI);
+			return { offset: time, ...scaled(i === STEPS ? 1 : opens + beat * by) };
+		}),
 	};
 }
 
 /** Opens it, all at once. Not even a pen that is down waits for it: it opens about the pen, not under it. */
-export function bloom({ petals, middle, words, fills }: Flower): void {
+export function bloom({ root, petals, middle, words, fills }: Flower): void {
 	for (const el of [...petals, middle, ...words]) stop(el);
 	if (motionReduced()) return;
-	const play: Play = { ms: MOTION.usual, easing: COME, group: new Set() };
-	const frames = bloomFrames(fills, ownOf(middle));
+	const play: Play = { ms: MOTION.usual, easing: "linear", group: new Set() };
+	// By the window's edge it has less room to go past its size, or none.
+	const { left, top, right, bottom } = boxOf(root);
+	const view = viewBox();
+	const room = Math.min(left, top, view.right - right, view.bottom - bottom);
+	const by = Math.max(0, Math.min(past, room / ((right - left) / 2)));
+	const frames = bloomFrames(fills, ownOf(middle), by);
 	for (const petal of petals) start(petal, frames.petal, play);
 	start(middle, frames.middle, play);
 	const read = [{ opacity: 0 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }];
@@ -949,12 +1079,14 @@ export function wilt(what: Leaving, { root, petals, middle, fills }: Flower, cho
 			if (i !== chosen) el.style.visibility = "hidden";
 		return;
 	}
-	const frames = bloomFrames(fills, ownOf(middle));
-	const back = (all: Keyframe[]) =>
-		[...all].reverse().map((one) => ({
-			...one,
-			...(typeof one.offset === "number" ? { offset: 1 - one.offset } : {}),
-		}));
-	for (const petal of petals) start(petal, back(frames.petal), play);
-	start(middle, back(frames.middle), play);
+	const own = ownOf(middle);
+	const size = (by: number, of = "") => ({ transform: `${of} scale(${by})`.trim() });
+	for (const petal of petals) start(petal, [size(1), size(BUD)], play);
+	// As large as they leave it room for.
+	const full = Math.min(1, Math.max(0, (1 - fills) / (1 - BUD)));
+	start(
+		middle,
+		[size(1, own), { ...size(1, own), offset: full }, size(Math.min(1, BUD / fills), own)],
+		play,
+	);
 }

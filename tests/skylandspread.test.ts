@@ -284,6 +284,7 @@ describe.skipIf(!found)("the sky's maps as terrain changes its detail, on Dawn",
 			building: Set<string>;
 			redrawn: { farMaps: number };
 			wholeStep: { k: number } | null;
+			nearCentre: number[] | null;
 			mapSolids(...a: unknown[]): void;
 			mapSolidsBelow(...a: unknown[]): void;
 		};
@@ -327,6 +328,7 @@ describe.skipIf(!found)("the sky's maps as terrain changes its detail, on Dawn",
 			read,
 			farMaps: () => inner.redrawn.farMaps,
 			wholes: () => wholes,
+			nearAt: () => inner.nearCentre?.join() ?? "",
 		};
 	}
 	const unlike = (a: Uint8Array, b: Uint8Array) => {
@@ -415,6 +417,32 @@ describe.skipIf(!found)("the sky's maps as terrain changes its detail, on Dawn",
 		expect(unlike(a, b)).toBe(0);
 		once.view.destroy();
 		spread.view.destroy();
+	}, 600_000);
+
+	it("goes on with the camera as soon as it does over ground that stays as it is", async () => {
+		const { place, lighting } = scene(parts(true));
+		const v = await viewOf(place, lighting, false);
+		// The frames at which the near maps are read round another centre.
+		const walk = async (changes: boolean) => {
+			v.view.setTerrain(fine);
+			await v.settle(OPEN);
+			const moved: number[] = [];
+			for (let i = 0, was = v.nearAt(); i < 300; i++) {
+				if (changes && i % 30 === 20) v.view.setTerrain(i % 60 === 20 ? coarse : fine, true);
+				await v.frame(
+					look([OPEN.eye[0] + 200 - i * 2, 190, 590], [OPEN.at[0] + 200 - i * 2, 100, 480]),
+				);
+				if (v.nearAt() !== was) moved.push(i);
+				was = v.nearAt();
+			}
+			return moved;
+		};
+		const [still, changed] = [await walk(false), await walk(true)];
+		expect(still.length).toBeGreaterThanOrEqual(3);
+		expect(changed.length).toBe(still.length);
+		const late = changed.map((at, i) => at - still[i]);
+		expect(Math.max(...late)).toBeLessThanOrEqual(12);
+		v.view.destroy();
 	}, 600_000);
 
 	it("draws them all at once where there is other ground, or a part moves, or the place's box does", async () => {

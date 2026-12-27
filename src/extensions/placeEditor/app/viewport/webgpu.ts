@@ -20475,6 +20475,12 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		if (!box) return encoder;
 		const q = this.device.queue;
 		const other = (1 - this.nearSet) * SKY_VIEWS;
+		// Drawn again where they are, and the camera has gone on: round where it
+		// now is instead. Finished first, that left the ground ahead of it to
+		// the far maps for a whole fill longer.
+		const redo = this.nearFill;
+		if (redo && sameCentre(redo.centre, this.nearCentre) && !sameCentre(redo.centre, centre))
+			this.nearFill = null;
 		if (!this.nearFill) {
 			this.nearAgain = false;
 			const block = skyBlock(box, this.lighting?.sun ?? [0, 1, 0], true, this.farCentre);

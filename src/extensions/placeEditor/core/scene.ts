@@ -86,6 +86,14 @@ export const SCENE_STRIDE = 15;
 /** Where an instance's whole numbers start: its colour, its id and its look. */
 const FIRST_WORD = 12;
 
+/** From here up a row's id is no instance's: a handle's, terrain's, a copy's or a shape's not made yet. */
+const NO_INSTANCE = 0xffff0000;
+/**
+ * Whether a row's id is an instance's place in the outline. A table with a
+ * place for each id is made of these alone: one for the others is 17 GB.
+ */
+export const isInstanceId = (id: number): boolean => id < NO_INSTANCE;
+
 /**
  * Whether the row at `o` of `data` is of no size: room kept for one that may
  * come (shapes being drawn, a tiling's copies), wherever it lies meanwhile.

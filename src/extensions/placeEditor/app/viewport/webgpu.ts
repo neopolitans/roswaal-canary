@@ -30,10 +30,12 @@ import {
 import {
 	HIGHLIGHT_LIMIT,
 	IMAGE_LIFT,
+	isInstanceId,
 	type PlaceScene,
 	SCENE_KINDS,
 	SCENE_STRIDE,
 	type SceneHighlight,
+	sizeless,
 } from "../../core/scene.js";
 import {
 	BLADE_BIT,
@@ -11362,7 +11364,8 @@ fn at(c: vec2i) -> u32 {
 					// Every part the page's: slot 0, stroked wherever the page strokes.
 					if (table.pageStrokes && strokes()) {
 						stroked.push({ draw, runs: null });
-						strokedParts += count;
+						// Not the rows kept for what may come: they are no parts yet.
+						for (let i = 0; i < count; i++) if (!sizeless(data, i * SCENE_STRIDE)) strokedParts++;
 					}
 					return false;
 				}
@@ -11381,8 +11384,8 @@ fn at(c: vec2i) -> u32 {
 						const last = runs.length - 2;
 						if (last >= 0 && runs[last] + runs[last + 1] === i) runs[last + 1]++;
 						else runs.push(i, 1);
-						strokedParts++;
-						if (strokedParts <= STROKE_JOIN_PARTS)
+						if (!sizeless(data, at)) strokedParts++;
+						if (strokedParts <= STROKE_JOIN_PARTS && isInstanceId(id))
 							joinParts.push({
 								id,
 								axes: data.subarray(at, at + 9),
@@ -11391,7 +11394,8 @@ fn at(c: vec2i) -> u32 {
 								chains: chainsOf(draw.mesh),
 							});
 					}
-					if (slot === 0) continue;
+					// A copy or a shape not made yet is the page's own: it has no place to be told by.
+					if (slot === 0 || !isInstanceId(id)) continue;
 					marks.push(id, slot);
 					top = Math.max(top, id);
 					held = true;
@@ -11410,6 +11414,7 @@ fn at(c: vec2i) -> u32 {
 				for (let r = 0; r < each.length; r += 2)
 					for (let i = each[r]; i < each[r] + each[r + 1]; i++) {
 						const at = i * SCENE_STRIDE;
+						if (!isInstanceId(words[at + 13])) continue;
 						joinParts.push({
 							id: words[at + 13],
 							axes: data.subarray(at, at + 9),

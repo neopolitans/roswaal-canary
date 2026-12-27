@@ -90,6 +90,7 @@ import { type ColourSource, useColourSource } from "./colourSource.js";
 import { cx } from "./cx.js";
 import { Icon } from "./icons.jsx";
 import { LAYER } from "./layers.js";
+import { motionReduced } from "./motion.js";
 import { useMedia } from "./Popout.jsx";
 
 /** What is picked beside the colour, where it was asked for. */
@@ -755,7 +756,10 @@ export function ColourPickerPanel({
 					tabIndex={-1}
 					onClick={() => {
 						const el = body.current;
-						el?.scrollBy({ top: el.clientHeight * 0.8, behavior: "smooth" });
+						el?.scrollBy({
+							top: el.clientHeight * 0.8,
+							behavior: motionReduced() ? "auto" : "smooth",
+						});
 					}}
 				>
 					{page === "colour" ? "More colours" : "More"}

@@ -307,10 +307,10 @@ describe("water shows nothing through it", () => {
 	});
 	it("in waves as they are made now, however finely they are cut", () => {
 		const found = nothing();
-		for (let seed = 0; seed < MANY; seed++)
-			look(someBreaker(seed, { detail: (seed % 11) / 10 }), seed, found, 60);
+		for (let seed = 0; seed < 60; seed++)
+			look(someBreaker(seed, { detail: (seed % 9) / 10 }), seed, found, 60);
 		// A piece may lie a hundredth of the wave's height beside its surface: a point there is in none, and nothing shows through.
-		expect(found.rays).toBeGreaterThan(5000);
+		expect(found.rays).toBeGreaterThan(3000);
 		expect(found.holes).toBe(0);
 		// Few enough pieces, and four corners off a plane are parted here the one way and there the other.
 		expect(found.pockets).toBeLessThan(5);

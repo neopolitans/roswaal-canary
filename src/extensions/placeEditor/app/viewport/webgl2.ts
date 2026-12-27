@@ -221,8 +221,12 @@ import {
 	FOV,
 	FULL_QUALITY,
 	fingerprint,
-	GLASS_BODY,
+	GLASS_BEHIND,
+	GLASS_BEHIND_SHOWN,
+	GLASS_GLOW,
+	GLASS_LIT,
 	GLASS_MIRROR,
+	GLASS_SHINE,
 	GLASS_TINT,
 	GLOW_NARROW,
 	GLOW_THIN,
@@ -397,6 +401,21 @@ function glName(gl: WebGL2RenderingContext, value: number): string {
 	return `0x${value.toString(16)}`;
 }
 
+// The display curve, as WebGpuView's aces and display.
+const DISPLAY = `vec3 aces(vec3 colour) {
+	vec3 a = colour * (colour + 0.0245786) - 0.000090537;
+	vec3 b = colour * (0.983729 * colour + 0.4329510) + 0.238081;
+	return clamp(a / b, 0.0, 1.0);
+}
+vec3 display(vec3 c) { vec3 t = aces(c * L[3].w); return pow(t, vec3(1.0 / 2.2)); }`;
+// What see-through Glass multiplies the light behind it by, and that on the
+// display scale, as WebGpuView's glassLets and glassTint.
+const GLASS_LETS = `vec3 glassLets(vec3 colour, float alpha) {
+	return 1.0 - (1.0 - pow(max(colour, vec3(0.0)), vec3(${(GLASS_TINT / 2.2).toFixed(4)}))) * min(2.0 * alpha, 1.0);
+}
+vec3 glassTint(vec3 lets) {
+	return pow(aces(lets * ${GLASS_BEHIND[1].toFixed(3)}), vec3(1.0 / 2.2)) * ${(1 / GLASS_BEHIND_SHOWN[1]).toFixed(4)};
+}`;
 const COMMON = `
 uniform vec4 L[11];${SUN_BACK_GLSL}${SKY_TILT_GLSL}
 // The Rendering panel: its view (RENDER_MODE_CODE), its switches' bits
@@ -425,12 +444,7 @@ vec3 sky(vec3 dir) {
 	return c + (L[6].w > 0.0 ? vec3(0.0) : sunLight(dir));
 }
 // Stephen Hill's fit of the ACES curve, as BakingLab (MIT) has it.
-vec3 aces(vec3 colour) {
-	vec3 a = colour * (colour + 0.0245786) - 0.000090537;
-	vec3 b = colour * (0.983729 * colour + 0.4329510) + 0.238081;
-	return clamp(a / b, 0.0, 1.0);
-}
-vec3 display(vec3 c) { vec3 t = aces(c * L[3].w); return pow(t, vec3(1.0 / 2.2)); }
+${DISPLAY}
 // Atmosphere's haze the same at every height, as WebGpuView's air.
 vec3 air(vec3 c, float d, float y) {
 	if (L[8].z > 0.5) return mix(c, L[9].rgb, clamp((d - L[8].x) / max(L[8].y - L[8].x, 1.0), 0.0, 1.0));
@@ -1064,23 +1078,24 @@ vec3 tintOf(uint bits) {
 	float level = exp2(float((bits >> 1u) & 255u) / ${TINT_LEVEL.toFixed(1)} - ${TINT_LEAST.toFixed(1)});
 	return level * vec3(exp2(float((bits >> 9u) & 127u) / ${TINT_HUE.toFixed(1)} - 1.0), 1.0, exp2(float((bits >> 16u) & 127u) / ${TINT_HUE.toFixed(1)} - 1.0));
 }
-// How far see-through Glass tints what is behind it, and what stands in for
-// that where it is drawn among the other see-through parts (glassMix), as
-// WebGpuView's glassTinted, glassCover and glassMixed.
+// What see-through Glass multiplies the light behind it by, and what it shows
+// over that, among the other see-through parts too (glassMix), as
+// WebGpuView's glassLets and glassOver.
 uniform float glassMix;
-float glassTinted(float alpha) {
-	return min(${GLASS_TINT[0].toFixed(2)} * pow(clamp(alpha, 1e-6, 1.0), ${GLASS_TINT[1].toFixed(2)}), 1.0);
-}
-float glassCover(vec3 colour, float alpha, float body) {
-	vec3 t = pow(max(colour, vec3(0.0)), vec3(1.0 / 2.2));
-	return body + (1.0 - body) * glassTinted(alpha) * (1.0 - min(t.r, min(t.g, t.b)));
-}
-vec3 glassMixed(vec3 lit, vec3 colour, float alpha, float body) {
-	vec3 t = pow(max(colour, vec3(0.0)), vec3(1.0 / 2.2));
-	float least = min(t.r, min(t.g, t.b));
-	vec3 hue = pow((t - least) / max(1.0 - least, 1e-3), vec3(2.2)) / max(colour, vec3(1e-3));
-	float whole = glassCover(colour, alpha, body);
-	return lit * mix(hue, vec3(1.0), body / max(whole, 1e-4));
+${GLASS_LETS}
+vec4 glassOver(vec3 light, float took, vec3 colour, float alpha, float left) {
+	vec3 lets = glassLets(colour, alpha);
+	vec3 keep = lets * ((1.0 - took) * left / max(L[3].w, 1e-3));
+	vec3 dark = display(light + keep * ${GLASS_BEHIND[0].toFixed(3)});
+	vec3 bright = display(light + keep * ${GLASS_BEHIND[1].toFixed(3)});
+	vec3 start = max(dark - (bright - dark) * ${(GLASS_BEHIND_SHOWN[0] / (GLASS_BEHIND_SHOWN[1] - GLASS_BEHIND_SHOWN[0])).toFixed(4)}, vec3(0.0));
+	vec3 slope = (bright - start) * ${(1 / GLASS_BEHIND_SHOWN[1]).toFixed(4)};
+	vec3 tint = glassMix > 0.5 ? vec3(1.0) : glassTint(lets);
+	float through = clamp(dot(slope / max(tint, vec3(1e-3)), vec3(1.0 / 3.0)), 0.0, 1.0);
+	vec3 shown = max(start + (slope - tint * through) * 0.5, vec3(0.0));
+	if (glassMix < 0.5) return vec4(shown, 1.0 - through);
+	float cover = clamp(max(1.0 - through, max(shown.r, max(shown.g, shown.b))), 1e-3, 1.0);
+	return vec4(shown / cover, cover);
 }
 vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local, vec3 ln) {
 #ifdef TERRAIN
@@ -1217,6 +1232,13 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 		}
 		vec3 h = normalize(l + v);
 		float spec = has(${FEATURE_BIT.highlights}) ? pow(max(dot(n, h), 0.0), a.y * (a.z > 0.5 ? ${METAL_SUN_GLOSS.toFixed(2)} : 1.0)) * a.x * pat.y : 0.0;
+		// Glass's is sharp, with a long tail, as WebGpuView's.
+		bool glass = b.y > 1.5;
+		if (glass && has(${FEATURE_BIT.highlights})) {
+			float nh = max(dot(n, h), 0.0);
+			float off = 1.0 + (1.0 - nh * nh) * ${(1 / GLASS_SHINE[1]).toFixed(1)};
+			spec = ${GLASS_SHINE[0].toFixed(2)} / (off * off) * pat.y;
+		}
 		// A metal's sun highlight, whatever its Reflectance, as WebGpuView's.
 		if (a.z > 0.5) spec *= ${METAL_SUN_SHINE.toFixed(2)};
 		// Ambient everywhere, OutdoorAmbient and the sky as far as the sky
@@ -1241,23 +1263,27 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 		float metalShare = max(a.z * 2.0 - 1.0, 0.0);
 		// No sky sheen on a grass blade, as WebGpuView's.
 		c = albedo * ((1.0 - metalShare * ${METAL_DIFFUSE_CUT.toFixed(2)}) * lit + (1.0 - metalShare * ${METAL_LAMP_CUT.toFixed(2)}) * lamps) + mix(albedo, plain, metalShare) * (1.0 - metalShare * ${METAL_FILL_CUT.toFixed(2)}) * fill + (bladeHere ? 0.0 : 1.0 - metalShare) * max(vis, ${SKY_SEEN_LEAST}) * L[7].rgb + mix(vec3(1.0), albedo, metalShare) * (spec * lit + lampShine * a.x * pat.y * 4.6 * tex.w);
+		// See-through Glass's own light, premultiplied from here, as WebGpuView's.
+		bool clearGlass = glass && alpha < 0.999;
+		float body = max(2.0 * alpha - 1.0, 0.0);
+		vec3 glint = vec3(0.0);
+		if (clearGlass) {
+			glint = spec * lit + lampShine * a.x * pat.y * 4.6 * tex.w;
+			c = (c - glint) * pow(max(body, 1e-6), ${GLASS_LIT.toFixed(2)}) + glint;
+		}
 		if (has(${FEATURE_BIT.reflections})) {
 			// As WebGpuView's: Reflectance as the material shows it (a metal mixes
 			// in none), Glass's own by its angle, and what see-through parts let through.
 			float mirror = a.z > 0.5 ? 0.0 : shine;
-			if (b.y > 1.5) {
+			if (glass) {
 				float edge = 1.0 - abs(dot(n, v));
 				float own = ${GLASS_MIRROR[0].toFixed(2)} + ${GLASS_MIRROR[1].toFixed(2)} * pow(max(edge, 1e-6), ${GLASS_MIRROR[2].toFixed(2)});
-				if (alpha < 0.999) {
-					// Its reflection over its own lit colour, over what the tint pass left.
-					float body = 1.0 - smoothstep(${GLASS_BODY[0].toFixed(2)}, ${GLASS_BODY[1].toFixed(2)}, 1.0 - alpha);
-					float cover = body;
-					if (glassMix > 0.5) {
-						c = glassMixed(c, colour, alpha, body);
-						cover = glassCover(colour, alpha, body);
-					}
-					alpha = 1.0 - (1.0 - cover) * (1.0 - own);
-					mirror = own / max(alpha, 1e-4);
+				if (clearGlass) {
+					float seen = (own - ${GLASS_MIRROR[0].toFixed(2)}) * alpha * alpha;
+					c -= (c - glint) * min(shine, 1.0);
+					mirror = min(seen + mirror * body, 0.98);
+					c /= max(1.0 - mirror, 0.02);
+					alpha = 1.0 - (1.0 - body) * (1.0 - seen);
 				} else mirror = own + (1.0 - own) * mirror;
 			} else if (alpha < 0.999) {
 				alpha *= 1.0 - ${REFLECT_THROUGH.toFixed(2)} * (1.0 - alpha) * min(mirror, ${REFLECT_THROUGH_MOST.toFixed(2)});
@@ -1267,16 +1293,7 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 			// A metal shows what is round it, blurred, in its own colour.
 			if (a.z > 0.5) c += envSees(world, r, vis, ${PROBE_ROUGH.toFixed(1)}) * albedo * a.x * metalShare * ${METAL_SEEN.toFixed(2)};
 			if (mirror > 0.001) c = mix(c, envSees(world, r, vis, 0.0), mirror);
-		} else if (b.y > 1.5 && alpha < 0.999) {
-			// No reflections: its own lit colour alone over its tint.
-			float body = 1.0 - smoothstep(${GLASS_BODY[0].toFixed(2)}, ${GLASS_BODY[1].toFixed(2)}, 1.0 - alpha);
-			float cover = body;
-			if (glassMix > 0.5) {
-				c = glassMixed(c, colour, alpha, body);
-				cover = glassCover(colour, alpha, body);
-			}
-			alpha = cover;
-		}
+		} else if (clearGlass) alpha = body;
 		if (has(${FEATURE_BIT.lava})) c += lavaLight(pat.z) * 2.2;
 	}
 	if (!faded) c = air(c, d, world.y);
@@ -1819,20 +1836,18 @@ void main() {
 		// Neon past the display curve, each channel capped, as WebGpuView's fs draws it.
 		float shade = M[int(vLook & 255u) * 3 + 1].y;
 		o = vec4(shade > 0.5 && shade < 1.5 ? pow(min(s.rgb, vec3(1.0)), vec3(1.0 / 2.2)) : display(s.rgb), s.a);
-		// The Atmosphere's haze over Neon and over see-through Glass, as WebGpuView's fs.
-		bool hazedNeon = shade > 0.5 && shade < 1.5 && has(${FEATURE_BIT.neon});
-		bool hazedGlass = shade > 1.5 && shade < 2.5 && s.a < 1.0;
-		if (hazy() && (hazedNeon || hazedGlass)) {
+		// See-through Glass over what its tint left, and the Atmosphere's haze
+		// over Neon, as WebGpuView's fs.
+		bool clearGlass = shade > 1.5 && shade < 2.5 && vAlpha < 0.999;
+		if (clearGlass && has(${FEATURE_BIT.unlit})) {
+			if (glassMix < 0.5) o.rgb *= o.a;
+		} else if (clearGlass) {
+			float left = hazy() ? exp(-length(L[6].xyz - vWorld) * L[4].w) : 1.0;
+			o = glassOver(s.rgb, s.a, vColour, vAlpha, left);
+		} else if (hazy() && shade > 0.5 && shade < 1.5 && has(${FEATURE_BIT.neon})) {
 			float left = exp(-length(L[6].xyz - vWorld) * L[4].w);
 			vec3 haze = display(L[10].rgb);
-			if (hazedNeon) {
-				o.rgb = pow(min(s.rgb + pow(haze, vec3(2.2)) * (1.0 - left), vec3(1.0)), vec3(1.0 / 2.2));
-			} else {
-				float k = pow(left, 1.0 / 2.2);
-				float through = (1.0 - s.a) * k;
-				o.rgb = (o.rgb * s.a + haze * (1.0 - s.a) * (1.0 - k)) / max(1.0 - through, 1e-4);
-				o.a = 1.0 - through;
-			}
+			o.rgb = pow(min(s.rgb + pow(haze, vec3(2.2)) * (1.0 - left), vec3(1.0)), vec3(1.0 / 2.2));
 		}
 		// The Shadow maps view: tinted by the sun's map that shades it. The views
 		// after it are WebGPU's alone: here the picture as ever.
@@ -2209,6 +2224,11 @@ void main() {
 	// A hair nearer than the place's own, which it is tested against: see drawGlowSources.
 	gl_FragDepth = logDepth() - 1e-6;
 #endif
+	// See-through Glass over what glows behind it, as WebGpuView's fsGlowGlass.
+	if (seen > 1.5) {
+		o = vec4(vec3(pow(min(2.0 - 2.0 * vAlpha, 1.0), ${GLASS_GLOW.toFixed(1)})), 1.0);
+		return;
+	}
 	int row = int(vLook & 255u);
 	vec4 b = M[row * 3 + 1];
 	vec4 tex = M[row * 3 + 2];
@@ -2240,13 +2260,15 @@ const VS_GLOW = VS.replace("#version 300 es\n", "#version 300 es\n#define GLOW_P
 // colour is blended over that, as WebGpuView's fsGlassTint.
 const FS_GLASS_TINT = `#version 300 es
 precision highp float; in vec3 vColour; in float vAlpha; out vec4 o;
+uniform vec4 L[11];
+${DISPLAY}
+${GLASS_LETS}
 ${LOG_DEPTH}
 void main() {
 #ifdef LOG_DEPTH
 	gl_FragDepth = logDepth() - 1e-6;
 #endif
-	float k = min(${GLASS_TINT[0].toFixed(2)} * pow(clamp(vAlpha, 1e-6, 1.0), ${GLASS_TINT[1].toFixed(2)}), 1.0);
-	o = vec4(1.0 - (1.0 - pow(max(vColour, vec3(0.0)), vec3(1.0 / 2.2))) * k, 1.0);
+	o = vec4(glassTint(glassLets(vColour, vAlpha)), 1.0);
 }`;
 const FS_ID = `#version 300 es
 precision highp float; precision highp int; in vec3 vColour; flat in uint vId; out uint o;
@@ -6297,7 +6319,7 @@ export class WebGl2View implements ViewRenderer {
 	 *
 	 * In two: the solid parts that glow here, from drawPlace once the solid
 	 * parts are drawn and before the glass's depth, so what glows inside or
-	 * behind glass still does, as before; the rest in glowRest. Leaves the
+	 * behind glass is there for it to be laid over; the rest in glowRest. Leaves the
 	 * place's own target bound, as the place goes on drawing into it.
 	 */
 	private glowSolids(camera: Camera): void {
@@ -6360,6 +6382,17 @@ export class WebGl2View implements ViewRenderer {
 		gl.depthFunc(this.nearerOrEqual);
 		gl.depthMask(false);
 		gl.enable(gl.BLEND);
+		// See-through Glass over what glows behind it, at the depth it left.
+		if (seeThrough && this.glass.length > 0) {
+			const nearer = this.clipControl ? 1 : -1;
+			gl.enable(gl.POLYGON_OFFSET_FILL);
+			gl.polygonOffset(nearer, nearer * 4);
+			gl.uniform1f(seen, 2);
+			gl.blendFuncSeparate(gl.DST_COLOR, gl.ZERO, gl.ZERO, gl.ONE);
+			this.solids(this.glass);
+			gl.disable(gl.POLYGON_OFFSET_FILL);
+			gl.uniform1f(seen, 0);
+		}
 		// A see-through part over what glows behind it dims it, or glows itself.
 		gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
 		if (seeThrough && this.clear.length > 0) {
@@ -8161,7 +8194,8 @@ void main() {
 				this.solids(this.glass);
 			}
 			this.use(this.main, camera);
-			gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+			// Its colour is premultiplied: see WebGpuView's glassOver.
+			gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 			this.solids(this.glass);
 			gl.depthMask(true);
 			gl.depthFunc(this.nearer);

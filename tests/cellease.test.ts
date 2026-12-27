@@ -157,6 +157,9 @@ describe("the place's shader", () => {
 	 * text (1.1.0-rc.33, 26 Dec 2026); nothing a part is drawn by changed.
 	 * See-through Glass tints what is behind it, by an entry of its own (fsGlassTint) and in
 	 * the branches of Glass alone (1.1.0, 26 Dec 2026): places without it as before to the byte.
+	 * It is worked out in light, its highlight whole, and laid over the glow's
+	 * source by an entry of its own (fsGlowGlass; 1.1.0, 27 Dec 2026): places
+	 * without it as before to the byte.
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -165,12 +168,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			106270,
-			"8782bca5faef44775f47f3d8f3c89a47172b906224ddecc9107fb7c8f40e92a9",
+			107680,
+			"4a804cf52d81c5f62abddf6f0ebe7b0b0d015675aa0644af1e6abe3b292fb54f",
 		]);
 		expect(hash(true)).toEqual([
-			106286,
-			"6942b6533b53ce191b52066671b6b26244dc3529e4b51253f585929351bd7a55",
+			107696,
+			"c237289c7ba23aa24a8c16141734ede82ee70e55aeca521b493d3682472e9021",
 		]);
 	});
 });

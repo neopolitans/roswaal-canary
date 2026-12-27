@@ -187,6 +187,13 @@ export function sceneGlows(scene: PlaceScene): boolean {
 	return false;
 }
 
+/** Whether any of a draw's rows can glow: see sceneGlows. */
+export function rowsGlow({ data, count }: { data: Float32Array; count: number }): boolean {
+	const words = new Uint32Array(data.buffer, data.byteOffset, data.length);
+	for (let i = 0; i < count; i++) if (rowGlows(words, i)) return true;
+	return false;
+}
+
 /**
  * Where the scene's glowing parts are, as spheres (x, y, z, radius, four
  * floats each): Neon's, and CrackedLava's apart, as its halo is a switch of

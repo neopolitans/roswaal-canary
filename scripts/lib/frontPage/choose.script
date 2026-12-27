@@ -1,0 +1,117 @@
+
+// ---- what is shown: her pieces drawn live, the film of them, or still pictures. This part is the site's own, put after the page's
+// script by the build, and shares its names.
+//
+// Chosen once, and kept for the visit:
+//   stills  where less motion is asked for, or the browser is saving data;
+//   film    where there is no WebGL2, where the device is plainly weak, or where the live view was tried and was slow;
+//   live    otherwise, measured as it begins.
+// From live it goes over to the film at the same stop by a cross-fade, and never back. ?live, ?film and ?stills ask for one.
+// The film is only fetched where it is shown, and her pieces only where they are drawn.
+const ROOT=document.documentElement,FILMS=(ROOT.dataset.film||'').split(' ').filter(Boolean),LOCAL='local' in ROOT.dataset,VER=ROOT.dataset.v?'?v='+encodeURIComponent(ROOT.dataset.v):'',KEEP='roswaal-front-shows';
+let shows='';
+/** What is shown now and why: for a test to read, and in a build on one's own machine a small line at the foot. */
+function say(what,reason){shows=what;ROOT.dataset.shows=what;ROOT.dataset.why=reason;const el=$('shows');if(LOCAL&&el){el.hidden=false;el.textContent=`${what[0].toUpperCase()+what.slice(1)}: ${reason}`}}
+const remember=(what,reason)=>{try{sessionStorage.setItem(KEEP,JSON.stringify({shows:what,why:reason}))}catch{}};
+
+/**
+ * Why this device should not try the live view at all, or '' where it may: drawing without a graphics card, the old Intel chips
+ * where the browser names one, or four threads and fewer behind a large screen with no graphics card named that would carry it.
+ * Safari names every chip "Apple GPU", so there only the measuring can tell.
+ */
+function plainlyWeak(g){let name='';try{const x=g.getExtension('WEBGL_debug_renderer_info');name=String(x?g.getParameter(x.UNMASKED_RENDERER_WEBGL):g.getParameter(g.RENDERER))}catch{}
+ if(ARG.has('weak'))return'asked for, as a weak device';if(ARG.has('unnamed'))return'';
+ if(/swiftshader|llvmpipe|softpipe|software|basic render/i.test(name))return'this browser draws without a graphics card';
+ if(/intel/i.test(name)&&/GMA|4 Series|G4[15]\b|Q4[35]\b|[^U]HD Graphics(?! ?\d)|[^U]HD Graphics [2-6]\d00\b|[^U]HD Graphics (40[05]|50[05])\b|Iris(\(TM\))? (Pro )?(Graphics )?(5[12]00|6[12]00)\b/i.test(name))return'an old Intel graphics chip';
+ const threads=navigator.hardwareConcurrency||0,dots=screen.width*screen.height*(devicePixelRatio||1)**2;
+ if(threads&&threads<=4&&dots>=2.5e6&&!/nvidia|geforce|radeon (rx|pro)|apple/i.test(name))return`${threads} threads and a large screen`;
+ return''}
+
+/**
+ * The live view, measured as it begins. Every frame is drawn for the first 36 frames or two seconds (the first three are left out:
+ * they hold the shaders' making), and the film takes over at once if the middle frame took over 50 ms or three took over 100: under
+ * twenty a second, where the page's coarser picture (a quarter of the dots, no mirror in the sea) cannot bring back thirty. After
+ * that the page makes its own picture coarser as it does; the film takes over if it is at its coarsest and the middle frame of two
+ * rounds of 24 is still over 33 ms, or if the drawing has stalled three times in the visit.
+ */
+function measure(){const gaps=[];let skip=3,spent=0,stalls=0,slowRounds=0;
+ const middle=list=>{const s=list.slice().sort((a,b)=>a-b);return s[s.length>>1]||0};
+ watch=gap=>{if(skip-->0)return;gaps.push(Math.min(gap,1000));spent+=Math.min(gap,1000);if(gaps.length<36&&spent<2000)return;watch=null;
+  const m=middle(gaps),over=gaps.filter(g=>g>100).length,rate=Math.round(1000/Math.max(1,m));
+  if(m>50||over>=3)toFilm(`this device drew ${rate} frames a second`);else say('live',`this device draws ${rate} frames a second`)};
+ judged=()=>{if(shows!=='live'||fine>.56||mirrors){slowRounds=0;return}const m=middle(perf.list.slice(-24));slowRounds=m>33?slowRounds+1:0;
+  if(slowRounds>=2)toFilm(`this device drew ${Math.round(1000/m)} frames a second with the picture at its coarsest`)};
+ onLag=()=>{if(++stalls>=3)toFilm(`the drawing stalled ${stalls} times`)}}
+
+/** The live view let go: nothing more is drawn, and the card is given back. */
+function endLive(){watch=judged=onLag=null;if(reel)reelEnd();const had=gl;live=false;document.body.classList.remove('live');stills();words();try{had&&had.getExtension('WEBGL_lose_context')?.loseContext()}catch{}}
+
+/** From the live view to the film, once. With no film in this build the live view stays, as coarse as it has made itself. */
+let leaving=false;
+async function toFilm(reason){if(leaving||shows==='film'||shows==='stills')return;watch=judged=onLag=null;
+ if(!FILMS.length){say('live',`${reason}; there is no film in this build`);return}leaving=true;
+ const F=await pickFilm();if(!F){say('stills',`${reason}; no film this browser can play`);endLive();return}
+ remember('film',reason);say('film',`${reason} (${F.label})`);film(F,true)}
+
+/**
+ * Which film: AV1 only where the device says it plays it smoothly and without the processor doing it all, else H.264; and the
+ * small one where the picture is shown under 1,300 dots wide, or where the full one would not be smooth. Null where neither plays.
+ */
+const FILM_SIZE={std:[1440,1080],wide:[1920,824],mid:[1920,1080],tall:[780,980]};
+const filmShape=()=>upright.matches?'tall':innerWidth/innerHeight>2.05?'wide':innerWidth/innerHeight>1.5?'mid':'std';
+async function pickFilm(){const AV1='video/webm; codecs="av01.0.08M.08"',H264='video/mp4; codecs="avc1.640028"',probe=document.createElement('video'),[w,h]=FILM_SIZE[filmShape()];
+ const small=FILMS.includes('small')&&filmShape()!=='tall',narrow=innerWidth*(devicePixelRatio||1)<1300||ARG.has('small');
+ const can=async(type,w,h,rate)=>{if(!probe.canPlayType(type))return null;const mc=navigator.mediaCapabilities;if(!mc||!mc.decodingInfo)return{supported:true,smooth:true,powerEfficient:false};
+  try{return await mc.decodingInfo({type:'file',video:{contentType:type,width:w,height:h,bitrate:rate,framerate:30}})}catch{return null}};
+ if(FILMS.includes('full')&&!(small&&narrow)&&!ARG.has('noav1')){const a=await can(AV1,w,h,1.5e6);if(a&&a.supported&&a.smooth&&a.powerEfficient)return{ext:'.webm',dir:'',label:'AV1'}}
+ const full=FILMS.includes('full')?await can(H264,w,h,4.5e6):null,less=small?await can(H264,960,Math.round(960*h/w),1.2e6):null;
+ if(less&&less.supported&&(narrow||!full||!full.supported||!full.smooth))return{ext:'.mp4',dir:'s/',label:'H.264, small'};
+ if(full&&full.supported)return{ext:'.mp4',dir:'',label:'H.264'};
+ return null}
+
+/**
+ * The page as a film: no WebGL and none of her pieces. Clips play behind the same words, layout and buttons: a loop at each stop, a
+ * leg to a neighbour (it ends on the next loop's first picture), and for a far jump one calm turn round her, entered at the angle of
+ * the stop left and left at the angle of the stop reached. `fromLive`: the first clip fades in over the live picture, which then ends.
+ * It lets the machine rest: nothing plays in a hidden tab, or once nobody has touched the page for as long as the loop takes twice
+ * over and more (30 s).
+ */
+function film(F,fromLive){document.body.classList.add('filmed');if(!fromLive)stills();if(!WAY.length)lay();
+ const V=[0,1].map(()=>{const v=document.createElement('video');v.className='fv';v.muted=true;v.playsInline=true;v.preload='auto';v.setAttribute('aria-hidden','true');view.after(v);return v});
+ const src=n=>`front/film/${filmShape()}/${F.dir}${n}${F.ext}`,had=new Set(),SEAM=39*Math.PI/180,TAU=2*Math.PI,REST=(+ARG.get('rest')||30)*1000;let at=Math.round(where()),home=at,front=0,token=0,refused=false,begunOnce=false,resting=false,touched=performance.now();
+ const giveUp=reason=>{if(begunOnce)return;refused=true;document.body.classList.remove('rolling','turning','filmed');for(const v of V){v.removeAttribute('src');v.load();v.remove()}say('stills',`${ROOT.dataset.why}; ${reason}`);if(fromLive)endLive()};
+ // only what comes next is asked for ahead: the loop there and the leg to it
+ const ahead=n=>{if(refused||had.has(n))return;had.add(n);fetch(src(n)).catch(()=>{})},near=i=>{if(i+1<N){ahead(`leg-${i}-${i+1}`);ahead('loop-'+(i+1))}};
+ function show(name,o={}){const mine=++token,v=V[1-front],old=V[front];v.src=src(name);v.loop=!!o.loop;v.playbackRate=1;v.onended=()=>{if(mine===token&&o.then)o.then()};let begun=false;const fail=()=>{if(mine===token&&!begun&&o.fail)o.fail()};v.onerror=fail;if(o.fail)setTimeout(fail,o.wait||1600);v.load();
+  const start=()=>{if(mine!==token)return;const go=()=>{if(mine!==token)return;v.play().then(()=>{if(mine!==token)return;begun=true;
+     if(!begunOnce){begunOnce=true;if(fromLive){v.classList.add('first');setTimeout(()=>{endLive();v.classList.remove('first')},950)}}
+     document.body.classList.add('rolling');v.classList.add('showing');old.classList.remove('showing');front=1-front;setTimeout(()=>{if(!old.classList.contains('showing'))old.pause()},340);if(o.playing)o.playing(v,mine)}).catch(()=>{if(!begunOnce)giveUp('the film was not let play');else{refused=true;document.body.classList.remove('rolling','turning')}})};
+   if(o.from){v.addEventListener('seeked',go,{once:true});v.currentTime=o.from}else go()};
+  if(v.readyState>=3)start();else v.addEventListener('canplay',start,{once:true})}
+ const rest=i=>{home=i;document.body.classList.remove('turning');show('loop-'+i,begunOnce?{loop:true}:{loop:true,wait:8000,fail:()=>giveUp('the film did not come')});near(i)};
+ function turnTo(a,b){const A=WAY[a].th,B=WAY[b].th;let d=((B-A)%TAU+TAU)%TAU;const cw=d<=Math.PI;if(!cw)d=TAU-d;const from=((((cw?A-SEAM:SEAM-A)%TAU)+TAU)%TAU)/TAU*4,secs=d/TAU*4;document.body.classList.add('turning');
+  show(cw?'turn-cw':'turn-ccw',{loop:true,from,fail:()=>rest(b),playing:(v,mine)=>{v.playbackRate=Math.max(1,secs/1.7);let gone=0,last=v.currentTime;const tick=()=>{if(mine!==token)return;const t=v.currentTime;gone+=((t-last)%4+4)%4;last=t;if(gone>=secs-.3*v.playbackRate)rest(b);else requestAnimationFrame(tick)};requestAnimationFrame(tick)}})}
+ function go(i){if(i===at)return;at=i;if(refused)return;if(i===home)rest(i);else if(Math.abs(i-home)===1){document.body.classList.remove('turning');show(`leg-${home}-${i}`,{then:()=>rest(i),fail:()=>rest(i)})}else turnTo(home,i)}
+ // rest: a hidden tab plays nothing; an untouched page stops on the picture it is at, and goes on at the first touch
+ const still=()=>{for(const v of V)v.pause()},again=()=>{if(!refused&&!document.hidden&&!resting&&begunOnce)V[front].play().catch(()=>{})};
+ const touch=()=>{touched=performance.now();if(resting){resting=false;ROOT.dataset.resting='';again()}};
+ for(const e of['scroll','pointermove','pointerdown','keydown','touchstart','wheel'])addEventListener(e,touch,{passive:true});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)still();else{touched=performance.now();again()}});
+ setInterval(()=>{if(!resting&&!document.hidden&&begunOnce&&performance.now()-touched>REST&&V[front].loop){resting=true;ROOT.dataset.resting='yes';still()}},1000);
+ rest(at);addEventListener('scroll',()=>go(Math.round(where())),{passive:true});
+ window.__film=()=>({at,home,src:(V[front].currentSrc||'').split('/').slice(-3).join('/'),playing:!V[front].paused,t:+V[front].currentTime.toFixed(2),refused,resting,turning:document.body.classList.contains('turning')})}
+
+// ---- begin: the first picture is a still; what comes after it is chosen here
+(async()=>{const asked=ARG.has('live')||ARG.has('3d')?'live':ARG.has('film')||ARG.has('filmed')?'film':ARG.has('stills')||ARG.has('still')?'stills':'',saving=!!(navigator.connection&&navigator.connection.saveData);
+ let kept=null;try{kept=JSON.parse(sessionStorage.getItem(KEEP)||'null')}catch{}
+ const startFilm=async reason=>{stills();const F=FILMS.length?await pickFilm():null;if(!F){say('stills',`${reason}; ${FILMS.length?'no film this browser can play':'there is no film in this build'}`);return}say('film',`${reason} (${F.label})`);film(F,false)};
+ if(asked==='stills'){say('stills','asked for');stills();return}
+ if(!asked&&(calm.matches||saving)){say('stills',calm.matches?'less motion is asked for':'the browser is saving data');stills();return}
+ if(asked==='film'){startFilm('asked for');return}
+ if(!asked&&kept&&kept.shows==='film'&&FILMS.length){startFilm(kept.why);return}
+ try{if(!ARG.has('nogl'))gl=view.getContext('webgl2',{antialias:true,alpha:false,powerPreference:'high-performance'})}catch{}
+ if(!gl||gl.isContextLost()){gl=null;if(asked){say('stills','no WebGL2');stills()}else startFilm('no WebGL2');return}
+ if(!asked&&FILMS.length){const weak=plainlyWeak(gl);if(weak){try{gl.getExtension('WEBGL_lose_context')?.loseContext()}catch{}gl=null;remember('film',weak);startFilm(weak);return}}
+ say('live',asked?'asked for':'measuring');if(!asked)measure();
+ for(const n of need){const s=document.createElement('script');s.src=`front/data-${n}.js${VER}`;s.async=true;s.onerror=()=>{if(!live){say('stills','her pieces did not come');stills()}};document.head.append(s)}
+ setTimeout(()=>{if(!live&&shows==='live')stills()},2500)})();

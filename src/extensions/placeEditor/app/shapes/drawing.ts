@@ -58,6 +58,7 @@ import { beginsOn, ROUND, SPOTS, spotsRound, stepAt, under } from "./feel.js";
 import { beginsOnFloor, FLOOR, floorGround, onFloor, stood, takesFloor } from "./floor.js";
 import type { HandEvent } from "./hands.js";
 import { Held } from "./held.js";
+import { Patches } from "./patches.js";
 import {
 	add,
 	between,
@@ -82,6 +83,8 @@ export interface Hit {
 	t: number;
 	normal: readonly number[];
 	id: number;
+	/** It is Terrain's own, or the water's surface. */
+	is?: "land" | "water";
 }
 /** Terrain's, which is no row's. */
 export const TERRAIN = 0xffffffff;
@@ -108,6 +111,8 @@ export interface LineHost {
 	terrain(eye: V3, dir: V3, most: number): Promise<Pick<Hit, "t" | "normal"> | null> | null;
 	/** What each of `dirs`, which are close together, meets first; left out, one ray alone is gone by. */
 	feel?(eye: V3, dirs: readonly V3[]): (Hit | null)[];
+	/** The same of Terrain as it is drawn, and its water, answered at once: `terrain` has nothing to say then. */
+	land?(eye: V3, dir: V3, most: number): Pick<Hit, "t" | "normal"> | null;
 	/** The ground near `at`, to be felt for many times over. */
 	beneath(at: V3, reach: number): Ground;
 	/** How high Isolate's grid is; null without one. */
@@ -164,10 +169,6 @@ export interface Drawn {
 	width: number;
 	thick: number;
 }
-
-/** A cube by its place among them. Two may have one name: that costs a look and no more. */
-const named = (i: number, j: number, k: number) =>
-	Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791);
 
 /** What a line is drawn with, as far as where it goes depends on it. */
 export interface Drawer {
@@ -613,6 +614,14 @@ export class Drawing extends Held {
 	/** Terrain asked where each of `rays` meets it, for `earth` to know of; null in a place with none. */
 	private learn(rays: readonly Vec[], eye: V3): Promise<void> | null {
 		const { host } = this;
+		if (host.land) {
+			for (const ray of rays) {
+				const way = unit(ray);
+				const hit = host.land(eye, way, GROUND_REACH);
+				if (hit) this.meet(add(eye, way, hit.t), unit(hit.normal));
+			}
+			return null;
+		}
 		const asked = rays.map((ray) => host.terrain(eye, unit(ray), GROUND_REACH));
 		if (!asked.some((one) => one)) return null;
 		return Promise.all(asked)
@@ -631,6 +640,9 @@ export class Drawing extends Held {
 		if (!hang?.posts || raw.length < 2) return null;
 		const down: Vec = [0, -1, 0];
 		const asked = [raw[0], raw[raw.length - 1]].flatMap(({ p }) => {
+			const there = host.land?.(p, down, hang.reach);
+			if (there) this.meet(add(p, down, there.t), unit(there.normal));
+			if (host.land) return [];
 			const one = host.terrain(p, down, hang.reach);
 			return one
 				? [one.then((hit) => hit && this.meet(add(p, down, hit.t), unit(hit.normal)))]
@@ -879,71 +891,11 @@ export class Drawing extends Held {
 		return add(add(eye, dir, hit.t), unit(hit.normal), this.off);
 	}
 
-	/** Terrain as the hand has met it: flat round each place that was on it. */
-	private readonly earth: Ground = (from, way, far) => {
-		const { met } = this;
-		if (met.size === 0) return null;
-		const { wide } = this;
-		let best: ReturnType<Ground> = null;
-		let least = far;
-		const ask = ({ p, n }: { p: Vec; n: Vec }) => {
-			const down = dot(way, n);
-			if (down > -0.05) return;
-			const t = dot(sub(p, from), n) / down;
-			if (t < 0 || t > least) return;
-			const at = add(from, way, t);
-			if (length(sub(at, p)) > wide) return;
-			least = t;
-			best = { p: at, n };
-		};
-		// Only the cubes the ray goes through: the box round a long one that slants has millions.
-		const each = wide * 2;
-		const cube = from.map((v) => Math.floor(v / each));
-		const step = way.map(Math.sign);
-		const next = way.map((w, q) =>
-			w ? ((cube[q] + (w > 0 ? 1 : 0)) * each - from[q]) / w : Number.POSITIVE_INFINITY,
-		);
-		const on = way.map((w) => (w ? each / Math.abs(w) : Number.POSITIVE_INFINITY));
-		const { places } = this;
-		// A thin line's are so small that all the places are fewer.
-		if ((far / each) * 2 > places.length) {
-			for (const place of places) ask(place);
-			return best;
-		}
-		for (let t = 0; t <= least; ) {
-			for (const place of met.get(named(cube[0], cube[1], cube[2])) ?? []) ask(place);
-			const q = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : next[1] < next[2] ? 1 : 2;
-			t = next[q];
-			cube[q] += step[q];
-			next[q] += on[q];
-		}
-		return best;
-	};
-	/** Each place on Terrain once, as it was met. */
-	private readonly places: { p: Vec; n: Vec }[] = [];
-	/** Those places, in every cube that one speaks for some of. */
-	private readonly met = new Map<number, { p: Vec; n: Vec }[]>();
-	/** How far round it such a place speaks for, studs: as it is when the first is met. */
-	private get wide(): number {
-		this.round ??= Math.max(widest(this.style), this.reach * 0.04);
-		return this.round;
-	}
-	private round: number | null = null;
+	/** Terrain as the hand has met it. */
+	private readonly patches = new Patches(() => Math.max(widest(this.style), this.reach * 0.04));
+	private readonly earth: Ground = this.patches.ground;
 	private meet(p: Vec, n: Vec): void {
-		const { wide, met } = this;
-		const place = { p, n };
-		this.places.push(place);
-		// Every cube, twice as wide as a place speaks for, that this one reaches into.
-		const low = p.map((v) => Math.floor((v - wide) / (wide * 2)));
-		const high = p.map((v) => Math.floor((v + wide) / (wide * 2)));
-		for (let i = low[0]; i <= high[0]; i++)
-			for (let j = low[1]; j <= high[1]; j++)
-				for (let k = low[2]; k <= high[2]; k++) {
-					const key = named(i, j, k);
-					const there = met.get(key);
-					if (there) there.push(place);
-					else met.set(key, [place]);
-				}
+		this.patches.meet(p, n);
 	}
 
 	/** A line for the air as it goes among what is there, by what was behind the hand at each place. */

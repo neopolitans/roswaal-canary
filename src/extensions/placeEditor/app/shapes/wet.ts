@@ -162,7 +162,9 @@ export class WetStroke extends Held {
 		this.from = wetBegun(host, this.wet.brush.kind, { eye, ray, met: met?.at ?? null });
 		if (this.wet.brush.kind !== "fall") return;
 		const out = add(this.from, this.way());
-		const down = host.terrain(out, [0, -1, 0], REACH);
+		const there = host.land?.(out, [0, -1, 0], REACH);
+		if (there) this.bed = out[1] - there.t;
+		const down = host.land ? null : host.terrain(out, [0, -1, 0], REACH);
 		if (!down) return;
 		this.sounding = down
 			.catch(() => null)

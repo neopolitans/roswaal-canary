@@ -556,6 +556,8 @@ export function SketchOver({ session }: Of) {
 					onFar={(far) => session.setFar(far)}
 					onFree={() => session.freeFlat()}
 					onSquare={() => session.lookSquare()}
+					through={state.through}
+					onThrough={(on) => session.throughWater(on)}
 				>
 					{flat.moves && (
 						<RowChip

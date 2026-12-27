@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { SpaceTap } from "../src/app/actions/open.js";
 import {
 	AIR_SLOP,
+	AIR_WAIT,
 	type HeldEvent,
 	type HeldHost,
 	HeldPointer,
@@ -35,6 +36,7 @@ const at = (x: number, y: number, more: Partial<HeldEvent> = {}): HeldEvent => (
 	clientY: y,
 	button: 0,
 	buttons: 1,
+	timeStamp: 0,
 	...more,
 });
 const HOVER = { button: -1, buttons: 0 };
@@ -287,13 +289,36 @@ describe("Shift and Space let go of", () => {
 		expect(still).toBe(true);
 	});
 
+	it("open it where they are let go of soon, however far the pen in the air went", () => {
+		const quick = opens(() => {
+			for (const [x, t] of [
+				[100, 0],
+				[130, 80],
+				[190, AIR_WAIT - 1],
+			])
+				expect(held.move(at(x, 100, { ...HOVER, ...SHIFT, timeStamp: t }))).toBe(true);
+		});
+		expect(did()).toEqual([]);
+		expect(quick).toBe(true);
+	});
+
+	it("move the view after that by what the pen goes from there, with no jump", () => {
+		opens(() => {
+			held.move(at(100, 100, { ...HOVER, ...SHIFT }));
+			held.move(at(190, 100, { ...HOVER, ...SHIFT, timeStamp: AIR_WAIT - 1 }));
+			held.move(at(195, 100, { ...HOVER, ...SHIFT, timeStamp: AIR_WAIT }));
+		});
+		expect(did()).toEqual(["move 5,0"]);
+	});
+
 	it("do not once a pen in the air has moved the view, from where it was going by then", () => {
 		const moved = opens(() => {
+			const later = { ...HOVER, ...SHIFT, timeStamp: AIR_WAIT };
 			held.move(at(100, 100, { ...HOVER, ...SHIFT }));
-			held.move(at(100 + AIR_SLOP, 100, { ...HOVER, ...SHIFT }));
-			held.move(at(130, 100, { ...HOVER, ...SHIFT }));
+			held.move(at(100 + AIR_SLOP, 100, later));
+			held.move(at(130, 100, later));
 			// Back where it began: it was a move all the same.
-			held.move(at(100, 100, { ...HOVER, ...SHIFT }));
+			held.move(at(100, 100, later));
 		});
 		expect(did()).toEqual([`move ${AIR_SLOP},0`, `move ${30 - AIR_SLOP},0`, "move -30,0"]);
 		expect(moved).toBe(false);

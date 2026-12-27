@@ -30,7 +30,7 @@ export interface RowScreen {
 export const MENU_ROWS: readonly number[] = [20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 64];
 const TALLEST = 64;
 
-/** The least there is for a pen or a finger. */
+/** The least there is for a finger, and what a pen has until the setting is set. */
 export const ROW_TARGET = 44;
 
 function mouseRow(width: number, height: number): number {
@@ -65,10 +65,13 @@ export function menuRowOf(value: unknown): number | null {
 	return typeof value === "number" && MENU_ROWS.includes(value) ? value : null;
 }
 
-/** The height rows have, with the setting at `pref`: with a pen or a finger never too low to press. */
+/**
+ * The height rows have, with the setting at `pref`: with a finger never too
+ * low to press. A pen presses as finely as a mouse, so it has what was set.
+ */
 export function shownMenuRow(pref: number | null, screen: RowScreen): number {
 	const row = pref ?? menuRowDefault(screen);
-	return screen.hand === "mouse" ? row : Math.max(ROW_TARGET, row);
+	return screen.hand === "touch" ? Math.max(ROW_TARGET, row) : row;
 }
 
 /** How many rows go in `room` pixels: at least one, and at most `most`. */

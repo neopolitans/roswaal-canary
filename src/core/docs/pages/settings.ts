@@ -352,7 +352,7 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"Row height",
-						"How tall each entry is in every menu and list of actions, 20 to 64 pixels. Until set, it fits the window and what you use: at least 44 for a pen or a finger.",
+						"How tall each entry is in every menu and list of actions, 20 to 64 pixels. Until set, it fits the window and what you use: at least 44 for a pen or a finger. A finger never has less.",
 					],
 					[
 						"DataModel row height",

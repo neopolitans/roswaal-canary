@@ -287,7 +287,7 @@ function onNet(cut: WaveCut, u: number, k: number): V {
 	return mix(mix(A[r], B[r], t), mix(A[r + 1], B[r + 1], t), k - r);
 }
 
-/** Stripes in its deepest colours, up its back and over, and up its face: each runs with the water, and out in a point at both its ends. */
+/** Stripes in its deepest colours, up its back and over, and up its face: each runs with the water, and out in a point at its foot. */
 function stripes(
 	f: WaveShape,
 	one: Breaker,
@@ -314,10 +314,12 @@ function stripes(
 		const u = (i + 0.5 + (chance(i, 431) - 0.5) * 0.6 * f.s.vary) / n;
 		const { rise, over } = along(u);
 		if (rise < 0.25 || over > 3.2) continue;
-		const wide = H * rise * (0.045 + 0.055 * chance(i, 432));
-		const top = 1 + (1 - reach(u)[0]) * (0.35 + 0.6 * chance(i, 433));
-		const runs: [from: number, to: number][] = [[0.1 + 0.4 * chance(i, 434), top]];
-		if (over > 0.5) runs.push([2.25 + 0.4 * chance(i, 435), 3.5 + 0.4 * chance(i, 436)]);
+		const wide = H * rise * (0.035 + 0.045 * chance(i, 432));
+		// From the foot of its back over to its foam, and from under its lip down to its foot in front: both follow the curve of the wave all the way.
+		const [foam] = reach(u);
+		const top = over > 0.5 ? 2 - foam : 1.05;
+		const runs: [foot: number, lip: number][] = [[0.04 + 0.22 * chance(i, 434) ** 2, top]];
+		if (over > 0.5) runs.push([3.95 - 0.35 * chance(i, 436) ** 2, 2.32]);
 		const [c, t] = columnAt(cut, u);
 		const rows = columns[c].s.map((v, k) => v + (columns[c + 1].s[k] - v) * t);
 		const rowOf = (s: number) => {
@@ -326,7 +328,9 @@ function stripes(
 			return k + clamp((s - rows[k]) / (rows[k + 1] - rows[k] || 1), 0, 1);
 		};
 		for (const run of runs) {
-			const [from, to] = run.map(rowOf);
+			// Out in a point at the foot, and as wide as it is where it goes in under the lip.
+			const [foot, lip] = run.map(rowOf);
+			const [from, to] = foot < lip ? [foot, lip] : [lip, foot];
 			// A step at each row, where the skin bends, and a few more where there are few.
 			const inner = rows.map((_, k) => k).filter((k) => k > from + 0.15 && k < to - 0.15);
 			const ends = [from, ...inner, to];
@@ -334,7 +338,7 @@ function stripes(
 				ends.length > 4 ? ends : ends.flatMap((k, j) => (j ? [(k + ends[j - 1]) / 2, k] : [k]));
 			const far = steps.map((k) => (k - from) / (to - from || 1));
 			const half = far.map(
-				(v) => ((wide / 2) * Math.sin(Math.PI * clamp(v, 0, 1) ** 0.8) ** 0.8 || 0) / line.length,
+				(v) => ((wide / 2) * soft((foot < lip ? v : 1 - v) * 1.6) ** 0.8) / line.length,
 			);
 			for (let j = 0; j + 1 < steps.length; j++) {
 				// And parted where it goes over from one column to the next.
@@ -345,8 +349,8 @@ function stripes(
 					[u - half[k], ...across, u + half[k]].map((v) => onNet(cut, v, steps[k]));
 				const [low, high] = [at(j), at(j + 1)];
 				for (let q = 0; q + 1 < low.length; q++) {
-					if (j === 0) put(low[0], high[q + 1], high[q]);
-					else if (j + 2 === steps.length) put(low[q], low[q + 1], high[0]);
+					if (j === 0 && foot < lip) put(low[0], high[q + 1], high[q]);
+					else if (j + 2 === steps.length && foot > lip) put(low[q], low[q + 1], high[0]);
 					else put(low[q], low[q + 1], high[q + 1], high[q]);
 				}
 			}

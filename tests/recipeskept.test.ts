@@ -49,10 +49,10 @@ vi.setConfig({ testTimeout: 60_000 });
 const KEPT: Readonly<Record<string, string>> = {
 	"r0-for-studio.json": "7eacc4ffc2ff063d",
 	"r1-1.1.0-drawn-hanging.json": "b502b2cff3b077f1",
-	"r1-1.1.0-waves.json": "89eff7fd545124de",
+	"r1-1.1.0-waves.json": "43504a02fe90c7fe",
 	"r1-1.1.0.json": "9477ad653284c483",
 	"r1-for-studio.json": "89794b096acde180",
-	"r2-1.1.0.json": "cc137aed11b64dfb",
+	"r2-1.1.0.json": "d025e1dd4082a249",
 };
 
 /** One of every brush, and a few of every kind with all sorts of settings. */

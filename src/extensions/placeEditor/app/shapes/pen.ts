@@ -1,7 +1,7 @@
 /** What of the pen is used, kept in this browser: one choice for Shapes and Sketches. */
 
 import { restTime } from "../../../../core/flow/tidy/rest.js";
-import { between, PEN, type PenChoice } from "./strokes.js";
+import { BEFORE, between, PEN, type PenChoice } from "./strokes.js";
 
 export interface PenKept {
 	pen: PenChoice;
@@ -23,6 +23,7 @@ export function keptPen(): PenKept {
 					soft: between(Number(from.soft) || 0, -1, 1),
 					hold: from.hold !== false,
 					wait: restTime(Number(from.wait) || PEN.wait),
+					before: BEFORE.find((one) => one === from.before) ?? PEN.before,
 				},
 				fingers: from.fingers === true,
 				held: from.held === true,

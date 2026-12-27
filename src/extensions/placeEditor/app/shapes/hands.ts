@@ -56,6 +56,8 @@ export interface Hover {
 	x: number;
 	y: number;
 	pen: boolean;
+	/** As it was heard: how a pen leans over the view. */
+	by?: HandEvent;
 }
 
 /** What the hands do, and what they ask of the view. Places are in CSS pixels of the page. */
@@ -107,6 +109,7 @@ const MOUSE_SLOP = 3;
 /** How long after a pen's last word a touch is taken for the hand that holds it, in milliseconds, until it goes this far, in pixels. */
 const PALM = 350;
 const PALM_FAR = 22;
+const PEN_LOST = 3000;
 /** A camera moved by a palm for less than this goes back as the pen lands. */
 const PALM_MOVED = 500;
 /** A line this far and this old is not dropped for a second finger. */
@@ -332,7 +335,8 @@ export class Hands {
 					this.press = null;
 				}
 				this.sawPen();
-				host.hover({ x: e.clientX, y: e.clientY, pen: true });
+				host.hover({ x: e.clientX, y: e.clientY, pen: true, by: e });
+				this.lostSoon();
 				return true;
 			}
 			// Held over the view with its button down, or Space: it turns the view.
@@ -462,6 +466,13 @@ export class Hands {
 	}
 
 	/** The pointer has gone off the view. */
+	/** A pen lifted out of the screen's reach may go without a word: so long after its last one it is not there, in milliseconds. */
+	private lostSoon(): void {
+		clearTimeout(this.lost);
+		this.lost = setTimeout(() => this.host.hover(null), PEN_LOST);
+	}
+	private lost: ReturnType<typeof setTimeout> | undefined;
+
 	leave(e: HandEvent): void {
 		if (this.pointers.get(e.pointerId)?.air) {
 			this.pointers.delete(e.pointerId);

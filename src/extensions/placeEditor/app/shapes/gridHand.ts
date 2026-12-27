@@ -25,7 +25,7 @@ import {
 	squareOn,
 } from "./grid.js";
 import type { SheetSeen } from "./overlay.js";
-import { add, dot, length, lieOff, unit, type V3, widest } from "./strokes.js";
+import { acrossOf, add, dot, length, lieOff, unit, type V3 } from "./strokes.js";
 import { wetBegun } from "./wet.js";
 
 /** Where the camera is, and what it looks at. */
@@ -166,7 +166,7 @@ export class GridHand {
 		if (this.asking) return asked?.shown ?? null;
 		const free = put !== null || (isLine(brush) && host.follow() === "off");
 		const met = free ? null : host.line.ground(eye, dir);
-		const wide = isLine(brush) ? widest(sizedStyle(brush.s, size.width, size.thick)) : 0;
+		const wide = isLine(brush) ? acrossOf(sizedStyle(brush.s, size.width, size.thick)) : 0;
 		const felt =
 			free || !isLine(brush) || host.follow() === "on"
 				? null

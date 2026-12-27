@@ -36,8 +36,20 @@ export interface PenChoice {
 	/** Kept still at the end of a line, it makes the shape clean; and for how long, in seconds: one of `REST_TIMES`. */
 	hold: boolean;
 	wait: number;
+	/** What is shown under it before it draws, and under a mouse. */
+	before: BeforeShown;
 }
-export const PEN: PenChoice = { press: true, tilt: true, soft: 0, hold: true, wait: REST_TIME };
+/** Nothing, how wide it would draw, or that and a little of what. */
+export const BEFORE = ["off", "size", "brush"] as const;
+export type BeforeShown = (typeof BEFORE)[number];
+export const PEN: PenChoice = {
+	press: true,
+	tilt: true,
+	soft: 0,
+	hold: true,
+	wait: REST_TIME,
+	before: "brush",
+};
 
 /** A pen's pressure, for a hand as light or as heavy as `soft` says. */
 export const pressureShaped = (pressure: number, { soft }: PenChoice): number =>
@@ -93,6 +105,9 @@ export function unhooked<Q extends { x: number; y: number }>(raw: readonly Q[]):
 	return [raw[0], ...raw.slice(a, b + 1), raw[last]];
 }
 const HOOK = { down: 4, up: 7 };
+
+/** How wide a line of it is where it is widest, all its strands beside each other. */
+export const acrossOf = (s: PathStyle): number => (s.locks > 1 ? s.spread : 0) + widest(s);
 
 /** The widest a style's pieces are, studs. */
 export const widest = (s: PathStyle): number =>

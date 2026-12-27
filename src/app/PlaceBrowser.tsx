@@ -132,6 +132,7 @@ import { isTextEntry } from "./keys.js";
 import { Menu } from "./Menu.jsx";
 import type { MenuAnchor } from "./menuPlace.js";
 import { useNextLayout } from "./nextLayout.js";
+import { heldBy, useNumberFit } from "./numberFit.js";
 import {
 	AboutBox,
 	AddButton,
@@ -466,7 +467,8 @@ const READ_ONLY =
 	"Read-only. Settings › Place Editor › Editing › Enable Place Editing lets you change values.";
 
 /** Said on an undo or redo while Enable Place Editing is off. */
-const TURN_ON = "Turn on Enable Place Editing in Settings › Place Editor › Editing to change the place.";
+const TURN_ON =
+	"Turn on Enable Place Editing in Settings › Place Editor › Editing to change the place.";
 
 /** An instance the Properties panel is showing, by the version of the place it is in. */
 export interface PlaceTarget {
@@ -4932,14 +4934,15 @@ function FieldsEditor({
 	if (mixedParts) row.texts = row.texts.map((t, i) => (mixedParts[i] ? "" : t));
 	const label = cf ? (turning ? "Orientation" : "Position") : undefined;
 	const inputs = () => [...(group.current?.querySelectorAll("input") ?? [])];
+	const asWas = useNumberFit(group, row.texts);
 	const putBack = () => {
-		for (const [i, input] of inputs().entries()) input.value = row.texts[i];
+		asWas();
 		sent.current = null;
 		setWhy(null);
 	};
 
 	const finish = async () => {
-		const texts = inputs().map((input) => input.value.trim());
+		const texts = inputs().map((input, i) => heldBy(input, row.texts[i]).trim());
 		const key = texts.join("\n");
 		if (texts.every((t, i) => t === row.texts[i]) || key === sent.current) return;
 		const numbers: (number | null)[] = [];
@@ -5646,9 +5649,17 @@ function TextEditor({
 	// The text last sent: the blur that follows an Enter does not send it again.
 	const sent = useRef<string | null>(null);
 	const initial = mixed ? "" : fieldText(edit, property.type);
+	const box = useRef<HTMLSpanElement>(null);
+	const number = edit.kind !== "string";
+	const asWas = useNumberFit(box, number ? [initial] : []);
+
+	const putBack = (input: HTMLInputElement) => {
+		if (number) asWas();
+		else input.value = initial;
+	};
 
 	const finish = async (input: HTMLInputElement) => {
-		const text = input.value;
+		const text = number ? heldBy(input, initial) : input.value;
 		if (text === initial || text === sent.current) return onDone?.();
 		const parsed = parseField(edit, property.name, text);
 		if ("why" in parsed) return setWhy(parsed.why);
@@ -5658,40 +5669,44 @@ function TextEditor({
 		if (range && value === edit.value) return;
 		sent.current = text;
 		if (!(await write(value))) {
-			input.value = initial;
+			putBack(input);
 			sent.current = null;
 		}
 	};
 	return (
 		<>
-			<input
-				className="tb place-edit-field"
-				autoFocus={autoFocus}
-				defaultValue={initial}
-				readOnly={busy}
-				placeholder={mixed ? MIXED : edit.kind === "string" ? "empty" : undefined}
-				inputMode={edit.kind === "string" ? "text" : edit.kind === "number" ? "decimal" : "numeric"}
-				spellCheck={false}
-				aria-label={property.name}
-				aria-invalid={why ? true : undefined}
-				title={why ?? undefined}
-				onFocus={(e) => e.currentTarget.select()}
-				onChange={() => {
-					sent.current = null;
-					setWhy(null);
-				}}
-				onKeyDown={(e) => {
-					if (e.key === "Enter") void finish(e.currentTarget);
-					else if (e.key === "Escape") {
-						e.currentTarget.value = initial;
+			<span ref={box} className="place-text">
+				<input
+					className="tb place-edit-field"
+					autoFocus={autoFocus}
+					defaultValue={initial}
+					readOnly={busy}
+					placeholder={mixed ? MIXED : edit.kind === "string" ? "empty" : undefined}
+					inputMode={
+						edit.kind === "string" ? "text" : edit.kind === "number" ? "decimal" : "numeric"
+					}
+					spellCheck={false}
+					aria-label={property.name}
+					aria-invalid={why ? true : undefined}
+					{...(why ? { title: why } : {})}
+					onFocus={(e) => e.currentTarget.select()}
+					onChange={() => {
 						sent.current = null;
 						setWhy(null);
-						if (onDone) onDone();
-						else e.currentTarget.select();
-					}
-				}}
-				onBlur={(e) => void finish(e.currentTarget)}
-			/>
+					}}
+					onKeyDown={(e) => {
+						if (e.key === "Enter") void finish(e.currentTarget);
+						else if (e.key === "Escape") {
+							putBack(e.currentTarget);
+							sent.current = null;
+							setWhy(null);
+							if (onDone) onDone();
+							else e.currentTarget.select();
+						}
+					}}
+					onBlur={(e) => void finish(e.currentTarget)}
+				/>
+			</span>
 			{why && <span className="place-prop-refused">{why}</span>}
 		</>
 	);

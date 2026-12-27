@@ -370,7 +370,10 @@ export function SettingsPanel(props: SettingsPanelProps) {
 							<p className="settings-empty">Nothing in Settings matches “{query.trim()}”.</p>
 						</div>
 					) : (
-						<div className="settings-current">{pageOf(tab)}</div>
+						// By its page, so that each opens at its top.
+						<div key={tab} className="settings-current">
+							{pageOf(tab)}
+						</div>
 					)}
 				</div>
 			</div>

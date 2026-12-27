@@ -19,7 +19,7 @@
  */
 
 import type { PlaceScene } from "../../core/scene.js";
-import { SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
+import { SCENE_KINDS, SCENE_STRIDE, sizeless } from "../../core/scene.js";
 
 /** Each part's box: its lowest corner then its highest, six numbers a part. */
 export function sceneBoxes(scene: PlaceScene): Float32Array {
@@ -30,6 +30,7 @@ export function sceneBoxes(scene: PlaceScene): Float32Array {
 	let i = 0;
 	// A row's first twelve floats: each axis times its size, then its middle.
 	const put = (data: ArrayLike<number>, o: number) => {
+		if (sizeless(data, o)) return;
 		for (let a = 0; a < 3; a++) {
 			const half =
 				0.5 * (Math.abs(data[o + a]) + Math.abs(data[o + 3 + a]) + Math.abs(data[o + 6 + a]));

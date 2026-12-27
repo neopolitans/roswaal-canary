@@ -224,6 +224,8 @@ export interface ShapesHost
 	land?(eye: V3, dir: V3, most: number): (Pick<Hit, "t" | "normal"> & { water: boolean }) | null;
 	/** There is water here. */
 	water?(): boolean;
+	/** And its colour; null where there is none. */
+	waterColour?(): string | null;
 	/** Where a ray meets Terrain, asked of the place; null in one with none, and where `land` has it. */
 	ground(eye: V3, dir: V3, most: number): ReturnType<LineHost["terrain"]>;
 	/** Every row of the outermost Model the part `id` is in, itself among them. */
@@ -488,6 +490,7 @@ export class ShapesSession {
 			sculpture,
 		);
 		const { land } = host;
+		this.line.waterColour = () => host.waterColour?.() ?? null;
 		if (land) this.line.land = (eye, dir, most) => land(eye, dir, most);
 		const { pen, fingers, held } = keptPen();
 		this.pen = pen;
@@ -2658,7 +2661,7 @@ export class ShapesSession {
 			return this.restyle((was) => ({ ...was, s: { ...was.s, detail } }) as Dyed);
 		if (this.making) return;
 		sculpture.shapes.forEach((f, i) => {
-			if (hasDetail(f)) sculpture.put({ ...f, s: { ...f.s, detail } }, i);
+			if (hasDetail(f)) sculpture.put({ ...f, s: { ...f.s, detail } } as FlowShape, i);
 		});
 		this.changed();
 	}

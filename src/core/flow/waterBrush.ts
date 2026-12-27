@@ -8,6 +8,8 @@ import {
 	FALL_STYLE,
 	type FallStyle,
 	type FlowShape,
+	FOAM_STYLE,
+	type FoamStyle,
 	madeNew,
 	RIPPLES_STYLE,
 	type RipplesStyle,
@@ -19,7 +21,9 @@ import {
 	type WaveStyle,
 } from "./recipe.js";
 
-export const WATER_KINDS = ["wave", "fall", "ripples", "swell"] as const;
+import { FOAM_PLACED } from "./sea/foam.js";
+
+export const WATER_KINDS = ["wave", "fall", "ripples", "swell", "foam"] as const;
 export type WaterKind = (typeof WATER_KINDS)[number];
 
 interface WaterStyles {
@@ -27,6 +31,7 @@ interface WaterStyles {
 	fall: FallStyle;
 	ripples: RipplesStyle;
 	swell: SwellStyle;
+	foam: FoamStyle;
 }
 /** How each kind of water starts. */
 export const WATER_STYLES: Readonly<WaterStyles> = {
@@ -34,6 +39,7 @@ export const WATER_STYLES: Readonly<WaterStyles> = {
 	fall: FALL_STYLE,
 	ripples: RIPPLES_STYLE,
 	swell: SWELL_STYLE,
+	foam: FOAM_STYLE,
 };
 
 interface WaterBrushOf<K extends WaterKind> {
@@ -57,6 +63,23 @@ export function waterSample(kind: WaterKind, s: object): unknown {
 	const at = (x: number, y: number, z: number) => ({ p: [x, y, z] });
 	if (kind === "wave")
 		return { type: kind, pts: [at(-16, 0, 5), at(-6, 0, 0), at(6, 0, -1), at(16, 0, 4)], s };
+	if (kind === "foam") {
+		const { kind: of = FOAM_STYLE.kind, size = FOAM_STYLE.size } = s as Partial<FoamStyle>;
+		const by = size / FOAM_STYLE.size;
+		const placed = FOAM_PLACED[of];
+		const pts =
+			placed === "at"
+				? [at(0, 0, 0)]
+				: placed
+					? [at(-6 * by, 0, -2 * by), at(6 * by, 0, 2 * by)]
+					: [
+							at(-12 * by, 0, 2 * by),
+							at(-4 * by, 0, -1 * by),
+							at(4 * by, 0, 1 * by),
+							at(12 * by, 0, -2 * by),
+						];
+		return { type: kind, pts, seed: 1, s };
+	}
 	if (kind === "fall") return { type: kind, pts: [at(0, 20, 0)], way: [0, 0, 1], s };
 	if (kind === "ripples") return { type: kind, pts: [at(0, 0, 0)], s };
 	return { type: kind, rx: 18, rz: 10, s };
@@ -149,6 +172,16 @@ const FIELDS: { readonly [K in WaterKind]: readonly (readonly [string, keyof Wat
 			["pieceLength", "piece"],
 			["vary", "vary"],
 		],
+		foam: [
+			["kind", "kind"],
+			["size", "size"],
+			["spread", "spread"],
+			["amount", "much"],
+			["raised", "raised"],
+			["side", "side"],
+			["vary", "vary"],
+			["detail", "detail"],
+		],
 		swell: [
 			["height", "high"],
 			["crestToCrest", "long"],
@@ -181,4 +214,5 @@ export const WATER_CURVES: Readonly<Record<WaterKind, readonly (readonly [string
 	],
 	ripples: [],
 	swell: [],
+	foam: [],
 };

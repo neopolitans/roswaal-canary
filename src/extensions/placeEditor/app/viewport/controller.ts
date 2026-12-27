@@ -4302,6 +4302,7 @@ export class ViewportController {
 			gizmoSize: () => this.gizmoSize() * this.lens(),
 			grid: () => (this.alone && this.gridChoice.on ? (this.gridAt?.[1] ?? null) : null),
 			land: (eye, dir, most) => this.landHit(eye, dir, most),
+			waterColour: () => this.terrain.waterColour,
 			sketch: () => this.book,
 			water: () => !this.alone && this.terrain.land.hasWater,
 			ground: (eye, dir, most) => {

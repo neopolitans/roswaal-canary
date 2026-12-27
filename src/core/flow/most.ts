@@ -11,6 +11,7 @@ import { PieceWriter } from "./pieces.js";
 import {
 	DETAIL,
 	type FlowShape,
+	FOAM_RANGES,
 	hasDetail,
 	type PathShape,
 	RINGS_RANGES,
@@ -97,6 +98,10 @@ function coarser(f: FlowShape, by: number): FlowShape {
 			return { ...f, s: { ...f.s, piece: f.s.piece * by, rings: fewer(f.s.rings, each, 1) } };
 		case "swell":
 			return { ...f, s: { ...f.s, piece: f.s.piece * each } };
+		case "foam":
+			return f.s.much > FOAM_RANGES.much[0]
+				? { ...f, s: { ...f.s, much: f.s.much / by } }
+				: { ...f, s: { ...f.s, size: f.s.size * by } };
 		// There are never so many of them.
 		case "blocks":
 			return f;

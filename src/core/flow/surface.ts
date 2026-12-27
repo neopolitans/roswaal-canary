@@ -383,6 +383,9 @@ function sheetsOf(f: FlowShape, out: PieceWriter): Sheet[] {
 			return [rippleSheet(f)];
 		case "swell":
 			return [swellSheet(f)];
+		// Nothing stands on foam.
+		case "foam":
+			return [];
 	}
 }
 

@@ -610,7 +610,56 @@ export interface SwellShape extends Placed {
 	s: SwellStyle;
 }
 
-export type WaterShape = WaveShape | FallShape | RipplesShape | SwellShape;
+/** Every kind of foam: `sea/foam.ts` says what each is. */
+export const FOAM_KINDS = [
+	"edge",
+	"rings",
+	"bubbles",
+	"cells",
+	"patch",
+	"corner",
+	"arcs",
+	"streaks",
+	"crescents",
+	"scallops",
+	"fingers",
+	"swirl",
+	"dots",
+	"trail",
+	"sparkles",
+	"splash",
+] as const;
+export type FoamKind = (typeof FOAM_KINDS)[number];
+
+/** `foam` is its colour, `c2` that of its shaded side, and `c1` of the water seen in it, or of its outline. */
+export interface FoamStyle extends WaterLook {
+	kind: FoamKind;
+	/** About half as wide as one large round of it, studs: all of it goes by that. */
+	size: number;
+	/** How far it spreads from where it was drawn, and how much of it there is, of what is usual. */
+	spread: number;
+	much: number;
+	/** How unlike its parts are. */
+	vary: number;
+	/** How far it stands out of the water: 0 lies flat on it. */
+	raised: number;
+	/** The side of its line it goes to, seen the way that was drawn. */
+	side: "left" | "right";
+	/** How finely it is cut, 0 to 1: the smallest of it goes first. `DETAIL` where it does not say. */
+	detail?: number;
+}
+
+export interface FoamShape extends Placed {
+	type: "foam";
+	/** The line it lies along, or where it lies and which way from there. */
+	pts: WaterPoint[];
+	closed?: boolean;
+	/** Which of the ways chance falls: no two strokes are alike. */
+	seed?: number;
+	s: FoamStyle;
+}
+
+export type WaterShape = WaveShape | FallShape | RipplesShape | SwellShape | FoamShape;
 export type FlowShape = PathShape | RingsShape | BlocksShape | WaterShape;
 
 /** What each kind is called: in the place, "Path 1", and in what an undo says. */
@@ -622,6 +671,7 @@ export const SHAPE_NAMES: Readonly<Record<FlowShape["type"], string>> = {
 	fall: "Fall",
 	ripples: "Ripples",
 	swell: "Swell",
+	foam: "Foam",
 };
 
 /** What `f` is called: by its brush, where it says one. */
@@ -669,7 +719,8 @@ export const WIND = 2;
 /** How finely water is cut where a recipe does not say. Never changed: recipes that leave it out go by it. */
 export const DETAIL = 0.4;
 /** Whether `f` is cut as finely as its `detail` says: what is made in an older way has other numbers for that. */
-export const hasDetail = (f: FlowShape): f is WaveShape => f.type === "wave" && (f.made ?? 1) > 1;
+export const hasDetail = (f: FlowShape): f is WaveShape | FoamShape =>
+	f.type === "foam" || (f.type === "wave" && (f.made ?? 1) > 1);
 
 /** A wave as one starts. */
 export const WAVE_STYLE: WaveStyle = {
@@ -716,6 +767,19 @@ export const FALL_STYLE: FallStyle = {
 	c1: "#80bac8",
 	c2: "#cfe4e4",
 	foam: "#ecf4f2",
+};
+export const FOAM_STYLE: FoamStyle = {
+	kind: "edge",
+	size: 1.6,
+	spread: 1,
+	much: 1,
+	vary: 0.6,
+	raised: 0,
+	thick: 0.1,
+	side: "right",
+	c1: "#2c6675",
+	c2: "#bfe6ea",
+	foam: "#f4fcfa",
 };
 export const RIPPLES_STYLE: RipplesStyle = {
 	rings: 3,
@@ -1497,6 +1561,15 @@ export const SWELL_RANGES = {
 	foamAt: [0, 1, SHARE],
 } as const satisfies Record<string, Range>;
 
+export const FOAM_RANGES = {
+	size: [0.05, 200, STUDS],
+	spread: [0.1, 6, SHARE],
+	much: [0.1, 4, SHARE],
+	vary: [0, 1, SHARE],
+	raised: [0, 3, SHARE],
+	thick: [0.02, 100, STUDS],
+} as const satisfies Record<string, Range>;
+
 /** What every kind of water has after its numbers. */
 function waterLook(s: Loose, start: WaterLook) {
 	return {
@@ -1588,6 +1661,29 @@ function swellOf(from: Loose): SwellShape {
 	};
 }
 
+function foamOf(from: Loose): FoamShape {
+	const s = object(from.s ?? {}, "The style");
+	const kind =
+		s.kind === undefined ? FOAM_STYLE.kind : oneOf(s.kind, FOAM_KINDS, "The kind of foam");
+	const seed = from.seed === undefined ? 0 : number(from.seed, [0, SEEDS - 1, 1], "The seed");
+	return {
+		type: "foam",
+		pts: waterPoints(from.pts, 1),
+		...closedIn(from),
+		...(seed ? { seed } : {}),
+		s: {
+			kind,
+			...numbersOf(s, FOAM_RANGES, FOAM_STYLE),
+			side:
+				s.side === undefined
+					? FOAM_STYLE.side
+					: oneOf(s.side, ["left", "right"], "The side it goes to"),
+			...waterLook(s, FOAM_STYLE),
+			...finely(s),
+		},
+	};
+}
+
 /** Three axes, square to each other and right-handed, or a refusal. */
 function axesOf(v: unknown): [Vec, Vec, Vec] {
 	if (!Array.isArray(v) || v.length !== 3) return refuse("The turning is not three axes");
@@ -1605,7 +1701,16 @@ function axesOf(v: unknown): [Vec, Vec, Vec] {
 }
 
 /** Every kind of shape there is. */
-export const SHAPE_TYPES = ["path", "rings", "blocks", "wave", "fall", "ripples", "swell"] as const;
+export const SHAPE_TYPES = [
+	"path",
+	"rings",
+	"blocks",
+	"wave",
+	"fall",
+	"ripples",
+	"swell",
+	"foam",
+] as const;
 
 /**
  * How many ways there have been of making each kind into pieces. A new way is
@@ -1623,6 +1728,7 @@ export const WAYS: Readonly<Record<FlowShape["type"], number>> = {
 	fall: 1,
 	ripples: 1,
 	swell: 1,
+	foam: 1,
 };
 
 /** Whether the newest way of making `f` can make anything else of it than those before. */
@@ -1652,6 +1758,7 @@ const READERS: { [K in FlowShape["type"]]: (from: Loose) => Extract<FlowShape, {
 	fall: fallOf,
 	ripples: ripplesOf,
 	swell: swellOf,
+	foam: foamOf,
 };
 
 /**

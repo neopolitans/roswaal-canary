@@ -12,19 +12,32 @@ import { fallsTo } from "../../../../core/flow/falls.js";
 import type {
 	FallStyle,
 	FlowShape,
+	FoamShape,
 	PathShape,
 	Vec,
 	WaterPoint,
 	WaterShape,
 } from "../../../../core/flow/recipe.js";
-import { madeNew, readRecipe } from "../../../../core/flow/recipe.js";
+import { FOAM_STYLE, madeNew, readRecipe } from "../../../../core/flow/recipe.js";
+import { FOAM_PLACED } from "../../../../core/flow/sea/foam.js";
 import type { WaterBrush } from "../../../../core/flow/waterBrush.js";
 import { Clean, type Place } from "./clean.js";
 import { type LineHost, pressureOf, type Sheet } from "./drawing.js";
 import { floorGround, floorHit } from "./floor.js";
 import type { HandEvent } from "./hands.js";
 import { Held } from "./held.js";
-import { add, dot, length, onPlane, type PenChoice, sub, unit, type V3 } from "./strokes.js";
+import { alongShore, cornerBy, type Feel, postBy } from "./shore.js";
+import {
+	add,
+	between,
+	dot,
+	length,
+	onPlane,
+	type PenChoice,
+	sub,
+	unit,
+	type V3,
+} from "./strokes.js";
 import { waterSized } from "./water.js";
 
 const UP: Vec = [0, 1, 0];
@@ -36,6 +49,19 @@ const REACH = 4000;
 const SMALL = 1.5;
 /** How large a patch of sea is that was only pressed. */
 const PATCH = 14;
+/** What foam lies against is looked for so far off, times as large as it is, and at least so many studs. */
+const BESIDE = { times: 4, studs: 6 };
+/** How many times its size foam reaches that goes round one place, or away from it. */
+const REACHES = {
+	rings: 3.5,
+	bubbles: 3,
+	swirl: 3.4,
+	splash: 2.8,
+	corner: 6,
+	crescents: 7,
+} as const;
+/** A stroke's seed is one of so many. */
+const SEEDS = 9973;
 
 export interface Wet {
 	brush: WaterBrush;
@@ -84,6 +110,8 @@ export class WetStroke extends Held {
 	private bed: number | null = null;
 	private sounding: Promise<void> | null = null;
 	private near: Ground | null = null;
+	/** Foam as it lies against what is beside it: found once, when the hand is up. */
+	private lain: FoamShape | null = null;
 	/** How hard the pen has pressed, all told. */
 	private pressed = 0;
 
@@ -95,7 +123,14 @@ export class WetStroke extends Held {
 		now: () => number = () => performance.now(),
 	) {
 		// A fall is a point and a way, and a patch a size: there is nothing to make clean.
-		super(pen, now, wet.brush.kind === "wave" || wet.brush.kind === "ripples");
+		const { brush } = wet;
+		super(
+			pen,
+			now,
+			brush.kind === "wave" ||
+				brush.kind === "ripples" ||
+				(brush.kind === "foam" && !FOAM_PLACED[brush.s.kind]),
+		);
 	}
 
 	get deaf(): boolean {
@@ -160,6 +195,8 @@ export class WetStroke extends Held {
 		this.face = met && unit(met.normal);
 		this.met = met !== null;
 		this.from = wetBegun(host, this.wet.brush.kind, { eye, ray, met: met?.at ?? null });
+		if (this.wet.brush.kind === "foam" && met)
+			this.from = this.onWater(this.from, unit(met.normal));
 		if (this.wet.brush.kind !== "fall") return;
 		const out = add(this.from, this.way());
 		const there = host.land?.(out, [0, -1, 0], REACH);
@@ -173,6 +210,14 @@ export class WetStroke extends Held {
 				if (hit) this.bed = out[1] - hit.t;
 				if (!this.ended) host.redraw();
 			});
+	}
+
+	/** `at`, on what is out of the water, down on the water beside it; itself where there is none. */
+	private onWater(at: Vec, face: V3): Vec {
+		const { host } = this;
+		const from = add(add(at, face, 0.6), UP, 0.3);
+		const down = host.ground(from, [0, -1, 0]);
+		return down?.is === "water" ? [at[0], from[1] - down.t, at[2]] : at;
 	}
 
 	/** The samples heard, on the level it began on. */
@@ -263,6 +308,12 @@ export class WetStroke extends Held {
 					s: waterSized("ripples", brush.s, width, thick),
 				});
 			}
+			case "foam": {
+				if (this.ended && this.lain) return this.named(this.lain);
+				const f = this.foam(wide > SMALL, far);
+				if (this.ended && f) this.lain = f;
+				return f && this.named(f);
+			}
 			case "swell": {
 				const r = Math.max(1, wide > 1 ? far : PATCH);
 				const s = waterSized("swell", brush.s, width, thick);
@@ -278,6 +329,72 @@ export class WetStroke extends Held {
 				return this.named({ ...fall, s: { ...s, drop: Math.max(0.5, drop ?? s.drop) } });
 			}
 		}
+	}
+
+	/** Foam as it was drawn; and once the hand is up, against the shore, the wall or the post beside it. */
+	private foam(drawn: boolean, far: number): FoamShape | null {
+		const { from, raw, wet } = this;
+		if (wet.brush.kind !== "foam" || !from) return null;
+		const s = this.dyed(waterSized("foam", wet.brush.s, wet.width, wet.thick));
+		const { kind } = s;
+		const placed = FOAM_PLACED[kind];
+		const feel = this.ended ? this.feel : null;
+		const reach = Math.max(BESIDE.studs, s.size * BESIDE.times);
+		const last = raw[raw.length - 1].p;
+		// Pressed on a wall or a post, it is looked for from a little off that.
+		const wall = this.face && level(this.face);
+		const off = wall ? add(from, wall, 0.3) : from;
+		const with_ = (pts: WaterPoint[], more: Partial<FoamShape["s"]> = {}): FoamShape => ({
+			type: "foam",
+			pts,
+			seed: this.seed,
+			s: { ...s, ...more },
+		});
+		if (placed === "at") {
+			const size = drawn ? far / REACHES[kind as keyof typeof REACHES] : s.size;
+			const post = kind === "rings" && feel ? postBy(off, reach, feel) : null;
+			// Its first ring lies close round what stands there.
+			if (post)
+				return with_([{ p: post.p }], {
+					size: drawn ? size : between(post.r, s.size * 0.5, s.size * 5),
+				});
+			return with_([{ p: from }], { size });
+		}
+		if (placed) {
+			const corner = kind === "corner" && feel ? cornerBy(off, reach, feel) : null;
+			const long = drawn ? far : s.size * REACHES[kind as keyof typeof REACHES];
+			if (corner) return with_([{ p: corner.p }, { p: add(corner.p, corner.way, long) }]);
+			return with_([{ p: from }, { p: drawn ? last : add(from, this.way(), long) }]);
+		}
+		const pts = drawn ? this.line() : null;
+		return pts && this.against(with_(pts));
+	}
+	/** Foam along a line, laid along the shore or the wall beside that where it is of a kind that lies there. */
+	private against(f: FoamShape): FoamShape {
+		const { kind, size } = f.s;
+		if (!this.ended || f.closed || (kind !== "edge" && kind !== "scallops")) return f;
+		const found = alongShore(
+			f.pts.map(({ p }) => p),
+			Math.max(BESIDE.studs, size * BESIDE.times),
+			this.feel,
+		);
+		return found
+			? { ...f, pts: found.pts.map((p) => ({ p })), s: { ...f.s, side: found.side } }
+			: f;
+	}
+	private readonly feel: Feel = (from, way, most) => {
+		const hit = this.host.ground(from, way);
+		return hit && hit.is !== "water" && hit.t <= most ? { t: hit.t, n: hit.normal } : null;
+	};
+	/** Foam's style with the water in it as that is here, where nobody chose another colour for it. */
+	private dyed(s: FoamShape["s"]): FoamShape["s"] {
+		const c1 = s.c1 === FOAM_STYLE.c1 ? this.host.waterColour?.() : null;
+		return c1 ? { ...s, c1 } : s;
+	}
+	/** No two strokes alike, and each the same whenever it is made. */
+	private get seed(): number {
+		const [{ x, y, ms }] = this.raw;
+		return 1 + (Math.floor(x * 73 + y * 151 + (ms ?? 0)) % SEEDS);
 	}
 
 	end(): boolean {
@@ -329,6 +446,16 @@ export class WetStroke extends Held {
 				...shut,
 				s: waterSized("wave", brush.s, width, thick),
 			});
+		if (brush.kind === "foam")
+			return this.named(
+				this.against({
+					type: "foam",
+					pts: at,
+					...shut,
+					seed: this.seed,
+					s: this.dyed(waterSized("foam", brush.s, width, thick)),
+				}),
+			);
 		if (brush.kind !== "ripples") return null;
 		return this.named({
 			type: "ripples",

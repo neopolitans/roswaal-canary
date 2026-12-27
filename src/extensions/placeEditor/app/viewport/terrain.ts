@@ -14,6 +14,7 @@
  * within its own budget, its rings no wider than the ground's.
  */
 
+import { hexOfRgb } from "../../../../app/colourMath.js";
 import { readPreferences } from "../../../../app/preferences.js";
 import type { GrassLook } from "../../core/terrainGrass.js";
 import {
@@ -361,6 +362,12 @@ export class TerrainLoader {
 		readonly waterBudget: number = waterTriangles(),
 		readonly waterDraws = small() ? WATER_DRAWS_TOUCH : WATER_DRAWS_DESKTOP,
 	) {}
+
+	/** The colour of its water, as text; null where it has none. */
+	get waterColour(): string | null {
+		const { waterLook: look } = this;
+		return look && this.land.hasWater ? hexOfRgb(look.colour.map((v) => v * 255)) : null;
+	}
 
 	/** The scene's terrain now, from the place at `stamp`; `eye` where the camera is. */
 	show(terrain: SceneTerrain | undefined, stamp: string | undefined, eye: readonly number[]): void {

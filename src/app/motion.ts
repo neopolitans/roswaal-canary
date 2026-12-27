@@ -93,6 +93,8 @@ function end(run: Run): void {
 	if (runs.get(run.el) === run) runs.delete(run.el);
 	held.delete(run);
 	if (!run.gone) return;
+	// It was held at nothing to the end: whoever has it still may put it back.
+	run.motion.cancel();
 	// And the likenesses it stood in, once nothing stands in them.
 	let like = run.el.parentElement;
 	run.el.remove();

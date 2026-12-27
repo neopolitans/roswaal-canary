@@ -55,10 +55,53 @@ describe("every wheel", () => {
 	it("keeps the hue in the middle, and black's hue and saturation", () => {
 		const was = { h: 200, s: 0.4, v: 0.7 };
 		expect(hsvAt("disc", [0.5, 0.5], was).h).toBe(200);
-		expect(hsvAt("triangle", pointOf("triangle", { h: 0, s: 0, v: 0 }), was)).toMatchObject({
+		expect(hsvAt("triangle", pointOf("triangle", { h: 200, s: 0, v: 0 }), was)).toMatchObject({
 			h: 200,
 			s: 0.4,
 		});
+	});
+
+	it("has its triangle's corner of full colour at the ring's mark, whatever the hue", () => {
+		const from = ([x, y]: readonly [number, number]) => [x - 0.5, y - 0.5] as const;
+		for (let h = 0; h < 360; h += 15) {
+			const [mx, my] = from(pointOf("hue", { h, s: 1, v: 1 }));
+			const [cx, cy] = from(pointOf("triangle", { h, s: 1, v: 1 }));
+			expect(mx * cy - my * cx, `${h}`).toBeCloseTo(0, 9);
+			expect(mx * cx + my * cy, `${h}`).toBeGreaterThan(0);
+			// White and black are at the other two, white first by the clock.
+			for (const [v, by] of [
+				[1, 120],
+				[0, 240],
+			]) {
+				const [x, y] = from(pointOf("triangle", { h, s: 0, v }));
+				const [tx, ty] = from(pointOf("triangle", { h: h + by, s: 1, v: 1 }));
+				expect(x).toBeCloseTo(tx, 9);
+				expect(y).toBeCloseTo(ty, 9);
+			}
+		}
+	});
+
+	it("turns the triangle with the ring, and the colour picked keeps its place in it", () => {
+		let hsv = { h: 10, s: 0.35, v: 0.8 };
+		const corners = (h: number) =>
+			[
+				[1, 1],
+				[0, 1],
+				[0, 0],
+			].map(([s, v]) => pointOf("triangle", { h, s, v }));
+		const away = (h: number) => {
+			const [x, y] = pointOf("triangle", { ...hsv, h });
+			return corners(h).map(([a, b]) => Math.hypot(x - a, y - b));
+		};
+		const first = away(hsv.h);
+		for (const h of [75, 190, 300, 359]) {
+			hsv = hsvAt("hue", pointOf("hue", { h, s: 1, v: 1 }), hsv);
+			expect(hsv.h).toBeCloseTo(h, 6);
+			expect([hsv.s, hsv.v]).toEqual([0.35, 0.8]);
+			away(hsv.h).forEach((d, i) => {
+				expect(d).toBeCloseTo(first[i], 9);
+			});
+		}
 	});
 
 	it("tells the ring from the triangle in it", () => {

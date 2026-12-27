@@ -10,11 +10,12 @@
  * drawn there says which of the two is meant. Not every brush is held out of a
  * gap: see `Gaps`.
  *
- * The parts are gone through once for all of the rays: those by which none of
- * them passes are not asked again.
+ * Parts in no tree (rowTree.ts) are gone through once for all of the rays:
+ * those by which none of them passes are not asked again.
  */
 
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
+import { treeOf } from "../viewport/rowTree.js";
 import type { Hit, LineHost } from "./drawing.js";
 import { add, between, dot, length, scaled, sub, unit, type V3 } from "./strokes.js";
 
@@ -31,7 +32,10 @@ export const spotsRound = (x: number, y: number, r: number): [number, number][] 
 
 const NONE = { data: new Float32Array(0), count: 0 };
 
-/** The rows of `scene` that a ray from `eye` along one of `dirs`, which are close together, may meet. */
+/**
+ * The rows of `scene` that a ray from `eye` along one of `dirs`, which are
+ * close together, may meet; and all of a list with a tree, which has no need.
+ */
 export function rowsAlong(scene: PlaceScene, eye: V3, dirs: readonly V3[]): PlaceScene {
 	const mid = unit(dirs.reduce((sum, d) => [sum[0] + d[0], sum[1] + d[1], sum[2] + d[2]]));
 	const wide = Math.max(...dirs.map((d) => Math.sqrt(Math.max(0, 1 - dot(unit(d), mid) ** 2))));
@@ -39,6 +43,10 @@ export function rowsAlong(scene: PlaceScene, eye: V3, dirs: readonly V3[]): Plac
 		const out = {} as PlaceScene["kinds"];
 		for (const kind of SCENE_KINDS) {
 			const { data, count } = from[kind];
+			if (treeOf(data)) {
+				out[kind] = from[kind];
+				continue;
+			}
 			const found: number[] = [];
 			for (let i = 0; i < count; i++) {
 				const at = i * SCENE_STRIDE;

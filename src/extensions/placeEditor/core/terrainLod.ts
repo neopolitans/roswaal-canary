@@ -561,10 +561,18 @@ export function parentKey(key: string): string | null {
 	return nodeKey(level + 1, Math.floor(at[0] / 2), Math.floor(at[1] / 2), Math.floor(at[2] / 2));
 }
 
+/** ancestorKeys' answers: asked for every node chosen, each time the camera has moved on a little. */
+const above = new Map<string, readonly string[]>();
+const ABOVE_MOST = 20_000;
+
 /** Every node over `key`, nearest first. */
-export function ancestorKeys(key: string): string[] {
+export function ancestorKeys(key: string): readonly string[] {
+	const had = above.get(key);
+	if (had) return had;
 	const out: string[] = [];
 	for (let k = parentKey(key); k; k = parentKey(k)) out.push(k);
+	if (above.size >= ABOVE_MOST) above.clear();
+	above.set(key, out);
 	return out;
 }
 

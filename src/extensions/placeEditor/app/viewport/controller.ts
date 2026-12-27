@@ -313,6 +313,7 @@ import {
 } from "./renderFeatures.js";
 import { DragResampler, type Step } from "./resample.js";
 import { keepRows, sameIds, stepShown, type ViewKept, wayBack } from "./rowsKept.js";
+import { RowTrees } from "./rowTree.js";
 import { shadersFirst } from "./shadersFirst.js";
 import { FloatingSticks, type StickPad } from "./sideways.js";
 import { boundsOf, type Silhouette } from "./silhouette.js";
@@ -1499,7 +1500,7 @@ export class ViewportController {
 	readonly colours: ColourSource = {
 		box: () => this.canvas?.getBoundingClientRect() ?? new DOMRect(),
 		at: (x, y) => {
-			const { place } = this;
+			const place = this.rayed();
 			const box = this.colours.box();
 			if (!place || !this.onPicture(x - box.left, y - box.top, box)) return null;
 			const hit = rayHit(place, this.eye(), this.rayAt(x - box.left, y - box.top, box));
@@ -1961,7 +1962,7 @@ export class ViewportController {
 		const world = asShown && this.outlineMode() === "world";
 		const boxes: Float32Array[] = [];
 		for (const index of indices) {
-			const box = world ? outlineBox("world", this.rowsOf([index])) : this.boxFor(index);
+			const box = world ? this.worldBoxOf(index) : this.boxFor(index);
 			if (box.length >= SCENE_STRIDE) boxes.push(tintedOutline(box, alpha, this.palette.selection));
 		}
 		const out = new Float32Array(boxes.length * SCENE_STRIDE);
@@ -2908,11 +2909,28 @@ export class ViewportController {
 		// it walked every part picked (1.5 ms for 5,000 on a computer).
 		const kept = this.boxKept;
 		if (kept && kept.of === indices) return kept.box;
+		// And that of what the pointer goes over, a Model after another and back.
+		const one = indices.length === 1 && indices !== this.selection ? indices[0] : null;
+		const had = one === null ? undefined : this.boxOfOne.get(one);
+		if (had) return had;
 		const pivot = indices.length === 1 ? this.pivots[indices[0]] : undefined;
 		const box = outlineBox("axis", this.rowsOf(indices), undefined, pivot);
 		if (indices === this.selection) this.boxKept = { of: indices, box };
+		if (one !== null) this.boxOfOne.set(one, box);
 		return box;
 	}
+	/** One's box square to the world, for Outline Mode's World Aligned Bounds Box. */
+	private worldBoxOf(index: number): Float32Array {
+		let box = this.worldOfOne.get(index);
+		if (!box) {
+			box = outlineBox("world", this.rowsOf([index]));
+			this.worldOfOne.set(index, box);
+		}
+		return box;
+	}
+	private readonly worldOfOne = new Map<number, Float32Array>();
+	/** The boxes of single Models and Folders, until the parts change: see boxRound and boxesMoved. */
+	private readonly boxOfOne = new Map<number, Float32Array>();
 
 	/** The selection's box, until it or the parts change: see boxRound and boxesMoved. */
 	private boxKept: { of: readonly number[]; box: Float32Array } | null = null;
@@ -2923,6 +2941,8 @@ export class ViewportController {
 	/** The parts' boxes or pivots changed: the selection's is worked out again. */
 	private boxesMoved(): void {
 		this.boxKept = null;
+		this.boxOfOne.clear();
+		this.worldOfOne.clear();
 		this.worldKept = null;
 		this.boxesKept.clear();
 		this.pieceKept = undefined;
@@ -3129,12 +3149,19 @@ export class ViewportController {
 		return { items, grab: eye.map((v, a) => v + d[a] * hit.t), byPivot: false };
 	}
 
+	private readonly rowTrees = new RowTrees();
+	/** The place for a ray to be asked of. While a drag writes its rows where they are, they have no trees. */
+	private rayed(): ViewportPlace | null {
+		if (this.place && !this.drag) this.rowTrees.follow(this.place);
+		return this.place;
+	}
+
 	/**
 	 * The part a press along `d` is on, and where: what `partUnder` says, but
 	 * for one that Terrain stands before. Water is seen through.
 	 */
 	private partAlong(eye: number[], d: number[], seen?: number): { id: number; t: number } | null {
-		const { place } = this;
+		const place = this.rayed();
 		const hit = place && partUnder(place, eye, d, seen);
 		if (!hit || this.alone) return hit;
 		const land = (most: number) => this.terrain.land.hit(eye, d, most, true) !== null;
@@ -4282,7 +4309,11 @@ export class ViewportController {
 		const host: ShapesHost = {
 			...this.handsOf(canvas),
 			view: () => this.view,
-			scene: () => this.shapesScene(),
+			scene: () => {
+				const scene = this.shapesScene();
+				if (scene && !this.drag) this.rowTrees.follow(scene);
+				return scene;
+			},
 			without: (rows) => {
 				this.shapesTaken = rows;
 				this.shapesBase = null;
@@ -4664,7 +4695,8 @@ export class ViewportController {
 					{ width, height },
 					(dir) => this.landSeen(eye, dir),
 					(dir, most) => {
-						const hit = this.place && rayHit(this.place, [...eye], [...dir]);
+						const place = this.rayed();
+						const hit = place && rayHit(place, [...eye], [...dir]);
 						return !hit || hit.t > most;
 					},
 				);
@@ -5504,7 +5536,7 @@ export class ViewportController {
 	 * before the view has a place.
 	 */
 	async insertSpot(size: readonly number[], aim?: InsertAim): Promise<number[] | null> {
-		const place = this.place;
+		const place = this.rayed();
 		if (!place) return null;
 		const eye = aim ? [...aim.eye] : this.eye();
 		const forward = aim ? [...aim.dir] : this.back().map((v) => -v);
@@ -5631,7 +5663,8 @@ export class ViewportController {
 
 	/** What a zoom along `d` comes to, a part, the ground or the water, and how near it stops: nearer to a small thing. Null for nothing. */
 	private metAlong(eye: number[], d: number[]): { t: number; stops: number } | null {
-		const part = this.place && rayHit(this.place, eye, d);
+		const place = this.rayed();
+		const part = place && rayHit(place, eye, d);
 		const land = this.landHit(eye, d, part?.t ?? LAND_REACH);
 		const met = land ?? part;
 		if (!met) return null;

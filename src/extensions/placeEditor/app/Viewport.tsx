@@ -337,8 +337,9 @@ export function Viewport({
 				subscribe: controller.subscribe,
 				doing: () => controller.keysNow().dragging !== null,
 				stays: () => {
-					const { shaping, sketching } = controller.getState();
-					return controller.keysSaid && !(shaping ?? sketching)?.getState().bare;
+					const { shaping, sketching, profiling } = controller.getState();
+					const bare = (shaping ?? sketching)?.getState().bare ?? profiling !== null;
+					return controller.keysSaid && !bare;
 				},
 				gestures: (ask) => {
 					const { shaping, sketching } = controller.getState();

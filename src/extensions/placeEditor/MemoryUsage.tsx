@@ -1,16 +1,23 @@
 /**
- * The memory bar, as a game's graphics settings show one: the memory in use,
- * the 3D view's part and the total, on Settings' Graphics page and at the foot
- * of the Rendering panel. What it can say of each is `memoryFigures.ts`'s.
+ * The memory bar: what Roswaal holds, split by what it is for, and one line
+ * with the 3D view's part and the total. At the foot of the Rendering panel,
+ * with the preset and Reset on its line, and on Settings' Graphics page, open.
+ * What it can say of each is `memoryFigures.ts`'s.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { api, type PageSystem, type SystemMemory } from "../../app/api.js";
+import { heldHere } from "../../app/heldMemory.js";
 import { useHostCan } from "../../app/host.js";
+import { Icon } from "../../app/icons.jsx";
+import { IS_STATIC_HOST } from "../../app/pages.js";
 import { currentPlatform } from "../../app/preferences.js";
+import { addHeld, type HeldMemory } from "../../core/heldMemory.js";
 import {
+	COUNTED,
 	type MemoryFigures,
+	type MemoryPart,
 	memoryFigures,
 	pageSystem,
 	roughMemory,
@@ -22,19 +29,32 @@ import { viewMemory } from "./viewMemory.js";
 const READ_MS = 2000;
 
 /**
- * The daemon's figures, one request for every bar in sight: Settings opens
- * over the Rendering panel, whose own bar goes on.
+ * What the host says, asked once for every bar in sight: Settings opens over
+ * the Rendering panel, whose own bar goes on. `on`: the page's system, where
+ * it can be on the daemon's computer; the website's host is in the browser.
  */
-let last: { at: number; answer: Promise<SystemMemory | null> } | null = null;
-function askSystem(on: PageSystem): Promise<SystemMemory | null> {
+interface HostSays {
+	system: SystemMemory | null;
+	held: HeldMemory;
+}
+let last: { at: number; answer: Promise<HostSays> } | null = null;
+function askHost(on: PageSystem | null): Promise<HostSays> {
 	const now = performance.now();
 	if (!last || now - last.at > READ_MS * 0.9)
 		last = {
 			at: now,
-			answer: api.systemMemory(on).then(
-				({ memory }) => memory,
-				() => null,
-			),
+			answer: Promise.all([
+				on
+					? api.systemMemory(on).then(
+							({ memory }) => memory,
+							() => null,
+						)
+					: null,
+				api.heldMemory().then(
+					({ held }) => held,
+					() => ({}),
+				),
+			]).then(([system, held]) => ({ system, held })),
 		};
 	return last.answer;
 }
@@ -55,28 +75,42 @@ function useMemoryFigures(at: { current: HTMLElement | null }): MemoryFigures {
 			)
 		: null;
 	const [figures, setFigures] = useState(() =>
-		memoryFigures({ system: on ? undefined : null, rough: roughMemory(), view: viewMemory() }),
+		memoryFigures({
+			system: on ? undefined : null,
+			rough: roughMemory(),
+			view: viewMemory(),
+			held: heldHere(),
+		}),
 	);
 	useEffect(() => {
 		const el = at.current;
 		if (!el) return;
 		const rough = roughMemory();
 		let system: SystemMemory | null | undefined = on ? undefined : null;
+		let theirs: HeldMemory = {};
 		let seen = false;
 		let asking = false;
 		let closed = false;
 		let timer: ReturnType<typeof setInterval> | undefined;
 		const say = () => {
-			const next = memoryFigures({ system, rough, view: viewMemory() });
+			const next = memoryFigures({
+				system,
+				rough,
+				view: viewMemory(),
+				held: addHeld(heldHere(), theirs),
+			});
 			setFigures((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
 		};
 		const read = async () => {
-			say();
-			if (!on || asking) return;
+			// The daemon on another computer holds nothing of this one's.
+			if (!on && !IS_STATIC_HOST) return say();
+			if (asking) return;
 			asking = true;
-			const memory = await askSystem(on);
+			const said = await askHost(on);
 			asking = false;
 			if (closed) return;
+			theirs = said.held;
+			const memory = said.system;
 			system = memory && sameMachine(memory.total, rough) ? memory : null;
 			say();
 		};
@@ -105,73 +139,123 @@ function useMemoryFigures(at: { current: HTMLElement | null }): MemoryFigures {
 	return figures;
 }
 
-/** `notes`: with a line on what the figures leave open, where there is the room. */
-export function MemoryUsage({ notes = false }: { notes?: boolean }) {
+/** `open` to begin with, its list shown; `before` and `after`: what else is on its line. */
+export function MemoryUsage({
+	open = false,
+	before,
+	after,
+}: {
+	open?: boolean;
+	before?: ReactNode;
+	after?: ReactNode;
+}) {
 	const at = useRef<HTMLDivElement>(null);
 	const figures = useMemoryFigures(at);
+	const [listed, setListed] = useState(open);
 	return (
 		<div className="memory-usage" ref={at}>
-			<MemoryFace figures={figures} notes={notes} />
+			<MemoryFace
+				figures={figures}
+				open={listed}
+				onToggle={() => setListed((was) => !was)}
+				before={before}
+				after={after}
+			/>
 		</div>
 	);
 }
 
 /** The bar as drawn, for figures already read. */
-export function MemoryFace({ figures, notes }: { figures: MemoryFigures; notes?: boolean }) {
-	const { bar, state, full, parts, spoken } = figures;
-	const percent = (share: number) => `${Math.round(share * 1000) / 10}%`;
-	// A graphics card has memory of its own, and the browser does not say which holds the view.
-	const note = bar
-		? "With a separate graphics card, the 3D view may use the card's memory instead."
-		: "How much is in use isn't known here.";
+export function MemoryFace({
+	figures: { line, spoken, full, parts, largest, sum },
+	open,
+	onToggle,
+	before,
+	after,
+}: {
+	figures: MemoryFigures;
+	open: boolean;
+	onToggle?: () => void;
+	before?: ReactNode;
+	after?: ReactNode;
+}) {
+	const list = useId();
+	/** The part the pointer is on in the list or the bar: the rest step back. */
+	const [on, setOn] = useState<MemoryPart | null>(null);
+	const by = new Map(parts.map((part) => [part.id, part]));
+	const over = (id: MemoryPart) => ({
+		onPointerEnter: () => setOn(id),
+		onPointerLeave: () => setOn(null),
+	});
 	return (
 		<>
-			<div className="memory-usage-head">
-				<strong>Memory</strong>
-				{state && <span className={full ? "memory-usage-full" : undefined}>{state}</span>}
-			</div>
-			{bar && (
-				// A meter, which a screen reader reads when asked and not as it changes.
-				<div
-					className="memory-usage-bar"
-					role="meter"
-					aria-label="Memory in use"
-					aria-valuemin={0}
-					aria-valuemax={100}
-					aria-valuenow={Math.round(bar.used * 100)}
-					aria-valuetext={spoken}
-				>
-					{bar.view > 0 && (
+			<button
+				type="button"
+				className="memory-usage-open"
+				aria-expanded={open}
+				aria-controls={open ? list : undefined}
+				aria-label={`What Roswaal holds in memory: ${sum}`}
+				onClick={onToggle}
+			>
+				<span className="memory-usage-bar" data-on={on ?? undefined}>
+					{parts.map(({ id, view, label, value, share }) => (
 						<span
+							key={id}
 							className="memory-usage-part"
-							data-part="view"
-							style={{ width: percent(bar.view) }}
+							data-part={id}
+							data-held={!view || undefined}
+							data-dim={(on !== null && on !== id) || undefined}
+							// To a thousandth: less than a pixel, and no gliding for it.
+							style={{ flexGrow: Math.round(share * 1000) / 1000 }}
+							title={`${label}: ${value}`}
+							{...over(id)}
 						/>
-					)}
-					<span
-						className="memory-usage-part"
-						data-part="used"
-						data-full={full || undefined}
-						style={{ width: percent(bar.used - bar.view) }}
-					/>
+					))}
+				</span>
+				<Icon name="chevron" size={14} className="memory-usage-fold" />
+			</button>
+			{open && (
+				<div className="memory-usage-more" id={list}>
+					<ul className="memory-usage-list">
+						{largest.map((id) => {
+							const part = by.get(id);
+							return (
+								part && (
+									<li key={id} data-dim={(on !== null && on !== id) || undefined} {...over(id)}>
+										<span
+											className="memory-usage-key"
+											data-part={id}
+											data-held={!part.view || undefined}
+											aria-hidden="true"
+										/>
+										<span className="memory-usage-name">{part.label}</span>
+										<b>{part.value}</b>
+									</li>
+								)
+							);
+						})}
+					</ul>
+					<p className="memory-usage-note">{COUNTED}</p>
 				</div>
 			)}
-			<ul className="memory-usage-parts">
-				{parts.map((part) => (
-					<li key={part.id}>
-						{bar && (
-							<span
-								className="memory-usage-key"
-								data-part={part.id}
-								data-full={(full && part.id === "used") || undefined}
-								aria-hidden="true"
-							/>
-						)}
-						{part.label} <b>{part.value}</b>
-					</li>
-				))}
-			</ul>
-			{notes && <p className="memory-usage-note">{note}</p>}
+			<div className="memory-usage-foot">
+				<span className={full ? "memory-usage-line full" : "memory-usage-line"}>
+					<span className="visually-hidden">{spoken}</span>
+					<span aria-hidden="true">
+						{line.map(({ id, label, value }, i) => (
+							<span key={id} className="memory-usage-figure">
+								{label} ({value}){i < line.length - 1 ? ", " : ""}
+							</span>
+						))}
+					</span>
+				</span>
+				{(before || after) && (
+					<span className="memory-usage-beside">
+						{before}
+						{after}
+					</span>
+				)}
+			</div>
 		</>
 	);
 }

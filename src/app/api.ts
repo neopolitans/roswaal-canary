@@ -1,6 +1,7 @@
 /** Thin wrapper over the daemon's HTTP API. */
 
 import type { FlowShape } from "../core/flow/recipe.js";
+import type { HeldMemory } from "../core/heldMemory.js";
 import type { DocComment } from "../core/luau/docComment.js";
 import type { TableMember } from "../core/luau/infer.js";
 import type { InstanceOutline } from "../core/luau/instances.js";
@@ -712,6 +713,9 @@ export const api = {
 	/** The computer's memory, where the page can be on it: see `useHostCan("memory")`. */
 	systemMemory: (on: PageSystem) =>
 		request<{ memory: SystemMemory | null }>(`/api/system/memory?on=${on}`),
+
+	/** What the host holds in memory, by part: see `src/core/heldMemory.ts`. */
+	heldMemory: () => request<{ held: HeldMemory }>("/api/system/held"),
 
 	/**
 	 * The demo projects this host has, keyed by the folder name in

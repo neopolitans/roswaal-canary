@@ -405,6 +405,9 @@ export function packBlock(
 	};
 }
 
+/** What finding one chunk takes, in a heap snapshot: its keys, its state and its nodes. */
+const CHUNK_BYTES = 1700;
+
 /**
  * A grid ready to be meshed node by node, at any level of detail: indexed
  * once, its chunks unpacked as their nodes are meshed. Used by the place
@@ -473,6 +476,12 @@ export class TerrainMesher {
 		const occ = chunk.occupancy!;
 		for (let i = 0; i < out.length; i++) out[i] = solid(mats[i], occ[i]);
 		return out;
+	}
+
+	/** Bytes held to mesh from: the grid, where each chunk is, the chunks unpacked, and the coarser levels. */
+	get bytes(): number {
+		const where = this.chunks * CHUNK_BYTES;
+		return this.source.bytes.byteLength + where + this.cache.bytes() + this.pyramid.bytes();
 	}
 
 	/** Bytes the coarser levels' samples take (terrainLod.ts's ChunkPyramid). */

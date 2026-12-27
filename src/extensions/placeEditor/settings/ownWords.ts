@@ -48,9 +48,9 @@ export const GRAPHICS = {
 	},
 	memoryUsage: {
 		title: "Memory",
-		help: "How much memory the 3D view and Roswaal use.",
+		help: "What Roswaal holds in memory, and how much the 3D view uses.",
 		asked: "Memory in use",
-		words: ["ram", "in use", "total"],
+		words: ["ram", "in use", "total", "gpu", "breakdown"],
 	},
 } as const satisfies Readonly<Record<string, SettingWords>>;
 

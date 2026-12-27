@@ -4,17 +4,20 @@
  * viewer to ask. The Profiler's figure (`gpuMemory.ts`).
  */
 
-let reader: (() => number | null) | null = null;
+import type { MemoryUse } from "./app/viewport/gpuMemory.js";
+
+type Read = () => MemoryUse | null;
+let reader: Read | null = null;
 
 /** Offers the view's figure while it is open; the answer takes it back. */
-export function offerViewMemory(read: () => number | null): () => void {
+export function offerViewMemory(read: Read): () => void {
 	reader = read;
 	return () => {
 		if (reader === read) reader = null;
 	};
 }
 
-/** The view's estimate in bytes, or null with no view open. */
-export function viewMemory(): number | null {
+/** What the view holds, or null with no view open. */
+export function viewMemory(): MemoryUse | null {
 	return reader?.() ?? null;
 }

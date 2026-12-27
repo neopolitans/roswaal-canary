@@ -18,7 +18,8 @@ export type TerrainJob =
 	| { id: number; type: "grid"; grid: Uint8Array; packed: Uint32Array }
 	| { id: number; type: "block"; key: string }
 	| { id: number; type: "fill"; chunks: number[] }
-	| { id: number; type: "water"; key: string };
+	| { id: number; type: "water"; key: string }
+	| { id: number; type: "held" };
 
 /** Each level's nodes: x, y, z and chunks, four numbers a node. */
 export type LevelLists = Int32Array[];
@@ -36,6 +37,8 @@ export type TerrainAnswer =
 	| { id: number; type: "block"; block: TerrainBlock | null }
 	| { id: number; type: "fill"; chunks: number[]; fills: (Uint8Array | number)[] }
 	| { id: number; type: "water"; water: WaterBlock | null }
+	/** How many bytes it holds to mesh from. */
+	| { id: number; type: "held"; bytes: number }
 	| { id: number; failed: string };
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
@@ -60,6 +63,11 @@ scope.onmessage = (e: MessageEvent<TerrainJob>) => {
 				...answer.levels.map((l) => l.buffer),
 				...answer.water.map((l) => l.buffer),
 			]);
+			return;
+		}
+		if (job.type === "held") {
+			const bytes = (mesher?.bytes ?? 0) + (water?.pyramidBytes ?? 0);
+			scope.postMessage({ id: job.id, type: "held", bytes } satisfies TerrainAnswer);
 			return;
 		}
 		if (!mesher) throw new Error("no terrain grid was given");

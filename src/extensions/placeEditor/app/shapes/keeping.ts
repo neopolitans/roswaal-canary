@@ -11,6 +11,7 @@
  */
 
 import type { ShapeRead } from "../../../../app/api.js";
+import { holdsMemory } from "../../../../app/heldMemory.js";
 import { onPlaceSteps, stepsMadeBy } from "../../../../app/placeHistory.js";
 import { onPlaceWritten } from "../../../../app/placeSave.js";
 import { withinMost } from "../../../../core/flow/most.js";
@@ -33,6 +34,26 @@ const SLOW = 8;
 const SOON = 400;
 
 const open = new Map<string, Sculpture>();
+/** Each shape in bytes, about: three for a letter of it written, as its points are lists of numbers. */
+const weighed = new WeakMap<FlowShape, number>();
+function weigh(shape: FlowShape): number {
+	let bytes = weighed.get(shape);
+	if (bytes === undefined) {
+		bytes = JSON.stringify(shape).length * 3;
+		weighed.set(shape, bytes);
+	}
+	return bytes;
+}
+/** What the shapes being drawn take, for the memory bar, with the real parts their brushes lay. Not the steps back. */
+holdsMemory("shapes", () => {
+	let bytes = 0;
+	for (const { shapes, made, real } of open.values()) {
+		for (const shape of shapes) bytes += weigh(shape);
+		for (const lot of made) for (const shape of lot.shapes) bytes += weigh(shape);
+		for (const file of real.values()) bytes += file.length;
+	}
+	return { drawings: bytes };
+});
 const nameOf = (place: string) => `${KEY}${WINDOW}:${place}`;
 
 /** Set where the storage refused: said once. */

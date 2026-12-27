@@ -20,7 +20,9 @@
 
 /// <reference lib="webworker" />
 
+import { runningCode } from "../app/runningCode.js";
 import { VERSION } from "../cli/version.js";
+import { addHeld } from "../core/heldMemory.js";
 import { versionQuestionIn } from "../core/projectVersion.js";
 import { websiteExtensions } from "../extensions/server.js";
 import { errorMessage, HttpError } from "../server/errors.js";
@@ -196,6 +198,7 @@ const session = new ApiSession({
 			await kept.setCurrent(null);
 		},
 	},
+	held: () => addHeld(volume.held, { own: runningCode() }),
 	compileStep: (step) => post({ kind: "event", event: "compile", data: step }),
 });
 

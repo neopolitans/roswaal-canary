@@ -23,6 +23,7 @@
  * some of them reach the editor's status panel as text.
  */
 
+import { type HeldMemory, partOfFile } from "../core/heldMemory.js";
 import type { DirEntry, FileStat, ProjectFs } from "../server/filesystem.js";
 
 import { dirname, resolve } from "./posixPath.js";
@@ -69,17 +70,28 @@ export class Volume implements ProjectFs {
 	binaryStamp = 0;
 	/** Goes up with every change to what is held; a file written as it was is none. */
 	changes = 0;
+	/** The bytes its files take, by what they are (`src/core/heldMemory.ts`): text at a byte a letter. */
+	readonly held: HeldMemory = {};
+	private count(full: string, by: 1 | -1): void {
+		const had = this.files.get(full);
+		if (had === undefined) return;
+		const part = partOfFile(full);
+		this.held[part] = (this.held[part] ?? 0) + by * had.length;
+	}
 
 	/** Sets a file, noting when bytes came or went. */
 	private put(full: string, contents: string | Uint8Array): void {
 		if (contents instanceof Uint8Array || this.files.get(full) instanceof Uint8Array)
 			this.binaryStamp++;
 		if (this.files.get(full) !== contents) this.changes++;
+		this.count(full, -1);
 		this.files.set(full, contents);
+		this.count(full, 1);
 	}
 
 	private drop(full: string): void {
 		if (this.files.get(full) instanceof Uint8Array) this.binaryStamp++;
+		this.count(full, -1);
 		if (this.files.delete(full)) this.changes++;
 	}
 	/** Every directory that exists, including the ancestors of every file. */

@@ -63,6 +63,10 @@ const ORDERS = 4_194_304;
 export class LineRows {
 	private data = new Float32Array(ROW * 64);
 	private bytes = new Uint8Array(this.data.buffer);
+	/** The bytes its rows have room for. */
+	get held(): number {
+		return this.data.byteLength;
+	}
 	/** Boxes to draw: joints, the last of each line's drawn as nothing. */
 	count = 0;
 	version = 0;

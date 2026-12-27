@@ -55,7 +55,18 @@ import {
 } from "../../../../core/flow/wind.js";
 import { type Aired, aired, clearOf, hangsDown, type Seen, standOff } from "./air.js";
 import { Clean, type Place } from "./clean.js";
-import { feltRound, isParted, ROUND, SPOTS, spotsRound, startsOn, stepAt, under } from "./feel.js";
+import {
+	feltRound,
+	type Gaps,
+	isParted,
+	isPlace,
+	ROUND,
+	SPOTS,
+	spotsRound,
+	startsOn,
+	stepAt,
+	under,
+} from "./feel.js";
 import { beginsOnFloor, FLOOR, floorGround, onFloor, stood, takesFloor } from "./floor.js";
 import type { HandEvent } from "./hands.js";
 import { Held } from "./held.js";
@@ -294,6 +305,7 @@ export class Drawing extends Held {
 	private at: Vec | null = null;
 	/** The brush is for the air. */
 	private hangs: boolean;
+	private readonly gaps: Gaps;
 	/** It keeps to a sheet put there by hand. */
 	private put = false;
 	private seed: number | null = null;
@@ -327,6 +339,7 @@ export class Drawing extends Held {
 		this.style = sizedStyle(drawn.brush.s, drawn.width, drawn.thick);
 		this.off = lieOff(this.style);
 		this.hangs = follow === "auto" && isForAir(drawn.brush);
+		this.gaps = gapsOf(drawn.brush);
 	}
 
 	/** A pen whose pressure never moves from 0 or a half is not telling it. */
@@ -701,7 +714,7 @@ export class Drawing extends Held {
 		const felt =
 			free || this.at || this.follow === "on"
 				? null
-				: feltRound(host, { x, y, finger, wide: widest(this.style) });
+				: feltRound(host, { x, y, finger, wide: widest(this.style), gaps: this.gaps });
 		const near = free || !this.at ? [] : this.beside(from, x, y);
 		const was = this.tip;
 		this.tip = [x, y];
@@ -765,12 +778,20 @@ export class Drawing extends Held {
 			return one;
 		};
 		if (met && off(met) <= stepAt(was)) return goesOn(met);
+		// Up into a hollow between beams, and not kept to the beam beside it.
+		const place = !this.hangs && isPlace(this.host, this.gaps, eye, dir, met);
+		if (place && this.gaps === "hollows") return met;
 		const best = all.length > 0 && all.reduce((a, b) => (off(b) < off(a) ? b : a));
 		if (best && off(best) <= stepAt(was)) return goesOn(best);
 		if (!met || deep(own) < was) return met;
 		// Terrain that answers later cannot be asked what is between.
-		if (!this.hangs)
-			return met.id !== TERRAIN && isParted(this.farAt(eye, back), from, to) ? null : met;
+		if (!this.hangs) {
+			if (met.id === TERRAIN || place) return met;
+			if (!isParted(this.farAt(eye, back), from, to)) return met;
+			// The hand was over it all the same: a line may be on its way round that.
+			if (met.id < FLOOR && !this.passed.has(met.id)) this.passed.set(met.id, add(eye, dir, met.t));
+			return null;
+		}
 		if (all.length === 0) return met;
 		// Seen through what is before it, and hardly there: nothing to hang a line on.
 		const same = all.filter((one) => Math.abs(deep(one.t) - deep(own)) < stepAt(deep(own))).length;
@@ -1108,6 +1129,9 @@ const tiedTo = (p: Vec, n: Vec): Seen => ({ p: add(p, n, TIED), n });
 
 /** Whether a brush is for the air: its lines hang from what they begin and end on, and lie on nothing. */
 export const isForAir = ({ s }: Pick<Brush, "s">): boolean => !s.lie || s.lie === "free";
+/** What a gap is to a brush: see feel.ts. */
+export const gapsOf = (brush: Pick<Brush, "s" | "dabs">): Gaps =>
+	brush.dabs ? "none" : brush.s.hang || isForAir(brush) ? "hollows" : "hold";
 
 /** The way an upright sheet faces, for a camera so far `back` from it. */
 function upright(back: V3): Vec {

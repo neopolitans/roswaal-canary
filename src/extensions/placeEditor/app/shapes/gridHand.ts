@@ -9,7 +9,7 @@ import { sizedStyle } from "../../../../core/flow/brush.js";
 import type { Vec } from "../../../../core/flow/recipe.js";
 import type { BrushHand } from "./brushHand.js";
 import { isLine } from "./brushHand.js";
-import { begun, type Follow, type Hit, type LineHost, type Sheet } from "./drawing.js";
+import { begun, type Follow, gapsOf, type Hit, type LineHost, type Sheet } from "./drawing.js";
 import { feltRound, startsOn } from "./feel.js";
 import {
 	type Along,
@@ -170,7 +170,7 @@ export class GridHand {
 		const felt =
 			free || !isLine(brush) || host.follow() === "on"
 				? null
-				: feltRound(host.line, { x, y, finger: false, wide });
+				: feltRound(host.line, { x, y, finger: false, wide, gaps: gapsOf(brush) });
 		const long = length(dir);
 		const terrain = free ? null : host.line.terrain(eye, unit(dir), met ? met.t * long : REACH);
 		if (!terrain) {

@@ -7,7 +7,8 @@
  * Where a line begins it is felt for further round: a brush is not put through
  * a gap it is too wide for, so between a railing's bars it begins on the
  * railing, though the tip points at the stairs behind it. And what was just
- * drawn there says which of the two is meant.
+ * drawn there says which of the two is meant. Not every brush is held out of a
+ * gap: see `Gaps`.
  *
  * The parts are gone through once for all of the rays: those by which none of
  * them passes are not asked again.
@@ -15,7 +16,7 @@
 
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
 import type { Hit, LineHost } from "./drawing.js";
-import { between, dot, length, scaled, sub, unit, type V3 } from "./strokes.js";
+import { add, between, dot, length, scaled, sub, unit, type V3 } from "./strokes.js";
 
 /** How far round the tip is felt, in pixels, and in how many places. */
 export const ROUND = { pen: 6, finger: 11 };
@@ -123,12 +124,35 @@ const ROOM = 1.5;
 /** With something nearer on one side alone a line is on that so close to it, in pixels: beside the last line on it, and else no more than such a share of how wide the brush is. */
 const BESIDE = { most: 24, share: 0.3 };
 
+/**
+ * What a gap is to a brush. "hold": it is on what the gap is in, for lines
+ * that lie on things, and cloth that is thrown over a rail. "hollows": so too,
+ * but what is over it is a ceiling, and the hollows between beams are places to
+ * hang from, for all that hangs. "none": loose things are put exactly there,
+ * foam on the water between two rocks.
+ */
+export type Gaps = "hold" | "hollows" | "none";
+/** A face that looks down this much is one that things hang from. */
+const CEILING = -0.3;
+/** The side of a beam has the ceiling no further over it than this, studs. */
+const BEAM = 3;
+/** Whether `met` along `dir`, seen through a gap, is a place to go to all the same. */
+export function isPlace(host: LineHost, gaps: Gaps, eye: V3, dir: V3, met: Hit | null): boolean {
+	if (gaps !== "hollows" || !met) return gaps === "none";
+	const n = unit(met.normal);
+	if (n[1] < CEILING) return true;
+	if (n[1] > -CEILING) return false;
+	const over = host.ground(add(add(eye, dir, met.t), n, 0.1), [0, 1, 0]);
+	return !!over && over.t < BEAM && unit(over.normal)[1] < CEILING;
+}
+
 /** Where a line may begin, and with what: `wide` in studs. */
 export interface Tip {
 	x: number;
 	y: number;
 	finger: boolean;
 	wide: number;
+	gaps: Gaps;
 }
 /** What is round it. */
 export interface Felt {
@@ -141,18 +165,20 @@ export interface Felt {
 	/** How many pixels wide the brush is, so far off. */
 	broad: (deep: number) => number;
 	any: number;
+	/** Whether what the tip itself meets is a place to go to, whatever is before it: see `Gaps`. */
+	place: (met: Hit | null) => boolean;
 	/** How far off the last line is where it is nearest, if that is close by. */
 	last: number | null;
 }
 
 /** Felt for at once, and what it says of what the tip itself meets left to `startsOn`: Terrain may answer later. */
-export function feltRound(host: LineHost, { x, y, finger, wide }: Tip): Felt | null {
+export function feltRound(host: LineHost, { x, y, finger, wide, gaps }: Tip): Felt | null {
 	if (!host.feel) return null;
 	const { eye, back } = host.look();
 	const dir = host.ray(x, y);
 	const spots: [number, number][] = [];
 	const steps = FAR / APART;
-	for (let way = 0; way < WAYS; way++) {
+	for (let way = 0; way < WAYS && gaps !== "none"; way++) {
 		const a = (way / WAYS) * Math.PI * 2;
 		for (let i = 1; i <= steps; i++)
 			spots.push([x + Math.cos(a) * i * APART, y + Math.sin(a) * i * APART]);
@@ -171,6 +197,7 @@ export function feltRound(host: LineHost, { x, y, finger, wide }: Tip): Felt | n
 		deep: (t) => t * -dot(dir, back),
 		broad,
 		any: finger ? GAP.finger : GAP.pen,
+		place: (met) => isPlace(host, gaps, eye, dir, met),
 		last: last && far !== null && far > 0 && last.off < FAR + broad(far) / 2 ? far : null,
 	};
 }
@@ -178,11 +205,12 @@ export function feltRound(host: LineHost, { x, y, finger, wide }: Tip): Felt | n
 /** What a line begins on, `met` being what is right under the tip. */
 export function startsOn(felt: Felt | null, met: Hit | null): Hit | null {
 	if (!felt) return met;
-	const { near, ways, deep, broad, any, last } = felt;
+	const { near, ways, deep, broad, any, place, last } = felt;
 	const own = met ? deep(met.t) : Number.POSITIVE_INFINITY;
 	// The line before it is on that already, here: it is what is meant.
 	if (last !== null && Math.abs(own - last) <= stepAt(last)) return met;
 	const first = beginsOn(met, near, deep);
+	if (place(met)) return first;
 	const sides = ways.map((way) => {
 		const i = way.findIndex((hit) => hit && deep(hit.t) + stepAt(deep(hit.t)) < own);
 		const hit = way[i];

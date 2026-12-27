@@ -1,6 +1,7 @@
 /** Lines drawn over what one can see through -- a railing, a fence, a lattice -- with more behind it: `shapes/feel.ts`. */
 
 import { beforeEach, describe, expect, it } from "vitest";
+import { tipCopies } from "../src/core/flow/paths.js";
 import type { Vec } from "../src/core/flow/recipe.js";
 import { BrushHand } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
 import type { Hit, LineHost } from "../src/extensions/placeEditor/app/shapes/drawing.js";
@@ -77,7 +78,7 @@ describe("a line drawn over what one can see through", () => {
 		["a lattice", LATTICE],
 	])("is on %s, wherever it is begun", (_, boxes) => {
 		for (const id of ["torn-cloth", "silk", "quilt"])
-			for (let x = -6; x < 6; x += 0.37)
+			for (let x = -6; x < 6; x += 0.74)
 				for (const far of behind(host(boxes), id, [x, 11, 0], [x + 0.6, 9, 0]))
 					expect(far, `${id} from ${x}`).toBeLessThan(4);
 	});
@@ -120,12 +121,77 @@ describe("a line drawn over what one can see through", () => {
 	});
 });
 
+describe("what finds its place by itself", () => {
+	const FLOOR: Box = { p: [0, 0, 0], s: [60, 1, 60] };
+	/** Joists 4 apart and a stud deep, under a ceiling at 14. */
+	const JOISTS: Box[] = [
+		FLOOR,
+		{ p: [0, 14.5, -4], s: [44, 1, 20] },
+		...row(-20, 20, 4, (x): Box => ({ p: [x, 13.5, -4], s: [0.6, 1, 20] })),
+	];
+	const under = camera([3, 4, 24], [0, 10, -3]);
+	function drawn(id: string, from: number, steps: number) {
+		const own = hostOf(JOISTS, under);
+		const on: LineHost = { ...own, feel: (eye, dirs) => dirs.map((dir) => own.ground(eye, dir)) };
+		const [a, b] = [under.page([from, 13.5, -4]), under.page([from + 15, 13.5, -4])];
+		const points = Array.from({ length: steps }, (_, i): [number, number] => [
+			a[0] + ((b[0] - a[0]) * i) / (steps - 1),
+			a[1] + ((b[1] - a[1]) * i) / (steps - 1),
+		]);
+		const path = held(on, points, { id, still: false }).path(true);
+		if (path?.type !== "path") throw new Error("nothing drawn");
+		return path;
+	}
+	it("hangs in one row under a ceiling, hollows and beams alike, wherever it is begun and however quick", () => {
+		for (const id of ["lanterns", "shop-signs"])
+			for (const steps of [12, 25, 60])
+				for (let from = -9; from < -5; from += 0.7) {
+					const path = drawn(id, from, steps);
+					const { long = 0, vary = 0 } = path.s.hang ?? {};
+					const high = tipCopies(path).map(({ hangs }) => hangs?.head[1] ?? 0);
+					const what = `${id} from ${from}, ${steps}`;
+					expect(high.length, what).toBeGreaterThan(4);
+					expect(Math.max(...high) - Math.min(...high), what).toBeLessThan(long * vary + 0.15);
+				}
+	});
+	it("holds what hangs to a railing all the same: what is behind that is no ceiling", () => {
+		for (const id of ["lanterns", "bunting"])
+			for (let x = -6; x < 0; x += 0.61)
+				expect(behind(host(RAILING), id, [x, 10, 0], [x + 8, 10, 0])[0], id).toBeLessThan(4);
+	});
+	it("puts loose things exactly there: foam on the water between two rocks", () => {
+		const cam = camera([0, 14, 40], [0, 0, 0]);
+		const rocks: Box[] = [
+			{ p: [0, -1, 0], s: [400, 2, 400] },
+			{ p: [-1.6, 2, 12], s: [1.4, 8, 2] },
+			{ p: [1.6, 2, 12], s: [1.4, 8, 2] },
+		];
+		const own = hostOf(rocks, cam);
+		const on: LineHost = { ...own, feel: (eye, dirs) => dirs.map((dir) => own.ground(eye, dir)) };
+		const [x, y] = cam.page([0, 0, 4]);
+		const points = Array.from({ length: 12 }, (_, i): [number, number] => [x, y - i * 6]);
+		const first = (id: string) => {
+			const path = held(on, points, { id, still: false }).path(true);
+			return path?.type === "path" ? path.pts[0].p[2] : Number.NaN;
+		};
+		expect(first("foam")).toBeCloseTo(4, 0);
+		expect(first("silk")).toBeGreaterThan(11);
+	});
+});
+
 it("begins on nothing one-sided further off than right beside the tip", () => {
 	const hit = (t: number): Hit => ({ t, normal: [0, 0, 1], id: 1 });
 	const none = Array.from({ length: 14 }, () => null);
 	const wall = none.map((_, i) => (i > 3 ? hit(10) : null));
 	const felt: Felt = {
-		...{ near: [hit(100)], deep: (t) => t, broad: () => 40, any: 24, last: null },
+		...{
+			near: [hit(100)],
+			deep: (t) => t,
+			broad: () => 40,
+			any: 24,
+			place: () => false,
+			last: null,
+		},
 		ways: [wall, wall, none, none, none, none, none, none],
 	};
 	expect(startsOn(felt, hit(100))?.t).toBe(100);

@@ -14,7 +14,7 @@ type V = readonly number[];
 /** How far before a thing it stops, studs: further than what is so near that it is not drawn. */
 export const STOPS = 3;
 /** Begun no further off than this many times that, it is there already. */
-const THERE = 1.35;
+export const THERE = 1.35;
 
 export interface ZoomCamera {
 	eye: V;

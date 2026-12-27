@@ -180,6 +180,14 @@ export function partUnder(
 	return by && { id: seen, t: by.t };
 }
 
+/** The ground so little before a part does not hide it, studs: that is bedded in it, or level with it. */
+const BEDDED = 0.1;
+/** Whether what is `t` lengths of `d` off is hidden by the ground: `land` says whether that is within so many. */
+export function isBehind(t: number, d: number[], land: (most: number) => boolean): boolean {
+	const most = t - BEDDED / Math.hypot(...d);
+	return most > 0 && land(most);
+}
+
 /** Whether anything in the place gives light of its own -- Neon, CrackedLava -- for the glow. */
 /**
  * Whether any part's material has grain or a pattern: a place of Plastic and

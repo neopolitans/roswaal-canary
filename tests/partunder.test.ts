@@ -1,7 +1,11 @@
 /** A press takes hold of the part a tap there picks: `viewport/geometry.ts`. */
 
 import { expect, it } from "vitest";
-import { partUnder, rayHit } from "../src/extensions/placeEditor/app/viewport/geometry.js";
+import {
+	isBehind,
+	partUnder,
+	rayHit,
+} from "../src/extensions/placeEditor/app/viewport/geometry.js";
 import {
 	instanceData,
 	type PlaceScene,
@@ -46,4 +50,13 @@ it("is where the ray meets that one, though it goes by something before it, and 
 });
 it("is nothing where the view shows none of them, as beside a mesh in its box", () => {
 	expect(partUnder(scene([[0, 0, 2, 5]]), EYE, AHEAD, -1)).toBe(null);
+});
+it("is behind a hill that comes before it, and not in ground that is level with it", () => {
+	const hill = (at: number) => (most: number) => at < most;
+	expect(isBehind(19, AHEAD, hill(12))).toBe(true);
+	expect(isBehind(19, AHEAD, hill(25))).toBe(false);
+	expect(isBehind(19, AHEAD, hill(18.95))).toBe(false);
+	// In lengths of the ray, whatever those are.
+	expect(isBehind(9.5, [0, 0, -2], hill(9.4))).toBe(true);
+	expect(isBehind(9.5, [0, 0, -2], hill(9.48))).toBe(false);
 });

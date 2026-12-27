@@ -107,7 +107,8 @@ export const FLY_KEYS: Readonly<Record<string, readonly [number, number, number]
 
 /** What one wheel event does to the camera: see `wheelScroll`. */
 export type WheelScroll =
-	| { kind: "zoom"; factor: number }
+	/** `pinch`: a trackpad's two fingers, and no wheel. */
+	| { kind: "zoom"; factor: number; pinch?: true }
 	| { kind: "orbit" | "pan"; dx: number; dy: number }
 	| { kind: "speed"; d: number };
 
@@ -206,7 +207,8 @@ export function wheelScroll(
 		(e.deltaMode !== 0 || (dx === 0 && dy !== 0 && (dy % 100 === 0 || dy % 120 === 0)));
 	if (e.ctrlKey || e.metaKey) {
 		// A pinch arrives as small steps and follows the fingers; a notch is one step.
-		return { kind: "zoom", factor: notch ? Math.exp(Math.sign(dy) * 0.12) : Math.exp(dy * 0.01) };
+		if (notch) return { kind: "zoom", factor: Math.exp(Math.sign(dy) * 0.12) };
+		return { kind: "zoom", factor: Math.exp(dy * 0.01), pinch: true };
 	}
 	if (!pans || notch) {
 		// Shift turns a wheel's turn sideways in most browsers: either way, a notch.

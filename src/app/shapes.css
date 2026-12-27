@@ -1111,6 +1111,10 @@
 	background: transparent;
 }
 
+.shapes-mode .mode-panel .card-head > .tb.icon-only.on {
+	color: var(--accent);
+}
+
 .segmented.mode-tabs {
 	flex: none;
 	display: flex;
@@ -1368,11 +1372,11 @@
 	position: fixed;
 	top: 0;
 	left: 0;
-	z-index: 68;
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	max-width: 340px;
+	max-width: min(340px, calc(100vw - 24px));
+	box-sizing: border-box;
 	padding: 6px 11px;
 	font-size: var(--text-md);
 	font-weight: 600;
@@ -1396,6 +1400,13 @@
 	opacity: 1;
 	visibility: visible;
 	transition: opacity 80ms;
+}
+
+.vp-at-hand small {
+	display: block;
+	font-size: var(--text-sm);
+	font-weight: 400;
+	color: #c4cad3;
 }
 
 .vp-at-hand.warns {

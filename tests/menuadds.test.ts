@@ -228,6 +228,8 @@ describe("the menu opened on a part in the view", () => {
 				typeof key !== "string" ? undefined : key in target ? target[key] : () => undefined,
 		});
 		inside.place = { outline: { classes: CLASSES, nodes: NODES }, stamp: "s1" };
+		// No land stands before a part here.
+		inside.partAlong = (_eye: number[], _d: number[], id: number) => ({ id, t: 1 });
 		inside.workspace = 0;
 		inside.pickId = () => Promise.resolve(3);
 		inside.drawHandles = () => undefined;

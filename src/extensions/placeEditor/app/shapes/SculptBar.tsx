@@ -958,6 +958,7 @@ export function SculptOver({ session, controller }: Of & { controller: ViewportC
 						tabs={TABS}
 						tab={open}
 						onTab={(tab) => session.setOpen(tab, ofPick)}
+						wide={!state.pinned && !phone && !rails}
 						pin={
 							open === "brushes" && !phone && !rails
 								? { on: state.pinned, set: (on) => session.pin(on) }

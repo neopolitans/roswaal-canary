@@ -13,6 +13,7 @@ import { whichKey } from "../../../../app/whichKey.js";
 import { askHand } from "./handAsks.js";
 import type { HandEvent, Hands } from "./hands.js";
 import type { ShapesSession } from "./session.js";
+import { isTyping } from "./typeAhead.js";
 
 const POINTERS = [
 	"pointerdown",
@@ -197,6 +198,7 @@ export function listenKeys<K extends string>(
 		// A slider and a tick take no letters: only their own keys are left to them.
 		const typed = field && !field.matches("input[type=range], input[type=checkbox]");
 		if (typed) return;
+		if (isTyping(e)) return;
 		const key = heard(e, table);
 		const presses = isKeyed(target) || field;
 		if (key && ["make", "done"].includes(key) && presses) return;

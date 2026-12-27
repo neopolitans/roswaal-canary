@@ -190,12 +190,15 @@ function driven(part = 3, tool: "select" | null = "select") {
 		workspace: number;
 		attach(el: unknown): void;
 		pickId(x: number, y: number): Promise<number>;
+		partAlong(eye: number[], d: number[], seen: number): { id: number; t: number } | null;
 		drawHandles(): void;
 		showSelection(): void;
 		redraw(): void;
 	};
 	inside.view = fakeView();
 	inside.place = { outline: { classes: CLASSES, nodes: NODES }, stamp: "s1" };
+	// No land stands before a part here.
+	inside.partAlong = (_eye: number[], _d: number[], id: number) => ({ id, t: 1 });
 	inside.workspace = 0;
 	inside.pickId = () => Promise.resolve(part);
 	inside.drawHandles = () => undefined;

@@ -35,6 +35,7 @@ import {
 	withColours,
 	withCurve,
 } from "./settings.js";
+import type { BeforeShown } from "./strokes.js";
 
 export function ShapesPanel({
 	session,
@@ -228,12 +229,26 @@ export function PenSettings({
 			)}
 			{seen && tick(tilt, pen.tilt, (on) => session.setPen({ tilt: on }))}
 			{seen && tick("Fingers draw too", fingersDraw, (on) => session.setPen({}, on))}
+			<div className="shapes-number">
+				<span className="shapes-name">Before drawing</span>
+				<StepSlider<BeforeShown>
+					label="Before drawing"
+					stops={BEFORES}
+					value={pen.before}
+					onChange={(before) => session.setPen({ before })}
+				/>
+			</div>
 			{tick("Keep still to make a shape clean", pen.hold, (hold) => session.setPen({ hold }))}
 			{pen.hold && <StillFor wait={pen.wait} onWait={(wait) => session.setPen({ wait })} />}
 		</div>
 	);
 }
 
+const BEFORES: { value: BeforeShown; text: string }[] = [
+	{ value: "off", text: "Off" },
+	{ value: "size", text: "Size" },
+	{ value: "brush", text: "Size and Brush" },
+];
 const RESTS = REST_TIMES.map((value) => ({ value, text: `${value} s` }));
 
 /** How long that is: the steps of `REST_TIMES`, closer together where they are short. */

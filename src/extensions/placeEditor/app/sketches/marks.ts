@@ -7,8 +7,14 @@ import type { ViewShot } from "../viewport/marquee.js";
 export interface SketchMarked {
 	/** Round the hand, where it is on the page and on the flat, and how much of that shows, 0 to 1. */
 	guide: SheetSeen | null;
-	/** Under a pen or a mouse with nothing pressed: where, and how large what it draws is, in pixels. */
-	hover: { x: number; y: number; wide: number } | null;
+	/** Under a pen or a mouse with nothing pressed: where, and how large what it draws is, in pixels; and a little of it in its colour, the way the hand goes. */
+	hover: {
+		x: number;
+		y: number;
+		wide: number;
+		dye?: string;
+		way?: readonly [number, number];
+	} | null;
 	/** The rubber, and the lines that go once it is lifted. */
 	rub: { x: number; y: number; r: number } | null;
 	lit: readonly (readonly V3[])[];
@@ -28,6 +34,19 @@ export class SketchMarks extends Overlay {
 		if (!pen) return;
 		if (guide) this.drawSheet(pen, shot, guide);
 		if (flash) this.drawGlow(pen, flash);
+		if (hover?.dye) {
+			const [dx, dy] = hover.way ?? [0, 0];
+			const long = Math.max(12, hover.wide * 1.6);
+			pen.globalAlpha = 0.45;
+			pen.beginPath();
+			pen.moveTo(hover.x, hover.y);
+			pen.lineTo(hover.x + dx * long, hover.y + dy * long + 0.01);
+			pen.lineCap = "round";
+			pen.lineWidth = Math.max(1, hover.wide);
+			pen.strokeStyle = hover.dye;
+			pen.stroke();
+			pen.globalAlpha = 1;
+		}
 		if (hover) {
 			pen.beginPath();
 			pen.arc(hover.x, hover.y, Math.max(LEAST, hover.wide / 2), 0, Math.PI * 2);

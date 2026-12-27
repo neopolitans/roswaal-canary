@@ -16,6 +16,7 @@ import {
 	type SceneImage,
 	type SceneKind,
 	type SceneMesh,
+	sizeless,
 } from "../../core/scene.js";
 import type { TerrainBlock } from "../../core/terrainScene.js";
 import { type GizmoEdge, type GizmoRgb, STANDARD_GIZMOS } from "../../gizmoColours.js";
@@ -189,6 +190,13 @@ export interface ViewRenderer {
 	 * `touched`: just those of the rows, whole, their size and colour too.
 	 */
 	moveRows?(scene: PlaceScene, ids: ReadonlySet<number>, touched?: Touched): boolean;
+	/**
+	 * What `moveRows` moved has come to rest and stays in the view as it is,
+	 * as shapes waiting to be put in the place do: the sun's and the sky's
+	 * maps, the lighting cells and the light grid are drawn again with it, as
+	 * `setScene` has them drawn for parts that are another.
+	 */
+	castersMoved?(): void;
 	/**
 	 * The scene's Beams and ParticleEmitters with other gradients and curves,
 	 * as one is dragged in Properties: nothing else of the scene is given
@@ -1213,6 +1221,9 @@ export function sceneBox(scene: PlaceScene): { min: number[]; max: number[] } | 
 		const { data, count } = scene.kinds[kind];
 		for (let r = 0; r < count; r++) {
 			const o = r * SCENE_STRIDE;
+			// Rows kept for shapes lie ten million studs down: counted, every
+			// map of the sun and the sky was spread over that, and showed nothing.
+			if (sizeless(data, o)) continue;
 			for (let a = 0; a < 3; a++) {
 				const half =
 					0.5 * (Math.abs(data[o + a]) + Math.abs(data[o + 3 + a]) + Math.abs(data[o + 6 + a]));

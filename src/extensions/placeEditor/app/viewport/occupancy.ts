@@ -16,7 +16,7 @@
  */
 
 import type { PlaceScene } from "../../core/scene.js";
-import { SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
+import { SCENE_KINDS, SCENE_STRIDE, sizeless } from "../../core/scene.js";
 import type { TerrainFill } from "./terrainFill.js";
 
 /** A cell's side, in studs: the light grid's finest, and Studio's Soft voxels'. */
@@ -199,6 +199,7 @@ export class Occupancy {
 			const { data, count } = scene.kinds[kind];
 			for (let r = 0; r < count; r++) {
 				const o = r * SCENE_STRIDE;
+				if (sizeless(data, o)) continue;
 				let ok = true;
 				for (let k = 0; k < 9; k++) axes[k] = data[o + k];
 				for (let a = 0; a < 3; a++) {

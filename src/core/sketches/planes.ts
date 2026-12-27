@@ -56,6 +56,8 @@ export interface PlaceView {
 	page(p: V3): readonly [number, number, number];
 	/** What is seen there, and the way out of it. */
 	seen(x: number, y: number): { p: Vec; n: Vec; is?: Land } | null;
+	/** What the gap is in that one sees through there, as if it went on over that; null for none. */
+	before?(x: number, y: number): { p: Vec; n: Vec } | null;
 	/** What is built, to begin and end on. */
 	built(): Built | null;
 }
@@ -128,6 +130,9 @@ export interface AirLine {
 	reach: number;
 	/** Undefined until it was looked for. */
 	start?: Touch | null;
+	/** What the gap is in that it was begun in, once that was looked for; and whether the hand has come over it since. */
+	gap?: Touch | null;
+	over?: boolean;
 	/** The flat it was put on by hand while it is drawn. */
 	chosen?: Plane | null;
 	/** The hand is on its way past what is there, and ends on none of it. */
@@ -589,6 +594,46 @@ export class Planes {
 		return there && far(there) < at + this.near * 3 ? null : seen;
 	}
 
+	/** What stands before `p`, which is seen at `x`, `y` through a gap in it: a railing's bars, a fence. */
+	private gapBefore(x: number, y: number, p: V3): Touch | null {
+		const front = this.view.before?.(x, y);
+		if (!front) return null;
+		const { eye } = this.view;
+		const far = apart(front.p, eye);
+		if (apart(p, eye) < far + Math.max(this.near * 6, far * 0.04)) return null;
+		const at = add(front.p, front.n, 0.02);
+		const on = { p: at, n: front.n, at: this.view.page(at), score: 0, end: false, line: null };
+		return { ...on, built: "on" };
+	}
+	/**
+	 * What a line begun in a gap is begun on, `start` being what is seen there:
+	 * that, for as long as the line is all in the gap, and what the gap is in
+	 * once it goes over that.
+	 */
+	private overGap(line: AirLine, start: Touch): Touch {
+		const { raw } = line;
+		if (line.gap === undefined) line.gap = this.gapBefore(raw[0].x, raw[0].y, start.p);
+		const { gap } = line;
+		if (!gap) return start;
+		const { eye } = this.view;
+		const [front, far] = [gap.p, start.p].map((p) => apart(p, eye));
+		line.over ||= raw.some((q) => {
+			const h = this.hit(q);
+			return !!h && h.far > front * 0.8 && h.far < front + (far - front) * 0.25;
+		});
+		return line.over ? gap : start;
+	}
+
+	/** Whether `touch`, where it ends, is only seen through a gap in what the line is on. */
+	private isBehind(line: AirLine, touch: Touch): boolean {
+		const start = (line.over && line.gap) || line.start;
+		const [x, y] = touch.at;
+		const front = start && this.gapBefore(x, y, touch.p);
+		if (!front || !start) return false;
+		const [on, own, there] = [front, start, touch].map(({ p }) => apart(p, this.view.eye));
+		return Math.abs(own - on) < (there - on) / 2;
+	}
+
 	private hit(q: PagePoint): Hit | null {
 		if (q.hit === undefined) {
 			const spot = this.view.seen(q.x, q.y);
@@ -951,7 +996,8 @@ export class Planes {
 			apart(was.plane.o, plane.o) < 1e-6
 		)
 			return was.touch;
-		const touch = this.touch(x, y, line.reach, plane);
+		let touch = this.touch(x, y, line.reach, plane);
+		if (touch?.built && !this.on(plane, touch.p) && this.isBehind(line, touch)) touch = null;
 		line.ended = { x, y, plane, touch };
 		return touch;
 	}
@@ -1090,6 +1136,7 @@ export class Planes {
 		if (line.start === undefined)
 			line.start = this.beginsOn(from, this.touch(from.x, from.y, line.reach, own), own);
 		let start = line.start;
+		if (start?.built) start = this.overGap(line, start);
 		if (start?.line && !start.end && way.length > ENDS && !way.straight) start = null;
 		// Small and round, beside what was drawn just now: a letter, and no curve from there.
 		const letter = by && way.bends && way.length > ENDS && this.small(raw, boxOf(raw));

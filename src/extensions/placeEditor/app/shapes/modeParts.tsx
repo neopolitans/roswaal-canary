@@ -272,6 +272,8 @@ export function SideDyes({
 /** One bar at a side: it comes in from its edge, and goes back to it. */
 function SideBar({ at, sizes, children }: { at: Hand; sizes?: boolean; children: ReactNode }) {
 	const bar = useRef<HTMLDivElement>(null);
+	// In its place before it is seen to come to it.
+	useLayoutEffect(roomChanged, []);
 	useComes(bar, `side-${at}`, { from: at });
 	return (
 		<div className={cx("vp-side", sizes && "vp-side--sizes", `vp-side--${at}`)}>

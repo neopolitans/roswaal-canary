@@ -114,6 +114,8 @@ export interface PagePoint {
 	y: number;
 	/** What is seen there, once it was asked. */
 	hit?: Hit | null;
+	/** And what stands before that, where it is seen through a gap. */
+	front?: Touch | null;
 }
 interface Hit {
 	p: Vec;
@@ -298,6 +300,8 @@ const BEHIND = 2.3;
 const LAND = { far: 1500, most: 0.96, leap: 14, flat: 0.5, share: 0.03 };
 /** What a hand goes along runs on by so many pixels at least, and so much of how far the hand went; so much of the way there is on it, within so many studs, and so much of its length; it is asked so many pixels apart, and may be so many off a straight line on the page. */
 const RUN = { least: 44, of: 0.3, share: 0.72, studs: 0.6, off: 0.05, apart: 6, aside: 4 };
+/** A line along a railing goes over so many of its bars and gaps, so far on the page, in pixels; and so much of that is so near one upright flat, studs and a share of how far off it is, with the rest behind. That is looked for through so many of its places furthest to either side. */
+const RAILING = { bars: 2, gaps: 2, px: 60, most: 0.6, off: 0.35, share: 0.012, tries: 5 };
 /** So much of a line has to have a place on its flat. */
 const MOST_OF = 0.9;
 
@@ -622,6 +626,65 @@ export class Planes {
 			return !!h && h.far > front * 0.8 && h.far < front + (far - front) * 0.25;
 		});
 		return line.over ? gap : start;
+	}
+
+	/**
+	 * The upright flat of what one sees through that a line goes along, a
+	 * railing's or a fence's, whichever side of a bar it was begun on; null
+	 * where it goes along none.
+	 */
+	private railing({ raw }: AirLine): Plane | null {
+		const [left, , right] = boxOf(raw);
+		if (!this.view.before || right - left < RAILING.px) return null;
+		const { eye } = this.view;
+		const on: { p: Vec; gap: boolean; x: number }[] = [];
+		for (const q of raw) {
+			const p = this.hit(q)?.p ?? add(eye, this.view.ray(q.x, q.y), 1e5);
+			if (q.front === undefined) q.front = this.gapBefore(q.x, q.y, p);
+			on.push({ p: q.front?.p ?? p, gap: !!q.front, x: q.x });
+		}
+		const off = RAILING.off + Math.min(...on.map(({ p }) => apart(p, eye))) * RAILING.share;
+		let best: { o: Vec; n: Vec; is: (p: V3) => boolean; many: number } | null = null;
+		const { tries } = RAILING;
+		const across = [...on].sort((a, b) => a.x - b.x);
+		for (const { p: o } of across.slice(0, tries))
+			for (const { p } of across.slice(-tries)) {
+				const run = level(sub(p, o));
+				if (!run || apart(o, p) < this.near * 4) continue;
+				const n = cross(run, UP);
+				if (this.faces(n, o) < 0.08) continue;
+				const is = (at: V3) => Math.abs(dot(sub(at, o), n)) < off;
+				const many = on.filter((one) => is(one.p)).length;
+				if (!best || many > best.many) best = { o, n, is, many };
+			}
+		if (!best || best.many < on.length * RAILING.most) return null;
+		const { o, n, is } = best;
+		const side = Math.sign(dot(sub(eye, o), n));
+		let [bars, gaps, was] = [0, 0, "" as "" | "bar" | "gap"];
+		for (const { p, gap } of on) {
+			const isOn = is(p);
+			// Something else stands before it: it is not all of it on that.
+			if (dot(sub(p, o), n) * side > off * 3) return null;
+			const now = isOn && !gap ? "bar" : "gap";
+			if (now !== was) now === "bar" ? bars++ : gaps++;
+			was = now;
+		}
+		if (bars < RAILING.bars || gaps < RAILING.gaps) return null;
+		// Through the middle of its bars there, the way that runs; and as the world does, or all but.
+		const there = on.filter(({ p, gap }) => is(p) && !gap).map(({ p }) => p);
+		const middle = scaled(
+			there.reduce((sum, p) => add(sum, p), [0, 0, 0] as Vec),
+			1 / there.length,
+		);
+		let [xx, xz, zz] = [0, 0, 0];
+		for (const p of there) {
+			const [x, , z] = sub(p, middle);
+			[xx, xz, zz] = [xx + x * x, xz + x * z, zz + z * z];
+		}
+		const a = Math.atan2(2 * xz, xx - zz) / 2;
+		const out: Vec = [-Math.sin(a), 0, Math.cos(a)];
+		const axis = nearAxis(out);
+		return this.at(middle, dot(out, axis) > 0.995 ? axis : out, { held: true });
 	}
 
 	/** Whether `touch`, where it ends, is only seen through a gap in what the line is on. */
@@ -1151,6 +1214,17 @@ export class Planes {
 			const plane = { ...line.chosen, o: start?.p ?? line.chosen.o, group: own?.group ?? 0 };
 			const end = way.length > ENDS ? this.end(line, plane) : null;
 			return { ...laid, plane, same: true, end: end && this.on(plane, end.p) ? end : null };
+		}
+
+		const railing = start ? start.built && this.railing(line) : !own && this.railing(line);
+		if (railing) {
+			const p = this.under(railing, from.x, from.y);
+			const same =
+				!!own && !own.chosen && this.on(own, railing.o) && Math.abs(dot(own.n, railing.n)) > 0.999;
+			const plane = { ...(same && own ? own : railing), group: same && own ? own.group : 0 };
+			const end = way.length > ENDS ? this.end(line, plane) : null;
+			const on = start && p && { ...start, p, at: this.view.page(p), built: "on" as const };
+			return { ...laid, start: on, plane, same, end: end && this.on(plane, end.p) ? end : null };
 		}
 
 		const upon = start?.built === "on" ? start : null;

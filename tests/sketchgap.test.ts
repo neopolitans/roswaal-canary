@@ -23,8 +23,8 @@ const RAILING = [
 const STAIRS = steps(0, 30, 2).map((y) => block([0, y, -40 - y], [200, 2, 6]));
 
 /** The view of it, which knows what the gaps are in: 24 pixels a stud at the railing. */
-function look(): { view: PlaceView; far: (x: number, y: number) => number } {
-	const view = placeView([4, 13, 34], [0, 10, 0], [...RAILING, ...STAIRS]);
+function look(eye: Vec = [4, 13, 34]): { view: PlaceView; far: (x: number, y: number) => number } {
+	const view = placeView(eye, [0, 10, 0], [...RAILING, ...STAIRS]);
 	const far = (x: number, y: number) => {
 		const spot = view.seen(x, y);
 		return spot ? -dot(sub(spot.p, view.eye), view.back) : Number.POSITIVE_INFINITY;
@@ -37,8 +37,8 @@ function look(): { view: PlaceView; far: (x: number, y: number) => number } {
 	return { view: Object.assign(view, { before }), far };
 }
 const { view: VIEW, far: FAR } = look();
-const way = (a: Vec, b: Vec, n = 40) => {
-	const [from, to] = [VIEW.page(a), VIEW.page(b)];
+const way = (a: Vec, b: Vec, n = 40, view = VIEW) => {
+	const [from, to] = [view.page(a), view.page(b)];
 	return Array.from({ length: n }, (_, i): [number, number] => [
 		from[0] + ((to[0] - from[0]) * i) / (n - 1),
 		from[1] + ((to[1] - from[1]) * i) / (n - 1),
@@ -68,6 +68,27 @@ function onSurface(points: readonly [number, number][]) {
 	points.forEach(([x, y], i) => line.hear(event(x, y, { timeStamp: i * 12 })));
 	return line.lines().flatMap(behind);
 }
+
+it("is on the railing seen aslant too, whichever side of a bar it is begun on", () => {
+	for (const eye of [
+		[26, 14, 24],
+		[-30, 13, 16],
+		[18, 20, 26],
+	] as const) {
+		const { view } = look([...eye]);
+		for (let x = -8; x < 0; x += 0.45) {
+			const line = new AirHand().from(view).draw(way([x, 11, 0], [x + 9, 9.5, 0], 40, view));
+			for (const far of behind(line)) expect(Math.abs(far), `${eye} from ${x}`).toBeLessThan(1);
+		}
+		const [u, v] = view.page([0, 10, 0]);
+		const ring = Array.from({ length: 60 }, (_, i): [number, number] => {
+			const a = (i / 59) * Math.PI * 2;
+			return [u + 70 * Math.cos(a), v + 60 * Math.sin(a)];
+		});
+		for (const far of behind(new AirHand().from(view).draw(ring)))
+			expect(Math.abs(far), `a ring from ${eye}`).toBeLessThan(1);
+	}
+});
 
 describe.each([
 	["in the place", inPlace],

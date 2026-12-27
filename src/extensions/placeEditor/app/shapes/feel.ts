@@ -119,6 +119,8 @@ const APART = 4;
 /** And so many where that is only looked up. */
 const SEEN = 2;
 const FAR = 56;
+/** One side of a gap may be this much further off than the other, a railing being seen aslant: a share of how far off that is. */
+const ASLANT = 0.08;
 /** A gap this wide is one for any brush, in pixels. */
 const GAP = { pen: 64, finger: 80 };
 /** Nor is a brush put through one that it only just fits, so many times as wide as it is. */
@@ -218,7 +220,7 @@ function gapIn<S extends Side>(
 		const [a, b] = [sides[way], sides[way + WAYS / 2]];
 		if (!a || !b) continue;
 		const far = Math.min(a.far, b.far);
-		if (Math.abs(a.far - b.far) > stepAt(far) * 2) continue;
+		if (Math.abs(a.far - b.far) > Math.max(stepAt(far) * 2, far * ASLANT)) continue;
 		const across = a.off + b.off;
 		if (!fits(across, far) || (best && across >= best.across)) continue;
 		best = { side: a.off <= b.off ? a : b, across };

@@ -43,7 +43,10 @@ class Fake {
 	style: Record<string, string> = {};
 	dataset: Record<string, string> = {};
 	classes = new Set<string>();
-	classList = { add: (one: string) => this.classes.add(one) };
+	classList = {
+		add: (one: string) => this.classes.add(one),
+		contains: (one: string) => this.classes.has(one),
+	};
 	children: Fake[] = [];
 	parentElement: Fake | null = null;
 	played: Played[] = [];
@@ -54,6 +57,9 @@ class Fake {
 		public box = { left: 0, top: 0, width: 40, height: 40 },
 	) {
 		this.dataset.name = name;
+	}
+	get firstElementChild(): Fake | null {
+		return this.children[0] ?? null;
 	}
 	get isConnected(): boolean {
 		return this.root || (this.parentElement?.isConnected ?? false);
@@ -220,6 +226,19 @@ describe("several that change place", () => {
 		expect(fresh.now?.frames[0]).toEqual({ transform: "translate(0px, 14px)", opacity: 0 });
 		expect(old.now?.frames.at(-1)?.opacity).toBe(0);
 		expect(bar.children).not.toContain(old);
+	});
+
+	it("share one likeness of what they stood in, which goes with the last of them", () => {
+		const both = [tool("Move", 0), tool("Scale", 50)];
+		for (const one of both) bar.append(one);
+		const play = before(el(bar), ".vp-tile");
+		for (const one of both) one.remove();
+		play();
+		expect(page.children.length).toBe(2);
+		both[0].over();
+		expect(page.children.length).toBe(2);
+		both[1].over();
+		expect(page.children).toEqual([bar]);
 	});
 
 	it("read the page once before and once after, however many they are", () => {

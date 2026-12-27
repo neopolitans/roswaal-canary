@@ -78,8 +78,8 @@ export function setMotionRate(to: number): void {
 interface Run {
 	el: HTMLElement;
 	motion: Animation;
-	/** On its way out: the name it left by, and what to take out of the page with it. */
-	gone?: { name?: string; all: HTMLElement };
+	/** On its way out, by the name it left by. */
+	gone?: { name?: string };
 }
 const runs = new Map<HTMLElement, Run>();
 /** Pointers that are down. */
@@ -90,7 +90,17 @@ const held = new Set<Run>();
 function end(run: Run): void {
 	if (runs.get(run.el) === run) runs.delete(run.el);
 	held.delete(run);
-	run.gone?.all.remove();
+	if (!run.gone) return;
+	// And the likenesses it stood in, once nothing stands in them.
+	let like = run.el.parentElement;
+	run.el.remove();
+	while (like && !like.firstElementChild) {
+		const next: HTMLElement | null = like.classList.contains("motion-gone")
+			? null
+			: like.parentElement;
+		like.remove();
+		like = next;
+	}
 }
 
 function finish(run: Run): void {
@@ -265,27 +275,30 @@ export function leaving(el: HTMLElement): Leaving {
 /**
  * Puts what has been taken out of the page back into it for a moment, out of
  * every layout and pressed by nothing. The thing itself: nothing is copied, so
- * a long list costs no more than a button. Answers what to take out again.
+ * a long list costs no more than a button. Answers whether it is there.
  *
  * It stands in empty likenesses of what it stood in, for the styles it has
  * from them, and beside the real ones, so that they count no more children.
+ * What stood in the same one shares its likeness: `likes`, by the real one.
  */
-function putBack({ el, box, within }: Leaving): HTMLElement | null {
-	if (el.isConnected || box.width === 0) return null;
+function putBack(
+	{ el, box, within }: Leaving,
+	likes = new Map<HTMLElement, HTMLElement>(),
+): boolean {
+	if (el.isConnected || box.width === 0) return false;
 	stop(el);
 	const near = within.findIndex((one) => one.isConnected);
 	const home = within[near]?.parentElement;
-	if (!home) return null;
+	if (!home) return false;
+	const shared = likes.get(within[0]);
 	let all: HTMLElement = el;
-	for (const one of within.slice(0, near + 1)) {
+	for (const one of shared ? [] : within.slice(0, near + 1)) {
 		const like = one.cloneNode(false) as HTMLElement;
 		like.removeAttribute("id");
 		like.style.cssText = "display: contents !important";
 		like.append(all);
 		all = like;
 	}
-	all.classList.add("motion-gone");
-	all.setAttribute("aria-hidden", "true");
 	Object.assign(el.style, {
 		position: "fixed",
 		inset: "0 auto auto 0",
@@ -296,12 +309,18 @@ function putBack({ el, box, within }: Leaving): HTMLElement | null {
 		transform: "none",
 		pointerEvents: "none",
 	});
-	home.append(all);
-	return all;
+	if (shared) shared.append(el);
+	else {
+		all.classList.add("motion-gone");
+		all.setAttribute("aria-hidden", "true");
+		likes.set(within[0], el.parentElement!);
+		home.append(all);
+	}
+	return true;
 }
 
 /** `at`: where it stands now that it is put back; fixed to the page, or to what about it is moved. */
-function sendOff({ el, box, seen }: Leaving, all: HTMLElement, at: Box, way: Way, name?: string) {
+function sendOff({ el, box, seen }: Leaving, at: Box, way: Way, name?: string) {
 	el.style.left = `${box.left - at.left}px`;
 	el.style.top = `${box.top - at.top}px`;
 	start(
@@ -312,15 +331,14 @@ function sendOff({ el, box, seen }: Leaving, all: HTMLElement, at: Box, way: Way
 		],
 		way.ms ?? (way.near ? GIVES_WAY : MOTION.leave),
 		GO,
-		{ name, all },
+		{ name },
 	);
 }
 
 /** Sends off what was `leaving`, once it is out of the page: `from` is where it goes to. */
 export function go(what: Leaving, way: Way, name?: string): void {
 	if (still()) return stop(what.el);
-	const all = putBack(what);
-	if (all) sendOff(what, all, what.el.getBoundingClientRect(), way, name);
+	if (putBack(what)) sendOff(what, what.el.getBoundingClientRect(), way, name);
 }
 
 // -- several, that change place ------------------------------------------------------
@@ -353,7 +371,8 @@ export function before(
 	of?: string,
 	{ edge = () => "bottom", whole, by = knownAs }: Moving = {},
 ): () => void {
-	if (!root) return () => undefined;
+	// With less motion asked for, nothing is even read.
+	if (!root || motionReduced()) return settleMotion;
 	const all = (): HTMLElement[] =>
 		of
 			? [...root.querySelectorAll<HTMLElement>(of)].filter((el) => !el.closest(".motion-gone"))
@@ -365,15 +384,13 @@ export function before(
 		for (const el of now) stop(el);
 		if (still()) return;
 		const here = new Set(now.map(by));
-		const going = [...were].flatMap(([key, was]) => {
-			const back = here.has(key) ? null : putBack(was);
-			return back ? [{ key, was, back }] : [];
-		});
+		const likes = new Map<HTMLElement, HTMLElement>();
+		const going = [...were].filter(([key, was]) => !here.has(key) && putBack(was, likes));
 		const places = now.map((el) => ({ el, key: by(el), box: el.getBoundingClientRect() }));
-		const stood = going.map(({ was }) => was.el.getBoundingClientRect());
+		const stood = going.map(([, was]) => was.el.getBoundingClientRect());
 
-		going.forEach(({ key, was, back }, i) => {
-			sendOff(was, back, stood[i], { from: was.from, near: !whole }, key);
+		going.forEach(([key, was], i) => {
+			sendOff(was, stood[i], { from: was.from, near: !whole }, key);
 		});
 		for (const { el, key, box } of places) {
 			if (box.width === 0) continue;

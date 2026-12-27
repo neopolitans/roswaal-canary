@@ -1,7 +1,7 @@
 /** React's ways to motion (`motion.ts`): a thing that is drawn and is not any more, and several that change place. */
 
 import { Component, type RefObject, useLayoutEffect, useRef } from "react";
-import { before, come, go, leaving, type Moving, type Way } from "./motion.js";
+import { before, come, go, leaving, type Moving, motionReduced, type Way } from "./motion.js";
 
 /**
  * Brings `ref`'s element in as its component is first drawn, and sends it off
@@ -18,7 +18,7 @@ export function useComes(ref: RefObject<HTMLElement | null>, name: string, way: 
 		come(el, latest.current, name);
 		return () => {
 			const by = latest.current;
-			if (!by) return;
+			if (!by || motionReduced()) return;
 			// It is in the page until React has taken it out, which is done by the
 			// time this runs; if it still is then, it was not taken out at all.
 			const what = leaving(el);

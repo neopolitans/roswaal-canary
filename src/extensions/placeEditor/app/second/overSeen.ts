@@ -43,7 +43,7 @@ export function followOver(
 	});
 
 	side.on("assets", () => controller.assetsAgain());
-	side.on<PicksTold>("picks", ({ stamp, items }) => controller.pickAllAt(stamp, items));
+	side.on<PicksTold>("picks", ({ stamp, items }) => controller.seePicks(stamp, items));
 
 	const shapes = new ShapesHearer();
 	let held: { stamp: string; show: () => void } | null = null;

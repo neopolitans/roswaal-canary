@@ -161,6 +161,27 @@ export function sameNumbers(a: Nodes, b: Nodes): boolean {
 
 // -- by name, where no change says ------------------------------------------------
 
+/**
+ * Those of `items` that are in `after` as well, each by its path: only where
+ * one thing alone has that path in both, as a number that is guessed at is
+ * another instance.
+ */
+export function samePaths(before: Nodes, after: Nodes, items: readonly number[]): number[] {
+	const once = (nodes: Nodes) => {
+		const at = new Map<string, number>();
+		pathKeys(nodes as [number, string, number, number][]).forEach((key, i) => {
+			at.set(key, at.has(key) ? -1 : i);
+		});
+		return at;
+	};
+	const [was, now] = [once(before), once(after)];
+	const keys = new Map([...was].map(([key, i]) => [i, key]));
+	return items.flatMap((i) => {
+		const to = now.get(keys.get(i) ?? "") ?? -1;
+		return to < 0 ? [] : [to];
+	});
+}
+
 /** Each node's path, names from the service down, as one key. */
 function pathKeys(nodes: readonly [number, string, number, number][]): string[] {
 	const keys: string[] = [];

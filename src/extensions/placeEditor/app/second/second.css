@@ -125,3 +125,14 @@
 .sv-ways ~ .sv-said {
 	top: calc(var(--edge) * 2 + 52px + env(safe-area-inset-top));
 }
+
+/* Why nothing can be moved now, where what is picked would be. */
+.sv-off {
+	padding: 8px 14px;
+	font-size: var(--text-md);
+	color: var(--fg);
+	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+}

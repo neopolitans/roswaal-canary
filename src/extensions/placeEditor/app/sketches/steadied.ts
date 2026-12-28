@@ -78,8 +78,7 @@ export class SteadiedStroke implements LineInHand {
 
 	constructor(...[view, paper, pencil, pen, isPen, air]: Asked) {
 		this.steady = new Steady(pen.steady);
-		this.newTip = () =>
-			new SketchStroke(view, paper, pencil, { ...pen, hold: false }, isPen, air);
+		this.newTip = () => new SketchStroke(view, paper, pencil, { ...pen, hold: false }, isPen, air);
 		this.tip = this.newTip();
 		this.hand = new SketchStroke(view, paper, pencil, pen, isPen, air);
 	}

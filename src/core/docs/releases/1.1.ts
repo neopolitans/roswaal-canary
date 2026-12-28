@@ -16,6 +16,8 @@ export const RELEASES_1_1: Release[] = [
 		added: [
 			"**Gradients and curves** can be edited in Properties: the Color, Size, Transparency and more of ParticleEmitters, Beams, Trails and UIGradients. Drag stops and points, and the 3D view follows for particles and beams.",
 			"`Ctrl` + `D` duplicates what is picked in the place: `Cmd` + `D` on a Mac.",
+			"**Stabiliser** in Sketch, under Size and Strength: Off, 1 to 15, then S1 to S5. The line comes after your hand and is evener for it. A ring at your hand and one at the line's end show the brush's size, with a thread between them.",
+			"**Pencil Settings**, in Settings › Place Editor: Pressure, Lean, Grain and Stabiliser, on a sheet to try them on. Your pen has its own, and your finger or mouse has others.",
 			"**A note on a project**: what it is, or where you stopped. **⋯** on a project, then **Note and Tags…**. The start of it shows under the name. It is kept in the project, so whoever you give the project to can read it.",
 			"**Tags on your projects**, in the same window: Build, Sculpt and Sketch, each with its sign on the picture, and words of your own. They are kept in the project and go with it.",
 			"Filter the projects panel by several tags at once, your own projects and the examples together. Each says how many it would leave.",
@@ -67,6 +69,7 @@ export const RELEASES_1_1: Release[] = [
 			"`Alt`, let go of after turning the view, no longer opens the browser's own menu.",
 			"**Sketch** or **Sculpt** pressed while a large place is still opening goes there as soon as it can.",
 			"Tiled duplicates' arrows keep their size as the camera moves nearer or further.",
+			"**Pen** in Sketch and Sculpt has **Pencil Settings…** where Pressure and Tilt were. What you had set there is kept.",
 			"A place's last light, image or effect goes from the 3D view as soon as it is turned off.",
 			"Undo and Redo work with DataModel closed. Delete, Duplicate, Group and Insert no longer open it.",
 			"A part inside another part moves with the handles when both are picked, and Delete and Duplicate work on what is picked along with a service.",

@@ -40,8 +40,7 @@ export class SketchMarks extends Overlay {
 	draw(view: HTMLElement | null, shot: ViewShot | null, what: SketchMarked): void {
 		const { guide, hover, still, flash, rub, lit, edit, trail } = what;
 		const some = guide || hover || still || flash || rub || lit.length || edit || trail;
-		if (!view || !shot || !some)
-			return this.clear();
+		if (!view || !shot || !some) return this.clear();
 		const pen = this.over(view, shot);
 		if (!pen) return;
 		if (guide) this.drawSheet(pen, shot, guide);

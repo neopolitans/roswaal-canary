@@ -21,7 +21,17 @@ import { SKETCH_GESTURES, sketchKey } from "../src/extensions/placeEditor/app/sk
 import type { DrawnOn } from "../src/extensions/placeEditor/app/sketches/session.js";
 import { manyLines } from "./manylines.js";
 import { clock, event, round } from "./shapeshand.js";
-import { across, draw, file, linesOf, open, opened, type Sketching, see, seen } from "./sketching.js";
+import {
+	across,
+	draw,
+	file,
+	linesOf,
+	open,
+	opened,
+	type Sketching,
+	see,
+	seen,
+} from "./sketching.js";
 
 describe("a page that goes before its sketch is written", () => {
 	const drawnOver = (text: string | null) => {

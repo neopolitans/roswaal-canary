@@ -50,7 +50,6 @@ export function seen(): DeepShot {
 	});
 }
 
-
 export function open(
 	text: string | null = null,
 	on: DrawnOn = "paper",

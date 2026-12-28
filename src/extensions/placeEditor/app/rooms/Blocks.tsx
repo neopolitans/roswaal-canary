@@ -35,6 +35,7 @@ export function Standing({ blocks, glyphs }: { blocks: readonly Block[]; glyphs?
 		<span key={`${block.kind}-${i}`} className={`vp-block vp-block--${block.kind}`}>
 			{i > 0 && <Line />}
 			{block.kind === "tools" && block.title && <b className="vp-box-title">{block.title}</b>}
+			{block.kind === "sizes" && block.tool && <ToolTile tool={block.tool} className="vp-steady" />}
 			{block.kind === "sizes"
 				? block.sizes.map((size) => <SizeTall key={size.label} {...size} />)
 				: block.kind === "tools"
@@ -158,6 +159,9 @@ export function Shelf({ blocks, finger }: { blocks: readonly Block[]; finger: bo
 						block.tools.map((tool) => <ToolTile key={tool.id} tool={tool} />)}
 					{block.kind === "sizes" &&
 						block.sizes.map((size) => <SizeFlat key={size.label} finger={finger} {...size} />)}
+					{block.kind === "sizes" && block.tool && (
+						<ToolTile tool={block.tool} className="vp-steady" />
+					)}
 					{block.kind === "brushes" && (
 						<>
 							<ToolTile tool={{ ...block.tool, ...libraryFace(block.liked) }} />

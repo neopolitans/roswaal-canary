@@ -16,7 +16,6 @@ import { perfected } from "../../../../core/flow/tidy/shapes.js";
 import { Built, type BuiltBlock } from "../../../../core/sketches/built.js";
 import { layerAt, withLayer, withLinesOf } from "../../../../core/sketches/layers.js";
 import { JOINT } from "../../../../core/sketches/line.js";
-import { STEADY_SEEN } from "../../../../core/sketches/steady.js";
 import {
 	ownGroup,
 	type PlaceView,
@@ -50,6 +49,7 @@ import {
 	withoutPage,
 	withPage,
 } from "../../../../core/sketches/sketch.js";
+import { STEADY_SEEN } from "../../../../core/sketches/steady.js";
 import { aheadOf, offOf, shareOf } from "../../../../core/sketches/stood.js";
 import { begunFrom, framed, thingById } from "../../../../core/sketches/things.js";
 import type { Sheet } from "../shapes/drawing.js";
@@ -2032,7 +2032,8 @@ export class SketchSession {
 		this.unhear();
 		this.unhearPen();
 		this.marks.remove();
-		for (const timer of [this.saidTimer, this.peeks, this.tidyTimer, this.landing]) clearTimeout(timer);
+		for (const timer of [this.saidTimer, this.peeks, this.tidyTimer, this.landing])
+			clearTimeout(timer);
 		this.listeners.clear();
 	}
 }

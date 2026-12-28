@@ -2,6 +2,14 @@
 
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	changeSent,
+	lineMark,
+	readChange,
+	type SketchChange,
+	sketchChange,
+	withChange,
+} from "../src/core/sketches/change.js";
 import { grained, POINT } from "../src/core/sketches/line.js";
 import type { SketchLine } from "../src/core/sketches/sketch.js";
 import {
@@ -23,6 +31,7 @@ import {
 	readHandChoice,
 } from "../src/extensions/placeEditor/app/shapes/pen.js";
 import { HAND, PEN } from "../src/extensions/placeEditor/app/shapes/strokes.js";
+import { steadyKey } from "../src/extensions/placeEditor/app/sketches/SteadyMenu.jsx";
 import { allTold, CASES, drawnBy, type HandCase, heard } from "./handstoday.js";
 import { clock, event, round } from "./shapeshand.js";
 import { linesOf, open, type Sketching, see } from "./sketching.js";
@@ -110,17 +119,20 @@ const sizeOf = ({ points }: SketchLine): [number, number] => {
 };
 
 describe("a hand that has changed nothing", () => {
-	it.each(CASES.map((one) => [one.name, one] as const))("draws as before: %s", async (name, one) => {
-		const now = allTold(await drawnBy(one));
-		const was = TODAY[name];
-		expect(now.map((line) => line.length)).toEqual(was.map((line) => line.length));
-		now.forEach((line, i) => {
-			line.forEach((v, k) => {
-				if (typeof v === "string") expect(v).toBe(was[i][k]);
-				else expect(v, `${name}: ${k}`).toBeCloseTo(was[i][k] as number, 5);
+	it.each(CASES.map((one) => [one.name, one] as const))(
+		"draws as before: %s",
+		async (name, one) => {
+			const now = allTold(await drawnBy(one));
+			const was = TODAY[name];
+			expect(now.map((line) => line.length)).toEqual(was.map((line) => line.length));
+			now.forEach((line, i) => {
+				line.forEach((v, k) => {
+					if (typeof v === "string") expect(v).toBe(was[i][k]);
+					else expect(v, `${name}: ${k}`).toBeCloseTo(was[i][k] as number, 5);
+				});
 			});
-		});
-	});
+		},
+	);
 });
 
 describe("the stabiliser", () => {
@@ -397,36 +409,37 @@ describe("a line whose tip comes after the hand", () => {
 		expect(linesOf(on)).toEqual([]);
 	});
 
-	it.each([
-		0, 3, 8, 15, 18, 20,
-	])("held still at level %i it is the same clean shape, by the hand and not the tip", async (steady) => {
-		const on = paper(steady);
-		await held(
-			on,
-			round(500, 400, 120).map(([x, y]) => [x, y, 0.6] as const),
-		);
-		await frames(on, 700);
-		const { x, y } = { x: 620, y: 400 };
-		up(on, x, y);
-		await settled();
-		expect(on.session.getState().tidy).toMatchObject({ name: "Circle" });
-		const [line] = linesOf(on);
-		const own = paper(0);
-		await held(
-			own,
-			round(500, 400, 120).map(([x, y]) => [x, y, 0.6] as const),
-		);
-		await frames(own, 700);
-		up(own, x, y);
-		await settled();
-		const [wide, high] = sizeOf(line);
-		expect(wide).toBeCloseTo(sizeOf(linesOf(own)[0])[0], 4);
-		expect(high).toBeCloseTo(sizeOf(linesOf(own)[0])[1], 4);
-		// Taken back, it is as it was drawn.
-		on.session.step("undo");
-		expect(linesOf(on)).toHaveLength(1);
-		expect(linesOf(on)[0]).not.toEqual(line);
-	});
+	it.each([0, 3, 8, 15, 18, 20])(
+		"held still at level %i it is the same clean shape, by the hand and not the tip",
+		async (steady) => {
+			const on = paper(steady);
+			await held(
+				on,
+				round(500, 400, 120).map(([x, y]) => [x, y, 0.6] as const),
+			);
+			await frames(on, 700);
+			const { x, y } = { x: 620, y: 400 };
+			up(on, x, y);
+			await settled();
+			expect(on.session.getState().tidy).toMatchObject({ name: "Circle" });
+			const [line] = linesOf(on);
+			const own = paper(0);
+			await held(
+				own,
+				round(500, 400, 120).map(([x, y]) => [x, y, 0.6] as const),
+			);
+			await frames(own, 700);
+			up(own, x, y);
+			await settled();
+			const [wide, high] = sizeOf(line);
+			expect(wide).toBeCloseTo(sizeOf(linesOf(own)[0])[0], 4);
+			expect(high).toBeCloseTo(sizeOf(linesOf(own)[0])[1], 4);
+			// Taken back, it is as it was drawn.
+			on.session.step("undo");
+			expect(linesOf(on)).toHaveLength(1);
+			expect(linesOf(on)[0]).not.toEqual(line);
+		},
+	);
 
 	it("is sized by the hand while it is held", async () => {
 		const sized = async (steady: number) => {
@@ -473,26 +486,29 @@ describe("a line whose tip comes after the hand", () => {
 		});
 	});
 
-	it.each(["surface", "air", "note"] as const)("lies as it would with none, on %s", async (where) => {
-		const lying = async (steady: number) => {
-			const one = CASES.find(({ name }) => name === `pen pencil ${where}`) as HandCase;
-			for (const kind of ["apple", "pen", "hand"] as const) choosePen(kind, { steady });
-			const on = await drawnBy(one);
-			await frames(on, 400);
-			const [{ points, note, lies }] = linesOf(on);
-			const last = points.length - POINT;
-			const end = [points[last], points[last + 1], points[last + 2]] as const;
-			return { ends: see.page([...end]), note, out: lies?.out };
-		};
-		const [own, steadied] = [await lying(0), await lying(5)];
-		expect(steadied.note).toBe(own.note);
-		steadied.ends.forEach((v, k) => {
-			expect(Math.abs(v - own.ends[k])).toBeLessThan(1.5);
-		});
-		steadied.out?.forEach((v, k) => {
-			expect(v).toBeCloseTo(own.out?.[k] ?? Number.NaN, 1);
-		});
-	});
+	it.each(["surface", "air", "note"] as const)(
+		"lies as it would with none, on %s",
+		async (where) => {
+			const lying = async (steady: number) => {
+				const one = CASES.find(({ name }) => name === `pen pencil ${where}`) as HandCase;
+				for (const kind of ["apple", "pen", "hand"] as const) choosePen(kind, { steady });
+				const on = await drawnBy(one);
+				await frames(on, 400);
+				const [{ points, note, lies }] = linesOf(on);
+				const last = points.length - POINT;
+				const end = [points[last], points[last + 1], points[last + 2]] as const;
+				return { ends: see.page([...end]), note, out: lies?.out };
+			};
+			const [own, steadied] = [await lying(0), await lying(5)];
+			expect(steadied.note).toBe(own.note);
+			steadied.ends.forEach((v, k) => {
+				expect(Math.abs(v - own.ends[k])).toBeLessThan(1.5);
+			});
+			steadied.out?.forEach((v, k) => {
+				expect(v).toBeCloseTo(own.out?.[k] ?? Number.NaN, 1);
+			});
+		},
+	);
 });
 
 describe("the hand and the tip, shown to be two", () => {
@@ -611,5 +627,64 @@ describe("what a pen is set to", () => {
 		for (const press of [0, 0.3, 1]) expect(grained(press, 0.5)).toBe(press);
 		expect(grained(0.05, 0)).toBeGreaterThan(0.6);
 		expect(grained(1, 1)).toBeLessThan(0.5);
+	});
+});
+
+describe("a device that draws from a second view", () => {
+	it("draws by its own settings, and its line stays as it drew it", async () => {
+		const shaky = penned(
+			Array.from({ length: 41 }, (_, i) => [300 + i * 6, 400 + (i % 2) * 6, 0.6] as const),
+		);
+		const draws = async (steady: number) => {
+			const on = paper(steady);
+			const was = on.book.sketch;
+			await heard(on, shaky);
+			await frames(on, 800);
+			return { on, was, line: linesOf(on)[0] };
+		};
+		const there = await draws(15);
+		const [, tall] = sizeOf(there.line);
+		// The computer, whose own browser keeps none of that.
+		const own = await draws(0);
+		expect(sizeOf(own.line)[1]).toBeGreaterThan(tall * 3);
+		const { was, on } = there;
+		const change = sketchChange(was, on.book.sketch) as SketchChange;
+		const read = readChange(structuredClone(changeSent(change)));
+		if ("problem" in read) throw new Error(read.problem);
+		const now = withChange(own.on.book.sketch, read.change);
+		const marks = now.pages.flatMap(({ layers }) =>
+			layers.flatMap(({ lines }) => lines.map(lineMark)),
+		);
+		expect(marks).toContain(lineMark(there.line));
+		expect(marks).toContain(lineMark(own.line));
+	});
+});
+
+describe("the Stabiliser's menu, by its keys", () => {
+	const go = (from: string, ...keys: string[]) =>
+		steadySaid(
+			keys.reduce(
+				(at, key) => steadyKey(key, at) ?? Number.NaN,
+				Array.from({ length: STEADY_MOST + 1 }, (_, i) => steadySaid(i)).indexOf(from),
+			),
+		);
+	it.each([
+		["Off", ["ArrowDown"], "1"],
+		["Off", ["ArrowRight", "ArrowRight"], "2"],
+		["3", ["ArrowUp"], "Off"],
+		["8", ["ArrowUp"], "3"],
+		["8", ["ArrowDown", "ArrowDown"], "S3"],
+		["15", ["ArrowRight"], "S1"],
+		["S5", ["ArrowRight"], "Off"],
+		["S2", ["ArrowDown"], "Off"],
+		["Off", ["ArrowUp"], "S1"],
+		["7", ["Home"], "Off"],
+		["7", ["End"], "S5"],
+	] as const)("goes from %s by %s to %s", (from, keys, to) => {
+		expect(go(from, ...keys)).toBe(to);
+	});
+
+	it("leaves every other key to the menu", () => {
+		expect(steadyKey("Enter", 3)).toBeNull();
 	});
 });

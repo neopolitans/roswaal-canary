@@ -5,6 +5,7 @@ import { SpaceTap } from "../src/app/actions/open.js";
 import {
 	AIR_SLOP,
 	AIR_WAIT,
+	AltKept,
 	type HeldEvent,
 	type HeldHost,
 	HeldPointer,
@@ -357,5 +358,26 @@ describe("Shift and Space let go of", () => {
 		held.move(at(10, 10, HOVER));
 		held.move(at(11, 10, HOVER));
 		expect(did()).toEqual(["turn 1,0"]);
+	});
+});
+
+describe("Alt, which by itself opens the browser's menu", () => {
+	it("is the page's over a view, through its own press and what it was held for", () => {
+		const alt = new AltKept();
+		alt.pointer(true, false, false);
+		expect([alt.key(true), alt.key(true), alt.key(false)]).toEqual([true, true, true]);
+		// Held before the pointer came there, it is once something is done with it.
+		alt.pointer(false, false, false);
+		expect(alt.key(true)).toBe(false);
+		alt.pointer(true, true, true);
+		// Let go somewhere else, too.
+		alt.pointer(false, true, false);
+		expect(alt.key(false)).toBe(true);
+	});
+	it("is the browser's anywhere else", () => {
+		const alt = new AltKept();
+		alt.pointer(true, false, true);
+		alt.pointer(false, false, false);
+		expect([alt.key(true), alt.key(false)]).toEqual([false, false]);
 	});
 });

@@ -195,11 +195,14 @@ export function PenSettings({
 	state,
 	tilt = "Tilt to lift the pieces",
 	press = "Press for wider",
+	children,
 }: {
 	session: Pick<ShapesSession, "setPen">;
 	state: Pick<ShapesState, "pen" | "fingersDraw" | "penSeen">;
 	tilt?: string;
 	press?: string;
+	/** What else a hand is asked, in the same way. */
+	children?: ReactNode;
 }) {
 	const { pen, fingersDraw } = state;
 	const tick = (label: string, on: boolean, set: (on: boolean) => void) => (
@@ -240,6 +243,7 @@ export function PenSettings({
 			</div>
 			{tick("Keep still to make a shape clean", pen.hold, (hold) => session.setPen({ hold }))}
 			{pen.hold && <StillFor wait={pen.wait} onWait={(wait) => session.setPen({ wait })} />}
+			{children}
 		</div>
 	);
 }

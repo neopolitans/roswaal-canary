@@ -5312,8 +5312,7 @@ button.tb.doc-error-remove:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.crash-behind,
-	.crash-card {
+	:root:not([data-motion="full"]) :is(.crash-behind, .crash-card) {
 		animation: none;
 	}
 }

@@ -21,6 +21,8 @@ import {
 export interface Editor {
 	id: string;
 	root: string;
+	/** Which of its cameras this view is; none from an editor that does not say. */
+	number?: number;
 }
 
 export interface LinkState {
@@ -47,6 +49,8 @@ export class ViewSide {
 		private root: string,
 		open: () => Wire | null = openWire,
 		private readonly now: () => number = () => Date.now(),
+		/** The camera it is, kept while its tab is open. */
+		private readonly as?: string,
 	) {
 		this.wire = open();
 		if (this.wire) this.wire.onmessage = ({ data }) => this.hear(data as SecondViewMessage);
@@ -99,7 +103,14 @@ export class ViewSide {
 			({ is, editor } = this.state);
 		}
 		const found = is === "with" && editor ? editor.id : null;
-		this.send({ t: "look", view: this.id, root: this.root, editor: found, eye: this.eye });
+		this.send({
+			t: "look",
+			view: this.id,
+			root: this.root,
+			editor: found,
+			eye: this.eye,
+			as: this.as,
+		});
 		this.timer = setTimeout(this.look, found ? LOOK_EVERY : LOOK_SOON);
 	};
 
@@ -125,11 +136,15 @@ export class ViewSide {
 			// The first to answer is the one it stays with.
 			if (is === "with" && editor && editor.id !== from.editor) return;
 			this.last = this.now();
-			if (is === "with" && editor?.root === from.root) return;
+			const { number } = from;
+			if (is === "with" && editor?.root === from.root) {
+				if (editor.number !== number) this.set({ is, editor: { ...editor, number } });
+				return;
+			}
 			this.root = from.root;
 			this.heard.clear();
 			this.missing.clear();
-			this.set({ is: "with", editor: { id: from.editor, root: from.root } });
+			this.set({ is: "with", editor: { id: from.editor, root: from.root, number } });
 			return;
 		}
 		if (is !== "with" || from.editor !== editor?.id || this.resting) return;

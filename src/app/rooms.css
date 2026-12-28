@@ -756,8 +756,13 @@
 }
 
 .vp-other-orb > i {
-	width: calc(17px * var(--by, 1));
-	height: calc(17px * var(--by, 1));
+	display: grid;
+	place-items: center;
+	box-sizing: border-box;
+	width: calc(20px * var(--by, 1));
+	height: calc(20px * var(--by, 1));
+	font: 700 calc(12px * var(--by, 1)) / 1 system-ui, "Segoe UI", sans-serif;
+	color: #0c0f14;
 	/* Plain colours: the browser compiles a shader of its own for a gradient the
 	   first time one is painted, and every window stands still for it, 0.3 s on
 	   a fast computer (27 Dec 2026). */
@@ -772,6 +777,46 @@
 	transform: scale(1.35);
 }
 
-.vp-view-box > .vp-side-other {
-	color: #a274f5;
+/* The editor's own, among cameras with numbers. */
+.vp-other--editor .vp-other-orb > i,
+.vp-cam-mark.vp-cam-mark--editor {
+	border-radius: 4px;
+}
+
+/* A camera's number on its colour, off its orb. */
+.vp-cam-mark {
+	display: grid;
+	flex: none;
+	place-items: center;
+	box-sizing: border-box;
+	min-width: 20px;
+	height: 20px;
+	font: 700 12px / 1 system-ui, "Segoe UI", sans-serif;
+	color: #0c0f14;
+	background: var(--other);
+	border: 1.5px solid #0c0f14;
+	border-radius: 10px;
+}
+
+/* On a button, whose it is: at its corner. */
+.vp-side-marked > .vp-cam-mark {
+	position: absolute;
+	right: 1px;
+	bottom: 1px;
+	min-width: 15px;
+	height: 15px;
+	font-size: 10px;
+	border-width: 1px;
+}
+
+/* A press does nothing just now, and says why. */
+.vp-side-tile.vp-side-off,
+.vp-side-tile.vp-side-off:hover:not(:disabled) {
+	color: var(--fg-muted);
+	background: none;
+	cursor: default;
+}
+
+.vp-side-off > * {
+	opacity: 0.4;
 }

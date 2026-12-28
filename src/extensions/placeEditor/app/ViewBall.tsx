@@ -24,7 +24,7 @@ import { ifKeyed } from "../../../app/keyboardHere.js";
 import { roomChanged } from "../../../app/room.js";
 import { useAway, useTold } from "./BarChips.jsx";
 import { type Tool, ToolTile } from "./rooms/Tool.jsx";
-import { useOtherTools } from "./second/otherTools.js";
+import { CameraMark, useOtherTools } from "./second/otherTools.jsx";
 import { sayAtHand } from "./shapes/AtHand.jsx";
 import { GIZMO, RenderBadge, SpeedField } from "./Viewport.jsx";
 import type { ViewportController } from "./viewport/controller.js";
@@ -284,9 +284,12 @@ function DragTile({
 export function ViewBall({
 	tools = [],
 	bare = false,
+	steers = true,
 	children,
 	...props
 }: CameraProps & {
+	/** The view is moved and zoomed by buttons too: not where a mouse has the whole view for that. */
+	steers?: boolean;
 	/** The mode's own, pressed all day. */
 	tools?: readonly Tool[];
 	/** What stands over the ball, in the same column. */
@@ -303,6 +306,7 @@ export function ViewBall({
 			icon: "locate",
 			label: "Focus",
 			title: hint("Focus on what is picked", VIEW.focus),
+			why: controller.focusOff(),
 			run: () => controller.act("focus"),
 		},
 		{
@@ -317,7 +321,7 @@ export function ViewBall({
 	const others = useOtherTools(controller);
 	// Another button of the mode's is another height.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: it is asked for its place again.
-	useLayoutEffect(roomChanged, [all.length, others.length, bare, children]);
+	useLayoutEffect(roomChanged, [all.length, others.length, bare, steers, children]);
 	return (
 		<div
 			className={cx(
@@ -332,7 +336,7 @@ export function ViewBall({
 			{children}
 			<Ball at={of.gizmo} name="Drag to turn, press an end to look along it" />
 			<div className="vp-view-box" role="toolbar" aria-label="The view" data-surface="0">
-				{!bare && (
+				{!bare && steers && (
 					<>
 						<DragTile
 							controller={controller}
@@ -354,13 +358,25 @@ export function ViewBall({
 								title: `Drag this${ifKeyed(", or Ctrl and a drag in the view")}`,
 							}}
 						/>
-						{all.map((tool) => (
-							<ToolTile key={tool.id} tool={tool} />
-						))}
 					</>
 				)}
+				{!bare && all.map((tool) => <ToolTile key={tool.id} tool={tool} />)}
 				{others.map((tool) => (
-					<ToolTile key={tool.id} tool={tool} className="vp-side-other" />
+					<ToolTile
+						key={tool.id}
+						tool={{
+							...tool,
+							...(tool.marks !== undefined && {
+								face: (
+									<>
+										{tool.icon && <Icon name={tool.icon} size={22} />}
+										<CameraMark number={tool.marks} />
+									</>
+								),
+							}),
+						}}
+						className={cx("vp-side-other", tool.marks !== undefined && "vp-side-marked")}
+					/>
 				))}
 				<button
 					type="button"

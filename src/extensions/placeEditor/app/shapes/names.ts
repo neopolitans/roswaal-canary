@@ -121,7 +121,9 @@ export function useNames(): void {
 			on = el;
 			back = keepBack(el);
 			const { name } = read(el);
-			if (name) later(() => say(el, false, 30_000), RESTS);
+			// What does nothing now says why at once.
+			const off = el.getAttribute("aria-disabled") === "true";
+			if (name) later(() => say(el, off, 30_000), RESTS);
 			later(() => say(el, true, 30_000), STAYS);
 		};
 		const down = (e: PointerEvent) => {

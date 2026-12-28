@@ -77,7 +77,6 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 	});
 
 	const others = othersOf(controller).watch({
-		name: "Second View",
 		list: side.watching,
 		subscribe: side.subscribe,
 		onMoved: (heard) => side.onMoved(heard),

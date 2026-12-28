@@ -5807,6 +5807,17 @@ export class ViewportController {
 		};
 	}
 
+	/** Why Focus would do nothing now, in words; null where there is something to focus on. */
+	focusOff(): string | null {
+		const { shaping } = this.state;
+		if (shaping) return shaping.near() ? null : "Draw a shape first.";
+		if (this.selection.length === 0)
+			return this.looksOnly ? "Nothing is picked in the editor." : "Pick something first.";
+		if (this.alone || this.selection[0] === this.place?.camera?.id) return null;
+		return this.boxRound(this.selection).length >= SCENE_STRIDE
+			? null
+			: "There is nothing to see of what is picked.";
+	}
 	/** Frames the selection (F); Studio's camera by what its frustum covers. */
 	frameSelection(): void {
 		const { shaping } = this.state;

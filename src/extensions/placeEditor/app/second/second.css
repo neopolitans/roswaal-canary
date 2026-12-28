@@ -10,13 +10,14 @@
 
 .sv-side,
 .sv-said,
+.sv-badge,
 .sv-panel {
 	position: absolute;
 	z-index: 2;
 	transition: opacity 0.2s;
 }
 
-.sv--rests :is(.sv-side, .sv-said, .sv-panel) {
+.sv--rests :is(.sv-side, .sv-said, .sv-badge, .sv-panel) {
 	opacity: 0;
 	pointer-events: none;
 }
@@ -31,6 +32,7 @@
 }
 
 .sv-panel,
+.sv-badge,
 .sv-said {
 	background: var(--bg-panel);
 	border: 1px solid var(--border);
@@ -57,6 +59,18 @@
 	transform: translateX(-50%);
 	opacity: 0;
 	pointer-events: none;
+}
+
+.sv-badge {
+	top: calc(var(--edge) + env(safe-area-inset-top));
+	left: calc(var(--edge) + env(safe-area-inset-left));
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	margin: 0;
+	padding: 6px 11px 6px 7px;
+	font-size: var(--text-md);
+	color: var(--fg);
 }
 
 .sv-said--on {

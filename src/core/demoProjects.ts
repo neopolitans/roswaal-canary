@@ -18,6 +18,7 @@
  */
 
 import type { ProjectKind } from "./projectKind.js";
+import type { ProjectTag } from "./projectTags.js";
 import type { Target } from "./schema.js";
 
 export interface DemoProject {
@@ -29,9 +30,14 @@ export interface DemoProject {
 	what: string;
 	/** Which runtime it compiles for. */
 	target: Target;
+	/** What Roswaal sees in it: a place, graphs, or Lune scripts. */
 	kind: ProjectKind;
-	/** What is in it, most telling first: a tile has room for about three. */
-	tags: string[];
+	/**
+	 * What was made in it, Roswaal's own tags first ("Build", "Sculpt",
+	 * "Sketch": they are on its picture), then what else is in it, most
+	 * telling first: under the name there is room for about three.
+	 */
+	tags: ProjectTag[];
 	/** Roughly how much is in it, so a card can say without being opened. */
 	graphs: number;
 	/** What the website downloads for it, where that is worth saying. */
@@ -67,7 +73,7 @@ export const DEMO_PROJECTS: DemoProject[] = [
 		what: "A shrine on tall stilts in a mountain lake. Look around it, add rain, or turn it into an oil painting.",
 		target: "roblox",
 		kind: "place",
-		tags: ["Terrain", "Water", "Effects"],
+		tags: ["Build", "Terrain", "Water", "Effects"],
 		graphs: 0,
 		size: "4 MB",
 		detail: "Low detail",

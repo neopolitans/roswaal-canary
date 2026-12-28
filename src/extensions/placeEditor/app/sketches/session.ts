@@ -368,7 +368,7 @@ export class SketchSession {
 			},
 			beside: (on) => this.evened(on),
 			drop: () => this.drop(),
-			tap: (x, y) => this.tap(x, y),
+			tap: (x, y, more) => this.tap(x, y, more),
 			hover: (at) => (this.tool === "edit" ? this.editOver(at) : this.hover(at)),
 			fingers: (count) => {
 				if (count === 2) this.step("undo");
@@ -1245,12 +1245,12 @@ export class SketchSession {
 		if (on) this.setOpen(null);
 		this.tell();
 	}
-	private tap(x: number, y: number): void {
+	private tap(x: number, y: number, more: boolean): void {
 		const { host, book } = this;
 		const { eye, back } = host.look();
 		if (this.tool === "edit" && !this.placing) {
 			// On nothing: the line is let go of.
-			if (!this.editing.pressed) {
+			if (!this.editing.pressed && !more) {
 				this.editSettled();
 				this.editing.pick(null);
 				this.host.handles?.();
@@ -1670,6 +1670,11 @@ export class SketchSession {
 	}
 	private editFrom(e: HandEvent): boolean {
 		const { book, host, editing } = this;
+		// With Shift a drag moves the view, as while one draws.
+		if (e.shiftKey) {
+			editing.pressed = false;
+			return false;
+		}
 		if (host.shuts?.()) return true;
 		host.arrive?.();
 		this.editSettled();

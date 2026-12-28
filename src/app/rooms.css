@@ -250,7 +250,7 @@
 
 .vp-view--ball > .vp-box.vp-near {
 	display: flex;
-	max-width: min(calc(100vw - 20px), 260px);
+	max-width: min(calc(100vw - 20px), 284px);
 }
 
 .vp-near .vp-side-line {

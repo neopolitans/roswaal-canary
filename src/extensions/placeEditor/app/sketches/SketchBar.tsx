@@ -138,7 +138,7 @@ const WHERE: readonly [DrawnOn, string, string, IconName][] = [
 export function SketchTold({ session }: Of) {
 	const state = useSession(session);
 	const { tool, pencil, rubber, on, square, hidden, looking, placing, problem, pages } = state;
-	const { open } = state;
+	const { open, edit } = state;
 	useSessionSaid(state.said);
 	useSaidAtHand(tool, (now) =>
 		now === "rub"
@@ -146,7 +146,9 @@ export function SketchTold({ session }: Of) {
 				? "Rub out: all of what it touches"
 				: "Rub out"
 			: now === "edit"
-				? "Edit: press a line"
+				? edit?.line
+					? "Edit: drag a point, or the line"
+					: "Edit: press a line"
 				: { words: TOOLS.find(([id]) => id === now)?.[2] ?? "", paint: pencil.colour },
 	);
 	useSaidAtHand(`${tool}/${pencil.colour}`, (now, was) =>
@@ -350,7 +352,7 @@ export function useSketchParts({ session }: Of) {
 		ring: ["pencil", "rub", "ink", "colour", "highlight", "on.note", "wash", "look"],
 		near: [],
 	};
-	const near = [drew.current, "rub", "on.note", "layers"];
+	const near = [drew.current, "rub", "edit", "on.note", "layers"];
 	parts.near = near.flatMap((id) => everyTool(parts).find((one) => one.id === id) ?? []);
 	return { parts, menus: null };
 }

@@ -44,6 +44,8 @@ export type SketchKey =
 	| "back"
 	| "hold";
 
+const PULLS = "Pull the line, or a point of it";
+const TWICE = "A point more, or one less";
 /** What a drag is of: a line to come, or one there is. */
 export type SketchHand = "draw" | "edit";
 export const SKETCH_GESTURES: readonly Gesture<SketchKey, SketchHand>[] = [
@@ -58,8 +60,8 @@ export const SKETCH_GESTURES: readonly Gesture<SketchKey, SketchHand>[] = [
 	own(SKETCH.scale, "scale", { tool: "edit" }),
 	own(SKETCH.delete, "delete", { tool: "edit" }),
 	{ keys: [], beside: "tap", does: "Pick a line", tool: "edit", rest: true },
-	{ keys: [], beside: "drag", does: "Pull the line, or a point of it", tool: "edit", rest: true },
-	{ keys: ["Twice"], beside: "tap", does: "A point more, or one less", tool: "edit", rest: true },
+	{ keys: [], beside: "drag", does: PULLS, tool: "edit", rest: true },
+	{ keys: ["Twice"], beside: "tap", does: TWICE, tool: "edit", rest: true },
 	own(SKETCH.note, "note"),
 	own(SKETCH.on, "on"),
 	own(SKETCH.flat, "flat"),
@@ -118,9 +120,17 @@ export const SKETCH_GESTURES: readonly Gesture<SketchKey, SketchHand>[] = [
 
 export const sketchKeyFor = (key: SketchKey): string => keyOf(SKETCH_GESTURES, key);
 export const sketchKey = (e: KeyPress): SketchAction | null => heard(e, SKETCH);
-export const sketchGestures = (ask: Ask, marked = false, hand: SketchHand = "draw"): Shown[] =>
+/** `whole`: Edit has its handles out, and not the points. */
+export const sketchGestures = (
+	ask: Ask,
+	marked = false,
+	hand: SketchHand = "draw",
+	whole = false,
+): Shown[] =>
 	shownOf(
-		SKETCH_GESTURES,
+		whole
+			? SKETCH_GESTURES.filter(({ does }) => does !== PULLS && does !== TWICE)
+			: SKETCH_GESTURES,
 		hand,
 		hand === "edit"
 			? ["undo", "move", "turn", "scale", "delete", "pencil"]

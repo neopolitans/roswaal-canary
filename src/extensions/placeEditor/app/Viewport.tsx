@@ -361,15 +361,12 @@ export function Viewport({
 						const own = shapeGestures(tool, ask, controller.keysSaid, points, dabs, follows);
 						return [...pad, ...own];
 					}
-					if (sketching)
-						return [
-							...pad,
-							...sketchGestures(
-								ask,
-								controller.keysSaid,
-								sketching.getState().edit ? "edit" : "draw",
-							),
-						];
+					if (sketching) {
+						const { edit } = sketching.getState();
+						const whole = !!edit && edit.mode !== "pick";
+						const hand = edit ? "edit" : "draw";
+						return [...pad, ...sketchGestures(ask, controller.keysSaid, hand, whole)];
+					}
 					return [...pad, ...viewGestures(viewWhere(controller), ask)];
 				},
 			}),

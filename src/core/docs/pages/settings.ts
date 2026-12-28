@@ -175,6 +175,12 @@ export function settingsPage(): DocPage {
 						"Spaces in each level. With tabs, how wide stylua counts one.",
 					],
 					[
+						"`tags`",
+						"",
+						"none",
+						"What was made in the project, for the projects panel: `Build`, `Sculpt`, `Sketch` and words of your own, 12 at most. Change them there, with **⋯** on the project, then **Tags…**.",
+					],
+					[
 						"`packageSync`",
 						"Wally packages",
 						"unset",

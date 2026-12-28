@@ -4147,6 +4147,15 @@ export function App() {
 							target: project.config.target,
 							place: Boolean(project.place),
 							graphs: graphsIn(project.tree),
+							tags: project.config.tags,
+						}}
+						onTags={async (tags) => {
+							const { root } = project;
+							const now = (await api.saveTags(tags, root)).tags;
+							setProject((was) =>
+								was?.root === root ? { ...was, config: { ...was.config, tags: now } } : was,
+							);
+							return now;
 						}}
 						onExample={openExample}
 						onOpenKept={openKeptProject}

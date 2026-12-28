@@ -16,6 +16,8 @@ export const RELEASES_1_1: Release[] = [
 		added: [
 			"**Gradients and curves** can be edited in Properties: the Color, Size, Transparency and more of ParticleEmitters, Beams, Trails and UIGradients. Drag stops and points, and the 3D view follows for particles and beams.",
 			"`Ctrl` + `D` duplicates what is picked in the place: `Cmd` + `D` on a Mac.",
+			"**Tags on your projects.** **⋯** on a project, then **Tags…**: Build, Sculpt and Sketch, each with its sign on the picture, and words of your own. They are kept in the project and go with it.",
+			"Filter the projects panel by several tags at once, your own projects and the examples together. Each says how many it would leave.",
 			"`P` turns **Pivot** on and off in the 3D view.",
 			"**A new colour picker**, everywhere a colour is picked: three wheels, Roblox's named colours, numbers, hex and Luau typed or pasted, a dropper for the 3D view, and saved colours. A part shows its colour as you pick it, and the whole of it is one step to undo.",
 			"Settings shows the gizmo colours on a picture of the handles, with large rows, a reset for each and for all, and a mark on any two that are hard to tell apart, to colour-blind eyes too. The picker opens in the page, under the picture on a tablet or phone.",
@@ -55,6 +57,7 @@ export const RELEASES_1_1: Release[] = [
 		],
 		fixed: [
 			"`Ctrl` + `S`, easily pressed while flying, no longer opens the browser's Save As.",
+			"`Esc` closes a menu in the projects panel, and no longer the panel with it.",
 			"Exporting a very large place with its sketches takes less memory and less time. The second export could close the page. Memory no longer grows with each edit.",
 			"A project exported as .zip opens again with its place when the place is over 8 MB. The place was left out.",
 			"The pencil can be read on an iPad: lines by an Apple Pencil are firmer and no longer full of gaps.",

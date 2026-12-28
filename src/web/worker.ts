@@ -568,6 +568,22 @@ async function keptAnswer(message: KeptMessage): Promise<Reply> {
 			// The space it had may be what the open one was waiting for.
 			await store.retry();
 		}
+		if (message.do === "tag") {
+			// The one in front is the editor's to change, by `PUT /project/tags`.
+			if (message.project === keptId && usingVolume())
+				throw new Error("It is open. Change its tags there.");
+			if (!(await tabs.take(message.project))) throw new Error("It is open in another tab.");
+			// Behind a folder on disk, as above.
+			if (message.project === keptId) {
+				await store.flush();
+				handOver();
+			}
+			try {
+				await kept.tag(message.project, message.tags);
+			} finally {
+				tabs.release(message.project);
+			}
+		}
 		await store.flush();
 		const elsewhere = await tabs.elsewhere();
 		const projects = (await kept.list()).map((one) => ({

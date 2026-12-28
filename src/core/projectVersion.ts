@@ -49,7 +49,7 @@ export function versionQuestion(savedWith: unknown, build: string): VersionQuest
 }
 
 /** The settings a roswaal.json's text holds, or null when it is not an object of them. */
-function settingsIn(text: string): Record<string, unknown> | null {
+export function settingsIn(text: string): Record<string, unknown> | null {
 	try {
 		const parsed: unknown = JSON.parse(text);
 		return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)

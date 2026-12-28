@@ -43,6 +43,7 @@ export {
 	versionQuestionAt,
 	versionRefusal,
 	writeConfig,
+	writeTags,
 } from "./config.js";
 export {
 	collectMaps,

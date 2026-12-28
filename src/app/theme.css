@@ -19527,31 +19527,37 @@ p.licence-meta,
 	font-size: 14px;
 }
 
+/* The tags picked, over the tiles they leave: a press lets go of one. */
+.intro-picked {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	padding: 4px var(--intro-side) 6px;
+}
+
 .intro-tag {
 	display: inline-flex;
 	flex: none;
 	align-items: center;
 	gap: 6px;
 	height: 30px;
-	padding: 0 6px 0 12px;
+	padding: 0 12px;
+	border: 0;
 	border-radius: 999px;
 	background: var(--fg);
 	color: var(--bg-canvas);
+	font: inherit;
 	font-size: 12.5px;
 	font-weight: 600;
+	cursor: pointer;
 }
 
-.intro-tag button {
-	display: grid;
-	place-items: center;
-	width: 22px;
-	height: 22px;
-	padding: 0;
-	border: 0;
-	border-radius: 50%;
-	background: none;
-	color: inherit;
-	cursor: pointer;
+.intro-tag:focus-visible,
+.intro-chip:focus-visible,
+.tag-chip:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
 }
 
 .intro-filter {
@@ -19559,15 +19565,22 @@ p.licence-meta,
 	flex: none;
 }
 
-/* A tag is picked. */
-.intro-dot {
+/* How many tags are picked. */
+.intro-count {
 	position: absolute;
-	top: 6px;
-	right: 6px;
-	width: 7px;
-	height: 7px;
-	border-radius: 50%;
-	background: #2f7de1;
+	top: -5px;
+	right: -5px;
+	min-width: 17px;
+	box-sizing: border-box;
+	padding: 0 4px;
+	border-radius: 999px;
+	background: #1c62bd;
+	font-size: 11px;
+	font-style: normal;
+	font-weight: 700;
+	line-height: 17px;
+	text-align: center;
+	color: #fff;
 }
 
 .intro-actions {
@@ -19596,6 +19609,9 @@ p.licence-meta,
 }
 
 .intro-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
 	height: 30px;
 	padding: 0 12px;
 	border: 1px solid var(--border-strong);
@@ -19612,7 +19628,19 @@ p.licence-meta,
 	color: var(--fg);
 }
 
-.intro-chip[aria-pressed="true"] {
+.intro-chip small {
+	font-size: 11px;
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+	opacity: 0.8;
+}
+
+.intro-chip:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+.intro-chip[aria-checked="true"] {
 	background: var(--fg);
 	border-color: var(--fg);
 	color: var(--bg-canvas);
@@ -19621,7 +19649,7 @@ p.licence-meta,
 
 .intro-chips-foot {
 	display: flex;
-	justify-content: flex-end;
+	justify-content: space-between;
 	padding: 6px 8px 4px;
 }
 
@@ -19738,16 +19766,35 @@ p.licence-meta,
 	opacity: 0.5;
 }
 
-/* On the picture, so the same in every theme. */
-.project-kind {
+/* On the picture, so the same in every theme: what the project is, each with a
+   sign, a word and a colour, on one ground. A technical demo's detail is at
+   the other end, and goes above where there is no room beside. */
+.project-picture-foot {
 	position: absolute;
-	left: 7px;
-	bottom: 7px;
-	padding: 2px 7px;
+	inset: auto 7px 7px;
+	display: flex;
+	flex-wrap: wrap-reverse;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px;
+}
+
+.project-kinds {
+	display: inline-flex;
+	gap: 7px;
+	padding: 2px 6px;
 	border-radius: var(--radius-sm);
 	background: rgba(13, 16, 20, 0.86);
-	font-size: var(--text-md);
+}
+
+.project-kind {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	font-size: var(--text-sm);
 	font-weight: 600;
+	line-height: 1.55;
+	white-space: nowrap;
 	color: #a6e0b4;
 }
 
@@ -19790,9 +19837,9 @@ p.licence-meta,
 }
 
 .project-tile-picture .detail-chip {
-	position: absolute;
-	right: 7px;
-	bottom: 7px;
+	margin-left: auto;
+	font-size: var(--text-sm);
+	line-height: 1.55;
 }
 
 .example-text .detail-chip {
@@ -19818,8 +19865,17 @@ p.licence-meta,
 	color: #fff;
 }
 
-.project-kind.place {
+.project-kind.place,
+.project-kind.build {
 	color: #9ed0ff;
+}
+
+.project-kind.sculpt {
+	color: #ffb79c;
+}
+
+.project-kind.sketch {
+	color: #d8c3ff;
 }
 
 .project-kind.lune {
@@ -19868,7 +19924,8 @@ p.licence-meta,
 	color: var(--fg-muted);
 }
 
-.tb.project-forget {
+button.tb.project-forget,
+button.tb.project-more {
 	position: absolute;
 	top: 6px;
 	right: 6px;
@@ -19882,9 +19939,105 @@ p.licence-meta,
 }
 
 .project-tile:hover .project-forget,
+.project-tile:hover .project-more,
 .project-tile.gone .project-forget,
-.tb.project-forget:focus-visible {
+.tb.project-forget:focus-visible,
+.tb.project-more:focus-visible,
+.tb.project-more.on {
 	opacity: 1;
+}
+
+/* A project's tags, in their window. */
+.tags-window:focus {
+	outline: 0;
+}
+
+.example-text .tags-when {
+	margin: 0 0 4px;
+	font-size: var(--text-lg);
+}
+
+.tag-editor h4 {
+	margin: 12px 0 6px;
+	font-size: var(--text-lg);
+	font-weight: 600;
+	color: var(--fg-muted);
+}
+
+.tag-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.tag-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 32px;
+	max-width: 100%;
+	padding: 0 11px;
+	border: 1px solid var(--border-strong);
+	border-radius: 999px;
+	background: none;
+	font: inherit;
+	font-size: var(--text-lg);
+	white-space: nowrap;
+	color: var(--fg-muted);
+	cursor: pointer;
+}
+
+.tag-chip:hover {
+	color: var(--fg);
+}
+
+.tag-chip.on {
+	border-color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 16%, transparent);
+	font-weight: 600;
+	color: var(--fg);
+}
+
+.tag-add {
+	display: inline-flex;
+	gap: 6px;
+}
+
+.tag-add input {
+	box-sizing: border-box;
+	width: 132px;
+	height: 32px;
+	padding: 0 12px;
+	border: 1px dashed var(--border-strong);
+	border-radius: 999px;
+	background: none;
+	font: inherit;
+	font-size: var(--text-lg);
+	color: var(--fg);
+}
+
+.tag-add input:focus {
+	outline: 0;
+	border-style: solid;
+	border-color: var(--accent);
+}
+
+.example-text .tag-hint,
+.example-text .tag-said,
+.example-text .tags-travel {
+	margin: 6px 0 0;
+	font-size: var(--text-lg);
+}
+
+/* Keeps its line, so nothing moves as it speaks. */
+.example-text .tag-said {
+	min-height: 1.45em;
+	color: var(--fg);
+}
+
+.example-text .tags-travel {
+	margin: 4px 0 12px;
 }
 
 .intro-empty {
@@ -20018,18 +20171,45 @@ p.licence-meta,
 		height: 44px;
 	}
 
-	.intro-chip {
-		height: 36px;
+	.intro-chip,
+	.intro-tag,
+	.tag-chip,
+	.tag-add input {
+		height: 44px;
+	}
+
+	.intro-picked .tb,
+	.intro-chips-foot .tb,
+	.tag-add .tb {
+		min-height: 44px;
+	}
+
+	/* Under 16 px, an iPhone zooms the page to a field as it is typed in. */
+	.tag-add input {
+		font-size: 16px;
 	}
 
 	.intro-head .tb.icon-only {
 		width: 44px;
 	}
 
-	.tb.project-forget {
+	button.tb.project-forget,
+	button.tb.project-more {
 		width: 40px;
 		height: 40px;
 		opacity: 1;
+	}
+
+	button.tb.intro-filter {
+		width: 44px;
+		height: 44px;
+	}
+
+	/* The sign stays small, and a finger has 44. */
+	.tb.project-more::after {
+		position: absolute;
+		inset: -4px;
+		content: "";
 	}
 }
 
@@ -20053,6 +20233,26 @@ p.licence-meta,
 	.project-grid {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 16px 12px;
+	}
+
+	/* Three signs side by side on the narrowest tiles, 160 px on a 360 px phone. */
+	.project-picture-foot {
+		inset: auto 5px 5px;
+	}
+
+	.project-kinds {
+		gap: 5px;
+		padding: 2px 5px;
+	}
+
+	.project-kinds .project-kind {
+		gap: 2px;
+		font-size: 10.5px;
+	}
+
+	.project-kinds .icon {
+		width: 11px;
+		height: 11px;
 	}
 }
 

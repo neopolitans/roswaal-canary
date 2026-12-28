@@ -387,6 +387,8 @@ export interface KeptEntry {
 	open: boolean;
 	/** Another tab has it open. */
 	elsewhere: boolean;
+	/** The tags it was given: `projectTags.ts`. */
+	tags: string[];
 }
 export interface KeptShelf {
 	projects: KeptEntry[];
@@ -400,6 +402,8 @@ export interface KeptShelf {
 export interface KeptProjects {
 	list: () => Promise<KeptShelf>;
 	remove: (id: string) => Promise<KeptShelf>;
+	/** Gives one that is not open its tags. */
+	tag: (id: string, tags: readonly string[]) => Promise<KeptShelf>;
 	open: (id: string) => Promise<{ root: string }>;
 }
 

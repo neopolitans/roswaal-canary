@@ -15,7 +15,7 @@ import { unzip } from "../src/app/unzip.js";
 import { VERSION } from "../src/cli/version.js";
 import { DEMO_PROJECTS } from "../src/core/demoProjects.js";
 import { BUILTIN_NODES, createRegistry } from "../src/core/nodes/index.js";
-import { projectKind, projectTags } from "../src/core/projectKind.js";
+import { projectCounts, projectKind } from "../src/core/projectKind.js";
 import { versionQuestionIn } from "../src/core/projectVersion.js";
 import { readRbx, walk } from "../src/core/rbx/index.js";
 import { modelBox } from "../src/core/rbx/model.js";
@@ -32,6 +32,8 @@ describe.each(DEMO_PROJECTS)("the $name example", (demo) => {
 		expect(look.target).toBe(demo.target);
 		expect(look.graphs).toBe(demo.graphs);
 		expect(projectKind(look)).toBe(demo.kind);
+		// What was made in it goes with a copy, as any project's tags do.
+		if (demo.kind === "place") expect(look.tags).toEqual(demo.tags);
 		for (const file of [demo.place, demo.graph])
 			if (file) expect(existsSync(path.join("examples", demo.dir, file)), file).toBe(true);
 		expect(EXAMPLE_PICTURES[demo.dir]?.length).toBeGreaterThan(0);
@@ -86,8 +88,8 @@ describe("a project's tile", () => {
 		expect(projectKind({})).toBeUndefined();
 		expect(projectKind({ target: "roblox" })).toBe("graphs");
 		expect(projectKind({ target: "lune", place: true })).toBe("lune");
-		expect(projectTags({ graphs: 1 })).toEqual(["1 graph"]);
-		expect(projectTags({ graphs: 0 })).toEqual([]);
+		expect(projectCounts({ graphs: 1 })).toEqual(["1 graph"]);
+		expect(projectCounts({ graphs: 0 })).toEqual([]);
 	});
 
 	it("draws a graph's nodes, and nothing for an empty one", () => {

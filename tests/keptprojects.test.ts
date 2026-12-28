@@ -273,6 +273,56 @@ describe("projects kept side by side", () => {
 		expect(stored("two")?.place).toEqual(PLACE);
 		expect(await tab.read()).toBe("return 2\n");
 	});
+
+	it("gives one that is not open its tags, and leaves the rest of it as it was", async () => {
+		const tab = await visit();
+		await tab.zip("one", "return 1\n");
+		await tab.zip("two", "return 2\n");
+		const before = (await tab.shelf()).projects;
+		const id = (name: string) => before.find((p) => p.name === name)?.id;
+		const was = stored("one");
+		const tag = (name: string, tags: string[]) =>
+			tab.send({ kind: "kept", do: "tag", project: id(name), tags });
+		expect((await tag("one", ["night", "build"])).status).toBe(200);
+		const after = (await tab.shelf()).projects;
+		expect(after.map((p) => [p.name, p.tags, p.savedAt])).toEqual(
+			before.map((p) => [p.name, p.name === "one" ? ["Build", "night"] : [], p.savedAt]),
+		);
+		const now = stored("one");
+		expect(now?.place).toEqual(PLACE);
+		expect({ ...now?.files, "/one/roswaal.json": "" }).toEqual({
+			...was?.files,
+			"/one/roswaal.json": "",
+		});
+		// The open one's are the editor's to change, and are on the list once it is written.
+		expect((await tag("two", ["Sketch"])).status).not.toBe(200);
+		expect((await tab.request("PUT", "/project/tags", { tags: ["Sketch"] })).payload).toEqual({
+			tags: ["Sketch"],
+		});
+		expect((await tab.shelf()).projects.find((p) => p.name === "two")?.tags).toEqual(["Sketch"]);
+		// They go with it when it is opened again.
+		await tab.open("one");
+		expect((await tab.request("GET", "/project")).payload.config).toMatchObject({
+			tags: ["Build", "night"],
+		});
+	});
+
+	it("costs a project nothing when the disk fails as its tags are written", async () => {
+		const tab = await visit();
+		await tab.zip("one", "return 1\n");
+		await tab.zip("two", "return 2\n");
+		const one = (await tab.shelf()).projects.find((p) => p.name === "one");
+		const was = stored("one");
+		for (let at = 0; at < 4; at++) {
+			disk.writesLeft = at;
+			await tab.send({ kind: "kept", do: "tag", project: one?.id, tags: ["night"] });
+			disk.writesLeft = Number.POSITIVE_INFINITY;
+			expect(stored("one")?.files["/one/src/a.luau"]).toBe("return 1\n");
+			expect(stored("one")?.place).toEqual(was?.place);
+		}
+		await tab.open("one");
+		expect(await tab.read()).toBe("return 1\n");
+	});
 });
 
 describe("a folder on the disk, opened over a kept project", () => {

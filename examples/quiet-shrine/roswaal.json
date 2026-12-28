@@ -8,5 +8,11 @@
     ".roswaal/nodes"
   ],
   "format": true,
-  "place": "place.rbxl"
+  "place": "place.rbxl",
+  "tags": [
+    "Build",
+    "Terrain",
+    "Water",
+    "Effects"
+  ]
 }

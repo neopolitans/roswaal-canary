@@ -232,7 +232,8 @@ export function gettingStartedPage(): DocPage {
 									{
 										text:
 											"Click the Roswaal mark at the top left. The projects panel lists the ones " +
-											"you have opened before: click one to switch.",
+											"you have opened before: click one to switch. **⋯** on one, then **Tags…**, says what " +
+											"was made in it: **Build**, **Sculpt**, **Sketch**, or a word of your own.",
 										window: WALK_EDITOR,
 										point: "The mark",
 									},
@@ -277,7 +278,8 @@ export function gettingStartedPage(): DocPage {
 									{
 										text:
 											"Later, the Roswaal mark at the top left brings you back to the projects panel. " +
-											"Search it, or filter it by tag with the button beside the search.",
+											"Search it, or filter it with the button beside the search: pick several tags, and " +
+											"it shows what has them all.",
 										window: WALK_EDITOR_WEB,
 										point: "The mark",
 									},

@@ -17,6 +17,7 @@
  * the original. If any of that fails it is used where it is, as `OLD_ID`.
  */
 
+import { cleanTags, tagsIn, tagsPutIn } from "../core/projectTags.js";
 import { errorMessage } from "../server/errors.js";
 
 import { opfsStore, type SnapshotStore } from "./persist.js";
@@ -32,6 +33,8 @@ export interface KeptProject {
 	/** The Roswaal that last wrote it. */
 	version: string | null;
 	bytes: number;
+	/** The tags its `roswaal.json` gives it. */
+	tags: string[];
 }
 
 type Root = () => Promise<FileSystemDirectoryHandle>;
@@ -87,8 +90,7 @@ export function keptProjects(
 			async write(text) {
 				await checkOwner(id);
 				await at.write(text);
-				const { root: from, version } = headOf(text);
-				const about = { format: 1, root: from, version, savedAt: Date.now() };
+				const about = { format: 1, ...headOf(text), savedAt: Date.now() };
 				await writeJson(await (await folder()).getDirectoryHandle(id), ABOUT, about);
 			},
 			async writeBinaries(files) {
@@ -159,6 +161,8 @@ export function keptProjects(
 			savedAt: typeof about.savedAt === "number" ? about.savedAt : null,
 			version: typeof about.version === "string" ? about.version : null,
 			bytes: await sizeOf(at),
+			// Absent from one last written before there were tags, which has none.
+			tags: cleanTags(about.tags),
 		};
 	}
 
@@ -175,14 +179,15 @@ export function keptProjects(
 				savedAt: null,
 				version: null,
 				bytes: 0,
+				tags: [],
 			}));
 			if (one) out.push(one);
 		}
 		const left = await old().read();
 		if (left !== null) {
-			const { root: from, version } = headOf(left);
+			const { root: from, version, tags } = headOf(left);
 			const bytes = new Blob([left]).size;
-			out.push({ id: OLD_ID, name: nameOf(from), root: from, savedAt: null, version, bytes });
+			out.push({ id: OLD_ID, name: nameOf(from), root: from, savedAt: null, version, bytes, tags });
 		}
 		return out.sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0));
 	}
@@ -219,25 +224,54 @@ export function keptProjects(
 		}
 	}
 
+	/**
+	 * Gives a project that is not open its tags. Its document is written once,
+	 * whole, as any save of it is, with nothing but its `roswaal.json` changed;
+	 * the place beside it is not touched, and neither is when it was worked on.
+	 */
+	async function tag(id: string, tags: readonly string[]): Promise<void> {
+		const at = id === OLD_ID ? null : await (await folder()).getDirectoryHandle(id);
+		const from = store(id);
+		const text = await from.read();
+		const document =
+			text === null ? null : (JSON.parse(text) as { files?: Record<string, unknown> });
+		const file = `${headOf(text ?? "").root}/roswaal.json`;
+		const settings = document?.files?.[file];
+		const next = typeof settings === "string" ? tagsPutIn(settings, tags) : null;
+		if (!document?.files || next === null) throw new Error("Its roswaal.json could not be read.");
+		const was = at && (await readJson(at, ABOUT));
+		document.files[file] = next;
+		const written = JSON.stringify(document);
+		await from.write(written);
+		if (at) await writeJson(at, ABOUT, { ...was, format: 1, ...headOf(written) });
+	}
+
 	/** What the Place Editor has downloaded from Roblox, in bytes: shared by every project. */
 	async function downloads(): Promise<number> {
 		return (await root()).getDirectoryHandle(DOWNLOADS).then(sizeOf, () => 0);
 	}
 
-	return { store, list, remove, current, setCurrent, adopt, downloads, claim };
+	return { store, list, remove, current, setCurrent, adopt, tag, downloads, claim };
 }
 
-/** A document's root and version, as far as it can be read. */
-function headOf(text: string): { root: string; version: string | null } {
+/** A document's root and version, and its project's tags, as far as it can be read. */
+function headOf(text: string): { root: string; version: string | null; tags: string[] } {
 	try {
-		const { root, version } = JSON.parse(text) as { root?: unknown; version?: unknown };
+		const { root, version, files } = JSON.parse(text) as {
+			root?: unknown;
+			version?: unknown;
+			files?: Record<string, unknown>;
+		};
+		// Absent on a document written before import, which was the demo's.
+		const at = typeof root === "string" && root.startsWith("/") ? root : "/demo";
+		const settings = files?.[`${at}/roswaal.json`];
 		return {
-			// Absent on a document written before import, which was the demo's.
-			root: typeof root === "string" && root.startsWith("/") ? root : "/demo",
+			root: at,
 			version: typeof version === "string" ? version : null,
+			tags: typeof settings === "string" ? tagsIn(settings) : [],
 		};
 	} catch {
-		return { root: "/demo", version: null };
+		return { root: "/demo", version: null, tags: [] };
 	}
 }
 

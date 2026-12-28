@@ -80,6 +80,17 @@ export const DEMO_PROJECTS: DemoProject[] = [
 		place: "place.rbxl",
 	},
 	{
+		dir: "cliffside-haven-sketches",
+		name: "Cliffside Haven Sketches",
+		what: "A city with its sketches still in it: May's in many colours, Claude's in orange. Read the notes, hide a layer, or draw on.",
+		target: "roblox",
+		kind: "place",
+		tags: ["Build", "Sketch", "Terrain"],
+		graphs: 0,
+		size: "7 MB",
+		place: "place.rbxl",
+	},
+	{
 		dir: "demo",
 		name: "First graph",
 		what: "Greets each player who joins: a script and a module as graphs, a node map, and two node packs.",

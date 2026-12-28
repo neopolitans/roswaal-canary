@@ -8,6 +8,11 @@ export const EXAMPLE_PICTURES: Record<string, string[]> = {
 		at(new URL("./examples/quiet-shrine-oil.jpg", import.meta.url)),
 		at(new URL("./examples/quiet-shrine-rain.jpg", import.meta.url)),
 	],
+	"cliffside-haven-sketches": [
+		at(new URL("./examples/cliffside-haven-sketches.jpg", import.meta.url)),
+		at(new URL("./examples/cliffside-haven-sketches-locked.jpg", import.meta.url)),
+		at(new URL("./examples/cliffside-haven-sketches-lights.jpg", import.meta.url)),
+	],
 	// Not offered any more: the tile of a project that was started from it.
 	"cliffside-haven": [at(new URL("./examples/cliffside-haven.jpg", import.meta.url))],
 	demo: [at(new URL("./examples/demo.jpg", import.meta.url))],

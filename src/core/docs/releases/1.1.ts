@@ -43,6 +43,7 @@ export const RELEASES_1_1: Release[] = [
 			"**The number pad turns the 3D view**, in every mode: `Num 1` front, `Num 3` right, `Num 7` top, `Num 9` round to the other side, and steps, nearer and farther on the rest. It no longer picks tools there: the number row does.",
 		],
 		changed: [
+			"A new example: **Cliffside Haven Sketches**, a city with its sketches still in it.",
 			"The example Cliffside Haven is now **Quiet Shrine**, and its stilts reach down into the lake. A project you made from it stays as it is.",
 			"Handles, outlines, light ranges and other gizmos are solid, with a dark edge, and show clearly on any background. Behind parts, they show fainter.",
 			"The handle under the pointer is drawn thicker. The one held turns white, and the others thin out.",

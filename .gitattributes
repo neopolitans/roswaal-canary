@@ -29,3 +29,4 @@ tests/fixtures/studio-json/*.json -text
 
 # Sketch files as they were written once: read byte for byte.
 tests/fixtures/sketches/*.sketches -text
+examples/**/*.sketches -text

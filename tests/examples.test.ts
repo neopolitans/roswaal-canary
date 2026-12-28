@@ -63,18 +63,20 @@ describe.each(DEMO_PROJECTS.filter((one) => one.place))("$name's place", (demo) 
 		const needs =
 			/^(MeshPart|SpecialMesh|FileMesh|UnionOperation|IntersectOperation|PartOperation|Texture|Shirt|Pants|ShirtGraphic|SurfaceAppearance)$/;
 		const decoder = new TextDecoder();
-		for (const one of walk([workspace!])) {
-			expect(one.className).not.toMatch(needs);
-			for (const { value } of one.props.values()) {
-				const text =
-					typeof value === "string"
-						? value
-						: value instanceof Uint8Array && value.length < 500
-							? decoder.decode(value)
-							: "";
-				expect(text).not.toMatch(/rbxassetid:|roblox\.com\/asset/i);
-			}
+		const textOf = (value: unknown): string => {
+			if (typeof value === "string") return value;
+			if (value instanceof Uint8Array) return value.length < 500 ? decoder.decode(value) : "";
+			return value && typeof value === "object" && "uri" in value ? String(value.uri) : "";
+		};
+		// Gathered, and looked at once: a place may have a hundred thousand parts.
+		const asks: string[] = [];
+		for (const { className, name, props } of walk([workspace!])) {
+			if (needs.test(className)) asks.push(`${className} ${name}`);
+			for (const [prop, { value }] of props)
+				if (/rbxassetid:|roblox\.com\/+asset|assetdelivery/i.test(textOf(value)))
+					asks.push(`${className} ${name}, ${prop}`);
 		}
+		expect(asks).toEqual([]);
 	});
 
 	it("opens on a view of its own", () => {

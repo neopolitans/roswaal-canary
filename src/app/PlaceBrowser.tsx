@@ -1775,7 +1775,9 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			addChange(parent, className, classOf(parent), roswaalOn, shownAt(parent), at),
 			readPreferences().numberRepeatedNames,
 		);
-		if (from || (await begin())) await change(added, read, undefined, from);
+		// Another window's hand has been let in to edit already.
+		if (from) return change(added, read, undefined, from);
+		if (await begin()) await change(added, read);
 	};
 
 	/** Models put in the instance at `index`, one after another, each a step to undo. */

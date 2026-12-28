@@ -51,8 +51,10 @@ import {
 } from "../../../../core/sketches/sketch.js";
 import { begunFrom, framed, thingById } from "../../../../core/sketches/things.js";
 import type { Sheet } from "../shapes/drawing.js";
+import { pointedBy } from "../shapes/editing.js";
 import { seenThrough } from "../shapes/feel.js";
 import { type Along, farOf, pushed, sheetAt } from "../shapes/grid.js";
+import { ringAtHand } from "../shapes/handAsks.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "../shapes/hands.js";
 import { deafWords, keepPen, keptPen, penSeen } from "../shapes/pen.js";
 import {
@@ -75,9 +77,11 @@ import {
 } from "../shapes/strokes.js";
 import { setThroughWater, throughWater } from "../shapes/throughWater.js";
 import { DeepShot } from "../viewport/deepShot.js";
+import type { HandleBuilder } from "../viewport/handles.js";
 import type { ViewShot } from "../viewport/marquee.js";
 import { LineRows, type PencilLook, type PencilPage } from "../viewport/pencil.js";
 import type { SketchBook } from "./book.js";
+import { type EditMode, LineEdit } from "./lineEdit.js";
 import { type SketchMarked, SketchMarks } from "./marks.js";
 import {
 	cornersOf,
@@ -93,6 +97,7 @@ import {
 import { LineRub } from "./rubbing.js";
 import { type CleanLine, namesOf, type Pencil, SketchStroke } from "./stroke.js";
 import {
+	draws,
 	FADES,
 	inFirstColour,
 	keepTools,
@@ -152,6 +157,12 @@ export interface SketchHost
 	menu?(x: number, y: number, touch: boolean): boolean;
 	/** The step of the snap, studs; 0 for none. */
 	snap(): number;
+	/** And of a turn, in degrees. */
+	turnSnap?(): number;
+	/** How large handles are, times their usual size. */
+	gizmoSize?(): number;
+	/** The handles are drawn anew, where nothing else has moved. */
+	handles?(): void;
 	/** There is water here. */
 	water?(): boolean;
 	/** The place's own steps, where they can be taken from here. */
@@ -170,7 +181,9 @@ export type SketchOpen = "papers" | "layers" | "colour" | "pen" | null;
 export interface SketchState {
 	on: DrawnOn;
 	tool: SketchTool;
-	/** What the tool in hand draws with; with the rubber, what the last one did. */
+	/** Edit is in hand: what a drag does, whether a line is picked, and a point of it. */
+	edit: { mode: EditMode; line: boolean; point: boolean } | null;
+	/** What the tool in hand draws with; with the rubber, what the last one did; and with a line picked in Edit, that one's own. */
 	pencil: Pencil;
 	rubber: Rubber;
 	/** How far the place steps back behind the sketch, 0 to 1. */
@@ -232,6 +245,8 @@ export const COLOURS = [
 const TIDY_LASTS = 6000;
 const FLASH = 900;
 const STEP_SAID = 1600;
+/** The colour or the size of a line is a step once it has not changed for so long, in milliseconds. */
+const EDIT_SETTLES = 900;
 /** How often a pen kept still is looked at while nothing shows of it. */
 const PEEK = 50;
 /** How much nearer a new paper is than what is seen, and how much before the paper one looks square at is seen, studs. */
@@ -338,20 +353,26 @@ export class SketchSession {
 			letGo: () => host.letGo(),
 			give: (id, type, at) => host.give(id, type, at),
 			onStick: (id) => host.onStick(id),
-			tool: () => "draw",
+			tool: () => (this.tool === "edit" ? "edit" : "draw"),
 			// The next tap is a place: until then every drag is the camera's.
 			looping: () => this.placing,
 			fingersDraw: () => this.fingersDraw,
-			take: () => false,
-			drag: () => undefined,
+			take: (e) => this.editFrom(e),
+			drag: (e, first) => this.editOn(e, first),
 			begin: (e) => this.begin(e),
 			draw: (samples) => this.draw(samples),
 			menu: (x, y, touch) => host.menu?.(x, y, touch) ?? false,
-			release: (e, moved) => (this.rub ? this.rubDone(this.rub, moved) : this.release(e)),
+			// On what is sketched its own menu, and anywhere else every tool there is.
+			button: (x, y, touch) => void (host.menu?.(x, y, touch) || ringAtHand(x, y)),
+			release: (e, moved) => {
+				if (this.editing.isHeld) this.editDone(e, moved);
+				else if (this.rub) this.rubDone(this.rub, moved);
+				else this.release(e);
+			},
 			beside: (on) => this.evened(on),
 			drop: () => this.drop(),
-			tap: (x, y) => this.tap(x, y),
-			hover: (at) => this.hover(at),
+			tap: (x, y, more) => this.tap(x, y, more),
+			hover: (at) => (this.tool === "edit" ? this.editOver(at) : this.hover(at)),
 			fingers: (count) => {
 				if (count === 2) this.step("undo");
 				if (count === 3) this.step("redo");
@@ -381,6 +402,14 @@ export class SketchSession {
 		return {
 			on: this.on,
 			tool: this.tool,
+			edit:
+				this.tool === "edit"
+					? {
+							mode: this.editing.mode,
+							line: this.editing.line !== null,
+							point: this.editing.hasPoint,
+						}
+					: null,
 			pencil: this.pencil,
 			rubber: this.rubber,
 			fade: this.fade,
@@ -430,7 +459,10 @@ export class SketchSession {
 	}
 
 	private get pencil(): Pencil {
-		return this.pencils[this.kind];
+		const line = this.tool === "edit" ? this.editing.line : null;
+		if (!line) return this.pencils[this.kind];
+		const { kind, colour, strong } = line;
+		return { kind, colour, strong, size: Math.round((line.wide / this.editing.pixel) * 10) / 10 };
 	}
 	/** The layer the next line goes on; null before there is a page for it. */
 	private drawnLayer(): SketchLayer | null {
@@ -459,17 +491,30 @@ export class SketchSession {
 			fade: hidden ? 0 : this.fade,
 		});
 	}
+	/** The sketch as it was last shown. */
+	private shown: Sketch | null = null;
 	/** What is shown is another. */
 	private changed(): void {
 		if (this.over) return;
-		this.book.busy = !!this.stroke || !!this.rub;
+		this.book.busy = this.isBusy;
+		const { shown } = this;
+		this.shown = this.book.sketch;
+		// Another hand has changed the line that is picked, or taken it away.
+		if (shown && shown !== this.shown && this.editing.line && !this.editing.isHeld) {
+			this.editing.follow(shown);
+			this.host.handles?.();
+		}
 		this.show();
 		this.tell();
 	}
 
 	/** A line is in hand. */
 	get isDrawing(): boolean {
-		return this.stroke !== null;
+		return this.stroke !== null || this.editing.isHeld;
+	}
+	/** A hand is at work on what is kept. */
+	private get isBusy(): boolean {
+		return this.stroke !== null || this.rub !== null || this.editing.isHeld;
 	}
 	/** Shown again to a view made anew. */
 	again(): void {
@@ -480,7 +525,7 @@ export class SketchSession {
 	frame(): void {
 		if (this.over) return;
 		const { stroke, live, host } = this;
-		this.book.busy = !!stroke || !!this.rub;
+		this.book.busy = this.isBusy;
 		let ring: Parameters<SketchMarks["draw"]>[2]["still"] = null;
 		if (stroke) {
 			const { line } = stroke;
@@ -496,15 +541,16 @@ export class SketchSession {
 		else host.redrawLine();
 		const { hovered } = this;
 		const guide =
-			shown && !this.placing && !this.hands.look && this.tool !== "rub" ? this.guide() : null;
+			shown && !this.placing && !this.hands.look && draws(this.tool) ? this.guide() : null;
 		this.marks.draw(host.canvas(), host.shot(), {
 			guide,
 			hover:
-				shown && hovered && !stroke && !this.placing && !this.hands.look && this.tool !== "rub"
+				shown && hovered && !stroke && !this.placing && !this.hands.look && draws(this.tool)
 					? this.nextNow(hovered)
 					: null,
 			rub: shown && this.tool === "rub" ? this.rubAt : null,
 			lit: this.rub ? this.litNow(this.rub) : [],
+			edit: shown && this.tool === "edit" ? this.editing.look() : null,
 			still: ring,
 			flash: shown && flashed && left > 0 ? { ...flashed, left } : null,
 		});
@@ -717,6 +763,11 @@ export class SketchSession {
 	}
 
 	private drop(): void {
+		if (this.editing.isHeld) {
+			this.editing.drop();
+			this.book.revert();
+			return this.changed();
+		}
 		if (this.rub) {
 			this.rub = null;
 			this.book.revert();
@@ -769,8 +820,9 @@ export class SketchSession {
 	private lastFrom = "";
 	/** The next line puts a paper before what is seen, or goes by it in the air: it is read once the camera rests. */
 	private lookAhead(): void {
-		if (this.stroke || this.rub || this.on === "surface") return;
-		if (this.on === "paper" && this.papers.some(({ hidden }) => !hidden)) return;
+		if (this.stroke || this.rub || (this.on === "surface" && this.tool !== "edit")) return;
+		if (this.tool !== "edit" && this.on === "paper" && this.papers.some((one) => !one.hidden))
+			return;
 		const { eye, back } = this.host.look();
 		const from = seenBy(eye, back);
 		if (from === this.lastFrom) {
@@ -1196,9 +1248,20 @@ export class SketchSession {
 		if (on) this.setOpen(null);
 		this.tell();
 	}
-	private tap(x: number, y: number): void {
+	private tap(x: number, y: number, more: boolean): void {
 		const { host, book } = this;
 		const { eye, back } = host.look();
+		if (this.tool === "edit" && !this.placing) {
+			// On nothing: the line is let go of.
+			if (!this.editing.pressed && !more) {
+				this.editSettled();
+				this.editing.pick(null);
+				this.host.handles?.();
+				this.changed();
+				host.redraw();
+			}
+			return;
+		}
 		if (this.tool === "rub" && !this.placing) return;
 		if (!this.placing) {
 			const page = paperUnder(book.sketch, 0, eye, host.ray(x, y));
@@ -1373,12 +1436,19 @@ export class SketchSession {
 	/** Another tool in hand. */
 	take(tool: SketchTool): void {
 		this.hands.cancel();
+		this.editSettled();
 		this.placing = false;
 		this.hands.look = false;
 		this.tool = tool;
-		if (tool !== "rub") this.kind = tool;
-		if (tool === "rub") this.tidied = null;
+		if (draws(tool)) this.kind = tool;
+		else this.tidied = null;
+		// The line drawn last is the likeliest to be changed.
+		const last = tool === "edit" && !this.editing.line ? this.lastAir() : null;
+		if (last && last === this.lastDrawn) this.editing.pick(last);
+		if (tool !== "edit") this.editing.pick(null);
 		this.rubAt = null;
+		if (tool === "edit") this.hovered = null;
+		this.host.handles?.();
 		this.tell();
 		this.host.redrawLine();
 	}
@@ -1388,6 +1458,7 @@ export class SketchSession {
 		if (behind !== null) this.pencils = inFirstColour(this.pencils, behind);
 	}
 	setPencil(patch: Partial<Pencil>): void {
+		if (this.tool === "edit" && this.editing.line) return this.editSet(patch);
 		const { kind } = this;
 		if (patch.colour) this.chosen = true;
 		this.pencils = { ...this.pencils, [kind]: { ...this.pencil, ...patch, kind } };
@@ -1426,6 +1497,7 @@ export class SketchSession {
 	}
 	/** Let go of a slider or a key: kept in this browser. */
 	settle(): void {
+		this.editSettled();
 		this.keepPencil();
 	}
 	private keepPencil(): void {
@@ -1566,6 +1638,146 @@ export class SketchSession {
 		return [...lit].map((line) => placesOf(line, paper ?? null));
 	}
 
+	// -- a line there is, changed: see lineEdit.ts ---------------------------------------------------------------
+
+	private readonly editing = new LineEdit({
+		sketch: () => this.book.sketch,
+		put: (sketch) => {
+			this.book.sketch = sketch;
+			this.show();
+		},
+		view: () => {
+			const shot = this.host.shot();
+			if (!shot) return null;
+			const { eye, back } = this.host.look();
+			return { eye, back, shot, scale: this.host.gizmoSize?.() ?? 1, world: false };
+		},
+		ray: (x, y) => this.host.ray(x, y),
+		corner: (x, y) => this.onCanvas(x, y),
+		onPage: (page) => this.onPageOf(page),
+		snaps: () => ({ move: this.host.snap(), rotate: this.host.turnSnap?.() ?? 0 }),
+		near: (x, y, by, not) => {
+			if (!this.lookAir()) return null;
+			const reach = by === "touch" ? REACH.finger : REACH.pen;
+			return this.planes.touch(x, y, reach, null, { notes: "all", built: false, not })?.p ?? null;
+		},
+		joins: () => this.planes.joins,
+		say: (words) => this.say(words, 2500),
+	});
+	/** Edit in hand, and what a drag does to the line picked: to its points, or to all of it. */
+	edit(mode: EditMode): void {
+		this.editing.mode = mode;
+		if (this.tool !== "edit") this.take("edit");
+		this.host.handles?.();
+		this.tell();
+		this.host.redraw();
+	}
+	private editFrom(e: HandEvent): boolean {
+		const { book, host, editing } = this;
+		// With Shift a drag moves the view, as while one draws.
+		if (e.shiftKey) {
+			editing.pressed = false;
+			return false;
+		}
+		if (host.shuts?.()) return true;
+		host.arrive?.();
+		this.editSettled();
+		if (this.open && !this.roomy) this.setOpen(null);
+		if (book.hidden) {
+			this.say("The sketches are hidden. Draw to show them");
+			return false;
+		}
+		const { line } = editing;
+		const took = editing.take(e.clientX, e.clientY, pointedBy(e));
+		this.spot = { x: e.clientX, y: e.clientY };
+		if (took) book.busy = true;
+		if (editing.line !== line) host.handles?.();
+		this.tell();
+		host.redraw();
+		return took;
+	}
+	private editOn(e: HandEvent, first: boolean): void {
+		const { editing, host } = this;
+		const words = editing.drag(e.clientX, e.clientY, pointedBy(e), first);
+		if (words) this.say(words, STEP_SAID);
+		// Its handles go with it, and those are of the whole picture.
+		if (editing.mode === "pick") host.redrawLine();
+		else host.redraw();
+	}
+	private editDone(e: HandEvent, moved: boolean): void {
+		const { editing, book, host } = this;
+		let is = editing.release();
+		if (!moved) {
+			const { said, changed } = editing.tap(e.clientX, e.clientY, pointedBy(e));
+			if (said) this.say(said, 2500);
+			is ||= changed;
+		}
+		if (is) this.edited();
+		else book.revert();
+		host.handles?.();
+		this.changed();
+		host.redraw();
+	}
+	/** What was changed is a step, and there is nothing to go back to a sketch from any more. */
+	private edited(): void {
+		this.book.commit();
+		this.visits = [];
+		this.resumes = null;
+		this.guided = null;
+	}
+	private editOver(at: Hover | null): void {
+		if (at) this.spot = { x: at.x, y: at.y };
+		const by = at?.pen ? "pen" : "mouse";
+		if (!this.editing.over(at && { x: at.x, y: at.y, by })) return;
+		this.host.handles?.();
+		if (this.editing.mode === "pick") this.host.redrawLine();
+		else this.host.redraw();
+	}
+	/** Its colour, size and strength, by the same buttons as a pencil's: one step for as long as a hand is at them. */
+	private editSet({ colour, size, strong }: Partial<Pencil>): void {
+		const { editing } = this;
+		editing.set({
+			...(colour === undefined ? {} : { colour }),
+			...(strong === undefined ? {} : { strong }),
+			...(size === undefined ? {} : { wide: Math.max(1e-4, size * editing.pixel) }),
+		});
+		clearTimeout(this.setTimer);
+		this.setTimer = setTimeout(() => this.editSettled(), EDIT_SETTLES);
+		this.tell();
+	}
+	private setTimer: ReturnType<typeof setTimeout> | undefined;
+	private editSettled(): void {
+		if (this.setTimer === undefined) return;
+		clearTimeout(this.setTimer);
+		this.setTimer = undefined;
+		if (!this.over) this.edited();
+	}
+	/** The point of it that is picked, or all of the line. */
+	deleteLine(): void {
+		const { editing, host } = this;
+		if (this.tool !== "edit" || !editing.line || this.hands.cancel()) return;
+		this.editSettled();
+		if (editing.hasPoint && editing.mode === "pick") {
+			const { said } = editing.takePoint();
+			if (said) this.say(said, 2500);
+		} else {
+			editing.remove();
+			this.say("Line taken away", STEP_SAID);
+		}
+		this.edited();
+		host.handles?.();
+		this.changed();
+		host.redraw();
+	}
+	/** The handles of the line picked, into the view. */
+	draw3d(built: HandleBuilder): void {
+		if (this.tool === "edit") this.editing.draw3d(built);
+	}
+	/** There are some, which the camera's way changes. */
+	get hasHandles(): boolean {
+		return this.tool === "edit" && this.editing.line !== null && this.editing.mode !== "pick";
+	}
+
 	setPen(patch: Partial<PenChoice>, fingers = this.fingersDraw): void {
 		this.pen = { ...this.pen, ...patch };
 		this.fingersDraw = fingers;
@@ -1638,6 +1850,7 @@ export class SketchSession {
 	private readonly asks = new StepAsk();
 	step(which: "undo" | "redo"): void {
 		if (this.hands.cancel()) return;
+		this.editSettled();
 		this.tidied = null;
 		const { book, host } = this;
 		// What was done last, or undone last, be it in the place.
@@ -1660,6 +1873,11 @@ export class SketchSession {
 			return this.say(which === "undo" ? "Nothing more to undo" : "Nothing to redo", STEP_SAID);
 		if (isAir(this.on)) this.lookAir();
 		const now = book.sketch;
+		if (this.tool === "edit") {
+			this.editing.follow(was);
+			this.shown = now;
+			host.handles?.();
+		}
 		const [gone, come] = [linesGone(was, now), linesGone(now, was)];
 		const lit = (come.length > 0 ? come : gone)
 			.slice(0, LIT)
@@ -1708,7 +1926,13 @@ export class SketchSession {
 		else if (this.hands.look) this.look(false);
 		else if (this.open) this.setOpen(null);
 		else if (this.square) this.lookSquare();
-		else if (this.tool === "rub") this.take(this.kind);
+		else if (this.tool === "edit" && this.editing.line) {
+			this.editSettled();
+			this.editing.pick(null);
+			this.host.handles?.();
+			this.tell();
+			this.host.redraw();
+		} else if (!draws(this.tool)) this.take(this.kind);
 		else return false;
 		return true;
 	}
@@ -1721,6 +1945,7 @@ export class SketchSession {
 	end(): void {
 		if (this.over) return;
 		this.hands.cancel();
+		this.editSettled();
 		this.book.commit();
 		this.book.busy = false;
 		void this.book.keep();

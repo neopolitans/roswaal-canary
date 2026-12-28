@@ -1,5 +1,6 @@
-/** One number of the settings: its name, and the slider that is its number too. */
+/** The rows of the small panels: a name at the left, and at the right what it is set to. */
 
+import type { ReactNode } from "react";
 import { NumberSlider } from "../../../../app/NumberSlider.jsx";
 import { restDecimals } from "../../../../app/sliderRange.js";
 import { said, type Unit } from "./settings.js";
@@ -48,3 +49,27 @@ export function SettingRow(props: SettingRowProps) {
 		</div>
 	);
 }
+
+/** Rows that are of one thing, under its name. */
+export const SettingGroup = ({ name, children }: { name: string; children: ReactNode }) => (
+	<section className="shapes-group" aria-label={name}>
+		<h3>{name}</h3>
+		{children}
+	</section>
+);
+
+/** One that is on or off. */
+export const TickRow = ({
+	label,
+	on,
+	set,
+}: {
+	label: string;
+	on: boolean;
+	set: (on: boolean) => void;
+}) => (
+	<label className="shapes-tick shapes-tick--row">
+		<span className="shapes-name">{label}</span>
+		<input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />
+	</label>
+);

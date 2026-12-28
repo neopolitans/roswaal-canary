@@ -9932,6 +9932,15 @@ button.tb.primary.danger:hover:not(:disabled) {
 	box-shadow: 0 -1px 0 var(--border);
 }
 
+/* The layer that is drawn on, picked or not. */
+.beside-row.beside-now {
+	box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.beside-row.beside-now > .label {
+	font-weight: 600;
+}
+
 .beside-row .beside-kind {
 	flex: none;
 	color: var(--accent);
@@ -11581,7 +11590,10 @@ select.place-edit-field {
 /* A setting on a few stops (StepSlider): a mark under each, the chosen one in the accent. */
 .num-field.step-slider {
 	flex: 0 1 200px;
-	height: 26px;
+	box-sizing: border-box;
+	height: 30px;
+	/* Its marks are under its words, and not on them. */
+	padding-bottom: 7px;
 	margin-left: 0;
 	cursor: pointer;
 }
@@ -28158,9 +28170,10 @@ textarea.tb:where(:disabled) {
 	gap: 12px;
 }
 
+/* Square at the least, and taller with their names under them. */
 .vp-bar--next .vp-tile {
 	min-width: 60px;
-	height: 46px;
+	height: 62px;
 }
 
 /* Short of room between the panels: tiles as wide as their words, then glyphs
@@ -28171,6 +28184,7 @@ textarea.tb:where(:disabled) {
 
 .vp-dock:is([data-room="snug"], [data-room="glyphs"]) .vp-bar--next .vp-tile {
 	min-width: 48px;
+	height: 52px;
 	padding-inline: 4px;
 }
 

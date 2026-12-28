@@ -29,6 +29,7 @@ export const RELEASES_1_1: Release[] = [
 			"**Sketches and Sculptures in DataModel**: what you drew in Sketch and made in Sculpt is listed under the place. Each note has a small picture, and can be named, hidden and deleted there. A setting turns it off.",
 			"**Go to Sketch View** takes you to where you drew a note or a drawing, and what you draw next goes on with it. It is in the menu on the note, and in Layers, which shows a small picture of each. **Go Back** returns you.",
 			"**Lines join from any side.** In Sketch, start on or near a line and yours goes on from that very place, whichever way you turned the view since. A ring shows where, before the pen is down. `J` turns it off and on.",
+			"**Edit** in Sketch, on `1`: press a line and a few points show. Drag one, or pull the line anywhere; twice on it puts a point more, twice on a point takes it. Move, Rotate and Scale are for all of it, on `2`, `3` and `4`, and its colour, size and strength change with the usual buttons. Lines joined to it stay joined.",
 			"**With its notes**, in Save as RBXM: the notes and drawings by a model go into its file, Roblox Studio shows them, and they are in your sketch again when you put it in a place. Off unless you turn it on.",
 			"**Scale** in a model's Properties, the same number as in Roblox Studio. The Scale tool writes it too, and its hint shows it. A rig's joints now grow with it, so it holds together in the game.",
 			"Isolated and looked at straight along an axis, a piece is drawn flat, with the grid behind it.",

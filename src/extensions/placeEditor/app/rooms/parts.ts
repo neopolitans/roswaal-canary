@@ -9,7 +9,8 @@
 
 import type { ReactNode } from "react";
 import type { Room } from "../../../../app/drawRoom.js";
-import type { TallSize } from "../shapes/SizeNumber.jsx";
+import { askHand } from "../shapes/handAsks.js";
+import { sizeSaid, type TallSize } from "../shapes/SizeNumber.jsx";
 import type { Tool } from "./Tool.jsx";
 
 /** A brush as a picture, one press away. */
@@ -36,7 +37,7 @@ export interface LayerRow {
 
 /** What stands together. Each opens what there is of it by its `tool`. */
 export type Block =
-	| { kind: "tools"; tools: readonly Tool[] }
+	| { kind: "tools"; tools: readonly Tool[] /** What they are, over them. */; title?: string }
 	| { kind: "sizes"; sizes: readonly TallSize[] }
 	| { kind: "brushes"; tool: Tool; cards: readonly BrushCard[]; liked: boolean }
 	| { kind: "colours"; tool: Tool; last: readonly Dye[] }
@@ -46,12 +47,14 @@ type Of<K extends Block["kind"]> = Omit<Extract<Block, { kind: K }>, "kind">;
 export interface ModeParts {
 	/** What a press in the scene does: one of them is in hand. */
 	tools: readonly Tool[];
-	/** What is drawn on, where that is chosen. The first is a tool to a hand, and stands with those. */
+	/** What is drawn on, where that is chosen. */
 	on: readonly Tool[];
 	/** Of the tool in hand alone: what the rubber takes, how Edit moves. */
 	now: readonly Tool[];
 	/** How a line lies on what is there. */
 	lies: readonly Tool[];
+	/** What else opens a panel of the mode's. */
+	panels: readonly Tool[];
 	sizes: readonly TallSize[];
 	brushes?: Of<"brushes">;
 	colours?: Of<"colours">;
@@ -63,7 +66,7 @@ export interface ModeParts {
 	view: readonly Tool[];
 	/** Of the view as well, and seldom wanted: in its card, in every room. */
 	card: readonly Tool[];
-	/** The ring's eight by their ids, the first straight up, the same in every room. */
+	/** The ring's first seven by their ids, the first straight up, the same in every room; `size` is the first of `sizes`. The eighth is More. */
 	ring: readonly string[];
 	/** Table's few; the colour is beside them. One of them may do more there than elsewhere. */
 	near: readonly Tool[];
@@ -71,17 +74,20 @@ export interface ModeParts {
 
 /** Every tool there is, each once. */
 export function everyTool(parts: ModeParts): Tool[] {
-	const { tools, on, now, lies, brushes, colours, layers, steps, done, view, card } = parts;
+	const { tools, on, now, lies, panels, brushes, colours, layers, steps, done, view, card } = parts;
 	const opens = [brushes, colours, layers].flatMap((one) => (one ? [one.tool] : []));
-	const all = [...tools, ...on, ...now, ...lies, ...opens, ...steps, ...view, ...card];
+	const all = [...tools, ...on, ...now, ...lies, ...panels, ...opens, ...steps, ...view, ...card];
 	return done ? [...all, done] : all;
 }
 
 export interface Arranged {
-	/** From the top down at the side of the hand that rests, box by box. */
+	/**
+	 * From the top down at the side of the hand that rests, box by box. The one
+	 * that draws lies over its own side, where the camera alone is.
+	 */
 	tools: readonly (readonly Block[])[];
-	/** And at the side of the one that draws. */
-	hand: readonly (readonly Block[])[];
+	/** Beside those: what the tool in hand has of its own, where that is much. */
+	beside: readonly (readonly Block[])[];
 	/** In a row at the top, over the ball. */
 	near: readonly (readonly Block[])[];
 	/** Along the foot. */
@@ -101,9 +107,9 @@ export function inRings(all: readonly Tool[]): Tool[][] {
 	return [all.slice(0, EIGHT - 1), ...inRings(all.slice(EIGHT - 1))];
 }
 
-const tools = (of: readonly (Tool | null | undefined)[]): Block[] => {
+const tools = (of: readonly (Tool | null | undefined)[], title?: string): Block[] => {
 	const there = of.filter((one): one is Tool => !!one);
-	return there.length > 0 ? [{ kind: "tools", tools: there }] : [];
+	return there.length > 0 ? [{ kind: "tools", tools: there, title }] : [];
 };
 const boxes = (all: readonly (readonly Block[])[]) => all.filter((box) => box.length > 0);
 
@@ -113,26 +119,46 @@ export const toolsIn = (blocks: readonly Block[]): Tool[] =>
 		block.kind === "tools" ? [...block.tools] : block.kind === "sizes" ? [] : [block.tool],
 	);
 
-/** Opens the ring for a hand with no key and no pen's button to do it by. */
-export type RingTool = Tool;
+/** Every tool in rings: what the hand wants most in the first, and then the steps, and all the rest. */
+export function ringsOf(parts: ModeParts): Tool[][] {
+	const [size] = parts.sizes;
+	const bySize: Tool[] =
+		size && size.value !== null
+			? [
+					{
+						id: "size",
+						icon: size.icon,
+						face: sizeSaid(size, size.value),
+						tells: true,
+						label: size.label,
+						title: "It follows the hand, to the right for more",
+						disabled: size.disabled,
+						run: () => askHand({ what: "size" }),
+					},
+				]
+			: [];
+	const all = [
+		...new Map([...parts.steps, ...everyTool(parts)].map((one) => [one.id, one])).values(),
+	];
+	const first = parts.ring.flatMap((id) => [...bySize, ...all].find((one) => one.id === id) ?? []);
+	return [first, all.filter((one) => !first.includes(one))];
+}
 
-export function arrange(room: Room, parts: ModeParts, ringTool: RingTool): Arranged {
-	const { on, now, lies, done, steps, view, ring, near } = parts;
-	const all = everyTool(parts);
-	const byId = (ids: readonly string[]) =>
-		ids.flatMap((id) => all.find((one) => one.id === id) ?? []);
+export function arrange(room: Room, parts: ModeParts, ringTool: Tool): Arranged {
+	const { on, now, lies, panels, done, steps, view, near } = parts;
+	const rings = ringsOf(parts);
 	const sizes: Block[] = parts.sizes.length > 0 ? [{ kind: "sizes", sizes: parts.sizes }] : [];
 	const brushes: Block[] = parts.brushes ? [{ kind: "brushes", ...parts.brushes }] : [];
 	const colours: Block[] = parts.colours ? [{ kind: "colours", ...parts.colours }] : [];
 	const layers: Block[] = parts.layers ? [{ kind: "layers", ...parts.layers }] : [];
-	const none = { tools: [], hand: [], near: [], shelf: [] };
+	const none = { tools: [], beside: [], near: [], shelf: [] };
 	// Where a brush is in hand it leads, and stays where it was as another tool is taken up.
 	const [lead, trail] = parts.brushes || parts.on.length > 0 ? [[], tools(now)] : [tools(now), []];
 	if (room === "scene")
 		return {
 			...none,
 			view,
-			ring: [byId(ring)],
+			ring: rings,
 			shelf: [
 				...tools(parts.tools),
 				...sizes,
@@ -142,34 +168,29 @@ export function arrange(room: Room, parts: ModeParts, ringTool: RingTool): Arran
 				...layers,
 				...colours,
 				...trail,
-				...tools([...lies, ...steps, done]),
+				...tools([...lies, ...panels, ringTool]),
+				...tools([...steps, done]),
 			],
 		};
-	if (room === "desk") {
-		const [first, ...rest] = on;
+	const isMuch = now.length > 2;
+	if (room === "desk")
 		return {
 			...none,
 			view,
-			ring: [byId(ring)],
-			tools: boxes([[...tools(parts.tools), ...tools([first])], sizes, tools(steps)]),
-			hand: boxes([
-				[
-					...lead,
-					...brushes,
-					...colours,
-					...tools(rest),
-					...tools(lies),
-					...layers,
-					...trail,
-					...tools([done]),
-				],
+			ring: rings,
+			// More than a pair would push the names off all the others.
+			beside: boxes([isMuch ? tools(now) : lead]),
+			tools: boxes([
+				tools(parts.tools),
+				colours,
+				sizes,
+				brushes,
+				tools(on, "Draw On"),
+				isMuch ? [] : trail,
+				tools([...lies, parts.layers?.tool, ...panels, ringTool]),
+				tools([...steps, done]),
 			]),
 		};
-	}
-	const seen = [...near, ...now, ...steps, ...(done ? [done] : [])];
-	const inSight = new Set([...seen, ...toolsIn(colours), ...parts.card].map(({ id }) => id));
-	const eight = byId(ring);
-	const others = all.filter(({ id }) => !inSight.has(id) && !ring.includes(id));
 	return {
 		...none,
 		tools: boxes([sizes, [...tools(steps), ...tools([ringTool, done])]]),
@@ -178,14 +199,16 @@ export function arrange(room: Room, parts: ModeParts, ringTool: RingTool): Arran
 			tools(now),
 		]),
 		view: [],
-		ring: inRings([...eight, ...others]),
+		ring: rings,
 	};
 }
 
 /** A phone on its side: the tools and the steps on its two rails, and the rest along the foot between them. */
-export function arrangeRails(parts: ModeParts) {
-	const { shelf, ring } = arrange("scene", parts, parts.tools[0]);
-	const onRails = new Set([...parts.tools, ...parts.steps].map(({ id }) => id));
+export function arrangeRails(parts: ModeParts, ringTool: Tool) {
+	const { shelf, ring } = arrange("scene", parts, ringTool);
+	// The shelf there has one line: what is seldom wanted is in the card.
+	const inCard = [...parts.view, ...parts.panels, ringTool, ...parts.card];
+	const onRails = new Set([...parts.tools, ...parts.steps, ...inCard].map(({ id }) => id));
 	return {
 		ring,
 		shelf: shelf.flatMap((block): Block[] => {
@@ -195,12 +218,12 @@ export function arrangeRails(parts: ModeParts) {
 			return [block.kind === "layers" ? { ...block, rows: [] } : block];
 		}),
 		/** In the card of the view, as there is no box under a ball. */
-		card: [...parts.view, ...parts.card],
+		card: inCard,
 	};
 }
 
 /** Every tool a room has, wherever: for its test, and to be sure that none is lost. */
-export function toolsOf({ tools: side, hand, near, shelf, view, ring }: Arranged): string[] {
-	const blocks = [...side.flat(), ...hand.flat(), ...near.flat(), ...shelf];
+export function toolsOf({ tools: side, beside, near, shelf, view, ring }: Arranged): string[] {
+	const blocks = [...side.flat(), ...beside.flat(), ...near.flat(), ...shelf];
 	return [...new Set([...toolsIn(blocks), ...view, ...ring.flat()].map(({ id }) => id))];
 }

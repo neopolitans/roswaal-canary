@@ -44,6 +44,11 @@ describe("a person's own words", () => {
 		["shortcuts", "Keys"],
 	])("“%s” is %s", (text, name) => expect(names(text)).toContain(name));
 
+	it.each(["edit s", "edit", "line", "edit line", "sketch", "move a point", "bend"])(
+		"“%s” is Edit Line first of all while one sketches",
+		(text) => expect(first(text, offers(["sketch"]))?.name).toBe("Edit Line"),
+	);
+
 	it("finds each by its name, first of all that can be done there", () => {
 		for (const action of ACTIONS) {
 			const row = first(action.name, offers([action.where]));

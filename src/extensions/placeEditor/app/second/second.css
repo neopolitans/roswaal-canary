@@ -81,7 +81,13 @@
 @media (pointer: coarse) {
 	.sv .vp-view--ball:not(.vp-view--bare) > .vp-view-box {
 		--tile: 44px;
+		--name: 0px;
 		grid-template-columns: repeat(2, 44px);
+	}
+
+	/* There are eight of them, on a screen that may be low. */
+	:root[data-tool-names] .sv .vp-view--ball:not(.vp-view--bare) .vp-side-name {
+		display: none;
 	}
 
 	.sv .vp-view-box .vp-side-tile:not(.vp-view-button) {

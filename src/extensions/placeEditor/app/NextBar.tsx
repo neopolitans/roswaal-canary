@@ -43,6 +43,7 @@ import { ModeTabs } from "./ModeTabs.jsx";
 import { placeOffers } from "./placeOffers.js";
 import { Dock } from "./rooms/Dock.jsx";
 import { ModeRoom } from "./rooms/ModeRoom.jsx";
+import { useNamesShown } from "./rooms/Tool.jsx";
 import { WithMode } from "./rooms/WithMode.jsx";
 import { AtHand } from "./shapes/AtHand.jsx";
 import { PHONE } from "./shapes/alone.jsx";
@@ -280,6 +281,7 @@ export function NextViewportBar({
 			delete dataset.drawRoom;
 		};
 	}, [controller, away, now, room, coarse]);
+	useNamesShown();
 	const form = useMemo(() => ({ finger: coarse, phone, rails: false }), [coarse, phone]);
 	const tabs = modesSlot
 		? createPortal(

@@ -13,6 +13,7 @@ import type { SketchTool } from "./tools.js";
 export const TOOLS: readonly (readonly [SketchTool, IconName, string, string])[] = [
 	["pencil", "shapesDraw", "Pencil", "Draw"],
 	["ink", "sketchInk", "Ink", "A smooth line, thin to thick"],
+	["edit", "vpSelect", "Edit", "Press a line, and drag its points"],
 	["highlight", "sketchHighlight", "Highlight", "Mark what is there"],
 	["wash", "sketchWash", "Wash", "A soft, wide shade"],
 	["rub", "shapesRub", "Rub Out", "Take away what is on this layer"],
@@ -27,7 +28,7 @@ export const SHEETS: Record<Exclude<SketchOpen, "colour" | null>, string> = {
 export function Papers({ session, state }: { session: SketchSession; state: SketchState }) {
 	const papers = state.pages.filter(({ paper }) => paper);
 	return (
-		<div className="sketch-papers">
+		<div className="shapes-panel sketch-papers">
 			<div className="sketch-ways" role="group" aria-label="New paper">
 				{PAPER_WAYS.map(([way, label]) => (
 					<button key={way} type="button" className="tb" onClick={() => session.addPaper(way)}>

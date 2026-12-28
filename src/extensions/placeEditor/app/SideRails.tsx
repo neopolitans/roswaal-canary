@@ -32,6 +32,7 @@ import { modeSection } from "./ModeTabs.jsx";
 import { CaptureTile, useViewTiles, type ViewTilesProps } from "./NextBar.jsx";
 import { Shelf } from "./rooms/Blocks.jsx";
 import { arrangeRails } from "./rooms/parts.js";
+import { RING, sketchedTools } from "./rooms/shared.js";
 import { ToolTile } from "./rooms/Tool.jsx";
 import { WithMode } from "./rooms/WithMode.jsx";
 import { AtHand } from "./shapes/AtHand.jsx";
@@ -180,7 +181,7 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 			);
 			return mode ? (
 				<WithMode of={state} controller={controller}>
-					{({ parts }) => chip(arrangeRails(parts).card)}
+					{({ parts }) => chip(arrangeRails(parts, RING).card)}
 				</WithMode>
 			) : (
 				chip()
@@ -279,7 +280,7 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 						{mode ? (
 							<WithMode of={state} controller={controller}>
 								{({ parts, moment, menus, over, bare }) => {
-									const { ring, shelf } = arrangeRails(parts);
+									const { ring, shelf } = arrangeRails(parts, RING);
 									return (
 										<>
 											{createPortal(over, root.current ?? document.body)}
@@ -287,7 +288,11 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 												<>
 													<div className="vp-row">{moment}</div>
 													<Shelf blocks={shelf} finger />
-													<HandTools rings={ring} sizes={parts.sizes} />
+													<HandTools
+														rings={ring}
+														sizes={parts.sizes}
+														there={sketchedTools(controller)}
+													/>
 													{menus}
 												</>
 											)}

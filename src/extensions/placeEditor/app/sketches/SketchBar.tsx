@@ -17,15 +17,18 @@ import { useSaidAtHand, useSessionSaid } from "../shapes/AtHand.jsx";
 import { useDrawnBox } from "../shapes/drawnBox.js";
 import { useModeForm } from "../shapes/modeForm.js";
 import { Bare, Choice, FlatChip, ModePanel, RowChip } from "../shapes/modeParts.jsx";
+import { useRingTold } from "../shapes/ringTold.js";
 import { RUBBERS } from "../shapes/rubHand.js";
+import { SettingGroup, TickRow } from "../shapes/SettingRow.jsx";
 import { PenSettings } from "../shapes/ShapesPanel.jsx";
 import type { SizeOf } from "../shapes/SizeNumber.jsx";
+import { useDataModelTool } from "./besideTool.js";
 import { sketchKeyFor } from "./gestures.js";
 import { Layers } from "./Layers.jsx";
 import { Papers, PencilColour, SHEETS, TOOLS } from "./SketchParts.jsx";
 import { COLOURS, type DrawnOn, type SketchSession, type SketchState } from "./session.js";
 import type { Pencil } from "./stroke.js";
-import { SIZES, type SketchTool, STRENGTHS } from "./tools.js";
+import { draws, SIZES, type SketchTool, STRENGTHS } from "./tools.js";
 
 interface Of {
 	session: SketchSession;
@@ -34,7 +37,9 @@ const useSession = (session: SketchSession): SketchState =>
 	useSyncExternalStore(session.subscribe, session.getState);
 
 /** What the pencil in hand, or the rubber, has of size and strength. */
-function sizesOf(session: SketchSession, { pencil, rubber, tool }: SketchState): SizeOf[] {
+function sizesOf(session: SketchSession, { pencil, rubber, tool, edit }: SketchState): SizeOf[] {
+	// Of the line picked, and of nothing till there is one.
+	if (edit && !edit.line) return [];
 	if (tool === "rub")
 		return [
 			{
@@ -115,7 +120,7 @@ const TidyChips = ({ session, tidy }: Of & { tidy: NonNullable<SketchState["tidy
 
 export function SketchMoment({ session }: Of) {
 	const { tidy, tool, goesBack } = useSession(session);
-	if (tidy && tool !== "rub") return <TidyChips session={session} tidy={tidy} />;
+	if (tidy && draws(tool)) return <TidyChips session={session} tidy={tidy} />;
 	return goesBack ? (
 		<RowChip
 			label="Go Back"
@@ -136,17 +141,22 @@ const WHERE: readonly [DrawnOn, string, string, IconName][] = [
 export function SketchTold({ session }: Of) {
 	const state = useSession(session);
 	const { tool, pencil, rubber, on, square, hidden, looking, placing, problem, pages } = state;
-	const { open } = state;
+	const { open, edit } = state;
 	useSessionSaid(state.said);
+	useRingTold();
 	useSaidAtHand(tool, (now) =>
 		now === "rub"
 			? rubber.whole
 				? "Rub out: all of what it touches"
 				: "Rub out"
-			: { words: TOOLS.find(([id]) => id === now)?.[2] ?? "", paint: pencil.colour },
+			: now === "edit"
+				? edit?.line
+					? "Edit: drag a point, or the line"
+					: "Edit: press a line"
+				: { words: TOOLS.find(([id]) => id === now)?.[2] ?? "", paint: pencil.colour },
 	);
 	useSaidAtHand(`${tool}/${pencil.colour}`, (now, was) =>
-		now.split("/")[0] === was.split("/")[0] && tool !== "rub" && !open
+		now.split("/")[0] === was.split("/")[0] && draws(tool) && !open
 			? { words: "Colour", paint: pencil.colour, ms: 900 }
 			: null,
 	);
@@ -171,8 +181,21 @@ const RUBS = [
 	[false, "rubPart", "Part of it", "What it is on goes. Twice on a line takes all of it"],
 	[true, "rubAll", "All of it", "All of any line it touches goes"],
 ] as const;
-/** As they stand in Sculpt: what rubs out is third in both. */
-const ORDER: readonly SketchTool[] = ["pencil", "ink", "rub", "highlight", "wash"];
+/** Two by two where they stand so: what draws, what changes a line, what marks. */
+const ORDER: readonly SketchTool[] = ["pencil", "ink", "edit", "rub", "highlight", "wash"];
+/** What a drag does to the line picked in Edit. */
+const MODES = [
+	[
+		"pick",
+		"edit",
+		"Points",
+		"vpSelect",
+		"Drag a point, or the line. Twice puts a point, or takes it",
+	],
+	["move", "move", "Move", "vpMove", "Drag an arrow, or the middle"],
+	["turn", "turn", "Rotate", "vpRotate", "Drag a ring"],
+	["size", "scale", "Scale", "vpScale", "Drag an end for one way, the middle for all"],
+] as const;
 /** What there is of one that is chosen already. */
 const AGAIN: Partial<Record<DrawnOn, string>> = { note: "for a new note", paper: "for the papers" };
 /** The most layers the shelf has beside each other. */
@@ -184,11 +207,12 @@ const LAYERS = 3;
  */
 export function useSketchParts({ session }: Of) {
 	const state = useSession(session);
-	const { tool, pencil, rubber, on, square, flat, open, hidden, looking } = state;
+	const { tool, pencil, rubber, on, square, flat, open, hidden, looking, edit } = state;
 	const last = useDyes(session, pencil);
+	const dataModel = useDataModelTool("sketches");
 	/** What was drawn with last, to be taken up again after the rubber. */
 	const drew = useRef<SketchTool>("pencil");
-	if (tool !== "rub") drew.current = tool;
+	if (draws(tool)) drew.current = tool;
 	const shut = (which: SketchState["open"]) => session.setOpen(open === which ? null : which);
 	const page = state.pages.find(({ id, paper }) => (on === "paper" ? id === state.page : !paper));
 	// The uppermost first, as their panel has them, and the one drawn on among them.
@@ -201,10 +225,15 @@ export function useSketchParts({ session }: Of) {
 				id,
 				icon,
 				label,
-				title: tool === id && id !== "rub" ? "Press again for how the pen draws" : title,
+				title: tool === id && draws(id) ? "Press again for how the pen draws" : title,
 				keys: sketchKeyFor(id),
 				on: tool === id,
-				run: () => (tool === id && id !== "rub" ? shut("pen") : session.take(id)),
+				run: () =>
+					id === "edit"
+						? session.edit("pick")
+						: tool === id && draws(id)
+							? shut("pen")
+							: session.take(id),
 			}),
 		),
 		on: WHERE.map(([id, label, title, icon]) => {
@@ -233,8 +262,43 @@ export function useSketchParts({ session }: Of) {
 						on: rubber.whole === whole,
 						run: () => session.setRubber({ whole }),
 					}))
-				: [],
+				: edit?.line
+					? [
+							...MODES.map(([mode, key, label, icon, title]) => ({
+								id: `edit.${mode}`,
+								icon,
+								label,
+								title,
+								keys: sketchKeyFor(key),
+								on: edit.mode === mode,
+								run: () => session.edit(mode),
+							})),
+							{
+								id: "edit.delete",
+								icon: "remove",
+								label: "Delete",
+								title:
+									edit.point && edit.mode === "pick"
+										? "Take the point away. With none picked, the line"
+										: "Take the line away",
+								keys: sketchKeyFor("delete"),
+								run: () => session.deleteLine(),
+							},
+						]
+					: [],
 		lies: [],
+		panels: [
+			{
+				id: "pen",
+				icon: "sketchInk",
+				label: "Pen",
+				title: "What of the pen is used",
+				more: true,
+				on: open === "pen",
+				run: () => shut("pen"),
+			},
+			...dataModel,
+		],
 		sizes: sizesOf(session, state).map((size) => ({
 			...size,
 			icon: size.percent ? "sizeStrong" : "sizeWidth",
@@ -244,6 +308,7 @@ export function useSketchParts({ session }: Of) {
 				id: "colour",
 				icon: "palette",
 				face: <i className="vp-side-paint" style={{ background: pencil.colour }} />,
+				tells: true,
 				label: "Colour",
 				title: "What it draws in",
 				keys: sketchKeyFor("colour"),
@@ -284,7 +349,7 @@ export function useSketchParts({ session }: Of) {
 				title: square ? "Back to where you were" : "Look square at what you draw on",
 				keys: sketchKeyFor("square"),
 				on: square,
-				disabled: !isFlat,
+				why: isFlat ? null : "In 3D on a plane, or on a paper: what faces you is square already",
 				run: () => session.lookSquare(),
 			},
 		],
@@ -302,10 +367,10 @@ export function useSketchParts({ session }: Of) {
 			bareTool(session, sketchKeyFor("bare")),
 		],
 		// What Sculpt has too is in the same place there.
-		ring: ["pencil", "rub", "ink", "colour", "highlight", "on.note", "wash", "look"],
+		ring: ["pencil", "rub", "ink", "colour", "highlight", "on.note", "size"],
 		near: [],
 	};
-	const near = [drew.current, "rub", "on.note", "layers"];
+	const near = [drew.current, "rub", "edit", "on.note", "layers"];
 	parts.near = near.flatMap((id) => everyTool(parts).find((one) => one.id === id) ?? []);
 	return { parts, menus: null };
 }
@@ -343,14 +408,13 @@ export function SketchOver({ session }: Of) {
 							press="Press for darker"
 							tilt="Tilt to shade"
 						>
-							<label className="shapes-tick">
-								<input
-									type="checkbox"
-									checked={state.joins}
-									onChange={(e) => session.join(e.target.checked)}
+							<SettingGroup name="Going On">
+								<TickRow
+									label="Join lines that you draw from"
+									on={state.joins}
+									set={(on) => session.join(on)}
 								/>
-								<span>Join lines that you draw from</span>
-							</label>
+							</SettingGroup>
 						</PenSettings>
 					)}
 				</ModePanel>

@@ -28,7 +28,7 @@ import { ShowKeys } from "../../../../app/showkeys/ShowKeys.jsx";
 import { offerKeySurface } from "../../../../app/showkeys/surfaces.js";
 import { gizmoPalette } from "../../gizmoColours.js";
 import { viewOptionsOf } from "../../viewOptions.js";
-import type { Tool } from "../rooms/Tool.jsx";
+import { type Tool, useNamesShown } from "../rooms/Tool.jsx";
 import { AtHand } from "../shapes/AtHand.jsx";
 import { ViewBall } from "../ViewBall.jsx";
 import { RenderPanel, useViewport } from "../Viewport.jsx";
@@ -83,6 +83,7 @@ export function SecondView({ side }: { side: ViewSide }) {
 	const number = useRef<number | null>(null);
 	number.current = link.editor?.number ?? number.current;
 	const [controller] = useState(() => new ViewportController(() => undefined));
+	useNamesShown();
 	const [problem, setProblem] = useState<string | null>(null);
 	const [file, setFile] = useState<string | null>(null);
 	/** There is a picture: until then it is said that it comes, and nothing half drawn is shown. */
@@ -423,6 +424,7 @@ function Chrome({
 			id: "second.full",
 			icon: full ? "collapseContent" : "expandContent",
 			label: full ? "Leave Full Screen" : "Full Screen",
+			short: "Full",
 			title: full ? "Back to a window" : "Fill this screen",
 			run: () => {
 				if (document.fullscreenElement) void document.exitFullscreen();
@@ -433,6 +435,7 @@ function Chrome({
 			id: "second.bare",
 			icon: "eyeOff",
 			label: "Minimal View",
+			short: "Minimal",
 			title: hint(
 				"Only the picture. This comes back as the pointer moves, or with a tap",
 				SCULPT.bare,

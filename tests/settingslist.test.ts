@@ -46,7 +46,8 @@ describe("the list of settings", () => {
 		const ids = new Set(ALL.map(({ id }) => id));
 		for (const { settings } of PLACE_EDITOR.groups)
 			for (const { key } of settings) expect(ids.has(key), key).toBe(true);
-		for (const id of ["drawingHand", "room", "touchControls"]) expect(ids.has(id), id).toBe(true);
+		for (const id of ["drawingHand", "room", "toolNames", "touchControls"])
+			expect(ids.has(id), id).toBe(true);
 	});
 
 	it("leaves out what a window has not", () => {
@@ -91,6 +92,7 @@ describe("a setting in the search", () => {
 		["drawing hand", "drawingHand"],
 		["left handed", "drawingHand"],
 		["room", "room"],
+		["names on tools", "toolNames"],
 		["where the tools are", "room"],
 		["wire shape", "wireStyle"],
 		["trackpad", "wheel"],

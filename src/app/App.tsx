@@ -257,7 +257,12 @@ import { type FileProblem, forgetDraft, type LiveResult, SourceView } from "./So
 import { type MapProblem, StatusPanel, type StatusPanelProps } from "./StatusPanel.jsx";
 import { SaveQueue } from "./saveQueue.js";
 import { editorSide } from "./secondView/editorSide.js";
-import { becomeSecondView, openSecondView } from "./secondView/open.js";
+import {
+	becomeSecondView,
+	openSecondView,
+	openShareView,
+	shareAddress,
+} from "./secondView/open.js";
 import { useSecondViews } from "./secondView/useSecondViews.js";
 import { settingsHere } from "./settingsHere.js";
 import type { SettingsAt } from "./settingsList.js";
@@ -4154,6 +4159,8 @@ export function App() {
 		}),
 		...offersOf(APP, {
 			secondView: project.place ? { run: () => openSecondView(project.root) } : undefined,
+			shareView:
+				project.place && shareAddress() ? { run: () => openShareView(project.root) } : undefined,
 			refresh: { run: () => void refreshTree() },
 			newGraph: { run: () => void createGraphIn(inDir(targetDir)) },
 			newMap: { run: () => void createMapIn(inDir(targetDir)) },

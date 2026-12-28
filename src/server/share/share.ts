@@ -55,14 +55,15 @@ export interface Out {
 
 /** A stream to a device or to the page. What waits to be sent has an end: a slow one is told less, and then let go. */
 export class Line {
+	private ended = false;
 	constructor(private readonly out: Out) {}
 	get open(): boolean {
-		return !this.out.destroyed;
+		return !this.ended && !this.out.destroyed;
 	}
 	/** `skips`: it may be left out while others wait, as the one it is for finds that it misses it and asks. */
 	say(pieces: readonly Uint8Array[], skips = false): boolean {
 		const { out } = this;
-		if (out.destroyed || (skips && out.writableLength > LIMITS.behind)) return false;
+		if (!this.open || (skips && out.writableLength > LIMITS.behind)) return false;
 		if (out.writableLength > LIMITS.stuck) {
 			out.destroy();
 			return false;
@@ -71,7 +72,8 @@ export class Line {
 		return true;
 	}
 	end(): void {
-		if (!this.out.destroyed) this.out.end();
+		if (this.open) this.out.end();
+		this.ended = true;
 	}
 }
 

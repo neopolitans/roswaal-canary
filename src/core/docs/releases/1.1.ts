@@ -58,6 +58,7 @@ export const RELEASES_1_1: Release[] = [
 			"New in the Rendering panel's Tests, off: Leave out parts under a pixel. It aims to make large places seen from afar faster. WebGPU and WebGL2.",
 		],
 		fixed: [
+			"The docs and Node Design open where Roswaal is installed under a folder whose name starts with a dot, as `nvm` has it.",
 			"`Ctrl` + `S`, easily pressed while flying, no longer opens the browser's Save As.",
 			"`Esc` closes a menu in the projects panel, and no longer the panel with it.",
 			"Exporting a very large place with its sketches takes less memory and less time. The second export could close the page. Memory no longer grows with each edit.",

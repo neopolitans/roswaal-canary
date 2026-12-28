@@ -779,7 +779,8 @@ function mountEditor(app: express.Router, staticDir: string | undefined): void {
 	app.use(express.static(dir, { setHeaders: noCacheHtml }));
 	app.get(/^(?!\/api\/).*/, (_req, res) => {
 		res.setHeader("Cache-Control", "no-cache");
-		res.sendFile(path.join(dir, "index.html"));
+		// By its folder: a whole path with a dot folder in it, as `.nvm` has, would be refused.
+		res.sendFile("index.html", { root: dir });
 	});
 }
 

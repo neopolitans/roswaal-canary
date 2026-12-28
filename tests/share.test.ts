@@ -693,4 +693,11 @@ describe("a slow device", () => {
 		expect(line.say(sealed({ a: 1 }))).toBe(false);
 		expect(out.destroyed).toBe(true);
 	});
+	it("is written nothing more once its stream has ended", () => {
+		const out = new Sheet();
+		const line = new Line(out);
+		line.end();
+		expect(line.say(sealed({ a: 1 }))).toBe(false);
+		expect(out.said).toEqual([]);
+	});
 });

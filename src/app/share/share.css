@@ -119,8 +119,12 @@
 }
 .share-forget {
 	display: grid;
-	justify-items: start;
+	justify-items: end;
 	gap: 8px;
+}
+.share-forget > .tb {
+	padding: 0 12px;
+	border: 1px solid var(--border-strong);
 }
 .share-forget p {
 	margin: 0;

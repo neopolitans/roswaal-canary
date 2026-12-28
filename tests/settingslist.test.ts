@@ -19,15 +19,28 @@ const source = (file: string) => readFileSync(new URL(`../src/${file}`, import.m
 
 const everything = {
 	hasProject: true,
-	prefs: { ...DEFAULTS, nextLayout: true },
+	prefs: { ...DEFAULTS, nextLayout: true, shareView: true },
 	touch: true,
 	roblox: true,
 	keyboard: true,
+	share: true,
 };
 const ALL = settingsIn("editor", everything);
 const found = (text: string) => findSettings(ALL, text).map(({ setting }) => setting.id);
 
 describe("the list of settings", () => {
+	it("has Share View off, and only where the host is the installed Roswaal", () => {
+		expect(DEFAULTS.shareView).toBe(false);
+		const shares = (now: object) =>
+			settingsIn("editor", { ...everything, ...now })
+				.map(({ id }) => id)
+				.filter((id) => id.startsWith("share"));
+		expect(shares({})).toEqual(["shareView", "shareTrust"]);
+		expect(shares({ prefs: DEFAULTS })).toEqual(["shareView"]);
+		expect(shares({ share: false })).toEqual([]);
+		expect(shares({ share: undefined })).toEqual([]);
+	});
+
 	it("has each once, with a title, a line and words to find it by", () => {
 		expect(ALL.length).toBeGreaterThan(130);
 		expect(new Set(ALL.map(({ tab, id }) => `${tab} ${id}`)).size).toBe(ALL.length);

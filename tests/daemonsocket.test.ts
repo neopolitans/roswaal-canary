@@ -108,8 +108,9 @@ beforeAll(async () => {
 	await cp(DEMO, root, { recursive: true });
 	await writeFile(path.join(base, "beside.txt"), SECRET);
 	// A stand-in for the built editor, so pages are served as they are in use.
-	const web = path.join(base, "web");
-	await mkdir(web);
+	// In a folder with a dot, as nvm puts what it installs.
+	const web = path.join(base, ".installed", "web");
+	await mkdir(web, { recursive: true });
 	await writeFile(path.join(web, "index.html"), "<!doctype html><title>Roswaal</title>");
 	port = await freePort();
 	daemon = createDaemon({ token: KEY });
@@ -142,6 +143,12 @@ describe("where the daemon can be reached", () => {
 
 describe("Share View, as the daemon's own page asks for it", () => {
 	const json = { "content-type": "application/json" };
+	it("has a page of its own", async () => {
+		for (const at of ["/share", "/docs"]) {
+			const { status, body } = await ask("GET", at, { [TOKEN_HEADER]: "" });
+			expect([status, body], at).toEqual([200, "<!doctype html><title>Roswaal</title>"]);
+		}
+	});
 	it("is for one with the key alone", async () => {
 		for (const [method, at] of [
 			["GET", "/api/share"],

@@ -85,8 +85,14 @@ export const own = <K extends string, T extends string>(
 
 /** The way to every tool there is, which nobody finds by looking: said before all else. */
 export const EVERY_TOOL = (action: Action): Gesture<"ring", never>[] => [
-	{ ...own<"ring", never>(action, "ring"), get keys() { return capsOf(keysOf(action)[0]); }, rest: true },
-	{ keys: [], beside: "pen tap", does: "Tool Ring", rest: true },
+	{
+		...own<"ring", never>(action, "ring"),
+		get keys() {
+			return capsOf(keysOf(action)[0]);
+		},
+		rest: true,
+	},
+	{ keys: [], beside: "pen tap", does: "Every Tool", rest: true },
 ];
 
 /**

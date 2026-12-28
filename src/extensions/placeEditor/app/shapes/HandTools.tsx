@@ -7,7 +7,14 @@
  * even read; one that lets go where it was may look, and press.
  */
 
-import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+	type CSSProperties,
+	type ReactNode,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
@@ -276,7 +283,11 @@ function ToolRing({
 								</svg>
 							)}
 							<span className="tool-ring-said" style={middle}>
-								{face ? <span className="tool-ring-face">{face}</span> : <Icon name={icon} size={26} />}
+								{face ? (
+									<span className="tool-ring-face">{face}</span>
+								) : (
+									<Icon name={icon} size={26} />
+								)}
 								{!size?.bare && <span>{label}</span>}
 							</span>
 						</button>

@@ -4,7 +4,7 @@
  */
 
 import { useEffect } from "react";
-import { sayAtHand } from "./AtHand.jsx";
+import { hushAtHand, sayAtHand } from "./AtHand.jsx";
 import { onHandAsk } from "./handAsks.js";
 
 const KEPT = "roswaal.shapes.ringTold";
@@ -30,10 +30,10 @@ function tell(): void {
 
 export function useRingTold(): void {
 	useEffect(() => {
-		if (told()) return;
 		let from: { x: number; y: number } | null = null;
 		const down = (e: PointerEvent) => {
-			const draws = e.pointerType === "pen" && e.button === 0 && e.target instanceof HTMLCanvasElement;
+			const draws =
+				e.pointerType === "pen" && e.button === 0 && e.target instanceof HTMLCanvasElement;
 			from = draws ? { x: e.clientX, y: e.clientY } : null;
 		};
 		const up = (e: PointerEvent) => {
@@ -46,7 +46,11 @@ export function useRingTold(): void {
 		addEventListener("pointerdown", down, true);
 		addEventListener("pointerup", up, true);
 		// Whoever has opened it knows.
-		const unhear = onHandAsk(({ what }) => what === "ring" && tell());
+		const unhear = onHandAsk(({ what }) => {
+			if (what !== "ring") return;
+			tell();
+			hushAtHand(RING_TOLD);
+		});
 		return () => {
 			removeEventListener("pointerdown", down, true);
 			removeEventListener("pointerup", up, true);

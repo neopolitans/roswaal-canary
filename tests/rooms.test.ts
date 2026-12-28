@@ -24,7 +24,13 @@ const tool = (id: string, more: Partial<Tool> = {}): Tool => ({
 });
 const of = (ids: string) => ids.split(" ").map((id) => tool(id));
 const size = (label: string) =>
-	({ label, value: 4, unit: "pixels", icon: "sizeWidth", range: { least: 1, most: 9 } }) as unknown as TallSize;
+	({
+		label,
+		value: 4,
+		unit: "pixels",
+		icon: "sizeWidth",
+		range: { least: 1, most: 9 },
+	}) as unknown as TallSize;
 const RING = tool("ring");
 
 const sculpt: ModeParts = {
@@ -82,9 +88,9 @@ describe("the rooms", () => {
 			for (const own of ["ring", "size"]) there.delete(own);
 			expect([...there].sort(), room).toEqual([...new Set(all)].sort());
 		}
-		const { shelf, card } = arrangeRails(parts);
+		const { shelf, card } = arrangeRails(parts, RING);
 		const rails = [...parts.tools, ...parts.steps, ...toolsIn(shelf), ...card].map(({ id }) => id);
-		expect([...new Set(rails)].sort(), "rails").toEqual([...new Set(all)].sort());
+		expect([...new Set(rails)].sort(), "rails").toEqual([...new Set([...all, "ring"])].sort());
 	});
 
 	it("have a new tool by its being said once, wherever that is", () => {

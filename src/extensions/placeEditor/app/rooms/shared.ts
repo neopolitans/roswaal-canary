@@ -2,8 +2,19 @@
 
 import { keyFor } from "../../../../app/actions/keys.js";
 import { SCULPT } from "../../../../app/actions/sculpt.js";
+import { askHand } from "../shapes/handAsks.js";
 import type { ViewportController } from "../viewport/controller.js";
 import type { Tool } from "./Tool.jsx";
+
+/** Opens the ring for a hand with no key and no pen's button to do it by, and says that there is one. */
+export const RING: Tool = {
+	id: "ring",
+	icon: "tileRing",
+	label: "Tool Ring",
+	title: "Every tool, at the hand. A tap of the pen's button opens it there",
+	keys: keyFor(SCULPT.ring),
+	run: () => askHand({ what: "ring" }),
+};
 
 /** Undo and Redo, of all that was done in the place. */
 export const modeSteps = ({

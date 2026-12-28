@@ -9,24 +9,15 @@ import type { Room } from "../../../../app/drawRoom.js";
 import { useComes } from "../../../../app/motionHooks.jsx";
 import { roomChanged, roomLater } from "../../../../app/room.js";
 import { HandTools } from "../shapes/HandTools.jsx";
-import { askHand } from "../shapes/handAsks.js";
 import { type Hand, useHand, useModeForm } from "../shapes/modeForm.js";
 import { ViewBall } from "../ViewBall.jsx";
 import type { ViewportController, ViewportState } from "../viewport/controller.js";
 import { Shelf, Standing } from "./Blocks.jsx";
 import { Dock } from "./Dock.jsx";
 import { arrange, type Block } from "./parts.js";
-import { sketchedTools } from "./shared.js";
+import { RING, sketchedTools } from "./shared.js";
 import type { Tool } from "./Tool.jsx";
 import type { Mode } from "./WithMode.jsx";
-
-const RING: Tool = {
-	id: "ring",
-	icon: "tileRing",
-	label: "Tool Ring",
-	title: "Every other tool, at the hand",
-	run: () => askHand({ what: "ring" }),
-};
 
 /** Boxes from the top down at one side. Where, and how much of it there is room for, is barRoom.ts's. */
 function Column({

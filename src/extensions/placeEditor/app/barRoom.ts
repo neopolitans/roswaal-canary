@@ -37,9 +37,12 @@ const STAYS = 12;
 /** A slider of a column: as long as it gets, long enough to be drawn at with a hand, and the least. */
 const LONG = 170;
 const LONG_ENOUGH = 100;
+const LOW = 80;
 const SHORT = 56;
 /** How a column is drawn, the roomiest first: rooms.css, `data-fit`. */
-const FITS = 4;
+const FITS = 5;
+/** So wide a view, a shelf has its tools' names. */
+const NAMED = 1560;
 /** What the touch sticks have of the foot. */
 const STICKS = 204;
 
@@ -187,6 +190,8 @@ class Placing {
 			free = Math.max(0, w - left - right);
 			if (pass > 0 && free === was) break;
 			dock.style.setProperty("--vp-free", px(free));
+			// The shelf has a name under each tool where there is the width for them all.
+			dock.toggleAttribute("data-names", free >= NAMED);
 			for (const room of bar ? ROOMS : []) {
 				dock.dataset.room = room;
 				tiles = bar?.scrollWidth ?? 0;
@@ -235,7 +240,9 @@ class Placing {
 		const inside = el.firstElementChild as HTMLElement;
 		const long = (px: number) => el.style.setProperty("--long", `${Math.round(px)}px`);
 		// Two sliders beside each other give way together.
-		const tops = new Set([...el.querySelectorAll<HTMLElement>(".vp-tall")].map((one) => one.offsetTop));
+		const tops = new Set(
+			[...el.querySelectorAll<HTMLElement>(".vp-tall")].map((one) => one.offsetTop),
+		);
 		el.style.setProperty("--most", `${Math.max(0, Math.floor(room))}px`);
 		for (let fit = 0; fit < FITS; fit++) {
 			el.dataset.fit = `${fit}`;
@@ -245,7 +252,7 @@ class Placing {
 			if (tops.size === 0) continue;
 			const left = LONG - Math.ceil(over / tops.size);
 			long(Math.max(SHORT, left));
-			if (left >= (fit < 2 ? LONG_ENOUGH : SHORT)) break;
+			if (left >= (fit < 2 ? LONG_ENOUGH : fit < 3 ? LOW : SHORT)) break;
 		}
 		return Math.min(inside.offsetHeight, room);
 	}
@@ -285,9 +292,7 @@ class Placing {
 		this.set(this.view, {
 			"--clear-left": px(left),
 			"--ball-off": px(off),
-			"--clear-right": px(
-				by === "right" ? off : clear("right", 44, 44, [...this.cards, ...bars]),
-			),
+			"--clear-right": px(by === "right" ? off : clear("right", 44, 44, [...this.cards, ...bars])),
 			"--flat-right": px(flat),
 		});
 		// What is isolated has its bar there, between a panel and the ball.

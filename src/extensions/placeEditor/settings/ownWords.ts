@@ -13,9 +13,15 @@ export const DRAWING = {
 		],
 		needs: ["nextLayout"],
 	},
+	toolNames: {
+		title: "Names on Tools",
+		help: "Under each tool in Sculpt and Sketch, where there is the height.",
+		words: ["labels", "icons", "text under icons", "captions"],
+		needs: ["nextLayout"],
+	},
 	drawingHand: {
 		title: "Drawing hand",
-		help: "The brush and colour are at its side, the tools and sizes at the other.",
+		help: "In Desk the tools are at the other side, clear of it, and the view's ball at this one.",
 		words: ["left handed", "right handed", "lefty", "pen", "stylus"],
 		needs: ["nextLayout"],
 	},

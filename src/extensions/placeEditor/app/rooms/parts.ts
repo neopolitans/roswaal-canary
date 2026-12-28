@@ -37,7 +37,7 @@ export interface LayerRow {
 
 /** What stands together. Each opens what there is of it by its `tool`. */
 export type Block =
-	| { kind: "tools"; tools: readonly Tool[]; /** What they are, over them. */ title?: string }
+	| { kind: "tools"; tools: readonly Tool[] /** What they are, over them. */; title?: string }
 	| { kind: "sizes"; sizes: readonly TallSize[] }
 	| { kind: "brushes"; tool: Tool; cards: readonly BrushCard[]; liked: boolean }
 	| { kind: "colours"; tool: Tool; last: readonly Dye[] }
@@ -137,15 +137,14 @@ export function ringsOf(parts: ModeParts): Tool[][] {
 					},
 				]
 			: [];
-	const all = [...new Map([...parts.steps, ...everyTool(parts)].map((one) => [one.id, one])).values()];
+	const all = [
+		...new Map([...parts.steps, ...everyTool(parts)].map((one) => [one.id, one])).values(),
+	];
 	const first = parts.ring.flatMap((id) => [...bySize, ...all].find((one) => one.id === id) ?? []);
 	return [first, all.filter((one) => !first.includes(one))];
 }
 
-/** Opens the ring for a hand with no key and no pen's button to do it by. */
-export type RingTool = Tool;
-
-export function arrange(room: Room, parts: ModeParts, ringTool: RingTool): Arranged {
+export function arrange(room: Room, parts: ModeParts, ringTool: Tool): Arranged {
 	const { on, now, lies, panels, done, steps, view, near } = parts;
 	const rings = ringsOf(parts);
 	const sizes: Block[] = parts.sizes.length > 0 ? [{ kind: "sizes", sizes: parts.sizes }] : [];
@@ -169,7 +168,7 @@ export function arrange(room: Room, parts: ModeParts, ringTool: RingTool): Arran
 				...layers,
 				...colours,
 				...trail,
-				...tools([...lies, ...panels]),
+				...tools([...lies, ...panels, ringTool]),
 				...tools([...steps, done]),
 			],
 		};
@@ -186,7 +185,7 @@ export function arrange(room: Room, parts: ModeParts, ringTool: RingTool): Arran
 				brushes,
 				tools(on, "Draw On"),
 				trail,
-				tools([...lies, parts.layers?.tool, ...panels]),
+				tools([...lies, parts.layers?.tool, ...panels, ringTool]),
 				tools([...steps, done]),
 			]),
 		};
@@ -203,8 +202,8 @@ export function arrange(room: Room, parts: ModeParts, ringTool: RingTool): Arran
 }
 
 /** A phone on its side: the tools and the steps on its two rails, and the rest along the foot between them. */
-export function arrangeRails(parts: ModeParts) {
-	const { shelf, ring } = arrange("scene", parts, parts.tools[0]);
+export function arrangeRails(parts: ModeParts, ringTool: Tool) {
+	const { shelf, ring } = arrange("scene", parts, ringTool);
 	const onRails = new Set([...parts.tools, ...parts.steps].map(({ id }) => id));
 	return {
 		ring,

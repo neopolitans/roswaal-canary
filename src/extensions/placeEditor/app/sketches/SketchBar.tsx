@@ -21,6 +21,7 @@ import { useRingTold } from "../shapes/ringTold.js";
 import { RUBBERS } from "../shapes/rubHand.js";
 import { PenSettings } from "../shapes/ShapesPanel.jsx";
 import type { SizeOf } from "../shapes/SizeNumber.jsx";
+import { useDataModelTool } from "./besideTool.js";
 import { sketchKeyFor } from "./gestures.js";
 import { Layers } from "./Layers.jsx";
 import { Papers, PencilColour, SHEETS, TOOLS } from "./SketchParts.jsx";
@@ -188,6 +189,7 @@ export function useSketchParts({ session }: Of) {
 	const state = useSession(session);
 	const { tool, pencil, rubber, on, square, flat, open, hidden, looking } = state;
 	const last = useDyes(session, pencil);
+	const dataModel = useDataModelTool("sketches");
 	/** What was drawn with last, to be taken up again after the rubber. */
 	const drew = useRef<SketchTool>("pencil");
 	if (tool !== "rub") drew.current = tool;
@@ -247,6 +249,7 @@ export function useSketchParts({ session }: Of) {
 				on: open === "pen",
 				run: () => shut("pen"),
 			},
+			...dataModel,
 		],
 		sizes: sizesOf(session, state).map((size) => ({
 			...size,

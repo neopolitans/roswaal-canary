@@ -471,7 +471,8 @@ export class Hands {
 				return true;
 			}
 			host.release(e, press.far);
-		} else if (!gone && this.wasTapped(press)) host.button?.(e.clientX, e.clientY, me.kind === "pen");
+		} else if (!gone && this.wasTapped(press))
+			host.button?.(e.clientX, e.clientY, me.kind === "pen");
 		if (!gone && !press.far && press.taps)
 			host.tap(e.clientX, e.clientY, e.shiftKey || e.ctrlKey || e.metaKey);
 		return !me.view;

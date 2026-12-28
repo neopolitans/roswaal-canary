@@ -8,7 +8,8 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { keyFor as actionKey, hint, withKey } from "../../../../app/actions/keys.js";
 import { VIEW } from "../../../../app/actions/place.js";
 import { SCULPT } from "../../../../app/actions/sculpt.js";
-import { rgbOfHexText } from "../../../../app/colourMath.js";
+import { hexOfRgb, rgbOfHexText } from "../../../../app/colourMath.js";
+import { useColourPrefs } from "../../../../app/colourPrefs.js";
 import { cx } from "../../../../app/cx.js";
 import type { IconName } from "../../../../app/icons.jsx";
 import type { MenuSection } from "../../../../app/menuModel.js";
@@ -20,6 +21,8 @@ import type { ModeParts } from "../rooms/parts.js";
 import { bareTool, lookTool, modeSteps } from "../rooms/shared.js";
 import type { Tool } from "../rooms/Tool.jsx";
 import { useToolMenus } from "../rooms/toolMenu.jsx";
+import { useDataModelTool } from "../sketches/besideTool.js";
+import { COLOURS } from "../sketches/session.js";
 import { AFTER_USE, type AfterUse } from "../sketches/used.js";
 import { useViewport } from "../Viewport.jsx";
 import type { ViewportController } from "../viewport/controller.js";
@@ -163,7 +166,14 @@ const keysOf = (stops: readonly ColourStop[]) =>
 /** The colour in hand, and the last ones but that, each to be taken again. */
 function useDyes(session: ShapesSession) {
 	const styled = session.styled();
-	const last = useLastDyes();
+	const own = useLastDyes();
+	const { recent } = useColourPrefs();
+	// After those of lines, the colours Sketch has there: never none.
+	const plain = [...new Set([...recent.map((rgb) => hexOfRgb(rgb)), ...COLOURS])].map((c) => [
+		{ t: 0, c },
+		{ t: 1, c },
+	]);
+	const last = [...own, ...plain];
 	const now = styled ? JSON.stringify(colourStops(colourKeys(styled))) : "";
 	return {
 		styled,
@@ -319,6 +329,7 @@ export function useSculptParts({ session, controller }: Of & { controller: Viewp
 	const state = useSession(session);
 	const { snap, space, isolated } = useViewport(controller);
 	const { styled, face, last } = useDyes(session);
+	const dataModel = useDataModelTool("sculptures");
 	const { tool, looping, looking, making, mode, open, shapes, pick, grid, follow, brush } = state;
 	const { several, softly, every, rubber, waits, points } = state;
 	const f = shapes[pick];
@@ -530,6 +541,7 @@ export function useSculptParts({ session, controller }: Of & { controller: Viewp
 							id: "lies",
 							icon: grid ? "landsGrid" : liesIcon,
 							label: grid ? "On the grid" : hangs ? "Hangs" : says,
+							short: grid ? "On Grid" : undefined,
 							title: grid
 								? "Lines lie on the grid"
 								: hangs
@@ -550,6 +562,7 @@ export function useSculptParts({ session, controller }: Of & { controller: Viewp
 				on: open === "pen",
 				run: () => session.setOpen(open === "pen" ? null : "pen"),
 			},
+			...dataModel,
 		],
 		sizes: edits && !f ? [] : tallOf(session, state),
 		brushes: edits
@@ -618,7 +631,7 @@ export function useSculptParts({ session, controller }: Of & { controller: Viewp
 				title: grid?.square ? "Back to where you were" : "Look square at the grid",
 				keys: actionKey(SCULPT.square),
 				on: grid?.square ?? false,
-				disabled: !draws,
+				why: draws ? null : "With Draw in hand",
 				run: () => session.squareGrid(),
 			},
 		],

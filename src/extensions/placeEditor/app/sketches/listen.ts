@@ -20,6 +20,11 @@ export function listenSketchKeys(session: SketchSession): () => void {
 		highlight: once(() => session.take("highlight")),
 		wash: once(() => session.take("wash")),
 		rub: once(() => session.take("rub")),
+		edit: once(() => session.edit("pick")),
+		move: once(() => session.edit("move")),
+		turn: once(() => session.edit("turn")),
+		scale: once(() => session.edit("size")),
+		delete: once(() => session.deleteLine()),
 		// And back to 3D.
 		note: once(() => session.drawOn(getState().on === "note" ? "air" : "note")),
 		// Held in 3D, a scroll moves the flat: what it does by itself waits until it is let go.

@@ -9,7 +9,9 @@ import type { Pencil } from "./stroke.js";
 export const SIZES: readonly [number, number] = [1, 160];
 export const STRENGTHS: readonly [number, number] = [0.05, 1];
 
-export type SketchTool = LineKind | "rub";
+export type SketchTool = LineKind | "rub" | "edit";
+/** Those that draw. */
+export const draws = (tool: SketchTool): tool is LineKind => tool !== "rub" && tool !== "edit";
 export type Pencils = Readonly<Record<LineKind, Pencil>>;
 
 /** As each starts. A pencil and ink are dark, a highlighter is not, and a wash is a shade. */

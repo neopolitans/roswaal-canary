@@ -47,8 +47,8 @@ export type Pointed = "mouse" | "pen" | "touch";
 export const pointedBy = (e: Pick<HandEvent, "pointerType">): Pointed =>
 	e.pointerType === "pen" || e.pointerType === "touch" ? e.pointerType : "mouse";
 /** How near a mark, and how near the line itself, a press is on it, in pixels: the nearest of them is. */
-const MARKS = { mouse: 14, pen: 18, touch: 26 };
-const LINES = { mouse: 10, pen: 14, touch: 22 };
+export const MARKS = { mouse: 14, pen: 18, touch: 26 };
+export const LINES = { mouse: 10, pen: 14, touch: 22 };
 /** A tap no further beside all of that than so many times as far was meant for one of them: nothing is let go of. */
 const MISSED = 2;
 /** The line kept hold of for so long, in milliseconds, is pulled; a hand that goes at once draws it anew. */
@@ -56,7 +56,7 @@ const HELD = 260;
 /** How much nearer than a mark a handle counts as, as it stands among them. */
 const HANDLE_FIRST = 4;
 /** Two taps in one place this close together, in milliseconds and in pixels, put a point on the line there, or take away the one there is. */
-const TWICE = { ms: 420, mouse: 8, pen: 14, touch: 26 };
+export const TWICE = { ms: 420, mouse: 8, pen: 14, touch: 26 };
 /** How long what an undo was of shows, in milliseconds, and the most shapes that do. */
 const FLASH = 420;
 const FLASHED = 12;

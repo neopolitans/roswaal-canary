@@ -628,7 +628,7 @@ export class Planes {
 	 * What a point of the page touches. One on `plane` comes before others, and
 	 * an end before a middle. `begins`: a line would begin there, for which those
 	 * drawn from elsewhere are met all along them; `notes`: also what is written,
-	 * but letters only with "all"; `built`: false for lines alone.
+	 * but letters only with "all"; `built`: false for lines alone; `not`: those left out.
 	 */
 	touch(
 		x: number,
@@ -639,7 +639,13 @@ export class Planes {
 			begins = false,
 			notes = false,
 			built: solid = true,
-		}: { begins?: boolean; notes?: boolean | "all"; built?: boolean } = {},
+			not = [],
+		}: {
+			begins?: boolean;
+			notes?: boolean | "all";
+			built?: boolean;
+			not?: readonly SketchLine[];
+		} = {},
 	): Touch | null {
 		let best: Touch | null = null;
 		const lines = this.joins ? this.lines : [];
@@ -650,7 +656,7 @@ export class Planes {
 			if (Math.abs(x - rough[l * 3]) > far || Math.abs(y - rough[l * 3 + 1]) > far) continue;
 			const line = lines[l];
 			// Nothing begins or ends on writing, but where it is asked for.
-			if (line.note && !notes) continue;
+			if ((line.note && !notes) || not.includes(line)) continue;
 			const { at, box: b } = this.shown(line);
 			if (x < b[0] - r || y < b[1] - r || x > b[2] + r || y > b[3] + r) continue;
 			if (line.note && notes !== "all" && this.isLetter(line)) continue;

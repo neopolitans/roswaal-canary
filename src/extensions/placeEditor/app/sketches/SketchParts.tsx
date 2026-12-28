@@ -13,6 +13,7 @@ import type { SketchTool } from "./tools.js";
 export const TOOLS: readonly (readonly [SketchTool, IconName, string, string])[] = [
 	["pencil", "shapesDraw", "Pencil", "Draw"],
 	["ink", "sketchInk", "Ink", "A smooth line, thin to thick"],
+	["edit", "vpSelect", "Edit", "Press a line, and drag its points"],
 	["highlight", "sketchHighlight", "Highlight", "Mark what is there"],
 	["wash", "sketchWash", "Wash", "A soft, wide shade"],
 	["rub", "shapesRub", "Rub Out", "Take away what is on this layer"],

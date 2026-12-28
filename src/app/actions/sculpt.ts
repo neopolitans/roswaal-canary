@@ -129,6 +129,26 @@ export const SKETCH = actions(
 		highlight: { name: "Highlight", icon: "sketchHighlight", words: ["marker"], keys: ["8"] },
 		wash: { name: "Wash", icon: "sketchWash", words: ["watercolour", "paint"], keys: ["9"] },
 		rub: SHARED.rub,
+		edit: {
+			name: "Edit Line",
+			icon: "vpSelect",
+			words: ["edit", "line", "sketch", "point", "move", "select", "change", "bend"],
+			keys: ["1"],
+		},
+		move: { name: "Move Line", icon: "vpMove", words: ["drag", "sketch"], keys: ["2"] },
+		turn: {
+			name: "Rotate Line",
+			icon: "vpRotate",
+			words: ["turn", "spin", "sketch"],
+			keys: ["3"],
+		},
+		scale: { name: "Scale Line", icon: "vpScale", words: ["resize", "sketch"], keys: ["4"] },
+		delete: {
+			name: "Delete Line",
+			icon: "remove",
+			words: ["remove", "point", "sketch"],
+			keys: ["Del", "Backspace"],
+		},
 		note: {
 			name: "Note",
 			say: "Write a note",

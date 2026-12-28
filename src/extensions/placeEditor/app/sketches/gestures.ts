@@ -17,6 +17,11 @@ export type SketchKey =
 	| "highlight"
 	| "wash"
 	| "rub"
+	| "edit"
+	| "move"
+	| "turn"
+	| "scale"
+	| "delete"
 	| "note"
 	| "on"
 	| "flat"
@@ -39,12 +44,22 @@ export type SketchKey =
 	| "back"
 	| "hold";
 
-export const SKETCH_GESTURES: readonly Gesture<SketchKey, "draw">[] = [
+/** What a drag is of: a line to come, or one there is. */
+export type SketchHand = "draw" | "edit";
+export const SKETCH_GESTURES: readonly Gesture<SketchKey, SketchHand>[] = [
 	own(SKETCH.pencil, "pencil"),
 	own(SKETCH.ink, "ink"),
 	own(SKETCH.highlight, "highlight"),
 	own(SKETCH.wash, "wash"),
 	own(SKETCH.rub, "rub"),
+	own(SKETCH.edit, "edit"),
+	own(SKETCH.move, "move", { tool: "edit" }),
+	own(SKETCH.turn, "turn", { tool: "edit" }),
+	own(SKETCH.scale, "scale", { tool: "edit" }),
+	own(SKETCH.delete, "delete", { tool: "edit" }),
+	{ keys: [], beside: "tap", does: "Pick a line", tool: "edit", rest: true },
+	{ keys: [], beside: "drag", does: "Pull the line, or a point of it", tool: "edit", rest: true },
+	{ keys: ["Twice"], beside: "tap", does: "A point more, or one less", tool: "edit", rest: true },
 	own(SKETCH.note, "note"),
 	own(SKETCH.on, "on"),
 	own(SKETCH.flat, "flat"),
@@ -68,8 +83,8 @@ export const SKETCH_GESTURES: readonly Gesture<SketchKey, "draw">[] = [
 	{ keys: ["Space"], beside: "drag", does: "Turn the view", key: "hold", rest: true },
 	{ keys: ["Space", "Shift"], beside: "drag", does: "Move the view" },
 	{ keys: ["Shift"], beside: "drag", does: "Move the view", rest: true },
-	{ keys: ["Hold still"], does: "Make it clean", rest: true },
-	{ keys: ["Shift"], beside: "let go", does: "Perfect shape, once it is clean" },
+	{ keys: ["Hold still"], does: "Make it clean", tool: "draw", rest: true },
+	{ keys: ["Shift"], beside: "let go", does: "Perfect shape, once it is clean", tool: "draw" },
 	{ keys: ["Ctrl"], beside: "drag", does: "Zoom", rest: true },
 	{ keys: ["Space", "Ctrl"], beside: "drag", does: "Zoom" },
 	{ keys: ["Space", "Alt"], beside: "drag", does: "Zoom" },
@@ -103,11 +118,13 @@ export const SKETCH_GESTURES: readonly Gesture<SketchKey, "draw">[] = [
 
 export const sketchKeyFor = (key: SketchKey): string => keyOf(SKETCH_GESTURES, key);
 export const sketchKey = (e: KeyPress): SketchAction | null => heard(e, SKETCH);
-export const sketchGestures = (ask: Ask, marked = false): Shown[] =>
+export const sketchGestures = (ask: Ask, marked = false, hand: SketchHand = "draw"): Shown[] =>
 	shownOf(
 		SKETCH_GESTURES,
-		"draw",
-		["undo", "rub", "note", "on", "flat", "square", "hidden"],
+		hand,
+		hand === "edit"
+			? ["undo", "move", "turn", "scale", "delete", "pencil"]
+			: ["undo", "rub", "edit", "note", "on", "flat", "square", "hidden"],
 		ask,
 		marked,
 	);

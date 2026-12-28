@@ -7,7 +7,7 @@ import { DESIGN, DOCS, GRAPH, MAP } from "../src/app/actions/graph.js";
 import { asks, heard, hint, keysOf, readKey } from "../src/app/actions/keys.js";
 import { ACTIONS } from "../src/app/actions/list.js";
 import { APP } from "../src/app/actions/more.js";
-import { PLACE, VIEW } from "../src/app/actions/place.js";
+import { PLACE, TURNS, VIEW } from "../src/app/actions/place.js";
 import { SCULPT, SKETCH } from "../src/app/actions/sculpt.js";
 import type { KeyPress } from "../src/app/keys.js";
 
@@ -16,9 +16,9 @@ const ANY = Object.values(APP);
 const PLACES: Record<string, readonly Action[]> = {
 	graph: [...Object.values(GRAPH), ...ANY],
 	map: [...Object.values(MAP), ...ANY],
-	place: [...Object.values(PLACE), ...Object.values(VIEW), ...ANY],
-	sculpt: [...Object.values(SCULPT), ...ANY],
-	sketch: [...Object.values(SKETCH), ...ANY],
+	place: [...Object.values(PLACE), ...Object.values(VIEW), ...Object.values(TURNS), ...ANY],
+	sculpt: [...Object.values(SCULPT), ...Object.values(TURNS), ...ANY],
+	sketch: [...Object.values(SKETCH), ...Object.values(TURNS), ...ANY],
 	design: [...Object.values(DESIGN), DOCS.find, ...ANY],
 };
 const ALL = ACTIONS;

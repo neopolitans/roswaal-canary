@@ -20,6 +20,8 @@ import {
 	LOOK_SOON,
 	lookHash,
 	looksAt,
+	OWN_WINDOWS_CHANNEL,
+	SECOND_VIEW_CHANNEL,
 	type SecondViewMessage,
 } from "../src/app/secondView/messages.js";
 import { isRead, keepsToItself, OWN_KEY, READS, readsOnly } from "../src/app/secondView/reads.js";
@@ -231,6 +233,36 @@ describe("an editor and its second views", () => {
 		expect(of(await come("tablet"))).toBe(3);
 	});
 
+	it("may draw where it is a window of the same browser, and not by anything a device says", async () => {
+		// What is carried to another device, by the start of its name.
+		expect(OWN_WINDOWS_CHANNEL.startsWith(SECOND_VIEW_CHANNEL)).toBe(false);
+		const [main, near] = [browser(), browser()];
+		const editor = new EditorSide(main.open, undefined, undefined, near.open);
+		editor.open("/city");
+		const own = new ViewSide("/city", main.open, undefined, "own", near.open);
+		const device = new ViewSide("/city", main.open, undefined, "device", () => null);
+		own.start();
+		device.start();
+		await settle();
+		const wire = main.open();
+		wire.postMessage({ t: "own", view: device.id });
+		await vi.advanceTimersByTimeAsync(LOOK_EVERY * 2);
+		expect(own.getState()).toMatchObject({ is: "with", editor: { draws: true } });
+		expect(device.getState().is).toBe("with");
+		expect(device.getState().editor?.draws).toBeFalsy();
+		// To another project, each as it was; and back from a rest.
+		editor.open("/house");
+		await settle();
+		expect([own, device].map((v) => !!v.getState().editor?.draws)).toEqual([true, false]);
+		own.rest();
+		await settle();
+		own.start();
+		await vi.advanceTimersByTimeAsync(LOOK_EVERY);
+		expect(own.getState().editor).toMatchObject({ root: "/house", draws: true });
+		for (const view of [own, device]) view.rest();
+		editor.close();
+	});
+
 	it("is not let in before the host answers it", async () => {
 		const { open } = browser();
 		let let_in = () => undefined as void;
@@ -402,6 +434,9 @@ describe("a second view writes nothing", () => {
 	it("keeps nothing in the browser but its own settings", () => {
 		const kept = new Map([["roswaal.preferences", "the editor's"]]);
 		class Store {
+			getItem(key: string) {
+				return kept.get(key) ?? null;
+			}
 			setItem(key: string, value: string) {
 				kept.set(key, value);
 			}
@@ -426,5 +461,42 @@ describe("a second view writes nothing", () => {
 		back();
 		store.clear();
 		expect(kept.size).toBe(0);
+	});
+
+	it("has the tools in hand for itself, beginning with the editor's, and never what is not in a file yet", () => {
+		class Store {
+			readonly all = new Map<string, string>();
+			getItem(key: string) {
+				return this.all.get(key) ?? null;
+			}
+			setItem(key: string, value: string) {
+				this.all.set(key, value);
+			}
+			removeItem(key: string) {
+				this.all.delete(key);
+			}
+			clear() {
+				this.all.clear();
+			}
+		}
+		const [local, one, two] = [new Store(), new Store(), new Store()];
+		const TOOLS = "roswaal.sketches.tools";
+		local.setItem(TOOLS, "the editor's");
+		local.setItem("roswaal.shapes.of:city", "not made yet");
+		let tab = one;
+		const back = keepsToItself(Store.prototype, () => tab as unknown as Storage);
+		expect(local.getItem(TOOLS)).toBe("the editor's");
+		local.setItem(TOOLS, "ink");
+		local.setItem("roswaal.shapes.of:city", "another");
+		local.removeItem("roswaal.shapes.of:city");
+		// Another second view of this browser, whose hand has something else from here on.
+		tab = two;
+		expect(local.getItem(TOOLS)).toBe("ink");
+		local.setItem(TOOLS, "wash");
+		tab = one;
+		expect(local.getItem(TOOLS)).toBe("ink");
+		back();
+		expect(local.getItem(TOOLS)).toBe("the editor's");
+		expect(local.getItem("roswaal.shapes.of:city")).toBe("not made yet");
 	});
 });

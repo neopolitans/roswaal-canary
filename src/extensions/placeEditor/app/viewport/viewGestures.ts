@@ -7,7 +7,7 @@
 
 import type { Action } from "../../../../app/actions/action.js";
 import { keysOf } from "../../../../app/actions/keys.js";
-import { flyCode, HOLD, VIEW, type ViewKey } from "../../../../app/actions/place.js";
+import { flyCode, HOLD, TURNS, VIEW, type ViewKey } from "../../../../app/actions/place.js";
 import { refPicking } from "../../../../app/refPick.js";
 import {
 	type Ask,
@@ -153,6 +153,20 @@ function viewKeys(where: ViewWhere, ask: Ask): { near: Gesture[]; quiet: Gesture
 	];
 	return { near, quiet: quiet.map((g) => ({ ...g, quiet: true })) };
 }
+
+/** The camera's on the number pad, in every mode: named as they are pressed. */
+export const turnGestures = ({ mac, typing }: Ask): Gesture[] => {
+	if (typing) return [];
+	const near = { ...VIEW.focus, say: "Bring it near" };
+	return [...Object.values(TURNS), near].flatMap((action: Action) =>
+		keysOf(action)
+			.filter((written) => written.includes("Num "))
+			.map((written) => {
+				const { mods, cap } = pressOf(written, mac);
+				return { mods, caps: [cap], say: action.say ?? action.name, quiet: true, rare: true };
+			}),
+	);
+};
 
 /** What works in the view now, the most useful first. */
 export function viewGestures(where: ViewWhere, ask: Ask): Gesture[] {

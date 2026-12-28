@@ -9,6 +9,8 @@ import {
 	type FromEditor,
 	type FromView,
 	GONE_AFTER,
+	OWN_WINDOWS_CHANNEL,
+	type OwnWindow,
 	SECOND_VIEW_CHANNEL,
 	type SecondViewMessage,
 	type Topic,
@@ -36,6 +38,10 @@ export type Wire = Pick<BroadcastChannel, "postMessage" | "close"> & {
 export const openWire = (name = SECOND_VIEW_CHANNEL): Wire | null =>
 	typeof BroadcastChannel === "function" ? (new BroadcastChannel(name) as Wire) : null;
 
+/** The channel of this browser's own windows, beside one opened by `open`: a test's has none. */
+export const ownWire = (open: () => Wire | null) => (): Wire | null =>
+	open === openWire ? openWire(OWN_WINDOWS_CHANNEL) : null;
+
 /** Whether an act was done, and why not. */
 export interface Did {
 	ok: boolean;
@@ -50,6 +56,8 @@ type Whole = () => unknown;
 export class EditorSide {
 	readonly id = windowName();
 	private readonly wire: Wire | null;
+	/** The second views that are windows of this browser. */
+	private readonly own = new Set<string>();
 	private readonly viewers = new Map<string, Viewer>();
 	/** Those being let in: the host is told first, that their readings may come. */
 	private readonly coming = new Set<string>();
@@ -66,7 +74,10 @@ export class EditorSide {
 		/** Lets the readings of a second view through to the host, where that needs doing. */
 		public admit: (editor: string) => Promise<void> = async () => undefined,
 		private readonly now: () => number = () => Date.now(),
+		near: () => Wire | null = ownWire(open),
 	) {
+		const beside = near();
+		if (beside) beside.onmessage = ({ data }) => this.isOwn(data as Partial<OwnWindow> | null);
 		this.wire = open();
 		if (this.wire) this.wire.onmessage = ({ data }) => this.hear(data as SecondViewMessage);
 	}
@@ -77,9 +88,9 @@ export class EditorSide {
 		this.root = root;
 		// Its views come along to another project; with none they are left as they are.
 		if (root === null) return;
-		for (const { id, number } of this.viewers.values()) {
-			this.send({ t: "here", editor: this.id, view: id, root, number });
-			this.tellAll(id);
+		for (const viewer of this.viewers.values()) {
+			this.sayHere(viewer, root);
+			this.tellAll(viewer.id);
 		}
 	}
 
@@ -127,6 +138,28 @@ export class EditorSide {
 		if (this.looked) this.send({ t: "closed", editor: this.id });
 		this.viewers.clear();
 		this.changed();
+	}
+
+	/** A window of this browser may draw here. It says who it is by a way that no other device has. */
+	private isOwn(said: Partial<OwnWindow> | null): void {
+		const view = said?.t === "own" ? said.view : null;
+		if (typeof view !== "string" || this.own.has(view)) return;
+		// Of windows that never came to look here.
+		if (this.own.size > 200) this.own.clear();
+		this.own.add(view);
+		const viewer = this.viewers.get(view);
+		if (viewer && this.root !== null) this.sayHere(viewer, this.root);
+	}
+	private sayHere(
+		{ id, number }: Viewer,
+		root: string,
+		told?: Partial<Record<Topic, number>>,
+	): void {
+		this.send({
+			...{ t: "here", editor: this.id, view: id, root, number },
+			...(this.own.has(id) ? { draws: true } : {}),
+			...(told ? { told } : {}),
+		});
 	}
 
 	private send(message: FromEditor): void {
@@ -208,17 +241,9 @@ export class EditorSide {
 			});
 			this.timer ??= setInterval(() => this.sweep(), GONE_AFTER / 3);
 		} else known.heard = this.now();
-		const { number } = this.viewers.get(view) as Viewer;
 		const told =
 			known && Object.fromEntries([...this.topics.keys()].map((t) => [t, this.told.get(t) ?? 0]));
-		this.send({
-			t: "here",
-			editor: this.id,
-			view,
-			root: this.root,
-			number,
-			...(told ? { told } : {}),
-		});
+		this.sayHere(this.viewers.get(view) as Viewer, this.root, told);
 		if (known) return;
 		this.tellAll(view);
 		this.changed();
@@ -245,6 +270,7 @@ export class EditorSide {
 	private gone(view: string): boolean {
 		const viewer = this.viewers.get(view);
 		if (viewer) this.numbers.left(viewer.as, this.now());
+		this.own.delete(view);
 		return this.viewers.delete(view);
 	}
 

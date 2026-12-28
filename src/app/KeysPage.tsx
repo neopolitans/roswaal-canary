@@ -298,6 +298,7 @@ const PICK = [
 	"Home",
 	"End",
 	..."[],./-=",
+	...[..."0123456789.+-"].map((key) => `Num ${key}`),
 ];
 
 /** A new key for an action: pressed, or put together from a list. */

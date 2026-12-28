@@ -9,6 +9,18 @@
  * Shift, and still is with it, as that types the number.
  */
 
+/** The number pad's keys, by their place: "Num 7", with Num Lock on or off. */
+const PAD: Readonly<Record<string, string>> = {
+	NumpadDecimal: "Num .",
+	NumpadAdd: "Num +",
+	NumpadSubtract: "Num -",
+	...Object.fromEntries([..."0123456789"].map((n) => [`Numpad${n}`, `Num ${n}`])),
+};
+const PLACE = new Map(Object.entries(PAD).map(([code, key]) => [key, code]));
+/** The pad's key at `code`, as it is written; its place, by how it is written. Undefined for any other. */
+export const padKey = (code: string | undefined): string | undefined => PAD[code ?? ""];
+export const padPlace = (written: string): string | undefined => PLACE.get(written);
+
 export interface WhichKey {
 	key: string;
 	/** Its place, `KeyZ`; a press made by a button has none, and is what it says. */

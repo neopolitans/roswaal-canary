@@ -19,6 +19,7 @@ import {
 	type Mod,
 	type Gesture as Shown,
 } from "../../../../app/showkeys/gestures.js";
+import { padPlace } from "../../../../app/whichKey.js";
 import type { SculptTool } from "./sculpture.js";
 
 export type ShapeKey =
@@ -160,7 +161,11 @@ export const GESTURES: readonly Gesture[] = [
 	},
 	{
 		get keys() {
-			return capsOf(keysOf(VIEW.focus).at(-1));
+			return capsOf(
+				keysOf(VIEW.focus)
+					.filter((key) => !padPlace(key))
+					.at(-1),
+			);
 		},
 		does: "Bring it near",
 	},

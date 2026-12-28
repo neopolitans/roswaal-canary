@@ -9,7 +9,6 @@ import { useRoom } from "../../../../app/drawRoom.js";
 import { Icon } from "../../../../app/icons.jsx";
 import { useMedia } from "../../../../app/Popout.jsx";
 
-import { keepsTools } from "../../../../app/secondView/reads.js";
 import { ModeRoom } from "../rooms/ModeRoom.jsx";
 import type { Tool } from "../rooms/Tool.jsx";
 import { WithMode } from "../rooms/WithMode.jsx";
@@ -31,7 +30,6 @@ export function Ways({ controller, ready }: { controller: ViewportController; re
 	const take = (id: (typeof WAYS)[number]["id"]) => {
 		if (id === now) return;
 		if (id === "look") return sketching?.close();
-		keepsTools();
 		// On a screen that is touched a pencil draws and fingers move the view, from the first touch on.
 		if (matchMedia("(pointer: coarse)").matches) penSeen.yes = true;
 		controller.startSketch();
@@ -79,11 +77,24 @@ export function DrawRoom({
 			delete dataset.drawRoom;
 		};
 	}, [room]);
+	// Hide the Tools is this window's Minimal View, which `more` has.
+	const minimal = more.some(({ id }) => id === "second.bare");
 	return (
 		<ModeFormOf.Provider value={form}>
 			<WithMode of={state} controller={controller}>
 				{(mode) => (
-					<ModeRoom controller={controller} state={state} room={room} {...mode} more={more}>
+					<ModeRoom
+						controller={controller}
+						state={state}
+						room={room}
+						{...mode}
+						parts={
+							minimal
+								? { ...mode.parts, card: mode.parts.card.filter(({ id }) => id !== "bare") }
+								: mode.parts
+						}
+						more={more}
+					>
 						{mode.over}
 					</ModeRoom>
 				)}

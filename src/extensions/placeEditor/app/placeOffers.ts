@@ -2,7 +2,7 @@
 
 import { PLACE_MORE } from "../../../app/actions/more.js";
 import { type Offer, type Offers, offersOf } from "../../../app/actions/offers.js";
-import { PLACE, VIEW } from "../../../app/actions/place.js";
+import { PLACE, TURNS, type TurnKey, VIEW } from "../../../app/actions/place.js";
 import {
 	copyPlaceJson,
 	editAsModel,
@@ -53,15 +53,22 @@ export function placeOffers({
 		};
 	};
 	/** The view's own, which are there in Sculpt and Sketch as well. */
-	const always = offersOf(VIEW, {
-		shapes: own("shapes"),
-		sketches: own("sketches"),
-		space: own("space"),
-		focus: own("focus"),
-		fit: own("fit"),
-		isolate: own("isolate"),
-		stats: own("stats", true),
-	});
+	const turns = Object.keys(TURNS) as TurnKey[];
+	const always = {
+		...offersOf(
+			TURNS,
+			Object.fromEntries(turns.map((turn) => [turn, { run: () => controller.turnView(turn) }])),
+		),
+		...offersOf(VIEW, {
+			shapes: own("shapes"),
+			sketches: own("sketches"),
+			space: own("space"),
+			focus: own("focus"),
+			fit: own("fit"),
+			isolate: own("isolate"),
+			stats: own("stats", true),
+		}),
+	};
 	// Those have the view, and the place waits under them.
 	if (state.shaping || state.sketching) return always;
 

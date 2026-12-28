@@ -95,7 +95,7 @@ const RIGHT: Set = {
 	"place.undo": [","],
 	"place.redo": ["."],
 	// End in Sculpt, whose own H is the grid.
-	"place.focus": ["H", "End"],
+	"place.focus": ["H", "End", "Num ."],
 	"place.save": ["Ctrl+Enter"],
 	"place.stats": ["Shift+F8"],
 	"sculpt.pick": ["7"],

@@ -1,7 +1,7 @@
 /** Where the 3D view's bar stands between the panels (`barRoom.ts`). */
 
 import { describe, expect, it } from "vitest";
-import { alongside } from "../src/app/colourPlace.js";
+import { alongside, roomBeside } from "../src/app/colourPlace.js";
 import { barShift } from "../src/extensions/placeEditor/app/barRoom.js";
 
 /** How much of a side a panel of `size` takes, with the gaps beside it. */
@@ -42,6 +42,17 @@ describe("the bar between the panels", () => {
 
 	it("is in the middle of what there is where nothing fits", () => {
 		expect(barShift(900, 1000, 300, 100)).toBe(100);
+	});
+});
+
+describe("a picker over the tools along the foot", () => {
+	const ball = { left: 1047, right: 1184, top: 58, bottom: 473 };
+	it("goes no further than the ball where it reaches as high, and past it where it does not", () => {
+		expect(roomBeside([0, 1194], ball, 58, 1194)).toEqual([0, 1047]);
+		expect(roomBeside([0, 1194], ball, 480, 1194)).toEqual([0, 1194]);
+		expect(roomBeside([0, 1000], ball, 58, 1194)).toEqual([0, 1000]);
+		expect(roomBeside([0, 1194], { ...ball, left: 10, right: 147 }, 58, 1194)).toEqual([147, 1194]);
+		expect(roomBeside([0, 1194], null, 58, 1194)).toEqual([0, 1194]);
 	});
 });
 

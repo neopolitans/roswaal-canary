@@ -1,6 +1,6 @@
 /**
  * Sketch in a second view that may draw: the editor's own tools, in the room
- * this screen has (`rooms/ModeRoom.tsx`), and the two ways it can be used.
+ * this screen has (`rooms/ModeRoom.tsx`), and the ways it can be used.
  */
 
 import { useLayoutEffect, useMemo } from "react";
@@ -20,23 +20,40 @@ import type { ViewportController } from "../viewport/controller.js";
 
 const WAYS = [
 	{ id: "look", label: "Look", icon: "eye", title: "Move about, and change nothing" },
+	{
+		id: "build",
+		label: "Build",
+		icon: "vpMove",
+		title: "Move, turn and scale what is there. The editor's window writes it",
+	},
 	{ id: "sketch", label: "Sketch", icon: "sketch", title: "Draw in the editor's sketch" },
 ] as const;
 
-/** Look and Sketch, as the editor has its modes. */
-export function Ways({ controller, ready }: { controller: ViewportController; ready: boolean }) {
-	const { sketching } = useViewport(controller);
-	const now = sketching ? "sketch" : "look";
-	const take = (id: (typeof WAYS)[number]["id"]) => {
-		if (id === now) return;
-		if (id === "look") return sketching?.close();
-		// On a screen that is touched a pencil draws and fingers move the view, from the first touch on.
-		if (matchMedia("(pointer: coarse)").matches) penSeen.yes = true;
-		controller.startSketch();
-	};
+export type Way = (typeof WAYS)[number]["id"];
+
+/** Into Sketch, from Look or Build. */
+export function toSketch(controller: ViewportController): void {
+	// On a screen that is touched a pencil draws and fingers move the view, from the first touch on.
+	if (matchMedia("(pointer: coarse)").matches) penSeen.yes = true;
+	controller.startSketch();
+}
+
+/** Look, Build and Sketch, as the editor has its modes. */
+export function Ways({
+	now,
+	builds,
+	ready,
+	onTake,
+}: {
+	now: Way;
+	/** It may work on the place: a window of the editor's own browser. */
+	builds: boolean;
+	ready: boolean;
+	onTake: (way: Way) => void;
+}) {
 	return (
 		<div className="sv-ways tool-group" role="radiogroup" aria-label="Mode">
-			{WAYS.map(({ id, label, icon, title }) => (
+			{WAYS.filter(({ id }) => builds || id !== "build").map(({ id, label, icon, title }) => (
 				<button
 					key={id}
 					type="button"
@@ -45,7 +62,7 @@ export function Ways({ controller, ready }: { controller: ViewportController; re
 					className={cx("tb with-icon", id === now && "on")}
 					title={title}
 					disabled={!ready}
-					onClick={() => take(id)}
+					onClick={() => id !== now && onTake(id)}
 				>
 					<Icon name={icon} size={18} />
 					{label}

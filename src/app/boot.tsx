@@ -125,6 +125,7 @@ export function bootEditor(): void {
 				<PageHost
 					render={(page) => (
 						<ErrorBoundary
+							whole
 							what={
 								page === "docs"
 									? "The documentation"

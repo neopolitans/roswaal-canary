@@ -53,7 +53,7 @@ export async function bootSecondView(
 	throughTransport((now) => readsOnly(own ?? now, side.id));
 	const { SecondView } = await PLACE_EDITOR.load();
 	createRoot(container).render(
-		<ErrorBoundary what="The second view">
+		<ErrorBoundary whole what="The second view">
 			<SecondView side={side} />
 		</ErrorBoundary>,
 	);

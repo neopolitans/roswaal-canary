@@ -26,7 +26,16 @@ export interface Editor {
 	number?: number;
 	/** What is drawn here is done there. */
 	draws?: boolean;
+	/** And what is done to the place. */
+	builds?: boolean;
 }
+/** What became of an act that was waited for. */
+export interface Answer {
+	ok: boolean;
+	why?: string;
+	stamp?: string;
+}
+const AWAY: Answer = { ok: false, why: "The editor's window is away." };
 
 export interface LinkState {
 	/** Nobody found yet; with an editor; or that one is closed, and what was seen last stays. */
@@ -82,6 +91,7 @@ export class ViewSide {
 		this.resting = true;
 		clearTimeout(this.timer);
 		this.send({ t: "away", view: this.id });
+		this.unanswered();
 	}
 
 	/** Its camera, told as it moves. */
@@ -100,6 +110,22 @@ export class ViewSide {
 		const n = ++this.acts;
 		this.send({ t: "act", view: this.id, editor: editor.id, n, act });
 		return n;
+	}
+	private readonly asked = new Map<number, (answer: Answer) => void>();
+	/**
+	 * As `act`, and answers what became of it. It is never sent twice: with the
+	 * editor lost before it said, it may be done or not, and the place says.
+	 */
+	ask(act: unknown): Promise<Answer> {
+		const n = this.act(act);
+		if (n === null) return Promise.resolve(AWAY);
+		return new Promise((done) => this.asked.set(n, done));
+	}
+	private unanswered(): void {
+		const all = [...this.asked.values()];
+		this.asked.clear();
+		for (const done of all)
+			done({ ok: false, why: "The editor's window went before it said whether that was done." });
 	}
 	/** Hears whether an act was done. */
 	onDone: ((n: number, ok: boolean, why?: string) => void) | null = null;
@@ -147,6 +173,7 @@ export class ViewSide {
 
 	private lost(): void {
 		this.set({ is: "alone", editor: null });
+		this.unanswered();
 	}
 
 	private send(message: FromView): void {
@@ -175,9 +202,13 @@ export class ViewSide {
 			this.last = this.now();
 			const { number } = from;
 			const may = from.draws === true;
+			const builds = from.builds === true;
 			if (is === "with" && editor?.root === from.root) {
-				if (editor.number !== number || !!editor.draws !== may)
-					this.set({ is, editor: { ...editor, number, draws: may } });
+				if (editor.number !== number || !!editor.draws !== may || !!editor.builds !== builds)
+					this.set({
+						is,
+						editor: { ...editor, number, draws: may, builds: builds || undefined },
+					});
 				this.caughtUp(from.told);
 				return;
 			}
@@ -186,7 +217,13 @@ export class ViewSide {
 			this.missing.clear();
 			this.set({
 				is: "with",
-				editor: { id: from.editor, root: from.root, number, ...(may ? { draws: true } : {}) },
+				editor: {
+					id: from.editor,
+					root: from.root,
+					number,
+					...(may ? { draws: true } : {}),
+					...(builds ? { builds } : {}),
+				},
 			});
 			return;
 		}
@@ -198,7 +235,12 @@ export class ViewSide {
 			return;
 		}
 		if (from.t === "done") {
-			if (from.view === this.id) this.onDone?.(from.n, from.ok, from.why);
+			if (from.view !== this.id) return;
+			const { n, ok, why, stamp } = from;
+			const waits = this.asked.get(n);
+			this.asked.delete(n);
+			if (waits) waits({ ok, why, stamp });
+			else this.onDone?.(n, ok, why);
 			return;
 		}
 		if (from.t !== "told" || (from.view !== undefined && from.view !== this.id)) return;

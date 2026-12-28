@@ -59,6 +59,19 @@ describe("the front page", () => {
 		expect(filmSets(null)).toEqual([]);
 	});
 
+	it("has the opening line in type until the handwriting is there, with the badges over it", () => {
+		expect(html).toContain("The flow of creation, in your palms.");
+		expect(html).not.toContain("data-hand");
+		for (const [name, to] of [
+			["Sketch", "#s1"],
+			["Sculpt", "#s2"],
+			["Build", "#s5"],
+			["Script", "#s7"],
+		])
+			expect(html).toContain(`<a href="${to}">${name}</a>`);
+		expect(FRONT_SCRIPT).toContain("__HAND");
+	});
+
 	it("asks for the film and for her pieces only where each is shown", () => {
 		expect(FRONT_SCRIPT).toContain("front/film/");
 		expect(FRONT_SCRIPT).toContain("front/data-");

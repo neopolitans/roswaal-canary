@@ -26,8 +26,9 @@
  * holds the project and every graph is on disk, so nothing is lost by it.
  */
 
-import { Component, type ErrorInfo, type ReactNode } from "react";
+import { Component, type CSSProperties, type ErrorInfo, type ReactNode } from "react";
 
+import { OH_DEAR, OH_DEAR_BOX } from "./ohDear.js";
 import { isStaleBuild, STALE_BUILD_MESSAGE } from "./staleBuild.js";
 
 export interface ErrorBoundaryProps {
@@ -83,10 +84,21 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
 
 		return (
 			<div className="crash">
+				<svg className="crash-hand" viewBox={OH_DEAR_BOX} aria-hidden="true">
+					{OH_DEAR.map(([d, wide], i) => (
+						<path
+							key={d}
+							d={d}
+							strokeWidth={wide}
+							pathLength={1}
+							style={{ "--nth": i } as CSSProperties}
+						/>
+					))}
+				</svg>
 				<h1>{this.props.what} stopped</h1>
 				<p>
-					Nothing has been lost — every graph is on disk and the daemon is still running. Reloading
-					picks up where you were.
+					Your project is still there. Reload to go on where you were; your very last change may be
+					missing.
 				</p>
 				<pre className="crash-detail">{report}</pre>
 				<div className="crash-actions">

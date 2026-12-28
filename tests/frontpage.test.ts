@@ -72,6 +72,26 @@ describe("the front page", () => {
 		expect(FRONT_SCRIPT).toContain("__HAND");
 	});
 
+	it("has nine steps in order, each with its count, and the hands after them", () => {
+		const heads = [...html.matchAll(/<span class="num"[^>]*>(\d) of 9<\/span><h2[^>]*>([^<]*)</g)];
+		expect(heads.map((m) => `${m[1]} ${m[2]}`)).toEqual([
+			"1 Sketch in Space",
+			"2 Sculpt Freely",
+			"3 Define Brushes",
+			"4 Draw Water",
+			"5 Build Places",
+			"6 Reshade Your World",
+			"7 Edit Models",
+			"8 Script",
+			"9 Everywhere",
+		]);
+		expect(html).toContain(">Edit your experiences and see them as your players will.</p>");
+		expect(html).toContain(">Capture their beauty with all-new Effects.</p>");
+		expect(html.indexOf("Everywhere")).toBeLessThan(html.indexOf("And it's yours."));
+		// a dot for the logo screen, each step and the hands
+		expect(html.match(/<li><a href="#s/g)?.length).toBe(11);
+	});
+
 	it("asks for the film and for her pieces only where each is shown", () => {
 		expect(FRONT_SCRIPT).toContain("front/film/");
 		expect(FRONT_SCRIPT).toContain("front/data-");

@@ -185,19 +185,21 @@
 
 .vp-view--bare > .vp-view-box {
 	grid-template-columns: 1fr;
+	justify-items: center;
 	width: 52px;
 	padding: 0;
 }
 
 .vp-view--bare > .vp-view-box > .vp-side-tile.vp-view-button {
+	justify-self: stretch;
 	min-height: 32px;
 }
 
-/* A finger's is 44, whatever is seen of it. */
+/* A finger's is 44, whatever is seen of it: down, where nothing is, and not over the button above it. */
 .vp-view--bare > .vp-view-box > .vp-side-tile.vp-view-button::before {
 	content: "";
 	position: absolute;
-	inset: -6px 0;
+	inset: 0 0 -12px;
 }
 
 /* Beside it: over nothing that is used with it. */

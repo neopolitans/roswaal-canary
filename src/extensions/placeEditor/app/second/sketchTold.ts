@@ -36,6 +36,10 @@ export interface SketchTold {
 	/** None of it is shown. */
 	hidden: boolean;
 	pages: readonly PageTold[];
+	/** Which sketch it is: the project and the file it is of. */
+	of?: string;
+	/** Of each second view that draws, by its id, the last of its changes that is in this. */
+	acts?: Readonly<Record<string, number>>;
 	/** With the pages, so that it goes from over them just as it is one of theirs. */
 	hand: LineUnderWay | null;
 }

@@ -109,6 +109,10 @@ export const SKETCH_MOST = { pages: 64, layers: 64, lines: 20_000, points: 8000 
 
 let ids = 0;
 export const pageId = (): number => ++ids;
+/** The ids made from here on are of a range of their own: for a second hand on another device, whose pages and layers join those of the first. */
+export function ownIds(): void {
+	ids = (1 + Math.floor(Math.random() * 2 ** 26)) * 2 ** 24;
+}
 
 export const newLayer = (lines: readonly SketchLine[] = []): SketchLayer => ({
 	id: pageId(),

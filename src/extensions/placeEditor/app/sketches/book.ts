@@ -27,6 +27,7 @@ import {
 	steppedAt,
 	undoneSince,
 } from "../../../../app/stepOrder.js";
+import { type SketchChange, sketchChange, withChange } from "../../../../core/sketches/change.js";
 import {
 	drawnOn,
 	type LayerSet,
@@ -104,6 +105,11 @@ export interface BookStep {
 	page: number;
 	/** It was done from DataModel's rows, and is Undo's in Build as well: what it did, in words. */
 	label?: string;
+	/**
+	 * Somebody else drew in it since: what this step does, to be done to what
+	 * there is then, where going back to `sketch` would take theirs back too.
+	 */
+	by?: SketchChange;
 }
 
 const HIDDEN = "roswaal.sketches.hidden";
@@ -397,13 +403,76 @@ export class SketchBook {
 		if (!next) return null;
 		const was = this.sketch;
 		// To the page the change is on, so that it is seen.
-		const { label } = next;
-		to.push(stepped({ sketch: was, page: this.page, ...(label === undefined ? {} : { label }) }));
-		this.sketch = next.sketch;
-		this.page = next.sketch.pages.some(({ id }) => id === next.page) ? next.page : 0;
+		const { label, by } = next;
+		this.sketch = by ? withChange(was, by) : next.sketch;
+		const back = by && (sketchChange(this.sketch, was) ?? []);
+		to.push(
+			stepped({
+				...{ sketch: was, page: this.page },
+				...(label === undefined ? {} : { label }),
+				...(back ? { by: back } : {}),
+			}),
+		);
+		// The next goes on from where this one led, which is not where one is.
+		if (by) this.stepsBy(from, next.sketch);
+		this.page = this.sketch.pages.some(({ id }) => id === next.page) ? next.page : 0;
 		this.last = { sketch: this.sketch, page: this.page };
 		this.soon();
 		return was;
+	}
+	/** The last of `steps`, which leads on from `here`, is done by what it changes from now on. */
+	private stepsBy(steps: BookStep[], here: Sketch): void {
+		const last = steps.at(-1);
+		if (last && !last.by) last.by = sketchChange(here, last.sketch) ?? [];
+	}
+
+	// -- another hand -------------------------------------------------------------------------
+
+	/** Hears each change made here, once it is of a step. */
+	heard: (() => void) | null = null;
+	/** The sketch as its last step here left it. */
+	get lastSketch(): Sketch {
+		return this.last.sketch;
+	}
+	/**
+	 * It is `next` now by another hand than this one's: no step here, and what
+	 * is under way here stays over it. The steps there are take back what they
+	 * did, and nothing of that one's.
+	 */
+	joinedBy(next: Sketch): void {
+		const { sketch } = this.last;
+		if (next === sketch) return;
+		const own = this.sketch === sketch ? null : sketchChange(sketch, this.sketch);
+		this.stepsBy(this.undos, sketch);
+		this.stepsBy(this.redos, sketch);
+		this.sketch = own ? withChange(next, own) : next;
+		this.page = this.sketch.pages.some(({ id }) => id === this.page) ? this.page : 0;
+		this.last = { sketch: next, page: this.page };
+		this.soon(false);
+		this.tell();
+	}
+	/** What the last steps here take back, the last of them last: for a page that is loaded again. */
+	stepsBack(most: number): SketchChange[] {
+		const { undos, last } = this;
+		return undos.slice(-most).map((step, i, some) => {
+			if (step.by) return step.by;
+			let by = this.takes.get(step);
+			if (!by) {
+				by = sketchChange((some[i + 1] ?? last).sketch, step.sketch) ?? [];
+				this.takes.set(step, by);
+			}
+			return by;
+		});
+	}
+	private readonly takes = new WeakMap<BookStep, SketchChange>();
+	/** Another sketch than this was: none of its steps are. */
+	startWith(sketch: Sketch, undos: readonly SketchChange[] = []): void {
+		this.sketch = sketch;
+		this.last = { sketch, page: 0 };
+		this.page = 0;
+		this.undos = undos.map((by) => stepped({ sketch: EMPTY_SKETCH, page: 0, by }));
+		this.redos = [];
+		this.tell();
 	}
 
 	// -- from DataModel's rows: see rows.ts ----------------------------------------------------
@@ -448,7 +517,8 @@ export class SketchBook {
 
 	// -- keeping ---------------------------------------------------------------------------
 
-	private soon(after = Math.min(LATEST, Math.max(SOON, this.wrote * RARER))): void {
+	private soon(here = true, after = Math.min(LATEST, Math.max(SOON, this.wrote * RARER))): void {
+		if (here) this.heard?.();
 		clearTimeout(this.timer);
 		this.toNear();
 		if (this.sketch === this.kept || this.problem || !this.ready) {
@@ -494,7 +564,7 @@ export class SketchBook {
 						this.tell();
 					} else {
 						this.sayUnkept();
-						this.soon(AGAIN);
+						this.soon(false, AGAIN);
 					}
 				},
 			)
@@ -506,7 +576,7 @@ export class SketchBook {
 
 	/** Its place is out again: what could not be written meanwhile is. */
 	resume(): void {
-		this.soon();
+		this.soon(false);
 	}
 
 	// -- layers: see core/sketches/layers.ts ---------------------------------------------------

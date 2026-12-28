@@ -52,6 +52,15 @@ export function readsOnly(to: Transport, view: string): Transport {
 /** What a second view may keep for itself. */
 export const OWN_KEY = "roswaal.secondView";
 
+/** What a hand on a device of its own keeps there: the tools it draws with. Only once it is one: in the editor's browser they are the editor's. */
+const TOOLS = ["roswaal.sketches", "roswaal.shapes"];
+const also: string[] = [];
+export function keepsTools(): void {
+	if (also.length === 0) also.push(...TOOLS);
+}
+const keeps = (key: string): boolean =>
+	key === OWN_KEY || key.startsWith(`${OWN_KEY}.`) || also.some((one) => key.startsWith(one));
+
 /**
  * This window's writes to the browser's store go nowhere, but for its own
  * settings: the display's pace, the overlay, a build's shaders and the rest
@@ -62,10 +71,10 @@ export function keepsToItself(
 ): () => void {
 	const { setItem, removeItem, clear } = proto;
 	proto.setItem = function (this: Storage, key: string, value: string) {
-		if (key === OWN_KEY) setItem.call(this, key, value);
+		if (keeps(key)) setItem.call(this, key, value);
 	};
 	proto.removeItem = function (this: Storage, key: string) {
-		if (key === OWN_KEY) removeItem.call(this, key);
+		if (keeps(key)) removeItem.call(this, key);
 	};
 	proto.clear = () => undefined;
 	return () => Object.assign(proto, { setItem, removeItem, clear });

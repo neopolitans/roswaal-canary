@@ -921,6 +921,8 @@ const BASE_SPEED = 24;
 const EMPTY_MODEL: Box = { low: [-8, 0, -8], high: [8, 1, 8] };
 /** How long a touch holds still before it picks as Alt and a click do. */
 const LONG_PRESS = 500;
+/** How long a line of another's hand stands with no word of it, in milliseconds. */
+const OTHER_LOST = 3000;
 /** How near a line a press is on it, in pixels. */
 const SKETCH_REACH = { mouse: 9, touch: 20 };
 /** How long the camera is on its way to a sketch, in milliseconds, and at the very most. */
@@ -4647,7 +4649,7 @@ export class ViewportController {
 	/** What a session under way shows of it; null, the view shows it as it is kept. */
 	private sketchLook: PencilLook | null = null;
 	private sketchOver: (() => void) | null = null;
-	private sketchOut = false;
+	private sketchStays = false;
 
 	private bookHere(): SketchBook | null {
 		if (this.looksOnly) return this.bookSeen;
@@ -4799,6 +4801,8 @@ export class ViewportController {
 			const live = this.handSeen;
 			if (pages.length > 0 || live) look = { pages, live, keeps: false };
 		}
+		// Another's hand, while this one's is at rest.
+		else if (look && !look.live && this.handSeen) look = { ...look, live: this.handSeen };
 		if (this.hidden("overlay")) look = null;
 		if (!look && !this.sketchShown) return;
 		this.sketchShown = look !== null;
@@ -4838,7 +4842,7 @@ export class ViewportController {
 		const { canvas, book } = this;
 		if (!this.view?.setPencil || !canvas || !this.place || !book) return;
 		if (this.state.tiling || this.away || this.state.profiling) return;
-		this.sketchOut = false;
+		this.sketchStays = false;
 		this.offerSketch(true);
 		this.closeMenu();
 		this.setHover(null);
@@ -4889,7 +4893,7 @@ export class ViewportController {
 		];
 		this.sketchOver = () => {
 			for (const stop of deaf) stop();
-			this.set({ tool: tool ?? "select", boxSelect });
+			this.set({ tool: tool ?? (this.looksOnly ? null : "select"), boxSelect });
 		};
 		this.set({ sketching: session, tool: null, boxSelect: false });
 		this.drawPivot();
@@ -4902,7 +4906,7 @@ export class ViewportController {
 		const session = this.state.sketching;
 		if (!session) return;
 		session.end();
-		this.sketchOut = stays;
+		this.sketchStays = stays;
 		this.sketchLook = null;
 		this.set({ sketching: null });
 		this.sketchOver?.();
@@ -4917,8 +4921,8 @@ export class ViewportController {
 	/** The note or the drawing seen at a place of the page, for a menu there. */
 	private sketchedAt(x: number, y: number, touch: boolean): Pick<ViewMenu, "sketched"> {
 		const { book, canvas, place } = this;
-		if (!book || book.hidden || !canvas || !place || this.looksOnly || this.hidden("overlay"))
-			return {};
+		const mayGo = !this.looksOnly || this.drawsHere;
+		if (!book || book.hidden || !canvas || !place || !mayGo || this.hidden("overlay")) return {};
 		const box = canvas.getBoundingClientRect();
 		const { eye, forward, right, up, tan, width, height } = this.shot(box);
 		const [left, top] = [x - box.left - width / 2, height / 2 - (y - box.top)];
@@ -4976,7 +4980,15 @@ export class ViewportController {
 		const { book, isolation } = this;
 		const thing = book && thingById(book.sketch, id);
 		const { tiling, profiling, shaping } = this.state;
-		if (!thing || !this.view || this.looksOnly || tiling || profiling || shaping) return;
+		if (
+			!thing ||
+			!this.view ||
+			(this.looksOnly && !this.drawsHere) ||
+			tiling ||
+			profiling ||
+			shaping
+		)
+			return;
 		this.closeMenu();
 		const from = this.drawnFrom();
 		const inSketch = this.state.sketching !== null;
@@ -6294,14 +6306,37 @@ export class ViewportController {
 	/** The line under way in the editor, in a second view: shown with the sketch the next time that is. */
 	private handSeen: PencilLook["live"] = null;
 	private readonly handRows = new LineRows();
-	seeHand(hand: LineUnderWay | null): void {
+	/** Answers whether there was one before. */
+	seeHand(hand: LineUnderWay | null): boolean {
+		const was = this.handSeen !== null;
 		if (hand) this.handRows.only(hand.runs, hand.line);
 		this.handSeen = hand && {
 			page: { paper: hand.paper, air: hand.air, layers: [] },
 			rows: this.handRows,
 			strong: hand.strong,
 		};
+		return was;
 	}
+	/** A line is being drawn here. */
+	handBusy(): boolean {
+		return this.state.sketching?.isDrawing ?? false;
+	}
+	/** A line that a second view's hand has under way, or that it has none: the sketch comes with it, where it is that by now. */
+	seeOther(hand: LineUnderWay | null): void {
+		clearTimeout(this.otherLost);
+		this.seeHand(hand);
+		this.showSketch();
+		// The link may break under a line.
+		if (hand) this.otherLost = setTimeout(() => this.seeOther(null), OTHER_LOST);
+	}
+	private otherLost: ReturnType<typeof setTimeout> | undefined;
+	/** The sketch that is out and which it is, for what another's hand draws in it. */
+	sketchOut(): { of: string; book: SketchBook } | null {
+		const { book } = this;
+		return book?.ready ? { of: this.shapesOf(), book } : null;
+	}
+	/** This is a second view, and its hand draws: `second/drawnHere.ts`. */
+	drawsHere = false;
 	shapesNow(): ShapesOut {
 		return (
 			this.state.shaping?.outNow() ?? { shapes: [], taken: [], stamp: this.place?.stamp ?? "" }
@@ -6684,7 +6719,7 @@ export class ViewportController {
 		this.state.tiling?.placeDrawn();
 		this.sketchShown = false;
 		this.showSketch(view);
-		if (this.sketchOut) this.startSketch();
+		if (this.sketchStays) this.startSketch();
 		if (this.shapesOut) this.startShapes();
 		else if (this.state.shaping) this.state.shaping.placeDrawn();
 		this.shapesSeen?.placeDrawn();

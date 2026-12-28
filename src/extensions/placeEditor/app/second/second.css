@@ -93,3 +93,21 @@
 .sv > .vp-cover {
 	z-index: 2;
 }
+
+/* Look and Sketch, in the middle of the top, and what is said under them. */
+.sv-ways {
+	position: absolute;
+	z-index: 3;
+	top: calc(var(--edge) + env(safe-area-inset-top));
+	left: 50%;
+	display: flex;
+	transform: translateX(-50%);
+}
+
+.sv-ways .tb {
+	min-height: 40px;
+}
+
+.sv-ways ~ .sv-said {
+	top: calc(var(--edge) * 2 + 52px + env(safe-area-inset-top));
+}

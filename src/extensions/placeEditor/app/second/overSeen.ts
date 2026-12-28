@@ -5,31 +5,41 @@ import type { ViewSide } from "../../../../app/secondView/viewSide.js";
 import { EMPTY_SKETCH, type Sketch } from "../../../../core/sketches/sketch.js";
 import { SketchBook } from "../sketches/book.js";
 import type { ViewportController } from "../viewport/controller.js";
+import { DrawnHere } from "./drawnHere.js";
 import { ShapesHearer, type ShapesTold } from "./shapesTold.js";
 import { type SketchTold, sketchHeard } from "./sketchTold.js";
+import { paced } from "./tells.js";
 
 /** How long shapes wait for the version of the place they were told with, in milliseconds. */
 const WAITS = 800;
 
 /** A sketch that is read from nowhere and written nowhere: it is the editor's. */
-const seenBook = () =>
-	new SketchBook({
-		read: async () => null,
-		write: () => Promise.reject(new Error("A second view writes no sketch.")),
-	});
+const seenBook = () => new SketchBook({ read: async () => null, write: async () => "" });
 
-export function followOver(side: ViewSide, controller: ViewportController): () => void {
+/** Answers what draws in it, and the end of it all. */
+export function followOver(
+	side: ViewSide,
+	controller: ViewportController,
+): { drawn: DrawnHere; stop: () => void } {
 	const book = seenBook();
 	controller.seeBook(book);
 	let sketch: Sketch = EMPTY_SKETCH;
+	let hidden: boolean | null = null;
+	const drawn = new DrawnHere(side, book, () => controller.handBusy());
+	const drawing = drawn.start();
+	const others = othersHand(controller, drawn);
 	side.on<SketchTold>("sketch", (told, whole) => {
 		const now = sketchHeard(whole ? EMPTY_SKETCH : sketch, told);
 		if (!now) return side.again("sketch");
 		sketch = now;
-		book.sketch = now;
-		book.hidden = told.hidden;
-		controller.seeHand(told.hand);
-		book.tell();
+		const wasHand = controller.seeHand(told.hand);
+		const another = hidden !== told.hidden;
+		if (another) book.hidden = told.hidden;
+		hidden = told.hidden;
+		drawn.told(now, told.of ?? "", told.acts?.[side.id] ?? 0);
+		// What is another in the sketch itself the book tells of: the word of a line drawn here is no
+		// new picture. Nor is one drawn under a hand that draws, for a line that is not its own.
+		if ((wasHand || told.hand || another) && !controller.handBusy()) book.tell();
 	});
 
 	side.on("assets", () => controller.assetsAgain());
@@ -54,7 +64,31 @@ export function followOver(side: ViewSide, controller: ViewportController): () =
 		clearTimeout(timer);
 		timer = setTimeout(letGo, WAITS);
 	});
-	return controller.subscribe(() => {
+	const over = controller.subscribe(() => {
 		if (held && held.stamp === controller.picksNow()?.stamp) letGo();
 	});
+	return {
+		drawn,
+		stop: () => {
+			over();
+			others();
+			drawing();
+		},
+	};
+}
+
+/** The line under way here, told to the others as it grows. */
+function othersHand(controller: ViewportController, drawn: DrawnHere): () => void {
+	let was: readonly Float32Array[] | null = null;
+	const tell = paced(() => {
+		const { hand } = controller.sketchNow();
+		if ((hand?.runs ?? null) === was) return;
+		was = hand?.runs ?? null;
+		drawn.hand(hand);
+	});
+	const over = controller.onOver(tell);
+	return () => {
+		over();
+		tell.stop();
+	};
 }

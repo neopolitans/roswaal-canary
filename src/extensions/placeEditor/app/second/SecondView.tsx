@@ -1,6 +1,8 @@
 /**
  * A second view: the place another window works on, live, from a camera of
  * its own. It has the scene, the ball and what frames it, and changes nothing.
+ * One that is allowed to has Sketch as well: what is drawn is sent to the
+ * editor, which does it (`drawnHere.ts`).
  * See `src/app/secondView/messages.ts`.
  */
 
@@ -19,6 +21,8 @@ import { AtHand } from "../shapes/AtHand.jsx";
 import { ViewBall } from "../ViewBall.jsx";
 import { RenderPanel, useViewport } from "../Viewport.jsx";
 import { ViewportController } from "../viewport/controller.js";
+import { DrawRoom, Ways } from "./DrawRoom.jsx";
+import type { DrawnHere } from "./drawnHere.js";
 import { seeEditor } from "./editorSeen.js";
 import { CameraMark } from "./otherTools.jsx";
 import { followOver } from "./overSeen.js";
@@ -52,7 +56,16 @@ export function SecondView({ side }: { side: ViewSide }) {
 	}, [file, controller]);
 	const [scene, setScene] = useOwnSettings();
 	const holder = useRef<HTMLDivElement>(null);
-	const { error } = useViewport(controller);
+	const { error, sketching } = useViewport(controller);
+	/** It may draw: for as long as the editor is away as well, which has it all as it is back. */
+	const [draws, setDraws] = useState(false);
+	const may = link.editor?.draws === true;
+	if (link.is === "with" && draws !== may) setDraws(may);
+	controller.drawsHere = draws;
+	useEffect(() => {
+		if (!draws) sketching?.close();
+	}, [draws, sketching]);
+	const [drawn, setDrawn] = useState<DrawnHere | null>(null);
 
 	const { gizmoColours, gizmoCustom, gizmoEdges } = scene;
 	const gizmos = useMemo(
@@ -74,7 +87,9 @@ export function SecondView({ side }: { side: ViewSide }) {
 	}, [controller]);
 	useEffect(() => {
 		followPlace(side, controller, { problem: setProblem, drawn: setFile });
-		const over = [followOver(side, controller), seeEditor(side, controller)];
+		const own = followOver(side, controller);
+		setDrawn(own.drawn);
+		const over = [own.stop, seeEditor(side, controller)];
 		// Told nothing while nobody sees it, and all it missed as somebody does.
 		const seen = () => (document.hidden ? side.rest() : side.start());
 		const away = () => side.rest();
@@ -95,16 +110,17 @@ export function SecondView({ side }: { side: ViewSide }) {
 
 	const full = useFull();
 	const [bare, setBare] = useState(false);
-	const rests = useResting(full || bare);
+	const rests = useResting((full || bare) && !sketching);
 	useEffect(() => {
 		const key = (e: KeyboardEvent) => {
-			if (e.repeat || !asks(e, SCULPT.bare)) return;
+			// While one sketches it is Sketch's own.
+			if (e.repeat || controller.getState().sketching || !asks(e, SCULPT.bare)) return;
 			if (!(e.target as Element | null)?.closest?.("input, textarea, select"))
 				setBare((was) => !was);
 		};
 		addEventListener("keydown", key);
 		return () => removeEventListener("keydown", key);
-	}, []);
+	}, [controller]);
 	const shown = problem ?? error;
 	return (
 		<div className={cx("viewport sv", rests && "sv--rests")}>
@@ -125,7 +141,8 @@ export function SecondView({ side }: { side: ViewSide }) {
 					{cameraName(number.current)}
 				</p>
 			)}
-			<Said alone={link.is === "alone"} drawn={seen} />
+			{draws && !rests && <Ways controller={controller} ready={seen} />}
+			<Said alone={link.is === "alone"} drawn={seen} draws={draws ? drawn : null} />
 			<Chrome controller={controller} full={full} bare={bare} onBare={() => setBare(!bare)}>
 				<RenderPanel
 					controller={controller}
@@ -141,8 +158,32 @@ export function SecondView({ side }: { side: ViewSide }) {
 }
 
 /** What there is to say, in one line at the top: once that it only looks, and for as long as it is so that the editor is gone. */
-function Said({ alone, drawn }: { alone: boolean; drawn: boolean }) {
+function Said({
+	alone,
+	drawn,
+	draws,
+}: {
+	alone: boolean;
+	drawn: boolean;
+	/** What is drawn here, where it may be. */
+	draws: DrawnHere | null;
+}) {
 	const [told, setTold] = useState(false);
+	const late = useSyncExternalStore(draws?.subscribe ?? NEVER, () => draws?.lateNow() ?? 0);
+	const [refused, setRefused] = useState<string | null>(null);
+	useEffect(() => {
+		if (!draws) return;
+		let timer: ReturnType<typeof setTimeout>;
+		draws.refused = (why) => {
+			setRefused(`That was not taken: ${why}`);
+			clearTimeout(timer);
+			timer = setTimeout(() => setRefused(null), SAID_FOR);
+		};
+		return () => {
+			clearTimeout(timer);
+			draws.refused = null;
+		};
+	}, [draws]);
 	useEffect(() => {
 		if (!drawn) return;
 		const timer = setTimeout(() => setTold(true), SAID_FOR);
@@ -150,11 +191,13 @@ function Said({ alone, drawn }: { alone: boolean; drawn: boolean }) {
 	}, [drawn]);
 	const words = !drawn
 		? null
-		: alone
-			? "The editor is closed. This is the place as it was."
-			: told
-				? null
-				: "This window only looks. Work in the editor's.";
+		: late > 0
+			? `${late === 1 ? "One change waits" : `${late} changes wait`} for the editor. Draw on: nothing is lost.`
+			: alone
+				? draws
+					? "The editor is away. What you draw waits for it."
+					: "The editor is closed. This is the place as it was."
+				: (refused ?? (told || draws ? null : "This window only looks. Work in the editor's."));
 	// They stay in it while it fades.
 	const last = useRef<string | null>(null);
 	last.current = words ?? last.current;
@@ -164,6 +207,8 @@ function Said({ alone, drawn }: { alone: boolean; drawn: boolean }) {
 		</p>
 	);
 }
+
+const NEVER = () => () => undefined;
 
 /** Whether this window fills the screen, by its button or by the browser's own key. */
 function useFull(): boolean {
@@ -227,7 +272,7 @@ function Chrome({
 	onBare: () => void;
 	children: ReactNode;
 }) {
-	const { speed, render } = useViewport(controller);
+	const { speed, render, sketching } = useViewport(controller);
 	const [drawing, setDrawing] = useState(false);
 	const finger = useMedia("(pointer: coarse)");
 	const { hand } = useRowScreen();
@@ -261,16 +306,20 @@ function Chrome({
 	];
 	return (
 		<>
-			<div className="sv-side">
-				<ViewBall
-					controller={controller}
-					speed={speed}
-					render={render}
-					finger={finger}
-					steers={hand !== "mouse"}
-					tools={tools}
-				/>
-			</div>
+			{sketching ? (
+				<DrawRoom controller={controller} more={tools} />
+			) : (
+				<div className="sv-side">
+					<ViewBall
+						controller={controller}
+						speed={speed}
+						render={render}
+						finger={finger}
+						steers={hand !== "mouse"}
+						tools={tools}
+					/>
+				</div>
+			)}
 			{drawing && <div className="sv-panel">{children}</div>}
 			<AtHand />
 		</>

@@ -36,6 +36,14 @@ export type Wire = Pick<BroadcastChannel, "postMessage" | "close"> & {
 export const openWire = (name = SECOND_VIEW_CHANNEL): Wire | null =>
 	typeof BroadcastChannel === "function" ? (new BroadcastChannel(name) as Wire) : null;
 
+/** Whether an act was done, and why not. */
+export interface Did {
+	ok: boolean;
+	why?: string;
+}
+/** Does what a second view's hand did; null for one that needs no answer. */
+export type Actor = (viewer: Viewer, act: unknown) => Did | null;
+
 /** What one topic is, whole, as it is now; undefined where there is nothing to tell. */
 type Whole = () => unknown;
 
@@ -127,6 +135,7 @@ export class EditorSide {
 
 	private hear(message: SecondViewMessage): void {
 		if (message?.t === "look") return void this.lookedAt(message);
+		if (message?.t === "act") return this.acted(message);
 		if (message?.t !== "away" && message?.t !== "again" && message?.t !== "seen") return;
 		const viewer = this.viewers.get(message.view);
 		if (!viewer) return;
@@ -140,6 +149,27 @@ export class EditorSide {
 		// In place, and those who draw it are told: it is as often as its camera moves.
 		viewer.eye = message.eye;
 		for (const heard of this.moved) heard();
+	}
+
+	private actor: Actor | null = null;
+	/** Does what second views' hands do, until the function answered; with none, their acts wait there. */
+	onAct(actor: Actor): () => void {
+		this.actor = actor;
+		return () => {
+			if (this.actor === actor) this.actor = null;
+		};
+	}
+	private acted({ view, editor, n, act }: Extract<FromView, { t: "act" }>): void {
+		const viewer = this.viewers.get(view);
+		if (!viewer || editor !== this.id || !this.actor) return;
+		viewer.heard = this.now();
+		let did: Did | null;
+		try {
+			did = this.actor(viewer, act);
+		} catch {
+			did = { ok: false, why: "The editor could not do that." };
+		}
+		if (did && Number.isSafeInteger(n)) this.send({ t: "done", editor: this.id, view, n, ...did });
 	}
 
 	private async lookedAt({
@@ -179,7 +209,16 @@ export class EditorSide {
 			this.timer ??= setInterval(() => this.sweep(), GONE_AFTER / 3);
 		} else known.heard = this.now();
 		const { number } = this.viewers.get(view) as Viewer;
-		this.send({ t: "here", editor: this.id, view, root: this.root, number });
+		const told =
+			known && Object.fromEntries([...this.topics.keys()].map((t) => [t, this.told.get(t) ?? 0]));
+		this.send({
+			t: "here",
+			editor: this.id,
+			view,
+			root: this.root,
+			number,
+			...(told ? { told } : {}),
+		});
 		if (known) return;
 		this.tellAll(view);
 		this.changed();

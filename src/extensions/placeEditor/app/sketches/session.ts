@@ -17,6 +17,7 @@ import { Built, type BuiltBlock } from "../../../../core/sketches/built.js";
 import { layerAt, withLayer, withLinesOf } from "../../../../core/sketches/layers.js";
 import { JOINT } from "../../../../core/sketches/line.js";
 import {
+	ownGroup,
 	type PlaceView,
 	type Plane,
 	Planes,
@@ -462,6 +463,10 @@ export class SketchSession {
 		this.tell();
 	}
 
+	/** A line is in hand. */
+	get isDrawing(): boolean {
+		return this.stroke !== null;
+	}
 	/** Shown again to a view made anew. */
 	again(): void {
 		this.show();
@@ -860,11 +865,11 @@ export class SketchSession {
 					);
 			let most = 0;
 			for (const l of page.layers)
-				for (const { lies } of l.lines) most = Math.max(most, lies?.group ?? 0);
+				for (const line of l.lines) most = Math.max(most, ownGroup(line));
 			loose = { lines, most };
 			this.loose.set(page.layers, loose);
 		}
-		const { lines = NONE, most = 0 } = loose ?? {};
+		const { lines = NONE, most } = loose ?? {};
 		this.planes.look(this.airView.view, lines, this.lastAir() ?? undefined, most);
 		return true;
 	}

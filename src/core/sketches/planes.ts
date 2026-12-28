@@ -373,6 +373,24 @@ interface Known {
 	closed?: { p: Vec; n: Vec; is: boolean };
 }
 
+/**
+ * The numbers that lines drawn here share are of a range of this window's own:
+ * the editor's under a million, a second hand's on another device above it, so
+ * that two notes begun at once are never one.
+ */
+const GROUPS = { here: 1e6, span: 1e5, spans: 9000 };
+let groupsFrom = 0;
+export function ownGroups(): void {
+	groupsFrom = GROUPS.here + Math.floor(Math.random() * GROUPS.spans) * GROUPS.span;
+}
+/** The number a line shares with others, where it was given here; else the one under the first of these. */
+export function ownGroup({ lies }: SketchLine): number {
+	const group = lies?.group ?? 0;
+	const isOwn =
+		groupsFrom > 0 ? group >= groupsFrom && group < groupsFrom + GROUPS.span : group < GROUPS.here;
+	return isOwn ? group : groupsFrom;
+}
+
 export class Planes {
 	/** The one drawn on, for the next line; null before there is one. */
 	plane: Plane | null = null;
@@ -393,7 +411,7 @@ export class Planes {
 		view: PlaceView,
 		lines: readonly SketchLine[],
 		last = lines[lines.length - 1],
-		most = 0,
+		most = groupsFrom,
 	): void {
 		this.last = last;
 		this.most = most;
@@ -412,10 +430,10 @@ export class Planes {
 			this.plane = null;
 	}
 	/** The highest number that any lines of the page share: of those not drawn on, too. */
-	private most = 0;
+	private most = groupsFrom;
 	/** A number for lines that belong with none there are. */
 	private get newGroup(): number {
-		return this.lines.reduce((m, { lies }) => Math.max(m, lies?.group ?? 0), this.most) + 1;
+		return this.lines.reduce((m, line) => Math.max(m, ownGroup(line)), this.most) + 1;
 	}
 	/**
 	 * What `lines` are is gone on with, from the camera it was drawn from: the

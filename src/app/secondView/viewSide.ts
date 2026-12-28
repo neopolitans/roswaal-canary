@@ -23,6 +23,8 @@ export interface Editor {
 	root: string;
 	/** Which of its cameras this view is; none from an editor that does not say. */
 	number?: number;
+	/** What is drawn here is done there. */
+	draws?: boolean;
 }
 
 export interface LinkState {
@@ -50,7 +52,7 @@ export class ViewSide {
 		open: () => Wire | null = openWire,
 		private readonly now: () => number = () => Date.now(),
 		/** The camera it is, kept while its tab is open. */
-		private readonly as?: string,
+		readonly as?: string,
 	) {
 		this.wire = open();
 		if (this.wire) this.wire.onmessage = ({ data }) => this.hear(data as SecondViewMessage);
@@ -86,6 +88,18 @@ export class ViewSide {
 			this.send({ t: "seen", view: this.id, editor: editor.id, eye });
 	}
 
+	private acts = 0;
+	/** What the hand here did, for the editor to do: answers its number, or null with nobody there. */
+	act(act: unknown): number | null {
+		const { is, editor } = this.state;
+		if (is !== "with" || !editor || this.resting) return null;
+		const n = ++this.acts;
+		this.send({ t: "act", view: this.id, editor: editor.id, n, act });
+		return n;
+	}
+	/** Hears whether an act was done. */
+	onDone: ((n: number, ok: boolean, why?: string) => void) | null = null;
+
 	/** What was heard of `topic` does not fit what there is: all of it is asked for, once. */
 	again(topic: Topic): void {
 		const { editor } = this.state;
@@ -114,6 +128,16 @@ export class ViewSide {
 		this.timer = setTimeout(this.look, found ? LOOK_EVERY : LOOK_SOON);
 	};
 
+	/** What was lost on the way is asked for: `told`, how far the editor is with each topic. */
+	private caughtUp(told: Partial<Record<Topic, number>> = {}): void {
+		for (const topic of this.topics.keys()) {
+			const n = told[topic];
+			if (n === undefined || (this.heard.get(topic) ?? -1) >= n) continue;
+			this.missing.delete(topic);
+			this.again(topic);
+		}
+	}
+
 	private lost(): void {
 		this.set({ is: "alone", editor: null });
 	}
@@ -128,7 +152,13 @@ export class ViewSide {
 
 	private hear(message: SecondViewMessage): void {
 		// What other second views say names the editor too, and is no word of its.
-		if (message?.t !== "here" && message?.t !== "told" && message?.t !== "closed") return;
+		if (
+			message?.t !== "here" &&
+			message?.t !== "told" &&
+			message?.t !== "closed" &&
+			message?.t !== "done"
+		)
+			return;
 		const from: FromEditor = message;
 		const { editor, is } = this.state;
 		if (from.t === "here") {
@@ -137,14 +167,20 @@ export class ViewSide {
 			if (is === "with" && editor && editor.id !== from.editor) return;
 			this.last = this.now();
 			const { number } = from;
+			const may = from.draws === true;
 			if (is === "with" && editor?.root === from.root) {
-				if (editor.number !== number) this.set({ is, editor: { ...editor, number } });
+				if (editor.number !== number || !!editor.draws !== may)
+					this.set({ is, editor: { ...editor, number, draws: may } });
+				this.caughtUp(from.told);
 				return;
 			}
 			this.root = from.root;
 			this.heard.clear();
 			this.missing.clear();
-			this.set({ is: "with", editor: { id: from.editor, root: from.root, number } });
+			this.set({
+				is: "with",
+				editor: { id: from.editor, root: from.root, number, ...(may ? { draws: true } : {}) },
+			});
 			return;
 		}
 		if (is !== "with" || from.editor !== editor?.id || this.resting) return;
@@ -152,6 +188,10 @@ export class ViewSide {
 		if (from.t === "closed") {
 			this.lost();
 			this.look();
+			return;
+		}
+		if (from.t === "done") {
+			if (from.view === this.id) this.onDone?.(from.n, from.ok, from.why);
 			return;
 		}
 		if (from.t !== "told" || (from.view !== undefined && from.view !== this.id)) return;

@@ -8,6 +8,11 @@ export const EXAMPLE_PICTURES: Record<string, string[]> = {
 		at(new URL("./examples/quiet-shrine-oil.jpg", import.meta.url)),
 		at(new URL("./examples/quiet-shrine-rain.jpg", import.meta.url)),
 	],
+	"aemoria-low": [
+		at(new URL("./examples/aemoria-low.jpg", import.meta.url)),
+		at(new URL("./examples/aemoria-low-hands.jpg", import.meta.url)),
+		at(new URL("./examples/aemoria-low-sea.jpg", import.meta.url)),
+	],
 	aemoria: [
 		at(new URL("./examples/aemoria.jpg", import.meta.url)),
 		at(new URL("./examples/aemoria-hands.jpg", import.meta.url)),

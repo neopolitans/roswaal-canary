@@ -46,7 +46,7 @@ const links = (doc: RbxDocument): string[] =>
 		),
 	);
 
-describe.each(["aemoria", "cliffside-haven-sketches"])("the place of %s", (dir) => {
+describe.each(["aemoria", "aemoria-low", "cliffside-haven-sketches"])("the place of %s", (dir) => {
 	let doc: RbxDocument;
 	beforeAll(() => {
 		doc = readRbx(read(`${dir}/place.rbxl`));
@@ -69,22 +69,40 @@ describe.each(["aemoria", "cliffside-haven-sketches"])("the place of %s", (dir) 
 	);
 });
 
-describe("Aemoria", () => {
+describe.each([
+	["aemoria", 205_683, "Ultra detail"],
+	["aemoria-low", 31_563, "Low detail"],
+])("%s", (dir, count, detail) => {
 	it(
-		"is whole, with the front page's views, and asks for strong hardware",
+		"is whole, with the front page's views",
 		() => {
-			const doc = readRbx(read("aemoria/place.rbxl"));
+			const doc = readRbx(read(`${dir}/place.rbxl`));
 			const parts = [...walk([at(doc, "Aemoria")])].filter((one) => /Part$/.test(one.className));
-			expect(parts).toHaveLength(205_683);
+			expect(parts).toHaveLength(count);
 			expect(at(doc, "Views").children.map((one) => one.className)).toEqual(
 				Array.from({ length: 10 }, () => "Camera"),
 			);
-			const demo = DEMO_PROJECTS.find((one) => one.dir === "aemoria");
-			expect(demo?.detail).toBe("Ultra detail");
-			expect(demo?.demanding).toBeTruthy();
+			// The bed, which shows through glass and before the water is there, is the sea's colour: Sand is the seventh.
+			const colours = at(doc, "Terrain").props.get("MaterialColors")?.value as Uint8Array;
+			expect([...colours.subarray(18, 21)]).toEqual([62, 122, 138]);
+			expect(DEMO_PROJECTS.find((one) => one.dir === dir)?.detail).toBe(detail);
 		},
 		LONG,
 	);
+});
+
+describe("the two Aemorias in the list", () => {
+	const order = DEMO_PROJECTS.map((one) => one.dir);
+	const full = DEMO_PROJECTS.find((one) => one.dir === "aemoria");
+
+	it("has the light one first, beside Quiet Shrine", () => {
+		expect(order.slice(0, 3)).toEqual(["quiet-shrine", "aemoria-low", "aemoria"]);
+	});
+
+	it("warns on the full one alone, whose sheet names the lighter", () => {
+		expect(DEMO_PROJECTS.find((one) => one.dir === "aemoria-low")?.demanding).toBeUndefined();
+		expect(full?.demanding).toContain("lighter Aemoria");
+	});
 });
 
 describe("Cliffside Haven Sketches", () => {

@@ -294,7 +294,7 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"Sketches and Sculptures in DataModel",
-						"Off by default. On, what you drew in Sketch and made in Sculpt is listed under the place, with an eye to hide each. Double-click a note to go to where you drew it.",
+						"On by default: what you drew in Sketch and made in Sculpt is listed under the place, with an eye to hide each. Double-click a note to go to where you drew it.",
 					],
 					[
 						"DataModel row height",

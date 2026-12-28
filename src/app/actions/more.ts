@@ -40,6 +40,12 @@ export const APP = actions("any", {
 		words: ["another window", "two cameras", "second monitor", "split", "look", "tab"],
 		keys: [],
 	},
+	shareView: {
+		name: "Share View",
+		icon: "external",
+		words: ["camera", "tablet", "phone", "another device", "network", "QR code", "cast"],
+		keys: [],
+	},
 	refresh: { name: "Refresh", icon: "refresh", words: ["reload", "read again"], keys: [] },
 	newGraph: { name: "New Graph", icon: "newFile", words: ["script", "create"], keys: [] },
 	newMap: { name: "New Node Map", icon: "map", words: ["New map", "rojo", "create"], keys: [] },

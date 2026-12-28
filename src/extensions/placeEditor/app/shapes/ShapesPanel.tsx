@@ -16,7 +16,7 @@ import { fittedRange, gradientCss } from "../../../../app/sequenceMath.js";
 import { REST_TIMES } from "../../../../core/flow/tidy/rest.js";
 import type { ColorKeypoint, NumberKeypoint } from "../../../../core/rbx/dom.js";
 import { deafNote, penDeaf } from "./pen.js";
-import { SettingRow } from "./SettingRow.jsx";
+import { SettingGroup, SettingRow, TickRow } from "./SettingRow.jsx";
 import type { ShapesSession, ShapesState } from "./session.js";
 import {
 	colourKeys,
@@ -204,46 +204,59 @@ export function PenSettings({
 	/** What else a hand is asked, in the same way. */
 	children?: ReactNode;
 }) {
-	const { pen, fingersDraw } = state;
-	const tick = (label: string, on: boolean, set: (on: boolean) => void) => (
-		<label className="shapes-tick">
-			<input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />
-			<span>{label}</span>
-		</label>
-	);
-	const seen = state.penSeen;
+	const { pen, fingersDraw, penSeen: seen } = state;
 	return (
-		<div role="group" aria-label="Pen">
-			{seen && tick(press, pen.press, (on) => session.setPen({ press: on }))}
-			{seen && pen.press && penDeaf.yes && <p>{deafNote()}</p>}
-			{seen && pen.press && (
-				<SettingRow
-					label="Soft to firm"
-					min={-1}
-					max={1}
-					step={0.05}
-					limits={[-1, 1]}
-					unit=""
-					value={pen.soft}
-					words={pen.soft < -0.05 ? "Soft" : pen.soft > 0.05 ? "Firm" : "Even"}
-					onChange={(soft) => session.setPen({ soft })}
-					onEnd={() => undefined}
-				/>
+		<div className="shapes-panel shapes-panel--groups" role="group" aria-label="Pen">
+			{seen && (
+				<SettingGroup name="Pressure">
+					<TickRow label={press} on={pen.press} set={(press) => session.setPen({ press })} />
+					{pen.press && penDeaf.yes && <p>{deafNote()}</p>}
+					{pen.press && (
+						<SettingRow
+							label="Soft to firm"
+							min={-1}
+							max={1}
+							step={0.05}
+							limits={[-1, 1]}
+							unit=""
+							value={pen.soft}
+							words={pen.soft < -0.05 ? "Soft" : pen.soft > 0.05 ? "Firm" : "Even"}
+							onChange={(soft) => session.setPen({ soft })}
+							onEnd={() => undefined}
+						/>
+					)}
+				</SettingGroup>
 			)}
-			{seen && tick(tilt, pen.tilt, (on) => session.setPen({ tilt: on }))}
-			{seen && tick("Fingers draw too", fingersDraw, (on) => session.setPen({}, on))}
-			<div className="shapes-number">
-				<span className="shapes-name">Before drawing</span>
-				<StepSlider<BeforeShown>
-					label="Before drawing"
-					stops={BEFORES}
-					value={pen.before}
-					onChange={(before) => session.setPen({ before })}
+			{seen && (
+				<SettingGroup name="Tilt">
+					<TickRow label={tilt} on={pen.tilt} set={(tilt) => session.setPen({ tilt })} />
+				</SettingGroup>
+			)}
+			<SettingGroup name="Before Drawing">
+				<div className="shapes-number">
+					<span className="shapes-name">Show</span>
+					<StepSlider<BeforeShown>
+						label="Shown before drawing"
+						stops={BEFORES}
+						value={pen.before}
+						onChange={(before) => session.setPen({ before })}
+					/>
+				</div>
+			</SettingGroup>
+			<SettingGroup name="Clean Shapes">
+				<TickRow
+					label="Keep still to clean a shape"
+					on={pen.hold}
+					set={(hold) => session.setPen({ hold })}
 				/>
-			</div>
-			{tick("Keep still to make a shape clean", pen.hold, (hold) => session.setPen({ hold }))}
-			{pen.hold && <StillFor wait={pen.wait} onWait={(wait) => session.setPen({ wait })} />}
+				{pen.hold && <StillFor wait={pen.wait} onWait={(wait) => session.setPen({ wait })} />}
+			</SettingGroup>
 			{children}
+			{seen && (
+				<SettingGroup name="Fingers">
+					<TickRow label="Fingers draw too" on={fingersDraw} set={(on) => session.setPen({}, on)} />
+				</SettingGroup>
+			)}
 		</div>
 	);
 }

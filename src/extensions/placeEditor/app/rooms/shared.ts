@@ -2,7 +2,19 @@
 
 import { keyFor } from "../../../../app/actions/keys.js";
 import { SCULPT } from "../../../../app/actions/sculpt.js";
+import { askHand } from "../shapes/handAsks.js";
+import type { ViewportController } from "../viewport/controller.js";
 import type { Tool } from "./Tool.jsx";
+
+/** Opens the ring for a hand with no key and no pen's button to do it by, and says that there is one. */
+export const RING: Tool = {
+	id: "ring",
+	icon: "tileRing",
+	label: "Tool Ring",
+	title: "Every tool, at the hand. A tap of the pen's button opens it there",
+	keys: keyFor(SCULPT.ring),
+	run: () => askHand({ what: "ring" }),
+};
 
 /** Undo and Redo, of all that was done in the place. */
 export const modeSteps = ({
@@ -57,3 +69,22 @@ export const bareTool = (session: { setBare: (on: boolean) => void }, keys: stri
 	keys,
 	run: () => session.setBare(true),
 });
+
+/** What can be done with what is sketched where the ring is opened. */
+export const sketchedTools =
+	(controller: Pick<ViewportController, "sketchedHere" | "goToSketch">) =>
+	(x: number, y: number): Tool[] => {
+		const here = controller.sketchedHere(x, y);
+		return here
+			? [
+					{
+						id: "there",
+						icon: "sketch",
+						label: "Go to Sketch View",
+						short: "Go to View",
+						title: "To where you drew it, to go on with it",
+						run: () => controller.goToSketch(here.id),
+					},
+				]
+			: [];
+	};

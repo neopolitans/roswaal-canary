@@ -28,7 +28,7 @@ export const SHEETS: Record<Exclude<SketchOpen, "colour" | null>, string> = {
 export function Papers({ session, state }: { session: SketchSession; state: SketchState }) {
 	const papers = state.pages.filter(({ paper }) => paper);
 	return (
-		<div className="sketch-papers">
+		<div className="shapes-panel sketch-papers">
 			<div className="sketch-ways" role="group" aria-label="New paper">
 				{PAPER_WAYS.map(([way, label]) => (
 					<button key={way} type="button" className="tb" onClick={() => session.addPaper(way)}>

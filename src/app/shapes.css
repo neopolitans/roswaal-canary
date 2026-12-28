@@ -932,6 +932,52 @@
 	text-align: center;
 }
 
+/* The small panels: groups with a name, and in each one column of names and one of values. */
+.shapes-panel--groups {
+	gap: 14px;
+	--shapes-row: max(28px, var(--menu-row, 28px));
+}
+
+.shapes-group {
+	display: grid;
+	gap: 2px;
+	min-width: 0;
+}
+
+.shapes-group > h3 {
+	margin: 0 0 2px;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 18px;
+	color: var(--fg-muted);
+}
+
+.shapes-panel--groups > .shapes-group + .shapes-group {
+	padding-top: 10px;
+	border-top: 1px solid var(--border);
+}
+
+.shapes-panel--groups .shapes-number {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 132px);
+	gap: 8px;
+	min-height: calc(var(--shapes-row) + 4px);
+}
+
+.shapes-panel--groups .shapes-number > :is(.num-field, .vp-num-typed),
+.shapes-panel--groups .shapes-number > .number-slider > .num-field {
+	width: 100%;
+	height: 28px;
+}
+
+.shapes-panel--groups .shapes-number > .num-field.step-slider {
+	height: 32px;
+}
+
+.shapes-tick--row {
+	justify-content: space-between;
+}
+
 /* A finger's: 44 points to press, and 16 pixels to type in, or Safari zooms the page. */
 .shapes-mode--finger .shapes-panel {
 	--shapes-row: 44px;
@@ -1002,6 +1048,10 @@
 	overflow: auto;
 }
 
+.sketch-ways {
+	flex-wrap: wrap;
+}
+
 .sketch-ways,
 .sketch-paper {
 	display: flex;
@@ -1018,7 +1068,7 @@
 .sketch-paper > :is(.sketch-name, input) {
 	flex: 1;
 	min-width: 0;
-	min-height: 40px;
+	min-height: var(--menu-row, 32px);
 	padding: 0 6px;
 	overflow: hidden;
 	font: inherit;
@@ -1385,6 +1435,32 @@
 	overflow-wrap: anywhere;
 	transform: translate(-50%, -50%);
 	pointer-events: none;
+}
+
+.tool-ring-part.off .tool-ring-said {
+	opacity: 0.45;
+}
+
+/* Read from as far as one sits from a large screen. */
+@media (min-width: 1000px) and (min-height: 700px) {
+	.tool-ring-said {
+		font-size: 15px;
+		font-weight: 600;
+	}
+}
+
+/* What the colour and the size are set to. */
+.tool-ring-face {
+	display: grid;
+	place-items: center;
+	height: 30px;
+	font-size: 1.25em;
+}
+
+.tool-ring-face > .vp-side-paint {
+	width: 52px;
+	height: 30px;
+	border-radius: 8px;
 }
 
 .tool-ring-off {

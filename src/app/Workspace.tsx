@@ -210,6 +210,9 @@ const NO_CONTROLS: WorkspaceControlsValue = {
 
 const WorkspaceControls = createContext<WorkspaceControlsValue>(NO_CONTROLS);
 
+/** Whether there are panels at all: a second view is the scene alone. */
+export const useHasPanels = (): boolean => useContext(WorkspaceControls) !== NO_CONTROLS;
+
 /** The dock buttons' view of the workspace. */
 export function useWorkspaceControls(): WorkspaceControlsValue {
 	return useContext(WorkspaceControls);

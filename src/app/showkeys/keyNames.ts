@@ -42,7 +42,7 @@ export function actName(act: Act, hand: Hand, on?: string): string {
 	const mouse = hand === "mouse";
 	const word = {
 		drag: "Drag",
-		rightDrag: mouse ? "Right-drag" : "Side button",
+		rightDrag: mouse ? "Right-drag" : "Side-button drag",
 		middleDrag: "Middle-drag",
 		click: tap,
 		rightClick: mouse ? "Right-click" : "Side button",

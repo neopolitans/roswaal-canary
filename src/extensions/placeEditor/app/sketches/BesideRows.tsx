@@ -26,11 +26,13 @@ import { GO_TO_SKETCH } from "./Layers.jsx";
 import { type BesideRow, besideRows, goesTo, MORE, type Shape } from "./rows.js";
 import { useStepAside } from "./stepAside.js";
 
+const NEVER = () => () => undefined;
+
 /** What is folded, and how much of a long list is out: as it was left, while the page is open. */
 const kept = { shut: new Set<string>() as ReadonlySet<string>, most: new Map<string, number>() };
 
 export function BesideRows({ controller, at }: { controller: ViewportController; at: BesideAt }) {
-	const { beside, shapesUnseen, tiling, profiling, shaping } = useSyncExternalStore(
+	const { beside, shapesUnseen, tiling, profiling, shaping, sketching } = useSyncExternalStore(
 		controller.subscribe,
 		controller.getState,
 	);
@@ -38,6 +40,10 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 	const sketch = useSyncExternalStore(
 		(heard) => book?.subscribe(heard) ?? (() => undefined),
 		() => book?.sketch ?? EMPTY_SKETCH,
+	);
+	/** While one sketches, the layer that is drawn on: as Layers has it, and picked in either. */
+	const drawnOn = useSyncExternalStore(sketching?.subscribe ?? NEVER, () =>
+		sketching ? sketching.getState().layer : null,
 	);
 	const [shut, setShut] = useState(kept.shut);
 	const [most, setMost] = useState<ReadonlyMap<string, number>>(kept.most);
@@ -74,6 +80,12 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 		if (row.of.kind === "more") return more(row.of.list);
 		at.clear();
 		controller.pickBeside(row.id);
+		if (sketching && row.of.kind === "layer") book?.pickLayer(row.of.layer.id);
+	};
+	const lock = ({ of, name }: BesideRow) => {
+		if (of.kind !== "layer") return;
+		const { id, locked } = of.layer;
+		book?.setLayer(id, { locked: !locked }, false, `${locked ? "Unlock" : "Lock"} ${name}`);
 	};
 	/** Where it was drawn; a sculpture is brought near. */
 	const go = ({ of }: BesideRow) => {
@@ -133,7 +145,9 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 	};
 
 	// What was picked is gone, or came back with Undo by another way.
-	const picked = rows.find(({ id }) => id === beside) ?? null;
+	const isLayer = beside?.startsWith("layer:") && drawnOn !== null;
+	const besideNow = isLayer ? `layer:${drawnOn}` : beside;
+	const picked = rows.find(({ id }) => id === besideNow) ?? null;
 	const now = useRef({ picked, remove, locked, setRenaming, at });
 	now.current = { picked, remove, locked, setRenaming, at };
 	useEffect(() => {
@@ -211,7 +225,8 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 			{rows.map((row) => {
 				const { id, name, of, open, hidden, unseen } = row;
 				const isRoot = of.kind === "root";
-				const isPicked = of.kind === "shape" ? chosen.has(of.index) : beside === id;
+				const isPicked = of.kind === "shape" ? chosen.has(of.index) : besideNow === id;
+				const layer = of.kind === "layer" ? of.layer : null;
 				const plain = isRoot || of.kind === "more";
 				const openMenu = (to: MenuAnchor) => {
 					if (!isPicked) pick(row);
@@ -220,6 +235,7 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 				return (
 					<div
 						key={id}
+						data-beside={isRoot ? id : undefined}
 						role="treeitem"
 						aria-level={row.depth + 1}
 						aria-selected={isPicked}
@@ -228,6 +244,7 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 							"tree-row place-row beside-row",
 							isRoot && "beside-root",
 							isPicked && "selected",
+							layer !== null && layer.id === drawnOn && "beside-now",
 							(hidden || unseen) && "beside-unseen",
 						)}
 						style={depthStyle(row.depth)}
@@ -275,6 +292,15 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 								onClick={(e) => openMenu({ element: e.currentTarget, align: "end" })}
 							/>
 						)}
+						{layer && (layer.locked || isPicked) && (
+							<RowButton
+								name={layer.locked ? "layerLocked" : "layerOpen"}
+								label={`${layer.locked ? "Unlock" : "Lock"} ${name}`}
+								disabled={book?.problem ?? undefined}
+								className="beside-eye"
+								onClick={() => lock(row)}
+							/>
+						)}
 						{hidden !== null && (
 							<RowButton
 								name={hidden ? "eyeOff" : "eye"}
@@ -306,7 +332,7 @@ function RowButton({
 	className,
 	onClick,
 }: {
-	name: "more" | "eye" | "eyeOff";
+	name: "more" | "eye" | "eyeOff" | "layerLocked" | "layerOpen";
 	label: string;
 	/** Why it is not to be pressed. */
 	disabled?: string;

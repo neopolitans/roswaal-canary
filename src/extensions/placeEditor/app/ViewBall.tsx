@@ -285,9 +285,12 @@ export function ViewBall({
 	tools = [],
 	bare = false,
 	steers = true,
+	side = "right",
 	children,
 	...props
 }: CameraProps & {
+	/** At which edge: with the drawing hand, whose side has nothing else that is needed while one draws. */
+	side?: "left" | "right";
 	/** The view is moved and zoomed by buttons too: not where a mouse has the whole view for that. */
 	steers?: boolean;
 	/** The mode's own, pressed all day. */
@@ -321,13 +324,14 @@ export function ViewBall({
 	const others = useOtherTools(controller);
 	// Another button of the mode's is another height.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: it is asked for its place again.
-	useLayoutEffect(roomChanged, [all.length, others.length, bare, steers, children]);
+	useLayoutEffect(roomChanged, [all.length, others.length, bare, steers, side, children]);
 	return (
 		<div
 			className={cx(
 				"vp-view vp-view--ball",
 				finger && "vp-view--finger",
 				bare && "vp-view--bare",
+				side === "left" && "vp-view--left",
 				open && "open",
 				readout && "keep-readout",
 			)}
@@ -345,6 +349,7 @@ export function ViewBall({
 								id: "view.move",
 								icon: "panToolAlt",
 								label: "Move the View",
+								short: "Move",
 								title: `Drag this${ifKeyed(", or Shift and a drag in the view")}`,
 							}}
 						/>

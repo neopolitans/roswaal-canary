@@ -1,7 +1,7 @@
-/** Settings' two for Sculpt and Sketch: the room they are drawn in, and which hand draws. */
+/** Settings' own for Sculpt and Sketch: the room they are drawn in, the names on its tools, and which hand draws. */
 
 import { cx } from "../../../app/cx.js";
-import { ROOMS, useRoom } from "../../../app/drawRoom.js";
+import { ROOMS, useRoom, useToolNames } from "../../../app/drawRoom.js";
 import { useNextLayout } from "../../../app/nextLayout.js";
 import { usePhone } from "../../../app/Popout.jsx";
 import { noteChanged } from "../../../app/settingsChanged.js";
@@ -61,6 +61,22 @@ export function RoomRow() {
 			words={words}
 		>
 			<Ways label={title} ways={ROOMS} now={room} set={noted("room", setRoom)} disabled={phone} />
+		</Row>
+	);
+}
+
+const NAMES = [
+	["on", "On"],
+	["off", "Off"],
+] as const;
+
+export function NamesRow() {
+	const [names, setNames] = useToolNames();
+	if (!useNextLayout()) return null;
+	const { title, help, words } = DRAWING.toolNames;
+	return (
+		<Row label={title} setting="toolNames" help={help} words={words}>
+			<Ways label={title} ways={NAMES} now={names} set={noted("toolNames", setNames)} />
 		</Row>
 	);
 }

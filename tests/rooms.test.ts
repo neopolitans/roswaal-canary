@@ -23,7 +23,14 @@ const tool = (id: string, more: Partial<Tool> = {}): Tool => ({
 	...more,
 });
 const of = (ids: string) => ids.split(" ").map((id) => tool(id));
-const size = (label: string) => ({ label }) as TallSize;
+const size = (label: string) =>
+	({
+		label,
+		value: 4,
+		unit: "pixels",
+		icon: "sizeWidth",
+		range: { least: 1, most: 9 },
+	}) as unknown as TallSize;
 const RING = tool("ring");
 
 const sculpt: ModeParts = {
@@ -31,6 +38,7 @@ const sculpt: ModeParts = {
 	on: [],
 	now: [],
 	lies: of("lies"),
+	panels: of("pen"),
 	sizes: [size("Width"), size("Thickness")],
 	brushes: { tool: tool("brush"), cards: [], liked: false },
 	colours: { tool: tool("colour"), last: [] },
@@ -38,7 +46,7 @@ const sculpt: ModeParts = {
 	done: tool("done"),
 	view: of("grid square"),
 	card: of("alone look bare"),
-	ring: ["draw", "rub", "brush", "colour", "edit", "grid", "loop", "look"],
+	ring: ["draw", "rub", "brush", "colour", "edit", "grid", "size"],
 	near: of("brush rub edit"),
 };
 const editing: ModeParts = {
@@ -55,6 +63,7 @@ const sketch: ModeParts = {
 	on: of("on.note on.air on.paper on.surface"),
 	now: of("rub.part rub.all"),
 	lies: [],
+	panels: of("pen"),
 	sizes: [size("Rubber")],
 	colours: { tool: tool("colour"), last: [] },
 	layers: { tool: tool("layers"), rows: [] },
@@ -62,7 +71,7 @@ const sketch: ModeParts = {
 	done: null,
 	view: of("square"),
 	card: of("hidden look bare"),
-	ring: ["pencil", "rub", "ink", "colour", "highlight", "on.note", "wash", "look"],
+	ring: ["pencil", "rub", "ink", "colour", "highlight", "on.note", "size"],
 	near: of("pencil rub on.note layers"),
 };
 const MODES = { sculpt, editing, sketch };
@@ -76,17 +85,17 @@ describe("the rooms", () => {
 		const all = everyTool(parts).map(({ id }) => id);
 		for (const room of rooms) {
 			const there = reached(room, parts);
-			there.delete("ring");
+			for (const own of ["ring", "size"]) there.delete(own);
 			expect([...there].sort(), room).toEqual([...new Set(all)].sort());
 		}
-		const { shelf, card } = arrangeRails(parts);
+		const { shelf, card } = arrangeRails(parts, RING);
 		const rails = [...parts.tools, ...parts.steps, ...toolsIn(shelf), ...card].map(({ id }) => id);
-		expect([...new Set(rails)].sort(), "rails").toEqual([...new Set(all)].sort());
+		expect([...new Set(rails)].sort(), "rails").toEqual([...new Set([...all, "ring"])].sort());
 	});
 
 	it("have a new tool by its being said once, wherever that is", () => {
 		const fresh = tool("fresh");
-		const places = ["tools", "now", "lies", "view", "on"] as const;
+		const places = ["tools", "now", "lies", "panels", "view", "on"] as const;
 		for (const parts of Object.values(MODES))
 			for (const place of places)
 				for (const room of rooms)
@@ -99,9 +108,9 @@ describe("the rooms", () => {
 	it("show no tool twice, but for what the ring has at the hand", () => {
 		for (const parts of Object.values(MODES))
 			for (const room of rooms) {
-				const { tools, hand, near, shelf, view } = arrange(room, parts, RING);
+				const { tools, beside, near, shelf, view } = arrange(room, parts, RING);
 				const seen = [
-					...toolsIn([...tools.flat(), ...hand.flat(), ...near.flat(), ...shelf]),
+					...toolsIn([...tools.flat(), ...beside.flat(), ...near.flat(), ...shelf]),
 					...view,
 				].map(({ id }) => id);
 				expect(seen, room).toEqual([...new Set(seen)]);
@@ -112,26 +121,34 @@ describe("the rooms", () => {
 		const kinds = (boxes: readonly (readonly { kind: string }[])[]) =>
 			boxes.map((box) => box.map(({ kind }) => kind).join(" "));
 		const desk = arrange("desk", sculpt, RING);
-		expect(kinds(desk.tools)).toEqual(["tools", "sizes", "tools"]);
-		expect(kinds(desk.hand)).toEqual(["brushes colours tools tools"]);
-		expect(desk.shelf).toEqual([]);
+		// All of drawing at one side: the hand that draws lies over the other.
+		expect(kinds(desk.tools)).toEqual(["tools", "colours", "sizes", "brushes", "tools", "tools"]);
+		expect([desk.beside, desk.near, desk.shelf]).toEqual([[], [], []]);
+		expect(kinds(arrange("desk", editing, RING).beside)).toEqual(["tools"]);
 		const scene = arrange("scene", sculpt, RING);
-		expect([scene.tools, scene.hand, scene.near]).toEqual([[], [], []]);
+		expect([scene.tools, scene.beside, scene.near]).toEqual([[], [], []]);
 		const table = arrange("table", sculpt, RING);
 		expect(table.near.flat().flatMap((block) => toolsIn([block]).map(({ id }) => id))).toEqual([
 			..."brush rub edit colour".split(" "),
 		]);
 		expect(kinds(table.tools)).toEqual(["sizes", "tools tools"]);
-		// A note is a tool to a hand, and stands with those that draw.
-		const [first] = arrange("desk", sketch, RING).tools;
-		expect(toolsIn(first).at(-1)?.id).toBe("on.note");
+		// What is drawn on is one group, and says what it is.
+		const on = arrange("desk", sketch, RING).tools.flat();
+		expect(on.find((one) => one.kind === "tools" && one.title === "Draw On")).toMatchObject({
+			tools: sketch.on,
+		});
 	});
 
-	it("have the ring's eight where they are in every room, but for the last where there are more", () => {
-		const eight = (room: Room) => arrange(room, sculpt, RING).ring[0].map(({ id }) => id);
-		expect(eight("desk")).toEqual(sculpt.ring);
-		expect(eight("scene")).toEqual(sculpt.ring);
-		expect(eight("table")).toEqual(sculpt.ring.slice(0, 7));
+	it("have the same ring in each, what the hand wants most in the first and every tool in all of it", () => {
+		for (const parts of Object.values(MODES))
+			for (const room of rooms) {
+				const { ring } = arrange(room, parts, RING);
+				const ids = ring.flat().map(({ id }) => id);
+				expect(ring[0].length, room).toBeLessThanOrEqual(7);
+				expect(ids).toEqual([...new Set(ids)]);
+				expect(new Set(ids)).toEqual(new Set([...everyTool(parts).map(({ id }) => id), "size"]));
+			}
+		expect(arrange("desk", sketch, RING).ring[0].map(({ id }) => id)).toEqual(sketch.ring);
 	});
 
 	it("have rings of eight, each opening the next from its last part", () => {

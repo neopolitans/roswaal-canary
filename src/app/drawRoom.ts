@@ -65,6 +65,9 @@ const useKept = kept<Room | "">("roswaal.shapes.room", ["desk", "scene", "table"
 	}
 });
 
+/** Whether each tool has its name under its glyph, where there is the height for it. */
+export const useToolNames = kept<"on" | "off">("roswaal.shapes.names", ["on", "off"], () => "on");
+
 /** The room for a screen: the one chosen, or Desk with a mouse or a pen and Table with fingers. A phone has room for Table alone. */
 export const roomFor = (
 	chosen: Room | "",

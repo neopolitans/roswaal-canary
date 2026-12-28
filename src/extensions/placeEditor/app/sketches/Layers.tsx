@@ -8,7 +8,7 @@ import { useState } from "react";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { type SketchThing, thingsOf } from "../../../../core/sketches/things.js";
-import { SettingRow } from "../shapes/SettingRow.jsx";
+import { SettingGroup, SettingRow } from "../shapes/SettingRow.jsx";
 import type { SketchSession, SketchState } from "./session.js";
 import { ThingPicture } from "./ThingPicture.jsx";
 import { FADES } from "./tools.js";
@@ -41,7 +41,7 @@ function Things({
 				<li key={thing.id}>
 					<button
 						type="button"
-						className="sketch-thing"
+						className={cx("sketch-thing", thing.hidden && "beside-unseen")}
 						title={`${GO_TO_SKETCH.label}: ${GO_TO_SKETCH.title.toLowerCase()}`}
 						aria-label={`${thing.name}. ${GO_TO_SKETCH.label}`}
 						onClick={() => onGo(thing.id)}
@@ -93,68 +93,46 @@ export function Layers({ session, state }: { session: SketchSession; state: Sket
 		</button>
 	);
 	return (
-		<div className="sketch-papers">
-			<SettingRow
-				label="Fade the scene"
-				min={0}
-				max={FADES}
-				step={0.05}
-				limits={[0, FADES]}
-				unit="%"
-				value={state.fade}
-				onChange={(fade) => session.setFade(fade)}
-				onEnd={() => session.settle()}
-			/>
-			{layers.length === 0 && <p>Draw a line, and its layer is here.</p>}
-			{[...layers].reverse().map(({ id, name, hidden, locked }) => [
-				<div key={id} className={cx("sketch-paper", id === state.layer && "on")}>
-					{button(hidden ? "eyeOff" : "eye", hidden ? `Show ${name}` : `Hide ${name}`, () =>
-						book.setLayer(id, { hidden: !hidden }),
-					)}
-					{id === state.layer ? (
-						<input
-							key={name}
-							aria-label="Name"
-							defaultValue={name}
-							onBlur={(e) => {
-								const next = e.target.value.trim().slice(0, 100);
-								if (next && next !== name) book.setLayer(id, { name: next });
-							}}
-							onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-						/>
-					) : (
-						<button type="button" className="sketch-name" onClick={() => book.pickLayer(id)}>
-							{name}
-						</button>
-					)}
-					{button(
-						locked ? "layerLocked" : "layerOpen",
-						locked ? `Unlock ${name}` : `Lock ${name}`,
-						() => book.setLayer(id, { locked: !locked }),
-						false,
-						locked,
-					)}
-				</div>,
-				<Things
-					key={`${id}-things`}
-					layer={name}
-					things={things.filter((one) => one.layer.id === id)}
-					onGo={(thing) => session.goToSketch(thing)}
-				/>,
-			])}
-			{picked && (
-				<>
-					<SettingRow
-						label="Strength"
-						min={0.05}
-						max={1}
-						step={0.05}
-						limits={[0.05, 1]}
-						unit="%"
-						value={picked.strong}
-						onChange={(strong) => book.setLayer(picked.id, { strong }, true)}
-						onEnd={() => book.commit()}
-					/>
+		<div className="shapes-panel shapes-panel--groups">
+			<SettingGroup name={page?.paper ? page.name : "Layers"}>
+				{layers.length === 0 && <p>Draw a line, and its layer is here.</p>}
+				{[...layers].reverse().map(({ id, name, hidden, locked }) => [
+					<div key={id} className={cx("sketch-paper", id === state.layer && "on")}>
+						{button(hidden ? "eyeOff" : "eye", hidden ? `Show ${name}` : `Hide ${name}`, () =>
+							book.setLayer(id, { hidden: !hidden }),
+						)}
+						{id === state.layer ? (
+							<input
+								key={name}
+								aria-label="Name"
+								defaultValue={name}
+								onBlur={(e) => {
+									const next = e.target.value.trim().slice(0, 100);
+									if (next && next !== name) book.setLayer(id, { name: next });
+								}}
+								onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+							/>
+						) : (
+							<button type="button" className="sketch-name" onClick={() => book.pickLayer(id)}>
+								{name}
+							</button>
+						)}
+						{button(
+							locked ? "layerLocked" : "layerOpen",
+							locked ? `Unlock ${name}` : `Lock ${name}`,
+							() => book.setLayer(id, { locked: !locked }),
+							false,
+							locked,
+						)}
+					</div>,
+					<Things
+						key={`${id}-things`}
+						layer={name}
+						things={things.filter((one) => one.layer.id === id)}
+						onGo={(thing) => session.goToSketch(thing)}
+					/>,
+				])}
+				{picked && (
 					<div className="sketch-ways" role="group" aria-label={picked.name}>
 						<button type="button" className="tb" onClick={() => book.addLayer(picked.id)}>
 							Add
@@ -184,8 +162,34 @@ export function Layers({ session, state }: { session: SketchSession; state: Sket
 							{layers.length > 1 ? "Delete" : "Clear"}
 						</button>
 					</div>
-				</>
-			)}
+				)}
+			</SettingGroup>
+			<SettingGroup name="How It Looks">
+				{picked && (
+					<SettingRow
+						label="Strength"
+						min={0.05}
+						max={1}
+						step={0.05}
+						limits={[0.05, 1]}
+						unit="%"
+						value={picked.strong}
+						onChange={(strong) => book.setLayer(picked.id, { strong }, true)}
+						onEnd={() => book.commit()}
+					/>
+				)}
+				<SettingRow
+					label="Fade the scene"
+					min={0}
+					max={FADES}
+					step={0.05}
+					limits={[0, FADES]}
+					unit="%"
+					value={state.fade}
+					onChange={(fade) => session.setFade(fade)}
+					onEnd={() => session.settle()}
+				/>
+			</SettingGroup>
 		</div>
 	);
 }

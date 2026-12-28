@@ -37,9 +37,12 @@ const STAYS = 12;
 /** A slider of a column: as long as it gets, long enough to be drawn at with a hand, and the least. */
 const LONG = 170;
 const LONG_ENOUGH = 100;
+const LOW = 80;
 const SHORT = 56;
-/** How many times what is in hand may give way: rooms.css, `data-fit`. */
-const HAND_FITS = 5;
+/** How a column is drawn, the roomiest first: rooms.css, `data-fit`. */
+const FITS = 5;
+/** So wide a view, a shelf has its tools' names. */
+const NAMED = 1560;
 /** What the touch sticks have of the foot. */
 const STICKS = 204;
 
@@ -78,10 +81,6 @@ const GOES = [
 	".vp-flat > .vp-chip",
 	".vp-isolate-row > *",
 ].join(", ");
-
-/** Whether something of a column is out of its box's sight. */
-const isCut = (column: HTMLElement): boolean =>
-	[...column.querySelectorAll(".vp-box")].some((box) => box.scrollHeight > box.clientHeight + 1);
 
 const px = (value: number) => `${Math.round(value)}px`;
 
@@ -191,6 +190,8 @@ class Placing {
 			free = Math.max(0, w - left - right);
 			if (pass > 0 && free === was) break;
 			dock.style.setProperty("--vp-free", px(free));
+			// The shelf has a name under each tool where there is the width for them all.
+			dock.toggleAttribute("data-names", free >= NAMED);
 			for (const room of bar ? ROOMS : []) {
 				dock.dataset.room = room;
 				tiles = bar?.scrollWidth ?? 0;
@@ -231,27 +232,29 @@ class Placing {
 	}
 
 	/**
-	 * As much of a column as there is room for between `from` and `to`: first
-	 * its sliders give way, or what is beside what is in hand; then its tools
-	 * stand two by two. Answers how tall it is then.
+	 * As much of a column as there is room for: first its sliders give way, then
+	 * the names under its tools, and last its boxes stand side by side
+	 * (rooms.css, `data-fit`). Answers how tall it is then.
 	 */
 	private fitted(el: HTMLElement, room: number): number {
 		const inside = el.firstElementChild as HTMLElement;
-		const tall = () => inside.offsetHeight;
 		const long = (px: number) => el.style.setProperty("--long", `${Math.round(px)}px`);
-		const sliders = el.querySelectorAll(".vp-tall").length;
+		// Two sliders beside each other give way together.
+		const tops = new Set(
+			[...el.querySelectorAll<HTMLElement>(".vp-tall")].map((one) => one.offsetTop),
+		);
 		el.style.setProperty("--most", `${Math.max(0, Math.floor(room))}px`);
-		for (let fit = 0; fit <= (el.dataset.col === "tools" ? 1 : HAND_FITS); fit++) {
+		for (let fit = 0; fit < FITS; fit++) {
 			el.dataset.fit = `${fit}`;
 			long(LONG);
-			const over = tall() - room;
+			const over = inside.offsetHeight - room;
 			if (over <= 0) break;
-			if (sliders === 0) continue;
-			const left = LONG - Math.ceil(over / sliders);
+			if (tops.size === 0) continue;
+			const left = LONG - Math.ceil(over / tops.size);
 			long(Math.max(SHORT, left));
-			if (left >= (fit === 0 ? LONG_ENOUGH : SHORT)) break;
+			if (left >= (fit < 2 ? LONG_ENOUGH : fit < 3 ? LOW : SHORT)) break;
 		}
-		return Math.min(tall(), room);
+		return Math.min(inside.offsetHeight, room);
 	}
 
 	/** The ball, the columns at the sides, a mode's cards beside them, and what hangs at the top. */
@@ -262,25 +265,24 @@ class Placing {
 		// The ball first, as nothing takes its place: at the edge, or beside a panel there.
 		const [ball] = this.all(".vp-view");
 		const [w, h] = [ball?.offsetWidth ?? 0, ball?.offsetHeight ?? 0];
-		const right = clear("right", w, h, this.cards);
-		const round: Box = { x: size.w - right - w, y: top, w, h };
+		const by: Side = ball?.classList.contains("vp-view--left") ? "left" : "right";
+		const off = clear(by, w, h, this.cards);
+		const round: Box = { x: by === "left" ? off : size.w - off - w, y: top, w, h };
 		const bars: Box[] = [];
 		const sticks = this.all(".vp-touch").some((el) => el.offsetHeight > 0);
 		for (const el of this.all(".vp-col")) {
 			const side: Side = el.classList.contains("vp-col--left") ? "left" : "right";
-			// Under the ball where that is at its edge, and there is enough under it for most of it.
-			const under = side === "right" && el.dataset.col === "hand" ? h + GAP : 0;
 			const to = size.h - (sticks ? STICKS : GAP);
-			let tall = this.fitted(el, to - top - under);
-			// Cut short under the ball, it goes beside it, where it has the whole height.
-			if (under > 0 && isCut(el)) tall = this.fitted(el, to - top);
+			const tall = this.fitted(el, to - top);
 			const wish = el.dataset.middle === undefined ? top : (size.h - tall) / 2;
 			const how = { side, w: el.offsetWidth, h: tall, from: top, to, wish };
 			bars.push(this.stand(el, how, [...foot, round, ...bars]));
 		}
 		const open = this.all(".mode-panel.shapes-drawer").map((el) => {
 			// As tall as it may ever be: another tab of it is no other place.
-			const h = Math.max(120, (foot[0]?.y ?? size.h) - top - GAP);
+			// Clear of the bar, and of the touch sticks.
+			const under = Math.min(foot[0]?.y ?? size.h, sticks ? size.h - STICKS + GAP : size.h);
+			const h = Math.max(120, under - top - GAP);
 			this.set(el, { "--panel-most": px(h) });
 			const side: Side = el.classList.contains("mode-panel--left") ? "left" : "right";
 			const how = { side, w: el.offsetWidth, h, from: top, to: top + h, wish: top };
@@ -291,14 +293,15 @@ class Placing {
 		const flat = clear("right", 200, 44, [...this.cards, ...open, ...bars, round]);
 		this.set(this.view, {
 			"--clear-left": px(left),
-			"--clear-right": px(right),
+			"--ball-off": px(off),
+			"--clear-right": px(by === "right" ? off : clear("right", 44, 44, [...this.cards, ...bars])),
 			"--flat-right": px(flat),
 		});
 		// What is isolated has its bar there, between a panel and the ball.
 		const [alone] = this.all(".vp-isolate");
 		const row = alone?.querySelector(".vp-isolate-row");
 		if (!alone || !row) return;
-		const beyond = right + w + GAP;
+		const beyond = off + w + GAP;
 		const free = Math.max(0, size.w - left - beyond);
 		const shift = barShift(Math.min(rowWidth(row), free), size.w, left, beyond);
 		this.set(alone, { "--top-free": px(free), "--top-shift": px(shift) });
@@ -334,7 +337,7 @@ class Watching {
 	stop(): void {
 		this.deaf();
 		this.sizes?.disconnect();
-		for (const name of ["--clear-left", "--clear-right", "--card-off"])
+		for (const name of ["--clear-left", "--clear-right", "--ball-off", "--flat-right"])
 			this.view.style.removeProperty(name);
 	}
 }

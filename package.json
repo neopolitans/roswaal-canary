@@ -42,7 +42,8 @@
     "build:pages": "tsx scripts/build-pages.mjs",
     "build:social": "tsx scripts/build-social.mjs",
     "audit:graphs": "tsx scripts/audit-graphs.mts",
-    "gate:dof": "tsx scripts/dofgate.mjs"
+    "gate:dof": "tsx scripts/dofgate.mjs",
+    "gate:rooms": "node scripts/roomsgate.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

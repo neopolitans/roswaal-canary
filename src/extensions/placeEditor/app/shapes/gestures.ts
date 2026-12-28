@@ -59,7 +59,7 @@ export interface Gesture<Key extends string = ShapeKey, Tool extends string = Sc
 	/** Each does it by itself: they are not pressed together. */
 	each?: boolean;
 	/** And what is done with it, where a key alone does nothing. */
-	beside?: "drag" | "tap" | "pen button" | "let go" | "scroll";
+	beside?: "drag" | "tap" | "pen button" | "pen tap" | "let go" | "scroll";
 	/** What it does, in a word or two. */
 	does: string;
 	/** The one it is of; none, all of them. */
@@ -84,12 +84,25 @@ export const own = <K extends string, T extends string>(
 	...more,
 });
 
+/** The way to every tool there is, which nobody finds by looking: said before all else. */
+export const EVERY_TOOL = (action: Action): Gesture<"ring", never>[] => [
+	{
+		...own<"ring", never>(action, "ring"),
+		get keys() {
+			return capsOf(keysOf(action)[0]);
+		},
+		rest: true,
+	},
+	{ keys: [], beside: "pen tap", does: "Every Tool", rest: true },
+];
+
 /**
  * The number keys and P are the place's own, for the same tools; and no
  * letter here is one that flies the camera or turns a part there. What has no
  * `key` is another's to hear: the camera's, and the view's as in the place.
  */
 export const GESTURES: readonly Gesture[] = [
+	...EVERY_TOOL(SCULPT.ring),
 	own(SCULPT.pick, "pick"),
 	own(SCULPT.move, "move"),
 	own(SCULPT.turn, "turn"),
@@ -98,7 +111,6 @@ export const GESTURES: readonly Gesture[] = [
 	own(SCULPT.draw, "draw"),
 	own(SCULPT.rub, "rub"),
 	own(SCULPT.look, "look"),
-	own(SCULPT.ring, "ring"),
 	own(SCULPT.width, "width", { tool: "draw" }),
 	own(SCULPT.thick, "thick", { tool: "draw" }),
 	own(SCULPT.brush, "brush"),
@@ -205,9 +217,9 @@ const HELD: Record<string, "cmd" | Mod> = { Ctrl: "cmd", Shift: "shift", Alt: "a
 const TYPED: Record<string, string> = { Del: "Delete", Esc: "Escape", Space: " " };
 /** What says how the tool in hand is used, before what is there with every one. */
 const FIRST: Record<SculptTool, readonly ShapeKey[]> = {
-	draw: ["undo", "brush", "loop", "move"],
-	edit: ["pick", "move", "turn", "size", "delete", "undo", "draw"],
-	rub: ["undo", "draw"],
+	draw: ["ring", "undo", "brush", "loop", "move"],
+	edit: ["ring", "pick", "move", "turn", "size", "delete", "undo", "draw"],
+	rub: ["ring", "undo", "draw"],
 };
 
 /**
@@ -296,6 +308,7 @@ export function shownOf<K extends string, T extends string>(
 		scroll: ask.hand === "touch" ? null : "scroll",
 		"let go": ask.hand === "touch" ? null : "letGo",
 		"pen button": ask.hand === "touch" ? null : "rightDrag",
+		"pen tap": ask.hand === "touch" ? null : "rightClick",
 	};
 	const out: Shown[] = [];
 	for (const { keys, each, beside, does, tool: of, key, rest } of table) {

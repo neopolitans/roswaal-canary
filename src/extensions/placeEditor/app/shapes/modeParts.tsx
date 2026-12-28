@@ -162,7 +162,7 @@ export function ModePanel<T extends string>({
 	tabs?: readonly (readonly [T, string])[];
 	tab?: T;
 	onTab?: (tab: T) => void;
-	/** Which side it is at; else that of the hand that draws. */
+	/** Which side it is at; else that of the hand that rests. */
 	at?: Hand;
 	/** It goes as a line is begun, unless it is pinned. */
 	pin?: { on: boolean; set: (on: boolean) => void };
@@ -173,7 +173,9 @@ export function ModePanel<T extends string>({
 }) {
 	const { phone, rails } = useModeForm();
 	const [hand] = useHand();
-	const left = (at ?? hand) === "left";
+	// Not under the hand that draws: one draws on while it is open.
+	const rests: Hand = hand === "left" ? "right" : "left";
+	const left = (at ?? (rails ? hand : rests)) === "left";
 	// biome-ignore lint/correctness/useExhaustiveDependencies: as wide as it is, it leaves the bars more or less room
 	useLayoutEffect(() => {
 		// On a phone it has the sticks' room, and what stood there comes back as it shuts.

@@ -19,6 +19,10 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 			load: () => import("./settings/DrawingTools.jsx").then((m) => ({ default: m.RoomRow })),
 		},
 		{
+			ids: ["toolNames"],
+			load: () => import("./settings/DrawingTools.jsx").then((m) => ({ default: m.NamesRow })),
+		},
+		{
 			ids: ["drawingHand"],
 			load: () => import("./settings/DrawingTools.jsx").then((m) => ({ default: m.HandRow })),
 		},

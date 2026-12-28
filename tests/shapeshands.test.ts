@@ -45,6 +45,7 @@ const host: HandsHost = {
 		if (menu) log.push(`menu ${x},${y}`);
 		return menu;
 	},
+	button: (x, y) => log.push(`button ${x},${y}`),
 	hover: (at) => log.push(at ? `hover ${at.x},${at.y}` : "hover off"),
 	penSeen: () => log.push("pen seen"),
 	capture: () => undefined,
@@ -394,7 +395,7 @@ describe("a pen", () => {
 		did();
 		move(9, "pen", 1, 0, { buttons: 2 });
 		move(9, "pen", 11, 0, { buttons: 2 });
-		expect(did()).toEqual(["hover off", "turn 0,0", "turn 10,0"]);
+		expect(did()).toEqual(["hover off", "turn 10,0"]);
 		move(9, "pen", 12, 0, { buttons: 0 });
 		expect(did()).toEqual(["hover 12,0"]);
 	});
@@ -579,20 +580,53 @@ describe("the menu of what is there", () => {
 		up(1, "touch");
 		expect(did()).toEqual(["begin", "release pointerup false", "tap 0,0"]);
 	});
-	it("is a pen's with its button, let go where it was; held still without, it writes", () => {
+	it("is not for a pen held still: it writes", () => {
 		menu = true;
-		down(1, "pen", 5, 5, { button: 2, buttons: 2 });
-		up(1, "pen", 5, 5);
-		expect(did()).toContain("menu 5,5");
-		down(1, "pen", 5, 5, { button: 2, buttons: 2 });
-		move(1, "pen", 60, 5, { buttons: 2 });
-		up(1, "pen", 60, 5);
-		expect(did().filter((what) => what.startsWith("menu"))).toEqual([]);
 		down(1, "pen", 5, 5);
 		now += 900;
 		up(1, "pen", 5, 5);
 		const last = did();
 		expect(last).toContain("release pointerup false");
 		expect(last.some((what) => what.startsWith("menu"))).toBe(false);
+	});
+});
+
+describe("the button of a pen or a mouse, tapped", () => {
+	const buttons = () => did().filter((what) => what.startsWith("button"));
+	const held = { button: 2, buttons: 2 };
+
+	it.each(["pen", "mouse"])("is what opens the ring, let go soon and where it was: %s", (kind) => {
+		down(1, kind, 5, 5, held);
+		move(1, kind, 7, 5, { buttons: 2 });
+		now += 200;
+		up(1, kind, 7, 5);
+		expect(buttons()).toEqual(["button 7,5"]);
+	});
+	it.each(["pen", "mouse"])("turns the view when it is dragged, or held for long: %s", (kind) => {
+		down(1, kind, 5, 5, held);
+		move(1, kind, 60, 5, { buttons: 2 });
+		up(1, kind, 60, 5);
+		down(1, kind, 5, 5, held);
+		now += 900;
+		up(1, kind, 5, 5);
+		expect(buttons()).toEqual([]);
+	});
+	it("does so with the pen held over the view as well", () => {
+		move(9, "pen", 5, 5, { buttons: 0 });
+		move(9, "pen", 5, 5, { buttons: 2 });
+		now += 120;
+		move(9, "pen", 7, 6, { buttons: 2 });
+		move(9, "pen", 7, 6, { buttons: 0 });
+		const log = did();
+		expect(log).toContain("button 5,5");
+		expect(log.some((what) => what.startsWith("turn"))).toBe(false);
+	});
+	it("is neither a pen that writes nor Space", () => {
+		down(1, "pen", 5, 5);
+		up(1, "pen", 5, 5);
+		hands.holdSpace(true);
+		down(1, "pen", 5, 5);
+		up(1, "pen", 5, 5);
+		expect(buttons()).toEqual([]);
 	});
 });

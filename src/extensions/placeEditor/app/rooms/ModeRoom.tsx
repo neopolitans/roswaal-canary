@@ -9,34 +9,24 @@ import type { Room } from "../../../../app/drawRoom.js";
 import { useComes } from "../../../../app/motionHooks.jsx";
 import { roomChanged, roomLater } from "../../../../app/room.js";
 import { HandTools } from "../shapes/HandTools.jsx";
-import { askHand } from "../shapes/handAsks.js";
 import { type Hand, useHand, useModeForm } from "../shapes/modeForm.js";
 import { ViewBall } from "../ViewBall.jsx";
 import type { ViewportController, ViewportState } from "../viewport/controller.js";
 import { Shelf, Standing } from "./Blocks.jsx";
 import { Dock } from "./Dock.jsx";
 import { arrange, type Block } from "./parts.js";
+import { RING, sketchedTools } from "./shared.js";
 import type { Tool } from "./Tool.jsx";
 import type { Mode } from "./WithMode.jsx";
-
-const RING: Tool = {
-	id: "ring",
-	icon: "tileRing",
-	label: "Tool Ring",
-	title: "Every other tool, at the hand",
-	run: () => askHand({ what: "ring" }),
-};
 
 /** Boxes from the top down at one side. Where, and how much of it there is room for, is barRoom.ts's. */
 function Column({
 	at,
-	of,
 	middle,
 	label,
 	boxes,
 }: {
 	at: Hand;
-	of: "tools" | "hand";
 	/** Half way down the view, and not from its top. */
 	middle?: boolean;
 	label: string;
@@ -48,7 +38,7 @@ function Column({
 	useLayoutEffect(() => roomLater, []);
 	useComes(inside, `col-${at}`, { from: at });
 	return (
-		<div className={cx("vp-col", `vp-col--${at}`)} data-col={of} data-middle={middle || undefined}>
+		<div className={cx("vp-col", `vp-col--${at}`)} data-middle={middle || undefined}>
 			<div
 				ref={inside}
 				className="vp-col-in"
@@ -93,7 +83,7 @@ export function ModeRoom({
 }) {
 	const [hand] = useHand();
 	const { finger } = useModeForm();
-	const { tools, hand: held, near, shelf, view, ring } = arrange(room, parts, RING);
+	const { tools, beside, near, shelf, view, ring } = arrange(room, parts, RING);
 	const rests: Hand = hand === "right" ? "left" : "right";
 	const first: readonly (readonly Block[])[] = modes ? [[{ kind: "tools", tools: modes }]] : [];
 	if (bare) return children;
@@ -105,14 +95,13 @@ export function ModeRoom({
 					<Column
 						key={`tools-${rests}-${room}`}
 						at={rests}
-						of="tools"
 						middle={room === "table"}
 						label="Tools"
 						boxes={[...first, ...tools]}
 					/>
 				)}
-				{held.length > 0 && (
-					<Column key={`hand-${hand}`} at={hand} of="hand" label="What is in hand" boxes={held} />
+				{beside.length > 0 && (
+					<Column key={`beside-${rests}`} at={rests} label="The tool in hand" boxes={beside} />
 				)}
 				<ViewBall
 					controller={controller}
@@ -120,6 +109,7 @@ export function ModeRoom({
 					render={state.render}
 					finger={finger}
 					bare={room === "table"}
+					side={room === "desk" ? hand : "right"}
 					tools={view}
 					card={[...parts.card, ...more]}
 				>
@@ -140,7 +130,7 @@ export function ModeRoom({
 				</Dock>
 			</div>
 			{menus}
-			<HandTools rings={ring} sizes={parts.sizes} />
+			<HandTools rings={ring} sizes={parts.sizes} there={sketchedTools(controller)} />
 		</>
 	);
 }

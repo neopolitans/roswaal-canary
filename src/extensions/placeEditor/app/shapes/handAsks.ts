@@ -4,8 +4,12 @@
  */
 
 export type HandAsk =
-	/** `held`: by a pointer that is still down, from where it is. */
-	{ what: "ring"; held?: { id: number; x: number; y: number } } | { what: "size" | "second" };
+	/** `held`: by a pointer that is still down, from where it is. `at`: there, and not where the hand was last. */
+	| { what: "ring"; held?: { id: number; x: number; y: number }; at?: { x: number; y: number } }
+	| { what: "size" | "second" };
+
+/** A tap of the pen's button, or a click of the mouse's right one, in a mode that draws. */
+export const ringAtHand = (x: number, y: number): void => askHand({ what: "ring", at: { x, y } });
 
 const listeners = new Set<(ask: HandAsk) => void>();
 export function askHand(ask: HandAsk): void {

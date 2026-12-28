@@ -17,9 +17,12 @@ import { useSaidAtHand, useSessionSaid } from "../shapes/AtHand.jsx";
 import { useDrawnBox } from "../shapes/drawnBox.js";
 import { useModeForm } from "../shapes/modeForm.js";
 import { Bare, Choice, FlatChip, ModePanel, RowChip } from "../shapes/modeParts.jsx";
+import { useRingTold } from "../shapes/ringTold.js";
 import { RUBBERS } from "../shapes/rubHand.js";
+import { SettingGroup, TickRow } from "../shapes/SettingRow.jsx";
 import { PenSettings } from "../shapes/ShapesPanel.jsx";
 import type { SizeOf } from "../shapes/SizeNumber.jsx";
+import { useDataModelTool } from "./besideTool.js";
 import { sketchKeyFor } from "./gestures.js";
 import { Layers } from "./Layers.jsx";
 import { Papers, PencilColour, SHEETS, TOOLS } from "./SketchParts.jsx";
@@ -140,6 +143,7 @@ export function SketchTold({ session }: Of) {
 	const { tool, pencil, rubber, on, square, hidden, looking, placing, problem, pages } = state;
 	const { open, edit } = state;
 	useSessionSaid(state.said);
+	useRingTold();
 	useSaidAtHand(tool, (now) =>
 		now === "rub"
 			? rubber.whole
@@ -205,6 +209,7 @@ export function useSketchParts({ session }: Of) {
 	const state = useSession(session);
 	const { tool, pencil, rubber, on, square, flat, open, hidden, looking, edit } = state;
 	const last = useDyes(session, pencil);
+	const dataModel = useDataModelTool("sketches");
 	/** What was drawn with last, to be taken up again after the rubber. */
 	const drew = useRef<SketchTool>("pencil");
 	if (draws(tool)) drew.current = tool;
@@ -282,6 +287,18 @@ export function useSketchParts({ session }: Of) {
 						]
 					: [],
 		lies: [],
+		panels: [
+			{
+				id: "pen",
+				icon: "sketchInk",
+				label: "Pen",
+				title: "What of the pen is used",
+				more: true,
+				on: open === "pen",
+				run: () => shut("pen"),
+			},
+			...dataModel,
+		],
 		sizes: sizesOf(session, state).map((size) => ({
 			...size,
 			icon: size.percent ? "sizeStrong" : "sizeWidth",
@@ -291,6 +308,7 @@ export function useSketchParts({ session }: Of) {
 				id: "colour",
 				icon: "palette",
 				face: <i className="vp-side-paint" style={{ background: pencil.colour }} />,
+				tells: true,
 				label: "Colour",
 				title: "What it draws in",
 				keys: sketchKeyFor("colour"),
@@ -331,7 +349,7 @@ export function useSketchParts({ session }: Of) {
 				title: square ? "Back to where you were" : "Look square at what you draw on",
 				keys: sketchKeyFor("square"),
 				on: square,
-				disabled: !isFlat,
+				why: isFlat ? null : "In 3D on a plane, or on a paper: what faces you is square already",
 				run: () => session.lookSquare(),
 			},
 		],
@@ -349,7 +367,7 @@ export function useSketchParts({ session }: Of) {
 			bareTool(session, sketchKeyFor("bare")),
 		],
 		// What Sculpt has too is in the same place there.
-		ring: ["pencil", "rub", "ink", "colour", "highlight", "on.note", "wash", "look"],
+		ring: ["pencil", "rub", "ink", "colour", "highlight", "on.note", "size"],
 		near: [],
 	};
 	const near = [drew.current, "rub", "edit", "on.note", "layers"];
@@ -390,14 +408,13 @@ export function SketchOver({ session }: Of) {
 							press="Press for darker"
 							tilt="Tilt to shade"
 						>
-							<label className="shapes-tick">
-								<input
-									type="checkbox"
-									checked={state.joins}
-									onChange={(e) => session.join(e.target.checked)}
+							<SettingGroup name="Going On">
+								<TickRow
+									label="Join lines that you draw from"
+									on={state.joins}
+									set={(on) => session.join(on)}
 								/>
-								<span>Join lines that you draw from</span>
-							</label>
+							</SettingGroup>
 						</PenSettings>
 					)}
 				</ModePanel>

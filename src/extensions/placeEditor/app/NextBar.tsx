@@ -24,7 +24,7 @@ import { createPortal } from "react-dom";
 import { useOffers } from "../../../app/actions/useOffers.js";
 import { useCaptureOn } from "../../../app/captureOn.js";
 import { cx } from "../../../app/cx.js";
-import { useRoom } from "../../../app/drawRoom.js";
+import { useRoom, useToolNames } from "../../../app/drawRoom.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
 import { requestInsert } from "../../../app/insertObject.js";
 import { Menu } from "../../../app/Menu.jsx";
@@ -34,6 +34,7 @@ import { Moves, useComes } from "../../../app/motionHooks.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
 import { requestTreeAction } from "../../../app/placeActions.js";
 import { onPlaceSteps, stepHere, stepsHere } from "../../../app/placeHistory.js";
+import { roomChanged } from "../../../app/room.js";
 import { useRowScreen } from "../../../app/rowNow.js";
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { touchScreen } from "../touch.js";
@@ -280,6 +281,11 @@ export function NextViewportBar({
 			delete dataset.drawRoom;
 		};
 	}, [controller, away, now, room, coarse]);
+	const [names] = useToolNames();
+	useLayoutEffect(() => {
+		document.documentElement.toggleAttribute("data-tool-names", names === "on");
+		roomChanged();
+	}, [names]);
 	const form = useMemo(() => ({ finger: coarse, phone, rails: false }), [coarse, phone]);
 	const tabs = modesSlot
 		? createPortal(

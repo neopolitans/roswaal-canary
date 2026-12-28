@@ -9,7 +9,7 @@ import { HOLD, VIEW } from "../../../../app/actions/place.js";
 import { SKETCH, type SketchAction } from "../../../../app/actions/sculpt.js";
 import type { KeyPress } from "../../../../app/keys.js";
 import type { Ask, Gesture as Shown } from "../../../../app/showkeys/gestures.js";
-import { type Gesture, keyOf, own, shownOf } from "../shapes/gestures.js";
+import { EVERY_TOOL, type Gesture, keyOf, own, shownOf } from "../shapes/gestures.js";
 
 export type SketchKey =
 	| "pencil"
@@ -49,6 +49,7 @@ const TWICE = "A point more, or one less";
 /** What a drag is of: a line to come, or one there is. */
 export type SketchHand = "draw" | "edit";
 export const SKETCH_GESTURES: readonly Gesture<SketchKey, SketchHand>[] = [
+	...EVERY_TOOL(SKETCH.ring),
 	own(SKETCH.pencil, "pencil"),
 	own(SKETCH.ink, "ink"),
 	own(SKETCH.highlight, "highlight"),
@@ -69,7 +70,6 @@ export const SKETCH_GESTURES: readonly Gesture<SketchKey, SketchHand>[] = [
 	own(SKETCH.square, "square"),
 	own(SKETCH.hidden, "hidden"),
 	own(SKETCH.look, "look"),
-	own(SKETCH.ring, "ring"),
 	own(SKETCH.size, "size"),
 	own(SKETCH.strength, "strength"),
 	own(SKETCH.colour, "colour"),
@@ -133,8 +133,8 @@ export const sketchGestures = (
 			: SKETCH_GESTURES,
 		hand,
 		hand === "edit"
-			? ["undo", "move", "turn", "scale", "delete", "pencil"]
-			: ["undo", "rub", "edit", "note", "on", "flat", "square", "hidden"],
+			? ["ring", "undo", "move", "turn", "scale", "delete", "pencil"]
+			: ["ring", "undo", "rub", "edit", "note", "on", "flat", "square", "hidden"],
 		ask,
 		marked,
 	);

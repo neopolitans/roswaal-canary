@@ -88,6 +88,7 @@ import { feltRound, hitsAlong, isParted, startsOn, stepAt } from "./feel.js";
 import { floorGround, stood } from "./floor.js";
 import { followable, type Lit, SketchFollow } from "./followSketch.js";
 import { GridHand, type GridState, type Pose } from "./gridHand.js";
+import { ringAtHand } from "./handAsks.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "./hands.js";
 import type { Held } from "./held.js";
 import { HOVER_CLEAR, HOVER_MOST, HoverBrush } from "./hoverBrush.js";
@@ -526,6 +527,7 @@ export class ShapesSession {
 			release: (e, moved) => this.release(e, moved),
 			beside: (on) => this.evened(on),
 			drop: () => this.drop(),
+			button: (x, y) => ringAtHand(x, y),
 			tap: (x, y, more) => this.tap(x, y, more),
 			hover: (at) => this.hover(at),
 			fingers: (count) => {

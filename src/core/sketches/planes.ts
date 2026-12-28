@@ -93,6 +93,8 @@ export interface Plane {
 	skin?: boolean;
 	/** It is the land's own slope there, or the water's surface. */
 	is?: Land;
+	/** It is no more than how what the line began on leans: the rest of it goes past that. */
+	leans?: boolean;
 	/** Chosen by hand, the ways there are to choose from, and which of them it is. */
 	ways?: readonly Vec[];
 	way?: number;
@@ -254,6 +256,7 @@ const SAID = {
 	level: 0.014,
 	facing: 0.008,
 	other: 0.002,
+	leans: 0.02,
 };
 
 /** Small enough on the page to be a letter: so many pixels, or this share of how high the view is; a stroke that goes up and down may be a word, so many times as long. */
@@ -348,6 +351,10 @@ const OVER = { before: 0.985, share: 0.6, rounds: [30, 60, 90, 120], ways: 16, t
 const RUN = { least: 44, of: 0.3, share: 0.72, studs: 0.6, off: 0.05, apart: 6, aside: 4 };
 /** A line along a railing goes over so many of its bars and gaps, so far on the page, in pixels; and so much of that is so near one upright flat, studs and a share of how far off it is, with the rest behind. That is looked for through so many of its places furthest to either side. */
 const RAILING = { bars: 2, gaps: 2, px: 60, most: 0.6, off: 0.35, share: 0.012, tries: 5 };
+/** Looked straight along one of the world's ways, within about two degrees. */
+const STRAIGHT = 0.9994;
+/** A line goes past what it began on where less than this share of it is on the flat of that, and it is so large on the page, in pixels. */
+const PAST = { share: 0.5, px: 110 };
 /** So much of a line has to have a place on its flat. */
 const MOST_OF = 0.9;
 
@@ -1185,6 +1192,24 @@ export class Planes {
 		return ways.map((n) => this.at(p, n)).sort((a, b) => this.faces(b.n, p) - this.faces(a.n, p));
 	}
 
+	/** The world's way that one looks straight along; null for none. */
+	private get axisSeen(): Vec | null {
+		const { back } = this.view;
+		const k = [0, 1, 2].find((i) => Math.abs(back[i]) > STRAIGHT);
+		return k === undefined ? null : ([0, 1, 2].map((i) => (i === k ? 1 : 0)) as Vec);
+	}
+	/** Whether a line only begins on the face at `start`, and goes on far past it. */
+	private goesPast({ p, n }: Touch, raw: readonly PagePoint[]): boolean {
+		const [left, top, right, foot] = boxOf(raw);
+		if (!n || Math.hypot(right - left, foot - top) < PAST.px) return false;
+		const on = raw.filter((q) => {
+			const h = this.hit(q);
+			const off = h && Math.abs(dot(sub(h.p, p), n));
+			return h && off !== null && dot(h.n, n) > 0.9 && off < Math.max(1, apart(h.p, p) * 0.06);
+		});
+		return on.length < raw.length * PAST.share;
+	}
+
 	/** The flat of a line begun on what is seen under the hand, which is through that place whatever comes after. */
 	private upon(start: Touch, raw: readonly PagePoint[], way: Way): Plane {
 		const { p, n } = start;
@@ -1197,8 +1222,12 @@ export class Planes {
 		const [along] = this.alongside(start, raw);
 		if (along) return { ...along, held: true };
 		const out = n ?? this.view.back;
+		const past = Math.abs(out[1]) < 0.999 && this.goesPast(start, raw);
+		// Seen straight from above or from a side, it is drawn as on a plan: a slope it began on says nothing of the rest.
+		const axis = past ? this.axisSeen : null;
+		if (axis) return this.at(p, axis, { held: true });
 		const own = out[1] > 0.9 && !way.straight ? this.before(p) : this.at(p, out);
-		const plane = { ...this.through(own, p, way, true), held: true };
+		const plane = { ...this.through(own, p, way, true), held: true, leans: past };
 		if (out[1] < 0.9) return plane;
 		// Begun on the ground and drawn on below that, on the page: it stands where it is lowest.
 		return this.isGround(start, raw) ? this.over(plane, raw) : plane;
@@ -1665,13 +1694,19 @@ export class Planes {
 	/**
 	 * The flats a closed line may be meant for, the one it lies on first, each
 	 * with what speaks against it as a clean shape's score has it: small, for
-	 * how regular the shape is there is to say. Only that one where it was
+	 * how regular the shape is there is to say. `lies`: it is a ring that goes
+	 * most of the way round something. Only that one where it was
 	 * chosen, or is a wall that is there.
 	 */
-	flatsFor({ raw, laid }: AirLine): { plane: Plane; said: number }[] {
+	flatsFor({ raw, laid }: AirLine, lies = false): { plane: Plane; said: number }[] {
 		if (!laid) return [];
+		// What is all but round something lies there before it stands.
+		const [upright, level_] = lies ? [SAID.level, SAID.upright] : [SAID.upright, SAID.level];
 		const own = laid.plane;
-		if (own.chosen || own.wall || own.is === "water" || laid.from) return [{ plane: own, said: 0 }];
+		const axis = this.axisSeen;
+		// The land is no wall that one draws on, where it leans away from the way one looks straight along.
+		const isWall = own.wall && !(axis && this.isLand(raw));
+		if (own.chosen || isWall || own.is === "water" || laid.from) return [{ plane: own, said: 0 }];
 		const { start } = laid;
 		// Along a rail, say: the flats that all of that is on come first, where it is a shape on one of
 		// them. Drawn square to the eye instead it is that, and what it was begun on it goes through.
@@ -1688,10 +1723,17 @@ export class Planes {
 			this.hit(raw[raw.length >> 1])?.p ??
 			own.o;
 		const free = !start || this.isGround(start, raw);
+		const slope = own.leans || (own.is === "land" && !isLevel(own.n));
+		const leans = slope || (axis !== null && !start?.line && Math.abs(dot(own.n, axis)) < 0.999);
+		// It stands by no more than a guess: in the air, or begun on the water or a floor.
+		const onFloor = start?.built === "on" && !!start.n && isLevel(start.n);
+		const isGuess = lies && !laid.same && !isLevel(own.n) && (start ? onFloor : !own.held);
+		const isGround = isLevel(own.n) && !laid.same && !along.length;
+		const ownSaid = isGuess ? upright : isGround ? (lies ? 0 : SAID.ground) : 0;
 		const out: { plane: Plane; said: number }[] = own.skin
 			? []
 			: [
-					{ plane: own, said: isLevel(own.n) && !laid.same && !along.length ? SAID.ground : 0 },
+					{ plane: own, said: leans ? SAID.leans : axis ? 0 : ownSaid },
 					...along.slice(1).map((plane) => ({ plane, said: SAID.other })),
 				];
 		const add = (o: Vec, n: Vec, said: number, stands = true) => {
@@ -1706,12 +1748,17 @@ export class Planes {
 				return;
 			out.push({ plane, said: said + (laid.same ? SAID.other : 0) });
 		};
+		// Looked at straight, what is round to the eye is round on the flat square to that, and on no other.
+		if (axis && !along.length) {
+			add(through, axis, 0, !isLevel(axis));
+			return out;
+		}
 		const to = level(back);
 		if (to) {
 			const axis = nearAxis(to);
-			add(through, axis, SAID.upright);
-			add(through, to, SAID.upright);
-			add(through, cross(axis, UP), SAID.across);
+			add(through, axis, upright);
+			add(through, to, upright);
+			add(through, cross(axis, UP), Math.max(upright, SAID.across));
 		}
 		const hits = raw.map((q) => this.hit(q));
 		const flat =
@@ -1720,9 +1767,14 @@ export class Planes {
 				(h) => h && h.n[1] > 0.9 && Math.abs(h.p[1] - ground[1]) < 0.3 && h.far < dist * BEHIND,
 			);
 		if (flat && ground) add([ground[0], ground[1] + 0.02, ground[2]], UP, SAID.ground, false);
-		else add(through, UP, SAID.level, false);
+		else add(through, UP, level_, false);
 		add(through, back, SAID.facing);
 		return out;
+	}
+
+	/** Whether all but little of `raw` is seen on the land. */
+	private isLand(raw: readonly PagePoint[]): boolean {
+		return raw.filter((q) => this.hit(q)?.is === "land").length > raw.length * 0.8;
 	}
 
 	/** It is to lie on `plane`, of those `flatsFor` gave: where each of its points is there. */

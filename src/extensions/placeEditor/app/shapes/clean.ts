@@ -26,6 +26,7 @@ import { type Meant, tidyShape } from "../../../../core/flow/tidy/find.js";
 import type { Spot } from "../../../../core/flow/tidy/plane.js";
 import {
 	type AlongClean,
+	arcAlong,
 	type CleanEllipse,
 	type CleanShape,
 	cleanName,
@@ -632,7 +633,11 @@ function roundSeen(
 	if (own?.kind === "ellipse") {
 		const steep = Math.abs(dot(unit(sub(flat.at(own.c), eye)), flat.n));
 		const [wide, high] = [Math.max(own.rx, own.ry), Math.min(own.rx, own.ry)];
-		if (wide / high < 1.15 + (1 - steep)) return circle(own.c, Math.sqrt(wide * high), own.turn);
+		const r = Math.sqrt(wide * high);
+		if (wide / high < 1.15 + (1 - steep))
+			return own.sweep === undefined
+				? circle(own.c, r, own.turn)
+				: { name: "Arc", shape: arcAlong(own.c, r, points), score: 0 };
 	}
 	const seen = tidyShape(places.map(({ x, y }): Spot => [x, y])).best;
 	if (seen?.name !== "Circle" || seen.shape.kind !== "ellipse") return best;

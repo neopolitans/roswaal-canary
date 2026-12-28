@@ -55,7 +55,12 @@ export interface CleanArc {
 	from: number;
 	sweep: number;
 }
-/** Two half widths, how far it is turned, where the hand began on it and which way round it went. */
+/**
+ * Two half widths, how far it is turned, where the hand began on it and which
+ * way round it went. `sweep`: it is open, and goes only so far round from
+ * there, the way its sign says; as `from`, in the angles of the circle it would
+ * be if it were as wide as it is high.
+ */
 export interface CleanEllipse {
 	kind: "ellipse";
 	c: Spot;
@@ -64,6 +69,7 @@ export interface CleanEllipse {
 	rot: number;
 	from: number;
 	turn: 1 | -1;
+	sweep?: number;
 }
 export type CleanShape =
 	| CleanLine
@@ -78,8 +84,51 @@ export const LIKES: readonly number[] = [0, Math.PI / 2];
 const ACROSS = Math.PI / 2;
 
 export const isClosed = (s: CleanShape): boolean =>
-	s.kind === "ellipse" || s.kind === "polygon" || (s.kind === "curve" && !!s.shut);
+	(s.kind === "ellipse" && s.sweep === undefined) ||
+	s.kind === "polygon" ||
+	(s.kind === "curve" && !!s.shut);
 
+/** How far round an open arc, of a circle or of an ellipse, goes; 0 for anything else. */
+const sweepOf = (s: CleanShape): number =>
+	s.kind === "arc" || s.kind === "ellipse" ? Math.abs(s.sweep ?? 0) : 0;
+/** A ring that is open: more than half of a circle, or of an ellipse. It is a thing round a middle, as a closed one is. */
+export const isOpenRing = (s: CleanShape): boolean => sweepOf(s) > 185 * RAD;
+
+/** An open line that bends as part of a ring does, so far that it is round to the eye. */
+export const isRoundPart = (s: CleanShape): boolean => sweepOf(s) > 100 * RAD;
+
+/** And so much of one that it goes round something, as no arch does. */
+export const isMostOfRing = (s: CleanShape): boolean => sweepOf(s) > 195 * RAD;
+
+/** An open ring closed. Null for what is none. */
+export function ringClosed(s: CleanShape): CleanEllipse | null {
+	if (!isOpenRing(s)) return null;
+	if (s.kind === "arc") {
+		const { c, r, from, sweep } = s;
+		return { kind: "ellipse", c, rx: r, ry: r, rot: 0, from, turn: sweep > 0 ? 1 : -1 };
+	}
+	if (s.kind !== "ellipse") return null;
+	const { sweep: _, ...whole } = s;
+	return whole;
+}
+
+/** A closed ring, circle or ellipse, with only as much of it as `run` goes along. */
+export function ringOpened(s: CleanEllipse, run: readonly Spot[]): CleanArc | CleanEllipse {
+	if (cleanName(s) === "Circle") return arcAlong(s.c, (s.rx + s.ry) / 2, run);
+	const angles = run.map((p) => {
+		const [x, y] = minus(spun(p, s.c, -s.rot), s.c);
+		return Math.atan2(y / s.ry, x / s.rx);
+	});
+	const sweep = angles.slice(1).reduce((sum, a, i) => sum + turned(angles[i], a), 0);
+	return { ...s, from: angles[0], sweep, turn: sweep > 0 ? 1 : -1 };
+}
+
+/** The part of the circle round `c` that `run` goes along, from where it begins to where it ends. */
+export function arcAlong(c: Spot, r: number, run: readonly Spot[]): CleanArc {
+	let sweep = 0;
+	for (let i = 1; i < run.length; i++) sweep += turned(way(c, run[i - 1]), way(c, run[i]));
+	return { kind: "arc", c, r, from: way(c, run[0]), sweep };
+}
 /** Whether four corners are each within `most` degrees of a right one. */
 export const isBox = (p: readonly Spot[], most: number): boolean =>
 	p.length === 4 &&
@@ -141,6 +190,7 @@ export function cleanName(s: CleanShape): string {
 		case "curve":
 			return "Curve";
 		case "ellipse":
+			if (s.sweep !== undefined) return "Open Ellipse";
 			return Math.abs(s.rx - s.ry) < Math.max(s.rx, s.ry) * 0.02 ? "Circle" : "Ellipse";
 	}
 	const n = s.p.length;
@@ -238,10 +288,13 @@ export function traceClean(s: CleanShape, step: number, n = 0): AlongClean[] {
 		out = turns(Math.max(n, round_, step ? many(Math.abs(s.sweep) * s.r) : 2), (share) =>
 			round(s.c, s.r, s.from + s.sweep * share),
 		);
-	} else
-		out = turns(Math.max(n, 48, step ? many((TURN * (s.rx + s.ry)) / 2) : 2), (share) =>
-			ringAt(s, s.from + s.turn * TURN * share),
+	} else {
+		const sweep = s.sweep ?? s.turn * TURN;
+		const own = Math.ceil((48 * Math.abs(sweep)) / TURN);
+		out = turns(Math.max(n, own, step ? many((Math.abs(sweep) * (s.rx + s.ry)) / 2) : 2), (share) =>
+			ringAt(s, s.from + sweep * share),
 		);
+	}
 	const at = lengths(out.map((q) => q.p));
 	const long = at[at.length - 1] || 1;
 	out.forEach((q, i) => {
@@ -261,11 +314,11 @@ function moved(s: CleanShape, to: (p: Spot) => Spot, a: number, k: number): Clea
 
 /**
  * `s` as the pen, still down, went from `was` to `to`: an open shape follows
- * it from its start, a closed one from its middle, and a line runs to it.
+ * it from its start, a ring from its middle, closed or not, and a line runs to it.
  */
 export function followed(s: CleanShape, was: Spot, to: Spot): CleanShape {
 	if (s.kind === "line") return { ...s, p: [s.p[0], plus(s.p[1], minus(to, was))] };
-	const about = isClosed(s) ? middleOf(s) : traceClean(s, 0, 8)[0].p;
+	const about = isClosed(s) || isOpenRing(s) ? middleOf(s) : traceClean(s, 0, 8)[0].p;
 	const v = minus(was, about);
 	const w = minus(to, about);
 	const long = Math.hypot(...v);
@@ -354,7 +407,9 @@ export function perfected(s: CleanShape, ways = LIKES): CleanShape {
 		}
 		case "ellipse": {
 			const r = (s.rx + s.ry) / 2;
-			return { ...s, rx: r, ry: r, from: s.from + s.rot, rot: 0 };
+			const from = s.from + s.rot;
+			if (s.sweep !== undefined) return { kind: "arc", c: s.c, r, from, sweep: s.sweep };
+			return { ...s, rx: r, ry: r, from, rot: 0 };
 		}
 		case "polygon":
 			return isStar(s.p) ? evenStar(s) : evenPolygon(s, ways);
@@ -363,10 +418,21 @@ export function perfected(s: CleanShape, ways = LIKES): CleanShape {
 	}
 }
 
-/** The points a shape is changed by. */
+/** Which of its four outermost places an ellipse has: all, or those that an open one goes over. */
+const quartersOf = ({ from, sweep }: CleanEllipse): number[] =>
+	[0, 1, 2, 3].filter((i) => {
+		if (sweep === undefined) return true;
+		const on = ((i * ACROSS - from) * Math.sign(sweep)) % TURN;
+		return (on + TURN) % TURN < Math.abs(sweep);
+	});
+
+/** The points a shape is changed by: of an open ellipse its two ends first. */
 export function cleanPoints(s: CleanShape): Spot[] {
 	if (s.kind === "arc") return [0, 0.5, 1].map((t) => round(s.c, s.r, s.from + s.sweep * t));
-	if (s.kind === "ellipse") return [0, 1, 2, 3].map((i) => ringAt(s, i * ACROSS));
+	if (s.kind === "ellipse") {
+		const ends = s.sweep === undefined ? [] : [s.from, s.from + s.sweep];
+		return [...ends, ...quartersOf(s).map((i) => i * ACROSS)].map((a) => ringAt(s, a));
+	}
 	return s.p.map(([x, y]) => [x, y]);
 }
 
@@ -394,6 +460,18 @@ function arcThrough(s: CleanArc, [a, b, c]: Spot[]): CleanArc {
 	return { ...s, c: mid, r: far(mid, a), from, sweep };
 }
 
+/** An open ellipse with its start, or its end, brought round to where `to` is seen from its middle: more or less open. */
+function openedTo(s: CleanEllipse, i: number, to: Spot): CleanEllipse {
+	const { from, sweep = 0 } = s;
+	const [x, y] = minus(spun(to, s.c, -s.rot), s.c);
+	const at = Math.atan2(y / s.ry, x / s.rx);
+	const by = turned(i ? from + sweep : from, at);
+	const next = i ? sweep + by : sweep - by;
+	const sign = Math.sign(sweep) || 1;
+	const kept = sign * within(next * sign, 10 * RAD, 355 * RAD);
+	return { ...s, from: i ? from : from + sweep - kept, sweep: kept };
+}
+
 /** `s` with its point `i` of `cleanPoints` moved to `to`. A rectangle stays one, the corner across from it where it is. */
 export function pulled(s: CleanShape, i: number, to: Spot): CleanShape {
 	if (s.kind === "arc") {
@@ -402,10 +480,12 @@ export function pulled(s: CleanShape, i: number, to: Spot): CleanShape {
 		return arcThrough(s, p);
 	}
 	if (s.kind === "ellipse") {
+		if (s.sweep !== undefined && i < 2) return openedTo(s, i, to);
+		const k = s.sweep === undefined ? i : quartersOf(s)[i - 2];
 		const d = minus(to, s.c);
 		const long = Math.max(Math.hypot(...d), 1e-6);
-		const rot = Math.atan2(d[1], d[0]) - i * ACROSS;
-		return i % 2 ? { ...s, ry: long, rot } : { ...s, rx: long, rot };
+		const rot = Math.atan2(d[1], d[0]) - k * ACROSS;
+		return k % 2 ? { ...s, ry: long, rot } : { ...s, rx: long, rot };
 	}
 	const p = s.p.slice();
 	p[i] = to;

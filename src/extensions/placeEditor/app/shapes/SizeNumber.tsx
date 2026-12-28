@@ -162,6 +162,9 @@ export function SizeTall({ icon, ...size }: TallSize) {
 	return (
 		<div className="vp-tall">
 			<NumberSlider {...sliderOf(size)} said={said} up={icon} />
+			<span className="vp-side-name" aria-hidden="true">
+				{size.label}
+			</span>
 		</div>
 	);
 }

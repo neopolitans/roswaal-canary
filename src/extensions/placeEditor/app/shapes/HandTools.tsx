@@ -7,7 +7,7 @@
  * even read; one that lets go where it was may look, and press.
  */
 
-import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
@@ -15,7 +15,9 @@ import { LAYER } from "../../../../app/layers.js";
 import { bloom, type Flower, leaving, wilt } from "../../../../app/motion.js";
 import { type Readout, SliderReadout } from "../../../../app/SliderField.jsx";
 import { fineWords, scrubStep, startScrub } from "../../../../app/scrub.js";
+import { inRings } from "../rooms/parts.js";
 import type { Tool } from "../rooms/Tool.jsx";
+import { sayAtHand } from "./AtHand.jsx";
 import { type HandAsk, handAt, handWas, onHandAsk } from "./handAsks.js";
 import {
 	FLICK,
@@ -32,8 +34,12 @@ import { isWhole, LONG, rangeOf, type SizeOf, sizeSaid } from "./SizeNumber.jsx"
 /** A part of the ring. `opens`: another ring, in the same place. */
 interface RingPart {
 	icon: IconName;
+	/** What it is set to, in the place of its glyph. */
+	face?: ReactNode;
 	label: string;
 	on?: boolean;
+	/** A press does nothing just now. */
+	off?: boolean;
 	run: () => void;
 }
 interface At {
@@ -44,12 +50,15 @@ interface At {
 /** `rings`: each opens from the last part of the one before it. `sizes`: what its two keys change, the width first. */
 export function HandTools({
 	rings,
+	there,
 	sizes,
 }: {
 	rings: readonly (readonly Tool[])[];
+	/** What can be done with what is at a place of the page: first behind More. */
+	there?: (x: number, y: number) => readonly Tool[];
 	sizes: readonly SizeOf[];
 }) {
-	const [open, setOpen] = useState<(HandAsk & { nth?: number; at?: At }) | null>(null);
+	const [open, setOpen] = useState<(HandAsk & { nth?: number }) | null>(null);
 	useEffect(() => {
 		handWas({ x: innerWidth / 2, y: innerHeight / 2 });
 		const moved = (e: PointerEvent) => handWas({ x: e.clientX, y: e.clientY });
@@ -69,13 +78,20 @@ export function HandTools({
 	if (open.what === "ring") {
 		const { nth = 0, held } = open;
 		const from = open.at ?? held ?? handAt();
-		const parts: RingPart[] = (rings[nth] ?? []).map(({ icon, label, short, on, run }) => ({
-			icon: icon ?? "more",
-			label: short ?? label,
-			on,
-			run: () => run(),
+		const [first = [], ...others] = rings;
+		const all = [first, ...inRings([...(there?.(from.x, from.y) ?? []), ...others.flat()])];
+		const parts: RingPart[] = (all[nth] ?? []).map((tool) => ({
+			icon: tool.icon ?? "more",
+			face: tool.tells ? tool.face : undefined,
+			label: tool.short ?? tool.label,
+			on: tool.on,
+			off: tool.disabled || !!tool.why,
+			run: () => {
+				if (tool.why) sayAtHand({ words: tool.why, ms: 1800 });
+				else if (!tool.disabled) tool.run();
+			},
 		}));
-		if (rings[nth + 1])
+		if ((all[nth + 1]?.length ?? 0) > 0)
 			parts.push({
 				icon: "more",
 				label: "More",
@@ -230,7 +246,7 @@ function ToolRing({
 				style={{ left: at.x - r, top: at.y - r, width: 2 * r, height: 2 * r }}
 			>
 				{size?.bare && <output className="tool-ring-says">{parts[way]?.label}</output>}
-				{parts.map(({ icon, label, on, run }, i) => {
+				{parts.map(({ icon, face, label, on, off, run }, i) => {
 					const path = size && partPath(r, size.r0, size.r1, i);
 					const middle: CSSProperties | undefined = size
 						? {
@@ -244,8 +260,9 @@ function ToolRing({
 							type="button"
 							role="menuitemradio"
 							aria-checked={on ?? false}
-							className={cx("tool-ring-part", on && "now", i === way && "on")}
+							className={cx("tool-ring-part", on && "now", off && "off", i === way && "on")}
 							aria-label={label}
+							aria-disabled={off || undefined}
 							style={path ? { clipPath: `path('${path}')` } : undefined}
 							onClick={() => {
 								chosen.current = i;
@@ -259,7 +276,7 @@ function ToolRing({
 								</svg>
 							)}
 							<span className="tool-ring-said" style={middle}>
-								<Icon name={icon} size={22} />
+								{face ? <span className="tool-ring-face">{face}</span> : <Icon name={icon} size={26} />}
 								{!size?.bare && <span>{label}</span>}
 							</span>
 						</button>

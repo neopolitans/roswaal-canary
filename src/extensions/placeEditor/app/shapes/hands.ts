@@ -85,8 +85,10 @@ export interface HandsHost {
 	fingers(count: number): void;
 	/** A press let go where it was; `more`: with Shift or Ctrl, which adds. */
 	tap(x: number, y: number, more: boolean): void;
-	/** A finger held where it was, or a pen with its button: the menu of what is there. False where there is none. */
+	/** A finger held where it was: the menu of what is there. False where there is none. */
 	menu?(x: number, y: number, touch: boolean): boolean;
+	/** A pen's button, or a mouse's right one, pressed and let go where it was. */
+	button?(x: number, y: number, touch: boolean): void;
 	/** A pen or a mouse over the view with nothing pressed, or null once it is not. */
 	hover(at: Hover | null): void;
 	penSeen(): void;
@@ -116,6 +118,8 @@ const PEN_LOST = 3000;
 const PALM_MOVED = 500;
 /** A finger held where it landed for so long asks for a menu, in milliseconds. */
 const HELD = 500;
+/** The pen's button let go again within so long, in milliseconds, and so near, in pixels, was tapped: more turns the view. */
+const TAPPED = { ms: 300, far: 6 };
 /** A line this far and this old is not dropped for a second finger. */
 const UNDER_WAY = { far: 40, ms: 350 };
 /** Fingers down and up again within so long, none moving further than so many pixels, are a tap of them all. */
@@ -151,6 +155,8 @@ interface Press {
 	held: boolean;
 	/** Let go where it was, it picks. */
 	taps: boolean;
+	/** By a pen's button, or a mouse's right one. */
+	button: boolean;
 }
 
 export class Hands {
@@ -300,6 +306,7 @@ export class Hands {
 			by: null,
 			at: { x: e.clientX, y: e.clientY },
 			held: this.space || this.look || (e.buttons & 2) > 0,
+			button: !touch && !this.space && (e.button === 2 || (e.buttons & 2) > 0),
 			// A click with Ctrl adds, as in the place, and one with Shift where lines are drawn takes more: only a drag of it moves the view.
 			taps:
 				!alt &&
@@ -334,11 +341,13 @@ export class Hands {
 		if (e.pointerType === "pen" && (!me || me.air)) {
 			const turns = (e.buttons & 2) > 0 || this.space;
 			if (!turns || (!me && pointers.size > 0)) {
+				const { press } = this;
 				if (me) {
 					pointers.delete(e.pointerId);
 					this.press = null;
 				}
 				this.sawPen();
+				if (me && press && this.wasTapped(press)) host.button?.(press.x, press.y, true);
 				host.hover({ x: e.clientX, y: e.clientY, pen: true, by: e });
 				this.lostSoon();
 				return true;
@@ -346,6 +355,7 @@ export class Hands {
 			// Held over the view with its button down, or Space: it turns the view.
 			if (!me) {
 				host.hover(null);
+				const button = !this.space;
 				me = { x: e.clientX, y: e.clientY, kind: "pen", view: false, air: true };
 				pointers.set(e.pointerId, me);
 				this.press = {
@@ -355,13 +365,15 @@ export class Hands {
 					since: this.now(),
 					way: 0,
 					// With Shift as well, a hand that is not quite still is not moving it: see AIR_SLOP.
-					far: !e.shiftKey,
-					slop: e.shiftKey ? AIR_SLOP : 0,
+					// And its button alone may be only tapped.
+					far: !e.shiftKey && !button,
+					slop: e.shiftKey ? AIR_SLOP : button ? TAPPED.far : 0,
 					does: "turn",
 					by: null,
 					at: { x: e.clientX, y: e.clientY },
 					held: true,
 					taps: false,
+					button,
 				};
 			}
 		}
@@ -459,11 +471,14 @@ export class Hands {
 				return true;
 			}
 			host.release(e, press.far);
-		} else if (!gone && !press.far && press.held && me.kind === "pen" && !this.space && !this.look)
-			host.menu?.(e.clientX, e.clientY, true);
+		} else if (!gone && this.wasTapped(press)) host.button?.(e.clientX, e.clientY, me.kind === "pen");
 		if (!gone && !press.far && press.taps)
 			host.tap(e.clientX, e.clientY, e.shiftKey || e.ctrlKey || e.metaKey);
 		return !me.view;
+	}
+
+	private wasTapped({ button, far, since }: Press): boolean {
+		return button && !far && this.now() - since < TAPPED.ms;
 	}
 
 	/** The last finger is up: two or more that did nothing else tapped. */

@@ -2,6 +2,7 @@
 
 import { keyFor } from "../../../../app/actions/keys.js";
 import { SCULPT } from "../../../../app/actions/sculpt.js";
+import type { ViewportController } from "../viewport/controller.js";
 import type { Tool } from "./Tool.jsx";
 
 /** Undo and Redo, of all that was done in the place. */
@@ -57,3 +58,22 @@ export const bareTool = (session: { setBare: (on: boolean) => void }, keys: stri
 	keys,
 	run: () => session.setBare(true),
 });
+
+/** What can be done with what is sketched where the ring is opened. */
+export const sketchedTools =
+	(controller: Pick<ViewportController, "sketchedHere" | "goToSketch">) =>
+	(x: number, y: number): Tool[] => {
+		const here = controller.sketchedHere(x, y);
+		return here
+			? [
+					{
+						id: "there",
+						icon: "sketch",
+						label: "Go to Sketch View",
+						short: "Go to View",
+						title: "To where you drew it, to go on with it",
+						run: () => controller.goToSketch(here.id),
+					},
+				]
+			: [];
+	};

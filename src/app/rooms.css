@@ -5,16 +5,18 @@
 
 /* -- a tool as a glyph alone, wherever it stands: rooms/Tool.tsx -- */
 
-/* As tall as Settings' Row height, and 40 until that is set; a finger's never less than 44. */
+/* Square, whatever the rows of lists and menus are set to, and taller with its
+   name under it: one that is wider than tall presses on the next (the author,
+   28 Dec 2026). Rows set taller than that make it as tall. */
 .vp-room,
 .vp-view--ball,
 .vp-sideways {
-	--tile: var(--tool-tile, 40px);
 	--wide: 40px;
+	--tile: max(var(--wide), var(--tool-tile, 0px));
+	--name: 0px;
 }
 
 :is(.vp-room--finger, .vp-view--finger, .vp-sideways) {
-	--tile: max(44px, var(--tool-tile, 44px));
 	--wide: 44px;
 }
 
@@ -41,7 +43,7 @@
 	place-items: center;
 	box-sizing: border-box;
 	width: var(--wide);
-	height: var(--tile);
+	height: calc(var(--tile) + var(--name));
 	padding: 0;
 	background: none;
 	border: 0;
@@ -157,6 +159,7 @@
 
 .vp-view-box {
 	grid-template-columns: repeat(2, var(--wide));
+	gap: 2px;
 }
 
 /* The rest of the view's, which is seldom wanted: a line of its own under an even number. */
@@ -408,40 +411,208 @@
 	}
 }
 
-/* Short of room, one after another: the colours side by side, fewer brushes, and all of it two by two. */
-.vp-col[data-col="hand"]:not([data-fit="0"]) .vp-dyes-in {
-	grid-template-columns: 1fr 1fr;
-	width: var(--wide);
+/* -- names: under the glyph where there is the height, and Settings' Names on Tools -- */
+.vp-side-name,
+.vp-box-title {
+	display: none;
+	max-width: 100%;
+	overflow: hidden;
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 14px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
-.vp-col[data-col="hand"]:not([data-fit="0"]) .vp-dot {
-	width: calc(var(--wide) / 2);
+.vp-side-tile {
+	align-content: center;
 }
 
-.vp-col:is([data-fit="2"], [data-fit="3"], [data-fit="4"], [data-fit="5"]) .vp-kin:nth-of-type(n + 4),
-.vp-col:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .vp-kin:nth-of-type(n + 3),
-.vp-col:is([data-fit="4"], [data-fit="5"]) .vp-kin {
+@media (min-height: 700px) {
+	:root[data-tool-names] .vp-view--ball:not(.vp-view--bare) {
+		--name: 6px;
+		--wide: 58px;
+	}
+
+	:root[data-tool-names] .vp-view--ball:not(.vp-view--bare) .vp-side-name {
+		display: block;
+	}
+}
+
+/* -- Desk's column: two by two, at the side of the hand that rests -- */
+.vp-room--desk .vp-col {
+	--wide: 44px;
+	--across: calc(var(--wide) * 2 + 2px);
+	--tile: max(var(--wide), var(--tool-tile, 0px));
+}
+
+:root[data-tool-names] .vp-room--desk .vp-col:not([data-fit="2"], [data-fit="3"]) {
+	--wide: 58px;
+	--name: 4px;
+}
+
+:root[data-tool-names] .vp-room--desk .vp-col:not([data-fit="2"], [data-fit="3"]) :is(.vp-side-name, .vp-box-title) {
+	display: block;
+}
+
+.vp-room--desk .vp-col :is(.vp-block--tools, .vp-block--sizes) {
+	grid-template-columns: repeat(2, var(--wide));
+	gap: 2px;
+	width: auto;
+}
+
+.vp-room--desk .vp-box-title {
+	grid-column: 1 / -1;
+	justify-self: start;
+	padding: 2px 6px 4px;
+	font-weight: 600;
+	color: var(--fg-muted);
+}
+
+.vp-room--desk .vp-side-line {
 	display: none;
 }
 
-.vp-col:is([data-col="tools"][data-fit="1"], [data-fit="5"]) .vp-box:not(:has(> .vp-block--sizes)) {
+.vp-room--desk .vp-tall {
+	display: grid;
+	gap: 2px;
+	justify-items: center;
+	justify-self: center;
+	width: calc(var(--wide) - 6px);
+	min-width: 0;
+}
+
+/* The way out is as wide as the column, and says so. */
+.vp-room--desk .vp-col .vp-side-done {
+	display: flex;
+	grid-column: 1 / -1;
+	gap: 8px;
+	align-items: center;
+	justify-content: center;
+	justify-self: stretch;
+	width: auto;
+	height: 44px;
+	margin-top: 4px;
+}
+
+.vp-room--desk .vp-side-done > .vp-side-name {
+	font-size: 14px;
+	font-weight: 600;
+}
+
+/* The colour in hand: the largest thing there is, and it says what it is. */
+.vp-room--desk .vp-side-tile.vp-well,
+.vp-room--desk .vp-side-tile.vp-brush-now {
+	width: var(--across);
+	height: auto;
+	padding: 0;
+	gap: 3px;
+}
+
+.vp-room--desk .vp-well > .vp-side-paint {
+	width: 100%;
+	height: 48px;
+	aspect-ratio: auto;
+	border: 2px solid var(--fg);
+	border-radius: 8px;
+	box-shadow: inset 0 0 0 2px var(--bg-panel);
+}
+
+.vp-room--desk .vp-well.on > .vp-side-paint {
+	border-color: var(--accent);
+}
+
+.vp-room--desk .vp-block--colours .vp-dyes-in {
+	display: flex;
+	justify-content: space-between;
+	width: var(--across);
+	margin-top: 4px;
+}
+
+.vp-room--desk .vp-block--colours .vp-dot {
+	width: calc(var(--across) / 5);
+	height: 28px;
+}
+
+.vp-room--desk .vp-dot > i {
+	width: 20px;
+	height: 20px;
+}
+
+/* The brush in hand as it draws, with its name, and those one likes under it. */
+.vp-room--desk .vp-brush-now > canvas {
+	box-sizing: border-box;
+	width: 100%;
+	height: 48px;
+	max-height: none;
+	object-fit: cover;
+	background: #dad7cd;
+	border-radius: 8px;
+}
+
+.vp-room--desk .vp-block--brushes {
+	grid-template-columns: repeat(4, 1fr);
+	gap: 4px;
+	width: var(--across);
+}
+
+.vp-room--desk .vp-brush-now {
+	grid-column: 1 / -1;
+}
+
+.vp-room--desk .vp-kin {
+	width: 100%;
+	height: 26px;
+	margin: 0;
+}
+
+/* Short of height, one after another: the sliders, the names, what is beside the brush and the colour, and the boxes two by two. */
+.vp-col:is([data-fit="2"], [data-fit="3"]) :is(.vp-kin, .vp-block--colours .vp-dyes-in) {
+	display: none;
+}
+
+.vp-col[data-fit="3"] > .vp-col-in {
+	grid-template-columns: auto auto;
+	align-items: start;
+	max-height: var(--most);
+	overflow: hidden auto;
+	scrollbar-width: none;
+}
+
+/* Table's sliders and steps stay in one line, two steps abreast. */
+.vp-room--table .vp-col:is([data-fit="2"], [data-fit="3"]) > .vp-col-in {
+	grid-template-columns: auto;
+}
+
+.vp-room--table .vp-col:is([data-fit="2"], [data-fit="3"]) .vp-box:not(:has(> .vp-block--sizes)) {
 	grid-template-columns: repeat(2, var(--wide));
 	justify-items: center;
 }
 
-.vp-col:is([data-col="tools"][data-fit="1"], [data-fit="5"]) .vp-block:not(.vp-block--sizes) {
+.vp-room--table .vp-col:is([data-fit="2"], [data-fit="3"]) .vp-block:not(.vp-block--sizes) {
 	display: contents;
 }
 
-.vp-col:is([data-col="tools"][data-fit="1"], [data-fit="5"]) .vp-side-line {
+.vp-room--table .vp-col:is([data-fit="2"], [data-fit="3"]) .vp-side-line {
 	grid-column: 1 / -1;
 }
 
-/* And with room for not even that, what is in hand scrolls, with Done in sight. */
-.vp-col[data-fit="5"] .vp-box {
-	max-height: var(--most);
-	overflow: hidden auto;
-	scrollbar-width: none;
+/* The ball is at the drawing hand's side: rooms/ModeRoom.tsx. */
+.vp-view.vp-view--left {
+	right: auto;
+	left: calc(var(--ball-off, var(--edge)) + env(safe-area-inset-left, 0px));
+}
+
+.vp-view--left > .vp-view-card {
+	right: auto;
+	left: calc(100% + 10px);
+}
+
+/* The readout has a place of its own, under what is under the ball: nothing lies on it, and it on nothing. */
+.vp-view--ball:not(.open) > .vp-view-card {
+	position: static;
+	padding: 0;
+	border: 0;
 }
 
 /* A phone's sheet has the foot, and the sliders and steps are back as it shuts. */

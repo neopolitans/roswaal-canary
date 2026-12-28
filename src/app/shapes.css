@@ -1387,6 +1387,32 @@
 	pointer-events: none;
 }
 
+.tool-ring-part.off .tool-ring-said {
+	opacity: 0.45;
+}
+
+/* Read from as far as one sits from a large screen. */
+@media (min-width: 1000px) and (min-height: 700px) {
+	.tool-ring-said {
+		font-size: 15px;
+		font-weight: 600;
+	}
+}
+
+/* What the colour and the size are set to. */
+.tool-ring-face {
+	display: grid;
+	place-items: center;
+	height: 30px;
+	font-size: 1.25em;
+}
+
+.tool-ring-face > .vp-side-paint {
+	width: 52px;
+	height: 30px;
+	border-radius: 8px;
+}
+
 .tool-ring-off {
 	position: absolute;
 	top: 50%;

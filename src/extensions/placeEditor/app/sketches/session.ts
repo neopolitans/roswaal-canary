@@ -52,6 +52,7 @@ import { begunFrom, framed, thingById } from "../../../../core/sketches/things.j
 import type { Sheet } from "../shapes/drawing.js";
 import { seenThrough } from "../shapes/feel.js";
 import { type Along, farOf, pushed, sheetAt } from "../shapes/grid.js";
+import { ringAtHand } from "../shapes/handAsks.js";
 import { type HandEvent, Hands, type HandsHost, type Hover } from "../shapes/hands.js";
 import { deafWords, keepPen, keptPen, penSeen } from "../shapes/pen.js";
 import {
@@ -344,6 +345,8 @@ export class SketchSession {
 			begin: (e) => this.begin(e),
 			draw: (samples) => this.draw(samples),
 			menu: (x, y, touch) => host.menu?.(x, y, touch) ?? false,
+			// On what is sketched its own menu, and anywhere else every tool there is.
+			button: (x, y, touch) => void (host.menu?.(x, y, touch) || ringAtHand(x, y)),
 			release: (e, moved) => (this.rub ? this.rubDone(this.rub, moved) : this.release(e)),
 			beside: (on) => this.evened(on),
 			drop: () => this.drop(),

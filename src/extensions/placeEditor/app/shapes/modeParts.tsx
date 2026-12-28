@@ -9,6 +9,7 @@ import type { Action } from "../../../../app/actions/action.js";
 import { hint, keyFor, withKey } from "../../../../app/actions/keys.js";
 import { SCULPT } from "../../../../app/actions/sculpt.js";
 import { cx } from "../../../../app/cx.js";
+import { useRoom } from "../../../../app/drawRoom.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { Menu } from "../../../../app/Menu.jsx";
 import { roomChanged, roomLater } from "../../../../app/room.js";
@@ -173,7 +174,10 @@ export function ModePanel<T extends string>({
 }) {
 	const { phone, rails } = useModeForm();
 	const [hand] = useHand();
-	const left = (at ?? hand) === "left";
+	const [room] = useRoom();
+	// In Desk beside the tools it is opened from, and not under the hand that draws.
+	const own = room === "desk" ? (hand === "left" ? "right" : "left") : hand;
+	const left = (at ?? own) === "left";
 	// biome-ignore lint/correctness/useExhaustiveDependencies: as wide as it is, it leaves the bars more or less room
 	useLayoutEffect(() => {
 		// On a phone it has the sticks' room, and what stood there comes back as it shuts.

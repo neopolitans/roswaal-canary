@@ -35,6 +35,7 @@ import { keepDye, useLastDyes } from "./lastDyes.js";
 import { useHand, useModeForm } from "./modeForm.js";
 import { Bare, Choice, FlatChip, ModePanel, RowChip, type Way } from "./modeParts.jsx";
 import { levelOf } from "./picking.js";
+import { useRingTold } from "./ringTold.js";
 import { RUBBERS } from "./rubHand.js";
 import {
 	BrushFace,
@@ -264,6 +265,7 @@ export function SculptTold({ session, controller }: Of & { controller: ViewportC
 	const { open } = state;
 	const { snap } = useViewport(controller);
 	useSessionSaid(state.said);
+	useRingTold();
 	useSaidAtHand(state.much, (much) =>
 		much
 			? { words: `${state.count.toLocaleString("en-GB")} pieces. ${MUCH}`, warns: true, ms: 6000 }
@@ -323,7 +325,7 @@ export function useSculptParts({ session, controller }: Of & { controller: Viewp
 	const draws = tool === "draw";
 	const edits = tool === "edit";
 	const world = space === "world";
-	const brushing = open === "brushes" || open === "studio" || open === "pen";
+	const brushing = open === "brushes" || open === "studio";
 	const { opens, menus } = useToolMenus({
 		lies: () => ({ label: "What lines lie on", sections: liesMenu(session, state) }),
 		snap: () => ({
@@ -538,6 +540,17 @@ export function useSculptParts({ session, controller }: Of & { controller: Viewp
 							run: opens("lies"),
 						},
 					],
+		panels: [
+			{
+				id: "pen",
+				icon: "sketchInk",
+				label: "Pen",
+				title: "What of the pen is used",
+				more: true,
+				on: open === "pen",
+				run: () => session.setOpen(open === "pen" ? null : "pen"),
+			},
+		],
 		sizes: edits && !f ? [] : tallOf(session, state),
 		brushes: edits
 			? undefined
@@ -557,6 +570,7 @@ export function useSculptParts({ session, controller }: Of & { controller: Viewp
 				id: "colour",
 				icon: "palette",
 				face: <i className="vp-side-paint" style={{ background: face }} />,
+				tells: true,
 				label: "Colour",
 				title: "The colours along it",
 				keys: keyFor("colour"),
@@ -621,7 +635,7 @@ export function useSculptParts({ session, controller }: Of & { controller: Viewp
 			lookTool(session, looking, keyFor("look")),
 			bareTool(session, keyFor("bare")),
 		],
-		ring: ["draw", "rub", "brush", "colour", "edit", "grid", "loop", "look"],
+		ring: ["draw", "rub", "brush", "colour", "edit", "grid", "size"],
 		// There it is the way back to drawing too, and pressed again what there is to draw with.
 		near: [
 			{

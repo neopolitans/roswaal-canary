@@ -4947,6 +4947,10 @@ export class ViewportController {
 		);
 		return thing ? { sketched: { id: thing.id, name: thing.name } } : {};
 	}
+	/** What is sketched at a place of the page, for the ring that opens there. */
+	sketchedHere(x: number, y: number): { id: string; name: string } | null {
+		return this.state.sketching ? (this.sketchedAt(x, y, true).sketched ?? null) : null;
+	}
 	/** While one sketches: the menu of what is sketched there, and none elsewhere. */
 	private openSketchedMenu(x: number, y: number, touch: boolean): boolean {
 		const { sketched } = this.sketchedAt(x, y, touch);
@@ -11190,7 +11194,6 @@ export class ViewportController {
 		/** The menu at a press on `part`: for what is picked, or on nothing for adding to Workspace. */
 		const menuAt = (x: number, y: number, part: number | null, touch: boolean) => {
 			if (part === null) return;
-			if (this.state.sketching) return void this.openSketchedMenu(x, y, touch);
 			if (part >= 0) this.openMenu(x, y, part, touch);
 			else this.openSpaceMenu(x, y, touch);
 		};
@@ -11204,8 +11207,6 @@ export class ViewportController {
 				this.probeHere(x, y);
 				return null;
 			}
-			// What is sketched has a menu of its own, and nothing is picked.
-			if (this.state.sketching) return -1;
 			// No menu while a reference is picked: a tap is what picks.
 			if (!this.view || !picks(this.state.tool) || refPicking()) return null;
 			const numbering = this.numbering;

@@ -9,7 +9,7 @@ import { HOLD, VIEW } from "../../../../app/actions/place.js";
 import { SKETCH, type SketchAction } from "../../../../app/actions/sculpt.js";
 import type { KeyPress } from "../../../../app/keys.js";
 import type { Ask, Gesture as Shown } from "../../../../app/showkeys/gestures.js";
-import { type Gesture, keyOf, own, shownOf } from "../shapes/gestures.js";
+import { EVERY_TOOL, type Gesture, keyOf, own, shownOf } from "../shapes/gestures.js";
 
 export type SketchKey =
 	| "pencil"
@@ -39,6 +39,7 @@ export type SketchKey =
 	| "hold";
 
 export const SKETCH_GESTURES: readonly Gesture<SketchKey, "draw">[] = [
+	...EVERY_TOOL(SKETCH.ring),
 	own(SKETCH.pencil, "pencil"),
 	own(SKETCH.ink, "ink"),
 	own(SKETCH.highlight, "highlight"),
@@ -50,7 +51,6 @@ export const SKETCH_GESTURES: readonly Gesture<SketchKey, "draw">[] = [
 	own(SKETCH.square, "square"),
 	own(SKETCH.hidden, "hidden"),
 	own(SKETCH.look, "look"),
-	own(SKETCH.ring, "ring"),
 	own(SKETCH.size, "size"),
 	own(SKETCH.strength, "strength"),
 	own(SKETCH.colour, "colour"),
@@ -105,7 +105,7 @@ export const sketchGestures = (ask: Ask, marked = false): Shown[] =>
 	shownOf(
 		SKETCH_GESTURES,
 		"draw",
-		["undo", "rub", "note", "on", "flat", "square", "hidden"],
+		["ring", "undo", "rub", "note", "on", "flat", "square", "hidden"],
 		ask,
 		marked,
 	);

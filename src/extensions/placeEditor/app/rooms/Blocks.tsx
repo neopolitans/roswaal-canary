@@ -9,9 +9,9 @@ import { Dyes } from "./Dyes.jsx";
 import type { Block, BrushCard } from "./parts.js";
 import { type Tool, ToolTile } from "./Tool.jsx";
 
-/** The most of each beside what is in hand, in a column; barRoom.ts takes some away where it is low. */
-const KIN = 3;
-const DYES = 4;
+/** The most of each beside what is in hand, in a column; rooms.css takes some away where it is low. */
+const KIN = 4;
+const DYES = 5;
 
 const Line = () => <span className="vp-side-line" aria-hidden="true" />;
 
@@ -34,6 +34,7 @@ export function Standing({ blocks, glyphs }: { blocks: readonly Block[]; glyphs?
 	return blocks.map((block, i) => (
 		<span key={`${block.kind}-${i}`} className={`vp-block vp-block--${block.kind}`}>
 			{i > 0 && <Line />}
+			{block.kind === "tools" && block.title && <b className="vp-box-title">{block.title}</b>}
 			{block.kind === "sizes"
 				? block.sizes.map((size) => <SizeTall key={size.label} {...size} />)
 				: block.kind === "tools"
@@ -41,7 +42,7 @@ export function Standing({ blocks, glyphs }: { blocks: readonly Block[]; glyphs?
 					: null}
 			{block.kind === "brushes" && (
 				<>
-					<ToolTile tool={block.tool} />
+					<ToolTile tool={block.tool} className="vp-brush-now" />
 					{block.cards
 						.filter(({ on }) => !on)
 						.slice(0, KIN)
@@ -52,7 +53,7 @@ export function Standing({ blocks, glyphs }: { blocks: readonly Block[]; glyphs?
 			)}
 			{block.kind === "colours" && (
 				<>
-					<ToolTile tool={block.tool} />
+					<ToolTile tool={block.tool} className="vp-well" />
 					<Dyes last={block.last.slice(0, DYES)} />
 				</>
 			)}
@@ -166,7 +167,7 @@ export function Shelf({ blocks, finger }: { blocks: readonly Block[]; finger: bo
 					)}
 					{block.kind === "colours" && (
 						<>
-							<ToolTile tool={block.tool} />
+							<ToolTile tool={block.tool} className="vp-well" />
 							<Dyes last={block.last} />
 						</>
 					)}

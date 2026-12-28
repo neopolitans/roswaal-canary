@@ -5,11 +5,33 @@
  */
 
 import { JOINT } from "../../../../core/sketches/line.js";
-import { type OnPage, offWay, rubbedLine } from "../../../../core/sketches/rubLine.js";
+import { NEAREST, type OnPage, offWay, rubbedLine } from "../../../../core/sketches/rubLine.js";
 import { lineBox, lineJoints, type SketchLine } from "../../../../core/sketches/sketch.js";
 
-/** Studs a pixel there, less than which a place is at the camera. */
-const NEAREST = 1e-5;
+/** Where a line is on the page, and how many pixels it is wide each side; null at the camera, or behind it. */
+type Spot = readonly [x: number, y: number, half: number] | null;
+
+/**
+ * Whether a straight piece of a line comes within `r` of the way through
+ * `places`. From each place it goes on by as much as it is still off there:
+ * close by the camera a piece may be millions of pixels long, and in steps as
+ * long as the spot that took for ever.
+ */
+export function meets(
+	places: readonly number[],
+	from: NonNullable<Spot>,
+	to: NonNullable<Spot>,
+	r: number,
+): boolean {
+	const [dx, dy, wider] = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+	const long = Math.hypot(dx, dy) + Math.abs(wider);
+	for (let t = 0; ; ) {
+		const off = offWay(places, from[0] + dx * t, from[1] + dy * t) - r - (from[2] + wider * t);
+		if (off <= 0) return true;
+		if (t >= 1) return false;
+		t = Math.min(1, t + Math.max(off, r / 2, long * 1e-6) / long);
+	}
+}
 
 /** The box round the places of a way, x and y of each in turn. */
 function boxRound(places: readonly number[]): number[] {
@@ -74,6 +96,11 @@ export class LineRub {
 			const own = [1e9, 1e9, -1e9, -1e9];
 			for (let i = 0; i < joints.length; i += JOINT) {
 				const [x, y, studs] = this.page(joints[i], joints[i + 1], joints[i + 2]);
+				// Part of it is behind the camera: where it leaves the page nothing here says.
+				if (studs < NEAREST) {
+					own.splice(0, 4, -Infinity, -Infinity, Infinity, Infinity);
+					break;
+				}
 				const half = joints[i + 3] / studs;
 				own[0] = Math.min(own[0], x - half);
 				own[1] = Math.min(own[1], y - half);
@@ -106,19 +133,36 @@ export class LineRub {
 		}
 		if (!near) return false;
 		const joints = lineJoints(line);
-		let was: readonly [number, number, number] | null = null;
-		for (let i = 0; i < joints.length; i += JOINT) {
-			const now = this.page(joints[i], joints[i + 1], joints[i + 2]);
-			const from = was ?? now;
-			// Between two joints, in steps no longer than the spot.
-			const cuts = Math.max(1, Math.ceil(Math.hypot(now[0] - from[0], now[1] - from[1]) / r));
-			for (let k = 1; k <= cuts; k++) {
-				const [x, y] = [0, 1].map((q) => from[q] + ((now[q] - from[q]) * k) / cuts);
-				if (offWay(places, x, y) <= r + joints[i + 3] / now[2]) return true;
+		/** Where the line is at joint `i`, or `t` of the way to the next, and how many pixels it is wide each side. */
+		const seen = (i: number, t = 0): Spot => {
+			const o = i * JOINT;
+			const at = (q: number) =>
+				t ? joints[o + q] + (joints[o + JOINT + q] - joints[o + q]) * t : joints[o + q];
+			const [x, y, studs] = this.page(at(0), at(1), at(2));
+			return studs < NEAREST ? null : [x, y, at(3) / studs];
+		};
+		let was: Spot = null;
+		for (let i = 0; i * JOINT < joints.length; i++) {
+			const now = seen(i);
+			if (i > 0 && (was || now)) {
+				// It goes past the camera: as far as it is in front.
+				const from = was ?? this.lastSeen((t) => seen(i - 1, 1 - t));
+				const to = now ?? this.lastSeen((t) => seen(i - 1, t));
+				if (from && to && meets(places, from, to, r)) return true;
 			}
 			was = now;
 		}
 		return false;
+	}
+	/** The last there is of what is seen at 0 and no more at 1. */
+	private lastSeen(at: (t: number) => Spot): Spot {
+		let [here, gone] = [0, 1];
+		for (let k = 0; k < 24; k++) {
+			const mid = (here + gone) / 2;
+			if (at(mid)) here = mid;
+			else gone = mid;
+		}
+		return at(here);
 	}
 
 	/** The spot went through `places`, x and y of each in turn: what is left of `lines`, themselves where nothing is another. */

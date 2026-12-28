@@ -14,6 +14,9 @@ export type OnPage = (
 	z: number,
 ) => readonly [x: number, y: number, studs: number];
 
+/** Studs a pixel there, less than which a place is at the camera. */
+export const NEAREST = 1e-5;
+
 /** What is shorter than a line and a half is wide goes too, or than this, in pixels. */
 const SCRAP = { wide: 1.5, most: 24 };
 
@@ -50,7 +53,8 @@ export function rubbedLine(
 		const [x, y, studs] = page(q[o], q[o + 1], q[o + 2]);
 		at[i * 2] = x;
 		at[i * 2 + 1] = y;
-		if (offWay(places, x, y) > r + wide / 2 / studs) continue;
+		// At the camera or behind it nothing is under the hand.
+		if (studs < NEAREST || offWay(places, x, y) > r + wide / 2 / studs) continue;
 		gone[i] = 1;
 		any = true;
 	}

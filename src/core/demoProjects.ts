@@ -80,6 +80,18 @@ export const DEMO_PROJECTS: DemoProject[] = [
 		place: "place.rbxl",
 	},
 	{
+		dir: "aemoria-low",
+		name: "Aemoria (Low Detail)",
+		what: "She stands in the sea with water in her hands. Walk up to her and look around.",
+		target: "roblox",
+		kind: "place",
+		tags: ["Build", "Sculpt", "Water"],
+		graphs: 0,
+		size: "2 MB",
+		detail: "Low detail",
+		place: "place.rbxl",
+	},
+	{
 		dir: "aemoria",
 		name: "Aemoria",
 		what: "She stands in the sea with water in her hands. Walk up to her and look around.",
@@ -91,7 +103,7 @@ export const DEMO_PROJECTS: DemoProject[] = [
 		detail: "Ultra detail",
 		place: "place.rbxl",
 		demanding:
-			"She is made of more than 200,000 parts, for a gaming desktop or equivalent. On other devices the view may be slow, or the page may close.",
+			"She is made of more than 200,000 parts, for a gaming desktop or equivalent. On other devices the view may be slow, or the page may close. There is a lighter Aemoria for other devices.",
 	},
 	{
 		dir: "cliffside-haven-sketches",

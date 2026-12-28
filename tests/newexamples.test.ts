@@ -3,12 +3,13 @@
  * that it is the same place once Roswaal has read it and written it again.
  */
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { DEMO_PROJECTS } from "../src/core/demoProjects.js";
 import { documentDifference } from "../src/core/rbx/compare.js";
-import type { RbxDocument, RbxInstance } from "../src/core/rbx/dom.js";
+import type { CFrameValue, RbxDocument, RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx, walk } from "../src/core/rbx/index.js";
 import { modelBox } from "../src/core/rbx/model.js";
 import { writeBinaryPlace } from "../src/core/rbx/serialize.js";
@@ -45,7 +46,7 @@ const links = (doc: RbxDocument): string[] =>
 		),
 	);
 
-describe.each(["aemoria", "cliffside-haven-sketches"])("the place of %s", (dir) => {
+describe.each(["aemoria", "aemoria-low", "cliffside-haven-sketches"])("the place of %s", (dir) => {
 	let doc: RbxDocument;
 	beforeAll(() => {
 		doc = readRbx(read(`${dir}/place.rbxl`));
@@ -68,22 +69,40 @@ describe.each(["aemoria", "cliffside-haven-sketches"])("the place of %s", (dir) 
 	);
 });
 
-describe("Aemoria", () => {
+describe.each([
+	["aemoria", 205_683, "Ultra detail"],
+	["aemoria-low", 31_563, "Low detail"],
+])("%s", (dir, count, detail) => {
 	it(
-		"is whole, with the front page's views, and asks for strong hardware",
+		"is whole, with the front page's views",
 		() => {
-			const doc = readRbx(read("aemoria/place.rbxl"));
+			const doc = readRbx(read(`${dir}/place.rbxl`));
 			const parts = [...walk([at(doc, "Aemoria")])].filter((one) => /Part$/.test(one.className));
-			expect(parts).toHaveLength(205_683);
+			expect(parts).toHaveLength(count);
 			expect(at(doc, "Views").children.map((one) => one.className)).toEqual(
 				Array.from({ length: 10 }, () => "Camera"),
 			);
-			const demo = DEMO_PROJECTS.find((one) => one.dir === "aemoria");
-			expect(demo?.detail).toBe("Ultra detail");
-			expect(demo?.demanding).toBeTruthy();
+			// The bed, which shows through glass and before the water is there, is the sea's colour: Sand is the seventh.
+			const colours = at(doc, "Terrain").props.get("MaterialColors")?.value as Uint8Array;
+			expect([...colours.subarray(18, 21)]).toEqual([62, 122, 138]);
+			expect(DEMO_PROJECTS.find((one) => one.dir === dir)?.detail).toBe(detail);
 		},
 		LONG,
 	);
+});
+
+describe("the two Aemorias in the list", () => {
+	const order = DEMO_PROJECTS.map((one) => one.dir);
+	const full = DEMO_PROJECTS.find((one) => one.dir === "aemoria");
+
+	it("has the light one first, beside Quiet Shrine", () => {
+		expect(order.slice(0, 3)).toEqual(["quiet-shrine", "aemoria-low", "aemoria"]);
+	});
+
+	it("warns on the full one alone, whose sheet names the lighter", () => {
+		expect(DEMO_PROJECTS.find((one) => one.dir === "aemoria-low")?.demanding).toBeUndefined();
+		expect(full?.demanding).toContain("lighter Aemoria");
+	});
 });
 
 describe("Cliffside Haven Sketches", () => {
@@ -124,6 +143,28 @@ describe("Cliffside Haven Sketches", () => {
 		const classes = new Set([...walk(doc.roots)].map((one) => one.className));
 		for (const one of ["Humanoid", "HumanoidDescription", "Accessory", "MeshPart"])
 			expect(classes.has(one), one).toBe(false);
+	});
+
+	// The film shows her so. A later form of her is an example of its own, and never comes in here.
+	it("has Aemoria as she stood there on 28 December, part by part", () => {
+		const parts = [...walk([at(doc, "Haven_City > Aemoria")])].filter((one) =>
+			/Part$/.test(one.className),
+		);
+		const hash = createHash("sha256");
+		for (const { className, name, props } of parts) {
+			const { position, rotation } = props.get("CFrame")?.value as CFrameValue;
+			const size = props.get("size")?.value as number[];
+			const colour = props.get("Color3uint8")?.value as number[];
+			const places = [...position, ...rotation, ...size].map(Math.fround).join(" ");
+			const clear = Math.fround(props.get("Transparency")?.value as number);
+			hash.update(
+				`${className} ${name} ${places} ${colour.join(" ")} ${props.get("Material")?.value} ${clear}\n`,
+			);
+		}
+		expect(parts).toHaveLength(50_471);
+		expect(hash.digest("hex")).toBe(
+			"bf46b65a6b74ddb8b2951425427e3a081b1a2b8f8e45eb0544f46746497acb62",
+		);
 	});
 
 	it("keeps the houses that were set down in the city from the tile library", () => {

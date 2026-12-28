@@ -226,7 +226,8 @@ const rectOf = (el: Element): Box => {
 /** Puts the row where there is room for it, with as much of it as fits. */
 function settle(el: HTMLElement, side: "left" | "right", was: Placed | null): Placed | null {
 	const work = mainSurface()?.element() ?? codeTyped();
-	const page = work?.closest(".page-layer");
+	// A second window is all one page.
+	const page = work?.closest(".page-layer, .sv");
 	if (!work || !page) {
 		el.style.visibility = "hidden";
 		return null;

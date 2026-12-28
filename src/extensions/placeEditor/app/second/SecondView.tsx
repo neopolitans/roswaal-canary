@@ -18,11 +18,14 @@ import {
 import { asks, hint } from "../../../../app/actions/keys.js";
 import { SCULPT } from "../../../../app/actions/sculpt.js";
 import { cx } from "../../../../app/cx.js";
+import { isTextEntry } from "../../../../app/keys.js";
 import { useMedia } from "../../../../app/Popout.jsx";
 import { useRowScreen } from "../../../../app/rowNow.js";
 import { cameraName } from "../../../../app/secondView/cameraColours.js";
 import { OWN_KEY } from "../../../../app/secondView/reads.js";
 import type { ViewSide } from "../../../../app/secondView/viewSide.js";
+import { ShowKeys } from "../../../../app/showkeys/ShowKeys.jsx";
+import { offerKeySurface } from "../../../../app/showkeys/surfaces.js";
 import { gizmoPalette } from "../../gizmoColours.js";
 import { viewOptionsOf } from "../../viewOptions.js";
 import type { Tool } from "../rooms/Tool.jsx";
@@ -30,13 +33,18 @@ import { AtHand } from "../shapes/AtHand.jsx";
 import { ViewBall } from "../ViewBall.jsx";
 import { RenderPanel, useViewport } from "../Viewport.jsx";
 import { ViewportController } from "../viewport/controller.js";
-import { DrawRoom, Ways } from "./DrawRoom.jsx";
+import { TOOLS, type Tool as Tool3d } from "../viewport/tools.js";
+import { actionForKey } from "../viewport/viewActions.js";
+import { BuildRoom, useStepKeys } from "./BuildRoom.jsx";
+import { BuiltHere } from "./builtHere.js";
+import { DrawRoom, toSketch, type Way, Ways } from "./DrawRoom.jsx";
 import type { DrawnHere } from "./drawnHere.js";
 import { seeEditor } from "./editorSeen.js";
 import { CameraMark } from "./otherTools.jsx";
 import { followOver } from "./overSeen.js";
 import { useOwnSettings } from "./ownSettings.js";
 import { followPlace } from "./placeSeen.js";
+import { secondSurface } from "./secondKeys.js";
 import "./second.css";
 
 /** Whether this window has only the picture, kept for as long as it is open. */
@@ -99,6 +107,15 @@ export function SecondView({ side }: { side: ViewSide }) {
 		if (!draws) sketching?.close();
 	}, [draws, sketching]);
 	const [drawn, setDrawn] = useState<DrawnHere | null>(null);
+	const [built] = useState(() => new BuiltHere(side));
+	const work = useSyncExternalStore(built.subscribe, built.getState);
+	const [wants, setBuilding] = useState(false);
+	/** Build is out: it stays so while the editor is away, with its tools at rest. */
+	const [builds, setBuilds] = useState(false);
+	const mayBuild = link.editor?.builds === true;
+	if (link.is === "with" && builds !== mayBuild) setBuilds(mayBuild);
+	const building = wants && builds && !sketching;
+	const editable = building && link.is === "with" && work?.off === null;
 
 	const { gizmoColours, gizmoCustom, gizmoEdges } = scene;
 	const gizmos = useMemo(
@@ -109,20 +126,24 @@ export function SecondView({ side }: { side: ViewSide }) {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `settings` is what `scene` holds, made anew each time.
 	const options = useMemo(
 		// The shaders of every level are the editor's to build, and not beside it.
-		() => ({ ...viewOptionsOf(scene, gizmos, false), buildShaders: false }),
-		[settings, gizmos],
+		() => ({ ...viewOptionsOf(scene, gizmos, editable), buildShaders: false }),
+		[settings, gizmos, editable],
 	);
 	useEffect(() => controller.setOptions(options), [controller, options]);
+	useEffect(() => controller.buildHere(building), [controller, building]);
+	useStepKeys(built, building);
 
 	useEffect(() => {
 		if (!holder.current) return;
 		return controller.mount({ holder: holder.current, looksOnly: true });
 	}, [controller]);
 	useEffect(() => {
-		followPlace(side, controller, { problem: setProblem, drawn: setFile });
+		const say = { problem: setProblem, drawn: setFile };
+		const place = followPlace(side, controller, say, () => built.waits);
+		built.settled = place.again;
 		const own = followOver(side, controller);
 		setDrawn(own.drawn);
-		const over = [own.stop, seeEditor(side, controller)];
+		const over = [own.stop, seeEditor(side, controller), built.start(controller)];
 		// Told nothing while nobody sees it, and all it missed as somebody does.
 		const seen = () => (document.hidden ? side.rest() : side.start());
 		const away = () => side.rest();
@@ -134,7 +155,7 @@ export function SecondView({ side }: { side: ViewSide }) {
 			document.removeEventListener("visibilitychange", seen);
 			removeEventListener("pagehide", away);
 		};
-	}, [side, controller]);
+	}, [side, controller, built]);
 
 	const name = (link.editor?.root ?? "").split(/[\\/]/).filter(Boolean).pop();
 	useEffect(() => {
@@ -155,17 +176,51 @@ export function SecondView({ side }: { side: ViewSide }) {
 			if (bare !== minimalNow.current) setMinimal(bare);
 		});
 	}, [sketching, setMinimal]);
+	const take = useCallback(
+		(way: Way) => {
+			if (way !== "sketch") controller.getState().sketching?.close();
+			setBuilding(way === "build");
+			if (way === "sketch") toSketch(controller);
+		},
+		[controller],
+	);
+	const mayNow = useRef({ draws, builds, building });
+	mayNow.current = { draws, builds, building };
+	useEffect(
+		() =>
+			offerKeySurface(
+				secondSurface(
+					controller,
+					() => holder.current,
+					() => mayNow.current,
+				),
+			),
+		[controller],
+	);
 	const flip = () => (sketching ? sketching.setBare(!minimal) : setMinimal(!minimal));
 	useEffect(() => {
 		const key = (e: KeyboardEvent) => {
 			// While one sketches it is Sketch's own.
-			if (e.repeat || controller.getState().sketching || !asks(e, SCULPT.bare)) return;
-			if (!(e.target as Element | null)?.closest?.("input, textarea, select"))
-				setMinimal(!minimalNow.current);
+			if (e.repeat || controller.getState().sketching || isTextEntry(e.target)) return;
+			if (asks(e, SCULPT.bare)) return setMinimal(!minimalNow.current);
+			const { draws, builds, building } = mayNow.current;
+			const action = actionForKey(e);
+			if (action === "sketches" && draws) return take("sketch");
+			// A tool's key brings Build with it. Once that is out the view hears them itself.
+			if (!builds || building || !TOOLS.some(([tool]) => tool === action)) return;
+			take("build");
+			toolNext.current = action as Tool3d;
 		};
 		addEventListener("keydown", key);
 		return () => removeEventListener("keydown", key);
-	}, [controller, setMinimal]);
+	}, [controller, setMinimal, take]);
+	/** The tool whose key brought Build, taken once it may be. */
+	const toolNext = useRef<Tool3d | null>(null);
+	useEffect(() => {
+		if (!editable || !toolNext.current) return;
+		controller.setTool(toolNext.current);
+		toolNext.current = null;
+	}, [controller, editable]);
 	const shown = problem ?? error;
 	return (
 		<div className={cx("viewport sv", rests && "sv--rests")}>
@@ -186,8 +241,23 @@ export function SecondView({ side }: { side: ViewSide }) {
 					{cameraName(number.current)}
 				</p>
 			)}
-			{draws && !rests && !minimal && <Ways controller={controller} ready={seen} />}
-			<Said alone={link.is === "alone"} drawn={seen} draws={draws ? drawn : null} />
+			{draws && !rests && !minimal && (
+				<Ways
+					now={sketching ? "sketch" : building ? "build" : "look"}
+					{...{ builds, onTake: take }}
+					ready={seen}
+				/>
+			)}
+			{building && !minimal && (
+				<BuildRoom controller={controller} built={built} away={link.is !== "with"} />
+			)}
+			<ShowKeys />
+			{/* Build says that itself, where its tools are. */}
+			<Said
+				alone={link.is === "alone" && !(building && !minimal)}
+				drawn={seen}
+				draws={draws ? drawn : null}
+			/>
 			<Chrome controller={controller} full={full} minimal={minimal} onMinimal={flip}>
 				<RenderPanel
 					controller={controller}

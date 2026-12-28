@@ -74,7 +74,6 @@ import {
 	type MapOutcome,
 	type NewProjectChoice,
 	openEventStream,
-	type PlaceWritten,
 	ProjectChangedError,
 	type ProjectInfo,
 	type RequireCycle,
@@ -198,11 +197,10 @@ import {
 } from "./placeActions.js";
 import { forgetPlaceCameras } from "./placeCamera.js";
 import { deleteKey } from "./placeDelete.js";
-import { isModelFile, isVersionOf, placeKey, placeKeyAt } from "./placeFile.js";
+import { isModelFile, isVersionOf, placeKey } from "./placeFile.js";
 import { forgetFollowed } from "./placeFollow.js";
 import { pickedKey } from "./placeGroup.js";
 import {
-	grouped,
 	historyOf,
 	EMPTY as NO_PLACE_HISTORY,
 	placeHasKeys,
@@ -219,13 +217,7 @@ import {
 	takePendingModels,
 } from "./placeModels.js";
 import { placeClassAt, readInstances, readOutline, rememberOutline } from "./placeOutline.js";
-import {
-	PlaceRefusal,
-	placeSettled,
-	queueChange,
-	refusalText,
-	setPlacePredictor,
-} from "./placeQueue.js";
+import { placeSettled, refusalText, setPlacePredictor } from "./placeQueue.js";
 import { setPlaceRenamer } from "./placeRename.js";
 import {
 	modelFactsOf,
@@ -237,6 +229,7 @@ import {
 	useUnsavedModels,
 } from "./placeSave.js";
 import { shapesWaitIn } from "./placeShapes.js";
+import { placeWriters } from "./placeWriters.js";
 import { isMac, readPreferences, wheelAction } from "./preferences.js";
 import { MarkedLogo, SiteBanner } from "./previewBuild.jsx";
 import { setPreviewGlobalWindOn } from "./previewWindOn.js";
@@ -1361,133 +1354,24 @@ export function App() {
 	// A drag in the place editor, written into the place as Properties' changes
 	// are: the first asks, and Ctrl+Z takes it back. Sent in its turn behind
 	// any undo or redo still on its way (placeQueue.ts), against the version
-	// the one before it left; `before` shows its own undo in the view at once.
+	// the one before it left (placeWriters.ts).
 	useEffect(() => {
 		if (!viewport) return;
-		viewport.setMover(async ({ stamp, items, picked, by, label, before }) => {
-			if (!prefs.modifyDataModel || !(await confirmPlaceEdit({}))) return null;
-			try {
-				const made = await queueChange(placeKeyAt(stamp), {
-					kept: before,
-					at: stamp,
-					send: async (against) => {
-						const answer = await api.placeChange(against, {
-							kind: "transform",
-							index: items[0],
-							items,
-							by,
-						});
-						viewerWrote(answer.stamp);
-						return {
-							stamp: answer.stamp,
-							// With what was dragged, for its undo to pick again (placeReselect.ts).
-							step: answer.undo
-								? { kind: "instance", change: answer.undo, label, moved: [...(picked ?? items)] }
-								: null,
-						};
-					},
-				});
-				onPlaceWritten(made);
-				return made;
-			} catch (err) {
-				// Let go behind another change's refusal: that one's notice says so.
-				// Otherwise said here, not sent while the place was still changing
-				// included; the view puts the parts back either way.
-				if (!(err instanceof PlaceRefusal && err.reason === "behind"))
-					showToast({ title: "Could not move it", detail: refusalText(err), tone: "warn" });
-				return null;
-			}
+		const { move, edit, scale } = placeWriters(api, {
+			may: async () => prefs.modifyDataModel && confirmPlaceEdit({}),
+			answered: viewerWrote,
+			written: onPlaceWritten,
+			warn: (title, detail) => showToast({ title, detail, tone: "warn" }),
 		});
-		// A part resized or a pivot moved by the handles: its properties written
-		// from the values the place holds, as Properties' are, one step to undo.
-		viewport.setEditor(async ({ stamp, index, label, writes }) => {
-			if (!prefs.modifyDataModel || !(await confirmPlaceEdit({}))) return null;
-			try {
-				const made = await queueChange(placeKeyAt(stamp), {
-					at: stamp,
-					send: async (against) => {
-						const info = await api.placeInstance(against, index);
-						const now = new Map<string, unknown>();
-						for (const p of info.properties)
-							if (p.edit && !p.edit.attribute && !now.has(p.edit.stored))
-								now.set(p.edit.stored, p.edit.value);
-						const asked = writes(now);
-						const answers: PlaceWritten[] = [];
-						let failed: unknown = null;
-						for (const w of asked) {
-							try {
-								answers.push(
-									await api.placeProperty(
-										answers.at(-1)?.stamp ?? against,
-										index,
-										w.property,
-										w.value,
-									),
-								);
-							} catch (err) {
-								failed = err;
-								break;
-							}
-						}
-						const answer = answers.at(-1);
-						if (!answer) throw failed;
-						for (const a of answers) viewerWrote(a.stamp);
-						const step = grouped(
-							answers.map((a) =>
-								a.undo
-									? { kind: "property" as const, index: a.instance.index, ...a.undo, label }
-									: null,
-							),
-							label,
-						);
-						return { stamp: answer.stamp, step };
-					},
-				});
-				onPlaceWritten(made);
-				return made;
-			} catch (err) {
-				if (!(err instanceof PlaceRefusal && err.reason === "behind"))
-					showToast({ title: "Could not change it", detail: refusalText(err), tone: "warn" });
-				return null;
-			}
-		});
+		viewport.setMover(move);
+		viewport.setEditor(edit);
 		// For the readout of a Model's scale by the handles: the Scale it has.
 		viewport.setScaleOf(async (stamp, index) => {
 			const { properties } = await api.placeInstance(stamp, index);
 			const edit = properties.find((p) => p.edit?.scales)?.edit;
 			return edit ? (edit.value as number) : null;
 		});
-		// A model, or several things, scaled whole by Scale's handles: one change, one step.
-		viewport.setScaler(async ({ stamp, items, picked, about, factor, label }) => {
-			if (!prefs.modifyDataModel || !(await confirmPlaceEdit({}))) return null;
-			try {
-				const made = await queueChange(placeKeyAt(stamp), {
-					at: stamp,
-					send: async (against) => {
-						const answer = await api.placeChange(against, {
-							kind: "scale",
-							index: items[0],
-							items,
-							about,
-							factor,
-						});
-						viewerWrote(answer.stamp);
-						return {
-							stamp: answer.stamp,
-							step: answer.undo
-								? { kind: "instance", change: answer.undo, label, moved: [...(picked ?? items)] }
-								: null,
-						};
-					},
-				});
-				onPlaceWritten(made);
-				return made;
-			} catch (err) {
-				if (!(err instanceof PlaceRefusal && err.reason === "behind"))
-					showToast({ title: "Could not scale it", detail: refusalText(err), tone: "warn" });
-				return null;
-			}
-		});
+		viewport.setScaler(scale);
 		// An undo or redo of a drag, shown in the view while its request is on its way.
 		type Kept = Parameters<typeof viewport.showKept>[0];
 		setPlacePredictor({

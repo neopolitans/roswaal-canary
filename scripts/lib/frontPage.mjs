@@ -33,7 +33,10 @@ const CANARY_STRIP =
 	"This is the canary — an unreleased build of Roswaal, and not the one to start from.";
 
 /** The page's script: the draft's, then what chooses between live, film and stills. */
-export const FRONT_SCRIPT = `${part("front.script")}\n${part("choose.script")}`;
+export const FRONT_SCRIPT = `${part("front.script")}\n${part("choose.script")}\n${part("hand.script")}`;
+
+/** Whether the opening line's handwriting is there (`site/front/hand.json`, made from the author's own sketch): without it the line is in type. */
+const HAND = existsSync(join(here, "..", "..", "..", "site", "front", "hand.json"));
 
 /**
  * Which films a folder has: "full" (AV1 and H.264 at the size they were made) where `film/` holds clips, "small" (H.264 at half
@@ -93,7 +96,7 @@ export function frontPage(
 </footer>`;
 	const body = part("body.html").replace("<!--FOOT-->", () => foot);
 	return `<!doctype html>
-<html lang="en" data-v="${escapeHtml(version)}"${films.length ? ` data-film="${films.join(" ")}"` : ""}${local ? " data-local" : ""}>
+<html lang="en" data-v="${escapeHtml(version)}"${films.length ? ` data-film="${films.join(" ")}"` : ""}${local ? " data-local" : ""}${HAND ? ` data-hand="front/hand.json?v=${v}"` : ""}>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />

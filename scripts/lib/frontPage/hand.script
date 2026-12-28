@@ -1,0 +1,25 @@
+
+// ---- the opening line in the author's own hand: a note written in Roswaal's Sketch, drawn stroke by stroke as the page opens.
+// The strokes come from a sketch's file by docs' maker (strokes.mts): in the order they were written, each point with the pen's own
+// width there. They are drawn over the line of real text, which stays in the page for a reader, a search and a copy, unseen.
+// With less motion asked for the whole line is there at once. With no note given (`data-hand` on the page, or `__HAND`), nothing
+// here runs and the line stands in the page's own type.
+(()=>{const root=document.documentElement,line=document.querySelector('#s0 [data-w="p"]'),src=root.dataset.hand;if(!line||!(src||window.__HAND))return;
+ const calm=matchMedia('(prefers-reduced-motion:reduce)');
+ const begin=note=>{if(!note||!note.strokes||!note.strokes.length)return;
+  const c=document.createElement('canvas'),g=c.getContext('2d');c.setAttribute('aria-hidden','true');c.className='handline';line.classList.add('hand');line.append(c);
+  // each stroke's length, and when it is written: in turn, each taking as long as it is long, a breath between
+  const S=note.strokes.map(s=>{let l=0;const at=[0];for(let i=3;i<s.length;i+=3){l+=Math.hypot(s[i]-s[i-3],s[i+1]-s[i-2]);at.push(l)}return{s,at,l:Math.max(l,1)}}),whole=S.reduce((n,q)=>n+q.l,0),BREATH=.06*whole/S.length;
+  let t=0;for(const q of S){q.t0=t;t+=q.l;q.t1=t;t+=BREATH}const span=t-BREATH,secs=Math.min(4.2,Math.max(1.6,1+S.length*.14));
+  let k=1,done=false,t0=0;
+  const size=()=>{const w=Math.min(line.clientWidth||320,460),h=w*note.h/note.w,d=Math.min(devicePixelRatio||1,2);k=w/note.w;c.style.width=w+'px';c.style.height=h+'px';c.width=Math.round(w*d);c.height=Math.round(h*d);line.style.minHeight=h+'px';g.setTransform(d,0,0,d,0,0);g.lineCap=g.lineJoin='round';g.strokeStyle='#fff'};
+  const draw=upto=>{g.clearRect(0,0,c.width,c.height);for(const q of S){if(upto<=q.t0)break;const far=Math.min(q.l,(upto-q.t0)/(q.t1-q.t0)*q.l),s=q.s;
+    for(let i=3,j=1;i<s.length;i+=3,j++){const a=q.at[j-1];if(a>=far)break;const part=Math.min(1,(far-a)/Math.max(1e-6,q.at[j]-a));g.lineWidth=Math.max(1.4,(s[i-1]+s[i+2])/2*k);g.beginPath();g.moveTo(s[i-3]*k,s[i-2]*k);g.lineTo((s[i-3]+(s[i]-s[i-3])*part)*k,(s[i-2]+(s[i+1]-s[i-2])*part)*k);g.stroke()}
+    if(s.length===3||q.l<=1){g.beginPath();g.arc(s[0]*k,s[1]*k,Math.max(.9,s[2]*k/2),0,7);g.fillStyle='#fff';g.fill()}}};
+  const frame=now=>{if(done)return;t0=t0||now;const f=Math.min(1,(now-t0)/1000/secs);draw(f*span);if(f<1)requestAnimationFrame(frame);else{done=true;root.dataset.handwritten='yes'}};
+  const start=()=>{size();if(calm.matches){done=true;draw(span+1);root.dataset.handwritten='yes'}else requestAnimationFrame(frame)};
+  addEventListener('resize',()=>{size();if(done)draw(span+1)});
+  // as the page opens: once it is seen, a moment after the picture
+  const go=()=>{if(document.hidden){document.addEventListener('visibilitychange',go,{once:true});return}setTimeout(start,calm.matches?0:700)};
+  if(document.readyState==='complete')go();else addEventListener('load',go,{once:true})};
+ if(window.__HAND)begin(window.__HAND);else fetch(src).then(r=>r.ok?r.json():null).then(begin).catch(()=>{})})();

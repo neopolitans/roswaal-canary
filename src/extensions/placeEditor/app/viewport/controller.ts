@@ -4349,7 +4349,7 @@ export class ViewportController {
 				this.redraw();
 			},
 			pan: (dx: number, dy: number) => {
-				this.pan(dx, dy);
+				this.drawAlong(dx, dy);
 				this.redraw();
 			},
 			zoom: (factor: number, x: number, y: number, begins: boolean) => {
@@ -6404,7 +6404,7 @@ export class ViewportController {
 	}
 	/** So far along with the hand, as with Shift and a drag in the view. */
 	steerBy(dx: number, dy: number): void {
-		this.pan(dx, dy);
+		this.drawAlong(dx, dy);
 		this.redraw();
 	}
 	/** So many times as far off, along the middle of the view: `begins` with each drag. */
@@ -6413,6 +6413,15 @@ export class ViewportController {
 		this.redraw();
 	}
 
+	/**
+	 * A drag of one pointer: Speed times as far, as flying is. Close to a thing
+	 * a drag goes no further than that is wide, and the next landmark is out of
+	 * reach. Two fingers and the wheel keep to the hand.
+	 */
+	private drawAlong(dx: number, dy: number): void {
+		const { speed } = this.state;
+		this.pan(dx * speed, dy * speed);
+	}
 	private pan(dx: number, dy: number): void {
 		const { yaw, pitch, dist } = this.cam;
 		const s = (dist * 0.0016 * 1.6) / Math.min(2, devicePixelRatio || 1);
@@ -6752,7 +6761,7 @@ export class ViewportController {
 							this.redraw();
 						},
 						move: (dx, dy) => {
-							this.pan(dx, dy);
+							this.drawAlong(dx, dy);
 							this.redraw();
 						},
 						zoom: (factor, x, y, begins) => {
@@ -11545,7 +11554,7 @@ export class ViewportController {
 				dx += s.to.x - s.from.x;
 				dy += s.to.y - s.from.y;
 			}
-			if (mode === "pan") this.pan(dx, dy);
+			if (mode === "pan") this.drawAlong(dx, dy);
 			else if (mode === "zoom" && keyed) {
 				const r = el.getBoundingClientRect();
 				this.zoomTo(heldZoom(dx, dy), keyed.at.x - r.left, keyed.at.y - r.top, !keyed.begun);

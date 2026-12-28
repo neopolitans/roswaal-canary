@@ -385,7 +385,8 @@ function leaveRedo(project: string, work: number): void {
  */
 let stepper: {
 	project: () => string;
-	step: (which: Direction, whole?: boolean) => void;
+	/** `elsewhere`: asked for in another window, and what is picked in this one stays. */
+	step: (which: Direction, whole?: boolean, elsewhere?: boolean) => void;
 } | null = null;
 const listeners = new Set<() => void>();
 
@@ -401,9 +402,9 @@ export function setPlaceStepper(given: typeof stepper): () => void {
 }
 
 /** Undoes or redoes the place's last change, as Ctrl+Z would; `whole`: all that was put there at once. */
-export function stepPlace(which: Direction, whole = false): void {
+export function stepPlace(which: Direction, whole = false, elsewhere = false): void {
 	asked[which === "undo" ? "redo" : "undo"] = stepTime();
-	stepper?.step(which, whole);
+	stepper?.step(which, whole, elsewhere);
 }
 /** When what is not answered yet was asked for, by the stack it goes on. */
 const asked: Record<Direction, number> = { undo: 0, redo: 0 };

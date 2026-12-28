@@ -4,7 +4,7 @@
  * none, or none any more.
  */
 
-import { openWire, ownWire, type Wire } from "./editorSide.js";
+import { type Did, openWire, ownWire, type Wire } from "./editorSide.js";
 import {
 	type Eye,
 	type FromEditor,
@@ -30,11 +30,7 @@ export interface Editor {
 	builds?: boolean;
 }
 /** What became of an act that was waited for. */
-export interface Answer {
-	ok: boolean;
-	why?: string;
-	stamp?: string;
-}
+export type Answer = Did;
 const AWAY: Answer = { ok: false, why: "The editor's window is away." };
 
 export interface LinkState {
@@ -236,10 +232,10 @@ export class ViewSide {
 		}
 		if (from.t === "done") {
 			if (from.view !== this.id) return;
-			const { n, ok, why, stamp } = from;
+			const { n, ok, why, stamp, made, asks } = from;
 			const waits = this.asked.get(n);
 			this.asked.delete(n);
-			if (waits) waits({ ok, why, stamp });
+			if (waits) waits({ ok, why, stamp, made, asks });
 			else this.onDone?.(n, ok, why);
 			return;
 		}

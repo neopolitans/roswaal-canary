@@ -5,7 +5,7 @@
 
 import type { Action } from "../../../../app/actions/action.js";
 import { keysOf } from "../../../../app/actions/keys.js";
-import { VIEW } from "../../../../app/actions/place.js";
+import { PLACE, VIEW } from "../../../../app/actions/place.js";
 import { SCULPT } from "../../../../app/actions/sculpt.js";
 import { type Ask, type Gesture, pressOf } from "../../../../app/showkeys/gestures.js";
 import type { KeySurface } from "../../../../app/showkeys/surfaces.js";
@@ -45,8 +45,14 @@ export function secondGestures(
 	// Nothing here is done with DataModel's rows, whose keys are said for what is picked.
 	const where = { ...viewWhere(controller), renames: false, ungroups: false, picked: 0 };
 	const view = viewGestures(where, ask).filter(({ taken }) => !taken);
+	const picked = controller.pickedIn() !== null;
+	const tree = [
+		...(picked ? key(PLACE.duplicate, "Duplicate", ask) : []),
+		...(picked ? key(PLACE.delete, "Delete", ask) : []),
+		...key(PLACE.insert, "Insert", ask),
+	];
 	return building
-		? [...pad, ...view, ...ways.map((g) => ({ ...g, quiet: true }))]
+		? [...pad, ...view, ...[...tree, ...ways].map((g) => ({ ...g, quiet: true }))]
 		: [...pad, ...ways, ...view];
 }
 

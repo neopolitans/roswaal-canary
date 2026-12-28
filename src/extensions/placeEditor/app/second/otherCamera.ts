@@ -13,6 +13,7 @@
  * rest it moves with no frame of the place drawn.
  */
 
+import { cameraColour } from "../../../../app/secondView/cameraColours.js";
 import type { Eye } from "../../../../app/secondView/messages.js";
 import { screenPoint, type ViewShot } from "../viewport/marquee.js";
 import type { CameraPose } from "../viewport/profile.js";
@@ -98,8 +99,10 @@ export class OtherCamera {
 	private readonly edge = document.createElementNS(SVG, "path");
 	private readonly line = document.createElementNS(SVG, "path");
 
-	constructor(name: string, go: () => void) {
-		this.box.className = "vp-other";
+	/** `number`: which camera it is, on the orb; none for the editor's, whose orb is a square. */
+	constructor(name: string, go: () => void, number: number | null) {
+		this.box.className = number === null ? "vp-other vp-other--editor" : "vp-other";
+		this.box.style.setProperty("--other", cameraColour(number));
 		const svg = document.createElementNS(SVG, "svg");
 		svg.setAttribute("aria-hidden", "true");
 		this.fill.setAttribute("class", "vp-other-fill");
@@ -110,7 +113,9 @@ export class OtherCamera {
 		this.orb.className = "vp-other-orb";
 		this.orb.title = `${name}: press to see what it sees`;
 		this.orb.setAttribute("aria-label", this.orb.title);
-		this.orb.append(document.createElement("i"));
+		const face = document.createElement("i");
+		face.textContent = number === null ? "" : String(number);
+		this.orb.append(face);
 		this.orb.addEventListener("click", go);
 		this.box.append(svg, this.orb);
 	}

@@ -11,6 +11,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Answered, Transport } from "../src/app/api.js";
+import { NUMBER_WAITS } from "../src/app/secondView/cameraColours.js";
 import { EditorSide, type Wire } from "../src/app/secondView/editorSide.js";
 import {
 	type Eye,
@@ -87,7 +88,10 @@ describe("an editor and its second views", () => {
 		view.on("place", (data, whole) => heard.push([data, whole]));
 		view.start();
 		await settle();
-		expect(view.getState()).toEqual({ is: "with", editor: { id: editor.id, root: "/city" } });
+		expect(view.getState()).toEqual({
+			is: "with",
+			editor: { id: editor.id, root: "/city", number: 1 },
+		});
 		expect(other.looked).toBe(false);
 		stamp = "b";
 		editor.tell("place", { stamp });
@@ -150,7 +154,7 @@ describe("an editor and its second views", () => {
 		// To another project, with it.
 		next.open("/house");
 		await settle();
-		expect(view.getState().editor).toEqual({ id: next.id, root: "/house" });
+		expect(view.getState().editor).toEqual({ id: next.id, root: "/house", number: 1 });
 		expect(heard).toEqual(["anew", "anew"]);
 	});
 
@@ -175,6 +179,56 @@ describe("an editor and its second views", () => {
 		editor.open(null);
 		await vi.advanceTimersByTimeAsync(GONE_AFTER + LOOK_EVERY * 2);
 		expect(views.map((view) => view.getState().is)).toEqual(["alone", "alone"]);
+	});
+
+	it("has a number for each, the same while it is there and a while after", async () => {
+		const { open } = browser();
+		const editor = new EditorSide(open);
+		editor.open("/city");
+		const come = async () => {
+			const view = new ViewSide("/city", open);
+			view.start();
+			await settle();
+			return view;
+		};
+		const of = (view: ViewSide) => view.getState().editor?.number;
+		const [a, b, c] = [await come(), await come(), await come()];
+		expect([a, b, c].map(of)).toEqual([1, 2, 3]);
+		b.rest();
+		await settle();
+		// A tablet put down: its number is not another's, and it has it again.
+		expect(of(await come())).toBe(4);
+		b.start();
+		await settle();
+		expect(of(b)).toBe(2);
+		expect(editor.watching().map(({ number }) => number)).toEqual([1, 2, 3, 4]);
+		a.rest();
+		await vi.advanceTimersByTimeAsync(NUMBER_WAITS + 1000);
+		expect(of(await come())).toBe(1);
+		// To another project, each as it was.
+		editor.open("/house");
+		await settle();
+		expect([b, c].map(of)).toEqual([2, 3]);
+	});
+
+	it("has its number still as its page is loaded again, and a copy of its tab has another", async () => {
+		const { open } = browser();
+		const editor = new EditorSide(open);
+		editor.open("/city");
+		const come = async (as: string) => {
+			const view = new ViewSide("/city", open, undefined, as);
+			view.start();
+			await settle();
+			return view;
+		};
+		const of = (view: ViewSide) => view.getState().editor?.number;
+		await come("one");
+		const tablet = await come("tablet");
+		expect(of(tablet)).toBe(2);
+		tablet.rest();
+		await settle();
+		expect(of(await come("tablet"))).toBe(2);
+		expect(of(await come("tablet"))).toBe(3);
 	});
 
 	it("is not let in before the host answers it", async () => {

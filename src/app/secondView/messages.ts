@@ -38,7 +38,15 @@ export type Topic = "place" | "eye" | "picks" | "sketch" | "shapes" | "assets";
 /** From a second view. */
 export type FromView =
 	/** It looks, at the project `root`: at `editor`'s, where it has found one; and from where, once it draws. */
-	| { t: "look"; view: string; root: string; editor: string | null; eye: Eye | null }
+	| {
+			t: "look";
+			view: string;
+			root: string;
+			editor: string | null;
+			eye: Eye | null;
+			/** The camera it is, whichever page of it this is: loaded again, it has its number still. */
+			as?: string;
+	  }
 	/** Its camera. */
 	| { t: "seen"; view: string; editor: string; eye: Eye }
 	/** It missed something of a topic. */
@@ -48,8 +56,8 @@ export type FromView =
 
 /** From an editor. */
 export type FromEditor =
-	/** It is there, with this project, for the view that asked. */
-	| { t: "here"; editor: string; view: string; root: string }
+	/** It is there, with this project, for the view that asked; `number`: which camera that is here. */
+	| { t: "here"; editor: string; view: string; root: string; number?: number }
 	/** `view`: for that one alone. `whole`: it stands by itself. */
 	| {
 			t: "told";

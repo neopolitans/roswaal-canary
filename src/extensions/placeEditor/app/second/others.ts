@@ -3,6 +3,7 @@
  * gone to, or followed for as long as the view is not moved by hand.
  */
 
+import { cameraName } from "../../../../app/secondView/cameraColours.js";
 import type { Eye } from "../../../../app/secondView/messages.js";
 import type { ViewportController } from "../viewport/controller.js";
 import type { CameraPose } from "../viewport/profile.js";
@@ -11,12 +12,12 @@ import { drawnFrom, OtherCamera } from "./otherCamera.js";
 /** The camera of another window. */
 export interface Other {
 	id: string;
+	/** Which camera it is; null for the editor's own. */
+	number: number | null;
 	eye: Eye | null;
 }
 /** Where they come from: an editor's second views, or a second view's editor. */
 export interface OtherSource {
-	/** What such a window is called. */
-	name: string;
 	list(): readonly Other[];
 	/** Hears that there are others, and that one of them moved. */
 	subscribe(heard: () => void): () => void;
@@ -24,8 +25,10 @@ export interface OtherSource {
 }
 
 export interface OthersState {
-	/** What they are called; null while there are none. */
-	name: string | null;
+	/** Those there are, by their numbers. */
+	cameras: readonly { id: string; number: number | null }[];
+	/** The one that is gone to and followed; null while there are none. */
+	chosen: { id: string; number: number | null } | null;
 	shown: boolean;
 	following: boolean;
 }
@@ -50,7 +53,7 @@ type View = Pick<
 >;
 
 export class Others {
-	private state: OthersState = { name: null, shown: true, following: false };
+	private state: OthersState = { cameras: [], chosen: null, shown: true, following: false };
 	private readonly listeners = new Set<() => void>();
 	private readonly cameras = new Map<string, Pick<OtherCamera, "draw" | "remove">>();
 	private source: OtherSource | null = null;
@@ -63,7 +66,8 @@ export class Others {
 		private readonly camera: (
 			name: string,
 			go: () => void,
-		) => Pick<OtherCamera, "draw" | "remove"> = (name, go) => new OtherCamera(name, go),
+			number: number | null,
+		) => Pick<OtherCamera, "draw" | "remove"> = (...of) => new OtherCamera(...of),
 	) {}
 
 	getState = (): OthersState => this.state;
@@ -80,15 +84,20 @@ export class Others {
 	watch(source: OtherSource): () => void {
 		this.source = source;
 		const changed = () => {
-			const some = source.list().some(({ eye }) => eye);
 			if (this.follows && !this.eyeOf(this.follows.id)) this.letGo();
-			if ((this.state.name !== null) !== some) this.set({ name: some ? source.name : null });
+			const cameras = source.list().flatMap(({ id, number, eye }) => (eye ? [{ id, number }] : []));
+			const said = (list: OthersState["cameras"]) =>
+				list.map(({ id, number }) => `${id} ${number}`).join();
+			if (said(cameras) !== said(this.state.cameras)) {
+				const own = cameras.find(({ id }) => id === this.state.chosen?.id);
+				this.set({ cameras, chosen: own ?? cameras[0] ?? null });
+			}
 			this.draw();
 		};
 		const over = [
 			source.subscribe(changed),
 			source.onMoved(() => {
-				if (this.state.name === null) changed();
+				if (source.list().filter(({ eye }) => eye).length !== this.state.cameras.length) changed();
 				this.goAlong();
 				this.draw();
 			}),
@@ -108,33 +117,39 @@ export class Others {
 			this.cameras.clear();
 			this.letGo();
 			this.source = null;
-			if (this.state.name !== null) this.set({ name: null });
+			if (this.state.chosen) this.set({ cameras: [], chosen: null });
 		};
 	}
 
-	/** The one there is, or the first of them. */
-	private first(): Other | undefined {
-		return this.source?.list().find(({ eye }) => eye);
+	/** `id` is the one that is meant from here on: where one is followed, that one is. */
+	choose(id: string): void {
+		const chosen = this.state.cameras.find((one) => one.id === id);
+		if (!chosen || chosen.id === this.state.chosen?.id) return;
+		const { following } = this.state;
+		this.set({ chosen });
+		if (following) this.follow(true);
 	}
 	private eyeOf(id: string): Eye | null {
 		return this.source?.list().find((one) => one.id === id)?.eye ?? null;
 	}
 
 	/** This view to where that one is, and no further. */
-	go(id = this.first()?.id): void {
+	go(id = this.state.chosen?.id): void {
 		const eye = id === undefined ? null : this.eyeOf(id);
-		if (!eye) return;
+		if (id === undefined || !eye) return;
 		this.letGo();
+		this.choose(id);
 		this.view.flyToPose(eye.pose);
 	}
 	/** This view goes along with it until it is moved here, or asked for no more. */
 	follow(on = !this.state.following): void {
 		this.letGo();
-		const other = on ? this.first() : undefined;
-		if (!other?.eye) return;
-		this.follows = { id: other.id, from: performance.now(), put: null };
+		const id = on ? this.state.chosen?.id : undefined;
+		const eye = id === undefined ? null : this.eyeOf(id);
+		if (id === undefined || !eye) return;
+		this.follows = { id, from: performance.now(), put: null };
 		this.set({ following: true });
-		this.view.flyToPose(other.eye.pose);
+		this.view.flyToPose(eye.pose);
 		this.timer = setTimeout(() => this.goAlong(), FLIGHT);
 	}
 	show(on = !this.state.shown): void {
@@ -173,7 +188,7 @@ export class Others {
 		const frame = view.frameNow();
 		const list = source.list();
 		const { shaping, sketching } = view.getState();
-		for (const { id, eye } of list) {
+		for (const { id, number, eye } of list) {
 			let camera = cameras.get(id);
 			const seen =
 				eye && frame && this.state.shown && !frame.hidden && this.follows?.id !== id
@@ -181,7 +196,7 @@ export class Others {
 					: null;
 			if (!camera) {
 				if (!seen) continue;
-				camera = this.camera(source.name, () => this.go(id));
+				camera = this.camera(cameraName(number), () => this.go(id), number);
 				cameras.set(id, camera);
 			}
 			if (frame) camera.draw(frame.holder, seen, !shaping && !sketching);

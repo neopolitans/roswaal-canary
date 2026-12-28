@@ -9,6 +9,8 @@ import { asks, hint } from "../../../../app/actions/keys.js";
 import { SCULPT } from "../../../../app/actions/sculpt.js";
 import { cx } from "../../../../app/cx.js";
 import { useMedia } from "../../../../app/Popout.jsx";
+import { useRowScreen } from "../../../../app/rowNow.js";
+import { cameraName } from "../../../../app/secondView/cameraColours.js";
 import type { ViewSide } from "../../../../app/secondView/viewSide.js";
 import { gizmoPalette } from "../../gizmoColours.js";
 import { viewOptionsOf } from "../../viewOptions.js";
@@ -18,6 +20,7 @@ import { ViewBall } from "../ViewBall.jsx";
 import { RenderPanel, useViewport } from "../Viewport.jsx";
 import { ViewportController } from "../viewport/controller.js";
 import { seeEditor } from "./editorSeen.js";
+import { CameraMark } from "./otherTools.jsx";
 import { followOver } from "./overSeen.js";
 import { useOwnSettings } from "./ownSettings.js";
 import { followPlace } from "./placeSeen.js";
@@ -31,6 +34,9 @@ const SAID_FOR = 6000;
 
 export function SecondView({ side }: { side: ViewSide }) {
 	const link = useSyncExternalStore(side.subscribe, side.getState);
+	/** Which camera this is: kept while the editor is away, which may be back. */
+	const number = useRef<number | null>(null);
+	number.current = link.editor?.number ?? number.current;
 	const [controller] = useState(() => new ViewportController(() => undefined));
 	const [problem, setProblem] = useState<string | null>(null);
 	const [file, setFile] = useState<string | null>(null);
@@ -112,6 +118,12 @@ export function SecondView({ side }: { side: ViewSide }) {
 							: "Looking for the editor. Open the project in another window of this browser."}
 					</p>
 				</div>
+			)}
+			{number.current !== null && (
+				<p className="sv-badge" title="Which camera this is in the editor">
+					<CameraMark number={number.current} />
+					{cameraName(number.current)}
+				</p>
 			)}
 			<Said alone={link.is === "alone"} drawn={seen} />
 			<Chrome controller={controller} full={full} bare={bare} onBare={() => setBare(!bare)}>
@@ -218,6 +230,7 @@ function Chrome({
 	const { speed, render } = useViewport(controller);
 	const [drawing, setDrawing] = useState(false);
 	const finger = useMedia("(pointer: coarse)");
+	const { hand } = useRowScreen();
 	const tools: Tool[] = [
 		{
 			id: "second.quality",
@@ -254,6 +267,7 @@ function Chrome({
 					speed={speed}
 					render={render}
 					finger={finger}
+					steers={hand !== "mouse"}
 					tools={tools}
 				/>
 			</div>

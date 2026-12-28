@@ -3,6 +3,7 @@
  * vertex (6 floats), and a triangle list, counter-clockwise from outside.
  */
 
+import { isFarBack, seenFrom } from "../../../../core/sketches/stood.js";
 import { MATERIAL_SHADE, MATERIALS } from "../../core/materials.js";
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE, type SceneKind } from "../../core/scene.js";
 import { alongRay, treeOf } from "./rowTree.js";
@@ -27,6 +28,9 @@ export interface RayHit {
 	normal: number[];
 }
 
+/** So far before the middle of the world a ray from very far is begun again, studs. */
+const BEFORE = 1e5;
+
 /**
  * As `rayPick`, with where the ray meets the part and which way that face
  * looks: what a drag sets a part down on. Parts `skip` names are passed
@@ -38,6 +42,23 @@ export function rayHit(
 	d: number[],
 	skip?: (id: number, colour: number) => boolean,
 ): RayHit | null {
+	// From very far (an orthographic view's eye) what is left of large numbers
+	// is less than a small part: begun again where what is seen begins, or for
+	// a line kept from such a view before the middle of the world.
+	if (isFarBack(o)) {
+		const long = Math.hypot(d[0], d[1], d[2]);
+		const middle = -(o[0] * d[0] + o[1] * d[1] + o[2] * d[2]) / (long * long);
+		const by = seenFrom() > 0 ? seenFrom() / long : middle - BEFORE / long;
+		if (by > 0) {
+			const hit = rayHit(
+				scene,
+				o.map((v, a) => v + d[a] * by),
+				d,
+				skip,
+			);
+			return hit && { ...hit, t: hit.t + by };
+		}
+	}
 	let best = Infinity;
 	let found = null as { id: number; at: number; data: Float32Array; local: number[] } | null;
 	const dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];

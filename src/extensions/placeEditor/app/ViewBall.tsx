@@ -15,8 +15,8 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { hint } from "../../../app/actions/keys.js";
-import { VIEW } from "../../../app/actions/place.js";
+import { hint, keyFor } from "../../../app/actions/keys.js";
+import { TURNS, VIEW } from "../../../app/actions/place.js";
 import { cx } from "../../../app/cx.js";
 import { heldZoom } from "../../../app/heldView.js";
 import { Icon } from "../../../app/icons.jsx";
@@ -26,7 +26,7 @@ import { useAway, useTold } from "./BarChips.jsx";
 import { type Tool, ToolTile } from "./rooms/Tool.jsx";
 import { CameraMark, useOtherTools } from "./second/otherTools.jsx";
 import { sayAtHand } from "./shapes/AtHand.jsx";
-import { GIZMO, RenderBadge, SpeedField } from "./Viewport.jsx";
+import { GIZMO, RenderBadge, SpeedField, useViewport } from "./Viewport.jsx";
 import type { ViewportController } from "./viewport/controller.js";
 import type { RenderSettings } from "./viewport/view.js";
 
@@ -109,6 +109,22 @@ const Ball = ({ at, name }: { at: RefObject<HTMLDivElement | null>; name?: strin
 	</div>
 );
 
+/** Said for as long as the view has no perspective; a press gives it back. */
+export function OrthoMark({ controller }: { controller: ViewportController }) {
+	const { ortho } = useViewport(controller);
+	if (!ortho) return null;
+	return (
+		<button
+			type="button"
+			className="vp-ortho"
+			title={hint("Press for perspective", TURNS.ortho)}
+			onClick={() => controller.setOrtho(false, true)}
+		>
+			Orthographic
+		</button>
+	);
+}
+
 /**
  * The readout, the speed and the rest. It stays mounted while it is shut: the
  * controller writes to it.
@@ -123,6 +139,7 @@ function Card({
 }) {
 	const { controller, speed, render, finger, card } = props;
 	const { rotation, position, rate, byCamera, keepByCamera, readout, keepReadout } = of;
+	const { ortho } = useViewport(controller);
 	return (
 		<div className="vp-view-card">
 			{children}
@@ -164,6 +181,18 @@ function Card({
 						))}
 					</div>
 				</div>
+				<label className="vp-snap" title="No perspective: near and far are one size">
+					<input
+						type="checkbox"
+						checked={ortho}
+						onChange={(e) => controller.setOrtho(e.target.checked)}
+					/>
+					<span>
+						{ifKeyed(keyFor(TURNS.ortho) ?? "")
+							? `Orthographic (${keyFor(TURNS.ortho)})`
+							: "Orthographic"}
+					</span>
+				</label>
 				<label className="vp-snap">
 					<input
 						type="checkbox"
@@ -201,6 +230,7 @@ export function ViewChip(props: CameraProps) {
 	const { finger } = props;
 	const of = useCamera(props);
 	const { open, setOpen, readout, wrap } = of;
+	const { ortho } = useViewport(props.controller);
 	return (
 		<div
 			className={cx(
@@ -213,8 +243,8 @@ export function ViewChip(props: CameraProps) {
 		>
 			<button
 				type="button"
-				className={cx("vp-chip vp-view-button", open && "on")}
-				title="View: axes, position and camera speed"
+				className={cx("vp-chip vp-view-button", (open || ortho) && "on")}
+				title={`View: axes, position and camera speed${ortho ? ". Orthographic" : ""}`}
 				aria-label="View"
 				aria-expanded={open}
 				onClick={() => setOpen((was) => !was)}
@@ -322,9 +352,10 @@ export function ViewBall({
 		...tools,
 	];
 	const others = useOtherTools(controller);
+	const { ortho } = useViewport(controller);
 	// Another button of the mode's is another height.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: it is asked for its place again.
-	useLayoutEffect(roomChanged, [all.length, others.length, bare, steers, side, children]);
+	useLayoutEffect(roomChanged, [all.length, others.length, ortho, bare, steers, side, children]);
 	return (
 		<div
 			className={cx(
@@ -339,6 +370,7 @@ export function ViewBall({
 		>
 			{children}
 			<Ball at={of.gizmo} name="Drag to turn, press an end to look along it" />
+			<OrthoMark controller={controller} />
 			<div className="vp-view-box" role="toolbar" aria-label="The view" data-surface="0">
 				{!bare && steers && (
 					<>

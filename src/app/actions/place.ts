@@ -178,6 +178,15 @@ export const TURNS = actions("place", {
 		words: ["opposite", "turn round", "behind", "camera", "180 degrees"],
 		keys: ["Num 9"],
 	},
+	// By this key alone: a side, a step and Focus are of whichever is on (the author, 28 Dec 2026).
+	ortho: {
+		...everywhere,
+		name: "Orthographic",
+		say: "Orthographic, or perspective",
+		icon: "vpAxes",
+		words: ["perspective", "projection", "parallel", "flat", "no perspective", "camera"],
+		keys: ["Num 5"],
+	},
 	stepLeft: step("Step Left", "Num 4", ["orbit left"]),
 	stepRight: step("Step Right", "Num 6", ["orbit right"]),
 	stepUp: step("Step Up", "Num 8", ["orbit up", "higher"]),

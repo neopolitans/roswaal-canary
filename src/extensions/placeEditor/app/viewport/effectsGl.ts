@@ -24,10 +24,16 @@ import {
 	quadIndices,
 } from "./effects.js";
 import { LEGACY_TEXTURES, legacyPixels } from "./legacyTextures.js";
-import { lookAt, multiply, perspective } from "./math.js";
 import { airOn, FEATURE_BIT, featureBits } from "./renderFeatures.js";
 import { effectShare, effectsShown } from "./renderViews.js";
-import { type Camera, FOV, type RenderSettings, renderDebug } from "./view.js";
+import {
+	type Camera,
+	FOV,
+	logFarOf,
+	type RenderSettings,
+	renderDebug,
+	viewProjection,
+} from "./view.js";
 
 const VS_FX = `#version 300 es
 precision highp float;
@@ -213,7 +219,7 @@ vec3 fxCurve(vec3 x) {
 }
 void main() {
 #ifdef LOG_DEPTH
-	gl_FragDepth = log2(max(vDepthW, 1e-6)) * logFar;
+	gl_FragDepth = logFar < 0.0 ? gl_FragCoord.z : log2(max(vDepthW, 1e-6)) * logFar;
 #endif
 	vec4 t = texture(fxImage, vUv);
 	if (FX[5].w > 4.5) { o = vec4(FX[8].w, 0.0, 0.0, 0.0); return; }
@@ -427,6 +433,7 @@ export class GlEffects {
 				at: camera.at,
 				aspect,
 				fov: camera.fovY ?? FOV,
+				ortho: camera.ortho,
 				reach: this.reach,
 				cover: this.cover,
 			},
@@ -470,10 +477,7 @@ export class GlEffects {
 			gl.bindBuffer(gl.ARRAY_BUFFER, null);
 		}
 		const reversed = this.host.reversed;
-		const viewProj = multiply(
-			perspective(camera.fovY ?? FOV, aspect, camera.near, camera.far, reversed, reversed),
-			lookAt(camera.eye, camera.at),
-		);
+		const viewProj = viewProjection(camera, aspect, reversed, reversed);
 		const block = effectBlock(
 			viewProj,
 			camera.eye,
@@ -484,7 +488,7 @@ export class GlEffects {
 			effectShare(mode),
 			frame,
 		);
-		const logFar = 1 / Math.log2(camera.far + 1);
+		const logFar = logFarOf(camera);
 		// Both programs given the block and the image's unit once; each batch picks one.
 		for (const [program, loc, far] of [
 			[this.particleProgram, this.particleBlock, this.particleLogFar],

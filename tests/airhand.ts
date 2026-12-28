@@ -5,7 +5,7 @@ import { Built, type BuiltBlock } from "../src/core/sketches/built.js";
 import { POINT } from "../src/core/sketches/line.js";
 import { type AirLine, type PlaceView, Planes, relaid } from "../src/core/sketches/planes.js";
 import type { SketchLine } from "../src/core/sketches/sketch.js";
-import { add, apart, dot, sub, unit, type V3 } from "../src/core/sketches/ways.js";
+import { add, apart, dot, long as length, sub, unit, type V3 } from "../src/core/sketches/ways.js";
 import { camera } from "./shapeshand.js";
 
 /** A block square to the world. */
@@ -20,8 +20,14 @@ export const block = (p: Vec, size: Vec): BuiltBlock => ({
 });
 
 /** The view from `eye` of the ground at 0 and of `blocks` on it. */
-export function placeView(eye: Vec, at: Vec, blocks: readonly BuiltBlock[] = []): PlaceView {
-	const see = camera(eye, at);
+export function placeView(
+	from: Vec,
+	at: Vec,
+	blocks: readonly BuiltBlock[] = [],
+	ortho = false,
+): PlaceView {
+	const see = camera(from, at, ortho);
+	const { eye } = see;
 	const seen = (x: number, y: number) => {
 		const d = see.ray(x, y);
 		let best = d[1] < -1e-6 ? -eye[1] / d[1] : Number.POSITIVE_INFINITY;
@@ -43,10 +49,10 @@ export function placeView(eye: Vec, at: Vec, blocks: readonly BuiltBlock[] = [])
 	};
 	let built: Built | null = null;
 	const view: PlaceView = {
-		eye,
+		eye: see.eye,
 		back: see.back,
 		dist: see.dist,
-		pixel: 1 / 800,
+		pixel: ortho ? length(sub(see.ray(501, 400), see.ray(500, 400))) : 1 / 800,
 		left: 0,
 		top: 0,
 		width: 1000,

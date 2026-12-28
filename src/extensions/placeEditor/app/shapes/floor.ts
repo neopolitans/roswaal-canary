@@ -10,6 +10,7 @@ import type { Ground } from "../../../../core/flow/drape.js";
 import type { FlowShape, Vec } from "../../../../core/flow/recipe.js";
 import { shapePieces } from "../../../../core/flow/shape.js";
 import { moveShape } from "../../../../core/flow/transform.js";
+import { aheadOf } from "../../../../core/sketches/stood.js";
 import type { Follow, Hit } from "./drawing.js";
 import { add, length, type V3 } from "./strokes.js";
 
@@ -28,7 +29,7 @@ export const takesFloor = (brush: Pick<Brush, "ground">, follow: Follow): boolea
 /** Where a ray meets the floor at the height `y`, `dist` from what the camera looks at; null where it does not. */
 export function floorHit(eye: V3, dir: V3, y: number, dist: number): Hit | null {
 	const t = (y - eye[1]) / dir[1];
-	if (!(dir[1] < 0) || !(t > 0) || t * length(dir) > Math.max(FAR.studs, dist * FAR.times))
+	if (!(dir[1] < 0) || !(t > 0) || aheadOf(t * length(dir)) > Math.max(FAR.studs, dist * FAR.times))
 		return null;
 	return { t, normal: UP, id: FLOOR };
 }

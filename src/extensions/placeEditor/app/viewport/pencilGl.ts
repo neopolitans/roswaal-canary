@@ -80,7 +80,13 @@ export class PencilGl {
 		frame: PencilFrame,
 	): void {
 		const { gl } = this;
-		this.steps(programs, depth, logFar, stepsOf(inOrder(look.pages, frame.eye), look.fade), frame);
+		this.steps(
+			programs,
+			depth,
+			logFar,
+			stepsOf(inOrder(look.pages, frame.eye, frame.back), look.fade),
+			frame,
+		);
 		if (look.keeps) this.keep(frame.width, frame.height);
 		this.steps(programs, depth, logFar, stepsOf(inHand(look)), frame);
 		const still = rowsIn(look);

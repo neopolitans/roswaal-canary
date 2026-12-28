@@ -259,7 +259,7 @@ export class PencilGpu {
 		frame: PencilFrame,
 	): void {
 		const steps = stepsOf(
-			[...inOrder(look.pages, frame.eye), ...(look.keeps ? [] : inHand(look))],
+			[...inOrder(look.pages, frame.eye, frame.back), ...(look.keeps ? [] : inHand(look))],
 			look.fade,
 		);
 		const on = steps.length > 0 && this.passFor(steps, frame.width, frame.height);

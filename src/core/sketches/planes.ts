@@ -25,6 +25,7 @@ import type { Vec } from "../flow/recipe.js";
 import { type Built, ON_PLANE } from "./built.js";
 import { JOINT, POINT } from "./line.js";
 import { lineBox, lineJoints, type Paper, type SketchLine } from "./sketch.js";
+import { aheadOf, offOf, seenFrom, shareOf, stoodBack } from "./stood.js";
 import {
 	add,
 	apart,
@@ -519,6 +520,14 @@ export class Planes {
 	private faces(n: V3, p: V3): number {
 		return Math.abs(dot(n, unit(sub(this.view.eye, p))));
 	}
+	/** How far before the camera a place is. */
+	private far(p: V3): number {
+		return aheadOf(apart(p, this.view.eye));
+	}
+	/** What is so far before the camera, in the middle of the view. */
+	private ahead(far: number): Vec {
+		return add(this.view.eye, this.view.back, -far - stoodBack());
+	}
 	private get near(): number {
 		return Math.max(0.06, this.view.dist * 0.005);
 	}
@@ -554,7 +563,7 @@ export class Planes {
 		for (let i = 0; i < n; i++) {
 			const [x, y, deep] = this.view.page(joint(joints, i));
 			// Behind the camera: nowhere on the page.
-			const there = deep > 0.2;
+			const there = deep > 0.2 + seenFrom();
 			at[i * 3] = there ? x : -1e6;
 			at[i * 3 + 1] = there ? y : -1e6;
 			at[i * 3 + 2] = there ? deep : 0.2;
@@ -607,7 +616,10 @@ export class Planes {
 	private isFromHere({ lies, view: from }: SketchLine, nearly = false): boolean {
 		if (!lies) return false;
 		const { eye, back, dist } = this.view;
-		if (apart(lies.eye, eye) > dist * (nearly ? FROM.near : 1e-4)) return false;
+		// By where the camera was: the eye of an orthographic view is far behind it.
+		const by = stoodBack();
+		const gone = by > 0 && from ? apart(from.eye, add(eye, back, -by)) : apart(lies.eye, eye);
+		if (gone > dist * (nearly ? FROM.near : 1e-4)) return false;
 		if (!from) return nearly || !lies.out || Math.abs(dot(lies.out, back)) > 0.2;
 		const [yaw, pitch] = [from.yaw * RAD, from.pitch * RAD];
 		const was: Vec = [
@@ -720,7 +732,7 @@ export class Planes {
 			return false;
 		if (!this.within(plane, x, y)) return false;
 		const p = this.under(plane, x, y);
-		return !!p && apart(p, view.eye) < apart(touch.p, view.eye) - this.near;
+		return !!p && this.far(p) < this.far(touch.p) - this.near;
 	}
 
 	// -- going on from a line ------------------------------------------------------------------------
@@ -812,18 +824,17 @@ export class Planes {
 		if (own?.chosen) return touch;
 		const seen = this.seenAt(q);
 		if (!seen) return touch;
-		const far = (p: V3) => apart(p, this.view.eye);
-		const at = far(seen.p);
+		const at = this.far(seen.p);
 		if (touch) {
 			// An edge of the thing itself is on that side of it, or not much behind.
 			const behind =
 				!touch.line &&
-				far(touch.p) > at + Math.max(this.near * 6, at * 0.04) &&
+				this.far(touch.p) > at + Math.max(this.near * 6, offOf(at) * 0.04) &&
 				Math.abs(dot(sub(touch.p, seen.p), seen.n ?? this.view.back)) > this.near * 2;
 			return behind ? seen : touch;
 		}
 		const there = own && own.from === this.view ? this.under(own, q.x, q.y) : null;
-		return there && far(there) < at + this.near * 3 ? null : seen;
+		return there && this.far(there) < at + this.near * 3 ? null : seen;
 	}
 
 	/** What a line begun there touches. */
@@ -835,9 +846,8 @@ export class Planes {
 	private gapBefore(x: number, y: number, p: V3): Touch | null {
 		const front = this.view.before?.(x, y);
 		if (!front) return null;
-		const { eye } = this.view;
-		const far = apart(front.p, eye);
-		if (apart(p, eye) < far + Math.max(this.near * 6, far * 0.04)) return null;
+		const far = this.far(front.p);
+		if (this.far(p) < far + Math.max(this.near * 6, offOf(far) * 0.04)) return null;
 		const at = add(front.p, front.n, 0.02);
 		const on = { p: at, n: front.n, at: this.view.page(at), score: 0, end: false, line: null };
 		return { ...on, built: "on" };
@@ -852,11 +862,10 @@ export class Planes {
 		if (line.gap === undefined) line.gap = this.gapBefore(raw[0].x, raw[0].y, start.p);
 		const { gap } = line;
 		if (!gap) return start;
-		const { eye } = this.view;
-		const [front, far] = [gap.p, start.p].map((p) => apart(p, eye));
+		const [front, far] = [gap.p, start.p].map((p) => this.far(p));
 		line.over ||= raw.some((q) => {
 			const h = this.hit(q);
-			return !!h && h.far > front * 0.8 && h.far < front + (far - front) * 0.25;
+			return !!h && h.far > shareOf(front, 0.8) && h.far < front + (far - front) * 0.25;
 		});
 		return line.over ? gap : start;
 	}
@@ -872,11 +881,11 @@ export class Planes {
 		const { eye } = this.view;
 		const on: { p: Vec; gap: boolean; x: number }[] = [];
 		for (const q of raw) {
-			const p = this.hit(q)?.p ?? add(eye, this.view.ray(q.x, q.y), 1e5);
+			const p = this.hit(q)?.p ?? add(eye, this.view.ray(q.x, q.y), 1e5 + stoodBack());
 			if (q.front === undefined) q.front = this.gapBefore(q.x, q.y, p);
 			on.push({ p: q.front?.p ?? p, gap: !!q.front, x: q.x });
 		}
-		const off = RAILING.off + Math.min(...on.map(({ p }) => apart(p, eye))) * RAILING.share;
+		const off = RAILING.off + offOf(Math.min(...on.map(({ p }) => this.far(p)))) * RAILING.share;
 		let best: { o: Vec; n: Vec; is: (p: V3) => boolean; many: number } | null = null;
 		const { tries } = RAILING;
 		const across = [...on].sort((a, b) => a.x - b.x);
@@ -926,14 +935,14 @@ export class Planes {
 		const [x, y] = touch.at;
 		const front = start && this.gapBefore(x, y, touch.p);
 		if (!front || !start) return false;
-		const [on, own, there] = [front, start, touch].map(({ p }) => apart(p, this.view.eye));
+		const [on, own, there] = [front, start, touch].map(({ p }) => this.far(p));
 		return Math.abs(own - on) < (there - on) / 2;
 	}
 
 	private hit(q: PagePoint): Hit | null {
 		if (q.hit === undefined) {
 			const spot = this.view.seen(q.x, q.y);
-			q.hit = spot && { ...spot, far: apart(spot.p, this.view.eye) };
+			q.hit = spot && { ...spot, far: this.far(spot.p) };
 		}
 		return q.hit;
 	}
@@ -1025,7 +1034,8 @@ export class Planes {
 		for (const h of hits) {
 			const own = sides.find(
 				({ h: { p, n: out } }) =>
-					dot(out, h.n) > 0.985 && Math.abs(dot(sub(h.p, p), out)) < Math.max(0.1, h.far * 0.006),
+					dot(out, h.n) > 0.985 &&
+					Math.abs(dot(sub(h.p, p), out)) < Math.max(0.1, offOf(h.far) * 0.006),
 			);
 			if (own) own.many++;
 			else sides.push({ h, many: 1 });
@@ -1081,7 +1091,7 @@ export class Planes {
 			if (solid.every((h, i) => i === 0 || Math.abs(h.far - solid[i - 1].far) < leap))
 				return this.at(solid[0].p, back, { skin: true });
 		}
-		const ahead = add(view.eye, back, -dist);
+		const ahead = this.ahead(dist);
 		const middle = round
 			? round
 			: solid.length > 1
@@ -1323,7 +1333,7 @@ export class Planes {
 			const f = this.first(raw, way);
 			const p = f.wall && this.under(plane, from.x, from.y);
 			const h = this.hit(from);
-			if (p && h && apart(p, this.view.eye) > h.far + 1) return false;
+			if (p && h && this.far(p) > h.far + 1) return false;
 		}
 		// Closed round a piece of the ground, beside what is drawn: a plan of something, that lies there.
 		return !(way.shut && !this.within(plane, from.x, from.y) && isLevel(this.first(raw, way).n));
@@ -1410,14 +1420,14 @@ export class Planes {
 			near = view.dist;
 			for (const q of some) {
 				const h = this.hit(q);
-				if (h) near = Math.min(near, this.into(h.p) * OVER.before);
+				if (h) near = Math.min(near, shareOf(this.into(h.p), OVER.before));
 			}
 		}
-		return this.at(add(view.eye, view.back, -near), view.back);
+		return this.at(this.ahead(near), view.back);
 	}
 	/** How far into the view a place is. */
 	private into(p: V3): number {
-		return -dot(sub(p, this.view.eye), this.view.back);
+		return aheadOf(-dot(sub(p, this.view.eye), this.view.back));
 	}
 	/** How far into the view a note through `some` hangs, by what it is written over; null where that is nothing, or further off than all one would write of. */
 	private overAt(line: AirLine, some: readonly PagePoint[]): number | null {
@@ -1436,14 +1446,14 @@ export class Planes {
 		all.sort((a, b) => a - b);
 		let [near, most] = [all[0], 0];
 		for (let i = 0, end = 0; i < all.length; i++) {
-			while (end < all.length && all[i] >= all[end] * OVER.share) end++;
+			while (end < all.length && all[i] >= shareOf(all[end], OVER.share)) end++;
 			if (end - i > most) [near, most] = [all[i], end - i];
 		}
 		if (land * 2 > all.length) {
 			line.beside ??= this.partBy(line.raw[0]);
-			if (near > line.beside * OVER.times) near = line.beside;
+			if (near > shareOf(line.beside, OVER.times)) near = line.beside;
 		}
-		return near * OVER.before;
+		return shareOf(near, OVER.before);
 	}
 	/** How far into the view the nearest part is that is seen round a point of the page; Infinity for none. */
 	private partBy({ x, y }: PagePoint): number {
@@ -1616,14 +1626,14 @@ export class Planes {
 			}
 			const p = this.under(plane, q.x + a[0] * s + b[0] * t, q.y + a[1] * s + b[1] * t);
 			const anywhere = plane.is === "water" || laid.writes || laid.from;
-			return p && (anywhere || apart(p, this.view.eye) < most) ? p : null;
+			return p && (anywhere || this.far(p) < most) ? p : null;
 		};
 		const there = raw.map(place);
 		if (there.filter((p) => p).length > n * MOST_OF) return there;
 		// Hardly any of it is on that: as far off as what is looked at, there is always a place.
 		const { view } = this;
 		const first = there.find((p) => p);
-		const facing = this.at(first ?? add(view.eye, view.back, -view.dist), view.back);
+		const facing = this.at(first ?? this.ahead(view.dist), view.back);
 		line.laid = { ...laid, plane: { ...facing, group: plane.group }, start: null, end: null };
 		return raw.map((q) => this.under(facing, q.x, q.y));
 	}
@@ -1730,7 +1740,7 @@ export class Planes {
 	private isBefore(raw: readonly PagePoint[], plane: Plane): boolean {
 		return raw.every((q) => {
 			const [p, h] = [this.under(plane, q.x, q.y), this.hit(q)];
-			return !p || !h || h.far > apart(p, this.view.eye) * 0.999;
+			return !p || !h || h.far > shareOf(this.far(p), 0.999);
 		});
 	}
 	/** It in what is written: the first of that, or one more. Answers whether it is writing. */
@@ -1766,7 +1776,7 @@ export class Planes {
 			plane.chosen ||
 			(there &&
 				this.faces(plane.n, there) > SQUARE &&
-				(laid.same || apart(there, view.eye) < view.dist * 1.3));
+				(laid.same || this.far(there) < view.dist * 1.3));
 		const page = note || reads ? { ...plane, group } : { ...this.pageAt(line, box), group };
 		this.writing = {
 			plane: page,
@@ -1893,7 +1903,7 @@ export class Planes {
 		this.writing = this.beside = null;
 		const own = this.plane;
 		const { view } = this;
-		const here = at ?? own?.o ?? add(view.eye, view.back, -view.dist);
+		const here = at ?? own?.o ?? this.ahead(view.dist);
 		const base = own ?? this.standing(here);
 		const ways = base.ways ?? [base.n, base.x, base.y];
 		const all = [...ways].sort((a, b) => Math.abs(a[1]) - Math.abs(b[1]));
@@ -1951,8 +1961,7 @@ export class Planes {
 		if (!plane || start) return found;
 		// Neither on something nor on a flat that runs along what is seen there.
 		const [p, h] = [this.under(plane, x, y), this.hit({ x, y })];
-		const { eye } = this.view;
-		return { ...found, air: !p || !h || Math.abs(apart(p, eye) - h.far) > this.near * 3 };
+		return { ...found, air: !p || !h || Math.abs(this.far(p) - h.far) > this.near * 3 };
 	}
 	/** The line that a note begun here would go on from, and the flat it would lie on; null for one by itself. */
 	noteFrom(x: number, y: number, reach: number, now?: number): Omit<From, "joined"> | null {
@@ -1990,7 +1999,7 @@ export class Planes {
 			if (x > box[0] - m && y > box[1] - m && x < box[2] + m && y < box[3] + m)
 				return { plane, start };
 		}
-		return { plane: this.standing(add(view.eye, view.back, -view.dist)), start };
+		return { plane: this.standing(this.ahead(view.dist)), start };
 	}
 
 	/** The one in hand as a sheet to look square at: as large as the lines on it. */

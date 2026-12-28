@@ -7,6 +7,7 @@
 
 import { sizedStyle } from "../../../../core/flow/brush.js";
 import type { Vec } from "../../../../core/flow/recipe.js";
+import { aheadOf, stoodBack } from "../../../../core/sketches/stood.js";
 import type { BrushHand } from "./brushHand.js";
 import { isLine } from "./brushHand.js";
 import { begun, type Follow, gapsOf, type Hit, type LineHost, type Sheet } from "./drawing.js";
@@ -172,7 +173,9 @@ export class GridHand {
 				? null
 				: feltRound(host.line, { x, y, finger: false, wide, gaps: gapsOf(brush) });
 		const long = length(dir);
-		const terrain = free ? null : host.line.terrain(eye, unit(dir), met ? met.t * long : REACH);
+		const terrain = free
+			? null
+			: host.line.terrain(eye, unit(dir), met ? met.t * long : REACH + stoodBack());
 		if (!terrain) {
 			this.asked = { by, shown: this.begins(along, startsOn(felt, met)) };
 			return this.asked.shown;
@@ -235,7 +238,7 @@ export class GridHand {
 		const face = this.put ? this.slope : (shown?.on && shown.sheet.n) || null;
 		this.move((sheet, along) => {
 			const far = farOf(sheet, along);
-			const p = far === null ? sheet.p : add(along.eye, unit(along.dir), far);
+			const p = far === null ? sheet.p : add(along.eye, unit(along.dir), far + stoodBack());
 			return nextSheet({ p, n: sheet.n }, { ...along, face });
 		});
 	}
@@ -265,7 +268,10 @@ export class GridHand {
 		if (!to) return;
 		const { eye, dist, target } = host.line.look();
 		// As far off by the lens there is.
-		const from = host.fly({ ...to, dist: (to.dist * dist) / (length(add(eye, target, -1)) || 1) });
+		const from = host.fly({
+			...to,
+			dist: (to.dist * dist) / (aheadOf(length(add(eye, target, -1))) || 1),
+		});
 		this.squared = { from, n: this.put.n, since: this.now() };
 		// The place it was looked at is the middle now.
 		this.spot = host.middle();
@@ -290,7 +296,7 @@ export class GridHand {
 		const { sheet, on, tied } = found;
 		const along = { eye, dir: line.ray(spot.x, spot.y) };
 		const far = farOf(sheet, along);
-		const at = far === null ? null : add(eye, unit(along.dir), far);
+		const at = far === null ? null : add(eye, unit(along.dir), far + stoodBack());
 		const guide: Omit<SheetSeen, "x" | "y"> = {
 			at,
 			plane: { o: countedFrom(sheet), ...linesOn(sheet.n, back) },

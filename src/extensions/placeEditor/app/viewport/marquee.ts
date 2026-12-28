@@ -75,6 +75,10 @@ export interface ScreenRect {
 
 /** How the camera sees: where it stands, its unit axes, and the view's size. */
 export interface ViewShot {
+	/** `tan` as the camera itself has it, where the eye is put further back: see core/sketches/stood.ts. */
+	wide?: number;
+	/** How far from the eye what is seen begins: 0 without. */
+	begins?: number;
 	eye: number[];
 	forward: number[];
 	right: number[];
@@ -107,7 +111,7 @@ export function screenPoint(shot: ViewShot, point: ArrayLike<number>): [number, 
 	const d = [point[0] - shot.eye[0], point[1] - shot.eye[1], point[2] - shot.eye[2]];
 	const dot = (v: number[]) => d[0] * v[0] + d[1] * v[1] + d[2] * v[2];
 	const z = dot(shot.forward);
-	if (z <= 0) return null;
+	if (z <= (shot.begins ?? 0)) return null;
 	const aspect = shot.width / shot.height;
 	const sx = dot(shot.right) / z / (shot.tan * aspect);
 	const sy = dot(shot.up) / z / shot.tan;

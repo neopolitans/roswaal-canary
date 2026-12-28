@@ -10,6 +10,7 @@
  * Ray/Triangle Intersection", 1997).
  */
 
+import { isFarBack, offOf, seenFrom } from "../../../../core/sketches/stood.js";
 import { type TerrainBlock, unfold } from "../../core/terrainBlocks.js";
 import { WATER_VERTEX, type WaterBlock } from "../../core/terrainWater.js";
 
@@ -134,13 +135,20 @@ export class DrawnLand {
 
 	/** What a ray from `eye` along `dir` meets first within `most` of its lengths, from the side it is seen from; `through`: water is none. Null for nothing. */
 	hit(eye: V3, dir: V3, most: number, through = false): LandHit | null {
+		// Nor what an orthographic view does not show, before where what is seen begins.
+		if (seenFrom() > 0 && isFarBack(eye)) {
+			const by = seenFrom() / Math.hypot(...dir);
+			const from = eye.map((v, a) => v + dir[a] * by);
+			const found = this.hit(from, dir, most - by, through);
+			return found && { ...found, t: found.t + by };
+		}
 		const over = dir.map((v) => 1 / (v || 1e-12));
 		const ground = this.first(this.ground, eye, dir, over, most);
 		const water = through ? null : this.first(this.water, eye, dir, over, ground?.t ?? most);
 		if (!ground || !water || water.normal[1] > LEVEL) return water ?? ground;
 		// Where water reaches into the shore a little of its side is before that, here and there.
 		const long = Math.hypot(...dir);
-		return (ground.t - water.t) * long < SHORE.studs + ground.t * long * SHORE.share
+		return (ground.t - water.t) * long < SHORE.studs + offOf(ground.t * long) * SHORE.share
 			? ground
 			: water;
 	}

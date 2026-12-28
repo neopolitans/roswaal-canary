@@ -57,7 +57,15 @@ export function placeOffers({
 	const always = {
 		...offersOf(
 			TURNS,
-			Object.fromEntries(turns.map((turn) => [turn, { run: () => controller.turnView(turn) }])),
+			Object.fromEntries(
+				turns.map((turn) => [
+					turn,
+					{
+						...(turn === "ortho" ? { on: state.ortho } : {}),
+						run: () => controller.turnView(turn),
+					},
+				]),
+			),
 		),
 		...offersOf(VIEW, {
 			shapes: own("shapes"),

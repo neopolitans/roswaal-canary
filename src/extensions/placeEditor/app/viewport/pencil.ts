@@ -334,6 +334,8 @@ export interface PencilLook {
 export interface PencilFrame {
 	viewProj: ArrayLike<number>;
 	eye: readonly number[];
+	/** With no perspective: the way back to the camera, which every place is seen from. */
+	back?: readonly number[];
 	/** The target's size, and the place's depth's, in pixels. */
 	width: number;
 	height: number;
@@ -430,7 +432,11 @@ const outside = ({ low, high, half }: LineRows, cuts: PencilPart["cuts"]): boole
  * parted along the other, so front and side can stand in each other; and the
  * lines that lie in the place are parted by them all.
  */
-export function inOrder(pages: readonly PencilPage[], eye: readonly number[]): PencilPart[] {
+export function inOrder(
+	pages: readonly PencilPage[],
+	eye: readonly number[],
+	flat?: readonly number[],
+): PencilPart[] {
 	const out: PencilPart[] = [];
 	const loose = pages.filter((page) => !page.paper && isDrawn(page));
 	const go = (papers: readonly PencilPage[], cuts: readonly (readonly number[])[]) => {
@@ -453,7 +459,7 @@ export function inOrder(pages: readonly PencilPage[], eye: readonly number[]): P
 		}
 		const before = [...n, d];
 		const behind = [...n.map((v) => -v), -d];
-		const faces = dot3(eye, n) >= d;
+		const faces = flat ? dot3(flat, n) >= 0 : dot3(eye, n) >= d;
 		const part = (side: readonly number[]) => [...cuts, side].slice(-CUTS);
 		go(faces ? back : front, part(faces ? behind : before));
 		out.push({ page: first, cuts: cuts.map(([x, y, z, w]) => [x, y, z, w - MEETS]) });
@@ -536,8 +542,9 @@ export function pencilBlock(
 	}
 	// Pixels a stud is across, one stud off: the view's own angle, whatever way it looks.
 	const pixels = (Math.hypot(vp[1], vp[5], vp[9]) * frame.height) / 2;
-	const faces = paper && n ? dot3(eye, n) - dot3(paper.at, n) : 0;
 	const away = paper ? Math.hypot(...eye.map((v, a) => v - paper.at[a])) : 1;
+	const towards = paper && n ? dot3(eye, n) - dot3(paper.at, n) : 0;
+	const faces = frame.back && n ? dot3(frame.back, n) * away : towards;
 	out.set([eye[0], eye[1], eye[2], paper ? 0 : 1], at + 32);
 	out.set([frame.width, frame.height, frame.deepWidth, frame.deepHeight], at + 36);
 	const faint = paper ? (paper.picked ? FAINT_OWN : 0) : air ? FAINT_AIR : FAINT;
@@ -872,6 +879,7 @@ bool cut(vec3 world) {
 }
 float depthAt(vec3 deep) {
 #ifdef LOG_DEPTH
+	if (logFar < 0.0) return -0.5 - 0.5 * deep.x / deep.y;
 	return -log2(1.0 + deep.y / deep.z) * logFar;
 #else
 	return deep.x / deep.y;

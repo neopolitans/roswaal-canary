@@ -163,7 +163,7 @@ import {
 } from "./imageBatch.js";
 import { grainSeed, lensBlock, sunLight, sunOnScreen } from "./lens.js";
 import { LensGpu } from "./lensGpu.js";
-import { invert, lookAt, multiply, perspective } from "./math.js";
+import { invert } from "./math.js";
 import { mistMoves, mistShown } from "./mist.js";
 import { MistGpu } from "./mistGpu.js";
 import {
@@ -298,6 +298,7 @@ import { MOVING_DECAY, UPSCALE_WGSL, type UpscaleMode } from "./upscale.js";
 import type { Nv12Reader } from "./videoRead.js";
 import {
 	autoLightGrid,
+	backOf,
 	backToFront,
 	blurSigma,
 	boundsExtent,
@@ -312,6 +313,7 @@ import {
 	CELL_EASE_PARTS,
 	CellEase,
 	COST_FULL,
+	cameraKey,
 	cascadeBlock,
 	coarseOrigin,
 	coarseRestarts,
@@ -319,6 +321,7 @@ import {
 	DOF_GATHERED,
 	DOF_HALF,
 	DOF_QUARTERED,
+	depthStuds,
 	dofActive,
 	dofBlock,
 	type EffectSteps,
@@ -400,6 +403,7 @@ import {
 	planLightGrid,
 	postActive,
 	probeFaces,
+	pulledTo,
 	quadRuns,
 	REFLECT_THROUGH,
 	REFLECT_THROUGH_MOST,
@@ -453,6 +457,7 @@ import {
 	skyBoxNear,
 	skyReachAt,
 	skyReachMoved,
+	sortedFrom,
 	splitByMesh,
 	sunMapInfo,
 	surfaceTriangles,
@@ -464,6 +469,7 @@ import {
 	unionBox,
 	type ViewQuality,
 	type ViewRenderer,
+	viewProjection,
 	wholeSkyBlock,
 } from "./view.js";
 import { FOG_AT, WATER_UNIFORM, WATER_WGSL, WAVE_SIZE, WaterState, waveLevels } from "./water.js";
@@ -5653,20 +5659,13 @@ export class WebGpuView implements ViewRenderer {
 			this.occlusionStale = false;
 			return;
 		}
-		const vp = multiply(
-			perspective(
-				camera.fovY ?? FOV,
-				this.width / this.height,
-				camera.near,
-				camera.far,
-				true,
-				true,
-			),
-			lookAt(camera.eye, camera.at),
-		);
+		const vp = viewProjection(camera, this.width / this.height, true, true);
 		const planes = sidePlanes(vp);
+		// By how far from the eye things are, which says nothing with no perspective.
 		this.occludable =
-			passes.occlusion && draws.some((d) => d.chunks && occlusionTests(d.indexCount));
+			passes.occlusion &&
+			!camera.ortho &&
+			draws.some((d) => d.chunks && occlusionTests(d.indexCount));
 		const depth =
 			this.occludable && depthFits(this.depthImage, camera.eye) ? this.depthImage : null;
 		this.cullView = { vp, eye: [...camera.eye] };
@@ -5762,7 +5761,7 @@ export class WebGpuView implements ViewRenderer {
 			for (let i = 1; i < runs.length; i += 2) drawn += runs[i];
 		}
 		// The see-through parts one by one, in the order they are drawn, back to front.
-		this.sortClear(camera.eye);
+		this.sortClear(sortedFrom(camera));
 		for (const c of this.clear) {
 			of += c.count;
 			const runs = rowRuns(c.sorted, c.count, seen);
@@ -6034,7 +6033,7 @@ export class WebGpuView implements ViewRenderer {
 	private marksFrame(viewProj: Float32Array, camera: Camera): GizmoFrame {
 		return {
 			viewProj,
-			eye: camera.eye,
+			...pulledTo(camera),
 			width: this.width,
 			height: this.height,
 			ratio: this.width / (this.canvas?.clientWidth || this.width),
@@ -7634,7 +7633,7 @@ export class WebGpuView implements ViewRenderer {
 	/** The last frame, for the line in hand to be drawn over its kept picture; null with none kept. */
 	private pencilOn: PencilFrame | null = null;
 	/** How the last frame that kept its depth for one was seen. */
-	private pencilNear: { near: number; far: number } | null = null;
+	private pencilNear: Pick<Camera, "near" | "far" | "ortho"> | null = null;
 
 	setPencil(look: PencilLook | null): void {
 		this.pencil = look;
@@ -7655,6 +7654,7 @@ export class WebGpuView implements ViewRenderer {
 		return {
 			viewProj: frameVp,
 			eye: camera.eye,
+			back: camera.ortho ? backOf(camera) : undefined,
 			width,
 			height,
 			deepWidth: depth.width,
@@ -7666,10 +7666,8 @@ export class WebGpuView implements ViewRenderer {
 	async readDeep(width: number, height: number): Promise<DeepRead | null> {
 		const { pencilGpu, depth, pencilNear } = this;
 		if (!this.pencil || !pencilGpu || !depth || !pencilNear) return null;
-		const { near, far } = pencilNear;
+		const studs = depthStuds(pencilNear);
 		const read = await pencilGpu.read(depth, width, height);
-		// `perspective`'s, reversed.
-		const studs = (d: number) => (d > 0 ? (near * far) / (d * (far - near) + near) : Infinity);
 		return read && { ...read, height, studs };
 	}
 
@@ -10901,6 +10899,7 @@ fn at(c: vec2i) -> u32 {
 		return (
 			painterlyDrawn(this.lighting?.post, postOn, !!this.quality.painterly) &&
 			this.render.mode === "lit" &&
+			!this.ortho &&
 			!this.sketchWanted(postOn)
 		);
 	}
@@ -11130,7 +11129,8 @@ fn at(c: vec2i) -> u32 {
 	private sketchWanted(postOn: boolean): boolean {
 		return (
 			sketchbookDrawn(this.lighting?.post, postOn, this.quality.sketchbook) &&
-			this.render.mode === "lit"
+			this.render.mode === "lit" &&
+			!this.ortho
 		);
 	}
 
@@ -11818,17 +11818,7 @@ fn at(c: vec2i) -> u32 {
 
 	private setCamera(camera: Camera): void {
 		const vp = jitterClip(
-			multiply(
-				perspective(
-					camera.fovY ?? FOV,
-					this.width / this.height,
-					camera.near,
-					camera.far,
-					true,
-					true,
-				),
-				lookAt(camera.eye, camera.at),
-			),
+			viewProjection(camera, this.width / this.height, true, true),
 			this.jitter,
 			this.width,
 			this.height,
@@ -12020,8 +12010,12 @@ fn at(c: vec2i) -> u32 {
 		q.writeBuffer(buffer, 64, new Float32Array([reach, 0, 0, 0]));
 	}
 
+	/** The frame has no perspective: what goes by where the eye is, and by a distance read from the depth, is not drawn. */
+	private ortho = false;
+
 	draw(camera: Camera, still = false): void {
 		const started = performance.now();
+		this.ortho = !!camera.ortho;
 		this.stampThis =
 			this.timerMode === "every" ||
 			(this.timerMode === "sampled" && this.timedFrames++ % TIMER_SAMPLE === 0);
@@ -12042,7 +12036,7 @@ fn at(c: vec2i) -> u32 {
 			const moving = this.effects?.last.moving ?? false;
 			const step = this.still.next(
 				still,
-				`${camera.eye.join(",")} ${camera.at.join(",")} ${this.width}x${this.height} ${up ? `${this.upOut?.width}x${this.upOut?.height}` : ""}`,
+				`${cameraKey(camera)} ${this.width}x${this.height} ${up ? `${this.upOut?.width}x${this.upOut?.height}` : ""}`,
 				moving,
 			);
 			this.jitter = step.jitter;
@@ -12119,7 +12113,8 @@ fn at(c: vec2i) -> u32 {
 		// has none. Never otherwise.
 		// Not while a video is recorded: the frame is then another canvas's.
 		const rec = this.recTo;
-		const canvasRead = dofTests.over && !up && !rec && dofActive(this.lighting?.post, postOn);
+		const canvasRead =
+			dofTests.over && !up && !rec && !this.ortho && dofActive(this.lighting?.post, postOn);
 		if (canvasRead !== this.canvasRead) this.readCanvas(canvasRead);
 		const shown = this.context.getCurrentTexture();
 		// A video's frame is its own canvas's, the video's size, and the view's
@@ -12246,9 +12241,9 @@ fn at(c: vec2i) -> u32 {
 		const eyeStep = this.motionEye
 			? Math.hypot(...camera.eye.map((v, a) => v - (this.motionEye as number[])[a]))
 			: Number.POSITIVE_INFINITY;
-		const cameraKey = `${camera.eye.join(",")} ${camera.at.join(",")} ${camera.fovY ?? FOV}`;
-		const cameraMoved = cameraKey !== this.motionKey;
-		this.motionKey = cameraKey;
+		const pose = cameraKey(camera);
+		const cameraMoved = pose !== this.motionKey;
+		this.motionKey = pose;
 		this.motionEye = [...camera.eye];
 		const forced = mapsDue || farKind || farFirst || eyeStep > MOTION_JUMP || everyMap;
 		const budget = this.motion;
@@ -12434,7 +12429,8 @@ fn at(c: vec2i) -> u32 {
 		const post = postActive(this.lighting?.post, postOn);
 		// A DepthOfFieldEffect, once its pipelines are built: the place drawn
 		// into the frame, which it reads with the place's depth (see blurByDepth).
-		const dof = dofActive(this.lighting?.post, postOn) && !!this.dofDown && !!this.dofBlur;
+		const dof =
+			!this.ortho && dofActive(this.lighting?.post, postOn) && !!this.dofDown && !!this.dofBlur;
 		// The Glow area view draws the place as the final output does, so it
 		// lays the glow the same ways, moving and still, and outlines the
 		// rectangle in whichever does (glowEdge).
@@ -12706,6 +12702,7 @@ fn at(c: vec2i) -> u32 {
 			!heat &&
 			!wire &&
 			!tinted &&
+			!this.ortho &&
 			!this.probe &&
 			mistShown(this.lighting?.mist) &&
 			// None under water: it lies on the ground in the open.
@@ -13297,7 +13294,7 @@ fn at(c: vec2i) -> u32 {
 		if (pencil && this.depth) {
 			const { width, height } = recFrame ?? shown;
 			const frame = this.pencilFrame(camera, width, height);
-			this.pencilNear = { near: camera.near, far: camera.far };
+			this.pencilNear = { near: camera.near, far: camera.far, ortho: camera.ortho };
 			const look = keptView ? pencil : { ...pencil, keeps: false };
 			if (frame) this.pencilGpu?.draw(encoder, canvasView, this.depth, look, frame);
 			if (frame && keptView) {
@@ -13904,6 +13901,7 @@ fn at(c: vec2i) -> u32 {
 			weatherFalls(this.lighting?.weather) &&
 			!!this.weatherQ &&
 			(mode === "lit" || mode === "glowArea") &&
+			!this.ortho &&
 			!this.probe
 		);
 	}
@@ -14016,12 +14014,7 @@ fn at(c: vec2i) -> u32 {
 		if (count <= 0) return;
 		const gpu = this.weatherGpuNow();
 		const fovY = camera.fovY ?? FOV;
-		const viewProj =
-			this.frameVp ??
-			multiply(
-				perspective(fovY, this.width / this.height, camera.near, camera.far, true, true),
-				lookAt(camera.eye, camera.at),
-			);
+		const viewProj = this.frameVp ?? viewProjection(camera, this.width / this.height, true, true);
 		const f = [0, 1, 2].map((k) => camera.at[k] - camera.eye[k]);
 		const fl = Math.hypot(f[0], f[1], f[2]) || 1;
 		const fw = f.map((x) => x / fl);
@@ -14272,7 +14265,7 @@ fn at(c: vec2i) -> u32 {
 		detail: boolean,
 	): { pipeline: GPURenderPipeline; group: GPUBindGroup } | null {
 		const clouds = this.lighting?.clouds;
-		if (!cloudsShown(clouds) || !this.frameVp) return null;
+		if (!cloudsShown(clouds) || !this.frameVp || this.ortho) return null;
 		this.clouds ??= new CloudsGpu(this.device);
 		const gpu = this.clouds;
 		if (!this.cloudModule) {
@@ -16638,7 +16631,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	 * Called once a frame, after cull.
 	 */
 	private ssrShowing(): boolean {
-		if (this.ssrSeesAny()) this.ssrQuiet = 0;
+		if (this.ortho) this.ssrQuiet = SSR_LINGER_FRAMES;
+		else if (this.ssrSeesAny()) this.ssrQuiet = 0;
 		else if (this.ssrQuiet < SSR_LINGER_FRAMES) this.ssrQuiet++;
 		if (this.ssrQuiet < SSR_LINGER_FRAMES) return true;
 		this.ssrSeenFrom = null;
@@ -20084,6 +20078,8 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 	/** The cascades last drawn, to draw them again only when they moved. */
 	private cascadeLast: Float32Array = new Float32Array(CASCADE_BLOCK);
 	private cadence = new CascadeCadence();
+	/** The sun's maps are of a view with no perspective. */
+	private shadowsOrtho = false;
 	/** The place's box, kept with its fingerprint. */
 	private box: { min: number[]; max: number[] } | null = null;
 
@@ -20118,7 +20114,16 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 			fits,
 		);
 		// While only the camera moves, only the maps whose slice left them: see CascadeCadence.
-		const step = this.cadence.next(fresh, fits, this.cascadeLast, l?.sun ?? [0, 1, 0], partsMoved);
+		// All of them as the perspective comes or goes, so that it has the very shadows it had.
+		const turned = this.shadowsOrtho !== !!camera.ortho;
+		this.shadowsOrtho = !!camera.ortho;
+		const step = this.cadence.next(
+			fresh,
+			fits,
+			this.cascadeLast,
+			l?.sun ?? [0, 1, 0],
+			partsMoved || turned,
+		);
 		const due = step?.due ?? [];
 		const on = step?.block[SUN_CASCADES.length * 16 + 7] === 1;
 		const maps = on

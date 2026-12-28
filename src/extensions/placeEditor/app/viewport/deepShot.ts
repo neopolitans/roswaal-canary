@@ -5,6 +5,8 @@
  * while the hand moves.
  */
 
+import { offOf } from "../../../../core/sketches/stood.js";
+
 /** A renderer's depth, read back: `depth` row by row from the top, `studs` how far into the view one of its numbers is. */
 export interface DeepRead {
 	width: number;
@@ -82,7 +84,7 @@ export class DeepShot {
 			[this.at(i, j + 1), (1 - s) * t],
 			[this.at(i + 1, j + 1), s * t],
 		]) {
-			if (Math.abs(k - own) > own * STEP) return own;
+			if (Math.abs(k - own) > offOf(own) * STEP) return own;
 			sum += share / k;
 		}
 		return 1 / sum;
@@ -116,10 +118,10 @@ export class DeepShot {
 		const far = this.far(x, y);
 		const land = this.land(this.ray(x, y));
 		// By its own faces, and not by pixels. Water may be what was read back there, or what is seen through it.
-		const isAt = (t: number) => Math.abs(t - far) < SAME.studs + far * SAME.share;
+		const isAt = (t: number) => Math.abs(t - far) < SAME.studs + offOf(far) * SAME.share;
 		// Grass stands before the ground it is on: a line is drawn on that, and not on a blade.
 		const isGrass = (t: number) =>
-			t > far && t - far < GRASS.studs + far * GRASS.share && this.bare(this.ray(x, y), t);
+			t > far && t - far < GRASS.studs + offOf(far) * GRASS.share && this.bare(this.ray(x, y), t);
 		if (land && (isAt(land.over ?? land.t) || (land.water ? land.t < far : isGrass(land.t))))
 			return {
 				p: this.place(x, y, land.t),
@@ -131,7 +133,7 @@ export class DeepShot {
 		// The way its face runs each way across, from the side that is of the same face.
 		const across = (dx: number, dy: number): [number, number, number] | null => {
 			let best: [number, number, number] | null = null;
-			let least = far * STEP * ROUND;
+			let least = offOf(far) * STEP * ROUND;
 			for (const k of [1, -1]) {
 				const there = this.far(x + dx * k, y + dy * k);
 				if (Math.abs(there - far) >= least) continue;

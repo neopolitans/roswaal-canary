@@ -23,6 +23,7 @@ import { FOAM_STYLE, madeNew, readRecipe } from "../../../../core/flow/recipe.js
 import { FOAM_PLACED } from "../../../../core/flow/sea/foam.js";
 import { SEA_PLACED } from "../../../../core/flow/sea/seas.js";
 import type { WaterBrush } from "../../../../core/flow/waterBrush.js";
+import { aheadOf, offOf, stoodBack } from "../../../../core/sketches/stood.js";
 import { Clean, type Place } from "./clean.js";
 import { type LineHost, pressureOf, type Sheet } from "./drawing.js";
 import { floorGround, floorHit } from "./floor.js";
@@ -85,7 +86,7 @@ export function wetBegun(
 ): Vec {
 	const { target, back, dist } = host.look();
 	const through = host.through() ?? target;
-	const seen = (at: Vec | null) => (at && length(sub(at, eye)) < dist * FAR ? at : null);
+	const seen = (at: Vec | null) => (at && aheadOf(length(sub(at, eye))) < dist * FAR ? at : null);
 	const put = host.sheet?.();
 	const grid = host.grid();
 	const floor = grid === null ? null : floorHit(eye, ray, grid, dist);
@@ -160,7 +161,7 @@ export class WetStroke extends Held {
 		const ray = host.ray(clientX, clientY);
 		const met = host.ground(eye, ray);
 		const long = length(ray);
-		const asked = host.terrain(eye, unit(ray), met ? met.t * long : REACH);
+		const asked = host.terrain(eye, unit(ray), met ? met.t * long : REACH + stoodBack());
 		const begin = (t: number | undefined, normal?: V3) => {
 			this.begin(eye, ray, t === undefined ? null : { at: add(eye, ray, t), normal: normal ?? UP });
 			this.take();
@@ -234,7 +235,7 @@ export class WetStroke extends Held {
 					: from &&
 						((this.onCrest ? this.crestAt(eye, e) : null) ??
 							onPlane(eye, host.ray(e.clientX, e.clientY), from, UP));
-			if (!p || length(sub(p, eye)) > dist * FAR) continue;
+			if (!p || aheadOf(length(sub(p, eye))) > dist * FAR) continue;
 			const press = pressureOf(e);
 			if (press > 0) {
 				this.pressed += press;
@@ -473,7 +474,7 @@ export class WetStroke extends Held {
 				on: false,
 				floor: from[1],
 				sheet: UP,
-				reach: Math.max(1, -dot(sub(from, eye), back)),
+				reach: Math.max(1, offOf(-dot(sub(from, eye), back))),
 				eye: [...eye],
 				back: [...back],
 				seed: 0,

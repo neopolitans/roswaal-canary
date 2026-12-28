@@ -35,6 +35,7 @@ export const RELEASES_1_1: Release[] = [
 			"Isolated and looked at straight along an axis, a piece is drawn flat, with the grid behind it.",
 			"Tiled duplicates has an **Isolate** button: the piece and its copies alone, each in its cell.",
 			"**Show keys**: hold a key and a row in the corner shows what it does with the mouse or pen there. `?` shows them all the time. Settings › Workspace › Show keys.",
+			"**Orthographic**, on `Num 5` and in the 3D view's menu under the axes: no perspective, to check what lines up. What you look at keeps its size, and `Num 5` again gives your view back.",
 			"**The number pad turns the 3D view**, in every mode: `Num 1` front, `Num 3` right, `Num 7` top, `Num 9` round to the other side, and steps, nearer and farther on the rest. It no longer picks tools there: the number row does.",
 		],
 		changed: [

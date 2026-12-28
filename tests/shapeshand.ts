@@ -2,6 +2,7 @@
 
 import { groundOf } from "../src/core/flow/drape.js";
 import type { PathShape, Vec } from "../src/core/flow/recipe.js";
+import { FAR_BACK, standBack, stoodBack } from "../src/core/sketches/stood.js";
 import { BrushHand } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
 import {
 	Drawing,
@@ -38,20 +39,27 @@ export const brush = (id: string) => {
 	return found;
 };
 
-/** A camera at `eye` that looks at `at`, 1000 by 800. */
-export function camera(eye: Vec, at: Vec) {
-	const back = unit(sub(eye, at));
+/** A camera at `from` that looks at `at`, 1000 by 800; `ortho`: with no perspective, as the view gives its eye then. */
+export function camera(from: Vec, at: Vec, ortho = false) {
+	const back = unit(sub(from, at));
+	const far = ortho ? FAR_BACK : 0;
+	const away = length(sub(from, at));
+	const eye = ortho ? add(from, back, far) : from;
+	const seen = <T>(what: T): T => {
+		standBack(far, away);
+		return what;
+	};
 	const x = unit(cross([0, 1, 0], back));
 	const y = cross(back, x);
-	const f = 800;
+	const f = (800 * (away + far)) / away;
 	return {
 		eye,
 		back,
-		dist: length(sub(eye, at)),
+		dist: away,
 		target: at,
 		pitch: Math.asin(back[1]),
 		ray: (u: number, v: number): Vec =>
-			add(add(sub([0, 0, 0], back), x, (u - 500) / f), y, -(v - 400) / f),
+			seen(add(add(sub([0, 0, 0], back), x, (u - 500) / f), y, -(v - 400) / f)),
 		page: (p: V3): [number, number] => {
 			const d = sub(p, eye);
 			const deep = -dot(d, back);
@@ -67,7 +75,9 @@ export function hostOf(boxes: readonly Box[], see: Camera, grid: number | null =
 		look: () => see,
 		ray: see.ray,
 		ground: (eye, dir): Hit | null => {
-			const hit = ground([...eye] as Vec, unit(dir), 1000);
+			const by = length(eye) > FAR_BACK / 2 ? stoodBack() - 200 : 0;
+			const from = by > 0 ? add(eye, unit(dir), by) : ([...eye] as Vec);
+			const hit = ground(from, unit(dir), 1000);
 			return hit && { t: length(sub(hit.p, eye)) / length(dir), normal: hit.n, id: 1 };
 		},
 		terrain: () => null,

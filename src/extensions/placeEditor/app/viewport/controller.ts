@@ -79,6 +79,13 @@ import {
 } from "../../../../core/sketches/sketch.js";
 import { readSketch } from "../../../../core/sketches/sketchFile.js";
 import {
+	aheadOf,
+	FAR_BACK,
+	seenFrom,
+	standBack,
+	stoodBack,
+} from "../../../../core/sketches/stood.js";
+import {
 	type SketchThing,
 	thingAt,
 	thingById,
@@ -400,6 +407,7 @@ import {
 	ambientGrid,
 	type Camera,
 	CascadeCadence,
+	cameraKey,
 	DEFAULT_RENDER,
 	type EffectSteps,
 	type HazeShown,
@@ -590,6 +598,8 @@ export interface ViewportState {
 	/** Null with Select put down: the camera alone. */
 	tool: Tool | null;
 	speed: number;
+	/** The view has no perspective, as Roblox's Camera.ProjectionType has it. It is the view's own, and in no file. */
+	ortho: boolean;
 	/** Which way Up and Down, E and Q go. */
 	riseBy: RiseBy;
 	backend: "WebGPU" | "WebGL2" | null;
@@ -1147,7 +1157,6 @@ function isUnder(nodes: PlaceOutline["nodes"], row: number, holder: number): boo
 const TURN = Math.PI * 2;
 /** Frames waited for what is seen to be read back, while what reads it is built. */
 const DEEP_TRIES = 90;
-const sameCamera = ({ eye, at }: Camera): string => [...eye, ...at].join();
 
 /** The places whose shapes from another time were looked for since the page was opened. */
 const sketchTold = {
@@ -1167,6 +1176,8 @@ const sketchTold = {
 };
 /** How far into the view Terrain is asked for, studs. */
 const LAND_REACH = 6000;
+/** Seen from less far above than this the ground is hardly there: see `shownBefore`. */
+const LOW = Math.PI / 18;
 const recovered = new Set<string>();
 /** The places whose own sketch was offered since the page was opened. */
 const sketchesOffered = new Set<string>();
@@ -1217,6 +1228,7 @@ export class ViewportController {
 	private state: ViewportState = {
 		tool: "select",
 		speed: 1,
+		ortho: false,
 		riseBy: "vertical",
 		backend: null,
 		fellBack: false,
@@ -1816,7 +1828,10 @@ export class ViewportController {
 		const box = canvas.getBoundingClientRect();
 		const d = this.rayAt(x - box.left, y - box.top, box);
 		const n = Math.hypot(d[0], d[1], d[2]) || 1;
-		return { eye: this.eye(), dir: d.map((v) => v / n) };
+		const dir = d.map((v) => v / n);
+		// With no perspective from before all that is seen, and not from as far back as the eye is.
+		const by = this.state.ortho ? FAR_BACK + this.camera().near : 0;
+		return { eye: this.eye().map((v, a) => v + dir[a] * by), dir };
 	}
 
 	/** Closes the menu over the view: chosen from, or pressed away from. */
@@ -3415,7 +3430,7 @@ export class ViewportController {
 		const picked = this.selection;
 		if (picked.length === 0 || this.hidden("handles")) return null;
 		const world = space === "world";
-		const from = eye ?? this.camera().eye;
+		const from = this.state.ortho ? this.eye() : (eye ?? this.camera().eye);
 		// Settings' Gizmo size scales every handle, as it scales how far a press reaches them.
 		const size = this.gizmoSize() * this.lens();
 		const kAt = (c: number[]) =>
@@ -3940,7 +3955,7 @@ export class ViewportController {
 		if (!probe.asking && ray !== probe.asked) {
 			probe.asking = true;
 			probe.asked = ray;
-			placeTerrainHit(place.stamp, eye, dir, GROUND_REACH)
+			this.hostLand(place.stamp, eye, dir, GROUND_REACH + stoodBack())
 				.then((hit) => {
 					probe.last = hit
 						? { point: eye.map((v, a) => v + dir[a] * hit.t), normal: hit.normal }
@@ -4489,7 +4504,7 @@ export class ViewportController {
 				if (terrain?.kind !== "voxels" || !stamp || this.alone) return null;
 				// As it is drawn, once it is: `land` has it.
 				if (this.terrain.land.some) return null;
-				return placeTerrainHit(stamp, eye, dir, most);
+				return this.hostLand(stamp, eye, dir, most);
 			},
 			around: (id) => this.rowsUnder([this.clickTarget(id, "top")]),
 			fly: (to) => this.flyTo(to),
@@ -4946,7 +4961,7 @@ export class ViewportController {
 		const k = height / 2 / tan;
 		const ray = this.rayAt(x - box.left, y - box.top, box);
 		const solid = rayHit({ ...place, translucent: onlyRowsOfNone(place).kinds }, this.eye(), ray);
-		const land = this.landHit(this.eye(), ray, LAND_REACH);
+		const land = this.landHit(this.eye(), ray, LAND_REACH + stoodBack());
 		const thing = thingAt(
 			thingsOf(book.sketch),
 			({ page: { paper } }, a, b, c) => {
@@ -5055,7 +5070,7 @@ export class ViewportController {
 		this.cam.pitch = clampPitch((pitch * Math.PI) / 180);
 		this.cam.dist = Math.max(0.5, dist);
 		// Isolated, a flat view stands further back than it says.
-		const far = this.cam.dist / this.lens();
+		const far = this.state.ortho ? this.cam.dist : this.cam.dist / this.lens();
 		const back = this.back();
 		this.cam.target = eye.map((v, a) => v - far * back[a]);
 		this.redraw();
@@ -5145,9 +5160,23 @@ export class ViewportController {
 		return this.alone ? null : this.terrain.land.hit(eye, dir, most, throughWater());
 	}
 
+	/** What the host says a ray meets of Terrain within `most`: from an orthographic view's eye, asked from before what is seen. */
+	private async hostLand(
+		stamp: string,
+		eye: readonly number[],
+		dir: readonly number[],
+		most: number,
+	): ReturnType<typeof placeTerrainHit> {
+		const by = most > FAR_BACK / 2 ? FAR_BACK + this.camera().near : 0;
+		if (by === 0) return placeTerrainHit(stamp, eye, dir, most);
+		const from = eye.map((v, a) => v + dir[a] * by);
+		const hit = await placeTerrainHit(stamp, from, dir, most - by);
+		return hit && { ...hit, t: hit.t + by };
+	}
+
 	/** The same for what was read back of a frame, where water covers what a line lies on. */
 	private landSeen(eye: readonly number[], dir: readonly number[]) {
-		const hit = this.landHit(eye, dir, LAND_REACH);
+		const hit = this.landHit(eye, dir, LAND_REACH + stoodBack());
 		if (!hit || !throughWater()) return hit;
 		const top = this.terrain.land.hit(eye, dir, hit.t);
 		return top?.water ? { ...hit, over: top.t } : hit;
@@ -5160,14 +5189,17 @@ export class ViewportController {
 		// Asked again for as long as a pipeline is being built for it.
 		for (let i = 0; i < DEEP_TRIES && this.view === view; i++) {
 			// The last frame is of a camera that has gone on since.
-			if (this.drawnAs !== sameCamera(this.camera())) {
+			if (this.drawnAs !== cameraKey(this.camera())) {
 				await new Promise((r) => requestAnimationFrame(r));
 				continue;
 			}
 			const box = canvas.getBoundingClientRect();
 			const [width, height] = [Math.round(box.width), Math.round(box.height)];
 			const eye = this.eye();
-			const read = await view.readDeep(width, height);
+			const by = stoodBack();
+			const seen = await view.readDeep(width, height);
+			// From where the ways into the view are given from.
+			const read = seen && { ...seen, studs: (depth: number) => seen.studs(depth) + by };
 			const ray = (x: number, y: number) => this.rayAt(x, y, box);
 			if (read)
 				return new DeepShot(
@@ -5489,7 +5521,7 @@ export class ViewportController {
 		const { clientWidth = 0, clientHeight = 0 } = this.canvas ?? {};
 		const aspect = clientHeight > 0 ? clientWidth / clientHeight : 16 / 9;
 		// Through the angle it has when it is not flat: `lens` narrows that and stands back to match.
-		const tan = Math.tan(this.fovY() / 2) / this.lens();
+		const tan = Math.tan(this.fovY() / 2) / (this.state.ortho ? 1 : this.lens());
 		this.turning++;
 		this.cam = { ...this.cam, ...framing(box, this.cam, tan, aspect, asTurned) };
 		this.redraw();
@@ -5749,15 +5781,53 @@ export class ViewportController {
 		return [c * Math.sin(this.cam.yaw), Math.sin(this.cam.pitch), c * Math.cos(this.cam.yaw)];
 	}
 
+	/** Where ways into the view are from: the camera, or with no perspective far behind it (stood.ts). */
 	private eye(): number[] {
+		const { ortho } = this.state;
+		if (ortho) standBack(FAR_BACK, this.cam.dist, FAR_BACK + this.cam.dist - this.shownBefore());
+		else standBack(0, 0);
 		const b = this.back();
-		const dist = this.cam.dist / this.lens();
+		const dist = ortho ? this.cam.dist + FAR_BACK : this.cam.dist / this.lens();
 		return this.cam.target.map((v, a) => v + dist * b[a]);
 	}
+	/** With no perspective: how far before what is looked at what is shown begins, and the distance that was for. */
+	private flat = { dist: 0, before: 0 };
+	/**
+	 * The same as the view is now. It begins at the camera, as with
+	 * perspective: a mountain behind that would stand before all one looks at.
+	 * Nearer in it stays before what is seen (`scaleTo`); and seen from above it
+	 * is further back, for level ground to go on to the foot of the picture.
+	 */
+	private shownBefore(): number {
+		const { dist, pitch } = this.cam;
+		if (this.flat.dist !== dist) this.flat = { dist, before: dist };
+		// By itself there is nothing else to be in the way.
+		if (this.alone) return 1e5;
+		const steep = Math.abs(pitch);
+		const ground = Math.tan(this.fovY() / 2) / Math.tan(Math.max(1e-3, steep));
+		const share = Math.min(4, ground) * Math.min(1, steep / LOW);
+		return Math.max(this.flat.before, dist * share);
+	}
+	/** Where the camera is, as it is drawn from and said. */
+	private stand(): number[] {
+		if (!this.state.ortho) return this.eye();
+		const b = this.back();
+		return this.cam.target.map((v, a) => v + this.cam.dist * b[a]);
+	}
 
-	/** Isolated, how much narrower the view's angle is for looking straight along an axis: see `flatness`. */
+	/**
+	 * How much narrower the angle is that ways into the view are given by than
+	 * the camera's: with no perspective as the eye is far behind it, and
+	 * isolated for looking straight along an axis (see `flatness`).
+	 */
 	private lens(): number {
+		if (this.state.ortho) return this.cam.dist / (this.cam.dist + FAR_BACK);
 		return this.alone ? flatness(this.back()) : 1;
+	}
+	/** Half the view's height, one stud from `eye`. */
+	private tan(): number {
+		const own = Math.tan(this.fovY() / 2);
+		return this.state.ortho ? own * this.lens() : own;
 	}
 
 	/**
@@ -5785,7 +5855,7 @@ export class ViewportController {
 			right[2] * forward[0] - right[0] * forward[2],
 			right[0] * forward[1] - right[1] * forward[0],
 		];
-		const tan = Math.tan(this.fovY() / 2);
+		const tan = this.tan();
 		const picture = fittedRect(box, this.recSize);
 		const at = viewNdc(x, y, box, this.recSize);
 		const sx = at.x * tan * (picture.width / picture.height);
@@ -5796,6 +5866,14 @@ export class ViewportController {
 	private camera(): Camera {
 		// Square to a paper, what stands before it is not seen.
 		const cut = this.state.sketching?.cut() ?? 0;
+		if (this.state.ortho)
+			return {
+				eye: this.stand(),
+				at: this.cam.target,
+				...this.deepNow(cut),
+				fovY: this.fovY(),
+				ortho: true,
+			};
 		return {
 			eye: this.eye(),
 			at: this.cam.target,
@@ -5804,6 +5882,32 @@ export class ViewportController {
 			far: Math.max(40000, this.cam.dist * 200),
 			fovY: this.fovY(),
 		};
+	}
+
+	/**
+	 * From where to where an orthographic view sees, from the camera: from
+	 * `shownBefore` to the end of the place, and no further than there is
+	 * anything, for the depth to tell faces apart.
+	 */
+	private deepNow(cut: number): { near: number; far: number } {
+		const { target, dist } = this.cam;
+		const back = this.back();
+		let [near, far] = [-4 * dist, 8 * dist];
+		const holds = (p: readonly number[], round: number) => {
+			const deep = dist - p.reduce((sum, v, a) => sum + (v - target[a]) * back[a], 0);
+			near = Math.min(near, deep - round);
+			far = Math.max(far, deep + round);
+		};
+		if (this.place) holds(this.place.centre, this.place.radius);
+		const land = this.alone ? null : this.terrain.bounds();
+		if (land)
+			holds(
+				land.low.map((v, a) => (v + land.high[a]) / 2),
+				Math.hypot(...land.low.map((v, a) => land.high[a] - v)) / 2,
+			);
+		// And what is drawn or carried a little out of it.
+		near = Math.max(near - 500, dist - this.shownBefore());
+		return { near: cut > 0 ? cut - FAR_BACK : near, far: Math.min(far + 500, 1e5) };
 	}
 
 	/** The vertical field of view the place's Camera gives the view as it is now: see viewFovY. */
@@ -5817,7 +5921,7 @@ export class ViewportController {
 				? c.clientWidth / c.clientHeight
 				: 16 / 9;
 		const fovY = viewFovY(this.place?.camera, aspect);
-		return this.alone ? 2 * Math.atan(Math.tan(fovY / 2) * this.lens()) : fovY;
+		return this.alone && !this.state.ortho ? 2 * Math.atan(Math.tan(fovY / 2) * this.lens()) : fovY;
 	}
 
 	/** How the camera sees the view now, for what a box drawn on it holds. */
@@ -5834,7 +5938,8 @@ export class ViewportController {
 			forward,
 			right,
 			up,
-			tan: Math.tan(this.fovY() / 2),
+			tan: this.tan(),
+			...(this.state.ortho ? { wide: Math.tan(this.fovY() / 2), begins: seenFrom() } : {}),
 			// The picture's own size and place where a video's frame is fitted in the canvas.
 			...(this.recSize ? fittedRect(box, this.recSize) : { width: box.width, height: box.height }),
 		};
@@ -5888,6 +5993,7 @@ export class ViewportController {
 
 	/** The first view of a place: its own, where its Camera says so, or the whole of it. */
 	private startView(place: PlaceScene): void {
+		this.setOrtho(false);
 		const { position, rotation: r, startOrbit: orbit } = place.camera ?? {};
 		if (!position || !r || !orbit) return this.fitAll();
 		const eye = [position[0], position[1], position[2]];
@@ -6050,9 +6156,10 @@ export class ViewportController {
 	async insertSpot(size: readonly number[], aim?: InsertAim): Promise<number[] | null> {
 		const place = this.rayed();
 		if (!place) return null;
-		const eye = aim ? [...aim.eye] : this.eye();
+		const eye = aim ? [...aim.eye] : this.stand();
 		const forward = aim ? [...aim.dir] : this.back().map((v) => -v);
-		const reach = aim ? AIMED_REACH : INSERT_DISTANCE;
+		const before = this.state.ortho ? Math.max(0, -this.camera().near) : 0;
+		const reach = aim ? AIMED_REACH + before : INSERT_DISTANCE;
 		const { move, moveOn } = this.state.snap;
 		const part = rayHit(place, eye, forward);
 		let ground: InsertHit | null = null;
@@ -6122,6 +6229,8 @@ export class ViewportController {
 		this.letTurn();
 		this.cam.yaw -= dx * 0.005;
 		this.cam.pitch = clampPitch(this.cam.pitch + dy * 0.005);
+		// With no perspective there is nowhere it stands: it turns round what it looks at.
+		if (this.state.ortho) return;
 		const b = this.back();
 		this.cam.target = eye.map((v, a) => v - this.cam.dist * b[a]);
 	}
@@ -6140,6 +6249,7 @@ export class ViewportController {
 
 	/** Zooms by `factor`, through the point orbited rather than onto it: see `zoomThrough`. */
 	private zoom(factor: number): void {
+		if (this.state.ortho) return this.scaleTo(factor);
 		const { dist, advance } = this.alone
 			? zoomThrough(this.cam.dist, factor, 0.05)
 			: zoomThrough(this.cam.dist, factor);
@@ -6151,13 +6261,33 @@ export class ViewportController {
 	}
 
 	/**
+	 * With no perspective a zoom makes the picture larger, with nothing in its
+	 * way: about the middle, or what is `by` from it there, in studs.
+	 */
+	private scaleTo(factor: number, by: readonly number[] = [0, 0, 0]): void {
+		const { cam } = this;
+		const dist = Math.min(1e5, Math.max(this.alone ? 0.05 : 0.5, cam.dist * factor));
+		if (!Number.isFinite(dist)) return;
+		const goes = 1 - dist / cam.dist;
+		// What is seen there stays before what is shown, as it does before a camera that comes nearer.
+		const eye = this.eye();
+		const far = cam.dist + FAR_BACK;
+		const way = this.back().map((v, a) => by[a] / far - v);
+		const met = this.metAlong(eye, way);
+		const before = met ? cam.dist - aheadOf(met.t) + dist : this.flat.before;
+		this.flat = { dist, before: Math.max(dist, before) };
+		cam.dist = dist;
+		for (let a = 0; a < 3; a++) cam.target[a] += by[a] * goes;
+	}
+
+	/**
 	 * A pinch or a wheel, along the middle of the view: it stops before what
 	 * stands there, and goes through that: see zoomAhead.ts. `begins`: another
 	 * pinch, or the wheel turned again after a pause.
 	 */
 	private zoomBy(factor: number, by: "hand" | "wheel", begins: boolean): void {
 		const { alone, cam, place } = this;
-		if (!place) return this.zoom(factor);
+		if (!place || this.state.ortho) return this.zoom(factor);
 		const least = alone ? 0.05 : undefined;
 		if (begins || !this.zoomsAhead) this.zoomsAhead = new ZoomAhead(cam.dist, by, least);
 		const back = this.back();
@@ -6179,7 +6309,7 @@ export class ViewportController {
 	private metAlong(eye: number[], d: number[]): { t: number; stops: number } | null {
 		const place = this.rayed();
 		const part = place && rayHit(place, eye, d);
-		const land = this.landHit(eye, d, part?.t ?? LAND_REACH);
+		const land = this.landHit(eye, d, part?.t ?? LAND_REACH + stoodBack());
 		const met = land ?? part;
 		if (!met) return null;
 		const row = !land && part ? this.words.get(part.id) : undefined;
@@ -6202,6 +6332,14 @@ export class ViewportController {
 		if (!box || !this.place) return this.zoom(factor);
 		const eye = this.eye();
 		const back = this.back();
+		if (this.state.ortho) {
+			const ray = this.rayAt(x, y, box);
+			const far = this.cam.dist + FAR_BACK;
+			return this.scaleTo(
+				factor,
+				ray.map((v, a) => (v + back[a]) * far),
+			);
+		}
 		if (begins || !this.zooming) {
 			const ray = this.rayAt(x, y, box);
 			const met = this.metAlong(eye, ray);
@@ -6241,7 +6379,7 @@ export class ViewportController {
 
 	/** Where the camera is and which way it looks, as the corner shows it: see `CameraPose`. */
 	cameraPose(): CameraPose {
-		const [x, y, z] = this.eye();
+		const [x, y, z] = this.stand();
 		let turn = ((this.cam.yaw * 180) / Math.PI) % 360;
 		if (turn > 180) turn -= 360;
 		if (turn <= -180) turn += 360;
@@ -6411,12 +6549,21 @@ export class ViewportController {
 		const { profiling, sketching, shaping } = this.state;
 		if (!this.view || profiling || this.drag || sketching?.isDrawing) return;
 		if (shaping?.isDrawing || shaping?.hands.busy) return;
+		if (turn === "ortho") return this.setOrtho(!this.state.ortho, true);
 		const by = nearerBy(turn);
 		if (by !== null) return this.steerNearer(by, begins);
 		// Pressed again on the way, it goes on from where that was to end.
 		const on = this.turnsTo?.run === this.turning ? this.turnsTo : this.cam;
 		const to = turned(turn, on);
 		if (to) this.turnTo(to.yaw, to.pitch);
+	}
+	/** With perspective or without: the camera is where it was. `says`: which it is now is said. */
+	setOrtho(on: boolean, says = false): void {
+		if (on === this.state.ortho) return;
+		this.set({ ortho: on });
+		if (says) sayAtHand({ words: on ? "Orthographic" : "Perspective", ms: 1400 });
+		this.showOverlay();
+		this.redraw();
 	}
 	/** Where the view is being turned to. */
 	private turnsTo: (Heading & { run: number }) | null = null;
@@ -6492,8 +6639,12 @@ export class ViewportController {
 			const up =
 				this.state.riseBy === "camera" ? cameraUp(this.cam.yaw, this.cam.pitch) : [0, 1, 0];
 			const move = [0, 0, 0];
+			const { ortho } = this.state;
+			let on = 0;
 			const push = (x: number, y: number, z: number) => {
-				for (let a = 0; a < 3; a++) move[a] += right[a] * x - b[a] * z + up[a] * y;
+				on += z;
+				const into = ortho ? 0 : z;
+				for (let a = 0; a < 3; a++) move[a] += right[a] * x - b[a] * into + up[a] * y;
 			};
 			for (const code of this.held) push(...FLY_KEYS[code]);
 			// Pushed up is forward.
@@ -6501,6 +6652,11 @@ export class ViewportController {
 			push(mx, this.rise, -my);
 			const d = BASE_SPEED * this.state.speed * dt;
 			for (let a = 0; a < 3; a++) this.cam.target[a] += move[a] * d;
+			// Going into the view shows nothing with no perspective: it is nearer as a zoom is.
+			if (ortho && on !== 0)
+				this.scaleTo(
+					Math.exp(-Math.sign(on) * Math.min(3 * dt, (Math.abs(on) * d) / this.cam.dist)),
+				);
 		}
 	}
 
@@ -8832,7 +8988,7 @@ export class ViewportController {
 		if (!this.isolation) this.terrain.look(camera.eye);
 		view.draw(camera, this.stillNext);
 		this.stillNext = false;
-		if (sketching) this.drawnAs = sameCamera(camera);
+		if (sketching) this.drawnAs = cameraKey(camera);
 		const pivot = performance.now();
 		this.drawPivot();
 		if (this.alone || this.sizesMark) this.drawSizes();
@@ -9944,7 +10100,7 @@ export class ViewportController {
 	/** Where the camera is in the world, in studs, as Roblox writes a Position: "12.3, 4.5, -67.8". */
 	private cameraPosition(): string {
 		const n = (v: number) => (Math.abs(v) < 0.05 ? 0 : v).toFixed(1);
-		const [x, y, z] = this.eye();
+		const [x, y, z] = this.stand();
 		return `${n(x)}, ${n(y)}, ${n(z)}`;
 	}
 
@@ -10098,7 +10254,8 @@ export class ViewportController {
 	private drawHandles(eye?: number[]): void {
 		if (!this.view) return;
 		const built = new HandleBuilder();
-		const set = this.handleSet(eye);
+		const from = this.state.ortho || !eye ? this.eye() : eye;
+		const set = this.handleSet(from);
 		const note = set && !set.live ? (set.note ?? null) : null;
 		if (note !== this.state.handleNote) this.set({ handleNote: note });
 		if (set) {
@@ -10129,11 +10286,11 @@ export class ViewportController {
 			}
 		}
 		if (!this.hidden("handles")) {
-			this.state.tiling?.draw(built, eye ?? this.eye(), this.handleHover?.tile);
+			this.state.tiling?.draw(built, from, this.handleHover?.tile);
 			this.state.shaping?.draw3d(built);
 			this.state.sketching?.draw3d(built);
 		}
-		this.view.setHandles(built.build(eye ?? this.eye()));
+		this.view.setHandles(built.build(from));
 	}
 
 	/** The turn's wedge over the view while a ring is dragged: see sweep.ts. */
@@ -10436,7 +10593,7 @@ export class ViewportController {
 	 * in front of them; and with Light ranges on the lights near `eye`, and the
 	 * gizmos that are on (see `visualGizmos.ts`), faint behind what is.
 	 */
-	private showOverlay(view = this.view, eye: number[] = this.eye()): void {
+	private showOverlay(view = this.view, eye: number[] = this.stand()): void {
 		if (!view) return;
 		if (this.hidden("overlay")) {
 			// Found again when shown: followGizmos has nothing to follow meanwhile.
@@ -10461,7 +10618,8 @@ export class ViewportController {
 		this.gizmoAt = gizmoCell(eye);
 		// Near and sized as from where it stands with no flat view: see `lens`.
 		const { target } = this.cam;
-		const near = eye.map((v, a) => target[a] + (v - target[a]) * this.lens());
+		const lens = this.state.ortho ? 1 : this.lens();
+		const near = eye.map((v, a) => target[a] + (v - target[a]) * lens);
 		const lights = this.state.render.lightRanges
 			? lightGizmoLines(this.place?.lights, near)
 			: new Float32Array();

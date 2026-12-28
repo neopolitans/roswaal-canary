@@ -433,7 +433,7 @@ import {
 	type ViewMenu,
 	viewMenuFor,
 } from "./viewMenu.js";
-import { modeOf, type ViewMode } from "./viewModes.js";
+import { modeOf, VIEW_MODES, type ViewMode } from "./viewModes.js";
 import { DEFAULT_GIZMOS, type GizmoSettings, gizmosOn, visualGizmoLines } from "./visualGizmos.js";
 
 /** Of `rows`, those that draw a MeshPart's or FileMesh's mesh, or its box: not a mesh made here. */
@@ -4357,11 +4357,30 @@ export class ViewportController {
 	 * kept as it is drawn.
 	 */
 	async goTo(mode: ViewMode): Promise<void> {
+		// One waited for is no more what is asked.
+		if (!this.away) this.shapesOut = this.sketchStays = false;
 		if (mode === modeOf(this.state) || this.state.tiling || this.state.profiling) return;
 		if (this.state.shaping && !(await this.state.shaping.leave())) return;
 		this.state.sketching?.close();
-		if (mode === "sculpt") this.agreed(() => this.startShapes());
-		if (mode === "sketch") this.startSketch();
+		if (mode === "sculpt")
+			this.agreed(() => {
+				this.startShapes();
+				this.shapesOut = this.waitsFor(mode);
+			});
+		if (mode === "sketch") {
+			this.startSketch();
+			this.sketchStays = this.waitsFor(mode);
+		}
+	}
+	/** The place is still being got ready to be drawn: `mode` is gone to once it is. */
+	private waitsFor(mode: ViewMode): boolean {
+		const { view, place, book, state } = this;
+		if (this.away || state.error) return false;
+		if (mode === "sketch" ? view && !view.setPencil : view && place) return false;
+		if (view && place && book) return false;
+		const label = VIEW_MODES.find(({ id }) => id === mode)?.label;
+		sayAtHand({ words: `${label} opens once the place is here` });
+		return true;
 	}
 
 	/** The keys of the mode it is in, Build as well, are said while a hand rests, and not only as one is held: see ShowKeys.tsx. */
@@ -4689,6 +4708,8 @@ export class ViewportController {
 		this.pickBeside(null);
 		this.unseen = null;
 		this.tellUnseen();
+		// Asked for before it was here.
+		if (this.sketchStays) this.startSketch();
 		this.within = null;
 		this.sketchTwice();
 		this.offerSketch();
@@ -6749,7 +6770,8 @@ export class ViewportController {
 		this.sketchShown = false;
 		this.showSketch(view);
 		if (this.sketchStays) this.startSketch();
-		if (this.shapesOut) this.startShapes();
+		// One asked for before there was a view is agreed to first, as any.
+		if (this.shapesOut) this.agreed(() => this.startShapes());
 		else if (this.state.shaping) this.state.shaping.placeDrawn();
 		this.shapesSeen?.placeDrawn();
 		void this.recoverShapes();

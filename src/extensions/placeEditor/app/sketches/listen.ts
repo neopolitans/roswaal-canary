@@ -25,6 +25,7 @@ export function listenSketchKeys(session: SketchSession): () => void {
 		// Held in 3D, a scroll moves the flat: what it does by itself waits until it is let go.
 		on: once(() => (getState().on === "air" ? session.grid.hold(true) : session.drawOnNext())),
 		flat: once(() => session.turnFlat()),
+		join: once(() => session.join(!getState().joins)),
 		square: once(() => session.lookSquare()),
 		hidden: once(() => session.hide(!getState().hidden)),
 		look: once(() => session.look(!getState().looking)),

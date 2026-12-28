@@ -20,6 +20,7 @@ export type SketchKey =
 	| "note"
 	| "on"
 	| "flat"
+	| "join"
 	| "square"
 	| "hidden"
 	| "look"
@@ -47,6 +48,7 @@ export const SKETCH_GESTURES: readonly Gesture<SketchKey, "draw">[] = [
 	own(SKETCH.note, "note"),
 	own(SKETCH.on, "on"),
 	own(SKETCH.flat, "flat"),
+	own(SKETCH.join, "join"),
 	own(SKETCH.square, "square"),
 	own(SKETCH.hidden, "hidden"),
 	own(SKETCH.look, "look"),

@@ -143,6 +143,12 @@ export const SKETCH = actions(
 			keys: ["G"],
 		},
 		flat: { name: "Next Plane, in 3D", icon: "tileGrid", words: ["plane"], keys: ["P"] },
+		join: {
+			name: "Join Lines",
+			icon: "sketch",
+			words: ["go on", "continue", "connect", "ends"],
+			keys: ["J"],
+		},
 		square: {
 			name: "Look Square at It",
 			say: "Look square at it",

@@ -342,7 +342,16 @@ export function SketchOver({ session }: Of) {
 							state={state}
 							press="Press for darker"
 							tilt="Tilt to shade"
-						/>
+						>
+							<label className="shapes-tick">
+								<input
+									type="checkbox"
+									checked={state.joins}
+									onChange={(e) => session.join(e.target.checked)}
+								/>
+								<span>Join lines that you draw from</span>
+							</label>
+						</PenSettings>
 					)}
 				</ModePanel>
 			)}

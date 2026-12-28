@@ -471,7 +471,10 @@ function frame(t){asked=false;if(!live||document.hidden||fixed!==null)return;con
  for(let g=1;g<=8;g++){const d=Math.abs(sNow-g),near=d<.4,was=drawn[g];drawn[g]=near?(lagging?1:was===0&&others>.001?0:Math.min(1,was+dt/(g===5?10:g===2?3.6:2.6))):Math.max(0,was-dt/.3);if(drawn[g]<.004&&!near)drawn[g]=0;if(drawn[g]!==was)busy=true}
  busyLast=busy;
  // where something is being edited or the devices are alive, every picture is drawn
- if([5,6,7,8].some(g=>Math.abs(sNow-g)<.4))busy=true; // 7 too: its light runs along the wires and its door slides, which ten pictures a second showed as a stutter
+ // Every step has something that moves (her water, the sea, what is drawn in it), so every picture is drawn while it is seen, at the
+ // screen's own pace. What saves power is elsewhere: nothing is drawn in a hidden tab, with less motion asked for there are still
+ // pictures, and a device that cannot keep up is shown the film.
+ if(!lagging)busy=true;
  if(sNow<-.001)busy=true;if(sNow<-.97&&!moving)spin+=dt*SPIN;else if(sNow>=0)spin=0; // at the logo screen the view turns
  if(!busy&&t-lastDraw<(lagging?250:90)){wake();return}
  // behind: fewer pixels first, then no mirror in the sea

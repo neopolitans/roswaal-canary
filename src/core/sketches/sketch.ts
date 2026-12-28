@@ -35,6 +35,10 @@ export interface SketchLine {
 	used?: true;
 	/** The camera it was drawn from, to go back there. */
 	view?: DrawnFrom;
+	/** What the note or the drawing it is of was called: all its lines at the time have it. */
+	name?: string;
+	/** Not shown, though its layer is. */
+	hidden?: true;
 }
 
 /** A camera a line was drawn from: where it was, its turn round the world's up and its tilt in degrees, how far off what it turns about was, and how much it saw from top to bottom, in degrees. */
@@ -82,6 +86,17 @@ export interface SketchPage {
 
 export interface Sketch {
 	pages: readonly SketchPage[];
+}
+
+const seen = new WeakMap<readonly SketchLine[], readonly SketchLine[]>();
+/** Those of `lines` that are shown: the same list where all are. */
+export function shownLines(lines: readonly SketchLine[]): readonly SketchLine[] {
+	let shown = seen.get(lines);
+	if (!shown) {
+		shown = lines.some(({ hidden }) => hidden) ? lines.filter(({ hidden }) => !hidden) : lines;
+		seen.set(lines, shown);
+	}
+	return shown;
 }
 
 /** How much of a used line shows as it stands back. */

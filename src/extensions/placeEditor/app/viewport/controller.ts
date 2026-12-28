@@ -32,7 +32,9 @@ import {
 	placeNext,
 	placeStepStands,
 	redoMadeBy,
+	setStepsBeside,
 	stepPlace,
+	stepsChanged,
 	undoMadeBy,
 } from "../../../../app/placeHistory.js";
 import { type IsolateAsked, setIsolator, takeIsolateAsked } from "../../../../app/placeIsolate.js";
@@ -682,6 +684,10 @@ export interface ViewportState {
 	shapesWait: boolean;
 	/** What is shown alone, for the bar over it, a model file by itself too; null with the whole place shown. See isolate.ts. */
 	isolated: IsolatedState | null;
+	/** What is picked of DataModel's rows beside the place, by its row's id: see `sketches/rows.ts`. */
+	beside: string | null;
+	/** The sculptures the view leaves out, by their rows in the place it has. Nothing of the place is changed by it. */
+	shapesUnseen: ReadonlySet<number>;
 }
 
 /** What is isolated, as its bar says it. */
@@ -1290,6 +1296,8 @@ export class ViewportController {
 		sketching: null,
 		shapesWait: false,
 		isolated: null,
+		beside: null,
+		shapesUnseen: EMPTY_IDS,
 	};
 	private listeners = new Set<() => void>();
 	private place: ViewportPlace | null = null;
@@ -1723,6 +1731,7 @@ export class ViewportController {
 			outline && drawn && indices.length > 0 && !sameNumbers(outline.nodes, drawn)
 				? { indices: [...indices], outline }
 				: null;
+		if (indices.length > 0) this.pickBeside(null);
 		if (!waits && !this.toPick && sameItems(indices, this.selection)) return;
 		this.cancelTile();
 		this.toPick = waits;
@@ -1777,6 +1786,7 @@ export class ViewportController {
 
 	/** Picks nothing: the bar's Clear, and Esc. */
 	clear(): void {
+		this.pickBeside(null);
 		if (this.selection.length === 0 && !this.toPick) return;
 		this.select([]);
 		this.onPick([]);
@@ -4633,6 +4643,7 @@ export class ViewportController {
 	/** What is sketched in the place that is out, and how it is heard of; null for a place with no file. */
 	private book: SketchBook | null = null;
 	private bookHeard: (() => void) | null = null;
+	private stepsBeside: (() => void) | null = null;
 	/** What a session under way shows of it; null, the view shows it as it is kept. */
 	private sketchLook: PencilLook | null = null;
 	private sketchOver: (() => void) | null = null;
@@ -4658,8 +4669,22 @@ export class ViewportController {
 		this.endSketch();
 		this.bookHeard?.();
 		this.book = book;
+		this.stepsBeside?.();
+		this.stepsBeside =
+			book && !this.looksOnly
+				? setStepsBeside({
+						next: (which) => book.nextThere(which),
+						step: (which) => {
+							const detail = book.nextThere(which)?.label;
+							book.stepThere(which);
+							showToast({ title: which === "undo" ? "Undo" : "Redo", detail, icon: which });
+						},
+					})
+				: null;
 		this.bookHeard =
 			book?.subscribe(() => {
+				// Undo and Redo in Build may have something to do, or nothing.
+				if (!this.looksOnly) stepsChanged();
 				this.showSketch();
 				this.sketchTwice();
 				this.offerSketch();
@@ -4667,6 +4692,10 @@ export class ViewportController {
 			}) ?? null;
 		book?.resume();
 		this.showSketch();
+		// Another place's: what was picked and left out there is none of it.
+		this.pickBeside(null);
+		this.unseen = null;
+		this.tellUnseen();
 		this.within = null;
 		this.sketchTwice();
 		this.offerSketch();
@@ -5035,6 +5064,49 @@ export class ViewportController {
 		});
 	}
 
+	// -- DataModel's rows beside the place: see sketches/rows.ts ---------------------------------
+
+	/** The sketch of the place that is out, as it is now; null where there can be none. */
+	bookNow(): SketchBook | null {
+		return this.looksOnly ? null : this.book;
+	}
+	pickBeside(id: string | null): void {
+		if (this.state.beside !== id) this.set({ beside: id });
+	}
+	/** A sculpture picked and brought near, in the view again where it was left out of it. */
+	goToShape(row: number): void {
+		if (this.state.shapesUnseen.has(row)) this.hideShape(row, false);
+		this.select([row]);
+		this.frameSelection();
+	}
+	/** The sculptures left out of the view, through the changes to the place meanwhile. */
+	private unseen: Isolation | null = null;
+	/** One left out of the view, or in it again: the place, its file and what is saved of it have it as ever. */
+	hideShape(row: number, on: boolean): void {
+		const { nodes } = this.wholePlace()?.outline ?? {};
+		if (!nodes?.[row]) return;
+		this.unseen?.follow(nodes);
+		const rows = (this.unseen?.roots ?? []).filter((one) => one !== row);
+		if (on) rows.push(row);
+		this.unseen = rows.length > 0 ? new Isolation(nodes, rows) : null;
+		this.tellUnseen();
+		this.drawAgain();
+	}
+	private tellUnseen(): void {
+		const rows = this.unseen?.roots ?? [];
+		if (!sameItems(rows, [...this.state.shapesUnseen]))
+			this.set({ shapesUnseen: rows.length > 0 ? new Set(rows) : EMPTY_IDS });
+	}
+	/** `scene`, of the place `whole`, without those. */
+	private withoutUnseen(whole: ViewportPlace, scene: ViewportPlace): ViewportPlace {
+		const { unseen } = this;
+		if (!unseen) return scene;
+		if (unseen.follow(whole.outline.nodes) === "gone") this.unseen = null;
+		this.tellUnseen();
+		// Isolated, all is shown that a file of it would have.
+		return this.unseen && !this.isolation ? sceneWithout(scene, unseen.ids) : scene;
+	}
+
 	/** What a ray meets of Terrain as it is drawn, and of its water unless lines go through that; null where neither is shown. */
 	private landHit(eye: readonly number[], dir: readonly number[], most: number): LandHit | null {
 		return this.alone ? null : this.terrain.land.hit(eye, dir, most, throughWater());
@@ -5296,7 +5368,7 @@ export class ViewportController {
 	/** `scene`, of the place `whole`, without what of a sketch in it is drawn as the project's own. */
 	private unsketched(whole: ViewportPlace, scene = whole): ViewportPlace {
 		const own = this.sketchHidden ? sansSketch(whole, scene, "own") : scene;
-		return this.withinHidden ? sansSketch(whole, own, "within") : own;
+		return this.withoutUnseen(whole, this.withinHidden ? sansSketch(whole, own, "within") : own);
 	}
 	/** One object, so a place given again has the light it had. */
 	private readonly isolateLit = isolateLight();
@@ -5348,7 +5420,8 @@ export class ViewportController {
 
 	/** DataModel's tree said where the place's instances went: put right what was followed by name. */
 	private isolationFollowed(): void {
-		const { isolation, place } = this;
+		const { isolation, place, unseen } = this;
+		if (unseen?.waiting && place && unseen.follow(place.outline.nodes) !== "same") this.drawAgain();
 		if (!isolation?.waiting || !place) return;
 		this.onlyScene = null;
 		if (isolation.follow(place.outline.nodes) !== "same") this.drawAgain();

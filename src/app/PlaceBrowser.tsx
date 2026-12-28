@@ -189,6 +189,7 @@ import {
 	setHistory,
 	setPlaceStepper,
 	setWorked,
+	stepHere,
 	undoKey,
 } from "./placeHistory.js";
 import { requestIsolate } from "./placeIsolate.js";
@@ -567,8 +568,28 @@ export interface PlaceBrowserProps {
 	placeInFront?: (size: readonly number[], aim?: InsertAim) => Promise<number[] | null>;
 	/** What a copy above keeps to, the Move Snap's step, while the 3D view is open (`placeDuplicate.ts`). */
 	copyAbove?: () => Above | null;
+	/** What is beside the place and no instance of it: rows of their own under the place's. */
+	beside?: (at: BesideAt) => ReactNode;
+	/** The place itself, or none of the rows, is picked: so is nothing beside it. */
+	onLeaveBeside?: () => void;
 	/** No one sees it: it runs what the 3D view asks of the tree (`PlaceBrowserBehind`). */
 	behind?: boolean;
+}
+
+/** What the rows beside the place are told of the tree they are in, and may ask of it. */
+export interface BesideAt {
+	/** What is typed in the filter. */
+	filter: string;
+	stamp: string;
+	outline: PlaceOutline;
+	/** The instances picked. */
+	chosen: ReadonlySet<number>;
+	/** An instance picked, as a press on its row does; `open` brings Properties out. */
+	pick(index: number, open: boolean): void;
+	/** No instance is picked any more. */
+	clear(): void;
+	/** The rows have the keys. */
+	hasKeys(): boolean;
 }
 
 /** How many of the trees mounted are in a panel. */
@@ -1503,11 +1524,11 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			if (!which || !showingPage() || isTextEntry(e.target) || !placeHasKeys(e.target)) return;
 			if (document.querySelector('[role$="dialog"]')) return;
 			e.preventDefault();
-			step(which);
+			stepHere(which);
 		};
 		addEventListener("keydown", onKey);
 		return () => removeEventListener("keydown", onKey);
-	}, [step, showingPage]);
+	}, [showingPage]);
 
 	// And from the viewport bar's Undo and Redo, where a touch screen has no keys.
 	useEffect(() => {
@@ -2288,6 +2309,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						// The place itself: a click opens its view, and Properties
 						// describes it while nothing in it is picked.
 						const openPlace = () => {
+							props.onLeaveBeside?.();
 							setSelection(NO_SELECTION);
 							onInspect(null, false);
 							onOpenPlace?.();
@@ -2491,6 +2513,19 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						</div>
 					);
 				})}
+				{!behind &&
+					props.beside?.({
+						filter,
+						stamp: place.stamp,
+						outline: place.outline,
+						chosen,
+						pick: (i, open) => (open ? reveal(i, true) : pick(i, false)),
+						clear: () => {
+							if (selection.items.length > 0) setSelection(NO_SELECTION);
+							if (inspecting !== null) onInspect(null, false);
+						},
+						hasKeys: () => showingPage() && inTree.current,
+					})}
 			</div>
 			{(stepping || refusal) && (
 				<p className={cx("place-note", refusal && "place-refused")}>

@@ -32,13 +32,24 @@ export interface SketchThing {
 	lines: readonly SketchLine[];
 	/** The place of the last of them in its layer: the higher, the later it was drawn on. */
 	last: number;
+	/** By itself, whatever its layer is. */
+	hidden: boolean;
 }
 
 /** One no larger than this many times as wide as its line is a dot: most are a press by accident. */
 const DOT = 1.5;
 
 /** Lines drawn as one thing, each such list in the order it was begun; those of no flat by where they stand. */
-export function wholeThings(lines: readonly SketchLine[]): SketchLine[][] {
+export function wholeThings(lines: readonly SketchLine[]): readonly (readonly SketchLine[])[] {
+	let out = wholes.get(lines);
+	if (!out) {
+		out = gathered(lines);
+		wholes.set(lines, out);
+	}
+	return out;
+}
+const wholes = new WeakMap<readonly SketchLine[], readonly (readonly SketchLine[])[]>();
+function gathered(lines: readonly SketchLine[]): SketchLine[][] {
 	const out: SketchLine[][] = [];
 	const known = new Map<string, SketchLine[]>();
 	let loose: SketchLine[] | null = null;
@@ -88,6 +99,13 @@ export const kindOf = (lines: readonly SketchLine[]): ThingKind => {
 	return size <= wide * DOT ? "dot" : lines[0].note ? "note" : "drawing";
 };
 
+/** Which of its kind a thing is, by its lines' places: it keeps that while the page is open, though others go. */
+const numbers: Record<ThingKind, WeakMap<Float64Array, number>> = {
+	note: new WeakMap(),
+	drawing: new WeakMap(),
+	dot: new WeakMap(),
+};
+
 const NAMES: Record<ThingKind, string> = { note: "Note", drawing: "Drawing", dot: "Dot" };
 const known = new WeakMap<Sketch, readonly SketchThing[]>();
 
@@ -96,6 +114,28 @@ export function thingsOf(sketch: Sketch): readonly SketchThing[] {
 	let all = known.get(sketch);
 	if (all) return all;
 	const counts: Record<ThingKind, number> = { note: 0, drawing: 0, dot: 0 };
+	const numberOf = (lines: readonly SketchLine[], kind: ThingKind) => {
+		for (const { points } of lines) {
+			const own = numbers[kind].get(points);
+			if (own !== undefined) return own;
+		}
+		return undefined;
+	};
+	/** The next of its kind, past all there are. */
+	const numbered = (lines: readonly SketchLine[], kind: ThingKind): number => {
+		const own = numberOf(lines, kind) ?? counts[kind] + 1;
+		counts[kind] = Math.max(counts[kind], own);
+		for (const { points } of lines) numbers[kind].set(points, own);
+		return own;
+	};
+	// Those known already first, so that a new one is past them all, wherever it stands.
+	for (const { layers } of sketch.pages)
+		for (const { lines } of layers)
+			for (const own of wholeThings(lines)) {
+				const kind = kindOf(own);
+				const known = numberOf(own, kind);
+				if (known !== undefined) counts[kind] = Math.max(counts[kind], known);
+			}
 	all = sketch.pages.flatMap((page) =>
 		page.layers.flatMap((layer) => {
 			const at = new Map(layer.lines.map((line, i) => [line, i]));
@@ -106,10 +146,11 @@ export function thingsOf(sketch: Sketch): readonly SketchThing[] {
 					const kind = kindOf(lines);
 					const { lies, note } = lines[0];
 					const own = lies ? `${lies.group}${note ? "n" : ""}${isFine(lines[0].kind)}` : `at${i}`;
-					counts[kind]++;
-					const name = `${NAMES[kind]} ${counts[kind]}`;
+					const which = numbered(lines, kind);
+					const name = lines.find((one) => one.name)?.name ?? `${NAMES[kind]} ${which}`;
+					const hidden = lines.every((one) => one.hidden);
 					const last = at.get(lines[lines.length - 1]) ?? 0;
-					return { id: `${layer.id}/${own}`, name, kind, page, layer, lines, last };
+					return { id: `${layer.id}/${own}`, name, kind, page, layer, lines, last, hidden };
 				},
 			);
 		}),
@@ -163,10 +204,19 @@ export function framed(
 	return seenFrom(add(middle, back, dist), back, dist);
 }
 
+/** How wide and how high it is, studs, as it is looked at from where it was drawn; on a paper, as it lies there. */
+export function sizeOfThing({ lines, page }: SketchThing): [number, number] {
+	const { wide, tall, high } = pictureOf(lines, page.paper !== null);
+	return [wide * tall, high];
+}
+
 /** One of a thing's lines as `[x, y]` numbers in a box 1 high, for a small picture of it: as it is read from where it was drawn. */
 export interface ThingPicture {
 	/** How many times as wide as it is high. */
 	wide: number;
+	/** How high the box is, and what is in it, studs. */
+	tall: number;
+	high: number;
 	lines: readonly (readonly (readonly [number, number])[])[];
 }
 const pictures = new WeakMap<SketchLine, { of: readonly SketchLine[]; made: ThingPicture }>();
@@ -211,11 +261,62 @@ export function pictureOf(lines: readonly SketchLine[], onPaper: boolean): Thing
 	const tall = Math.max(h, w / 6, 1e-6);
 	const made = {
 		wide: Math.max(w / tall, 1e-3),
+		tall,
+		high: h,
 		lines: flat.map((one) =>
 			one.map(([x, y]) => [(x - low[0]) / tall, (y - low[1] + (tall - h) / 2) / tall] as const),
 		),
 	};
 	pictures.set(last, { of: lines, made });
+	return made;
+}
+
+const heads = new WeakMap<ThingPicture, ThingPicture>();
+/**
+ * The first line of what is written, for a picture as low as a row, where all
+ * of a long note would be too small to read. One that is one line, or is no
+ * writing, is itself.
+ */
+export function firstLine(picture: ThingPicture): ThingPicture {
+	let made = heads.get(picture);
+	if (made) return made;
+	const boxes = picture.lines.map((one) => {
+		const ys = one.map(([, y]) => y);
+		return { top: Math.min(...ys), foot: Math.max(...ys) };
+	});
+	const tall = boxes.map(({ top, foot }) => foot - top).sort((a, b) => a - b);
+	// As high as most of its letters are; dots and commas say nothing of that.
+	const letter = tall[Math.floor(tall.length * 0.8)] ?? 1;
+	const band = letter * 1.35;
+	made = picture;
+	if (letter > 0 && band < 0.6) {
+		const middles = boxes.map(({ top, foot }) => (top + foot) / 2);
+		/** What stands on the line that begins with `i`. */
+		const on = (i: number) =>
+			middles.filter((v) => v >= middles[i] - letter / 2 && v < middles[i] - letter / 2 + band);
+		const many = middles.map((_, i) => on(i).length);
+		const most = Math.max(...many);
+		// The first that is a line, and no stray stroke over it.
+		const first = middles
+			.map((v, i) => [v, i])
+			.sort(([a], [b]) => a - b)
+			.find(([, i]) => many[i] * 2 >= most)?.[1];
+		const its = new Set(first === undefined ? [] : on(first));
+		const own = picture.lines.filter((_, i) => its.has(middles[i]));
+		const top = Math.min(...own.flat().map(([, y]) => y));
+		const all = own.flat();
+		const [left, right] = [Math.min, Math.max].map((of) => of(...all.map(([x]) => x)));
+		const foot = Math.max(...all.map(([, y]) => y));
+		const by = 1 / Math.max(foot - top, 1e-6);
+		if (own.length > 0)
+			made = {
+				wide: Math.max((right - left) * by, 1e-3),
+				tall: picture.tall / by,
+				high: picture.tall / by,
+				lines: own.map((one) => one.map(([x, y]) => [(x - left) * by, (y - top) * by] as const)),
+			};
+	}
+	heads.set(picture, made);
 	return made;
 }
 
@@ -231,7 +332,7 @@ export function thingAt(
 	let best: SketchThing | null = null;
 	let least = reach;
 	for (const thing of things) {
-		if (thing.page.hidden || thing.layer.hidden) continue;
+		if (thing.page.hidden || thing.layer.hidden || thing.hidden) continue;
 		for (const line of thing.lines) {
 			const { points } = line;
 			let was: readonly [number, number, number] | null = null;

@@ -433,6 +433,40 @@ export function placeSteps(): string {
 	return `${undo}|${redo}`;
 }
 
+// -- what is beside the place, and has steps of its own --------------------------------
+
+/**
+ * Steps made from DataModel's rows to what is no instance of the place: a
+ * sketch's note given a name, or deleted. Undo in Build takes them with the
+ * place's own, whichever was done last (`stepOrder.ts`).
+ */
+export interface StepsBeside {
+	next(which: Direction): { at: number; label: string } | null;
+	step(which: Direction): void;
+}
+let beside: StepsBeside | null = null;
+/** Set until the returned function, which leaves another's set since. */
+export function setStepsBeside(given: StepsBeside): () => void {
+	beside = given;
+	stepsChanged();
+	return () => {
+		if (beside !== given) return;
+		beside = null;
+		stepsChanged();
+	};
+}
+/** How many steps each way there are in Build, "undo|redo": the place's and those beside it. */
+export function stepsHere(): string {
+	const [undo, redo] = placeSteps().split("|").map(Number);
+	return `${undo + (beside?.next("undo") ? 1 : 0)}|${redo + (beside?.next("redo") ? 1 : 0)}`;
+}
+/** Undoes or redoes what was done last in Build, in the place or beside it. */
+export function stepHere(which: Direction): void {
+	const next = beside?.next(which);
+	if (beside && next && next.at > (placeNext(which)?.at ?? -1)) beside.step(which);
+	else stepPlace(which);
+}
+
 /** What the place would undo or redo next, and when it was done, or undone: see stepOrder.ts. */
 export interface PlaceNext {
 	at: number;

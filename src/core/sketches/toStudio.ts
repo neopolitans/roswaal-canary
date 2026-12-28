@@ -35,6 +35,7 @@ import {
 	type Sketch,
 	type SketchLayer,
 	type SketchLine,
+	shownLines,
 } from "./sketch.js";
 import { linesAsText, SKETCH_FORMAT, SKETCH_VERSION } from "./sketchFile.js";
 import { add, apart, between, cross, dot, long, scaled, sub, unit, type V3 } from "./ways.js";
@@ -384,9 +385,11 @@ function layerPart(
 	paper: Paper | null,
 	layer: SketchLayer,
 	shelf: RbxInstance,
-	{ notes, edge = false, flat = false }: StudioChoices,
+	{ notes, edge = false, flat = false, shown = false }: StudioChoices,
 ): void {
-	const things = thingsIn(layer.lines).filter(([{ note }]) => notes || !note);
+	const things = thingsIn(shown ? shownLines(layer.lines) : layer.lines).filter(
+		([{ note }]) => notes || !note,
+	);
 	if (things.length === 0) return;
 	const [lo, hi] = [
 		[1e9, 1e9, 1e9],
@@ -483,16 +486,23 @@ export interface StudioCount {
 export type StudioCounts = Record<"all" | "shown", StudioCount>;
 
 export function countsInStudio(sketch: Sketch): StudioCounts {
-	const own = new Map(
-		sketch.pages.flatMap(({ layers, paper }) =>
-			layers.map((layer) => [layer, countLayer(layer, paper)] as const),
-		),
-	);
+	const known = new Map<readonly SketchLine[], StudioCount>();
+	const ownOf = (layer: SketchLayer, paper: Paper | null, shown: boolean): StudioCount => {
+		const lines = shown ? shownLines(layer.lines) : layer.lines;
+		let own = known.get(lines);
+		if (!own) {
+			own = countLayer({ ...layer, lines }, paper);
+			known.set(lines, own);
+		}
+		return own;
+	};
 	const of = (shown: boolean): StudioCount => {
 		const count = { noted: 0, plain: 0, strokes: 0 };
 		for (const { hidden, paper, layers } of sketch.pages) {
 			if (shown && hidden) continue;
-			const some = layers.flatMap((layer) => (shown && layer.hidden ? [] : own.get(layer)!));
+			const some = layers.flatMap((layer) =>
+				shown && layer.hidden ? [] : ownOf(layer, paper, shown),
+			);
 			for (const which of ["noted", "plain"] as const) {
 				const inside = some.reduce((n, one) => n + one[which], paper ? 1 : 0);
 				if (inside > 0) count[which] += inside + 1;

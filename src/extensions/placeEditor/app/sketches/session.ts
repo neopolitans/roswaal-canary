@@ -43,6 +43,7 @@ import {
 	type SketchLayer,
 	type SketchLine,
 	type SketchPage,
+	shownLines,
 	withoutPage,
 	withPage,
 } from "../../../../core/sketches/sketch.js";
@@ -855,7 +856,7 @@ export class SketchSession {
 				? NONE
 				: page.layers.flatMap((l) =>
 						// What is laid over things is nothing to begin or end on.
-						l.hidden ? [] : l.lines.filter(({ kind }) => isFine(kind)),
+						l.hidden ? [] : l.lines.filter(({ kind, hidden }) => !hidden && isFine(kind)),
 					);
 			let most = 0;
 			for (const l of page.layers)
@@ -892,7 +893,7 @@ export class SketchSession {
 		const { lastDrawn } = this;
 		if (!page) return null;
 		if (lastDrawn && page.layers.some(({ lines }) => lines.includes(lastDrawn))) return lastDrawn;
-		return this.book.layerOf(page).lines.at(-1) ?? null;
+		return shownLines(this.book.layerOf(page).lines).at(-1) ?? null;
 	}
 
 	/** How far apart the lines of a flat are where a snap has a say. */
@@ -1511,7 +1512,11 @@ export class SketchSession {
 			if (page.hidden) continue;
 			const other = new LineRub(this.onPageOf(page), false);
 			for (const { id, name, hidden, lines } of [...page.layers].reverse()) {
-				if (id === own || hidden || !lines.some((line) => other.touches(line, rub.way, r)))
+				if (
+					id === own ||
+					hidden ||
+					!shownLines(lines).some((line) => other.touches(line, rub.way, r))
+				)
 					continue;
 				return this.say(`That is on ${page.id === this.rubs?.page.id ? name : page.name}.`, 3000);
 			}

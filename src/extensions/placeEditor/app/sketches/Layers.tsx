@@ -7,9 +7,10 @@
 import { useState } from "react";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
-import { pictureOf, type SketchThing, thingsOf } from "../../../../core/sketches/things.js";
+import { type SketchThing, thingsOf } from "../../../../core/sketches/things.js";
 import { SettingRow } from "../shapes/SettingRow.jsx";
 import type { SketchSession, SketchState } from "./session.js";
+import { ThingPicture } from "./ThingPicture.jsx";
 import { FADES } from "./tools.js";
 
 /** In every place it can be asked for. */
@@ -61,34 +62,6 @@ function Things({
 		</ul>
 	);
 }
-/** How wide the picture is, how high at the least and the most, and what is left free round it. */
-const PICTURE = { wide: 112, least: 18, most: 44, round: 3 };
-function ThingPicture({ thing }: { thing: SketchThing }) {
-	const { wide, least, most, round } = PICTURE;
-	const { wide: across, lines } = pictureOf(thing.lines, thing.page.paper !== null);
-	// A long note has the room to be read, and a letter is no larger than one.
-	const by = Math.min(most - round * 2, (wide - round * 2) / across);
-	const high = Math.max(least, by + round * 2);
-	const [left, top] = [(wide - across * by) / 2, (high - by) / 2];
-	const at = (v: number, from: number) => (from + v * by).toFixed(1);
-	// A dot, near to, may be any shape.
-	if (thing.kind === "dot")
-		return (
-			<svg width={wide} height={least} aria-hidden="true">
-				<circle cx={wide / 2} cy={least / 2} r={1.2} />
-			</svg>
-		);
-	return (
-		<svg width={wide} height={high} viewBox={`0 0 ${wide} ${high}`} aria-hidden="true">
-			<path
-				d={lines
-					.map((one) => `M${one.map(([x, y]) => `${at(x, left)} ${at(y, top)}`).join("L")}`)
-					.join("")}
-			/>
-		</svg>
-	);
-}
-
 export function Layers({ session, state }: { session: SketchSession; state: SketchState }) {
 	const { book } = session;
 	const page = state.pages.find(({ id, paper }) =>

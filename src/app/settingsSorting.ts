@@ -184,7 +184,7 @@ export const CATEGORIES: readonly Category[] = [
 				id: "drawing",
 				title: "Drawing",
 				kept: "browser",
-				groups: [{ title: "Sculpt and Sketch", ids: ["drawingHand"] }],
+				groups: [{ title: "Sculpt and Sketch", ids: ["drawingHand", "besideRows"] }],
 			},
 			{
 				id: "graphics",
@@ -384,7 +384,12 @@ export const STOOD: Readonly<Record<string, readonly string[]>> = {
 	"Canvas › Wires and nodes": ["wireStyle", "underpassShown", "roundedNodes"],
 	"Nodes › Names": ["wideNodes"],
 	"Nodes › New nodes": ["logicParens", "castNames", "concatInterpolate"],
-	"Editing places › The place": ["modifyDataModel", "numberRepeatedNames", "askBeforeDelete"],
+	"Editing places › The place": [
+		"modifyDataModel",
+		"numberRepeatedNames",
+		"askBeforeDelete",
+		"besideRows",
+	],
 	"Experimental › Places": ["capture", "roswaalObjects", "sketchbookEffect", "previewGlobalWind"],
 	"Graphics › Renderer": [
 		"quality",

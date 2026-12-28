@@ -32,7 +32,9 @@
  * Ones that something was made along since have `used`, true. The camera they
  * were drawn from is `view`, seven numbers: where it was, its turn and tilt in
  * degrees, how far off what it turned about was, and what it saw from top to
- * bottom, in degrees. A Roswaal that does not know it reads the rest.
+ * bottom, in degrees. Ones of a note or a drawing that was given a name have
+ * `name`, and ones hidden by themselves `hidden`, true. A Roswaal that does
+ * not know of one of these reads the rest.
  *
  * **Every version is read for good.** Opening a file writes nothing: it is
  * written again, as the newest version, once what is in it has changed. One
@@ -102,7 +104,7 @@ function textOf(line: SketchLine): LineText {
 }
 type Shared = Omit<SketchLine, "wide" | "points">;
 const viewText = ({ eye, yaw, pitch, dist, fov }: DrawnFrom) => [...eye, yaw, pitch, dist, fov];
-const headOf = ({ kind, colour, strong, lies, note, used, view }: Shared): string =>
+const headOf = ({ kind, colour, strong, lies, note, used, view, name, hidden }: Shared): string =>
 	JSON.stringify({
 		kind,
 		colour,
@@ -111,11 +113,13 @@ const headOf = ({ kind, colour, strong, lies, note, used, view }: Shared): strin
 		...(used ? { used } : {}),
 		...(lies ? { out: lies.out, eye: lies.eye, group: lies.group } : {}),
 		...(view ? { view: viewText(view) } : {}),
+		...(name ? { name } : {}),
+		...(hidden ? { hidden } : {}),
 	});
 
 /** One line by itself, its numbers as they are. */
 function loneText(line: SketchLine): string {
-	const { kind, colour, wide, strong, points, lies, note, used, view } = line;
+	const { kind, colour, wide, strong, points, lies, note, used, view, name, hidden } = line;
 	const step = stepOf(wide);
 	const first = [0, 1, 2].map((k) => Math.round(points[k] * FIRST_STEP) / FIRST_STEP);
 	const some = (k: number) => points.some((v, i) => i % POINT === k && v !== 0);
@@ -139,6 +143,8 @@ function loneText(line: SketchLine): string {
 		...(note ? { note } : {}),
 		...(used ? { used } : {}),
 		...(view ? { view: viewText(view) } : {}),
+		...(name ? { name } : {}),
+		...(hidden ? { hidden } : {}),
 		at: first.map((v) => v || 0),
 		step,
 		of: has.map((k) => LETTERS[k]).join(""),
@@ -146,18 +152,27 @@ function loneText(line: SketchLine): string {
 	});
 }
 
-/** `line` as one that is used, or is not: written as it was but for that, its points never packed anew. */
-export function asUsed(line: SketchLine, on: boolean): SketchLine {
-	if (!!line.used === on) return line;
-	const { used: _, ...rest } = line;
-	const next: SketchLine = on ? { ...rest, used: true } : rest;
+/** What may be set of a line that is there, beside how it is drawn. */
+export type LineMarks = Pick<SketchLine, "used" | "name" | "hidden">;
+/** `line` with these marks, one that is undefined taken away: written as it was but for that, its points never packed anew. */
+export function marked(line: SketchLine, marks: LineMarks): SketchLine {
+	const keys = Object.keys(marks) as (keyof LineMarks)[];
+	if (keys.every((key) => line[key] === marks[key])) return line;
+	const put = <T extends object>(on: T): T => {
+		const next = { ...on, ...marks } as T & LineMarks;
+		for (const key of keys) if (marks[key] === undefined) delete next[key];
+		return next;
+	};
+	const next = put(line);
 	const alone = own.get(line);
-	const { used: __, ...from } = alone ? (JSON.parse(alone) as Loose) : {};
-	if (alone) own.set(next, JSON.stringify(on ? { ...from, used: true } : from));
+	if (alone) own.set(next, JSON.stringify(put(JSON.parse(alone) as Loose)));
 	const known = texts.get(line);
 	if (known?.head) texts.set(next, { head: headOf(next), text: known.text });
 	return next;
 }
+/** `line` as one that is used, or is not. */
+export const asUsed = (line: SketchLine, on: boolean): SketchLine =>
+	marked(line, { used: on || undefined });
 
 const rounded = (v: readonly number[], to: number) => v.map((x) => Math.round(x * to) / to || 0);
 
@@ -306,6 +321,8 @@ function readHead(from: Loose): Shared {
 		colour,
 		strong: numberOf(from.strong ?? 1, 0, 1, "a line's `strong`"),
 		...readView(from.view),
+		...(nameOf(from.name) ? { name: nameOf(from.name) } : {}),
+		...(from.hidden === true ? { hidden: true } : {}),
 	};
 }
 

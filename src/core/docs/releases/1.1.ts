@@ -26,6 +26,7 @@ export const RELEASES_1_1: Release[] = [
 			"**Gizmo edges**: Dark, Light or None, for the thin line round handles and outlines. In the same places as Gizmo colours.",
 			"**Hierarchy**, in DataModel's menu and the 3D view's: Select Children, Select All Descendants, Select Parent and Select All Ancestors.",
 			"**Isolate**, in the menu of anything in a place or on `/`: only what is picked, in plain grey on an alignment grid, with its size in studs. Every tool works on it there. `Esc` or **Back to the place** leaves.",
+			"**Sketches and Sculptures in DataModel**, off until you turn it on in Settings: what you drew in Sketch and made in Sculpt is listed under the place. Each note has a small picture, and can be named, hidden and deleted there.",
 			"**Go to Sketch View** takes you to where you drew a note or a drawing, and what you draw next goes on with it. It is in the menu on the note, and in Layers, which shows a small picture of each. **Go Back** returns you.",
 			"**With its notes**, in Save as RBXM: the notes and drawings by a model go into its file, Roblox Studio shows them, and they are in your sketch again when you put it in a place. Off unless you turn it on.",
 			"**Scale** in a model's Properties, the same number as in Roblox Studio. The Scale tool writes it too, and its hint shows it. A rig's joints now grow with it, so it holds together in the game.",

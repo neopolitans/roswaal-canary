@@ -35,24 +35,31 @@ import {
 	layerMoved,
 	withLayer,
 	withLines,
+	withLinesOf,
 	withoutLayer,
 } from "../../../../core/sketches/layers.js";
 import { sketchBeside } from "../../../../core/sketches/near.js";
 import {
+	changedPage,
 	EMPTY_SKETCH,
 	lineCount,
 	type Sketch,
 	type SketchLayer,
 	type SketchLine,
 	type SketchPage,
+	shownLines,
+	withoutPage,
 } from "../../../../core/sketches/sketch.js";
 import {
 	asUsed,
+	type LineMarks,
 	linesIn,
+	marked,
 	readSketch,
 	sketchMark,
 	writeSketch,
 } from "../../../../core/sketches/sketchFile.js";
+import { thingById } from "../../../../core/sketches/things.js";
 import { getKept, putKept } from "../shapes/keepStore.js";
 import { LayerRows, type PencilPage } from "../viewport/pencil.js";
 import { keptByHost } from "./sketchApi.js";
@@ -95,6 +102,8 @@ const AGAIN = 5000;
 export interface BookStep {
 	sketch: Sketch;
 	page: number;
+	/** It was done from DataModel's rows, and is Undo's in Build as well: what it did, in words. */
+	label?: string;
 }
 
 const HIDDEN = "roswaal.sketches.hidden";
@@ -360,9 +369,9 @@ export class SketchBook {
 	}
 
 	/** What has changed since the last step is a step, to go back over. */
-	commit(): void {
+	commit(label?: string): void {
 		if (this.sketch === this.last.sketch) return;
-		this.undos.push(stepped(this.last));
+		this.undos.push(stepped(label === undefined ? this.last : { ...this.last, label }));
 		if (this.undos.length > STEPS) this.undos.shift();
 		this.redos = [];
 		this.last = { sketch: this.sketch, page: this.page };
@@ -388,12 +397,53 @@ export class SketchBook {
 		if (!next) return null;
 		const was = this.sketch;
 		// To the page the change is on, so that it is seen.
-		to.push(stepped({ sketch: was, page: this.page }));
+		const { label } = next;
+		to.push(stepped({ sketch: was, page: this.page, ...(label === undefined ? {} : { label }) }));
 		this.sketch = next.sketch;
 		this.page = next.sketch.pages.some(({ id }) => id === next.page) ? next.page : 0;
 		this.last = { sketch: this.sketch, page: this.page };
 		this.soon();
 		return was;
+	}
+
+	// -- from DataModel's rows: see rows.ts ----------------------------------------------------
+
+	/** The last step each way where it was done from there; null for another, or none. */
+	nextThere(which: "undo" | "redo"): { at: number; label: string } | null {
+		if (this.sketch !== this.last.sketch) return null;
+		const step = (which === "undo" ? this.undos : this.redos).at(-1);
+		return step?.label === undefined ? null : { at: steppedAt(step), label: step.label };
+	}
+	stepThere(which: "undo" | "redo"): void {
+		this.step(which);
+		this.tell();
+	}
+	/** A note or a drawing called something else, or with nothing by what it is again; or hidden by itself. */
+	markThing(id: string, marks: Pick<LineMarks, "name" | "hidden">, label: string): void {
+		this.withThing(id, (line) => marked(line, marks), label);
+	}
+	removeThing(id: string, label: string): void {
+		this.withThing(id, () => null, label);
+	}
+	private withThing(id: string, to: (line: SketchLine) => SketchLine | null, label: string): void {
+		const thing = thingById(this.sketch, id);
+		if (!thing) return;
+		const own = new Set(thing.lines);
+		this.act(
+			(sketch) =>
+				withLinesOf(sketch, thing.layer.id, (lines) =>
+					lines.flatMap((line) => (own.has(line) ? (to(line) ?? []) : line)),
+				),
+			false,
+			label,
+		);
+	}
+	setPage(id: number, set: Partial<Pick<SketchPage, "name" | "hidden">>, label: string): void {
+		this.act((sketch) => changedPage(sketch, id, (page) => ({ ...page, ...set })), false, label);
+	}
+	removePage(id: number, label: string): void {
+		this.act((sketch) => withoutPage(sketch, id), false, label);
+		if (this.page === id) this.page = 0;
 	}
 
 	// -- keeping ---------------------------------------------------------------------------
@@ -475,8 +525,8 @@ export class SketchBook {
 		this.tell();
 	}
 	/** A layer set otherwise: a step, or `underWay` until `commit`, while a slider moves. */
-	setLayer(id: number, set: LayerSet, underWay = false): void {
-		this.act((sketch) => withLayer(sketch, id, set), underWay);
+	setLayer(id: number, set: LayerSet, underWay = false, label?: string): void {
+		this.act((sketch) => withLayer(sketch, id, set), underWay, label);
 	}
 	/** A new one right over `over`, and drawn on. */
 	addLayer(over: number): void {
@@ -488,8 +538,8 @@ export class SketchBook {
 	moveLayer(id: number, to: number): void {
 		this.act((sketch) => layerMoved(sketch, id, to));
 	}
-	removeLayer(id: number): void {
-		this.act((sketch) => withoutLayer(sketch, id));
+	removeLayer(id: number, label?: string): void {
+		this.act((sketch) => withoutLayer(sketch, id), false, label);
 	}
 	/** One found in the place itself (`core/sketches/fromStudio.ts`) is this one from here on: a step, and only where there is none, or `beside` what there is. */
 	takeUp(found: Sketch, beside = false): void {
@@ -499,10 +549,10 @@ export class SketchBook {
 		// Asked for, it is to be seen.
 		this.hide(false);
 	}
-	private act(change: (sketch: Sketch) => Sketch, underWay = false): void {
+	private act(change: (sketch: Sketch) => Sketch, underWay = false, label?: string): void {
 		if (!underWay) this.commit();
 		this.sketch = change(this.sketch);
-		if (!underWay) this.commit();
+		if (!underWay) this.commit(label);
 		this.tell();
 	}
 
@@ -534,7 +584,7 @@ export class SketchBook {
 					own = new LayerRows();
 					rows.set(id, own);
 				}
-				own.set(shownUsed(lines));
+				own.set(shownUsed(shownLines(lines)));
 				return own.rows.map((rows) => ({ rows, strong }));
 			});
 			const { paper } = page;

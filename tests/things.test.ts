@@ -12,6 +12,7 @@ import {
 } from "../src/core/sketches/sketch.js";
 import {
 	begunFrom,
+	firstLine,
 	framed,
 	pictureOf,
 	thingAt,
@@ -77,6 +78,23 @@ describe("what there is", () => {
 			["Drawing 2", 2],
 		]);
 		expect(new Set(all.map(({ id }) => id)).size).toBe(4);
+	});
+});
+
+describe("what it is called", () => {
+	it("stays while the page is open, though others go, and a new one is past them all", () => {
+		const three = [1, 2, 3].map((g) => line([g * 9, 5, 0], { ...lies(g), note: true }));
+		const names = (lines: SketchLine[]) => thingsOf(sketch(lines)).map(({ name }) => name);
+		expect(names(three)).toEqual(["Note 1", "Note 2", "Note 3"]);
+		expect(names([three[0], three[2]])).toEqual(["Note 1", "Note 3"]);
+		const fresh = line([40, 5, 0], { ...lies(4), note: true });
+		expect(names([fresh, three[0], three[2]])).toEqual(["Note 4", "Note 1", "Note 3"]);
+		expect(names(three)).toEqual(["Note 1", "Note 2", "Note 3"]);
+	});
+	it("is the name it was given, which a stroke more does not take away", () => {
+		const named = line([0, 5, 0], { ...lies(1), note: true, name: "Gate" });
+		const more = line([4, 5, 0], { ...lies(1), note: true });
+		expect(thingsOf(sketch([named, more]))[0]).toMatchObject({ name: "Gate", hidden: false });
 	});
 });
 
@@ -153,4 +171,16 @@ it("has a small picture, whole and the right way round", () => {
 	expect(all[0][0]).toBeLessThan(all[all.length - 1][0]);
 	// The first is low, the second high: down on a page is more.
 	expect(all[0][1]).toBeGreaterThan(Math.min(...all.map(([, y]) => y)));
+});
+
+describe("the first line of a long note", () => {
+	const letter = (x: number, y: number, tall = 1) =>
+		line([x, y, 0], { ...lies(1), note: true }, tall);
+	const drawn = (lines: SketchLine[]) => firstLine(pictureOf(lines, false)).lines.length;
+	it("is what stands on it, a stray stroke over it apart, and all of a short one", () => {
+		const rows = [30, 24, 18].flatMap((y) => [0, 2, 4, 6, 8].map((x) => letter(x, y)));
+		expect(drawn(rows)).toBe(5);
+		expect(drawn([letter(5, 36, 0.8), ...rows])).toBe(5);
+		expect(drawn([letter(0, 0), letter(2, 0)])).toBe(2);
+	});
 });

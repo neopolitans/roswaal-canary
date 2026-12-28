@@ -13,6 +13,7 @@ import {
 } from "../src/core/sketches/layers.js";
 import { eased, JOINT, jointsOf, POINT, steadied, thinned } from "../src/core/sketches/line.js";
 import { packLine, unpackLine } from "../src/core/sketches/linePack.js";
+import { sketchNear } from "../src/core/sketches/near.js";
 import { rubbedLine } from "../src/core/sketches/rubLine.js";
 import {
 	keptLine,
@@ -23,14 +24,18 @@ import {
 	pageId,
 	type Sketch,
 	type SketchLine,
+	shownLines,
 } from "../src/core/sketches/sketch.js";
 import {
 	asUsed,
 	linesIn,
+	marked,
 	readSketch,
 	sketchMark,
 	writeSketch,
 } from "../src/core/sketches/sketchFile.js";
+import { thingsOf } from "../src/core/sketches/things.js";
+import { countsInStudio, sketchInStudio } from "../src/core/sketches/toStudio.js";
 import { randomOf } from "./manylines.js";
 
 /** Files as they were written once: they are read for good, whatever is written now. */
@@ -532,5 +537,46 @@ describe("the camera a line was drawn from", () => {
 			expect(line.view).toBeUndefined();
 			expect(line.points).toEqual(linesIn(read(text))[0].points);
 		}
+	});
+});
+
+describe("a name of its own, and hidden by itself", () => {
+	const lies = { out: [0, 0, 1] as Vec, eye: [0, 5, 20] as Vec, group: 4 };
+	const drawn = (z: number) => keptLine({ ...wave(9, z), lies, note: true });
+	const lines = [drawn(1), drawn(2), drawn(3)];
+
+	it("is written with the lines it is of, and taken away leaves the file it was", () => {
+		const plainText = writeSketch(sketch(...lines));
+		const now = lines.map((line, i) =>
+			i < 2 ? marked(line, { name: 'The "gate"', hidden: true }) : line,
+		);
+		const text = writeSketch(sketch(...now));
+		const back = linesIn(read(text));
+		expect(back.slice(0, 3).map(({ name, hidden }) => [name, hidden])).toEqual([
+			['The "gate"', true],
+			['The "gate"', true],
+			[undefined, undefined],
+		]);
+		expect(back.map(({ points }) => points)).toEqual(
+			linesIn(read(plainText)).map(({ points }) => points),
+		);
+		const again = back.map((line) => marked(line, { name: undefined, hidden: undefined }));
+		expect(writeSketch(sketch(...again.slice(0, 3)))).toBe(plainText);
+		expect(marked(lines[2], { hidden: undefined })).toBe(lines[2]);
+	});
+	it("is not shown, not counted and not hit, and all else is as it was", () => {
+		const hidden = [marked(lines[0], { hidden: true }), lines[1]];
+		expect(shownLines(hidden)).toEqual([lines[1]]);
+		expect(shownLines(lines)).toBe(lines);
+		const all = sketch(...hidden.map((line, i) => ({ ...line, lies: { ...lies, group: i + 1 } })));
+		const [first, second] = thingsOf(all);
+		expect([first.hidden, second.hidden]).toEqual([true, false]);
+		const box = { centre: [1843, -3, 1], size: [9, 9, 9] };
+		expect(sketchNear(all, [box]).count.notes).toBe(1);
+		const counts = countsInStudio(all);
+		expect(counts.all.noted).toBeGreaterThan(counts.shown.noted);
+		const things = (shown: boolean) =>
+			sketchInStudio(all, { notes: true, shown })!.children[0].children[0].children.length;
+		expect([things(false), things(true)]).toEqual([2, 1]);
 	});
 });

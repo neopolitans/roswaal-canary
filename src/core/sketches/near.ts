@@ -16,6 +16,7 @@ import {
 	type Sketch,
 	type SketchLayer,
 	type SketchLine,
+	shownLines,
 } from "./sketch.js";
 import { kindOf, wholeThings } from "./things.js";
 import type { V3 } from "./ways.js";
@@ -86,7 +87,10 @@ export function sketchNear(
 	for (const page of sketch.pages) {
 		if (page.hidden) continue;
 		const { paper } = page;
-		const shown = page.layers.filter(({ hidden, lines }) => !hidden && lines.length > 0);
+		const shown = page.layers.flatMap((layer) => {
+			const lines = layer.hidden ? [] : shownLines(layer.lines);
+			return lines.length > 0 ? [{ ...layer, lines }] : [];
+		});
 		if (paper) {
 			// A paper is one thing, with all that is on it.
 			const at =

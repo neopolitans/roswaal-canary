@@ -5,9 +5,9 @@ import { describe, expect, it } from "vitest";
 import { ErrorBoundary } from "../src/app/ErrorBoundary.js";
 import { OH_DEAR, OH_DEAR_BOX } from "../src/app/ohDear.js";
 
-const screen = (error: Error) => {
-	const it = new ErrorBoundary({ what: "The editor", children: null });
-	it.state = { error, componentStack: null };
+const screen = (error: Error, whole = true) => {
+	const it = new ErrorBoundary({ what: "The editor", whole, children: null });
+	it.state = { error, componentStack: null, behind: null };
 	return renderToStaticMarkup(it.render());
 };
 
@@ -25,6 +25,12 @@ describe("A fatal error", () => {
 		const old = screen(new TypeError("Failed to fetch dynamically imported module: /a.js"));
 		expect(old).toContain("Roswaal was updated");
 		expect(old).not.toContain("crash-hand");
+	});
+	it("covers the page only where all of the page broke, not for one setting", () => {
+		expect(screen(new Error("x"))).toContain("crash-over");
+		const small = screen(new Error("x"), false);
+		expect(small).not.toMatch(/crash-over|crash-hand|alertdialog/);
+		expect(small).toContain("The rest goes on");
 	});
 	it("has every stroke of it within its box", () => {
 		const [, , w, h] = OH_DEAR_BOX.split(" ").map(Number);

@@ -28,6 +28,7 @@
 
 import { Component, type CSSProperties, type ErrorInfo, type ReactNode } from "react";
 
+import { lastSeen } from "./lastSeen.js";
 import { OH_DEAR, OH_DEAR_BOX } from "./ohDear.js";
 import { isStaleBuild, STALE_BUILD_MESSAGE } from "./staleBuild.js";
 
@@ -35,18 +36,23 @@ export interface ErrorBoundaryProps {
 	children: ReactNode;
 	/** Named in the message, so it is clear how much stopped working. */
 	what: string;
+	/** All of the page is in it: the message then lies over the page as it was. */
+	whole?: boolean;
 }
 
 interface State {
 	error: Error | null;
 	componentStack: string | null;
+	/** The page as it was, to stand behind the message. */
+	behind: Element | null;
 }
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
-	override state: State = { error: null, componentStack: null };
+	override state: State = { error: null, componentStack: null, behind: null };
 
 	static getDerivedStateFromError(error: Error): Partial<State> {
-		return { error };
+		// Now, as the page it threw in is still up.
+		return { error, behind: lastSeen() };
 	}
 
 	override componentDidCatch(error: Error, info: ErrorInfo): void {
@@ -57,7 +63,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
 	}
 
 	override render(): ReactNode {
-		const { error, componentStack } = this.state;
+		const { error, componentStack, behind } = this.state;
 		if (!error) return this.props.children;
 
 		// Not a crash: the page is older than the site. Say so, and offer the reload.
@@ -82,32 +88,61 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
 			componentStack ? `\nComponent stack:${componentStack}` : "",
 		].join("\n");
 
-		return (
-			<div className="crash">
-				<svg className="crash-hand" viewBox={OH_DEAR_BOX} aria-hidden="true">
-					{OH_DEAR.map(([d, wide], i) => (
-						<path
-							key={d}
-							d={d}
-							strokeWidth={wide}
-							pathLength={1}
-							style={{ "--nth": i } as CSSProperties}
-						/>
-					))}
-				</svg>
-				<h1>{this.props.what} stopped</h1>
+		const message = (
+			<>
+				<h1 id={this.props.whole ? "crash-what" : undefined}>{this.props.what} stopped</h1>
 				<p>
-					Your project is still there. Reload to go on where you were; your very last change may be
-					missing.
+					{this.props.whole
+						? "Your project is still there. Reload to go on where you were; your very last change may be missing."
+						: "The rest goes on. Reload to have this back."}
 				</p>
-				<pre className="crash-detail">{report}</pre>
+				<details className="crash-more">
+					<summary>What happened</summary>
+					<pre className="crash-detail">{report}</pre>
+				</details>
 				<div className="crash-actions">
-					<button className="tb primary" onClick={() => window.location.reload()}>
+					<button
+						type="button"
+						autoFocus={this.props.whole}
+						className="tb primary"
+						onClick={() => window.location.reload()}
+					>
 						Reload
 					</button>
-					<button className="tb" onClick={() => void navigator.clipboard?.writeText(report)}>
-						Copy the error
+					<button
+						type="button"
+						className="tb"
+						onClick={() => void navigator.clipboard?.writeText(report)}
+					>
+						Copy the Error
 					</button>
+				</div>
+			</>
+		);
+		if (!this.props.whole) return <div className="crash">{message}</div>;
+		return (
+			<div className="crash-over">
+				<div
+					className="crash-behind"
+					aria-hidden="true"
+					inert
+					ref={(at) => {
+						if (at && behind && behind.parentNode !== at) at.replaceChildren(behind);
+					}}
+				/>
+				<div className="crash crash-card" role="alertdialog" aria-labelledby="crash-what">
+					<svg className="crash-hand" viewBox={OH_DEAR_BOX} aria-hidden="true">
+						{OH_DEAR.map(([d, wide], i) => (
+							<path
+								key={d}
+								d={d}
+								strokeWidth={wide}
+								pathLength={1}
+								style={{ "--nth": i } as CSSProperties}
+							/>
+						))}
+					</svg>
+					{message}
 				</div>
 			</div>
 		);

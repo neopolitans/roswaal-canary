@@ -10541,6 +10541,11 @@ export class ViewportController {
 		return count > 0 ? Math.exp(sum / count) - 0.05 : null;
 	}
 
+	/** One frame at once, to be read before the page's turn ends. */
+	drawNow = (): void => {
+		if (this.view && this.canvas?.width) this.drawOnce(performance.now());
+	};
+
 	/**
 	 * What is drawn now, small, as a JPEG's data URL: the project's tile in the
 	 * projects panel. One frame, and none while the view is busy.

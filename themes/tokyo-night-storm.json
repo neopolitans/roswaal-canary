@@ -1,7 +1,7 @@
 {
   "name": "Tokyo Night Storm",
   "builtin": true,
-  "order": 3,
+  "order": 5,
   "dark": true,
   "credit": "Enkia — MIT",
   "source": "https://github.com/tokyo-night/tokyo-night-vscode-theme",

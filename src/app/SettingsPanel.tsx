@@ -73,9 +73,10 @@ import {
 	wordsFor,
 } from "./settingsList.js";
 import { readSettingsPage, rememberSettingsPage } from "./settingsPageKept.js";
-import { About, ThemeCards } from "./settingsPages.jsx";
+import { About } from "./settingsPages.jsx";
 import { Group, Row, rowOf, Search } from "./settingsParts.jsx";
 import type { Kept, SortedGroup } from "./settingsSorting.js";
+import { ThemeCards } from "./themesPage.jsx";
 import "./settings.css";
 
 export interface SettingsPanelProps {
@@ -479,7 +480,10 @@ function Rows({ ids }: { ids: readonly string[] }) {
 	const { controls, place, panel } = useDrawn();
 	const { query } = useContext(Search);
 	return ids.map((id, i) => {
-		if (id === "theme") return <ThemeCards key={id} prefs={panel.prefs} onPrefs={panel.onPrefs} />;
+		if (id === "theme")
+			return (
+				<ThemeCards key={id} prefs={panel.prefs} onPrefs={panel.onPrefs} onClose={panel.onClose} />
+			);
 		const Own = OWN[id];
 		if (Own) return <Own key={id} />;
 		const decl = declOf(id);

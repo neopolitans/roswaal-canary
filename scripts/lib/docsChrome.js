@@ -237,20 +237,10 @@
 						group("Theme", [
 							setting(
 								"Theme",
-								"Light or dark with your system, or one scheme always.",
-								// Typed, so the System row's `null` and a scheme's name share one list.
-								/** @type {{ value: string | null; label: string; what: string }[]} */
-								([
-									{
-										value: null,
-										label: "System",
-										what: "Light or dark, whichever your OS is set to.",
-									},
-								]).concat(
-									api.themes.map(function (t) {
-										return { value: t.name, label: t.name, what: t.credit || "" };
-									}),
-								),
+								"By day and by night with your device, or one always.",
+								api.themes().map(function (choice) {
+									return { value: choice.key, label: choice.name, what: choice.what };
+								}),
 								prefs.theme,
 								function (value) {
 									set("theme", value);

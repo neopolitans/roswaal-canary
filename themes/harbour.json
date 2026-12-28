@@ -1,0 +1,41 @@
+{
+  "name": "Harbour",
+  "builtin": true,
+  "order": 0,
+  "dark": false,
+  "credit": "neopolitans",
+  "source": "https://github.com/neopolitans/Roswaal",
+  "colors": {
+    "app": "#e9e2d8",
+    "panel": "#f3ece2",
+    "canvas": "#e1dad0",
+    "input": "#fbf4ea",
+    "text": "#2c2620",
+    "subText": "#655e57",
+    "dimText": "#817b73",
+    "border": "#dad3ca",
+    "borderStrong": "#c0b8ad",
+    "nodeBody": "#faf3e9",
+    "nodeBorder": "#c6beb4",
+    "wireExec": "#4c463f",
+    "accent": "#a8562f",
+    "danger": "#af3e30",
+    "warning": "#84630f",
+    "ok": "#207b44",
+    "select": "#945910",
+    "pure": "#447838",
+    "capsule": "#dcd5cb",
+    "capsuleBorder": "#c5beb5"
+  },
+  "code": {
+    "keyword": "#835685",
+    "string": "#397852",
+    "number": "#8a5f28",
+    "comment": "#817b73",
+    "operator": "#a8562f",
+    "property": "#007785",
+    "global": "#007785",
+    "function": "#816422",
+    "type": "#1b7a66"
+  }
+}

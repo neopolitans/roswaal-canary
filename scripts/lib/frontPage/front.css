@@ -132,6 +132,10 @@ h1,h2{margin:0;font-weight:900;line-height:1.02;text-wrap:balance;letter-spacing
 /* the opening line in the author's hand: drawn over its real text, which is kept and not seen */
 .hand{position:relative;color:transparent!important;text-shadow:none!important}.handline{position:absolute;left:0;top:0;pointer-events:none;filter:drop-shadow(0 1px 2px #06182e) drop-shadow(0 0 7px #06182ecc)}
 @media print{.hand{color:inherit!important}.handline{display:none}}
+/* the last words in the author's own hand: a pale blue light round the line and a soft dark behind it; what follows waits for the writing */
+.handline.yours{left:-18px;top:-18px;filter:drop-shadow(0 0 5px #78cdeb99) drop-shadow(0 0 10px #041428e6)}
+#s9 .words.unwritten :is(p,.go){opacity:0}#s9 .words :is(p,.go){transition:opacity .7s ease}#s9 .words .go{transition-delay:.45s}
+@media print{#s9 .words.unwritten :is(p,.go){opacity:1}}
 /* the painted stop: the editor's own pictures of the street, over the picture and under the words */
 #paint{position:fixed;z-index:0;inset:0;overflow:hidden;pointer-events:none}#paint img{position:absolute;top:0;left:0;max-width:none;opacity:0;transition:opacity .5s ease}#paint img.shown{opacity:1}
 #painted{position:fixed;z-index:1;left:50%;bottom:54px;transform:translateX(-50%);margin:0;padding:1px 8px;border:1px solid #ffffff8c;border-radius:3px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#eef6f9;background:#06182e80;opacity:0;transition:opacity .5s ease;pointer-events:none}#painted.shown{opacity:1}

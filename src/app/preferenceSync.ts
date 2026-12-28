@@ -15,8 +15,9 @@
 
 import { useEffect } from "react";
 
+import { OWN_THEMES_KEY } from "./ownThemes.js";
 import { PREFERENCES_KEY, type Preferences, readPreferences } from "./preferences.js";
-import { applyChrome, applyTheme, findTheme } from "./theme.js";
+import { applyChrome, wearTheme } from "./theme.js";
 
 /**
  * Repaint this window when another one changes a preference.
@@ -35,9 +36,10 @@ export function usePreferenceSync(onChange?: (prefs: Preferences) => void): void
 	useEffect(() => {
 		const onStorage = (event: StorageEvent) => {
 			// `null` is a whole-storage clear, which is also our key going away.
-			if (event.key !== null && event.key !== PREFERENCES_KEY) return;
+			if (event.key !== null && event.key !== PREFERENCES_KEY && event.key !== OWN_THEMES_KEY)
+				return;
 			const next = readPreferences();
-			applyTheme(findTheme(next.theme));
+			wearTheme(next.theme);
 			applyChrome(next);
 			onChange?.(next);
 		};

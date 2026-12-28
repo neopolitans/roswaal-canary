@@ -1,7 +1,7 @@
 {
   "name": "Four Colours",
   "builtin": true,
-  "order": 100,
+  "order": 102,
   "dark": true,
   "hidden": true,
   "look": "four-colours",

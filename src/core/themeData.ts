@@ -15,12 +15,96 @@ import type { Theme } from "./theme.js";
 
 export const BUILTIN_THEMES: Theme[] = [
 	{
-		"name": "Roswaal Light",
+		"name": "Harbour",
 		"builtin": true,
 		"order": 0,
 		"dark": false,
 		"credit": "neopolitans",
 		"source": "https://github.com/neopolitans/Roswaal",
+		"colors": {
+			"app": "#e9e2d8",
+			"panel": "#f3ece2",
+			"canvas": "#e1dad0",
+			"input": "#fbf4ea",
+			"text": "#2c2620",
+			"subText": "#655e57",
+			"dimText": "#817b73",
+			"border": "#dad3ca",
+			"borderStrong": "#c0b8ad",
+			"nodeBody": "#faf3e9",
+			"nodeBorder": "#c6beb4",
+			"wireExec": "#4c463f",
+			"accent": "#a8562f",
+			"danger": "#af3e30",
+			"warning": "#84630f",
+			"ok": "#207b44",
+			"select": "#945910",
+			"pure": "#447838",
+			"capsule": "#dcd5cb",
+			"capsuleBorder": "#c5beb5"
+		},
+		"code": {
+			"keyword": "#835685",
+			"string": "#397852",
+			"number": "#8a5f28",
+			"comment": "#817b73",
+			"operator": "#a8562f",
+			"property": "#007785",
+			"global": "#007785",
+			"function": "#816422",
+			"type": "#1b7a66"
+		}
+	},
+	{
+		"name": "Aemoria",
+		"builtin": true,
+		"order": 1,
+		"dark": true,
+		"credit": "neopolitans",
+		"source": "https://github.com/neopolitans/Roswaal",
+		"colors": {
+			"app": "#0f283e",
+			"panel": "#152e44",
+			"canvas": "#092338",
+			"input": "#1e374e",
+			"text": "#e1ebf0",
+			"subText": "#a4b2bc",
+			"dimText": "#778997",
+			"border": "#284259",
+			"borderStrong": "#3b5975",
+			"nodeBody": "#233c53",
+			"nodeBorder": "#37536e",
+			"wireExec": "#c0cdd4",
+			"accent": "#69b1c4",
+			"danger": "#e07f6c",
+			"warning": "#d7aa42",
+			"ok": "#98c5b4",
+			"select": "#dbbc61",
+			"pure": "#8bc27f",
+			"capsule": "#274057",
+			"capsuleBorder": "#39536b"
+		},
+		"code": {
+			"keyword": "#cf9ed1",
+			"string": "#82c298",
+			"number": "#d6a771",
+			"comment": "#778997",
+			"operator": "#69b1c4",
+			"property": "#65c1d1",
+			"global": "#65c1d1",
+			"function": "#cbad6d",
+			"type": "#6fc4ae"
+		}
+	},
+	{
+		"name": "Classic Day",
+		"key": "Roswaal Light",
+		"builtin": true,
+		"order": 2,
+		"dark": false,
+		"credit": "neopolitans",
+		"source": "https://github.com/neopolitans/Roswaal",
+		"onAccent": "#ffffff",
 		"colors": {
 			"app": "#eceef2",
 			"panel": "#f6f7f9",
@@ -56,12 +140,14 @@ export const BUILTIN_THEMES: Theme[] = [
 		}
 	},
 	{
-		"name": "Roswaal Dark",
+		"name": "Classic Night",
+		"key": "Roswaal Dark",
 		"builtin": true,
-		"order": 1,
+		"order": 3,
 		"dark": true,
 		"credit": "neopolitans",
 		"source": "https://github.com/neopolitans/Roswaal",
+		"onAccent": "#ffffff",
 		"colors": {
 			"app": "#16181d",
 			"panel": "#1b1e24",
@@ -99,7 +185,7 @@ export const BUILTIN_THEMES: Theme[] = [
 	{
 		"name": "Tokyo Night",
 		"builtin": true,
-		"order": 2,
+		"order": 4,
 		"dark": true,
 		"credit": "Enkia — MIT",
 		"source": "https://github.com/tokyo-night/tokyo-night-vscode-theme",
@@ -145,7 +231,7 @@ export const BUILTIN_THEMES: Theme[] = [
 	{
 		"name": "Tokyo Night Storm",
 		"builtin": true,
-		"order": 3,
+		"order": 5,
 		"dark": true,
 		"credit": "Enkia — MIT",
 		"source": "https://github.com/tokyo-night/tokyo-night-vscode-theme",
@@ -191,7 +277,7 @@ export const BUILTIN_THEMES: Theme[] = [
 	{
 		"name": "Catppuccin Mocha",
 		"builtin": true,
-		"order": 4,
+		"order": 6,
 		"dark": true,
 		"credit": "Catppuccin — MIT",
 		"source": "https://github.com/catppuccin/catppuccin",
@@ -237,7 +323,7 @@ export const BUILTIN_THEMES: Theme[] = [
 	{
 		"name": "Nord",
 		"builtin": true,
-		"order": 5,
+		"order": 7,
 		"dark": true,
 		"credit": "Sven Greb — MIT",
 		"source": "https://github.com/nordtheme/nord",
@@ -283,7 +369,7 @@ export const BUILTIN_THEMES: Theme[] = [
 	{
 		"name": "Aquatic",
 		"builtin": true,
-		"order": 6,
+		"order": 8,
 		"dark": true,
 		"credit": "neopolitans",
 		"source": "https://github.com/neopolitans/Roswaal",
@@ -324,7 +410,7 @@ export const BUILTIN_THEMES: Theme[] = [
 	{
 		"name": "Four Colours",
 		"builtin": true,
-		"order": 100,
+		"order": 102,
 		"dark": true,
 		"hidden": true,
 		"look": "four-colours",

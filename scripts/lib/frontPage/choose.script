@@ -62,14 +62,16 @@ async function toFilm(reason){if(leaving||shows==='film'||shows==='stills')retur
  * Which film: AV1 only where the device says it plays it smoothly and without the processor doing it all, else H.264; and the
  * small one where the picture is shown under 1,300 dots wide, or where the full one would not be smooth. Null where neither plays.
  */
-const FILM_SIZE={hd:[1280,720],std:[1440,1080],wide:[1920,824],mid:[1920,1080],tall:[780,980]};
+const FILM_SIZE={hd:[1280,720],std:[1440,1080],wide:[1920,824],mid:[1920,1080],tall:[780,980]},H264_SIZE={hd:[1280,720],std:[960,720],wide:[1280,550],mid:[1280,720],tall:[780,980]}; // AV1 is the full size, H.264 two thirds of it
 const filmShape=()=>FILMS.includes('hd')?'hd':upright.matches?'tall':innerWidth/innerHeight>2.05?'wide':innerWidth/innerHeight>1.5?'mid':'std';
-async function pickFilm(){const AV1='video/webm; codecs="av01.0.08M.08"',H264='video/mp4; codecs="avc1.640028"',probe=document.createElement('video'),[w,h]=FILM_SIZE[filmShape()];
+async function pickFilm(){const AV1='video/webm; codecs="av01.0.08M.08"',H264='video/mp4; codecs="avc1.640028"',probe=document.createElement('video'),[w,h]=FILM_SIZE[filmShape()],[w4,h4]=H264_SIZE[filmShape()];
+ // on a slow line, or where less data was asked for, no film is fetched: the still pictures are shown
+ const net=navigator.connection;if(net&&(net.saveData||/(^|-)2g$|^3g$/.test(net.effectiveType||''))&&!ARG.has('film'))return null;
  const small=FILMS.includes('small')&&filmShape()!=='tall',narrow=innerWidth*(devicePixelRatio||1)<1300||ARG.has('small');
  const can=async(type,w,h,rate)=>{if(!probe.canPlayType(type))return null;const mc=navigator.mediaCapabilities;if(!mc||!mc.decodingInfo)return{supported:true,smooth:true,powerEfficient:false};
   try{return await mc.decodingInfo({type:'file',video:{contentType:type,width:w,height:h,bitrate:rate,framerate:30}})}catch{return null}};
  if(FILMS.includes('full')&&!FILMS.includes('h264')&&!(small&&narrow)&&!ARG.has('noav1')){const a=await can(AV1,w,h,1.5e6);if(a&&a.supported&&a.smooth&&a.powerEfficient)return{ext:'.webm',dir:'',label:'AV1'}}
- const full=FILMS.includes('full')?await can(H264,w,h,4.5e6):null,less=small?await can(H264,960,Math.round(960*h/w),1.2e6):null;
+ const full=FILMS.includes('full')?await can(H264,w4,h4,1.5e6):null,less=small?await can(H264,960,Math.round(960*h/w),1.2e6):null;
  if(less&&less.supported&&(narrow||!full||!full.supported||!full.smooth))return{ext:'.mp4',dir:'s/',label:'H.264, small'};
  if(full&&full.supported)return{ext:'.mp4',dir:'',label:'H.264'};
  return null}
@@ -87,13 +89,14 @@ async function pickFilm(){const AV1='video/webm; codecs="av01.0.08M.08"',H264='v
  */
 function film(F,fromLive){document.body.classList.add('filmed');if(!fromLive)stills();if(!WAY.length)lay();
  const src=n=>`front/film/${filmShape()}/${F.dir}${n}${F.ext}`,SEAM=39*Math.PI/180,TAU=2*Math.PI,REST=(+ARG.get('rest')||30)*1000,LATE=(+ARG.get('late')||0)*1000;
- // The logo screen is stop 0: its clip goes once round her in 72 s, from her front; two short ones go round in 4 s, one each way.
- const SPIN=72,loopOf=i=>i===0?'spin':'loop-'+i;
+ // The logo screen is stop 0: its clip goes once round her in 36 s, from her front; two short ones go round in 4 s, one each way.
+ const SPIN=36,loopOf=i=>i===0?'spin':'loop-'+i;
  let at=Math.round(where()),home=at,cur=null,token=0,refused=false,begunOnce=false,resting=false,touched=performance.now(),leg=null;
  // clips held ready, by name; and those done with, to be used again
  // (a clip made later lies over those made before it, so each new one fades in over the one that plays)
  const ready=new Map(),spare=[];
- const make=name=>{const v=spare.pop()||(()=>{const e=document.createElement('video');e.muted=true;e.playsInline=true;e.preload='auto';e.setAttribute('aria-hidden','true');return e})();v.className='fv warm';v.loop=false;v.playbackRate=1;v.onended=v.onerror=null;v.dataset.name=name;
+ const make=name=>{const v=spare.pop()||(()=>{const e=document.createElement('video');e.muted=true;e.playsInline=true;e.preload='auto';e.setAttribute('aria-hidden','true');return e})();v.className='fv warm';v.loop=false;v.playbackRate=1;v.onended=v.onerror=null;v.dataset.name=name;{const m=/^leg-(\d)-(\d)$/.exec(name);v.preload=m&&+m[2]<+m[1]?'metadata':'auto'} // the way on is fetched ahead, the way back only when it is taken
+ 
   if(LATE){const t=performance.now();v.dataset.late=String(t+LATE);setTimeout(()=>{if(v.dataset.name===name){v.src=src(name);v.load()}},LATE)}else{v.src=src(name);v.load()}([...document.querySelectorAll('.fv')].pop()||view).after(v);return v};
  const done=v=>{v.pause();v.className='fv warm';v.onended=v.onerror=null;v.removeAttribute('src');v.load();v.dataset.name='';v.remove();if(spare.length<3)spare.push(v)};
  const warm=name=>{if(!refused&&!ready.has(name))ready.set(name,make(name))};

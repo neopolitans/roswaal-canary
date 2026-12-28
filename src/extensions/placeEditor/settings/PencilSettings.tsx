@@ -5,6 +5,7 @@ import { luminance, rgbOfHexText } from "../../../app/colourMath.js";
 import { cx } from "../../../app/cx.js";
 import { NumberSlider } from "../../../app/NumberSlider.jsx";
 import { noteChanged } from "../../../app/settingsChanged.js";
+import { matches } from "../../../app/settingsList.js";
 import { Row, rowOf, Search, Toggle } from "../../../app/settingsParts.jsx";
 import {
 	fieldsOf,
@@ -38,7 +39,9 @@ const PALE = [0.914, 0.898, 0.855];
 const css = (rgb: readonly number[]) => `rgb(${rgb.map((v) => Math.round(v * 255)).join(" ")})`;
 
 export function PencilSettings() {
-	const { query } = useContext(Search);
+	const { query, page } = useContext(Search);
+	const found = ({ title, help, words }: (typeof PENCIL)[keyof typeof PENCIL]) =>
+		!query || page || matches(query, title, help, ...words);
 	const { hands } = usePenKept();
 	const pen = penKind();
 	// Whose is tried is by what draws there; and to begin with by what pen there is.
@@ -51,9 +54,10 @@ export function PencilSettings() {
 		noteChanged(id);
 	};
 	const changed = (Object.keys(HAND) as (keyof HandChoice)[]).some((key) => own[key] !== HAND[key]);
+	const tries = found(PENCIL.pencilTry);
 	return (
 		<>
-			{!query && (
+			{(tries || fieldsOf(kind).some((field) => found(PENCIL[IDS[field]]))) && (
 				<div className="pencil-try" data-setting="pencilTry">
 					<div className="pencil-try-head">
 						<div className="segmented drawing-ways" role="radiogroup" aria-label="Whose settings">
@@ -79,7 +83,7 @@ export function PencilSettings() {
 							Reset All
 						</button>
 					</div>
-					<Sheet kind={kind} kept={hands} onKind={setKind} />
+					{tries && <Sheet kind={kind} kept={hands} onKind={setKind} />}
 				</div>
 			)}
 			{fieldsOf(kind).map((field) => {

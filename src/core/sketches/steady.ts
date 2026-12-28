@@ -51,7 +51,7 @@ const HOME_MOST = 260;
 /** So near to the hand, in pixels, it is there. */
 const THERE = 0.4;
 /** On a string: how far the tip goes from a place that is given to the next, in pixels. */
-const APART = 1.5;
+const APART = 3;
 /** The most of the hand's own way that is kept, to run on by: its places. */
 const KEPT = 1200;
 

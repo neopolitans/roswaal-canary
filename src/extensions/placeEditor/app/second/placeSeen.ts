@@ -9,6 +9,7 @@
  */
 
 import { api } from "../../../../app/api.js";
+import { sameNumbers } from "../../../../app/placeFollow.js";
 import type { PlaceTold } from "../../../../app/secondView/messages.js";
 import type { ViewSide } from "../../../../app/secondView/viewSide.js";
 import { hostReader } from "../hostReader.js";
@@ -24,7 +25,9 @@ export function followPlace(
 	side: ViewSide,
 	controller: ViewportController,
 	say: { problem: (words: string | null) => void; drawn: (file: string) => void },
-): void {
+	/** What was done here and is not answered yet is on screen: nothing older is laid over it. */
+	waits: () => boolean = () => false,
+): { again: () => void } {
 	let editor: string | null = null;
 	let model: string | null = null;
 	const scenes = new DrawnScenes();
@@ -32,8 +35,10 @@ export function followPlace(
 		const place = { ...next.scene, outline: next.outline, stamp: next.stamp };
 		controller.placeFile = next.file;
 		controller.placeProject = api.projectRoot() ?? "";
-		if (from?.file === next.file) controller.updatePlace(place);
-		else controller.setPlace(place);
+		if (from?.file === next.file) {
+			if (!sameNumbers(from.outline.nodes, next.outline.nodes)) controller.renumbered(next.outline);
+			controller.updatePlace(place);
+		} else controller.setPlace(place);
 		say.drawn(next.file);
 		say.problem(null);
 		tries = 0;
@@ -41,7 +46,7 @@ export function followPlace(
 	let tries = 0;
 	const reader = hostReader({
 		project: () => "",
-		busy: () => side.getState().is !== "with",
+		busy: () => side.getState().is !== "with" || waits(),
 		asked: () => 0,
 		scenes,
 		showHost: () => undefined,
@@ -68,4 +73,5 @@ export function followPlace(
 			reader.run("whole", null);
 		} else if (told.stamp !== scenes.current?.stamp) reader.run("changed", null);
 	});
+	return { again: () => reader.run("changed", null) };
 }

@@ -26,7 +26,7 @@ import {
 	type TreeRequest,
 } from "../../../../app/placeActions.js";
 import type { Above } from "../../../../app/placeDuplicate.js";
-import { onFollowed, sameNumbers } from "../../../../app/placeFollow.js";
+import { onFollowed, sameNumbers, samePaths } from "../../../../app/placeFollow.js";
 import {
 	lastPlaceStep,
 	onPlaceSteps,
@@ -59,6 +59,7 @@ import {
 } from "../../../../app/placeShapes.js";
 import { setTileStarter, type TileAsked, takeTileAsked } from "../../../../app/placeTile.js";
 import { type StepVersions, sameVersion } from "../../../../app/placeVersions.js";
+import type { EditAsked, MoveAsked, ScaleAsked } from "../../../../app/placeWriters.js";
 import { offerRefPick, refPicking } from "../../../../app/refPick.js";
 import { showToast } from "../../../../app/Toast.jsx";
 import { RELEASES } from "../../../../core/docs/releases.js";
@@ -67,7 +68,6 @@ import type { HeldMemory } from "../../../../core/heldMemory.js";
 import { type PlaceOutline, SKETCHED } from "../../../../core/rbx/browse.js";
 import { isDefaultSkyImage } from "../../../../core/rbx/defaultSky.js";
 import type { RbxInstance } from "../../../../core/rbx/dom.js";
-import { orientationOf, rotationOf } from "../../../../core/rbx/edit.js";
 import { isSubclassOf } from "../../../../core/roblox.js";
 import { sketchBeside, sketchNear } from "../../../../core/sketches/near.js";
 import {
@@ -247,7 +247,6 @@ import {
 	handleAt,
 	handleReach,
 	handleShapes,
-	pivotTurned,
 	resized,
 	ringAngle,
 	ringFacing,
@@ -261,6 +260,7 @@ import {
 	unwrapAngle,
 } from "./handleDrag.js";
 import { HandleBuilder } from "./handles.js";
+import { type HandleHow, writesOf } from "./handleWrites.js";
 import { type Heaviest, heaviest, meshCosts } from "./heaviest.js";
 import { loadImages } from "./images.js";
 import {
@@ -757,48 +757,11 @@ export type ViewportPlace = PlaceScene & {
 	};
 };
 
-/** A drag let go: what moved, by what rigid move of the world, for App to write into the place. */
-export interface PlaceMove {
-	stamp: string;
-	items: number[];
-	/** What was picked: a Folder whose parts and Models are `items`. Its undo picks it again. */
-	picked?: number[];
-	by: { position: number[]; rotation: number[] };
-	/** For the undo notice: Drag Crate, Drag 3 items. */
-	label: string;
-	/** What the view held of the dragged parts before the drag: what shows its undo at once (showKept). */
-	before: ViewKept;
-}
-
-/**
- * Values written into one instance, worked out from what the place holds
- * now: a part resized, a pivot moved. App's, which keeps its undo.
- */
-export interface PlaceEdit {
-	stamp: string;
-	index: number;
-	/** For the undo notice: Resize Wall, Move Wall's pivot. */
-	label: string;
-	/**
-	 * The properties to write, by the name the file stores each under, from
-	 * their values now (a PropertyEdit's `value`, by its `stored`): written
-	 * in this order, and one step to undo.
-	 */
-	writes: (now: ReadonlyMap<string, unknown>) => { property: string; value: unknown }[];
-}
-
-/** A model, or several things, scaled whole: what App writes as one change. */
-export interface PlaceScale {
-	stamp: string;
-	items: number[];
-	/** What was picked: see PlaceMove's. */
-	picked?: number[];
-	/** The world point everything grows from. */
-	about: number[];
-	factor: number;
-	/** For the undo notice: Scale Tile, Scale 3 items. */
-	label: string;
-}
+/** What a hand did, for whoever writes the place to do there: see placeWriters.ts. */
+export type PlaceMove = MoveAsked;
+export type PlaceScale = ScaleAsked;
+/** `how`: the same said as numbers, for one that a handle did. */
+export type PlaceEdit = EditAsked & { how?: HandleHow };
 
 /** Whether two are one handle; none is no handle. */
 const sameHandle = (a: HandleHit | undefined, b: HandleHit | undefined): boolean =>
@@ -1004,6 +967,10 @@ export interface ViewportElements {
 const REST_MS = 24;
 /** What a second view's keys do, beside flying. */
 const LOOKS: readonly OwnAction[] = ["focus", "fit", "stats"];
+/** And with Build out there. */
+const BUILDS: readonly OwnAction[] = [
+	...["select", "move", "rotate", "scale", "pivot", "space", "clear", "box", "bothSides"],
+] as OwnAction[];
 
 /** The axes and the readout over them, which stand on the bar rather than in the view. */
 export interface CornerElements {
@@ -1816,7 +1783,8 @@ export class ViewportController {
 	 * the press meets.
 	 */
 	private openMenu(x: number, y: number, part: number, touch: boolean): void {
-		if (!this.place) return;
+		// What it offers is done with DataModel, which a second window has none of.
+		if (!this.place || this.buildsHere) return;
 		const inner = this.clickTarget(part, this.reachFor(true));
 		const menu = viewMenuFor(
 			this.place.outline.nodes,
@@ -1990,7 +1958,12 @@ export class ViewportController {
 			over === null ? new Float32Array(0) : this.boxesOf(boxed([over]), HOVER_ALPHA, true);
 		const lined = () => this.boxesOf(boxed(picked), PICKED_ALPHA, true);
 		const solid = picked === this.selection ? this.pickedBoxes(this.outlineMode(), lined) : lined();
-		return joined(joined(solid, faint), this.copyOutlines());
+		const others = this.buildsHere && !this.unmarked() ? this.othersPicks : null;
+		const theirs =
+			others && others.stamp === this.place?.stamp && others.items.length > 0
+				? this.boxesOf(boxed(others.items), HOVER_ALPHA, true)
+				: new Float32Array(0);
+		return joined(joined(joined(solid, faint), theirs), this.copyOutlines());
 	}
 
 	/** Tiled Duplicates' copies, a box round each. */
@@ -3331,6 +3304,75 @@ export class ViewportController {
 		this.editor = editor;
 	}
 
+	// -- the place worked on from a second window: see ../second/builtThere.ts ----------------------
+
+	/** Why it cannot be, now: what is out here has the place, or is of it as it is. */
+	buildOff(): string | null {
+		const { editable, shaping, tiling, profiling } = this.state;
+		if (!this.place?.stamp) return "No place is open in the editor's window.";
+		if (!editable || !this.mover) return "Place editing is off in the editor's window.";
+		if (shaping) return "Sculpt is out in the editor's window. Press Done there first.";
+		if (tiling) return "Something is being tiled in the editor's window. Finish that first.";
+		if (this.isolation)
+			return "The editor's window shows one thing alone. Go back to the place there.";
+		return profiling ? "The editor's window is measuring. Wait until it is done." : null;
+	}
+	stampNow(): string | null {
+		return this.place?.stamp ?? null;
+	}
+	rowsIn(items: readonly number[]): ReadonlySet<number> {
+		return this.rowsUnder(items);
+	}
+	nameOf(index: number): string {
+		return this.place?.outline.nodes[index]?.[1] ?? "";
+	}
+	/** Another window's hand, by the writers of the one here. */
+	async carryOut(
+		work:
+			| { do: "move"; asked: PlaceMove }
+			| { do: "scale"; asked: PlaceScale }
+			| { do: "edit"; asked: PlaceEdit },
+	): Promise<string | null> {
+		if (work.do === "move") return (await this.mover?.(work.asked)) ?? null;
+		if (work.do === "scale") return (await this.scaler?.(work.asked)) ?? null;
+		return (await this.editor?.(work.asked)) ?? null;
+	}
+
+	/** This is a second window with Build out: tools, and picks of its own. */
+	private buildsHere = false;
+	buildHere(on: boolean): void {
+		if (on === this.buildsHere) return;
+		if (!on) this.cancelDrag();
+		this.buildsHere = on;
+		this.set({ tool: on ? "select" : null, boxSelect: false, pivotEdit: false });
+		this.setHover(null);
+		// Without it what is picked in the editor is outlined here, as what is picked.
+		const { othersPicks } = this;
+		this.pickLater = null;
+		if (on) this.select([]);
+		else if (othersPicks) this.pickAllAt(othersPicks.stamp, othersPicks.items);
+		this.drawPivot();
+		this.refreshSelection();
+	}
+	/** What is picked in the editor's window: outlined as if it were here, and faintly beside one's own. */
+	private othersPicks: { stamp: string; items: readonly number[] } | null = null;
+	seePicks(stamp: string, items: readonly number[]): void {
+		this.othersPicks = { stamp, items };
+		if (!this.buildsHere) return this.pickAllAt(stamp, items);
+		this.refreshSelection();
+	}
+	/**
+	 * The place about to be given numbers its instances anew, by another hand:
+	 * a drag of the old ones is over, and what is picked is found by its path,
+	 * or let go of where that is not one thing alone.
+	 */
+	renumbered(next: PlaceOutline): void {
+		this.cancelDrag();
+		const now = this.place?.outline.nodes;
+		if (!now || this.selection.length === 0) return;
+		this.select(samePaths(now, next.nodes, this.selection));
+	}
+
 	/** Sets a property of the last instance picked, from what it is now: one step to undo. */
 	async setProperty(property: string, to: (was: unknown) => unknown): Promise<void> {
 		const { stamp, index, path } = this.pickedLast() ?? {};
@@ -3734,32 +3776,16 @@ export class ViewportController {
 		if (!h || (h.use !== "scale" && h.use !== "pivot")) return null;
 		const index = drag.items[0];
 		const name = drag.base.place.outline.nodes[index]?.[1] ?? "";
+		const said = (label: string, how: HandleHow): PlaceEdit => ({
+			...{ stamp, index, label, how },
+			writes: writesOf(how, name),
+		});
 		if (h.use === "scale") {
 			if (h.sized === h.size) return null;
 			const axis = h.hit.axis;
 			const grow = h.sized - h.size;
 			const shift = (drag.pivotMove?.t ?? [0, 0, 0]).map(tidy);
-			return {
-				stamp,
-				index,
-				label: `Resize ${name}`,
-				writes: (now) => {
-					const size = now.get("size");
-					const frame = now.get("CFrame") as { position?: number[] } | undefined;
-					if (!Array.isArray(size) || size.length !== 3 || !frame?.position)
-						throw new Error(`${name} has no Size and CFrame to change.`);
-					return [
-						{
-							property: "size",
-							value: size.map((v: number, a: number) => (a === axis ? tidy(v + grow) : v)),
-						},
-						{
-							property: "CFrame",
-							value: { position: frame.position.map((v, a) => tidy(v + shift[a])) },
-						},
-					];
-				},
-			};
+			return said(`Resize ${name}`, { kind: "resize", axis, grow, shift });
 		}
 		// A part's offset is in its own axes; a Model's pivot is in the world's.
 		const w = this.words.get(index);
@@ -3771,25 +3797,10 @@ export class ViewportController {
 				? [0, 1, 2].map((j) => unit([w[j * 3], w[j * 3 + 1], w[j * 3 + 2]], j))
 				: undefined;
 			const axis = h.dir;
-			return {
-				stamp,
-				index,
-				label: `Rotate ${name}'s pivot`,
-				writes: (now) => {
-					const was = now.get(property) as
-						| { position?: number[]; orientation?: number[] }
-						| undefined;
-					if (!was?.position || !was.orientation)
-						throw new Error(`${name} has no pivot of its own to turn.`);
-					const turned = pivotTurned(rotationOf(was.orientation), axis, angle, frame);
-					return [
-						{
-							property,
-							value: { position: [...was.position], orientation: orientationOf(turned).map(tidy) },
-						},
-					];
-				},
-			};
+			return said(`Rotate ${name}'s pivot`, {
+				...{ kind: "pivotTurn", property, axis, angle },
+				...(frame ? { frame } : {}),
+			});
 		}
 		const t = drag.pivotMove?.t;
 		if (!t || t.every((v) => Math.abs(v) < 1e-9)) return null;
@@ -3799,16 +3810,7 @@ export class ViewportController {
 					return tidy(a[0] * t[0] + a[1] * t[1] + a[2] * t[2]);
 				})
 			: t.map(tidy);
-		return {
-			stamp,
-			index,
-			label: `Move ${name}'s pivot`,
-			writes: (now) => {
-				const frame = now.get(property) as { position?: number[] } | undefined;
-				if (!frame?.position) throw new Error(`${name} has no pivot of its own to move.`);
-				return [{ property, value: { position: frame.position.map((v, a) => tidy(v + by[a])) } }];
-			},
-		};
+		return said(`Move ${name}'s pivot`, { kind: "pivotMove", property, by });
 	}
 
 	/** A press moved far enough with a grip: the drag begins, what it holds picked. */
@@ -4908,7 +4910,7 @@ export class ViewportController {
 		];
 		this.sketchOver = () => {
 			for (const stop of deaf) stop();
-			this.set({ tool: tool ?? (this.looksOnly ? null : "select"), boxSelect });
+			this.set({ tool: tool ?? (this.looksOnly && !this.buildsHere ? null : "select"), boxSelect });
 		};
 		this.set({ sketching: session, tool: null, boxSelect: false });
 		this.drawPivot();
@@ -5843,7 +5845,9 @@ export class ViewportController {
 		const { shaping } = this.state;
 		if (shaping) return shaping.near() ? null : "Draw a shape first.";
 		if (this.selection.length === 0)
-			return this.looksOnly ? "Nothing is picked in the editor." : "Pick something first.";
+			return this.looksOnly && !this.buildsHere
+				? "Nothing is picked in the editor."
+				: "Pick something first.";
 		if (this.alone || this.selection[0] === this.place?.camera?.id) return null;
 		return this.boxRound(this.selection).length >= SCENE_STRIDE
 			? null
@@ -6291,6 +6295,10 @@ export class ViewportController {
 
 	/** This is a second view, and what is sketched in the place as the editor tells it. */
 	private looksOnly = false;
+	/** Whether a key's action is one there is in a second window. */
+	private mayAct(action: OwnAction): boolean {
+		return LOOKS.includes(action) || (this.buildsHere && BUILDS.includes(action));
+	}
 	private bookSeen: SketchBook | null = null;
 	seeBook(book: SketchBook): void {
 		this.bookSeen = book;
@@ -10280,7 +10288,7 @@ export class ViewportController {
 			!this.hidden("pivot") &&
 			!this.state.tiling &&
 			!this.away &&
-			!this.looksOnly
+			(!this.looksOnly || this.buildsHere)
 				? this.pivotOf(this.selection[0])
 				: null;
 		if (!canvas || !holder || !pivot) {
@@ -10549,6 +10557,11 @@ export class ViewportController {
 		}
 		return count > 0 ? Math.exp(sum / count) - 0.05 : null;
 	}
+
+	/** One frame at once, to be read before the page's turn ends. */
+	drawNow = (): void => {
+		if (this.view && this.canvas?.width) this.drawOnce(performance.now());
+	};
 
 	/**
 	 * What is drawn now, small, as a JPEG's data URL: the project's tile in the
@@ -11051,7 +11064,7 @@ export class ViewportController {
 				}
 				// The view's own keys are the actions' (viewActions.ts).
 				const action = actionForKey(e);
-				if (action && this.looksOnly && !LOOKS.includes(action)) return;
+				if (action && this.looksOnly && !this.mayAct(action)) return;
 				// Esc first closes a menu, then lets go of what else is picked, then shows the whole place.
 				if (action === "clear" && this.isolation && !this.drag) {
 					if (menuOpen) return;

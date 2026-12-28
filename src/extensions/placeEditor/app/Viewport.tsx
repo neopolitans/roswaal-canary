@@ -35,6 +35,7 @@ import { type InsertAim, type InsertUnder, requestInsert } from "../../../app/in
 import { asMenuEntries, type InstanceAction, viewMenu } from "../../../app/instanceMenu.js";
 import { ifKeyed, wordsHere } from "../../../app/keyboardHere.js";
 import { keyboardInset } from "../../../app/keyboardSettle.js";
+import { drawsForLastSeen } from "../../../app/lastSeen.js";
 import { SIDE_SHEET } from "../../../app/MarkMenu.jsx";
 import { Menu, type MenuSheet } from "../../../app/Menu.jsx";
 import { motionTime } from "../../../app/motion.js";
@@ -321,6 +322,7 @@ export function Viewport({
 	// So is a colour being picked; and the picker's dropper takes one from the view.
 	useEffect(() => onColourPreview((preview) => controller.previewColour(preview)), [controller]);
 	useEffect(() => offerColours(controller.colours), [controller]);
+	useEffect(() => drawsForLastSeen(controller.drawNow), [controller]);
 	// The scene drawn, as the host sent it, with its file and outline: an edit
 	// sends what changed since, and its answer carries that (`sceneDrawn.ts`).
 	const drawn = useRef<DrawnIn<ViewportController> | null>(null);

@@ -1,10 +1,12 @@
 /** What the 3D view tells its second views, while there are any: what is picked, its sketch, and shapes not made yet. */
 
+import { onPlaceSteps } from "../../../../app/placeHistory.js";
 import { sameItems } from "../../../../app/placeSelection.js";
 import type { EditorSide } from "../../../../app/secondView/editorSide.js";
 import type { PicksTold } from "../../../../app/secondView/messages.js";
 import { EMPTY_SKETCH } from "../../../../core/sketches/sketch.js";
 import type { ViewportController } from "../viewport/controller.js";
+import { type BuildTold, BuiltThere } from "./builtThere.js";
 import { DrawnThere } from "./drawnThere.js";
 import { onEye, othersOf } from "./others.js";
 import { ShapesTeller } from "./shapesTold.js";
@@ -92,6 +94,17 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 		onMoved: (heard) => side.onMoved(heard),
 	});
 
+	const built = new BuiltThere(controller);
+	let build: BuildTold | null = null;
+	const tellBuild = () => {
+		if (!side.looked) return;
+		const now = built.told();
+		if (build && now.off === build.off && now.undo === build.undo && now.redo === build.redo)
+			return;
+		build = now;
+		side.tell("build", now);
+	};
+
 	const wasAsked = { sketch: false, shapes: false };
 	const over = [
 		others,
@@ -108,13 +121,27 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 			wasAsked.sketch = true;
 			return { ...sketchTold(null, sketch.sketch, sketch.hidden, sketch.hand), of, acts };
 		}),
+		built.start(),
+		side.offer("build", () => {
+			build = built.told();
+			return build;
+		}),
+		onPlaceSteps(tellBuild),
 		side.onAct((viewer, act) => {
+			// The place is worked on from windows of this browser alone.
+			if ((act as { kind?: unknown } | null)?.kind === "build")
+				return side.isWindow(viewer.id)
+					? built.act(viewer, act)
+					: { ok: false, why: "Only a window of the editor's own browser may do that." };
 			const did = drawn.act(viewer, act);
 			// What is in the sketch by now is told, where nothing of it changed as well.
 			if (did?.ok) tellSketch();
 			return did;
 		}),
-		side.subscribe(() => drawn.watched(side.watching())),
+		side.subscribe(() => {
+			drawn.watched(side.watching());
+			built.watched(side.watching());
+		}),
 		side.offer("shapes", () => {
 			if (!wasAsked.shapes) shapes.next(controller.shapesNow());
 			wasAsked.shapes = true;
@@ -125,6 +152,7 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 		}),
 		controller.subscribe(() => {
 			tellPicks();
+			tellBuild();
 			if (side.looked && (controller.getState().assets?.arrived ?? 0) !== arrived) tellAssets();
 		}),
 		controller.onOver(() => {

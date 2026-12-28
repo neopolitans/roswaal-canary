@@ -479,6 +479,11 @@ export interface PlaceServerEvent {
 	kind: "answered" | "settled" | "refused";
 	stamp: string | null;
 	ahead?: boolean;
+	/**
+	 * What undoes what was made, which names all it changed; null for a change
+	 * made that nothing undoes. None of a change that changed nothing.
+	 */
+	undoes?: readonly (PlaceStep | null)[];
 }
 
 const heard = new Set<(event: PlaceServerEvent) => void>();
@@ -678,6 +683,7 @@ async function pump(project: string): Promise<void> {
 		q.sending = 1;
 		let after: () => void;
 		let refused: { ahead: boolean } | null = null;
+		let undoes: readonly (PlaceStep | null)[] = [];
 		try {
 			if (job.kind === "change") {
 				if (chained === null) {
@@ -686,6 +692,7 @@ async function pump(project: string): Promise<void> {
 				} else if (!q.same.has(job.how.at)) throw new Unsent();
 				const against = chained ?? job.how.at;
 				const sent = await job.how.send(against);
+				if (sent.step || sent.stamp !== against) undoes = [sent.step];
 				answeredAt(q, sent.stamp, job.makes.renumbers);
 				chained = sent.stamp;
 				if (sent.step && job.makes.kept !== undefined) keptBy.set(sent.step, job.makes.kept);
@@ -740,6 +747,7 @@ async function pump(project: string): Promise<void> {
 				const one: StepSent | null = all ? null : await job.how.send(stamp, next.step);
 				const steps = all ? run : [next.step];
 				const inverses = all?.inverses ?? [one?.inverse ?? null];
+				undoes = inverses;
 				const sent = (all ?? one) as { stamp: string; after?: () => void };
 				answeredAt(q, sent.stamp, job.makes.renumbers);
 				chained = sent.stamp;
@@ -788,7 +796,7 @@ async function pump(project: string): Promise<void> {
 			});
 		}
 		if (refused) say({ project, kind: "refused", stamp: chained, ahead: refused.ahead });
-		else say({ project, kind: q.jobs.length > 0 ? "answered" : "settled", stamp: chained });
+		else say({ project, kind: q.jobs.length > 0 ? "answered" : "settled", stamp: chained, undoes });
 		if (refused) chained = null;
 	}
 	q.running = false;

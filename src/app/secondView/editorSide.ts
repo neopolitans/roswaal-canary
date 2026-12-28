@@ -46,9 +46,11 @@ export const ownWire = (open: () => Wire | null) => (): Wire | null =>
 export interface Did {
 	ok: boolean;
 	why?: string;
+	/** The place's version after it, for an act on the place. */
+	stamp?: string;
 }
 /** Does what a second view's hand did; null for one that needs no answer. */
-export type Actor = (viewer: Viewer, act: unknown) => Did | null;
+export type Actor = (viewer: Viewer, act: unknown) => Did | null | Promise<Did>;
 
 /** What one topic is, whole, as it is now; undefined where there is nothing to tell. */
 type Whole = () => unknown;
@@ -157,7 +159,7 @@ export class EditorSide {
 	): void {
 		this.send({
 			...{ t: "here", editor: this.id, view: id, root, number },
-			...(this.own.has(id) ? { draws: true } : {}),
+			...(this.own.has(id) ? { draws: true, builds: true } : {}),
 			...(told ? { told } : {}),
 		});
 	}
@@ -196,13 +198,22 @@ export class EditorSide {
 		const viewer = this.viewers.get(view);
 		if (!viewer || editor !== this.id || !this.actor) return;
 		viewer.heard = this.now();
-		let did: Did | null;
+		const answer = (did: Did | null) => {
+			if (did && Number.isSafeInteger(n))
+				this.send({ t: "done", editor: this.id, view, n, ...did });
+		};
+		const failed = () => answer({ ok: false, why: "The editor could not do that." });
 		try {
-			did = this.actor(viewer, act);
+			const did = this.actor(viewer, act);
+			if (did instanceof Promise) void did.then(answer, failed);
+			else answer(did);
 		} catch {
-			did = { ok: false, why: "The editor could not do that." };
+			failed();
 		}
-		if (did && Number.isSafeInteger(n)) this.send({ t: "done", editor: this.id, view, n, ...did });
+	}
+	/** Whether `view` is a window of this browser, which alone may change the place. */
+	isWindow(view: string): boolean {
+		return this.own.has(view);
 	}
 
 	private async lookedAt({

@@ -45,7 +45,7 @@ export interface Eye {
 	aspect: number;
 }
 
-export type Topic = "place" | "eye" | "picks" | "sketch" | "shapes" | "assets";
+export type Topic = "place" | "eye" | "picks" | "sketch" | "shapes" | "assets" | "build";
 
 /** From a second view. */
 export type FromView =
@@ -78,11 +78,21 @@ export type FromEditor =
 			root: string;
 			number?: number;
 			draws?: boolean;
+			/** It is a window of the editor's own browser, and may work on the place by acts. */
+			builds?: boolean;
 			/** The number of the last word of each topic: a view that has not heard it asks. */
 			told?: Partial<Record<Topic, number>>;
 	  }
 	/** An act was done, or not, and why. */
-	| { t: "done"; editor: string; view: string; n: number; ok: boolean; why?: string }
+	| {
+			t: "done";
+			editor: string;
+			view: string;
+			n: number;
+			ok: boolean;
+			why?: string;
+			stamp?: string;
+	  }
 	/** `view`: for that one alone. `whole`: it stands by itself. */
 	| {
 			t: "told";

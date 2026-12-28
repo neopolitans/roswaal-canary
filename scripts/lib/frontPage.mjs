@@ -37,6 +37,8 @@ export const FRONT_SCRIPT = `${part("front.script")}\n${part("choose.script")}\n
 
 /** Whether the opening line's handwriting is there (`site/front/hand.json`, made from the author's own sketch): without it the line is in type. */
 const HAND = existsSync(join(here, "..", "..", "..", "site", "front", "hand.json"));
+/** Whether the last words' handwriting is there (`site/front/yours.json`, the author's own "And it's yours!"): without it the heading is in type. */
+const YOURS = existsSync(join(here, "..", "..", "..", "site", "front", "yours.json"));
 
 /**
  * Which films a folder has: "full" (AV1 and H.264 at the size they were made) where `film/` holds clips, "small" (H.264 at half
@@ -96,7 +98,7 @@ export function frontPage(
 </footer>`;
 	const body = part("body.html").replace("<!--FOOT-->", () => foot);
 	return `<!doctype html>
-<html lang="en" data-v="${escapeHtml(version)}"${films.length ? ` data-film="${films.join(" ")}"` : ""}${local ? " data-local" : ""}${HAND ? ` data-hand="front/hand.json?v=${v}"` : ""}>
+<html lang="en" data-v="${escapeHtml(version)}"${films.length ? ` data-film="${films.join(" ")}"` : ""}${local ? " data-local" : ""}${HAND ? ` data-hand="front/hand.json?v=${v}"` : ""}${YOURS ? ` data-yours="front/yours.json?v=${v}"` : ""}>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />

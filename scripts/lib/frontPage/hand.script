@@ -23,3 +23,30 @@
   const go=()=>{if(document.hidden){document.addEventListener('visibilitychange',go,{once:true});return}setTimeout(start,calm.matches?0:700)};
   if(document.readyState==='complete')go();else addEventListener('load',go,{once:true})};
  if(window.__HAND)begin(window.__HAND);else fetch(src).then(r=>r.ok?r.json():null).then(begin).catch(()=>{})})();
+
+// ---- the last words, "And it's yours!", in the author's own hand, in place of the heading's type at her hands. Written once, when
+// one arrives there: the pen's way through the air between two strokes counts as time too (at three times the pace), a small point
+// of light goes at its tip, and the line under it and the button come when it is written. After that it stands there. The real
+// heading stays in the page for a reader, a search and a copy, unseen. With less motion asked for it is there at once. The same over
+// the film and the still pictures: it is a small drawing of its own and asks nothing of the picture behind it. Without the note
+// (`data-yours` on the page) the heading stands in the page's own type.
+(()=>{const root=document.documentElement,head=document.querySelector('#s9 h2'),src=root.dataset.yours;if(!head||!src)return;
+ const calm=matchMedia('(prefers-reduced-motion:reduce)'),words=head.closest('.words'),PAD=18,SECS=3.3;
+ fetch(src).then(r=>r.ok?r.json():null).then(note=>{if(!note||!note.strokes||!note.strokes.length)return;
+  const c=document.createElement('canvas'),g=c.getContext('2d');c.setAttribute('aria-hidden','true');c.className='handline yours';head.classList.add('hand');head.append(c);
+  let S=[],span=1,k=1,state=0,t0=0; // state: 0 not yet, 1 being written, 2 written
+  const size=()=>{const w=Math.min(words.clientWidth||320,520),h=w*note.h/note.w,d=Math.min(devicePixelRatio||1,2);k=w/note.w;c.style.width=w+2*PAD+'px';c.style.height=h+2*PAD+'px';c.width=Math.round((w+2*PAD)*d);c.height=Math.round((h+2*PAD)*d);head.style.height=h+'px';head.style.width=w+'px';head.style.overflow='visible';head.style.whiteSpace='nowrap';g.setTransform(d,0,0,d,PAD*d,PAD*d);g.lineCap=g.lineJoin='round';
+   S=note.strokes.map(s=>{const p=[];for(let i=0;i<s.length;i+=3)p.push([s[i]*k,s[i+1]*k,Math.max(1.5,s[i+2]*k)]);let l=0;const at=[0];for(let i=1;i<p.length;i++){l+=Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);at.push(l)}return{p,at,l:Math.max(l,7*k/.5)}});
+   let t=0;S.forEach((q,i)=>{if(i){const a=S[i-1].p.at(-1),b=q.p[0];t+=Math.min(80*k/.5,Math.hypot(b[0]-a[0],b[1]-a[1])/3)+8*k/.5}q.t0=t;t+=q.l;q.t1=t});span=t};
+  const draw=now=>{g.clearRect(-PAD,-PAD,c.width,c.height);g.strokeStyle=g.fillStyle='#fbfeff';let end=null;
+   for(const q of S){if(now<=q.t0)break;const p=q.p,upto=Math.min(q.l,now-q.t0)*(q.at.at(-1)/q.l||1);
+    if(p.length<2||q.at.at(-1)<1){g.beginPath();g.arc(p[0][0],p[0][1],p[0][2]/2,0,7);g.fill();end=p[0];continue}
+    end=p[0];for(let i=1;i<p.length;i++){if(q.at[i-1]>=upto)break;const f=Math.min(1,(upto-q.at[i-1])/Math.max(.001,q.at[i]-q.at[i-1])),a=p[i-1],b=[a[0]+(p[i][0]-a[0])*f,a[1]+(p[i][1]-a[1])*f,a[2]+(p[i][2]-a[2])*f];g.beginPath();g.lineWidth=(a[2]+b[2])/2;g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();end=b}}
+   if(end&&now<span){const R=14,r=g.createRadialGradient(end[0],end[1],0,end[0],end[1],R);r.addColorStop(0,'rgba(255,255,255,.85)');r.addColorStop(.3,'rgba(170,232,250,.35)');r.addColorStop(1,'rgba(170,232,250,0)');g.fillStyle=r;g.fillRect(end[0]-R,end[1]-R,2*R,2*R)}};
+  const written=()=>{state=2;draw(span+1);words.classList.remove('unwritten');root.dataset.yourswritten='yes'};
+  const frame=now=>{if(state!==1)return;t0=t0||now;const f=Math.min(1,(now-t0)/1000/SECS);draw(f*span);if(f<1)requestAnimationFrame(frame);else written()};
+  size();words.classList.add('unwritten');addEventListener('resize',()=>{size();draw(state===2?span+1:0)});
+  // one has arrived when the page stands at her hands and its words have come in
+  const here=()=>Math.round(pageAt())===secs.length-1&&Math.abs(pageAt()-(secs.length-1))<.04&&+getComputedStyle(words).opacity>.6;
+  const watch=setInterval(()=>{if(state||document.hidden||!here())return;clearInterval(watch);if(calm.matches)written();else{state=1;requestAnimationFrame(frame)}},120);
+  window.__yours=()=>({state,points:note.strokes.reduce((n,s)=>n+s.length/3,0)})}).catch(()=>{})})();

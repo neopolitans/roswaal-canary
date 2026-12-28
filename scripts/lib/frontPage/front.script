@@ -13,7 +13,7 @@ const WORDS=[
  {"num": "7 of 9", "h": "Edit Models", "p": "Work on models where they stand, or isolate them for finer detailing. All while never leaving your project.", "tag": "In Progress"},
  {"num": "8 of 9", "h": "Script", "p": "Bring experiences to life with graphs of nodes, or the Luau you know. All in specially designed editors for any form."},
  {"num": "9 of 9", "h": "Everywhere", "p": "Tested and fit manually to a fleet of real hardware and real peripherals. Tablets, Phones, Laptops, Desktops. Styluses, Mice, Trackpads and Touchscreens."},
- {"h": "And it's yours.", "p": "Free forever and 0BSD. No account or price, ever.", "go": "Open {tool}"},
+ {"h": "And it's yours!", "p": "Free forever and 0BSD. No account or price, ever.", "go": "Open {tool}"},
  {"num": "6 of 9", "h": "Reshade Your World", "p": "Capture their beauty with all-new Effects."}
 ];
 const $=i=>document.getElementById(i),view=$('view'),ARG=new URLSearchParams(location.search);if(ARG.has('noshade'))document.documentElement.classList.add('noshade');

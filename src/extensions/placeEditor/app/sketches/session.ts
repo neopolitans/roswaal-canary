@@ -1446,7 +1446,8 @@ export class SketchSession {
 		const last = tool === "edit" && !this.editing.line ? this.lastAir() : null;
 		if (last && last === this.lastDrawn) this.editing.pick(last);
 		if (tool !== "edit") this.editing.pick(null);
-		this.rubAt = this.hovered = null;
+		this.rubAt = null;
+		if (tool === "edit") this.hovered = null;
 		this.host.handles?.();
 		this.tell();
 		this.host.redrawLine();

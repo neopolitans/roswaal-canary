@@ -144,7 +144,13 @@ describe.skipIf(!device)("a sketch on Dawn", () => {
 		});
 		return gpu as unknown as PencilGpu;
 	};
-	async function drawn(look: PencilLook, wall: number, samples = 1, by?: PencilGpu) {
+	async function drawn(
+		look: PencilLook,
+		wall: number,
+		samples = 1,
+		by?: PencilGpu,
+		seen: PencilFrame = frame,
+	) {
 		const gpu = by ?? (await made(samples));
 		const { depth, colour } = place(wall, samples);
 		d.pushErrorScope("validation");
@@ -159,12 +165,30 @@ describe.skipIf(!device)("a sketch on Dawn", () => {
 					],
 				})
 				.end();
-			gpu.draw(encoder, kept, depth, look, frame);
-			gpu.over(encoder, colour.createView(), depth, look, frame);
-		} else gpu.draw(encoder, colour.createView(), depth, look, frame);
+			gpu.draw(encoder, kept, depth, look, seen);
+			gpu.over(encoder, colour.createView(), depth, look, seen);
+		} else gpu.draw(encoder, colour.createView(), depth, look, seen);
 		d.queue.submit([encoder.finish()]);
 		expect((await d.popErrorScope())?.message).toBeUndefined();
 		return pixels(colour);
+	}
+	/** How much of a pencil's line there is along its middle: the mean, and what share of it is all but a gap. */
+	async function middleOf(press: number, lean: number, wide: number, ratio: number) {
+		const points = new Float64Array(
+			Array.from({ length: 21 }, (_, i) => [-5 + i / 2, 0, 0, press, lean]).flat(),
+		);
+		const own = { ...frame, ratio };
+		const pencil = line([0, 0, 0], [0, 0, 0], { points, wide });
+		const look = { pages: [looseOf(pencil)], live: null, keeps: false };
+		const on = await drawn(look, 20, 1, undefined, own);
+		const [from, y] = at(-4.5, 0);
+		const [to] = at(4.5, 0);
+		const all = Array.from({ length: to - from }, (_, i) => (102 - on(from + i, y)[1]) / 102);
+		return {
+			mean: all.reduce((sum, v) => sum + v, 0) / all.length,
+			gaps: all.filter((v) => v < 0.12).length / all.length,
+			all,
+		};
 	}
 	const red = ([r, g, b]: number[]) => r > 180 && g < 60 && b < 60;
 
@@ -354,6 +378,27 @@ describe.skipIf(!device)("a sketch on Dawn", () => {
 		expect(faded(...at(0, 2))[0]).toBeLessThan(175);
 		const none = await drawn({ pages: [], live: null, keeps: false, fade: 0 }, 20);
 		expect(none(...at(0, 2))).toEqual([102, 102, 102]);
+	});
+
+	it("has gaps in a light pencil's line on a screen of one pixel to one, and hardly any on a fine one", async () => {
+		// Twenty pixels across there: ten of the page's on a fine screen.
+		const [plain, fine] = [await middleOf(0.13, 0.29, 1.2, 1), await middleOf(0.13, 0.29, 1.2, 2)];
+		expect(plain.gaps).toBeGreaterThan(0.5);
+		expect(fine.gaps).toBeLessThan(0.05);
+		expect(fine.mean).toBeGreaterThan(plain.mean * 1.6);
+		// It is a pencil still: no two places of it alike.
+		expect(Math.max(...fine.all) - Math.min(...fine.all)).toBeGreaterThan(0.12);
+	});
+
+	it("has as little tooth in a thin line on a fine screen as one as thin has on another", async () => {
+		const spread = async (wide: number, ratio: number) => {
+			const { all, mean } = await middleOf(0.6, 0, wide, ratio);
+			return Math.sqrt(all.reduce((sum, v) => sum + (v - mean) ** 2, 0) / all.length) / mean;
+		};
+		const [plain, fine] = [await spread(0.36, 1), await spread(0.72, 2)];
+		expect(Math.abs(plain - fine)).toBeLessThan(0.04);
+		// The same line, were it on a screen of one pixel to one.
+		expect(await spread(0.72, 1)).toBeGreaterThan(fine);
 	});
 
 	it("reads back how far off things are", async () => {

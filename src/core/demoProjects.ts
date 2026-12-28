@@ -80,6 +80,20 @@ export const DEMO_PROJECTS: DemoProject[] = [
 		place: "place.rbxl",
 	},
 	{
+		dir: "aemoria",
+		name: "Aemoria",
+		what: "She stands in the sea with water in her hands. Walk up to her and look around.",
+		target: "roblox",
+		kind: "place",
+		tags: ["Build", "Sculpt", "Water"],
+		graphs: 0,
+		size: "9 MB",
+		detail: "Ultra detail",
+		place: "place.rbxl",
+		demanding:
+			"She is made of more than 200,000 parts, for a gaming desktop or equivalent. On other devices the view may be slow, or the page may close.",
+	},
+	{
 		dir: "cliffside-haven-sketches",
 		name: "Cliffside Haven Sketches",
 		what: "A city with its sketches still in it: May's in many colours, Claude's in orange. Read the notes, hide a layer, or draw on.",

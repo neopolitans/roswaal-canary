@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { DEMO_PROJECTS } from "../src/core/demoProjects.js";
 import { documentDifference } from "../src/core/rbx/compare.js";
 import type { RbxDocument, RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx, walk } from "../src/core/rbx/index.js";
@@ -44,7 +45,7 @@ const links = (doc: RbxDocument): string[] =>
 		),
 	);
 
-describe.each(["cliffside-haven-sketches"])("the place of %s", (dir) => {
+describe.each(["aemoria", "cliffside-haven-sketches"])("the place of %s", (dir) => {
 	let doc: RbxDocument;
 	beforeAll(() => {
 		doc = readRbx(read(`${dir}/place.rbxl`));
@@ -62,6 +63,24 @@ describe.each(["cliffside-haven-sketches"])("the place of %s", (dir) => {
 		"is the same read and written again",
 		() => {
 			expect(documentDifference(doc, readRbx(writeBinaryPlace(doc)))).toBeUndefined();
+		},
+		LONG,
+	);
+});
+
+describe("Aemoria", () => {
+	it(
+		"is whole, with the front page's views, and asks for strong hardware",
+		() => {
+			const doc = readRbx(read("aemoria/place.rbxl"));
+			const parts = [...walk([at(doc, "Aemoria")])].filter((one) => /Part$/.test(one.className));
+			expect(parts).toHaveLength(205_683);
+			expect(at(doc, "Views").children.map((one) => one.className)).toEqual(
+				Array.from({ length: 10 }, () => "Camera"),
+			);
+			const demo = DEMO_PROJECTS.find((one) => one.dir === "aemoria");
+			expect(demo?.detail).toBe("Ultra detail");
+			expect(demo?.demanding).toBeTruthy();
 		},
 		LONG,
 	);

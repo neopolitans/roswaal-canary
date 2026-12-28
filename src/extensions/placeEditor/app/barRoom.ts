@@ -280,7 +280,9 @@ class Placing {
 		}
 		const open = this.all(".mode-panel.shapes-drawer").map((el) => {
 			// As tall as it may ever be: another tab of it is no other place.
-			const h = Math.max(120, (foot[0]?.y ?? size.h) - top - GAP);
+			// Clear of the bar, and of the touch sticks.
+			const under = Math.min(foot[0]?.y ?? size.h, sticks ? size.h - STICKS + GAP : size.h);
+			const h = Math.max(120, under - top - GAP);
 			this.set(el, { "--panel-most": px(h) });
 			const side: Side = el.classList.contains("mode-panel--left") ? "left" : "right";
 			const how = { side, w: el.offsetWidth, h, from: top, to: top + h, wish: top };

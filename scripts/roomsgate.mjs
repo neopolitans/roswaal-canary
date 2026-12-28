@@ -288,7 +288,8 @@ const server = await createServer({
 	configFile: join(ROOT, "vite.web.config.ts"),
 	root: ROOT,
 	logLevel: "error",
-	server: { port: 0, host: "127.0.0.1", strictPort: false },
+	// What is measured stays as it was, whatever is saved meanwhile.
+	server: { port: 0, host: "127.0.0.1", strictPort: false, hmr: false, watch: null },
 });
 await server.listen();
 const address = server.httpServer?.address();

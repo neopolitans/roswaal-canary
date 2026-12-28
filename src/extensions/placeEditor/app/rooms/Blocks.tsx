@@ -73,8 +73,9 @@ const WIDE = 92;
 const BETWEEN = 6;
 /** What the two rails of a phone on its side have, with the room beside them. */
 const RAILS = 148;
-/** Between two groups where there are lines of them: rooms.css. */
+/** Between two groups where there are lines of them, and with the line drawn between where there are none: rooms.css. */
 const LINES_GAP = 14;
+const GROUPS_GAP = 21;
 /** With fewer than these beside all else, they have a line of their own. */
 const FEW = 3;
 
@@ -113,17 +114,21 @@ function useShelf(shelf: RefObject<HTMLElement | null>, most: number) {
 				(dock.closest(".vp-sideways")?.clientWidth ?? 0) - RAILS;
 			if (free <= 0) return;
 			const style = getComputedStyle(el);
-			const px = (name: "paddingLeft" | "columnGap") => Number.parseFloat(style[name]) || 0;
+			const px = Number.parseFloat;
+			// The same however it is drawn now, or it would be drawn the one way and the other for ever.
+			const wide = (group: HTMLElement) => {
+				const { paddingLeft, borderLeftWidth } = getComputedStyle(group);
+				return group.offsetWidth - (px(paddingLeft) || 0) - (px(borderLeftWidth) || 0);
+			};
 			const groups = [...el.children] as HTMLElement[];
-			const round = px("paddingLeft") * 2 + 2;
+			const round = (px(style.paddingLeft) || 0) * 2 + 2;
 			const cards = el.querySelector<HTMLElement>(".vp-brush-cards");
-			const all = groups.reduce((sum, one) => sum + one.offsetWidth, 0);
-			const others =
-				all - (cards?.offsetWidth ?? 0) + px("columnGap") * (groups.length - 1) + round;
+			const all = groups.reduce((sum, one) => sum + wide(one), 0);
+			const others = all - (cards?.offsetWidth ?? 0) + GROUPS_GAP * (groups.length - 1) + round;
 			const own = cards?.closest<HTMLElement>(".vp-group-in");
-			const beside = round + (own && cards ? own.offsetWidth - cards.offsetWidth : 0);
+			const beside = round + (own && cards ? wide(own) - cards.offsetWidth : 0);
 			const last = groups.at(-1);
-			const after = last && last !== own ? last.offsetWidth + LINES_GAP : 0;
+			const after = last && last !== own ? wide(last) + LINES_GAP : 0;
 			const now = shelfFits(free, others, cards ? { most, beside, after } : null);
 			setFits((was) => (was.lines === now.lines && was.cards === now.cards ? was : now));
 		};

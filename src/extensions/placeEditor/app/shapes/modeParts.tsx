@@ -174,7 +174,8 @@ export function ModePanel<T extends string>({
 	const { phone, rails } = useModeForm();
 	const [hand] = useHand();
 	// Not under the hand that draws: one draws on while it is open.
-	const left = (at ?? (hand === "left" ? "right" : "left")) === "left";
+	const rests: Hand = hand === "left" ? "right" : "left";
+	const left = (at ?? (rails ? hand : rests)) === "left";
 	// biome-ignore lint/correctness/useExhaustiveDependencies: as wide as it is, it leaves the bars more or less room
 	useLayoutEffect(() => {
 		// On a phone it has the sticks' room, and what stood there comes back as it shuts.

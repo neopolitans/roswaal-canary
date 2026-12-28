@@ -204,7 +204,9 @@ export function arrange(room: Room, parts: ModeParts, ringTool: Tool): Arranged 
 /** A phone on its side: the tools and the steps on its two rails, and the rest along the foot between them. */
 export function arrangeRails(parts: ModeParts, ringTool: Tool) {
 	const { shelf, ring } = arrange("scene", parts, ringTool);
-	const onRails = new Set([...parts.tools, ...parts.steps].map(({ id }) => id));
+	// The shelf there has one line: what is seldom wanted is in the card.
+	const inCard = [...parts.view, ...parts.panels, ringTool, ...parts.card];
+	const onRails = new Set([...parts.tools, ...parts.steps, ...inCard].map(({ id }) => id));
 	return {
 		ring,
 		shelf: shelf.flatMap((block): Block[] => {
@@ -214,7 +216,7 @@ export function arrangeRails(parts: ModeParts, ringTool: Tool) {
 			return [block.kind === "layers" ? { ...block, rows: [] } : block];
 		}),
 		/** In the card of the view, as there is no box under a ball. */
-		card: [...parts.view, ...parts.card],
+		card: inCard,
 	};
 }
 

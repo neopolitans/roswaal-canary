@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ViewportController } from "../src/extensions/placeEditor/app/viewport/controller.js";
 
 const gone = (speed: number, dx: number, dy: number): number[] => {
-	const view = new ViewportController();
+	const view = new ViewportController({} as never);
 	view.setSpeed(speed);
 	const from = view.cameraPose().position;
 	view.steerBy(dx, dy);

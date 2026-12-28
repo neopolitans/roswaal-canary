@@ -156,21 +156,25 @@ function film(F,fromLive){document.body.classList.add('filmed');if(!fromLive)sti
 
 // ---- the painted stop: at "Build Places" the street turns to ink, to watercolour, to oil, and back. The three pictures were drawn
 // once by the editor's own SketchbookEffect (its presets Ink and wash, Watercolour, Oil painting) from a place holding this very
-// street and her, at this stop's camera on a 16:9 screen; nothing here imitates them. Each change takes half a second and rests
-// between; a press on the picture goes to the next. With less motion asked for nothing changes by itself. On a screen of another
-// shape the camera stands elsewhere, so there it is left out.
+// street and her, at this stop's camera; nothing here imitates them. Each change takes half a second and rests between; a press
+// on the picture goes to the next. With less motion asked for nothing changes by itself.
+// The pictures are wider than any screen shows: the camera stands in one place at every shape of screen, opens as far up and
+// down, and only sets what it looks at more or less to one side. So each screen is given its own cut of them: as high as the view,
+// from 2.46 view-half-heights left of what the camera looks at to 3.14 right of it (PAINT). Held upright it is left out.
 (()=>{const AT=5,LOOKS=[['ink','Ink and wash'],['watercolour','Watercolour'],['oil','Oil painting']],box=document.createElement('div');box.id='paint';box.setAttribute('aria-hidden','true');
  const cap=document.createElement('p');cap.id='painted';cap.setAttribute('role','status');document.querySelector('.dip').before(box);box.after(cap);
  let imgs=null,state=-1,since=0,held=0,there=0;
- const fits=()=>{const a=innerWidth/innerHeight;return!upright.matches&&a>1.7&&a<1.86&&!ARG.has('nopaint')};
- const load=()=>{if(imgs)return;imgs=LOOKS.map(([n])=>{const im=new Image();im.decoding='async';im.alt='';im.src=`front/paint-${n}.jpg${VER}`;box.append(im);return im})};
+ const PAINT=[-2.46,3.14],cut=()=>{const w=view.clientWidth,h=view.clientHeight,a=w/h,x=WAY[AT]?WAY[AT].x:0;return{h,left:(-1-x)*a,right:(1-x)*a}};
+ const fits=()=>{if(upright.matches||ARG.has('nopaint')||!WAY.length)return false;const c=cut();return c.left>=PAINT[0]&&c.right<=PAINT[1]};
+ const place=()=>{if(!imgs||!fits())return;const c=cut(),wide=(PAINT[1]-PAINT[0])/2*c.h;for(const im of imgs){im.style.height=c.h+'px';im.style.width=wide+'px';im.style.left=-(c.left-PAINT[0])/2*c.h+'px'}};addEventListener('resize',()=>setTimeout(place,60));
+ const load=()=>{if(imgs)return;imgs=LOOKS.map(([n])=>{const im=new Image();im.decoding='async';im.alt='';im.src=`front/paint-${n}.jpg${VER}`;box.append(im);return im});place()};
  // the new picture comes in over the one that shows, which goes only when the new one is whole: the street never shows through between two
  const set=(k,now)=>{if(k===state)return;const was=state;state=k;since=now;if(imgs){if(k>=0){box.append(imgs[k]);imgs[k].getBoundingClientRect();imgs[k].classList.add('shown');if(was>=0)setTimeout(()=>{if(state!==was)imgs[was].classList.remove('shown')},520)}else imgs.forEach(im=>im.classList.remove('shown'))}cap.textContent=k<0?'':LOOKS[k][1];cap.classList.toggle('shown',k>=0);ROOT.dataset.painted=k<0?'':LOOKS[k][0]};
  const where5=()=>{const p=filmAt!==null?filmAt:live&&!lagging?sNow:where();return Math.abs(p-AT)};
  const ready=()=>fits()&&where5()<.004&&!turn&&!reel&&(!live||lagging||drawn[AT]>=1)&&imgs&&imgs.every(im=>im.complete&&im.naturalWidth);
  setInterval(()=>{const now=performance.now();if(fits()&&where5()<1.2)load();
   if(!ready()){there=0;if(state>=0)set(-1,now);return}
-  there=there||now;if(calm.matches||now<held)return;
+  there=there||now;place();if(calm.matches||now<held)return;
   // first the street as it is, for three seconds; then each picture for three, and the street again for four
   if(state<0?now-Math.max(there,since)>(since>there?4000:3000):now-since>3000)set(state+1>=LOOKS.length?-1:state+1,now)},200);
  stops[AT].addEventListener('click',e=>{if(e.target.closest('a,button')||!ready())return;const now=performance.now();held=now+9000;set(state+1>=LOOKS.length?-1:state+1,now)});

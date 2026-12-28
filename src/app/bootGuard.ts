@@ -14,6 +14,8 @@
  * It stands down for good the moment the editor puts anything in #root.
  */
 
+import { OH_DEAR, OH_DEAR_BOX } from "./ohDear.js";
+
 /** What the screen says, and the details to copy. */
 export interface BootFailure {
 	kind: "error" | "stale" | "slow";
@@ -164,6 +166,23 @@ export function installBootGuard(slowMs = SLOW_START_MS): void {
 }
 
 /** The screen: the editor's own crash screen's look where its stylesheet loaded, readable where not. */
+/** The hand over the message: whole at once, as the page's own styles may not have come. */
+function ohDear(): SVGElement {
+	const at = "http://www.w3.org/2000/svg";
+	const svg = document.createElementNS(at, "svg");
+	svg.setAttribute("viewBox", OH_DEAR_BOX);
+	svg.setAttribute("aria-hidden", "true");
+	svg.style.cssText =
+		"display:block;width:min(260px,70%);height:auto;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;";
+	for (const [d, wide] of OH_DEAR) {
+		const path = document.createElementNS(at, "path");
+		path.setAttribute("d", d);
+		path.setAttribute("stroke-width", String(wide));
+		svg.append(path);
+	}
+	return svg;
+}
+
 function show(failure: BootFailure): HTMLElement {
 	const screen = document.createElement("div");
 	screen.className = "crash boot-crash";
@@ -177,6 +196,7 @@ function show(failure: BootFailure): HTMLElement {
 	const h1 = document.createElement("h1");
 	h1.textContent = failure.title;
 	h1.style.cssText = "margin:0;font-size:24px;";
+	if (failure.kind === "error") inner.append(ohDear());
 	const p = document.createElement("p");
 	p.textContent = failure.text;
 	p.style.cssText = "margin:0;opacity:0.8;";

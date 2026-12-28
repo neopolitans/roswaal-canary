@@ -6,13 +6,22 @@
  * See `src/app/secondView/messages.ts`.
  */
 
-import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import { asks, hint } from "../../../../app/actions/keys.js";
 import { SCULPT } from "../../../../app/actions/sculpt.js";
 import { cx } from "../../../../app/cx.js";
 import { useMedia } from "../../../../app/Popout.jsx";
 import { useRowScreen } from "../../../../app/rowNow.js";
 import { cameraName } from "../../../../app/secondView/cameraColours.js";
+import { OWN_KEY } from "../../../../app/secondView/reads.js";
 import type { ViewSide } from "../../../../app/secondView/viewSide.js";
 import { gizmoPalette } from "../../gizmoColours.js";
 import { viewOptionsOf } from "../../viewOptions.js";
@@ -30,9 +39,33 @@ import { useOwnSettings } from "./ownSettings.js";
 import { followPlace } from "./placeSeen.js";
 import "./second.css";
 
+/** Whether this window has only the picture, kept for as long as it is open. */
+const MINIMAL = `${OWN_KEY}.minimal`;
+function useMinimal(): [boolean, (on: boolean) => void] {
+	const [on, setOn] = useState(() => {
+		try {
+			return sessionStorage.getItem(MINIMAL) === "on";
+		} catch {
+			return false;
+		}
+	});
+	const keep = useCallback((next: boolean) => {
+		setOn(next);
+		try {
+			sessionStorage.setItem(MINIMAL, next ? "on" : "off");
+		} catch {
+			// Storage that refuses: it lasts as long as the page.
+		}
+	}, []);
+	return [on, keep];
+}
+
 /** How long what is over the picture stays once the pointer rests, in milliseconds; and how far it moves to bring it back, in pixels. */
 const RESTS_AFTER = 2500;
 const BRINGS_BACK = 16;
+/** A finger's tap: so far, in pixels, and so long, in milliseconds. */
+const TAP = 10;
+const TAP_MS = 350;
 /** How long it is said that this window only looks. */
 const SAID_FOR = 6000;
 
@@ -109,18 +142,30 @@ export function SecondView({ side }: { side: ViewSide }) {
 	}, [name]);
 
 	const full = useFull();
-	const [bare, setBare] = useState(false);
-	const rests = useResting((full || bare) && !sketching);
+	const [minimal, setMinimal] = useMinimal();
+	const minimalNow = useRef(minimal);
+	minimalNow.current = minimal;
+	const rests = useResting((full || minimal) && !sketching);
+	// While one sketches it is what Sketch hides its tools by, with its own way back.
+	useEffect(() => {
+		if (!sketching) return;
+		if (minimalNow.current) sketching.setBare(true);
+		return sketching.subscribe(() => {
+			const { bare } = sketching.getState();
+			if (bare !== minimalNow.current) setMinimal(bare);
+		});
+	}, [sketching, setMinimal]);
+	const flip = () => (sketching ? sketching.setBare(!minimal) : setMinimal(!minimal));
 	useEffect(() => {
 		const key = (e: KeyboardEvent) => {
 			// While one sketches it is Sketch's own.
 			if (e.repeat || controller.getState().sketching || !asks(e, SCULPT.bare)) return;
 			if (!(e.target as Element | null)?.closest?.("input, textarea, select"))
-				setBare((was) => !was);
+				setMinimal(!minimalNow.current);
 		};
 		addEventListener("keydown", key);
 		return () => removeEventListener("keydown", key);
-	}, [controller]);
+	}, [controller, setMinimal]);
 	const shown = problem ?? error;
 	return (
 		<div className={cx("viewport sv", rests && "sv--rests")}>
@@ -135,15 +180,15 @@ export function SecondView({ side }: { side: ViewSide }) {
 					</p>
 				</div>
 			)}
-			{number.current !== null && (
+			{number.current !== null && !minimal && (
 				<p className="sv-badge" title="Which camera this is in the editor">
 					<CameraMark number={number.current} />
 					{cameraName(number.current)}
 				</p>
 			)}
-			{draws && !rests && <Ways controller={controller} ready={seen} />}
+			{draws && !rests && !minimal && <Ways controller={controller} ready={seen} />}
 			<Said alone={link.is === "alone"} drawn={seen} draws={draws ? drawn : null} />
-			<Chrome controller={controller} full={full} bare={bare} onBare={() => setBare(!bare)}>
+			<Chrome controller={controller} full={full} minimal={minimal} onMinimal={flip}>
 				<RenderPanel
 					controller={controller}
 					onQuality={(quality) => setScene("quality", quality)}
@@ -225,7 +270,8 @@ function useFull(): boolean {
 /**
  * Whether there is only the picture: once `on`, at once, and again whenever
  * the pointer has rested a while. A pointer that moves over the view brings
- * the buttons back; one that is down moves the view, and does not.
+ * the buttons back; one that is down moves the view, and does not. A finger
+ * has only that, and brings them back with a tap.
  */
 function useResting(on: boolean): boolean {
 	const [rests, setRests] = useState(false);
@@ -249,10 +295,28 @@ function useResting(on: boolean): boolean {
 			if (far > BRINGS_BACK) setRests(false);
 			soon();
 		};
-		addEventListener("pointermove", moved);
+		let down: { x: number; y: number; at: number } | null = null;
+		const pressed = (e: PointerEvent) => {
+			// A second finger is a pinch.
+			down = e.isPrimary && e.pointerType !== "mouse" ? { x: e.x, y: e.y, at: e.timeStamp } : null;
+		};
+		const lifted = (e: PointerEvent) => {
+			const tap =
+				down && Math.hypot(e.x - down.x, e.y - down.y) < TAP && e.timeStamp - down.at < TAP_MS;
+			down = null;
+			if (!tap) return;
+			setRests(false);
+			soon();
+		};
+		const heard = [
+			["pointermove", moved],
+			["pointerdown", pressed],
+			["pointerup", lifted],
+		] as const;
+		for (const [kind, run] of heard) addEventListener(kind, run);
 		return () => {
 			clearTimeout(timer);
-			removeEventListener("pointermove", moved);
+			for (const [kind, run] of heard) removeEventListener(kind, run);
 		};
 	}, [on]);
 	return rests;
@@ -262,14 +326,14 @@ function useResting(on: boolean): boolean {
 function Chrome({
 	controller,
 	full,
-	bare,
-	onBare,
+	minimal,
+	onMinimal,
 	children,
 }: {
 	controller: ViewportController;
 	full: boolean;
-	bare: boolean;
-	onBare: () => void;
+	minimal: boolean;
+	onMinimal: () => void;
 	children: ReactNode;
 }) {
 	const { speed, render, sketching } = useViewport(controller);
@@ -298,10 +362,13 @@ function Chrome({
 		{
 			id: "second.bare",
 			icon: "eyeOff",
-			label: bare ? "Show the Tools" : SCULPT.bare.name,
-			title: hint("Only the picture, but while the pointer moves over it", SCULPT.bare),
-			on: bare,
-			run: onBare,
+			label: "Minimal View",
+			title: hint(
+				"Only the picture. This comes back as the pointer moves, or with a tap",
+				SCULPT.bare,
+			),
+			on: minimal,
+			run: onMinimal,
 		},
 	];
 	return (

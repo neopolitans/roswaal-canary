@@ -52,14 +52,22 @@ export function readsOnly(to: Transport, view: string): Transport {
 /** What a second view may keep for itself. */
 export const OWN_KEY = "roswaal.secondView";
 
-/** What a hand on a device of its own keeps there: the tools it draws with. Only once it is one: in the editor's browser they are the editor's. */
-const TOOLS = ["roswaal.sketches", "roswaal.shapes"];
-const also: string[] = [];
-export function keepsTools(): void {
-	if (also.length === 0) also.push(...TOOLS);
-}
-const keeps = (key: string): boolean =>
-	key === OWN_KEY || key.startsWith(`${OWN_KEY}.`) || also.some((one) => key.startsWith(one));
+/**
+ * What a hand draws with, and how its tools stand, which each window has for
+ * itself: two windows of one browser are two hands. It begins with what the
+ * editor's has, is kept for as long as the tab is open, and for the next
+ * second view. What was drawn and is not in a file yet is never kept here.
+ */
+const TOOLS = /^roswaal\.(?:sketches|shapes)\.(?!of:)/;
+const ownTool = (key: string): string => `${OWN_KEY}.tools:${key}`;
+const keeps = (key: string): boolean => key === OWN_KEY || key.startsWith(`${OWN_KEY}.`);
+const tab = (): Storage | null => {
+	try {
+		return globalThis.sessionStorage ?? null;
+	} catch {
+		return null;
+	}
+};
 
 /**
  * This window's writes to the browser's store go nowhere, but for its own
@@ -67,15 +75,28 @@ const keeps = (key: string): boolean =>
  * are the editor's to keep. Answers the way back, for tests.
  */
 export function keepsToItself(
-	proto: Pick<Storage, "setItem" | "removeItem" | "clear"> = Storage.prototype,
+	proto: Pick<Storage, "getItem" | "setItem" | "removeItem" | "clear"> = Storage.prototype,
+	/** What lasts as long as this tab. */
+	session: () => Storage | null = tab,
 ): () => void {
-	const { setItem, removeItem, clear } = proto;
+	const { getItem, setItem, removeItem, clear } = proto;
+	const both = (one: Storage, run: (store: Storage) => void) => {
+		for (const store of new Set([session() ?? one, one])) run(store);
+	};
+	proto.getItem = function (this: Storage, key: string) {
+		if (!TOOLS.test(key)) return getItem.call(this, key);
+		const own = ownTool(key);
+		const here = session();
+		return (here && getItem.call(here, own)) ?? getItem.call(this, own) ?? getItem.call(this, key);
+	};
 	proto.setItem = function (this: Storage, key: string, value: string) {
 		if (keeps(key)) setItem.call(this, key, value);
+		else if (TOOLS.test(key)) both(this, (store) => setItem.call(store, ownTool(key), value));
 	};
 	proto.removeItem = function (this: Storage, key: string) {
 		if (keeps(key)) removeItem.call(this, key);
+		else if (TOOLS.test(key)) both(this, (store) => removeItem.call(store, ownTool(key)));
 	};
 	proto.clear = () => undefined;
-	return () => Object.assign(proto, { setItem, removeItem, clear });
+	return () => Object.assign(proto, { getItem, setItem, removeItem, clear });
 }

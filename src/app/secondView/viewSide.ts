@@ -4,7 +4,7 @@
  * none, or none any more.
  */
 
-import { openWire, type Wire } from "./editorSide.js";
+import { openWire, ownWire, type Wire } from "./editorSide.js";
 import {
 	type Eye,
 	type FromEditor,
@@ -12,6 +12,7 @@ import {
 	GONE_AFTER,
 	LOOK_EVERY,
 	LOOK_SOON,
+	type OwnWindow,
 	type SecondViewMessage,
 	type Topic,
 	windowName,
@@ -36,6 +37,7 @@ export interface LinkState {
 export class ViewSide {
 	readonly id = windowName();
 	private readonly wire: Wire | null;
+	private readonly near: Wire | null;
 	private state: LinkState = { is: "looking", editor: null };
 	private readonly listeners = new Set<() => void>();
 	private readonly topics = new Map<Topic, (data: never, whole: boolean) => void>();
@@ -53,7 +55,9 @@ export class ViewSide {
 		private readonly now: () => number = () => Date.now(),
 		/** The camera it is, kept while its tab is open. */
 		readonly as?: string,
+		near: () => Wire | null = ownWire(open),
 	) {
+		this.near = near();
 		this.wire = open();
 		if (this.wire) this.wire.onmessage = ({ data }) => this.hear(data as SecondViewMessage);
 	}
@@ -117,6 +121,9 @@ export class ViewSide {
 			({ is, editor } = this.state);
 		}
 		const found = is === "with" && editor ? editor.id : null;
+		// Until it is let draw: on another device nobody hears this.
+		if (!found || !editor?.draws)
+			this.near?.postMessage({ t: "own", view: this.id } satisfies OwnWindow);
 		this.send({
 			t: "look",
 			view: this.id,

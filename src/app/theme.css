@@ -5312,8 +5312,7 @@ button.tb.doc-error-remove:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.crash-behind,
-	.crash-card {
+	:root:not([data-motion="full"]) :is(.crash-behind, .crash-card) {
 		animation: none;
 	}
 }
@@ -5344,7 +5343,7 @@ button.tb.doc-error-remove:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.crash-hand path {
+	:root:not([data-motion="full"]) .crash-hand path {
 		animation: none;
 	}
 }

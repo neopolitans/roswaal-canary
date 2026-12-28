@@ -61,6 +61,9 @@ const IN_FRONT = '[role$="dialog"], [role="menu"], dialog[open]';
 
 /** How often the work is asked again while something in it moves or changes. */
 const ASK_MS = 120;
+/** It is placed so long after the last thing that may have moved the panels, and by then at the latest where they go on. */
+const PLACE_MS = 320;
+const PLACE_MOST = 640;
 
 const PREFS = () => {
 	const { showKeys, showKeysSide } = readPreferences();
@@ -330,12 +333,19 @@ function listen(to: {
 	};
 	/** The panels may have moved with what was just done, some of them slowly. */
 	let placing: ReturnType<typeof setTimeout> | undefined;
+	let placeBy = 0;
 	const place = () => {
+		const now = performance.now();
+		if (placing === undefined) placeBy = now + PLACE_MOST;
 		clearTimeout(placing);
-		placing = setTimeout(() => {
-			if (to.row.current) to.moved(Date.now());
-			update();
-		}, 320);
+		placing = setTimeout(
+			() => {
+				placing = undefined;
+				if (to.row.current) to.moved(performance.now());
+				update();
+			},
+			Math.max(0, Math.min(PLACE_MS, placeBy - now)),
+		);
 	};
 
 	/** As they move, and not after: out of the way of a panel that opens where this stands. */

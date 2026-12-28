@@ -13,7 +13,7 @@ const WORDS=[
  {"num": "7 of 9", "h": "Edit Models", "p": "Work on models where they stand, or isolate them for finer detailing. All while never leaving your project.", "tag": "In Progress"},
  {"num": "8 of 9", "h": "Script", "p": "Bring experiences to life with graphs of nodes, or the Luau you know. All in specially designed editors for any form."},
  {"num": "9 of 9", "h": "Everywhere", "p": "Tested and fit manually to a fleet of real hardware and real peripherals. Tablets, Phones, Laptops, Desktops. Styluses, Mice, Trackpads and Touchscreens."},
- {"h": "And it's yours.", "p": "Free forever and 0BSD. No account or price, ever.", "go": "Open {tool}"},
+ {"h": "And it's yours!", "p": "Free forever and 0BSD. No account or price, ever.", "go": "Open {tool}"},
  {"num": "6 of 9", "h": "Reshade Your World", "p": "Capture their beauty with all-new Effects."}
 ];
 const $=i=>document.getElementById(i),view=$('view'),ARG=new URLSearchParams(location.search);if(ARG.has('noshade'))document.documentElement.classList.add('noshade');
@@ -165,6 +165,7 @@ void main(){if(mirror>0.&&W.y<0.)discard;vec3 n=normalize(N),e=normalize(eye-W);
   if(k==10.){r=mix(r,vec3(.8,1.,1.05),.35*rim);}else if(wet>0.){float b=.5+.5*sin(W.y*.42+time*3.1416+W.x*.9+W.z*.7);r=mix(r,vec3(1.05,1.1,1.12),.16*b+.3*rim);a=min(1.,a*(.8+.3*b)+.25*rim);}
   if(k==6.){r=mix(r,vec3(.92,1.,1.04),.3+.45*rim);a=min(1.,a+.5*rim*a);}
   else if(edges>0.&&E.x<1.5){vec3 d=H-abs(Q)+B*99.;float m=E.x>.5?(B.x>.5?(Q.z/H.z-Q.y/H.y)/length(vec2(1./H.z,1./H.y)):B.y>.5&&B.z>.5?99.:d.x):min(d.x,min(d.y,d.z));float w=fwidth(m),mid=H.x+H.y+H.z-max(H.x,max(H.y,H.z))-min(H.x,min(H.y,H.z));r*=1.-edges*(1.-smoothstep(0.,.03+w,m))*clamp(1.4-w*9.,0.,1.)*smoothstep(.3,1.,mid);}
+  if(k==12.)r=mix(r,(c*vec3(1.22,.98,.68)+vec3(.1,.03,0.))*(1.03-.25*Q.y/H.y),E.z*.85); // paper with the room's light behind it: it glows softly, like a lantern
   float far=1.-exp(-length(eye-W)*.0011);r=mix(r,HOR*.9,far*.55);}
  o=vec4(mirror>0.?min(r,vec3(4.))*.25:tone(r),a);}`;
 const SKY_V=`uniform vec4 lens;uniform vec2 shift;out vec2 P;void main(){vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*4.-1.;P=(q+shift)*lens.xy;gl_Position=vec4(q,1.,1.);}`;

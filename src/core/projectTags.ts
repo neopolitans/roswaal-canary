@@ -91,6 +91,16 @@ export interface PictureTag {
 	label: string;
 }
 
+/** Each one's sign, by its name in `icons.tsx`: the first three as the 3D view's modes have them. */
+export const TAG_GLYPH = {
+	build: "instance",
+	sculpt: "shapes",
+	sketch: "sketch",
+	place: "instance",
+	graphs: "graph",
+	lune: "moon",
+} as const satisfies Record<PictureTag["id"], string>;
+
 /**
  * A project's tags as a tile shows them: what it is on the picture, and the
  * rest under its name. A place says "Place" only until it is said what was

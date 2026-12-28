@@ -17,7 +17,7 @@ import { chooseFolder } from "./folderDialog.js";
 import { KEY_MISSING, useHostCan, useHostFailure } from "./host.js";
 import { Icon } from "./icons.jsx";
 import { MarkMenu, type MarkMenuActions } from "./MarkMenu.jsx";
-import { ProjectTile } from "./ProjectTile.jsx";
+import { ProjectTags, ProjectTile } from "./ProjectTile.jsx";
 import { guardLeave, IS_STATIC_HOST, pageHref, pagesShareTab, pageTarget } from "./pages.js";
 import { MarkedLogo } from "./previewBuild.jsx";
 import {
@@ -395,7 +395,10 @@ export function ProjectPicker({
 		);
 	}
 
-	const shown = recent.filter((path) => path.toLowerCase().includes(filter.trim().toLowerCase()));
+	const wanted = filter.trim().toLowerCase();
+	const shown = recent.filter((path) =>
+		[path, ...(looks[path]?.tags ?? [])].some((one) => one.toLowerCase().includes(wanted)),
+	);
 	const demos = DEMO_PROJECTS.filter((one) => demoRoots[one.dir] !== undefined);
 
 	return (
@@ -647,6 +650,7 @@ function RecentCard({
 					)}
 					{at !== null && <span className="start-faint">· {sinceOpened(at)}</span>}
 				</span>
+				<ProjectTags tags={look?.tags ?? []} />
 			</button>
 			<span className="start-tile-acts">
 				<button

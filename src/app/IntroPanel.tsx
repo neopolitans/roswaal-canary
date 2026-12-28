@@ -28,7 +28,8 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { VERSION } from "../cli/version.js";
 import { DEMO_PROJECTS, type DemoProject } from "../core/demoProjects.js";
-import { KIND_LABEL, type ProjectFacts, projectCounts, projectKind } from "../core/projectKind.js";
+import { type ProjectFacts, projectCounts, projectKind } from "../core/projectKind.js";
+import { findableTags } from "../core/projectTags.js";
 import { api, type ProjectLook } from "./api.js";
 import { cx } from "./cx.js";
 import { ExampleSheet } from "./ExampleSheet.jsx";
@@ -44,8 +45,8 @@ import {
 } from "./host.js";
 import { Icon } from "./icons.jsx";
 import { MarkMenu } from "./MarkMenu.jsx";
-import { MenuButton, MenuSurface } from "./Menu.jsx";
-import type { MenuSection } from "./menuModel.js";
+import { MenuButton } from "./Menu.jsx";
+import type { MenuEntry, MenuSection } from "./menuModel.js";
 import { NewBuildBanner } from "./NewBuildBanner.jsx";
 import { ProjectTile } from "./ProjectTile.jsx";
 import {
@@ -57,7 +58,9 @@ import {
 } from "./pageHost.jsx";
 import { IS_STATIC_HOST, type Page, pageHref } from "./pages.js";
 import { MarkedLogo } from "./previewBuild.jsx";
+import { hasAll, PickedTags, TagFilterMenu, wordsUsed } from "./projectFilter.jsx";
 import { tilePictures } from "./projectPictures.js";
+import { TagsWindow } from "./projectTagEditor.jsx";
 import { openedAt, projectName, recentProjects, sinceOpened } from "./recents.js";
 
 /** What each surface calls itself, for the way to it. */
@@ -88,6 +91,8 @@ export interface IntroPanelProps {
 	current?: string | null;
 	/** What the open project holds, where this window knows. */
 	facts?: ProjectFacts;
+	/** Gives the open project its tags, and answers with those it now has. The editor's, whose project it is. */
+	onTags?: (tags: string[]) => Promise<readonly string[]>;
 	/**
 	 * Open a project in this window, answering whether it opened: false where
 	 * what is open was kept, by an answer or for a reason already said. Rejects
@@ -164,9 +169,24 @@ function useMatches(query: string): boolean {
 	return on;
 }
 
-/** A tile's tags a filter offers: its kind and what is in it, not its counts. */
-function filterTags(kind: string | undefined, tags: readonly string[] = []): string[] {
-	return [...(kind ? [kind] : []), ...tags.filter((tag) => !/^\d/.test(tag))];
+/** What an example is found by: its tags, but not a count such as "2 graphs". */
+const demoTags = (demo: DemoProject): string[] =>
+	findableTags(
+		{ target: demo.target, place: demo.kind === "place", graphs: demo.graphs },
+		demo.tags.filter((tag) => !/^\d/.test(tag)),
+	);
+
+/** The project whose tags are being changed. */
+interface Tagging {
+	name: string;
+	note?: string;
+	picture?: string;
+	tags: readonly string[];
+	/** The open project, which can say what is in it. */
+	open?: boolean;
+	/** The button of the menu it was picked from. */
+	opener: HTMLElement | null;
+	save: (tags: string[]) => Promise<readonly string[]>;
 }
 
 /** What to say when there is nothing to list: how a project is opened, or where. */
@@ -220,7 +240,10 @@ export function IntroPanel(props: IntroPanelProps) {
 	const [dropped, setDropped] = useState<string[]>([]);
 	// What the search and the filter keep.
 	const [query, setQuery] = useState("");
-	const [tag, setTag] = useState<string | null>(null);
+	const [picked, setPicked] = useState<string[]>([]);
+	// The project whose tags are being changed, and those changed in this panel, by root.
+	const [tagging, setTagging] = useState<Tagging | null>(null);
+	const [given, setGiven] = useState<Record<string, readonly string[]>>({});
 	const [filterButton, setFilterButton] = useState<HTMLButtonElement | null>(null);
 	const [filterOpen, setFilterOpen] = useState(false);
 	const wide = useMatches(SEARCH_IN_BAR);
@@ -265,13 +288,14 @@ export function IntroPanel(props: IntroPanelProps) {
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key !== "Escape" || busy || filterOpen) return;
-			if (deleting) setDeleting(null);
+			if (tagging) setTagging(null);
+			else if (deleting) setDeleting(null);
 			else if (sheet) setSheet(null);
 			else onClose();
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [onClose, sheet, deleting, busy, filterOpen]);
+	}, [onClose, sheet, deleting, tagging, busy, filterOpen]);
 
 	// Open a project from whichever window this is.
 	//
@@ -397,46 +421,89 @@ export function IntroPanel(props: IntroPanelProps) {
 	const demos = DEMO_PROJECTS.filter((one) => IS_STATIC_HOST || demoRoots[one.dir] !== undefined);
 
 	// The search and the filter: a tile stays when its name or a tag holds the
-	// search, and it has the tag picked.
+	// search, and it has every tag picked.
 	const words = query.trim().toLowerCase();
-	const kept = (name: string, kind: string | undefined, tags?: readonly string[]) => {
-		const all = filterTags(kind, tags);
-		if (tag && !all.includes(tag)) return false;
-		return (
-			!words ||
-			[name, ...(tags ?? []), ...(kind ? [kind] : [])].join(" ").toLowerCase().includes(words)
-		);
+	const kept = (name: string, tags: readonly string[], counts: readonly string[] = []) =>
+		hasAll(tags, picked) &&
+		(!words || [name, ...tags, ...counts].join(" ").toLowerCase().includes(words));
+	const lookOf = (root: string): ProjectFacts & Partial<ProjectLook> => {
+		const look = root === current && facts ? facts : (looks[root] ?? {});
+		return given[root] ? { ...look, tags: given[root] } : look;
 	};
-	const lookOf = (root: string): ProjectFacts & Partial<ProjectLook> =>
-		root === current && facts ? facts : (looks[root] ?? {});
-	const kindName = (kind: ReturnType<typeof projectKind>) => (kind ? KIND_LABEL[kind] : undefined);
-	const ownFacts = facts ?? {};
-	const ownShown =
-		own && kept(projectName(own), kindName(projectKind(ownFacts)), projectCounts(ownFacts));
-	const othersShown = others.filter((one) => kept(one.name, undefined));
-	const offeredShown = offered.filter((folder) => kept(folder.name, undefined));
+	const ownFacts: ProjectFacts = own ? lookOf(own) : {};
+	const found = (look: ProjectFacts) => findableTags(look, look.tags ?? []);
+	const ownShown = own && kept(projectName(own), found(ownFacts), projectCounts(ownFacts));
+	const othersShown = others.filter((one) => kept(one.name, one.tags));
+	const offeredShown = offered.filter((folder) => kept(folder.name, []));
 	const listedShown = listed.filter((root) => {
 		const look = lookOf(root);
-		return kept(projectName(root), kindName(projectKind(look)), projectCounts(look));
+		return kept(projectName(root), found(look), projectCounts(look));
 	});
-	const demosShown = demos.filter((demo) => kept(demo.name, KIND_LABEL[demo.kind], demo.tags));
+	const demosShown = demos.filter((demo) => kept(demo.name, demoTags(demo), demo.tags));
 	const mineShown =
 		(ownShown ? 1 : 0) + othersShown.length + offeredShown.length + listedShown.length;
-	// Every tag a tile here has, kinds first, for the filter.
-	const tagsHere = [
-		...new Set([
-			...(own ? filterTags(kindName(projectKind(ownFacts)), projectCounts(ownFacts)) : []),
-			...listed.flatMap((root) => {
-				const look = lookOf(root);
-				return filterTags(kindName(projectKind(look)), projectCounts(look));
-			}),
-			...demos.flatMap((demo) => filterTags(KIND_LABEL[demo.kind], demo.tags)),
-		]),
+	// What every tile here is found by, for the filter, and the words on one's own.
+	const mineTags = [
+		...(own ? [found(ownFacts)] : []),
+		...others.map((one) => one.tags),
+		...listed.map((root) => found(lookOf(root))),
 	];
-	const kinds = Object.values(KIND_LABEL);
-	tagsHere.sort((a, b) => Number(!kinds.includes(a)) - Number(!kinds.includes(b)));
-	const nothing = (what: string) =>
-		`Nothing here${words ? ` matching “${query.trim()}”` : ""}${tag ? `${words ? " and" : ""} tagged ${tag}` : ""}.${what}`;
+	const tagsHere = [...mineTags, ...demos.map(demoTags)];
+	const filters = tagsHere.some((tags) => tags.length > 0);
+	const nothing = [
+		"Nothing here",
+		words ? ` matching “${query.trim()}”` : "",
+		picked.length > 0 ? `${words ? " and" : ""} tagged ${picked.join(" and ")}` : "",
+		".",
+	].join("");
+
+	// Tags kept in a project's roswaal.json by the host: the open one's by the
+	// editor, which holds its settings, and any other's by its root.
+	const saveTags = async (root: string, tags: string[]) => {
+		const now =
+			root === current && props.onTags
+				? await props.onTags(tags)
+				: (await api.saveTags(tags, root)).tags;
+		setGiven((all) => ({ ...all, [root]: now }));
+		return now;
+	};
+	const openMenu = () =>
+		document.querySelector<HTMLElement>('.intro-panel button[aria-expanded="true"]');
+	const tagRoot = (root: string, note?: string) =>
+		setTagging({
+			opener: openMenu(),
+			name: projectName(root),
+			note,
+			picture: pictures[root],
+			tags: lookOf(root).tags ?? [],
+			open: root === current,
+			save: (tags) => saveTags(root, tags),
+		});
+	const tagKept = (entry: KeptEntry, note?: string) =>
+		setTagging({
+			opener: openMenu(),
+			name: entry.name,
+			note,
+			picture: pictures[entry.root],
+			tags: entry.tags,
+			save: async (tags) => {
+				if (!keptHere) return tags;
+				const next = await keptHere.tag(entry.id, tags);
+				setShelf(next);
+				return next.projects.find((one) => one.id === entry.id)?.tags ?? tags;
+			},
+		});
+	/** A tile's own menu: its tags, and taking it off the list or deleting it. */
+	const tileMenu = (name: string, tag: () => void, last?: MenuEntry) => (
+		<MenuButton
+			label={<Icon name="more" size={16} />}
+			title={`More for ${name}`}
+			align="end"
+			className="icon-only project-more"
+			chevron={false}
+			sections={[{ entries: [{ label: "Tags…", icon: "rename", run: tag }] }, { entries: [last] }]}
+		/>
+	);
 
 	/**
 	 * Opens an example.
@@ -494,10 +561,19 @@ export function IntroPanel(props: IntroPanelProps) {
 				},
 			],
 		},
-		// The open project's: none where there is no project to go back to.
-		...(props.onBack ? [] : (props.more ?? [])).map((section) => ({
+		// The open project's, its tags first: none where there is no project to go back to.
+		...(props.onBack ? [] : (props.more ?? [{ entries: [] }])).map((section, i) => ({
 			...section,
 			label: section.label ?? "This project",
+			entries: [
+				i === 0 &&
+					!!current && {
+						label: "Tags…",
+						icon: "rename" as const,
+						run: () => tagRoot(current, "Open now"),
+					},
+				...section.entries,
+			],
 		})),
 		{
 			label: "Go to",
@@ -539,27 +615,25 @@ export function IntroPanel(props: IntroPanelProps) {
 					onChange={(e) => setQuery(e.target.value)}
 				/>
 			</label>
-			{tag && roomy && (
-				<span className="intro-tag">
-					{tag}
-					<button type="button" aria-label="Clear the filter" onClick={() => setTag(null)}>
-						<Icon name="close" size={11} />
-					</button>
-				</span>
+			{filters && (
+				<button
+					ref={setFilterButton}
+					type="button"
+					className={cx("tb icon-only intro-filter", (filterOpen || picked.length > 0) && "on")}
+					title={picked.length > 0 ? `Filter by tag: ${picked.join(", ")}` : "Filter by tag"}
+					aria-label={picked.length > 0 ? `Filter by tag: ${picked.join(", ")}` : "Filter by tag"}
+					aria-haspopup="menu"
+					aria-expanded={filterOpen}
+					onClick={() => setFilterOpen((was) => !was)}
+				>
+					<Icon name="filter" size={16} />
+					{picked.length > 0 && (
+						<i className="intro-count" aria-hidden="true">
+							{picked.length}
+						</i>
+					)}
+				</button>
 			)}
-			<button
-				ref={setFilterButton}
-				type="button"
-				className={cx("tb icon-only intro-filter", filterOpen && "on")}
-				title={tag ? `Filter by tag: ${tag}` : "Filter by tag"}
-				aria-label={tag ? `Filter by tag: ${tag}` : "Filter by tag"}
-				aria-haspopup="menu"
-				aria-expanded={filterOpen}
-				onClick={() => setFilterOpen((was) => !was)}
-			>
-				<Icon name="filter" size={16} />
-				{tag && <i className="intro-dot" />}
-			</button>
 		</div>
 	);
 
@@ -679,43 +753,15 @@ export function IntroPanel(props: IntroPanelProps) {
 				</header>
 				{!wide && find}
 				{filterOpen && filterButton && (
-					<MenuSurface
-						at={{ element: filterButton, side: "below", align: "end" }}
-						label="Filter by tag"
-						className="intro-filter-menu intro-menu"
+					<TagFilterMenu
+						button={filterButton}
+						tiles={tagsHere}
+						picked={picked}
+						onPick={setPicked}
 						onClose={() => setFilterOpen(false)}
-					>
-						<div className="menu-label">Show</div>
-						<div className="intro-chips">
-							{[null, ...tagsHere].map((one) => (
-								<button
-									key={one ?? "all"}
-									type="button"
-									className="intro-chip"
-									aria-pressed={tag === one}
-									onClick={() => {
-										setTag(one);
-										if (phone) setFilterOpen(false);
-									}}
-								>
-									{one ?? "All"}
-								</button>
-							))}
-						</div>
-						<div className="intro-chips-foot">
-							<button
-								type="button"
-								className="tb"
-								onClick={() => {
-									setTag(null);
-									setFilterOpen(false);
-								}}
-							>
-								Clear
-							</button>
-						</div>
-					</MenuSurface>
+					/>
 				)}
+				<PickedTags picked={picked} showing={mineShown + demosShown.length} onPick={setPicked} />
 				{props.children}
 
 				<div className="intro-body">
@@ -723,7 +769,7 @@ export function IntroPanel(props: IntroPanelProps) {
 					{mine > 0 && (
 						<section className="intro-shelf">
 							<h2>{IS_STATIC_HOST ? "In this browser" : "Recent"}</h2>
-							{mineShown === 0 && <p className="intro-none">{nothing("")}</p>}
+							{mineShown === 0 && <p className="intro-none">{nothing}</p>}
 							<div className="project-grid">
 								{own && ownShown && (
 									<ProjectTile
@@ -736,10 +782,12 @@ export function IntroPanel(props: IntroPanelProps) {
 													: "Open now"
 										}
 										picture={pictures[own]}
-										kind={facts && projectKind(facts)}
-										tags={facts && projectCounts(facts)}
+										kind={projectKind(ownFacts)}
+										tags={ownFacts.tags}
+										counts={projectCounts(ownFacts)}
 										current
 										onOpen={onClose}
+										action={facts && tileMenu(projectName(own), () => tagRoot(own, "Open now"))}
 									/>
 								)}
 								{othersShown.map((one) => (
@@ -753,6 +801,7 @@ export function IntroPanel(props: IntroPanelProps) {
 											.filter(Boolean)
 											.join(" · ")}
 										picture={pictures[one.root]}
+										tags={one.tags}
 										disabled={busy}
 										elsewhere={one.elsewhere}
 										title={
@@ -761,19 +810,20 @@ export function IntroPanel(props: IntroPanelProps) {
 												: `Open ${one.name}`
 										}
 										onOpen={() => void takeKept(one)}
-										// Not deleted from under the tab that has it.
+										// Not changed or deleted from under the tab that has it.
 										action={
-											!one.elsewhere && (
-												<button
-													type="button"
-													className="tb icon-only project-forget"
-													title={`Delete ${one.name}…`}
-													aria-label={`Delete ${one.name}…`}
-													disabled={busy}
-													onClick={() => setDeleting(one)}
-												>
-													<Icon name="remove" size={14} />
-												</button>
+											!one.elsewhere &&
+											tileMenu(
+												one.name,
+												() =>
+													tagKept(one, one.savedAt === null ? undefined : sinceOpened(one.savedAt)),
+												{
+													label: "Delete…",
+													icon: "remove",
+													danger: true,
+													disabled: busy,
+													run: () => setDeleting(one),
+												},
 											)
 										}
 									/>
@@ -807,6 +857,11 @@ export function IntroPanel(props: IntroPanelProps) {
 									const look = lookOf(root);
 									const missing = look.exists === false || look.directory === false;
 									const at = openedAt(root);
+									const drop = () => {
+										onForget?.(root);
+										setDropped((was) => [...was, root]);
+										if (gone === root) setGone(null);
+									};
 									return (
 										<ProjectTile
 											key={root}
@@ -824,18 +879,25 @@ export function IntroPanel(props: IntroPanelProps) {
 											}
 											picture={pictures[root]}
 											kind={projectKind(look)}
-											tags={projectCounts(look)}
+											tags={look.tags}
+											counts={projectCounts(look)}
 											current={root === current}
 											gone={missing || root === gone}
 											title={root}
 											onOpen={() => (root === current ? onClose() : open(root))}
+											// What will not open is offered for removal at once.
 											action={
-												onForget &&
-												forgetButton(projectName(root), () => {
-													onForget(root);
-													setDropped((was) => [...was, root]);
-													if (gone === root) setGone(null);
-												})
+												missing || root === gone || look.initialised === false
+													? onForget && forgetButton(projectName(root), drop)
+													: tileMenu(
+															projectName(root),
+															() => tagRoot(root, at === null ? undefined : sinceOpened(at)),
+															onForget && {
+																label: "Take off this list",
+																icon: "close",
+																run: drop,
+															},
+														)
 											}
 										/>
 									);
@@ -861,7 +923,7 @@ export function IntroPanel(props: IntroPanelProps) {
 					{demos.length > 0 && (
 						<section className="intro-shelf">
 							<h2>Examples</h2>
-							{demosShown.length === 0 && <p className="intro-none">{nothing("")}</p>}
+							{demosShown.length === 0 && <p className="intro-none">{nothing}</p>}
 							<div className="project-grid">
 								{demosShown.map((demo) => (
 									<ProjectTile
@@ -920,6 +982,20 @@ export function IntroPanel(props: IntroPanelProps) {
 							</div>
 						</div>
 					</div>
+				)}
+				{tagging && (
+					<TagsWindow
+						key={tagging.name}
+						name={tagging.name}
+						note={tagging.note}
+						picture={tagging.picture}
+						tags={tagging.tags}
+						others={wordsUsed(mineTags)}
+						seen={tagging.open ? () => api.seenTags().then(({ seen }) => seen) : undefined}
+						opener={tagging.opener}
+						onSave={tagging.save}
+						onClose={() => setTagging(null)}
+					/>
 				)}
 				{sheet && (
 					<ExampleSheet

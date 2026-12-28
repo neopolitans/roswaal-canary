@@ -32,6 +32,8 @@ describe.each(DEMO_PROJECTS)("the $name example", (demo) => {
 		expect(look.target).toBe(demo.target);
 		expect(look.graphs).toBe(demo.graphs);
 		expect(projectKind(look)).toBe(demo.kind);
+		// What was made in it goes with a copy, as any project's tags do.
+		if (demo.kind === "place") expect(look.tags).toEqual(demo.tags);
 		for (const file of [demo.place, demo.graph])
 			if (file) expect(existsSync(path.join("examples", demo.dir, file)), file).toBe(true);
 		expect(EXAMPLE_PICTURES[demo.dir]?.length).toBeGreaterThan(0);

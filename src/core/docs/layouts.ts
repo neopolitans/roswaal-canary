@@ -28,7 +28,8 @@
 
 import { DEMANDING, DEMO_PROJECTS } from "../demoProjects.js";
 import { EMPTY_SERVICES, EMPTY_VARIABLES, emptyModules } from "../panelHints.js";
-import { KIND_LABEL, type ProjectKind } from "../projectKind.js";
+import type { ProjectKind } from "../projectKind.js";
+import { shownTags, TAG_GLYPH } from "../projectTags.js";
 import type { Target } from "../schema.js";
 import {
 	type NodePreview,
@@ -472,7 +473,7 @@ const INTRO_HEAD = {
 		what: "Settings, the open project's Export and Start again, and the other windows.",
 	},
 	search: { name: "Search", what: "Projects and examples, by name or tag." },
-	filter: { name: "Filter", what: "Only those with a tag." },
+	filter: { name: "Filter", what: "Only those with the tags you pick." },
 	settings: { name: "Settings", what: "Settings, over the panel." },
 	example: { name: "Example", what: "Its pictures and what it is, before it opens." },
 } satisfies Record<string, LayoutPart>;
@@ -506,8 +507,16 @@ function projectTileHtml(
 		detail?: string;
 	},
 	on: boolean,
+	art: ToolbarArt,
 	attributes = "",
 ): string {
+	const shown = shownTags(tile.kind, tile.tags);
+	const kinds = shown.picture
+		.map(
+			({ id, label }) =>
+				`<span class="project-kind ${id}">${glyphHtml(TAG_GLYPH[id], 12, art)}${label}</span>`,
+		)
+		.join("");
 	const warning =
 		tile.demanding === undefined
 			? ""
@@ -518,17 +527,17 @@ function projectTileHtml(
 		tile.detail === undefined ? "" : `<span class="detail-chip">${escapeXml(tile.detail)}</span>`;
 	return (
 		`<div class="project-tile${on ? " on" : ""}"${attributes}><button type="button" class="project-tile-open"${INERT}>` +
-		`<span class="project-tile-picture"><span class="project-kind ${tile.kind}">${KIND_LABEL[tile.kind]}</span>${warning}${detail}</span>` +
+		`<span class="project-tile-picture"><span class="project-picture-foot"><span class="project-kinds">${kinds}</span>${detail}</span>${warning}</span>` +
 		`<span class="project-tile-name">${escapeXml(tile.name)}</span>` +
 		(tile.note ? `<span class="project-tile-note">${escapeXml(tile.note)}</span>` : "") +
-		`<span class="project-tags">${tile.tags.map((tag) => `<span>${escapeXml(tag)}</span>`).join("")}</span></button></div>`
+		`<span class="project-tags">${shown.under.map((tag) => `<span>${escapeXml(tag)}</span>`).join("")}</span></button></div>`
 	);
 }
 
 /** The examples' tiles, the first of them the one a walkthrough points at. */
-function exampleTilesHtml(): string {
+function exampleTilesHtml(art: ToolbarArt): string {
 	return DEMO_PROJECTS.map((demo, i) =>
-		projectTileHtml(demo, false, i === 0 ? tie(INTRO_HEAD.example) : ""),
+		projectTileHtml(demo, false, art, i === 0 ? tie(INTRO_HEAD.example) : ""),
 	).join("");
 }
 
@@ -539,7 +548,7 @@ function exampleTilesHtml(): string {
 function introHtml(card: Extract<LayoutCard, { t: "intro" }>, art: ToolbarArt): string {
 	const shelf = (label: string, tiles: string) =>
 		`<section class="intro-shelf"><h2>${escapeXml(label)}</h2><div class="project-grid">${tiles}</div></section>`;
-	const mine = card.mine.map((one, i) => projectTileHtml(one, i === 0)).join("");
+	const mine = card.mine.map((one, i) => projectTileHtml(one, i === 0, art)).join("");
 	// A divider in the list starts the menu's next section.
 	const sections: ToolbarItem[][] = [[]];
 	for (const entry of card.menu ?? []) {
@@ -578,7 +587,7 @@ function introHtml(card: Extract<LayoutCard, { t: "intro" }>, art: ToolbarArt): 
 		`</div>${button(glyphHtml("settings", 16, art), INTRO_HEAD.settings, "icon-only intro-settings")}` +
 		`<button type="button" class="tb primary intro-done"${INERT}>Done</button></header>` +
 		`<div class="intro-body" style="overflow:hidden">${shelf(card.tint ? "In this browser" : "Recent", mine)}` +
-		`${shelf("Examples", exampleTilesHtml())}</div></div></div>`
+		`${shelf("Examples", exampleTilesHtml(art))}</div></div></div>`
 	);
 }
 
@@ -630,7 +639,7 @@ function startHtml(card: Extract<LayoutCard, { t: "start" }>, art: ToolbarArt): 
 		(recent
 			? `${section("Recent", card.recent.length)}<div class="start-cards">${recent}</div>`
 			: "") +
-		`${section("Examples")}<div class="project-grid">${exampleTilesHtml()}</div>` +
+		`${section("Examples")}<div class="project-grid">${exampleTilesHtml(art)}</div>` +
 		`</div></div></div>`
 	);
 }

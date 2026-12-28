@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 
 import { DEMANDING, detailSaid } from "../core/demoProjects.js";
 import type { ProjectKind } from "../core/projectKind.js";
-import { type PictureTag, shownTags } from "../core/projectTags.js";
+import { type PictureTag, shownTags, TAG_GLYPH } from "../core/projectTags.js";
 import { cx } from "./cx.js";
 import { Icon, type IconName } from "./icons.jsx";
 
@@ -101,15 +101,8 @@ export function DetailChip({ detail }: { detail: string }) {
 	return <span className="detail-chip">{detailSaid(detail)}</span>;
 }
 
-/** Each as the 3D view's mode bar has it, or as the projects list says elsewhere. */
-export const TAG_ICON: Record<PictureTag["id"], IconName> = {
-	build: "instance",
-	sculpt: "shapes",
-	sketch: "sketch",
-	place: "instance",
-	graphs: "graph",
-	lune: "moon",
-};
+/** Each tag's sign. */
+export const TAG_ICON: Record<PictureTag["id"], IconName> = TAG_GLYPH;
 
 /** What a project is, on its picture: a sign, a word and a colour each. */
 export function PictureTags({ tags }: { tags: readonly PictureTag[] }) {

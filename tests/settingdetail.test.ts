@@ -35,6 +35,7 @@ describe("the 3D view's texts", () => {
 			"postEffects",
 			"outlineWidth",
 			"outlineThrough",
+			"besideRows",
 			"fitTerrain",
 			"gizmoColours",
 			"gizmoCustom",

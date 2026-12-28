@@ -60,6 +60,7 @@ describe("an extension's settings", () => {
 			outlineMode: "axis",
 			outlineThrough: false,
 			altClickSteps: false,
+			besideRows: true,
 			fitTerrain: true,
 			gizmoSize: "1.0",
 			gizmoColours: "standard",

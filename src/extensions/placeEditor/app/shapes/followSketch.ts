@@ -32,7 +32,7 @@ import type { FlowShape, PathShape, Vec } from "../../../../core/flow/recipe.js"
 import { tidyShape } from "../../../../core/flow/transform.js";
 import { boxOf, hangingFrom, mainsIn } from "../../../../core/sketches/details.js";
 import { POINT } from "../../../../core/sketches/line.js";
-import type { Sketch, SketchLine } from "../../../../core/sketches/sketch.js";
+import { type Sketch, type SketchLine, shownLines } from "../../../../core/sketches/sketch.js";
 import type { SketchBook } from "../sketches/book.js";
 import { afterUse } from "../sketches/used.js";
 import { hangsDown } from "./air.js";
@@ -93,8 +93,9 @@ export function followable(sketch: Sketch): readonly Own[] {
 		own = sketch.pages.flatMap(({ paper, hidden, layers }) =>
 			paper || hidden
 				? []
-				: layers.flatMap(({ lines, hidden: unseen, locked }) => {
+				: layers.flatMap(({ lines: all, hidden: unseen, locked }) => {
 						if (unseen || locked) return [];
+						const lines = shownLines(all);
 						const mains = mainsIn(lines);
 						return lines.flatMap((line) =>
 							line.note || !line.lies || (line.kind !== "pencil" && line.kind !== "ink")

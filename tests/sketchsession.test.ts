@@ -3,9 +3,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlaceNext } from "../src/app/placeHistory.js";
 import { ASK_WAITS, stepTime } from "../src/app/stepOrder.js";
+import type { Vec } from "../src/core/flow/recipe.js";
+import { withLines } from "../src/core/sketches/layers.js";
 import { POINT } from "../src/core/sketches/line.js";
-import { newLayer, type SketchLine, type SketchPage } from "../src/core/sketches/sketch.js";
+import {
+	type DrawnFrom,
+	newLayer,
+	type SketchLine,
+	type SketchPage,
+} from "../src/core/sketches/sketch.js";
 import { readSketch, sketchMark, writeSketch } from "../src/core/sketches/sketchFile.js";
+import { thingsOf } from "../src/core/sketches/things.js";
 import type { HandEvent } from "../src/extensions/placeEditor/app/shapes/hands.js";
 import { type BookKeeping, SketchBook } from "../src/extensions/placeEditor/app/sketches/book.js";
 import { SKETCH_GESTURES, sketchKey } from "../src/extensions/placeEditor/app/sketches/gestures.js";
@@ -219,6 +227,7 @@ function opened(
 	place?: SketchHost["place"],
 	on: DrawnOn = "air",
 	behind?: SketchHost["behind"],
+	more: Partial<SketchHost> = {},
 ) {
 	const shown: { look: PencilLook | null; frames: number; flown: SketchPose[]; over: boolean } = {
 		look: null,
@@ -269,6 +278,7 @@ function opened(
 		onStick: () => false,
 		snap: () => 0,
 		...(place ? { place } : {}),
+		...more,
 	};
 	const session = new SketchSession(book, host);
 	// Its overlay is a canvas of the page's.
@@ -954,5 +964,118 @@ describe("the place's own steps, from Sketch", () => {
 		});
 		on.session.placeStepped();
 		expect(on.session.getState()).toMatchObject({ canUndo: false, canRedo: true });
+	});
+});
+
+describe("Go to Sketch View", () => {
+	/** A camera that may be sent elsewhere. */
+	const visiting = () => {
+		const at = { eye: [0, 5, 20] as Vec, yaw: 0, pitch: 0, dist: 20, fov: 53 };
+		const camera = { now: at as Omit<DrawnFrom, "fov">, went: [] as Omit<DrawnFrom, "fov">[] };
+		const { book } = file(null);
+		const on = opened(book, undefined, "note", undefined, {
+			from: () => ({ ...camera.now, fov: 53 }),
+			goTo: async (to) => {
+				camera.went.push(to);
+				camera.now = to;
+				return true;
+			},
+		});
+		return { on, camera, at };
+	};
+	const things = ({ book }: Sketching) => thingsOf(book.sketch);
+
+	it("goes to where it was begun, takes up its layer, goes on with it, and nothing is a step", async () => {
+		const { on, camera, at } = visiting();
+		await settled();
+		await draw(on, across(300, 300, 340));
+		const [note] = things(on);
+		expect(note.lines[0].view).toEqual(at);
+		on.book.addLayer(note.layer.id);
+		on.session.drawOn("air");
+		on.session.take("ink");
+		camera.now = { eye: [90, 5, 20], yaw: 40, pitch: 0, dist: 20 };
+		const { sketch } = on.book;
+		clock.now += 90_000;
+		await on.session.visit(note.id);
+		expect(camera.went).toEqual([at]);
+		expect(on.book.sketch).toBe(sketch);
+		const { layer, tool, on: where, goesBack } = on.session.getState();
+		expect({ layer, tool, where, goesBack }).toEqual({
+			layer: note.layer.id,
+			tool: "ink",
+			where: "note",
+			goesBack: true,
+		});
+		// Far off on the page, and long after: still that note.
+		await draw(on, across(700, 800, 850));
+		const now = things(on);
+		expect(now).toHaveLength(1);
+		expect(now[0].lines).toHaveLength(2);
+		expect(now[0].lines[0]).toBe(note.lines[0]);
+		expect(on.session.getState().goesBack).toBe(false);
+		on.session.step("undo");
+		expect(things(on)[0].lines).toHaveLength(1);
+	});
+	it("goes back to where one was, by as many as one went, with what was drawn on there", async () => {
+		const { on, camera, at } = visiting();
+		await settled();
+		await draw(on, across(300, 300, 340));
+		const [note] = things(on);
+		on.session.drawOn("air");
+		const [here, there] = [
+			{ eye: [90, 5, 20] as Vec, yaw: 40, pitch: 0, dist: 20 },
+			{ eye: [0, 50, 0] as Vec, yaw: 10, pitch: 20, dist: 9 },
+		];
+		camera.now = here;
+		await on.session.visit(note.id);
+		camera.now = there;
+		await on.session.visit(note.id);
+		on.session.goBack();
+		expect([camera.now, on.session.getState().on]).toEqual([{ ...there, fov: 53 }, "note"]);
+		on.session.goBack();
+		expect([camera.now, on.session.getState().on]).toEqual([{ ...here, fov: 53 }, "air"]);
+		expect(on.session.getState().goesBack).toBe(false);
+		on.session.goBack();
+		expect(camera.went).toHaveLength(4);
+		expect(camera.went[0]).toEqual(at);
+	});
+	it("says what is hidden or locked, and leaves it so", async () => {
+		const { on } = visiting();
+		await settled();
+		await draw(on, across(300, 300, 340));
+		const [{ layer }] = things(on);
+		on.book.setLayer(layer.id, { hidden: true });
+		await on.session.visit(things(on)[0].id);
+		expect(on.session.getState().said).toBe("Lines is hidden.");
+		expect(things(on)[0].layer.hidden).toBe(true);
+		on.book.setLayer(layer.id, { hidden: false, locked: true });
+		await on.session.visit(things(on)[0].id);
+		expect(on.session.getState().said).toBe("Lines is locked.");
+		await draw(on, across(700, 800, 850));
+		expect(linesOf(on)).toHaveLength(1);
+	});
+	it("faces a paper, all of it in view", async () => {
+		const { on, camera } = visiting();
+		on.session.addPaper("front");
+		await draw(on, across(400));
+		const [drawing] = things(on);
+		expect(drawing.lines[0].view).toBeDefined();
+		// As those drawn before a camera was kept are.
+		on.book.sketch = withLines(on.book.sketch, (lines) =>
+			lines.map(({ view: _, ...line }) => line),
+		);
+		on.book.commit();
+		on.session.drawOn("note");
+		await on.session.visit(things(on)[0].id);
+		expect(camera.now.pitch).toBeCloseTo(0, 5);
+		expect(on.session.getState()).toMatchObject({ on: "paper", page: drawing.page.id });
+	});
+	it("draws nothing with the press that shuts a menu", async () => {
+		const { book } = file(null);
+		const on = opened(book, undefined, "note", undefined, { shuts: () => true });
+		await settled();
+		await draw(on, across(300));
+		expect(linesOf(on)).toEqual([]);
 	});
 });

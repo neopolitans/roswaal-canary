@@ -33,6 +33,21 @@ export interface SketchLine {
 	note?: boolean;
 	/** Something was made along it, or along the line it is a detail of: it has done its work, and may stand back. */
 	used?: true;
+	/** The camera it was drawn from, to go back there. */
+	view?: DrawnFrom;
+	/** What the note or the drawing it is of was called: all its lines at the time have it. */
+	name?: string;
+	/** Not shown, though its layer is. */
+	hidden?: true;
+}
+
+/** A camera a line was drawn from: where it was, its turn round the world's up and its tilt in degrees, how far off what it turns about was, and how much it saw from top to bottom, in degrees. */
+export interface DrawnFrom {
+	readonly eye: Vec;
+	readonly yaw: number;
+	readonly pitch: number;
+	readonly dist: number;
+	readonly fov: number;
 }
 
 export interface SketchLayer {
@@ -73,6 +88,17 @@ export interface Sketch {
 	pages: readonly SketchPage[];
 }
 
+const seen = new WeakMap<readonly SketchLine[], readonly SketchLine[]>();
+/** Those of `lines` that are shown: the same list where all are. */
+export function shownLines(lines: readonly SketchLine[]): readonly SketchLine[] {
+	let shown = seen.get(lines);
+	if (!shown) {
+		shown = lines.some(({ hidden }) => hidden) ? lines.filter(({ hidden }) => !hidden) : lines;
+		seen.set(lines, shown);
+	}
+	return shown;
+}
+
 /** How much of a used line shows as it stands back. */
 export const FADED = 0.22;
 
@@ -83,6 +109,10 @@ export const SKETCH_MOST = { pages: 64, layers: 64, lines: 20_000, points: 8000 
 
 let ids = 0;
 export const pageId = (): number => ++ids;
+/** The ids made from here on are of a range of their own: for a second hand on another device, whose pages and layers join those of the first. */
+export function ownIds(): void {
+	ids = (1 + Math.floor(Math.random() * 2 ** 26)) * 2 ** 24;
+}
 
 export const newLayer = (lines: readonly SketchLine[] = []): SketchLayer => ({
 	id: pageId(),
@@ -142,6 +172,8 @@ export const PRESS_STEP = 100;
 /** And the way out of its flat, and where it was drawn from. */
 const OUT_STEP = 1e6;
 const EYE_STEP = 1e3;
+/** And of the camera it is gone back to: its places, and its angles in degrees. */
+const VIEW_STEP = { place: 1e4, turn: 1e5 };
 
 /**
  * The line as it is kept: its points on the grid the file has, so that what is
@@ -160,8 +192,9 @@ export function keptLine(line: SketchLine): SketchLine {
 				? first[k] + Math.round((from[i] - first[k]) / step) * step
 				: Math.round(Math.min(1, Math.max(0, from[i])) * PRESS_STEP) / PRESS_STEP;
 	}
-	const { lies } = line;
-	const near = (v: Vec, to: number) => v.map((x) => Math.round(x * to) / to || 0) as Vec;
+	const { lies, view } = line;
+	const one = (x: number, to: number) => Math.round(x * to) / to || 0;
+	const near = (v: Vec, to: number) => v.map((x) => one(x, to)) as Vec;
 	return {
 		...line,
 		wide,
@@ -169,6 +202,17 @@ export function keptLine(line: SketchLine): SketchLine {
 		points,
 		...(lies
 			? { lies: { ...lies, out: near(lies.out, OUT_STEP), eye: near(lies.eye, EYE_STEP) } }
+			: {}),
+		...(view
+			? {
+					view: {
+						eye: near(view.eye, VIEW_STEP.place),
+						yaw: one(view.yaw, VIEW_STEP.turn),
+						pitch: one(view.pitch, VIEW_STEP.turn),
+						dist: one(view.dist, VIEW_STEP.place),
+						fov: one(view.fov, VIEW_STEP.turn),
+					},
+				}
 			: {}),
 	};
 }

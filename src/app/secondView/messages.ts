@@ -2,7 +2,8 @@
  * What an editor and a second view of it say to each other.
  *
  * A second view is a window that looks at the place another window works on,
- * from a camera of its own, and changes nothing. Both are Roswaal in one
+ * from a camera of its own, and changes nothing. One that is allowed to draw
+ * changes nothing either: it sends what its hand did, and the editor does it. Both are Roswaal in one
  * browser, so they talk over a `BroadcastChannel`: the second view says that
  * it looks every few seconds, and an editor with nobody looking says nothing
  * at all.
@@ -38,18 +39,39 @@ export type Topic = "place" | "eye" | "picks" | "sketch" | "shapes" | "assets";
 /** From a second view. */
 export type FromView =
 	/** It looks, at the project `root`: at `editor`'s, where it has found one; and from where, once it draws. */
-	| { t: "look"; view: string; root: string; editor: string | null; eye: Eye | null }
+	| {
+			t: "look";
+			view: string;
+			root: string;
+			editor: string | null;
+			eye: Eye | null;
+			/** The camera it is, whichever page of it this is: loaded again, it has its number still. */
+			as?: string;
+	  }
 	/** Its camera. */
 	| { t: "seen"; view: string; editor: string; eye: Eye }
 	/** It missed something of a topic. */
 	| { t: "again"; view: string; editor: string; topic: Topic }
+	/** What its hand did, or is doing, for the editor to do: `n` counts up from 1. */
+	| { t: "act"; view: string; editor: string; n: number; act: unknown }
 	/** It is closed, or nobody sees it now. */
 	| { t: "away"; view: string };
 
 /** From an editor. */
 export type FromEditor =
-	/** It is there, with this project, for the view that asked. */
-	| { t: "here"; editor: string; view: string; root: string }
+	/** It is there, with this project, for the view that asked; `number`: which camera that is here; `draws`: it may draw, where whoever carries this between two devices says so. */
+	| {
+			t: "here";
+			editor: string;
+			view: string;
+			root: string;
+			number?: number;
+			draws?: boolean;
+			/** The number of the last word of each topic: a view that has not heard it asks. */
+			told?: Partial<Record<Topic, number>>;
+	  }
+	/** An act was done, or not, and why. */
+	| { t: "done"; editor: string; view: string; n: number; ok: boolean; why?: string }
 	/** `view`: for that one alone. `whole`: it stands by itself. */
 	| {
 			t: "told";

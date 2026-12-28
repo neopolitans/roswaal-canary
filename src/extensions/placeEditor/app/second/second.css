@@ -10,13 +10,14 @@
 
 .sv-side,
 .sv-said,
+.sv-badge,
 .sv-panel {
 	position: absolute;
 	z-index: 2;
 	transition: opacity 0.2s;
 }
 
-.sv--rests :is(.sv-side, .sv-said, .sv-panel) {
+.sv--rests :is(.sv-side, .sv-said, .sv-badge, .sv-panel) {
 	opacity: 0;
 	pointer-events: none;
 }
@@ -31,6 +32,7 @@
 }
 
 .sv-panel,
+.sv-badge,
 .sv-said {
 	background: var(--bg-panel);
 	border: 1px solid var(--border);
@@ -59,13 +61,25 @@
 	pointer-events: none;
 }
 
+.sv-badge {
+	top: calc(var(--edge) + env(safe-area-inset-top));
+	left: calc(var(--edge) + env(safe-area-inset-left));
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	margin: 0;
+	padding: 6px 11px 6px 7px;
+	font-size: var(--text-md);
+	color: var(--fg);
+}
+
 .sv-said--on {
 	opacity: 1;
 }
 
-/* A finger's own size, where it is a tablet that looks. */
+/* A finger's own size, where it is a tablet that looks. Table's narrow box, while one sketches, has one column and its own. */
 @media (pointer: coarse) {
-	.sv .vp-view-box {
+	.sv .vp-view--ball:not(.vp-view--bare) > .vp-view-box {
 		--tile: 44px;
 		grid-template-columns: repeat(2, 44px);
 	}
@@ -73,9 +87,41 @@
 	.sv .vp-view-box .vp-side-tile:not(.vp-view-button) {
 		width: 44px;
 	}
+
+	/* The dots are as low as they were, and are pressed under them too, where nothing is. */
+	.sv-side .vp-view-button::before {
+		content: "";
+		position: absolute;
+		inset: 0 0 -20px;
+	}
+
+	.sv-ways .tb::after {
+		content: "";
+		position: absolute;
+		inset: -4px 0;
+	}
 }
 
 /* Over the picture that is not ready yet, and the other camera in it. */
 .sv > .vp-cover {
 	z-index: 2;
+}
+
+/* Look and Sketch, in the middle of the top, and what is said under them. */
+.sv-ways {
+	position: absolute;
+	z-index: 3;
+	top: calc(var(--edge) + env(safe-area-inset-top));
+	left: 50%;
+	display: flex;
+	transform: translateX(-50%);
+}
+
+.sv-ways .tb {
+	position: relative;
+	min-height: 40px;
+}
+
+.sv-ways ~ .sv-said {
+	top: calc(var(--edge) * 2 + 52px + env(safe-area-inset-top));
 }

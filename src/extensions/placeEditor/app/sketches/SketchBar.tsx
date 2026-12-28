@@ -114,8 +114,15 @@ const TidyChips = ({ session, tidy }: Of & { tidy: NonNullable<SketchState["tidy
 );
 
 export function SketchMoment({ session }: Of) {
-	const { tidy, tool } = useSession(session);
-	return tidy && tool !== "rub" ? <TidyChips session={session} tidy={tidy} /> : null;
+	const { tidy, tool, goesBack } = useSession(session);
+	if (tidy && tool !== "rub") return <TidyChips session={session} tidy={tidy} />;
+	return goesBack ? (
+		<RowChip
+			label="Go Back"
+			title="To where you were before. Draw, and you stay here"
+			onClick={() => session.goBack()}
+		/>
+	) : null;
 }
 
 const WHERE: readonly [DrawnOn, string, string, IconName][] = [

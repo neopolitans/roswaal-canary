@@ -159,6 +159,7 @@ import { Overlays } from "./Overlays.jsx";
 import type { PinMenuTarget } from "./PinMenu.jsx";
 import { DockedPin, type PinnedFrame, PinnedWindow } from "./PinnedWindow.jsx";
 import {
+	type BesideAt,
 	PlaceBrowser,
 	PlaceBrowserBehind,
 	PlaceManyProperties,
@@ -256,7 +257,12 @@ import { type FileProblem, forgetDraft, type LiveResult, SourceView } from "./So
 import { type MapProblem, StatusPanel, type StatusPanelProps } from "./StatusPanel.jsx";
 import { SaveQueue } from "./saveQueue.js";
 import { editorSide } from "./secondView/editorSide.js";
-import { becomeSecondView, openSecondView } from "./secondView/open.js";
+import {
+	becomeSecondView,
+	openSecondView,
+	openShareView,
+	shareAddress,
+} from "./secondView/open.js";
 import { useSecondViews } from "./secondView/useSecondViews.js";
 import { settingsHere } from "./settingsHere.js";
 import type { SettingsAt } from "./settingsList.js";
@@ -710,6 +716,16 @@ export function App() {
 	);
 	// Another project's place numbers its instances differently.
 	useEffect(() => setPlacePicked([]), [project?.root, setPlacePicked]);
+	// What is sketched and sculpted has rows of its own under the place's, while that is in front.
+	const { besideRows } = sceneView;
+	const besidePlace = useMemo(
+		() =>
+			viewer && viewport && besideRows && placeDoc
+				? (at: BesideAt) => <viewer.BesideRows controller={viewport} at={at} />
+				: undefined,
+		[viewer, viewport, besideRows, placeDoc],
+	);
+	const onLeaveBeside = useCallback(() => viewport?.pickBeside(null), [viewport]);
 	// Insert…'s spot for a new part, in front of the 3D view's camera while
 	// the place's view is open, or on what `aim` meets (the view's menu on empty
 	// space); none otherwise, and it is made where a fresh one is.
@@ -3936,6 +3952,8 @@ export function App() {
 		onSelect: onPlaceSelect,
 		onOpenPlace: frontModel === null ? onOpenPlace : onOpenModel,
 		placeOpen: placeDoc !== null,
+		beside: besidePlace,
+		onLeaveBeside,
 		written: placeWritten,
 		editable: prefs.modifyDataModel,
 		askBeforeDelete: prefs.askBeforeDelete,
@@ -4141,6 +4159,8 @@ export function App() {
 		}),
 		...offersOf(APP, {
 			secondView: project.place ? { run: () => openSecondView(project.root) } : undefined,
+			shareView:
+				project.place && shareAddress() ? { run: () => openShareView(project.root) } : undefined,
 			refresh: { run: () => void refreshTree() },
 			newGraph: { run: () => void createGraphIn(inDir(targetDir)) },
 			newMap: { run: () => void createMapIn(inDir(targetDir)) },

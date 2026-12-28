@@ -5,6 +5,7 @@ import type { EditorSide } from "../../../../app/secondView/editorSide.js";
 import type { PicksTold } from "../../../../app/secondView/messages.js";
 import { EMPTY_SKETCH } from "../../../../core/sketches/sketch.js";
 import type { ViewportController } from "../viewport/controller.js";
+import { DrawnThere } from "./drawnThere.js";
 import { onEye, othersOf } from "./others.js";
 import { ShapesTeller } from "./shapesTold.js";
 import { sketchTold } from "./sketchTold.js";
@@ -49,17 +50,26 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 	let sketch: ReturnType<ViewportController["sketchNow"]> = {
 		...{ sketch: EMPTY_SKETCH, hidden: false, hand: null },
 	};
+	const drawn = new DrawnThere(controller);
+	let acts = drawn.acts;
+	let of = "";
 	const tellSketch = paced(() => {
 		if (!side.looked) return;
 		const now = controller.sketchNow();
 		const { hand } = now;
+		const out = controller.sketchOut()?.of ?? "";
 		if (
+			acts === drawn.acts &&
+			of === out &&
 			now.sketch === sketch.sketch &&
 			now.hidden === sketch.hidden &&
 			hand?.runs === sketch.hand?.runs
 		)
 			return;
-		side.tell("sketch", sketchTold(sketch.sketch, now.sketch, now.hidden, hand), true);
+		acts = drawn.acts;
+		of = out;
+		const told = sketchTold(sketch.sketch, now.sketch, now.hidden, hand);
+		side.tell("sketch", { ...told, of, acts }, true);
 		sketch = now;
 	});
 	// Images and meshes that came to the editor since a view asked for them.
@@ -77,7 +87,6 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 	});
 
 	const others = othersOf(controller).watch({
-		name: "Second View",
 		list: side.watching,
 		subscribe: side.subscribe,
 		onMoved: (heard) => side.onMoved(heard),
@@ -92,9 +101,20 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 		side.offer("sketch", () => {
 			// Nobody was told of it for a while: from here on it is told from what it is now.
 			if (!wasAsked.sketch) sketch = controller.sketchNow();
+			if (!wasAsked.sketch) {
+				acts = drawn.acts;
+				of = controller.sketchOut()?.of ?? "";
+			}
 			wasAsked.sketch = true;
-			return sketchTold(null, sketch.sketch, sketch.hidden, sketch.hand);
+			return { ...sketchTold(null, sketch.sketch, sketch.hidden, sketch.hand), of, acts };
 		}),
+		side.onAct((viewer, act) => {
+			const did = drawn.act(viewer, act);
+			// What is in the sketch by now is told, where nothing of it changed as well.
+			if (did?.ok) tellSketch();
+			return did;
+		}),
+		side.subscribe(() => drawn.watched(side.watching())),
 		side.offer("shapes", () => {
 			if (!wasAsked.shapes) shapes.next(controller.shapesNow());
 			wasAsked.shapes = true;

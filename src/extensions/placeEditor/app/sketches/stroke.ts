@@ -38,6 +38,7 @@ import {
 	relaid,
 } from "../../../../core/sketches/planes.js";
 import {
+	type DrawnFrom,
 	keptLine,
 	type LineKind,
 	onPaper,
@@ -91,6 +92,8 @@ export interface StrokeView {
 	page(p: V3): Spot;
 	/** A point of the page as one of the view's corner. */
 	corner(x: number, y: number): readonly [number, number];
+	/** The camera, for the line to keep. */
+	from?: DrawnFrom;
 }
 
 interface Placed extends HandPoint, PagePoint {
@@ -498,6 +501,7 @@ export class SketchStroke {
 			points: thinned(points, OFF * this.px),
 			...(lies ? { lies } : {}),
 			...(notes ? { note: true } : {}),
+			...(this.view.from ? { view: this.view.from } : {}),
 		});
 	}
 

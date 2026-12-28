@@ -1,0 +1,350 @@
+/**
+ * DataModel's rows beside the place (`rows.ts`), drawn under its own: a line
+ * over each of the two, Roswaal's icons in place of class icons, a note by a
+ * small picture of it, and an eye to hide. They are no instances: they are not
+ * dragged, and nothing is dropped on them.
+ */
+
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { cx } from "../../../../app/cx.js";
+import { Icon } from "../../../../app/icons.jsx";
+import { isTextEntry } from "../../../../app/keys.js";
+import { Menu } from "../../../../app/Menu.jsx";
+import type { MenuSection } from "../../../../app/menuModel.js";
+import type { MenuAnchor } from "../../../../app/menuPlace.js";
+import { depthStyle } from "../../../../app/PanelParts.jsx";
+import type { BesideAt } from "../../../../app/PlaceBrowser.jsx";
+import { requestTreeAction } from "../../../../app/placeActions.js";
+import { deleteKey } from "../../../../app/placeDelete.js";
+import { isShape } from "../../../../app/placeShapes.js";
+import { isMac } from "../../../../app/preferences.js";
+import { RenameField } from "../../../../app/RenameField.jsx";
+import { EMPTY_SKETCH } from "../../../../core/sketches/sketch.js";
+import { firstLine, pictureOf, type SketchThing } from "../../../../core/sketches/things.js";
+import type { ViewportController } from "../viewport/controller.js";
+import { GO_TO_SKETCH } from "./Layers.jsx";
+import { type BesideRow, besideRows, goesTo, MORE, type Shape } from "./rows.js";
+import { useStepAside } from "./stepAside.js";
+
+/** What is folded, and how much of a long list is out: as it was left, while the page is open. */
+const kept = { shut: new Set<string>() as ReadonlySet<string>, most: new Map<string, number>() };
+
+export function BesideRows({ controller, at }: { controller: ViewportController; at: BesideAt }) {
+	const { beside, shapesUnseen, tiling, profiling, shaping } = useSyncExternalStore(
+		controller.subscribe,
+		controller.getState,
+	);
+	const book = controller.bookNow();
+	const sketch = useSyncExternalStore(
+		(heard) => book?.subscribe(heard) ?? (() => undefined),
+		() => book?.sketch ?? EMPTY_SKETCH,
+	);
+	const [shut, setShut] = useState(kept.shut);
+	const [most, setMost] = useState<ReadonlyMap<string, number>>(kept.most);
+	const [menu, setMenu] = useState<{ at: MenuAnchor; id: string } | null>(null);
+	const [renaming, setRenaming] = useState<string | null>(null);
+	const aside = useStepAside();
+	const { outline, filter, chosen } = at;
+	const shapes = useMemo(
+		() =>
+			outline.nodes.flatMap((node, index): Shape[] =>
+				isShape(outline, index) ? [{ index, name: node[1] }] : [],
+			),
+		[outline],
+	);
+	const rows = useMemo(
+		() => besideRows({ sketch, shapes, hiddenShapes: shapesUnseen, shut, most, filter }),
+		[sketch, shapes, shapesUnseen, shut, most, filter],
+	);
+
+	const fold = (id: string) => {
+		const next = new Set(shut);
+		if (!next.delete(id)) next.add(id);
+		kept.shut = next;
+		setShut(next);
+	};
+	const more = (list: string) => {
+		const next = new Map(most).set(list, (most.get(list) ?? 0) + MORE);
+		kept.most = next;
+		setMost(next);
+	};
+	const pick = (row: BesideRow) => {
+		if (row.of.kind === "shape") return at.pick(row.of.index, false);
+		if (row.of.kind === "root") return fold(row.id);
+		if (row.of.kind === "more") return more(row.of.list);
+		at.clear();
+		controller.pickBeside(row.id);
+	};
+	/** Where it was drawn; a sculpture is brought near. */
+	const go = ({ of }: BesideRow) => {
+		if (of.kind === "shape") {
+			at.pick(of.index, false);
+			controller.goToShape(of.index);
+			return;
+		}
+		const thing = goesTo(sketch, of);
+		if (!thing) return;
+		aside("datamodel");
+		controller.goToSketch(thing.id);
+	};
+	const hide = ({ of, name, hidden }: BesideRow) => {
+		const on = !hidden;
+		const label = `${on ? "Hide" : "Show"} ${name}`;
+		if (of.kind === "shape") controller.hideShape(of.index, on);
+		else if (of.kind === "thing") book?.markThing(of.thing.id, { hidden: on || undefined }, label);
+		else if (of.kind === "layer") book?.setLayer(of.layer.id, { hidden: on }, false, label);
+		else if (of.kind === "page") book?.setPage(of.page.id, { hidden: on }, label);
+		// Asked for one of them, they are to be seen.
+		if (!on && of.kind !== "shape") book?.hide(false);
+	};
+	const rename = ({ of, name }: BesideRow, typed: string | null) => {
+		setRenaming(null);
+		const to = typed?.trim().slice(0, 100);
+		if (to === undefined || to === name) return;
+		const label = `Rename ${name}`;
+		// With nothing typed a note is called by what it is again.
+		if (of.kind === "thing") book?.markThing(of.thing.id, { name: to || undefined }, label);
+		else if (!to) return;
+		else if (of.kind === "layer") book?.setLayer(of.layer.id, { name: to }, false, label);
+		else if (of.kind === "page") book?.setPage(of.page.id, { name: to }, label);
+	};
+	const remove = ({ of, name }: BesideRow) => {
+		const label = `Delete ${name}`;
+		if (of.kind === "shape")
+			requestTreeAction({ action: "delete", stamp: at.stamp, indexes: [of.index] });
+		else if (of.kind === "thing") book?.removeThing(of.thing.id, label);
+		else if (of.kind === "layer") book?.removeLayer(of.layer.id, label);
+		else if (of.kind === "page") book?.removePage(of.page.id, label);
+		if (of.kind !== "shape") controller.pickBeside(null);
+	};
+	/** Why one is not to be changed; undefined where it is. */
+	const locked = ({ of }: BesideRow): string | undefined => {
+		if (book?.problem) return book.problem;
+		const layers =
+			of.kind === "thing"
+				? [of.thing.layer]
+				: of.kind === "layer"
+					? [of.layer]
+					: of.kind === "page"
+						? of.page.layers
+						: [];
+		const [one] = layers.filter((layer) => layer.locked);
+		return one && `${one.name} is locked`;
+	};
+
+	// What was picked is gone, or came back with Undo by another way.
+	const picked = rows.find(({ id }) => id === beside) ?? null;
+	const now = useRef({ picked, remove, locked, setRenaming, at });
+	now.current = { picked, remove, locked, setRenaming, at };
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent) => {
+			const { picked, remove, locked, setRenaming, at } = now.current;
+			if (!picked || !at.hasKeys() || isTextEntry(e.target) || locked(picked)) return;
+			const dialog = document.querySelector('[role$="dialog"]') !== null;
+			if (deleteKey(e, { keys: true, picked: true, typing: false, dialog }, isMac()))
+				remove(picked);
+			else if (e.key === "F2" && !dialog) setRenaming(picked.id);
+			else return;
+			e.preventDefault();
+		};
+		addEventListener("keydown", onKey);
+		return () => removeEventListener("keydown", onKey);
+	}, []);
+
+	const menuRow = menu && rows.find(({ id }) => id === menu.id);
+	const busy = tiling !== null || profiling !== null || shaping !== null;
+	const entries = (row: BesideRow): MenuSection[] => {
+		const { of } = row;
+		const why = locked(row);
+		const off = why ? { disabled: true, title: why } : {};
+		const isInstance = of.kind === "shape";
+		const thing = isInstance ? null : goesTo(sketch, of);
+		return [
+			{
+				entries: [
+					isInstance
+						? { label: "Focus", title: "Bring it near", run: () => go(row) }
+						: {
+								...GO_TO_SKETCH,
+								icon: "sketch",
+								run: () => go(row),
+								...(!thing || busy
+									? {
+											disabled: true,
+											title: busy
+												? "Not while something else is under way"
+												: "Nothing is drawn there",
+										}
+									: {}),
+							},
+					{
+						label: row.hidden ? "Show" : "Hide",
+						icon: row.hidden ? "eye" : "eyeOff",
+						...(isInstance ? { title: "In this view alone. The place stays as it is" } : {}),
+						run: () => hide(row),
+						...(isInstance ? {} : off),
+					},
+				],
+			},
+			{
+				entries: [
+					{
+						label: "Rename",
+						icon: "rename",
+						run: () => {
+							if (of.kind === "shape")
+								requestTreeAction({ action: "rename", stamp: at.stamp, indexes: [of.index] });
+							else setRenaming(row.id);
+						},
+						...off,
+					},
+				],
+			},
+			{
+				entries: [{ label: "Delete", danger: true, run: () => remove(row), ...off }],
+			},
+		];
+	};
+
+	return (
+		<>
+			{rows.map((row) => {
+				const { id, name, of, open, hidden, unseen } = row;
+				const isRoot = of.kind === "root";
+				const isPicked = of.kind === "shape" ? chosen.has(of.index) : beside === id;
+				const plain = isRoot || of.kind === "more";
+				const openMenu = (to: MenuAnchor) => {
+					if (!isPicked) pick(row);
+					setMenu({ at: to, id });
+				};
+				return (
+					<div
+						key={id}
+						role="treeitem"
+						aria-level={row.depth + 1}
+						aria-selected={isPicked}
+						aria-expanded={open ?? undefined}
+						className={cx(
+							"tree-row place-row beside-row",
+							isRoot && "beside-root",
+							isPicked && "selected",
+							(hidden || unseen) && "beside-unseen",
+						)}
+						style={depthStyle(row.depth)}
+						title={
+							plain
+								? undefined
+								: `${name}. ${of.kind === "shape" ? "Double-click to bring it near" : "Double-click to go to where it was drawn"}.`
+						}
+						onClick={() => pick(row)}
+						onDoubleClick={() => !plain && !busy && go(row)}
+						onContextMenu={(e) => {
+							e.preventDefault();
+							if (!plain) openMenu({ x: e.clientX, y: e.clientY });
+						}}
+					>
+						<span
+							className="place-twist"
+							onClick={(e) => {
+								if (open === null || isRoot) return;
+								e.stopPropagation();
+								fold(id);
+							}}
+							onDoubleClick={(e) => e.stopPropagation()}
+						>
+							{open !== null && (
+								<Icon name="chevron" size={14} className="twist" rotate={open ? 0 : -90} />
+							)}
+						</span>
+						{of.kind !== "more" && <Icon name={row.icon} size={15} className="kind beside-kind" />}
+						{renaming === id ? (
+							<RenameField name={name} onDone={(typed) => rename(row, typed)} />
+						) : (
+							<span className="label">{name}</span>
+						)}
+						{of.kind === "thing" && <RowPicture thing={of.thing} />}
+						{(of.kind !== "thing" || of.thing.kind === "dot") && (
+							<span className="place-class" title={row.detail || undefined}>
+								{row.detail}
+							</span>
+						)}
+						{isPicked && (
+							<RowButton
+								name="more"
+								label={`More for ${name}`}
+								onClick={(e) => openMenu({ element: e.currentTarget, align: "end" })}
+							/>
+						)}
+						{hidden !== null && (
+							<RowButton
+								name={hidden ? "eyeOff" : "eye"}
+								label={`${hidden ? "Show" : "Hide"} ${name}`}
+								disabled={of.kind !== "shape" ? locked(row) : undefined}
+								className="beside-eye"
+								onClick={() => hide(row)}
+							/>
+						)}
+					</div>
+				);
+			})}
+			{menu && menuRow && (
+				<Menu
+					at={menu.at}
+					label={menuRow.name}
+					onClose={() => setMenu(null)}
+					sections={entries(menuRow)}
+				/>
+			)}
+		</>
+	);
+}
+
+function RowButton({
+	name,
+	label,
+	disabled,
+	className,
+	onClick,
+}: {
+	name: "more" | "eye" | "eyeOff";
+	label: string;
+	/** Why it is not to be pressed. */
+	disabled?: string;
+	className?: string;
+	onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+}): ReactNode {
+	return (
+		<button
+			type="button"
+			className={cx("tb icon-only place-more-button", className)}
+			aria-label={label}
+			title={disabled ?? label}
+			disabled={disabled !== undefined}
+			onClick={(e) => {
+				e.stopPropagation();
+				onClick(e);
+			}}
+			onDoubleClick={(e) => e.stopPropagation()}
+		>
+			<Icon name={name} size={14} />
+		</button>
+	);
+}
+
+/** As high as the row lets it be: of a note its first line, which runs off the end; of a drawing all of it. */
+function RowPicture({ thing }: { thing: SketchThing }) {
+	if (thing.kind === "dot") return null;
+	const isNote = thing.kind === "note";
+	const whole = pictureOf(thing.lines, thing.page.paper !== null);
+	const { wide, lines } = isNote ? firstLine(whole) : whole;
+	const at = (v: number) => (v * 100).toFixed(1);
+	return (
+		<span className={cx("beside-picture", isNote && "beside-picture--note")} aria-hidden="true">
+			<svg viewBox={`-4 -4 ${(wide * 100 + 8).toFixed(1)} 108`}>
+				<path
+					d={lines.map((one) => `M${one.map(([x, y]) => `${at(x)} ${at(y)}`).join("L")}`).join("")}
+				/>
+			</svg>
+		</span>
+	);
+}

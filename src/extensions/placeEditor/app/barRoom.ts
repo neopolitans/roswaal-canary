@@ -354,8 +354,9 @@ export function useBarRoom(dock: RefObject<HTMLElement | null>, fits: boolean): 
 	useLayoutEffect(() => {
 		const el = dock.current;
 		const view = el?.offsetParent;
-		const workspace = el?.closest<HTMLElement>(".workspace");
-		if (!el || !(view instanceof HTMLElement) || !workspace) return;
+		if (!el || !(view instanceof HTMLElement)) return;
+		// A second view is all there is of its window: no panels stand over it but its own.
+		const workspace = el.closest<HTMLElement>(".workspace") ?? view;
 		settle.current = () => {
 			// Hidden, it has no size; and nothing moves under a hand: once that is
 			// let go of, this is asked again.

@@ -293,6 +293,10 @@ export function settingsPage(): DocPage {
 						"How tall each entry is in every menu and list of actions, 20 to 64 pixels. Until set, it fits the window and what you use: at least 44 for a pen or a finger. A finger never has less.",
 					],
 					[
+						"Sketches and Sculptures in DataModel",
+						"On by default: what you drew in Sketch and made in Sculpt is listed under the place, with an eye to hide each. Double-click a note to go to where you drew it.",
+					],
+					[
 						"DataModel row height",
 						"How tall each row is in DataModel, 24 to 48 pixels. Until set, 36 on a touch screen and 24 with a mouse.",
 					],

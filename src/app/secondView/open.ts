@@ -10,6 +10,29 @@ export function secondViewHref(root: string): string {
 	return `${pageHref("editor")}#${key ? `token=${key}&` : ""}${lookHash(root)}`;
 }
 
+/**
+ * The page that lets other devices look, where whoever serves Roswaal has one
+ * and says so in the page; null where not, as on roswaal.app.
+ */
+export function shareAddress(
+	from: Pick<Document, "querySelector"> | undefined = globalThis.document,
+): string | null {
+	const said = from?.querySelector('meta[name="roswaal-share"]')?.getAttribute("content");
+	// Of this site alone.
+	return said && /^\/[^/\\]/.test(said) ? said : null;
+}
+
+/** Opens it for the project `root`, in the one window it has: nobody is let in by that alone. */
+export function openShareView(root: string): void {
+	const address = shareAddress();
+	if (address)
+		window.open(
+			`${address}#project=${encodeURIComponent(root)}`,
+			"roswaal-share",
+			"popup,width=900,height=620",
+		);
+}
+
 /** This tab is a second view from here on: a page of its own, begun anew. */
 export function becomeSecondView(root: string): void {
 	history.replaceState(null, "", secondViewHref(root));

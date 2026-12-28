@@ -10,6 +10,7 @@ export { GizmoSection } from "./GizmoSection.jsx";
 export { NextViewportBar } from "./NextBar.jsx";
 export { type RailApp, SideRails } from "./SideRails.jsx";
 export { SecondView } from "./second/SecondView.jsx";
+export { BesideRows } from "./sketches/BesideRows.jsx";
 export {
 	MeshesPanel,
 	PlaceSummary,

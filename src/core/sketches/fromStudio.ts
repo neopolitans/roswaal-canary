@@ -169,14 +169,23 @@ function movedFrom(at: unknown, now: CFrameValue): Move | null {
 }
 const put = ({ turn, by }: Move, p: V3): Vec => add(times(turn, p), by);
 
+/** The camera moved along; none where that would have it lean, as a camera here cannot. */
+function movedView(view: SketchLine["view"], move: Move): Pick<SketchLine, "view"> {
+	if (!view || times(move.turn, [0, 1, 0])[1] < 1 - 1e-6) return {};
+	const [x, , z] = times(move.turn, [0, 0, 1]);
+	const yaw = view.yaw + (Math.atan2(x, z) * 180) / Math.PI;
+	return { view: { ...view, eye: put(move, view.eye), yaw } };
+}
+
 function movedLine(line: SketchLine, move: Move): SketchLine {
 	const points = new Float64Array(line.points);
 	for (let i = 0; i < points.length; i += POINT)
 		points.set(put(move, points.subarray(i, i + 3) as unknown as V3), i);
-	const { lies } = line;
+	const { lies, view, ...rest } = line;
 	return keptLine({
-		...line,
+		...rest,
 		points,
+		...movedView(view, move),
 		...(lies
 			? { lies: { ...lies, out: times(move.turn, lies.out), eye: put(move, lies.eye) } }
 			: {}),

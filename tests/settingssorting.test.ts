@@ -71,7 +71,7 @@ Place Editor
   Handles: gizmoSize keepPivotEdit
   Colours: gizmoColours gizmoCustom gizmoEdges
  Drawing
-  Sculpt and Sketch: drawingHand
+  Sculpt and Sketch: drawingHand besideRows
  Graphics
   Picture: quality renderScale frameRate antialiasing
   When It Is Slow: dynamicOptimization motionResolution upscale

@@ -14,6 +14,7 @@ let tool: SculptTool = "draw";
 let looping = false;
 let fingers = false;
 let grip = false;
+let menu = false;
 let sticks: Set<number>;
 let beside = false;
 let hands: Hands;
@@ -40,6 +41,10 @@ const host: HandsHost = {
 	},
 	tap: (x, y, more) => log.push(`tap ${x},${y}${more ? " more" : ""}`),
 	fingers: (count) => log.push(`${count} fingers`),
+	menu: (x, y) => {
+		if (menu) log.push(`menu ${x},${y}`);
+		return menu;
+	},
 	hover: (at) => log.push(at ? `hover ${at.x},${at.y}` : "hover off"),
 	penSeen: () => log.push("pen seen"),
 	capture: () => undefined,
@@ -98,6 +103,7 @@ beforeEach(() => {
 	looping = false;
 	fingers = false;
 	grip = false;
+	menu = false;
 	sticks = new Set();
 	hands = new Hands(host, () => now);
 });
@@ -545,5 +551,48 @@ describe("a mouse, a pen and a finger side by side", () => {
 		expect(move(3, "touch", 12, 4)).toBe(true);
 		up(3, "touch", 12, 4);
 		expect(did()).toEqual([]);
+	});
+});
+
+describe("the menu of what is there", () => {
+	it("is what a finger held still asks for, and its line is dropped", () => {
+		menu = true;
+		down(1, "touch", 50, 60);
+		now += 600;
+		up(1, "touch", 51, 60);
+		expect(did()).toEqual(["begin", "menu 51,60", "drop"]);
+	});
+	it("is not for a tap, a line, or a finger on nothing: those are drawn", () => {
+		menu = true;
+		down(1, "touch");
+		now += 200;
+		up(1, "touch");
+		expect(did()).toEqual(["begin", "release pointerup false", "tap 0,0"]);
+		down(1, "touch");
+		move(1, "touch", 30, 0);
+		now += 600;
+		up(1, "touch", 30);
+		expect(did()).toEqual(["begin", "draw 1", "release pointerup true"]);
+		menu = false;
+		down(1, "touch");
+		now += 600;
+		up(1, "touch");
+		expect(did()).toEqual(["begin", "release pointerup false", "tap 0,0"]);
+	});
+	it("is a pen's with its button, let go where it was; held still without, it writes", () => {
+		menu = true;
+		down(1, "pen", 5, 5, { button: 2, buttons: 2 });
+		up(1, "pen", 5, 5);
+		expect(did()).toContain("menu 5,5");
+		down(1, "pen", 5, 5, { button: 2, buttons: 2 });
+		move(1, "pen", 60, 5, { buttons: 2 });
+		up(1, "pen", 60, 5);
+		expect(did().filter((what) => what.startsWith("menu"))).toEqual([]);
+		down(1, "pen", 5, 5);
+		now += 900;
+		up(1, "pen", 5, 5);
+		const last = did();
+		expect(last).toContain("release pointerup false");
+		expect(last.some((what) => what.startsWith("menu"))).toBe(false);
 	});
 });

@@ -15,12 +15,11 @@ export function seeEditor(side: ViewSide, controller: ViewportController): () =>
 	};
 	const put = (eye: Eye | null) => {
 		const same = list.length > 0 && eye !== null;
-		list = eye ? [{ id: "editor", eye }] : [];
+		list = eye ? [{ id: "editor", number: null, eye }] : [];
 		for (const heard of same ? moved : changed) heard();
 	};
 	side.on<Eye | null>("eye", put);
 	const stop = othersOf(controller).watch({
-		name: "Editor",
 		list: () => list,
 		...{ subscribe: hears(changed), onMoved: hears(moved) },
 	});

@@ -328,6 +328,8 @@ export interface PlaceEditorSettings {
 	altClickSteps: boolean;
 	/** Fit all frames the Terrain with the parts. */
 	fitTerrain: boolean;
+	/** What is sketched and sculpted listed under the place in DataModel: see `app/sketches/rows.ts`. */
+	besideRows: boolean;
 	/** Edit Pivot carries on after Select, rather than being turned off by it. */
 	keepPivotEdit: boolean;
 	/** How large the handles are drawn, 0.1 to 10 times: see GIZMO_SIZES. */
@@ -714,6 +716,21 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 				detail: "{{Ctrl+Alt-click (Cmd+Option on a Mac) always adds the part.}}",
 				type: "boolean",
 				default: false,
+				on: "On",
+				off: "Off",
+			},
+		],
+	},
+	{
+		title: "DataModel",
+		settings: [
+			{
+				key: "besideRows",
+				title: "Sketches and Sculptures in DataModel",
+				help: "Lists them under the place.",
+				words: ["explorer", "notes", "drawings", "layers", "shapes", "tree"],
+				type: "boolean",
+				default: true,
 				on: "On",
 				off: "Off",
 			},

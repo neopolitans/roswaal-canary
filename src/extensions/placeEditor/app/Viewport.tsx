@@ -50,7 +50,7 @@ import {
 } from "../../../app/placeActions.js";
 import { CAMERA_KEEP_MS, cameraKeeper } from "../../../app/placeCamera.js";
 import { modelOf, placeKey } from "../../../app/placeFile.js";
-import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
+import { onPlaceSteps, stepHere, stepsHere } from "../../../app/placeHistory.js";
 import { MODEL_FILES, modelsAmong, offerModels } from "../../../app/placeModels.js";
 import { onPlaceServer, placeQueueAsked, placeQueueBusy } from "../../../app/placeQueue.js";
 import { setShapesWaiting } from "../../../app/placeShapes.js";
@@ -120,6 +120,8 @@ import { isLine } from "./shapes/brushHand.js";
 import { shapeGestures } from "./shapes/gestures.js";
 import { hasSculpture } from "./shapes/keeping.js";
 import { sketchGestures } from "./sketches/gestures.js";
+import { GO_TO_SKETCH } from "./sketches/Layers.jsx";
+import { SketchProperties, useBeside } from "./sketches/SketchProperties.jsx";
 import { TileDock } from "./TileDock.jsx";
 import { TouchLayout } from "./TouchLayout.jsx";
 import { ModeLegends, ViewKeyOverlay, ViewTiles } from "./ViewParts.jsx";
@@ -512,6 +514,24 @@ export function Viewport({
 	);
 }
 
+/** What is sketched where the menu was opened: over the rest of it. */
+const sketchedSection = ({ sketched }: ViewMenu, controller: ViewportController) =>
+	sketched
+		? [
+				{
+					label: sketched.name,
+					entries: [
+						{
+							label: GO_TO_SKETCH.label,
+							icon: "sketch" as const,
+							title: GO_TO_SKETCH.title,
+							run: () => controller.goToSketch(sketched.id),
+						},
+					],
+				},
+			]
+		: [];
+
 /**
  * The menu over the view, where a long press was let go or the right-click
  * was: for what is picked, or on empty space for adding to Workspace.
@@ -528,6 +548,17 @@ function ViewContextMenu({
 	// On a phone held sideways, over the rails from the side.
 	const sideways = useMedia(SIDE_SHEET);
 	const sheet = useNextLayout() && sideways ? "side" : undefined;
+	if (menu.kind === "sketched")
+		return (
+			<Menu
+				at={{ x: menu.x, y: menu.y }}
+				label={menu.label}
+				className={cx("vp-context-menu", menu.touch && "vp-context-menu--touch")}
+				sheet={sheet}
+				onClose={() => rest.controller.closeMenu()}
+				sections={sketchedSection(menu, rest.controller)}
+			/>
+		);
 	return menu.kind === "space" ? (
 		<AddMenu menu={menu} sheet={sheet} {...rest} />
 	) : (
@@ -548,7 +579,7 @@ function AddMenu({
 	onTreeWanted,
 	onInsertModel,
 }: {
-	menu: SpaceMenu;
+	menu: SpaceMenu & Pick<ViewMenu, "sketched">;
 	sheet?: MenuSheet;
 	controller: ViewportController;
 	onTreeWanted?: () => void;
@@ -566,6 +597,7 @@ function AddMenu({
 			sheet={sheet}
 			onClose={() => controller.closeMenu()}
 			sections={[
+				...sketchedSection(menu as ViewMenu, controller),
 				{
 					label: menu.label,
 					entries: [
@@ -616,7 +648,7 @@ function PickedMenuView({
 	onTreeWanted,
 	onInsertModel,
 }: {
-	menu: PickedMenu;
+	menu: PickedMenu & Pick<ViewMenu, "sketched">;
 	sheet?: MenuSheet;
 	controller: ViewportController;
 	onTreeWanted?: () => void;
@@ -690,6 +722,7 @@ function PickedMenuView({
 		],
 	}));
 	const sections = [
+		...sketchedSection(menu as ViewMenu, controller),
 		shared[0],
 		{
 			label: add.label,
@@ -1127,7 +1160,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 		addEventListener("pointerdown", away);
 		return () => removeEventListener("pointerdown", away);
 	}, [snapAt]);
-	const [undoCount, redoCount] = useSyncExternalStore(onPlaceSteps, placeSteps).split("|");
+	const [undoCount, redoCount] = useSyncExternalStore(onPlaceSteps, stepsHere).split("|");
 	const canUndo = undoCount !== "0";
 	const canRedo = redoCount !== "0";
 	// Capture, where Settings has it on: a canary test.
@@ -1310,14 +1343,14 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 					label="Undo"
 					title={hint("Undo the last change to the place", PLACE.undo)}
 					disabled={!canUndo}
-					onClick={() => stepPlace("undo")}
+					onClick={() => stepHere("undo")}
 				/>
 				<Tile
 					icon="redo"
 					label="Redo"
 					title={hint("Redo it", PLACE.redo)}
 					disabled={!canRedo}
-					onClick={() => stepPlace("redo")}
+					onClick={() => stepHere("redo")}
 				/>
 				<span className="vp-rule" />
 				<span className="vp-snaps" title={snapTitle}>
@@ -1560,9 +1593,11 @@ export function PlaceSummary({
 	file: string;
 }) {
 	const { summary, terrain, isolated } = useViewport(controller);
+	const beside = useBeside(controller);
 	const model = modelOf(file) !== null;
 	const name = file.split("/").pop() ?? file;
 	const terrainLine = isolated ? null : terrainText(terrain);
+	if (beside) return <SketchProperties controller={controller} {...beside} />;
 	return (
 		<div className="place-properties">
 			<PanelHead sub={name} />

@@ -14,14 +14,18 @@ import {
 	recorded,
 	setHistory,
 	setPlaceStepper,
+	setStepsBeside,
 	setWorked,
+	stepHere,
 	stepPlace,
+	stepsHere,
 	taken,
 } from "../src/app/placeHistory.js";
 import { queueChange, queueStep } from "../src/app/placeQueue.js";
 import { lineOf } from "../src/app/stepOrder.js";
 import { PATH_STYLE, type PathShape, type Vec } from "../src/core/flow/recipe.js";
 import { keptLine, lineCount } from "../src/core/sketches/sketch.js";
+import { thingsOf } from "../src/core/sketches/things.js";
 import { BrushHand } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
 import { Sculpture } from "../src/extensions/placeEditor/app/shapes/sculpture.js";
 import {
@@ -124,7 +128,7 @@ function open() {
 		sculpt: sculpture.shapes.length,
 		build: historyOf(key).undo.length,
 	});
-	return { key, session, work, there };
+	return { key, book, session, work, there };
 }
 
 describe("one line of steps", () => {
@@ -261,5 +265,53 @@ describe("a place that takes its time to answer", () => {
 		await sent;
 		sketch?.step("redo");
 		expect(on.there().sketch).toBe(1);
+	});
+});
+
+describe("what is done from DataModel to a sketch", () => {
+	/** Two notes, a place with nothing done to it, and Build's Undo. */
+	const beside = async () => {
+		const at = open();
+		const { book } = at;
+		await vi.waitFor(() => expect(book.ready).toBe(true));
+		at.work.sketch();
+		at.work.sketch();
+		setStepsBeside({
+			next: (which) => book.nextThere(which),
+			step: (which) => book.stepThere(which),
+		});
+		const lines = () => book.sketch.pages[0].layers[0].lines;
+		return { ...at, lines, ids: () => thingsOf(book.sketch).map(({ id }) => id) };
+	};
+	it("is Undo's in Build, with the place's own, whichever was last; and what was drawn is not", async () => {
+		const { book, key, lines, ids } = await beside();
+		expect(stepsHere()).toBe("0|0");
+		// Both lines lie on nothing, and are one thing by that.
+		const [id] = ids();
+		book.markThing(id, { name: "Gate" }, "Rename Drawing 1");
+		setWorked(key, recorded(historyOf(key), change("Part.Name"), "s"));
+		book.removeThing(id, "Delete Gate");
+		expect([stepsHere(), lines().length]).toEqual(["2|0", 0]);
+		stepHere("undo");
+		expect([stepsHere(), lines().map(({ name }) => name)]).toEqual(["2|1", ["Gate", "Gate"]]);
+		stepHere("undo");
+		expect([stepsHere(), lines()[0].name]).toEqual(["1|2", "Gate"]);
+		stepHere("undo");
+		expect([stepsHere(), lines()[0].name]).toEqual(["0|2", undefined]);
+		// The strokes under it stay: they are Sketch's to undo.
+		stepHere("undo");
+		expect(lines()).toHaveLength(2);
+		stepHere("redo");
+		stepHere("redo");
+		stepHere("redo");
+		expect([stepsHere(), lines().length]).toEqual(["2|0", 0]);
+	});
+	it("leaves nothing to redo once something new is done", async () => {
+		const { book, key, ids } = await beside();
+		book.markThing(ids()[0], { hidden: true }, "Hide Drawing 1");
+		stepHere("undo");
+		expect(stepsHere()).toBe("0|1");
+		setWorked(key, recorded(historyOf(key), change("Part.Name"), "s"));
+		expect(stepsHere()).toBe("1|0");
 	});
 });

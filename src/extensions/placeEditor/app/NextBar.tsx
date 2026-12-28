@@ -33,7 +33,8 @@ import { knownAs } from "../../../app/motion.js";
 import { Moves, useComes } from "../../../app/motionHooks.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
 import { requestTreeAction } from "../../../app/placeActions.js";
-import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
+import { onPlaceSteps, stepHere, stepsHere } from "../../../app/placeHistory.js";
+import { useRowScreen } from "../../../app/rowNow.js";
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { touchScreen } from "../touch.js";
 import { type Corner, over, SnapChip, useAway } from "./BarChips.jsx";
@@ -81,7 +82,7 @@ export interface ViewTilesProps {
 export function useViewTiles({ controller, onTreeWanted, onEditingWanted }: ViewTilesProps) {
 	const state = useViewport(controller);
 	const cards = useWorkspaceControls();
-	const [undoCount, redoCount] = useSyncExternalStore(onPlaceSteps, placeSteps).split("|");
+	const [undoCount, redoCount] = useSyncExternalStore(onPlaceSteps, stepsHere).split("|");
 
 	const view: ActionView = {
 		tool: state.tool,
@@ -104,7 +105,7 @@ export function useViewTiles({ controller, onTreeWanted, onEditingWanted }: View
 		switch (id) {
 			case "undo":
 			case "redo":
-				return stepPlace(id);
+				return stepHere(id);
 			case "insert":
 				if (requestInsert(controller.picked()) === "waiting") onTreeWanted?.();
 				return;
@@ -294,6 +295,8 @@ export function NextViewportBar({
 			)
 		: null;
 	const bare = coarse;
+	// In Build a mouse moves and zooms the view by itself; a pen, which has no wheel, by the buttons.
+	const { hand } = useRowScreen();
 	const ball = (
 		<ViewBall
 			controller={controller}
@@ -301,6 +304,7 @@ export function NextViewportBar({
 			render={state.render}
 			finger={coarse}
 			bare={bare}
+			steers={hand !== "mouse"}
 		/>
 	);
 

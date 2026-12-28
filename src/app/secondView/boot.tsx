@@ -15,8 +15,21 @@ import { installFavicon } from "../logo.jsx";
 import { installPageZoomGuard } from "../pageZoom.js";
 import { readPreferences } from "../preferences.js";
 import { applyChrome, applyTheme, findTheme } from "../theme.js";
-import { keepsToItself, readsOnly } from "./reads.js";
+import { windowName } from "./messages.js";
+import { keepsToItself, OWN_KEY, readsOnly } from "./reads.js";
 import { ViewSide } from "./viewSide.js";
+
+/** This tab's name as a camera, the same when it is loaded again. */
+function cameraHere(): string {
+	const made = windowName();
+	try {
+		const kept = sessionStorage.getItem(OWN_KEY);
+		if (!kept) sessionStorage.setItem(OWN_KEY, made);
+		return kept ?? made;
+	} catch {
+		return made;
+	}
+}
 
 export async function bootSecondView(
 	root: string,
@@ -35,7 +48,7 @@ export async function bootSecondView(
 	applyTheme(findTheme(preferences.theme));
 	applyChrome(preferences);
 
-	const side = new ViewSide(root);
+	const side = new ViewSide(root, undefined, undefined, cameraHere());
 	const own = reach?.(side);
 	throughTransport((now) => readsOnly(own ?? now, side.id));
 	const { SecondView } = await PLACE_EDITOR.load();

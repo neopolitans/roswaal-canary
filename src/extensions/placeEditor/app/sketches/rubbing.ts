@@ -129,7 +129,7 @@ export class LineRub {
 		let next: SketchLine[] | null = null;
 		for (let i = 0; i < lines.length; i++) {
 			const line = lines[i];
-			if (this.lit.has(line) || !this.touches(line, places, r, round)) {
+			if (line.hidden || this.lit.has(line) || !this.touches(line, places, r, round)) {
 				next?.push(line);
 				continue;
 			}

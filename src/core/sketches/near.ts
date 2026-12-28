@@ -16,8 +16,9 @@ import {
 	type Sketch,
 	type SketchLayer,
 	type SketchLine,
+	shownLines,
 } from "./sketch.js";
-import { thingsIn } from "./toStudio.js";
+import { kindOf, wholeThings } from "./things.js";
 import type { V3 } from "./ways.js";
 
 export interface Box {
@@ -30,34 +31,25 @@ const SHARE = 0.1;
 const LEAST = 2;
 /** What lies on a face of the box is a hair off it. */
 const TOUCHES = 0.1;
-/** A thing no larger than this many times as wide as its line is a dot: most are a press by accident. */
-const DOT = 1.5;
 
 /** How far `p` is from `box`, 0 in it. */
 const away = (p: V3, { centre, size }: Box): number =>
 	Math.hypot(...[0, 1, 2].map((k) => Math.max(0, Math.abs(p[k] - centre[k]) - size[k] / 2)));
 
-/** The places of `lines` in the world, and half of the widest. */
+/** The places of `lines` in the world, and the middle of them. */
 function placesOf(lines: readonly SketchLine[], paper: Paper | null) {
 	const places: V3[] = [];
-	let wide = 0;
 	for (const line of lines) {
 		const joints = lineJoints(line);
 		for (let i = 0; i < joints.length; i += JOINT) {
 			const p = [joints[i], joints[i + 1], joints[i + 2]];
 			places.push(paper ? onPaper(paper, p[0], p[1]) : p);
-			wide = Math.max(wide, joints[i + 3] * 2);
 		}
 	}
 	const ends = [Math.min, Math.max].map((of) =>
 		[0, 1, 2].map((k) => places.reduce((v, p) => of(v, p[k]), places[0]?.[k] ?? 0)),
 	);
-	return {
-		places,
-		middle: ends[0].map((v, k) => (v + ends[1][k]) / 2),
-		long: Math.hypot(...ends[0].map((v, k) => ends[1][k] - v)),
-		wide,
-	};
+	return { places, middle: ends[0].map((v, k) => (v + ends[1][k]) / 2) };
 }
 
 /** What there is of a sketch by something: its notes, its drawings, and dots, which are neither. */
@@ -88,17 +80,17 @@ export function sketchNear(
 		});
 		return at;
 	};
-	const tell = (lines: readonly SketchLine[], paper: Paper | null) => {
-		const { long, wide } = placesOf(lines, paper);
-		if (long <= wide * DOT) count.dots++;
-		else if (lines[0].note) count.notes++;
-		else count.drawings++;
+	const tell = (lines: readonly SketchLine[]) => {
+		count[`${kindOf(lines)}s`]++;
 	};
 	const own = boxes.map((): Sketch["pages"][number][] => []);
 	for (const page of sketch.pages) {
 		if (page.hidden) continue;
 		const { paper } = page;
-		const shown = page.layers.filter(({ hidden, lines }) => !hidden && lines.length > 0);
+		const shown = page.layers.flatMap((layer) => {
+			const lines = layer.hidden ? [] : shownLines(layer.lines);
+			return lines.length > 0 ? [{ ...layer, lines }] : [];
+		});
 		if (paper) {
 			// A paper is one thing, with all that is on it.
 			const at =
@@ -110,17 +102,17 @@ export function sketchNear(
 					: -1;
 			if (at < 0) continue;
 			own[at].push({ ...page, layers: shown });
-			for (const { lines } of shown) for (const thing of thingsIn(lines)) tell(thing, paper);
+			for (const { lines } of shown) for (const thing of wholeThings(lines)) tell(thing);
 			continue;
 		}
 		const parts = boxes.map((): SketchLayer[] => []);
 		for (const layer of shown) {
 			const lines = boxes.map((): SketchLine[] => []);
-			for (const thing of thingsIn(layer.lines)) {
+			for (const thing of wholeThings(layer.lines)) {
 				const at = whose(thing, null);
 				if (at < 0) continue;
 				lines[at].push(...thing);
-				tell(thing, null);
+				tell(thing);
 			}
 			lines.forEach((some, i) => {
 				if (some.length > 0) parts[i].push({ ...layer, lines: some });

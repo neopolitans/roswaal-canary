@@ -4,6 +4,7 @@ import { type ReactNode, useRef } from "react";
 import { cx } from "../../../../app/cx.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { usePops } from "../../../../app/motionHooks.jsx";
+import { sayAtHand } from "../shapes/AtHand.jsx";
 import { askHand, HOLDS } from "../shapes/handAsks.js";
 
 export interface Tool {
@@ -26,6 +27,8 @@ export interface Tool {
 	/** Held down, it is for the ring of tools. */
 	holds?: boolean;
 	disabled?: boolean;
+	/** Why a press does nothing just now, in a few words: it looks so, and says this at the hand. */
+	why?: string | null;
 	/** `from`: the button that was pressed, for what opens beside it; none for a part of the ring. */
 	run: (from?: HTMLElement) => void;
 }
@@ -54,7 +57,7 @@ export function ToolTile({
 	/** What a pointer does to it besides a press. */
 	grip?: Grip;
 }) {
-	const { icon, face, label, title, keys, on, more, done, holds, disabled, run } = tool;
+	const { icon, face, label, title, keys, on, more, done, holds, disabled, why, run } = tool;
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 	const held = useRef(false);
 	const self = useRef<HTMLButtonElement>(null);
@@ -80,15 +83,26 @@ export function ToolTile({
 				onPointerLeave: over,
 			})}
 			{...grip}
-			className={cx("vp-side-tile", on && "on", done && "vp-side-done", className)}
+			className={cx(
+				"vp-side-tile",
+				on && "on",
+				done && "vp-side-done",
+				why && "vp-side-off",
+				className,
+			)}
 			data-name={label}
-			title={keys ? `${title} (${keys})` : title}
+			title={why ?? (keys ? `${title} (${keys})` : title)}
+			aria-disabled={why ? true : undefined}
 			aria-label={label}
 			aria-pressed={more ? undefined : on}
 			aria-haspopup={more ? "menu" : undefined}
 			aria-keyshortcuts={keys}
 			disabled={disabled}
-			onClick={(e) => !held.current && run(e.currentTarget)}
+			onClick={(e) => {
+				if (held.current) return;
+				if (why) sayAtHand({ words: why, ms: 1800 });
+				else run(e.currentTarget);
+			}}
 		>
 			{(glyph && icon ? null : face) ?? (icon && <Icon name={icon} size={22} />)}
 		</button>

@@ -3,6 +3,7 @@
  * they are told. With nobody looking it sends nothing and makes nothing.
  */
 
+import { CameraNumbers } from "./cameraColours.js";
 import {
 	type Eye,
 	type FromEditor,
@@ -17,6 +18,10 @@ import {
 /** A second view that looks here. */
 export interface Viewer {
 	id: string;
+	/** What its number is kept by. */
+	as: string;
+	/** Which camera it is: `cameraColours.ts`. */
+	number: number;
 	/** Its camera, once it has said. */
 	eye: Eye | null;
 	heard: number;
@@ -31,6 +36,14 @@ export type Wire = Pick<BroadcastChannel, "postMessage" | "close"> & {
 export const openWire = (name = SECOND_VIEW_CHANNEL): Wire | null =>
 	typeof BroadcastChannel === "function" ? (new BroadcastChannel(name) as Wire) : null;
 
+/** Whether an act was done, and why not. */
+export interface Did {
+	ok: boolean;
+	why?: string;
+}
+/** Does what a second view's hand did; null for one that needs no answer. */
+export type Actor = (viewer: Viewer, act: unknown) => Did | null;
+
 /** What one topic is, whole, as it is now; undefined where there is nothing to tell. */
 type Whole = () => unknown;
 
@@ -42,6 +55,7 @@ export class EditorSide {
 	private readonly coming = new Set<string>();
 	private readonly topics = new Map<Topic, Whole>();
 	private readonly told = new Map<Topic, number>();
+	private readonly numbers = new CameraNumbers();
 	private readonly listeners = new Set<() => void>();
 	private list: readonly Viewer[] = [];
 	private root: string | null = null;
@@ -63,8 +77,8 @@ export class EditorSide {
 		this.root = root;
 		// Its views come along to another project; with none they are left as they are.
 		if (root === null) return;
-		for (const { id } of this.viewers.values()) {
-			this.send({ t: "here", editor: this.id, view: id, root });
+		for (const { id, number } of this.viewers.values()) {
+			this.send({ t: "here", editor: this.id, view: id, root, number });
 			this.tellAll(id);
 		}
 	}
@@ -121,11 +135,12 @@ export class EditorSide {
 
 	private hear(message: SecondViewMessage): void {
 		if (message?.t === "look") return void this.lookedAt(message);
+		if (message?.t === "act") return this.acted(message);
 		if (message?.t !== "away" && message?.t !== "again" && message?.t !== "seen") return;
 		const viewer = this.viewers.get(message.view);
 		if (!viewer) return;
 		if (message.t === "away") {
-			this.viewers.delete(viewer.id);
+			this.gone(viewer.id);
 			return this.changed();
 		}
 		if (message.editor !== this.id) return;
@@ -136,15 +151,37 @@ export class EditorSide {
 		for (const heard of this.moved) heard();
 	}
 
+	private actor: Actor | null = null;
+	/** Does what second views' hands do, until the function answered; with none, their acts wait there. */
+	onAct(actor: Actor): () => void {
+		this.actor = actor;
+		return () => {
+			if (this.actor === actor) this.actor = null;
+		};
+	}
+	private acted({ view, editor, n, act }: Extract<FromView, { t: "act" }>): void {
+		const viewer = this.viewers.get(view);
+		if (!viewer || editor !== this.id || !this.actor) return;
+		viewer.heard = this.now();
+		let did: Did | null;
+		try {
+			did = this.actor(viewer, act);
+		} catch {
+			did = { ok: false, why: "The editor could not do that." };
+		}
+		if (did && Number.isSafeInteger(n)) this.send({ t: "done", editor: this.id, view, n, ...did });
+	}
+
 	private async lookedAt({
 		view,
 		root,
 		editor,
 		eye,
+		as = view,
 	}: Extract<FromView, { t: "look" }>): Promise<void> {
 		// Another's by now, as this one was closed, or slept.
 		if (editor !== null && editor !== this.id) {
-			if (this.viewers.delete(view)) this.changed();
+			if (this.gone(view)) this.changed();
 			return;
 		}
 		if (this.shut || this.root === null || (editor === null && root !== this.root)) return;
@@ -161,10 +198,27 @@ export class EditorSide {
 				this.coming.delete(view);
 			}
 			if (this.shut || this.root === null) return;
-			this.viewers.set(view, { id: view, eye, heard: this.now() });
+			// A tab that was copied says it is the one it was copied from, which is here too.
+			const taken = [...this.viewers.values()].some((one) => one.as === as);
+			const own = taken ? view : as;
+			this.viewers.set(view, {
+				id: view,
+				...{ as: own, number: this.numbers.of(own, this.now()) },
+				...{ eye, heard: this.now() },
+			});
 			this.timer ??= setInterval(() => this.sweep(), GONE_AFTER / 3);
 		} else known.heard = this.now();
-		this.send({ t: "here", editor: this.id, view, root: this.root });
+		const { number } = this.viewers.get(view) as Viewer;
+		const told =
+			known && Object.fromEntries([...this.topics.keys()].map((t) => [t, this.told.get(t) ?? 0]));
+		this.send({
+			t: "here",
+			editor: this.id,
+			view,
+			root: this.root,
+			number,
+			...(told ? { told } : {}),
+		});
 		if (known) return;
 		this.tellAll(view);
 		this.changed();
@@ -184,13 +238,18 @@ export class EditorSide {
 	private sweep(): void {
 		const since = this.now() - GONE_AFTER;
 		let gone = false;
-		for (const [id, { heard }] of this.viewers)
-			if (heard < since) gone = this.viewers.delete(id) || gone;
+		for (const [id, { heard }] of this.viewers) if (heard < since) gone = this.gone(id) || gone;
 		if (gone) this.changed();
 	}
 
+	private gone(view: string): boolean {
+		const viewer = this.viewers.get(view);
+		if (viewer) this.numbers.left(viewer.as, this.now());
+		return this.viewers.delete(view);
+	}
+
 	private changed(): void {
-		this.list = [...this.viewers.values()];
+		this.list = [...this.viewers.values()].sort((a, b) => a.number - b.number);
 		if (!this.looked && this.timer) {
 			clearInterval(this.timer);
 			this.timer = null;

@@ -92,7 +92,7 @@ function set() {
 	};
 	let list: Other[] = [];
 	const source: OtherSource = {
-		...{ name: "Second View", list: () => list },
+		list: () => list,
 		...{ subscribe: hears(heard.changed), onMoved: hears(heard.moved) },
 	};
 	const orbs: { drawn: unknown; presses: boolean; go: () => void }[] = [];
@@ -120,11 +120,11 @@ describe("another window's camera, gone to and followed", () => {
 
 	it("is there while the window is, hidden when asked, and never in a picture", () => {
 		const { others, orbs, tell, frame, mode, put, now, stop } = set();
-		expect(others.getState().name).toBeNull();
-		tell([{ id: "a", eye: null }], "changed");
-		expect(others.getState().name).toBeNull();
-		tell([{ id: "a", eye: at(1) }], "moved");
-		expect(others.getState().name).toBe("Second View");
+		expect(others.getState().chosen).toBeNull();
+		tell([{ id: "a", number: 1, eye: null }], "changed");
+		expect(others.getState().chosen).toBeNull();
+		tell([{ id: "a", number: 1, eye: at(1) }], "moved");
+		expect(others.getState().chosen).toEqual({ id: "a", number: 1 });
 		expect(orbs[0].drawn).not.toBeNull();
 		expect(orbs[0].presses).toBe(true);
 		others.show(false);
@@ -139,33 +139,57 @@ describe("another window's camera, gone to and followed", () => {
 		expect(orbs[0].drawn).not.toBeNull();
 		expect(orbs[0].presses).toBe(false);
 		tell([], "changed");
-		expect([orbs[0].drawn, others.getState().name]).toEqual([null, null]);
+		expect([orbs[0].drawn, others.getState().chosen]).toEqual([null, null]);
 		stop();
+	});
+
+	it("is one of several, by its number: chosen, gone to by its orb, and the next one where it leaves", () => {
+		const { view, others, orbs, tell, now } = set();
+		const three = [1, 2, 3].map((n) => ({ id: `v${n}`, number: n, eye: at(n) }));
+		tell(three, "changed");
+		expect(others.getState().cameras.map(({ number }) => number)).toEqual([1, 2, 3]);
+		expect(others.getState().chosen?.number).toBe(1);
+		others.choose("v3");
+		expect(view.flyToPose).not.toHaveBeenCalled();
+		others.go();
+		expect(now().position[0]).toBe(3);
+		orbs[1].go();
+		expect([now().position[0], others.getState().chosen?.number]).toEqual([2, 2]);
+
+		// Followed, and another chosen: that one is followed.
+		others.follow();
+		others.choose("v3");
+		vi.advanceTimersByTime(400);
+		expect(others.getState()).toMatchObject({ following: true, chosen: { number: 3 } });
+		tell([three[0], three[1], { ...three[2], eye: at(9) }], "moved");
+		expect(now().position[0]).toBe(9);
+		tell(three.slice(0, 2), "changed");
+		expect(others.getState()).toMatchObject({ following: false, chosen: { number: 1 } });
 	});
 
 	it("is gone to once, and followed until the view is moved by hand", () => {
 		const { view, others, orbs, tell, put, now } = set();
-		tell([{ id: "a", eye: at(1) }], "changed");
+		tell([{ id: "a", number: 1, eye: at(1) }], "changed");
 		orbs[0].go();
 		expect(view.flyToPose).toHaveBeenCalledTimes(1);
-		tell([{ id: "a", eye: at(2) }], "moved");
+		tell([{ id: "a", number: 1, eye: at(2) }], "moved");
 		expect(now().position[0]).toBe(1);
 
 		others.follow();
 		expect(others.getState().following).toBe(true);
 		// On its way there: it is not put anywhere meanwhile.
-		tell([{ id: "a", eye: at(3) }], "moved");
+		tell([{ id: "a", number: 1, eye: at(3) }], "moved");
 		expect(view.goToPose).not.toHaveBeenCalled();
 		vi.advanceTimersByTime(400);
 		expect(now().position[0]).toBe(3);
 		expect(orbs[0].drawn).toBeNull();
-		for (let x = 4; x < 9; x++) tell([{ id: "a", eye: at(x) }], "moved");
+		for (let x = 4; x < 9; x++) tell([{ id: "a", number: 1, eye: at(x) }], "moved");
 		expect(now().position[0]).toBe(8);
 		expect(others.getState().following).toBe(true);
 
 		put({ ...now(), rotation: [5, 10] });
 		expect(others.getState().following).toBe(false);
-		tell([{ id: "a", eye: at(20) }], "moved");
+		tell([{ id: "a", number: 1, eye: at(20) }], "moved");
 		expect(now().position[0]).toBe(8);
 
 		// The window closed under it.

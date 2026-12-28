@@ -5,11 +5,29 @@
  * Nothing is sent twice, and nothing is written from here.
  */
 
+import type { DialogRequest } from "../../../../app/Dialog.jsx";
+import type { InsertAim } from "../../../../app/insertObject.js";
 import type { Direction } from "../../../../app/placeHistory.js";
-import type { ViewSide } from "../../../../app/secondView/viewSide.js";
+import type { PlaceRead } from "../../../../app/placeRead.js";
+import type { Answer, ViewSide } from "../../../../app/secondView/viewSide.js";
 import { sayAtHand } from "../shapes/AtHand.jsx";
 import type { ViewportController } from "../viewport/controller.js";
-import type { BuildAct, BuildTold, Work } from "./builtThere.js";
+import type { BuildAct, BuildTold, TreeWork, Work } from "./builtThere.js";
+
+type Hand = Pick<
+	ViewportController,
+	| "setMover"
+	| "setScaler"
+	| "setEditor"
+	| "pickedIn"
+	| "pickAllAt"
+	| "stampNow"
+	| "copyAbove"
+	| "aimAhead"
+>;
+/** How often it is looked whether the place is drawn as the last act left it, and for how long, in milliseconds. */
+const LOOKS = 30;
+const DRAWN_WITHIN = 3000;
 
 /** How long what was not taken is said, in milliseconds: a sentence is read in that; and what was. */
 const SAID_FOR = 5000;
@@ -23,6 +41,9 @@ export class BuiltHere {
 	private readonly listeners = new Set<() => void>();
 	/** Called once nothing waits any more: the place is read as it is now. */
 	settled: (() => void) | null = null;
+	/** Asks here what is to be asked before something is done; without it the answer is no. */
+	ask: ((request: DialogRequest) => Promise<boolean>) | null = null;
+	private hand: Hand | null = null;
 
 	constructor(
 		private readonly side: Pick<ViewSide, "ask" | "on">,
@@ -31,7 +52,8 @@ export class BuiltHere {
 	) {}
 
 	/** Takes up what the controller's hand does. */
-	start(controller: Pick<ViewportController, "setMover" | "setScaler" | "setEditor">): () => void {
+	start(controller: Hand): () => void {
+		this.hand = controller;
 		this.side.on<BuildTold>("build", (told) => {
 			this.state = told;
 			for (const heard of this.listeners) heard();
@@ -48,6 +70,7 @@ export class BuiltHere {
 			return null;
 		});
 		return () => {
+			this.hand = null;
 			controller.setMover(null);
 			controller.setScaler(null);
 			controller.setEditor(null);
@@ -72,17 +95,76 @@ export class BuiltHere {
 			this.say(`${which === "undo" ? "Undone" : "Redone"}: ${label}`, DONE_FOR);
 	}
 
+	// -- what numbers the place anew: one after another, each by what is drawn then -----------------
+
+	private line: Promise<void> = Promise.resolve();
+	private tree(make: (hand: Hand) => TreeWork | null): Promise<void> {
+		this.line = this.line.then(async () => {
+			const { hand } = this;
+			let work = hand && make(hand);
+			if (!hand || !work) return;
+			let did = await this.act(work);
+			if (did.asks) {
+				if (work.do !== "delete" || !(await this.ask?.(did.asks))) return;
+				work = { ...work, agreed: true };
+				did = await this.act(work);
+			}
+			if (!did.ok || !did.stamp) return;
+			// What it made is picked, as one's own hand made it.
+			if (did.made?.length) hand.pickAllAt(did.stamp, did.made);
+			const was = work.stamp;
+			for (let ms = 0; ms < DRAWN_WITHIN && hand.stampNow() === was; ms += LOOKS)
+				await new Promise((again) => setTimeout(again, LOOKS));
+		});
+		return this.line;
+	}
+	remove(): Promise<void> {
+		return this.tree((hand) => {
+			const picked = hand.pickedIn();
+			return picked && { do: "delete", ...picked, agreed: false };
+		});
+	}
+	/** Above where they are, or with `inPlace` just there. */
+	duplicate(inPlace = false): Promise<void> {
+		return this.tree((hand) => {
+			const picked = hand.pickedIn();
+			return picked && { do: "duplicate", ...picked, step: inPlace ? null : hand.copyAbove().step };
+		});
+	}
+	/**
+	 * A `className` in what `under` says, or in Workspace: before the camera,
+	 * or on what `aim`, the ray of a press, meets.
+	 */
+	insert(className: string, under: PlaceRead | null, aim?: InsertAim): Promise<void> {
+		return this.tree((hand) => {
+			const stamp = under?.stamp ?? hand.stampNow();
+			const { eye, dir } = aim ?? hand.aimAhead();
+			return stamp === null
+				? null
+				: {
+						...{ do: "insert", stamp, className, parent: under?.index ?? null },
+						...{ eye: [...eye], dir: [...dir], step: hand.copyAbove().step, far: !!aim },
+					};
+		});
+	}
+
 	/** The place's version after it, or null where it was not done. */
 	private async send(work: Work): Promise<string | null> {
+		const answer = await this.act(work);
+		return answer.ok ? (answer.stamp ?? "") : null;
+	}
+	private async act(work: Work): Promise<Answer> {
 		const seq = ++this.seq;
 		const act: BuildAct = { kind: "build", seq, heard: this.heard, work };
 		this.waiting++;
 		const answer = await this.side.ask(act);
 		this.heard = Math.max(this.heard, seq);
 		this.waiting--;
-		if (!answer.ok) this.say(answer.why ?? "It was not done.", SAID_FOR);
+		if (!answer.ok && !answer.asks) this.say(answer.why ?? "It was not done.", SAID_FOR);
+		// Some of it was, and the rest not.
+		else if (answer.why) this.say(answer.why, SAID_FOR);
 		// After whoever asked has taken the answer.
 		if (this.waiting === 0) queueMicrotask(() => this.waiting === 0 && this.settled?.());
-		return answer.ok ? (answer.stamp ?? "") : null;
+		return answer;
 	}
 }

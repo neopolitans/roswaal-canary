@@ -9,6 +9,7 @@
  * rest is refused, in words, and never guessed at.
  */
 
+import { treeWork } from "../../../../app/placeElsewhere.js";
 import { placeKeyAt } from "../../../../app/placeFile.js";
 import { type Direction, placeNext, stepPlace } from "../../../../app/placeHistory.js";
 import {
@@ -30,7 +31,20 @@ export type Work =
 			"stamp" | "label" | "items" | "picked" | "about" | "factor"
 	  >)
 	| { do: "handle"; stamp: string; label: string; index: number; how: HandleHow }
+	/** `agreed`: what was asked first has been, there, and the answer was yes. */
+	| { do: "delete"; stamp: string; items: number[]; agreed: boolean }
+	/** `step`: what a copy above keeps to; null puts it where the original is. */
+	| { do: "duplicate"; stamp: string; items: number[]; step: number | null }
+	| ({ do: "insert"; stamp: string; className: string; parent: number | null } & InsertFrom)
 	| { do: "step"; which: Direction };
+/** Where the other window's camera is, for what is put before it; or with `far`, the ray of a press on what it meets. */
+export interface InsertFrom {
+	eye: number[];
+	dir: number[];
+	/** Its Move Snap, or 0. */
+	step: number;
+	far: boolean;
+}
 export interface BuildAct {
 	kind: "build";
 	/** Which of the window's acts it is, from 1; and the last it has had an answer to. */
@@ -56,6 +70,8 @@ export interface BuiltIn {
 	/** These instances and all in them; the name of one. */
 	rowsIn(items: readonly number[]): ReadonlySet<number>;
 	nameOf(index: number): string;
+	/** Where a thing of `size` goes, as Insert has it. */
+	spotFrom(size: readonly number[], from: InsertFrom): Promise<number[] | null>;
 	carryOut(
 		work:
 			| { do: "move"; asked: PlaceMove }
@@ -114,7 +130,25 @@ export function readWork(from: unknown): Work | null {
 			? { do: "step", which: said.which }
 			: null;
 	const { stamp, label, items, picked } = said;
-	if (!isText(stamp, 400) || !isText(label, 400)) return null;
+	if (!isText(stamp, 400)) return null;
+	const { step } = said;
+	if (said.do === "delete")
+		return isRows(items)
+			? { do: "delete", stamp, items: [...items], agreed: said.agreed === true }
+			: null;
+	if (said.do === "duplicate")
+		return isRows(items) && (step === null || (isNumber(step, 1e6) && step >= 0))
+			? { do: "duplicate", stamp, items: [...items], step }
+			: null;
+	if (said.do === "insert") {
+		const { className, parent, eye, dir, far } = said;
+		const named = typeof className === "string" && /^[A-Za-z][\w ]{0,99}$/.test(className);
+		const whole = named && (parent === null || isRow(parent)) && isNumber(step, 1e6) && step >= 0;
+		return whole && isNumbers(eye, 3) && isNumbers(dir, 3)
+			? { do: "insert", stamp, className, parent, eye, dir, step, far: far === true }
+			: null;
+	}
+	if (!isText(label, 400)) return null;
 	if (said.do === "handle") {
 		const how = readHow(said.how);
 		return how && isRow(said.index) ? { do: "handle", stamp, label, index: said.index, how } : null;
@@ -139,6 +173,9 @@ export function readWork(from: unknown): Work | null {
 const BUSY = "busy";
 /** How often it looks again before it says so. */
 const TRIES = 20;
+/** And how long after, in milliseconds, where it waits for what is drawn there. */
+const SOON = 60;
+export type TreeWork = Extract<Work, { do: "delete" | "duplicate" | "insert" }>;
 const MEANWHILE = "The place changed meanwhile. It is as it is now in both windows: do that again.";
 
 export class BuiltThere {
@@ -180,11 +217,15 @@ export class BuiltThere {
 				return { ok: false, why: "What was done before it was not taken, so it was not either." };
 			const off = this.at.buildOff();
 			if (off !== null) return { ok: false, why: off };
-			return work.do === "step" ? this.step(work.which) : this.write(id, work);
+			if (work.do === "step") return this.step(work.which);
+			return work.do === "delete" || work.do === "duplicate" || work.do === "insert"
+				? this.tree(id, work)
+				: this.write(id, work);
 		});
 		const said_ = done.then(
 			(did) => {
-				if (!did.ok) this.refused.set(id, seq);
+				// One that is asked about first is no refusal: nothing was shown for it.
+				if (!did.ok && !did.asks) this.refused.set(id, seq);
 				return did;
 			},
 			() => {
@@ -198,25 +239,74 @@ export class BuiltThere {
 		return said_;
 	};
 
-	private async write(view: string, work: Exclude<Work, { do: "step" }>): Promise<Did> {
-		const project = placeKeyAt(work.stamp);
-		const now = this.at.stampNow();
-		if (now === null || placeKeyAt(now) !== project)
-			return { ok: false, why: "Another place is open in the editor's window now." };
-		const touched = this.touchedIn(project);
-		const items = work.do === "handle" ? [work.index] : work.items;
-		let why: string | null = null;
-		// Asked with nothing between it and the queue: what is there then is all there is.
-		const check = () => {
+	/** Why something of `items`, as they were at `stamp`, is not to be changed after all; `named`, what it is called by. */
+	private checkOf(
+		view: string,
+		stamp: string,
+		items: readonly number[],
+		named: readonly number[] = items,
+	): () => string | null {
+		const project = placeKeyAt(stamp);
+		return () => {
 			if (placeQueueBusy(project)) return BUSY;
-			const other = touched.since(work.stamp, view, this.at.rowsIn(items));
+			const other = this.touchedIn(project).since(stamp, view, this.at.rowsIn(items));
 			if (other === null) return null;
 			if (other === "place") return MEANWHILE;
-			const named = work.do === "handle" ? items : (work.picked ?? items);
 			return named.length === 1
 				? `${this.at.nameOf(named[0]) || "It"} was changed in the other window meanwhile, and is as left there.`
 				: `Some of these ${named.length} were changed in the other window meanwhile. All are as left there.`;
 		};
+	}
+	/** Why nothing of the place at `stamp` can be done here: another is out. */
+	private elsewhere(stamp: string): Did | null {
+		const now = this.at.stampNow();
+		return now !== null && placeKeyAt(now) === placeKeyAt(stamp)
+			? null
+			: { ok: false, why: "Another place is open in the editor's window now." };
+	}
+
+	/** Deleted, duplicated or inserted, by DataModel's tree here (`placeElsewhere.ts`). */
+	private async tree(view: string, work: TreeWork): Promise<Did> {
+		const other = this.elsewhere(work.stamp);
+		if (other) return other;
+		const project = placeKeyAt(work.stamp);
+		const { stamp } = work;
+		const check = this.checkOf(view, stamp, work.do === "insert" ? [] : work.items);
+		let did: Did & { behind?: boolean } = { ok: false };
+		for (let tries = 0; tries < TRIES; tries++) {
+			await placeSettled(project);
+			did = await treeWork(
+				work.do === "insert"
+					? {
+							...{ kind: "insert", stamp, check, className: work.className },
+							parent: work.parent,
+							spot: (size) => this.at.spotFrom(size, work),
+						}
+					: work.do === "delete"
+						? { kind: "delete", stamp, check, items: work.items, agreed: work.agreed }
+						: { kind: "duplicate", stamp, check, items: work.items, step: work.step },
+			);
+			if (did.stamp) this.touchedIn(project).own(did.stamp, view);
+			if (did.behind) {
+				// Numbered anew since for good, or its rows are only not drawn yet.
+				if (check() === MEANWHILE) break;
+				await new Promise((again) => setTimeout(again, SOON));
+			} else if (did.why !== BUSY) break;
+		}
+		const { behind, ...answer } = did;
+		if (behind) return { ok: false, why: MEANWHILE };
+		return answer.ok || answer.asks ? answer : { ok: false, why: said(answer.why ?? null) };
+	}
+
+	private async write(view: string, work: Exclude<Work, { do: "step" } | TreeWork>): Promise<Did> {
+		const project = placeKeyAt(work.stamp);
+		const other = this.elsewhere(work.stamp);
+		if (other) return other;
+		const touched = this.touchedIn(project);
+		const items = work.do === "handle" ? [work.index] : work.items;
+		let why: string | null = null;
+		// Asked with nothing between it and the queue: what is there then is all there is.
+		const check = this.checkOf(view, work.stamp, items, work.do === "handle" ? items : work.picked);
 		const asked = {
 			...{ stamp: work.stamp, label: work.label, check },
 			refused: (words: string) => {

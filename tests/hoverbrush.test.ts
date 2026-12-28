@@ -213,6 +213,8 @@ describe("under a pen in Sculpt", () => {
 			expect(ring).toHaveBeenCalledTimes(before === "size" ? 1 : 0);
 			// As wide as the brush.
 			if (before === "size") expect(ring.mock.calls[0][2]).toBeCloseTo(2.3 / 2, 1);
+			// There is no storage here: it would last for the tests that follow.
+			session.setPen({ before: "brush" });
 			session.end();
 		}
 	});

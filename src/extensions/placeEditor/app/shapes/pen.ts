@@ -105,6 +105,8 @@ export function keepPen(patch: Partial<PenKept>): void {
 	} catch {
 		unstored = kept;
 	}
+	// That a line was held once is nothing to show: it is kept within a frame, too.
+	if (Object.keys(patch).every((key) => key === "held")) return;
 	for (const heard of [...listeners]) heard();
 }
 /** Heard whenever it is another: changed here, or in another window of this browser. */

@@ -197,6 +197,47 @@ describe("a zip that is not what its index says", () => {
 		);
 		await expect(unzip(archive(entries))).rejects.toThrow("unpacks to more than 128 MiB");
 	});
+
+	it("opens its own export again, however large the files in it are", async () => {
+		// A place that grew past 8 MiB was left out of its own export on opening.
+		const place = new Uint8Array(LARGEST_ENTRY + 3).fill(7);
+		const sketches = `"${"a".repeat(LARGEST_ENTRY)}"`;
+		const blob = zip({ "tank/place.rbxl": place, "tank/.roswaal/sketches/a.sketches": sketches });
+		const back = await unzip(await blob.arrayBuffer());
+		expect(back.skipped).toEqual([]);
+		const got = new Map(back.files.map((file) => [file.path, file.bytes]));
+		expect(got.get("tank/place.rbxl")?.length).toBe(place.length);
+		expect(got.get("tank/place.rbxl")?.every((byte) => byte === 7)).toBe(true);
+		expect(got.get("tank/.roswaal/sketches/a.sketches")?.length).toBe(sketches.length);
+	});
+
+	it("opens a large place another program compressed, and leaves out other large files", async () => {
+		const large = new Uint8Array(LARGEST_ENTRY + 1);
+		const back = await unzip(
+			archive([
+				deflatedEntry("tank/place.rbxl", large, large.length),
+				deflatedEntry("tank/notes.txt", large, large.length),
+			]),
+		);
+		expect(back.files.map((file) => [file.path, file.bytes.length])).toEqual([
+			["tank/place.rbxl", large.length],
+		]);
+		expect(back.skipped).toEqual([{ path: "tank/notes.txt", reason: "too large" }]);
+	});
+
+	it("refuses stored entries laid over each other", async () => {
+		// The second entry's header is inside the first's body, so its body would be read twice.
+		const inner = archive([
+			{ name: "b", body: new Uint8Array(4000), method: 0, size: 4000 },
+		]).subarray(0, 4031);
+		const whole = archive([
+			{ name: "a", body: inner, method: 0, size: inner.length },
+			{ name: "b", body: new Uint8Array(0), method: 0, size: 4000, stated: 4000 },
+		]);
+		// The last record of the index, pointed at the header inside "a".
+		new DataView(whole.buffer).setUint32(whole.length - 22 - 47 + 42, 31, true);
+		await expect(unzip(whole)).rejects.toThrow("index is damaged");
+	});
 });
 
 describe("what counts as the project", () => {

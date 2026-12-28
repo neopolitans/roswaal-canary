@@ -424,6 +424,12 @@
 	white-space: nowrap;
 }
 
+/* The tail of a g is past the line's 14px, and is cut off there without it. */
+.vp-side-name {
+	padding-bottom: 3px;
+	margin-bottom: -3px;
+}
+
 .vp-side-tile {
 	align-content: center;
 }

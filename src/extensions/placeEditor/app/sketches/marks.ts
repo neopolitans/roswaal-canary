@@ -23,16 +23,24 @@ export interface SketchMarked {
 	/** The line picked in Edit with its points, the one under the pointer, and the flat a point is dragged on. */
 	edit: EditSeen | null;
 	still: { x: number; y: number; full: number; wide: boolean } | null;
+	/** A line whose tip comes after the hand: where each is, and half of how wide the line is there, in pixels; `round`: as the tip's ring lies on its paper. */
+	trail: {
+		hand: { x: number; y: number; half: number };
+		tip: { x: number; y: number; half: number; round: readonly V3[] | null };
+	} | null;
 	flash: { lines: readonly (readonly V3[])[]; gone: boolean; left: number } | null;
 }
 
 /** The least the ring under a pen is across, for it to be seen. */
 const LEAST = 3;
+/** The hand and the tip are seen to be two once there is this much between their rings, in pixels: fainter till then, so that they do not blink. */
+const TWO = 8;
 
 export class SketchMarks extends Overlay {
 	draw(view: HTMLElement | null, shot: ViewShot | null, what: SketchMarked): void {
-		const { guide, hover, still, flash, rub, lit, edit } = what;
-		if (!view || !shot || !(guide || hover || still || flash || rub || lit.length || edit))
+		const { guide, hover, still, flash, rub, lit, edit, trail } = what;
+		const some = guide || hover || still || flash || rub || lit.length || edit || trail;
+		if (!view || !shot || !some)
 			return this.clear();
 		const pen = this.over(view, shot);
 		if (!pen) return;
@@ -55,16 +63,48 @@ export class SketchMarks extends Overlay {
 		if (hover) {
 			pen.beginPath();
 			pen.arc(hover.x, hover.y, Math.max(LEAST, hover.wide / 2), 0, Math.PI * 2);
-			pen.lineWidth = 2.6;
-			pen.strokeStyle = "rgb(255 255 255 / 0.6)";
-			pen.stroke();
-			pen.lineWidth = 1.2;
-			pen.strokeStyle = "#14181d";
-			pen.stroke();
+			this.strokeRing(pen);
 		}
+		if (trail) this.drawTrail(pen, trail);
 		if (still) this.drawStill(pen, still);
 		if (lit.length > 0) this.drawGlow(pen, { lines: lit, gone: true, left: 1 });
 		if (rub) this.drawRubber(pen, rub);
+	}
+
+	/** Light and dark, one round the other: seen on whatever is under it. */
+	private strokeRing(pen: CanvasRenderingContext2D): void {
+		pen.lineWidth = 2.6;
+		pen.strokeStyle = "rgb(255 255 255 / 0.6)";
+		pen.stroke();
+		pen.lineWidth = 1.2;
+		pen.strokeStyle = "#14181d";
+		pen.stroke();
+	}
+
+	/** Two rings as wide as the line is at each, and a thread from the edge of one to the edge of the other. */
+	private drawTrail(
+		pen: CanvasRenderingContext2D,
+		{ hand, tip }: NonNullable<SketchMarked["trail"]>,
+	): void {
+		const [r, own] = [Math.max(LEAST, hand.half), Math.max(LEAST, tip.half)];
+		const [dx, dy] = [hand.x - tip.x, hand.y - tip.y];
+		const far = Math.hypot(dx, dy);
+		const between = far - r - own;
+		if (between <= 0) return;
+		pen.globalAlpha = Math.min(1, between / TWO);
+		pen.beginPath();
+		pen.moveTo(tip.x + (dx / far) * own, tip.y + (dy / far) * own);
+		pen.lineTo(hand.x - (dx / far) * r, hand.y - (dy / far) * r);
+		pen.moveTo(hand.x + r, hand.y);
+		pen.arc(hand.x, hand.y, r, 0, Math.PI * 2);
+		// Too small to be seen as it lies, it is a ring like the hand's.
+		if (tip.round && tip.half > LEAST) this.trace(pen, tip.round, false);
+		else {
+			pen.moveTo(tip.x + own, tip.y);
+			pen.arc(tip.x, tip.y, own, 0, Math.PI * 2);
+		}
+		this.strokeRing(pen);
+		pen.globalAlpha = 1;
 	}
 
 	/** Light round the line, which keeps its own colour to be seen by, and its points over it. */

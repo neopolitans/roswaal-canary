@@ -27,7 +27,7 @@ const far = (x: number, y: number, z: number): number => Math.sqrt(x * x + y * y
  * harder and much wider laid down, ink from a hair to all of it, a
  * highlighter's nearly the same all along.
  */
-const halfOf = (kind: LineKind, w: number, press: number, lean: number): number => {
+export const halfOf = (kind: LineKind, w: number, press: number, lean: number): number => {
 	const half = w / 2;
 	if (kind === "ink") return half * (0.1 + 0.98 * press ** 1.25);
 	if (kind === "highlight") return half * (0.88 + 0.16 * press);
@@ -39,6 +39,17 @@ const strengthOf = (kind: LineKind, press: number, lean: number): number => {
 	if (kind !== "pencil") return 1;
 	return between((0.14 + 0.98 * press ** 0.85) * (1 - 0.5 * lean), 0, 1);
 };
+
+/**
+ * How hard a pencil is pressed, for one that leaves as much of the paper to be
+ * seen as `grain` says, 0 to 1: at 0 the lightest touch covers it, at 1 it
+ * shows through the hardest, and at a half it is as the hand pressed.
+ */
+export function grained(press: number, grain: number): number {
+	const least = Math.max(0, 0.5 - grain) * 1.3;
+	const most = 1 - Math.max(0, grain - 0.5) * 1.1;
+	return least + (most - least) * press;
+}
 
 /** The most joints between two points. */
 const FINE = 24;

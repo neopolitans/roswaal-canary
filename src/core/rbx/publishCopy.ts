@@ -57,8 +57,9 @@ function planned(doc: RbxDocument): { writes: PropertyWrite[]; what: Trimmed } {
 	return { writes, what };
 }
 
-/** What a copy of `bytes` to publish would leave out. */
-export const trimmable = (bytes: Uint8Array): Trimmed => planned(readRbx(bytes)).what;
+/** What a copy of `bytes` to publish would leave out; `doc`, the reading of them where there is one. */
+export const trimmable = (bytes: Uint8Array, doc: RbxDocument = readRbx(bytes)): Trimmed =>
+	planned(doc).what;
 
 /** `bytes` without it. Throws `RbxError` where the copy does not read back as written. */
 export function trimPlace(bytes: Uint8Array): { bytes: Uint8Array; what: Trimmed } {

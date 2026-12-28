@@ -150,7 +150,7 @@ import { newRoswaalObject, withEverySetting } from "../core/rbx/roswaalEdit.js";
 import { roswaalHolder } from "../core/rbx/roswaalObjects.js";
 import { convertPlace, leftOutOf, placeFormatOf, writeBinaryPlace } from "../core/rbx/serialize.js";
 import { othersIn } from "../core/rbx/sketchFolder.js";
-import { isPlacesOwn, withSketchesIn, withSketchFolder } from "../core/rbx/sketchPlace.js";
+import { isPlacesOwn, readWithSketch, withSketchesIn } from "../core/rbx/sketchPlace.js";
 import { studioJson } from "../core/rbx/studioJson.js";
 import { legacyBinaryUniqueId } from "../core/rbx/uniqueId.js";
 import { isSubclassOf } from "../core/roblox.js";
@@ -1210,6 +1210,7 @@ export class ApiSession {
 	 * property change does any more, and must read as that document does, in
 	 * every part. Throws, the edits kept and nothing written, when they do not
 	 * or cannot be read; the document is let go, so the place is read again.
+	 * Answers that reading, which is nobody else's.
 	 */
 	private heldToKept(
 		project: OpenProject,
@@ -1217,7 +1218,8 @@ export class ApiSession {
 		edits: UnsavedPlace,
 		doing: "saved" | "exported",
 		fast = false,
-	): void {
+	): RbxDocument | undefined {
+		let read: RbxDocument | undefined;
 		let differs: string | undefined;
 		let unreadable: string | undefined;
 		// Fast Export (the developer's choice): a binary place is held only to
@@ -1227,7 +1229,7 @@ export class ApiSession {
 		if (fast && isBinaryRbx(edits.bytes)) {
 			try {
 				for (const chunk of readChunks(edits.bytes)) chunkData(chunk);
-				return;
+				return undefined;
 			} catch (err) {
 				if (!(err instanceof RbxError)) throw err;
 				unreadable = errorMessage(err);
@@ -1236,7 +1238,7 @@ export class ApiSession {
 		}
 		if (differs === undefined)
 			try {
-				const read = readRbx(edits.bytes);
+				read = readRbx(edits.bytes);
 				const kept = this.placeHeld(project, file);
 				if (kept?.stamp === edits.stamp) differs = documentDifference(kept.doc, read);
 			} catch (err) {
@@ -1244,7 +1246,7 @@ export class ApiSession {
 				unreadable = errorMessage(err);
 				differs = "whether they can be read at all";
 			}
-		if (differs === undefined) return;
+		if (differs === undefined) return read;
 		this.holdPlace(project, file, null);
 		// Every view of the place (outline, Properties, the 3D view) is kept
 		// by its stamp: a new one has each read the edits again, so what is
@@ -4240,7 +4242,13 @@ export class ApiSession {
 		const unsaved = placeRead?.edits;
 		// Nor a download: the edits leave the session here as they do at a save.
 		const fast = optionalQuery(req, "fast", ["1"]) === "1";
-		if (placeFile && unsaved) this.heldToKept(project, placeFile, unsaved, "exported", fast);
+		// The one reading of what goes out, asked all there is to ask of it: a
+		// large place read anew for each question ran out of memory beside the
+		// one that is open (28 Dec 2026).
+		let doc =
+			placeFile && unsaved
+				? this.heldToKept(project, placeFile, unsaved, "exported", fast)
+				: undefined;
 		if (placeFile && unsaved) binaries[placeFile] = unsaved.bytes;
 		let place:
 			| {
@@ -4256,6 +4264,7 @@ export class ApiSession {
 			  }
 			| undefined = placeFile ? { file: placeFile, stamp: placeRead?.stamp } : undefined;
 		if (placeFile && modify) {
+			doc = undefined;
 			const written = await exportPlace(project, unsaved?.bytes);
 			if (written) {
 				binaries[written.file] = written.bytes;
@@ -4279,11 +4288,15 @@ export class ApiSession {
 						notes: optionalQuery(req, "notes", ["0"]) !== "0",
 						edge: optionalQuery(req, "edge", ["1"]) === "1",
 					});
-					binaries[place.file] = withSketchFolder(binaries[place.file]!, folder, own);
+					const made = readWithSketch({ bytes: binaries[place.file]!, doc }, folder, own);
+					binaries[place.file] = made.bytes;
+					doc = made.doc;
 				}
 				const bytes = binaries[place.file]!;
-				place.convertLoses = leftOutOf(bytes);
+				doc ??= readRbx(bytes);
+				place.convertLoses = leftOutOf(bytes, doc);
 				if (format && format !== own) {
+					doc = undefined;
 					const converted = convertPlace(bytes, format);
 					const savedAs = place.file.replace(/\.rbxlx?$/i, `.${format}`);
 					delete binaries[place.file];
@@ -4294,11 +4307,12 @@ export class ApiSession {
 				const out = place.savedAs ?? place.file;
 				const outgoing = binaries[out] as Uint8Array;
 				if (optionalQuery(req, "trim", ["1"]) === "1") {
+					doc = undefined;
 					const { bytes: copy, what } = trimPlace(outgoing);
 					place.trims = what;
 					place.publish = publishName(out);
 					binaries[place.publish] = copy;
-				} else place.trims = trimmable(outgoing);
+				} else place.trims = trimmable(outgoing, doc);
 			} catch (err) {
 				if (!(err instanceof RbxError)) throw err;
 				throw new HttpError(

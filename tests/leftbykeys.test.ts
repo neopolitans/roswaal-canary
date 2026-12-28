@@ -46,3 +46,25 @@ describe("A tab closed by Ctrl+W", () => {
 		expect(watch.slipped()).toBe(false);
 	});
 });
+
+describe("The browser's Save As", () => {
+	const saves = (has: object) => {
+		const page = new EventTarget();
+		const watch = watchKeys(page as unknown as Window);
+		const e = new Event("keydown", { cancelable: true });
+		for (const [k, v] of Object.entries({ key: "s", code: "KeyS", ...has }))
+			Object.defineProperty(e, k, { value: v });
+		page.dispatchEvent(e);
+		watch.stop();
+		return !e.defaultPrevented;
+	};
+	it("does not open on Ctrl+S, or Cmd+S on a Mac", () => {
+		expect(saves({ ctrlKey: true })).toBe(false);
+		expect(saves({ metaKey: true })).toBe(false);
+	});
+	it("takes no other key: S flies back, and AltGr+S is a letter in some languages", () => {
+		expect(saves({})).toBe(true);
+		expect(saves({ ctrlKey: true, altKey: true })).toBe(true);
+		expect(saves({ ctrlKey: true, key: "c", code: "KeyC" })).toBe(true);
+	});
+});

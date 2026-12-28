@@ -54,6 +54,7 @@ export const RELEASES_1_1: Release[] = [
 			"New in the Rendering panel's Tests, off: Leave out parts under a pixel. It aims to make large places seen from afar faster. WebGPU and WebGL2.",
 		],
 		fixed: [
+			"`Ctrl` + `S`, easily pressed while flying, no longer opens the browser's Save As.",
 			"Exporting a very large place with its sketches takes less memory and less time. The second export could close the page. Memory no longer grows with each edit.",
 			"A project exported as .zip opens again with its place when the place is over 8 MB. The place was left out.",
 			"The pencil can be read on an iPad: lines by an Apple Pencil are firmer and no longer full of gaps.",

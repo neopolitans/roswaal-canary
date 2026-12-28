@@ -232,7 +232,7 @@ import {
 	type RenderSettings,
 	type RenderStats,
 } from "./viewport/view.js";
-import { viewGestures, viewWhere } from "./viewport/viewGestures.js";
+import { turnGestures, viewGestures, viewWhere } from "./viewport/viewGestures.js";
 import {
 	type AddUnderAction,
 	addUnderSection,
@@ -353,13 +353,16 @@ export function Viewport({
 				},
 				gestures: (ask) => {
 					const { shaping, sketching } = controller.getState();
+					// First, as a number of the pad is none of the row's; none is said until it is pressed.
+					const pad = turnGestures(ask);
 					if (shaping) {
 						const { tool, points, brush, follows } = shaping.getState();
 						const dabs = isLine(brush) && !!brush.dabs;
-						return shapeGestures(tool, ask, controller.keysSaid, points, dabs, follows);
+						const own = shapeGestures(tool, ask, controller.keysSaid, points, dabs, follows);
+						return [...pad, ...own];
 					}
-					if (sketching) return sketchGestures(ask, controller.keysSaid);
-					return viewGestures(viewWhere(controller), ask);
+					if (sketching) return [...pad, ...sketchGestures(ask, controller.keysSaid)];
+					return [...pad, ...viewGestures(viewWhere(controller), ask)];
 				},
 			}),
 		[controller],

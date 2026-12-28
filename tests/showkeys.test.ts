@@ -38,6 +38,7 @@ import { BUILTIN_NODES, createRegistry } from "../src/core/nodes/index.js";
 import { ViewportController } from "../src/extensions/placeEditor/app/viewport/controller.js";
 import { dragMode } from "../src/extensions/placeEditor/app/viewport/tools.js";
 import {
+	turnGestures,
 	type ViewWhere,
 	viewGestures,
 } from "../src/extensions/placeEditor/app/viewport/viewGestures.js";
@@ -480,5 +481,19 @@ describe("the documentation", () => {
 			})
 			.filter((keys) => !text.includes(keys));
 		expect([...new Set(missing)]).toEqual([]);
+	});
+});
+
+describe("the number pad", () => {
+	it("says the side it shows, and not the tool of that number", () => {
+		const list = [...turnGestures(ask()), ...viewGestures(view, ask())];
+		const says = (key: string, code: string, mods: Mod[] = []) =>
+			gestureOfKey(list, { key, code }, mods)?.say;
+		expect(says("1", "Numpad1")).toBe("Front View");
+		expect(says("End", "Numpad1", ["ctrl"])).toBe("Back View");
+		expect(says("1", "Digit1")).toBe("Put Select down");
+		expect(says("Delete", "NumpadDecimal")).toBe("Bring it near");
+		// None of them until it is pressed.
+		expect(said(list, [], 5).join()).not.toContain("Num");
 	});
 });

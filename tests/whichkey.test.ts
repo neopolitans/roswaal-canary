@@ -5,6 +5,9 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { asks, heard } from "../src/app/actions/keys.js";
+import "../src/app/actions/list.js";
+import { PLACE, TURNS } from "../src/app/actions/place.js";
 import { graphKey, mapKey } from "../src/app/graphPresses.js";
 import { insertKey } from "../src/app/insertObject.js";
 import type { KeyPress } from "../src/app/keys.js";
@@ -317,10 +320,28 @@ describe("what is only being typed", () => {
 
 describe("the number pad", () => {
 	const e = { shiftKey: false, altKey: false, ctrlKey: false, metaKey: false };
-	it("is the numbers, or the arrows and Home with Num Lock off", () => {
-		expect(shapeKey({ ...e, key: "1", code: "Numpad1" })).toBe("pick");
-		expect(actionForKey({ ...e, key: "Home", code: "Numpad7" })).toBe("fit");
-		expect(sketchKey(dom({ ...e, key: "Home", code: "Numpad7" }))).toBeNull();
+	it("turns the 3D view, and picks no tool there, with Num Lock on or off", () => {
+		const both = (code: string, on: string, off: string) => [
+			{ ...e, key: on, code },
+			{ ...e, key: off, code },
+		];
+		for (const at of both("Numpad1", "1", "End")) expect(heard(at, TURNS)).toBe("front");
+		for (const at of both("Numpad7", "7", "Home")) expect(heard(at, TURNS)).toBe("top");
+		for (const code of ["Numpad1", "Numpad5", "Numpad6", "Numpad7"])
+			for (const at of both(code, code.slice(-1), "Home"))
+				expect([actionForKey(at), shapeKey(at), sketchKey(dom(at))], code).toEqual([
+					null,
+					null,
+					null,
+				]);
+		// With Num Lock off it is Delete, and still only brings what is picked near.
+		for (const at of both("NumpadDecimal", ",", "Delete")) {
+			expect(actionForKey(at)).toBe("focus");
+			expect([asks(at, PLACE.delete), shapeKey(at)]).toEqual([false, null]);
+		}
+		expect(heard({ ...e, ctrlKey: true, key: "7", code: "Numpad7" }, TURNS)).toBe("bottom");
+		expect(heard({ ...e, key: "7", code: "Digit7" }, TURNS)).toBeNull();
+		expect(heard({ ...e, key: "Home", code: "Home" }, TURNS)).toBeNull();
 		expect(actionForKey({ ...e, key: "/", code: "NumpadDivide" })).toBe("isolate");
 	});
 });

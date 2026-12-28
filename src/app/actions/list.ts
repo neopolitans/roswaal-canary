@@ -4,13 +4,14 @@ import type { Action, Where } from "./action.js";
 import { DESIGN, GRAPH, MAP } from "./graph.js";
 import { knowAll } from "./keys.js";
 import { APP, GRAPH_MORE, MAP_MORE, PANELS, PLACE_MORE } from "./more.js";
-import { HOLD, PLACE, TILE, VIEW } from "./place.js";
+import { HOLD, PLACE, TILE, TURNS, VIEW } from "./place.js";
 import { SCULPT, SKETCH } from "./sculpt.js";
 
 export const ACTIONS: readonly Action[] = [
 	APP,
 	PLACE,
 	VIEW,
+	TURNS,
 	HOLD,
 	TILE,
 	PLACE_MORE,

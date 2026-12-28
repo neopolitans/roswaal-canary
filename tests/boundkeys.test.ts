@@ -265,6 +265,7 @@ describe("a key pressed to be set", () => {
 		expect(writtenKey(at("/", "Digit7", { shiftKey: true }))).toBe("/");
 		expect(writtenKey(at("Delete", "Delete", { shiftKey: true }))).toBe("Shift+Del");
 		expect(writtenKey(at(" ", "Space"))).toBe("Space");
+		expect(writtenKey(at("End", "Numpad1", { ctrlKey: true }))).toBe("Ctrl+Num 1");
 		for (const key of ["Shift", "Control", "Dead", "Process"])
 			expect(writtenKey(at(key, ""))).toBeNull();
 	});
@@ -274,6 +275,8 @@ describe("a key pressed to be set", () => {
 			at("j", "KeyJ", { ctrlKey: true }),
 			at("о", "KeyJ", { ctrlKey: true, shiftKey: true }),
 			at("é", "Digit2"),
+			at("5", "Numpad5"),
+			at("+", "NumpadAdd", { ctrlKey: true }),
 			at("F8", "F8", { shiftKey: true }),
 			at("©", "KeyG", { altKey: true, ctrlKey: true }),
 			at("/", "Digit7", { shiftKey: true }),

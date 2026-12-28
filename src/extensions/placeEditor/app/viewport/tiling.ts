@@ -11,7 +11,7 @@
 import { asks } from "../../../../app/actions/keys.js";
 import { TILE } from "../../../../app/actions/place.js";
 import { duplicateTops } from "../../../../app/placeDuplicate.js";
-import { whichKey } from "../../../../app/whichKey.js";
+import { padKey, whichKey } from "../../../../app/whichKey.js";
 import { isSubclassOf } from "../../../../core/roblox.js";
 import {
 	firstTile,
@@ -194,7 +194,8 @@ export function listenTile(session: TileSession): () => void {
 		const typing = target?.closest("input, textarea, select, [contenteditable]") != null;
 		if (typing && !ours) return;
 		const edits = (e.ctrlKey || e.metaKey) && ["z", "y", "g", "u", "d"].includes(whichKey(e));
-		const deletes = e.key === "Delete" || e.key === "Backspace";
+		// The number pad's own, with Num Lock off, is the view's.
+		const deletes = (e.key === "Delete" && !padKey(e.code)) || e.key === "Backspace";
 		if (asks(e, TILE.cancel)) {
 			if (!session.drop()) session.cancel();
 		} else if (asks(e, TILE.make)) {

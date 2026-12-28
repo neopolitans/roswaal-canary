@@ -387,7 +387,14 @@ export function placeEditorMovingPage(): DocPage {
 						"**Settings › Controls › Mouse, Pen and Touch › Touch controls › Arrange…**: move the sticks and buttons, then Save. Upright and sideways are saved apart. On a phone held sideways, Up and Down alone move",
 					],
 					["Frame what is picked, or everything", "{{`F`, or `Home`}}"],
-					["Look along an axis", "Click its end on the axes, bottom right"],
+					[
+						"Look square at one side",
+						"Press an end of the axes. From above and below you go on facing the way you did.{{ On a number pad: `Num 1` front, `Num 3` right and `Num 7` top, and with `Ctrl` the opposite side. Front is -Z, as a part's Front face is}}",
+					],
+					[
+						"Turn the view in steps",
+						"{{`Num 4`, `Num 6`, `Num 8` and `Num 2` go 15° left, right, up and down; `Num 9` goes round to the other side; `Num +` and `Num -` nearer and farther; `Num .` to what is picked}}",
+					],
 				],
 			},
 			{ t: "h", level: 3, text: "On a trackpad" },

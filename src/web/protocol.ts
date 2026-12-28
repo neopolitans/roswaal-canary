@@ -12,6 +12,7 @@
  * buffers moved with the message, never made text.
  */
 
+import type { AboutChange } from "../core/projectAbout.js";
 import type { Target } from "../core/schema.js";
 import type { WireMessage } from "../core/wire.js";
 
@@ -151,13 +152,13 @@ export interface ImportPlaceMessage {
 	leave?: boolean;
 }
 
-/** The projects this browser keeps: listed, one opened, one deleted, or one that is not open given its tags. */
+/** The projects this browser keeps: listed, one opened, one deleted, or one that is not open given its tags or its note. */
 export type KeptMessage = { kind: "kept"; id: number } & (
 	| { do: "list" }
 	/** `here`: open in another tab, and wanted in this one: asked, and said yes to. */
 	| { do: "open"; project: string; leave?: boolean; here?: boolean }
 	| { do: "delete"; project: string }
-	| { do: "tag"; project: string; tags: string[] }
+	| { do: "about"; project: string; change: AboutChange }
 );
 
 /** A second view looks at this window, `editor`: its readings are answered from here on (`looked.ts`). */

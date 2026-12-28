@@ -842,11 +842,13 @@ export interface RoswaalConfig {
 	export?: ExportChoices;
 	/**
 	 * What was made in it and words of one's own, for the projects list:
-	 * `projectTags.ts`. Changed by `PUT /project/tags` alone. Saving the
+	 * `projectTags.ts`. Changed by `PUT /project/about` alone. Saving the
 	 * settings leaves the file's as they are, so an editor that was open
 	 * meanwhile does not put old ones back.
 	 */
 	tags?: string[];
+	/** A few words on what it is or where somebody stopped, plain text: kept and changed as the tags are. */
+	note?: string;
 }
 
 /** The Export menu's choices. Each unset is the menu's own default. */

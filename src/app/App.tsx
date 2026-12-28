@@ -4148,12 +4148,13 @@ export function App() {
 							place: Boolean(project.place),
 							graphs: graphsIn(project.tree),
 							tags: project.config.tags,
+							note: project.config.note,
 						}}
-						onTags={async (tags) => {
+						onAbout={async (change) => {
 							const { root } = project;
-							const now = (await api.saveTags(tags, root)).tags;
+							const now = await api.saveAbout(change, root);
 							setProject((was) =>
-								was?.root === root ? { ...was, config: { ...was.config, tags: now } } : was,
+								was?.root === root ? { ...was, config: { ...was.config, ...now } } : was,
 							);
 							return now;
 						}}

@@ -17,6 +17,7 @@
 import type { Answered, ApiInit, EventStream, Transport } from "../app/api.js";
 import { askToLeave, askToTakeOver, type KeptShelf } from "../app/host.js";
 import { versionErrorOf } from "../app/projectVersion.js";
+import type { AboutChange } from "../core/projectAbout.js";
 
 import type { Target } from "../core/schema.js";
 import { fromMessage, messageOf, WIRE_VERSION, type WireMessage } from "../core/wire.js";
@@ -53,7 +54,7 @@ export interface WorkerTransport {
 	kept: {
 		list: () => Promise<KeptShelf>;
 		remove: (project: string) => Promise<KeptShelf>;
-		tag: (project: string, tags: readonly string[]) => Promise<KeptShelf>;
+		about: (project: string, change: AboutChange) => Promise<KeptShelf>;
 		open: (project: string) => Promise<{ root: string }>;
 	};
 	/** A project from nothing, beside those the browser keeps. */
@@ -200,7 +201,7 @@ export function workerTransport(worker: Worker): WorkerTransport {
 	const kept: WorkerTransport["kept"] = {
 		list: () => shelf({ kind: "kept", do: "list" }),
 		remove: (project) => shelf({ kind: "kept", do: "delete", project }),
-		tag: (project, tags) => shelf({ kind: "kept", do: "tag", project, tags: [...tags] }),
+		about: (project, change) => shelf({ kind: "kept", do: "about", project, change }),
 		open: async (project) => {
 			const found = await call({ kind: "kept", do: "open", project });
 			if (!("root" in found)) throw new Error("It could not be opened.");

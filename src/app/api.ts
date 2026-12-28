@@ -5,6 +5,7 @@ import type { HeldMemory } from "../core/heldMemory.js";
 import type { DocComment } from "../core/luau/docComment.js";
 import type { TableMember } from "../core/luau/infer.js";
 import type { InstanceOutline } from "../core/luau/instances.js";
+import type { AboutChange, ProjectAbout } from "../core/projectAbout.js";
 import type { VersionQuestion } from "../core/projectVersion.js";
 import type { PlaceInstanceInfo, PlaceOutline } from "../core/rbx/browse.js";
 import type { LeftRow, PlaceReport } from "../core/rbx/placeExport.js";
@@ -205,6 +206,8 @@ export interface ProjectLook {
 	place?: boolean;
 	/** The tags it was given: `projectTags.ts`. */
 	tags?: readonly string[];
+	/** And its note. */
+	note?: string;
 }
 
 export interface PackFile {
@@ -815,14 +818,14 @@ export const api = {
 			method: "PUT",
 			body: JSON.stringify(config),
 		}),
-	/** Gives a project its tags, all of them: the one at `root`, or the open one. Answers those it now has. */
-	saveTags: (tags: readonly string[], root?: string) =>
-		request<{ tags: string[] }>("/api/project/tags", {
+	/** Gives a project its tags or its note: the one at `root`, or the open one. Answers what it now has. */
+	saveAbout: (change: AboutChange, root?: string) =>
+		request<ProjectAbout>("/api/project/about", {
 			method: "PUT",
-			body: JSON.stringify({ tags, ...(root === undefined ? {} : { root }) }),
+			body: JSON.stringify({ ...change, ...(root === undefined ? {} : { root }) }),
 		}),
 	/** Which of Roswaal's own tags the open project could have, going by what is in it. */
-	seenTags: () => request<{ seen: string[] }>("/api/project/tags/seen"),
+	seenTags: () => request<{ seen: string[] }>("/api/project/about/seen"),
 
 	tree: () => request<{ tree: TreeEntry[]; place: string | null }>("/api/tree"),
 	/** What each `local X = require(…)` in a Luau file holds, followed to the module. */

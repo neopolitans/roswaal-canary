@@ -10,8 +10,9 @@ import { describe, expect, it } from "vitest";
 
 import { ProjectTile } from "../src/app/ProjectTile.jsx";
 import { hasAll, PickedTags, tagCounts, toggled, wordsUsed } from "../src/app/projectFilter.jsx";
-import { addedTag, TagEditor } from "../src/app/projectTagEditor.jsx";
+import { AboutWindow, addedTag, TagEditor } from "../src/app/projectTagEditor.jsx";
 import { DEMO_PROJECTS } from "../src/core/demoProjects.js";
+import { NOTE_LONGEST } from "../src/core/projectAbout.js";
 import { cleanTags, isMade, shownTags, TAGS_MOST } from "../src/core/projectTags.js";
 
 const TILES = [
@@ -75,6 +76,13 @@ describe("a tile", () => {
 		);
 	});
 
+	it("shows its note as text, whatever is written in it, and nothing where there is none", () => {
+		expect(tile({ about: "<img src=x onerror=alert(1)> & more" })).toContain(
+			'<span class="project-tile-about">&lt;img src=x onerror=alert(1)&gt; &amp; more</span>',
+		);
+		expect(tile({ about: "" })).not.toContain("project-tile-about");
+	});
+
 	it("keeps its word for a project with no tags", () => {
 		expect(tile({ kind: "place" })).toMatch(/project-kind place">.*?<\/svg>Place</);
 		expect(tile({})).not.toContain("project-kind");
@@ -111,6 +119,25 @@ describe("the tags' window", () => {
 		expect(addedTag(full, "one more")).toEqual({
 			said: `${TAGS_MOST} tags are the most a project can have.`,
 		});
+	});
+});
+
+describe("the window", () => {
+	const html = renderToStaticMarkup(
+		createElement(AboutWindow, {
+			name: "haven",
+			about: { tags: ["Build"], note: "Stopped at the bridge." },
+			onSave: async () => ({ tags: [], note: "" }),
+			onClose: () => {},
+		}),
+	);
+
+	it("has one field for the note, named, and says that both go with the project", () => {
+		const id = /<label class="project-note" for="([^"]+)">Note</.exec(html)?.[1];
+		expect(html).toContain(`<textarea id="${id}"`);
+		expect(html).toContain(">Stopped at the bridge.</textarea>");
+		expect(html).toContain(`maxLength="${NOTE_LONGEST}"`);
+		expect(html).toContain("Whoever you give it to can read them.");
 	});
 });
 

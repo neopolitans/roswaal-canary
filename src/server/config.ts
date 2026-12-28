@@ -13,7 +13,14 @@ import { LIVE_SYNC_PAUSES } from "../core/liveSync.js";
 import { parseLuauData } from "../core/luauData.js";
 import { namingProblem } from "../core/naming.js";
 import { createRegistry, parseNodePack, type Registry } from "../core/nodes/index.js";
-import { cleanTags, tagsIn, tagsPutIn } from "../core/projectTags.js";
+import {
+	type AboutChange,
+	aboutIn,
+	aboutPutIn,
+	cleanNote,
+	type ProjectAbout,
+} from "../core/projectAbout.js";
+import { cleanTags } from "../core/projectTags.js";
 import {
 	recordedVersion,
 	recordSaveIn,
@@ -121,23 +128,31 @@ function inTurn<T>(write: () => Promise<T>): Promise<T> {
  *
  * A save, so `savedWith` goes with it: worked out from the file, whatever
  * `config` says, as an editor sends back the settings it was given a while ago.
- * So do the file's tags, which are `writeTags`'s to change.
+ * So do the file's tags and note, which are `writeAbout`'s to change.
  */
 export async function writeConfig(
 	root: string,
 	config: unknown,
 	build: string = VERSION,
 ): Promise<RoswaalConfig> {
-	const { schemaVersion: _schema, savedWith: _given, tags, ...settings } = parseConfig(config);
+	const {
+		schemaVersion: _schema,
+		savedWith: _given,
+		tags,
+		note,
+		...settings
+	} = parseConfig(config);
 	return inTurn(async () => {
 		const text = await configText(root);
 		// The file's as it holds them, in whatever shape a newer Roswaal may give them.
-		const kept = text === undefined ? tags : (settingsIn(text)?.tags as string[] | undefined);
+		const kept: Partial<RoswaalConfig> =
+			text === undefined ? { tags, note } : (settingsIn(text) ?? {});
 		const written: RoswaalConfig = {
 			schemaVersion: SCHEMA_VERSION,
 			savedWith: versionAfterSave(versionIn(text), build),
 			...settings,
-			...(kept === undefined ? {} : { tags: kept }),
+			...(kept.tags === undefined ? {} : { tags: kept.tags }),
+			...(kept.note === undefined ? {} : { note: kept.note }),
 		};
 		await writeTextAtomically(
 			path.join(root, CONFIG_FILE),
@@ -166,18 +181,18 @@ export async function recordSave(
 }
 
 /**
- * Gives a project its tags, all of them at once, and answers what it now has.
- * Only `roswaal.json` is written, and in it only the tags: see `tagsPutIn`.
+ * Gives a project its tags, all of them at once, or its note, and answers what
+ * it now has. Only `roswaal.json` is written, and in it only that: `aboutPutIn`.
  */
-export async function writeTags(root: string, tags: readonly string[]): Promise<string[]> {
+export async function writeAbout(root: string, change: AboutChange): Promise<ProjectAbout> {
 	return inTurn(async () => {
 		const text = await configText(root);
-		if (text === undefined) throw new UserError("There is no project there to tag.");
-		const next = tagsPutIn(text, tags);
+		if (text === undefined) throw new UserError("There is no project there.");
+		const next = aboutPutIn(text, change);
 		if (next === null)
 			throw new UserError("Its roswaal.json does not read, so it was left as it is.");
 		if (next !== text) await writeTextAtomically(path.join(root, CONFIG_FILE), next);
-		return tagsIn(next);
+		return aboutIn(next);
 	});
 }
 
@@ -242,6 +257,7 @@ export function parseConfig(value: unknown): RoswaalConfig {
 		"export",
 		"packageSync",
 		"tags",
+		"note",
 	]) {
 		if (given[key] === null) delete given[key];
 	}
@@ -249,6 +265,7 @@ export function parseConfig(value: unknown): RoswaalConfig {
 	if (recordedVersion(given.savedWith) === undefined) delete given.savedWith;
 	// Only what a list shows of the project: a tag that is none is left out, never a reason not to open.
 	if (given.tags !== undefined) given.tags = cleanTags(given.tags);
+	if (given.note !== undefined) given.note = cleanNote(given.note);
 	const config = { ...defaultConfig(), ...given } as Record<string, unknown>;
 	const wrong = (key: string, kind: string) =>
 		new UserError(`roswaal.json: "${key}" must be ${kind}.`);

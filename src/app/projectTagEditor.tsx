@@ -1,12 +1,13 @@
 /**
- * A project's tags, given and taken off: Roswaal's own three to turn on, words
- * of one's own to add, and those used on other projects to pick from. In a
- * window of its own, opened from a project's tile.
+ * A project's note, and its tags given and taken off: Roswaal's own three to
+ * turn on, words of one's own to add, and those used on other projects to pick
+ * from. In a window of its own, opened from a project's tile.
  */
 
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 
 import { errorMessage } from "../core/errorMessage.js";
+import { type AboutChange, NOTE_LONGEST, type ProjectAbout } from "../core/projectAbout.js";
 import {
 	cleanTag,
 	cleanTags,
@@ -171,12 +172,20 @@ export function TagEditor({
 	);
 }
 
-/** The window: the project's picture and name, and its tags, each kept as it is pressed. */
-export function TagsWindow({
+/** How long after the last letter a note is kept. */
+const NOTE_SETTLES = 600;
+/** How near its end the note says how much room is left. */
+const NOTE_NEAR_END = 60;
+
+/**
+ * The window: the project's picture and name, its note and its tags, each kept
+ * as it is written or pressed.
+ */
+export function AboutWindow({
 	name,
-	note,
+	when,
 	picture,
-	tags: given,
+	about: given,
 	others,
 	seen,
 	opener,
@@ -184,46 +193,65 @@ export function TagsWindow({
 	onClose,
 }: {
 	name: string;
-	note?: string;
+	/** When it was opened last. */
+	when?: string;
 	picture?: string;
-	tags: readonly string[];
+	about: ProjectAbout;
+	/** Words used on other projects, for tags. */
 	others?: readonly string[];
 	/** Asks what Roswaal's own tags could be said of it. */
 	seen?: () => Promise<string[]>;
 	/** The button the menu it was picked from hangs on, for focus to go back to. */
 	opener?: HTMLElement | null;
-	/** Keeps the tags, and answers with those it now has. */
-	onSave: (tags: string[]) => Promise<readonly string[]>;
+	/** Keeps what changed, and answers with what the project now has. */
+	onSave: (change: AboutChange) => Promise<ProjectAbout>;
 	onClose: () => void;
 }) {
-	const [tags, setTags] = useState<readonly string[]>(given);
-	const [trouble, setTrouble] = useState<ReactNode>(null);
+	const [tags, setTags] = useState<readonly string[]>(given.tags);
+	const [note, setNote] = useState(given.note);
+	const [trouble, setTrouble] = useState<string | null>(null);
 	const [hints, setHints] = useState<string[]>([]);
 	const sheet = useRef<HTMLDivElement>(null);
+	const id = useId();
+	const keep = useRef(onSave);
+	keep.current = onSave;
 	// One save at a time and the last wins, so what is kept is what is seen.
-	const kept = useRef<readonly string[]>(given);
-	const wanted = useRef<string[] | null>(null);
-	const saving = useRef(false);
-	const save = async (next: string[]) => {
-		setTags(next);
-		wanted.current = next;
-		if (saving.current) return;
-		saving.current = true;
-		try {
-			while (wanted.current) {
-				const now = wanted.current;
-				wanted.current = null;
-				kept.current = await onSave(now);
-			}
-			setTrouble(null);
-		} catch (err) {
-			wanted.current = null;
-			setTags(kept.current);
-			setTrouble(`The tags were not kept. ${errorMessage(err)}`);
-		} finally {
-			saving.current = false;
-		}
-	};
+	const [saver] = useState(() => {
+		let wanted: AboutChange | null = null;
+		let going: Promise<boolean> | null = null;
+		let timer: number | undefined;
+		/** Keeps all that is waiting; false where it could not be, which then waits on. */
+		const flush = (): Promise<boolean> => {
+			window.clearTimeout(timer);
+			going ??= (async () => {
+				while (wanted) {
+					const now: AboutChange = wanted;
+					wanted = null;
+					try {
+						await keep.current(now);
+					} catch (err) {
+						wanted = { ...now, ...(wanted as AboutChange | null) };
+						setTrouble(`This was not kept. ${errorMessage(err)}`);
+						return false;
+					}
+				}
+				setTrouble(null);
+				return true;
+			})().finally(() => {
+				going = null;
+			});
+			return going;
+		};
+		return {
+			flush,
+			save(change: AboutChange, settle = 0) {
+				wanted = { ...wanted, ...change };
+				window.clearTimeout(timer);
+				if (settle > 0) timer = window.setTimeout(() => void flush(), settle);
+				else void flush();
+			},
+		};
+	});
 	const ask = useRef(seen);
 	const from = useRef(opener);
 	useEffect(() => {
@@ -239,14 +267,21 @@ export function TagsWindow({
 		sheet.current?.focus({ preventScroll: true });
 		return () => {
 			live = false;
+			// However it is closed, the last letters are kept.
+			void saver.flush();
 			if (back?.isConnected) back.focus({ preventScroll: true });
 		};
-	}, []);
+	}, [saver]);
+	/** Closes once all is kept. What cannot be is said, and a second press closes all the same. */
+	const done = async () => {
+		if (trouble !== null || (await saver.flush())) onClose();
+	};
+	const left = NOTE_LONGEST - [...note].length;
 	return (
 		<div
 			className="example-scrim"
 			onPointerDown={(e) => {
-				if (e.target === e.currentTarget) onClose();
+				if (e.target === e.currentTarget) void done();
 			}}
 		>
 			<div
@@ -254,7 +289,7 @@ export function TagsWindow({
 				className="example-sheet tags-window"
 				role="dialog"
 				aria-modal="true"
-				aria-label={`Tags on ${name}`}
+				aria-label={`Note and tags on ${name}`}
 				tabIndex={-1}
 				onKeyDown={staysInside}
 			>
@@ -263,17 +298,45 @@ export function TagsWindow({
 				)}
 				<div className="example-text">
 					<h3>{name}</h3>
-					{note && <p className="tags-when">{note}</p>}
+					{when && <p className="tags-when">{when}</p>}
+					<label className="project-note" htmlFor={`${id}-note`}>
+						Note
+					</label>
+					<textarea
+						id={`${id}-note`}
+						className="project-note-field"
+						rows={4}
+						value={note}
+						maxLength={NOTE_LONGEST}
+						placeholder="What is it, and where did you stop?"
+						onChange={(e) => {
+							setNote(e.target.value);
+							saver.save({ note: e.target.value }, NOTE_SETTLES);
+						}}
+						onBlur={() => void saver.flush()}
+					/>
+					{left <= NOTE_NEAR_END && (
+						<p className="tag-hint">{left > 0 ? `Room for ${left} more` : "It is full"}</p>
+					)}
 					<TagEditor
 						tags={tags}
 						others={others}
 						seen={hints}
-						onChange={(next) => void save(next)}
+						onChange={(next) => {
+							setTags(next);
+							saver.save({ tags: next });
+						}}
 					/>
-					{trouble !== null && <p className="intro-trouble">{trouble}</p>}
-					<p className="tags-travel">Tags are kept in the project, and go with it.</p>
+					{trouble !== null && (
+						<p className="intro-trouble" role="alert">
+							{trouble}
+						</p>
+					)}
+					<p className="tags-travel">
+						Both are kept in the project. Whoever you give it to can read them.
+					</p>
 					<div className="example-foot">
-						<button type="button" className="tb primary" onClick={onClose}>
+						<button type="button" className="tb primary" onClick={() => void done()}>
 							Done
 						</button>
 					</div>
@@ -286,9 +349,9 @@ export function TagsWindow({
 /** Tab goes round inside the window, as in any dialog. */
 function staysInside(e: KeyboardEvent<HTMLElement>): void {
 	if (e.key !== "Tab") return;
-	const stops = [...e.currentTarget.querySelectorAll<HTMLElement>("button, input")].filter(
-		(el) => !el.matches(":disabled") && el.offsetParent !== null,
-	);
+	const stops = [
+		...e.currentTarget.querySelectorAll<HTMLElement>("button, input, textarea"),
+	].filter((el) => !el.matches(":disabled") && el.offsetParent !== null);
 	const [first, last] = [stops[0], stops[stops.length - 1]];
 	const at = document.activeElement;
 	const leaves = e.shiftKey ? at === first || at === e.currentTarget : at === last;

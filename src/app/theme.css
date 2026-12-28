@@ -19895,6 +19895,22 @@ p.licence-meta,
 	font-weight: 600;
 }
 
+/* The start of a note: two lines, the rest in its window. */
+.project-tile-about,
+.start-tile-what {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}
+
+.project-tile-about {
+	margin: 1px 0 2px;
+	font-size: var(--text-lg);
+}
+
 .project-tile-note {
 	font-size: var(--text-lg);
 	color: var(--fg-muted);
@@ -19957,7 +19973,31 @@ button.tb.project-more {
 	font-size: var(--text-lg);
 }
 
+.project-note-field {
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	min-height: 84px;
+	padding: 8px 10px;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-sm);
+	background: var(--bg-input);
+	font: inherit;
+	font-size: 14px;
+	line-height: 1.45;
+	color: var(--fg);
+	resize: vertical;
+}
+
+.project-note-field:focus {
+	outline: 0;
+	border-color: var(--accent);
+	box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.project-note,
 .tag-editor h4 {
+	display: block;
 	margin: 12px 0 6px;
 	font-size: var(--text-lg);
 	font-weight: 600;
@@ -20185,6 +20225,7 @@ button.tb.project-more {
 	}
 
 	/* Under 16 px, an iPhone zooms the page to a field as it is typed in. */
+	.project-note-field,
 	.tag-add input {
 		font-size: 16px;
 	}

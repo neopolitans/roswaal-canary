@@ -951,16 +951,6 @@ export function ColourPicker(props: ColourPickerProps) {
 			onDrop={() => setDropping(true)}
 		/>
 	);
-	if (inline) {
-		// Kept once the hand is off it, and once what it pressed has been done.
-		const settles = () => live && setTimeout(() => calls.current.onCommit(...latest.current()));
-		return (
-			<div ref={panel} className="cp-inline" onPointerUp={settles} onKeyUp={settles}>
-				{contents}
-			</div>
-		);
-	}
-	const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 	const dropped = (next?: PickState) => {
 		if (next) show(next);
 		setDropping(false);
@@ -968,6 +958,26 @@ export function ColourPicker(props: ColourPickerProps) {
 		requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>(".cp-tool")?.focus());
 	};
 	const zIndex = LAYER.menu + 1;
+	const dropper = dropping && source && (
+		<ColourDropper
+			source={source}
+			zIndex={zIndex + 1}
+			onTake={(rgb) => dropped(pickedRgb(state, rgb))}
+			onPixel={(hex) => dropped(typedHex(state, hex))}
+			onEnd={() => dropped()}
+		/>
+	);
+	if (inline) {
+		// Kept once the hand is off it, and once what it pressed has been done.
+		const settles = () => live && setTimeout(() => calls.current.onCommit(...latest.current()));
+		return (
+			<div ref={panel} className="cp-inline" onPointerUp={settles} onKeyUp={settles}>
+				{contents}
+				{dropper}
+			</div>
+		);
+	}
+	const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 	const place: CSSProperties = sheet
 		? { bottom: seen.foot }
 		: at
@@ -1034,15 +1044,7 @@ export function ColourPicker(props: ColourPickerProps) {
 			>
 				{contents}
 			</div>
-			{dropping && source && (
-				<ColourDropper
-					source={source}
-					zIndex={zIndex + 1}
-					onTake={(rgb) => dropped(pickedRgb(state, rgb))}
-					onPixel={(hex) => dropped(typedHex(state, hex))}
-					onEnd={() => dropped()}
-				/>
-			)}
+			{dropper}
 		</div>,
 		document.body,
 	);

@@ -31,20 +31,36 @@ export function besideFrom(anchor: HTMLElement): Box {
 const PANELS =
 	".card, .drawer, .place-properties, .seq-card, .shapes-card, .shapes-drawer, .shapes-hand";
 
-/** A column of tools over the 3D view, and the view's ball at that side with it: neither is covered. */
+/** A column of tools over the 3D view, and the ball and the columns that stand at that side with it: none is covered. */
 function columnOf(anchor: HTMLElement): Pick<Box, "left" | "right"> | null {
-	const column = anchor.closest(".vp-col, .vp-view--ball");
+	const column = anchor.closest(STAND);
 	if (!column) return null;
-	const own = column.getBoundingClientRect();
-	const all = [
-		own,
-		...[...document.querySelectorAll(".vp-view--ball")].map((one) => one.getBoundingClientRect()),
-	];
-	const side = all.filter(({ left, right }) => left < own.right && right > own.left);
-	return {
-		left: Math.min(...side.map(({ left }) => left)),
-		right: Math.max(...side.map(({ right }) => right)),
-	};
+	const all = [...document.querySelectorAll(STAND)].map((one) => one.getBoundingClientRect());
+	return alongside(column.getBoundingClientRect(), all);
+}
+const STAND = ".vp-col, .vp-view--ball";
+/** Two that are no further apart are beside each other: nothing goes between them. */
+const NEXT = 24;
+
+/** From the first to the last of what stands with `own`, one beside the other. */
+export function alongside(
+	own: Pick<Box, "left" | "right">,
+	all: readonly Pick<Box, "left" | "right">[],
+): Pick<Box, "left" | "right"> {
+	let { left, right } = own;
+	for (let more = true; more; ) {
+		const next = all.filter(
+			(one) =>
+				one.right > one.left &&
+				one.left < right + NEXT &&
+				one.right > left - NEXT &&
+				(one.left < left || one.right > right),
+		);
+		more = next.length > 0;
+		left = Math.min(left, ...next.map((one) => one.left));
+		right = Math.max(right, ...next.map((one) => one.right));
+	}
+	return { left, right };
 }
 
 /** A place along the window, moved to where all of the picker is in it. */

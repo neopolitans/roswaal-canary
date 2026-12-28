@@ -219,7 +219,7 @@ async function main() {
 async function filmFolder() {
 	const asked = process.env.ROSWAAL_FRONT_FILM;
 	if (asked === "none") return null;
-	const draft = ["docs", "design", "front-page", "hands"];
+	const draft = ["docs", "design", "front-page", "hands-new"];
 	const places = asked ? [asked] : [join(root, ...draft)];
 	if (!asked) {
 		try {

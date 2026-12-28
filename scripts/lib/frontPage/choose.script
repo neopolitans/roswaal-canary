@@ -10,8 +10,12 @@
 // The film is only fetched where it is shown, and her pieces only where they are drawn.
 const ROOT=document.documentElement,FILMS=(ROOT.dataset.film||'').split(' ').filter(Boolean),LOCAL='local' in ROOT.dataset,VER=ROOT.dataset.v?'?v='+encodeURIComponent(ROOT.dataset.v):'',KEEP='roswaal-front-shows';
 let shows='';
-/** What is shown now and why: for a test to read, and in a build on one's own machine a small line at the foot. */
-function say(what,reason){shows=what;ROOT.dataset.shows=what;ROOT.dataset.why=reason;const el=$('shows');if(LOCAL&&el){el.hidden=false;el.textContent=`${what[0].toUpperCase()+what.slice(1)}: ${reason}`}}
+/** What is shown now and why: for a test to read (the page says neither). */
+function say(what,reason){shows=what;ROOT.dataset.shows=what;ROOT.dataset.why=reason}
+// A small, quiet count of the pictures a second, while her pieces are drawn live: over the last second, told twice a second, its
+// width never jumping. Not there with the film or the stills, in a print, or for a screen reader.
+{const el=$('shows'),ticks=[];let told='';hz=()=>{ticks.push(performance.now())};
+ setInterval(()=>{const now=performance.now();while(ticks.length&&ticks[0]<now-1000)ticks.shift();const on=shows==='live'&&live&&!lagging&&!document.hidden&&!document.body.classList.contains('measuring')&&ticks.length>0,text=on?`${ticks.length} Hz`:'';if(text!==told){told=text;el.hidden=!on;el.textContent=text}},500)}
 const remember=(what,reason)=>{try{sessionStorage.setItem(KEEP,JSON.stringify({shows:what,why:reason}))}catch{}};
 
 /**

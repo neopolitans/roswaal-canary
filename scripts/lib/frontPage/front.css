@@ -113,6 +113,11 @@ h1,h2{margin:0;font-weight:900;line-height:1.02;text-wrap:balance;letter-spacing
 /* at her hands the rest of the picture is shaded softly, the light left on her hands and the boat */
 .dusk{position:fixed;z-index:0;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse 30% 44% at var(--hx,50%) 50%,#06182e00 0%,#06182e00 58%,#06182e80 100%)}
 @media (max-aspect-ratio:4/5){.words p{margin-top:10px;font-size:17px}.words .of{font-size:13px;margin-top:4px;line-height:1.35}.num{margin-bottom:8px}.tag{margin-top:12px}.go{min-height:50px;margin-top:14px}.dusk{display:none}}
+.badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px!important;max-width:none!important}
+.badges a{display:inline-flex;align-items:center;min-height:30px;padding:0 10px;border:1px solid #ffffff8c;border-radius:6px;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;text-decoration:none;color:#eef6f9;background:#06182e4d;text-shadow:0 1px 2px #06182e,0 0 3px #06182e;transition:background .12s}
+.badges a:hover,.badges a:focus-visible{background:#06182e99}
+#s0 .badges+[data-w="p"]{margin-top:14px}
+@media (pointer:coarse){.badges a{min-height:40px;padding:0 13px}}
 
 /* the site's own: a slim strip under the last stop for what a foot says; and in a build on one's own machine, what is shown and why */
 .foot{position:relative;z-index:2;scroll-snap-align:end;margin:0;padding:16px var(--pad) calc(58px + env(safe-area-inset-bottom));background:var(--deep);border-top:1px solid #ffffff1f;font-size:12px;line-height:1.55;color:#b9cfdc}
@@ -120,7 +125,8 @@ h1,h2{margin:0;font-weight:900;line-height:1.02;text-wrap:balance;letter-spacing
 .foot .version{font-weight:700;color:#e9f3f7}.foot p{margin:0;max-width:92ch;font-size:12px;text-wrap:pretty}
 @media (pointer:coarse){.foot li{min-height:32px}}
 .strip{position:fixed;z-index:6;top:0;left:0;right:0;margin:0;padding:3px var(--pad);font-size:12px;font-weight:600;text-align:center;color:#231a00;background:#f0c24b}.strip a{color:inherit}
-#shows{position:fixed;z-index:6;right:8px;bottom:4px;margin:0;padding:1px 7px;border-radius:4px;font:11px/1.5 ui-monospace,Consolas,monospace;color:#d3e4ec;background:#06182ecc;pointer-events:none}#shows[hidden]{display:none}
+#shows{position:fixed;z-index:6;right:10px;bottom:6px;margin:0;min-width:5.6ch;text-align:right;font:500 11px/1.4 inherit;font-variant-numeric:tabular-nums;letter-spacing:.04em;color:#d3e4ecb3;text-shadow:0 0 2px #06182e,0 1px 2px #06182e;pointer-events:none;user-select:none}#shows[hidden]{display:none}
+@media print{#shows{display:none}}
 .fv.first{transition:opacity .9s linear}
 .fv.warm{visibility:hidden}
 /* the painted stop: the editor's own pictures of the street, over the picture and under the words */

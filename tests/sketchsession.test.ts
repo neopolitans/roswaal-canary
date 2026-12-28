@@ -15,6 +15,8 @@ import {
 import { readSketch, sketchMark, writeSketch } from "../src/core/sketches/sketchFile.js";
 import { thingsOf } from "../src/core/sketches/things.js";
 import type { HandEvent } from "../src/extensions/placeEditor/app/shapes/hands.js";
+import { PEN } from "../src/extensions/placeEditor/app/shapes/strokes.js";
+import { pencilLaid, pencilPress } from "../src/extensions/placeEditor/app/sketches/applePencil.js";
 import { type BookKeeping, SketchBook } from "../src/extensions/placeEditor/app/sketches/book.js";
 import { SKETCH_GESTURES, sketchKey } from "../src/extensions/placeEditor/app/sketches/gestures.js";
 import {
@@ -414,6 +416,58 @@ describe("a line on a paper", () => {
 		expect(press[0]).toBeLessThan(0.2);
 		expect(Math.max(...press)).toBeGreaterThan(0.6);
 		expect(points[4]).toBeGreaterThan(0.2);
+	});
+});
+
+describe("a line by an Apple Pencil", () => {
+	const upright = Math.PI / 2;
+	/** A line pressed and held as a hand does that writes, 40 degrees off upright, and what is kept of it. */
+	const written = async (kind: "pencil" | "ink", ipad: boolean) => {
+		vi.stubGlobal("navigator", { maxTouchPoints: ipad ? 5 : 0 });
+		vi.stubGlobal("CSS", { supports: (_: string, value: string) => ipad && /apple/.test(value) });
+		const on = open();
+		on.session.addPaper("facing");
+		on.session.take(kind);
+		const pen = { pointerType: "pen", altitudeAngle: upright - 0.7, tiltX: 40 };
+		await draw(
+			on,
+			across(400).map(([x, y]) => [x, y] as const),
+			{ more: { ...pen, pressure: 0.13 } },
+		);
+		vi.unstubAllGlobals();
+		const [{ points }] = linesOf(on);
+		const o = ((points.length / POINT) >> 1) * POINT;
+		return { press: points[o + 3], lean: points[o + 4] };
+	};
+
+	it("is as firm as a hand that writes means it, and is not laid down till it is", () => {
+		expect(pencilPress(0.24)).toBeCloseTo(0.6, 6);
+		expect(pencilPress(0.13)).toBeGreaterThan(0.45);
+		expect([pencilPress(0), pencilPress(1)]).toEqual([0, 1]);
+		for (let p = 0.05; p < 1; p += 0.05)
+			expect(pencilPress(p)).toBeGreaterThan(pencilPress(p - 0.05));
+		const laid = (altitudeAngle: number | undefined, tiltX = 0) =>
+			pencilLaid({ pointerType: "pen", pressure: 1, tiltX, tiltY: 0, altitudeAngle }, PEN);
+		for (const off of [0, 0.4, 0.7, 0.8]) expect(laid(upright - off)).toBeCloseTo(0, 9);
+		expect(laid(upright - 1.02)).toBeGreaterThan(0.4);
+		expect(laid(upright - 1.3)).toBe(1);
+		expect([laid(undefined, 40), laid(undefined, 70), laid(0, 0)]).toEqual([
+			0,
+			expect.any(Number),
+			0,
+		]);
+		expect(laid(undefined, 70)).toBeGreaterThan(0.8);
+		expect(
+			pencilLaid({ pointerType: "pen", pressure: 1, tiltX: 80, tiltY: 0 }, { ...PEN, tilt: false }),
+		).toBe(0);
+	});
+
+	it("is read so on an iPad alone, and ink is as it was", async () => {
+		const [there, here] = [await written("pencil", true), await written("pencil", false)];
+		expect(there.lean).toBe(0);
+		expect(here.lean).toBeGreaterThan(0.2);
+		expect(there.press).toBeGreaterThan(here.press * 3);
+		expect(await written("ink", true)).toEqual(await written("ink", false));
 	});
 });
 

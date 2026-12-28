@@ -8,8 +8,12 @@ import { DeepShot } from "../src/extensions/placeEditor/app/viewport/deepShot.js
 import {
 	inOrder,
 	isOrdered,
+	LINE_FS_GLSL,
 	LineRows,
+	PENCIL_BLOCK,
 	type PencilPage,
+	pencilBlock,
+	pencilWgsl,
 	ROW,
 	stepsOf,
 } from "../src/extensions/placeEditor/app/viewport/pencil.js";
@@ -171,6 +175,42 @@ describe("the steps it is drawn in", () => {
 		expect(rows.order).toBe(joints(line(0)) + 1);
 		rows.set([line(0)]);
 		expect(rows.even).toBe(false);
+	});
+});
+
+describe("a pencil's tooth", () => {
+	it("goes by the page's pixels, which each step is told, never fewer than the screen's", () => {
+		const page = { paper: null, layers: [{ rows: new LineRows(), strong: 1 }] };
+		const step = {
+			draws: "lines" as const,
+			part: { page, cuts: [] },
+			rows: null,
+			strong: 1,
+			base: 0,
+		};
+		const size = { width: 100, height: 100, deepWidth: 100, deepHeight: 100 };
+		const viewProj = new Float32Array(16).fill(1);
+		for (const [ratio, told] of [
+			[1, 1],
+			[2, 2],
+			[0.6, 1],
+		]) {
+			const out = new Float32Array(PENCIL_BLOCK);
+			pencilBlock(step, { ...size, viewProj, eye: [0, 0, 0], ratio }, out, 0, false);
+			expect(out[67]).toBe(told);
+		}
+	});
+	it("is the same sum in both renderers", () => {
+		const sums = (code: string) =>
+			["float k = ", "let k = ", "lean = mix(L.x, L.y, t), k = "]
+				.concat("least = ")
+				.flatMap((from) => {
+					const at = code.indexOf(from);
+					return at < 0 ? [] : [code.slice(at + from.length, code.indexOf(";", at))];
+				})
+				.map((sum) => sum.replaceAll("P.more", "pMore").replace(/\s/g, ""));
+		expect(sums(LINE_FS_GLSL)).toEqual(sums(pencilWgsl(1)));
+		expect(sums(LINE_FS_GLSL)).toHaveLength(2);
 	});
 });
 

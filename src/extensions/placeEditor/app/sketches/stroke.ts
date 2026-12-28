@@ -68,6 +68,7 @@ import {
 } from "../shapes/strokes.js";
 import type { DeepShot } from "../viewport/deepShot.js";
 import type { LineRows } from "../viewport/pencil.js";
+import { hasApplePencil, pencilLaid, pencilPress } from "./applePencil.js";
 
 /** What a line is drawn with. */
 export interface Pencil {
@@ -214,7 +215,14 @@ export class SketchStroke {
 	) {
 		this.planes = air?.planes ?? null;
 		this.air = air && air.planes.begin(air.reach, air.at, air.note);
+		this.apple = isPen && pencil.kind === "pencil" && hasApplePencil();
 		if (pen.hold) this.still = new Rest(pen.wait * 1000);
+	}
+
+	/** A pencil line by an Apple Pencil, which says pressure and lean by a measure of its own. */
+	private readonly apple: boolean;
+	private leant(e: HandEvent): number {
+		return this.apple ? pencilLaid(e, this.pen) : lean(e, this.pen);
 	}
 
 	// -- in the air: see `core/sketches/planes.ts` -----------------------------------------------
@@ -321,7 +329,7 @@ export class SketchStroke {
 			const was = this.raw[this.raw.length - 1];
 			if (was && Math.hypot(x - was.x, y - was.y) < SAME) continue;
 			if (air) {
-				const press = { press: 0, lean: lean(e, this.pen), ...this.pressed(e, was) };
+				const press = { press: 0, lean: this.leant(e), ...this.pressed(e, was) };
 				this.raw.push({ x, y, p: [0, 0, 0], n: null, leaps: false, ...press });
 				continue;
 			}
@@ -334,7 +342,7 @@ export class SketchStroke {
 			const world = paper ? onPaper(paper, at.p[0], at.p[1]) : at.p;
 			this.far = -dot(sub(world, eye), back);
 			this.px ||= this.far * pixel;
-			this.raw.push({ x, y, ...at, press: 0, lean: lean(e, this.pen), ...this.pressed(e, was) });
+			this.raw.push({ x, y, ...at, press: 0, lean: this.leant(e), ...this.pressed(e, was) });
 		}
 		this.lay();
 		return true;
@@ -482,7 +490,11 @@ export class SketchStroke {
 		const raw = this.air ? this.laid : this.raw;
 		const heard = isPen && pen.press && !this.quiet;
 		for (const q of raw)
-			q.press = heard ? pressureShaped(q.said, pen) : isPen && !pen.press ? 0.6 : q.pace;
+			q.press = heard
+				? pressureShaped(this.apple ? pencilPress(q.said) : q.said, pen)
+				: isPen && !pen.press
+					? 0.6
+					: q.pace;
 		const runs: Placed[][] = [];
 		for (const q of raw) {
 			const run = runs[runs.length - 1];

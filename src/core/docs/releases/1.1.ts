@@ -55,6 +55,7 @@ export const RELEASES_1_1: Release[] = [
 		],
 		fixed: [
 			"A project exported as .zip opens again with its place when the place is over 8 MB. The place was left out.",
+			"The pencil can be read on an iPad: lines by an Apple Pencil are firmer and no longer full of gaps.",
 			"In 3D, a ring kept still stays as you see it, also where it began on a hillside: seen from above it lies level.",
 			"`Alt`, let go of after turning the view, no longer opens the browser's own menu.",
 			"**Sketch** or **Sculpt** pressed while a large place is still opening goes there as soon as it can.",

@@ -556,7 +556,7 @@ export function pencilBlock(
 	const edge = paper?.picked ? [2 * frame.ratio, -spare] : [frame.ratio, spare];
 	out.set([wide / 2, high / 2, ...edge], at + 44);
 	for (let i = 0; i < CUTS; i++) out.set(cuts[i] ?? [0, 0, 0, -1], at + 48 + i * 4);
-	out.set([base, strong, ordered ? 1 : 0, 0], at + 64);
+	out.set([base, strong, ordered ? 1 : 0, Math.max(1, frame.ratio)], at + 64);
 }
 
 // -- shaders -----------------------------------------------------------------------------
@@ -565,6 +565,8 @@ export function pencilBlock(
 const PAPER = [0.965, 0.955, 0.93];
 const EDGE = [0.1, 0.11, 0.13, 0.3];
 const PICKED = [0.42, 0.69, 0.93, 0.95];
+/** How much of a pencil's line is in the gaps of its tooth, on a screen of two pixels to one of the page's or more; none on one with as many. */
+const FILLED = 0.35;
 /** What the place fades to: tracing paper. */
 const VEIL = [0.93, 0.92, 0.895];
 const list = (v: readonly number[]) => v.map((x) => x.toFixed(4)).join(", ");
@@ -578,7 +580,7 @@ const list = (v: readonly number[]) => v.map((x) => x.toFixed(4)).join(", ");
 export const pencilWgsl = (samples: number) => /* wgsl */ `
 struct Part {
 	vp: mat4x4f, world: mat4x4f, eye: vec4f, px: vec4f, look: vec4f, half: vec4f, cuts: array<vec4f, ${CUTS}>,
-	// What comes before it in the order, how much of its layer shows, and whether there is an order at all.
+	// What comes before it in the order, how much of its layer shows, whether there is an order at all, and the screen's pixels to one of the page's, 1 or more.
 	more: vec4f, rest: array<vec4f, 15>,
 };
 @group(0) @binding(0) var<uniform> P: Part;
@@ -765,13 +767,15 @@ fn ink(v: Line) -> vec4f {
 	let side = select(-d, d, dot(g, vec2f(-ab.y, ab.x)) > 0.0);
 	let at = select(v.q, vec2f(mix(v.L.z, v.L.w, t), side / v.I.z), loose);
 	let foot = select(max(length(gx), length(gy)), 1.0 / v.I.z, loose);
-	// A pencil: the paper's tooth in it once it is wide enough to be seen, more of it the lighter it is pressed.
+	// A pencil: the paper's tooth in it once it is wide enough to be seen, by the page's pixels and not the screen's, more of it the lighter it is pressed.
+	// On a fine screen the gaps of it are too small to be seen as a tooth, and only take from the line: some of it is in them too.
 	let lean = mix(v.L.x, v.L.y, t);
-	let k = smoothstep(1.0, 3.4, rr / ft);
+	let k = smoothstep(1.0, 3.4, rr / (ft * P.more.w));
 	let bare = mix(0.5, smoothstep(0.2, 0.8, grain(at, foot)), k * (0.92 - 0.34 * lean));
 	let p = strong * (1.0 - 0.4 * u * u * k);
 	let soft = clamp(0.5 + (rr * 0.86 - d) / max(ft * 1.6, rr * 0.3), 0.0, 1.0);
-	var a = mix(cover, soft, k) * clamp((p * 1.36 + 0.1 - bare) / mix(0.62, 0.46, p), 0.0, 1.0)
+	let least = ${FILLED} * clamp(P.more.w - 1.0, 0.0, 1.0);
+	var a = mix(cover, soft, k) * max(clamp((p * 1.36 + 0.1 - bare) / mix(0.62, 0.46, p), 0.0, 1.0), least)
 		* (0.42 + 0.6 * p) * mix(1.0, 0.6, lean);
 	let across = r / v.I.z;
 	if (kind > 2.5) {
@@ -1027,11 +1031,12 @@ void main() {
 	float side = dot(g, vec2(-ab.y, ab.x)) > 0.0 ? d : -d;
 	vec2 at = loose ? vec2(mix(L.z, L.w, t), side / I.z) : q;
 	float foot = loose ? 1.0 / I.z : max(length(gx), length(gy));
-	float lean = mix(L.x, L.y, t), k = smoothstep(1.0, 3.4, rr / ft);
+	float lean = mix(L.x, L.y, t), k = smoothstep(1.0, 3.4, rr / (ft * pMore.w));
 	float bare = mix(0.5, smoothstep(0.2, 0.8, grain(at, foot)), k * (0.92 - 0.34 * lean));
 	float p = strong * (1.0 - 0.4 * u * u * k);
 	float soft = clamp(0.5 + (rr * 0.86 - d) / max(ft * 1.6, rr * 0.3), 0.0, 1.0);
-	float a = mix(cover, soft, k) * clamp((p * 1.36 + 0.1 - bare) / mix(0.62, 0.46, p), 0.0, 1.0)
+	float least = ${FILLED} * clamp(pMore.w - 1.0, 0.0, 1.0);
+	float a = mix(cover, soft, k) * max(clamp((p * 1.36 + 0.1 - bare) / mix(0.62, 0.46, p), 0.0, 1.0), least)
 		* (0.42 + 0.6 * p) * mix(1.0, 0.6, lean);
 	float across = r / I.z;
 	if (kind > 2.5) {

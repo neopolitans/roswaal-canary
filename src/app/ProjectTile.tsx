@@ -14,6 +14,8 @@ import { Icon, type IconName } from "./icons.jsx";
 
 export interface ProjectTileProps {
 	name: string;
+	/** Its note, or an example's words: the start of it shows. */
+	about?: string;
 	/** When it was opened, or what is wrong with it. */
 	note?: string;
 	picture?: string;
@@ -75,6 +77,7 @@ export function ProjectTile(props: ProjectTileProps) {
 					)}
 				</span>
 				<span className="project-tile-name">{name}</span>
+				{props.about && <span className="project-tile-about">{props.about}</span>}
 				{note && <span className="project-tile-note">{note}</span>}
 				<ProjectTags tags={[...shown.under, ...counts]} />
 			</button>

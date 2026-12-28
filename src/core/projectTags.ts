@@ -9,8 +9,6 @@
  */
 
 import { KIND_LABEL, type ProjectFacts, type ProjectKind, projectKind } from "./projectKind.js";
-import { settingsIn } from "./projectVersion.js";
-import { formatLike } from "./rojoImport.js";
 
 /** Roswaal's own, in the order of the 3D view's modes. */
 export const MADE_TAGS = ["Build", "Sculpt", "Sketch"] as const;
@@ -56,29 +54,6 @@ export function cleanTags(value: unknown): ProjectTag[] {
 	}
 	// Roswaal's own come first, in one order, wherever they were added.
 	return [...MADE_TAGS.filter((one) => out.includes(one)), ...out.filter((one) => !isMade(one))];
-}
-
-/** The tags a `roswaal.json` holds, or none where it does not read. */
-export const tagsIn = (text: string | null | undefined): ProjectTag[] =>
-	text == null ? [] : cleanTags(settingsIn(text)?.tags);
-
-/**
- * A `roswaal.json`'s text with other tags in it, or null where it is no such
- * file. Nothing else in it changes, not even the version it was saved with:
- * a tag is nothing another Roswaal has to be asked about.
- */
-export function tagsPutIn(text: string, tags: readonly string[]): string | null {
-	const settings = settingsIn(text);
-	if (!settings) return null;
-	const kept = cleanTags(tags);
-	const { tags: _was, ...rest } = settings;
-	const next =
-		kept.length > 0
-			? "tags" in settings
-				? { ...settings, tags: kept }
-				: { ...rest, tags: kept }
-			: rest;
-	return formatLike(`${JSON.stringify(next, null, 2)}\n`, text);
 }
 
 /** Whether a tag is one of Roswaal's own. */

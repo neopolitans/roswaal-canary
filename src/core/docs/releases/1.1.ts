@@ -16,7 +16,8 @@ export const RELEASES_1_1: Release[] = [
 		added: [
 			"**Gradients and curves** can be edited in Properties: the Color, Size, Transparency and more of ParticleEmitters, Beams, Trails and UIGradients. Drag stops and points, and the 3D view follows for particles and beams.",
 			"`Ctrl` + `D` duplicates what is picked in the place: `Cmd` + `D` on a Mac.",
-			"**Tags on your projects.** **⋯** on a project, then **Tags…**: Build, Sculpt and Sketch, each with its sign on the picture, and words of your own. They are kept in the project and go with it.",
+			"**A note on a project**: what it is, or where you stopped. **⋯** on a project, then **Note and Tags…**. The start of it shows under the name. It is kept in the project, so whoever you give the project to can read it.",
+			"**Tags on your projects**, in the same window: Build, Sculpt and Sketch, each with its sign on the picture, and words of your own. They are kept in the project and go with it.",
 			"Filter the projects panel by several tags at once, your own projects and the examples together. Each says how many it would leave.",
 			"`P` turns **Pivot** on and off in the 3D view.",
 			"**A new colour picker**, everywhere a colour is picked: three wheels, Roblox's named colours, numbers, hex and Luau typed or pasted, a dropper for the 3D view, and saved colours. A part shows its colour as you pick it, and the whole of it is one step to undo.",

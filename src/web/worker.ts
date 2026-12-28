@@ -568,10 +568,10 @@ async function keptAnswer(message: KeptMessage): Promise<Reply> {
 			// The space it had may be what the open one was waiting for.
 			await store.retry();
 		}
-		if (message.do === "tag") {
-			// The one in front is the editor's to change, by `PUT /project/tags`.
+		if (message.do === "about") {
+			// The one in front is the editor's to change, by `PUT /project/about`.
 			if (message.project === keptId && usingVolume())
-				throw new Error("It is open. Change its tags there.");
+				throw new Error("It is open. Change that there.");
 			if (!(await tabs.take(message.project))) throw new Error("It is open in another tab.");
 			// Behind a folder on disk, as above.
 			if (message.project === keptId) {
@@ -579,7 +579,7 @@ async function keptAnswer(message: KeptMessage): Promise<Reply> {
 				handOver();
 			}
 			try {
-				await kept.tag(message.project, message.tags);
+				await kept.about(message.project, message.change);
 			} finally {
 				tabs.release(message.project);
 			}

@@ -17,6 +17,8 @@ export interface ProjectFacts {
 	place?: boolean;
 	/** The tags it was given: `projectTags.ts`. */
 	tags?: readonly string[];
+	/** And the note: `projectAbout.ts`. */
+	note?: string;
 }
 
 /** Its kind, or none until the host has said what it compiles for. */

@@ -42,8 +42,8 @@ export {
 	refuseUnaskedVersion,
 	versionQuestionAt,
 	versionRefusal,
+	writeAbout,
 	writeConfig,
-	writeTags,
 } from "./config.js";
 export {
 	collectMaps,

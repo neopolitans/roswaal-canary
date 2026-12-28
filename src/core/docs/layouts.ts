@@ -500,6 +500,8 @@ function markAt(height: number, art: ToolbarArt, tint?: string): string {
 function projectTileHtml(
 	tile: {
 		name: string;
+		/** An example's words, under its name. */
+		what?: string;
 		note?: string;
 		kind: ProjectKind;
 		tags: string[];
@@ -529,6 +531,7 @@ function projectTileHtml(
 		`<div class="project-tile${on ? " on" : ""}"${attributes}><button type="button" class="project-tile-open"${INERT}>` +
 		`<span class="project-tile-picture"><span class="project-picture-foot"><span class="project-kinds">${kinds}</span>${detail}</span>${warning}</span>` +
 		`<span class="project-tile-name">${escapeXml(tile.name)}</span>` +
+		(tile.what ? `<span class="project-tile-about">${escapeXml(tile.what)}</span>` : "") +
 		(tile.note ? `<span class="project-tile-note">${escapeXml(tile.note)}</span>` : "") +
 		`<span class="project-tags">${shown.under.map((tag) => `<span>${escapeXml(tag)}</span>`).join("")}</span></button></div>`
 	);

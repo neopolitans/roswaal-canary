@@ -397,7 +397,9 @@ export function ProjectPicker({
 
 	const wanted = filter.trim().toLowerCase();
 	const shown = recent.filter((path) =>
-		[path, ...(looks[path]?.tags ?? [])].some((one) => one.toLowerCase().includes(wanted)),
+		[path, looks[path]?.note ?? "", ...(looks[path]?.tags ?? [])].some((one) =>
+			one.toLowerCase().includes(wanted),
+		),
 	);
 	const demos = DEMO_PROJECTS.filter((one) => demoRoots[one.dir] !== undefined);
 
@@ -537,6 +539,7 @@ export function ProjectPicker({
 									<ProjectTile
 										key={demo.dir}
 										name={demo.name}
+										about={demo.what}
 										note={taking === demo.dir ? "Copying…" : undefined}
 										picture={EXAMPLE_PICTURES[demo.dir]?.[0]}
 										kind={demo.kind}
@@ -650,6 +653,7 @@ function RecentCard({
 					)}
 					{at !== null && <span className="start-faint">· {sinceOpened(at)}</span>}
 				</span>
+				{look?.note && <span className="start-tile-what">{look.note}</span>}
 				<ProjectTags tags={look?.tags ?? []} />
 			</button>
 			<span className="start-tile-acts">

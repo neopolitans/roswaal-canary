@@ -244,13 +244,13 @@ import {
 	unsyncedGraphs,
 	versionQuestionAt,
 	versionRefusal,
+	writeAbout,
 	writeConfig,
 	writeLuaurcFile,
 	writeMap,
 	writePlaceFile,
 	writeScript,
 	writeSource,
-	writeTags,
 } from "./project.js";
 import {
 	bytes as bytesOf,
@@ -306,6 +306,8 @@ export interface HostCapabilities {
 		place?: boolean;
 		/** The tags it was given, for the projects list. */
 		tags?: string[];
+		/** And its note. */
+		note?: string;
 	}>;
 	browse?(startIn?: string): Promise<string | null>;
 	/**
@@ -414,7 +416,7 @@ const CHECKS_EVERY_EDIT = false;
  * in CI, or by an open editor, must not have its settings changed by it. Nor
  * an edit to the place, which writes nothing until `POST /place/save`. That
  * and `POST /wally/add` record it themselves, as they do not always write. Nor
- * `PUT /project/tags`, which is a word on the projects list and nothing another
+ * `PUT /project/about`, which is a word on the projects list and nothing another
  * Roswaal could misread.
  */
 export const SAVES_PROJECT: ReadonlySet<string> = new Set([
@@ -1774,27 +1776,38 @@ export class ApiSession {
 			},
 
 			/**
-			 * The tags of the project at `root`, or of the open one, all of them
-			 * at once. Only the word list in its `roswaal.json` changes: nothing is
-			 * reloaded, compiled or recorded as a save, and the place is not read.
+			 * The tags or the note of the project at `root`, or of the open one:
+			 * what is given is put there whole, and what is not stays. Only those
+			 * keys of its `roswaal.json` change: nothing is reloaded, compiled or
+			 * recorded as a save, and the place is not read.
 			 */
-			"PUT /project/tags": async (req) => {
-				const body = fields<{ root: string; tags: string[] }>(req);
-				if (!Array.isArray(body.tags)) throw new HttpError(400, "Provide the tags, as a list.");
-				const root = body.root ? path.resolve(body.root) : this.project().root;
-				const tags = await writeTags(root, body.tags);
+			"PUT /project/about": async (req) => {
+				const {
+					root: at,
+					tags,
+					note,
+				} = fields<{ root: string; tags: string[]; note: string }>(req);
+				if (tags !== undefined && !Array.isArray(tags))
+					throw new HttpError(400, "Provide the tags, as a list.");
+				if (note !== undefined && typeof note !== "string")
+					throw new HttpError(400, "Provide the note, as text.");
+				const root = at ? path.resolve(at) : this.project().root;
+				const about = await writeAbout(root, { tags, note });
 				if (this.current?.root === root) {
-					if (tags.length > 0) this.current.config.tags = tags;
-					else delete this.current.config.tags;
+					const { config } = this.current;
+					if (about.tags.length > 0) config.tags = about.tags;
+					else delete config.tags;
+					if (about.note) config.note = about.note;
+					else delete config.note;
 				}
-				return { tags };
+				return about;
 			},
 
 			/**
 			 * What of Roswaal's own is in the open project, for the Tags window to
 			 * offer and never to add: whether its place has sketches.
 			 */
-			"GET /project/tags/seen": async () => {
+			"GET /project/about/seen": async () => {
 				const project = this.project();
 				const place = await findPlaceFile(project.root, project.config);
 				const sketch = place === null ? null : sketchesOf(place);

@@ -232,8 +232,9 @@ export function gettingStartedPage(): DocPage {
 									{
 										text:
 											"Click the Roswaal mark at the top left. The projects panel lists the ones " +
-											"you have opened before: click one to switch. **⋯** on one, then **Tags…**, says what " +
-											"was made in it: **Build**, **Sculpt**, **Sketch**, or a word of your own.",
+											"you have opened before: click one to switch. **⋯** on one, then **Note and Tags…**, " +
+											"is for a few words on where you stopped, and for tags: **Build**, **Sculpt**, " +
+											"**Sketch**, or a word of your own.",
 										window: WALK_EDITOR,
 										point: "The mark",
 									},

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { aboutIn, aboutPutIn, cleanNote, NOTE_LONGEST } from "../src/core/projectAbout.js";
 import {
 	cleanTag,
 	cleanTags,
@@ -15,11 +16,9 @@ import {
 	shownTags,
 	TAG_LONGEST,
 	TAGS_MOST,
-	tagsIn,
-	tagsPutIn,
 } from "../src/core/projectTags.js";
 import { inspectFolder } from "../src/server/app.js";
-import { parseConfig, writeConfig, writeTags } from "../src/server/config.js";
+import { parseConfig, writeAbout, writeConfig } from "../src/server/config.js";
 import { ApiSession } from "../src/server/routes.js";
 
 describe("a word as a tag", () => {
@@ -45,6 +44,21 @@ describe("a project's tags", () => {
 		]);
 		expect(cleanTags("Build")).toEqual([]);
 		expect(cleanTags(Array.from({ length: 40 }, (_, i) => `t${i}`))).toHaveLength(TAGS_MOST);
+	});
+});
+
+describe("a note", () => {
+	it("is plain text of a paragraph or two, its lines as they were written", () => {
+		expect(cleanNote("One.\r\nTwo.  \n\n\n\nThree.\t!")).toBe("One.\nTwo.\n\nThree. !");
+		expect(cleanNote("a".repeat(5000))).toHaveLength(NOTE_LONGEST);
+		expect(cleanNote("🌊".repeat(5000))).toBe("🌊".repeat(NOTE_LONGEST));
+		for (const none of [null, 4, ["a"], { a: 1 }, " \n "]) expect(cleanNote(none)).toBe("");
+	});
+
+	it("holds nothing that hides or turns round what is written", () => {
+		expect(cleanNote("a\u202eb\u0000c\u200bd\u2066e")).toBe("abcde");
+		// Marks of the languages that need them stay.
+		expect(cleanNote("می\u200cخواهم 👩\u200d🎨")).toBe("می\u200cخواهم 👩\u200d🎨");
 	});
 });
 
@@ -92,11 +106,11 @@ describe("roswaal.json", () => {
 		'{\n\t"schemaVersion": 1,\n\t"savedWith": "1.0.3",\n\t"ahead": {\n\t\t"of": 1\n\t}\n}';
 
 	it("changes by its tags alone, and in the way it was laid out", () => {
-		const tagged = tagsPutIn(text, ["city", "build"]);
+		const tagged = aboutPutIn(text, { tags: ["city", "build"] });
 		expect(tagged).toBe(text.replace(/\n}$/, ',\n\t"tags": [\n\t\t"Build",\n\t\t"city"\n\t]\n}'));
-		expect(tagsIn(tagged)).toEqual(["Build", "city"]);
-		expect(tagsPutIn(tagged!, [])).toBe(text);
-		expect(tagsPutIn("{ broken", ["Build"])).toBeNull();
+		expect(aboutIn(tagged)).toEqual({ tags: ["Build", "city"], note: "" });
+		expect(aboutPutIn(tagged!, { tags: [] })).toBe(text);
+		expect(aboutPutIn("{ broken", { tags: ["Build"] })).toBeNull();
 	});
 
 	it("opens whatever its tags are", () => {
@@ -132,10 +146,8 @@ describe("giving a project its tags", () => {
 		await session.handle("POST", "/project/open", { body: { root, acceptVersion: true } });
 		const files = (await readdir(root, { recursive: true })).sort();
 		expect(
-			await session.handle("PUT", "/project/tags", { body: { tags: ["night", "sketch"] } }),
-		).toEqual({
-			tags: ["Sketch", "night"],
-		});
+			await session.handle("PUT", "/project/about", { body: { tags: ["night", "sketch"] } }),
+		).toEqual({ tags: ["Sketch", "night"], note: "" });
 		expect(await settings()).toEqual({
 			schemaVersion: 1,
 			savedWith: "1.0.3",
@@ -145,44 +157,73 @@ describe("giving a project its tags", () => {
 		expect((await stat(path.join(root, "place.rbxl"))).mtimeMs).toBe(before.mtimeMs);
 		expect(session.current?.config.tags).toEqual(["Sketch", "night"]);
 
-		await session.handle("PUT", "/project/tags", { body: { tags: [] } });
+		await session.handle("PUT", "/project/about", { body: { tags: [] } });
 		expect(await settings()).toEqual({ schemaVersion: 1, savedWith: "1.0.3" });
 	});
 
 	it("does so for one that is not open, and refuses a folder that is no project", async () => {
 		await project();
 		const session = new ApiSession();
-		await session.handle("PUT", "/project/tags", { body: { root, tags: ["Build"] } });
+		await session.handle("PUT", "/project/about", { body: { root, tags: ["Build"] } });
 		expect(await inspectFolder(root)).toMatchObject({ place: true, tags: ["Build"] });
 		const bare = path.join(root, ".roswaal");
 		await expect(
-			session.handle("PUT", "/project/tags", { body: { root: bare, tags: ["Build"] } }),
+			session.handle("PUT", "/project/about", { body: { root: bare, tags: ["Build"] } }),
 		).rejects.toThrow("no project there");
 		expect(await readdir(bare)).toEqual(["sketches"]);
 		await expect(
-			session.handle("PUT", "/project/tags", { body: { root, tags: "Build" } }),
+			session.handle("PUT", "/project/about", { body: { root, tags: "Build" } }),
 		).rejects.toThrow("as a list");
 	});
 
 	it("is not undone by an editor that saves the settings it was given before", async () => {
 		await project();
 		const old = parseConfig(await settings());
-		await writeTags(root, ["Build"]);
+		await writeAbout(root, { tags: ["Build"] });
 		await writeConfig(root, { ...old, comments: false });
 		expect(await settings()).toMatchObject({ comments: false, tags: ["Build"] });
+		await writeAbout(root, { note: "Stopped at the bridge." });
+		await writeConfig(root, old);
+		expect(await settings()).toMatchObject({ note: "Stopped at the bridge.", tags: ["Build"] });
 		// Nor are tags of another shape, from a newer Roswaal, lost with it.
 		await writeFile(path.join(root, "roswaal.json"), '{"schemaVersion":1,"tags":{"later":1}}');
 		await writeConfig(root, old);
 		expect((await settings()).tags).toEqual({ later: 1 });
 	});
 
+	it("keeps a note beside them, and changes neither with the other", async () => {
+		await project();
+		const session = new ApiSession({ version: RC });
+		await session.handle("POST", "/project/open", { body: { root, acceptVersion: true } });
+		const put = (body: object) => session.handle("PUT", "/project/about", { body });
+		const files = (await readdir(root, { recursive: true })).sort();
+		await put({ tags: ["Build"] });
+		expect(await put({ note: "  The port.\r\nStopped at the bridge. " })).toEqual({
+			tags: ["Build"],
+			note: "The port.\nStopped at the bridge.",
+		});
+		expect(await settings()).toEqual({
+			schemaVersion: 1,
+			savedWith: "1.0.3",
+			tags: ["Build"],
+			note: "The port.\nStopped at the bridge.",
+		});
+		expect(await readFile(path.join(root, "place.rbxl"))).toEqual(PLACE);
+		expect((await readdir(root, { recursive: true })).sort()).toEqual(files);
+		expect(session.current?.config.note).toContain("bridge");
+		expect(await inspectFolder(root)).toMatchObject({ note: "The port.\nStopped at the bridge." });
+		expect(await put({ note: "" })).toEqual({ tags: ["Build"], note: "" });
+		expect((await settings()).note).toBeUndefined();
+		await expect(put({ note: { html: "<b>" } })).rejects.toThrow("as text");
+	});
+
 	it("offers Sketch where there are sketches, and adds nothing by itself", async () => {
 		await project();
 		const session = new ApiSession({ version: RC });
 		await session.handle("POST", "/project/open", { body: { root, acceptVersion: true } });
-		expect(await session.handle("GET", "/project/tags/seen")).toEqual({ seen: [] });
+		expect(await session.handle("GET", "/project/about/seen")).toEqual({ seen: [] });
 		await writeFile(path.join(root, ".roswaal/sketches/place.rbxl.sketches"), "{}");
-		expect(await session.handle("GET", "/project/tags/seen")).toEqual({ seen: ["Sketch"] });
+		expect(await session.handle("GET", "/project/about/seen")).toEqual({ seen: ["Sketch"] });
 		expect((await settings()).tags).toBeUndefined();
 	});
 });

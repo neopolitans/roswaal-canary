@@ -197,7 +197,62 @@ function placeOf(lines: readonly SketchLine[], mark: string): number {
 	return -1;
 }
 
+/** A few are looked for one by one; more than this by a list of where each is. */
+const FEW = 8;
+
 function withPut(was: readonly SketchLine[], gone: readonly string[], put: readonly Put[]) {
+	const marksIn = put.reduce((n, { lines }) => n + 1 + lines.length, gone.length);
+	const lines = marksIn > FEW ? withMany(was, gone, put) : withFew(was, gone, put);
+	return lines.length === was.length && lines.every((line, i) => line === was[i]) ? was : lines;
+}
+
+/** One line after another, so that one is put in or taken out without moving the rest. */
+interface Link {
+	line: SketchLine | null;
+	before: Link;
+	next: Link;
+}
+
+/** As `withFew`, in time that grows with what there is and not with that times what is asked. */
+function withMany(was: readonly SketchLine[], gone: readonly string[], put: readonly Put[]) {
+	const ends = { line: null } as unknown as Link;
+	ends.before = ends.next = ends;
+	const addAfter = (at: Link, line: SketchLine): Link => {
+		const link: Link = { line, before: at, next: at.next };
+		at.next.before = link;
+		at.next = link;
+		return link;
+	};
+	// The last of each mark at the end of its list.
+	const at = new Map<string, Link[]>();
+	const known = (mark: string, link: Link) => {
+		const all = at.get(mark);
+		if (all) all.push(link);
+		else at.set(mark, [link]);
+	};
+	for (const line of was) known(lineMark(line), addAfter(ends.before, line));
+	const find = (mark: string) => at.get(mark)?.at(-1);
+	for (const mark of gone) {
+		const link = at.get(mark)?.pop();
+		if (!link) continue;
+		link.before.next = link.next;
+		link.next.before = link.before;
+	}
+	for (const { after, lines: fresh } of put) {
+		const own = fresh.filter((line) => !find(lineMark(line)));
+		// What it was drawn over is gone: over all there is.
+		let to = after === null ? ends : (find(after) ?? ends.before);
+		for (const line of own) {
+			to = addAfter(to, line);
+			known(lineMark(line), to);
+		}
+	}
+	const lines: SketchLine[] = [];
+	for (let link = ends.next; link.line; link = link.next) lines.push(link.line);
+	return lines;
+}
+
+function withFew(was: readonly SketchLine[], gone: readonly string[], put: readonly Put[]) {
 	const lines = [...was];
 	for (const mark of gone) {
 		const at = placeOf(lines, mark);
@@ -209,7 +264,7 @@ function withPut(was: readonly SketchLine[], gone: readonly string[], put: reado
 		// What it was drawn over is gone: over all there is.
 		lines.splice(after !== null && at === 0 ? lines.length : at, 0, ...own);
 	}
-	return lines.length === was.length && lines.every((line, i) => line === was[i]) ? was : lines;
+	return lines;
 }
 
 /** `sketch` with `change` done to it: itself where that comes to nothing. */
@@ -389,8 +444,9 @@ const alone = (line: SketchLine): Op => ({
 	...{ gone: [], put: [{ after: null, lines: [line] }] },
 });
 
-/** The most of a change: more is none a hand makes. */
+/** The most of a change: more is none a hand makes. Marks: every line there may be gone, and as many come. */
 const MOST_OPS = 400;
+const MOST_MARKS = 2 * SKETCH_MOST.lines;
 const MARK = /^[0-9a-z]{1,8}(-[0-9a-z]{1,8}){2}$/;
 
 class Refused extends Error {}
@@ -489,7 +545,13 @@ function readOp(from: unknown): Op {
 /** What was sent, with all the checks a file has; or, in words, why it is not taken. Never throws. */
 export function readChange(from: unknown): { change: SketchChange } | { problem: string } {
 	try {
-		return { change: listOf(from, MOST_OPS).map(readOp) };
+		const ops = listOf(from, MOST_OPS);
+		let marksIn = 0;
+		for (const op of ops)
+			for (const list of [looseOf(op).gone, looseOf(op).put])
+				if (Array.isArray(list)) marksIn += list.length;
+		if (marksIn > MOST_MARKS) refuse("it is of too many lines");
+		return { change: ops.map(readOp) };
 	} catch (err) {
 		return { problem: err instanceof Refused ? err.message : "it cannot be read" };
 	}

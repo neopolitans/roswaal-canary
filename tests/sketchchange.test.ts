@@ -127,6 +127,52 @@ describe("a change", () => {
 		const back = settled(now, told, (mark) => known.get(mark)).pages[0].layers[0].lines;
 		expect(back[1]).toBe(own);
 	});
+	it("is done in a moment however much it names, and none names more than a sketch holds", () => {
+		const was = sketch(page(...Array.from({ length: 6000 }, () => line())));
+		const [own] = was.pages;
+		const none = (i: number) => `${i.toString(36)}-zzz-zzz`;
+		const op = (gone: string[], put: unknown[] = []) => ({
+			...{ op: "lines", page: { ...own, layers: undefined } },
+			...{ layer: { ...own.layers[0], lines: undefined }, gone, put },
+		});
+		const far = there([op(Array.from({ length: 20_000 }, (_, i) => none(i)))]);
+		withChange(was, far);
+		const from = performance.now();
+		expect(withChange(was, far)).toBe(was);
+		expect(performance.now() - from).toBeLessThan(250);
+		const all = Array.from({ length: 15_000 }, (_, i) => none(i));
+		expect(readChange([op(all), op(all), op(all)])).toEqual({
+			problem: "it is of too many lines",
+		});
+	});
+	it("comes to the same by the way for many as line by line", () => {
+		const random = randomOf(7);
+		const pool = Array.from({ length: 60 }, () => line());
+		const some = (n: number) =>
+			Array.from({ length: n }, () => pool[Math.floor(random() * pool.length)]);
+		for (let i = 0; i < 300; i++) {
+			// With lines in it twice, as a copy laid on its own place is.
+			const was = sketch(page(...some(1 + Math.floor(random() * 40))));
+			const [own] = was.pages;
+			const { layers, ...head } = own;
+			const { lines, ...layer } = layers[0];
+			const gone = some(12).map(lineMark);
+			const put = Array.from({ length: 5 }, () => ({
+				after: random() < 0.2 ? null : lineMark(some(1)[0]),
+				lines: some(3),
+			}));
+			const expected = [...lines];
+			const last = (mark: string) => expected.map(lineMark).lastIndexOf(mark);
+			for (const mark of gone) if (last(mark) >= 0) expected.splice(last(mark), 1);
+			for (const { after, lines: fresh } of put) {
+				const come = fresh.filter((one) => last(lineMark(one)) < 0);
+				const at = after === null ? 0 : last(after) + 1 || expected.length;
+				expected.splice(at, 0, ...come);
+			}
+			const now = withChange(was, [{ op: "lines", page: head, layer, gone, put }]);
+			expect(now.pages[0].layers[0].lines).toEqual(expected);
+		}
+	});
 	it("done twice is done once, and a line that is gone stays gone", () => {
 		const was = sketch(page(line(), line()));
 		const now = onLayer(was, (lines) => [lines[0], line()]);

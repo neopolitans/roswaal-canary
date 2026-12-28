@@ -17,6 +17,7 @@
  * has (`GET /place/scene`).
  */
 
+import type { DialogRequest } from "../Dialog.jsx";
 import type { CameraPose } from "../placeCamera.js";
 
 export const SECOND_VIEW_CHANNEL = "roswaal-second-view";
@@ -92,6 +93,8 @@ export type FromEditor =
 			ok: boolean;
 			why?: string;
 			stamp?: string;
+			made?: number[];
+			asks?: DialogRequest;
 	  }
 	/** `view`: for that one alone. `whole`: it stands by itself. */
 	| {

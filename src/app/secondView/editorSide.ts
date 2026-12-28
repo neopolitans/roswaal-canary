@@ -3,6 +3,7 @@
  * they are told. With nobody looking it sends nothing and makes nothing.
  */
 
+import type { DialogRequest } from "../Dialog.jsx";
 import { CameraNumbers } from "./cameraColours.js";
 import {
 	type Eye,
@@ -46,8 +47,11 @@ export const ownWire = (open: () => Wire | null) => (): Wire | null =>
 export interface Did {
 	ok: boolean;
 	why?: string;
-	/** The place's version after it, for an act on the place. */
+	/** The place's version after it, for an act on the place; and what it made, by its numbers. */
 	stamp?: string;
+	made?: number[];
+	/** It waits for this to be answered there, and is then sent again as another act. */
+	asks?: DialogRequest;
 }
 /** Does what a second view's hand did; null for one that needs no answer. */
 export type Actor = (viewer: Viewer, act: unknown) => Did | null | Promise<Did>;

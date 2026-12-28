@@ -152,8 +152,16 @@ import {
 	setPlaceActor,
 	takePendingTreeAction,
 } from "./placeActions.js";
-import { deleteInstances, deleteKey, deletePlan, sendInOrder } from "./placeDelete.js";
+import {
+	deleteInstances,
+	deleteKey,
+	deleteLabel,
+	deletePlan,
+	deleteQuestion,
+	sendInOrder,
+} from "./placeDelete.js";
 import { ABOVE, type Above, duplicateLabel, duplicateTops, sendCopies } from "./placeDuplicate.js";
+import { answered, type Elsewhere, setTreeWorker, type TreeWorker } from "./placeElsewhere.js";
 import { isFileRow, isVersionOf, modelOf, placeKey, placeKeyAt, stampFile } from "./placeFile.js";
 import {
 	followTrees,
@@ -1235,13 +1243,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			answer: Loaded & { index?: number },
 			changes: readonly TreeChangeMade[],
 			moved?: { from: string[]; to: string[] },
+			/** It was done in another window, and what is picked here stays. */
+			elsewhere = false,
 		) => {
 			writtenStamps.add(answer.stamp);
 			treeChanges.add(answer.stamp);
 			if (moved) renamedAt.set(answer.stamp, moved);
 			show(answer, changes);
 			const made = answer.index;
-			if (made === undefined) return;
+			if (made === undefined || elsewhere) return;
 			if (moved) {
 				const above: number[] = [];
 				for (let p = answer.outline.nodes[made][2]; p !== -1; p = answer.outline.nodes[p][2])
@@ -1259,6 +1269,24 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		[show, pickRows, onInspect],
 	);
 
+	/** Whether a change may take its place in the queue: `from` another window, where that says so. */
+	const mayGo = useCallback((from: Elsewhere | undefined): boolean => {
+		const no = from?.check() ?? null;
+		if (no !== null) from?.refused(no);
+		else if (!from) setRefusal(null);
+		return no === null;
+	}, []);
+	/** A change for another window that was not made: said there, and here where this one's own went with it. */
+	const notDone = useCallback((from: Elsewhere, err: unknown): void => {
+		from.refused(errorMessage(err));
+		if (err instanceof PlaceRefusal && err.behind)
+			showToast({
+				title: "Something from the other window was not done",
+				detail: refusalText(err),
+				tone: "warn",
+			});
+	}, []);
+
 	/**
 	 * One change to the tree written, the tree following it and showing what
 	 * it made or moved. Sent in its turn (placeQueue.ts) behind a value or an
@@ -1272,8 +1300,13 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	 * this runs, which those numbers may not be of (placeRead.ts).
 	 */
 	const change = useCallback(
-		async (body: PlaceInstanceChange, read: Loaded, moved?: { from: string[]; to: string[] }) => {
-			setRefusal(null);
+		async (
+			body: PlaceInstanceChange,
+			read: Loaded,
+			moved?: { from: string[]; to: string[] },
+			from?: Elsewhere,
+		) => {
+			if (!mayGo(from)) return;
 			const label = changeLabel(body, read.outline.nodes);
 			// What is sketched on a model goes and comes again with it.
 			const by = body.kind === "model" ? `model ${++modelsPut}` : undefined;
@@ -1301,7 +1334,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 										icon: "sketch",
 									});
 							}
-							followChange(answer, [madeBy(body, answer)], moved);
+							followChange(answer, [madeBy(body, answer)], moved, from !== undefined);
+							from?.did(answer.stamp, answer.index === undefined ? [] : [answer.index]);
 							onChanged?.(answer.stamp);
 							if (answer.leftOut?.length)
 								showToast({
@@ -1313,6 +1347,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					};
 				});
 			} catch (err) {
+				if (from) return notDone(from, err);
 				setRefusal(
 					err instanceof PlaceRefusal && err.reason !== "refused"
 						? `${label} was not made. ${errorMessage(err)}`
@@ -1320,7 +1355,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				);
 			}
 		},
-		[followChange, onChanged, historyKey],
+		[followChange, onChanged, historyKey, mayGo, notDone],
 	);
 
 	/**
@@ -1331,7 +1366,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	 * a drag undone moves in the 3D view before its answer.
 	 */
 	const step = useCallback(
-		(which: Direction, whole = false) => {
+		(which: Direction, whole = false, elsewhere = false) => {
 			const key = historyKey();
 			if (!placeRef.current || !stepWaits(key, which)) return;
 			if (!editable) {
@@ -1341,12 +1376,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			setRefusal(null);
 			// The parts a drag moved were picked as the view showed them moved.
 			let pickedAhead = false;
+			// Asked for in another window, which has picks of its own: these stay.
+			const choose: typeof pickAfter = elsewhere ? () => true : pickAfter;
 			queueStep(key, which, {
 				whole,
 				stamp: () => placeRef.current?.stamp ?? null,
 				shown: (s) => {
 					const now = placeRef.current;
-					if (s.kind !== "instance" || !now || !numberedAsAnswered(key, now.stamp)) return;
+					if (elsewhere || s.kind !== "instance" || !now || !numberedAsAnswered(key, now.stamp))
+						return;
 					const items = movedItems(s.change, now.outline.nodes, s.moved);
 					if (!items) return;
 					pickRows(items, now);
@@ -1375,7 +1413,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						after: () => {
 							writtenStamps.add(answer.stamp);
 							treeChanges.add(answer.stamp);
-							pickAfter(answer.stamp, (all) =>
+							choose(answer.stamp, (all) =>
 								selectionAfterStep(
 									last,
 									last.kind === "property"
@@ -1405,7 +1443,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 										from: pathTo(nodes, s.index),
 										to: answer.instance.path,
 									});
-								pickAfter(answer.stamp, (all) =>
+								choose(answer.stamp, (all) =>
 									selectionAfterStep(s, { instances: [answer.instance.index] }, all),
 								);
 								onChanged?.(answer.stamp);
@@ -1435,7 +1473,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							stamp: done.stamp,
 							inverse: done.inverse,
 							after: () => {
-								pickAfter(done.stamp, (all) => selectionAfterStep(s, { instances }, all));
+								choose(done.stamp, (all) => selectionAfterStep(s, { instances }, all));
 								onChanged?.(done.stamp);
 							},
 						};
@@ -1454,9 +1492,9 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							stamp: done.stamp,
 							inverse: done.inverse,
 							after: () => {
-								followChange(last, made);
+								followChange(last, made, undefined, elsewhere);
 								const instances = madeAfterAll(made);
-								const picked = pickAfter(done.stamp, (all) =>
+								const picked = choose(done.stamp, (all) =>
 									selectionAfterStep(s, { instances }, all),
 								);
 								if (!picked && s.steps.some((each) => each.change.kind === "delete"))
@@ -1478,13 +1516,14 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								was && nodes && c.kind === "move"
 									? { from: was, to: [...pathTo(nodes, c.parent), was[was.length - 1]] }
 									: undefined,
+								elsewhere,
 							);
 							// The tree is at the answer's version now: what the step changed
 							// is picked by its numbers. A drag picked as it was shown is left
 							// as it is, whatever was picked since.
 							const picked =
 								(pickedAhead && isMove(s)) ||
-								pickAfter(answer.stamp, (all) =>
+								choose(answer.stamp, (all) =>
 									selectionAfterStep(s, { index: answer.index, undo: answer.undo }, all),
 								);
 							if (!picked && c.kind === "delete") setSelection(NO_SELECTION);
@@ -1724,12 +1763,20 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	 * of the camera while the place's 3D view is open (insertObject.ts), or on
 	 * what `aim` meets; otherwise where a fresh one is.
 	 */
-	const addClass = async (read: Loaded, parent: number, className: string, aim?: InsertAim) => {
-		const at = await spotFor(className, inFront(aim));
+	const addClass = async (
+		read: Loaded,
+		parent: number,
+		className: string,
+		aim?: InsertAim,
+		from?: Elsewhere & { spot: (size: readonly number[]) => Promise<number[] | null> },
+	) => {
+		const at = await spotFor(className, from ? from.spot : inFront(aim));
 		const added = numberedChange(
 			addChange(parent, className, classOf(parent), roswaalOn, shownAt(parent), at),
 			readPreferences().numberRepeatedNames,
 		);
+		// Another window's hand has been let in to edit already.
+		if (from) return change(added, read, undefined, from);
 		if (await begin()) await change(added, read);
 	};
 
@@ -1803,8 +1850,13 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	 * it, still one step to undo, and says so.
 	 */
 	const changeMany = useCallback(
-		async (bodies: readonly PlaceInstanceChange[], read: Loaded, label: string) => {
-			setRefusal(null);
+		async (
+			bodies: readonly PlaceInstanceChange[],
+			read: Loaded,
+			label: string,
+			from?: Elsewhere,
+		) => {
+			if (!mayGo(from)) return;
 			try {
 				await queueTreeChange(historyKey(), read.stamp, async (against) => {
 					const made: TreeChangeMade[] = [];
@@ -1825,18 +1877,19 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						stamp: sent.stamp,
 						step: sent.step,
 						after: () => {
-							followChange(sent.last, made);
+							followChange(sent.last, made, undefined, from !== undefined);
+							from?.did(sent.stamp, []);
 							onChanged?.(sent.stamp);
-							if (sent.failed)
-								showToast({
-									title: `Only ${sent.made} of ${bodies.length} were deleted`,
-									detail: refusalText(sent.failed),
-									tone: "warn",
-								});
+							if (!sent.failed) return;
+							const title = `Only ${sent.made} of ${bodies.length} were deleted`;
+							const detail = refusalText(sent.failed);
+							if (from) from.refused(`${title}. ${detail}`);
+							else showToast({ title, detail, tone: "warn" });
 						},
 					};
 				});
 			} catch (err) {
+				if (from) return notDone(from, err);
 				setRefusal(
 					err instanceof PlaceRefusal && err.reason !== "refused"
 						? `${label} was not made. ${errorMessage(err)}`
@@ -1844,7 +1897,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				);
 			}
 		},
-		[followChange, onChanged, historyKey],
+		[followChange, onChanged, historyKey, mayGo, notDone],
 	);
 
 	/**
@@ -1879,13 +1932,19 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	 * undo, and the copies picked: above them, or with `inPlace` exactly where
 	 * they are (placeDuplicate.ts).
 	 */
-	const duplicate = async (indexes: readonly number[], read: Loaded, inPlace: boolean) => {
+	const duplicate = async (
+		indexes: readonly number[],
+		read: Loaded,
+		inPlace: boolean,
+		from?: Elsewhere & { step: number },
+	) => {
 		const { nodes, classes } = read.outline;
 		const tops = duplicateTops(nodes, (i) => classes[nodes[i][0]], indexes);
-		if (tops.length === 0 || !(await begin())) return;
-		setRefusal(null);
+		if (tops.length === 0) return from?.refused("Nothing there can be duplicated.");
+		if (!from && !(await begin())) return;
+		if (!mayGo(from)) return;
 		const label = duplicateLabel(tops.map((i) => nodes[i][1]));
-		const above = inPlace ? null : (props.copyAbove?.() ?? ABOVE);
+		const above = inPlace ? null : from ? { step: from.step } : (props.copyAbove?.() ?? ABOVE);
 		try {
 			await queueTreeChange(historyKey(), read.stamp, async (against) => {
 				const sent = await sendCopies(nodes, tops, above, against, async (at, body) => {
@@ -1902,20 +1961,23 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					step: sent.step,
 					after: () => {
 						show(sent.last, sent.changes);
-						pickRows(sent.copies, sent.last);
-						const last = sent.copies.at(-1);
-						if (last !== undefined) onInspect(targetIn(sent.last, last), false);
+						if (from) from.did(sent.stamp, sent.copies);
+						else {
+							pickRows(sent.copies, sent.last);
+							const last = sent.copies.at(-1);
+							if (last !== undefined) onInspect(targetIn(sent.last, last), false);
+						}
 						onChanged?.(sent.stamp);
-						if (sent.failed)
-							showToast({
-								title: `Only ${sent.changes.length} of ${tops.length} were duplicated`,
-								detail: refusalText(sent.failed),
-								tone: "warn",
-							});
+						if (!sent.failed) return;
+						const title = `Only ${sent.changes.length} of ${tops.length} were duplicated`;
+						const detail = refusalText(sent.failed);
+						if (from) from.refused(`${title}. ${detail}`);
+						else showToast({ title, detail, tone: "warn" });
 					},
 				};
 			});
 		} catch (err) {
+			if (from) return notDone(from, err);
 			setRefusal(
 				err instanceof PlaceRefusal && err.reason !== "refused"
 					? `${label} was not made. ${errorMessage(err)}`
@@ -2161,6 +2223,48 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		return true;
 	};
 	useEffect(() => setPlaceActor((request) => actNow.current(request)), []);
+
+	// The same three for a hand in another window (placeElsewhere.ts), by the
+	// numbers of the version that drew: this tree's own where nothing between
+	// the two numbered the instances anew, and else not yet, or not at all.
+	const workNow = useRef<TreeWorker>(async () => ({ ok: false, behind: true }));
+	workNow.current = async (asked) => {
+		const held = place;
+		const key = historyKey();
+		const same =
+			held &&
+			(held.stamp === asked.stamp ||
+				(numberedAsAnswered(key, held.stamp) && numberedAsAnswered(key, asked.stamp)));
+		if (!held || !same) return { ok: false, behind: true };
+		const { nodes, classes } = held.outline;
+		const is = (i: number) => classes[nodes[i][0]];
+		const { check } = asked;
+		if (asked.kind === "insert") {
+			const parent = insertParent(nodes, is, asked.parent);
+			if (parent === null) return { ok: false, why: "There is no Workspace to put it in." };
+			const { className, spot } = asked;
+			return answered(check, (from) =>
+				addClass(held, parent, className, undefined, { ...from, spot }),
+			);
+		}
+		const items = asked.items.filter((i) => nodes[i] && !isFileRow(held.outline, i));
+		if (asked.kind === "duplicate") {
+			const { step } = asked;
+			return answered(check, (from) =>
+				duplicate(items, held, step === null, { ...from, step: step ?? 0 }),
+			);
+		}
+		const plan = deletePlan(nodes, is, held.scripts, items);
+		if (!plan) return { ok: false, why: "Nothing there can be deleted." };
+		const asks = props.askBeforeDelete === true || plan.owners.length > 0;
+		if (asks && !asked.agreed) return { ok: false, asks: deleteQuestion(plan, file) };
+		return answered(check, (from) =>
+			plan.bodies.length === 1
+				? change(plan.bodies[0], held, undefined, from)
+				: changeMany(plan.bodies, held, deleteLabel(plan), from),
+		);
+	};
+	useEffect(() => setTreeWorker((asked) => workNow.current(asked)), []);
 	useEffect(() => {
 		if (!place) return;
 		const waiting = takePendingTreeAction();

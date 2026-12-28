@@ -138,8 +138,30 @@ const ROWS = ".vp-row, .vp-shelf";
 /** The least height the picker is of use at, over a row: its page scrolls. */
 const LEAST = 380;
 /** How tall the picker may be for what opened it: from the row up, or the window. */
-export const heightFor = (anchor: HTMLElement | null | undefined, view: Size): number =>
-	footFor(anchor, view) - MARGIN * 2;
+export const heightFor = (anchor: HTMLElement | null | undefined, view: Size): number => {
+	const tall = footFor(anchor, view) - MARGIN * 2;
+	// Over a row it stops under the bar at the top, where that leaves enough of it.
+	const roof = anchor?.closest(ROWS) ? (ballNow()?.top ?? 0) - MARGIN : 0;
+	return roof > 0 && tall - roof >= LEAST ? tall - roof : tall;
+};
+/** The view's ball with all that is under it, which hangs from the bar at the top; null for none. */
+function ballNow(): DOMRect | null {
+	const box = document.querySelector(".vp-view--ball")?.getBoundingClientRect();
+	return box && box.width > 0 ? box : null;
+}
+/** `room` across, but for the ball where the picker would reach as high as that. */
+export function roomBeside(
+	room: [number, number],
+	ball: Box | null,
+	top: number,
+	width: number,
+): [number, number] {
+	if (!ball || ball.bottom <= top) return room;
+	const [from, to] = room;
+	return ball.left + ball.right < width
+		? [Math.max(from, ball.right), to]
+		: [from, Math.min(to, ball.left)];
+}
 /** How far down it may go: a mode's row and bar are not covered from the row, nor from a panel over it. */
 function footFor(anchor: HTMLElement | null | undefined, view: Size): number {
 	const row =
@@ -166,7 +188,8 @@ export function placeFrom(
 			else room[1] = Math.min(room[1], left);
 		}
 		const chip = anchor.getBoundingClientRect();
-		const over = placeOverRow({ row, chip, drawn: drawnNow(), room }, picker);
+		const clear = roomBeside(room, ballNow(), row.top - GAP - picker.height, view.width);
+		const over = placeOverRow({ row, chip, drawn: drawnNow(), room: clear }, picker);
 		if (over) return over;
 	}
 	const { width } = view;

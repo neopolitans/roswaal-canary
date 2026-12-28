@@ -18,6 +18,7 @@ import {
 import { asks, hint } from "../../../../app/actions/keys.js";
 import { SCULPT } from "../../../../app/actions/sculpt.js";
 import { cx } from "../../../../app/cx.js";
+import { Dialog, type PendingDialog } from "../../../../app/Dialog.jsx";
 import { isTextEntry } from "../../../../app/keys.js";
 import { useMedia } from "../../../../app/Popout.jsx";
 import { useRowScreen } from "../../../../app/rowNow.js";
@@ -35,15 +36,17 @@ import { RenderPanel, useViewport } from "../Viewport.jsx";
 import { ViewportController } from "../viewport/controller.js";
 import { TOOLS, type Tool as Tool3d } from "../viewport/tools.js";
 import { actionForKey } from "../viewport/viewActions.js";
-import { BuildRoom, useStepKeys } from "./BuildRoom.jsx";
+import { BuildRoom, useBuildKeys } from "./BuildRoom.jsx";
 import { BuiltHere } from "./builtHere.js";
 import { DrawRoom, toSketch, type Way, Ways } from "./DrawRoom.jsx";
 import type { DrawnHere } from "./drawnHere.js";
 import { seeEditor } from "./editorSeen.js";
+import { InsertHere, type Inserting, insertingInto } from "./InsertHere.jsx";
 import { CameraMark } from "./otherTools.jsx";
 import { followOver } from "./overSeen.js";
 import { useOwnSettings } from "./ownSettings.js";
 import { followPlace } from "./placeSeen.js";
+import { SecondMenu } from "./SecondMenu.jsx";
 import { secondSurface } from "./secondKeys.js";
 import "./second.css";
 
@@ -132,7 +135,26 @@ export function SecondView({ side }: { side: ViewSide }) {
 	);
 	useEffect(() => controller.setOptions(options), [controller, options]);
 	useEffect(() => controller.buildHere(building), [controller, building]);
-	useStepKeys(built, building);
+	const [inserting, setInserting] = useState<Inserting | null>(null);
+	const insert = (given?: Parameters<typeof insertingInto>[1]) =>
+		setInserting(editable ? insertingInto(controller, given) : null);
+	useBuildKeys(built, building, insert);
+	const [asking, setAsking] = useState<PendingDialog | null>(null);
+	useEffect(() => {
+		built.ask = (request) =>
+			new Promise((done) =>
+				setAsking({
+					request,
+					resolve: (answer) => {
+						setAsking(null);
+						done(answer === true);
+					},
+				}),
+			);
+		return () => {
+			built.ask = null;
+		};
+	}, [built]);
 
 	useEffect(() => {
 		if (!holder.current) return;
@@ -250,8 +272,26 @@ export function SecondView({ side }: { side: ViewSide }) {
 				/>
 			)}
 			{building && !minimal && (
-				<BuildRoom controller={controller} built={built} away={link.is !== "with"} />
+				<BuildRoom
+					controller={controller}
+					built={built}
+					away={link.is !== "with"}
+					onInsert={() => insert()}
+				/>
 			)}
+			{inserting && editable && (
+				<InsertHere
+					{...{ controller, built }}
+					into={inserting}
+					onClose={() => setInserting(null)}
+				/>
+			)}
+			<SecondMenu
+				{...{ controller, built }}
+				off={editable ? null : (work?.off ?? "The editor's window is away.")}
+				onInsert={insert}
+			/>
+			{asking && <Dialog {...asking} />}
 			<ShowKeys />
 			{/* Build says that itself, where its tools are. */}
 			<Said

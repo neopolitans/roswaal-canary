@@ -148,6 +148,7 @@ import {
 import type { Station, StationVariant } from "../benchmark/stations.js";
 import { placeSceneOnly, placeTerrain, placeTerrainHit } from "../sceneApi.js";
 import type { SceneSteps } from "../sceneSteps.js";
+import type { InsertFrom } from "../second/builtThere.js";
 import { ShapesSeen } from "../second/shapesSeen.js";
 import type { ShapesOut } from "../second/shapesTold.js";
 import type { LineUnderWay } from "../second/sketchTold.js";
@@ -1795,8 +1796,7 @@ export class ViewportController {
 	 * the press meets.
 	 */
 	private openMenu(x: number, y: number, part: number, touch: boolean): void {
-		// What it offers is done with DataModel, which a second window has none of.
-		if (!this.place || this.buildsHere) return;
+		if (!this.place) return;
 		const inner = this.clickTarget(part, this.reachFor(true));
 		const menu = viewMenuFor(
 			this.place.outline.nodes,
@@ -3334,6 +3334,9 @@ export class ViewportController {
 	}
 	stampNow(): string | null {
 		return this.place?.stamp ?? null;
+	}
+	outlineNow(): PlaceOutline | null {
+		return this.place?.outline ?? null;
 	}
 	rowsIn(items: readonly number[]): ReadonlySet<number> {
 		return this.rowsUnder(items);
@@ -6153,14 +6156,18 @@ export class ViewportController {
 	 * (`GET /place/terrain/hit`); without an answer the parts alone are. Null
 	 * before the view has a place.
 	 */
-	async insertSpot(size: readonly number[], aim?: InsertAim): Promise<number[] | null> {
+	async insertSpot(
+		size: readonly number[],
+		aim?: InsertAim,
+		/** Another window's camera, with the step of its Move Snap: in place of the one here. */
+		ahead?: InsertAim & { step: number },
+	): Promise<number[] | null> {
 		const place = this.rayed();
 		if (!place) return null;
-		const eye = aim ? [...aim.eye] : this.stand();
-		const forward = aim ? [...aim.dir] : this.back().map((v) => -v);
-		const before = this.state.ortho ? Math.max(0, -this.camera().near) : 0;
-		const reach = aim ? AIMED_REACH + before : INSERT_DISTANCE;
-		const { move, moveOn } = this.state.snap;
+		const { eye: from, dir } = aim ?? ahead ?? this.aimAhead();
+		const [eye, forward] = [[...from], [...dir]];
+		const reach = aim ? AIMED_REACH : INSERT_DISTANCE;
+		const { step } = ahead ?? this.copyAbove();
 		const part = rayHit(place, eye, forward);
 		let ground: InsertHit | null = null;
 		if (place.terrain?.kind === "voxels" && place.stamp)
@@ -6174,7 +6181,14 @@ export class ViewportController {
 			} catch {
 				// A place changed meanwhile, or no host: the parts alone.
 			}
-		return insertSpot(eye, forward, nearerHit(part, ground), size, moveOn ? move : 0, reach);
+		return insertSpot(eye, forward, nearerHit(part, ground), size, step, reach);
+	}
+	/** Where the camera is and the way it looks, for what is put before it. */
+	aimAhead(): InsertAim {
+		return { eye: this.stand(), dir: this.back().map((v) => -v) };
+	}
+	spotFrom(size: readonly number[], from: InsertFrom): Promise<number[] | null> {
+		return this.insertSpot(size, from.far ? from : undefined, from);
 	}
 
 	/** What Duplicate's copy above keeps to: the Move Snap's step. */

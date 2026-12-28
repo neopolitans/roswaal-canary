@@ -10,7 +10,13 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { addChange } from "../src/app/addChild.js";
+import type { PlaceInstanceChange } from "../src/app/api.js";
 import { api, useTransport } from "../src/app/api.js";
+import { insertParent } from "../src/app/insertObject.js";
+import { deletePlan, deleteQuestion, sendInOrder } from "../src/app/placeDelete.js";
+import { duplicateTops, sendCopies } from "../src/app/placeDuplicate.js";
+import { answered, setTreeWorker } from "../src/app/placeElsewhere.js";
 import { placeKeyAt } from "../src/app/placeFile.js";
 import { samePaths } from "../src/app/placeFollow.js";
 import {
@@ -18,10 +24,13 @@ import {
 	inverseOf,
 	type PlaceStep,
 	sendGroup,
+	sendInstances,
 	setHistory,
 	setPlaceStepper,
+	stepPlace,
 } from "../src/app/placeHistory.js";
-import { placeSettled, queueChange, queueStep } from "../src/app/placeQueue.js";
+import { numberedAsAnswered, placeSettled, queueChange, queueStep } from "../src/app/placeQueue.js";
+import { queueTreeChange } from "../src/app/placeRead.js";
 import { placeWriters } from "../src/app/placeWriters.js";
 import type { Viewer } from "../src/app/secondView/editorSide.js";
 import type { Answer } from "../src/app/secondView/viewSide.js";
@@ -136,10 +145,12 @@ async function windows() {
 		},
 		warn: (_, detail) => warned.push(detail),
 	});
-	// As DataModel sends them.
+	// As DataModel sends them; `quiet`: whether each was to leave what is picked there.
+	const quiet: boolean[] = [];
 	setPlaceStepper({
 		project: () => key,
-		step: (which) =>
+		step: (which, _whole, elsewhere) => {
+			quiet.push(elsewhere === true);
 			void queueStep(key, which, {
 				stamp: () => stamp,
 				failed: (err) => warned.push(String(err)),
@@ -164,15 +175,23 @@ async function windows() {
 							inverse: answer.undo ? { ...step, ...answer.undo } : null,
 						};
 					}
-					if (step.kind !== "instance") throw new Error("not in this test");
+					if (step.kind === "instances") {
+						const done = await sendInstances(step, at, async (now, one) => {
+							const answer = await api.placeChange(now, one.change);
+							return { answer, inverse: answer.undo ? inverseOf(one, answer.undo) : null };
+						});
+						({ stamp, outline } = await read());
+						return done;
+					}
 					const answer = await api.placeChange(at, step.change);
-					stamp = answer.stamp;
+					({ stamp, outline } = await read());
 					return {
 						stamp: answer.stamp,
 						inverse: answer.undo ? inverseOf(step, answer.undo) : null,
 					};
 				},
-			}),
+			});
+		},
 	});
 	let off: string | null = null;
 	const kids = (i: number): number[] => [
@@ -184,6 +203,7 @@ async function windows() {
 		stampNow: () => stamp,
 		rowsIn: (items) => new Set(items.flatMap(kids)),
 		nameOf: (i) => outline.nodes[i]?.[1] ?? "",
+		spotFrom: async (_, { eye, dir }) => [0, 1, 2].map((a) => eye[a] + dir[a] * 10),
 		carryOut: (work) =>
 			work.do === "move"
 				? writers.move(work.asked)
@@ -192,6 +212,59 @@ async function windows() {
 					: writers.edit(work.asked),
 	});
 	over.push(there.start());
+	// DataModel's tree, as far as it writes: what it shows is in PlaceBrowser.tsx.
+	const tree = { behind: 0, asks: false, last: [] as string[] };
+	over.push(
+		setTreeWorker(async (asked) => {
+			const same =
+				stamp === asked.stamp ||
+				(numberedAsAnswered(key, stamp) && numberedAsAnswered(key, asked.stamp));
+			if (!same || tree.behind-- > 0) return { ok: false, behind: true };
+			const { nodes, classes } = outline;
+			const is = (i: number) => classes[nodes[i][0]];
+			const plan = asked.kind === "delete" ? deletePlan(nodes, is, {}, asked.items) : null;
+			if (plan && tree.asks && asked.kind === "delete" && !asked.agreed)
+				return { ok: false, asks: deleteQuestion(plan, "place.rbxl") };
+			return answered(asked.check, async (from) => {
+				const no = asked.check();
+				if (no !== null) return from.refused(no);
+				let made: number[] = [];
+				const send = async (at: string, body: PlaceInstanceChange) => api.placeChange(at, body);
+				try {
+					await queueTreeChange(key, stamp, async (against) => {
+						if (asked.kind === "duplicate") {
+							const tops = duplicateTops(nodes, is, asked.items);
+							const above = asked.step === null ? null : { step: asked.step };
+							const sent = await sendCopies(nodes, tops, above, against, send);
+							made = sent.copies;
+							return sent;
+						}
+						const bodies: PlaceInstanceChange[] = plan
+							? plan.bodies
+							: asked.kind === "insert"
+								? [
+										addChange(
+											insertParent(nodes, is, asked.parent) as number,
+											asked.className,
+											"Workspace",
+											false,
+											undefined,
+											await asked.spot([4, 1, 2]),
+										),
+									]
+								: [];
+						const sent = await sendInOrder(bodies, against, send, () => asked.kind, asked.kind);
+						if (!plan && sent.last.index !== undefined) made = [sent.last.index];
+						return sent;
+					});
+					({ stamp, outline } = await read());
+					from.did(stamp, made);
+				} catch (err) {
+					from.refused((err as Error).message);
+				}
+			});
+		}),
+	);
 
 	/** A second window: its hand, and what it was told. */
 	const second = (id: string) => {
@@ -207,6 +280,7 @@ async function windows() {
 			},
 			(words) => said.push(words),
 		);
+		const picks: { now: number[]; made: string[] } = { now: [], made: [] };
 		const hand = {} as {
 			move: (m: PlaceMove) => Promise<string | null>;
 			scale: (m: PlaceScale) => Promise<string | null>;
@@ -216,8 +290,16 @@ async function windows() {
 			setMover: (f) => f && Object.assign(hand, { move: f }),
 			setScaler: (f) => f && Object.assign(hand, { scale: f }),
 			setEditor: (f) => f && Object.assign(hand, { edit: f }),
+			stampNow: () => stamp,
+			pickedIn: () => (picks.now.length ? { stamp, items: [...picks.now] } : null),
+			pickAllAt: (_, items) => {
+				picks.now = [...items];
+				picks.made = items.map((i) => outline.nodes[i][1]);
+			},
+			copyAbove: () => ({ step: 0 }),
+			aimAhead: () => ({ eye: [0, 50, 0], dir: [1, 0, 0] }),
 		});
-		return { here, said, ...hand, hear: () => told?.(there.told()) };
+		return { here, said, picks, ...hand, hear: () => told?.(there.told()) };
 	};
 	const at = (name: string) => outline.nodes.findIndex((n) => n[1] === name);
 	/** The place as it is now, saved, and what of it is another than it was opened with. */
@@ -228,7 +310,7 @@ async function windows() {
 		return differ(held(original), held(new Uint8Array(await readFile(file))));
 	};
 	return {
-		...{ there, writers, second, at, changed, warned, wrote, key },
+		...{ tree, there, writers, second, at, changed, warned, wrote, key, quiet },
 		stamp: () => stamp,
 		off: (why: string | null) => {
 			off = why;
@@ -270,6 +352,11 @@ describe("the place from a second window", () => {
 		expect(one.here.getState()).toMatchObject({ off: null, undo: "Drag Hull", redo: null });
 		await one.here.step("undo");
 		expect(one.said).toEqual(["Undone: Drag Hull"]);
+		expect(w.quiet).toEqual([true]);
+		stepPlace("redo");
+		await placeSettled(w.key);
+		expect(w.quiet).toEqual([true, false]);
+		stepPlace("undo");
 		expect(await w.changed()).toEqual([]);
 	});
 
@@ -367,6 +454,102 @@ describe("the place from a second window", () => {
 		expect(await w.changed()).toEqual(before);
 	});
 
+	it("has things duplicated, inserted and deleted, each one step, and picks what it made", async () => {
+		const w = await windows();
+		const one = w.second("one");
+		const count = w.outline().nodes.length;
+		one.picks.now = [w.at("Rig"), w.at("Hull"), w.at("Ball")];
+		await one.here.duplicate();
+		// Hull is in Rig, and goes with it.
+		expect(one.picks.made.sort()).toEqual(["Ball", "Rig"]);
+		await one.here.insert("Part", null);
+		expect(one.picks.made).toEqual(["Part"]);
+		expect(await w.value("Part", "CFrame")).toMatchObject({ position: [10, 50, 0] });
+		const [made] = one.picks.now;
+		await one.move({ stamp: w.stamp(), label: "Drag Part", items: [made], by: by(0, 5) });
+		one.picks.now = [w.at("Glass"), w.at("Ramp")];
+		await one.here.remove();
+		expect([w.at("Glass"), w.at("Ramp")]).not.toContain(w.at("Hull"));
+		expect(w.outline().nodes.filter(([, name]) => name === "Ramp")).toEqual([]);
+		expect(one.said).toEqual([]);
+		for (let i = 0; i < 4; i++) {
+			await placeSettled(w.key);
+			one.hear();
+			await one.here.step("undo");
+		}
+		expect(w.warned).toEqual([]);
+		expect(await w.changed()).toEqual([]);
+		expect(w.outline().nodes).toHaveLength(count);
+	});
+
+	it("asks where the hand is before it deletes, and does what is answered", async () => {
+		const w = await windows();
+		const one = w.second("one");
+		w.tree.asks = true;
+		one.picks.now = [w.at("Ball")];
+		const asked: string[] = [];
+		let yes = false;
+		one.here.ask = async (request) => {
+			asked.push(request.title);
+			return yes;
+		};
+		await one.here.remove();
+		expect(w.at("Ball")).toBeGreaterThan(0);
+		yes = true;
+		// What was dragged since the question is no worse for a no.
+		await one.move({ stamp: w.stamp(), label: "Drag", items: [w.at("Ramp")], by: by(1) });
+		await one.here.remove();
+		expect(w.at("Ball")).toBe(-1);
+		expect(asked).toEqual(["Delete Ball?", "Delete Ball?"]);
+		expect(one.said).toEqual([]);
+	});
+
+	it("deletes nothing that another hand has changed since, nor by an old number", async () => {
+		const w = await windows();
+		const one = w.second("one");
+		const old = w.stamp();
+		const act = (seq: number, work: Work) =>
+			w.there.act({ id: "v" }, { kind: "build", seq, heard: seq - 1, work });
+		const [ball, post] = [w.at("Ball"), w.at("Post")];
+		await w.writers.move({ stamp: old, label: "Drag Ball", items: [ball], by: by(5) });
+		const gone = (items: number[]): Work => ({ do: "delete", stamp: old, items, agreed: false });
+		expect(await act(1, gone([ball]))).toEqual({
+			ok: false,
+			why: "Ball was changed in the other window meanwhile, and is as left there.",
+		});
+		// Something else, by the same old version, whose numbers still hold.
+		expect(await act(2, gone([w.at("Drum")]))).toMatchObject({ ok: true });
+		const before = await w.changed();
+		one.picks.now = [post];
+		for (const work of [
+			gone([post]),
+			{ do: "duplicate", stamp: old, items: [post], step: 0 },
+			{
+				...{ do: "insert", stamp: old, className: "Part", parent: post },
+				...{ eye: [0, 0, 0], dir: [0, 0, 1], step: 0, far: false },
+			},
+		] as Work[])
+			expect(
+				await w.there.act({ id: work.do }, { kind: "build", seq: 1, heard: 0, work }),
+				work.do,
+			).toMatchObject({ ok: false });
+		expect(await w.changed()).toEqual(before);
+	});
+
+	it("waits for the rows of the editor's tree, which are drawn a moment after", async () => {
+		const w = await windows();
+		const one = w.second("one");
+		w.tree.behind = 3;
+		one.picks.now = [w.at("Ball")];
+		await one.here.remove();
+		expect(w.at("Ball")).toBe(-1);
+		w.tree.behind = Number.POSITIVE_INFINITY;
+		one.picks.now = [w.at("Drum")];
+		await one.here.remove();
+		expect(one.said[0]).toMatch(/^The place changed meanwhile/);
+		expect(w.at("Drum")).toBeGreaterThan(0);
+	});
+
 	it("does an act once however often it comes, and none that was built on one not taken", async () => {
 		const w = await windows();
 		const move = (x: number, name = "Ball"): Work => ({
@@ -413,7 +596,7 @@ describe("the place from a second window", () => {
 		const good = { do: "move", stamp: w.stamp(), label: "Drag", items: [3], by: by(1) };
 		expect(readWork(good)).toEqual(good);
 		const bad: unknown[] = [
-			...[null, 5, {}, { ...good, do: "delete" }, { ...good, items: [] }],
+			...[null, 5, {}, { ...good, do: "forget" }, { ...good, items: [] }],
 			...[
 				{ ...good, items: [-1] },
 				{ ...good, items: [1.5] },
@@ -433,6 +616,12 @@ describe("the place from a second window", () => {
 				how: { kind: "pivotMove", property: "Source", by: [0, 0, 0] },
 			},
 			{ do: "step", which: "save" },
+			{ do: "delete", stamp: "s", items: [] },
+			{ do: "duplicate", stamp: "s", items: [1], step: -1 },
+			{
+				...{ do: "insert", stamp: "s", className: "../x", parent: null },
+				...{ eye: [0, 0, 0], dir: [0, 0, 1], step: 0 },
+			},
 		];
 		for (const one of bad) expect(readWork(one), JSON.stringify(one)).toBeNull();
 		// Nothing more of it is taken along.

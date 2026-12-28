@@ -9,10 +9,28 @@
 	margin-top: 10px;
 	color: var(--fg);
 }
-.share-get {
+a.share-get {
 	display: inline-flex;
 	align-items: center;
+	justify-content: center;
+	min-height: 28px;
+	padding: 0 12px;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-sm);
+	color: var(--fg);
 	text-decoration: none;
+	white-space: nowrap;
+}
+a.share-get:hover {
+	background: var(--bg-hover);
+}
+a.share-get.primary {
+	border-color: transparent;
+	background: var(--accent);
+	color: #fff;
+}
+a.share-get.primary:hover {
+	filter: brightness(1.1);
 }
 .share-needs {
 	display: flex;
@@ -20,6 +38,8 @@
 	gap: 10px;
 	color: var(--fg-muted);
 	font-size: var(--text-md);
+	justify-content: flex-end;
+	margin-left: auto;
 	white-space: nowrap;
 }
 /* A phone's, from the bottom, with a finger's sizes. */

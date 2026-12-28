@@ -83,6 +83,7 @@ export function gettingStartedPage(): DocPage {
 									"`roswaal` is one file: the command, the daemon and the editor together, with " +
 									`nothing else to install. Download it for your computer from [the latest release](${RELEASES_PAGE}).`,
 							},
+							...previewNote(),
 							{
 								t: "tabs",
 								label: "Your computer",
@@ -218,7 +219,6 @@ export function gettingStartedPage(): DocPage {
 									},
 								],
 							},
-							...previewNote(),
 							{ t: "h", level: 3, text: "Start it" },
 							{
 								t: "ol",

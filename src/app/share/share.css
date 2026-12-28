@@ -60,6 +60,7 @@
 	margin-bottom: 12px;
 }
 .share-note {
+	margin: 0 0 12px;
 	padding: 10px 14px;
 	border: 1px solid var(--border-strong);
 	border-radius: var(--radius-md);
@@ -132,6 +133,9 @@
 .share-forget ul {
 	margin: 4px 0 0;
 	padding-left: 18px;
+}
+.share-note > :last-child {
+	margin-bottom: 0;
 }
 /* On a device, before there is a picture: a finger's sizes. */
 .share-first {

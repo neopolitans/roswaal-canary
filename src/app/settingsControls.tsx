@@ -49,15 +49,8 @@ import {
 } from "./preferences.js";
 import { StepSlider } from "./StepSlider.jsx";
 import { changedConfig, changedPrefs, noteChanged } from "./settingsChanged.js";
-import {
-	type Control,
-	choice,
-	either,
-	oneOf,
-	onOff,
-	SHOWN,
-	segments,
-} from "./settingsParts.jsx";
+import { type Control, choice, either, oneOf, onOff, SHOWN, segments } from "./settingsParts.jsx";
+import { ForgetTrust } from "./share/ForgetTrust.jsx";
 
 /** Whose settings are set, and how: `SettingsPanel`'s own props. */
 export interface Setters {
@@ -255,6 +248,8 @@ function useOwnControls({ prefs, onPrefs }: Own): Controls {
 		previewGlobalWind: onOff(prefs.previewGlobalWind, (previewGlobalWind) =>
 			onPrefs({ previewGlobalWind }),
 		),
+		shareView: onOff(prefs.shareView, (shareView) => onPrefs({ shareView })),
+		shareTrust: { control: <ForgetTrust /> },
 		docsFont: choice(DOCS_FONTS, prefs.docsFont, (docsFont) => onPrefs({ docsFont })),
 		docsPreviewScale: {
 			control: (

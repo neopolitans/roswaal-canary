@@ -1,5 +1,6 @@
 /** The settings a window has now, for the search for an action and for Settings' own. */
 
+import { hostCan } from "./host.js";
 import { touchScreenNow } from "./menuRow.js";
 import type { Preferences } from "./preferences.js";
 import { robloxSignedIn } from "./robloxAccount.js";
@@ -15,6 +16,7 @@ export const settingsNow = (hasProject: boolean, prefs: Preferences): SettingsNo
 	prefs,
 	touch: touchScreenNow(),
 	roblox: robloxSignedIn(),
+	share: hostCan("share"),
 });
 
 export const settingsHere = (scope: SettingsScope, prefs: Preferences): ListedSetting[] =>

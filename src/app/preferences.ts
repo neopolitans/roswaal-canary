@@ -360,6 +360,8 @@ export interface Preferences {
 	 * for its clouds (its Wind).
 	 */
 	previewGlobalWind: boolean;
+	/** Share View is in Roswaal's menu: other devices of the home network look on. The installed Roswaal's alone. */
+	shareView: boolean;
 	/**
 	 * The New Layout has opened its DataModel panel once, after Project. It
 	 * starts shut in a stored layout; from then on it is the user's to close.
@@ -632,6 +634,7 @@ export const DEFAULTS: Preferences = {
 	sketchbookEffect: true,
 	capture: true,
 	previewGlobalWind: false,
+	shareView: false,
 	dataModelOffered: false,
 	foundThemes: [],
 	// Everything the target allows, which is what the menu did before there was
@@ -875,6 +878,7 @@ export function readPreferences(): Preferences {
 			typeof stored.previewGlobalWind === "boolean"
 				? stored.previewGlobalWind
 				: DEFAULTS.previewGlobalWind,
+		shareView: typeof stored.shareView === "boolean" ? stored.shareView : DEFAULTS.shareView,
 		dataModelOffered:
 			typeof stored.dataModelOffered === "boolean"
 				? stored.dataModelOffered

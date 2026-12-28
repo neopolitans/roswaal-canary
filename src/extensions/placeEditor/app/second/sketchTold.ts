@@ -12,14 +12,15 @@ import type {
 	SketchPage,
 } from "../../../../core/sketches/sketch.js";
 import type { Dye, PencilPage } from "../viewport/pencil.js";
+import type { HandTold } from "./handTold.js";
 
-/** A layer's lines: all but `gone` of them from `from` on, where `put` go. */
+/** Of a layer's lines as they were: `gone` of them from `from` on, where `put` go. */
 interface LinesTold {
 	from: number;
 	gone: number;
 	put: readonly SketchLine[];
 }
-type LayerTold = Omit<SketchLayer, "lines"> & { lines: LinesTold | null };
+type LayerTold = Omit<SketchLayer, "lines"> & { lines: readonly LinesTold[] | null };
 /** The line a hand is drawing: its joints as they are now, and what it is drawn on. */
 export interface LineUnderWay {
 	runs: readonly Float32Array[];
@@ -41,12 +42,19 @@ export interface SketchTold {
 	/** Of each second view that draws, by its id, the last of its changes that is in this. */
 	acts?: Readonly<Record<string, number>>;
 	/** With the pages, so that it goes from over them just as it is one of theirs. */
-	hand: LineUnderWay | null;
+	hand: HandTold;
 }
 
 const NONE: readonly SketchLine[] = [];
 
-function linesTold(was: readonly SketchLine[], now: readonly SketchLine[]): LinesTold | null {
+/**
+ * What makes the one list into the other, place by place: rubbing out changes
+ * a line here and one there, and all between them stay as they are.
+ */
+function linesTold(
+	was: readonly SketchLine[],
+	now: readonly SketchLine[],
+): readonly LinesTold[] | null {
 	if (was === now) return null;
 	let from = 0;
 	while (from < was.length && from < now.length && was[from] === now[from]) from++;
@@ -57,7 +65,27 @@ function linesTold(was: readonly SketchLine[], now: readonly SketchLine[]): Line
 		was[was.length - 1 - end] === now[now.length - 1 - end]
 	)
 		end++;
-	return { from, gone: was.length - from - end, put: now.slice(from, now.length - end) };
+	const [wasEnd, nowEnd] = [was.length - end, now.length - end];
+	const at = new Map<SketchLine, number>();
+	for (let i = from; i < wasEnd; i++) at.set(was[i], i);
+	const out: LinesTold[] = [];
+	let next = from;
+	let put: SketchLine[] = [];
+	const cut = (to: number) => {
+		if (to > next || put.length > 0) out.push({ from: next, gone: to - next, put });
+		put = [];
+	};
+	for (let i = from; i < nowEnd; i++) {
+		const stood = at.get(now[i]);
+		// One that has been put further down goes with those that came.
+		if (stood === undefined || stood < next) put.push(now[i]);
+		else {
+			cut(stood);
+			next = stood + 1;
+		}
+	}
+	cut(wasEnd);
+	return out;
 }
 
 /** What makes `was` into `now`; `was` null: all of it. */
@@ -65,7 +93,7 @@ export function sketchTold(
 	was: Sketch | null,
 	now: Sketch,
 	hidden: boolean,
-	hand: LineUnderWay | null = null,
+	hand: HandTold = { n: 0, hand: null },
 ): SketchTold {
 	const pages = new Map(was?.pages.map((page) => [page.id, page]));
 	return {
@@ -102,13 +130,16 @@ export function sketchHeard(was: Sketch, { pages }: SketchTold): Sketch | null {
 		const now: SketchLayer[] = [];
 		for (const { lines, ...layer } of layers) {
 			const own = had.get(layer.id) ?? NONE;
-			if (lines && lines.from + lines.gone > own.length) return null;
-			now.push({
-				...layer,
-				lines: lines
-					? [...own.slice(0, lines.from), ...lines.put, ...own.slice(lines.from + lines.gone)]
-					: own,
-			});
+			const next: SketchLine[] = [];
+			let at = 0;
+			for (const { from, gone, put } of lines ?? []) {
+				if (from < at || from + gone > own.length) return null;
+				for (; at < from; at++) next.push(own[at]);
+				for (const line of put) next.push(line);
+				at = from + gone;
+			}
+			for (; lines && at < own.length; at++) next.push(own[at]);
+			now.push({ ...layer, lines: lines ? next : own });
 		}
 		out.push({ ...page, layers: now });
 	}

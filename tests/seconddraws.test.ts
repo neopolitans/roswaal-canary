@@ -343,14 +343,12 @@ describe("the editor, asked for something else", () => {
 	});
 	it("shows a line under way, and lets go of it with the line itself, or with the view", async () => {
 		const { act, seen, there } = await asked();
-		const hand: Act = {
-			...{ kind: "hand", of: "city" },
-			hand: {
-				runs: [new Float32Array(16)],
-				line: { kind: "pencil", colour: "#ffffff", strong: 1, note: true },
-				...{ paper: null, air: true, strong: 1 },
-			},
-		};
+		const line = {
+			runs: [new Float32Array(16)],
+			line: { kind: "pencil", colour: "#ffffff", strong: 1, note: true },
+			...{ paper: null, air: true, strong: 1 },
+		} as const;
+		const hand: Act = { kind: "hand", of: "city", hand: { n: 1, hand: line } };
 		expect(act(hand)).toBeNull();
 		expect(seen).toHaveLength(1);
 		act({ kind: "change", of: "city", seq: 1, oldest: 1, change: [] });
@@ -359,10 +357,10 @@ describe("the editor, asked for something else", () => {
 		there.watched([]);
 		expect(seen.at(-1)).toBeNull();
 		for (const bad of [
-			{ ...hand.hand, runs: [[1, 2]] },
-			{ ...hand.hand, runs: [new Float32Array([Number.NaN])] },
-			{ ...hand.hand, line: { kind: "x" } },
-			{ ...hand.hand, paper: { at: [1] } },
+			{ ...line, runs: [[1, 2]] },
+			{ ...line, runs: [new Float32Array([Number.NaN])] },
+			{ ...line, line: { kind: "x" } },
+			{ ...line, paper: { at: [1] } },
 			7,
 		])
 			expect(readHand(bad)).toBeNull();

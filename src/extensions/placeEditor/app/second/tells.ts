@@ -8,6 +8,7 @@ import { EMPTY_SKETCH } from "../../../../core/sketches/sketch.js";
 import type { ViewportController } from "../viewport/controller.js";
 import { type BuildTold, BuiltThere } from "./builtThere.js";
 import { DrawnThere } from "./drawnThere.js";
+import { HandTeller } from "./handTold.js";
 import { onEye, othersOf } from "./others.js";
 import { ShapesTeller } from "./shapesTold.js";
 import { sketchTold } from "./sketchTold.js";
@@ -53,6 +54,7 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 		...{ sketch: EMPTY_SKETCH, hidden: false, hand: null },
 	};
 	const drawn = new DrawnThere(controller);
+	const hands = new HandTeller();
 	let acts = drawn.acts;
 	let of = "";
 	const tellSketch = paced(() => {
@@ -70,7 +72,7 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 			return;
 		acts = drawn.acts;
 		of = out;
-		const told = sketchTold(sketch.sketch, now.sketch, now.hidden, hand);
+		const told = sketchTold(sketch.sketch, now.sketch, now.hidden, hands.next(hand));
 		side.tell("sketch", { ...told, of, acts }, true);
 		sketch = now;
 	});
@@ -119,7 +121,8 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 				of = controller.sketchOut()?.of ?? "";
 			}
 			wasAsked.sketch = true;
-			return { ...sketchTold(null, sketch.sketch, sketch.hidden, sketch.hand), of, acts };
+			const hand = hands.again(sketch.hand);
+			return { ...sketchTold(null, sketch.sketch, sketch.hidden, hand), of, acts };
 		}),
 		built.start(),
 		side.offer("build", () => {

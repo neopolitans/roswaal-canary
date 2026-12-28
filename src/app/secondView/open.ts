@@ -22,6 +22,19 @@ export function shareAddress(
 	return said && /^\/[^/\\]/.test(said) ? said : null;
 }
 
+/** Share View's page in the installed Roswaal, and the page a device opens by its code. */
+export const SHARE_PAGE = "/share";
+export const DEVICE_PAGE = "/view";
+/** The daemon has a Share View of its own (`src/server/share/`); its page has the daemon's key, as every window of it. */
+export function openHomeShare(): void {
+	const key = daemonKey();
+	window.open(
+		`${SHARE_PAGE}${key ? `#token=${key}` : ""}`,
+		"_blank",
+		"popup,noopener,width=940,height=680",
+	);
+}
+
 /**
  * Opens it for the project `root`: nobody is let in by that alone. Apart from
  * this window (`noopener`), so that it is a process of its own: windows that

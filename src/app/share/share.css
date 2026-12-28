@@ -1,0 +1,165 @@
+/* Share View's page on the computer, and the first page on a device. */
+.share {
+	box-sizing: border-box;
+	height: 100%;
+	overflow: auto;
+	max-width: 860px;
+	margin: auto;
+	padding: 28px 32px;
+	font-size: 15px;
+	line-height: 1.5;
+}
+.share header {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	margin-bottom: 12px;
+}
+.share h1 {
+	margin: 0;
+	font-size: 24px;
+}
+.share h2 {
+	margin: 0 0 6px;
+	font-size: 18px;
+}
+.share p {
+	margin: 0 0 12px;
+}
+.share .tb {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 36px;
+	padding: 0 14px;
+	font-size: 14px;
+}
+.share-quiet {
+	color: var(--fg-muted);
+}
+.share-both {
+	display: grid;
+	grid-template-columns: 300px minmax(0, 1fr);
+	gap: 32px;
+}
+.share-code {
+	display: block;
+	width: 300px;
+	height: 300px;
+	margin-bottom: 8px;
+	border-radius: var(--radius-md);
+}
+.share-address {
+	color: var(--fg-muted);
+	overflow-wrap: anywhere;
+}
+.share-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 12px;
+}
+.share-note {
+	padding: 10px 14px;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-md);
+	background: var(--bg-panel);
+}
+.share-note--bad {
+	border-color: var(--danger, #d0454c);
+}
+.share-note ul {
+	margin: 0 0 12px;
+	padding-left: 18px;
+}
+.share-networks {
+	margin: 0 0 12px;
+	padding: 8px 14px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+}
+.share-networks label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 36px;
+}
+.share-networks span {
+	color: var(--fg-muted);
+}
+.share-devices {
+	margin: 0 0 20px;
+	padding: 0;
+	list-style: none;
+}
+.share-device {
+	padding: 10px 0 0;
+	border-top: 1px solid var(--border);
+}
+.share-device > p {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+.share-dot {
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+}
+.share-sign {
+	font-size: 26px;
+	letter-spacing: 0.12em;
+	font-variant-numeric: tabular-nums;
+}
+.share-finger {
+	font-family: ui-monospace, Consolas, monospace;
+	overflow-wrap: anywhere;
+}
+/* On a device, before there is a picture: a finger's sizes. */
+.share-first {
+	position: fixed;
+	inset: 0;
+	box-sizing: border-box;
+	display: grid;
+	place-content: center;
+	justify-items: center;
+	background: var(--bg-app);
+	padding: 24px;
+	text-align: center;
+	font-size: 18px;
+}
+.share-first p {
+	max-width: 30ch;
+	margin: 0 0 12px;
+}
+.share-first .share-sign {
+	font-size: 64px;
+	line-height: 1.3;
+}
+.share-first .tb {
+	min-height: 44px;
+	padding: 0 20px;
+	font-size: 16px;
+}
+.share-over {
+	position: fixed;
+	left: 50%;
+	bottom: calc(16px + env(safe-area-inset-bottom));
+	z-index: 99;
+	transform: translateX(-50%);
+	padding: 10px 16px;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-md);
+	background: var(--bg-panel);
+	font-size: 15px;
+}
+@media (max-width: 720px) {
+	.share {
+		padding: 20px;
+	}
+	.share-both {
+		grid-template-columns: 1fr;
+	}
+}

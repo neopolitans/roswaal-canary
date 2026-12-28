@@ -10,6 +10,7 @@ import { readChange, tooMuch, withChange } from "../../../../core/sketches/chang
 import type { Paper } from "../../../../core/sketches/sketch.js";
 import type { SketchBook } from "../sketches/book.js";
 import type { Dye } from "../viewport/pencil.js";
+import { HandHearer, type HandTold, MOST } from "./handTold.js";
 import type { LineUnderWay } from "./sketchTold.js";
 
 /** What a second view's hand did, or is doing. */
@@ -24,7 +25,7 @@ export type Act =
 			change: unknown;
 	  }
 	/** The line under way, for the others to see. */
-	| { kind: "hand"; of: string; hand: LineUnderWay | null };
+	| { kind: "hand"; of: string; hand: HandTold };
 
 /** Said back for those that are to come again: one before it did not arrive, or its place is not out now. */
 export const MISSED = "missed";
@@ -40,8 +41,6 @@ export interface DrawnIn {
 
 const isCount = (v: unknown): v is number =>
 	typeof v === "number" && Number.isSafeInteger(v) && v > 0;
-const RUNS = 64;
-const JOINTS = 400_000;
 const isNumber = (v: unknown, most: number): v is number =>
 	typeof v === "number" && Math.abs(v) <= most;
 const isWay = (v: unknown): v is Paper["at"] =>
@@ -51,8 +50,8 @@ const isWay = (v: unknown): v is Paper["at"] =>
 export function readHand(from: unknown): LineUnderWay | null {
 	if (typeof from !== "object" || from === null) return null;
 	const { runs, line, paper, air, strong } = from as Partial<LineUnderWay>;
-	if (!Array.isArray(runs) || runs.length > RUNS) return null;
-	if (!runs.every((run) => run instanceof Float32Array && run.length <= JOINTS)) return null;
+	if (!Array.isArray(runs) || runs.length > MOST.runs) return null;
+	if (!runs.every((run) => run instanceof Float32Array && run.length <= MOST.numbers)) return null;
 	if (runs.some((run) => run.some((v: number) => !Number.isFinite(v)))) return null;
 	const { kind, colour, strong: dyed, note } = (line ?? {}) as Partial<Dye>;
 	if (!["pencil", "ink", "highlight", "wash"].includes(kind as string)) return null;
@@ -77,6 +76,7 @@ export class DrawnThere {
 	/** The last change of each view that was done, or that never will be. */
 	private readonly last = new Map<string, number>();
 	private handOf: string | null = null;
+	private readonly hands = new Map<string, HandHearer>();
 
 	constructor(private readonly at: DrawnIn) {}
 
@@ -87,7 +87,12 @@ export class DrawnThere {
 		const act = (typeof from === "object" && from !== null ? from : {}) as Partial<Act>;
 		const out = this.at.sketchOut();
 		if (act.kind === "hand") {
-			const hand = out && act.of === out.of ? readHand(act.hand) : null;
+			const hears = this.hands.get(viewer.id) ?? new HandHearer();
+			this.hands.set(viewer.id, hears);
+			const said = hears.next(act.hand);
+			// It goes on from one that did not arrive: the next whole one will do.
+			if (said === undefined) return null;
+			const hand = out && act.of === out.of ? readHand(said) : null;
 			if (!hand && this.handOf !== viewer.id) return null;
 			this.handOf = hand && viewer.id;
 			this.at.seeOther(hand);
@@ -126,6 +131,8 @@ export class DrawnThere {
 	}
 	/** Those that look are these now: the line of one that left goes with it. */
 	watched(views: readonly Pick<Viewer, "id">[]): void {
+		for (const view of this.hands.keys())
+			if (!views.some(({ id }) => id === view)) this.hands.delete(view);
 		if (this.handOf === null || views.some(({ id }) => id === this.handOf)) return;
 		this.handOf = null;
 		this.at.seeOther(null);

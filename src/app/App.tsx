@@ -253,6 +253,7 @@ import { SaveQueue } from "./saveQueue.js";
 import { editorSide } from "./secondView/editorSide.js";
 import {
 	becomeSecondView,
+	openHomeShare,
 	openSecondView,
 	openShareView,
 	shareAddress,
@@ -1000,6 +1001,7 @@ export function App() {
 	// button with no action behind it to explain.
 	const hostCanBrowse = useHostCan("browse");
 	const hostCanReset = useHostCan("reset");
+	const hostShares = useHostCan("share");
 	const hostCanGithub = useHostCan("githubDownload");
 	const hostCanOpenFolder = useCanOpenDirectory();
 	const hostCanImportZip = useCanImportZip();
@@ -4048,8 +4050,13 @@ export function App() {
 		}),
 		...offersOf(APP, {
 			secondView: project.place ? { run: () => openSecondView(project.root) } : undefined,
-			shareView:
-				project.place && shareAddress() ? { run: () => openShareView(project.root) } : undefined,
+			shareView: !project.place
+				? undefined
+				: shareAddress()
+					? { run: () => openShareView(project.root) }
+					: prefs.shareView && hostShares
+						? { run: openHomeShare }
+						: undefined,
 			refresh: { run: () => void refreshTree() },
 			newGraph: { run: () => void createGraphIn(inDir(targetDir)) },
 			newMap: { run: () => void createMapIn(inDir(targetDir)) },

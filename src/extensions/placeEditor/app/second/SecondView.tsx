@@ -254,7 +254,9 @@ export function SecondView({ side }: { side: ViewSide }) {
 					<p>
 						{link.is === "with"
 							? "Opening the place…"
-							: "Looking for the editor. Open the project in another window of this browser."}
+							: side.far
+								? "Looking for the editor. Open the project on the computer."
+								: "Looking for the editor. Open the project in another window of this browser."}
 					</p>
 				</div>
 			)}

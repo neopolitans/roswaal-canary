@@ -37,11 +37,10 @@ export function mountShare(app: express.Express, share: Share): void {
 	/** The page's stream: while it lasts, Share View may be open. */
 	app.get("/api/share/page", (_req, res) => {
 		try {
-			const gone = share.pageCame(new Line(res));
+			// Before the first word is written, which goes out as the page is let in.
 			res.setHeader("Content-Type", "application/octet-stream");
 			res.setHeader("Cache-Control", "no-store");
-			res.flushHeaders();
-			res.on("close", gone);
+			res.on("close", share.pageCame(new Line(res)));
 		} catch (err) {
 			failed(res, err);
 		}

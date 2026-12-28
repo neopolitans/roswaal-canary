@@ -81,9 +81,9 @@ describe("a sketch told to a second view", () => {
 			...{ runs: [new Float32Array([1, 2, 3])], paper: null, air: true, strong: 0.5 },
 			line: { kind: "ink", colour: "#ff0000", strong: 1 } as const,
 		};
-		const told = structuredClone(sketchTold(EMPTY_SKETCH, EMPTY_SKETCH, false, hand));
-		expect(told.hand).toEqual(hand);
-		expect(sketchTold(EMPTY_SKETCH, EMPTY_SKETCH, false).hand).toBeNull();
+		const told = structuredClone(sketchTold(EMPTY_SKETCH, EMPTY_SKETCH, false, { n: 1, hand }));
+		expect(told.hand.hand).toEqual(hand);
+		expect(sketchTold(EMPTY_SKETCH, EMPTY_SKETCH, false).hand.hand).toBeNull();
 	});
 
 	it("costs a line for a line, and is known for another's where it is", () => {
@@ -94,8 +94,25 @@ describe("a sketch told to a second view", () => {
 			pages: [{ ...page, layers: [{ ...layer, lines: [...many, line()] }] }],
 		};
 		const told = sketchTold({ pages: [page] }, now, false);
-		expect(told.pages[0].layers?.[0].lines).toMatchObject({ from: 5000, gone: 0 });
-		expect(told.pages[0].layers?.[0].lines?.put).toHaveLength(1);
+		expect(told.pages[0].layers?.[0].lines).toMatchObject([{ from: 5000, gone: 0 }]);
+		expect(told.pages[0].layers?.[0].lines?.[0].put).toHaveLength(1);
+		// One rubbed out in two near the start and one gone near the end: those three, and none between.
+		const rubbed = [
+			...many.slice(0, 10),
+			line(),
+			line(),
+			...many.slice(11, 4000),
+			...many.slice(4001),
+		];
+		const few = sketchTold(
+			{ pages: [page] },
+			{ pages: [{ ...page, layers: [{ ...layer, lines: rubbed }] }] },
+			false,
+		);
+		expect(few.pages[0].layers?.[0].lines).toMatchObject([
+			{ from: 10, gone: 1, put: [{}, {}] },
+			{ from: 4000, gone: 1, put: [] },
+		]);
 		expect(sketchHeard(EMPTY_SKETCH, sketchTold(now, now, false))).toBeNull();
 		expect(sketchHeard({ pages: [] }, sketchTold({ pages: [page] }, { pages: [] }, false))).toEqual(
 			{

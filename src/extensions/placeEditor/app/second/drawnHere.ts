@@ -26,6 +26,7 @@ import {
 import { EMPTY_SKETCH, type Sketch, type SketchLine } from "../../../../core/sketches/sketch.js";
 import type { SketchBook } from "../sketches/book.js";
 import { type Act, ELSEWHERE, MISSED } from "./drawnThere.js";
+import { HandTeller } from "./handTold.js";
 import type { LineUnderWay } from "./sketchTold.js";
 
 interface Waiting {
@@ -153,8 +154,9 @@ export class DrawnHere {
 	hand(hand: LineUnderWay | null): void {
 		const { is, editor } = this.side.getState();
 		if (is !== "with" || !editor?.draws || this.of === null) return;
-		this.side.act({ kind: "hand", of: this.of, hand } satisfies Act);
+		this.side.act({ kind: "hand", of: this.of, hand: this.hands.next(hand) } satisfies Act);
 	}
+	private readonly hands = new HandTeller();
 
 	// -- what the editor says ------------------------------------------------------------------
 

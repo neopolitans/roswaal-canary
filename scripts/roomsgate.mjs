@@ -4,14 +4,14 @@
  * Opens the editor in headless Edge and measures where each bar, box, panel,
  * card and readout of the 3D view stands, in Sculpt, Sketch and Build, in each
  * room (Desk, Scene, Table), with each panel open, for each hand, at the sizes
- * of a pen display, a large tablet and a small laptop. It fails where two of
+ * of a pen display, a large tablet, a small laptop and two tablets with fingers. It fails where two of
  * them lie on each other or one is out of the window: no test without a
  * browser can say so, as only a browser lays them out.
  *
  * Nothing of the user's is read or written: the project lives in a throwaway
  * browser profile, and the place is an example.
  *
- * Options: `--room desk`, `--size 1280x720`, `--hand left`, `--edge <msedge.exe>`,
+ * Options: `--room desk`, `--size 1280x720` (`-touch` after it for fingers), `--hand left`, `--edge <msedge.exe>`,
  * `--pictures <folder>` for one of each state. Exit code 0 only when all is clear.
  */
 
@@ -34,8 +34,14 @@ const PICTURES = option("--pictures");
 const only = (name, all) => (option(name) ? [option(name)] : all);
 const ROOMS = only("--room", ["desk", "scene", "table"]);
 const HANDS = only("--hand", ["right", "left"]);
-/** What a browser's own bars leave of 1920 x 1080, and two smaller. */
-const SIZES = only("--size", ["1920x955", "1366x1024", "1280x720"]);
+/** What a browser's own bars leave of 1920 x 1080, two smaller, and two tablets that are touched. */
+const SIZES = only("--size", [
+	"1920x955",
+	"1366x1024",
+	"1280x720",
+	"1194x834-touch",
+	"1024x768-touch",
+]);
 
 /** All that stands over the scene. What is said at the hand goes by itself, and a menu is meant to be over. */
 const STANDS = [
@@ -82,7 +88,7 @@ function edgePath() {
 }
 
 /** A page of its own browser, with only what is asked of it here. */
-async function openPage(url, { width, height, before }) {
+async function openPage(url, { width, height, touch, before }) {
 	const profile = mkdtempSync(join(tmpdir(), "roomsgate-"));
 	const port = 21000 + Math.floor(Math.random() * 8000);
 	const edge = spawn(
@@ -129,8 +135,16 @@ async function openPage(url, { width, height, before }) {
 			socket.send(JSON.stringify({ id: last, method, params }));
 		});
 	for (const domain of ["Runtime", "Page", "DOM"]) await send(`${domain}.enable`);
-	const metrics = { width, height, deviceScaleFactor: 1, mobile: false };
+	const metrics = { width, height, deviceScaleFactor: 1, mobile: touch };
 	await send("Emulation.setDeviceMetricsOverride", metrics);
+	if (touch) {
+		await send("Emulation.setTouchEmulationEnabled", { enabled: true });
+		const coarse = [
+			{ name: "hover", value: "none" },
+			{ name: "pointer", value: "coarse" },
+		];
+		await send("Emulation.setEmulatedMedia", { features: coarse });
+	}
 	await send("Page.addScriptToEvaluateOnNewDocument", { source: before });
 	await send("Page.navigate", { url });
 	const ask = async (expression) => {
@@ -169,7 +183,8 @@ async function openPage(url, { width, height, before }) {
 
 /** One window: every state of a room, measured. Answers how many were clear, and what was not. */
 async function look(url, room, size, hand) {
-	const [width, height] = size.split("x").map(Number);
+	const touch = size.endsWith("-touch");
+	const [width, height] = size.replace("-touch", "").split("x").map(Number);
 	const kept = {
 		"roswaal.shapes.room": room,
 		"roswaal.shapes.drawingHand": hand,
@@ -178,7 +193,7 @@ async function look(url, room, size, hand) {
 		"roswaal.preferences": JSON.stringify({ showKeys: "always", lessMotion: true }),
 	};
 	const before = `if (!localStorage.getItem("roswaal.shapes.room")) for (const [k, v] of Object.entries(${JSON.stringify(kept)})) localStorage.setItem(k, v)`;
-	const page = await openPage(url, { width, height, before });
+	const page = await openPage(url, { width, height, touch, before });
 	const wrong = [];
 	let clear = 0;
 	const button = (name) =>
@@ -203,15 +218,15 @@ async function look(url, room, size, hand) {
 		for (const one of bad) wrong.push(`${name}: ${one}`);
 		if (PICTURES) await page.picture(join(PICTURES, `${name.replace(/[ ,]+/g, "-")}.png`));
 	};
+	const mouseAt = (type, x, y, more = {}) =>
+		page.send("Input.dispatchMouseEvent", { type, x, y, pointerType: "pen", ...more });
+	const tap = async (x, y) => {
+		await mouseAt("mousePressed", x, y, { button: "left", buttons: 1, clickCount: 1 });
+		await mouseAt("mouseReleased", x, y, { button: "left", clickCount: 1 });
+		await wait(900);
+	};
 	const line = async (y) => {
-		const mouse = (type, x, more = {}) =>
-			page.send("Input.dispatchMouseEvent", {
-				type,
-				x,
-				y: height * y,
-				pointerType: "pen",
-				...more,
-			});
+		const mouse = (type, x, more = {}) => mouseAt(type, x, height * y, more);
 		const held = { button: "left", buttons: 1 };
 		await mouse("mousePressed", width * 0.42, { ...held, clickCount: 1 });
 		for (let i = 1; i <= 16; i++) {
@@ -259,6 +274,13 @@ async function look(url, room, size, hand) {
 			await check("Sketch with papers");
 			await tool("on.note");
 		}
+		// A line picked in Edit has five tools more.
+		await tool("edit");
+		await tap(width * 0.42 + 96, height * 0.45);
+		if (!(await page.ask(`!!document.querySelector('[data-tool="edit.move"]')`)))
+			wrong.push(`${room} ${size} ${hand}: a press on the line did not pick it in Edit`);
+		await check("Sketch with a line picked in Edit");
+		await each("Sketch in Edit", ["layers", "pen", "colour", "datamodel"]);
 		await mode("Sculpt");
 		await line(0.55);
 		await check("Sculpt");

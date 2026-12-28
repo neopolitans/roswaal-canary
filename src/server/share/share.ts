@@ -1,0 +1,448 @@
+/**
+ * Share View at home: other devices of the home network look at the open
+ * project from cameras of their own, and draw in its sketch where they are let.
+ *
+ * This holds who is there and what each may do; `door.ts` is how they reach
+ * it. The page on this computer that shows the code (`src/app/share/`) is what
+ * keeps all of it open: with that page closed the door is shut and every
+ * device let go. The page carries messages to and from the editor's window,
+ * which a server cannot reach itself, and decides nothing: what a device may
+ * do is known here, and each message is held to it here (`said.ts`).
+ *
+ * How a device comes in: it reads a code off this computer's screen, which is
+ * good for one device and two minutes. It then waits, and has been told
+ * nothing yet but four digits. The same four are on this computer's screen,
+ * and only a press there lets it in, to look. Drawing is another press.
+ */
+
+import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { NOTHING, sealed } from "../../core/shareWire.js";
+import { HttpError } from "../errors.js";
+import type { Door } from "./door.js";
+import type { KeptCertificate } from "./keeping.js";
+import type { HomeNetwork } from "./networks.js";
+import type { Shown } from "./reads.js";
+import { fieldsOf, fromDevice, type Header, type Speaker, TOPICS, toDevice } from "./said.js";
+
+export const LIMITS = {
+	/** Devices at once, those that wait among them. */
+	devices: 6,
+	/** How long a code is good for, and a device waits to be let in, in milliseconds. */
+	code: 120_000,
+	waits: 120_000,
+	/** How long a device that was let in may be gone: a tablet laid aside, asleep. */
+	away: 30 * 60_000,
+	/** How long the page may be gone, as when it is loaded again. Nothing is answered meanwhile. */
+	page: 5000,
+	/** Wrong codes from one address, until none is taken from it for a while. */
+	wrong: 10,
+	pause: 60_000,
+	/** Bytes waiting for a device or for the page: over the first, what can be asked for again is left out; over the second it is let go. */
+	behind: 1_000_000,
+	stuck: 64_000_000,
+	/** How often each is told that somebody is there. */
+	beat: 4000,
+} as const;
+
+/** The little of a response this writes to. */
+export interface Out {
+	write(bytes: Uint8Array): unknown;
+	end(): unknown;
+	destroy(): unknown;
+	readonly destroyed: boolean;
+	readonly writableLength: number;
+}
+
+/** A stream to a device or to the page. What waits to be sent has an end: a slow one is told less, and then let go. */
+export class Line {
+	constructor(private readonly out: Out) {}
+	get open(): boolean {
+		return !this.out.destroyed;
+	}
+	/** `skips`: it may be left out while others wait, as the one it is for finds that it misses it and asks. */
+	say(pieces: readonly Uint8Array[], skips = false): boolean {
+		const { out } = this;
+		if (out.destroyed || (skips && out.writableLength > LIMITS.behind)) return false;
+		if (out.writableLength > LIMITS.stuck) {
+			out.destroy();
+			return false;
+		}
+		for (const piece of pieces) out.write(piece);
+		return true;
+	}
+	end(): void {
+		if (!this.out.destroyed) this.out.end();
+	}
+}
+
+const KINDS = ["tablet", "phone", "computer"] as const;
+export type Kind = (typeof KINDS)[number];
+
+interface Device extends Speaker {
+	n: number;
+	kind: Kind;
+	/** Four digits, on its screen and on the computer's. */
+	sign: string;
+	in: boolean;
+	line: Line | null;
+	/** Which editor's window answers it. */
+	editor: string | null;
+	/** Which camera the editor calls it. */
+	number: number | null;
+	came: number;
+	heard: number;
+}
+
+/** What the page shows. */
+export interface ShareState {
+	/** Where the door is; null while it is shut. */
+	at: { address: string; port: number } | null;
+	code: string | null;
+	certificate: Pick<KeptCertificate, "fingerprint" | "until" | "fresh"> | null;
+	devices: {
+		n: number;
+		kind: Kind;
+		sign: string;
+		in: boolean;
+		draws: boolean;
+		number: number | null;
+		here: boolean;
+	}[];
+}
+
+export interface ShareNeeds {
+	/** The folder of the project that is open; null for none. */
+	root(): string | null;
+	networks(): HomeNetwork[];
+	certificate(address: string): Promise<KeptCertificate>;
+	forget(): Promise<void>;
+	door(share: Share, at: HomeNetwork, certificate: KeptCertificate): Promise<Door>;
+	now?(): number;
+}
+
+const secret = (bytes: number) => randomBytes(bytes).toString("base64url");
+/** Devices are found by this of their key, so that how long a look takes says nothing of one. */
+const digest = (key: string) => createHash("sha256").update(key).digest("base64");
+const refused = (status: number, why: string) => new HttpError(status, why);
+
+export class Share {
+	private page: Line | null = null;
+	/** The project it is open for. */
+	private root: string | null = null;
+	private leaving: ReturnType<typeof setTimeout> | null = null;
+	private beat: ReturnType<typeof setInterval> | null = null;
+	private door: Door | null = null;
+	private opening: Promise<void> | null = null;
+	/** Counts what was shut, so that a door still being opened then is not left open. */
+	private shuts = 0;
+	private certificate: KeptCertificate | null = null;
+	private code: { is: string; until: number } | null = null;
+	/** Wrong codes, by where they came from, and until when that counts. */
+	private readonly wrong = new Map<string, { times: number; until: number }>();
+	private count = 0;
+	private readonly devices = new Map<string, Device>();
+	/** What each editor that a device looks at shows: two tabs may each have one. */
+	private readonly shown = new Map<string, Shown>();
+	private readonly now: () => number;
+
+	constructor(private readonly needs: ShareNeeds) {
+		this.now = needs.now ?? (() => Date.now());
+	}
+
+	// -- this computer's side: only the daemon's own page reaches these ----------------------------
+
+	/** The page is there, and hears here. One at a time: the one before is told, and closes itself. */
+	pageCame(line: Line): () => void {
+		const root = this.needs.root();
+		if (root === null) throw refused(409, "Open a project first.");
+		this.root = root;
+		if (this.leaving) clearTimeout(this.leaving);
+		this.leaving = null;
+		const before = this.page;
+		this.page = line;
+		before?.say(sealed({ t: "moved" }));
+		before?.end();
+		this.beat ??= setInterval(this.tick, LIMITS.beat);
+		this.tellPage();
+		return () => {
+			if (this.page !== line) return;
+			this.page = null;
+			this.leaving = setTimeout(() => this.close(), LIMITS.page);
+		};
+	}
+
+	/** The project `root` is open now: with another than Share View was opened for, it closes. */
+	projectIs(root: string): void {
+		if (this.root !== null && this.root !== root) this.close();
+	}
+
+	/** Opens the door at `address`, which has to be one of this computer's own in a home network. */
+	async open(address: unknown): Promise<void> {
+		if (!this.page) throw refused(409, "Share View opens from its own page.");
+		const at = this.needs.networks().find((one) => one.address === address);
+		if (!at) throw refused(400, "That is no address of this computer in a home network.");
+		await this.opening?.catch(() => undefined);
+		if (this.door?.address === at.address) return this.tellPage();
+		await this.shutDoor();
+		const { shuts } = this;
+		const open = async () => {
+			const certificate = await this.needs.certificate(at.address);
+			if (this.shuts !== shuts || !this.page) return;
+			const door = await this.needs.door(this, at, certificate);
+			// The page went, or was closed, as it was being opened.
+			if (this.shuts !== shuts || !this.page) return void (await door.close());
+			this.door = door;
+			this.certificate = certificate;
+			this.newCode();
+		};
+		this.opening = open().finally(() => {
+			this.opening = null;
+		});
+		await this.opening;
+	}
+
+	/** Shuts it all: every device is let go, and nothing listens in the network. */
+	close(): void {
+		if (this.leaving) clearTimeout(this.leaving);
+		if (this.beat) clearInterval(this.beat);
+		this.leaving = this.beat = null;
+		void this.shutDoor();
+		this.page?.say(sealed({ t: "closed" }));
+		this.page?.end();
+		this.page = this.root = null;
+	}
+	private async shutDoor(): Promise<void> {
+		this.shuts++;
+		const { door } = this;
+		for (const one of [...this.devices.values()]) this.letGo(one);
+		this.door = this.code = this.certificate = null;
+		this.shown.clear();
+		this.wrong.clear();
+		await door?.close();
+	}
+	/** Shuts the door and throws the certificates away. */
+	async forget(): Promise<void> {
+		await this.shutDoor();
+		await this.needs.forget();
+		this.tellPage();
+	}
+
+	newCode(): void {
+		if (!this.door) return;
+		this.code = { is: secret(16), until: this.now() + LIMITS.code };
+		this.tellPage();
+	}
+	private one(n: unknown): Device {
+		const found = [...this.devices.values()].find((device) => device.n === n);
+		if (!found) throw refused(404, "That device is not there any more.");
+		return found;
+	}
+	/** The press that lets it in. */
+	letIn(n: unknown): void {
+		const device = this.one(n);
+		device.in = true;
+		device.heard = this.now();
+		this.greet(device);
+		this.tellPage();
+	}
+	/** One that waits is refused; one that is in has to go. */
+	remove(n: unknown): void {
+		this.letGo(this.one(n));
+		this.tellPage();
+	}
+	letDraw(n: unknown, draws: boolean): void {
+		const device = this.one(n);
+		if (!device.in) throw refused(409, "Let it in first.");
+		device.draws = draws;
+		this.tellPage();
+	}
+
+	/** What the editor said, from the page: `m` where it is made anew here, `body` where it goes on as it is. */
+	fromPage(value: unknown): void {
+		const { header, m, body } = fieldsOf(value);
+		if (body instanceof Uint8Array) return this.told(fieldsOf(header) as Header, body);
+		const { view, t } = fieldsOf(m);
+		for (const device of this.devices.values()) {
+			if (!device.in || (view !== undefined && view !== device.view)) continue;
+			const said = toDevice(m, device);
+			if (!said) continue;
+			if (said.t === "here") device.editor = said.editor;
+			else if (said.editor !== device.editor) continue;
+			if (said.t === "here" && said.number && said.number !== device.number) {
+				device.number = said.number;
+				this.tellPage();
+			}
+			device.line?.say(sealed(said));
+		}
+		const { editor } = fieldsOf(m);
+		if (t === "closed" && typeof editor === "string") this.shown.delete(editor);
+	}
+	private told({ editor, view, topic, place }: Header, body: Uint8Array): void {
+		if (!TOPICS.has(topic) || typeof editor !== "string") return;
+		const to = [...this.devices.values()].filter(
+			(one) => one.in && one.editor === editor && (view === undefined || view === one.view),
+		);
+		if (to.length === 0) return;
+		if (topic === "place") this.shows(editor, place);
+		for (const { line } of to) line?.say([lengthOf(body), body], true);
+	}
+	/** Which place the editor shows: the only one a device may ask about. */
+	private shows(editor: string, value: unknown): void {
+		const { stamp, model } = fieldsOf(value);
+		if (typeof stamp !== "string") this.shown.delete(editor);
+		else this.shown.set(editor, { stamp, model: typeof model === "string" ? model : null });
+	}
+
+	private tellPage(): void {
+		this.page?.say(sealed({ t: "state", state: this.state() }));
+	}
+	state(): ShareState {
+		const { door, certificate: kept, code } = this;
+		return {
+			at: door && { address: door.address, port: door.port },
+			code: code?.is ?? null,
+			certificate: kept && {
+				...{ fingerprint: kept.fingerprint, until: kept.until, fresh: kept.fresh },
+			},
+			devices: [...this.devices.values()].map(({ n, kind, sign, in: is, draws, number, line }) => ({
+				...{ n, kind, sign, in: is, draws, number, here: line?.open === true },
+			})),
+		};
+	}
+
+	// -- a device's side: `door.ts` calls these ------------------------------------------------------
+
+	/** Takes the code, once: answers the device's key and its digits, and nothing of the project. */
+	join(given: unknown, kind: unknown, from: string): { key: string; sign: string } {
+		const now = this.now();
+		const { code } = this;
+		if (!this.page || !code) throw refused(403, OLD);
+		for (const [one, { until }] of this.wrong) if (until <= now) this.wrong.delete(one);
+		const tried = this.wrong.get(from)?.times ?? 0;
+		if (tried >= LIMITS.wrong) throw refused(429, "Too many wrong codes. Wait a minute.");
+		const [is, own] = [Buffer.from(typeof given === "string" ? given : ""), Buffer.from(code.is)];
+		if (is.length !== own.length || !timingSafeEqual(is, own) || code.until <= now) {
+			this.wrong.set(from, { times: tried + 1, until: now + LIMITS.pause });
+			throw refused(403, OLD);
+		}
+		if (this.devices.size >= LIMITS.devices)
+			throw refused(409, `${LIMITS.devices} devices are here already. Let one go first.`);
+		const key = secret(32);
+		const id = randomBytes(9).toString("hex");
+		const device: Device = {
+			...{ n: ++this.count, sign: this.freeSign(), in: false, draws: false },
+			kind: KINDS.find((one) => one === kind) ?? "computer",
+			// Of its own page, once that says it is there; no window of the editor's has such a name.
+			...{
+				view: "",
+				as: `share-${id}`,
+				line: null,
+				editor: null,
+				number: null,
+				came: now,
+				heard: now,
+			},
+		};
+		this.devices.set(digest(key), device);
+		this.newCode();
+		return { key, sign: device.sign };
+	}
+	private freeSign(): string {
+		const taken = new Set([...this.devices.values()].map(({ sign }) => sign));
+		for (;;) {
+			const sign = String(randomInt(10_000)).padStart(4, "0");
+			if (!taken.has(sign)) return sign;
+		}
+	}
+
+	/** Whose key it is; null for nobody's. Nobody is anybody while the page is gone. */
+	whose(key: unknown): Device | null {
+		if (!this.page || typeof key !== "string") return null;
+		const device = this.devices.get(digest(key)) ?? null;
+		if (device) device.heard = this.now();
+		return device;
+	}
+	/** Whether that key is good once the page is back, as when it is being loaded again. */
+	knows(key: unknown): boolean {
+		return typeof key === "string" && this.devices.has(digest(key));
+	}
+
+	/** A device hears here, from the page of its that `page` names. Its page before that is no more. */
+	deviceCame(device: Device, page: string, line: Line): () => void {
+		const view = `${device.as}-${page}`;
+		if (device.view !== view) {
+			this.sayAway(device);
+			device.view = view;
+			device.number = device.editor = null;
+		}
+		const before = device.line;
+		device.line = line;
+		before?.end();
+		this.greet(device);
+		this.tellPage();
+		return () => {
+			if (device.line !== line) return;
+			device.line = null;
+			device.heard = this.now();
+			this.tellPage();
+		};
+	}
+	private greet(device: Device): void {
+		device.line?.say(
+			sealed(device.in ? { t: "in", view: device.view } : { t: "waits", sign: device.sign }),
+		);
+	}
+	/** What a device said, held to what it may, and on to the editor's page. */
+	fromDevice(device: Device, value: unknown): void {
+		const root = this.needs.root();
+		if (!device.in || !device.view || root === null) return;
+		const said = fromDevice(value, device, root);
+		if (!said) return;
+		// A camera's next place makes up for one left out, and so does a line under way.
+		const skips = said.t === "seen" || (said.t === "act" && fieldsOf(said.act).kind === "hand");
+		this.page?.say(sealed({ t: "said", m: said }), skips);
+	}
+	/** It is done here, and says so. */
+	leave(device: Device): void {
+		this.letGo(device);
+		this.tellPage();
+	}
+	/** What it may ask about; null while the editor shows nothing. */
+	shownTo(device: Device): Shown | null {
+		return (device.in && device.editor && this.shown.get(device.editor)) || null;
+	}
+
+	private letGo(device: Device): void {
+		for (const [key, one] of this.devices) if (one === device) this.devices.delete(key);
+		this.sayAway(device);
+		device.in = device.draws = false;
+		device.line?.say(sealed({ t: "bye" }));
+		device.line?.end();
+		device.line = null;
+	}
+	private sayAway({ view }: Device): void {
+		if (view) this.page?.say(sealed({ t: "said", m: { t: "away", view } }));
+	}
+
+	private tick = (): void => {
+		const now = this.now();
+		const gone = [...this.devices.values()].filter(
+			({ in: is, line, came, heard }) =>
+				(!is && now - came > LIMITS.waits) || (!line && now - heard > LIMITS.away),
+		);
+		for (const one of gone) this.letGo(one);
+		if (this.code && this.code.until <= now) this.newCode();
+		else if (gone.length > 0) this.tellPage();
+		this.page?.say([NOTHING]);
+		for (const { line } of this.devices.values()) line?.say([NOTHING], true);
+	};
+}
+
+const OLD = "That code was used already, or is old. Scan the one on the computer's screen now.";
+const lengthOf = (body: Uint8Array): Uint8Array => {
+	const length = new Uint8Array(4);
+	new DataView(length.buffer).setUint32(0, body.byteLength, true);
+	return length;
+};
+
+export type { Device };

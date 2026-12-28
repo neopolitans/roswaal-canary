@@ -62,6 +62,7 @@ import { type StepVersions, sameVersion } from "../../../../app/placeVersions.js
 import type { EditAsked, MoveAsked, ScaleAsked } from "../../../../app/placeWriters.js";
 import { offerRefPick, refPicking } from "../../../../app/refPick.js";
 import { showToast } from "../../../../app/Toast.jsx";
+import { hashString } from "../../../../core/compiler/hash.js";
 import { RELEASES } from "../../../../core/docs/releases.js";
 import type { FlowShape } from "../../../../core/flow/recipe.js";
 import type { HeldMemory } from "../../../../core/heldMemory.js";
@@ -6553,7 +6554,8 @@ export class ViewportController {
 	/** The sketch that is out and which it is, for what another's hand draws in it. */
 	sketchOut(): { of: string; book: SketchBook } | null {
 		const { book } = this;
-		return book?.ready ? { of: this.shapesOf(), book } : null;
+		// Its own name, which says nothing of the folder it is in: other devices are told it.
+		return book?.ready ? { of: hashString(this.shapesOf()), book } : null;
 	}
 	/** This is a second view, and its hand draws: `second/drawnHere.ts`. */
 	drawsHere = false;

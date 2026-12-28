@@ -50,6 +50,15 @@ const DIRECTIVES = [
 export const CSP_HEADER = [...DIRECTIVES, "frame-ancestors 'self'"].join("; ");
 
 /**
+ * As a header of Share View's door (`src/server/share/door.ts`), where another
+ * device looks from: it asks that door and nobody else, and no page frames it.
+ */
+export const CSP_DOOR = [
+	...DIRECTIVES.map((one) => (one.startsWith("connect-src") ? "connect-src 'self'" : one)),
+	"frame-ancestors 'none'",
+].join("; ");
+
+/**
  * As a `<meta>` tag: the website's. `frame-ancestors` is left out because a
  * browser ignores it there and says so in the console; who may frame the site
  * is a header's to say, and GitHub Pages cannot send one.

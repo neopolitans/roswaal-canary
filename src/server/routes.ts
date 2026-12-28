@@ -341,6 +341,8 @@ export interface HostCapabilities {
 	githubDownload?(owner: string, repo: string, ref: string): Promise<Uint8Array>;
 	/** This computer's memory, for a page on it: see `systemMemory.ts`. The daemon's alone. */
 	memory?(page: PageSystem): SystemMemory | null;
+	/** Share View: other devices of the home network look on. The daemon's alone, whose routes it is on (`share/`). */
+	share?: true;
 }
 
 /** The kind of system a page is on, by Node's names: those the daemon runs on. */
@@ -1548,6 +1550,13 @@ export class ApiSession {
 	/** The project's place, parsed, from the cache while its bytes are unchanged. */
 	private async loadPlace(project: OpenProject, file: string): Promise<LoadedPlace> {
 		return this.placeOf(project, file, await this.placeBytes(project, file));
+	}
+
+	/** The place as the editor shows it, or the model file `model`; null with none. For what is no route: see `share/reads.ts`. */
+	async placeShown(model: string | null): Promise<RbxDocument | null> {
+		const project = this.project();
+		const file = await this.fileNamed(project, model === null ? {} : { file: model });
+		return file ? (await this.loadPlace(project, file)).doc : null;
 	}
 
 	/**

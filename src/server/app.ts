@@ -41,6 +41,12 @@ import { broadcast, broadcastCompile, broadcastProject, streamEvents } from "./e
 import { collectScripts, findPlaceFile, isInitialised, readConfig, recordSave } from "./project.js";
 import { openInEditor, revealInFileManager } from "./reveal.js";
 import { ApiSession, type HostCapabilities, type PageSystem, type RouteRequest } from "./routes.js";
+import { openDoor } from "./share/door.js";
+import { certificateFor, forgetCertificates } from "./share/keeping.js";
+import { mountShare } from "./share/mount.js";
+import { homeNetworks } from "./share/networks.js";
+import { shareReads } from "./share/reads.js";
+import { Share } from "./share/share.js";
 import { startedOverSsh, systemMemory } from "./systemMemory.js";
 import { isToken, newToken, tokenOf } from "./token.js";
 import { DynamicCompiler } from "./watcher.js";
@@ -294,12 +300,26 @@ export function createDaemon(
 			// Only a real switch is broadcast. Reopening the same project because
 			// its packs moved is not news another tab needs, and telling it so
 			// would close every document it has open.
+			// And no device goes on looking at another project than the one it was let in to.
+			share.projectIs(project.root);
 			if (switched) broadcastProject(project.root);
 		},
 		compileStep: broadcastCompile,
 		demos: installedDemos,
 	});
 	dynamic.hold = (rel) => session.holdForDraft(rel);
+	const files: { dir: string | undefined } = { dir: undefined };
+	const share: Share = new Share({
+		root: () => session.current?.root ?? null,
+		networks: homeNetworks,
+		certificate: certificateFor,
+		forget: forgetCertificates,
+		door: (its, at, certificate) =>
+			openDoor({
+				...{ share: its, at, certificate },
+				...{ reads: shareReads(session), files: (name) => editorFile(name, files.dir) },
+			}),
+	});
 
 	// The default port's until `start` says otherwise.
 	let trusted = trustedOrigins(DEFAULT_PORT);
@@ -311,6 +331,7 @@ export function createDaemon(
 	guardProject(app, session);
 	mountRoutes(app, session);
 	mountDaemonRoutes(app, session, dynamic);
+	mountShare(app, share);
 	// The editor's pages go on this when the daemon starts. Mounted here, so
 	// the answers below come after them as well as after the API.
 	const editor = express.Router();
@@ -330,10 +351,12 @@ export function createDaemon(
 				if (options.unasked) await session.openAt(options.root);
 				else await session.openOrHold(options.root);
 			}
+			files.dir = options.staticDir;
 			mountEditor(editor, options.staticDir);
 			server = await listen(app, options);
 		},
 		async stop() {
+			share.close();
 			dynamic.stop();
 			extensions.close();
 			const closing = server;
@@ -604,8 +627,11 @@ function hostCapabilities(): HostCapabilities {
 		},
 		reveal: revealInFileManager,
 		edit: openInEditor,
-		// Not over SSH: the page is then on another computer than this memory.
-		...(startedOverSsh() ? {} : { memory: (page: PageSystem) => systemMemory(page) }),
+		// Not over SSH: the page is then on another computer than this memory, and
+		// than the network Share View would open in.
+		...(startedOverSsh()
+			? {}
+			: { memory: (page: PageSystem) => systemMemory(page), share: true as const }),
 	};
 }
 
@@ -787,6 +813,23 @@ function embeddedAsset(name: string): Buffer | null {
 	}
 }
 
+/** One of the editor's own files, by its name in the build, for Share View's door; null for none. */
+async function editorFile(
+	name: string,
+	staticDir: string | undefined,
+): Promise<{ bytes: Uint8Array; type: string } | null> {
+	const type =
+		CONTENT_TYPES[name.slice(name.lastIndexOf(".")).toLowerCase()] ?? "application/octet-stream";
+	const own = embeddedAsset(name);
+	if (own) return { bytes: own, type };
+	const dir = staticDir ?? defaultStaticDir();
+	if (sea.isSea() || !dir) return null;
+	const file = path.resolve(dir, name);
+	if (!file.startsWith(path.resolve(dir) + path.sep)) return null;
+	const bytes = await fs.promises.readFile(file).catch(() => null);
+	return bytes && { bytes, type };
+}
+
 /** What a browser should be told each kind of file is. */
 const CONTENT_TYPES: Record<string, string> = ownTable({
 	".html": "text/html; charset=utf-8",
@@ -796,6 +839,9 @@ const CONTENT_TYPES: Record<string, string> = ownTable({
 	".svg": "image/svg+xml",
 	".woff2": "font/woff2",
 	".png": "image/png",
+	".jpg": "image/jpeg",
+	".ttf": "font/ttf",
+	".glb": "model/gltf-binary",
 	".ico": "image/x-icon",
 	".map": "application/json; charset=utf-8",
 	".txt": "text/plain; charset=utf-8",

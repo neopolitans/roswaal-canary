@@ -77,15 +77,28 @@
 	opacity: 1;
 }
 
-/* A finger's own size, where it is a tablet that looks. */
+/* A finger's own size, where it is a tablet that looks. Table's narrow box, while one sketches, has one column and its own. */
 @media (pointer: coarse) {
-	.sv .vp-view-box {
+	.sv .vp-view--ball:not(.vp-view--bare) > .vp-view-box {
 		--tile: 44px;
 		grid-template-columns: repeat(2, 44px);
 	}
 
 	.sv .vp-view-box .vp-side-tile:not(.vp-view-button) {
 		width: 44px;
+	}
+
+	/* The dots are as low as they were, and are pressed under them too, where nothing is. */
+	.sv-side .vp-view-button::before {
+		content: "";
+		position: absolute;
+		inset: 0 0 -20px;
+	}
+
+	.sv-ways .tb::after {
+		content: "";
+		position: absolute;
+		inset: -4px 0;
 	}
 }
 
@@ -105,6 +118,7 @@
 }
 
 .sv-ways .tb {
+	position: relative;
 	min-height: 40px;
 }
 

@@ -840,6 +840,13 @@ export interface RoswaalConfig {
 	 * the project so everyone who exports it gets the same thing.
 	 */
 	export?: ExportChoices;
+	/**
+	 * What was made in it and words of one's own, for the projects list:
+	 * `projectTags.ts`. Changed by `PUT /project/tags` alone. Saving the
+	 * settings leaves the file's as they are, so an editor that was open
+	 * meanwhile does not put old ones back.
+	 */
+	tags?: string[];
 }
 
 /** The Export menu's choices. Each unset is the menu's own default. */

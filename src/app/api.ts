@@ -203,6 +203,8 @@ export interface ProjectLook {
 	graphs?: number;
 	/** Whether it has a place file. */
 	place?: boolean;
+	/** The tags it was given: `projectTags.ts`. */
+	tags?: readonly string[];
 }
 
 export interface PackFile {
@@ -813,6 +815,14 @@ export const api = {
 			method: "PUT",
 			body: JSON.stringify(config),
 		}),
+	/** Gives a project its tags, all of them: the one at `root`, or the open one. Answers those it now has. */
+	saveTags: (tags: readonly string[], root?: string) =>
+		request<{ tags: string[] }>("/api/project/tags", {
+			method: "PUT",
+			body: JSON.stringify({ tags, ...(root === undefined ? {} : { root }) }),
+		}),
+	/** Which of Roswaal's own tags the open project could have, going by what is in it. */
+	seenTags: () => request<{ seen: string[] }>("/api/project/tags/seen"),
 
 	tree: () => request<{ tree: TreeEntry[]; place: string | null }>("/api/tree"),
 	/** What each `local X = require(…)` in a Luau file holds, followed to the module. */

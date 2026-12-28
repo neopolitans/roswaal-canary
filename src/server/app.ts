@@ -625,6 +625,7 @@ export async function inspectFolder(root: string): Promise<{
 	target?: Target;
 	graphs?: number;
 	place?: boolean;
+	tags?: string[];
 }> {
 	const stat = await fs.promises.stat(root).catch(() => null);
 	if (!stat) return { root, exists: false, directory: false, initialised: false };
@@ -646,6 +647,7 @@ export async function inspectFolder(root: string): Promise<{
 		target: config.target,
 		graphs,
 		place,
+		...(config.tags ? { tags: config.tags } : {}),
 	};
 }
 

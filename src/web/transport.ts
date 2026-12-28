@@ -53,6 +53,7 @@ export interface WorkerTransport {
 	kept: {
 		list: () => Promise<KeptShelf>;
 		remove: (project: string) => Promise<KeptShelf>;
+		tag: (project: string, tags: readonly string[]) => Promise<KeptShelf>;
 		open: (project: string) => Promise<{ root: string }>;
 	};
 	/** A project from nothing, beside those the browser keeps. */
@@ -199,6 +200,7 @@ export function workerTransport(worker: Worker): WorkerTransport {
 	const kept: WorkerTransport["kept"] = {
 		list: () => shelf({ kind: "kept", do: "list" }),
 		remove: (project) => shelf({ kind: "kept", do: "delete", project }),
+		tag: (project, tags) => shelf({ kind: "kept", do: "tag", project, tags: [...tags] }),
 		open: async (project) => {
 			const found = await call({ kind: "kept", do: "open", project });
 			if (!("root" in found)) throw new Error("It could not be opened.");

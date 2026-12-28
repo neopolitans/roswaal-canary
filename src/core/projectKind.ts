@@ -15,6 +15,8 @@ export interface ProjectFacts {
 	target?: Target;
 	graphs?: number;
 	place?: boolean;
+	/** The tags it was given: `projectTags.ts`. */
+	tags?: readonly string[];
 }
 
 /** Its kind, or none until the host has said what it compiles for. */
@@ -24,8 +26,8 @@ export function projectKind(facts: ProjectFacts): ProjectKind | undefined {
 	return facts.place ? "place" : "graphs";
 }
 
-/** What is in it, as tags. */
-export function projectTags(facts: ProjectFacts): string[] {
+/** What is in it, counted, for after its tags. */
+export function projectCounts(facts: ProjectFacts): string[] {
 	const { graphs } = facts;
 	return graphs ? [`${graphs} graph${graphs === 1 ? "" : "s"}`] : [];
 }

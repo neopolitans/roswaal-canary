@@ -28,7 +28,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { VERSION } from "../cli/version.js";
 import { DEMO_PROJECTS, type DemoProject } from "../core/demoProjects.js";
-import { KIND_LABEL, type ProjectFacts, projectKind, projectTags } from "../core/projectKind.js";
+import { KIND_LABEL, type ProjectFacts, projectCounts, projectKind } from "../core/projectKind.js";
 import { api, type ProjectLook } from "./api.js";
 import { cx } from "./cx.js";
 import { ExampleSheet } from "./ExampleSheet.jsx";
@@ -412,12 +412,12 @@ export function IntroPanel(props: IntroPanelProps) {
 	const kindName = (kind: ReturnType<typeof projectKind>) => (kind ? KIND_LABEL[kind] : undefined);
 	const ownFacts = facts ?? {};
 	const ownShown =
-		own && kept(projectName(own), kindName(projectKind(ownFacts)), projectTags(ownFacts));
+		own && kept(projectName(own), kindName(projectKind(ownFacts)), projectCounts(ownFacts));
 	const othersShown = others.filter((one) => kept(one.name, undefined));
 	const offeredShown = offered.filter((folder) => kept(folder.name, undefined));
 	const listedShown = listed.filter((root) => {
 		const look = lookOf(root);
-		return kept(projectName(root), kindName(projectKind(look)), projectTags(look));
+		return kept(projectName(root), kindName(projectKind(look)), projectCounts(look));
 	});
 	const demosShown = demos.filter((demo) => kept(demo.name, KIND_LABEL[demo.kind], demo.tags));
 	const mineShown =
@@ -425,10 +425,10 @@ export function IntroPanel(props: IntroPanelProps) {
 	// Every tag a tile here has, kinds first, for the filter.
 	const tagsHere = [
 		...new Set([
-			...(own ? filterTags(kindName(projectKind(ownFacts)), projectTags(ownFacts)) : []),
+			...(own ? filterTags(kindName(projectKind(ownFacts)), projectCounts(ownFacts)) : []),
 			...listed.flatMap((root) => {
 				const look = lookOf(root);
-				return filterTags(kindName(projectKind(look)), projectTags(look));
+				return filterTags(kindName(projectKind(look)), projectCounts(look));
 			}),
 			...demos.flatMap((demo) => filterTags(KIND_LABEL[demo.kind], demo.tags)),
 		]),
@@ -737,7 +737,7 @@ export function IntroPanel(props: IntroPanelProps) {
 										}
 										picture={pictures[own]}
 										kind={facts && projectKind(facts)}
-										tags={facts && projectTags(facts)}
+										tags={facts && projectCounts(facts)}
 										current
 										onOpen={onClose}
 									/>
@@ -824,7 +824,7 @@ export function IntroPanel(props: IntroPanelProps) {
 											}
 											picture={pictures[root]}
 											kind={projectKind(look)}
-											tags={projectTags(look)}
+											tags={projectCounts(look)}
 											current={root === current}
 											gone={missing || root === gone}
 											title={root}

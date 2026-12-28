@@ -15,7 +15,7 @@ import { unzip } from "../src/app/unzip.js";
 import { VERSION } from "../src/cli/version.js";
 import { DEMO_PROJECTS } from "../src/core/demoProjects.js";
 import { BUILTIN_NODES, createRegistry } from "../src/core/nodes/index.js";
-import { projectKind, projectTags } from "../src/core/projectKind.js";
+import { projectCounts, projectKind } from "../src/core/projectKind.js";
 import { versionQuestionIn } from "../src/core/projectVersion.js";
 import { readRbx, walk } from "../src/core/rbx/index.js";
 import { modelBox } from "../src/core/rbx/model.js";
@@ -86,8 +86,8 @@ describe("a project's tile", () => {
 		expect(projectKind({})).toBeUndefined();
 		expect(projectKind({ target: "roblox" })).toBe("graphs");
 		expect(projectKind({ target: "lune", place: true })).toBe("lune");
-		expect(projectTags({ graphs: 1 })).toEqual(["1 graph"]);
-		expect(projectTags({ graphs: 0 })).toEqual([]);
+		expect(projectCounts({ graphs: 1 })).toEqual(["1 graph"]);
+		expect(projectCounts({ graphs: 0 })).toEqual([]);
 	});
 
 	it("draws a graph's nodes, and nothing for an empty one", () => {

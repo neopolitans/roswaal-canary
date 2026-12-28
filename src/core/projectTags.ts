@@ -9,6 +9,8 @@
  */
 
 import { KIND_LABEL, type ProjectFacts, type ProjectKind, projectKind } from "./projectKind.js";
+import { settingsIn } from "./projectVersion.js";
+import { formatLike } from "./rojoImport.js";
 
 /** Roswaal's own, in the order of the 3D view's modes. */
 export const MADE_TAGS = ["Build", "Sculpt", "Sketch"] as const;
@@ -56,6 +58,29 @@ export function cleanTags(value: unknown): ProjectTag[] {
 	return [...MADE_TAGS.filter((one) => out.includes(one)), ...out.filter((one) => !isMade(one))];
 }
 
+/** The tags a `roswaal.json` holds, or none where it does not read. */
+export const tagsIn = (text: string | null | undefined): ProjectTag[] =>
+	text == null ? [] : cleanTags(settingsIn(text)?.tags);
+
+/**
+ * A `roswaal.json`'s text with other tags in it, or null where it is no such
+ * file. Nothing else in it changes, not even the version it was saved with:
+ * a tag is nothing another Roswaal has to be asked about.
+ */
+export function tagsPutIn(text: string, tags: readonly string[]): string | null {
+	const settings = settingsIn(text);
+	if (!settings) return null;
+	const kept = cleanTags(tags);
+	const { tags: _was, ...rest } = settings;
+	const next =
+		kept.length > 0
+			? "tags" in settings
+				? { ...settings, tags: kept }
+				: { ...rest, tags: kept }
+			: rest;
+	return formatLike(`${JSON.stringify(next, null, 2)}\n`, text);
+}
+
 /** Whether a tag is one of Roswaal's own. */
 export const isMade = (tag: string): tag is MadeTag =>
 	(MADE_TAGS as readonly string[]).includes(tag);
@@ -75,19 +100,19 @@ export function shownTags(
 	kind: ProjectKind | undefined,
 	tags: readonly string[],
 ): { picture: PictureTag[]; under: string[] } {
-	const made = MADE_TAGS.filter((one) => tags.includes(one));
+	const made = MADE_TAGS.filter((one) => hasTag(tags, one));
 	const all: PictureTag[] = made.map((label) => ({
 		id: label.toLowerCase() as PictureTag["id"],
 		label,
 	}));
 	if (kind && !(kind === "place" && made.length > 0))
 		all.push({ id: kind, label: KIND_LABEL[kind] });
+	const over = all.slice(ON_PICTURE).map((one) => one.label);
+	const said = all.map((one) => one.label);
 	return {
 		picture: all.slice(0, ON_PICTURE),
-		under: [
-			...all.slice(ON_PICTURE).map((one) => one.label),
-			...tags.filter((one) => !isMade(one)),
-		],
+		// A word of one's own that the picture says already is not said twice.
+		under: [...over, ...tags.filter((one) => !hasTag(said, one))],
 	};
 }
 

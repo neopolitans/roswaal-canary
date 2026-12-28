@@ -19738,16 +19738,35 @@ p.licence-meta,
 	opacity: 0.5;
 }
 
-/* On the picture, so the same in every theme. */
-.project-kind {
+/* On the picture, so the same in every theme: what the project is, each with a
+   sign, a word and a colour, on one ground. A technical demo's detail is at
+   the other end, and goes above where there is no room beside. */
+.project-picture-foot {
 	position: absolute;
-	left: 7px;
-	bottom: 7px;
-	padding: 2px 7px;
+	inset: auto 7px 7px;
+	display: flex;
+	flex-wrap: wrap-reverse;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px;
+}
+
+.project-kinds {
+	display: inline-flex;
+	gap: 7px;
+	padding: 2px 6px;
 	border-radius: var(--radius-sm);
 	background: rgba(13, 16, 20, 0.86);
-	font-size: var(--text-md);
+}
+
+.project-kind {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	font-size: var(--text-sm);
 	font-weight: 600;
+	line-height: 1.55;
+	white-space: nowrap;
 	color: #a6e0b4;
 }
 
@@ -19790,9 +19809,9 @@ p.licence-meta,
 }
 
 .project-tile-picture .detail-chip {
-	position: absolute;
-	right: 7px;
-	bottom: 7px;
+	margin-left: auto;
+	font-size: var(--text-sm);
+	line-height: 1.55;
 }
 
 .example-text .detail-chip {
@@ -19818,8 +19837,17 @@ p.licence-meta,
 	color: #fff;
 }
 
-.project-kind.place {
+.project-kind.place,
+.project-kind.build {
 	color: #9ed0ff;
+}
+
+.project-kind.sculpt {
+	color: #ffb79c;
+}
+
+.project-kind.sketch {
+	color: #d8c3ff;
 }
 
 .project-kind.lune {

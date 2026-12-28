@@ -13,6 +13,10 @@ is written by hand, edited, reformatted, or reconstructed from a template.
 | `lune.txt` | [`lune-org/lune` · `LICENSE.txt` at `v0.11.2`](https://github.com/lune-org/lune/blob/v0.11.2/LICENSE.txt) | 2026-12-18 |
 | `creator-docs.txt` | [`Roblox/creator-docs` · `LICENSE`](https://github.com/Roblox/creator-docs/blob/main/LICENSE) | 2026-10-08 |
 | `vt323.txt` | [`google/fonts` · `ofl/vt323/OFL.txt`](https://github.com/google/fonts/blob/main/ofl/vt323/OFL.txt) | 2026-10-20 |
+| `atkinson-hyperlegible-next.txt` | [`google/fonts` · `ofl/atkinsonhyperlegiblenext/OFL.txt`](https://github.com/google/fonts/blob/main/ofl/atkinsonhyperlegiblenext/OFL.txt) | 2026-12-28 |
+| `source-serif-4.txt` | [`google/fonts` · `ofl/sourceserif4/OFL.txt`](https://github.com/google/fonts/blob/main/ofl/sourceserif4/OFL.txt) | 2026-12-28 |
+| `montserrat.txt` | [`google/fonts` · `ofl/montserrat/OFL.txt`](https://github.com/google/fonts/blob/main/ofl/montserrat/OFL.txt) | 2026-12-28 |
+| `jetbrains-mono.txt` | [`google/fonts` · `ofl/jetbrainsmono/OFL.txt`](https://github.com/google/fonts/blob/main/ofl/jetbrainsmono/OFL.txt) | 2026-12-28 |
 | `bakinglab.txt` | [`TheRealMJP/BakingLab` · `LICENSE`](https://github.com/TheRealMJP/BakingLab/blob/master/LICENSE) | 2026-11-05 |
 | `ambientcg.txt` | [Creative Commons · CC0 1.0 legal code](https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt) | 2026-11-06 |
 | `smaa.txt` | [`iryoku/smaa` · `LICENSE.txt`](https://github.com/iryoku/smaa/blob/master/LICENSE.txt) | 2026-11-22 |
@@ -28,6 +32,10 @@ covers the descriptions in `src/core/luneApi.ts`, taken at the tag they were gen
 `creator-docs.txt` the summaries in `src/core/robloxEngine.json` and `src/core/robloxMembers.ts`.
 `vt323.txt` covers `src/app/fonts/VT323-Regular.ttf`, the font file from the same folder of
 `google/fonts`, carried unchanged and loaded only by the theme drawn in it.
+`atkinson-hyperlegible-next.txt`, `source-serif-4.txt`, `montserrat.txt` and `jetbrains-mono.txt` cover the
+four `*-Latin.woff2` files in `src/app/fonts/`, which a theme may use: the Latin letters of each, in every
+weight, as Google Fonts serves them (packaged by Fontsource). None of the four reserves its name, so a part
+of one may carry it. A browser fetches one only when a theme uses it.
 `bakinglab.txt` covers the viewport's tone curve in `src/extensions/placeEditor/app/viewport/webgpu.ts` and `webgl2.ts`:
 Stephen Hill's fit of the ACES curve, as BakingLab's `ACES.hlsl` has it, its two matrices and its
 rational fit carried over to WGSL and GLSL.

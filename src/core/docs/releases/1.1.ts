@@ -16,6 +16,10 @@ export const RELEASES_1_1: Release[] = [
 		added: [
 			"**Gradients and curves** can be edited in Properties: the Color, Size, Transparency and more of ParticleEmitters, Beams, Trails and UIGradients. Drag stops and points, and the 3D view follows for particles and beams.",
 			"`Ctrl` + `D` duplicates what is picked in the place: `Cmd` + `D` on a Mac.",
+			"**The theme editor.** Make a Copy on any theme, and change it over Roswaal itself. Three colours are enough and the rest follows, or set each one; the dropper takes a colour from your place. It says how well text can be read, and mends it at a press. In Settings › Appearance › Themes.",
+			"**Fonts of your own choosing**, for the interface, for nodes and for code: those on your device, and four that come with Roswaal. Where one is missing, it says what is used instead.",
+			"**Themes as files**: export one, and import one somebody gave you.",
+			"**Harbour** and **Aemoria**, by day and by night: what somebody new to Roswaal starts with. If you used Roswaal before, your colours stay as they are.",
 			"**A note on a project**: what it is, or where you stopped. **⋯** on a project, then **Note and Tags…**. The start of it shows under the name. It is kept in the project, so whoever you give the project to can read it.",
 			"**Tags on your projects**, in the same window: Build, Sculpt and Sketch, each with its sign on the picture, and words of your own. They are kept in the project and go with it.",
 			"Filter the projects panel by several tags at once, your own projects and the examples together. Each says how many it would leave.",
@@ -45,6 +49,8 @@ export const RELEASES_1_1: Release[] = [
 		],
 		changed: [
 			"Two new examples: **Aemoria**, and **Cliffside Haven Sketches**, a city with its sketches still in it.",
+			"Roswaal Light and Roswaal Dark are now **Classic Day** and **Classic Night**, and Follow the system is **Classic System**. Only the names are new.",
+			"Words on a button in the accent's colour are dark where white was hard to read, in every theme but the Classic ones.",
 			"The example Cliffside Haven is now **Quiet Shrine**, and its stilts reach down into the lake. A project you made from it stays as it is.",
 			"Handles, outlines, light ranges and other gizmos are solid, with a dark edge, and show clearly on any background. Behind parts, they show fainter.",
 			"The handle under the pointer is drawn thicker. The one held turns white, and the others thin out.",

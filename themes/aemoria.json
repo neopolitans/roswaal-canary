@@ -1,0 +1,41 @@
+{
+  "name": "Aemoria",
+  "builtin": true,
+  "order": 1,
+  "dark": true,
+  "credit": "neopolitans",
+  "source": "https://github.com/neopolitans/Roswaal",
+  "colors": {
+    "app": "#0f283e",
+    "panel": "#152e44",
+    "canvas": "#092338",
+    "input": "#1e374e",
+    "text": "#e1ebf0",
+    "subText": "#a4b2bc",
+    "dimText": "#778997",
+    "border": "#284259",
+    "borderStrong": "#3b5975",
+    "nodeBody": "#233c53",
+    "nodeBorder": "#37536e",
+    "wireExec": "#c0cdd4",
+    "accent": "#69b1c4",
+    "danger": "#e07f6c",
+    "warning": "#d7aa42",
+    "ok": "#98c5b4",
+    "select": "#dbbc61",
+    "pure": "#8bc27f",
+    "capsule": "#274057",
+    "capsuleBorder": "#39536b"
+  },
+  "code": {
+    "keyword": "#cf9ed1",
+    "string": "#82c298",
+    "number": "#d6a771",
+    "comment": "#778997",
+    "operator": "#69b1c4",
+    "property": "#65c1d1",
+    "global": "#65c1d1",
+    "function": "#cbad6d",
+    "type": "#6fc4ae"
+  }
+}

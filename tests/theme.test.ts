@@ -340,7 +340,7 @@ describe("no rule is scoped to a container that does not exist", () => {
 
 describe("applying a theme", () => {
 	it("produces a value for every role and every derived token", () => {
-		const tokens = themeTokens(clone("Roswaal Dark"));
+		const tokens = themeTokens(clone("Classic Night"));
 		for (const { css: variable } of [...ROLES, ...CODE_ROLES]) {
 			expect(tokens[variable]).toMatch(/^#[0-9a-f]{6}$/i);
 		}
@@ -354,8 +354,8 @@ describe("applying a theme", () => {
 	 * backwards is invisible until somebody hovers something.
 	 */
 	it("turns overlays the right way round", () => {
-		expect(themeTokens(clone("Roswaal Dark"))["--bg-hover"]).toContain("255, 255, 255");
-		expect(themeTokens(clone("Roswaal Light"))["--bg-hover"]).toContain("0, 0, 0");
+		expect(themeTokens(clone("Classic Night"))["--bg-hover"]).toContain("255, 255, 255");
+		expect(themeTokens(clone("Classic Day"))["--bg-hover"]).toContain("0, 0, 0");
 	});
 });
 
@@ -368,7 +368,7 @@ describe("applying a theme", () => {
 describe("what the validator refuses", () => {
 	const rejects = (label: string, mutate: (t: Theme) => void, expected: RegExp) => {
 		it(label, () => {
-			const theme = clone("Roswaal Dark");
+			const theme = clone("Classic Night");
 			mutate(theme);
 			const problems = validateTheme(theme, "x");
 			expect(problems.join(" | "), label).toMatch(expected);
@@ -444,17 +444,17 @@ describe("what the validator refuses", () => {
 	 * thresholds are genuinely different rather than one number written twice.
 	 */
 	it("holds comments to a lower bar than the rest, on purpose", () => {
-		const theme = clone("Roswaal Dark");
+		const theme = clone("Classic Night");
 		// A colour that clears 2:1 but not 3:1 against this scheme's input.
 		const quiet = "#5a6068";
 		expect(contrast(quiet, theme.colors.input)).toBeGreaterThan(2);
 		expect(contrast(quiet, theme.colors.input)).toBeLessThan(3);
 
-		const asComment = clone("Roswaal Dark");
+		const asComment = clone("Classic Night");
 		asComment.code.comment = quiet;
 		expect(validateTheme(asComment, "x")).toEqual([]);
 
-		const asKeyword = clone("Roswaal Dark");
+		const asKeyword = clone("Classic Night");
 		asKeyword.code.keyword = quiet;
 		expect(validateTheme(asKeyword, "x").join(" ")).toMatch(/code\.keyword .* below 3:1/);
 	});

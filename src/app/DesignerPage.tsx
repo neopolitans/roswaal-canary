@@ -42,7 +42,7 @@ import { SettingsPanel } from "./SettingsPanel.jsx";
 import { settingsHere } from "./settingsHere.js";
 import type { SettingsAt } from "./settingsList.js";
 import { showToast, Toasts } from "./Toast.jsx";
-import { applyChrome, applyTheme, findTheme } from "./theme.js";
+import { applyChrome, wearTheme } from "./theme.js";
 import { WindowMark } from "./WindowMark.jsx";
 
 export function DesignerPage() {
@@ -78,7 +78,7 @@ export function DesignerPage() {
 		setPrefs((current) => {
 			const next = { ...current, ...patch };
 			writePreferences(next);
-			if ("theme" in patch) applyTheme(findTheme(next.theme));
+			if ("theme" in patch) wearTheme(next.theme);
 			applyChrome(next);
 			return next;
 		});

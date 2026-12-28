@@ -1,7 +1,7 @@
 {
   "name": "Catppuccin Mocha",
   "builtin": true,
-  "order": 4,
+  "order": 6,
   "dark": true,
   "credit": "Catppuccin — MIT",
   "source": "https://github.com/catppuccin/catppuccin",

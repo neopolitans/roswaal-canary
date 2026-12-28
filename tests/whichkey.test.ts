@@ -339,7 +339,8 @@ describe("the number pad", () => {
 			expect(actionForKey(at)).toBe("focus");
 			expect([asks(at, PLACE.delete), shapeKey(at)]).toEqual([false, null]);
 		}
-		expect(heard({ ...e, ctrlKey: true, key: "7", code: "Numpad7" }, TURNS)).toBe("bottom");
+		// With Ctrl a tab's browser has it: see numpadviews.test.ts.
+		expect(heard({ ...e, ctrlKey: true, key: "7", code: "Numpad7" }, TURNS)).toBeNull();
 		expect(heard({ ...e, key: "7", code: "Digit7" }, TURNS)).toBeNull();
 		expect(heard({ ...e, key: "Home", code: "Home" }, TURNS)).toBeNull();
 		expect(actionForKey({ ...e, key: "/", code: "NumpadDivide" })).toBe("isolate");

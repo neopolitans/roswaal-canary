@@ -10,7 +10,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { type Found, findAll, lately, readAsked, valueOf } from "./actions/find.js";
-import { keyFor, keysOf } from "./actions/keys.js";
+import { insteadOf, keyFor, keysOf } from "./actions/keys.js";
 import { ACTIONS } from "./actions/list.js";
 import { type Given, type Offer, offered } from "./actions/offers.js";
 import { listenFind, setFinding, useFinding } from "./actions/open.js";
@@ -246,8 +246,9 @@ function Finder() {
 					aria-label={typed ? "What it could be" : "Lately"}
 				>
 					{rows.map((found, i) => {
-						const { action, name, note, can, on } = found;
+						const { action, name, can, on } = found;
 						const key = keyed && (isMac() ? keysOf(action, true)[0] : keyFor(action));
+						const note = found.note || insteadOf(action, isMac());
 						const asks = giving?.id === action.id;
 						return (
 							<li

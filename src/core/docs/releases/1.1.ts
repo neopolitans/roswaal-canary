@@ -35,7 +35,7 @@ export const RELEASES_1_1: Release[] = [
 			"Isolated and looked at straight along an axis, a piece is drawn flat, with the grid behind it.",
 			"Tiled duplicates has an **Isolate** button: the piece and its copies alone, each in its cell.",
 			"**Show keys**: hold a key and a row in the corner shows what it does with the mouse or pen there. `?` shows them all the time. Settings › Workspace › Show keys.",
-			"**The number pad turns the 3D view**, in every mode: `Num 1` front, `Num 3` right, `Num 7` top, with `Ctrl` the opposite side, and steps, nearer and farther on the rest. It no longer picks tools there: the number row does.",
+			"**The number pad turns the 3D view**, in every mode: `Num 1` front, `Num 3` right, `Num 7` top, `Num 9` round to the other side, and steps, nearer and farther on the rest. It no longer picks tools there: the number row does.",
 		],
 		changed: [
 			"The example Cliffside Haven is now **Quiet Shrine**, and its stilts reach down into the lake. A project you made from it stays as it is.",

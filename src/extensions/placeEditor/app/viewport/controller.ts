@@ -6,7 +6,7 @@
  */
 
 import { onBound } from "../../../../app/actions/bound.js";
-import { heard, keyFor } from "../../../../app/actions/keys.js";
+import { heard, insteadOf, keyFor } from "../../../../app/actions/keys.js";
 import { flyCode, HOLD, TURNS, type TurnKey } from "../../../../app/actions/place.js";
 import { luminance } from "../../../../app/colourMath.js";
 import type { ColourSource } from "../../../../app/colourSource.js";
@@ -10080,7 +10080,9 @@ export class ViewportController {
 		for (const [id, { g }] of this.gizmoEls?.ends ?? []) {
 			const action = TURNS[ALONG[id as BallEnd].turn];
 			g.setAttribute("data-name", action.name);
-			g.setAttribute("title", `Looks from ${id.replace("-", "−")}, as Roblox names its sides`);
+			const by = id === "-Y" ? "" : insteadOf(action);
+			const looks = `Looks from ${id.replace("-", "−")}, as Roblox names its sides`;
+			g.setAttribute("title", by ? `${looks}. ${by}` : looks);
 			const key = keyFor(action);
 			if (key) g.setAttribute("aria-keyshortcuts", key);
 			else g.removeAttribute("aria-keyshortcuts");

@@ -490,7 +490,9 @@ describe("the number pad", () => {
 		const says = (key: string, code: string, mods: Mod[] = []) =>
 			gestureOfKey(list, { key, code }, mods)?.say;
 		expect(says("1", "Numpad1")).toBe("Front View");
-		expect(says("End", "Numpad1", ["ctrl"])).toBe("Back View");
+		expect(says("9", "Numpad9")).toBe("Round to the other side");
+		// A browser's tabs have it with Ctrl.
+		expect(says("End", "Numpad1", ["ctrl"])).toBeUndefined();
 		expect(says("1", "Digit1")).toBe("Put Select down");
 		expect(says("Delete", "NumpadDecimal")).toBe("Bring it near");
 		// None of them until it is pressed.

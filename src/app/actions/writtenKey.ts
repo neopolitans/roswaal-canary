@@ -2,6 +2,7 @@
 
 import { padKey, type WhichKey, whichKey } from "../whichKey.js";
 import type { Key } from "./action.js";
+import { inTab } from "./inTab.js";
 
 const SHORT: Readonly<Record<string, string>> = { Delete: "Del", Escape: "Esc", " ": "Space" };
 const NOT_ALONE =
@@ -50,6 +51,6 @@ const KEPT_MAC: Readonly<Record<string, string>> = {
 
 /** What the browser or the system does with a key it keeps for itself, or null for one it does not. */
 export function keptByBrowser(key: Key, mac: boolean): string | null {
-	if (/^Ctrl\+[1-9]$/.test(key)) return "changes tab";
+	if (/^Ctrl\+(?:Num )?[1-9]$/.test(key)) return inTab() ? "changes tab" : null;
 	return KEPT[key] ?? (mac ? (KEPT_MAC[key] ?? null) : null);
 }

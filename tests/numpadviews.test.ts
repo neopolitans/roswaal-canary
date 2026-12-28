@@ -1,8 +1,10 @@
 /** The 3D view by the number pad: which side is which, steps that end square, and what the controller does with a press. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import "../src/app/actions/list.js";
+import { heard, insteadOf, keysOf } from "../src/app/actions/keys.js";
+import { ACTIONS } from "../src/app/actions/list.js";
 import { TURNS, type TurnKey } from "../src/app/actions/place.js";
+import { keptByBrowser } from "../src/app/actions/writtenKey.js";
 import { ViewportController } from "../src/extensions/placeEditor/app/viewport/controller.js";
 import {
 	ALONG,
@@ -73,6 +75,44 @@ describe("steps", () => {
 		const there = go(some, "round");
 		expect(there.pitch).toBe(some.pitch);
 		expect(stands(there).map((v, a) => (a === 1 ? v : -v + 0))).toEqual(stands(some));
+	});
+});
+
+describe("Ctrl on the pad, which a browser's tabs have", () => {
+	afterEach(() => vi.unstubAllGlobals());
+	const shownAs = (mode: string) =>
+		vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes(`: ${mode})`) }));
+	const press = { altKey: false, ctrlKey: true, metaKey: false, shiftKey: false };
+	const at = (n: number) => ({ ...press, key: String(n), code: `Numpad${n}` });
+	const three = [TURNS.behind, TURNS.left, TURNS.bottom];
+
+	it("is said nowhere in a tab: how else to get there is", () => {
+		shownAs("browser");
+		for (const mac of [false, true]) {
+			expect(three.flatMap((one) => keysOf(one, mac))).toEqual([]);
+			for (const one of ACTIONS)
+				for (const key of keysOf(one, mac)) expect(key).not.toMatch(/^Ctrl\+Num /);
+		}
+		expect(insteadOf(TURNS.behind)).toBe("Num 1, then Num 9");
+		expect(insteadOf(TURNS.left)).toBe("Num 3, then Num 9");
+		// Round to the other side from the top is still the top.
+		expect(insteadOf(TURNS.bottom)).not.toMatch(/Num/);
+		expect(insteadOf(TURNS.front)).toBe("");
+		expect([1, 3, 7].map((n) => heard(at(n), TURNS))).toEqual([null, null, null]);
+		expect(keptByBrowser("Ctrl+Num 1", false)).toBe("changes tab");
+	});
+
+	it("gets there by what is said", () => {
+		expect(stands(go(some, "front", "round"))).toEqual(stands(go(some, "behind")));
+		expect(stands(go(some, "right", "round"))).toEqual(stands(go(some, "left")));
+	});
+
+	it("is Roswaal's in a window with no tabs", () => {
+		shownAs("standalone");
+		expect(three.map((one) => keysOf(one)[0])).toEqual(["Ctrl+Num 1", "Ctrl+Num 3", "Ctrl+Num 7"]);
+		expect([1, 3, 7].map((n) => heard(at(n), TURNS))).toEqual(["behind", "left", "bottom"]);
+		expect(insteadOf(TURNS.behind)).toBe("");
+		expect(keptByBrowser("Ctrl+Num 1", false)).toBeNull();
 	});
 });
 

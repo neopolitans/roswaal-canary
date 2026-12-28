@@ -389,7 +389,7 @@ export function placeEditorMovingPage(): DocPage {
 					["Frame what is picked, or everything", "{{`F`, or `Home`}}"],
 					[
 						"Look square at one side",
-						"Press an end of the axes. From above and below you go on facing the way you did.{{ On a number pad: `Num 1` front, `Num 3` right and `Num 7` top, and with `Ctrl` the opposite side. Front is -Z, as a part's Front face is}}",
+						"Press an end of the axes. From above and below you go on facing the way you did.{{ On a number pad: `Num 1` front, `Num 3` right and `Num 7` top, and `Num 9` after `Num 1` or `Num 3` the side across from it. Installed as an app, `Ctrl` with `Num 1`, `Num 3` or `Num 7` is the opposite side; in a tab the browser has those keys. Front is -Z, as a part's Front face is}}",
 					],
 					[
 						"Turn the view in steps",

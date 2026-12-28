@@ -25,7 +25,7 @@
  * "reopen last project" off.
  */
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { VERSION } from "../cli/version.js";
 import { DEMO_PROJECTS, type DemoProject } from "../core/demoProjects.js";
 import { type ProjectFacts, projectCounts, projectKind } from "../core/projectKind.js";
@@ -284,10 +284,21 @@ export function IntroPanel(props: IntroPanelProps) {
 		};
 	}, [canInspect, recent]);
 
-	// Escape closes the example's sheet, and then the panel.
+	// Whether a menu was open as a key went down. The menu's own listener shuts
+	// it before the panel hears the key, so it is noted ahead of both.
+	const menuWasOpen = useRef(false);
+	useEffect(() => {
+		const note = () => {
+			menuWasOpen.current = document.querySelector(".menu") !== null;
+		};
+		window.addEventListener("keydown", note, true);
+		return () => window.removeEventListener("keydown", note, true);
+	}, []);
+
+	// Escape closes a menu, or a window over the panel, and then the panel.
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
-			if (e.key !== "Escape" || busy || filterOpen) return;
+			if (e.key !== "Escape" || busy || menuWasOpen.current) return;
 			if (tagging) setTagging(null);
 			else if (deleting) setDeleting(null);
 			else if (sheet) setSheet(null);
@@ -295,7 +306,7 @@ export function IntroPanel(props: IntroPanelProps) {
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [onClose, sheet, deleting, tagging, busy, filterOpen]);
+	}, [onClose, sheet, deleting, tagging, busy]);
 
 	// Open a project from whichever window this is.
 	//

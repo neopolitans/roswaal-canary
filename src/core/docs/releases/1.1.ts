@@ -57,6 +57,7 @@ export const RELEASES_1_1: Release[] = [
 		],
 		fixed: [
 			"`Ctrl` + `S`, easily pressed while flying, no longer opens the browser's Save As.",
+			"`Esc` closes a menu in the projects panel, and no longer the panel with it.",
 			"Exporting a very large place with its sketches takes less memory and less time. The second export could close the page. Memory no longer grows with each edit.",
 			"A project exported as .zip opens again with its place when the place is over 8 MB. The place was left out.",
 			"The pencil can be read on an iPad: lines by an Apple Pencil are firmer and no longer full of gaps.",

@@ -13,6 +13,7 @@ import {
 	type Sketch,
 	type SketchPage,
 } from "../../../../core/sketches/sketch.js";
+import { offOf } from "../../../../core/sketches/stood.js";
 import {
 	add,
 	between,
@@ -101,7 +102,7 @@ export function paperOn({ p, n }: DeepSpot, far: number, forward: V3): Paper {
 		up = level;
 	} else up = [0, 1, 0];
 	const right = unit(cross(up, n));
-	const wide = between(far * 0.5, 3, 30);
+	const wide = between(offOf(far) * 0.5, 3, 30);
 	return {
 		at: rounded(add(p, n, CLEAR)),
 		right,
@@ -143,7 +144,7 @@ export function paperUnder(sketch: Sketch, own: number, eye: V3, dir: V3): Sketc
 /** Where the camera looks at a paper from, square to it and all of it in `room` of the view, 0 to 1 each way. */
 export function squareTo(
 	paper: Paper,
-	{ tan, width, height }: ViewShot,
+	{ tan, wide: open = tan, width, height }: ViewShot,
 	room: readonly [number, number],
 ): { target: Vec; yaw: number; pitch: number; dist: number } {
 	const { at, right, size } = paper;
@@ -154,7 +155,7 @@ export function squareTo(
 		target: [...at],
 		yaw: Math.atan2(-right[2], right[0]),
 		pitch: Math.asin(between(n[1], -1, 1)),
-		dist: Math.max(high, wide) / 2 / tan,
+		dist: Math.max(high, wide) / 2 / open,
 	};
 }
 

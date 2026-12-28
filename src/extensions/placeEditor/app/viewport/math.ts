@@ -34,6 +34,40 @@ export function perspective(
 	return m;
 }
 
+/**
+ * A parallel projection: near and far are one size, and lines that run one way
+ * stay so. What is `away` in front of the eye is as large as `perspective`
+ * has it. Every point's w is `away`, so what goes by w takes all of it to be
+ * that far off. `near` may be behind the eye, below 0.
+ */
+export function parallel(
+	fovY: number,
+	aspect: number,
+	near: number,
+	far: number,
+	away: number,
+	zeroToOne: boolean,
+	reversed = false,
+): Mat4 {
+	const f = 1 / Math.tan(fovY / 2);
+	const m = new Float32Array(16);
+	m[0] = f / aspect;
+	m[5] = f;
+	m[15] = away;
+	const deep = away / (far - near);
+	if (zeroToOne && reversed) {
+		m[10] = deep;
+		m[14] = deep * far;
+	} else if (zeroToOne) {
+		m[10] = -deep;
+		m[14] = -deep * near;
+	} else {
+		m[10] = -2 * deep;
+		m[14] = -deep * (far + near);
+	}
+	return m;
+}
+
 export function lookAt(eye: number[], at: number[], up = [0, 1, 0]): Mat4 {
 	const z = norm([eye[0] - at[0], eye[1] - at[1], eye[2] - at[2]]);
 	const x = norm(cross(up, z));

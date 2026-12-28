@@ -28,7 +28,7 @@ import type { MemoryUse } from "./gpuMemory.js";
 import type { GrassQuality } from "./grass.js";
 import type { Handles } from "./handles.js";
 import { REALTIME_AMBIENT, REALTIME_LIGHTS, REALTIME_REFLECTIONS, STUDIO_TOP } from "./levels.js";
-import { lookAt, type Mat4, multiply } from "./math.js";
+import { lookAt, type Mat4, multiply, parallel, perspective } from "./math.js";
 import type { PencilLook } from "./pencil.js";
 import type { Probe, StageFrame, StageSink } from "./profile.js";
 import { featureBits, type RenderFeatures, STUDIO_FEATURES } from "./renderFeatures.js";
@@ -49,7 +49,78 @@ export interface Camera {
 	far: number;
 	/** The vertical field of view, in radians, the place's Camera's (viewFovY); FOV without one. */
 	fovY?: number;
+	/**
+	 * Drawn with no perspective: `at` is as large as it is with it, and all else
+	 * as large as that. `near` may be behind the eye. The eye is where it was,
+	 * for the light, the air and the shadows that go by it.
+	 */
+	ortho?: boolean;
 }
+
+/** The camera's view and projection, for a picture of `aspect`. */
+export function viewProjection(
+	camera: Camera,
+	aspect: number,
+	zeroToOne: boolean,
+	reversed: boolean,
+): Mat4 {
+	const { eye, at, near, far, fovY = FOV } = camera;
+	const away = camera.ortho ? Math.hypot(...at.map((v, a) => v - eye[a])) : 0;
+	return multiply(
+		camera.ortho
+			? parallel(fovY, aspect, near, far, away, zeroToOne, reversed)
+			: perspective(fovY, aspect, near, far, zeroToOne, reversed),
+		lookAt(eye, at),
+	);
+}
+
+/** How far into the view a depth read back is, reversed or, in an orthographic view alone, not; Infinity for nothing. */
+export function depthStuds(
+	{ near, far, ortho }: Pick<Camera, "near" | "far" | "ortho">,
+	reversed = true,
+): (depth: number) => number {
+	if (ortho) {
+		const deep = reversed ? (d: number) => 1 - d : (d: number) => d;
+		return (d) => (deep(d) < 1 ? near + deep(d) * (far - near) : Number.POSITIVE_INFINITY);
+	}
+	return (d) => (d > 0 ? (near * far) / (d * (far - near) + near) : Number.POSITIVE_INFINITY);
+}
+
+/**
+ * What the shaders of a view that cannot reverse depth multiply the logarithm
+ * of a distance by; less than 0 in an orthographic view, where all is as far
+ * off by w, and they write the depth they are given.
+ */
+export const logFarOf = ({ far, ortho }: Camera): number => (ortho ? -1 : 1 / Math.log2(far + 1));
+
+/**
+ * Where marks are pulled to from what they lie on, and how much of that pull
+ * there is: with no perspective from so far back that they go no way aside.
+ */
+export function pulledTo({ eye, at, ortho }: Camera): { eye: readonly number[]; pull: number } {
+	const far = 1e4;
+	return ortho
+		? { eye: at.map((v, a) => v + (eye[a] - v) * far), pull: 1 / far }
+		: { eye, pull: 1 };
+}
+
+/** From what the camera looks at back to it, 1 long. */
+export function backOf({ eye, at }: Camera): number[] {
+	const away = Math.hypot(...at.map((v, a) => v - eye[a])) || 1;
+	return eye.map((v, a) => (v - at[a]) / away);
+}
+
+/** Where what is seen through is put in order from: before all that is seen. */
+export function sortedFrom(camera: Camera): number[] {
+	const { eye, near, ortho } = camera;
+	if (!ortho || near >= 0) return eye;
+	const back = backOf(camera);
+	return eye.map((v, a) => v - back[a] * near);
+}
+
+/** What tells one camera's picture from another's. */
+export const cameraKey = ({ eye, at, fovY = FOV, ortho }: Camera): string =>
+	`${eye.join(",")} ${at.join(",")} ${fovY}${ortho ? " ortho" : ""}`;
 
 /**
  * Of a frame's effects time: particles moved on, born and retired (step);
@@ -3254,6 +3325,9 @@ export function cascadeBlock(
 	const spread = tan * Math.hypot(aspect, 1);
 	// How far along the view the point orbited is: see cascadeCentre.
 	const dist = Math.hypot(...camera.at.map((v, a) => v - camera.eye[a]));
+	// With no perspective what is seen near the eye is not near its line: each
+	// map is of all that is nearer to it than its reach, on any side.
+	const { ortho } = camera;
 	[...cascadeFars(quality.reach), ...(soft ? [soft] : [])].forEach((far, i) => {
 		const isSoft = i === n;
 		const side = isSoft ? Math.min(SOFT_MAP, mapSize) : mapSize;
@@ -3266,9 +3340,12 @@ export function cascadeBlock(
 		// slice's middle swung 0.1 radians a frame round it at 720 px a second,
 		// past the map's slack every few frames (42 of an orbit's 98 frames drew
 		// a sun map on the A12X, canary.269).
-		const radius = (Math.max(corner(near, mid), corner(far, mid)) + 1) * (1 + CASCADE_SLACK);
-		const t = cascadeCentre(near, far, spread, dist);
-		const need = Math.max(corner(near, t), corner(far, t)) + 1;
+		// And no finer than it is with perspective, for the shadows' edges to be the same.
+		const slice = Math.max(corner(near, mid), corner(far, mid));
+		const round = ortho ? Math.max(far, slice) : slice;
+		const radius = (round + 1) * (1 + CASCADE_SLACK);
+		const t = ortho ? 0 : cascadeCentre(near, far, spread, dist);
+		const need = (ortho ? far : Math.max(corner(near, t), corner(far, t))) + 1;
 		let centre = camera.eye.map((v, a) => v + ahead[a] * t);
 		const texel = (2 * radius) / side;
 		const cx = dot(centre, x);
@@ -3284,7 +3361,8 @@ export function cascadeBlock(
 		// own texel, and a stud besides; and two texels more, kept from the sun
 		// shadow summaries' trial (to canary.288) so every map is drawn where it was.
 		const reach = 1 + 2 * (isSoft ? SOFT_WIDTH : width) + 4 * texel + 2 * texel;
-		const hull = fits ? cascadeHull(camera, aspect, near / Math.hypot(1, spread), far, x, y) : null;
+		const hull =
+			fits && !ortho ? cascadeHull(camera, aspect, near / Math.hypot(1, spread), far, x, y) : null;
 		fits?.push({
 			x: cx,
 			y: cy,

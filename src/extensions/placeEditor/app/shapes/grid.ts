@@ -6,6 +6,7 @@
  */
 
 import type { Vec } from "../../../../core/flow/recipe.js";
+import { aheadOf, offOf, shareOf, stoodBack } from "../../../../core/sketches/stood.js";
 import type { Sheet } from "./drawing.js";
 import {
 	add,
@@ -79,12 +80,12 @@ export interface Along {
 /** How far off `sheet` is there, studs; null where it is not seen. */
 export function farOf({ p, n }: Sheet, { eye, dir }: Along): number | null {
 	const at = onPlane(eye, dir, p, n);
-	return at && length(sub(at, eye));
+	return at && aheadOf(length(sub(at, eye)));
 }
 
 /** `sheet` moved until it is `far` off there. With a `snap` one square to the world lies on its steps. */
 export function sheetAt(sheet: Sheet, { eye, dir }: Along, far: number, snap: number): Sheet {
-	const p = add(eye, unit(dir), between(far, REACHES.least, REACHES.most));
+	const p = add(eye, unit(dir), between(far, REACHES.least, REACHES.most) + stoodBack());
 	const axis = ([0, 1, 2] as const).find((q) => isAlong(sheet.n, q));
 	if (snap > 0 && axis !== undefined) p[axis] = Math.round(p[axis] / snap) * snap;
 	return { p, n: sheet.n };
@@ -97,12 +98,12 @@ export function sheetAt(sheet: Sheet, { eye, dir }: Along, far: number, snap: nu
  */
 export function pushed(sheet: Sheet, along: Along, steps: number, step: number): Sheet {
 	const { p, n } = sheet;
-	const near = (farOf(sheet, along) ?? 0) * SHARE;
+	const near = offOf(farOf(sheet, along) ?? 0) * SHARE;
 	const snap = step * (AT_ONCE.filter((many) => many * step <= near).at(-1) ?? 1);
 	const { eye } = along;
 	if (snap <= 0) {
 		const far = farOf(sheet, along);
-		return far === null ? sheet : sheetAt(sheet, along, far * STEP ** steps, 0);
+		return far === null ? sheet : sheetAt(sheet, along, shareOf(far, STEP ** steps), 0);
 	}
 	const off = dot(sub(eye, p), n);
 	const away = off < 0 ? 1 : -1;
@@ -117,7 +118,7 @@ export function pushed(sheet: Sheet, along: Along, steps: number, step: number):
 	}
 	const left = Math.abs(off - by);
 	const crosses = Math.sign(off - by) !== Math.sign(off);
-	if (crosses || left < 0.5 || left > REACHES.most) return sheet;
+	if (crosses || left < 0.5 || left > REACHES.most + stoodBack()) return sheet;
 	return { p: add(p, n, by), n };
 }
 
@@ -146,7 +147,7 @@ export function squareOn(sheet: Sheet, along: Along, back: V3) {
 		target: at,
 		yaw: Math.atan2(-right[2], right[0]),
 		pitch: between(Math.asin(between(n[1], -1, 1)), -DOWN, DOWN),
-		dist: Math.max(2, length(sub(at, eye))),
+		dist: Math.max(2, aheadOf(length(sub(at, eye)))),
 	};
 }
 

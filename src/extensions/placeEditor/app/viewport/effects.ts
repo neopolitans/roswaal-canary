@@ -382,6 +382,8 @@ export interface EffectView {
 	aspect: number;
 	/** The vertical field of view, in radians. */
 	fov: number;
+	/** With no perspective: see `Camera`. */
+	ortho?: boolean;
 	/** The quality level's render distance: nothing past it is drawn. Null, none. */
 	reach?: number | null;
 	/** Whether to estimate the particles' cover (EffectFrame.cover): Particle resolution Automatic. */
@@ -722,10 +724,17 @@ export class EffectsSim {
 		const up = cross(right, forward);
 		// Half the view's diagonal, as an angle: what is further round than that is out of view.
 		const diagonal = Math.atan(Math.tan(view.fov / 2) * Math.hypot(1, view.aspect));
+		// And with no perspective, as a length.
+		const across =
+			Math.hypot(...view.at.map((v, a) => v - eye[a])) * Math.tan(Math.min(1.5, diagonal));
 		const seen = (centre: number[], radius: number) => {
 			const d = [centre[0] - eye[0], centre[1] - eye[1], centre[2] - eye[2]];
 			const dist = Math.hypot(d[0], d[1], d[2]);
 			if (view.reach != null && dist - radius > view.reach) return false;
+			if (view.ortho) {
+				const deep = d[0] * forward[0] + d[1] * forward[1] + d[2] * forward[2];
+				return Math.sqrt(Math.max(0, dist * dist - deep * deep)) < across + radius;
+			}
 			if (dist <= radius) return true;
 			const along = (d[0] * forward[0] + d[1] * forward[1] + d[2] * forward[2]) / dist;
 			return Math.acos(Math.max(-1, Math.min(1, along))) < diagonal + Math.asin(radius / dist);
@@ -739,9 +748,10 @@ export class EffectsSim {
 		let quads = 0;
 		let instances = 0;
 		let cover = 0;
-		const coverView: CoverView | null = view.cover
-			? { eye, forward, right, up, tanY: Math.tan(view.fov / 2), aspect: view.aspect }
-			: null;
+		const coverView: CoverView | null =
+			view.cover && !view.ortho
+				? { eye, forward, right, up, tanY: Math.tan(view.fov / 2), aspect: view.aspect }
+				: null;
 		if (show.particles) {
 			for (const em of this.emitters) {
 				const d = Math.hypot(em.centre[0] - eye[0], em.centre[1] - eye[1], em.centre[2] - eye[2]);

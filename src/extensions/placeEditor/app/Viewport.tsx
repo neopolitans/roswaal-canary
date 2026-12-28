@@ -125,6 +125,7 @@ import { GO_TO_SKETCH } from "./sketches/Layers.jsx";
 import { SketchProperties, useBeside } from "./sketches/SketchProperties.jsx";
 import { TileDock } from "./TileDock.jsx";
 import { TouchLayout } from "./TouchLayout.jsx";
+import { OrthoMark } from "./ViewBall.jsx";
 import { ModeLegends, ViewKeyOverlay, ViewTiles } from "./ViewParts.jsx";
 import {
 	AB_ROUNDS,
@@ -1238,6 +1239,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				<div className="vp-above-left">
 					<AssetCard assets={state.assets} boxed={state.summary?.unionBoxes ?? 0} />
 					<RenderBadge render={state.render} />
+					<OrthoMark controller={controller} />
 					{state.handleNote && (
 						<div className="vp-render-badge vp-handle-note" role="status">
 							{state.handleNote}

@@ -143,6 +143,9 @@ const side = (name: string, at: string, keys: readonly string[], words: readonly
 		words: [...words, at, "camera", "straight on"],
 		keys,
 	}) as const;
+/** The side across from one, whose key with Ctrl a browser's tabs have. */
+const across = (name: string, at: string, key: string, instead: string, words: readonly string[]) =>
+	({ ...side(name, at, [], words), untabbed: [key], instead }) as const;
 const step = (name: string, key: string, words: readonly string[]) =>
 	({
 		...everywhere,
@@ -159,11 +162,14 @@ const step = (name: string, key: string, words: readonly string[]) =>
  */
 export const TURNS = actions("place", {
 	front: side("Front View", "-Z", ["Num 1"], ["look at the front"]),
-	behind: side("Back View", "+Z", ["Ctrl+Num 1"], ["behind", "rear"]),
+	behind: across("Back View", "+Z", "Ctrl+Num 1", "Num 1, then Num 9", ["behind", "rear"]),
 	right: side("Right View", "+X", ["Num 3"], ["side"]),
-	left: side("Left View", "-X", ["Ctrl+Num 3"], ["side"]),
+	left: across("Left View", "-X", "Ctrl+Num 3", "Num 3, then Num 9", ["side"]),
 	top: side("Top View", "+Y", ["Num 7"], ["above", "from above", "plan", "map"]),
-	bottom: side("Bottom View", "-Y", ["Ctrl+Num 7"], ["below", "underneath"]),
+	bottom: across("Bottom View", "-Y", "Ctrl+Num 7", "The −Y end of the axes", [
+		"below",
+		"underneath",
+	]),
 	round: {
 		...everywhere,
 		name: "Round to the Other Side",
@@ -171,6 +177,15 @@ export const TURNS = actions("place", {
 		icon: "vpRotate",
 		words: ["opposite", "turn round", "behind", "camera", "180 degrees"],
 		keys: ["Num 9"],
+	},
+	// By this key alone: a side, a step and Focus are of whichever is on (the author, 28 Dec 2026).
+	ortho: {
+		...everywhere,
+		name: "Orthographic",
+		say: "Orthographic, or perspective",
+		icon: "vpAxes",
+		words: ["perspective", "projection", "parallel", "flat", "no perspective", "camera"],
+		keys: ["Num 5"],
 	},
 	stepLeft: step("Step Left", "Num 4", ["orbit left"]),
 	stepRight: step("Step Right", "Num 6", ["orbit right"]),

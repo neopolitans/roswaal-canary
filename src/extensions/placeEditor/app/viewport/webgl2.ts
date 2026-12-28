@@ -131,7 +131,7 @@ import {
 } from "./highlightRect.js";
 import { grainSeed, lensBlock, sunLight, sunOnScreen } from "./lens.js";
 import { LensGl } from "./lensGl.js";
-import { invert, lookAt, multiply, perspective } from "./math.js";
+import { invert } from "./math.js";
 import { mistMoves, mistShown } from "./mist.js";
 import { MistGl } from "./mistGl.js";
 import {
@@ -203,6 +203,7 @@ import { UNTILE_GLSL } from "./terrainUntile.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
 import {
 	autoLightGrid,
+	backOf,
 	backToFront,
 	blurSigma,
 	boxBeyond,
@@ -213,10 +214,12 @@ import {
 	CascadeCadence,
 	type CascadeFit,
 	COST_FULL,
+	cameraKey,
 	cascadeBlock,
 	coarseOrigin,
 	coarseRestarts,
 	DEFAULT_RENDER,
+	depthStuds,
 	FADE_AT,
 	FOV,
 	FULL_QUALITY,
@@ -259,6 +262,7 @@ import {
 	lightChanges,
 	lightGridFilling,
 	lightsOfKinds,
+	logFarOf,
 	METAL_DIFFUSE_CUT,
 	METAL_FILL_CUT,
 	METAL_LAMP_CUT,
@@ -280,6 +284,7 @@ import {
 	planLightGrid,
 	postActive,
 	probeFaces,
+	pulledTo,
 	REFLECT_THROUGH,
 	REFLECT_THROUGH_MOST,
 	REFLECTION_CACHE,
@@ -318,6 +323,7 @@ import {
 	sharesComposite,
 	sharesView,
 	skyBlock,
+	sortedFrom,
 	splitByMesh,
 	surfaceTriangles,
 	TEXTURE_FILTER,
@@ -326,6 +332,7 @@ import {
 	unionBox,
 	type ViewQuality,
 	type ViewRenderer,
+	viewProjection,
 } from "./view.js";
 import {
 	FOG_AT,
@@ -1436,7 +1443,7 @@ void main() {
 const LOG_DEPTH = `
 #ifdef LOG_DEPTH
 in float vDepthW; uniform float logFar;
-float logDepth() { return log2(max(vDepthW, 1e-6)) * logFar; }
+float logDepth() { return logFar < 0.0 ? gl_FragCoord.z : log2(max(vDepthW, 1e-6)) * logFar; }
 #endif
 `;
 /** Occlusion's depth image: each solid part's distance from the eye, nearest kept. */
@@ -4221,24 +4228,17 @@ export class WebGl2View implements ViewRenderer {
 			this.occlusionStale = false;
 			return;
 		}
-		const vp = multiply(
-			perspective(
-				camera.fovY ?? FOV,
-				this.width / this.height,
-				camera.near,
-				camera.far,
-				true,
-				true,
-			),
-			lookAt(camera.eye, camera.at),
-		);
+		const vp = viewProjection(camera, this.width / this.height, true, true);
 		const planes = sidePlanes(vp);
 		this.pollFar();
 		// Occlusion's image is made only where a draw is tested against it (see
 		// occlusionTests), and not while the eye moves, which leaves it unusable.
 		this.eyeMoving = this.eyes.moved(camera.eye);
+		// Not with no perspective: see WebGpuView's cull.
 		this.occludable =
-			passes.occlusion && draws.some((d) => d.chunks && occlusionTests(d.indexCount));
+			passes.occlusion &&
+			!camera.ortho &&
+			draws.some((d) => d.chunks && occlusionTests(d.indexCount));
 		const depth =
 			this.occludable && depthFits(this.depthImage, camera.eye) ? this.depthImage : null;
 		this.cullView = { vp, eye: [...camera.eye] };
@@ -4273,7 +4273,7 @@ export class WebGl2View implements ViewRenderer {
 			for (let i = 1; i < runs.length; i += 2) drawn += runs[i];
 		}
 		// The see-through parts one by one, in the order they are drawn, back to front.
-		this.sortClear(camera.eye);
+		this.sortClear(sortedFrom(camera));
 		for (const c of this.clear) {
 			of += c.count;
 			const runs = rowRuns(c.sorted, c.count, seen);
@@ -5764,7 +5764,7 @@ export class WebGl2View implements ViewRenderer {
 	/** The last frame, for the line in hand to be drawn over its kept picture; null with none kept. */
 	private pencilOn: { frame: PencilFrame; logFar: number } | null = null;
 	/** How the last frame that copied its depth for one was seen. */
-	private pencilNear: { near: number; far: number } | null = null;
+	private pencilNear: Pick<Camera, "near" | "far" | "ortho"> | null = null;
 
 	setPencil(look: PencilLook | null): void {
 		this.pencil = look;
@@ -5797,10 +5797,11 @@ export class WebGl2View implements ViewRenderer {
 		const programs = this.pencilPrograms();
 		if (!programs) return;
 		this.pencilGl ??= new PencilGl(gl, { test: this.nearer, clear: this.farDepth });
-		const logFar = 1 / Math.log2(camera.far + 1);
+		const logFar = logFarOf(camera);
 		const frame: PencilFrame = {
 			viewProj: this.viewProj(camera),
 			eye: camera.eye,
+			back: camera.ortho ? backOf(camera) : undefined,
 			width,
 			height,
 			deepWidth: marksDepth.width,
@@ -5809,7 +5810,7 @@ export class WebGl2View implements ViewRenderer {
 		};
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		gl.viewport(0, 0, width, height);
-		this.pencilNear = { near: camera.near, far: camera.far };
+		this.pencilNear = { near: camera.near, far: camera.far, ortho: camera.ortho };
 		this.pencilGl.draw(programs, marksDepth.tex, logFar, pencil, frame);
 		if (pencil.keeps) this.pencilOn = { frame, logFar };
 	}
@@ -5818,12 +5819,13 @@ export class WebGl2View implements ViewRenderer {
 		const { pencilGl, marksDepth, pencilNear } = this;
 		const programs = this.pencil && this.pencilPrograms();
 		if (!programs || !pencilGl || !marksDepth || !pencilNear) return Promise.resolve(null);
-		const { near, far } = pencilNear;
+		const { far, ortho } = pencilNear;
 		const depth = pencilGl.read(programs, marksDepth.tex, marksDepth, width, height);
 		// Reversed as WebGPU's is, or by the logarithm of the distance: see LOG_DEPTH.
-		const studs = this.clipControl
-			? (d: number) => (d > 0 ? (near * far) / (d * (far - near) + near) : Infinity)
-			: (d: number) => (d < 1 ? (far + 1) ** d - 1 : Infinity);
+		const studs =
+			this.clipControl || ortho
+				? depthStuds(pencilNear, !!this.clipControl)
+				: (d: number) => (d < 1 ? (far + 1) ** d - 1 : Infinity);
 		this.gl.viewport(0, 0, this.width, this.height);
 		return Promise.resolve({ width, height, depth, studs });
 	}
@@ -6814,6 +6816,8 @@ export class WebGl2View implements ViewRenderer {
 	/** The cascades last drawn: what the shaders read, and to draw them again only when they moved. */
 	private cascadeLast: Float32Array = new Float32Array(CASCADE_BLOCK);
 	private cadence = new CascadeCadence();
+	/** The sun's maps are of a view with no perspective. */
+	private shadowsOrtho = false;
 	/** The place's box, kept with its fingerprint. */
 	private box: { min: number[]; max: number[] } | null = null;
 
@@ -6864,7 +6868,16 @@ export class WebGl2View implements ViewRenderer {
 			fits,
 		);
 		// While only the camera moves, only the maps whose slice left them: see CascadeCadence.
-		const step = this.cadence.next(block, fits, this.cascadeLast, l?.sun ?? [0, 1, 0], partsMoved);
+		// All of them as the perspective comes or goes, so that it has the very shadows it had.
+		const turned = this.shadowsOrtho !== !!camera.ortho;
+		this.shadowsOrtho = !!camera.ortho;
+		const step = this.cadence.next(
+			block,
+			fits,
+			this.cascadeLast,
+			l?.sun ?? [0, 1, 0],
+			partsMoved || turned,
+		);
 		if (!step) return;
 		const due = step.due;
 		this.cascadeLast = step.block;
@@ -7086,17 +7099,7 @@ export class WebGl2View implements ViewRenderer {
 
 	/** The camera's view and projection, reversed or not. */
 	private projection(camera: Camera, reverse: boolean): Float32Array {
-		return multiply(
-			perspective(
-				camera.fovY ?? FOV,
-				this.width / this.height,
-				camera.near,
-				camera.far,
-				reverse,
-				reverse,
-			),
-			lookAt(camera.eye, camera.at),
-		);
+		return viewProjection(camera, this.width / this.height, reverse, reverse);
 	}
 
 	/** The parts' view and projection, as this view draws them. */
@@ -7119,7 +7122,7 @@ export class WebGl2View implements ViewRenderer {
 		const debug = renderDebug(this.render);
 		debug[1] = this.lampBit(debug[1]);
 		gl.uniform4fv(this.loc(prog.program, "R"), debug);
-		gl.uniform1f(this.loc(prog.program, "logFar"), 1 / Math.log2(camera.far + 1));
+		gl.uniform1f(this.loc(prog.program, "logFar"), logFarOf(camera));
 		// The sky's rays through the usual projection's far plane, the same in either depth.
 		if (prog.invViewProj)
 			gl.uniformMatrix4fv(prog.invViewProj, false, invert(reversed ? projection(false) : vp));
@@ -7564,9 +7567,13 @@ void main() {
 		);
 	}
 
+	/** The frame has no perspective, as WebGpuView's. */
+	private ortho = false;
+
 	draw(camera: Camera, still = false): void {
 		const gl = this.gl;
 		const started = performance.now();
+		this.ortho = !!camera.ortho;
 		this.grassFrame(camera.eye);
 		// The main program built for this frame's switches, once linked: see mainFor.
 		this.shadeNow = this.cloudShadeNow();
@@ -7586,7 +7593,7 @@ void main() {
 			const moving = this.effects?.last.moving ?? false;
 			const step = this.still.next(
 				still,
-				`${camera.eye.join(",")} ${camera.at.join(",")} ${this.width}x${this.height}`,
+				`${cameraKey(camera)} ${this.width}x${this.height}`,
 				moving,
 			);
 			this.jitter = step.jitter;
@@ -7723,6 +7730,7 @@ void main() {
 		// A MistEffect reads the place's depth: the place drawn into a frame of its own (drawMist).
 		const mistOn =
 			mistShown(this.lighting?.mist) &&
+			!this.ortho &&
 			// None under water, as WebGpuView's.
 			!this.water.isUnder(camera.eye) &&
 			(mode === "lit" || mode === "glowArea") &&
@@ -8237,7 +8245,7 @@ void main() {
 		if (!glassFirst) seeThroughImages();
 		// The see-through parts: blended, farthest first, hiding nothing themselves.
 		if (this.clear.length > 0) {
-			this.sortClear(camera.eye);
+			this.sortClear(sortedFrom(camera));
 			gl.enable(gl.BLEND);
 			gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 			gl.depthMask(false);
@@ -8323,7 +8331,7 @@ void main() {
 		this.marks.draw(
 			{
 				viewProj: this.viewProj(camera),
-				eye: camera.eye,
+				...pulledTo(camera),
 				width: this.width,
 				height: this.height,
 				ratio: this.width / (this.canvas?.clientWidth || this.width),
@@ -8332,7 +8340,7 @@ void main() {
 			},
 			!this.hideBehind,
 			this.marksDepthNow ? (this.marksDepth?.tex ?? null) : null,
-			1 / Math.log2(camera.far + 1),
+			logFarOf(camera),
 		);
 		gl.depthFunc(this.nearer);
 	}
@@ -9168,7 +9176,7 @@ void main() {
 	private lensPass(camera: Camera, glowing: boolean): void {
 		const lens = this.lighting?.post.lens;
 		if (!this.lens || !lens) return;
-		const key = `${camera.eye.join(",")} ${camera.at.join(",")} ${camera.fovY ?? ""}`;
+		const key = cameraKey(camera);
 		if (key !== this.lensCamera) this.lensStep++;
 		this.lensCamera = key;
 		const sunAt = this.lighting ? sunOnScreen(this.viewProj(camera), this.lighting.sun) : null;
@@ -9253,6 +9261,7 @@ void main() {
 		return (
 			weatherFalls(this.lighting?.weather) &&
 			!!this.weatherQ &&
+			!this.ortho &&
 			(mode === "lit" || mode === "glowArea")
 		);
 	}
@@ -9441,10 +9450,7 @@ void main() {
 		this.weatherVao ??= gl.createVertexArray();
 		const reversed = this.clipControl !== null;
 		const fovY = camera.fovY ?? FOV;
-		const viewProj = multiply(
-			perspective(fovY, this.width / this.height, camera.near, camera.far, reversed, reversed),
-			lookAt(camera.eye, camera.at),
-		);
+		const viewProj = this.projection(camera, reversed);
 		const f = [0, 1, 2].map((k) => camera.at[k] - camera.eye[k]);
 		const fl = Math.hypot(f[0], f[1], f[2]) || 1;
 		const fw = f.map((x) => x / fl);
@@ -9483,7 +9489,7 @@ void main() {
 		gl.uniform1i(this.loc(program, "roofUnder"), 1);
 		gl.uniform4fv(this.loc(program, "WU"), block);
 		const logFar = this.loc(program, "logFar");
-		if (logFar) gl.uniform1f(logFar, 1 / Math.log2(camera.far + 1));
+		if (logFar) gl.uniform1f(logFar, logFarOf(camera));
 		gl.bindVertexArray(this.weatherVao);
 		gl.enable(gl.BLEND);
 		gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -9541,7 +9547,7 @@ void main() {
 	 */
 	private drawCloudLayer(camera: Camera, detail: boolean): boolean {
 		const clouds = this.lighting?.clouds;
-		if (!cloudsShown(clouds)) return false;
+		if (!cloudsShown(clouds) || this.ortho) return false;
 		const gl = this.gl;
 		if (!this.cloudNoise) {
 			if (!this.cloudMaking) {

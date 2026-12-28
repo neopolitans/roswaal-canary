@@ -37,6 +37,7 @@ import {
 	pulled,
 	traceClean,
 } from "../../../../core/flow/tidy/shapes.js";
+import { stoodBack } from "../../../../core/sketches/stood.js";
 import { type Aired, type Seen, standOff } from "./air.js";
 import {
 	add,
@@ -282,7 +283,9 @@ export class Clean {
 		const run = traceClean(this.now, 0, LOOKED);
 		if (shut) run.pop();
 		const from: Vec = [eye[0], eye[1], eye[2]];
-		const hits = run.flatMap(({ p }) => ground(from, unit(sub(flat.at(p), eye)), SEES) ?? []);
+		const hits = run.flatMap(
+			({ p }) => ground(from, unit(sub(flat.at(p), eye)), SEES + stoodBack()) ?? [],
+		);
 		if (hits.length < run.length * (1 - holes)) return false;
 		const o = meanOf(hits.map(({ p }) => p));
 		const n = unit(meanOf(hits.map((one) => one.n)));

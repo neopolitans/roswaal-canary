@@ -42,6 +42,10 @@ export interface Action {
 	keys: readonly Key[];
 	/** The same on a Mac, where they differ. */
 	mac?: readonly Key[];
+	/** Its keys where there are no tabs, that a browser keeps for them where there are: see `inTab`. */
+	untabbed?: readonly Key[];
+	/** What to press where it has no key for that. */
+	instead?: string;
 	/** The one a button's hint says, where it is not the first. */
 	tip?: Key;
 	/** Each key is one way of it, held: shown, and not changed. */

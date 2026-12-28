@@ -53,6 +53,7 @@ import {
 	type Way,
 	woundOn,
 } from "../../../../core/flow/wind.js";
+import { aheadOf, offOf, shareOf, stoodBack } from "../../../../core/sketches/stood.js";
 import { type Aired, aired, clearOf, hangsDown, type Seen, standOff } from "./air.js";
 import { Clean, type Place } from "./clean.js";
 import {
@@ -162,6 +163,7 @@ const PASSED = 40;
 const SAMPLE = 5;
 /** How far Terrain is looked for, studs. */
 const GROUND_REACH = 4000;
+const reached = () => GROUND_REACH + stoodBack();
 /** Down this steeply with nothing under the pen, a line lies flat. */
 const STEEP = 1.1;
 /** Out in the air, what is no further behind the line than this is come to again: likewise. */
@@ -282,7 +284,7 @@ function inAir(host: LineHost, eye: V3, dir: V3, off: number): { at: Vec; sheet:
 		if (on) return on;
 	}
 	const near = host.through();
-	const far = near ? -dot(sub(near, eye), back) : 0;
+	const far = near ? aheadOf(-dot(sub(near, eye), back)) : 0;
 	const through = near && far > dist * 0.1 && far < dist * 4 ? near : target;
 	return (
 		(pitch > STEEP ? flat(through) : null) ?? {
@@ -513,7 +515,8 @@ export class Drawing extends Held {
 		const { eye, back } = host.look();
 		const from: From = { eye: [...eye], back: [...back] };
 		const places = raw.map(
-			({ x, y }): Vec => add(eye, host.ray(x, y), reach / -dot(host.ray(x, y), back)),
+			({ x, y }): Vec =>
+				add(eye, host.ray(x, y), (reach + stoodBack()) / -dot(host.ray(x, y), back)),
 		);
 		const seen = this.course(places, from);
 		if (!seen) return null;
@@ -593,7 +596,7 @@ export class Drawing extends Held {
 	private behind(ray: V3, eye: V3): Seen | null {
 		const way = unit(ray);
 		const met = this.host.ground(eye, way);
-		const earth = this.earth([...eye] as Vec, way, met?.t ?? GROUND_REACH);
+		const earth = this.earth([...eye] as Vec, way, met?.t ?? reached());
 		if (earth) return tiedTo(earth.p, earth.n);
 		return met && tiedTo(add(eye, way, met.t), unit(met.normal));
 	}
@@ -603,7 +606,7 @@ export class Drawing extends Held {
 		const from: Vec = [eye[0], eye[1], eye[2]];
 		const hits = rays.map((ray): Hit | null => {
 			const way = unit(ray);
-			const hit = ground(from, way, GROUND_REACH);
+			const hit = ground(from, way, reached());
 			return hit && { t: dot(sub(hit.p, from), way) / length(ray), normal: hit.n, id: -1 };
 		});
 		const first = hits.findIndex((hit) => hit !== null);
@@ -638,12 +641,12 @@ export class Drawing extends Held {
 		if (host.land) {
 			for (const ray of rays) {
 				const way = unit(ray);
-				const hit = host.land(eye, way, GROUND_REACH);
+				const hit = host.land(eye, way, reached());
 				if (hit) this.meet(add(eye, way, hit.t), unit(hit.normal));
 			}
 			return null;
 		}
-		const asked = rays.map((ray) => host.terrain(eye, unit(ray), GROUND_REACH));
+		const asked = rays.map((ray) => host.terrain(eye, unit(ray), reached()));
 		if (!asked.some((one) => one)) return null;
 		return Promise.all(asked)
 			.catch(() => [])
@@ -727,7 +730,7 @@ export class Drawing extends Held {
 		const asked =
 			free || (this.at && !this.on && !this.hangs)
 				? null
-				: host.terrain(from, unit(dir), met ? met.t * long : GROUND_REACH);
+				: host.terrain(from, unit(dir), met ? met.t * long : reached());
 		if (!asked) {
 			this.place(told, rays, from, facing, on(met));
 			return true;
@@ -798,7 +801,7 @@ export class Drawing extends Held {
 		if (all.length === 0) return met;
 		// Seen through what is before it, and hardly there: nothing to hang a line on.
 		const same = all.filter((one) => Math.abs(deep(one.t) - deep(own)) < stepAt(deep(own))).length;
-		const most = deep(own) < was * NEXT ? PLAIN.next : PLAIN.behind;
+		const most = deep(own) < shareOf(was, NEXT) ? PLAIN.next : PLAIN.behind;
 		return same >= SPOTS * most ? met : null;
 	}
 
@@ -835,8 +838,9 @@ export class Drawing extends Held {
 			Object.assign(this, { on: on !== null, sheet, face, hangs, put, floor });
 			this.faced = face;
 			this.at = first.at;
-			this.reach = Math.max(0.05, Math.abs(depth(this.at)));
-			this.held = tiedAt(first.tied) ?? this.reach;
+			const far = Math.max(0.05, Math.abs(depth(this.at)));
+			this.reach = offOf(far);
+			this.held = tiedAt(first.tied) ?? far;
 		}
 		if (met && met.id < FLOOR && !this.passed.has(met.id))
 			this.passed.set(met.id, add(eye, last, met.t));

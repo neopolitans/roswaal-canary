@@ -14,6 +14,7 @@
  * those by which none of them passes are not asked again.
  */
 
+import { offOf, shareOf } from "../../../../core/sketches/stood.js";
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
 import { treeOf } from "../viewport/rowTree.js";
 import type { Hit, LineHost } from "./drawing.js";
@@ -38,7 +39,7 @@ const NONE = { data: new Float32Array(0), count: 0 };
  */
 export function rowsAlong(scene: PlaceScene, eye: V3, dirs: readonly V3[]): PlaceScene {
 	const mid = unit(dirs.reduce((sum, d) => [sum[0] + d[0], sum[1] + d[1], sum[2] + d[2]]));
-	const wide = Math.max(...dirs.map((d) => Math.sqrt(Math.max(0, 1 - dot(unit(d), mid) ** 2))));
+	const wide = Math.max(...dirs.map((d) => length(sub(unit(d), mid))));
 	const taken = (from: PlaceScene["kinds"]) => {
 		const out = {} as PlaceScene["kinds"];
 		for (const kind of SCENE_KINDS) {
@@ -56,7 +57,9 @@ export function rowsAlong(scene: PlaceScene, eye: V3, dirs: readonly V3[]): Plac
 					half += Math.sqrt(data[a] ** 2 + data[a + 1] ** 2 + data[a + 2] ** 2);
 				const along = x * mid[0] + y * mid[1] + z * mid[2];
 				const reach = half * 0.5005 + 0.001 + (Math.abs(along) + half) * wide * 1.01;
-				if (x * x + y * y + z * z - along * along <= reach * reach) found.push(at);
+				// Its own way off, and not what is left of two large numbers: the eye may be very far.
+				const [u, v, w] = [x - along * mid[0], y - along * mid[1], z - along * mid[2]];
+				if (u * u + v * v + w * w <= reach * reach) found.push(at);
 			}
 			if (found.length === 0) {
 				out[kind] = NONE;
@@ -106,12 +109,12 @@ export function under(hit: Hit, from: V3, dir: V3): Hit {
 	const p = scaled(from, hit.t);
 	const t = dot(p, n) / down;
 	// Not where that is further along the face than what is felt round.
-	return { ...hit, t: between(t, hit.t * 0.95, hit.t * 1.05) };
+	return { ...hit, t: between(t, shareOf(hit.t, 0.95), shareOf(hit.t, 1.05)) };
 }
 
 /** Something this much further off than another is behind it: in studs, and as a share of how far off that is. */
 export const STEP = { studs: 2, share: 0.03 };
-export const stepAt = (far: number): number => Math.max(STEP.studs, far * STEP.share);
+export const stepAt = (far: number): number => Math.max(STEP.studs, offOf(far) * STEP.share);
 
 /** What a line begins on: what is right under the tip, but for where that is behind something the tip is beside. `all`: what is felt round it, as `under` gives it. */
 export function beginsOn(met: Hit | null, all: readonly Hit[], deep: (t: number) => number) {
@@ -228,7 +231,7 @@ function gapIn<S extends Side>(
 		const [a, b] = [sides[way], sides[way + WAYS / 2]];
 		if (!a || !b) continue;
 		const far = Math.min(a.far, b.far);
-		if (Math.abs(a.far - b.far) > Math.max(stepAt(far) * 2, far * ASLANT)) continue;
+		if (Math.abs(a.far - b.far) > Math.max(stepAt(far) * 2, offOf(far) * ASLANT)) continue;
 		const across = a.off + b.off;
 		if (!fits(across, far) || (best && across >= best.across)) continue;
 		best = { side: a.off <= b.off ? a : b, across };

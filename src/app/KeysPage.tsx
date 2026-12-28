@@ -9,7 +9,7 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import type { Action, Key, Where } from "./actions/action.js";
 import { type Bound, boundFile, boundNow, onBound, openedFile, setBound } from "./actions/bound.js";
 import { findActions } from "./actions/find.js";
-import { keysOf, meets } from "./actions/keys.js";
+import { insteadOf, keysOf, meets } from "./actions/keys.js";
 import { ACTIONS, actionOf, WHERE_SAID } from "./actions/list.js";
 import { onWaiting, waitingNow } from "./actions/oneAtATime.js";
 import { keptByBrowser, writtenKey } from "./actions/writtenKey.js";
@@ -243,13 +243,16 @@ function KeyRow({
 }) {
 	const keys = keysNow(action);
 	const where = PLACES.find(([id]) => id === action.where)?.[1] ?? "Docs";
+	const instead = insteadOf(action, isMac());
 	return (
 		<div className="keys-item">
 			<div className="keys-row">
 				<Icon name={action.icon} size={16} />
 				<span className="keys-name">
 					<b>{action.name}</b>
-					{said && <small>{where}</small>}
+					{(said || instead) && (
+						<small>{[said && where, instead].filter(Boolean).join(" · ")}</small>
+					)}
 				</span>
 				{changed && (
 					<button

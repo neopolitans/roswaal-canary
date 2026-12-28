@@ -389,7 +389,11 @@ export function placeEditorMovingPage(): DocPage {
 					["Frame what is picked, or everything", "{{`F`, or `Home`}}"],
 					[
 						"Look square at one side",
-						"Press an end of the axes. From above and below you go on facing the way you did.{{ On a number pad: `Num 1` front, `Num 3` right and `Num 7` top, and with `Ctrl` the opposite side. Front is -Z, as a part's Front face is}}",
+						"Press an end of the axes. From above and below you go on facing the way you did.{{ On a number pad: `Num 1` front, `Num 3` right and `Num 7` top, and `Num 9` after `Num 1` or `Num 3` the side across from it. Installed as an app, `Ctrl` with `Num 1`, `Num 3` or `Num 7` is the opposite side; in a tab the browser has those keys. Front is -Z, as a part's Front face is}}",
+					],
+					[
+						"Look with no perspective",
+						"**Orthographic**, under the dots by the axes{{, or `Num 5`}}: near and far are one size, and lines that run one way stay so. Again, and the view is as it was. It is this window’s own, and in no file. It begins at the camera, so what stands behind that is not in the way. Clouds, mist, weather, depth of field, screen reflections, Sketchbook and Painterly are not drawn in it",
 					],
 					[
 						"Turn the view in steps",

@@ -28,11 +28,17 @@ import {
 	quadIndices,
 } from "./effects.js";
 import { LEGACY_TEXTURES, legacyPixels } from "./legacyTextures.js";
-import { lookAt, multiply, perspective } from "./math.js";
 import { RING_SEGMENT, RING_SLOT, RingSim, ringShader } from "./particlesGpu.js";
 import { airOn, FEATURE_BIT, featureBits } from "./renderFeatures.js";
 import { effectShare, effectsShown } from "./renderViews.js";
-import { type Camera, type EffectSteps, FOV, type RenderSettings, renderDebug } from "./view.js";
+import {
+	type Camera,
+	type EffectSteps,
+	FOV,
+	type RenderSettings,
+	renderDebug,
+	viewProjection,
+} from "./view.js";
 
 const BUFFER = {
 	INDEX: 0x10,
@@ -566,6 +572,7 @@ export class GpuEffects {
 				at: camera.at,
 				aspect,
 				fov: camera.fovY ?? FOV,
+				ortho: camera.ortho,
 				reach: this.reach,
 				cover: this.cover,
 			},
@@ -603,10 +610,7 @@ export class GpuEffects {
 		if (frame.quads > 0 && this.vertices) d.queue.writeBuffer(this.vertices, 0, frame.vertices);
 		if (frame.drawn > 0 && this.instances) d.queue.writeBuffer(this.instances, 0, frame.instances);
 		this.uploadMs = performance.now() - sending;
-		const viewProj = multiply(
-			perspective(camera.fovY ?? FOV, aspect, camera.near, camera.far, true, true),
-			lookAt(camera.eye, camera.at),
-		);
+		const viewProj = viewProjection(camera, aspect, true, true);
 		d.queue.writeBuffer(
 			this.uniform,
 			0,
@@ -816,6 +820,7 @@ export class GpuEffects {
 				at: camera.at,
 				aspect,
 				fov: camera.fovY ?? FOV,
+				ortho: camera.ortho,
 				reach: this.reach,
 				cover: this.cover,
 			},
@@ -883,10 +888,7 @@ export class GpuEffects {
 		}
 		if (frame.quads > 0 && this.vertices) d.queue.writeBuffer(this.vertices, 0, frame.vertices);
 		this.uploadMs = performance.now() - sending;
-		const viewProj = multiply(
-			perspective(camera.fovY ?? FOV, aspect, camera.near, camera.far, true, true),
-			lookAt(camera.eye, camera.at),
-		);
+		const viewProj = viewProjection(camera, aspect, true, true);
 		d.queue.writeBuffer(
 			this.uniform,
 			0,

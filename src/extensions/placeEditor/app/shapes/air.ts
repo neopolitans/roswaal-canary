@@ -8,6 +8,7 @@
 
 import type { PathShape, PathStyle, Vec } from "../../../../core/flow/recipe.js";
 import { shapePieces } from "../../../../core/flow/shape.js";
+import { narrower, offOf } from "../../../../core/sketches/stood.js";
 import {
 	add,
 	between,
@@ -163,9 +164,14 @@ function straight(
 	const start = depthOf(met[0]);
 	let stop = depthOf(met[met.length - 1]);
 	// What is far behind, or right in front of the camera, is not what it is hung on.
-	const off = start !== null && stop !== null ? stop / start : 1;
+	const off = start !== null && stop !== null ? offOf(stop) / offOf(start) : 1;
 	if (off < FAR[0] || off > FAR[1]) stop = null;
-	if (start !== null && stop !== null && long > 1e-5 && Math.abs(stop - start) < 4 + 4 * whole) {
+	if (
+		start !== null &&
+		stop !== null &&
+		long > 1e-5 * narrower() ** 2 &&
+		Math.abs(stop - start) < 4 + 4 * whole
+	) {
 		const [one, two] = [1 / start - 1 / from, 1 / stop - 1 / end];
 		return (p) => {
 			const f = page(p);
@@ -196,7 +202,8 @@ function taut(
 		const near = one ? Math.max(way, 1 / Math.max(0.05, deep(add(one.p, one.n, clear)))) : way;
 		while (string.length > 1) {
 			const [a, b] = string.slice(-2);
-			if ((b.near - a.near) * (j - a.j) > (near - a.near) * (b.j - a.j) + 1e-9) break;
+			if ((b.near - a.near) * (j - a.j) > (near - a.near) * (b.j - a.j) + 1e-9 * narrower() ** 2)
+				break;
 			string.pop();
 		}
 		string.push({ j, near });

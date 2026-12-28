@@ -6,6 +6,7 @@ import { padKey, padPlace, whichKey } from "../whichKey.js";
 import type { Action, Actions, Held, Key } from "./action.js";
 import { askedOf } from "./ask.js";
 import { setFor } from "./bound.js";
+import { inTab } from "./inTab.js";
 import { heldNow } from "./oneAtATime.js";
 
 const HELD: readonly Held[] = ["ctrl", "alt", "shift"];
@@ -46,7 +47,13 @@ export function readKey(written: Key): ReadKey {
 
 /** The keys that ask for an action now, on this machine. */
 export const keysOf = (action: Action, mac = false): readonly Key[] =>
-	setFor(action) ?? (mac ? action.mac : undefined) ?? action.keys;
+	setFor(action) ??
+	(mac ? action.mac : undefined) ??
+	(action.untabbed && !inTab() ? action.untabbed : action.keys);
+
+/** What to press for one that has no key here, where there is a keyboard. */
+export const insteadOf = (action: Action, mac = false): string =>
+	action.instead && keyboardHere() && keysOf(action, mac).length === 0 ? action.instead : "";
 
 /** Every action there is, by which one's own key is told from another's with more held: `list.ts` says. */
 let everything: readonly Action[] = [];

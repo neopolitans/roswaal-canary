@@ -47,6 +47,7 @@ import {
 	SKETCH_MOST,
 	type SketchLine,
 } from "../../../../core/sketches/sketch.js";
+import { offOf, shareOf } from "../../../../core/sketches/stood.js";
 import { isStepped, stepAt } from "../shapes/feel.js";
 import type { HandEvent } from "../shapes/hands.js";
 import {
@@ -370,7 +371,10 @@ export class SketchStroke {
 	/** Through a gap in what it is on it does not go: on over that, as far off. */
 	private overGap(x: number, y: number, deeper: boolean): Pick<Placed, "p" | "n" | "leaps"> | null {
 		const front = deeper ? this.view.before?.(x, y) : null;
-		if (!front || Math.abs(front.far - this.far) > Math.max(LEAP.studs, this.far * LEAP.share) * 2)
+		if (
+			!front ||
+			Math.abs(front.far - this.far) > Math.max(LEAP.studs, offOf(this.far) * LEAP.share) * 2
+		)
 			return null;
 		return { p: add(front.p, front.n, CLEAR), n: front.n, leaps: false };
 	}
@@ -379,7 +383,7 @@ export class SketchStroke {
 		const { gap, raw, view } = this;
 		if (!gap || this.over) return;
 		const behind = -dot(sub(raw[0].p, view.eye), view.back);
-		if (far < gap.far * 0.8 || far > gap.far + (behind - gap.far) * 0.25) return;
+		if (far < shareOf(gap.far, 0.8) || far > gap.far + (behind - gap.far) * 0.25) return;
 		this.over = true;
 		for (const q of raw) {
 			const front = view.before?.(q.x, q.y);
@@ -448,7 +452,7 @@ export class SketchStroke {
 		let leaps = false;
 		if (was) {
 			const d = sub(p, was.p);
-			const least = Math.max(LEAP.studs, this.far * LEAP.share);
+			const least = Math.max(LEAP.studs, offOf(this.far) * LEAP.share);
 			// One face leads to the other where the hand has gone no further from either than it could.
 			const went = Math.hypot(x - was.x, y - was.y) * this.far * this.view.pixel;
 			const near = LEAP.led + went * 1.5;

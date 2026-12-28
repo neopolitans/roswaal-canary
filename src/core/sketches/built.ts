@@ -6,6 +6,7 @@
 
 import type { Vec } from "../flow/recipe.js";
 import type { PlaceView, Touch } from "./planes.js";
+import { offOf } from "./stood.js";
 import { add, between, dot, sub, type V3 } from "./ways.js";
 
 /** A block: its middle, its ways out, each 1 long, and its size along them. */
@@ -144,7 +145,7 @@ export class Built {
 		const { eye } = this.view;
 		const d = Math.sqrt(dot(sub(p, eye), sub(p, eye)));
 		// Seen at the place itself, or beside it: a corner has the air on three sides.
-		const slack = 0.08 + d * 0.004;
+		const slack = 0.08 + offOf(d) * 0.004;
 		const there = this.view.seen(at[0], at[1]);
 		return !there || Math.sqrt(dot(sub(there.p, eye), sub(there.p, eye))) > d - slack;
 	}

@@ -56,6 +56,7 @@ import {
 	tiedOn,
 	type Way,
 } from "../../../../core/flow/wind.js";
+import { isFarBack, offOf, stoodBack } from "../../../../core/sketches/stood.js";
 import { sceneBox } from "../../core/isolate.js";
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
 import { shownGizmos } from "../../gizmoColours.js";
@@ -746,7 +747,7 @@ export class ShapesSession {
 		const p = met ? add(eye, dir, met.t) : onPlane(eye, dir, this.through ?? target, back);
 		if (!p) return;
 		this.ghost.take(brushes.brush, brushes.size, at.by ? lean(at.by, this.pen) : 0);
-		this.ghost.put({ p, n: met?.normal ?? back, far: length(sub(p, eye)) });
+		this.ghost.put({ p, n: met?.normal ?? back, far: offOf(length(sub(p, eye))) });
 		this.ghosted = true;
 		this.dirty = true;
 	}
@@ -1457,7 +1458,7 @@ export class ShapesSession {
 		const dir = this.host.ray(x, y);
 		const met = this.metAt(x, y, finger);
 		const long = Math.hypot(...dir);
-		const asked = this.host.ground(eye, unit(dir), met ? met.t * long : FAR_OFF);
+		const asked = this.host.ground(eye, unit(dir), met ? met.t * long : FAR_OFF + stoodBack());
 		const put = (earth: Pick<Hit, "t" | "normal"> | null) => {
 			if (this.over || this.making || this.chain !== chain || sculpture.tool !== "draw") return;
 			const hit = earth ? { t: earth.t / long, normal: earth.normal, id: TERRAIN } : met;
@@ -1645,7 +1646,9 @@ export class ShapesSession {
 		const way = sub(p, eye);
 		const far = length(way);
 		const hit = far > 0 ? this.seen(eye, way) : null;
-		return hit && Math.abs(hit.t - 1) * far < ON_IT + far * 0.004 ? unit(hit.normal) : null;
+		// Drawn in an orthographic view, it was from very far: as far off as one looks from now.
+		const off = isFarBack(eye) ? this.host.look().dist : far;
+		return hit && Math.abs(hit.t - 1) * far < ON_IT + off * 0.004 ? unit(hit.normal) : null;
 	}
 	/** What the brush makes along each of `all`, and what is sketched there used with it: one step. */
 	private followSketched(all: readonly Lit[]): void {
@@ -2055,7 +2058,10 @@ export class ShapesSession {
 	/** What a ray meets first of all that is there: what is drawn on. */
 	private seen(eye: V3, dir: V3): Hit | null {
 		const met = this.ground(eye, dir);
-		const land = this.host.land?.(eye, dir, met?.t ?? FAR_OFF / length(dir));
+		// From as far back as a line of an orthographic view was drawn.
+		const from = Math.hypot(...eye);
+		const reach = FAR_OFF + (isFarBack(eye) ? from : 0);
+		const land = this.host.land?.(eye, dir, met?.t ?? reach / length(dir));
 		if (!land) return met;
 		return { t: land.t, normal: land.normal, id: TERRAIN, is: land.water ? "water" : "land" };
 	}
@@ -2225,7 +2231,7 @@ export class ShapesSession {
 		const way = sub(p, eye);
 		const far = length(way);
 		// A piece lies on things, and partly in them.
-		const most = 1 - (covers.studs + far * covers.share) / far;
+		const most = 1 - (covers.studs + offOf(far) * covers.share) / far;
 		const hit = scene && rayHit(scene, [...eye], way);
 		return !!hit && hit.t < most && this.host.madeAt(hit.id) < 0;
 	}
@@ -3038,7 +3044,7 @@ export class ShapesSession {
 
 	addRings(): void {
 		const { target, eye, back } = this.host.look();
-		const far = Math.max(1, -dot(sub(this.through ?? target, eye), back));
+		const far = Math.max(1, offOf(-dot(sub(this.through ?? target, eye), back)));
 		// A quarter of what is seen there, and not a size nobody would choose.
 		const size = between(Math.round((far * 0.25) / 8 / 0.25) * 0.25, 0.25, 8);
 		const at = this.through ?? target;

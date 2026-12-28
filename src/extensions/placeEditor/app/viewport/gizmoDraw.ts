@@ -56,6 +56,8 @@ export const LINE_FLOATS = 12;
 export interface GizmoFrame {
 	viewProj: Float32Array;
 	eye: readonly number[];
+	/** How much of a line's pull towards the eye there is, where the eye is put further back than it stands: 1 without. */
+	pull?: number;
 	/** The canvas, in its own pixels, and how many of them a CSS pixel is. */
 	width: number;
 	height: number;
@@ -117,7 +119,9 @@ export function gizmoBlock(
 		20,
 	);
 	// The matrix's second row is the view's way up times its scale.
-	out[24] = Math.min(1, USUAL_SCALE / Math.hypot(f.viewProj[1], f.viewProj[5], f.viewProj[9]));
+	out[24] =
+		Math.min(1, USUAL_SCALE / Math.hypot(f.viewProj[1], f.viewProj[5], f.viewProj[9])) *
+		(f.pull ?? 1);
 	out[25] = handlesNearest(handles, f.viewProj);
 	out[26] = Math.max(GIZMO_EDGE, GIZMO_EDGE * f.ratio);
 	out.set([...f.edge.colour, f.edge.turn, ...f.edge.other, f.edge.side], 28);
@@ -297,7 +301,7 @@ in float vDepthW; uniform float logFar;
 float tested() {
 	bool hidden = false;
 #ifdef LOG_DEPTH
-	float own = log2(max(vDepthW, 1e-6)) * logFar;
+	float own = logFar < 0.0 ? gl_FragCoord.z : log2(max(vDepthW, 1e-6)) * logFar;
 	gl_FragDepth = front ? own * 0.1 : own;
 	if (byHand != 0) hidden = own > texelFetch(place, ivec2(gl_FragCoord.xy), 0).r;
 #else

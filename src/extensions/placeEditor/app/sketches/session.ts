@@ -49,6 +49,7 @@ import {
 	withoutPage,
 	withPage,
 } from "../../../../core/sketches/sketch.js";
+import { aheadOf, offOf, shareOf } from "../../../../core/sketches/stood.js";
 import { begunFrom, framed, thingById } from "../../../../core/sketches/things.js";
 import type { Sheet } from "../shapes/drawing.js";
 import { pointedBy } from "../shapes/editing.js";
@@ -880,7 +881,7 @@ export class SketchSession {
 					const { deep } = session;
 					if (!deep) return dist;
 					if (near?.deep !== deep)
-						near = { deep, dist: between(deep.nearest(LOOKED_AT), dist * 0.1, dist) };
+						near = { deep, dist: between(aheadOf(deep.nearest(LOOKED_AT)), dist * 0.1, dist) };
 					return near.dist;
 				},
 				target: dist,
@@ -902,7 +903,10 @@ export class SketchSession {
 				},
 				seen: (x, y) => this.deep?.spot(x - box.left, y - box.top) ?? null,
 				before: (x, y) => this.beforeAt(x, y),
-				glass: (x, y) => host.glass?.(x, y) ?? null,
+				glass: (x, y) => {
+					const far = host.glass?.(x, y);
+					return far == null ? null : aheadOf(far);
+				},
 				built: () => {
 					built ??= new Built(host.blocks(), view);
 					return built;
@@ -943,7 +947,7 @@ export class SketchSession {
 		// Where its face would be there, unless that is seen edge on.
 		const on = onPlane(eye, ray, spot.p, spot.n);
 		const deeper = on ? -dot(sub(on, eye), back) : at.far;
-		const far = Math.abs(deeper - at.far) < at.far * 0.05 ? deeper : at.far;
+		const far = Math.abs(deeper - at.far) < offOf(at.far) * 0.05 ? deeper : at.far;
 		return { p: add(eye, ray, far), n: spot.n, far };
 	}
 
@@ -1236,7 +1240,7 @@ export class SketchSession {
 		let far = Math.max(1, -dot(sub(target, eye), back));
 		// Before all that is seen, so that nothing is in the way of the hand.
 		if (way === "facing" && this.deep && this.seenFrom === seenBy(eye, back))
-			far = between(this.deep.nearest(FACING) * BEFORE, far * 0.1, far);
+			far = between(shareOf(this.deep.nearest(FACING), BEFORE), shareOf(far, 0.1), far);
 		const label = way === "facing" ? "View" : (PAPER_WAYS.find(([id]) => id === way)?.[1] ?? "");
 		const page = this.newPage(paperPage(book.sketch, label, paperAt(way, shot, far)));
 		this.changed();
@@ -1374,7 +1378,9 @@ export class SketchSession {
 		const { back } = host.look();
 		const to =
 			begunFrom(lines) ??
-			(page.paper ? fromPose(squareTo(page.paper, shot, ROOM)) : framed(lines, back, shot.tan));
+			(page.paper
+				? fromPose(squareTo(page.paper, shot, ROOM))
+				: framed(lines, back, shot.wide ?? shot.tan));
 		if (was) this.visits = [...this.visits, { ...was, leave }].slice(-VISITS);
 		// Over a small view it would be in the way of what one came to see.
 		if (!this.roomy) this.open = null;

@@ -730,7 +730,7 @@ export const PLACE_EDITING: readonly SettingGroup[] = [
 				help: "Lists them under the place.",
 				words: ["explorer", "notes", "drawings", "layers", "shapes", "tree"],
 				type: "boolean",
-				default: false,
+				default: true,
 				on: "On",
 				off: "Off",
 			},

@@ -46,6 +46,8 @@ export interface MarkMenuActions {
 	keys?: { shown: boolean; toggle: () => void };
 	/** A window that looks at the same place from a camera of its own. Absent where nobody offers one: with no place open. */
 	onSecondView?: () => void;
+	/** Lets other devices look; undefined where nobody serves them. */
+	onShareView?: () => void;
 	/** Before a window is gone to, the one in front included: the gallery closes. */
 	onLeave?: (to: Page) => void;
 }
@@ -90,6 +92,16 @@ export function markSections(current: Page, actions: MarkMenuActions): MenuSecti
 								icon: APP.secondView.icon,
 								title: "The same place from another camera, in a window for another screen",
 								run: actions.onSecondView,
+							},
+						]
+					: []),
+				...(actions.onShareView
+					? [
+							{
+								label: APP.shareView.name,
+								icon: APP.shareView.icon,
+								title: "Let a tablet or phone in your network look, or draw, by a code",
+								run: actions.onShareView,
 							},
 						]
 					: []),
@@ -211,6 +223,7 @@ export function MarkMenu({ window: current, children, height = 17, ...actions }:
 					sections={markSections(current, {
 						...actions,
 						onSecondView: offered().get(APP.secondView.id)?.run as (() => void) | undefined,
+						onShareView: offered().get(APP.shareView.id)?.run as (() => void) | undefined,
 						finds: actions.onProjects !== undefined && offered().size > 0,
 						...(hasKeys ? { keys: { shown: showsAlways(), toggle: toggleShowKeys } } : {}),
 					})}

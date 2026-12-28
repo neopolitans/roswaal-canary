@@ -1,10 +1,11 @@
 /** One tool as every room has it: what it is called, its glyph, and what a press does. */
 
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { cx } from "../../../../app/cx.js";
 import { useToolNames } from "../../../../app/drawRoom.js";
 import { Icon, type IconName } from "../../../../app/icons.jsx";
 import { usePops } from "../../../../app/motionHooks.jsx";
+import { roomChanged } from "../../../../app/room.js";
 import { sayAtHand } from "../shapes/AtHand.jsx";
 import { askHand, HOLDS } from "../shapes/handAsks.js";
 
@@ -34,6 +35,15 @@ export interface Tool {
 	why?: string | null;
 	/** `from`: the button that was pressed, for what opens beside it; none for a part of the ring. */
 	run: (from?: HTMLElement) => void;
+}
+
+/** Has the page give each tool its name, where Settings' Names on Tools says so. For whoever has the tools: the editor, or a second view. */
+export function useNamesShown(): void {
+	const [names] = useToolNames();
+	useLayoutEffect(() => {
+		document.documentElement.toggleAttribute("data-tool-names", names === "on");
+		roomChanged();
+	}, [names]);
 }
 
 type Grip = Pick<

@@ -103,6 +103,7 @@ export const EVERY_TOOL = (action: Action): Gesture<"ring", never>[] => [
  */
 export const GESTURES: readonly Gesture[] = [
 	...EVERY_TOOL(SCULPT.ring),
+	{ keys: ["Space"], beside: "drag", does: "Turn the view", key: "hold", rest: true },
 	own(SCULPT.pick, "pick"),
 	own(SCULPT.move, "move"),
 	own(SCULPT.turn, "turn"),
@@ -137,7 +138,6 @@ export const GESTURES: readonly Gesture[] = [
 	own(SCULPT.delete, "delete"),
 	own(SCULPT.make, "make"),
 	own(SCULPT.back, "back"),
-	{ keys: ["Space"], beside: "drag", does: "Turn the view", key: "hold", rest: true },
 	{ keys: ["Space", "Shift"], beside: "drag", does: "Move the view" },
 	{ keys: ["Shift"], beside: "drag", does: "Move the view", tool: "draw", rest: true },
 	{ keys: ["Hold still"], does: "Make it clean", tool: "draw", rest: true },

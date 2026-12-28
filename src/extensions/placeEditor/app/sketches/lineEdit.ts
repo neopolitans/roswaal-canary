@@ -447,6 +447,14 @@ export class LineEdit {
 		if (!page || !this.host.joins()) return [];
 		const { q } = own.own;
 		const reach = Math.max(MEETS.studs, own.line.wide * MEETS.wide);
+		const [low, high] = [0, 1].map((side) =>
+			[0, 1, 2].map((c) => {
+				let most = side ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
+				for (let i = c; i < q.length; i += POINT)
+					most = side ? Math.max(most, q[i]) : Math.min(most, q[i]);
+				return most;
+			}),
+		);
 		const out: Follow[] = [];
 		for (const { lines, hidden, locked } of page.layers)
 			for (const line of hidden || locked ? [] : lines) {
@@ -454,6 +462,8 @@ export class LineEdit {
 				const last = countOf(line.points) - 1;
 				const at = [0, last].map((i) => {
 					const p = placeAt(line.points, i);
+					// Of thousands of lines nearly all end nowhere near: only the others are asked place by place.
+					if (p.some((v, c) => v < low[c] - reach || v > high[c] + reach)) return -1;
 					let [best, near] = [-1, reach];
 					for (let j = 0; j < countOf(q); j++) {
 						const far = length(sub(p, placeAt(q, j)));

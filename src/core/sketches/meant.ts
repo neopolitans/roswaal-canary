@@ -1,5 +1,5 @@
 /**
- * What a closed line was meant as, and on which flat. A square on the page is
+ * What a closed line, or an open ring, was meant as, and on which flat. A square on the page is
  * a trapezoid on a wall that is seen from above, and a circle is an ellipse on
  * one seen from the side: where neither is what a hand would draw, the flat is
  * not the one meant. So each flat that may be is tried, and the one taken on
@@ -8,7 +8,7 @@
 
 import { type Meant, tidyShape } from "../flow/tidy/find.js";
 import { offRun, type Spot } from "../flow/tidy/plane.js";
-import { type CleanShape, traceClean } from "../flow/tidy/shapes.js";
+import { type CleanShape, isClosed, traceClean } from "../flow/tidy/shapes.js";
 
 /** A flat a line may lie on, by how the page is seen on it. */
 export interface HandFlat {
@@ -32,7 +32,7 @@ const LOOKS = { free: 0.02, mean: 0.045, most: 0.14 };
 /** How far off `shape` looks from `hand`, all in shares of `size`: on the whole, and at the worst. */
 function looks(shape: CleanShape, flat: HandFlat, hand: readonly Spot[], size: number) {
 	const clean = traceClean(shape, 0, 96).map(({ p }) => flat.page(p));
-	const run = [...hand, hand[0]];
+	const run = isClosed(shape) ? [...hand, hand[0]] : hand;
 	let sum = 0;
 	let most = 0;
 	const take = (d: number) => {
@@ -57,10 +57,11 @@ function fewer(hand: readonly Spot[], apart: number): Spot[] {
 	return out;
 }
 
-/** The clean shape a closed `hand`, places of the page, was meant as, on the one of `flats` that suits it; null for none that looks like it. */
+/** The clean shape a `hand`, places of the page, was meant as, on the one of `flats` that suits it; null for none that looks like it. `closed`: whether it is closed, as it was drawn. */
 export function meantAs<F extends HandFlat>(
 	hand: readonly Spot[],
 	flats: readonly F[],
+	closed = true,
 ): MeantOn<F> | null {
 	const xs = hand.map((p) => p[0]);
 	const ys = hand.map((p) => p[1]);
@@ -85,6 +86,7 @@ export function meantAs<F extends HandFlat>(
 		const least = Math.min(...all.map(({ score }) => score));
 		let own: { meant: Meant; cost: number } | null = null;
 		for (const meant of all) {
+			if (isClosed(meant.shape) !== closed) continue;
 			const { mean, most } = looks(meant.shape, flat, asked, size);
 			if (mean > LOOKS.mean || most > LOOKS.most) continue;
 			const cost =

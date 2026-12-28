@@ -17,6 +17,8 @@ import {
 	cleanName,
 	followed,
 	isClosed,
+	isMostOfRing,
+	isRoundPart,
 	leaned,
 	perfected,
 	traceClean,
@@ -581,21 +583,35 @@ export class SketchStroke {
 			hand.map(([x, y]): Spot => [x, -y]),
 			{ px: 1 },
 		);
-		if (seen.best && isClosed(seen.best.shape)) {
+		const closed = !!seen.best && isClosed(seen.best.shape);
+		// One that joins two things is on the flat that has both.
+		const shape = seen.best?.shape;
+		const bends = !closed && !!air && !!shape && isRoundPart(shape);
+		if (air && bends) {
+			air.passing = false;
+			this.lay();
+		}
+		const { end, joins } = air?.laid ?? {};
+		const isRound = bends && !end && !joins;
+		if (closed || isRound) {
 			const flats: (ShapeFlat | null)[] =
 				air && this.planes
 					? this.planes
-							.flatsFor(air)
+							.flatsFor(air, !closed && !!shape && isMostOfRing(shape))
 							.map(({ plane, said }) => this.shapeFlat(this.flatOf(plane), said, plane))
 					: [own && this.shapeFlat(own)];
 			const found = meantAs(
 				hand,
 				flats.flatMap((one) => one ?? []),
+				closed,
 			);
-			if (!found) return;
-			this.flat = found.flat.flat;
-			if (air && this.planes && found.flat.plane) this.lie(this.planes.put(air, found.flat.plane));
-			return this.become(found.best, found.also);
+			if (!found && closed) return;
+			if (found) {
+				const { flat, plane } = found.flat;
+				this.flat = flat;
+				if (air && this.planes && plane) this.lie(this.planes.put(air, plane));
+				return this.become(found.best, found.also);
+			}
 		}
 		if (air) {
 			// It has come to rest: on what is there, if it is on something.

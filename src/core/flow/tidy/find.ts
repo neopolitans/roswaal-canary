@@ -40,10 +40,13 @@ import {
 	evenPolygon,
 	isBox,
 	isClosed,
+	isOpenRing,
 	isStar,
 	LIKES,
 	leaned,
 	liked,
+	ringClosed,
+	ringOpened,
 	traceClean,
 	windings,
 } from "./shapes.js";
@@ -278,6 +281,115 @@ function ellipseOf(p: readonly Spot[]): CleanEllipse | null {
 	return { kind: "ellipse", c, rx: rx * k, ry: ry * k, rot, from: 0, turn: area > 0 ? 1 : -1 };
 }
 
+/** The five numbers that `rows` say of, each a row of what they are times and what that comes to: by least squares, `damp` of each kept back. Null for too few to say. */
+function solved(rows: readonly (readonly number[])[], damp: number): number[] | null {
+	const m = Array.from({ length: 5 }, () => new Array<number>(6).fill(0));
+	for (const row of rows)
+		for (let i = 0; i < 5; i++) for (let j = 0; j < 6; j++) m[i][j] += row[i] * row[j];
+	for (let i = 0; i < 5; i++) m[i][i] *= 1 + damp;
+	for (let i = 0; i < 5; i++) {
+		let best = i;
+		for (let k = i + 1; k < 5; k++) if (Math.abs(m[k][i]) > Math.abs(m[best][i])) best = k;
+		if (Math.abs(m[best][i]) < 1e-14) return null;
+		[m[i], m[best]] = [m[best], m[i]];
+		for (let k = 0; k < 5; k++) {
+			if (k === i) continue;
+			const by = m[k][i] / m[i][i];
+			for (let j = i; j < 6; j++) m[k][j] -= by * m[i][j];
+		}
+	}
+	return m.map((row, i) => row[5] / row[i]);
+}
+/** Middle, half widths and turn of an ellipse. */
+type Oval = [x: number, y: number, rx: number, ry: number, rot: number];
+/** How far `q` is outside an ellipse, or inside it for less than none, all but exactly for one that is near it. */
+function outside([x, y, rx, ry, rot]: Oval, q: Spot): number {
+	const [cos, sin] = [Math.cos(rot), Math.sin(rot)];
+	const u = (q[0] - x) * cos + (q[1] - y) * sin;
+	const v = (q[1] - y) * cos - (q[0] - x) * sin;
+	const steep = 2 * Math.hypot(u / rx ** 2, v / ry ** 2);
+	return ((u / rx) ** 2 + (v / ry) ** 2 - 1) / (steep || 1e-9);
+}
+/** The ellipse whose equation comes nearest to holding for every place, about 1 from their middle; null where that is none. */
+function ovalOf(p: readonly Spot[]): Oval | null {
+	const found = solved(
+		p.map(([x, y]) => [x * x, x * y, y * y, x, y, 1]),
+		0,
+	);
+	if (!found) return null;
+	const [a, b, c, d, e] = found;
+	const k = 4 * a * c - b * b;
+	if (!(k > 1e-9)) return null;
+	const [x, y] = [(b * e - 2 * c * d) / k, (b * d - 2 * a * e) / k];
+	const own = 1 + a * x * x + b * x * y + c * y * y;
+	const half = (a + c) / 2;
+	const r = Math.hypot((a - c) / 2, b / 2);
+	const [near, far_] = [own / (half + r), own / (half - r)];
+	if (!(near > 0 && far_ > 0)) return null;
+	return [x, y, Math.sqrt(far_), Math.sqrt(near), 0.5 * Math.atan2(-b, c - a)];
+}
+/** `oval` brought as near to every place as it comes, by small steps. */
+function settledOn(p: readonly Spot[], oval: Oval): { oval: Oval; off: number } {
+	const offOf = (one: Oval) => p.reduce((sum, q) => sum + outside(one, q) ** 2, 0);
+	let own = oval;
+	let off = offOf(own);
+	let damp = 1e-3;
+	for (let k = 0; k < 24 && damp < 1e6; k++) {
+		const rows = p.map((q) => {
+			const is = outside(own, q);
+			const row = own.map((_, i) => {
+				const next = own.slice() as Oval;
+				next[i] += 1e-5;
+				return (outside(next, q) - is) / 1e-5;
+			});
+			return [...row, -is];
+		});
+		const step = solved(rows, damp);
+		const next = step && (own.map((v, i) => v + step[i]) as Oval);
+		const now = next && Math.min(next[2], next[3]) > 0.02 ? offOf(next) : Number.POSITIVE_INFINITY;
+		if (!next || !(now < off)) {
+			damp *= 8;
+			continue;
+		}
+		const gain = off - now;
+		[own, off] = [next, now];
+		damp /= 6;
+		if (gain < off * 1e-5) break;
+	}
+	return { oval: own, off };
+}
+/** The part of an ellipse an open run goes round, its ends where that has them. */
+function openEllipseOf(p: readonly Spot[], size: number): CleanEllipse | null {
+	const run = even(p, 60);
+	const c = middle(run);
+	const k = size / 2 || 1;
+	const near = run.map((q) => times(minus(q, c), 1 / k));
+	const whole = ellipseOf(near);
+	const starts: (Oval | null)[] = [
+		ovalOf(near),
+		whole && [whole.c[0], whole.c[1], whole.rx, whole.ry, whole.rot],
+	];
+	const [best] = starts
+		.flatMap((one) => (one ? [settledOn(near, one)] : []))
+		.sort((a, b) => a.off - b.off);
+	if (!best) return null;
+	const [x, y, rx, ry, rot] = best.oval;
+	// Larger than all that was drawn: hardly any of it is there to say how large.
+	if (!(Math.max(rx, ry) < 2.1 && Math.min(rx, ry) > Math.max(rx, ry) * 0.06)) return null;
+	return openedAs({ c: plus(c, times([x, y], k)), rx: rx * k, ry: ry * k, rot }, run);
+}
+/** An ellipse, however near it is to a circle, with as much of it as `run` goes along. */
+function openedAs(s: Pick<CleanEllipse, "c" | "rx" | "ry" | "rot">, run: readonly Spot[]) {
+	const angle = (q: Spot) => {
+		const [u, v] = minus(spun(q, s.c, -s.rot), s.c);
+		return Math.atan2(v / s.ry, u / s.rx);
+	};
+	let sweep = 0;
+	for (let i = 1; i < run.length; i++) sweep += turned(angle(run[i - 1]), angle(run[i]));
+	const turn = sweep > 0 ? (1 as const) : (-1 as const);
+	return { kind: "ellipse" as const, ...s, from: angle(run[0]), turn, sweep };
+}
+
 /** How far off `shape` the hand's places are and it is from them, as one number. */
 function offBy(shape: CleanShape, p: readonly Spot[]): number {
 	const clean = traceClean(shape, 0, 56).map((q) => q.p);
@@ -494,6 +606,8 @@ interface Sided extends Corners {
 /** What each thing said of a shape counts, set by trying many hands: see above. */
 const WEIGHTS = {
 	arc: 0.028,
+	oval: 0.045,
+	ovalFrom: 200,
 	flat: 0.071,
 	flatTo: 50,
 	ring: 0.0033,
@@ -591,6 +705,14 @@ function asOpen({ p, long, size }: Ready, put: Put): void {
 				p,
 				w.arc + w.flat * more(1 - deg / w.flatTo),
 			);
+	}
+	const oval = openEllipseOf(p, size);
+	const round = Math.abs(oval?.sweep ?? 0) / RAD;
+	// Of less than about half of one nothing says that it is one, and any bend is some part of some ellipse.
+	if (oval && round > 150 && round < 355) {
+		const long = Math.max(oval.rx, oval.ry) / Math.min(oval.rx, oval.ry);
+		// It bends round its middle all the way: two straight legs and a bow, as a U has, are none.
+		put(oval, p, w.oval + w.flat * more(1 - round / w.ovalFrom), { long, rough: 3.6 });
 	}
 	const run = even(p, 72);
 	const best = parted(run, 6, 4);
@@ -729,6 +851,22 @@ function asClosed({ p, size }: Ready, loop: readonly Spot[], ways: readonly numb
 	put(smoothThrough(run, true, size * 0.02), run, w.loop);
 }
 
+/** A closed ring whose ends did not meet, by more than so much of its size, or so many points of the screen, may be meant open: and all but closed it is not. */
+const APART = { share: 0.05, px: 6, most: 355 * RAD };
+/** What speaks against a ring as open as another is closed, or the other way about. */
+const OTHER = 0.05;
+/** The ring that `top` is, closed where that is open, and open where it is closed and its ends did not meet: what is changed for the other in one tap. */
+function otherRing({ shape, score }: Guess, points: readonly Spot[], px: number): Guess | null {
+	const as = (one: CleanShape) => ({ name: cleanName(one), shape: one, score: score + OTHER });
+	const whole = ringClosed(shape);
+	if (whole) return as(whole);
+	if (shape.kind !== "ellipse" || !isClosed(shape)) return null;
+	const { p, size } = ready(points, px);
+	if (far(p[0], last(p)) < Math.max(size * APART.share, px * APART.px)) return null;
+	const open = ringOpened(shape, p);
+	return isOpenRing(open) && Math.abs(open.sweep ?? 0) < APART.most ? as(open) : null;
+}
+
 /** Every kind `points` may be, the likelier first, each once by name; `sure` is how many of the first are to be taken as meant. */
 function guesses(points: readonly Spot[], px: number, ways: readonly number[]): Guess[] {
 	const hand = ready(points, px);
@@ -769,11 +907,15 @@ export function tidyShape(
 	const plain = ({ name, shape, score }: Guess): Meant => ({ name, shape, score });
 	let top = all.find((one) => !one.doubtful);
 	// Nearly round is round.
-	if (top?.long !== undefined && top.long < 1.15) top = all.find((one) => one.circle) ?? top;
+	if (top?.long !== undefined && top.long < 1.15) {
+		const { shape } = top;
+		top = all.find((one) => (isClosed(shape) ? one.circle : one.shape.kind === "arc")) ?? top;
+	}
 	if (!top || top.score > 0.12) return { best: null, also: all.slice(0, 5).map(plain) };
-	const rest = all.filter((one) => one !== top && one.score < 0.2);
+	const other = otherRing(top, points, px);
+	const rest = all.filter((one) => one !== top && one.score < 0.2 && one.name !== other?.name);
 	return {
 		best: { ...plain(top), shape: leaned(top.shape, ways) },
-		also: rest.slice(0, 4).map(plain),
+		also: [...(other ? [other] : []), ...rest].slice(0, 4).map(plain),
 	};
 }

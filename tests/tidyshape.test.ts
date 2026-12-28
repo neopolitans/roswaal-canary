@@ -154,6 +154,155 @@ describe("the shape a hand meant", () => {
 	});
 });
 
+/** An open ring as `flat` as it is seen, `deg` round, by a hand that wanders by so much of its size. */
+function openRing(flat: number, deg: number, wander: number, { between }: Chances): Spot[] {
+	const [from, rot] = [between(0, TURN), between(-0.4, 0.4)];
+	const way = between(-1, 1) > 0 ? 1 : -1;
+	const k = [0, 1, 2].map(() => between(-wander, wander));
+	const ph = [between(0, 6), between(0, 6)];
+	return Array.from({ length: 140 }, (_, i): Spot => {
+		const t = i / 139;
+		const a = from + (way * t * deg * Math.PI) / 180;
+		const r =
+			220 *
+			(1 +
+				k[0] * Math.sin(2 * a + ph[0]) +
+				k[1] * 0.6 * Math.sin(3 * a + ph[1]) +
+				k[2] * (t - 0.5));
+		const [x, y] = [Math.cos(a) * r, Math.sin(a) * r * flat];
+		return [
+			500 + x * Math.cos(rot) - y * Math.sin(rot) + between(-0.6, 0.6),
+			400 + x * Math.sin(rot) + y * Math.cos(rot) + between(-0.6, 0.6),
+		];
+	});
+}
+/** The names of what `many` such are made. */
+const namesOf = (flat: number, deg: number, wander: number, many = 40) => {
+	const by = chances(Math.round(flat * 100) + deg);
+	return Array.from({ length: many }, () => tidyShape(openRing(flat, deg, wander, by)).best?.name);
+};
+const share = (names: readonly (string | undefined)[], ...of: string[]) =>
+	names.filter((name) => name && of.includes(name)).length / names.length;
+
+describe("an open ring", () => {
+	it.each([0.03, 0.06])(
+		"is an arc where it is round, and part of an ellipse where it is seen aslant, by a hand that wanders %f",
+		(wander) => {
+			for (const deg of [200, 270, 310]) expect(share(namesOf(1, deg, wander), "Arc")).toBe(1);
+			for (const flat of [0.7, 0.45, 0.25])
+				for (const deg of [230, 270, 300]) {
+					const names = namesOf(flat, deg, wander);
+					const said = `${flat}, ${deg}: ${[...new Set(names)]}`;
+					expect(share(names, "Open Ellipse", "Ellipse"), said).toBeGreaterThanOrEqual(0.85);
+					expect(share(names, "Open Ellipse"), said).toBeGreaterThanOrEqual(0.6);
+					expect(share(names, "Curve", "Corners"), said).toBeLessThanOrEqual(0.05);
+				}
+			for (const flat of [1, 0.7, 0.45])
+				expect(share(namesOf(flat, 350, wander), "Circle", "Ellipse")).toBe(1);
+		},
+	);
+
+	it("is where it was drawn, as large, and as open", () => {
+		const by = chances(77);
+		for (const flat of [0.7, 0.4])
+			for (const deg of [240, 290])
+				for (let i = 0; i < 10; i++) {
+					const hand = openRing(flat, deg, 0.03, by);
+					const shape = found(hand);
+					if (shape.kind !== "ellipse" || shape.sweep === undefined) continue;
+					const run = traceClean(shape, 4).map(({ p }) => p);
+					expect(far(run[0], hand[0])).toBeLessThan(18);
+					expect(far(run[run.length - 1], hand[hand.length - 1])).toBeLessThan(18);
+					expect(far(shape.c, [500, 400])).toBeLessThan(24);
+					expect(Math.abs(shape.sweep) / (Math.PI / 180)).toBeGreaterThan(deg - 25);
+					expect(Math.abs(shape.sweep) / (Math.PI / 180)).toBeLessThan(deg + 25);
+				}
+	});
+
+	it("is no curve that only bends: an S, a spiral, a wave and a U stay what they are", () => {
+		const free: Record<string, (t: number) => Spot> = {
+			s: (t) => [Math.sin(t * TURN) * 90, t * 320],
+			spiral: (t) => [
+				Math.cos(t * TURN * 1.3) * (50 + 150 * t),
+				Math.sin(t * TURN * 1.3) * (50 + 150 * t),
+			],
+			wave: (t) => [t * 480, Math.sin(t * TURN * 1.7) * 60],
+			u: (t) => {
+				if (t < 0.35) return [0, t * 600];
+				if (t > 0.65) return [160, (1 - t) * 600];
+				const a = ((t - 0.35) / 0.3) * Math.PI;
+				return [80 - 80 * Math.cos(a), 210 + 80 * Math.sin(a)];
+			},
+		};
+		for (const [name, at] of Object.entries(free)) {
+			const by = chances(name.length);
+			for (let i = 0; i < 12; i++) {
+				const size = by.between(0.7, 1.2);
+				const hand = Array.from({ length: 120 }, (_, k): Spot => {
+					const [x, y] = at(k / 119);
+					return [x * size + by.tremble(), y * size + by.tremble()];
+				});
+				const made = tidyShape(hand).best?.name;
+				// Of a wave now and then its corners are seen, as ever.
+				expect(name === "wave" ? ["Curve", "Corners"] : ["Curve"], name).toContain(made);
+			}
+		}
+	});
+
+	it("offers the closed one first, and a closed one whose ends did not meet the open one", () => {
+		const by = chances(5);
+		for (const [flat, deg, is, other] of [
+			[1, 290, "Arc", "Circle"],
+			[0.5, 270, "Open Ellipse", "Ellipse"],
+			[1, 338, "Circle", "Arc"],
+			[0.6, 338, "Ellipse", "Open Ellipse"],
+		] as const) {
+			const { best, also } = tidyShape(openRing(flat, deg, 0.02, by));
+			expect([best?.name, also[0]?.name]).toEqual([is, other]);
+			// Changed for the other it is no other place, and no other size.
+			const [a, b] = [best?.shape, also[0].shape];
+			if (!a || !("c" in a) || !("c" in b)) throw new Error("no rings");
+			expect(far(a.c, b.c)).toBeLessThan(1e-9);
+			expect([isClosed(a), isClosed(b)].sort()).toEqual([false, true]);
+		}
+		const { also } = tidyShape(openRing(1, 372, 0.02, by));
+		expect(also.map((one) => one.name)).not.toContain("Arc");
+		expect(tidyShape(openRing(1, 120, 0.02, by)).also.map((one) => one.name)).not.toContain(
+			"Circle",
+		);
+	});
+
+	const OPEN: CleanShape = {
+		kind: "ellipse",
+		c: [10, 20],
+		rx: 8,
+		ry: 4,
+		rot: 0,
+		from: -2.4,
+		turn: 1,
+		sweep: 4.8,
+	};
+	it("is made even as part of a true circle, as open as it was", () => {
+		expect(perfected(OPEN)).toEqual({ kind: "arc", c: [10, 20], r: 6, from: -2.4, sweep: 4.8 });
+	});
+	it("is sized and turned about its middle, and changed by its ends and its widest places", () => {
+		const [start, end, ...sides] = cleanPoints(OPEN);
+		expect(sides).toHaveLength(3);
+		const large = followed(OPEN, end, [10 + (end[0] - 10) * 2, 20 + (end[1] - 20) * 2]);
+		expect(large).toMatchObject({ c: [10, 20], rx: 16, ry: 8, sweep: 4.8 });
+		// An end goes round to where it is pulled, and the other stays.
+		const to: Spot = [10 + Math.cos(2.9) * 8, 20 + Math.sin(2.9) * 4];
+		const more = pulled(OPEN, 1, to);
+		expect(far(cleanPoints(more)[1], to)).toBeLessThan(1e-9);
+		expect(far(cleanPoints(more)[0], start)).toBeLessThan(1e-9);
+		const less = pulled(OPEN, 0, [10, 16]);
+		expect(far(cleanPoints(less)[0], [10, 16])).toBeLessThan(1e-9);
+		expect(far(cleanPoints(less)[1], end)).toBeLessThan(1e-9);
+		const wide = pulled(OPEN, 2, [22, 20]);
+		expect(wide).toMatchObject({ rx: 12, ry: 4, from: -2.4, sweep: 4.8 });
+	});
+});
+
 describe("a clean shape", () => {
 	it("is traced from where the hand began, the way it went", () => {
 		for (const name of Object.keys(MEANT)) {

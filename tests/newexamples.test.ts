@@ -3,12 +3,13 @@
  * that it is the same place once Roswaal has read it and written it again.
  */
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { DEMO_PROJECTS } from "../src/core/demoProjects.js";
 import { documentDifference } from "../src/core/rbx/compare.js";
-import type { RbxDocument, RbxInstance } from "../src/core/rbx/dom.js";
+import type { CFrameValue, RbxDocument, RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx, walk } from "../src/core/rbx/index.js";
 import { modelBox } from "../src/core/rbx/model.js";
 import { writeBinaryPlace } from "../src/core/rbx/serialize.js";
@@ -124,6 +125,28 @@ describe("Cliffside Haven Sketches", () => {
 		const classes = new Set([...walk(doc.roots)].map((one) => one.className));
 		for (const one of ["Humanoid", "HumanoidDescription", "Accessory", "MeshPart"])
 			expect(classes.has(one), one).toBe(false);
+	});
+
+	// The film shows her so. A later form of her is an example of its own, and never comes in here.
+	it("has Aemoria as she stood there on 28 December, part by part", () => {
+		const parts = [...walk([at(doc, "Haven_City > Aemoria")])].filter((one) =>
+			/Part$/.test(one.className),
+		);
+		const hash = createHash("sha256");
+		for (const { className, name, props } of parts) {
+			const { position, rotation } = props.get("CFrame")?.value as CFrameValue;
+			const size = props.get("size")?.value as number[];
+			const colour = props.get("Color3uint8")?.value as number[];
+			const places = [...position, ...rotation, ...size].map(Math.fround).join(" ");
+			const clear = Math.fround(props.get("Transparency")?.value as number);
+			hash.update(
+				`${className} ${name} ${places} ${colour.join(" ")} ${props.get("Material")?.value} ${clear}\n`,
+			);
+		}
+		expect(parts).toHaveLength(50_471);
+		expect(hash.digest("hex")).toBe(
+			"bf46b65a6b74ddb8b2951425427e3a081b1a2b8f8e45eb0544f46746497acb62",
+		);
 	});
 
 	it("keeps the houses that were set down in the city from the tile library", () => {

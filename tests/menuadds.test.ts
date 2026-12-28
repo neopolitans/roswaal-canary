@@ -101,7 +101,9 @@ describe("the menu's Add section", () => {
 	);
 
 	it("comes after Properties, before Copy as JSON and Delete", () => {
-		expect(menu).toMatch(/const sections = \[\n\t+shared\[0\],\n\t+\{\n\t+label: add\.label,/);
+		expect(menu).toMatch(
+			/const sections = \[\n\t+\.\.\.sketchedSection\(menu as ViewMenu, controller\),\n\t+shared\[0\],\n\t+\{\n\t+label: add\.label,/,
+		);
 		expect(menu).toContain("...shared.slice(1),");
 	});
 

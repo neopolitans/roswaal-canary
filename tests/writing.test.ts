@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 import type { Vec } from "../src/core/flow/recipe.js";
 import { POINT } from "../src/core/sketches/line.js";
+import type { PlaceView } from "../src/core/sketches/planes.js";
 import type { SketchLine } from "../src/core/sketches/sketch.js";
 import { dot, sub, type V3 } from "../src/core/sketches/ways.js";
 import { block, placeView } from "./airhand.js";
@@ -118,7 +119,9 @@ const isOne = (view: typeof SEEN, lines: readonly SketchLine[]) => {
 	return lines.every(
 		(line) =>
 			line.lies?.group === group &&
-			places(line).every((p) => Math.abs(dot(sub(p, o), out)) < 0.02) &&
+			places(line).every(
+				(p) => Math.abs(dot(sub(p, o), out)) < Math.max(0.02, deep(view, p) * 1e-4),
+			) &&
 			Math.abs(dot(out, view.back)) > 0.5,
 	);
 };
@@ -189,5 +192,115 @@ describe("writing", () => {
 		planes.look(WALL, hand.lines);
 		const [x, y] = WALL.page(places(hand.lines[0])[0]);
 		expect(planes.touch(x, y, 17, null)?.line ?? null).toBeNull();
+	});
+
+	describe("as a note", () => {
+		/** Low over the sea: that is what is nearest in the view, by far; she stands in it, with a cliff behind. */
+		const [EYE, HER, CLIFFS] = [
+			[0, 12, 380] as Vec,
+			block([0, 60, 0], [70, 130, 40]),
+			block([0, 100, -500], [3000, 400, 40]),
+		];
+		const sea = (view: PlaceView, land: "land" | "water" = "water"): PlaceView => ({
+			...view,
+			dist: 48,
+			seen: (x, y) => {
+				const spot = view.seen(x, y);
+				return spot && spot.n[1] > 0.9 ? { ...spot, is: land } : spot;
+			},
+		});
+		const note = (view: PlaceView, at: readonly [number, number] = [20, -120], by = 0.3) => {
+			const hand = new PageHand(view);
+			for (const one of words(5000, at, by)) hand.draw(one, { note: true });
+			expect(isOne(view, hand.lines)).toBe(true);
+			return { hand, deep: depths(view, hand.lines)[0] };
+		};
+		const statue = sea(placeView(EYE, [0, 60, 0], [HER]));
+
+		it("hangs just before what it is written over, however near something else in the view is", () => {
+			const { hand, deep: far } = note(statue);
+			const face = deep(statue, [0, 60, 20]);
+			expect(far).toBeGreaterThan(face * 0.95);
+			expect(far).toBeLessThan(face);
+			// It looks the same as it was written.
+			for (const [i, at] of words(5000, [20, -120], 0.3).entries())
+				expect(strays(statue, hand.lines[i], at)).toBeLessThan(6);
+		});
+		it("is hers where she is seen through, and not the cliff's behind her", () => {
+			const through = sea({
+				...placeView(EYE, [0, 60, 0], [CLIFFS]),
+				glass: () => 360,
+			});
+			expect(note(through).deep).toBeCloseTo(360 * 0.985, 0);
+		});
+		it("is not taken off by a post that a little of it goes over", () => {
+			const post = block([0, 12, 340], [0.3, 60, 0.3]);
+			const view = sea(placeView(EYE, [0, 60, 0], [HER, post]));
+			expect(note(view).deep).toBeGreaterThan(300);
+		});
+		it("goes by the part it stands close beside, and not by land far behind that", () => {
+			const land = (spots: PlaceView): PlaceView => ({
+				...spots,
+				dist: 48,
+				seen: (x, y) => {
+					const spot = spots.seen(x, y);
+					return spot && (deep(spots, spot.p) > 600 || spot.n[1] > 0.9)
+						? { ...spot, is: "land" }
+						: spot;
+				},
+			});
+			const view = land(placeView(EYE, [0, 60, 0], [HER, CLIFFS]));
+			const [edge] = view.page([35, 60, 20]);
+			// The first of the words begins left of the middle of them.
+			const from = words(5000, [0, -120], 0.3)[0][0][0];
+			const beside = note(view, [edge + 50 - from, -120], 0.3).deep;
+			expect(beside).toBeGreaterThan(300);
+			expect(beside).toBeLessThan(400);
+			const away = note(view, [edge + 260 - from, -120], 0.3).deep;
+			expect(away).toBeGreaterThan(600);
+		});
+		it("is where it always was over nothing, or what is further off than all one would write of", () => {
+			const sky = sea(placeView([0, 60, 20], [0, 70, -20]));
+			expect(note(sky, [0, -250]).deep).toBeCloseTo(48, 0);
+			const dome = sea(
+				placeView([0, 60, 20], [0, 70, -20], [block([0, 0, -5000], [9e4, 9e4, 10])]),
+			);
+			expect(note(dome, [0, -250]).deep).toBeCloseTo(48, 0);
+		});
+	});
+
+	it("gone back to goes on, long after and far off on the page, and what was written is not touched", () => {
+		const seen = (eye: Vec, at: Vec) => placeView(eye, at, [block([0, 10, -1], [60, 20, 2])]);
+		const from = () => seen([6, 7, 22], [0, 7, 0]);
+		const hand = new PageHand(from());
+		for (const at of words(5000, [0, -120], 0.5).slice(0, 4)) hand.draw(at, { note: true });
+		const own = [...hand.lines];
+		hand.from(seen([-20, 9, 15], [0, 9, 0]));
+		for (const at of words(60_000, [0, -120], 0.5).slice(0, 3)) hand.draw(at, { note: true });
+		const other = hand.lines.slice(own.length);
+		expect(other[0].lies?.group).not.toBe(own[0].lies?.group);
+		const again = from();
+		hand.from(again).planes.look(again, hand.lines);
+		hand.planes.resume(own);
+		const [first, , next] = words(900_000, [-380, 260], 0.5);
+		for (const at of [first, next]) hand.draw(at, { note: true });
+		const more = hand.lines.slice(own.length + other.length);
+		expect(hand.lines.slice(0, own.length)).toEqual(own);
+		hand.lines.slice(0, own.length).forEach((line, i) => expect(line).toBe(own[i]));
+		expect(more).toHaveLength(2);
+		expect(isOne(again, [...own, ...more])).toBe(true);
+		// A new one, asked for, is that.
+		hand.planes.resume(own);
+		hand.planes.newNote();
+		const { line } = hand.draw(words(990_000, [300, 100], 0.5)[0], { note: true });
+		expect(line.lies?.group).not.toBe(own[0].lies?.group);
+	});
+	it("has a number that none has, those hidden or laid over things too", () => {
+		const hand = new PageHand(SKY);
+		hand.planes.look(SKY, []);
+		const { planes } = hand;
+		const look = planes.look.bind(planes);
+		planes.look = (view, lines, last) => look(view, lines, last, 41);
+		expect(hand.draw(words(5000)[0], { note: true }).line.lies?.group).toBe(42);
 	});
 });

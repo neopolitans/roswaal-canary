@@ -18,8 +18,20 @@
 import type { IconName } from "../../../../app/icons.jsx";
 import type { InsertAim } from "../../../../app/insertObject.js";
 
-/** The menu open over the view: for what is picked, or for adding to Workspace. */
-export type ViewMenu = PickedMenu | SpaceMenu;
+/** The menu open over the view: for what is picked, for adding to Workspace, or for what is sketched there. */
+export type ViewMenu = (PickedMenu | SpaceMenu | SketchedMenu) & {
+	/** What is sketched where it was opened. */
+	sketched?: { id: string; name: string };
+};
+
+/** The menu for a note or a drawing alone, while one sketches. */
+export interface SketchedMenu {
+	kind: "sketched";
+	x: number;
+	y: number;
+	label: string;
+	touch: boolean;
+}
 
 /** The menu for adding to Workspace, opened on empty space, Terrain or the sky. */
 export interface SpaceMenu {

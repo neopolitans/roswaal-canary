@@ -24,7 +24,13 @@ import {
 	type Sketch,
 	type SketchLine,
 } from "../src/core/sketches/sketch.js";
-import { linesIn, readSketch, sketchMark, writeSketch } from "../src/core/sketches/sketchFile.js";
+import {
+	asUsed,
+	linesIn,
+	readSketch,
+	sketchMark,
+	writeSketch,
+} from "../src/core/sketches/sketchFile.js";
 import { randomOf } from "./manylines.js";
 
 /** Files as they were written once: they are read for good, whatever is written now. */
@@ -466,5 +472,65 @@ describe("a line's points", () => {
 		expect(press[0]).toBeLessThan(0.2);
 		expect(press[press.length - 1]).toBeLessThan(0.2);
 		expect(press[press.length >> 1]).toBeCloseTo(0.5);
+	});
+});
+
+describe("the camera a line was drawn from", () => {
+	const view = {
+		eye: [12.34567, -3.00004, 9] as Vec,
+		yaw: -170.123456,
+		pitch: 12.5,
+		dist: 61.23456,
+		fov: 70,
+	};
+	const own = { eye: [12.3457, -3, 9], yaw: -170.12346, pitch: 12.5, dist: 61.2346, fov: 70 };
+	const lies = { out: [0, 0, 1] as Vec, eye: [12.346, -3, 9] as Vec, group: 3 };
+	const drawn = (z: number) => keptLine({ ...wave(9, z), lies, view });
+
+	it("is kept to a ten thousandth, once for all that were drawn from there, and changes nothing else of them", () => {
+		const text = writeSketch(sketch(drawn(1), drawn(2)));
+		expect(text.match(/"view"/g)).toHaveLength(1);
+		const [a, b] = linesIn(read(text));
+		expect([a.view, b.view]).toEqual([own, own]);
+		expect(writeSketch(read(text))).toBe(text);
+		// What reads it without knowing of a view has the line that there would be without one.
+		const without = writeSketch(
+			sketch(keptLine({ ...wave(9, 1), lies }), keptLine({ ...wave(9, 2), lies })),
+		);
+		expect(text.replace(/,"view":\[[^\]]*\]/, "")).toBe(without);
+	});
+	it("stays with a line that is cut in two, used, or by itself in the file", () => {
+		const line = drawn(1);
+		expect(linesIn(read(writeSketch(sketch(asUsed(line, true)))))[0].view).toEqual(own);
+		const alone = JSON.stringify({
+			...{
+				kind: "pencil",
+				colour: "#23282f",
+				wide: 0.1,
+				strong: 1,
+				at: [0, 0, 0],
+				step: 0.123,
+				of: "xyp",
+			},
+			...{ points: [0, 0, 50, 3, 4, 0], view: [1, 2, 3, 40, 5, 6, 70] },
+		});
+		const text = `{"format":"roswaal-sketches","version":2,"pages":[{"name":"","layers":[{"name":"","lines":[${alone}]}]}]}`;
+		const [one] = linesIn(read(text));
+		expect(one.view).toEqual({ eye: [1, 2, 3], yaw: 40, pitch: 5, dist: 6, fov: 70 });
+		expect(linesIn(read(writeSketch(read(text))))[0].view).toEqual(one.view);
+	});
+	it("is left out where it is not one, and the line is there all the same", () => {
+		const text = writeSketch(sketch(drawn(1)));
+		for (const bad of [
+			"[1,2,3]",
+			'"far"',
+			"[1,2,3,4,95,6,70]",
+			"[1,2,3,4,5,0,70]",
+			"[1,2,null,4,5,6,70]",
+		]) {
+			const [line] = linesIn(read(text.replace(/"view":\[[^\]]*\]/, `"view":${bad}`)));
+			expect(line.view).toBeUndefined();
+			expect(line.points).toEqual(linesIn(read(text))[0].points);
+		}
 	});
 });

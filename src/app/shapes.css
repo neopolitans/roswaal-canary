@@ -1030,6 +1030,67 @@
 	border: 0;
 }
 
+/* What is on a layer: a small picture of each, its name, and that it goes there. */
+.sketch-things {
+	display: flex;
+	flex-direction: column;
+	margin: 0 0 4px;
+	padding: 0 0 0 14px;
+	list-style: none;
+}
+
+.sketch-thing {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-height: var(--menu-row);
+	padding: 0 8px;
+	border: 0;
+	border-radius: var(--radius-xs);
+	background: none;
+	color: var(--fg-muted);
+	font: inherit;
+	font-size: 12px;
+	text-align: left;
+}
+
+.sketch-thing > span {
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.sketch-thing > svg:first-child {
+	flex: none;
+	fill: none;
+	stroke: var(--fg);
+	stroke-width: 1.1;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.sketch-thing > svg:last-child {
+	flex: none;
+	opacity: 0.35;
+}
+
+.sketch-thing:is(:hover, :focus-visible) {
+	background: var(--bg-hover);
+	color: var(--fg);
+}
+
+.sketch-thing:is(:hover, :focus-visible) > svg:last-child {
+	opacity: 0.8;
+}
+
+@media (pointer: coarse) {
+	.sketch-thing > svg:last-child {
+		opacity: 0.6;
+	}
+}
+
 /* A mode in the place editor's own chrome (NextBar.tsx, SculptBar.tsx): what
    the bar and its row have of it, and the panel at the right. */
 .vp-tile,

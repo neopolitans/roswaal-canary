@@ -36,7 +36,7 @@ export function rayHit(
 	scene: PlaceScene,
 	o: number[],
 	d: number[],
-	skip?: (id: number) => boolean,
+	skip?: (id: number, colour: number) => boolean,
 ): RayHit | null {
 	let best = Infinity;
 	let found = null as { id: number; at: number; data: Float32Array; local: number[] } | null;
@@ -64,7 +64,7 @@ export function rayHit(
 				reach = reach * 0.5005 + 0.001;
 				const along = ox * d[0] + oy * d[1] + oz * d[2];
 				if (ox * ox + oy * oy + oz * oz - (along * along) / dd > reach * reach) return best;
-				if (skip?.(words[at + 13])) return best;
+				if (skip?.(words[at + 13], words[at + 12])) return best;
 				// Into the part's unit space: each column's share, over its length squared.
 				const lo = [0, 0, 0];
 				const ld = [0, 0, 0];
@@ -165,6 +165,17 @@ export function rayHit(
 	}
 	const len = Math.hypot(n[0], n[1], n[2]) || 1;
 	return { id: found.id, t: best, normal: n.map((v) => v / len) };
+}
+
+/** Less of a part than this, of 255, is hardly seen: a zone, or a beam of light. */
+const HARDLY = 32;
+const NO_ROWS = Object.fromEntries(
+	SCENE_KINDS.map((kind) => [kind, { data: new Float32Array(0), count: 0 }]),
+) as PlaceScene["kinds"];
+/** How far along `d` the nearest part is that is seen, and seen through; null for none. */
+export function glassAlong(scene: PlaceScene, o: number[], d: number[]): number | null {
+	const only = { ...scene, kinds: NO_ROWS };
+	return rayHit(only, o, d, (_, colour) => colour >>> 24 < HARDLY)?.t ?? null;
 }
 
 /**

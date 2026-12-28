@@ -29,7 +29,10 @@
  * the flat they lie on, `eye`, where they were drawn from, and `group`, a
  * whole number that lines drawn as one thing share. Ones that are writing have
  * `note`, true: they are shown whole, whatever of the place stands before them.
- * Ones that something was made along since have `used`, true.
+ * Ones that something was made along since have `used`, true. The camera they
+ * were drawn from is `view`, seven numbers: where it was, its turn and tilt in
+ * degrees, how far off what it turned about was, and what it saw from top to
+ * bottom, in degrees. A Roswaal that does not know it reads the rest.
  *
  * **Every version is read for good.** Opening a file writes nothing: it is
  * written again, as the newest version, once what is in it has changed. One
@@ -55,6 +58,7 @@ import type { Vec } from "../flow/recipe.js";
 import { POINT } from "./line.js";
 import { PACK, packLine, packOf, unpackLine } from "./linePack.js";
 import {
+	type DrawnFrom,
 	FIRST_STEP,
 	LINE_KINDS,
 	type LineKind,
@@ -97,7 +101,8 @@ function textOf(line: SketchLine): LineText {
 	return known;
 }
 type Shared = Omit<SketchLine, "wide" | "points">;
-const headOf = ({ kind, colour, strong, lies, note, used }: Shared): string =>
+const viewText = ({ eye, yaw, pitch, dist, fov }: DrawnFrom) => [...eye, yaw, pitch, dist, fov];
+const headOf = ({ kind, colour, strong, lies, note, used, view }: Shared): string =>
 	JSON.stringify({
 		kind,
 		colour,
@@ -105,11 +110,12 @@ const headOf = ({ kind, colour, strong, lies, note, used }: Shared): string =>
 		...(note ? { note } : {}),
 		...(used ? { used } : {}),
 		...(lies ? { out: lies.out, eye: lies.eye, group: lies.group } : {}),
+		...(view ? { view: viewText(view) } : {}),
 	});
 
 /** One line by itself, its numbers as they are. */
 function loneText(line: SketchLine): string {
-	const { kind, colour, wide, strong, points, lies, note, used } = line;
+	const { kind, colour, wide, strong, points, lies, note, used, view } = line;
 	const step = stepOf(wide);
 	const first = [0, 1, 2].map((k) => Math.round(points[k] * FIRST_STEP) / FIRST_STEP);
 	const some = (k: number) => points.some((v, i) => i % POINT === k && v !== 0);
@@ -132,6 +138,7 @@ function loneText(line: SketchLine): string {
 		...(lies ? { out: lies.out, eye: lies.eye, group: lies.group } : {}),
 		...(note ? { note } : {}),
 		...(used ? { used } : {}),
+		...(view ? { view: viewText(view) } : {}),
 		at: first.map((v) => v || 0),
 		step,
 		of: has.map((k) => LETTERS[k]).join(""),
@@ -266,6 +273,15 @@ const nameOf = (v: unknown): string => (typeof v === "string" ? v.slice(0, 100) 
 /** The furthest off a place may be, studs. */
 const FAR = 1e7;
 
+/** The camera a line was drawn from; none where that is not one: the line is no worse for it. */
+function readView(from: unknown): Pick<SketchLine, "view"> {
+	if (!Array.isArray(from) || from.length !== 7) return {};
+	if (!from.every((v) => typeof v === "number" && Math.abs(v) <= FAR)) return {};
+	const [x, y, z, yaw, pitch, dist, fov] = from as number[];
+	const isOne = dist > 0 && Math.abs(pitch) <= 90 && fov > 0 && fov < 180;
+	return isOne ? { view: { eye: [x, y, z], yaw, pitch, dist, fov } } : {};
+}
+
 /** What a line has beside its width and its points: of one by itself, or of several alike. */
 function readHead(from: Loose): Shared {
 	const { kind, colour } = from;
@@ -289,6 +305,7 @@ function readHead(from: Loose): Shared {
 		kind: kind as LineKind,
 		colour,
 		strong: numberOf(from.strong ?? 1, 0, 1, "a line's `strong`"),
+		...readView(from.view),
 	};
 }
 

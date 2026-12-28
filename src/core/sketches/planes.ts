@@ -58,6 +58,8 @@ export interface PlaceView {
 	seen(x: number, y: number): { p: Vec; n: Vec; is?: Land } | null;
 	/** What the gap is in that one sees through there, as if it went on over that; null for none. */
 	before?(x: number, y: number): { p: Vec; n: Vec } | null;
+	/** How far into the view a part one sees through is there, whatever is behind it; null for none. */
+	glass?(x: number, y: number): number | null;
 	/** What is built, to begin and end on. */
 	built(): Built | null;
 }
@@ -114,6 +116,8 @@ export interface PagePoint {
 	y: number;
 	/** What is seen there, once it was asked. */
 	hit?: Hit | null;
+	/** How far into the view what a note there is of is, once it was asked; Infinity for nothing. */
+	deep?: number;
 	/** And what stands before that, where it is seen through a gap. */
 	front?: Touch | null;
 }
@@ -145,6 +149,8 @@ export interface AirLine {
 	at?: number;
 	/** It is put down as a note: writing, whatever it looks like. */
 	note?: boolean;
+	/** How far into the view a thing is that stands beside where it began; Infinity for none. */
+	beside?: number;
 }
 
 /** Strokes that are one piece of writing. */
@@ -166,6 +172,8 @@ interface Writing {
 	hidden: boolean;
 	/** It was asked for as a note; else it was told by how it looks. */
 	note: boolean;
+	/** Gone back to: the next stroke goes on with it, whenever that is and wherever on the page. */
+	again?: boolean;
 	/** The flat in hand before it. */
 	before: Plane | null;
 }
@@ -298,6 +306,13 @@ const BEHIND = 2.3;
  * a share of how far the line goes.
  */
 const LAND = { far: 1500, most: 0.96, leap: 14, flat: 0.5, share: 0.03 };
+/**
+ * A note hangs so much of the way to what it is written over. That is where
+ * most of it is, so near each other as this share of how far off it is. Land and water go on
+ * behind most things: where a part stands within so many pixels of where the
+ * note began, and they are so many times as far off, the note is that part's.
+ */
+const OVER = { before: 0.985, share: 0.6, rounds: [30, 60, 90, 120], ways: 16, times: 1.3 };
 /** What a hand goes along runs on by so many pixels at least, and so much of how far the hand went; so much of the way there is on it, within so many studs, and so much of its length; it is asked so many pixels apart, and may be so many off a straight line on the page. */
 const RUN = { least: 44, of: 0.3, share: 0.72, studs: 0.6, off: 0.05, apart: 6, aside: 4 };
 /** A line along a railing goes over so many of its bars and gaps, so far on the page, in pixels; and so much of that is so near one upright flat, studs and a share of how far off it is, with the rest behind. That is looked for through so many of its places furthest to either side. */
@@ -374,8 +389,14 @@ export class Planes {
 	>();
 
 	/** What it is asked of from here on: the camera, and the lines that lie in the place. */
-	look(view: PlaceView, lines: readonly SketchLine[], last = lines[lines.length - 1]): void {
+	look(
+		view: PlaceView,
+		lines: readonly SketchLine[],
+		last = lines[lines.length - 1],
+		most = 0,
+	): void {
 		this.last = last;
+		this.most = most;
 		const { writing } = this;
 		if (writing?.waits && last) {
 			writing.waits = false;
@@ -389,6 +410,43 @@ export class Planes {
 		const { plane } = this;
 		if (plane && !plane.chosen && !lines.some(({ lies }) => lies?.group === plane.group))
 			this.plane = null;
+	}
+	/** The highest number that any lines of the page share: of those not drawn on, too. */
+	private most = 0;
+	/** A number for lines that belong with none there are. */
+	private get newGroup(): number {
+		return this.lines.reduce((m, { lies }) => Math.max(m, lies?.group ?? 0), this.most) + 1;
+	}
+	/**
+	 * What `lines` are is gone on with, from the camera it was drawn from: the
+	 * next line is on the flat of the last of them and has their number, and
+	 * what is written goes on with that note. Not for lines on no flat.
+	 */
+	resume(lines: readonly SketchLine[]): void {
+		const last = lines[lines.length - 1];
+		if (!last?.lies) return;
+		const { out, group } = last.lies;
+		const { view } = this;
+		const [x, y, z] = last.points;
+		this.writing = this.beside = this.left = null;
+		const plane = this.at([x, y, z], out, { group, held: true, from: view });
+		if (!last.note) {
+			this.plane = plane;
+			return;
+		}
+		const box = NOWHERE();
+		let tall = 0;
+		for (const line of lines) {
+			const own = this.shown(line).box;
+			joined(box, own);
+			tall = Math.max(tall, own[3] - own[1]);
+		}
+		this.writing = {
+			...{ plane, view, box, tall, group, lines: [], waits: false, hidden: true, note: true },
+			...{ until: Number.NEGATIVE_INFINITY, many: lines.length, round: lines.length },
+			before: this.plane,
+			again: true,
+		};
 	}
 	/** A line begins. `reach`: how many pixels round the hand it touches a thing; `at`: when. */
 	begin(reach: number, at?: number, note = false): AirLine {
@@ -1130,6 +1188,7 @@ export class Planes {
 		const { writing, view } = this;
 		if (!writing || at === undefined || writing.view !== view) return null;
 		if (writing.note !== !!note) return null;
+		if (writing.again) return writing;
 		const [gap, late] = [gapOf(box, writing.box), at - writing.until];
 		const near = (times: number) => gap < Math.max(GOES_ON.px, writing.tall * times);
 		const goes =
@@ -1158,7 +1217,7 @@ export class Planes {
 		const { plane } = this;
 		return { ...laid, plane: plane?.chosen ? plane : this.pageAt(line, box), same: false };
 	}
-	/** The flat for something to be read: it faces the eye, as far off as what it is beside, before what is behind it, or as what is looked at. */
+	/** The flat for something to be read: it faces the eye, as far off as what it is beside, before what a note is written over, before what is behind any other, or as what is looked at. */
 	private pageAt(line: AirLine, box: Box): Plane {
 		const { view } = this;
 		const by = this.by(line, box);
@@ -1168,12 +1227,60 @@ export class Planes {
 		}
 		const { raw } = line;
 		const step = Math.max(1, raw.length >> 4);
-		let near = view.dist;
-		for (let i = 0; i < raw.length; i += step) {
-			const h = this.hit(raw[i]);
-			if (h) near = Math.min(near, -dot(sub(h.p, view.eye), view.back) * 0.985);
+		const some = raw.filter((_, i) => i % step === 0);
+		let near = line.note ? this.overAt(line, some) : null;
+		if (near === null) {
+			near = view.dist;
+			for (const q of some) {
+				const h = this.hit(q);
+				if (h) near = Math.min(near, this.into(h.p) * OVER.before);
+			}
 		}
 		return this.at(add(view.eye, view.back, -near), view.back);
+	}
+	/** How far into the view a place is. */
+	private into(p: V3): number {
+		return -dot(sub(p, this.view.eye), this.view.back);
+	}
+	/** How far into the view a note through `some` hangs, by what it is written over; null where that is nothing, or further off than all one would write of. */
+	private overAt(line: AirLine, some: readonly PagePoint[]): number | null {
+		const { view } = this;
+		let land = 0;
+		const all: number[] = [];
+		for (const q of some) {
+			const h = this.hit(q);
+			q.deep ??= Math.min(h ? this.into(h.p) : Infinity, view.glass?.(q.x, q.y) ?? Infinity);
+			if (q.deep > LAND.far) continue;
+			all.push(q.deep);
+			if (h?.is && q.deep === this.into(h.p)) land++;
+		}
+		if (all.length === 0) return null;
+		// Most of it may be over one thing, and the rest over what is seen past that: a post, or a gap.
+		all.sort((a, b) => a - b);
+		let [near, most] = [all[0], 0];
+		for (let i = 0, end = 0; i < all.length; i++) {
+			while (end < all.length && all[i] >= all[end] * OVER.share) end++;
+			if (end - i > most) [near, most] = [all[i], end - i];
+		}
+		if (land * 2 > all.length) {
+			line.beside ??= this.partBy(line.raw[0]);
+			if (near > line.beside * OVER.times) near = line.beside;
+		}
+		return near * OVER.before;
+	}
+	/** How far into the view the nearest part is that is seen round a point of the page; Infinity for none. */
+	private partBy({ x, y }: PagePoint): number {
+		const { view } = this;
+		let near = Infinity;
+		for (const round of OVER.rounds)
+			for (let k = 0; k < OVER.ways; k++) {
+				const turn = (k / OVER.ways) * Math.PI * 2;
+				const [u, v] = [x + Math.cos(turn) * round, y + Math.sin(turn) * round];
+				const spot = view.seen(u, v);
+				if (spot && !spot.is) near = Math.min(near, this.into(spot.p));
+				near = Math.min(near, view.glass?.(u, v) ?? Infinity);
+			}
+		return near;
 	}
 	/** The thing drawn just now that `line`, whose box is `box`, belongs with; null where it is by itself, or nearer to what is on the plane in hand. */
 	private by({ at }: AirLine, box: Box): Beside | null {
@@ -1327,7 +1434,8 @@ export class Planes {
 				return h && add(h.p, h.n, 0.02);
 			}
 			const p = this.under(plane, q.x + a[0] * s + b[0] * t, q.y + a[1] * s + b[1] * t);
-			return p && (plane.is === "water" || apart(p, this.view.eye) < most) ? p : null;
+			const anywhere = plane.is === "water" || laid.writes;
+			return p && (anywhere || apart(p, this.view.eye) < most) ? p : null;
 		};
 		const there = raw.map(place);
 		if (there.filter((p) => p).length > n * MOST_OF) return there;
@@ -1454,6 +1562,7 @@ export class Planes {
 		const round = way.bends ? 1 : 0;
 		const was = laid.writes && this.goesOn(line, box);
 		if (was) {
+			was.again = false;
 			joined(was.box, box);
 			was.tall = Math.max(was.tall, box[3] - box[1]);
 			was.many++;
@@ -1503,8 +1612,7 @@ export class Planes {
 		const { laid, chosen, raw } = line;
 		if (!laid) return null;
 		if (until !== undefined && raw.length > 0) {
-			const most = this.lines.reduce((m, { lies }) => Math.max(m, lies?.group ?? 0), 0);
-			const own = this.keepWriting(line, until, laid.plane.group || most + 1);
+			const own = this.keepWriting(line, until, laid.plane.group || this.newGroup);
 			if (own && laid.writes) {
 				// What was in hand before it is again.
 				if (!this.plane?.chosen) this.plane = own.before;
@@ -1550,8 +1658,7 @@ export class Planes {
 		const went = !!own && own.from === this.view && same && !joins && !end && !chosen;
 		this.left = went && Math.abs(dot(own.n, plane.n)) < 0.999 ? own : null;
 		if (plane.skin) return null;
-		const most = this.lines.reduce((m, { lies }) => Math.max(m, lies?.group ?? 0), 0);
-		const group = plane.group || most + 1;
+		const group = plane.group || this.newGroup;
 		const was = this.plane;
 		// One that joins two others is on no flat to go on with; nor is a shape on one of its own
 		// where there are lines already, or on one that leans as the camera does.

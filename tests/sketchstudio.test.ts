@@ -19,6 +19,7 @@ import { isSketchFolder } from "../src/core/rbx/sketchFolder.js";
 import { withSketchFolder } from "../src/core/rbx/sketchPlace.js";
 import { alongCubic, curvesThrough, onCubic, piecesOf } from "../src/core/sketches/curves.js";
 import { sketchFromStudio } from "../src/core/sketches/fromStudio.js";
+import { withLines } from "../src/core/sketches/layers.js";
 import { lineCount } from "../src/core/sketches/sketch.js";
 import { readSketch, writeSketch } from "../src/core/sketches/sketchFile.js";
 import { countsInStudio, sketchInStudio } from "../src/core/sketches/toStudio.js";
@@ -272,6 +273,35 @@ describe("read again from the place", () => {
 		expect(still.points).toEqual(note.points);
 		const read = readSketch(moved("Paper", by).text);
 		expect("sketch" in read && read.sketch.pages[1].paper!.at[0]).toBeCloseTo(10, 3);
+	});
+	it("takes the camera it was drawn from along, turned as it was, and has none where that would lean", () => {
+		const view = { eye: [0, 5, 20] as Vec, yaw: 30, pitch: 10, dist: 20, fov: 70 };
+		const own = sketchInStudio(
+			withLines(some(), (lines) => lines.map((line) => ({ ...line, view }))),
+			{ notes: true },
+		)!;
+		const placed = withSketchFolder(blankPlaceBytes(), own);
+		const turned = (rotation: number[]) => {
+			const doc = readRbx(placed);
+			const inst = doc.instances.find(({ name }) => name === "Note 1")!;
+			const was = inst.props.get("CFrame")!.value as CFrameValue;
+			const by = (row: number, col: number) =>
+				[0, 1, 2].reduce((n, k) => n + rotation[row * 3 + k] * was.rotation[k * 3 + col], 0);
+			const value = {
+				position: [0, 1, 2].map((r) =>
+					[0, 1, 2].reduce((n, k) => n + rotation[r * 3 + k] * was.position[k], 0),
+				),
+				rotation: [0, 1, 2].flatMap((r) => [0, 1, 2].map((col) => by(r, col))),
+			} as CFrameValue;
+			const bytes = writeProperties(placed, doc, [{ inst, stored: "CFrame", value }]);
+			return linesOf(sketchFromStudio(readRbx(bytes))!.text)[0][0];
+		};
+		const [first, , note] = turned([0, 0, 1, 0, 1, 0, -1, 0, 0]);
+		expect(first.view).toEqual(view);
+		expect(note.view).toMatchObject({ pitch: 10, dist: 20, fov: 70 });
+		expect(note.view!.yaw).toBeCloseTo(120, 2);
+		note.view!.eye.forEach((v, k) => expect(v).toBeCloseTo([20, 5, 0][k], 2));
+		expect(turned([1, 0, 0, 0, 0, -1, 0, 1, 0])[2].view).toBeUndefined();
 	});
 	it("lacks what was deleted, and what is damaged is counted", () => {
 		const note = inside(folderOf(bytes)[0]).find(({ name }) => name === "Note 1")!;

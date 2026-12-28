@@ -14,7 +14,7 @@ import type { Vec } from "../../../../core/flow/recipe.js";
 import type { CleanShape } from "../../../../core/flow/tidy/shapes.js";
 import { perfected } from "../../../../core/flow/tidy/shapes.js";
 import { Built, type BuiltBlock } from "../../../../core/sketches/built.js";
-import { withLayer, withLinesOf } from "../../../../core/sketches/layers.js";
+import { layerAt, withLayer, withLinesOf } from "../../../../core/sketches/layers.js";
 import { JOINT } from "../../../../core/sketches/line.js";
 import {
 	type PlaceView,
@@ -26,6 +26,7 @@ import {
 import type { OnPage } from "../../../../core/sketches/rubLine.js";
 import {
 	changedPage,
+	type DrawnFrom,
 	isFine,
 	keptLine,
 	type LineKind,
@@ -45,6 +46,7 @@ import {
 	withoutPage,
 	withPage,
 } from "../../../../core/sketches/sketch.js";
+import { begunFrom, framed, thingById } from "../../../../core/sketches/things.js";
 import type { Sheet } from "../shapes/drawing.js";
 import { seenThrough } from "../shapes/feel.js";
 import { type Along, farOf, pushed, sheetAt } from "../shapes/grid.js";
@@ -127,10 +129,24 @@ export interface SketchHost
 	behind?(at?: { x: number; y: number }): number | null;
 	/** What is seen, once it is read back; null where it cannot be. */
 	deep(): Promise<DeepShot | null>;
+	/** How far into the view a part one sees through is there; null for none. */
+	glass?(x: number, y: number): number | null;
 	/** The blocks of the place that are large enough on the page to begin and end a line on. */
 	blocks(): readonly BuiltBlock[];
 	/** The camera goes there in a moment; answers where it was. */
 	fly(to: SketchPose): SketchPose;
+	/** The camera as it is now, for a line to keep. */
+	from?(): DrawnFrom;
+	/** Its eye to that very place, turned that way, in a moment: true once it is there, false where something else has moved it meanwhile. */
+	goTo?(to: Omit<DrawnFrom, "fov">): Promise<boolean>;
+	/** `visit`, out of Isolate first where the thing is not of what is isolated. */
+	visit?(id: string): void;
+	/** It is there now, where it is still on its way. */
+	arrive?(): void;
+	/** The press was the one that shut a menu, and draws nothing. */
+	shuts?(): boolean;
+	/** The menu of what is sketched at a place of the page; false where nothing is. */
+	menu?(x: number, y: number, touch: boolean): boolean;
 	/** The step of the snap, studs; 0 for none. */
 	snap(): number;
 	/** There is water here. */
@@ -183,6 +199,8 @@ export interface SketchState {
 	problem: string | null;
 	bare: boolean;
 	open: SketchOpen;
+	/** It came to where it is by going to a sketch, and nothing was drawn since: it can go back. */
+	goesBack: boolean;
 	/** The last line, made clean: for a moment it can be another. */
 	tidy: { name: string; also: string[] } | null;
 	/** How a line is made clean has not been found yet, and a few have been drawn. */
@@ -219,6 +237,23 @@ const seenBy = (eye: V3, back: V3): string => [...eye, ...back].join();
 const REACH = { pen: 17, finger: 24 };
 /** The middle of the view, whose nearest is what one looks at where that is nearer than the camera's own middle. */
 const LOOKED_AT = 0.4;
+/** The most places kept to go back to. */
+const VISITS = 20;
+interface Visit {
+	from: DrawnFrom;
+	on: DrawnOn;
+	/** What was drawn on, by their ids. */
+	page: number;
+	layer: number;
+	/** It was not in Sketch that one was: who took one here takes one back. */
+	leave: ((to: DrawnFrom) => void) | null;
+}
+const DEG = 180 / Math.PI;
+const fromPose = ({ target, yaw, pitch, dist }: SketchPose): Omit<DrawnFrom, "fov"> => {
+	const c = Math.cos(pitch);
+	const back: V3 = [c * Math.sin(yaw), Math.sin(pitch), c * Math.cos(yaw)];
+	return { eye: add(target, back, dist), yaw: yaw * DEG, pitch: pitch * DEG, dist };
+};
 /** Nothing seen at all: for a line in the air where what is seen cannot be read back. */
 const NOTHING = new DeepShot(
 	{ width: 1, height: 1, depth: new Float32Array(1), studs: () => Number.POSITIVE_INFINITY },
@@ -306,6 +341,7 @@ export class SketchSession {
 			drag: () => undefined,
 			begin: (e) => this.begin(e),
 			draw: (samples) => this.draw(samples),
+			menu: (x, y, touch) => host.menu?.(x, y, touch) ?? false,
 			release: (e, moved) => (this.rub ? this.rubDone(this.rub, moved) : this.release(e)),
 			beside: (on) => this.evened(on),
 			drop: () => this.drop(),
@@ -362,6 +398,7 @@ export class SketchSession {
 			problem: book.problem,
 			bare: this.bare,
 			open: this.open,
+			goesBack: this.visits.length > 0,
 			tidy: this.tidied && namesOf(this.tidied.clean, this.tidied.shape),
 			teach: pen.hold && !this.heldOnce && lineCount(book.sketch) > 2,
 		};
@@ -471,6 +508,8 @@ export class SketchSession {
 
 	private begin(e: HandEvent): boolean {
 		const { book, host } = this;
+		if (host.shuts?.()) return true;
+		host.arrive?.();
 		if (this.open && (!this.roomy || this.open === "colour")) this.setOpen(null);
 		this.tidied = null;
 		if (book.hidden) book.hide(false);
@@ -497,7 +536,7 @@ export class SketchSession {
 		}
 		if (!page.paper) this.readDeep();
 		book.page = page.id;
-		if (inAir) this.lookAir();
+		if (inAir && this.lookAir()) this.takeAgain();
 		if (!this.chosen) {
 			this.firstSeen({ x: e.clientX, y: e.clientY });
 			this.chosen = true;
@@ -513,6 +552,7 @@ export class SketchSession {
 				before: (x, y) => this.beforeAt(x, y),
 				page: (p) => this.pageOf(p),
 				corner: (x, y) => this.onCanvas(x, y),
+				from: host.from?.(),
 			},
 			page.paper,
 			this.pencil,
@@ -628,6 +668,8 @@ export class SketchSession {
 		);
 		[this.lastDrawn] = lines;
 		book.commit();
+		this.visits = [];
+		this.resumes = null;
 		const clean = line.cleaned();
 		if (clean) {
 			this.said = null;
@@ -746,7 +788,14 @@ export class SketchSession {
 	private readonly planes = new Planes();
 	private airView: { from: string; view: PlaceView } | null = null;
 	/** The page's lines as `planes` is given them: the same list for as long as they are the same. */
-	private readonly loose = new WeakMap<SketchPage["layers"], readonly SketchLine[]>();
+	private readonly loose = new WeakMap<
+		SketchPage["layers"],
+		{
+			lines: readonly SketchLine[];
+			/** The highest number that any of the page's lines share, shown or not. */
+			most: number;
+		}
+	>();
 
 	/** The planes asked from the camera as it is now, of the lines as they are now. False where there is no view. */
 	private lookAir(): boolean {
@@ -791,6 +840,7 @@ export class SketchSession {
 				},
 				seen: (x, y) => this.deep?.spot(x - box.left, y - box.top) ?? null,
 				before: (x, y) => this.beforeAt(x, y),
+				glass: (x, y) => host.glass?.(x, y) ?? null,
 				built: () => {
 					built ??= new Built(host.blocks(), view);
 					return built;
@@ -799,17 +849,22 @@ export class SketchSession {
 			this.airView = { from, view };
 		}
 		const page = book.sketch.pages.find(({ paper }) => !paper);
-		let lines = page ? this.loose.get(page.layers) : NONE;
-		if (page && !lines) {
-			lines = page.hidden
+		let loose = page && this.loose.get(page.layers);
+		if (page && !loose) {
+			const lines = page.hidden
 				? NONE
 				: page.layers.flatMap((l) =>
 						// What is laid over things is nothing to begin or end on.
 						l.hidden ? [] : l.lines.filter(({ kind }) => isFine(kind)),
 					);
-			this.loose.set(page.layers, lines);
+			let most = 0;
+			for (const l of page.layers)
+				for (const { lies } of l.lines) most = Math.max(most, lies?.group ?? 0);
+			loose = { lines, most };
+			this.loose.set(page.layers, loose);
 		}
-		this.planes.look(this.airView.view, lines ?? NONE, this.lastAir() ?? undefined);
+		const { lines = NONE, most = 0 } = loose ?? {};
+		this.planes.look(this.airView.view, lines, this.lastAir() ?? undefined, most);
 		return true;
 	}
 
@@ -1183,6 +1238,84 @@ export class SketchSession {
 		this.pickPage(page.id);
 	}
 
+	// -- going to what is there: see core/sketches/things.ts --------------------------------------------------
+
+	/** Where one was before each time one went to a sketch, until something is drawn. */
+	private visits: Visit[] = [];
+	/** What is gone on with, for as long as the camera is where that was drawn from. */
+	private resumes: { lines: readonly SketchLine[]; from: string } | null = null;
+	private takeAgain(): void {
+		const { eye, back } = this.host.look();
+		if (this.resumes?.from === seenBy(eye, back)) this.planes.resume(this.resumes.lines);
+	}
+	private hereNow(): Omit<Visit, "leave"> | null {
+		const from = this.host.from?.();
+		const { on, book } = this;
+		return from ? { from, on, page: book.page, layer: this.drawnLayer()?.id ?? 0 } : null;
+	}
+	/**
+	 * To where a thing was begun, by its id: its layer is the one drawn on, and
+	 * what is drawn next goes on with it. What is in hand stays there, and so
+	 * does what is hidden or locked: that is said. `leave`: what else there is
+	 * to do to be where one was, once one goes back.
+	 */
+	async visit(id: string, leave: Visit["leave"] = null, was = this.hereNow()): Promise<void> {
+		const { host, book } = this;
+		const thing = thingById(book.sketch, id);
+		const shot = host.shot();
+		if (!thing || !host.goTo || !shot) return;
+		this.hands.cancel();
+		book.commit();
+		this.placing = false;
+		this.square = this.tidied = this.resumes = null;
+		const { page, layer, lines, name } = thing;
+		const { back } = host.look();
+		const to =
+			begunFrom(lines) ??
+			(page.paper ? fromPose(squareTo(page.paper, shot, ROOM)) : framed(lines, back, shot.tan));
+		if (was) this.visits = [...this.visits, { ...was, leave }].slice(-VISITS);
+		// Over a small view it would be in the way of what one came to see.
+		if (!this.roomy) this.open = null;
+		this.on = page.paper ? "paper" : !lines[0].lies ? "surface" : lines[0].note ? "note" : "air";
+		book.pickLayer(layer.id);
+		this.changed();
+		if (book.hidden) this.say("The sketches are hidden. Draw to show them");
+		else if (page.hidden) this.say(`${page.name} is hidden.`);
+		else if (layer.hidden) this.say(`${layer.name} is hidden.`);
+		else if (layer.locked) this.say(`${layer.name} is locked.`);
+		else this.say(name, STEP_SAID);
+		if (!(await host.goTo(to)) || this.over) return;
+		if (isAir(this.on)) {
+			this.lastDrawn = lines[lines.length - 1];
+			const { eye, back } = host.look();
+			this.resumes = { lines, from: seenBy(eye, back) };
+			if (this.lookAir()) this.takeAgain();
+		}
+		this.guided = null;
+		this.changed();
+	}
+	/** Go to Sketch View, asked for in Sketch itself. */
+	goToSketch(id: string): void {
+		if (this.host.visit) this.host.visit(id);
+		else void this.visit(id);
+	}
+	/** Back to where one was before the last time, as it was. */
+	goBack(): void {
+		const last = this.visits.at(-1);
+		if (!last) return;
+		this.visits = this.visits.slice(0, -1);
+		this.hands.cancel();
+		this.resumes = null;
+		const { book } = this;
+		this.planes.newNote();
+		this.on = last.on;
+		if (last.layer && layerAt(book.sketch, last.layer)) book.pickLayer(last.layer);
+		book.page = book.sketch.pages.some(({ id }) => id === last.page) ? last.page : 0;
+		this.changed();
+		if (last.leave) last.leave(last.from);
+		else void this.host.goTo?.(last.from);
+	}
+
 	// -- what is set --------------------------------------------------------------------------------------
 
 	private keys = false;
@@ -1350,6 +1483,7 @@ export class SketchSession {
 		this.rub = null;
 		if (!rubs) return this.changed();
 		const took = rub.took || rub.lit.size > 0;
+		if (took) this.visits = [];
 		const now = performance.now();
 		const again =
 			!moved &&

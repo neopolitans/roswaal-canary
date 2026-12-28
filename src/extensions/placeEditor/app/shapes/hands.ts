@@ -85,6 +85,8 @@ export interface HandsHost {
 	fingers(count: number): void;
 	/** A press let go where it was; `more`: with Shift or Ctrl, which adds. */
 	tap(x: number, y: number, more: boolean): void;
+	/** A finger held where it was, or a pen with its button: the menu of what is there. False where there is none. */
+	menu?(x: number, y: number, touch: boolean): boolean;
 	/** A pen or a mouse over the view with nothing pressed, or null once it is not. */
 	hover(at: Hover | null): void;
 	penSeen(): void;
@@ -112,6 +114,8 @@ const PALM_FAR = 22;
 const PEN_LOST = 3000;
 /** A camera moved by a palm for less than this goes back as the pen lands. */
 const PALM_MOVED = 500;
+/** A finger held where it landed for so long asks for a menu, in milliseconds. */
+const HELD = 500;
 /** A line this far and this old is not dropped for a second finger. */
 const UNDER_WAY = { far: 40, ms: 350 };
 /** Fingers down and up again within so long, none moving further than so many pixels, are a tap of them all. */
@@ -449,8 +453,14 @@ export class Hands {
 				host.drop();
 				return true;
 			}
+			const held = me.kind === "touch" && !press.far && this.now() - press.since >= HELD;
+			if (held && press.does === "line" && host.menu?.(e.clientX, e.clientY, true)) {
+				host.drop();
+				return true;
+			}
 			host.release(e, press.far);
-		}
+		} else if (!gone && !press.far && press.held && me.kind === "pen" && !this.space && !this.look)
+			host.menu?.(e.clientX, e.clientY, true);
 		if (!gone && !press.far && press.taps)
 			host.tap(e.clientX, e.clientY, e.shiftKey || e.ctrlKey || e.metaKey);
 		return !me.view;

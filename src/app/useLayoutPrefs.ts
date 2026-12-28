@@ -36,7 +36,7 @@ import {
 } from "./panelsAside.js";
 import { usePreferenceSync } from "./preferenceSync.js";
 import { type Preferences, readPreferences, writePreferences } from "./preferences.js";
-import { applyChrome, applyTheme, CHROME_PREFERENCES, findTheme } from "./theme.js";
+import { applyChrome, CHROME_PREFERENCES, wearTheme } from "./theme.js";
 
 export interface LayoutPrefs {
 	prefs: Preferences;
@@ -222,7 +222,7 @@ export function useLayoutPrefs(): LayoutPrefs {
 		setPrefs((current) => {
 			const next = { ...current, ...patch };
 			if (persist) writePreferences(next);
-			if ("theme" in patch) applyTheme(findTheme(next.theme));
+			if ("theme" in patch) wearTheme(next.theme);
 			if (CHROME_PREFERENCES.some((key) => key in patch)) applyChrome(next);
 			return next;
 		});

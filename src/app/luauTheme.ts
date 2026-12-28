@@ -81,7 +81,7 @@ export const TOOLTIP_STYLE: Record<string, Record<string, string>> = {
 	".cm-tooltip.cm-tooltip-autocomplete > ul": {
 		padding: "4px 0",
 		borderRadius: "inherit",
-		fontFamily: '"Cascadia Mono", Consolas, monospace',
+		fontFamily: 'var(--font-code, "Cascadia Mono", Consolas, monospace)',
 		fontSize: "var(--text-sm)",
 		// Ten rows, then it scrolls.
 		maxHeight: "calc(10 * (1.6em + 6px) + 8px)",
@@ -153,7 +153,7 @@ export function themeCss(scope: string, spec: Record<string, Record<string, stri
 export const editorTheme = EditorView.theme({
 	"&": { fontSize: "12px", height: "100%", backgroundColor: "var(--bg-canvas)" },
 	".cm-content": {
-		fontFamily: '"Cascadia Mono", Consolas, monospace',
+		fontFamily: 'var(--font-code, "Cascadia Mono", Consolas, monospace)',
 		padding: "10px 0",
 		// See the cursor rule below.
 		caretColor: "var(--fg) !important",

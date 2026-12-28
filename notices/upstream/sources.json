@@ -80,6 +80,46 @@
 		"retrieved": "2026-10-20"
 	},
 	{
+		"file": "atkinson-hyperlegible-next.txt",
+		"name": "Atkinson Hyperlegible Next",
+		"holder": "The Atkinson Hyperlegible Next Project Authors",
+		"spdx": "OFL-1.1",
+		"covers": "A font a theme may use: its Latin letters, in every weight.",
+		"source": "google/fonts · ofl/atkinsonhyperlegiblenext/OFL.txt",
+		"url": "https://github.com/google/fonts/blob/main/ofl/atkinsonhyperlegiblenext/OFL.txt",
+		"retrieved": "2026-12-28"
+	},
+	{
+		"file": "source-serif-4.txt",
+		"name": "Source Serif 4",
+		"holder": "The Source Serif 4 Project Authors",
+		"spdx": "OFL-1.1",
+		"covers": "A font a theme may use: its Latin letters, in every weight.",
+		"source": "google/fonts · ofl/sourceserif4/OFL.txt",
+		"url": "https://github.com/google/fonts/blob/main/ofl/sourceserif4/OFL.txt",
+		"retrieved": "2026-12-28"
+	},
+	{
+		"file": "montserrat.txt",
+		"name": "Montserrat",
+		"holder": "The Montserrat.Git Project Authors",
+		"spdx": "OFL-1.1",
+		"covers": "A font a theme may use: its Latin letters, in every weight.",
+		"source": "google/fonts · ofl/montserrat/OFL.txt",
+		"url": "https://github.com/google/fonts/blob/main/ofl/montserrat/OFL.txt",
+		"retrieved": "2026-12-28"
+	},
+	{
+		"file": "jetbrains-mono.txt",
+		"name": "JetBrains Mono",
+		"holder": "The JetBrains Mono Project Authors",
+		"spdx": "OFL-1.1",
+		"covers": "A font a theme may use: its Latin letters, in every weight.",
+		"source": "google/fonts · ofl/jetbrainsmono/OFL.txt",
+		"url": "https://github.com/google/fonts/blob/main/ofl/jetbrainsmono/OFL.txt",
+		"retrieved": "2026-12-28"
+	},
+	{
 		"file": "bakinglab.txt",
 		"name": "BakingLab",
 		"holder": "MJP",

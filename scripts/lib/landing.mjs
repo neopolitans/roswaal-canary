@@ -562,7 +562,7 @@ export function landingPage(
 	const doorTitle = escapeHtml(IS_CANARY ? MARK_BESIDE_LINK.canary : PREVIEW_BESIDE_LINK);
 
 	return `<!doctype html>
-<html lang="en">
+<html lang="en" data-plain>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />

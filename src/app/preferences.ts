@@ -83,14 +83,17 @@ export const FILTER_SUMMARY: Record<MenuFilter, string> = {
 export const PREFERENCES_KEY = "roswaal.preferences";
 const KEY = PREFERENCES_KEY;
 
+/** The choice of Harbour by day and Aemoria by night. Not a theme's name, and stored as it is here. */
+export const BY_DAY_AND_NIGHT = "Harbour and Aemoria";
+
 export interface Preferences {
 	/**
-	 * The colour scheme by name, or `null` to follow the operating system.
+	 * The theme, by what it is kept as (`themeKey`): `BY_DAY_AND_NIGHT` for the
+	 * two somebody new starts with, `own:` and an id for one of one's own, or
+	 * `null` for Classic System, the stylesheet's own light and dark.
 	 *
-	 * By name rather than by index or slug because the name is what the picker
-	 * shows and what a developer would say out loud. A name that no longer
-	 * matches a scheme falls back to following the system rather than failing,
-	 * so deleting a theme from a fork cannot brick the editor.
+	 * One that is there no more falls back to Classic System rather than
+	 * failing, so deleting a theme cannot brick the editor.
 	 */
 	theme: string | null;
 	/**
@@ -584,7 +587,7 @@ export const DOCS_FONTS: { font: DocsFont; label: string; what: string }[] = [
 export const PREVIEW_SCALE = { min: 0.5, max: 3, step: 0.25 } as const;
 
 export const DEFAULTS: Preferences = {
-	theme: null,
+	theme: BY_DAY_AND_NIGHT,
 	autosaveMs: 600,
 	showLastProject: false,
 	openProjectOn: "auto",
@@ -730,6 +733,28 @@ export function layoutOf(
 	return { nextLayout: chosen ? stored.nextLayout : DEFAULTS.nextLayout, layoutChosen: chosen };
 }
 
+/** Written the moment somebody new is met, so that a later visit does not take them for an old one. */
+export const NEWCOMER_KEY = "roswaal.newcomer";
+
+/**
+ * Whether this browser is new to Roswaal: nothing of it is stored here, or was
+ * before this version came. Whoever used it before keeps the colours they had,
+ * and these are what is new. Asked before the page's first paint, and so before
+ * anything else can have stored something.
+ */
+export function isNewcomer(storage: Storage | undefined): boolean {
+	try {
+		if (!storage) return true;
+		if (storage.getItem(NEWCOMER_KEY) !== null) return true;
+		for (let i = 0; i < storage.length; i++)
+			if (storage.key(i)?.startsWith("roswaal.")) return false;
+		storage.setItem(NEWCOMER_KEY, "1");
+	} catch {
+		// Storage that refuses: nothing is known of them.
+	}
+	return true;
+}
+
 /**
  * Reads preferences, filling in anything missing.
  *
@@ -739,6 +764,7 @@ export function layoutOf(
  */
 export function readPreferences(): Preferences {
 	let stored: Partial<Preferences> = {};
+	const newcomer = isNewcomer(typeof localStorage === "undefined" ? undefined : localStorage);
 	try {
 		const raw = localStorage.getItem(KEY);
 		if (raw !== null) {
@@ -753,7 +779,13 @@ export function readPreferences(): Preferences {
 	const before = stored as { invertOrbit?: unknown };
 
 	const prefs: Preferences = {
-		theme: typeof stored.theme === "string" ? stored.theme : DEFAULTS.theme,
+		// `null` is Classic System, picked or never thought about: kept by whoever had it.
+		theme:
+			typeof stored.theme === "string"
+				? stored.theme
+				: newcomer && stored.theme === undefined
+					? DEFAULTS.theme
+					: null,
 		autosaveMs:
 			typeof stored.autosaveMs === "number" &&
 			AUTOSAVE_CHOICES.some((c) => c.ms === stored.autosaveMs)

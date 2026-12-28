@@ -66,6 +66,9 @@
 	--grid-coarse-strong: rgba(0, 0, 0, 0.24);
 	--watermark: rgba(0, 0, 0, 0.26);
 
+	/* Words on the accent: a scheme says or works out its own (`themeTokens`). */
+	--on-accent: #ffffff;
+
 	--node-body: #fbfbfd;
 	--node-border: #b3b9c4;
 	--node-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
@@ -286,7 +289,7 @@ body,
 body {
 	background: var(--bg-app);
 	color: var(--fg);
-	font: 13px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif;
+	font: 13px/1.45 var(--font-ui, "Segoe UI", system-ui, -apple-system, sans-serif);
 	overflow: hidden;
 	-webkit-font-smoothing: antialiased;
 }
@@ -621,7 +624,7 @@ select optgroup {
 .tool-group button.tb.primary,
 .tool-group button.tb.primary:hover:not(:disabled) {
 	background: var(--accent);
-	color: #fff;
+	color: var(--on-accent);
 }
 
 /* In a cluster, a switch is two of the cluster's own buttons: the same height,
@@ -1124,7 +1127,7 @@ select optgroup {
 	border-radius: var(--radius-xs);
 	background: none;
 	color: var(--fg);
-	font: var(--text-sm) "Cascadia Mono", Consolas, monospace;
+	font: var(--text-sm) var(--font-code, "Cascadia Mono", Consolas, monospace);
 	cursor: pointer;
 	white-space: nowrap;
 	break-inside: avoid;
@@ -1277,7 +1280,7 @@ select optgroup {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	color: var(--fg);
-	font: 600 var(--text-sm) "Cascadia Mono", Consolas, monospace;
+	font: 600 var(--text-sm) var(--font-code, "Cascadia Mono", Consolas, monospace);
 }
 
 /* Marks the footer as describing the value already chosen. */
@@ -1586,7 +1589,7 @@ button.tb.icon-only.panel-float {
 	width: 100%;
 	min-width: 0;
 	text-align: left;
-	font: var(--text-sm) "Cascadia Mono", Consolas, monospace;
+	font: var(--text-sm) var(--font-code, "Cascadia Mono", Consolas, monospace);
 	color: var(--fg);
 }
 
@@ -1616,7 +1619,7 @@ button.tb.icon-only.panel-float {
    is one fewer thing to learn. */
 .variable-head .badge.const {
 	font-size: var(--text-xs);
-	font-family: var(--mono, ui-monospace, monospace);
+	font-family: var(--font-code, var(--mono, ui-monospace, monospace));
 	color: var(--warning);
 	border: 1px solid color-mix(in srgb, var(--warning) 55%, transparent);
 	background: color-mix(in srgb, var(--warning) 12%, transparent);
@@ -2011,7 +2014,7 @@ button.tb.on:hover:not(:disabled) {
 button.tb.primary {
 	background: var(--accent);
 	border-color: transparent;
-	color: #fff;
+	color: var(--on-accent);
 }
 
 button.tb.primary:hover:not(:disabled) {
@@ -2315,7 +2318,7 @@ button.tb.primary:hover:not(:disabled) {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	font-family: var(--mono, ui-monospace, monospace);
+	font-family: var(--font-code, var(--mono, ui-monospace, monospace));
 	font-size: var(--text-xs);
 	color: var(--fg-faint);
 }
@@ -2643,6 +2646,11 @@ button.tb.primary:hover:not(:disabled) {
 	user-select: none;
 }
 
+/* Nodes in a font of their own, where the theme gives them one. */
+:root[data-node-font] :is(.node, .comment) {
+	font-family: var(--font-node);
+}
+
 .node.node--selected {
 	border-color: var(--select);
 	box-shadow: 0 0 0 2px color-mix(in srgb, var(--select) 55%, transparent), var(--node-shadow);
@@ -2762,7 +2770,7 @@ button.tb.primary:hover:not(:disabled) {
 .node .head .tab.code-tab {
 	background: var(--bg-input);
 	box-shadow: inset -1px 0 0 color-mix(in srgb, var(--cat) 35%, var(--node-border));
-	font-family: "Cascadia Mono", Consolas, monospace;
+	font-family: var(--font-code, "Cascadia Mono", Consolas, monospace);
 	font-size: var(--text-md);
 	font-weight: 700;
 	white-space: nowrap;
@@ -3218,7 +3226,7 @@ button.tb.primary:hover:not(:disabled) {
 	border-radius: var(--radius-xs);
 	background: color-mix(in srgb, var(--pin) 12%, transparent);
 	color: var(--fg);
-	font-family: var(--mono, ui-monospace, monospace);
+	font-family: var(--font-code, var(--mono, ui-monospace, monospace));
 	font-size: var(--text-xs);
 	line-height: 16px;
 	white-space: nowrap;
@@ -3262,7 +3270,7 @@ button.tb.primary:hover:not(:disabled) {
 	background: none;
 	border: 1px solid transparent;
 	color: var(--fg-faint);
-	font-family: var(--mono, ui-monospace, monospace);
+	font-family: var(--font-code, var(--mono, ui-monospace, monospace));
 	font-size: var(--text-xs);
 	white-space: nowrap;
 	overflow: hidden;
@@ -3462,7 +3470,7 @@ button.tb.primary:hover:not(:disabled) {
 
 .ib-path {
 	width: 100%;
-	font-family: var(--font-mono);
+	font-family: var(--font-code, var(--font-mono));
 }
 
 .ib-crumbs {
@@ -3919,7 +3927,7 @@ button.tb.primary:hover:not(:disabled) {
 }
 
 .doc-chip {
-	font: 600 10.5px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace;
+	font: 600 10.5px/1.6 var(--font-code, ui-monospace, "Cascadia Mono", Consolas, monospace);
 	padding: 0 6px;
 	border-radius: 3px;
 	color: #efe9fb;
@@ -3953,11 +3961,11 @@ button.tb.primary:hover:not(:disabled) {
 }
 
 .doc-row .nm {
-	font: 600 11.5px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+	font: 600 11.5px/1.5 var(--font-code, ui-monospace, "Cascadia Mono", Consolas, monospace);
 }
 
 .doc-row .ty {
-	font: 500 11px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+	font: 500 11px/1.5 var(--font-code, ui-monospace, "Cascadia Mono", Consolas, monospace);
 	color: var(--fg-muted);
 }
 
@@ -4069,12 +4077,12 @@ button.tb.primary:hover:not(:disabled) {
 }
 
 .doc-words .nm {
-	font: 600 11.5px/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
+	font: 600 11.5px/1 var(--font-code, ui-monospace, "Cascadia Mono", Consolas, monospace);
 	color: var(--fg);
 }
 
 .doc-words .ty {
-	font: 500 11px/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
+	font: 500 11px/1 var(--font-code, ui-monospace, "Cascadia Mono", Consolas, monospace);
 	color: var(--fg-muted);
 }
 
@@ -4293,7 +4301,7 @@ button.tb.primary:hover:not(:disabled) {
 }
 
 .long-text-about {
-	font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+	font-family: var(--font-code, ui-monospace, "Cascadia Mono", Consolas, monospace);
 }
 
 .long-text-backdrop.over-keyboard {
@@ -4351,12 +4359,12 @@ button.tb.doc-error-remove:focus-visible {
 .long-text textarea.long-text-code {
 	min-height: 30px;
 	box-sizing: border-box;
-	font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+	font-family: var(--font-code, ui-monospace, "Cascadia Mono", Consolas, monospace);
 	font-size: var(--text-sm);
 }
 
 .long-text-code {
-	font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+	font-family: var(--font-code, ui-monospace, "Cascadia Mono", Consolas, monospace);
 	font-size: var(--text-sm);
 }
 
@@ -5140,7 +5148,7 @@ button.tb.doc-error-remove:focus-visible {
 	border-radius: var(--radius-sm);
 	background: var(--bg-input);
 	color: var(--fg);
-	font-family: var(--mono);
+	font-family: var(--font-code, var(--mono));
 	font-size: var(--text-sm);
 	line-height: 1.5;
 	text-align: left;
@@ -5792,7 +5800,7 @@ button.tb.doc-error-remove:focus-visible {
 	border-radius: 999px;
 	background: var(--bg-input);
 	color: var(--fg-muted);
-	font: var(--text-xs) / 1.5 "Cascadia Mono", Consolas, monospace;
+	font: var(--text-xs) / 1.5 var(--font-code, "Cascadia Mono", Consolas, monospace);
 	white-space: nowrap;
 }
 
@@ -5853,7 +5861,7 @@ button.tb.doc-error-remove:focus-visible {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	color: var(--fg-faint);
-	font: var(--text-xs) / 1.5 "Cascadia Mono", Consolas, monospace;
+	font: var(--text-xs) / 1.5 var(--font-code, "Cascadia Mono", Consolas, monospace);
 }
 
 .status .group-head .open-here {
@@ -6114,7 +6122,7 @@ button.tb.doc-error-remove:focus-visible {
 	padding: 0;
 	background: none;
 	color: var(--fg);
-	font-family: var(--mono, ui-monospace, monospace);
+	font-family: var(--font-code, var(--mono, ui-monospace, monospace));
 	font-size: var(--text-md);
 }
 
@@ -6216,7 +6224,7 @@ button.tb.doc-error-remove:focus-visible {
 
 .start-command code {
 	flex: 1;
-	font-family: var(--mono, ui-monospace, monospace);
+	font-family: var(--font-code, var(--mono, ui-monospace, monospace));
 }
 
 .start-section {
@@ -6336,7 +6344,7 @@ button.start-tile:focus-visible {
 }
 
 .start-tile-path {
-	font-family: var(--mono, ui-monospace, monospace);
+	font-family: var(--font-code, var(--mono, ui-monospace, monospace));
 	font-size: var(--text-sm);
 	color: var(--fg-faint);
 	overflow: hidden;
@@ -6697,7 +6705,7 @@ button.start-tile:disabled {
 	border-radius: var(--radius-xs);
 	background: var(--bg-input);
 	color: var(--fg);
-	font: var(--text-xs) "Cascadia Mono", Consolas, monospace;
+	font: var(--text-xs) var(--font-code, "Cascadia Mono", Consolas, monospace);
 }
 
 .inspector .field {
@@ -6868,7 +6876,7 @@ button.start-tile:disabled {
 	font-size: var(--text-xs);
 	font-weight: 500;
 	opacity: 0.78;
-	font-family: "Cascadia Mono", Consolas, monospace;
+	font-family: var(--font-code, "Cascadia Mono", Consolas, monospace);
 	letter-spacing: -0.01em;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -7019,7 +7027,7 @@ button.start-tile:disabled {
 }
 
 .variable-group-head .group-mark {
-	font-family: "Cascadia Mono", Consolas, monospace;
+	font-family: var(--font-code, "Cascadia Mono", Consolas, monospace);
 	color: var(--code-comment, var(--fg-faint));
 }
 
@@ -7099,7 +7107,7 @@ button.start-tile:disabled {
 	width: 16px;
 	height: 16px;
 	border-radius: var(--radius-xs);
-	font: 700 10px "Cascadia Mono", Consolas, monospace;
+	font: 700 10px var(--font-code, "Cascadia Mono", Consolas, monospace);
 	color: var(--badge);
 	background: color-mix(in srgb, var(--badge) 22%, transparent);
 }
@@ -7244,14 +7252,14 @@ button.start-tile:disabled {
 	margin-left: auto;
 	font-size: var(--text-xs);
 	color: var(--fg-faint);
-	font-family: "Cascadia Mono", Consolas, monospace;
+	font-family: var(--font-code, "Cascadia Mono", Consolas, monospace);
 }
 
 /* What a named-result row is, in the type's quiet colour so the name reads first. */
 .variable-head .badge-result {
 	font-size: var(--text-xs);
 	color: var(--fg-faint);
-	font-family: "Cascadia Mono", Consolas, monospace;
+	font-family: var(--font-code, "Cascadia Mono", Consolas, monospace);
 }
 
 /* How often a row is used, resting at its right. Under the pointer, or after
@@ -7586,7 +7594,7 @@ button.start-tile:disabled {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font: 10.5px/1.6 "Cascadia Mono", Consolas, monospace;
+	font: 10.5px/1.6 var(--font-code, "Cascadia Mono", Consolas, monospace);
 	color: var(--fg-muted);
 	background: var(--bg-input);
 	border: 1px solid var(--border-strong);
@@ -7676,7 +7684,7 @@ button.pathchip:hover {
 }
 
 .node.map-node .literal.picker.map-path {
-	font-family: var(--mono, ui-monospace, monospace);
+	font-family: var(--font-code, var(--mono, ui-monospace, monospace));
 	font-size: var(--text-xs);
 	color: var(--fg);
 }
@@ -7930,7 +7938,7 @@ button.pathchip:hover {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font-family: var(--mono, ui-monospace, monospace);
+	font-family: var(--font-code, var(--mono, ui-monospace, monospace));
 	font-size: var(--text-xs);
 	color: var(--fg-muted);
 }
@@ -8059,7 +8067,7 @@ button.pathchip:hover {
 }
 
 .map-rule-row span {
-	font: 10.5px "Cascadia Mono", Consolas, monospace;
+	font: 10.5px var(--font-code, "Cascadia Mono", Consolas, monospace);
 	color: var(--fg-muted);
 }
 
@@ -8216,7 +8224,7 @@ button.pathchip:hover {
 .map-list-row input {
 	flex: 1;
 	min-width: 0;
-	font: var(--text-sm) "Cascadia Mono", Consolas, monospace;
+	font: var(--text-sm) var(--font-code, "Cascadia Mono", Consolas, monospace);
 }
 
 .map-list-control > .tb.with-icon {
@@ -8230,7 +8238,7 @@ button.pathchip:hover {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font: 11px "Cascadia Mono", Consolas, monospace;
+	font: 11px var(--font-code, "Cascadia Mono", Consolas, monospace);
 }
 
 .map-landing {
@@ -8256,7 +8264,7 @@ button.pathchip:hover {
 	margin: 0;
 	padding: 8px 12px;
 	overflow: auto;
-	font: 11px/1.55 "Cascadia Mono", Consolas, monospace;
+	font: 11px/1.55 var(--font-code, "Cascadia Mono", Consolas, monospace);
 	white-space: pre;
 	background: var(--bg-canvas);
 	border: 0;
@@ -8495,7 +8503,7 @@ button.pathchip:hover {
 	background: var(--bg-input);
 	border: 1px solid var(--border);
 	border-radius: var(--radius-xs);
-	font: 11px/16px "Cascadia Mono", Consolas, monospace;
+	font: 11px/16px var(--font-code, "Cascadia Mono", Consolas, monospace);
 	white-space: pre;
 	color: var(--fg);
 	cursor: pointer;
@@ -8584,7 +8592,7 @@ button.pathchip:hover {
 	border: 1px solid var(--border);
 	border-radius: var(--radius-xs);
 	padding: 1px 5px;
-	font: 10px/1.5 "Cascadia Mono", Consolas, monospace;
+	font: 10px/1.5 var(--font-code, "Cascadia Mono", Consolas, monospace);
 	cursor: pointer;
 	overflow: hidden;
 }
@@ -8679,7 +8687,7 @@ button.pathchip:hover {
 .code-view {
 	display: flex;
 	min-height: 100%;
-	font-family: "Cascadia Mono", Consolas, monospace;
+	font-family: var(--font-code, "Cascadia Mono", Consolas, monospace);
 	font-size: var(--text-md);
 	line-height: 1.5;
 }
@@ -8863,7 +8871,7 @@ button.pathchip:hover {
 .code-mark {
 	flex: none;
 	min-width: 18px;
-	font-family: "Cascadia Mono", Consolas, monospace;
+	font-family: var(--font-code, "Cascadia Mono", Consolas, monospace);
 	font-size: var(--text-sm);
 	font-weight: 700;
 	text-align: center;
@@ -9043,7 +9051,7 @@ button.pathchip:hover {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	font-family: "Cascadia Mono", Consolas, monospace;
+	font-family: var(--font-code, "Cascadia Mono", Consolas, monospace);
 	font-size: var(--text-lg);
 	font-weight: 700;
 	color: var(--fg);
@@ -9364,7 +9372,7 @@ button.pathchip:hover {
 }
 
 .export-menu-suffix {
-	font-family: var(--font-mono, ui-monospace, monospace);
+	font-family: var(--font-code, var(--font-mono, ui-monospace, monospace));
 	font-size: var(--text-md);
 	color: var(--fg-muted);
 }
@@ -10301,7 +10309,7 @@ button.tb.primary.danger:hover:not(:disabled) {
 .place-bool.on > i {
 	background: var(--accent);
 	border-color: var(--accent);
-	color: #fff;
+	color: var(--on-accent);
 }
 
 .place-swatch {
@@ -10409,7 +10417,7 @@ button.tb.primary.danger:hover:not(:disabled) {
 
 .place-ref.place-ref-pick.on {
 	background: var(--accent);
-	color: #fff;
+	color: var(--on-accent);
 }
 
 /* An Adornee not set, which the 3D view fills in with the parent: not a value in the file. */
@@ -10442,7 +10450,7 @@ button.tb.primary.danger:hover:not(:disabled) {
 .place-flag.on {
 	background: var(--accent);
 	border-color: var(--accent);
-	color: #fff;
+	color: var(--on-accent);
 }
 
 /* While a reference is picked: rows it cannot take are dimmed. */
@@ -10487,7 +10495,7 @@ button.tb.primary.danger:hover:not(:disabled) {
 	height: 30px;
 	border-radius: 50%;
 	background: var(--accent);
-	color: #fff;
+	color: var(--on-accent);
 }
 
 .ref-pick-text {
@@ -12028,7 +12036,7 @@ button.tb.icon-only.on {
 }
 
 .drop-head code {
-	font: 10px/1.4 "Cascadia Mono", Consolas, monospace;
+	font: 10px/1.4 var(--font-code, "Cascadia Mono", Consolas, monospace);
 	color: var(--accent);
 	word-break: break-all;
 }
@@ -13344,7 +13352,7 @@ button.tb.icon-only.on {
 	align-items: baseline;
 	gap: 7px;
 	flex-wrap: wrap;
-	font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+	font-family: var(--font-code, ui-monospace, "Cascadia Mono", Consolas, monospace);
 	font-size: var(--text-md);
 }
 
@@ -13366,7 +13374,7 @@ button.tb.icon-only.on {
 .docs-pins .def code { border: 0; background: none; padding: 0; color: var(--fg-muted); }
 
 .docs-pins .badge {
-	font-family: "Segoe UI", system-ui, sans-serif;
+	font-family: var(--font-ui, "Segoe UI", system-ui, sans-serif);
 	font-size: var(--text-xs);
 	text-transform: uppercase;
 	letter-spacing: 0.06em;
@@ -13456,7 +13464,7 @@ button.tb.icon-only.on {
 	border: 1px solid var(--border);
 	border-radius: var(--radius-sm);
 	background: var(--bg-input);
-	font-family: var(--mono, ui-monospace, monospace);
+	font-family: var(--font-code, var(--mono, ui-monospace, monospace));
 	font-size: var(--text-xs);
 	line-height: 1.5;
 	white-space: pre;
@@ -13540,7 +13548,7 @@ button.tb.icon-only.on {
 }
 
 .checklist-name {
-	font-family: "Cascadia Mono", Consolas, monospace;
+	font-family: var(--font-code, "Cascadia Mono", Consolas, monospace);
 	font-size: var(--text-sm);
 	color: var(--fg);
 	white-space: nowrap;
@@ -13704,7 +13712,7 @@ select.doc-target.lune {
 }
 
 .block-field.mono {
-	font-family: "Cascadia Mono", Consolas, monospace;
+	font-family: var(--font-code, "Cascadia Mono", Consolas, monospace);
 	font-size: var(--text-md);
 }
 
@@ -13724,7 +13732,7 @@ select.doc-target.lune {
 	background: var(--bg-canvas);
 	border: 1px solid var(--border);
 	border-radius: var(--radius-sm);
-	font-family: "Cascadia Mono", Consolas, monospace;
+	font-family: var(--font-code, "Cascadia Mono", Consolas, monospace);
 	font-size: var(--text-sm);
 	line-height: 1.5;
 	white-space: pre;
@@ -13786,7 +13794,7 @@ select.doc-target.lune {
 }
 
 .designer .field textarea {
-	font-family: "Cascadia Mono", Consolas, monospace;
+	font-family: var(--font-code, "Cascadia Mono", Consolas, monospace);
 	resize: vertical;
 }
 
@@ -14205,7 +14213,7 @@ select.doc-target.lune {
 }
 
 .packs-path {
-	font-family: var(--mono, ui-monospace, monospace);
+	font-family: var(--font-code, var(--mono, ui-monospace, monospace));
 	font-size: var(--text-sm);
 	color: var(--fg-faint);
 	overflow: hidden;
@@ -15167,7 +15175,7 @@ button.tb.danger {
 	overflow: auto;
 	border-left: 1px solid var(--border);
 	background: var(--bg-canvas);
-	font-family: "Cascadia Mono", Consolas, monospace;
+	font-family: var(--font-code, "Cascadia Mono", Consolas, monospace);
 	font-size: var(--text-md);
 	line-height: 1.5;
 	white-space: pre;
@@ -15285,7 +15293,7 @@ button.tb.danger {
 .docs-tab-bar button.on {
 	background: var(--accent);
 	border-color: var(--accent);
-	color: #fff;
+	color: var(--on-accent);
 }
 
 /* The reader's own screen's tab, marked so the page opening on a tab that is
@@ -15329,7 +15337,7 @@ button.tb.danger {
 .docs-tabs > input:nth-of-type(4):checked ~ .docs-tab-bar > label:nth-child(4) {
 	background: var(--accent);
 	border-color: var(--accent);
-	color: #fff;
+	color: var(--on-accent);
 }
 
 /* A picture is not prose, and a wide screen has room the measure does not use.
@@ -15441,7 +15449,7 @@ button.tb.danger {
 	/* The docs window's selected tab (`button.on`), so the site reads the same. */
 	background: var(--accent);
 	border-color: var(--accent);
-	color: #fff;
+	color: var(--on-accent);
 }
 
 /* Release history, folded by minor version: one summary line per fold, its
@@ -15881,7 +15889,7 @@ a.docs-minor-row .aside {
 }
 
 :root[data-docs-font="mono"] .docs-article {
-	font-family: "Cascadia Mono", Consolas, ui-monospace, monospace;
+	font-family: var(--font-code, "Cascadia Mono", Consolas, ui-monospace, monospace);
 }
 
 /* A badge beside a page's title: a pack's page, or how far a page has been
@@ -17332,25 +17340,62 @@ a.docs-minor-row .aside {
 
 /* ----------------------------------------------------------- theme cards */
 
+/* One's own, and Roswaal's: the page's lines apart from the cards, the cards
+   apart from each other, and every card as high as the next. */
+.themes {
+	display: grid;
+	gap: 10px;
+	padding-top: 14px;
+}
+
+.themes > * {
+	min-width: 0;
+}
+
+.themes-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	min-height: 30px;
+}
+
+.themes-head ~ .themes-head {
+	margin-top: 12px;
+}
+
+.themes-head h3 {
+	margin: 0;
+	font-size: var(--text-lg);
+	font-weight: 600;
+}
+
+.themes-none {
+	margin: 0;
+	padding: 14px;
+	border: 1px dashed var(--border-strong);
+	border-radius: var(--radius-md);
+	color: var(--fg-muted);
+}
+
+.themes-trouble {
+	margin: 0;
+	color: var(--danger);
+}
+
 .theme-grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-	gap: 10px;
-	margin-bottom: 16px;
+	grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
+	grid-auto-rows: 1fr;
+	gap: 12px;
 }
 
 .theme-card {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
-	padding: 6px;
+	min-width: 0;
 	background: var(--bg-input);
 	border: 1px solid var(--border);
 	border-radius: var(--radius-md);
-	cursor: pointer;
-	text-align: left;
-	color: inherit;
-	font: inherit;
 }
 
 .theme-card:hover {
@@ -17363,6 +17408,147 @@ a.docs-minor-row .aside {
 .theme-card.on {
 	border-color: var(--accent);
 	box-shadow: 0 0 0 1px var(--accent);
+}
+
+.theme-wear {
+	display: grid;
+	gap: 2px;
+	padding: 7px 7px 8px;
+	border: 0;
+	border-radius: inherit;
+	background: none;
+	font: inherit;
+	color: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.theme-does {
+	display: flex;
+	min-height: 31px;
+	margin-top: auto;
+	border-top: 1px solid var(--border);
+}
+
+.theme-does:empty {
+	border-color: transparent;
+}
+
+.theme-does > button {
+	flex: 1;
+	padding: 0 6px;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	font: inherit;
+	font-size: var(--text-md);
+	white-space: nowrap;
+	color: var(--fg-muted);
+	cursor: pointer;
+}
+
+.theme-does > button + button {
+	border-left: 1px solid var(--border);
+}
+
+.theme-does > button:hover {
+	background: var(--bg-hover);
+	color: var(--fg);
+}
+
+.theme-does > button.danger {
+	color: var(--danger);
+}
+
+.theme-does > button.tb.theme-more {
+	flex: 0 0 40px;
+	width: 40px;
+	height: auto;
+}
+
+.theme-wear:focus-visible,
+.theme-does > button:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+}
+
+.theme-offer {
+	display: grid;
+	grid-template-columns: 170px minmax(0, 1fr);
+	align-items: start;
+	gap: 14px;
+	padding: 12px;
+	border: 1px solid var(--accent);
+	border-radius: var(--radius-md);
+	background: var(--bg-input);
+	outline: 0;
+}
+
+.theme-offer b,
+.theme-offer span {
+	display: block;
+	overflow-wrap: anywhere;
+}
+
+.theme-offer b {
+	font-size: var(--text-xl);
+}
+
+.theme-offer ul {
+	display: grid;
+	gap: 6px;
+	margin: 10px 0 12px;
+	padding: 0;
+	list-style: none;
+}
+
+.theme-offer li {
+	display: flex;
+	gap: 8px;
+	line-height: 1.4;
+}
+
+.theme-offer li .icon {
+	flex: none;
+	margin-top: 1px;
+	color: var(--ok);
+}
+
+.theme-offer li.warn .icon {
+	color: var(--warning);
+}
+
+.theme-offer-does {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 6px;
+}
+
+@media (pointer: coarse) {
+	.theme-does {
+		min-height: 44px;
+	}
+
+	.themes-head .tb,
+	.theme-offer .tb {
+		min-height: 44px;
+	}
+
+	.theme-does > button.tb.theme-more {
+		flex-basis: 48px;
+	}
+}
+
+@media (max-width: 560px) {
+	.theme-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 8px;
+	}
+
+	.theme-offer {
+		grid-template-columns: minmax(0, 1fr);
+	}
 }
 
 .theme-swatch,
@@ -17401,16 +17587,29 @@ a.docs-minor-row .aside {
 	margin-left: -100%;
 }
 
+.theme-swatch-pair .theme-swatch {
+	border: 0;
+	border-radius: 0;
+}
+
+.theme-name,
+.theme-credit {
+	display: block;
+	overflow: hidden;
+	padding: 0 3px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .theme-name {
+	margin-top: 6px;
 	font-weight: 600;
-	padding: 0 2px;
 }
 
 .theme-credit {
+	min-height: 15px;
 	font-size: var(--text-sm);
-	color: var(--fg-faint);
-	padding: 0 2px 2px;
-	min-height: 14px;
+	color: var(--fg-muted);
 }
 
 /* Settings › About: one row per licence, opening to its text. See
@@ -17577,7 +17776,7 @@ p.licence-meta,
 	background: var(--bg-input);
 	border: 1px solid var(--border);
 	border-radius: var(--radius-sm);
-	font: 12px/1.6 "Cascadia Mono", ui-monospace, Consolas, monospace;
+	font: 12px/1.6 var(--font-code, "Cascadia Mono", ui-monospace, Consolas, monospace);
 	color: var(--fg);
 }
 
@@ -18181,7 +18380,7 @@ p.licence-meta,
 
 .preview-code {
 	margin: 0;
-	font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+	font-family: var(--font-code, ui-monospace, "Cascadia Mono", Consolas, monospace);
 	font-size: var(--text-md);
 	line-height: 1.6;
 	white-space: pre;
@@ -18385,7 +18584,7 @@ p.licence-meta,
 
 .docs-bar-frame > .docs-tree-shot,
 .docs-bar-frame > .docs-dialog-shot {
-	font: 13px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif;
+	font: 13px/1.45 var(--font-ui, "Segoe UI", system-ui, -apple-system, sans-serif);
 	text-align: left;
 }
 
@@ -18998,7 +19197,7 @@ p.licence-meta,
 
 .node-picker-preview .from-pack code,
 .pack-source .pack-file code {
-	font-family: var(--mono, ui-monospace, monospace);
+	font-family: var(--font-code, var(--mono, ui-monospace, monospace));
 	font-size: var(--text-xs);
 	overflow-wrap: anywhere;
 }
@@ -19027,7 +19226,7 @@ p.licence-meta,
 	border-radius: var(--radius-sm);
 	background: var(--bg-input);
 	border: 1px solid var(--border);
-	font-family: var(--mono, ui-monospace, monospace);
+	font-family: var(--font-code, var(--mono, ui-monospace, monospace));
 	font-size: var(--text-xs);
 	line-height: 1.5;
 	white-space: pre-wrap;
@@ -21794,7 +21993,7 @@ select:not(.literal):not([multiple]) {
 
 /* A drawn Inspector's Luau, as the real one shows it: code, in the mono face. */
 .docs-bar-frame.inspector .docs-bar-code {
-	font-family: var(--mono);
+	font-family: var(--font-code, var(--mono));
 	font-size: var(--text-sm);
 }
 
@@ -21832,7 +22031,7 @@ select:not(.literal):not([multiple]) {
 
 .luau-hover code {
 	display: block;
-	font-family: "Cascadia Mono", Consolas, ui-monospace, monospace;
+	font-family: var(--font-code, "Cascadia Mono", Consolas, ui-monospace, monospace);
 	font-size: var(--text-lg);
 	font-weight: 700;
 	color: var(--fg);
@@ -21933,7 +22132,7 @@ select:not(.literal):not([multiple]) {
 }
 
 .luau-signature code {
-	font-family: "Cascadia Mono", Consolas, ui-monospace, monospace;
+	font-family: var(--font-code, "Cascadia Mono", Consolas, ui-monospace, monospace);
 	font-size: var(--text-md);
 	color: var(--fg-muted);
 	white-space: pre-wrap;
@@ -25539,7 +25738,7 @@ button.pane-toggle:focus-visible {
 	border-radius: 999px;
 	background: var(--bg-input);
 	color: var(--fg-muted);
-	font: var(--text-xs) / 1.5 "Cascadia Mono", Consolas, monospace;
+	font: var(--text-xs) / 1.5 var(--font-code, "Cascadia Mono", Consolas, monospace);
 }
 
 /* ------------------------------------------------------------ text fields */
@@ -25847,7 +26046,7 @@ textarea.tb:where(:disabled) {
 	padding: 4px 8px;
 	border-radius: var(--radius-xs);
 	background: var(--bg-input);
-	font: var(--text-sm) "Cascadia Mono", Consolas, monospace;
+	font: var(--text-sm) var(--font-code, "Cascadia Mono", Consolas, monospace);
 	color: var(--fg);
 }
 
@@ -26190,7 +26389,7 @@ textarea.tb:where(:disabled) {
 	display: inline-block;
 	padding: 1px 5px;
 	border-radius: 4px;
-	font: 700 0.72em/1.35 "Cascadia Mono", Consolas, ui-monospace, monospace;
+	font: 700 0.72em/1.35 var(--font-code, "Cascadia Mono", Consolas, ui-monospace, monospace);
 	letter-spacing: 0.04em;
 	vertical-align: 0.08em;
 	white-space: nowrap;
@@ -26243,7 +26442,7 @@ textarea.tb:where(:disabled) {
 
 .spec-req-id {
 	padding-top: 2px;
-	font: 600 12px/1.7 "Cascadia Mono", Consolas, ui-monospace, monospace;
+	font: 600 12px/1.7 var(--font-code, "Cascadia Mono", Consolas, ui-monospace, monospace);
 	color: var(--fg-muted);
 	text-decoration: none;
 	white-space: nowrap;
@@ -26403,6 +26602,7 @@ textarea.tb:where(:disabled) {
 }
 
 .theme-found {
+	grid-column: 1 / -1;
 	margin-top: 14px;
 	max-width: 360px;
 	background: #0055aa;
@@ -26450,6 +26650,37 @@ textarea.tb:where(:disabled) {
    cards drawn as windows. Picked things have their colours swapped -- blue for
    orange, white for black -- and what cannot be pressed is ghosted with a
    dither. Node and pin colours stay as they are in every scheme. */
+
+/* The fonts a theme may use: see `themeFonts.ts`. None is fetched until one is worn. */
+@font-face {
+	font-family: "Roswaal Atkinson Hyperlegible Next";
+	src: url("./fonts/AtkinsonHyperlegibleNext-Latin.woff2") format("woff2");
+	font-weight: 200 900;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Roswaal Source Serif 4";
+	src: url("./fonts/SourceSerif4-Latin.woff2") format("woff2");
+	font-weight: 200 900;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Roswaal Montserrat";
+	src: url("./fonts/Montserrat-Latin.woff2") format("woff2");
+	/* Its letters are wide: at this they need no more room than Roswaal's own. */
+	size-adjust: 88%;
+	font-weight: 200 900;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Roswaal JetBrains Mono";
+	src: url("./fonts/JetBrainsMono-Latin.woff2") format("woff2");
+	font-weight: 200 900;
+	font-display: swap;
+}
 
 @font-face {
 	font-family: "VT323";
@@ -27182,7 +27413,7 @@ textarea.tb:where(:disabled) {
 	justify-items: end;
 	gap: 2px;
 	pointer-events: none;
-	font: 600 12px/1.3 ui-monospace, "Cascadia Mono", Consolas, monospace;
+	font: 600 12px/1.3 var(--font-code, ui-monospace, "Cascadia Mono", Consolas, monospace);
 	font-variant-numeric: tabular-nums;
 	color: #fff;
 	text-shadow:
@@ -27701,7 +27932,7 @@ textarea.tb:where(:disabled) {
 	border: 1px solid rgb(255 255 255 / 0.14);
 	border-radius: var(--radius-md);
 	color: #e8eaed;
-	font: 11px/1.35 var(--mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
+	font: 11px/1.35 var(--font-code, var(--mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace));
 	font-variant-numeric: tabular-nums;
 	pointer-events: none;
 	-webkit-user-select: none;
@@ -27783,7 +28014,7 @@ textarea.tb:where(:disabled) {
 	border-radius: var(--radius-xs);
 	background: none;
 	color: #e8eaed;
-	font: 700 10px/1 var(--mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
+	font: 700 10px/1 var(--font-code, var(--mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace));
 	cursor: pointer;
 	pointer-events: auto;
 }
@@ -30278,7 +30509,7 @@ textarea.tb:where(:disabled) {
 	border-radius: var(--radius-xs);
 	background: var(--bg-hover);
 	color: var(--fg-muted);
-	font: var(--text-xs) / 1.45 var(--mono, ui-monospace, monospace);
+	font: var(--text-xs) / 1.45 var(--font-code, var(--mono, ui-monospace, monospace));
 	white-space: pre;
 	resize: vertical;
 }
@@ -30461,7 +30692,7 @@ textarea.tb:where(:disabled) {
 .benchmark-text {
 	width: 100%;
 	height: 160px;
-	font-family: var(--font-mono, monospace);
+	font-family: var(--font-code, var(--font-mono, monospace));
 	font-size: 11px;
 }
 

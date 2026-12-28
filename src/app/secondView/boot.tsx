@@ -14,7 +14,7 @@ import { installLegacyShims } from "../legacyShims.js";
 import { installFavicon } from "../logo.jsx";
 import { installPageZoomGuard } from "../pageZoom.js";
 import { readPreferences } from "../preferences.js";
-import { applyChrome, applyTheme, findTheme } from "../theme.js";
+import { applyChrome, wearTheme } from "../theme.js";
 import { windowName } from "./messages.js";
 import { keepsToItself, OWN_KEY, readsOnly } from "./reads.js";
 import { ViewSide } from "./viewSide.js";
@@ -45,7 +45,7 @@ export async function bootSecondView(
 	keepBound();
 	watchKeyboard();
 	const preferences = readPreferences();
-	applyTheme(findTheme(preferences.theme));
+	wearTheme(preferences.theme);
 	applyChrome(preferences);
 
 	const side = new ViewSide(root, undefined, undefined, cameraHere());

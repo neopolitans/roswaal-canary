@@ -1,10 +1,12 @@
 {
-  "name": "Roswaal Light",
+  "name": "Classic Day",
+  "key": "Roswaal Light",
   "builtin": true,
-  "order": 0,
+  "order": 2,
   "dark": false,
   "credit": "neopolitans",
   "source": "https://github.com/neopolitans/Roswaal",
+  "onAccent": "#ffffff",
   "colors": {
     "app": "#eceef2",
     "panel": "#f6f7f9",

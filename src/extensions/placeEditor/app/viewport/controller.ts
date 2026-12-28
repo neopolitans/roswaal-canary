@@ -5799,7 +5799,8 @@ export class ViewportController {
 	 * The same as the view is now. It begins at the camera, as with
 	 * perspective: a mountain behind that would stand before all one looks at.
 	 * Nearer in it stays before what is seen (`scaleTo`); and seen from above it
-	 * is further back, for level ground to go on to the foot of the picture.
+	 * is further back, for level ground to go on to the foot of the picture, as
+	 * far as nothing comes before the middle of it.
 	 */
 	private shownBefore(): number {
 		const { dist, pitch } = this.cam;
@@ -5809,8 +5810,37 @@ export class ViewportController {
 		const steep = Math.abs(pitch);
 		const ground = Math.tan(this.fovY() / 2) / Math.tan(Math.max(1e-3, steep));
 		const share = Math.min(4, ground) * Math.min(1, steep / LOW);
-		return Math.max(this.flat.before, dist * share);
+		const { before } = this.flat;
+		const more = dist * share - before;
+		return more > 0 ? before + Math.min(more, this.freeBehind(more)) : before;
 	}
+	/** How far on behind where the camera's own view begins there is nothing over the middle of the picture, up to `most`. */
+	private freeBehind(most: number): number {
+		const { target, yaw, pitch, dist } = this.cam;
+		const by = [...target, yaw, pitch, dist, this.flat.before, most];
+		const { free } = this;
+		if (free.place === this.place && by.every((v, i) => v === free.by[i])) return free.far;
+		const back = this.back();
+		const ways = [[Math.cos(yaw), 0, -Math.sin(yaw)], cameraUp(yaw, pitch)];
+		const wide = dist * Math.tan(this.fovY() / 2) * 0.4;
+		let far = most;
+		for (const [x, y] of [
+			[0, 0],
+			[1, 0],
+			[-1, 0],
+			[0, 1],
+			[0, -1],
+		]) {
+			const at = target.map(
+				(v, a) => v + back[a] * this.flat.before + (ways[0][a] * x + ways[1][a] * y) * wide,
+			);
+			const met = this.metAlong(at, back);
+			if (met) far = Math.min(far, met.t * 0.98);
+		}
+		this.free = { place: this.place, by, far };
+		return far;
+	}
+	private free: { place: unknown; by: number[]; far: number } = { place: null, by: [], far: 0 };
 	/** Where the camera is, as it is drawn from and said. */
 	private stand(): number[] {
 		if (!this.state.ortho) return this.eye();
@@ -6574,6 +6604,8 @@ export class ViewportController {
 	/** With perspective or without: the camera is where it was. `says`: which it is now is said. */
 	setOrtho(on: boolean, says = false): void {
 		if (on === this.state.ortho) return;
+		// What is shown begins at the camera again.
+		this.flat = { dist: 0, before: 0 };
 		this.set({ ortho: on });
 		if (says) sayAtHand({ words: on ? "Orthographic" : "Perspective", ms: 1400 });
 		this.showOverlay();

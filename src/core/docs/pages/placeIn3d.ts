@@ -393,7 +393,7 @@ export function placeEditorMovingPage(): DocPage {
 					],
 					[
 						"Look with no perspective",
-						"**Orthographic**, under the dots by the axes{{, or `Num 5`}}: near and far are one size, and lines that run one way stay so. Again, and the view is as it was. It is this window's own, and in no file. Clouds, mist, weather, depth of field, screen reflections, Sketchbook and Painterly are not drawn in it",
+						"**Orthographic**, under the dots by the axes{{, or `Num 5`}}: near and far are one size, and lines that run one way stay so. Again, and the view is as it was. It is this window’s own, and in no file. It begins at the camera, so what stands behind that is not in the way. Clouds, mist, weather, depth of field, screen reflections, Sketchbook and Painterly are not drawn in it",
 					],
 					[
 						"Turn the view in steps",

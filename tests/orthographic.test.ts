@@ -464,6 +464,17 @@ describe("a hand", () => {
 		expect(rayHit(c.place, c.eye(), c.rayAt(W / 2, H / 2, box))?.id).toBe(0);
 	});
 
+	it("has nothing that stands behind the camera before what is looked at, from above too", () => {
+		const c = set(0, 0.3, 60);
+		c.cam.target = [0, 4, 0];
+		// A wall behind the camera, over the way there.
+		c.place = placeOf([BOXES[0], { at: [0, 40, 110], size: [300, 160, 6] }]);
+		c.setOrtho(true);
+		expect(c.camera().near).toBeLessThan(-10);
+		for (const y of [250, 400, 550])
+			expect(rayHit(c.place, c.eye(), c.rayAt(W / 2, y, box))?.id).not.toBe(1);
+	});
+
 	it("looks round what is in the middle, which stays there", () => {
 		const c = set();
 		c.setOrtho(true);

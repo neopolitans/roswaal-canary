@@ -51,7 +51,7 @@ export function camera(from: Vec, at: Vec, ortho = false) {
 	};
 	const x = unit(cross([0, 1, 0], back));
 	const y = cross(back, x);
-	const f = (800 * (away + far)) / away;
+	const f = ortho ? (800 * (away + far)) / away : 800;
 	return {
 		eye,
 		back,

@@ -1079,3 +1079,222 @@ describe("Go to Sketch View", () => {
 		expect(linesOf(on)).toEqual([]);
 	});
 });
+
+describe("Edit", () => {
+	/** Where the ends of a line are on the page. */
+	const seenEnds = (line: SketchLine) => {
+		const at = (o: number) => {
+			const [x, y] = see.page([line.points[o], line.points[o + 1], line.points[o + 2]]);
+			return [Math.round(x), Math.round(y)];
+		};
+		return [at(0), at(line.points.length - POINT)];
+	};
+	const from = (a: readonly [number, number], b: readonly [number, number], n = 16) =>
+		Array.from(
+			{ length: n + 1 },
+			(_, i) => [a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n] as const,
+		);
+	/** A press at each of these, let go at once. */
+	const tap = async (own: Sketching, ...at: readonly (readonly [number, number])[]) => {
+		for (const spot of at) {
+			await draw(own, [spot]);
+			clock.now += 60;
+		}
+	};
+	const started = async (on: DrawnOn = "note", y = 200) => {
+		const own = opened(file().book, undefined, on);
+		await settled();
+		own.session.frame();
+		await draw(own, across(y));
+		clock.now += 9000;
+		return own;
+	};
+	const only = (own: Sketching): SketchLine => {
+		const lines = linesOf(own);
+		expect(lines).toHaveLength(1);
+		return lines[0];
+	};
+
+	it("takes up the line drawn last, and an end of it goes where the hand does: one step", async () => {
+		for (const on of ["note", "air", "surface"] as const) {
+			// On the wall there.
+			const y = on === "surface" ? 450 : 200;
+			const own = await started(on, y);
+			const { session } = own;
+			const was = only(own);
+			session.edit("pick");
+			expect(session.getState().edit).toEqual({ mode: "pick", line: true, point: false });
+			await draw(own, from([700, y], [760, y + 60]));
+			const now = only(own);
+			expect(now).not.toBe(was);
+			const [a, b] = seenEnds(now);
+			expect(a).toEqual(seenEnds(was)[0]);
+			expect(Math.hypot(b[0] - 760, b[1] - y - 60)).toBeLessThan(4);
+			expect([now.colour, now.wide, now.lies, now.note]).toEqual([
+				was.colour,
+				was.wide,
+				was.lies,
+				was.note,
+			]);
+			session.step("undo");
+			expect(only(own)).toBe(was);
+			// The line is still the one in hand, and may be pulled again.
+			expect(session.getState().edit?.line).toBe(true);
+			session.step("redo");
+			expect(only(own)).toBe(now);
+		}
+	});
+
+	it("bows a line where it is pulled, and stays a line on the paper it is on", async () => {
+		const own = await started("paper");
+		own.session.edit("pick");
+		const was = only(own);
+		await draw(own, from([500, 200], [500, 300]));
+		const now = only(own);
+		expect(seenEnds(now)).toEqual(seenEnds(was));
+		const deep = Array.from(now.points).filter((_, i) => i % POINT === 2);
+		expect(Math.max(...deep.map(Math.abs))).toBe(0);
+		expect(now.points.length).toBeGreaterThan(POINT * 4);
+	});
+
+	it("does nothing to a line that is only tapped, puts a point by two, and takes it by two more", async () => {
+		const own = await started();
+		const { session, book } = own;
+		const was = only(own);
+		session.take("edit");
+		await tap(own, [500, 200]);
+		expect(only(own)).toBe(was);
+		clock.now += 900;
+		await tap(own, [500, 200], [500, 200]);
+		expect(session.getState().edit?.point).toBe(true);
+		expect(only(own)).toBe(was);
+		await draw(own, from([500, 200], [500, 260]));
+		const bowed = only(own);
+		clock.now += 900;
+		await tap(own, [500, 260], [500, 260]);
+		expect(session.getState().edit?.point).toBe(false);
+		const flat = only(own);
+		expect(flat).not.toBe(bowed);
+		const heights = Array.from(flat.points).filter((_, i) => i % POINT === 1);
+		expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(0.15);
+		// An end stays, and that is said.
+		await tap(own, [700, 200], [700, 200]);
+		expect(session.getState().said).toContain("An end stays");
+		expect(book.sketch).toBe(book.lastSketch);
+	});
+
+	it("lets go of the line beside it, by Esc, and by another tool; and leaves a drag there to the view", async () => {
+		const own = await started();
+		const { session } = own;
+		session.edit("pick");
+		await tap(own, [300, 700]);
+		expect(session.getState().edit?.line).toBe(false);
+		await tap(own, [400, 201]);
+		expect(session.getState().edit?.line).toBe(true);
+		expect(session.letGo()).toBe(true);
+		expect(session.getState().edit?.line).toBe(false);
+		expect(session.letGo()).toBe(true);
+		expect(session.getState().tool).toBe("pencil");
+		expect(session.getState().edit).toBeNull();
+		expect(linesOf(own)).toHaveLength(1);
+	});
+
+	it("moves all of it by its handles, scales it with its width, and gives it a colour, a size and an end", async () => {
+		const own = await started();
+		const { session } = own;
+		const was = only(own);
+		session.edit("move");
+		// The middle of it, where the ball is.
+		await draw(own, from([500, 200], [500, 320]));
+		const [a, b] = seenEnds(only(own));
+		const [c, d] = seenEnds(was);
+		expect([a[0] - c[0], b[0] - d[0]].map((v) => Math.abs(v) < 3)).toEqual([true, true]);
+		expect(a[1] - c[1]).toBeGreaterThan(110);
+		expect(b[1] - d[1]).toBeCloseTo(a[1] - c[1], -1);
+		session.edit("size");
+		const { wide } = only(own);
+		await draw(own, from([500, 320], [560, 320]));
+		expect(only(own).wide).toBeGreaterThan(wide * 1.2);
+		session.setPencil({ colour: "#b8493d" });
+		session.setPencil({ colour: "#2f7d86" });
+		session.settle();
+		expect(only(own).colour).toBe("#2f7d86");
+		session.setPencil({ size: 12 });
+		session.settle();
+		expect(session.getState().pencil.size).toBeCloseTo(12, 0);
+		// What is drawn next is as it was before.
+		session.step("undo");
+		session.step("undo");
+		expect(only(own).colour).toBe(was.colour);
+		session.deleteLine();
+		expect(linesOf(own)).toHaveLength(0);
+		session.step("undo");
+		expect(only(own).colour).toBe(was.colour);
+		session.take("pencil");
+		expect(session.getState().pencil.colour).not.toBe("#2f7d86");
+	});
+
+	it("puts an end on another line, and takes what was joined there along; or neither, where lines do not join", async () => {
+		const own = await started("air");
+		const { session } = own;
+		session.drawOn("air");
+		await draw(own, from([700, 200], [700, 420]));
+		clock.now += 9000;
+		const [long, down] = linesOf(own);
+		const end = (line: SketchLine, last: boolean) => {
+			const o = last ? line.points.length - POINT : 0;
+			return [...line.points.slice(o, o + 3)];
+		};
+		const off = (p: number[], q: number[]) => Math.hypot(...p.map((v, i) => v - q[i]));
+		expect(off(end(long, true), end(down, false))).toBeLessThan(0.02);
+		session.edit("pick");
+		await tap(own, [400, 200]);
+		await draw(own, from([700, 200], [760, 150]));
+		const [now, follows] = linesOf(own);
+		expect(off(end(now, true), end(long, true))).toBeGreaterThan(0.5);
+		expect(off(end(now, true), end(follows, false))).toBeLessThan(0.05);
+		expect(off(end(follows, true), end(down, true))).toBeLessThan(0.01);
+		session.step("undo");
+		expect(linesOf(own)).toEqual([long, down]);
+		session.join(false);
+		await tap(own, [400, 200]);
+		await draw(own, from([700, 200], [760, 150]));
+		expect(linesOf(own)[1]).toBe(down);
+	});
+
+	it("says that a layer is locked, and is not in the way of another hand", async () => {
+		const own = await started();
+		const { session, book } = own;
+		const line = only(own);
+		const [page] = book.sketch.pages;
+		session.edit("pick");
+		const locked = { ...page, layers: page.layers.map((layer) => ({ ...layer, locked: true })) };
+		session.letGo();
+		book.joinedBy({ pages: [locked] });
+		await tap(own, [400, 200]);
+		expect(session.getState().said).toBe(`${page.layers[0].name} is locked.`);
+		expect(session.getState().edit?.line).toBe(false);
+		book.joinedBy({ pages: [page] });
+		await tap(own, [400, 200]);
+		expect(session.getState().edit?.line).toBe(true);
+		const other = { ...line, colour: "#b8493d" };
+		const layers = page.layers.map((layer) => ({ ...layer, lines: [other] }));
+		book.joinedBy({ pages: [{ ...page, layers }] });
+		expect(session.getState().pencil.colour).toBe("#b8493d");
+		book.joinedBy({ pages: [{ ...page, layers: [{ ...page.layers[0], lines: [] }] }] });
+		expect(session.getState().edit?.line).toBe(false);
+	});
+
+	it("puts all back as it was where the hand is taken away", async () => {
+		const own = await started();
+		const was = only(own);
+		own.session.edit("pick");
+		await draw(own, from([700, 200], [760, 260]), { lift: false });
+		expect(only(own)).not.toBe(was);
+		own.session.hands.cancel();
+		expect(only(own)).toBe(was);
+		expect(own.book.canUndo).toBe(true);
+		own.session.step("undo");
+		expect(linesOf(own)).toHaveLength(0);
+	});
+});

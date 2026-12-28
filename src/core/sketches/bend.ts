@@ -19,6 +19,8 @@ export interface Bendable {
 	readonly keys: readonly number[];
 	/** It ends where it begins: its first and its last are one. */
 	readonly shut: boolean;
+	/** The places of those a hand has put there. */
+	readonly put?: readonly number[];
 }
 
 /** A line is cut into so many stretches at least, for it to bend smoothly. */
@@ -29,6 +31,8 @@ const KEYS = { most: 10, off: 0.08 };
 const OFF = 0.02;
 /** The line turns more than this at a corner, as a cosine, looked at over this share of its length each side. */
 const CORNER = { turn: Math.cos((48 * Math.PI) / 180), over: 0.015 };
+/** A point put this near to one that was found, as a share of the way between those beside it, takes its place: pulled between two so near, the line would only have a spike. */
+const REPLACES = 0.36;
 
 const countOf = (q: ArrayLike<number>): number => Math.floor(q.length / POINT);
 const at = (q: ArrayLike<number>, i: number): V3 => [
@@ -72,10 +76,45 @@ function offWay(p: V3, a: V3, b: V3): number {
 	return Math.hypot(v[0] - d[0] * t, v[1] - d[1] * t, v[2] - d[2] * t);
 }
 
-/** The few it is changed by: always the furthest off the line through those there are, till none is far. */
-function keysOf(q: ArrayLike<number>): number[] {
+/**
+ * How sharply it turns at the place `i`, as a cosine, looked at over the same
+ * way each side; its two ends are looked at together where it is shut.
+ */
+function turnAt(q: ArrayLike<number>, along: Float64Array, i: number, seam: boolean): number {
+	const last = along.length - 1;
+	const reach = along[last] * CORNER.over;
+	let [a, b] = seam ? [last, 0] : [i, i];
+	const [from, to] = [along[a], along[b]];
+	while (a > 0 && from - along[a] < reach) a--;
+	while (b < last && along[b] - to < reach) b++;
+	const [p, u, v] = [at(q, i), at(q, a), at(q, b)];
+	const size = gap(p, u) * gap(v, p);
+	let turn = 0;
+	for (let k = 0; k < 3; k++) turn += (p[k] - u[k]) * (v[k] - p[k]);
+	return size > 1e-12 ? turn / size : 1;
+}
+/** Its corners, the sharpest first: none beside a sharper one. */
+function cornersOf(q: ArrayLike<number>, along: Float64Array): number[] {
+	const last = along.length - 1;
+	const reach = along[last] * CORNER.over;
+	const sharp: { i: number; turn: number }[] = [];
+	for (let i = 1; i < last; i++) {
+		// So near an end there is not enough of it to say.
+		if (along[i] < reach || along[last] - along[i] < reach) continue;
+		const turn = turnAt(q, along, i, false);
+		if (turn < CORNER.turn) sharp.push({ i, turn });
+	}
+	const out: number[] = [];
+	for (const { i } of sharp.sort((a, b) => a.turn - b.turn))
+		if (out.every((j) => Math.abs(along[i] - along[j]) > reach * 2)) out.push(i);
+	return out;
+}
+
+/** The few it is changed by: its ends, its corners, and then always the furthest off the line through those there are, till none is far. */
+function keysOf(q: ArrayLike<number>, along: Float64Array): number[] {
 	const last = countOf(q) - 1;
-	const keys = [0, last];
+	const corners = cornersOf(q, along).slice(0, KEYS.most - 2);
+	const keys = [0, ...corners, last].sort((a, b) => a - b);
 	const most = sizeOf(q) * KEYS.off;
 	while (keys.length < KEYS.most) {
 		let [worst, best, next] = [most, -1, 0];
@@ -108,7 +147,7 @@ function madeOf({ points, wide }: SketchLine): Bendable {
 	const q = countOf(fine) > 1 ? fine : points;
 	const last = countOf(q) - 1;
 	const shut = last > 2 && gap(at(q, 0), at(q, last)) < Math.max(wide * 0.1, long * 1e-3);
-	return { q, keys: last > 0 ? keysOf(q) : [0], shut };
+	return { q, keys: last > 0 ? keysOf(q, alongOf(q)) : [0], shut };
 }
 
 /** `line` as it is kept with the places it has now. */
@@ -122,22 +161,10 @@ export function bentLine(line: SketchLine, { q }: Pick<Bendable, "q">): SketchLi
 	return keptLine({ ...line, points });
 }
 
-/** Whether it turns sharply at the place `i`; its two ends are looked at together where it is shut. */
-export function isCorner({ q, shut }: Bendable, i: number): boolean {
-	const last = countOf(q) - 1;
-	const seam = i === 0 || i === last;
-	if (seam && !shut) return false;
-	const reach = (alongOf(q)[last] || 1) * CORNER.over;
-	const p = at(q, i);
-	const far = (from: number, step: 1 | -1): V3 => {
-		let k = from;
-		while (k + step >= 0 && k + step <= last && gap(at(q, k), p) < reach) k += step;
-		return at(q, k);
-	};
-	const [a, b] = [far(seam ? last : i, -1), far(seam ? 0 : i, 1)];
-	const [u, v] = [a, b].map((o, k) => o.map((x, c) => (k ? x - p[c] : p[c] - x)));
-	const size = Math.hypot(...u) * Math.hypot(...v);
-	return size > 1e-12 && (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / size < CORNER.turn;
+/** Whether it turns sharply at the place `i`. An end is no corner, but where the two are one. */
+export function isCorner({ q, shut }: Bendable, i: number, along = alongOf(q)): boolean {
+	const seam = i === 0 || i === along.length - 1;
+	return (!seam || shut) && turnAt(q, along, i, seam) < CORNER.turn;
 }
 
 /** How much of a pull what is `t` of the way to the one pulled goes along: it leaves the far one, and comes to this one, as it went, unless it is free to turn there. */
@@ -156,7 +183,7 @@ export function sharesOf(own: Bendable, k: number): Float64Array {
 	const along = alongOf(q);
 	const isFree = (key: number) => {
 		const i = keys[key];
-		return (!shut && (i === 0 || i === n - 1)) || isCorner(own, i);
+		return (!shut && (i === 0 || i === n - 1)) || isCorner(own, i, along);
 	};
 	const side = (from: number, to: number) => {
 		const [a, b] = [keys[from], keys[to]];
@@ -184,12 +211,22 @@ export function pulled(q: Float64Array, shares: Float64Array, by: V3): Float64Ar
 	return out;
 }
 
-/** With the place `i` as one more to change it by, and which of them that is. */
+/** With the place `i` as one more to change it by, or in the place of one that was found close beside it, and which of them that is. */
 export function withKey(own: Bendable, i: number): { own: Bendable; key: number } {
-	const there = own.keys.indexOf(i);
+	const { q, keys, put = [] } = own;
+	const there = keys.indexOf(i);
 	if (there >= 0) return { own, key: there };
-	const keys = [...own.keys, i].sort((a, b) => a - b);
-	return { own: { ...own, keys }, key: keys.indexOf(i) };
+	const along = alongOf(q);
+	const last = keys.length - 1;
+	const next = keys.findIndex((k) => k > i);
+	const isFound = (k: number) =>
+		k > 0 && k < last && !put.includes(keys[k]) && !isCorner(own, keys[k], along);
+	const far = (k: number) => Math.abs(along[keys[k]] - along[i]);
+	const near = far(next - 1) < far(next) ? next - 1 : next;
+	const way = along[keys[next]] - along[keys[next - 1]];
+	const goes = isFound(near) && far(near) < way * REPLACES ? near : -1;
+	const all = [...keys.filter((_, k) => k !== goes), i].sort((a, b) => a - b);
+	return { own: { ...own, keys: all, put: [...put, i] }, key: all.indexOf(i) };
 }
 
 /**
@@ -221,13 +258,16 @@ export function withoutKey(own: Bendable, k: number): Bendable | null {
 		return [(v[0] - u[0]) / d, (v[1] - u[1]) / d, (v[2] - u[2]) / d];
 	};
 	const [u, v] = [wayAt(k - 1, a, -1), wayAt(k + 1, b, 1)];
+	// As long at each end as an arc's that turns as much.
+	const turn = Math.acos(between(u[0] * v[0] + u[1] * v[1] + u[2] * v[2], -1, 1));
+	const pace = chord / Math.cos(Math.min(turn, 3) / 4) ** 2;
 	const out = q.slice();
 	for (let i = a + 1; i < b; i++) {
 		const t = (along[i] - along[a]) / long;
 		const [t2, t3] = [t * t, t * t * t];
 		const [e, f, g, h] = [2 * t3 - 3 * t2 + 1, t3 - 2 * t2 + t, 3 * t2 - 2 * t3, t3 - t2];
 		for (let c = 0; c < 3; c++)
-			out[i * POINT + c] = e * p[c] + f * u[c] * chord + g * r[c] + h * v[c] * chord;
+			out[i * POINT + c] = e * p[c] + f * u[c] * pace + g * r[c] + h * v[c] * pace;
 	}
 	return { ...own, q: out, keys: keys.filter((_, i) => i !== k) };
 }

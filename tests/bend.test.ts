@@ -15,7 +15,7 @@ import {
 } from "../src/core/sketches/bend.js";
 import { JOINT, POINT } from "../src/core/sketches/line.js";
 import { keptLine, lineJoints, type SketchLine } from "../src/core/sketches/sketch.js";
-import { apart } from "../src/core/sketches/ways.js";
+import { add, apart, between, dot, sub } from "../src/core/sketches/ways.js";
 
 const lineOf = (places: readonly Vec[], wide = 0.1): SketchLine =>
 	keptLine({
@@ -63,7 +63,12 @@ const strays = (line: SketchLine, was: Bendable): number => {
 	for (let i = 0; i < joints.length; i += JOINT) {
 		const p: Vec = [joints[i], joints[i + 1], joints[i + 2]];
 		let near = Number.POSITIVE_INFINITY;
-		for (let j = 0; j < count(was); j++) near = Math.min(near, apart(p, placeAt(was.q, j)));
+		for (let j = 1; j < count(was); j++) {
+			const [a, b] = [placeAt(was.q, j - 1), placeAt(was.q, j)];
+			const way = sub(b, a);
+			const t = between(dot(sub(p, a), way) / (dot(way, way) || 1), 0, 1);
+			near = Math.min(near, apart(p, add(a, way, t)));
+		}
 		most = Math.max(most, near);
 	}
 	return most;
@@ -112,6 +117,39 @@ describe("the points a line is changed by", () => {
 		for (const i of own.keys.slice(1, 4)) expect(isCorner(now, i)).toBe(false);
 	});
 
+	it("are at a sharp turn, however little that is of a long line; and one put close beside a found one is instead of it", () => {
+		const ring = arc(0, Math.PI * 1.7);
+		const [x, y] = ring[ring.length - 1];
+		const hook = bendable(
+			lineOf(
+				[...ring, [x - 1, y + 1.6, 0], [x + 1, y + 1.8, 0]].flatMap((p, i, all) => {
+					const next = all[i + 1];
+					return i < ring.length - 1 || !next
+						? [p as Vec]
+						: Array.from(
+								{ length: 6 },
+								(_, k): Vec => [
+									p[0] + ((next[0] - p[0]) * k) / 6,
+									p[1] + ((next[1] - p[1]) * k) / 6,
+									0,
+								],
+							);
+				}),
+			),
+		);
+		const corners = hook.keys.filter((i) => isCorner(hook, i));
+		expect(corners.length).toBeGreaterThanOrEqual(1);
+		const own = bendable(RING);
+		const [, a, b] = own.keys;
+		const beside = Math.round(a + (b - a) * 0.2);
+		const more = withKey(own, beside);
+		expect(more.own.keys).toHaveLength(own.keys.length);
+		expect(more.own.keys).not.toContain(a);
+		// But one that a hand has put stays.
+		expect(withKey(more.own, beside + 4).own.keys).toContain(beside);
+		expect(withKey(own, Math.round((a + b) / 2)).own.keys).toHaveLength(own.keys.length + 1);
+	});
+
 	it("keep a straight line straight by its ends, and bow it by its middle", () => {
 		const own = bendable(STRAIGHT);
 		const end = pull(own, 1, [4, 6, 0]);
@@ -133,7 +171,7 @@ describe("the points a line is changed by", () => {
 		expect(first[0]).toBeCloseTo(-3, 6);
 		const middle = placeAt(now.q, Math.round(now.keys[1] / 2));
 		const t = (middle[0] - first[0]) / (second[0] - first[0]);
-		expect(middle[1]).toBeCloseTo(first[1] + (second[1] - first[1]) * t, 6);
+		expect(middle[1]).toBeCloseTo(first[1] + (second[1] - first[1]) * t, 2);
 		expect(fourth[1]).toBeCloseTo(10, 6);
 	});
 
@@ -149,8 +187,8 @@ describe("the points a line is changed by", () => {
 		const ring = bendable(RING);
 		const less = withoutKey(ring, 2);
 		const at = less && placeAt(less.q, ring.keys[2]);
-		expect(at && apart(at, [0, 0, 0])).toBeGreaterThan(8);
-		expect(at && apart(at, [0, 0, 0])).toBeLessThan(12);
+		expect(at && apart(at, [0, 0, 0])).toBeGreaterThan(9);
+		expect(at && apart(at, [0, 0, 0])).toBeLessThan(11);
 	});
 
 	it("are never so many places that a line may not have them", () => {

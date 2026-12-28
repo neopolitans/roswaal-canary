@@ -123,5 +123,9 @@ h1,h2{margin:0;font-weight:900;line-height:1.02;text-wrap:balance;letter-spacing
 #shows{position:fixed;z-index:6;right:8px;bottom:4px;margin:0;padding:1px 7px;border-radius:4px;font:11px/1.5 ui-monospace,Consolas,monospace;color:#d3e4ec;background:#06182ecc;pointer-events:none}#shows[hidden]{display:none}
 .fv.first{transition:opacity .9s linear}
 .fv.warm{visibility:hidden}
+/* the painted stop: the editor's own pictures of the street, over the picture and under the words */
+#paint img{position:fixed;z-index:0;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .5s ease;pointer-events:none}#paint img.shown{opacity:1}
+#painted{position:fixed;z-index:1;left:50%;bottom:54px;transform:translateX(-50%);margin:0;padding:1px 8px;border:1px solid #ffffff8c;border-radius:3px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#eef6f9;background:#06182e80;opacity:0;transition:opacity .5s ease;pointer-events:none}#painted.shown{opacity:1}
+@media (prefers-reduced-motion:reduce){#paint img,#painted{transition:none}}
 /* while the live view is being measured the still stays in front: nobody sees it tried */
 .measuring #view{opacity:0!important}.measuring .still{opacity:1!important}.measuring:not(.filmed) .veil{display:none!important}.measuring:not(.filmed) :is(.stop,.lead)::before{display:block!important}

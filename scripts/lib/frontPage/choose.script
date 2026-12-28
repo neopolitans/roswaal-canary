@@ -149,3 +149,25 @@ function film(F,fromLive){document.body.classList.add('filmed');if(!fromLive)sti
  say('live',asked?'asked for':'measuring');if(!asked)measure();
  for(const n of need){const s=document.createElement('script');s.src=`front/data-${n}.js${VER}`;s.async=true;s.onerror=()=>{if(!live){say('stills','her pieces did not come');stills()}};document.head.append(s)}
  setTimeout(()=>{if(!live&&shows==='live')stills()},2500)})();
+
+// ---- the painted stop: at "Build Places" the street turns to ink, to watercolour, to oil, and back. The three pictures were drawn
+// once by the editor's own SketchbookEffect (its presets Ink and wash, Watercolour, Oil painting) from a place holding this very
+// street and her, at this stop's camera on a 16:9 screen; nothing here imitates them. Each change takes half a second and rests
+// between; a press on the picture goes to the next. With less motion asked for nothing changes by itself. On a screen of another
+// shape the camera stands elsewhere, so there it is left out.
+(()=>{const AT=5,LOOKS=[['ink','Ink and wash'],['watercolour','Watercolour'],['oil','Oil painting']],box=document.createElement('div');box.id='paint';box.setAttribute('aria-hidden','true');
+ const cap=document.createElement('p');cap.id='painted';cap.setAttribute('role','status');document.querySelector('.dip').before(box);box.after(cap);
+ let imgs=null,state=-1,since=0,held=0,there=0;
+ const fits=()=>{const a=innerWidth/innerHeight;return!upright.matches&&a>1.7&&a<1.86&&!ARG.has('nopaint')};
+ const load=()=>{if(imgs)return;imgs=LOOKS.map(([n])=>{const im=new Image();im.decoding='async';im.alt='';im.src=`front/paint-${n}.jpg${VER}`;box.append(im);return im})};
+ // the new picture comes in over the one that shows, which goes only when the new one is whole: the street never shows through between two
+ const set=(k,now)=>{if(k===state)return;const was=state;state=k;since=now;if(imgs){if(k>=0){box.append(imgs[k]);imgs[k].getBoundingClientRect();imgs[k].classList.add('shown');if(was>=0)setTimeout(()=>{if(state!==was)imgs[was].classList.remove('shown')},520)}else imgs.forEach(im=>im.classList.remove('shown'))}cap.textContent=k<0?'':LOOKS[k][1];cap.classList.toggle('shown',k>=0);ROOT.dataset.painted=k<0?'':LOOKS[k][0]};
+ const where5=()=>{const p=filmAt!==null?filmAt:live&&!lagging?sNow:where();return Math.abs(p-AT)};
+ const ready=()=>fits()&&where5()<.004&&!turn&&!reel&&(!live||lagging||drawn[AT]>=1)&&imgs&&imgs.every(im=>im.complete&&im.naturalWidth);
+ setInterval(()=>{const now=performance.now();if(fits()&&where5()<1.2)load();
+  if(!ready()){there=0;if(state>=0)set(-1,now);return}
+  there=there||now;if(calm.matches||now<held)return;
+  // first the street as it is, for three seconds; then each picture for three, and the street again for four
+  if(state<0?now-Math.max(there,since)>(since>there?4000:3000):now-since>3000)set(state+1>=LOOKS.length?-1:state+1,now)},200);
+ stops[AT].addEventListener('click',e=>{if(e.target.closest('a,button')||!ready())return;const now=performance.now();held=now+9000;set(state+1>=LOOKS.length?-1:state+1,now)});
+ window.__paint=()=>({state:state<0?'':LOOKS[state][0],ready:!!ready(),fits:fits()})})();

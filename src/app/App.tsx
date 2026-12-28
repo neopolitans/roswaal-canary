@@ -135,6 +135,7 @@ import {
 } from "./insertObject.js";
 import { isTextEntry } from "./keys.js";
 import { LayoutNotice } from "./LayoutNotice.jsx";
+import { watchKeys } from "./leftByKeys.js";
 import { luauFacts, sameFacts } from "./luauFacts.js";
 import { MapCanvas, MapStrip, MapTools, MapTouchBar } from "./MapCanvas.jsx";
 import {
@@ -3438,15 +3439,19 @@ export function App() {
 		return () => removeEventListener("keydown", onKey);
 	}, [showing, frontFile, frontModel, dialogOpen, savePlace]);
 
-	// Leaving the page with the place's changes not saved: the browser asks.
+	// Leaving the page with the place's changes not saved, or by keys meant for the view: the browser asks.
 	useEffect(() => {
+		const keys = watchKeys(window);
 		const leaving = (e: BeforeUnloadEvent) => {
-			if (!placeSaveState().unsaved && unsavedModels().length === 0) return;
+			if (!keys.slipped() && !placeSaveState().unsaved && unsavedModels().length === 0) return;
 			e.preventDefault();
 			e.returnValue = "";
 		};
 		addEventListener("beforeunload", leaving);
-		return () => removeEventListener("beforeunload", leaving);
+		return () => {
+			keys.stop();
+			removeEventListener("beforeunload", leaving);
+		};
 	}, []);
 
 	/** Tabs closed from their row: the place's asks first when its changes are not saved. */

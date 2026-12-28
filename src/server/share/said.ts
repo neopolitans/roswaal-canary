@@ -88,6 +88,10 @@ export interface Header {
 	place?: unknown;
 }
 
+/** Why something was not done, unless a file or folder of this computer may be named in it. */
+const withoutPlaces = (why: string): string =>
+	/[\\/]/.test(why) ? "The editor could not do that." : why.slice(0, 300);
+
 /** `here`, `done` and `closed` as a device is told them; null for any other. */
 export function toDevice(said: unknown, to: Speaker): FromEditor | null {
 	const { t, editor, view, number, told, n, ok, why } = fieldsOf(said);
@@ -97,7 +101,7 @@ export function toDevice(said: unknown, to: Speaker): FromEditor | null {
 	if (t === "done" && isCount(n))
 		return {
 			...{ t, editor, view: to.view, n, ok: ok === true },
-			...(typeof why === "string" ? { why: why.slice(0, 300) } : {}),
+			...(typeof why === "string" ? { why: withoutPlaces(why) } : {}),
 		};
 	if (t !== "here") return null;
 	const heard = Object.entries(fieldsOf(told)).filter(

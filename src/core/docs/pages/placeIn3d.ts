@@ -133,6 +133,34 @@ export function placeIn3dPage(): DocPage {
 				kind: "info",
 				text: "A larger size needs more GPU memory: if one fails, try a smaller. Video sizes other than the view's need the WebGPU renderer.",
 			},
+			{ t: "h", level: 2, text: "Share View" },
+			{
+				t: "p",
+				text:
+					"Experimental, and in the installed Roswaal only. Tablets, phones and other computers in " +
+					"your home network look at the open place from cameras of their own, and draw in its " +
+					"sketch where you let them. Turn it on in **Settings › Place Editor › Editing › Share " +
+					"View**.",
+			},
+			{
+				t: "ol",
+				items: [
+					"Choose **Share View** in Roswaal's menu, then **Open Share View**. Windows may ask whether Roswaal may use the network: allow it.",
+					"A new device first has to trust your computer, once: **New Device? Trust First**. Compare the fingerprint before you turn the trust on.",
+					"Scan the code with the device. It shows four digits.",
+					"Press **Let In** beside the same digits, so that you let in the right device.",
+					"**Let It Draw** lets it draw in Sketch. What a device rubs out, Undo on that device brings back, and not Undo in the editor.",
+				],
+			},
+			{
+				t: "ul",
+				items: [
+					"**What it opens.** While Share View's window is open, your computer answers in your home network, over https. Devices see the place, its sketch and what is picked. They cannot change the place, open other files or see scripts' source. Nothing goes to the internet.",
+					"**How to close it.** Close its window, or press **Close Share View**. Opening another project closes it too. **Remove** lets one device go.",
+					"**Where it works.** Up to six devices, in the same network as the computer. A guest network usually keeps devices apart.",
+					"**Taking the trust back.** **Forget Trust…** throws away your computer's part. Each device still trusts it until you take it off there: Share View says how.",
+				],
+			},
 			{ t: "h", level: 2, text: "Without the 3D" },
 			{
 				t: "p",

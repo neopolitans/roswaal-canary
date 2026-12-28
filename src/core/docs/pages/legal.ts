@@ -25,7 +25,7 @@ const EFFECTIVE = "7 November 2026";
  */
 export const LEGAL_EDITED = {
 	terms: "10 December 2026",
-	privacy: "27 December 2026",
+	privacy: "28 December 2026",
 } as const;
 
 function datesOf(edited: string) {
@@ -165,7 +165,8 @@ export function privacyPage(): DocPage {
 			{
 				t: "ul",
 				items: [
-					"**Only your computer, and only your account, can use it.** The daemon listens on 127.0.0.1, so nothing else on your network can connect to it, and it answers only requests that carry its key.",
+					"**Only your computer, and only your account, can use it.** The daemon listens on 127.0.0.1, so nothing else on your network can connect to it, and it answers only requests that carry its key. Share View, below, is separate from it.",
+					"**Your home network, only while Share View is open.** Share View is off until you turn it on. While its window is open, a second server answers on your computer's address in your home network, to devices you let in one by one. They are sent the open place, its sketch, what is picked, and the downloaded assets the place uses. Nothing is sent to the internet or to Roswaal's author. A certificate and its key are kept in `.roswaal/share` in your home folder, readable only by your account, until you forget them in Settings.",
 					"**Only your project, and its key.** It reads and writes the project folder you choose, and any file you name to the command, such as a place you export. Each time it starts it writes a new key to `.roswaal` in your home folder, readable only by your account. The editor you open from it keeps that key in the tab's session storage, which the browser clears when the tab is closed. If you sign in with Roblox, the sign-in is kept beside the key, as below. For the memory bar, it reads how much memory your computer has and how much is in use; that stays on your computer. Nothing else of yours is touched.",
 					"**Online only when you ask.** It installs a package from the [Wally](https://wally.run) registry, or fetches a repository from GitHub, when you tell it to. If you sign in with Roblox, it also reaches Roblox's APIs, as below. It makes no other requests.",
 					"**Those services' own policies** cover those requests; they are listed below.",

@@ -1,6 +1,6 @@
 /**
  * Share View at home, over a real socket with a real certificate: who may do
- * what, and that everything else is refused. `docs/SHARE-VIEW-SECURITY.md`
+ * what, and that everything else is refused. `src/server/share/SECURITY.md`
  * names the test for each refusal it promises.
  */
 
@@ -543,7 +543,10 @@ describe("what a device is told", () => {
 		const one = await letIn();
 		const two = await letIn();
 		share.fromPage({ m: { t: "done", editor: "editor1", view: one.view, n: 1, ok: true } });
-		await until(() => one.heard("done").length);
+		const why = "C:\\Users\\somebody\\sketch could not be written.";
+		share.fromPage({ m: { t: "done", editor: "editor1", view: one.view, n: 2, ok: false, why } });
+		await until(() => one.heard("done").length > 1);
+		expect(one.heard("done")[1].why).toBe("The editor could not do that.");
 		expect(two.heard("done")).toEqual([]);
 	});
 

@@ -1,6 +1,7 @@
 /** In Settings: throws away what devices trust for Share View, and says what is left to do on each. */
 
 import { useState } from "react";
+import "./share.css";
 import { Away } from "./Away.jsx";
 import { forgetTrust } from "./press.js";
 

@@ -307,7 +307,7 @@ export const WORDS = {
 	},
 	shareTrust: {
 		title: "Trust for Share View",
-		help: "Throws away the certificate your devices trust. Each device still lists it until you take it off there.",
+		help: "Throws away this computer's part. Each device still trusts it until you take it off there.",
 		words: ["certificate", "https", "fingerprint", "forget", "remove"],
 		needs: ["share", "shareView"],
 	},

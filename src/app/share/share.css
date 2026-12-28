@@ -117,10 +117,23 @@
 	font-family: ui-monospace, Consolas, monospace;
 	overflow-wrap: anywhere;
 }
+.share-forget {
+	display: grid;
+	justify-items: start;
+	gap: 8px;
+}
+.share-forget p {
+	margin: 0;
+}
+.share-forget ul {
+	margin: 4px 0 0;
+	padding-left: 18px;
+}
 /* On a device, before there is a picture: a finger's sizes. */
 .share-first {
 	position: fixed;
 	inset: 0;
+	z-index: 100;
 	box-sizing: border-box;
 	display: grid;
 	place-content: center;

@@ -1,0 +1,159 @@
+# Share View at home: who can do what
+
+Share View lets other devices of a home network look at the open project, and
+draw in its sketch where they are let. It is experimental, off until it is
+turned on in Settings, and only in the installed Roswaal. This says what it
+opens, what each person near it could do, and which test holds each refusal.
+The tests are in `tests/share.test.ts` unless another file is named.
+
+## What it opens
+
+- The daemon stays as it is: on 127.0.0.1, with its key.
+- While Share View's page is open and **Open Share View** was pressed, there is
+  a second server (`door.ts`): https, on one private IPv4 address of this
+  computer, on the first free port of 4481 to 4485.
+- It is shut when that page is closed (after 5 seconds, so that the page can be
+  loaded again; nothing of the project is answered meanwhile), when another
+  project is opened, and when Roswaal ends.
+- It has a list of its own of what it answers (`answersOf`). It never has the
+  daemon's app, session, routes or key.
+
+| Asked for | By whom |
+| --- | --- |
+| The page for devices, the editor's public files, the trust page, the certificate | anybody in the same network |
+| Coming in with a code | anybody in the same network with the code |
+| The stream, and leaving | a device whose code was taken |
+| Six readings, and saying where its camera is | a device let in by a press on the computer |
+| Drawing in Sketch | a device let in that was also let draw |
+
+Nothing else can be asked for: *answers nothing of the daemon's but the six
+readings, to one that may do all it can*.
+
+## A stranger in the same network
+
+Can: load the pages in the table's first row, so learn that Roswaal is open
+here; take up connections (80 in all, 12 from each address, so seven addresses
+can keep others out while they try). Cannot:
+
+- read or change anything of the project: *gives anybody in the network its
+  pages and the certificate, and nothing else without a key*;
+- guess a code: it has 128 bits, holds for two minutes and one device, and ten
+  wrong ones stop an address for a minute: *takes a code for one device, and
+  shows another*, *takes none that is old*, *takes no more tries from one that
+  guesses*;
+- read a file by a clever path: *serves no file by a path that leads elsewhere*;
+- come from another network than the one chosen: *cuts off who is not in that
+  network*, and `tests/sharecertificate.test.ts`, *tell a neighbour from one
+  behind the router*.
+
+A web page open in somebody's browser cannot reach in either: *refuses another
+name, another site and another origin*, *is framed by nobody, asks nobody else
+and is kept nowhere*.
+
+## A stranger with a photo of the code
+
+May ask to come in, once, within the two minutes. They then wait, and are told
+four digits and nothing else: *tells one that waits its digits, the same as
+here, and nothing of the project*. Somebody at the computer would have to press
+**Let In**. The digits are there so that the right device is let in. They do
+not prove that nobody stands between the two: a page cannot see the certificate
+it came with. That is what trusting the certificate is for.
+
+## A device that was let in
+
+Can see the place the editor shows, with the names of everything in it, its
+sketch, and shapes not made yet; which part is picked; and where the cameras
+are. If it may draw, it can draw, and rub out anything in the sketch. Undo in
+the editor takes back what was done in the editor alone: what a device rubbed
+out is brought back by Undo on that device, for as long as it is there. So let
+draw whom you would hand the pencil. Cannot:
+
+- change the place, save, or do anything of Build: *is only looking, until it
+  is let draw, and drawing after that and nothing else*;
+- speak for another view or for a window of the editor's own, which may do
+  more: *is written anew: its view, camera and project are not its own to
+  choose*. The channel by which the editor knows its own windows is carried by
+  nobody;
+- see another file of the project, or a script's source or which file writes
+  it: *is of the place alone that the editor shows, and of no other file*,
+  *is no script's source, and not which file of the project writes it*;
+- get an asset the place does not name, or have one downloaded through your
+  sign-in: *is no asset but those the place names, through nobody's sign-in*;
+- learn the project's folder, your account's name on the computer or who is
+  signed in with Roblox: *names no folder of this computer*.
+
+It is let go by **Remove**, or after half an hour without a word: *lets one go
+that is refused*, *knows it again after it slept, and lets it go after half an
+hour*. A device in somebody else's hands can do what it was let do until then.
+A slow one cannot fill the computer's memory: *is told less, and is let go
+before what waits for it fills the memory*.
+
+What it saw it may keep: a picture on its screen cannot be taken back.
+
+## Somebody between the device and the computer
+
+Sees nothing and changes nothing once a device trusts the certificate: the
+browser refuses any other. **The weak moment is the first trust.** Somebody
+already in the network could then hand the device a certificate of their own,
+and one that is trusted could stand in for any site there. So the computer
+shows the fingerprint to compare before the trust is turned on, and the page on
+the device says to; it does not show the fingerprint itself, as that page could
+be the stranger's. If somebody trusts without comparing, nothing here helps.
+
+A device that goes past its browser's warning each time, and never trusts, has
+no protection from somebody in between.
+
+## The certificate and its key
+
+Made on this computer the first time Share View is opened in a network
+(`certificate.ts`). The key that signs is let go at once and is in no file, so
+nobody can make a second certificate that a device would believe: *never writes
+the key that signs* (`tests/sharekeeping.test.ts`), *hands on no key that
+signs* (`tests/sharecertificate.test.ts`).
+
+What is kept, in `.roswaal/share` in your home folder, is the door's own
+certificate and key. The certificate names the addresses a router may give in
+that network, up to 254, so that a new address needs no new trust. It lasts a
+year.
+
+**Somebody who copies that key**, and is in that network, could stand in for
+any of those addresses toward a device that trusts it: this computer, but also
+a printer, a television, a storage box or a neighbour's device that has one of
+them. That works on https alone, and only on devices that trust this
+certificate. The two addresses that are most often the router's (.1 and .254)
+are left out, but a router may have another, or a second one, and that could be
+stood in for as well. It is no use in another network, unless that has the same
+addresses, as many homes do (192.168.0 and 192.168.1), and the device is
+there too; nor for any site on the internet.
+
+So the key is readable by your account alone, and that is looked at each time
+the door opens. One that another account could read is thrown away and made
+anew: *throws away a key that another account could read, and says so*, *stays
+closed where no key can be kept from others*, *is looked at as this system has
+it* (`tests/sharekeeping.test.ts`). Administrators of the computer can always
+read it, as can any program that runs as you.
+
+**Forgetting** throws away this computer's part only. A device goes on trusting
+until it is taken off there. If the key may have been copied, take it off every
+device: forgetting here does not undo a copy.
+
+## A project made by somebody else
+
+Its place is data here: it is drawn, and none of its scripts are run or sent.
+It can name assets, and a device can then ask for those of them that are
+already on this computer for that project; it cannot have others fetched. It
+cannot turn Share View on, let a device in or change what one may do: all of
+that is pressed on the page. Opening another project shuts the door: *comes
+with another project, and not with the same one opened again*.
+
+## Another program on this computer
+
+Under your own account it can read the daemon's key and could do what you can,
+with or without Share View. Under another account it can reach the door as any
+stranger in the network can, and neither key.
+
+## What was not looked into
+
+- Whether iPadOS keeps to the certificate's own limit on addresses. Nothing
+  here depends on it, as the key that signs is gone.
+- What a firewall or a guest network lets through. Share View changes neither.

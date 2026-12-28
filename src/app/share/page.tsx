@@ -267,8 +267,8 @@ function Trust({
 				{sure && (
 					<div className="share-note">
 						<p>
-							This throws this computer's certificate away, so nothing can use it any more. A device
-							still lists it until you take it off there:
+							This throws away this computer's part, its certificate and key. Each device still
+							trusts it until you take it off there:
 						</p>
 						<Away />
 						<button type="button" className="tb danger" onClick={() => act("forget")}>

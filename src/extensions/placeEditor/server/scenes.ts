@@ -69,8 +69,12 @@ export class PlaceScenes {
 	/** Each parsed place's scene, built the first time it is asked for. */
 	private readonly built = new WeakMap<LoadedPlace, PlaceScene>();
 	private kept: Kept | null = null;
-	/** What turned the scene before into each scene the kept one became. */
-	private readonly steps = new WeakMap<PlaceScene, { before: PlaceScene; patch: ScenePatch }>();
+	/**
+	 * What turned the scene before the last into it. Of that one alone: noted
+	 * for each, every scene held the one before it, and none of a session's was
+	 * ever let go (12 MB an edit in a place of 245,000 parts, 28 Dec 2026).
+	 */
+	private step: { scene: PlaceScene; before: PlaceScene; patch: ScenePatch } | null = null;
 	/** TESTS ONLY: the check of the kept scene waiting for edits to pause. */
 	private pendingCheck: ReturnType<typeof setTimeout> | null = null;
 
@@ -110,6 +114,7 @@ export class PlaceScenes {
 	/** The kept scene let go, and the scenes held for `since` of any project but `root`'s. */
 	private letGo(root: string | undefined): void {
 		this.kept = null;
+		this.step = null;
 		if (this.pendingCheck) clearTimeout(this.pendingCheck);
 		this.pendingCheck = null;
 		for (const key of [...this.held.keys()])
@@ -161,10 +166,13 @@ export class PlaceScenes {
 			return { scene, ...(tree ? { tree } : {}) };
 		}
 		// What the kept scene worked out, where it is since that very scene.
-		const step = this.steps.get(scene);
+		const { step } = this;
 		return {
 			scene,
-			patch: step?.before === was.scene ? step.patch : diffScene(was.scene, scene),
+			patch:
+				step?.scene === scene && step.before === was.scene
+					? step.patch
+					: diffScene(was.scene, scene),
 		};
 	}
 
@@ -251,7 +259,7 @@ export class PlaceScenes {
 			if (renamed) was.scene.renumbered(changed, idOf);
 			else {
 				const patch = was.scene.edited(changed);
-				if (patch) this.steps.set(was.scene.scene, { before, patch });
+				if (patch) this.step = { scene: was.scene.scene, before, patch };
 			}
 			return was.scene;
 		}

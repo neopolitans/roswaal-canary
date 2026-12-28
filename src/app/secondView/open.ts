@@ -22,14 +22,20 @@ export function shareAddress(
 	return said && /^\/[^/\\]/.test(said) ? said : null;
 }
 
-/** Opens it for the project `root`, in the one window it has: nobody is let in by that alone. */
+/**
+ * Opens it for the project `root`: nobody is let in by that alone. Apart from
+ * this window (`noopener`), so that it is a process of its own: windows that
+ * know each other share one, and its 4 GB, and go down together (28 Dec 2026).
+ * So it has no name to be found by. That there is one of them is the page's
+ * own to see to: a new one has the one before it close.
+ */
 export function openShareView(root: string): void {
 	const address = shareAddress();
 	if (address)
 		window.open(
 			`${address}#project=${encodeURIComponent(root)}`,
-			"roswaal-share",
-			"popup,width=900,height=620",
+			"_blank",
+			"popup,noopener,width=900,height=620",
 		);
 }
 

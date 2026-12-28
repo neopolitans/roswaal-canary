@@ -1,10 +1,28 @@
 /** The sketch's Folder (`sketchFolder.ts`) put in a place, in the stead of an earlier one, or taken out whole. */
 
 import type { RbxDocument, RbxInstance } from "./dom.js";
+import { takeReadBack } from "./edit.js";
 import { readRbx } from "./index.js";
 import { parentProblem } from "./instanceRules.js";
-import { changeInstances } from "./instances.js";
+import { changeInstances, type InstanceChange } from "./instances.js";
 import { isSketchFolder, othersIn } from "./sketchFolder.js";
+
+/** A file, and the reading of it where there is one. */
+export interface ReadFile {
+	bytes: Uint8Array;
+	doc?: RbxDocument;
+}
+
+/**
+ * The file with `change` made, and the reading that checked it, for whoever
+ * asks more of that file. A change leaves it to be taken; left where it was, a
+ * whole second reading of the place stayed in memory after an export (28 Dec
+ * 2026).
+ */
+function changed(bytes: Uint8Array, change: InstanceChange, doc: RbxDocument): ReadFile {
+	const out = changeInstances(bytes, change, { doc }).bytes;
+	return { bytes: out, doc: takeReadBack(out) };
+}
 
 /** The sketch's Folders in `doc`, one inside another counted once. */
 export function sketchFolders(doc: RbxDocument): RbxInstance[] {
@@ -27,11 +45,19 @@ export function withSketchFolder(
 	folder: RbxInstance | null,
 	goes: (other: RbxInstance) => boolean = () => true,
 ): Uint8Array {
-	const doc = readRbx(bytes);
+	return readWithSketch({ bytes }, folder, goes).bytes;
+}
+
+/** The same, of a file read already, whose reading is changed with it: nobody else's. */
+export function readWithSketch(
+	{ bytes, doc = readRbx(bytes) }: ReadFile,
+	folder: RbxInstance | null,
+	goes: (other: RbxInstance) => boolean = () => true,
+): ReadFile {
 	const old = sketchFolders(doc).filter(goes);
 	const workspace = doc.roots.find(({ className }) => className === "Workspace");
 	const makes = folder && workspace ? [folder] : [];
-	if (old.length === 0 && makes.length === 0) return bytes;
+	if (old.length === 0 && makes.length === 0) return { bytes, doc };
 	const others = old.flatMap((one) =>
 		othersIn(one).flatMap((inst) => {
 			const { parent } = one;
@@ -39,7 +65,7 @@ export function withSketchFolder(
 			return [{ item: inst.ref!, parent: parent.ref! }];
 		}),
 	);
-	return changeInstances(
+	return changed(
 		bytes,
 		{
 			kind: "arrange",
@@ -48,8 +74,8 @@ export function withSketchFolder(
 			removes: old.map(({ ref }) => ref!),
 			fresh: true,
 		},
-		{ doc },
-	).bytes;
+		doc,
+	);
 }
 
 /** Whether the Folder is the place's own sketch, and not one in a Model. */
@@ -67,7 +93,7 @@ export function withSketchesIn(
 		const doc = readRbx(out);
 		const top = doc.roots[i];
 		const old = sketchFolders(doc).filter((one) => isIn(one, top) && goes(one));
-		out = changeInstances(
+		out = changed(
 			out,
 			{
 				kind: "arrange",
@@ -85,7 +111,7 @@ export function withSketchesIn(
 				removes: old.map(({ ref }) => ref!),
 				fresh: true,
 			},
-			{ doc },
+			doc,
 		).bytes;
 	});
 	return out;

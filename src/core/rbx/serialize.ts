@@ -1084,8 +1084,11 @@ export interface ConvertedPlace {
 }
 
 /** The kinds of property a conversion of these bytes would leave out. */
-export function leftOutOf(bytes: Uint8Array): [string, number][] {
-	return [...readRbx(bytes).undecoded].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+export function leftOutOf(
+	bytes: Uint8Array,
+	doc: Pick<RbxDocument, "undecoded"> = readRbx(bytes),
+): [string, number][] {
+	return [...doc.undecoded].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 
 /**

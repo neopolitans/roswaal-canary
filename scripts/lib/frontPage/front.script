@@ -4,27 +4,29 @@ const TOOL='Roswaal';
 for(const el of document.querySelectorAll('.tool'))el.textContent=TOOL;
 // All the words, in one list, by stop. The author's own (written with "Write" in the draft bar) go here.
 const WORDS=[
- {"h": "{tool}", "p": "Sketch, Sculpt, Build, Script.\n\nIn the palms of your hands.", "of": "Aemoria, The Goddess of Divine Water.\n\nShe bestows her divine springs unto the people. Beautifully sculpted at about 200,000 Roblox parts, every one a block or a wedge.", "on": "Explore"},
- {"num": "1 of 8", "h": "Sketch in Space", "p": "Draw what you see, how you see it and where you see it should be. In full 3D.", "tag": "In Progress"},
- {"num": "2 of 8", "h": "Sculpt Freely", "p": "Sculpt the elements of nature, reshape them and refine them. With a stylus, mouse or touch.", "tag": "In Progress"},
- {"num": "3 of 8", "h": "Define Brushes", "p": "Ivy, lanterns, ropes, hair and more, in a single stroke. Or make your own from parts.", "tag": "In Progress"},
- {"num": "4 of 8", "h": "Draw Water", "p": "Tides, ripples, falls and breaking waves. The goddess' own element.", "tag": "In Progress"},
- {"num": "5 of 8", "h": "Build Places", "p": "Edit your experiences and see them as your players will. Capture their beauty with all-new Effects."},
- {"num": "6 of 8", "h": "Edit Models", "p": "Work on models where they stand, or isolate them for finer detailing. All while never leaving your project.", "tag": "In Progress"},
- {"num": "7 of 8", "h": "Script", "p": "Bring experiences to life with graphs of nodes, or the Luau you know. All in specially designed editors for any form."},
- {"num": "8 of 8", "h": "Everywhere", "p": "Tested and fit manually to a fleet of real hardware and real peripherals. Tablets, Phones, Laptops, Desktops. Styluses, Mice, Trackpads and Touchscreens."},
- {"h": "And it's yours.", "p": "Free forever and 0BSD. No account or price, ever.", "go": "Open {tool}"}
+ {"h": "{tool}", "p": "The flow of creation, in your palms.", "of": "Aemoria, The Goddess of Divine Water.\n\nShe bestows her divine springs unto the people. Beautifully sculpted at about 200,000 Roblox parts, every one a block or a wedge.", "on": "Explore"},
+ {"num": "2 of 9", "h": "Sketch in Space", "p": "Draw what you see, how you see it and where you see it should be. In full 3D.", "tag": "In Progress"},
+ {"num": "3 of 9", "h": "Sculpt Freely", "p": "Sculpt the elements of nature, reshape them and refine them. With a stylus, mouse or touch.", "tag": "In Progress"},
+ {"num": "4 of 9", "h": "Define Brushes", "p": "Ivy, lanterns, ropes, hair and more, in a single stroke. Or make your own from parts.", "tag": "In Progress"},
+ {"num": "5 of 9", "h": "Draw Water", "p": "Tides, ripples, falls and breaking waves. The goddess' own element.", "tag": "In Progress"},
+ {"num": "6 of 9", "h": "Build Places", "p": "Edit your experiences and see them as your players will. Capture their beauty with all-new Effects."},
+ {"num": "7 of 9", "h": "Edit Models", "p": "Work on models where they stand, or isolate them for finer detailing. All while never leaving your project.", "tag": "In Progress"},
+ {"num": "8 of 9", "h": "Script", "p": "Bring experiences to life with graphs of nodes, or the Luau you know. All in specially designed editors for any form."},
+ {"num": "9 of 9", "h": "Everywhere", "p": "Tested and fit manually to a fleet of real hardware and real peripherals. Tablets, Phones, Laptops, Desktops. Styluses, Mice, Trackpads and Touchscreens."},
+ {"h": "And it's yours.", "p": "Free forever and 0BSD. No account or price, ever.", "go": "Open {tool}"},
+ {"num": "1 of 9"}
 ];
 const $=i=>document.getElementById(i),view=$('view'),ARG=new URLSearchParams(location.search);if(ARG.has('noshade'))document.documentElement.classList.add('noshade');
-const stops=[...document.querySelectorAll('.stop')],marks=[...document.querySelectorAll('.marks a')],N=stops.length;
+// The logo screen (#s0, .lead) comes before the stops and is none of them: it is at -1, and the view turns round her there.
+const leadEl=$('s0'),leadDot=document.querySelector('.marks a'),stops=[...document.querySelectorAll('.stop')],marks=[...document.querySelectorAll('.marks a')].slice(1),N=stops.length;
 const upright=matchMedia('(max-aspect-ratio:4/5)'),calm=matchMedia('(prefers-reduced-motion:reduce)');
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x)),lerp=(a,b,t)=>a+(b-a)*t,smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
 const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]],sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],mul=(a,s)=>[a[0]*s,a[1]*s,a[2]*s],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>{const l=Math.hypot(a[0],a[1],a[2])||1;return[a[0]/l,a[1]/l,a[2]/l]},mix3=(a,b,t)=>[lerp(a[0],b[0],t),lerp(a[1],b[1],t),lerp(a[2],b[2],t)];
 
 // ---- where one is: the page's own scrolling. A stop is one screen; arrows, the marks, a swipe and the wheel all scroll.
-const pitch=()=>stops[1].offsetTop-stops[0].offsetTop||innerHeight,where=()=>clamp(scrollY/pitch(),0,N-1);
-let at=-1;
-function mark(){const i=Math.round(where());if(i===at)return;at=i;marks.forEach((a,k)=>k===i?a.setAttribute('aria-current','step'):a.removeAttribute('aria-current'))}
+const pitch=()=>stops[1].offsetTop-stops[0].offsetTop||innerHeight,where=()=>clamp((scrollY-stops[0].offsetTop)/pitch(),-1,N-1);
+let at=-2;
+function mark(){const i=Math.round(where());if(i===at)return;at=i;i<0?leadDot.setAttribute('aria-current','step'):leadDot.removeAttribute('aria-current');marks.forEach((a,k)=>k===i?a.setAttribute('aria-current','step'):a.removeAttribute('aria-current'))}
 // To a neighbour the view flows. Further away it does not run through every view between: the picture dips into the water's light,
 // and comes up at the new stop. A change of mind on the way only changes where it comes up.
 // To a neighbour the view flows along its leg. Further away it does not run through the stops between: it makes one calm turn round her,
@@ -39,14 +41,14 @@ function startTurn(i){if(!live||lagging||calm.matches){jump(i);return}if(turn&&t
 function turnView(now){const T=turn,u=clamp(T.u0+(now-T.t0)/T.dur*(1-T.u0),0,1),e=u*u*u*(u*(u*6-15)+10),B=viewAt(T.to),on=Math.min(smooth(u/.3),smooth((1-u)/.3)),th=T.a+T.d*e;
  const R=[AXIS[0]+Math.sin(th)*RING.r,RING.y,AXIS[1]+Math.cos(th)*RING.r],L=mix3(T.from.eye,B.eye,e);
  return{eye:mix3(L,R,on),at:mix3(mix3(T.from.at,B.at,e),RING.at,on),fov:lerp(lerp(T.from.fov,B.fov,e),RING.fov,on),x:lerp(T.from.x,B.x,e)*(1-on),y:lerp(T.from.y,B.y,e)*(1-on),u,e}}
-const to=i=>{i=clamp(i,0,N-1);if(turn||Math.abs(i-where())>1.25)startTurn(i);else stops[i].scrollIntoView({behavior:calm.matches?'auto':'smooth',block:'start'})};
-addEventListener('click',e=>{const a=e.target.closest('a[href^="#s"]');if(!a||document.body.classList.contains('writing'))return;e.preventDefault();const i=+a.getAttribute('href').slice(2);to(i);history.replaceState(null,'','#s'+i)});
+const to=i=>{i=clamp(i,-1,N-1);if(turn||Math.abs(i-where())>1.25){startTurn(Math.max(0,i));if(i<0){if(turn)turn.then=()=>to(-1);else setTimeout(()=>to(-1),900)}}else(i<0?leadEl:stops[i]).scrollIntoView({behavior:calm.matches?'auto':'smooth',block:'start'})};
+addEventListener('click',e=>{const a=e.target.closest('a[href^="#s"]');if(!a||document.body.classList.contains('writing'))return;e.preventDefault();const h=a.getAttribute('href'),i=h==='#s0'?-1:h==='#sf'?0:+h.slice(2);to(i);history.replaceState(null,'',h)});
 addEventListener('scroll',()=>{mark();words();wake()},{passive:true});
-addEventListener('keydown',e=>{if(e.altKey||e.ctrlKey||e.metaKey||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)||e.target.isContentEditable)return;const i=turn?turn.to:Math.round(where()),k=e.key;const on=['ArrowDown','ArrowRight','PageDown'].includes(k)||k===' '&&!e.shiftKey,back=['ArrowUp','ArrowLeft','PageUp'].includes(k)||k===' '&&e.shiftKey,go=on?i+1:back?i-1:k==='Home'?0:k==='End'?N-1:null;if(go===null||k===' '&&e.target.closest('a,button'))return;e.preventDefault();to(go)});
+addEventListener('keydown',e=>{if(e.altKey||e.ctrlKey||e.metaKey||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)||e.target.isContentEditable)return;const i=turn?turn.to:Math.round(where()),k=e.key;const on=['ArrowDown','ArrowRight','PageDown'].includes(k)||k===' '&&!e.shiftKey,back=['ArrowUp','ArrowLeft','PageUp'].includes(k)||k===' '&&e.shiftKey,go=on?i+1:back?i-1:k==='Home'?-1:k==='End'?N-1:null;if(go===null||k===' '&&e.target.closest('a,button'))return;e.preventDefault();to(go)});
 mark();
 
 // ---- the words, from the one list
-[...document.querySelectorAll('.marks a')].forEach((a,i)=>{if(i)a.setAttribute('aria-label',WORDS[i].h.replaceAll('{tool}',TOOL).replace(/\s+/g,' '))});
+marks.forEach((a,i)=>{if(i)a.setAttribute('aria-label',WORDS[i].h.replaceAll('{tool}',TOOL).replace(/\s+/g,' '))});
 for(const el of document.querySelectorAll('[data-w]'))el.textContent=String(WORDS[+el.closest('.words').dataset.stop][el.dataset.w]).replaceAll('{tool}',TOOL);
 const shape=()=>upright.matches?'tall':'wide';
 
@@ -58,12 +60,12 @@ if(upright.matches)$('s0').querySelector('.still').src='front/still-0p.jpg';
 
 // ---- the journey: where the eye is at each stop, what it looks at, how wide, and which third she stands in (x: -1 left edge, 1 right edge)
 // In her own measure: studs, the sea at y 0, x to her left, z to her front. `p` is the same stop on an upright screen.
-const HANDS=[{"palm":[44.03,127.16,-10.22],"lip":[44.03,127.16,-10.22],"flat":[0.99,0,0.14],"land":[70.33,0,-6.37]},{"palm":[77.43,93.39,-17.63],"lip":[77.43,93.39,-17.63],"flat":[0.99,0,-0.1],"land":[104.96,0,-20.43]},{"palm":[66.58,69.08,-59.93],"lip":[66.58,69.08,-59.93],"flat":[0.74,0,-0.67],"land":[87.6,0,-79.1]},{"palm":[22.05,63.56,-66.76],"lip":[22.05,63.56,-66.76],"flat":[0.21,0,-0.98],"land":[28.24,0,-95.77]},{"palm":[-22.49,63.32,-66.71],"lip":[-22.49,63.32,-66.71],"flat":[-0.19,0,-0.98],"land":[-28.02,0,-95.73]},{"palm":[-66.13,69.95,-60.15],"lip":[-66.13,69.95,-60.15],"flat":[-0.75,0,-0.66],"land":[-87.72,0,-78.92]},{"palm":[-77.48,92.82,-17.34],"lip":[-77.48,92.82,-17.34],"flat":[-0.99,0,-0.12],"land":[-104.85,0,-20.61]},{"palm":[-43.98,127.36,-9.77],"lip":[-43.98,127.36,-9.77],"flat":[-0.99,0,0.14],"land":[-70.32,0,-6.17]}];
+const HANDS=[{"palm":[75,119,-8],"lip":[75,119,-8],"flat":[1,0,0],"land":[104,0,-8]},{"palm":[67.57,96,-40.54],"lip":[67.57,96,-40.54],"flat":[0.9,0,-0.43],"land":[93.7,0,-53.12]},{"palm":[46.76,78,-66.64],"lip":[46.76,78,-66.64],"flat":[0.62,0,-0.78],"land":[64.84,0,-89.31]},{"palm":[16.69,68,-81.12],"lip":[16.69,68,-81.12],"flat":[0.22,0,-0.97],"land":[23.14,0,-109.39]},{"palm":[-16.69,68,-81.12],"lip":[-16.69,68,-81.12],"flat":[-0.22,0,-0.97],"land":[-23.14,0,-109.39]},{"palm":[-46.76,78,-66.64],"lip":[-46.76,78,-66.64],"flat":[-0.62,0,-0.78],"land":[-64.84,0,-89.31]},{"palm":[-67.57,96,-40.54],"lip":[-67.57,96,-40.54],"flat":[-0.9,0,-0.43],"land":[-93.7,0,-53.12]},{"palm":[-75,119,-8],"lip":[-75,119,-8],"flat":[-1,0,0],"land":[-104,0,-8]}];
 // A hand's view is given from where its water lands: the eye `far` studs out to sea, `side` to the right, `up` high; it looks at a point `ao` out, `au` right, `ay` high.
 const hv=(i,v)=>{const h=HANDS[i-1],o=h.flat,t=[o[2],0,-o[0]],q={far:100,side:0,up:30,ao:0,au:0,ay:30,fov:46,x:0,...v};return{eye:add(add(h.land,mul(o,q.far)),add(mul(t,q.side),[0,q.up,0])),at:add(add(h.land,mul(o,q.ao)),add(mul(t,q.au),[0,q.ay,0])),fov:q.fov,x:q.x,y:q.y||0,p:q.p,xmax:q.xmax,back:q.back,fit:q.fit}};
 const VIEWS=[
  {eye:[-44,34,215],at:[0,60,0],fov:36,x:.3},
- hv(1,{far:162,side:-30,up:37,ao:10,au:-36,ay:58,fov:54,x:-.3}),ARG.get('sculpt')==='wide'?hv(2,{far:132,side:72,up:34,ay:46,fov:50,x:.3,back:.95}):ARG.get('sculpt')==='near'?hv(2,{far:86,side:48,up:32,ao:4,ay:31,fov:42,x:.24,back:1}):hv(2,{far:142,side:66,up:35,ay:53,fov:50,x:.32,back:1}),hv(3,{far:108,side:-18,up:27,ay:45,x:-.3,xmax:1.2,back:1.28,p:{y:.22}}),hv(4,{far:118,side:40,up:27,ay:32,x:.3}),
+ hv(1,{far:150,side:-30,up:37,ao:10,au:-36,ay:58,fov:54,x:-.3}),ARG.get('sculpt')==='wide'?hv(2,{far:132,side:72,up:34,ay:46,fov:50,x:.3,back:.95}):ARG.get('sculpt')==='near'?hv(2,{far:86,side:48,up:32,ao:4,ay:31,fov:42,x:.24,back:1}):hv(2,{far:142,side:66,up:35,ay:53,fov:50,x:.32,back:1}),hv(3,{far:108,side:-18,up:27,ay:45,x:-.3,xmax:1.2,back:1.28,p:{y:.22}}),hv(4,{far:118,side:40,up:27,ay:32,x:.3}),
  {eye:[2.13,9,-357],at:[0,36,-150],fov:56,x:-.12,back:1,xmax:1.6},hv(6,{far:138,side:30,up:30,ay:42,x:0}),hv(7,{far:400,side:0,up:64,ao:40,ay:50,fov:34,x:-.1,xmax:1,fit:true}),hv(8,{far:142,side:24,up:35,ao:38,au:2,ay:19,fov:44,x:.3,xmax:1.7}),
  {eye:[2.1,86.5,48.5],at:[2.1,61.4,32.4],fov:27,x:0,xmax:1,p:{y:-.04,back:1.15}},
 ];
@@ -80,7 +82,9 @@ const FACE={eye:[-.5,91,61],at:[-.5,89.6,9],fov:31,x:0};let FACEW=null;const eas
 const HANDS_SECS=6.4,HANDS_BACK=2.8;
 function toHands(f){const A=WAY[N-2],F=FACEW,B=WAY[N-1];if(f<.344){const e=ease5(f/.344),th=lerp(A.th,F.th,e),r=lerp(A.r,F.r,e**.8);return{eye:[AXIS[0]+Math.sin(th)*r,lerp(A.eye[1],F.eye[1],e),AXIS[1]+Math.cos(th)*r],at:mix3(A.at,F.at,e**.7),fov:lerp(A.fov,F.fov,e),x:lerp(A.x,F.x,e),y:lerp(A.y,F.y,e)}}
  const e=ease5(clamp((f-.531)/.469,0,1));return{eye:mix3(F.eye,B.eye,e),at:mix3(F.at,B.at,e),fov:lerp(F.fov,B.fov,e),x:lerp(F.x,B.x,e),y:lerp(F.y,B.y,e)}}
-function viewAt(s){s=clamp(s,0,N-1);if(s>N-2&&FACEW)return toHands(s-(N-2));const i=Math.min(Math.floor(s),N-2),f=s-i,g=f*f*f*(f*(f*6-15)+10),e=lerp(f,g,.8),A=WAY[i],B=WAY[i+1],th=lerp(A.th,B.th,e),r=lerp(A.r,B.r,B.inR?e**B.inR:e); // to her own hands: up first, over her, and in only at the end
+let spin=0;const SPIN=2*Math.PI/72; // once round her in 72 s
+function leadView(s){const A=WAY[0],f=clamp(1+s,0,1),e=f*f*f*(f*(f*6-15)+10),w=((spin+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI,th=A.th+w*(1-e);return{eye:[AXIS[0]+Math.sin(th)*A.r,A.eye[1],AXIS[1]+Math.cos(th)*A.r],at:A.at,fov:A.fov,x:A.x,y:A.y}}
+function viewAt(s){if(s<0)return leadView(s);s=clamp(s,0,N-1);if(s>N-2&&FACEW)return toHands(s-(N-2));const i=Math.min(Math.floor(s),N-2),f=s-i,g=f*f*f*(f*(f*6-15)+10),e=lerp(f,g,.8),A=WAY[i],B=WAY[i+1],th=lerp(A.th,B.th,e),r=lerp(A.r,B.r,B.inR?e**B.inR:e); // to her own hands: up first, over her, and in only at the end
  return{eye:[AXIS[0]+Math.sin(th)*r,lerp(A.eye[1],B.eye[1],B.inY?e**B.inY:e),AXIS[1]+Math.cos(th)*r],at:mix3(A.at,B.at,e),fov:lerp(A.fov,B.fov,e),x:lerp(A.x,B.x,e),y:lerp(A.y,B.y,e)}}
 
 // ---- her pieces (made by make/: extract.luau, arms.mjs, works.mjs, then pack.mjs; stills.mjs for the pictures). A record is 52 bytes (make/lib.mjs): middle, turn, size, colour, clearness, shape, kind, group, when it appears.
@@ -201,6 +205,7 @@ const SCREEN_F=`in vec2 U;in vec3 W;uniform sampler2D pic;uniform float mirror;u
 const MESH_V=`layout(location=0)in vec3 p;layout(location=1)in vec4 c;uniform mat4 vp,lm;uniform vec3 nudge;out vec3 W,C;out vec4 L;out float A;void main(){W=p;C=c.rgb;A=c.a;L=lm*vec4(p,1.);gl_Position=vp*vec4(p,1.);gl_Position.xyz+=nudge*gl_Position.w;}`;
 const MESH_F=SKY+LIGHT+`in vec3 W,C;in vec4 L;in float A;uniform vec3 eye;uniform float mirror,fill,kind;out vec4 o;
 void main(){if(mirror>0.&&W.y<0.)discard;vec3 e=normalize(eye-W),n=normalize(cross(dFdx(W),dFdy(W)));if(dot(n,e)<0.)n=-n;float a=A,nl=max(dot(n,sun),0.),s=shade(L,nl);
+ s=mix(s,1.,(1.-smoothstep(4.2,5.6,length((W.xz-vec2(2.1,32.))*vec2(1.3,1.))))*step(59.,W.y)*step(W.y,63.5)*smoothstep(.4,.7,n.y)*step(C.r+.12,C.b));
  vec3 c=C*C,amb=mix(vec3(.13,.21,.30),vec3(.36,.49,.64),.5+.5*n.y),sc=vec3(1.75,1.46,1.14),r=c*(amb+sc*nl*s+vec3(.78,.74,.66)*pow(.5+.5*dot(n,e),1.6)*(1.-nl*s)*fill);r+=sc*.07*pow(max(dot(n,normalize(sun+e)),0.),26.)*s;
  float rim=pow(1.-abs(dot(n,e)),2.);if(kind>0.){float b=.5+.5*sin(W.y*.42+time*3.1416+W.x*.9+W.z*.7);r=mix(r,vec3(1.05,1.1,1.12),.14*b+.3*rim);a=min(1.,a*(.85+.25*b)+.25*rim*a);}
  float far=1.-exp(-length(eye-W)*.0011);r=mix(r,HOR*.9,far*.55);o=vec4(mirror>0.?min(r,vec3(4.))*.25:tone(r),a);}`;
@@ -396,7 +401,7 @@ const REST={eye:ringAt(0,250,80),at:[0,58,0],fov:40,x:0,y:0};
 const meltEl=document.createElement('canvas');meltEl.id='melt';meltEl.setAttribute('aria-hidden','true');view.after(meltEl);
 // the picture as it is now is laid over the view and let go slowly, so that one shot melts into the next
 function melt(secs){try{meltEl.width=view.width;meltEl.height=view.height;meltEl.getContext('2d').drawImage(view,0,0)}catch{return}meltEl.style.transition='none';meltEl.style.opacity='1';meltEl.getBoundingClientRect();meltEl.style.transition=`opacity ${secs}s ease-in-out`;meltEl.style.opacity='0'}
-function reelMay(now){return live&&!lagging&&(fine>=1||perf.lags===1&&fine>=.7)&&mirrors&&!calm.matches&&!document.hidden&&!turn&&fixed===null&&!ARG.has('noreel')&&!document.body.classList.contains('writing')&&(!document.activeElement||document.activeElement===document.body)&&!(battery&&!battery.charging&&battery.level<.3)&&now-lastInput>REEL_AFTER}
+function reelMay(now){return sNow>-.5&&live&&!lagging&&(fine>=1||perf.lags===1&&fine>=.7)&&mirrors&&!calm.matches&&!document.hidden&&!turn&&fixed===null&&!ARG.has('noreel')&&!document.body.classList.contains('writing')&&(!document.activeElement||document.activeElement===document.body)&&!(battery&&!battery.charging&&battery.level<.3)&&now-lastInput>REEL_AFTER}
 function reelStart(now){fine=1;/* one hitch, as in loading, is forgiven; a second ends the reel */document.body.classList.toggle('atfirst',sNow<.5);reel={t0:now,shots:reelShots(),at:-1,home:sNow,was:[...drawn],total:0,last:null,change:MELT,secs:now/1000};reel.total=reel.shots.reduce((a,q)=>a+q.secs,0);document.body.classList.add('reeling');addEventListener('wheel',reelBlock,{capture:true,passive:false});addEventListener('touchstart',reelBlock,{capture:true,passive:false})}
 // the picture last shown is drawn once more and kept over the view, to melt into what comes
 function reelSnap(R,secs,melting){if(R.last){for(let g=1;g<=8;g++)drawn[g]=g===R.last.s?1:0;draw(R.last.s,secs,true,R.last.v)}else draw(R.home,secs,false);melt(melting)}
@@ -421,9 +426,9 @@ if(FILM)document.documentElement.classList.add('film');
 function size(){W=view.clientWidth;Hh=view.clientHeight;const full=FILM?devicePixelRatio||1:Math.min(devicePixelRatio||1,2,Math.sqrt(2.6e6/Math.max(1,W*Hh))),w=Math.max(1,Math.round(view.clientWidth*full*fine)),h=Math.max(1,Math.round(view.clientHeight*full*fine));if(view.width!==w||view.height!==h){view.width=w;view.height=h}}
 // The words follow the page's scrolling alone, so they come in whatever the picture does.
 // While the picture is drawn they come in with the view, so that they never stand over her before it has turned.
-function words(){const s=filmAt!==null?filmAt:live&&!lagging&&!document.hidden?sNow:where();stops.forEach((el,i)=>{const d=Math.abs(s-i),w=el.querySelector('.words');w.style.opacity=!live&&filmAt===null||d<(i===N-1?.03:.12)?'':String(i===N-1?clamp(1.3-d*10,0,1):clamp(1.25-d*2.1,0,1))});if(!live||lagging){veil(s);badge(s)}}
+function words(){const s=filmAt!==null?filmAt:live&&!lagging&&!document.hidden?sNow:where();stops.forEach((el,i)=>{const d=Math.abs(s-i),w=el.querySelector('.words');w.style.opacity=!live&&filmAt===null||d<(i===N-1?.03:.12)?'':String(i===N-1?clamp(1.3-d*10,0,1):clamp(1.25-d*2.1,0,1))});leadEl.querySelector('.words').style.opacity=!live&&filmAt===null||s<-.88?'':String(clamp(1.25-(s+1)*2.1,0,1));if(!live||lagging){veil(s);badge(s)}}
 // the dark behind the words goes with the picture: with the view while it is drawn, else with the page
-function veil(s){let l=0,r=0;stops.forEach((el,i)=>{const w=smooth(clamp(1.5-3*Math.abs(s-i),0,1));if(el.classList.contains('r'))r=Math.max(r,w);else l=Math.max(l,w);});for(const[el,w]of[[veils[0],l],[veils[1],r]]){el.style.transform=`scale(${(.25+.75*w).toFixed(3)})`;el.style.opacity=w.toFixed(3)}duskEl.style.opacity=smooth((s-(N-1.3))/.3).toFixed(3)}
+function veil(s){let l=smooth(clamp(1.5-3*Math.abs(s+1),0,1)),r=0;stops.forEach((el,i)=>{const w=smooth(clamp(1.5-3*Math.abs(s-i),0,1));if(el.classList.contains('r'))r=Math.max(r,w);else l=Math.max(l,w);});for(const[el,w]of[[veils[0],l],[veils[1],r]]){el.style.transform=`scale(${(.25+.75*w).toFixed(3)})`;el.style.opacity=w.toFixed(3)}duskEl.style.opacity=smooth((s-(N-1.3))/.3).toFixed(3)}
 const duskEl=document.getElementById('dusk');
 const veils=document.querySelectorAll('.veil');
 // The mark: on the first page it is large, logo and name together; on leaving it glides and shrinks into the badge at the top left,
@@ -436,27 +441,27 @@ const inkAt=i=>i in INKSEEN?INKSEEN[i]:INK.has(i);
 // bright there, the dark form; else the light one. Until then, and with still pictures or the film, the list above holds.
 function probe(){const i=Math.round(sNow);if(i<1||i in INKSEEN||Math.abs(sNow-i)>.002||!gl||ARG.has('noprobe'))return;const r=badgeEl.getBoundingClientRect(),k=view.width/Math.max(1,view.clientWidth),w=Math.max(1,Math.round(r.width*k)),h=Math.max(1,Math.round(r.height*k)),px=new Uint8Array(w*h*4);if(r.width<4)return;
  gl.readPixels(Math.round(r.left*k),view.height-Math.round(r.bottom*k),w,h,gl.RGBA,gl.UNSIGNED_BYTE,px);let L=0;for(let q=0;q<px.length;q+=4)if(.2126*(px[q]/255)**2.2+.7152*(px[q+1]/255)**2.2+.0722*(px[q+2]/255)**2.2>.3)L++;INKSEEN[i]=L/(w*h)>.5;badge(sNow)}
-function badge(s){badgeEl.classList.toggle('ink',inkAt(Math.round(s)));document.body.classList.toggle('inky',inkAt(Math.round(s)));const t=smooth(clamp(s,0,1)),cs=getComputedStyle(h0);badgeEl.style.setProperty('font-size',cs.fontSize,'important');badgeEl.style.fontWeight=cs.fontWeight;const ks=20/parseFloat(cs.fontSize);
- if(!live||lagging||calm.matches||document.body.classList.contains('writing')){h0.style.opacity='';badgeEl.style.transform=`scale(${ks.toFixed(4)})`;badgeEl.style.opacity=clamp((s-.45)*5,0,1).toFixed(2);return}
+function badge(s){badgeEl.classList.toggle('ink',inkAt(Math.round(s)));document.body.classList.toggle('inky',inkAt(Math.round(s)));const t=smooth(clamp(s+1,0,1)),cs=getComputedStyle(h0);badgeEl.style.setProperty('font-size',cs.fontSize,'important');badgeEl.style.fontWeight=cs.fontWeight;const ks=20/parseFloat(cs.fontSize);
+ if(!live||lagging||calm.matches||document.body.classList.contains('writing')){h0.style.opacity='';badgeEl.style.transform=`scale(${ks.toFixed(4)})`;badgeEl.style.opacity=clamp((s+1-.45)*5,0,1).toFixed(2);return}
  if(!rects){const was=badgeEl.style.transform;badgeEl.style.transform='';const o=badgeEl.getBoundingClientRect(),h=h0.getBoundingClientRect();badgeEl.style.transform=was;rects={x:h.left-o.left,y:h.top+scrollY-o.top}}
  h0.style.opacity='0';badgeEl.style.opacity='1';badgeEl.style.transform=`translate(${(rects.x*(1-t)).toFixed(1)}px,${(rects.y*(1-t)).toFixed(1)}px) scale(${(1-t+ks*t).toFixed(4)})`}
 // One picture at a time: a new one is never handed to the graphics card while the last is not done (a fence, asked and never waited on),
 // and at most about sixty a second by the clock, whatever the screen's own rate. If one takes far too long, the view jumps to the stop
 // and its still picture is shown until the card has caught up.
 const STALL=+ARG.get('stall')||0,RATE=ARG.has('uncapped')?0:15.5,GATE=!ARG.has('uncapped');
-let fence=null,sent=0,lagging=0,goodSince=0,watch=null,judged=null,onLag=null,filmAt=null;
+let fence=null,sent=0,lagging=0,goodSince=0,watch=null,judged=null,onLag=null,filmAt=null,hz=null;
 function lag(t){if(watch)return;if(reel)reelEnd();if(!lagging){perf.lags++;document.body.classList.remove('live');stills();if(onLag)onLag()}lagging=t;goodSince=0;sNow=where();fine=Math.min(fine,.7);mirrors=false}
 function frame(t){asked=false;if(!live||document.hidden||fixed!==null)return;const now=performance.now();
  if(fence){const st=gl.clientWaitSync(fence,0,0);if(st===gl.TIMEOUT_EXPIRED){if(now-sent>150)lag(now);wake();return}
   gl.deleteSync(fence);fence=null;const took=now-sent;perf.gpu.push(took);if(took>150)lag(now);else if(lagging){goodSince=goodSince||now;if(now-goodSince>900&&now-lagging>1500){lagging=0;mirrors=true;document.body.classList.add('live')}}}
  if(t-lastT<RATE){wake();return}
- const dt=Math.min(.1,(t-lastT)/1000)||.016,gap=t-lastT;lastT=t;if(watch)watch(gap);
+ const dt=Math.min(.1,(t-lastT)/1000)||.016,gap=t-lastT;lastT=t;if(watch)watch(gap);if(hz)hz();
  const goal=where();
  if(turn){const v=turnView(now),T=turn,al=v.u<.5?1-smooth(v.u/.16):smooth((v.u-.8)/.2),at_=T.jumped?T.to:Math.round(T.was);if(!T.jumped&&v.u>.17){jump(T.to);T.jumped=true;mark()}
   hush=Math.max(hush,smooth(v.u/.16));lastT=t;draw(T.jumped?T.to:T.was,t/1000,true,v);lastDraw=t;stops.forEach((el,k)=>{el.querySelector('.words').style.opacity=k===at_?al.toFixed(3):'0'});veil(at_+(1-al)*.5);badge(lerp(Math.min(1,T.was),Math.min(1,T.to),v.e));
-  if(v.u>=1){sNow=T.to;turn=null;for(let g=1;g<=8;g++)drawn[g]=0}if(GATE){fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();sent=performance.now()}wake();return}
+  if(v.u>=1){sNow=T.to;turn=null;for(let g=1;g<=8;g++)drawn[g]=0;if(T.then)setTimeout(T.then,60)}if(GATE){fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();sent=performance.now()}wake();return}
  if(reel||reelMay(now)&&Math.abs(goal-sNow)<.0006){if(!reel)reelStart(now);if(t-lastDraw<30){wake();return}const R=reel,r=reelView(now);R.secs=t/1000;if(R.change){reelSnap(R,t/1000,R.change);R.change=0}for(let g=1;g<=8;g++)drawn[g]=g===r.s?1:0;lastT=t;draw(r.s,t/1000,true,r.v);R.last=r;lastDraw=t;if(GATE){fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();sent=performance.now()}wake();return}
- if(Math.abs(goal-sNow)>1.3&&!lagging){startTurn(Math.round(goal));wake();return}
+ if(Math.abs(goal-sNow)>1.3&&!lagging){startTurn(Math.max(0,Math.round(goal)));wake();return}
  const moving=Math.abs(goal-sNow)>.0006;
  if(busyLast&&gap>150&&gap<3000)lag(now);
  if(moving&&!lagging){if(sNow>=N-2&&goal>sNow)sNow=Math.min(goal,sNow+dt/HANDS_SECS);else if(sNow>N-2&&goal<sNow)sNow=Math.max(goal,N-2-.0001,sNow-dt/HANDS_BACK);else sNow+=(goal-sNow)*(1-Math.exp(-dt*3.4))}else sNow=goal;
@@ -466,7 +471,8 @@ function frame(t){asked=false;if(!live||document.hidden||fixed!==null)return;con
  for(let g=1;g<=8;g++){const d=Math.abs(sNow-g),near=d<.4,was=drawn[g];drawn[g]=near?(lagging?1:was===0&&others>.001?0:Math.min(1,was+dt/(g===5?10:g===2?3.6:2.6))):Math.max(0,was-dt/.3);if(drawn[g]<.004&&!near)drawn[g]=0;if(drawn[g]!==was)busy=true}
  busyLast=busy;
  // where something is being edited or the devices are alive, every picture is drawn
- if([5,6,8].some(g=>Math.abs(sNow-g)<.4))busy=true;
+ if([5,6,7,8].some(g=>Math.abs(sNow-g)<.4))busy=true; // 7 too: its light runs along the wires and its door slides, which ten pictures a second showed as a stutter
+ if(sNow<-.001)busy=true;if(sNow<-.97&&!moving)spin+=dt*SPIN;else if(sNow>=0)spin=0; // at the logo screen the view turns
  if(!busy&&t-lastDraw<(lagging?250:90)){wake();return}
  // behind: fewer pixels first, then no mirror in the sea
  if(busy&&gap<200){perf.n++;perf.sum+=gap;perf.max=Math.max(perf.max,gap);perf.list.push(gap);if(gap>21)slow++;else quick++;if(slow+quick>=24){if(slow>11){if(fine>.56)fine*=.8;else mirrors=false}else if(slow<2&&fine<1&&quick>22&&!lagging)fine=Math.min(1,fine/.9);slow=quick=0;if(judged)judged()}}
@@ -502,6 +508,7 @@ lay();
 window.__go=(s,o={})=>{if(!live)return'not live';turn=null;hush=0;fixed=o.time??7.3;if(o.view)Object.assign(VIEWS[Math.round(s)],o.view),lay();if(o.hv)VIEWS[Math.round(s)]=hv(Math.round(s),o.hv),lay();if(o.pic)Object.assign(PIC,o.pic);for(let g=1;g<=8;g++)drawn[g]=Math.abs(s-g)<.4?(o.drawn??1):0;sNow=s;fine=o.fine??1;draw(s,0,false);gl.finish();return JSON.stringify({s,W,Hh,px:[view.width,view.height]})};
 window.__frame=(s,t,d)=>{if(!live)return'not live';turn=null;hush=0;fixed=t;fine=1;mirrors=true;for(let g=1;g<=8;g++)drawn[g]=d&&d[g]||0;sNow=s;draw(s,0,false);gl.finish();return view.width+'x'+view.height};
 window.__ths=()=>WAY.map(v=>+v.th.toFixed(4));
+window.__lead=(a,t)=>{if(!live)return'not live';turn=null;hush=0;fixed=t;fine=1;mirrors=true;for(let g=1;g<=8;g++)drawn[g]=0;spin=a;sNow=-1;draw(-1,0,false);gl.finish();return 1};
 window.__ring=(th,t)=>{if(!live)return'not live';turn=null;hush=0;fixed=t;fine=1;mirrors=true;for(let g=1;g<=8;g++)drawn[g]=0;sNow=0;draw(0,0,false,{eye:[AXIS[0]+Math.sin(th)*RING.r,RING.y,AXIS[1]+Math.cos(th)*RING.r],at:RING.at,fov:RING.fov,x:0,y:0});gl.finish();return 1};
 window.__perf=()=>{const L=perf.list.slice().sort((a,b)=>a-b),r={frames:perf.n,mean:+(perf.sum/Math.max(1,perf.n)).toFixed(1),p95:+(L[Math.floor(L.length*.95)]||0).toFixed(1),max:+perf.max.toFixed(1),fine:+fine.toFixed(2),mirrors,first:Math.round(perf.first),px:[view.width,view.height],work:+(perf.work/Math.max(1,perf.n)).toFixed(2),worst:+perf.worst.toFixed(1),gpu:+(perf.gpu.reduce((a,b)=>a+b,0)/Math.max(1,perf.gpu.length)).toFixed(1),gpuWorst:+Math.max(0,...perf.gpu).toFixed(0),lags:perf.lags,lagging:!!lagging,cam:+sNow.toFixed(2),turning:turn?turn.to:-1,eye:E.eye?[Math.round(Math.hypot(E.eye[0]-AXIS[0],E.eye[2]-AXIS[1])),Math.round(E.eye[1]),Math.round(Math.atan2(E.eye[0]-AXIS[0],E.eye[2]-AXIS[1])*180/Math.PI)]:null};perf.gpu=[];perf.lags=0;perf.n=perf.sum=perf.max=perf.work=perf.worst=0;perf.list=[];return r};
 

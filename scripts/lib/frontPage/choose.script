@@ -10,8 +10,12 @@
 // The film is only fetched where it is shown, and her pieces only where they are drawn.
 const ROOT=document.documentElement,FILMS=(ROOT.dataset.film||'').split(' ').filter(Boolean),LOCAL='local' in ROOT.dataset,VER=ROOT.dataset.v?'?v='+encodeURIComponent(ROOT.dataset.v):'',KEEP='roswaal-front-shows';
 let shows='';
-/** What is shown now and why: for a test to read, and in a build on one's own machine a small line at the foot. */
-function say(what,reason){shows=what;ROOT.dataset.shows=what;ROOT.dataset.why=reason;const el=$('shows');if(LOCAL&&el){el.hidden=false;el.textContent=`${what[0].toUpperCase()+what.slice(1)}: ${reason}`}}
+/** What is shown now and why: for a test to read (the page says neither). */
+function say(what,reason){shows=what;ROOT.dataset.shows=what;ROOT.dataset.why=reason}
+// A small, quiet count of the pictures a second, while her pieces are drawn live: over the last second, told twice a second, its
+// width never jumping. Not there with the film or the stills, in a print, or for a screen reader.
+{const el=$('shows'),ticks=[];let told='';hz=()=>{ticks.push(performance.now())};
+ setInterval(()=>{const now=performance.now();while(ticks.length&&ticks[0]<now-1000)ticks.shift();const on=shows==='live'&&live&&!lagging&&!document.hidden&&!document.body.classList.contains('measuring')&&ticks.length>0,text=on?`${ticks.length} Hz`:'';if(text!==told){told=text;el.hidden=!on;el.textContent=text}},500)}
 const remember=(what,reason)=>{try{sessionStorage.setItem(KEEP,JSON.stringify({shows:what,why:reason}))}catch{}};
 
 /**
@@ -58,13 +62,13 @@ async function toFilm(reason){if(leaving||shows==='film'||shows==='stills')retur
  * Which film: AV1 only where the device says it plays it smoothly and without the processor doing it all, else H.264; and the
  * small one where the picture is shown under 1,300 dots wide, or where the full one would not be smooth. Null where neither plays.
  */
-const FILM_SIZE={std:[1440,1080],wide:[1920,824],mid:[1920,1080],tall:[780,980]};
-const filmShape=()=>upright.matches?'tall':innerWidth/innerHeight>2.05?'wide':innerWidth/innerHeight>1.5?'mid':'std';
+const FILM_SIZE={hd:[1280,720],std:[1440,1080],wide:[1920,824],mid:[1920,1080],tall:[780,980]};
+const filmShape=()=>FILMS.includes('hd')?'hd':upright.matches?'tall':innerWidth/innerHeight>2.05?'wide':innerWidth/innerHeight>1.5?'mid':'std';
 async function pickFilm(){const AV1='video/webm; codecs="av01.0.08M.08"',H264='video/mp4; codecs="avc1.640028"',probe=document.createElement('video'),[w,h]=FILM_SIZE[filmShape()];
  const small=FILMS.includes('small')&&filmShape()!=='tall',narrow=innerWidth*(devicePixelRatio||1)<1300||ARG.has('small');
  const can=async(type,w,h,rate)=>{if(!probe.canPlayType(type))return null;const mc=navigator.mediaCapabilities;if(!mc||!mc.decodingInfo)return{supported:true,smooth:true,powerEfficient:false};
   try{return await mc.decodingInfo({type:'file',video:{contentType:type,width:w,height:h,bitrate:rate,framerate:30}})}catch{return null}};
- if(FILMS.includes('full')&&!(small&&narrow)&&!ARG.has('noav1')){const a=await can(AV1,w,h,1.5e6);if(a&&a.supported&&a.smooth&&a.powerEfficient)return{ext:'.webm',dir:'',label:'AV1'}}
+ if(FILMS.includes('full')&&!FILMS.includes('h264')&&!(small&&narrow)&&!ARG.has('noav1')){const a=await can(AV1,w,h,1.5e6);if(a&&a.supported&&a.smooth&&a.powerEfficient)return{ext:'.webm',dir:'',label:'AV1'}}
  const full=FILMS.includes('full')?await can(H264,w,h,4.5e6):null,less=small?await can(H264,960,Math.round(960*h/w),1.2e6):null;
  if(less&&less.supported&&(narrow||!full||!full.supported||!full.smooth))return{ext:'.mp4',dir:'s/',label:'H.264, small'};
  if(full&&full.supported)return{ext:'.mp4',dir:'',label:'H.264'};
@@ -83,6 +87,8 @@ async function pickFilm(){const AV1='video/webm; codecs="av01.0.08M.08"',H264='v
  */
 function film(F,fromLive){document.body.classList.add('filmed');if(!fromLive)stills();if(!WAY.length)lay();
  const src=n=>`front/film/${filmShape()}/${F.dir}${n}${F.ext}`,SEAM=39*Math.PI/180,TAU=2*Math.PI,REST=(+ARG.get('rest')||30)*1000,LATE=(+ARG.get('late')||0)*1000;
+ // The logo screen is -1: its clip goes once round her in 72 s, from her front; two short ones go round in 4 s, one each way.
+ const SPIN=72,loopOf=i=>i<0?'spin':'loop-'+i;
  let at=Math.round(where()),home=at,cur=null,token=0,refused=false,begunOnce=false,resting=false,touched=performance.now(),leg=null;
  // clips held ready, by name; and those done with, to be used again
  // (a clip made later lies over those made before it, so each new one fades in over the one that plays)
@@ -98,21 +104,31 @@ function film(F,fromLive){document.body.classList.add('filmed');if(!fromLive)sti
  function show(name,o={}){const mine=++token,v=ready.get(name)||make(name),old=cur;ready.delete(name);v.loop=!!o.loop;v.onended=()=>{if(mine===token&&o.then)o.then()};let begun=false;const fail=()=>{if(mine===token&&!begun&&o.fail)o.fail()};v.onerror=fail;if(o.fail&&o.wait!==0)setTimeout(fail,o.wait||1600);
   const start=()=>{if(mine!==token){if(v!==cur)done(v);return}const go=()=>{if(mine!==token){if(v!==cur)done(v);return}v.play().then(()=>{if(mine!==token){if(v!==cur)done(v);return}begun=true;
      if(!begunOnce){begunOnce=true;if(fromLive){v.classList.add('first');setTimeout(()=>{endLive();v.classList.remove('first')},950)}}
-     if(askedAt){took.push(Math.round(performance.now()-askedAt));askedAt=0}document.body.classList.add('rolling');v.classList.remove('warm');v.getBoundingClientRect();v.classList.add('showing');cur=v;if(old&&old!==v){old.classList.remove('showing');setTimeout(()=>{if(old!==cur)done(old)},340)}if(o.playing)o.playing(v,mine)}).catch(()=>{if(!begunOnce)giveUp('the film was not let play');else{refused=true;document.body.classList.remove('rolling','turning')}})};
+     if(askedAt){took.push(`${name} ${Math.round(performance.now()-askedAt)}`);askedAt=0}document.body.classList.add('rolling');v.classList.remove('warm');v.getBoundingClientRect();v.classList.add('showing');cur=v;if(old&&old!==v){old.classList.remove('showing');setTimeout(()=>{if(old!==cur)done(old)},340)}if(o.playing)o.playing(v,mine)}).catch(()=>{if(!begunOnce)giveUp('the film was not let play');else{refused=true;document.body.classList.remove('rolling','turning')}})};
    if(o.from){v.addEventListener('seeked',go,{once:true});v.currentTime=o.from}else go()};
   if(v.readyState>=3)start();else v.addEventListener('canplay',start,{once:true})}
  // at rest: the loop plays, and the legs to both neighbours are made ready. The words are this stop's once its loop shows.
- const rest=i=>{home=i;leg=null;if(!begunOnce)place(i);show('loop-'+i,begunOnce?{loop:true,playing:()=>{document.body.classList.remove('turning');place(i)}}:{loop:true,wait:8000,fail:()=>giveUp('the film did not come'),playing:()=>place(i)});keep([i+1,i-1].filter(b=>b>=0&&b<N).map(b=>`leg-${i}-${b}`))};
+ const rest=i=>{home=i;leg=null;if(!begunOnce)place(i);show(loopOf(i),begunOnce?{loop:true,playing:()=>{document.body.classList.remove('turning');place(i)}}:{loop:true,wait:8000,fail:()=>giveUp('the film did not come'),playing:()=>place(i)});keep(i<0?['lead-cw','lead-ccw']:[...[i+1,i-1].filter(b=>b>=0&&b<N).map(b=>`leg-${i}-${b}`),...(i===0?['spin']:[])])};
  let askedAt=0,took=[];
- // a leg: the view travels first (2.2 s; to her hands 6.4, and 2.8 back), and the words follow it
- function step(a,b){const travel=a===N-2&&b===N-1?6.4:a===N-1&&b===N-2?2.8:2.2;document.body.classList.remove('turning');leg={a,b};const on=b+(b-a);keep(['loop-'+b,...(on>=0&&on<N?[`leg-${b}-${on}`]:[])]); // the loop it ends on, and the leg onward, are made ready meanwhile
-  show(`leg-${a}-${b}`,{then:()=>rest(b),fail:()=>rest(b),wait:0,playing:(v,mine)=>{const tick=()=>{if(mine!==token)return;place(a+(b-a)*smooth(v.currentTime/travel));if(v.currentTime<travel&&!v.ended)requestAnimationFrame(tick)};tick()}})}
- function turnTo(a,b){const A=WAY[a].th,B=WAY[b].th;let d=((B-A)%TAU+TAU)%TAU;const cw=d<=Math.PI;if(!cw)d=TAU-d;const from=((((cw?A-SEAM:SEAM-A)%TAU)+TAU)%TAU)/TAU*4,secs=d/TAU*4;leg=null;document.body.classList.add('turning');keep(['loop-'+b]);
+ // a leg: the view travels first (2.2 s; to her hands 6.4, and 2.8 back), and the words follow it. `from`: begun part way, when one
+ // turns round in the middle of the leg the other way: both legs go the same road, so the picture there is the same.
+ const travelOf=(a,b)=>a===N-2&&b===N-1?6.4:a===N-1&&b===N-2?2.8:2.2;
+ function step(a,b,from=0){const travel=travelOf(a,b);document.body.classList.remove('turning');leg={a,b,travel};const on=b+(b-a);keep([loopOf(b),`leg-${b}-${a}`,...(on>=0&&on<N?[`leg-${b}-${on}`]:[])]); // the loop it ends on, the leg back and the leg onward are made ready meanwhile
+  show(`leg-${a}-${b}`,{from,then:()=>rest(b),fail:()=>rest(b),wait:0,playing:(v,mine)=>{const tick=()=>{if(mine!==token)return;place(a+(b-a)*smooth(v.currentTime/travel));if(v.currentTime<travel&&!v.ended)requestAnimationFrame(tick)};tick()}})}
+ // from the logo screen to her front: the short way round, from wherever the turn is, on the same circle
+ function leadOut(){const f=cur&&cur.dataset.name==='spin'?(cur.currentTime%SPIN)/SPIN:0,back=f<.5,from=(back?1-f:f)*4;leg=null;document.body.classList.remove('turning');keep(['loop-0']);if(4-from<.12){rest(0);return}
+  show(back?'lead-ccw':'lead-cw',{from,then:()=>rest(0),fail:()=>rest(0),wait:0,playing:(v,mine)=>{const tick=()=>{if(mine!==token)return;place(-1+smooth((v.currentTime-from)/(4-from)));if(!v.ended)requestAnimationFrame(tick)};tick()}})}
+ function turnTo(a,b){const A=a<0?WAY[0].th+(cur&&cur.dataset.name==='spin'?cur.currentTime%SPIN/SPIN*TAU:0):WAY[a].th,B=WAY[Math.max(0,b)].th;let d=((B-A)%TAU+TAU)%TAU;const cw=d<=Math.PI;if(!cw)d=TAU-d;const from=((((cw?A-SEAM:SEAM-A)%TAU)+TAU)%TAU)/TAU*4,secs=d/TAU*4;leg=null;document.body.classList.add('turning');keep([loopOf(b)]);
   show(cw?'turn-cw':'turn-ccw',{loop:true,from,fail:()=>rest(b),playing:(v,mine)=>{v.playbackRate=Math.max(1,secs/1.7);let gone=0,last=v.currentTime;const tick=()=>{if(mine!==token)return;const t=v.currentTime;gone+=((t-last)%4+4)%4;last=t;if(gone>=secs-.3*v.playbackRate)rest(b);else requestAnimationFrame(tick)};requestAnimationFrame(tick)}})}
- function go(i){if(i===at)return;at=i;if(refused)return;if(i===home)rest(i);else if(Math.abs(i-home)===1)step(home,i);else turnTo(home,i)}
+ function go(i){if(i===at)return;at=i;if(refused)return;askedAt=performance.now();
+  // turned round while a leg travels: the leg back, from the same place on the road
+  if(leg&&cur&&cur.dataset.name===`leg-${leg.a}-${leg.b}`&&(i===leg.a||i===leg.b)){const L=leg,t=cur.currentTime;if(i===L.a&&t>.3&&t<L.travel){const back=travelOf(L.b,L.a);home=L.b;step(L.b,L.a,back*(1-t/L.travel));return}if(i===L.b)return}
+  if(i===home)rest(i);else if(home<0&&i===0)leadOut();else if(i<0&&home===0)rest(-1);else if(Math.abs(i-home)===1)step(home,i);else turnTo(home,i)}
  // The page's scrolling: a leg is asked for as it begins to move, not when it has arrived; where it comes to rest decides the end.
- let settle=0;
- const scrolled=()=>{const w=where();if(at===home&&!leg&&Math.abs(w-home)>.03&&Math.abs(w-home)<1.25){askedAt=performance.now();go(clamp(home+Math.sign(w-home),0,N-1))}else if(Math.abs(w-at)>1.25)go(Math.round(w));
+ let settle=0,peak=0;
+ const scrolled=()=>{const w=where();if(at===home&&!leg&&Math.abs(w-home)>.03&&Math.abs(w-home)<1.25){peak=0;go(clamp(home+Math.sign(w-home),-1,N-1))}else if(Math.abs(w-at)>1.25)go(Math.round(w));
+  // turned round while a leg travels: seen as the page begins to scroll back, not when it has come to rest
+  else if(leg&&at===leg.b){const on=(w-leg.a)/(leg.b-leg.a);peak=Math.max(peak,on);if(peak-on>.05){peak=0;go(leg.a)}}
   clearTimeout(settle);settle=setTimeout(()=>go(Math.round(where())),180);if(filmAt!==null)words()};
  // rest: a hidden tab plays nothing; an untouched page stops on the picture it is at, and goes on at the first touch
  const still=()=>{if(cur)cur.pause()},again=()=>{if(!refused&&!document.hidden&&!resting&&begunOnce&&cur)cur.play().catch(()=>{})};
@@ -137,3 +153,25 @@ function film(F,fromLive){document.body.classList.add('filmed');if(!fromLive)sti
  say('live',asked?'asked for':'measuring');if(!asked)measure();
  for(const n of need){const s=document.createElement('script');s.src=`front/data-${n}.js${VER}`;s.async=true;s.onerror=()=>{if(!live){say('stills','her pieces did not come');stills()}};document.head.append(s)}
  setTimeout(()=>{if(!live&&shows==='live')stills()},2500)})();
+
+// ---- the painted stop: at "Build Places" the street turns to ink, to watercolour, to oil, and back. The three pictures were drawn
+// once by the editor's own SketchbookEffect (its presets Ink and wash, Watercolour, Oil painting) from a place holding this very
+// street and her, at this stop's camera on a 16:9 screen; nothing here imitates them. Each change takes half a second and rests
+// between; a press on the picture goes to the next. With less motion asked for nothing changes by itself. On a screen of another
+// shape the camera stands elsewhere, so there it is left out.
+(()=>{const AT=5,LOOKS=[['ink','Ink and wash'],['watercolour','Watercolour'],['oil','Oil painting']],box=document.createElement('div');box.id='paint';box.setAttribute('aria-hidden','true');
+ const cap=document.createElement('p');cap.id='painted';cap.setAttribute('role','status');document.querySelector('.dip').before(box);box.after(cap);
+ let imgs=null,state=-1,since=0,held=0,there=0;
+ const fits=()=>{const a=innerWidth/innerHeight;return!upright.matches&&a>1.7&&a<1.86&&!ARG.has('nopaint')};
+ const load=()=>{if(imgs)return;imgs=LOOKS.map(([n])=>{const im=new Image();im.decoding='async';im.alt='';im.src=`front/paint-${n}.jpg${VER}`;box.append(im);return im})};
+ // the new picture comes in over the one that shows, which goes only when the new one is whole: the street never shows through between two
+ const set=(k,now)=>{if(k===state)return;const was=state;state=k;since=now;if(imgs){if(k>=0){box.append(imgs[k]);imgs[k].getBoundingClientRect();imgs[k].classList.add('shown');if(was>=0)setTimeout(()=>{if(state!==was)imgs[was].classList.remove('shown')},520)}else imgs.forEach(im=>im.classList.remove('shown'))}cap.textContent=k<0?'':LOOKS[k][1];cap.classList.toggle('shown',k>=0);ROOT.dataset.painted=k<0?'':LOOKS[k][0]};
+ const where5=()=>{const p=filmAt!==null?filmAt:live&&!lagging?sNow:where();return Math.abs(p-AT)};
+ const ready=()=>fits()&&where5()<.004&&!turn&&!reel&&(!live||lagging||drawn[AT]>=1)&&imgs&&imgs.every(im=>im.complete&&im.naturalWidth);
+ setInterval(()=>{const now=performance.now();if(fits()&&where5()<1.2)load();
+  if(!ready()){there=0;if(state>=0)set(-1,now);return}
+  there=there||now;if(calm.matches||now<held)return;
+  // first the street as it is, for three seconds; then each picture for three, and the street again for four
+  if(state<0?now-Math.max(there,since)>(since>there?4000:3000):now-since>3000)set(state+1>=LOOKS.length?-1:state+1,now)},200);
+ stops[AT].addEventListener('click',e=>{if(e.target.closest('a,button')||!ready())return;const now=performance.now();held=now+9000;set(state+1>=LOOKS.length?-1:state+1,now)});
+ window.__paint=()=>({state:state<0?'':LOOKS[state][0],ready:!!ready(),fits:fits()})})();

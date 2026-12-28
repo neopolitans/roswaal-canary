@@ -43,7 +43,18 @@ export function filmSets(folder) {
 	const has = (name) =>
 		existsSync(join(folder, name)) &&
 		readdirSync(join(folder, name), { recursive: true }).some((f) => String(f).endsWith(".mp4"));
-	return folder ? [...(has("film") ? ["full"] : []), ...(has("film-small") ? ["small"] : [])] : [];
+	if (!folder) return [];
+	// A draft's film may be one shape (`film/hd`), in H.264 alone: the page is told that too.
+	const one = existsSync(join(folder, "film", "hd"));
+	const av1 =
+		has("film") &&
+		readdirSync(join(folder, "film"), { recursive: true }).some((f) => String(f).endsWith(".webm"));
+	return [
+		...(has("film") ? ["full"] : []),
+		...(has("film-small") ? ["small"] : []),
+		...(one ? ["hd"] : []),
+		...(has("film") && !av1 ? ["h264"] : []),
+	];
 }
 
 /**
@@ -103,7 +114,7 @@ ${part("front.css")}${strip ? ":root{--bar:24px}\n" : ""}</style>
 <script src="front/front.js?v=${v}" defer></script>
 </head>
 <body>
-${strip}${body}<p id="shows" hidden></p>
+${strip}${body}<p id="shows" aria-hidden="true" hidden></p>
 </body>
 </html>
 `;

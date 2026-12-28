@@ -13,8 +13,9 @@ The tests are in `tests/share.test.ts` unless another file is named.
   a second server (`door.ts`): https, on one private IPv4 address of this
   computer, on the first free port of 4481 to 4485.
 - It is shut when that page is closed (after 5 seconds, so that the page can be
-  loaded again; nothing of the project is answered meanwhile), when another
-  project is opened, and when Roswaal ends.
+  loaded again; nothing of the project is answered meanwhile), when Roswaal's
+  window that it was opened from is closed, loaded again or crashes, when Share
+  View is switched off, when another project is opened, and when Roswaal ends.
 - It has a list of its own of what it answers (`answersOf`). It never has the
   daemon's app, session, routes or key.
 
@@ -26,25 +27,55 @@ The tests are in `tests/share.test.ts` unless another file is named.
 | Six readings, and saying where its camera is | a device let in by a press on the computer |
 | Drawing in Sketch | a device let in that was also let draw |
 
-Nothing else can be asked for: *answers nothing of the daemon's but the six
+Nothing else can be asked for of the door: *answers nothing of the daemon's but the six
 readings, to one that may do all it can*.
+
+## Only ever the person's choice
+
+Roswaal never turns Share View on, opens it or lets a device in by itself. The
+tests are in `tests/sharechoice.test.ts`.
+
+- **On**: the switch is the daemon's, in `.roswaal/share-view` in your home
+  folder, and only the press in Settings writes it. While it is off the daemon
+  refuses all of Share View, whoever asks. No roswaal.json, place, sketch, file
+  of settings or of keys, theme or address switches it on, and no update.
+- **Open**: only the press in Share View's window. The daemon begins with it
+  closed, and has nothing kept that would open it. The window itself opens from
+  Roswaal's menu alone: by its address, with nothing or with another window's
+  name in it, it says that it is closed.
+- **Let in**: only the press beside the device's digits, for each device and
+  each time Share View is opened. Within one opening a device that slept comes
+  back by its key.
 
 ## A stranger in the same network
 
 Can: load the pages in the table's first row, so learn that Roswaal is open
-here; take up connections (80 in all, 12 from each address, so seven addresses
-can keep others out while they try). Cannot:
+here. Cannot:
+
+- fill the memory or stop the program with many questions: each public file is
+  held once and answered from that copy, and by its exact name; eight questions
+  may wait on one connection, and answers go out no faster than they are taken:
+  *get nowhere with a thousand questions on one connection*, *are given a file
+  by its exact name, and one copy of it is kept*;
+- keep a device out by holding every way in: a stranger's connection lasts a
+  minute, and of too many (12 from an address, 40 in all) the oldest makes room:
+  *do not keep a device out by holding every way in*, *are cut off after a
+  while, asking or not, and one that is here is not*;
+- use up or lock the code by wrong ones: *is not kept from one with the code by
+  all the wrong ones there were*;
 
 - read or change anything of the project: *gives anybody in the network its
   pages and the certificate, and nothing else without a key*;
-- guess a code: it has 128 bits, holds for two minutes and one device, and ten
-  wrong ones stop an address for a minute: *takes a code for one device, and
-  shows another*, *takes none that is old*, *takes no more tries from one that
-  guesses*;
+- guess a code: it has 128 bits, and holds for two minutes and one device:
+  *takes a code for one device, and shows another*, *takes none that is old*;
 - read a file by a clever path: *serves no file by a path that leads elsewhere*;
 - come from another network than the one chosen: *cuts off who is not in that
   network*, and `tests/sharecertificate.test.ts`, *tell a neighbour from one
   behind the router*.
+
+Routers and security software knock at every open port by themselves, for
+hours. That is lived with: *is lived with: who is here goes on, who comes can
+come, and nothing piles up*. The page then says that something keeps knocking.
 
 A web page open in somebody's browser cannot reach in either: *refuses another
 name, another site and another origin*, *is framed by nobody, asks nobody else
@@ -86,7 +117,12 @@ It is let go by **Remove**, or after half an hour without a word: *lets one go
 that is refused*, *knows it again after it slept, and lets it go after half an
 hour*. A device in somebody else's hands can do what it was let do until then.
 A slow one cannot fill the computer's memory: *is told less, and is let go
-before what waits for it fills the memory*.
+before what waits for it fills the memory*. One that floods is held to 200
+messages a request and 300 a second, to asking for all of a topic once a
+second, and to beginning anew ten times in ten seconds: *has so many messages
+passed on in a second, and no more*, *is told a topic anew once a second at
+most*, *does not begin anew without end*. One change of a drawing names 40,000
+lines at most, and is done in a moment (`tests/sketchchange.test.ts`).
 
 What it saw it may keep: a picture on its screen cannot be taken back.
 
@@ -122,9 +158,12 @@ a printer, a television, a storage box or a neighbour's device that has one of
 them. That works on https alone, and only on devices that trust this
 certificate. The two addresses that are most often the router's (.1 and .254)
 are left out, but a router may have another, or a second one, and that could be
-stood in for as well. It is no use in another network, unless that has the same
-addresses, as many homes do (192.168.0 and 192.168.1), and the device is
-there too; nor for any site on the internet.
+stood in for as well. **It fits every other network with the same range too**,
+as many homes, cafés and hotels have (192.168.0 and 192.168.1): somebody with
+the key who is in one of those together with your device could stand in for what
+is there. It is of no use for any site on the internet. Share View does not
+notice that it is in another network with the same range: Windows alone tells a
+network's name without asking further, and that changes by itself.
 
 So the key is readable by your account alone, and that is looked at each time
 the door opens. One that another account could read is thrown away and made
@@ -151,6 +190,21 @@ with another project, and not with the same one opened again*.
 Under your own account it can read the daemon's key and could do what you can,
 with or without Share View. Under another account it can reach the door as any
 stranger in the network can, and neither key.
+
+## The firewall
+
+Share View adds no rule and changes none. Windows asks at the first opening,
+and that yes stays after Share View is closed:
+
+- installed with npm or from source, Roswaal runs in **node.exe**, and that is
+  what Windows asks about. A yes lets **every Node program** on the computer be
+  reached from networks of that kind, for as long as the rule is there.
+- the Roswaal file by itself is asked about as Roswaal, and nothing of it
+  answers while Share View is closed.
+
+To take it back: Windows Security, Firewall & network protection, Allow an app
+through firewall, and untick Node.js or Roswaal. The page says both before it
+opens.
 
 ## What was not looked into
 

@@ -113,7 +113,9 @@ beforeAll(async () => {
 	await mkdir(web, { recursive: true });
 	await writeFile(path.join(web, "index.html"), "<!doctype html><title>Roswaal</title>");
 	port = await freePort();
-	daemon = createDaemon({ token: KEY });
+	// Switched on here, and never in the home folder of whoever runs this.
+	const shareSwitch = { isOn: () => true, set: async () => undefined };
+	daemon = createDaemon({ token: KEY, shareSwitch });
 	await daemon.start({ port, root, staticDir: web, unasked: true });
 });
 

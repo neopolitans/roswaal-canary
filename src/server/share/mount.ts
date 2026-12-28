@@ -3,10 +3,11 @@
  * on this computer alone, and with the daemon's key, as all of its API.
  */
 
+import path from "node:path";
 import type express from "express";
 import { opener } from "../../core/shareWire.js";
 import { errorResponse, HttpError } from "../errors.js";
-import { isPublicToWindows } from "./keeping.js";
+import { isPublicToWindows, type ShareSwitch } from "./keeping.js";
 import { homeNetworks } from "./networks.js";
 import { fieldsOf } from "./said.js";
 import { Line, type Share } from "./share.js";
@@ -14,7 +15,7 @@ import { Line, type Share } from "./share.js";
 /** One message of the editor's to its views at most: a place's whole sketch may be one. */
 const MOST = 400_000_000;
 
-export function mountShare(app: express.Express, share: Share): void {
+export function mountShare(app: express.Express, share: Share, own: ShareSwitch): void {
 	const failed = (res: express.Response, err: unknown) => {
 		const { status, body } = errorResponse(err);
 		res.status(status).json(body);
@@ -29,9 +30,19 @@ export function mountShare(app: express.Express, share: Share): void {
 				return { address, name, isPublic: isPublic === true };
 			}),
 		).then(
-			(all) => res.json({ networks: all, system: process.platform }),
+			(all) =>
+				res.json({
+					...{ networks: all, system: process.platform },
+					// What Windows' firewall asks about: `node.exe`, where it was installed with npm.
+					program: path.basename(process.execPath),
+				}),
 			(err) => failed(res, err),
 		);
+	});
+
+	/** Whether it is switched on. */
+	app.get("/api/share/on", (_req, res) => {
+		res.json({ on: own.isOn() });
 	});
 
 	/** The page's stream: while it lasts, Share View may be open. */
@@ -63,6 +74,11 @@ export function mountShare(app: express.Express, share: Share): void {
 	app.post("/api/share/do", (req, res) => {
 		const { what, address, device, on } = fieldsOf(req.body);
 		const run = async () => {
+			if (what === "switch") {
+				await own.set(on === true);
+				if (on !== true) share.close("off");
+				return;
+			}
 			if (what === "open") return share.open(address);
 			if (what === "close") return share.close();
 			if (what === "forget") return share.forget();

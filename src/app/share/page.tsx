@@ -18,12 +18,19 @@ import { carrier } from "./carrier.js";
 import { type Listening, listen } from "./link.js";
 import { headers, press } from "./press.js";
 import { QR_BOX, qrPath } from "./qr.js";
+import { openedBy, watchWindow } from "./window.js";
 import "./share.css";
 
 interface Network {
 	address: string;
 	name: string;
 	isPublic: boolean;
+}
+interface Found {
+	networks: Network[];
+	system: string;
+	/** The program Roswaal runs in, which Windows asks about. */
+	program: string;
 }
 interface There {
 	n: number;
@@ -43,8 +50,19 @@ interface State {
 		fresh: false | "first" | "exposed" | "ended";
 	} | null;
 	devices: There[];
+	knocks: boolean;
 }
-type Is = "joining" | "here" | "moved" | "closed" | "away";
+type Is = "joining" | "here" | "away" | Over;
+/** It is closed: another page has it, it was closed, Roswaal's window went, or it was switched off. */
+type Over = "moved" | "closed" | "gone" | "off";
+const OVER: Readonly<Record<Over, string>> = {
+	moved: "Share View is in another window now. You can close this one.",
+	closed:
+		"Share View is closed, and no device can reach this computer through it. Open it again from Roswaal's menu.",
+	gone: "Share View is closed, as Roswaal's window was closed or loaded again. Open it again from Roswaal's menu.",
+	off: "Share View is switched off. You can switch it on in Roswaal's Settings, under Place Editor, Editing.",
+};
+const isOver = (is: Is): is is Over => Object.hasOwn(OVER, is);
 
 /** The daemon's word on who is there, and the editor's messages carried while there is one. */
 function useShare(): { is: Is; state: State | null; stop: () => void } {
@@ -52,35 +70,57 @@ function useShare(): { is: Is; state: State | null; stop: () => void } {
 	const [state, setState] = useState<State | null>(null);
 	const link = useRef<Listening | null>(null);
 	useEffect(() => {
-		const carries = carrier(headers());
+		const over = new AbortController();
 		let last: Is = "joining";
 		const now = (next: Is) => {
 			last = next;
 			setIs(next);
 		};
-		link.current = listen(
-			"/api/share/page",
-			headers(),
-			(value) => {
-				const said = value as { t: string; state?: State; m?: unknown };
-				if (said.t === "said") return carries.said(said.m);
-				if (said.t === "state" && said.state) {
-					setState(said.state);
-					carries.looked(said.state.devices.some((one) => one.in));
-					return now("here");
-				}
-				if (said.t !== "moved" && said.t !== "closed") return;
-				now(said.t);
-				link.current?.stop();
+		// Closed, and closed for whoever is there: nothing listens after this.
+		const close = (why: Over) => {
+			if (isOver(last)) return;
+			now(why);
+			link.current?.stop();
+			void press("close").catch(() => undefined);
+		};
+		const by = openedBy(location.hash);
+		if (!by) {
+			now("closed");
+			return;
+		}
+		const carries = carrier(headers());
+		const begin = () => {
+			link.current = listen(
+				"/api/share/page",
+				headers(),
+				(value) => {
+					const said = value as { t: string; state?: State; m?: unknown };
+					if (said.t === "said") return carries.said(said.m);
+					if (said.t === "state" && said.state) {
+						setState(said.state);
+						carries.looked(said.state.devices.some((one) => one.in));
+						return now("here");
+					}
+					if (said.t !== "moved" && said.t !== "closed" && said.t !== "off") return;
+					now(said.t);
+					link.current?.stop();
+				},
+				(link, status) => {
+					if (isOver(last)) return;
+					if (link === "over") now(status === 403 ? "off" : "closed");
+					else if (link === "lost") now("away");
+				},
+			);
+		};
+		watchWindow(by, () => close("gone"), over.signal).then(
+			(there) => {
+				if (over.signal.aborted) return;
+				if (there) begin();
+				else now("gone");
 			},
-			(link) => {
-				if (last === "moved" || last === "closed") return;
-				if (link === "over") now("closed");
-				else if (link === "lost") now("away");
-			},
+			() => now("gone"),
 		);
 		// A page nobody looks at may be put to sleep, and all devices with it: not one that holds this.
-		const over = new AbortController();
 		void navigator.locks
 			?.request("roswaal-share", { signal: over.signal }, () => new Promise(() => undefined))
 			.catch(() => undefined);
@@ -105,21 +145,21 @@ function Code({ link, label }: { link: string; label: string }) {
 
 /** Before it is open: where, and what will happen. */
 function Before({ onProblem }: { onProblem: (why: string | null) => void }) {
-	const [found, setFound] = useState<{ networks: Network[]; system: string } | null>(null);
+	const [found, setFound] = useState<Found | null>(null);
 	const [chosen, setChosen] = useState<string | null>(null);
 	const [opening, setOpening] = useState(false);
 	useEffect(() => {
 		let live = true;
 		void fetch("/api/share", { headers: headers() })
 			.then((answer) => answer.json())
-			.then((said) => live && setFound(said as { networks: Network[]; system: string }))
+			.then((said) => live && setFound(said as Found))
 			.catch(() => live && onProblem("Roswaal did not answer."));
 		return () => {
 			live = false;
 		};
 	}, [onProblem]);
 	if (!found) return <p className="share-quiet">Looking for your network…</p>;
-	const { networks, system } = found;
+	const { networks, system, program } = found;
 	const at = networks.find((one) => one.address === chosen) ?? networks[0];
 	if (!at) return <p>This computer is in no home network. Join one, and open Share View again.</p>;
 	const open = () => {
@@ -133,7 +173,7 @@ function Before({ onProblem }: { onProblem: (why: string | null) => void }) {
 		<>
 			<p>
 				Tablets, phones and other computers in your home network can look at this project from
-				cameras of their own. They change nothing until you let them draw.
+				cameras of their own. They change nothing until you let them draw. Nothing is open yet.
 			</p>
 			{networks.length > 1 && (
 				<fieldset className="share-networks">
@@ -162,7 +202,24 @@ function Before({ onProblem }: { onProblem: (why: string | null) => void }) {
 				</p>
 			)}
 			{system === "win32" && (
-				<p>Windows may ask whether Roswaal may use the network. Without that no device gets in.</p>
+				<div className="share-note">
+					{/^node(\.exe)?$/i.test(program) ? (
+						<p>
+							Windows may ask about <b>Node.js</b>, which runs Roswaal. Without a yes no device gets
+							in. With it every Node program on this computer can be reached from networks of that
+							kind, also after Share View is closed.
+						</p>
+					) : (
+						<p>
+							Windows may ask about <b>Roswaal</b>. Without a yes no device gets in. The yes stays
+							after Share View is closed, when nothing of Roswaal's answers.
+						</p>
+					)}
+					<p>
+						To take it back: Windows Security, Firewall &amp; network protection, Allow an app
+						through firewall, and untick it.
+					</p>
+				</div>
 			)}
 			<div className="share-row">
 				<button type="button" className="tb primary" disabled={opening} onClick={open}>
@@ -289,7 +346,7 @@ function SharePage() {
 		press(what, more as Record<string, unknown>).catch((err: Error) => setProblem(err.message));
 	}, []);
 	const { at = null, code, devices = [], certificate } = state ?? {};
-	const over = is === "moved" || is === "closed";
+	const over = isOver(is);
 	const link = at && `https://${at.address}:${at.port}/view#${code}`;
 	return (
 		<main className="share">
@@ -303,13 +360,7 @@ function SharePage() {
 				</p>
 			)}
 			{is === "joining" && <p className="share-quiet">Looking for your project…</p>}
-			{is === "moved" && <p>Share View is in another window now. You can close this one.</p>}
-			{is === "closed" && (
-				<p>
-					Share View is closed, and no device can reach this computer through it. Open it again from
-					Roswaal's menu.
-				</p>
-			)}
+			{isOver(is) && <p>{OVER[is]}</p>}
 			{is === "away" && <p className="share-note">Roswaal does not answer. Trying again…</p>}
 			{!over && state && !at && <Before onProblem={setProblem} />}
 			{!over && state && at && trusts && (
@@ -363,6 +414,11 @@ function SharePage() {
 								Close Share View
 							</button>
 						</div>
+						{state?.knocks && (
+							<p className="share-quiet" role="status">
+								Something in this network keeps knocking. It is not let in.
+							</p>
+						)}
 						<p className="share-quiet">Closing this window closes it too.</p>
 					</div>
 				</div>

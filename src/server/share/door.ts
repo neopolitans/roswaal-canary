@@ -26,12 +26,12 @@
 import type http from "node:http";
 import https from "node:https";
 import type { Socket } from "node:net";
-import { gzip } from "node:zlib";
 
 import { CSP_DOOR } from "../../core/csp.js";
 import { openAll } from "../../core/shareWire.js";
-import { frame, frameLength, pack, WIRE_TYPE } from "../../core/wire.js";
 import { HttpError } from "../errors.js";
+import { type EditorFiles, type PublicFiles, publicFiles, send, sendValue } from "./answering.js";
+import { GUESTS, type Guest, Guests } from "./guests.js";
 import type { KeptCertificate } from "./keeping.js";
 import { type HomeNetwork, isInNetwork } from "./networks.js";
 import type { ShareReads } from "./reads.js";
@@ -45,20 +45,16 @@ export const DEVICE_HEADER = "x-roswaal-device";
 export const DOOR_PORTS = [4481, 4482, 4483, 4484, 4485] as const;
 
 const MOST = {
-	/** What a device sends in one go: a page of a sketch drawn while it was cut off is a few MB. */
-	said: 16_000_000,
+	/** What a device sends in one go, in bytes and in messages: a page of a sketch drawn while it was cut off is a few MB. */
+	said: 8_000_000,
+	messages: 200,
 	small: 1000,
-	/** Connections in all, and from one device: a browser makes six. */
-	connections: 80,
-	each: 12,
-	/** Readings one device has under way. */
-	readings: 8,
+	/** Requests of one device under way that say something, and that read. */
+	sayings: 2,
+	readings: 6,
 	ids: 100_000,
 	list: 2_000_000,
 } as const;
-
-/** One of the editor's own files, by its name in the build; null for none. */
-export type EditorFiles = (name: string) => Promise<{ bytes: Uint8Array; type: string } | null>;
 
 export interface Door {
 	readonly address: string;
@@ -75,11 +71,9 @@ export interface DoorNeeds {
 	ports?: readonly number[];
 	/** TESTS ONLY: who is in the network. */
 	near?: (from: string) => boolean;
+	/** TESTS ONLY: how long a stranger stays. */
+	stays?: number;
 }
-
-/** Which of the build a device's page is made of: its own files, and nothing with a path that leads elsewhere. */
-const FILE =
-	/^\/((?:assets\/)?[A-Za-z0-9_-][A-Za-z0-9._-]*\.(?:js|css|woff2|ttf|png|jpg|webp|svg|ico|glb|wasm|json|txt))$/;
 
 const HEADERS: Readonly<Record<string, string>> = {
 	"Content-Security-Policy": CSP_DOOR,
@@ -95,8 +89,6 @@ interface Ask {
 	req: http.IncomingMessage;
 	res: http.ServerResponse;
 	query: Record<string, string | undefined>;
-	path: string;
-	from: string;
 }
 type Answer =
 	/** `anyone`: in the network, with or without a key. */
@@ -116,12 +108,10 @@ function inOwnWords(err: unknown): never {
 }
 
 /** Everything the door answers, but for the build's files. */
-export function answersOf({
-	share,
-	certificate,
-	reads,
-	files,
-}: DoorNeeds): Readonly<Record<string, Answer>> {
+function answersOf(
+	{ share, certificate, reads }: DoorNeeds,
+	files: PublicFiles,
+): Readonly<Record<string, Answer>> {
 	/** A reading, of the place the editor shows, as a device may have it. */
 	const reading = (
 		read: (ask: Ask, shown: NonNullable<ReturnType<Share["shownTo"]>>, device: Device) => unknown,
@@ -130,18 +120,30 @@ export function answersOf({
 		async run(ask, device) {
 			const shown = share.shownTo(device);
 			if (!shown) throw refuse(409, "The editor shows no place now.");
-			const under = busy.get(device) ?? 0;
-			if (under >= MOST.readings) throw refuse(429, "One after another.");
-			busy.set(device, under + 1);
-			try {
+			await under(readings, MOST.readings, device, async () => {
 				const value = await Promise.resolve(read(ask, shown, device)).catch(inOwnWords);
 				await sendValue(ask.res, value);
-			} finally {
-				busy.set(device, (busy.get(device) ?? 1) - 1);
-			}
+			});
 		},
 	});
-	const busy = new WeakMap<Device, number>();
+	const readings = new WeakMap<Device, number>();
+	const sayings = new WeakMap<Device, number>();
+	/** Does `run`, one of at most `most` of the device's own at once. */
+	const under = async <T>(
+		all: WeakMap<Device, number>,
+		most: number,
+		device: Device,
+		run: () => Promise<T>,
+	): Promise<T> => {
+		const count = all.get(device) ?? 0;
+		if (count >= most) throw refuse(429, "One after another.");
+		all.set(device, count + 1);
+		try {
+			return await run();
+		} finally {
+			all.set(device, (all.get(device) ?? 1) - 1);
+		}
+	};
 	return {
 		"GET /trust": {
 			for: "anyone",
@@ -157,17 +159,15 @@ export function answersOf({
 		// The page a device comes in by, and looks from: the editor's own, which sees by its address that it is one.
 		"GET /view": {
 			for: "anyone",
-			async run({ res }) {
-				const page = await files("index.html");
-				if (!page) throw refuse(404, "Nothing is here.");
-				send(res, "text/html; charset=utf-8", page.bytes);
+			async run({ req, res }) {
+				if (!(await files("index.html", req, res))) throw refuse(404, "Nothing is here.");
 			},
 		},
 		"POST /share/join": {
 			for: "anyone",
-			async run({ req, res, from }) {
+			async run({ req, res }) {
 				const { code, kind } = fieldsOf(json(await bodyOf(req, MOST.small)));
-				await sendValue(res, share.join(code, kind, from));
+				await sendValue(res, share.join(code, kind));
 			},
 		},
 		"GET /share/hear": {
@@ -175,6 +175,7 @@ export function answersOf({
 			run({ req, res, query }, device) {
 				const page = query.page ?? "";
 				if (!/^[a-z0-9]{8,40}$/.test(page)) throw refuse(400, "That is no page of Roswaal's.");
+				if (!share.mayBegin(device)) throw refuse(429, "That is too often.");
 				res.writeHead(200, { "Content-Type": "application/octet-stream" });
 				res.flushHeaders();
 				const gone = share.deviceCame(device, page, new Line(res));
@@ -192,13 +193,14 @@ export function answersOf({
 		"POST /share/say": {
 			for: "in",
 			async run({ req, res }, device) {
-				const bytes = await bodyOf(req, MOST.said);
-				let all: unknown[];
-				try {
-					all = openAll(bytes, MOST.said);
-				} catch {
-					throw refuse(400, "That could not be read.");
-				}
+				const all = await under(sayings, MOST.sayings, device, async () => {
+					const bytes = await bodyOf(req, MOST.said);
+					try {
+						return openAll(bytes, MOST.said, MOST.messages);
+					} catch {
+						throw refuse(400, "That could not be read.");
+					}
+				});
 				for (const said of all) share.fromDevice(device, said);
 				res.writeHead(204).end();
 			},
@@ -223,11 +225,11 @@ export function answersOf({
 export async function openDoor(needs: DoorNeeds): Promise<Door> {
 	const { at, certificate, share } = needs;
 	const near = needs.near ?? ((who: string) => isInNetwork(who, at));
-	const answers = answersOf(needs);
-	const files = buildFiles(needs.files);
-	const from = new Map<string, number>();
-	const sockets = new Set<Socket>();
+	const files = await publicFiles(needs.files);
+	const answers = answersOf(needs, files);
+	const guests = new Guests(needs.stays);
 	let own = "";
+	let isShut = false;
 
 	const server = https.createServer(
 		{
@@ -238,29 +240,36 @@ export async function openDoor(needs: DoorNeeds): Promise<Door> {
 			handshakeTimeout: 10_000,
 			headersTimeout: 10_000,
 			requestTimeout: 60_000,
+			connectionsCheckingInterval: 5000,
 			maxHeaderSize: 16_384,
 		},
-		(req, res) => void answer(req, res),
+		(req, res) => {
+			const { socket } = req;
+			const guest = guests.at(socket);
+			// Of one that was cut off meanwhile, or asks on and on without taking an answer: not begun.
+			if (!guest || isShut || socket.destroyed || ++guest.unanswered > GUESTS.unanswered)
+				return void socket.destroy();
+			res.on("close", () => {
+				guest.unanswered--;
+			});
+			void answer(req, res, guest);
+		},
 	);
-	server.maxConnections = MOST.connections;
 	server.on("connection", (socket: Socket) => {
-		const who = socket.remoteAddress ?? "";
-		const count = (from.get(who) ?? 0) + 1;
-		if (!near(who) || count > MOST.each) {
-			socket.destroy();
-			return;
-		}
-		from.set(who, count);
-		sockets.add(socket);
-		socket.on("close", () => {
-			sockets.delete(socket);
-			const left = (from.get(who) ?? 1) - 1;
-			if (left > 0) from.set(who, left);
-			else from.delete(who);
-		});
+		if (isShut || !near(socket.remoteAddress ?? "")) socket.destroy();
+		else guests.came(socket);
+	});
+	// What is no https, or an old one of it: a scanner's, most often.
+	server.on("tlsClientError", (_, socket) => {
+		share.knocked();
+		socket.destroy();
 	});
 
-	async function answer(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+	async function answer(
+		req: http.IncomingMessage,
+		res: http.ServerResponse,
+		guest: Guest,
+	): Promise<void> {
 		try {
 			for (const [name, value] of Object.entries(HEADERS)) res.setHeader(name, value);
 			const site = req.headers["sec-fetch-site"];
@@ -273,21 +282,22 @@ export async function openDoor(needs: DoorNeeds): Promise<Door> {
 			const opens = req.headers["sec-fetch-mode"] === "navigate" && !path.startsWith("/api/");
 			if (site !== undefined && site !== "same-origin" && site !== "none" && !opens)
 				throw refuse(403, "Share View answers its own pages.");
-			const file = req.method === "GET" ? FILE.exec(path)?.[1] : undefined;
+			const key = req.headers[DEVICE_HEADER];
+			const device = share.whose(key);
+			if (!guests.shows(guest, device)) throw refuse(429, "That is too many at once.");
 			const found = Object.hasOwn(answers, `${req.method} ${path}`)
 				? answers[`${req.method} ${path}`]
 				: undefined;
 			if (!found) {
-				if (file && (await files(file, req, res))) return;
+				const asks = req.method === "GET" && !path.endsWith(".html");
+				if (asks && (await files(path.slice(1), req, res))) return;
 				throw refuse(404, "Nothing is here.");
 			}
 			const ask: Ask = {
-				...{ req, res, path, from: req.socket.remoteAddress ?? "" },
+				...{ req, res },
 				query: Object.fromEntries(url.searchParams),
 			};
 			if (found.for === "anyone") return void (await found.run(ask));
-			const key = req.headers[DEVICE_HEADER];
-			const device = share.whose(key);
 			if (!device)
 				throw share.knows(key)
 					? refuse(503, "The computer's Share View page is away.")
@@ -296,6 +306,7 @@ export async function openDoor(needs: DoorNeeds): Promise<Door> {
 				throw refuse(403, "The computer has not let it in yet.");
 			await found.run(ask, device);
 		} catch (err) {
+			if (!guest.device) share.knocked();
 			fail(res, err);
 		}
 	}
@@ -306,11 +317,10 @@ export async function openDoor(needs: DoorNeeds): Promise<Door> {
 		address: at.address,
 		port,
 		async close() {
+			isShut = true;
 			const closed = new Promise<void>((resolve) => server.close(() => resolve()));
 			// What was said last goes out, and then all are cut off.
-			setTimeout(() => {
-				for (const socket of sockets) socket.destroy();
-			}, 300).unref?.();
+			setTimeout(() => guests.cutOff(), 200);
 			await closed;
 		},
 	};
@@ -338,73 +348,6 @@ async function listen(
 			throw refuse(500, "This computer did not let Share View open in that network.");
 	}
 	throw refuse(409, "Share View's places on this computer are all taken by other programs.");
-}
-
-/** The build's files: made small once, as a tablet's way here is slower than a disk. */
-function buildFiles(files: EditorFiles) {
-	const small = new Map<string, Promise<Buffer>>();
-	return async (
-		name: string,
-		req: http.IncomingMessage,
-		res: http.ServerResponse,
-	): Promise<boolean> => {
-		const file = await files(name);
-		if (!file) return false;
-		// Its name has its contents' hash in it, so it may be kept.
-		if (name.startsWith("assets/"))
-			res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
-		const squeezes = /\.(?:js|css|svg|json|txt|wasm)$/.test(name);
-		if (!squeezes || !/\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""))) {
-			send(res, file.type, file.bytes);
-			return true;
-		}
-		const made =
-			small.get(name) ??
-			new Promise<Buffer>((resolve, reject) =>
-				gzip(file.bytes, (err, out) => (err ? reject(err) : resolve(out))),
-			);
-		small.set(name, made);
-		res.setHeader("Content-Encoding", "gzip");
-		res.setHeader("Vary", "Accept-Encoding");
-		send(res, file.type, await made);
-		return true;
-	};
-}
-
-function send(res: http.ServerResponse, type: string, body: string | Uint8Array): void {
-	const bytes = typeof body === "string" ? Buffer.from(body) : body;
-	res.setHeader("Content-Type", type);
-	res.setHeader("Content-Length", bytes.byteLength);
-	res.end(bytes);
-}
-
-/** So much of an answer is handed over at a time: a slow device takes the next once it has that. */
-const PIECE = 256 * 1024;
-
-/** A value as the daemon's routes answer it: JSON, or framed where binary is in it, no faster than it is taken. */
-async function sendValue(res: http.ServerResponse, value: unknown): Promise<void> {
-	const packed = pack(value);
-	if (packed.refs.length === 0) {
-		send(res, "application/json; charset=utf-8", packed.json ?? "null");
-		return;
-	}
-	const pieces = frame(packed);
-	res.writeHead(200, { "Content-Type": WIRE_TYPE, "Content-Length": frameLength(pieces) });
-	for (const piece of pieces)
-		for (let at = 0; at < piece.byteLength; at += PIECE) {
-			if (res.destroyed) return;
-			if (!res.write(piece.subarray(at, at + PIECE)))
-				await new Promise<void>((resolve) => {
-					const on = () => {
-						res.off("drain", on);
-						res.off("close", on);
-						resolve();
-					};
-					res.on("drain", on);
-					res.on("close", on);
-				});
-		}
-	res.end();
 }
 
 /** What went wrong. A `HttpError` here is the door's or `share.ts`'s own: a reading's was put in other words before. */

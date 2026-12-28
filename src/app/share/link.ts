@@ -13,6 +13,7 @@ const AGAIN = 900;
 const MOST = 400_000_000;
 /** So much goes in one request, and no more requests than one to a picture, in milliseconds. */
 const BATCH = 4_000_000;
+const MESSAGES = 100;
 const PACE = 16;
 
 export type LinkIs =
@@ -50,7 +51,7 @@ export function listen(
 			try {
 				const { signal } = reading;
 				const answer = await fetch(url, { headers, signal, cache: "no-store" });
-				if (answer.status === 401 || answer.status === 409) {
+				if ([401, 403, 409].includes(answer.status)) {
 					stop();
 					return is("over", answer.status);
 				}
@@ -110,7 +111,7 @@ export function sender(
 		while (waiting.length > 0) {
 			let size = 0;
 			let count = 0;
-			while (count < waiting.length && (count === 0 || size < BATCH))
+			while (count < waiting.length && count < MESSAGES && (count === 0 || size < BATCH))
 				for (const { length } of waiting[count++].pieces) size += length;
 			const now = waiting.slice(0, count);
 			waiting = waiting.slice(count);

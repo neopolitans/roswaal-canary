@@ -19,25 +19,25 @@ const source = (file: string) => readFileSync(new URL(`../src/${file}`, import.m
 
 const everything = {
 	hasProject: true,
-	prefs: { ...DEFAULTS, nextLayout: true, shareView: true },
+	prefs: { ...DEFAULTS, nextLayout: true },
 	touch: true,
 	roblox: true,
 	keyboard: true,
-	share: true,
+	share: "on" as const,
 };
 const ALL = settingsIn("editor", everything);
 const found = (text: string) => findSettings(ALL, text).map(({ setting }) => setting.id);
 
 describe("the list of settings", () => {
-	it("has Share View off, and only where the host is the installed Roswaal", () => {
-		expect(DEFAULTS.shareView).toBe(false);
+	it("has Share View where the host is the installed Roswaal, and its words alone on the website", () => {
 		const shares = (now: object) =>
 			settingsIn("editor", { ...everything, ...now })
 				.map(({ id }) => id)
 				.filter((id) => id.startsWith("share"));
 		expect(shares({})).toEqual(["shareView", "shareTrust"]);
-		expect(shares({ prefs: DEFAULTS })).toEqual(["shareView"]);
-		expect(shares({ share: false })).toEqual([]);
+		expect(shares({ share: "off" })).toEqual(["shareView", "shareTrust"]);
+		// The website shows the one row, which says that it needs Roswaal installed.
+		expect(shares({ share: "installed" })).toEqual(["shareView"]);
 		expect(shares({ share: undefined })).toEqual([]);
 	});
 

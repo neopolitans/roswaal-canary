@@ -189,8 +189,8 @@ export interface SettingsNow {
 	/** Signed in to Roblox. */
 	roblox: boolean;
 	keyboard?: boolean;
-	/** Its host can let other devices look: the installed Roswaal's. */
-	share?: boolean;
+	/** Whether its host can let other devices look: the installed Roswaal's can, and the website says that. */
+	share?: "on" | "off" | "installed";
 }
 
 /** Whether the setting is there now: with no keyboard, say, Show Keys is not. */
@@ -202,9 +202,11 @@ export function isThere(id: string, now: SettingsNow): boolean {
 				? (now.keyboard ?? keyboardHere())
 				: need === "roblox"
 					? now.roblox
-					: need === "share"
-						? now.share === true
-						: now.prefs[need as keyof Preferences] === true,
+					: need === "shareHere"
+						? now.share === "on" || now.share === "off"
+						: need === "shareSeen"
+							? now.share !== undefined
+							: now.prefs[need as keyof Preferences] === true,
 	);
 }
 

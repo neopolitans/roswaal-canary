@@ -4,6 +4,7 @@ import { keyboardHere } from "../keyboardHere.js";
 import { switchMode } from "../pageHost.jsx";
 import type { Page } from "../pages.js";
 import type { ListedSetting, SettingsAt } from "../settingsList.js";
+import { setShareAbout, sharesElsewhere } from "../share/elsewhere.js";
 import { showsAlways, toggleShowKeys } from "../showkeys/toggle.js";
 import { askFor } from "./ask.js";
 import { DOCS, GRAPH, type GraphKey } from "./graph.js";
@@ -46,6 +47,7 @@ export function windowOffers(
 			editor: to("editor"),
 			nodeDesign: to("designer"),
 			docs: to("docs"),
+			...(sharesElsewhere() ? { shareView: { run: () => setShareAbout(true) } } : {}),
 			...(here === "docs" || !keyboardHere()
 				? {}
 				: { showKeys: { on: showsAlways(), run: () => void toggleShowKeys() } }),

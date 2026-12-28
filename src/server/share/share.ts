@@ -34,9 +34,15 @@ export const LIMITS = {
 	away: 30 * 60_000,
 	/** How long the page may be gone, as when it is loaded again. Nothing is answered meanwhile. */
 	page: 5000,
-	/** Wrong codes from one address, until none is taken from it for a while. */
-	wrong: 10,
-	pause: 60_000,
+	/** Messages of one device in a second, and in one go after a while of none; past that they are let go of. */
+	rate: 300,
+	burst: 600,
+	/** How often a device may ask for all of a topic, and how many times in ten seconds it may begin anew. */
+	again: 1000,
+	begins: 10,
+	/** So many strangers refused from one beat to the next are somebody, or a program, that knocks; it is said for so long. */
+	knocks: 40,
+	knocking: 30_000,
 	/** Bytes waiting for a device or for the page: over the first, what can be asked for again is left out; over the second it is let go. */
 	behind: 1_000_000,
 	stuck: 64_000_000,
@@ -93,6 +99,29 @@ interface Device extends Speaker {
 	number: number | null;
 	came: number;
 	heard: number;
+	/** What it may still say now, and begin; and when all of a topic was last asked for. */
+	says: Allowance;
+	begins: Allowance;
+	again: Map<string, number>;
+}
+
+/** So many at once, and so many a second after that. */
+class Allowance {
+	private left: number;
+	constructor(
+		private readonly most: number,
+		private readonly rate: number,
+		private at: number,
+	) {
+		this.left = most;
+	}
+	take(now: number): boolean {
+		this.left = Math.min(this.most, this.left + ((now - this.at) / 1000) * this.rate);
+		this.at = now;
+		if (this.left < 1) return false;
+		this.left--;
+		return true;
+	}
 }
 
 /** What the page shows. */
@@ -110,9 +139,13 @@ export interface ShareState {
 		number: number | null;
 		here: boolean;
 	}[];
+	/** Something in the network asks and asks, and is refused. */
+	knocks: boolean;
 }
 
 export interface ShareNeeds {
+	/** Whether it is switched on: a press in Settings, and nothing else, does that. */
+	isOn(): boolean;
 	/** The folder of the project that is open; null for none. */
 	root(): string | null;
 	networks(): HomeNetwork[];
@@ -134,13 +167,14 @@ export class Share {
 	private leaving: ReturnType<typeof setTimeout> | null = null;
 	private beat: ReturnType<typeof setInterval> | null = null;
 	private door: Door | null = null;
-	private opening: Promise<void> | null = null;
-	/** Counts what was shut, so that a door still being opened then is not left open. */
-	private shuts = 0;
+	/** Opening, closing and forgetting go one after another, so that there is one door at most and none is left. */
+	private turn: Promise<unknown> = Promise.resolve();
+	/** Counts how often it was closed: what was to be opened before that is not. */
+	private closes = 0;
+	private knocks = 0;
+	private knockedAt = Number.NEGATIVE_INFINITY;
 	private certificate: KeptCertificate | null = null;
 	private code: { is: string; until: number } | null = null;
-	/** Wrong codes, by where they came from, and until when that counts. */
-	private readonly wrong = new Map<string, { times: number; until: number }>();
 	private count = 0;
 	private readonly devices = new Map<string, Device>();
 	/** What each editor that a device looks at shows: two tabs may each have one. */
@@ -155,6 +189,7 @@ export class Share {
 
 	/** The page is there, and hears here. One at a time: the one before is told, and closes itself. */
 	pageCame(line: Line): () => void {
+		if (!this.needs.isOn()) throw refused(403, OFF);
 		const root = this.needs.root();
 		if (root === null) throw refused(409, "Open a project first.");
 		this.root = root;
@@ -178,55 +213,66 @@ export class Share {
 		if (this.root !== null && this.root !== root) this.close();
 	}
 
+	private inTurn(run: () => Promise<void>): Promise<void> {
+		const next = this.turn.then(run);
+		this.turn = next.catch(() => undefined);
+		return next;
+	}
+
 	/** Opens the door at `address`, which has to be one of this computer's own in a home network. */
 	async open(address: unknown): Promise<void> {
+		if (!this.needs.isOn()) throw refused(403, OFF);
 		if (!this.page) throw refused(409, "Share View opens from its own page.");
 		const at = this.needs.networks().find((one) => one.address === address);
 		if (!at) throw refused(400, "That is no address of this computer in a home network.");
-		await this.opening?.catch(() => undefined);
-		if (this.door?.address === at.address) return this.tellPage();
-		await this.shutDoor();
-		const { shuts } = this;
-		const open = async () => {
+		const { closes } = this;
+		// The page went, or it was closed, as it waited for its turn or was being opened.
+		const isOver = () => this.closes !== closes || !this.page;
+		return this.inTurn(async () => {
+			if (isOver()) return;
+			if (this.door?.address === at.address) return this.tellPage();
+			await this.shutDoor();
 			const certificate = await this.needs.certificate(at.address);
-			if (this.shuts !== shuts || !this.page) return;
+			if (isOver()) return;
 			const door = await this.needs.door(this, at, certificate);
-			// The page went, or was closed, as it was being opened.
-			if (this.shuts !== shuts || !this.page) return void (await door.close());
+			if (isOver()) return door.close();
 			this.door = door;
 			this.certificate = certificate;
 			this.newCode();
-		};
-		this.opening = open().finally(() => {
-			this.opening = null;
 		});
-		await this.opening;
 	}
 
-	/** Shuts it all: every device is let go, and nothing listens in the network. */
-	close(): void {
+	/** Shuts it all: every device is let go, and nothing listens in the network. `why`: what the page says. */
+	close(why: "closed" | "off" = "closed"): void {
 		if (this.leaving) clearTimeout(this.leaving);
 		if (this.beat) clearInterval(this.beat);
 		this.leaving = this.beat = null;
-		void this.shutDoor();
-		this.page?.say(sealed({ t: "closed" }));
+		this.closes++;
+		const shut = this.shutDoor();
+		void this.inTurn(() => shut);
+		this.page?.say(sealed({ t: why }));
 		this.page?.end();
 		this.page = this.root = null;
 	}
+	/** At once, but for what is still on its way out. */
 	private async shutDoor(): Promise<void> {
-		this.shuts++;
 		const { door } = this;
 		for (const one of [...this.devices.values()]) this.letGo(one);
 		this.door = this.code = this.certificate = null;
 		this.shown.clear();
-		this.wrong.clear();
+		this.knocks = 0;
+		this.knockedAt = Number.NEGATIVE_INFINITY;
 		await door?.close();
 	}
 	/** Shuts the door and throws the certificates away. */
-	async forget(): Promise<void> {
-		await this.shutDoor();
-		await this.needs.forget();
-		this.tellPage();
+	forget(): Promise<void> {
+		this.closes++;
+		const shut = this.shutDoor();
+		return this.inTurn(async () => {
+			await shut;
+			await this.needs.forget();
+			this.tellPage();
+		});
 	}
 
 	newCode(): void {
@@ -309,24 +355,25 @@ export class Share {
 			devices: [...this.devices.values()].map(({ n, kind, sign, in: is, draws, number, line }) => ({
 				...{ n, kind, sign, in: is, draws, number, here: line?.open === true },
 			})),
+			knocks: this.now() - this.knockedAt < LIMITS.knocking,
 		};
 	}
 
 	// -- a device's side: `door.ts` calls these ------------------------------------------------------
 
-	/** Takes the code, once: answers the device's key and its digits, and nothing of the project. */
-	join(given: unknown, kind: unknown, from: string): { key: string; sign: string } {
+	/**
+	 * Takes the code, once: answers the device's key and its digits, and
+	 * nothing of the project. Wrong ones do nothing to it, however many: with
+	 * 128 bits and two minutes there is no guessing, and a program that tries
+	 * every door in the network must not shut this one to a device with the code.
+	 */
+	join(given: unknown, kind: unknown): { key: string; sign: string } {
 		const now = this.now();
 		const { code } = this;
 		if (!this.page || !code) throw refused(403, OLD);
-		for (const [one, { until }] of this.wrong) if (until <= now) this.wrong.delete(one);
-		const tried = this.wrong.get(from)?.times ?? 0;
-		if (tried >= LIMITS.wrong) throw refused(429, "Too many wrong codes. Wait a minute.");
 		const [is, own] = [Buffer.from(typeof given === "string" ? given : ""), Buffer.from(code.is)];
-		if (is.length !== own.length || !timingSafeEqual(is, own) || code.until <= now) {
-			this.wrong.set(from, { times: tried + 1, until: now + LIMITS.pause });
+		if (is.length !== own.length || !timingSafeEqual(is, own) || code.until <= now)
 			throw refused(403, OLD);
-		}
 		if (this.devices.size >= LIMITS.devices)
 			throw refused(409, `${LIMITS.devices} devices are here already. Let one go first.`);
 		const key = secret(32);
@@ -344,6 +391,9 @@ export class Share {
 				came: now,
 				heard: now,
 			},
+			says: new Allowance(LIMITS.burst, LIMITS.rate, now),
+			begins: new Allowance(LIMITS.begins, LIMITS.begins / 10, now),
+			again: new Map(),
 		};
 		this.devices.set(digest(key), device);
 		this.newCode();
@@ -367,6 +417,15 @@ export class Share {
 	/** Whether that key is good once the page is back, as when it is being loaded again. */
 	knows(key: unknown): boolean {
 		return typeof key === "string" && this.devices.has(digest(key));
+	}
+
+	/** A page of a device's is told everything as it begins: not without end. */
+	mayBegin(device: Device): boolean {
+		return device.begins.take(this.now());
+	}
+	/** A stranger was refused. */
+	knocked(): void {
+		this.knocks++;
 	}
 
 	/** A device hears here, from the page of its that `page` names. Its page before that is no more. */
@@ -398,8 +457,15 @@ export class Share {
 	fromDevice(device: Device, value: unknown): void {
 		const root = this.needs.root();
 		if (!device.in || !device.view || root === null) return;
+		const now = this.now();
+		// It notices what it misses, and says it again.
+		if (!device.says.take(now)) return;
 		const said = fromDevice(value, device, root);
 		if (!said) return;
+		if (said.t === "again") {
+			if (now - (device.again.get(said.topic) ?? 0) < LIMITS.again) return;
+			device.again.set(said.topic, now);
+		}
 		// A camera's next place makes up for one left out, and so does a line under way.
 		const skips = said.t === "seen" || (said.t === "act" && fieldsOf(said.act).kind === "hand");
 		this.page?.say(sealed({ t: "said", m: said }), skips);
@@ -433,13 +499,18 @@ export class Share {
 				(!is && now - came > LIMITS.waits) || (!line && now - heard > LIMITS.away),
 		);
 		for (const one of gone) this.letGo(one);
+		const knocked = this.knockedAt;
+		if (this.knocks > LIMITS.knocks) this.knockedAt = now;
+		this.knocks = 0;
+		const says = now - knocked < LIMITS.knocking + LIMITS.beat || knocked !== this.knockedAt;
 		if (this.code && this.code.until <= now) this.newCode();
-		else if (gone.length > 0) this.tellPage();
+		else if (gone.length > 0 || says) this.tellPage();
 		this.page?.say([NOTHING]);
 		for (const { line } of this.devices.values()) line?.say([NOTHING], true);
 	};
 }
 
+const OFF = "Share View is switched off. It is switched on in Settings.";
 const OLD = "That code was used already, or is old. Scan the one on the computer's screen now.";
 const lengthOf = (body: Uint8Array): Uint8Array => {
 	const length = new Uint8Array(4);

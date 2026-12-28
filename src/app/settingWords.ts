@@ -299,17 +299,17 @@ export const WORDS = {
 	},
 	shareView: {
 		title: "Share View",
-		help: "Tablets and phones in your home network look at the open project, and draw where you let them. In Roswaal's menu.",
+		help: "Tablets and phones at home look at your place, and draw where you let them. It is only ever your choice: Roswaal never turns it on, opens it or lets a device in by itself.",
 		detail:
-			"While its window is open, Roswaal can be reached from your home network: by devices you let in, one by one. Nothing goes to the internet. Closing the window closes it.",
+			"On, it is in Roswaal's menu. While its window is open, Roswaal can be reached from your home network: by devices you let in, one by one. Nothing goes to the internet. Closing the window closes it.",
 		words: ["camera", "iPad", "tablet", "phone", "QR code", "network", "another device"],
-		needs: ["share"],
+		needs: ["shareSeen"],
 	},
 	shareTrust: {
 		title: "Trust for Share View",
 		help: "Throws away this computer's part. Each device still trusts it until you take it off there.",
 		words: ["certificate", "https", "fingerprint", "forget", "remove"],
-		needs: ["share", "shareView"],
+		needs: ["shareHere"],
 	},
 	placeEditor: {
 		title: "Show places in 3D",

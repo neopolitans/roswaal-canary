@@ -174,6 +174,7 @@ function breakout(scale: number | undefined): { className: string; style?: CSSPr
 
 /** The preview options in force for this window. */
 const PreviewContext = createContext<PreviewOptions>(DEFAULT_PREVIEW);
+const AskedTab = createContext<string | null>(null);
 
 /**
  * Opens another docs page. A link written as a bare slug is a page of these
@@ -212,7 +213,11 @@ export function DocsView({
 
 	const preview = useMemo(() => previewFor(prefs), [prefs]);
 
-	const [slug, setSlug] = useState(initialSlug ?? HOME);
+	const [slug, setSlug] = useState(initialSlug?.split("#")[0] || HOME);
+	const slugNow = useRef(slug);
+	slugNow.current = slug;
+	/** The tab a link asked for, by its id: see `Tabs`. */
+	const [asked, setAsked] = useState(initialSlug?.split("#")[1] ?? null);
 	// The newest release this browser has read the notes for, for the dots on
 	// release pages in the contents. Read each render: it is one storage read,
 	// and a release notes page just read is what changes it.
@@ -254,7 +259,13 @@ export function DocsView({
 	 */
 	useEffect(() => readFor(document, readerDevice(window, !IS_STATIC_HOST)), []);
 	useEffect(() => {
-		if (initialSlug !== undefined) setSlug(initialSlug);
+		if (initialSlug === undefined) return;
+		// `page#place`: a link from outside the docs may lead to a place on a page, or to one of its tabs.
+		const [bare, hash] = initialSlug.split("#");
+		anchor.current = hash ?? null;
+		setAsked(hash ?? null);
+		setSlug(bare);
+		if (bare === slugNow.current) scrollToAnchor(hash ?? null);
 	}, [initialSlug]);
 
 	// A new page starts at the top; keeping the old scroll position drops you
@@ -278,6 +289,7 @@ export function DocsView({
 		const [bare, hash] = next.split("#");
 		setQuery("");
 		setPalette(false);
+		setAsked(hash ?? null);
 		setRecent((was) => [bare, ...was.filter((slug) => slug !== bare)].slice(0, 8));
 		// The same page: no change of slug to scroll on, so scroll now.
 		if (bare === slug) {
@@ -314,145 +326,149 @@ export function DocsView({
 	return (
 		<RegistryContext.Provider value={registry}>
 			<PreviewContext.Provider value={preview}>
-				<NavigateContext.Provider value={go}>
-					<div className="docs-body">
-						{palette && (
-							<DocsSearch
-								index={index}
-								recent={recent}
-								onPick={go}
-								onClose={() => setPalette(false)}
-							/>
-						)}
-						{/* The nav, the page, and its outline. */}
-						<nav className={`docs-nav${contentsFolded ? " folded" : ""}`}>
-							<div className="docs-card-head">
-								{/* Where you are: the card's only label, open or folded. */}
-								<span className="docs-card-where" title={`${where.section} › ${page.title}`}>
-									{where.section && <span className="crumb">{where.section}</span>}
-									<span className="here">{page.title}</span>
-								</span>
-								<button
-									className="tb icon-only docs-card-fold"
-									title={contentsFolded ? "Show the contents" : "Fold the contents away"}
-									aria-expanded={!contentsFolded}
-									onClick={() => setContentsFolded((was) => remember(CONTENTS_FOLD, !was))}
-								>
-									<Icon name="chevron" size={14} rotate={contentsFolded ? -90 : 0} />
-								</button>
-							</div>
-							<input
-								className="search"
-								placeholder={hint(DOCS.find.name, DOCS.find)}
-								value={query}
-								autoFocus
-								onChange={(e) => setQuery(e.target.value)}
-								onKeyDown={(e) => {
-									if (e.key === "Enter" && results[0]) go(results[0].slug);
-									if (e.key === "Escape" && query !== "") {
-										e.stopPropagation();
-										setQuery("");
-									}
-								}}
-							/>
-
-							{query.trim() !== "" ? (
-								<div className="docs-results">
-									{results.length === 0 && <div className="empty">Nothing matches “{query}”.</div>}
-									{results.map((hit) => (
-										<button
-											key={hit.slug}
-											className={`docs-hit${hit.slug === slug ? " on" : ""}`}
-											onClick={() => go(hit.slug)}
-										>
-											<span className="title">{hit.title}</span>
-											<span className="where">{hit.section}</span>
-										</button>
-									))}
-								</div>
-							) : (
-								groupsOf(site.sections).map(([group, sections]) => (
-									<div key={group} className="docs-group">
-										<div className="docs-group-head">{group}</div>
-										{sections.map((section) => {
-											// A section holding one page is that page. Making somebody
-											// open a drawer to reveal the single thing inside it is a
-											// click that buys nothing.
-											if (section.pages.length === 1) {
-												const only = section.pages[0];
-												return (
-													<button
-														key={section.slug}
-														className={`docs-section-head solo${only.slug === slug ? " on" : ""}`}
-														onClick={() => setSlug(only.slug)}
-													>
-														{section.title}
-													</button>
-												);
-											}
-
-											const expanded = open.has(section.slug);
-											return (
-												<div key={section.slug} className="docs-section">
-													<button
-														className="docs-section-head"
-														aria-expanded={expanded}
-														onClick={() =>
-															setOpen((prev) => {
-																const next = new Set(prev);
-																if (next.has(section.slug)) next.delete(section.slug);
-																else next.add(section.slug);
-																return next;
-															})
-														}
-													>
-														<Icon name="chevron" size={12} />
-														{section.title}
-														<span className="count">{listedPages(section, slug).length}</span>
-													</button>
-													{expanded && (
-														<div className="docs-pages">
-															{listedPages(section, slug).map((p) => (
-																<button
-																	key={p.slug}
-																	className={`docs-link${p.slug === slug ? " on" : ""}${p.unlisted ? " docs-link--unlisted" : ""}${
-																		p.releaseNewest &&
-																		seenRelease &&
-																		newerVersion(p.releaseNewest, seenRelease)
-																			? " is-new"
-																			: ""
-																	}`}
-																	onClick={() => setSlug(p.slug)}
-																>
-																	{p.title}
-																</button>
-															))}
-														</div>
-													)}
-												</div>
-											);
-										})}
-									</div>
-								))
+				<AskedTab.Provider value={asked}>
+					<NavigateContext.Provider value={go}>
+						<div className="docs-body">
+							{palette && (
+								<DocsSearch
+									index={index}
+									recent={recent}
+									onPick={go}
+									onClose={() => setPalette(false)}
+								/>
 							)}
-						</nav>
+							{/* The nav, the page, and its outline. */}
+							<nav className={`docs-nav${contentsFolded ? " folded" : ""}`}>
+								<div className="docs-card-head">
+									{/* Where you are: the card's only label, open or folded. */}
+									<span className="docs-card-where" title={`${where.section} › ${page.title}`}>
+										{where.section && <span className="crumb">{where.section}</span>}
+										<span className="here">{page.title}</span>
+									</span>
+									<button
+										className="tb icon-only docs-card-fold"
+										title={contentsFolded ? "Show the contents" : "Fold the contents away"}
+										aria-expanded={!contentsFolded}
+										onClick={() => setContentsFolded((was) => remember(CONTENTS_FOLD, !was))}
+									>
+										<Icon name="chevron" size={14} rotate={contentsFolded ? -90 : 0} />
+									</button>
+								</div>
+								<input
+									className="search"
+									placeholder={hint(DOCS.find.name, DOCS.find)}
+									value={query}
+									autoFocus
+									onChange={(e) => setQuery(e.target.value)}
+									onKeyDown={(e) => {
+										if (e.key === "Enter" && results[0]) go(results[0].slug);
+										if (e.key === "Escape" && query !== "") {
+											e.stopPropagation();
+											setQuery("");
+										}
+									}}
+								/>
 
-						<article className="docs-content" ref={body}>
-							{/* The measure lives on an inner wrapper so the article itself
+								{query.trim() !== "" ? (
+									<div className="docs-results">
+										{results.length === 0 && (
+											<div className="empty">Nothing matches “{query}”.</div>
+										)}
+										{results.map((hit) => (
+											<button
+												key={hit.slug}
+												className={`docs-hit${hit.slug === slug ? " on" : ""}`}
+												onClick={() => go(hit.slug)}
+											>
+												<span className="title">{hit.title}</span>
+												<span className="where">{hit.section}</span>
+											</button>
+										))}
+									</div>
+								) : (
+									groupsOf(site.sections).map(([group, sections]) => (
+										<div key={group} className="docs-group">
+											<div className="docs-group-head">{group}</div>
+											{sections.map((section) => {
+												// A section holding one page is that page. Making somebody
+												// open a drawer to reveal the single thing inside it is a
+												// click that buys nothing.
+												if (section.pages.length === 1) {
+													const only = section.pages[0];
+													return (
+														<button
+															key={section.slug}
+															className={`docs-section-head solo${only.slug === slug ? " on" : ""}`}
+															onClick={() => setSlug(only.slug)}
+														>
+															{section.title}
+														</button>
+													);
+												}
+
+												const expanded = open.has(section.slug);
+												return (
+													<div key={section.slug} className="docs-section">
+														<button
+															className="docs-section-head"
+															aria-expanded={expanded}
+															onClick={() =>
+																setOpen((prev) => {
+																	const next = new Set(prev);
+																	if (next.has(section.slug)) next.delete(section.slug);
+																	else next.add(section.slug);
+																	return next;
+																})
+															}
+														>
+															<Icon name="chevron" size={12} />
+															{section.title}
+															<span className="count">{listedPages(section, slug).length}</span>
+														</button>
+														{expanded && (
+															<div className="docs-pages">
+																{listedPages(section, slug).map((p) => (
+																	<button
+																		key={p.slug}
+																		className={`docs-link${p.slug === slug ? " on" : ""}${p.unlisted ? " docs-link--unlisted" : ""}${
+																			p.releaseNewest &&
+																			seenRelease &&
+																			newerVersion(p.releaseNewest, seenRelease)
+																				? " is-new"
+																				: ""
+																		}`}
+																		onClick={() => setSlug(p.slug)}
+																	>
+																		{p.title}
+																	</button>
+																))}
+															</div>
+														)}
+													</div>
+												);
+											})}
+										</div>
+									))
+								)}
+							</nav>
+
+							<article className="docs-content" ref={body}>
+								{/* The measure lives on an inner wrapper so the article itself
 						    can centre in whatever room the window gives it. */}
-							<div className={`docs-article${page.narrow ? " narrow" : ""}`}>
-								<Page page={page} site={site} go={go} />
-								<div className="docs-tail" aria-hidden="true" />
-							</div>
-						</article>
+								<div className={`docs-article${page.narrow ? " narrow" : ""}`}>
+									<Page page={page} site={site} go={go} />
+									<div className="docs-tail" aria-hidden="true" />
+								</div>
+							</article>
 
-						{/* "On this page", as reference documentation usually has. Long
+							{/* "On this page", as reference documentation usually has. Long
 					    node pages and the longer guides are the ones that need it. */}
-						<aside className="docs-toc">
-							<PageOutline page={page} scroller={body} />
-						</aside>
-					</div>
-				</NavigateContext.Provider>
+							<aside className="docs-toc">
+								<PageOutline page={page} scroller={body} />
+							</aside>
+						</div>
+					</NavigateContext.Provider>
+				</AskedTab.Provider>
 			</PreviewContext.Provider>
 		</RegistryContext.Provider>
 	);
@@ -1410,10 +1426,15 @@ function Tabs({ block }: { block: Block & { t: "tabs" } }) {
 	// visit, as the published site does. See `docsDevice.ts`.
 	const own = readerDevice(window, !IS_STATIC_HOST);
 	const mine = pickTab(block.tabs, own);
+	const asked = useContext(AskedTab);
 	const [on, setOn] = useState(() => {
 		const i = pickTab(block.tabs, chosenDevice() ?? own);
 		return block.tabs[i >= 0 ? i : 0]?.id ?? "";
 	});
+	// A link that names a tab opens on that one, whatever screen it is read on.
+	useEffect(() => {
+		if (asked !== null && block.tabs.some(({ id }) => id === asked)) setOn(asked);
+	}, [asked, block]);
 	const current = block.tabs.find((tab) => tab.id === on) ?? block.tabs[0];
 	if (!current) return null;
 
@@ -1428,6 +1449,7 @@ function Tabs({ block }: { block: Block & { t: "tabs" } }) {
 				{block.tabs.map((tab) => (
 					<button
 						key={tab.id}
+						id={tab.id}
 						role="tab"
 						aria-selected={tab.id === current.id}
 						className={tab.id === current.id ? "on" : ""}

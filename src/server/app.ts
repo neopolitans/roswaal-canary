@@ -41,8 +41,14 @@ import { broadcast, broadcastCompile, broadcastProject, streamEvents } from "./e
 import { collectScripts, findPlaceFile, isInitialised, readConfig, recordSave } from "./project.js";
 import { openInEditor, revealInFileManager } from "./reveal.js";
 import { ApiSession, type HostCapabilities, type PageSystem, type RouteRequest } from "./routes.js";
+import type { EditorFiles } from "./share/answering.js";
 import { openDoor } from "./share/door.js";
-import { certificateFor, forgetCertificates } from "./share/keeping.js";
+import {
+	certificateFor,
+	forgetCertificates,
+	type ShareSwitch,
+	shareSwitch,
+} from "./share/keeping.js";
 import { mountShare } from "./share/mount.js";
 import { homeNetworks } from "./share/networks.js";
 import { shareReads } from "./share/reads.js";
@@ -277,7 +283,12 @@ export interface Daemon {
  * route on it. Nothing listens until `start` is called.
  */
 export function createDaemon(
-	options: { token?: string; roblox?: DaemonExtensionOptions["roblox"] } = {},
+	options: {
+		token?: string;
+		roblox?: DaemonExtensionOptions["roblox"];
+		/** TESTS ONLY: Share View's switch, which is otherwise kept in the home folder. */
+		shareSwitch?: ShareSwitch;
+	} = {},
 ): Daemon {
 	// A key of its own when none is given, so no daemon ever answers without one.
 	const token = options.token ?? newToken();
@@ -309,7 +320,9 @@ export function createDaemon(
 	});
 	dynamic.hold = (rel) => session.holdForDraft(rel);
 	const files: { dir: string | undefined } = { dir: undefined };
+	const sharing = options.shareSwitch ?? shareSwitch();
 	const share: Share = new Share({
+		isOn: () => sharing.isOn(),
 		root: () => session.current?.root ?? null,
 		networks: homeNetworks,
 		certificate: certificateFor,
@@ -317,7 +330,7 @@ export function createDaemon(
 		door: (its, at, certificate) =>
 			openDoor({
 				...{ share: its, at, certificate },
-				...{ reads: shareReads(session), files: (name) => editorFile(name, files.dir) },
+				...{ reads: shareReads(session), files: editorFiles(files.dir) },
 			}),
 	});
 
@@ -331,7 +344,7 @@ export function createDaemon(
 	guardProject(app, session);
 	mountRoutes(app, session);
 	mountDaemonRoutes(app, session, dynamic);
-	mountShare(app, share);
+	mountShare(app, share, sharing);
 	// The editor's pages go on this when the daemon starts. Mounted here, so
 	// the answers below come after them as well as after the API.
 	const editor = express.Router();
@@ -814,21 +827,30 @@ function embeddedAsset(name: string): Buffer | null {
 	}
 }
 
-/** One of the editor's own files, by its name in the build, for Share View's door; null for none. */
-async function editorFile(
-	name: string,
-	staticDir: string | undefined,
-): Promise<{ bytes: Uint8Array; type: string } | null> {
-	const type =
-		CONTENT_TYPES[name.slice(name.lastIndexOf(".")).toLowerCase()] ?? "application/octet-stream";
-	const own = embeddedAsset(name);
-	if (own) return { bytes: own, type };
+/** The editor's own files, for Share View's door: those inside the executable, or of the folder they are in. */
+function editorFiles(staticDir: string | undefined): EditorFiles {
 	const dir = staticDir ?? defaultStaticDir();
-	if (sea.isSea() || !dir) return null;
-	const file = path.resolve(dir, name);
-	if (!file.startsWith(path.resolve(dir) + path.sep)) return null;
-	const bytes = await fs.promises.readFile(file).catch(() => null);
-	return bytes && { bytes, type };
+	const typeOf = (name: string) =>
+		CONTENT_TYPES[name.slice(name.lastIndexOf(".")).toLowerCase()] ?? "application/octet-stream";
+	if (embeddedAsset("index.html") !== null)
+		return {
+			names: async () => sea.getAssetKeys(),
+			read: async (name) => {
+				const bytes = embeddedAsset(name);
+				return bytes && { bytes, type: typeOf(name) };
+			},
+		};
+	return {
+		async names() {
+			if (!dir) return [];
+			const all = await fs.promises.readdir(dir, { recursive: true });
+			return all.map((name) => name.replaceAll("\\", "/"));
+		},
+		async read(name) {
+			const bytes = dir && (await fs.promises.readFile(path.join(dir, name)).catch(() => null));
+			return bytes ? { bytes, type: typeOf(name) } : null;
+		},
+	};
 }
 
 /** What a browser should be told each kind of file is. */

@@ -11,6 +11,7 @@
 
 import { spawn } from "node:child_process";
 import { createPrivateKey, X509Certificate } from "node:crypto";
+import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -160,6 +161,32 @@ function isGood({ trust, certificate, key }: HomeCertificate, address: string, n
 		door.checkIP(address) !== undefined &&
 		left > LEFT_DAYS
 	);
+}
+
+/**
+ * Whether Share View is switched on, for your account on this computer. It is
+ * off until the switch in Settings is pressed, which writes it here, in your
+ * home folder and no project; nothing else does.
+ */
+export interface ShareSwitch {
+	isOn(): boolean;
+	set(on: boolean): Promise<void>;
+}
+export function shareSwitch(file = path.join(os.homedir(), ".roswaal", "share-view")): ShareSwitch {
+	return {
+		isOn() {
+			try {
+				return readFileSync(file, "utf8").trim() === "on";
+			} catch {
+				return false;
+			}
+		},
+		async set(on) {
+			if (!on) return fs.rm(file, { force: true });
+			await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+			await fs.writeFile(file, "on\n", { mode: 0o600 });
+		},
+	};
 }
 
 /** Every one of them thrown away. What a device trusts it trusts until that is taken off there: nothing is left that uses it. */

@@ -4,12 +4,16 @@
  * names the test for each refusal it promises.
  */
 
-import { X509Certificate } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { randomBytes, X509Certificate } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import type http from "node:http";
 import https from "node:https";
+import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import tls from "node:tls";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { opener, sealed } from "../src/core/shareWire.js";
@@ -69,6 +73,15 @@ class Sheet implements Out {
 	}
 }
 
+/** The build: its page, a script, and one as large as the editor's own. */
+const FILES: Record<string, Uint8Array> = {
+	"index.html": new TextEncoder().encode("<!-- index.html -->"),
+	"assets/app.js": new TextEncoder().encode("<!-- assets/app.js -->"),
+	"assets/big.js": randomBytes(4_000_000),
+};
+/** How often one was read from the disk. */
+let reads = 0;
+
 let base = "";
 let root = "";
 let session: ApiSession;
@@ -77,6 +90,7 @@ let sheet: Sheet;
 let pageGone: () => void;
 let clock = 0;
 let near = true;
+let on = true;
 let port = 0;
 const doors: Door[] = [];
 
@@ -111,7 +125,9 @@ beforeEach(async () => {
 	);
 	clock = 1_000_000;
 	near = true;
+	on = true;
 	share = new Share({
+		isOn: () => on,
 		root: () => session.current?.root ?? null,
 		networks: () => [HOME],
 		certificate: async () => certificate,
@@ -121,10 +137,16 @@ beforeEach(async () => {
 			const door = await openDoor({
 				...{ share: its, at, certificate, reads: shareReads(session), ports: [0] },
 				near: () => near,
-				files: async (name) =>
-					name === "index.html" || name === "assets/app.js"
-						? { bytes: new TextEncoder().encode(`<!-- ${name} -->`), type: "text/html" }
-						: null,
+				stays: 1500,
+				files: {
+					names: async () => Object.keys(FILES),
+					read: async (name) => {
+						reads++;
+						// A disk where the case of a name says nothing, as Windows' is.
+						const file = FILES[name.toLowerCase()];
+						return file ? { bytes: file.slice(), type: "text/html" } : null;
+					},
+				},
 			});
 			doors.push(door);
 			port = door.port;
@@ -153,10 +175,12 @@ function ask(
 	at: string,
 	headers: Record<string, string> = {},
 	body?: string | Uint8Array,
+	localAddress?: string,
 ): Promise<Answer> {
 	return new Promise((resolve, reject) => {
 		const req = https.request(
 			{
+				...(localAddress ? { localAddress } : {}),
 				...{ host: "127.0.0.1", port, method, path: at, ca, agent: false },
 				// By its address: a Host that is made up is the door's to see through.
 				...{ servername: "", checkServerIdentity: () => undefined },
@@ -165,6 +189,8 @@ function ask(
 			(res) => {
 				const parts: Buffer[] = [];
 				res.on("data", (part: Buffer) => parts.push(part));
+				res.on("error", reject);
+				res.on("close", () => reject(new Error("It was cut off.")));
 				res.on("end", () => {
 					const whole = Buffer.concat(parts);
 					const { statusCode: status = 0, headers: given } = res;
@@ -381,6 +407,308 @@ describe("the door", () => {
 	});
 });
 
+/** A connection of a stranger's own making, which says what no browser would. */
+class Raw {
+	readonly socket: tls.TLSSocket;
+	closed = false;
+	heard = "";
+	constructor(listens = true, localAddress?: string) {
+		this.socket = tls.connect({
+			...(localAddress ? { localAddress } : {}),
+			...{ host: "127.0.0.1", port, ca, servername: "" },
+			checkServerIdentity: () => undefined,
+		});
+		this.socket.on("error", () => undefined);
+		this.socket.on("close", () => {
+			this.closed = true;
+		});
+		if (listens)
+			this.socket.on("data", (part) => {
+				this.heard += part.toString("latin1").slice(0, 300);
+			});
+	}
+	ready(): Promise<unknown> {
+		return new Promise((resolve) => {
+			this.socket.once("secureConnect", resolve);
+			this.socket.once("close", resolve);
+		});
+	}
+	get(at: string, times = 1): void {
+		this.socket.write(`GET ${at} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`.repeat(times));
+	}
+}
+
+describe("strangers who ask for much", () => {
+	it("get nowhere with a thousand questions on one connection: it is cut off, and nothing is read anew", async () => {
+		const before = process.memoryUsage().arrayBuffers;
+		reads = 0;
+		const raw = new Raw(false);
+		await raw.ready();
+		raw.get("/assets/big.js", 1500);
+		await until(() => raw.closed);
+		expect(reads).toBeLessThanOrEqual(1);
+		expect(process.memoryUsage().arrayBuffers - before).toBeLessThan(60_000_000);
+		// And it goes on for the others.
+		expect((await ask("GET", "/view")).status).toBe(200);
+	});
+
+	it("are given a file by its exact name, and one copy of it is kept", async () => {
+		reads = 0;
+		for (let i = 0; i < 40; i++) {
+			const name = [..."big"].map((c, k) => ((i >> k) & 1 ? c.toUpperCase() : c)).join("");
+			const { status } = await ask("GET", `/assets/${name}.js`, { "accept-encoding": "gzip" });
+			expect(status, name).toBe(name === "big" ? 200 : 404);
+		}
+		expect(reads).toBeLessThanOrEqual(1);
+	});
+
+	it("do not keep a device out by holding every way in", async () => {
+		const held = Array.from({ length: 60 }, () => new Raw());
+		await Promise.all(held.map((one) => one.ready()));
+		const { status } = await join();
+		expect(status).toBe(200);
+		for (const { socket } of held) socket.destroy();
+	});
+
+	it("are cut off after a while, asking or not, and one that is here is not", async () => {
+		const device = await letIn();
+		const silent = new Raw();
+		await silent.ready();
+		const slow = new Raw();
+		await slow.ready();
+		slow.socket.write("GET /view HTTP/1.1\r\nHost: ");
+		await until(() => silent.closed && slow.closed);
+		expect(device.over).toBe(false);
+	});
+});
+
+/** How long the scanner below goes on, in milliseconds. */
+const SCANS = 30_000;
+/** An address of its own for the scanner, as one in a network has. macOS has the one alone. */
+const ITS = process.platform === "darwin" ? "127.0.0.1" : "127.0.0.7";
+
+/**
+ * What routers and security software do by themselves, above all in a studio:
+ * they find an open port and knock at it, in every way there is, for hours.
+ */
+class Scanner {
+	private going = true;
+	knocks = 0;
+	private readonly held: net.Socket[] = [];
+	private readonly own = { host: "127.0.0.1", port, localAddress: ITS };
+
+	private plain(say?: string | Uint8Array): net.Socket {
+		const socket = net.connect(this.own);
+		socket.on("error", () => undefined);
+		socket.on("data", () => undefined);
+		if (say !== undefined) socket.write(say);
+		return socket;
+	}
+	private get(at: string, headers = {}): Promise<unknown> {
+		return ask("GET", at, headers, undefined, ITS);
+	}
+	private async asks(what: string): Promise<void> {
+		const raw = new Raw(true, ITS);
+		await raw.ready();
+		raw.socket.write(what);
+		await wait(15);
+		raw.socket.destroy();
+	}
+	private readonly ways: ((i: number) => unknown)[] = [
+		// Whether it is open: a connection that says nothing.
+		() =>
+			this.plain().on("connect", function (this: net.Socket) {
+				this.destroy();
+			}),
+		// The beginning of a TLS greeting, and no more of it.
+		() => {
+			const socket = this.plain(Buffer.from("16030100ff010000fb0303", "hex"));
+			setTimeout(() => socket.destroy(), 40);
+		},
+		// What it is: every version, plain http, and nonsense.
+		(i) => {
+			const version = (["TLSv1", "TLSv1.1", "TLSv1.2"] as const)[i % 3];
+			try {
+				const socket = tls.connect({
+					...{ ...this.own, minVersion: version, maxVersion: version },
+					...{ ciphers: "DEFAULT@SECLEVEL=0", rejectUnauthorized: false },
+				});
+				socket.on("error", () => undefined);
+				socket.on("secureConnect", () => socket.destroy());
+			} catch {
+				// This Node does not speak that one any more.
+			}
+		},
+		() => this.plain("GET / HTTP/1.0\r\n\r\n"),
+		() => this.plain(randomBytes(300)),
+		(i) => {
+			const method = ["HEAD", "OPTIONS", "TRACE", "PUT", "DELETE", "CONNECT", "PROPFIND", "QQQ"][
+				i % 8
+			];
+			return this.asks(`${method} / HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`);
+		},
+		// What is on it: names, by the thousand.
+		(i) => {
+			const name = ["admin", "login", "cgi-bin/test", ".git/config", "wp-login", "assets/app"][
+				i % 6
+			];
+			const end = ["", ".php", ".js", ".JS", ".bak", "/", "%00", "?a=1", ".html"][i % 9];
+			const path = i % 11 === 0 ? "x".repeat(12_000) : `${i % 2 ? name.toUpperCase() : name}${end}`;
+			return this.get(`/${path}`).catch(() => undefined);
+		},
+		() => this.get("/view", { host: "printer.local" }).catch(() => undefined),
+		() => this.get("/api/place", { [DEVICE_HEADER]: "admin" }).catch(() => undefined),
+		(i) =>
+			ask("POST", "/share/join", {}, JSON.stringify({ code: `code${i}` }), ITS).catch(
+				() => undefined,
+			),
+		() => this.get("/assets/big.js").catch(() => undefined),
+		// One that begins to ask, letter by letter, and one that only holds on.
+		(i) => {
+			if (i % 5) return;
+			const raw = new Raw(true, ITS);
+			this.held.push(raw.socket, this.plain());
+			for (let k = 0; k < 20; k++)
+				setTimeout(
+					() => raw.socket.destroyed || raw.socket.write("GET /view HTTP/1.1"[k] ?? "x"),
+					k * 100,
+				);
+		},
+	];
+
+	async run(at = 6): Promise<void> {
+		const one = async (from: number) => {
+			for (let i = from; this.going; i++) {
+				await this.ways[i % this.ways.length](Math.floor(i / this.ways.length));
+				this.knocks++;
+				await wait(2);
+			}
+		};
+		await Promise.all(Array.from({ length: at }, (_, i) => one(i * 2)));
+		for (const socket of this.held) socket.destroy();
+	}
+	stop(): void {
+		this.going = false;
+	}
+}
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+describe("a scanner that knocks for a long time", () => {
+	it(
+		"is lived with: who is here goes on, who comes can come, and nothing piles up",
+		async () => {
+			setFlagsFromString("--expose_gc");
+			const tidy = runInNewContext("gc") as () => void;
+			const memory = async () => {
+				for (let i = 0; i < 3; i++) {
+					await wait(50);
+					tidy();
+				}
+				const { heapUsed, arrayBuffers, external } = process.memoryUsage();
+				return heapUsed + arrayBuffers + external;
+			};
+			const logs = (["log", "info", "warn", "error"] as const).map((name) =>
+				vi.spyOn(console, name).mockImplementation(() => undefined),
+			);
+			const warned = vi.fn();
+			process.on("warning", warned);
+			const device = await letIn({ draws: true });
+			// What is made once, as the one copy of a large file, is there before it is measured.
+			await ask("GET", "/assets/big.js");
+			await wait(100);
+			const [before, start, states] = [await memory(), clock, sheet.said.length];
+
+			const scanner = new Scanner();
+			const scan = scanner.run();
+			const from = Date.now();
+			const change = { kind: "change", of: "city", oldest: 1, change: [] };
+			const eye = { pose: { position: [1, 2, 3], rotation: [4, 5], orbit: 6 }, fov: 1, aspect: 1 };
+			let [slowest, n] = [0, 0];
+			let late: Device | null = null;
+			while (Date.now() - from < SCANS) {
+				clock = start + Date.now() - from;
+				n++;
+				const asked = performance.now();
+				const place = await device.ask("GET", "/api/place");
+				expect(place.status).toBe(200);
+				const said = { editor: "editor1" };
+				expect((await device.say({ t: "seen", ...said, eye })).status).toBe(204);
+				await device.say({ t: "act", ...said, n, act: { ...change, seq: n } });
+				slowest = Math.max(slowest, performance.now() - asked);
+				// A second one comes in the midst of it, by the code that is on the screen.
+				if (!late && Date.now() - from > SCANS / 2) late = await comes();
+				await wait(100);
+			}
+			const { knocks } = sheet.state;
+			scanner.stop();
+			await scan;
+
+			expect(scanner.knocks).toBeGreaterThan(SCANS / 50);
+			expect(slowest).toBeLessThan(1500);
+			expect(device.over).toBe(false);
+			expect(late?.sign).toMatch(/^\d{4}$/);
+			// All that this device did arrived, in order, and nothing of the scanner's.
+			const acts = sheet.passed.filter(({ t }) => t === "act");
+			expect(acts.map((one) => one.n)).toEqual(Array.from({ length: n }, (_, i) => i + 1));
+			expect(new Set(sheet.passed.map(({ view }) => view))).toEqual(new Set([device.view]));
+			// The page is told that somebody knocks, and not each time.
+			expect(knocks).toBe(true);
+			expect(sheet.said.length - states - sheet.passed.length).toBeLessThan(SCANS / 1000 + 20);
+			for (const log of logs) {
+				expect(log).not.toHaveBeenCalled();
+				log.mockRestore();
+			}
+			expect(warned).not.toHaveBeenCalled();
+			process.off("warning", warned);
+			expect(await readFile(path.join(root, "place.rbxlx"), "utf8")).toBe(PLACE);
+			// What this test itself has kept of what it heard is not the door's.
+			device.said.length = 0;
+			(sheet as { said: unknown[] }).said.length = 0;
+			await wait(2500);
+			expect(((await memory()) - before) / 1e6).toBeLessThan(8);
+		},
+		SCANS + 40_000,
+	);
+});
+
+describe("a device that says too much", () => {
+	const many = (value: unknown, times: number) => {
+		const one = Buffer.concat(sealed(value));
+		return Buffer.concat(Array.from({ length: times }, () => one));
+	};
+	it("has so many messages passed on in a second, and no more", async () => {
+		const device = await letIn();
+		const eye = { pose: { position: [1, 2, 3], rotation: [4, 5], orbit: 6 }, fov: 1, aspect: 1 };
+		const seen = { t: "seen", editor: "editor1", eye };
+		expect((await device.ask("POST", "/share/say", many(seen, 5000))).status).toBe(400);
+		const before = sheet.passed.length;
+		for (let i = 0; i < 20; i++) await device.ask("POST", "/share/say", many(seen, 200));
+		expect(sheet.passed.length - before).toBeLessThanOrEqual(LIMITS.burst);
+		clock += 1000;
+		await device.say(seen);
+		expect(sheet.passed.length - before).toBeGreaterThan(1);
+	});
+	it("is told a topic anew once a second at most", async () => {
+		const device = await letIn();
+		const again = { t: "again", editor: "editor1", topic: "sketch" };
+		const asked = () => sheet.passed.filter(({ t }) => t === "again").length;
+		await device.ask("POST", "/share/say", many(again, 100));
+		expect(asked()).toBe(1);
+		await device.say({ ...again, topic: "shapes" });
+		expect(asked()).toBe(2);
+		clock += 1001;
+		await device.say(again);
+		expect(asked()).toBe(3);
+	});
+	it("does not begin anew without end: each new page is told everything", async () => {
+		const device = await letIn();
+		let refused = 0;
+		for (let i = 0; i < 40; i++)
+			await device.hear(`page${String(i).padStart(6, "0")}`).catch(() => refused++);
+		expect(refused).toBeGreaterThan(20);
+	});
+});
+
 interface Route {
 	path: string;
 	methods: Record<string, boolean>;
@@ -400,11 +728,11 @@ describe("coming in", () => {
 		expect((await join(first)).status).toBe(403);
 	});
 
-	it("takes no more tries from one that guesses", async () => {
-		for (let i = 0; i < LIMITS.wrong; i++) expect((await join("wrong")).status).toBe(403);
-		expect((await join()).status).toBe(429);
-		clock += LIMITS.pause + 1;
-		expect((await join()).status).toBe(200);
+	it("is not kept from one with the code by all the wrong ones there were", async () => {
+		const own = code();
+		for (let i = 0; i < 300; i++) expect((await join(`wrong${i}`)).status).toBe(403);
+		expect(code()).toBe(own);
+		expect((await join(own)).status).toBe(200);
 	});
 
 	it("takes six", async () => {
@@ -612,6 +940,37 @@ describe("what a device is told", () => {
 describe("closing", () => {
 	const isShut = () => expect(ask("GET", "/view")).rejects.toThrow(/ECONNREFUSED|ECONNRESET/);
 
+	it("is how it begins, and stays, until it is opened: with its page there, and whatever was before", async () => {
+		const opened = vi.fn();
+		const none = new Share({
+			...{ isOn: () => true, root: () => root, networks: () => [HOME], now: () => clock },
+			...{ certificate: opened, forget: opened, door: opened },
+		} as never);
+		const page = new Sheet();
+		none.pageCame(new Line(page));
+		expect(page.state).toMatchObject({ at: null, code: null, devices: [] });
+		none.newCode();
+		none.projectIs(root);
+		expect(page.state.at).toBeNull();
+		expect(opened).not.toHaveBeenCalled();
+		none.close();
+	});
+
+	it("means that each device is let in anew, also one that was in before", async () => {
+		const device = await letIn({ draws: true });
+		share.close();
+		await until(() => device.over);
+		share.pageCame(new Line(sheet));
+		expect(sheet.state.at).toBeNull();
+		await share.open(HOME.address);
+		expect(sheet.state.devices).toEqual([]);
+		expect((await device.ask("GET", "/api/place")).status).toBe(401);
+		await expect(device.hear()).rejects.toThrow("401");
+		const again = await comes();
+		expect((await again.ask("GET", "/api/place")).status).toBe(403);
+		expect(last()).toMatchObject({ in: false, draws: false });
+	});
+
 	it("shuts the door and lets all go", async () => {
 		const device = await letIn();
 		share.close();
@@ -648,6 +1007,24 @@ describe("closing", () => {
 		expect(sheet.said.at(-1)).toEqual({ t: "closed" });
 	});
 
+	it("shuts every door, however often it was opened, and whoever holds on", async () => {
+		const raw = new Raw(false);
+		await raw.ready();
+		raw.get("/assets/big.js", 3);
+		await share.forget();
+		await Promise.all([
+			share.open(HOME.address),
+			share.open(HOME.address),
+			share.open(HOME.address),
+		]);
+		await Promise.all([share.forget(), share.open(HOME.address), share.open(HOME.address)]);
+		const ports = doors.map((door) => door.port);
+		share.close();
+		await vi.waitFor(async () => {
+			for (port of ports) await isShut();
+		}, 3000);
+	});
+
 	it("leaves no door open that was still being opened", async () => {
 		await share.forget();
 		const opening = share.open(HOME.address);
@@ -666,6 +1043,19 @@ describe("closing", () => {
 	});
 });
 
+describe("switched off", () => {
+	it("is refused by the daemon itself, its page and its opening", async () => {
+		share.close();
+		on = false;
+		expect(() => share.pageCame(new Line(new Sheet()))).toThrow(/switched off/);
+		await expect(share.open(HOME.address)).rejects.toThrow(/switched off/);
+	});
+	it("is said to the page, as it closes", async () => {
+		share.close("off");
+		expect(sheet.said.at(-1)).toEqual({ t: "off" });
+	});
+});
+
 describe("opening", () => {
 	it("is at an address of this computer's own in a home network, and nowhere else", async () => {
 		for (const other of ["0.0.0.0", "::", "127.0.0.2", "8.8.8.8", "", null, undefined, {}])
@@ -675,7 +1065,7 @@ describe("opening", () => {
 		share.close();
 		await expect(share.open(HOME.address)).rejects.toThrow(/own page/);
 		const none = new Share({
-			...{ root: () => null, networks: () => [HOME], now: () => 0 },
+			...{ isOn: () => true, root: () => null, networks: () => [HOME], now: () => 0 },
 			...{ certificate: null as never, forget: null as never, door: null as never },
 		});
 		expect(() => none.pageCame(new Line(new Sheet()))).toThrow(/project/);

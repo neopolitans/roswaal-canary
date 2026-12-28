@@ -47,10 +47,13 @@ export function opener(each: (value: unknown) => void, most: number): (chunk: Ui
 	};
 }
 
-/** Every value in `bytes`, which has to end with one. */
-export function openAll(bytes: Uint8Array, most: number): unknown[] {
+/** Every value in `bytes`. Throws for one longer than `most`, and for more than `count` of them. */
+export function openAll(bytes: Uint8Array, most: number, count = 1e6): unknown[] {
 	const out: unknown[] = [];
-	const open = opener((value) => out.push(value), most);
+	const open = opener((value) => {
+		if (out.length >= count) throw new Error("What was sent is too much at once.");
+		out.push(value);
+	}, most);
 	open(bytes);
 	return out;
 }

@@ -72,6 +72,7 @@ const SAMPLES: [
 	["GET /demos", () => ({})],
 	["GET /project", () => ({})],
 	["GET /project/inspect", (_, { other }) => ({ root: other })],
+	["GET /project/tags/seen", () => ({})],
 	["GET /tree", () => ({})],
 	["GET /place", () => ({})],
 	["GET /place/instance", (a) => ({ stamp: stampOf(a), index: "0" })],

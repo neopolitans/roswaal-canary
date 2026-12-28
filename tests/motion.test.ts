@@ -670,7 +670,7 @@ describe("what is not seen", () => {
 	/** Shown under the pointer or with the keyboard on it, so seen by whoever presses it; or no more than drawn. */
 	const SEEN = [
 		".start-tile-acts",
-		".tb.project-forget",
+		"button.tb.project-forget, button.tb.project-more",
 		// The picture of a sequence with nothing in it, in a button that says so.
 		".seq-envelope.none",
 		// The next page, over the one it takes the place of.

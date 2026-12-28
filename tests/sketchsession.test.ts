@@ -1183,6 +1183,17 @@ describe("Edit", () => {
 		expect(book.sketch).toBe(book.lastSketch);
 	});
 
+	it("is deleted whole while an end of it is what was held last", async () => {
+		const own = await started();
+		const { session } = own;
+		session.edit("pick");
+		await draw(own, from([700, 200], [760, 260]));
+		expect(session.getState().edit?.point).toBe(false);
+		session.deleteLine();
+		expect(linesOf(own)).toHaveLength(0);
+		expect(session.getState().said).toBe("Line taken away");
+	});
+
 	it("lets go of the line beside it, by Esc, and by another tool; and leaves a drag there to the view", async () => {
 		const own = await started();
 		const { session } = own;

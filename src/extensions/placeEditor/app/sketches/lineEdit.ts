@@ -152,8 +152,9 @@ export class LineEdit {
 	get line(): SketchLine | null {
 		return this.own?.line ?? null;
 	}
+	/** One of its points is picked that may be taken away: no end, which stays. */
 	get hasPoint(): boolean {
-		return this.key >= 0;
+		return this.key > 0 && this.key < (this.own?.own.keys.length ?? 0) - 1;
 	}
 	get isHeld(): boolean {
 		return this.held !== null;

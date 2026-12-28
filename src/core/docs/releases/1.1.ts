@@ -54,6 +54,7 @@ export const RELEASES_1_1: Release[] = [
 			"New in the Rendering panel's Tests, off: Leave out parts under a pixel. It aims to make large places seen from afar faster. WebGPU and WebGL2.",
 		],
 		fixed: [
+			"A project exported as .zip opens again with its place when the place is over 8 MB. The place was left out.",
 			"In 3D, a ring kept still stays as you see it, also where it began on a hillside: seen from above it lies level.",
 			"`Alt`, let go of after turning the view, no longer opens the browser's own menu.",
 			"**Sketch** or **Sculpt** pressed while a large place is still opening goes there as soon as it can.",

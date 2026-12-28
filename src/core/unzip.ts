@@ -51,11 +51,18 @@ const END_OF_DIRECTORY = 0x06054b50;
 const DIRECTORY_ENTRY = 0x02014b50;
 const LOCAL_HEADER = 0x04034b50;
 
-/** Larger than any project file; an entry past it is left in the archive. */
+/**
+ * Larger than any text a project keeps; a compressed entry past it is left in
+ * the archive. A place or a model may be larger, up to `LARGEST_ARCHIVE`.
+ *
+ * Only for what is compressed, where a small file can unpack to a huge one. A
+ * stored entry is already here at its full size, and stored is what Roswaal's
+ * own zips are: whatever it exports, however large, it opens again.
+ */
 export const LARGEST_ENTRY = 8 * 1024 * 1024;
 
 /**
- * The most one archive may unpack to, all its entries together.
+ * The most one archive may unpack to, all its compressed entries together.
  *
  * Sixteen of the largest entries. A project is text, a few MiB at most, and so
  * is a Wally package; even a whole GitHub repository's code is well under
@@ -64,6 +71,9 @@ export const LARGEST_ENTRY = 8 * 1024 * 1024;
  * rather than by what a computer can.
  */
 export const LARGEST_ARCHIVE = 16 * LARGEST_ENTRY;
+
+/** A place or a model, by its name: the one kind of file often larger than `LARGEST_ENTRY`. */
+const PLACE_OR_MODEL = /\.rbx[lm]x?$/i;
 
 /** What `unzip` throws for an archive it cannot read: not a zip, ZIP64, or damaged. */
 export class ZipError extends Error {}
@@ -143,6 +153,7 @@ export async function unzip(
 	const locals = new Set<number>();
 	const wanted: { path: string; method: number; size: number; body: Uint8Array }[] = [];
 	let total = 0;
+	let stored = 0;
 	for (let i = 0; i < count; i++) {
 		if (at + 46 > bytes.length || view.getUint32(at, true) !== DIRECTORY_ENTRY) {
 			throw new ZipError("This zip's index is damaged.");
@@ -172,7 +183,7 @@ export async function unzip(
 			out.skipped.push({ path, reason: "encrypted" });
 			continue;
 		}
-		if (size > LARGEST_ENTRY) {
+		if (method !== 0 && size > (PLACE_OR_MODEL.test(path) ? LARGEST_ARCHIVE : LARGEST_ENTRY)) {
 			out.skipped.push({ path, reason: "too large" });
 			continue;
 		}
@@ -193,10 +204,14 @@ export async function unzip(
 		if (start + compressed > bytes.length || (method === 0 && compressed !== size)) {
 			throw new ZipError(`This zip is damaged at ${path}.`);
 		}
-		total += size;
+		if (method === 0) stored += size;
+		else total += size;
 		wanted.push({ path, method, size, body: bytes.subarray(start, start + compressed) });
 	}
 
+	// Stored entries lie side by side, so together they fit in the file. More
+	// than that is entries laid over each other, to be copied out many times.
+	if (stored > bytes.length) throw new ZipError("This zip's index is damaged.");
 	// Counted before anything is unpacked: every entry is held at once, and
 	// `inflate` makes no more than the size counted here.
 	if (total > LARGEST_ARCHIVE) {

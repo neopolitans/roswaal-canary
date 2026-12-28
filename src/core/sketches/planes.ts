@@ -14,6 +14,10 @@
  * another joins the two; and after the view is turned, the side one looks at
  * is the one meant.
  *
+ * And a line begun on or near one that was drawn from elsewhere goes on from
+ * it: from that very place, on a flat that faces the view one has now
+ * (`goesFrom`), whether either is a note or not.
+ *
  * Nothing here knows of a page or a renderer.
  */
 
@@ -149,8 +153,18 @@ export interface AirLine {
 	at?: number;
 	/** It is put down as a note: writing, whatever it looks like. */
 	note?: boolean;
+	/** The line there was that it goes on from, once that was looked for; null for none. */
+	from?: From | null;
 	/** How far into the view a thing is that stands beside where it began; Infinity for none. */
 	beside?: number;
+}
+
+/** A place on a line there was, for a new one to go on from, and the flat that one lies on. */
+interface From {
+	touch: Touch & { line: SketchLine };
+	plane: Plane;
+	/** It begins right there, and belongs with that line; else it is only as far off as that. */
+	joined: boolean;
 }
 
 /** Strokes that are one piece of writing. */
@@ -172,6 +186,8 @@ interface Writing {
 	hidden: boolean;
 	/** It was asked for as a note; else it was told by how it looks. */
 	note: boolean;
+	/** The last stroke of it may be a letter, and so the next one too: that goes on from no line it comes near. */
+	letter: boolean;
 	/** Gone back to: the next stroke goes on with it, whenever that is and wherever on the page. */
 	again?: boolean;
 	/** The flat in hand before it. */
@@ -200,6 +216,8 @@ export interface Laid {
 	takes?: readonly SketchLine[];
 	/** It is writing: it touches nothing, and is not made clean. */
 	writes?: boolean;
+	/** The line it goes on from. */
+	from?: SketchLine;
 	/** The flat is the one a clean shape was the most regular on. */
 	suits?: boolean;
 }
@@ -245,6 +263,18 @@ const GOES_ON = { tall: 2, px: 70, ms: 6000, close: 1.2, closeMs: 60_000 };
 const BY = { px: 160, share: 0.9, ms: 20_000 };
 /** A flat seen more aslant than this is none to write on. */
 const SQUARE = 0.5;
+
+/**
+ * Going on from a line: its middle is met at so much of the reach its ends
+ * are; the new one's flat is square to the world where the view is this near
+ * one of its ways, and else upright while the view goes up or down no more
+ * than this, both as cosines. One from a line to another is on a flat with
+ * both where that is seen at least so squarely. And a view is all but another
+ * where its eye is no further from that than so much of how far off things
+ * are, and it is turned no more than this: writing gone on with after the page
+ * was moved a little is still writing.
+ */
+const FROM = { beside: 0.82, square: 0.906, upright: 0.643, both: 0.35, near: 0.12, turned: 0.99 };
 
 type Box = [number, number, number, number];
 const NOWHERE = (): Box => [1e9, 1e9, -1e9, -1e9];
@@ -441,7 +471,9 @@ export class Planes {
 	 * what is written goes on with that note. Not for lines on no flat.
 	 */
 	resume(lines: readonly SketchLine[]): void {
-		const last = lines[lines.length - 1];
+		// Of one gone on with from elsewhere, what was drawn from here.
+		const last =
+			[...lines].reverse().find((line) => this.isFromHere(line)) ?? lines[lines.length - 1];
 		if (!last?.lies) return;
 		const { out, group } = last.lies;
 		const { view } = this;
@@ -463,6 +495,7 @@ export class Planes {
 			...{ plane, view, box, tall, group, lines: [], waits: false, hidden: true, note: true },
 			...{ until: Number.NEGATIVE_INFINITY, many: lines.length, round: lines.length },
 			before: this.plane,
+			letter: true,
 			again: true,
 		};
 	}
@@ -568,20 +601,61 @@ export class Planes {
 		return box;
 	}
 
-	/** What a point of the page touches. One on `plane` comes before others, and an end before a middle. */
-	touch(x: number, y: number, r: number, plane: Plane | null): Touch | null {
+	/** Lines begin and end on others that they come near. */
+	joins = true;
+	/** `line` was drawn from where one looks from now; `nearly`: or from all but there. */
+	private isFromHere({ lies, view: from }: SketchLine, nearly = false): boolean {
+		if (!lies) return false;
+		const { eye, back, dist } = this.view;
+		if (apart(lies.eye, eye) > dist * (nearly ? FROM.near : 1e-4)) return false;
+		if (!from) return nearly || !lies.out || Math.abs(dot(lies.out, back)) > 0.2;
+		const [yaw, pitch] = [from.yaw * RAD, from.pitch * RAD];
+		const was: Vec = [
+			Math.cos(pitch) * Math.sin(yaw),
+			Math.sin(pitch),
+			Math.cos(pitch) * Math.cos(yaw),
+		];
+		return dot(was, back) > (nearly ? FROM.turned : 1 - 1e-6);
+	}
+	/** `line` may be a letter written from here, or nearly: what is drawn close by is one more, and nothing that goes on from it. */
+	private isLetter(line: SketchLine): boolean {
+		const [, top, , foot] = this.shown(line).box;
+		const small = foot - top <= Math.max(LETTER.px, this.view.height * LETTER.share);
+		return small && this.isFromHere(line, true);
+	}
+
+	/**
+	 * What a point of the page touches. One on `plane` comes before others, and
+	 * an end before a middle. `begins`: a line would begin there, for which those
+	 * drawn from elsewhere are met all along them; `notes`: also what is written,
+	 * but letters only with "all"; `built`: false for lines alone.
+	 */
+	touch(
+		x: number,
+		y: number,
+		r: number,
+		plane: Plane | null,
+		{
+			begins = false,
+			notes = false,
+			built: solid = true,
+		}: { begins?: boolean; notes?: boolean | "all"; built?: boolean } = {},
+	): Touch | null {
 		let best: Touch | null = null;
-		const { lines } = this;
+		const lines = this.joins ? this.lines : [];
 		const rough = this.screen();
 		const owned = (p: V3) => (plane && this.on(plane, p) ? ON_PLANE : 0);
 		for (let l = 0; l < lines.length; l++) {
 			const far = rough[l * 3 + 2] + r;
 			if (Math.abs(x - rough[l * 3]) > far || Math.abs(y - rough[l * 3 + 1]) > far) continue;
 			const line = lines[l];
-			// Nothing begins or ends on writing.
-			if (line.note) continue;
+			// Nothing begins or ends on writing, but where it is asked for.
+			if (line.note && !notes) continue;
 			const { at, box: b } = this.shown(line);
 			if (x < b[0] - r || y < b[1] - r || x > b[2] + r || y > b[3] + r) continue;
+			if (line.note && notes !== "all" && this.isLetter(line)) continue;
+			const goesOn = begins && !this.isFromHere(line, true);
+			const beside = goesOn ? FROM.beside : BESIDE;
 			const joints = lineJoints(line);
 			const n = at.length / 3;
 			const out = line.lies?.out ?? null;
@@ -599,7 +673,7 @@ export class Planes {
 				const [u, v] = [xa + dx * t, ya + dy * t];
 				const d = Math.hypot(x - u, y - v);
 				// Anywhere along a line it is met only close by: most of those a hand comes near it only passes.
-				if (d > r * BESIDE) continue;
+				if (d > r * beside) continue;
 				const deep = 1 / ((1 - t) / at[a + 2] + t / at[a + 5]);
 				const p0 = joint(joints, i);
 				const p = add(p0, sub(joint(joints, i + 1), p0), (t / at[a + 5]) * deep);
@@ -610,10 +684,13 @@ export class Planes {
 				const d = Math.hypot(x - at[i * 3], y - at[i * 3 + 1]);
 				if (d >= r) continue;
 				const p = joint(joints, i);
-				better(p, at[i * 3], at[i * 3 + 1], at[i * 3 + 2], d - 7 - owned(p), true);
+				// One that goes on from it does so from its end wherever that is within reach.
+				const less = goesOn ? r : 7;
+				better(p, at[i * 3], at[i * 3 + 1], at[i * 3 + 2], d - less - owned(p), true);
 			}
 		}
 		const found = best as Touch | null;
+		if (!solid) return found;
 		const built = this.view.built()?.touch(x, y, r, plane && ((p) => this.on(plane, p)));
 		return built && (!found || built.score + 2 < found.score) ? built : found;
 	}
@@ -638,6 +715,75 @@ export class Planes {
 		if (!this.within(plane, x, y)) return false;
 		const p = this.under(plane, x, y);
 		return !!p && apart(p, view.eye) < apart(touch.p, view.eye) - this.near;
+	}
+
+	// -- going on from a line ------------------------------------------------------------------------
+
+	/** The flat through `p` that faces the view: that of the line there where it does, else the world's way nearest, upright unless one looks far up or down. */
+	private facing(p: Vec, out: V3 | null): Plane {
+		const { back } = this.view;
+		const near = (n: V3) => Math.abs(dot(n, back)) > FROM.square;
+		if (out && near(out)) return this.at(p, out, { held: true });
+		if (near(UP)) return this.at(p, UP, { held: true });
+		const to = level(back);
+		if (!to || Math.abs(back[1]) > FROM.upright) return this.at(p, back, { held: true });
+		const axis = nearAxis(to);
+		return this.at(p, dot(to, axis) > FROM.square ? axis : to, { held: true });
+	}
+	/**
+	 * The line that one begun at `raw` goes on from. A note goes on from any
+	 * that was drawn from elsewhere, and one in 3D from a note; from what is
+	 * drawn in 3D itself it goes on by the flats there are (`through`).
+	 * Letters of what is being written go on from none.
+	 */
+	private goesFrom(line: AirLine): From | null {
+		const [{ x, y }] = line.raw;
+		const { reach, note } = line;
+		if (!this.joins) return null;
+		const was = this.goesOn(line, [x, y, x, y]);
+		if (was && (was.letter || was.again)) return null;
+		const { plane } = this;
+		const touch = this.touch(x, y, reach, plane, {
+			begins: true,
+			notes: note ? "all" : true,
+			built: !note,
+		});
+		if (!touch?.line || !(note || touch.line.note)) return null;
+		const { p, line: own, end } = touch;
+		if (was && !end) return null;
+		const found = { ...touch, line: own };
+		const flat = plane?.chosen ? { ...plane, o: p } : this.facing(p, touch.n);
+		const group = own.lies?.group ?? 0;
+		// What is written from here goes on as it is written, but from an end that is on another flat.
+		const apartFrom = !!was && !this.on(was.plane, p);
+		const joined =
+			!note || (this.isFromHere(own) ? apartFrom && !this.isLetter(own) : !this.isLetter(own));
+		return { touch: found, plane: { ...flat, group }, joined };
+	}
+	/** Where `line` lies, which goes on from another. */
+	private from(line: AirLine, { touch: start, plane }: From, way: Way): Laid {
+		const { raw, note } = line;
+		const flat = line.chosen ? { ...line.chosen, o: start.p, group: plane.group } : plane;
+		const laid = { plane: flat, start, end: null, stands: false, joins: false };
+		const own = { ...laid, same: true, writes: !!note, from: start.line };
+		if (way.length <= ENDS || way.shut || line.passing || (note && this.small(raw, boxOf(raw))))
+			return own;
+		const last = raw[raw.length - 1];
+		const end = this.touch(last.x, last.y, line.reach, flat, { notes: true, built: !note });
+		const far = end && Math.hypot(end.at[0] - start.at[0], end.at[1] - start.at[1]);
+		if (!end || !far || far < ENDS || !(end.end || (way.straight && !note))) return own;
+		if (this.on(flat, end.p)) return { ...own, end };
+		if (flat.chosen) return own;
+		// On a flat that both are on, as near to the one that faces the view as that can be.
+		const run = unit(sub(end.p, start.p));
+		const n = add(flat.n, run, -dot(flat.n, run));
+		if (long(n) < 1e-3 || this.faces(unit(n), start.p) < FROM.both) return own;
+		return {
+			...own,
+			plane: this.at(start.p, n, { held: true, group: plane.group }),
+			end,
+			joins: true,
+		};
 	}
 
 	// -- which flat --------------------------------------------------------------------------------
@@ -672,6 +818,11 @@ export class Planes {
 		}
 		const there = own && own.from === this.view ? this.under(own, q.x, q.y) : null;
 		return there && far(there) < at + this.near * 3 ? null : seen;
+	}
+
+	/** What a line begun there touches. */
+	private begunAt(x: number, y: number, reach: number, own: Plane | null): Touch | null {
+		return this.touch(x, y, reach, own, { begins: true });
 	}
 
 	/** What stands before `p`, which is seen at `x`, `y` through a gap in it: a railing's bars, a fence. */
@@ -829,7 +980,7 @@ export class Planes {
 		// Seen from another side, the one now looked at is the one meant.
 		const others = [plane.x, plane.n, ...(own < 0.16 ? [plane.y] : [])].map((n) => this.at(p, n));
 		const best = others.reduce((a, b) => (this.faces(b.n, p) > this.faces(a.n, p) ? b : a));
-		if (own < 0.16 || (looked && this.faces(best.n, p) > own * 1.3)) return best;
+		if (own < 0.16 || (looked && this.faces(best.n, p) > own * 1.15)) return best;
 		return { ...plane, o: this.on(plane, p) ? plane.o : p };
 	}
 
@@ -1243,6 +1394,8 @@ export class Planes {
 			const o = this.under(by.plane, (by.box[0] + by.box[2]) / 2, (by.box[1] + by.box[3]) / 2);
 			if (o) return this.at(o, view.back);
 		}
+		// As far off as a line it is begun on.
+		if (line.from) return this.at(line.from.touch.p, view.back);
 		const { raw } = line;
 		const step = Math.max(1, raw.length >> 4);
 		const some = raw.filter((_, i) => i % step === 0);
@@ -1316,16 +1469,20 @@ export class Planes {
 	private decide(line: AirLine): Laid {
 		const { raw } = line;
 		const way = wayOf(raw);
+		if (line.from === undefined) line.from = this.goesFrom(line);
+		if (line.from?.joined) return this.from(line, line.from, way);
 		const written = line.chosen ? null : this.writes(line, way);
 		if (written) return written;
 		const from = raw[0];
 		const by = this.plane?.chosen ? null : this.by(line, boxOf(raw));
 		const own = by ? by.plane : this.plane;
 		if (line.start === undefined)
-			line.start = this.beginsOn(from, this.touch(from.x, from.y, line.reach, own), own);
+			line.start = this.beginsOn(from, this.begunAt(from.x, from.y, line.reach, own), own);
 		let start = line.start;
 		if (start?.built) start = this.overGap(line, start);
-		if (start?.line && !start.end && way.length > ENDS && !way.straight) start = null;
+		// A curve from the middle of a line only passes it, unless the view was turned to go on from there.
+		const passes = start?.line && !start.end && this.isFromHere(start.line, true);
+		if (passes && way.length > ENDS && !way.straight) start = null;
 		// Small and round, beside what was drawn just now: a letter, and no curve from there.
 		const letter = by && way.bends && way.length > ENDS && this.small(raw, boxOf(raw));
 		if (letter) start = null;
@@ -1452,7 +1609,7 @@ export class Planes {
 				return h && add(h.p, h.n, 0.02);
 			}
 			const p = this.under(plane, q.x + a[0] * s + b[0] * t, q.y + a[1] * s + b[1] * t);
-			const anywhere = plane.is === "water" || laid.writes;
+			const anywhere = plane.is === "water" || laid.writes || laid.from;
 			return p && (anywhere || apart(p, this.view.eye) < most) ? p : null;
 		};
 		const there = raw.map(place);
@@ -1474,7 +1631,7 @@ export class Planes {
 		if (!laid || laid.plane.skin || laid.joins || laid.writes || n < 2 || !wayOf(raw).straight)
 			return points;
 		const { plane, start, end } = laid;
-		if (start?.end && end?.end && differs(start, end)) return points;
+		if (start?.end && end?.end && (laid.from || differs(start, end))) return points;
 		const p = (i: number): Vec => [points[i * POINT], points[i * POINT + 1], points[i * POINT + 2]];
 		const run = sub(p(n - 1), p(0));
 		const [u, v] = [dot(run, plane.x), dot(run, plane.y)];
@@ -1498,7 +1655,7 @@ export class Planes {
 	flatsFor({ raw, laid }: AirLine): { plane: Plane; said: number }[] {
 		if (!laid) return [];
 		const own = laid.plane;
-		if (own.chosen || own.wall || own.is === "water") return [{ plane: own, said: 0 }];
+		if (own.chosen || own.wall || own.is === "water" || laid.from) return [{ plane: own, said: 0 }];
 		const { start } = laid;
 		// Along a rail, say: the flats that all of that is on come first, where it is a shape on one of
 		// them. Drawn square to the eye instead it is that, and what it was begun on it goes through.
@@ -1580,6 +1737,7 @@ export class Planes {
 		const round = way.bends ? 1 : 0;
 		const was = laid.writes && this.goesOn(line, box);
 		if (was) {
+			was.letter = this.small(raw, box);
 			was.again = false;
 			joined(was.box, box);
 			was.tall = Math.max(was.tall, box[3] - box[1]);
@@ -1617,6 +1775,7 @@ export class Planes {
 			waits: true,
 			hidden: !!note || !this.isBefore(raw, page),
 			note: !!note,
+			letter: this.small(raw, box),
 			before: this.plane,
 		};
 		return note ? this.writing : null;
@@ -1629,6 +1788,7 @@ export class Planes {
 	done(line: AirLine, until = line.at): NonNullable<SketchLine["lies"]> | null {
 		const { laid, chosen, raw } = line;
 		if (!laid) return null;
+		if (laid.from && line.from) return this.wentOn(line, line.from, laid, until);
 		if (until !== undefined && raw.length > 0) {
 			const own = this.keepWriting(line, until, laid.plane.group || this.newGroup);
 			if (own && laid.writes) {
@@ -1650,6 +1810,33 @@ export class Planes {
 			this.beside = { plane, view: this.view, box: boxOf(raw), until };
 		}
 		return lies;
+	}
+	/** One that goes on from another is done: what comes next is on its flat, in the same way of drawing. */
+	private wentOn(
+		{ raw, note, chosen }: AirLine,
+		{ plane: facing }: From,
+		laid: Laid,
+		until: number | undefined,
+	): NonNullable<SketchLine["lies"]> {
+		const { view } = this;
+		const { eye } = view;
+		const group = laid.plane.group || this.newGroup;
+		// One to another line is on a flat of its own.
+		const plane = { ...(laid.joins ? facing : laid.plane), group };
+		const box = boxOf(raw);
+		this.writing = this.left = null;
+		if (until !== undefined && note)
+			this.writing = {
+				...{ plane, view, box, tall: box[3] - box[1], until, group, lines: [], waits: false },
+				...{ many: 1, round: wayOf(raw).bends ? 1 : 0, hidden: true, note: true },
+				// Drawn straight from a line it is none.
+				letter: wayOf(raw).bends && this.small(raw, box),
+				before: this.plane,
+			};
+		else if (!note)
+			this.plane = { ...plane, from: view, chosen: !!chosen || plane.chosen, used: true };
+		if (until !== undefined) this.beside = { plane, view, box, until };
+		return { out: laid.plane.n, eye, group };
 	}
 	/** What is written next is by itself. */
 	newNote(): void {
@@ -1761,19 +1948,26 @@ export class Planes {
 		const { eye } = this.view;
 		return { ...found, air: !p || !h || Math.abs(apart(p, eye) - h.far) > this.near * 3 };
 	}
+	/** The line that a note begun here would go on from, and the flat it would lie on; null for one by itself. */
+	noteFrom(x: number, y: number, reach: number, now?: number): Omit<From, "joined"> | null {
+		const from = this.goesFrom({ raw: [{ x, y }], reach, at: now, note: true });
+		return from?.joined ? from : null;
+	}
 	private flatAt(
 		x: number,
 		y: number,
 		reach: number,
 		now: number | undefined,
 	): { plane: Plane | null; start: Touch | null } {
+		const from = this.goesFrom({ raw: [{ x, y }], reach, at: now, note: false });
+		if (from) return { plane: from.plane, start: from.touch };
 		const written = this.goesOnAt(x, y, now);
 		// Nothing is touched there, and no flat is to be shown.
 		if (written) return { plane: null, start: null };
 		const by = this.plane?.chosen ? null : this.by({ raw: [], reach, at: now }, [x, y, x, y]);
 		const { view } = this;
 		const plane = by?.plane ?? this.plane;
-		let start = this.beginsOn({ x, y }, this.touch(x, y, reach, plane), plane);
+		let start = this.beginsOn({ x, y }, this.begunAt(x, y, reach, plane), plane);
 		if (this.behind(start, x, y)) start = null;
 		if (start?.built === "on") return { plane: this.upon(start, [{ x, y }], STILL), start };
 		if (start) {

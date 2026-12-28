@@ -28,11 +28,13 @@ export const RELEASES_1_1: Release[] = [
 			"**Isolate**, in the menu of anything in a place or on `/`: only what is picked, in plain grey on an alignment grid, with its size in studs. Every tool works on it there. `Esc` or **Back to the place** leaves.",
 			"**Sketches and Sculptures in DataModel**: what you drew in Sketch and made in Sculpt is listed under the place. Each note has a small picture, and can be named, hidden and deleted there. A setting turns it off.",
 			"**Go to Sketch View** takes you to where you drew a note or a drawing, and what you draw next goes on with it. It is in the menu on the note, and in Layers, which shows a small picture of each. **Go Back** returns you.",
+			"**Lines join from any side.** In Sketch, start on or near a line and yours goes on from that very place, whichever way you turned the view since. A ring shows where, before the pen is down. `J` turns it off and on.",
 			"**With its notes**, in Save as RBXM: the notes and drawings by a model go into its file, Roblox Studio shows them, and they are in your sketch again when you put it in a place. Off unless you turn it on.",
 			"**Scale** in a model's Properties, the same number as in Roblox Studio. The Scale tool writes it too, and its hint shows it. A rig's joints now grow with it, so it holds together in the game.",
 			"Isolated and looked at straight along an axis, a piece is drawn flat, with the grid behind it.",
 			"Tiled duplicates has an **Isolate** button: the piece and its copies alone, each in its cell.",
 			"**Show keys**: hold a key and a row in the corner shows what it does with the mouse or pen there. `?` shows them all the time. Settings › Workspace › Show keys.",
+			"**The number pad turns the 3D view**, in every mode: `Num 1` front, `Num 3` right, `Num 7` top, with `Ctrl` the opposite side, and steps, nearer and farther on the rest. It no longer picks tools there: the number row does.",
 		],
 		changed: [
 			"The example Cliffside Haven is now **Quiet Shrine**, and its stilts reach down into the lake. A project you made from it stays as it is.",
@@ -48,6 +50,8 @@ export const RELEASES_1_1: Release[] = [
 			"New in the Rendering panel's Tests, off: Leave out parts under a pixel. It aims to make large places seen from afar faster. WebGPU and WebGL2.",
 		],
 		fixed: [
+			"`Alt`, let go of after turning the view, no longer opens the browser's own menu.",
+			"**Sketch** or **Sculpt** pressed while a large place is still opening goes there as soon as it can.",
 			"Tiled duplicates' arrows keep their size as the camera moves nearer or further.",
 			"A place's last light, image or effect goes from the 3D view as soon as it is turned off.",
 			"Undo and Redo work with DataModel closed. Delete, Duplicate, Group and Insert no longer open it.",

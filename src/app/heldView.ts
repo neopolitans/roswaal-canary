@@ -235,6 +235,49 @@ if (typeof window !== "undefined") {
 export const isKeyed = (target: Element | null): boolean =>
 	!pointed && (target?.matches(PRESSED) ?? false);
 
+/** Where Alt means something: the views of a place, of a graph and of a project's map. */
+const ALT_AREAS = ".viewport, .canvas, .curve-graph";
+/**
+ * Alt let go of by itself opens the browser's own menu, on Windows and Linux,
+ * and the next key is that menu's. Where Alt turns a view or speeds a scroll it
+ * is the page's: while the pointer is over such a place, or was pressed or
+ * scrolled there meanwhile. Elsewhere it stays the browser's.
+ */
+export class AltKept {
+	private over = false;
+	private kept = false;
+	/** A pointer moves, presses or scrolls; `there`: over such a place. */
+	pointer(there: boolean, alt: boolean, acts: boolean): void {
+		this.over = there;
+		if (there && alt && acts) this.kept = true;
+	}
+	/** Alt goes down, again and again while it is held, or up: true where the page keeps it. */
+	key(down: boolean): boolean {
+		this.kept ||= down && this.over;
+		const { kept } = this;
+		if (!down) this.kept = false;
+		return kept;
+	}
+}
+if (typeof window !== "undefined") {
+	const alt = new AltKept();
+	const moved = (e: PointerEvent | WheelEvent) => {
+		const there = e.target instanceof Element && e.target.closest(ALT_AREAS) !== null;
+		alt.pointer(there, e.altKey, e.type !== "pointermove" || e.buttons !== 0);
+	};
+	for (const type of ["pointermove", "pointerdown", "wheel"] as const)
+		window.addEventListener(type, moved, { capture: true, passive: true });
+	for (const type of ["keydown", "keyup"] as const)
+		window.addEventListener(
+			type,
+			(e) => {
+				if (e.key !== "Alt" || (e.target instanceof Element && e.target.closest(TYPED))) return;
+				if (alt.key(type === "keydown")) e.preventDefault();
+			},
+			true,
+		);
+}
+
 export const isSpace = (e: Pick<KeyboardEvent, "code" | "key">): boolean =>
 	e.code === "Space" || e.key === " ";
 

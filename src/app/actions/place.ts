@@ -102,7 +102,7 @@ export const VIEW = actions("place", {
 		name: "Focus",
 		icon: "locate",
 		words: ["Frame the selection", "Bring it near", "zoom to", "find it", "look at"],
-		keys: ["F"],
+		keys: ["F", "Num ."],
 	},
 	fit: {
 		also: ["sculpt", "sketch"],
@@ -133,6 +133,65 @@ export const VIEW = actions("place", {
 	},
 });
 export type ViewKey = keyof typeof VIEW;
+
+const everywhere = { also: ["sculpt", "sketch"] } as const;
+const side = (name: string, at: string, keys: readonly string[], words: readonly string[]) =>
+	({
+		...everywhere,
+		name,
+		icon: "vpAxes",
+		words: [...words, at, "camera", "straight on"],
+		keys,
+	}) as const;
+const step = (name: string, key: string, words: readonly string[]) =>
+	({
+		...everywhere,
+		name,
+		say: `${name}, 15°`,
+		icon: "vpRotate",
+		words: [...words, "camera", "15 degrees"],
+		keys: [key],
+	}) as const;
+
+/**
+ * The camera by the number pad, in every mode of the 3D view. Front is
+ * Roblox's own, a part's Front face. What each does is `viewport/turns.ts`.
+ */
+export const TURNS = actions("place", {
+	front: side("Front View", "-Z", ["Num 1"], ["look at the front"]),
+	behind: side("Back View", "+Z", ["Ctrl+Num 1"], ["behind", "rear"]),
+	right: side("Right View", "+X", ["Num 3"], ["side"]),
+	left: side("Left View", "-X", ["Ctrl+Num 3"], ["side"]),
+	top: side("Top View", "+Y", ["Num 7"], ["above", "from above", "plan", "map"]),
+	bottom: side("Bottom View", "-Y", ["Ctrl+Num 7"], ["below", "underneath"]),
+	round: {
+		...everywhere,
+		name: "Round to the Other Side",
+		say: "Round to the other side",
+		icon: "vpRotate",
+		words: ["opposite", "turn round", "behind", "camera", "180 degrees"],
+		keys: ["Num 9"],
+	},
+	stepLeft: step("Step Left", "Num 4", ["orbit left"]),
+	stepRight: step("Step Right", "Num 6", ["orbit right"]),
+	stepUp: step("Step Up", "Num 8", ["orbit up", "higher"]),
+	stepDown: step("Step Down", "Num 2", ["orbit down", "lower"]),
+	nearer: {
+		...everywhere,
+		name: "Nearer",
+		icon: "plus",
+		words: ["zoom in", "closer", "camera"],
+		keys: ["Num +"],
+	},
+	farther: {
+		...everywhere,
+		name: "Farther",
+		icon: "minus",
+		words: ["zoom out", "away", "camera"],
+		keys: ["Num -"],
+	},
+});
+export type TurnKey = keyof typeof TURNS;
 
 /** What is held for as long as it goes on, each key a way of its own. By place, as the hand lies. */
 export const HOLD = actions("place", {

@@ -5,8 +5,9 @@
  * `Viewport` component lends it a canvas while the tab is in front.
  */
 
-import { heard } from "../../../../app/actions/keys.js";
-import { flyCode, HOLD } from "../../../../app/actions/place.js";
+import { onBound } from "../../../../app/actions/bound.js";
+import { heard, keyFor } from "../../../../app/actions/keys.js";
+import { flyCode, HOLD, TURNS, type TurnKey } from "../../../../app/actions/place.js";
 import { luminance } from "../../../../app/colourMath.js";
 import type { ColourSource } from "../../../../app/colourSource.js";
 import type { ColourPreview, EffectPreview } from "../../../../app/effectPreview.js";
@@ -17,6 +18,7 @@ import {
 	hierarchyProblem,
 } from "../../../../app/hierarchySelect.js";
 import { INSERT_WAIT, type InsertAim } from "../../../../app/insertObject.js";
+import { onKeyboardHere } from "../../../../app/keyboardHere.js";
 import { motionReduced, motionTime } from "../../../../app/motion.js";
 import {
 	dropTreeAction,
@@ -431,7 +433,7 @@ import {
 	type ViewMenu,
 	viewMenuFor,
 } from "./viewMenu.js";
-import { modeOf, type ViewMode } from "./viewModes.js";
+import { modeOf, VIEW_MODES, type ViewMode } from "./viewModes.js";
 import { DEFAULT_GIZMOS, type GizmoSettings, gizmosOn, visualGizmoLines } from "./visualGizmos.js";
 
 /** Of `rows`, those that draw a MeshPart's or FileMesh's mesh, or its box: not a mesh made here. */
@@ -579,6 +581,7 @@ import { shaderFingerprint, WebGpuView } from "./webgpu.js";
 export { TOOLS, type Tool } from "./tools.js";
 
 import { GesturePinch, MIN_DIST, wheelScroll, zoomThrough } from "./tools.js";
+import { ALONG, type BallEnd, clampPitch, type Heading, nearerBy, turned } from "./turns.js";
 import { ZoomAhead } from "./zoomAhead.js";
 import { STOPS, ZoomOn } from "./zoomOn.js";
 
@@ -981,18 +984,6 @@ function unit(v: number[], j: number): number[] {
 	const n = Math.hypot(v[0], v[1], v[2]);
 	return n > 1e-9 ? v.map((x) => x / n) : WORLD[j];
 }
-
-/** Where the camera stands to look along an axis: on that axis's side, looking back to the centre. */
-const ALONG: Record<string, [number, number]> = {
-	"+X": [Math.PI / 2, 0],
-	"-X": [-Math.PI / 2, 0],
-	"+Y": [0, Math.PI / 2 - 0.001],
-	"-Y": [0, -Math.PI / 2 + 0.001],
-	"+Z": [0, 0],
-	"-Z": [Math.PI, 0],
-};
-const PITCH = Math.PI / 2 - 0.001;
-const clampPitch = (p: number) => Math.max(-PITCH, Math.min(PITCH, p));
 
 export interface ViewportElements {
 	holder: HTMLElement;
@@ -4366,11 +4357,30 @@ export class ViewportController {
 	 * kept as it is drawn.
 	 */
 	async goTo(mode: ViewMode): Promise<void> {
+		// One waited for is no more what is asked.
+		if (!this.away) this.shapesOut = this.sketchStays = false;
 		if (mode === modeOf(this.state) || this.state.tiling || this.state.profiling) return;
 		if (this.state.shaping && !(await this.state.shaping.leave())) return;
 		this.state.sketching?.close();
-		if (mode === "sculpt") this.agreed(() => this.startShapes());
-		if (mode === "sketch") this.startSketch();
+		if (mode === "sculpt")
+			this.agreed(() => {
+				this.startShapes();
+				this.shapesOut = this.waitsFor(mode);
+			});
+		if (mode === "sketch") {
+			this.startSketch();
+			this.sketchStays = this.waitsFor(mode);
+		}
+	}
+	/** The place is still being got ready to be drawn: `mode` is gone to once it is. */
+	private waitsFor(mode: ViewMode): boolean {
+		const { view, place, book, state } = this;
+		if (this.away || state.error) return false;
+		if (mode === "sketch" ? view && !view.setPencil : view && place) return false;
+		if (view && place && book) return false;
+		const label = VIEW_MODES.find(({ id }) => id === mode)?.label;
+		sayAtHand({ words: `${label} opens once the place is here` });
+		return true;
 	}
 
 	/** The keys of the mode it is in, Build as well, are said while a hand rests, and not only as one is held: see ShowKeys.tsx. */
@@ -4698,6 +4708,8 @@ export class ViewportController {
 		this.pickBeside(null);
 		this.unseen = null;
 		this.tellUnseen();
+		// Asked for before it was here.
+		if (this.sketchStays) this.startSketch();
 		this.within = null;
 		this.sketchTwice();
 		this.offerSketch();
@@ -6100,6 +6112,7 @@ export class ViewportController {
 		// Where it stands with no flat view: see `lens`.
 		const from = this.back();
 		const eye = this.cam.target.map((v, a) => v + this.cam.dist * from[a]);
+		this.letTurn();
 		this.cam.yaw -= dx * 0.005;
 		this.cam.pitch = clampPitch(this.cam.pitch + dy * 0.005);
 		const b = this.back();
@@ -6113,6 +6126,7 @@ export class ViewportController {
 	 * what is picked to the point looked at.
 	 */
 	private orbit(dx: number, dy: number): void {
+		this.letTurn();
 		this.cam.yaw += -dx * 0.008;
 		this.cam.pitch = clampPitch(this.cam.pitch + dy * 0.008);
 	}
@@ -6378,6 +6392,29 @@ export class ViewportController {
 		this.set({ profile: result, profileFile: file });
 	}
 
+	/**
+	 * The view by a key of the number pad, or from the search: see turns.ts. It
+	 * waits for a line being drawn, or a part held: that would go with it.
+	 */
+	turnView(turn: TurnKey, begins = true): void {
+		const { profiling, sketching, shaping } = this.state;
+		if (!this.view || profiling || this.drag || sketching?.isDrawing) return;
+		if (shaping?.isDrawing || shaping?.hands.busy) return;
+		const by = nearerBy(turn);
+		if (by !== null) return this.steerNearer(by, begins);
+		// Pressed again on the way, it goes on from where that was to end.
+		const on = this.turnsTo?.run === this.turning ? this.turnsTo : this.cam;
+		const to = turned(turn, on);
+		if (to) this.turnTo(to.yaw, to.pitch);
+	}
+	/** Where the view is being turned to. */
+	private turnsTo: (Heading & { run: number }) | null = null;
+	/** A hand turns the view: a turn under way is over, where it is. */
+	private letTurn(): void {
+		if (this.turnsTo?.run === this.turning) this.turning++;
+		this.turnsTo = null;
+	}
+
 	private turnTo(yaw: number, pitch: number): void {
 		const from = [this.cam.yaw, this.cam.pitch];
 		// The short way round.
@@ -6385,14 +6422,24 @@ export class ViewportController {
 		dy = ((((dy + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
 		const start = performance.now();
 		const run = ++this.turning;
+		const end = () => {
+			// Just there: what is square to it is told by this.
+			this.cam.yaw = yaw;
+			this.cam.pitch = pitch;
+			this.turnsTo = null;
+			this.redraw();
+		};
+		if (motionReduced()) return end();
+		this.turnsTo = { yaw, pitch, run };
 		const step = (now: number) => {
 			if (run !== this.turning) return;
-			const t = Math.min(1, (now - start) / 260);
+			const t = Math.min(1, Math.max(0, now - start) / 260);
+			if (t === 1) return end();
 			const e = 1 - (1 - t) ** 3;
 			this.cam.yaw = from[0] + dy * e;
 			this.cam.pitch = from[1] + (pitch - from[1]) * e;
 			this.redraw();
-			if (t < 1) requestAnimationFrame(step);
+			requestAnimationFrame(step);
 		};
 		requestAnimationFrame(step);
 	}
@@ -6550,7 +6597,10 @@ export class ViewportController {
 		// Another corner is empty, whichever way the last one was turned.
 		this.cornerTurn = "";
 		this.showRotation();
+		const named = () => this.nameEnds();
+		const deaf = [onBound(named), onKeyboardHere(named)];
 		return () => {
+			for (const stop of deaf) stop();
 			clearInterval(rate);
 			if (this.corner === corner) this.corner = null;
 		};
@@ -6724,7 +6774,8 @@ export class ViewportController {
 		this.sketchShown = false;
 		this.showSketch(view);
 		if (this.sketchStays) this.startSketch();
-		if (this.shapesOut) this.startShapes();
+		// One asked for before there was a view is agreed to first, as any.
+		if (this.shapesOut) this.agreed(() => this.startShapes());
 		else if (this.state.shaping) this.state.shaping.placeDrawn();
 		this.shapesSeen?.placeDrawn();
 		void this.recoverShapes();
@@ -10008,7 +10059,20 @@ export class ViewportController {
 			}
 		}
 		this.gizmoEls = { svg, order: "", lines, ends };
+		this.nameEnds();
 		return this.gizmoEls;
+	}
+
+	/** Which side each end of the ball is, with the key for it, for the label at the hand. */
+	private nameEnds(): void {
+		for (const [id, { g }] of this.gizmoEls?.ends ?? []) {
+			const action = TURNS[ALONG[id as BallEnd].turn];
+			g.setAttribute("data-name", action.name);
+			g.setAttribute("title", `Looks from ${id.replace("-", "−")}, as Roblox names its sides`);
+			const key = keyFor(action);
+			if (key) g.setAttribute("aria-keyshortcuts", key);
+			else g.removeAttribute("aria-keyshortcuts");
+		}
 	}
 
 	/**
@@ -10970,6 +11034,16 @@ export class ViewportController {
 			},
 			down: (e: KeyboardEvent) => {
 				if (typing(e)) return;
+				const turn = heard(e, TURNS);
+				if (turn) {
+					// With Num Lock off they are a list's arrows as well, which had them first.
+					if (menuOpen || e.defaultPrevented) return;
+					e.preventDefault();
+					// Held, it steps on, or goes nearer: a side is looked at once.
+					if (!e.repeat || turn.startsWith("step") || nearerBy(turn) !== null)
+						this.turnView(turn, !e.repeat);
+					return;
+				}
 				// The view's own keys are the actions' (viewActions.ts).
 				const action = actionForKey(e);
 				if (action && this.looksOnly && !LOOKS.includes(action)) return;
@@ -11842,6 +11916,7 @@ export class ViewportController {
 			down.moved += Math.abs(dx) + Math.abs(dy);
 			down.x = e.clientX;
 			down.y = e.clientY;
+			this.letTurn();
 			this.cam.yaw -= dx * 0.012;
 			this.cam.pitch = clampPitch(this.cam.pitch + dy * 0.012);
 			this.redraw();
@@ -11849,10 +11924,10 @@ export class ViewportController {
 		gizmo.onpointerup = () => {
 			if (!down) return;
 			const clicked = down.moved < 4;
-			const along = down.axis ? ALONG[down.axis] : undefined;
+			const along = down.axis ? ALONG[down.axis as BallEnd] : undefined;
 			down = null;
 			this.hold(false);
-			if (clicked && along) this.turnTo(along[0], along[1]);
+			if (clicked && along) this.turnView(along.turn);
 		};
 		gizmo.onpointercancel = () => {
 			if (down) this.hold(false);

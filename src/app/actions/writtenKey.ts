@@ -1,6 +1,6 @@
 /** A press, written as a key is kept; and those a page never has. */
 
-import { type WhichKey, whichKey } from "../whichKey.js";
+import { padKey, type WhichKey, whichKey } from "../whichKey.js";
 import type { Key } from "./action.js";
 
 const SHORT: Readonly<Record<string, string>> = { Delete: "Del", Escape: "Esc", " ": "Space" };
@@ -14,7 +14,7 @@ export function writtenKey(
 	if (NOT_ALONE.test(e.key)) return null;
 	// With Alt a Mac types something else there: the letter in that place.
 	const place = e.altKey ? /^Key([A-Z])$/.exec(e.code ?? "")?.[1] : undefined;
-	const typed = place ?? whichKey(e);
+	const typed = place ?? padKey(e.code) ?? whichKey(e);
 	const key = SHORT[typed] ?? (typed.length === 1 ? typed.toUpperCase() : typed);
 	// Shift is part of typing a sign or a number, and says nothing more there.
 	const shift = e.shiftKey && (key.length > 1 || /\p{L}/u.test(key));

@@ -20,6 +20,17 @@
 import type { CameraPose } from "../placeCamera.js";
 
 export const SECOND_VIEW_CHANNEL = "roswaal-second-view";
+/**
+ * Where a second view says that it is a window of the editor's own browser,
+ * which may do what the editor does. Whoever carries the channel above to
+ * another device does not carry this one, and must not: by it alone the editor
+ * tells its own windows from those that are let in to look.
+ */
+export const OWN_WINDOWS_CHANNEL = "roswaal-own-windows";
+export interface OwnWindow {
+	t: "own";
+	view: string;
+}
 /** The website's worker answers a second view's readings here, one channel to an editor. */
 export const readsChannel = (editor: string): string => `roswaal-second-view-reads:${editor}`;
 /** And the view hears them here, so that no other window is handed a place. */
@@ -59,7 +70,7 @@ export type FromView =
 
 /** From an editor. */
 export type FromEditor =
-	/** It is there, with this project, for the view that asked; `number`: which camera that is here; `draws`: it may draw, where whoever carries this between two devices says so. */
+	/** It is there, with this project, for the view that asked; `number`: which camera that is here; `draws`: it may draw, as a window of the editor's own browser, or where whoever carries this between two devices says so. */
 	| {
 			t: "here";
 			editor: string;

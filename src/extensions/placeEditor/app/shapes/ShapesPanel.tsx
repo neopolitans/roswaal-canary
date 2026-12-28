@@ -195,11 +195,14 @@ export function PenSettings({
 	state,
 	tilt = "Tilt to lift the pieces",
 	press = "Press for wider",
+	children,
 }: {
 	session: Pick<ShapesSession, "setPen">;
 	state: Pick<ShapesState, "pen" | "fingersDraw" | "penSeen">;
 	tilt?: string;
 	press?: string;
+	/** What else a hand is asked, in the same way. */
+	children?: ReactNode;
 }) {
 	const { pen, fingersDraw, penSeen: seen } = state;
 	return (
@@ -248,6 +251,7 @@ export function PenSettings({
 				/>
 				{pen.hold && <StillFor wait={pen.wait} onWait={(wait) => session.setPen({ wait })} />}
 			</SettingGroup>
+			{children}
 			{seen && (
 				<SettingGroup name="Fingers">
 					<TickRow label="Fingers draw too" on={fingersDraw} set={(on) => session.setPen({}, on)} />

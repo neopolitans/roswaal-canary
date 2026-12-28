@@ -128,6 +128,8 @@ const PASSES = 0.3;
 const HOLDS = 6;
 /** What are one flat: how alike they face, and how near to it they are, studs or a share of the line's size. */
 const FLAT = { faces: 0.985, off: 0.05, share: 0.02 };
+/** A clean line's end is put on what the hand's own was on from no further than this, in pixels. */
+const JOINS = 20;
 /** Points of a clean shape are so many pixels apart. */
 const APART = 14;
 
@@ -515,9 +517,15 @@ export class SketchStroke {
 		const runs = this.clean ? [this.traced(this.now as CleanShape)] : this.runs();
 		rows.only(
 			runs.map((q) => jointsOf(q, wide, kind)),
-			{ kind, colour, strong, note: !!this.air?.laid?.writes },
+			{ kind, colour, strong, note: this.isNote },
 		);
 		return true;
+	}
+
+	/** It is writing; or goes on from a line, and is what that is. */
+	private get isNote(): boolean {
+		const { writes = false, from } = this.air?.laid ?? {};
+		return from?.lies ? !!from.note : writes;
 	}
 
 	/** The hand's own line, each part of it that lies on another thing by itself; none where there is nothing to draw on. */
@@ -527,7 +535,7 @@ export class SketchStroke {
 		const { planes, air } = this;
 		if (!planes || !air || runs.length === 0) return runs.map((q) => this.lineOf(q));
 		this.lies = planes.done(air, this.heardAt) ?? undefined;
-		this.notes = !!air.laid?.writes && planes.wrote;
+		this.notes = this.isNote && (!!air.laid?.from || planes.wrote);
 		return runs.map((q) => this.lineOf(planes.leant(air, q)));
 	}
 
@@ -720,7 +728,22 @@ export class SketchStroke {
 			const kept = shut ? Math.max(0, press - mean) * 0.12 : (press - mean) * 0.62;
 			out.set([...flat.at(p), between(mean + kept, 0.04, 1), leant], i * POINT);
 		});
-		return out;
+		return shut ? out : this.joined(out);
+	}
+	/** A clean line that goes on from another begins right where that is, and ends where it does on one. */
+	private joined(points: Float64Array): Float64Array {
+		const { from, start, end } = this.air?.laid ?? {};
+		const n = points.length / POINT;
+		if (!(from ?? start?.line) || n < 2) return points;
+		const off = (to: V3 | undefined, i: number): V3 =>
+			to ? sub(to, [points[i * POINT], points[i * POINT + 1], points[i * POINT + 2]]) : [0, 0, 0];
+		const [a, b] = [off(start?.p, 0), off(this.clean?.moved ? undefined : end?.p, n - 1)];
+		// Not where the hand has moved it off that since.
+		if (length(a) > this.px * JOINS || length(b) > this.px * JOINS) return points;
+		for (let i = 0; i < n; i++)
+			for (let k = 0; k < 3; k++)
+				points[i * POINT + k] += a[k] * (1 - i / (n - 1)) + b[k] * (i / (n - 1));
+		return points;
 	}
 
 	/** The clean shape it is; null for the hand's own line. */

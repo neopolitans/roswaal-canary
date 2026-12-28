@@ -2,7 +2,7 @@
 
 import { keyboardHere } from "../keyboardHere.js";
 import type { KeyPress } from "../keys.js";
-import { whichKey } from "../whichKey.js";
+import { padKey, padPlace, whichKey } from "../whichKey.js";
 import type { Action, Actions, Held, Key } from "./action.js";
 import { askedOf } from "./ask.js";
 import { setFor } from "./bound.js";
@@ -16,7 +16,7 @@ export interface ReadKey {
 	held: readonly Held[];
 	/** `KeyboardEvent.key`, a letter small. */
 	key: string;
-	/** Its place, for a letter with Alt: a Mac types something else there. */
+	/** Its place, for a letter with Alt, as a Mac types something else there; and on the number pad. */
 	code?: string;
 }
 
@@ -33,10 +33,12 @@ export function readKey(written: Key): ReadKey {
 	const names = capsOf(written);
 	const last = names.pop() ?? "";
 	const held = HELD.filter((one) => names.some((name) => name.toLowerCase() === one));
+	const place =
+		padPlace(last) ?? (held.includes("alt") && /^[A-Z]$/.test(last) ? `Key${last}` : "");
 	const read: ReadKey = {
 		held,
 		key: SHORT[last] ?? (last.length === 1 ? last.toLowerCase() : last),
-		...(held.includes("alt") && /^[A-Z]$/.test(last) ? { code: `Key${last}` } : {}),
+		...(place ? { code: place } : {}),
 	};
 	known.set(written, read);
 	return read;
@@ -82,9 +84,23 @@ function signAt({ code, shiftKey, altKey }: KeyPress, typed: string): string | u
 	return signs && !"[]{}/?".includes(typed) ? signs[shiftKey ? 1 : 0] : undefined;
 }
 
+/**
+ * The keys of `action` that a press could be. The number pad types numbers, or
+ * with Num Lock off the arrows, Home and Delete: where something there is on a
+ * key of the pad, all of it is for that, and picks no tool and deletes nothing.
+ */
+function padAside(e: KeyPress, action: Action, mac: boolean): readonly Key[] {
+	const keys = keysOf(action, mac);
+	if (!padKey(e.code)) return keys;
+	const onPad = (key: Key) => padPlace(capsOf(key).at(-1) ?? "") !== undefined;
+	return everything.some((one) => meets(one, action) && keysOf(one, mac).some(onPad))
+		? keys.filter(onPad)
+		: keys;
+}
+
 /** Whether a press is one of the action's keys, just as they are written. */
 export const isOwn = (e: KeyPress, action: Action, mac = false): boolean =>
-	keysOf(action, mac).some((key) => isKey(e, key, []));
+	padAside(e, action, mac).some((key) => isKey(e, key, []));
 
 /** Whether a press asks for `action`. */
 export function asks(e: KeyPress, action: Action, mac = false): boolean {
@@ -95,7 +111,7 @@ export function asks(e: KeyPress, action: Action, mac = false): boolean {
 	const loose = setFor(action) ? undefined : action.loose;
 	return (
 		loose !== undefined &&
-		keysOf(action, mac).some((key) => isKey(e, key, loose)) &&
+		padAside(e, action, mac).some((key) => isKey(e, key, loose)) &&
 		!everything.some((one) => one !== action && meets(one, action) && isOwn(e, one, mac))
 	);
 }

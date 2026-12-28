@@ -23,6 +23,7 @@ import {
 	Planes,
 	planeName,
 	relaid,
+	type Touch,
 } from "../../../../core/sketches/planes.js";
 import type { OnPage } from "../../../../core/sketches/rubLine.js";
 import {
@@ -186,6 +187,8 @@ export interface SketchState {
 	flat: { name: string; chosen: boolean; moves: boolean; far: number | null } | null;
 	/** Lines go through water, or lie on it; null where there is none. */
 	through: boolean | null;
+	/** A line begun near another goes on from it. */
+	joins: boolean;
 	/** The camera stands square to a paper, or to that flat. */
 	square: boolean;
 	/** The next tap puts a paper on what is tapped. */
@@ -392,6 +395,7 @@ export class SketchSession {
 			placing: this.placing,
 			flat: this.flatNow(),
 			through: this.host.water?.() ? throughWater() : null,
+			joins: this.planes.joins,
 			looking: hands.look,
 			keys: this.keys,
 			canUndo: book.canUndo || !!this.host.place?.next("undo"),
@@ -954,6 +958,13 @@ export class SketchSession {
 		if (plane) this.say(planeName(plane), STEP_SAID);
 		this.host.redrawLine();
 	}
+	/** Lines begun near others go on from them, or are by themselves. */
+	join(on: boolean): void {
+		this.planes.joins = on;
+		this.guided = null;
+		this.say(on ? "Lines join" : "Lines do not join", STEP_SAID);
+		this.host.redrawLine();
+	}
 	/** The flat is found by what is drawn again. */
 	freeFlat(): void {
 		this.planes.free();
@@ -1023,11 +1034,33 @@ export class SketchSession {
 		this.drawOn(DRAWN_ON[(DRAWN_ON.indexOf(this.on) + 1) % DRAWN_ON.length]);
 	}
 
+	/** A note is by itself, and there is nothing to show; but near a line it would go on from, that place and its flat. */
+	private noteGuide(): SketchMarked["guide"] {
+		const { stroke, hovered } = this;
+		const shown = (found: { plane: Plane; touched: Touch[] }, x: number, y: number) => {
+			const [u, v] = this.onCanvas(x, y);
+			const at = this.planes.under(found.plane, x, y);
+			return { x: u, y: v, at, light: 0.5, cell: this.cell, ...found };
+		};
+		if (stroke) {
+			const { last, air } = stroke.line;
+			if (!air?.laid?.from) return null;
+			const { plane, start, end } = air.laid;
+			return shown({ plane, touched: [start, end].flatMap((one) => one ?? []) }, last.x, last.y);
+		}
+		if (!hovered || !this.deep || !this.lookAir()) return null;
+		const box = this.host.canvas()?.getBoundingClientRect();
+		const [x, y] = [hovered.x + (box?.left ?? 0), hovered.y + (box?.top ?? 0)];
+		const from = this.planes.noteFrom(x, y, REACH.pen, performance.now());
+		return from && shown({ plane: from.plane, touched: [from.touch] }, x, y);
+	}
+
 	private guided: { key: string; guide: ReturnType<Planes["guess"]> } | null = null;
 	/** Where the hand is, the flat it draws on there, and what the line begins and ends on. */
 	private guide(): SketchMarked["guide"] {
 		const { stroke, hovered } = this;
-		if (this.on !== "air") return null;
+		if (!isAir(this.on)) return null;
+		if (this.on === "note") return this.noteGuide();
 		if (stroke) {
 			const { air } = stroke.line;
 			if (!air?.laid || air.laid.writes || stroke.line.isClean) return null;

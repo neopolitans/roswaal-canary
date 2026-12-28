@@ -457,6 +457,10 @@ export class ShapesSession {
 	private readonly listeners = new Set<() => void>();
 	private live: FlowShape | null = null;
 	private drawing: Held | null = null;
+	/** A line is in hand. */
+	get isDrawing(): boolean {
+		return this.drawing !== null;
+	}
 	/** The last line's middle, which the next one with nothing under it is drawn as far off as. */
 	private through: Vec | null = null;
 	private rows: LiveRows | null = null;

@@ -19,6 +19,7 @@ import { useModeForm } from "../shapes/modeForm.js";
 import { Bare, Choice, FlatChip, ModePanel, RowChip } from "../shapes/modeParts.jsx";
 import { useRingTold } from "../shapes/ringTold.js";
 import { RUBBERS } from "../shapes/rubHand.js";
+import { SettingGroup, TickRow } from "../shapes/SettingRow.jsx";
 import { PenSettings } from "../shapes/ShapesPanel.jsx";
 import type { SizeOf } from "../shapes/SizeNumber.jsx";
 import { useDataModelTool } from "./besideTool.js";
@@ -359,7 +360,15 @@ export function SketchOver({ session }: Of) {
 							state={state}
 							press="Press for darker"
 							tilt="Tilt to shade"
-						/>
+						>
+							<SettingGroup name="Going On">
+								<TickRow
+									label="Join lines that you draw from"
+									on={state.joins}
+									set={(on) => session.join(on)}
+								/>
+							</SettingGroup>
+						</PenSettings>
 					)}
 				</ModePanel>
 			)}

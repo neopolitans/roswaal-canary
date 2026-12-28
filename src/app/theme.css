@@ -5344,7 +5344,7 @@ button.tb.doc-error-remove:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.crash-hand path {
+	:root:not([data-motion="full"]) .crash-hand path {
 		animation: none;
 	}
 }

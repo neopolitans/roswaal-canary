@@ -46,6 +46,7 @@ import { CameraMark } from "./otherTools.jsx";
 import { followOver } from "./overSeen.js";
 import { useOwnSettings } from "./ownSettings.js";
 import { followPlace } from "./placeSeen.js";
+import { SecondMenu } from "./SecondMenu.jsx";
 import { secondSurface } from "./secondKeys.js";
 import "./second.css";
 
@@ -135,7 +136,8 @@ export function SecondView({ side }: { side: ViewSide }) {
 	useEffect(() => controller.setOptions(options), [controller, options]);
 	useEffect(() => controller.buildHere(building), [controller, building]);
 	const [inserting, setInserting] = useState<Inserting | null>(null);
-	const insert = () => setInserting(editable ? insertingInto(controller) : null);
+	const insert = (given?: Parameters<typeof insertingInto>[1]) =>
+		setInserting(editable ? insertingInto(controller, given) : null);
 	useBuildKeys(built, building, insert);
 	const [asking, setAsking] = useState<PendingDialog | null>(null);
 	useEffect(() => {
@@ -274,7 +276,7 @@ export function SecondView({ side }: { side: ViewSide }) {
 					controller={controller}
 					built={built}
 					away={link.is !== "with"}
-					onInsert={insert}
+					onInsert={() => insert()}
 				/>
 			)}
 			{inserting && editable && (
@@ -284,6 +286,11 @@ export function SecondView({ side }: { side: ViewSide }) {
 					onClose={() => setInserting(null)}
 				/>
 			)}
+			<SecondMenu
+				{...{ controller, built }}
+				off={editable ? null : (work?.off ?? "The editor's window is away.")}
+				onInsert={insert}
+			/>
 			{asking && <Dialog {...asking} />}
 			<ShowKeys />
 			{/* Build says that itself, where its tools are. */}

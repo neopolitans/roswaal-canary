@@ -25,6 +25,10 @@ type Hand = Pick<
 	| "copyAbove"
 	| "aimAhead"
 >;
+interface Picked {
+	stamp: string;
+	items: number[];
+}
 /** How often it is looked whether the place is drawn as the last act left it, and for how long, in milliseconds. */
 const LOOKS = 30;
 const DRAWN_WITHIN = 3000;
@@ -118,16 +122,17 @@ export class BuiltHere {
 		});
 		return this.line;
 	}
-	remove(): Promise<void> {
+	/** What is picked as its turn comes, or `these`, as a menu was opened on them. */
+	remove(these?: Picked): Promise<void> {
 		return this.tree((hand) => {
-			const picked = hand.pickedIn();
+			const picked = these ?? hand.pickedIn();
 			return picked && { do: "delete", ...picked, agreed: false };
 		});
 	}
 	/** Above where they are, or with `inPlace` just there. */
-	duplicate(inPlace = false): Promise<void> {
+	duplicate(inPlace = false, these?: Picked): Promise<void> {
 		return this.tree((hand) => {
-			const picked = hand.pickedIn();
+			const picked = these ?? hand.pickedIn();
 			return picked && { do: "duplicate", ...picked, step: inPlace ? null : hand.copyAbove().step };
 		});
 	}

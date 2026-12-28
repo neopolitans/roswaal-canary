@@ -1784,8 +1784,7 @@ export class ViewportController {
 	 * the press meets.
 	 */
 	private openMenu(x: number, y: number, part: number, touch: boolean): void {
-		// What it offers is done with DataModel, which a second window has none of.
-		if (!this.place || this.buildsHere) return;
+		if (!this.place) return;
 		const inner = this.clickTarget(part, this.reachFor(true));
 		const menu = viewMenuFor(
 			this.place.outline.nodes,

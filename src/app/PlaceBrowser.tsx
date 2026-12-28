@@ -1235,13 +1235,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			answer: Loaded & { index?: number },
 			changes: readonly TreeChangeMade[],
 			moved?: { from: string[]; to: string[] },
+			/** It was done in another window, and what is picked here stays. */
+			elsewhere = false,
 		) => {
 			writtenStamps.add(answer.stamp);
 			treeChanges.add(answer.stamp);
 			if (moved) renamedAt.set(answer.stamp, moved);
 			show(answer, changes);
 			const made = answer.index;
-			if (made === undefined) return;
+			if (made === undefined || elsewhere) return;
 			if (moved) {
 				const above: number[] = [];
 				for (let p = answer.outline.nodes[made][2]; p !== -1; p = answer.outline.nodes[p][2])
@@ -1331,7 +1333,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	 * a drag undone moves in the 3D view before its answer.
 	 */
 	const step = useCallback(
-		(which: Direction, whole = false) => {
+		(which: Direction, whole = false, elsewhere = false) => {
 			const key = historyKey();
 			if (!placeRef.current || !stepWaits(key, which)) return;
 			if (!editable) {
@@ -1341,12 +1343,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			setRefusal(null);
 			// The parts a drag moved were picked as the view showed them moved.
 			let pickedAhead = false;
+			// Asked for in another window, which has picks of its own: these stay.
+			const choose: typeof pickAfter = elsewhere ? () => true : pickAfter;
 			queueStep(key, which, {
 				whole,
 				stamp: () => placeRef.current?.stamp ?? null,
 				shown: (s) => {
 					const now = placeRef.current;
-					if (s.kind !== "instance" || !now || !numberedAsAnswered(key, now.stamp)) return;
+					if (elsewhere || s.kind !== "instance" || !now || !numberedAsAnswered(key, now.stamp))
+						return;
 					const items = movedItems(s.change, now.outline.nodes, s.moved);
 					if (!items) return;
 					pickRows(items, now);
@@ -1375,7 +1380,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						after: () => {
 							writtenStamps.add(answer.stamp);
 							treeChanges.add(answer.stamp);
-							pickAfter(answer.stamp, (all) =>
+							choose(answer.stamp, (all) =>
 								selectionAfterStep(
 									last,
 									last.kind === "property"
@@ -1405,7 +1410,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 										from: pathTo(nodes, s.index),
 										to: answer.instance.path,
 									});
-								pickAfter(answer.stamp, (all) =>
+								choose(answer.stamp, (all) =>
 									selectionAfterStep(s, { instances: [answer.instance.index] }, all),
 								);
 								onChanged?.(answer.stamp);
@@ -1435,7 +1440,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							stamp: done.stamp,
 							inverse: done.inverse,
 							after: () => {
-								pickAfter(done.stamp, (all) => selectionAfterStep(s, { instances }, all));
+								choose(done.stamp, (all) => selectionAfterStep(s, { instances }, all));
 								onChanged?.(done.stamp);
 							},
 						};
@@ -1454,9 +1459,9 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							stamp: done.stamp,
 							inverse: done.inverse,
 							after: () => {
-								followChange(last, made);
+								followChange(last, made, undefined, elsewhere);
 								const instances = madeAfterAll(made);
-								const picked = pickAfter(done.stamp, (all) =>
+								const picked = choose(done.stamp, (all) =>
 									selectionAfterStep(s, { instances }, all),
 								);
 								if (!picked && s.steps.some((each) => each.change.kind === "delete"))
@@ -1478,13 +1483,14 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								was && nodes && c.kind === "move"
 									? { from: was, to: [...pathTo(nodes, c.parent), was[was.length - 1]] }
 									: undefined,
+								elsewhere,
 							);
 							// The tree is at the answer's version now: what the step changed
 							// is picked by its numbers. A drag picked as it was shown is left
 							// as it is, whatever was picked since.
 							const picked =
 								(pickedAhead && isMove(s)) ||
-								pickAfter(answer.stamp, (all) =>
+								choose(answer.stamp, (all) =>
 									selectionAfterStep(s, { index: answer.index, undo: answer.undo }, all),
 								);
 							if (!picked && c.kind === "delete") setSelection(NO_SELECTION);

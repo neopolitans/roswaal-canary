@@ -269,7 +269,7 @@ export class BuiltThere {
 			if (event.project === project && event.kind === "refused") refused = true;
 		});
 		try {
-			stepPlace(which);
+			stepPlace(which, false, true);
 			await placeSettled(project);
 		} finally {
 			stop();

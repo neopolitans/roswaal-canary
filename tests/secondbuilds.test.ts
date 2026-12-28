@@ -20,6 +20,7 @@ import {
 	sendGroup,
 	setHistory,
 	setPlaceStepper,
+	stepPlace,
 } from "../src/app/placeHistory.js";
 import { placeSettled, queueChange, queueStep } from "../src/app/placeQueue.js";
 import { placeWriters } from "../src/app/placeWriters.js";
@@ -136,10 +137,12 @@ async function windows() {
 		},
 		warn: (_, detail) => warned.push(detail),
 	});
-	// As DataModel sends them.
+	// As DataModel sends them; `quiet`: whether each was to leave what is picked there.
+	const quiet: boolean[] = [];
 	setPlaceStepper({
 		project: () => key,
-		step: (which) =>
+		step: (which, _whole, elsewhere) => {
+			quiet.push(elsewhere === true);
 			void queueStep(key, which, {
 				stamp: () => stamp,
 				failed: (err) => warned.push(String(err)),
@@ -172,7 +175,8 @@ async function windows() {
 						inverse: answer.undo ? inverseOf(step, answer.undo) : null,
 					};
 				},
-			}),
+			});
+		},
 	});
 	let off: string | null = null;
 	const kids = (i: number): number[] => [
@@ -228,7 +232,7 @@ async function windows() {
 		return differ(held(original), held(new Uint8Array(await readFile(file))));
 	};
 	return {
-		...{ there, writers, second, at, changed, warned, wrote, key },
+		...{ there, writers, second, at, changed, warned, wrote, key, quiet },
 		stamp: () => stamp,
 		off: (why: string | null) => {
 			off = why;
@@ -270,6 +274,11 @@ describe("the place from a second window", () => {
 		expect(one.here.getState()).toMatchObject({ off: null, undo: "Drag Hull", redo: null });
 		await one.here.step("undo");
 		expect(one.said).toEqual(["Undone: Drag Hull"]);
+		expect(w.quiet).toEqual([true]);
+		stepPlace("redo");
+		await placeSettled(w.key);
+		expect(w.quiet).toEqual([true, false]);
+		stepPlace("undo");
 		expect(await w.changed()).toEqual([]);
 	});
 

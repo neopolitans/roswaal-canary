@@ -363,6 +363,8 @@ describe.skipIf(!found)("Fire, Smoke, Sparkles and ColorGrading on Dawn", () => 
 		const inner = view as unknown as {
 			building: Set<string>;
 			deferred?: Map<string, { done?: Promise<void> }>;
+			nearFill?: unknown;
+			nearAgain?: boolean;
 		};
 		const frame = async (c: Camera) => {
 			view.draw(c, false);
@@ -389,6 +391,8 @@ describe.skipIf(!found)("Fire, Smoke, Sparkles and ColorGrading on Dawn", () => 
 			await view.pipelinesReady();
 			// Those made the first time a frame asks (Retro's composite among them).
 			await Promise.all([...(inner.deferred?.values() ?? [])].map((job) => job.done));
+			// And the sky's light, found a share a frame: read before, one frame has it and the next not.
+			for (let i = 0; i < 90 && (inner.nearFill || inner.nearAgain); i++) await frame(pose);
 			for (let i = 0; i < 6; i++) await frame(pose);
 			const frames = [await read()];
 			for (const gap of gaps) {

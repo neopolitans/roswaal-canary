@@ -14,6 +14,7 @@ import { ViewBall } from "../ViewBall.jsx";
 import type { ViewportController, ViewportState } from "../viewport/controller.js";
 import { Shelf, Standing } from "./Blocks.jsx";
 import { Dock } from "./Dock.jsx";
+import { useToolRing } from "./ownRing.js";
 import { arrange, type Block } from "./parts.js";
 import { RING, sketchedTools } from "./shared.js";
 import type { Tool } from "./Tool.jsx";
@@ -83,7 +84,10 @@ export function ModeRoom({
 }) {
 	const [hand] = useHand();
 	const { finger } = useModeForm();
-	const { tools, beside, near, shelf, view, ring } = arrange(room, parts, RING);
+	const [ringOn] = useToolRing();
+	// In Table most tools are in the ring alone.
+	const ringed = room === "table" || ringOn === "on";
+	const { tools, beside, near, shelf, view, ring } = arrange(room, parts, ringed ? RING : null);
 	const rests: Hand = hand === "right" ? "left" : "right";
 	const first: readonly (readonly Block[])[] = modes ? [[{ kind: "tools", tools: modes }]] : [];
 	if (bare) return children;
@@ -130,7 +134,14 @@ export function ModeRoom({
 				</Dock>
 			</div>
 			{menus}
-			<HandTools rings={ring} sizes={parts.sizes} there={sketchedTools(controller)} />
+			<HandTools
+				mode={parts.mode}
+				given={parts.ring}
+				rings={ring}
+				needed={room === "table"}
+				sizes={parts.sizes}
+				there={sketchedTools(controller)}
+			/>
 		</>
 	);
 }

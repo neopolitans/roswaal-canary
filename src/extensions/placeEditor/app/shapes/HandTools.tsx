@@ -22,8 +22,10 @@ import { LAYER } from "../../../../app/layers.js";
 import { bloom, type Flower, leaving, wilt } from "../../../../app/motion.js";
 import { type Readout, SliderReadout } from "../../../../app/SliderField.jsx";
 import { fineWords, scrubStep, startScrub } from "../../../../app/scrub.js";
+import { placed, type RingMode, useOwnRing, useToolRing } from "../rooms/ownRing.js";
 import { inRings } from "../rooms/parts.js";
 import type { Tool } from "../rooms/Tool.jsx";
+import { ArrangeRing } from "./ArrangeRing.jsx";
 import { sayAtHand } from "./AtHand.jsx";
 import { type HandAsk, handAt, handWas, onHandAsk } from "./handAsks.js";
 import {
@@ -54,18 +56,37 @@ interface At {
 	y: number;
 }
 
+type Rings = readonly (readonly Tool[])[];
+
 /** `rings`: each opens from the last part of the one before it. `sizes`: what its two keys change, the width first. */
 export function HandTools({
-	rings,
+	mode,
+	given,
+	rings: said,
+	every,
+	needed = false,
 	there,
 	sizes,
 }: {
-	rings: readonly (readonly Tool[])[];
+	mode: RingMode;
+	/** The first ring as it comes, by the ids of its tools. */
+	given: readonly string[];
+	/** As a function, asked for each time it opens. */
+	rings: Rings | (() => Rings);
+	/** All that can be put in the ring, where that is more than is in the rings. */
+	every?: () => readonly Tool[];
+	/** Tools here are in the ring alone: it opens though it is turned off. */
+	needed?: boolean;
 	/** What can be done with what is at a place of the page: first behind More. */
 	there?: (x: number, y: number) => readonly Tool[];
 	sizes: readonly SizeOf[];
 }) {
 	const [open, setOpen] = useState<(HandAsk & { nth?: number }) | null>(null);
+	const [arranging, setArranging] = useState(false);
+	const own = useOwnRing(mode);
+	const [ringOn] = useToolRing();
+	const opens = useRef(true);
+	opens.current = needed || ringOn === "on";
 	useEffect(() => {
 		handWas({ x: innerWidth / 2, y: innerHeight / 2 });
 		const moved = (e: PointerEvent) => handWas({ x: e.clientX, y: e.clientY });
@@ -73,20 +94,45 @@ export function HandTools({
 		addEventListener("pointermove", moved, how);
 		addEventListener("pointerdown", moved, how);
 		// Its own key again puts it away.
-		const unhear = onHandAsk((ask) => setOpen((was) => (was?.what === ask.what ? null : ask)));
+		const unhear = onHandAsk((ask) => {
+			if (ask.what !== "ring" || opens.current)
+				setOpen((was) => (was?.what === ask.what ? null : ask));
+		});
 		return () => {
 			removeEventListener("pointermove", moved, how);
 			removeEventListener("pointerdown", moved, how);
 			unhear();
 		};
 	}, []);
-	if (!open) return null;
+	if (!open && !arranging) return null;
+	/** The first ring as somebody has it, all the rest, and all there is to choose from. */
+	const now = () => {
+		const [is = [], ...others] = typeof said === "function" ? said() : said;
+		const all = [...is, ...others.flat()];
+		const choice = every?.() ?? all;
+		const first = placed(choice, given, own);
+		return { first, choice, rest: all.filter(({ id }) => !first.some((one) => one.id === id)) };
+	};
+	if (!open) {
+		const { first, choice } = now();
+		return (
+			<ArrangeRing {...{ mode, first, given }} all={choice} onClose={() => setArranging(false)} />
+		);
+	}
 	const close = () => setOpen(null);
 	if (open.what === "ring") {
 		const { nth = 0, held } = open;
 		const from = open.at ?? held ?? handAt();
-		const [first = [], ...others] = rings;
-		const all = [first, ...inRings([...(there?.(from.x, from.y) ?? []), ...others.flat()])];
+		const { first, rest } = now();
+		const arrange: Tool = {
+			id: "arrange",
+			icon: "settings",
+			label: "Arrange the Ring",
+			short: "Arrange",
+			title: "Choose what is at each place",
+			run: () => setArranging(true),
+		};
+		const all = [first, ...inRings([...(there?.(from.x, from.y) ?? []), ...rest, arrange])];
 		const parts: RingPart[] = (all[nth] ?? []).map((tool) => ({
 			icon: tool.icon ?? "more",
 			face: tool.tells ? tool.face : undefined,

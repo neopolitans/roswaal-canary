@@ -11,6 +11,7 @@ import {
 	type TreeRequest,
 } from "../../../app/placeActions.js";
 import { isSubclassOf } from "../../../core/roblox.js";
+import { askHand } from "./shapes/handAsks.js";
 import type { ViewportController } from "./viewport/controller.js";
 import { type ActionView, type ViewActionId, viewAction } from "./viewport/viewActions.js";
 
@@ -133,6 +134,7 @@ export function placeOffers({
 			clear: own("clear"),
 		}),
 		...offersOf(PLACE_MORE, {
+			ring: { run: () => askHand({ what: "ring" }) },
 			tile: own("tile"),
 			inPlace: tree("duplicateInPlace"),
 			children: hierarchy("selectChildren"),

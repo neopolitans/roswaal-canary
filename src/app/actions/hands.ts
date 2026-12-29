@@ -19,7 +19,7 @@ const LEFT: Set = {
 	"map.delete": ["X"],
 	"map.realign": ["R"],
 	"place.redo": ["Ctrl+Shift+Z"],
-	"place.pivot": ["V"],
+	"place.pivot": ["Shift+V"],
 	// With Shift in Sculpt, whose own C is Colours.
 	"place.space": ["C", "Shift+C"],
 	"place.insert": ["B"],
@@ -104,6 +104,7 @@ const RIGHT: Set = {
 	"place.focus": ["H", "End", "Num ."],
 	"place.save": ["Ctrl+Enter"],
 	"place.stats": ["Shift+F8"],
+	"place.ring": ["\\"],
 	"sculpt.pick": ["7"],
 	"sculpt.move": ["8"],
 	"sculpt.turn": ["9"],

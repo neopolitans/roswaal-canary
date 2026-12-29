@@ -41,6 +41,7 @@ import { type Corner, over, SnapChip, useAway } from "./BarChips.jsx";
 import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
 import { ModeTabs } from "./ModeTabs.jsx";
 import { placeOffers } from "./placeOffers.js";
+import { BuildRing } from "./rooms/BuildRing.jsx";
 import { Dock } from "./rooms/Dock.jsx";
 import { ModeRoom } from "./rooms/ModeRoom.jsx";
 import { useNamesShown } from "./rooms/Tool.jsx";
@@ -371,6 +372,7 @@ export function NextViewportBar({
 						}
 					/>
 					{ball}
+					<BuildRing controller={controller} />
 				</>
 			)}
 			{(hasSlot || away || little) && (

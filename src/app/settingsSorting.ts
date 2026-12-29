@@ -91,7 +91,14 @@ export const CATEGORIES: readonly Category[] = [
 				groups: [
 					{
 						title: "Layout",
-						ids: ["nextLayout", "room", "toolNames", "variablesFloat", "barPanelButtons"],
+						ids: [
+							"nextLayout",
+							"room",
+							"toolNames",
+							"toolRing",
+							"variablesFloat",
+							"barPanelButtons",
+						],
 					},
 					{ title: "Size of Rows", ids: ["menuRow", "treeRow"] },
 					{
@@ -400,6 +407,7 @@ export const STOOD: Readonly<Record<string, readonly string[]>> = {
 		"gizmoEdges",
 		"room",
 		"toolNames",
+		"toolRing",
 		"drawingHand",
 	],
 	"Workspace › On a phone or a tablet": ["actionLabels", "actionRow"],

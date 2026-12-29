@@ -2,10 +2,12 @@
 
 import { cx } from "../../../app/cx.js";
 import { ROOMS, useRoom, useToolNames } from "../../../app/drawRoom.js";
+import { MENU_TOUCH } from "../../../app/menuRow.js";
 import { useNextLayout } from "../../../app/nextLayout.js";
-import { usePhone } from "../../../app/Popout.jsx";
+import { useMedia, usePhone } from "../../../app/Popout.jsx";
 import { noteChanged } from "../../../app/settingsChanged.js";
 import { Row } from "../../../app/settingsParts.jsx";
+import { useToolRing } from "../app/rooms/ownRing.js";
 import { HANDS, useHand } from "../app/shapes/modeForm.js";
 import { DRAWING } from "./ownWords.js";
 
@@ -77,6 +79,23 @@ export function NamesRow() {
 	return (
 		<Row label={title} setting="toolNames" help={help} words={words}>
 			<Ways label={title} ways={NAMES} now={names} set={noted("toolNames", setNames)} />
+		</Row>
+	);
+}
+
+export function RingRow() {
+	const [ring, setRing] = useToolRing();
+	const touch = useMedia(MENU_TOUCH);
+	if (!useNextLayout()) return null;
+	const { title, help, words } = DRAWING.toolRing;
+	return (
+		<Row
+			label={title}
+			setting="toolRing"
+			help={touch ? `${help} In Table it stays, as tools are there alone.` : help}
+			words={words}
+		>
+			<Ways label={title} ways={NAMES} now={ring} set={noted("toolRing", setRing)} />
 		</Row>
 	);
 }

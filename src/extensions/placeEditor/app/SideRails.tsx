@@ -289,7 +289,10 @@ export function SideRails({ app, ...props }: ViewTilesProps & { app: RailApp }) 
 													<div className="vp-row">{moment}</div>
 													<Shelf blocks={shelf} finger />
 													<HandTools
+														mode={parts.mode}
+														given={parts.ring}
 														rings={ring}
+														needed
 														sizes={parts.sizes}
 														there={sketchedTools(controller)}
 													/>

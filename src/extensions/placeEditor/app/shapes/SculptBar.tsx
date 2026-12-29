@@ -505,6 +505,7 @@ export function useSculptParts({ session, controller }: Of & { controller: Viewp
 	};
 	const [, edit, rub] = tools;
 	const parts: ModeParts = {
+		mode: "sculpt",
 		tools,
 		on: [],
 		now: edits

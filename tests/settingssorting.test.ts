@@ -41,7 +41,7 @@ Appearance
  Motion
   Motion: lessMotion motionSpeed overshoot
  Layout and Size
-  Layout: nextLayout room toolNames variablesFloat barPanelButtons
+  Layout: nextLayout room toolNames toolRing variablesFloat barPanelButtons
   Size of Rows: menuRow treeRow
   Classes: classIcons nodeClassIcons pickerClassIcons classGroups
   The Docs: docsFont docsPreviewScale

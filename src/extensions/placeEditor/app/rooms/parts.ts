@@ -11,6 +11,7 @@ import type { ReactNode } from "react";
 import type { Room } from "../../../../app/drawRoom.js";
 import { askHand } from "../shapes/handAsks.js";
 import { sizeSaid, type TallSize } from "../shapes/SizeNumber.jsx";
+import type { RingMode } from "./ownRing.js";
 import type { Tool } from "./Tool.jsx";
 
 /** A brush as a picture, one press away. */
@@ -49,6 +50,7 @@ export type Block =
 type Of<K extends Block["kind"]> = Omit<Extract<Block, { kind: K }>, "kind">;
 
 export interface ModeParts {
+	mode: Exclude<RingMode, "build">;
 	/** What a press in the scene does: one of them is in hand. */
 	tools: readonly Tool[];
 	/** What is drawn on, where that is chosen. */
@@ -152,7 +154,8 @@ export function ringsOf(parts: ModeParts): Tool[][] {
 	return [first, all.filter((one) => !first.includes(one))];
 }
 
-export function arrange(room: Room, parts: ModeParts, ringTool: Tool): Arranged {
+/** `ringTool`: none where the ring is turned off. */
+export function arrange(room: Room, parts: ModeParts, ringTool: Tool | null): Arranged {
 	const { on, now, lies, panels, done, steps, view, near } = parts;
 	const rings = ringsOf(parts);
 	const sizes: Block[] =

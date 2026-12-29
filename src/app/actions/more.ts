@@ -104,6 +104,12 @@ export const MAP_MORE = actions("map", {
 });
 
 export const PLACE_MORE = actions("place", {
+	ring: {
+		name: "Tool Ring",
+		icon: "tileRing",
+		words: ["pie menu", "radial", "quick tools"],
+		keys: ["V"],
+	},
 	tile: {
 		name: "Tile",
 		icon: "tile",

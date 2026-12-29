@@ -19,6 +19,12 @@ export const DRAWING = {
 		words: ["labels", "icons", "text under icons", "captions"],
 		needs: ["nextLayout"],
 	},
+	toolRing: {
+		title: "Tool Ring",
+		help: "Your tools in a ring at the pointer. Off, its key does nothing.",
+		words: ["pie menu", "radial menu", "quick tools", "arrange the ring", "pen button"],
+		needs: ["nextLayout"],
+	},
 	drawingHand: {
 		title: "Drawing hand",
 		help: "In Desk the tools are at the other side, clear of it, and the view's ball at this one.",

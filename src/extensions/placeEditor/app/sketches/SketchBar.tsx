@@ -396,6 +396,7 @@ export function useSketchParts({ session }: Of) {
 			bareTool(session, sketchKeyFor("bare")),
 		],
 		// What Sculpt has too is in the same place there.
+		mode: "sketch",
 		ring: ["pencil", "rub", "ink", "colour", "highlight", "on.note", "size"],
 		near: [],
 	};

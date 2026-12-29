@@ -1496,6 +1496,101 @@
 	display: none;
 }
 
+/* The ring being arranged: its places at the left, and all there is beside them. */
+.ring-arrange {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	display: grid;
+	grid-template: auto 1fr auto / 272px minmax(0, 260px);
+	gap: 10px 18px;
+	max-height: calc(100% - 24px);
+	padding: 16px;
+	overflow: auto;
+	color: var(--fg);
+	background: var(--bg-panel);
+	border: 1px solid var(--border-strong);
+	border-radius: 14px;
+	outline: 0;
+	box-shadow: 0 12px 40px rgb(0 0 0 / 0.4);
+	transform: translate(-50%, -50%);
+}
+
+.ring-arrange > :is(header, footer) {
+	grid-column: 1 / -1;
+}
+
+.ring-arrange p {
+	margin: 2px 0 0;
+	color: var(--fg-muted);
+}
+
+.ring-arrange > footer {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.ring-arrange-ring {
+	position: relative;
+	width: 272px;
+	height: 272px;
+}
+
+.ring-arrange-ring .tool-ring-said {
+	max-width: 74px;
+	font-size: var(--text-sm);
+}
+
+.ring-arrange-all {
+	max-height: 300px;
+	overflow: auto;
+}
+
+.ring-arrange-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	min-height: 32px;
+	padding: 4px 8px;
+	font: inherit;
+	color: inherit;
+	text-align: left;
+	background: none;
+	border: 0;
+	border-radius: var(--radius-md);
+	cursor: pointer;
+}
+
+.ring-arrange-row.in {
+	color: var(--fg-muted);
+}
+
+.ring-arrange-row > kbd {
+	margin-left: auto;
+	font: inherit;
+	color: var(--fg-muted);
+}
+
+@media (hover: hover) {
+	.ring-arrange-row:hover {
+		background: color-mix(in srgb, var(--accent) 20%, transparent);
+	}
+}
+
+@media (hover: none) and (pointer: coarse) {
+	.ring-arrange-row {
+		min-height: 44px;
+	}
+}
+
+@media (max-width: 620px) {
+	.ring-arrange {
+		grid-template: auto auto minmax(120px, 1fr) auto / 272px;
+	}
+}
+
 /* Space, or a pen's button, is held, and what a drag then does: heldView.ts. */
 [data-held="turn"],
 [data-held="turn"] * {

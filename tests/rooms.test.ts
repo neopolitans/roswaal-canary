@@ -34,6 +34,7 @@ const size = (label: string) =>
 const RING = tool("ring");
 
 const sculpt: ModeParts = {
+	mode: "sculpt",
 	tools: of("draw edit rub loop rings"),
 	on: [],
 	now: [],
@@ -59,6 +60,7 @@ const editing: ModeParts = {
 	near: of("draw rub edit"),
 };
 const sketch: ModeParts = {
+	mode: "sketch",
 	tools: of("pencil ink rub highlight wash"),
 	on: of("on.note on.air on.paper on.surface"),
 	now: of("rub.part rub.all"),

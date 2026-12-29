@@ -2,7 +2,7 @@
  * The `attributions` page of the documentation. `buildSite` places it.
  */
 
-import { HOW_IT_IS_MADE, NAME_NOTICE, NOT_AFFILIATED } from "../attributions.js";
+import { EXAMPLES_CREDITED, HOW_IT_IS_MADE, NAME_NOTICE, NOT_AFFILIATED } from "../attributions.js";
 import type { Block, DocPage } from "../site.js";
 import { DEFINED } from "./legal.js";
 
@@ -50,7 +50,7 @@ export function attributionsPage(): DocPage {
 			text:
 				"Everything in this repository that is Roswaal's own is **0BSD**: use it, " +
 				"modify it, ship it, train on it, no attribution required. The list above " +
-				"is what that does *not* cover.",
+				`is what that does *not* cover. ${EXAMPLES_CREDITED}`,
 		},
 		{ t: "p", text: NAME_NOTICE.body[2] },
 		{ t: "h", level: 2, text: "How Roswaal is made" },

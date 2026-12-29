@@ -74,7 +74,7 @@ Place Editor
  Drawing
   Sculpt and Sketch: drawingHand besideRows
  Pencil Settings
-  Your Pen: pencilTry pencilPressure pencilLean pencilGrain pencilSteady
+  Your Pen: pencilTry pencilPressure pencilStart pencilLean pencilGrain pencilSteady
  Graphics
   Picture: quality renderScale frameRate antialiasing
   When It Is Slow: dynamicOptimization motionResolution upscale

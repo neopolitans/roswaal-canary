@@ -830,7 +830,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 				: {
 						id: "folder",
 						kind: "text",
-						label: "Folder, empty or not there yet",
+						label: "Folder",
 						value: "",
 						// The system's folder dialog, through the daemon, as Open uses.
 						browse: async (current: string) => (await chooseFolder(current || undefined)).path,

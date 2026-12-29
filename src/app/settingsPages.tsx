@@ -80,7 +80,7 @@ function Licences() {
 		<>
 			<Group
 				title="Licences Kept with Roswaal"
-				note="Roswaal is 0BSD. What it carries of other people's, with each licence exactly as it was published."
+				note="Roswaal is 0BSD, but for four of its examples, which are CC BY 4.0 and say so on their sheets. What it carries of other people's, with each licence exactly as it was published."
 			>
 				{CARRIED_LICENCES.map((licence) =>
 					row(

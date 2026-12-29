@@ -122,6 +122,8 @@ const GAP = 4;
 const SAME = 0.35;
 /** A hand that has gone no further than this from where it came down, in pixels, has made a dot. */
 export const DOT = 7;
+/** A pen that has gone no further than this from where it came down, in pixels, for so long, in milliseconds, was at rest there. */
+const RESTS = { far: 2, long: 24 };
 /** How far the hand's line is evened out over, in pixels, and how far its ends are drawn out thin where no pen is heard, and how thin: not a highlighter's or a wash's. */
 const STEADY = 7;
 const EASED: Partial<Record<LineKind, readonly [reach: number, least: number]>> = {
@@ -180,6 +182,29 @@ export interface CleanLine {
 	line(shape: CleanShape): SketchLine;
 }
 
+/** Whether a pen rested as it came down, and how hard it was pressed when it left that spot. */
+export class Start {
+	private from: { x: number; y: number; t: number; first: number; press: number } | null = null;
+	private left = false;
+
+	/** One more place of the hand: how hard the line is to begin, once, as it leaves; null for all else. */
+	hear({ clientX: x, clientY: y, timeStamp: t, pressure }: HandEvent): number | null {
+		const { from } = this;
+		if (this.left) return null;
+		if (!from) {
+			this.from = { x, y, t, first: pressure, press: pressure };
+			return null;
+		}
+		if (Math.hypot(x - from.x, y - from.y) <= RESTS.far) {
+			from.press = pressure;
+			return null;
+		}
+		this.left = true;
+		// Less than it was: one that only ever says a half is told by its saying nothing else.
+		return t - from.t >= RESTS.long && from.press > from.first ? from.press - 1e-4 : null;
+	}
+}
+
 export class SketchStroke {
 	private readonly raw: Placed[] = [];
 	/** Heard, and not placed yet: what is seen is still being read back. */
@@ -225,6 +250,13 @@ export class SketchStroke {
 		this.air = air && air.planes.begin(air.reach, air.at, air.note);
 		this.apple = isPen && pencil.kind === "pencil" && hasApplePencil();
 		if (pen.hold) this.still = new Rest(pen.wait * 1000);
+		if (isPen && pen.press && pen.firmStart) this.start = new Start();
+	}
+	private readonly start: Start | null = null;
+	/** All there is of it so far, which is where the pen rested, is pressed `least` at the least. */
+	begun(least: number): void {
+		for (const q of this.raw) q.said = Math.max(q.said, least);
+		this.waiting = this.waiting.map((e) => ({ ...e, pressure: Math.max(e.pressure, least) }));
 	}
 
 	/** A pencil line by an Apple Pencil, which says pressure and lean by a measure of its own. */
@@ -351,6 +383,8 @@ export class SketchStroke {
 		}
 		last.x = x;
 		last.y = y;
+		const firm = lifted ? null : (this.start?.hear(e) ?? null);
+		if (firm !== null) this.begun(firm);
 		this.tapped(e, lifted);
 		if (still && !lifted) {
 			if (!tried) still.move(x, y, timeStamp);

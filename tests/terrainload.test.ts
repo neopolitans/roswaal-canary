@@ -21,9 +21,10 @@ import {
 	type TerrainState,
 	terrainAtLevel,
 } from "../src/extensions/placeEditor/app/viewport/terrain.js";
+import { WaterState } from "../src/extensions/placeEditor/app/viewport/water.js";
 import { ancestorKeys } from "../src/extensions/placeEditor/core/terrainLod.js";
 import type { TerrainBlock, TerrainData } from "../src/extensions/placeEditor/core/terrainScene.js";
-import type { WaterBlock } from "../src/extensions/placeEditor/core/terrainWater.js";
+import { WATER_DEFAULT, type WaterBlock } from "../src/extensions/placeEditor/core/terrainWater.js";
 import { ApiSession } from "../src/server/routes.js";
 import { gridOf } from "./terrainGrids.js";
 
@@ -220,6 +221,54 @@ describe("the terrain loader", () => {
 		const w = l.now()!.water!;
 		expect(w.triangles).toBeLessThanOrEqual(6000);
 		expect(w.drawn).toBe(last.length);
+	});
+
+	it("has a view tell the sea from what lies under its bed, in each grid it is given", async () => {
+		// A sea over a bed of rock four voxels thick, with nothing below; then the sea drained, and a lake under it.
+		const sea = gridOf([0, 0, 0], [1, 0, 1], (_x, y) =>
+			y < 8 ? { m: AIR, q: 0 } : { m: y < 12 ? 2 : y < 28 ? WATER : AIR, q: y < 28 ? 255 : 0 },
+		);
+		const drained = gridOf([0, 0, 0], [1, 0, 1], (_x, y) =>
+			y < 8 ? { m: WATER, q: 255 } : y < 12 ? { m: 2, q: 255 } : { m: AIR, q: 0 },
+		);
+		const water = new WaterState();
+		const view = {
+			setTerrain: () => undefined,
+			setWater: (b: readonly WaterBlock[]) => water.setBlocks(b),
+			setWaterMap: (m: Parameters<WaterState["setMap"]>[0]) => water.setMap(m),
+			setWaterLook: () => {
+				water.look = WATER_DEFAULT;
+			},
+		};
+		let grid = sea;
+		const l = new TerrainLoader(
+			() => view,
+			async () => ({ key: "", grid: grid.slice(), colors: null, materials: null }),
+			() => undefined,
+			1e9,
+		);
+		const shown = async (key: string) => {
+			l.show({ key, kind: "voxels", bytes: 1, water: WATER_DEFAULT }, "s", [64, 60, 64]);
+			for (let i = 0; i < 400 && ((l.now()?.busy ?? true) || !water.on); i++)
+				await new Promise((r) => setTimeout(r, 5));
+		};
+		const [below, bed, within] = [
+			[64, 20, 64],
+			[64, 40, 64],
+			[64, 80, 64],
+		];
+		await shown("sea");
+		expect([below, bed, within].map((e) => water.isUnder(e))).toEqual([false, false, true]);
+		// A view with something else in it, and the place shown again.
+		l.hideFrom(view);
+		expect(water.isUnder(within)).toBe(false);
+		l.reshow();
+		expect([below, bed, within].map((e) => water.isUnder(e))).toEqual([false, false, true]);
+		grid = drained;
+		await shown("drained");
+		expect([below, bed, within].map((e) => water.isUnder(e))).toEqual([true, false, false]);
+		l.stop();
+		expect(water.isUnder(below)).toBe(false);
 	});
 
 	it("draws nothing for Expanded Terrain, and says why", () => {

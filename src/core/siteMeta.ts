@@ -41,6 +41,8 @@ export interface PageMeta {
 	title: string;
 	/** A sentence or two. Search results cut at about 155 characters. */
 	description: string;
+	/** What a chat shows under the link (`og:description`), where it is not `description`. */
+	preview?: string;
 	/** From the site's root, without a leading slash: `try.html`, `docs/casting.html`. */
 	path: string;
 	/** Where search engines should send people for this content, if not `path`. */
@@ -51,34 +53,37 @@ export interface PageMeta {
 	type?: "website" | "article";
 }
 
-/** The front page's line, and the one the app's pages build on. */
-export const SITE_DESCRIPTION =
-	"Build Roblox and Lune scripts as node graphs that compile to clean, readable Luau. " +
-	"Free and 0BSD. Try it in your browser, with nothing to install.";
+/** The author's line for what Roswaal is: what a chat shows under a link to the front page. */
+export const SITE_LINE = "Sketch, sculpt, build, script. Flowing as one workspace.";
+
+/** The same for a search engine, which is also told what people look for. */
+export const SITE_DESCRIPTION = `${SITE_LINE} Free, for Roblox places, with nothing to install.`;
+
+/** The canary's few words in front of either. */
+export const CANARY_LEAD = "Roswaal's next build, ahead of its release.";
 
 /** What each of the app's pages says, by its file. */
 export const APP_PAGES: Record<string, PageMeta> = {
 	"try.html": {
-		title: "Try Roswaal in your browser",
-		description:
-			"The Roswaal editor in a browser tab: wire nodes into Roblox or Lune scripts and " +
-			"read the Luau they compile to. Your project stays in this browser.",
+		title: "Open Roswaal in your browser",
+		description: SITE_DESCRIPTION,
+		preview: SITE_LINE,
 		path: "try.html",
 		large: true,
 	},
 	"designer.html": {
 		title: "Node Design · Roswaal",
 		description:
-			"Make nodes of your own for Roswaal: write one in Luau or wire it from other " +
-			"nodes, and keep it in your project's node packs.",
+			"Make nodes of your own: write one in Luau or wire it from others, and keep it " +
+			"with your project.",
 		path: "designer.html",
 		large: true,
 	},
 	"docs.html": {
 		title: "Roswaal docs",
 		description:
-			"Guides to Roswaal, and a page for every node: what it does, its pins, and the " +
-			"Luau it writes.",
+			"Guides for every part of Roswaal, and a page for every node: what it does and " +
+			"what it writes.",
 		path: "docs.html",
 		// The same pages, readable without JavaScript: the ones to index.
 		canonical: "docs/",
@@ -86,7 +91,8 @@ export const APP_PAGES: Record<string, PageMeta> = {
 	},
 };
 
-const COLOUR = { stable: "#3b6ea5", canary: "#b8860b" };
+// The stripe beside a link: the sea's blue of the picture, and the canary's amber.
+const COLOUR = { stable: "#1f5f8a", canary: "#b8860b" };
 
 function origin(build: SiteBuild): string {
 	return build.canary && !build.backup ? SITE_ORIGIN.canary : SITE_ORIGIN.stable;
@@ -109,7 +115,7 @@ export function siteUrl(build: SiteBuild, path: string): string {
 export function cardUrl(build: SiteBuild): string {
 	return siteUrl(
 		build,
-		build.canary && !build.backup ? "social-card-canary.png" : "social-card.png",
+		build.canary && !build.backup ? "social-aemoria-canary.png" : "social-aemoria.png",
 	);
 }
 
@@ -128,7 +134,7 @@ export function metaTags(meta: PageMeta, build: SiteBuild): string {
 		["property", "og:locale", "en_GB"],
 		["property", "og:url", url],
 		["property", "og:title", title],
-		["property", "og:description", meta.description],
+		["property", "og:description", meta.preview ?? meta.description],
 		["property", "og:image", cardUrl(build)],
 		["property", "og:image:type", "image/png"],
 		["property", "og:image:width", "1200"],
@@ -136,7 +142,7 @@ export function metaTags(meta: PageMeta, build: SiteBuild): string {
 		[
 			"property",
 			"og:image:alt",
-			"The Roswaal mark and name beside a node graph: Visual scripting for Luau, reimagined.",
+			"Aemoria, the Goddess of Divine Water, whole on the open sea, water falling from her cupped hands. At the left the Roswaal mark and name, the line The flow of creation, in your palms. and, written by hand: and it's yours!",
 		],
 		["name", "twitter:card", meta.large ? "summary_large_image" : "summary"],
 		["name", "twitter:label1", "Price"],

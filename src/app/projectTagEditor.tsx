@@ -15,9 +15,9 @@ import {
 	isRoswaals,
 	LEGENDARY,
 	MADE_TAGS,
-	type PictureTag,
 	TAG_LONGEST,
 	TAGS_MOST,
+	type TagId,
 } from "../core/projectTags.js";
 import { cx } from "./cx.js";
 import { Icon } from "./icons.jsx";
@@ -89,7 +89,7 @@ export function TagEditor({
 				<div className="tag-row">
 					{MADE_TAGS.map((tag) => {
 						const on = hasTag(tags, tag);
-						const kind = tag.toLowerCase() as PictureTag["id"];
+						const kind = tag.toLowerCase() as TagId;
 						return (
 							<button
 								key={tag}

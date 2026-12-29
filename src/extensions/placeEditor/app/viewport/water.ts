@@ -26,6 +26,7 @@ import {
 	waveSlopeMaps,
 } from "../../core/terrainWater.js";
 import { WATER_STYLES, type WaterEffectSettings } from "../../core/waterEffect.js";
+import { type WaterMap, waterOverEye } from "../../core/waterMap.js";
 import { FEATURE_BIT } from "./renderFeatures.js";
 import { COST_FULL, OVERDRAW_FULL, SKY_GAIN, SUN_MAP_MIX, SUN_MAP_TINTS } from "./view.js";
 import { type FoamField, FoamKeeper } from "./waterFoam.js";
@@ -79,6 +80,7 @@ export function waveLevels(): Uint8Array[] {
 export class WaterState {
 	blocks: readonly WaterBlock[] = [];
 	look: WaterLook | null = null;
+	private map: WaterMap | null = null;
 	private underAt: number[] | null = null;
 	private over: number | null = null;
 	private readonly start = typeof performance === "undefined" ? 0 : performance.now();
@@ -130,6 +132,12 @@ export class WaterState {
 		this.underAt = null;
 	}
 
+	/** Where the grid's water is, voxel by voxel, or null: see isUnder. */
+	setMap(map: WaterMap | null): void {
+		this.map = map;
+		this.underAt = null;
+	}
+
 	/** Whether the waves move, so each frame differs from the last. */
 	moving(): boolean {
 		if (!this.on) return false;
@@ -138,13 +146,18 @@ export class WaterState {
 		return speed > 0 && (size > 0 || this.style() > 0);
 	}
 
-	/** Whether `eye` is under the water, worked out again only as it moves. */
+	/**
+	 * Whether `eye` is in the water, worked out again only as it moves: by the
+	 * grid's voxels and the surface as drawn (waterMap.ts), or, where no map
+	 * was given, by the surface alone.
+	 */
 	isUnder(eye: readonly number[]): boolean {
-		if (!this.on) return false;
+		// A place's only water may fill a cave to its roof, with no surface to draw.
+		if (!this.look || (this.blocks.length === 0 && !this.map)) return false;
 		const a = this.underAt;
 		if (a && a[0] === eye[0] && a[1] === eye[1] && a[2] === eye[2]) return this.over !== null;
 		this.underAt = [...eye];
-		this.over = waterOver(this.blocks, eye);
+		this.over = this.map ? waterOverEye(this.map, this.blocks, eye) : waterOver(this.blocks, eye);
 		return this.over !== null;
 	}
 

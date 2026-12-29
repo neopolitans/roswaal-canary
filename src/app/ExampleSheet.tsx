@@ -1,7 +1,6 @@
 /**
  * An example on its own sheet: its pictures, what it is, and what opening it
- * does. The projects panel shows one for each; the start page only for one
- * that asks for strong hardware, whose tile would otherwise open it at once.
+ * does. The projects panel shows one for each.
  */
 
 import { useState } from "react";
@@ -100,6 +99,14 @@ export function ExampleSheet(props: ExampleSheetProps) {
 								...demo.tags.filter((tag) => tag !== LEGENDARY || demo.demanding === undefined),
 							]}
 						/>
+						{demo.credit !== undefined && (
+							<p className="example-credit">
+								By {demo.credit.by} ·{" "}
+								<a href={demo.credit.url} target="_blank" rel="noreferrer noopener">
+									{demo.credit.licence}
+								</a>
+							</p>
+						)}
 						{demo.demanding !== undefined && (
 							<div className="example-demanding">
 								<DemandingChip />

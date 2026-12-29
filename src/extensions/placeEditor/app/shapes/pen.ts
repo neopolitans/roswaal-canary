@@ -38,12 +38,13 @@ const numberIn = (v: unknown, least: number, most: number, usual: number): numbe
 	typeof v === "number" && Number.isFinite(v) ? between(v, least, most) : usual;
 /** One hand's, whatever `from` is: a setting that is none is as it comes. */
 export function readHandChoice(from: unknown): HandChoice {
-	const { press, soft, lean, grain, steady } = (
+	const { press, soft, firmStart, lean, grain, steady } = (
 		typeof from === "object" && from ? from : {}
 	) as Partial<Record<keyof HandChoice, unknown>>;
 	return {
 		press: press !== false,
 		soft: numberIn(soft, -1, 1, HAND.soft),
+		firmStart: firmStart === true,
 		lean: numberIn(lean, 0, 2, HAND.lean),
 		grain: numberIn(grain, 0, 1, HAND.grain),
 		steady: typeof steady === "number" ? steadyLevel(steady) : HAND.steady,
@@ -131,11 +132,11 @@ export const penOf = (kind: HandKind, { shared, hands }: PenKept = keptPen()): P
 /** Some of it changed: what is a hand's own for `kind` alone. */
 export function choosePen(kind: HandKind, patch: Partial<PenChoice>, more: Partial<PenKept> = {}) {
 	const { shared, hands } = keptPen();
-	const { press, soft, lean, grain, steady, hold, wait, before } = { ...penOf(kind), ...patch };
+	const { hold, wait, before, ...own } = { ...penOf(kind), ...patch };
 	keepPen({
 		...more,
 		shared: { ...shared, hold, wait, before },
-		hands: { ...hands, [kind]: readHandChoice({ press, soft, lean, grain, steady }) },
+		hands: { ...hands, [kind]: readHandChoice(own) },
 	});
 }
 

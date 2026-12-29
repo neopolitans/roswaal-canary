@@ -209,7 +209,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
 				tabIndex={-1}
 				onPointerDown={(e) => e.stopPropagation()}
 				onKeyDown={(e) => {
-					if (e.key !== "Escape") return;
+					// Not a key in a menu of its own, which stands beside it on the page.
+					if (e.key !== "Escape" || !panel.current?.contains(e.target as Node)) return;
 					e.preventDefault();
 					// Esc clears a search first, then closes.
 					if (searching || finding) {

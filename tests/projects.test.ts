@@ -15,6 +15,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { lateNames, movedWords } from "../src/app/projectMoved.js";
 import { projectName, projectTail } from "../src/app/recents.js";
 import { store } from "../src/app/store.js";
 import { Builder } from "./helpers.js";
@@ -53,6 +54,34 @@ describe("shortening a path", () => {
 	it("leaves a path that is already short alone, with no ellipsis to explain", () => {
 		expect(projectTail("C:\\tank", 2)).toBe("C:\\tank");
 		expect(projectTail("/home/tank", 2)).toBe("/home/tank");
+	});
+});
+
+describe("what a tab says when another one opened a project", () => {
+	const from = "C:\\Users\\you\\Projects\\my-game";
+	const to = "C:\\Users\\you\\Projects\\lobby";
+
+	it("names both by their folders, and says nothing of what was not lost", () => {
+		const { title, message } = movedWords({ from, to, lost: [] });
+		expect(title).toBe("Another project was opened");
+		expect(message).toBe(
+			"“lobby” was opened in another tab or window, so this one shows it too. " +
+				"What was open here from “my-game” was closed.",
+		);
+	});
+
+	it("tells two folders of one name apart", () => {
+		const { message } = movedWords({ from: "/work/a/game", to: "/work/b/game", lost: [] });
+		expect(message).toContain("“…/b/game” was opened");
+		expect(message).toContain("from “…/a/game”");
+	});
+
+	it("says which change came too late, and that the place's wait", () => {
+		const { message } = movedWords({ from, to, lost: ["scripts/Main.nodescript"], place: true });
+		expect(message).toContain("The last change to Main came too late to be saved.");
+		expect(message).toContain("Its place has changes that are not saved.");
+		expect(lateNames(["a/A.nodescript", "B.nodemap"])).toBe("A and B");
+		expect(lateNames(["A", "B", "C", "D"])).toBe("A, B and 2 more");
 	});
 });
 

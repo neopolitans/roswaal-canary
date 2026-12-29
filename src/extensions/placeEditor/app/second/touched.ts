@@ -68,7 +68,8 @@ export class Touched {
 	 * of other things by now.
 	 */
 	since(at: string, view: string, rows: ReadonlySet<number>): "these" | "place" | null {
-		const from = this.made.findIndex(({ stamp }) => stamp === at);
+		// The last there was: a change taken back is the version from before again, each time.
+		const from = this.made.map(({ stamp }) => stamp).lastIndexOf(at);
 		if (from < 0 && this.forgot) return "place";
 		const others = this.made.slice(from + 1).filter(({ stamp }) => this.by.get(stamp) !== view);
 		if (others.some((one) => one.rows === null)) return "place";

@@ -20,8 +20,9 @@ import { networkInterfaces, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { eventStreamParser } from "../src/app/keyedEvents.js";
 import { createDaemon, type Daemon, SECURITY_HEADERS } from "../src/server/app.js";
 import { TOKEN_HEADER } from "../src/server/token.js";
 
@@ -480,5 +481,60 @@ describe("a request without the daemon's key", () => {
 		const page = await ask("GET", "/", NONE);
 		expect(page.status).toBe(200);
 		expect(page.body).not.toContain(KEY);
+	});
+});
+
+/** A daemon has one project open for all of its tabs: each hears of a switch, and whose it was. */
+describe("another project opened, with two tabs listening", () => {
+	const listening = () => {
+		const heard: { root: string; by?: string }[] = [];
+		const ready = new Promise<http.ClientRequest>((resolve, reject) => {
+			const req = http.get(
+				{
+					host: "127.0.0.1",
+					port,
+					path: "/api/events",
+					headers: { host: `127.0.0.1:${port}`, [TOKEN_HEADER]: KEY },
+				},
+				(res) => {
+					const feed = eventStreamParser(({ type, data }) => {
+						if (type === "ready") resolve(req);
+						if (type === "project") heard.push(JSON.parse(data));
+					});
+					res.setEncoding("utf8").on("data", feed);
+				},
+			);
+			req.on("error", reject);
+		});
+		return { heard, ready };
+	};
+
+	it("tells both which tab asked, by every route that opens one", async () => {
+		const tabs = [listening(), listening()];
+		const streams = await Promise.all(tabs.map((tab) => tab.ready));
+		const other = path.join(base, "other");
+		await cp(DEMO, other, { recursive: true });
+		const made = path.join(base, "made");
+		const open = async (route: string, body: object) => {
+			const answer = await ask("POST", `/api/project/${route}`, JSON_BODY, JSON.stringify(body));
+			expect(answer.status, answer.body).toBe(200);
+		};
+		try {
+			await open("open", { root: other, acceptVersion: true, by: "one" });
+			await open("new", { root: made, target: "lune", by: "two" });
+			await open("init", { root, acceptVersion: true, by: "one" });
+			// A program that says no name is somebody else to every tab.
+			await open("open", { root: other, acceptVersion: true });
+			const news = [
+				{ root: other, by: "one" },
+				{ root: made, by: "two" },
+				{ root, by: "one" },
+				{ root: other },
+			];
+			for (const { heard } of tabs) await vi.waitFor(() => expect(heard).toEqual(news));
+		} finally {
+			await open("open", { root, acceptVersion: true });
+			for (const stream of streams) stream.on("error", () => {}).destroy();
+		}
 	});
 });

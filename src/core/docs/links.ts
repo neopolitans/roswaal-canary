@@ -50,8 +50,6 @@ export const PREVIEW_REPOSITORY = "https://github.com/neopolitans/roswaal-canary
 
 /**
  * Where a preview of the next version is downloaded for Windows and macOS;
- * null while there is none, and the docs then lead to building it. To be the
- * page of a pre-release on the day there is one:
- * `${PREVIEW_REPOSITORY}/releases/tag/v1.1.0-rc.33`, say.
+ * null while there is none, and the docs then lead to building it.
  */
-export const PREVIEW_DOWNLOADS: string | null = null;
+export const PREVIEW_DOWNLOADS: string | null = `${PREVIEW_REPOSITORY}/releases/tag/v1.1.0-rc.33`;

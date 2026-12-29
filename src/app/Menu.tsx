@@ -46,7 +46,6 @@ import { createPortal } from "react-dom";
 import { cx } from "./cx.js";
 import { useDismiss } from "./dismiss.js";
 import { Icon } from "./icons.jsx";
-import { LAYER } from "./layers.js";
 import {
 	isMenuKey,
 	type MenuEntry,
@@ -60,6 +59,7 @@ import {
 	type ButtonAnchor,
 	besideRow,
 	type MenuAnchor,
+	menuLayer,
 	type Point,
 	usePlacement,
 } from "./menuPlace.js";
@@ -111,6 +111,7 @@ export function MenuSurface({
 	const also = sheet ? scrim : hung;
 	useDismiss(root, onClose, { escape, onEscape, also, beside });
 	const place = usePlacement(root, at);
+	const zIndex = useMemo(() => menuLayer(opener), [opener]);
 
 	// Where focus was before the menu: read on the first render, ahead of
 	// anything inside taking it -- the palette's search box is `autoFocus`.
@@ -131,16 +132,14 @@ export function MenuSurface({
 
 	return createPortal(
 		<>
-			{sheet && (
-				<div ref={scrim} className="menu-scrim" style={{ zIndex: LAYER.menu }} onClick={onClose} />
-			)}
+			{sheet && <div ref={scrim} className="menu-scrim" style={{ zIndex }} onClick={onClose} />}
 			<div
 				ref={root}
 				className={cx("menu", className, sheet && `menu-sheet menu-sheet--${sheet}`)}
 				role="menu"
 				aria-label={label}
 				tabIndex={-1}
-				style={sheet ? { zIndex: LAYER.menu } : { left: place.x, top: place.y, zIndex: LAYER.menu }}
+				style={sheet ? { zIndex } : { left: place.x, top: place.y, zIndex }}
 				onKeyDown={onKeyDown}
 			>
 				{children}
@@ -417,6 +416,7 @@ function Submenu({
 	const without = useRef(onNoRoom);
 	without.current = onNoRoom;
 	const { row } = opened;
+	const zIndex = useMemo(() => menuLayer(row), [row]);
 	useLayoutEffect(() => {
 		const measure = () => {
 			const box = list.current;
@@ -451,7 +451,7 @@ function Submenu({
 			style={{
 				left: place?.x ?? 0,
 				top: place?.y ?? 0,
-				zIndex: LAYER.menu,
+				zIndex,
 				...(placed ? {} : { visibility: "hidden" }),
 			}}
 			onKeyDown={onKeyDown}

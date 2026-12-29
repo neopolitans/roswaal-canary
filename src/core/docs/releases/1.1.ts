@@ -75,6 +75,7 @@ export const RELEASES_1_1: Release[] = [
 		fixed: [
 			"The docs and Node Design open where Roswaal is installed under a folder whose name starts with a dot, as `nvm` has it.",
 			"`Ctrl` + `S`, easily pressed while flying, no longer opens the browser's Save As.",
+			"**⋯** on a theme of your own, in Settings, opens its menu. The menu opened behind Settings.",
 			"`Esc` closes a menu in the projects panel, and no longer the panel with it.",
 			"Exporting a very large place with its sketches takes less memory and less time. The second export could close the page. Memory no longer grows with each edit.",
 			"A project exported as .zip opens again with its place when the place is over 8 MB. The place was left out.",

@@ -22,6 +22,7 @@
 import { type RefObject, useLayoutEffect, useState } from "react";
 
 import { keyboardUp } from "./keyboardSettle.js";
+import { LAYER } from "./layers.js";
 
 export interface Point {
 	x: number;
@@ -125,6 +126,25 @@ export function besideRow(
 		menu.right + size.width <= view.width - margin ? menu.right : left >= margin ? left : null;
 	if (x === null) return null;
 	return { x, y: Math.max(margin, Math.min(row.top - INSET, view.height - margin - size.height)) };
+}
+
+/**
+ * The layer of a menu opened from `element`: the menus' own, or the next one up
+ * from the window the element is in. Settings and the dialogs lie over the
+ * menus, so that one of theirs opened behind them, and its button seemed dead.
+ */
+export function menuLayer(
+	element: Element | null,
+	styleOf = (at: Element): CSSStyleDeclaration => getComputedStyle(at),
+): number {
+	// The outermost is what counts: all inside it is ordered within it.
+	let window = 0;
+	for (let at = element; at; at = at.parentElement) {
+		const { position, zIndex } = styleOf(at);
+		const layer = Number.parseInt(zIndex, 10);
+		if (position !== "static" && !Number.isNaN(layer)) window = layer;
+	}
+	return window >= LAYER.menu ? window + 1 : LAYER.menu;
 }
 
 function isPoint(anchor: MenuAnchor): anchor is Point {

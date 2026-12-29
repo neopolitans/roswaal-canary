@@ -150,12 +150,12 @@ vec3 sky(vec3 d,float soft){float y=d.y/max(length(d.xz),1e-4),up=max(d.y,0.);
 vec3 tone(vec3 c){c*=1.06;c=sqrt(c/(1.+c*.22));c=mix(c,c*c*(3.-2.*c),.42);float l=dot(c,vec3(.3,.55,.15));return clamp(mix(vec3(l),c,1.16),0.,1.);}`;
 const LIGHT=`uniform highp sampler2DShadow sm;float shade(vec4 l,float nl){if(nl<=0.)return 0.;vec3 q=l.xyz/l.w*.5+.5;if(q.x<0.||q.y<0.||q.x>1.||q.y>1.||q.z>1.)return 1.;float b=.0016+.004*(1.-nl),s=0.;for(int x=0;x<2;x++)for(int y=0;y<2;y++)s+=texture(sm,vec3(q.xy+(vec2(x,y)-.5)/1024.,q.z-b));return s/4.;}`;
 const PIECE_V=`layout(location=0)in vec3 v0;layout(location=1)in vec3 n0;layout(location=2)in vec3 v1;layout(location=3)in vec3 n1;layout(location=4)in vec4 ix;layout(location=5)in vec4 iy;layout(location=6)in vec4 iz;layout(location=7)in vec4 ip;layout(location=8)in vec4 ie;
-uniform mat4 vp,lm;uniform float sink[40],drawn[40];uniform vec4 turn,mv;uniform vec2 growy;uniform float mvy;uniform vec3 slide;uniform float vtime;out vec3 N,C,W,Q,H,B;out vec4 L;out float A;flat out vec3 E;
+uniform mat4 vp,lm;uniform float sink[40],drawn[40];uniform vec4 turn,mv;uniform vec2 growy;uniform vec3 growc;uniform float mvy;uniform vec3 slide;uniform float vtime;out vec3 N,C,W,Q,H,B;out vec4 L;out float A;flat out vec3 E;
 void main(){float sh=min(ie.x,1.);vec3 v=mix(v0,v1,sh),n=mix(n0,n1,sh);int g=int(ie.z);
  W=ip.xyz+ix.xyz*v.x+iy.xyz*v.y+iz.xyz*v.z;W.y-=sink[g];
  if(ie.w>0.&&(ie.y==9.||ie.y==10.)){float x=clamp((drawn[g]-ie.w)/.09,0.,1.),up=1.-exp(-5.*x)*cos(7.5*x);W.y-=(1.-up)*(g==13?11.:g==12?2.2:7.)+step(x,0.)*(g==12?400.:30.);if(g==13||g==12)W.y+=(g==12?.12:.28)*sin(vtime*1.5708+ie.w*14.)*x;}
  N=normalize(ix.xyz*n.x/dot(ix.xyz,ix.xyz)+iy.xyz*n.y/dot(iy.xyz,iy.xyz)+iz.xyz*n.z/dot(iz.xyz,iz.xyz));
- if(g==23)W.xz+=slide.xy;if(float(g)==mv.x){W.xz+=mv.yz;W.y+=mvy;}if(float(g)==growy.x)W.y*=growy.y;
+ if(g==23)W.xz+=slide.xy;if(float(g)==mv.x){W.xz+=mv.yz;W.y+=mvy;}if(float(g)==growy.x)W=growc+(W-growc)*growy.y;
  if(float(g)==turn.x){float c=cos(turn.w),s=sin(turn.w);W.xz=turn.yz+mat2(c,-s,s,c)*(W.xz-turn.yz);N.xz=mat2(c,-s,s,c)*N.xz;}
  C=vec3(ix.w,iy.w,iz.w);H=vec3(length(ix.xyz),length(iy.xyz),length(iz.xyz));Q=v*H;B=abs(n);A=ip.w;
  E=vec3(ie.x,ie.y,clamp((drawn[g]*1.06-ie.w)/.05,0.,1.));L=lm*vec4(W,1.);gl_Position=vp*vec4(W,1.);}`;
@@ -287,7 +287,7 @@ function paint(){const{piece,sky,sea,shadow,none,firm,thin,made,madeTube,madeBal
  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,G.st);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,G.rt);
  const hers=(mirror,clear)=>{const m=G.mesh,u=m.u;gl.useProgram(m.p);gl.uniformMatrix4fv(u.vp,false,mirror?E.vpm:E.vp);gl.uniformMatrix4fv(u.lm,false,LM);gl.uniform3fv(u.sun,SUN);gl.uniform3fv(u.eye,mirror?[E.eye[0],-E.eye[1],E.eye[2]]:E.eye);gl.uniform1f(u.time,time);gl.uniform1f(u.mirror,mirror?1:0);gl.uniform1f(u.fill,E.fill);gl.uniform1i(u.sm,0);gl.bindVertexArray(G.her.a);gl.disable(gl.CULL_FACE);
   if(!clear){gl.uniform1f(u.kind,0);gl.drawArrays(gl.TRIANGLES,0,G.her.solid*3);if(!mirror&&!location.search.includes("plain")){const vw=gl.getParameter(gl.VIEWPORT);for(const[x,y]of[[1,0],[0,1]]){gl.uniform3f(u.nudge,2*x/vw[2],2*y/vw[3],2e-5);gl.drawArrays(gl.TRIANGLES,0,G.her.solid*3)}gl.uniform3f(u.nudge,0,0,0)}}else{const z=E.z,L=G.her.clear;for(const p of L)p.key=p.mid[0]*z[0]+p.mid[1]*z[1]*(mirror?-1:1)+p.mid[2]*z[2];L.sort((a,b)=>a.key-b.key);for(const p of L){gl.uniform1f(u.kind,p.kind);gl.drawArrays(gl.TRIANGLES,p.first*3,p.nt*3)}}gl.enable(gl.CULL_FACE)};
- const pieces=(mirror)=>{hers(mirror,false);gl.useProgram(piece.p);const u=piece.u;gl.uniformMatrix4fv(u.vp,false,mirror?E.vpm:E.vp);gl.uniformMatrix4fv(u.lm,false,LM);gl.uniform3fv(u.sun,SUN);gl.uniform3fv(u.eye,mirror?[E.eye[0],-E.eye[1],E.eye[2]]:E.eye);gl.uniform1f(u.time,time);gl.uniform1f(u.mirror,mirror?1:0);gl.uniform1f(u.edges,mirror?0:.16);gl.uniform1f(u.fill,E.fill);gl.uniform1i(u.sm,0);gl.uniform1fv(u.sink,sink);gl.uniform1fv(u.drawn,drawn);gl.uniform4fv(u.turn,TURN);gl.uniform1f(u.vtime,time);gl.uniform4f(u.lamp,DOORL[0],9,DOORL[1],DOORL[2]);gl.uniform3fv(u.slide,SLIDE);gl.uniform4fv(u.mv,MV);gl.uniform1f(u.mvy,MVY);gl.uniform2fv(u.growy,GROW);
+ const pieces=(mirror)=>{hers(mirror,false);gl.useProgram(piece.p);const u=piece.u;gl.uniformMatrix4fv(u.vp,false,mirror?E.vpm:E.vp);gl.uniformMatrix4fv(u.lm,false,LM);gl.uniform3fv(u.sun,SUN);gl.uniform3fv(u.eye,mirror?[E.eye[0],-E.eye[1],E.eye[2]]:E.eye);gl.uniform1f(u.time,time);gl.uniform1f(u.mirror,mirror?1:0);gl.uniform1f(u.edges,mirror?0:.16);gl.uniform1f(u.fill,E.fill);gl.uniform1i(u.sm,0);gl.uniform1fv(u.sink,sink);gl.uniform1fv(u.drawn,drawn);gl.uniform4fv(u.turn,TURN);gl.uniform1f(u.vtime,time);gl.uniform4f(u.lamp,DOORL[0],9,DOORL[1],DOORL[2]);gl.uniform3fv(u.slide,SLIDE);gl.uniform4fv(u.mv,MV);gl.uniform1f(u.mvy,MVY);gl.uniform2fv(u.growy,GROW);gl.uniform3fv(u.growc,GROWC);
   gl.frontFace(mirror?gl.CW:gl.CCW);draw(firm);draw(made);draw(madeTube);draw(madeBall);shown(mirror)};
  const clears=(mirror)=>{gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);hers(mirror,true);gl.useProgram(piece.p);draw(thin);gl.disable(gl.BLEND);gl.depthMask(true);gl.frontFace(gl.CCW)};
  // the lines of light, on their sheets: as seen, and as the sea mirrors them
@@ -316,7 +316,7 @@ function paint(){const{piece,sky,sea,shadow,none,firm,thin,made,madeTube,madeBal
 // a house: it is picked, a handle is taken, the house moves, turns or grows with it and is let go, like somebody editing. All of it comes
 // round in the water's 8 seconds.
 const GZ_V=`layout(location=0)in vec3 p;layout(location=1)in vec3 n;uniform mat4 vp;uniform vec3 c0,c1,c2,at;uniform float grow;out vec3 N;void main(){N=normalize(c0*n.x/dot(c0,c0)+c1*n.y/dot(c1,c1)+c2*n.z/dot(c2,c2));gl_Position=vp*vec4(at+c0*p.x+c1*p.y+c2*p.z+N*grow,1.);}`,GZ_F=`in vec3 N;uniform vec4 col;out vec4 o;void main(){o=vec4(col.rgb*(.9+.1*clamp(N.y*.7+.5,0.,1.)),col.a);}`;
-const GZ_COL={x:[1,.322,.322],y:[.349,.902,.349],z:[.302,.549,1],held:[1,1,1],sel:[.051,.6,1],edge:[.03,.04,.06]},MV=new Float32Array(4),GROW=new Float32Array([-1,1]);let GZ=null,gzList=[],gzAlpha=0;
+const GZ_COL={x:[1,.322,.322],y:[.349,.902,.349],z:[.302,.549,1],held:[1,1,1],sel:[.051,.6,1],edge:[.03,.04,.06]},MV=new Float32Array(4),GROW=new Float32Array([-1,1]),GROWC=new Float32Array(3);let GZ=null,gzList=[],gzAlpha=0;
 function gzMesh(kind){const v=[],S=16,ring=i=>[Math.cos(i/S*2*Math.PI)*.5,Math.sin(i/S*2*Math.PI)*.5],tri=(...q)=>{for(const[p,n]of q)v.push(...p,...n)};
  if(kind==='ball'){const R=10;const P=(a,b)=>{const t=a/R*Math.PI,f=b/S*2*Math.PI,q=[Math.cos(t),Math.sin(t)*Math.cos(f),Math.sin(t)*Math.sin(f)];return[q.map(x=>x*.5),q]};for(let a=0;a<R;a++)for(let b=0;b<S;b++){tri(P(a,b),P(a+1,b),P(a+1,b+1));tri(P(a,b),P(a+1,b+1),P(a,b+1))}}
  else for(let i=0;i<S;i++){const[y0,z0]=ring(i),[y1,z1]=ring(i+1),n0=[0,y0*2,z0*2],n1=[0,y1*2,z1*2];
@@ -345,15 +345,16 @@ function gzTool(tool,F,held,show,room){const dist=Math.hypot(...sub(E.eye,F.c)),
 // what is being edited now: sets how the houses (and the lamp) stand, and lists the handles to draw
 let fullAt={};function edits(s,t){gzList=[];MV[0]=-1;GROW[0]=-1;GROW[1]=1;if(document.body.classList.contains('reeling')){TURN[3]=0;return}const pics=got.pics,act=(u)=>({show:Math.min(smooth(u/.1),1-smooth((u-.9)/.1)),held:u>.2&&u<.86,go:smooth((u-.24)/.26)*(1-smooth((u-.6)/.24))});
  const near5=(1-smooth((Math.abs(s-5)-.15)/.3))*(1-smooth(atExtra()*1.6)),near6=(1-smooth((Math.abs(s-6)-.15)/.3))*(1-smooth(atExtra()*1.6));
- // the round of 8 seconds. In the street it begins when the first house that is edited has come up (the third on the left: it and the
- // next stand whole in the picture with all their handles, at every size, and clear of the words); Move, then Rotate, then Scale
+ // the round of 8 seconds. In the street it begins when the first house that is edited has come up (the nearest
+ // on the left; upright, where the nearest two leave the picture, the third and fourth there); Move, then Rotate on the nearest at the right, then Scale
  const round=(g,rise)=>{if(drawn[g]<1){delete fullAt[g];return(5.6+drawn[g]*rise)%8}if(!(g in fullAt))fullAt[g]=t;return(((t-fullAt[g]+5.6+rise)%8)+8)%8};
  if(drawn[5]<=0)delete fullAt.street;
- if(near5>0&&drawn[5]>0&&pics.street){const H=pics.street.houses;if(!('street' in fullAt)&&(sink[H[5].group]<12||drawn[5]>=1))fullAt.street=drawn[5]>=1?t-2.4:t;const ph=('street' in fullAt)?(((5.6+t-fullAt.street)%8)+8)%8:5.6,seg=ph>=5.3333?0:ph<2.6667?1:2,A=act((ph-[5.3333,0,2.6667][seg])/2.6667),h=H[[5,7,5][seg]],f=h.frame,up=sink[h.group],F={c:[f.c[0],f.c[1]-up,f.c[2]],axes:[f.x,[0,1,0],f.z],half:f.half.slice()},tool=['move','rotate','scale'][seg],show=A.show*near5*(1-smooth((up-10)/14));
+ if(near5>0&&drawn[5]>0&&pics.street){const H=pics.street.houses,PICK=upright.matches?[5,7,5]:[1,0,1];if(!('street' in fullAt)&&(sink[H[PICK[0]].group]<12||drawn[5]>=1))fullAt.street=drawn[5]>=1?t-2.4:t;const ph=('street' in fullAt)?(((5.6+t-fullAt.street)%8)+8)%8:5.6,seg=ph>=5.3333?0:ph<2.6667?1:2,A=act((ph-[5.3333,0,2.6667][seg])/2.6667),h=H[PICK[seg]],f=h.frame,up=sink[h.group],F={c:[f.c[0],f.c[1]-up,f.c[2]],axes:[f.x,[0,1,0],f.z],half:f.half.slice()},tool=['move','rotate','scale'][seg],show=A.show*near5*(1-smooth((up-10)/14));
   if(tool==='move'){const d=mul(f.x,2.6*A.go*near5);MV[0]=h.group;MV[1]=d[0];MV[2]=d[2];F.c=add(F.c,d)}
   else if(tool==='rotate'){TURN[0]=h.group;TURN[1]=f.c[0];TURN[2]=f.c[2];TURN[3]=drawn[5]<1?TURN[3]:.11*A.go*near5;const c=Math.cos(-TURN[3]),q=Math.sin(-TURN[3]),r=v=>[v[0]*c+v[2]*q,0,-v[0]*q+v[2]*c];F.axes=[r(f.x),[0,1,0],r(f.z)]}
-  else{GROW[0]=h.group;GROW[1]=1+.07*A.go*near5;F.half[1]*=GROW[1];F.c[1]*=GROW[1]}
-  if(show>0)gzTool(tool,F,A.held?(tool==='move'?[0,1]:tool==='rotate'?[1,0]:[1,1]):null,show,gzRoom(true))}
+  // a Model grows evenly in every direction, from the side across from the ball that is held: here from the ground it stands on
+  else{const g=1+.07*A.go*near5,from=[f.c[0],f.c[1]-f.half[1]-up,f.c[2]];GROW[0]=h.group;GROW[1]=g;GROWC.set(from);F.half=F.half.map(v=>v*g);F.c=add(from,mul(sub(F.c,from),g))}
+  if(show>0)gzTool(tool,F,A.held?(tool==='move'?[0,1]:tool==='rotate'?[1,0]:[1,1]):null,show,upright.matches?gzRoom(true):null)}
  if(near6>0&&drawn[6]>.12&&pics.lamp){const ph=(round(6,2.6)+2)%8,L=pics.lamp,A=act(clamp((ph-1)/5.5,0,1)),d=mul(L.x,5*A.go),F={c:add(L.c,d),axes:[L.x,[0,1,0],L.z],half:L.half};MV[0]=16;MV[1]=d[0];MV[2]=d[2];
   // the grid as the editor draws it: thin lines of light over the scene, a fine one every 5 studs, every fifth stronger, the two
   // middle ones in X's red and Z's blue; no glow. (The editor's own strengths are 0.17 and 0.62 over its grey; on this bright water they are 0.4 and 0.9.) It is laid over the water and behind the lamp.

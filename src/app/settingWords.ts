@@ -319,7 +319,7 @@ export const WORDS = {
 	},
 	shareTrust: {
 		title: "Trust for Share View",
-		help: "Throws away this computer's part. Each device still trusts it until you take it off there.",
+		help: "Throws away the computer's part. Each device still trusts it until you take it off there.",
 		words: ["certificate", "https", "fingerprint", "forget", "remove"],
 		needs: ["shareHere"],
 	},

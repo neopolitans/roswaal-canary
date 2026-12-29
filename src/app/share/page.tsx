@@ -58,7 +58,7 @@ type Over = "moved" | "closed" | "gone" | "off";
 const OVER: Readonly<Record<Over, string>> = {
 	moved: "Share View is in another window now. You can close this one.",
 	closed:
-		"Share View is closed, and no device can reach this computer through it. Open it again from Roswaal's menu.",
+		"Share View is closed, and no device can reach the computer through it. Open it again from Roswaal's menu.",
 	gone: "Share View is closed, as Roswaal's window was closed or loaded again. Open it again from Roswaal's menu.",
 	off: "Share View is switched off. You can switch it on in Roswaal's Settings, under Place Editor, Editing.",
 };
@@ -208,7 +208,7 @@ function Before({ onProblem }: { onProblem: (why: string | null) => void }) {
 					{/^node(\.exe)?$/i.test(program) ? (
 						<p>
 							Windows may ask about <b>Node.js</b>, which runs Roswaal. Without a yes no device gets
-							in. With it every Node program on this computer can be reached from networks of that
+							in. With it every Node program on the computer can be reached from networks of that
 							kind, also after Share View is closed.
 						</p>
 					) : (
@@ -282,9 +282,9 @@ function Device({ one, act }: { one: There; act: (what: string, more?: object) =
 }
 
 const FRESH = {
-	first: "This computer's certificate is new. Each device has to trust it once.",
+	first: "The computer's certificate is new. Each device has to trust it once.",
 	exposed:
-		"The certificate from before is gone: another account on this computer could read its key. Each device has to trust the new one.",
+		"The certificate from before is gone: another account on the computer could read its key. Each device has to trust the new one.",
 	ended: "The certificate from before has ended. Each device has to trust the new one.",
 } as const;
 
@@ -303,17 +303,19 @@ function Trust({
 	return (
 		<div className="share-both">
 			<div>
-				<Code link={link} label="Code for a device that does not trust this computer yet" />
+				<Code link={link} label="Code for a device that does not trust the computer yet" />
 				<p className="share-address">{link}</p>
 			</div>
 			<div>
-				<h2>Trust This Computer</h2>
+				<h2>Trust the Computer</h2>
 				<p>
 					Once on each device. Scan this code. The browser warns one last time: choose Show Details
-					or Advanced, and visit the page. It says what to do.
+					or Advanced, and visit the page. That is not the trust yet: the page has a few steps, and
+					the first is its large button.
 				</p>
 				<p>The device shows a SHA-256 fingerprint. Go on only if it is this one:</p>
 				<p className="share-finger">{certificate.fingerprint}</p>
+				<p>When it is done, the address on the device no longer says Not Secure.</p>
 				<p className="share-quiet">It holds in this network until {certificate.until}.</p>
 				<div className="share-row">
 					<button type="button" className="tb primary" onClick={onBack}>
@@ -326,7 +328,7 @@ function Trust({
 				{sure && (
 					<div className="share-note">
 						<p>
-							This throws away this computer's part, its certificate and key. Each device still
+							This throws away the computer's part, its certificate and key. Each device still
 							trusts it until you take it off there:
 						</p>
 						<Away />

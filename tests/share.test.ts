@@ -4,7 +4,7 @@
  * names the test for each refusal it promises.
  */
 
-import { randomBytes, X509Certificate } from "node:crypto";
+import { createPrivateKey, randomBytes, X509Certificate } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import type http from "node:http";
 import https from "node:https";
@@ -348,7 +348,7 @@ describe("the door", () => {
 		expect((await ask("GET", "/view")).status).toBe(200);
 		expect((await ask("GET", "/assets/app.js")).status).toBe(200);
 		const trust = await ask("GET", "/trust");
-		expect(trust.body.toString()).toMatch(/Trust This Computer/);
+		expect(trust.body.toString()).toMatch(/Trust the Computer/);
 		// The one to compare is on the computer: see trustPage.ts.
 		expect(trust.body.toString()).not.toContain(certificate.fingerprint);
 		expect((await ask("GET", "/roswaal-at-home.crt")).body.equals(made.trust)).toBe(true);
@@ -441,6 +441,85 @@ class Raw {
 		this.socket.write(`GET ${at} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`.repeat(times));
 	}
 }
+
+describe("trusting the computer", () => {
+	const page = async (at: string) => (await ask("GET", at)).body.toString();
+
+	it("is in steps to tick off, five on an iPad, with the last switch by itself", async () => {
+		const text = await page("/trust");
+		const ways = text.split("<details").slice(1);
+		expect(ways.map((way) => /<summary>(.*?)</.exec(way)?.[1])).toEqual([
+			...["iPad and iPhone", "Android", "Windows", "Mac"],
+		]);
+		const titles = (way: string) =>
+			[...way.matchAll(/checkbox"> <b>(.*?)</g)].map(([, one]) => one);
+		expect(titles(ways[0])).toEqual([
+			"1. Get the certificate",
+			"2. Find it in Settings",
+			"3. Compare the number, then install",
+			"4. Switch it on",
+			"5. Scan the other code",
+		]);
+		for (const way of ways) {
+			expect(titles(way).at(-1)).toMatch(/Scan the other code$/);
+			// Whoever sees no number to compare is told what to do, and that is not to go on.
+			expect(way.match(/You see no number\?/g)).toHaveLength(1);
+			expect(way).toMatch(/You see no number\?.*leave it at that/);
+		}
+		// It begins with what is not done yet, and its first step is a button.
+		expect(text.indexOf("Nothing is done yet")).toBeLessThan(text.indexOf("<details"));
+		for (const way of ways)
+			expect(way.indexOf('class="get" href="/roswaal-at-home.crt"')).toBeLessThan(
+				way.indexOf("2. "),
+			);
+		expect(text.match(/class="get" href/g)).toHaveLength(ways.length);
+		// Whoever does not trust yet runs nothing here.
+		expect(text).not.toMatch(/<script/);
+	});
+
+	it("says this device and the computer, whichever is meant", async () => {
+		expect(await page("/trust")).not.toMatch(/this computer|the other computer/i);
+	});
+
+	it("ends where one sees whether it was done, and asks nothing of the door", async () => {
+		const text = await page("/trust");
+		for (const way of text.split("<details").slice(1)) {
+			const end = way.slice(way.lastIndexOf('<input type="checkbox">'));
+			expect(end).toMatch(
+				/Scan the other code.*no longer says <b>Not Secure<\/b>.*look at step \d again/,
+			);
+		}
+		// Nothing there leads anywhere but to the certificate.
+		expect(new Set(text.match(/href="[^"]*"/g))).toEqual(new Set(['href="/roswaal-at-home.crt"']));
+		for (const at of ["/trust/check", "/trust/check.js", "/trust/look", "/trust/signs"])
+			expect((await ask("GET", at)).status, at).toBe(404);
+	});
+
+	it("names what iPadOS asks and warns of, and the certificate as it is called there", async () => {
+		const text = await page("/trust");
+		const [pad] = text.split("<details").slice(1);
+		for (const word of [
+			"passcode",
+			"Unmanaged Root Certificate",
+			"Unverified Profile",
+			"third parties",
+		])
+			expect(pad).toContain(word);
+		// What it says of the certificate is so of this very one.
+		expect(pad).toContain(
+			"for addresses in your home network alone, and for no website on the internet",
+		);
+		const cert = new X509Certificate(made.certificate);
+		const named = (cert.subjectAltName ?? "").split(", ");
+		expect(named.every((one) => /^IP Address:127\.0\.0\.\d+$/.test(one))).toBe(true);
+		expect(pad).toContain("The key that could make more was thrown away at once");
+		expect(new X509Certificate(made.trust).checkPrivateKey(createPrivateKey(made.key))).toBe(false);
+		const { subject } = new X509Certificate(made.trust);
+		const name = subject.replace("CN=", "");
+		expect(name).toMatch(/^Roswaal at Home [0-9A-F]{4}$/);
+		expect(text.match(/Roswaal at Home/g)?.length).toBe(text.split(name).length - 1);
+	});
+});
 
 describe("strangers who ask for much", () => {
 	it("get nowhere with a thousand questions on one connection: it is cut off, and nothing is read anew", async () => {

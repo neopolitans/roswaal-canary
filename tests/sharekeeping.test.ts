@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { certificateFor, forgetCertificates, type Lock } from "../src/server/share/keeping.js";
 
-const HOME = "192.168.0.69";
+const HOME = "192.168.0.20";
 const day = (n: number) => new Date(Date.UTC(2026, 11, 28) + n * 86_400_000);
 
 describe("where Share View's certificates are kept", () => {

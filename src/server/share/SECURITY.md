@@ -147,8 +147,27 @@ shows the fingerprint to compare before the trust is turned on, and the page on
 the device says to; it does not show the fingerprint itself, as that page could
 be the stranger's. If somebody trusts without comparing, nothing here helps.
 
-A device that goes past its browser's warning each time, and never trusts, has
-no protection from somebody in between.
+**A device that only went past its browser's warning has no protection from
+somebody in between.** What goes back and forth is still encrypted, so nobody
+reads it by listening. But the device does not know that it talks to the
+computer: somebody already in the network could pass everything along, the four
+digits too, see what the device sees, and draw where it may. They could not
+change the place or reach anything else.
+
+It is easy to stop there: past the warning the trust page opens, everything
+seems to work, and nothing has been trusted yet. One sees it by the browser's
+address bar, which goes on saying **Not Secure**. Nothing is kept from such a
+device for it. The trust page therefore says first that nothing is done yet, and
+its last step is to look at that address. The whole way was gone through on an
+iPad: the fingerprint is shown there before anything is installed, and after the
+switch the address no longer says Not Secure.
+
+iPadOS warns on that way that such a certificate lets third parties view private
+data. That is true of one in the wrong hands, and it is why the fingerprint is
+compared. This one is limited to addresses of the home network by what it says
+of itself, may not sign for another that signs, and has no key any more that
+could sign anything at all: *is signed by the one a device trusts, for every
+address its router may give*, *hands on no key that signs*.
 
 ## The certificate and its key
 

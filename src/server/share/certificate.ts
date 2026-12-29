@@ -89,7 +89,7 @@ const SERVER = "1.3.6.1.5.5.7.3.1";
 
 // -- the two of them ----------------------------------------------------------------------
 
-/** `192.168.0` of `192.168.0.69`. */
+/** `192.168.0` of `192.168.0.20`. */
 export const networkOf = (address: string): string => address.split(".").slice(0, 3).join(".");
 const octetsOf = (address: string): number[] => address.split(".").map(Number);
 

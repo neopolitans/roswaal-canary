@@ -63,6 +63,27 @@ export interface Placed {
 	id?: string;
 	/** The name of the brush it was drawn with, for people: nothing is looked up by it. */
 	brush?: string;
+	/** The camera it was made from: see `seen.ts`. Nothing is made by it. */
+	seen?: Seen;
+}
+/** Where an eye was and what it looked at, in a shape's own space, and how much it saw from top to bottom, in degrees, where that was not 70. */
+export type Seen = [
+	x: number,
+	y: number,
+	z: number,
+	atX: number,
+	atY: number,
+	atZ: number,
+	fov?: number,
+];
+/** One that is no camera is none: no shape is refused for it. */
+function seenIn(from: unknown): Seen | null {
+	if (!Array.isArray(from) || from.length < 6 || from.length > 7) return null;
+	if (!from.every((v) => typeof v === "number" && Math.abs(v) < 1e6)) return null;
+	const seen = from.map((v) => Math.round(v * 100) / 100 || 0) as Seen;
+	const [fov] = seen.slice(6);
+	if (fov !== undefined && !(fov >= 1 && fov < 179)) return null;
+	return seen.slice(0, 3).some((v, i) => v !== seen[i + 3]) ? seen : null;
 }
 
 /**
@@ -1888,6 +1909,8 @@ export function readRecipe(
 		if (made > 1) shape.made = made;
 		const brush = nameOf(held.brush, "");
 		if (brush) shape.brush = brush;
+		const seen = seenIn(held.seen);
+		if (seen) shape.seen = seen;
 		if (held.id !== undefined) shape.id = idOf(held.id, "Its name");
 		return { shape };
 	} catch (e) {

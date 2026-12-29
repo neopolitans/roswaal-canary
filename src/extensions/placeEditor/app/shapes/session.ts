@@ -34,6 +34,7 @@ import {
 	type WaterShape,
 } from "../../../../core/flow/recipe.js";
 import { drawnOver } from "../../../../core/flow/redraw.js";
+import { seenBy } from "../../../../core/flow/seen.js";
 import { shapeFoot, writeShape } from "../../../../core/flow/shape.js";
 import type { Standing } from "../../../../core/flow/tie.js";
 import {
@@ -56,6 +57,7 @@ import {
 	tiedOn,
 	type Way,
 } from "../../../../core/flow/wind.js";
+import type { DrawnFrom } from "../../../../core/sketches/sketch.js";
 import { isFarBack, offOf, stoodBack } from "../../../../core/sketches/stood.js";
 import { sceneBox } from "../../core/isolate.js";
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
@@ -210,6 +212,8 @@ export interface ShapesHost
 	/** One of them is under the pointer: outlined, or none is. */
 	outline(row: number | null): void;
 	look(): Eye;
+	/** The camera as it is, for a shape to keep. */
+	from?(): DrawnFrom;
 	/** The way into the view at a point of the page. */
 	ray(x: number, y: number): number[];
 	shot(): ViewShot | null;
@@ -1094,13 +1098,18 @@ export class ShapesSession {
 	}
 
 	/** Where the shape picked is and how large, or all of them with none picked: what the camera is brought near. */
-	near(): { middle: Vec; radius: number } | null {
+	/** `f`, new, with the camera it is made from: Focus goes back there. */
+	private keepsView<F extends FlowShape>(f: F): F {
+		return seenBy(f, this.host.from?.());
+	}
+	near(): { middle: Vec; radius: number; low: number[]; high: number[] } | null {
 		const { picked, shapes } = this.sculpture;
 		const places = (picked ? [picked] : shapes).flatMap((f) => linesOf(f).flat());
 		if (places.length === 0) return null;
 		const low = [0, 1, 2].map((q) => Math.min(...places.map((p) => p[q])));
 		const high = [0, 1, 2].map((q) => Math.max(...places.map((p) => p[q])));
-		return { middle: scaled(add(low, high), 0.5), radius: Math.hypot(...sub(high, low)) / 2 };
+		const middle = scaled(add(low, high), 0.5);
+		return { middle, radius: Math.hypot(...sub(high, low)) / 2, low, high };
 	}
 
 	private pieces(shape: FlowShape, to: PieceWriter): void {
@@ -1553,7 +1562,7 @@ export class ShapesSession {
 			sculpture.put(tidyShape(this.withMore(on.f, this.laidOn(f, at) ?? f, on.before)), at);
 		} else if (at < 0) {
 			this.keepReal();
-			sculpture.add(f);
+			sculpture.add(this.keepsView(f));
 			at = sculpture.shapes.length - 1;
 			sculpture.choose(-1);
 			this.brushes.used();
@@ -1673,7 +1682,7 @@ export class ShapesSession {
 			}
 			if (at >= 0) sculpture.put(shape, at);
 			else {
-				sculpture.add(shape);
+				sculpture.add(this.keepsView(shape));
 				at = sculpture.shapes.length - 1;
 			}
 			this.dirty = true;
@@ -2150,7 +2159,7 @@ export class ShapesSession {
 		if (f) {
 			this.keepReal();
 			sculpture.commit();
-			sculpture.add(f);
+			sculpture.add(this.keepsView(f));
 			this.through = f.type === "path" ? outOf(f, f.pts[f.pts.length >> 1].p) : shapePivot(f);
 			// The brush stays in hand: what is set is the next line's.
 			sculpture.choose(-1);
@@ -2594,11 +2603,13 @@ export class ShapesSession {
 		const parted = hangs ? strandsOf(f, wound.zones, post) : undefined;
 		sculpture.commit();
 		sculpture.add(
-			this.stands({
-				...f,
-				...(hangs ? {} : { closed: true }),
-				...(parted ? { parted } : {}),
-			}),
+			this.keepsView(
+				this.stands({
+					...f,
+					...(hangs ? {} : { closed: true }),
+					...(parted ? { parted } : {}),
+				}),
+			),
 		);
 		sculpture.commit();
 		this.looping = false;

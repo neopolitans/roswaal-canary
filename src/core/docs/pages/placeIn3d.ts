@@ -361,6 +361,15 @@ export function placeEditorMovingPage(): DocPage {
 					"It is one step to undo. Several picked are tiled as one block. A tiling is 500 " +
 					"at most with the original, and makes 2,000 instances at most.",
 			},
+			{ t: "h", level: 2, text: "Focus" },
+			{
+				t: "p",
+				text:
+					"**Focus**{{, or `F`,}} brings what is picked near. " +
+					"A note or a drawing from **Sketch** is seen from where you drew it, and a sculpture from **Sculpt** from where you made it. " +
+					"Again brings it near, and once more goes back. " +
+					"A sculpture made before 1.1.0 is seen from its front.",
+			},
 			{ t: "h", level: 2, text: "Isolate" },
 			{
 				t: "p",

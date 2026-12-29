@@ -162,6 +162,7 @@ import { asPlaced, type TipThing } from "../shapes/tipFrom.js";
 import { seenBlocks } from "../sketches/blocks.js";
 import { bookOf, keepBooks, type SketchBook } from "../sketches/book.js";
 import { listenSketchKeys } from "../sketches/listen.js";
+import { pickedBeside, type RowOf } from "../sketches/rows.js";
 import { type SketchHost, type SketchPose, SketchSession } from "../sketches/session.js";
 import { keptByHost, sketchInPlace } from "../sketches/sketchApi.js";
 import {
@@ -284,6 +285,7 @@ import {
 import { framing, type GridChoice, gridUnder, Isolation } from "./isolate.js";
 import { drawSizes } from "./isolateSizes.js";
 import { KeyedDrag } from "./keyedDrag.js";
+import { isAt, type MadeFrom, madeOfRow, madeOfShape, madePose, nearPose } from "./madeFrom.js";
 import {
 	boxTargets,
 	outermostModel,
@@ -910,6 +912,8 @@ const LONG_PRESS = 500;
 const OTHER_LOST = 3000;
 /** How near a line a press is on it, in pixels. */
 const SKETCH_REACH = { mouse: 9, touch: 20 };
+/** `flyTo` is there after so long, in milliseconds. */
+const FLIES = 340;
 /** How long the camera is on its way to a sketch, in milliseconds, and at the very most. */
 const GLIDES = { ms: 420, most: 500 };
 /** A wheel still for this long is turned anew, in milliseconds. */
@@ -4560,6 +4564,7 @@ export class ViewportController {
 				dist: this.cam.dist,
 				pitch: this.cam.pitch,
 			}),
+			from: () => this.drawnFrom(),
 			snap: () => {
 				const { move, moveOn, rotate, rotateOn } = this.state.snap;
 				return { move: moveOn ? move : 0, rotate: rotateOn ? rotate : 0 };
@@ -4979,6 +4984,8 @@ export class ViewportController {
 			},
 			fly: (to) => this.flyTo(to),
 			from: () => this.drawnFrom(),
+			// What was picked in DataModel is no more what one works on.
+			begins: () => !this.state.beside?.startsWith("layer:") && this.pickBeside(null),
 			goTo: (to) => this.eyeTo(to),
 			visit: (id) => this.goToSketch(id),
 			arrive: () => this.arriving?.(),
@@ -4997,7 +5004,7 @@ export class ViewportController {
 				session.keepNow();
 				void keepBooks();
 			}),
-			listenSketchKeys(session),
+			listenSketchKeys(session, () => this.state.beside !== null),
 			onPlaceSteps(() => session.placeStepped()),
 		];
 		this.sketchOver = () => {
@@ -5198,11 +5205,11 @@ export class ViewportController {
 	pickBeside(id: string | null): void {
 		if (this.state.beside !== id) this.set({ beside: id });
 	}
-	/** A sculpture picked and brought near, in the view again where it was left out of it. */
+	/** A sculpture picked and gone to, in the view again where it was left out of it. */
 	goToShape(row: number): void {
 		if (this.state.shapesUnseen.has(row)) this.hideShape(row, false);
 		this.select([row]);
-		this.frameSelection();
+		this.focus();
 	}
 	/** The sculptures left out of the view, through the changes to the place meanwhile. */
 	private unseen: Isolation | null = null;
@@ -6056,6 +6063,8 @@ export class ViewportController {
 	focusOff(): string | null {
 		const { shaping } = this.state;
 		if (shaping) return shaping.near() ? null : "Draw a shape first.";
+		if (this.rowPicked() || this.madeSeen()) return null;
+		if (this.state.sketching) return "Nothing is drawn yet.";
 		if (this.selection.length === 0)
 			return this.looksOnly && !this.buildsHere
 				? "Nothing is picked in the editor."
@@ -6065,7 +6074,158 @@ export class ViewportController {
 			? null
 			: "There is nothing to see of what is picked.";
 	}
-	/** Frames the selection (F); Studio's camera by what its frustum covers. */
+	// -- Focus on what was made here: see madeFrom.ts ---------------------------------------------
+
+	/** What is sketched here and picked, or while one sketches the last there is in hand. */
+	private rowPicked(): RowOf | null {
+		const { book } = this;
+		const { sketching, beside } = this.state;
+		if (!book) return null;
+		const { sketch } = book;
+		const line = sketching?.pickedLine;
+		if (line) {
+			const thing = thingsOf(sketch).find(({ lines }) => lines.includes(line));
+			return thing ? { kind: "thing", thing } : null;
+		}
+		// While one sketches, the layer that is picked is the one drawn on.
+		const layer = sketching?.getState().layer;
+		const id = beside?.startsWith("layer:") && layer ? `layer:${layer}` : beside;
+		const of = pickedBeside(sketch, id);
+		if (of || !sketching) return of;
+		const all = [...thingsOf(sketch)].sort((a, b) => b.last - a.last);
+		const last = all.find((one) => one.layer.id === layer) ?? all[0];
+		return last ? { kind: "thing", thing: last } : null;
+	}
+	/** The rows picked, where all of them are sculptures. */
+	private shapesPicked(): readonly number[] | null {
+		const { outline } = this.place ?? {};
+		const { selection } = this;
+		return outline && selection.length > 0 && selection.every((row) => isShape(outline, row))
+			? selection
+			: null;
+	}
+	/** The recipes read for that, by their rows in the version `stamp`. */
+	private recipes: { stamp: string; read: Map<number, Promise<FlowShape | null>> } | null = null;
+	private recipeAt(row: number): Promise<FlowShape | null> {
+		const stamp = this.place?.stamp;
+		if (!stamp) return Promise.resolve(null);
+		if (this.recipes?.stamp !== stamp) this.recipes = { stamp, read: new Map() };
+		const { read } = this.recipes;
+		let shape = read.get(row);
+		if (!shape) {
+			shape = readShapes(stamp, [row]).then(
+				([one]) => (one && one.problem === undefined ? one.shape : null),
+				() => null,
+			);
+			read.set(row, shape);
+		}
+		return shape;
+	}
+	/** What Focus goes to for what is picked in this window; null where it is no more than Focus. */
+	async madeHere(): Promise<MadeFrom | null> {
+		const { shaping, sketching } = this.state;
+		if (shaping) {
+			const { picked } = shaping.sculpture;
+			const near = picked && shaping.near();
+			return near ? madeOfShape(picked, near) : null;
+		}
+		const row = this.rowPicked();
+		if (row && this.book) return madeOfRow(this.book.sketch, row);
+		const rows = sketching ? null : this.shapesPicked();
+		const last = rows?.at(-1);
+		if (!rows || last === undefined) return null;
+		const box = this.worldBox(rows);
+		const shape = await this.recipeAt(last);
+		if (!shape || box.length < SCENE_STRIDE) return null;
+		// Its rows are its axes, each as long as it is that way.
+		const half = [0, 1, 2].map((a) => [0, 3, 6].reduce((n, k) => n + Math.abs(box[k + a]), 0) / 2);
+		const whole = {
+			low: half.map((v, a) => box[9 + a] - v),
+			high: half.map((v, a) => box[9 + a] + v),
+		};
+		return { ...madeOfShape(shape, whole, rows.length > 1), rows: true };
+	}
+	/** This is a second view, and what is picked in the editor was made from there. */
+	private madeThere: MadeFrom | null = null;
+	seeMade(made: MadeFrom | null): void {
+		this.madeThere = made;
+		this.set({});
+	}
+
+	/** That, where nothing is picked in this window by itself. */
+	private madeSeen(): MadeFrom | null {
+		const own = this.buildsHere && this.selection.length > 0;
+		return this.looksOnly && !own ? this.madeThere : null;
+	}
+	/** Something sketched or sculpted is picked. */
+	madePicked(): boolean {
+		return !!(this.rowPicked() || this.madeSeen() || this.shapesPicked());
+	}
+	/** What Focus does now, for its button. */
+	focusSaid(): string {
+		return this.madePicked()
+			? "Go to where it was made, and again to bring it near"
+			: "Focus on what is picked";
+	}
+
+	/**
+	 * F, and every Focus button. What was made here is gone to where it was made
+	 * from; from there, and for all else, what is picked is brought near.
+	 */
+	focus(): void {
+		const { sketching } = this.state;
+		// Not from under a line, nor a drag.
+		if (sketching?.hands.busy || this.drag) return;
+		const there = this.madeSeen();
+		const own = this.state.shaping || this.rowPicked() || (!there && this.shapesPicked());
+		if (!own && !there) return this.frameSelection();
+		const asked = ++this.focusing;
+		const { selection } = this;
+		const go = (made: MadeFrom | null) => {
+			if (asked !== this.focusing || selection !== this.selection) return;
+			this.focusOn(made);
+		};
+		if (own) void this.madeHere().then(go);
+		else go(there);
+	}
+	private focusing = 0;
+	/** Where the last flight of it goes: there, though it is still on its way. */
+	private focusTo: { run: number; until: number; to: SketchPose } | null = null;
+	private focusOn(made: MadeFrom | null): void {
+		if (!made) return this.frameSelection();
+		const { cam, focusTo } = this;
+		if (focusTo && focusTo.run === this.turning && performance.now() < focusTo.until)
+			Object.assign(cam, { ...focusTo.to, target: [...focusTo.to.target] });
+		const { clientWidth: w = 0, clientHeight: h = 0 } = this.canvas ?? {};
+		const lens = {
+			tan: Math.tan(this.fovY() / 2) / (this.alone && !this.state.ortho ? this.lens() : 1),
+			aspect: h > 0 ? w / h : 1,
+			flat: this.state.ortho,
+		};
+		const now = { ...cam, target: [...cam.target] as [number, number, number] };
+		const to = madePose(made, now, lens, (at, eye) => {
+			const dir = eye.map((v, a) => v - at[a]);
+			return this.landHit(at, dir, 1) !== null;
+		});
+		if (isAt(now, to)) {
+			this.focusTo = null;
+			this.turning++;
+			if (made.rows || this.state.shaping) return this.frameSelection();
+			return this.flyOr(nearPose(made.box, now, lens));
+		}
+		this.flyOr(to);
+		this.focusTo = { run: this.turning, until: performance.now() + FLIES, to };
+	}
+	/** There in a moment, or at once where motion is reduced. */
+	private flyOr(to: SketchPose): void {
+		this.frameSized = false;
+		if (!motionReduced()) return void this.flyTo(to);
+		this.turning++;
+		Object.assign(this.cam, { ...to, target: [...to.target] });
+		this.redraw();
+	}
+
+	/** Frames the selection; Studio's camera by what its frustum covers. */
 	frameSelection(): void {
 		const { shaping } = this.state;
 		if (shaping) {
@@ -6160,7 +6320,7 @@ export class ViewportController {
 			case "space":
 				return this.setSpace(this.state.space === "world" ? "object" : "world");
 			case "focus":
-				return this.frameSelection();
+				return this.focus();
 			case "fit":
 				return this.fitAll();
 			case "isolate":

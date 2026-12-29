@@ -6,6 +6,7 @@ import type { EditorSide } from "../../../../app/secondView/editorSide.js";
 import type { PicksTold } from "../../../../app/secondView/messages.js";
 import { EMPTY_SKETCH } from "../../../../core/sketches/sketch.js";
 import type { ViewportController } from "../viewport/controller.js";
+import type { MadeFrom } from "../viewport/madeFrom.js";
 import { type BuildTold, BuiltThere } from "./builtThere.js";
 import { DrawnThere } from "./drawnThere.js";
 import { HandTeller } from "./handTold.js";
@@ -107,6 +108,18 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 		side.tell("build", now);
 	};
 
+	// Where Focus goes for what is picked: a view that only looks has no recipes to read it from.
+	let made: { told: string; is: MadeFrom | null } = { told: "null", is: null };
+	const tellMade = paced(() => {
+		if (!side.looked) return;
+		void controller.madeHere().then((is) => {
+			const told = JSON.stringify(is);
+			if (told === made.told) return;
+			made = { told, is };
+			side.tell("made", is);
+		});
+	});
+
 	const wasAsked = { sketch: false, shapes: false };
 	const over = [
 		others,
@@ -123,6 +136,10 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 			wasAsked.sketch = true;
 			const hand = hands.again(sketch.hand);
 			return { ...sketchTold(null, sketch.sketch, sketch.hidden, hand), of, acts };
+		}),
+		side.offer("made", () => {
+			tellMade();
+			return made.is;
 		}),
 		built.start(),
 		side.offer("build", () => {
@@ -156,6 +173,7 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 		controller.subscribe(() => {
 			tellPicks();
 			tellBuild();
+			tellMade();
 			if (side.looked && (controller.getState().assets?.arrived ?? 0) !== arrived) tellAssets();
 		}),
 		controller.onOver(() => {
@@ -169,6 +187,7 @@ export function tellViews(controller: ViewportController, side: EditorSide): () 
 		side.tell("eye", null);
 		tellSketch.stop();
 		tellShapes.stop();
+		tellMade.stop();
 		tellAssets.stop();
 	};
 }

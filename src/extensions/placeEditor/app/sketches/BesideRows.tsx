@@ -177,7 +177,7 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 			{
 				entries: [
 					isInstance
-						? { label: "Focus", title: "Bring it near", run: () => go(row) }
+						? { label: "Focus", title: "To where it was made", run: () => go(row) }
 						: {
 								...GO_TO_SKETCH,
 								icon: "sketch",
@@ -251,7 +251,7 @@ export function BesideRows({ controller, at }: { controller: ViewportController;
 						title={
 							plain
 								? undefined
-								: `${name}. ${of.kind === "shape" ? "Double-click to bring it near" : "Double-click to go to where it was drawn"}.`
+								: `${name}. ${of.kind === "shape" ? "Double-click to go to where it was made" : "Double-click to go to where it was drawn"}.`
 						}
 						onClick={() => pick(row)}
 						onDoubleClick={() => !plain && !busy && go(row)}

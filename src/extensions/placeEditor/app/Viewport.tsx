@@ -1427,8 +1427,8 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				<Tile
 					icon="locate"
 					label="Focus"
-					title={hint("Frame the selection", VIEW.focus)}
-					onClick={() => controller.frameSelection()}
+					title={hint(controller.focusSaid(), VIEW.focus)}
+					onClick={() => controller.act("focus")}
 				/>
 				<Tile
 					icon="fit"

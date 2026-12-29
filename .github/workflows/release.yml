@@ -84,9 +84,14 @@ jobs:
             exit 1
           fi
           # Releases are stable versions; a canary build or a release
-          # candidate is a preview of one.
+          # candidate is a preview of one, and only the canary's repository
+          # gives those out, marked as what they are.
           case "$version" in
-            *-*) echo "::error::$version is a canary build or release candidate. Release the stable version it leads to."; exit 1 ;;
+            *-*)
+              if [ "${GITHUB_REPOSITORY#*/}" != "roswaal-canary" ]; then
+                echo "::error::$version is a canary build or release candidate. Release the stable version it leads to."
+                exit 1
+              fi ;;
           esac
 
       - name: A release to attach to
@@ -94,7 +99,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft \
+            preview=()
+            case "$TAG" in *-*) preview=(--prerelease) ;; esac
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft "${preview[@]}" \
               --target "$GITHUB_SHA" --title "Roswaal ${TAG#v}" --notes "Notes to follow."
           fi
 

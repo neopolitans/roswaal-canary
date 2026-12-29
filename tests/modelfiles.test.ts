@@ -4,12 +4,15 @@
  */
 
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { CFrameValue, RbxDocument, RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx, walk } from "../src/core/rbx/index.js";
 import { changeInstances } from "../src/core/rbx/instances.js";
 import { isModelFile, modelBox, placeModel, readModel, writeModel } from "../src/core/rbx/model.js";
 import { convertPlace, writeBinaryPlace } from "../src/core/rbx/serialize.js";
+
+// A whole place is written and read again in each: some seconds on a computer that has other things to do.
+vi.setConfig({ testTimeout: 30_000 });
 
 const file = (path: string) => new Uint8Array(readFileSync(path));
 const PLACE = file("examples/cliffside-haven/place.rbxl");

@@ -227,6 +227,10 @@ describe("one's own themes in this browser", () => {
 			for (const name of [day, night]) expect(findTheme(name)?.name).toBe(name);
 		expect(findTheme(CONTRAST_BY_DAY_AND_NIGHT)?.name).toMatch(/High Contrast$/);
 		for (const least of words("Harbour High Contrast")) expect(least).toBeGreaterThanOrEqual(7);
+		// The quietest words of plain Harbour are at the usual mark, and quieter than the next.
+		const [, second, third] = words("Harbour");
+		expect(third).toBeGreaterThanOrEqual(4.5);
+		expect(second).toBeGreaterThan(third + 1);
 		// Her accent is a sign's colour, and reads so on all but the lightest of her grounds.
 		const [text, quieter, quietest, accent] = words("Aemoria High Contrast");
 		for (const least of [text, quieter, quietest]) expect(least).toBeGreaterThanOrEqual(6.95);

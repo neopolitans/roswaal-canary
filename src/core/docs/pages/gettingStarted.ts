@@ -348,7 +348,8 @@ export function gettingStartedPage(): DocPage {
 										text:
 											"Or **Open place…** for a `.rbxl` or `.rbxlx`. It shows how many scripts " +
 											"Rojo can sync and how many only the place can hold, and asks which to bring " +
-											"in. [Editing a place](editing-a-place) has the rest.",
+											"in. [Editing a place](editing-a-place) has the rest, and " +
+											"[Sketch and Sculpt](sketch-and-sculpt) is for drawing in it.",
 										window: WALK_PROJECT_MENU_WEB,
 										point: "Open place…",
 									},

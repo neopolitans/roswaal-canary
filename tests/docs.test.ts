@@ -9,6 +9,8 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { VIEW } from "../src/app/actions/place.js";
+import { SCULPT, SKETCH } from "../src/app/actions/sculpt.js";
 import { compile } from "../src/core/compiler/index.js";
 import { BLUEPRINT_MAP, referencedNodeIds } from "../src/core/docs/blueprints.js";
 import { CURATED, GUIDE_SCENES } from "../src/core/docs/examples.js";
@@ -19,9 +21,13 @@ import {
 	OMISSION_REASONS,
 	stripHeader,
 } from "../src/core/docs/nodeReference.js";
+import { DOCS_BRUSHES, sketchAndSculptPage } from "../src/core/docs/pages/sketchAndSculpt.js";
+import { RELEASES } from "../src/core/docs/releases.js";
 import { buildSearchIndex, buildSite, rankDocs } from "../src/core/docs/site.js";
 import { BUILTIN_NODES, createRegistry } from "../src/core/nodes/index.js";
 import type { NodeDef } from "../src/core/schema.js";
+import { BrushHand } from "../src/extensions/placeEditor/app/shapes/brushHand.js";
+import { shelvesOf } from "../src/extensions/placeEditor/app/shapes/shelves.js";
 
 const registry = createRegistry();
 const builtinIds = new Set(BUILTIN_NODES.map((d) => d.id));
@@ -245,6 +251,16 @@ describe("ranking a docs search", () => {
 			expect(hits(query).length, query).toBeGreaterThan(0);
 	});
 
+	it("finds how to draw in a place, and how to make parts by drawing", () => {
+		for (const query of ["sketch", "sculpt", "draw on a wall", "rope brush", "second view"])
+			expect(
+				hits(query)
+					.slice(0, 5)
+					.map((hit) => hit.entry.slug),
+				query,
+			).toContain("sketch-and-sculpt");
+	});
+
 	it("puts what explains it before the technical pages that mention it", () => {
 		const found = hits("undo").map((hit) => hit.entry.slug);
 		const technical = found.findIndex((slug) => slug.startsWith("technical"));
@@ -255,5 +271,50 @@ describe("ranking a docs search", () => {
 	it("shows what has some of the words where nothing has them all", () => {
 		expect(hits("branch zzzunknown")[0]?.entry.title).toBe("Branch");
 		expect(hits("zzzunknown")).toEqual([]);
+	});
+});
+
+describe("Sketch and Sculpt's page", () => {
+	const { sets } = new BrushHand(null);
+	const water = sets.filter(({ within }) => within === "Water");
+
+	it("has the brushes there are, and so do the release notes", () => {
+		const brushes = new Set(sets.flatMap((set) => set.brushes.map(({ id }) => id)));
+		const count = water.reduce((n, set) => n + set.brushes.length, 0);
+		expect(DOCS_BRUSHES).toEqual({
+			count: brushes.size,
+			sets: shelvesOf(sets).length,
+			water: count,
+		});
+		const notes = RELEASES.find(({ version }) => version === "1.1.0-rc.33")?.added ?? [];
+		expect(notes.some((one) => one.includes(`${brushes.size} brushes in `))).toBe(true);
+		expect(notes.some((one) => one.includes(`${count} water brushes`))).toBe(true);
+	});
+
+	it("names every tool of both by its own key", () => {
+		const text = JSON.stringify(sketchAndSculptPage().blocks);
+		const said = (name: string, { keys }: { keys: readonly string[] }) =>
+			expect(text, name).toContain(`**${name}**{{, \`${keys[0]}\``);
+		for (const [name, id] of [
+			["Pencil", "pencil"],
+			["Ink", "ink"],
+			["Highlight", "highlight"],
+			["Wash", "wash"],
+			["Rub Out", "rub"],
+			["Edit", "edit"],
+			["Note", "note"],
+		] as const)
+			said(name, SKETCH[id]);
+		for (const [name, id] of [
+			["Brushes", "brush"],
+			["Done", "make"],
+			["Draw", "draw"],
+			["Edit", "pick"],
+			["Grid", "grid"],
+		] as const)
+			said(name, SCULPT[id]);
+		expect(text).toContain(
+			`or \`${VIEW.shapes.keys[0]}\` and \`${VIEW.sketches.keys[0]}\` in Build`,
+		);
 	});
 });

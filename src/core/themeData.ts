@@ -97,6 +97,47 @@ export const BUILTIN_THEMES: Theme[] = [
 		}
 	},
 	{
+		"name": "Aemoria High Contrast",
+		"builtin": true,
+		"order": 1.5,
+		"dark": true,
+		"credit": "neopolitans",
+		"source": "https://github.com/neopolitans/Roswaal",
+		"colors": {
+			"app": "#002b53",
+			"panel": "#00315c",
+			"canvas": "#012648",
+			"input": "#0b3a67",
+			"text": "#d3effe",
+			"subText": "#c0e7fe",
+			"dimText": "#acdffd",
+			"border": "#184672",
+			"borderStrong": "#2c5d90",
+			"nodeBody": "#12406c",
+			"nodeBorder": "#285788",
+			"wireExec": "#67a6c5",
+			"accent": "#a2ec2f",
+			"danger": "#fdbaac",
+			"warning": "#f2c45e",
+			"ok": "#a6d4c2",
+			"select": "#dbbc61",
+			"pure": "#8bc27f",
+			"capsule": "#174470",
+			"capsuleBorder": "#2b5785"
+		},
+		"code": {
+			"keyword": "#edbaef",
+			"string": "#98d9ae",
+			"number": "#f2c28b",
+			"comment": "#8bd3fc",
+			"operator": "#a2ec2f",
+			"property": "#7cd8e8",
+			"global": "#7cd8e8",
+			"function": "#e5c786",
+			"type": "#86dbc4"
+		}
+	},
+	{
 		"name": "Classic Day",
 		"key": "Roswaal Light",
 		"builtin": true,

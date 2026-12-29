@@ -396,6 +396,8 @@ export async function viewOf(width: number, height: number, scene: Any, level = 
 			await inner.sketch?.passes.settled();
 			const waiting =
 				inner.building.size > 0 ||
+				// The sky's light still being found, a share a frame.
+				!!(inner.nearFill || inner.nearAgain) ||
 				(lighting.clouds?.cover > 0 && !inner.clouds?.ready(() => undefined));
 			still = waiting ? 0 : still + 1;
 			await new Promise((done) => setTimeout(done, 5));

@@ -6847,14 +6847,25 @@ export class WebGpuView implements ViewRenderer {
 		this.makeReflections(module, layout, buffers);
 		this.makeAntialias();
 		// The lighting cells, two: one read while the other is filled. See fillCells.
-		this.cells = [0, 1].map(() =>
-			d.createTexture({
-				size: [SKY_CELLS[0], SKY_CELLS[2], SKY_CELLS[1]],
+		// Open to the sky until filled: their pipelines are built after the first
+		// frame, and as made they read as shut from it, a place opening dark.
+		const open = new Uint8Array(SKY_CELLS[0] * SKY_CELLS[1] * SKY_CELLS[2]).fill(255);
+		this.cells = [0, 1].map(() => {
+			const size = [SKY_CELLS[0], SKY_CELLS[2], SKY_CELLS[1]];
+			const texture = d.createTexture({
+				size,
 				dimension: "3d",
 				format: "r8unorm",
-				usage: TEXTURE.TEXTURE_BINDING | TEXTURE.RENDER_ATTACHMENT,
-			}),
-		);
+				usage: TEXTURE.TEXTURE_BINDING | TEXTURE.RENDER_ATTACHMENT | TEXTURE.COPY_DST,
+			});
+			d.queue.writeTexture(
+				{ texture },
+				open,
+				{ bytesPerRow: SKY_CELLS[0], rowsPerImage: SKY_CELLS[2] },
+				size,
+			);
+			return texture;
+		});
 		this.cellSampler = d.createSampler({ magFilter: "linear", minFilter: "linear" });
 		// The coarse cells, two, as the lighting cells: see updateCoarse.
 		this.coarse = [0, 1].map(() =>
@@ -12300,6 +12311,11 @@ fn at(c: vec2i) -> u32 {
 			if (this.nearFill) this.nearFill.again = true;
 			else this.nearAgain = true;
 		}
+		// A refill of the near maps goes on by itself, as the far maps' does. It
+		// asked for no frame after a step: where nothing else moved, the view
+		// came to rest with it part drawn, a place just opened with no light
+		// from the sky, until the camera was moved.
+		if (!frozen && this.placeBox && (this.nearFill || this.nearAgain)) this.onRedraw?.();
 		// A far map in a frame that drew no near map's share; every other frame
 		// while the eye moves, as the near maps' steps are.
 		// Under the budget, a far map passed over for a near map's step waits as any job.
@@ -18308,6 +18324,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					fragment: { module, entryPoint: "fsCell", targets: [{ format: "r8unorm" }] },
 					primitive: { topology: "triangle-list" },
 				});
+				// Filled with it: nothing was before it was built.
+				this.skyDirty = true;
 				this.onRedraw?.();
 			} catch (err) {
 				this.noteGpuError(`The lighting cells' fill did not build: ${String(err)}`);

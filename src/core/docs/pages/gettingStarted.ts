@@ -33,7 +33,7 @@ function previewNote(): Block[] {
 			t: "note",
 			kind: "info",
 			text:
-				`**This is a preview**, ${version}, and what is new in it is not in the latest release yet: [Share View](place-in-3d#share-view), for one. ` +
+				`**This is a preview**, ${version}, and what is new in it is not in the latest release yet: [Share View](place-in-3d#h-share-view), for one. ` +
 				(PREVIEW_DOWNLOADS
 					? `To have the preview on your computer, download it for Windows or macOS from [its release](${PREVIEW_DOWNLOADS}), or build it as **From source** says, but with \`git clone ${PREVIEW_REPOSITORY}\` and \`cd roswaal-canary\`.`
 					: `There is no download of it. To have the preview on your computer, build it as **From source** says, but with \`git clone ${PREVIEW_REPOSITORY}\` and \`cd roswaal-canary\`.`),
@@ -348,7 +348,8 @@ export function gettingStartedPage(): DocPage {
 										text:
 											"Or **Open place…** for a `.rbxl` or `.rbxlx`. It shows how many scripts " +
 											"Rojo can sync and how many only the place can hold, and asks which to bring " +
-											"in. [Editing a place](editing-a-place) has the rest.",
+											"in. [Editing a place](editing-a-place) has the rest, and " +
+											"[Sketch and Sculpt](sketch-and-sculpt) is for drawing in it.",
 										window: WALK_PROJECT_MENU_WEB,
 										point: "Open place…",
 									},

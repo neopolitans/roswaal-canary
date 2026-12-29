@@ -14,6 +14,11 @@ export const RELEASES_1_1: Release[] = [
 		headline:
 			"Release candidate 33: draw in 3D with Sketch, make with Sculpt, and look from every device you own.",
 		added: [
+			"**Sketch**, beside Build at the top: write notes and draw in the 3D view itself, in the air, on surfaces and on papers, with layers. It is kept beside your place, and is never part of it unless you ask for that.",
+			"**Sculpt**: draw a line, and a brush lays parts along it. 175 brushes in 14 sets, from rope, cloth and hair to fences, walls and trees. What you make can be changed again later, by its line.",
+			"**Waves, foam, falls and streams** in Sculpt: 42 water brushes, made of parts.",
+			"**Open Second View**, in Roswaal's menu: another window on the same place, for a second screen, with a camera of its own. You can build and sketch in it too.",
+			"The docs have a page on all of it: **Sketch and Sculpt**.",
 			"**Gradients and curves** can be edited in Properties: the Color, Size, Transparency and more of ParticleEmitters, Beams, Trails and UIGradients. Drag stops and points, and the 3D view follows for particles and beams.",
 			"`Ctrl` + `D` duplicates what is picked in the place: `Cmd` + `D` on a Mac.",
 			"**Stabiliser** in Sketch, under Size and Strength: Off, 1 to 15, then S1 to S5, in a list that shows each one drawing. The line comes after your hand and is evener for it. A ring at your hand and one at the line's end show the brush's size, with a thread between them.",

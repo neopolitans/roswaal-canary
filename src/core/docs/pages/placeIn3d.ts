@@ -45,6 +45,10 @@ export function placeIn3dPage(): DocPage {
 						"Moving, turning and setting down parts, snaps, saving",
 					],
 					[
+						"[Sketch and Sculpt](sketch-and-sculpt)",
+						"Notes and drawings in your place, and ropes, fences, cloth and water made by drawing",
+					],
+					[
 						"[What it draws](place-editor-drawing)",
 						"Materials, assets, lights, shadows and effects",
 					],
